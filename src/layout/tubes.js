@@ -7,7 +7,7 @@
 // cover (by a portal, or a short underpass all along) it's no tube but an open cut, and a street over the cut is a deck (as
 // rails.js decksOverRails: roads.js draws it and collides with it at its own height). Ground over a tube is then only ever the
 // natural ground or a street (rules.js).
-import { TUBE_H } from './rules.js';
+import { TUBE_H, TUBE_SIDE } from './rules.js';
 
 export const COVER = 0.5, MARGIN = 0.25, DIVE_K = 0.85, RUN_MIN = 40, TWIN_D = 15, TUBE_STEP = 10, DECK_PAD = 2, OVER_MIN = 2;
 // the grade limits by kind (as bake.js GRADE and GRADE_CITY), and a railway's by class (bake.js RAIL_GRADE)
@@ -57,7 +57,11 @@ export function diveTubes(roads, g, city) {
     chains.push({ pts, G }); }
   const chainS = new Map();
   for (const { pts, G } of chains) { st.tunnels++; const P = (q) => q.rd.pts[q.k], S = [0]; for (let k = 1; k < pts.length; k++) S.push(S[k - 1] + Math.hypot(P(pts[k]).x - P(pts[k - 1]).x, P(pts[k]).z - P(pts[k - 1]).z));
-    const cov = (k) => { const p = P(pts[k]); return g(p.x, p.z) - COVER; }; // (under the natural ground: a street over it the layout puts about there, its graded height today's terrain's, roads.js)
+    // (under the natural ground: a street over it the layout puts about there, its graded height today's terrain's, roads.js; the
+    // lowest across the tube's width, its roof's: on a slope falling across it (a cut-and-cover tunnel along a seawall, the ground
+    // dropping to the water a metre in a metre) the centre line's ground held a tube whose side lay under the water, #358 NYC -10,11)
+    const cov = (k) => { const p = P(pts[k]), a = P(pts[Math.max(0, k - 1)]), b = P(pts[Math.min(pts.length - 1, k + 1)]), dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, W = (pts[k].rd.width || 0) / 2 + TUBE_SIDE;
+      let m = g(p.x, p.z); for (const f of [-1, -0.5, 0.5, 1]) m = Math.min(m, g(p.x - (dz / l) * W * f, p.z + (dx / l) * W * f)); return m - COVER; };
     const r = diveProfile(pts.map((q) => P(q).y), S, cov, G);
     pts.forEach((q, k) => { const y = r.ys[k]; st.maxDrop = Math.max(st.maxDrop, P(q).y - y); for (const [rd, i] of [[q.rd, q.k], ...q.also]) rd.pts[i].y = y; q.cov = r.covered[k]; });
     chainS.set(pts, S); }

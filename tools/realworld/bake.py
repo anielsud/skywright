@@ -1110,7 +1110,10 @@ def carve_water(L, H, osm):
     runtime can lay flat water meshes on them."""
     from scipy import ndimage
     N = H.shape[0]; wl = L['water']; sp = L['hi'][2] / (N - 1)
-    low, lakes = Image.new('L', (N, N), 0), []
+    # (the lakes drawn SUB times finer, then every SUB-th point taken: PIL fills a polygon's outline too, so drawn at the grid's
+    # own spacing every sample the shore line passed near counted as water, up to a sample (19.5 m) onto the land, #358 pins 7-9)
+    SUB = 4; NS = SUB * (N - 1) + 1
+    low, lakes = Image.new('L', (NS, NS), 0), []
     for t, rings in water_areas(osm):
         for r in rings:
             mk = np.asarray(raster(L, N, [r], 255, grid=True)) > 0
@@ -1118,7 +1121,7 @@ def carve_water(L, H, osm):
             hs = H[mk]
             river = t.get('water') in ('river', 'stream', 'canal', 'stream_pool', 'rapids') or t.get('waterway') == 'riverbank'
             lo, hi_ = np.percentile(hs, 10), np.percentile(hs, 90)
-            if np.median(hs) < wl + 8 and hi_ < wl + 12: raster(L, N, [r], 255, low, grid=True)
+            if np.median(hs) < wl + 8 and hi_ < wl + 12: raster(L, NS, [r], 255, low, grid=True)
             elif river or hi_ - lo > 12: continue  # rivers running downhill / water on slopes: the imagery shows them
             elif mk.sum() >= 4:
                 lvl = float(np.percentile(hs, 25))
@@ -1126,7 +1129,7 @@ def carve_water(L, H, osm):
                 er = ndimage.binary_dilation(mk, iterations=1)
                 d = ndimage.distance_transform_edt(er) * sp
                 H[er] = np.minimum(H[er], lvl - 0.8 - np.minimum(25, d[er] * 0.12))
-    mk = np.asarray(low) > 0
+    mk = np.asarray(low)[::SUB, ::SUB] > 0
     if osm.get('coast'): mk |= sea_mask(L, H, osm['coast'])
     elif L.get('coast'):  # no coastline data: the heights are hydro-flattened at sea level, so big low areas are the sea
         lab, n = ndimage.label(H < wl + 0.35); sz = np.bincount(lab.ravel())
