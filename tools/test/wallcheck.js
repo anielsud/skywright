@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { decodeLayout, KIND } from '../../src/layout/format.js';
-import { latticeOf } from '../../src/layout/mesh.js';
+import { latticeOf, meshChunk, physIndex, physAt } from '../../src/layout/mesh.js';
 import { makeRules, latticeGround, latticeHeights, BANK_MAX, vergeW } from '../../src/layout/rules.js';
 import { wallsOf, wallFree, stepAt, SEG_N, PARAPET, WALL_STEP, WALL_T, WALL_MIN_CITY, WALL_TALL } from '../../src/layout/walls.js';
 import { hiGrid } from './layoutcheck.js';
@@ -21,7 +21,10 @@ const STEP_MAX = 0.35, PROBE = 0.1, TOP_TOL = 0.2;
 const surf = (R, x, z) => { const k = R.region(x, z); return k === KIND.ground || k === KIND.bank ? R.ground(x, z) : R.drawn(x, z, k); };
 // the checks on one chunk's walls (W: wallsOf's, its segments all kept: those across the chunk's edge too) ->
 // { steps, uncovered, worst: [step m, x, z], at: [some uncovered], onWay, topBad, topWorst }
-export function wallChecks(L, R, W) {
+// (Sf: the surface the steps are looked for on: the drawn one (the fine mesh, as physics and the eye have it: runCase), the rules'
+// by default. On the rules' own surface a bank's every disagreement is a step, but the mesh, with no points either side, draws it
+// as a slope: only a step the mesh draws is a wall's, #358 -11,9)
+export function wallChecks(L, R, W, Sf = (x, z) => surf(R, x, z)) {
   const S = W.seg, ns = S.length / SEG_N, x0 = L.x0, z0 = L.z0, x1 = L.x0 + L.size, z1 = L.z0 + L.size, out = { steps: 0, tall: 0, uncovered: 0, worst: [0], at: [], onWay: 0, topBad: 0, topWorst: 0, topAt: [] };
   // (a point covered: a segment it's beside (along it, and between its faces) whose top reaches the higher side and foot the lower)
   const covered = (x, z, hi, lo) => { for (let q = 0; q < ns; q++) { const o = q * SEG_N, ax = S[o], az = S[o + 1], dx = S[o + 2] - ax, dz = S[o + 3] - az, L2 = dx * dx + dz * dz || 1e-9, t = ((x - ax) * dx + (z - az) * dz) / L2; if (t < -0.05 || t > 1.05) continue;
@@ -33,7 +36,7 @@ export function wallChecks(L, R, W) {
     for (let s = 0; s + 1 < r.h.length; s++) { const ax = r.pts[s * 2], az = r.pts[s * 2 + 1], dx = r.pts[s * 2 + 2] - ax, dz = r.pts[s * 2 + 3] - az, l = Math.hypot(dx, dz); if (l < 1e-3) continue;
       for (let t = WALL_STEP / 2; t < l; t += WALL_STEP) for (const sg of [1, -1]) { const nx = (-dz / l) * sg, nz = (dx / l) * sg, cx = ax + dx * t / l, cz = az + dz * t / l;
         for (const d of offs) { const x = cx + nx * d, z = cz + nz * d; if (x < x0 || z < z0 || x >= x1 || z >= z1) continue; const ix = x - nx * PROBE, iz = z - nz * PROBE, ox = x + nx * PROBE, oz = z + nz * PROBE;
-          if (!wallFree(R, ox, oz) || !wallFree(R, x + nx * (WALL_T + 0.5), z + nz * (WALL_T + 0.5)) || (d > side && !wallFree(R, ix, iz))) continue; /* (room for a wall: not a median's sliver between two carriageways) */ const yi = surf(R, ix, iz), yo = surf(R, ox, oz), st = stepAt((v) => surf(R, cx + nx * v, cz + nz * v), d); if (st <= (L.city ? WALL_MIN_CITY + 0.05 : STEP_MAX)) continue; if (d > side && st > WALL_TALL) { out.tall++; continue; } /* (in a city only steps of a metre or more are walled; a cap step over WALL_TALL is the data's, counted) */
+          if (!wallFree(R, ox, oz) || !wallFree(R, x + nx * (WALL_T + 0.5), z + nz * (WALL_T + 0.5)) || (d > side && !wallFree(R, ix, iz))) continue; /* (room for a wall: not a median's sliver between two carriageways) */ const yi = Sf(ix, iz), yo = Sf(ox, oz), st = stepAt((v) => Sf(cx + nx * v, cz + nz * v), d); if (st <= (L.city ? WALL_MIN_CITY + 0.05 : STEP_MAX)) continue; if (d > side && stepAt((v) => surf(R, cx + nx * v, cz + nz * v), d) > WALL_TALL) { out.tall++; continue; } /* (in a city only steps of a metre or more are walled; a cap step over WALL_TALL is the data's, counted) */
           out.steps++; if (!covered(x, z, Math.max(yi, yo), Math.min(yi, yo))) { out.uncovered++; if (st > out.worst[0]) out.worst = [st, x, z]; if (out.at.length < 12) out.at.push([+x.toFixed(1), +z.toFixed(1), +st.toFixed(2), d > side ? 'cap' : 'edge']); } } } } }
   // no wall on a paved surface; its top the higher surface's, up to its parapet over it (at each end, just either side of the step)
   for (let q = 0; q < ns; q++) { const o = q * SEG_N, ax = S[o], az = S[o + 1], bx = S[o + 2], bz = S[o + 3], nx = S[o + 4], nz = S[o + 5], o0 = S[o + 10], o1 = S[o + 11], edge = S[o + 12] === 1, l = Math.hypot(bx - ax, bz - az), m = Math.max(1, Math.ceil(l / 0.5));
@@ -48,19 +51,20 @@ export function wallChecks(L, R, W) {
 export async function runCase(c) {
   const G = hiGrid(c.place), dir = `assets/real/${c.place}/layout/`, idx = JSON.parse(readFileSync(dir + 'index.json', 'utf8')), out = [], grid = { x0: G.x0, z0: G.z0, sp: G.sp, wl: -Infinity };
   for (const k of CASES[c.place]) { const e = idx.chunks.find((e) => e.ix + ',' + e.iz === k); if (!e) { out.push({ name: `${c.place} ${k}: in the layout`, ok: false, why: 'no such chunk' }); continue; }
-    const buf = gunzipSync(readFileSync(dir + e.file)), L = decodeLayout(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)), lat = latticeOf(L, grid), g = latticeGround(grid, lat, latticeHeights(G.w, grid, lat));
-    const R = makeRules(L.net, g, !!L.city, -Infinity, [L.x0 - 30, L.z0 - 30, L.x0 + L.size + 30, L.z0 + L.size + 30]), W = wallsOf(L, R, g, true), r = wallChecks(L, R, W), name = `${c.place} ${k}`;
+    const buf = gunzipSync(readFileSync(dir + e.file)), L = decodeLayout(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)), lat = latticeOf(L, grid), Gh = latticeHeights(G.w, grid, lat), g = latticeGround(grid, lat, Gh);
+    const R = makeRules(L.net, g, !!L.city, -Infinity, [L.x0 - 30, L.z0 - 30, L.x0 + L.size + 30, L.z0 + L.size + 30]), W = wallsOf(L, R, g, true), name = `${c.place} ${k}`;
+    /* (the drawn surface: the chunk's fine mesh as the game makes it; just off the chunk, the rules') */ const m = meshChunk(L, grid, Gh, 'fine'), mi = physIndex(L, m), D = (x, z) => { const h = physAt(L, m, mi, x, z); return h === h ? h : surf(R, x, z); }, r = wallChecks(L, R, W, D);
     out.push({ name: `${name}: every step over ${STEP_MAX} m at a bank's cap (or a city road's edge) is inside a wall`, ok: r.uncovered === 0 && r.steps > 0, why: `${r.steps} steps, ${r.uncovered} uncovered${r.uncovered ? ` (worst ${r.worst[0].toFixed(2)} m at ${r.worst[1].toFixed(0)}, ${r.worst[2].toFixed(0)})` : ''}; ${W.n} wall segments, ${W.len.toFixed(0)} m` });
     out.push({ name: `${name}: no wall stands on a way's paved surface`, ok: r.onWay === 0 && W.n > 0, why: `${r.onWay} of ${W.n} segments on one` });
     out.push({ name: `${name}: each wall's top is the higher surface's, up to its parapet (${PARAPET} m) over it`, ok: r.topBad === 0 && W.n > 0, why: `${r.topBad} ends off (worst ${r.topWorst.toFixed(2)} m)` });
     // (the checks catch walls broken on purpose: none at all; one moved square across onto the road; one raised 3 m)
-    const none = wallChecks(L, R, { seg: new Float32Array(0) }), q = W.seg.slice(), moved = q.slice(0, SEG_N), up = q.slice(0, SEG_N);
+    const none = wallChecks(L, R, { seg: new Float32Array(0) }, D), q = W.seg.slice(), moved = q.slice(0, SEG_N), up = q.slice(0, SEG_N);
     const x = (moved[0] + moved[2]) / 2, z = (moved[1] + moved[3]) / 2, nr = R.nearest(x, z, (r) => !r.minor);
     if (nr) { const sx = nr.px - x, sz = nr.pz - z; moved[0] += sx; moved[2] += sx; moved[1] += sz; moved[3] += sz; }
     up[6] += 3; up[8] += 3;
     out.push({ name: `${name}: negative: with no walls, the steps check fails`, ok: none.uncovered > 0, why: `${none.uncovered} uncovered` });
-    out.push({ name: `${name}: negative: a wall moved onto a carriageway, the paved-surface check fails`, ok: !!nr && wallChecks(L, R, { seg: moved }).onWay > 0, why: nr ? `moved ${Math.hypot(nr.px - x, nr.pz - z).toFixed(1)} m` : 'no street near' });
-    out.push({ name: `${name}: negative: a wall raised 3 m, the top check fails`, ok: wallChecks(L, R, { seg: up }).topBad > 0, why: '' });
+    out.push({ name: `${name}: negative: a wall moved onto a carriageway, the paved-surface check fails`, ok: !!nr && wallChecks(L, R, { seg: moved }, D).onWay > 0, why: nr ? `moved ${Math.hypot(nr.px - x, nr.pz - z).toFixed(1)} m` : 'no street near' });
+    out.push({ name: `${name}: negative: a wall raised 3 m, the top check fails`, ok: wallChecks(L, R, { seg: up }, D).topBad > 0, why: '' });
   }
   return out;
 }

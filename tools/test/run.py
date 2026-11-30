@@ -35,7 +35,9 @@ HARNESS = ['tools/test/run.py', 'tools/test/node/*', 'tools/test/jobs.py', 'tool
 
 def node_suites():
     out = subprocess.run(['node', os.path.join(ROOT, 'tools/test/node/run.mjs'), '--files'], capture_output=True, text=True, cwd=ROOT)
-    return json.loads(out.stdout.strip().splitlines()[-1]) if out.returncode == 0 else {}
+    if out.returncode != 0:  # (a suite that won't load (a syntax error): no suites at all, not a pass with nothing run)
+        sys.exit('run.py: listing the Node suites failed:\n' + '\n'.join((out.stderr or out.stdout).strip().splitlines()[-20:]))
+    return json.loads(out.stdout.strip().splitlines()[-1])
 
 
 def changed_files():
@@ -59,6 +61,8 @@ def main():
     if a.list:
         for k, (tier, files) in allsuites.items(): print(f'{k:14} {tier:8} {", ".join(files)}')
         return 0
+    unknown = [k for k in a.suites if k not in allsuites]
+    if unknown: sys.exit(f'run.py: no such suite: {", ".join(unknown)} (--list lists them)')
     pick = a.suites or list(allsuites)
     say = (lambda *x: print(*x, file=sys.stderr)) if a.plan else print  # (--plan: stdout is just the JSON)
     if a.changed:
