@@ -22,7 +22,7 @@ import * as THREE from 'three';
 import { mulberry32, clamp } from './noise.js';
 import { Site, THEMES, V, Y, PAINT, DIRT, col, kicker, stuntMaterials, ATLAS } from './stuntKit.js';
 import { toLocal } from './realworld.js';
-import { naturalGround } from './layout/rules.js';
+import { naturalGround, groundGrid, groundNode } from './layout/rules.js';
 
 const SLICK = 4; // collide.js SURFACES: 'slick'
 const DEG = Math.PI / 180;
@@ -54,9 +54,14 @@ export function findWaterSite(w, cfg) {
   // roads (the hi grid's points, shore-snapped: layout/rules.js naturalGround) and the water over it as World.groundAt
   // has it; paving (a street, a quay, a city's lot: World.groundAt's 'runway') is land in the layout too
   const nat = w.layout ? naturalGround(w) : null, S = w.layout?.size;
+  // (and there water only where the hi grid's four points round it are all under it: the layout draws the grid's cells as
+  // triangles, not bilinear, so a cell with land and water corners has its shore elsewhere than natural ground's, up to
+  // metres up the bank; a park's corner on such a cell stood on grass, Lauterbrunnen -3,-4 after the shore fix, #358)
+  const grid = w.layout ? groundGrid(w) : null, memo = new Map(), node = (i, j) => { const k = i * 1048576 + j; let v = memo.get(k); if (v === undefined) memo.set(k, (v = groundNode(w, grid, i, j))); return v; };
+  const allWet = (x, z) => { const i = Math.floor((x - grid.x0) / grid.sp), j = Math.floor((z - grid.z0) / grid.sp), wl = w.waterLevel; return node(i, j) < wl && node(i + 1, j) < wl && node(i, j + 1) < wl && node(i + 1, j + 1) < wl; };
   const water = (x, z) => {
     const g = w.groundAt(x, z), k = Math.floor(x / S) + ',' + Math.floor(z / S);
-    if (nat && g.type !== 'runway' && w.layout.index.has(k) && !(w.layout.on && w.layout.active.has(k))) { const f = nat(x, z), wt = w.waterOver(x, z, f); return wt ? { h: wt.h, floor: f } : null; }
+    if (nat && g.type !== 'runway' && w.layout.index.has(k) && !(w.layout.on && w.layout.active.has(k))) { if (!allWet(x, z)) return null; const f = nat(x, z), wt = w.waterOver(x, z, f); return wt ? { h: wt.h, floor: f } : null; }
     return g.type === 'water' ? { h: g.h, floor: w.heightAt(x, z) } : null;
   };
   // the water depth at (x, z) if it is open water a boat may use, else -1
