@@ -12,7 +12,8 @@ import Constrainautor from '../../vendor/layout/constrainautor.mjs';
 import { KIND } from './format.js';
 import { makeRules, latticeGround, streetOverBed, KERB, KERB_W, PAVE_RAMP, painted, zebra } from './rules.js';
 import { chunkOutlines } from './outline.js';
-import { wallsOf, WALL_EPS } from './walls.js';
+import { wallsOf, WALL_EPS, SEG_N } from './walls.js';
+const WALL_CLOSE = 0.1; // (m past a wall's end: the point its step closes on)
 
 const LX_STEP = 1.5, EDGE_FID = 4, EDGE_TOL = 0.15, RAIL_STEP = 6, NONE = new Set(), KERB_GRADE = 0.3, EDGE_STEP = 4, COARSE_CELL = 8, CITY_IN = 10, BANK_STEP = 4, BANK_MIN = 0.03, CLEAR = 0.75, MOUTH_D = 6, FID_STEP = 4, FID_TOL = 0.1;
 // a chunk whose outlines have OUT_MIN points or more (the densest ~5% of New York's) has them stored by the bake (format.js
@@ -113,8 +114,15 @@ export function meshChunk(L, grid, G, level = 'fine', edgeH = null) {
   if (fine) {
     // the retaining walls (walls.js): a point just either side of each one's step (at a road's edge, just outside it), so
     // the surface steps over a sliver inside the wall, not across a triangle metres wide that would show beside it
-    const tw = performance.now(); walls = wallsOf(L, R, g);
-    for (const w of walls.st) for (const o of w.kind ? [WALL_EPS] : [-WALL_EPS, WALL_EPS]) { const X = Math.round((w.x + w.nx * o) * 100), Z = Math.round((w.z + w.nz * o) * 100); if (inside(X, Z, 10) && classify(X, Z) === KIND.ground && clear(X, Z, 3)) putP(add(X, Z)); }
+    // (from the walls built (every one reaching the chunk, its neighbours' too), not the stations: a station no wall was built
+    // from drew its step sharp with nothing over it; and at each wall's end a point just past it on its line, so the step
+    // closes there, not across the next triangle's metres past the wall's end, #358 -11,9)
+    const tw = performance.now(), WA = wallsOf(L, R, g, true), Sg = WA.seg, ends = new Map(), sgIn = [], putW = (x, z) => { const X = Math.round(x * 100), Z = Math.round(z * 100); if (inside(X, Z, 10) && classify(X, Z) === KIND.ground && clear(X, Z, 3)) putP(add(X, Z)); };
+    for (let q = 0; q < WA.n; q++) { const o = q * SEG_N, ax = Sg[o], az = Sg[o + 1], bx = Sg[o + 2], bz = Sg[o + 3], nx = Sg[o + 4], nz = Sg[o + 5], l = Math.hypot(bx - ax, bz - az) || 1;
+      for (const [px, pz, sg] of [[ax, az, -1], [bx, bz, 1]]) { for (const e of Sg[o + 12] ? [WALL_EPS] : [-WALL_EPS, WALL_EPS]) putW(px + nx * e, pz + nz * e); const k = Math.round(px * 100) + ',' + Math.round(pz * 100), c = ends.get(k); if (c) c.n++; else ends.set(k, { n: 1, x: px, z: pz, ux: (sg * (bx - ax)) / l, uz: (sg * (bz - az)) / l }); }
+      const mx = (ax + bx) / 2, mz = (az + bz) / 2; if (mx >= L.x0 && mz >= L.z0 && mx < L.x0 + L.size && mz < L.z0 + L.size) for (let i = 0; i < SEG_N; i++) sgIn.push(Sg[o + i]); }
+    for (const c of ends.values()) if (c.n === 1) putW(c.x + c.ux * WALL_CLOSE, c.z + c.uz * WALL_CLOSE);
+    walls = { seg: Float32Array.from(sgIn) };
     wallMs = performance.now() - tw;
     // the hi grid's points off the paved regions, clear of the outlines
     for (let j = 1; j < lat.nj - 1; j++) for (let i = 1; i < lat.ni - 1; i++) { const X = Math.round((grid.x0 + (lat.i0 + i) * grid.sp) * 100), Z = Math.round((grid.z0 + (lat.j0 + j) * grid.sp) * 100);

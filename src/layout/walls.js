@@ -19,7 +19,7 @@ import { KIND } from './format.js';
 import { BANK_MAX, vergeW } from './rules.js';
 
 export const WALL_STEP = 2, WALL_MIN = 0.3, WALL_MIN_CITY = 1, WALL_TALL = 8, WALL_T = 0.5, PARAPET = 1, PARAPET_DROP = 2, WALL_EPS = 0.05, WALL_FOOT = 0.5, SEG_N = 13;
-const CAP_WIN = 3, EDGE_WIN = 0, END_TOL = 0.15, CITY_STEP = 4, PEEK = 0.3, JOIN = 2.5 * WALL_STEP, PAVED = new Set([KIND.tarmac, KIND.kerb, KIND.pave, KIND.verge, KIND.ballast, KIND.alley, KIND.pavers, KIND.gravel, KIND.lip]);
+export const END_TOL = 0.15; const CAP_WIN = 3, EDGE_WIN = 0, CITY_STEP = 4, PEEK = 0.3, JOIN = 2.5 * WALL_STEP, PAVED = new Set([KIND.tarmac, KIND.kerb, KIND.pave, KIND.verge, KIND.ballast, KIND.alley, KIND.pavers, KIND.gravel, KIND.lip]);
 // the surface the rules give at (x, z): a paved region's drawn height, else the ground
 const surf = (R, x, z) => { const k = R.region(x, z); return k === KIND.ground || k === KIND.bank ? R.ground(x, z) : R.drawn(x, z, k); };
 // whether a wall may stand at (x, z): not on any way's surface (another carriageway, a pavement, a verge, a railway's bed)
@@ -62,11 +62,17 @@ export function wallsOf(L, R, g, all = false) {
     if (best) { h.prev = best; const L2 = tails.get(K(best.x, best.z)); L2.splice(L2.indexOf(best), 1); } }
   // segments: each joined pair of stations, kept by the chunk its middle is in, cut where it would stand on a paved surface
   const seg = []; let len = 0;
-  for (const b of st) { const a = b.prev; if (!a) continue; const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2; if (!all && (mx < x0 || mz < z0 || mx >= x1 || mz >= z1)) continue;
-    const l = Math.hypot(b.x - a.x, b.z - a.z), m = Math.max(2, Math.ceil(l / 0.5)); let ok = true;
-    const nx0 = a.nx + b.nx, nz0 = a.nz + b.nz, nl = Math.hypot(nx0, nz0) || 1, nx = nx0 / nl, nz = nz0 / nl, o0 = Math.min(a.o0, b.o0), o1 = Math.max(a.o1, b.o1);
-    for (let i = 0; i <= m && ok; i++) { const px = a.x + (b.x - a.x) * i / m, pz = a.z + (b.z - a.z) * i / m; for (const o of b.kind ? [(o0 + o1) / 2, o1 - 0.02] : [o0 + 0.02, (o0 + o1) / 2, o1 - 0.02]) if (!wallFree(R, px + nx * o, pz + nz * o)) { ok = false; break; } }
-    if (!ok) continue;
+  const inner = new Set(st.map((s) => s.prev).filter(Boolean)); /* (a chain's last station: nobody's prev) */
+  for (const b0 of st) { const a0 = b0.prev; if (!a0) continue; const mx = (a0.x + b0.x) / 2, mz = (a0.z + b0.z) / 2; if (!all && (mx < x0 || mz < z0 || mx >= x1 || mz >= z1)) continue;
+    const l0 = Math.hypot(b0.x - a0.x, b0.z - a0.z), ux = (b0.x - a0.x) / (l0 || 1), uz = (b0.z - a0.z) / (l0 || 1);
+    const nx0 = a0.nx + b0.nx, nz0 = a0.nz + b0.nz, nl = Math.hypot(nx0, nz0) || 1, nx = nx0 / nl, nz = nz0 / nl, o0 = Math.min(a0.o0, b0.o0), o1 = Math.max(a0.o1, b0.o1);
+    const free = (a, b) => { const l = Math.hypot(b.x - a.x, b.z - a.z), m = Math.max(2, Math.ceil(l / 0.5)); for (let i = 0; i <= m; i++) { const px = a.x + (b.x - a.x) * i / m, pz = a.z + (b.z - a.z) * i / m; for (const o of b.kind ? [(o0 + o1) / 2, o1 - 0.02] : [o0 + 0.02, (o0 + o1) / 2, o1 - 0.02]) if (!wallFree(R, px + nx * o, pz + nz * o)) return false; } return true; };
+    /* (a chain's first and last segment carried END_TOL on past its end station: the step goes on up to END_TOL past the last
+       station that found it (end's bisection), and the mesh's points at that station draw it sharp there: a wall stopping on
+       the station left a metres-high step standing just past its end, #358 -11,9) */
+    const xa = !a0.prev && l0 > 0 ? { ...a0, x: a0.x - ux * END_TOL, z: a0.z - uz * END_TOL } : a0, xb = !inner.has(b0) && l0 > 0 ? { ...b0, x: b0.x + ux * END_TOL, z: b0.z + uz * END_TOL } : b0;
+    let a = xa, b = xb; if (!free(a, b)) { a = a0; b = b0; if (!free(a, b)) continue; }
+    const l = Math.hypot(b.x - a.x, b.z - a.z), m = Math.max(2, Math.ceil(l / 0.5));
     /* (its top and foot straight between its ends, raised or lowered so the surfaces at its faces never stand over its top
        (and parapet) nor under its foot between them: a steep bank's end is rough along the road) */
     let tA = top(a), tB = top(b), fA = a.lo - WALL_FOOT, fB = b.lo - WALL_FOOT, up = 0, dn = 0; const fi = b.kind ? -WALL_EPS : o0, Si = b.kind ? (x, z) => R.drawn(x, z, b.ik) : R.ground, T = [];
