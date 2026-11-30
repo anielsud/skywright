@@ -64,6 +64,7 @@ async def main(a):
                         if st == 'null' or json.loads(st).get('firstRingMs') is not None: break
                         await asyncio.sleep(0.2)
                     print(json.dumps({'location': loc, 'query': query, 'boot_s': round(t_go - t_nav, 2), 'load_s': round(t_fly - t_go, 2), 'layout': json.loads(st)}), flush=True)
+                prev = None  # (the last pose's spot: a pose near it needs no streaming wait)
                 for r in rs:
                     await cdp.js(f"""(() => {{ const F = {S}.F, ac = F.ac, cam = {S}.rig.cam, r = {json.dumps(r)}; F.paused = true;
                         let p = r.pos, q = r.quat || [0, 0, 0, 1], c = r.cam, l = r.look;
@@ -80,7 +81,10 @@ async def main(a):
                     # (terrain, roads and buildings stream in around the camera: paused, the flight loop doesn't update the world,
                     # so step it here, from the camera, until the wait is over. The buildings and trees follow the camera from
                     # traffic.update in flight (world.towns.update, world.flora.update), not World.update: stepped here too)
-                    for _ in range(max(1, int(a.wait))):
+                    here = r.get('at') or (r.get('pos') or [0, 0, 0])[::2]
+                    near = prev is not None and ((here[0] - prev[0]) ** 2 + (here[1] - prev[1]) ** 2) ** 0.5 < 150; prev = here
+                    if r.get('noTrees'): await cdp.js(f"(() => {{ const w = {S}.F.world; if (w.flora?.group) w.flora.group.visible = false; return 1; }})()")  # (a debugging shot: the trees hidden, what's under them seen)
+                    for _ in range(1 if near else max(1, int(a.wait))):  # (near the last pose: it's streamed in already)
                         await cdp.js(f"""(() => {{ const F = {S}.F, cam = {S}.rig.cam; for (let i = 0; i < 20; i++) {{ F.world.update(1 / 60, cam, cam.position.clone().set(0, 0, 0), []); F.world.towns?.update(1 / 60, F.world.t, null, cam.position); F.world.flora?.update?.(cam.position); }}
                             F.world.roadGroup?.userData.update?.(cam.position, 1e5, 3000); return 1; }})()""", timeout=300)
                         await asyncio.sleep(1)
@@ -95,6 +99,7 @@ async def main(a):
                               if (e > 1.45) break; cam.position.set(t.x + off.x / hz * Math.cos(e) * d, t.y + Math.sin(e) * d, t.z + off.z / hz * Math.cos(e) * d); cam.lookAt(t); }}
                             return n; }})()""", timeout=120)
                         if lifted: print(f"  {r['name']}: camera raised {int(lifted) * 5} degrees (view was blocked)", flush=True)
+                    if r.get('eval'): print(json.dumps({'pose': r['name'], 'eval': await cdp.js(r['eval'], timeout=60)}), flush=True)  # (a pose's own probe of the page, after the world has streamed in)
                     shot = await cdp.send('Page.captureScreenshot', format='png')
                     out = a.out if len(poses) == 1 else os.path.join(a.out, r['name'] + '.png')
                     open(out, 'wb').write(base64.b64decode(shot['data'])); print(out, flush=True)
