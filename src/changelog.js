@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.265.0', items: [
+    "Lakeside roads and houses are back on dry land: the lakes no longer creep up over the shore.",
+  ] },
   { v: '1.264.0', items: [
     "Stone walls beside mountain roads now cover the whole drop, with no bare cliff sticking out past their ends.",
   ] },
