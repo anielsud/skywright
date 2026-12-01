@@ -27,9 +27,14 @@ const WALL_REACH = 30; /* (m: a retaining wall's box reaches at most this far fr
 const FINE_D = 900, LOAD_D = 2500; // metres from the camera to a chunk's middle: fine within FINE_D; fetched within LOAD_D
 // the meshing workers: a pool sharing one queue (a core or two left for the page and the GPU process)
 const POOL = Math.max(1, Math.min(4, ((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4) - 2));
+// the pool, made once a session and kept: main.js asks for it when a flight starts, while the place's data downloads. A
+// module worker made while the main thread is busy (the World being built) can't load its script till it's free: the
+// start's chunks, posted then, were meshed only once the loading screen's shaders had compiled, #371
+let WORKERS = null, GEN = 0;
+export function layoutWorkers() { if (!WORKERS) WORKERS = typeof Worker !== 'undefined' ? Array.from({ length: POOL }, () => new Worker(new URL('./worker.js', import.meta.url), { type: 'module' })) : []; return WORKERS; }
 // how far ahead (s) the camera's track is looked along, at its speed, for what to fetch and mesh first (prefetch: a
 // chunk ahead meshed before it's in reach); and the main thread's time (ms) a frame gives arrived meshes (at least one)
-const AHEAD = 4, BUDGET = 6;
+const AHEAD = 4, BUDGET = 6, REMERGE = 400;
 // a chunk further than DROP_D from the camera is dropped (its meshes, physics and bytes; fetched and meshed again on the
 // way back, within LOAD_D: the gap between the two keeps one at the edge from coming and going)
 const DROP_D = 4000;
@@ -52,6 +57,7 @@ export class Layout {
   // ground: no file, format.js groundBytes), fallback }); dir: where its files are
   constructor(w, index, dir) {
     this.w = w; this.on = false; this.dir = dir; this.size = index.size; this.group = new THREE.Group(); this.group.name = 'layout'; this.group.matrixAutoUpdate = this.group.matrixWorldAutoUpdate = false; /* (everything in it at the world's origin, never moved: no matrix walk over its hundreds of meshes a frame) */
+    this.gen = ++GEN; // (this layout's jobs: a result from an earlier one's, still in a shared worker, is dropped)
     const cs = indexChunks(index); this.index = new Map(cs.map((c) => [c.ix + ',' + c.iz, c])); this.chunks = new Map(); this.active = new Map(); this.act = new Map(); this.queue = new Map(); this.busy = 0; this.loading = 0; this.uids = 0; this.done = []; this.cam = { x: 0, z: 0 }; this.vel = { x: 0, z: 0, t: 0, px: 0, pz: 0 }; this.drawn = new Set(); this.workers = [];
     // the drawn chunks, a byte a chunk over the square holding every baked chunk (drawnOver; New York's reach past the hi
     // square); the shaders' copy is the window about the camera (WIN: winSync)
@@ -132,9 +138,9 @@ export class Layout {
   ensurePool() {
     // (the arrived meshes: drawn straight away until the first view is in (behind the loading screen), then a few a frame (update))
     if (this.workers.length || typeof Worker === 'undefined') return;
-    this.workers = typeof Worker !== 'undefined' ? Array.from({ length: POOL }, () => { const wk = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); wk.jobs = [];
-      wk.onmessage = (ev) => { const t0 = performance.now(); wk.jobs.shift(); this.busy--; const st = this.stats; if (st) { st.meshed++; st.workMs += ev.data.ms; } if (this.eager()) this.arrive(ev.data); else this.done.push(ev.data); this.pump(); this.note(t0); };
-      wk.onerror = (e) => { e.preventDefault?.(); this.busy--; console.warn('[layout] a chunk failed to mesh:', wk.jobs.shift(), e.message); this.pump(); }; return wk; }) : []; // (a mesh that throws: that chunk stays today's, the worker goes on)
+    this.workers = layoutWorkers().map((wk) => { wk.jobs = [];
+      wk.onmessage = (ev) => { if (ev.data.gen !== this.gen) return; const t0 = performance.now(); wk.jobs.shift(); this.busy--; const st = this.stats; if (st) { st.meshed++; st.workMs += ev.data.ms; } if (this.eager()) this.arrive(ev.data); else this.done.push(ev.data); this.pump(); this.note(t0); };
+      wk.onerror = (e) => { e.preventDefault?.(); this.busy--; console.warn('[layout] a chunk failed to mesh:', wk.jobs.shift(), e.message); this.pump(); }; return wk; }); // (a mesh that throws: that chunk stays today's, the worker goes on)
   }
   // the natural ground at a chunk's grid points (rules.js groundNode: today's terrain base without the roads' carving)
   lattice(L) { const grid = groundGrid(this.w); return { grid, G: latticeHeights(this.w, grid, latticeOf(L, grid)) }; }
@@ -165,7 +171,7 @@ export class Layout {
       let best = null, bp = Infinity; for (const [q, [c, level]] of this.queue) { const p = this.prio(c, level); if (p < bp) { bp = p; best = q; } }
       if (bp >= 2e5 && (this.giving || (this.loading && this.eager()))) break; // (the first view's fine far off waits for every fetch: a worker isn't taken from what the loading screen waits for)
       const [c, level] = this.queue.get(best); this.queue.delete(best); const { grid, G } = this.lattice(c.L), edgeH = this.edgeH(c), wl = this.w.waterLevel; // (the water drawn only where the World has some: show)
-      if (this.workers.length) { const wk = this.workers.reduce((a, b) => (b.jobs.length < a.jobs.length ? b : a)); wk.jobs.push(c.k + ':' + level); this.busy++; wk.postMessage({ id: c.k, uid: c.uid, buf: c.buf.slice(0), grid, G, level, edgeH, wl }, [G.buffer]); }
+      if (this.workers.length) { const wk = this.workers.reduce((a, b) => (b.jobs.length < a.jobs.length ? b : a)); wk.jobs.push(c.k + ':' + level); this.busy++; wk.postMessage({ gen: this.gen, id: c.k, uid: c.uid, buf: c.buf.slice(0), grid, G, level, edgeH, wl }, [G.buffer]); }
       else { const m = meshChunk(c.L, grid, G, level, edgeH), d = this.mats ? drawBuffers(m, wl) : null; if (d) d.rails = level === 'fine' ? railBuffers(c.L, m) : null; this.got(c, level, m, d); } // (Node: no workers; the same functions)
     }
   }
@@ -385,11 +391,15 @@ export class Layout {
       if (want === 'coarse' && c.shown && !c.asked.has('coarse')) this.ask(c, 'coarse');
       const lv = c.d[want] ? want : !c.shown ? Object.keys(c.d)[0] : null; if (lv && lv !== c.shown) due.push([d, c, lv]); } // (not drawn yet: whatever level is in)
     due.sort((a, b) => a[0] - b[0]); let did = 0;
-    for (const [, c, lv] of due) { if (did && performance.now() - t0 >= BUDGET) { this.dueDirty = true; break; } this.show(c, lv); did++; }
-    for (let n = 0; this.done.length && ((!did && !n) || performance.now() - t0 < BUDGET); n++) { let b = 0, bp = Infinity; this.done.forEach((r, q) => { const c = this.chunks.get(r.id), p = c ? this.prio(c, r.level) : 0; if (p < bp) { bp = p; b = q; } }); this.arrive(this.done.splice(b, 1)[0]); }
+    const BG = BUDGET;
+    for (const [, c, lv] of due) { if (did && performance.now() - t0 >= BG) { this.dueDirty = true; break; } this.show(c, lv); did++; }
+    for (let n = 0; this.done.length && ((!did && !n) || performance.now() - t0 < BG); n++) { let b = 0, bp = Infinity; this.done.forEach((r, q) => { const c = this.chunks.get(r.id), p = c ? this.prio(c, r.level) : 0; if (p < bp) { bp = p; b = q; } }); this.arrive(this.done.splice(b, 1)[0]); }
     if (this.skirtsDirty && this.mats) this.skirtMesh();
-    if (this.rdirty.size) { for (const k of this.rdirty) { const B = this.rblocks.get(k); if (B) this.railBlock(B); } this.rdirty.clear(); }
-    if (this.blocksDirty.size) { for (const k of this.blocksDirty) { const B = this.blocks.get(k); if (B) this.blockMesh(B); } this.blocksDirty.clear(); }
+    // (a block's merged meshes rebuilt at most every REMERGE ms: while chunks arrive one after another (the start's ring), each
+    // arrival re-merged its whole block again, #371)
+    const now = performance.now();
+    if (this.rdirty.size) for (const k of [...this.rdirty]) { const B = this.rblocks.get(k); if (B && now - (B.at || -1e9) < REMERGE) continue; this.rdirty.delete(k); if (B) { this.railBlock(B); B.at = now; } }
+    if (this.blocksDirty.size) for (const k of [...this.blocksDirty]) { const B = this.blocks.get(k); if (B && now - (B.at || -1e9) < REMERGE) continue; this.blocksDirty.delete(k); if (B) { this.blockMesh(B); B.at = now; } }
     if (this.mats && this.coverVer !== this.maskVer) this.cover();
     const st = this.stats; this.progress(); if (st.firstViewMs != null && this.mats) { st.frames++; // (in flight: what's waiting, what's late)
       /* (the stand-ins, there for the shaders to compile behind the loading screen, drawn no more once the flight's well
@@ -490,7 +500,7 @@ export class Layout {
     const type = k === KIND.verge || k === KIND.gravel || k === KIND.ballast ? 'sand' : k >= KIND.tarmac || lot ? 'runway' : n.y < 0.8 ? 'rock' : w.loc.desert && !(w.real && w.real.forest(x, z) > 0.45) ? 'sand' : 'grass'; // (a desert's ground: sand, but pine needles under the rims' forests, as World.groundAt)
     return { h, n: type === 'runway' ? new THREE.Vector3(0, 1, 0) : n, type };
   }
-  dispose() { for (const wk of this.workers || []) wk.terminate(); for (const c of this.chunks.values()) for (const o of [...(c.mesh?.children || []),  ...(c.walls ? [c.walls] : [])]) o.geometry.dispose(); this.skirtAll?.geometry.dispose(); for (const B of this.blocks.values()) B.mesh?.geometry.dispose(); for (const B of this.rblocks.values()) for (const m of B.ms) m.geometry.dispose(); }
+  dispose() { for (const wk of this.workers || []) { wk.onmessage = wk.onerror = null; } this.workers = []; /* (the pool is the session's: layoutWorkers) */ for (const c of this.chunks.values()) for (const o of [...(c.mesh?.children || []),  ...(c.walls ? [c.walls] : [])]) o.geometry.dispose(); this.skirtAll?.geometry.dispose(); for (const B of this.blocks.values()) B.mesh?.geometry.dispose(); for (const B of this.rblocks.values()) for (const m of B.ms) m.geometry.dispose(); }
 }
 
 // a paved surface: its photo texture over a base colour (world-space, metres), and on the tarmac the markings from the

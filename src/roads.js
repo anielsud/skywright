@@ -42,7 +42,7 @@ export function flattenGrid(w, net) {
     }
   };
   for (const t of net.towns) flat(t.c, 420 * t.size, t.h);
-  carveGrid(w, allRoads(net), H, N, step, 0.6, net.junctions);
+  carveGrid(w, w.layout ? allRoads(net).filter((rd) => !inLayout(w, rd)) : allRoads(net), H, N, step, 0.6, net.junctions); // (not a road the baked layout draws: see flattenHi)
 }
 
 // Same for the hi-res bake heights: what physics, placement and the near-camera ground use
@@ -58,9 +58,13 @@ export function flattenHi(w, net, Hh, R) {
     }
   };
   for (const t of net.towns) flat(t.c, 420 * t.size, t.h);
-  carveGrid(w, allRoads(net), Hh, R, st, 0.75, net.junctions);
+  // (with the baked layout, a road wholly in its baked chunks isn't carved into the fine grid: the layout draws and drives
+  // there; the fine grid is seen there only before a chunk arrives. 1 s of New York's load, #371)
+  carveGrid(w, w.layout ? allRoads(net).filter((rd) => !inLayout(w, rd)) : allRoads(net), Hh, R, st, 0.75, net.junctions);
 }
 const allRoads = (net) => [...net.roads, ...(net.rail ? [net.rail] : [])];
+// whether a road lies wholly in the baked layout's chunks, with room either side for its carving (World.layoutAround; kept per road)
+export const inLayout = (w, rd) => !!w.layout && (rd._lay ??= (() => { const m = rd.width / 2 + 50; for (const p of rd.pts) if (!w.layoutAround(p.x, p.z, m)) return false; return true; })()); // (50 m: past a street's carving and the city ground's reach, CITY_REACH)
 // A city's open ground (the lots, plazas and pedestrian streets, the gaps between buildings and the strips between a
 // building line and the pavement: whatever OpenStreetMap leaves paved, cover.png 0, that is no road) lies at the
 // pavement's level, as a real city's does: not the raw heights, which the streets' grading left up to a metre or two
@@ -106,7 +110,7 @@ export function cityGround(w, net, Hh, R, levelled = null) { // (levelled(x, z):
     }
   };
   for (const rd of net.roads) {
-    if (rd.kind === 'highway' || rd.baked || rd.tunnel) continue;
+    if (rd.kind === 'highway' || rd.baked || rd.tunnel || inLayout(w, rd)) continue; // (nor one the baked layout draws: its open ground is the layout's, #371)
     const P = rd.pts, n = P.length, hw = rd.width / 2, br = rd.bridge, tb = rd.tube;
     for (let i = 0, a = -1; i < n - 1; i++) {
       if ((br?.[i] && br?.[i + 1]) || tb?.[i] || tb?.[i + 1]) { a = -1; continue; }
@@ -130,7 +134,7 @@ export function cityGround(w, net, Hh, R, levelled = null) { // (levelled(x, z):
 // embankment/cutting width beside a road on a heightfield of spacing st (physics and the skirt meshes)
 export const skirtWidth = (st) => Math.min(60, st * 0.75 + 10);
 // The road surface index World.sampleGrid / groundAt read (built once the fine heights are carved)
-export function roadSurface(w, net) { return new RoadSurface(w, allRoads(net), skirtWidth(w.hStep), w.detailGrid()[1] * 1.45, net.junctions); }
+export function roadSurface(w, net) { return new RoadSurface(w, allRoads(net).filter((rd) => !inLayout(w, rd) || rd.bridge?.some(Boolean) || rd.tube?.some(Boolean)), skirtWidth(w.hStep), w.detailGrid()[1] * 1.45, net.junctions); } // (not a road the baked layout draws and drives, on the ground: decks and tubes are today's everywhere, #371)
 
 // Real places: OSM roads get a profile too (smoothed, grade-limited, mapped bridges kept as straight decks), so they
 // can be carved in and driven like the planned ones. Reads the raw fine heights (w.Hh0).
@@ -446,9 +450,16 @@ export function buildRoadMeshes(w, net) {
   Object.assign(skirtMat, { onBeforeCompile: w.patchMat.onBeforeCompile, defines: w.patchMat.defines, userData: w.patchMat.userData, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   // (a bridge's abutment or pier standing on another way's carriageway or over a tube (a carriageway's bridge starting over the
   // other's tunnel carried out under it, layout/tubes.js underRoads, #358): none there, the deck's end on the tube's cover)
-  const footGrid = new Map(), FG = 20; net.roads.forEach((r) => { for (let i = 0; i + 1 < r.pts.length; i++) { if (r.bridge?.[i] && r.bridge?.[i + 1]) continue; const a = r.pts[i], b = r.pts[i + 1]; for (let gx = Math.floor(Math.min(a.x, b.x) / FG); gx <= Math.floor(Math.max(a.x, b.x) / FG); gx++) for (let gz = Math.floor(Math.min(a.z, b.z) / FG); gz <= Math.floor(Math.max(a.z, b.z) / FG); gz++) { const k = gx + ',' + gz; (footGrid.get(k) || footGrid.set(k, []).get(k)).push([r, i]); } } });
-  for (const e of w.real?.osm?.rails || []) { const f = e[2]; if (e[1] || e[4] || !f) continue; for (let k = 0; k + 3 < f.length; k += 2) { const a = { x: f[k], z: f[k + 1], y: -Infinity }, b = { x: f[k + 2], z: f[k + 3], y: -Infinity }, r = { width: 6, pts: [a, b] }; for (let gx = Math.floor(Math.min(a.x, b.x) / FG); gx <= Math.floor(Math.max(a.x, b.x) / FG); gx++) for (let gz = Math.floor(Math.min(a.z, b.z) / FG); gz <= Math.floor(Math.max(a.z, b.z) / FG); gz++) { const q = gx + ',' + gz; (footGrid.get(q) || footGrid.set(q, []).get(q)).push([r, 0]); } } } /* (a railway on the ground too (OpenStreetMap's, the layout's line): no pier on its track, #358) */
-  const onOther = (rd, x, z, y, pad) => { for (const [r, i] of footGrid.get(Math.floor(x / FG) + ',' + Math.floor(z / FG)) || []) { if (r === rd) continue; const a = r.pts[i], b = r.pts[i + 1], dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz || 1e-9, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / L2)), tube = r.tube?.[i] && r.tube?.[i + 1];
+  // (every road's footprint on the ground (and a railway's on its bed, OpenStreetMap's: no pier on its track, #358) by FG m
+  // cell: made in slices by the first tile built, feetGen (the whole map at once was ~0.6 s of New York's first frame, #371))
+  const FG = 20, fk = (gx, gz) => gx * 1e5 + gz; let footGrid = null;
+  const putSeg = (r, i, a, b) => { for (let gx = Math.floor(Math.min(a.x, b.x) / FG); gx <= Math.floor(Math.max(a.x, b.x) / FG); gx++) for (let gz = Math.floor(Math.min(a.z, b.z) / FG); gz <= Math.floor(Math.max(a.z, b.z) / FG); gz++) { const k = fk(gx, gz); let c = footGrid.get(k); if (!c) footGrid.set(k, (c = [])); c.push(r, i); } };
+  const feetGen = function* () { if (footGrid) return; const G = new Map(); footGrid = G; let n = 0;
+    for (const r of net.roads) { for (let i = 0; i + 1 < r.pts.length; i++) { if (r.bridge?.[i] && r.bridge?.[i + 1]) continue; putSeg(r, i, r.pts[i], r.pts[i + 1]); } if (++n % 2000 === 0) { footGrid = null; yield; if (footGrid?.done) return; footGrid = G; } }
+    for (const e of w.real?.osm?.rails || []) { const f = e[2]; if (e[1] || e[4] || !f) continue; for (let k = 0; k + 3 < f.length; k += 2) { const a = { x: f[k], z: f[k + 1], y: -Infinity }, b = { x: f[k + 2], z: f[k + 3], y: -Infinity }; putSeg({ width: 6, pts: [a, b] }, 0, a, b); } }
+    footGrid = G; footGrid.done = true; };
+  const feet = () => { if (!footGrid?.done) { footGrid = null; const g = feetGen(); while (!g.next().done); } return footGrid; };
+  const onOther = (rd, x, z, y, pad) => { const c = feet().get(fk(Math.floor(x / FG), Math.floor(z / FG))) || []; for (let q = 0; q < c.length; q += 2) { const r = c[q], i = c[q + 1]; if (r === rd) continue; const a = r.pts[i], b = r.pts[i + 1], dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz || 1e-9, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / L2)), tube = r.tube?.[i] && r.tube?.[i + 1];
       if (a.y + (b.y - a.y) * t < y - 2 && Math.hypot(x - a.x - dx * t, z - a.z - dz * t) < r.width / 2 + (tube ? 1.2 : 0) + pad) return true; } return false; };
   const ABUT_DOWN = 0.08; // m: a deck's top and its abutments' under its carriageway (the layout's, or today's tarmac on it)
   const SW = skirtWidth(w.hStep), meshH = (x, z) => { const fx = (x + w.half) / w.hStep, fz = (z + w.half) / w.hStep; return fx >= 0 && fz >= 0 && fx < w.hR && fz < w.hR ? w.triAt(w.Hh, w.hR + 1, fx, fz) : w.sampleCoarse(x, z); };
@@ -480,7 +491,7 @@ export function buildRoadMeshes(w, net) {
   // painted on it (an alley); made only for the surfaces this place has
   const used = new Set([...net.roads.filter((r) => r.minor).map((r) => r.surf || 0), ...(net.areas || []).map((a) => a.surf || 0)]);
   const paths = used.has(1) || used.has(2) ? pathMaterial(region) : null, pathMat = (sf) => (sf === 1 || sf === 2 ? paths : tarmac);
-  const J = net.roads.some((r) => r.jn) ? junctionsFromNodes(net.roads, region, city, net.junctions) : findJunctions(net.roads, region, city);
+  let J0 = null; const J = new Proxy([], { get: (t, k) => (J0 ??= net.roads.some((r) => r.jn) ? junctionsFromNodes(net.roads, region, city, net.junctions) : findJunctions(net.roads, region, city))[k] }); // (each road's junctions: worked out when the first tile is built, #371)
   // where a road lies on the ground its surface is the ground physics drives on (World.sampleGrid), not its own profile:
   // where two roads' footprints overlap (side by side at different heights, a slip road, the mouth of a junction)
   // that is one surface, blended between them (RoadSurface.blend), and a ribbon at its own profile sank under it: the
@@ -828,15 +839,25 @@ export function buildRoadMeshes(w, net) {
     for (const A of as) plazaMesh(A);
     accGeo(jBox, tarmac); if (sidewalk) accGeo(jPave, sidewalk);
   };
-  const buildTile = (t, cam) => {
-    pending = new Map(); bridgeGeos = [];
+  // building a tile, a road at a time (a generator: update resumes it within its budget; New York's 2.5 km tiles were
+  // ~200 ms each, the 4 ms budget couldn't split them, #371). Its geometry lists are its own, swapped in while it runs.
+  const tileGen = function* (t, cam) {
+    const st = { pending: new Map(), bridgeGeos: [], tubeGeos: [], lightGeos: [] };
+    const swapIn = () => { pending = st.pending; bridgeGeos = st.bridgeGeos; tubeGeos = st.tubeGeos; lightGeos = st.lightGeos; };
+    const swapOut = () => { st.pending = pending; st.bridgeGeos = bridgeGeos; st.tubeGeos = tubeGeos; st.lightGeos = lightGeos; pending = null; };
+    swapIn();
     const lamps = [], poles = [];
-    tubeGeos = []; lightGeos = [];
     if (LAY && t.lay === undefined) { t.lay = { roads: t.roads.map((k) => roadBox(net.roads[k])), juncs: (t.juncs || []).map((B) => (boxIn(...B.bb) ? B.bb : null)), plazas: (t.plazas || []).map((A) => (boxIn(...A.bb) ? A.bb : null)) }; }
     const skip = [], keep = (kind, arr) => arr.filter((x, q) => { const b = t.lay?.[kind][q]; if (!covered(b, cam)) return true; skip.push([kind, x, b]); return false; });
-    groundMeshes(t, keep('roads', t.roads), keep('juncs', t.juncs || []), keep('plazas', t.plazas || []));
+    const ks = keep('roads', t.roads), js = keep('juncs', t.juncs || []), as = keep('plazas', t.plazas || []);
     t.skip = skip.length ? skip : null; // ([kind, road index / junction / plaza, its box] each)
-    for (const k of t.roads) { bridgeMesh(net.roads[k]); tubeMesh(net.roads[k]); if (!net.roads[k].tunnel) lampsFor(net.roads[k], lamps, poles, J[k]); }
+    if (!footGrid?.done) { swapOut(); for (const g = feetGen(); !g.next().done;) yield; swapIn(); } // (the footprints, a slice a step)
+    for (const k of ks) { roadMesh(net.roads[k], k); swapOut(); yield; swapIn(); }
+    jBox = acc(); jPave = acc();
+    for (const B of js) junctionMesh(B, (B.nd * 7.31) % 97);
+    for (const A of as) plazaMesh(A);
+    accGeo(jBox, tarmac); if (sidewalk) accGeo(jPave, sidewalk);
+    for (const k of t.roads) { bridgeMesh(net.roads[k]); tubeMesh(net.roads[k]); if (!net.roads[k].tunnel) lampsFor(net.roads[k], lamps, poles, J[k]); swapOut(); yield; swapIn(); }
     if (tubeGeos.length) { const m = new THREE.Mesh(mergeAll(tubeGeos), tubeMat); m.receiveShadow = true; group.add(m); t.meshes.push(m); }
     if (lightGeos.length) { const m = new THREE.Mesh(mergeAll(lightGeos), tubeLight); group.add(m); t.meshes.push(m); }
     lampMeshes(lamps, poles, t);
@@ -849,6 +870,7 @@ export function buildRoadMeshes(w, net) {
     if (bridgeGeos.length) { const m = new THREE.Mesh(mergeAll(bridgeGeos), concrete); m.castShadow = m.receiveShadow = true; group.add(m); t.meshes.push(m); }
     t.built = true; pending = null; w.layout?.touch(); /* (a baked layout chunk under it already: not drawn there, layout/runtime.js cover) */
   };
+  let cur = null; // (the tile being built: { t, gen })
   // the ground meshes a tile left to the layout (buildTile), now the layout doesn't cover them
   const buildRest = (t, cam) => {
     const go = t.skip.filter(([, , b]) => !covered(b, cam)); if (!go.length) return false;
@@ -873,9 +895,16 @@ export function buildRoadMeshes(w, net) {
   // (stepClock.js: under the test stepper, ms tiles instead of ms milliseconds)
   group.userData.update = (cam, ms = 4, within = 0) => {
     const t0 = performance.now(); let n = 0;
-    let todo = all.filter((t) => !t.built && (!D || near(t, cam) < D));
-    if (todo.length) { todo.sort((a, b) => near(a, cam) - near(b, cam)); for (const t of todo) { if ((STEP.on ? n >= Math.max(1, ms) : performance.now() - t0 > ms) && near(t, cam) > within) break; buildTile(t, cam); n++; } }
-    for (const t of all) if (t.skip && (STEP.on ? n < Math.max(1, ms) : performance.now() - t0 <= ms) && buildRest(t, cam)) n++; // (the camera's left: what the layout covered there, meshed)
+    const over = () => (STEP.on ? n >= Math.max(1, ms) : performance.now() - t0 > ms);
+    let todo = all.filter((t) => !t.built && (!D || near(t, cam) < D) && t !== cur?.t);
+    if (cur || todo.length) { todo.sort((a, b) => near(a, cam) - near(b, cam));
+      for (;;) {
+        if (!cur) { const t = todo.shift(); if (!t || (over() && near(t, cam) > within)) break; cur = { t, gen: tileGen(t, cam) }; }
+        const force = STEP.on || (within > 0 && near(cur.t, cam) <= within); // (within 0: none forced, the camera's own tile neither) // (a tile it must have now, or the test stepper's whole tiles: to the end)
+        while (!cur.gen.next().done) if (!force && over()) break;
+        if (!cur.t.built) break; cur = null; n++;
+      } }
+    if (!cur) for (const t of all) if (t.skip && !over() && buildRest(t, cam)) n++; // (the camera's left: what the layout covered there, meshed)
     for (const t of all) if (t.built) {
       const d = near(t, cam), v = !D || d < D; if (D) for (const m of t.meshes) m.visible = v;
       for (const k of t.walks || []) { k.m.geometry.setDrawRange(0, d < KERB_D ? Infinity : k.split); k.m.visible = v && d < WALK_D; } // (the kerbs' faces: near only)

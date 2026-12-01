@@ -15,6 +15,7 @@
 // everything that drives or floats (collide.js: one CollisionMesh, like the stunt park's), so cars can drive out onto
 // the piers. Drawn as one merged mesh on the world's building material (one draw call), the moored boats as one mesh
 // per material (all of them merged), lamps on the world's night-lights points: no new shaders.
+import { PARTS } from './parts.js';
 import * as THREE from 'three';
 import { Builder, C } from './buildings.js';
 import { CollisionMesh } from './collide.js';
@@ -44,7 +45,7 @@ export class Marina {
     this.group = new THREE.Group(); this.group.name = 'marina'; world.group.add(this.group);
     if (this.river) this.buildRiver(); else this.buildHarbour();
     this.cm.build();
-    this.buildBoats();
+    { const L = (world.later ??= []), step = () => { if (prewarmMarina()) L.unshift(step); else this.buildBoats(); }; L.push(step); } // (the moored boats after the start, a boat a frame (prewarmMarina's steps), then placed: World.later, #371)
     const m = new THREE.Mesh(this.A.toGeometry(), world.windowMats[0]); m.castShadow = m.receiveShadow = true; this.group.add(m); this.A = null;
     if (this.lamps.length) {
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.lamps, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(this.lampCol, 3));
@@ -225,7 +226,7 @@ export class Marina {
 // worked out once; every flight's marina clones them (shared geometry: World.dispose only disposes the merged copy).
 let _boats = null;
 const _boatStatics = new Map();
-const stockBoats = () => (_boats ??= makePresets().filter((d) => analyze(d).boat));
+const stockBoats = () => (_boats ??= makePresets().filter((d) => d.parts.some((p) => PARTS[p.id]?.boatHull) && analyze(d).boat)); // (a hull first: analysing every preset was ~0.25 s, #371)
 function boatStatic(d) {
   let s = _boatStatics.get(d.name); if (s) return s;
   const b = buildStatic(d), lift = b.children[0].position.y - d.parts[0].pos[1], wl = analyze(d).waterline ?? 0; // (buildStatic stood it on its lowest point)

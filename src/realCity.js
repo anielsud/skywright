@@ -19,7 +19,7 @@ import { decodeLayout } from './layout/format.js';
 import { roadIndex, LATER, setBack, holeInside, fitBox, footBoxes, boundBox, inParts, irregular, lazyParts, packRing, unpackRing, FOOT, MAJOR, streetWalls, PASSAGE, clip, intrusion, WORK, workSince, Refiner, fillBare } from './setback.js';
 
 const PQ = 16; // GPU position units per metre: int16 positions relative to each mesh's centre (+-2 km, 6 cm steps)
-const GROUP = 2; // tall buildings: the far ones drawn by height, by their distance to these GROUP x GROUP data tiles
+const GROUP = 2, TALL_NOW = 2000; // (TALL_NOW: m from the start, the tall buildings built at load: buildTall) tall buildings: the far ones drawn by height, by their distance to these GROUP x GROUP data tiles
 const TALL_CELL = 500, LOW_CELL = 500; // (m) one mesh per cell (by a footprint's middle): culled each on its own
 const FURN_CELL = 1000; // (m) roof furniture: an InstancedMesh per kind per FURN_CELL cell of a tall group (a low tile's: per tile), culled each on its own (FurnK)
 const LOW_R = { low: 900, medium: 1600, high: 2400, ultra: 2600 }; // low buildings within this distance of the camera
@@ -629,9 +629,9 @@ export class CityScenery {
       groups.get(k).push(t);
     }
     this.tallGroups = [];
-    const R = {};
+    const R = {}, jobs = [];
     for (const [k, ts] of groups) {
-      // all the group's tall records, tallest first
+      // all the group's tall records, tallest first (read for every group now: each tile's low buildings start after them, lowOff)
       const recs = [];
       for (const t of ts) {
         const [cx, cz] = this.tileCentre(t.i, t.j);
@@ -640,6 +640,22 @@ export class CityScenery {
         t.lowOff = o;
       }
       recs.sort((a, b) => b.top - a.top);
+      jobs.push([k, recs]);
+    }
+    // the groups within TALL_NOW of the start built now, nearest first; the rest a group a frame once the flight has started
+    // (World.later), #371: all of New York's at load was 1.3 s. Without a start (the bakes, Node), all now.
+    const st = this.w.startAt, dOf = ([k]) => { const [gi, gj] = k.split(',').map(Number); return Math.hypot(H.x0 + (gi + 0.5) * GROUP * H.tile - st[0], H.z0 + (gj + 0.5) * GROUP * H.tile - st[1]); };
+    if (st && !CityScenery.bake) jobs.sort((a, b) => dOf(a) - dOf(b));
+    this.tallTodo = st && !CityScenery.bake ? jobs.filter((j) => dOf(j) > TALL_NOW) : [];
+    for (const j of jobs) if (!this.tallTodo.includes(j)) this.tallGroup(...j);
+    for (const j of this.tallTodo) (this.w.later ??= []).push(() => { this.tallGroup(...j); this.tallMeshes = this.tallGroups.flatMap((g) => g.cells); }); // (the rest after the start, a group a frame, nearest first: World.later)
+    this.tallMeshes = this.tallGroups.flatMap((g) => g.cells); // (the near meshes: every building of the group once)
+    for (const t of this.tiles.values()) if (t.lowOff == null) t.lowOff = t.off; // (tiles with no tall buildings)
+  }
+  // one GROUP x GROUP group's tall buildings (recs: its records, tallest first): its meshes
+  tallGroup(k, recs) {
+    const H = this.city.hdr, U = this.city.U, S = this.city.S, R = {};
+    {
       // The group's buildings, written into one vertex buffer (one writer: destruction.js finds a building's vertices
       // through it), with their far copies (made after load: farStep; mostly the same triangles, a few vertices of their
       // own in the room after the buildings'), are drawn three ways, each through an index buffer of its own over them:
@@ -667,7 +683,7 @@ export class CityScenery {
       }
       while (lv.length < LEVELS.length - 1) lv.push(M.ni);
       M.far = null;
-      if (!M.n) continue;
+      if (!M.n) return;
       // room after the buildings' vertices for the far copies' own (made later: farStep), copies of the first vertex
       // till then (the bounds as they were; nothing draws them)
       const nearN = M.n, room = Math.ceil(nearN * FAR_ROOM) + 64;
@@ -714,8 +730,6 @@ export class CityScenery {
       this.stats.tris += M.ni / 3; this.farStats.nearVerts += nearN; this.farStats.room += room;
       this.tallGroups.push(g);
     }
-    this.tallMeshes = this.tallGroups.flatMap((g) => g.cells); // (the near meshes: every building of the group once)
-    for (const t of this.tiles.values()) if (t.lowOff == null) t.lowOff = t.off; // (tiles with no tall buildings)
   }
 
   // A cell's far mesh (c: the cell), over its group's vertices (G: the group mesh's geometry; J: its far copies'
@@ -1140,10 +1154,10 @@ export class CityScenery {
   // mesh), the jobs nearest the distance their mesh switches at first; a few buildings a frame (budget ms, or under the
   // test stepper units: stepClock.js). Until a cell's (a group's) copies exist it draws its near meshes as it did.
   farPlan(cam) {
-    if (!this.farQ) {
-      this.farQ = [];
+    if (!this.farQ || this.tallGroups.some((g) => g.far && !g.farQueued)) {
+      this.farQ ??= [];
       for (const g of this.tallGroups) {
-        const gf = g.far; if (!gf) continue;
+        const gf = g.far; if (!gf || g.farQueued) continue; g.farQueued = true; // (a group built after load: its jobs added then)
         const per = gf.cells.map(() => []); for (let r = 0; r < gf.pk.n; r++) per[gf.pk.prm[r * FAR_NP + 1]].push(r);
         per.forEach((recs, ci) => { if (recs.length && gf.cells[ci]) { this.farQ.push({ g, ci, recs, k: 0 }); gf.jobs++; } });
         const recs = []; for (let r = 0; r < gf.pk.n && gf.pk.prm[r * FAR_NP] >= LEVELS[LEVELS.length - 2]; r++) recs.push(r);

@@ -9,6 +9,8 @@ import { cabinBakesReady } from './cabinLight.js';
 import { Aircraft, REALISM } from './aircraft.js';
 import { World, LOCATIONS, WEATHER, baseTier } from './world.js';
 import { Traffic, parkedStatic } from './traffic.js';
+import { layoutWorkers } from './layout/runtime.js';
+import { layoutWanted } from './layout/format.js';
 import { prewarmMarina } from './marina.js';
 import { Effects } from './effects.js';
 import { SonicFX } from './sonic.js';
@@ -684,9 +686,11 @@ function startFlight(cfgOverride) {
   // is built (#294): a car's street start near the place's hint, anything else about the airfield)
   const st0 = hangar.stats || analyze(hangar.design), road = st0.car && !st0.heli && cfg.landStart === 'road';
   let layoutAt = [0, 0]; const startAt = (meta, osm) => (layoutAt = road ? roadHint(loc, meta, osm.places) : [0, 0]);
+  if (loc?.real && layoutWanted()) layoutWorkers(); // (the layout's meshing workers made now, while the data downloads: their scripts load before the World is built, #371)
   const place = loadReal(loc, qualityTier(), (f) => (msg.textContent = `Loading ${loc.name}… ${Math.round(f * 100)}%`), startAt);
   // (and the street cars' models, so the World is built with them: trafficModelsNow; never rejects)
   const ready = Promise.all([place, trafficModels(baseTier(qualityTier()))]);
+  if (!warmAtlasDone) { warmAtlasDone = true; setTimeout(() => prewarmAtlas({ low: 128, medium: 192, ultra: 384 }[qualityTier()] ?? 256), 0); } // (the building atlas the World needs, painted while the data comes, #371)
   ready.then(() => { const t = performance.now(); setTimeout(() => {
     mark(rec, 'data', t); // (when the data was in: the 50 ms below is the page getting to show the message)
     msg.textContent = msg0;
@@ -702,15 +706,22 @@ function prewarmWorld() {
   let lastInput = performance.now();
   for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart']) addEventListener(ev, () => (lastInput = performance.now()), { capture: true, passive: true });
   const quiet = () => state === 'hangar' && performance.now() - lastInput > 2000 && !hangar.envDirty && !hangar.env?.restoring && document.getElementById('modal-root')?.style.display !== 'block';
-  const parked = PARKED.map((i) => () => parkedStatic(presets[i]));
   const next = (ms = 250) => setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(step) : step()), ms);
   const step = (deadline) => {
     if (!quiet() || (deadline && deadline.timeRemaining() < 40)) return next(1000);
-    if (prewarmMarina()) return next();
-    const p = parked.shift(); if (p) { p(); return next(); }
-    prewarmAtlas({ low: 128, medium: 192, ultra: 384 }[qualityTier()] ?? 256); // (the cell size World's buildings use)
+    if (warmStep()) next();
   };
   next(1000);
+}
+// one block of that warming (true: more to do). Also run while a flight's data downloads (startFlight: the main thread
+// waits on the network then; a Fly pressed straight after boot found none of it done, ~1.4 s of New York's start, #371)
+let warmParked = null, warmAtlasDone = false;
+function warmStep() {
+  if (prewarmMarina()) return true;
+  warmParked ??= PARKED.map((i) => () => parkedStatic(presets[i]));
+  const p = warmParked.shift(); if (p) { p(); return true; }
+  if (!warmAtlasDone) { warmAtlasDone = true; prewarmAtlas({ low: 128, medium: 192, ultra: 384 }[qualityTier()] ?? 256); } // (the cell size World's buildings use)
+  return false;
 }
 // A restart keeps the World (and its scene) when what it is built from hasn't changed (World.key): endFlight(true)
 // reset()s it and leaves it here, the next buildFlight takes it. Building one costs 1.3-2.5 s. Only for a restart:
@@ -733,7 +744,7 @@ function buildFlight(cfg, layoutAt = null) {
     scene = new THREE.Scene();
     world = new World(renderer, scene, { location: cfg.location, quality: qualityTier(), time: cfg.time, weather: cfg.weather, layoutAt });
     const moonSet = MOONS.find(([k]) => k === cfg.moon)?.[2]; if (moonSet != null) world.setMoonAge(moonSet); // 'real' keeps today's phase
-    world.addParked(PARKED.map((i) => parkedStatic(presets[i]))); // (kept per design for the session: traffic.js)
+    (world.later ??= []).push(...PARKED.map((i) => () => parkedStatic(presets[i])), () => world.addParked(PARKED.map((i) => parkedStatic(presets[i])))); // (kept per design for the session: traffic.js; after the start, a plane a frame: World.later, #371)
     kids = new Set(scene.children);
   }
   const rec = startRec; startRec = null; mark(rec, 'world');
@@ -1612,6 +1623,7 @@ function frame(now) {
       // A program first made DURING the draw is a stall: the frame waits for it to compile (#273). Ones readyFirst made
       // between frames are not: those objects wait hidden. (Under the loading screen, compiling in the draw is the point.)
       if (!F.warm && progs.length > n0) { const names = progs.slice(n0).map((p) => `${p.name} ${p.cacheKey?.slice(-48)}`).join(' | '); console.warn(`[shaders] ${progs.length - n0} compiled in flight, stalling a frame: ${names}`); window.__inflightCompiles = (window.__inflightCompiles || 0) + progs.length - n0; }
+      if (!F.warm && F.world.later?.length) F.world.later.shift()(); // (what the World left till after the start: one job a frame, its shaders compiled hidden, readyFirst)
       if (restore) { restore(); compileWith(F.scene, F.effects.boom, warm); } // and every shader as lit by a crash's explosion flash (effects.js)
       // ...and until the ground photos have arrived (their upload, and the rock impostors' re-capture, would hitch), and the street cars' models (startFlight loads them first, so this is a safety net)
       else if (warm) { const lp = F.world.layout?.progress() ?? 1, lm = $('#loading p'); if (lp < 1) { warm.msg ??= lm.textContent; lm.textContent = `Laying out the streets… ${Math.round(lp * 100)}%`; } const sp = F.spawn.x, LY = F.world.layout, under = !F.reseat || LY.readyIn(sp.x - 2, sp.z - 2, sp.x + 2, sp.z + 2); /* (a start on the ground: the layout's chunk under it in, reseat) */
@@ -1630,6 +1642,11 @@ function frame(now) {
 function compileAsync(scene, cam) {
   const mats = renderer.compile(scene, cam);
   if (!renderer.extensions.has('KHR_parallel_shader_compile')) return Promise.resolve(scene);
+  // (and while the GPU compiles, the textures uploaded: the main thread waits idle then, and the first frame did all of it, #371)
+  const texs = new Set(); for (const m of mats) { for (const v of Object.values(m)) if (v?.isTexture) texs.add(v); for (const u of Object.values(m.uniforms || m.userData?.U || {})) if (u?.value?.isTexture) texs.add(u.value); }
+  const up = [...texs].filter((t) => t.image && !t.isRenderTargetTexture && !renderer.properties.get(t).__webglTexture);
+  const upload = () => { const t0 = performance.now(); while (up.length && performance.now() - t0 < 25) { try { renderer.initTexture(up.pop()); } catch { /* (a texture three can't init outside a draw: it uploads then) */ } } if (up.length) setTimeout(upload, 0); };
+  setTimeout(upload, 0);
   return new Promise((res) => { const poll = () => { mats.forEach((m) => { const p = renderer.properties.get(m)?.currentProgram; if (!p || p.isReady()) mats.delete(m); }); if (mats.size) setTimeout(poll, 10); else res(scene); }; poll(); });
 }
 // Objects that join the flight scene after the warm-up (streamed tiles, street cars, late models, other players, #273)
