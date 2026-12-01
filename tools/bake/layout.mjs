@@ -85,6 +85,8 @@ export async function bakePlace(a, world, asksOf, cache) {
     const bytes = gzipSync(raw, { level: 9 }), file = `${ix}_${iz}.${createHash('sha256').update(bytes).digest('hex').slice(0, 10)}.bin.gz`; writeFileSync(dir + file, bytes); keep.set(k, { ix, iz, file }); bytesAll += bytes.length; lenAll += seen.get(k) || 0; if (!seen.has(k)) { bytesExtra += bytes.length; filesExtra++; } }
   const all = [...keep.values()].sort((p, q) => p.iz - q.iz || p.ix - q.ix), ground = []; for (const c of all) { if (c.file) continue; const g = ground.at(-1); if (g && g[0] === c.iz && g[2] === c.ix - 1) g[2] = c.ix; else ground.push([c.iz, c.ix, c.ix]); }
   const chunksOut = all.filter((c) => c.file).sort((p, q) => p.ix - q.ix || p.iz - q.iz), fb = [...fallback].map(([k, w]) => { const [ix, iz] = k.split(',').map(Number); return { ix, iz, why: w }; }).sort((p, q) => p.ix - q.ix || p.iz - q.iz);
+  // (the World's network the layout was baked from, for the game to load instead of working it out: src/netBake.js, #371)
+  if (cs[0] === 'all') { if (!P.net) throw new Error(`${id}: the World has no network to bake (netBytes)`); writeFileSync(`assets/real/${id}/net.bin.gz`, gzipSync(P.net, { level: 9 })); }
   writeFileSync(dir + 'index.json', JSON.stringify({ v: LAYOUT_V, size: CHUNK, chunks: chunksOut, ...(ground.length ? { ground } : {}), fallback: fb }) + '\n');
   // the extent: its chunk pairs where one side is the layout's and the other today's (a chunk that failed a check), and
   // its outer edge against today's terrain there (World.sampleGrid: the skirt's other end), each fine edge point
@@ -160,7 +162,7 @@ async function solvePlace(id, cs, world, asksOf, tb) {
   const r = bakeLayout(world, chunks, (...m) => { if (!/^\s+\[layout\]\s{3}/.test(m[0])) console.log(...m); });
   // ---- each chunk's natural ground as the runtime's (Layout.lattice), and the asks
   const grid = groundGrid(world), G = r.chunks.map(({ ix, iz }) => latticeHeights(world, grid, latticeOf({ x0: ix * CHUNK, z0: iz * CHUNK, size: CHUNK }, grid)));
-  return { seen, bt, wanted, extent, extra, fallback, chunks, r, grid, G, asks: asksOf ? await asksOf(world) : null, city: !!world.real?.city, tb };
+  return { seen, bt, wanted, extent, extra, fallback, chunks, r, grid, G, asks: asksOf ? await asksOf(world) : null, city: !!world.real?.city, tb, net: world.netBytes };
 }
 // the layout's extent: the World's core and every chunk with roads (seen), closed (a notch or a gap one or two chunks wide
 // between road chunks filled: 8-neighbour dilate, then erode) and with no holes -> Set('ix,iz')

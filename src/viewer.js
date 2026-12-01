@@ -208,7 +208,7 @@ export async function start(S) {
     if (V.settle) { if (now > V.settle.until) V.settle = null; else placeAt(V.settle.it); }
     follow();
     w.update(1 / 60, cam, new T3.Vector3(), []); w.towns?.update(1 / 60, w.t, null, cam.position);
-    if (now - lastRoads > 500) { lastRoads = now; w.roadGroup?.userData.update?.(cam.position, 1e5, 3000); }
+    if (now - lastRoads > 500) { lastRoads = now; w.roadGroup?.userData.update?.(cam.position, 0, 1500); } // (the road tiles within 1.5 km built now; the rest as the game builds them, World.update: a few ms a frame, #371. It built every tile in reach at once, ~5 s of New York's load)
     if (now - lastRead > 200) { lastRead = now; readout(); for (const [it, m] of marks) if (it.y == null) m.pole.position.y = poseY(it.x, it.z); } // (a link's location: its ground as it streams in (before, today's: a mountain over a tunnel))
     const r = renderer().getBoundingClientRect(), p = new T3.Vector3();
     for (const [it, m] of marks) { p.set(it.x, m.pole.position.y + 8.5, it.z).project(cam); const vis = p.z < 1 && Math.abs(p.x) < 1.1 && Math.abs(p.y) < 1.1; m.lab.style.display = vis ? 'block' : 'none';

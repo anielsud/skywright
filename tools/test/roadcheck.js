@@ -9,7 +9,7 @@
 //   crossings: two roads crossing on the ground without a shared node are either level (0.3 m) or clearly apart (3 m).
 // Only inside the core map (200 m in from its edge: the roads stop there).
 // The roads are read from world.net, not through the code under test's own junction logic.
-export const nodeSuite = { files: ['src/roads.js', 'src/roadgrade.js', 'src/realworld.js', 'src/world.js', 'src/roadnet.js', 'src/roadPack.js', 'src/junctions.js', 'src/roadSurface.js', 'src/vehicles.js', 'src/laneGraph.js', 'src/signals.js', 'src/trafficModels.js', 'tools/test/roadcheck.js'] }; // (and the ground detail: detailCheck)
+export const nodeSuite = { files: ['src/roads.js', 'src/roadgrade.js', 'src/realworld.js', 'src/world.js', 'src/roadnet.js', 'src/netBake.js', 'src/junctions.js', 'src/roadSurface.js', 'src/vehicles.js', 'src/laneGraph.js', 'src/signals.js', 'src/trafficModels.js', 'tools/test/roadcheck.js'] }; // (and the ground detail: detailCheck)
 
 import { layoutWanted } from '../../src/layout/format.js';
 
@@ -36,7 +36,7 @@ export function sampled(w) {
 }
 // (known, #368: one car sighting each on a minor way, accepted until fixed)
 const MINOR_KNOWN = [[-9549, 11139], [-9401, 6301]];
-export function cases() { return [...PLACES.map((loc) => ({ id: loc, loc, world: loc, cost: loc === 'nyc' ? 60 : 15 })), ...PLACES.map((loc) => ({ id: `${loc} ground detail`, loc, world: loc, detail: true, cost: 3 })), ...PLACES.map((loc) => ({ id: `${loc} traffic`, loc, world: loc, traffic: true, cost: 3 })), { id: 'nyc traffic safety', loc: 'nyc', world: 'nyc', safety: true, cost: 12 }, { id: 'nyc posts', loc: 'nyc', world: 'nyc', posts: true, cost: 6 }, { id: 'traffic models face forward', models: true, cost: 0.2 }, ...PLACES.map((loc) => ({ id: `${loc} road pack`, loc, world: loc, pack: true, cost: 2 })), ...['lauterbrunnen', 'nyc'].map((loc) => ({ id: `${loc} tunnel drive`, loc, world: loc, tunnel: true, cost: 6 })), ...PLACES.map((loc) => ({ id: `${loc} ground under the road`, loc, world: loc, bleed: true, cost: loc === 'nyc' ? 30 : 12 })), { id: 'nyc open ground', loc: 'nyc', world: 'nyc', cityGround: true, cost: 6 }, ...['lauterbrunnen', 'nyc'].map((loc) => ({ id: `${loc} junctions`, loc, world: loc, junctions: true, cost: loc === 'nyc' ? 40 : 10 })), ...PLACES.map((loc) => ({ id: `${loc} off the street network`, loc, world: loc, minor: true, cost: loc === 'nyc' ? 25 : 8 })), { id: 'nyc pavements', loc: 'nyc', world: 'nyc', pavements: true, cost: 20 }].map((c) => (TODAY_ONLY.some((k) => c[k]) ? { ...c, today: true } : c)).filter((c) => !layoutWanted() || !c.today); } // (today: CI runs them with SKY_LAYOUT=0, --only '"today":true')
+export function cases() { return [...PLACES.map((loc) => ({ id: loc, loc, world: loc, cost: loc === 'nyc' ? 60 : 15 })), ...PLACES.map((loc) => ({ id: `${loc} ground detail`, loc, world: loc, detail: true, cost: 3 })), ...PLACES.map((loc) => ({ id: `${loc} traffic`, loc, world: loc, traffic: true, cost: 3 })), { id: 'nyc traffic safety', loc: 'nyc', world: 'nyc', safety: true, cost: 12 }, { id: 'nyc posts', loc: 'nyc', world: 'nyc', posts: true, cost: 6 }, { id: 'traffic models face forward', models: true, cost: 0.2 }, ...PLACES.map((loc) => ({ id: `${loc} network bake`, loc, world: loc, net: true, cost: 2 })), ...['lauterbrunnen', 'nyc'].map((loc) => ({ id: `${loc} tunnel drive`, loc, world: loc, tunnel: true, cost: 6 })), ...PLACES.map((loc) => ({ id: `${loc} ground under the road`, loc, world: loc, bleed: true, cost: loc === 'nyc' ? 30 : 12 })), { id: 'nyc open ground', loc: 'nyc', world: 'nyc', cityGround: true, cost: 6 }, ...['lauterbrunnen', 'nyc'].map((loc) => ({ id: `${loc} junctions`, loc, world: loc, junctions: true, cost: loc === 'nyc' ? 40 : 10 })), ...PLACES.map((loc) => ({ id: `${loc} off the street network`, loc, world: loc, minor: true, cost: loc === 'nyc' ? 25 : 8 })), { id: 'nyc pavements', loc: 'nyc', world: 'nyc', pavements: true, cost: 20 }].map((c) => (TODAY_ONLY.some((k) => c[k]) ? { ...c, today: true } : c)).filter((c) => !layoutWanted() || !c.today); } // (today: CI runs them with SKY_LAYOUT=0, --only '"today":true')
 
 // The ways off the street network (roads.js rd.minor: pedestrian streets, paved footpaths, alleys and service roads,
 // tracks) and the plazas (net.areas), every place: they are there (at least MINOR_MIN of each), drawn (the road
@@ -702,14 +702,13 @@ export async function runCase(c, ctx) {
       { name: `${c.loc}: cars don't drive through each other`, ok: o.long <= 0.02 * o.cars / o.samples, why: `${o.long} pairs of cars overlapping for over 2 s (worst ${o.worst.toFixed(1)} s), ${o.pairs} overlaps in all, ~${(o.cars / o.samples).toFixed(0)} cars within 400 m, ${(100 * o.still / Math.max(1, o.still + o.moving)).toFixed(0)}% standing${o.ex.length ? '; e.g. ' + o.ex.slice(0, 2).join('; ') : ''}` },
     ];
   }
-  if (c.pack) { // the deploy's road pack (roadPack.js) gives back exactly the roads it was made from
-    const { encodeRoads, decodeRoads } = await import('../../src/roadPack.js'), roads = w.net.roads, P = decodeRoads(encodeRoads(roads, 'test'));
-    let worst = 0, bad = 0;
-    roads.forEach((rd, k) => { const q = P.roads[k];
-      if (!q || q.pts.length !== rd.pts.length || q.kind !== rd.kind || !!q.minor !== !!rd.minor || (q.surf || 0) !== (rd.surf || 0) || q.oneway !== (rd.oneway || 0) || JSON.stringify(q.jn) !== JSON.stringify(rd.jn || []) || q.bridge.some((b, i) => b !== !!rd.bridge?.[i])) { bad++; return; }
-      rd.pts.forEach((p, i) => { worst = Math.max(worst, Math.abs(p.x - q.pts[i].x), Math.abs(p.y - q.pts[i].y), Math.abs(p.z - q.pts[i].z)); }); });
-    return [{ name: `${c.loc}: the road pack gives back its roads`, ok: !bad && worst < 0.011 && P.key === 'test', why: `${bad} roads differ, points within ${(worst * 100).toFixed(1)} cm` }];
+  if (c.net) { // the World's network as baked (src/netBake.js): its encoding gives back exactly the roads it was made from (a World's roads went through it already: the same bytes again)
+    const { encodeNet, decodeNet } = await import('../../src/netBake.js'), st = { twins: w.twinsNarrowed, dive: w.tubeDive }, roads = w.net.roads.map((rd) => Object.fromEntries(Object.entries(rd).filter(([k]) => !k.startsWith('_'))));
+    let a, b, err = ''; try { a = encodeNet(roads, 'test', st); b = encodeNet(decodeNet(a).roads, 'test', st); } catch (e) { err = String(e.message || e); }
+    const same = !err && a.length === b.length && a.every((v, i) => v === b[i]);
+    return [{ name: `${c.loc}: the network bake gives back its roads`, ok: same, why: err || `${a.length} and ${b.length} bytes, ${same ? 'the same' : 'different'}` }];
   }
+
   if (c.traffic) { // the cars drive the road graph (laneGraph.js): onto the next road at a junction, turning round only at a dead end
     const THREE = await import('three'), { Vehicles } = await import('../../src/vehicles.js');
     const V = new Vehicles(new THREE.Scene(), w), G = V.graph, orig = G.next.bind(G); let on = 0, back = 0, none = 0;

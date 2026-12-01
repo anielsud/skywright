@@ -2,7 +2,6 @@
  "_": "Known failures: a failed check listed here reports as 'known' and doesn't fail the run; a listed check that passes says so (remove it). Keys: suite -> check name -> the issue tracking it.",
  "roadcheck": {
   "islands: no walls or ramps on the roads": "#294 (9 spots on the baked layout, every chunk, after #352; 16 with ?layout=0, #228)",
-  "canyon: no walls or ramps on the roads": "#294 (1 spot on the baked layout, a third of its chunks, after #352; 5 with ?layout=0, #228)",
   "lauterbrunnen: no steps along the roads": "#294 (140 spots on the baked layout, a quarter of its chunks, after #352; 204 with ?layout=0, #228)",
   "lauterbrunnen: no walls or ramps on the roads": "#294 (126 spots on the baked layout, a quarter of its chunks, after #352; 354 with ?layout=0, #228)",
   "lauterbrunnen: road ends meet the road they join": "#294 (1 end; read from the network's heights, not the ground: as with ?layout=0, #228)",
@@ -17,7 +16,6 @@
   "nyc: junctions are drawn where physics drives": "#228 (1,949 of 38,199 junctions) (runs with ?layout=0 only: today's path)",
   "nyc: pavement slabs lie on the ground": "#228 (1.25% over, 0.37% under) (runs with ?layout=0 only: today's path)",
   "islands: no steps along the roads": "#294 (46 spots on the baked layout, every chunk, after #352; none with ?layout=0)",
-  "lauterbrunnen: they are graded with the network: joined, few steps": "#294 (step spots off the local grade: 0.56/km on the baked layout since #346, limit 0.4; passes with ?layout=0)",
-  "canyon: no steps along the roads": "#294 (1 spot on the baked layout, a third of its chunks, after #352; 3 with ?layout=0, #228)"
+  "lauterbrunnen: they are graded with the network: joined, few steps": "#294 (step spots off the local grade: 0.56/km on the baked layout since #346, limit 0.4; passes with ?layout=0)"
  }
 }
