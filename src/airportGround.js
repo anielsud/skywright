@@ -28,6 +28,7 @@ export const LIGHTS = [[-230, 30, INFIELD.z, 1235], [-230, 30, -1120, -INFIELD.z
 export const LEVEL_PARTS = [[INFIELD.x0, CORNER.x, -INFIELD.z, INFIELD.z], [INFIELD.x0, INFIELD.x1, -INFIELD.z, CORNER.z], ...LIGHTS];
 export const FENCE_PARTS = [[FENCE.x0, CORNER.x + FENCE_OUT, -FENCE.z, FENCE.z], [FENCE.x0, FENCE.x1, -FENCE.z, CORNER.z + FENCE_OUT]];
 export const KEEP_PARTS = [...FENCE_PARTS, ...LIGHTS];
+export const LEVEL_BOX = Math.max(...LEVEL_PARTS.flat().map(Math.abs)); // (every levelled part within this of the origin, in x and z: past it plus a blend, levelOut needn't be asked)
 // how far (x, z) is outside the levelled ground (0 inside); how far inside it (0 outside); whether it's within m of the
 // fence's line, inside (m < 0: at least -m inside it)
 export const levelOut = (x, z) => { let d = Infinity; for (const [x0, x1, z0, z1] of LEVEL_PARTS) { const dx = Math.max(0, x0 - x, x - x1), dz = Math.max(0, z0 - z, z - z1), e = Math.hypot(dx, dz); if (e < d) d = e; } return d; }; /* (loops, no arrays: World.rawHeight's, every sample of the terrain) */

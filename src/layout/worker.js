@@ -6,8 +6,8 @@ import { meshChunk } from './mesh.js';
 import { drawBuffers, railBuffers, drawTransfer } from './draw.js';
 
 self.onmessage = (ev) => {
-  const t0 = performance.now(), { id, uid, buf, grid, G, level, edgeH, wl } = ev.data, L = decodeLayout(buf), m = meshChunk(L, grid, G, level, edgeH), d = drawBuffers(m, wl);
+  const t0 = performance.now(), { gen, id, uid, buf, grid, G, level, edgeH, wl } = ev.data, L = decodeLayout(buf), m = meshChunk(L, grid, G, level, edgeH), d = drawBuffers(m, wl);
   d.rails = level === 'fine' ? railBuffers(L, m) : null; // (the railways: on the fine level's surface)
   m.rib = null; // (the street ribbons: only drawn, and d has them by material)
-  self.postMessage({ id, uid, level, m, d, ms: performance.now() - t0 }, [m.pos.buffer, m.phys.buffer, m.ang.buffer, m.nrm.buffer, m.idx.buffer, m.tk.buffer, ...(m.walls ? [m.walls.buffer] : []), ...drawTransfer(d)]);
+  self.postMessage({ gen, id, uid, level, m, d, ms: performance.now() - t0, at0: performance.timeOrigin + t0, at1: performance.timeOrigin + performance.now() }, [m.pos.buffer, m.phys.buffer, m.ang.buffer, m.nrm.buffer, m.idx.buffer, m.tk.buffer, ...(m.walls ? [m.walls.buffer] : []), ...drawTransfer(d)]);
 };

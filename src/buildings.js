@@ -400,14 +400,17 @@ function paintAtlas(CELL, photo) {
   }
   n.putImageData(ni, 0, 0);
   // fill the gutters by wrapping each cell's content around
+  // (on the pixels, read once and written back once per canvas: four drawImage calls a cell of a canvas onto itself were
+  // ~0.6 s of a start, #371)
   for (const c of [g, d, n]) {
-    const cvs = c.canvas;
+    const im = c.getImageData(0, 0, W, H), px = im.data;
+    const cp = (sx, sy, w, hh, dx, dy) => { for (let r = 0; r < hh; r++) px.copyWithin(((dy + r) * W + dx) * 4, ((sy + r) * W + sx) * 4, ((sy + r) * W + sx + w) * 4); };
     for (let cell = 0; cell < NCELL; cell++) {
       const x0 = (cell % COLS) * CELL + pad, y0 = Math.floor(cell / COLS) * CELL + pad;
-      const cp = (sx, sy, w, hh, dx, dy) => { c.clearRect(dx, dy, w, hh); c.drawImage(cvs, sx, sy, w, hh, dx, dy, w, hh); };
       cp(x0 + cc - pad, y0, pad, cc, x0 - pad, y0); cp(x0, y0, pad, cc, x0 + cc, y0);
       cp(x0 - pad, y0 + cc - pad, cc + 2 * pad, pad, x0 - pad, y0 - pad); cp(x0 - pad, y0, cc + 2 * pad, pad, x0 - pad, y0 + cc);
     }
+    c.putImageData(im, 0, 0);
   }
   // the railing / iron cells carry alpha in the colour atlas; everything else is opaque
   return { col: cv, dat: dv, nrm: nv };
@@ -1078,7 +1081,7 @@ export class Builder {
     const I = this.idx.subarray(0, this.ni);
     g.setIndex(new THREE.BufferAttribute(n > 65535 ? I.slice() : Uint16Array.from(I), 1));
     this.pos = this.nor = this.uv = this.col = this.atl = null; this.idx = new Uint32Array(0); this.cap = 0; // free the staging buffers
-    g.computeBoundingSphere(); g.computeBoundingBox();
+    g.computeBoundingBox(); g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere()); // (the sphere round the box: one pass over the vertices, not two, #371)
     this.geo = g; // (destruction.js finds a building's vertices through the builder that wrote them)
     return g;
   }

@@ -35,6 +35,7 @@ export async function worldAt(id, { time = 11 } = {}) {
   try {
     await loadReal(loc, 'low');
     world = new World(renderer, new THREE.Scene(), { location: id, quality: 'low', time, weather: 'clear' });
+    while (world.later?.length) world.later.shift()(); // (what the game builds once the flight has started, World.later: here at once)
   } finally { globalThis.fetch = net; console.warn = warn; }
   world.gust.set(0, 0, 0); world.gustT.set(0, 0, 0); // (the same wind every run: gusts are random)
   lazyLayout(world);
@@ -104,7 +105,7 @@ export async function nodeWorld(location, quality = 'low', { time = 10, weather 
   const fetch0 = globalThis.fetch; globalThis.fetch = (u, o) => (/^https?:/.test(String(u?.url ?? u)) ? Promise.reject(new Error('offline (tests)')) : fetch0(u, o));
   try {
     await loadReal(loc, quality);
-    const world = new World(renderer, new THREE.Scene(), { location, quality, time, weather }); lazyLayout(world);
+    const world = new World(renderer, new THREE.Scene(), { location, quality, time, weather }); while (world.later?.length) world.later.shift()(); lazyLayout(world);
     return { world, env: envOf(world), said };
   } finally { console.log = log; console.warn = warn; console.error = error; globalThis.fetch = fetch0; }
 }

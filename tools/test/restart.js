@@ -94,6 +94,7 @@ export async function upload(S) {
 // after a start or a restart, as restart.py's running(): one game second stepped, (for a memory snapshot) the frame and
 // the uploads, then the snapshot
 export async function settled(S, { mem = false } = {}) {
+  S.F?.world?.finishLater?.(); // (World.later and today's road tiles done: counts as a few seconds into a flight)
   S.advance(1);
   if (mem) await upload(S);
   return snap(S);

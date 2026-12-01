@@ -60,11 +60,12 @@ function right(P, i) { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length 
 // from), ox, oz (that node), dir (+1: the arm runs up the road's points), hw, W (pavement width, 0 none), lift, c
 // (mouth: metres along from its node) }], inner: [{ k, j, dir, c (the length: to the other node) }], ok (false: no box,
 // the roads stay as they were: a bridge or tunnel there) }].
-export function junctionPlan(roads, city, S = new Map()) { // (S: road -> along(its points), kept by the caller to share)
+export function junctionPlan(roads, city, S = new Map(), nodeWant = null) { // (S: road -> along(its points), kept by the caller to share; nodeWant(x, z): false, that node not planned (junctionShapes' want, wider))
   const out = [], sOf = (k) => { let s = S.get(k); if (!s) S.set(k, (s = along(roads[k].pts))); return s; }, JN = new Map(), jnOf = (k) => { let m = JN.get(k); if (!m) JN.set(k, (m = jnAt(roads[k]))); return m; };
   const nodes = junctionNodes(roads), info = new Map(); // nd -> { x, z, arms, ok, hw (the widest road through it) }
   for (const [nd, L] of nodes) {
     const p0 = roads[L[0].k].pts[L[0].j], arms = []; let ok = true, hw = 0;
+    if (nodeWant && !nodeWant(p0.x, p0.z)) continue; // (not planned; still a node: a planned one's arm ends there)
     for (const { k, j } of L) {
       const rd = roads[k], P = rd.pts, n = P.length, Sk = sOf(k);
       if (rd.baked || rd.tunnel || rd.kind === 'rail' || rd.closed) ok = false;
@@ -87,7 +88,7 @@ export function junctionPlan(roads, city, S = new Map()) { // (S: road -> along(
   // city's pavements), shortest first, while a cluster stays within SPAN across
   const up = new Map(), find = (a) => { while (up.has(a)) a = up.get(a); return a; }, members = new Map([...info.keys()].map((nd) => [nd, [nd]]));
   const links = [];
-  for (const [nd, I] of info) for (const A of I.arms) if (A.to != null && A.to > nd && I.ok && info.get(A.to).ok && A.len < I.hw + info.get(A.to).hw + 2 + (city ? 4 : 0)) links.push([A.len, nd, A.to]);
+  for (const [nd, I] of info) for (const A of I.arms) if (A.to != null && A.to > nd && I.ok && info.get(A.to)?.ok && A.len < I.hw + info.get(A.to).hw + 2 + (city ? 4 : 0)) links.push([A.len, nd, A.to]);
   links.sort((a, b) => a[0] - b[0]);
   for (const [, a, b] of links) {
     const ra = find(a), rb = find(b); if (ra === rb) continue;
@@ -247,11 +248,12 @@ function polyDist(H, x, z) {
 // A junction graded level (gradeReal: its arms level out to their mouths) gets a level box (flat); one left on its
 // roads' grades (a steep street, a neighbour too close to level apart from) a warped one: each vertex at its arm's
 // height there, so it meets every arm at its mouth and along its kerbs all the same.
-export function junctionShapes(roads, city) {
+export function junctionShapes(roads, city, want = null, nodeWant = null) { // (want(J): false, no shape for that junction (World.layoutNet: one the baked layout draws, #371))
   const out = [], rk = city ? RK.city : RK.country, F = (junctionShapes.fail = { warped: 0, cross: 0, node: 0, tri: 0, why: new Map() }); // (fail: why junctions were left without a box, why: per junction node; warped: boxes not level)
   const SS = new Map(), sOf = (k) => { let s = SS.get(k); if (!s) SS.set(k, (s = along(roads[k].pts))); return s; };
-  for (const J of junctionPlan(roads, city, SS)) {
+  for (const J of junctionPlan(roads, city, SS, nodeWant)) {
     if (!J.ok) { F.why.set(J.nd, 'notok'); continue; }
+    if (want && !want(J)) continue;
     const n = J.arms.length, y = J.arms.reduce((a, A) => a + roads[A.k].pts[A.j].y, 0) / n; // (a cluster's nodes: one height, where it is level)
     // each arm's edges, from beside the node out to its mouth, where the ribbon's are (roads.js strip: each row's edge
     // at p + off * right, straight between rows), with the arm's height there: A.edge(o) -> [[x, z, y], ...] (o:

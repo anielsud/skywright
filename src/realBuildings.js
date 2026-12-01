@@ -47,7 +47,7 @@ export class RealScenery {
     else { this.buildBuildings(D.osm.buildings); W.layout?.onActive((b) => this.relayout(b)); }
     this.landmarks = new Landmarks(world, D, this.group); // bridge structures, the Statue of Liberty, bridge decks to land on
     this.tall = !!D.city || this.landmarks.boxes.length > 0; // obstacles far above the ground: main.js tests hits at any height
-    this.buildRails(D.osm.rails);
+    (world.later ??= []).push(() => this.buildRails(D.osm.rails)); // (after the start: World.later, #371; update shows them once built)
     this.buildCables(D.osm.cables);
     this.buildLakes(D.osm.lakes || []);
     this.buildRivers(D.rivers);

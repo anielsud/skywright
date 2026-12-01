@@ -225,6 +225,7 @@ export function teleport({ pos, q, heading, v = 0 } = {}) {
 export async function settle({ quiet = 2, max = 40, chunk = 0.5 } = {}) {
   const S = sky(), F = S.F; if (!F) throw new Error('settle: no flight');
   const ac = F.ac, x = ac.x.clone(), q = ac.q.clone(), pin = () => { ac.x.copy(x); ac.q.copy(q); ac.v.set(0, 0, 0); ac.w?.set?.(0, 0, 0); };
+  F.world.finishLater?.(); // (what the game builds after the start (World.later, today's road tiles): done first, as a few seconds into a flight)
   const c0 = counters(); let calm = 0, rounds = 0;
   while (calm < quiet) {
     if (++rounds > max) throw new Error(`streaming never went quiet: ${max} rounds, ${since(c0).late} late shows`);
