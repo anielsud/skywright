@@ -5,7 +5,7 @@
 //
 //   node --import ./tools/test/node/setup.mjs tools/bake/all.mjs [--verify] [--no-cache] [place ...]
 //     (places: islands lauterbrunnen canyon nyc, all of them if none are named)
-//     --verify: the same bake, then every file it owns (assets/real/<id>/layout/*, setbacks.bin.gz) compared by bytes
+//     --verify: the same bake, then every file it owns (assets/real/<id>/layout/*, net.bin.gz, setbacks.bin.gz) compared by bytes
 //     with what was there before it ran: "no diff" or the files that changed (exit 1). The bake is deterministic (no
 //     times, no randomness, gzip without a timestamp, files named by their bytes' hash), so a re-bake with the same code
 //     and data must print "no diff"; `git status assets/real` says the same against what's committed.
@@ -50,7 +50,7 @@ if (process.argv[2] === '--one') { // (a child: one place, its layout then its s
 const args = process.argv.slice(2), verify = args.includes('--verify'), noCache = args.includes('--no-cache'), places = args.filter((a) => !a.startsWith('--'));
 const want = places.length ? places : PLACES, bad = want.filter((p) => !PLACES.includes(p)); if (bad.length) { console.error(`no place ${bad.join(', ')} (${PLACES.join(', ')})`); process.exit(1); }
 // every file the bake owns, by its bytes' hash
-const owned = () => { const m = new Map(); for (const id of want) { const d = `${REPO}assets/real/${id}/`; if (existsSync(d + 'layout')) for (const f of readdirSync(d + 'layout')) m.set(`${id}/layout/${f}`, hash(d + 'layout/' + f)); if (existsSync(d + 'setbacks.bin.gz')) m.set(`${id}/setbacks.bin.gz`, hash(d + 'setbacks.bin.gz')); } return m; };
+const owned = () => { const m = new Map(); for (const id of want) { const d = `${REPO}assets/real/${id}/`; if (existsSync(d + 'layout')) for (const f of readdirSync(d + 'layout')) m.set(`${id}/layout/${f}`, hash(d + 'layout/' + f)); if (existsSync(d + 'net.bin.gz')) m.set(`${id}/net.bin.gz`, hash(d + 'net.bin.gz')); if (existsSync(d + 'setbacks.bin.gz')) m.set(`${id}/setbacks.bin.gz`, hash(d + 'setbacks.bin.gz')); } return m; };
 const hash = (f) => createHash('sha256').update(readFileSync(f)).digest('hex');
 const before = verify ? owned() : null, t0 = performance.now(); mkdirSync(LOGS, { recursive: true });
 const one = (id) => new Promise((res) => { const log = [], t = performance.now();
@@ -76,6 +76,11 @@ for (const id of want) { const d = `${REPO}assets/real/${id}/`; if (!existsSync(
   if (k === lk) console.log(`${id}: setbacks overlay key ${k} matches`); else { console.log(`${id}: setbacks overlay STALE: key ${k}, now ${lk} (re-bake: setbacks.mjs ${id})`); stale = true; } }
 console.log(`(failed: chunks a check failed, kept today's roads, counted in fallback; seams: shared edges matching / compared)\nall in ${((performance.now() - t0) / 1000).toFixed(0)} s`);
 let code = out.some((s) => s.error) || stale ? 1 : 0;
+// (and each place's network bake (src/netBake.js): baked from this data and network code; the stunt sites' part of its key isn't checked here)
+{ const { netHeader, netData, netCode, NET_CODE } = await import('../../src/netBake.js'), { LOCATIONS } = await import('../../src/world.js'), code = netCode(NET_CODE.map((f) => readFileSync(REPO + f, 'utf8')));
+  for (const id of want) { const d = `${REPO}assets/real/${id}/`; if (!existsSync(d + 'net.bin.gz')) { console.log(`${id}: no network bake (net.bin.gz)`); stale = true; continue; }
+    const k = netHeader(new Uint8Array(gunzipSync(readFileSync(d + 'net.bin.gz')))).key || '', lk = netData(readFileSync(d + 'roads.bin.gz'), readFileSync(d + 'hi.bin.gz'), JSON.parse(readFileSync(d + 'meta.json', 'utf8')), JSON.parse(readFileSync(d + 'osm.json', 'utf8')), LOCATIONS[id]) + '-' + code;
+    if (k.startsWith(lk + '-')) console.log(`${id}: network bake key ${k} matches`); else { console.log(`${id}: network bake STALE: key ${k}, now ${lk}-... (re-bake: all.mjs ${id})`); stale = true; } } }
 if (verify) { const after = owned(), diff = [];
   for (const [f, h] of after) if (before.get(f) !== h) diff.push((before.has(f) ? 'changed ' : 'new     ') + f);
   for (const f of before.keys()) if (!after.has(f)) diff.push('gone    ' + f);

@@ -39,6 +39,7 @@ import { diveTubes } from './layout/tubes.js';
 import { naturalGround } from './layout/rules.js';
 import { junctionShapes } from './junctions.js';
 import { layoutWanted } from './layout/format.js';
+import { encodeNet, decodeNet, netHeader, netKey } from './netBake.js';
 
 export const RWY = { len: 1800, width: 45 };
 export { airportGate } from './airportKit.js'; // where the airport's landside road meets the road network (roads.js)
@@ -268,11 +269,7 @@ export class World {
     // High's grid put Lauterbrunnen's decks 2-3 m off the road the layout baked at their ends; Low's, 385 points across the
     // place, blurred a cliff's foot by 35 m, -19,22)
     this.rawFine();
-    this.net = this.real.network(this);
-    if (lay) { const nt = twinWidths(this.net.roads); this.twinsNarrowed = nt; if (nt) this.net.junctions = junctionShapes(this.net.roads, !!this.loc.city); } /* (twin carriageways each narrowed to fit beside the other, twins.js; the junctions' shapes from the new widths) */
-    const ng = lay ? naturalGround(this) : null; gradeReal(this, this.net, ng);
-    if (lay) { this.net.roads = decksOverRails(this.net.roads, this.real.osm?.rails, ng);
-      const dv = diveTubes(this.net.roads, ng, !!this.loc.city, this.loc.shore ? this.waterLevel : -Infinity); this.tubeDive = dv; if (dv.inserted) this.net.junctions = junctionShapes(this.net.roads, !!this.loc.city); } /* (tunnels dive under the layout's natural ground and the streets over them, layout/tubes.js: what draws and drives in them follows) */ /* (the layout's, in the game behind its flag and in its bake (tools/bake/layout.mjs): a road's deck carried over a railway's bed beside it, layout/rails.js) */
+    if (lay) this.layoutNet(); else gradeReal(this, (this.net = this.real.network(this)));
     this.dryLand(); // no-op without a terrain bake (real places)
     flattenGrid(this, this.net);
     for (let k = 0; k < H.length; k++) H[k] = this.shoreSnap(H[k]);
@@ -317,6 +314,28 @@ export class World {
     this.roadGroup = buildRoadMeshes(this, this.net); this.group.add(this.roadGroup);
     this.buildPatch(); this.buildDetail();
     if (this.layout) { this.layout.start(maps); this.group.add(this.layout.group); }
+  }
+  // The network the layout's roads are (#294, #358), baked (netBake.js, #371): loaded when its key is this data's and code's,
+  // else worked out: twin carriageways each narrowed to fit beside the other (twins.js); every road graded on the
+  // layout's natural ground (rules.js naturalGround: the same on every tier, the ground the bake's solve keeps them to,
+  // so the decks, tubes and portals the World draws meet the layout's surface: #358, High's grid put Lauterbrunnen's
+  // decks 2-3 m off); a road's deck carried over a railway's bed beside it (rails.js); tunnels dived under the natural
+  // ground and the streets over them (tubes.js). A network worked out goes through the bake's encoding too: loaded or
+  // worked out, the same roads. The junctions' shapes from the result, once.
+  layoutNet() {
+    const N = this.real.net, key = N?.code ? netKey(N.data, N.code, this) : null, city = !!this.loc.city;
+    let B = null, areas = null;
+    if (N?.bytes && key) { if (netHeader(N.bytes).key === key) B = decodeNet(N.bytes); else console.warn('[net] baked against other data or network code: worked out at load'); }
+    if (!B) {
+      const net = this.real.network(this); areas = net.areas; const twins = twinWidths(net.roads), ng = naturalGround(this);
+      gradeReal(this, net, ng, false);
+      net.roads = decksOverRails(net.roads, this.real.osm?.rails, ng);
+      const dive = diveTubes(net.roads, ng, city, this.loc.shore ? this.waterLevel : -Infinity);
+      this.netBytes = encodeNet(net.roads, key, { twins, dive }); B = decodeNet(this.netBytes); // (tools/bake/all.mjs writes netBytes: net.bin.gz)
+    }
+    this.twinsNarrowed = B.stats.twins; this.tubeDive = B.stats.dive;
+    this.net = { roads: B.roads, towns: [], fields: [], rail: null, areas: areas || this.real.plazaList(this) };
+    this.net.junctions = junctionShapes(this.net.roads, city);
   }
   // The core mesh cut into CORE_CHUNKS x CORE_CHUNKS meshes, each with its own bounds, so the renderer culls those off
   // screen (as one mesh, 33 km across in New York, it was always drawn whole: its bounds always met the view). Each

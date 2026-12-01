@@ -134,9 +134,8 @@ export function roadSurface(w, net) { return new RoadSurface(w, allRoads(net), s
 
 // Real places: OSM roads get a profile too (smoothed, grade-limited, mapped bridges kept as straight decks), so they
 // can be carved in and driven like the planned ones. Reads the raw fine heights (w.Hh0).
-export function gradeReal(w, net, ground = null) { /* (ground: the layout's natural ground, world.js; else the raw fine grid) */
+export function gradeReal(w, net, ground = null, shapes = true) { /* (ground: the layout's natural ground, world.js; else the raw fine grid. shapes: false, the caller works the junctions' shapes out once it's done with the network) */
   const city = !!w.loc.city;
-  if (net.graded) { net.junctions = junctionShapes(net.roads, city); return; } // (the deploy's road pack: graded already, realworld.js packedNetwork)
   const roadK = new Map(net.roads.map((r, k) => [r, k]));
   const terr = ground || gridSampler(w, w.Hh0, w.hR0), wl = w.waterLevel;
   // Ways are graded longest first; each is pinned to the ways already done wherever it meets them (#228):
@@ -290,7 +289,7 @@ export function gradeReal(w, net, ground = null) { /* (ground: the layout's natu
   }
   decksFromAbutments(net.roads);
   insertMouths(net.roads, junctionPlan(net.roads, city).filter((J) => J.ok && !keep.has(J.nd))); // (the warped boxes' mouths, on the graded profiles)
-  net.junctions = junctionShapes(net.roads, city);
+  if (shapes) net.junctions = junctionShapes(net.roads, city);
 }
 // A bridge's deck from the roads it joins (#358), not the ground under its ends: a straight line from the road's graded height
 // just before it to just after it (where the bridge is a way of its own, the height there of the other ways at its end's
@@ -809,15 +808,35 @@ export function buildRoadMeshes(w, net) {
   const KERB_D = DETAIL_D[w.qName] ?? 1000, POLE_D = KERB_D * 2, WALK_D = KERB_D * 3;
   const D = ROAD_D[w.qName] ?? 10000, warm = new Set([tarmac, shoulder, skirtMat, concrete, poleMat, tubeMat, tubeLight, ...[sidewalk, paths, deckTarmac].filter(Boolean)]);
   w.layout?.clip(tarmac, shoulder, skirtMat, sidewalk, paths, deckTarmac); // (inside a baked layout chunk the layout draws the roads, #294; a deck's and a tube's carriageway too, mesh.js, #358)
-  const buildTile = (t) => {
+  // (inside a baked layout chunk the layout draws the ground's roads, its junctions and plazas, decks' carriageways too:
+  // today's there are clipped (above), seen only from past the layout's reach (it fetches chunks within LOAD_D of the
+  // camera; road tiles are drawn out to ROAD_D). A road, junction box or plaza wholly in baked chunks and within LAY_D of the
+  // camera isn't meshed when its tile is built (New York's start: 5.5 s of road meshes all hidden, #371), only its bridge,
+  // tube and lamps; the tile meshes those it left once the camera is far enough that the layout no longer covers them)
+  const LAY = w.layout, LAY_D = 2000, LS = LAY?.size, baked = (x, z) => LAY.index.has(Math.floor(x / LS) + ',' + Math.floor(z / LS));
+  const boxIn = (x0, z0, x1, z1) => { for (let i = Math.floor(x0 / LS); i <= Math.floor(x1 / LS); i++) for (let j = Math.floor(z0 / LS); j <= Math.floor(z1 / LS); j++) if (!LAY.index.has(i + ',' + j)) return false; return true; };
+  const roadBox = (rd) => { let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity; const P = rd.pts, hw = rd.width / 2 + VERGE + (PAVE[rd.kind] ?? 3.5);
+    for (let i = 0; i < P.length; i++) { const p = P[i]; if (!baked(p.x, p.z) || (i && !baked((p.x + P[i - 1].x) / 2, (p.z + P[i - 1].z) / 2))) return null; x0 = Math.min(x0, p.x); z0 = Math.min(z0, p.z); x1 = Math.max(x1, p.x); z1 = Math.max(z1, p.z); }
+    return boxIn(x0 - hw, z0 - hw, x1 + hw, z1 + hw) ? [x0 - hw, z0 - hw, x1 + hw, z1 + hw] : null; };
+  const far = (b, cam) => Math.max(Math.abs(b[0] - cam.x), Math.abs(b[2] - cam.x)) ** 2 + Math.max(Math.abs(b[1] - cam.z), Math.abs(b[3] - cam.z)) ** 2; // (squared, to its farthest corner)
+  const covered = (b, cam) => !!b && !!cam && far(b, cam) < LAY_D * LAY_D;
+  // the ground's meshes of a tile's roads ks, junctions js and plazas as, merged per material into t's meshes
+  const groundMeshes = (t, ks, js, as) => {
+    for (const k of ks) roadMesh(net.roads[k], k);
+    jBox = acc(); jPave = acc();
+    for (const B of js) junctionMesh(B, (B.nd * 7.31) % 97);
+    for (const A of as) plazaMesh(A);
+    accGeo(jBox, tarmac); if (sidewalk) accGeo(jPave, sidewalk);
+  };
+  const buildTile = (t, cam) => {
     pending = new Map(); bridgeGeos = [];
     const lamps = [], poles = [];
     tubeGeos = []; lightGeos = [];
-    for (const k of t.roads) { roadMesh(net.roads[k], k); bridgeMesh(net.roads[k]); tubeMesh(net.roads[k]); if (!net.roads[k].tunnel) lampsFor(net.roads[k], lamps, poles, J[k]); }
-    jBox = acc(); jPave = acc();
-    for (const B of t.juncs || []) junctionMesh(B, (B.nd * 7.31) % 97);
-    for (const A of t.plazas || []) plazaMesh(A);
-    accGeo(jBox, tarmac); if (sidewalk) accGeo(jPave, sidewalk);
+    if (LAY && t.lay === undefined) { t.lay = { roads: t.roads.map((k) => roadBox(net.roads[k])), juncs: (t.juncs || []).map((B) => (boxIn(...B.bb) ? B.bb : null)), plazas: (t.plazas || []).map((A) => (boxIn(...A.bb) ? A.bb : null)) }; }
+    const skip = [], keep = (kind, arr) => arr.filter((x, q) => { const b = t.lay?.[kind][q]; if (!covered(b, cam)) return true; skip.push([kind, x, b]); return false; });
+    groundMeshes(t, keep('roads', t.roads), keep('juncs', t.juncs || []), keep('plazas', t.plazas || []));
+    t.skip = skip.length ? skip : null; // ([kind, road index / junction / plaza, its box] each)
+    for (const k of t.roads) { bridgeMesh(net.roads[k]); tubeMesh(net.roads[k]); if (!net.roads[k].tunnel) lampsFor(net.roads[k], lamps, poles, J[k]); }
     if (tubeGeos.length) { const m = new THREE.Mesh(mergeAll(tubeGeos), tubeMat); m.receiveShadow = true; group.add(m); t.meshes.push(m); }
     if (lightGeos.length) { const m = new THREE.Mesh(mergeAll(lightGeos), tubeLight); group.add(m); t.meshes.push(m); }
     lampMeshes(lamps, poles, t);
@@ -825,10 +844,24 @@ export function buildRoadMeshes(w, net) {
       if (material === KERB) continue;
       const kerbs = material === sidewalk ? pending.get(KERB) || [] : [], split = kerbs.length ? geos.reduce((n, g) => n + g.index.count, 0) : 0;
       const m = new THREE.Mesh(mergeGeometries(kerbs.length ? geos.concat(kerbs) : geos), material); m.receiveShadow = true; group.add(m); t.meshes.push(m);
-      if (split) t.walk = { m, split };
+      if (split) (t.walks ??= []).push({ m, split });
     }
     if (bridgeGeos.length) { const m = new THREE.Mesh(mergeAll(bridgeGeos), concrete); m.castShadow = m.receiveShadow = true; group.add(m); t.meshes.push(m); }
     t.built = true; pending = null; w.layout?.touch(); /* (a baked layout chunk under it already: not drawn there, layout/runtime.js cover) */
+  };
+  // the ground meshes a tile left to the layout (buildTile), now the layout doesn't cover them
+  const buildRest = (t, cam) => {
+    const go = t.skip.filter(([, , b]) => !covered(b, cam)); if (!go.length) return false;
+    t.skip = t.skip.filter(([, , b]) => covered(b, cam)); if (!t.skip.length) t.skip = null;
+    const of = (kind) => go.filter((e) => e[0] === kind).map((e) => e[1]); pending = new Map();
+    groundMeshes(t, of('roads'), of('juncs'), of('plazas'));
+    for (const [material, geos] of pending) {
+      if (material === KERB) continue;
+      const kerbs = material === sidewalk ? pending.get(KERB) || [] : [], split = kerbs.length ? geos.reduce((n, g) => n + g.index.count, 0) : 0;
+      const m = new THREE.Mesh(mergeGeometries(kerbs.length ? geos.concat(kerbs) : geos), material); m.receiveShadow = true; group.add(m); t.meshes.push(m);
+      if (split) (t.walks ??= []).push({ m, split });
+    }
+    pending = null; w.layout?.touch(); return true;
   };
   // (the rail line, if any, now: it is one long object)
   if (net.rail && (pending = new Map())) { const rl = net.rail; strip(rl, [-2.3, 2.3], (i) => rl.pts[i].y + 0.05, () => true, mat('rail'), (c, d) => [c, d / 8]); for (const [material, geos] of pending) group.add(new THREE.Mesh(mergeGeometries(geos), material)); pending = null; }
@@ -841,10 +874,11 @@ export function buildRoadMeshes(w, net) {
   group.userData.update = (cam, ms = 4, within = 0) => {
     const t0 = performance.now(); let n = 0;
     let todo = all.filter((t) => !t.built && (!D || near(t, cam) < D));
-    if (todo.length) { todo.sort((a, b) => near(a, cam) - near(b, cam)); for (const t of todo) { if ((STEP.on ? n >= Math.max(1, ms) : performance.now() - t0 > ms) && near(t, cam) > within) break; buildTile(t); n++; } }
+    if (todo.length) { todo.sort((a, b) => near(a, cam) - near(b, cam)); for (const t of todo) { if ((STEP.on ? n >= Math.max(1, ms) : performance.now() - t0 > ms) && near(t, cam) > within) break; buildTile(t, cam); n++; } }
+    for (const t of all) if (t.skip && (STEP.on ? n < Math.max(1, ms) : performance.now() - t0 <= ms) && buildRest(t, cam)) n++; // (the camera's left: what the layout covered there, meshed)
     for (const t of all) if (t.built) {
       const d = near(t, cam), v = !D || d < D; if (D) for (const m of t.meshes) m.visible = v;
-      if (t.walk) { t.walk.m.geometry.setDrawRange(0, d < KERB_D ? Infinity : t.walk.split); t.walk.m.visible = v && d < WALK_D; } // (the kerbs' faces: near only)
+      for (const k of t.walks || []) { k.m.geometry.setDrawRange(0, d < KERB_D ? Infinity : k.split); k.m.visible = v && d < WALK_D; } // (the kerbs' faces: near only)
       if (t.poles) t.poles.visible = v && d < POLE_D;
     }
     return !all.some((t) => !t.built && near(t, cam) < within);

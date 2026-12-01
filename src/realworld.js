@@ -17,8 +17,7 @@ import { GLTFLoader } from '../vendor/addons/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/addons/meshopt_decoder.module.js';
 import { GeoStream } from './geostream.js';
 import { decodeRoadnet, way, plazas, MINOR, MINOR_KINDS } from './roadnet.js';
-import { decodeRoads, PACK_V } from './roadPack.js';
-import { ROADS } from './version.js';
+import { NET_CODE, netData, netBakeWanted } from './netBake.js';
 import { layoutWanted, indexChunks } from './layout/format.js';
 import { overlayKey, hashBytes, SETBACK_CODE, decodeSetbacks, setbacksHeader } from './layout/setbacks.js';
 
@@ -195,6 +194,9 @@ export async function loadReal(loc, quality = 'high', onProgress, startAt = null
   if (loc.city?.statue) files.push(get('assets/landmarks/liberty.glb').catch((e) => (console.warn('[landmarks] statue model', e), null))); // the Statue of Liberty scan (realLandmarks.js; tools/liberty)
   const sbZ = loc.city && layoutWanted() && setbacksWanted() ? get(dir + 'setbacks.bin.gz').catch(() => null) : null; // (the baked setbacks: layout/setbacks.js; not waited for with the rest)
   const sbCode = sbZ ? Promise.all(SETBACK_CODE.map((f) => fetch(f).then((r) => (r.ok ? r.text() : null)))).catch(() => null) : null; // (the setback code's own text: part of the overlay's key)
+  const netLay = layoutWanted() || globalThis.SKY_LAYOUT_BAKE || (typeof process !== 'undefined' && process.env?.SKY_LAYOUT_BAKE === '1'); // (the network the layout's roads are: netBake.js)
+  const netZ = layoutWanted() && netBakeWanted() ? get(dir + 'net.bin.gz').catch(() => null) : null; // (the World's network, baked: netBake.js; not waited for with the rest)
+  const netCode = netLay ? Promise.all(NET_CODE.map((f) => fetch(f).then((r) => (r.ok ? r.text() : null)))).catch(() => null) : null; // (the network code's own text: part of its key)
   const layIx = layoutWanted() ? get(dir + 'layout/index.json', 'json').catch(() => null) : null; // (the baked road layout, #294: its index now, the start's chunks once meta and osm are in)
   let done = 0; const tick = (p) => { done++; onProgress?.(done / files.length); return p; };
   const [meta, hiZ, farZ, hiB, farB, coverB, osm, roadsZ, geoB, cityZ, statueB] = await Promise.all(files.map((p) => p.then(tick)));
@@ -213,9 +215,9 @@ export async function loadReal(loc, quality = 'high', onProgress, startAt = null
   // (geostream.js miss/rects -> World.invalidateArea; World's attach starts that bookkeeping afresh). Never fails.
   D.stream.prime();
   { const b = await gunzip(roadsZ); D.roadnet = decodeRoadnet(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); } // every road, with its junctions (roadnet.js)
-  // the roads already built and graded, baked at deploy for this build (roadPack.js; none locally)
-  const packKey = ROADS !== 'dev' ? ROADS : globalThis.SKY_ROADPACK_KEY; // (tests: a dev build loads packs baked with that key)
-  if (packKey) try { const b = await gunzip(await get(`assets/boot/roads-${id}.bin.gz`)), P = decodeRoads(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); if (P.key === packKey && P.v === PACK_V) D.roadPack = P; } catch { /* (missing: work them out) */ }
+  // the World's network, baked (netBake.js): its bytes, and what its key is made from (the World checks it: World.buildTerrain)
+  if (netLay) { const code = await netCode; D.net = { data: netData(roadsZ, hiZ, meta, osm, loc), code: code && !code.includes(null) ? code : null, bytes: null };
+    if (netZ) try { const z = await netZ; if (z) D.net.bytes = await gunzip(z); } catch (e) { console.warn('[net]', e); } }
   if (cityZ) D.city = decodeCity(await gunzip(cityZ));
   // the baked road layout's chunks (#294; on unless ?layout=0: format.js layoutWanted): their bytes, decoded by the World
   { const ix = layIx && (await layIx); if (ix) D.layout = { index: ix, dir: dir + 'layout/', pre: (await layPre) || new Map() }; } // (none baked here: null; the chunks themselves stream in: layout/runtime.js, the start's already here)
@@ -470,11 +472,10 @@ class RealData {
   // Tunnels too (rd.tunnel: graded under the ground, roads.js; drawn as tubes). No fields, no rail line.
   network(w) {
     const MINOR_STEP = Math.max(12, (this.loc.roads || {}).step || 8);
-    if (this.roadPack) return this.packedNetwork(w);
     const lim = w.half + 300, roads = [], kinds = ['highway', 'main', 'main', 'street'], R = this.roadnet;
     const spans = (this.osm.bridges || []).map((b) => ({ ax: b.a[0], az: b.a[1], dx: b.b[0] - b.a[0], dz: b.b[1] - b.a[1] }));
     const step = (this.loc.roads || {}).step || 8;
-    const ok = (x, z) => Math.abs(x) < lim && Math.abs(z) < lim && !inAirport(x, z, KEEP_M) && (globalThis.SKY_ROADPACK || !inStuntCut(w.stuntPlan, x, z)); // (the deploy's road pack is baked uncut: the stunt sites are cut out at load, packedNetwork) // (inside the core, off the game's airport, not across a stunt site)
+    const ok = (x, z) => Math.abs(x) < lim && Math.abs(z) < lim && !inAirport(x, z, KEEP_M) && !inStuntCut(w.stuntPlan, x, z); // (inside the core, off the game's airport, not across a stunt site)
     for (let k = 0; k < R.ways; k++) {
       const W = way(R, k);
       const minor = W.cls >= MINOR, kind = minor ? MINOR_KINDS[W.cls - MINOR] : kinds[W.cls], width = Math.min(W.width, W.cls === 0 ? 12 : 9);
@@ -541,23 +542,6 @@ class RealData {
       out.push({ ...A, bb: [x0, z0, x1, z1] });
     }
     return out;
-  }
-  // the network from the deploy's road pack (roadPack.js: built and graded already): the stunt sites cut out (the game's
-  // site search needs the imagery, so the pack is baked without them), each piece keeping its points' heights and
-  // junctions. net.graded: roads.js gradeReal has nothing to do.
-  packedNetwork(w) {
-    const roads = [];
-    for (const rd of this.roadPack.roads) {
-      const n = rd.pts.length, cut = rd.pts.map((p) => inStuntCut(w.stuntPlan, p.x, p.z));
-      if (!cut.some(Boolean)) { roads.push(rd); continue; }
-      const jAt = new Map(rd.jn); let a = 0;
-      for (let i = 0; i <= n; i++) {
-        if (i < n && !cut[i]) continue;
-        if (i - a >= 2) { const sl = (A) => A?.slice(a, i); roads.push({ ...rd, pts: sl(rd.pts), bridge: sl(rd.bridge), span: sl(rd.span), tube: sl(rd.tube), jn: [...jAt].filter(([j]) => j >= a && j < i).map(([j, nd]) => [j - a, nd]) }); }
-        a = i + 1;
-      }
-    }
-    return { roads, towns: [], fields: [], rail: null, graded: true, areas: this.plazaList(w) };
   }
   // the mapped roads as plain lists (landStart: where 'On the road' starts): [{ cls, width, bridge, baked, pts: [[x, z]] }],
   // and the road tunnels' centre lines ([[x, z]] each)
