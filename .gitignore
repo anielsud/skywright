@@ -6,3 +6,4 @@ assets/boot/
 tools/test/node/.times.json
 reports/
 .cache/
+.viewer/

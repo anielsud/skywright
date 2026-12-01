@@ -113,7 +113,11 @@ const ui = {
 };
 
 // ---------- hangar ----------
-const hangar = new Hangar(renderer, ui, audio);
+// (?viewer, the developer viewer, tools/viewer/README.md: straight into a place, so no hangar built, drawn or shown: a
+// stand-in holding only what a flight asks of it (bootViewer))
+const VIEWER = typeof location !== 'undefined' && /[?&]viewer(=|&|$)/.test(location.search);
+const hangar = VIEWER ? { design: { name: 'My Vehicle', parts: [] }, stats: null, scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), undoStack: [], redoStack: [], onChange() {},
+  load(d) { this.design = cloneDesign(d); this.stats = analyze(this.design); }, activate() {}, update() { return false; }, setQuality() {}, resize() {} } : new Hangar(renderer, ui, audio);
 initThumbs(renderer);
 // Part pictures for the palette: drawn by the deploy (tools/bake/boot.py -> assets/boot/parts.json, for this build
 // only, as a new build may have changed how parts look). Any it lacks are drawn here after the hangar is up
@@ -1807,6 +1811,7 @@ async function bootStep(name, msg, to, guessMs) {
 }
 async function boot() {
   onResize();
+  if (VIEWER) return bootViewer();
   const saved = LS.get('current', null);
   await bootStep('vehicle', 'Building your vehicle…', 0.85, 3000);
   preloadTownTextures(); preloadFoliage(); // flight textures: downloaded while the vehicle is built
@@ -1837,6 +1842,20 @@ async function boot() {
     addEventListener('online', autoCheckUpdate);
     addEventListener('focus', autoCheckUpdate);
   }
+  exposeSky();
+}
+// ?viewer (src/viewer.js): no hangar, menus or update checks; the place's World starts loading as soon as the code is in
+async function bootViewer() {
+  $('#hangar-ui').style.display = 'none';
+  preloadTownTextures(); preloadFoliage();
+  await cabinBakesReady;
+  exposeSky();
+  const v = await import('./viewer.js'), on = v.start(window.__sky); // (start calls startFlight before it first waits: state is 'loading' before the first frame, so no hangar frame is ever drawn)
+  on.catch((e) => console.error('viewer:', e));
+  requestAnimationFrame(frame);
+  $('#splash').remove();
+}
+function exposeSky() {
   window.__sky = { applyQuality, THREE, PARTS, Aircraft, REALISM, analyze, audio, post, renderer, get perf() { return perf; }, hangar, get F() { return F; }, startFlight, endFlight, restartFlight, get kept() { return kept; }, get lastStart() { return lastStart; },
     // tests (tools/test): advance(s) steps the flight s seconds at a fixed dt with no rendering (physics, world, effects,
     // traffic, missions: everything stepFlight does), ~50x faster than waiting for frames. Streaming that works to a
