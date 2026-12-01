@@ -19,7 +19,7 @@ import { decodeLayout } from './layout/format.js';
 import { roadIndex, LATER, setBack, holeInside, fitBox, footBoxes, boundBox, inParts, irregular, lazyParts, packRing, unpackRing, FOOT, MAJOR, streetWalls, PASSAGE, clip, intrusion, WORK, workSince, Refiner, fillBare } from './setback.js';
 
 const PQ = 16; // GPU position units per metre: int16 positions relative to each mesh's centre (+-2 km, 6 cm steps)
-const GROUP = 2, TALL_NOW = 2000; // (TALL_NOW: m from the start, the tall buildings built at load: buildTall) tall buildings: the far ones drawn by height, by their distance to these GROUP x GROUP data tiles
+const GROUP = 2, TALL_NOW = 2000, TALL_SITE = 300; // (TALL_NOW: m from the start, the tall buildings built at load: buildTall) tall buildings: the far ones drawn by height, by their distance to these GROUP x GROUP data tiles
 const TALL_CELL = 500, LOW_CELL = 500; // (m) one mesh per cell (by a footprint's middle): culled each on its own
 const FURN_CELL = 1000; // (m) roof furniture: an InstancedMesh per kind per FURN_CELL cell of a tall group (a low tile's: per tile), culled each on its own (FurnK)
 const LOW_R = { low: 900, medium: 1600, high: 2400, ultra: 2600 }; // low buildings within this distance of the camera
@@ -644,9 +644,14 @@ export class CityScenery {
     }
     // the groups within TALL_NOW of the start built now, nearest first; the rest a group a frame once the flight has started
     // (World.later), #371: all of New York's at load was 1.3 s. Without a start (the bakes, Node), all now.
-    const st = this.w.startAt, dOf = ([k]) => { const [gi, gj] = k.split(',').map(Number); return Math.hypot(H.x0 + (gi + 0.5) * GROUP * H.tile - st[0], H.z0 + (gj + 0.5) * GROUP * H.tile - st[1]); };
+    // (near any place a flight may start: the guess at the start, every rooftop helipad and the stunt parks, whose starts are
+    // chosen after the World is built and need their buildings: the helipad's roof, the park's walls)
+    // (those: the groups whose middle is within TALL_NOW of the guess, and those whose square is within TALL_SITE of another: a helicopter's rooftop helipads, the stunt parks)
+    const st = this.w.startAt, sites = st ? [...(this.w.startHeli ? this.helipads : []).map((h) => [h.x, h.z]), ...(this.w.stuntPlan?.pads || []).map((P) => [P.x, P.z])] : [], hs = GROUP * H.tile / 2;
+    const dOf = ([k]) => { const [gi, gj] = k.split(',').map(Number), x = H.x0 + (gi + 0.5) * GROUP * H.tile, z = H.z0 + (gj + 0.5) * GROUP * H.tile;
+      return Math.min(Math.hypot(x - st[0], z - st[1]) - TALL_NOW, ...sites.map(([a, b]) => Math.hypot(Math.max(0, Math.abs(x - a) - hs), Math.max(0, Math.abs(z - b) - hs)) - TALL_SITE)); }; // (<= 0: now)
     if (st && !CityScenery.bake) jobs.sort((a, b) => dOf(a) - dOf(b));
-    this.tallTodo = st && !CityScenery.bake ? jobs.filter((j) => dOf(j) > TALL_NOW) : [];
+    this.tallTodo = st && !CityScenery.bake ? jobs.filter((j) => dOf(j) > 0) : [];
     for (const j of jobs) if (!this.tallTodo.includes(j)) this.tallGroup(...j);
     for (const j of this.tallTodo) (this.w.later ??= []).push(() => { this.tallGroup(...j); this.tallMeshes = this.tallGroups.flatMap((g) => g.cells); }); // (the rest after the start, a group a frame, nearest first: World.later)
     this.tallMeshes = this.tallGroups.flatMap((g) => g.cells); // (the near meshes: every building of the group once)

@@ -742,7 +742,7 @@ function buildFlight(cfg, layoutAt = null) {
   else {
     freeKept();
     scene = new THREE.Scene();
-    world = new World(renderer, scene, { location: cfg.location, quality: qualityTier(), time: cfg.time, weather: cfg.weather, layoutAt });
+    world = new World(renderer, scene, { location: cfg.location, quality: qualityTier(), time: cfg.time, weather: cfg.weather, layoutAt, heli: !!(hangar.stats || analyze(hangar.design)).heli }); // (heli: it may start on a rooftop helipad: those buildings built at load, realCity.js buildTall)
     const moonSet = MOONS.find(([k]) => k === cfg.moon)?.[2]; if (moonSet != null) world.setMoonAge(moonSet); // 'real' keeps today's phase
     (world.later ??= []).push(...PARKED.map((i) => () => parkedStatic(presets[i])), () => world.addParked(PARKED.map((i) => parkedStatic(presets[i])))); // (kept per design for the session: traffic.js; after the start, a plane a frame: World.later, #371)
     kids = new Set(scene.children);
