@@ -15,7 +15,7 @@ import { World, LOCATIONS } from '../../src/world.js';
 import { airportGate } from '../../src/airportKit.js';
 
 export const nodeSuite = { files: ['src/layout/format.js', 'src/layout/mesh.js', 'src/layout/rules.js', 'src/layout/outline.js', 'src/layout/bake.js', 'tools/bake/layout-off.mjs', 'tools/bake/groundcheck.mjs', 'tools/test/layoutcheck.js', 'assets/real/nyc/layout/index.json', 'assets/real/lauterbrunnen/layout/index.json', 'assets/real/canyon/layout/index.json', 'assets/real/islands/layout/index.json'] };
-const PLACES = ['nyc', 'lauterbrunnen', 'canyon', 'islands'], SHORE = new Set(['islands']); // (SHORE: the places on the sea, realworld.js loc.shore: the layout's shore rules at meta.json's water level)
+const PLACES = ['nyc', 'lauterbrunnen', 'canyon', 'islands'], SHORE = new Set(PLACES.filter((p) => LOCATIONS[p]?.shore)); // (SHORE: the places on the sea, realworld.js loc.shore: the layout's shore rules at meta.json's water level)
 export function cases() { return PLACES.filter((p) => existsSync(`assets/real/${p}/layout/index.json`)).map((place) => ({ id: `${place} layout`, place, cost: 1 })); }
 
 export function hiGrid(id) { // the hi grid as realworld.js decodes it: uint16 (h + 200) * 8, each row delta-coded

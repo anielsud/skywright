@@ -25,6 +25,7 @@ import * as THREE from 'three';
 import { STEP, slice } from './stepClock.js';
 import { mulberry32, smoothstep } from './noise.js';
 import { FOG } from './shaders.js';
+import { inAirport, KEEP_PARTS } from './airportGround.js';
 
 const V3 = THREE.Vector3;
 const CELL = 275; // 22000 / 80: cells tile the core map and the 5500 m outer tiles exactly
@@ -745,7 +746,7 @@ export class Flora {
     const pad = 400, towns = W.net.towns.filter((t) => Math.abs(t.c.x - x0 - CELL / 2) < CELL / 2 + 360 * t.size + pad && Math.abs(t.c.z - z0 - CELL / 2) < CELL / 2 + 360 * t.size + pad);
     const fields = W.net.fields.filter((f) => Math.abs(f.x - x0 - CELL / 2) < CELL / 2 + f.sx + f.sz + 10 && Math.abs(f.z - z0 - CELL / 2) < CELL / 2 + f.sx + f.sz + 10);
     const roadNear = W.nearRoad(x0 + CELL / 2, z0 + CELL / 2, CELL * 0.72 + 14);
-    const airport = x0 + CELL > -380 && x0 < 660 && z0 + CELL > -1400 && z0 < 1400;
+    const airport = KEEP_PARTS.some(([a0, a1, b0, b1]) => x0 + CELL > a0 - 10 && x0 < a1 + 10 && z0 + CELL > b0 - 10 && z0 < b1 + 10); /* (the airport's fence and its lights' rows, airportGround.js: trees right up to it, #358) */
     const inField = (x, z, m) => fields.some((f) => { const dx = x - f.x, dz = z - f.z; if (f.pivot) return dx * dx + dz * dz < (f.sx + m) ** 2; const ca = Math.cos(f.ang), sa = Math.sin(f.ang); return Math.abs(dx * ca + dz * sa) < f.sx + m && Math.abs(-dx * sa + dz * ca) < f.sz + m; });
     // fixed trees first (they belong to the far layer too): injected ones, hedgerows
     const ex = this.extra.get(cell.key);
@@ -771,7 +772,7 @@ export class Flora {
       e.riv = 1 - smoothstep(1.5, 9, e.wl);
       let tot = 0; for (let k = 0; k < G.length; k++) { dens[k] = G[k].denseOnly && i < T.base ? 0 : Math.max(0, G[k].dens(e)); tot += dens[k]; }
       if (u >= Math.min(1, tot)) continue;
-      if (airport && Math.abs(x - 140) < 520 && Math.abs(z) < 1400) continue;
+      if (airport && inAirport(x, z, 5)) continue;
       if (towns.length && towns.some((t) => (t.c.x - x) ** 2 + (t.c.z - z) ** 2 < (360 * t.size) ** 2)) continue;
       if (fields.length && inField(x, z, 2)) continue;
       if (roadNear && W.nearRoad(x, z, 11)) continue;

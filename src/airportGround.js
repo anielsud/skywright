@@ -13,8 +13,28 @@ import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
 import { airportGate } from './airportKit.js';
 import { tarmacMaterial, roadStyle, REGION } from './roadSurface.js';
 
-export const INFIELD = { x0: -250, x1: 450, z: 1150 }; // World.rawHeight's level box (x 100 ± 350, |z| < RWY.len / 2 + 250)
-export const FENCE = { x0: -330, x1: 555, z: 1235, gate: 12 }; // gate: half width of the landside road's opening
+// The airport's ground (#358): levelled over what's the airport's (the runways and their 30 m overruns, the apron, the terminal,
+// hangars and tower, the launch pad, the glideslope's antenna at x -278) and a little round it; the fence FENCE_OUT m out
+// from that: a real place's roads, buildings and trees come right up to it, as at a real airfield (the old box, 80 m and
+// more out, left a wide empty ring, NYC). The south-east corner left out, x > CORNER.x and z > CORNER.z (beside the runways'
+// 36 ends, past the apron: nothing of the airport's stands there; Lauterbrunnen's Wilderswil bypass and the lanes over its
+// tunnel run there). Each shape is rectangles [x0, x1, z0, z1]: the runways' strip (all of the length, west of the corner)
+// and the apron's (all of the width, north of it). LIGHTS: the approach lights' rows past the 36 ends and the localizers past
+// the 18 ends (airportKit.js), outside the fence, levelled, and kept clear of the real place's roads and buildings.
+export const INFIELD = { x0: -285, x1: 450, z: 930 }; // World.rawHeight's level box
+export const CORNER = { x: 130, z: 300 }, FENCE_OUT = 25, KEEP_ROAD = 10, KEEP_BUILDING = 5;
+export const FENCE = { x0: INFIELD.x0 - FENCE_OUT, x1: INFIELD.x1 + FENCE_OUT, z: INFIELD.z + FENCE_OUT, gate: 12 }; // gate: half width of the landside road's opening (airportKit.js AIRPORT_GATE: on the east side, x FENCE.x1)
+export const LIGHTS = [[-230, 30, INFIELD.z, 1235], [-230, 30, -1120, -INFIELD.z]];
+export const LEVEL_PARTS = [[INFIELD.x0, CORNER.x, -INFIELD.z, INFIELD.z], [INFIELD.x0, INFIELD.x1, -INFIELD.z, CORNER.z], ...LIGHTS];
+export const FENCE_PARTS = [[FENCE.x0, CORNER.x + FENCE_OUT, -FENCE.z, FENCE.z], [FENCE.x0, FENCE.x1, -FENCE.z, CORNER.z + FENCE_OUT]];
+export const KEEP_PARTS = [...FENCE_PARTS, ...LIGHTS];
+// how far (x, z) is outside the levelled ground (0 inside); how far inside it (0 outside); whether it's within m of the
+// fence's line, inside (m < 0: at least -m inside it)
+export const levelOut = (x, z) => { let d = Infinity; for (const [x0, x1, z0, z1] of LEVEL_PARTS) { const dx = Math.max(0, x0 - x, x - x1), dz = Math.max(0, z0 - z, z - z1), e = Math.hypot(dx, dz); if (e < d) d = e; } return d; }; /* (loops, no arrays: World.rawHeight's, every sample of the terrain) */
+export const levelIn = (x, z) => { let d = 0; for (const [x0, x1, z0, z1] of LEVEL_PARTS) { const e = Math.min(x - x0, x1 - x, z - z0, z1 - z); if (e > d) d = e; } return d; };
+export const inFence = (x, z, m = 0) => { for (const [x0, x1, z0, z1] of FENCE_PARTS) if (x > x0 - m && x < x1 + m && z > z0 - m && z < z1 + m) return true; return false; };
+// whether (x, z) is within m of what a real place's roads, buildings and trees keep clear of: inside the fence, or on the lights' rows
+export const inAirport = (x, z, m = 0) => { for (const [x0, x1, z0, z1] of KEEP_PARTS) if (x > x0 - m && x < x1 + m && z > z0 - m && z < z1 + m) return true; return false; };
 export const ROAD = { x0: 331, w: 8 }; // the landside road: from the terminal's kerb east to the gate
 
 const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; };
@@ -38,7 +58,7 @@ function infieldTint(W) {
 // left in, so it isn't a flat sheet)
 const FADE = 110;
 export function infieldPaint(W, x, z, c) {
-  const d = Math.min(x - INFIELD.x0, INFIELD.x1 - x, INFIELD.z - Math.abs(z));
+  const d = levelIn(x, z);
   if (d <= 0) return;
   if (!W.infieldTint) { if (W._tinting) return; W._tinting = true; W.infieldTint = infieldTint(W); W._tinting = false; }
   const t = Math.min(1, d / FADE), w = t * t * (3 - 2 * t) * 0.9;
@@ -60,10 +80,12 @@ export function paintInfieldImagery(W, bmp, r, gain) {
     const inset = (FADE * k) / STEPS, a = (k + 1) / STEPS, s = a * a * (3 - 2 * a);
     const prev = k ? 0.9 * ((k / STEPS) ** 2 * (3 - 2 * k / STEPS)) : 0; // (each rectangle adds what takes the coverage from the last step's to this one's)
     g.fillStyle = rgb(1); g.globalAlpha = 1 - (1 - 0.9 * s) / (1 - prev);
-    g.fillRect(px(INFIELD.x0 + inset), pz(-INFIELD.z + inset), (INFIELD.x1 - INFIELD.x0 - 2 * inset) * ppm, (2 * INFIELD.z - 2 * inset) * ppm);
+    g.beginPath(); for (const [x0, x1, z0, z1] of LEVEL_PARTS) g.rect(px(x0 + inset), pz(z0 + inset), (x1 - x0 - 2 * inset) * ppm, (z1 - z0 - 2 * inset) * ppm); g.fill(); // (both parts in one path: their overlap filled once)
   }
   if (ppm > 0.12) for (let x = INFIELD.x0 + FADE; x < INFIELD.x1 - FADE; x += 24) { // mowing stripes (where the imagery is fine enough to hold them)
-    g.globalAlpha = 0.9; g.fillStyle = rgb(1.06); g.fillRect(px(x), pz(-INFIELD.z + FADE), 12 * ppm, (2 * INFIELD.z - 2 * FADE) * ppm);
+    g.globalAlpha = 0.9; g.fillStyle = rgb(1.06); g.beginPath();
+    for (const [x0, x1, z0, z1] of LEVEL_PARTS) { const a = Math.max(x, x0 + FADE), b = Math.min(x + 12, x1 - FADE); if (b > a) g.rect(px(a), pz(z0 + FADE), (b - a) * ppm, (z1 - z0 - 2 * FADE) * ppm); }
+    g.fill();
   }
   g.globalAlpha = 1;
   return cv;
@@ -112,14 +134,15 @@ export function buildAirportGround(W, A, y, RWY) {
   // ---- perimeter fence: chain-link on posts every 4 m, following the ground; none over water or cliffs ----
   const gate = airportGate(W.loc), segs = [];
   {
-    const F = FENCE, corners = [[F.x0, F.z], [F.x1, F.z], [F.x1, -F.z], [F.x0, -F.z], [F.x0, F.z]], pos = [], uv = [], H = 2.2, STEP = 4;
+    const F = FENCE, cx = CORNER.x + FENCE_OUT, cz = CORNER.z + FENCE_OUT, pos = [], uv = [], H = 2.2, STEP = 4;
+    const corners = [[F.x0, F.z], [cx, F.z], [cx, cz], [F.x1, cz], [F.x1, -F.z], [F.x0, -F.z], [F.x0, F.z]]; // (round FENCE_PARTS: the south-east corner left out)
     let u = 0;
-    for (let e = 0; e < 4; e++) {
+    for (let e = 0; e + 1 < corners.length; e++) {
       const [ax, az] = corners[e], [bx, bz] = corners[e + 1], L = Math.hypot(bx - ax, bz - az), n = Math.round(L / STEP);
       for (let k = 0; k < n; k++) {
         const x0 = ax + (bx - ax) * k / n, z0 = az + (bz - az) * k / n, x1 = ax + (bx - ax) * (k + 1) / n, z1 = az + (bz - az) * (k + 1) / n;
         const g0 = ground(x0, z0), g1 = ground(x1, z1), wl = W.waterLevel + 0.3, du = L / n / 2;
-        const open = gate && e === 1 && Math.abs((z0 + z1) / 2 - gate.z) < F.gate; // (the east side, at the road)
+        const open = gate && ax === F.x1 && bx === F.x1 && Math.abs((z0 + z1) / 2 - gate.z) < F.gate; // (the east side, at the road)
         if (open || g0 < wl || g1 < wl || Math.abs(g1 - g0) > 3) { u += du; continue; }
         A.setFrame(0, y, 0, 0); A.box(x0, g0 - y - 0.3, z0, 0.09, H + 0.4, 0.09, C.PLAIN, 0x8a8e90);
         if (k === n - 1) A.box(x1, g1 - y - 0.3, z1, 0.09, H + 0.4, 0.09, C.PLAIN, 0x8a8e90);

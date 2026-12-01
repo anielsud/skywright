@@ -112,12 +112,21 @@ export class Layout {
     this.matList = [this.mats.ground, this.mats.alley, this.mats.gravel, this.mats.pavers, this.mats.ballast];
     // the water: today's plane and shore mesh (World.buildWater) don't draw inside an active chunk, whose own water is its
     // surface's part under the water level (water()), so the shore is the layout's ground's, not today's carved grid's
-    const w = this.w; if (w.waterMat) { this.clipWater(w.waterMat, ...(w.shoreWater?.children || []).map((o) => o.material)); this.mats.water = waterMaterial({ U: w.waterMat.userData.U, shore: true, vdepth: true }); }
+    this.waterReady();
     // every material an empty stand-in (as roads.js's), so its shaders compile in the flight's warm-up, before any chunk
     // is drawn: the shadow ones too of those that cast one (a deck's, show; a retaining wall's, walls), drawn in the
     // warm-up's first frame (main.js warmShaders)
     for (const [k, mt] of Object.entries(this.mats)) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(9, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3)); const me = new THREE.Mesh(g, mt); me.name = 'layout warm ' + k; me.frustumCulled = false; me.castShadow = k === 'deck' || k === 'wall'; this.group.add(me); this.warm.push(me); }
-    this.ensurePool();
+    this.warmed = true; this.ensurePool();
+  }
+  // the water (once the World's is built: World.buildWater runs after buildTerrain, which starts the layout; until #358 it was
+  // never hooked up, so today's plane drew through every chunk where the layout's ground lay under the water level, a dry
+  // cutting filled to it, and the layout's own water (water()) was never drawn): today's plane and shore mesh not drawn
+  // inside an active chunk, the layout's water material, and its warm-up stand-in
+  waterReady() {
+    const w = this.w; if (!this.mats || this.mats.water || !w.waterMat) return;
+    this.clipWater(w.waterMat, ...(w.shoreWater?.children || []).map((o) => o.material)); this.mats.water = waterMaterial({ U: w.waterMat.userData.U, shore: true, vdepth: true });
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(9, 3)); g.setAttribute('aDepth', new THREE.Float32BufferAttribute(3, 1)); if (!this.warmed) return; /* (in start: its loop below gives every material one) */ const me = new THREE.Mesh(g, this.mats.water); me.name = 'layout warm water'; me.frustumCulled = false; this.group.add(me); this.warm.push(me);
   }
   // the meshing workers (once: early, or start)
   ensurePool() {

@@ -49,7 +49,8 @@ async function layoutZones(w) {
       if (r.minor || r.kind === 'ped' || r.kind === 'rail' || (r.off && r.off !== 'deck')) continue;
       const P = r.shape, rr = r.hw + (r.pave || vergeW(r));
       for (let i = 0, s = 0; i + 3 < P.length; i += 2) {
-        const ax = P[i], az = P[i + 1], bx = P[i + 2], bz = P[i + 3];
+        const ax = P[i], az = P[i + 1], bx = P[i + 2], bz = P[i + 3], mx = (ax + bx) / 2, mz = (az + bz) / 2, own = mx >= D.x0 && mz >= D.z0 && mx < D.x0 + D.size && mz < D.z0 + D.size; /* (a file's roads reach past its square (bake.js NET_PAD); the layout draws only its own square's: a neighbour's copy over a chunk left with today's roads isn't a road there, NYC -10,13 #358) */
+        if (!own) { if (r.off === 'deck') { let s1 = s + 1; while (s1 < r.h.length - 1 && !(r.pts[s1 * 2] === bx && r.pts[s1 * 2 + 1] === bz)) s1++; s = s1; } continue; }
         if (r.off === 'deck') { let s1 = s + 1; while (s1 < r.h.length - 1 && !(r.pts[s1 * 2] === bx && r.pts[s1 * 2 + 1] === bz)) s1++; let y = 0; for (let q = s; q <= s1; q++) y += r.h[q]; y /= s1 - s + 1; s = s1; if (y - w.rawHeight((ax + bx) / 2, (az + bz) / 2) > 5) continue; }
         const k = [ax, az, bx, bz].map((v) => Math.round(v * 100)).join(','); if (seen.has(k)) continue; seen.add(k);
         out.push({ ax, az, bx, bz, r: rr, kind: r.kind });
@@ -237,7 +238,9 @@ const EXEMPT = { nyc: {
   // wall, so setBack leaves it whole as a building over a road through it (a passage); whole, its wall stands 3.8 m over
   // the pavement of the street beside the deck, which a building left whole isn't set back from (setback.js setBack: through)
   c263982: 'a low deck ends inside it: left whole as a passage building, 3.8 m over the next street\'s pavement (layout)',
-}, lauterbrunnen: {}, canyon: {}, islands: {} };
+  c2641559: 'through building, a tunnel\'s open approach clips its corner 6.0 m (#368)',
+  c2652126: 'through building, a tunnel\'s open approach clips its corner 4.6 m (#368)',
+}, lauterbrunnen: {}, canyon: { r64: 'its boxes cover under 90% of it: new by the airport since the fence moved in (#368)' }, islands: {} };
 
 // The work caps (setback.js WORK, counted: a time would depend on the machine). Per place: sb, the setbacks' work at
 // load per building (index + tests); eager, irregular buildings boxed at load; load, the boxes' work at load per

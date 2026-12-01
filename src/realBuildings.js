@@ -9,6 +9,7 @@ import { mulberry32, smoothstep } from './noise.js';
 import { CityScenery } from './realCity.js';
 import { Landmarks } from './realLandmarks.js';
 import { roadIndex, setBack, fitBox, footBoxes, inParts, irregular, lazyParts, FOOT, MAJOR, streetWalls, WORK, workSince, Refiner, fillBare } from './setback.js';
+import { inAirport, KEEP_BUILDING } from './airportGround.js';
 
 const CHUNK = 1000; // m: buildings are merged per 1 km cell (one draw call each), hidden beyond VIEW
 const VIEW = { low: 4500, medium: 8000, high: 14000 };
@@ -73,7 +74,7 @@ export class RealScenery {
       // others are left out (Low skips the small ones, setbacks drop some) and whatever order they come in
       const r = buildingRng(seed0, cx, cz);
       if (Math.abs(area) < (lowQ ? 60 : W.qName === 'medium' ? 25 : 0)) continue; // lighter on tablets: no garden sheds
-      if (Math.abs(cx - 100) < 480 && Math.abs(cz) < 1250) continue; // the game's own airport
+      if (inAirport(cx, cz, KEEP_BUILDING)) continue; // the game's own airport (its fence and its lights' rows, airportGround.js)
       // oriented bounding box: the edge direction giving the smallest rectangle; long axis u, half sizes hl >= hw, centre
       const obb = () => {
         let best = null;
@@ -325,7 +326,7 @@ export class RealScenery {
     const W = this.w, wl = W.waterLevel;
     for (const [area, width, flat] of list) {
       const P = []; for (let k = 0; k < flat.length; k += 2) P.push([flat[k], flat[k + 1]]);
-      if (P.length < 2 || P.some((p) => Math.abs(p[0] - 100) < 480 && Math.abs(p[1]) < 1250)) continue;
+      if (P.length < 2 || P.some((p) => inAirport(p[0], p[1], KEEP_BUILDING))) continue;
       const deck = (x, z) => Math.max(wl + DECK, W.sampleGrid(x, z) + 0.25);
       if (area) {
         if (P.length < 3) continue;

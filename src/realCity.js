@@ -995,7 +995,9 @@ export class CityScenery {
     }
     // a passage under it (setback.js PASSAGE: a road through a tall building): its walls stop at the passage's
     // underside where they cross the road, walls line it either side and a ceiling closes it over the road
-    const pass = F.pass?.length ? F.pass : null, yPass = pass ? R.g1 + PASSAGE.clear : 0, cut = pass && yPass > yBase + 0.5 && yPass < eave - 2;
+    /* (its headroom over the ground under it as the World has it too, not only as city.bin's bake had it: the roads graded on the
+       layout's natural ground (#358) raised a street under a passage 2.7 m, NYC (-3483, -6226), where the chunk keeps today's roads) */
+    const pass = F.pass?.length ? F.pass : null, gPass = pass ? Math.max(R.g1, ...P.map((p) => W.heightAt(p[0], p[1])).filter((y) => y === y)) : 0, yPass = pass ? gPass + PASSAGE.clear : 0, cut = pass && yPass > yBase + 0.5 && yPass < eave - 2;
     const inPass = (x, z) => pass.some((s) => segD(s, x, z) < s[4]);
     const ring = (Q, inner, wI) => { // (wI: where each wall's indices start, and the last one's end: the far copy, farRec)
       const n = Q.length;

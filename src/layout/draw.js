@@ -7,7 +7,7 @@
 //   parts: { tarmac, walk, track }  the street ribbons by material, each { pos, nrm, attrs: { name: [array, size] } } | null
 import { KIND } from './format.js';
 import { MARK, physIndex, physAt } from './mesh.js';
-import { portalsOf, DECK_SIDE, DECK_DEPTH, TUBE_SIDE, TUBE_H, PORTAL_TOP, PORTAL_T, PORTAL_FOOT, SILL } from './rules.js';
+import { portalsOf, portalXZ, portalUV, portalTopAt, DECK_SIDE, DECK_DEPTH, TUBE_SIDE, TUBE_H, PORTAL_TOP, PORTAL_T, PORTAL_FOOT, SILL } from './rules.js';
 import { railPieces, railSide, RAIL_TOP, SLEEPER_TOP, SLEEPER_STEP, GAUGE, SLEEPER_L } from './rails.js';
 
 // (the surface's materials, runtime.js matList: ground, alley, gravel, pavers, ballast; -1 not in the surface)
@@ -52,7 +52,7 @@ export function drawBuffers(m, wl = null) {
 function water(m, wl) {
   const P = m.pos, I = m.idx, out = [], dep = [], poly = [];
   for (let q = 0; q < m.tk.length; q++) { if (m.tk[q] > KIND.bank) continue; // (the ground and its banks: a paved region is never water, World.groundAt)
-    const v = [I[q * 3], I[q * 3 + 1], I[q * 3 + 2]]; if (P[v[0] * 3 + 1] >= wl && P[v[1] * 3 + 1] >= wl && P[v[2] * 3 + 1] >= wl) continue;
+    const v = [I[q * 3], I[q * 3 + 1], I[q * 3 + 2]]; if (P[v[0] * 3 + 1] >= wl && P[v[1] * 3 + 1] >= wl && P[v[2] * 3 + 1] >= wl) continue; if (m.nat && m.nat[v[0]] >= wl && m.nat[v[1]] >= wl && m.nat[v[2]] >= wl) continue; /* (dug below the water from dry ground (a road's cutting under a railway's deck): dry, #358 pins 6, 7) */
     poly.length = 0;
     for (let r = 0; r < 3; r++) { const a = v[r], b = v[(r + 1) % 3], ya = P[a * 3 + 1], yb = P[b * 3 + 1];
       if (ya < wl) poly.push(P[a * 3], P[a * 3 + 2], wl - ya);
@@ -66,7 +66,7 @@ function water(m, wl) {
 // raised under a way over it). -> null (none), or { pos: { steel, sleeper, deck, tube, ballast } (triangles, x y z),
 // nrm (their flat normals), piers: [x, z, top, ux, uz, half width, ...] (a deck's piers' places, every ~30 m) }
 export function railBuffers(L, m) {
-    const phys = physIndex(L, m), at = (x, z) => physAt(L, m, phys, x, z), pcs = railPieces(L, at), ports = portalsOf(L.net.runs); if (!pcs.length && !L.net.runs.some((r) => r.kind === 'rail' && r.off) && !ports.some((p) => p.top > PORTAL_TOP)) return null;
+    const phys = physIndex(L, m), at = (x, z) => physAt(L, m, phys, x, z), pcs = railPieces(L, at), ports = m.portals || portalsOf(L.net.runs); if (!pcs.length && !L.net.runs.some((r) => r.kind === 'rail' && r.off) && !ports.length) return null; /* (m.portals: their headwalls' tops from the ground, mesh.js) */
     const G = { steel: [], sleeper: [], deck: [], tube: [], ballast: [] }, piers = [], quad = (A, a, b, cc, d) => { for (const v of [a, b, cc, a, cc, d]) A.push(v[0], v[1], v[2]); };
     for (const pc of pcs) { const P = pc.P, n = P.length / 5, half = GAUGE[pc.cls] / 2;
       // the rails: a head 7 cm wide RAIL_TOP over the bed, its sides down to the sleepers
@@ -79,7 +79,8 @@ export function railBuffers(L, m) {
       if (!pc.off || pc.off === 'rails') continue; /* (a second track in a shared tube: its rails only, the tube the other's) */
       // on a deck or in a tube: its bed (level across), and under it the deck (top, sides and parapets, underside), or round it the tube
       const hw = pc.hw, at3 = (k, o, dy) => [P[k * 5] - P[k * 5 + 4] * o, P[k * 5 + 2] + dy, P[k * 5 + 1] + P[k * 5 + 3] * o];
-      for (let i = 0; i + 1 < n; i++) { quad(G.ballast, at3(i, -hw, 0), at3(i, hw, 0), at3(i + 1, hw, 0), at3(i + 1, -hw, 0));
+      const bw = pc.off === 'tube' ? hw + TUBE_SIDE : hw; /* (in a tube the bed runs out to its walls: no gap down beside the track, #358) */
+      for (let i = 0; i + 1 < n; i++) { quad(G.ballast, at3(i, -bw, 0), at3(i, bw, 0), at3(i + 1, bw, 0), at3(i + 1, -bw, 0));
         if (pc.off === 'deck') { const W = hw + DECK_SIDE; quad(G.deck, at3(i, -W, -0.01), at3(i, W, -0.01), at3(i + 1, W, -0.01), at3(i + 1, -W, -0.01)); quad(G.deck, at3(i, W, -DECK_DEPTH), at3(i, -W, -DECK_DEPTH), at3(i + 1, -W, -DECK_DEPTH), at3(i + 1, W, -DECK_DEPTH));
           for (const sd of [-1, 1]) { quad(G.deck, at3(i, W * sd, -DECK_DEPTH), at3(i + 1, W * sd, -DECK_DEPTH), at3(i + 1, W * sd, 0.7), at3(i, W * sd, 0.7)); quad(G.deck, at3(i, (W - 0.3) * sd, 0.7), at3(i + 1, (W - 0.3) * sd, 0.7), at3(i + 1, (W - 0.3) * sd, -0.01), at3(i, (W - 0.3) * sd, -0.01)); quad(G.deck, at3(i, W * sd, 0.7), at3(i + 1, W * sd, 0.7), at3(i + 1, (W - 0.3) * sd, 0.7), at3(i, (W - 0.3) * sd, 0.7)); } }
         else { const W = hw + TUBE_SIDE; for (const sd of [-1, 1]) { quad(G.tube, at3(i, W * sd, -0.3), at3(i + 1, W * sd, -0.3), at3(i + 1, W * sd, TUBE_H * 0.8), at3(i, W * sd, TUBE_H * 0.8)); quad(G.tube, at3(i, W * sd, TUBE_H * 0.8), at3(i + 1, W * sd, TUBE_H * 0.8), at3(i + 1, W * 0.55 * sd, TUBE_H), at3(i, W * 0.55 * sd, TUBE_H)); }
@@ -87,11 +88,15 @@ export function railBuffers(L, m) {
       // (a deck's piers, every ~30 m where it's 3 m or more over the ground)
       // (the ground under them is today's terrain, the World's: their places here, the piers made on the main thread, runtime.js railsFor)
       if (pc.off === 'deck') for (let i = 15; i < n - 1; i += 15) piers.push(P[i * 5], P[i * 5 + 1], P[i * 5 + 2] - DECK_DEPTH, P[i * 5 + 3], P[i * 5 + 4], hw + DECK_SIDE - 0.4); }
-    // a rail tunnel's portals: the headwall round its mouth (as roads.js's), centred on the portal
-    for (const p of ports) { if (p.x < L.x0 || p.x >= L.x0 + L.size || p.z < L.z0 || p.z >= L.z0 + L.size) continue; const T = PORTAL_T / 2, pt = (u, v, y) => [p.x + p.dx * u - p.dz * v, p.y + y, p.z + p.dz * u + p.dx * v];
-      const box = (v0, v1, y0, y1) => { for (const u of [-T, T]) quad(G.tube, pt(u, v0, y0), pt(u, v1, y0), pt(u, v1, y1), pt(u, v0, y1)); quad(G.tube, pt(-T, v0, y1), pt(-T, v1, y1), pt(T, v1, y1), pt(T, v0, y1)); for (const v of [v0, v1]) quad(G.tube, pt(-T, v, y0), pt(T, v, y0), pt(T, v, y1), pt(-T, v, y1)); };
-      if (!p.rail) { if (p.top > PORTAL_TOP) box(-p.W, p.W, PORTAL_TOP - 0.01, p.top); continue; } // (a road's portal is roads.js's: where a way runs over it, its headwall raised to under that way, rules.js portalsOf)
-      box(-p.W, -p.hwT, -PORTAL_FOOT, p.top); box(p.hwT, p.W, -PORTAL_FOOT, p.top); box(-p.hwT, p.hwT, TUBE_H, p.top); box(-p.hwT, p.hwT, -SILL, -0.05); } // (its wings PORTAL_FOOT deep, a sill across the mouth: roads.js's)
+    // a tunnel's portals (a railway's, and a road's in a baked chunk): the headwall round its mouth, centred on the portal
+    for (const p of ports) { if (p.x < L.x0 || p.x >= L.x0 + L.size || p.z < L.z0 || p.z >= L.z0 + L.size) continue; const T = PORTAL_T / 2, pt = (u, v, y) => { const [qx, qz] = portalXZ(p, u, v); return [qx, p.y + y, qz]; };
+      const box = (v0, v1, y0, y1) => { const Y = typeof y1 === 'function' ? y1 : () => y1, a = Y(v0), b = Y(v1); for (const u of [-T, T]) quad(G.tube, pt(u, v0, y0), pt(u, v1, y0), pt(u, v1, b), pt(u, v0, a)); quad(G.tube, pt(-T, v0, a), pt(-T, v1, b), pt(T, v1, b), pt(T, v0, a)); quad(G.tube, pt(-T, v0, y0), pt(T, v0, y0), pt(T, v0, a), pt(-T, v0, a)); quad(G.tube, pt(-T, v1, y0), pt(T, v1, y0), pt(T, v1, b), pt(-T, v1, b)); }, tp = (v) => portalTopAt(p, v); /* (y1 a function of v: its top sloped, rules.js portalsOf) */
+      /* (a road's portal too, in a baked chunk: roads.js leaves it to the layout there, so its headwall's top is the one the surface round it was held to, rules.js portalsOf) */
+      box(-p.W, -p.hwT, -PORTAL_FOOT, tp); box(p.hwT, p.W, -PORTAL_FOOT, tp); box(-p.hwT, p.hwT, TUBE_H, tp); box(-p.hwT, p.hwT, -SILL, -0.05);
+      if (p.twin) { const vq = portalUV(p, p.twin.x, p.twin.z)[1], sg = Math.sign(vq) || 1, v0 = sg * p.W, v1 = vq - sg * p.twin.W; if ((v1 - v0) * sg > 0.01) box(Math.min(v0, v1), Math.max(v0, v1), -PORTAL_FOOT, p.top); } /* (twin mouths: the gap between their headwalls' ends closed, one wall across the face, #358) */
+      /* (its opening the tube's own shape: a shoulder in each top corner, from the wall's top (TUBE_H 0.8) in to the crown's edge (0.55 of the width), #358) */
+      for (const sd of [-1, 1]) { const a = [sd * p.hwT, TUBE_H * 0.8], b = [sd * p.hwT, TUBE_H], c = [sd * p.hwT * 0.55, TUBE_H], tri = (u, P0, P1, P2) => { for (const v of [pt(u, ...P0), pt(u, ...P1), pt(u, ...P2), pt(u, ...P0), pt(u, ...P2), pt(u, ...P1)]) G.tube.push(v[0], v[1], v[2]); };
+        tri(-T, a, b, c); tri(T, a, b, c); quad(G.tube, pt(-T, ...a), pt(T, ...a), pt(T, ...c), pt(-T, ...c)); quad(G.tube, pt(-T, ...c), pt(T, ...c), pt(T, ...a), pt(-T, ...a)); } } // (its wings PORTAL_FOOT deep, a sill across the mouth: roads.js's)
   const pos = {}, nrm = {};
   for (const [k, A] of Object.entries(G)) { if (!A.length) continue; const P = (pos[k] = new Float32Array(A)), N = (nrm[k] = new Float32Array(P.length));
     for (let t = 0; t < P.length; t += 9) { const ax = P[t + 3] - P[t], ay = P[t + 4] - P[t + 1], az = P[t + 5] - P[t + 2], bx = P[t + 6] - P[t], by = P[t + 7] - P[t + 1], bz = P[t + 8] - P[t + 2];

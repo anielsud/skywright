@@ -71,19 +71,19 @@ const POOL = `
         float pool = exp(-d * d / 50.0) * (0.6 + 0.4 * smoothstep(-hw - 2.0, hw + 2.0, x * side));
         return mix(pool, 0.33, smoothstep(0.15, 0.6, fv / sp));
       }`;
-export function tarmacMaterial(region, { city = false } = {}) {
+export function tarmacMaterial(region, { city = false, layout = false } = {}) {
   const L = LOOK[region] || LOOK.ch;
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
   const U = { rD: { value: tex('asphalt_d', true) }, rN: { value: tex('asphalt_n') }, rTint: { value: new THREE.Color(...L.tint) }, rWear: { value: L.wear },
     rLW: { value: L.lw }, rDash: { value: new THREE.Vector4(...L.dash) }, rYellow: { value: L.yellow ? 1 : 0 }, rRegion: { value: { ch: 0, us: 1, fr: 2 }[region] ?? 0 },
-    rLit: { value: city ? 1 : region === 'ch' ? 0.35 : 0.12 }, rCity: { value: city ? 1 : 0 }, rLamp: ROAD_U.rLamp };
+    rLit: { value: city ? 1 : region === 'ch' ? 0.35 : 0.12 }, rCity: { value: city ? 1 : 0 }, rLay: { value: layout ? 1 : 0 }, rLamp: ROAD_U.rLamp }; // (rLay: a baked layout's bridges and tunnels: the layout's own tarmac, runtime.js roadMat, so the road doesn't change at their ends, #358)
   mat.userData.U = U;
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, FOG, U); // (FOG: the game's height fog, shaders.js installFog: a material with its own hook must add it)
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 rinfo; attribute vec4 rjunc; varying vec2 vR; varying vec3 vI; varying vec3 vWP; varying vec4 vJ;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvR = uv; vI = rinfo; vJ = rjunc; vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec2 vR; varying vec3 vI; varying vec3 vWP; varying vec4 vJ; uniform float rRegion; uniform sampler2D rD; uniform sampler2D rN; uniform vec3 rTint; uniform float rWear; uniform float rLW; uniform vec4 rDash; uniform float rYellow; uniform float rLit; uniform float rCity; uniform float rLamp;
+      varying vec2 vR; varying vec3 vI; varying vec3 vWP; varying vec4 vJ; uniform float rRegion; uniform sampler2D rD; uniform sampler2D rN; uniform vec3 rTint; uniform float rWear; uniform float rLay; uniform float rLW; uniform vec4 rDash; uniform float rYellow; uniform float rLit; uniform float rCity; uniform float rLamp;
       ${NOISE}${POOL}
       // coverage of a line of width w centred at c across x (antialiased; thinner than a pixel: its average)
       // (derivatives taken once, up front: fwidth inside branches or after a discard is undefined)
@@ -117,6 +117,8 @@ export function tarmacMaterial(region, { city = false } = {}) {
         // cracks, sealed with tar (US: tar snakes), fewer on the Swiss roads
         float crack = smoothstep(0.35, 0.8, nrm.b) * smoothstep(0.35, 0.65, fbm(vec2(x * 0.08 + seed, v * 0.01))) * rWear;
         col = mix(col, vec3(0.025), crack * 0.85 * (1.0 - patchOn));
+        // (a baked layout's deck or tube: its tarmac's: the same grey and the same asphalt detail in world metres, layout/runtime.js roadMat)
+        if (rLay > 0.5) col = vec3(0.1022, 0.1022, 0.1074) * (0.55 + 0.9 * dot(texture2D(rD, vWP.xz / 3.0).rgb, vec3(0.333)));
         // markings
         float lw = rLW, dashC = mix(rDash.x, rDash.z, town), gapC = mix(rDash.y, rDash.w, town);
         float paint = 0.0, yel = 0.0;

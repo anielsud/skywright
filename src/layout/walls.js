@@ -16,8 +16,9 @@
 //   tall: the bank caps stepping more than WALL_TALL, left without a wall ({ x, z, h }, in the chunk, one per WALL_STEP square)
 //   a segment: ax, az, bx, bz, nx, nz, aTop, aBot, bTop, bBot, o0, o1, kind
 import { KIND } from './format.js';
-import { BANK_MAX, vergeW } from './rules.js';
+import { BANK_MAX, vergeW, nearPortal, TUBE_SIDE, PORTAL_W } from './rules.js';
 
+export const APPROACH_STEP = 0.5;
 export const WALL_STEP = 2, WALL_MIN = 0.3, WALL_MIN_CITY = 1, WALL_TALL = 8, WALL_T = 0.5, PARAPET = 1, PARAPET_DROP = 2, WALL_EPS = 0.05, WALL_FOOT = 0.5, SEG_N = 13;
 export const END_TOL = 0.15; const CAP_WIN = 3, EDGE_WIN = 0, CITY_STEP = 4, PEEK = 0.3, JOIN = 2.5 * WALL_STEP, PAVED = new Set([KIND.tarmac, KIND.kerb, KIND.pave, KIND.verge, KIND.ballast, KIND.alley, KIND.pavers, KIND.gravel, KIND.lip]);
 // the surface the rules give at (x, z): a paved region's drawn height, else the ground
@@ -28,14 +29,17 @@ export const wallFree = (R, x, z) => !PAVED.has(R.region(x, z));
 export function wallsOf(L, R, g, all = false) {
   const st = [], tall = [], x0 = L.x0, z0 = L.z0, x1 = L.x0 + L.size, z1 = L.z0 + L.size;
   for (const r of L.net.runs) {
-    if (r.off || r.kind === 'rail' || (L.city && r.kind !== 'highway')) continue; const n = r.h.length; if (n < 2) continue; /* (in a city only an expressway's edge is walled) */
-    const side = r.hw + (r.pave || vergeW(r)), edge = L.city && r.kind === 'highway' && !r.pave, ik = vergeW(r) ? KIND.verge : KIND.tarmac; /* (a city's expressway: its lots are at the streets' height beside it, in a trench or up on a fill; a street with a pavement meets its lots at the pavement's top) */
+    const approach = r.cutA === 'tube' || r.cutB === 'tube'; /* (a road out of a tunnel: walled along its cutting near the portal, rules.js nearPortal) */
+    if (r.off || (r.kind === 'rail' && !approach) || (L.city && r.kind !== 'highway' && !approach)) continue; /* (a railway: only its approach to a tunnel, #358) */ const n = r.h.length; if (n < 2) continue; /* (in a city only an expressway's edge is walled) */
+    const side0 = r.hw + (r.pave || vergeW(r)), side = side0, edge = L.city && r.kind === 'highway' && !r.pave, ik = r.kind === 'rail' ? KIND.ballast : vergeW(r) ? KIND.verge : KIND.tarmac; /* (a city's expressway: its lots are at the streets' height beside it, in a trench or up on a fill; a street with a pavement meets its lots at the pavement's top) */
     /* (a station from a sample: the step at the bank's cap, or a city street's edge) */
     let lastTall = false; const at = ([cx, cz, h, nx, nz]) => { let hit = null; const ox = cx + nx * (side + BANK_MAX), oz = cz + nz * (side + BANK_MAX);
       /* (the bank cap, outside a city (a city's ground is its lots; where they meet a bank's cap it steps a few decimetres:
          a seam in the city's rules, not a wall's place): only where the ground steps within PEEK of it (each side carried on to it by its slope, as stepAt)) */
-      if (!L.city && ox > x0 - 4 && oz > z0 - 4 && ox < x1 + 4 && oz < z1 + 4 && (stepAt((d) => R.ground(ox + nx * d, oz + nz * d), 0, PEEK)) > WALL_MIN - 0.1) hit = find(R, cx, cz, nx, nz, side + BANK_MAX, CAP_WIN, 0);
-      if (!hit && edge) { const ex = cx + nx * side, ez = cz + nz * side; /* (a city expressway's edge: only where the ground beside it is off the road's height) */ if (ex > x0 - 2 && ez > z0 - 2 && ex < x1 + 2 && ez < z1 + 2 && Math.abs(R.ground(ex + nx * PEEK, ez + nz * PEEK) - h) > WALL_MIN_CITY) hit = find(R, cx, cz, nx, nz, side, EDGE_WIN, 1, ik); }
+      const apNear = approach && nearPortal(r, cx, cz); if (r.kind === 'rail' && !apNear) return null; /* (a railway: walled only by its portal) */ /* (by a portal the edge's wall first: a cap's 40 m out on a cliff took the sample, and the edge got no station there, #358) */
+      if (!L.city && !apNear && ox > x0 - 4 && oz > z0 - 4 && ox < x1 + 4 && oz < z1 + 4 && (stepAt((d) => R.ground(ox + nx * d, oz + nz * d), 0, PEEK)) > WALL_MIN - 0.1) hit = find(R, cx, cz, nx, nz, side + BANK_MAX, CAP_WIN, 0);
+      const ap = approach && nearPortal(r, cx, cz), sideE = ap ? r.hw + TUBE_SIDE + PORTAL_W : side0; /* (by a portal: the wall on the line of the headwall's end, rules.js) */
+      if (!hit && (edge || ap)) { const ex = cx + nx * sideE, ez = cz + nz * sideE; /* (a city expressway's edge: only where the ground beside it is off the road's height) */ if (ex > x0 - 2 && ez > z0 - 2 && ex < x1 + 2 && ez < z1 + 2 && Math.abs(R.ground(ex + nx * PEEK, ez + nz * PEEK) - h) > WALL_MIN_CITY) hit = find(R, cx, cz, nx, nz, sideE, EDGE_WIN, 1, ik); if (hit && ap) { hit.ap = true; hit.o0 = -2 * WALL_EPS; } } /* (an approach's wall stands off the paved edge: a mesh point both sides of its step, its face in front of both, mesh.js, #358) */
       if (hit?.tall) { tall.push(hit); lastTall = true; return null; } lastTall = false; return hit; };
     /* (where a wall starts or stops between two samples: bisected along the road to END_TOL, the station on the wall's side) */
     const end = (p, q, hp) => { let a = p, b = q, best = null; const mix = (u, v) => { const m = u.map((x, i) => (x + v[i]) / 2), l = Math.hypot(m[3], m[4]) || 1; m[3] /= l; m[4] /= l; return m; };
@@ -44,7 +48,7 @@ export function wallsOf(L, R, g, all = false) {
     for (const sg of [1, -1]) { let chain = null, prev = null, prevHit = null;
       const push = (hit) => { if (chain && Math.hypot(hit.x - chain.x, hit.z - chain.z) <= JOIN && chain.kind === hit.kind) hit.prev = chain; chain = hit; st.push(hit); };
       let prevTall = false;
-      for (const p of samples(r, sg, L.city ? side : side + BANK_MAX, L.city ? CITY_STEP : WALL_STEP)) { const hit = at(p), isTall = lastTall;
+      for (const p of samples(r, sg, L.city ? side : side + BANK_MAX, approach ? APPROACH_STEP : L.city ? CITY_STEP : WALL_STEP)) { /* (a road out of a tunnel: every APPROACH_STEP m, its wall's top following the foot of a cliff that rises a metre and more a metre by its portal, not cut across between stations 2 m apart, #358) */ const hit = at(p), isTall = lastTall;
         if (prev && (isTall || prevTall) && (hit ? 2 : isTall ? 1 : 0) !== (prevHit ? 2 : prevTall ? 1 : 0)) { /* (next to a step too tall for a wall: the stretch between looked along every 0.5 m, every END_TOL beside a wall) */
           const L2 = Math.hypot(p[0] - prev[0], p[1] - prev[1]), k = Math.max(1, Math.ceil(L2 / (hit || prevHit ? END_TOL : 0.5))); const look = (k, t0, t1) => { const out = []; for (let i = 1; i < k; i++) { const t = t0 + (t1 - t0) * i / k, m = prev.map((v, j) => v + (p[j] - v) * t), l = Math.hypot(m[3], m[4]) || 1; m[3] /= l; m[4] /= l; const e = at(m); if (e) out.push([t, e]); } return out; };
           let got = look(k, 0, 1); if (got.length === 1 && !hit && !prevHit) { const t = got[0][0], d = 1 / k; got = look(Math.max(2, Math.ceil(2 * d * L2 / END_TOL)), Math.max(0, t - d), Math.min(1, t + d)); } /* (a wall's stretch shorter than the look between a step too tall and none: looked again about it every END_TOL, so it has two ends) */

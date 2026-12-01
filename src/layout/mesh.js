@@ -15,7 +15,7 @@ import { chunkOutlines } from './outline.js';
 import { wallsOf, WALL_EPS, SEG_N } from './walls.js';
 const WALL_CLOSE = 0.1; // (m past a wall's end: the point its step closes on)
 
-const LX_STEP = 1.5, EDGE_FID = 4, EDGE_TOL = 0.15, RAIL_STEP = 6, NONE = new Set(), KERB_GRADE = 0.3, EDGE_STEP = 4, COARSE_CELL = 8, CITY_IN = 10, BANK_STEP = 4, BANK_MIN = 0.03, CLEAR = 0.75, MOUTH_D = 6, FID_STEP = 4, FID_TOL = 0.1;
+const LAP = 0.03, LX_STEP = 1.5, EDGE_FID = 4, EDGE_TOL = 0.15, RAIL_STEP = 6, NONE = new Set(), KERB_GRADE = 0.3, EDGE_STEP = 4, COARSE_CELL = 8, CITY_IN = 10, BANK_STEP = 4, BANK_MIN = 0.03, CLEAR = 0.75, MOUTH_D = 6, FID_STEP = 4, FID_TOL = 0.1;
 // a chunk whose outlines have OUT_MIN points or more (the densest ~5% of New York's) has them stored by the bake (format.js
 // op): working them out takes 60+ ms there
 export const OUT_MIN = 1650;
@@ -41,7 +41,7 @@ export function meshChunk(L, grid, G, level = 'fine', edgeH = null) {
   const PX = [], PZ = [], key = new Map(), kinds = [];
   const add = (X, Z) => { const k = X * 1e7 + Z; let i = key.get(k); if (i == null) { i = PX.length; key.set(k, i); PX.push(X); PZ.push(Z); kinds.push(0); } return i; };
   const pre = !fine && L.edge; // (coarse, with the bake's edge points (format.js eg): no outlines)
-  const O = pre ? edgeOnly(L.edge) : L.outline || chunkOutlines(L.net, L.areas, L), ol = O.P.map(([x, z]) => add(x, z)), tOut = performance.now() - t0; // (the outlines: from the network, outline.js)
+  const O = pre ? edgeOnly(L.edge) : L.outline || chunkOutlines(L.net, L.areas, L, fine ? R.seams(L.x0 - 30, L.z0 - 30, L.x0 + L.size + 30, L.z0 + L.size + 30) : []), ol = O.P.map(([x, z]) => add(x, z)), tOut = performance.now() - t0; // (the outlines: from the network, outline.js)
   const E = []; for (const [a0, b0, k] of O.E) { const a = ol[a0], b = ol[b0]; E.push([a, b, k]); kinds[a] |= 1 << k; kinds[b] |= 1 << k; }
   for (const [i, m] of O.edgeBits) kinds[ol[i]] = m; // (a point on the chunk's edge: its regions as the chunk beside sees them too (outline.js))
   // (fine: each outline edge through a level crossing's circle, and LX_STEP m past it, split every LX_STEP m: inside, the
@@ -122,6 +122,8 @@ export function meshChunk(L, grid, G, level = 'fine', edgeH = null) {
       for (const [px, pz, sg] of [[ax, az, -1], [bx, bz, 1]]) { for (const e of Sg[o + 12] ? [WALL_EPS] : [-WALL_EPS, WALL_EPS]) putW(px + nx * e, pz + nz * e); const k = Math.round(px * 100) + ',' + Math.round(pz * 100), c = ends.get(k); if (c) c.n++; else ends.set(k, { n: 1, x: px, z: pz, ux: (sg * (bx - ax)) / l, uz: (sg * (bz - az)) / l }); }
       const mx = (ax + bx) / 2, mz = (az + bz) / 2; if (mx >= L.x0 && mz >= L.z0 && mx < L.x0 + L.size && mz < L.z0 + L.size) for (let i = 0; i < SEG_N; i++) sgIn.push(Sg[o + i]); }
     for (const c of ends.values()) if (c.n === 1) putW(c.x + c.ux * WALL_CLOSE, c.z + c.uz * WALL_CLOSE);
+    /* (an approach's wall: rows of points beyond it every 2 m, so the ground slopes away from its top, not in long slivers to the lattice, #358) */
+    { let wq = 0; for (const w of WA.st) if (w.ap && !w.tall && wq++ % 4 === 0) for (const o of [1.5, 4, 8]) putW(w.x + w.nx * o, w.z + w.nz * o); }
     walls = { seg: Float32Array.from(sgIn) };
     wallMs = performance.now() - tw;
     // the hi grid's points off the paved regions, clear of the outlines
@@ -201,6 +203,7 @@ export function meshChunk(L, grid, G, level = 'fine', edgeH = null) {
   order.forEach((t, q) => { const a = T[t * 3]; let b = T[t * 3 + 1], c = T[t * 3 + 2]; if ((Z[c] - Z[a]) * (X[b] - X[a]) - (X[c] - X[a]) * (Z[b] - Z[a]) > 0) { const s = b; b = c; c = s; } idx[q * 3] = a; idx[q * 3 + 1] = b; idx[q * 3 + 2] = c; tk[q] = tkind[t]; }); // (the normal's y is minus that)
   const pos = new Float32Array(N * 3), phys = new Float32Array(N), nrm = new Float32Array(N * 3);
   for (let k = 0; k < N; k++) { pos[k * 3] = X[k]; pos[k * 3 + 1] = Y[k]; pos[k * 3 + 2] = Z[k]; phys[k] = PY[k]; }
+  const nat = new Float32Array(N); for (let k = 0; k < N; k++) nat[k] = g(X[k], Z[k]); // (each point's natural ground: water only where that was under it, draw.js; a cutting dug into dry ground stays dry, #358 pins 6, 7)
   for (let q = 0; q < nt; q++) { const a = idx[q * 3], b = idx[q * 3 + 1], c = idx[q * 3 + 2], ux = X[b] - X[a], uy = Y[b] - Y[a], uz = Z[b] - Z[a], vx = X[c] - X[a], vy = Y[c] - Y[a], vz = Z[c] - Z[a]; const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; for (const v of [a, b, c]) { nrm[v * 3] += nx; nrm[v * 3 + 1] += ny; nrm[v * 3 + 2] += nz; } }
   for (let k = 0; k < N; k++) { const l = Math.hypot(nrm[k * 3], nrm[k * 3 + 1], nrm[k * 3 + 2]) || 1; nrm[k * 3] /= l; nrm[k * 3 + 1] /= l; nrm[k * 3 + 2] /= l; }
   // ---- the streets' triangles (carriageway, kerb, pavement) on their own. A kerb's or pavement's: its middle's street as
@@ -215,6 +218,9 @@ export function meshChunk(L, grid, G, level = 'fine', edgeH = null) {
   // street MARK_S: u, v, its distance past each of four mouths, hw (0: none), lane bits (and 128: voted); then per
   // street its stretch along the line, from and to: past them its distance is to the stretch's end), mid (per corner, per street: its id) }
   let nRib = 0; if (fine) for (let q = 0; q < nt; q++) if (RIBBON.has(tk[q]) || tk[q] === KIND.gravel) nRib++;
+  // (a deck's or a tube's carriageway (#358): its segments with their middle in the chunk, two triangles each, below)
+  const inChunk = (x, z) => x >= L.x0 && x < L.x0 + L.size && z >= L.z0 && z < L.z0 + L.size, offRoad = (r) => (r.off === 'deck' || r.off === 'tube') && r.kind !== 'rail';
+  for (const r of L.net.runs) if (offRoad(r)) for (let s = 0; s + 1 < r.h.length; s++) if (inChunk((r.pts[s * 2] + r.pts[s * 2 + 2]) / 2, (r.pts[s * 2 + 1] + r.pts[s * 2 + 3]) / 2)) nRib += 2;
   const rib = { pos: [], nrm: [], road: [], lane: [], kind: [], id: [], mark: new Float32Array(nRib * 3 * MARK), mid: new Uint32Array(nRib * 3 * MARK_K).fill(0xffffffff) }, JN = L.net.junctions;
   // a street's mouths: where its centre line crosses a junction's circle, [how far along it, +1 if it leaves the circle going on, -1 if it enters]
   const mouths = new Map(), mouthsOf = (ri) => { let M = mouths.get(ri); if (M) return M; M = []; const r = L.net.runs[ri];
@@ -278,12 +284,34 @@ export function meshChunk(L, grid, G, level = 'fine', edgeH = null) {
   if (fine) for (let q = 0; q < nt; q++) { if (tk[q] !== KIND.gravel) continue; const vs = [idx[q * 3], idx[q * 3 + 1], idx[q * 3 + 2]], cx = (X[vs[0]] + X[vs[1]] + X[vs[2]]) / 3, cz = (Z[vs[0]] + Z[vs[1]] + Z[vs[2]]) / 3;
     const n = R.nearest(cx, cz, track), on = n && n.d <= 0.5;
     for (const v of vs) { rib.pos.push(X[v], Y[v], Z[v]); rib.nrm.push(nrm[v * 3], nrm[v * 3 + 1], nrm[v * 3 + 2]); rib.road.push(on ? n.u + (X[v] - n.px) * n.dx + (Z[v] - n.pz) * n.dz : X[v], on ? n.dx * (Z[v] - n.pz) - n.dz * (X[v] - n.px) : Z[v], on ? n.r.hw : 1e4, 99); rib.lane.push(0); rib.kind.push(KIND.gravel); rib.id.push(on ? n.ri : 0xffffffff); } }
+  // a deck's and a tube's carriageway (#358): drawn here as the ground's streets are, not by today's road code (roads.js
+  // keeps the deck's structure and the tube): a ribbon its half width either side of its centre line at its own baked heights
+  // (the very ones the ground's road meets at its ends: one surface, no seam), its markings from its own line (no junction on
+  // it: its mouths' distances 99). Each segment with its middle in the chunk: the next chunk draws the next
+  // (where two decks' or tubes' runs meet end to end (OSM splits a bridge, tubes.js span), both ends take the one line across,
+  // the bisector of the two: each cut square to its own last segment left a wedge open on the bend's outside, #358 -2,-1)
+  const joinKey = (x, z) => Math.round(x * 20) + ',' + Math.round(z * 20), joins = new Map();
+  L.net.runs.forEach((r, ri) => { const n = r.h.length, deck = offRoad(r); if (r.kind === 'rail' || n < 2) return; for (const [i, j] of [[0, 1], [n - 1, n - 2]]) { if (!deck && (i === 0 ? r.cutA : r.cutB) !== 'deck') continue; const x = r.pts[i * 2], z = r.pts[i * 2 + 1], l = Math.hypot(x - r.pts[j * 2], z - r.pts[j * 2 + 1]) || 1, k = joinKey(x, z); (joins.get(k) || joins.set(k, []).get(k)).push({ ri, deck, out: [(x - r.pts[j * 2]) / l, (z - r.pts[j * 2 + 1]) / l] }); } }); /* (out: the way out of the run at that end; deck false: a ground road stopping there, outline.js cuts it square to its own last segment) */
+  L.net.runs.forEach((r, ri) => { if (!offRoad(r)) return; const P = r.pts, n = r.h.length, lane = laneBits(ri, { lanes: r.lanes, oneway: r.oneway }) + 128, vn = [], lap = [];
+    for (let i = 0; i < n; i++) { const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1); let dx = P[b * 2] - P[a * 2], dz = P[b * 2 + 1] - P[a * 2 + 1], l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+      if (i === 0 || i === n - 1) { const J0 = (joins.get(joinKey(P[i * 2], P[i * 2 + 1])) || []).filter((e) => e.ri !== ri), Jd = J0.filter((e) => e.deck), Jg = J0.filter((e) => !e.deck), J = Jd.length ? Jd : [];
+        if (!Jd.length && Jg.length) lap[i] = 1; /* (onto a ground road: the ribbon LAP m on under it, over the hairline between the two, where the ground under the deck showed through as green dots, #358 pin 6) */
+        if (!Jd.length && Jg.length === 1) { const [ox, oz] = Jg[0].out; dx = i === 0 ? ox : -ox; dz = i === 0 ? oz : -oz; } /* (onto a ground road: its own square cut's line, so the deck's tarmac ends on the very edge the road's does, no wedge) */
+        else if (J.length === 1) { const [ox, oz] = J[0].out; /* (the tangent through the joint: at this run's start, the way in (the other's way out) plus its own way on; at its end, its own way out less the other's way out, which points back at the joint) */ const tx = i === 0 ? dx + ox : dx - ox, tz = i === 0 ? dz + oz : dz - oz, tl = Math.hypot(tx, tz); if (tl > 1e-6) { dx = tx / tl; dz = tz / tl; } } }
+      vn.push([-dz, dx]); }
+    for (let s = 0; s + 1 < n; s++) { const ax = P[s * 2], az = P[s * 2 + 1], bx = P[s * 2 + 2], bz = P[s * 2 + 3], l = Math.hypot(bx - ax, bz - az); if (l < 1e-3 || !inChunk((ax + bx) / 2, (az + bz) / 2)) continue; const dx = (bx - ax) / l, dz = (bz - az) / l;
+      const corner = (i, sg) => { const [nx, nz] = vn[i], c = Math.max(0.5, nx * -dz + nz * dx), o = sg * r.hw / c, e = lap[i] ? (i === 0 ? -LAP : LAP) : 0; return [P[i * 2] + nx * o + nz * e, r.h[i], P[i * 2 + 1] + nz * o - nx * e]; }; /* (mitred: the half width square to this segment) */
+      const A0 = corner(s, -1), A1 = corner(s, 1), B0 = corner(s + 1, -1), B1 = corner(s + 1, 1);
+      for (let [p0, p1, p2] of [[A0, B0, B1], [A0, B1, A1]]) { let ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2], wx = p2[0] - p0[0], wy = p2[1] - p0[1], wz = p2[2] - p0[2], nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx; if (ny < 0) { [p1, p2] = [p2, p1]; nx = -nx; ny = -ny; nz = -nz; } const nl = Math.hypot(nx, ny, nz) || 1;
+        for (const p of [p0, p1, p2]) { const rv = rib.kind.length, m = rib.mark.subarray(rv * MARK, rv * MARK + MARK), u = r.s[s] + (p[0] - ax) * dx + (p[2] - az) * dz, v = dx * (p[2] - az) - dz * (p[0] - ax);
+          rib.pos.push(p[0], p[1], p[2]); rib.nrm.push(nx / nl, ny / nl, nz / nl); m[0] = u; m[1] = v; for (let k = 2; k < 6; k++) m[k] = 99; m[6] = r.hw; m[7] = lane; for (let i = 1; i < MARK_K; i++) m[i * MARK_S + 6] = 0; m[MARK_K * MARK_S] = r.s[s]; m[MARK_K * MARK_S + 1] = r.s[s + 1];
+          rib.mid[rv * MARK_K] = ri; rib.road.push(u, v, r.hw, 99); rib.lane.push(lane); rib.kind.push(KIND.tarmac); rib.id.push(ri); } } } });
   // the ground's paving (a city's lots): its squares along the street nearest each triangle's middle (an angle a
   // triangle, within a right angle: one across a triangle, or the squares swirl; runtime.js gives its corners their own copies)
   const ang = new Float32Array(nt); if (fine && L.city) for (let q = 0; q < nt; q++) { if (tk[q] > KIND.bank) continue; const a = idx[q * 3], b = idx[q * 3 + 1], c = idx[q * 3 + 2], n = R.nearest((X[a] + X[b] + X[c]) / 3, (Z[a] + Z[b] + Z[c]) / 3, (r) => !r.minor); if (n) { const t = Math.atan2(n.dz, n.dx), h = Math.PI / 2; ang[q] = ((t % h) + h) % h; } }
   let area = 0; for (let q = 0; q < nt; q++) { const a = idx[q * 3], b = idx[q * 3 + 1], c = idx[q * 3 + 2]; area += Math.abs((X[b] - X[a]) * (Z[c] - Z[a]) - (X[c] - X[a]) * (Z[b] - Z[a])) / 2; }
   const F32 = (a) => Float32Array.from(a);
-  return { level, pos, phys, nrm, idx, tk, ang, walls: walls ? walls.seg : null, rib: { pos: F32(rib.pos), nrm: F32(rib.nrm), road: F32(rib.road), lane: F32(rib.lane), kind: Uint8Array.from(rib.kind), id: Uint32Array.from(rib.id), mark: rib.mark, mid: rib.mid },
+  return { level, pos, phys, nrm, idx, tk, ang, nat, walls: walls ? walls.seg : null, portals: R.portals.map(({ x, z, dx, dz, hx, hz, phi, y, hw, hwT, W, rail, top, tA, tB, topG, twin }) => ({ x, z, dx, dz, hx, hz, phi, y, hw, hwT, W, rail, top, tA, tB, topG, twin })), rib: { pos: F32(rib.pos), nrm: F32(rib.nrm), road: F32(rib.road), lane: F32(rib.lane), kind: Uint8Array.from(rib.kind), id: Uint32Array.from(rib.id), mark: rib.mark, mid: rib.mid },
     stats: { edge: fine ? edgeOf(O, X0, Z0) : null, outline: fine && !L.outline && O.P.length >= OUT_MIN && O.P.length < 65536 ? { P: O.P, E: O.E } : null, points: N, tris: nt, fixed, failed, failedAt, regionArea: O.area, why, softMissed, bendMissed, covered: area / (L.size * L.size), walls: walls ? walls.n : 0, wallLen: walls ? walls.len : 0, wallMs, outlineMs: tOut, delaunayMs: t1 - t0, constrainMs: t2 - t1, totalMs: performance.now() - t0 } };
 }
 

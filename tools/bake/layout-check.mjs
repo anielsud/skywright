@@ -9,6 +9,7 @@ import { meshChunk, physIndex, physAt, latticeOf } from '../../src/layout/mesh.j
 import { markCheck } from './markcheck.mjs';
 import { offChecks } from './layout-off.mjs';
 import { railChecks } from './railcheck.mjs';
+import { crossChecks, overlapChecks, crossingChecks } from './crosscheck.mjs';
 
 const HOLE_STEP = 2;
 parentPort.on('message', ({ jobs, grid }) => {
@@ -16,7 +17,8 @@ parentPort.on('message', ({ jobs, grid }) => {
   for (const { ix, iz, buf, G, Q } of jobs) {
     const L = decodeLayout(buf), r = { ix, iz }, edges = {};
     for (const level of ['fine', 'coarse']) {
-      const m = meshChunk(L, grid, G, level), s = m.stats; if (level === 'fine') { L.edge = s.edge; r.edge = s.edge; r.outline = s.outline; } r[level] = { failed: s.failed, why: s.why, softMissed: s.softMissed, covered: s.covered, tris: s.tris, ms: s.totalMs, outlineMs: s.outlineMs };
+      const m = meshChunk(L, grid, G, level), s = m.stats;
+      if (level === 'fine') { L.edge = s.edge; r.edge = s.edge; r.outline = s.outline; } r[level] = { failed: s.failed, why: s.why, failedAt: s.failedAt, softMissed: s.softMissed, covered: s.covered, tris: s.tris, ms: s.totalMs, outlineMs: s.outlineMs };
       const P = m.pos, n = P.length / 3, side = { w: [], e: [], s: [], n: [] }; // (each edge's points: "along@height")
       for (let k = 0; k < n; k++) { const x = P[k * 3], z = P[k * 3 + 2], y = P[k * 3 + 1].toFixed(3); if (x === L.x0) side.w.push(z.toFixed(2) + '@' + y); if (x === L.x0 + L.size) side.e.push(z.toFixed(2) + '@' + y); if (z === L.z0) side.s.push(x.toFixed(2) + '@' + y); if (z === L.z0 + L.size) side.n.push(x.toFixed(2) + '@' + y); }
       for (const k in side) side[k].sort(); edges[level] = side;
@@ -35,6 +37,7 @@ parentPort.on('message', ({ jobs, grid }) => {
       const mk = markCheck(L, m); Object.assign(r.fine, { tarmacOff: off, kerbSlope: kerb, kerbTris, kerbMeasured, holes, samples, drift: mk.drift, driftSamples: mk.samples, lost: mk.lost, mouths: mk.mouths, whole: mk.whole, tight: mk.tight, kerbErr: mk.kerbErr, bendMissed: s.bendMissed });
       const oc = offChecks(L, m, ixx, lipIdx, { rules: makeRules(L.net, latticeGround(grid, latticeOf(L, grid), G), !!L.city, grid.wl ?? -Infinity) }), ends = oc.ends, mx = (a) => (a.length ? Math.max(...a) : 0); if (oc.badAt.length) (r.badAt ||= []).push(...oc.badAt); const { rimBad, rimN, noLip, portals, slabN, slabBad, slabMax, coverN, coverBad, coverMin } = oc;
       r.fine.rail = railChecks(L, m, ixx);
+      { const RRc = makeRules(L.net, latticeGround(grid, latticeOf(L, grid), G), !!L.city, grid.wl ?? -Infinity), cc = crossChecks(L, m, ixx, RRc); if (process.env.SKY_CROSS_JSON && cc.list.length) appendFileSync(process.env.SKY_CROSS_JSON, cc.list.map((b) => JSON.stringify({ c: L.ix + ',' + L.iz, ...b })).join('\n') + '\n'); delete cc.list; r.fine.cross = cc; const ovc = overlapChecks(L, RRc); if (process.env.SKY_OVER_JSON && ovc.list.length) appendFileSync(process.env.SKY_OVER_JSON, ovc.list.map((b) => JSON.stringify({ c: L.ix + ',' + L.iz, ...b })).join('\n') + '\n'); delete ovc.list; r.fine.over = ovc; const xc = crossingChecks(L, RRc); if (process.env.SKY_XING_JSON && xc.list.length) appendFileSync(process.env.SKY_XING_JSON, xc.list.map((b) => JSON.stringify({ c: L.ix + ',' + L.iz, ...b })).join('\n') + '\n'); delete xc.list; r.fine.xing = xc; }
       Object.assign(r.fine, { deckEnds: ends.deck.length, railOver: ends.railOver.length, deckGap: mx(ends.deck), deckBad: ends.deck.filter((d) => d >= 0.02).length, portalEnds: ends.tube.length, portalGap: mx(ends.tube), portalBad: ends.tube.filter((d) => d >= 0.02).length, portals, rimN, rimBad, noLip, slabN, slabBad, slabMax, coverN, coverBad, coverMin });
       // the shore: every point of the drawn ground against the natural ground and the water level: dry ground pushed below the
       // water (must be 0), ground raised where it's under water, paved points below the water; and how many bank points the
