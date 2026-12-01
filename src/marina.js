@@ -21,6 +21,7 @@ import { CollisionMesh } from './collide.js';
 import { mulberry32, clamp } from './noise.js';
 import { makePresets, analyze } from './design.js';
 import { buildStatic, mergeByMaterial } from './traffic.js';
+import { naturalGround } from './layout/rules.js';
 
 const DECK = 0.9; // pier decks above the water (fixed piers on pilings)
 const UP = new THREE.Vector3(0, 1, 0);
@@ -242,7 +243,9 @@ export function prewarmMarina() {
 // A shore with deep water in front, low land behind, nothing built in the way. Returns { x, z (the shore point), s (unit
 // vector out over the water), side (which side of the pier the boathouse goes), len (pier length), channel, wl }.
 function findShore(world, cfg) {
-  const wl = world.waterLevel, H = (x, z) => world.heightAt(x, z), [hx, hz] = cfg.at, R = cfg.r ?? 2500, step = 40, half = world.half ?? 11000;
+  /* (with a baked layout, its natural ground too, the same on every tier (layout/rules.js naturalGround): on Low the World's
+     coarse grid smoothed a pier 10 m across under the water, right ahead of the start, NYC #358) */
+  const nat = world.layout ? naturalGround(world) : null, wl = world.waterLevel, H = nat ? (x, z) => Math.max(world.heightAt(x, z), nat(x, z)) : (x, z) => world.heightAt(x, z), [hx, hz] = cfg.at, R = cfg.r ?? 2500, step = 40, half = world.half ?? 11000;
   const deck = (x, z) => world.roadSurf?.q(x, z, true); // a bridge deck over the water
   const P = new THREE.Vector3();
   const building = (x, z, h) => !!world.towns?.hit?.(P.set(x, h + 2, z)) || !!world.towns?.hit?.(P.set(x, h + 6, z));
@@ -267,7 +270,11 @@ function findShore(world, cfg) {
     if (!ok) continue;
     // a channel out: open water 450 m straight out, 50 m wide
     let channel = 450;
-    for (let v = 90; v <= 450 && ok; v += 30) for (const u of [-25, 0, 25]) { const [px, pz] = at(u, v); if (H(px, pz) > wl - 2 || deck(px, pz)) { if (v < 270) ok = false; else channel = Math.min(channel, v - 30); break; } }
+    for (let v = 80; v <= 450 && ok; v += 10) for (const u of [-25, 0, 25]) { const [px, pz] = at(u, v); if (H(px, pz) > wl - 2 || deck(px, pz)) { if (v < 270) ok = false; else channel = Math.min(channel, v - 10); break; } } /* (from 80 m, every 10 m: the docks' water is looked at out to 76; at 30 m apart from 90, a pier 10 m across lay unseen 30 m ahead of the start, NYC #358) */
+    if (!ok) continue;
+    // (and room to turn either side of the channel, where a boat out from the start swings round: NYC's shore is piers, and
+    // a boat's first turn ran it up onto one, #358)
+    for (let v = 150; v <= 280 && ok; v += 10) for (const u of [-80, -60, -40, 40, 60, 80]) { const [px, pz] = at(u, v); if (H(px, pz) > wl - 1 || deck(px, pz)) { ok = false; break; } }
     if (!ok) continue;
     // the land behind: low and not steep where the boathouse and the pier root go, no buildings on it (either side)
     let side = 0, sideScore = Infinity, landPen = 0;

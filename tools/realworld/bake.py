@@ -832,8 +832,11 @@ def in_square(p, sq, m=0):
     x0, z0, S = sq
     return bool(((p[:, 0] >= x0 - m) & (p[:, 0] <= x0 + S + m) & (p[:, 1] >= z0 - m) & (p[:, 1] <= z0 + S + m)).any())
 
-def in_airport(p):  # the game's own airport (runways, apron, buildings): no OSM buildings there
-    return bool(((np.abs(p[:, 0] - 100) < 480) & (np.abs(p[:, 1]) < 1250)).any())
+# the game's own airport (src/airportGround.js KEEP_PARTS, KEEP_BUILDING: inside its fence or on its lights' rows, and 5 m):
+# no OSM buildings there. Kept in step with airportGround.js by hand (#358: the fence 25 m out from the airport's own things)
+AIRPORT_KEEP = [(-310, 155, -955, 955), (-310, 475, -955, 325), (-230, 30, 930, 1235), (-230, 30, -1120, -930)]
+def in_airport(p, m=5):
+    return any(bool(((p[:, 0] > x0 - m) & (p[:, 0] < x1 + m) & (p[:, 1] > z0 - m) & (p[:, 1] < z1 + m)).any()) for x0, x1, z0, z1 in AIRPORT_KEEP)
 
 # The ways off the street network (#228 follow-up): pedestrian streets and plazas, alleys and service roads, farm tracks,
 # and paved footpaths that are streets in all but name. roads.bin keeps them as their own classes (MCLASS) with a

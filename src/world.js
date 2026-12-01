@@ -23,7 +23,7 @@ import { Landcover } from './landcover.js';
 import { SLAB } from './roadgrade.js';
 import { LaunchPad } from './launchpad.js';
 import { buildAirfieldKit, CONNECTORS, TAXI, ALS, airportGate } from './airportKit.js';
-import { buildAirportGround, gateLevel, infieldPaint, paintInfieldImagery } from './airportGround.js';
+import { buildAirportGround, gateLevel, infieldPaint, paintInfieldImagery, levelOut } from './airportGround.js';
 import { buildTerminalArea, buildHangars } from './airportBuildings.js';
 import { buildApronLife } from './airportGSE.js';
 import { Helipads } from './helipad.js';
@@ -34,6 +34,7 @@ import { WaterParks } from './waterPark.js';
 import { MOON_U, moonAge, moonPhase, moonLagHours, loadMoonTexture } from './moon.js';
 import { Layout } from './layout/runtime.js';
 import { decksOverRails } from './layout/rails.js';
+import { twinWidths } from './layout/twins.js';
 import { diveTubes } from './layout/tubes.js';
 import { naturalGround } from './layout/rules.js';
 import { junctionShapes } from './junctions.js';
@@ -210,7 +211,7 @@ export class World {
     const B = this.bake; if (!B) return;
     if (!B.water0) { B.water0 = new Uint8Array(B.nw * B.nw); for (let k = 0; k < B.water0.length; k++) B.water0[k] = B.land[k * 4]; } // pristine copy: towns move with quality
     else for (let k = 0; k < B.water0.length; k++) B.land[k * 4] = B.water0[k];
-    const zones = [[(x, z) => Math.hypot(Math.max(0, Math.abs(x - 100) - 350), Math.max(0, Math.abs(z) - RWY.len / 2 - 250)), 150, 500]];
+    const zones = [[levelOut, 150, 500]]; // (the airport's levelled ground, airportGround.js)
     for (const t of this.net?.towns || []) zones.push([(x, z) => Math.hypot(x - t.c.x, z - t.c.z) - 420 * t.size, 0, 200]);
     const n = B.nw, c = B.lcell, x0 = B.x0, land = B.land;
     for (let j = 0; j < n; j++) {
@@ -248,8 +249,7 @@ export class World {
   rawHeight(x, z) {
     const h = this.height(x, z);
     // flatten airport
-    const dx = Math.max(0, Math.abs(x - 100) - 350), dz = Math.max(0, Math.abs(z) - RWY.len / 2 - 250);
-    const d = Math.hypot(dx, dz);
+    const d = levelOut(x, z); // (its footprint less the south-east corner, airportGround.js)
     const t = smoothstep(0, this.loc.padBlend || 700, d); // padBlend: a tighter apron, e.g. an airport on a narrow reef islet
     const a = gateLevel(this.gate, this.loc.rwyH, x, z, lerp(this.loc.rwyH, h, t)); // (and along the landside road out to the gate: airportGround.js)
     return this.stuntPlan ? padsHeight(this.stuntPlan.pads, x, z, a) : a; // the stunt sites' levelled ground (after the airport's: a park can sit near it)
@@ -261,18 +261,31 @@ export class World {
     for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) H[j * (N + 1) + i] = this.rawHeight(-half + i * step, -half + j * step);
     this.H = H;
     // road / rail network, towns and fields; flattened into the heightfield
-    this.rawFine(); // the fine grid's raw heights: routing and road profiles read them, then they are carved and baked
+    const lay = layoutWanted() || globalThis.SKY_LAYOUT_BAKE || (typeof process !== 'undefined' && process.env?.SKY_LAYOUT_BAKE === '1');
+    // the fine grid's raw heights: routing and road profiles read them, then they are carved and baked. With a baked layout the
+    // roads are graded on the layout's own natural ground instead (rules.js naturalGround: the same on every tier, and the
+    // ground the bake's solve keeps them to), so the decks, tubes and portals the World draws meet the layout's surface (#358:
+    // High's grid put Lauterbrunnen's decks 2-3 m off the road the layout baked at their ends; Low's, 385 points across the
+    // place, blurred a cliff's foot by 35 m, -19,22)
+    this.rawFine();
     this.net = this.real.network(this);
-    gradeReal(this, this.net);
-    if (layoutWanted() || globalThis.SKY_LAYOUT_BAKE || (typeof process !== 'undefined' && process.env?.SKY_LAYOUT_BAKE === '1')) { this.net.roads = decksOverRails(this.net.roads, this.real.osm?.rails);
-      const dv = diveTubes(this.net.roads, naturalGround(this), !!this.loc.city); this.tubeDive = dv; if (dv.inserted) this.net.junctions = junctionShapes(this.net.roads, !!this.loc.city); } /* (tunnels dive under the layout's natural ground and the streets over them, layout/tubes.js: what draws and drives in them follows) */ /* (the layout's, in the game behind its flag and in its bake (tools/bake/layout.mjs): a road's deck carried over a railway's bed beside it, layout/rails.js) */
+    if (lay) { const nt = twinWidths(this.net.roads); this.twinsNarrowed = nt; if (nt) this.net.junctions = junctionShapes(this.net.roads, !!this.loc.city); } /* (twin carriageways each narrowed to fit beside the other, twins.js; the junctions' shapes from the new widths) */
+    const ng = lay ? naturalGround(this) : null; gradeReal(this, this.net, ng);
+    if (lay) { this.net.roads = decksOverRails(this.net.roads, this.real.osm?.rails, ng);
+      const dv = diveTubes(this.net.roads, ng, !!this.loc.city, this.loc.shore ? this.waterLevel : -Infinity); this.tubeDive = dv; if (dv.inserted) this.net.junctions = junctionShapes(this.net.roads, !!this.loc.city); } /* (tunnels dive under the layout's natural ground and the streets over them, layout/tubes.js: what draws and drives in them follows) */ /* (the layout's, in the game behind its flag and in its bake (tools/bake/layout.mjs): a road's deck carried over a railway's bed beside it, layout/rails.js) */
     this.dryLand(); // no-op without a terrain bake (real places)
     flattenGrid(this, this.net);
     for (let k = 0; k < H.length; k++) H[k] = this.shoreSnap(H[k]);
     this.road = { samples: this.net.roads[0].pts, width: 9 };
     // road points by 40 m cell for nearRoad: x, z, half width per point, cell by cell (cells over the roads' extent,
     // start: where each cell's points begin in d)
-    const RH = [...this.net.roads, ...(this.net.rail ? [this.net.rail] : [])], C = 40; let i0 = Infinity, i1 = -Infinity, j0 = Infinity, j1 = -Infinity, np = 0;
+    // (and a real place's railways on the ground (not their bridges or tunnels): nothing grows on a rail bed (flora.js), #358;
+    // points every RAIL_STEP m along each, its bed RAIL_BED m either side)
+    const RAIL_STEP = 6, RAIL_BED = 2.5, rails = [];
+    for (const [, br, f, , tun] of this.real?.osm?.rails || []) { if (br || tun || !f || f.length < 4) continue; const pts = [];
+      for (let k = 0; k + 2 < f.length; k += 2) { const ax = f[k], az = f[k + 1], bx = f[k + 2], bz = f[k + 3], m = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / RAIL_STEP)); for (let s = 0; s < m; s++) pts.push({ x: ax + (bx - ax) * s / m, z: az + (bz - az) * s / m }); }
+      pts.push({ x: f[f.length - 2], z: f[f.length - 1] }); rails.push({ pts, width: RAIL_BED * 2 }); }
+    const RH = [...this.net.roads, ...(this.net.rail ? [this.net.rail] : []), ...rails], C = 40; let i0 = Infinity, i1 = -Infinity, j0 = Infinity, j1 = -Infinity, np = 0;
     for (const rd of RH) for (const p of rd.pts) { const i = Math.floor(p.x / C), j = Math.floor(p.z / C); if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j; np++; }
     const nI = np ? i1 - i0 + 1 : 0, nJ = np ? j1 - j0 + 1 : 0, start = new Int32Array(nI * nJ + 1), d = new Float64Array(np * 3), cell = (p) => (Math.floor(p.z / C) - j0) * nI + Math.floor(p.x / C) - i0;
     for (const rd of RH) for (const p of rd.pts) start[cell(p) + 1]++;
@@ -335,8 +348,8 @@ export class World {
     return { tex: t, rect: new THREE.Vector3(C.x0, C.z0, 1 / C.size) };
   }
   // The fine grid's heights straight from the height function (before towns and roads are carved in).
-  rawFine() {
-    const R = this.bakeRes(), half = this.half, st = this.size / R, W = R + 1, Hh = new Float32Array(W * W);
+  rawFine(R = this.bakeRes()) {
+    const half = this.half, st = this.size / R, W = R + 1, Hh = new Float32Array(W * W);
     for (let j = 0; j <= R; j++) for (let i = 0; i <= R; i++) Hh[j * W + i] = this.rawHeight(-half + i * st, -half + j * st);
     this.Hh0 = Hh; this.hR0 = R;
   }
@@ -670,7 +683,7 @@ export class World {
     const e = 1.5, S = this.roadSurf, pad = this.pad?.ground(x, z, y); // the launch pad's slab, trench and stand deck
     if (pad) return pad;
     if (S && S.q(x, z, true, y ?? Infinity)) return { h: S.y, n: new THREE.Vector3(-S.gx, 1, -S.gz).normalize(), type: 'runway' }; // (a bridge's deck, a tunnel's floor: before the layout, which is the ground under them)
-    if (this.layout?.on) { const L = this.layout.ground(x, z); if (L) { if (L.type !== 'runway') { const wt = this.waterOver(x, z, L.h); if (wt) return wt; } return L; } } // (the baked layout's ground; water over it: a river under a bridge)
+    if (this.layout?.on) { const L = this.layout.ground(x, z); if (L) { if (L.type !== 'runway') { const wt = this.waterOver(x, z, L.h, true); if (wt) return wt; } return L; } } // (the baked layout's ground; water over it: a river under a bridge)
     const h = this.sampleGrid(x, z);
     if (S && S.q(x, z) && S.e <= 0) return { h, n: new THREE.Vector3(-S.gx, 1, -S.gz).normalize(), type: S.surf === 2 ? 'sand' : 'runway' }; // on a road (a gravel track: loose, dusty)
     const wt = this.waterOver(x, z, h); if (wt) return wt;
@@ -688,8 +701,9 @@ export class World {
     return { h: type === 'runway' ? Math.max(h, this.loc.rwyH) : h, n: type === 'runway' ? new THREE.Vector3(0, 1, 0) : n, type };
   }
   // the water over ground h at (x, z), if any: the sea or a lake's level, a real river above it
-  waterOver(x, z, h) {
-    if (h < this.waterLevel) return { h: this.waterLevel, n: new THREE.Vector3(0, 1, 0), type: 'water' };
+  // (dug: the layout's ground, which may be cut below the water level from dry ground: the lake only where the natural ground is under it, as the layout draws it, #358)
+  waterOver(x, z, h, dug = false) {
+    if (h < this.waterLevel && !(dug && this.shoreSnap(this.rawHeight(x, z)) >= this.waterLevel)) return { h: this.waterLevel, n: new THREE.Vector3(0, 1, 0), type: 'water' };
     const rw = this.real?.waterAt(x, z); if (rw != null && h < rw + 0.3) return { h: rw, n: new THREE.Vector3(0, 1, 0), type: 'water' }; // real rivers above the water level
     return null;
   }
@@ -733,6 +747,7 @@ export class World {
     this.water = w; this.group.add(w);
     this.shoreWater = this.buildShoreWater(waterMaterial({ U: mat.userData.U, shore: true }));
     this.group.add(this.shoreWater);
+    this.layout?.waterReady(); // (the layout started in buildTerrain, before this: its water hooked up now, #358)
   }
 
   // The water along the core's shores as a mesh whose edge IS the shoreline: every grid cell that is partly under water,

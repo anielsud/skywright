@@ -5,6 +5,7 @@
 // layout as fieldColor() below (FIELD_GLSL is the GLSL twin of parcel()).
 import * as THREE from 'three';
 import { smoothstep, clamp } from './noise.js';
+import { LEVEL_PARTS } from './airportGround.js';
 
 // integer hash -> [0,1): identical in JS and GLSL (uint arithmetic), so baked and shaded fields agree
 export function hash3(i, j, k) {
@@ -118,7 +119,7 @@ export class Landcover {
     // patchy: some of the flat land is left as meadow / woods
     f *= smoothstep(-0.35, 0.05, this.n.fbm(x / 1900 - 3, z / 1900 + 5, 2));
     // not under the airport, towns or the designed fields (painted by roads.js), not out on the endless land
-    if (x > -700 && x < 900 && Math.abs(z) < 1500) f *= smoothstep(0, 300, Math.max(Math.abs(z) - 1150, x - 600, -450 - x));
+    if (x > -700 && x < 900 && Math.abs(z) < 1500) f *= smoothstep(0, 300, Math.min(...LEVEL_PARTS.map(([x0, x1, z0, z1]) => Math.max(z0 - z, z - z1, x - x1 - 150, x0 - 200 - x)))); // (the airport's levelled ground and its margins, airportGround.js)
     const net = w.net;
     if (net) {
       for (const t of net.towns) { const d = Math.hypot(t.c.x - x, t.c.z - z), r = 430 * t.size; if (d < r + 200) f *= smoothstep(r, r + 200, d); }

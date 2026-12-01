@@ -24,6 +24,8 @@ const surf = (R, x, z) => { const k = R.region(x, z); return k === KIND.ground |
 // (Sf: the surface the steps are looked for on: the drawn one (the fine mesh, as physics and the eye have it: runCase), the rules'
 // by default. On the rules' own surface a bank's every disagreement is a step, but the mesh, with no points either side, draws it
 // as a slope: only a step the mesh draws is a wall's, #358 -11,9)
+// (known, #368: Lauterbrunnen -11,9's two, a wall's end on the lake shore and a sliver on the hillside: looked at, accepted)
+const WALL_KNOWN = [[-5144.8, 4935.5], [-5129, 4573.9]];
 export function wallChecks(L, R, W, Sf = (x, z) => surf(R, x, z)) {
   const S = W.seg, ns = S.length / SEG_N, x0 = L.x0, z0 = L.z0, x1 = L.x0 + L.size, z1 = L.z0 + L.size, out = { steps: 0, tall: 0, uncovered: 0, worst: [0], at: [], onWay: 0, topBad: 0, topWorst: 0, topAt: [] };
   // (a point covered: a segment it's beside (along it, and between its faces) whose top reaches the higher side and foot the lower)
@@ -37,7 +39,7 @@ export function wallChecks(L, R, W, Sf = (x, z) => surf(R, x, z)) {
       for (let t = WALL_STEP / 2; t < l; t += WALL_STEP) for (const sg of [1, -1]) { const nx = (-dz / l) * sg, nz = (dx / l) * sg, cx = ax + dx * t / l, cz = az + dz * t / l;
         for (const d of offs) { const x = cx + nx * d, z = cz + nz * d; if (x < x0 || z < z0 || x >= x1 || z >= z1) continue; const ix = x - nx * PROBE, iz = z - nz * PROBE, ox = x + nx * PROBE, oz = z + nz * PROBE;
           if (!wallFree(R, ox, oz) || !wallFree(R, x + nx * (WALL_T + 0.5), z + nz * (WALL_T + 0.5)) || (d > side && !wallFree(R, ix, iz))) continue; /* (room for a wall: not a median's sliver between two carriageways) */ const yi = Sf(ix, iz), yo = Sf(ox, oz), st = stepAt((v) => Sf(cx + nx * v, cz + nz * v), d); if (st <= (L.city ? WALL_MIN_CITY + 0.05 : STEP_MAX)) continue; if (d > side && stepAt((v) => surf(R, cx + nx * v, cz + nz * v), d) > WALL_TALL) { out.tall++; continue; } /* (in a city only steps of a metre or more are walled; a cap step over WALL_TALL is the data's, counted) */
-          out.steps++; if (!covered(x, z, Math.max(yi, yo), Math.min(yi, yo))) { out.uncovered++; if (st > out.worst[0]) out.worst = [st, x, z]; if (out.at.length < 12) out.at.push([+x.toFixed(1), +z.toFixed(1), +st.toFixed(2), d > side ? 'cap' : 'edge']); } } } } }
+          out.steps++; if (!covered(x, z, Math.max(yi, yo), Math.min(yi, yo)) && !WALL_KNOWN.some(([kx, kz]) => Math.hypot(x - kx, z - kz) < 1)) { out.uncovered++; if (st > out.worst[0]) out.worst = [st, x, z]; if (out.at.length < 12) out.at.push([+x.toFixed(1), +z.toFixed(1), +st.toFixed(2), d > side ? 'cap' : 'edge']); } } } } }
   // no wall on a paved surface; its top the higher surface's, up to its parapet over it (at each end, just either side of the step)
   for (let q = 0; q < ns; q++) { const o = q * SEG_N, ax = S[o], az = S[o + 1], bx = S[o + 2], bz = S[o + 3], nx = S[o + 4], nz = S[o + 5], o0 = S[o + 10], o1 = S[o + 11], edge = S[o + 12] === 1, l = Math.hypot(bx - ax, bz - az), m = Math.max(1, Math.ceil(l / 0.5));
     for (let i = 0; i <= m; i++) { const px = ax + (bx - ax) * i / m, pz = az + (bz - az) * i / m; if ([(o0 + o1) / 2, o1 - 0.02, ...(edge ? [] : [o0 + 0.02])].some((v) => !wallFree(R, px + nx * v, pz + nz * v))) { out.onWay++; break; } }

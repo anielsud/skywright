@@ -9,6 +9,7 @@ import { REGION, roadStyle, tarmacMaterial, shoulderMaterial, sidewalkMaterial, 
 import { airportGate } from './airportKit.js';
 import { junctionPlan, insertMouths, insertThrough, junctionShapes, TARMAC_LIFT, along, jnAt } from './junctions.js';
 import { GRADE, VERGE, gridSampler, planGrid, unloop, route, smoothPath, relaxCurves, profileRoad, carveGrid, RoadSurface, PAVE, PAVE_ROW, PAVE_RAMP, CITY_TOP, inside as inPoly } from './roadgrade.js';
+import { levelOut, inAirport, KEEP_ROAD } from './airportGround.js';
 
 const RWY_HALF = 900, JGRADE = 0.2, MINOR_PIN = 3, SLAB_OVER = 0.08, SLAB_STEP = 2, SLAB_MISS = 0.06, SLAB_DEPTH = 4; // (SLAB_STEP, SLAB_MISS, SLAB_DEPTH: junctionMesh's corner slabs) // (JGRADE: the steepest a street may be left between two junctions' level boxes; MINOR_PIN: how far off a street's height the ground under a way off the street network may be for the way to be pinned to the street where they overlap, gradeReal; SLAB_OVER: the most a pavement slab's outer edge may stand over the ground there: else it comes down to it, #228 042034)
 
@@ -95,8 +96,8 @@ export function cityGround(w, net, Hh, R, levelled = null) { // (levelled(x, z):
         const k = j * W + i;
         let o = open[k];
         if (!o) {
-          const ci = Math.floor((x - C.x0) * ck), cj = Math.floor((z - C.z0) * ck), ax = Math.max(0, Math.abs(x - 100) - 350), az = Math.max(0, Math.abs(z) - RWY_HALF - 250);
-          o = open[k] = Hh[j * f * HW + i * f] >= wl + 0.6 && ci >= 0 && cj >= 0 && ci < cn && cj < cn && cd[cj * cn + ci] === 0 && ax * ax + az * az >= pb * pb && !levelled?.(x, z) ? 1 : 2;
+          const ci = Math.floor((x - C.x0) * ck), cj = Math.floor((z - C.z0) * ck), lo = levelOut(x, z);
+          o = open[k] = Hh[j * f * HW + i * f] >= wl + 0.6 && ci >= 0 && cj >= 0 && ci < cn && cj < cn && cd[cj * cn + ci] === 0 && lo >= pb && !levelled?.(x, z) ? 1 : 2;
         }
         if (o !== 1) continue;
         const e = d > 1 ? d : 1, wt = 1 / (e * e);
@@ -133,11 +134,11 @@ export function roadSurface(w, net) { return new RoadSurface(w, allRoads(net), s
 
 // Real places: OSM roads get a profile too (smoothed, grade-limited, mapped bridges kept as straight decks), so they
 // can be carved in and driven like the planned ones. Reads the raw fine heights (w.Hh0).
-export function gradeReal(w, net) {
+export function gradeReal(w, net, ground = null) { /* (ground: the layout's natural ground, world.js; else the raw fine grid) */
   const city = !!w.loc.city;
   if (net.graded) { net.junctions = junctionShapes(net.roads, city); return; } // (the deploy's road pack: graded already, realworld.js packedNetwork)
   const roadK = new Map(net.roads.map((r, k) => [r, k]));
-  const terr = gridSampler(w, w.Hh0, w.hR0), wl = w.waterLevel;
+  const terr = ground || gridSampler(w, w.Hh0, w.hR0), wl = w.waterLevel;
   // Ways are graded longest first; each is pinned to the ways already done wherever it meets them (#228):
   //  - its own ends, on another way's line (OSM ways meet at shared nodes, but the resampled points are 8-16 m apart,
   //    so a T-junction's node rarely falls on a point);
@@ -269,6 +270,10 @@ export function gradeReal(w, net) {
       });
     }
     const under = rd.members.some((m) => m.rd.tunnel) ? Uint8Array.from(P, (p, i) => (rd.members.some((m) => m.rd.tunnel && i >= m.start && i < m.start + m.rd.pts.length) ? 1 : 0)) : null; // (a tunnel's points: under the ground)
+    // (a tunnel's end the airport or a stunt site cut (realworld.js network): pinned at the ground there, so the road climbs
+    // to it at the grade from down in the tunnel, and the tube's portal is where the cover's enough (#358))
+    if (under) for (const m of rd.members) { const ce = m.rd.cutEnds, k = m.rd.pts.length; if (!ce) continue;
+      for (const i of [ce[0] && m.start + (m.rev ? k - 1 : 0), ce[1] && m.start + (m.rev ? 0 : k - 1)]) if (i !== false) { under[i] = 0; pins.push({ i, y: terr(P[i].x, P[i].z) }); } }
     profileRoad(rd, { g: GRADE.real, terr, wetAt: () => false, wl, clear: 0, smooth: 2, bridges: false, fixed, pins, under });
     for (const [a, b, y] of level) for (let k = 0; k < n; k++) if (S[k] >= a - 0.01 && S[k] <= b + 0.01 && !fixed?.[k]) P[k].y = y; // (a junction's box: level from the node out to each mouth, the points between too)
     for (const m of rd.members) {
@@ -283,8 +288,30 @@ export function gradeReal(w, net) {
       addI(q); setNodes(q);
     }
   }
+  decksFromAbutments(net.roads);
   insertMouths(net.roads, junctionPlan(net.roads, city).filter((J) => J.ok && !keep.has(J.nd))); // (the warped boxes' mouths, on the graded profiles)
   net.junctions = junctionShapes(net.roads, city);
+}
+// A bridge's deck from the roads it joins (#358), not the ground under its ends: a straight line from the road's graded height
+// just before it to just after it (where the bridge is a way of its own, the height there of the other ways at its end's
+// node: the road on, a tunnel's mouth). The ground at a bridge's ends is the elevation data's, blurred over 14-20 m: on a
+// cliff face at a tunnel's mouth, down in the cut a road bridges, at a gorge's floor; a deck from it stood metres off the
+// road it carries (Lauterbrunnen -3,4: 6.5 m at its tunnel's mouth; -3,9: down at the railway it crosses). A deck baked over
+// water (bake.py bridge_profiles: a suspended span's arch) keeps its profile unless an end is DECK_OFF m off the road there.
+const DECK_OFF = 6, DECK_G = { highway: 0.05, main: 0.07, other: 0.1 };
+function decksFromAbutments(roads) {
+  const at = new Map(); for (const rd of roads) for (const [i, nd] of rd.jn || []) (at.get(nd) || at.set(nd, []).get(nd)).push([rd, i]);
+  const nodeY = (rd, i) => { const nd = (rd.jn || []).find(([q]) => q === i)?.[1]; if (nd == null) return null; const ys = (at.get(nd) || []).filter(([r, j]) => r !== rd && !r.bridge?.[j] && !r.minor).map(([r, j]) => r.pts[j].y); return ys.length ? ys.reduce((s, y) => s + y, 0) / ys.length : null; };
+  for (const rd of roads) { if (rd.closed || !rd.bridge?.some(Boolean)) continue; const P = rd.pts, n = P.length, B = rd.bridge;
+    for (let a = 0; a < n; a++) { if (!B[a]) continue; let b = a; while (b + 1 < n && B[b + 1]) b++;
+      const ia = a > 0 ? a - 1 : a, ib = b < n - 1 ? b + 1 : b, ya = a > 0 ? P[a - 1].y : nodeY(rd, a), yb = b < n - 1 ? P[b + 1].y : nodeY(rd, b);
+      if (ya != null && yb != null && (!rd.baked || Math.abs(P[a].y - ya) > DECK_OFF || Math.abs(P[b].y - yb) > DECK_OFF)) {
+        const S = [0]; for (let k = ia + 1; k <= ib; k++) S.push(S[S.length - 1] + Math.hypot(P[k].x - P[k - 1].x, P[k].z - P[k - 1].z)); const L = S[S.length - 1] || 1;
+        // (no steeper than DECK_G for its class: its higher end held, its lower one raised, and the road on from there ramps up to
+        // it (the layout's solve, its grade, over as long as it needs): not a bridge pitched down to meet a road far below its other end)
+        const g = DECK_G[rd.kind] ?? DECK_G.other; let y0 = ya, y1 = yb; if (Math.abs(y1 - y0) > g * L) { if (y0 > y1) y1 = y0 - g * L; else y0 = y1 - g * L; }
+        for (let k = a; k <= b; k++) P[k].y = y0 + (y1 - y0) * S[k - ia] / L; }
+      a = b; } }
 }
 // OSM splits a road into ways at every tag change (a bridge, a speed limit, a name): where exactly two ways meet end
 // to end they are one road, graded as one chain (#228: two long ways graded apart, then a 15 m way between them
@@ -418,6 +445,13 @@ export function buildRoadMeshes(w, net) {
   // material where the baked grid is too coarse to show it (only there)
   const skirtMat = new THREE.MeshStandardMaterial({ roughness: w.patchMat.roughness, metalness: 0 }); // (not clone(): that JSON-copies userData, the terrain textures)
   Object.assign(skirtMat, { onBeforeCompile: w.patchMat.onBeforeCompile, defines: w.patchMat.defines, userData: w.patchMat.userData, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  // (a bridge's abutment or pier standing on another way's carriageway or over a tube (a carriageway's bridge starting over the
+  // other's tunnel carried out under it, layout/tubes.js underRoads, #358): none there, the deck's end on the tube's cover)
+  const footGrid = new Map(), FG = 20; net.roads.forEach((r) => { for (let i = 0; i + 1 < r.pts.length; i++) { if (r.bridge?.[i] && r.bridge?.[i + 1]) continue; const a = r.pts[i], b = r.pts[i + 1]; for (let gx = Math.floor(Math.min(a.x, b.x) / FG); gx <= Math.floor(Math.max(a.x, b.x) / FG); gx++) for (let gz = Math.floor(Math.min(a.z, b.z) / FG); gz <= Math.floor(Math.max(a.z, b.z) / FG); gz++) { const k = gx + ',' + gz; (footGrid.get(k) || footGrid.set(k, []).get(k)).push([r, i]); } } });
+  for (const e of w.real?.osm?.rails || []) { const f = e[2]; if (e[1] || e[4] || !f) continue; for (let k = 0; k + 3 < f.length; k += 2) { const a = { x: f[k], z: f[k + 1], y: -Infinity }, b = { x: f[k + 2], z: f[k + 3], y: -Infinity }, r = { width: 6, pts: [a, b] }; for (let gx = Math.floor(Math.min(a.x, b.x) / FG); gx <= Math.floor(Math.max(a.x, b.x) / FG); gx++) for (let gz = Math.floor(Math.min(a.z, b.z) / FG); gz <= Math.floor(Math.max(a.z, b.z) / FG); gz++) { const q = gx + ',' + gz; (footGrid.get(q) || footGrid.set(q, []).get(q)).push([r, 0]); } } } /* (a railway on the ground too (OpenStreetMap's, the layout's line): no pier on its track, #358) */
+  const onOther = (rd, x, z, y, pad) => { for (const [r, i] of footGrid.get(Math.floor(x / FG) + ',' + Math.floor(z / FG)) || []) { if (r === rd) continue; const a = r.pts[i], b = r.pts[i + 1], dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz || 1e-9, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / L2)), tube = r.tube?.[i] && r.tube?.[i + 1];
+      if (a.y + (b.y - a.y) * t < y - 2 && Math.hypot(x - a.x - dx * t, z - a.z - dz * t) < r.width / 2 + (tube ? 1.2 : 0) + pad) return true; } return false; };
+  const ABUT_DOWN = 0.08; // m: a deck's top and its abutments' under its carriageway (the layout's, or today's tarmac on it)
   const SW = skirtWidth(w.hStep), meshH = (x, z) => { const fx = (x + w.half) / w.hStep, fz = (z + w.half) / w.hStep; return fx >= 0 && fz >= 0 && fx < w.hR && fz < w.hR ? w.triAt(w.Hh, w.hR + 1, fx, fz) : w.sampleCoarse(x, z); };
   // (only off a city, only the main roads, only where the grid is half a metre or more off: near the camera the ground
   // detail mesh, World.updateDetail, draws the embankments exactly. #251 drew them for every street: 4.9M triangles
@@ -442,7 +476,7 @@ export function buildRoadMeshes(w, net) {
   // painted on it, a seed
   const region = REGION[w.loc.id] || 'ch', city = !!w.loc.roads?.chunk, tarmac = tarmacMaterial(region, { city: !!w.loc.city }), shoulder = shoulderMaterial(region);
   const sidewalk = w.loc.city ? sidewalkMaterial() : null; // (a city's streets: kerbs and pavements)
-  const deckTarmac = w.layout ? tarmacMaterial(region, { city: !!w.loc.city }) : null; // (decks' and tubes' tarmac: not clipped by the layout, #294)
+  const deckTarmac = w.layout ? tarmacMaterial(region, { city: !!w.loc.city, layout: true }) : null; // (decks' and tubes' tarmac: not clipped by the layout, #294)
   // the ways off the street network (rd.minor) and the plazas (net.areas): paving, gravel, or the tarmac with nothing
   // painted on it (an alley); made only for the surfaces this place has
   const used = new Set([...net.roads.filter((r) => r.minor).map((r) => r.surf || 0), ...(net.areas || []).map((a) => a.surf || 0)]);
@@ -644,6 +678,20 @@ export function buildRoadMeshes(w, net) {
   let bridgeGeos = [];
   const railGeos = [];
   // bridges: a deck slab with parapets, piers down to the ground or river bed, and abutments at both ends
+  const brAt = new Map(), brKey = (p) => Math.round(p.x * 2) + ',' + Math.round(p.z * 2); for (const r of net.roads) { const n = r.pts.length; if (!r.bridge) continue; for (let i = 0; i < n; i++) if ((i > 0 && r.bridge[i - 1] && r.bridge[i]) || (i + 1 < n && r.bridge[i] && r.bridge[i + 1])) { const k = brKey(r.pts[i]); (brAt.get(k) || brAt.set(k, []).get(k)).push(r); } }
+  const brOn = (rd, p) => (brAt.get(brKey(p)) || []).some((r) => r !== rd); // (another way's deck goes on from point p)
+  // (where the deck goes on into another way's at an end of this one: the line across there the bisector of the two, the same
+  // from both sides, so the two slabs meet with no wedge open on the bend's outside, #358 -2,-1; as mesh.js the decks' tarmac)
+  const jointRight = (rd, i) => { const P = rd.pts, n = P.length; if (rd.closed || (i !== 0 && i !== n - 1) || n < 2) return null; const o = (brAt.get(brKey(P[i])) || []).filter((r) => r !== rd); if (o.length !== 1) return null;
+    const Q = o[0].pts, m = Q.length, k = Math.hypot(Q[0].x - P[i].x, Q[0].z - P[i].z) < Math.hypot(Q[m - 1].x - P[i].x, Q[m - 1].z - P[i].z) ? 0 : m - 1, q = Q[k === 0 ? 1 : m - 2], oth = P[i === 0 ? 1 : n - 2];
+    const ox = P[i].x - q.x, oz = P[i].z - q.z, ol = Math.hypot(ox, oz) || 1, sx = i === 0 ? oth.x - P[i].x : P[i].x - oth.x, sz = i === 0 ? oth.z - P[i].z : P[i].z - oth.z, sl = Math.hypot(sx, sz) || 1; /* (the other's way into the joint; this road's own way, along its points) */
+    const tx = (i === 0 ? ox / ol : -ox / ol) + sx / sl, tz = (i === 0 ? oz / ol : -oz / ol) + sz / sl, tl = Math.hypot(tx, tz); if (tl < 1e-6) return null; return new THREE.Vector3(-tz / tl, 0, tx / tl); };
+  // (a deck's side facing a twin's deck alongside it (layout/tubes.js twinDecks: the two carriageways bridged as one): no side
+  // face or parapet there, only on the pair's outer edges; walls stood in the median, #358 -2,-1 pins 7, 11)
+  const brSegs = new Map(), TBC = 20, tbk = (i, j) => i * 100003 + j; for (const r of net.roads) { if (!r.bridge || r.kind === 'rail') continue; const P = r.pts; for (let i = 0; i + 1 < P.length; i++) { if (!(r.bridge[i] && r.bridge[i + 1])) continue; const a = P[i], b = P[i + 1], pad = r.width / 2 + 2; /* (its slab's reach: a point beside it can fall in a cell its centre line doesn't) */
+    for (let gi = Math.floor((Math.min(a.x, b.x) - pad) / TBC); gi <= Math.floor((Math.max(a.x, b.x) + pad) / TBC); gi++) for (let gj = Math.floor((Math.min(a.z, b.z) - pad) / TBC); gj <= Math.floor((Math.max(a.z, b.z) + pad) / TBC); gj++) (brSegs.get(tbk(gi, gj)) || brSegs.set(tbk(gi, gj), []).get(tbk(gi, gj))).push([r, a, b]); } }
+  const twinSide = (rd, x, z, ux, uz, cx, cz) => { for (const [r, a, b] of brSegs.get(tbk(Math.floor(x / TBC), Math.floor(z / TBC))) || []) { if (r === rd) continue; const dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1e-9; if (Math.abs((dx * ux + dz * uz) / L) < 0.87) continue;
+    const t = ((x - a.x) * dx + (z - a.z) * dz) / (L * L); if (t < -0.02 || t > 1.02) continue; if (Math.abs((x - a.x) * dz - (z - a.z) * dx) / L <= r.width / 2 + 1) return Math.abs((cx - a.x) * dz - (cz - a.z) * dx) / L; } return 0; }; /* (a point inside another deck's slab, that deck along this one: -> the twin's centre line's distance from (cx, cz), this deck's own; else 0) */
   const bridgeMesh = (rd) => {
     const P = rd.pts, n = P.length, closed = !!rd.closed; if (!rd.bridge?.some(Boolean)) return;
     const hw = rd.width / 2 + 1, decks = new Map(); let pos = null; // (deck triangles per chunk square: see bridgeAdd)
@@ -651,29 +699,38 @@ export function buildRoadMeshes(w, net) {
     let runLen = 0;
     for (let i = 0; i < (closed ? n : n - 1); i++) {
       if (!isBr(rd, i)) { runLen = 0; continue; }
-      const j = (i + 1) % n, A = P[i], B = P[j], [, ra] = frame(P, i, closed), [, rb] = frame(P, j, closed);
+      const j = (i + 1) % n, A = P[i], B = P[j], ra = jointRight(rd, i) || frame(P, i, closed)[1], rb = jointRight(rd, j) || frame(P, j, closed)[1];
       const dk = chunk ? Math.floor(A.x / chunk) + ',' + Math.floor(A.z / chunk) : ''; pos = decks.get(dk); if (!pos) decks.set(dk, (pos = []));
       const at = (p, r, o, dy) => [p.x + r.x * o, p.y + dy, p.z + r.z * o];
       // deck: top, both sides, underside (the tarmac ribbon lies on top)
-      quad(at(A, ra, -hw, -0.01), at(A, ra, hw, -0.01), at(B, rb, hw, -0.01), at(B, rb, -hw, -0.01));
+      const mx = (A.x + B.x) / 2, mz = (A.z + B.z) / 2, sl = Math.hypot(B.x - A.x, B.z - A.z) || 1, sux = (B.x - A.x) / sl, suz = (B.z - A.z) / sl;
+      /* (a side facing a twin's deck: the slab out to the line midway between the two, no further: the two slabs' tops at their own
+         heights overlapped across the median, the higher one's standing over the other's tarmac, a pale strip along it, #358 pin 6) */
+      const tw = [-1, 1].map((s) => twinSide(rd, mx - suz * (hw + 0.5) * s, mz + sux * (hw + 0.5) * s, sux, suz, mx, mz)), hL = tw[0] ? Math.min(hw, tw[0] / 2) : hw, hR = tw[1] ? Math.min(hw, tw[1] / 2) : hw;
+      quad(at(A, ra, -hL, -ABUT_DOWN), at(A, ra, hR, -ABUT_DOWN), at(B, rb, hR, -ABUT_DOWN), at(B, rb, -hL, -ABUT_DOWN)); /* (the deck's top just under its carriageway: no flicker with it) */
       for (const s of [-1, 1]) {
-        const o = hw * s;
+        const o = hw * s; if (tw[(s + 1) / 2]) continue; /* (the twin's deck there: the pair's inside) */
         quad(at(A, ra, o, -1.4), at(B, rb, o, -1.4), at(B, rb, o, 1.0), at(A, ra, o, 1.0)); // outer face + parapet
         quad(at(A, ra, o - 0.3 * s, 1.0), at(B, rb, o - 0.3 * s, 1.0), at(B, rb, o - 0.3 * s, -0.01), at(A, ra, o - 0.3 * s, -0.01)); // parapet inner face
         quad(at(A, ra, o, 1.0), at(B, rb, o, 1.0), at(B, rb, o - 0.3 * s, 1.0), at(A, ra, o - 0.3 * s, 1.0)); // parapet top
       }
-      quad(at(A, ra, hw, -1.4), at(A, ra, -hw, -1.4), at(B, rb, -hw, -1.4), at(B, rb, hw, -1.4));
+      quad(at(A, ra, hR, -1.4), at(A, ra, -hL, -1.4), at(B, rb, -hL, -1.4), at(B, rb, hR, -1.4));
       // piers every ~32 m where the deck is clear of the ground; abutments where a span starts or ends
       runLen += A.distanceTo(B);
       const start = !isBr(rd, (i - 1 + n) % n) || (!closed && i === 0), end = !isBr(rd, j) || (!closed && j === n - 1);
       for (const [p, r, isEnd] of [[A, ra, start], [B, rb, end]]) {
         const bed = Math.min(w.sampleGrid(p.x, p.z), meshH(p.x, p.z)) - 1.5, ht = p.y - 1.4 - bed;
-        if (isEnd) { if (ht > 0.2) bridgeGeos.push(new THREE.BoxGeometry(hw * 2 + 0.4, ht + 1.4, 2.5).rotateY(Math.atan2(-r.z, r.x)).translate(p.x, bed + (ht + 1.4) / 2, p.z)); continue; }
+        if (isEnd) { const q = p === A ? B : A, ql = Math.hypot(q.x - p.x, q.z - p.z) || 1, ix = (q.x - p.x) / ql * 1.25, iz = (q.z - p.z) / ql * 1.25; /* (the box wholly under the deck, its outer face on the deck's end: the bridge's terminus is where the road meets it, nothing of it out over the approach; centred on the end, its top stood proud of the approach as it fell away, #358 -2,-1 pin 1) */
+          /* (its top under the deck's lowest over the box's length, not level with the end: a deck dipping just inside its end had the
+             box's flat top through its tarmac, a concrete band across it; and on a twin's side no wider than the slab, #358 pin 6) */
+          const st = p === A ? 1 : -1; let yMin = p.y, run = 0; for (let k = p === A ? i : j; ; k += st) { const k2 = k + st; if (k2 < 0 || k2 >= n || !rd.bridge?.[k2]) break; const a = P[k], b = P[k2], l = Math.hypot(b.x - a.x, b.z - a.z); if (run + l >= 2.5) { yMin = Math.min(yMin, a.y + (b.y - a.y) * (2.5 - run) / (l || 1)); break; } yMin = Math.min(yMin, b.y); run += l; }
+          const wL = tw[0] ? hL : hw + 0.2, wR = tw[1] ? hR : hw + 0.2, bh = yMin - ABUT_DOWN - bed, sh = (wR - wL) / 2;
+          if (ht > 0.2 && bh > 0.2 && !brOn(rd, p) && !onOther(rd, p.x, p.z, p.y, hw)) bridgeGeos.push(new THREE.BoxGeometry(wL + wR, bh, 2.5).rotateY(Math.atan2(-r.z, r.x)).translate(p.x + ix + r.x * sh, bed + bh / 2, p.z + iz + r.z * sh)); continue; } /* (not where the deck goes on into another way's (OSM splits a bridge, tubes.js span): no terminus there) */ /* (its top a hand's breadth under the road: not a concrete band across the carriageway where the road meets the deck, #358 d9) */
         if (p !== B || runLen < 32 || ht < 2.5 || end || rd.span?.[j]) continue; // (no piers under a suspended span)
         runLen = 0;
         const yaw = Math.atan2(-r.z, r.x);
         bridgeGeos.push(new THREE.BoxGeometry(hw * 2 - 0.5, 1.2, 2.2).rotateY(yaw).translate(p.x, p.y - 2.0, p.z)); // pier cap
-        for (const s of [-1, 1]) { const cx = p.x + r.x * hw * 0.5 * s, cz = p.z + r.z * hw * 0.5 * s, cb = Math.min(w.sampleGrid(cx, cz), meshH(cx, cz)) - 1.5, ch = p.y - 2.6 - cb; if (ch > 0.5) bridgeGeos.push(new THREE.CylinderGeometry(0.75, 0.95, ch, 10).translate(cx, cb + ch / 2, cz)); }
+        for (const s of [-1, 1]) { const cx = p.x + r.x * hw * 0.5 * s, cz = p.z + r.z * hw * 0.5 * s; if (onOther(rd, cx, cz, p.y, 1)) continue; const cb = Math.min(w.sampleGrid(cx, cz), meshH(cx, cz)) - 1.5, ch = p.y - 2.6 - cb; if (ch > 0.5) bridgeGeos.push(new THREE.CylinderGeometry(0.75, 0.95, ch, 10).translate(cx, cb + ch / 2, cz)); }
       }
     }
     for (const dp of decks.values()) if (dp.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(dp, 3)); bridgeGeos.push(g); }
@@ -711,21 +768,35 @@ export function buildRoadMeshes(w, net) {
   const tubeMat = new THREE.MeshStandardMaterial({ color: 0x6e6c66, emissive: 0x2a2924, roughness: 0.9, side: THREE.DoubleSide }); // (lined; lit from within: the light strip)
   const tubeLight = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.9, 1.3), toneMapped: false });
   let tubeGeos = [], lightGeos = [];
+  const tubeEndKey = (p) => Math.round(p.x * 2) + ',' + Math.round(p.z * 2), tubeEnds = new Map(); for (const r of net.roads) { const n = r.pts.length; if (!r.tube || n < 2) continue; for (const [i, j] of [[0, 1], [n - 1, n - 2]]) if (r.tube[i] && r.tube[j]) { const k = tubeEndKey(r.pts[i]); tubeEnds.set(k, (tubeEnds.get(k) || 0) + 1); } } /* (a tube going on from one way into the next at their node (layout/tubes.js underRoads): no mouth there) */
   const tubeMesh = (rd) => {
     if (!rd.tube?.some(Boolean)) return;
+    const onward = (k) => (k === 0 || k === rd.pts.length - 1) && (tubeEnds.get(tubeEndKey(rd.pts[k])) || 0) > 1;
     const P = rd.pts, n = P.length, hw = rd.width / 2 + 1.2, H = 5.6, pos = [], lit = [];
     const quad = (A, a, b, c, d) => A.push(...a, ...b, ...c, ...a, ...c, ...d);
-    const at = (p, r, o, dy) => [p.x + r.x * o, p.y + dy, p.z + r.z * o];
+    // (a mouth's headwall oblique to the road, layout/tubes.js headwalls (rd.skew: phi at its point): the tube's sides end on
+    // its line, each side o out moved into the hill by o tan(phi), its +v side (-dz, dx), into the hill (dx, dz))
+    const skewAt = (k, other) => { const phi = rd.skew?.get(k); if (!phi) return null; const p = P[k], q = P[other], l = Math.hypot(q.x - p.x, q.z - p.z) || 1, dx = (q.x - p.x) / l, dz = (q.z - p.z) / l; return { phi, dx, dz, nx: -dz, nz: dx }; };
+    const sh = (S, r, o) => { if (!S) return [0, 0]; const s = Math.sign(r.x * S.nx + r.z * S.nz) || 1, m = s * o * Math.tan(S.phi); return [S.dx * m, S.dz * m]; };
+    let shA = null, shB = null;
+    const at = (p, r, o, dy) => { const S = p === P_A ? shA : p === P_B ? shB : null, [mx, mz] = sh(S, r, o); return [p.x + r.x * o + mx, p.y + dy, p.z + r.z * o + mz]; };
+    let P_A = null, P_B = null;
     for (let i = 0; i + 1 < n; i++) {
       if (!(rd.tube[i] && rd.tube[i + 1])) continue;
       const A = P[i], B = P[i + 1], [, ra] = frame(P, i, false), [, rb] = frame(P, i + 1, false);
+      P_A = A; P_B = B; shA = i === 0 || !rd.tube[i - 1] ? skewAt(i, i + 1) : null; shB = i + 2 >= n || !rd.tube[i + 2] ? skewAt(i + 1, i) : null;
+      { const e = rd.width / 2, KH = 0.2; for (const sd of [-1, 1]) { quad(pos, at(A, ra, e * sd, -0.3), at(B, rb, e * sd, -0.3), at(B, rb, e * sd, KH), at(A, ra, e * sd, KH)); quad(pos, at(A, ra, e * sd, KH), at(B, rb, e * sd, KH), at(B, rb, hw * sd, KH), at(A, ra, hw * sd, KH));
+        for (const [p, r, out] of [[A, ra, (i === 0 || !rd.tube[i - 1]) && !onward(i)], [B, rb, (i + 2 >= n || !rd.tube[i + 2]) && !onward(i + 1)]]) if (out) quad(pos, at(p, r, e * sd, -0.3), at(p, r, hw * sd, -0.3), at(p, r, hw * sd, KH), at(p, r, e * sd, KH)); } /* (its end at a mouth closed) */
+        for (const [p, r, out] of [[A, ra, (i === 0 || !rd.tube[i - 1]) && !onward(i)], [B, rb, (i + 2 >= n || !rd.tube[i + 2]) && !onward(i + 1)]]) if (out) { const ax = -r.z * 0.6, az = r.x * 0.6, c = (o, s) => { const q = at(p, r, o, -0.06); return [q[0] + ax * s, q[1], q[2] + az * s]; }; quad(pos, c(-hw, -1), c(hw, -1), c(hw, 1), c(-hw, 1)); } } /* (and a plate under the floor across the mouth: the layout's road meets the tube's there, no hairline onto the sky) */ /* (a walkway each side, the road's edge to the tube's wall: no open strip there onto the ground's underside, #358) */
       for (const sd of [-1, 1]) { quad(pos, at(A, ra, hw * sd, -0.3), at(B, rb, hw * sd, -0.3), at(B, rb, hw * sd, H * 0.8), at(A, ra, hw * sd, H * 0.8)); quad(pos, at(A, ra, hw * sd, H * 0.8), at(B, rb, hw * sd, H * 0.8), at(B, rb, hw * 0.55 * sd, H), at(A, ra, hw * 0.55 * sd, H)); }
       quad(pos, at(A, ra, -hw * 0.55, H), at(B, rb, -hw * 0.55, H), at(B, rb, hw * 0.55, H), at(A, ra, hw * 0.55, H));
       quad(lit, at(A, ra, -0.25, H - 0.05), at(A, ra, 0.25, H - 0.05), at(B, rb, 0.25, H - 0.05), at(B, rb, -0.25, H - 0.05));
       // the portals: where the tube begins or ends, a headwall facing out with the opening in it
-      for (const [p, r, out] of [[A, ra, i === 0 || !rd.tube[i - 1]], [B, rb, i + 2 >= n || !rd.tube[i + 2]]]) {
+      for (const [p, r, out] of [[A, ra, (i === 0 || !rd.tube[i - 1]) && !onward(i)], [B, rb, (i + 2 >= n || !rd.tube[i + 2]) && !onward(i + 1)]]) {
         if (!out) continue;
-        const W = hw + 5, top = H + 6, t = 0.7, d = new THREE.Vector3(-r.z, 0, r.x), wall = (o0, o1, y0, y1) => { const g = new THREE.BoxGeometry(o1 - o0, y1 - y0, t); g.rotateY(Math.atan2(r.x, r.z) + Math.PI / 2); g.translate(p.x + r.x * (o0 + o1) / 2, p.y + (y0 + y1) / 2, p.z + r.z * (o0 + o1) / 2); tubeGeos.push(g); };
+        if (w.layout?.index.has(Math.floor(p.x / w.layout.size) + ',' + Math.floor(p.z / w.layout.size))) continue; /* (in a baked chunk the layout draws the headwall, its top from the ground there: draw.js railBuffers, rules.js portalsOf) */
+        const S = p === A ? shA : shB, c = S ? Math.cos(S.phi) : 1, sg = S ? Math.sign(r.x * S.nx + r.z * S.nz) || 1 : 1, hx = S ? sg * (S.nx * c + S.dx * Math.sin(S.phi)) : r.x, hz = S ? sg * (S.nz * c + S.dz * Math.sin(S.phi)) : r.z; // (along the headwall's line, as r: oblique, its widths o across the road, o / cos(phi) along it)
+        const W = hw + 1, top = H + 0.5, t = 0.7, d = new THREE.Vector3(-r.z, 0, r.x), wall = (o0, o1, y0, y1) => { const g = new THREE.BoxGeometry((o1 - o0) / c, y1 - y0, t); g.rotateY(Math.atan2(hx, hz) + Math.PI / 2); g.translate(p.x + hx * (o0 + o1) / 2 / c, p.y + (y0 + y1) / 2, p.z + hz * (o0 + o1) / 2 / c); tubeGeos.push(g); };
         const foot = w.layout ? 12 : 3; // (down to 3 m under the road: the baked layout's ground beside a portal can lie a little under it, rules.js PORTAL_*; with the layout on, 12 m (PORTAL_FOOT): a retaining wall where the ground beside lies far under the road)
         wall(-W, -hw, -foot, top); wall(hw, W, -foot, top); wall(-hw, hw, H, top); void d;
         if (w.layout) wall(-hw, hw, -2, -0.05); // (and a sill under the floor across the mouth, rules.js SILL: a surface behind it a little under the floor meets it)
@@ -737,7 +808,7 @@ export function buildRoadMeshes(w, net) {
   // building a tile: its roads' ribbons, shoulders, skirts and bridges, merged per material
   const KERB_D = DETAIL_D[w.qName] ?? 1000, POLE_D = KERB_D * 2, WALK_D = KERB_D * 3;
   const D = ROAD_D[w.qName] ?? 10000, warm = new Set([tarmac, shoulder, skirtMat, concrete, poleMat, tubeMat, tubeLight, ...[sidewalk, paths, deckTarmac].filter(Boolean)]);
-  w.layout?.clip(tarmac, shoulder, skirtMat, sidewalk, paths); // (inside a baked layout chunk the layout draws the roads, #294)
+  w.layout?.clip(tarmac, shoulder, skirtMat, sidewalk, paths, deckTarmac); // (inside a baked layout chunk the layout draws the roads, #294; a deck's and a tube's carriageway too, mesh.js, #358)
   const buildTile = (t) => {
     pending = new Map(); bridgeGeos = [];
     const lamps = [], poles = [];
@@ -899,7 +970,7 @@ export function gateRoad(w, roads, { G = null, terr, wetAt, blocked } = {}) {
   if (!to) return null;
   let mid = [];
   if (bd > 300) {
-    const grid = G || planGrid(w, terr, wetAt, blocked || ((x, z) => Math.abs(x - 100) < 470 && Math.abs(z) < RWY_HALF + 350 || Math.abs(x) > w.half - 400 || Math.abs(z) > w.half - 400));
+    const grid = G || planGrid(w, terr, wetAt, blocked || ((x, z) => inAirport(x, z, KEEP_ROAD) || Math.abs(x) > w.half - 400 || Math.abs(z) > w.half - 400));
     const leg = route(grid, b.x, b.z, to.x, to.z, { gmax: GRADE.main, water: 10, margin: 1500 });
     if (leg) mid = smoothPath(leg).slice(1, -1);
   }

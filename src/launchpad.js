@@ -17,6 +17,7 @@ import { ALS, LOC_Z } from './airportKit.js';
 import { Builder, C } from './buildings.js';
 import { buildDesign, uprightStage } from './hangar.js';
 import { analyze } from './design.js';
+import { inFence } from './airportGround.js';
 
 const HALF = 17; // the slab: 34 m square
 const RAISE = 1.2; // slab top above the ground
@@ -38,6 +39,7 @@ export function findPadSite(world) {
     const G = world.gate; if (G && x > 300 - m && x < G.x + 70 + m && Math.abs(z - G.z) < 30 + m) return false; // the landside road (airportGround.js)
     if (x > 40 - m && x < 450 + m && Math.abs(z) < 270 + m) return false; // apron, terminal, hangars, tower, fuel farm
     if (Math.hypot(x + 45, z - 600) < 30 + m) return false; // windsock
+    if (!inFence(x, z, -m)) return false; // (inside the fence: not its south-east corner, the real place's, airportGround.js)
     return true;
   };
   const rings = [[0, 1], [10, 8], [20, 10], [32, 12], [44, 14], [R_SITE, 16]];

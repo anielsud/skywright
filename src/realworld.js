@@ -11,6 +11,8 @@ import * as THREE from 'three';
 import { resample } from './roads.js';
 import { smoothstep, clamp } from './noise.js';
 import { inStuntCut } from './stuntPark.js';
+import { inAirport, KEEP_PARTS, KEEP_ROAD } from './airportGround.js';
+const KEEP_M = KEEP_ROAD; /* (a real place's roads keep this far outside the airport's fence and its lights' rows, airportGround.js) */
 import { GLTFLoader } from '../vendor/addons/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/addons/meshopt_decoder.module.js';
 import { GeoStream } from './geostream.js';
@@ -102,6 +104,7 @@ export const REAL_LOCATIONS = {
   },
   nyc: {
     id: 'nyc', name: 'New York City', real: true,
+    shore: true, // (the baked road layout: roads held above the harbour and the rivers, banks that don't fill into them; a road near a tunnel's mouth goes down to it, layout/bake.js WET_APPROACH, #358)
     desc: 'Take off from LaGuardia and fly the Hudson: the Statue of Liberty, the skyscrapers, Central Park and the bridges. Stunt park and water park side by side in Liberty State Park.',
     credit: 'Imagery: USGS NAIP (public domain), Sentinel-2 cloudless 2016 by EOX (CC BY 4.0) · Buildings: NYC Open Data, © OpenStreetMap contributors · Heights: AWS Terrain Tiles (3DEP, SRTM, GMTED2010 courtesy of the U.S. Geological Survey; ETOPO1: U.S. NOAA)',
     seed: 53, rwyH: 6, water: 0, north: 32, cloudBase: 1800, trees: 'pine', snowline: 99999, erosion: false, boats: true,
@@ -471,7 +474,7 @@ class RealData {
     const lim = w.half + 300, roads = [], kinds = ['highway', 'main', 'main', 'street'], R = this.roadnet;
     const spans = (this.osm.bridges || []).map((b) => ({ ax: b.a[0], az: b.a[1], dx: b.b[0] - b.a[0], dz: b.b[1] - b.a[1] }));
     const step = (this.loc.roads || {}).step || 8;
-    const ok = (x, z) => Math.abs(x) < lim && Math.abs(z) < lim && !(Math.abs(x - 100) < 520 && Math.abs(z) < 1300) && (globalThis.SKY_ROADPACK || !inStuntCut(w.stuntPlan, x, z)); // (the deploy's road pack is baked uncut: the stunt sites are cut out at load, packedNetwork) // (inside the core, off the game's airport, not across a stunt site)
+    const ok = (x, z) => Math.abs(x) < lim && Math.abs(z) < lim && !inAirport(x, z, KEEP_M) && (globalThis.SKY_ROADPACK || !inStuntCut(w.stuntPlan, x, z)); // (the deploy's road pack is baked uncut: the stunt sites are cut out at load, packedNetwork) // (inside the core, off the game's airport, not across a stunt site)
     for (let k = 0; k < R.ways; k++) {
       const W = way(R, k);
       const minor = W.cls >= MINOR, kind = minor ? MINOR_KINDS[W.cls - MINOR] : kinds[W.cls], width = Math.min(W.width, W.cls === 0 ? 12 : 9);
@@ -495,8 +498,12 @@ class RealData {
       for (let i = 0; i < W.n; i++) {
         if (!keep[i]) continue;
         const x = R.x[W.s + i], z = R.z[W.s + i], nd = R.node[W.s + i];
-        if (!ok(x, z)) { if (cur) { runs.push(cur); cur = null; } continue; }
-        if (!cur) cur = { pts: [], jn: [] };
+        /* (and the way from the last point to this one through the airport's fence, both ends outside it: a highway across the
+           fence's corner between two points tens of metres apart stood on it, NYC, #358) */
+        const across = cur && cur.pts.length && (() => { const q = cur.pts[cur.pts.length - 1], m = Math.ceil(Math.hypot(x - q.x, z - q.z) / 4); for (let t = 1; t < m; t++) if (inAirport(q.x + (x - q.x) * t / m, q.z + (z - q.z) * t / m, KEEP_M)) return true; return false; })();
+        if (across) { cur.cut[1] = true; runs.push(cur); cur = null; }
+        if (!ok(x, z)) { if (cur) { cur.cut[1] = true; runs.push(cur); cur = null; } continue; }
+        if (!cur) cur = { pts: [], jn: [], cut: [i > 0, false] }; // (cut: whether the airport or a stunt site cut the way at this run's start, its end)
         const p = new THREE.Vector3(x, 0, z);
         if (cur.pts.length) { // fill to the step from the last point (shape points are kept too: a bend stays a bend)
           const a = cur.pts.at(-1), m = Math.ceil(Math.hypot(x - a.x, z - a.z) / (minor ? MINOR_STEP : step)); // (a way off the street network: every MINOR_STEP m, a gentle lane or track)
@@ -506,13 +513,15 @@ class RealData {
         cur.pts.push(p);
       }
       if (cur) runs.push(cur);
-      for (const { pts: rp, jn } of runs) {
+      for (const { pts: rp, jn, cut } of runs) {
         if (rp.length < 2 || (rp.length < 3 && !jn.length)) continue;
         let hs = rp.map((p) => w.rawHeight(p.x, p.z));
         if (W.bridge) { const a = hs[0], b = hs.at(-1); hs = hs.map((_, i) => a + (b - a) * (i / Math.max(1, hs.length - 1)) + 0.6); }
         else { const n = hs.length; for (let it = 0; it < 3; it++) hs = hs.map((h, i) => (hs[Math.max(0, i - 1)] + h * 2 + hs[Math.min(n - 1, i + 1)]) / 4); }
         rp.forEach((p, i) => (p.y = Math.max(hs[i], w.waterLevel + 0.6)));
-        roads.push({ pts: rp, ...props, bridge: rp.map(() => W.bridge), jn });
+        // (a tunnel cut where it's still underground: that end comes up to the ground (roads.js: not under there), so the
+        // road ramps down to a portal instead of starting at the bottom of a hole, #358)
+        roads.push({ pts: rp, ...props, bridge: rp.map(() => W.bridge), jn, ...(W.tunnel && (cut[0] || cut[1]) ? { cutEnds: cut } : {}) });
       }
     }
     // longest first: roads[0] is what the World calls "the road"; the ways off the street network after every street
@@ -526,7 +535,7 @@ class RealData {
     for (const A of plazas(this.roadnet)) {
       const r = A.ring; let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
       for (let i = 0; i < r.length; i += 2) { x0 = Math.min(x0, r[i]); x1 = Math.max(x1, r[i]); z0 = Math.min(z0, r[i + 1]); z1 = Math.max(z1, r[i + 1]); }
-      if (x0 < -lim || z0 < -lim || x1 > lim || z1 > lim || (x1 > -420 && x0 < 620 && z1 > -1300 && z0 < 1300)) continue;
+      if (x0 < -lim || z0 < -lim || x1 > lim || z1 > lim || KEEP_PARTS.some(([a0, a1, b0, b1]) => x1 > a0 - KEEP_M && x0 < a1 + KEEP_M && z1 > b0 - KEEP_M && z0 < b1 + KEEP_M)) continue;
       const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2; if (inStuntCut(w.stuntPlan, cx, cz)) continue;
       let wet = w.rawHeight(cx, cz) < w.waterLevel + 0.6; for (let i = 0; i < r.length && !wet; i += 2) wet = w.rawHeight(r[i], r[i + 1]) < w.waterLevel + 0.6; if (wet) continue; // (a quay or a pier's square, out over the water: the water there, not paving)
       out.push({ ...A, bb: [x0, z0, x1, z1] });

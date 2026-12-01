@@ -14,7 +14,7 @@ import { C } from './buildings.js';
 
 // where the airport's landside road leaves its no-go box (roads.js routes the rest of the way to the road network;
 // the ground along the road is held at runway height out to here). Bora Bora's field is on a reef islet: no road.
-export const AIRPORT_GATE = { x: 570, z: 120, heading: Math.PI / 2 };
+export const AIRPORT_GATE = { x: 475, z: 120, heading: Math.PI / 2 }; // (on the fence's east side: airportGround.js FENCE.x1)
 export function airportGate(loc) {
   if (!loc || loc.id === 'islands') return null;
   return { x: AIRPORT_GATE.x, z: AIRPORT_GATE.z, h: loc.rwyH, heading: AIRPORT_GATE.heading };

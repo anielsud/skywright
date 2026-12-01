@@ -4,6 +4,7 @@
 import { worldAt } from './node/world.mjs';
 import { LOCATIONS, STANDS } from '../../src/world.js';
 import { airportGate, buildAirfieldKit } from '../../src/airportKit.js';
+import { inAirport, FENCE } from '../../src/airportGround.js';
 import { Builder } from '../../src/buildings.js';
 
 export const nodeSuite = { files: ['src/airportKit.js', 'src/airportGround.js', 'src/airportGSE.js', 'src/airportBuildings.js', 'src/world.js', 'src/launchpad.js', 'tools/test/airportcheck.js'], headless: true };
@@ -24,7 +25,7 @@ export async function runCase(c) {
   }
   check('nothing solid on runways, taxiways or apron', !bad.length, bad.slice(0, 6).join('; '));
   // everything inside the box real places' buildings and the road network keep clear of (realBuildings.js, roads.js)
-  const out_ = K.solids.filter((s) => Math.abs(s.x - 100) + s.hx > 470 || Math.abs(s.z) + s.hz > 1250).map((s) => `(${Math.round(s.x)}, ${Math.round(s.z)})`);
+  const out_ = K.solids.filter((s) => [[-1, -1], [-1, 1], [1, -1], [1, 1]].some(([a, b]) => !inAirport(s.x + a * s.hx, s.z + b * s.hz))).map((s) => `(${Math.round(s.x)}, ${Math.round(s.z)})`);
   check('inside the airport no-go box', !out_.length, out_.slice(0, 6).join('; '));
   // lamps: above the ground under them, and not on stilts
   const lamps = [];
@@ -32,7 +33,7 @@ export async function runCase(c) {
   check('lamps 0.2-9 m over the ground (masts 20)', !lamps.length, lamps.slice(0, 6).join('; '));
   // landside gate: outside roads.js's airport no-go box edge, at runway height (none on Bora Bora's islet)
   const gate = airportGate(W.loc);
-  check('landside gate', c.id === 'islands' ? gate === null : gate && gate.x >= 560 && gate.h === y, JSON.stringify(gate));
+  check('landside gate', c.id === 'islands' ? gate === null : gate && gate.x === FENCE.x1 && gate.h === y, JSON.stringify(gate));
   // the ground (airportGround.js): fence clear of pavement and the approach lights, the road out to the gate on level
   // ground at runway height, an infield tint that is plant- or earth-coloured (not sea or concrete)
   const G = W.airportGround;

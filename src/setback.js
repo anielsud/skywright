@@ -388,7 +388,13 @@ export function setBack(I, P, major = false, asRect = false, pass = null) {
   if (!hit) return none;
   if (major && cross) {
     const run = roadRun(I, P);
-    if (!pass || (pass.tagged && pass.h >= PASSAGE.clear + PASSAGE.over && run.len <= PASSAGE.run)) return { P, cut: false, drop: false, depth, through: true, pass: run.segs };
+    if (!pass || (pass.tagged && pass.h >= PASSAGE.clear + PASSAGE.over && run.len <= PASSAGE.run)) {
+      /* (whole over the road through it, but still off another one only beside it: a tunnel's approach out of its portal clipped
+         a through building's corner 4.6 m, NYC #358) */
+      const other = segs.filter((s) => !segDist(s, P).cross && s[4] + S - segDist(s, P).d > TOL); let Q = P;
+      if (other.length) { const R = untangle(tidy(pushOut(P, other, S))); if (R && R.length >= 3 && clear(other, R, S)) Q = R; }
+      return { P: Q, cut: Q !== P, drop: false, depth, through: true, pass: run.segs };
+    }
   }
   // a near-rectangular one (most houses): the rectangle trimmed, faces moved in off the road (through it: the smaller side goes)
   segs = near(I, fr ? corners(fr) : P, 3); // (from here on: the roads near what it may become, too)
