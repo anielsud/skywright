@@ -342,6 +342,9 @@ export class World {
     // from past the layout's reach, as a far road tile's, and driven only before its chunk arrives; 1.3 s of New York's load, #371)
     this.net.junctions = junctionShapes(this.net.roads, city, this.layout ? (J) => !this.layoutAround(J.x, J.z, 40) : null, this.layout ? (x, z) => !this.layoutAround(x, z, 120) : null); // (nodes left out of the plan with a wider margin: a cluster (~30 m) the shapes keep has all of its nodes)
   }
+  // everything left till after the start done now (World.later's jobs, today's road tiles in reach): tests that measure
+  // a settled World (restart.js memory, the crash's shaders), as the game is a few seconds into a flight
+  finishLater() { while (this.later?.length) this.later.shift()(); if (this.roadCam) this.roadGroup?.userData.update?.(this.roadCam, 1e9, 1e9); }
   // whether every layout chunk within m of (x, z) is baked (drawn by the layout: not a fallback, inside its extent)
   layoutAround(x, z, m) {
     let G = this.layBaked; if (!G) { let i0 = Infinity, j0 = Infinity, i1 = -Infinity, j1 = -Infinity; const ks = [...this.layout.index.keys()].map((k) => k.split(',').map(Number));
