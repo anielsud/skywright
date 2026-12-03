@@ -116,7 +116,7 @@ export class Hangar {
     const i = this.sel, parts = this.design.parts, grp = this.symGroup(i);
     fn(parts[i]);
     for (const { j, make } of grp) { const m = make(parts[i]); m.parent = parts[j].parent; m.color = parts[i].color; parts[j] = m; }
-    this.rebuild();
+    this.rebuild({ drag: !undo || this.holding, tap: undo });
   }
   // Fine placement. Move/rotate take absolute values so the inspector can drive them with sliders;
   // pass undo=false for follow-up steps of one slider drag or button hold.
@@ -184,7 +184,7 @@ export class Hangar {
     if (this.sel < 0) return;
     if (undo) this.pushUndo();
     for (const k of [this.sel, ...this.symGroup(this.sel).map((c) => c.j)]) this.scalePart(k, axis, v);
-    this.rebuild();
+    this.rebuild({ drag: !undo || this.holding, tap: undo });
   }
   scalePart(i, axis, v) {
     const parts = this.design.parts, p = parts[i];
@@ -289,14 +289,16 @@ export class Hangar {
   partIndexOf(obj) { let o = obj; while (o && o.userData.partIndex === undefined) o = o.parent; return o ? o.userData.partIndex : -1; }
 
   // ---------- rendering the design ----------
-  // Back-to-back rebuilds (a size/position slider being dragged) get a coarse skin blend and no small fittings; the full
-  // build follows a moment after the last one.
-  rebuild({ full = false } = {}) {
-    const now = performance.now(), quick = !full && now - (this.lastRebuild || -1e9) < 140; this.lastRebuild = now;
-    clearTimeout(this.fullT); if (quick) this.fullT = setTimeout(() => { this.lastRebuild = -1e9; this.rebuild({ full: true }); }, 200);
+  // Every step of a slider drag or a held Move / Turn / Size button (drag: the press too, main.js sets holding until the
+  // release) and back-to-back rebuilds get a coarse skin blend, no small fittings and no crew (no posture solve); the
+  // full build follows a moment after the last one. (Back-to-back is timed from the
+  // last rebuild's end: timed from its start, a full rebuild slower than 140 ms made every held step another full one.)
+  rebuild({ full = false, drag = false, tap = false } = {}) {
+    const now = performance.now(), quick = !full && (drag || now - (this.lastRebuild || -1e9) < 140);
+    clearTimeout(this.fullT); clearTimeout(this.cabinT); if (quick) { const later = () => { if (this.holding) { this.fullT = setTimeout(later, 100); return; } this.lastRebuild = -1e9; this.rebuild({ full: true }); }; this.fullT = setTimeout(later, 200); } // (not while a button is still held: its repeat starts 400 ms after the press)
     this.designGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); o.skeleton?.dispose(); o.userData.live?.dispose?.(); }); // (skeleton: the crew's bone texture; live: a cockpit panel's own screen texture, liveDisplays.js)
     this.designGroup.clear(); this.designGroup.position.y = 0; this.designGroup.updateMatrixWorld(true); // (built at the origin, like the flight's copy (aircraft.js): the same meshes to the last bit, so the flight reuses this copy's cabin light bake)
-    const t0 = performance.now(), objs = buildDesign(this.design, this.designGroup, { quick, near: !quick }).parts; this.rebuildMs = performance.now() - t0; this.rebuildQuick = quick;
+    const t0 = performance.now(), objs = buildDesign(this.design, this.designGroup, { quick, near: !quick, cabin: !tap }).parts; this.rebuildMs = performance.now() - t0; this.rebuildQuick = quick;
     // rest on the floor: lowest point at y=0 (gear touching); a vertical launcher stands on its tail on a launch stand
     this.stats = analyze(this.design);
     if (this.stand) { this.scene.remove(this.stand); this.stand.traverse((o) => o.geometry?.dispose()); this.stand = null; }
@@ -325,6 +327,16 @@ export class Hangar {
     }
     this.updateSelection();
     this.onChange();
+    this.lastRebuild = performance.now();
+    // a tap (one Move / Turn / Size step) leaves the cabin light bake (0.1-0.3 s) until the taps stop: a run of taps
+    // bakes once. It only lights the inside of cockpits and cabins; the flight bakes its own if it starts first.
+    if (tap && !quick) this.cabinT = setTimeout(() => {
+      if (!this.controls.enabled) return; // (a flight started)
+      const g = this.designGroup, y = g.position.y; g.position.y = 0; g.updateMatrixWorld(true); // (baked at the origin, as buildDesign does)
+      try { bakeCabinLight(objs, g); } catch (e) { console.warn('cabinLight', e); }
+      g.position.y = y; g.updateMatrixWorld(true);
+      this.shadowsDirty(); this.needsRender = true;
+    }, 300);
   }
   updateSelection() {
     this.needsRender = true;
@@ -457,7 +469,7 @@ export function placePart(id, p, n) {
 
 // Build a design's parts under `root` and join them up (planeDetail.js): what the hangar shows, also used for the
 // vehicle pictures in the Vehicles menu (thumbs.js). The caller disposes the geometries when done.
-export function buildDesign(design, root, { quick = false, near = true } = {}) {
+export function buildDesign(design, root, { quick = false, near = true, cabin = true } = {}) {
   const m = new THREE.Matrix4(), objs = [];
   design.parts.forEach((p, i) => {
     const d = PARTS[p.id]; if (!d) return;
@@ -467,7 +479,7 @@ export function buildDesign(design, root, { quick = false, near = true } = {}) {
     root.add(o);
   });
   const out = assemble(design, objs, root, { quick, near });
-  if (!quick && near) try { out.cabin = bakeCabinLight(objs, root); } catch (e) { console.warn('cabinLight', e); } // light into cockpits and cabins only through their glass (cabinLight.js; not while a slider is dragged)
+  if (!quick && near && cabin) try { out.cabin = bakeCabinLight(objs, root); } catch (e) { console.warn('cabinLight', e); } // light into cockpits and cabins only through their glass (cabinLight.js; not while a slider is dragged)
   return out;
 }
 
