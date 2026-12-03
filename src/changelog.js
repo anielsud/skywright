@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.280.0', items: [
+    "Behind the scenes: a memory test that sometimes failed for no reason now gives the same answer every time.",
+  ] },
   { v: '1.279.0', items: [
     "Every place now has its marina in the same spot whatever your graphics setting, and Bora Bora's marina is back on High and Ultra.",
   ] },
