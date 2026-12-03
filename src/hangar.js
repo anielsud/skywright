@@ -116,7 +116,7 @@ export class Hangar {
     const i = this.sel, parts = this.design.parts, grp = this.symGroup(i);
     fn(parts[i]);
     for (const { j, make } of grp) { const m = make(parts[i]); m.parent = parts[j].parent; m.color = parts[i].color; parts[j] = m; }
-    this.rebuild({ drag: !undo, tap: undo });
+    this.rebuild({ drag: !undo || this.holding, tap: undo });
   }
   // Fine placement. Move/rotate take absolute values so the inspector can drive them with sliders;
   // pass undo=false for follow-up steps of one slider drag or button hold.
@@ -184,7 +184,7 @@ export class Hangar {
     if (this.sel < 0) return;
     if (undo) this.pushUndo();
     for (const k of [this.sel, ...this.symGroup(this.sel).map((c) => c.j)]) this.scalePart(k, axis, v);
-    this.rebuild({ drag: !undo, tap: undo });
+    this.rebuild({ drag: !undo || this.holding, tap: undo });
   }
   scalePart(i, axis, v) {
     const parts = this.design.parts, p = parts[i];
@@ -289,12 +289,13 @@ export class Hangar {
   partIndexOf(obj) { let o = obj; while (o && o.userData.partIndex === undefined) o = o.parent; return o ? o.userData.partIndex : -1; }
 
   // ---------- rendering the design ----------
-  // The follow-up steps of a slider drag or a held Move / Turn button (drag) and back-to-back rebuilds get a coarse skin
-  // blend and no small fittings; the full build follows a moment after the last one. (Back-to-back is timed from the
+  // Every step of a slider drag or a held Move / Turn / Size button (drag: the press too, main.js sets holding until the
+  // release) and back-to-back rebuilds get a coarse skin blend, no small fittings and no crew (no posture solve); the
+  // full build follows a moment after the last one. (Back-to-back is timed from the
   // last rebuild's end: timed from its start, a full rebuild slower than 140 ms made every held step another full one.)
   rebuild({ full = false, drag = false, tap = false } = {}) {
     const now = performance.now(), quick = !full && (drag || now - (this.lastRebuild || -1e9) < 140);
-    clearTimeout(this.fullT); clearTimeout(this.cabinT); if (quick) this.fullT = setTimeout(() => { this.lastRebuild = -1e9; this.rebuild({ full: true }); }, 200);
+    clearTimeout(this.fullT); clearTimeout(this.cabinT); if (quick) { const later = () => { if (this.holding) { this.fullT = setTimeout(later, 100); return; } this.lastRebuild = -1e9; this.rebuild({ full: true }); }; this.fullT = setTimeout(later, 200); } // (not while a button is still held: its repeat starts 400 ms after the press)
     this.designGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); o.skeleton?.dispose(); o.userData.live?.dispose?.(); }); // (skeleton: the crew's bone texture; live: a cockpit panel's own screen texture, liveDisplays.js)
     this.designGroup.clear(); this.designGroup.position.y = 0; this.designGroup.updateMatrixWorld(true); // (built at the origin, like the flight's copy (aircraft.js): the same meshes to the last bit, so the flight reuses this copy's cabin light bake)
     const t0 = performance.now(), objs = buildDesign(this.design, this.designGroup, { quick, near: !quick, cabin: !tap }).parts; this.rebuildMs = performance.now() - t0; this.rebuildQuick = quick;

@@ -218,13 +218,13 @@ function wirePads(sp, sel) {
       const per = Math.min(k[0] === 'm' ? 10 : 6, 1 + (held / 0.06) ** 2 / 40) * ticks;
       // Move works in the display frame (Up is up on screen, along a standing rocket): the pad's axis is turned into the
       // design frame the part's position is stored in
-      if (first) { sizeDrag = true; audio.play(k[0] === 'm' ? 'move' : 'rotate'); const p = hangar.design.parts[hangar.sel]; v = 0; p0 = [...p.pos]; u = hangar.toDesign(new THREE.Vector3(axis === 0 ? 1 : 0, axis === 1 ? 1 : 0, axis === 2 ? 1 : 0)).toArray(); base = [...p.quat]; } else audio.tick(k[0] === 'm' ? 'slide' : 'ratchet');
+      if (first) { sizeDrag = true; hangar.holding = true; audio.play(k[0] === 'm' ? 'move' : 'rotate'); const p = hangar.design.parts[hangar.sel]; v = 0; p0 = [...p.pos]; u = hangar.toDesign(new THREE.Vector3(axis === 0 ? 1 : 0, axis === 1 ? 1 : 0, axis === 2 ? 1 : 0)).toArray(); base = [...p.quat]; } else audio.tick(k[0] === 'm' ? 'slide' : 'ratchet');
       if (k[0] === 'm') {
         v += dir * 0.01 * per; const t = Math.round(v * 100) / 100, pos = p0.map((x, n) => clamp(Math.abs(u[n]) < 1e-6 ? x : x + u[n] * t, -L, L));
         apply((un) => hangar.setPosVec(pos, un), first);
       }
       else { v += dir * per; const t = Math.round(v); apply((u) => hangar.rotateFrom(base, axis, t, u), first); }
-    }, () => { if (raf) { cancelAnimationFrame(raf); raf = 0; pending(false); } pending = null; sizeDrag = false; renderInspector(); });
+    }, () => { if (raf) { cancelAnimationFrame(raf); raf = 0; pending(false); } pending = null; sizeDrag = false; hangar.holding = false; renderInspector(); });
   });
   sp.querySelector('[data-reset]').addEventListener('click', () => { audio.play('rotate'); hangar.resetRotation(); });
 }
@@ -232,13 +232,13 @@ function wireCtls(sp, sel) {
   const rows = Object.fromEntries(ctlRows(sel).flatMap(([, r]) => r).map((c) => [c.k, c]));
   let raf = 0, pending = null;
   const show = (k, v) => { sp.querySelector(`[data-cv="${k}"]`).textContent = rows[k].fmt(v); };
-  const begin = () => {};
+  const begin = () => { hangar.holding = true; };
   const step = (k, v, first) => {
     if (first) { applyCtl(k, v, true); return; }
     pending = [k, v];
     if (!raf) raf = requestAnimationFrame(() => { raf = 0; applyCtl(...pending, false); }); // at most one rebuild per frame
   };
-  const end = (k, v) => { cancelAnimationFrame(raf); raf = 0; if (sizeDrag) { applyCtl(k, v, false); sizeDrag = false; renderInspector(); } };
+  const end = (k, v) => { cancelAnimationFrame(raf); raf = 0; if (sizeDrag) { applyCtl(k, v, false); sizeDrag = false; renderInspector(); } hangar.holding = false; };
   sp.querySelectorAll('[data-ctl]').forEach((r) => {
     const k = r.dataset.ctl;
     r.addEventListener('input', () => { audio.tick('slide', (r.value - r.min) / (r.max - r.min)); const first = !sizeDrag; if (first) begin(); sizeDrag = true; show(k, +r.value); step(k, +r.value, first); });
