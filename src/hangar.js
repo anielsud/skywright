@@ -11,6 +11,7 @@ import { Bag, bar } from './partDetail.js';
 import { bikeStand } from './bikeParts.js';
 import { boatTrailer } from './boatTrailer.js';
 import { bakeCabinLight } from './cabinLight.js';
+import { setRefit } from './crew.js';
 
 // the hour the flight settings will fly at: the hangar's daylight follows it
 const flightHour = () => { try { const t = JSON.parse(localStorage.getItem('skywright.flight'))?.time; return Number.isFinite(t) ? t : 10; } catch { return 10; } };
@@ -298,7 +299,8 @@ export class Hangar {
     clearTimeout(this.fullT); clearTimeout(this.cabinT); if (quick) { const later = () => { if (this.holding) { this.fullT = setTimeout(later, 100); return; } this.lastRebuild = -1e9; this.rebuild({ full: true }); }; this.fullT = setTimeout(later, 200); } // (not while a button is still held: its repeat starts 400 ms after the press)
     this.designGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); o.skeleton?.dispose(); o.userData.live?.dispose?.(); }); // (skeleton: the crew's bone texture; live: a cockpit panel's own screen texture, liveDisplays.js)
     this.designGroup.clear(); this.designGroup.position.y = 0; this.designGroup.updateMatrixWorld(true); // (built at the origin, like the flight's copy (aircraft.js): the same meshes to the last bit, so the flight reuses this copy's cabin light bake)
-    const t0 = performance.now(), objs = buildDesign(this.design, this.designGroup, { quick, near: !quick, cabin: !tap }).parts; this.rebuildMs = performance.now() - t0; this.rebuildQuick = quick;
+    setRefit(full || drag || tap); // (a crew's posture kept where it still fits: crew.js solvePosture; not when a design is loaded)
+    let objs; const t0 = performance.now(); try { objs = buildDesign(this.design, this.designGroup, { quick, near: !quick, cabin: !tap }).parts; } finally { setRefit(false); } this.rebuildMs = performance.now() - t0; this.rebuildQuick = quick;
     // rest on the floor: lowest point at y=0 (gear touching); a vertical launcher stands on its tail on a launch stand
     this.stats = analyze(this.design);
     if (this.stand) { this.scene.remove(this.stand); this.stand.traverse((o) => o.geometry?.dispose()); this.stand = null; }
