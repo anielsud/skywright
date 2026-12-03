@@ -94,10 +94,12 @@ export async function stuntsIn(w, locId = w.loc?.id) {
 // a search now differs, the layout's chunks round the start being in since); the visit's sites round-tripped through
 // JSON (as water.json is) and taken as the bake: the same sites, taken from the bake; and asked again: the visit's cache.
 export async function waterIn(w) {
-  const WS = await import('../../src/waterSites.js');
+  const WS = await import('../../src/waterSites.js'), { pinnedMarina } = await import('../../src/marina.js');
   const loc = w.loc, out = { id: loc.id, kinds: [] }, plain = (s) => (s == null ? null : JSON.parse(JSON.stringify(s)));
   const kinds = [];
-  if (loc.marina) kinds.push(['marina', plain(w.marina?.site ?? null)]);
+  const pin = loc.marina && pinnedMarina(loc.id);
+  if (pin) out.pinned = { used: plain(w.marina?.site ?? null), same: same(plain(w.marina?.site ?? null), pin) }; // (a pinned marina: marina.js, #381)
+  else if (loc.marina) kinds.push(['marina', plain(w.marina?.site ?? null)]);
   if (loc.waterPark && loc.waterPark.x == null) kinds.push(['park', plain(w.waterParks?.site ?? null)]);
   const strip = (s) => s && Object.fromEntries(Object.entries(s).filter(([k]) => !['ms', 'why', 'tested', 'spots'].includes(k))); // (timings and search tallies: not the site)
   const bake = plain(WS.solvedWater());
@@ -110,11 +112,12 @@ export async function waterIn(w) {
   return out;
 }
 export function waterChecks(r) {
-  if (!r.kinds.length) return [[`water sites: ${r.id}: none searched here`, true, '']];
-  return r.kinds.flatMap((k) => [
+  const pin = r.pinned ? [[`water sites: ${r.id}: the marina at its pinned site`, r.pinned.same, `site ${JSON.stringify(r.pinned.used)}`]] : [];
+  if (!r.kinds.length) return pin.length ? pin : [[`water sites: ${r.id}: none searched here`, true, '']];
+  return [...pin, ...r.kinds.flatMap((k) => [
     [`water sites: ${k.key}: in use == the visit's record (what the bake writes)`, k.recSame, `site ${JSON.stringify(k.used)}`],
     [`water sites: ${k.key}: from the bake (JSON round trip), then the visit's cache`, k.bakeSame && k.keptSame, `bake ${k.bakeSame}, kept ${k.keptSame}`],
-  ]);
+  ])];
 }
 // [[name, ok, detail]] for a job's T.checks: startbakes.py's verdicts on stuntsAt / stuntsIn
 export function stuntsChecks(r) {
