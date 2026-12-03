@@ -427,8 +427,8 @@ export function buildRoadMeshes(w, net) {
   // cell: made in slices by the first tile built, feetGen (the whole map at once was ~0.6 s of New York's first frame, #371))
   const FG = 20, fk = (gx, gz) => gx * 1e5 + gz; let footGrid = null;
   const putSeg = (r, i, a, b) => { for (let gx = Math.floor(Math.min(a.x, b.x) / FG); gx <= Math.floor(Math.max(a.x, b.x) / FG); gx++) for (let gz = Math.floor(Math.min(a.z, b.z) / FG); gz <= Math.floor(Math.max(a.z, b.z) / FG); gz++) { const k = fk(gx, gz); let c = footGrid.get(k); if (!c) footGrid.set(k, (c = [])); c.push(r, i); } };
-  const feetGen = function* () { if (footGrid) return; const G = new Map(); footGrid = G; let n = 0;
-    for (const r of net.roads) { for (let i = 0; i + 1 < r.pts.length; i++) { if (r.bridge?.[i] && r.bridge?.[i + 1]) continue; putSeg(r, i, r.pts[i], r.pts[i + 1]); } if (++n % 2000 === 0) { footGrid = null; yield; if (footGrid?.done) return; footGrid = G; } }
+  const feetGen = function* () { if (footGrid) return; const G = new Map(); footGrid = G; let n = 0, t0 = performance.now();
+    for (const r of net.roads) { for (let i = 0; i + 1 < r.pts.length; i++) { if (r.bridge?.[i] && r.bridge?.[i + 1]) continue; putSeg(r, i, r.pts[i], r.pts[i + 1]); } if (++n % 64 === 0 && performance.now() - t0 > 2) { footGrid = null; yield; if (footGrid?.done) return; footGrid = G; t0 = performance.now(); } } // (~2 ms a slice)
     for (const e of w.real?.osm?.rails || []) { const f = e[2]; if (e[1] || e[4] || !f) continue; for (let k = 0; k + 3 < f.length; k += 2) { const a = { x: f[k], z: f[k + 1], y: -Infinity }, b = { x: f[k + 2], z: f[k + 3], y: -Infinity }; putSeg({ width: 6, pts: [a, b] }, 0, a, b); } }
     footGrid = G; footGrid.done = true; };
   const feet = () => { if (!footGrid?.done) { footGrid = null; const g = feetGen(); while (!g.next().done); } return footGrid; };
@@ -730,6 +730,16 @@ export function buildRoadMeshes(w, net) {
       rwW.postMessage({ type: 'heights', id: job.id, pts: P, h }, [P.buffer, h.buffer]);
     }
   };
+  // the worker's ribbons (rwTile: each material's merged arrays) into pending
+  const addGeos = (geos) => { for (const [key, A] of geos) { const g = new THREE.BufferGeometry(); for (const [name, arr, sz] of A.attrs) g.setAttribute(name, new THREE.BufferAttribute(arr, sz)); g.setIndex(new THREE.BufferAttribute(A.index, 1)); add(MAT[key], g); } };
+  // every road's junctions (J), a slice at a time (junctionsGen), before the first tile wants them (all at once: New
+  // York's ~0.75 s at 4x throttle in one frame after the start)
+  const jGen = function* () {
+    if (J0) return;
+    if (!net.roads.some((r) => r.jn)) { J0 = findJunctions(net.roads, region, city); return; }
+    const g = junctionsGen(net.roads, region, city, net.junctions);
+    for (;;) { const r = g.next(); if (r.done) { J0 ??= r.value; return; } yield; }
+  };
   // building a tile, a road at a time (a generator: update resumes it within its budget; New York's 2.5 km tiles were
   // ~200 ms each, the 4 ms budget couldn't split them, #371). Its geometry lists are its own, swapped in while it runs.
   const tileGen = function* (t, cam, page = false) {
@@ -738,14 +748,15 @@ export function buildRoadMeshes(w, net) {
     const swapOut = () => { st.pending = pending; st.bridgeGeos = bridgeGeos; st.tubeGeos = tubeGeos; st.lightGeos = lightGeos; pending = null; };
     swapIn();
     const lamps = [], poles = [];
-    if (LAY && t.lay === undefined) { t.lay = { roads: t.roads.map((k) => roadBox(net.roads[k])), juncs: (t.juncs || []).map((B) => (boxIn(...B.bb) ? B.bb : null)), plazas: (t.plazas || []).map((A) => (boxIn(...A.bb) ? A.bb : null)) }; }
+    if (LAY && t.lay === undefined) { const rb = []; let q0 = performance.now(); for (const k of t.roads) { rb.push(roadBox(net.roads[k])); if (performance.now() - q0 > 2) { swapOut(); yield; swapIn(); q0 = performance.now(); } } /* (New York's 2.5 km tiles: ~120 ms at 4x throttle at once) */ const jb = [], pb = []; for (const [L, src] of [[jb, t.juncs || []], [pb, t.plazas || []]]) for (const B of src) { L.push(boxIn(...B.bb) ? B.bb : null); if (performance.now() - q0 > 2) { swapOut(); yield; swapIn(); q0 = performance.now(); } } t.lay = { roads: rb, juncs: jb, plazas: pb }; }
     const skip = [], keep = (kind, arr) => arr.filter((x, q) => { const b = t.lay?.[kind][q]; if (!covered(b, cam)) return true; skip.push([kind, x, b]); return false; });
     const ks = keep('roads', t.roads), js = keep('juncs', t.juncs || []), as = keep('plazas', t.plazas || []);
     t.skip = skip.length ? skip : null; // ([kind, road index / junction / plaza, its box] each)
     if (!footGrid?.done) { swapOut(); for (const g = feetGen(); !g.next().done;) yield; swapIn(); } // (the footprints, a slice a step)
+    if (!J0) { swapOut(); for (const g = jGen(); !g.next().done;) yield; swapIn(); } // (the roads' junctions, a slice a step)
     let geos = null;
     if (ks.length && !page && !STEP.on && rw()) { swapOut(); geos = yield* rwTile(ks); swapIn(); } // (a city's: in the road worker)
-    if (geos) for (const [key, A] of geos) { const g = new THREE.BufferGeometry(); for (const [name, arr, sz] of A.attrs) g.setAttribute(name, new THREE.BufferAttribute(arr, sz)); g.setIndex(new THREE.BufferAttribute(A.index, 1)); add(MAT[key], g); }
+    if (geos) addGeos(geos);
     else for (const k of ks) { roadMesh(net.roads[k], k); swapOut(); yield; swapIn(); }
     jBox = acc(); jPave = acc();
     for (const B of js) junctionMesh(B, (B.nd * 7.31) % 97);
@@ -755,30 +766,42 @@ export function buildRoadMeshes(w, net) {
     if (tubeGeos.length) { const m = new THREE.Mesh(mergeAll(tubeGeos), tubeMat); m.receiveShadow = true; group.add(m); t.meshes.push(m); }
     if (lightGeos.length) { const m = new THREE.Mesh(mergeAll(lightGeos), tubeLight); group.add(m); t.meshes.push(m); }
     lampMeshes(lamps, poles, t);
-    for (const [material, geos] of pending) {
+    for (const [material, geos] of [...pending]) { // (a material a step: a whole tile's at once was ~90 ms at 4x throttle)
       if (material === KERB) continue;
       const kerbs = material === sidewalk ? pending.get(KERB) || [] : [], split = kerbs.length ? geos.reduce((n, g) => n + g.index.count, 0) : 0;
       const m = new THREE.Mesh(mergeGeometries(kerbs.length ? geos.concat(kerbs) : geos), material); m.receiveShadow = true; group.add(m); t.meshes.push(m);
       if (split) (t.walks ??= []).push({ m, split });
+      swapOut(); yield; swapIn();
     }
     if (bridgeGeos.length) { const m = new THREE.Mesh(mergeAll(bridgeGeos), concrete); m.castShadow = m.receiveShadow = true; group.add(m); t.meshes.push(m); }
     t.built = true; pending = null; w.layout?.touch(); /* (a baked layout chunk under it already: not drawn there, layout/runtime.js cover) */
   };
   let cur = null; // (the tile being built: { t, gen })
   // the ground meshes a tile left to the layout (buildTile), now the layout doesn't cover them
-  const buildRest = (t, cam) => {
-    const go = t.skip.filter(([, , b]) => !covered(b, cam)); if (!go.length) return false;
+  // (t.skip: what the layout covers now, kept; go: what it no longer does, out)
+  const restGo = (t, cam) => {
+    const go = t.skip.filter(([, , b]) => !covered(b, cam)); if (!go.length) return null;
     t.skip = t.skip.filter(([, , b]) => covered(b, cam)); if (!t.skip.length) t.skip = null;
-    const of = (kind) => go.filter((e) => e[0] === kind).map((e) => e[1]); pending = new Map();
-    groundMeshes(t, of('roads'), of('juncs'), of('plazas'));
+    return go;
+  };
+  // a generator, as a tile is built (update: its ribbons in the road worker in a city, the rest a step at a time)
+  const restGen = function* (t, go) {
+    const of = (kind) => go.filter((e) => e[0] === kind).map((e) => e[1]), ks = of('roads'), mine = new Map();
+    let geos = null;
+    if (ks.length && !STEP.on && rw()) { pending = null; geos = yield* rwTile(ks); }
+    pending = mine;
+    if (geos) addGeos(geos);
+    else for (const k of ks) { roadMesh(net.roads[k], k); pending = null; yield; pending = mine; }
+    groundMeshes(t, [], of('juncs'), of('plazas'));
     for (const [material, geos] of pending) {
       if (material === KERB) continue;
       const kerbs = material === sidewalk ? pending.get(KERB) || [] : [], split = kerbs.length ? geos.reduce((n, g) => n + g.index.count, 0) : 0;
       const m = new THREE.Mesh(mergeGeometries(kerbs.length ? geos.concat(kerbs) : geos), material); m.receiveShadow = true; group.add(m); t.meshes.push(m);
       if (split) (t.walks ??= []).push({ m, split });
     }
-    pending = null; w.layout?.touch(); return true;
+    pending = null; w.layout?.touch();
   };
+
   // (the rail line, if any, now: it is one long object)
   if (net.rail && (pending = new Map())) { const rl = net.rail; strip(rl, [-2.3, 2.3], (i) => rl.pts[i].y + 0.05, () => true, mat('rail'), (c, d) => [c, d / 8]); for (const [material, geos] of pending) group.add(new THREE.Mesh(mergeGeometries(geos), material)); pending = null; }
   // every material keeps an empty stand-in, so its shader compiles at load even before any tile near it is built
@@ -796,10 +819,10 @@ export function buildRoadMeshes(w, net) {
         const wanted = (t) => STEP.on || (within > 0 && near(t, cam) <= within); // (within 0: none forced, the camera's own tile neither) // (a tile it must have now, or the test stepper's whole tiles: to the end)
         if (!cur) { const t = todo.shift(); if (!t || (over() && near(t, cam) > within)) break; cur = { t, gen: tileGen(t, cam, wanted(t)) }; }
         const force = wanted(cur.t);
-        for (;;) { const r = cur.gen.next(force ? 'page' : undefined); if (r.done || r.value === WAIT || (!force && over())) break; } // (waiting on the road worker: on next frame; wanted now: its roads on the page)
-        if (!cur.t.built) break; cur = null; n++;
+        let done = false; for (;;) { const r = cur.gen.next(force ? 'page' : undefined); if (r.done) { done = true; break; } if (r.value === WAIT || (!force && over())) break; } // (waiting on the road worker: on next frame; wanted now: its roads on the page)
+        if (!done) break; cur = null; n++;
       } }
-    if (!cur) for (const t of all) if (t.skip && !over() && buildRest(t, cam)) n++; // (the camera's left: what the layout covered there, meshed)
+    if (!cur) for (const t of all) { if (!t.skip || over()) continue; const go = restGo(t, cam); if (go) { cur = { t, gen: restGen(t, go) }; break; } } // (the camera's left: what the layout covered there, meshed: from the next frame, as a tile)
     for (const t of all) if (t.built) {
       const d = near(t, cam), v = !D || d < D; if (D) for (const m of t.meshes) m.visible = v;
       for (const k of t.walks || []) { k.m.geometry.setDrawRange(0, d < KERB_D ? Infinity : k.split); k.m.visible = v && d < WALK_D; } // (the kerbs' faces: near only)
@@ -1010,13 +1033,16 @@ export { RJ_Q, junctionPoints } from './roadBuild.js';
 // way: not the major road there, by class then width; a city: every approach), walk (a crossing), side (the mouth's
 // side on a road passing through: +1 / -1, 0 both / none) }. Where the junction has a box (junctions.js, shapes:
 // net.junctions) also rA / rB (each arm's clearance: its mouth - 0.6 m, where the crossing starts) and box.
-export function junctionsFromNodes(roads, region, city, shapes = []) {
-  const boxes = new Map(shapes.flatMap((B) => B.nds.map((nd) => [nd, B]))); // (a cluster's box: at each of its nodes)
-  const at = new Map(), S = roads.map((rd) => { const P = rd.pts, o = new Float64Array(P.length); for (let i = 1; i < P.length; i++) o[i] = o[i - 1] + Math.hypot(P[i].x - P[i - 1].x, P[i].z - P[i - 1].z); return o; });
-  roads.forEach((rd, k) => { if (rd.minor) return; for (const [j, nd] of rd.jn || []) { let L = at.get(nd); if (!L) at.set(nd, (L = [])); L.push({ k, j, end: j === 0 || j === rd.pts.length - 1 }); } }); // (rd.minor: joins a street as a driveway does, no junction: junctions.js)
+export function* junctionsGen(roads, region, city, shapes = []) { // (junctionsFromNodes a slice at a time: New York's ~0.75 s at 4x throttle in one frame, the first tile after the start)
+  let n = 0, t0 = performance.now(); const tick = (k) => { if (++n % Math.max(1, k >> 5)) return false; const now = performance.now(); if (now - t0 < 2) return false; t0 = now; return true; }; // (a slice: ~2 ms, the clock looked at every k/32 items)
+  const boxes = new Map(); for (const B of shapes) { for (const nd of B.nds) boxes.set(nd, B); if (tick(2000)) yield; } // (a cluster's box: at each of its nodes)
+  const at = new Map(), S = [];
+  for (const rd of roads) { const P = rd.pts, o = new Float64Array(P.length); for (let i = 1; i < P.length; i++) o[i] = o[i - 1] + Math.hypot(P[i].x - P[i - 1].x, P[i].z - P[i - 1].z); S.push(o); if (tick(4000)) yield; }
+  for (let k = 0; k < roads.length; k++) { const rd = roads[k]; if (!rd.minor) for (const [j, nd] of rd.jn || []) { let L = at.get(nd); if (!L) at.set(nd, (L = [])); L.push({ k, j, end: j === 0 || j === rd.pts.length - 1 }); } if (tick(4000)) yield; } // (rd.minor: joins a street as a driveway does, no junction: junctions.js)
   const out = roads.map(() => []), town = (rd) => rd.kind === 'street' && !rd.lane;
   const score = (rd) => (rd.cls ?? 2) * 100 - rd.width;
   for (const [nd, L] of at) {
+    if (tick(300)) yield;
     const legs = L.reduce((a, q) => a + (q.end ? 1 : 2), 0); if (legs < 3) continue;
     const best = Math.min(...L.map((q) => score(roads[q.k])));
     for (const q of L) {
@@ -1035,8 +1061,10 @@ export function junctionsFromNodes(roads, region, city, shapes = []) {
   }
   // a way off the street network where it meets a street (rd.minor: no junction, junctions.js): its ribbon stops at the
   // street's edge (a box's flag: the street's tarmac, its junction box, its pavement are drawn over the mouth, not it too)
-  const carHW = new Map(); for (const [nd, L] of at) carHW.set(nd, Math.max(...L.map((q) => roads[q.k].width / 2)));
-  roads.forEach((rd, k) => { if (!rd.minor) return; for (const [j, nd] of rd.jn || []) { const hw = carHW.get(nd); if (hw == null) continue; const r = hw + (boxes.has(nd) ? 3 : 1); out[k].push({ s: S[k][j], r, stop: false, walk: false, side: 0, rA: r, rB: r, box: true }); } });
-  for (const L of out) { L.sort((p, q) => p.s - q.s); for (let i = L.length - 1; i > 0; i--) if (L[i].s - L[i - 1].s < 3) { const a = L[i - 1], b = L[i]; a.r = Math.max(a.r, b.r); a.stop ||= b.stop; a.walk ||= b.walk; if (a.side !== b.side) a.side = 0; L.splice(i, 1); } }
+  const carHW = new Map(); for (const [nd, L] of at) { carHW.set(nd, Math.max(...L.map((q) => roads[q.k].width / 2))); if (tick(4000)) yield; }
+  for (let k = 0; k < roads.length; k++) { const rd = roads[k]; if (tick(4000)) yield; if (!rd.minor) continue; for (const [j, nd] of rd.jn || []) { const hw = carHW.get(nd); if (hw == null) continue; const r = hw + (boxes.has(nd) ? 3 : 1); out[k].push({ s: S[k][j], r, stop: false, walk: false, side: 0, rA: r, rB: r, box: true }); } }
+  for (const L of out) { if (tick(4000)) yield; L.sort((p, q) => p.s - q.s); for (let i = L.length - 1; i > 0; i--) if (L[i].s - L[i - 1].s < 3) { const a = L[i - 1], b = L[i]; a.r = Math.max(a.r, b.r); a.stop ||= b.stop; a.walk ||= b.walk; if (a.side !== b.side) a.side = 0; L.splice(i, 1); } }
   return out;
 }
+// (all at once: junctionsGen to its end)
+export function junctionsFromNodes(roads, region, city, shapes = []) { const g = junctionsGen(roads, region, city, shapes); for (;;) { const r = g.next(); if (r.done) return r.value; } }
