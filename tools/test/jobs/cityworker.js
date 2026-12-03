@@ -14,7 +14,9 @@ import { facadeTable } from '../../../src/facades.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // streaming's own job in the worker (if any) done first, as the city's update would (one job in the worker at a time)
-async function drain(city) { while (city.cwBusy && city.cwW) { const b = city.cwBusy; if (city.lowJob(b)) { const i = city.queue.indexOf(b); if (i >= 0) city.queue.splice(i, 1); } else await sleep(20); } }
+// (and a tall group's or a far batch's: the game's update finishes them; one in flight when the check sends its tile would run
+// between the tile's two steps, registering facade programs in the worker between them, #395)
+async function drain(city) { while ((city.cwBusy || city.tallJob || city.farBusy) && city.cwW) { const b = city.cwBusy; if (b && city.lowJob(b)) { const i = city.queue.indexOf(b); if (i >= 0) city.queue.splice(i, 1); } else await sleep(20); } }
 const text = (s) => new TextEncoder().encode(s);
 
 // a built tile, part by part (strings: the first that differs is the detail)
