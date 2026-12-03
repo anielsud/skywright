@@ -91,7 +91,7 @@ export async function run(T) {
     // (the early knock-down's runs read back as each job is done, before the frame uploads them)
     const fin = city.farFinish; let seen = null; if (pre) city.farFinish = function (j) { fin.call(this, j); const r = pre.all.flatMap((x) => x.rng.map(([h]) => h)); if (r.length) seen = flags(pre.all); };
     const F0 = { ...city.farStats }; let n = 0;
-    await T.untilFrames(() => (n++, city.farQ && !city.farQ.length), { max: 5000, what: 'every far copy made' });
+    await T.untilFrames(() => (n++, city.farQ && !city.farQ.length && !city.farBusy && !city.farDone?.length), { max: 5000, what: 'every far copy made' });
     const FS = city.farStats, st = FS.steps - F0.steps;
     T.log(`FARSTREAM ${n} frames from here till all made (${F0.built} buildings made before: during the start); ${st} frames with far work, ${FS.built - F0.built} buildings, ${((FS.built - F0.built) / Math.max(1, st)).toFixed(0)} a frame; ${(FS.ms - F0.ms).toFixed(0)} ms in all, at most ${FS.maxMs.toFixed(1)} ms in a frame (this Mac: info) | ${FS.over} buildings copied as they are (room)`);
     if (pre) { city.farFinish = fin; pre.seen = seen; T.log(`early knock-down's runs once made: ${JSON.stringify(seen)}`); }

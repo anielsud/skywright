@@ -19,6 +19,8 @@ export const REACH = 24, FRONT = 40, CONE = 0; // (m) a wall facing a street wit
 // max of them (the biggest on screen first) and about `corners` pixel corners' worth of rays a frame; low buildings
 // occlude from lowA m2 of footprint (tall ones whatever their size)
 export const OCC = { on: true, h: 150, r: 1000, max: 64, corners: 40000, lowA: 300 };
+export const LEVELS = [150, 70, 35, 0]; // tall meshes, sorted by height: a far mesh draws only buildings >= LEVELS[k] m (realCity.js)
+export const FAR_TOL = 1.2, FAR_TOL_G = 2.4, SECT = 16; // (the far copies' footprints simplified to FAR_TOL m, a group mesh's to FAR_TOL_G; SECT compass sectors: realCity.js FAR)
 export const FAR_NP = 24; // (farRec: numbers kept per building)
 // roof furniture per tier: tank sides, rooftop units, hatches; both faces of a tank's stand (seen through it)
 // (Low: no platform beams under a tank, no stair bulkheads on the walk-ups, which have no elevator)
@@ -330,6 +332,82 @@ export function farPut(a, src, base, n) {
 }
 // a 32-bit hash over ints (tools/test/jobs/bld-hash.js: the far copies made the same every run)
 export const farMix = (h, A, n) => { for (let i = 0; i < n; i++) { h = Math.imul(h ^ (A[i] | 0), 0x5bd1e995); h ^= h >>> 15; } return h >>> 0; };
+// A building's far copy (record r of the group's pack pk; I: the group's whole index), its triangles listed in L, three a triangle
+// (I's: the group's own vertices; -1 - v: vertex v of F's, the job's writer, the same centre), its sector in S
+// (the way it faces, for farCell; -1: not upright): the walls round its footprint simplified (farRing: tol; a point
+// where the street walls start or stop kept, so each wall keeps its facade program; tol < 0: none), a wall left as
+// it was the near one (its bays, windows and lit windows the same), a wall that spans several written anew as
+// building() writes one; its flat roof over the simplified footprint (the near one if nothing was dropped); a
+// passage's walls as they are (the passage itself left out: from far away it's under the building); the rest
+// (crowns, pitched roofs, spires, masts) the near triangles.
+export function farBuilding(pk, I, r, tol, F, L, S) {
+  const A = pk.prm, o = r * FAR_NP, cx = F.cx, cz = F.cz, fl = A[o + 2], cut = fl & 1, F2 = fl & 4, end = fl & 8;
+  const front = A[o + 3], rear = A[o + 4], col = A[o + 5], bay = A[o + 6], cell = A[o + 7], flo = A[o + 8], yBase = A[o + 12], wTop = A[o + 13], yfV = A[o + 14], flV = A[o + 15], yFloor = A[o + 16];
+  const sw = (2 * Math.PI) / SECT, sec = (px, pz, rx, rz) => { const nx = pz - rz, nz = rx - px; return nx || nz ? Math.min(SECT - 1, Math.floor(((Math.atan2(nz, nx) + 2 * Math.PI) % (2 * Math.PI)) / sw)) : -1; }; // (an upright wall p -> r: the way its winding faces)
+  const near = (i0, i1, sc) => { for (let j = i0; j < i1; j += 3) { L.push(I[j], I[j + 1], I[j + 2]); S.push(sc); } };
+  const own = (sc) => { const X = F.idx; for (let j = 0; j < F.ni; j += 3) { L.push(-1 - X[j], -1 - X[j + 1], -1 - X[j + 2]); S.push(sc); } F.ni = 0; };
+  F.seed = A[o + 11]; F.yg = yFloor;
+  let same = true, Ps = null; const Hs = [];
+  for (let h = 0; h < A[o + 23]; h++) {
+    const rg = (A[o + 22] + h) * 3, np = pk.rings[rg], po = pk.rings[rg + 1], eo = pk.rings[rg + 2], E = pk.edges, Pt = pk.pts, inner = h > 0;
+    const Q = []; for (let k = 0; k < np; k++) Q.push([cx + Pt[(po + k) * 2] / PQ, cz + Pt[(po + k) * 2 + 1] / PQ]);
+    const fr = !inner && fl & 16 ? (k) => pk.str[po + k] : null;
+    const K = cut || tol < 0 ? null : farRing(Q, tol, fr ? (i) => fr((i + np - 1) % np) !== fr(i) : null), m = K ? K.length : np;
+    if (K) same = false;
+    F.color(col); F.top = A[o + 18];
+    for (let q = 0; q < m; q++) {
+      const ka = K ? K[q] : q, kb = K ? K[(q + 1) % m] : (q + 1) % np, [pi, ri] = inner ? [ka, kb] : [kb, ka]; // (outer walls b -> a: outside on the front)
+      const sc = sec(Pt[(po + pi) * 2], Pt[(po + pi) * 2 + 1], Pt[(po + ri) * 2], Pt[(po + ri) * 2 + 1]);
+      if (kb === (ka + 1) % np) { near(E[eo + ka], E[eo + ka + 1], sc); continue; } // (as it was)
+      const p = Q[pi], rr = Q[ri], fw = !!fr && !!fr(ka), nb = Math.max(1, Math.round(Math.hypot(rr[0] - p[0], rr[1] - p[1]) / bay));
+      if (F2) F.wall(p[0], p[1], rr[0], rr[1], yBase, wTop, yfV, fw ? front : rear, bay, flV, fw && !end ? -Math.floor(nb / 2) : 0);
+      else F.wall(p[0], p[1], rr[0], rr[1], yBase, wTop, yFloor, cell, bay, flo, 0);
+      own(sc);
+    }
+    F.top = 0;
+    const Qs = K ? K.map((i) => Q[i]) : Q; if (inner) Hs.push(Qs); else Ps = Qs;
+  }
+  if (fl & 2) {
+    if (same) near(A[o + 19], A[o + 20], -1);
+    else { F.color(A[o + 9]); F.roof(Ps, Hs, A[o + 17], A[o + 10]); own(-1); }
+  }
+  near(A[o + 20], A[o + 21], -1);
+}
+// One far job's copies, a building at a time while more() (the page: a step's budget; the city worker: all of it), as
+// the page and the city worker both make them (cityWorker.js: the same bytes). j: { recs (the pack's records), ci (its
+// cell; < 0: the group mesh's coarser copies), cx, cz (the group's centre), k (the next record) }; used, room: the
+// group's room for the copies' own vertices (as it was when the job began: a job's copies go in once it's done).
+// Out in j: F (the writer of their own vertices), L, S (farBuilding), runs (record, first vertex, count: destruction.js),
+// lv (the group mesh's levels). Returns how many buildings were copied as they are (no room left).
+export function farRun(pk, I, used, room, j, more) {
+  const grp = j.ci < 0; let over = 0;
+  while (j.k < j.recs.length && more()) {
+    if (!j.F) { j.F = new MeshW(j.cx, j.cz, 1024); j.L = []; j.S = []; j.runs = []; j.lv = []; j.li = 0; } // (begun: farPlan keeps it first)
+    const F = j.F, r = j.recs[j.k++], n0 = F.n, l0 = j.L.length, s0 = j.S.length;
+    if (grp) while (j.li < LEVELS.length - 1 && pk.prm[r * FAR_NP] < LEVELS[j.li]) { j.lv.push(j.L.length); j.li++; }
+    farBuilding(pk, I, r, grp ? FAR_TOL_G : FAR_TOL, F, j.L, j.S);
+    if (used + F.n > room) { F.n = n0; F.ni = 0; j.L.length = l0; j.S.length = s0; farBuilding(pk, I, r, -1, F, j.L, j.S); over++; } // (no room left: as it is)
+    if (F.n > n0) j.runs.push(r, n0, F.n - n0);
+  }
+  return over;
+}
+// A job's copies done, as their mesh takes them (the page's farFinish, or the city worker: the same bytes; b0: where
+// their own vertices start in the group's): their triangles over the group's vertices (J), the hash of what was made
+// (bld-hash: farStats.hash), and for a cell its triangles sorted into SECT compass sectors by the way they face, the
+// rest (roofs) after them, then the sectors again: [S0 .. S15, rest, S0 .. S13] (K; off: where each starts, oE: the
+// end of the first run: realCity.js farCell, farRange); for the group mesh its levels (lv)
+export function farOut(j, I, b0) {
+  const L = j.L, S = j.S, F = j.F, nL = L.length, J = new (I.constructor)(nL);
+  for (let k = 0; k < nL; k++) { const v = L[k]; J[k] = v >= 0 ? v : b0 - 1 - v; }
+  const o = { nL, b0, h: farMix(farMix(farMix(0x9747b28c, L, nL), F.pos, F.n * 3), F.atl, F.n * 4) };
+  if (j.ci < 0) { const lv = j.lv.slice(); while (lv.length < LEVELS.length - 1) lv.push(nL); o.J = J; o.lv = lv; return o; }
+  const cnt = new Int32Array(SECT + 1); for (const v of S) cnt[v < 0 ? SECT : v]++;
+  const off = new Int32Array(SECT + 2); for (let q = 0; q <= SECT; q++) off[q + 1] = off[q] + cnt[q] * 3;
+  const oE = off[SECT + 1], K = new (J.constructor)(oE + off[SECT - 2]), at = off.slice(0, SECT + 1);
+  for (let t = 0; t < S.length; t++) { const q = S[t] < 0 ? SECT : S[t], w = at[q]; K[w] = J[t * 3]; K[w + 1] = J[t * 3 + 1]; K[w + 2] = J[t * 3 + 2]; at[q] += 3; }
+  K.copyWithin(oE, 0, off[SECT - 2]);
+  o.K = K; o.off = off; o.oE = oE; return o;
+}
 export const inside = (P, x, z) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 export const area2 = (P) => { let a = 0; for (let k = 0; k < P.length; k++) { const p = P[k], c = P[(k + 1) % P.length]; a += p[0] * c[1] - c[0] * p[1]; } return a / 2; };
 // oriented bounding box: the edge direction giving the smallest rectangle

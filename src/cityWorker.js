@@ -7,9 +7,14 @@
 //  'build' in: those corners' heights (the layout's, and the World's under a passage). Builds the tile and out: each
 //          cell's writer's arrays, the roof furniture's, the occluders, the collision boxes (as made, in order: the
 //          page makes them again, CityScenery.lowArrive), what the stats counted, the facade programs it made.
+// And the tall buildings' far copies (CityScenery.farSend), with the code that makes them on the page (cityBuild.js farRun):
+//  'far'   in: a batch of jobs (each one's records, its cell), their groups' room (as it will be once the page has
+//          finished what it has back), the facade programs made since; a group's pack and index the first time (kept
+//          till its last job: drop). Out, each job's: its own vertices, its triangles over the group's vertices (a cell's
+//          sorted by sector: cityBuild.js farOut), its runs, for the page to finish (CityScenery.farFinish).
 // The records are kept in one buffer the size of city.bin's, filled tile by tile (the pages a tile's records are in:
 // what's never sent is never written, so never takes memory).
-import { CityBuilder, readRec, area2 } from './cityBuild.js';
+import { CityBuilder, readRec, area2, farRun, farOut } from './cityBuild.js';
 import { indexSegs } from './setback.js';
 import { facadeSync, facadeTable } from './facades.js';
 
@@ -98,11 +103,28 @@ function build(m) {
   return [{ id: m.id, cells, fw, occ: st.occ || [], ops, stats, fac, fac0: C.fac0 }, tr];
 }
 
+// ---- 'far': a batch of far jobs, all of it (each group's room filling as the page's will: a job's copies after the last's)
+const groups = new Map(); // (the tall groups' packs and indices, by the page's id for them)
+function far(m) {
+  facadeSync(m.fac);
+  for (const g of m.groups) { if (g.data) groups.set(g.gid, g.data); const G = groups.get(g.gid); if (!G) throw new Error('city worker: far group ' + g.gid + ' not sent'); Object.assign(G, { used: g.used, room: g.room, base: g.base }); }
+  const outs = [], tr = [];
+  for (const job of m.jobs) {
+    const G = groups.get(job.gid), j = { ...job, k: 0 }, over = farRun(G, G.I, G.used, G.room, j, () => true), M = j.F, n = M.n;
+    const o = farOut(j, G.I, G.base + G.used); G.used += n;
+    o.F = { n, pos: M.pos.slice(0, n * 3), nor: M.nor.slice(0, n * 3), uv: M.uv.slice(0, n * 2), col: M.col.slice(0, n * 3), atl: M.atl.slice(0, n * 4) }; o.runs = j.runs; o.over = over;
+    tr.push(o.F.pos.buffer, o.F.nor.buffer, o.F.uv.buffer, o.F.col.buffer, o.F.atl.buffer, ...(o.K ? [o.K.buffer, o.off.buffer] : [o.J.buffer]));
+    outs.push(o);
+  }
+  for (const g of m.groups) if (g.drop) groups.delete(g.gid);
+  return [{ id: m.id, far: true, outs }, tr];
+}
+
 self.onmessage = (e) => {
   const m = e.data;
   try {
     if (m.type === 'init') { C = new WorkerCity(m); facadeSync(m.fac); return; }
-    const [out, tr] = m.type === 'foot' ? foot(m) : build(m);
+    const [out, tr] = m.type === 'far' ? far(m) : m.type === 'foot' ? foot(m) : build(m);
     self.postMessage(out, tr);
-  } catch (err) { self.postMessage({ id: m.id, err: String(err?.stack || err) }); }
+  } catch (err) { self.postMessage({ id: m.id, far: m.type === 'far', err: String(err?.stack || err) }); }
 };

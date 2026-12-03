@@ -3,8 +3,14 @@
 // cell's mesh (its arrays as written, before the GPU upload empties them), the roof furniture's instances, the
 // occluders, the collision boxes (their numbers, parts, flags, look, and which mesh's vertices they damage). Also: the
 // worker is still there at the end (a throw in it puts the tiles back on the page for good, with only a warning).
+// And the tall buildings' far copies (realCity.js farSend, cityWorker.js 'far'): a group's jobs made on the page
+// (cityBuild.js farRun) and in a city worker of the check's own (the game's has its streaming to do), compared: each
+// job's own vertices, triangles, sectors, runs and levels (farCheck).
 // Real time (the worker's replies): a second or two.
 import { hashArrays } from './bld-hash.js';
+import { CityScenery } from '../../../src/realCity.js';
+import { farRun, farOut, FAR_NP, LEVELS } from '../../../src/cityBuild.js';
+import { facadeTable } from '../../../src/facades.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // streaming's own job in the worker (if any) done first, as the city's update would (one job in the worker at a time)
@@ -41,6 +47,10 @@ export async function cityWorkerCheck(T, n = 3) {
   try {
     for (const t of tiles) {
       const key = t.i + ',' + t.j, t0 = performance.now(), was = !!t.low;
+      // (its ground in first, as streaming waits for it (CityScenery.update): built before, the page's corners would
+      // read NaN off the layout and the worker's, a moment later, its heights)
+      const LY = T.F.world.layout, T2 = city.city.hdr.tile / 2 + 40, [cx, cz] = city.tileCentre(t.i, t.j);
+      if (LY) await T.until(() => LY.readyIn(cx - T2, cz - T2, cx + T2, cz + T2), { what: `tile ${key}'s layout ground in` });
       await drain(city);
       city.dropLow(t); while (!city.buildLowStep(t, 1e9)); got.set(t, { p: tileParts(city, t) });
       city.dropLow(t);
@@ -54,4 +64,40 @@ export async function cityWorkerCheck(T, n = 3) {
   } finally { delete city.lowFinish; }
   T.check('the worker still there', !!city.cwW, city.cwW ? '' : 'it failed: its tiles are built on the page');
   return out.join('; ');
+}
+
+// A tall group's far pack kept for farCheck (the first group whose copies were all made before the check: its pack and
+// index, dropped by farFree, kept here). Install before the city is built.
+let kept = null;
+export function farKeep() {
+  const free = CityScenery.prototype.farFree;
+  CityScenery.prototype.farFree = function (g) { const f = g.far; if (!kept && f.pk && f.jobs === 0 && f.used) kept = { pk: f.pk, I: f.I, cells: f.cells, cx: f.M.cx, cz: f.M.cz, room: f.room, base: g.nearN }; free.call(this, g); };
+}
+const farHash = (o) => hashArrays([o.F.pos.subarray(0, o.F.n * 3), o.F.nor.subarray(0, o.F.n * 3), o.F.uv.subarray(0, o.F.n * 2), o.F.col.subarray(0, o.F.n * 3), o.F.atl.subarray(0, o.F.n * 4), Int32Array.from(o.runs), Int32Array.of(o.over, o.nL, o.b0, o.h, o.oE ?? -1), o.K || o.J, o.off || Int32Array.from(o.lv)]);
+// a group's far jobs (as farPlan makes them: its cells', then the group mesh's; at most n), each made on the page and in a
+// city worker of the check's own, in order (the room filling as the page's does), compared
+export async function farCheck(T, n = 8) {
+  const city = T.F.world.towns?.city; if (!city) return;
+  const live = city.tallGroups.find((g) => g.far?.pk), f = live ? { pk: live.far.pk, I: live.far.I, cells: live.far.cells, cx: live.far.M.cx, cz: live.far.M.cz, room: live.far.room, base: live.nearN } : kept;
+  if (!T.check('a tall group\'s far pack to compare', !!f, f ? '' : 'none left (farKeep not installed?)')) return;
+  const pk = f.pk, per = f.cells.map(() => []), jobs = [];
+  for (let r = 0; r < pk.n; r++) per[pk.prm[r * FAR_NP + 1]].push(r);
+  per.forEach((recs, ci) => { if (recs.length && f.cells[ci]) jobs.push({ ci, recs }); });
+  const grp = []; for (let r = 0; r < pk.n && pk.prm[r * FAR_NP] >= LEVELS[LEVELS.length - 2]; r++) grp.push(r);
+  const js = jobs.slice(0, n - 1); if (grp.length) js.push({ ci: -1, recs: grp });
+  const w = new Worker(new URL('../../../src/cityWorker.js', import.meta.url), { type: 'module' });
+  const r = await new Promise((res) => { w.onmessage = (e) => res(e.data); w.postMessage({ type: 'far', id: 1, fac: facadeTable(), groups: [{ gid: 1, data: { prm: pk.prm, rings: pk.rings, pts: pk.pts, str: pk.str, edges: pk.edges, n: pk.n, I: f.I }, used: 0, room: f.room, base: f.base, drop: true }], jobs: js.map((j) => ({ gid: 1, ...j, cx: f.cx, cz: f.cz })) }); });
+  w.terminate();
+  if (r.err) { T.check('the far worker ran', false, r.err); return; }
+  const out = []; let used = 0, bad = 0, over = 0;
+  for (let k = 0; k < js.length; k++) {
+    const p = { ...js[k], cx: f.cx, cz: f.cz, k: 0 }, ov = farRun(pk, f.I, used, f.room, p, () => true), o = farOut(p, f.I, f.base + used);
+    Object.assign(o, { F: p.F, runs: p.runs, over: ov });
+    const a = farHash(o), b = r.outs[k] ? farHash(r.outs[k]) : 'none';
+    if (a !== b) bad++;
+    out.push(`${js[k].ci < 0 ? 'group' : 'cell ' + js[k].ci} ${js[k].recs.length} bld ${a === b ? a : a + '/' + b}`);
+    used += p.F.n; over += ov;
+  }
+  T.check(`far copies: the worker's == the page's (${js.length} jobs of ${live ? 'a group still to make' : 'a made group'})`, js.length > 0 && !bad, bad ? `${bad} differ: ${out.join('; ')}` : '');
+  return `${js.length} far jobs, ${over} copied as they are; ${out.join('; ')}`;
 }
