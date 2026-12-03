@@ -7,7 +7,7 @@
   assets/boot/views.json     every stock vehicle's cockpit views: which cabin linings cover the windows (src/stations.js)
                              ({ stamp: VIEWS, list: [[soup fingerprint, lining places]] })
   assets/boot/water.json     every place's water park and marina sites at every tier, layout on (src/waterSites.js)
-                             ({ key: COMMIT, sites: { 'kind|locId|tier|1': site } }): a flight built per place and tier
+                             ({ key: COMMIT, sites: { 'kind|locId|tier|1': site } }): the World built per place and tier
 
 Run by .github/workflows/deploy.yml after it stamps src/version.js (COMMIT, SOLVER, VIEWS): the game only uses the
 pictures and stunt sites for that same COMMIT, the postures for that same SOLVER and the views for that same VIEWS,
@@ -78,7 +78,7 @@ async def run(url, ws_url):
 
 TIERS = ['low', 'medium', 'high', 'ultra']
 async def bake_water(cdp, url):
-    """The water park's and marina's sites (src/waterSites.js): a flight built at every place with either, at every tier,
+    """The water park's and marina's sites (src/waterSites.js): the World built at every place with either, at every tier,
     the layout on (as players have it); the sites its searches found, as the game keeps them. Checked: read back from
     water.json, the same."""
     t0 = time.time()
@@ -86,13 +86,15 @@ async def bake_water(cdp, url):
     await cdp.wait_for("window.__sky && window.__sky.hangar && !document.getElementById('splash')", 120, 'the hangar (layout on)')
     await cdp.js("import('./src/waterSites.js').then((m) => { m.forgetWater(); return 1; })")  # (search, whatever water.json holds)
     locs = await cdp.js("import('./src/world.js').then((m) => Object.values(m.LOCATIONS).filter((l) => l.marina || (l.waterPark && l.waterPark.x == null)).map((l) => l.id))")
-    for loc in locs:
-        for q in TIERS:
-            await cdp.js(f"""(() => {{ const S = __sky; if (S.F) S.endFlight(); S.settings.quality = {json.dumps(q)}; S.applyQuality();
-              Object.assign(S.flightCfg, {{ location: {json.dumps(loc)}, mode: 'free', start: 'runway', online: false, time: 11, weather: 'clear' }});
-              S.hangar.load(S.presets.find((d) => d.name === 'Kestrel')); S.startFlight(); return 1; }})()""")
-            await cdp.wait_for(f"__sky.F && __sky.F.world && __sky.F.world.loc.id === {json.dumps(loc)} && __sky.lastStart && __sky.lastStart.location === {json.dumps(loc)} && __sky.lastStart.quality_tier === {json.dumps(q)}", 300, f'a flight at {loc} ({q})')
-    await cdp.js('__sky.F && __sky.endFlight()')
+    # each place's World built as a runway start builds it (main.js buildFlight's options), no flight: the sites are found
+    # while it's built, which is synchronous (no layout chunk arrives meanwhile), so nothing drawn is needed (a flight
+    # each took ~23 s on CI's software renderer, 376 s for the 16)
+    n = await cdp.js(f"""(async () => {{ const S = window.__sky, THREE = S.THREE, {{ World, LOCATIONS }} = await import('./src/world.js'), {{ loadReal }} = await import('./src/realworld.js'); let n = 0;
+      for (const id of {json.dumps(locs)}) for (const q of {json.dumps(TIERS)}) {{
+        await loadReal(LOCATIONS[id], q);
+        const w = new World(S.renderer, new THREE.Scene(), {{ location: id, quality: q, time: 11, weather: 'clear', layoutAt: [0, 0], heli: false }}); w.dispose(); n++;
+      }}
+      return n; }})()""", timeout=1800)
     W = {'key': await cdp.js("import('./src/version.js').then((m) => m.COMMIT)"), 'sites': await cdp.js("import('./src/waterSites.js').then((m) => m.solvedWater())")}
     with open(os.path.join(OUT, 'water.json'), 'w') as f: json.dump(W, f, separators=(',', ':'))
     back = json.load(open(os.path.join(OUT, 'water.json')))
