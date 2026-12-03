@@ -7,31 +7,11 @@
 // rain streaks, splash dirt at the base of walls and moss/soot on roofs.
 import * as THREE from 'three';
 import { FOG } from './shaders.js';
+import { C, NCELL, NFAC, FAC_DATA, facade, facadeSpec, floodlit, linHex, tierCells, TIER, LY0, LYS, onFacade } from './facades.js';
+export { C, facade, facadeSpec, floodlit, linHex, tierCells, TIER, LY0, LYS };
 
 // ---------------- atlas layout ----------------
-// 8 x 8 cells, each cell = one 3 m x 3 m facade bay (one window, one floor), 3 m x 3 m of roof or of ground.
-export const C = {
-  PLAIN: 0, WIN_GREEN: 1, WIN_BLUE: 2, WIN: 3, DOOR: 4, WOOD_WIN: 5, WOOD: 6, STONE_WIN: 7,
-  ADOBE_WIN: 8, ADOBE: 9, ADOBE_DOOR: 10, APT: 11, WTANK: 12, GLASS: 13, BALCONY: 14, BOARDS: 15,
-  METAL: 16, HANGAR_DOOR: 17, TILES: 18, SLATE: 19, SEAM: 20, GRAVEL: 21, SHINGLE: 22, BRICK: 23,
-  DARKWOOD: 24, CONCRETE: 25, CHURCH_WIN: 26, GARAGE: 27, THATCH: 28, LOG: 29, STONE: 30, BRICK_WIN: 31,
-  CLAP: 32, CLAP_WIN: 33, SHOPFRONT: 34, COBBLE: 35, PAVERS: 36, ASPHALT: 37, DARKTILE: 38, WIN_TALL: 39,
-  FRAME: 40, LOUVRE: 41, ADOBE_WIN2: 42, SHOP_DOOR: 43, TIMBER_WIN: 44, MASONRY_WIN: 45, RAIL_WOOD: 46, RAIL_IRON: 47,
-  LOG_WIN: 48, TRIM: 49, RUST: 50, MOTEL_DOOR: 51, RUST_DOOR: 52, CLAP_DOOR: 53, WOOD_DOOR: 54, MASONRY_DOOR: 55,
-  ROOF_STONES: 56, ROOF_MEMBRANE: 57, SHOP3_N: 58, // (SHOP3_N: a glass tower's lobby)
-  LIME: 59, LIME_WIN: 60, BROWN_WIN: 61, // smooth cut stone (ashlar), tinted: limestone / brownstone, tall windows with lintels
-  ROOF_TAR: 62, ROOF_GRAVEL: 63, // flat roofs: the tint decides the colour (the ground cells keep most of the photo's)
-  // (LOG / LOG_WIN: round logs, Grand Canyon cabins and lodges; TIMBER_WIN: light timber, no flower box (Bora Bora);
-  // MASONRY_WIN: a chalet's whitewashed ground floor; MOTEL_DOOR: a motel room's door and window off its walkway)
-  // ground floors (facade programs below): SHOPFRONT / SHOP_DOOR a New York storefront's display window / its door
-  // (frame and fascia take the shop's colour); RUST / RUST_DOOR a rusticated stone base, a barred window / the entrance;
-  // MASONRY_DOOR a chalet's door in its whitewashed ground floor
-  // roofs and what stands on them: WTANK a New York water tank's staves and hoops (v 0..1: the whole tank); FRAME its
-  // steel stand (cut out: legs, girts and cross bracing, one cell a side); LOUVRE plant rooms, cooling units and a
-  // tower's mechanical screen; ROOF_STONES an alpine shingle roof weighted with stones on poles (Legschindeldach);
-  // ROOF_MEMBRANE a flat roof's light sheet membrane (seams, patches, a drain)
-};
-const COLS = 8, ROWS = 8, NCELL = COLS * ROWS, PAD = 1 / 16; // PAD: gutter per side, fraction of a slot
+const COLS = 8, ROWS = 8, PAD = 1 / 16; // PAD: gutter per side, fraction of a slot
 // photo materials in tex/towns/mat_*.jpg (5 x 4 tiles of 512 px, each 3 m square; see tools/towns/bake_materials.py)
 const MAT = { plaster: 0, stucco: 1, chalet: 2, clap: 3, barn: 4, timber: 5, brick: 6, stone: 7, clay: 8, slate: 9, darktile: 10, metal: 11, thatch: 12, cobble: 13, pavers: 14, gravel: 15, asphalt: 16, lawn: 17, concrete: 18, ashlar: 19 };
 const MAT_AVG = ['#d8d6d2', '#c8c6bc', '#5a4632', '#e2d9a8', '#3a2a1e', '#4a3626', '#9a5040', '#6e6c60', '#a67058', '#3a3c3e', '#2a2a2e', '#8a8c90', '#b7b0a9', '#7a7058', '#bcb8b0', '#c8c4bc', '#7a7a78', '#5a8a2a', '#c4c4c0', '#bebab7'];
@@ -55,47 +35,9 @@ winCell(C.DOOR, 46, 34, 36, 24, 0.08, 1.0); winCell(C.CHURCH_WIN, 44, 20, 40, 10
 winCell(C.HANGAR_DOOR, 8, 20, 112, 18, 0.02, 2.5, 4);
 export const WINDOW_RECTS = WIN;
 
-// ---------------- facade programs ----------------
-// A wall quad written with a program id (past the 64 atlas cells) is drawn as a whole facade, picked in the shader from
-// the fragment's height above the building's floor (atl.z) and its bay (u): no extra vertices for any of it.
-//  - the ground floor, its first gH metres: its own cell stretched over that height (or metric: a plinth); a door
-//    cell in bay 0 (the writer puts bay 0 where the door goes: -u0), another every `every` bays (shops)
-//  - a string course / storefront cornice, band metres above it: a moulded band (the shader shades its profile)
-//  - the upper floors: `upper`
-//  - the top: past floor line atl.w (the eave, in the wall's v: floors), the parapet (the walls go on up past the
-//    flat roof): a moulded cornice there, or plain coping
-// Each program is 4 texels of FAC_TEX (row = id): [upper, ground, door, door2] [gH * 20, band * 80, every, flags]
-// [band colour, band cell] [ground colour, parapet cell] (colours: linear bytes, as given). flags: 1 the ground cell is metric (a plinth: 3 m tiles),
-// 2 the ground takes a shop colour (per shop: three bays), 4 the ground takes its own colour, 8 the band and cornice
-// take their own colour (else the building's), 16 a moulded cornice at the top (else plain), 32 the door is the whole
-// first floor's bay 0 (v 0..1), over any plinth (gH: a plinth, not a floor), 64 floodlit at night (a tower's crown: lit
-// from below, brightest at the foot of each tier; see floodlit())
-const NFAC = 256, FAC_DATA = new Uint8Array(4 * NFAC * 4), FAC = new Map(), FAC_SPEC = [], FAC_OPTS = [];
+// the facade programs (facades.js), drawn: a texture over the table's bytes, re-uploaded when one is added
 export const FAC_TEX = new THREE.DataTexture(FAC_DATA, 4, NFAC, THREE.RGBAFormat, THREE.UnsignedByteType);
-FAC_TEX.needsUpdate = true;
-export function facade(opts) {
-  const { upper, ground = upper, gH = 0, door = -1, door2 = -1, every = 0, band = 0, bandCell = C.LIME, bandCol = null, groundCol = null, shop = false, metric = false, doorUp = false, top = -1, cornice = false, flood = false } = opts;
-  const key = [upper, ground, gH, door, door2, every, band, bandCell, bandCol, groundCol, shop, metric, doorUp, top, cornice, flood].join();
-  let id = FAC.get(key); if (id != null) return id;
-  id = NCELL + FAC.size; if (id >= NFAC) throw new Error('facade programs: table full');
-  FAC.set(key, id); FAC_SPEC[id] = { upper, ground, gH, door, door2, every, band, top, cornice, flood }; FAC_OPTS[id] = { ...opts };
-  const o = id * 16, D = FAC_DATA, lin = (h, k) => { h = h ?? 0xffffff; D[k] = (h >> 16) & 255; D[k + 1] = (h >> 8) & 255; D[k + 2] = h & 255; }; // (colours as stored: linear, like MeshW's)
-  D[o] = upper; D[o + 1] = gH > 0 ? ground : upper; D[o + 2] = door < 0 ? 255 : door; D[o + 3] = door2 < 0 ? 255 : door2;
-  D[o + 4] = Math.round(gH * 20); D[o + 5] = Math.round(band * 80); D[o + 6] = every;
-  D[o + 7] = (metric ? 1 : 0) | (shop ? 2 : 0) | (groundCol != null ? 4 : 0) | (bandCol != null ? 8 : 0) | (cornice ? 16 : 0) | (doorUp ? 32 : 0) | (flood ? 64 : 0);
-  lin(bandCol, o + 8); D[o + 11] = bandCell; lin(groundCol, o + 12); D[o + 15] = top < 0 ? upper : top;
-  FAC_TEX.needsUpdate = true;
-  return id;
-}
-export const facadeSpec = (id) => FAC_SPEC[id] ?? null;
-// the same wall (an atlas cell or a program), floodlit at night: a landmark tower's crown (realCity.js crown())
-export const floodlit = (id) => facade(id < NCELL ? { upper: id, flood: true } : { ...FAC_OPTS[id], flood: true });
-export const linHex = (h) => { _lc.set(h); return (Math.round(_lc.r * 255) << 16) | (Math.round(_lc.g * 255) << 8) | Math.round(_lc.b * 255); }; // (an sRGB colour as the linear bytes a facade takes, like Builder's vertex colours)
-const _lc = new THREE.Color();
-// a wall id's [ground floor, upper floors] cells (an atlas cell: itself twice)
-export const tierCells = (cell) => { const f = FAC_SPEC[cell]; return f ? [f.gH > 0 ? f.ground : f.upper, f.upper] : [cell, cell]; };
-// Two-tier walls (the first programs): a chalet's masonry ground floor under its timber, a lodge's stone base under its logs
-export const TIER = { CHALET: facade({ upper: C.WOOD_WIN, ground: C.MASONRY_WIN, gH: 2.8 }), LODGE: facade({ upper: C.LOG_WIN, ground: C.STONE_WIN, gH: 3 }) };
+FAC_TEX.needsUpdate = true; onFacade(() => { FAC_TEX.needsUpdate = true; });
  // { cell: { r: [u0, v0, u1, v1], ... } } for geometry (sills) and other modules
 
 // ---------------- texture atlas ----------------
@@ -851,7 +793,6 @@ export function furnDepthMaterial() {
 
 // ---------------- geometry builder ----------------
 const _c = new THREE.Color();
-export const LY0 = 4, LYS = 4; // atl.z holds the height above a building's floor, (h + LY0) * LYS: from LY0 m below it (walls go on down into the ground) to 60 m up
 const SILL_TOP = 10.5; // m: walls up to this high get window sills (detail)
 export class Builder {
   constructor() { this.cap = 0; this.ni = 0; this.idx = new Uint32Array(1024); this.n = 0; this._grow(256); this.setFrame(0, 0, 0, 0); this.seed = 0; this.det = null; this.fine = 1; this.lyOff = 0; } // (lyOff: atl.z's datum above the frame's base)
@@ -911,7 +852,7 @@ export class Builder {
   // they were +70% of the buildings' vertices, for a 14 cm ledge)
   // (yf: the floor datum, v = 0 there; u0: the first bay's number, a facade program's door goes in bay 0)
   wall(ax, az, bx, bz, y0, y1, cell, col, bay = 3, fl = 3, u0 = 0, yf = 0) {
-    if (FAC_SPEC[cell]?.gH > 0 && y1 > 56 && y0 < 54) { this.wall(ax, az, bx, bz, y0, 55, cell, col, bay, fl, u0, yf); this.wall(ax, az, bx, bz, 55, y1, cell, col, bay, fl, u0, yf); return; } // (atl.z stops 60 m up: LY0)
+    if (facadeSpec(cell)?.gH > 0 && y1 > 56 && y0 < 54) { this.wall(ax, az, bx, bz, y0, 55, cell, col, bay, fl, u0, yf); this.wall(ax, az, bx, bz, 55, y1, cell, col, bay, fl, u0, yf); return; } // (atl.z stops 60 m up: LY0)
     const L = Math.hypot(bx - ax, bz - az), nb = Math.max(1, Math.round(L / bay)), v0 = (y0 - yf) / fl, v1 = (y1 - yf) / fl;
     this.quad([ax, y0, az], [bx, y0, bz], [bx, y1, bz], [ax, y1, az], [u0, v0, u0 + nb, v0, u0 + nb, v1, u0, v1], cell, col);
     const wr = WIN[cell], D = this.det;

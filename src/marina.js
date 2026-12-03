@@ -23,7 +23,7 @@ import { mulberry32, clamp } from './noise.js';
 import { makePresets, analyze } from './design.js';
 import { buildStatic, mergeByMaterial } from './traffic.js';
 import { naturalGround } from './layout/rules.js';
-import { waterSite } from './waterSites.js';
+import { waterSite, marinaPatch, onPatch } from './waterSites.js';
 
 const DECK = 0.9; // pier decks above the water (fixed piers on pilings)
 const UP = new THREE.Vector3(0, 1, 0);
@@ -44,16 +44,9 @@ export const pinnedMarina = (id) => (PINNED[id] ? JSON.parse(JSON.stringify(PINN
 export function planMarina(world, cfg = world.loc.marina) {
   return waterSite('marina', world, () => (cfg.river ? findRiver(world, cfg) : findShore(world, cfg)));
 }
-// the marina's patch on land (Marina.foot), in its own frame (x along the shore, z out over the water)
-const footOf = (site, river) => (river ? [-24, 46, -22, 2] : [Math.min(site.side * 16 - 8, -4), Math.max(site.side * 16 + 8, 4), -24, 4]);
-// does a footprint (P: [[x, z]...]) stand on the marina's patch (pad m round it)? Its corners or its middle inside it.
-export function onMarina(world, P, pad = 3) {
-  const site = world.marinaSite; if (!site) return false;
-  const F = footOf(site, !!world.loc.marina?.river), yaw = Math.atan2(site.s.x, site.s.z), cs = Math.cos(yaw), sn = Math.sin(yaw);
-  const inside = (x, z) => { const dx = x - site.x, dz = z - site.z, lx = dx * cs - dz * sn, lz = dx * sn + dz * cs; return lx > F[0] - pad && lx < F[1] + pad && lz > F[2] - pad && lz < F[3] + pad; };
-  let cx = 0, cz = 0; for (const p of P) { if (inside(p[0], p[1])) return true; cx += p[0]; cz += p[1]; }
-  return P.length > 0 && inside(cx / P.length, cz / P.length);
-}
+// does a footprint (P: [[x, z]...]) stand on the marina's patch (pad m round it)? Its corners or its middle inside it
+// (waterSites.js onPatch: the city worker asks it too, of the patch as plain data)
+export function onMarina(world, P, pad = 3) { return onPatch(marinaPatch(world.marinaSite, !!world.loc.marina?.river), P, pad); }
 export class Marina {
   // cfg: loc.marina ({ at: [x, z] (where to look), r (how far), river (on a real river), waves (swell, m), seed })
   static create(world, cfg) {
