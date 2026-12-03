@@ -1,0 +1,33 @@
+// Node suite: every place's committed bakes are keyed to today's code and data (tools/bake/all.mjs prints the same at the
+// end of a bake). A bake that isn't is ignored by the game, which works it out again at load instead, silently: #391
+// changed one import line in src/roadgrade.js (in NET_CODE) and New York's start went from 5.3 to 15.3 s (#393).
+//  - the network bake (assets/real/<id>/net.bin.gz, src/netBake.js): its key's data and code parts (not the stunt sites')
+//  - a city's setbacks overlay (setbacks.bin.gz, src/layout/setbacks.js): the layout's index, city.bin, SETBACK_CODE
+// A failure says which file to re-bake: node --import ./tools/test/node/setup.mjs tools/bake/all.mjs <place>.
+import { readFileSync, existsSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import { fileURLToPath } from 'node:url';
+import { NET_CODE, netHeader, netData, netCode } from '../../src/netBake.js';
+import { overlayKey, hashBytes, SETBACK_CODE, setbacksHeader } from '../../src/layout/setbacks.js';
+
+const REPO = fileURLToPath(new URL('../../', import.meta.url)), PLACES = ['islands', 'lauterbrunnen', 'canyon', 'nyc'];
+export const nodeSuite = { files: [...NET_CODE, ...SETBACK_CODE, 'tools/test/bakekeys.js'], headless: true };
+
+export function cases() { return PLACES.map((id) => ({ id: `bakes keyed to today: ${id}`, place: id, cost: 1 })); }
+
+export async function runCase(c) {
+  const id = c.place, d = `${REPO}assets/real/${id}/`, out = [], fix = `re-bake: tools/bake/all.mjs ${id}`;
+  const { LOCATIONS } = await import('../../src/world.js');
+  if (!existsSync(d + 'net.bin.gz')) out.push({ name: `${id}: network bake`, ok: false, why: `no net.bin.gz (${fix})` });
+  else {
+    const k = netHeader(new Uint8Array(gunzipSync(readFileSync(d + 'net.bin.gz')))).key || '';
+    const now = netData(readFileSync(d + 'roads.bin.gz'), readFileSync(d + 'hi.bin.gz'), JSON.parse(readFileSync(d + 'meta.json', 'utf8')), JSON.parse(readFileSync(d + 'osm.json', 'utf8')), LOCATIONS[id]) + '-' + netCode(NET_CODE.map((f) => readFileSync(REPO + f, 'utf8')));
+    out.push({ name: `${id}: network bake keyed to today's data and network code`, ok: k.startsWith(now + '-'), why: k.startsWith(now + '-') ? k : `STALE: baked ${k}, today ${now}-... (${fix})` });
+  }
+  if (existsSync(d + 'setbacks.bin.gz')) {
+    const k = setbacksHeader(new Uint8Array(gunzipSync(readFileSync(d + 'setbacks.bin.gz')))).key;
+    const now = overlayKey(JSON.parse(readFileSync(d + 'layout/index.json', 'utf8')), hashBytes(new Uint8Array(readFileSync(d + 'city.bin.gz'))), SETBACK_CODE.map((f) => readFileSync(REPO + f, 'utf8')));
+    out.push({ name: `${id}: setbacks overlay keyed to today's layout, city.bin and setback code`, ok: k === now, why: k === now ? k : `STALE: baked ${k}, today ${now} (${fix})` });
+  }
+  return out;
+}
