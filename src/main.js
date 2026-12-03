@@ -105,9 +105,10 @@ const presets = makePresets();
 // ---------- UI helpers ----------
 const ui = {
   hint(t, ms = 2200) { const h = $('#hint'); h.textContent = t; h.classList.add('show'); clearTimeout(this._h); this._h = setTimeout(() => h.classList.remove('show'), ms); },
-  modal(html, cls = '') {
+  // onClose: run once when it closes, however (its close button, a tap outside, close())
+  modal(html, cls = '', onClose = null) {
     const root = $('#modal-root'); root.innerHTML = `<div class="modal-bg"><div class="modal ${cls}">${html}</div></div>`; root.style.display = 'block';
-    const close = () => { root.innerHTML = ''; root.style.display = 'none'; };
+    const close = () => { root.innerHTML = ''; root.style.display = 'none'; const f = onClose; onClose = null; f?.(); };
     root.querySelector('.modal-bg').addEventListener('pointerdown', (e) => { if (e.target.classList.contains('modal-bg') && !cls.includes('sticky')) close(); });
     root.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', close));
     return { el: root.querySelector('.modal'), close };
@@ -597,7 +598,7 @@ function maybeShowWhatsNew() {
   // let the splash fade first, and don't cover another modal or a flight
   setTimeout(() => { if (state === 'hangar' && $('#modal-root').style.display !== 'block') whatsNewModal(entries); }, 1200);
 }
-function settingsModal() {
+function settingsModal(onClose = null) {
   const m = ui.modal(`
     <h2>Settings</h2>
     <label class="lbl">Graphics</label><div class="chips">${['auto', 'low', 'medium', 'high', 'ultra'].map((q) => `<button data-q="${q}" class="${settings.quality === q ? 'on' : ''}">${q === 'auto' ? 'Auto (recommended)' : q[0].toUpperCase() + q.slice(1)}</button>`).join('')}</div>
@@ -616,7 +617,7 @@ function settingsModal() {
     <p class="version">${buildInfo()} · device ${analytics.id}</p>
     <div class="update-row"><button id="upd">Check for updates</button><button id="wn">What’s new</button><span id="upd-status"></span></div>
     ${/Android/.test(navigator.userAgent) && !/SkywrightApp\//.test(navigator.userAgent) ? '<p class="version" style="text-align:left"><a href="https://github.com/anielsud/skywright/releases/download/android/Skywright.apk">Get the Skywright app for Android</a> (full screen, works offline, updates itself)</p>' : ''}
-    <div class="modal-foot"><button data-close class="primary">Done</button></div>`);
+    <div class="modal-foot"><button data-close class="primary">Done</button></div>`, '', onClose);
   const el = m.el;
   const pick = (attr, key, after) => el.querySelectorAll(`[data-${attr}]`).forEach((b) => b.addEventListener('click', () => { settings[key] = b.dataset[attr]; el.querySelectorAll(`[data-${attr}]`).forEach((x) => x.classList.toggle('on', x === b)); LS.set('settings', settings); analytics.capture('setting_changed', { setting: key, value: settings[key] }); after?.(); }));
   pick('q', 'quality', () => { perf.scale = 1; perf.level = 0; applyQuality(); });
@@ -632,7 +633,7 @@ function settingsModal() {
     audio.setMix(settings.mix); LS.set('settings', settings);
   }));
 }
-function helpModal() {
+function helpModal(onClose = null) {
   ui.modal(`<h2>How to play</h2>
   <div class="help">
   <h4>Build</h4><p>Pick a part on the left, then tap your vehicle where it should attach. With <b>Mirror</b> on, side parts are added in pairs. Tap a part to move, rotate, paint or remove it. The yellow dot is the centre of mass, the blue dot is the centre of lift: for a stable plane keep the yellow dot slightly <b>in front of</b> the blue one. The <b>Dots</b> button at the bottom hides or shows them; <b>Reset view</b> puts the camera back.</p>
@@ -655,7 +656,7 @@ ${isLand(vehicleKind(analyze(hangar.design))) ? `<h4>Drive — keyboard</h4>
   <p>New York City: aerial imagery from the USGS National Map (NAIP, public domain) and Sentinel-2 cloudless 2016 by EOX (CC BY 4.0); building footprints and heights from <a href="https://opendata.cityofnewyork.us/" target="_blank" rel="noopener">NYC Open Data</a> (NYC OTI Building Footprints); elevation from Terrain Tiles on AWS; map data and building parts © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL). The Statue of Liberty: <a href="https://sketchfab.com/3d-models/statue-of-liberty-a66ff5ea231f42e8839d68116dbfec8c" target="_blank" rel="noopener">photogrammetry scan</a> by TT3D (CC BY 4.0), cropped, recoloured and simplified.</p>
   <p>Road traffic and airport vehicles: <a href="https://sketchfab.com/3d-models/20f9af9b8a404d5cb022ac6fe87f21f5" target="_blank" rel="noopener">Generic passenger car pack</a> and <a href="https://sketchfab.com/3d-models/8ff2a13f30914932a70c7950cfa58465" target="_blank" rel="noopener">Generic civil service vehicles pack</a> by comrade1280, <a href="https://sketchfab.com/3d-models/443da3cd0f4547c980e52168bfbe7b76" target="_blank" rel="noopener">Fuel Truck</a> by abdullahjavedyo90 <a href="https://sketchfab.com/3d-models/7ae8444bb5044376a04ee7bb0664ff39" target="_blank" rel="noopener">Airport baggage cart</a> and <a href="https://sketchfab.com/3d-models/aircraft-tractor-lowpoly-model-2e9a078c365243c888f4c70f85be7b85" target="_blank" rel="noopener">Aircraft tractor</a> by propmaker1 (all CC BY 4.0), repainted and simplified.</p>
   <p>Every real place carries on past its baked data with elevation tiles (Terrain Tiles on AWS) and <a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless 2016</a> imagery by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016, CC BY 4.0), streamed while flying.</p>
-  </div><div class="modal-foot"><button data-close class="primary">Got it</button></div>`, 'wide');
+  </div><div class="modal-foot"><button data-close class="primary">Got it</button></div>`, 'wide', onClose);
 }
 
 // ---------- flight ----------
@@ -1081,12 +1082,12 @@ function report(shot) {
     cam: [r2(cam.position.x), r2(cam.position.y), r2(cam.position.z)], look: [d.x, d.y, d.z].map((v) => Math.round(v * 1e4) / 1e4), fov: cam.fov, cam_mode: rig.mode,
     quality: settings.quality, tier: qualityTier(), time_of_day: F.world?.time ?? F.cfg?.time, weather: F.cfg?.weather, flight_s: Math.round(F.t || 0),
   };
-  const done = (sent) => { m.close(); F.reporting = false; F.paused = F.wasPaused; if (sent) hud.toast(analytics.on ? 'Sent, thank you! 🐞' : 'Not sent: analytics is off (Settings)'); };
+  const done = (sent) => { m.close(); if (sent) hud.toast(analytics.on ? 'Sent, thank you! 🐞' : 'Not sent: analytics is off (Settings)'); };
   const m = ui.modal(`<h2>🐞 Report a problem</h2>
     <img src="${shot}" alt="" style="width:100%;border-radius:8px;margin:4px 0 8px">
     <p style="margin:0 0 6px;opacity:.75">${esc(where.location)} · ${where.pos.map((v) => Math.round(v)).join(', ')}</p>
     <textarea id="bug-note" rows="3" style="width:100%;box-sizing:border-box" placeholder="What's wrong here? (optional)"></textarea>
-    <div class="modal-actions"><button id="bug-cancel">Cancel</button><button id="bug-send" class="primary">Send</button></div>`);
+    <div class="modal-actions"><button id="bug-cancel">Cancel</button><button id="bug-send" class="primary">Send</button></div>`, '', () => { if (!F) return; F.reporting = false; F.paused = F.wasPaused; }); // (however it's closed: a tap outside too)
   m.el.querySelector('#bug-cancel').onclick = () => done(false);
   m.el.querySelector('#bug-send').onclick = () => { analytics.capture('bug_report', { ...where, note: m.el.querySelector('#bug-note').value.slice(0, 1000), ...bbox.dump(), screenshot: shot }); analytics.flush(); done(true); };
   setTimeout(() => m.el.querySelector('#bug-note')?.focus(), 50);
@@ -1105,8 +1106,10 @@ function togglePause(force) {
       if (a === 'restart') restartFlight();
       if (a === 'hangar') endFlight();
       if (a === 'calib') { controls.calibrate(); F.paused = false; }
-      if (a === 'settings') { settingsModal(); F.paused = true; }
-      if (a === 'help') { helpModal(); F.paused = true; }
+      // (closing Settings or Help flies on: they used to leave the flight paused with no menu up)
+      const back = () => { if (F && state === 'flight' && !$('#modal-root').children.length) F.paused = false; };
+      if (a === 'settings') { F.paused = true; settingsModal(back); }
+      if (a === 'help') { F.paused = true; helpModal(back); }
     }));
   } else { const r = $('#modal-root'); r.innerHTML = ''; r.style.display = 'none'; }
 }
