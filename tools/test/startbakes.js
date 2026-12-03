@@ -89,6 +89,33 @@ export async function stuntsIn(w, locId = w.loc?.id) {
   const s1 = { ...siteStats }, again = noMs(planStunts(w, cfg)?.site), s2 = { ...siteStats };
   return { id: locId, searched: true, planned, freshSame: same(planned, fresh), bakeSame: same(planned, baked), againSame: same(planned, again), stats: [s0, s1, s2], ms: { checks: Math.round(performance.now() - t2) } };
 }
+// The water park's and marina's sites (waterSites.js) in a World already built (a per-map job's flight World): the site in
+// use == the visit's record of it (what boot.py writes to water.json: the search's own result while the World was built;
+// a search now differs, the layout's chunks round the start being in since); the visit's sites round-tripped through
+// JSON (as water.json is) and taken as the bake: the same sites, taken from the bake; and asked again: the visit's cache.
+export async function waterIn(w) {
+  const WS = await import('../../src/waterSites.js');
+  const loc = w.loc, out = { id: loc.id, kinds: [] }, plain = (s) => (s == null ? null : JSON.parse(JSON.stringify(s)));
+  const kinds = [];
+  if (loc.marina) kinds.push(['marina', plain(w.marina?.site ?? null)]);
+  if (loc.waterPark && loc.waterPark.x == null) kinds.push(['park', plain(w.waterParks?.site ?? null)]);
+  const strip = (s) => s && Object.fromEntries(Object.entries(s).filter(([k]) => !['ms', 'why', 'tested', 'spots'].includes(k))); // (timings and search tallies: not the site)
+  const bake = plain(WS.solvedWater());
+  for (const [kind, used] of kinds) {
+    const rec = bake[WS.waterKey(kind, w)];
+    WS.forgetWater(); WS.takeWater(bake); const b0 = WS.waterStats.baked, fromBake = WS.waterSite(kind, w, () => { throw new Error('searched, not baked'); }), b1 = WS.waterStats.baked;
+    const k0 = WS.waterStats.kept, again = WS.waterSite(kind, w, () => { throw new Error('searched, not kept'); }), k1 = WS.waterStats.kept;
+    out.kinds.push({ kind, key: WS.waterKey(kind, w), used: strip(used), recSame: rec !== undefined && same(used, rec), bakeSame: same(used, fromBake) && b1 === b0 + 1, keptSame: same(used, again) && k1 === k0 + 1 });
+  }
+  return out;
+}
+export function waterChecks(r) {
+  if (!r.kinds.length) return [[`water sites: ${r.id}: none searched here`, true, '']];
+  return r.kinds.flatMap((k) => [
+    [`water sites: ${k.key}: in use == the visit's record (what the bake writes)`, k.recSame, `site ${JSON.stringify(k.used)}`],
+    [`water sites: ${k.key}: from the bake (JSON round trip), then the visit's cache`, k.bakeSame && k.keptSame, `bake ${k.bakeSame}, kept ${k.keptSame}`],
+  ]);
+}
 // [[name, ok, detail]] for a job's T.checks: startbakes.py's verdicts on stuntsAt / stuntsIn
 export function stuntsChecks(r) {
   if (!r.searched) return [[`stunts: ${r.id}: no site search here`, true, '']];

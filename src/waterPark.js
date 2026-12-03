@@ -23,6 +23,7 @@ import { mulberry32, clamp } from './noise.js';
 import { Site, THEMES, V, Y, PAINT, DIRT, col, kicker, stuntMaterials, ATLAS } from './stuntKit.js';
 import { toLocal } from './realworld.js';
 import { naturalGround, groundGrid, groundNode } from './layout/rules.js';
+import { waterSite } from './waterSites.js';
 
 const SLICK = 4; // collide.js SURFACES: 'slick'
 const DEG = Math.PI / 180;
@@ -125,7 +126,7 @@ export function findWaterSite(w, cfg) {
 export class WaterParks {
   static create(world, cfg) {
     try {
-      const t0 = performance.now(), site = cfg.x != null ? { x: cfg.x, z: cfg.z, yaw: cfg.yaw || 0, fixed: true, ms: 0 } : findWaterSite(world, cfg);
+      const t0 = performance.now(), site = cfg.x != null ? { x: cfg.x, z: cfg.z, yaw: cfg.yaw || 0, fixed: true, ms: 0 } : waterSite('park', world, () => findWaterSite(world, cfg)); // (baked by the deploy, kept for the visit: waterSites.js)
       if (!site) { console.warn(`[waterpark] no open water for a water park at ${world.loc.id}`); return null; }
       return new WaterParks(world, cfg, site, t0);
     } catch (e) { console.warn('[waterpark]', e); return null; }

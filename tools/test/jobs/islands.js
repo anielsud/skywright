@@ -31,7 +31,7 @@
 import { tour, tourChecks, motorVoice, motorChecks } from '../smoke.js';
 import { rocket, rocketChecks } from '../padcheck.js';
 import { sceneDrawn, crash, phaseChecks } from '../shadercheck.js'; // (event effects fire in the nyc job only: they are the same at every place)
-import { stuntsIn, stuntsChecks } from '../startbakes.js';
+import { stuntsIn, stuntsChecks, waterIn, waterChecks } from '../startbakes.js';
 
 const LOC = 'islands', SR71 = 'SR-71 Blackbird';
 const MACH_MIN = 2.5, ALT_MIN_FT = 60000; // (smoke.py)
@@ -54,6 +54,7 @@ export async function run(T) {
   await T.step(`${LOC}: startbakes-stunts`, async () => {
     const r = await stuntsIn(T.F.world, LOC);
     T.checks(stuntsChecks(r));
+    T.checks(waterChecks(await waterIn(T.F.world))); // (the water park's and marina's sites: waterSites.js)
     return r.searched ? `site (${r.planned?.x}, ${r.planned?.z})` : 'no site search here';
   });
 

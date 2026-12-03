@@ -23,6 +23,7 @@ import { mulberry32, clamp } from './noise.js';
 import { makePresets, analyze } from './design.js';
 import { buildStatic, mergeByMaterial } from './traffic.js';
 import { naturalGround } from './layout/rules.js';
+import { waterSite } from './waterSites.js';
 
 const DECK = 0.9; // pier decks above the water (fixed piers on pilings)
 const UP = new THREE.Vector3(0, 1, 0);
@@ -32,7 +33,7 @@ export class Marina {
   // cfg: loc.marina ({ at: [x, z] (where to look), r (how far), river (on a real river), waves (swell, m), seed })
   static create(world, cfg) {
     try {
-      const site = cfg.river ? findRiver(world, cfg) : findShore(world, cfg);
+      const site = waterSite('marina', world, () => (cfg.river ? findRiver(world, cfg) : findShore(world, cfg))); // (baked by the deploy, kept for the visit: waterSites.js)
       return site ? new Marina(world, cfg, site) : null;
     } catch (e) { console.warn('marina', e); return null; }
   }
@@ -243,7 +244,7 @@ export function prewarmMarina() {
 // ---------- finding a site ----------
 // A shore with deep water in front, low land behind, nothing built in the way. Returns { x, z (the shore point), s (unit
 // vector out over the water), side (which side of the pier the boathouse goes), len (pier length), channel, wl }.
-function findShore(world, cfg) {
+export function findShore(world, cfg) {
   /* (with a baked layout, its natural ground too, the same on every tier (layout/rules.js naturalGround): on Low the World's
      coarse grid smoothed a pier 10 m across under the water, right ahead of the start, NYC #358) */
   const nat = world.layout ? naturalGround(world) : null, wl = world.waterLevel, H = nat ? (x, z) => Math.max(world.heightAt(x, z), nat(x, z)) : (x, z) => world.heightAt(x, z), [hx, hz] = cfg.at, R = cfg.r ?? 2500, step = 40, half = world.half ?? 11000;
@@ -297,7 +298,7 @@ function findShore(world, cfg) {
 }
 
 // A flat, wide reach of a real river (real.rivers) with a low bank. { x, z (the bank), s (out over the river), w, wl, down }
-function findRiver(world, cfg) {
+export function findRiver(world, cfg) {
   const real = world.real; if (!real?.rivers?.length) return null;
   const [hx, hz] = cfg.at, R = cfg.r ?? 3000, H = (x, z) => world.heightAt(x, z);
   let best = null;

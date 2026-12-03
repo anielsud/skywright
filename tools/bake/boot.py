@@ -6,6 +6,8 @@
   assets/boot/stunts.json    every place's stunt park site (src/stuntSite.js findSite) ({ key: COMMIT, sites: { locId: site } })
   assets/boot/views.json     every stock vehicle's cockpit views: which cabin linings cover the windows (src/stations.js)
                              ({ stamp: VIEWS, list: [[soup fingerprint, lining places]] })
+  assets/boot/water.json     every place's water park and marina sites at every tier, layout on (src/waterSites.js)
+                             ({ key: COMMIT, sites: { 'kind|locId|tier|1': site } }): a flight built per place and tier
 
 Run by .github/workflows/deploy.yml after it stamps src/version.js (COMMIT, SOLVER, VIEWS): the game only uses the
 pictures and stunt sites for that same COMMIT, the postures for that same SOLVER and the views for that same VIEWS,
@@ -70,7 +72,33 @@ async def run(url, ws_url):
         back = {n: json.load(open(os.path.join(OUT, f'{n}.json'))) for n in ('views', 'stunts')}
         opts = {'views': bool(new_views), 'fresh': r['stunts']['sites']}
         bad = await cdp.js(f"import('./tools/test/startbakes.js').then((m) => m.verifyBake({json.dumps(back)}, window.__sky.presets, {json.dumps(opts)}))", timeout=900)
-        return r, bad
+        r['water'], wbad = await bake_water(cdp, url.replace('?layout=0', ''))
+        return r, bad + wbad
+
+
+TIERS = ['low', 'medium', 'high', 'ultra']
+async def bake_water(cdp, url):
+    """The water park's and marina's sites (src/waterSites.js): a flight built at every place with either, at every tier,
+    the layout on (as players have it); the sites its searches found, as the game keeps them. Checked: read back from
+    water.json, the same."""
+    t0 = time.time()
+    await cdp.send('Page.navigate', url=url)
+    await cdp.wait_for("window.__sky && window.__sky.hangar && !document.getElementById('splash')", 120, 'the hangar (layout on)')
+    await cdp.js("import('./src/waterSites.js').then((m) => { m.forgetWater(); return 1; })")  # (search, whatever water.json holds)
+    locs = await cdp.js("import('./src/world.js').then((m) => Object.values(m.LOCATIONS).filter((l) => l.marina || (l.waterPark && l.waterPark.x == null)).map((l) => l.id))")
+    for loc in locs:
+        for q in TIERS:
+            await cdp.js(f"""(() => {{ const S = __sky; if (S.F) S.endFlight(); S.settings.quality = {json.dumps(q)}; S.applyQuality();
+              Object.assign(S.flightCfg, {{ location: {json.dumps(loc)}, mode: 'free', start: 'runway', online: false, time: 11, weather: 'clear' }});
+              S.hangar.load(S.presets.find((d) => d.name === 'Kestrel')); S.startFlight(); return 1; }})()""")
+            await cdp.wait_for(f"__sky.F && __sky.F.world && __sky.F.world.loc.id === {json.dumps(loc)} && __sky.lastStart && __sky.lastStart.location === {json.dumps(loc)} && __sky.lastStart.quality_tier === {json.dumps(q)}", 300, f'a flight at {loc} ({q})')
+    await cdp.js('__sky.F && __sky.endFlight()')
+    W = {'key': await cdp.js("import('./src/version.js').then((m) => m.COMMIT)"), 'sites': await cdp.js("import('./src/waterSites.js').then((m) => m.solvedWater())")}
+    with open(os.path.join(OUT, 'water.json'), 'w') as f: json.dump(W, f, separators=(',', ':'))
+    back = json.load(open(os.path.join(OUT, 'water.json')))
+    bad = [] if back == W else ['water.json read back differs from the sites the searches found']
+    print(f"water sites: {len(W['sites'])} for {len(locs)} places x {len(TIERS)} tiers in {time.time() - t0:.0f} s")
+    return W, bad
 
 
 def load(name):
@@ -99,11 +127,11 @@ def main():
     kb = lambda n: os.path.getsize(os.path.join(OUT, f'{n}.json')) // 1024
     print(f"baked {len(r['parts']['pics'])} part pictures ({kb('parts')} KB, key {r['parts']['key']}), "
           f"{len(r['postures']['list'])} + {len(r['postures']['rides'])} rider postures ({kb('postures')} KB, solver {r['postures']['solver']}), "
-          f"{len(r['stunts']['sites'])} stunt sites ({kb('stunts')} KB), {len(r['views']['list'])} cockpit views ({kb('views')} KB, stamp {r['views']['stamp']}) in {time.time() - t0:.0f} s")
+          f"{len(r['stunts']['sites'])} stunt sites ({kb('stunts')} KB), {len(r['water']['sites'])} water sites ({kb('water')} KB), {len(r['views']['list'])} cockpit views ({kb('views')} KB, stamp {r['views']['stamp']}) in {time.time() - t0:.0f} s")
     if bad:  # a bake the game would get wrong: take the bad files away (the game then works it out itself) and fail the step
-        for n in ('views', 'stunts'):
-            os.remove(os.path.join(OUT, f'{n}.json'))
-        print(f'\nBAKE CHECK FAILED: {len(bad)} problem(s); views.json and stunts.json removed', file=sys.stderr)
+        for n in ('views', 'stunts', 'water'):
+            if os.path.exists(os.path.join(OUT, f'{n}.json')): os.remove(os.path.join(OUT, f'{n}.json'))
+        print(f'\nBAKE CHECK FAILED: {len(bad)} problem(s); views.json, stunts.json and water.json removed', file=sys.stderr)
         for b in bad[:20]:
             print('  ' + b[:600], file=sys.stderr)
         sys.exit(1)
