@@ -333,7 +333,9 @@ export class CityScenery extends CityBuilder {
     }
   }
   // a tall group's meshes, from its writer M and what tallRecords made with it (pk: its far pack, as farRec writes it or farDone packs it)
-  tallMesh(k, M, lv, cells, occ, fws, ckOf, pk) {
+  tallMesh(...a) { const g = this.tallMeshGen(...a); while (!g.next().done); }
+  // (a generator: a group back from the city worker is made a few ms a frame, tallStep; the biggest, all at once, ~100 ms at 4x throttle)
+  *tallMeshGen(k, M, lv, cells, occ, fws, ckOf, pk) {
     const H = this.city.hdr, [gi, gj] = k.split(',').map(Number), gcx = H.x0 + (gi + 0.5) * GROUP * H.tile, gcz = H.z0 + (gj + 0.5) * GROUP * H.tile;
     {
       if (!M.n) return;
@@ -343,15 +345,18 @@ export class CityScenery extends CityBuilder {
       M.grow(nearN + room); for (let i = nearN; i < nearN + room; i++) M.pos.copyWithin(i * 3, 0, 3);
       M.n += room;
       const far = M.mesh(this.mat), G = far.geometry, I = G.index.array, P = G.attributes.position.array;
+      yield;
       far.castShadow = W_SHADOW(this.w); far.receiveShadow = true;
       const g = { m: far, x: gcx, z: gcz, lv, all: M.ni, main: M.main, nearN, cells: [], furn: [] }, cellM = new Map();
       for (const fw of fws.values()) this.furnMeshes(fw, g.furn, false, W_SHADOW(this.w));
+      yield;
       // (far: only what is drawn far, the levels down to the lowest a far group draws; no roof furniture; its far copy
       // written over it later, farStep)
       G.setIndex(new THREE.BufferAttribute(I.slice(0, lv[LEVELS.length - 2]), 1)); G.index.onUpload(function () { this.array = new this.array.constructor(0); this.sent = true; });
       binBounds(far, P, G.index.array, G.index.count, 8); // (its bounds in columns, while its vertices are here: occlude())
       g.far = { M, I, pk: farDone(pk), room, used: 0, cells: [], jobs: 0 }; // (I: the whole index, till the far copies are made)
       this.farStats.kept += farBytes(g.far.pk); this.farStats.keptI += I.byteLength;
+      yield; let tq = performance.now();
       for (const [ck, c] of cells) {
         let n = 0; for (let q = 0; q < c.length; q += 5) n += c[q + 1] - c[q] + c[q + 3] - c[q + 2];
         const J = new (I.constructor)(n), clv = [];
@@ -377,6 +382,7 @@ export class CityScenery extends CityBuilder {
         this.group.add(m);
         const [x, z] = this.cellCentre(ck, TALL_CELL), cell = { m, x, z, lv: clv, all: n, main, fm: null, box: [far.position.x + x0 / PQ, y0 / PQ, far.position.z + z0 / PQ, far.position.x + x1 / PQ, y1 / PQ, far.position.z + z1 / PQ] };
         g.cells.push(cell); cellM.set(ck, m); g.far.cells[ckOf.get(ck)] = cell;
+        if (performance.now() - tq > 4) { yield; tq = performance.now(); }
       }
       for (const ob of occ) ob.m = cellM.get(ob.ck); // (an occluder counts only while its cell mesh is drawn)
       this.group.add(far);
@@ -694,9 +700,10 @@ export class CityScenery extends CityBuilder {
   // group whose tape it couldn't follow (r.page), and whatever's queued when a test wants them all (tallFlush).
   tallLater(j) { if (!STEP.on && this.ov && this.cw()) (this.tallQ ??= []).push(j); else this.tallBuilt(j); }
   tallBuilt(j) { this.tallGroup(...j); this.tallMeshes = this.tallGroups.flatMap((g) => g.cells); }
-  tallFlush() { this.tallCancel(); while (this.tallQ?.length) this.tallBuilt(this.tallQ.shift()); }
+  tallFlush() { if (this.tallArr?.length) this.tallArrived(Infinity); this.tallCancel(); while (this.tallQ?.length) this.tallBuilt(this.tallQ.shift()); }
   tallCancel() { const J = this.tallJob; if (J) { this.tallJob = null; this.tallQ.unshift(J.j); } }
   tallStep() {
+    if (this.tallArr?.length) this.tallArrived(4);
     const J = this.tallJob;
     if (!J) {
       if (!this.tallQ?.length) return;
@@ -708,9 +715,9 @@ export class CityScenery extends CityBuilder {
     J.reply = null;
     if (r.err) { console.warn('[city worker]', r.err); this.tallCancel(); this.cwStop(true); return; }
     if (r.page) { this.tallJob = null; this.tallStats.page++; (this.tallStats.why ??= []).push(r.why); this.tallBuilt(J.j); return; }
-    const t0 = performance.now();
-    this.tallJob = null; this.tallArrive(J.j, r);
-    const ms = performance.now() - t0; this.tallStats.ms += ms; this.tallStats.maxMs = Math.max(this.tallStats.maxMs, ms); this.tallStats.worker++;
+    // (its facade programs now, before the next group is sent with the ones made since: facadesIn; the rest a few ms a frame, tallArrived)
+    const remap = this.facadesIn(r), fws = new Map(r.fws.map(([fk, f]) => [fk, this.furnIn(f, remap)])), M = this.writerIn(r.M, null, remap);
+    this.tallJob = null; (this.tallArr ??= []).push(this.tallArriveGen(J.j, r, remap, fws, M));
     this.tallTurn = false; if (this.tallQ.length && !this.queue.length && !this.cwBusy && !this.farBusy) this.tallNext(); // (the next one now, unless a low tile's turn: the worker builds it while this frame goes on)
   }
   // the nearest queued group whose ground is in (the baked layout's chunks under it, as a low tile waits for its: built
@@ -746,18 +753,26 @@ export class CityScenery extends CityBuilder {
     const tapes = {}; for (const rc of recs) { const T = this.ov.tapes[rc.ord]; if (T) tapes[rc.ord] = T; }
     return [{ type: 'tall', id: ++this.cwId, k, cx: H.x0 + (gi + 0.5) * GROUP * H.tile, cz: H.z0 + (gj + 0.5) * GROUP * H.tile, recs: recs.map((rc) => ({ o: rc.o, cx: rc.cx, cz: rc.cz, top: rc.top, ord: rc.ord, tk: rc.t.i + ',' + rc.t.j })), data, tapes, lyOn: this.layoutOn(), patch: this.marinaPatch(), fac }, tr];
   }
-  // group j's buildings back: its writers, collision boxes, far pack (its entries: the boxes'), occluders and stats made
-  // here again, then its meshes as tallGroup makes them
-  tallArrive(j, r) {
-    const remap = this.facadesIn(r), fws = new Map(r.fws.map(([fk, f]) => [fk, this.furnIn(f, remap)])), M = this.writerIn(r.M, null, remap);
-    const E = this.opsIn(r.ops, (w) => (w === 'M' ? M : fws.get(+w.slice(2))[w[0] === 'b' ? 'box' : 'tank']), null);
+  // group j's buildings back (its facade programs and writers made again when it came: tallStep): its collision boxes,
+  // far pack (its entries: the boxes'), occluders and stats made here again, then its meshes as tallGroup makes them
+  *tallArriveGen(j, r, remap, fws, M) {
+    const wr = (w) => (w === 'M' ? M : fws.get(+w.slice(2))[w[0] === 'b' ? 'box' : 'tank']), E = [];
+    let tq = performance.now();
+    for (let a = 0; a < r.ops.length; a += 256) { E.push(...this.opsIn(r.ops.slice(a, a + 256), wr, null)); if (performance.now() - tq > 4) { yield; tq = performance.now(); } } // (the collision boxes, a few hundred at a time)
     const pk = { ...r.pk, t: r.tIdx.map((i) => (i >= 0 ? E[i] : null)) };
     if (remap) for (let o = 0; o < pk.n * FAR_NP; o += FAR_NP) for (const q of [3, 4, 7, 10]) { const id = remap.get(pk.prm[o + q]); if (id != null) pk.prm[o + q] = id; } // (its facade programs: front, rear, walls, roof look)
     for (const ob of r.occ) { const t = this.tiles.get(ob.tk); delete ob.tk; (t.occ || (t.occ = [])).push(ob); }
     this.statsIn(r.stats); this.stats.tall += r.n;
-    this.tallMesh(j[0], M, r.lv, new Map(r.cells), r.occ, fws, new Map(r.ckOf), pk);
+    yield* this.tallMeshGen(j[0], M, r.lv, new Map(r.cells), r.occ, fws, new Map(r.ckOf), pk);
     this.tallMeshes = this.tallGroups.flatMap((g) => g.cells);
   }
+  // the groups back from the worker made, budget ms of them (in order)
+  tallArrived(budget) {
+    const A = this.tallArr, t0 = performance.now();
+    while (A.length && performance.now() - t0 < budget) if (A[0].next().done) { A.shift(); this.tallStats.worker++; }
+    const ms = performance.now() - t0; this.tallStats.ms += ms; this.tallStats.maxMs = Math.max(this.tallStats.maxMs, ms);
+  }
+
   // a cell's roof furniture (its writers, furnW): an InstancedMesh per kind, into the scene and the list L (own: their
   // own copy of the unit shapes, a low tile's: disposed with it)
   furnMeshes(fw, L, own, sh) {
@@ -807,7 +822,7 @@ export class CityScenery extends CityBuilder {
       const lv = g.lvF || g.lv; let n = 0; if (!near) for (let k = 0; k < nl; k++) if (d > this.levelD[nl - 1 - k]) n = lv[nl - 1 - k]; // (lvF: its far copies, once made)
       g.m.geometry.setDrawRange(0, n); g.m.visible = n > 0; g.m.castShadow = sh;
     }
-    if (this.tallQ?.length || this.tallJob) this.tallStep(); // (the tall groups left till after the start: first, the skyline)
+    if (this.tallQ?.length || this.tallJob || this.tallArr?.length) this.tallStep(); // (the tall groups left till after the start: first, the skyline)
     // low tiles: plan every ~100 m of camera movement, build one tile at a time (a few ms a frame)
     const R = this.lowR;
     if (!this.lastPlan || Math.hypot(cam.x - this.lastPlan.x, cam.z - this.lastPlan.z) > 100) {
