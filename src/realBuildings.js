@@ -10,6 +10,7 @@ import { CityScenery } from './realCity.js';
 import { Landmarks } from './realLandmarks.js';
 import { roadIndex, setBack, fitBox, footBoxes, inParts, irregular, lazyParts, FOOT, MAJOR, streetWalls, WORK, workSince, Refiner, fillBare } from './setback.js';
 import { inAirport, KEEP_BUILDING } from './airportGround.js';
+import { pinnedMarina, onMarina } from './marina.js';
 
 const CHUNK = 1000; // m: buildings are merged per 1 km cell (one draw call each), hidden beyond VIEW
 const NOW_R = 3500, NOW_SITE = 800; // m: buildings built at load round the start (where a start may put the vehicle, ~2 km off it, plus 800 m) and round a start site; the rest after (buildBuildings)
@@ -44,6 +45,8 @@ export class RealScenery {
     this.view = VIEW[W.qName] ?? 8000;
     world.flora?.setForestMask?.((x, z) => D.forest(x, z), W.loc.flora?.bare ? (x, z) => D.bare(x, z) : null); // mapped forests (OSM) instead of noise
     const t0 = performance.now();
+    // a place's pinned marina site (marina.js, #381), before the towns: they leave its patch clear
+    if (W.loc.marina && W.marinaSite === undefined) W.marinaSite = pinnedMarina(W.loc.id);
     if (D.city) this.city = new CityScenery(world, D, this.group); // a city: baked footprints, built as tiled meshes
     else { this.buildBuildings(D.osm.buildings); W.layout?.onActive((b) => this.relayout(b)); }
     this.landmarks = new Landmarks(world, D, this.group); // bridge structures, the Statue of Liberty, bridge decks to land on
@@ -76,6 +79,7 @@ export class RealScenery {
       const r = buildingRng(seed0, cx, cz);
       if (Math.abs(area) < (lowQ ? 60 : W.qName === 'medium' ? 25 : 0)) return; // lighter on tablets: no garden sheds
       if (inAirport(cx, cz, KEEP_BUILDING)) return; // the game's own airport (its fence and its lights' rows, airportGround.js)
+      if (onMarina(W, P)) return; // nor on the marina's patch (marina.js)
       // oriented bounding box: the edge direction giving the smallest rectangle; long axis u, half sizes hl >= hw, centre
       const obb = () => {
         let best = null;
@@ -776,3 +780,4 @@ function offset(pts, s) {
     return [p[0] - dz / L * s, p[1] + dx / L * s];
   });
 }
+

@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { STEP, slice } from './stepClock.js';
 import { buildingMaterial, buildingDepthMaterial, furnMaterial, furnDepthMaterial, dmgAttr, C, facade, facadeSpec, floodlit, linHex, LY0, LYS } from './buildings.js';
 import { toLocal } from './realworld.js';
+import { onMarina } from './marina.js';
 import { OcclusionBuffer, OCC_LAYER, inscribedBox, binBounds, worldBounds, shadowsSeeOccluded } from './occlusion.js';
 import { SNAP, chunkLines, linesIndex } from './layout/setbacks.js';
 import { decodeLayout } from './layout/format.js';
@@ -790,7 +791,7 @@ export class CityScenery {
     return (i + 32768) * 65536 + j + 32768;
   }
   cellCentre(k, e) { const H = this.city.hdr; return [H.x0 + (Math.floor(k / 65536) - 32768 + 0.5) * e, H.z0 + ((k % 65536) - 32768 + 0.5) * e]; }
-  skipped(R) { if (!this.hole) return false; const p = R.P[0]; return Math.hypot(p[0] - this.hole[0], p[1] - this.hole[1]) < 60; }
+  skipped(R) { if (onMarina(this.w, R.P)) return true; if (!this.hole) return false; const p = R.P[0]; return Math.hypot(p[0] - this.hole[0], p[1] - this.hole[1]) < 60; } // (the marina's patch: marina.js, #381)
 
   // How built-up a spot is: the tall buildings (city.bin's tall flag: 20 m and up, or big) counted in 100 m cells, once
   // at load. dense(x, z): a dozen or more within a block or two (Midtown, downtown Brooklyn, Jersey City's waterfront),
