@@ -17,6 +17,8 @@
 //                               views, each drawn once; out of the cockpit and back to chase, 3 s stepped)
 //   city worker                 the tiles nearest the aircraft built on the page and in the city worker: the same
 //                               bytes (cityworker.js; real time); then a tall group's far copies, the same
+//   road worker                 the road ribbons of the tiles nearest the aircraft, on the page and in the road worker: the
+//                               same bytes (roadworker.js; real time)
 //   Dragonfly (Arcade): helipad swapped in (realism doesn't rebuild the World); the helipad checks again, stepped
 //   Rocket: pad                 swapped in; padcheck.js rocket('nyc'): on the pad, 5 s hold, 10 s burn past the tower,
 //                               stepped
@@ -52,6 +54,7 @@ import { siteCheck, loopRun, judge } from '../stunts.js';
 import { faces, gameRun } from '../walls.js';
 import { wiringChecks, predictStart } from './wiring.js';
 import { cityWorkerCheck, farCheck, farKeep } from './cityworker.js';
+import { roadWorkerCheck } from './roadworker.js';
 
 const LOC = 'nyc';
 const TOL = 0.1; // m: the deepest anything may get inside a building (placecheck.py)
@@ -95,6 +98,7 @@ export async function run(T) {
 
     await T.step('city worker: low tiles as the page builds them', () => cityWorkerCheck(T));
     await T.step('city worker: far copies as the page makes them', () => farCheck(T));
+    await T.step('road worker: ribbons as the page builds them', () => roadWorkerCheck(T));
 
     await T.step('Dragonfly (Arcade): helipad', async () => { await begin('Dragonfly', { realism: 'arcade' }); return helipad(T); });
 
