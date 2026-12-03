@@ -45,7 +45,7 @@ import { heliRun, heliChecks } from '../helipadcheck.js';
 import { rocket, rocketChecks } from '../padcheck.js';
 import { tour, tourChecks } from '../smoke.js';
 import { sceneDrawn, eventsFired, phaseChecks } from '../shadercheck.js';
-import { stuntsIn, stuntsChecks } from '../startbakes.js';
+import { stuntsIn, stuntsChecks, waterIn, waterChecks } from '../startbakes.js';
 import { siteCheck, loopRun, judge } from '../stunts.js';
 import { faces, gameRun } from '../walls.js';
 import { wiringChecks, predictStart } from './wiring.js';
@@ -73,6 +73,7 @@ export async function run(T) {
     await T.step('stunt site planned == search == bake', async () => {
       const r = await stuntsIn(T.F.world);
       T.checks(stuntsChecks(r));
+      T.checks(waterChecks(await waterIn(T.F.world))); // (the water park's and marina's sites: waterSites.js)
     });
 
     await T.step('Dragonfly (Pilot): helipad', () => helipad(T));

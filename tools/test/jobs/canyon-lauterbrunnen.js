@@ -26,7 +26,7 @@
 import { tour, tourChecks, motorVoice, motorChecks } from '../smoke.js';
 import { rocket, rocketChecks } from '../padcheck.js';
 import { sceneDrawn, crash, phaseChecks } from '../shadercheck.js';
-import { stuntsIn, stuntsChecks } from '../startbakes.js';
+import { stuntsIn, stuntsChecks, waterIn, waterChecks } from '../startbakes.js';
 import { snap, damage, damaged, whole, settled, damageChecks, memoryChecks, freshChecks, startTypeCheck } from '../restart.js';
 
 const L = 'lauterbrunnen';
@@ -117,6 +117,7 @@ export async function run(T) {
   await T.step(`${L}: startbakes-stunts`, async () => {
     const r = await stuntsIn(T.F.world, L);
     T.checks(stuntsChecks(r));
+    T.checks(waterChecks(await waterIn(T.F.world))); // (the water park's and marina's sites: waterSites.js)
     return r.searched ? `site (${r.planned?.x}, ${r.planned?.z}); ${JSON.stringify(r.ms)}` : 'no site search here';
   });
   await T.step(`${L}: sweep: scene drawn + #187`, async () => {
