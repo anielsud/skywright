@@ -245,6 +245,11 @@ export class Post {
     this.renderPass = new RenderPass(new THREE.Scene(), new THREE.PerspectiveCamera());
     this.atmos = new AtmosPass(); this.atmos.enabled = false;
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.45, 0.55, 0.92);
+    // NaN/Inf-safe bloom: the blur chain spreads one bad scene pixel into a black square up to the full view height for
+    // that frame (a flashing black box in flight). Whatever drew it, it stays a single pixel: the bright pass drops it.
+    const hp = this.bloom.materialHighPassFilter;
+    hp.fragmentShader = hp.fragmentShader.replace('float v = luminance( texel.xyz );', 'float v = luminance( texel.xyz ); if ( !( v >= 0.0 && v < 65000.0 ) ) { texel = vec4( 0.0 ); v = 0.0; }');
+    if (!hp.fragmentShader.includes('65000.0')) console.warn('[post] bloom NaN guard not applied: LuminosityHighPassShader changed');
     this.output = new OutputPass();
     this.smaa = new SMAAPass(size.x, size.y); this.smaa.enabled = false;
     this.grade = new ShaderPass(GradeShader);
