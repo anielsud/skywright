@@ -1831,16 +1831,18 @@ async function boot() {
   if (VIEWER) return bootViewer();
   const saved = LS.get('current', null);
   await bootStep('vehicle', 'Building your vehicle…', 0.85, 3000);
-  preloadTownTextures(); preloadFoliage(); // flight textures: downloaded while the vehicle is built
   await cabinBakesReady; // (this device's saved cabin lighting, so a vehicle built before isn't baked again)
   hangar.setQuality(qualityTier());
   hangar.load(saved && saved.parts?.length ? saved : presets[0]);
+  const ready = hangarReady(); // (lit and compiled while the menus are built)
   await bootStep('hangar', 'Opening the hangar…', 1, 800);
   buildPalette(); renderInspector();
+  await ready;
   hangar.activate(true, { rebuild: false });
   requestAnimationFrame(frame);
   bootBar.times[bootBar.step] = Math.round(performance.now() - bootBar.t); LS.set('bootTimes', bootBar.times);
   $('#splash').classList.add('hide');
+  preloadTownTextures(); preloadFoliage(); // flight textures (5.8 MB on a first visit): once the hangar's own are in, not competing with them
   setTimeout(() => $('#splash').remove(), 900);
   setTimeout(drawPartThumbs, 1200); // after the splash has faded
   setTimeout(prewarmWorld, 2500);
@@ -1860,6 +1862,22 @@ async function boot() {
     addEventListener('focus', autoCheckUpdate);
   }
   exposeSky();
+}
+// The hangar under the splash, as its first frame will draw it: its textures and props in (up to 3 s: a slow first
+// download shows it without them, as before), the lighting baked from them, and every shader compiled on the GPU's
+// own threads (compileAsync). Drawn straight away it compiled its shaders one by one twice over, bare and then lit
+// once its props arrived (51 + 88 programs: a 0.35 s first frame and a 0.6 s freeze after the splash went).
+async function hangarReady() {
+  const env = hangar.env, t0 = performance.now();
+  while (env.loading && performance.now() - t0 < 3000) await new Promise((r) => setTimeout(r, 30));
+  if (env.loading || !env.tier) return;
+  // compiled for a target (compileAsync's compile is synchronous; it then waits on the GPU, uploading textures meanwhile)
+  const compileFor = (target) => { const was = renderer.getRenderTarget(); renderer.setRenderTarget(target); const done = compileAsync(hangar.scene, hangar.camera); renderer.setRenderTarget(was); return Promise.race([done, new Promise((r) => setTimeout(r, 5000))]); };
+  try {
+    await compileFor(env.prepareBake()); // the lighting bake draws the hangar into a cube map: its shaders first
+    hangar.bakeEnv({ compile: false });
+    await compileFor(isHigh(qualityTier()) && perf.level < 2 ? post.composer.readBuffer : null); // then as the frame will draw it: through the post chain (the same shaders) or straight to the screen
+  } catch (e) { console.warn('hangarReady', e); }
 }
 // ?viewer (src/viewer.js): no hangar, menus or update checks; the place's World starts loading as soon as the code is in
 async function bootViewer() {

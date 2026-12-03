@@ -976,10 +976,17 @@ export class HangarEnv {
   }
 
   // ---------- environment map: the hangar itself, seen from the build bay ----------
-  bakeEnvironment(hidden = []) {
+  // The bake's cube target and its first lighting (a generic room) set up; returns the cube target, so the shaders the
+  // bake draws with can be compiled for it beforehand (main.js hangarReady) instead of one by one inside it.
+  prepareBake() {
     const r = this.renderer;
     if (!this.cubeRT) { this.cubeRT = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType }); this.cubeCam = new THREE.CubeCamera(0.5, 6000, this.cubeRT); this.cubeCam.position.set(0, 5, 2); this.pmrem = new THREE.PMREMGenerator(r); }
     if (!this.scene.environment) { this.room = this.pmrem.fromScene(new RoomEnvironment(), 0.04); this.scene.environment = this.room.texture; this.scene.environmentIntensity = 0.5; }
+    return this.cubeRT;
+  }
+  bakeEnvironment(hidden = []) {
+    const r = this.renderer;
+    this.prepareBake();
     const vis = hidden.map((o) => o.visible); hidden.forEach((o) => (o.visible = false));
     const sh = [this.shafts.visible, this.dust.visible, this.floorU.reflOn.value]; this.shafts.visible = this.dust.visible = false; this.floorU.reflOn.value = 0;
     const auto = r.shadowMap.autoUpdate; r.shadowMap.autoUpdate = true; // first frame: draw the shadow maps for the bake too
