@@ -91,20 +91,29 @@ export async function upload(S) {
   S.F.scene.traverse((o) => { for (const m of [].concat(o.material || [])) { for (const k in m) up(m[k]); for (const k in m.uniforms || {}) up(m.uniforms[k]?.value); } });
   return seen.size;
 }
-// The streaming round the camera finished, for two frames running (what lands may ask for more): the baked layout's
-// chunks (nothing queued, meshing in its workers, loading or waiting to be added) and the trees (no cells queued, no
-// impostor chunks to rebuild). Both land a slice at a time over frames, the layout's from workers whenever they're done,
-// so a memory snapshot taken while some were still coming counted 1-4 more geometries one restart than the last: the
-// memory checks failed on some runs only (#377; the trees' impostors on CI's slower runner).
-const busyNow = (W) => { const L = W.layout, F = W.flora; return !!(L && (L.queue.size || L.busy || L.loading || L.done.length)) || !!(F && (F.queue?.length || F.impJob || F.impDirty || F.impDirtyCh?.size)); };
-export async function streamingQuiet(S, ms = 15000) {
-  const t0 = performance.now(); let calm = 0;
-  while (calm < 2 && performance.now() - t0 < ms) {
-    const W = S.F?.world; if (!W) return;
-    calm = busyNow(W) ? 0 : calm + 1;
-    await new Promise((r) => requestAnimationFrame(r));
+// The streaming round the camera finished: the baked layout's chunks (nothing queued, meshing in its workers, loading or
+// waiting to be added), the outer terrain tiles and the land streamed for them, and the trees (no cells queued, no
+// impostor chunks to rebuild: a cell waits for its terrain tile). A memory snapshot taken while any were still landing
+// counted 1-4 more geometries one restart than the last, more often on a slower machine: the memory checks failed on
+// some runs only (#377). So stepped (stepClock.js: the same streaming work a step on any machine; a short wait between
+// steps lets the layout's workers answer) until three rounds running have nothing busy and no new geometry in the scene.
+const busyNow = (W) => {
+  const L = W.layout, F = W.flora, T = W.tiles, G = W.real?.stream;
+  return !!(L && (L.queue.size || L.busy || L.loading || L.done.length)) // (the baked layout's chunks)
+    || !!(F && (F.queue?.length || F.impJob || F.impDirty || F.impDirtyCh?.size || F.tilesDirty)) // (the trees)
+    || !!(T && (T.queue?.length || T.treesDirty || T.job)) // (the outer terrain tiles: queued, or one being built)
+    || !!(G && (G.pending?.size || G.rects?.length)); // (streamed land: fetched, then the ground built from it rebuilt)
+};
+const sceneGeometries = (S) => { const g = new Set(); S.F.scene.traverse((o) => { if (o.geometry) g.add(o.geometry); }); return g.size; };
+export async function streamingQuiet(S, rounds = 240) {
+  let calm = 0, n = -1;
+  for (let r = 0; r < rounds && calm < 3; r++) {
+    if (!S.F?.world) return;
+    S.advance(0.25); await new Promise((res) => setTimeout(res, 25));
+    const m = sceneGeometries(S); calm = !busyNow(S.F.world) && m === n ? calm + 1 : 0; n = m;
   }
 }
+
 // after a start or a restart, as restart.py's running(): one game second stepped, (for a memory snapshot) the frame and
 // the uploads, then the snapshot
 export async function settled(S, { mem = false } = {}) {
