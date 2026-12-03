@@ -99,6 +99,17 @@ async def bake_water(cdp, url):
     with open(os.path.join(OUT, 'water.json'), 'w') as f: json.dump(W, f, separators=(',', ':'))
     back = json.load(open(os.path.join(OUT, 'water.json')))
     bad = [] if back == W else ['water.json read back differs from the sites the searches found']
+    # and a real flight's own search (one place, one tier) finds the same: a World built here mustn't drift from a flight's
+    await cdp.js("""import('./src/waterSites.js').then((m) => { m.forgetWater(); const S = __sky; S.settings.quality = 'low'; S.applyQuality();
+      Object.assign(S.flightCfg, { location: 'lauterbrunnen', mode: 'free', start: 'runway', online: false, time: 11, weather: 'clear' });
+      S.hangar.load(S.presets.find((d) => d.name === 'Kestrel')); S.startFlight(); return 1; })""")
+    await cdp.wait_for("__sky.F && __sky.F.world && __sky.F.world.loc.id === 'lauterbrunnen' && __sky.F.world.qName === 'low' && __sky.F.world.waterParks !== undefined", 300, 'a flight at lauterbrunnen (low)')
+    flown = await cdp.js("import('./src/waterSites.js').then((m) => m.solvedWater())")
+    await cdp.js('__sky.endFlight()')
+    strip = lambda s: s and {k: v for k, v in s.items() if k not in ('ms', 'why', 'tested', 'spots')}
+    for k, v in flown.items():
+        if strip(v) != strip(W['sites'].get(k)):
+            bad.append(f'water site {k}: a flight found {json.dumps(strip(v))}, the bake {json.dumps(strip(W["sites"].get(k)))}')
     print(f"water sites: {len(W['sites'])} for {len(locs)} places x {len(TIERS)} tiers in {time.time() - t0:.0f} s")
     return W, bad
 
