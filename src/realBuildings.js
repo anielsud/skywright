@@ -12,6 +12,7 @@ import { roadIndex, setBack, fitBox, footBoxes, inParts, irregular, lazyParts, F
 import { inAirport, KEEP_BUILDING } from './airportGround.js';
 
 const CHUNK = 1000; // m: buildings are merged per 1 km cell (one draw call each), hidden beyond VIEW
+const NOW_R = 3500, NOW_SITE = 800; // m: buildings built at load round the start (where a start may put the vehicle, ~2 km off it, plus 800 m) and round a start site; the rest after (buildBuildings)
 const VIEW = { low: 4500, medium: 8000, high: 14000 };
 // kind codes from the bake: 0 house, 1 apartments, 2 farm / barn / shed, 3 church, 4 industrial / commercial, 5 hotel, 6 public
 const WALLS = { plaster: [0xf2ece0, 0xe8dcc4, 0xefe2c8, 0xdcd0b8, 0xe6dccc, 0xd8d4c8, 0xf0e8d8], wood: [0xffffff, 0xf0e0c8, 0xd8b898, 0xc8a080] }; // tints over the photo atlas (buildings.js)
@@ -64,17 +65,17 @@ export class RealScenery {
     const trop = W.loc.osmStyle === 'tropical', rustic = W.loc.osmStyle === 'rustic', alpine = !trop && !rustic;
     this.lodgeZones = (W.loc.lodges || []).map(([lat, lon, rr]) => [...toLocal(W.real.meta, lat, lon), rr]);
     this.stats = { n: 0, roof: [0, 0, 0, 0, 0, 0], tiered: 0, balcony: 0, porch: 0, walk: 0, steeple: 0 }; // (what was built: tools/test/bldcheck.js)
-    for (const b of list) {
+    const one = (b) => {
       const [kind, hTag, lv, rsTag, rhTag, minH, flat] = b;
-      if (flat.length < 6) continue;
+      if (flat.length < 6) return;
       let P = []; for (let k = 0; k < flat.length; k += 2) P.push([flat[k], flat[k + 1]]);
       const ring = () => { let cx = 0, cz = 0, area = 0; for (let k = 0; k < P.length; k++) { const a = P[k], c = P[(k + 1) % P.length]; cx += a[0]; cz += a[1]; area += a[0] * c[1] - c[0] * a[1]; } return [cx / P.length, cz / P.length, area * 0.5]; };
       let [cx, cz, area] = ring();
       // each building's own random sequence, from where it stands (before any setback): its style is the same whichever
       // others are left out (Low skips the small ones, setbacks drop some) and whatever order they come in
       const r = buildingRng(seed0, cx, cz);
-      if (Math.abs(area) < (lowQ ? 60 : W.qName === 'medium' ? 25 : 0)) continue; // lighter on tablets: no garden sheds
-      if (inAirport(cx, cz, KEEP_BUILDING)) continue; // the game's own airport (its fence and its lights' rows, airportGround.js)
+      if (Math.abs(area) < (lowQ ? 60 : W.qName === 'medium' ? 25 : 0)) return; // lighter on tablets: no garden sheds
+      if (inAirport(cx, cz, KEEP_BUILDING)) return; // the game's own airport (its fence and its lights' rows, airportGround.js)
       // oriented bounding box: the edge direction giving the smallest rectangle; long axis u, half sizes hl >= hw, centre
       const obb = () => {
         let best = null;
@@ -93,13 +94,13 @@ export class RealScenery {
         return { ox: um * best.ux - vm * best.uz, oz: um * best.uz + vm * best.ux, ux, uz, hl, hw, ar: best.ar };
       };
       const P0 = P, A0 = Math.abs(area), O0 = obb();
-      if (!O0) continue;
+      if (!O0) return;
       const rect = A0 / Math.max(1, O0.ar);
       // ground under it: walls start just below the lowest corner
       let g0 = Infinity, g1 = -Infinity;
       for (const p of P0) { const h = W.sampleGrid(p[0], p[1]); g0 = Math.min(g0, h); g1 = Math.max(g1, h); }
       const wet = trop && (kind === 7 || g0 < wl + 0.2); // on stilts over the lagoon
-      if (wet ? A0 > 900 || g0 < wl - 15 : g0 < wl - 2) continue;
+      if (wet ? A0 > 900 || g0 < wl - 15 : g0 < wl - 2) return;
       const base = wet ? wl + DECK : g0 - 0.6;
       // (its looks, roof and height from the footprint as mapped: the setback below cuts the walls, not the style)
       let { ox, oz, ux, uz, hl, hw } = O0; const A = A0;
@@ -210,7 +211,7 @@ export class RealScenery {
       // rectangle) the house is trimmed as that rectangle: a smaller house under the same roof; a cut gable follows any cut.
       const ts = performance.now(), sb = setBack(roads, P, A0 >= MAJOR.area || hTag >= MAJOR.height || lv >= 8, roof === 1 || roof === 2, { h: walls + rise, tagged: hTag > 0 || lv > 0 }); this.setbacks.ms += performance.now() - ts;
       if (sb.through) this.setbacks.through++;
-      if (sb.drop) { this.setbacks.dropped++; continue; }
+      if (sb.drop) { this.setbacks.dropped++; return; }
       if (sb.cut) { this.setbacks.cut++; P = sb.P; [cx, cz, area] = ring(); ({ ox, oz, ux, uz, hl, hw } = obb() || O0); if (overZ != null) orient(); heights(); }
       const n = P.length;
       // the collision box: the footprint's, kept off the road (setback.js fitBox: a box reaches over the tarmac where the
@@ -285,20 +286,51 @@ export class RealScenery {
       e.wet = wet; e.kind = kind; e.roof = roof; e.rect = rect; e.walls = walls; e.chalet = chalet; e.pitch = roof === 0 ? 0 : rise / Math.max(0.1, hw); e.rise = rise; e.ridge = [ux, uz]; e.overMax = Math.hypot(chalet ? 1.2 : 0.6, overZ ?? (chalet ? 1.2 : 0.6)); e.stones = roofCell === C.ROOF_STONES; e.tagged = hTag > 0 || lv > 0; e.porch = porch || walkK >= 0; e.steeple = steeple; e.wet = wet; // (what it was built as: tools/test/bldcheck.js)
       this.grid.get(key).push(e);
       this.count++;
+    };
+    // which buildings now: within NOW_R of where the flight starts (World.startAt) or NOW_SITE of a site a start may pick
+    // after the World is built (the stunt parks' pads, the marina, the open-water spot): Jungfrau's 53k footprints,
+    // 20 % of them within 3.5 km of the airfield, were 0.8 s of the start (#371). Without a start (bakes, Node), all now.
+    const st = W.startAt, sites = st ? [...(W.stuntPlan?.pads || []).map((P) => [P.x, P.z, NOW_SITE]), ...(W.loc.marina ? [[...W.loc.marina.at, W.loc.marina.r + NOW_SITE]] : []), ...(W.loc.waterStart ? [[...W.loc.waterStart, NOW_SITE]] : [])] : [];
+    const later = [];
+    for (const b of list) {
+      if (!st) { one(b); continue; }
+      const f = b[6]; let x = 0, z = 0; for (let k = 0; k < f.length; k += 2) { x += f[k]; z += f[k + 1]; } x /= f.length / 2 || 1; z /= f.length / 2 || 1;
+      const d = Math.min(Math.hypot(x - st[0], z - st[1]) - NOW_R, ...sites.map(([a, c, r]) => Math.hypot(x - a, z - c) - r));
+      if (d <= 0) one(b); else later.push([Math.floor(x / CHUNK) + ',' + Math.floor(z / CHUNK), b, x, z, d]);
     }
+    const cd = new Map(); for (const e of later) cd.set(e[0], Math.min(cd.get(e[0]) ?? Infinity, e[4]));
+    later.sort((a, b) => cd.get(a[0]) - cd.get(b[0]) || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)); // (nearest chunk first; a chunk's buildings together)
     this.footStats.ready = true; this.loadWork = { ...workSince(w0), irr: this.footStats.irr, n: this.footStats.n }; // (setback.js WORK at load: tools/test/setbacks.js)
     this.buildPiers(W.real.osm.piers || []);
     const mat = (this.mat = buildingMaterial({ cellPx: { low: 128, medium: 192, ultra: 384 }[W.qName] ?? 256, interiors: W.qName !== 'low' })); // the towns' atlas
     W.windowMats = W.windowMats || []; W.windowMats.push(mat);
     this.chunkList = [];
-    for (const ch of this.chunks.values()) {
-      if (ch.B.empty) continue;
-      const g = ch.B.toGeometry(), m = new THREE.Mesh(g, mat); m.customDepthMaterial = buildingDepthMaterial();
-      m.castShadow = W.qBase === 'high'; m.receiveShadow = true;
-      this.group.add(m);
-      this.chunkList.push({ m, x: ch.x / ch.n, z: ch.z / ch.n, r: g.boundingSphere.radius });
+    // each chunk's buildings as one mesh (the chunks built so far: at load, then each deferred batch's)
+    const flush = (busy = null) => { // (busy: a chunk still being filled, left for the next flush)
+      for (const [k, ch] of this.chunks) {
+        if (k === busy) continue;
+        this.chunks.delete(k);
+        if (ch.B.empty) continue;
+        const g = ch.B.toGeometry(), m = new THREE.Mesh(g, mat); m.customDepthMaterial = buildingDepthMaterial();
+        m.castShadow = W.qBase === 'high'; m.receiveShadow = true;
+        this.group.add(m);
+        this.chunkList.push({ m, x: ch.x / ch.n, z: ch.z / ch.n, r: g.boundingSphere.radius });
+      }
+    };
+    flush();
+    // the rest after the start (World.later), nearest first, ~6 ms of a frame at a time; each chunk's mesh once all of
+    // its buildings are in, and re-placed on any baked layout chunk already active under it (relayout: as when one arrives)
+    if (later.length) {
+      const BUDGET = 6; let at = 0;
+      const job = () => {
+        const t1 = performance.now(), from = at;
+        while (at < later.length && performance.now() - t1 < BUDGET) one(later[at++][1]);
+        const busy = at < later.length && at > 0 && later[at][0] === later[at - 1][0] ? later[at][0] : null; flush(busy);
+        for (const c of W.layout?.active?.values() || []) { const b = { x0: c.L.x0, z0: c.L.z0, x1: c.L.x0 + c.L.size, z1: c.L.z0 + c.L.size, k: c.k }; if (later.slice(from, at).some(([, , x, z]) => x > b.x0 - CHUNK && x < b.x1 + CHUNK && z > b.z0 - CHUNK && z < b.z1 + CHUNK)) this.relayout(b); }
+        if (at < later.length) W.later.unshift(job); // (the next slice next frame)
+      };
+      (W.later ??= []).push(job);
     }
-    this.chunks = null;
   }
   // a baked layout chunk's surface arrived (#294): each building standing in it moved up or down onto it (its
   // walls from just below its lowest corner, as built: its vertices, one run in its chunk's mesh, and its collision disc)

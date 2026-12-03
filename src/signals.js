@@ -71,13 +71,13 @@ export class Signals {
     const into = (this.into = new Map()); this.graph = graph;
     for (const L of graph.lanes) { let a = into.get(L.to); if (!a) into.set(L.to, (a = [])); a.push(L); }
     for (const [key, inc] of into) {
-      if (!key.startsWith('n')) continue;
+      if (!(key >= 0)) continue; // (a junction's node, not a dead end: laneGraph.js)
       const legs = new Set([...inc, ...(graph.out.get(key) || [])].map((L) => L.piece)); if (legs.size < 4) continue; // (a crossroads: four legs, one-way or two-way)
       const dirs = inc.map((L) => { const { rd, a, b } = L.piece, P = rd.pts, i1 = L.fwd ? b : a, i0 = L.fwd ? Math.max(a, b - 1) : Math.min(b, a + 1), p = P[i1], q = P[i0]; return { L, yaw: Math.atan2(p.x - q.x, p.z - q.z), p }; });
       const y0 = dirs[0].yaw, ax = (y) => { const d = Math.abs(Math.atan2(Math.sin(y - y0), Math.cos(y - y0))); return d < Math.PI / 4 || d > (3 * Math.PI) / 4 ? 0 : 1; };
       const lanes = new Map(), groups = [0, 0]; for (const d of dirs) { const g = ax(d.yaw); lanes.set(d.L, g); groups[g]++; }
       if (!groups[0] || !groups[1]) continue; // (a fork, not a crossroads)
-      const p = dirs[0].p, h = (key.length * 7.13 + parseInt(key.slice(1), 10) * 0.6180339) % 1;
+      const p = dirs[0].p, h = ((String(key).length + 1) * 7.13 + key * 0.6180339) % 1; // (as from its old key, 'n' + id)
       this.nodes.set(key, { key, x: p.x, y: p.y, z: p.z, off: h * CYCLE, lanes, heads: dirs.map((d) => ({ yaw: d.yaw, group: lanes.get(d.L) })) });
     }
   }

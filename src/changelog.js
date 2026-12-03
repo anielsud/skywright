@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.272.0', items: [
+    "The Jungfrau Region loads faster: faraway villages fill in during your first seconds of flight.",
+  ] },
   { v: '1.271.0', items: [
     "The hangar opens faster and no longer freezes for a moment just after it appears.",
   ] },
