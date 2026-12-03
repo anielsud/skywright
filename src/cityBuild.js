@@ -8,9 +8,10 @@ import { C, facade, facadeSpec, floodlit, linHex, LY0, LYS } from './facades.js'
 import { inscribedBox } from './occlusion.js';
 import { SNAP } from './layout/setbacks.js';
 import { onPatch } from './waterSites.js';
-import { roadIndex, LATER, setBack, holeInside, fitBox, footBoxes, boundBox, inParts, irregular, lazyParts, packRing, unpackRing, FOOT, MAJOR, streetWalls, PASSAGE, clip, intrusion, WORK, workSince, Refiner, fillBare } from './setback.js';
+import { setBack, holeInside, fitBox, footBoxes, boundBox, irregular, FOOT, MAJOR, streetWalls, PASSAGE, clip, intrusion, fillBare } from './setback.js';
 
 export const PQ = 16; // GPU position units per metre: int16 positions relative to each mesh's centre (+-2 km, 6 cm steps)
+export const LOW_CELL = 500; // (m) a low tile's buildings: one mesh per cell (by a footprint's middle), culled each on its own
 export const DENSE = 12; // tall buildings within ~300 m (CityScenery.dense): a built-up spot
 export const SUP = 25; // (m) the cells base() looks for what stands under a part in
 export const REACH = 24, FRONT = 40, CONE = 0; // (m) a wall facing a street within REACH of its pavement (CONE: setback.js streetWalls, out in front of it at any angle) is a street front (shop fronts, doors: the city's streets are drawn narrower than the real ones, and a forecourt or plaza can stand between); else the walls facing the nearest street within FRONT
@@ -404,6 +405,32 @@ export class CityBuilder {
   marinaPatch() { return null; }
   restore() {}
   lazyBoxes() {}
+  // a low tile's building lines (setback.js's road index for its footprints), its writers (a cell's MeshW, the tile's
+  // roof furniture: CityScenery's draw themselves)
+  linesOf() { return null; }
+  cellWriter(cx, cz, cap) { return new MeshW(cx, cz, cap); }
+  furnWriter(cx, cz) { return furnW(cx, cz); }
+
+  // ---- a low tile: its records into its writers (st: { o, r, cells: ck -> MeshW, fw, occ }, from record st.r on) until
+  // more() says stop (checked every 32 records: false, not done) or every record's in (true). CityScenery.buildLowStep
+  // on the page, a few ms a frame; the city worker all at once.
+  lowRecords(t, st, more) {
+    const U = this.city.U, S = this.city.S, R = {};
+    const minA = this.qn === 'low' ? 60 : this.qn === 'medium' ? 25 : 0;
+    this.curTile = t.i + ',' + t.j; this.bt = t; this.curLines = this.linesOf(t); /* (its building lines: TileLines) */
+    while (st.r < t.nLow) {
+      readRec(U, S, st.o, this.q, ...this.tileCentre(t.i, t.j), R); st.o = R.next; st.r++;
+      if (this.skipped(R)) continue;
+      if (minA && Math.abs(area2(R.P)) < minA) break; // sorted by area: the rest are smaller still
+      const ck = this.cellKey(R.P, LOW_CELL, t); let M = st.cells.get(ck);
+      if (!M) { st.cells.set(ck, (M = this.cellWriter(...this.cellCentre(ck, LOW_CELL), 4096))); M.fw = st.fw || (st.fw = this.furnWriter(...this.tileCentre(t.i, t.j))); }
+      const v0 = M.n; this.lastFoot = this.lastBase = null; this.building(M, R, false);
+      const ob = M.n > v0 && this.occluder(R, false); if (ob) { ob.ck = ck; (st.occ || (st.occ = [])).push(ob); }
+      if ((st.r & 31) === 0 && !more()) { this.curTile = this.bt = this.curLines = null; return false; }
+    }
+    this.curTile = this.bt = this.curLines = null;
+    return true;
+  }
   tileCentre(i, j) { const H = this.city.hdr; return [H.x0 + (i + 0.5) * H.tile, H.z0 + (j + 0.5) * H.tile]; }
 
 

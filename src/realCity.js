@@ -12,17 +12,19 @@
 import * as THREE from 'three';
 import { STEP, slice } from './stepClock.js';
 import { buildingMaterial, buildingDepthMaterial, furnMaterial, furnDepthMaterial, dmgAttr } from './buildings.js';
-import { C } from './facades.js';
-import { CityBuilder, MeshW as MeshWriter, FurnK as FurnWriter, readRec, cityParts, OCC, PQ, FURN, FAR_NP, TANK, farRing, farPack, farDone, farBytes, farPut, farMix, inside, area2, obb, hash } from './cityBuild.js';
+import { C, NCELL, facadeSync, facadeTable } from './facades.js';
+import { CityBuilder, MeshW as MeshWriter, FurnK as FurnWriter, readRec, cityParts, OCC, PQ, FAR_NP, TANK, farRing, farPack, farDone, farBytes, farPut, farMix, hash } from './cityBuild.js';
 import { marinaPatch } from './waterSites.js';
 import { toLocal } from './realworld.js';
-import { OcclusionBuffer, OCC_LAYER, inscribedBox, binBounds, worldBounds, shadowsSeeOccluded } from './occlusion.js';
-import { SNAP, chunkLines, linesIndex } from './layout/setbacks.js';
+import { OcclusionBuffer, OCC_LAYER, binBounds, worldBounds, shadowsSeeOccluded } from './occlusion.js';
+import { chunkLines, linesIndex } from './layout/setbacks.js';
 import { decodeLayout } from './layout/format.js';
-import { roadIndex, LATER, setBack, holeInside, fitBox, footBoxes, boundBox, inParts, irregular, lazyParts, packRing, unpackRing, FOOT, MAJOR, streetWalls, PASSAGE, clip, intrusion, WORK, workSince, Refiner, fillBare } from './setback.js';
+import { roadIndex, LATER, fitBox, footBoxes, inParts, lazyParts, packRing, unpackRing, WORK, workSince, Refiner } from './setback.js';
 
 const GROUP = 2, TALL_NOW = 2000, TALL_SITE = 300; // (TALL_NOW: m from the start, the tall buildings built at load: buildTall) tall buildings: the far ones drawn by height, by their distance to these GROUP x GROUP data tiles
-const TALL_CELL = 500, LOW_CELL = 500; // (m) one mesh per cell (by a footprint's middle): culled each on its own
+// low tiles built in the city worker (cityWorker.js); ?cityworker=0: on the page, as under the test stepper
+const CW_ON = !(typeof location !== 'undefined' && /[?&]cityworker=0\b/.test(location.search || ''));
+const TALL_CELL = 500; // (m) one mesh per cell (by a footprint's middle): culled each on its own (a low tile's: cityBuild.js LOW_CELL)
 const FURN_CELL = 1000; // (m) roof furniture: an InstancedMesh per kind per FURN_CELL cell of a tall group (a low tile's: per tile), culled each on its own (FurnK)
 const LOW_R = { low: 900, medium: 1600, high: 2400, ultra: 2600 }; // low buildings within this distance of the camera
 const LEVELS = [150, 70, 35, 0]; // tall meshes, sorted by height: a far mesh draws only buildings >= LEVELS[k] m
@@ -269,6 +271,9 @@ export class CityScenery extends CityBuilder {
   marinaPatch() { const s = this.w.marinaSite; if (s !== this.mSite) { this.mSite = s; this.mPatch = marinaPatch(s, !!this.w.loc.marina?.river); } return this.mPatch; } // (World.marinaSite: set once the marina's planned)
   restore(t) { this.w.destruct?.restore(t); }
   lazyBoxes(t, ...a) { lazyBoxes(this, t, ...a); }
+  linesOf(t) { return this.lines?.get(t) || null; }
+  cellWriter(cx, cz, cap) { return new MeshW(cx, cz, cap); }
+  furnWriter(cx, cz) { return furnW(cx, cz); }
   // ---------------- tall buildings: all at load, merged per GROUP x GROUP tiles ----------------
   buildTall() {
     const H = this.city.hdr, U = this.city.U, S = this.city.S, groups = new Map();
@@ -557,31 +562,114 @@ export class CityScenery extends CityBuilder {
 
   // ---------------- low buildings: streamed by tile ----------------
   buildLowStep(t, budget) {
-    const U = this.city.U, S = this.city.S, R = {}, t0 = performance.now(), r0 = t.st?.r ?? 0; // (r0: under the test stepper, 32 records per ms of budget a step, stepClock.js)
+    const t0 = performance.now(), r0 = t.st?.r ?? 0; // (r0: under the test stepper, 32 records per ms of budget a step, stepClock.js)
     const st = t.st || (t.st = { o: t.lowOff, r: 0, cells: new Map() }); // (one writer per LOW_CELL cell of the tile)
-    const minA = this.qn === 'low' ? 60 : this.qn === 'medium' ? 25 : 0;
-    this.curTile = t.i + ',' + t.j; this.bt = t; this.curLines = this.lines?.get(t) || null; /* (its building lines: TileLines) */
-    while (st.r < t.nLow) {
-      readRec(U, S, st.o, this.q, ...this.tileCentre(t.i, t.j), R); st.o = R.next; st.r++;
-      if (this.skipped(R)) continue;
-      if (minA && Math.abs(area2(R.P)) < minA) break; // sorted by area: the rest are smaller still
-      const ck = this.cellKey(R.P, LOW_CELL, t); let M = st.cells.get(ck);
-      if (!M) { st.cells.set(ck, (M = new MeshW(...this.cellCentre(ck, LOW_CELL), 4096))); M.fw = st.fw || (st.fw = furnW(...this.tileCentre(t.i, t.j))); }
-      const v0 = M.n; this.lastFoot = this.lastBase = null; this.building(M, R, false);
-      const ob = M.n > v0 && this.occluder(R, false); if (ob) { ob.ck = ck; (st.occ || (st.occ = [])).push(ob); }
-      if ((st.r & 31) === 0 && (STEP.on ? st.r - r0 >= budget * 32 : performance.now() - t0 > budget)) { this.curTile = this.bt = this.curLines = null; return false; }
-    }
-    this.curTile = this.bt = this.curLines = null;
+    if (!this.lowRecords(t, st, () => !(STEP.on ? st.r - r0 >= budget * 32 : performance.now() - t0 > budget))) return false;
+    this.lowFinish(t, st.cells, st.occ, st.fw);
+    return true;
+  }
+  // a low tile built (on the page or by the city worker): its cells' meshes into the scene, its occluders, its roof furniture
+  lowFinish(t, cells, occ, fw) {
     t.st = null; t.low = true; t.meshes = []; t.tris = 0; // (t.low: built; t.meshes: its cells' meshes)
     const cellM = new Map();
-    for (const [ck, M] of st.cells) {
+    for (const [ck, M] of cells) {
       if (!M.n) continue;
       const m = M.mesh(this.mat); m.castShadow = W_SHADOW(this.w); m.receiveShadow = true; binBounds(m, m.geometry.attributes.position.array, m.geometry.index.array, m.geometry.index.count, 4); // (its bounds in columns: occlude())
       t.tris += M.ni / 3; t.meshes.push(m); this.group.add(m); cellM.set(ck, m);
     }
-    t.occL = (st.occ || []).filter((ob) => (ob.m = cellM.get(ob.ck)));
-    t.furn = []; this.furnMeshes(st.fw, t.furn, true, W_SHADOW(this.w));
+    t.occL = (occ || []).filter((ob) => (ob.m = cellM.get(ob.ck)));
+    t.furn = []; this.furnMeshes(fw, t.furn, true, W_SHADOW(this.w));
+  }
+  // ---- low tiles in the city worker (cityWorker.js: what it's sent and sends back)
+  // the worker, made the first time a low tile wants it; null: none (no Worker, no building lines (the worker's
+  // footprints read only those), the bake's run, ?cityworker=0, or it failed)
+  cw() {
+    if (this.cwW !== undefined) return this.cwW;
+    this.cwW = null;
+    if (!CW_ON || typeof Worker === 'undefined' || !this.lines || CityScenery.bake) return null;
+    try {
+      const w = new Worker(new URL('./cityWorker.js', import.meta.url), { type: 'module' });
+      w.onmessage = (e) => { const t = this.cwJobs.get(e.data.id); this.cwJobs.delete(e.data.id); if (t?.job?.id === e.data.id) t.job.reply = e.data; };
+      w.onerror = (e) => { console.warn('[city worker]', e.message || e); this.cwStop(true); };
+      if (!this.dens) this.density(); // (dense(): every tile's tall records counted, and the worker gets only some tiles)
+      if (!this.cwEnd) { const ts = [...this.tiles.entries()].sort((a, b) => a[1].off - b[1].off); this.cwEnd = new Map(ts.map(([k], i) => [k, i + 1 < ts.length ? ts[i + 1][1].off : this.city.U.length])); } // (a tile's records: off up to the next tile's)
+      w.postMessage({ type: 'init', n: this.city.U.length, hdr: this.city.hdr, qn: this.qn, masts: this.masts, hole: this.hole, helipads: this.helipads, dens: [...this.dens], fac: facadeTable() });
+      this.cwW = w; this.cwJobs = new Map(); this.cwHave = new Set(); this.cwFac = facadeTable().length; this.cwId = 0; this.cwBusy = null;
+    } catch (e) { console.warn('[city worker]', e); this.cwW = null; }
+    return this.cwW;
+  }
+  // the worker gone (dead: for good, the tiles built here from now on; else made again when next wanted) and its job
+  cwStop(dead) {
+    if (this.cwBusy) this.lowCancel(this.cwBusy);
+    this.cwW?.terminate(); this.cwW = dead ? null : undefined;
+  }
+  lowCancel(t) {
+    if (!t.job) return;
+    this.cwJobs?.delete(t.job.id); t.job = null; if (this.cwBusy === t) this.cwBusy = null;
+  }
+  // tile t's job, a step on: sent ('foot'); its footprints' ground looked up and sent back ('build'); built. True once built.
+  lowJob(t) {
+    const j = t.job;
+    if (!j) { this.lowSend(t); return false; }
+    const r = j.reply; if (!r) return false;
+    j.reply = null;
+    if (r.err) { console.warn('[city worker]', r.err); this.cwStop(true); return false; }
+    if (j.phase === 'foot') {
+      const hy = new Float64Array(r.ly.length / 2), hw = new Float64Array(r.wp.length / 2);
+      for (let k = 0; k < hy.length; k++) hy[k] = this.layoutY(r.ly[k * 2], r.ly[k * 2 + 1]);
+      for (let k = 0; k < hw.length; k++) hw[k] = this.worldY(r.wp[k * 2], r.wp[k * 2 + 1]);
+      j.phase = 'build'; this.cwJobs.set(j.id, t);
+      this.cwW.postMessage({ type: 'build', id: j.id, t: j.t, ly: r.ly, wp: r.wp, hy, hw }, [r.ly.buffer, r.wp.buffer, hy.buffer, hw.buffer]);
+      return false;
+    }
+    t.job = null; this.cwBusy = null;
+    this.lowArrive(t, r);
     return true;
+  }
+  // tile t to the worker: the records of the tiles round it it hasn't got (every tile its records' box reaches: what
+  // base() looks under a part in), its building lines, the facade programs made since the last job
+  lowSend(t) {
+    const J = this.lines.get(t), b = t.lbox, H = this.city.hdr, T = H.tile, recs = [], tr = [];
+    for (let i = Math.floor((b.x0 - H.x0) / T); i <= Math.floor((b.x1 - H.x0) / T); i++) for (let j = Math.floor((b.z0 - H.z0) / T); j <= Math.floor((b.z1 - H.z0) / T); j++) {
+      const k = i + ',' + j, tt = this.tiles.get(k); if (!tt || this.cwHave.has(k)) continue;
+      this.cwHave.add(k); const data = this.city.U.slice(tt.off, this.cwEnd.get(k)); recs.push({ key: k, off: tt.off, data }); tr.push(data.buffer);
+    }
+    const segs = new Float64Array(J.segs.length * 10); J.segs.forEach((s, k) => { for (let q = 0; q < 10; q++) segs[k * 10 + q] = s[q]; }); tr.push(segs.buffer);
+    const fac = facadeTable().slice(this.cwFac); this.cwFac += fac.length;
+    const id = ++this.cwId, jt = { i: t.i, j: t.j, off: t.off, nTall: t.nTall, nLow: t.nLow, lowOff: t.lowOff };
+    t.job = { id, phase: 'foot', t: jt, reply: null }; this.cwJobs.set(id, t); this.cwBusy = t;
+    this.cwW.postMessage({ type: 'foot', id, t: jt, recs, segs, set: J.set, kept: J.kept, lyOn: this.layoutOn(), patch: this.marinaPatch(), fac }, tr);
+  }
+  // tile t back from the worker: its writers made again (destruction.js finds a building's vertices through them), the
+  // collision boxes made in the order building() made them, the stats added, then finished as a tile built here is
+  lowArrive(t, r) {
+    // the facade programs it made, made here in the same order (an id that came out different, the page having made
+    // others meanwhile: written again in the vertices, and the worker made again, its table no longer this one's)
+    const ids = facadeSync(r.fac); let remap = null;
+    ids.forEach((id, k) => { const w = NCELL + r.fac0 + k; if (id !== w) (remap ||= new Map()).set(w, id); });
+    if (remap) this.cwStop(false); else this.cwFac = r.fac0 + r.fac.length;
+    const furn = (f) => Object.assign(Object.create(FurnK.prototype), f, { cap: f.n, geo: null, dmgW: null });
+    const fw = r.fw && { cx: r.fw.cx, cz: r.fw.cz, box: furn(r.fw.box), tank: furn(r.fw.tank) }, cells = new Map();
+    for (const c of r.cells) {
+      const M = Object.assign(Object.create(MeshW.prototype), c, { cap: c.n, fw, dmgW: null });
+      if (remap) for (let k = 0; k < M.n * 4; k += 4) { const id = remap.get(M.atl[k]); if (id != null) M.atl[k] = id; }
+      cells.set(c.ck, M);
+    }
+    if (remap && fw) for (const K of [fw.box, fw.tank]) for (let k = 0; k < K.n * 4; k++) if ((k & 3) < 2) { const id = remap.get(K.fi[k]); if (id != null) K.fi[k] = id; }
+    for (const { b, y0, y1, tile, p } of r.ops) {
+      const e = this.addBox(b, y0, y1, tile);
+      if (p.parts) e.parts = p.parts;
+      if (p.lz) lazyBoxes(this, e, ...p.lz, t);
+      for (const k of ['below', 'through', 'passage', 'fixed', 'dk', 'look', 'type']) if (p[k] !== undefined) e[k] = p[k];
+      if (p.rng) e.rng = p.rng.map(([w, s, n]) => [w === 'box' || w === 'tank' ? fw[w] : cells.get(w), s, n]);
+      if (p.re) this.restore(e);
+    }
+    const S = r.stats, add = (to, from) => { for (const k in from) if (typeof from[k] === 'number') to[k] = k === 'max' ? Math.max(to[k] || 0, from[k]) : (to[k] || 0) + from[k]; };
+    add(this.setbacks, S.setbacks); add(this.footStats, S.footStats); add(this.roofStats, S.roofStats);
+    const RS = this.roofStats; for (const [c, n] of Object.entries(S.roofStats.cells)) RS.cells[c] = (RS.cells[c] || 0) + n; for (const c of S.roofStats.cols) RS.cols.add(c);
+    const G = this.gf; G.front += S.gf.front; G.ground += S.gf.ground; G.parts += S.gf.parts; for (const m of S.gf.miss) if (G.miss.length < 5) G.miss.push(m);
+    this.grounded += S.grounded; this.nested += S.nested; this.kiosks += S.kiosks; this.passages.push(...S.passages);
+    this.lowFinish(t, cells, r.occ, fw);
   }
   // a cell's roof furniture (its writers, furnW): an InstancedMesh per kind, into the scene and the list L (own: their
   // own copy of the unit shapes, a low tile's: disposed with it)
@@ -602,6 +690,7 @@ export class CityScenery extends CityBuilder {
     return out;
   }
   dropLow(t) {
+    this.lowCancel(t);
     for (const m of t.meshes || []) { this.group.remove(m); m.geometry.dispose(); }
     for (const f of t.furn || []) { this.group.remove(f); f.geometry.dispose(); f.dispose(); }
     t.furn = null;
@@ -651,6 +740,10 @@ export class CityScenery extends CityBuilder {
     while (go && this.queue.length) {
       const t = this.queue[0];
       if (t.low) { this.queue.shift(); continue; }
+      // (in the city worker, one tile at a time; under the test stepper on the page, a step's share at a time: a tile
+      // half built in the worker then is built again here)
+      if (!STEP.on && !t.st && this.cw()) { const b = this.cwBusy || t; if (this.lowJob(b)) { const k = this.queue.indexOf(b); if (k >= 0) this.queue.splice(k, 1); } break; }
+      if (this.cwBusy) this.lowCancel(this.cwBusy);
       if (this.buildLowStep(t, budget)) this.queue.shift();
       break;
     }
