@@ -649,6 +649,10 @@ if (SOLVER !== 'dev') {
   try { take(JSON.parse(localStorage.getItem(POSTURE_LS))); } catch { /* storage unavailable */ }
   take(await postureBake);
 }
+// (solvePosture: a posture refitted to a changed seat. Only while the hangar rebuilds for an edit (setRefit, hangar.js):
+// anywhere else (a flight, the deploy's bake, the tests) every posture is solved for its seat, whatever was solved before)
+const LAST = new Map(), REFIT_K = 0.01; let REFIT = false; export const refitStats = { kept: 0, worse: 0, solved: 0 };
+export const setRefit = (on) => { REFIT = !!on; };
 const ADJ_KEYS = ['pedZ', 'pedY', 'seatZ', 'seatY']; // (what a vehicle may declare adjustable: Rig.adjustVars)
 class Rig {
   constructor(kind, ctl, outfit, seed, opts = {}) {
@@ -753,6 +757,22 @@ class Rig {
   solvePosture() {
     const key = [this.kind, this.ctl, this.seed % PEOPLE.length, JSON.stringify(this.opts.seat), JSON.stringify(this.opts.helm || null)].join('|');
     if (POSTURES.has(key)) { const r = POSTURES.get(key); this.gripA = r.gripA && { ...r.gripA }; this.postureScore = r.score; return { ...r.v }; }
+    // A seat changed by an edit in the hangar (a part moved: the cockpit's tub, from the skin blend, shifts): the posture
+    // last solved for this person, controls and seat layout, if it scores no worse in this seat (the solve's own cost,
+    // clearances included: REFIT_K), is kept: no solve (~0.2-0.4 s). Compared with the posture last solved, not the
+    // last kept, so a run of edits can't drift.
+    const fam = [this.kind, this.ctl, this.seed % PEOPLE.length, JSON.stringify(this.opts.helm || null)].join('|'), nums = [];
+    const sig = JSON.stringify(this.opts.seat ?? null, (k, x) => (typeof x === 'number' ? (nums.push(x), 0) : x)), last = LAST.get(fam);
+    if (REFIT && last && last.sig === sig) {
+      this.solving = true; this.gripA = last.r.gripA && { ...last.r.gripA }; delete this.armSol;
+      this.configure({ ...last.r.v }); const c = this.postureCost(); this.solving = false;
+      if (c <= last.r.score + Math.abs(last.r.score) * REFIT_K + 1e-4) {
+        refitStats.kept++; this.postureScore = c;
+        POSTURES.set(key, { v: { ...last.r.v }, gripA: this.gripA && { ...this.gripA }, score: c });
+        return { ...last.r.v };
+      }
+      refitStats.worse++; delete this.armSol;
+    }
     const VARS = [['lean', 0.05, 0.5, 0.08], ['flex', 0, 0.9, 0.12], ['prot', 0, 0.35, 0.06], ['slide', 0, 0.14, 0.03], ['shin', 0.05, 1.1, 0.12], ['splay', 0, 0.35, 0.08]];
     if (this.ctl === 'wheel') VARS.push(['colZ', -0.05, 0.05, 0.025], ['colY', -0.05, 0.05, 0.025]); // (a tilt helm's few centimetres; where the helm is, is the vehicle's)
     VARS.push(...this.adjustVars()); // (pedals, a seat on rails: whatever the vehicle declared adjustable, within its travel)
@@ -779,6 +799,7 @@ class Rig {
     let v = win.v, best = win.c; this.gripA = win.gripA; delete this.armSol;
     this.solving = false; this.postureScore = best;
     POSTURES.set(key, { v: { ...v }, gripA: this.gripA && { ...this.gripA }, score: best }); keepPostures();
+    LAST.set(fam, { sig, nums, r: POSTURES.get(key) }); refitStats.solved++;
     return v;
   }
   // ---- adjustable controls and seat ----
