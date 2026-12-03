@@ -20,7 +20,8 @@ export const REACH = 24, FRONT = 40, CONE = 0; // (m) a wall facing a street wit
 // occlude from lowA m2 of footprint (tall ones whatever their size)
 export const OCC = { on: true, h: 150, r: 1000, max: 64, corners: 40000, lowA: 300 };
 export const LEVELS = [150, 70, 35, 0]; // tall meshes, sorted by height: a far mesh draws only buildings >= LEVELS[k] m (realCity.js)
-export const FAR_TOL = 1.2, FAR_TOL_G = 2.4, SECT = 16; // (the far copies' footprints simplified to FAR_TOL m, a group mesh's to FAR_TOL_G; SECT compass sectors: realCity.js FAR)
+export const FAR_TOL = 1.2, FAR_TOL_G = 2.4, SECT = 16;
+export const TALL_CELL = 500, FURN_CELL = 1000; // (m) a tall group's meshes, one per cell, and its roof furniture's, one per kind per cell (realCity.js) // (the far copies' footprints simplified to FAR_TOL m, a group mesh's to FAR_TOL_G; SECT compass sectors: realCity.js FAR)
 export const FAR_NP = 24; // (farRec: numbers kept per building)
 // roof furniture per tier: tank sides, rooftop units, hatches; both faces of a tank's stand (seen through it)
 // (Low: no platform beams under a tank, no stair bulkheads on the walk-ups, which have no elevator)
@@ -508,6 +509,31 @@ export class CityBuilder {
     }
     this.curTile = this.bt = this.curLines = null;
     return true;
+  }
+  // A tall group's buildings (recs: its records, tallest first: realCity.js tallGroup, or the city worker's 'tall'), written
+  // into its writer M, with their far packs (farRec): the index counts where each LEVELS height starts (lv), each TALL_CELL
+  // cell's index runs (cells: ck -> start, end, late start, late end, top, a building each), each FURN_CELL cell's roof
+  // furniture writer (fws), the cells numbered (ckOf), the occluders (each with its cell, ck, and its record's tile, t),
+  // how many were built (n)
+  tallRecords(M, recs) {
+    const U = this.city.U, S = this.city.S, R = {}, lv = [], cells = new Map(), occ = [], fws = new Map(), pk = (M.far = farPack()), ckOf = new Map();
+    let li = 0, n = 0;
+    for (const rc of recs) {
+      while (li < LEVELS.length - 1 && rc.top < LEVELS[li]) { lv.push(M.ni); li++; }
+      readRec(U, S, rc.o, this.q, rc.cx, rc.cz, R);
+      if (this.skipped(R)) continue;
+      const ck = this.cellKey(R.P, TALL_CELL), a = M.ni, la = M.lni, v0 = M.n;
+      pk.cell = ckOf.get(ck) ?? ckOf.set(ck, ckOf.size).get(ck); pk.top = rc.top;
+      const fk = this.cellKey(R.P, FURN_CELL); M.fw = fws.get(fk); if (!M.fw) fws.set(fk, (M.fw = this.furnWriter(...this.cellCentre(fk, FURN_CELL))));
+      this.lastFoot = this.lastBase = null; this.curOrd = rc.ord; this.bt = rc.t; this.building(M, R, true); this.curOrd = null; this.tp = null; this.bt = null;
+      const ob = M.n > v0 && this.occluder(R, true); if (ob) { ob.ck = ck; ob.t = rc.t; occ.push(ob); }
+      let c = cells.get(ck); if (!c) cells.set(ck, (c = []));
+      c.push(a, M.ni, la, M.lni, rc.top); // (its main and late index runs)
+      n++;
+    }
+    while (lv.length < LEVELS.length - 1) lv.push(M.ni);
+    M.far = null;
+    return { lv, cells, occ, fws, ckOf, pk, n };
   }
   tileCentre(i, j) { const H = this.city.hdr; return [H.x0 + (i + 0.5) * H.tile, H.z0 + (j + 0.5) * H.tile]; }
 

@@ -13,7 +13,7 @@ const parts = (key, g) => [`${key} attrs ${Object.keys(g.attributes).join(',')}`
 
 export async function roadWorkerCheck(T, nTiles = 3, nRoads = 80) {
   const W = T.F.world, U = W.roadGroup?.userData;
-  if (!T.check('the roads have their worker', !!U?.roadWorker?.(), U ? 'none (not a city?)' : 'no road group')) return;
+  const rw = !!U?.roadWorker?.(); if (!T.check('the roads have their worker', rw, rw ? '' : U ? 'none (not a city?)' : 'no road group')) return;
   const ac = T.F.ac.x, d = (t) => Math.hypot(t.x - ac.x, t.z - ac.z), net = W.net, LY = W.layout;
   const tiles = U.tiles.filter((t) => t.roads.length).sort((a, b) => d(a) - d(b)).slice(0, nTiles), out = [];
   const w = new Worker(new URL('../../../src/roadWorker.js', import.meta.url), { type: 'module' });

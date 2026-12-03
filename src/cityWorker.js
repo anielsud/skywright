@@ -8,13 +8,21 @@
 //          cell's writer's arrays, the roof furniture's, the occluders, the collision boxes (as made, in order: the
 //          page makes them again, CityScenery.lowArrive), what the stats counted, the facade programs it made.
 // And the tall buildings' far copies (CityScenery.farSend), with the code that makes them on the page (cityBuild.js farRun):
+//  'tall'  in: a tall group left till after the start (realCity.js tallSend): its records (tallest first), the records of
+//          the tiles round it this worker hasn't got, their baked setbacks' tapes, the facade programs made since. Built
+//          with the ground it hasn't got unknown (tallRecords: building() as the page builds it); out, the points whose
+//          ground it needs (ask: layoutY's, worldY's), or, a tape it couldn't follow (it can't work the roads out: no
+//          index here), page: the page builds the group.
+//  'tallh' in: those points' ground. Built again (asks again if new points came up), out: the group's writer, its cells'
+//          index runs, levels, roof furniture, occluders, far pack (its collision entries by their place in ops), the
+//          collision boxes as made (ops), the stats, the facade programs made.
 //  'far'   in: a batch of jobs (each one's records, its cell), their groups' room (as it will be once the page has
 //          finished what it has back), the facade programs made since; a group's pack and index the first time (kept
 //          till its last job: drop). Out, each job's: its own vertices, its triangles over the group's vertices (a cell's
 //          sorted by sector: cityBuild.js farOut), its runs, for the page to finish (CityScenery.farFinish).
 // The records are kept in one buffer the size of city.bin's, filled tile by tile (the pages a tile's records are in:
 // what's never sent is never written, so never takes memory).
-import { CityBuilder, readRec, area2, farRun, farOut } from './cityBuild.js';
+import { CityBuilder, readRec, area2, farRun, farOut, farDone } from './cityBuild.js';
 import { indexSegs } from './setback.js';
 import { facadeSync, facadeTable } from './facades.js';
 
@@ -29,13 +37,16 @@ class WorkerCity extends CityBuilder {
     this.have = new Set(); this.feet = null; this.hy = null; this.hw = null; this.ops = null;
   }
   layoutOn() { return this.lyOn; }
-  layoutY(x, z) { return this.hy.get(x + ',' + z) ?? NaN; }
-  worldY(x, z) { return this.hw.get(x + ',' + z) ?? NaN; }
+  // (a tall group's round, miss: a height it hasn't got asked for, and 0 meanwhile, not NaN: building() stops at a
+  // footprint's first corner off the layout, so NaN would ask for one corner a round)
+  layoutY(x, z) { const k = x + ',' + z, y = this.hy.get(k); if (y !== undefined) return y; if (!this.miss) return NaN; if (!this.miss.seen.has('l' + k)) { this.miss.seen.add('l' + k); this.miss.ly.push(x, z); } return 0; }
+  worldY(x, z) { const k = x + ',' + z, y = this.hw.get(k); if (y !== undefined) return y; if (!this.miss) return NaN; if (!this.miss.seen.has('w' + k)) { this.miss.seen.add('w' + k); this.miss.wp.push(x, z); } return 0; }
   marinaPatch() { return this.patch; }
   restore(t) { t.re = true; }
-  lazyBoxes(t, P, holes, q, fit, one, exact) { t.lz = [P, holes, q, fit, one, exact]; }
+  lazyBoxes(t, P, holes, q, fit, one, exact, bt) { t.lz = [P, holes, q, fit, one, exact]; if (bt) t.lzT = bt.i + ',' + bt.j; } // (bt: the tile they're worked out for; a low tile's own)
   linesOf() { return this.J; }
   // the footprints worked out in 'foot', for 'build' (footprintOf's counters counted once)
+  tap(k, f) { this.tapKey = k; return super.tap(k, f); } // (which answer it was after: a tall group's tape miss, tallRun)
   footprint(R, tall) { return (this.lastFoot = this.feet && this.feet.has(R.o) ? this.feet.get(R.o) : this.footprintOf(R, tall)); }
   // a collision box: kept for the page (it makes it again, in this order), not in a grid here
   addBox(b, y0, y1, tileKey) {
@@ -93,7 +104,7 @@ function build(m) {
   const fw = st.fw ? { cx: st.fw.cx, cz: st.fw.cz, box: furn(st.fw.box), tank: furn(st.fw.tank) } : null;
   const wr = (h) => (h === st.fw?.box ? 'box' : h === st.fw?.tank ? 'tank' : ck.get(h));
   const ops = C.ops.map(({ t: e, b, y0, y1, tile }) => {
-    const p = {}; for (const k of ['parts', 'below', 'through', 'passage', 'fixed', 'dk', 'look', 'type', 'lz', 're']) if (e[k] !== undefined) p[k] = e[k];
+    const p = {}; for (const k of ['parts', 'below', 'through', 'passage', 'fixed', 'dk', 'look', 'type', 'lz', 'lzT', 're']) if (e[k] !== undefined) p[k] = e[k];
     if (e.rng) p.rng = e.rng.map(([h, s, n]) => [wr(h), s, n]);
     return { b, y0, y1, tile, p };
   });
@@ -101,6 +112,52 @@ function build(m) {
   const fac = facadeTable().slice(C.fac0); // (the programs this tile made, in order: ids from NCELL + fac0)
   C.feet = C.hy = C.hw = C.ops = null;
   return [{ id: m.id, cells, fw, occ: st.occ || [], ops, stats, fac, fac0: C.fac0 }, tr];
+}
+
+// ---- 'tall', 'tallh': a tall group (realCity.js tallSend, tallArrive)
+const TAPE_MISS = new Error('city worker: a tape it can\'t follow'), NO_ROADS = new Proxy({}, { get() { throw TAPE_MISS; } }); // (in a tall group: no road index here)
+function tall(m) {
+  const U = C.city.U;
+  for (const r of m.data) { U.set(r.data, r.off); C.have.add(r.key); }
+  facadeSync(m.fac); C.fac0 = facadeTable().length;
+  C.ov = { tapes: m.tapes }; C.lyOn = m.lyOn; C.patch = m.patch; C.roads = NO_ROADS; C.J = null; C.curLines = null;
+  C.tjob = { id: m.id, cx: m.cx, cz: m.cz, recs: m.recs.map((r) => ({ ...r, t: C.tiles.get(r.tk) })) };
+  C.hy = new Map(); C.hw = new Map();
+  return tallRun();
+}
+function tallh(m) {
+  if (C.tjob?.id !== m.id) return null;
+  for (let k = 0; k < m.hy.length; k++) C.hy.set(m.ly[k * 2] + ',' + m.ly[k * 2 + 1], m.hy[k]);
+  for (let k = 0; k < m.hw.length; k++) C.hw.set(m.wp[k * 2] + ',' + m.wp[k * 2 + 1], m.hw[k]);
+  return tallRun();
+}
+// the group built with the ground known so far: what it still needs, or all of it
+function tallRun() {
+  const j = C.tjob; C.zero(); C.ovStats = { used: 0, miss: 0 }; C.ops = []; C.miss = { ly: [], wp: [], seen: new Set() };
+  const M = C.cellWriter(j.cx, j.cz, 16384); let G;
+  try { G = C.tallRecords(M, j.recs); } catch (e) { if (e !== TAPE_MISS) throw e; const why = `record ${C.curOrd} (${C.tp ? 'its tape has no ' + C.tapKey : 'no tape'})`; C.tjob = C.miss = null; return [{ id: j.id, tall: true, page: true, why }, []]; }
+  const miss = C.miss; C.miss = null;
+  if (miss.ly.length || miss.wp.length) { const ly = Float64Array.from(miss.ly), wp = Float64Array.from(miss.wp); return [{ id: j.id, tall: true, ask: true, ly, wp }, [ly.buffer, wp.buffer]]; }
+  const tr = [], n = M.n;
+  const Mo = { cx: M.cx, cz: M.cz, n, ni: M.ni, lni: M.lni, late: M.late, seed: M.seed, yg: M.yg, top: M.top,
+    pos: M.pos.slice(0, n * 3), nor: M.nor.slice(0, n * 3), uv: M.uv.slice(0, n * 2), col: M.col.slice(0, n * 3), atl: M.atl.slice(0, n * 4), idx: M.idx.slice(0, M.ni), lidx: M.lidx.slice(0, M.lni) };
+  tr.push(Mo.pos.buffer, Mo.nor.buffer, Mo.uv.buffer, Mo.col.buffer, Mo.atl.buffer, Mo.idx.buffer, Mo.lidx.buffer);
+  const furn = (K) => { const k = K.n, f = { kind: K.kind, n: k, mx: K.mx.slice(0, k * 16), fi: K.fi.slice(0, k * 4), ca: K.ca.slice(0, k * 3), cb: K.cb.slice(0, k * 3), fl: K.fl.slice(0, k), ex: K.ex.slice(0, k * 6) }; tr.push(f.mx.buffer, f.fi.buffer, f.ca.buffer, f.cb.buffer, f.fl.buffer, f.ex.buffer); return f; };
+  const names = new Map([[M, 'M']]), fws = [];
+  for (const [fk, fw] of G.fws) { names.set(fw.box, 'b:' + fk); names.set(fw.tank, 't:' + fk); fws.push([fk, { cx: fw.cx, cz: fw.cz, box: furn(fw.box), tank: furn(fw.tank) }]); }
+  const at = new Map(C.ops.map((o, i) => [o.t, i]));
+  const ops = C.ops.map(({ t: e, b, y0, y1, tile }) => {
+    const p = {}; for (const k of ['parts', 'below', 'through', 'passage', 'fixed', 'dk', 'look', 'type', 'lz', 'lzT', 're']) if (e[k] !== undefined) p[k] = e[k];
+    if (e.rng) p.rng = e.rng.map(([h, s, q]) => [names.get(h), s, q]);
+    return { b, y0, y1, tile, p };
+  });
+  const pk = farDone(G.pk), tIdx = G.pk.t.map((e) => (e ? at.get(e) ?? -1 : -1)); delete pk.t;
+  tr.push(pk.prm.buffer, pk.rings.buffer, pk.pts.buffer, pk.str.buffer, pk.edges.buffer);
+  const occ = G.occ.map((ob) => { const { t, ...o } = ob; return { ...o, tk: t.i + ',' + t.j }; });
+  const RS = C.roofStats, stats = { setbacks: C.setbacks, footStats: C.footStats, roofStats: { ...RS, cols: [...RS.cols] }, gf: C.gf, grounded: C.grounded, nested: C.nested, kiosks: C.kiosks, passages: C.passages, ovStats: C.ovStats };
+  const fac = facadeTable().slice(C.fac0), out = { id: j.id, tall: true, M: Mo, lv: G.lv, cells: [...G.cells], ckOf: [...G.ckOf], fws, occ, ops, pk, tIdx, n: G.n, stats, fac, fac0: C.fac0 };
+  C.tjob = C.ops = C.hy = C.hw = null; C.roads = null; C.ov = null;
+  return [out, tr];
 }
 
 // ---- 'far': a batch of far jobs, all of it (each group's room filling as the page's will: a job's copies after the last's)
@@ -124,7 +181,8 @@ self.onmessage = (e) => {
   const m = e.data;
   try {
     if (m.type === 'init') { C = new WorkerCity(m); facadeSync(m.fac); return; }
-    const [out, tr] = m.type === 'far' ? far(m) : m.type === 'foot' ? foot(m) : build(m);
+    const res = m.type === 'far' ? far(m) : m.type === 'tall' ? tall(m) : m.type === 'tallh' ? tallh(m) : m.type === 'foot' ? foot(m) : build(m); if (!res) return;
+    const [out, tr] = res;
     self.postMessage(out, tr);
-  } catch (err) { self.postMessage({ id: m.id, far: m.type === 'far', err: String(err?.stack || err) }); }
+  } catch (err) { self.postMessage({ id: m.id, far: m.type === 'far', tall: m.type === 'tall' || m.type === 'tallh', err: String(err?.stack || err) }); if (C) C.tjob = C.miss = null; }
 };

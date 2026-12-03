@@ -9,7 +9,7 @@
 // Real time (the worker's replies): a second or two.
 import { hashArrays } from './bld-hash.js';
 import { CityScenery } from '../../../src/realCity.js';
-import { farRun, farOut, FAR_NP, LEVELS } from '../../../src/cityBuild.js';
+import { farRun, farOut, farDone, FAR_NP, LEVELS } from '../../../src/cityBuild.js';
 import { facadeTable } from '../../../src/facades.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -34,7 +34,7 @@ function tileParts(city, t) {
 
 export async function cityWorkerCheck(T, n = 3) {
   const city = T.F.world.towns?.city;
-  if (!T.check('the city has its worker', !!city?.cw(), city ? 'none made (no building lines?)' : 'no city')) return;
+  const cw = !!city?.cw(); if (!T.check('the city has its worker', cw, cw ? '' : city ? 'none made (no building lines?)' : 'no city')) return;
   const ac = T.F.ac.x, d = (t) => { const [x, z] = city.tileCentre(t.i, t.j); return Math.hypot(x - ac.x, z - ac.z); };
   // (whether or not streaming has got to them: their building lines fetched now; one not built before is dropped
   // again after, so the steps after this see the city as streaming left it)
@@ -100,4 +100,66 @@ export async function farCheck(T, n = 8) {
   }
   T.check(`far copies: the worker's == the page's (${js.length} jobs of ${live ? 'a group still to make' : 'a made group'})`, js.length > 0 && !bad, bad ? `${bad} differ: ${out.join('; ')}` : '');
   return `${js.length} far jobs, ${over} copied as they are; ${out.join('; ')}`;
+}
+
+// A tall group left till after the start (realCity.js tallLater) held back for tallCheck: the first one queued on the baked
+// layout, near enough the start for its chunks to be loaded. Install
+// before the city is built.
+let held = null;
+export function tallKeep() {
+  const later = CityScenery.prototype.tallLater;
+  CityScenery.prototype.tallLater = function (j) { // (the first whose middle is on the baked layout: its ground the layout's, not city.bin's)
+    const LY = this.w.layout, H = this.city.hdr, [gi, gj] = j[0].split(',').map(Number), x = H.x0 + (gi + 0.5) * 2 * H.tile, z = H.z0 + (gj + 0.5) * 2 * H.tile;
+    const st = this.w.startAt, near = !st || Math.hypot(x - st[0], z - st[1]) < 3500; // (within the layout's reach of the start, 4 km: its chunks loaded, LOAD_D)
+    if (!held && near && (!LY || LY.index.has(Math.floor(x / LY.size) + ',' + Math.floor(z / LY.size)))) { held = { city: this, j }; return; }
+    later.call(this, j); };
+}
+// The held group built in a city worker of the check's own (realCity.js tallMsg, as tallSend sends it; the ground it
+// asks for answered here) and then here, for real (tallGroup), compared: the writer's arrays, the levels, the cells'
+// index runs, the roof furniture, the occluders, the far pack, the collision boxes (their numbers, flags and parts; lazy
+// ones' parts by what they're worked out from). Its ground (the layout's chunks under the group) in first.
+export async function tallCheck(T) {
+  if (!T.check('a tall group held back to compare', !!held, held ? '' : 'none (tallKeep not installed, or none left till after the start)')) return;
+  const { city, j } = held, [k, recs] = j, LY = T.F.world.layout, H = city.city.hdr, [gi, gj] = k.split(',').map(Number), S = 2 * H.tile;
+  const x0 = H.x0 + gi * S, z0 = H.z0 + gj * S;
+  if (LY) await T.until(() => LY.readyIn(x0 - 40, z0 - 40, x0 + S + 40, z0 + S + 40), { what: `tall group ${k}'s layout ground in`, timeout: 120 });
+  city.cw(); // (its density map: the worker's init)
+  const w = new Worker(new URL('../../../src/cityWorker.js', import.meta.url), { type: 'module' }), send = (m, tr) => new Promise((res) => { w.onmessage = (e) => res(e.data); w.postMessage(m, tr); });
+  let r, rounds = 0, nLy = 0, nWp = 0, onLy = 0;
+  try {
+    w.postMessage(city.cwInit());
+    const [msg, tr] = city.tallMsg(j, new Set(), []);
+    r = await send(msg, tr);
+    while (r.ask && rounds++ < 4) {
+      const hy = new Float64Array(r.ly.length / 2), hw = new Float64Array(r.wp.length / 2);
+      for (let q = 0; q < hy.length; q++) { hy[q] = city.layoutY(r.ly[q * 2], r.ly[q * 2 + 1]); if (hy[q] === hy[q]) onLy++; }
+      nLy += hy.length; nWp += hw.length;
+      for (let q = 0; q < hw.length; q++) hw[q] = city.worldY(r.wp[q * 2], r.wp[q * 2 + 1]);
+      r = await send({ type: 'tallh', id: r.id, ly: r.ly, hy, wp: r.wp, hw });
+    }
+  } finally { w.terminate(); }
+  if (r.err || r.page) { T.check('the worker built the held group', false, r.err || 'it couldn\'t follow a tape (built on the page)'); city.tallBuilt(j); return; }
+  const A = (W) => [W.pos.subarray(0, W.n * 3), W.nor.subarray(0, W.n * 3), W.uv.subarray(0, W.n * 2), W.col.subarray(0, W.n * 3), W.atl.subarray(0, W.n * 4), W.idx.subarray(0, W.ni), W.lidx.subarray(0, W.lni)];
+  const K = (f) => [f.box, f.tank].map((q) => hashArrays([q.mx.subarray(0, q.n * 16), q.fi.subarray(0, q.n * 4), q.ca.subarray(0, q.n * 3), q.cb.subarray(0, q.n * 3), q.fl.subarray(0, q.n), q.ex.subarray(0, q.n * 6)])).join('/');
+  // the page's, as tallGroup builds it: its writer etc. as tallMesh gets them, the grid's new entries
+  const seen = new Set(); for (const a of city.grid.values()) for (const e of a) seen.add(e);
+  let P = null; const mesh = city.tallMesh; city.tallMesh = function (...a) { P = [...a]; P.h = hashArrays(A(a[1])); P.n = a[1].n; P.fu = [...a[5]].map(([fk, f]) => fk + ':' + K(f)).join(' '); return mesh.apply(this, a); }; // (its arrays hashed before its meshes take them)
+  try { city.tallBuilt(j); } finally { delete city.tallMesh; }
+  const fresh = []; for (const a of city.grid.values()) for (const e of a) if (!seen.has(e)) { seen.add(e); fresh.push(e); }
+  const [, , lv, cells, occ, , ckOf, pk] = P;
+  const ob = (o) => JSON.stringify(Object.entries(o).filter(([q]) => !['m', 't', 'tk'].includes(q)).sort());
+  const box = (e, p) => JSON.stringify([e, ...['through', 'passage', 'below', 'fixed'].map((q) => !!p[q]), p.dk || '', p.look || null, p.type || '', p.lz ? 'lazy' : p.parts ? p.parts.map((q) => [q.x, q.z, q.ux, q.uz, q.hl, q.hw]) : null]);
+  const pkA = (q) => [q.prm, q.rings, q.pts, q.str, q.edges].map((x) => Float64Array.from(x));
+  const page = [`writer ${P.n} ${P.h}`, `levels ${lv}`, `cells ${JSON.stringify([...cells])}`, `cell numbers ${JSON.stringify([...ckOf])}`,
+    `furniture ${P.fu}`, `occluders ${occ.map(ob).join('|')}`,
+    `far pack ${pk.n} ${hashArrays(pkA(farDone(pk)))} entries ${pk.t.filter(Boolean).length}`, // (packed as tallMesh packs it: the worker's comes packed)
+    `boxes ${fresh.length} ${hashArrays([new TextEncoder().encode(fresh.map((e) => { const lz = !!Object.getOwnPropertyDescriptor(e, 'parts')?.get; return box([...e].map((v) => +v.toFixed(6)), { through: e.through, passage: e.passage, below: e.below, fixed: e.fixed, dk: e.dk, look: e.look, type: e.type, lz, parts: lz ? null : e.parts }); }).sort().join('|'))])}`];
+  const WM = r.M, wfws = new Map(r.fws);
+  const wk = [`writer ${WM.n} ${hashArrays(A(WM))}`, `levels ${r.lv}`, `cells ${JSON.stringify(r.cells)}`, `cell numbers ${JSON.stringify(r.ckOf)}`,
+    `furniture ${[...wfws].map(([fk, f]) => fk + ':' + K(f)).join(' ')}`, `occluders ${r.occ.map(ob).join('|')}`,
+    `far pack ${r.pk.n} ${hashArrays(pkA(r.pk))} entries ${r.tIdx.filter((i) => i >= 0).length}`,
+    `boxes ${r.ops.length} ${hashArrays([new TextEncoder().encode(r.ops.map((o) => box([o.b.cx, o.y0, o.b.cz, o.y1 - o.y0, Math.hypot(o.b.hl, o.b.hw), o.b.ux, o.b.uz, o.b.hl, o.b.hw].map((v) => +v.toFixed(6)), o.p)).sort().join('|'))])}`];
+  const d = page.findIndex((s, i) => s !== wk[i]);
+  T.check(`tall group ${k} (${recs.length} records, ${rounds} round(s)): the worker's == the page's`, d < 0, d >= 0 ? `page ${page[d].slice(0, 300)} / worker ${wk[d].slice(0, 300)}` : '');
+  return `${k}: ${recs.length} records, ${P.n} vertices, ${fresh.length} boxes, ${rounds} round(s) of ground (${nLy} layout points, ${onLy} on it; ${nWp} under passages; layout ${city.layoutOn() ? 'on' : 'off'})`;
 }
