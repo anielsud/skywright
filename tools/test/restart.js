@@ -91,15 +91,17 @@ export async function upload(S) {
   S.F.scene.traverse((o) => { for (const m of [].concat(o.material || [])) { for (const k in m) up(m[k]); for (const k in m.uniforms || {}) up(m.uniforms[k]?.value); } });
   return seen.size;
 }
-// The baked layout's streaming finished: nothing queued, meshing in its workers, loading or waiting to be added, for two
-// frames running (a chunk it adds then may ask for another). Its chunks land from workers whenever they're done, so a
-// memory snapshot taken while some were still coming counted 3-4 more geometries one restart than the last: the memory
-// checks failed on some runs only (#377).
-export async function layoutQuiet(S, ms = 15000) {
+// The streaming round the camera finished, for two frames running (what lands may ask for more): the baked layout's
+// chunks (nothing queued, meshing in its workers, loading or waiting to be added) and the trees (no cells queued, no
+// impostor chunks to rebuild). Both land a slice at a time over frames, the layout's from workers whenever they're done,
+// so a memory snapshot taken while some were still coming counted 1-4 more geometries one restart than the last: the
+// memory checks failed on some runs only (#377; the trees' impostors on CI's slower runner).
+const busyNow = (W) => { const L = W.layout, F = W.flora; return !!(L && (L.queue.size || L.busy || L.loading || L.done.length)) || !!(F && (F.queue?.length || F.impJob || F.impDirty || F.impDirtyCh?.size)); };
+export async function streamingQuiet(S, ms = 15000) {
   const t0 = performance.now(); let calm = 0;
   while (calm < 2 && performance.now() - t0 < ms) {
-    const L = S.F?.world?.layout; if (!L) return;
-    calm = L.queue.size || L.busy || L.loading || L.done.length ? 0 : calm + 1;
+    const W = S.F?.world; if (!W) return;
+    calm = busyNow(W) ? 0 : calm + 1;
     await new Promise((r) => requestAnimationFrame(r));
   }
 }
@@ -108,7 +110,7 @@ export async function layoutQuiet(S, ms = 15000) {
 export async function settled(S, { mem = false } = {}) {
   S.F?.world?.finishLater?.(); // (World.later and today's road tiles done: counts as a few seconds into a flight)
   S.advance(1);
-  if (mem) { await layoutQuiet(S); await upload(S); }
+  if (mem) { await streamingQuiet(S); await upload(S); }
   return snap(S);
 }
 export const sameSpawn = (a, b, tol = 1e-3) => a.spawn.every((x, i) => Math.abs(x - b.spawn[i]) <= tol);
@@ -127,7 +129,7 @@ export function damageChecks(loc, d, dd, s0, s1, bad) {
 export function memoryChecks(loc, snaps, world) {
   const tail = snaps.length > 1 ? snaps.slice(1) : snaps; // (the first restart may still compile a shader the first flight hadn't drawn)
   const out = [];
-  for (const [key, tol] of [['geometries', 0], ['textures', 1], ['programs', 2], ['kids', 0]]) { // (geometries: 0 since the layout's streaming is waited for, layoutQuiet; at 3 a leak of one a restart passed)
+  for (const [key, tol] of [['geometries', 0], ['textures', 1], ['programs', 2], ['kids', 0]]) { // (geometries: 0 since the streaming is waited for, streamingQuiet; at 3 a leak of one a restart passed)
     const vals = tail.map((s) => s[key]);
     // (a leak grows restart after restart; a count may drop, e.g. a block of textures the streaming lets go: no leak)
     out.push([`${loc}: ${key} never grows over ${snaps.length} restarts`, Math.max(...vals) - vals[0] <= tol, snaps.map((s) => s[key]).join(' ')]);
