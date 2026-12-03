@@ -2501,7 +2501,23 @@ const geoCache = new Map();
 // outfit: OUTFITS key or object; ctl: 'stick' | 'cyclic' | 'yoke' | 'wheel' | 'none'; seed picks skin/hair tones
 const sameHands = (a, b) => a === b || (!!a && !!b && a.length === b.length && a.every((v, i) => v === b[i] || (!!v && !!b[i] && v.distanceToSquared(b[i]) < 1e-8)));
 const sameSig = (a, b) => a === b || (!!a && !!b && a.every((v, i) => Math.abs(v - b[i]) < 1e-4));
+// A seat (or helm) measured again from a vehicle that changed elsewhere comes out a hair different: moving an engine 1 cm
+// in the hangar shifts a point of the cockpit tub's outline by 0.1 mm through the skin blend. Each is a new key for the
+// posture solve and the figure's geometry (both cached by it), so every hangar step re-solved the pilot from scratch
+// (~0.4 s of a ~0.7 s step). One within NEAR of a seat already seen (same shape, every number within NEAR: metres,
+// radians) is taken as that seat, so it hits both caches. Compared with the seats as first seen, so steps can't drift.
+const NEAR = 0.002, seen = new Map();
+function nearSeat(v) {
+  if (!v) return v;
+  const nums = [], sig = JSON.stringify(v, (k, x) => (typeof x === 'number' ? (nums.push(x), 0) : x)), list = seen.get(sig);
+  if (list) { const hit = list.find((e) => e.nums.every((x, i) => Math.abs(x - nums[i]) <= NEAR)); if (hit) return hit.v; }
+  else seen.set(sig, []);
+  const l = seen.get(sig); l.push({ nums, v }); if (l.length > 16) l.shift();
+  if (seen.size > 64) seen.delete(seen.keys().next().value);
+  return v;
+}
 export function buildCrew(outfitKey, ctl = 'stick', { seed = 0, colors = null, pegs = null, groundY, seat = null, helm = null, ride = null } = {}) {
+  seat = nearSeat(seat); helm = nearSeat(helm);
   const outfit = { ...(OUTFITS[outfitKey] || OUTFITS.light), ...(colors || {}) };
   const rig = new Rig(outfitKey, ctl, outfit, seed, { pegs, groundY, seat, helm, ride });
   const key = outfitKey + '|' + ctl + '|' + (seed % 4) + '|' + JSON.stringify(colors || 0) + (pegs ? '|' + JSON.stringify(pegs.map((v) => v.toArray().map((x) => +x.toFixed(3)))) : '') + (seat ? '|' + JSON.stringify(seat) : '') + (helm ? '|' + JSON.stringify(helm) : '') + (ride ? '|' + JSON.stringify(ride) : '');
