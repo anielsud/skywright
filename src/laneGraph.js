@@ -16,21 +16,26 @@ function at(L, s) {
 }
 
 const SPEED = { highway: 27, main: 20, street: 11 };
+const cellKey = (i, j) => (i + 32768) * 65536 + (j + 32768); // (a 400 m cell's key)
 
 export class LaneGraph {
   constructor(net, rand = Math.random) {
     this.r = rand; this.lanes = []; this.made = []; this.surf = null; // (surf(x, z): the baked layout's height there, NaN off it: vehicles.js)
+    // node keys are numbers: a junction's node id (>= 0), a dead end -(2 * road + 1 or 2) (as strings, 'n' + id and
+    // 'e' + road + ':' + index, they were most of New York's 148k-lane graph build)
     this.out = new Map(); // node key -> lanes leaving it
     this.deg = new Map(); // node key -> road pieces meeting there (3+: a junction, where crossing traffic gives way: vehicles.js)
     net.roads.forEach((rd, ri) => {
       const P = rd.pts, n = P.length; if (n < 2 || rd.kind === 'rail' || rd.minor) return; // (no traffic off the street network: pedestrian streets, plazas, alleys, tracks)
-      const S = new Float64Array(n); for (let i = 1; i < n; i++) S[i] = S[i - 1] + Math.hypot(P[i].x - P[i - 1].x, P[i].z - P[i - 1].z);
-      const jAt = new Map((rd.jn || []).map(([j, nd]) => [j, nd]));
-      const cuts = [0, ...[...jAt.keys()].filter((j) => j > 0 && j < n - 1).sort((a, b) => a - b), n - 1];
-      const key = (j) => (jAt.has(j) ? 'n' + jAt.get(j) : 'e' + ri + ':' + j);
+      const jn = rd.jn || [], cuts = [0]; let in0 = -1, in1 = -1; // (the junctions at the road's two ends, if any)
+      for (const [j, nd] of jn) { if (j === 0) in0 = nd; else if (j === n - 1) in1 = nd; else if (j > 0 && j < n - 1) cuts.push(j); }
+      if (cuts.length > 2) cuts.sort((a, b) => a - b); else if (cuts.length === 2 && cuts[1] < cuts[0]) cuts.reverse(); cuts.push(n - 1);
+      const jAt = cuts.length > 2 ? new Map(jn) : null;
+      const S = new Map(); { let acc = 0, c = 0; for (let i = 0; i < n; i++) { if (i) acc += Math.hypot(P[i].x - P[i - 1].x, P[i].z - P[i - 1].z); while (c < cuts.length && cuts[c] === i) { S.set(i, acc); c++; } } } // (the length along the road at each cut)
+      const key = (j) => (j === 0 ? (in0 >= 0 ? in0 : -(2 * ri + 1)) : j === n - 1 ? (in1 >= 0 ? in1 : -(2 * ri + 2)) : jAt.get(j));
       for (let c = 0; c + 1 < cuts.length; c++) {
-        const a = cuts[c], b = cuts[c + 1]; if (b <= a || S[b] - S[a] < 0.5) continue;
-        const piece = { rd, a, b, len: S[b] - S[a] }, made = [];
+        const a = cuts[c], b = cuts[c + 1]; if (b <= a || S.get(b) - S.get(a) < 0.5) continue;
+        const piece = { rd, a, b, len: S.get(b) - S.get(a) }, made = [];
         for (const fwd of [true, false]) {
           if ((fwd && rd.oneway < 0) || (!fwd && rd.oneway > 0)) continue;
           const L = { piece, fwd, from: key(fwd ? a : b), to: key(fwd ? b : a), total: piece.len, speed: SPEED[rd.kind] ?? 14, kind: rd.kind, pts: null, list: [], rev: null };
@@ -42,7 +47,7 @@ export class LaneGraph {
       }
     });
     // lanes by 400 m square of their start (pickNear)
-    this.cells = new Map(); this.lanes.forEach((L) => { const { rd, a, b } = L.piece, p = rd.pts[L.fwd ? a : b], k = Math.floor(p.x / 400) + ',' + Math.floor(p.z / 400); let c = this.cells.get(k); if (!c) this.cells.set(k, (c = [])); c.push(L); });
+    this.cells = new Map(); this.lanes.forEach((L) => { const { rd, a, b } = L.piece, p = rd.pts[L.fwd ? a : b], k = cellKey(Math.floor(p.x / 400), Math.floor(p.z / 400)); let c = this.cells.get(k); if (!c) this.cells.set(k, (c = [])); c.push(L); });
     this.cum = new Float64Array(this.lanes.length); let acc = 0; this.lanes.forEach((L, i) => { acc += L.total; this.cum[i] = acc; }); this.totalLen = acc;
   }
   // the lane's points (offset to the driver's right), lengths and bounding circle, made the first time they're needed
@@ -77,7 +82,7 @@ export class LaneGraph {
   // a random lane starting between r0 and r1 metres from (x, z) (null if none: a few tries)
   pickNear(x, z, r0, r1) {
     for (let t = 0; t < 12; t++) {
-      const a = this.r() * Math.PI * 2, d = r0 + this.r() * (r1 - r0), cx = Math.floor((x + Math.cos(a) * d) / 400), cz = Math.floor((z + Math.sin(a) * d) / 400), c = this.cells.get(cx + ',' + cz);
+      const a = this.r() * Math.PI * 2, d = r0 + this.r() * (r1 - r0), cx = Math.floor((x + Math.cos(a) * d) / 400), cz = Math.floor((z + Math.sin(a) * d) / 400), c = this.cells.get(cellKey(cx, cz));
       if (c?.length) { const L = c[Math.floor(this.r() * c.length)], { rd, a: i0, b: i1 } = L.piece, p = rd.pts[L.fwd ? i0 : i1], dd = Math.hypot(p.x - x, p.z - z); if (dd > r0 * 0.8 && dd < r1 * 1.2) return L; }
     }
     return null;
