@@ -10,10 +10,12 @@ import { assembleGen, kitify } from './planeDetail.js';
 import { NavLights, lightLayout, heliLamps } from './navLights.js';
 import { FarLOD, standIn, standInGen, standInMesh } from './farLod.js';
 import { FB } from './frameBudget.js';
+import { simplifyGeometry } from './meshSimplify.js';
 
 // Merge a static object tree into one mesh per material (huge draw-call saving for parked planes etc.).
 // (a generator: a piece's geometry a slice, ~4 ms, and a material's merge a step: mergeByMaterial runs it to its end)
-export function* mergeByMaterialGen(root, skip = () => false) {
+// (err: each piece simplified first to within err metres, meshSimplify.js; 0: as built)
+export function* mergeByMaterialGen(root, skip = () => false, err = 0) {
   root.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), m = new THREE.Matrix4();
   const buckets = new Map(), skipped = new Set();
@@ -26,7 +28,8 @@ export function* mergeByMaterialGen(root, skip = () => false) {
   for (const o of list) {
     if (performance.now() - tq > 4) { yield; tq = performance.now(); }
     m.multiplyMatrices(inv, o.matrixWorld);
-    let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    const src = err ? simplifyGeometry(o.geometry, err / m.getMaxScaleOnAxis()) : o.geometry; // (its own units: err in the root's metres)
+    let g = src.index ? src.toNonIndexed() : src.clone();
     for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'uv1', 'livPos'].includes(k)) g.deleteAttribute(k);
     if (!g.attributes.normal) g.computeVertexNormals();
     if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
@@ -76,11 +79,15 @@ export const buildStatic = (design) => runGen(buildStaticGen(design));
 // uploads it again when it is next drawn). Keyed by the whole design, so an edited copy of a stock design gets its own.
 const PATTERN_FAR = 800; // m: where the Kestrel (11 m span) is ~8 px across at 720p, its stand-in's error well under one
 const _parked = new Map();
+// (each design's pieces simplified to within PARKED_ERR m as they're merged, meshSimplify.js: a parked plane is seen from the apron, a
+// few metres off at the nearest, where 5 mm is well under a pixel; its parts' detail builds were 27-46k triangles a plane,
+// the six stands ~250k, and are ~8-18k after, #458)
+const PARKED_ERR = 0.005;
 // (a generator: World.later's parked planes a few ms a frame, sliced: one at once was ~0.4 s at 4x throttle)
 export function* parkedStaticGen(design) {
   const k = JSON.stringify(design);
   let t = _parked.get(k);
-  if (!t) { const g = yield* buildStaticGen(design), mm = yield* mergeByMaterialGen(g); yield; const far = yield* standInGen(g.children, g, 1); t = _parked.get(k); if (!t) { if (_parked.size >= 16) _parked.delete(_parked.keys().next().value); _parked.set(k, (t = { m: mm, far })); } }
+  if (!t) { const g = yield* buildStaticGen(design), mm = yield* mergeByMaterialGen(g, undefined, PARKED_ERR); yield; const far = yield* standInGen(g.children, g, 1); t = _parked.get(k); if (!t) { if (_parked.size >= 16) _parked.delete(_parked.keys().next().value); _parked.set(k, (t = { m: mm, far })); } }
   const c = t.m.clone(); c.userData.far = t.far; return c; // (userData.far: its far stand-in's faces, standIn: World.addParked draws them from a distance)
 }
 export const parkedStatic = (design) => runGen(parkedStaticGen(design));
