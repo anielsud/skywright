@@ -234,11 +234,11 @@ export function skyMaterial(lut, { env = false, fog = null } = {}) {
   };
   if (fog) { for (const k in fog.uniforms) if (k.startsWith('fog')) U[k] = fog.uniforms[k]; U.fogColor = { value: fog.color }; }
   return new THREE.ShaderMaterial({
-    uniforms: U, depthWrite: false, depthTest: false, side: THREE.BackSide, fog: false,
+    uniforms: U, depthWrite: false, depthTest: true, side: THREE.BackSide, fog: false, // (drawn after the opaque world on the far plane: only the pixels nothing covers are shaded, #463)
     defines: env ? { ENV: 1 } : {},
     vertexShader: /* glsl */`
       varying vec3 vDir;
-      void main() { vDir = position; vec4 p = projectionMatrix * viewMatrix * vec4(position + cameraPosition, 1.0); gl_Position = p; gl_Position.z = p.w * 0.99999; }`,
+      void main() { vDir = position; vec4 p = projectionMatrix * viewMatrix * vec4(position + cameraPosition, 1.0); gl_Position = p; gl_Position.z = p.w; }`,
     fragmentShader: /* glsl */`
       ${fog ? "" : "uniform sampler2D skyLUT; "}uniform sampler2D noiseTex; uniform vec3 sunDir; uniform vec3 sunDisc; uniform float stars; uniform float cirrus; uniform vec2 cirrusOff;
       uniform vec3 cirrusLit; uniform vec3 cirrusAmb; uniform float grey; uniform vec3 greyCol; uniform float uTime;
