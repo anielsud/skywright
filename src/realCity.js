@@ -40,6 +40,17 @@ export const FAR = { d: 1000 }; // (FAR_TOL, SECT: cityBuild.js) (FAR.d: tools/t
 // a pixel at 3 km); room after a group's vertices for the copies' own, a share of its own count (a building whose copy
 // doesn't fit is copied as it is: its sectors still left out)
 const FAR_ROOM = 0.22; // (FAR_TOL_G: cityBuild.js)
+// A group's far jobs each get their own slot of its room (off, size), in a fixed order (its cells', then the group
+// mesh's) and sized by what its buildings' copies need (estimated from their wall corners): what a job makes doesn't depend
+// on which of the group's jobs ran first (#403: the room was first come, first served, and the far hash varied run to run)
+export function farSlots(gf, js) {
+  // (a job's own vertices, fitted over New York's far jobs: ~1.06 a corner less ~2.7 a building, R2 0.96; the room's
+  // share by need measured exactly would leave ~57 buildings without room, this ~480, first come first served ~30: the
+  // rest are drawn as they are near, a fraction of a per cent more triangles)
+  const pk = gf.pk, wt = js.map((j) => { let n = 0; for (const r of j.recs) { const o = r * FAR_NP, r0 = pk.prm[o + 22], nr = pk.prm[o + 23]; for (let h = 0; h < nr; h++) n += pk.rings[(r0 + h) * 3]; } return Math.max(1, 1.057 * n - 2.748 * j.recs.length); });
+  const W = wt.reduce((a, b) => a + b, 0); let off = 0;
+  js.forEach((j, i) => { j.off = off; j.size = i === js.length - 1 ? gf.room - off : Math.floor(gf.room * wt[i] / W); off += j.size; });
+}
 const FAR_BATCH = 2000, FAR_SEND = 4e6; // (the city worker's far jobs: buildings a batch; bytes of groups' packs sent with one: farSend)
 const FURN_D = { low: 1300, medium: 2400, high: 4000, ultra: 4500 }; // roof furniture (its instances, FurnK) drawn within this of a tall group
 // ---------------- the writers, drawn (cityBuild.js writes the arrays) ----------------
@@ -399,7 +410,7 @@ export class CityScenery extends CityBuilder {
       for (const ob of occ) ob.m = cellM.get(ob.ck); // (an occluder counts only while its cell mesh is drawn)
       this.group.add(far);
       this.stats.tris += M.ni / 3; this.farStats.nearVerts += nearN; this.farStats.room += room;
-      this.tallGroups.push(g);
+      this.tallGroups.push(g); this.farNew = true; // (its far jobs queued at the next farPlan, not after 100 m of camera movement)
     }
   }
 
@@ -458,9 +469,10 @@ export class CityScenery extends CityBuilder {
       for (const g of this.tallGroups) {
         const gf = g.far; if (!gf || g.farQueued) continue; g.farQueued = true; // (a group built after load: its jobs added then)
         const per = gf.cells.map(() => []); for (let r = 0; r < gf.pk.n; r++) per[gf.pk.prm[r * FAR_NP + 1]].push(r);
-        per.forEach((recs, ci) => { if (recs.length && gf.cells[ci]) { this.farQ.push({ g, ci, recs, k: 0 }); gf.jobs++; } });
+        const js = []; per.forEach((recs, ci) => { if (recs.length && gf.cells[ci]) js.push({ g, ci, recs, k: 0 }); });
         const recs = []; for (let r = 0; r < gf.pk.n && gf.pk.prm[r * FAR_NP] >= LEVELS[LEVELS.length - 2]; r++) recs.push(r);
-        if (recs.length) { this.farQ.push({ g, ci: -1, recs, k: 0 }); gf.jobs++; }
+        if (recs.length) js.push({ g, ci: -1, recs, k: 0 });
+        farSlots(gf, js); this.farQ.push(...js); gf.jobs = js.length;
         if (!gf.jobs) this.farFree(g);
       }
     }
@@ -482,7 +494,7 @@ export class CityScenery extends CityBuilder {
     const t0 = performance.now(), more = slice(budget, Math.ceil(budget * 16)), FS = this.farStats; let n = 0;
     while (Q.length) {
       const j = Q[0], gf = j.g.far, k0 = j.k; j.cx ??= gf.M.cx; j.cz ??= gf.M.cz;
-      FS.over += farRun(gf.pk, gf.I, gf.used, gf.room, j, more); n += j.k - k0;
+      FS.over += farRun(gf.pk, gf.I, 0, j.size, j, more); n += j.k - k0; // (in the job's own slot of the room: farSlots)
       if (j.k < j.recs.length) break;
       Q.shift(); this.farFinish(j);
     }
@@ -502,7 +514,7 @@ export class CityScenery extends CityBuilder {
         const sent = gf.inW === this.cwW, b = sent ? 0 : farBytes(gf.pk) + gf.I.byteLength;
         if (jobs.length && bytes + b > FAR_SEND) break;
         bytes += b; g.fid ??= ++this.cwGid;
-        e = { gid: g.fid, data: sent ? null : { prm: gf.pk.prm, rings: gf.pk.rings, pts: gf.pk.pts, str: gf.pk.str, edges: gf.pk.edges, n: gf.pk.n, I: gf.I }, used: gf.used + (gf.pend || 0), room: gf.room, base: g.nearN, drop: false };
+        e = { gid: g.fid, data: sent ? null : { prm: gf.pk.prm, rings: gf.pk.rings, pts: gf.pk.pts, str: gf.pk.str, edges: gf.pk.edges, n: gf.pk.n, I: gf.I }, base: g.nearN, drop: false };
         groups.set(g, e); gf.inW = this.cwW;
       }
       Q.shift(); if (j.F) { j.k = 0; j.F = null; } // (begun on the page: made again in the worker)
@@ -511,7 +523,7 @@ export class CityScenery extends CityBuilder {
     }
     const fac = facadeTable().slice(this.cwFac); this.cwFac += fac.length;
     const id = ++this.cwId; this.farBusy = { id, jobs, groups: [...groups.keys()], reply: null };
-    this.cwW.postMessage({ type: 'far', id, fac, groups: [...groups.values()], jobs: jobs.map((j) => ({ gid: j.g.fid, ci: j.ci, recs: j.recs, cx: j.g.far.M.cx, cz: j.g.far.M.cz })) });
+    this.cwW.postMessage({ type: 'far', id, fac, groups: [...groups.values()], jobs: jobs.map((j) => ({ gid: j.g.fid, ci: j.ci, recs: j.recs, cx: j.g.far.M.cx, cz: j.g.far.M.cz, off: j.off, size: j.size })) });
     this.farMs(performance.now() - t0, 0);
   }
   // a batch back from the worker: its jobs to be finished (farDrain)
@@ -540,7 +552,7 @@ export class CityScenery extends CityBuilder {
   // a job's copies done: its own vertices into the group's room (damage already done to them written in, their run
   // added to the building's: destruction.js), its mesh
   farFinish(j) {
-    const g = j.g, gf = g.far, F = j.F, G = gf.M.geo, base = g.nearN, b0 = base + gf.used, FS = this.farStats, at = G.attributes;
+    const g = j.g, gf = g.far, F = j.F, G = gf.M.geo, base = g.nearN, b0 = base + j.off, FS = this.farStats, at = G.attributes; // (its own slot of the room: farSlots)
     if (j.out) gf.pend -= F.n;
     const o = j.out || farOut(j, gf.I, b0);
     if (o.b0 !== b0) { console.warn('[city worker] far copies out of order: made again'); j.out = j.F = null; j.k = 0; gf.left++; gf.inW = null; this.farQ.unshift(j); return; } // (never yet: a batch's are finished in order)
@@ -742,7 +754,7 @@ export class CityScenery extends CityBuilder {
   // the nearest queued group whose ground is in (the baked layout's chunks under it, as a low tile waits for its: built
   // before, its footprints would read no layout and stand on city.bin's heights for good); none: next frame
   tallNext() {
-    const LY = this.w.layout, H = this.city.hdr, S = GROUP * H.tile;
+    const LY = this.ov ? null : this.w.layout, H = this.city.hdr, S = GROUP * H.tile; // (with the baked setbacks a group stands on its tapes' ground: no chunk to wait for, cityBuild.js building())
     const k = !LY ? 0 : this.tallQ.findIndex(([key]) => { const [gi, gj] = key.split(',').map(Number), x0 = H.x0 + gi * S, z0 = H.z0 + gj * S; return LY.readyIn(x0 - 40, z0 - 40, x0 + S + 40, z0 + S + 40); });
     if (k >= 0) this.tallSend(this.tallQ.splice(k, 1)[0]);
   }
@@ -872,7 +884,7 @@ export class CityScenery extends CityBuilder {
     }
     if (!this.queue.length && this.refiner.jobs.length) this.refiner.step(STEP.on ? Infinity : 1, STEP.on ? 2 : Infinity); // (the low tiles first; then a huge footprint's boxes, a millisecond a frame)
     if (this.farBusy) this.farArrive(); // (far copies back from the worker: finished a few a frame, after the low tiles)
-    if (!this.queue.length) { this.farDrain(budget); if (!this.farQ || this.farMoved) { this.farPlan(cam); this.farMoved = false; } this.farStep(budget); } // (then the far copies: farStep)
+    if (!this.queue.length) { this.farDrain(budget); if (!this.farQ || this.farMoved || this.farNew) { this.farPlan(cam); this.farMoved = this.farNew = false; } this.farStep(budget); } // (farNew: a group built since, its jobs queued now, #403) // (then the far copies: farStep)
     const k = this.w.lightsK ?? (this.w.night ? 1 : 0); this.mat.emissiveIntensity = this.fmat.emissiveIntensity = 1.6 * Math.min(1, k / 0.12); // (buildings.js updateBuildingLights: which windows, by hour)
   }
   // Occlusion culling near the ground (occlusion.js): the building meshes behind the nearest buildings taken off the
