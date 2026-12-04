@@ -3,7 +3,7 @@
 // World: what it needs to know of the world (the ground under a footprint, the marina's patch) it asks through a few
 // methods (CityBuilder's "the world" hooks), which CityScenery answers from the World and the city worker
 // (cityWorker.js) from what the page sent with the job. So the same code builds a low tile on the page or in a worker.
-import { ShapeUtils, DataUtils, Vector2 } from '../vendor/three.module.min.js'; // (pure maths: the half floats, a roof's triangles. The same file the page's 'three' is, so one copy)
+import { V2, triangulateShape, toHalfFloat } from './math3.js'; // (pure maths, no three.js: the half floats, a roof's triangles, as three works them out: #401)
 import { C, facade, facadeSpec, floodlit, linHex, LY0, LYS } from './facades.js';
 import { inscribedBox } from './occlusion.js';
 import { SNAP } from './layout/setbacks.js';
@@ -27,7 +27,7 @@ export const FAR_NP = 24; // (farRec: numbers kept per building)
 // (Low: no platform beams under a tank, no stair bulkheads on the walk-ups, which have no elevator)
 export const FURN = { low: { seg: 6, units: 0, hatch: 0, both: false, platform: false, stair: false, tanks: 0.75 }, medium: { seg: 8, units: 1, hatch: 1, both: false, platform: true, stair: true },
   high: { seg: 10, units: 2, hatch: 2, both: true, platform: true, stair: true }, ultra: { seg: 12, units: 3, hatch: 2, both: true, platform: true, stair: true } };
-export const half = DataUtils.toHalfFloat;
+export const half = toHalfFloat;
 export const hash = (a, b) => { let h = (a * 374761393 + b * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 
 // ---------------- palettes (tints over the photo atlas cells) ----------------
@@ -141,8 +141,8 @@ export class MeshW {
   roof(P, holes, y, cell, down = false) {
     let tris = !holes.length && earFast(P);
     if (!tris) {
-      const ct = P.map((p) => new Vector2(p[0], p[1])), hs = holes.map((h) => h.map((p) => new Vector2(p[0], p[1])));
-      try { tris = ShapeUtils.triangulateShape(ct, hs).flat(); } catch (e) { return; }
+      const ct = P.map((p) => new V2(p[0], p[1])), hs = holes.map((h) => h.map((p) => new V2(p[0], p[1])));
+      try { tris = triangulateShape(ct, hs).flat(); } catch (e) { return; }
     }
     const all = holes.length ? [...P, ...holes.flat()] : P, n = all.length, ox = P[0][0], oz = P[0][1], nt = tris.length;
     this.room(n, nt);

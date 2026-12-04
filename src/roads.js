@@ -190,7 +190,7 @@ export function buildRoadMeshes(w, net) {
   // (the roads show from the air); a city's are drawn out to ROAD_D (the ground photo shows the roads beyond).
   const chunk = w.loc.roads?.chunk, TILE = chunk || 2000;
   let pending = null;
-  const add = (material, g) => { let e = pending.get(material); if (!e) pending.set(material, (e = [])); e.push(g); };
+  const add = (material, g) => { let e = pending.get(material); if (!e) pending.set(material, (e = [])); e.push(g.isBufferGeometry ? g : plainGeo(g)); }; // (roadBuild.js's ribbons come as plain arrays: math3.js plainGeometry)
   const strip = (...a) => stripTo(add, ...a); // (roadBuild.js: the tiles' ribbons and the rail line, merged per material: add)
   // embankment skirts: the ground the physics sees just off the road (World.sampleGrid), drawn with the terrain's own
   // material where the baked grid is too coarse to show it (only there)
@@ -633,6 +633,13 @@ const PLAZA_CELL = 4; // (MINOR_LIFT: roadBuild.js)
 // The plazas (net.areas) by PCELL-metre square: at(x, z) -> the plaza (x, z) is in, or null (World.groundAt: paved,
 // drivable ground)
 const PCELL = 64;
+// a plain geometry (math3.js plainGeometry: roadBuild.js's ribbons, page or road worker) as a BufferGeometry
+export function plainGeo(G) {
+  const g = new THREE.BufferGeometry();
+  for (const [name, a] of Object.entries(G.attributes)) g.setAttribute(name, new THREE.BufferAttribute(a.array, a.itemSize));
+  g.setIndex(new THREE.BufferAttribute(G.index.array, 1));
+  return g;
+}
 export function plazaIndex(areas) {
   const cells = new Map();
   for (const A of areas) { const [x0, z0, x1, z1] = A.bb; for (let j = Math.floor(z0 / PCELL); j <= Math.floor(z1 / PCELL); j++) for (let i = Math.floor(x0 / PCELL); i <= Math.floor(x1 / PCELL); i++) { const k = i + ',' + j; let L = cells.get(k); if (!L) cells.set(k, (L = [])); L.push(A); } }

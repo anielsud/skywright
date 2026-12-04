@@ -6,7 +6,7 @@
 //            ground's heights, so one round is enough; if they did, it would ask again.
 //  'heights' in: those points' ground (World.sampleGrid, on the page). Builds them again and out: each material's
 //            geometry, merged (as mergeGeometries merges: its attributes in the first one's order, the indices run on).
-import { Vector3 } from '../vendor/three.module.min.js'; // (no import map in a worker: the file the page's 'three' is)
+import { V3 } from './math3.js'; // (no three.js in the worker, #401)
 import { roadMesher } from './roadBuild.js';
 
 const roads = new Map(), Js = new Map();
@@ -24,7 +24,7 @@ const hooks = {
 
 // a road as sent (its points as numbers): its points Vector3s again (junctionPoints clones and lerps them)
 function road(r) {
-  const P = r.pts, pts = []; for (let i = 0; i < P.length; i += 3) pts.push(new Vector3(P[i], P[i + 1], P[i + 2]));
+  const P = r.pts, pts = []; for (let i = 0; i < P.length; i += 3) pts.push(new V3(P[i], P[i + 1], P[i + 2]));
   return { ...r, pts };
 }
 
