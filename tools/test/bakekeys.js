@@ -11,11 +11,15 @@ import { NET_CODE, netHeader, netData, netCode } from '../../src/netBake.js';
 import { overlayKey, hashBytes, SETBACK_CODE, setbacksHeader } from '../../src/layout/setbacks.js';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), PLACES = ['islands', 'lauterbrunnen', 'canyon', 'nyc'];
-export const nodeSuite = { files: [...NET_CODE, ...SETBACK_CODE, 'tools/test/bakekeys.js'], headless: true };
+export const nodeSuite = { files: [...NET_CODE, ...SETBACK_CODE, 'src/stockBoats.js', 'src/design.js', 'src/boat.js', 'src/parts.js', 'tools/test/bakekeys.js'], headless: true };
 
-export function cases() { return PLACES.map((id) => ({ id: `bakes keyed to today: ${id}`, place: id, cost: 1 })); }
+export function cases() { return [...PLACES.map((id) => ({ id: `bakes keyed to today: ${id}`, place: id, cost: 1 })), { id: 'stock boats table', boats: true, cost: 2 }]; }
 
 export async function runCase(c) {
+  if (c.boats) { // (src/stockBoats.js: every stock hull design's analysis as tools/bake/stockboats.mjs works it out today)
+    const { stockBoatTable } = await import('../bake/stockboats.mjs'), { STOCK_BOATS } = await import('../../src/stockBoats.js'), now = JSON.stringify(stockBoatTable()), kept = JSON.stringify(STOCK_BOATS);
+    return [{ name: 'stock boats table (src/stockBoats.js) as analyze works it out today', ok: now === kept, why: now === kept ? `${Object.keys(STOCK_BOATS).length} designs` : `STALE: run tools/bake/stockboats.mjs (kept ${kept.slice(0, 200)} / today ${now.slice(0, 200)})` }];
+  }
   const id = c.place, d = `${REPO}assets/real/${id}/`, out = [], fix = `re-bake: tools/bake/all.mjs ${id}`;
   const { LOCATIONS } = await import('../../src/world.js');
   if (!existsSync(d + 'net.bin.gz')) out.push({ name: `${id}: network bake`, ok: false, why: `no net.bin.gz (${fix})` });

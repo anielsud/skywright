@@ -852,8 +852,11 @@ export class CityBuilder {
     const lazy = cut1 || irr(P, holes, b0); // (cut1: its box moved in off the street leaves a slice of it bare, a trapezoid's along a slanted front: boxes that hug its walls)
     // over a passage: the whole building from the passage's underside up; below it, the parts either side of the road
     // (boxes kept off it: they stay standing, the rubble covers them if it comes down)
-    if (cut) for (const C of this.tap('bp', () => this.besidePass(P, pass).map((Q) => { const q = obb(Q); if (!q) return [];
-      return ((irr(Q, [], q) && cityParts(this, Q, [], q, true, true)) || [fit(q)]).filter((f) => intrusion(this.roads, [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([u, v]) => [f.x + f.ux * f.hl * u - f.uz * f.hw * v, f.z + f.uz * f.hl * u + f.ux * f.hw * v])) < 0.25); }))) {
+    // (asked whenever there's a passage and a tape, cut or not: whether it cuts follows the ground's heights, which the bake's
+    // and the game's needn't share; a tape without it made the game work it out from today's roads, #396)
+    const bpL = pass && (cut || this.tp) ? this.tap('bp', () => this.besidePass(P, pass).map((Q) => { const q = obb(Q); if (!q) return [];
+      return ((irr(Q, [], q) && cityParts(this, Q, [], q, true, true)) || [fit(q)]).filter((f) => intrusion(this.roads, [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([u, v]) => [f.x + f.ux * f.hl * u - f.uz * f.hw * v, f.z + f.uz * f.hl * u + f.ux * f.hw * v])) < 0.25); })) : null;
+    if (cut) for (const C of bpL) {
       if (C.length) this.addParts(C, R.g0 - 1, yPass, this.curTile).below = true;
     }
     const y0 = cut ? yPass : raised ? yBase : R.g0 - 1, O = FOOT.out;
