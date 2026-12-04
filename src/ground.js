@@ -1,0 +1,87 @@
+// The ground the game stands on (#404), as one object the page and the workers both read: World.sampleGrid is
+// Ground.sampleGrid, and a worker given the same data (Ground.data(), posted once; its arrays in SharedArrayBuffers,
+// so posting shares them, nothing is copied) answers every height bit for bit as the page does, without asking it.
+//  - the fine grid (Hh: the core's heights, roads carved in) and the coarse one (H), triangle-interpolated as the
+//    core's mesh is split (triAt)
+//  - a city's open ground at its pavements' level (cityD: roads.js cityGround)
+//  - the road surface (roadgrade.js RoadSurface: the roads' profiles, their embankments, the junction boxes)
+//  - the baked layout's active chunks' surfaces (layout/mesh.js physAt), added and dropped as they stream: the page
+//    tells a worker before any job that reads them (addChunk / dropChunk, in order on the same channel)
+// Everything here is written once, before it's shared, and only read after. Past the core the page reads its streamed
+// terrain tiles (outside()); a worker has none there: NaN.
+import { RoadSurface } from './roadgrade.js';
+import { physAt } from './layout/mesh.js';
+
+// shared memory when there is any to share (the page cross-origin isolated, sw.js; a worker; Node), else plain
+const canShare = () => typeof SharedArrayBuffer === 'function' && (globalThis.crossOriginIsolated !== false);
+export const shareable = (T, n) => new T(canShare() ? new SharedArrayBuffer(n * T.BYTES_PER_ELEMENT) : n);
+export const isShared = (a) => typeof SharedArrayBuffer === 'function' && a?.buffer instanceof SharedArrayBuffer;
+
+// a RoadSurface as plain data (its arrays: shared once setRoads has run), and one made from it (its own scratch)
+const RS_KEYS = ['half', 'S', 'cell', 'B', 'nC', 'seg', 'start', 'ids', 'cs', 'sf', 'jb'];
+export const roadsData = (rs) => { const d = {}; for (const k of RS_KEYS) d[k] = rs[k]; d.jcell = [...rs.jcell]; return d; };
+export function roadsFrom(d) {
+  const rs = Object.create(RoadSurface.prototype); for (const k of RS_KEYS) rs[k] = d[k]; rs.jcell = new Map(d.jcell);
+  Object.assign(rs, { k: 0, surf: 0, y: 0, e: 0, g: 0, In: new Float64Array(40), ord: new Int32Array(8), nIn: 0, Out: new Float64Array(32), nOut: 0 }); // (as its constructor leaves them)
+  return rs;
+}
+const akey = (i, j) => (i + 32768) * 65536 + (j + 32768); // (as layout/runtime.js's)
+
+export class Ground {
+  // d: { half, N, step, H, hR, hStep, Hh, cityD: { L, t, R, st } | null, rs: RoadSurface | its data() | null, lsize }
+  constructor(d, outside = null) {
+    this.half = d.half; this.N = d.N; this.step = d.step; this.H = d.H; this.hR = d.hR; this.hStep = d.hStep; this.Hh = d.Hh;
+    this.cityD = d.cityD || null; this.rs = !d.rs ? null : d.rs instanceof RoadSurface ? d.rs : roadsFrom(d.rs);
+    this.lsize = d.lsize || 0; this.chunks = new Map(); this.outside = outside;
+  }
+  // the road surface (its arrays moved into shared memory once: the page's RoadSurface reads the shared ones from then on)
+  setRoads(rs) {
+    this.rs = rs; if (!rs) return;
+    for (const k of ['seg', 'start', 'ids', 'cs', 'sf']) if (rs[k] && !isShared(rs[k])) { const a = shareable(rs[k].constructor, rs[k].length); a.set(rs[k]); rs[k] = a; }
+  }
+  // what a worker is sent to make its own (arrays shared, the rest small)
+  data() { return { half: this.half, N: this.N, step: this.step, H: this.H, hR: this.hR, hStep: this.hStep, Hh: this.Hh, cityD: this.cityD, rs: this.rs ? roadsData(this.rs) : null, lsize: this.lsize }; }
+  // a layout chunk in / out (c: { ix, iz, x0, z0, pos, idx, phys, nc, start, list }: its fine mesh and physics index)
+  addChunk(c) { this.chunks.set(akey(c.ix, c.iz), { L: { x0: c.x0, z0: c.z0 }, m: { pos: c.pos, idx: c.idx, phys: c.phys }, ix: { nc: c.nc, start: c.start, list: c.list } }); }
+  dropChunk(ix, iz) { this.chunks.delete(akey(ix, iz)); }
+  layoutAt(x, z) { if (!this.chunks.size) return NaN; const c = this.chunks.get(akey(Math.floor(x / this.lsize), Math.floor(z / this.lsize))); return c ? physAt(c.L, c.m, c.ix, x, z) : NaN; }
+
+  sampleGrid(x, z) {
+    const y = this.layoutAt(x, z); if (y === y) return y; // (a baked layout chunk: its surface)
+    return this.sampleToday(x, z);
+  }
+  sampleToday(x, z) {
+    if (this.Hh) {
+      const R = this.hR, st = this.hStep, fx = (x + this.half) / st, fz = (z + this.half) / st;
+      if (fx >= 0 && fz >= 0 && fx < R && fz < R) { const h = this.cityAt(x, z, this.triAt(this.Hh, R + 1, fx, fz)), S = this.rs; return S && S.q(x, z) ? S.over(h) : h; }
+    }
+    return this.sampleCoarse(x, z);
+  }
+  cityAt(x, z, h) {
+    const D = this.cityD; if (!D) return h;
+    const fx = (x + this.half) / D.st, fz = (z + this.half) / D.st; if (!(fx >= 0 && fz >= 0 && fx < D.R && fz < D.R)) return h;
+    const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, W = D.R + 1, k = j * W + i, T = D.t;
+    const a = (1 - u) * (1 - v), b = u * (1 - v), c = (1 - u) * v, d = u * v, t = T[k] * a + T[k + 1] * b + T[k + W] * c + T[k + W + 1] * d;
+    if (t <= 0) return h;
+    const L = D.L, l = L[k] * a + L[k + 1] * b + L[k + W] * c + L[k + W + 1] * d;
+    return h + (l - h) * t;
+  }
+  cityPaved(x, z) {
+    const D = this.cityD; if (!D) return 0;
+    const fx = (x + this.half) / D.st, fz = (z + this.half) / D.st; if (!(fx >= 0 && fz >= 0 && fx < D.R && fz < D.R)) return 0;
+    const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, W = D.R + 1, k = j * W + i, T = D.t;
+    return (T[k] * (1 - u) + T[k + 1] * u) * (1 - v) + (T[k + W] * (1 - u) + T[k + W + 1] * u) * v;
+  }
+  // triangle interpolation matching PlaneGeometry's split: (a,b,d) + (b,c,d)
+  triAt(H, W, fx, fz) {
+    const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j;
+    const a = H[j * W + i], b = H[(j + 1) * W + i], cc = H[(j + 1) * W + i + 1], d = H[j * W + i + 1];
+    if (u + v <= 1) return a + (d - a) * u + (b - a) * v;
+    return cc + (b - cc) * (1 - u) + (d - cc) * (1 - v);
+  }
+  sampleCoarse(x, z) {
+    const N = this.N, step = this.step, half = this.half, fx = (x + half) / step, fz = (z + half) / step;
+    if (fx < 0 || fz < 0 || fx >= N || fz >= N) return this.outside ? this.outside(x, z) : NaN;
+    return this.triAt(this.H, N + 1, fx, fz);
+  }
+}

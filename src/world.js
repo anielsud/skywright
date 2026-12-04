@@ -37,6 +37,7 @@ import { junctionShapes } from './junctions.js';
 import { layoutWanted } from './layout/format.js';
 import { decodeNet, netHeader, netKey } from './netBake.js';
 import { rawHeight, shoreSnap, workOutNet } from './netWork.js';
+import { Ground, shareable } from './ground.js';
 
 export const RWY = { len: 1800, width: 45 };
 export { airportGate } from './airportKit.js'; // where the airport's landside road meets the road network (roads.js)
@@ -248,9 +249,10 @@ export class World {
   buildTerrain() {
     const N = Math.round(this.q.res * this.coreK), S = this.size, half = S / 2, step = S / N;
     this.N = N; this.step = step; this.half = half;
-    const H = new Float32Array((N + 1) * (N + 1));
+    const H = shareable(Float32Array, (N + 1) * (N + 1)); // (shared with the workers: ground.js)
     for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) H[j * (N + 1) + i] = this.rawHeight(-half + i * step, -half + j * step);
     this.H = H;
+    this.ground = new Ground({ half, N, step, H }, (x, z) => (this.tiles ? this.tiles.sample(x, z) : this.height(x, z))); // (what sampleGrid reads below the layout: ground.js; the fine grid, city ground and road surface as they're made)
     // road / rail network, towns and fields; flattened into the heightfield
     const lay = layoutWanted() || globalThis.SKY_LAYOUT_BAKE || (typeof process !== 'undefined' && process.env?.SKY_LAYOUT_BAKE === '1');
     // the fine grid's raw heights: routing and road profiles read them, then they are carved and baked. With a baked layout the
@@ -367,7 +369,7 @@ export class World {
   }
   // The fine grid's heights straight from the height function (before towns and roads are carved in).
   rawFine(R = this.bakeRes()) {
-    const half = this.half, st = this.size / R, W = R + 1, Hh = new Float32Array(W * W);
+    const half = this.half, st = this.size / R, W = R + 1, Hh = shareable(Float32Array, W * W);
     for (let j = 0; j <= R; j++) for (let i = 0; i <= R; i++) Hh[j * W + i] = this.rawHeight(-half + i * st, -half + j * st);
     this.Hh0 = Hh; this.hR0 = R;
   }
@@ -380,8 +382,10 @@ export class World {
     for (let k = 0; k < Hh.length; k++) Hh[k] = this.shoreSnap(Hh[k]);
     const paint = this.real ? null : makePainter(this, this.net); // (a real place: the photo is its ground's colour over the whole core, shaders.js satColor; the bake's colour isn't seen there, #371)
     this.Hh = Hh; this.hR = R; this.hStep = st;
+    Object.assign(this.ground, { Hh, hR: R, hStep: st });
     this.cityD = cityGround(this, this.net, Hh, R, this.stuntPlan ? (x, z) => padsHeight(this.stuntPlan.pads, x, z, 1e4) !== 1e4 : null); // a city's open ground at its pavements' level (cityAt)
     this.roadSurf = roadSurface(this, this.net); // from here on sampleGrid/groundAt stand on the roads and bridges
+    this.ground.cityD = this.cityD; this.ground.lsize = this.layout?.size || 0; this.ground.setRoads(this.roadSurf);
     this.plazaAt = this.net.areas?.length ? plazaIndex(this.net.areas) : null; // the plazas (pedestrian areas, squares): paved ground (groundAt)
     // tunnels' walls: a thin box along each side of every stretch of tube, for what drives in them (tunnelWalls)
     this.tunnelCells = new Map();
@@ -524,44 +528,15 @@ export class World {
   }
   /* sampleGrid without the baked layout (today's ground): for what samples at tens of metres a texel (the minimap), where
      the layout's surface changes nothing seen and its lookup is several times the cost */
-  sampleToday(x, z) {
-    if (this.Hh) {
-      const R = this.hR, st = this.hStep, fx = (x + this.half) / st, fz = (z + this.half) / st;
-      if (fx >= 0 && fz >= 0 && fx < R && fz < R) { const h = this.cityAt(x, z, this.triAt(this.Hh, R + 1, fx, fz)), S = this.roadSurf; return S && S.q(x, z) ? S.over(h) : h; }
-    }
-    return this.sampleCoarse(x, z);
-  }
+  sampleToday(x, z) { return this.ground.sampleToday(x, z); } // (ground.js: the workers' own too)
   // the ground at (x, z), h on the fine grid, with a city's open ground at its level (roads.js cityGround: the lots,
   // plazas and gaps between the buildings at the pavements' level). Bilinear over its grid.
-  cityAt(x, z, h) {
-    const D = this.cityD; if (!D) return h;
-    const fx = (x + this.half) / D.st, fz = (z + this.half) / D.st; if (!(fx >= 0 && fz >= 0 && fx < D.R && fz < D.R)) return h;
-    const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, W = D.R + 1, k = j * W + i, T = D.t;
-    const a = (1 - u) * (1 - v), b = u * (1 - v), c = (1 - u) * v, d = u * v, t = T[k] * a + T[k + 1] * b + T[k + W] * c + T[k + W + 1] * d;
-    if (t <= 0) return h;
-    const L = D.L, l = L[k] * a + L[k + 1] * b + L[k + W] * c + L[k + W + 1] * d;
-    return h + (l - h) * t;
-  }
+  cityAt(x, z, h) { return this.ground.cityAt(x, z, h); }
   // how much (x, z) is a city's paved open ground (0..1: cityAt's t)
-  cityPaved(x, z) {
-    const D = this.cityD; if (!D) return 0;
-    const fx = (x + this.half) / D.st, fz = (z + this.half) / D.st; if (!(fx >= 0 && fz >= 0 && fx < D.R && fz < D.R)) return 0;
-    const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, W = D.R + 1, k = j * W + i, T = D.t;
-    return (T[k] * (1 - u) + T[k + 1] * u) * (1 - v) + (T[k + W] * (1 - u) + T[k + W + 1] * u) * v;
-  }
+  cityPaved(x, z) { return this.ground.cityPaved(x, z); }
   // triangle interpolation matching PlaneGeometry's split: (a,b,d) + (b,c,d)
-  triAt(H, W, fx, fz) {
-    const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j;
-    const a = H[j * W + i], b = H[(j + 1) * W + i], cc = H[(j + 1) * W + i + 1], d = H[j * W + i + 1];
-    if (u + v <= 1) return a + (d - a) * u + (b - a) * v;
-    return cc + (b - cc) * (1 - u) + (d - cc) * (1 - v);
-  }
-  sampleCoarse(x, z) {
-    const N = this.N, step = this.step, half = this.half;
-    const fx = (x + half) / step, fz = (z + half) / step;
-    if (fx < 0 || fz < 0 || fx >= N || fz >= N) return this.tiles ? this.tiles.sample(x, z) : this.height(x, z);
-    return this.triAt(this.H, N + 1, fx, fz);
-  }
+  triAt(H, W, fx, fz) { return this.ground.triAt(H, W, fx, fz); }
+  sampleCoarse(x, z) { return this.ground.sampleCoarse(x, z); }
   // ---- near-camera detail patch: the coarse core mesh is ~50-120 m triangles; around the camera draw the baked
   // grid itself (P x P cells). Its outer ring takes the coarse mesh heights so the seam is closed, and the coarse
   // mesh discards its pixels inside the patch rectangle.
