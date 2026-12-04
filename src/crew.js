@@ -1101,6 +1101,7 @@ class Rig {
     // Also the upper arm's direction (hanging a little forward and out is best) and the wrist's bend (flexion and
     // extension to about 60, sideways to about 20, ruled out past 80 and 35). The first solve searches everything; then
     // each frame refines round the previous answer, so steering moves the arm smoothly.
+    const NB8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
     const comfortArm = (k, S, c, X, G, hint) => {
       const L1 = D.upper, L2 = D.fore, sx = k === 'R' ? 1 : -1, relaxed = V(sx * 0.18, -1, -0.32).normalize();
       const Y0 = c.clone().sub(S); Y0.addScaledVector(X, -Y0.dot(X)).normalize(); const Z0 = V().crossVectors(X, Y0);
@@ -1147,15 +1148,19 @@ class Rig {
       const prev = (this.armSol ||= {})[k];
       let best = { c: Infinity, th: 0, ph: 0 };
       const grid = (th0, ph0, span, n) => { for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const th = th0 + span * (i / (n - 1) - 0.5) * 2, ph = ph0 + span * (j / (n - 1) - 0.5) * 2, cc = score(th, ph); if (cc < best.c) best = { c: cc, th, ph }; } };
+      // downhill from best in steps of s, at most n steps (each: the 8 round it, the best taken if better)
+      const climb = (s, n) => { for (let it = 0; it < n; it++) { let nb = null; for (const [a, b] of NB8) { const th = best.th + a * s, ph = best.ph + b * s, cc = score(th, ph); if (cc < (nb ? nb.c : best.c)) nb = { c: cc, th, ph }; } if (!nb) return; best = nb; } };
       const prevC = prev ? score(prev.th, prev.ph) : Infinity;
       // (a grip only reachable past a joint's range, e.g. the stick at full throw: the wide search found nothing better
       // last frame, so refine round that answer and search wide again only every 20 frames)
       const local = prev && !this.solving && (prevC < 500 || (prev.hard > 0 && prevC < prev.c + 200));
       if (local && this.coarse) best = { c: prevC, th: prev.th, ph: prev.ph }; // (far away: the last answer will do; see planeDetail crewPose)
-      else if (local) { // frame to frame: the answer moves a little, so look just round it (51 tries, not 229)
-        best = { c: prevC, th: prev.th, ph: prev.ph }; grid(prev.th, prev.ph, 0.06, 5);
+      else if (local) { // frame to frame: the answer moves a little, so walk downhill from it: at the coarse grid's step
+        // (0.03), then the fine one's (0.0075), each step to the best of the 8 round it, until none is better (~17 tries
+        // a frame when it barely moves; the two 5 x 5 grids it replaced were 51 every frame)
+        best = { c: prevC, th: prev.th, ph: prev.ph }; climb(0.03, 6);
         if (Math.abs(best.th - prev.th) > 0.05 || Math.abs(best.ph - prev.ph) > 0.05) grid(best.th, best.ph, 0.25, 9); // (moving fast: a wider look)
-        grid(best.th, best.ph, 0.015, 5);
+        climb(0.0075, 6);
       } else if (prev && prevC < 500) { best = { c: prevC, th: prev.th, ph: prev.ph }; grid(prev.th, prev.ph, 0.25, 9); } // (an answer from out of reach or past a joint's range is no place to refine from: search afresh)
       else { if (prev) grid(prev.th, prev.ph, 0.8, 13); if (!(best.c < 500)) { const f0 = OB?.from; if (OB) { OB.from = 1; OB.to = 2; } if (this.solving || !prev) grid(0, 0, Math.PI, 49); else { grid(0, 0, Math.PI, 25); grid(best.th, best.ph, 0.3, 7); } if (OB) { OB.from = f0; OB.to = 3; best.c = score(best.th, best.ph); } } } // (first a wider look round the last answer: an arm kept off a wall can sit near a joint's limit; the full search tests only the elbow against obstacles)
       if (!local) for (const span of [0.12, 0.04, 0.012]) grid(best.th, best.ph, span, 7);
