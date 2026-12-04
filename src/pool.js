@@ -42,12 +42,23 @@ class Pool {
     const g = world.ground; if (!g?.Hh || !isShared(g.Hh)) return false;
     if (W.groundOf === g) return true;
     W.groundOf = g; const LY = world.layout;
-    W.w.postMessage({ k: 'ground', type: 'ground', data: g.data(), chunks: LY ? [...LY.active.values()].map((c) => LY.physData(c)) : [] });
-    if (this.watched !== world) { this.watched = world; LY?.onChunk((c, on) => { if (this.watched !== world) return; for (const X of this.ws) if (X.groundOf === g) X.w.postMessage(on ? { k: 'ground', type: 'chunk', c: LY.physData(c) } : { k: 'ground', type: 'drop', ix: c.ix, iz: c.iz }); }); }
+    const TL = world.tiles;
+    W.w.postMessage(groundMessage(world));
+    if (this.watched !== world) { this.watched = world;
+      LY?.onChunk((c, on) => { if (this.watched !== world) return; for (const X of this.ws) if (X.groundOf === g) X.w.postMessage(on ? { k: 'ground', type: 'chunk', c: LY.physData(c) } : { k: 'ground', type: 'drop', ix: c.ix, iz: c.iz }); });
+      TL?.onTile((t, on) => { if (this.watched !== world) return; for (const X of this.ws) if (X.groundOf === g) X.w.postMessage(on ? { k: 'ground', type: 'tile', t: tileData(t) } : { k: 'ground', type: 'untile', i: t.i, j: t.j }); }); }
     return true;
   }
   // a worker's load, to the layout: its chunks in flight, and a held one counted as busy
   load(W) { return W.lay.length + (W.held ? HELD : 0); }
+}
+
+// the ground message (workerGround.js): the World's ground (its arrays shared), the layout's active chunks, the outer
+// tiles' heights (copied, ~10-70 kB each); also tools/test/jobs/floraworker.js's own worker's
+const tileData = (t) => ({ i: t.i, j: t.j, x0: t.x0, z0: t.z0, st: t.st, segs: t.segs, n: t.n, H: t.H });
+export function groundMessage(world) {
+  const LY = world.layout, TL = world.tiles;
+  return { k: 'ground', type: 'ground', data: world.ground.data(), chunks: LY ? [...LY.active.values()].map((c) => LY.physData(c)) : [], T: TL?.size || 0, tiles: TL ? [...TL.tiles.values()].map(tileData) : [] };
 }
 
 let P; // (undefined: not made yet; null: no Worker here (Node))

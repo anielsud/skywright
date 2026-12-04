@@ -5,6 +5,7 @@
 // core's terrain material, so crossing the edge of the core map doesn't change the look of the ground.
 import * as THREE from 'three';
 import { slice } from './stepClock.js';
+import { sampleTile } from './ground.js';
 import { grant, spent } from './frameBudget.js';
 import { terrainMaterial } from './shaders.js';
 import { FarField } from './farfield.js';
@@ -39,7 +40,7 @@ export class TerrainTiles {
         const d = Math.hypot(i + 0.5 - ci, j + 0.5 - cj); if (d > RADIUS) continue;
         want.set(this.key(i, j), { i, j, d, lod: this.lodFor(d) });
       }
-      for (const [k, t] of this.tiles) if (!want.has(k)) { this.drop(t); this.tiles.delete(k); this.treesDirty = true; this.far.maskDirty = true; }
+      for (const [k, t] of this.tiles) if (!want.has(k)) { this.drop(t); this.tiles.delete(k); this.tileNote(t, false); this.treesDirty = true; this.far.maskDirty = true; }
       this.queue = [...want.values()].filter((t) => { const have = this.tiles.get(this.key(t.i, t.j)); return !have || have.lod !== t.lod || have.stale; }).sort((a, b) => a.d - b.d);
     }
     // work is time-sliced (a few ms per frame) so streaming never causes a hitch, even on a tablet (stepClock.js:
@@ -54,7 +55,7 @@ export class TerrainTiles {
       const r = this.job.it.next();
       if (r.done) {
         if (this.job.t) {
-          const t = this.job.t, k = this.key(t.i, t.j), old = this.tiles.get(k); if (old) this.drop(old); this.tiles.set(k, r.value); this.treesDirty = true; this.far.maskDirty = true; this.w.layout?.touch();
+          const t = this.job.t, k = this.key(t.i, t.j), old = this.tiles.get(k); if (old) this.drop(old); this.tiles.set(k, r.value); this.tileNote(r.value, true); this.treesDirty = true; this.far.maskDirty = true; this.w.layout?.touch();
           if (this.job.stale) { r.value.stale = true; this.queue.push({ ...t, inv: true }); }
         }
         this.job = null;
@@ -164,12 +165,11 @@ export class TerrainTiles {
     const T = this.size;
     const t = tile || this.tiles.get(this.key(Math.floor(x / T), Math.floor(z / T)));
     if (!t) return this.w.height(x, z);
-    const fx = Math.min(t.segs - 1e-6, Math.max(0, (x - t.x0) / t.st)), fz = Math.min(t.segs - 1e-6, Math.max(0, (z - t.z0) / t.st));
-    const a0 = Math.floor(fx), b0 = Math.floor(fz), u = fx - a0, v = fz - b0, n = t.n, H = t.H;
-    const A = H[b0 * n + a0], B = H[(b0 + 1) * n + a0], C = H[(b0 + 1) * n + a0 + 1], D = H[b0 * n + a0 + 1];
-    if (u + v <= 1) return A + (D - A) * u + (B - A) * v;
-    return C + (B - C) * (1 - u) + (D - C) * (1 - v);
+    return sampleTile(t, x, z); // (ground.js: a worker's too)
   }
+  // fn(t, on): each tile as it's built (on) or dropped, in order (pool.js: the stream workers' copies of their heights)
+  onTile(fn) { (this.tileSubs ||= []).push(fn); }
+  tileNote(t, on) { if (this.tileSubs) for (const f of this.tileSubs) f(t, on); }
   dispose() {
     for (const t of this.tiles.values()) this.drop(t);
     this.white.dispose(); this.w.group.remove(this.group);

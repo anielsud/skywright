@@ -30,6 +30,15 @@ export function roadsFrom(d) {
   return rs;
 }
 const akey = (i, j) => (i + 32768) * 65536 + (j + 32768); // (as layout/runtime.js's)
+// an outer tile's height at (x, z) (tiles.js: t { x0, z0, st, segs, n, H }), triangle-interpolated as its mesh is split:
+// Tiles.sample, and a worker's past the core (workerGround.js), the same code
+export function sampleTile(t, x, z) {
+  const fx = Math.min(t.segs - 1e-6, Math.max(0, (x - t.x0) / t.st)), fz = Math.min(t.segs - 1e-6, Math.max(0, (z - t.z0) / t.st));
+  const a0 = Math.floor(fx), b0 = Math.floor(fz), u = fx - a0, v = fz - b0, n = t.n, H = t.H;
+  const A = H[b0 * n + a0], B = H[(b0 + 1) * n + a0], C = H[(b0 + 1) * n + a0 + 1], D = H[b0 * n + a0 + 1];
+  if (u + v <= 1) return A + (D - A) * u + (B - A) * v;
+  return C + (B - C) * (1 - u) + (D - C) * (1 - v);
+}
 // whether a road point (World.roadHash: { C, i0, j0, nI, nJ, start, d }, typed arrays) is within d (plus its own reach)
 // of (x, z): World.nearRoad, and the flora workers' (floraWork.js), the same code
 export function nearRoadIn(H, x, z, d) {
