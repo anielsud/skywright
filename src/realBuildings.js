@@ -575,26 +575,41 @@ export class RealScenery {
       }
       return ys;
     };
-    for (const [kind, br, flat, , tun] of list) {
-      if (tun) continue; // (in a tunnel: only the baked road layout draws it, #294)
-      const raw = []; for (let k = 0; k < flat.length; k += 2) raw.push([flat[k], flat[k + 1]]);
-      const pts = densify(raw, 6);
-      if (pts.length < 2) continue;
-      // the two steel rails at the bed's centre height (+0.2 m): the bed is level across, so they sit on it exactly,
-      // whatever the ground's cross-slope does under them (sampling the ground at each rail cost ~100 ms in New York)
-      const ys = ribbon(pts, br, 3.6, 0.25, 0);
-      for (const s of [-0.55, 0.55]) ribbon(offset(pts, s), br, 0.14, 0.45, 1, ys);
-    }
-    const ballast = new THREE.MeshStandardMaterial({ color: 0x4e463e, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
-    const steelM = new THREE.MeshStandardMaterial({ color: 0x8b9097, metalness: 0.8, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -6 });
-    this.railChunks = []; W.layout?.clip(ballast, steelM); // (inside a baked layout chunk the layout lays the rails on its ballast, #294)
-    const mk = (p, i, m, steel) => { if (!p.n) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p.a.slice(0, p.n), 3)); g.setIndex(new THREE.BufferAttribute(p.n / 3 > 65535 ? i.a.slice(0, i.n) : Uint16Array.from(i.a.subarray(0, i.n)), 1)); // (setIndex's rule: 32-bit once an index reaches 65535; every vertex is used, the last one too)
-      g.setAttribute('normal', new THREE.BufferAttribute(vertexNormals(g.attributes.position.array, g.index.array), 3)); g.computeBoundingSphere(); const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; this.group.add(mesh); this.railChunks.push({ m: mesh, x: g.boundingSphere.center.x, z: g.boundingSphere.center.z, r: g.boundingSphere.radius, steel }); };
-    for (const c of cells.values()) { mk(c.pos, c.idx, ballast, false); mk(c.steel, c.sIdx, steelM, true); }
-    // empty stand-ins, always there, so both shaders compile behind the loading screen even when no rails are in view
-    // yet (a compile mid-flight is a hitch on the tablet)
-    if (this.railChunks.length) for (const m of [ballast, steelM]) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3)); g.setIndex([0, 1, 2]); const w = new THREE.Mesh(g, m); w.frustumCulled = false; w.receiveShadow = true; this.group.add(w); }
-    this.railView = { steel: RAIL_STEEL_D[W.qName] ?? 900, ballast: Math.min(this.view, RAIL_BALLAST_D[W.qName] ?? 6000) };
+    // (a slice a frame, ~6 ms: New York's every line at once was ~0.75 s at 4x throttle, one frame after the start; then
+    // the meshes, a few squares a frame: World.later, the next slice put back first)
+    let at = 0, mk = null, cs = null;
+    const job = () => {
+      const t1 = performance.now(), more = () => performance.now() - t1 < 6;
+      while (at < list.length && more()) {
+        const [kind, br, flat, , tun] = list[at++];
+        if (tun) continue; // (in a tunnel: only the baked road layout draws it, #294)
+        const raw = []; for (let k = 0; k < flat.length; k += 2) raw.push([flat[k], flat[k + 1]]);
+        const pts = densify(raw, 6);
+        if (pts.length < 2) continue;
+        // the two steel rails at the bed's centre height (+0.2 m): the bed is level across, so they sit on it exactly,
+        // whatever the ground's cross-slope does under them (sampling the ground at each rail cost ~100 ms in New York)
+        const ys = ribbon(pts, br, 3.6, 0.25, 0);
+        for (const s of [-0.55, 0.55]) ribbon(offset(pts, s), br, 0.14, 0.45, 1, ys);
+      }
+      if (at < list.length) { W.later.unshift(job); return; }
+      if (!mk) {
+        const ballast = new THREE.MeshStandardMaterial({ color: 0x4e463e, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
+        const steelM = new THREE.MeshStandardMaterial({ color: 0x8b9097, metalness: 0.8, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -6 });
+        this.railView = { steel: RAIL_STEEL_D[W.qName] ?? 900, ballast: Math.min(this.view, RAIL_BALLAST_D[W.qName] ?? 6000) };
+        this.railChunks = []; W.layout?.clip(ballast, steelM); // (inside a baked layout chunk the layout lays the rails on its ballast, #294)
+        const make = (p, i, m, steel) => { if (!p.n) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p.a.slice(0, p.n), 3)); g.setIndex(new THREE.BufferAttribute(p.n / 3 > 65535 ? i.a.slice(0, i.n) : Uint16Array.from(i.a.subarray(0, i.n)), 1)); // (setIndex's rule: 32-bit once an index reaches 65535; every vertex is used, the last one too)
+          g.setAttribute('normal', new THREE.BufferAttribute(vertexNormals(g.attributes.position.array, g.index.array), 3)); g.computeBoundingSphere(); const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; this.group.add(mesh); this.railChunks.push({ m: mesh, x: g.boundingSphere.center.x, z: g.boundingSphere.center.z, r: g.boundingSphere.radius, steel }); };
+        mk = { make, ballast, steelM }; cs = [...cells.values()];
+      }
+      const t2 = performance.now();
+      while (cs.length && performance.now() - t2 < 6) { const c = cs.shift(); mk.make(c.pos, c.idx, mk.ballast, false); mk.make(c.steel, c.sIdx, mk.steelM, true); }
+      if (cs.length) { W.later.unshift(job); return; }
+      const ballast = mk.ballast, steelM = mk.steelM;
+      // empty stand-ins, always there, so both shaders compile behind the loading screen even when no rails are in view
+      // yet (a compile mid-flight is a hitch on the tablet)
+      if (this.railChunks.length) for (const m of [ballast, steelM]) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3)); g.setIndex([0, 1, 2]); const w = new THREE.Mesh(g, m); w.frustumCulled = false; w.receiveShadow = true; this.group.add(w); }
+    };
+    job();
   }
 
   // ---------------- cable cars / gondolas / chair lifts: sagging cables between the stations ----------------

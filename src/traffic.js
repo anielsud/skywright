@@ -6,18 +6,24 @@ import { mulberry32, clamp } from './noise.js';
 import { M, glowTexture } from './materials.js';
 import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
 import { Vehicles } from './vehicles.js';
-import { assemble, kitify } from './planeDetail.js';
+import { assembleGen, kitify } from './planeDetail.js';
 import { NavLights, lightLayout, heliLamps } from './navLights.js';
 import { FarLOD, standIn, standInMesh } from './farLod.js';
 
 // Merge a static object tree into one mesh per material (huge draw-call saving for parked planes etc.).
-export function mergeByMaterial(root, skip = () => false) {
+// (a generator: a piece's geometry a slice, ~4 ms, and a material's merge a step: mergeByMaterial runs it to its end)
+export function* mergeByMaterialGen(root, skip = () => false) {
   root.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), m = new THREE.Matrix4();
   const buckets = new Map(), skipped = new Set();
-  root.traverse((o) => {
+  const list = []; root.traverse((o) => {
     if (skip(o)) { o.traverse((c) => skipped.add(c)); return; }
     if (skipped.has(o) || !o.isMesh || !o.visible || o.isInstancedMesh) return;
+    list.push(o);
+  });
+  let tq = performance.now();
+  for (const o of list) {
+    if (performance.now() - tq > 4) { yield; tq = performance.now(); }
     m.multiplyMatrices(inv, o.matrixWorld);
     let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
     for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'uv1', 'livPos'].includes(k)) g.deleteAttribute(k);
@@ -30,24 +36,31 @@ export function mergeByMaterial(root, skip = () => false) {
     g.clearGroups();
     const key = o.material.uuid; if (!buckets.has(key)) buckets.set(key, { mat: o.material, geos: [], shadow: o.castShadow });
     buckets.get(key).geos.push(g);
-  });
+  }
   const out = new THREE.Group();
   out.position.copy(root.position); out.quaternion.copy(root.quaternion); out.scale.copy(root.scale);
   for (const { mat, geos, shadow } of buckets.values()) {
     if (!geos.every((g) => g.attributes.uv1)) for (const g of geos) g.deleteAttribute('uv1'); // panel-skin uv1 only if every piece has it
     const mesh = new THREE.Mesh(mergeGeometries(geos), mat); mesh.castShadow = shadow && !mat.transparent; mesh.receiveShadow = true; out.add(mesh);
+    yield;
   }
   return out;
 }
+export const runGen = (g) => { for (;;) { const r = g.next(); if (r.done) return r.value; } };
+export const mergeByMaterial = (root, skip) => runGen(mergeByMaterialGen(root, skip));
 
-export function buildStatic(design) {
+// (a generator: a part a step, then the assembly: buildStatic runs it to its end)
+export function* buildStaticGen(design, detail = 1) { // (detail: the parts' build detail, parts.js; the moored boats' 0: marina.js)
   const g = new THREE.Group(); const m = new THREE.Matrix4(), objs = [];
-  design.parts.forEach((p, i) => {
-    const d = PARTS[p.id]; if (!d) return;
-    const o = d.build(p.color, { detail: 1 }); partMatrix(p, m); m.decompose(o.position, o.quaternion, o.scale);
+  let tq = performance.now();
+  for (let i = 0; i < design.parts.length; i++) {
+    const p = design.parts[i], d = PARTS[p.id]; if (!d) continue;
+    const o = d.build(p.color, { detail }); partMatrix(p, m); m.decompose(o.position, o.quaternion, o.scale);
     g.add(o); objs[i] = o;
-  });
-  assemble(design, objs, g, { near: false, quick: true }); // fillets, pylons, wells and doors, a coarse skin blend (merged later, so no extra draw calls)
+    if (performance.now() - tq > 4) { yield; tq = performance.now(); }
+  }
+  yield;
+  yield* assembleGen(design, objs, g, { near: false, quick: true }); // fillets, pylons, wells and doors, a coarse skin blend (merged later, so no extra draw calls)
   kitify(g); // all small fittings share one material, so they merge into one mesh
   for (const o of objs) if (o) o.traverse((c) => { if (c.isMesh) { c.castShadow = !c.material.transparent; c.receiveShadow = true; } if (c.userData.isDisc || c.userData.planeLight) c.visible = false; }); // parked: lights off
   // rest on the ground: lowest point at y=0
@@ -56,17 +69,22 @@ export function buildStatic(design) {
   g.userData.props = []; g.traverse((c) => { if (c.userData.prop) g.userData.props.push(c.userData.prop); });
   return g;
 }
+export const buildStatic = (design) => runGen(buildStaticGen(design));
 // buildStatic merged into one mesh per material (the airport's parked planes). Each design is built once per session
 // and later flights get a clone sharing its geometry and materials (World.dispose may dispose that geometry: three.js
 // uploads it again when it is next drawn). Keyed by the whole design, so an edited copy of a stock design gets its own.
 const PATTERN_FAR = 800; // m: where the Kestrel (11 m span) is ~8 px across at 720p, its stand-in's error well under one
 const _parked = new Map();
-export function parkedStatic(design) {
+// (a generator: World.later's parked planes a few ms a frame, sliced: one at once was ~0.4 s at 4x throttle)
+export function* parkedStaticGen(design) {
   const k = JSON.stringify(design);
   let t = _parked.get(k);
-  if (!t) { if (_parked.size >= 16) _parked.delete(_parked.keys().next().value); const g = buildStatic(design); _parked.set(k, (t = { m: mergeByMaterial(g), far: standIn(g.children, g, 1) })); }
+  if (!t) { const g = yield* buildStaticGen(design), mm = yield* mergeByMaterialGen(g); yield; t = _parked.get(k); if (!t) { if (_parked.size >= 16) _parked.delete(_parked.keys().next().value); _parked.set(k, (t = { m: mm, far: standIn(g.children, g, 1) })); } }
   const c = t.m.clone(); c.userData.far = t.far; return c; // (userData.far: its far stand-in's faces, standIn: World.addParked draws them from a distance)
 }
+export const parkedStatic = (design) => runGen(parkedStaticGen(design));
+// a generator as a World.later job: ~6 ms of it a frame, the rest put back first in L
+export const sliced = (gen, L) => { const job = () => { const t = performance.now(); let r; do r = gen.next(); while (!r.done && performance.now() - t < 6); if (!r.done) L.unshift(job); }; return job; };
 
 function colored(geo, c) { const g = geo.index ? geo.toNonIndexed() : geo; const n = g.attributes.position.count, a = new Float32Array(n * 3), cc = new THREE.Color(c); for (let i = 0; i < n; i++) { a[i * 3] = cc.r; a[i * 3 + 1] = cc.g; a[i * 3 + 2] = cc.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; }
 

@@ -28,7 +28,7 @@
 // near-camera ground), carveGrid pins the baked ground under it, and buildRoadMeshes draws it. Left as before (no box):
 // a bridge or tunnel at the node; roads merging on a slope (one climbing away from the other); a warped box no node
 // sees all of, climbing more than WARP across.
-import * as THREE from 'three';
+import { ShapeUtils, Vector2 } from '../vendor/three.module.min.js'; // (no import map in a worker: the file the page's 'three' is; roadBuild.js in the road worker)
 import { PAVE, PAVE_ROW, VERGE, inside } from './roadgrade.js';
 
 const CMAX = 22, SPAN = 30, WARP = 1.2, RINGS = 3, RK = { city: 3, country: 5 }, MIN_ANGLE = 30 * Math.PI / 180, STRAIGHT = 155 * Math.PI / 180;
@@ -344,7 +344,7 @@ export function junctionShapes(roads, city, want = null, nodeWant = null) { // (
     const C = flat ? null : [[J.x, J.z, y], ...J.arms.map((A) => [A.ox, A.oz, roads[A.k].pts[A.j].y])].find(([cx, cz]) => { for (let q = 0; q < nb; q++) if (cr(cx, cz, q) < -1e-3) return false; return true; }); // (an edge in line with it: no triangle there)
     let tris, vtx, hy, lift;
     if (flat) {
-      tris = THREE.ShapeUtils.triangulateShape(Array.from({ length: nb }, (_, q) => new THREE.Vector2(box[q * 2], box[q * 2 + 1])), []).flat();
+      tris = ShapeUtils.triangulateShape(Array.from({ length: nb }, (_, q) => new Vector2(box[q * 2], box[q * 2 + 1])), []).flat();
       if (tris.length < 3 * (nb - 2)) { F.tri++; F.why.set(J.nd, 'tri'); continue; }
       vtx = box; hy = new Array(nb).fill(y); lift = W.map((v) => v.lift);
     } else {
@@ -371,7 +371,7 @@ export function junctionShapes(roads, city, want = null, nodeWant = null) { // (
         for (let q = 0; q < nb; q++) { if (cr(C[0], C[1], q) <= 1e-3) continue; for (let r = 0; r < RINGS; r++) { if (r === 0) tris.push(at(q, 0), at(q, 1), at(q + 1, 1)); else tris.push(at(q, r), at(q, r + 1), at(q + 1, r + 1), at(q, r), at(q + 1, r + 1), at(q + 1, r)); } }
         vtx = V; hy = Y; lift = L;
       } else {
-        tris = THREE.ShapeUtils.triangulateShape(Array.from({ length: nb }, (_, q) => new THREE.Vector2(box[q * 2], box[q * 2 + 1])), []).flat();
+        tris = ShapeUtils.triangulateShape(Array.from({ length: nb }, (_, q) => new Vector2(box[q * 2], box[q * 2 + 1])), []).flat();
         if (tris.length < 3 * (nb - 2)) { F.tri++; continue; }
         vtx = box; hy = W.map((v) => v.p[2]); lift = W.map((v) => v.lift);
       }

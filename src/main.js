@@ -9,7 +9,7 @@ import { preloadFoliage } from './flora.js';
 import { cabinBakesReady } from './cabinLight.js';
 import { Aircraft, REALISM } from './aircraft.js';
 import { World, LOCATIONS, WEATHER, baseTier } from './world.js';
-import { Traffic, parkedStatic } from './traffic.js';
+import { Traffic, parkedStatic, parkedStaticGen, sliced } from './traffic.js';
 import { layoutWorkers } from './layout/runtime.js';
 import { layoutWanted } from './layout/format.js';
 import { prewarmMarina } from './marina.js';
@@ -748,7 +748,7 @@ function buildFlight(cfg, layoutAt = null) {
     scene = new THREE.Scene();
     world = new World(renderer, scene, { location: cfg.location, quality: qualityTier(), time: cfg.time, weather: cfg.weather, layoutAt, heli: !!(hangar.stats || analyze(hangar.design)).heli }); // (heli: it may start on a rooftop helipad: those buildings built at load, realCity.js buildTall)
     const moonSet = MOONS.find(([k]) => k === cfg.moon)?.[2]; if (moonSet != null) world.setMoonAge(moonSet); // 'real' keeps today's phase
-    (world.later ??= []).push(...PARKED.map((i) => () => parkedStatic(presets[i])), () => world.addParked(PARKED.map((i) => parkedStatic(presets[i])))); // (kept per design for the session: traffic.js; after the start, a plane a frame: World.later, #371)
+    { const L = (world.later ??= []); L.push(...PARKED.map((i) => sliced(parkedStaticGen(presets[i]), L)), () => world.addParked(PARKED.map((i) => parkedStatic(presets[i])))); } // (kept per design for the session: traffic.js; after the start, a plane a frame: World.later, #371)
     kids = new Set(scene.children);
   }
   const rec = startRec; startRec = null; mark(rec, 'world');

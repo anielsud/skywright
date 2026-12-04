@@ -2,6 +2,33 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.288.0', items: [
+    "No more freezes in the first minute of a flight while the boats in the marina, the planes parked at the airport, the bridges and the far-off skyscrapers are built.",
+  ] },
+  { v: '1.287.0', items: [
+    "New York: smoother while the skyscrapers further away appear in the first half-minute of a flight.",
+  ] },
+  { v: '1.286.0', items: [
+    "New York: fewer stutters in the first minute of a flight while the streets and railways around you are built.",
+  ] },
+  { v: '1.285.0', items: [
+    "New York: no more freezes of up to half a second just after take-off while the skyscrapers further away are being built.",
+  ] },
+  { v: '1.284.0', items: [
+    "New York's streets and pavements appear around you more than twice as fast as you fly, and the game stutters less while they do.",
+  ] },
+  { v: '1.283.0', items: [
+    "New York starts about 10 seconds faster again (the last two updates had made it slow to load).",
+  ] },
+  { v: '1.282.0', items: [
+    "New York's far-away skyscrapers get their lighter long-distance look sooner after you start, and the game stutters less while they're made.",
+  ] },
+  { v: '1.281.0', items: [
+    "New York's houses and shops pop in about twice as fast when you start a flight, and the game does less work while they load.",
+  ] },
+  { v: '1.280.0', items: [
+    "Behind the scenes: a memory test that sometimes failed for no reason now gives the same answer every time.",
+  ] },
   { v: '1.279.0', items: [
     "Every place now has its marina in the same spot whatever your graphics setting, and Bora Bora's marina is back on High and Ultra.",
   ] },

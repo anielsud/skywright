@@ -21,9 +21,10 @@ import { Builder, C } from './buildings.js';
 import { CollisionMesh } from './collide.js';
 import { mulberry32, clamp } from './noise.js';
 import { makePresets, analyze } from './design.js';
-import { buildStatic, mergeByMaterial } from './traffic.js';
+import { STOCK_BOATS, stockKey } from './stockBoats.js';
+import { mergeByMaterialGen, buildStaticGen, runGen, sliced } from './traffic.js';
 import { naturalGround } from './layout/rules.js';
-import { waterSite } from './waterSites.js';
+import { waterSite, marinaPatch, onPatch } from './waterSites.js';
 
 const DECK = 0.9; // pier decks above the water (fixed piers on pilings)
 const UP = new THREE.Vector3(0, 1, 0);
@@ -44,16 +45,9 @@ export const pinnedMarina = (id) => (PINNED[id] ? JSON.parse(JSON.stringify(PINN
 export function planMarina(world, cfg = world.loc.marina) {
   return waterSite('marina', world, () => (cfg.river ? findRiver(world, cfg) : findShore(world, cfg)));
 }
-// the marina's patch on land (Marina.foot), in its own frame (x along the shore, z out over the water)
-const footOf = (site, river) => (river ? [-24, 46, -22, 2] : [Math.min(site.side * 16 - 8, -4), Math.max(site.side * 16 + 8, 4), -24, 4]);
-// does a footprint (P: [[x, z]...]) stand on the marina's patch (pad m round it)? Its corners or its middle inside it.
-export function onMarina(world, P, pad = 3) {
-  const site = world.marinaSite; if (!site) return false;
-  const F = footOf(site, !!world.loc.marina?.river), yaw = Math.atan2(site.s.x, site.s.z), cs = Math.cos(yaw), sn = Math.sin(yaw);
-  const inside = (x, z) => { const dx = x - site.x, dz = z - site.z, lx = dx * cs - dz * sn, lz = dx * sn + dz * cs; return lx > F[0] - pad && lx < F[1] + pad && lz > F[2] - pad && lz < F[3] + pad; };
-  let cx = 0, cz = 0; for (const p of P) { if (inside(p[0], p[1])) return true; cx += p[0]; cz += p[1]; }
-  return P.length > 0 && inside(cx / P.length, cz / P.length);
-}
+// does a footprint (P: [[x, z]...]) stand on the marina's patch (pad m round it)? Its corners or its middle inside it
+// (waterSites.js onPatch: the city worker asks it too, of the patch as plain data)
+export function onMarina(world, P, pad = 3) { return onPatch(marinaPatch(world.marinaSite, !!world.loc.marina?.river), P, pad); }
 export class Marina {
   // cfg: loc.marina ({ at: [x, z] (where to look), r (how far), river (on a real river), waves (swell, m), seed })
   static create(world, cfg) {
@@ -71,7 +65,7 @@ export class Marina {
     this.group = new THREE.Group(); this.group.name = 'marina'; world.group.add(this.group);
     if (this.river) this.buildRiver(); else this.buildHarbour();
     this.cm.build();
-    { const L = (world.later ??= []), step = () => { if (prewarmMarina()) L.unshift(step); else this.buildBoats(); }; L.push(step); } // (the moored boats after the start, a boat a frame (prewarmMarina's steps), then placed: World.later, #371)
+    { const L = (world.later ??= []), step = () => { if (prewarmMarina()) L.unshift(step); else sliced(this.buildBoatsGen(), L)(); }; L.push(step); } // (the moored boats after the start, a boat a frame (prewarmMarina's steps), then placed: World.later, #371)
     const m = new THREE.Mesh(this.A.toGeometry(), world.windowMats[0]); m.castShadow = m.receiveShadow = true; this.group.add(m); this.A = null;
     if (this.lamps.length) {
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.lamps, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(this.lampCol, 3));
@@ -221,7 +215,9 @@ export class Marina {
   }
 
   // ---------- moored boats (the stock boats, merged into one mesh per material) ----------
-  buildBoats() {
+  buildBoats() { runGen(this.buildBoatsGen()); }
+  // (a generator: the merge of every boat moored, a slice a step: World.later, sliced)
+  *buildBoatsGen() {
     const designs = stockBoats(), R = this.rnd, W = this.world;
     if (!designs.length) return;
     const root = new THREE.Group();
@@ -234,7 +230,7 @@ export class Marina {
     for (const m of this.moorings || []) place(small[Math.floor(R() * small.length)], m.lx, m.lz, m.yaw);
     if (this.tie && big) place(big, this.tie.lx, this.tie.lz, this.tie.yaw);
     if (!root.children.length) return;
-    const merged = mergeByMaterial(root); merged.name = 'moored';
+    const merged = yield* mergeByMaterialGen(root); merged.name = 'moored';
     merged.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
     this.group.add(merged); this.mooredMesh = merged;
     void W;
@@ -250,20 +246,28 @@ export class Marina {
 // ---------- the stock boats, kept for the session ----------
 // The stock designs never change, so which are boats (analyze: ~250 ms the first time) and each one's merged mesh are
 // worked out once; every flight's marina clones them (shared geometry: World.dispose only disposes the merged copy).
-let _boats = null;
+let _boats = null, _boatScan = null, _boatJob = null;
 const _boatStatics = new Map();
-const stockBoats = () => (_boats ??= makePresets().filter((d) => d.parts.some((p) => PARTS[p.id]?.boatHull) && analyze(d).boat)); // (a hull first: analysing every preset was ~0.25 s, #371)
-function boatStatic(d) {
-  let s = _boatStatics.get(d.name); if (s) return s;
-  const b = buildStatic(d), lift = b.children[0].position.y - d.parts[0].pos[1], wl = analyze(d).waterline ?? 0; // (buildStatic stood it on its lowest point)
-  s = { g: mergeByMaterial(b), y: wl + lift }; _boatStatics.set(d.name, s); return s;
+// (which presets are boats: a hull first, then analyze, one candidate a step: all at once was ~0.75 s at 4x throttle)
+// (a stock design's analysis kept in stockBoats.js, tools/bake/stockboats.mjs: analyze was ~0.1-0.4 s a boat on a tablet)
+const boatInfo = (d) => STOCK_BOATS[stockKey(d)] ?? analyze(d);
+function* stockBoatsGen() { const out = []; for (const d of makePresets()) { if (d.parts.some((p) => PARTS[p.id]?.boatHull)) { if (boatInfo(d).boat) out.push(d); yield; } } return out; }
+const stockBoats = () => (_boats ??= runGen(stockBoatsGen())); // (a hull first: analysing every preset was ~0.25 s, #371)
+// (detail 0: moored scenery; a Speedboat's hull at detail 1 was ~0.25 s at 4x throttle, one frame)
+function* boatStaticGen(d) {
+  const b = yield* buildStaticGen(d, 0), lift = b.children[0].position.y - d.parts[0].pos[1]; yield;
+  const wl = boatInfo(d).waterline ?? 0; yield; // (buildStatic stood it on its lowest point)
+  const s = { g: yield* mergeByMaterialGen(b), y: wl + lift }; _boatStatics.set(d.name, s); return s;
 }
-// Hangar idle time (main.js): do the first flight's share of this before the Fly button is pressed. One boat per call
-// so no single step holds up a frame for long; returns false when there is nothing left to do.
+function boatStatic(d) { return _boatStatics.get(d.name) ?? runGen(boatStaticGen(d)); }
+// Hangar idle time (main.js), and after the start (World.later): the first flight's share of this, a step per call (a
+// boat's build is several: buildStaticGen, mergeByMaterialGen) so no single step holds up a frame for long; returns
+// false when there is nothing left to do.
 export function prewarmMarina() {
-  if (!_boats) { stockBoats(); return true; }
+  if (!_boats) { _boatScan ??= stockBoatsGen(); const r = _boatScan.next(); if (r.done) { _boats ??= r.value; _boatScan = null; } return true; }
+  if (_boatJob) { if (_boatJob.next().done) _boatJob = null; return true; }
   const d = _boats.find((b) => !_boatStatics.has(b.name)); if (!d) return false;
-  boatStatic(d); return true;
+  _boatJob = boatStaticGen(d); return true;
 }
 
 // ---------- finding a site ----------

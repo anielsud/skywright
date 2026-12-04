@@ -9,7 +9,7 @@
 //    embankments/cuttings back to the terrain.
 //  - RoadSurface: segment index over every road and bridge. World.sampleGrid returns the road profile inside a
 //    road's footprint (and the embankment just outside it); World.groundAt also returns bridge decks.
-import * as THREE from 'three';
+import { Vector3 } from '../vendor/three.module.min.js'; // (the file the page's 'three' is: no import map in a worker, realCity.js's city worker)
 import { clamp, smoothstep } from './noise.js';
 
 export const GRADE = { highway: 0.08, main: 0.1, street: 0.12, lane: 0.14, rail: 0.035, real: 0.2 };
@@ -105,7 +105,7 @@ export function route(G, ax, az, bx, bz, o) {
     }
   }
   if (!found) return null;
-  const out = []; for (let k = t; k >= 0; k = par[k]) out.push(new THREE.Vector3(x0 + (k % n) * cell, 0, x0 + ((k / n) | 0) * cell));
+  const out = []; for (let k = t; k >= 0; k = par[k]) out.push(new Vector3(x0 + (k % n) * cell, 0, x0 + ((k / n) | 0) * cell));
   out.reverse();
   out[0].set(ax, 0, az); out[out.length - 1].set(bx, 0, bz);
   return out;
