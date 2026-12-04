@@ -3,7 +3,7 @@
 // World. The World through hooks (H): sampleGrid (the ground physics drives on), meshH (the baked grid's own height:
 // skirts), RS (RoadSurface: two roads' footprints, overlaps), style(rd) (its markings: roadSurface.js roadStyle), J(k)
 // (road k's junctions), add(material name, geometry). Materials by name: tarmac, shoulder, sidewalk, kerb, deck, paths, skirt.
-import { Vector3, BufferGeometry, Float32BufferAttribute } from '../vendor/three.module.min.js'; // (no import map in a worker: the file the page's 'three' is)
+import { V3, plainGeometry } from './math3.js'; // (no three.js: the road worker loads this, #401)
 import { clamp } from './noise.js';
 import { along, TARMAC_LIFT } from './junctions.js';
 import { VERGE, PAVE, PAVE_RAMP } from './roadgrade.js';
@@ -14,7 +14,7 @@ export const MINOR_LIFT = 0.02, SLAB_OVER = 0.08;
 
 export const frame = (P, i, closed) => { // unit direction and right vector at point i
   const n = P.length, a = P[closed ? (i - 1 + n) % n : Math.max(0, i - 1)], b = P[closed ? (i + 1) % n : Math.min(n - 1, i + 1)];
-  const d = new Vector3().subVectors(b, a).setY(0).normalize(); return [d, new Vector3(-d.z, 0, d.x)];
+  const d = new V3().subVectors(b, a).setY(0).normalize(); return [d, new V3(-d.z, 0, d.x)];
 };
 // a strip across the road at every point: rows of lateral offsets (heights from hf(i, x, z, off)), quads only on
 // the segments seg(i) allows
@@ -36,8 +36,7 @@ export const strip = (add, rd, offs, hf, seg, material, uvf, gap = -1, info = nu
     o0 = o; prev = row;
   }
   if (!idx.length) return;
-  const g = new BufferGeometry();
-  g.setAttribute('position', new Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new Float32BufferAttribute(uv, 2)); if (info) g.setAttribute('rinfo', new Float32BufferAttribute(ri, 3)); if (pt4) g.setAttribute('rjunc', new Float32BufferAttribute(rj, 4)); g.setIndex(idx); g.computeVertexNormals();
+  const g = plainGeometry([['position', pos, 3], ['uv', uv, 2], ...(info ? [['rinfo', ri, 3]] : []), ...(pt4 ? [['rjunc', rj, 4]] : [])], idx); // (as a BufferGeometry with computeVertexNormals: math3.js; the page makes one of it, roads.js)
   add(material, g);
 };
 export const isBr = (rd, i) => !!(rd.bridge?.[i] && rd.bridge?.[(i + 1) % rd.pts.length]);
