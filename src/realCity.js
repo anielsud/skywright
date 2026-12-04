@@ -13,7 +13,7 @@ import * as THREE from 'three';
 import { STEP, slice } from './stepClock.js';
 import { buildingMaterial, buildingDepthMaterial, furnMaterial, furnDepthMaterial, dmgAttr } from './buildings.js';
 import { C, NCELL, facadeSync, facadeTable } from './facades.js';
-import { InlineWorker } from './inlineWorker.js';
+import { Lanes } from './pool.js';
 import { cityWorker } from './cityWork.js';
 import { unpackWriter, unpackFurn } from './cityMsg.js';
 import { CityBuilder, MeshW as MeshWriter, FurnK as FurnWriter, readRec, cityParts, OCC, PQ, FAR_NP, TANK, farDone, farBytes, farPut, farRun, farOut, LEVELS, SECT, TALL_CELL, FURN_CELL, hash } from './cityBuild.js';
@@ -489,7 +489,7 @@ export class CityScenery extends CityBuilder {
   // (in the city worker, a batch at a time, while it has no low tile: farSend; page: on the page)
   farStep(budget, page = false) {
     const Q = this.farQ; if (!Q?.length) return;
-    if (!page && this.cw()) { if (!this.farBusy && !this.cwBusy && !this.tallJob && !this.tallQ?.length) this.farSend(); return; } // (the tall groups waiting first: far copies are made from them)
+    if (!page && this.cw()) { if (!this.farBusy && !this.tallJob && !this.tallQ?.length) this.farSend(); return; } // (the tall groups waiting first: far copies are made from them)
     this.farCancel(); this.farDrain(Infinity);
     const t0 = performance.now(), more = slice(budget, Math.ceil(budget * 16)), FS = this.farStats; let n = 0;
     while (Q.length) {
@@ -505,31 +505,33 @@ export class CityScenery extends CityBuilder {
   // group's pack and index too, the first time this worker sees the group, at most FAR_SEND bytes of them a batch;
   // dropped there with its last job); their copies back, finished here a few a frame (farDrain). A group's room: as
   // it will be once the jobs back but not finished yet are (pend), so the next batch goes while they're finished.
+  // (in the lane its groups' packs went to before: farL; another only once that one's gone, its packs sent again)
   farSend() {
+    const L = this.farL ? this.cwL.claimOn(this.farL, 'far') : this.cwL.claim('far', 1); if (!L) return; this.farL = L; this.cwPrep(L);
     const t0 = performance.now(), Q = this.farQ, jobs = [], groups = new Map(); let nb = 0, bytes = 0;
     while (Q.length && nb < FAR_BATCH) {
       const j = Q[0], g = j.g, gf = g.far;
       let e = groups.get(g);
       if (!e) {
-        const sent = gf.inW === this.cwW, b = sent ? 0 : farBytes(gf.pk) + gf.I.byteLength;
+        const sent = gf.inW === L, b = sent ? 0 : farBytes(gf.pk) + gf.I.byteLength;
         if (jobs.length && bytes + b > FAR_SEND) break;
         bytes += b; g.fid ??= ++this.cwGid;
         e = { gid: g.fid, data: sent ? null : { prm: gf.pk.prm, rings: gf.pk.rings, pts: gf.pk.pts, str: gf.pk.str, edges: gf.pk.edges, n: gf.pk.n, I: gf.I }, base: g.nearN, drop: false };
-        groups.set(g, e); gf.inW = this.cwW;
+        groups.set(g, e); gf.inW = L;
       }
       Q.shift(); if (j.F) { j.k = 0; j.F = null; } // (begun on the page: made again in the worker)
       gf.left ??= gf.jobs; e.drop = !--gf.left;
       jobs.push(j); nb += j.recs.length;
     }
-    const fac = facadeTable().slice(this.cwFac); this.cwFac += fac.length;
-    const id = ++this.cwId; this.farBusy = { id, jobs, groups: [...groups.keys()], reply: null };
-    this.cwW.postMessage({ type: 'far', id, fac, groups: [...groups.values()], jobs: jobs.map((j) => ({ gid: j.g.fid, ci: j.ci, recs: j.recs, cx: j.g.far.M.cx, cz: j.g.far.M.cz, off: j.off, size: j.size })) });
+    const fac = facadeTable().slice(L.st.fac); L.st.fac += fac.length;
+    const id = ++this.cwId; this.farBusy = { id, L, jobs, groups: [...groups.keys()], reply: null };
+    L.postMessage({ type: 'far', id, fac, groups: [...groups.values()], jobs: jobs.map((j) => ({ gid: j.g.fid, ci: j.ci, recs: j.recs, cx: j.g.far.M.cx, cz: j.g.far.M.cz, off: j.off, size: j.size })) });
     this.farMs(performance.now() - t0, 0);
   }
   // a batch back from the worker: its jobs to be finished (farDrain)
   farArrive() {
     const b = this.farBusy, r = b?.reply; if (!r) return;
-    this.farBusy = null;
+    this.farBusy = null; this.cwL?.release(b.L);
     if (r.err) { console.warn('[city worker]', r.err); this.farBack(b); this.cwStop(true); return; }
     const FS = this.farStats;
     r.outs.forEach((o, i) => { const j = b.jobs[i], gf = j.g.far; j.out = o; j.F = o.F; j.runs = o.runs; j.k = j.recs.length; gf.pend = (gf.pend || 0) + o.F.n; FS.over += o.over; FS.built += j.recs.length; (this.farDone ??= []).push(j); });
@@ -543,7 +545,7 @@ export class CityScenery extends CityBuilder {
   }
   farMs(ms, n) { const FS = this.farStats; FS.steps++; FS.built += n; FS.ms += ms; FS.maxMs = Math.max(FS.maxMs, ms); if (!this.farQ.length && !this.farBusy && !this.farDone?.length) FS.done = FS.steps; }
   // the batch in the worker back at the head of the queue (made again: the worker gone, or made on the page now)
-  farCancel() { const b = this.farBusy; if (b) { this.farBusy = null; this.farBack(b); } }
+  farCancel() { const b = this.farBusy; if (b) { this.farBusy = null; this.cwL?.release(b.L); this.farBack(b); } }
   farBack(b) {
     for (const g of b.groups) g.far.inW = null; // (sent again with their next job: the worker may have dropped them)
     for (const j of b.jobs) { j.k = 0; j.F = null; j.g.far.left++; }
@@ -607,40 +609,49 @@ export class CityScenery extends CityBuilder {
   // the worker, made the first time a low tile wants it; null: none (no Worker, no building lines (the worker's
   // footprints read only those), the bake's run, ?cityworker=0, or it failed)
   cw() {
-    if (this.cwW && !!this.cwW.inline !== this.cwInline()) this.cwStop(false); // (the mode changed: its job given up, sent again to the other)
-    if (this.cwW !== undefined) return this.cwW;
-    this.cwW = null;
+    if (this.cwL && this.cwL.inline !== this.cwInline()) this.cwStop(false); // (the mode changed: its jobs given up, sent again to the other)
+    if (this.cwL !== undefined) return this.cwL;
+    this.cwL = null;
     if (!CW_ON || !this.lines || CityScenery.bake) return null;
     try {
-      // (in play a thread of its own; under the test stepper, and in Node, its code in place: InlineWorker, #402)
-      const w = this.cwInline() ? new InlineWorker(cityWorker()) : new Worker(new URL('./cityWorker.js', import.meta.url), { type: 'module' });
-      w.onmessage = (e) => { if (e.data.tall) { const J = this.tallJob; if (J?.id !== e.data.id) return; if (e.data.ask) this.tallAnswer(J, e.data); else J.reply = e.data; return; } if (e.data.far) { if (this.farBusy?.id === e.data.id) this.farBusy.reply = e.data; return; } const t = this.cwJobs.get(e.data.id); this.cwJobs.delete(e.data.id); if (t?.job?.id === e.data.id) t.job.reply = e.data; };
-      w.onerror = (e) => { console.warn('[city worker]', e.message || e); this.cwStop(true); };
+      // (in play the stream pool's workers, pool.js (#404 step 4); under the test stepper, and in Node, its code in place: InlineWorker, #402)
       if (!this.dens) this.density(); // (dense(): every tile's tall records counted, and the worker gets only some tiles)
       if (!this.cwEnd) { const ts = [...this.tiles.entries()].sort((a, b) => a[1].off - b[1].off); this.cwEnd = new Map(ts.map(([k], i) => [k, i + 1 < ts.length ? ts[i + 1][1].off : this.city.U.length])); } // (a tile's records: off up to the next tile's)
-      w.postMessage(this.cwInit());
-      this.cwW = w; this.cwJobs = new Map(); this.cwHave = new Set(); this.cwFac = facadeTable().length; this.cwId = 0; this.cwBusy = null; this.cwGid ??= 0;
-    } catch (e) { console.warn('[city worker]', e); this.cwW = null; }
-    return this.cwW;
+      this.cwL = new Lanes('city', this.cwInline(), cityWorker, (d, L) => this.cwReply(d, L));
+      this.cwJobs = new Map(); this.cwTiles = new Set(); this.cwId = 0; this.farL = null; this.cwGid ??= 0;
+    } catch (e) { console.warn('[city worker]', e); this.cwL = null; }
+    return this.cwL;
   }
+  // a reply, to the job it's for (a worker that failed: the city's jobs back on the page for good)
+  cwReply(d, L) {
+    if (d.dead) { if (!this.cwStopping) { console.warn('[city worker]', d.why); this.cwStop(true); } return; }
+    if (d.tall) { const J = this.tallJob; if (J?.id !== d.id) return; if (d.ask) this.tallAnswer(J, d); else J.reply = d; return; }
+    if (d.far) { if (this.farBusy?.id === d.id) this.farBusy.reply = d; return; }
+    const t = this.cwJobs.get(d.id); this.cwJobs.delete(d.id); if (t?.job?.id === d.id) t.job.reply = d;
+  }
+  // a lane's first job: the city's init (its records buffer, the facade programs so far), and what it's been sent kept
+  // (have: the tiles whose records it has; fac: how many of the page's facade programs)
+  cwPrep(L) { if (L.st.init) return; L.st.init = true; L.st.have = new Set(); L.st.fac = facadeTable().length; L.postMessage(this.cwInit()); }
   cwInline() { return STEP.on || typeof Worker === 'undefined'; }
-  // (each update first: the worker for the mode the game is in now (a job sent to a thread before the stepper took over
-  // is given up and sent again in place, so a test's results never wait on a thread), then an in-place worker's replies)
-  cwSync() { const W = this.cwW; if (W && !!W.inline !== this.cwInline()) this.cwStop(false); this.cwW?.drain?.(); }
+  // (each update first: the lanes for the mode the game is in now (a job sent to a thread before the stepper took over
+  // is given up and sent again in place, so a test's results never wait on a thread), then an in-place lane's replies)
+  cwSync() { const L = this.cwL; if (L && L.inline !== this.cwInline()) this.cwStop(false); this.cwL?.drain(); }
   cwInit() { return { type: 'init', n: this.city.U.length, hdr: this.city.hdr, qn: this.qn, masts: this.masts, hole: this.hole, helipads: this.helipads, dens: [...this.dens], fac: facadeTable() }; } // (and tools/test/jobs/cityworker.js's own worker)
-  // the worker gone (dead: for good, the tiles built here from now on; else made again when next wanted) and its job
+  // the lanes gone (dead: for good, the tiles built here from now on; else made again when next wanted) and their jobs
   cwStop(dead) {
     this.cwStopping = true;
-    try { if (this.cwBusy) this.lowCancel(this.cwBusy); this.farCancel(); this.tallCancel(); } finally { this.cwStopping = false; }
-    this.cwW?.terminate(); this.cwW = dead ? null : undefined;
+    try { for (const t of [...(this.cwTiles || [])]) this.lowCancel(t); this.farCancel(); this.tallCancel(); } finally { this.cwStopping = false; }
+    this.cwL?.stop(); this.cwL = dead ? null : undefined; this.farL = null;
   }
   lowCancel(t) {
     if (!t.job) return;
-    this.cwJobs?.delete(t.job.id); t.job = null; if (this.cwBusy === t) this.cwBusy = null; // (any programs its build made stay the worker's job's: facades.js)
+    this.cwJobs?.delete(t.job.id); this.cwL?.release(t.job.L); t.job = null; this.cwTiles?.delete(t); // (any programs its build made stay the worker's job's: facades.js)
   }
+  // how many low tiles at once: the lanes less two (one the layout's, pool.js; one for a tall group or the roads), at least one
+  lowMax() { return Math.max(1, (this.cwL?.lanes.length || 1) - 2); }
   // tile t's job, a step on: sent ('foot'); its footprints' ground looked up and sent back ('build'); built. True once built.
   lowJob(t) {
-    this.cwW?.drain?.();
+    this.cwL?.drain();
     const j = t.job;
     if (!j) { this.lowSend(t); return false; }
     const r = j.reply; if (!r) return false;
@@ -651,26 +662,29 @@ export class CityScenery extends CityBuilder {
       for (let k = 0; k < hy.length; k++) hy[k] = this.layoutY(r.ly[k * 2], r.ly[k * 2 + 1]);
       for (let k = 0; k < hw.length; k++) hw[k] = this.worldY(r.wp[k * 2], r.wp[k * 2 + 1]);
       j.phase = 'build'; this.cwJobs.set(j.id, t);
-      this.cwW.postMessage({ type: 'build', id: j.id, t: j.t, ly: r.ly, wp: r.wp, hy, hw }, [r.ly.buffer, r.wp.buffer, hy.buffer, hw.buffer]);
+      j.L.postMessage({ type: 'build', id: j.id, t: j.t, ly: r.ly, wp: r.wp, hy, hw }, [r.ly.buffer, r.wp.buffer, hy.buffer, hw.buffer]);
       return false;
     }
-    t.job = null; this.cwBusy = null;
+    t.job = null; this.cwTiles.delete(t); this.cwL.release(j.L);
     this.lowArrive(t, r);
     return true;
   }
   // tile t to the worker: the records of the tiles round it it hasn't got (every tile its records' box reaches: what
   // base() looks under a part in), its building lines, the facade programs made since the last job
+  // (false: no lane free for it now)
   lowSend(t) {
-    const J = this.lines.get(t), b = t.lbox, H = this.city.hdr, T = H.tile, recs = [], tr = [];
+    const L = this.cwL.claim('low', this.lowMax()); if (!L) return false; this.cwPrep(L);
+    const have = L.st.have, J = this.lines.get(t), b = t.lbox, H = this.city.hdr, T = H.tile, recs = [], tr = [];
     for (let i = Math.floor((b.x0 - H.x0) / T); i <= Math.floor((b.x1 - H.x0) / T); i++) for (let j = Math.floor((b.z0 - H.z0) / T); j <= Math.floor((b.z1 - H.z0) / T); j++) {
-      const k = i + ',' + j, tt = this.tiles.get(k); if (!tt || this.cwHave.has(k)) continue;
-      this.cwHave.add(k); const data = this.city.U.slice(tt.off, this.cwEnd.get(k)); recs.push({ key: k, off: tt.off, data }); tr.push(data.buffer);
+      const k = i + ',' + j, tt = this.tiles.get(k); if (!tt || have.has(k)) continue;
+      have.add(k); const data = this.city.U.slice(tt.off, this.cwEnd.get(k)); recs.push({ key: k, off: tt.off, data }); tr.push(data.buffer);
     }
     const segs = new Float64Array(J.segs.length * 10); J.segs.forEach((s, k) => { for (let q = 0; q < 10; q++) segs[k * 10 + q] = s[q]; }); tr.push(segs.buffer);
-    const fac = facadeTable().slice(this.cwFac); this.cwFac += fac.length;
+    const fac = facadeTable().slice(L.st.fac); L.st.fac += fac.length;
     const id = ++this.cwId, jt = { i: t.i, j: t.j, off: t.off, nTall: t.nTall, nLow: t.nLow, lowOff: t.lowOff };
-    t.job = { id, phase: 'foot', t: jt, reply: null }; this.cwJobs.set(id, t); this.cwBusy = t;
-    this.cwW.postMessage({ type: 'foot', id, t: jt, recs, segs, set: J.set, kept: J.kept, lyOn: this.layoutOn(), patch: this.marinaPatch(), fac }, tr);
+    t.job = { id, L, phase: 'foot', t: jt, reply: null }; this.cwJobs.set(id, t); this.cwTiles.add(t);
+    L.postMessage({ type: 'foot', id, t: jt, recs, segs, set: J.set, kept: J.kept, lyOn: this.layoutOn(), patch: this.marinaPatch(), fac }, tr);
+    return true;
   }
   // tile t back from the worker: its writers made again (destruction.js finds a building's vertices through them), the
   // collision boxes made in the order building() made them, the stats added, then finished as a tile built here is
@@ -727,50 +741,54 @@ export class CityScenery extends CityBuilder {
   // play: a low tile's or far batch's job given up first; whatever it can't take (its ground not in yet) on the page)
   tallFlush() {
     const W = this.cw();
-    if (W?.inline) { if (this.cwBusy) this.lowCancel(this.cwBusy); this.farCancel();
+    if (W?.inline) { for (const t of [...this.cwTiles]) this.lowCancel(t); this.farCancel();
       for (let k = 0; k < 1e5 && (this.tallQ?.length || this.tallJob || this.tallArr?.length); k++) { W.drain(); if (this.tallArr?.length) this.tallArrived(Infinity);
         if (this.tallJob) this.tallStep(); else if (this.tallQ?.length) { const n = this.tallQ.length; this.tallNext(); if (!this.tallJob && this.tallQ.length === n) break; } } }
     if (this.tallArr?.length) this.tallArrived(Infinity); this.tallCancel(); while (this.tallQ?.length) this.tallBuilt(this.tallQ.shift());
   }
-  tallCancel() { const J = this.tallJob; if (J) { this.tallJob = null; this.tallQ.unshift(J.j); } } // (the programs its rounds made stay the worker's job's: facades.js)
+  tallCancel() { const J = this.tallJob; if (J) { this.tallJob = null; this.cwL?.release(J.L); this.tallQ.unshift(J.j); } } // (the programs its rounds made stay the worker's job's: facades.js)
   tallStep() {
     if (this.tallArr?.length) this.tallArrived(4);
     const J = this.tallJob;
     if (!J) {
       if (!this.tallQ?.length) return;
       if (!this.cw()) { this.tallBuilt(this.tallQ.shift()); return; } // (a group a frame, as World.later did)
-      if (!this.cwBusy && !this.farBusy && (this.tallTurn || !this.queue.length)) this.tallNext(); // (one job in the worker at a time; a tall group and a low tile in turn while both wait)
+      if (this.tallTurn || !this.queue.length || this.cwL.lanes.length > 1) this.tallNext(); // (a lane of its own (pool.js); with one lane (in place) a tall group and a low tile in turn while both wait)
       return;
     }
     const r = J.reply; if (!r) return;
     J.reply = null;
     if (r.err) { console.warn('[city worker]', r.err); this.tallCancel(); this.cwStop(true); return; }
+    this.cwL.release(J.L);
     if (r.page) { this.tallJob = null; this.tallStats.page++; (this.tallStats.why ??= []).push(r.why); this.tallBuilt(J.j); return; }
     // (its facade programs now, before the next group is sent with the ones made since: facadesIn; the rest a few ms a frame, tallArrived)
     const remap = this.facadesIn(r), fws = new Map(r.fws.map(([fk, f]) => [fk, this.furnIn(f, remap)])), M = this.writerIn(r.M, null, remap);
     this.tallJob = null; (this.tallArr ??= []).push(this.tallArriveGen(J.j, r, remap, fws, M));
-    this.tallTurn = false; if (this.tallQ.length && !this.queue.length && !this.cwBusy && !this.farBusy) this.tallNext(); // (the next one now, unless a low tile's turn: the worker builds it while this frame goes on)
+    this.tallTurn = false; if (this.tallQ.length && (!this.queue.length || this.cwL.lanes.length > 1)) this.tallNext(); // (the next one now, unless a low tile's turn (one lane): the worker builds it while this frame goes on)
   }
   // the nearest queued group whose ground is in (the baked layout's chunks under it, as a low tile waits for its: built
   // before, its footprints would read no layout and stand on city.bin's heights for good); none: next frame
   tallNext() {
     const LY = this.ov ? null : this.w.layout, H = this.city.hdr, S = GROUP * H.tile; // (with the baked setbacks a group stands on its tapes' ground: no chunk to wait for, cityBuild.js building())
     const k = !LY ? 0 : this.tallQ.findIndex(([key]) => { const [gi, gj] = key.split(',').map(Number), x0 = H.x0 + gi * S, z0 = H.z0 + gj * S; return LY.readyIn(x0 - 40, z0 - 40, x0 + S + 40, z0 + S + 40); });
-    if (k >= 0) this.tallSend(this.tallQ.splice(k, 1)[0]);
+    if (k < 0) return;
+    const L = this.cwL.claim('tall', 1); if (!L) return; // (no lane free: next frame)
+    this.tallSend(this.tallQ.splice(k, 1)[0], L);
   }
   // the ground under its footprints, as soon as it asks (not a frame later: a group asks once or twice)
   tallAnswer(J, r) {
     const t0 = performance.now(), hy = new Float64Array(r.ly.length / 2), hw = new Float64Array(r.wp.length / 2);
     for (let k = 0; k < hy.length; k++) hy[k] = this.layoutY(r.ly[k * 2], r.ly[k * 2 + 1]);
     for (let k = 0; k < hw.length; k++) hw[k] = this.worldY(r.wp[k * 2], r.wp[k * 2 + 1]);
-    this.cwW.postMessage({ type: 'tallh', id: J.id, ly: r.ly, hy, wp: r.wp, hw }, [r.ly.buffer, r.wp.buffer, hy.buffer, hw.buffer]);
+    J.L.postMessage({ type: 'tallh', id: J.id, ly: r.ly, hy, wp: r.wp, hw }, [r.ly.buffer, r.wp.buffer, hy.buffer, hw.buffer]);
     this.tallStats.ms += performance.now() - t0;
   }
   // group j ([key, its records tallest first]) to the worker: the records of the tiles round it it hasn't got (base()
   // looks 60 m round a part: the tiles next to the group's too), the records' tapes
-  tallSend(j) {
-    const t0 = performance.now(), fac = facadeTable().slice(this.cwFac), [msg, tr] = this.tallMsg(j, this.cwHave, fac); this.cwFac += fac.length;
-    this.tallJob = { id: msg.id, j, reply: null }; this.cwW.postMessage(msg, tr);
+  tallSend(j, L) {
+    this.cwPrep(L);
+    const t0 = performance.now(), fac = facadeTable().slice(L.st.fac), [msg, tr] = this.tallMsg(j, L.st.have, fac); L.st.fac += fac.length;
+    this.tallJob = { id: msg.id, j, L, reply: null }; L.postMessage(msg, tr);
     this.tallStats.ms += performance.now() - t0;
   }
   // (have: the tiles whose records the worker has; tools/test/jobs/cityworker.js: a worker of its own)
@@ -832,6 +850,18 @@ export class CityScenery extends CityBuilder {
     if (t.keys) for (const k of t.keys) { const a = this.grid.get(k); if (a) { const b = a.filter((x) => x.tile !== key); if (b.length) this.grid.set(k, b); else this.grid.delete(k); } }
     t.keys = null;
   }
+  // the low tiles in the workers: each one's next step (lowAdvance: lowJob), and the next ready ones in the queue's order
+  // sent to the lanes free (lowFill) (lowMax at once, pool.js). With one lane (in place) a tall group waiting has its turn first (tallTurn).
+  lowAdvance() { for (const b of [...this.cwTiles]) if (this.lowJob(b)) { const k = this.queue.indexOf(b); if (k >= 0) this.queue.splice(k, 1); } }
+  lowFill(ready) {
+    if (this.cwL?.lanes.length === 1 && (this.tallJob || (this.tallQ?.length && this.tallTurn))) return;
+    for (const t of this.queue) {
+      if (!this.cwL || this.cwTiles.size >= this.lowMax()) break;
+      if (t.low || t.job || t.st) continue;
+      if (ready && !(ready(t) && (!this.lines || this.lines.get(t)))) continue;
+      if (!this.lowSend(t)) break;
+    }
+  }
   update(dt, cam) {
     if (!cam) return;
     this.cwSync();
@@ -869,16 +899,17 @@ export class CityScenery extends CityBuilder {
       this.queue = want.sort((a, b) => a[0] - b[0]).map((w) => w[1]);
     }
     const budget = this.qn === 'low' || this.qn === 'medium' ? 3 : 5;
-    const LY = this.w.layout; let go = true; if (LY && this.queue.length && !this.queue[0].low) { // (a baked layout chunk not in yet under the next tile: the first tile whose ground is ready first, #294)
-      const ready = (t) => { const [cx, cz] = this.tileCentre(t.i, t.j); return LY.readyIn(cx - T / 2 - 40, cz - T / 2 - 40, cx + T / 2 + 40, cz + T / 2 + 40); };
-      const k = this.queue.findIndex((t) => t.st || (ready(t) && (!this.lines || this.lines.get(t)))); if (k < 0) go = false; /* (and its building lines in: TileLines) */ else if (k > 0) this.queue.unshift(...this.queue.splice(k, 1)); }
+    const LY = this.w.layout, ready = LY ? (t) => { const [cx, cz] = this.tileCentre(t.i, t.j); return LY.readyIn(cx - T / 2 - 40, cz - T / 2 - 40, cx + T / 2 + 40, cz + T / 2 + 40); } : null;
+    if (this.cwTiles?.size) this.lowAdvance(); // (the tiles in the workers a step on, whether or not they're still wanted first)
+    let go = true; if (LY && this.queue.length && !this.queue[0].low) { // (a baked layout chunk not in yet under the next tile: the first tile whose ground is ready first, #294)
+      const k = this.queue.findIndex((t) => t.st || t.job || (ready(t) && (!this.lines || this.lines.get(t)))); if (k < 0) go = false; /* (and its building lines in: TileLines; or one already in a worker) */ else if (k > 0) this.queue.unshift(...this.queue.splice(k, 1)); }
     while (go && this.queue.length) {
       const t = this.queue[0];
       if (t.low) { this.queue.shift(); continue; }
-      // (in the city worker, one tile at a time (under the test stepper its code in place); without it on the page, a
-      // step's share at a time: a tile half built in the worker then is built again here)
-      if (!t.st && this.cw()) { if (this.tallJob || (this.tallQ?.length && this.tallTurn && !this.cwBusy)) break; const b = this.cwBusy || t; if (this.lowJob(b)) { const k = this.queue.indexOf(b); if (k >= 0) this.queue.splice(k, 1); } break; }
-      if (this.cwBusy) this.lowCancel(this.cwBusy);
+      // (in the stream pool's workers, a few tiles at once (under the test stepper its code in place, one); without them on
+      // the page, a step's share at a time: a tile half built in a worker then is built again here)
+      if (!t.st && this.cw()) { this.lowFill(ready); break; }
+      for (const b of [...(this.cwTiles || [])]) this.lowCancel(b);
       if (this.buildLowStep(t, budget)) this.queue.shift();
       break;
     }

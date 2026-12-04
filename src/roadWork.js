@@ -69,7 +69,7 @@ export function roadWorker() {
 
   return (m) => {
     try {
-      if (m.type === 'init') { cfg = m.cfg; M = roadMesher({ ...cfg, junctions: [] }, hooks); return null; }
+      if (m.type === 'init') { cfg = m.cfg; roads.clear(); Js.clear(); boxes.length = 0; G = null; hooks.RS = null; job = null; M = roadMesher({ ...cfg, junctions: [] }, hooks); return null; } // (a pool worker is kept between flights: a place's init starts it afresh)
       if (m.type === 'ground') { // (the mesher made again with its road surface, the boxes it has had added again)
         G = new Ground(m.data); for (const c of m.chunks) G.addChunk(c);
         hooks.RS = G.rs; M = roadMesher({ ...cfg, junctions: [] }, hooks); M.addBoxes(boxes); return null;

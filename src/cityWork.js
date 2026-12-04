@@ -164,7 +164,7 @@ export function cityWorker() {
 
   return (m) => {
     try {
-      if (m.type === 'init') { C = new WorkerCity(m); F.sync(m.fac); return null; }
+      if (m.type === 'init') { C = new WorkerCity(m); F.sync(m.fac); groups.clear(); return null; } // (a pool worker is kept between flights: a new city's init starts it afresh; F only grows, as the page's table)
       return (m.type === 'far' ? far(m) : m.type === 'tall' ? tall(m) : m.type === 'tallh' ? tallh(m) : m.type === 'foot' ? foot(m) : build(m)) || null;
     } catch (err) { if (C) C.tjob = C.miss = C.jobF = null; return [{ id: m.id, far: m.type === 'far', tall: m.type === 'tall' || m.type === 'tallh', err: String(err?.stack || err) }, []]; }
   };
