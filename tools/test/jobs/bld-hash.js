@@ -12,6 +12,7 @@
 // Generation time (city.msTall at load, the low tiles' build time on the flight) is logged: info only.
 import { toLocal } from '../../../src/realworld.js';
 import { MeshW, CityScenery } from '../../../src/realCity.js';
+import { FACADES, NCELL } from '../../../src/facades.js';
 import { stepping, stepTick } from '../../../src/stepClock.js';
 import { ROADS } from '../../../src/setback.js';
 
@@ -28,25 +29,29 @@ export function hashArrays(arrays, h = 0x9747b28c) {
   return (h >>> 0).toString(16).padStart(8, '0');
 }
 const geoArrays = (g) => [...Object.keys(g.attributes).sort().map((k) => g.attributes[k].array), g.index?.array]; // (atl, color, dmg, normal, position, uv, index)
+// (a low tile's: its walls' facade programs by what they are, not their ids: the page gives a program the city worker
+// made its id when the tile comes back, so the same tile's ids depend on what else was built first, #402)
+const FK = new Map(), facKey = (id) => { if (id < NCELL) return id; let h = FK.get(id); if (h == null) { const s = JSON.stringify(FACADES.optsOf(id)); h = 7; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); FK.set(id, (h >>>= 0)); } return h; };
+const lowArrays = (A, g) => Object.keys(g.attributes).sort().map((k, i) => (k === 'atl' ? Uint32Array.from(A[i], (v, q) => (q % 4 ? v : facKey(v))) : A[i])).concat([A.at(-1)]);
 const combine = (hs) => hashArrays([new TextEncoder().encode(hs.join(','))]);
 
-// Hooks MeshW.mesh (the arrays as written, before the GPU upload empties them) and buildLowStep (each low tile built,
+// Hooks MeshW.mesh (the arrays as written, before the GPU upload empties them) and lowFinish (each low tile built,
 // by key; its build time). Returns the recorder.
 export function install() {
   const rec = { meshes: new WeakMap(), list: [], lows: new WeakSet(), low: new Map(), lowMs: 0, lowTiles: 0, lowBad: [] };
-  const mesh = MeshW.prototype.mesh, step = CityScenery.prototype.buildLowStep;
+  const mesh = MeshW.prototype.mesh, step = CityScenery.prototype.buildLowStep, fin = CityScenery.prototype.lowFinish;
   MeshW.prototype.mesh = function (mat) { const m = mesh.call(this, mat); rec.meshes.set(m, geoArrays(m.geometry)); rec.list.push(new WeakRef(m)); return m; };
-  CityScenery.prototype.buildLowStep = function (t, budget) {
-    const t0 = performance.now(), done = step.call(this, t, budget); rec.lowMs += performance.now() - t0;
-    if (done) {
-      const key = t.i + ',' + t.j, ms = t.meshes || (t.low && t.low !== true ? [t.low] : []); // (a tile's meshes: one per 500 m cell, realCity.js LOW_CELL)
-      const h = ms.length ? combine(ms.map((m) => hashArrays(rec.meshes.get(m)))) : 'empty';
-      for (const m of ms) { rec.lows.add(m); rec.meshes.delete(m); } rec.lowTiles++;
-      const was = rec.low.get(key); if (was && was !== h) rec.lowBad.push(key); else rec.low.set(key, h);
-    }
-    return done;
+  // (each tile hashed as it's finished, whether built on the page (buildLowStep) or by the city worker (lowArrive): both
+  // end in lowFinish, #402; lowMs: the page's build time only)
+  CityScenery.prototype.buildLowStep = function (t, budget) { const t0 = performance.now(), done = step.call(this, t, budget); rec.lowMs += performance.now() - t0; return done; };
+  CityScenery.prototype.lowFinish = function (t, ...a) {
+    fin.call(this, t, ...a);
+    const key = t.i + ',' + t.j, ms = t.meshes || (t.low && t.low !== true ? [t.low] : []); // (a tile's meshes: one per 500 m cell, realCity.js LOW_CELL)
+    const h = ms.length ? combine(ms.map((m) => hashArrays(lowArrays(rec.meshes.get(m), m.geometry)))) : 'empty';
+    for (const m of ms) { rec.lows.add(m); rec.meshes.delete(m); } rec.lowTiles++;
+    const was = rec.low.get(key); if (was && was !== h) rec.lowBad.push(key); else rec.low.set(key, h);
   };
-  rec.uninstall = () => { MeshW.prototype.mesh = mesh; CityScenery.prototype.buildLowStep = step; };
+  rec.uninstall = () => { MeshW.prototype.mesh = mesh; CityScenery.prototype.buildLowStep = step; CityScenery.prototype.lowFinish = fin; };
   return rec;
 }
 // (a group's near buildings: the first nearN vertices of its writer's arrays, the far copies' own vertices after them
