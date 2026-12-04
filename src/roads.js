@@ -213,7 +213,7 @@ export function buildRoadMeshes(w, net) {
   const onOther = (rd, x, z, y, pad) => { const c = feet().get(fk(Math.floor(x / FG), Math.floor(z / FG))) || []; for (let q = 0; q < c.length; q += 2) { const r = c[q], i = c[q + 1]; if (r === rd) continue; const a = r.pts[i], b = r.pts[i + 1], dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz || 1e-9, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / L2)), tube = r.tube?.[i] && r.tube?.[i + 1];
       if (a.y + (b.y - a.y) * t < y - 2 && Math.hypot(x - a.x - dx * t, z - a.z - dz * t) < r.width / 2 + (tube ? 1.2 : 0) + pad) return true; } return false; };
   const ABUT_DOWN = 0.08; // m: a deck's top and its abutments' under its carriageway (the layout's, or today's tarmac on it)
-  const SW = skirtWidth(w.hStep), meshH = (x, z) => { const fx = (x + w.half) / w.hStep, fz = (z + w.half) / w.hStep; return fx >= 0 && fz >= 0 && fx < w.hR && fz < w.hR ? w.triAt(w.Hh, w.hR + 1, fx, fz) : w.sampleCoarse(x, z); };
+  const SW = skirtWidth(w.hStep), meshH = (x, z) => w.ground.meshH(x, z); // (ground.js: the road worker's too)
   // the tarmac and its gravel shoulders (roadSurface.js): uv in metres (across, along), rinfo = half width, what is
   // painted on it, a seed
   const region = REGION[w.loc.id] || 'ch', city = !!w.loc.roads?.chunk, tarmac = tarmacMaterial(region, { city: !!w.loc.city }), shoulder = shoulderMaterial(region);
@@ -465,7 +465,7 @@ export function buildRoadMeshes(w, net) {
     for (const A of as) plazaMesh(A);
     accGeo(jBox, tarmac); if (sidewalk) accGeo(jPave, sidewalk);
   };
-  // ---- a city's tiles' ribbons in the road worker (roadWorker.js: roadBuild.js, the code that builds them here), a tile
+  // ---- a place's tiles' ribbons in the road worker (off a city only cross-origin isolated: below) (roadWorker.js: roadBuild.js, the code that builds them here), a tile
   // at a time. It reads the ground itself (rwGround: ground.js Ground, shared memory, #404); what it can't (past the core;
   // or the page not cross-origin isolated: all of it) it asks for (sampleGrid), answered here a slice at a time. Under the test stepper and in Node
   // its code runs in place (InlineWorker, #402: a tile all at once, the same way on any machine). On the page:
@@ -476,7 +476,7 @@ export function buildRoadMeshes(w, net) {
     if (rwW && !!rwW.inline !== rwInline()) { rwW.terminate(); rwW = undefined; rwJob = null; rwG = false; rwBoxes.clear(); } // (the mode changed: a thread's job given up, made again in place, or back)
     if (rwW !== undefined) return rwW;
     rwW = null;
-    if (!RW_ON || !w.loc.city) return null;
+    if (!RW_ON || !(w.loc.city || isShared(w.ground?.H))) return null; // (off a city only on the shared ground: skirts read the baked grid, meshH, which the worker can't ask for)
     try {
       const W = rwInline() ? new InlineWorker(roadWorker()) : new Worker(new URL('./roadWorker.js', import.meta.url), { type: 'module' });
       W.onmessage = (e) => { if (rwJob?.id === e.data.id) rwJob.reply = e.data; };
@@ -497,7 +497,7 @@ export function buildRoadMeshes(w, net) {
     rwW.postMessage({ type: 'ground', data: G.data(), chunks: LY ? [...LY.active.values()].map((c) => LY.physData(c)) : [] });
   };
   w.layout?.onChunk((c, on) => { if (rwW && rwG) rwW.postMessage(on ? { type: 'chunk', c: w.layout.physData(c) } : { type: 'drop', ix: c.ix, iz: c.iz }); });
-  const rwCfg = { city: !!w.loc.city, sidewalk: !!sidewalk, deck: !!deckTarmac, skirtsOn: false, SW }; // (roadMesher's, in the worker)
+  const rwCfg = { city: !!w.loc.city, sidewalk: !!sidewalk, deck: !!deckTarmac, skirtsOn: !w.loc.city, SW }; // (roadMesher's, in the worker)
   // roads ks to the worker: each one's points and what its ribbons read, its junctions, the junction boxes round them it hasn't got
   // (sent: the boxes this worker has: rwBoxes)
   const rwMsg = (ks, sent) => {
@@ -523,6 +523,7 @@ export function buildRoadMeshes(w, net) {
       else if ((yield WAIT) === 'page' || rwJob !== job) { if (rwJob === job) rwJob = null; return null; }
       const r = job.reply; if (!r) continue; job.reply = null;
       if (r.err) { console.warn('[road worker]', r.err); rwStop(); return null; }
+      if (r.page) { rwJob = null; return null; } // (a tile it has no ground for (off a city, past the core): built here)
       if (r.geos) { rwJob = null; return r.geos; }
       const P = r.ask, n = P.length / 2, h = new Float64Array(n);
       for (let k = 0; k < n; k++) { h[k] = w.sampleGrid(P[k * 2], P[k * 2 + 1]); if (!W.inline && (k & 511) === 511 && (yield) === 'page') { rwJob = null; return null; } }

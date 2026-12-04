@@ -32,6 +32,7 @@ import { tour, tourChecks, motorVoice, motorChecks } from '../smoke.js';
 import { rocket, rocketChecks } from '../padcheck.js';
 import { sceneDrawn, crash, phaseChecks } from '../shadercheck.js'; // (event effects fire in the nyc job only: they are the same at every place)
 import { stuntsIn, stuntsChecks, waterIn, waterChecks } from '../startbakes.js';
+import { roadWorkerCheck } from './roadworker.js';
 
 const LOC = 'islands', SR71 = 'SR-71 Blackbird';
 const MACH_MIN = 2.5, ALT_MIN_FT = 60000; // (smoke.py)
@@ -68,6 +69,8 @@ export async function run(T) {
       return `${begun(s)}; after 2 s ${q.speed.toFixed(0)} m/s, alt ${q.alt.toFixed(0)} m, ${q.alive}/${q.parts} parts`;
     });
   }
+
+  await T.step(`${LOC}: road worker: ribbons as the page builds them`, () => roadWorkerCheck(T)); // (off a city: skirts and overlaps too, #404)
 
   await T.step(`${LOC}: Speedboat from the marina`, async () => {
     const A = T.S.audio;
