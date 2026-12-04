@@ -38,7 +38,7 @@ import { junctionShapes } from './junctions.js';
 import { layoutWanted } from './layout/format.js';
 import { decodeNet, netHeader, netKey } from './netBake.js';
 import { rawHeight, shoreSnap, workOutNet } from './netWork.js';
-import { Ground, shareable } from './ground.js';
+import { Ground, shareable, nearRoadIn } from './ground.js';
 
 export const RWY = { len: 1800, width: 45 };
 export { airportGate } from './airportKit.js'; // where the airport's landside road meets the road network (roads.js)
@@ -1228,14 +1228,7 @@ export class World {
   }
 
   // ---------------- vegetation ----------------
-  nearRoad(x, z, d) {
-    const { C, i0, j0, nI, nJ, start, d: D } = this.roadHash, cx = Math.floor(x / C), cz = Math.floor(z / C), R = Math.ceil(d / C);
-    for (let i = Math.max(cx - R, i0); i <= Math.min(cx + R, i0 + nI - 1); i++) for (let j = Math.max(cz - R, j0); j <= Math.min(cz + R, j0 + nJ - 1); j++) {
-      const c = (j - j0) * nI + i - i0;
-      for (let k = start[c] * 3, e = start[c + 1] * 3; k < e; k += 3) if ((D[k] - x) ** 2 + (D[k + 1] - z) ** 2 < (d + D[k + 2]) ** 2) return true;
-    }
-    return false;
-  }
+  nearRoad(x, z, d) { return nearRoadIn(this.roadHash, x, z, d); } // (ground.js: the flora workers' too)
   treeHit(p) { return this.flora.hit(p) || this.towns.hit(p) || (this.destruct.proxies.length ? this.destruct.pieceHit(p) : null) || this.tiles?.treeHit(p) || this.pad?.hit(p) || this.helipads?.hit(p) || this.marina?.hit(p); }
   // Buildings within r of (x, z), as solid boxes for a car's or bike's wall contacts (aircraft.js wallContacts): every
   // building the towns, a real place or New York has, and the landmarks, each once, with its full footprint (destruct.box:
@@ -1490,7 +1483,7 @@ export class World {
     this.real?.detach();
     this.cascades?.dispose(this.scene);
     this.scene.remove(this.group, this.sky, this.sun, this.sun.target, this.hemi, this.deck, this.deck2, this.clouds.mesh, this.rain, this.snow);
-    this.towns?.city?.cwStop?.(true); this.roadGroup?.userData.dispose?.(); // (the city's and the roads' workers, #388)
+    this.towns?.city?.cwStop?.(true); this.roadGroup?.userData.dispose?.(); this.flora?.fwStop?.(); // (the city's and the roads' workers, #388)
     this.tiles?.dispose(); this.layout?.dispose(); this.space.dispose(); this.stunts?.dispose(); this.waterParks?.dispose(); this.helipads?.dispose();
     this.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
     this.envScene.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); // (the reflection environment's own sky and ground: not in the flight scene, so nothing else frees them, #213)

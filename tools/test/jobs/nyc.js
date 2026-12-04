@@ -56,6 +56,7 @@ import { faces, gameRun } from '../walls.js';
 import { wiringChecks, predictStart } from './wiring.js';
 import { cityWorkerCheck, farCheck, farKeep, tallKeep, tallCheck } from './cityworker.js';
 import { roadWorkerCheck } from './roadworker.js';
+import { floraWorkerCheck } from './floraworker.js';
 
 const LOC = 'nyc';
 const TOL = 0.1; // m: the deepest anything may get inside a building (placecheck.py)
@@ -101,6 +102,7 @@ export async function run(T) {
     await T.step('city worker: far copies as the page makes them', () => farCheck(T));
     await T.step('city worker: a tall group as the page builds it', () => tallCheck(T), { timeout: 300 });
     await T.step('road worker: ribbons as the page builds them', () => roadWorkerCheck(T));
+    await T.step('flora worker: cells as the page makes them', () => floraWorkerCheck(T));
 
     await T.step('Dragonfly (Arcade): helipad', async () => { await begin('Dragonfly', { realism: 'arcade' }); return helipad(T); });
 

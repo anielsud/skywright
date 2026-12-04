@@ -26,6 +26,16 @@ export function roadsFrom(d) {
   return rs;
 }
 const akey = (i, j) => (i + 32768) * 65536 + (j + 32768); // (as layout/runtime.js's)
+// whether a road point (World.roadHash: { C, i0, j0, nI, nJ, start, d }, typed arrays) is within d (plus its own reach)
+// of (x, z): World.nearRoad, and the flora workers' (floraWork.js), the same code
+export function nearRoadIn(H, x, z, d) {
+  const { C, i0, j0, nI, nJ, start, d: D } = H, cx = Math.floor(x / C), cz = Math.floor(z / C), R = Math.ceil(d / C);
+  for (let i = Math.max(cx - R, i0); i <= Math.min(cx + R, i0 + nI - 1); i++) for (let j = Math.max(cz - R, j0); j <= Math.min(cz + R, j0 + nJ - 1); j++) {
+    const c = (j - j0) * nI + i - i0;
+    for (let k = start[c] * 3, e = start[c + 1] * 3; k < e; k += 3) if ((D[k] - x) ** 2 + (D[k + 1] - z) ** 2 < (d + D[k + 2]) ** 2) return true;
+  }
+  return false;
+}
 
 export class Ground {
   // d: { half, N, step, H, hR, hStep, Hh, cityD: { L, t, R, st } | null, rs: RoadSurface | its data() | null, lsize }
@@ -42,8 +52,11 @@ export class Ground {
   // what a worker is sent to make its own (arrays shared, the rest small)
   data() { return { half: this.half, N: this.N, step: this.step, H: this.H, hR: this.hR, hStep: this.hStep, Hh: this.Hh, cityD: this.cityD, rs: this.rs ? roadsData(this.rs) : null, lsize: this.lsize }; }
   // a layout chunk in / out (c: { ix, iz, x0, z0, pos, idx, phys, nc, start, list }: its fine mesh and physics index)
-  addChunk(c) { this.chunks.set(akey(c.ix, c.iz), { L: { x0: c.x0, z0: c.z0 }, m: { pos: c.pos, idx: c.idx, phys: c.phys }, ix: { nc: c.nc, start: c.start, list: c.list } }); }
+  addChunk(c) { this.chunks.set(akey(c.ix, c.iz), { L: { x0: c.x0, z0: c.z0 }, m: { pos: c.pos, idx: c.idx, phys: c.phys, tk: c.tk }, ix: { nc: c.nc, start: c.start, list: c.list } }); }
   dropChunk(ix, iz) { this.chunks.delete(akey(ix, iz)); }
+  // the kind of ground (layout/format.js KIND) of the active chunk's triangle under (x, z), -1 off the layout: as
+  // layout/runtime.js kindAt (flora: nothing grows on paving)
+  kindAt(x, z) { if (!this.chunks.size) return -1; const c = this.chunks.get(akey(Math.floor(x / this.lsize), Math.floor(z / this.lsize))); if (!c || !c.m.tk) return -1; const o = (this.o2 ||= [0, 0, 0, 0]), h = physAt(c.L, c.m, c.ix, x, z, o); return h === h ? c.m.tk[o[0]] : -1; }
   layoutAt(x, z) { if (!this.chunks.size) return NaN; const c = this.chunks.get(akey(Math.floor(x / this.lsize), Math.floor(z / this.lsize))); return c ? physAt(c.L, c.m, c.ix, x, z) : NaN; }
 
   sampleGrid(x, z) {

@@ -27,6 +27,11 @@ import { grant, spent } from './frameBudget.js';
 import { mulberry32, smoothstep } from './noise.js';
 import { FOG } from './shaders.js';
 import { CELL, STRIDE, hash2, genCellData } from './floraGen.js';
+import { AT, REG, UV, biome } from './floraBiome.js';
+import { KEEP_PARTS } from './airportGround.js';
+import { Lanes } from './pool.js';
+import { floraWorker } from './floraWork.js';
+import { isShared, shareable, canShare } from './ground.js';
 
 const V3 = THREE.Vector3;
 const IMP_CH = 6; // impostor chunks: 6 x 6 cells (1650 m), each its own draw with a bounding sphere (frustum culled)
@@ -34,18 +39,6 @@ const IMP_CH = 6; // impostor chunks: 6 x 6 cells (1650 m), each its own draw wi
 // chunks far away were ~60 draw calls for little culling gain (far chunks are small on screen and mostly in view).
 const IMP_BIG = 3, IMP_FAR = 6000;
 const SMALL_FAR = 2500; // shrubs, logs and stones vanish into the ground texture beyond this
-const AT = 2048; // foliage atlas layout size (the 1024 version is the same layout scaled)
-// atlas regions in AT pixels -- mirrored in tools/flora/build_atlas.py (REG)
-const REG = {
-  spray: [0, 0, 1024, 512], broad: [1024, 0, 512, 512], birch: [1536, 0, 512, 512],
-  frond: [0, 512, 1024, 512], tropic: [1024, 512, 512, 512], fern: [1536, 512, 512, 512],
-  grass: [0, 1024, 1024, 256], flower: [0, 1280, 512, 256], scrub: [512, 1280, 512, 256],
-  bark: [1024, 1024, 512, 512], birchbark: [1536, 1024, 256, 512], pine: [0, 1536, 1024, 512],
-  juniper: [1024, 1536, 512, 512], white: [1984, 1984, 64, 64],
-};
-// [u0, v0, u1, v1]; the texture is not flipped, so v0 is the top row of the region
-const UV = Object.fromEntries(Object.entries(REG).map(([k, [x, y, w, h]]) => [k, [(x + 2) / AT, (y + 2) / AT, (x + w - 2) / AT, (y + h - 2) / AT]]));
-UV.whiteP = [(1984 + 32) / AT, (1984 + 32) / AT];
 
 // cand: candidates per dense cell, base: per far cell, dense / far: radii (m), lo: model -> impostor distance,
 // near: shadow-casting model radius, budget: ms per frame, imp: impostor buffer, oct: impostor views per axis, cs: px per view
@@ -305,64 +298,6 @@ const SPECIES = {
 };
 
 // ---------------------------------------------------------------- biomes
-// Which species grow where. dens(e) = chance per candidate (summed over species); e: { h, s (slope), F (forest 0..1),
-// C (canopy clumping 0..1), E (forest edge 0..1), wl (height above water), open (1 - F) }.
-// kind: what addTrees({kind}) maps to.
-function biome(loc, wl) {
-  const sn = loc.snowline;
-  if (loc.id === 'alpine') {
-    // zonation: mixed broadleaf in the valley -> spruce -> larch -> krummholz -> rock and snow
-    const tl = sn - 170, z = (e, a, b, c, d) => smoothstep(a, b, e.h) * (1 - smoothstep(c, d, e.h)), ok = (s, a = 0.3, b = 0.5) => 1 - smoothstep(a, b, s);
-    return [
-      { sp: 'spruce', kind: 'conifer', variants: 4, dens: (e) => e.F * e.C * 1.05 * z(e, -1e3, -1e3, tl - 420, tl - 180) * (0.55 + 0.45 * smoothstep(200, 450, e.h)) * ok(e.s, 0.3, 0.5) },
-      { sp: 'spruce', opts: { h: 7, hv: 6, w: 0.28, base: 0.02, tint: [0.46, 0.52, 0.42] }, variants: 2, dens: (e) => (e.E * 0.55 + e.F * (1 - e.C) * 0.25) * z(e, -1e3, -1e3, tl - 250, tl - 80) * ok(e.s) },
-      { sp: 'spruce', opts: { larch: true, h: 17, w: 0.17, tint: [0.62, 0.66, 0.4] }, variants: 2, dens: (e) => (e.F * 0.35 + 0.02) * z(e, tl - 520, tl - 380, tl - 120, tl) * ok(e.s, 0.45, 0.65) },
-      { sp: 'spruce', opts: { krumm: true, h: 1.8, hv: 2, w: 0.5, base: 0, tint: [0.42, 0.48, 0.4] }, variants: 2, dens: (e) => (0.1 + e.F * 0.4) * z(e, tl - 240, tl - 120, tl + 20, tl + 110) * ok(e.s, 0.5, 0.7) },
-      { sp: 'broadleaf', kind: 'broadleaf', opts: { tint: [0.4, 0.47, 0.3] }, variants: 3, dens: (e) => (e.F * e.C * 0.55 + e.open * 0.006 + 0.5 * e.riv) * (1 - smoothstep(380, 600, e.h)) * ok(e.s, 0.25, 0.4) },
-      { sp: 'broadleaf', opts: { birch: true, h: 9, tint: [0.56, 0.6, 0.38] }, variants: 2, dens: (e) => (e.E * 0.15 + 0.015 + 0.2 * e.riv) * (1 - smoothstep(550, 800, e.h)) * ok(e.s, 0.25, 0.4) },
-      { sp: 'shrub', kind: 'shrub', opts: { uv: UV.birch, tint: [0.46, 0.52, 0.34] }, variants: 2, dens: (e) => (0.03 + e.E * 0.25 + e.F * 0.06) * (1 - smoothstep(sn - 100, sn, e.h)) * ok(e.s, 0.4, 0.6) },
-      { sp: 'log', variants: 2, denseOnly: true, dens: (e) => e.F * e.C * 0.02 * (1 - smoothstep(tl - 200, tl, e.h)) * ok(e.s) },
-      { sp: 'dead', variants: 1, dens: (e) => (0.002 + e.F * 0.005) * z(e, 300, 500, tl - 50, tl + 50) },
-      { sp: 'rock', opts: { tint: [0.34, 0.35, 0.4], moss: [0.16, 0.2, 0.08] }, variants: 3, rock: true, dens: (e) => (0.02 + 0.22 * smoothstep(0.22, 0.5, e.s) + 0.12 * smoothstep(sn - 500, sn - 200, e.h) + e.F * 0.015) * (1 - smoothstep(sn - 120, sn + 40, e.h)) },
-    ];
-  }
-  if (loc.id === 'islands') {
-    const ok = (s, a = 0.45, b = 0.65) => 1 - smoothstep(a, b, s);
-    return [
-      // coconut palms: groves along the beaches, scattered inland
-      { sp: 'palm', kind: 'palm', variants: 5, dens: (e) => (0.75 * smoothstep(0.8, 2, e.wl) * (1 - smoothstep(14, 40, e.wl)) * (0.35 + 0.65 * e.C) + e.F * 0.1 * (1 - smoothstep(40, 90, e.wl)) + e.open * 0.01) * ok(e.s, 0.3, 0.5) },
-      // rainforest canopy: big-leaved trees, dense, with smaller understorey trees at the edges
-      { sp: 'broadleaf', kind: 'broadleaf', opts: { h: 14, hv: 8, spread: 1.15, uv: UV.tropic, tint: [0.42, 0.55, 0.36] }, variants: 3, dens: (e) => (e.F * (0.5 + 0.6 * e.C) + 0.02) * smoothstep(6, 16, e.wl) * ok(e.s) },
-      { sp: 'broadleaf', opts: { h: 9, hv: 4, uv: UV.broad, tint: [0.44, 0.56, 0.34] }, variants: 2, dens: (e) => (e.E * 0.5 + e.F * 0.25 + 0.01) * smoothstep(4, 10, e.wl) * ok(e.s) },
-      { sp: 'shrub', kind: 'shrub', opts: { uv: UV.tropic, tint: [0.44, 0.58, 0.36] }, variants: 2, dens: (e) => (0.07 + e.E * 0.3) * smoothstep(1.5, 4, e.wl) * ok(e.s, 0.5, 0.7) },
-      { sp: 'rock', opts: { tint: [0.4, 0.38, 0.37], moss: [0.2, 0.26, 0.1] }, variants: 2, rock: true, dens: (e) => 0.008 + 0.25 * smoothstep(0.3, 0.55, e.s) },
-    ];
-  }
-  if (loc.id === 'rim') {
-    // the Grand Canyon (real altitudes): open ponderosa pine forest on the rims, pinyon-juniper woodland below
-    // ~2150 m and on the canyon's upper terraces, then sparse desert scrub down to the river. No saguaros here.
-    const z = (e, a, b, c, d) => smoothstep(a, b, e.h) * (1 - smoothstep(c, d, e.h)), ok = (s, a = 0.3, b = 0.5) => 1 - smoothstep(a, b, s);
-    return [
-      { sp: 'spruce', kind: 'conifer', opts: { larch: true, h: 17, hv: 13, w: 0.2, base: 0.32, tint: [0.42, 0.47, 0.3] }, variants: 3, dens: (e) => e.F * (0.3 + 0.7 * e.C) * 0.85 * z(e, 1950, 2150, 9e3, 9e3) * ok(e.s, 0.3, 0.5) },
-      { sp: 'juniper', opts: { tint: [0.78, 0.82, 0.62] }, variants: 3, dens: (e) => (0.015 + e.F * 0.5 * (0.4 + 0.6 * e.C)) * z(e, 1150, 1350, 2150, 2400) * ok(e.s, 0.35, 0.55) },
-      { sp: 'juniper', opts: { h: 4, tint: [0.62, 0.7, 0.48] }, variants: 2, dens: (e) => e.F * 0.3 * z(e, 1500, 1700, 2250, 2450) * ok(e.s, 0.35, 0.55) },
-      { sp: 'shrub', kind: 'shrub', opts: { scrub: true, s: 0.8, tint: [0.72, 0.72, 0.56] }, variants: 2, dens: (e) => (0.06 + 0.25 * e.F) * ok(e.s, 0.35, 0.6) },
-      { sp: 'dead', variants: 1, dens: (e) => 0.003 * z(e, 1900, 2100, 9e3, 9e3) },
-      { sp: 'rock', opts: { tint: [0.95, 0.8, 0.68] }, variants: 4, rock: true, dens: (e) => 0.003 + 0.05 * smoothstep(0.3, 0.6, e.s) }, // pale Kaibab limestone / sandstone
-    ];
-  }
-  // desert: pinyon-juniper woodland on the mesas, saguaro and scrub on the flats, cottonwoods along the river
-  const flat =(s, a = 0.22, b = 0.38) => 1 - smoothstep(a, b, s);
-  return [
-    { sp: 'saguaro', variants: 3, dens: (e) => 0.05 * flat(e.s) * (1 - e.riv) },
-    { sp: 'juniper', kind: 'conifer', opts: { tint: [0.95, 0.9, 0.66] }, variants: 3, dens: (e) => (0.03 + e.F * 0.3 * (0.4 + 0.6 * e.C)) * flat(e.s, 0.3, 0.45) },
-    { sp: 'juniper', opts: { h: 5, tint: [0.85, 0.85, 0.6] }, variants: 2, dens: (e) => e.F * 0.12 * flat(e.s, 0.3, 0.45) },
-    { sp: 'shrub', kind: 'shrub', opts: { scrub: true, s: 1.2, tint: [0.72, 0.72, 0.58] }, variants: 2, dens: (e) => 0.4 * flat(e.s, 0.25, 0.4) },
-    { sp: 'dead', variants: 1, dens: (e) => 0.006 * flat(e.s) },
-    { sp: 'broadleaf', kind: 'broadleaf', opts: { h: 13, spread: 1.2, tint: [0.56, 0.6, 0.34] }, variants: 3, dens: (e) => (0.9 * e.riv + 0.004 * e.open) * flat(e.s, 0.25, 0.4) },
-    { sp: 'rock', opts: { tint: [0.85, 0.7, 0.62] }, variants: 4, rock: true, dens: (e) => 0.05 + 0.3 * smoothstep(0.2, 0.5, e.s) },
-  ];
-}
 
 // ---------------------------------------------------------------- shaders
 const DITHER_GLSL = 'float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }';
@@ -512,6 +447,8 @@ function upload(m, n) {
   for (const a of [m.instanceMatrix, m.instanceColor]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; }
 }
 let lastFlora = null;
+// flora's cells in the stream pool (fw): cells a job, jobs at once; ?floraworker=0: all on the page
+const FW_BATCH = 16, FW_JOBS = 2, FW_ON = !(typeof location !== 'undefined' && /[?&]floraworker=0\b/.test(location.search || ''));
 
 export class Flora {
   constructor(world) {
@@ -532,6 +469,7 @@ export class Flora {
     const rockMat = (cut) => mats['r' + cut] || (mats['r' + cut] = vegPatch(new THREE.MeshStandardMaterial({ map: rockD, normalMap: rockN, vertexColors: true, roughness: 0.95 }), { cut: cut ? this.loCut : null, band: this.band, leaf: false }));
     this.mats = mats;
     // species variants
+    this.keep = KEEP_PARTS; this.cid = null; // (floraGen.js: the airport's rectangles; no candidate ids on the page)
     this.groups = biome(loc.flora ? { ...loc, id: loc.flora.biome, snowline: loc.flora.snowline } : loc, W.waterLevel); this.vars = []; // real places borrow a biome (realworld.js)
     for (const gr of this.groups) {
       gr.vars = [];
@@ -710,6 +648,91 @@ export class Flora {
     cell.data = r.data; cell.n = r.n; cell.nBase = r.nBase; cell.dense = dense; cell.y0 = r.y0; cell.y1 = r.y1;
     cell.tile = this.tileOf(cell); cell.reseat = false; cell.regen = false;
   }
+  // ---- cells in the stream pool (#404 step 5: floraWork.js, its trees byte for byte the page's). At a real place, cross-
+  // origin isolated, in play (under the test stepper every cell on the page, as before); a cell well inside the core
+  // (the worker's ground: past it, NaN). FW_BATCH cells a job, FW_JOBS jobs at once. ?floraworker=0: all on the page.
+  fw() {
+    const W = this.w;
+    if (this.fwL !== undefined) return this.fwL;
+    this.fwL = null;
+    if (!FW_ON || typeof Worker === 'undefined' || !W.real || W.net.fields.length || !W.roadHash || !isShared(W.ground?.Hh) || !canShare()) return null;
+    try {
+      this.fwL = new Lanes('flora', false, floraWorker, (d, L) => this.fwReply(d, L)); this.fwId = 0; this.fwBusy = new Map(); this.fwDone = [];
+      // (World.roadHash's arrays and the mapped forests' raster into shared memory, once: posted to each lane, nothing copied)
+      const sh = (a) => { if (isShared(a)) return a; const b = shareable(a.constructor, a.length); b.set(a); return b; };
+      W.roadHash.start = sh(W.roadHash.start); W.roadHash.d = sh(W.roadHash.d);
+      if (this.mask && W.real.cover) W.real.cover.d = sh(W.real.cover.d);
+      if (!this.fwSub) { this.fwSub = true; W.layout?.onChunk((c, on) => { if (this.fwL) for (const L of this.fwL.lanes) if (L.st.g) L.postMessage(on ? { type: 'chunk', c: W.layout.physData(c) } : { type: 'drop', ix: c.ix, iz: c.iz }); }); }
+    } catch (e) { console.warn('[flora worker]', e); this.fwL = null; }
+    return this.fwL;
+  }
+  // the lanes given up (what's in them made on the page again)
+  fwStop() { this.fwL?.stop(); this.fwL = null; for (const c of this.cells.values()) if (c.fw) { c.fw = null; this.queue.unshift(c); } this.fwBusy?.clear(); if (this.fwDone) this.fwDone.length = 0; }
+  // a lane's first job: what the cells read (init), then the ground and the layout's active chunks
+  fwPrep(L) {
+    if (L.st.init) return; L.st.init = true; L.st.g = true;
+    for (const m of this.fwInit()) L.postMessage(m);
+  }
+  // (and tools/test/jobs/floraworker.js's own worker)
+  fwInit() {
+    const W = this.w, fl = W.loc.flora, C = this.mask ? W.real.cover : null, LY = W.layout;
+    return [{ type: 'init', seed: W.loc.seed, wl: W.waterLevel, biome: { id: fl ? fl.biome : W.loc.id, snowline: fl ? fl.snowline : W.loc.snowline }, vars: this.groups.map((g) => g.vars.map((v) => v.idx)), T: { base: this.T.base, cand: this.T.cand },
+      fl: fl ? { h: fl.h.toString(), wl: fl.wl } : null, keep: this.keep, towns: W.net.towns.map((t) => ({ c: { x: t.c.x, z: t.c.z }, size: t.size })), roads: W.roadHash, cover: C ? { x0: C.x0, z0: C.z0, size: C.size, n: C.n, d: C.d } : null },
+    { type: 'ground', data: W.ground.data(), chunks: LY ? [...LY.active.values()].map((c) => LY.physData(c)) : [] }];
+  }
+  // a cell the worker can make: wholly (with its rocks' stones, a few metres out) inside the core's fine grid
+  fwFits(c) {
+    const G = this.w.ground, lo = -G.half + 40, hi = -G.half + G.hR * G.hStep - 40, x0 = c.ci * CELL, z0 = c.cj * CELL;
+    return x0 > lo && z0 > lo && x0 + CELL < hi && z0 + CELL < hi;
+  }
+  // cells to a free lane (false: none free)
+  fwSend(cs) {
+    const L = this.fwL.claim('flora', FW_JOBS); if (!L) return false;
+    this.fwPrep(L);
+    const id = ++this.fwId; for (const c of cs) c.fw = id;
+    this.fwBusy.set(id, { L, cs });
+    L.postMessage({ type: 'cells', id, cells: cs.map((c) => ({ ci: c.ci, cj: c.cj, key: c.key, d: c.d, dense: c.wantDense, extra: this.extra.get(c.key) || null })) });
+    return true;
+  }
+  fwReply(d, L) {
+    if (d.dead) { console.warn('[flora worker]', d.why); this.fwStop(); return; }
+    const b = this.fwBusy.get(d.id); if (!b) return; this.fwBusy.delete(d.id); this.fwL?.release(b.L);
+    if (d.err) { console.warn('[flora worker]', d.err); this.fwStop(); return; }
+    for (const o of d.outs) { o.id = d.id; this.fwDone.push(o); }
+  }
+  // a cell back from the worker made the cell's trees (Flora's bare mask and the real rivers applied here: floraWork.js);
+  // false: not wanted as it came any more (dropped or made again: nothing; past the core, or wanted at the other
+  // density now: queued again, for the page or the next job)
+  fwInstall(o) {
+    const c = this.cells.get(o.key);
+    if (!c || c.fw !== o.id) return false;
+    c.fw = null;
+    if (o.page || c.wantDense !== o.dense) { if (o.page) c.fwNo = true; this.queue.unshift(c); return false; }
+    const r = this.fwFilter(o);
+    c.data = r.data; c.n = r.n; c.nBase = r.nBase; c.dense = o.dense; c.y0 = r.y0; c.y1 = r.y1;
+    c.tile = this.tileOf(c); c.reseat = false; c.regen = false;
+    this.cellChanged(c); if (c.d < this.T.lo + 600) this.nearDirty = true;
+    return true;
+  }
+  // a worker's cell with Flora's bare mask and the real rivers applied: { data, n, nBase, y0, y1 } as genCellData's
+  fwFilter(o) {
+    const T = this.T, real = this.w.real, rivers = !!(real && real.riverHash?.size), bare = this.bare, D = o.data, cid = o.cid, n = o.n;
+    let data = D, cnt = n, nBase = o.nBase, y0 = o.y0, y1 = o.y1;
+    if (bare || rivers) {
+      const keep = new Uint8Array(n); let last = -2, ok = true, k = 0, kb = 0, kf = 0; y0 = Infinity; y1 = -Infinity;
+      for (let q = 0; q < n; q++) {
+        const id = cid[q];
+        if (id < 0) ok = true;
+        else if (id !== last) { const x = D[q * STRIDE], z = D[q * STRIDE + 2]; ok = !(bare && bare(x, z)) && !(rivers && real.waterAt(x, z, 16) != null); }
+        last = id; if (!ok) continue;
+        keep[q] = 1; k++; if (id < 0) kf++; if (id < 0 || id < T.base) kb++;
+        const y = o.ys[q]; if (y < y0) y0 = y; if (y > y1) y1 = y; // (the height as genCellData had it, before Float32: the same y0 / y1)
+      }
+      if (k < n) { data = new Float32Array(k * STRIDE); let w = 0; for (let q = 0; q < n; q++) if (keep[q]) { data.set(D.subarray(q * STRIDE, q * STRIDE + STRIDE), w * STRIDE); w++; } }
+      cnt = k; nBase = Math.max(o.dense ? kb : k, kf); // (genCellData's: the instances before candidate T.base (all of a sparse cell's), at least the fixed ones)
+    }
+    return { data, n: cnt, nBase, y0, y1 };
+  }
   // The outer tile under a cell was rebuilt at another detail (or re-streamed): instead of generating the cell again,
   // move each tree by how much the ground moved under it, old tile -> new tile (the old tile's heights stay readable
   // after its mesh is gone). Generating whole cells again here made the far forest fall behind at speed, ~400 cells at a
@@ -769,16 +792,22 @@ export class Flora {
     // budget by a whole cell is what made a streaming frame miss the display's refresh. Under the test stepper
     // (stepClock.js): 2 cells per ms of budget instead, whatever the machine (Low 4 a step, 80 on the first)
     let done = 0;
+    if (STEP.on && this.fwL) this.fwStop(); // (under the test stepper every cell on the page: what's in a worker given up)
+    if (STEP.on) this.fwL = undefined; // (fw() looks again once the stepper's off)
+    const FWL = !STEP.on ? this.fw() : null, batch = [];
+    while (this.fwDone?.length && performance.now() - t0 < budget) this.fwInstall(this.fwDone.shift()); // (cells back from the workers, within the share)
     while (this.queue.length && (STEP.on ? done < budget * 2 : performance.now() - t0 + (done ? this.cellMs : 0) < budget)) {
       const c = this.queue.shift();
-      if (!this.cells.has(c.key)) continue;
+      if (!this.cells.has(c.key) || c.fw) continue; // (c.fw: in a worker now)
       if (this.tileOf(c) === undefined) continue; // outer tile not built yet: try again when it is
       const t1 = performance.now();
       if (c.reseat && c.data && !(c.wantDense && !c.dense)) { this.reseat(c); this.cellChanged(c); if (c.d < this.T.lo + 600) this.nearDirty = true; continue; } // (cheap: not counted in cellMs)
+      if (FWL && !c.fwNo && !(c.reseat && c.data) && this.fwFits(c)) { batch.push(c); if (batch.length >= FW_BATCH) { const b = batch.splice(0); if (!this.fwSend(b)) { this.queue.unshift(...b); break; } } continue; } // (to the workers; none free: the rest wait)
       this.genCell(c, c.wantDense); done++;
       this.cellMs += (performance.now() - t1 - this.cellMs) * 0.2; // typical cost of one cell (EMA)
       this.cellChanged(c); if (c.d < this.T.lo + 600) this.nearDirty = true;
     }
+    if (batch.length && !this.fwSend(batch)) this.queue.unshift(...batch);
     this.updateNear(cam);
     if (!this.impJob && this.impDirty && this.frame - this.lastImp > 12) this.impJob = this.updateImpostors();
     if (this.impJob) {
