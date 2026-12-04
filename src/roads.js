@@ -507,11 +507,14 @@ export function buildRoadMeshes(w, net) {
   };
   // a plaza (a pedestrian area, a square): its outline filled, cut into PLAZA_CELL squares (each square's piece of the
   // outline, triangulated) so it lies on the ground's slopes; neighbouring pieces share their edges' points exactly
-  const plazaMesh = (A) => {
+  // (a generator: a big plaza's cells a slice at a time, ~4 ms: one in New York was ~110 ms at 4x throttle)
+  const plazaMeshGen = function* (A) {
+    let tq = performance.now();
     const r = A.ring, n = r.length / 2, C = PLAZA_CELL, [x0, z0, x1, z1] = A.bb, pos = [], uv = [], ri = [], idx = [], seed = (Math.abs(r[0] * 0.37 + r[1] * 0.11) % 97);
     const ring = []; for (let i = 0; i < n; i++) ring.push([r[i * 2], r[i * 2 + 1]]);
     const clip = (P, ax, az, nx, nz) => { const out = []; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length], dp = (p[0] - ax) * nx + (p[1] - az) * nz, dq = (q[0] - ax) * nx + (q[1] - az) * nz; if (dp >= 0) out.push(p); if ((dp >= 0) !== (dq >= 0)) { const t = dp / (dp - dq); out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]); } } return out; };
     for (let cz = Math.floor(z0 / C) * C; cz < z1; cz += C) for (let cx = Math.floor(x0 / C) * C; cx < x1; cx += C) {
+      if (performance.now() - tq > 4) { yield; tq = performance.now(); }
       let P = clip(ring, cx, 0, 1, 0); P = clip(P, cx + C, 0, -1, 0); P = clip(P, 0, cz, 0, 1); P = clip(P, 0, cz + C, 0, -1);
       if (P.length < 3) continue;
       // (a concave outline can leave a piece that runs along the cell's edge and back: triangulated as a shape, which
@@ -526,6 +529,7 @@ export function buildRoadMeshes(w, net) {
     const nv = pos.length / 3, rj = new Float32Array(nv * 4); for (let v = 0; v < nv; v++) rj[v * 4] = rj[v * 4 + 1] = 1e4; g.setAttribute('rjunc', new THREE.BufferAttribute(rj, 4)); // (no junction)
     add(pathMat(A.surf ?? 1), g);
   };
+  const plazaMesh = (A) => { for (const g = plazaMeshGen(A); !g.next().done;); };
   let bridgeGeos = [];
   const railGeos = [];
   // bridges: a deck slab with parapets, piers down to the ground or river bed, and abutments at both ends
@@ -763,7 +767,7 @@ export function buildRoadMeshes(w, net) {
     else for (const k of ks) { roadMesh(net.roads[k], k); swapOut(); yield; swapIn(); }
     jBox = acc(); jPave = acc(); let tj = performance.now(); // (a tile's junction boxes and plazas a slice at a time: a big tile's at once was ~120 ms at 4x throttle)
     for (const B of js) { junctionMesh(B, (B.nd * 7.31) % 97); if (performance.now() - tj > 4) { swapOut(); yield; swapIn(); tj = performance.now(); } }
-    for (const A of as) { plazaMesh(A); if (performance.now() - tj > 4) { swapOut(); yield; swapIn(); tj = performance.now(); } }
+    for (const A of as) { for (const pg = plazaMeshGen(A); !pg.next().done;) { swapOut(); yield; swapIn(); } if (performance.now() - tj > 4) { swapOut(); yield; swapIn(); tj = performance.now(); } }
     accGeo(jBox, tarmac); if (sidewalk) accGeo(jPave, sidewalk);
     for (const k of t.roads) { for (const bg = bridgeMeshGen(net.roads[k]); !bg.next().done;) { swapOut(); yield; swapIn(); } tubeMesh(net.roads[k]); if (!net.roads[k].tunnel) lampsFor(net.roads[k], lamps, poles, J[k]); swapOut(); yield; swapIn(); }
     if (tubeGeos.length) { const m = new THREE.Mesh(mergeAll(tubeGeos), tubeMat); m.receiveShadow = true; group.add(m); t.meshes.push(m); }
