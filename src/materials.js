@@ -62,7 +62,7 @@ export const M = {
     color: tint, metalness: 0.1, roughness: 0.04, transparent: true, opacity: 0.38, envMapIntensity: 1.6,
     clearcoat: 1, side: THREE.DoubleSide, depthWrite: false,
   })),
-  propDisc: () => cached('pdisc', () => new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false })),
+  propDisc: () => cached('pdisc', () => new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false, forceSinglePass: true })), // (a flat disc: its two sides never overlap, so one pass, not three.js's back-then-front two, #434)
   flame: () => cached('flame', () => new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 1.5, 0.5), transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })),
   flameCore: () => cached('flameCore', () => new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 2.2, 5), transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false })),
   light: (color) => cached('light' + color, () => new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(4) })),

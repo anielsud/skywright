@@ -133,7 +133,7 @@ function lightMat() {
     m.onBeforeCompile = (sh) => {
       sh.uniforms.navTime = PLANE_FX.navTime; sh.uniforms.navNight = PLANE_FX.navNight;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vSide; varying float vMode;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSide = sign(determinant(mat3(modelMatrix))) * sign(position.x); vMode = uv.x;');
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_BATCHING\nvSide = sign(determinant(mat3(modelMatrix * getBatchingMatrix(getIndirectIndex(gl_DrawID))))) * sign(position.x);\n#else\nvSide = sign(determinant(mat3(modelMatrix))) * sign(position.x);\n#endif\nvMode = uv.x;'); // (batched: acBatch.js, all the plane's lights in one draw)
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vSide; varying float vMode; uniform float navTime; uniform float navNight;')
         .replace('vec4 diffuseColor = vec4( diffuse, opacity );', LIGHT_GLSL);
     };
