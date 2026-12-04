@@ -567,6 +567,6 @@ function roadMat(texName, color, marks = false, yellow = 0) {
           diffuseColor.rgb = mix(diffuseColor.rgb, col, paint * 0.9);
         }` : ''}`);
   };
-  m.customProgramCacheKey = () => 'layoutRoad|' + texName + '|' + marks;
+  m.customProgramCacheKey = () => 'layoutRoad|' + marks; // (the texture and the yellow are uniforms: asphalt without marks, gravel, pavers and the pavements one program, not three)
   return m;
 }

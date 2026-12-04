@@ -11,6 +11,7 @@ import { Aircraft, REALISM } from './aircraft.js';
 import { World, LOCATIONS, WEATHER, baseTier } from './world.js';
 import { Traffic, parkedStatic, parkedStaticGen, sliced } from './traffic.js';
 import { streamPool } from './pool.js';
+import * as shaderTiming from './shaderTiming.js';
 import { FB, frameBegin, frameEnd, grant, spent } from './frameBudget.js';
 import { prewarmMarina } from './marina.js';
 import { Effects } from './effects.js';
@@ -684,6 +685,7 @@ hud.onMessage = (k, t) => bbox.log(k, t);
 const gvis = new GVision($('#flight-ui')); // the grey / red haze of heavy g in the cockpit view (gvision.js)
 const controls = new Controls($('#touch-root'), (a) => onAction(a));
 controls.invert = settings.invert; controls.setMode(settings.controlMode);
+shaderTiming.watch(renderer); // (each program's first-use wait, for flight_ready: shaderTiming.js)
 const flightCam = new THREE.PerspectiveCamera(60, 1, 0.2, 60000);
 const rig = new CameraRig(flightCam, canvas);
 const net = new Net({ ui, hud, audio, LS, getDesign: () => hangar.design, getCfg: () => flightCfg });
@@ -696,7 +698,7 @@ function startFlight(cfgOverride) {
   state = 'loading';
   $('#loading').classList.add('show');
   const fail = (e) => { console.error(e); startRec = null; freeKept(); $('#loading').classList.remove('show'); state = 'hangar'; ui.hint('Something went wrong: ' + e.message); };
-  const rec = (startRec = newStart(renderer.info.programs.length)); // what this start costs: flight_ready (startStats.js)
+  const rec = (startRec = newStart(renderer.info.programs.length)); shaderTiming.reset(); // what this start costs: flight_ready (startStats.js; its shader programs' first-use waits, shaderTiming.js)
   // real-world places load their baked geodata first (cached by the service worker after the first visit)
   const loc = LOCATIONS[cfg.location], msg = $('#loading p'), msg0 = msg.textContent;
   // (where the flight starts, about: the baked layout's chunks there fetched with the place and meshed while the World
@@ -920,6 +922,7 @@ function flightReady(f, frames, loaded) {
       programs_new: renderer.info.programs.length - r.p0, programs_total: renderer.info.programs.length, frames_hidden: frames,
       quality: settings.quality, quality_tier: qualityTier(), perf_level: perf.level, res_scale: +perf.scale.toFixed(2),
       touch: isTouch, dpr: +devicePixelRatio.toFixed(2), canvas_w: c.width, canvas_h: c.height, parallel_compile: PARALLEL(), gpu: (gpuFam ??= gpuFamily(renderer.getContext())),
+      ...shaderTiming.take(),
     };
     analytics.capture('flight_ready', lastStart);
     f.perfRec = newPerfRec(lastStart, 'start');

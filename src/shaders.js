@@ -421,19 +421,3 @@ export function waterMaterial(o) {
   return mat;
 }
 
-// ---------- foliage sway (instanced trees) ----------
-export function swayMaterial(mat, amount = 0.25) {
-  mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, FOG);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        #ifdef USE_INSTANCING
-          vec3 ip = instanceMatrix[3].xyz;
-          float sway = sin(uTime * 1.3 + ip.x * 0.05 + ip.z * 0.07) + 0.5 * sin(uTime * 2.7 + ip.z * 0.13);
-          transformed.x += sway * ${amount.toFixed(3)} * max(0.0, transformed.y - 1.5) * 0.08;
-          transformed.z += sway * ${amount.toFixed(3)} * 0.6 * max(0.0, transformed.y - 1.5) * 0.08;
-        #endif`);
-  };
-  mat.customProgramCacheKey = () => 'sway' + amount;
-  return mat;
-}
