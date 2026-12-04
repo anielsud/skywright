@@ -24,7 +24,7 @@ import { hashBytes } from './layout/setbacks.js';
 
 export const NET_V = 1; // (bump with any change to the format)
 // what works the network out: its text is part of the key (fetched at load, as the setbacks' code is: layout/setbacks.js)
-export const NET_CODE = ['src/netBake.js', 'src/world.js', 'src/realworld.js', 'src/roadnet.js', 'src/roads.js', 'src/roadgrade.js', 'src/junctions.js', 'src/noise.js', 'src/airportGround.js', 'src/airportKit.js',
+export const NET_CODE = ['src/netBake.js', 'src/netWork.js', 'src/realworld.js', 'src/roadnet.js', 'src/netGrade.js', 'src/roadgrade.js', 'src/junctions.js', 'src/noise.js', 'src/airportGround.js', 'src/airportKit.js',
   'src/layout/tubes.js', 'src/layout/rails.js', 'src/layout/twins.js', 'src/layout/rules.js', 'src/layout/format.js'];
 const ARR = ['pts', 'bridge', 'span', 'tube', 'terr', 'wet', 'jn'], EXTRA = ['gate', 'to', 'cutEnds', 'skew', 'mouthG', 'approach'];
 const HAS_BRIDGE = 1, HAS_SPAN = 2, HAS_TUBE = 4, HAS_TERR = 8, HAS_WET = 16, HAS_JN = 32;

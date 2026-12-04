@@ -8,7 +8,7 @@
 // the vegetation mask and the road network (the minimap samples the same heights and colours). The game frame: metres, origin at the runway centre,
 // -z along the runway, which points to the compass bearing loc.north.
 import * as THREE from 'three';
-import { resample } from './roads.js';
+import { resample } from './netGrade.js';
 import { smoothstep, clamp } from './noise.js';
 import { inStuntCut } from './stuntPark.js';
 import { inAirport, KEEP_PARTS, KEEP_ROAD } from './airportGround.js';

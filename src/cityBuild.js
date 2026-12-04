@@ -468,7 +468,7 @@ export class CityBuilder {
     this.roofStats = { flat: 0, tanks: 0, bulkheads: 0, plant: 0, units: 0, hatches: 0, cake: 0, screen: 0, copper: 0, flood: 0, crownBox: 0, cells: {}, cols: new Set() }; // (what the roofs got: tools/test/bldcheck.js; crownBox: a crown's plant room or cap, a box instance like the roofs')
     this.tiles = new Map(); let ord0 = 0; for (const t of H.tiles) { this.tiles.set(t[0] + ',' + t[1], { i: t[0], j: t[1], off: t[2], nTall: t[3], nLow: t[4], low: null, ord0 }); ord0 += t[3]; } // (ord0: its first tall record's place in city.bin's order)
     this.masts = masts; this.hole = hole; this.helipads = helipads;
-    this.ov = null; this.tp = null; this.ovStats = { used: 0, miss: 0 }; this.curLines = null;
+    this.ov = null; this.tp = null; this.ovStats = { used: 0, miss: 0, left: 0 }; this.curLines = null;
     this.setbacks = { cut: 0, dropped: 0, through: 0, ms: 0 }; // set back from the streets (setback.js; ms: the index and the cuts)
     this.footStats = { n: 0, irr: 0, boxes: 0, max: 0, ms: 0, lazy: 0, load: 0 }; // (the collision boxes: ms in footBoxes, whenever; lazy: the slowest worked out after load; load: at load)
     this.sup = new Map(); this.supTiles = new Set(); this.grounded = 0; this.nested = 0; this.kiosks = 0; this.passages = []; this.gf = { front: 0, ground: 0, parts: 0, miss: [] };
@@ -525,7 +525,7 @@ export class CityBuilder {
       const ck = this.cellKey(R.P, TALL_CELL), a = M.ni, la = M.lni, v0 = M.n;
       pk.cell = ckOf.get(ck) ?? ckOf.set(ck, ckOf.size).get(ck); pk.top = rc.top;
       const fk = this.cellKey(R.P, FURN_CELL); M.fw = fws.get(fk); if (!M.fw) fws.set(fk, (M.fw = this.furnWriter(...this.cellCentre(fk, FURN_CELL))));
-      this.lastFoot = this.lastBase = null; this.curOrd = rc.ord; this.bt = rc.t; this.building(M, R, true); this.curOrd = null; this.tp = null; this.bt = null;
+      this.lastFoot = this.lastBase = null; this.curOrd = rc.ord; this.bt = rc.t; this.building(M, R, true); this.tapeLeft(); this.curOrd = null; this.tp = null; this.bt = null;
       const ob = M.n > v0 && this.occluder(R, true); if (ob) { ob.ck = ck; ob.t = rc.t; occ.push(ob); }
       let c = cells.get(ck); if (!c) cells.set(ck, (c = []));
       c.push(a, M.ni, la, M.lni, rc.top); // (its main and late index runs)
@@ -588,6 +588,9 @@ export class CityBuilder {
   // A road-dependent answer for the building being built (k: which; f: works it out): the baked setbacks' (this.tp: its
   // tape, layout/setbacks.js) if there are any, else f's. The bake's run (tp.rec) records each. An answer the tape
   // hasn't got: worked out (g, base, box: none stored means none). (raw: today's answers as they are, for checks)
+  // (the tapes' format: what building() asks through tap(), in what order, is the baked setbacks' format; any change to
+  // it must bump TAPE_V in layout/setbacks.js, which is in the overlay's key. tapeLeft and miss catch a change made
+  // without the bump: the setbacks test asks that New York's tapes are used up exactly, no more and no fewer answers)
   tap(k, f) {
     const T = this.tp; if (!T) return f();
     if (T.rec) { const v = SNAP[k] && !T.raw ? SNAP[k](f()) : f(); (T[k] || (T[k] = [])).push(v); return v; } // (as the overlay keeps it: the bake builds with what the game will)
@@ -595,6 +598,10 @@ export class CityBuilder {
     if (k === 'g' || k === 'base' || k === 'box') return null;
     this.ovStats.miss++; return f();
   }
+
+  // a replayed tape with answers left once its building is built: building() asks fewer than the bake recorded (dense is
+  // kept for every building, asked only of those that stand)
+  tapeLeft() { const T = this.tp; if (!T || T.rec) return; for (const k in T) if (k !== 'dense' && Array.isArray(T[k]) && (T.at[k] || 0) < T[k].length) { this.ovStats.left++; return; } }
 
   baseOf(R, P, mh, top) {
     let cx = 0, cz = 0; for (const p of P) { cx += p[0]; cz += p[1]; } cx /= P.length; cz /= P.length;

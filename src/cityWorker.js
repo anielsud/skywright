@@ -133,7 +133,7 @@ function tallh(m) {
 }
 // the group built with the ground known so far: what it still needs, or all of it
 function tallRun() {
-  const j = C.tjob; C.zero(); C.ovStats = { used: 0, miss: 0 }; C.ops = []; C.miss = { ly: [], wp: [], seen: new Set() };
+  const j = C.tjob; C.zero(); C.ovStats = { used: 0, miss: 0, left: 0 }; C.ops = []; C.miss = { ly: [], wp: [], seen: new Set() };
   const M = C.cellWriter(j.cx, j.cz, 16384); let G;
   try { G = C.tallRecords(M, j.recs); } catch (e) { if (e !== TAPE_MISS) throw e; const why = `record ${C.curOrd} (${C.tp ? 'its tape has no ' + C.tapKey : 'no tape'})`; C.tjob = C.miss = null; return [{ id: j.id, tall: true, page: true, why }, []]; }
   const miss = C.miss; C.miss = null;

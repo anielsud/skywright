@@ -23,7 +23,7 @@ import { Landcover } from './landcover.js';
 import { SLAB } from './roadgrade.js';
 import { LaunchPad } from './launchpad.js';
 import { buildAirfieldKit, CONNECTORS, TAXI, ALS, airportGate } from './airportKit.js';
-import { buildAirportGround, gateLevel, infieldPaint, paintInfieldImagery, levelOut, LEVEL_BOX } from './airportGround.js';
+import { buildAirportGround, infieldPaint, paintInfieldImagery, levelOut } from './airportGround.js';
 import { buildTerminalArea, buildHangars } from './airportBuildings.js';
 import { buildApronLife } from './airportGSE.js';
 import { Helipads } from './helipad.js';
@@ -33,13 +33,10 @@ import { Marina } from './marina.js';
 import { WaterParks } from './waterPark.js';
 import { MOON_U, moonAge, moonPhase, moonLagHours, loadMoonTexture } from './moon.js';
 import { Layout } from './layout/runtime.js';
-import { decksOverRails } from './layout/rails.js';
-import { twinWidths } from './layout/twins.js';
-import { diveTubes } from './layout/tubes.js';
-import { naturalGround } from './layout/rules.js';
 import { junctionShapes } from './junctions.js';
 import { layoutWanted } from './layout/format.js';
-import { encodeNet, decodeNet, netHeader, netKey } from './netBake.js';
+import { decodeNet, netHeader, netKey } from './netBake.js';
+import { rawHeight, shoreSnap, workOutNet } from './netWork.js';
 
 export const RWY = { len: 1800, width: 45 };
 export { airportGate } from './airportKit.js'; // where the airport's landside road meets the road network (roads.js)
@@ -70,7 +67,6 @@ export const WEATHER = {
   fog: { name: 'Fog', clouds: 0.1, cover: 0, fog: 0.0007, wind: 1, turb: 0.05, rain: 0, snow: 0, storm: 0, dark: 0.25, haze: 4, cirrus: 0.15 },
 };
 
-const SHORE_UNDER = 0.5, SHORE_OVER = 0.3; // metres: see World.shoreSnap
 // the airport's far stand-in (World.buildAirport, addParked): from AIRPORT_FAR m (at the flight camera's 60°: 0.25 px a
 // metre at 720p) only its faces of AIRPORT_FAR_FACE m² and up, and the parked planes as a prism a part (farLod.js)
 const AIRPORT_FAR = 2500, AIRPORT_FAR_FACE = 8;
@@ -247,15 +243,8 @@ export class World {
   // uses (core bake, coarse core mesh, streamed tiles): under water it is at least SHORE_UNDER below, dry land at least
   // SHORE_OVER above. Otherwise gentle beaches, and the edges of the Jungfrau lakes after resampling their 20 m grid,
   // leave ground and water at nearly the same height over wide areas, which no depth buffer can tell apart at a distance.
-  shoreSnap(h) { const wl = this.waterLevel; return h < wl ? Math.min(h, wl - SHORE_UNDER) : Math.max(h, wl + SHORE_OVER); }
-  rawHeight(x, z) {
-    const h = this.height(x, z);
-    // flatten airport
-    const d = Math.abs(x) < LEVEL_BOX + (this.loc.padBlend || 700) && Math.abs(z) < LEVEL_BOX + (this.loc.padBlend || 700) ? levelOut(x, z) : Infinity; // (its footprint less the south-east corner, airportGround.js; past the blend from it, none of it: #371, 0.5 s of New York's load)
-    const t = smoothstep(0, this.loc.padBlend || 700, d); // padBlend: a tighter apron, e.g. an airport on a narrow reef islet
-    const a = gateLevel(this.gate, this.loc.rwyH, x, z, lerp(this.loc.rwyH, h, t)); // (and along the landside road out to the gate: airportGround.js)
-    return this.stuntPlan ? padsHeight(this.stuntPlan.pads, x, z, a) : a; // the stunt sites' levelled ground (after the airport's: a park can sit near it)
-  }
+  shoreSnap(h) { return shoreSnap(this.waterLevel, h); }
+  rawHeight(x, z) { return rawHeight(this, x, z); } // (netWork.js: in the network bake's key)
   buildTerrain() {
     const N = Math.round(this.q.res * this.coreK), S = this.size, half = S / 2, step = S / N;
     this.N = N; this.step = step; this.half = half;
@@ -329,13 +318,7 @@ export class World {
     const N = this.real.net, key = N?.code ? netKey(N.data, N.code, this) : null, city = !!this.loc.city;
     let B = null, areas = null;
     if (N?.bytes && key) { if (netHeader(N.bytes).key === key) B = decodeNet(N.bytes); else console.warn('[net] baked against other data or network code: worked out at load'); }
-    if (!B) {
-      const net = this.real.network(this); areas = net.areas; const twins = twinWidths(net.roads), ng = naturalGround(this);
-      gradeReal(this, net, ng, false);
-      net.roads = decksOverRails(net.roads, this.real.osm?.rails, ng);
-      const dive = diveTubes(net.roads, ng, city, this.loc.shore ? this.waterLevel : -Infinity);
-      this.netBytes = encodeNet(net.roads, key, { twins, dive }); B = decodeNet(this.netBytes); // (tools/bake/all.mjs writes netBytes: net.bin.gz)
-    }
+    if (!B) { const o = workOutNet(this, key); areas = o.areas; this.netBytes = o.bytes; B = decodeNet(o.bytes); } // (netWork.js; tools/bake/all.mjs writes netBytes: net.bin.gz)
     this.twinsNarrowed = B.stats.twins; this.tubeDive = B.stats.dive;
     this.net = { roads: B.roads, towns: [], fields: [], rail: null, areas: areas || this.real.plazaList(this) };
     // (no shape for a junction the baked layout draws, its chunks round it all baked: today's junctions are seen there only
