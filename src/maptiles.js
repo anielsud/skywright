@@ -26,7 +26,7 @@ export class MapTiles {
   constructor(w, runways, rwyLen) {
     this.w = w; this.T = w.size / 4; this.runways = runways; this.rwyLen = rwyLen;
     this.tiles = new Map(); this.list = []; this.job = null; this.frame = 0; this.rowMs = 0; this.pool = []; this.scratch = new Map();
-    this.c = new THREE.Color(); this.nrm = new THREE.Vector3(); this.light = new THREE.Vector3();
+    this.c = new THREE.Color(); this.nrm = new THREE.Vector3();
     this.stats = { ms: 0, frames: 0, max: 0, built: 0, bootMs: 0 }; // (the headless tests read these)
     // the composite the HUD draws: n x n tiles, enough for the widest view wherever the plane is inside its tile
     this.n = Math.ceil((2 * RANGE) / this.T) + 1;
@@ -41,21 +41,6 @@ export class MapTiles {
       ['r', 'g', 'b'].forEach((ch, m) => { const Tr = Math.exp(-K[m] * d * 2); out.push(sand[ch] * 0.9 * Tr + (sh[ch] * 0.55 * (1 - dk) + body[ch] * dk) * (1 - Tr)); });
       this.c.setRGB(out[0], out[1], out[2]).convertLinearToSRGB().lerp(sky, 0.3); // (plus some of the sky it reflects, as the water you see does)
       this.water.set([this.c.r * 255, this.c.g * 255, this.c.b * 255], q * 3);
-    }
-    // baked rivers and lakes (procedural places with a terrain bake): the terrain shader's water tint
-    const wt = w.detailU.waterTint?.value; this.river = wt ? (this.c.copy(wt).convertLinearToSRGB(), [this.c.r * 255, this.c.g * 255, this.c.b * 255]) : null;
-    // procedural places: the road and rail lines, bucketed by the core tile their bounding box touches
-    this.lines = new Map();
-    if (!w.real) {
-      const T = this.T, add = (pts, style) => {
-        let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
-        for (const p of pts) { a = Math.min(a, p.x); b = Math.min(b, p.z); c = Math.max(c, p.x); d = Math.max(d, p.z); }
-        for (let i = Math.max(-2, Math.floor((a - 50) / T)); i <= Math.min(1, Math.floor((c + 50) / T)); i++) for (let j = Math.max(-2, Math.floor((b - 50) / T)); j <= Math.min(1, Math.floor((d + 50) / T)); j++) {
-          const k = this.key(i, j); if (!this.lines.has(k)) this.lines.set(k, []); this.lines.get(k).push(style);
-        }
-      };
-      for (const rd of w.net.roads) add(rd.pts, rd);
-      if (w.net.rail) add(w.net.rail.pts, { rail: true, pts: w.net.rail.pts });
     }
   }
   key(i, j) { return (i + 4096) * 8192 + (j + 4096); }
@@ -74,8 +59,6 @@ export class MapTiles {
       for (const t of this.list) if (t.view && !this.tiles.get(t.key)?.res) { const it = this.build(t.i, t.j, res); let r; while (!(r = it.next()).done); this.finish(t, res, r.value); }
       this.stats.bootMs = performance.now() - b0;
     } else if (Math.hypot(px - this.at[0], pz - this.at[1]) > T * 0.1) this.want(px, pz, vx, vz);
-    // the hillshade follows the sun (procedural places): a new time of day redraws the tiles, one by one
-    if (!this.w.real && this.frame % 60 === 1 && this.lightKey !== this.lightFor()) { this.lightKey = this.lightFor(); for (const t of this.tiles.values()) t.stale = true; }
     // work, a row at a time, while the next row (its cost so far, rowMs) still fits in the frame's budget; at least one
     // row a frame, so a slow device still gets there
     for (let rows = 0; ; rows++) {
@@ -128,9 +111,7 @@ export class MapTiles {
     }
     let S = this.scratch.get(res);
     if (!S) { const c = document.createElement('canvas'); c.width = c.height = res; const g = c.getContext('2d'); S = { c, g, img: g.createImageData(res, res) }; this.scratch.set(res, S); }
-    const real = !!W.real; if (!real) this.lightFor();
-    const d = S.img.data, c = this.c, nrm = this.nrm, wl = W.waterLevel, L = this.light, lk = 0.8 / L.y;
-    const rivers = !real && W.bake && !W.bake.dry && this.river, cover = W.cover, WL = this.water;
+    const d = S.img.data, c = this.c, nrm = this.nrm, wl = W.waterLevel, WL = this.water;
     for (let y = 0; y < res; y++) {
       const wz = z0 + (y + 0.5) * st;
       for (let x = 0; x < res; x++) {
@@ -140,23 +121,12 @@ export class MapTiles {
         nrm.set(H[p - 1] - H[p + 1], 2 * st, H[p - n] - H[p + n]).normalize();
         const slope = 1 - nrm.y;
         W.baseColor(wx, wz, h, slope, c, nrm);
-        if (real) { d[k] = c.r * 255; d[k + 1] = c.g * 255; d[k + 2] = c.b * 255; continue; } // (the imagery is already shaded)
-        if (rivers && cover.L[0] > 0.5 && slope < 0.3) { d[k] = rivers[0]; d[k + 1] = rivers[1]; d[k + 2] = rivers[2]; continue; } // (baseColor just read the land map into cover.L)
-        // hillshade: 1 on the flat, brighter facing the sun, darker turned away
-        const sh = Math.min(1.35, Math.max(0.5, 1 + (nrm.dot(L) - L.y) * lk));
-        d[k] = c.r * 255 * sh; d[k + 1] = c.g * 255 * sh; d[k + 2] = c.b * 255 * sh;
+        d[k] = c.r * 255; d[k + 1] = c.g * 255; d[k + 2] = c.b * 255; // (the imagery is already shaded)
       }
       yield;
     }
     S.g.putImageData(S.img, 0, 0);
     return S.c;
-  }
-  // the hillshade's light: the sun, kept at least 35° up (a low sun would black out every valley); at night the
-  // usual map light from the north-west. Returns a key that changes when it moves noticeably.
-  lightFor() {
-    const s = this.w.sunDir, L = this.light;
-    if (s && s.y > 0) { const hl = Math.hypot(s.x, s.z) || 1, e = Math.max(Math.asin(Math.min(1, s.y)), 0.61); L.set((s.x / hl) * Math.cos(e), Math.sin(e), (s.z / hl) * Math.cos(e)); } else L.set(-0.45, 0.77, -0.45).normalize();
-    return Math.round(Math.atan2(L.x, L.z) * 20) + ',' + Math.round(L.y * 20);
   }
   // a built image into the tile's own canvas (scaled up when coarse), with the core's overlays on top
   finish(t, res, src) {
@@ -176,15 +146,6 @@ export class MapTiles {
     const W = this.w, T = this.T, k = PX / T, L = this.rwyLen;
     g.save(); g.setTransform(k, 0, 0, k, -i * T * k, -j * T * k);
     g.fillStyle = '#222'; for (const r of this.runways) g.fillRect(r.x - 1.5 / k, -L / 2, 3 / k, L);
-    if (!W.real) {
-      const line = (pts, close) => { g.beginPath(); pts.forEach((p, m) => (m ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z))); if (close) g.closePath(); g.stroke(); };
-      for (const rd of this.lines.get(this.key(i, j)) || []) {
-        if (rd.rail) { g.strokeStyle = 'rgba(60,40,30,0.9)'; g.lineWidth = 1.1 / k; g.setLineDash([2 / k, 2 / k]); line(rd.pts); g.setLineDash([]); continue; }
-        g.strokeStyle = rd.kind === 'highway' ? 'rgba(250,220,120,0.9)' : 'rgba(240,240,230,0.7)'; g.lineWidth = (rd.kind === 'street' ? 0.6 : 1.1) / k; line(rd.pts, rd.closed);
-      }
-      g.fillStyle = 'rgba(255,230,200,0.85)';
-      for (const tw of W.net.towns) { const r = (3.5 * tw.size + 1.5) / k; if (tw.c.x + r < i * T || tw.c.x - r > (i + 1) * T || tw.c.z + r < j * T || tw.c.z - r > (j + 1) * T) continue; g.beginPath(); g.arc(tw.c.x, tw.c.z, r, 0, 7); g.fill(); }
-    }
     g.restore();
   }
   // the composite around (px,pz): the n x n tiles from the one holding the view square's corner, background where a

@@ -106,7 +106,7 @@ export class TerrainTiles {
       if (b % 4 === 3) yield;
     }
     const maps = { alb: new Uint8Array(TW * TW * 4), nor: new Uint8Array(TW * TW * 4) };
-    yield* W.bakeMaps(Hp, R, pad, x0, z0, st, null, maps);
+    yield* W.bakeMaps(Hp, R, pad, x0, z0, st, maps);
     const albedo = W.dataTex(maps.alb, TW, true), normal = W.dataTex(maps.nor, TW);
     const mat = terrainMaterial({ detailU: W.detailU, albedo, normal, shadow: this.white, shadowOn: 0, orig: new THREE.Vector2(x0 - st / 2, z0 - st / 2), span: T + st }, true);
     W.layout?.clip(mat); // (a baked layout chunk across the core's edge draws its own ground there, #294)

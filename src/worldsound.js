@@ -295,7 +295,7 @@ export class WorldSound {
       for (let k = 0; k < 5; k++) {
         const a = (k / 4) * Math.PI * 2, r = k ? 120 : 0, x = lp.x + Math.cos(a) * r, z = lp.z + Math.sin(a) * r;
         if (W.groundAt(x, z).type !== 'grass') continue;
-        const fo = W.real ? W.real.forest(x, z) : W.forestAt?.(x, z);
+        const fo = W.real.forest(x, z);
         open += 1 - Math.min(1, (fo ?? 0) * 1.5);
       }
       cows = (open / 5) * (1 - smooth(30, 300, agl)) * (1 - town) * (1 - airport);
@@ -382,19 +382,17 @@ export class WorldSound {
   // (more drainage) are louder and deeper; small mountain streams are quieter and brighter.
   updateRiver(lp, dt, agl) {
     const W = this.world, real = W.real?.waterAt ? W.real : null; // real places: mapped rivers (the Colorado, the Lütschine…)
-    if (!real && (!W.bake || W.bake.dry || !W.landAt)) return;
+    if (!real) return;
     this.riverT += dt;
     if (this.riverT > 0.5) {
       this.riverT = 0; this.riverHit = null;
       if (agl < RIVER_RANGE) {
-        const L = this.lw;
         for (const r of RIVER_RINGS) {
           const n = r ? Math.max(8, Math.round(r / 12)) : 1;
-          let best = null, bw = 0.4;
+          let best = null;
           for (let k = 0; k < n; k++) {
             const a = (k / n) * Math.PI * 2, x = lp.x + Math.cos(a) * r, z = lp.z + Math.sin(a) * r;
-            if (real) { const h = real.waterAt(x, z); if (h != null) { best = [x, z, REAL_RIVER, h]; break; } continue; }
-            W.landAt(x, z, L); if (L[0] > bw) { bw = L[0]; best = [x, z, L[1], W.heightAt(x, z)]; }
+            const h = real.waterAt(x, z); if (h != null) { best = [x, z, REAL_RIVER, h]; break; }
           }
           if (best) { this.riverHit = { p: new THREE.Vector3(best[0], best[3] + 1, best[1]), size: best[2] }; break; }
         }
