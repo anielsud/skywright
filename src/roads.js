@@ -484,6 +484,7 @@ export function buildRoadMeshes(w, net) {
         if (d.dead) { if (rwJob?.L === L) { console.warn('[road worker]', d.why); rwStop(); } return; }
         if (rwJob?.id === d.id) rwJob.reply = d;
       });
+      if (!rwL.inline) for (const L of rwL.lanes) rwPrep(L); // (every lane its init and the ground now, not with its first tile: a lane never given one before a check, or a busy pool, would have none, #433)
     } catch (e) { console.warn('[road worker]', e); rwL = null; }
     return rwL;
   };
