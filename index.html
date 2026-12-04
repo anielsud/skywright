@@ -72,9 +72,13 @@ window.__coi = new Promise((boot) => {
   if (self.crossOriginIsolated) { ss('coiReload', null); boot(); return; }
   if (!('serviceWorker' in navigator) || location.protocol === 'file:' || /^(localhost|127\.)/.test(location.hostname) || ss('coiReload') === '1') { boot(); return; }
   const late = setTimeout(boot, 5000); // (the service worker not in control by then: boot without isolation)
-  navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => {
+  // (in control already but not isolated: a hard reload, which a reload through it mends; or an older service worker,
+  // without the headers: the game boots, and reloads once a newer one has taken over, main.js isoCheck)
+  const isolates = () => fetch('sw.js?iso', { cache: 'no-store' }).then((r) => !!r.headers.get('cross-origin-embedder-policy')).catch(() => false);
+  navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(async () => {
     const go = () => { clearTimeout(late); ss('coiReload', '1'); location.reload(); };
-    if (navigator.serviceWorker.controller) go(); else navigator.serviceWorker.addEventListener('controllerchange', go, { once: true });
+    if (!navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', go, { once: true });
+    else if (await isolates()) go(); else { clearTimeout(late); boot(); }
   }).catch(() => { clearTimeout(late); boot(); });
 });
 </script>
