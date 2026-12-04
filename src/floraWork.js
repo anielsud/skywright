@@ -18,7 +18,7 @@
 //          KEEP_PARTS), towns ([{ c: { x, z }, size }]: World.net's), roads (World.roadHash), cover (null or realworld.js cover: { x0, z0, size, n, d }) }
 //  'cells' { id, cells: [{ ci, cj, key, d, dense, extra (the cell's injected trees or null) }] }
 //          -> { id, outs: [{ key, dense, data, n, nBase, y0, y1, cid } | { key, dense, page: true }] }
-import { genCellData } from './floraGen.js';
+import { genCellData, grassCell } from './floraGen.js';
 import { biome } from './floraBiome.js';
 import { makeNoise, smoothstep } from './noise.js';
 import { Ground, nearRoadIn } from './ground.js';
@@ -26,7 +26,7 @@ import { KIND } from './layout/format.js';
 
 const PAGE = { page: true };
 export function floraWorker() {
-  let W = null, Fl = null, G = null, roads = null;
+  let W = null, Fl = null, G = null, roads = null, gr = null;
   const sampleGrid = (x, z) => { const y = G ? G.sampleGrid(x, z) : NaN; if (y !== y) throw PAGE; return y; };
   const paved = { on: true, pavedAt: (x, z) => { const k = G.kindAt(x, z); return k >= KIND.tarmac && k !== KIND.out; } };
 
@@ -48,6 +48,7 @@ export function floraWorker() {
     groups.forEach((g, k) => { g.vars = m.vars[k].map((idx) => ({ idx })); });
     const kinds = {}; for (const g of groups) if (g.kind) kinds[g.kind] = g;
     Fl = { forestAt: forest, bare: null, extra: new Map(), groups, T: m.T, kinds, keep: m.keep, cid: null };
+    gr = m.grass; // (grass: { per, desert, straw, snowline }, or null: none at this quality)
   }
 
   function cells(m) {
@@ -64,6 +65,19 @@ export function floraWorker() {
     return [{ id: m.id, outs }, tr];
   }
 
+  // grass cells (flora.js GroundCover: genIn's corners' colours and forest sent with each): the page's own tests left
+  // out (water, bare, runway), each instance's (x, z) back for them
+  function tufts(m) {
+    const outs = [], tr = [];
+    for (const c of m.cells) {
+      try {
+        const o = grassCell(W, c.ci, c.cj, { cc: c.cc, F: c.F, per: gr.per, desert: gr.desert, straw: gr.straw, snowline: gr.snowline, water: null, bare: null, runway: null, xz: true });
+        outs.push({ key: c.key, ci: c.ci, cj: c.cj, ...o }); for (const k of ['g', 'gc', 'e', 'ec', 'f', 'fc']) tr.push(o[k].buffer); tr.push(o.xz.g.buffer, o.xz.e.buffer, o.xz.f.buffer);
+      } catch (e) { if (e !== PAGE) throw e; outs.push({ key: c.key, ci: c.ci, cj: c.cj, page: true }); }
+    }
+    return [{ id: m.id, tufts: true, outs }, tr];
+  }
+
   return (m) => {
     try {
       if (m.type === 'init') { init(m); G = null; return null; }
@@ -71,6 +85,7 @@ export function floraWorker() {
       if (m.type === 'chunk') { G?.addChunk(m.c); return null; }
       if (m.type === 'drop') { G?.dropChunk(m.ix, m.iz); return null; }
       if (m.type === 'cells') return cells(m);
+      if (m.type === 'tufts') return tufts(m);
       return null;
     } catch (err) { return [{ id: m.id, err: String(err?.stack || err) }, []]; }
   };

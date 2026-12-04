@@ -26,7 +26,7 @@ import { STEP, slice } from './stepClock.js';
 import { grant, spent } from './frameBudget.js';
 import { mulberry32, smoothstep } from './noise.js';
 import { FOG } from './shaders.js';
-import { CELL, STRIDE, hash2, genCellData } from './floraGen.js';
+import { CELL, STRIDE, hash2, genCellData, grassCell } from './floraGen.js';
 import { AT, REG, UV, biome } from './floraBiome.js';
 import { KEEP_PARTS } from './airportGround.js';
 import { Lanes } from './pool.js';
@@ -448,7 +448,7 @@ function upload(m, n) {
 }
 let lastFlora = null;
 // flora's cells in the stream pool (fw): cells a job, jobs at once; ?floraworker=0: all on the page
-const FW_BATCH = 16, FW_JOBS = 2, FW_ON = !(typeof location !== 'undefined' && /[?&]floraworker=0\b/.test(location.search || ''));
+const FW_BATCH = 16, FW_JOBS = 2, GW_BATCH = 32, FW_ON = !(typeof location !== 'undefined' && /[?&]floraworker=0\b/.test(location.search || ''));
 
 export class Flora {
   constructor(world) {
@@ -666,7 +666,7 @@ export class Flora {
     return this.fwL;
   }
   // the lanes given up (what's in them made on the page again)
-  fwStop() { this.fwL?.stop(); this.fwL = null; for (const c of this.cells.values()) if (c.fw) { c.fw = null; this.queue.unshift(c); } this.fwBusy?.clear(); if (this.fwDone) this.fwDone.length = 0; }
+  fwStop() { this.cover?.fwReq?.clear(); this.fwL?.stop(); this.fwL = null; for (const c of this.cells.values()) if (c.fw) { c.fw = null; this.queue.unshift(c); } this.fwBusy?.clear(); if (this.fwDone) this.fwDone.length = 0; }
   // a lane's first job: what the cells read (init), then the ground and the layout's active chunks
   fwPrep(L) {
     if (L.st.init) return; L.st.init = true; L.st.g = true;
@@ -676,6 +676,7 @@ export class Flora {
   fwInit() {
     const W = this.w, fl = W.loc.flora, C = this.mask ? W.real.cover : null, LY = W.layout;
     return [{ type: 'init', seed: W.loc.seed, wl: W.waterLevel, biome: { id: fl ? fl.biome : W.loc.id, snowline: fl ? fl.snowline : W.loc.snowline }, vars: this.groups.map((g) => g.vars.map((v) => v.idx)), T: { base: this.T.base, cand: this.T.cand },
+      grass: this.cover?.P ? this.cover.grassInit() : null,
       fl: fl ? { h: fl.h.toString(), wl: fl.wl } : null, keep: this.keep, towns: W.net.towns.map((t) => ({ c: { x: t.c.x, z: t.c.z }, size: t.size })), roads: W.roadHash, cover: C ? { x0: C.x0, z0: C.z0, size: C.size, n: C.n, d: C.d } : null },
     { type: 'ground', data: W.ground.data(), chunks: LY ? [...LY.active.values()].map((c) => LY.physData(c)) : [] }];
   }
@@ -697,6 +698,7 @@ export class Flora {
     if (d.dead) { console.warn('[flora worker]', d.why); this.fwStop(); return; }
     const b = this.fwBusy.get(d.id); if (!b) return; this.fwBusy.delete(d.id); this.fwL?.release(b.L);
     if (d.err) { console.warn('[flora worker]', d.err); this.fwStop(); return; }
+    if (d.tufts) { this.cover.fwBack(d); return; } // (grass cells: GroundCover)
     for (const o of d.outs) { o.id = d.id; this.fwDone.push(o); }
   }
   // a cell back from the worker made the cell's trees (Flora's bare mask and the real rivers applied here: floraWork.js);
@@ -991,37 +993,52 @@ class GroundCover {
     }
   }
   setPerf(level) { this.level = level; this.at = null; }
-  // one 16 m cell: instance matrices + colours for its tufts
-  gen(ci, cj) {
-    const W = this.f.w, CS = 16, x0 = ci * CS, z0 = cj * CS, loc = W.loc, wl = W.waterLevel, r = mulberry32(hash2(ci, cj, 977)), nz = W.noise;
-    const desert = this.desert, n = Math.round(CS * CS * this.P.per * (desert ? 0.5 : 1));
-    const cc = [0, 1].flatMap((b) => [0, 1].map((a) => { const x = x0 + a * CS, z = z0 + b * CS, h = W.sampleGrid(x, z), s = 1 - 6 / Math.hypot(W.sampleGrid(x + 6, z) - h, 6, W.sampleGrid(x, z + 6) - h); return W.baseColor(x, z, h, s, new THREE.Color()); }));
-    const F = this.f.forestAt(x0 + CS / 2, z0 + CS / 2);
-    const roadNear = W.nearRoad(x0 + CS / 2, z0 + CS / 2, CS * 0.72 + 6), apt = Math.abs(x0 - 140) < 800 && Math.abs(z0) < 1500;
-    const g = [], gc = [], e = [], ec = [], fe = [], fc = [], c = new THREE.Color(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new V3(0, 1, 0), p = new V3(), sc = new V3();
-    const white = new THREE.Color(1, 1, 1), straw = desert ? lin(0.42, 0.33, 0.17) : lin(0.32, 0.36, 0.14);
-    for (let i = 0; i < n; i++) {
-      const fx = r(), fz = r(), u = r(), u2 = r(), x = x0 + fx * CS, z = z0 + fz * CS;
-      // clumping: dense patches and thin bits
-      const cl = nz.n2(x / 7.3 + 3, z / 7.3) * 0.6 + nz.n2(x / 2.1, z / 2.1) * 0.4;
-      if (u < smoothstep(0.1, -0.6, cl) * 0.6) continue;
-      const h = W.sampleGrid(x, z); if (h < wl + 0.6) continue;
-      if (W.real?.waterAt(x, z, 10) != null) continue; // real rivers (realworld.js)
-      if (h > loc.snowline + 40) continue;
-      const s = 1 - 3 / Math.hypot(W.sampleGrid(x + 3, z) - h, 3, W.sampleGrid(x, z + 3) - h); if (s > 0.42) continue;
-      if (roadNear && W.nearRoad(x, z, 4)) continue;
-      if (this.f.bare && this.f.bare(x, z)) continue;
-      if (apt && W.groundAt(x, z).type === 'runway') continue;
-      c.copy(cc[0]).lerp(cc[1], fx).lerp(c.clone().copy(cc[2]).lerp(cc[3], fx), fz).multiplyScalar(0.95 + u * 0.35); c.lerp(straw, desert ? 0.55 : 0.12 + 0.3 * smoothstep(0.1, 0.6, cl) * u2);
-      const isFern = !desert && F > 0.45 && u2 < 0.12 + 0.25 * F;
-      const isExtra = !isFern && (desert ? u2 < 0.3 : (u2 < 0.05 + 0.12 * smoothstep(0.35, 0.7, nz.n2(x / 40, z / 40 + 9))) && F < 0.5);
-      if (isExtra && !desert) c.lerp(white, 0.55);
-      if (isFern) c.set(0.85, 0.9, 0.75).multiplyScalar(0.7 + u * 0.35);
-      const k = (isFern ? 0.8 : 0.6) + u * 0.8; q.setFromAxisAngle(up, u2 * 40); sc.set(k, k * (0.7 + fx * 0.6), k); m.compose(p.set(x, h - 0.05, z), q, sc);
-      if (isFern) { m.toArray(fe, fe.length); fc.push(c.r, c.g, c.b); } else if (isExtra) { m.toArray(e, e.length); ec.push(c.r, c.g, c.b); } else { m.toArray(g, g.length); gc.push(c.r, c.g, c.b); }
-    }
-    return { g: new Float32Array(g), gc: new Float32Array(gc), e: new Float32Array(e), ec: new Float32Array(ec), f: new Float32Array(fe), fc: new Float32Array(fc) };
+  // ---- cells in the stream pool (#404 step 5: floraWork.js 'tufts', the same grassCell), on flora's lanes (Flora.fw):
+  // a cell inside the core (its ground the worker's), GW_BATCH a job, one job at once; the page's own tests on return
+  grassInit() { const st = this.straw || (this.straw = this.desert ? lin(0.42, 0.33, 0.17) : lin(0.32, 0.36, 0.14)); return { per: this.P.per, desert: this.desert, straw: [st.r, st.g, st.b], snowline: this.f.w.loc.snowline }; }
+  gwFits(ci, cj) { const G = this.f.w.ground, lo = -G.half + 20, hi = -G.half + G.hR * G.hStep - 20; return ci * 16 > lo && cj * 16 > lo && (ci + 1) * 16 < hi && (cj + 1) * 16 < hi; }
+  gwSend(list) {
+    const F = this.f, L = F.fwL.claim('grass', 1); if (!L) return false;
+    F.fwPrep(L);
+    const id = ++F.fwId; F.fwBusy.set(id, { L, cs: [] });
+    for (const [ci, cj] of list) this.fwReq.set(ci + ',' + cj, id);
+    L.postMessage({ type: 'tufts', id, cells: list.map(([ci, cj]) => { const o = this.genIn(ci, cj, false); return { key: ci + ',' + cj, ci, cj, cc: o.cc, F: o.F }; }) });
+    return true;
   }
+  fwBack(d) {
+    for (const o of d.outs) {
+      if (this.fwReq.get(o.key) !== d.id) continue; this.fwReq.delete(o.key);
+      if (o.page) { (this.gwNo ||= new Set()).add(o.key); continue; } // (past the core: on the page)
+      this.cells.set(o.key, this.fwFilter(o)); this.pending = true; // (drawn from the next update)
+    }
+  }
+  // a worker's cell with the page's own tests applied (genIn's water, bare, runway): what gen makes
+  fwFilter(o) {
+    const t = this.genHooks(), apt = Math.abs(o.ci * 16 - 140) < 800 && Math.abs(o.cj * 16) < 1500, out = {};
+    for (const [a, b] of [['g', 'gc'], ['e', 'ec'], ['f', 'fc']]) {
+      const M = o[a], C = o[b], X = o.xz[a], n = M.length / 16, keep = [];
+      for (let q = 0; q < n; q++) { const x = X[q * 2], z = X[q * 2 + 1]; if ((t.water && t.water(x, z)) || (t.bare && t.bare(x, z)) || (apt && t.runway(x, z))) continue; keep.push(q); }
+      if (keep.length === n) { out[a] = M; out[b] = C; continue; }
+      const M2 = new Float32Array(keep.length * 16), C2 = new Float32Array(keep.length * 3);
+      keep.forEach((q, w) => { M2.set(M.subarray(q * 16, q * 16 + 16), w * 16); C2.set(C.subarray(q * 3, q * 3 + 3), w * 3); });
+      out[a] = M2; out[b] = C2;
+    }
+    return out;
+  }
+  // one 16 m cell: instance matrices + colours for its tufts
+  gen(ci, cj) { return grassCell(this.f.w, ci, cj, this.genIn(ci, cj)); } // (floraGen.js: the stream pool's too)
+  // what grassCell reads that only the page has: the corners' ground colours (World.baseColor: the imagery, the
+  // streamed tiles', the airport's infield), the forest at the middle; and the page's own tests (w: false: left out,
+  // for a worker's cell, applied when it comes back: fwFilter)
+  genIn(ci, cj, w = true) {
+    const W = this.f.w, CS = 16, x0 = ci * CS, z0 = cj * CS;
+    const cc = [0, 1].flatMap((b) => [0, 1].map((a) => { const x = x0 + a * CS, z = z0 + b * CS, h = W.sampleGrid(x, z), s = 1 - 6 / Math.hypot(W.sampleGrid(x + 6, z) - h, 6, W.sampleGrid(x, z + 6) - h); return W.baseColor(x, z, h, s, new THREE.Color()); }));
+    const st = this.straw || (this.straw = this.desert ? lin(0.42, 0.33, 0.17) : lin(0.32, 0.36, 0.14));
+    return { cc: cc.flatMap((c) => [c.r, c.g, c.b]), F: this.f.forestAt(x0 + CS / 2, z0 + CS / 2), per: this.P.per, desert: this.desert, straw: [st.r, st.g, st.b], snowline: W.loc.snowline,
+      ...(w ? this.genHooks() : { water: null, bare: null, runway: null }) };
+  }
+  // the page's own tests (grassCell's water, bare, runway)
+  genHooks() { const W = this.f.w; return { water: W.real ? (x, z) => W.real.waterAt(x, z, 10) != null : null, bare: this.f.bare, runway: (x, z) => W.groundAt(x, z).type === 'runway' }; }
   update(cam) {
     if (!this.P) return;
     const W = this.f.w, agl = cam.y - Math.max(W.sampleGrid(cam.x, cam.z), W.waterLevel);
@@ -1031,14 +1048,17 @@ class GroundCover {
     const CS = 16, ci = Math.floor(cam.x / CS), cj = Math.floor(cam.z / CS), key = ci + ',' + cj + ':' + R;
     if (this.at === key && !this.pending) return;
     this.at = key; this.pending = false;
-    const rc = Math.ceil(R / CS), more = slice(2.5, 48), list = []; // (stepper: 48 new cells a step)
+    const rc = Math.ceil(R / CS), more = slice(2.5, 48), list = [], FL = !STEP.on ? this.f.fwL : null, ask = []; // (stepper: 48 new cells a step)
+    if (!this.fwReq) this.fwReq = new Map(); if (STEP.on && this.fwReq.size) this.fwReq.clear(); // (under the test stepper every cell here: what's in a worker forgotten)
     for (let i = ci - rc; i <= ci + rc; i++) for (let j = cj - rc; j <= cj + rc; j++) {
       const dx = Math.max(0, Math.abs((i + 0.5) * CS - cam.x) - CS / 2), dz = Math.max(0, Math.abs((j + 0.5) * CS - cam.z) - CS / 2);
       if (dx * dx + dz * dz > R * R) continue;
       const k = i + ',' + j; let c = this.cells.get(k);
+      if (!c && FL && !this.gwNo?.has(k) && this.gwFits(i, j)) { if (!this.fwReq.has(k) && ask.length < GW_BATCH && more()) ask.push([i, j]); this.pending = true; continue; } // (to the workers: drawn once back)
       if (!c) { if (!more()) { this.pending = true; continue; } c = this.gen(i, j); this.cells.set(k, c); }
       c.used = this.at; list.push(c);
     }
+    if (ask.length && !this.gwSend(ask)) this.pending = true;
     if (this.cells.size > list.length * 3) for (const [k, c] of this.cells) if (c.used !== this.at) this.cells.delete(k);
     for (const [m, a, b] of [[this.grass, 'g', 'gc'], [this.extra, 'e', 'ec'], [this.fern, 'f', 'fc']]) {
       const cap = m.instanceMatrix.count; let n = 0;
