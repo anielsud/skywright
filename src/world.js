@@ -465,9 +465,14 @@ export class World {
     return (H[j * W + i] * (1 - u) + H[j * W + i + 1] * u) * (1 - v) + (H[(j + 1) * W + i] * (1 - u) + H[(j + 1) * W + i + 1] * u) * v;
   }
   // Soft terrain self-shadowing for the current sun direction (long mountain shadows at golden hour).
-  bakeShadows() {
+  // (bakeShadows: all at once; bakeShadowsGen: a row a step. The first, for the start's sun, is sliced on World.later:
+  // at once it was the start's worst frame, ~370 ms in New York at High, 4x, #426. The texture is uploaded once, when the
+  // whole map is traced; a newer bake started meanwhile (the sun moved) makes an older one's steps stop.)
+  bakeShadows() { for (const g = this.bakeShadowsGen(); !g.next().done;); }
+  *bakeShadowsGen() {
     if (!this.shadowData || !this.lightDir) return;
-    const SR = this.shadowR, st = this.size / (SR - 1), half = this.half, d = this.lightDir;
+    const my = (this.shadowGen = (this.shadowGen || 0) + 1);
+    const SR = this.shadowR, st = this.size / (SR - 1), half = this.half, d = this.lightDir.clone();
     const hl = Math.hypot(d.x, d.z), tanE = d.y / Math.max(1e-3, hl), dx = d.x / Math.max(1e-3, hl), dz = d.z / Math.max(1e-3, hl);
     const out = this.shadowData;
     for (let j = 0; j < SR; j++) for (let i = 0; i < SR; i++) {
@@ -481,6 +486,7 @@ export class World {
         t += st * (0.6 + s * 0.12);
       }
       out[(j * SR + i) * 4] = clamp(sh, 0, 1) * 255;
+      if (i === SR - 1) { yield; if (this.shadowGen !== my) return; }
     }
     this.shadowTex.needsUpdate = true;
   }
@@ -971,7 +977,7 @@ export class World {
       cu.litColor.value.copy(lit).multiplyScalar(0.85).add(top); cu.shadeColor.value.copy(top).multiplyScalar(0.9);
       if (!this.cloudLitDir || this.cloudLitDir.distanceTo(lightDir) > 0.001) { this.cloudLitDir = lightDir.clone(); this.clouds.light(lightDir); }
     }
-    if (!this.lastBakeDir) { this.lastBakeDir = lightDir.clone(); (this.later ??= []).unshift(() => this.bakeShadows()); } // (the first, while the World is built: once the flight has started, first of World.later, #371)
+    if (!this.lastBakeDir) { this.lastBakeDir = lightDir.clone(); const L = (this.later ??= []), g = this.bakeShadowsGen(), job = () => { const t = performance.now(); let r; do r = g.next(); while (!r.done && performance.now() - t < 6); if (!r.done) L.unshift(job); }; L.unshift(job); } // (the first, while the World is built: once the flight has started, first of World.later, #371; a few ms a frame till done, #426)
     else if (this.lastBakeDir.distanceTo(lightDir) > 0.01) { this.lastBakeDir = lightDir.clone(); this.bakeShadows(); }
     // night lights
     if (this.lightsMat) this.lightsMat.opacity = this.night || dark > 0.55 ? 1 : 0;
