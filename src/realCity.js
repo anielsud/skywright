@@ -609,13 +609,19 @@ export class CityScenery extends CityBuilder {
   cwInit() { return { type: 'init', n: this.city.U.length, hdr: this.city.hdr, qn: this.qn, masts: this.masts, hole: this.hole, helipads: this.helipads, dens: [...this.dens], fac: facadeTable() }; } // (and tools/test/jobs/cityworker.js's own worker)
   // the worker gone (dead: for good, the tiles built here from now on; else made again when next wanted) and its job
   cwStop(dead) {
-    if (this.cwBusy) this.lowCancel(this.cwBusy);
-    this.farCancel(); this.tallCancel();
+    this.cwStopping = true;
+    try { if (this.cwBusy) this.lowCancel(this.cwBusy); this.farCancel(); this.tallCancel(); } finally { this.cwStopping = false; }
     this.cwW?.terminate(); this.cwW = dead ? null : undefined;
   }
+  // a job given up once the worker may have made facade programs for it (a low tile's build, a tall group's rounds): they
+  // were never sent back, so its table is no longer this one's (an id the page gives later would come out different
+  // there, unseen: facadesIn only sees the programs a job sends back): the worker made again, its table this one's
+  cwTainted() { if (!this.cwStopping && this.cwW) this.cwStop(false); }
   lowCancel(t) {
     if (!t.job) return;
+    const made = t.job.phase === 'build'; // (its build sent: the worker may have made programs for it)
     this.cwJobs?.delete(t.job.id); t.job = null; if (this.cwBusy === t) this.cwBusy = null;
+    if (made) this.cwTainted();
   }
   // tile t's job, a step on: sent ('foot'); its footprints' ground looked up and sent back ('build'); built. True once built.
   lowJob(t) {
@@ -710,7 +716,7 @@ export class CityScenery extends CityBuilder {
   tallLater(j) { if (!STEP.on && this.ov && this.cw()) (this.tallQ ??= []).push(j); else this.tallBuilt(j); }
   tallBuilt(j) { this.tallGroup(...j); this.tallMeshes = this.tallGroups.flatMap((g) => g.cells); }
   tallFlush() { if (this.tallArr?.length) this.tallArrived(Infinity); this.tallCancel(); while (this.tallQ?.length) this.tallBuilt(this.tallQ.shift()); }
-  tallCancel() { const J = this.tallJob; if (J) { this.tallJob = null; this.tallQ.unshift(J.j); } }
+  tallCancel() { const J = this.tallJob; if (J) { this.tallJob = null; this.tallQ.unshift(J.j); this.cwTainted(); } } // (its rounds may have made programs: cwTainted)
   tallStep() {
     if (this.tallArr?.length) this.tallArrived(4);
     const J = this.tallJob;
@@ -723,7 +729,7 @@ export class CityScenery extends CityBuilder {
     const r = J.reply; if (!r) return;
     J.reply = null;
     if (r.err) { console.warn('[city worker]', r.err); this.tallCancel(); this.cwStop(true); return; }
-    if (r.page) { this.tallJob = null; this.tallStats.page++; (this.tallStats.why ??= []).push(r.why); this.tallBuilt(J.j); return; }
+    if (r.page) { this.tallJob = null; this.tallStats.page++; (this.tallStats.why ??= []).push(r.why); this.cwTainted(); this.tallBuilt(J.j); return; } // (its rounds before the miss may have made programs)
     // (its facade programs now, before the next group is sent with the ones made since: facadesIn; the rest a few ms a frame, tallArrived)
     const remap = this.facadesIn(r), fws = new Map(r.fws.map(([fk, f]) => [fk, this.furnIn(f, remap)])), M = this.writerIn(r.M, null, remap);
     this.tallJob = null; (this.tallArr ??= []).push(this.tallArriveGen(J.j, r, remap, fws, M));
