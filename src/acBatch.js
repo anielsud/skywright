@@ -47,8 +47,8 @@ export function batchAircraft(ac) {
     if (o.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) return; // (per-object uniform hooks)
     const flip = _m.multiplyMatrices(_inv, o.matrixWorld).determinant() < 0;
     if (flip && g.attributes.tangent) return; // (its handedness would need flipping too: leave it be)
-    const key = mat.uuid + '|' + (o.castShadow ? 1 : 0) + (o.receiveShadow ? 1 : 0) + '|' + o.layers.mask + '|' + attrSig(g);
-    let b = buckets.get(key); if (!b) buckets.set(key, (b = { mat, list: [], cast: o.castShadow, recv: o.receiveShadow, mask: o.layers.mask }));
+    const key = mat.uuid + '|' + (o.castShadow ? 1 : 0) + (o.receiveShadow ? 1 : 0) + (o.userData.innerShadow ? 'i' : '') + '|' + o.layers.mask + '|' + attrSig(g); // (interior casters apart: Aircraft.setInsideView switches their batch's shadow)
+    let b = buckets.get(key); if (!b) buckets.set(key, (b = { mat, list: [], cast: o.castShadow, recv: o.receiveShadow, mask: o.layers.mask, inner: !!o.userData.innerShadow }));
     b.list.push({ o, g: flip ? mirrored(g, mir) : g, flip });
   });
   const B = { root, batches: [], entries: [], draws: 0, meshes: 0 };
@@ -58,7 +58,7 @@ export function batchAircraft(ac) {
     for (const { g } of b.list) if (!geos.has(g)) { geos.set(g, -1); nv += g.attributes.position.count; ni += g.index ? g.index.count : 0; }
     const batch = new THREE.BatchedMesh(b.list.length, nv, ni || undefined, b.mat);
     batch.castShadow = b.cast; batch.receiveShadow = b.recv; batch.layers.mask = b.mask; batch.frustumCulled = false; // (per instance instead)
-    batch.sortObjects = !!b.mat.transparent; batch.userData.cosmetic = true; batch.name = 'acBatch';
+    batch.sortObjects = !!b.mat.transparent; batch.userData.cosmetic = true; batch.userData.innerShadow = b.inner; batch.name = 'acBatch';
     for (const g of geos.keys()) geos.set(g, batch.addGeometry(g));
     for (const { o, g, flip } of b.list) {
       const id = batch.addInstance(geos.get(g));

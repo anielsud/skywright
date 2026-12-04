@@ -3,6 +3,7 @@
 // skin glowing red -> orange -> white-hot with speed (leading edges first), plasma sheath at very high Mach,
 // and screen-space heat shimmer segments for post.js. Visual only: nothing here causes damage.
 import * as THREE from 'three';
+import { WRAPS } from './materialMerge.js';
 import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
 import { clamp } from './noise.js';
 import { FOG } from './shaders.js';
@@ -95,7 +96,7 @@ const HEAT_GLSL = /* glsl */`
   }`;
 function heatMaterial(mat, U) {
   const m = mat.clone();
-  m.userData.heat = true;
+  m.userData.heat = true; WRAPS.set(m, { inner: mat, tag: 'heat' }); // (materialMerge.js: its hook adds only the plane-wide heat uniforms)
   const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey(); // keep the skin's own hook (panel skin, livery)
   m.onBeforeCompile = (sh, r) => {
     prev.call(m, sh, r);

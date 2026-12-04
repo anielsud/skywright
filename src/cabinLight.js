@@ -27,6 +27,7 @@
 // Runtime cost: two attributes read in the vertex shader and a few multiplies per pixel on the cabin's meshes, no extra
 // draw calls (one material variant per material, shared by every vehicle). Bake: ~70-150 ms per cockpit on a desktop.
 import * as THREE from 'three';
+import { WRAPS } from './materialMerge.js';
 import { interiorOf } from './interior.js';
 import { LIGHT } from './version.js';
 
@@ -162,6 +163,7 @@ export function cabinMaterial(base, lamp = false) {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>' + def + FRAG_PARS).replace('#include <aomap_fragment>', '#include <aomap_fragment>' + FRAG);
   };
   v.customProgramCacheKey = () => (lamp ? 'cabin2|' : 'cabin1|') + bkey;
+  WRAPS.set(v, { inner: base, tag: lamp ? 'cabin-lamp' : 'cabin' }); // (materialMerge.js: its hook adds only the global cabin uniforms)
   v.userData.cabinLit = true; // (a flag, not the base itself: userData is copied through JSON when a material is cloned)
   V.set(base, v);
   return v;
