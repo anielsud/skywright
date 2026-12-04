@@ -37,7 +37,7 @@ const V3 = THREE.Vector3;
 const IMP_CH = 6; // impostor chunks: 6 x 6 cells (1650 m), each its own draw with a bounding sphere (frustum culled)
 // Past IMP_FAR a 3 x 3 block of chunks (~5 km) is drawn as one big chunk instead: with trees out to 12+ km the small
 // chunks far away were ~60 draw calls for little culling gain (far chunks are small on screen and mostly in view).
-const IMP_BIG = 3, IMP_FAR = 6000;
+const IMP_BIG = 3, IMP_FAR = 3000; /* (3 km, was 6: 13-14 fewer draws a frame on every tier, #434; flying at Low with 4x CPU throttle, flora's worst update and its total were within run-to-run noise of 6 km's. 4 km saved none: no block's middle fell between) */
 const SMALL_FAR = 2500; // shrubs, logs and stones vanish into the ground texture beyond this
 
 // cand: candidates per dense cell, base: per far cell, dense / far: radii (m), lo: model -> impostor distance,
