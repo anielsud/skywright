@@ -13,10 +13,12 @@ import { farRun, farOut, farDone, FAR_NP, LEVELS } from '../../../src/cityBuild.
 import { facadeTable } from '../../../src/facades.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-// streaming's own job in the worker (if any) done first, as the city's update would (one job in the worker at a time)
+// streaming's own jobs in the workers (if any) done first, as the city's update would
 // (and a tall group's or a far batch's: the game's update finishes them; one in flight when the check sends its tile would run
 // between the tile's two steps, registering facade programs in the worker between them, #395)
-async function drain(city) { while ((city.cwBusy || city.tallJob || city.farBusy) && city.cwW) { const b = city.cwBusy; if (b && city.lowJob(b)) { const i = city.queue.indexOf(b); if (i >= 0) city.queue.splice(i, 1); } else await sleep(20); } }
+// (a lane is held for a job's every round, pool.js: another job can't run on the check's worker between its tile's two steps,
+// #395; the game's tall group and far batch are waited for anyway, so the check's tile isn't kept waiting for a lane)
+async function drain(city) { for (let k = 0; k < 500 && (city.tallJob || city.farBusy) && city.cwL; k++) await sleep(20); }
 const text = (s) => new TextEncoder().encode(s);
 
 // a built tile, part by part (strings: the first that differs is the detail)
@@ -57,14 +59,14 @@ export async function cityWorkerCheck(T, n = 3) {
       city.dropLow(t); while (!city.buildLowStep(t, 1e9)); got.set(t, { p: tileParts(city, t) });
       city.dropLow(t);
       city.lowJob(t);
-      while (!t.low && city.cwW) { await sleep(20); if (city.cwBusy === t) city.lowJob(t); }
+      while (!t.low && city.cwL) { await sleep(20); city.lowJob(t); } // (sent once a lane is free; then its steps)
       const { p, w } = got.get(t), k = w ? p.findIndex((s, i) => s !== w[i]) : 0;
       T.check(`tile ${key}: the worker's == the page's`, !!w && k < 0 && p.length === w.length, !w ? 'not built in the worker' : k >= 0 ? `page ${p[k]} / worker ${w[k]}` : p.length !== w.length ? `${p.length} vs ${w.length} parts` : `${p.length} parts`);
       if (!was) city.dropLow(t);
       out.push(`${key} ${p.length} parts ${Math.round(performance.now() - t0)} ms`);
     }
   } finally { delete city.lowFinish; }
-  T.check('the worker still there', !!city.cwW, city.cwW ? '' : 'it failed: its tiles are built on the page');
+  T.check('the worker still there', !!city.cwL, city.cwL ? '' : 'it failed: its tiles are built on the page');
   return out.join('; ');
 }
 

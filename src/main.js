@@ -10,8 +10,7 @@ import { cabinBakesReady } from './cabinLight.js';
 import { Aircraft, REALISM } from './aircraft.js';
 import { World, LOCATIONS, WEATHER, baseTier } from './world.js';
 import { Traffic, parkedStatic, parkedStaticGen, sliced } from './traffic.js';
-import { layoutWorkers } from './layout/runtime.js';
-import { layoutWanted } from './layout/format.js';
+import { streamPool } from './pool.js';
 import { prewarmMarina } from './marina.js';
 import { Effects } from './effects.js';
 import { SonicFX } from './sonic.js';
@@ -703,7 +702,7 @@ function startFlight(cfgOverride) {
   // is built (#294): a car's street start near the place's hint, anything else about the airfield)
   const st0 = hangar.stats || analyze(hangar.design), road = st0.car && !st0.heli && cfg.landStart === 'road';
   let layoutAt = [0, 0]; const startAt = (meta, osm) => (layoutAt = road ? roadHint(loc, meta, osm.places) : [0, 0]);
-  if (loc?.real && layoutWanted()) layoutWorkers(); // (the layout's meshing workers made now, while the data downloads: their scripts load before the World is built, #371)
+  if (loc?.real) streamPool(); // (the stream pool's workers (the layout's meshing, the city's and the roads' jobs, pool.js) made now, while the data downloads: their scripts load before the World is built, #371)
   const place = loadReal(loc, qualityTier(), (f) => (msg.textContent = `Loading ${loc.name}… ${Math.round(f * 100)}%`), startAt);
   // (and the street cars' models, so the World is built with them: trafficModelsNow; never rejects)
   const ready = Promise.all([place, trafficModels(baseTier(qualityTier()))]);

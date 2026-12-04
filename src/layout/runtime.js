@@ -19,6 +19,7 @@ import { drawBuffers, railBuffers } from './draw.js';
 import { groundGrid, latticeHeights } from './rules.js';
 import { SEG_N } from './walls.js';
 import { shareable, isShared, canShare } from '../ground.js';
+import { streamPool } from '../pool.js';
 import { sidewalkMaterial, pathMaterial, regionLook, REGION } from '../roadSurface.js';
 // the gravel (tracks and verges): a region's own where it differs (Bora Bora's tracks and verges are coral sand and dirt)
 const GRAVEL = { fr: 0xc8b48e };
@@ -26,13 +27,9 @@ import { terrainMaterial, waterMaterial, FOG } from '../shaders.js';
 
 const WALL_REACH = 30; /* (m: a retaining wall's box reaches at most this far from the 50 m cell its middle is filed under (a segment is a few metres)) */
 const FINE_D = 900, LOAD_D = 2500; // metres from the camera to a chunk's middle: fine within FINE_D; fetched within LOAD_D
-// the meshing workers: a pool sharing one queue (a core or two left for the page and the GPU process)
-const POOL = Math.max(1, Math.min(4, ((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4) - 2));
-// the pool, made once a session and kept: main.js asks for it when a flight starts, while the place's data downloads. A
-// module worker made while the main thread is busy (the World being built) can't load its script till it's free: the
-// start's chunks, posted then, were meshed only once the loading screen's shaders had compiled, #371
-let WORKERS = null, GEN = 0;
-export function layoutWorkers() { if (!WORKERS) WORKERS = typeof Worker !== 'undefined' ? Array.from({ length: POOL }, () => new Worker(new URL('./worker.js', import.meta.url), { type: 'module' })) : []; return WORKERS; }
+// the meshing workers: the stream pool's (pool.js, #404 step 4), shared with the city's and the roads' jobs; made once a
+// session (main.js asks for it when a flight starts, while the place's data downloads, #371)
+let GEN = 0;
 // how far ahead (s) the camera's track is looked along, at its speed, for what to fetch and mesh first (prefetch: a
 // chunk ahead meshed before it's in reach); and the main thread's time (ms) a frame gives arrived meshes (at least one)
 const AHEAD = 4, BUDGET = 6, REMERGE = 400;
@@ -145,10 +142,13 @@ export class Layout {
   // the meshing workers (once: early, or start)
   ensurePool() {
     // (the arrived meshes: drawn straight away until the first view is in (behind the loading screen), then a few a frame (update))
-    if (this.workers.length || typeof Worker === 'undefined') return;
-    this.workers = layoutWorkers().map((wk) => { wk.jobs = [];
-      wk.onmessage = (ev) => { if (ev.data.gen !== this.gen) return; const t0 = performance.now(); wk.jobs.shift(); this.busy--; const st = this.stats; if (st) { st.meshed++; st.workMs += ev.data.ms; } if (this.eager()) this.arrive(ev.data); else this.done.push(ev.data); this.pump(); this.note(t0); };
-      wk.onerror = (e) => { e.preventDefault?.(); this.busy--; console.warn('[layout] a chunk failed to mesh:', wk.jobs.shift(), e.message); this.pump(); }; return wk; }); // (a mesh that throws: that chunk stays today's, the worker goes on)
+    const P = streamPool(); if (this.workers.length || !P) return;
+    this.workers = P.ws; this.pool = P;
+    // (a reply: this layout's if its generation; a chunk that throws (err): that chunk stays today's, the worker goes on)
+    this.onLay = P.layout = (d, wk) => { if (d.gen !== this.gen || !d.mine) return; /* (an earlier layout's, still in the worker: dropped; pool.js layDone took it off the worker's list) */ const t0 = performance.now(); this.busy--;
+      if (d.err) { console.warn('[layout] a chunk failed to mesh:', d.id + ':' + d.level, d.err); this.pump(); return; }
+      const st = this.stats; if (st) { st.meshed++; st.workMs += d.ms; } if (this.eager()) this.arrive(d); else this.done.push(d); this.pump(); this.note(t0); };
+    P.layoutErr = (wk) => { this.busy -= wk.lay.filter((e) => e.gen === this.gen).length; wk.lay.length = 0; this.pump(); }; // (the worker failed: its chunks lost, asked again by no one; as before, they stay today's)
   }
   // the natural ground at a chunk's grid points (rules.js groundNode: today's terrain base without the roads' carving)
   lattice(L) { const grid = groundGrid(this.w); return { grid, G: latticeHeights(this.w, grid, latticeOf(L, grid)) }; }
@@ -179,7 +179,7 @@ export class Layout {
       let best = null, bp = Infinity; for (const [q, [c, level]] of this.queue) { const p = this.prio(c, level); if (p < bp) { bp = p; best = q; } }
       if (bp >= 2e5 && (this.giving || (this.loading && this.eager()))) break; // (the first view's fine far off waits for every fetch: a worker isn't taken from what the loading screen waits for)
       const [c, level] = this.queue.get(best); this.queue.delete(best); const { grid, G } = this.lattice(c.L), edgeH = this.edgeH(c), wl = this.w.waterLevel; // (the water drawn only where the World has some: show)
-      if (this.workers.length) { const wk = this.workers.reduce((a, b) => (b.jobs.length < a.jobs.length ? b : a)); wk.jobs.push(c.k + ':' + level); this.busy++; wk.postMessage({ gen: this.gen, id: c.k, uid: c.uid, buf: c.buf.slice(0), grid, G, level, edgeH, wl }, [G.buffer]); }
+      if (this.workers.length) { const P = this.pool, wk = this.workers.reduce((a, b) => (P.load(b) < P.load(a) ? b : a)); wk.lay.push({ gen: this.gen, k: c.k + ':' + level }); this.busy++; wk.w.postMessage({ k: 'layout', gen: this.gen, id: c.k, uid: c.uid, buf: c.buf.slice(0), grid, G, level, edgeH, wl }, [G.buffer]); } // (the least loaded: a worker held for a city or road job counts as busy, pool.js)
       else { const m = meshChunk(c.L, grid, G, level, edgeH), d = this.mats ? drawBuffers(m, wl) : null; if (d) d.rails = level === 'fine' ? railBuffers(c.L, m) : null; this.got(c, level, m, d); } // (Node: no workers; the same functions)
     }
   }
@@ -510,7 +510,7 @@ export class Layout {
     const type = k === KIND.verge || k === KIND.gravel || k === KIND.ballast ? 'sand' : k >= KIND.tarmac || lot ? 'runway' : n.y < 0.8 ? 'rock' : w.loc.desert && !(w.real && w.real.forest(x, z) > 0.45) ? 'sand' : 'grass'; // (a desert's ground: sand, but pine needles under the rims' forests, as World.groundAt)
     return { h, n: type === 'runway' ? new THREE.Vector3(0, 1, 0) : n, type };
   }
-  dispose() { for (const wk of this.workers || []) { wk.onmessage = wk.onerror = null; } this.workers = []; /* (the pool is the session's: layoutWorkers) */ for (const c of this.chunks.values()) for (const o of [...(c.mesh?.children || []),  ...(c.walls ? [c.walls] : [])]) o.geometry.dispose(); this.skirtAll?.geometry.dispose(); for (const B of this.blocks.values()) B.mesh?.geometry.dispose(); for (const B of this.rblocks.values()) for (const m of B.ms) m.geometry.dispose(); }
+  dispose() { if (this.pool && this.pool.layout === this.onLay) { this.pool.layout = this.pool.layoutErr = null; } this.workers = []; /* (the pool is the session's: pool.js) */ for (const c of this.chunks.values()) for (const o of [...(c.mesh?.children || []),  ...(c.walls ? [c.walls] : [])]) o.geometry.dispose(); this.skirtAll?.geometry.dispose(); for (const B of this.blocks.values()) B.mesh?.geometry.dispose(); for (const B of this.rblocks.values()) for (const m of B.ms) m.geometry.dispose(); }
 }
 
 // a paved surface: its photo texture over a base colour (world-space, metres), and on the tarmac the markings from the

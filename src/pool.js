@@ -1,0 +1,97 @@
+// The stream pool (#404 step 4): one set of worker threads for all of streaming's work off the main thread. Each one
+// (streamWorker.js) hosts the layout's chunk meshing (layout/layoutWork.js), the city's jobs (cityWork.js) and the
+// roads' (roadWork.js). Before it there were three: the layout's own pool, a city worker and a road worker (6 threads
+// on the tablet's 8 cores).
+//  - Its size: the cores less two (the page and the GPU process), at most 4 (the layout pool's rule, kept: the owner's
+//    choice, #404).
+//  - Made once a session and kept (main.js asks for it when a flight starts, while the place's data downloads: a module
+//    worker made while the main thread is busy can't load its script till it's free, #371).
+//  - The layout gives a worker its chunks a few at a time (layout/runtime.js pump: by load, below).
+//  - The city and the roads hold a worker for a job of several rounds (Lanes: claim, release): one such job a worker at a
+//    time, so the job's state there (the handler's) is its own till it's done. Never all of them: one is always left
+//    free of such jobs for the layout's chunks (the ground under the aircraft). What a client has sent a worker before (a
+//    city's records, the roads' junction boxes, the facade programs) is the client's per worker (lane.st).
+import { InlineWorker } from './inlineWorker.js';
+
+export const POOL = Math.max(1, Math.min(4, ((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4) - 2));
+const HELD = 4; // (a held worker's load, to the layout: its chunks go to the others first)
+
+class Pool {
+  constructor(n) {
+    this.subs = new Map(); // (a client's generation -> its reply handler: Lanes)
+    this.layout = null; // (the layout's reply handler, layout/runtime.js ensurePool; its error handler: layoutErr)
+    this.layoutErr = null;
+    this.ws = Array.from({ length: n }, (_, i) => this.make(i));
+  }
+  make(i) {
+    const W = { i, w: new Worker(new URL('./streamWorker.js', import.meta.url), { type: 'module' }), lay: [], held: null };
+    W.w.onmessage = (e) => { const d = e.data; if (d.k === 'layout') { this.layDone(W, d); this.layout?.(d, W); } else this.subs.get(d.g)?.(d, W); };
+    // (a throw the handlers didn't catch, or the script not loaded: every client told, each gives up what it had there)
+    W.w.onerror = (e) => { e.preventDefault?.(); console.warn('[stream pool] worker ' + i + ':', e.message || e); this.layoutErr?.(W, e); for (const f of [...this.subs.values()]) f({ dead: true, why: String(e.message || e) }, W); };
+    return W;
+  }
+  // a layout chunk back: its entry off the worker's list, whichever layout sent it (an earlier flight's too: its reply
+  // comes after that layout has gone, and no one else would take it off). d.mine: it was the current layout's.
+  layDone(W, d) { const i = W.lay.findIndex((e) => e.gen === d.gen && e.k === d.id + ':' + d.level); if (i >= 0) W.lay.splice(i, 1); d.mine = i >= 0; }
+  // a worker's load, to the layout: its chunks in flight, and a held one counted as busy
+  load(W) { return W.lay.length + (W.held ? HELD : 0); }
+}
+
+let P; // (undefined: not made yet; null: no Worker here (Node))
+export function streamPool() {
+  if (P === undefined) P = typeof Worker !== 'undefined' ? new Pool(POOL) : null;
+  return P;
+}
+
+// A client's workers (the city's, the roads'): the pool's, a lane each, or (under the test stepper, and in Node) its
+// handler's code in place, one lane (InlineWorker, #402: the tests drive the play path, the same way on any machine).
+//  claim(tag, max): a free lane (no job of a client's on its worker) for a job, at most max lanes with this tag at once;
+//    null: none free now (try again next frame).
+//  release(lane): the job done or given up. A reply still on its way is the client's to ignore (its job ids).
+//  A lane: postMessage(m, tr) (k and g added, pool.js streamWorker.js), st (what this client has sent that worker), tag.
+// onReply(data, lane); data.dead: the worker failed (the client gives up its job there).
+let GEN = 0;
+export class Lanes {
+  constructor(kind, inline, make, onReply) {
+    this.kind = kind; this.g = ++GEN; this.inline = inline; this.dead = false;
+    if (inline) {
+      const iw = new InlineWorker(make()), L = this.lane(null, iw);
+      iw.onmessage = (e) => onReply(e.data, L);
+      this.lanes = [L];
+    } else {
+      const pool = streamPool(); if (!pool?.ws.length) throw new Error('no stream pool');
+      this.pool = pool; this.lanes = pool.ws.map((W) => this.lane(W, null));
+      const byW = new Map(this.lanes.map((L) => [L.W, L]));
+      pool.subs.set(this.g, (d, W) => { const L = byW.get(W); if (L) onReply(d, L); });
+    }
+  }
+  lane(W, iw) {
+    const kind = this.kind, g = this.g;
+    return { W, iw, st: {}, tag: null, postMessage: iw ? (m, tr) => iw.postMessage(m, tr) : (m, tr) => { m.k = kind; m.g = g; W.w.postMessage(m, tr); } };
+  }
+  busy(L) { return !!L.tag || !!(L.W && L.W.held); }
+  claim(tag, max = Infinity) {
+    if (this.dead || this.full()) return null;
+    let n = 0; for (const L of this.lanes) if (L.tag === tag) n++;
+    if (n >= max) return null;
+    let best = null;
+    for (const L of this.lanes) if (!this.busy(L) && (!best || (L.W ? L.W.lay.length : 0) < (best.W ? best.W.lay.length : 0))) best = L; // (the one with the fewest layout chunks queued)
+    if (!best) return null;
+    best.tag = tag; if (best.W) best.W.held = best;
+    return best;
+  }
+  // every worker but one held (one always left for the layout's chunks: the ground under the aircraft, pool.js)
+  full() { const ws = this.pool?.ws; if (!ws) return false; let n = 0; for (const W of ws) if (W.held) n++; return n >= Math.max(1, ws.length - 1); }
+  // a given lane, if free (a far batch goes where its groups' packs are: realCity.js farSend)
+  claimOn(L, tag) { if (this.dead || this.busy(L) || this.full()) return null; L.tag = tag; if (L.W) L.W.held = L; return L; }
+  release(L) { if (!L) return; L.tag = null; if (L.W?.held === L) L.W.held = null; }
+  tagged(tag) { return this.lanes.filter((L) => L.tag === tag); }
+  // an in-place lane's replies now (the test stepper: at a fixed point of the client's update)
+  drain() { for (const L of this.lanes) L.iw?.drain(); }
+  // every lane given up, the client's replies no longer delivered (the pool's workers stay: the session's)
+  stop() {
+    this.dead = true;
+    for (const L of this.lanes) { this.release(L); L.iw?.terminate(); }
+    this.pool?.subs.delete(this.g);
+  }
+}

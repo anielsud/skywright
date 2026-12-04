@@ -1,0 +1,17 @@
+// A stream pool worker (pool.js, #404 step 4): the layout's chunk meshing (layout/layoutWork.js), the city's jobs
+// (cityWork.js) and the roads' (roadWork.js), each handler as its own worker ran it, on one thread. A message's k says
+// whose it is; its g (the client's generation, pool.js Lanes) comes back on the reply, with k, so the page gives a
+// reply to the client that sent the job (a flight's city, not the last flight's).
+import { layoutJob } from './layout/layoutWork.js';
+import { cityWorker } from './cityWork.js';
+import { roadWorker } from './roadWork.js';
+
+const H = { city: cityWorker(), road: roadWorker() };
+self.onmessage = (e) => {
+  const m = e.data, k = m.k;
+  let r;
+  if (k === 'layout') { try { r = layoutJob(m); } catch (err) { r = [{ gen: m.gen, id: m.id, uid: m.uid, level: m.level, err: String(err?.stack || err) }, []]; } } // (a chunk that throws: that chunk stays today's, the worker goes on)
+  else r = H[k](m);
+  if (!r) return;
+  r[0].k = k; r[0].g = m.g; self.postMessage(r[0], r[1]);
+};
