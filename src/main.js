@@ -78,7 +78,11 @@ const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 
 // ---------- renderer ----------
 const canvas = document.getElementById('c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+// ?aa=0: no 4x MSAA on the canvas (what Low draws into; the composer's MSAA is already off), kept on this device, the
+// installed app too, until ?aa=1. A tablet A/B of its cost low over a city (#463); flight_ready/flight_perf carry msaa
+const AA_OFF = (() => { try { const m = /[?&]aa=([01])\b/.exec(location.search); if (m) { if (m[1] === '0') localStorage.setItem('skywright.aaOff', '1'); else localStorage.removeItem('skywright.aaOff'); } return localStorage.getItem('skywright.aaOff') === '1'; } catch { return false; } })();
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !AA_OFF, powerPreference: 'high-performance' });
+const MSAA = (() => { try { return !!renderer.getContext().getContextAttributes()?.antialias; } catch { return null; } })(); // (what the browser granted)
 installStaticMatrices(); // (#388: an unmoved object's matrices aren't recomputed every frame)
 renderer.info.autoReset = false; // (frame() resets it once a frame: the draw counts cover every pass, flight_perf)
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
@@ -921,7 +925,7 @@ function flightReady(f, frames, loaded) {
       compile_via: r.via.compile || null, effects_via: r.via.effects || null, ready_via: loaded ? 'loaded' : 'giveup',
       programs_new: renderer.info.programs.length - r.p0, programs_total: renderer.info.programs.length, frames_hidden: frames,
       quality: settings.quality, quality_tier: qualityTier(), perf_level: perf.level, res_scale: +perf.scale.toFixed(2),
-      touch: isTouch, dpr: +devicePixelRatio.toFixed(2), canvas_w: c.width, canvas_h: c.height, parallel_compile: PARALLEL(), gpu: (gpuFam ??= gpuFamily(renderer.getContext())),
+      touch: isTouch, dpr: +devicePixelRatio.toFixed(2), msaa: MSAA, canvas_w: c.width, canvas_h: c.height, parallel_compile: PARALLEL(), gpu: (gpuFam ??= gpuFamily(renderer.getContext())),
       ...shaderTiming.take(),
     };
     analytics.capture('flight_ready', lastStart);
@@ -948,7 +952,7 @@ function flightPerf(f, complete) {
   try {
     const med = (a) => { const b = [...a].sort((x, y) => x - y); return b[b.length >> 1]; }, r1 = (v) => Math.round(v * 10) / 10;
     const R = P.rec, stats = { ...frameStats(P.ms), gaps: P.gaps, complete, perf_level: perf.level, res_scale: +perf.scale.toFixed(2), window: P.window,
-      js_p50: r1(med(P.js)), render_p50: r1(med(P.rd)), stream_p50: r1(med(P.st)), stream_max: r1(Math.max(0, ...P.st)), share_p50: r1(med(P.share)), calls_p50: med(P.calls), tris_k_p50: Math.round(med(P.tris) / 1000), canvas_w: renderer.domElement.width, canvas_h: renderer.domElement.height,
+      js_p50: r1(med(P.js)), render_p50: r1(med(P.rd)), stream_p50: r1(med(P.st)), stream_max: r1(Math.max(0, ...P.st)), share_p50: r1(med(P.share)), calls_p50: med(P.calls), tris_k_p50: Math.round(med(P.tris) / 1000), canvas_w: renderer.domElement.width, canvas_h: renderer.domElement.height, msaa: MSAA,
       alt_m: P.alt.length ? Math.round(med(P.alt)) : null, agl_m: P.agl.length ? Math.round(med(P.agl)) : null, speed_kmh: P.spd.length ? Math.round(med(P.spd) * 3.6) : null, x: P.x != null ? Math.round(P.x) : null, z: P.z != null ? Math.round(P.z) : null, cockpit_share: r1(P.ck / P.ms.length) }; // (medians over the window; x/z where it ended)
     if (P.window === 'start') R.perf = stats;
     analytics.capture('flight_perf', { location: R.location, kind: R.kind, world: R.world, quality_tier: R.quality_tier, gpu: R.gpu, ...stats });
