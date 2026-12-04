@@ -43,7 +43,7 @@ export function batchAircraft(ac) {
     if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || o.isBatchedMesh || skip.has(o)) return;
     const mat = o.material, g = o.geometry;
     if (!mat || Array.isArray(mat) || o.userData.isDisc || o.renderOrder !== 0 || mat.clippingPlanes?.length) return; // (the lights batch too: one shared material, animated in its shader, which reads the batch's matrix)
-    if (!g?.attributes?.position || g.morphAttributes?.position || g.groups.length > 1 || Object.values(g.attributes).some((a) => a.isInterleavedBufferAttribute)) return;
+    if (!g?.attributes?.position || g.morphAttributes?.position || Object.values(g.attributes).some((a) => a.isInterleavedBufferAttribute)) return; // (geometry groups don't matter: with one material three.js draws the whole geometry anyway, as the batch does; a helicopter's rotor blades were ~26 draws, #434)
     if (o.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) return; // (per-object uniform hooks)
     const flip = _m.multiplyMatrices(_inv, o.matrixWorld).determinant() < 0;
     if (flip && g.attributes.tangent) return; // (its handedness would need flipping too: leave it be)
