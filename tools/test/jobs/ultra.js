@@ -5,6 +5,7 @@
 //   lauterbrunnen at ultra: build + Kestrel (runway); the whole scene drawn (1 frame: every program compiled); every
 //                           program links and none is over 16 texture units
 import { sceneDrawn, phaseChecks, programs, programChecks } from '../shadercheck.js';
+import { floraWorkerCheck } from './floraworker.js';
 
 export async function run(T) {
   const S = T.S;
@@ -21,5 +22,6 @@ export async function run(T) {
     const p = programs();
     T.checks(programChecks('ultra', p));
     return `${r.objects} hidden/culled things shown; ${p.n} programs, the most samplers ${p.most} (${p.mostName}) of ${p.units}`;
-  });
+  });  // (flora's cells and grass in the stream pool, #404 step 5: grass only grows at Medium and up, so CI's Low runs check it here)
+  await T.step('lauterbrunnen at ultra: flora worker: cells and grass as the page makes them', () => floraWorkerCheck(T));
 }

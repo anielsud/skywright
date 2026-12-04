@@ -95,3 +95,57 @@ export function genCellData(W, Fl, cell, dense) {
     let ys = null; if (CID) { ys = new Float64Array(out.length / STRIDE); for (let q = 0; q < ys.length; q++) ys[q] = out[q * STRIDE + 1]; } // (with candidate ids: each instance's height before it's a float, for y0 / y1 after a filter, flora.js fwFilter)
     return { data: new Float32Array(out), n: out.length / STRIDE, nBase, y0, y1, ys };
 }
+
+// ---- grass: one 16 m cell's tufts (flora.js GroundCover.gen; floraWork.js 'tufts' the same code). W: World-like
+// (sampleGrid, nearRoad, noise, waterLevel); o: { cc (its corners' ground colours, 12 numbers: (x0, z0), (x1, z0),
+// (x0, z1), (x1, z1)), F (the forest at its middle), per, desert, straw ([r, g, b]), snowline, and the page's own tests
+// (null in a worker, applied by the page afterwards: each is a pure rejection after the candidate's draws): water (real
+// rivers), bare (Flora's mask), runway (near the airport); xz: each instance's (x, z) as numbers too, for those) }.
+// The colours and matrices as three.js's Color (copy, lerp, multiplyScalar, set) and Matrix4.compose of a Quaternion
+// .setFromAxisAngle make them, operation for operation (a zero times a negative sine is -0 there too): the same bytes.
+export function grassCell(W, ci, cj, o) {
+  const CS = 16, x0 = ci * CS, z0 = cj * CS, wl = W.waterLevel, r = mulberry32(hash2(ci, cj, 977)), nz = W.noise;
+  const desert = o.desert, n = Math.round(CS * CS * o.per * (desert ? 0.5 : 1)), cc = o.cc, F = o.F, st = o.straw;
+  const roadNear = W.nearRoad(x0 + CS / 2, z0 + CS / 2, CS * 0.72 + 6), apt = Math.abs(x0 - 140) < 800 && Math.abs(z0) < 1500;
+  const g = [], gc = [], e = [], ec = [], fe = [], fc = [], XZ = o.xz ? { g: [], e: [], f: [] } : null, te = new Array(16);
+  for (let i = 0; i < n; i++) {
+    const fx = r(), fz = r(), u = r(), u2 = r(), x = x0 + fx * CS, z = z0 + fz * CS;
+    // clumping: dense patches and thin bits
+    const cl = nz.n2(x / 7.3 + 3, z / 7.3) * 0.6 + nz.n2(x / 2.1, z / 2.1) * 0.4;
+    if (u < smoothstep(0.1, -0.6, cl) * 0.6) continue;
+    const h = W.sampleGrid(x, z); if (h < wl + 0.6) continue;
+    if (o.water && o.water(x, z)) continue; // real rivers (realworld.js)
+    if (h > o.snowline + 40) continue;
+    const s = 1 - 3 / Math.hypot(W.sampleGrid(x + 3, z) - h, 3, W.sampleGrid(x, z + 3) - h); if (s > 0.42) continue;
+    if (roadNear && W.nearRoad(x, z, 4)) continue;
+    if (o.bare && o.bare(x, z)) continue;
+    if (apt && o.runway && o.runway(x, z)) continue;
+    // c.copy(cc0).lerp(cc1, fx).lerp(t.copy(cc2).lerp(cc3, fx), fz).multiplyScalar(0.95 + u * 0.35); c.lerp(straw, a)
+    let cr = cc[0], cg = cc[1], cb = cc[2];
+    cr += (cc[3] - cr) * fx; cg += (cc[4] - cg) * fx; cb += (cc[5] - cb) * fx;
+    let tr = cc[6], tg = cc[7], tb = cc[8];
+    tr += (cc[9] - tr) * fx; tg += (cc[10] - tg) * fx; tb += (cc[11] - tb) * fx;
+    cr += (tr - cr) * fz; cg += (tg - cg) * fz; cb += (tb - cb) * fz;
+    const ms = 0.95 + u * 0.35; cr *= ms; cg *= ms; cb *= ms;
+    const sa = desert ? 0.55 : 0.12 + 0.3 * smoothstep(0.1, 0.6, cl) * u2;
+    cr += (st[0] - cr) * sa; cg += (st[1] - cg) * sa; cb += (st[2] - cb) * sa;
+    const isFern = !desert && F > 0.45 && u2 < 0.12 + 0.25 * F;
+    const isExtra = !isFern && (desert ? u2 < 0.3 : (u2 < 0.05 + 0.12 * smoothstep(0.35, 0.7, nz.n2(x / 40, z / 40 + 9))) && F < 0.5);
+    if (isExtra && !desert) { cr += (1 - cr) * 0.55; cg += (1 - cg) * 0.55; cb += (1 - cb) * 0.55; }
+    if (isFern) { const k2 = 0.7 + u * 0.35; cr = 0.85; cg = 0.9; cb = 0.75; cr *= k2; cg *= k2; cb *= k2; }
+    // m.compose(p.set(x, h - 0.05, z), q.setFromAxisAngle((0, 1, 0), u2 * 40), sc.set(k, k * (0.7 + fx * 0.6), k))
+    const k = (isFern ? 0.8 : 0.6) + u * 0.8, ha = (u2 * 40) / 2, sn = Math.sin(ha);
+    const qx = 0 * sn, qy = 1 * sn, qz = 0 * sn, qw = Math.cos(ha), sx = k, sy = k * (0.7 + fx * 0.6), sz = k;
+    const l = qx + qx, c2 = qy + qy, h2 = qz + qz, xx = qx * l, xy = qx * c2, xz = qx * h2, yy = qy * c2, yz = qy * h2, zz = qz * h2, wx = qw * l, wy = qw * c2, wz = qw * h2;
+    te[0] = (1 - (yy + zz)) * sx; te[1] = (xy + wz) * sx; te[2] = (xz - wy) * sx; te[3] = 0;
+    te[4] = (xy - wz) * sy; te[5] = (1 - (xx + zz)) * sy; te[6] = (yz + wx) * sy; te[7] = 0;
+    te[8] = (xz + wy) * sz; te[9] = (yz - wx) * sz; te[10] = (1 - (xx + yy)) * sz; te[11] = 0;
+    te[12] = x; te[13] = h - 0.05; te[14] = z; te[15] = 1;
+    const [M, C, X] = isFern ? [fe, fc, XZ?.f] : isExtra ? [e, ec, XZ?.e] : [g, gc, XZ?.g];
+    for (let q = 0; q < 16; q++) M.push(te[q]);
+    C.push(cr, cg, cb); if (X) X.push(x, z);
+  }
+  const out = { g: new Float32Array(g), gc: new Float32Array(gc), e: new Float32Array(e), ec: new Float32Array(ec), f: new Float32Array(fe), fc: new Float32Array(fc) };
+  if (XZ) out.xz = { g: Float64Array.from(XZ.g), e: Float64Array.from(XZ.e), f: Float64Array.from(XZ.f) };
+  return out;
+}

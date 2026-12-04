@@ -15,11 +15,14 @@ export async function floraWorkerCheck(T, n = 12) {
   if (!T.check('cells near the aircraft a worker may make', cells.length > 0)) return;
   const w = new Worker(new URL('../../../src/streamWorker.js', import.meta.url), { type: 'module' });
   const send = (m) => new Promise((res) => { w.onmessage = (e) => res(e.data); w.postMessage({ ...m, k: 'flora', g: 0 }); });
-  const out = [];
+  // (the flight paused while the check's worker works: no streaming meanwhile, so nothing of the game's own is built in
+  // the real-time frames it waits through; under load they were a few hundred, and its stalls came up in this step)
+  const out = [], wasPaused = T.F.paused; T.F.paused = true;
   try {
     for (const m of F.fwInit()) w.postMessage({ ...m, k: 'flora', g: 0 });
     for (const dense of [true, false]) {
-      const page = cells.map((c) => genCellData(W, F, c, dense));
+      // (the page's cells and the worker's ground in the same task: a chunk going active between them would differ)
+      const page = cells.map((c) => genCellData(W, F, c, dense)); w.postMessage({ ...F.fwInit()[1], k: 'flora', g: 0 });
       const r = await send({ type: 'cells', id: 1, cells: cells.map((c) => ({ ci: c.ci, cj: c.cj, key: c.key, d: c.d, dense, extra: F.extra.get(c.key) || null })) });
       if (r.err) { T.check('the flora worker ran', false, r.err); return; }
       let same = 0, back = 0; const bad = [];
@@ -33,7 +36,29 @@ export async function floraWorkerCheck(T, n = 12) {
       T.check(`${dense ? 'dense' : 'sparse'} cells: none handed back to the page (all inside the core)`, back === 0, back ? `${back} handed back` : '');
       out.push(`${dense ? 'dense' : 'sparse'} ${same}/${cells.length}`);
     }
-  } finally { w.terminate(); }
+    // grass (GroundCover: the same grassCell): the cells round the aircraft, the page's gen against the worker's tufts with
+    // the page's own tests applied (fwFilter), every array's bytes
+    const G = F.cover;
+    if (!G?.P) out.push('no grass at this quality');
+    else {
+      const gs = []; const ci0 = Math.floor(ac.x / 16), cj0 = Math.floor(ac.z / 16);
+      for (let i = -3; i < 3; i++) for (let j = -2; j < 2; j++) if (G.gwFits(ci0 + i, cj0 + j)) gs.push([ci0 + i, cj0 + j]);
+      const pg = gs.map(([ci, cj]) => G.gen(ci, cj)); w.postMessage({ ...F.fwInit()[1], k: 'flora', g: 0 }); // (the page's first, with the worker's ground, in one task)
+      const r = await send({ type: 'tufts', id: 2, cells: gs.map(([ci, cj]) => { const o = G.genIn(ci, cj, false); return { key: ci + ',' + cj, ci, cj, cc: o.cc, F: o.F }; }) });
+      if (r.err) { T.check('the flora worker ran (grass)', false, r.err); return; }
+      let same = 0, back = 0, tufts = 0; const bad = [];
+      r.outs.forEach((o, q) => {
+        if (o.page) { back++; return; }
+        const p = pg[q], f = G.fwFilter(o), K = ['g', 'gc', 'e', 'ec', 'f', 'fc'];
+        const a = K.map((k) => `${k} ${p[k].length} ${hashArrays([p[k]])}`).join(' '), b = K.map((k) => `${k} ${f[k].length} ${hashArrays([f[k]])}`).join(' ');
+        tufts += p.g.length / 16 + p.e.length / 16 + p.f.length / 16;
+        if (a === b) same++; else if (bad.length < 2) bad.push(`${o.key}: page ${a} / worker ${b}`);
+      });
+      T.check('grass cells: the worker\'s == the page\'s', gs.length > 0 && !bad.length && same + back === gs.length, gs.length ? bad.join('; ') : 'no cell inside the core near the aircraft');
+      T.check('grass cells: none handed back to the page', back === 0, back ? `${back} handed back` : '');
+      out.push(`grass ${same}/${gs.length} (${tufts} tufts)`);
+    }
+  } finally { w.terminate(); T.F.paused = wasPaused; }
   const alive = !!F.fwL; T.check('the game\'s flora lanes still there', alive, alive ? '' : 'they failed: its cells are made on the page');
   return `${cells.length} cells (nearest ${Math.round(cells[0].d)} m, ${Math.round(Math.hypot(cells[0].ci * 275 - ac.x, cells[0].cj * 275 - ac.z))} m off): ${out.join(', ')}`;
 }
