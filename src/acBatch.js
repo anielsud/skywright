@@ -42,7 +42,7 @@ export function batchAircraft(ac) {
   root.traverse((o) => {
     if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || o.isBatchedMesh || skip.has(o)) return;
     const mat = o.material, g = o.geometry;
-    if (!mat || Array.isArray(mat) || o.userData.isDisc || o.userData.planeLight || o.renderOrder !== 0 || mat.clippingPlanes?.length) return;
+    if (!mat || Array.isArray(mat) || o.userData.isDisc || o.renderOrder !== 0 || mat.clippingPlanes?.length) return; // (the lights batch too: one shared material, animated in its shader, which reads the batch's matrix)
     if (!g?.attributes?.position || g.morphAttributes?.position || g.groups.length > 1 || Object.values(g.attributes).some((a) => a.isInterleavedBufferAttribute)) return;
     if (o.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) return; // (per-object uniform hooks)
     const flip = _m.multiplyMatrices(_inv, o.matrixWorld).determinant() < 0;
