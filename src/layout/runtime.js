@@ -20,6 +20,7 @@ import { groundGrid, latticeHeights } from './rules.js';
 import { SEG_N } from './walls.js';
 import { shareable, isShared, canShare } from '../ground.js';
 import { streamPool } from '../pool.js';
+import { grant, spent } from '../frameBudget.js';
 import { sidewalkMaterial, pathMaterial, regionLook, REGION } from '../roadSurface.js';
 // the gravel (tracks and verges): a region's own where it differs (Bora Bora's tracks and verges are coral sand and dirt)
 const GRAVEL = { fr: 0xc8b48e };
@@ -401,7 +402,7 @@ export class Layout {
       if (want === 'coarse' && c.shown && !c.asked.has('coarse')) this.ask(c, 'coarse');
       const lv = c.d[want] ? want : !c.shown ? Object.keys(c.d)[0] : null; if (lv && lv !== c.shown) due.push([d, c, lv]); } // (not drawn yet: whatever level is in)
     due.sort((a, b) => a[0] - b[0]); let did = 0;
-    const BG = BUDGET;
+    const BG = due.length || this.done.length ? grant('layout', BUDGET) : BUDGET; // (the frame's streaming share, frameBudget.js: when there's something to draw)
     for (const [, c, lv] of due) { if (did && performance.now() - t0 >= BG) { this.dueDirty = true; break; } this.show(c, lv); did++; }
     for (let n = 0; this.done.length && ((!did && !n) || performance.now() - t0 < BG); n++) { let b = 0, bp = Infinity; this.done.forEach((r, q) => { const c = this.chunks.get(r.id), p = c ? this.prio(c, r.level) : 0; if (p < bp) { bp = p; b = q; } }); this.arrive(this.done.splice(b, 1)[0]); }
     if (this.skirtsDirty && this.mats) this.skirtMesh();
@@ -421,7 +422,7 @@ export class Layout {
         seen.add(k); if (!this.nearT.has(k)) this.nearT.set(k, t0); if (this.chunks.get(k)?.shown !== 'fine' && t0 - this.nearT.get(k) > 2000) late++; }
       for (const k of this.nearT.keys()) if (!seen.has(k)) this.nearT.delete(k);
       st.coarseNear = Math.max(st.coarseNear, late); if (late) st.coarseNearFrames++; st.chunks = this.chunks.size; }
-    this.note(t0);
+    spent('layout'); this.note(t0);
   }
   /* today's ground and road meshes (clip's materials: the core's terrain, the outer tiles, the road tiles' ribbons) lying
      wholly inside drawn chunks: every pixel of them would be discarded (clip), so they're not drawn at all (out of every

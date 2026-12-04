@@ -23,6 +23,7 @@
 //   flora.clearTrees()       remove everything added with addTrees
 import * as THREE from 'three';
 import { STEP, slice } from './stepClock.js';
+import { grant, spent } from './frameBudget.js';
 import { mulberry32, smoothstep } from './noise.js';
 import { FOG } from './shaders.js';
 import { inAirport, KEEP_PARTS } from './airportGround.js';
@@ -858,7 +859,7 @@ export class Flora {
     if (!this.wantAt || this.wantAt.distanceToSquared(cam) > 150 * 150 || this.tilesDirty) { this.tilesDirty = false; this.wantAt = cam.clone(); this.plan(cam); }
     if (this.captured && !this.rockCaptured && this.rockTex.image && this.rockTex.image.width) this.capture();
     // time-sliced generation
-    const t0 = performance.now(), budget = budgetMs ?? (this.started ? this.T.budget : 40); this.started = true;
+    const t0 = performance.now(), budget = budgetMs ?? (!this.started ? 40 : this.queue.length || this.impJob || this.impDirty ? grant('flora', this.T.budget) : this.T.budget); this.started = true; // (the frame's share of streaming, frameBudget.js; the first frame's 40 ms: behind the loading screen)
     // a cell is only started if it should fit in what's left of the budget (one is always allowed): overrunning the
     // budget by a whole cell is what made a streaming frame miss the display's refresh. Under the test stepper
     // (stepClock.js): 2 cells per ms of budget instead, whatever the machine (Low 4 a step, 80 on the first)
@@ -880,6 +881,7 @@ export class Flora {
       const more = slice(b2, 8); // (stepper: 8 slices of ~8000 impostors a step)
       while (more()) { const r = this.impJob.next(); if (r.done) { this.impJob = null; break; } if (r.value === 'frame') break; }
     }
+    spent('flora');
     this.placeImpostors(cam);
     this.cover.update(cam);
   }

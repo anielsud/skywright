@@ -14,6 +14,7 @@ import { STEP, slice } from './stepClock.js';
 import { buildingMaterial, buildingDepthMaterial, furnMaterial, furnDepthMaterial, dmgAttr } from './buildings.js';
 import { C, NCELL, facadeSync, facadeTable } from './facades.js';
 import { Lanes } from './pool.js';
+import { grant, spent } from './frameBudget.js';
 import { cityWorker } from './cityWork.js';
 import { unpackWriter, unpackFurn } from './cityMsg.js';
 import { CityBuilder, MeshW as MeshWriter, FurnK as FurnWriter, readRec, cityParts, OCC, PQ, FAR_NP, TANK, farDone, farBytes, farPut, farRun, farOut, LEVELS, SECT, TALL_CELL, FURN_CELL, hash } from './cityBuild.js';
@@ -747,8 +748,8 @@ export class CityScenery extends CityBuilder {
     if (this.tallArr?.length) this.tallArrived(Infinity); this.tallCancel(); while (this.tallQ?.length) this.tallBuilt(this.tallQ.shift());
   }
   tallCancel() { const J = this.tallJob; if (J) { this.tallJob = null; this.cwL?.release(J.L); this.tallQ.unshift(J.j); } } // (the programs its rounds made stay the worker's job's: facades.js)
-  tallStep() {
-    if (this.tallArr?.length) this.tallArrived(4);
+  tallStep(ms = 4) {
+    if (this.tallArr?.length) this.tallArrived(ms);
     const J = this.tallJob;
     if (!J) {
       if (!this.tallQ?.length) return;
@@ -866,6 +867,11 @@ export class CityScenery extends CityBuilder {
     if (!cam) return;
     this.cwSync();
     const H = this.city.hdr, T = H.tile;
+    // the frame's share of streaming (frameBudget.js, #406): the tall groups' arrivals first, then the low tiles and far
+    // copies with what's left (each still a unit of work at least). Under the test stepper the old fixed ms (3 or 5, the
+    // tall groups' 4), which its loops turn into fixed units a step.
+    const fixed = this.qn === 'low' || this.qn === 'medium' ? 3 : 5, work = this.tallQ?.length || this.tallJob || this.tallArr?.length || this.queue?.length || this.cwTiles?.size || this.farQ?.length || this.farDone?.length || this.farBusy || this.refiner.jobs.length;
+    const end = performance.now() + (work ? grant('city', fixed + 4) : fixed), left = () => Math.max(0.5, end - performance.now());
     // tall buildings: fewer far away (draw range by height level, the whole group one mesh); near, every height, a
     // mesh per cell (culled each on its own), the roof furniture (its indices last) only nearer still
     const nl = this.levelD.length;
@@ -884,7 +890,7 @@ export class CityScenery extends CityBuilder {
       const lv = g.lvF || g.lv; let n = 0; if (!near) for (let k = 0; k < nl; k++) if (d > this.levelD[nl - 1 - k]) n = lv[nl - 1 - k]; // (lvF: its far copies, once made)
       g.m.geometry.setDrawRange(0, n); g.m.visible = n > 0; g.m.castShadow = sh;
     }
-    if (this.tallQ?.length || this.tallJob || this.tallArr?.length) this.tallStep(); // (the tall groups left till after the start: first, the skyline)
+    if (this.tallQ?.length || this.tallJob || this.tallArr?.length) this.tallStep(STEP.on ? 4 : left()); // (the tall groups left till after the start: first, the skyline)
     // low tiles: plan every ~100 m of camera movement, build one tile at a time (a few ms a frame)
     const R = this.lowR;
     if (!this.lastPlan || Math.hypot(cam.x - this.lastPlan.x, cam.z - this.lastPlan.z) > 100) {
@@ -898,7 +904,7 @@ export class CityScenery extends CityBuilder {
       }
       this.queue = want.sort((a, b) => a[0] - b[0]).map((w) => w[1]);
     }
-    const budget = this.qn === 'low' || this.qn === 'medium' ? 3 : 5;
+    const budget = STEP.on ? fixed : left();
     const LY = this.w.layout, ready = LY ? (t) => { const [cx, cz] = this.tileCentre(t.i, t.j); return LY.readyIn(cx - T / 2 - 40, cz - T / 2 - 40, cx + T / 2 + 40, cz + T / 2 + 40); } : null;
     if (this.cwTiles?.size) this.lowAdvance(); // (the tiles in the workers a step on, whether or not they're still wanted first)
     let go = true; if (LY && this.queue.length && !this.queue[0].low) { // (a baked layout chunk not in yet under the next tile: the first tile whose ground is ready first, #294)
@@ -915,7 +921,8 @@ export class CityScenery extends CityBuilder {
     }
     if (!this.queue.length && this.refiner.jobs.length) this.refiner.step(STEP.on ? Infinity : 1, STEP.on ? 2 : Infinity); // (the low tiles first; then a huge footprint's boxes, a millisecond a frame)
     if (this.farBusy) this.farArrive(); // (far copies back from the worker: finished a few a frame, after the low tiles)
-    if (!this.queue.length) { this.farDrain(budget); if (!this.farQ || this.farMoved || this.farNew) { this.farPlan(cam); this.farMoved = this.farNew = false; } this.farStep(budget); } // (farNew: a group built since, its jobs queued now, #403) // (then the far copies: farStep)
+    if (!this.queue.length) { this.farDrain(STEP.on ? fixed : left()); if (!this.farQ || this.farMoved || this.farNew) { this.farPlan(cam); this.farMoved = this.farNew = false; } this.farStep(STEP.on ? fixed : left()); } // (each with what's left of the share) // (farNew: a group built since, its jobs queued now, #403) // (then the far copies: farStep)
+    if (work) spent('city');
     const k = this.w.lightsK ?? (this.w.night ? 1 : 0); this.mat.emissiveIntensity = this.fmat.emissiveIntensity = 1.6 * Math.min(1, k / 0.12); // (buildings.js updateBuildingLights: which windows, by hour)
   }
   // Occlusion culling near the ground (occlusion.js): the building meshes behind the nearest buildings taken off the

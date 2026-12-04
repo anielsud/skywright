@@ -11,6 +11,7 @@ import { Aircraft, REALISM } from './aircraft.js';
 import { World, LOCATIONS, WEATHER, baseTier } from './world.js';
 import { Traffic, parkedStatic, parkedStaticGen, sliced } from './traffic.js';
 import { streamPool } from './pool.js';
+import { FB, frameBegin, frameEnd, grant, spent } from './frameBudget.js';
 import { prewarmMarina } from './marina.js';
 import { Effects } from './effects.js';
 import { SonicFX } from './sonic.js';
@@ -928,12 +929,12 @@ function flightReady(f, frames, loaded) {
 // triangles (#388: where a device's frame goes). 'start': the first 10 s; 'steady': 10 s once STEADY_AT s in, past
 // the start's one-off building (streaming as you fly stays in)
 const STEADY_AT = 60;
-const newPerfRec = (rec, window) => ({ ms: [], js: [], rd: [], calls: [], tris: [], sum: 0, gaps: 0, rec, window });
-const fstat = { js: 0, rd: 0, calls: 0, tris: 0 }; // (the last drawn frame's: frame() fills it)
+const newPerfRec = (rec, window) => ({ ms: [], js: [], rd: [], st: [], share: [], calls: [], tris: [], sum: 0, gaps: 0, rec, window });
+const fstat = { js: 0, rd: 0, st: 0, share: 0, calls: 0, tris: 0 }; // (the last drawn frame's: frame() fills it)
 function perfFrame(f, ms) {
   const P = f.perfRec; if (f.paused || document.hidden) return; // (paused or in the background: not the device's frame rate)
   if (ms > 1000) { P.gaps++; return; } // (back from a tab switch)
-  P.ms.push(ms); P.sum += ms; P.js.push(fstat.js); P.rd.push(fstat.rd); P.calls.push(fstat.calls); P.tris.push(fstat.tris);
+  P.ms.push(ms); P.sum += ms; P.js.push(fstat.js); P.rd.push(fstat.rd); P.st.push(fstat.st); P.share.push(fstat.share); P.calls.push(fstat.calls); P.tris.push(fstat.tris);
   if (P.sum >= PERF_WINDOW_MS) flightPerf(f, true);
 }
 function flightPerf(f, complete) {
@@ -943,7 +944,7 @@ function flightPerf(f, complete) {
   try {
     const med = (a) => { const b = [...a].sort((x, y) => x - y); return b[b.length >> 1]; }, r1 = (v) => Math.round(v * 10) / 10;
     const R = P.rec, stats = { ...frameStats(P.ms), gaps: P.gaps, complete, perf_level: perf.level, res_scale: +perf.scale.toFixed(2), window: P.window,
-      js_p50: r1(med(P.js)), render_p50: r1(med(P.rd)), calls_p50: med(P.calls), tris_k_p50: Math.round(med(P.tris) / 1000), canvas_w: renderer.domElement.width, canvas_h: renderer.domElement.height };
+      js_p50: r1(med(P.js)), render_p50: r1(med(P.rd)), stream_p50: r1(med(P.st)), stream_max: r1(Math.max(0, ...P.st)), share_p50: r1(med(P.share)), calls_p50: med(P.calls), tris_k_p50: Math.round(med(P.tris) / 1000), canvas_w: renderer.domElement.width, canvas_h: renderer.domElement.height };
     if (P.window === 'start') R.perf = stats;
     analytics.capture('flight_perf', { location: R.location, kind: R.kind, world: R.world, quality_tier: R.quality_tier, gpu: R.gpu, ...stats });
   } catch (err) { console.warn('flight_perf', err); }
@@ -1617,7 +1618,8 @@ function frame(now) {
   governPerf(dt);
   if (state === 'flight' && F) { if (F.perfRec) perfFrame(F, raw); else if (F.steadyAt != null && F.t >= F.steadyAt) { F.steadyAt = null; F.perfRec = newPerfRec(lastStart, 'steady'); } }
   const js0 = performance.now(); renderer.info.reset(); // (autoReset off: the frame's passes all counted, flight_perf)
-  try { frameBody(dt); } finally { fstat.js = performance.now() - js0; fstat.calls = renderer.info.render.calls; fstat.tris = renderer.info.render.triangles; }
+  frameBegin(); // (the frame's one streaming budget, #406: frameBudget.js)
+  try { frameBody(dt); } finally { fstat.js = performance.now() - js0; fstat.calls = renderer.info.render.calls; fstat.tris = renderer.info.render.triangles; frameEnd(fstat.js); fstat.st = FB.frame.used; fstat.share = FB.frame.share; }
 }
 function frameBody(dt) {
   if (state === 'hangar') {
@@ -1654,7 +1656,7 @@ function frameBody(dt) {
       // A program first made DURING the draw is a stall: the frame waits for it to compile (#273). Ones readyFirst made
       // between frames are not: those objects wait hidden. (Under the loading screen, compiling in the draw is the point.)
       if (!F.warm && progs.length > n0) { const names = progs.slice(n0).map((p) => `${p.name} ${p.cacheKey?.slice(-48)}`).join(' | '); console.warn(`[shaders] ${progs.length - n0} compiled in flight, stalling a frame: ${names}`); window.__inflightCompiles = (window.__inflightCompiles || 0) + progs.length - n0; }
-      if (!F.warm && F.world.later?.length) F.world.later.shift()(); // (what the World left till after the start: one job a frame, its shaders compiled hidden, readyFirst)
+      if (!F.warm && F.world.later?.length) { FB.later = grant('later', 6); F.world.later.shift()(); spent('later'); FB.later = 6; } // (what the World left till after the start: one job a frame, its shaders compiled hidden, readyFirst)
       if (restore) { restore(); compileWith(F.scene, F.effects.boom, warm); } // and every shader as lit by a crash's explosion flash (effects.js)
       // ...and until the ground photos have arrived (their upload, and the rock impostors' re-capture, would hitch), and the street cars' models (startFlight loads them first, so this is a safety net)
       else if (warm) { const lp = F.world.layout?.progress() ?? 1, lm = $('#loading p'); if (lp < 1) { warm.msg ??= lm.textContent; lm.textContent = `Laying out the streets… ${Math.round(lp * 100)}%`; } const sp = F.spawn.x, LY = F.world.layout, under = !F.reseat || LY.readyIn(sp.x - 2, sp.z - 2, sp.x + 2, sp.z + 2); /* (a start on the ground: the layout's chunk under it in, reseat) */

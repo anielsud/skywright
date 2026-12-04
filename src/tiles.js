@@ -5,6 +5,7 @@
 // core's terrain material, so crossing the edge of the core map doesn't change the look of the ground.
 import * as THREE from 'three';
 import { slice } from './stepClock.js';
+import { grant, spent } from './frameBudget.js';
 import { terrainMaterial } from './shaders.js';
 import { FarField } from './farfield.js';
 
@@ -43,7 +44,7 @@ export class TerrainTiles {
     }
     // work is time-sliced (a few ms per frame) so streaming never causes a hitch, even on a tablet (stepClock.js:
     // under the test stepper, 48 slices of a tile's build a step instead)
-    const more = slice(4, 48);
+    const busy = this.queue.length || this.job || this.treesDirty, more = slice(busy ? grant('tiles', 4) : 4, 48); // (the frame's share of streaming, frameBudget.js)
     while (more()) {
       if (!this.job) {
         if (this.queue.length) { const t = this.queue.shift(), have = this.tiles.get(this.key(t.i, t.j)); if (have ? have.lod === t.lod && !have.stale : t.inv) continue; /* (rebuilt already / dropped since) */ this.job = { t, it: this.build(t.i, t.j, t.lod) }; }
@@ -59,6 +60,7 @@ export class TerrainTiles {
         this.job = null;
       }
     }
+    if (busy) spent('tiles');
     this.far.update(cam, this.queue.length || this.job ? 1.5 : 3);
     // vegetation lives in Flora; tell it when the tiles under it change
     if (!this.treeCam || this.treeCam.distanceToSquared(cam) > 40 * 40) { this.treeCam = cam.clone(); this.layoutTrees(cam); }
