@@ -1,8 +1,6 @@
 // The building atlas's cells and the facade programs: plain data, no three.js, so the code that writes buildings can
 // run in a worker (realCity.js's city worker). buildings.js draws them (FAC_TEX over FAC_DATA, onFacade) and re-exports
-// all of this. The program table is shared state: ids are handed out in the order programs are first asked for. A
-// worker's table starts as a copy of the page's (facadeTable / facadeSync), and the programs it adds are registered by
-// the page in the same order (realCity.js: an id that came out different is remapped).
+// all of this. The program tables: Facades below.
 
 // 8 x 8 cells, each cell = one 3 m x 3 m facade bay (one window, one floor), 3 m x 3 m of roof or of ground.
 export const C = {
@@ -44,35 +42,53 @@ export const LY0 = 4, LYS = 4; // atl.z holds the height above a building's floo
 // take their own colour (else the building's), 16 a moulded cornice at the top (else plain), 32 the door is the whole
 // first floor's bay 0 (v 0..1), over any plinth (gH: a plinth, not a floor), 64 floodlit at night (a tower's crown: lit
 // from below, brightest at the foot of each tier; see floodlit())
-export const NFAC = 256, FAC_DATA = new Uint8Array(4 * NFAC * 4); const FAC = new Map(), FAC_SPEC = [], FAC_OPTS = [], LISTEN = [];
-export function facade(opts) {
-  const { upper, ground = upper, gH = 0, door = -1, door2 = -1, every = 0, band = 0, bandCell = C.LIME, bandCol = null, groundCol = null, shop = false, metric = false, doorUp = false, top = -1, cornice = false, flood = false } = opts;
-  const key = [upper, ground, gH, door, door2, every, band, bandCell, bandCol, groundCol, shop, metric, doorUp, top, cornice, flood].join();
-  let id = FAC.get(key); if (id != null) return id;
-  id = NCELL + FAC.size; if (id >= NFAC) throw new Error('facade programs: table full');
-  FAC.set(key, id); FAC_SPEC[id] = { upper, ground, gH, door, door2, every, band, top, cornice, flood }; FAC_OPTS[id] = { ...opts };
-  const o = id * 16, D = FAC_DATA, lin = (h, k) => { h = h ?? 0xffffff; D[k] = (h >> 16) & 255; D[k + 1] = (h >> 8) & 255; D[k + 2] = h & 255; }; // (colours as stored: linear, like MeshW's)
-  D[o] = upper; D[o + 1] = gH > 0 ? ground : upper; D[o + 2] = door < 0 ? 255 : door; D[o + 3] = door2 < 0 ? 255 : door2;
-  D[o + 4] = Math.round(gH * 20); D[o + 5] = Math.round(band * 80); D[o + 6] = every;
-  D[o + 7] = (metric ? 1 : 0) | (shop ? 2 : 0) | (groundCol != null ? 4 : 0) | (bandCol != null ? 8 : 0) | (cornice ? 16 : 0) | (doorUp ? 32 : 0) | (flood ? 64 : 0);
-  lin(bandCol, o + 8); D[o + 11] = bandCell; lin(groundCol, o + 12); D[o + 15] = top < 0 ? upper : top;
-  for (const f of LISTEN) f(id);
-  return id;
+export const NFAC = 256, FAC_DATA = new Uint8Array(4 * NFAC * 4);
+// A program table (#402): ids handed out in the order programs are first asked for. The page's (FACADES) writes each
+// program into FAC_DATA and tells its listeners (buildings.js: FAC_TEX re-uploaded). A city worker keeps a mirror of
+// it, grown only by the programs the page sends, and builds each job on a fork of that mirror: the programs a job makes
+// get ids past the mirror's and go back to the page, which gives them its own ids (realCity.js facadesIn: remapped in
+// the vertices). A job given up leaves nothing behind in the mirror, so page and worker never drift apart.
+export class Facades {
+  constructor(page = false) { this.page = page; this.ids = new Map(); this.spec = []; this.opts = []; this.listen = []; }
+  get count() { return this.opts.length; } // (programs: ids NCELL .. NCELL + count - 1)
+  facade(opts) {
+    const { upper, ground = upper, gH = 0, door = -1, door2 = -1, every = 0, band = 0, bandCell = C.LIME, bandCol = null, groundCol = null, shop = false, metric = false, doorUp = false, top = -1, cornice = false, flood = false } = opts;
+    const key = [upper, ground, gH, door, door2, every, band, bandCell, bandCol, groundCol, shop, metric, doorUp, top, cornice, flood].join();
+    let id = this.ids.get(key); if (id != null) return id;
+    id = NCELL + this.opts.length; if (id >= NFAC) throw new Error('facade programs: table full');
+    this.ids.set(key, id); this.spec.push({ upper, ground, gH, door, door2, every, band, top, cornice, flood }); this.opts.push({ ...opts });
+    if (!this.page) return id;
+    const o = id * 16, D = FAC_DATA, lin = (h, k) => { h = h ?? 0xffffff; D[k] = (h >> 16) & 255; D[k + 1] = (h >> 8) & 255; D[k + 2] = h & 255; }; // (colours as stored: linear, like MeshW's)
+    D[o] = upper; D[o + 1] = gH > 0 ? ground : upper; D[o + 2] = door < 0 ? 255 : door; D[o + 3] = door2 < 0 ? 255 : door2;
+    D[o + 4] = Math.round(gH * 20); D[o + 5] = Math.round(band * 80); D[o + 6] = every;
+    D[o + 7] = (metric ? 1 : 0) | (shop ? 2 : 0) | (groundCol != null ? 4 : 0) | (bandCol != null ? 8 : 0) | (cornice ? 16 : 0) | (doorUp ? 32 : 0) | (flood ? 64 : 0);
+    lin(bandCol, o + 8); D[o + 11] = bandCell; lin(groundCol, o + 12); D[o + 15] = top < 0 ? upper : top;
+    for (const f of this.listen) f(id);
+    return id;
+  }
+  specOf(id) { return this.spec[id - NCELL] ?? null; }
+  optsOf(id) { return this.opts[id - NCELL]; }
+  list(from = 0) { return this.opts.slice(from); } // (the programs from the from-th on, in order)
+  sync(list) { return list.map((o) => this.facade(o)); } // (register another table's programs in order: their ids here)
+  fork() { const F = new Facades(); F.ids = new Map(this.ids); F.spec = this.spec.slice(); F.opts = this.opts.slice(); return F; } // (a job's: the same programs, its own from here on)
 }
-export const facadeSpec = (id) => FAC_SPEC[id] ?? null;
+export const FACADES = new Facades(true);
+// the table the builders' facade() asks (FACADES but while a worker job runs: withFacades)
+let CUR = FACADES;
+export function withFacades(F, fn) { const was = CUR; CUR = F; try { return fn(); } finally { CUR = was; } }
+export const facade = (opts) => CUR.facade(opts);
+export const facadeSpec = (id) => CUR.specOf(id);
 // the same wall (an atlas cell or a program), floodlit at night: a landmark tower's crown (realCity.js crown())
-export const floodlit = (id) => facade(id < NCELL ? { upper: id, flood: true } : { ...FAC_OPTS[id], flood: true });
+export const floodlit = (id) => facade(id < NCELL ? { upper: id, flood: true } : { ...CUR.optsOf(id), flood: true });
 /* (an sRGB colour as the linear bytes a facade takes, like Builder's vertex colours: three's Color.set and SRGBToLinear, without three) */
 const toLin = (c) => (c < 0.04045 ? 0.0773993808 * c : Math.pow(0.9478672986 * c + 0.0521327014, 2.4));
 export const linHex = (h) => (Math.round(toLin(((h >> 16) & 255) / 255) * 255) << 16) | (Math.round(toLin(((h >> 8) & 255) / 255) * 255) << 8) | Math.round(toLin((h & 255) / 255) * 255);
 // a wall id's [ground floor, upper floors] cells (an atlas cell: itself twice)
-export const tierCells = (cell) => { const f = FAC_SPEC[cell]; return f ? [f.gH > 0 ? f.ground : f.upper, f.upper] : [cell, cell]; };
+export const tierCells = (cell) => { const f = CUR.specOf(cell); return f ? [f.gH > 0 ? f.ground : f.upper, f.upper] : [cell, cell]; };
 // Two-tier walls (the first programs): a chalet's masonry ground floor under its timber, a lodge's stone base under its logs
 export const TIER = { CHALET: facade({ upper: C.WOOD_WIN, ground: C.MASONRY_WIN, gH: 2.8 }), LODGE: facade({ upper: C.LOG_WIN, ground: C.STONE_WIN, gH: 3 }) };
 
-// every program in the table, by id from NCELL (a worker's copy: facadeSync)
-export const facadeTable = () => FAC_OPTS.slice(NCELL);
-// register opts in order (another table's: facadeTable); returns the ids they have here
-export const facadeSync = (list) => list.map((o) => facade(o));
-// fn(id) whenever a program is added (buildings.js: FAC_TEX re-uploaded)
-export const onFacade = (fn) => { LISTEN.push(fn); };
+// the page's programs, in order (from NCELL: what a worker's mirror is sent), and its listeners
+export const facadeTable = () => FACADES.list();
+export const facadeSync = (list) => FACADES.sync(list);
+export const onFacade = (fn) => { FACADES.listen.push(fn); }; // (fn(id) whenever the page's table gets a program: buildings.js FAC_TEX re-uploaded)

@@ -2,6 +2,8 @@
 // them and the towns into the heightfield, painting them into the baked albedo, and their meshes.
 import * as THREE from 'three';
 import { STEP } from './stepClock.js';
+import { InlineWorker } from './inlineWorker.js';
+import { roadWorker } from './roadWork.js';
 import { smoothstep, lerp, clamp } from './noise.js';
 import { glowTexture as glow } from './materials.js';
 import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
@@ -463,15 +465,18 @@ export function buildRoadMeshes(w, net) {
     accGeo(jBox, tarmac); if (sidewalk) accGeo(jPave, sidewalk);
   };
   // ---- a city's tiles' ribbons in the road worker (roadWorker.js: roadBuild.js, the code that builds them here), a tile
-  // at a time; the ground it asks for (sampleGrid) answered here, a slice at a time. On the page: ?roadworker=0, under the
-  // test stepper, a tile wanted now (update's within: the flight's start), or once the worker has thrown.
+  // at a time; the ground it asks for (sampleGrid) answered here, a slice at a time. Under the test stepper and in Node
+  // its code runs in place (InlineWorker, #402: a tile all at once, the same way on any machine). On the page:
+  // ?roadworker=0, a tile wanted now in play (update's within: the flight's start), or once the worker has thrown.
   let rwW, rwId = 0, rwJob = null; const rwBoxes = new Set(), WAIT = {}; // (WAIT: tileGen waiting on the worker; update moves on)
+  const rwInline = () => STEP.on || typeof Worker === 'undefined';
   const rw = () => {
+    if (rwW && !!rwW.inline !== rwInline()) { rwW.terminate(); rwW = undefined; rwJob = null; rwBoxes.clear(); } // (the mode changed: a thread's job given up, made again in place, or back)
     if (rwW !== undefined) return rwW;
     rwW = null;
-    if (!RW_ON || typeof Worker === 'undefined' || !w.loc.city) return null;
+    if (!RW_ON || !w.loc.city) return null;
     try {
-      const W = new Worker(new URL('./roadWorker.js', import.meta.url), { type: 'module' });
+      const W = rwInline() ? new InlineWorker(roadWorker()) : new Worker(new URL('./roadWorker.js', import.meta.url), { type: 'module' });
       W.onmessage = (e) => { if (rwJob?.id === e.data.id) rwJob.reply = e.data; };
       W.onerror = (e) => { console.warn('[road worker]', e.message || e); rwStop(); };
       W.postMessage({ type: 'init', cfg: rwCfg });
@@ -500,14 +505,15 @@ export function buildRoadMeshes(w, net) {
   // roads ks built in the worker: their geometry, each material's merged ([name, arrays]); null: build them here
   // (wanted now, update's 'page'; or the worker gone)
   const rwTile = function* (ks) {
-    const job = rwSend(ks);
+    const job = rwSend(ks), W = rwW;
     for (;;) {
-      if ((yield WAIT) === 'page' || rwJob !== job) { if (rwJob === job) rwJob = null; return null; }
+      if (W.inline) W.drain(); // (in place: its reply now, no frame waited)
+      else if ((yield WAIT) === 'page' || rwJob !== job) { if (rwJob === job) rwJob = null; return null; }
       const r = job.reply; if (!r) continue; job.reply = null;
       if (r.err) { console.warn('[road worker]', r.err); rwStop(); return null; }
       if (r.geos) { rwJob = null; return r.geos; }
       const P = r.ask, n = P.length / 2, h = new Float64Array(n);
-      for (let k = 0; k < n; k++) { h[k] = w.sampleGrid(P[k * 2], P[k * 2 + 1]); if ((k & 511) === 511 && (yield) === 'page') { rwJob = null; return null; } }
+      for (let k = 0; k < n; k++) { h[k] = w.sampleGrid(P[k * 2], P[k * 2 + 1]); if (!W.inline && (k & 511) === 511 && (yield) === 'page') { rwJob = null; return null; } }
       if (rwJob !== job) return null;
       rwW.postMessage({ type: 'heights', id: job.id, pts: P, h }, [P.buffer, h.buffer]);
     }
@@ -537,7 +543,7 @@ export function buildRoadMeshes(w, net) {
     if (!footGrid?.done) { swapOut(); for (const g = feetGen(); !g.next().done;) yield; swapIn(); } // (the footprints, a slice a step)
     if (!J0) { swapOut(); for (const g = jGen(); !g.next().done;) yield; swapIn(); } // (the roads' junctions, a slice a step)
     let geos = null;
-    if (ks.length && !page && !STEP.on && rw()) { swapOut(); geos = yield* rwTile(ks); swapIn(); } // (a city's: in the road worker)
+    if (ks.length && !page && rw()) { swapOut(); geos = yield* rwTile(ks); swapIn(); } // (a city's: in the road worker)
     if (geos) addGeos(geos);
     else for (const k of ks) { roadMesh(net.roads[k], k); swapOut(); yield; swapIn(); }
     jBox = acc(); jPave = acc(); let tj = performance.now(); // (a tile's junction boxes and plazas a slice at a time: a big tile's at once was ~120 ms at 4x throttle)
@@ -570,7 +576,7 @@ export function buildRoadMeshes(w, net) {
   const restGen = function* (t, go) {
     const of = (kind) => go.filter((e) => e[0] === kind).map((e) => e[1]), ks = of('roads'), mine = new Map();
     let geos = null;
-    if (ks.length && !STEP.on && rw()) { pending = null; geos = yield* rwTile(ks); }
+    if (ks.length && rw()) { pending = null; geos = yield* rwTile(ks); }
     pending = mine;
     if (geos) addGeos(geos);
     else for (const k of ks) { roadMesh(net.roads[k], k); pending = null; yield; pending = mine; }
@@ -599,9 +605,10 @@ export function buildRoadMeshes(w, net) {
     if (cur || todo.length) { todo.sort((a, b) => near(a, cam) - near(b, cam));
       for (;;) {
         const wanted = (t) => STEP.on || (within > 0 && near(t, cam) <= within); // (within 0: none forced, the camera's own tile neither) // (a tile it must have now, or the test stepper's whole tiles: to the end)
-        if (!cur) { const t = todo.shift(); if (!t || (over() && near(t, cam) > within)) break; cur = { t, gen: tileGen(t, cam, wanted(t)) }; }
-        const force = wanted(cur.t);
-        let done = false; for (;;) { const r = cur.gen.next(force ? 'page' : undefined); if (r.done) { done = true; break; } if (r.value === WAIT || (!force && over())) break; } // (waiting on the road worker: on next frame; wanted now: its roads on the page)
+        // (wanted now: built to the end, its ribbons on the page; under the stepper to the end too, by the worker in place)
+        if (!cur) { const t = todo.shift(); if (!t || (over() && near(t, cam) > within)) break; cur = { t, gen: tileGen(t, cam, wanted(t) && !rwInline()) }; }
+        const force = wanted(cur.t), sig = force && !rwInline() ? 'page' : undefined;
+        let done = false; for (;;) { const r = cur.gen.next(sig); if (r.done) { done = true; break; } if (r.value === WAIT || (!force && over())) break; } // (waiting on the road worker: on next frame; wanted now: its roads on the page)
         if (!done) break; cur = null; n++;
       } }
     if (!cur) for (const t of all) { if (!t.skip || over()) continue; const go = restGo(t, cam); if (go) { cur = { t, gen: restGen(t, go) }; break; } } // (the camera's left: what the layout covered there, meshed: from the next frame, as a tile)
@@ -624,7 +631,7 @@ export function buildRoadMeshes(w, net) {
 }
 
 // a city's road chunks (ribbons and bridges) are drawn this far on the lighter settings; High and Ultra draw them all
-// a city's road tiles' ribbons built in the road worker (roadWorker.js); ?roadworker=0: on the page, as under the test stepper
+// a city's road tiles' ribbons built in the road worker (roadWorker.js); ?roadworker=0: on the page (under the test stepper: its code in place, InlineWorker)
 const RW_ON = !(typeof location !== 'undefined' && /[?&]roadworker=0\b/.test(location.search || ''));
 const ROAD_D = { low: 4000, medium: 6000, high: 9000, ultra: 12000 }; // (road tiles drawn out to: past it the ground photo shows the roads)
 // the ways off the street network (rd.minor) and the plazas: metres they lie over the ground (under a street's tarmac,
