@@ -12,6 +12,7 @@
 // Generation time (city.msTall at load, the low tiles' build time on the flight) is logged: info only.
 import { toLocal } from '../../../src/realworld.js';
 import { MeshW, CityScenery } from '../../../src/realCity.js';
+import { farRun, farOut } from '../../../src/cityBuild.js';
 import { FACADES, NCELL } from '../../../src/facades.js';
 import { stepping, stepTick } from '../../../src/stepClock.js';
 import { ROADS } from '../../../src/setback.js';
@@ -38,7 +39,7 @@ const combine = (hs) => hashArrays([new TextEncoder().encode(hs.join(','))]);
 // Hooks MeshW.mesh (the arrays as written, before the GPU upload empties them) and lowFinish (each low tile built,
 // by key; its build time). Returns the recorder.
 export function install() {
-  const rec = { meshes: new WeakMap(), list: [], lows: new WeakSet(), low: new Map(), lowMs: 0, lowTiles: 0, lowBad: [] };
+  const rec = { meshes: new WeakMap(), list: [], lows: new WeakSet(), low: new Map(), lowMs: 0, lowTiles: 0, lowBad: [], far: [] };
   const mesh = MeshW.prototype.mesh, step = CityScenery.prototype.buildLowStep, fin = CityScenery.prototype.lowFinish;
   MeshW.prototype.mesh = function (mat) { const m = mesh.call(this, mat); rec.meshes.set(m, geoArrays(m.geometry)); rec.list.push(new WeakRef(m)); return m; };
   // (each tile hashed as it's finished, whether built on the page (buildLowStep) or by the city worker (lowArrive): both
@@ -51,7 +52,13 @@ export function install() {
     for (const m of ms) { rec.lows.add(m); rec.meshes.delete(m); } rec.lowTiles++;
     const was = rec.low.get(key); if (was && was !== h) rec.lowBad.push(key); else rec.low.set(key, h);
   };
-  rec.uninstall = () => { MeshW.prototype.mesh = mesh; CityScenery.prototype.buildLowStep = step; CityScenery.prototype.lowFinish = fin; };
+  // (each far job as it's finished, with what it needs to be made again and its hash: farOrder)
+  const ff = CityScenery.prototype.farFinish;
+  CityScenery.prototype.farFinish = function (j) {
+    const gf = j.g.far, keep = { pk: gf.pk, I: gf.I, ci: j.ci, recs: j.recs, off: j.off, size: j.size, cx: gf.M.cx, cz: gf.M.cz, base: j.g.nearN }, h0 = this.farStats.hash;
+    const r = ff.call(this, j); if (this.farQ?.[0] !== j) { keep.h = (this.farStats.hash - h0) >>> 0; rec.far.push(keep); } return r; // (not one sent back to be made again)
+  };
+  rec.uninstall = () => { MeshW.prototype.mesh = mesh; CityScenery.prototype.buildLowStep = step; CityScenery.prototype.lowFinish = fin; CityScenery.prototype.farFinish = ff; };
   return rec;
 }
 // (a group's near buildings: the first nearN vertices of its writer's arrays, the far copies' own vertices after them
@@ -66,10 +73,22 @@ export function tallHash(city, rec) { // (each 2 km group's arrays as its writer
   return { n: hs.length, hash: combine(hs) };
 }
 // every other mesh MeshW wrote so far (the landmarks: realLandmarks.js), in the order written
-// the far copies (realCity.js farBuilding, made after load: farStep), all made now: info (the same every run)
+// the far copies (realCity.js farBuilding, made after load: farStep), all made now: the same every run (each job in its
+// own slot of its group's room: farOrder checks it)
 export function farHash(city) {
   const t0 = performance.now(); city.farFlush?.(); const F = city.farStats;
   return F ? { hash: (F.hash >>> 0).toString(16).padStart(8, '0'), tris: F.tris, groupTris: F.groupTris, groupNear: F.groupNear, verts: F.verts, room: F.room, over: F.over, kept: F.kept, keptI: F.keptI, ms: performance.now() - t0 } : null;
+}
+// every far job finished (rec.far), made again on the page in the opposite order: each the same (its own slot of its
+// group's room: realCity.js farSlots, #403; with the room first come, first served, what a job made depended on which
+// jobs of its group ran before it)
+export function farOrder(rec) {
+  let same = 0; const bad = [];
+  for (let k = rec.far.length - 1; k >= 0; k--) {
+    const f = rec.far[k], p = { ci: f.ci, recs: f.recs, cx: f.cx, cz: f.cz, k: 0 }; farRun(f.pk, f.I, 0, f.size, p, () => true);
+    const h = farOut(p, f.I, f.base + f.off).h >>> 0; if (h === f.h) same++; else bad.push(`${f.ci < 0 ? 'group' : 'cell ' + f.ci} (${f.recs.length} bld)`);
+  }
+  return { n: rec.far.length, same, bad };
 }
 export function otherHash(city, rec) {
   const tall = new Set([...(city.tallGroups || []), ...city.tallMeshes].map((g) => g.m)), hs = [];
@@ -143,7 +162,9 @@ export async function run(T) {
       rec.low.clear(); rec.lowBad.length = 0; rec.lowTiles = 0; rec.lowMs = 0; const L0 = C.lines ? { ...C.lines.stats } : null;
       await fly(F.world, S.rig.cam, T.THREE);
       const h = lowHash(rec); T.check('every tile built twice hashed the same', !h.bad.length, h.bad.join(' '));
-      const f = farHash(C); if (f) T.log(`BLDHASH far ${f.hash} (info: cells ${Math.round(f.tris)} triangles, groups ${Math.round(f.groupTris)} (near ${Math.round(f.groupNear)}), ${f.verts} own vertices in ${f.room} of room, ${f.over} buildings copied as they are for want of room; kept ${(f.kept / 1e6).toFixed(1)} MB + index ${(f.keptI / 1e6).toFixed(1)} MB till made; the rest made in ${f.ms.toFixed(0)} ms)`);
+      const f = farHash(C), fo = farOrder(rec);
+      T.check('far copies made in the opposite order: the same, job for job', fo.n > 0 && !fo.bad.length, `${fo.same} of ${fo.n} jobs${fo.bad.length ? '; differ: ' + fo.bad.slice(0, 4).join(', ') : ''}`);
+      if (f) T.log(`BLDHASH far ${f.hash} (info: cells ${Math.round(f.tris)} triangles, groups ${Math.round(f.groupTris)} (near ${Math.round(f.groupNear)}), ${f.verts} own vertices in ${f.room} of room, ${f.over} buildings copied as they are for want of room; kept ${(f.kept / 1e6).toFixed(1)} MB + index ${(f.keptI / 1e6).toFixed(1)} MB till made; the rest made in ${f.ms.toFixed(0)} ms)`);
       T.log(`BLDHASH low ${h.hash} (${h.n} tiles, ${h.built} builds) lowMs ${rec.lowMs.toFixed(0)} ms (flight only)${L0 ? `; building lines ${C.lines.stats.tiles - L0.tiles} tiles, ${(C.lines.stats.ms - L0.ms).toFixed(0)} ms` : ''}`);
     }, { allowStalls: true });
     await T.step('nyc: hash the collision boxes', async () => {

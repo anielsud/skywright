@@ -8,7 +8,7 @@
 // job's own vertices, triangles, sectors, runs and levels (farCheck).
 // Real time (the worker's replies): a second or two.
 import { hashArrays } from './bld-hash.js';
-import { CityScenery } from '../../../src/realCity.js';
+import { CityScenery, farSlots } from '../../../src/realCity.js';
 import { farRun, farOut, farDone, FAR_NP, LEVELS } from '../../../src/cityBuild.js';
 import { facadeTable } from '../../../src/facades.js';
 
@@ -87,13 +87,14 @@ export async function farCheck(T, n = 8) {
   per.forEach((recs, ci) => { if (recs.length && f.cells[ci]) jobs.push({ ci, recs }); });
   const grp = []; for (let r = 0; r < pk.n && pk.prm[r * FAR_NP] >= LEVELS[LEVELS.length - 2]; r++) grp.push(r);
   const js = jobs.slice(0, n - 1); if (grp.length) js.push({ ci: -1, recs: grp });
+  farSlots({ pk, room: f.room }, js); // (each job's own slot of the room, as farPlan gives them: #403)
   const w = new Worker(new URL('../../../src/cityWorker.js', import.meta.url), { type: 'module' });
-  const r = await new Promise((res) => { w.onmessage = (e) => res(e.data); w.postMessage({ type: 'far', id: 1, fac: facadeTable(), groups: [{ gid: 1, data: { prm: pk.prm, rings: pk.rings, pts: pk.pts, str: pk.str, edges: pk.edges, n: pk.n, I: f.I }, used: 0, room: f.room, base: f.base, drop: true }], jobs: js.map((j) => ({ gid: 1, ...j, cx: f.cx, cz: f.cz })) }); });
+  const r = await new Promise((res) => { w.onmessage = (e) => res(e.data); w.postMessage({ type: 'far', id: 1, fac: facadeTable(), groups: [{ gid: 1, data: { prm: pk.prm, rings: pk.rings, pts: pk.pts, str: pk.str, edges: pk.edges, n: pk.n, I: f.I }, base: f.base, drop: true }], jobs: js.map((j) => ({ gid: 1, ...j, cx: f.cx, cz: f.cz })) }); });
   w.terminate();
   if (r.err) { T.check('the far worker ran', false, r.err); return; }
   const out = []; let used = 0, bad = 0, over = 0;
   for (let k = 0; k < js.length; k++) {
-    const p = { ...js[k], cx: f.cx, cz: f.cz, k: 0 }, ov = farRun(pk, f.I, used, f.room, p, () => true), o = farOut(p, f.I, f.base + used);
+    const p = { ...js[k], cx: f.cx, cz: f.cz, k: 0 }, ov = farRun(pk, f.I, 0, js[k].size, p, () => true), o = farOut(p, f.I, f.base + js[k].off);
     Object.assign(o, { F: p.F, runs: p.runs, over: ov });
     const a = farHash(o), b = r.outs[k] ? farHash(r.outs[k]) : 'none';
     if (a !== b) bad++;

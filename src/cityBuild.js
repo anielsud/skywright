@@ -676,7 +676,11 @@ export class CityBuilder {
     const A = Math.abs(area2(P)) - holes.reduce((s, h) => s + Math.abs(area2(h)), 0);
     if (A < 6) return;
     const part = R.flags & 1, hseed = hash(Math.round(p0[0] * 4), Math.round(p0[1] * 4)), h2 = hash(R.o, 7), h3 = hash(R.o, 13);
-    if (this.layoutOn()) { // (a baked layout chunk, #294: the ground under it the layout's, not the bake's)
+    // (a baked layout chunk, #294: the ground under it the layout's, not the bake's. A tall building with a baked setbacks
+    // tape stands on the tape's ground (g: the layout's surface at its corners, as the setbacks bake built it), whatever
+    // chunks are in when it's built: the same every time, #403; read live, a group built before its chunks came stood
+    // on another ground than one built after)
+    if (this.layoutOn() && !(this.tp && !this.tp.rec)) {
       let a = Infinity, b = -Infinity; for (const p of P) { const y = this.layoutY(p[0], p[1]); if (!(y === y)) { a = Infinity; break; } a = Math.min(a, y); b = Math.max(b, y); }
       if (a < Infinity) { R.g0 = a; R.g1 = b; } }
     const gm = (R.g0 + R.g1) / 2;
