@@ -550,10 +550,22 @@ function applyUpdateWhenIdle() {
   if (state !== 'hangar') { updatePending = true; return; } // flights reload when they end
   const busy = $('#modal-root').style.display === 'block' || performance.now() - lastInput < 4000 || hangar.placing || net.active; // don't drop a multiplayer room either
   if (busy) { setTimeout(applyUpdateWhenIdle, 2000); return; }
+  if (isoOnly) { setTimeout(() => location.reload(), 300); return; } // (only for cross-origin isolation: the same version, the caches kept)
   ui.hint('Updating to the latest version…'); setTimeout(reloadFresh, 800);
+}
+// Not cross-origin isolated, but the service worker now in control would make it so (an update's new sw.js took over
+// after this page had loaded, as on the tablet the first time: the update's reload came before it did): reloaded at
+// the same moments as an update, keeping the caches (index.html; #404)
+let isoOnly = false, isoAsked = false;
+async function isoCheck() {
+  if (globalThis.crossOriginIsolated || isoAsked || !navigator.serviceWorker?.controller) return;
+  const r = await fetch('sw.js?iso', { cache: 'no-store' }).catch(() => null); // (answered by the service worker: its headers say whether it isolates)
+  if (!r?.headers.get('cross-origin-embedder-policy') || globalThis.crossOriginIsolated || isoAsked) return;
+  isoAsked = true; if (!updatePending) isoOnly = true; applyUpdateWhenIdle();
 }
 let checking = false;
 async function autoCheckUpdate() {
+  isoCheck();
   if (checking || COMMIT === 'dev' || document.hidden || !navigator.onLine) return;
   checking = true;
   try {
@@ -563,7 +575,7 @@ async function autoCheckUpdate() {
     const tried = JSON.parse(sessionStorage.getItem('skywright.updTried') || 'null');
     if (tried && tried.live === live && Date.now() - tried.t < 60000) return;
     sessionStorage.setItem('skywright.updTried', JSON.stringify({ live, t: Date.now() }));
-    applyUpdateWhenIdle();
+    isoOnly = false; applyUpdateWhenIdle();
   } catch { /* offline or server hiccup: next poll */ } finally { checking = false; }
 }
 // Settings button: same check, with feedback, and it reloads even on a dev build.
@@ -1007,7 +1019,7 @@ function endFlight(restarting = false) {
   if (!F) return;
   trackFlightEnd(F, restarting ? 'restart' : 'hangar');
   net.detach(); if (!restarting) net.leave();
-  if (updatePending) { reloadFresh(); return; }
+  if (updatePending) { if (isoOnly) location.reload(); else reloadFresh(); return; } // (isoOnly: for cross-origin isolation, the caches kept: isoCheck)
   gvis.grey = gvis.red = 0; gvis.draw(false);
   fresh.length = 0;
   const f = F; F = null; CABIN.uCabinSunBake.value = 0; CABIN.uCabinNight.value = 0; // (the hangar's lamps cast their own shadows; the decks' night lamps off)
