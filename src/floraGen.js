@@ -29,21 +29,6 @@ export function cellGrid(W, Fl, x0, z0, gn = GN) {
     }
     return { h, F, C, st, gn };
 }
-// the hedgerow / tree-line trees around a farm field
-export function hedgerow(W, Fl, f, x0, z0, out, r) {
-    if (f.pivot || W.loc.desert) return;
-    const gr = Fl.kinds.broadleaf; if (!gr) return;
-    const ca = Math.cos(f.ang), sa = Math.sin(f.ang), n = W.noise;
-    for (const [sxx, szz, ax] of [[f.sx + 3, f.sz, 1], [f.sz + 3, f.sx, 0]]) for (const sg of [-1, 1]) {
-      for (let t = -szz; t <= szz; t += 7 + r() * 4) {
-        const u = ax ? sg * sxx : t, v = ax ? t : sg * sxx, x = f.x + u * ca - v * sa, z = f.z + u * sa + v * ca;
-        if (x < x0 || x >= x0 + CELL || z < z0 || z >= z0 + CELL) continue;
-        if (n.n2(x / 60, z / 60 + 5) < -0.15 || W.nearRoad(x, z, 8) || (W.layout?.on && W.layout.pavedAt(x, z))) continue; // gaps in the hedge
-        const h = W.sampleGrid(x, z);
-        out.push(x, h - 0.2, z, 0.55 + r() * 0.5, gr.vars[Math.floor(r() * gr.vars.length)].idx, r() * 6.283);
-      }
-    }
-}
 // Evaluate the cell's deterministic candidate sequence. The first T.base candidates form the sparse far layer;
   // a dense cell evaluates all T.cand, so its trees are a superset of its far trees (same positions).
 // cell: { ci, cj, key, d }; returns { data, n, nBase, y0, y1 }
@@ -52,16 +37,12 @@ export function genCellData(W, Fl, cell, dense) {
     const r = mulberry32(hash2(cell.ci, cell.cj, W.loc.seed)), nC = dense ? T.cand : T.base;
     const out = [];
     const pad = 400, towns = W.net.towns.filter((t) => Math.abs(t.c.x - x0 - CELL / 2) < CELL / 2 + 360 * t.size + pad && Math.abs(t.c.z - z0 - CELL / 2) < CELL / 2 + 360 * t.size + pad);
-    const fields = W.net.fields.filter((f) => Math.abs(f.x - x0 - CELL / 2) < CELL / 2 + f.sx + f.sz + 10 && Math.abs(f.z - z0 - CELL / 2) < CELL / 2 + f.sx + f.sz + 10);
     const roadNear = W.nearRoad(x0 + CELL / 2, z0 + CELL / 2, CELL * 0.72 + 14);
     const KP = Fl.keep, airport = KP.some(([a0, a1, b0, b1]) => x0 + CELL > a0 - 10 && x0 < a1 + 10 && z0 + CELL > b0 - 10 && z0 < b1 + 10); /* (the airport's fence and its lights' rows, airportGround.js: trees right up to it, #358) */
-    const inField = (x, z, m) => fields.some((f) => { const dx = x - f.x, dz = z - f.z; if (f.pivot) return dx * dx + dz * dz < (f.sx + m) ** 2; const ca = Math.cos(f.ang), sa = Math.sin(f.ang); return Math.abs(dx * ca + dz * sa) < f.sx + m && Math.abs(-dx * sa + dz * ca) < f.sz + m; });
-    // fixed trees first (they belong to the far layer too): injected ones, hedgerows
+    // fixed trees first (they belong to the far layer too): the injected ones
     const ex = Fl.extra.get(cell.key);
     const L = W.layout?.on ? W.layout : null; // (a baked layout chunk: nothing on its paving)
     if (ex) for (let k = 0; k < ex.length; k += 4) if (!L || !L.pavedAt(ex[k], ex[k + 1])) out.push(ex[k], W.sampleGrid(ex[k], ex[k + 1]) - 0.2, ex[k + 1], ex[k + 2], ex[k + 3], (ex[k] * 1.7 + ex[k + 1]) % 6.283);
-    const rh = mulberry32(hash2(cell.ci, cell.cj, 4321));
-    for (const f of fields) hedgerow(W, Fl, f, x0, z0, out, rh);
     const G = Fl.groups, dens = new Float32Array(G.length), grid = cellGrid(W, Fl, x0, z0, dense || cell.d < FINE_R ? GN : GN_FAR), gn = grid.gn, M = gn + 1;
     const e = { h: 0, s: 0, F: 0, C: 0, E: 0, wl: 0, open: 0, riv: 0 };
     const CID = Fl.cid; if (CID) while (CID.length < out.length / STRIDE) CID.push(-1); // (the fixed trees: no candidate's)
@@ -77,7 +58,6 @@ export function genCellData(W, Fl, cell, dense) {
       // (the cheap rejections first: each is pure, as the density one is, so the order changes no tree)
       if (airport && inParts(KP, x, z, 5)) continue;
       if (towns.length && towns.some((t) => (t.c.x - x) ** 2 + (t.c.z - z) ** 2 < (360 * t.size) ** 2)) continue;
-      if (fields.length && inField(x, z, 2)) continue;
       e.h = fl ? fl.h(hg) : hg; e.wl = hg - wl + (fl?.wl || 0); // real places: altitudes mapped onto the borrowed biome's
       const dhx = ((gh[k00 + 1] - gh[k00]) * (1 - tz) + (gh[k00 + M + 1] - gh[k00 + M]) * tz) / grid.st, dhz = ((gh[k00 + M] - gh[k00]) * (1 - tx) + (gh[k00 + M + 1] - gh[k00 + 1]) * tx) / grid.st;
       e.s = 1 - 1 / Math.sqrt(1 + dhx * dhx + dhz * dhz);

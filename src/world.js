@@ -7,7 +7,7 @@ import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
 import { FOG, FOG_GLSL, TUBES, terrainMaterial, waterMaterial, swayMaterial } from './shaders.js';
 import { Atmosphere, skyMaterial, cloudNoiseTexture } from './sky.js';
 import { CloudField, deckMaterial } from './clouds.js';
-import { flattenGrid, flattenHi, makePainter, buildRoadMeshes, gradeReal, roadSurface, cityGround, plazaIndex } from './roads.js';
+import { flattenGrid, flattenHi, buildRoadMeshes, gradeReal, roadSurface, cityGround, plazaIndex } from './roads.js';
 import { ROAD_U } from './roadSurface.js';
 import { Flora } from './flora.js';
 import { Builder, buildingMaterial, C, lightsDark } from './buildings.js';
@@ -21,7 +21,6 @@ import { REAL_LOCATIONS, realData } from './realworld.js';
 import { SpaceView } from './space.js';
 import { RealScenery } from './realBuildings.js';
 import { Destruction } from './destruction.js';
-import { Landcover } from './landcover.js';
 import { SLAB } from './roadgrade.js';
 import { LaunchPad } from './launchpad.js';
 import { buildAirfieldKit, CONNECTORS, TAXI, ALS, airportGate } from './airportKit.js';
@@ -105,7 +104,6 @@ export class World {
     const base = (x, z) => this.loc.height(this.noise, x, z);
     this.height = base;
     this.bake = null; // (the offline landscape-evolution bake was the generated valley's)
-    this.cover = new Landcover(this);
     this.rnd = mulberry32(this.loc.seed * 7);
     this.time = opts.time ?? 10; this.weatherId = opts.weather || 'clear';
     this.waterLevel = this.loc.water;
@@ -229,19 +227,8 @@ export class World {
   // [water, drain, depo, wet] at (x,z), each 0..1 (zeros where there is no bake): rivers/lakes, drainage (log area),
   // scree/alluvium, wetness. Vegetation and props can use it to keep out of rivers.
   landAt(x, z, out = [0, 0, 0, 0]) { out[0] = out[1] = out[2] = out[3] = 0; return out; } // (no baked hydrology at the real places: their rivers are mapped)
-  // Forest density 0..1 at (x,z): what the vegetation plants (Flora's F) and the canopy colour in the baked albedo.
-  // Cached on a 10 m lattice (vegetation asks for it at every candidate tree).
-  forestAt(x, z) {
-    if (this.real) return smoothstep(-0.02, 0.18, this.noise.fbm(x / 260 + 7, z / 260, 3)); // real places: Flora's mapped-forest mask comes first; noise outside the data, as before
-    const ix = Math.round(x / 10), iz = Math.round(z / 10), key = ix * 131072 + iz;
-    let c = this.forestCache || (this.forestCache = new Map()), v = c.get(key);
-    if (v !== undefined) return v;
-    if (c.size > 300000) c.clear();
-    const cx = ix * 10, cz = iz * 10, e = 6, h = this.sampleGrid(cx, cz), hx = this.sampleGrid(cx + e, cz), hz = this.sampleGrid(cx, cz + e);
-    const l = Math.hypot(h - hx, e, h - hz), slope = 1 - e / l;
-    v = this.cover.forest(cx, cz, h, slope, undefined, undefined, (h - hz) / l);
-    c.set(key, v); return v;
-  }
+  // Forest density 0..1 at (x,z) where the mapped forests (Flora's mask, realworld.js forest) have no data: noise
+  forestAt(x, z) { return smoothstep(-0.02, 0.18, this.noise.fbm(x / 260 + 7, z / 260, 3)); }
   // No ground within a few decimetres of the water level, in every height grid the ground is drawn from and physics
   // uses (core bake, coarse core mesh, streamed tiles): under water it is at least SHORE_UNDER below, dry land at least
   // SHORE_OVER above. Otherwise gentle beaches, and the edges of the Jungfrau lakes after resampling their 20 m grid,
@@ -382,7 +369,6 @@ export class World {
     const Hh = this.Hh0; this.Hh0 = null;
     flattenHi(this, this.net, Hh, R);
     for (let k = 0; k < Hh.length; k++) Hh[k] = this.shoreSnap(Hh[k]);
-    const paint = this.real ? null : makePainter(this, this.net); // (a real place: the photo is its ground's colour over the whole core, shaders.js satColor; the bake's colour isn't seen there, #371)
     this.Hh = Hh; this.hR = R; this.hStep = st;
     Object.assign(this.ground, { Hh, hR: R, hStep: st });
     this.cityD = cityGround(this, this.net, Hh, R, this.stuntPlan ? (x, z) => padsHeight(this.stuntPlan.pads, x, z, 1e4) !== 1e4 : null); // a city's open ground at its pavements' level (cityAt)
@@ -402,7 +388,7 @@ export class World {
       Hp[j * PW + i] = gi >= 0 && gj >= 0 && gi <= R && gj <= R ? Hh[gj * W + gi] : this.shoreSnap(this.rawHeight(-half + gi * st, -half + gj * st));
     }
     const maps = { alb: new Uint8Array(W * W * 4), nor: new Uint8Array(W * W * 4) };
-    const bake = this.bakeMaps(Hp, R, pad, -half, -half, st, paint, maps, !this.real); while (!bake.next().done);
+    const bake = this.bakeMaps(Hp, R, pad, -half, -half, st, maps, false); while (!bake.next().done);
     this.albedoTex = this.dataTex(maps.alb, W, true);
     this.normalTex = this.dataTex(maps.nor, W);
     const SR = Math.floor(this.q.bake / 2) + 1; // terrain self-shadow map: re-traced when the sun moves, so it keeps the tier's base size
@@ -428,7 +414,7 @@ export class World {
   // heights with pad extra texels on every side. Shared by the core bake and the streamed outer tiles, so both look the
   // same. AO radii are fixed in metres (the core's 2 and 10 texels), so coarser tiles shade like the core. Generator:
   // yields every few rows so tiles can be built a few ms per frame.
-  *bakeMaps(Hp, R, pad, x0, z0, st, paint, out, colour = true) { // (colour: false, only the normals and AO: a real place's core, its photo over it)
+  *bakeMaps(Hp, R, pad, x0, z0, st, out, colour = true) { // (colour: false, only the normals and AO: a real place's core, its photo over it)
     const W = R + 1, PW = W + 2 * pad, cs = this.size / this.coreK / this.q.bake;
     const blur = (src, r) => { // separable box blur
       const a = new Float32Array(PW * PW), b = new Float32Array(PW * PW), M = PW - 1;
@@ -446,8 +432,7 @@ export class World {
         nor[k * 4] = (n.x * 0.5 + 0.5) * 255; nor[k * 4 + 1] = (n.y * 0.5 + 0.5) * 255; nor[k * 4 + 2] = (n.z * 0.5 + 0.5) * 255;
         const slope = 1 - n.y;
         if (colour) this.baseColor(x, z, h, slope, c, n); else c.setRGB(0, 0, 0);
-        nor[k * 4 + 3] = colour ? this.cover.lastFarm * 255 : 0; // farmland: the shader draws the field parcels there
-        if (paint && h > this.waterLevel + 0.5 && slope < 0.25) paint(x, z, c);
+        nor[k * 4 + 3] = 0; // (farmland, where the shader drew field parcels: none at the real places)
         // ambient occlusion from local concavity
         const ao = clamp(1 - Math.max(0, b1[p] - h) * 0.04 - Math.max(0, b2[p] - h) * 0.006, 0.35, 1);
         alb[k * 4] = Math.min(255, c.r * 255); alb[k * 4 + 1] = Math.min(255, c.g * 255); alb[k * 4 + 2] = Math.min(255, c.b * 255); alb[k * 4 + 3] = ao * 255;
@@ -516,15 +501,7 @@ export class World {
     infieldPaint(this, x, z, c); // (the airport's levelled infield: airportGround.js)
     return r;
   }
-  groundColor(x, z, h, slope, c, nrm) {
-    if (this.real) { this.cover.lastFarm = 0; return this.real.color(x, z, c); }
-    if (!this.pal) {
-      const L = this.loc.colors;
-      this.pal = { grass: L.grass.map((v) => new THREE.Color(v)), rock: new THREE.Color(L.rock), snow: new THREE.Color(L.snow), sand: new THREE.Color(L.sand), dirt: new THREE.Color(L.dirt),
-        seabed: new THREE.Color(this.loc.id === 'islands' ? 0xd8c79a : 0x4a4636), forest: new THREE.Color(this.loc.trees === 'pine' ? 0x2a4220 : 0x355a26), tmp: new THREE.Color() };
-    }
-    return this.cover.color(x, z, h, slope, c, nrm);
-  }
+  groundColor(x, z, h, slope, c) { return this.real.color(x, z, c); } // (the satellite imagery: every place is a real one)
   // Ground height. Once the high-res bake exists (Hh: ~21-57 m, roads/towns flattened) it is the truth: the near-camera
   // detail patch is built from exactly these triangles, so physics and placed objects match what's drawn up close.
   // Before the bake (network planning) and outside the core it falls back to the coarse mesh / streamed tiles.

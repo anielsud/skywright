@@ -127,39 +127,6 @@ export const skirtWidth = (st) => Math.min(60, st * 0.75 + 10);
 // The road surface index World.sampleGrid / groundAt read (built once the fine heights are carved)
 export function roadSurface(w, net) { return new RoadSurface(w, allRoads(net).filter((rd) => !inLayout(w, rd) || rd.bridge?.some(Boolean) || rd.tube?.some(Boolean)), skirtWidth(w.hStep), w.detailGrid()[1] * 1.45, net.junctions); } // (not a road the baked layout draws and drives, on the ground: decks and tubes are today's everywhere, #371)
 
-// Paint fields / road verges into the baked albedo at texel (x,z). Returns a colour or null.
-export function makePainter(w, net) {
-  const cell = 300, grid = new Map();
-  const add = (key, item) => { if (!grid.has(key)) grid.set(key, []); grid.get(key).push(item); };
-  for (const f of net.fields) {
-    const R = Math.max(f.sx, f.sz) * 1.5;
-    for (let gx = Math.floor((f.x - R) / cell); gx <= Math.floor((f.x + R) / cell); gx++) for (let gz = Math.floor((f.z - R) / cell); gz <= Math.floor((f.z + R) / cell); gz++) add(gx + ',' + gz, { f });
-  }
-  for (const rd of [...net.roads, ...(net.rail ? [net.rail] : [])]) rd.pts.forEach((p, i) => { if (i % 2 === 0 && !rd.bridge?.[i] && !rd.tube?.[i]) add(Math.floor(p.x / cell) + ',' + Math.floor(p.z / cell), { p, w: rd.width, rail: rd === net.rail }); });
-  const tmp = new THREE.Color();
-  return (x, z, c) => {
-    const items = grid.get(Math.floor(x / cell) + ',' + Math.floor(z / cell)); if (!items) return;
-    for (const it of items) {
-      if (it.f) {
-        const f = it.f, dx = x - f.x, dz = z - f.z;
-        if (f.pivot) {
-          const d = Math.hypot(dx, dz); if (d > f.sx) continue;
-          const ring = Math.sin(d / f.stripe * 2) * 0.5 + 0.5;
-          tmp.copy(f.c1).lerp(f.c2, ring * 0.6); c.lerp(tmp, 0.9 * smoothstep(f.sx, f.sx - 6, d));
-        } else {
-          const ca = Math.cos(f.ang), sa = Math.sin(f.ang), u = dx * ca + dz * sa, v = -dx * sa + dz * ca;
-          if (Math.abs(u) > f.sx || Math.abs(v) > f.sz) continue;
-          const rows = Math.sin(u / f.stripe * Math.PI) * 0.5 + 0.5;
-          tmp.copy(f.c1).lerp(f.c2, rows); c.lerp(tmp, 0.88);
-          if (Math.abs(u) > f.sx - 3 || Math.abs(v) > f.sz - 3) c.multiplyScalar(0.8); // hedgerow edge
-        }
-      } else {
-        const d = Math.hypot(x - it.p.x, z - it.p.z), half = it.w * 0.5;
-        if (d < half + 4) c.lerp(tmp.set(it.rail ? 0x5a5048 : 0x6e6a60), (1 - smoothstep(half, half + 4, d)) * 0.8);
-      }
-    }
-  };
-}
 
 // ---------------- meshes ----------------
 function roadTexture(kind) {

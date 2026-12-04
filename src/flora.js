@@ -604,8 +604,7 @@ export class Flora {
   // 0..1 how much forest grows at x,z: an injected mask (real land use), the terrain's own forest map, or noise
   forestAt(x, z) {
     if (this.mask) { const v = this.mask(x, z); if (v != null) return v; }
-    if (this.w.forestAt) return this.w.forestAt(x, z);
-    return smoothstep(-0.02, 0.18, this.w.noise.fbm(x / 260 + 7, z / 260, 3));
+    return this.w.forestAt(x, z);
   }
   setForestMask(fn, bare = null) { this.mask = fn || null; this.bare = bare; this.reset(); } // bare(x, z): nothing grows there (a city's pavements)
   // extra trees from outside (e.g. OpenStreamMap): [{ x, z, kind?, scale? }]
@@ -655,7 +654,7 @@ export class Flora {
     const W = this.w;
     if (this.fwL !== undefined) return this.fwL;
     this.fwL = null;
-    if (!FW_ON || typeof Worker === 'undefined' || !W.real || W.net.fields.length || !W.roadHash || !isShared(W.ground?.Hh) || !canShare()) return null;
+    if (!FW_ON || typeof Worker === 'undefined' || !W.real || !W.roadHash || !isShared(W.ground?.Hh) || !canShare()) return null;
     try {
       this.fwL = new Lanes('flora', false, floraWorker, (d, L) => this.fwReply(d, L)); this.fwId = 0; this.fwBusy = new Map(); this.fwDone = [];
       // (World.roadHash's arrays and the mapped forests' raster into shared memory, once: posted to each lane, nothing copied)

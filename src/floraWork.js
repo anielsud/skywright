@@ -12,7 +12,7 @@
 // plaza, a stunt site, a marina's foot) and real rivers (realworld.js waterAt). Each is a pure rejection after every
 // random draw of its candidate, so the page dropping a candidate's instances afterwards gives exactly the page's cell:
 // each instance comes back with its candidate's number (cid, -1: a fixed tree, never rejected by them).
-// Only at real places (their towns sent; no fields or hedgerows; World.forestAt the noise; no baked hydrology: landAt all zeros).
+// At the real places (every place: their towns sent; World.forestAt the noise; no baked hydrology: landAt all zeros).
 //  'init'  { seed, wl (the water level), biome: { id, snowline }, vars (each group's variants' ids), T: { base, cand },
 //          fl: null or { h (loc.flora.h's source: the same function, so the same bits), wl }, keep (airportGround.js
 //          KEEP_PARTS), towns ([{ c: { x, z }, size }]: World.net's), roads (World.roadHash), cover (null or realworld.js cover: { x0, z0, size, n, d }) }
