@@ -252,8 +252,9 @@ export class Layout {
   /* a block's coarse surfaces, in one mesh: a group (a draw) per material for all of them, not per chunk (made again when one
      comes, goes or turns fine: update) */
   blockMesh(B) {
-    if (B.mesh) { this.group.remove(B.mesh); B.mesh.geometry.dispose(); B.mesh = null; }
+    for (const k of ['mesh', 'water']) if (B[k]) { this.group.remove(B[k]); B[k].geometry.dispose(); B[k] = null; }
     const ss = [...B.cs].map((c) => c.d.coarse.surf); if (!ss.length) { this.blocks.delete(B.k); return; }
+    this.blockWater(B);
     let nv = 0, ni = 0; for (const s of ss) { nv += s.ang.length; for (let q = 0; q < s.groups.length; q += 3) ni += s.groups[q + 1]; }
     const P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), A = new Float32Array(nv), I = new Uint32Array(ni), g = new THREE.BufferGeometry(); let o = 0, oi = 0;
     const base = []; for (const s of ss) { base.push(o); P.set(s.pos, o * 3); N.set(s.nrm, o * 3); A.set(s.ang, o); o += s.ang.length; }
@@ -262,6 +263,14 @@ export class Layout {
       if (oi > st) g.addGroup(st, oi - st, mi); }
     g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute('aAng', new THREE.BufferAttribute(A, 1)); g.setIndex(new THREE.BufferAttribute(I, 1)); g.computeBoundingSphere();
     const me = new THREE.Mesh(g, this.matList); me.receiveShadow = true; me.name = 'layout block ' + B.k; this.group.add(me); B.mesh = me;
+  }
+  /* a block's coarse water, in one mesh too (one draw, not one per chunk: unindexed, so the chunks' arrays laid end to end) */
+  blockWater(B) {
+    const ws = [...B.cs].map((c) => c.d.coarse.water).filter(Boolean); if (!ws.length || !this.mats.water) return;
+    let n = 0; for (const w of ws) n += w.dep.length;
+    const P = new Float32Array(n * 3), D = new Float32Array(n); let o = 0; for (const w of ws) { P.set(w.pos, o * 3); D.set(w.dep, o); o += w.dep.length; }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('aDepth', new THREE.BufferAttribute(D, 1)); g.computeBoundingSphere();
+    const wm = new THREE.Mesh(g, this.mats.water); wm.name = 'layout water block ' + B.k; this.group.add(wm); B.water = wm;
   }
   show(c, level) {
     const d = c.d?.[level]; if (!d) return;
@@ -280,7 +289,7 @@ export class Layout {
       g.setAttribute('position', new THREE.BufferAttribute(s.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(s.nrm, 3)); g.setAttribute('aAng', new THREE.BufferAttribute(s.ang, 1)); g.setIndex(new THREE.BufferAttribute(s.idx, 1));
       for (let q = 0; q < s.groups.length; q += 3) g.addGroup(s.groups[q], s.groups[q + 1], s.groups[q + 2]);
       g.computeBoundingSphere(); const surf = new THREE.Mesh(g, this.matList); surf.receiveShadow = true; c.mesh.add(surf); }
-    if (d.water && this.mats.water) { const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(d.water.pos, 3)); wg.setAttribute('aDepth', new THREE.BufferAttribute(d.water.dep, 1)); wg.computeBoundingSphere(); const wm = new THREE.Mesh(wg, this.mats.water); wm.name = 'layout water'; c.mesh.add(wm); }
+    if (d.water && this.mats.water && level !== 'coarse') { /* (a coarse chunk's water goes into its block's: blockWater) */ const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(d.water.pos, 3)); wg.setAttribute('aDepth', new THREE.BufferAttribute(d.water.dep, 1)); wg.computeBoundingSphere(); const wm = new THREE.Mesh(wg, this.mats.water); wm.name = 'layout water'; c.mesh.add(wm); }
     for (const [name, mat] of [['tarmac', this.mats.tarmac], ['walk', this.mats.walk], ['track', this.mats.track]]) { const p = d.parts[name]; if (!p) continue;
       const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.BufferAttribute(p.pos, 3)); gg.setAttribute('normal', new THREE.BufferAttribute(p.nrm, 3)); for (const [a, [A, size]] of Object.entries(p.attrs)) gg.setAttribute(a, new THREE.BufferAttribute(A, size));
       gg.computeBoundingSphere(); const me = new THREE.Mesh(gg, mat); me.receiveShadow = true; c.mesh.add(me); }
@@ -511,7 +520,7 @@ export class Layout {
     const type = k === KIND.verge || k === KIND.gravel || k === KIND.ballast ? 'sand' : k >= KIND.tarmac || lot ? 'runway' : n.y < 0.8 ? 'rock' : w.loc.desert && !(w.real && w.real.forest(x, z) > 0.45) ? 'sand' : 'grass'; // (a desert's ground: sand, but pine needles under the rims' forests, as World.groundAt)
     return { h, n: type === 'runway' ? new THREE.Vector3(0, 1, 0) : n, type };
   }
-  dispose() { if (this.pool && this.pool.layout === this.onLay) { this.pool.layout = this.pool.layoutErr = null; } this.workers = []; /* (the pool is the session's: pool.js) */ for (const c of this.chunks.values()) for (const o of [...(c.mesh?.children || []),  ...(c.walls ? [c.walls] : [])]) o.geometry.dispose(); this.skirtAll?.geometry.dispose(); for (const B of this.blocks.values()) B.mesh?.geometry.dispose(); for (const B of this.rblocks.values()) for (const m of B.ms) m.geometry.dispose(); }
+  dispose() { if (this.pool && this.pool.layout === this.onLay) { this.pool.layout = this.pool.layoutErr = null; } this.workers = []; /* (the pool is the session's: pool.js) */ for (const c of this.chunks.values()) for (const o of [...(c.mesh?.children || []),  ...(c.walls ? [c.walls] : [])]) o.geometry.dispose(); this.skirtAll?.geometry.dispose(); for (const B of this.blocks.values()) { B.mesh?.geometry.dispose(); B.water?.geometry.dispose(); } for (const B of this.rblocks.values()) for (const m of B.ms) m.geometry.dispose(); }
 }
 
 // a paved surface: its photo texture over a base colour (world-space, metres), and on the tarmac the markings from the
