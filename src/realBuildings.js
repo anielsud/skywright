@@ -13,7 +13,11 @@ import { roadIndex, setBack, fitBox, footBoxes, inParts, irregular, lazyParts, F
 import { inAirport, KEEP_BUILDING } from './airportGround.js';
 import { pinnedMarina, onMarina } from './marina.js';
 
-const CHUNK = 1000; // m: buildings are merged per 1 km cell (one draw call each), hidden beyond VIEW
+// m: buildings are merged per CHUNK cell (one draw call each), hidden beyond VIEW. 2 km from Medium up: half the draws
+// (Jungfrau High 158 -> 72, Bora Bora 83 -> 38, #434), each chunk's mesh made in one go as it fills (Jungfrau High:
+// worst 2.9 -> 7.3 ms on an M-series Mac). At Low 1 km: there the draws saved were few (Jungfrau 25 -> 17) and the
+// tablet's frame the tightest.
+const CHUNK = { low: 1000 };
 const NOW_R = 3500, NOW_SITE = 800; // m: buildings built at load round the start (where a start may put the vehicle, ~2 km off it, plus 800 m) and round a start site; the rest after (buildBuildings)
 const VIEW = { low: 4500, medium: 8000, high: 14000 };
 // kind codes from the bake: 0 house, 1 apartments, 2 farm / barn / shed, 3 church, 4 industrial / commercial, 5 hotel, 6 public
@@ -43,7 +47,7 @@ export class RealScenery {
     const W = (this.w = world), D = world.real;
     this.group = new THREE.Group(); world.group.add(this.group);
     this.grid = new Map(); this.chunks = new Map(); this.count = 0;
-    this.view = VIEW[W.qName] ?? 8000;
+    this.view = VIEW[W.qName] ?? 8000; this.chunkM = CHUNK[W.qBase] ?? 2000;
     world.flora?.setForestMask?.((x, z) => D.forest(x, z), W.loc.flora?.bare ? (x, z) => D.bare(x, z) : null); // mapped forests (OSM) instead of noise
     const t0 = performance.now();
     // a place's pinned marina site (marina.js, #381), before the towns: they leave its patch clear
@@ -301,7 +305,7 @@ export class RealScenery {
       if (!st) { one(b); continue; }
       const f = b[6]; let x = 0, z = 0; for (let k = 0; k < f.length; k += 2) { x += f[k]; z += f[k + 1]; } x /= f.length / 2 || 1; z /= f.length / 2 || 1;
       const d = Math.min(Math.hypot(x - st[0], z - st[1]) - NOW_R, ...sites.map(([a, c, r]) => Math.hypot(x - a, z - c) - r));
-      if (d <= 0) one(b); else later.push([Math.floor(x / CHUNK) + ',' + Math.floor(z / CHUNK), b, x, z, d]);
+      if (d <= 0) one(b); else later.push([Math.floor(x / this.chunkM) + ',' + Math.floor(z / this.chunkM), b, x, z, d]);
     }
     const cd = new Map(); for (const e of later) cd.set(e[0], Math.min(cd.get(e[0]) ?? Infinity, e[4]));
     later.sort((a, b) => cd.get(a[0]) - cd.get(b[0]) || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)); // (nearest chunk first; a chunk's buildings together)
@@ -331,7 +335,7 @@ export class RealScenery {
         const t1 = performance.now(), from = at, BUDGET = FB.later; // (the frame's share for World.later, frameBudget.js)
         while (at < later.length && performance.now() - t1 < BUDGET) one(later[at++][1]);
         const busy = at < later.length && at > 0 && later[at][0] === later[at - 1][0] ? later[at][0] : null; flush(busy);
-        for (const c of W.layout?.active?.values() || []) { const b = { x0: c.L.x0, z0: c.L.z0, x1: c.L.x0 + c.L.size, z1: c.L.z0 + c.L.size, k: c.k }; if (later.slice(from, at).some(([, , x, z]) => x > b.x0 - CHUNK && x < b.x1 + CHUNK && z > b.z0 - CHUNK && z < b.z1 + CHUNK)) this.relayout(b); }
+        for (const c of W.layout?.active?.values() || []) { const b = { x0: c.L.x0, z0: c.L.z0, x1: c.L.x0 + c.L.size, z1: c.L.z0 + c.L.size, k: c.k }; if (later.slice(from, at).some(([, , x, z]) => x > b.x0 - this.chunkM && x < b.x1 + this.chunkM && z > b.z0 - this.chunkM && z < b.z1 + this.chunkM)) this.relayout(b); }
         if (at < later.length) W.later.unshift(job); // (the next slice next frame)
       };
       (W.later ??= []).push(job);
@@ -388,7 +392,7 @@ export class RealScenery {
     }
   }
   chunk(x, z) {
-    const k = Math.floor(x / CHUNK) + ',' + Math.floor(z / CHUNK);
+    const k = Math.floor(x / this.chunkM) + ',' + Math.floor(z / this.chunkM);
     let c = this.chunks.get(k);
     if (!c) {
       this.chunks.set(k, (c = { B: new Builder(), n: 0, x: 0, z: 0 }));
