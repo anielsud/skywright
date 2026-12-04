@@ -18,8 +18,10 @@ Streaming costs (#388, #407), instead of the steady frame:
                traffic, the whole World.update) and each World.later entry, timed per call; printed ranked by the worst
                single call, with the worst frame. The question it answers: what made the longest freeze.
   --burst T,.. from the moment the flight starts, the main-thread ms each named update (WATCH's tags, or 'later') took
-               until it went quiet (no call over 1 ms for QUIET seconds; --burst-timeout caps it). Streamers queue behind
-               each other, so a fixed window cuts a burst off or pads it with idle frames: measure until done.
+               until it went quiet: under IDLE_MS a second for QUIET seconds (--burst-timeout caps it); the ms and the
+               time reported are up to the last busy second, so the idle tail isn't counted. (Not "no call over 1 ms":
+               an idle streamer's own frame, e.g. the roads' visibility loop at 4x, is ~1.2 ms a call, #428.) Streamers
+               queue behind each other, so a fixed window cuts a burst off or pads it with idle frames: measure until done.
 Both wrap functions from outside (no code in the game). A generator's step is labelled with the update that called it;
 when instrumenting a generator by hand, label each step by the phase it STARTS in: a label read after the step has run
 names the phase it ended in, which misleads (#399). CPU profiles (--profile) read with tools/test/proftree.py.
@@ -61,6 +63,7 @@ SPY = """(() => { const F = __sky.F, W = F?.world; if (!W) return null;
   if (!S.raf) { S.raf = true; const raf = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = (cb) => raf((t) => { const a = now(); try { cb(t); } finally { const d = now() - a; if (S.on && d > S.frameMax) { S.frameMax = d; S.frameAt = (a - S.t0) / 1000; } } }); }
   return true; })()""" % json.dumps(WATCH)
 QUIET = 5
+IDLE_MS = 20  # (an update's main-thread ms a second under which it counts as idle: --burst)
 
 
 async def start_flight(cdp, preset, loc, quality, start, hour):
@@ -96,7 +99,8 @@ async def spikes(cdp, preset, loc, quality, seconds, start, hour, profile=None):
 
 async def burst(cdp, preset, loc, quality, tags, timeout, start, hour):
     await start_flight(cdp, preset, loc, quality, start, hour)
-    t0 = await cdp.js('performance.now()'); done = {}
+    t0 = await cdp.js('performance.now()'); done = {}; busy = {}  # (busy[tag]: its totals and time at its last busy second)
+    prev = {}
     while True:
         await asyncio.sleep(1); await cdp.js(SPY)
         r = await cdp.js('(() => ({ t: __spy.t, now: performance.now() }))()')
@@ -106,8 +110,13 @@ async def burst(cdp, preset, loc, quality, tags, timeout, start, hour):
             return {'ms': sum(e['ms'] for e in es), 'n': sum(e['n'] for e in es), 'max': max([e['max'] for e in es] or [0]), 'last': max([e['last'] for e in es] or [0])}
         for tag in tags:
             e = of(tag)
-            if tag not in done and (el > 2 * QUIET and r['now'] - max(e['last'], t0) > QUIET * 1000):
-                done[tag] = {**e, 'quiet_at_s': round((max(e['last'], t0) - t0) / 1000, 1)}
+            if tag in done:
+                continue
+            if e['ms'] - prev.get(tag, 0) >= IDLE_MS or tag not in busy:
+                busy[tag] = {**e, 'quiet_at_s': round(el, 1)}
+            prev[tag] = e['ms']
+            if el > 2 * QUIET and el - busy[tag]['quiet_at_s'] > QUIET:
+                done[tag] = busy[tag]
         if len(done) == len(tags) or el > timeout:
             break
     for tag in tags:
