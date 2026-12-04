@@ -1,5 +1,6 @@
 // Runtime aircraft: rigid-body flight model built from parts, ground contact, damage & break-up.
 import * as THREE from 'three';
+import { simplifyGeometry } from './meshSimplify.js';
 import { batchAircraft, syncBatch, unbatchAircraft } from './acBatch.js';
 import { prepInterior } from './interiorDraws.js';
 import { PARTS, partInfo } from './parts.js';
@@ -14,6 +15,16 @@ import { buildStations, showStation } from './stations.js';
 import { detectBoat, boatFrame, boatForces, boatRecover, settleBoat, boatVisuals } from './boat.js';
 import { driveMode } from './drive.js';
 import { bakeCabinLight, keepCabinPatch } from './cabinLight.js';
+
+// The plane's own parts simplified to within LEAN_ERR m (meshoptimizer, meshSimplify.js) once they're assembled (spats,
+// fillets, the skin blend) and merged: their detail builds are curves finer than a pixel from the chase camera (a Kestrel
+// 79k -> 63k triangles drawn). Not the cockpits (seen from inside, half a metre off), rotors or a car's parts. Only the
+// index changes: dents (deform) and the cabin light's bake work on the same vertices. #458
+const LEAN_CATS = new Set(['engine', 'gear', 'extra', 'fuselage', 'wing', 'tail']), LEAN_ERR = 0.003;
+function leanPart(obj) {
+  obj.updateMatrixWorld(true); // (assembled and merged: its spats, doors and fittings with it, planeDetail.js)
+  obj.traverse((o) => { if (!o.isMesh || o.isSkinnedMesh || o.userData.crew) return; const g = simplifyGeometry(o.geometry, LEAN_ERR / (o.matrixWorld.getMaxScaleOnAxis() || 1)); if (g !== o.geometry) o.geometry = g; });
+}
 
 // spaceRCS: every plane can turn in space (no RCS part needed). rocketHigh: rockets push up to 1 + rocketHigh times harder
 // in the thin air above ~10 km (a generous shove towards space). Nothing changes lower down.
@@ -249,7 +260,7 @@ export class Aircraft {
       }
       this.parts.push(part);
     });
-    if (!HEADLESS.on) { const objs = []; for (const p of this.parts) objs[p.i] = p.obj; assemble(design, objs, this.root); try { this.cabin = bakeCabinLight(objs, this.root); } catch (e) { console.warn('cabinLight', e); } mergeStatic(objs, this.root); } // fillets, pylons, doors, skin furniture (visual only); light into the cockpits and cabins only through their glass (cabinLight.js: baked on the same meshes as the hangar's copy, so its saved bake applies, no second bake); then one mesh per material per part (the cabin light's values merge with them)
+    if (!HEADLESS.on) { const objs = []; for (const p of this.parts) objs[p.i] = p.obj; assemble(design, objs, this.root); try { this.cabin = bakeCabinLight(objs, this.root); } catch (e) { console.warn('cabinLight', e); } mergeStatic(objs, this.root); for (const p of this.parts) if (LEAN_CATS.has(p.d.cat)) leanPart(p.obj); } // fillets, pylons, doors, skin furniture (visual only); light into the cockpits and cabins only through their glass (cabinLight.js: baked on the same meshes as the hangar's copy, so its saved bake applies, no second bake); then one mesh per material per part (the cabin light's values merge with them)
     this.hasEngine = this.parts.some((p) => p.engine);
     this.hasRetract = this.parts.some((p) => p.gear?.retract);
     this.hasSmoke = this.parts.some((p) => p.smoke);
