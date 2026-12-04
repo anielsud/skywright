@@ -66,6 +66,7 @@ export async function cityWorkerCheck(T, n = 3) {
       out.push(`${key} ${p.length} parts ${Math.round(performance.now() - t0)} ms`);
     }
   } finally { delete city.lowFinish; }
+  if (crossOriginIsolated) T.check('the worker read its ground itself (no heights asked)', !city.cwRounds, city.cwRounds ? `${city.cwRounds} tile(s) asked the page` : '');
   T.check('the worker still there', !!city.cwL, city.cwL ? '' : 'it failed: its tiles are built on the page');
   return out.join('; ');
 }
@@ -133,6 +134,8 @@ export async function tallCheck(T) {
   let r, rounds = 0, nLy = 0, nWp = 0, onLy = 0;
   try {
     w.postMessage(city.cwInit());
+    const shared = !!crossOriginIsolated, G = T.F.world.ground; // (#404: the ground as the game's lanes are sent it, realCity.js cwPrep; then it asks for none)
+    if (shared) w.postMessage({ type: 'ground', data: G.data(), chunks: LY ? [...LY.active.values()].map((c) => LY.physData(c)) : [] });
     const [msg, tr] = city.tallMsg(j, new Set(), []);
     r = await send(msg, tr);
     while (r.ask && rounds++ < 4) {
@@ -166,5 +169,6 @@ export async function tallCheck(T) {
     `boxes ${r.ops.length} ${hashArrays([new TextEncoder().encode(r.ops.map((o) => box([o.b.cx, o.y0, o.b.cz, o.y1 - o.y0, Math.hypot(o.b.hl, o.b.hw), o.b.ux, o.b.uz, o.b.hl, o.b.hw].map((v) => +v.toFixed(6)), o.p)).sort().join('|'))])}`];
   const d = page.findIndex((s, i) => s !== wk[i]);
   T.check(`tall group ${k} (${recs.length} records, ${rounds} round(s)): the worker's == the page's`, d < 0, d >= 0 ? `page ${page[d].slice(0, 300)} / worker ${wk[d].slice(0, 300)}` : '');
+  if (crossOriginIsolated) T.check(`tall group ${k}: the worker read its ground itself (no heights asked)`, rounds === 0, rounds ? `${rounds} round(s) of asking` : '');
   return `${k}: ${recs.length} records, ${P.n} vertices, ${fresh.length} boxes, ${rounds} round(s) of ground (${nLy} layout points, ${onLy} on it; ${nWp} under passages; layout ${city.layoutOn() ? 'on' : 'off'})`;
 }
