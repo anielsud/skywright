@@ -72,7 +72,7 @@ export const WEATHER = {
 // the airport's far stand-in (World.buildAirport, addParked): from AIRPORT_FAR m (at the flight camera's 60°: 0.25 px a
 // metre at 720p) only its faces of AIRPORT_FAR_FACE m² and up, and the parked planes as a prism a part (farLod.js)
 const AIRPORT_FAR = 2500, AIRPORT_FAR_FACE = 8;
-const SHORE_CHUNK = 4000; // m: the shore water mesh is cut into squares this size (World.buildShoreWater)
+const SHORE_CHUNK = 12000; // m: the shore water mesh is cut into squares this size (World.buildShoreWater): big, as the whole core's shores are a few draws' worth of triangles, and each square is a draw
 const CORE_CHUNKS = 8; // the core terrain mesh is cut into this many squares a side (World.coreChunks)
 const QUALITY = {
   low: { res: 180, bake: 384, trees: 6000, shadows: false, shadowSize: 1024, clouds: 0.45, cirrus: false, pixel: 1, post: false },
