@@ -41,6 +41,15 @@ const FAR_BATCH = 2000, FAR_SEND = 4e6; // (the city worker's far jobs: building
 const FURN_D = { low: 1300, medium: 2400, high: 4000, ultra: 4500 }; // roof furniture (its instances, FurnK) drawn within this of a tall group
 // ---------------- the writers, drawn (cityBuild.js writes the arrays) ----------------
 export { readRec, OCC };
+// three's BufferGeometry.computeBoundingSphere for positions P (n points, three a point, not normalised), the same
+// numbers in the same order (the box's middle, the farthest point from it)
+export function sphereOf(P, n) {
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+  for (let i = 0; i < n * 3; i += 3) { const x = P[i], y = P[i + 1], z = P[i + 2]; x0 = Math.min(x0, x); y0 = Math.min(y0, y); z0 = Math.min(z0, z); x1 = Math.max(x1, x); y1 = Math.max(y1, y); z1 = Math.max(z1, z); }
+  const c = n ? new THREE.Vector3((x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5) : new THREE.Vector3();
+  let m = 0; for (let i = 0; i < n * 3; i += 3) { const dx = c.x - P[i], dy = c.y - P[i + 1], dz = c.z - P[i + 2]; m = Math.max(m, dx * dx + dy * dy + dz * dz); }
+  return new THREE.Sphere(c, Math.sqrt(m));
+}
 // a cell's mesh from its writer's arrays: one draw call, positions int16 about (cx, cz) (PQ a metre)
 export class MeshW extends MeshWriter {
   geometry() {
@@ -57,7 +66,7 @@ export class MeshW extends MeshWriter {
     g.setAttribute('dmg', dmgAttr(n, this.dmgW)); // (destruction.js)
     const I = this.idx.subarray(0, this.ni);
     g.setIndex(new THREE.BufferAttribute(n > 65535 ? I.slice() : Uint16Array.from(I), 1));
-    g.computeBoundingSphere();
+    g.boundingSphere = sphereOf(g.attributes.position.array, n); // (computeBoundingSphere's, without a Vector3 per vertex twice: ~3x faster)
     this.pos = this.nor = this.uv = this.col = this.atl = null; this.idx = null;
     this.geo = g; // (destruction.js finds a building's vertices through the writer that wrote them)
     return g;

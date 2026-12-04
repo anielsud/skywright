@@ -795,7 +795,9 @@ class DetailLOD extends THREE.Object3D {
 // ---------- entry point ----------
 // design: { parts }, objs[i]: the built object of design part i (already placed, all under `root`).
 // opts.near: build the small near-only furniture and the LOD switch (flight/hangar), false for merged static planes.
-export function assemble(design, objs, root, { near = true, quick = false } = {}) {
+// (a generator, a stage a step: the airport's parked planes and the moored boats after the start, traffic.js buildStaticGen;
+// assemble runs it to its end)
+export function* assembleGen(design, objs, root, { near = true, quick = false } = {}) {
   root.updateMatrixWorld(true);
   const out = { doors: [], parts: objs, rootW: root.matrixWorld.clone() };
   const parts = design.parts, valid = (i) => i >= 0 && objs[i] && PARTS[parts[i]?.id];
@@ -816,6 +818,7 @@ export function assemble(design, objs, root, { near = true, quick = false } = {}
   let skins = null; const skinOf = () => skins || (skins = objs.flatMap((o, j) => (valid(j) && isBody(parts[j].id) ? solidMeshes(o) : [])));
   try { seated = blendSkins(design, objs, { pods: POD, addTo, quick, rivets: (obj, pts, n) => { const bag = nearBag(obj), m = skinOf().filter((x) => !obj.children.includes(x)), I = quick ? null : (() => { try { return interiorOf(obj); } catch (e) { return null; } })(), inv = obj.matrixWorld.clone().invert(); pts.forEach((p, k) => { const h = snap(m, p, n[k]); if (h && !(I && I.f(h.p.clone().applyMatrix4(inv)) > -0.01)) rivet(bag, h.p, h.n, 0.008); }); } }); } catch (e) { console.warn('skinBlend', e); }
   const tSkin = performance.now() - t0;
+  yield;
   const fw = V(0, 0, -1).transformDirection(root.matrixWorld).normalize(), right = V(1, 0, 0).transformDirection(root.matrixWorld).normalize(), up = V(0, 1, 0).transformDirection(root.matrixWorld).normalize();
   const gearSet = new Set();
   parts.forEach((p, i) => { if (valid(i) && PARTS[p.id].gear) objs[i].traverse((o) => gearSet.add(o)); });
@@ -847,7 +850,9 @@ export function assemble(design, objs, root, { near = true, quick = false } = {}
       if (CANOPY[p.id] && isBody(q.id) && !seated.has(i)) T('seat', () => seat(p, objs[i], q, solidMeshes(objs[j]))); // only the body it sits on (a roll cage above is not a skin)
     } catch (e) { console.warn('planeDetail joint', p.id, q.id, e); }
   });
+  yield;
   for (const list of pylons.values()) try { T('beam', () => engineBeams(list, ctx)); } catch (e) { console.warn('planeDetail beam', e); }
+  yield;
   // landing gear once every skin, fillet, pylon and nacelle is in place: gearRoute.js routes the legs to whatever is
   // really there. Control surfaces (and what rides on them) move, so no strut may meet them.
   root.updateMatrixWorld(true); // (the joints added above have no world matrix yet)
@@ -881,10 +886,13 @@ export function assemble(design, objs, root, { near = true, quick = false } = {}
       if (d.cat === 'car' && objs[i].userData.exhaust && valid(p.parent)) T('collar', () => engineCollar(objs[i], objs[p.parent]));
     } catch (e) { console.warn('planeDetail furniture', p.id, e); }
   });
+  yield;
   // cockpit seats and panels, rotor masts and shafts carried to the surfaces they stand on (fitOut.js)
   try { T('fit', () => fitOut(design, objs, root, { valid, cast, addTo, structure, quick })); } catch (e) { console.warn('fitOut', e); }
+  yield;
   // cars: rigged suspension, axles and drivetrain, mud flaps, feet carried to the surfaces they stand on (carDetail.js)
   try { out.rig = T('car', () => assembleCar(design, objs, root, { valid, isBody, cast, solidMeshes, addTo, structure, near, ids: parts.map((p) => p.id), rootW: root.matrixWorld.clone() })); } catch (e) { console.warn('carDetail', e); }
+  yield;
   for (const [obj, bag] of nearBags) ctx.flush(bag, obj, true);
   // interiors are inviolate: every other part's geometry cut away inside each cockpit's or cabin's interior (interior.js)
   if (!quick) try { root.updateMatrixWorld(true); out.keptOut = T('interior', () => keepOut(objs)).cut; } catch (e) { console.warn('interior', e); } // (not while a slider is dragged: the full rebuild after it does it)
@@ -897,6 +905,7 @@ export function assemble(design, objs, root, { near = true, quick = false } = {}
   root.userData.detail = out;
   return out;
 }
+export function assemble(...a) { const g = assembleGen(...a); for (;;) { const r = g.next(); if (r.done) return r.value; } }
 
 // ---------- draw-call merge (flight / remote planes) ----------
 // Every rigid piece of a part (the part itself, each hinged surface, slat, spoiler, door, fan, gear strut, fork, wheel)
