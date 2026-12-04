@@ -16,15 +16,19 @@ import { V3 } from './math3.js'; // (no three.js in the worker, #401)
 import { roadMesher } from './roadBuild.js';
 import { Ground } from './ground.js';
 
+const PAGE = { page: true };
 export function roadWorker() {
-  const roads = new Map(), Js = new Map();
+  const roads = new Map(), Js = new Map(), boxes = [];
+  let cfg = null;
   let M = null, G = null, job = null, known = null, miss = null, seen = null, pending = null;
 
   const hooks = {
     // the ground: known (answered by the page) or asked for
     sampleGrid(x, z) { if (G) { const y = G.sampleGrid(x, z); if (y === y) return y; } const k = x + ',' + z, h = known.get(k); if (h !== undefined) return h; if (!seen.has(k)) { seen.add(k); miss.push(x, z); } return 0; },
-    meshH() { throw new Error('road worker: meshH (skirts: not a city)'); },
-    RS: null, // (overlaps: not a city)
+    // the baked grid's height (skirts: off a city), from the ground; where it has none (past the core) the tile goes
+    // back to the page whole (PAGE: its reply { id, page })
+    meshH(x, z) { const y = G ? G.meshH(x, z) : NaN; if (y === y) return y; throw PAGE; },
+    RS: null, // (overlaps: off a city; the ground's road surface, set with it)
     style: (rd) => rd.style,
     J: (k) => Js.get(k),
     add(key, g) { let L = pending.get(key); if (!L) pending.set(key, (L = [])); L.push(g); },
@@ -65,20 +69,26 @@ export function roadWorker() {
 
   return (m) => {
     try {
-      if (m.type === 'init') { M = roadMesher({ ...m.cfg, junctions: [] }, hooks); return null; }
-      if (m.type === 'ground') { G = new Ground(m.data); for (const c of m.chunks) G.addChunk(c); return null; }
+      if (m.type === 'init') { cfg = m.cfg; M = roadMesher({ ...cfg, junctions: [] }, hooks); return null; }
+      if (m.type === 'ground') { // (the mesher made again with its road surface, the boxes it has had added again)
+        G = new Ground(m.data); for (const c of m.chunks) G.addChunk(c);
+        hooks.RS = G.rs; M = roadMesher({ ...cfg, junctions: [] }, hooks); M.addBoxes(boxes); return null;
+      }
       if (m.type === 'chunk') { G?.addChunk(m.c); return null; }
       if (m.type === 'drop') { G?.dropChunk(m.ix, m.iz); return null; }
       if (m.type === 'tile') {
         for (const r of m.roads) roads.set(r.k, road(r));
         for (const [k, L] of m.J) Js.set(k, L);
-        M.addBoxes(m.boxes.map((B) => ({ ...B, ks: new Set(B.ks) })));
+        const bs = m.boxes.map((B) => ({ ...B, ks: new Set(B.ks) })); M.addBoxes(bs); boxes.push(...bs);
         job = { id: m.id, ks: m.ks }; known = new Map();
       } else if (m.type === 'heights') {
         if (job?.id !== m.id) return null;
         for (let k = 0; k < m.h.length; k++) known.set(m.pts[k * 2] + ',' + m.pts[k * 2 + 1], m.h[k]);
       }
       return run();
-    } catch (err) { job = null; return [{ id: m.id, err: String(err?.stack || err) }, []]; }
+    } catch (err) {
+      if (err === PAGE) { for (const k of job.ks) { roads.delete(k); Js.delete(k); } const id = job.id; job = known = miss = seen = pending = null; return [{ id, page: true }, []]; }
+      job = null; return [{ id: m.id, err: String(err?.stack || err) }, []];
+    }
   };
 }

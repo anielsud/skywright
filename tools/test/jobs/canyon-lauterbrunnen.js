@@ -28,6 +28,7 @@ import { rocket, rocketChecks } from '../padcheck.js';
 import { sceneDrawn, crash, phaseChecks } from '../shadercheck.js';
 import { stuntsIn, stuntsChecks, waterIn, waterChecks } from '../startbakes.js';
 import { snap, damage, damaged, whole, settled, damageChecks, memoryChecks, freshChecks, startTypeCheck } from '../restart.js';
+import { roadWorkerCheck } from './roadworker.js';
 
 const L = 'lauterbrunnen';
 // The start types restarted after the launch pad (that one is the Rocket's, restarted in the damage step), each swapped
@@ -114,6 +115,8 @@ export async function run(T) {
     T.checks(rocketChecks(r));
     return `start ${r.start}, ${r.burn.height.toFixed(0)} m up after ${r.burn.seconds.toFixed(1)} s; ${T.since(c187).programs} programs added`;
   });
+  await T.step(`${L}: road worker: ribbons as the page builds them`, () => roadWorkerCheck(T)); // (off a city: skirts and overlaps too, #404)
+
   await T.step(`${L}: startbakes-stunts`, async () => {
     const r = await stuntsIn(T.F.world, L);
     T.checks(stuntsChecks(r));

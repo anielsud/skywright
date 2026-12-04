@@ -79,6 +79,12 @@ export class Ground {
     if (u + v <= 1) return a + (d - a) * u + (b - a) * v;
     return cc + (b - cc) * (1 - u) + (d - cc) * (1 - v);
   }
+  // the baked grid's own height (the fine grid inside the core, no roads or city ground over it; the coarse beyond):
+  // what the terrain mesh draws, against which roads.js draws embankment skirts (roadBuild.js meshH)
+  meshH(x, z) {
+    const fx = (x + this.half) / this.hStep, fz = (z + this.half) / this.hStep, R = this.hR;
+    return fx >= 0 && fz >= 0 && fx < R && fz < R ? this.triAt(this.Hh, R + 1, fx, fz) : this.sampleCoarse(x, z);
+  }
   sampleCoarse(x, z) {
     const N = this.N, step = this.step, half = this.half, fx = (x + half) / step, fz = (z + half) / step;
     if (fx < 0 || fz < 0 || fx >= N || fz >= N) return this.outside ? this.outside(x, z) : NaN;

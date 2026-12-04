@@ -14,7 +14,7 @@ const parts = (key, g) => [`${key} attrs ${Object.keys(g.attributes).join(',')}`
 
 export async function roadWorkerCheck(T, nTiles = 3, nRoads = 80) {
   const W = T.F.world, U = W.roadGroup?.userData;
-  const rw = !!U?.roadWorker?.(); if (!T.check('the roads have their worker', rw, rw ? '' : U ? 'none (not a city?)' : 'no road group')) return;
+  const rw = !!U?.roadWorker?.(); if (!T.check('the roads have their worker', rw, rw ? '' : U ? 'none (not a city, and not cross-origin isolated?)' : 'no road group')) return;
   const ac = T.F.ac.x, d = (t) => Math.hypot(t.x - ac.x, t.z - ac.z), net = W.net, LY = W.layout;
   const tiles = U.tiles.filter((t) => t.roads.length).sort((a, b) => d(a) - d(b)).slice(0, nTiles), out = [];
   const w = new Worker(new URL('../../../src/roadWorker.js', import.meta.url), { type: 'module' });
@@ -31,6 +31,7 @@ export async function roadWorkerCheck(T, nTiles = 3, nRoads = 80) {
       let r = await send(U.rwMsg(ks)), rounds = 0;
       while (r.ask && rounds++ < 4) { const P = r.ask, h = new Float64Array(P.length / 2); for (let k = 0; k < h.length; k++) h[k] = W.sampleGrid(P[k * 2], P[k * 2 + 1]); r = await send({ type: 'heights', id: r.id, pts: P, h }, [P.buffer, h.buffer]); }
       if (r.err) { T.check('the road worker ran', false, r.err); return; }
+      if (r.page) { T.check(`road tile ${t.key}: the worker has its ground (not handed back to the page)`, !shared, 'handed back: no baked grid under it (past the core?)'); out.push(`${t.key} handed back`); continue; }
       const wk = (r.geos || []).flatMap(([key, A]) => { const g = { attributes: Object.fromEntries(A.attrs.map(([n, a, s]) => [n, { array: a, itemSize: s, count: a.length / s }])), index: { array: A.index, count: A.index.length } }; return parts(key, g); });
       const k = page.findIndex((s, i) => s !== wk[i]);
       T.check(`road tile ${t.key} (${ks.length} roads): the worker's == the page's`, k < 0 && page.length === wk.length, k >= 0 ? `page ${page[k]} / worker ${wk[k]}` : page.length !== wk.length ? `${page.length} vs ${wk.length} parts` : '');
