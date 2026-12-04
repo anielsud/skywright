@@ -1745,6 +1745,9 @@ function warmShaders(scene, skip = null) {
   // shadow shader is built here hung on the order the casters happened to be drawn in, and a two-sided caster (a road
   // bridge's concrete) could build it in flight. Stand-ins with a depth material of each side of their own build all three)
   for (const [mt, dm] of DEPTH_SIDES) { const m = new THREE.Mesh(WARM_TRI, mt); m.castShadow = true; m.frustumCulled = false; m.customDepthMaterial = dm; scene.add(m); undo.push(() => scene.remove(m)); }
+  // (and batched ones of each side: a batch's shadow shader is another program, and one made after the start, like the
+  // parked planes' (parkedBatch.js), cast with a side the vehicle's own batches (acBatch.js) didn't have built it in flight)
+  for (const [mt, dm] of DEPTH_SIDES) { const b = new THREE.BatchedMesh(1, 3, undefined, mt); b.addInstance(b.addGeometry(WARM_TRI)); b.castShadow = true; b.frustumCulled = false; b.perObjectFrustumCulled = false; b.customDepthMaterial = dm; scene.add(b); undo.push(() => { scene.remove(b); b.dispose(); }); }
   return () => { for (const u of undo.reverse()) u(); };
 }
 // (each side: a material that draws nothing and casts its shadow from that side, WebGLShadowMap setting its depth

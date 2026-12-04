@@ -12,6 +12,7 @@ import { ROAD_U } from './roadSurface.js';
 import { Flora } from './flora.js';
 import { Builder, buildingMaterial, C, lightsDark } from './buildings.js';
 import { FarLOD, standInInto } from './farLod.js';
+import { batchParked } from './parkedBatch.js';
 import { TerrainTiles } from './tiles.js';
 import { MapTiles } from './maptiles.js';
 import { terrainDetailUniforms } from './terrainTex.js';
@@ -1219,11 +1220,14 @@ export class World {
   nearShadow(o) { if (this.cascades) o.traverse((c) => c.layers.set(NEAR_SHADOW)); return o; }
   addParked(objs) { // place parked aircraft meshes on the apron stands (painted in apronTexture)
     const spots = STANDS, lod = this.airportLOD, B = new Builder(); // (B: their far stand-ins, traffic.js parkedStatic, in one mesh)
-    const all = spots.map((s, i) => (i < objs.length ? objs[i] : objs[i % objs.length].clone())); // (a clone shares its original's geometry and materials)
-    spots.forEach((s, i) => {
-      const o = all[i]; o.position.x += s[0]; o.position.y += this.loc.rwyH; o.position.z += s[1]; o.rotation.y = s[2]; (lod?.near ?? this.group).add(this.nearShadow(o));
+    const placed = spots.map((s, i) => {
+      const o = objs[i % objs.length].clone(); // (a clone shares its original's geometry and materials; only its pose is new)
+      o.position.x += s[0]; o.position.y += this.loc.rwyH; o.position.z += s[1]; o.rotation.y = s[2];
       if (o.userData.far) standInInto(B, o.userData.far, o.position.x, o.position.y, o.position.z, s[2]);
+      return o;
     });
+    const P = (this.parked = batchParked(placed)), near = lod?.near ?? this.group; // (as few draw calls as their materials allow: parkedBatch.js)
+    for (const o of P.objects) near.add(this.nearShadow(o));
     if (lod && B.n) { const m = new THREE.Mesh(B.toGeometry(), this.airportMat); m.receiveShadow = true; m.name = 'parked far'; lod.far.add(m); }
   }
 
@@ -1493,6 +1497,7 @@ export class World {
     this.towns?.city?.cwStop?.(true); this.roadGroup?.userData.dispose?.(); // (the city's and the roads' workers, #388)
     this.tiles?.dispose(); this.layout?.dispose(); this.space.dispose(); this.stunts?.dispose(); this.waterParks?.dispose(); this.helipads?.dispose();
     this.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+    this.parked?.dispose(); // (the parked planes' batches and shared materials: addParked)
     this.envScene.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); // (the reflection environment's own sky and ground: not in the flight scene, so nothing else frees them, #213)
     if (this.envRT) this.envRT.dispose();
     this.pmrem.dispose();
