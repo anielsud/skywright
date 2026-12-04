@@ -43,7 +43,7 @@ const SIDES = [[-1, 0], [1, 0], [0, -1], [0, 1]];
 const BLOCK = 4; /* (chunks a side of a block, whose coarse surfaces are drawn as one mesh: blockMesh) */
 // a chunk's fine physics (the mesh physAt reads and its index) moved into shared memory once, as it goes active: a worker
 // told of it (onChunk) reads the very arrays, nothing copied (ground.js). Never written after: meshChunk made them.
-const sharePhys = (m, P) => { const sh = (a) => { if (isShared(a)) return a; const b = shareable(a.constructor, a.length); b.set(a); return b; }; if (!canShare()) return; m.pos = sh(m.pos); m.idx = sh(m.idx); m.phys = sh(m.phys); P.start = sh(P.start); P.list = sh(P.list); };
+const sharePhys = (m, P) => { const sh = (a) => { if (isShared(a)) return a; const b = shareable(a.constructor, a.length); b.set(a); return b; }; if (!canShare()) return; m.pos = sh(m.pos); m.idx = sh(m.idx); m.phys = sh(m.phys); if (m.tk) m.tk = sh(m.tk); P.start = sh(P.start); P.list = sh(P.list); };
 const akey = (i, j) => (i + 32768) * 65536 + (j + 32768); /* (an active chunk's numeric key: at) */
 /* the drawn chunks the shaders read (clip): a bit a chunk over a WIN x WIN window of chunks about the camera, in uniforms,
    not a texture: a texture was one sampler more, and today's terrain at Ultra (4 cascades' shadow maps) already used all
@@ -76,7 +76,7 @@ export class Layout {
   // fn(c, on) each time a chunk's physics goes on (got: its fine mesh) or off (unload): the road worker's ground (ground.js
   // Ground.addChunk / dropChunk, #404), told in the order it happens; physData(c): what a Ground needs of it
   onChunk(fn) { (this.chunkSubs ||= []).push(fn); }
-  physData(c) { const m = c.m.fine, P = c.phys; return { ix: c.ix, iz: c.iz, x0: c.L.x0, z0: c.L.z0, pos: m.pos, idx: m.idx, phys: m.phys, nc: P.nc, start: P.start, list: P.list }; }
+  physData(c) { const m = c.m.fine, P = c.phys; return { ix: c.ix, iz: c.iz, x0: c.L.x0, z0: c.L.z0, pos: m.pos, idx: m.idx, phys: m.phys, tk: m.tk, nc: P.nc, start: P.start, list: P.list }; }
   // today's ground and road materials: not drawn inside an active chunk
   clip(...mats) {
     const U = this.U;

@@ -1,10 +1,11 @@
 // Flora's tree and rock placement (#404 step 5): a cell's deterministic candidate sequence, as plain functions of what
 // they read, so the same code can run on the page and, later, in the stream pool. W: World-like (sampleGrid, nearRoad,
 // noise, loc, net, layout (on, pavedAt), landAt, real (waterAt), waterLevel); Fl: Flora-like (forestAt, bare, extra,
-// groups (dens, denseOnly, rock, vars [{ idx }]), T (base, cand), kinds (broadleaf)). On the page they are the World and
+// groups (dens, denseOnly, rock, vars [{ idx }]), T (base, cand), kinds (broadleaf), keep (airportGround.js KEEP_PARTS:
+// the airport's fence and lights' rectangles, passed in, as that file isn't the workers' to load: it's in the network
+// bake's key, netBake.js NET_CODE), cid (null, or an array each instance's candidate index is pushed to: -1 a fixed tree)). On the page they are the World and
 // the Flora themselves (flora.js genCell).
 import { mulberry32, smoothstep } from './noise.js';
-import { inAirport, KEEP_PARTS } from './airportGround.js';
 
 export const CELL = 275; // 22000 / 80: cells tile the core map and the 5500 m outer tiles exactly
 export const STRIDE = 6; // per instance: x, y, z, scale, variant, yaw
@@ -13,6 +14,8 @@ export const GN = 12; // per-cell grid of terrain / forest samples (23 m apart) 
 // Far sparse cells sample a 4 x 4 grid (69 m) instead: the grid was two-thirds of a cell's cost, and the 9x fewer samples
 // are what lets the far forest keep up with a fast plane on the tablet. A cell is regenerated on the fine grid when it
 // goes dense, so the few far trees the coarse grid placed differently change only then, among hundreds of new ones.
+// within m of one of the rectangles [x0, x1, z0, z1] (airportGround.js inAirport, the same test)
+const inParts = (P, x, z, m) => { for (const [x0, x1, z0, z1] of P) if (x > x0 - m && x < x1 + m && z > z0 - m && z < z1 + m) return true; return false; };
 export const GN_FAR = 4, FINE_R = 3000; // (fine grid for sparse cells nearer than FINE_R)
 
 // coarse samples over the cell: height, forest density, canopy clumping
@@ -51,7 +54,7 @@ export function genCellData(W, Fl, cell, dense) {
     const pad = 400, towns = W.net.towns.filter((t) => Math.abs(t.c.x - x0 - CELL / 2) < CELL / 2 + 360 * t.size + pad && Math.abs(t.c.z - z0 - CELL / 2) < CELL / 2 + 360 * t.size + pad);
     const fields = W.net.fields.filter((f) => Math.abs(f.x - x0 - CELL / 2) < CELL / 2 + f.sx + f.sz + 10 && Math.abs(f.z - z0 - CELL / 2) < CELL / 2 + f.sx + f.sz + 10);
     const roadNear = W.nearRoad(x0 + CELL / 2, z0 + CELL / 2, CELL * 0.72 + 14);
-    const airport = KEEP_PARTS.some(([a0, a1, b0, b1]) => x0 + CELL > a0 - 10 && x0 < a1 + 10 && z0 + CELL > b0 - 10 && z0 < b1 + 10); /* (the airport's fence and its lights' rows, airportGround.js: trees right up to it, #358) */
+    const KP = Fl.keep, airport = KP.some(([a0, a1, b0, b1]) => x0 + CELL > a0 - 10 && x0 < a1 + 10 && z0 + CELL > b0 - 10 && z0 < b1 + 10); /* (the airport's fence and its lights' rows, airportGround.js: trees right up to it, #358) */
     const inField = (x, z, m) => fields.some((f) => { const dx = x - f.x, dz = z - f.z; if (f.pivot) return dx * dx + dz * dz < (f.sx + m) ** 2; const ca = Math.cos(f.ang), sa = Math.sin(f.ang); return Math.abs(dx * ca + dz * sa) < f.sx + m && Math.abs(-dx * sa + dz * ca) < f.sz + m; });
     // fixed trees first (they belong to the far layer too): injected ones, hedgerows
     const ex = Fl.extra.get(cell.key);
@@ -61,6 +64,7 @@ export function genCellData(W, Fl, cell, dense) {
     for (const f of fields) hedgerow(W, Fl, f, x0, z0, out, rh);
     const G = Fl.groups, dens = new Float32Array(G.length), grid = cellGrid(W, Fl, x0, z0, dense || cell.d < FINE_R ? GN : GN_FAR), gn = grid.gn, M = gn + 1;
     const e = { h: 0, s: 0, F: 0, C: 0, E: 0, wl: 0, open: 0, riv: 0 };
+    const CID = Fl.cid; if (CID) while (CID.length < out.length / STRIDE) CID.push(-1); // (the fixed trees: no candidate's)
     const nFixed = out.length / STRIDE, gh = grid.h, gF = grid.F, gC = grid.C, fl = W.loc.flora, nG = G.length;
     let nBase = 0, k00 = 0, tx = 0, tz = 0;
     const bil = (A) => (A[k00] * (1 - tx) + A[k00 + 1] * tx) * (1 - tz) + (A[k00 + M] * (1 - tx) + A[k00 + M + 1] * tx) * tz; // (one closure for the cell, not one a candidate)
@@ -71,7 +75,7 @@ export function genCellData(W, Fl, cell, dense) {
       const gx = fx * gn, gz = fz * gn, ix = Math.min(gn - 1, gx | 0), iz = Math.min(gn - 1, gz | 0); tx = gx - ix; tz = gz - iz; k00 = iz * M + ix;
       const hg = bil(gh); if (hg < wl + 0.5) continue;
       // (the cheap rejections first: each is pure, as the density one is, so the order changes no tree)
-      if (airport && inAirport(x, z, 5)) continue;
+      if (airport && inParts(KP, x, z, 5)) continue;
       if (towns.length && towns.some((t) => (t.c.x - x) ** 2 + (t.c.z - z) ** 2 < (360 * t.size) ** 2)) continue;
       if (fields.length && inField(x, z, 2)) continue;
       e.h = fl ? fl.h(hg) : hg; e.wl = hg - wl + (fl?.wl || 0); // real places: altitudes mapped onto the borrowed biome's
@@ -103,9 +107,11 @@ export function genCellData(W, Fl, cell, dense) {
         const sc = (0.68 + u4 * 0.6) * (0.8 + 0.25 * e.F);
         out.push(x, h - 0.2 - e.s * 1.5, z, sc, V.idx, yaw);
       }
+      if (CID) while (CID.length < out.length / STRIDE) CID.push(i); // (its instances: a rock's stones too)
     }
     if (nC <= T.base) nBase = out.length / STRIDE;
     nBase = Math.max(nBase, nFixed);
     let y0 = Infinity, y1 = -Infinity; for (let k = 1; k < out.length; k += STRIDE) { if (out[k] < y0) y0 = out[k]; if (out[k] > y1) y1 = out[k]; }
-    return { data: new Float32Array(out), n: out.length / STRIDE, nBase, y0, y1 };
+    let ys = null; if (CID) { ys = new Float64Array(out.length / STRIDE); for (let q = 0; q < ys.length; q++) ys[q] = out[q * STRIDE + 1]; } // (with candidate ids: each instance's height before it's a float, for y0 / y1 after a filter, flora.js fwFilter)
+    return { data: new Float32Array(out), n: out.length / STRIDE, nBase, y0, y1, ys };
 }
