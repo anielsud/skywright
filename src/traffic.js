@@ -50,12 +50,12 @@ export const runGen = (g) => { for (;;) { const r = g.next(); if (r.done) return
 export const mergeByMaterial = (root, skip) => runGen(mergeByMaterialGen(root, skip));
 
 // (a generator: a part a step, then the assembly: buildStatic runs it to its end)
-export function* buildStaticGen(design) {
+export function* buildStaticGen(design, detail = 1) { // (detail: the parts' build detail, parts.js; the moored boats' 0: marina.js)
   const g = new THREE.Group(); const m = new THREE.Matrix4(), objs = [];
   let tq = performance.now();
   for (let i = 0; i < design.parts.length; i++) {
     const p = design.parts[i], d = PARTS[p.id]; if (!d) continue;
-    const o = d.build(p.color, { detail: 1 }); partMatrix(p, m); m.decompose(o.position, o.quaternion, o.scale);
+    const o = d.build(p.color, { detail }); partMatrix(p, m); m.decompose(o.position, o.quaternion, o.scale);
     g.add(o); objs[i] = o;
     if (performance.now() - tq > 4) { yield; tq = performance.now(); }
   }

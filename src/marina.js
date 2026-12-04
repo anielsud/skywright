@@ -253,8 +253,9 @@ const _boatStatics = new Map();
 const boatInfo = (d) => STOCK_BOATS[stockKey(d)] ?? analyze(d);
 function* stockBoatsGen() { const out = []; for (const d of makePresets()) { if (d.parts.some((p) => PARTS[p.id]?.boatHull)) { if (boatInfo(d).boat) out.push(d); yield; } } return out; }
 const stockBoats = () => (_boats ??= runGen(stockBoatsGen())); // (a hull first: analysing every preset was ~0.25 s, #371)
+// (detail 0: moored scenery; a Speedboat's hull at detail 1 was ~0.25 s at 4x throttle, one frame)
 function* boatStaticGen(d) {
-  const b = yield* buildStaticGen(d), lift = b.children[0].position.y - d.parts[0].pos[1]; yield;
+  const b = yield* buildStaticGen(d, 0), lift = b.children[0].position.y - d.parts[0].pos[1]; yield;
   const wl = boatInfo(d).waterline ?? 0; yield; // (buildStatic stood it on its lowest point)
   const s = { g: yield* mergeByMaterialGen(b), y: wl + lift }; _boatStatics.set(d.name, s); return s;
 }
