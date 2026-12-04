@@ -61,6 +61,22 @@
 <div id="modal-root" style="display:none"></div>
 <div id="splash"><div class="logo big"><svg viewBox="0 0 64 64" width="64" height="64"><path d="M32 6 L37 28 L60 36 L60 41 L37 37 L35 52 L43 57 L43 60 L32 57 L21 60 L21 57 L29 52 L27 37 L4 41 L4 36 L27 28 Z" fill="currentColor"/></svg><span>SKYWRIGHT</span></div><p>Build it. Fly it. Break it.</p><div class="boot-bar"><i></i></div><div class="boot-msg">Loading…</div></div>
 <script>
+// Cross-origin isolation (#404: the worker pool's ground in SharedArrayBuffers): sw.js adds the headers it needs to
+// every response it serves, so a page it didn't serve (the first visit, before it's installed; a hard reload, which
+// skips it) reloads once, through it (a hard reload's own reload skips it again: that visit runs without isolation).
+// Without service workers the game runs without the pool, its streaming on the page (flight_start / app_open:
+// isolated says how often).
+(() => {
+  const ss = (k, v) => { try { return v === undefined ? sessionStorage.getItem(k) : v === null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch { return null; } };
+  if (self.crossOriginIsolated) { ss('coiReload', null); return; }
+  if (!('serviceWorker' in navigator) || location.protocol === 'file:' || /^(localhost|127\.)/.test(location.hostname) || ss('coiReload') === '1') return;
+  navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => {
+    const go = () => { ss('coiReload', '1'); location.reload(); };
+    if (navigator.serviceWorker.controller) go(); else navigator.serviceWorker.addEventListener('controllerchange', go, { once: true });
+  }).catch(() => {});
+})();
+</script>
+<script>
 // Splash progress while the game's code downloads (the first ~30 % of the bar; src/main.js does the rest).
 // About 120 script files make up the game; each one that arrives nudges the bar along.
 (() => { const bar = document.querySelector('#splash .boot-bar i'); let n = 0;

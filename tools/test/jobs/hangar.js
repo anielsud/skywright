@@ -16,6 +16,11 @@ const TUNNEL = ['Kestrel', 'Dragonfly'];
 export async function run(T) {
   const S = T.S;
 
+  // (served as the site's service worker serves it: COOP/COEP, sw.js; the test server sends them itself, smoke.py)
+  await T.step('cross-origin isolated (SharedArrayBuffer)', async () => {
+    const ok = !!self.crossOriginIsolated && typeof SharedArrayBuffer === 'function';
+    T.check('the page is cross-origin isolated', ok, ok ? '' : `crossOriginIsolated ${self.crossOriginIsolated}, SharedArrayBuffer ${typeof SharedArrayBuffer}`);
+  });
   await T.step('audio: init', async () => {
     S.audio.init();
     if (S.audio.ctx?.state === 'suspended') S.audio.ctx.resume();
