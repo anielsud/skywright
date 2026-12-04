@@ -22,13 +22,15 @@ import { genCellData, grassCell } from './floraGen.js';
 import { biome } from './floraBiome.js';
 import { makeNoise, smoothstep } from './noise.js';
 import { Ground, nearRoadIn } from './ground.js';
+import { WG } from './workerGround.js';
 import { KIND } from './layout/format.js';
 
 const PAGE = { page: true };
 export function floraWorker() {
   let W = null, Fl = null, G = null, roads = null, gr = null;
-  const sampleGrid = (x, z) => { const y = G ? G.sampleGrid(x, z) : NaN; if (y !== y) throw PAGE; return y; };
-  const paved = { on: true, pavedAt: (x, z) => { const k = G.kindAt(x, z); return k >= KIND.tarmac && k !== KIND.out; } };
+  const g = () => G || WG.G; // (its own, given by a 'ground' (in place, a test's worker), or the worker's one: workerGround.js)
+  const sampleGrid = (x, z) => { const gg = g(), y = gg ? gg.sampleGrid(x, z) : NaN; if (y !== y) throw PAGE; return y; };
+  const paved = { on: true, pavedAt: (x, z) => { const k = g().kindAt(x, z); return k >= KIND.tarmac && k !== KIND.out; } };
 
   function init(m) {
     const noise = makeNoise(m.seed), C = m.cover;
@@ -52,7 +54,7 @@ export function floraWorker() {
   }
 
   function cells(m) {
-    W.layout = G && G.chunks.size ? paved : null; // (the page's layout.on: once it has a chunk; off it, kindAt -1: not paved)
+    W.layout = g() && g().chunks.size ? paved : null; // (the page's layout.on: once it has a chunk; off it, kindAt -1: not paved)
     const outs = [], tr = [];
     for (const c of m.cells) {
       Fl.extra = c.extra ? new Map([[c.key, c.extra]]) : new Map(); Fl.cid = [];

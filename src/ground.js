@@ -19,7 +19,11 @@ export const isShared = (a) => typeof SharedArrayBuffer === 'function' && a?.buf
 
 // a RoadSurface as plain data (its arrays: shared once setRoads has run), and one made from it (its own scratch)
 const RS_KEYS = ['half', 'S', 'cell', 'B', 'nC', 'seg', 'start', 'ids', 'cs', 'sf', 'jb'];
-export const roadsData = (rs) => { const d = {}; for (const k of RS_KEYS) d[k] = rs[k]; d.jcell = [...rs.jcell]; return d; };
+// (the junction boxes: only what RoadSurface reads of each, roadgrade.js q / boxAt, made once: the whole objects (their
+// rings, points, roads) took ~90 ms of every post of the ground to a lane at 4x throttle, New York)
+const JB_KEYS = ['bb', 'box', 'open', 'flat', 'y', 'ey', 'hy', 'tris', 'vtx'];
+const slimJb = (jb) => jb.map((B) => { const o = {}; for (const k of JB_KEYS) if (B[k] !== undefined) o[k] = B[k]; return o; });
+export const roadsData = (rs) => { const d = {}; for (const k of RS_KEYS) d[k] = rs[k]; if (rs.jb) d.jb = rs.jbSlim ||= slimJb(rs.jb); d.jcell = rs.jcellArr ||= [...rs.jcell]; return d; };
 export function roadsFrom(d) {
   const rs = Object.create(RoadSurface.prototype); for (const k of RS_KEYS) rs[k] = d[k]; rs.jcell = new Map(d.jcell);
   Object.assign(rs, { k: 0, surf: 0, y: 0, e: 0, g: 0, In: new Float64Array(40), ord: new Int32Array(8), nIn: 0, Out: new Float64Array(32), nOut: 0 }); // (as its constructor leaves them)
