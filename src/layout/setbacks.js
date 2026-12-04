@@ -46,8 +46,13 @@ export function hashBytes(u8, h = 0x811c9dc5) {
 // makes the overlay stale (today's path) until tools/bake/setbacks.mjs is run again. (realCity.js, which asks the
 // questions, is left out: it changes for much else, and most of its changes leave the answers as they were.)
 export const SETBACK_CODE = ['src/setback.js', 'src/layout/setbacks.js'];
+// The tapes' format: what cityBuild.js building() asks through tap() (which answers, in what order). It's in the key too:
+// bump it with any change to what building() taps (#405: #399 changed it, bp, and the key didn't). cityBuild.js isn't
+// in SETBACK_CODE: it changes for much else. The setbacks test (tools/test/setbacks.js) catches a change made without
+// the bump: New York's tapes must be used up exactly.
+export const TAPE_V = 1;
 // the overlay's key: the layout's, city.bin.gz's bytes' hash (hashBytes) and the setback code's (texts: SETBACK_CODE's, in order)
-export const overlayKey = (index, cityHash, texts) => layoutKey(index) + '-' + cityHash + '-' + hashBytes(new TextEncoder().encode(texts.join('\u0000')));
+export const overlayKey = (index, cityHash, texts) => layoutKey(index) + '-' + cityHash + '-' + hashBytes(new TextEncoder().encode(texts.join('\u0000') + '|tape' + TAPE_V));
 
 // One baked chunk's building lines (as roadIndex's segments): each street out to its pavement's (or verge's) outer
 // edge, each piece once (S: the setback past them; k: the piece's key, its ends in whole cm). ground(x, z): the natural
