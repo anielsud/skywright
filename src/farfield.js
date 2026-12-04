@@ -5,6 +5,7 @@
 // streamed tile already draws that ground, so the two never overlap. Only for looks: physics never samples it.
 import * as THREE from 'three';
 import { now, slice } from './stepClock.js';
+import { grant, spent } from './frameBudget.js';
 import { FOG } from './shaders.js';
 
 const SEA_DROP = 100; // drowned vertices sit at least this far under the sea, so coasts can't z-fight from far away
@@ -88,7 +89,7 @@ export class FarField {
     // cells dropped by invalidate(): one rebuild for them all, at most every 1.5 s, never cutting into one in progress
     // (stepClock.js: under the test stepper, 1.5 s of game time and 4 cells a step per ms of budget)
     else if (this.dirty && !this.job && now() - this.dirty > 1500) { this.dirty = 0; this.job = this.rebuild(cam.x / T, cam.z / T, ci, cj); }
-    if (this.job) { const more = slice(budget, Math.round(budget * 4)); while (more()) if (this.job.next().done) { this.job = null; break; } }
+    if (this.job) { const more = slice(grant('far', budget), Math.round(budget * 4)); while (more()) if (this.job.next().done) { this.job = null; break; } spent('far'); } // (the frame's share of streaming, frameBudget.js; budget: its old fixed one, under the test stepper)
     if (this.maskDirty && this.origin) this.writeMask();
   }
 

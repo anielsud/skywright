@@ -1,5 +1,6 @@
 // Environment: terrain, water, sky, sun, weather, clouds, airport and scenery.
 import * as THREE from 'three';
+import { FB } from './frameBudget.js';
 import { makeNoise, mulberry32, clamp, lerp, smoothstep } from './noise.js';
 import { glowTexture, M } from './materials.js';
 import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
@@ -977,7 +978,7 @@ export class World {
       cu.litColor.value.copy(lit).multiplyScalar(0.85).add(top); cu.shadeColor.value.copy(top).multiplyScalar(0.9);
       if (!this.cloudLitDir || this.cloudLitDir.distanceTo(lightDir) > 0.001) { this.cloudLitDir = lightDir.clone(); this.clouds.light(lightDir); }
     }
-    if (!this.lastBakeDir) { this.lastBakeDir = lightDir.clone(); const L = (this.later ??= []), g = this.bakeShadowsGen(), job = () => { const t = performance.now(); let r; do r = g.next(); while (!r.done && performance.now() - t < 6); if (!r.done) L.unshift(job); }; L.unshift(job); } // (the first, while the World is built: once the flight has started, first of World.later, #371; a few ms a frame till done, #426)
+    if (!this.lastBakeDir) { this.lastBakeDir = lightDir.clone(); const L = (this.later ??= []), g = this.bakeShadowsGen(), job = () => { const t = performance.now(); let r; do r = g.next(); while (!r.done && performance.now() - t < FB.later); if (!r.done) L.unshift(job); }; /* (FB.later: the frame's share for World.later, frameBudget.js) */ L.unshift(job); } // (the first, while the World is built: once the flight has started, first of World.later, #371; a few ms a frame till done, #426)
     else if (this.lastBakeDir.distanceTo(lightDir) > 0.01) { this.lastBakeDir = lightDir.clone(); this.bakeShadows(); }
     // night lights
     if (this.lightsMat) this.lightsMat.opacity = this.night || dark > 0.55 ? 1 : 0;
@@ -1399,7 +1400,7 @@ export class World {
     const cp = camera.position;
     this.real?.stream.update(cp);
     this.tiles?.update(cp);
-    this.roadCam = cp; this.roadGroup?.userData.update?.(cp, 4);
+    this.roadCam = cp; this.roadGroup?.userData.update?.(cp); // (the frame's share of streaming, frameBudget.js)
     this.marina?.update(cp);
     // the tunnels' tubes near the camera, for the ground to leave out (TUBES, shaders.js): re-picked every 25 m
     if (this.tubeSegs && (!this.tubeAt || Math.hypot(cp.x - this.tubeAt.x, cp.z - this.tubeAt.z) > 25)) {

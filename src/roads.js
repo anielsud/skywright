@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { STEP } from './stepClock.js';
 import { shareable, isShared } from './ground.js';
 import { Lanes } from './pool.js';
+import { grant, spent } from './frameBudget.js';
 import { roadWorker } from './roadWork.js';
 import { smoothstep, lerp, clamp } from './noise.js';
 import { glowTexture as glow } from './materials.js';
@@ -614,11 +615,12 @@ export function buildRoadMeshes(w, net) {
   const all = [...tiles.values()], near = (t, cam) => Math.hypot(t.x - cam.x, t.z - cam.z) - TILE * 0.71;
   // update(cam, ms): build missing tiles nearest first (those in reach: all of them away from a city) for up to ms
   // milliseconds; show / hide a city's built tiles by distance. Returns true when every tile within `within` m is built.
-  // (stepClock.js: under the test stepper, ms tiles instead of ms milliseconds)
-  group.userData.update = (cam, ms = 4, within = 0) => {
+  // (stepClock.js: under the test stepper, ms tiles instead of ms milliseconds; ms null: the frame's share, frameBudget.js)
+  group.userData.update = (cam, ms = null, within = 0) => {
     const t0 = performance.now(); let n = 0;
     const over = () => (STEP.on ? n >= Math.max(1, ms) : performance.now() - t0 > ms);
     let todo = all.filter((t) => !t.built && (!D || near(t, cam) < D) && t !== cur?.t);
+    if (ms == null) ms = cur || todo.length || all.some((t) => t.skip) ? grant('roads', 4) : 4;
     if (cur || todo.length) { todo.sort((a, b) => near(a, cam) - near(b, cam));
       for (;;) {
         const wanted = (t) => STEP.on || (within > 0 && near(t, cam) <= within); // (within 0: none forced, the camera's own tile neither) // (a tile it must have now, or the test stepper's whole tiles: to the end)
@@ -634,6 +636,7 @@ export function buildRoadMeshes(w, net) {
       for (const k of t.walks || []) { k.m.geometry.setDrawRange(0, d < KERB_D ? Infinity : k.split); k.m.visible = v && d < WALK_D; } // (the kerbs' faces: near only)
       if (t.poles) t.poles.visible = v && d < POLE_D;
     }
+    spent('roads');
     return !all.some((t) => !t.built && near(t, cam) < within);
   };
   group.userData.tiles = all;

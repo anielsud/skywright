@@ -3,6 +3,7 @@
 // buildings.js, gabled / hipped / flat roofs, Swiss chalet style up in the villages), railways, cable car lines,
 // mountain lakes and rivers above the World's water level. (Generated towns, towns.js, went with the generated valley.)
 import * as THREE from 'three';
+import { FB } from './frameBudget.js';
 import { Builder, buildingMaterial, buildingDepthMaterial, C, TIER, tierCells, facade, linHex, updateBuildingLights } from './buildings.js';
 import { toLocal } from './realworld.js';
 import { mulberry32, smoothstep } from './noise.js';
@@ -325,9 +326,9 @@ export class RealScenery {
     // the rest after the start (World.later), nearest first, ~6 ms of a frame at a time; each chunk's mesh once all of
     // its buildings are in, and re-placed on any baked layout chunk already active under it (relayout: as when one arrives)
     if (later.length) {
-      const BUDGET = 6; let at = 0;
+      let at = 0;
       const job = () => {
-        const t1 = performance.now(), from = at;
+        const t1 = performance.now(), from = at, BUDGET = FB.later; // (the frame's share for World.later, frameBudget.js)
         while (at < later.length && performance.now() - t1 < BUDGET) one(later[at++][1]);
         const busy = at < later.length && at > 0 && later[at][0] === later[at - 1][0] ? later[at][0] : null; flush(busy);
         for (const c of W.layout?.active?.values() || []) { const b = { x0: c.L.x0, z0: c.L.z0, x1: c.L.x0 + c.L.size, z1: c.L.z0 + c.L.size, k: c.k }; if (later.slice(from, at).some(([, , x, z]) => x > b.x0 - CHUNK && x < b.x1 + CHUNK && z > b.z0 - CHUNK && z < b.z1 + CHUNK)) this.relayout(b); }
