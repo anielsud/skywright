@@ -1668,11 +1668,15 @@ export function landLightBuild(color) {
   const lamp = new THREE.Mesh(lightGeometry(lampG, 2), PM.light()); lamp.userData.planeLight = true; lamp.userData.cosmetic = true; lamp.castShadow = false; g.add(lamp);
   const sh = new THREE.CylinderGeometry(0.03, 0.03, 0.012, 14); sh.rotateX(Math.PI / 2); sh.translate(0, 0, -0.06); nb.add(sh, M.chrome()); // bulb shield
   const rs = 0.3, th = Math.asin((R + 0.004) / rs), cap = new THREE.SphereGeometry(rs, 32, 4, 0, Math.PI * 2, 0, th); cap.rotateX(-Math.PI / 2); cap.translate(0, 0, -0.072 + rs * Math.cos(th));
-  const glass = new THREE.Mesh(cap, PM.canopy(0x8fa4b4)); glass.userData.cosmetic = true; glass.castShadow = false; g.add(glass);
+  const glass = new THREE.Mesh(cap, landLensMat()); glass.userData.cosmetic = true; glass.castShadow = false; g.add(glass);
   for (const sx of [-1, 1]) { const lug = new THREE.BoxGeometry(0.02, 0.05, 0.06); lug.translate(sx * 0.06, 0.11, 0.03); nb.add(lug, M.darkMetal()); }
   b.to(g); nb.to(g, true);
+  g.traverse((o) => { if (o.isMesh && o.material === mirrorMat()) { o.castShadow = false; o.userData.noShadow = true; } }); // (the reflector bowl is inside the can: its shadow falls within the can's)
   return g;
 }
+// the cover glass: the canopy's, front faces only (a dome seen from outside; the canopy's two-sided glass is drawn twice,
+// back faces then front, #434)
+const landLensMat = () => pdMat('landLens', () => { const c = PM.canopy(0x8fa4b4), m = c.clone(); m.onBeforeCompile = c.onBeforeCompile; m.customProgramCacheKey = c.customProgramCacheKey; m.side = THREE.FrontSide; return m; });
 
 // Position light (x_navlight detail): a streamlined teardrop housing (half sunk into the skin it sits on) with a domed
 // lens over its front half. The lens is the part's bulb: aircraft.js colours it by side in flight (red left, green right,
