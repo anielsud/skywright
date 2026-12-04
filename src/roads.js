@@ -2,6 +2,7 @@
 // them and the towns into the heightfield, painting them into the baked albedo, and their meshes.
 import * as THREE from 'three';
 import { STEP } from './stepClock.js';
+import { shareable } from './ground.js';
 import { InlineWorker } from './inlineWorker.js';
 import { roadWorker } from './roadWork.js';
 import { smoothstep, lerp, clamp } from './noise.js';
@@ -113,7 +114,7 @@ export function cityGround(w, net, Hh, R, levelled = null) { // (levelled(x, z):
     }
   }
   // the level (L) and how much of it the ground takes (t, 0..1: the rest is the fine grid's own)
-  const L = new Float32Array(N), t = new Float32Array(N);
+  const L = shareable(Float32Array, N), t = shareable(Float32Array, N); // (shared with the workers: ground.js)
   for (let j = 0; j <= dR; j++) for (let i = 0; i <= dR; i++) {
     const k = j * W + i, h = Hh[j * f * HW + i * f]; L[k] = h; if (!sw[k]) continue;
     const l = sy[k] / sw[k] + CITY_TOP; L[k] = l; t[k] = (1 - smoothstep(CITY_REACH * 0.7, CITY_REACH, dm[k])) * (1 - smoothstep(2.5, 4, Math.abs(l - h)));
