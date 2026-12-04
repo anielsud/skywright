@@ -2,7 +2,7 @@
 // them and the towns into the heightfield, painting them into the baked albedo, and their meshes.
 import * as THREE from 'three';
 import { STEP } from './stepClock.js';
-import { shareable } from './ground.js';
+import { shareable, isShared } from './ground.js';
 import { InlineWorker } from './inlineWorker.js';
 import { roadWorker } from './roadWork.js';
 import { smoothstep, lerp, clamp } from './noise.js';
@@ -466,13 +466,14 @@ export function buildRoadMeshes(w, net) {
     accGeo(jBox, tarmac); if (sidewalk) accGeo(jPave, sidewalk);
   };
   // ---- a city's tiles' ribbons in the road worker (roadWorker.js: roadBuild.js, the code that builds them here), a tile
-  // at a time; the ground it asks for (sampleGrid) answered here, a slice at a time. Under the test stepper and in Node
+  // at a time. It reads the ground itself (rwGround: ground.js Ground, shared memory, #404); what it can't (past the core;
+  // or the page not cross-origin isolated: all of it) it asks for (sampleGrid), answered here a slice at a time. Under the test stepper and in Node
   // its code runs in place (InlineWorker, #402: a tile all at once, the same way on any machine). On the page:
   // ?roadworker=0, a tile wanted now in play (update's within: the flight's start), or once the worker has thrown.
-  let rwW, rwId = 0, rwJob = null; const rwBoxes = new Set(), WAIT = {}; // (WAIT: tileGen waiting on the worker; update moves on)
+  let rwW, rwId = 0, rwJob = null, rwG = false; const rwBoxes = new Set(), WAIT = {}; // (WAIT: tileGen waiting on the worker; update moves on)
   const rwInline = () => STEP.on || typeof Worker === 'undefined';
   const rw = () => {
-    if (rwW && !!rwW.inline !== rwInline()) { rwW.terminate(); rwW = undefined; rwJob = null; rwBoxes.clear(); } // (the mode changed: a thread's job given up, made again in place, or back)
+    if (rwW && !!rwW.inline !== rwInline()) { rwW.terminate(); rwW = undefined; rwJob = null; rwG = false; rwBoxes.clear(); } // (the mode changed: a thread's job given up, made again in place, or back)
     if (rwW !== undefined) return rwW;
     rwW = null;
     if (!RW_ON || !w.loc.city) return null;
@@ -485,7 +486,17 @@ export function buildRoadMeshes(w, net) {
     } catch (e) { console.warn('[road worker]', e); }
     return rwW;
   };
-  const rwStop = () => { rwW?.terminate(); rwW = null; rwJob = null; };
+  const rwStop = () => { rwW?.terminate(); rwW = null; rwJob = null; rwG = false; };
+  // the ground to the worker, once, before its first tile (#404: ground.js Ground, its arrays shared, nothing copied) with
+  // the baked layout's active chunks, then each chunk as it goes active or is dropped, in order with the jobs: it reads
+  // its heights itself, a tile in one round. Not when the page can't share memory (not cross-origin isolated): a copy
+  // of New York's ground (14 MB) per worker; it asks the page instead, as before.
+  const rwGround = () => {
+    const G = w.ground; if (rwG || !G?.Hh || !isShared(G.Hh)) return;
+    rwG = true; const LY = w.layout;
+    rwW.postMessage({ type: 'ground', data: G.data(), chunks: LY ? [...LY.active.values()].map((c) => LY.physData(c)) : [] });
+  };
+  w.layout?.onChunk((c, on) => { if (rwW && rwG) rwW.postMessage(on ? { type: 'chunk', c: w.layout.physData(c) } : { type: 'drop', ix: c.ix, iz: c.iz }); });
   const rwCfg = { city: !!w.loc.city, sidewalk: !!sidewalk, deck: !!deckTarmac, skirtsOn: false, SW }; // (roadMesher's, in the worker)
   // roads ks to the worker: each one's points and what its ribbons read, its junctions, the junction boxes round them it hasn't got
   // (sent: the boxes this worker has: rwBoxes)
@@ -502,7 +513,7 @@ export function buildRoadMeshes(w, net) {
     (net.junctions || []).forEach((B, i) => { const b = B.bb; if (sent.has(i) || b[0] > x1 + m || b[2] < x0 - m || b[1] > z1 + m || b[3] < z0 - m) return; sent.add(i); boxes.push({ bb: b, ks: [...B.ks], box: B.box }); });
     return { type: 'tile', id: ++rwId, ks, roads, J: Js, boxes };
   };
-  const rwSend = (ks) => { const msg = rwMsg(ks, rwBoxes); rwJob = { id: msg.id, reply: null }; rwW.postMessage(msg); return rwJob; };
+  const rwSend = (ks) => { rwGround(); const msg = rwMsg(ks, rwBoxes); rwJob = { id: msg.id, reply: null }; rwW.postMessage(msg); return rwJob; };
   // roads ks built in the worker: their geometry, each material's merged ([name, arrays]); null: build them here
   // (wanted now, update's 'page'; or the worker gone)
   const rwTile = function* (ks) {
@@ -625,7 +636,7 @@ export function buildRoadMeshes(w, net) {
   // (tools/test/jobs/roadworker.js: the worker (made if it isn't yet); roads ks' ribbons built here, each material's merged
   // (mergeGeometries, as buildTile merges them); the worker's message for them, for a worker of the check's own)
   const KEY = new Map(Object.entries(MAT).map(([k, m]) => [m, k]));
-  Object.assign(group.userData, { roadWorker: rw, rwCfg, rwMsg: (ks) => rwMsg(ks, new Set()),
+  Object.assign(group.userData, { roadWorker: rw, rwCfg, rwHasGround: () => rwG, rwMsg: (ks) => rwMsg(ks, new Set()),
     ribbons: (ks) => { const was = pending; pending = new Map(); try { for (const k of ks) roadMesh(net.roads[k], k); return [...pending].map(([m, gs]) => [KEY.get(m), mergeGeometries(gs)]); } finally { pending = was; } } });
   if (railGeos.length) group.add(new THREE.Mesh(mergeAll(railGeos), steel));
   return group;

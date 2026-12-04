@@ -13,7 +13,7 @@ import { RoadSurface } from './roadgrade.js';
 import { physAt } from './layout/mesh.js';
 
 // shared memory when there is any to share (the page cross-origin isolated, sw.js; a worker; Node), else plain
-const canShare = () => typeof SharedArrayBuffer === 'function' && (globalThis.crossOriginIsolated !== false);
+export const canShare = () => typeof SharedArrayBuffer === 'function' && (globalThis.crossOriginIsolated !== false);
 export const shareable = (T, n) => new T(canShare() ? new SharedArrayBuffer(n * T.BYTES_PER_ELEMENT) : n);
 export const isShared = (a) => typeof SharedArrayBuffer === 'function' && a?.buffer instanceof SharedArrayBuffer;
 

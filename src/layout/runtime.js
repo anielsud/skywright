@@ -18,6 +18,7 @@ import { meshChunk, physIndex, physAt, latticeOf, EDGE_STEP, ZEBRA_IN, ZEBRA_OUT
 import { drawBuffers, railBuffers } from './draw.js';
 import { groundGrid, latticeHeights } from './rules.js';
 import { SEG_N } from './walls.js';
+import { shareable, isShared, canShare } from '../ground.js';
 import { sidewalkMaterial, pathMaterial, regionLook, REGION } from '../roadSurface.js';
 // the gravel (tracks and verges): a region's own where it differs (Bora Bora's tracks and verges are coral sand and dirt)
 const GRAVEL = { fr: 0xc8b48e };
@@ -42,6 +43,9 @@ const loader = new THREE.TextureLoader(), texCache = new Map();
 const tex = (name) => { if (!texCache.has(name)) { const t = loader.load(`tex/roads/${name}.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; texCache.set(name, t); } return texCache.get(name); };
 const SIDES = [[-1, 0], [1, 0], [0, -1], [0, 1]];
 const BLOCK = 4; /* (chunks a side of a block, whose coarse surfaces are drawn as one mesh: blockMesh) */
+// a chunk's fine physics (the mesh physAt reads and its index) moved into shared memory once, as it goes active: a worker
+// told of it (onChunk) reads the very arrays, nothing copied (ground.js). Never written after: meshChunk made them.
+const sharePhys = (m, P) => { const sh = (a) => { if (isShared(a)) return a; const b = shareable(a.constructor, a.length); b.set(a); return b; }; if (!canShare()) return; m.pos = sh(m.pos); m.idx = sh(m.idx); m.phys = sh(m.phys); P.start = sh(P.start); P.list = sh(P.list); };
 const akey = (i, j) => (i + 32768) * 65536 + (j + 32768); /* (an active chunk's numeric key: at) */
 /* the drawn chunks the shaders read (clip): a bit a chunk over a WIN x WIN window of chunks about the camera, in uniforms,
    not a texture: a texture was one sampler more, and today's terrain at Ultra (4 cascades' shadow maps) already used all
@@ -71,6 +75,10 @@ export class Layout {
   // fn(box: { x0, z0, x1, z1 }) each time a chunk's surface arrives (physics on there): what was placed on today's ground
   // and roads within it (lamps, signals, trees, lanes) re-placed on the layout's
   onActive(fn) { this.subs.push(fn); }
+  // fn(c, on) each time a chunk's physics goes on (got: its fine mesh) or off (unload): the road worker's ground (ground.js
+  // Ground.addChunk / dropChunk, #404), told in the order it happens; physData(c): what a Ground needs of it
+  onChunk(fn) { (this.chunkSubs ||= []).push(fn); }
+  physData(c) { const m = c.m.fine, P = c.phys; return { ix: c.ix, iz: c.iz, x0: c.L.x0, z0: c.L.z0, pos: m.pos, idx: m.idx, phys: m.phys, nc: P.nc, start: P.start, list: P.list }; }
   // today's ground and road materials: not drawn inside an active chunk
   clip(...mats) {
     const U = this.U;
@@ -198,6 +206,7 @@ export class Layout {
     const st = this.stats; this.ringCheck();
     if (level === 'fine' && !c.phys) { // physics starts with the fine mesh
       c.phys = physIndex(c.L, m); this.active.set(c.k, c); this.act.set(akey(c.ix, c.iz), c); this.on = true;
+      sharePhys(m, c.phys); if (this.chunkSubs) for (const f of this.chunkSubs) f(c, true);
       if (this.mats) this.railsFor(c, d?.rails);
       if (this.wallsOn && m.walls?.length) this.wallsFor(c, m.walls);
       const box = { x0: c.L.x0, z0: c.L.z0, x1: c.L.x0 + c.L.size, z1: c.L.z0 + c.L.size, k: c.k }; if (this.place) for (const f of this.subs) f(box); // (what stands on it re-placed: onActive)
@@ -362,6 +371,7 @@ export class Layout {
     for (const [dx, dz] of SIDES) if (this.skirts.delete(c.k + ':' + dx + ',' + dz)) this.skirtsDirty = true;
     if (this.drawn.has(c.k)) { this.drawn.delete(c.k); const i = (c.L.x0 - this.gx0) / this.size, j = (c.L.z0 - this.gz0) / this.size; if (i >= 0 && j >= 0 && i < this.gn && j < this.gn) { this.maskData[j * this.gn + i] = 0; this.maskVer++; } this.winBit(c, false);
       for (const [dx, dz] of SIDES) { const nb = this.chunks.get((c.ix + dx) + ',' + (c.iz + dz)); if (!nb || !this.drawn.has(nb.k) || !nb.shown) continue; const sk = this.skirt(nb, nb.m[nb.shown], -dx, -dz); if (sk) { this.skirts.set(nb.k + ':' + (-dx) + ',' + (-dz), sk); this.skirtsDirty = true; } } }
+    if (c.phys && this.chunkSubs && this.act.has(akey(c.ix, c.iz))) for (const f of this.chunkSubs) f(c, false);
     this.active.delete(c.k); this.act.delete(akey(c.ix, c.iz)); this.chunks.delete(c.k); this.on = this.active.size > 0; if (this.stats) this.stats.dropped++;
   }
   // the chunks within LOAD_D of the camera's track fetched and asked for: fine, and coarse for those beyond FINE_D
