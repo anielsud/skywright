@@ -932,11 +932,12 @@ function flightReady(f, frames, loaded) {
 // triangles (#388: where a device's frame goes). 'start': the first 10 s; 'steady': 10 s once STEADY_AT s in, past
 // the start's one-off building (streaming as you fly stays in)
 const STEADY_AT = 60;
-const newPerfRec = (rec, window) => ({ ms: [], js: [], rd: [], st: [], share: [], calls: [], tris: [], sum: 0, gaps: 0, rec, window });
+const newPerfRec = (rec, window) => ({ ms: [], js: [], rd: [], st: [], share: [], calls: [], tris: [], alt: [], agl: [], spd: [], ck: 0, sum: 0, gaps: 0, rec, window });
 const fstat = { js: 0, rd: 0, st: 0, share: 0, calls: 0, tris: 0 }; // (the last drawn frame's: frame() fills it)
 function perfFrame(f, ms) {
   const P = f.perfRec; if (f.paused || document.hidden) return; // (paused or in the background: not the device's frame rate)
   if (ms > 1000) { P.gaps++; return; } // (back from a tab switch)
+  const ac = f.ac; if (ac) { P.alt.push(ac.x.y); P.agl.push(ac.x.y - f.world.heightAt(ac.x.x, ac.x.z)); P.spd.push(ac.v.length()); P.x = ac.x.x; P.z = ac.x.z; } if (rig.mode === 'cockpit') P.ck++; // (where the window was flown: #463)
   P.ms.push(ms); P.sum += ms; P.js.push(fstat.js); P.rd.push(fstat.rd); P.st.push(fstat.st); P.share.push(fstat.share); P.calls.push(fstat.calls); P.tris.push(fstat.tris);
   if (P.sum >= PERF_WINDOW_MS) flightPerf(f, true);
 }
@@ -947,7 +948,8 @@ function flightPerf(f, complete) {
   try {
     const med = (a) => { const b = [...a].sort((x, y) => x - y); return b[b.length >> 1]; }, r1 = (v) => Math.round(v * 10) / 10;
     const R = P.rec, stats = { ...frameStats(P.ms), gaps: P.gaps, complete, perf_level: perf.level, res_scale: +perf.scale.toFixed(2), window: P.window,
-      js_p50: r1(med(P.js)), render_p50: r1(med(P.rd)), stream_p50: r1(med(P.st)), stream_max: r1(Math.max(0, ...P.st)), share_p50: r1(med(P.share)), calls_p50: med(P.calls), tris_k_p50: Math.round(med(P.tris) / 1000), canvas_w: renderer.domElement.width, canvas_h: renderer.domElement.height };
+      js_p50: r1(med(P.js)), render_p50: r1(med(P.rd)), stream_p50: r1(med(P.st)), stream_max: r1(Math.max(0, ...P.st)), share_p50: r1(med(P.share)), calls_p50: med(P.calls), tris_k_p50: Math.round(med(P.tris) / 1000), canvas_w: renderer.domElement.width, canvas_h: renderer.domElement.height,
+      alt_m: P.alt.length ? Math.round(med(P.alt)) : null, agl_m: P.agl.length ? Math.round(med(P.agl)) : null, speed_kmh: P.spd.length ? Math.round(med(P.spd) * 3.6) : null, x: P.x != null ? Math.round(P.x) : null, z: P.z != null ? Math.round(P.z) : null, cockpit_share: r1(P.ck / P.ms.length) }; // (medians over the window; x/z where it ended)
     if (P.window === 'start') R.perf = stats;
     analytics.capture('flight_perf', { location: R.location, kind: R.kind, world: R.world, quality_tier: R.quality_tier, gpu: R.gpu, ...stats });
   } catch (err) { console.warn('flight_perf', err); }
@@ -1577,7 +1579,7 @@ function governPerf(dt) {
   if (state !== 'flight' && state !== 'hangar') return;
   const manual = settings.quality !== 'auto'; // a chosen tier keeps all its content; only the resolution adapts
   const now = performance.now();
-  if (ms > 100) return; // ignore hitches (loading, tab switches)
+  if (ms > Math.max(250, perf.ema * 4)) return; // ignore hitches (loading, tab switches): against the recent frame time, not a fixed 100 ms, which threw away the tablet's steady ~100 ms frames over a city (#463)
   if (perf.ema > 22) { perf.slowT += dt; perf.fastT = 0; } else if (perf.ema < 17.5) { perf.fastT += dt; perf.slowT = 0; } else { perf.slowT = perf.fastT = 0; }
   if (now - perf.lastChange < 1500) return;
   if (manual) {
