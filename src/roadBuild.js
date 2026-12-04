@@ -41,6 +41,27 @@ export const strip = (add, rd, offs, hf, seg, material, uvf, gap = -1, info = nu
 };
 export const isBr = (rd, i) => !!(rd.bridge?.[i] && rd.bridge?.[(i + 1) % rd.pts.length]);
 
+// A road wholly inside the baked layout's chunks (roads.js marks it rd.lean) is only ever seen from past the layout's reach:
+// nearer, the layout draws it and its ribbons are clipped (layout/runtime.js clip). Its ribbons are built from its centre
+// line thinned to within LEAN_XZ m across and LEAN_Y m in height (Douglas-Peucker): its points come every ~11 m (the
+// grade's stations), two in three of them on a straight, even grade. Bridge and tube points and their neighbours kept (the
+// deck's carriageway meets its bridge, roads.js bridgeMeshGen, at every point), the ends kept; S: each kept point's
+// distance along the road as it was, so its junctions (rjunc, junctionPoints) land where they did.
+export const LEAN_XZ = 1, LEAN_Y = 0.3;
+export function leanRoad(rd) {
+  const P = rd.pts, n = P.length; if (rd.closed || n < 3) return rd;
+  const keep = new Uint8Array(n), br = rd.bridge, tb = rd.tube; keep[0] = keep[n - 1] = 1;
+  for (let i = 0; i < n; i++) if (br?.[i] || tb?.[i] || br?.[i - 1] || br?.[i + 1] || tb?.[i - 1] || tb?.[i + 1]) keep[i] = 1;
+  const run = (a0, b0) => { const st = [a0, b0]; while (st.length) { const b = st.pop(), a = st.pop(); let wi = -1, wd = 1; const A = P[a], B = P[b], dx = B.x - A.x, dz = B.z - A.z, dy = B.y - A.y, L2 = dx * dx + dz * dz || 1e-9;
+    for (let i = a + 1; i < b; i++) { const p = P[i], t = Math.max(0, Math.min(1, ((p.x - A.x) * dx + (p.z - A.z) * dz) / L2)), d = Math.max(Math.hypot(p.x - A.x - dx * t, p.z - A.z - dz * t) / LEAN_XZ, Math.abs(p.y - A.y - dy * t) / LEAN_Y); if (d > wd) { wd = d; wi = i; } }
+    if (wi >= 0) { keep[wi] = 1; st.push(a, wi, wi, b); } } };
+  for (let a = 0, i = 1; i < n; i++) if (keep[i]) { if (i - a > 1) run(a, i); a = i; }
+  let m = 0; for (let i = 0; i < n; i++) m += keep[i]; if (m === n) return rd;
+  const S0 = along(P), pts = [], bridge = br ? [] : undefined, tube = tb ? [] : undefined, S = [];
+  for (let i = 0; i < n; i++) if (keep[i]) { pts.push(P[i]); bridge?.push(br[i]); tube?.push(tb[i]); S.push(S0[i]); }
+  return { ...rd, pts, bridge, tube, S, lean: false };
+}
+
 // O: { city, sidewalk (a city's pavements drawn), deck (decks' and tubes' own tarmac, the layout's places), skirtsOn, SW (skirts' width), junctions }
 export function roadMesher(O, H) {
   const S = (...a) => strip(H.add, ...a);
@@ -140,6 +161,7 @@ export function roadMesher(O, H) {
   };
   const orMark = (a, b) => { if (!a || !b) return a || b; for (let i = 0; i < a.length; i++) a[i] |= b[i]; return a; };
   const roadMesh = (rd, k) => {
+    if (rd.lean) rd = leanRoad(rd);
     if (rd.minor) return minorMesh(rd, k);
     const hw = rd.width / 2, info = [hw, H.style(rd), (k * 7.31) % 97], jp0 = junctionPoints(rd, H.J(k)), mark = orMark(O.city ? null : overlaps(jp0, hw), boxMark(jp0, k, hw)), // (not a city's: New York's every junction mouth, +1.4M triangles; its gentle streets are covered by the detail mesh lying under them, World.updateDetail)
       jp = mark ? refine(jp0, mark) : jp0;
@@ -204,7 +226,7 @@ export function segNearPoly(a, b, r, poly) {
 
 export const RJ_Q = 16; // (the clearance's steps a metre in rjunc's code; roadSurface.js decodes it)
 export function junctionPoints(rd, J) {
-  const P = rd.pts, n = P.length, S = along(P);
+  const P = rd.pts, n = P.length, S = rd.S || along(P); // (S: a lean road's distances as they were, leanRoad)
   const code = (j, r) => Math.round((r ?? j.r) * RJ_Q) * 32 + (j.stop ? 1 : 0) + (j.walk ? 2 : 0) + (j.side >= 0 ? 4 : 0) + (j.side <= 0 ? 8 : 0) + (j.box ? 16 : 0);
   const pts = [], ss = [], br = [], tb = [];
   let k = 0;
