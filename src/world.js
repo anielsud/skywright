@@ -93,6 +93,15 @@ export function detailLow(h0, on, k, n, lift) {
   return m === Infinity ? h0[k] : on[k] ? Math.min(h0[k], m) : Math.min(h0[k], m + lift);
 }
 
+// Static parts of the World, their matrices made once (three otherwise composes every object's matrix and multiplies it
+// into its world matrix every frame: ~570 objects at New York, ~3 ms of a 4x-throttled frame). The terrain core, the road
+// tiles and the shore water: their geometry is in world coordinates and nothing moves them (no transform is set in
+// roads.js). onAdd: what's added to it later (road tiles as they're built) frozen as it's added.
+function freeze(root, onAdd = false) {
+  root.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = false; });
+  if (onAdd) { const add = root.add; root.add = function (...objs) { const r = add.apply(this, objs); for (const o of objs) o.traverse((x) => { x.updateMatrix(); x.matrixAutoUpdate = false; }); return r; }; }
+}
+
 export class World {
   constructor(renderer, scene, opts) {
     this.renderer = renderer; this.scene = scene;
@@ -293,8 +302,8 @@ export class World {
     const mat = terrainMaterial(maps);
     this.terrainMat = mat; this.patchMat = terrainMaterial(maps, true); this.detailMat = terrainMaterial(maps, 'detail');
     this.terrainMaps = maps; this.layout?.clip(mat, this.patchMat, this.detailMat); // (inside a layout chunk the layout draws the ground)
-    this.terrain = this.coreChunks(geo, mat); this.group.add(this.terrain);
-    this.roadGroup = buildRoadMeshes(this, this.net); this.group.add(this.roadGroup);
+    this.terrain = this.coreChunks(geo, mat); this.group.add(this.terrain); freeze(this.terrain);
+    this.roadGroup = buildRoadMeshes(this, this.net); this.group.add(this.roadGroup); freeze(this.roadGroup, true);
     this.buildPatch(); this.buildDetail();
     if (this.layout) { this.layout.start(maps); this.group.add(this.layout.group); }
   }
@@ -723,7 +732,7 @@ export class World {
     w.rotation.x = -Math.PI / 2; w.position.y = this.waterLevel;
     this.waterMat = mat;
     this.water = w; this.group.add(w);
-    this.shoreWater = this.buildShoreWater(waterMaterial({ U: mat.userData.U, shore: true }));
+    this.shoreWater = this.buildShoreWater(waterMaterial({ U: mat.userData.U, shore: true })); freeze(this.shoreWater);
     this.group.add(this.shoreWater);
     this.layout?.waterReady(); // (the layout started in buildTerrain, before this: its water hooked up now, #358)
   }
