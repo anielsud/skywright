@@ -333,7 +333,7 @@ export function buildRoadMeshes(w, net) {
         runLen = 0;
         const yaw = Math.atan2(-r.z, r.x);
         bridgeGeos.push(new THREE.BoxGeometry(hw * 2 - 0.5, 1.2, 2.2).rotateY(yaw).translate(p.x, p.y - 2.0, p.z)); // pier cap
-        for (const s of [-1, 1]) { const cx = p.x + r.x * hw * 0.5 * s, cz = p.z + r.z * hw * 0.5 * s; if (onOther(rd, cx, cz, p.y, 1)) continue; const cb = Math.min(w.sampleGrid(cx, cz), meshH(cx, cz)) - 1.5, ch = p.y - 2.6 - cb; if (ch > 0.5) bridgeGeos.push(new THREE.CylinderGeometry(0.75, 0.95, ch, 10).translate(cx, cb + ch / 2, cz)); }
+        for (const s of [-1, 1]) { const cx = p.x + r.x * hw * 0.5 * s, cz = p.z + r.z * hw * 0.5 * s; if (onOther(rd, cx, cz, p.y, 1)) continue; const cb = Math.min(w.sampleGrid(cx, cz), meshH(cx, cz)) - 1.5, ch = p.y - 2.6 - cb; if (ch > 0.5) bridgeGeos.push(new THREE.CylinderGeometry(0.75, 0.95, ch, 8, 1, true).translate(cx, cb + ch / 2, cz)); /* (8 sides, no ends: its top under the pier cap, its foot 1.5 m in the ground; 16 triangles, not 40) */ }
       }
     }
     for (const dp of decks.values()) if (dp.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(dp, 3)); bridgeGeos.push(g); }
@@ -423,11 +423,14 @@ export function buildRoadMeshes(w, net) {
   const roadBox = (rd) => { let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity; const P = rd.pts, hw = rd.width / 2 + VERGE + (PAVE[rd.kind] ?? 3.5);
     for (let i = 0; i < P.length; i++) { const p = P[i]; if (!baked(p.x, p.z) || (i && !baked((p.x + P[i - 1].x) / 2, (p.z + P[i - 1].z) / 2))) return null; x0 = Math.min(x0, p.x); z0 = Math.min(z0, p.z); x1 = Math.max(x1, p.x); z1 = Math.max(z1, p.z); }
     return boxIn(x0 - hw, z0 - hw, x1 + hw, z1 + hw) ? [x0 - hw, z0 - hw, x1 + hw, z1 + hw] : null; };
+  // (a road wholly in baked chunks: its ribbons from its thinned centre line, roadBuild.js leanRoad; worked out once a road)
+  const leanOf = LAY ? new Int8Array(net.roads.length).fill(-1) : null, isLean = (k) => !!leanOf && (leanOf[k] < 0 ? (leanOf[k] = roadBox(net.roads[k]) ? 1 : 0) : leanOf[k]) === 1;
+  const rdOf = (k) => (isLean(k) ? { ...net.roads[k], lean: true } : net.roads[k]);
   const far = (b, cam) => Math.max(Math.abs(b[0] - cam.x), Math.abs(b[2] - cam.x)) ** 2 + Math.max(Math.abs(b[1] - cam.z), Math.abs(b[3] - cam.z)) ** 2; // (squared, to its farthest corner)
   const covered = (b, cam) => !!b && !!cam && far(b, cam) < LAY_D * LAY_D;
   // the ground's meshes of a tile's roads ks, junctions js and plazas as, merged per material into t's meshes
   const groundMeshes = (t, ks, js, as) => {
-    for (const k of ks) roadMesh(net.roads[k], k);
+    for (const k of ks) roadMesh(rdOf(k), k);
     jBox = acc(); jPave = acc();
     for (const B of js) junctionMesh(B, (B.nd * 7.31) % 97);
     for (const A of as) plazaMesh(A);
@@ -477,7 +480,7 @@ export function buildRoadMeshes(w, net) {
     for (const k of ks) {
       const rd = net.roads[k], P = rd.pts, pts = new Float64Array(P.length * 3);
       for (let i = 0; i < P.length; i++) { const p = P[i]; pts[i * 3] = p.x; pts[i * 3 + 1] = p.y; pts[i * 3 + 2] = p.z; if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.z < z0) z0 = p.z; if (p.z > z1) z1 = p.z; }
-      roads.push({ k, pts, width: rd.width, kind: rd.kind, minor: rd.minor, surf: rd.surf, baked: rd.baked, real: rd.real, closed: rd.closed, bridge: rd.bridge, tube: rd.tube, style: roadStyle(region, rd, city) });
+      roads.push({ k, pts, width: rd.width, kind: rd.kind, minor: rd.minor, surf: rd.surf, baked: rd.baked, real: rd.real, closed: rd.closed, bridge: rd.bridge, tube: rd.tube, style: roadStyle(region, rd, city), lean: isLean(k) });
       Js.push([k, J[k].map((j) => ({ s: j.s, r: j.r, rA: j.rA, rB: j.rB, stop: j.stop, walk: j.walk, side: j.side, box: !!j.box }))]);
     }
     const m = 64; // (past any ribbon's reach: boxMark's)
@@ -532,7 +535,7 @@ export function buildRoadMeshes(w, net) {
     let geos = null;
     if (ks.length && !page && rw()) { swapOut(); geos = yield* rwTile(ks); swapIn(); } // (a city's: in the road worker)
     if (geos) addGeos(geos);
-    else for (const k of ks) { roadMesh(net.roads[k], k); swapOut(); yield; swapIn(); }
+    else for (const k of ks) { roadMesh(rdOf(k), k); swapOut(); yield; swapIn(); }
     jBox = acc(); jPave = acc(); let tj = performance.now(); // (a tile's junction boxes and plazas a slice at a time: a big tile's at once was ~120 ms at 4x throttle)
     for (const B of js) { junctionMesh(B, (B.nd * 7.31) % 97); if (performance.now() - tj > 4) { swapOut(); yield; swapIn(); tj = performance.now(); } }
     for (const A of as) { for (const pg = plazaMeshGen(A); !pg.next().done;) { swapOut(); yield; swapIn(); } if (performance.now() - tj > 4) { swapOut(); yield; swapIn(); tj = performance.now(); } }
@@ -566,7 +569,7 @@ export function buildRoadMeshes(w, net) {
     if (ks.length && rw()) { pending = null; geos = yield* rwTile(ks); }
     pending = mine;
     if (geos) addGeos(geos);
-    else for (const k of ks) { roadMesh(net.roads[k], k); pending = null; yield; pending = mine; }
+    else for (const k of ks) { roadMesh(rdOf(k), k); pending = null; yield; pending = mine; }
     groundMeshes(t, [], of('juncs'), of('plazas'));
     for (const [material, geos] of pending) {
       if (material === KERB) continue;
@@ -614,7 +617,7 @@ export function buildRoadMeshes(w, net) {
   // (mergeGeometries, as buildTile merges them); the worker's message for them, for a worker of the check's own)
   const KEY = new Map(Object.entries(MAT).map(([k, m]) => [m, k]));
   Object.assign(group.userData, { roadWorker: rw, rwCfg, rwHasGround: () => !!rwL?.lanes.some((L) => L.st.g), rwMsg: (ks) => rwMsg(ks, new Set()),
-    ribbons: (ks) => { const was = pending; pending = new Map(); try { for (const k of ks) roadMesh(net.roads[k], k); return [...pending].map(([m, gs]) => [KEY.get(m), mergeGeometries(gs)]); } finally { pending = was; } } });
+    ribbons: (ks) => { const was = pending; pending = new Map(); try { for (const k of ks) roadMesh(rdOf(k), k); return [...pending].map(([m, gs]) => [KEY.get(m), mergeGeometries(gs)]); } finally { pending = was; } } });
   if (railGeos.length) group.add(new THREE.Mesh(mergeAll(railGeos), steel));
   return group;
 }
