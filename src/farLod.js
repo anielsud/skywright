@@ -23,11 +23,15 @@ export class FarLOD extends THREE.Object3D {
 // (a wing's planform, a fuselage's side profile) cut down to at most 8 corners and extruded through that axis's
 // extent, in the colour of the part's biggest piece. objs: the parts' objects (under root); parts under minSize metres
 // across are left out. Returns faces [[p0, p1, p2(, p3)], col] in root's frame, counter-clockwise seen from outside.
-export function standIn(objs, root, minSize = 0.8) {
+// (standInGen: a generator, yielding between parts every ~4 ms: a parked plane's at once was a ~90 ms frame at 4x throttle)
+export function standIn(objs, root, minSize = 0.8) { const g = standInGen(objs, root, minSize); for (;;) { const r = g.next(); if (r.done) return r.value; } }
+export function* standInGen(objs, root, minSize = 0.8) {
   root.updateMatrixWorld(true);
   const inv = root.matrixWorld.clone().invert(), toPart = new THREE.Matrix4(), m = new THREE.Matrix4(), v = new THREE.Vector3(), faces = [];
+  let tq = performance.now();
   for (const o of objs) {
     if (!o) continue;
+    if (performance.now() - tq > 4) { yield; tq = performance.now(); }
     toPart.copy(o.matrixWorld).invert();
     const P = [], sum = [0, 0, 0, 0];
     o.traverse((c) => {

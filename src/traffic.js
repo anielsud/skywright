@@ -8,7 +8,8 @@ import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
 import { Vehicles } from './vehicles.js';
 import { assembleGen, kitify } from './planeDetail.js';
 import { NavLights, lightLayout, heliLamps } from './navLights.js';
-import { FarLOD, standIn, standInMesh } from './farLod.js';
+import { FarLOD, standIn, standInGen, standInMesh } from './farLod.js';
+import { FB } from './frameBudget.js';
 
 // Merge a static object tree into one mesh per material (huge draw-call saving for parked planes etc.).
 // (a generator: a piece's geometry a slice, ~4 ms, and a material's merge a step: mergeByMaterial runs it to its end)
@@ -79,12 +80,12 @@ const _parked = new Map();
 export function* parkedStaticGen(design) {
   const k = JSON.stringify(design);
   let t = _parked.get(k);
-  if (!t) { const g = yield* buildStaticGen(design), mm = yield* mergeByMaterialGen(g); yield; t = _parked.get(k); if (!t) { if (_parked.size >= 16) _parked.delete(_parked.keys().next().value); _parked.set(k, (t = { m: mm, far: standIn(g.children, g, 1) })); } }
+  if (!t) { const g = yield* buildStaticGen(design), mm = yield* mergeByMaterialGen(g); yield; const far = yield* standInGen(g.children, g, 1); t = _parked.get(k); if (!t) { if (_parked.size >= 16) _parked.delete(_parked.keys().next().value); _parked.set(k, (t = { m: mm, far })); } }
   const c = t.m.clone(); c.userData.far = t.far; return c; // (userData.far: its far stand-in's faces, standIn: World.addParked draws them from a distance)
 }
 export const parkedStatic = (design) => runGen(parkedStaticGen(design));
-// a generator as a World.later job: ~6 ms of it a frame, the rest put back first in L
-export const sliced = (gen, L) => { const job = () => { const t = performance.now(); let r; do r = gen.next(); while (!r.done && performance.now() - t < 6); if (!r.done) L.unshift(job); }; return job; };
+// a generator as a World.later job: the frame's share of it (FB.later), the rest put back first in L
+export const sliced = (gen, L) => { const job = () => { const t = performance.now(); let r; do r = gen.next(); while (!r.done && performance.now() - t < FB.later); if (!r.done) L.unshift(job); }; return job; }; // (FB.later: the frame's share for World.later, frameBudget.js)
 
 function colored(geo, c) { const g = geo.index ? geo.toNonIndexed() : geo; const n = g.attributes.position.count, a = new Float32Array(n * 3), cc = new THREE.Color(c); for (let i = 0; i < n; i++) { a[i * 3] = cc.r; a[i * 3 + 1] = cc.g; a[i * 3 + 2] = cc.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; }
 
