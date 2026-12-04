@@ -84,11 +84,12 @@ export function whole(S) {
 // restart.py's verdicts as [[name, ok, detail]] lists for T.checks.
 
 // What snap() measures (GPU textures) must all be uploaded: one frame drawn (it sets up the shadow maps and the
-// post-processing targets), then every texture the scene's materials use uploaded directly (restart.py's UPLOAD).
+// post-processing targets), then every texture the scene's materials use uploaded directly (restart.py's UPLOAD), the
+// uniforms an onBeforeCompile material keeps in userData.U too.
 export async function upload(S) {
   const r = S.renderer, seen = new Set(), up = (t) => { if (t?.isTexture && !seen.has(t) && t.image !== undefined) { seen.add(t); r.initTexture(t); } };
   await new Promise((res) => requestAnimationFrame(res));
-  S.F.scene.traverse((o) => { for (const m of [].concat(o.material || [])) { for (const k in m) up(m[k]); for (const k in m.uniforms || {}) up(m.uniforms[k]?.value); } });
+  S.F.scene.traverse((o) => { for (const m of [].concat(o.material || [])) { for (const k in m) up(m[k]); for (const k in m.uniforms || {}) up(m.uniforms[k]?.value); for (const k in m.userData?.U || {}) up(m.userData.U[k]?.value); } }); // (userData.U: an onBeforeCompile material's own uniforms, e.g. the outer terrain tiles' albedoTex / normTex, as main.js compileAsync uploads them: without them a fresh start counted the tiles streamed in after its warm-up as not uploaded, 151 textures against a restart's 205, #407)
   return seen.size;
 }
 // The streaming round the camera finished: the baked layout's chunks (nothing queued, meshing in its workers, loading or
