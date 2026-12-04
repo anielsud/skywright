@@ -21,7 +21,7 @@ import * as THREE from 'three';
 import { mergeVertices } from '../vendor/addons/BufferGeometryUtils.js';
 import { M } from './materials.js';
 import { PM } from './planeMaterials.js';
-import { RELIEF_K } from './parkedBatch.js';
+import { RELIEF_K } from './materialMerge.js';
 import { V, mx, bar, pipe, shell, Bag, seatGeo, boxObstacle } from './partDetail.js';
 import { LivePanel, Shape, sweep, color } from './liveDisplays.js';
 import { planeMap, planeMapKey } from './liveScreens.js';
@@ -46,7 +46,7 @@ const RELIEF = /* glsl */`
 const RELIEFS = [];
 function relief(m, field, key, tint = '', rough = '') { // (key: which kind, for reading)
   const K = { value: RELIEFS.length }; RELIEFS.push({ field, tint, rough });
-  RELIEF_K.set(m, K.value); // (parkedBatch.js: the kind per vertex, all the parked planes' relief in one draw)
+  RELIEF_K.set(m, K.value); // (materialMerge.js: the kind per vertex, so relief materials can share a draw)
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uRelK = K;
     const pick = (f) => RELIEFS.map((r, i) => `${i ? 'else ' : ''}if (uRelK < ${i}.5) { ${f(r)} }`).join('\n');

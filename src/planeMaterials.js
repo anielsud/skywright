@@ -69,7 +69,7 @@ function skinCompile(sh) {
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n    material.clearcoat *= 1.0 - grime * 0.85;');
   }
 }
-skinCompile.parkSafe = 'skin'; /* (its state is this.userData.grime, part of what parkedBatch.js compares) */
+skinCompile.parkSafe = 'skin'; /* (its state is this.userData.grime, part of what materialMerge.js compares) */
 
 // Cabin windows for airliner tubes: channel-0 lathe UVs (u along the body 0..1, v around: 0 top, 0.25 right, 0.75 left).
 export function windowTexture(count = 40) {
@@ -151,7 +151,7 @@ const DECAL_VS = (sh) => {
       if (sign(determinant(mat3(modelMatrix))) * normal.x > 0.0) vMapUv.x = 1.0 - vMapUv.x;
     #endif`);
 };
-DECAL_VS.parkSafe = 'decal'; /* (stateless: parkedBatch.js may share it between equal materials) */
+DECAL_VS.parkSafe = 'decal'; /* (stateless: materialMerge.js may share it between equal materials) */
 
 function regTexture(text, dark) {
   return cached('regTex' + text + dark, () => {
@@ -245,7 +245,7 @@ export const PM = {
         // premultiplied: the haze laid over the glass is only as strong as the glass is opaque
         .replace('#include <fog_fragment>', 'vec3 preFog = gl_FragColor.rgb;\n#include <fog_fragment>\ngl_FragColor.rgb = mix(preFog, gl_FragColor.rgb, gl_FragColor.a);');
     };
-    m.onBeforeCompile.parkSafe = 'canopy'; // (no state but this material's own: parkedBatch.js may share it between equal ones)
+    m.onBeforeCompile.parkSafe = 'canopy'; /* (no state but this material's own: materialMerge.js may share it between equal ones) */
     m.customProgramCacheKey = () => 'canopy';
     return m;
   }),

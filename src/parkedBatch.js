@@ -6,80 +6,12 @@
 //  1. one material used by several stands or designs (a twin parked twice, the kit metal every design shares) is one
 //     THREE.BatchedMesh: each geometry stored once, an instance per stand. (Not InstancedMesh: its shadow-pass shader is
 //     a program nothing else compiles at load, so it stalled a frame in flight; acBatch.js already compiles batching's.)
-//  2. materials that differ only in colour are one material with the colour per vertex (three's vertexColors), when
-//     their shader hook is known to hold no state of its own (parkSafe below). Livery skins never: their hook holds the
-//     design's livery tables.
-//  3. the cockpit relief materials (bubbleCockpit.js: one program, the kind picked by a uniform) are one material with
-//     the kind, roughness and metalness per vertex too.
+//  2. materials that can share a draw (materialMerge.js: equal but for colour, roughness and metalness, or a relief
+//     kind, under hooks with no state of their own) are one material with those per vertex. Livery skins never: their
+//     hook holds the design's livery tables.
 // A material on one stand only stays a plain mesh of its own, as before. Nothing changes on screen.
 import * as THREE from 'three';
-
-// bubbleCockpit.js relief(): each relief material's kind (its uRelK), for the parked planes' per-vertex copy
-export const RELIEF_K = new WeakMap();
-
-const fnId = new WeakMap(); let fnN = 0;
-const idOf = (f) => { if (!fnId.has(f)) fnId.set(f, ++fnN); return fnId.get(f); };
-// How a material's shader hook can be shared: 'proto' or a parkSafe tag (no state beyond the material itself: it may be
-// shared by equal materials), 'relief' (its kind moves into the vertices), or its own identity (never shared).
-function hookKey(m) {
-  const h = m.onBeforeCompile;
-  if (h === THREE.Material.prototype.onBeforeCompile) return 'proto'; // (read now: shaders.js replaces it after this module may have loaded)
-  if (RELIEF_K.has(m)) return 'relief';
-  if (h?.parkSafe) return 'safe:' + h.parkSafe;
-  return 'fn' + idOf(h) + ':' + (m.customProgramCacheKey?.() ?? '');
-}
-const val = (v) => (v == null || typeof v !== 'object' ? v : v.isTexture ? 'tex:' + v.uuid : v.isColor ? v.getHex() : v.toArray ? v.toArray() : JSON.stringify(v));
-// Everything about a material but its name and the per-vertex fields (skip): equal keys draw the same.
-function matKey(m, skip) {
-  const out = [m.type, hookKey(m), JSON.stringify(m.userData)];
-  for (const k of Object.keys(m).sort()) {
-    if (k === 'uuid' || k === 'id' || k === 'name' || k === 'version' || k === 'userData' || k === '_listeners' || skip.has(k) || typeof m[k] === 'function') continue;
-    out.push(k + '=' + val(m[k]));
-  }
-  return out.join('|');
-}
-const PER_VERTEX = { none: new Set(), color: new Set(['color']), relief: new Set(['color', 'roughness', 'metalness']) };
-const modeOf = (m) => {
-  const h = hookKey(m);
-  if (h === 'relief') return 'relief';
-  if ((h === 'proto' || h.startsWith('safe:')) && m.color && !m.vertexColors) return 'color';
-  return 'none';
-};
-const attrSig = (g) => Object.keys(g.attributes).sort().map((k) => { const a = g.attributes[k]; return k + a.itemSize + a.array.constructor.name; }).join(',') + (g.index ? '|i' : '|-');
-
-// One material for a group that differs only in its per-vertex fields: the first one's copy with those moved into the
-// vertices (color: vertexColors; relief: its kind, roughness and metalness, read from attributes by its shader).
-function sharedMaterial(src, mode) {
-  const m = src.clone(); m.name = (src.name || src.type) + ' (parked)';
-  m.onBeforeCompile = src.onBeforeCompile; m.customProgramCacheKey = src.customProgramCacheKey; // (clone doesn't copy them)
-  m.color.set(0xffffff); m.vertexColors = true;
-  if (mode === 'relief') {
-    const hook = src.onBeforeCompile;
-    m.onBeforeCompile = function (sh, r) {
-      hook.call(this, sh, r);
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float relK; attribute vec2 relRM; varying float vRelK; varying vec2 vRelRM;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRelK = relK; vRelRM = relRM;');
-      /* (not #define roughness: that renames three's material.roughness too, and the program fails to link. The relief
-         materials have no roughness or metalness maps, so those two chunks are just the uniform read) */
-      sh.fragmentShader = sh.fragmentShader.replace('uniform float uRelK;', 'varying float vRelK; varying vec2 vRelRM;\n#define uRelK vRelK')
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vRelRM.x;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vRelRM.y;');
-    };
-    m.customProgramCacheKey = () => 'relief2-bub-parked';
-  }
-  return m;
-}
-// a geometry's attributes as they are, plus its material's per-vertex fields (the arrays shared, not copied: the
-// batch copies what it draws)
-function withFields(g, mat, mode) {
-  if (mode === 'none') return g;
-  const out = new THREE.BufferGeometry(), n = g.attributes.position.count;
-  for (const [k, a] of Object.entries(g.attributes)) out.setAttribute(k, a);
-  if (g.index) out.setIndex(g.index);
-  const fill = (size, vals) => { const a = new Float32Array(n * size); for (let i = 0; i < n; i++) a.set(vals, i * size); return new THREE.BufferAttribute(a, size); };
-  out.setAttribute('color', fill(3, [mat.color.r, mat.color.g, mat.color.b])); // (linear, as three reads vertex colours)
-  if (mode === 'relief') { out.setAttribute('relK', fill(1, [RELIEF_K.get(mat)])); out.setAttribute('relRM', fill(2, [mat.roughness, mat.metalness])); }
-  return out;
-}
+import { matKey, modeOf, PER_VERTEX, attrSig, sharedMaterial, withFields } from './materialMerge.js';
 
 // placed: [{ o }] each stand's parked plane (a group of meshes, already posed on its stand). Returns { objects, dispose }.
 export function batchParked(placed) {

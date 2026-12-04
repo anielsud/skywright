@@ -1390,6 +1390,7 @@ function stepFlight(dtReal) {
   }
   for (const k in engines) engines[k].pos.divideScalar(engines[k].count);
   const cockpit = rig.mode === 'cockpit' && !ac.dead;
+  ac.setInsideView?.(rig.mode === 'cockpit'); // (the interior's shadows: interiorDraws.js)
   let doppler = 1;
   if (!cockpit) {
     const toCam = flightCam.position.clone().sub(ac.x).normalize();
