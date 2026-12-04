@@ -22,12 +22,18 @@
 //          finished what it has back), the facade programs made since; a group's pack and index the first time (kept
 //          till its last job: drop). Out, each job's: its own vertices, its triangles over the group's vertices (a cell's
 //          sorted by sector: cityBuild.js farOut), its runs, for the page to finish (CityScenery.farFinish).
+// Given the ground (#404: 'ground', ground.js Ground.data(), shared memory; then 'chunk' / 'drop' as the baked layout's
+// chunks go active and are dropped, in order with the jobs) it reads those heights itself, bit for bit as the page's
+// layoutY (the layout's surface) and worldY (World.sampleGrid): a low tile in one round ('foot' builds it straight
+// away: its reply is 'build''s), a tall group with nothing to ask. It asks only where its Ground has no ground (NaN:
+// past the core, the page's streamed terrain tiles).
 // The records are kept in one buffer the size of city.bin's, filled tile by tile (the pages a tile's records are in:
 // what's never sent is never written, so never takes memory).
 import { CityBuilder, readRec, area2, farRun, farOut, farDone } from './cityBuild.js';
 import { indexSegs } from './setback.js';
 import { Facades, withFacades } from './facades.js';
 import { packWriter, packFurn, packOps, packStats } from './cityMsg.js';
+import { Ground } from './ground.js';
 
 const SEG = 10; // (numbers a building-line segment: setback.js indexSegs)
 
@@ -41,8 +47,8 @@ class WorkerCity extends CityBuilder {
   layoutOn() { return this.lyOn; }
   // (a tall group's round, miss: a height it hasn't got asked for, and 0 meanwhile, not NaN: building() stops at a
   // footprint's first corner off the layout, so NaN would ask for one corner a round)
-  layoutY(x, z) { const k = x + ',' + z, y = this.hy.get(k); if (y !== undefined) return y; if (!this.miss) return NaN; if (!this.miss.seen.has('l' + k)) { this.miss.seen.add('l' + k); this.miss.ly.push(x, z); } return 0; }
-  worldY(x, z) { const k = x + ',' + z, y = this.hw.get(k); if (y !== undefined) return y; if (!this.miss) return NaN; if (!this.miss.seen.has('w' + k)) { this.miss.seen.add('w' + k); this.miss.wp.push(x, z); } return 0; }
+  layoutY(x, z) { if (this.G) return this.G.layoutAt(x, z); const k = x + ',' + z, y = this.hy.get(k); if (y !== undefined) return y; if (!this.miss) return NaN; if (!this.miss.seen.has('l' + k)) { this.miss.seen.add('l' + k); this.miss.ly.push(x, z); } return 0; }
+  worldY(x, z) { if (this.G) { const y = this.G.sampleGrid(x, z); if (y === y) return y; } const k = x + ',' + z, y = this.hw.get(k); if (y !== undefined) return y; if (!this.miss) return NaN; if (!this.miss.seen.has('w' + k)) { this.miss.seen.add('w' + k); this.miss.wp.push(x, z); } return 0; }
   marinaPatch() { return this.patch; }
   restore(t) { t.re = true; }
   lazyBoxes(t, P, holes, q, fit, one, exact, bt) { t.lz = [P, holes, q, fit, one, exact]; if (bt) t.lzT = bt.i + ',' + bt.j; } // (bt: the tile they're worked out for; a low tile's own)
@@ -67,7 +73,7 @@ class WorkerCity extends CityBuilder {
 }
 
 export function cityWorker() {
-  let C = null; // the city (WorkerCity)
+  let C = null, G = null; // the city (WorkerCity); the ground (ground.js), once sent
   const F = new Facades(), groups = new Map(); // (F: the page's facade programs, as sent; groups: the tall groups' packs and indices, by the page's id for them)
 
   // ---- 'foot': the tile's records, lines and footprints
@@ -90,11 +96,13 @@ export function cityWorker() {
       if (fp.pass?.length) for (const p of fp.P) wp.push(p[0], p[1]);
     }
     const L = Float64Array.from(ly), W = Float64Array.from(wp);
+    if (G) { let all = true; for (let k = 0; k < W.length && all; k += 2) { const y = G.sampleGrid(W[k], W[k + 1]); all = y === y; } // (its ground all here: built now, one round)
+      if (all) return build({ id: m.id, t: m.t, ly: new Float64Array(0), wp: new Float64Array(0), hy: new Float64Array(0), hw: new Float64Array(0) }, true); }
     return [{ id: m.id, ly: L, wp: W }, [L.buffer, W.buffer]];
   }
 
   // ---- 'build': the tile, as lowRecords builds it
-  function build(m) {
+  function build(m, one = false) {
     const at = (pts, h) => { const M = new Map(); for (let k = 0; k < h.length; k++) M.set(pts[k * 2] + ',' + pts[k * 2 + 1], h[k]); return M; };
     C.hy = at(m.ly, m.hy); C.hw = at(m.wp, m.hw); C.ops = [];
     const t = m.t, st = { o: t.lowOff, r: 0, cells: new Map() };
@@ -105,7 +113,7 @@ export function cityWorker() {
     const ops = packOps(C.ops, (h) => (h === st.fw?.box ? 'box' : h === st.fw?.tank ? 'tank' : ck.get(h))), stats = packStats(C);
     const fac = C.jobF.list(C.fac0); // (the programs this tile made, in order: ids from NCELL + fac0)
     C.feet = C.hy = C.hw = C.ops = C.jobF = null;
-    return [{ id: m.id, cells, fw, occ: st.occ || [], ops, stats, fac, fac0: C.fac0 }, tr];
+    return [{ id: m.id, cells, fw, occ: st.occ || [], ops, stats, fac, fac0: C.fac0, one }, tr];
   }
 
   // ---- 'tall', 'tallh': a tall group (realCity.js tallSend, tallArrive)
@@ -164,7 +172,10 @@ export function cityWorker() {
 
   return (m) => {
     try {
-      if (m.type === 'init') { C = new WorkerCity(m); F.sync(m.fac); groups.clear(); return null; } // (a pool worker is kept between flights: a new city's init starts it afresh; F only grows, as the page's table)
+      if (m.type === 'init') { C = new WorkerCity(m); F.sync(m.fac); groups.clear(); G = null; return null; }
+      if (m.type === 'ground') { G = new Ground(m.data); for (const c of m.chunks) G.addChunk(c); C.G = G; return null; }
+      if (m.type === 'chunk') { G?.addChunk(m.c); return null; }
+      if (m.type === 'drop') { G?.dropChunk(m.ix, m.iz); return null; } // (a pool worker is kept between flights: a new city's init starts it afresh; F only grows, as the page's table)
       return (m.type === 'far' ? far(m) : m.type === 'tall' ? tall(m) : m.type === 'tallh' ? tallh(m) : m.type === 'foot' ? foot(m) : build(m)) || null;
     } catch (err) { if (C) C.tjob = C.miss = C.jobF = null; return [{ id: m.id, far: m.type === 'far', tall: m.type === 'tall' || m.type === 'tallh', err: String(err?.stack || err) }, []]; }
   };

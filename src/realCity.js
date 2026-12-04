@@ -14,6 +14,7 @@ import { STEP, slice } from './stepClock.js';
 import { buildingMaterial, buildingDepthMaterial, furnMaterial, furnDepthMaterial, dmgAttr } from './buildings.js';
 import { C, NCELL, facadeSync, facadeTable } from './facades.js';
 import { Lanes } from './pool.js';
+import { isShared } from './ground.js';
 import { grant, spent } from './frameBudget.js';
 import { cityWorker } from './cityWork.js';
 import { unpackWriter, unpackFurn } from './cityMsg.js';
@@ -620,6 +621,7 @@ export class CityScenery extends CityBuilder {
       if (!this.cwEnd) { const ts = [...this.tiles.entries()].sort((a, b) => a[1].off - b[1].off); this.cwEnd = new Map(ts.map(([k], i) => [k, i + 1 < ts.length ? ts[i + 1][1].off : this.city.U.length])); } // (a tile's records: off up to the next tile's)
       this.cwL = new Lanes('city', this.cwInline(), cityWorker, (d, L) => this.cwReply(d, L));
       this.cwJobs = new Map(); this.cwTiles = new Set(); this.cwId = 0; this.farL = null; this.cwGid ??= 0;
+      if (!this.cwSub && this.w.layout) { this.cwSub = true; this.w.layout.onChunk((c, on) => { if (this.cwL) for (const L of this.cwL.lanes) if (L.st.g) L.postMessage(on ? { type: 'chunk', c: this.w.layout.physData(c) } : { type: 'drop', ix: c.ix, iz: c.iz }); }); } // (the baked layout's chunks as they go active or are dropped, in order with the jobs: the lanes given the ground, cwPrep)
     } catch (e) { console.warn('[city worker]', e); this.cwL = null; }
     return this.cwL;
   }
@@ -632,7 +634,15 @@ export class CityScenery extends CityBuilder {
   }
   // a lane's first job: the city's init (its records buffer, the facade programs so far), and what it's been sent kept
   // (have: the tiles whose records it has; fac: how many of the page's facade programs)
-  cwPrep(L) { if (L.st.init) return; L.st.init = true; L.st.have = new Set(); L.st.fac = facadeTable().length; L.postMessage(this.cwInit()); }
+  // Then the ground, once (#404: ground.js Ground, its arrays shared, nothing copied) with the baked layout's active chunks
+  // (then each as it goes active or is dropped: cw): it reads layoutY / worldY itself, a low tile in one round. Not when
+  // the page can't share memory (not cross-origin isolated): it asks, as before.
+  cwPrep(L) {
+    if (!L.st.init) { L.st.init = true; L.st.have = new Set(); L.st.fac = facadeTable().length; L.postMessage(this.cwInit()); }
+    const G = this.w.ground; if (L.st.g || L.iw || !G?.Hh || !isShared(G.Hh)) return; // (L.iw, in place: the page's reads mesh Node's lazy layout chunks, a Ground's can't; it asks, as before)
+    L.st.g = true; const LY = this.w.layout;
+    L.postMessage({ type: 'ground', data: G.data(), chunks: LY ? [...LY.active.values()].map((c) => LY.physData(c)) : [] });
+  }
   cwInline() { return STEP.on || typeof Worker === 'undefined'; }
   // (each update first: the lanes for the mode the game is in now (a job sent to a thread before the stepper took over
   // is given up and sent again in place, so a test's results never wait on a thread), then an in-place lane's replies)
@@ -658,7 +668,7 @@ export class CityScenery extends CityBuilder {
     const r = j.reply; if (!r) return false;
     j.reply = null;
     if (r.err) { console.warn('[city worker]', r.err); this.cwStop(true); return false; }
-    if (j.phase === 'foot') {
+    if (j.phase === 'foot' && !r.one) { // (r.one: built in one round, the worker read its ground itself: cwPrep)
       const hy = new Float64Array(r.ly.length / 2), hw = new Float64Array(r.wp.length / 2);
       for (let k = 0; k < hy.length; k++) hy[k] = this.layoutY(r.ly[k * 2], r.ly[k * 2 + 1]);
       for (let k = 0; k < hw.length; k++) hw[k] = this.worldY(r.wp[k * 2], r.wp[k * 2 + 1]);
@@ -666,7 +676,7 @@ export class CityScenery extends CityBuilder {
       j.L.postMessage({ type: 'build', id: j.id, t: j.t, ly: r.ly, wp: r.wp, hy, hw }, [r.ly.buffer, r.wp.buffer, hy.buffer, hw.buffer]);
       return false;
     }
-    t.job = null; this.cwTiles.delete(t); this.cwL.release(j.L);
+    t.job = null; this.cwTiles.delete(t); this.cwL.release(j.L); this.cwRounds = (this.cwRounds || 0) + (r.one || j.L.iw ? 0 : 1); // (cwRounds: tiles that asked the page for heights, tools/test/jobs/cityworker.js)
     this.lowArrive(t, r);
     return true;
   }
