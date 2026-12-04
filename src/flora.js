@@ -679,11 +679,9 @@ export class Flora {
       fl: fl ? { h: fl.h.toString(), wl: fl.wl } : null, keep: this.keep, towns: W.net.towns.map((t) => ({ c: { x: t.c.x, z: t.c.z }, size: t.size })), roads: W.roadHash, cover: C ? { x0: C.x0, z0: C.z0, size: C.size, n: C.n, d: C.d } : null },
     { type: 'ground', data: W.ground.data(), chunks: LY ? [...LY.active.values()].map((c) => LY.physData(c)) : [] }];
   }
-  // a cell the worker can make: wholly (with its rocks' stones, a few metres out) inside the core's fine grid
-  fwFits(c) {
-    const G = this.w.ground, lo = -G.half + 40, hi = -G.half + G.hR * G.hStep - 40, x0 = c.ci * CELL, z0 = c.cj * CELL;
-    return x0 > lo && z0 > lo && x0 + CELL < hi && z0 + CELL < hi;
-  }
+  // a cell the worker can make: in the core (its fine and coarse grids are the worker's), or past it on a built outer
+  // tile (pool.js sends those too); one reaching onto a tile not built yet comes back (fwNo) and is made here
+  fwFits(c) { return this.tileOf(c) !== undefined; }
   // cells to a free lane (false: none free)
   fwSend(cs) {
     const L = this.fwL.claim('flora', FW_JOBS); if (!L) return false;
