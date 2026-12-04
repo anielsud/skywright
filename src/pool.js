@@ -12,6 +12,7 @@
 //    free of such jobs for the layout's chunks (the ground under the aircraft). What a client has sent a worker before (a
 //    city's records, the roads' junction boxes, the facade programs) is the client's per worker (lane.st).
 import { InlineWorker } from './inlineWorker.js';
+import { isShared } from './ground.js';
 
 export const POOL = Math.max(1, Math.min(4, ((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4) - 2));
 const HELD = 4; // (a held worker's load, to the layout: its chunks go to the others first)
@@ -33,6 +34,18 @@ class Pool {
   // a layout chunk back: its entry off the worker's list, whichever layout sent it (an earlier flight's too: its reply
   // comes after that layout has gone, and no one else would take it off). d.mine: it was the current layout's.
   layDone(W, d) { const i = W.lay.findIndex((e) => e.gen === d.gen && e.k === d.id + ':' + d.level); if (i >= 0) W.lay.splice(i, 1); d.mine = i >= 0; }
+  // the World's ground to worker W, once a worker a World (workerGround.js: every handler on it reads it), with the
+  // baked layout's active chunks, then each chunk as it goes active or is dropped; false: none to share (not cross-origin
+  // isolated), the client asks the page as before. Before: each client posted it to each lane, ~3 x 4 posts of ~50-120 ms
+  // at 4x throttle at the start (its road surface's junctions cloned each time, ground.js roadsData)
+  groundTo(W, world) {
+    const g = world.ground; if (!g?.Hh || !isShared(g.Hh)) return false;
+    if (W.groundOf === g) return true;
+    W.groundOf = g; const LY = world.layout;
+    W.w.postMessage({ k: 'ground', type: 'ground', data: g.data(), chunks: LY ? [...LY.active.values()].map((c) => LY.physData(c)) : [] });
+    if (this.watched !== world) { this.watched = world; LY?.onChunk((c, on) => { if (this.watched !== world) return; for (const X of this.ws) if (X.groundOf === g) X.w.postMessage(on ? { k: 'ground', type: 'chunk', c: LY.physData(c) } : { k: 'ground', type: 'drop', ix: c.ix, iz: c.iz }); }); }
+    return true;
+  }
   // a worker's load, to the layout: its chunks in flight, and a held one counted as busy
   load(W) { return W.lay.length + (W.held ? HELD : 0); }
 }

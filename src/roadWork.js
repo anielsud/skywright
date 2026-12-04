@@ -15,12 +15,13 @@
 import { V3 } from './math3.js'; // (no three.js in the worker, #401)
 import { roadMesher } from './roadBuild.js';
 import { Ground } from './ground.js';
+import { WG } from './workerGround.js';
 
 const PAGE = { page: true };
 export function roadWorker() {
   const roads = new Map(), Js = new Map(), boxes = [];
   let cfg = null;
-  let M = null, G = null, job = null, known = null, miss = null, seen = null, pending = null;
+  let M = null, G = null, Gown = null, job = null, known = null, miss = null, seen = null, pending = null;
 
   const hooks = {
     // the ground: known (answered by the page) or asked for
@@ -67,15 +68,20 @@ export function roadWorker() {
     return [{ id, geos }, tr];
   }
 
+  // the ground it reads: its own, or the worker's one; a new one: the mesher made again with its road surface, the boxes
+  // it has had added again
+  function useGround() {
+    const g = Gown || WG.G; if (g === G) return;
+    G = g; hooks.RS = G ? G.rs : null; M = roadMesher({ ...cfg, junctions: [] }, hooks); M.addBoxes(boxes);
+  }
+
   return (m) => {
     try {
-      if (m.type === 'init') { cfg = m.cfg; roads.clear(); Js.clear(); boxes.length = 0; G = null; hooks.RS = null; job = null; M = roadMesher({ ...cfg, junctions: [] }, hooks); return null; } // (a pool worker is kept between flights: a place's init starts it afresh)
-      if (m.type === 'ground') { // (the mesher made again with its road surface, the boxes it has had added again)
-        G = new Ground(m.data); for (const c of m.chunks) G.addChunk(c);
-        hooks.RS = G.rs; M = roadMesher({ ...cfg, junctions: [] }, hooks); M.addBoxes(boxes); return null;
-      }
-      if (m.type === 'chunk') { G?.addChunk(m.c); return null; }
-      if (m.type === 'drop') { G?.dropChunk(m.ix, m.iz); return null; }
+      if (m.type === 'init') { cfg = m.cfg; roads.clear(); Js.clear(); boxes.length = 0; G = null; Gown = null; hooks.RS = null; job = null; M = roadMesher({ ...cfg, junctions: [] }, hooks); return null; } // (a pool worker is kept between flights: a place's init starts it afresh)
+      if (m.type === 'ground') { Gown = new Ground(m.data); for (const c of m.chunks) Gown.addChunk(c); useGround(); return null; } // (its own: in place, a test's worker)
+      if (m.type === 'chunk') { Gown?.addChunk(m.c); return null; }
+      if (m.type === 'drop') { Gown?.dropChunk(m.ix, m.iz); return null; }
+      useGround(); // (else the worker's one, workerGround.js: the mesher made again if it's a new one)
       if (m.type === 'tile') {
         for (const r of m.roads) roads.set(r.k, road(r));
         for (const [k, L] of m.J) Js.set(k, L);

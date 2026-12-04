@@ -34,6 +34,7 @@ import { indexSegs } from './setback.js';
 import { Facades, withFacades } from './facades.js';
 import { packWriter, packFurn, packOps, packStats } from './cityMsg.js';
 import { Ground } from './ground.js';
+import { WG } from './workerGround.js';
 
 const SEG = 10; // (numbers a building-line segment: setback.js indexSegs)
 
@@ -96,7 +97,7 @@ export function cityWorker() {
       if (fp.pass?.length) for (const p of fp.P) wp.push(p[0], p[1]);
     }
     const L = Float64Array.from(ly), W = Float64Array.from(wp);
-    if (G) { let all = true; for (let k = 0; k < W.length && all; k += 2) { const y = G.sampleGrid(W[k], W[k + 1]); all = y === y; } // (its ground all here: built now, one round)
+    const GG = C.G; if (GG) { let all = true; for (let k = 0; k < W.length && all; k += 2) { const y = GG.sampleGrid(W[k], W[k + 1]); all = y === y; } // (its ground all here: built now, one round)
       if (all) return build({ id: m.id, t: m.t, ly: new Float64Array(0), wp: new Float64Array(0), hy: new Float64Array(0), hw: new Float64Array(0) }, true); }
     return [{ id: m.id, ly: L, wp: W }, [L.buffer, W.buffer]];
   }
@@ -175,7 +176,8 @@ export function cityWorker() {
       if (m.type === 'init') { C = new WorkerCity(m); F.sync(m.fac); groups.clear(); G = null; return null; }
       if (m.type === 'ground') { G = new Ground(m.data); for (const c of m.chunks) G.addChunk(c); C.G = G; return null; }
       if (m.type === 'chunk') { G?.addChunk(m.c); return null; }
-      if (m.type === 'drop') { G?.dropChunk(m.ix, m.iz); return null; } // (a pool worker is kept between flights: a new city's init starts it afresh; F only grows, as the page's table)
+      if (m.type === 'drop') { G?.dropChunk(m.ix, m.iz); return null; }
+      if (C) C.G = G || WG.G; // (its own ground, or the worker's one: workerGround.js) // (a pool worker is kept between flights: a new city's init starts it afresh; F only grows, as the page's table)
       return (m.type === 'far' ? far(m) : m.type === 'tall' ? tall(m) : m.type === 'tallh' ? tallh(m) : m.type === 'foot' ? foot(m) : build(m)) || null;
     } catch (err) { if (C) C.tjob = C.miss = C.jobF = null; return [{ id: m.id, far: m.type === 'far', tall: m.type === 'tall' || m.type === 'tallh', err: String(err?.stack || err) }, []]; }
   };

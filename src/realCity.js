@@ -621,7 +621,6 @@ export class CityScenery extends CityBuilder {
       if (!this.cwEnd) { const ts = [...this.tiles.entries()].sort((a, b) => a[1].off - b[1].off); this.cwEnd = new Map(ts.map(([k], i) => [k, i + 1 < ts.length ? ts[i + 1][1].off : this.city.U.length])); } // (a tile's records: off up to the next tile's)
       this.cwL = new Lanes('city', this.cwInline(), cityWorker, (d, L) => this.cwReply(d, L));
       this.cwJobs = new Map(); this.cwTiles = new Set(); this.cwId = 0; this.farL = null; this.cwGid ??= 0;
-      if (!this.cwSub && this.w.layout) { this.cwSub = true; this.w.layout.onChunk((c, on) => { if (this.cwL) for (const L of this.cwL.lanes) if (L.st.g) L.postMessage(on ? { type: 'chunk', c: this.w.layout.physData(c) } : { type: 'drop', ix: c.ix, iz: c.iz }); }); } // (the baked layout's chunks as they go active or are dropped, in order with the jobs: the lanes given the ground, cwPrep)
     } catch (e) { console.warn('[city worker]', e); this.cwL = null; }
     return this.cwL;
   }
@@ -640,8 +639,7 @@ export class CityScenery extends CityBuilder {
   cwPrep(L) {
     if (!L.st.init) { L.st.init = true; L.st.have = new Set(); L.st.fac = facadeTable().length; L.postMessage(this.cwInit()); }
     const G = this.w.ground; if (L.st.g || L.iw || !G?.Hh || !isShared(G.Hh)) return; // (L.iw, in place: the page's reads mesh Node's lazy layout chunks, a Ground's can't; it asks, as before)
-    L.st.g = true; const LY = this.w.layout;
-    L.postMessage({ type: 'ground', data: G.data(), chunks: LY ? [...LY.active.values()].map((c) => LY.physData(c)) : [] });
+    L.st.g = this.cwL.pool.groundTo(L.W, this.w); // (the worker's one ground, posted once a worker, pool.js)
   }
   cwInline() { return STEP.on || typeof Worker === 'undefined'; }
   // (each update first: the lanes for the mode the game is in now (a job sent to a thread before the stepper took over

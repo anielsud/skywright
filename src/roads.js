@@ -463,10 +463,11 @@ export function buildRoadMeshes(w, net) {
   const rwPrep = (L) => {
     if (!L.st.init) { L.st.init = true; L.st.boxes = new Set(); L.postMessage({ type: 'init', cfg: rwCfg }); }
     const G = w.ground; if (L.st.g || !G?.Hh || !isShared(G.Hh)) return;
+    if (L.W) { L.st.g = rwL.pool.groundTo(L.W, w); return; } // (a thread: the worker's one ground, posted once a worker, pool.js)
     L.st.g = true; const LY = w.layout;
     L.postMessage({ type: 'ground', data: G.data(), chunks: LY ? [...LY.active.values()].map((c) => LY.physData(c)) : [] });
   };
-  w.layout?.onChunk((c, on) => { if (rwL) for (const L of rwL.lanes) if (L.st.g) L.postMessage(on ? { type: 'chunk', c: w.layout.physData(c) } : { type: 'drop', ix: c.ix, iz: c.iz }); });
+  w.layout?.onChunk((c, on) => { if (rwL) for (const L of rwL.lanes) if (L.st.g && L.iw) L.postMessage(on ? { type: 'chunk', c: w.layout.physData(c) } : { type: 'drop', ix: c.ix, iz: c.iz }); });
   const rwCfg = { city: !!w.loc.city, sidewalk: !!sidewalk, deck: !!deckTarmac, skirtsOn: !w.loc.city, SW }; // (roadMesher's, in the worker)
   // roads ks to the worker: each one's points and what its ribbons read, its junctions, the junction boxes round them it hasn't got
   // (sent: the boxes this worker has: its lane's)

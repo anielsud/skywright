@@ -661,7 +661,6 @@ export class Flora {
       const sh = (a) => { if (isShared(a)) return a; const b = shareable(a.constructor, a.length); b.set(a); return b; };
       W.roadHash.start = sh(W.roadHash.start); W.roadHash.d = sh(W.roadHash.d);
       if (this.mask && W.real.cover) W.real.cover.d = sh(W.real.cover.d);
-      if (!this.fwSub) { this.fwSub = true; W.layout?.onChunk((c, on) => { if (this.fwL) for (const L of this.fwL.lanes) if (L.st.g) L.postMessage(on ? { type: 'chunk', c: W.layout.physData(c) } : { type: 'drop', ix: c.ix, iz: c.iz }); }); }
     } catch (e) { console.warn('[flora worker]', e); this.fwL = null; }
     return this.fwL;
   }
@@ -669,8 +668,8 @@ export class Flora {
   fwStop() { this.cover?.fwReq?.clear(); this.fwL?.stop(); this.fwL = null; for (const c of this.cells.values()) if (c.fw) { c.fw = null; this.queue.unshift(c); } this.fwBusy?.clear(); if (this.fwDone) this.fwDone.length = 0; }
   // a lane's first job: what the cells read (init), then the ground and the layout's active chunks
   fwPrep(L) {
-    if (L.st.init) return; L.st.init = true; L.st.g = true;
-    for (const m of this.fwInit()) L.postMessage(m);
+    if (L.st.init) return; L.st.init = true;
+    L.postMessage(this.fwInit()[0]); L.st.g = this.fwL.pool.groundTo(L.W, this.w); // (the ground: the worker's one, posted once a worker, pool.js)
   }
   // (and tools/test/jobs/floraworker.js's own worker)
   fwInit() {
