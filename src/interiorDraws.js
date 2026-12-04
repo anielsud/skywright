@@ -6,9 +6,11 @@
 //     the cockpit is behind the glass and the skin. Its meshes are tagged userData.inside, the casters userData.innerShadow
 //     (acBatch keeps those in batches of their own, so a batch's shadow can be switched as a whole). The nav lights' lenses
 //     (a glowing bulb a few pixels across) cast none at all.
-//  2. Interior meshes on one rigid piece (same parent, same local pose: nothing to move) whose materials can share a draw
-//     (materialMerge.js: equal but for colour, or for a relief kind) are merged into one mesh. They never move against
-//     each other, so the merge is static: no per-frame cost.
+//  2. A crewed part's meshes on one rigid piece (same parent, same local pose: nothing to move) whose materials can share
+//     a draw (materialMerge.js: equal but for colour, roughness and metalness, or for a relief kind) are merged into one
+//     mesh: the interior's, the outside's (shell, frame, coaming) and the close-range detail's (planeDetail.js DetailLOD
+//     shows it near the camera) each among their own, so the interior's shadows and the detail's visibility still switch
+//     as before. They never move against each other, so the merge is static: no per-frame cost.
 import * as THREE from 'three';
 import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
 import { interiorOf } from './interior.js';
@@ -21,8 +23,9 @@ const TOL = 0.005; // m (part frame): a vertex this far outside the interior sti
 const OUT_SHARE = 0.1, REACH = 0.08;
 const _m = new THREE.Matrix4(), _v = new THREE.Vector3();
 
-// can this mesh be merged with others at all? (plain, opaque, one material, no per-object hooks)
-const plain = (o) => o.isMesh && !o.isSkinnedMesh && !o.isInstancedMesh && !o.isBatchedMesh && o.visible && !o.userData.near && !o.userData.live && !o.userData.isDisc && !o.userData.planeLight
+// can this mesh be merged with others at all? (plain, opaque, one material, no per-object hooks; shown, unless it is
+// close-range detail, which DetailLOD may have hidden for now)
+const plain = (o) => o.isMesh && !o.isSkinnedMesh && !o.isInstancedMesh && !o.isBatchedMesh && (o.visible || o.userData.near) && !o.userData.live && !o.userData.isDisc && !o.userData.planeLight
   && !Array.isArray(o.material) && !o.material.transparent && o.renderOrder === 0 && !o.material.clippingPlanes?.length
   && o.onBeforeRender === THREE.Object3D.prototype.onBeforeRender && o.geometry?.attributes?.position && o.geometry.groups.length <= 1
   && !o.geometry.morphAttributes?.position && !Object.values(o.geometry.attributes).some((a) => a.isInterleavedBufferAttribute);
@@ -45,18 +48,19 @@ export function prepInterior(ac) {
       for (let i = 0; i < P.count; i++) { const f = I.f(_v.fromBufferAttribute(P, i).applyMatrix4(_m)); if (f < -REACH || (f < -TOL && ++out > most)) return; } // (not interior)
       c.userData.inside = true; inside.push(c); stats.inside++;
     });
-    stats.merged += merge(inside, stats);
+    const all = []; obj.traverse((c) => { if (c.isMesh) all.push(c); });
+    stats.merged += merge(all, stats, ac.root.userData.detail?.lod);
     obj.traverse((c) => { if (c.isMesh && c.userData.inside && c.castShadow) { c.userData.innerShadow = true; c.castShadow = false; stats.casters++; } }); // (off until setInsideView says the camera is in the cockpit)
   }
   return stats;
 }
 
-function merge(meshes, stats) {
+function merge(meshes, stats, lod) {
   const groups = new Map();
   for (const o of meshes) {
     if (!plain(o)) continue;
     const mode = modeOf(o.material);
-    const key = o.parent.uuid + '|' + o.matrix.elements.map((x) => x.toFixed(6)).join(',') + '|' + o.layers.mask + '|' + mode + '|' + matKey(o.material, PER_VERTEX[mode])
+    const key = o.parent.uuid + '|' + o.matrix.elements.map((x) => x.toFixed(6)).join(',') + '|' + o.layers.mask + '|' + (o.userData.inside ? 'in' : 'out') + (o.userData.near ? '|near' : '') + '|' + mode + '|' + matKey(o.material, PER_VERTEX[mode])
       + '|' + (o.castShadow ? 1 : 0) + (o.receiveShadow ? 1 : 0) + '|' + attrSig(o.geometry);
     let g = groups.get(key); if (!g) groups.set(key, (g = { mode, list: [] }));
     g.list.push(o);
@@ -72,7 +76,8 @@ function merge(meshes, stats) {
     m.position.copy(first.position); m.quaternion.copy(first.quaternion); m.scale.copy(first.scale);
     m.castShadow = first.castShadow; m.receiveShadow = first.receiveShadow; m.layers.mask = first.layers.mask;
     m.userData = { ...first.userData, mergedFrom: list.length }; m.name = 'interior (merged)';
-    first.parent.add(m); for (const o of list) o.parent.remove(o);
+    m.visible = first.visible; first.parent.add(m); for (const o of list) o.parent.remove(o);
+    if (first.userData.near && lod) { lod.items = lod.items.filter((x) => !list.includes(x)); lod.items.push(m); } // (DetailLOD shows and hides it now)
     n += list.length; stats.into++;
   }
   return n;

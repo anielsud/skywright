@@ -190,7 +190,7 @@ export class Aircraft {
       const info = partInfo(p.id);
       const obj = d.build(p.color, { detail: 2 });
       partMatrix(p, m); m.decompose(obj.position, obj.quaternion, obj.scale);
-      obj.traverse((o) => { if (o.isMesh) { o.castShadow = !o.material.transparent; o.receiveShadow = !o.material.transparent; } });
+      obj.traverse((o) => { if (o.isMesh) { o.castShadow = !o.material.transparent && !o.userData.noShadow; o.receiveShadow = !o.material.transparent; } }); // (noShadow: a part's own say, e.g. the landing light's reflector inside its can)
       this.root.add(obj);
       // m may carry scale (resized bodies): keep a pure rotation and the scaled bbox size for inertia/drag
       const rot = new THREE.Matrix4().makeRotationFromQuaternion(obj.quaternion), size = info.size.clone().multiply(new THREE.Vector3(...partScale(p)));

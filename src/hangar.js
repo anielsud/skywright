@@ -477,7 +477,7 @@ export function buildDesign(design, root, { quick = false, near = true, cabin = 
     const d = PARTS[p.id]; if (!d) return;
     const o = d.build(p.color, { detail: 2 }); partMatrix(p, m); m.decompose(o.position, o.quaternion, o.scale); objs[i] = o;
     o.userData.partIndex = i;
-    o.traverse((c) => { if (c.isMesh) { c.castShadow = !c.material.transparent; c.receiveShadow = true; } if (c.userData.isDisc) c.visible = false; });
+    o.traverse((c) => { if (c.isMesh) { c.castShadow = !c.material.transparent && !c.userData.noShadow; c.receiveShadow = true; } if (c.userData.isDisc) c.visible = false; });
     root.add(o);
   });
   const out = assemble(design, objs, root, { quick, near });
