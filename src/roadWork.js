@@ -8,16 +8,21 @@
 //            ground's heights, so one round is enough; if they did, it would ask again.
 //  'heights' in: those points' ground (World.sampleGrid, on the page). Builds them again and out: each material's
 //            geometry, merged (as mergeGeometries merges: its attributes in the first one's order, the indices run on).
+// Given the ground (#404: 'ground', ground.js Ground.data(), shared memory; then 'chunk' / 'drop' as the baked layout's
+// chunks go active and are dropped, in order with the jobs) it reads its heights itself, bit for bit as the page's
+// World.sampleGrid: a tile in one round. It asks only where its Ground has none (NaN: past the core, the page's
+// streamed terrain tiles).
 import { V3 } from './math3.js'; // (no three.js in the worker, #401)
 import { roadMesher } from './roadBuild.js';
+import { Ground } from './ground.js';
 
 export function roadWorker() {
   const roads = new Map(), Js = new Map();
-  let M = null, job = null, known = null, miss = null, seen = null, pending = null;
+  let M = null, G = null, job = null, known = null, miss = null, seen = null, pending = null;
 
   const hooks = {
     // the ground: known (answered by the page) or asked for
-    sampleGrid(x, z) { const k = x + ',' + z, h = known.get(k); if (h !== undefined) return h; if (!seen.has(k)) { seen.add(k); miss.push(x, z); } return 0; },
+    sampleGrid(x, z) { if (G) { const y = G.sampleGrid(x, z); if (y === y) return y; } const k = x + ',' + z, h = known.get(k); if (h !== undefined) return h; if (!seen.has(k)) { seen.add(k); miss.push(x, z); } return 0; },
     meshH() { throw new Error('road worker: meshH (skirts: not a city)'); },
     RS: null, // (overlaps: not a city)
     style: (rd) => rd.style,
@@ -61,6 +66,9 @@ export function roadWorker() {
   return (m) => {
     try {
       if (m.type === 'init') { M = roadMesher({ ...m.cfg, junctions: [] }, hooks); return null; }
+      if (m.type === 'ground') { G = new Ground(m.data); for (const c of m.chunks) G.addChunk(c); return null; }
+      if (m.type === 'chunk') { G?.addChunk(m.c); return null; }
+      if (m.type === 'drop') { G?.dropChunk(m.ix, m.iz); return null; }
       if (m.type === 'tile') {
         for (const r of m.roads) roads.set(r.k, road(r));
         for (const [k, L] of m.J) Js.set(k, L);
