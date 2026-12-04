@@ -2,7 +2,7 @@
 """Skywright frame benchmark: CPU cost per frame and draw calls, per location, at a fixed graphics setting.
 
   python3 tools/test/bench.py [--quality medium] [--locations islands,canyon,nyc,lauterbrunnen] [--cpu-throttle 4] [--time 21.5]
-                              [--preset Kestrel] [--start runway] [--seconds 6] [--json out.json] [--renderer webgl|webgpu]
+                              [--preset Kestrel] [--start runway] [--settle 4] [--seconds 6] [--json out.json] [--renderer webgl|webgpu]
                               [--query layout=1] [--profile dir]
 
 For each location it flies the preset off the runway at full throttle, lets it settle, then measures over --seconds:
@@ -36,7 +36,7 @@ SETUP = """(() => { const S = __sky, B = __bench, r = S.renderer, info = r.info;
   return true; })()"""
 
 
-async def bench(cdp, preset, loc, quality, seconds, start='runway', hour=10, profile=None):
+async def bench(cdp, preset, loc, quality, seconds, start='runway', hour=10, profile=None, settle=4):
     S = '__sky'
     if await cdp.js(f'!!{S}.F'):
         await cdp.js(f'{S}.endFlight()')
@@ -46,7 +46,7 @@ async def bench(cdp, preset, loc, quality, seconds, start='runway', hour=10, pro
         {S}.hangar.load({S}.presets.find((d) => d.name === {json.dumps(preset)})); {S}.startFlight(); }})()""")
     await cdp.wait_for(f'{S}.F && {S}.F.ac && {S}.F.t > 1', 180, f'the flight at {loc} to start')
     await cdp.js(f'{S}.controls.setThrottle(1)')
-    await asyncio.sleep(4)  # take off, let streaming settle
+    await asyncio.sleep(settle)  # take off, let streaming settle (--settle: longer measures steady flight, past the start's one-off builds)
     # hold the graphics still: no adaptive resolution or feature shedding while measuring
     await cdp.js(f'(() => {{ const p = {S}.perf; p.scale = 1; p.level = 0; p.lastChange = 1e15; {S}.applyQuality(); Object.assign(__bench, {{ js: 0, render: 0, calls: 0, tris: 0, frames: 0, on: true }}); }})()')
     if profile:
@@ -84,7 +84,7 @@ async def main(a):
             await cdp.wait_for('window.__sky && window.__sky.hangar', 120, 'the app to boot')
             await cdp.js(SETUP)
             for loc in a.locations.split(','):
-                r = await bench(cdp, a.preset, loc, a.quality, a.seconds, a.start, a.time, a.profile)
+                r = await bench(cdp, a.preset, loc, a.quality, a.seconds, a.start, a.time, a.profile, a.settle)
                 rows.append(r)
                 print(f"{r['location']:<15} {r['fps']:6.1f} fps   frame {r['frame_ms']:6.2f} ms   render {r['render_ms']:6.2f} ms   {r['calls']:5d} calls   {r['tris'] / 1e6:5.2f} M tris", flush=True)
     finally:
@@ -97,6 +97,7 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--quality', default='medium'), ap.add_argument('--preset', default='Kestrel')
     ap.add_argument('--locations', default='islands,canyon,nyc,lauterbrunnen')
+    ap.add_argument('--settle', type=float, default=4, help='seconds flown before measuring (4: the start; ~25: steady flight)')
     ap.add_argument('--seconds', type=float, default=6), ap.add_argument('--cpu-throttle', type=float, default=1)
     ap.add_argument('--renderer', default=None), ap.add_argument('--json')
     ap.add_argument('--start', default='runway', help='flight start: runway, park, water, waterpark, marina…')

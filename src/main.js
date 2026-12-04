@@ -1,5 +1,6 @@
 import { crewLodAll } from './crewLod.js';
 import * as THREE from 'three';
+import { installStaticMatrices } from './staticMatrix.js';
 import { PARTS, CATEGORIES, PAINTS } from './parts.js';
 import { makePresets, encodeDesign, decodeDesign, cloneDesign, analyze, sizeSliders, sizeValue, thrustScale, partPower, partBurn, POWER_RANGE, BURN_RANGE } from './design.js';
 import { Hangar, thumbnailDrawer } from './hangar.js';
@@ -76,6 +77,8 @@ const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 // ---------- renderer ----------
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+installStaticMatrices(); // (#388: an unmoved object's matrices aren't recomputed every frame)
+renderer.info.autoReset = false; // (frame() resets it once a frame: the draw counts cover every pass, flight_perf)
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
 setLiveRenderer(renderer); // (live cockpit screens upload only the rows they redrew)
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -906,21 +909,30 @@ function flightReady(f, frames, loaded) {
       touch: isTouch, dpr: +devicePixelRatio.toFixed(2), canvas_w: c.width, canvas_h: c.height, parallel_compile: PARALLEL(), gpu: (gpuFam ??= gpuFamily(renderer.getContext())),
     };
     analytics.capture('flight_ready', lastStart);
-    f.perfRec = { ms: [], sum: 0, gaps: 0, rec: lastStart };
+    f.perfRec = newPerfRec(lastStart, 'start');
   } catch (err) { console.warn('flight_ready', err); } // (analytics never breaks a flight)
 }
+// a flight_perf window: frame times, and per frame the CPU (JS) time, the part of it spent drawing, draw calls and
+// triangles (#388: where a device's frame goes). 'start': the first 10 s; 'steady': 10 s once STEADY_AT s in, past
+// the start's one-off building (streaming as you fly stays in)
+const STEADY_AT = 60;
+const newPerfRec = (rec, window) => ({ ms: [], js: [], rd: [], calls: [], tris: [], sum: 0, gaps: 0, rec, window });
+const fstat = { js: 0, rd: 0, calls: 0, tris: 0 }; // (the last drawn frame's: frame() fills it)
 function perfFrame(f, ms) {
   const P = f.perfRec; if (f.paused || document.hidden) return; // (paused or in the background: not the device's frame rate)
   if (ms > 1000) { P.gaps++; return; } // (back from a tab switch)
-  P.ms.push(ms); P.sum += ms;
+  P.ms.push(ms); P.sum += ms; P.js.push(fstat.js); P.rd.push(fstat.rd); P.calls.push(fstat.calls); P.tris.push(fstat.tris);
   if (P.sum >= PERF_WINDOW_MS) flightPerf(f, true);
 }
 function flightPerf(f, complete) {
   const P = f.perfRec; if (!P) return; f.perfRec = null;
+  if (P.window === 'start') f.steadyAt = f.t + STEADY_AT; // (then the steady window, once: stepFlight)
   if (!P.ms.length) return;
   try {
-    const R = P.rec, stats = { ...frameStats(P.ms), gaps: P.gaps, complete, perf_level: perf.level, res_scale: +perf.scale.toFixed(2) };
-    R.perf = stats;
+    const med = (a) => { const b = [...a].sort((x, y) => x - y); return b[b.length >> 1]; }, r1 = (v) => Math.round(v * 10) / 10;
+    const R = P.rec, stats = { ...frameStats(P.ms), gaps: P.gaps, complete, perf_level: perf.level, res_scale: +perf.scale.toFixed(2), window: P.window,
+      js_p50: r1(med(P.js)), render_p50: r1(med(P.rd)), calls_p50: med(P.calls), tris_k_p50: Math.round(med(P.tris) / 1000), canvas_w: renderer.domElement.width, canvas_h: renderer.domElement.height };
+    if (P.window === 'start') R.perf = stats;
     analytics.capture('flight_perf', { location: R.location, kind: R.kind, world: R.world, quality_tier: R.quality_tier, gpu: R.gpu, ...stats });
   } catch (err) { console.warn('flight_perf', err); }
 }
@@ -1591,7 +1603,11 @@ function frame(now) {
   requestAnimationFrame(frame);
   const raw = now - last, dt = Math.min(0.1, raw / 1000); last = now;
   governPerf(dt);
-  if (state === 'flight' && F?.perfRec) perfFrame(F, raw);
+  if (state === 'flight' && F) { if (F.perfRec) perfFrame(F, raw); else if (F.steadyAt != null && F.t >= F.steadyAt) { F.steadyAt = null; F.perfRec = newPerfRec(lastStart, 'steady'); } }
+  const js0 = performance.now(); renderer.info.reset(); // (autoReset off: the frame's passes all counted, flight_perf)
+  try { frameBody(dt); } finally { fstat.js = performance.now() - js0; fstat.calls = renderer.info.render.calls; fstat.tris = renderer.info.render.triangles; }
+}
+function frameBody(dt) {
   if (state === 'hangar') {
     if (hangar.update(dt)) {
       post.look({ bloom: 0.3, threshold: 3.0, vignette: 0.35, warmth: 0.3 });
@@ -1620,7 +1636,7 @@ function frame(now) {
       flushNew();
       F.world.towns?.city?.occlude(flightCam, renderer); // (with the frame's final camera: realCity.js occlude)
       const progs = renderer.info.programs, n0 = progs.length;
-      post.render(F.scene, flightCam, dt);
+      const rd0 = performance.now(); post.render(F.scene, flightCam, dt); fstat.rd = performance.now() - rd0;
       if (warm?.n === 1) mark(warm.rec, 'frame');
       if (F.wantShot) { F.wantShot = false; report(grabShot()); } // (🐞: a WebGL canvas can only be read straight after it's drawn)
       // A program first made DURING the draw is a stall: the frame waits for it to compile (#273). Ones readyFirst made
