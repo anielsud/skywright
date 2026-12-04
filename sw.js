@@ -20,8 +20,22 @@ const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'icon.sv
   'assets/flora/foliage_1024.webp'];
 // recorded sounds: whatever assets/sfx/index.json lists (built by tools/sfx/process.py), so this list never goes stale
 const sfxFiles = () => fetch('assets/sfx/index.json', { cache: 'reload' }).then((r) => r.json()).then((ix) => ['assets/sfx/index.json', ...Object.keys(ix).map((n) => `assets/sfx/${n}.ogg`)]).catch(() => []);
-self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then(async (c) => c.addAll([...FILES, ...(await sfxFiles())].map((f) => new Request(f, { cache: 'reload' }))) /* bypass the HTTP cache so a new deploy precaches fresh files */).then(() => self.skipWaiting())); });
-self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== REAL && k !== HANGAR && k !== GEO).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
+// precache: every file the game needs offline (bypassing the HTTP cache so a new deploy precaches fresh files)
+const precache = () => caches.open(CACHE).then(async (c) => c.addAll([...FILES, ...(await sfxFiles())].map((f) => new Request(f, { cache: 'reload' }))));
+// An update precaches before it takes over (one consistent version: the page reloads into it, main.js autoCheckUpdate).
+// The very first install takes over at once and precaches after: the page reloads into it straight away, cross-origin
+// isolated (index.html), not after the whole game has downloaded a second time.
+self.addEventListener('install', (e) => { e.waitUntil((self.registration.active ? precache() : Promise.resolve()).then(() => self.skipWaiting())); });
+self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== REAL && k !== HANGAR && k !== GEO).map((k) => caches.delete(k)))).then(() => self.clients.claim()).then(() => caches.open(CACHE)).then((c) => c.match('index.html')).then((had) => (had ? null : precache().catch(() => {})))); }); // (not precached at install: now, in control already)
+// Cross-origin isolation (#404: SharedArrayBuffer, the worker pool's shared ground). GitHub Pages can't send headers, so
+// every response served here gets COOP/COEP (the page, and the workers' scripts: a worker is isolated by its own
+// script's headers). Everything the game fetches from other hosts is CORS (geostream.js, analytics.js), which
+// require-corp allows. A page this didn't serve (the first visit, a hard reload) reloads once through it: index.html.
+const iso = (resp) => {
+  if (!resp || resp.type === 'opaque' || resp.type === 'opaqueredirect' || !resp.status) return resp;
+  const h = new Headers(resp.headers); h.set('Cross-Origin-Opener-Policy', 'same-origin'); h.set('Cross-Origin-Embedder-Policy', 'require-corp');
+  return new Response([101, 204, 205, 304].includes(resp.status) ? null : resp.body, { status: resp.status, statusText: resp.statusText, headers: h });
+};
 self.addEventListener('fetch', (e) => {
   const req = e.request; if (req.method !== 'GET') return;
   if (req.url.includes('/assets/music/') || GEO_HOSTS.test(req.url)) return; // streamed media uses range requests: leave them to the network + HTTP cache
@@ -38,12 +52,12 @@ self.addEventListener('fetch', (e) => {
       const fallback = () => cached || (isDoc ? caches.match('index.html') : undefined) || net;
       if (!cached && !isDoc) return net.catch(() => caches.match(req));
       return Promise.race([net, new Promise((res) => setTimeout(() => res(null), 3000))]).then((r) => r || fallback()).catch(fallback);
-    }));
+    }).then(iso));
     return;
   }
   // everything else (textures, models, real-world data, sounds): stale-while-revalidate
   e.respondWith(caches.match(req).then((cached) => {
     const net = fetch(req, { cache: 'no-cache' }).then(put).catch(() => cached); // revalidate (cheap 304s), never trust a stale HTTP cache
     return cached || net;
-  }));
+  }).then(iso));
 });

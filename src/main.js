@@ -48,6 +48,7 @@ import { cabinSun, CABIN } from './cabinLight.js';
 import { updateLive, setLiveRenderer } from './liveDisplays.js';
 import { GVision } from './gvision.js';
 import { initThumbs, renderThumb, designKey, presetSlug, savedThumbs, storeThumb, stockThumbs, STOCK_SIZE } from './thumbs.js';
+await globalThis.__coi; // (index.html: once cross-origin isolation is settled; never, when the page reloads into it)
 installFog();
 
 // ---------- persistence ----------
@@ -867,7 +868,7 @@ function buildFlight(cfg, layoutAt = null) {
   Object.assign(F, { t0: performance.now(), frames: 0, activeT: 0, fpsLow: Infinity, maxLevel: perf.level, playersMax: net.count });
   F.spawnPose = { x: F.ac.x.toArray(), q: F.ac.q.toArray(), v: F.ac.v.toArray() }; // (where it started, before any step: tools/test padcheck/helipadcheck)
   const dsum = designSummary(design, st, buildStats.base); F.track.design_hash = dsum.design_hash; F.track.base = dsum.base; // flight_end carries these too
-  analytics.capture('flight_start', { ...F.track, design: dsum, build: buildStats.take(), parts: design.parts.length, part_types: [...new Set(design.parts.map((p) => p.id))], quality: settings.quality, touch: showTouch, control_mode: settings.controlMode });
+  analytics.capture('flight_start', { ...F.track, isolated: !!globalThis.crossOriginIsolated, design: dsum, build: buildStats.take(), parts: design.parts.length, part_types: [...new Set(design.parts.map((p) => p.id))], quality: settings.quality, touch: showTouch, control_mode: settings.controlMode });
   // The loading screen stays up while every shader compiles (the hidden things' too: tree LODs, night lights, far town
   // detail), and over the first frame, which draws the hidden shadow casters for their shadow shaders (see warmShaders)
   // (in a kept World only what this flight added needs that: the World's own hidden casters were drawn in its first flight's warm-up)
@@ -1866,7 +1867,7 @@ async function boot() {
   setTimeout(drawPartThumbs, 1200); // after the splash has faded
   setTimeout(prewarmWorld, 2500);
   maybeShowWhatsNew();
-  analytics.open({ quality: settings.quality, units: settings.units, control_mode: settings.controlMode, saved_planes: LS.get('designs', []).length, gpu: gpuName() });
+  analytics.open({ isolated: !!globalThis.crossOriginIsolated, quality: settings.quality, units: settings.units, control_mode: settings.controlMode, saved_planes: LS.get('designs', []).length, gpu: gpuName() });
   document.addEventListener('pointerdown', () => { audio.init(); if (state === 'hangar') audio.music(true); }, { once: true });
   if ('serviceWorker' in navigator && location.protocol !== 'file:' && !location.hostname.match(/^(localhost|127\.)/)) {
     // The service worker is for offline play; updates are driven by autoCheckUpdate (see above).
