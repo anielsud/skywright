@@ -48,6 +48,7 @@ import { cabinSun, CABIN } from './cabinLight.js';
 import { updateLive, setLiveRenderer } from './liveDisplays.js';
 import { GVision } from './gvision.js';
 import { initThumbs, renderThumb, designKey, presetSlug, savedThumbs, storeThumb, stockThumbs, STOCK_SIZE } from './thumbs.js';
+await globalThis.__coi; // (index.html: once cross-origin isolation is settled; never, when the page reloads into it)
 installFog();
 
 // ---------- persistence ----------
