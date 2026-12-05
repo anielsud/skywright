@@ -3,7 +3,9 @@
 // roads' (roadWork.js). Before it there were three: the layout's own pool, a city worker and a road worker (6 threads
 // on the tablet's 8 cores).
 //  - Its size: the cores less two (the page and the GPU process), at most 4 (the layout pool's rule, kept: the owner's
-//    choice, #404).
+//    choice, #404). On a touch device (primary pointer coarse) 1 (#469): a tablet's 8 cores are mostly slow ones, and
+//    on Niam's 4 workers halved the frame rate (NYC 44 ms frames on 1 vs 67-134 on 4); 2 cost more main-thread time
+//    applying replies than they saved. Settings > Background threads still picks 2 or 4.
 //  - Made once a session and kept (main.js asks for it when a flight starts, while the place's data downloads: a module
 //    worker made while the main thread is busy can't load its script till it's free, #371).
 //  - The layout gives a worker its chunks a few at a time (layout/runtime.js pump: by load, below).
@@ -14,7 +16,8 @@
 import { InlineWorker } from './inlineWorker.js';
 import { isShared } from './ground.js';
 
-export const AUTO_POOL = Math.max(1, Math.min(4, ((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4) - 2));
+const COARSE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+export const AUTO_POOL = COARSE ? 1 : Math.max(1, Math.min(4, ((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4) - 2));
 // Settings > Background threads (#463): 'auto' (AUTO_POOL) or 1-4, read once at load (the pool is the session's: a change
 // applies after a restart, main.js)
 export const poolSize = (t) => ([1, 2, 3, 4].includes(+t) ? +t : AUTO_POOL);
