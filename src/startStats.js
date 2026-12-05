@@ -30,7 +30,8 @@
 //                     part over 50 ms each, how many): a busy page, not the network
 //     load_dl         the launch's download as the start found it: current | downloaded | failed:N | none | error | null
 //     load_sw         the service worker's own counts for the load, by group (sw.js ST): cache, net, refused (429/5xx),
-//                     s429, retry, wait_ms (waiting to retry), stale (a refusal answered from the cache), fail, net_ms;
+//                     s429, retry, wait_ms (waiting to retry), stale (a refusal answered from the cache), fail, net_ms,
+//                     match_ms (the assets' cache lookups, summed);
 //                     load_sw_up_s: how long that worker had run (counts lost if the browser restarted it)
 //   Settle (#469): settle_wait what the loading screen still waited for when it gave up (textures, layout, roads, trees,
 //   rocks: World.waitingOn; cars; under: the chunk under a start on the ground; null: all in), settle_by
