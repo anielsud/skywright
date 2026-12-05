@@ -1,19 +1,35 @@
 #!/usr/bin/env python3
-"""The download manifest (assets/manifest.json): every file the game pre-downloads at launch (src/predownload.js), each
-with its size and a hash of its bytes, so a device fetches only what it lacks or what a release changed.
+"""The download manifest (assets/manifest.json) and its packs (assets/packs/): every file the game pre-downloads at
+launch (src/predownload.js), with its size and a hash of its bytes, so a device fetches only what it lacks or what a
+release changed; and the files themselves concatenated into packs of about PACK_MB, which is what the game downloads.
 
   python3 tools/manifest.py [ROOT]
 
+Why packs: ~12k files, one request each, ran into GitHub Pages' rate limits (it serves HTTP/2, not HTTP/3). Now it's a
+few dozen requests. A file's pack: its group (a real place's files, each other folder of assets/, tex/) and, within the
+group, a bucket by a hash of its path, so a release that changes a few files changes only the packs they're in (and a
+pack's name has its bytes' hash: a changed pack is a new file, never a stale cached one).
+
 Run by the deploy (.github/workflows/deploy.yml) after everything under assets/ is in place (assets/boot/ is made
-there), never committed: a local server has no manifest, and the game then downloads nothing up front (the tests).
+there), never committed. The loose files are still served (the game's fetch for a file it lacks, a local server).
 Covers assets/ and tex/, but not the music (streamed with range requests, sw.js leaves it to the network).
+
+manifest.json: { v: 2, total (all files' bytes), files: [[path, size, hash, pack, offset], ...],
+                 packs: [[path, size, hash], ...] }
 """
-import hashlib, json, os, sys
+import hashlib, json, os, shutil, sys
 
 ROOT = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), '..'))
 DIRS = ['assets', 'tex']
-SKIP = ('assets/music/', 'assets/manifest.json')
+SKIP = ('assets/music/', 'assets/manifest.json', 'assets/packs/')
 OUT = os.path.join(ROOT, 'assets', 'manifest.json')
+PACKS = os.path.join(ROOT, 'assets', 'packs')
+PACK_MB = 8
+
+
+def group_of(rel):
+    p = rel.split('/')
+    return '/'.join(p[:3]) if rel.startswith('assets/real/') else '/'.join(p[:2]) if rel.startswith('assets/') else p[0]
 
 
 def main():
@@ -28,12 +44,34 @@ def main():
                     continue
                 with open(p, 'rb') as f:
                     b = f.read()
-                files.append([rel, len(b), hashlib.sha1(b).hexdigest()[:12]])
-    files.sort()
+                files.append([rel, len(b), hashlib.sha1(b).hexdigest()[:12], b])
+    files.sort(key=lambda f: f[0])
+    groups = {}
+    for f in files:
+        groups.setdefault(group_of(f[0]), []).append(f)
+    shutil.rmtree(PACKS, ignore_errors=True); os.makedirs(PACKS)
+    packs, where = [], {}
+    for g, fs in sorted(groups.items()):
+        nb = max(1, round(sum(f[1] for f in fs) / (PACK_MB * 1e6)))
+        buckets = [[] for _ in range(nb)]
+        for f in fs:
+            buckets[int(hashlib.sha1(f[0].encode()).hexdigest()[:8], 16) % nb].append(f)
+        for bi, bf in enumerate(buckets):
+            if not bf:
+                continue
+            blob, off = bytearray(), {}
+            for f in bf:
+                off[f[0]] = len(blob); blob += f[3]
+            name = f"assets/packs/{g.replace('/', '_')}.{bi}.{hashlib.sha1(blob).hexdigest()[:12]}.pack"
+            with open(os.path.join(ROOT, name), 'wb') as out:
+                out.write(blob)
+            for f in bf:
+                where[f[0]] = (len(packs), off[f[0]])
+            packs.append([name, len(blob), name.rsplit('.', 2)[-2]])
     total = sum(f[1] for f in files)
     with open(OUT, 'w') as f:
-        json.dump({'v': 1, 'total': total, 'files': files}, f, separators=(',', ':'))
-    print(f'manifest: {len(files)} files, {total / 1e6:.1f} MB -> {os.path.relpath(OUT, ROOT)}')
+        json.dump({'v': 2, 'total': total, 'files': [[f[0], f[1], f[2], *where[f[0]]] for f in files], 'packs': packs}, f, separators=(',', ':'))
+    print(f'manifest: {len(files)} files, {total / 1e6:.1f} MB, in {len(packs)} packs (largest {max(p[1] for p in packs) / 1e6:.1f} MB) -> {os.path.relpath(OUT, ROOT)}')
 
 
 if __name__ == '__main__':
