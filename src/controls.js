@@ -1,6 +1,9 @@
 // Input: keyboard, gamepad, on-screen touch controls and tilt steering.
 import { clamp } from './noise.js';
 
+// gamepads: the browser reports one only after its first button press (gamepadconnected), so there's nothing to poll before
+let PADS = 0; const NO_PADS = [];
+if (typeof window !== 'undefined') { window.addEventListener('gamepadconnected', () => PADS++); window.addEventListener('gamepaddisconnected', () => { PADS = Math.max(0, PADS - 1); }); }
 export class Controls {
   constructor(root, onAction) {
     this.root = root; this.onAction = onAction;
@@ -156,7 +159,7 @@ export class Controls {
       if (!car) pitch += clamp(dz(-(this.tilt.y - this.tilt.cal.y) / 4, 0.06), -1, 1); // (a car's pedals do go/stop)
     }
     // gamepad
-    const gps = navigator.getGamepads ? navigator.getGamepads() : [];
+    const gps = PADS > 0 && navigator.getGamepads ? navigator.getGamepads() : NO_PADS; // (polled only once one has connected: the call costs every frame, #469)
     for (const gp of gps) {
       if (!gp) continue;
       const ax = (i) => (Math.abs(gp.axes[i] || 0) > 0.12 ? gp.axes[i] : 0);

@@ -1,5 +1,6 @@
 // Environment: terrain, water, sky, sun, weather, clouds, airport and scenery.
 import * as THREE from 'three';
+import { freeze } from './freeze.js';
 import { FB } from './frameBudget.js';
 import { makeNoise, mulberry32, clamp, lerp, smoothstep } from './noise.js';
 import { glowTexture, M } from './materials.js';
@@ -93,25 +94,6 @@ export function detailLow(h0, on, k, n, lift) {
   return m === Infinity ? h0[k] : on[k] ? Math.min(h0[k], m) : Math.min(h0[k], m + lift);
 }
 
-// Static parts of the World, their matrices made once (three otherwise composes every object's matrix and multiplies it
-// into its world matrix every frame: ~570 objects at New York, ~3 ms of a 4x-throttled frame). The terrain core, the road
-// tiles and the shore water: their geometry is in world coordinates and nothing moves them (no transform is set in
-// roads.js). onAdd: what's added to it later (road tiles as they're built) frozen as it's added.
-// The frame's matrix walk skips it altogether (#469: it still visited every object, ~4.3k of the ~5.5k at New York in the
-// city's group): its world matrices made here once, and for what's added, when it's added (to root itself or to
-// anything under it, layout/runtime.js's way). So nothing under a frozen root may be moved after it's added.
-function freeze(root, onAdd = false) {
-  root.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = false; });
-  root.updateMatrixWorld(true); root.matrixWorldAutoUpdate = false;
-  if (onAdd) hookAdd(root);
-}
-function hookAdd(g) {
-  if (g.add.frozen) return;
-  const add = g.add, f = function (...objs) { const r = add.apply(this, objs); for (const o of objs) { o.traverse((x) => { x.updateMatrix(); x.matrixAutoUpdate = false; hookAdd(x); }); o.updateMatrixWorld(true); } return r; };
-  f.frozen = true; g.add = f;
-  for (const c of g.children) hookAdd(c);
-}
-
 export class World {
   constructor(renderer, scene, opts) {
     this.renderer = renderer; this.scene = scene;
@@ -139,7 +121,7 @@ export class World {
     this.coreK = this.size / 22000; // grid and bake resolutions scale with it, so the spacing stays the same
     this.stuntPlan = this.loc.stunts ? planStunts(this, this.loc.stunts) : null; // where the stunt sites go (found from the real data) and the ground they level (rawHeight)
     if (this.layout && opts.layoutAt) this.layout.early(...opts.layoutAt, this.real.layout.pre); // (the baked layout's chunks about the start, fetched with the place: meshed while the rest is built)
-    this.group = new THREE.Group(); scene.add(this.group);
+    this.group = new THREE.Group(); this.group.matrixAutoUpdate = false; scene.add(this.group); // (never moved: as the scene, main.js; what moves under it makes its own matrices, #469)
     this.t = 0; this.night = false;
     this.windBase = new THREE.Vector3(); this.gust = new THREE.Vector3(); this.gustT = new THREE.Vector3();
     this.thermals = [];
@@ -1229,7 +1211,7 @@ export class World {
 
   // ---------------- vegetation ----------------
   nearRoad(x, z, d) { return nearRoadIn(this.roadHash, x, z, d); } // (ground.js: the flora workers' too)
-  treeHit(p) { return this.flora.hit(p) || this.towns.hit(p) || (this.destruct.proxies.length ? this.destruct.pieceHit(p) : null) || this.tiles?.treeHit(p) || this.pad?.hit(p) || this.helipads?.hit(p) || this.marina?.hit(p); }
+  treeHit(p, trees = true) { return (trees && this.flora.hit(p)) || this.towns.hit(p) || (this.destruct.proxies.length ? this.destruct.pieceHit(p) : null) || this.tiles?.treeHit(p) || this.pad?.hit(p) || this.helipads?.hit(p) || this.marina?.hit(p); }
   // Buildings within r of (x, z), as solid boxes for a car's or bike's wall contacts (aircraft.js wallContacts): every
   // building the towns, a real place or New York has, and the landmarks, each once, with its full footprint (destruct.box:
   // the oriented box, not the disc the part-centre test above uses) and its current height (lower once knocked down).

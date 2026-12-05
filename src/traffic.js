@@ -96,6 +96,8 @@ export const sliced = (gen, L) => { const job = () => { const t = performance.no
 
 function colored(geo, c) { const g = geo.index ? geo.toNonIndexed() : geo; const n = g.attributes.position.count, a = new Float32Array(n * 3), cc = new THREE.Color(c); for (let i = 0; i < n; i++) { a[i * 3] = cc.r; a[i * 3 + 1] = cc.g; a[i * 3 + 2] = cc.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; }
 
+const BIRD_FAR = 2000; // (m: past it a flock isn't steered bird by bird nor drawn: Traffic.updateBirds)
+const BOAT_FAR = 1500; // (m: past it a boat goes on round its circle 4 times a second, no wake: Traffic.updateBoats)
 export class Traffic {
   constructor(scene, world, presets) {
     this.scene = scene; this.world = world; this.group = new THREE.Group(); scene.add(this.group);
@@ -124,12 +126,15 @@ export class Traffic {
     }
     this.group.add(this.birdMesh);
   }
-  updateBirds(dt) {
+  updateBirds(dt, cam) {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3();
     let k = 0;
     for (const f of this.flocks) {
       f.t += dt; f.heading += Math.sin(f.t * 0.13) * dt * 0.25;
       const target = f.c.clone().add(new THREE.Vector3(Math.cos(f.heading), Math.sin(f.t * 0.3) * 0.2, Math.sin(f.heading)).multiplyScalar(14 * dt));
+      // (#469: a flock past BIRD_FAR, its birds well under a pixel: they go along with its middle as they are, not
+      // steered one by one, nor drawn)
+      if (cam && (f.c.x - cam.x) ** 2 + (f.c.z - cam.z) ** 2 > BIRD_FAR * BIRD_FAR) { const dx = target.x - f.c.x, dy = target.y - f.c.y, dz = target.z - f.c.z; for (const b of f.birds) { b.p.x += dx; b.p.y += dy; b.p.z += dz; } f.c.copy(target); if (f.c.length() > 9000) f.heading += Math.PI; continue; }
       f.c.copy(target);
       if (f.c.length() > 9000) f.heading += Math.PI;
       for (const b of f.birds) {
@@ -211,16 +216,21 @@ export class Traffic {
       this.group.add(b); this.boats.push(b);
     }
   }
-  updateBoats(dt, fx) {
+  updateBoats(dt, fx, cam) {
     for (const b of this.boats) {
-      const u = b.userData; u.a += u.sp * dt;
+      const u = b.userData;
+      // (#469: past BOAT_FAR from the camera a boat only goes on round its circle (a few metres a frame at most, under a
+      // pixel there): no wake, no bob, and the shore looked for 4 times a second)
+      const far = cam && (b.position.x - cam.x) ** 2 + (b.position.z - cam.z) ** 2 > BOAT_FAR * BOAT_FAR;
+      let bdt = dt; if (far) { u.acc = (u.acc || 0) + dt; if (u.acc < 0.25) continue; bdt = u.acc; } u.acc = 0;
+      u.a += u.sp * bdt;
       const nx = u.c.x + Math.cos(u.a) * u.r, nz = u.c.z + Math.sin(u.a) * u.r;
       if (this.world.heightAt(nx, nz) > -3) { u.sp *= -1; continue; }
       const d = new THREE.Vector3(nx - b.position.x, 0, nz - b.position.z);
       b.position.set(nx, this.world.waterLevel + Math.sin(performance.now() / 700 + u.a) * 0.15, nz);
       if (d.lengthSq() > 1e-6) b.rotation.y = Math.atan2(-d.x, -d.z);
       b.rotation.z = Math.sin(performance.now() / 900 + u.r) * 0.04;
-      if (fx && Math.random() < 0.5) { const back = new THREE.Vector3(0, 0, 5).applyEuler(b.rotation).add(b.position); fx.smoke.add(back.x, this.world.waterLevel + 0.3, back.z, (Math.random() - 0.5), 0.2, (Math.random() - 0.5), 6, 1.5, 5, 0.95, 0.97, 1, 0.5, 0.3, 0); }
+      if (fx && !far && Math.random() < 0.5) { const back = new THREE.Vector3(0, 0, 5).applyEuler(b.rotation).add(b.position); fx.smoke.add(back.x, this.world.waterLevel + 0.3, back.z, (Math.random() - 0.5), 0.2, (Math.random() - 0.5), 6, 1.5, 5, 0.95, 0.97, 1, 0.5, 0.3, 0); }
     }
   }
   // ---------- pattern plane ----------
@@ -285,10 +295,10 @@ export class Traffic {
     H.nav.update(dt, { land: p.y - this.world.sampleGrid(p.x, p.z) < 250 ? 1 : 0 }); // searchlight on near the ground
   }
   update(dt, fx, cam) {
-    this.vehicles.update(dt, cam); this.updateBirds(dt); this.updateHeli(dt);
+    this.vehicles.update(dt, cam); this.updateBirds(dt, cam); this.updateHeli(dt);
     if (cam) { this.world.flora.update(cam); this.world.towns.update(dt, this.world.t, fx, cam); }
     if (this.balloons) this.updateBalloons(dt);
-    if (this.boats) this.updateBoats(dt, fx);
+    if (this.boats) this.updateBoats(dt, fx, cam);
     this.updatePattern(dt);
   }
   dispose() { this.scene.remove(this.group); this.vehicles.dispose(); }

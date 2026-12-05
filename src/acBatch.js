@@ -72,12 +72,16 @@ export function batchAircraft(ac) {
 }
 
 // Each visual frame, after the plane's own animation: poses and visibility into the batch, evictions.
-export function syncBatch(B) {
+// (#469: a part unchanged for STILL looks is looked at every 4th frame, staggered, till it changes again; most of a plane
+// never moves on it. full: every part now, as after a part has broken off)
+const STILL = 30;
+export function syncBatch(B, full = false) {
   if (!B) return;
   const root = B.root; root.updateMatrixWorld(true); _inv.copy(root.matrixWorld).invert();
-  const E = B.entries;
+  const E = B.entries, fr = (B.frame = (B.frame || 0) + 1);
   for (let k = E.length - 1; k >= 0; k--) {
     const e = E[k], o = e.o;
+    if (!full && e.still > STILL && (k + fr) & 3) continue;
     let vis = true, under = false;
     for (let q = o; q; q = q.parent) { if (q === root) { under = true; break; } if (!q.visible) vis = false; }
     if (!under || o.material !== e.mat || o.geometry !== e.geo || o.geometry.attributes.position.version !== e.ver) { // changed underneath: it draws itself again
@@ -85,13 +89,14 @@ export function syncBatch(B) {
     }
     // (only what changed: each write marks the batch's whole matrix texture for upload, and most of a plane never moves
     // on it, #469; a pose within 1e-6 of the last kept)
-    if (vis !== e.vis) { e.vis = vis; e.batch.setVisibleAt(e.id, vis); }
+    let moved = vis !== e.vis; if (moved) { e.vis = vis; e.batch.setVisibleAt(e.id, vis); }
     if (vis) {
       _m.multiplyMatrices(_inv, o.matrixWorld); if (e.flip) _m.multiply(FLIP);
       const a = _m.elements, l = (e.last ??= new Float32Array(16).fill(NaN)); let same = true;
       for (let i = 0; i < 16; i++) if (!(Math.abs(a[i] - l[i]) <= 1e-6)) { same = false; break; }
-      if (!same) { l.set(a); e.batch.setMatrixAt(e.id, _m); }
+      if (!same) { l.set(a); e.batch.setMatrixAt(e.id, _m); moved = true; }
     }
+    e.still = moved ? 0 : (e.still || 0) + 1;
   }
 }
 

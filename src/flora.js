@@ -757,9 +757,28 @@ export class Flora {
     const ids = this.tileIds || (this.tileIds = new WeakMap());
     let sig = 0, n = 0;
     for (const t of tiles.values()) { let id = ids.get(t); if (!id) ids.set(t, (id = ++this.tileSerial || (this.tileSerial = 1))); sig = (sig * 31 + id) | 0; n++; }
-    if (sig !== this.tileSig || n !== this.tileN) { this.tileSig = sig; this.tileN = n; this.tilesDirty = true; }
+    if (sig !== this.tileSig || n !== this.tileN) {
+      this.tileSig = sig; this.tileN = n;
+      // (#469: the tiles built or dropped since: only the cells on them looked at again (tileRects, update), not a whole
+      // plan of every cell round the camera)
+      const now = new Set(tiles.values()), was = this.tileSet; this.tileSet = now;
+      if (!was) { this.tilesDirty = true; return; }
+      for (const t of now) if (!was.has(t)) (this.tileTouched ||= []).push(t);
+      for (const t of was) if (!now.has(t)) (this.tileTouched ||= []).push(t);
+    }
   }
 
+  // the cells on tiles just built or dropped (TerrainTiles' tiles: i, j, by its size): re-seated where the ground under
+  // them changed, queued where they were waiting for it (as plan() would)
+  replanTiles(L) {
+    const TS = this.w.tiles.size, q = new Set(this.queue);
+    for (const t of L) for (let i = Math.floor(t.i * TS / CELL); i < Math.ceil((t.i + 1) * TS / CELL); i++) for (let j = Math.floor(t.j * TS / CELL); j < Math.ceil((t.j + 1) * TS / CELL); j++) {
+      const c = this.cells.get(this.key(i, j)); if (!c) continue;
+      if (c.data && c.tile && c.tile !== this.tileOf(c)) c.reseat = true;
+      if ((!c.data || c.reseat || c.regen) && !q.has(c)) { c.wantDense = c.d < this.T.dense * (this.perfLevel >= 2 ? 0.6 : 1); q.add(c); }
+    }
+    this.queue = [...q].sort((a, b) => a.d - b.d);
+  }
   // decide which cells should exist, dense or sparse, around the camera
   plan(cam) {
     const T = this.T, k = this.perfLevel >= 2 ? 0.6 : 1, Rd = T.dense * k, Rf = T.far * k;
@@ -782,7 +801,8 @@ export class Flora {
   update(cam, budgetMs) {
     this.frame++;
     if (!this.captured && this.atlas.ready) this.capture();
-    if (!this.wantAt || this.wantAt.distanceToSquared(cam) > 150 * 150 || this.tilesDirty) { this.tilesDirty = false; this.wantAt = cam.clone(); this.plan(cam); }
+    if (!this.wantAt || this.wantAt.distanceToSquared(cam) > 150 * 150 || this.tilesDirty) { this.tilesDirty = false; this.tileTouched = null; this.wantAt = cam.clone(); this.plan(cam); }
+    else if (this.tileTouched) { const L = this.tileTouched; this.tileTouched = null; this.replanTiles(L); }
     if (this.captured && !this.rockCaptured && this.rockTex.image && this.rockTex.image.width) this.capture();
     // time-sliced generation
     const t0 = performance.now(), budget = budgetMs ?? (!this.started ? 40 : this.queue.length || this.impJob || this.impDirty ? grant('flora', this.T.budget) : this.T.budget); this.started = true; // (the frame's share of streaming, frameBudget.js; the first frame's 40 ms: behind the loading screen)
@@ -814,7 +834,9 @@ export class Flora {
       while (more()) { const r = this.impJob.next(); if (r.done) { this.impJob = null; break; } if (r.value === 'frame') break; }
     }
     spent('flora');
-    this.placeImpostors(cam);
+    // (the impostor chunks' near/far form: by distance at 2.5 km with 150 m to spare, so again once the camera's moved
+    // 20 m, or the chunks were rebuilt (their counts set afresh), #469)
+    const pa = this.placeAt; if (this.impJob || this.impTouched || !pa || (cam.x - pa.x) ** 2 + (cam.y - pa.y) ** 2 + (cam.z - pa.z) ** 2 > 400) { this.impTouched = !!this.impJob; this.placeAt = { x: cam.x, y: cam.y, z: cam.z }; this.placeImpostors(cam); }
     this.cover.update(cam);
   }
   // full models for trees within the LOD distance (+ margin; the shader hides the ones past it exactly)

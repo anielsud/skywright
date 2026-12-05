@@ -554,7 +554,7 @@ export function buildRoadMeshes(w, net) {
     if (bridgeGeos.length) { const m = new THREE.Mesh(mergeAll(bridgeGeos), concrete); m.castShadow = m.receiveShadow = true; group.add(m); t.meshes.push(m); }
     t.built = true; pending = null; w.layout?.touch(); /* (a baked layout chunk under it already: not drawn there, layout/runtime.js cover) */
   };
-  let cur = null; // (the tile being built: { t, gen })
+  let cur = null, restAt = null; // (the tile being built: { t, gen }; restAt: where the camera was when no tile had pieces to mesh again, update)
   // the ground meshes a tile left to the layout (buildTile), now the layout doesn't cover them
   // (t.skip: what the layout covers now, kept; go: what it no longer does, out)
   const restGo = (t, cam) => {
@@ -588,15 +588,20 @@ export function buildRoadMeshes(w, net) {
   // update(cam, ms): build missing tiles nearest first (those in reach: all of them away from a city) for up to ms
   // milliseconds; show / hide a city's built tiles by distance. Returns true when every tile within `within` m is built.
   // (stepClock.js: under the test stepper, ms tiles instead of ms milliseconds; ms null: the frame's share, frameBudget.js)
+  let lookAt = null, todoL = [], finished = false; // (update: where the camera was when the list to build was made; a tile finished last frame)
   let quiet = null; // (nothing left to build as of the camera at quiet: until it's moved QUIET_M, nothing to do, #469)
   group.userData.update = (cam, ms = null, within = 0) => {
     if (quiet && ms == null && !within && !cur && (cam.x - quiet.x) ** 2 + (cam.z - quiet.z) ** 2 < QUIET_M * QUIET_M) return true;
     quiet = null;
     const t0 = performance.now(); let n = 0;
     const over = () => (STEP.on ? n >= Math.max(1, ms) : performance.now() - t0 > ms);
-    let todo = all.filter((t) => !t.built && (!D || near(t, cam) < D) && t !== cur?.t);
+    // (#469: what's left to build, and each built tile's detail, both by distance at hundreds of metres: worked out again
+    // once the camera's moved 20 m, or a tile was finished; between, the list as it was less what's been built)
+    const moved = !lookAt || (cam.x - lookAt.x) ** 2 + (cam.z - lookAt.z) ** 2 > 400 || within > 0 || STEP.on || finished;
+    if (moved) { lookAt = { x: cam.x, z: cam.z }; todoL = all.filter((t) => !t.built && (!D || near(t, cam) < D)); todoL.sort((a, b) => near(a, cam) - near(b, cam)); }
+    let todo = todoL.filter((t) => !t.built && t !== cur?.t);
     if (ms == null) ms = cur || todo.length || all.some((t) => t.skip) ? grant('roads', 4) : 4;
-    if (cur || todo.length) { todo.sort((a, b) => near(a, cam) - near(b, cam));
+    if (cur || todo.length) {
       for (;;) {
         const wanted = (t) => STEP.on || (within > 0 && near(t, cam) <= within); // (within 0: none forced, the camera's own tile neither) // (a tile it must have now, or the test stepper's whole tiles: to the end)
         // (wanted now: built to the end, its ribbons on the page; under the stepper to the end too, by the worker in place)
@@ -605,14 +610,15 @@ export function buildRoadMeshes(w, net) {
         let done = false; for (;;) { const r = cur.gen.next(sig); if (r.done) { done = true; break; } if (r.value === WAIT || (!force && over())) break; } // (waiting on the road worker: on next frame; wanted now: its roads on the page)
         if (!done) break; cur = null; n++;
       } }
-    if (!cur) for (const t of all) { if (!t.skip || over()) continue; const go = restGo(t, cam); if (go) { cur = { t, gen: restGen(t, go) }; break; } } // (the camera's left: what the layout covered there, meshed: from the next frame, as a tile)
-    for (const t of all) if (t.built) {
+    if (!cur && !(restAt && (cam.x - restAt.x) ** 2 + (cam.z - restAt.z) ** 2 < 400)) { let found = false; for (const t of all) { if (!t.skip) continue; if (over()) { found = true; break; } /* (out of time: not looked at them all) */ const go = restGo(t, cam); if (go) { cur = { t, gen: restGen(t, go) }; found = true; break; } } if (!found) restAt = { x: cam.x, z: cam.z }; } // (covered() is by distance from the camera: looked at again once it's moved 20 m, or till one's found, #469) // (the camera's left: what the layout covered there, meshed: from the next frame, as a tile)
+    if (moved || n) for (const t of all) if (t.built) {
       const d = near(t, cam), v = !D || d < D; if (D) for (const m of t.meshes) m.visible = v;
       for (const k of t.walks || []) { k.m.geometry.setDrawRange(0, d < KERB_D ? Infinity : k.split); k.m.visible = v && d < WALK_D; } // (the kerbs' faces: near only)
       if (t.poles) t.poles.visible = v && d < POLE_D;
     }
+    finished = n > 0;
     spent('roads');
-    if (!cur && !all.some((t) => t.skip || (!t.built && (!D || near(t, cam) < D)))) quiet = { x: cam.x, z: cam.z };
+    if ((moved || n) && !cur && !all.some((t) => t.skip || (!t.built && (!D || near(t, cam) < D)))) quiet = { x: cam.x, z: cam.z };
     return !all.some((t) => !t.built && near(t, cam) < within);
   };
   group.userData.tiles = all;

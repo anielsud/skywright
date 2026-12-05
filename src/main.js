@@ -781,7 +781,7 @@ function buildFlight(cfg, layoutAt = null) {
   if (kept?.key === key) { ({ scene, world, kids } = kept); kept = null; reused = true; } // (already reset by endFlight)
   else {
     freeKept();
-    scene = new THREE.Scene();
+    scene = new THREE.Scene(); scene.matrixAutoUpdate = false; // (never moved: its own matrix made each frame marked the whole scene's world matrices to be made again, frozen or not, ~5k objects a frame at New York, #469)
     world = new World(renderer, scene, { location: cfg.location, quality: qualityTier(), time: cfg.time, weather: cfg.weather, layoutAt, heli: !!(hangar.stats || analyze(hangar.design)).heli }); // (heli: it may start on a rooftop helipad: those buildings built at load, realCity.js buildTall)
     const moonSet = MOONS.find(([k]) => k === cfg.moon)?.[2]; if (moonSet != null) world.setMoonAge(moonSet); // 'real' keeps today's phase
     { const L = (world.later ??= []); L.push(...PARKED.map((i) => sliced(parkedStaticGen(presets[i]), L)), () => world.addParked(PARKED.map((i) => parkedStatic(presets[i])))); } // (kept per design for the session: traffic.js; after the start, a plane a frame: World.later, #371)
@@ -1314,11 +1314,13 @@ function stepFlight(dtReal) {
   }
   if (stunt) for (const m of stunt) { if (m.track) trackStunt(f, m.track); if (m.center) hud.center(m.center, 1200); if (m.toast) hud.toast(m.toast, m.good ? 'good' : ''); if (m.slowmo && f.t - f.lastSlowmo > 4) { f.slowmo = m.slowmo; f.lastSlowmo = f.t; } if (m.splash) effects.splash(m.splash, m.power || 6); }
   // trees
-  if (!ac.dead && (ac.x.y - Math.max(world.heightAt(ac.x.x, ac.x.z), 0) < 30 || world.towns.tall || world.destruct.proxies.length)) { // (a city's towers reach far higher; a toppling top falls from them)
+  const acAgl = ac.x.y - Math.max(world.heightAt(ac.x.x, ac.x.z), 0);
+  if (!ac.dead && (acAgl < 30 || world.towns.tall || world.destruct.proxies.length)) { // (a city's towers reach far higher; a toppling top falls from them)
+    const trees = acAgl < 60 + ac.radius; // (the trees only looked through near the ground: none stands 60 m tall, #469)
     for (const p of ac.parts) {
       if (!p.alive) continue;
       const wp = ac.worldPoint(p.center, _v);
-      let t = world.treeHit(wp);
+      let t = world.treeHit(wp, trees);
       if (t?.dk && world.destruct.passes(t, wp)) t = null; // through a hole knocked in a building
       if (t?.solid && ac.walls) t = null; // cars and bikes meet buildings as solid walls (aircraft.js wallContacts, the 'wall' event)
       if (t && ac.v.length() > 5) {
@@ -1663,10 +1665,12 @@ function frameBody(dt) {
     stepFlight(testDt ?? dt); // (testDt: tests only, __sky.fixedDt)
     if (F) {
       // sun flare + per-time-of-day grade
-      const w = F.world, vis = w.sunVisibility(flightCam);
-      F.sunVis = (F.sunVis ?? 0) + (vis - (F.sunVis ?? 0)) * Math.min(1, dt * 6);
-      const sp = flightCam.position.clone().addScaledVector(w.sunDir, 1000).project(flightCam);
+      const w = F.world, sp = flightCam.position.clone().addScaledVector(w.sunDir, 1000).project(flightCam);
       const onScreen = sp.z < 1 && Math.abs(sp.x) < 1.4 && Math.abs(sp.y) < 1.4;
+      // (whether the sun is hidden: a walk towards it over the ground and through the clouds, only while it's on screen
+      // (the flare is all it's for) and 10 times a second (smoothed below anyway), #469)
+      if (onScreen && !(F.sunAt > F.t - 0.1)) { F.sunAt = F.t; F.sunSeen = w.sunVisibility(flightCam); } else if (!onScreen) F.sunSeen = 0;
+      const vis = F.sunSeen ?? 0; F.sunVis = (F.sunVis ?? 0) + (vis - (F.sunVis ?? 0)) * Math.min(1, dt * 6);
       post.flare(new THREE.Vector2(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5), onScreen ? F.sunVis * (1 - w.W.dark) : 0, w.sun.color, flightCam.aspect);
       // Ultra: sun shafts from the open sky around the sun (also when the sun itself is just behind a ridge or a cloud)
       post.ambientOcclusion({ radiusK: 0.04, rMin: 0.25, rMax: 8, maxDist: 1200, strength: 1.5 }); // (a small floor so close-ups get crisp contact shadows, not metre-wide smudges)
@@ -1731,12 +1735,21 @@ const PARALLEL = () => renderer.extensions.has('KHR_parallel_shader_compile');
 // The queued objects, compiled as one batch (renderer.compile walks the whole scene for its lights on every call, so not
 // once per add). It walks its first argument with traverse and, as here it isn't the target scene, traverseVisible for
 // lights: a stand-in that offers both over the queue.
+// (a mesh's materials, each with what makes its program differ by object: instanced, batched, skinned, vertex colours
+// with alpha, tangents, morph targets)
+const compiledKeys = new Set();
+const progKey = (x) => { const g = x.geometry, a = g?.attributes || {}, v = (x.isInstancedMesh ? 'i' + (x.instanceColor ? 'c' : '') : '') + (x.isBatchedMesh ? 'b' + (x._colorsTexture ? 'c' : '') : '') + (x.isSkinnedMesh ? 's' : '') + (x.isPoints ? 'p' : x.isLine ? 'l' : x.isSprite ? 'S' : '') + (a.color ? 'v' + a.color.itemSize : '') + (a.tangent ? 't' : '') + (g?.morphAttributes?.position ? 'm' + g.morphAttributes.position.length : ''); return [].concat(x.material).map((m) => m.uuid + '|' + m.version + '|' + v); };
 function flushNew() {
   if (!fresh.length) return;
   const objs = fresh.filter((o) => { let p = o; while (p.parent) p = p.parent; return p === F.scene; }); fresh.length = 0;
   if (!objs.length) return;
+  // (only meshes with a material drawn a way not compiled yet: streaming adds meshes all the time, nearly all with a
+  // material and kind already compiled, and renderer.compile worked out each one's program again, ~0.45 ms a frame at
+  // 4x, #469)
+  const need = []; for (const o of objs) o.traverse((x) => { if (!x.material) return; const k = progKey(x); if (k.some((q) => !compiledKeys.has(q))) { need.push(x); k.forEach((q) => compiledKeys.add(q)); } });
+  if (!need.length) return;
   const was = renderer.getRenderTarget(); renderer.setRenderTarget(post.enabled ? post.composer.readBuffer : null); // (as the scene really renders)
-  const mats = renderer.compile({ traverse: (fn) => objs.forEach((o) => o.traverse(fn)), traverseVisible() {} }, flightCam, F.scene);
+  const mats = renderer.compile({ traverse: (fn) => need.forEach(fn), traverseVisible() {} }, flightCam, F.scene);
   renderer.setRenderTarget(was);
   // (no background compile here: it links on first use whatever we do. And under the loading screen nothing is held:
   // the screen hides it anyway, and the first frame must draw it for its shadow shaders, warmShaders)

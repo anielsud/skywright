@@ -710,7 +710,7 @@ export class RealScenery {
   update(dt, t, fx, cam) {
     updateBuildingLights(this.w, t || 0); // (the windows lit at this hour, the place's habits)
     if (this.river) this.river.material.normalMap.offset.y = -(t || 0) * 0.06; // flowing downstream
-    if (cam && this.railChunks) for (const c of this.railChunks) c.m.visible = Math.hypot(c.x - cam.x, c.z - cam.z) - c.r < (c.steel ? this.railView.steel : this.railView.ballast);
+    if (cam && this.railChunks && !(this.railAt && (cam.x - this.railAt.x) ** 2 + (cam.z - this.railAt.z) ** 2 < 400)) { this.railAt = { x: cam.x, z: cam.z }; for (const c of this.railChunks) c.m.visible = Math.hypot(c.x - cam.x, c.z - cam.z) - c.r < (c.steel ? this.railView.steel : this.railView.ballast); } // (again only once the camera's moved 20 m: views of hundreds of m, #469)
     if (this.city) { this.city.update(dt, cam); this.landmarks.update(dt, cam); return; }
     if (this.refiner?.jobs.length) this.refiner.step(1); // (a huge footprint's boxes, a millisecond a frame)
     if (!cam || !this.chunkList) return;

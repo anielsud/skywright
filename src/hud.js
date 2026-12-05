@@ -148,6 +148,8 @@ export class HUD {
     const pitch = Math.asin(clamp(f.y, -1, 1));
     const right = new THREE.Vector3().crossVectors(f, up);
     const bank = Math.atan2(-right.y, up.y);
+    if (Math.abs(pitch - (this.adiP ?? 9)) < 0.002 && Math.abs(bank - (this.adiB ?? 9)) < 0.004) return; // (the ball as it's drawn: under a quarter of a pixel's change, #469)
+    this.adiP = pitch; this.adiB = bank;
     g.clearRect(0, 0, S, S);
     g.save(); g.beginPath(); g.arc(c, c, c - 2, 0, Math.PI * 2); g.clip();
     g.translate(c, c); g.rotate(-bank);

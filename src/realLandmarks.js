@@ -25,6 +25,7 @@ function rod(M, a, b, r0, r1, seg, cell) {
   }
 }
 
+const LM_CELL = 200, NO_BOXES = []; // (Landmarks.hit's grid)
 export class Landmarks {
   constructor(world, D, group) {
     this.w = world; this.D = D; this.group = group;
@@ -235,7 +236,9 @@ export class Landmarks {
   }
 
   hit(p) {
-    for (const t of this.boxes) {
+    // (the boxes by LM_CELL m cell, made the first time: a part looks through the few round it, not every box, #469)
+    if (!this.boxGrid || this.boxGridN !== this.boxes.length) { const G = (this.boxGrid = new Map()); this.boxGridN = this.boxes.length; for (const t of this.boxes) { const r = t[4] + 2; for (let i = Math.floor((t[0] - r) / LM_CELL); i <= Math.floor((t[0] + r) / LM_CELL); i++) for (let j = Math.floor((t[2] - r) / LM_CELL); j <= Math.floor((t[2] + r) / LM_CELL); j++) { const k = i + ',' + j; let a = G.get(k); if (!a) G.set(k, (a = [])); a.push(t); } } }
+    for (const t of this.boxGrid.get(Math.floor(p.x / LM_CELL) + ',' + Math.floor(p.z / LM_CELL)) || NO_BOXES) {
       if (p.y > t[1] + t[3] || p.y < t[1]) continue;
       const dx = p.x - t[0], dz = p.z - t[2]; if (dx * dx + dz * dz > (t[4] + 2) ** 2) continue;
       if (Math.abs(dx * t[5] + dz * t[6]) < t[7] && Math.abs(-dx * t[6] + dz * t[5]) < t[8]) { t.solid = true; return t; }
