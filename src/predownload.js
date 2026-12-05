@@ -2,7 +2,8 @@
 // owner's call, "pre-download all chunks and assets on app launch, and show an accurate progress bar". A flight then never
 // fetches mid-air, and the tablet spends no time on it then.
 //  - What: assets/manifest.json (tools/manifest.py, made by the deploy): every file with its size and a hash of its bytes.
-//    None (a local server, the tests): nothing downloaded up front, the game fetches as it goes, as before.
+//    Not on a local server (localhost, 127.*: the tests; no service worker there either) nor without a manifest: nothing
+//    downloaded up front, the game fetches as it goes, as before.
 //  - What's needed: a file not in its cache, or whose hash isn't the one downloaded last (a release changed it). The
 //    hashes downloaded are kept in the assets cache (STATE), written as it goes, so a download cut short resumes.
 //  - Where: the caches sw.js reads (same names): assets/real/ in REAL, assets/hangar/ in HANGAR, the rest in ASSETS, all
@@ -23,7 +24,7 @@ const base = () => new URL('./', document.baseURI).href; // (the site's root: pa
 
 export async function predownload(onProgress = () => {}) {
   const t0 = performance.now(), out = { files: 0, bytes: 0, total: 0, ms: 0, failed: 0, none: false };
-  if (typeof caches === 'undefined') { out.none = true; return out; }
+  if (typeof caches === 'undefined' || location.protocol === 'file:' || /^(localhost|127\.)/.test(location.hostname)) { out.none = true; return out; } // (a local server, the tests: no manifest there, as no service worker: main.js)
   let man, key; try { const r = await fetch('assets/manifest.json?sky-dl=1', { cache: 'no-store' }); if (!r.ok) throw new Error(r.status); const text = await r.text(); key = textKey(text); man = JSON.parse(text); } catch { out.none = true; return out; }
   if (lsGet(DONE) === key) { out.ms = Math.round(performance.now() - t0); return out; } // (this very manifest all downloaded already: nothing to look at, ~2.4 s of cache reads saved a launch)
   navigator.storage?.persist?.().catch(() => {}); // (a few hundred MB: not to be evicted when the device is short of space)
