@@ -49,6 +49,7 @@ import { BoatFX } from './boatFX.js';
 import { cabinSun, CABIN } from './cabinLight.js';
 import { updateLive, setLiveRenderer } from './liveDisplays.js';
 import { GVision } from './gvision.js';
+import { runGpuBench, benchRows, benchEvent, ownerLabels } from './gpuBench.js';
 import { initThumbs, renderThumb, designKey, presetSlug, savedThumbs, storeThumb, stockThumbs, STOCK_SIZE } from './thumbs.js';
 await globalThis.__coi; // (index.html: once cross-origin isolation is settled; never, when the page reloads into it)
 installFog();
@@ -656,6 +657,7 @@ function settingsModal(onClose = null) {
       `<label>${n}</label><input type="range" min="0" max="1" step="0.02" value="${settings.mix[k]}" data-mix="${k}"><b data-mixv="${k}">${Math.round(settings.mix[k] * 100)}</b>`).join('')}</div>
     <label class="lbl">Privacy</label>
     <label class="check"><input type="checkbox" id="stats" ${settings.analytics !== false ? 'checked' : ''}> Share anonymous usage stats (which vehicles and places get used, frame rate, errors). No names or locations.</label>
+    ${F ? '<div class="update-row"><button id="gbench">Measure graphics speed</button><span class="version" style="text-align:left">Times what each part of this view costs the graphics chip (about a minute; the picture may flicker).</span></div>' : ''}
     <p class="version">${buildInfo()} · device ${analytics.id}</p>
     <div class="update-row"><button id="upd">Check for updates</button><button id="wn">What’s new</button><span id="upd-status"></span></div>
     ${/Android/.test(navigator.userAgent) && !/SkywrightApp\//.test(navigator.userAgent) ? '<p class="version" style="text-align:left"><a href="https://github.com/anielsud/skywright/releases/download/android/Skywright.apk">Get the Skywright app for Android</a> (full screen, works offline, updates itself)</p>' : ''}
@@ -664,6 +666,7 @@ function settingsModal(onClose = null) {
   const pick = (attr, key, after) => el.querySelectorAll(`[data-${attr}]`).forEach((b) => b.addEventListener('click', () => { settings[key] = b.dataset[attr]; el.querySelectorAll(`[data-${attr}]`).forEach((x) => x.classList.toggle('on', x === b)); LS.set('settings', settings); analytics.capture('setting_changed', { setting: key, value: settings[key] }); after?.(); }));
   pick('q', 'quality', () => { perf.scale = 1; perf.level = 0; applyQuality(); });
   el.querySelector('#upd').addEventListener('click', () => updateNow(el.querySelector('#upd-status')));
+  el.querySelector('#gbench')?.addEventListener('click', () => { if (!F) return; m.close(); F.paused = true; gpuBenchModal(); });
   el.querySelector('#wn').addEventListener('click', () => whatsNewModal(CHANGELOG, 'What’s new'));
   el.querySelector('#fps').addEventListener('change', (e) => { settings.showFps = e.target.checked; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'showFps', value: settings.showFps }); });
   el.querySelector('#aa').addEventListener('change', (e) => { settings.smoothEdges = e.target.checked; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'smoothEdges', value: settings.smoothEdges });
@@ -678,6 +681,26 @@ function settingsModal(onClose = null) {
     const k = r.dataset.mix; settings.mix[k] = +r.value; el.querySelector(`[data-mixv="${k}"]`).textContent = Math.round(r.value * 100);
     audio.setMix(settings.mix); LS.set('settings', settings);
   }));
+}
+// Settings > Measure graphics speed (#480): the paused view's GPU cost per part and with each suspect switched off
+// (gpuBench.js); sent as 'gpu_bench' for the developers, shown as a table.
+async function gpuBench(onProgress) {
+  const target = post.enabled ? post.composer.readBuffer : null;
+  const b = await runGpuBench({ renderer, scene: F.scene, camera: flightCam, target, roots: [F.world.group], labels: ownerLabels([[F.world, 'world.'], [F, 'F.']]), onProgress });
+  b.tier = qualityTier(); b.location = F.cfg?.location ?? flightCfg.location; b.res_setting = String(settings.resolution); b.msaa = MSAA; b.gpu = (gpuFam ??= gpuFamily(renderer.getContext()));
+  analytics.capture('gpu_bench', { ...benchEvent(b), tier: b.tier, location: b.location, res_setting: b.res_setting, msaa: MSAA, gpu: b.gpu });
+  return b;
+}
+function gpuBenchModal() {
+  const m = ui.modal(`<h2>Measuring graphics speed…</h2><p class="version" id="gb-at" style="text-align:left">Starting</p>`, 'sticky');
+  const done = (html) => { m.el.innerHTML = html + '<div class="modal-foot"><button data-close class="primary">Done</button></div>'; m.el.querySelector('[data-close]').addEventListener('click', () => { m.close(); if (F) F.paused = false; }); };
+  setTimeout(async () => {
+    try {
+      const b = await gpuBench((t) => { const at = m.el.querySelector('#gb-at'); if (at) at.textContent = t; });
+      done(`<h2>Graphics speed</h2><p class="version" style="text-align:left">${b.canvas_w}×${b.canvas_h} · ${b.tier} · ms per frame (pixels: the part that grows with the picture size). Sent to the developers.</p>
+        <table class="gbench"><tr><th></th><th>ms</th><th>pixels</th><th>calls</th></tr>${benchRows(b).map((r) => `<tr><td>${r.name}</td><td>${r.full}</td><td>${r.px}</td><td>${r.calls ?? ''}</td></tr>`).join('')}</table>`);
+    } catch (e) { done(`<h2>Graphics speed</h2><p>That didn’t work: ${String(e?.message || e).replace(/</g, '&lt;')}</p>`); }
+  }, 50);
 }
 function helpModal(onClose = null) {
   ui.modal(`<h2>How to play</h2>
@@ -2006,6 +2029,6 @@ function exposeSky() {
     swapVehicle(design) { hangar.load(design); if (F) restartFlight(); },
     // fixedDt: the game seconds each drawn frame steps the flight (tests: deterministic drawn frames); null: the frame's
     // own time, as in play
-    get fixedDt() { return testDt; }, set fixedDt(v) { testDt = v > 0 ? v : null; }, get tunnel() { return tunnel; }, gvis, openTunnel, closeTunnel, net, presets, settings, flightCfg, controls, rig, analytics, hud };
+    gpuBench: (p) => gpuBench(p), get fixedDt() { return testDt; }, set fixedDt(v) { testDt = v > 0 ? v : null; }, get tunnel() { return tunnel; }, gvis, openTunnel, closeTunnel, net, presets, settings, flightCfg, controls, rig, analytics, hud };
 }
 boot();

@@ -1,0 +1,134 @@
+// On-device graphics speed test (#480): what each part of the frame costs the GPU, measured on the player's own device
+// (tablets have no GPU timer queries). Settings > "Measure graphics speed", during a flight (paused).
+//
+// It replays the paused frame: renderer.render K times, then a 1-pixel readPixels, which waits for the GPU to finish.
+// Wall time per frame is then max(CPU submit, GPU), so every case is drawn at the full viewport and at a quarter of it
+// each way (1/16 of the pixels): the difference is the cost that scales with pixels (the fragment shaders), which is the
+// question here; what's left at 1/16 is vertex work + CPU submission. Cases:
+//  - the whole frame, and an empty one (clear + overhead);
+//  - each owner alone (the top-level groups of the scene / World), the others hidden;
+//  - the whole frame with one suspect switched off: the reflection environment (IBL), the height fog, highp in fragment
+//    shaders (mediump instead) (VARIANTS). These recompile programs (~20 s each on a Mac): the originals are kept
+//    alive meanwhile (usedTimes), so going back is instant and the flight compiles nothing new afterwards.
+// The result goes to analytics as 'gpu_bench' and is shown to the player.
+import * as THREE from 'three';
+
+const K = 4, TRIALS = 3, SHRINK = 4;
+const now = () => performance.now();
+
+let LABELS = new Map();
+const keyOf = (a) => (LABELS.get(a) || a.name || 'misc_' + a.type).replace(/\s+/g, '_').slice(0, 40);
+// the object's ancestor directly under the scene or the World's group (its owner), by name
+function ownerName(o, roots) {
+  let a = o; while (a.parent && !roots.has(a.parent)) a = a.parent;
+  return a.parent ? keyOf(a) : null;
+}
+
+export async function runGpuBench({ renderer, scene, camera, target = null, roots = [], labels = new Map(), onProgress = () => {} }) {
+  LABELS = labels;
+  const gl = renderer.getContext(), px = new Uint8Array(4);
+  const yieldUi = () => new Promise((r) => setTimeout(r, 0));
+  const was = { target: renderer.getRenderTarget(), vp: renderer.getViewport(new THREE.Vector4()), autoClear: renderer.autoClear,
+    infoReset: renderer.info.autoReset, env: scene.environment, fog: scene.fog };
+  const rootSet = new Set([scene, ...roots]);
+  const size = renderer.getDrawingBufferSize(new THREE.Vector2()), dpr = renderer.getPixelRatio();
+  const W = size.x / dpr, H = size.y / dpr; // (viewport is in CSS pixels)
+  const sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  const draw = (sc = scene) => renderer.render(sc, camera);
+  // one case: K frames after a warm-up frame (which compiles anything new); median of TRIALS; ms per frame
+  const timeIt = (shrink, sc) => {
+    renderer.setRenderTarget(target); renderer.setViewport(0, 0, W / shrink, H / shrink);
+    draw(sc); sync();
+    const walls = [], cpus = [];
+    for (let t = 0; t < TRIALS; t++) {
+      let cpu = 0; const t0 = now();
+      for (let k = 0; k < K; k++) { const c0 = now(); draw(sc); cpu += now() - c0; }
+      sync(); walls.push((now() - t0) / K); cpus.push(cpu / K);
+    }
+    walls.sort((a, b) => a - b); cpus.sort((a, b) => a - b);
+    return { wall: walls[TRIALS >> 1], cpu: cpus[TRIALS >> 1] };
+  };
+  const both = (sc) => { const f = timeIt(1, sc), s = timeIt(SHRINK, sc); return { full: f.wall, cpu: f.cpu, small: s.wall, px: Math.max(0, (f.wall - s.wall) * (SHRINK * SHRINK) / (SHRINK * SHRINK - 1)) }; };
+  const r2 = (x) => Math.round(x * 100) / 100;
+
+  // keep every current program alive while variants compile their own (so restoring is free)
+  const progs = renderer.info.programs.slice(); for (const p of progs) p.usedTimes++;
+  // mediump fragment shaders: rewrite the precision statement three puts first (positions in fragment shaders lose
+  // precision: some surfaces may show artefacts; the timing is the point)
+  const src0 = gl.shaderSource; let mediump = false;
+  gl.shaderSource = function (sh, src) { if (mediump && gl.getShaderParameter(sh, gl.SHADER_TYPE) === gl.FRAGMENT_SHADER) src = src.replace(/precision highp float;/g, 'precision mediump float;').replace(/precision highp int;/g, 'precision mediump int;'); return src0.call(this, sh, src); };
+  const mats = new Set(); scene.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) mats.add(m); });
+  const withDefine = (name, on) => { for (const m of mats) { m.defines ??= {}; if (on) m.defines[name] = ''; else delete m.defines[name]; m.needsUpdate = true; } };
+
+  const out = { canvas_w: size.x, canvas_h: size.y, dpr, k: K, shrink: SHRINK };
+  try {
+    renderer.info.autoReset = true;
+    onProgress('empty frame'); await yieldUi();
+    const empty = new THREE.Scene(); empty.background = scene.background;
+    out.empty = both(empty);
+    onProgress('whole frame'); await yieldUi();
+    out.frame = both();
+    // what one frame draws, per owner
+    const drawn = new Map(), rbd = renderer.renderBufferDirect;
+    renderer.renderBufferDirect = function (cam, sc, geo, mat, obj, grp) { const n = ownerName(obj, rootSet); if (n) { const e = drawn.get(n) || drawn.set(n, { calls: 0 }).get(n); e.calls++; } return rbd.apply(this, arguments); };
+    renderer.setRenderTarget(target); draw(); renderer.renderBufferDirect = rbd;
+    // the owners' top-level objects, so each can be shown alone
+    const tops = new Map();
+    for (const r of rootSet) for (const c of r.children) if (!rootSet.has(c)) { const key = keyOf(c); (tops.get(key) || tops.set(key, []).get(key)).push(c); }
+    const vis = new Map(); for (const [, cs] of tops) for (const c of cs) vis.set(c, c.visible);
+    out.owners = {};
+    for (const [name, cs] of tops) {
+      if (!drawn.has(name) || !cs.some((c) => c.visible)) continue;
+      onProgress(name); await yieldUi();
+      for (const [c] of vis) c.visible = false; for (const c of cs) c.visible = vis.get(c);
+      const r = both(); r.calls = drawn.get(name).calls; out.owners[name] = r;
+      for (const [c, v] of vis) c.visible = v;
+    }
+    // the frame with one suspect off
+    const VARIANTS = [
+      ['no_env', () => { scene.environment = null; }, () => { scene.environment = was.env; }],
+      ['no_fog', () => { scene.fog = null; }, () => { scene.fog = was.fog; }],
+      ['mediump', () => { mediump = true; withDefine('GB_MEDIUMP', true); }, () => { mediump = false; withDefine('GB_MEDIUMP', false); }],
+    ];
+    out.variants = {};
+    for (const [name, on, off] of VARIANTS) {
+      onProgress(name.replace(/_/g, ' ')); await yieldUi();
+      const c0 = now(); on(); renderer.setRenderTarget(target); draw(); sync(); const compile = now() - c0;
+      try { out.variants[name] = { ...both(), compile_ms: Math.round(compile) }; } finally { off(); }
+    }
+  } finally {
+    gl.shaderSource = src0;
+    scene.environment = was.env; scene.fog = was.fog;
+    renderer.setRenderTarget(was.target); renderer.setViewport(was.vp); renderer.autoClear = was.autoClear; renderer.info.autoReset = was.infoReset;
+    draw(); sync(); // (back on the original programs before releasing the hold)
+    for (const p of progs) p.usedTimes--;
+  }
+  // rounding, and ns per pixel of the pixel-scaled part
+  const npx = size.x * size.y, fix = (r) => { for (const k of ['full', 'cpu', 'small', 'px']) r[k] = r2(r[k]); r.ns_px = r2(r.px * 1e6 / npx); return r; };
+  fix(out.empty); fix(out.frame); for (const r of Object.values(out.owners)) fix(r); for (const r of Object.values(out.variants)) fix(r);
+  return out;
+}
+
+// the result as rows for the player (and the analytics event as flat properties)
+export function benchRows(b) {
+  const rows = [['Whole frame', b.frame], ['Empty frame', b.empty], ...Object.entries(b.owners).sort((x, y) => y[1].px - x[1].px), ...Object.entries(b.variants).map(([k, v]) => ['Frame, ' + k.replace(/_/g, ' '), v])];
+  return rows.map(([n, r]) => ({ name: n, full: r.full, px: r.px, small: r.small, cpu: r.cpu, calls: r.calls }));
+}
+export function benchEvent(b) {
+  const e = { canvas_w: b.canvas_w, canvas_h: b.canvas_h, dpr: b.dpr };
+  const put = (p, r) => { e[p + '_ms'] = r.full; e[p + '_px_ms'] = r.px; e[p + '_small_ms'] = r.small; e[p + '_cpu_ms'] = r.cpu; };
+  put('frame', b.frame); put('empty', b.empty);
+  for (const [k, r] of Object.entries(b.owners)) put('o_' + k, r);
+  for (const [k, r] of Object.entries(b.variants)) { put('v_' + k, r); e['v_' + k + '_compile_ms'] = r.compile_ms; }
+  e.json = JSON.stringify(b);
+  return e;
+}
+
+// names for the scene's unnamed groups: the property that holds each (world.roadGroup, F.traffic.group, ...)
+export function ownerLabels(holders) {
+  const lab = new Map();
+  const scan = (o, pre, depth) => { for (const k of Object.keys(o)) { let v; try { v = o[k]; } catch { continue; }
+    if (v?.isObject3D) { if (!lab.has(v)) lab.set(v, pre + k); } else if (v && typeof v === 'object' && depth > 0 && !Array.isArray(v) && !(v instanceof Map) && !(v instanceof Set) && !v.isMaterial && !v.isBufferGeometry && !v.isTexture) scan(v, pre + k + '.', depth - 1); } };
+  for (const [o, pre] of holders) if (o) scan(o, pre, 1);
+  return lab;
+}
