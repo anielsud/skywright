@@ -2,6 +2,10 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.297.0', items: [
+    "New in Settings: Background threads. Fewer can make a tablet smoother while places fill in a little slower.",
+    "Behind the scenes: the game measures more about where each frame's time goes on your device.",
+  ] },
   { v: '1.296.0', items: [
     "New in Settings: Smooth edges. Turning it off can make the game run faster on a tablet.",
   ] },

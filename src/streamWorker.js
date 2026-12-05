@@ -9,12 +9,14 @@ import { floraWorker } from './floraWork.js';
 import { groundMsg } from './workerGround.js';
 
 const H = { city: cityWorker(), road: roadWorker(), flora: floraWorker() };
-self.onmessage = (e) => {
+let busy = 0; // (this worker's handlers' time so far, ms: each reply carries it, wb, for flight_perf's worker_busy_ms, #463)
+self.onmessage = (e) => { const t0 = performance.now(); try { handle(e, t0); } finally { busy += performance.now() - t0; } };
+function handle(e, t0) {
   const m = e.data, k = m.k;
   let r;
   if (k === 'ground') { groundMsg(m); return; } // (the worker's one ground, for every handler: workerGround.js)
   if (k === 'layout') { try { r = layoutJob(m); } catch (err) { r = [{ gen: m.gen, id: m.id, uid: m.uid, level: m.level, err: String(err?.stack || err) }, []]; } } // (a chunk that throws: that chunk stays today's, the worker goes on)
   else r = H[k](m);
   if (!r) return;
-  r[0].k = k; r[0].g = m.g; self.postMessage(r[0], r[1]);
-};
+  r[0].k = k; r[0].g = m.g; r[0].wb = busy + (performance.now() - t0); self.postMessage(r[0], r[1]);
+}
