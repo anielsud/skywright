@@ -93,8 +93,13 @@ export async function runGpuBench({ renderer, scene, camera, target = null, root
     out.variants = {};
     for (const [name, on, off] of VARIANTS) {
       onProgress(name.replace(/_/g, ' ')); await yieldUi();
+      // A/B/A: the normal frame timed right before and after each variant (the GPU's clocks drift over a run: #480's first
+      // tablet run saw the 1/16 baseline double), the variant's own numbers next to their mean
+      const a0 = both();
       const c0 = now(); on(); renderer.setRenderTarget(target); draw(); sync(); const compile = now() - c0;
-      try { out.variants[name] = { ...both(), compile_ms: Math.round(compile) }; } finally { off(); }
+      let v; try { v = { ...both(), compile_ms: Math.round(compile) }; } finally { off(); }
+      renderer.setRenderTarget(target); draw(); sync(); const a1 = both();
+      v.ref_full = (a0.full + a1.full) / 2; v.ref_px = (a0.px + a1.px) / 2; v.ref_small = (a0.small + a1.small) / 2; out.variants[name] = v;
     }
   } finally {
     gl.shaderSource = src0;
@@ -104,14 +109,14 @@ export async function runGpuBench({ renderer, scene, camera, target = null, root
     for (const p of progs) p.usedTimes--;
   }
   // rounding, and ns per pixel of the pixel-scaled part
-  const npx = size.x * size.y, fix = (r) => { for (const k of ['full', 'cpu', 'small', 'px']) r[k] = r2(r[k]); r.ns_px = r2(r.px * 1e6 / npx); return r; };
+  const npx = size.x * size.y, fix = (r) => { for (const k of ['full', 'cpu', 'small', 'px', 'ref_full', 'ref_px', 'ref_small']) if (r[k] != null) r[k] = r2(r[k]); r.ns_px = r2(r.px * 1e6 / npx); return r; };
   fix(out.empty); fix(out.frame); for (const r of Object.values(out.owners)) fix(r); for (const r of Object.values(out.variants)) fix(r);
   return out;
 }
 
 // the result as rows for the player (and the analytics event as flat properties)
 export function benchRows(b) {
-  const rows = [['Whole frame', b.frame], ['Empty frame', b.empty], ...Object.entries(b.owners).sort((x, y) => y[1].px - x[1].px), ...Object.entries(b.variants).map(([k, v]) => ['Frame, ' + k.replace(/_/g, ' '), v])];
+  const rows = [['Whole frame', b.frame], ['Empty frame', b.empty], ...Object.entries(b.owners).sort((x, y) => y[1].px - x[1].px), ...Object.entries(b.variants).flatMap(([k, v]) => [['Frame, ' + k.replace(/_/g, ' '), v], ['  (normal frame, before + after)', { full: v.ref_full, px: v.ref_px, small: v.ref_small }]])];
   return rows.map(([n, r]) => ({ name: n, full: r.full, px: r.px, small: r.small, cpu: r.cpu, calls: r.calls }));
 }
 export function benchEvent(b) {
@@ -119,7 +124,7 @@ export function benchEvent(b) {
   const put = (p, r) => { e[p + '_ms'] = r.full; e[p + '_px_ms'] = r.px; e[p + '_small_ms'] = r.small; e[p + '_cpu_ms'] = r.cpu; };
   put('frame', b.frame); put('empty', b.empty);
   for (const [k, r] of Object.entries(b.owners)) put('o_' + k, r);
-  for (const [k, r] of Object.entries(b.variants)) { put('v_' + k, r); e['v_' + k + '_compile_ms'] = r.compile_ms; }
+  for (const [k, r] of Object.entries(b.variants)) { put('v_' + k, r); e['v_' + k + '_compile_ms'] = r.compile_ms; e['v_' + k + '_ref_ms'] = r.ref_full; e['v_' + k + '_ref_px_ms'] = r.ref_px; }
   e.json = JSON.stringify(b);
   return e;
 }

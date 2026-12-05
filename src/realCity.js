@@ -265,7 +265,7 @@ export class CityScenery extends CityBuilder {
     this.furnD = FURN_D[W.qName] ?? FURN_D.medium;
     this.furnMade = { box: 0, tank: 0 }; // (roof furniture instances made, tall and low, every low tile build: roofStats' counts)
     this.levelD = LEVEL_D[W.qName] ?? LEVEL_D.medium;
-    const mo = { cellPx: { low: 128, medium: 192, ultra: 384 }[W.qName] ?? 256, interiors: W.qName !== 'low', glass: true };
+    const mo = { cellPx: { low: 128, medium: 192, ultra: 384 }[W.qName] ?? 256, interiors: W.qName !== 'low', glass: true, lean: W.qName === 'low' };
     this.mat = buildingMaterial(mo); this.fmat = furnMaterial(mo, TANK.steel); // (fmat: the roof furniture's instances, FurnK)
     // (lit windows: set in update, dimmer than a village's; thousands of them in view)
     const t0 = performance.now(), w0 = { ...WORK };

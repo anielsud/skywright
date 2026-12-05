@@ -363,7 +363,7 @@ function paintAtlas(CELL, photo) {
 // it is outside (0 day .. 1 night: each flat, office and shop switches its lights on at its own darkness, so they
 // come on one by one through the dusk); uProf the place's habits (x a city: tower blocks of offices, the streets'
 // glow on the walls; y warm lamps only; z the share of homes lit by a television); uTime for the televisions.
-export const BLD_U = { uDay: { value: 1 }, uLit: { value: new THREE.Vector4() }, uDark: { value: 0 }, uProf: { value: new THREE.Vector4() }, uTime: { value: 0 } };
+export const BLD_U = { uDay: { value: 1 }, uLit: { value: new THREE.Vector4() }, uDark: { value: 0 }, uProf: { value: new THREE.Vector4() }, uTime: { value: 0 }, uLeanSky: { value: new THREE.Color(0.5, 0.62, 0.8) }, uLeanK: { value: new THREE.Vector4(2, 0.12, 0.3, 0) } }; // (lean: sky ambient, glass sky, window sky: matched to the full material by eye, #480)
 
 // ---------------- lights at night ----------------
 // How many windows are lit, by hour (the share of flats with someone home and a lamp on, of office floors working or
@@ -401,6 +401,7 @@ export function updateBuildingLights(w, t = 0) {
   BLD_U.uLit.value.set(o.home, o.office, o.shop, o.flood);
   BLD_U.uDark.value = dark; BLD_U.uProf.value.set(P.city, P.warm, P.tv, 0); BLD_U.uTime.value = t % 1000;
   BLD_U.uDay.value = Math.max(0.05, Math.min(1, ((w.sunElev ?? 0.5) + 0.05) * 3)) * (1 - 0.5 * (w.W?.dark ?? 0));
+  if (w.hemi) BLD_U.uLeanSky.value.copy(w.hemi.color).multiplyScalar(w.hemi.intensity ?? 1); // (lean windows: the sky they show, BLD_LEAN)
   return dark;
 }
 
@@ -459,11 +460,16 @@ const parArr = () => { const a = []; for (let i = 0; i < NCELL; i++) { const w =
 // One material for every building. opts.interiors (default true): reveal + interior mapping; opts.ground: polygon
 // offset for lots / paving laid on the terrain; opts.cellPx: atlas resolution; opts.glass: office glass (GLASS cells)
 // is reflective coated glass tinted by the vertex colour (city towers, realCity.js).
-export function buildingMaterial({ cellPx = 256, interiors = true, ground = false, glass = false } = {}) {
+// opts.lean (Low, #480: the walls were ~half of a tablet's GPU time per pixel in New York): the same facades, cheaper
+// pixels. Lambert lighting (no PBR, no reflection environment), no normal map, no weathering noise, windows a lamp or
+// a faked sky reflection instead of a room traced behind each pane. One program in place of the full one, not beside it.
+export function buildingMaterial({ cellPx = 256, interiors = true, ground = false, glass = false, lean = false } = {}) {
   const A = buildingAtlas(cellPx);
-  const mat = new THREE.MeshStandardMaterial({ map: A.map, normalMap: A.nrm, vertexColors: true, roughness: 1, metalness: 0, emissive: 0xffffff, emissiveIntensity: 0, alphaTest: ground ? 0 : 0.5 });
+  if (lean) interiors = false;
+  const mat = lean ? new THREE.MeshLambertMaterial({ map: A.map, vertexColors: true, emissive: 0xffffff, emissiveIntensity: 0, alphaTest: ground ? 0 : 0.5 })
+    : new THREE.MeshStandardMaterial({ map: A.map, normalMap: A.nrm, vertexColors: true, roughness: 1, metalness: 0, emissive: 0xffffff, emissiveIntensity: 0, alphaTest: ground ? 0 : 0.5 });
   if (ground) { mat.polygonOffset = true; mat.polygonOffsetFactor = -2; mat.polygonOffsetUnits = -6; }
-  mat.normalScale.set(1, 1);
+  mat.normalScale?.set(1, 1);
   const U = { tData: { value: A.data }, tFac: { value: FAC_TEX }, uRect: { value: rectArr() }, uCP: { value: parArr() } };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, FOG, U, BLD_U, DMG.U);
@@ -471,7 +477,7 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvAtl = atl; vWP = (modelMatrix * vec4(position, 1.0)).xyz; ' + DMG_VERT)
       .replace('#include <fog_vertex>', '#include <fog_vertex>\n' + DMG_VERT_KILL);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      uniform sampler2D tData; uniform highp sampler2D tFac; uniform vec4 uRect[${NCELL}]; uniform vec4 uCP[${NCELL}]; uniform float uDay; uniform vec4 uLit; uniform float uDark; uniform vec4 uProf; uniform float uTime;
+      uniform sampler2D tData; uniform highp sampler2D tFac; uniform vec4 uRect[${NCELL}]; uniform vec4 uCP[${NCELL}]; uniform float uDay; uniform vec4 uLit; uniform float uDark; uniform vec4 uProf; uniform float uTime; uniform vec3 uLeanSky; uniform vec4 uLeanK;
       varying vec4 vAtl; varying vec3 vWP; ${DMG_FRAG_HEAD}
       #define vDmgP vWP
       float bh1(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -531,8 +537,12 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
         vec4 rc = uRect[ii], cp = uCP[ii];
         vec2 suv = fu; float inWin = 0.0; vec3 rdT = vec3(0.0, 0.0, -1.0);
         vec3 Ng = normalize(vNormal);
+        #ifdef BLD_LEAN
+        vec3 Tt = vec3(1.0, 0.0, 0.0), Bt = vec3(0.0, 1.0, 0.0); // (unused: no normal map, no rooms)
+        #else
         mat3 tfr = getTangentFrame(-vViewPosition, Ng, vMapUv);
         vec3 Tt = normalize(tfr[0]), Bt = normalize(tfr[1]);
+        #endif
         #ifdef BLD_INTERIOR
         if (cp.z >= 0.0 && fu.x > rc.x && fu.x < rc.z && fu.y > rc.y && fu.y < rc.w) {
           vec3 rd = -normalize(vViewPosition);
@@ -554,7 +564,11 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
         float seed = vAtl.y;
         diffuseColor.rgb *= bTex.rgb; diffuseColor.a *= bTex.a;
         // per building variation and weathering
+        #ifdef BLD_LEAN
+        float wn = 0.5;
+        #else
         float wn = vn3(vWP * 0.35) * 0.6 + vn3(vWP * 1.7) * 0.4;
+        #endif
         `)
       .replace('#include <color_fragment>', `
         diffuseColor.rgb *= mix(vec3(1.0), bTint, bDat.g);
@@ -574,16 +588,21 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
         diffuseColor.rgb *= 0.92 + 0.16 * bh1(vec2(seed, 3.7)) - 0.08 * wn * (1.0 - winM);
         // splash dirt at the foot of walls, rain streaks below roof lines, moss + soot on roofs
         diffuseColor.rgb *= 1.0 - wall * (1.0 - smoothstep(0.0, 0.8, ly)) * 0.35 * (1.0 - winM);
-        diffuseColor.rgb *= 1.0 - wall * 0.12 * smoothstep(0.55, 0.9, vn3(vec3(vWP.x * 3.0 + vWP.z * 3.0, vWP.y * 0.25, seed))) * (1.0 - winM);
         float roof = smoothstep(0.3, 0.6, wN.y) * (1.0 - ground) * step(0.6, ly);
+        #ifndef BLD_LEAN
+        diffuseColor.rgb *= 1.0 - wall * 0.12 * smoothstep(0.55, 0.9, vn3(vec3(vWP.x * 3.0 + vWP.z * 3.0, vWP.y * 0.25, seed))) * (1.0 - winM);
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.72, 0.78, 0.6), roof * smoothstep(0.45, 0.8, vn3(vWP * 0.6 + seed)) * 0.7);
+        #endif
         if (bJamb > 0.0) diffuseColor.rgb *= bJamb;
+        #ifdef BLD_LEAN
+        diffuseColor.rgb *= 1.0 - 0.7 * cp.w * (1.0 - winM); // (metal: dark in diffuse light, what PBR's metalness did)
+        #endif
         diffuseColor.rgb *= 1.0 - 0.82 * dmgChar; // soot round holes and broken edges
       `)
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(bDat.b, 0.04, winM);
         roughnessFactor = mix(roughnessFactor, min(1.0, roughnessFactor + 0.15), roof * wn);`)
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = cp.w * (1.0 - winM);')
-      .replace('#include <normal_fragment_maps>', `
+      .replace('#include <normal_fragment_maps>', lean ? '' : `
         vec3 mapN = textureGrad(normalMap, auv, gdx, gdy).xyz * 2.0 - 1.0;
         mapN.xy *= normalScale;
         normal = normalize(mat3(Tt, Bt, normal) * mapN);
@@ -616,6 +635,33 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
                + (cp.z > 2.5 ? bTex.rgb * 0.4 * uDay : vec3(0.0));
           } else {
             float shop = step(0.5, cp.z) * step(cp.z, 1.5), office = step(3.5, cp.z);
+            #ifdef BLD_LEAN
+            // who's in with a lamp on, as below (the same hashes), the room behind the pane its average instead of traced;
+            // by day the sky in the glass
+            float isOff = office;
+            if (ii == ${C.APT} || ii == ${C.WIN_TALL}) isOff = max(isOff, uProf.x * step(0.5, bh1(vec2(seed, 8.1))));
+            float occ = shop > 0.5 ? mix(uLit.z, 0.95, float(ii == ${C.SHOP3_N})) : mix(uLit.x, uLit.y, isOff);
+            occ = clamp(occ * (0.55 + 0.9 * bS), 0.0, 1.0);
+            float uw = shop > 0.5 ? 3.0 : isOff > 0.5 ? 3.0 + floor(bh1(vec2(seed, bay.y)) * 6.0) : 2.0 + floor(bS * 2.0);
+            vec2 unit = vec2(floor((bay.x + floor(bh1(vec2(bay.y, seed + 2.0)) * uw)) / uw), bay.y);
+            float uh = bh1(unit + vec2(seed * 1.37, 3.1));
+            float on = max(step(uh, occ), isOff * step(bh1(vec2(bay.y + 0.5, seed + 9.0)), occ * 0.3));
+            on *= step(isOff > 0.5 || shop > 0.5 ? 0.06 : 0.3, wh3);
+            on *= step(bh1(unit + 7.7) * 0.85 + 0.08, uDark);
+            float ct = bh1(unit + 2.3);
+            vec3 lampC = ct < 0.55 ? vec3(1.0, 0.62, 0.34) : ct < 0.85 ? vec3(1.0, 0.74, 0.5) : vec3(1.0, 0.88, 0.74);
+            if (isOff > 0.5) lampC = ct < 0.55 ? vec3(1.0, 0.84, 0.62) : ct < 0.85 ? vec3(1.0, 0.92, 0.8) : vec3(0.88, 0.94, 1.0);
+            if (shop > 0.5) lampC = vec3(1.0, 0.88, 0.72);
+            lampC = mix(lampC, vec3(1.0, 0.64, 0.36), uProf.y * (1.0 - shop));
+            vec3 alb = roomPal(wh2);
+            float fres = 1.0 - abs(dot(Ng, normalize(vViewPosition)));
+            vec3 skyG = uLeanK.z * uLeanSky * uDay * (0.1 + 0.35 * fres * fres) * (0.85 + 0.3 * wh);
+            rad = skyG + alb * lampC * on * nightK * (isOff > 0.5 ? 0.3 : 0.22) * (0.6 + 0.4 * shop);
+            vec3 lampM = isOff > 0.5 ? vec3(1.0, 0.87, 0.7) : shop > 0.5 ? vec3(1.0, 0.88, 0.72) : vec3(1.0, 0.68, 0.42);
+            float onM = occ * (isOff > 0.5 || shop > 0.5 ? 0.94 : 0.7) * clamp((uDark - 0.08) / 0.85, 0.0, 1.0);
+            rad = mix(rad, skyG + lampM * onM * nightK * 0.45 * (0.6 + 0.4 * shop), far);
+            diffuseColor.rgb = vec3(0.015);
+            #else
             vec3 ro = vec3(suv, -cp.x);
             float x0 = -0.15 - wh2 * 0.5, x1 = 1.15 + wh3 * 0.5, back = -cp.x - cp.y * (0.8 + 0.4 * wh);
             vec3 rd3 = rdT;
@@ -681,9 +727,17 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
             float onM = occ * (isOff > 0.5 || shop > 0.5 ? 0.94 : 0.7) * clamp((uDark - 0.08) / 0.85, 0.0, 1.0);
             rad = mix(rad, vec3(0.1 * uDay) + lampM * onM * nightK * 0.45 * (0.6 + 0.4 * shop), far);
             diffuseColor.rgb = mix(vec3(0.015), fc * 0.25, cov);
+            #endif
           }
         }
-        #ifdef BLD_GLASS
+        #if defined(BLD_GLASS) && defined(BLD_LEAN)
+        if (winM > 0.5 && cp.z > 3.5) { // coated glass: the tinted sky it reflects (no environment to reflect at Low)
+          vec3 tintN = vColor / max(max(vColor.r, vColor.g), max(vColor.b, 1e-3));
+          float fres = 1.0 - abs(dot(Ng, normalize(vViewPosition)));
+          diffuseColor.rgb = vColor * 0.09 * bPan;
+          rad = rad * mix(0.6, 0.12, uDay) + uLeanK.y * uLeanSky * uDay * mix(tintN * 0.35, vec3(0.9), fres * fres * fres) * (0.9 + 0.2 * bh1(vec2(bay.y, seed)));
+        }
+        #elif defined(BLD_GLASS)
         if (winM > 0.5 && cp.z > 3.5) { // curtain walls (city towers): coated glass, dark itself; what it reflects (the sky,
           // the towers round it: after the lights, below) is its colour. At night the lit floors show through, and no
           // moon glare across every pane
@@ -702,6 +756,9 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
         bLit += vec3(1.0, 0.78, 0.52) * uProf.x * wall * exp(-max(ly, 0.0) * 0.6) * 0.1 * smoothstep(0.3, 0.6, uDark);
         totalEmissiveRadiance = rad * winM + diffuseColor.rgb * bLit * nightK * (1.0 - winM);`)
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+        #ifdef BLD_LEAN
+        irradiance += uLeanK.x * uLeanSky; // (the sky light the reflection environment gave the full material)
+        #endif
         #if defined(BLD_GLASS) && defined(USE_ENVMAP) && defined(ENVMAP_TYPE_CUBE_UV) && defined(RE_IndirectSpecular)
         if (bGlass > 0.5) {
           // a city's glass reflects the towers round it, not only the sky: their roofs a stepped skyline (each building a
@@ -724,8 +781,8 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
         }
         #endif`);
   };
-  mat.defines = { ...(mat.defines || {}), ...(interiors ? { BLD_INTERIOR: '' } : {}), ...(glass ? { BLD_GLASS: '' } : {}) };
-  mat.customProgramCacheKey = () => 'bldg6' + (interiors ? 'i' : '') + (ground ? 'g' : '') + (glass ? 'q' : '');
+  mat.defines = { ...(mat.defines || {}), ...(interiors ? { BLD_INTERIOR: '' } : {}), ...(glass ? { BLD_GLASS: '' } : {}), ...(lean ? { BLD_LEAN: '' } : {}) };
+  mat.customProgramCacheKey = () => 'bldg6' + (interiors ? 'i' : '') + (ground ? 'g' : '') + (glass ? 'q' : '') + (lean ? 'l' : '');
   return mat;
 }
 

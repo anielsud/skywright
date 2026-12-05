@@ -311,7 +311,7 @@ export class RealScenery {
     later.sort((a, b) => cd.get(a[0]) - cd.get(b[0]) || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)); // (nearest chunk first; a chunk's buildings together)
     this.footStats.ready = true; this.loadWork = { ...workSince(w0), irr: this.footStats.irr, n: this.footStats.n }; // (setback.js WORK at load: tools/test/setbacks.js)
     this.buildPiers(W.real.osm.piers || []);
-    const mat = (this.mat = buildingMaterial({ cellPx: { low: 128, medium: 192, ultra: 384 }[W.qName] ?? 256, interiors: W.qName !== 'low' })); // the towns' atlas
+    const mat = (this.mat = buildingMaterial({ cellPx: { low: 128, medium: 192, ultra: 384 }[W.qName] ?? 256, interiors: W.qName !== 'low', lean: W.qName === 'low' })); // the towns' atlas
     W.windowMats = W.windowMats || []; W.windowMats.push(mat);
     this.chunkList = [];
     // each chunk's buildings as one mesh (the chunks built so far: at load, then each deferred batch's)

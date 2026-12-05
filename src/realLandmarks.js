@@ -34,7 +34,7 @@ export class Landmarks {
     const bridges = D.osm.bridges || [];
     const city = world.loc.city;
     if (bridges.length || city?.statue) {
-      this.mat = buildingMaterial({ cellPx: 128, interiors: false });
+      this.mat = buildingMaterial({ cellPx: 128, interiors: false, lean: world.qName === 'low' });
       for (const b of bridges) { // (one mesh each: positions are int16 around the mesh's centre)
         const M = new MeshW((b.a[0] + b.b[0]) / 2, (b.a[1] + b.b[1]) / 2, 8192);
         this.bridge(M, b);
