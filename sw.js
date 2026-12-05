@@ -71,8 +71,15 @@ self.addEventListener('fetch', (e) => {
     }).then(iso));
     return;
   }
-  // assets/ and tex/: the cached copy as it is (the download at launch keeps it current); fetched and kept if not there
-  if (managed) { e.respondWith(caches.match(req, { ignoreSearch: true }).then((cached) => cached || fetchRetry(req).then(put)).then(iso)); return; }
+  // assets/ and tex/: the cached copy as it is (the download at launch keeps it current); fetched and kept if not there.
+  // Looked up in its own cache by its exact address without the query, never with ignoreSearch: that makes Chrome read
+  // every entry of the caches (~12k files after the download): 1.5-2 s a lookup on a Mac, one after another, so a New
+  // York start's ~200 files took ~57 s at 4x CPU throttling, ~71 s on the tablet (#409). An exact lookup: ~0.3 ms.
+  if (managed) {
+    const key = url.origin + url.pathname;
+    e.respondWith(caches.open(store).then((c) => c.match(key)).then((cached) => cached || fetchRetry(req).then((r) => { if (r.ok) { const copy = r.clone(); caches.open(store).then((c) => c.put(key, copy)); } return r; })).then(iso));
+    return;
+  }
   // everything else: stale-while-revalidate
   e.respondWith(caches.match(req).then((cached) => {
     const net = (cached ? fetch(req, { cache: 'no-cache' }) : fetchRetry(req, { cache: 'no-cache' })).then(put).then(orStored(cached)).catch(() => cached); // revalidate (cheap 304s), never trust a stale HTTP cache
