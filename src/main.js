@@ -794,7 +794,7 @@ function buildFlight(cfg, layoutAt = null) {
   const ac = new Aircraft(design, realism);
   scene.add(ac.root);
   void ac.stations; // the cockpit views (stations.js, with a capsule's cabin): made while loading, so their shaders warm up with the rest and the camera button never waits
-  ac.root.userData.detail?.lod?.crewDetail({ pose: false, own: true }); // our crew: lighter as they get small on screen (the chase view), full up close (planeDetail DetailLOD); its levels simplified now, under the loading screen. Same materials and vertices, so nothing more to compile
+  ac.root.userData.detail?.lod?.crewDetail({ pose: true, own: true }); // our crew: posed only when seen and not every frame, #469; lighter as they get small on screen (the chase view), full up close (planeDetail DetailLOD); its levels simplified now, under the loading screen. Same materials and vertices, so nothing more to compile
   const spot = world.sunElev < 0.2 || world.W.dark > 0.6;
   const nav = aircraftLights(ac, { spot }); // running lights (a real landing light after dark)
   // By day a landing light part's own SpotLight stays dark the whole flight (Aircraft.update: lit only at night, and
@@ -1716,6 +1716,11 @@ function compileAsync(scene, cam) {
 // worst the object appears a few frames late. Nothing registers for this: Object3D.add is watched, so new content is
 // covered automatically. Events that must show at once (crashes, explosions, splashes, booms) don't come through
 // here: they are pooled and in the scene at load, so the warm-up compiles them.
+// three r170: the per-draw program check reads a BatchedMesh's colorTexture, which r170 keeps as _colorsTexture, so
+// every batch draw looked changed and three.js worked out its program's parameters again (~50 a frame at New York: the
+// player's plane batches (acBatch), the parked planes, traffic; #469). The alias makes the check see what
+// getParameters saw.
+if (!('colorTexture' in THREE.BatchedMesh.prototype)) Object.defineProperty(THREE.BatchedMesh.prototype, 'colorTexture', { configurable: true, get() { return this._colorsTexture ?? null; } });
 const _add = THREE.Object3D.prototype.add, fresh = [];
 THREE.Object3D.prototype.add = function (...objs) {
   const r = _add.apply(this, objs);

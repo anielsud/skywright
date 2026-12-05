@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.299.0', items: [
+    "The game runs smoother: it skips work you can't see, like far-away traffic and the pilot when they're off screen.",
+  ] },
   { v: '1.298.0', items: [
     "Smoother flying on tablets: Auto now uses one background thread there. Places may fill in a little slower; Settings > Background threads can still pick more.",
   ] },

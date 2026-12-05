@@ -72,6 +72,12 @@ export class HUD {
 
   update(ac, world, mission, camera, others) {
     if (!this.visible) return;
+    // Not every frame (#469: the numbers, lamps and the map 10 times a second, the attitude ball, the stick and the
+    // target arrow 20; the rocket's pitch ladder, drawn over the moving view, every frame)
+    const now = performance.now(), slow = now - (this.tSlow ?? -1e9) >= 100, mid = now - (this.tMid ?? -1e9) >= 50;
+    if (mid) this.tMid = now;
+    if (!slow) { this.drawLadder(ac, camera, camera?.userData.cockpit); if (mid) { this.drawADI(ac); this.updateControls(ac); this.arrowTo(mission, camera); } return; }
+    this.tSlow = now;
     const U = this.units;
     const spd = ac.isCar || ac.isBoat ? ac.v.length() : ac.airspeed || 0; // (cars, bikes, boats: a speedo, over the ground; airspeed would read the wind when stopped)
     this.$('h-spd').textContent = Math.round(spd * U.spd);
@@ -107,8 +113,10 @@ export class HUD {
     const ge = this.$('l-g'); ge.textContent = `${ac.g.toFixed(1)} G`; ge.classList.toggle('warn', Math.abs(ac.g) > 6);
     this.$('h-mission').textContent = mission?.hud ? mission.hud() : '';
     this.drawADI(ac); this.drawMap(ac, world, mission, others); this.drawLadder(ac, camera, camera?.userData.cockpit);
-    this.updateControls(ac);
-    // arrow to target
+    this.updateControls(ac); this.arrowTo(mission, camera);
+  }
+  // arrow to target
+  arrowTo(mission, camera) {
     const arrow = this.$('h-arrow');
     const tgt = mission?.target?.();
     if (tgt) {

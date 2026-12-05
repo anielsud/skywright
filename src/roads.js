@@ -588,7 +588,10 @@ export function buildRoadMeshes(w, net) {
   // update(cam, ms): build missing tiles nearest first (those in reach: all of them away from a city) for up to ms
   // milliseconds; show / hide a city's built tiles by distance. Returns true when every tile within `within` m is built.
   // (stepClock.js: under the test stepper, ms tiles instead of ms milliseconds; ms null: the frame's share, frameBudget.js)
+  let quiet = null; // (nothing left to build as of the camera at quiet: until it's moved QUIET_M, nothing to do, #469)
   group.userData.update = (cam, ms = null, within = 0) => {
+    if (quiet && ms == null && !within && !cur && (cam.x - quiet.x) ** 2 + (cam.z - quiet.z) ** 2 < QUIET_M * QUIET_M) return true;
+    quiet = null;
     const t0 = performance.now(); let n = 0;
     const over = () => (STEP.on ? n >= Math.max(1, ms) : performance.now() - t0 > ms);
     let todo = all.filter((t) => !t.built && (!D || near(t, cam) < D) && t !== cur?.t);
@@ -609,6 +612,7 @@ export function buildRoadMeshes(w, net) {
       if (t.poles) t.poles.visible = v && d < POLE_D;
     }
     spent('roads');
+    if (!cur && !all.some((t) => t.skip || (!t.built && (!D || near(t, cam) < D)))) quiet = { x: cam.x, z: cam.z };
     return !all.some((t) => !t.built && near(t, cam) < within);
   };
   group.userData.tiles = all;
@@ -625,6 +629,7 @@ export function buildRoadMeshes(w, net) {
 // a city's road chunks (ribbons and bridges) are drawn this far on the lighter settings; High and Ultra draw them all
 // a city's road tiles' ribbons built in the road worker (roadWorker.js); ?roadworker=0: on the page (under the test stepper: its code in place, InlineWorker)
 const RW_ON = !(typeof location !== 'undefined' && /[?&]roadworker=0\b/.test(location.search || ''));
+const QUIET_M = 20; // (m the camera moves before the road tiles' detail is looked at again, once all are built)
 const ROAD_D = { low: 4000, medium: 6000, high: 9000, ultra: 12000 }; // (road tiles drawn out to: past it the ground photo shows the roads)
 // the ways off the street network (rd.minor) and the plazas: metres they lie over the ground (under a street's tarmac,
 // junctions.js TARMAC_LIFT, where the two meet); a plaza's mesh cells (metres)

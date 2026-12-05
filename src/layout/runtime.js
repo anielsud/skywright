@@ -425,6 +425,7 @@ export class Layout {
       /* (the stand-ins, there for the shaders to compile behind the loading screen, drawn no more once the flight's well
          under way: out of every camera's layers, which renderer.compile doesn't read, so a later compile still has them) */
       if (st.frames === 60) for (const m of this.warm) m.layers.mask = 0;
+      if (t0 - (st.lookedAt ?? -1e9) < 250) { spent('layout'); this.note(t0); return; } st.lookedAt = t0; // (what's waiting and late: looked at 4 times a second, not every frame, #469)
       let back = 0; for (const [c, level] of this.queue.values()) if (level === 'fine' && Math.hypot(c.cx - x, c.cz - z) < FINE_D) back++; st.backlog = Math.max(st.backlog, back);
       const S = this.size, r = Math.ceil(FINE_D / S), seen = new Set(); let late = 0;
       for (let i = Math.floor(x / S) - r; i <= Math.floor(x / S) + r; i++) for (let j = Math.floor(z / S) - r; j <= Math.floor(z / S) + r; j++) { const k = i + ',' + j; if (!this.index.has(k) || Math.hypot((i + 0.5) * S - x, (j + 0.5) * S - z) >= FINE_D) continue;

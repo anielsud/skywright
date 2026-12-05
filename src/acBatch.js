@@ -83,8 +83,15 @@ export function syncBatch(B) {
     if (!under || o.material !== e.mat || o.geometry !== e.geo || o.geometry.attributes.position.version !== e.ver) { // changed underneath: it draws itself again
       e.batch.setVisibleAt(e.id, false); o.layers.mask = e.mask; E[k] = E[E.length - 1]; E.pop(); continue;
     }
-    e.batch.setVisibleAt(e.id, vis);
-    if (vis) { _m.multiplyMatrices(_inv, o.matrixWorld); if (e.flip) _m.multiply(FLIP); e.batch.setMatrixAt(e.id, _m); }
+    // (only what changed: each write marks the batch's whole matrix texture for upload, and most of a plane never moves
+    // on it, #469; a pose within 1e-6 of the last kept)
+    if (vis !== e.vis) { e.vis = vis; e.batch.setVisibleAt(e.id, vis); }
+    if (vis) {
+      _m.multiplyMatrices(_inv, o.matrixWorld); if (e.flip) _m.multiply(FLIP);
+      const a = _m.elements, l = (e.last ??= new Float32Array(16).fill(NaN)); let same = true;
+      for (let i = 0; i < 16; i++) if (!(Math.abs(a[i] - l[i]) <= 1e-6)) { same = false; break; }
+      if (!same) { l.set(a); e.batch.setMatrixAt(e.id, _m); }
+    }
   }
 }
 
