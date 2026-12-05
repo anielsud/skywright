@@ -7,3 +7,4 @@ tools/test/node/.times.json
 reports/
 .cache/
 .viewer/
+assets/manifest.json

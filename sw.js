@@ -8,25 +8,24 @@ const HANGAR = 'skywright-hangar-v1';
 // geodata streamed past a real place's baked squares (src/geostream.js: elevation and satellite tiles from other hosts):
 // fetched and cached by the game itself in this cache, which also survives releases. Not intercepted here.
 const GEO = 'skywright-geo-v1';
+// everything else under assets/ and tex/ (textures, sounds, models, boot data): downloaded at launch by the game
+// (src/predownload.js, from assets/manifest.json) into these three caches, which it keeps current (each file's hash):
+// served from them without asking the network again. A request with ?sky-dl=1 is the game's download: straight to the
+// network (a changed file must not come from the cache), stored by the game itself.
+const ASSETS = 'skywright-assets-v1';
+const MANAGED = /\/(assets|tex)\//;
 const GEO_HOSTS = /^https:\/\/(s3\.amazonaws\.com\/elevation-tiles-prod|tiles\.maps\.eox\.at)\//;
 const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'icon.svg',
   'vendor/three.module.min.js', 'vendor/peerjs.min.js', 'vendor/addons/Sky.js', 'vendor/addons/BufferGeometryUtils.js', 'vendor/addons/OrbitControls.js', 'vendor/addons/RoomEnvironment.js', 'vendor/addons/meshopt_simplifier.module.js',
-  ...[].map((f) => `src/${f}.js`),
-  // CC0 ground textures (keep in sync with TEXTURE_FILES in src/terrainTex.js)
-  ...['aerial_grass_rock', 'aerial_rocks_02', 'aerial_beach_01', 'dry_ground_rocks', 'cliff_side'].flatMap((n) => [`tex/${n}_d.jpg`, `tex/${n}_n.jpg`]),
-  // CC0 road surface textures (keep in sync with ROAD_TEXTURE_FILES in src/roadSurface.js)
-  'tex/roads/asphalt_d.jpg', 'tex/roads/asphalt_n.jpg', 'tex/roads/gravel_d.jpg', 'tex/roads/sidewalk_d.jpg',
-  // foliage atlas (src/flora.js): the small one is precached; the 2048 one (high / ultra quality) is cached on first use
-  'assets/flora/foliage_1024.webp'];
-// recorded sounds: whatever assets/sfx/index.json lists (built by tools/sfx/process.py), so this list never goes stale
-const sfxFiles = () => fetch('assets/sfx/index.json', { cache: 'reload' }).then((r) => r.json()).then((ix) => ['assets/sfx/index.json', ...Object.keys(ix).map((n) => `assets/sfx/${n}.ogg`)]).catch(() => []);
-// precache: every file the game needs offline (bypassing the HTTP cache so a new deploy precaches fresh files)
-const precache = () => caches.open(CACHE).then(async (c) => c.addAll([...FILES, ...(await sfxFiles())].map((f) => new Request(f, { cache: 'reload' }))));
+];
+// (textures, sounds and the rest of assets/: the game's download at launch, src/predownload.js, not this list)
+// precache: the page's own files, for offline (bypassing the HTTP cache so a new deploy precaches fresh files)
+const precache = () => caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' }))));
 // An update precaches before it takes over (one consistent version: the page reloads into it, main.js autoCheckUpdate).
 // The very first install takes over at once and precaches after: the page reloads into it straight away, cross-origin
 // isolated (index.html), not after the whole game has downloaded a second time.
 self.addEventListener('install', (e) => { e.waitUntil((self.registration.active ? precache() : Promise.resolve()).then(() => self.skipWaiting())); });
-self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== REAL && k !== HANGAR && k !== GEO).map((k) => caches.delete(k)))).then(() => self.clients.claim()).then(() => caches.open(CACHE)).then((c) => c.match('index.html')).then((had) => (had ? null : precache().catch(() => {})))); }); // (not precached at install: now, in control already)
+self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== REAL && k !== HANGAR && k !== GEO && k !== ASSETS).map((k) => caches.delete(k)))).then(() => self.clients.claim()).then(() => caches.open(CACHE)).then((c) => c.match('index.html')).then((had) => (had ? null : precache().catch(() => {})))); }); // (not precached at install: now, in control already)
 // Cross-origin isolation (#404: SharedArrayBuffer, the worker pool's shared ground). GitHub Pages can't send headers, so
 // every response served here gets COOP/COEP (the page, and the workers' scripts: a worker is isolated by its own
 // script's headers). Everything the game fetches from other hosts is CORS (geostream.js, analytics.js), which
@@ -39,8 +38,10 @@ const iso = (resp) => {
 self.addEventListener('fetch', (e) => {
   const req = e.request; if (req.method !== 'GET') return;
   if (req.url.includes('/assets/music/') || GEO_HOSTS.test(req.url)) return; // streamed media uses range requests: leave them to the network + HTTP cache
-  const isDoc = req.mode === 'navigate';
-  const store = req.url.includes('/assets/real/') ? REAL : req.url.includes('/assets/hangar/') ? HANGAR : CACHE;
+  const isDoc = req.mode === 'navigate', url = new URL(req.url), mine = url.origin === location.origin;
+  if (mine && url.searchParams.has('sky-dl')) { e.respondWith(fetch(req).then(iso)); return; } // (the game's download: src/predownload.js)
+  const managed = mine && MANAGED.test(url.pathname);
+  const store = req.url.includes('/assets/real/') ? REAL : req.url.includes('/assets/hangar/') ? HANGAR : managed ? ASSETS : CACHE;
   const put = (resp) => { if (resp.ok) { const copy = resp.clone(); caches.open(store).then((c) => c.put(req, copy)); } return resp; };
   // Code and styles (and the page) are network-first, so one load always gets one consistent version: with
   // stale-while-revalidate each file updated on its own, and a release could run new main.js with an old style.css.
@@ -55,7 +56,9 @@ self.addEventListener('fetch', (e) => {
     }).then(iso));
     return;
   }
-  // everything else (textures, models, real-world data, sounds): stale-while-revalidate
+  // assets/ and tex/: the cached copy as it is (the download at launch keeps it current); fetched and kept if not there
+  if (managed) { e.respondWith(caches.match(req, { ignoreSearch: true }).then((cached) => cached || fetch(req).then(put)).then(iso)); return; }
+  // everything else: stale-while-revalidate
   e.respondWith(caches.match(req).then((cached) => {
     const net = fetch(req, { cache: 'no-cache' }).then(put).catch(() => cached); // revalidate (cheap 304s), never trust a stale HTTP cache
     return cached || net;
