@@ -202,19 +202,32 @@ export class Traffic {
     this.boats = [];
     const hull = new THREE.LatheGeometry([new THREE.Vector2(0.01, -5), new THREE.Vector2(1.6, -3), new THREE.Vector2(1.9, 0), new THREE.Vector2(1.7, 4), new THREE.Vector2(0.01, 5)], 12);
     hull.scale(1, 0.25, 1); hull.rotateX(Math.PI / 2); hull.scale(1, 1, 1);
+    // (all the boats one batch, their paint as vertex colours, and the sails one instanced mesh: 2 draws, not 3-5 a boat,
+    // #474. Each boat stays a Group, empty, that its batch instance follows: updateBoats)
+    const part = (g, col, f) => { f(g); const c = new THREE.Color(col), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let k = 0; k < n; k++) a.set([c.r, c.g, c.b], k * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
+    const shape = (cab, mast) => mergeGeometries([
+      part(new THREE.BoxGeometry(3.4, 1.4, 10), 0xf2f2ee, (g) => g.translate(0, 0.4, 0)),
+      part(new THREE.ConeGeometry(1.7, 3, 4), 0xf2f2ee, (g) => { g.scale(1, 1, 0.45); g.rotateY(Math.PI / 4); g.rotateX(-Math.PI / 2); g.translate(0, 0.4, -6.4); }),
+      part(new THREE.BoxGeometry(2.6, 1.6, 3.5), cab, (g) => g.translate(0, 1.8, 0.8)),
+      ...(mast ? [part(new THREE.CylinderGeometry(0.08, 0.1, 12), 0xdddddd, (g) => g.translate(0, 7, 0))] : []),
+    ]);
+    const paint = M.paint(0xffffff).clone(); paint.vertexColors = true; // (its own: a material shared with plain meshes switches programs every draw, materialMerge.js)
+    const shapes = new Map(), batch = (this.boatBatch = new THREE.BatchedMesh(8, 8 * 200, 8 * 400, paint)); batch.castShadow = true; batch.frustumCulled = false; // (instances move: culled one by one)
+    const sails = (this.boatSails = new THREE.InstancedMesh(new THREE.PlaneGeometry(5, 10).rotateY(Math.PI / 2).translate(0, 7, 1.5), new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide }), 3)); sails.castShadow = true; sails.count = 0; sails.frustumCulled = false;
     for (let i = 0; i < 8; i++) {
       let x, z, tries = 0;
       do { x = (this.r() - 0.5) * 12000; z = (this.r() - 0.5) * 12000; tries++; } while ((this.world.heightAt(x, z) > -8 || this.world.waterParks?.inside(x, z, 700)) && tries < 200); // (their circles keep clear of the water park)
-      const b = new THREE.Group();
-      const h = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.4, 10), M.paint(0xf2f2ee)); h.position.y = 0.4; b.add(h);
-      const bow = new THREE.Mesh(new THREE.ConeGeometry(1.7, 3, 4), M.paint(0xf2f2ee)); bow.rotation.x = -Math.PI / 2; bow.rotation.y = Math.PI / 4; bow.position.set(0, 0.4, -6.4); bow.scale.set(1, 1, 0.45); b.add(bow);
-      const cab = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.6, 3.5), M.paint(i % 2 ? 0x1d4e89 : 0xc8102e)); cab.position.set(0, 1.8, 0.8); b.add(cab);
-      if (i % 3 === 0) { const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 12), M.paint(0xdddddd)); mast.position.y = 7; b.add(mast); const sail = new THREE.Mesh(new THREE.PlaneGeometry(5, 10), new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide })); sail.position.set(0, 7, 1.5); sail.rotation.y = Math.PI / 2; b.add(sail); }
-      b.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+      const b = new THREE.Group(), cab = i % 2 ? 0x1d4e89 : 0xc8102e, mast = i % 3 === 0, key = cab + '|' + mast;
+      if (!shapes.has(key)) shapes.set(key, batch.addGeometry(shape(cab, mast)));
       b.position.set(x, this.world.waterLevel, z);
-      b.userData = { c: new THREE.Vector3(x, 0, z), r: 150 + this.r() * 300, a: this.r() * 6.28, sp: (0.02 + this.r() * 0.03) * (this.r() < 0.5 ? 1 : -1) };
-      this.group.add(b); this.boats.push(b);
+      b.userData = { c: new THREE.Vector3(x, 0, z), r: 150 + this.r() * 300, a: this.r() * 6.28, sp: (0.02 + this.r() * 0.03) * (this.r() < 0.5 ? 1 : -1), id: batch.addInstance(shapes.get(key)), sail: mast ? sails.count++ : -1 };
+      this.group.add(b); this.boats.push(b); this.placeBoat(b);
     }
+    this.group.add(batch, sails);
+  }
+  placeBoat(b) { // (its batch instance and sail where the Group is)
+    b.updateMatrix(); this.boatBatch.setMatrixAt(b.userData.id, b.matrix);
+    if (b.userData.sail >= 0) { this.boatSails.setMatrixAt(b.userData.sail, b.matrix); this.boatSails.instanceMatrix.needsUpdate = true; }
   }
   updateBoats(dt, fx, cam) {
     for (const b of this.boats) {
@@ -230,6 +243,7 @@ export class Traffic {
       b.position.set(nx, this.world.waterLevel + Math.sin(performance.now() / 700 + u.a) * 0.15, nz);
       if (d.lengthSq() > 1e-6) b.rotation.y = Math.atan2(-d.x, -d.z);
       b.rotation.z = Math.sin(performance.now() / 900 + u.r) * 0.04;
+      this.placeBoat(b);
       if (fx && !far && Math.random() < 0.5) { const back = new THREE.Vector3(0, 0, 5).applyEuler(b.rotation).add(b.position); fx.smoke.add(back.x, this.world.waterLevel + 0.3, back.z, (Math.random() - 0.5), 0.2, (Math.random() - 0.5), 6, 1.5, 5, 0.95, 0.97, 1, 0.5, 0.3, 0); }
     }
   }

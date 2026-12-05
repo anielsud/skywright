@@ -118,7 +118,7 @@ export class Signals {
     this.poles = new THREE.InstancedMesh(pole, metal, MAX / 4); this.arms = new THREE.InstancedMesh(arm, metal, MAX); this.heads = new THREE.InstancedMesh(head, new THREE.MeshStandardMaterial({ color: 0x1a1a14, roughness: 0.5 }), MAX);
     const lamp = new THREE.CircleGeometry(0.11, 10).translate(0, 0, 0.145);
     this.lamps = new THREE.InstancedMesh(lamp, new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), MAX * 3);
-    for (const m of [this.poles, this.arms, this.heads, this.lamps]) { m.count = 0; m.frustumCulled = false; group.add(m); }
+    for (const m of [this.poles, this.arms, this.heads, this.lamps]) { m.count = 0; m.visible = false; m.frustumCulled = false; group.add(m); }
     this.lamps.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 9), 3);
     this.MAX = MAX; this.near = []; this.at = null;
   }
@@ -141,6 +141,7 @@ export class Signals {
         for (const hd of n.heads) { if (nh >= this.MAX) break; const yaw = hd.yaw + Math.PI; q.setFromAxisAngle(up, Math.atan2(n.x - cx, n.z - cz)); this.arms.setMatrixAt(nh, m4.compose(p.set(cx, cy, cz), q, one)); this.heads.setMatrixAt(nh, m4.compose(p.set(cx, cy, cz), q.setFromAxisAngle(up, yaw), one)); hd.slot = nh++; hd.q = q.clone(); hd.c = new THREE.Vector3(cx, cy, cz); }
       }
       this.poles.count = np; this.arms.count = nh; this.heads.count = nh; this.lamps.count = nh * 3;
+      for (const m of [this.poles, this.arms, this.heads, this.lamps]) m.visible = m.count > 0; // (none near: no draw at all, #474)
       for (const m of [this.poles, this.arms, this.heads]) m.instanceMatrix.needsUpdate = true;
       // lamps: red, amber, green, top to bottom, on the head's face
       const m2 = new THREE.Matrix4(), o = new THREE.Vector3();

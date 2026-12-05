@@ -41,6 +41,7 @@ import { Blackbox } from './blackbox.js';
 import { designSummary, trackHangar } from './buildStats.js';
 import { loadReal } from './realworld.js';
 import { roadHint } from './landStart.js';
+import { retireStandIns, clearStandIns } from './standIns.js';
 import { trafficModels } from './trafficModels.js';
 import { newStart, mark, phases, gpuFamily, frameStats, PERF_WINDOW_MS } from './startStats.js';
 import { aircraftLights, updateAircraftLights } from './navLights.js';
@@ -1087,6 +1088,7 @@ function collectGpu(root) {
 }
 function endFlight(restarting = false) {
   if (!F) return;
+  clearStandIns();
   trackFlightEnd(F, restarting ? 'restart' : 'hangar');
   net.detach(); if (!restarting) net.leave();
   if (updatePending) { if (isoOnly) location.reload(); else reloadFresh(); return; } // (isoOnly: for cross-origin isolation, the caches kept: isoCheck)
@@ -1733,6 +1735,7 @@ function frameBody(dt) {
       // A program first made DURING the draw is a stall: the frame waits for it to compile (#273). Ones readyFirst made
       // between frames are not: those objects wait hidden. (Under the loading screen, compiling in the draw is the point.)
       if (!F.warm && progs.length > n0) { const names = progs.slice(n0).map((p) => `${p.name} ${p.cacheKey?.slice(-48)}`).join(' | '); console.warn(`[shaders] ${progs.length - n0} compiled in flight, stalling a frame: ${names}`); window.__inflightCompiles = (window.__inflightCompiles || 0) + progs.length - n0; }
+      if (!F.warm) retireStandIns(); // (the shader warm-up stand-ins: drawn no more 60 frames in, standIns.js)
       if (!F.warm && F.world.later?.length) { FB.later = grant('later', 6); F.world.later.shift()(); spent('later'); FB.later = 6; } // (what the World left till after the start: one job a frame, its shaders compiled hidden, readyFirst)
       if (restore) { restore(); compileWith(F.scene, F.effects.boom, warm); } // and every shader as lit by a crash's explosion flash (effects.js)
       // ...and until the ground photos have arrived (their upload, and the rock impostors' re-capture, would hitch), and the street cars' models (startFlight loads them first, so this is a safety net)
