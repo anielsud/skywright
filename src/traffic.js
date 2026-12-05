@@ -212,7 +212,7 @@ export class Traffic {
       ...(mast ? [part(new THREE.CylinderGeometry(0.08, 0.1, 12), 0xdddddd, (g) => g.translate(0, 7, 0))] : []),
     ]);
     const paint = M.paint(0xffffff).clone(); paint.vertexColors = true; // (its own: a material shared with plain meshes switches programs every draw, materialMerge.js)
-    const shapes = new Map(), batch = (this.boatBatch = new THREE.BatchedMesh(8, 8 * 200, 8 * 400, paint)); batch.castShadow = true; batch.frustumCulled = false; // (instances move: culled one by one)
+    const shapes = new Map(), batch = (this.boatBatch = new THREE.BatchedMesh(8, 8 * 200, 8 * 400, paint)); batch.castShadow = true; batch.frustumCulled = false; batch.perObjectFrustumCulled = false; // (8 small boats: all drawn, the batch's draw list rebuilt only when one shows or hides, not each frame, #474)
     const sails = (this.boatSails = new THREE.InstancedMesh(new THREE.PlaneGeometry(5, 10).rotateY(Math.PI / 2).translate(0, 7, 1.5), new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide }), 3)); sails.castShadow = true; sails.count = 0; sails.frustumCulled = false;
     for (let i = 0; i < 8; i++) {
       let x, z, tries = 0;

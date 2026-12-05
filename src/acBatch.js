@@ -57,7 +57,10 @@ export function batchAircraft(ac) {
     const geos = new Map(); let nv = 0, ni = 0;
     for (const { g } of b.list) if (!geos.has(g)) { geos.set(g, -1); nv += g.attributes.position.count; ni += g.index ? g.index.count : 0; }
     const batch = new THREE.BatchedMesh(b.list.length, nv, ni || undefined, b.mat);
-    batch.castShadow = b.cast; batch.receiveShadow = b.recv; batch.layers.mask = b.mask; batch.frustumCulled = false; // (per instance instead)
+    batch.castShadow = b.cast; batch.receiveShadow = b.recv; batch.layers.mask = b.mask; batch.frustumCulled = false;
+    // (and not per instance either: a plane is on screen nearly whole, and three's per-instance culling re-tested every
+    // part and re-uploaded the batch's draw list on every draw, the shadow maps' too: ~90 µs a batch at 4x, #474)
+    batch.perObjectFrustumCulled = false;
     batch.sortObjects = !!b.mat.transparent; batch.userData.cosmetic = true; batch.userData.innerShadow = b.inner; batch.name = 'acBatch';
     for (const g of geos.keys()) geos.set(g, batch.addGeometry(g));
     for (const { o, g, flip } of b.list) {
