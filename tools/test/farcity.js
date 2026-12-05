@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
-import { decodeFarCity, boxGeometry, reliefGeometry, FAR_CITY } from '../../src/farCity.js';
+import { decodeFarCity, boxGeometry, reliefGeometry, facing, FAR_CITY } from '../../src/farCity.js';
 import { readRec, LEVELS } from '../../src/cityBuild.js';
 import { farCityKey } from '../bake/farcityKey.mjs';
 
@@ -36,9 +36,14 @@ export async function runCase() {
     const mid = new THREE.Vector3(); for (let k = 0; k < 8; k++) mid.add(new THREE.Vector3().fromBufferAttribute(P, b * 12 + k)); mid.divideScalar(8);
     for (let k = b * 30; k < b * 30 + 30; k += 3) { const { n, c } = tri(P, I, k); if (k - b * 30 >= 24 ? n.y < 0.99 : n.dot(c.sub(mid)) <= 0) wrong++; }
   }
-  const rg = H.relief.find((r) => r[0] === 0 && r[4] > 100), rgeo = reliefGeometry(F.W, rg, FAR_CITY.RES[0], H.x0, H.z0, FAR_CITY.G * H.tile), RI = rgeo.index.array; let rw = 0;
-  for (let k = 0; k < rg[4] * 6; k += 3) if (tri(rgeo.attributes.position, RI, k).n.y < 0.99) rw++;
-  for (let k = rg[4] * 6; k < RI.length; k += 3) if (Math.abs(tri(rgeo.attributes.position, RI, k).n.y) > 0.01) rw++;
-  out.push({ name: 'boxes and relief face out', ok: !wrong && !rw, why: `${nb * 10} box triangles (${wrong} wrong), ${RI.length / 3} relief triangles (${rw} wrong)` });
+  const rg = H.relief.find((r) => r[0] === 0 && r[4] > 100), gs = FAR_CITY.G * H.tile, rgeo = reliefGeometry(F.W, rg, FAR_CITY.RES[0], H.x0, H.z0, gs), RI = rgeo.index.array, fo = rgeo.userData.fo, RP = rgeo.attributes.position; let rw = 0, cut = 0;
+  for (let k = 0; k < RI.length; k += 3) { const up = tri(RP, RI, k).n.y; if (k >= fo[2] && k < fo[3] ? up < 0.99 : Math.abs(up) > 0.01) rw++; }
+  // (the walls left out of a camera's draw range (facing) all face away from it: cameras round the group and over it)
+  const gx = H.x0 + rg[1] * gs, gz = H.z0 + rg[2] * gs, m = new THREE.Mesh(rgeo); m.position.set(gx + gs / 2, 0, gz + gs / 2); m.scale.setScalar(1 / 8); m.updateMatrixWorld();
+  for (const [cx, cz] of [[-3000, gs / 2], [gs + 3000, gs / 2], [gs / 2, -3000], [gs / 2, gs + 3000], [-2000, -2000], [gs + 2000, gs + 2000], [gs / 2, gs / 2]]) {
+    const cam = new THREE.Vector3(gx + cx, 600, gz + cz); facing(m, cam, gx, gz, gs); const { start, count } = rgeo.drawRange;
+    for (let k = 0; k < RI.length; k += 3) { if (k >= start && k < start + count) continue; const { n, c } = tri(RP, RI, k); c.applyMatrix4(m.matrixWorld); if (n.dot(cam.clone().sub(c)) > 0) cut++; }
+  }
+  out.push({ name: 'boxes and relief face out; walls left out of a draw range face away', ok: !wrong && !rw && !cut, why: `${nb * 10} box triangles (${wrong} wrong), ${RI.length / 3} relief triangles (${rw} wrong, ${cut} facing the camera left out)` });
   return out;
 }

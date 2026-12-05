@@ -10,7 +10,7 @@
 //   classes by city.bin's height (low | tall < 35 | 35-70 | 70-150 | >= 150 m: cityBuild.js LEVELS), so the far layer's
 //   draw range leaves out what the detailed buildings draw (farCity.js). Colours: the walls the style palette the game
 //   picks (building()'s rules without the street checks), the roof the aerial image's colour over the footprint.
-// - relief: the buildings below 70 m (taller ones the skyline draws that far out, or boxes over the relief) rasterised into cells of RES m
+// - relief: levels 0 (fine) and 1 (coarse) the low buildings, 2 (coarse) all below 150 m (the rest: the skyline's, or boxes over the relief, farCity.js) rasterised into cells of RES m
 //   (the highest building's top in each, a building smaller than a cell still raising its cell), tops of equal height
 //   merged into rectangles and the walls between cells of different heights into runs, per group of G x G tiles.
 import { writeFileSync, readFileSync, mkdirSync, existsSync } from 'node:fs';
@@ -70,7 +70,7 @@ function wallTint(R, top, tall, A) {
 const cls = (rTop, tall) => (!tall ? 0 : rTop >= LEVELS[0] ? 4 : rTop >= LEVELS[1] ? 3 : rTop >= LEVELS[2] ? 2 : 1); // (the tall groups' levels go by city.bin's top, realCity.js buildTall)
 
 // ---- every building: its box
-const blds = []; const R = {}; let splits = 0; const SPLIT = 10;
+const blds = []; const R = {}; let splits = 0; const SPLIT = 6;
 for (const t of H.tiles) {
   const [i, j, off, nT, nL] = t, cx = H.x0 + (i + 0.5) * H.tile, cz = H.z0 + (j + 0.5) * H.tile; let o = off;
   for (let r = 0; r < nT + nL; r++) {
@@ -131,7 +131,7 @@ for (let lv = 0; lv < RES.length; lv++) {
   const r = RES[lv], hq = HQ[lv], nx = Math.round((H.nx * H.tile) / r), nz = Math.round((H.nz * H.tile) / r), gn = Math.round(GS / r);
   const top = new Int32Array(nx * nz), base = new Int32Array(nx * nz).fill(1 << 30), who = new Int32Array(nx * nz).fill(-1);
   blds.forEach((b, bi) => {
-    if (b.c >= 3) return; /* (70 m and up: the skyline's, or the far city's own boxes over the relief: farCity.js) */
+    if (b.c >= (lv === 2 ? 4 : 1)) return; /* (levels 0, 1: the low ones (the tall ones the skyline's, or boxes over it); level 2: all below 150 m, farCity.js) */
     const yt = Math.round((b.g + b.top) / hq), yb = Math.floor((b.g - 3) / hq), R2 = Math.hypot(b.hw, b.hl);
     const i0 = Math.max(0, Math.floor((b.x - R2 - H.x0) / r)), i1 = Math.min(nx - 1, Math.floor((b.x + R2 - H.x0) / r)), j0 = Math.max(0, Math.floor((b.z - R2 - H.z0) / r)), j1 = Math.min(nz - 1, Math.floor((b.z + R2 - H.z0) / r));
     let hit = 0; const put = (k) => { if (who[k] < 0 || yt > top[k]) { top[k] = yt; who[k] = bi; } base[k] = Math.min(base[k], yb); hit++; };
