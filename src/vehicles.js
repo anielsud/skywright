@@ -58,7 +58,14 @@ function near(a, b, d) {
   }
   return false;
 }
+// every moving car (and towed cart) made with the same fields in the same order: one object shape, so the per-frame
+// loops read them fast (cars that grew fields in different orders made every read of them slow, #469)
+const mkCar = (o) => ({ path: null, s: 0, v: 0, want: 0, type: 'car', color: 0xffffff, brake: 0, roll: 0, next: undefined, from: null, jw: 0, tow: 0, lay: null, slot: null, seen: 0, carts: null, ...o });
 const FAR_HZ = 4; // (lanes out of sight: steps a second, Vehicles.update)
+// (#469) the driving (following, junctions, signals, the cars brought back near the camera) SIM_HZ times a second, the
+// near cars moving on at their speed every frame between (Vehicles.update); the parked cars dealt their slots again once the camera has moved
+// PARK_MOVE m (they never move); at most PARK_CAP of them drawn, the nearest
+const SIM_HZ = 10, PARK_MOVE = 10, PARK_CAP = { low: 300, medium: 500, high: 800 }, PARK_WHEELS = 64;
 const commit = (v) => Math.max(0.5, (v * v) / 12); // a car this close to its stop line (m) can't stop short of it: it goes on
 // relative odds of each model by lane kind; NYC adds its yellow cabs and buses
 const MIX = {
@@ -96,11 +103,11 @@ export class Vehicles {
       do { p = this.graph.ensure(this.graph.pick()); s0 = r() * p.total; } while (t++ < 8 && taken.get(p)?.some((x) => Math.abs(x - s0) < 12));
       if (!taken.has(p)) taken.set(p, []); taken.get(p).push(s0);
       const type = p.kind === 'street' ? pickStreet() : pick();
-      this.cars.push({ path: p, s: s0, v: p.speed * 0.8, want: p.speed * (0.8 + r() * 0.35), type, color: color(type), brake: 0, roll: 0, next: undefined, from: null, jw: 0 }); // (next: the lane after this one, once chosen; from: the lane it last left; jw: seconds waited at a junction)
+      this.cars.push(mkCar({ path: p, s: s0, v: p.speed * 0.8, want: p.speed * (0.8 + r() * 0.35), type, color: color(type) })); // (next: the lane after this one, once chosen; from: the lane it last left; jw: seconds waited at a junction)
     }
     // parked cars (towns + airport lot): static
     this.parked = [];
-    const park = (p, yaw) => { const type = pickPark(); this.parked.push({ p, yaw, type, color: color(type) }); };
+    const park = (p, yaw) => { const type = pickPark(); this.parked.push({ p, yaw, type, color: color(type), m4: null }); };
     // driveways / squares where the scenery lays them out; otherwise a few along each town's main street
     for (const sp of world.towns?.parkSpots || []) park(new THREE.Vector3(sp.x, 0, sp.z), sp.yaw);
     if (!world.towns?.parkSpots?.length) for (const t of world.net.towns) for (let k = 0; k < 26 * t.size; k++) {
@@ -109,19 +116,19 @@ export class Vehicles {
     }
     for (let row = 0; row < 4; row++) for (let k = 0; k < 16; k++) if (r() < 0.8) park(new THREE.Vector3(350 + row * 7, 0, 56 + k * 3.2), Math.PI / 2); // (the airport car park, x 346..376, z 52..112)
     // the fire station's crash tenders on its forecourt, facing out (airportBuildings.js FIRE: bays face -z)
-    for (const dx of [-6.4, 6.4]) this.parked.push({ p: new THREE.Vector3(FIRE.x + dx, 0, FIRE.z - 15), yaw: 0, type: 'firetruck', color: 0xc8282e });
+    for (const dx of [-6.4, 6.4]) this.parked.push({ p: new THREE.Vector3(FIRE.x + dx, 0, FIRE.z - 15), yaw: 0, type: 'firetruck', color: 0xc8282e, m4: null });
     // two spare baggage carts by the terminal
-    for (let k = 0; k < 2; k++) this.parked.push({ p: new THREE.Vector3(268, 0, 88 + k * 3.3), yaw: 0, type: 'cart', color: 0xffffff });
+    for (let k = 0; k < 2; k++) this.parked.push({ p: new THREE.Vector3(268, 0, 88 + k * 3.3), yaw: 0, type: 'cart', color: 0xffffff, m4: null });
     // airport ground vehicles driving around the apron: the fuel tanker, a yellow follow-me car and a tug pulling three
     // baggage carts (tow: the carts drawn along the path behind it)
     const apron = [[120, -128], [120, 128], [250, 128], [250, -128]].map(([x, z]) => new THREE.Vector3(x, 0, z)); // (between the stands' boxes: world.js STANDS)
     const ap = { pts: [], speed: 7, kind: 'apron' }; for (let i = 0; i < 4; i++) { const a = apron[i], b = apron[(i + 1) % 4]; for (let t = 0; t < 1; t += 0.02) ap.pts.push(a.clone().lerp(b, t)); }
     ap.len = []; let L = 0; ap.pts.forEach((q, i) => { if (i) L += q.distanceTo(ap.pts[i - 1]); ap.len.push(L); }); ap.total = L + ap.pts.at(-1).distanceTo(ap.pts[0]); ap.loop = true;
-    this.cars.push({ path: ap, s: 0, v: 6, want: 7, type: 'tanker', color: 0xffffff, brake: 0, roll: 0 }, { path: ap, s: ap.total * 0.5, v: 6, want: 6, type: 'offroad', color: 0xf2b705, brake: 0, roll: 0 },
-      { path: ap, s: ap.total * 0.25, v: 4, want: 4.5, type: 'tug', color: 0xffffff, brake: 0, roll: 0, tow: 3 });
+    this.cars.push(mkCar({ path: ap, s: 0, v: 6, want: 7, type: 'tanker', color: 0xffffff, brake: 0, roll: 0 }), mkCar({ path: ap, s: ap.total * 0.5, v: 6, want: 6, type: 'offroad', color: 0xf2b705, brake: 0, roll: 0 }),
+      mkCar({ path: ap, s: ap.total * 0.25, v: 4, want: 4.5, type: 'tug', color: 0xffffff, brake: 0, roll: 0, tow: 3 }));
     for (const c of this.parked) c.p.y = world.sampleGrid(c.p.x, c.p.z) + 0.03;
     // a baked layout chunk's surface arrived (#294): the lanes, turns, parked cars and signals in it onto it
-    lay?.onActive((b) => { this.graph.relevel(b); this.signals.relayout(b); for (const c of this.parked) if (c.p.x >= b.x0 && c.p.x < b.x1 && c.p.z >= b.z0 && c.p.z < b.z1) c.p.y = world.sampleGrid(c.p.x, c.p.z) + 0.03; });
+    lay?.onActive((b) => { this.graph.relevel(b); this.signals.relayout(b); for (const c of this.parked) if (c.p.x >= b.x0 && c.p.x < b.x1 && c.p.z >= b.z0 && c.p.z < b.z1) { c.p.y = world.sampleGrid(c.p.x, c.p.z) + 0.03; c.m4 = null; this.pDirty = true; } });
     this.drawDist = { low: 1200, medium: 1800, high: 3000 }[world.qBase] || 1800;
     this.lod = LOD[world.qBase] || LOD.medium;
     this.models = {}; // type -> meta (L, wheels, lights), once loaded
@@ -157,43 +164,77 @@ export class Vehicles {
     let nv = 0, ni = 0; const geos = [];
     for (const t of used) { const g = M.geo[t]; for (const x of [...g.lod, ...g.wheels]) { geos.push(x); nv += x.attributes.position.count; ni += x.index.count; } }
     const q = this.world.qBase, bodies = { low: 260, medium: 420, high: 700 }[q] || 420, wheels = { low: 120, medium: 200, high: 320 }[q] || 200;
-    const B = (this.batch = new THREE.BatchedMesh(bodies + wheels, nv, ni, M.material));
+    const pcap = Math.min(this.parked.length, PARK_CAP[q] || PARK_CAP.medium), pw = pcap ? PARK_WHEELS : 0;
+    const B = (this.batch = new THREE.BatchedMesh(bodies + wheels + pcap + pw, nv, ni, M.material));
     B.frustumCulled = false; B.sortObjects = false; B.castShadow = q === 'high'; B.receiveShadow = true; this.world.nearShadow?.(B);
     this.gid = {};
     for (const t of used) { const g = M.geo[t]; this.gid[t] = { lod: g.lod.map((x) => B.addGeometry(x)), wheels: g.wheels.map((x) => B.addGeometry(x)) }; this.models[t] = M.meta[t]; }
     const g0 = this.gid[used.values().next().value].lod[0];
     this.slots = []; for (let i = 0; i < bodies + wheels; i++) { const k = B.addInstance(g0); B.setVisibleAt(k, false); this.slots.push(k); }
     this.nBodies = bodies;
+    // the parked cars' own slots (bodies from the front, the near ones' wheels from the back), dealt by parkedDeal;
+    // what each slot holds, in both pools (sc: the car, sl: its level or wheel), so an unchanged one isn't written again
+    this.pslots = []; for (let i = 0; i < pcap + pw; i++) { const k = B.addInstance(g0); B.setVisibleAt(k, false); this.pslots.push(k); }
+    this.freeB = this.slots.slice(0, bodies).reverse(); this.held = new Set(); // (moving cars' body slots: each car keeps its own while it's drawn)
+    const NI = bodies + wheels + pcap + pw; this.pCap = pcap; this.sc = new Array(NI).fill(null); this.sl = new Int16Array(NI).fill(-999); // (by instance id: sc the car a slot holds, sl its level (0-2) or wheel (-1 - j); full size up front, not grown as it's filled) this.pUsed = 0; this.pwUsed = 0; this.pBlobN = 0; this.pAt = null;
     this.group.add(B);
     // a soft dark patch under each car (one more draw call for all of them): its contact with the road. Without it a
     // car on Low/Medium (no shadow maps) seems to hover; on High it's lighter, under the real shadow.
     const blob = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0.15, 0); // (15 cm up: road meshes stand a little above the lane line the cars follow; still under every car's floor)
     const bm = new THREE.MeshBasicMaterial({ map: blobTexture(), color: 0x000000, transparent: true, opacity: q === 'high' ? 0.5 : 0.8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-    const blobs = (this.blobs = new THREE.InstancedMesh(blob, bm, bodies)); blobs.count = 0; blobs.frustumCulled = false; blobs.renderOrder = -1;
+    const blobs = (this.blobs = new THREE.InstancedMesh(blob, bm, bodies + pcap)); blobs.count = 0; blobs.frustumCulled = false; blobs.renderOrder = -1;
     this.group.add(blobs);
   }
-  pathPoint(path, s, out, dirOut, memo) {
+  // the parked cars within the draw distance, nearest first (at most pCap), into their slots: each one's matrix made
+  // once; a slot rewritten only when what it holds changed; their blobs at the front of the blob instances (pBlobN)
+  parkedDeal(cam) {
+    const B = this.batch, P = this.pslots, sc = this.sc, sl = this.sl, R2 = this.drawDist * this.drawDist, [d1, d2] = this.lod, col = (this._pcol ??= new THREE.Color());
+    const near = [];
+    for (const c of this.parked) { if (!this.gid[c.type]) continue; const dd = (c.p.x - cam.x) ** 2 + (c.p.z - cam.z) ** 2; if (dd <= R2) near.push([dd + (c.p.y - cam.y) ** 2, c]); }
+    near.sort((a, b) => a[0] - b[0]);
+    const n = Math.min(near.length, this.pCap), NP = P.length; let nw = 0, nb = 0, nbl = 0;
+    const put = (k, c, tag, geo, m) => { if (sc[k] === c && sl[k] === tag) return; B.setGeometryIdAt(k, geo); B.setMatrixAt(k, m); B.setColorAt(k, col.set(c.color)); if (sc[k] == null) B.setVisibleAt(k, true); sc[k] = c; sl[k] = tag; };
+    const w4 = (this._pw4 ??= new THREE.Matrix4()), wq = (this._pwq ??= new THREE.Quaternion()), wp = (this._pwp ??= new THREE.Vector3()), one = (this._one ??= new THREE.Vector3(1, 1, 1)), bs = (this._pb4 ??= new THREE.Matrix4());
+    for (let i = 0; i < n; i++) {
+      const [d3, c] = near[i], G = this.gid[c.type], mdl = this.model(c.type);
+      if (!c.m4) c.m4 = new THREE.Matrix4().compose(c.p, (this._pq ??= new THREE.Quaternion()).setFromAxisAngle((this._Y ??= new THREE.Vector3(0, 1, 0)), c.yaw), one);
+      const lod = d3 < d1 * d1 ? 0 : d3 < d2 * d2 ? 1 : 2;
+      put(P[nb++], c, lod, G.lod[lod], c.m4);
+      if (lod < 2) { bs.makeScale(mdl.W * 1.8, 1, mdl.L * 1.3).premultiply(c.m4); this.blobs.setMatrixAt(nbl++, bs); }
+      if (lod === 0) for (let j = 0; j < mdl.wheels.length && nb + nw < NP; j++) { const w = mdl.wheels[j]; wp.set(w[0], w[1], w[2]); put(P[NP - 1 - nw++], c, -1 - j, G.wheels[j], w4.compose(wp, wq.identity(), one).premultiply(c.m4)); }
+    }
+    // (what was dealt last time and not now: hidden)
+    for (let i = nb; i < this.pUsed; i++) { const k = P[i]; if (sc[k] != null) { B.setVisibleAt(k, false); sc[k] = null; } }
+    for (let i = nw; i < this.pwUsed; i++) { const k = P[NP - 1 - i]; if (sc[k] != null) { B.setVisibleAt(k, false); sc[k] = null; } }
+    this.pUsed = nb; this.pwUsed = nw; this.pBlobN = nbl; this.pBlobDirty = true;
+    this.pAt = { x: cam.x, y: cam.y, z: cam.z }; this.pDirty = false;
+  }
+  // (memo: the car's, its last segment (seg) tried first; rough: far away, the lane's own heights, not the layout's surface)
+  pathPoint(path, s, out, dirOut, memo, rough = false) {
     s = ((s % path.total) + path.total) % path.total;
     const L = path.len; let lo = 0, hi = L.length - 1;
+    const h = memo?.seg; if (h != null && memo.segP === path && L[h] <= s && (h + 1 >= L.length || L[h + 1] > s)) lo = hi = h;
+    else if (h != null && memo.segP === path && h + 1 < L.length && L[h + 1] <= s && (h + 2 >= L.length || L[h + 2] > s)) lo = hi = h + 1;
     while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (L[mid] <= s) lo = mid; else hi = mid - 1; }
+    if (memo) { memo.seg = lo; memo.segP = path; }
     const a = path.pts[lo], b = path.pts[(lo + 1) % path.pts.length], seg = (lo + 1 < L.length ? L[lo + 1] : path.total) - L[lo];
     const t = seg > 0 ? (s - L[lo]) / seg : 0;
     out.lerpVectors(a, b, t); dirOut.subVectors(b, a).normalize();
     // roads and rail carry their own profile (what physics drives on, bridges included); the apron loop is flat ground
     out.y = path.kind === 'apron' ? this.world.sampleGrid(out.x, out.z) + 0.25 : a.y + (b.y - a.y) * t + 0.02;
     // (a baked layout chunk, #294: its surface, which the lane's points only sample; not a bridge's deck or the rail)
-    const lay = this.world.layout; if (lay?.on && lay.place && path.kind !== 'apron' && path.kind !== 'rail' && !path.bridge?.[lo] && !path.bridge?.[(lo + 1) % path.pts.length]) { const y = lay.heightAt(out.x, out.z, undefined, memo); if (y === y) out.y = y + 0.02; } /* (memo: this car's last triangle, layout/mesh.js physAt) */
+    const lay = this.world.layout; if (!rough && lay?.on && lay.place && path.kind !== 'apron' && path.kind !== 'rail' && !path.bridge?.[lo] && !path.bridge?.[(lo + 1) % path.pts.length]) { const y = lay.heightAt(out.x, out.z, undefined, memo); if (y === y) out.y = y + 0.02; } /* (memo: this car's last triangle, layout/mesh.js physAt) */
     return lo;
   }
   // Who is in each junction (node key -> [{ c, M: its way through }]): the cars on the turn curves, the cars over their
   // stop line (or too close to it to stop), and the cars whose tail is still within the first few metres past the junction. Made each frame, O(cars);
   // a car crossing its stop line during the frame joins at once (occupy). Only junctions (3+ road pieces meet).
   junctions() {
-    const occ = (this._occ ??= new Map()), G = this.graph; for (const a of occ.values()) a.length = 0;
+    const occ = (this._occ ??= new Map()), G = this.graph; occ.clear(); // (emptied, not each list in it: it held every junction a car had ever used, all of them looked at each time, #469)
     for (const L of this.active) {
       if (L.loop || !L.list.length) continue;
-      if (L.transient) { if (L.mv && G.deg.get(L.node) >= 3) for (const c of L.list) this.occupy(occ, L.node, c, L.mv); continue; }
-      const line = Math.max(L.total * 0.5, L.total - 10), jEnd = G.deg.get(L.to) >= 3, jStart = G.deg.get(L.from) >= 3;
+      if (L.transient) { if (L.mv && (L.jNode ??= G.deg.get(L.node) >= 3)) for (const c of L.list) this.occupy(occ, L.node, c, L.mv); continue; }
+      const line = Math.max(L.total * 0.5, L.total - 10), jEnd = (L.jEnd ??= G.deg.get(L.to) >= 3), jStart = (L.jStart ??= G.deg.get(L.from) >= 3); // (a lane's junctions: looked up once, kept on it)
       for (const c of L.list) {
         const h = this.model(c.type).L * 0.5;
         if (jEnd && c.next && line - c.s - h <= commit(c.v)) this.occupy(occ, L.to, c, G.move(L, c.next)); // (over the line, or too close to stop before it)
@@ -220,6 +261,7 @@ export class Vehicles {
   place(c, N, s = this.r() * N.total) {
     if (N.list.some((o) => o !== c && o.s - s > -12 && o.s - s < 12 + (o.v * o.v) / 8)) return false; // (nor just ahead of one coming up behind)
     const i = c.path.list.indexOf(c); if (i >= 0) c.path.list.splice(i, 1);
+    if (!N.list.length) { N.last = this.t; N.kin = 0; } // (an empty lane's clock starts now: Vehicles.update step)
     c.path = N; c.s = s; c.next = undefined; c.from = null; c.jw = 0; N.list.push(c); this.active.add(N);
     const h = this.model(c.type).L * 0.5; let g = Infinity;
     for (const o of N.list) if (o !== c && o.s > s) g = Math.min(g, o.s - s - this.model(o.type).L * 0.5 - h);
@@ -251,7 +293,7 @@ export class Vehicles {
     return gap;
   }
   update(dt, camPos) {
-    this.t += dt; const DT = dt;
+    this.t += dt; const DT = dt, FN = (this.frameNo = (this.frameNo || 0) + 1);
     const W = this.world, night = W.night || W.W.dark > 0.5, B = this.batch;
     const m4 = this._m4 ??= new THREE.Matrix4(), w4 = this._w4 ??= new THREE.Matrix4(), q = this._q ??= new THREE.Quaternion(), p = this._p ??= new THREE.Vector3(), d = this._d ??= new THREE.Vector3(), one = this._one ??= new THREE.Vector3(1, 1, 1);
     const eu = this._eu ??= new THREE.Euler(), lv = this._lv ??= new THREE.Vector3(), col = this._col ??= new THREE.Color(), wp = this._wp ??= new THREE.Vector3(), wq = this._wq ??= new THREE.Quaternion(), X = this._X ??= new THREE.Vector3(1, 0, 0);
@@ -259,104 +301,117 @@ export class Vehicles {
     let nl = 0; // lights written (packed: only the cars drawn this frame)
     const put = (lp, c0, c1, c2, on) => { const v = lv.set(lp[0], lp[1], lp[2]).applyQuaternion(q).add(p), o = nl * 3; LP[o] = v.x; LP[o + 1] = v.y; LP[o + 2] = v.z; LC[o] = c0 * on; LC[o + 1] = c1 * on; LC[o + 2] = c2 * on; nl++; };
     // instances: bodies from the front of the pool, wheels from the back (so a crowded frame drops wheels, not cars)
-    this.nBlob = 0; this._bs ??= new THREE.Vector3(); this._b4 ??= new THREE.Matrix4();
-    let nb = 0, nw = 0; const S = this.slots, NS = S ? S.length : 0, NW = NS - (this.nBodies || 0);
+    this._bs ??= new THREE.Vector3(); this._b4 ??= new THREE.Matrix4();
+    let nb = 0, nw = 0; const S = this.slots, NS = S ? S.length : 0, NW = NS - (this.nBodies || 0), sc = this.sc, sl = this.sl;
+    // the parked cars: dealt again only once the camera's moved PARK_MOVE m (or one was levelled again)
+    const pa = this.pAt; if (B && camPos && (this.pDirty || !pa || (camPos.x - pa.x) ** 2 + (camPos.y - pa.y) ** 2 + (camPos.z - pa.z) ** 2 > PARK_MOVE * PARK_MOVE)) this.parkedDeal(camPos);
+    this.nBlob = this.pBlobN || 0; // (the moving cars' blobs after the parked ones')
     const draw = (c, mdl, dist2) => { // (false: not drawn, the pool is full or the type has no model)
-      if (!B || nb >= NS - NW) return false;
+      if (!B) return false;
       const G = this.gid[c.type]; if (!G) return false;
       // LOD (and so blob shadow and wheels) by 3D distance to the camera: dist2 is horizontal (the draw-distance cull),
       // so from height the cars right below would get full detail; m4's translation is the car's position
       const dy = camPos ? m4.elements[13] - camPos.y : 0, d3 = dist2 + dy * dy;
-      const lod = d3 < d1 * d1 ? 0 : d3 < d2 * d2 ? 1 : 2, k = S[nb++];
-      B.setGeometryIdAt(k, G.lod[lod]); B.setMatrixAt(k, m4); B.setColorAt(k, col.set(c.color)); B.setVisibleAt(k, true);
+      const lod = d3 < d1 * d1 ? 0 : d3 < d2 * d2 ? 1 : 2;
+      let k = c.slot; if (k == null) { k = this.freeB.pop(); if (k === undefined) return false; c.slot = k; this.held.add(c); }
+      c.seen = FN; nb++;
+      if (sc[k] !== c || sl[k] !== lod) { B.setGeometryIdAt(k, G.lod[lod]); B.setColorAt(k, col.set(c.color)); if (sc[k] == null) B.setVisibleAt(k, true); sc[k] = c; sl[k] = lod; } // (a slot keeps its car frame to frame: only the matrix new)
+      B.setMatrixAt(k, m4);
       if (lod < 2) { this._bs.set(mdl.W * 1.8, 1, mdl.L * 1.3); this._b4.makeScale(this._bs.x, 1, this._bs.z).premultiply(m4); this.blobs.setMatrixAt(this.nBlob++, this._b4); } // (far: too small to matter)
       if (lod === 0) for (let j = 0; j < mdl.wheels.length && nw < NW; j++) {
         const w = mdl.wheels[j], kw = S[NS - 1 - nw++];
         wq.setFromAxisAngle(X, -(c.roll || 0) / w[3]); wp.set(w[0], w[1], w[2]);
         w4.compose(wp, wq, one).premultiply(m4);
-        B.setGeometryIdAt(kw, G.wheels[j]); B.setMatrixAt(kw, w4); B.setColorAt(kw, col); B.setVisibleAt(kw, true);
+        if (sc[kw] !== c || sl[kw] !== -1 - j) { B.setGeometryIdAt(kw, G.wheels[j]); B.setColorAt(kw, col.set(c.color)); if (sc[kw] == null) B.setVisibleAt(kw, true); sc[kw] = c; sl[kw] = -1 - j; }
+        B.setMatrixAt(kw, w4);
       }
       return true;
     };
-    // parked cars near the camera
-    if (B && camPos) for (const c of this.parked) {
-      const dd = (c.p.x - camPos.x) ** 2 + (c.p.z - camPos.z) ** 2; if (dd > R2) continue;
-      q.setFromAxisAngle(this._Y ??= new THREE.Vector3(0, 1, 0), c.yaw); m4.compose(c.p, q, one);
-      draw(c, this.model(c.type), dd);
-    }
-    const moves = [], G = this.graph, occ = this.junctions(), half = (c) => this.model(c.type).L * 0.5;
-    for (const L of this.active) {
-      const path = L, list = L.list;
-      if (!list.length) { this.active.delete(L); continue; }
-      // a lane wholly past the draw distance: nobody sees its cars, so it's stepped FAR_HZ times a second, each step all
-      // the time since its last (#469); seen lanes every frame
-      const far = !!camPos && Math.hypot(L.cx - camPos.x, L.cz - camPos.z) - L.r > this.drawDist;
-      L.acc = (L.acc || 0) + DT; if (far && L.acc < 1 / FAR_HZ) continue;
-      const dt = Math.min(L.acc, 0.5); L.acc = 0;
-      // car following along the lane; a car past a road lane's end goes on to the next lane (below)
-      if (!path.loop) {
-        list.sort((a, b) => a.s - b.s);
-        // the junction ahead: red (or amber with room to stop) holds the cars at the stop line, ~10 m back from its middle
-        const sig = path.transient ? null : this.signals.state(path, this.t), stopAt = sig && sig !== 'g' ? Math.max(path.total * 0.5, path.total - 10) : Infinity;
-        const line = Math.max(path.total * 0.5, path.total - 10), jn = !path.transient && G.deg.get(path.to) >= 3; // (the stop line; a junction ahead)
-        for (let i = 0; i < list.length; i++) {
-          const c = list[i], ahead = list[i + 1], hc = half(c);
-          let gap = ahead ? ahead.s - c.s - half(ahead) - hc : this.beyond(c, path, hc); // (the first car: the cars past the lane's end)
-          const blocked = !ahead && gap < path.total - c.s + hc + 2 && !(this.lead?.v > 3); // (no room past the junction for us, and what's there isn't driving off)
-          let toStop = stopAt - c.s - hc; if (toStop < 0.5 || (sig === 'a' && toStop < (c.v * c.v) / 8)) toStop = Infinity; // (past the line, or too close to stop for an amber: go on)
-          // the junction ahead: wait at the line while a car whose way crosses ours is in it, or (the first car) while
-          // there's no room past it to get clear of it (not for ever: a jam). A car too close to stop is committed: it
-          // claims the junction (occupy) as it would once over the line.
-          const toLine = line - c.s - hc, free = toLine > commit(c.v);
-          if (jn && free && toLine < 40) {
-            if (c.next === undefined) c.next = G.next(path);
-            if (c.next && (this.crossed(occ.get(path.to), c, G.move(path, c.next), c.jw > 15) || blocked)) { toStop = Math.min(toStop, toLine); c.jw += dt; }
+    // The driving's step (SIM_HZ, #469): every lane's cars decide and move on (dt: the time since the lane's last step;
+    // adv: that less what the frames between moved them already), and the lanes in sight are sorted into the near ones
+    // (within the middle detail level's distance and a margin: the cars with wheels and blobs) and the rest. Between
+    // steps only the near lanes are looked at: their cars move on at their speed and are drawn every frame. The rest are
+    // drawn at the step (past d2 m a car moves a few pixels between steps at most) and left as they are till the next;
+    // lanes out of sight (past the draw distance) are stepped FAR_HZ times a second and not drawn.
+    this.simAcc = (this.simAcc || 0) + DT; const tick = this.simAcc >= 1 / SIM_HZ || !this.nearSet; if (tick) this.simAcc = 0;
+    let occ = null; // (who's in each junction: made when a lane's step first needs it)
+    const moves = [], G = this.graph, occOf = () => (occ ??= this.junctions()), half = (c) => this.model(c.type).L * 0.5, T = this.t, NEAR = d2 + 60;
+    const step = (L) => {
+      const path = L, list = L.list, last = L.last ?? T - DT, dt = Math.min(T - last, 0.5), adv = Math.min(0.5, Math.max(0, T - last - (L.kin || 0))); L.last = T; L.kin = 0;
+        // car following along the lane; a car past a road lane's end goes on to the next lane (below)
+        if (!L.loop) {
+          list.sort((a, b) => a.s - b.s);
+          // the junction ahead: red (or amber with room to stop) holds the cars at the stop line, ~10 m back from its middle
+          const sig = path.transient ? null : this.signals.state(path, this.t), stopAt = sig && sig !== 'g' ? Math.max(path.total * 0.5, path.total - 10) : Infinity;
+          const line = Math.max(path.total * 0.5, path.total - 10), jn = !path.transient && (path.jEnd ??= G.deg.get(path.to) >= 3); // (the stop line; a junction ahead)
+          for (let i = 0; i < list.length; i++) {
+            const c = list[i], ahead = list[i + 1], hc = half(c);
+            let gap = ahead ? ahead.s - c.s - half(ahead) - hc : this.beyond(c, path, hc); // (the first car: the cars past the lane's end)
+            const blocked = !ahead && gap < path.total - c.s + hc + 2 && !(this.lead?.v > 3); // (no room past the junction for us, and what's there isn't driving off)
+            let toStop = stopAt - c.s - hc; if (toStop < 0.5 || (sig === 'a' && toStop < (c.v * c.v) / 8)) toStop = Infinity; // (past the line, or too close to stop for an amber: go on)
+            // the junction ahead: wait at the line while a car whose way crosses ours is in it, or (the first car) while
+            // there's no room past it to get clear of it (not for ever: a jam). A car too close to stop is committed: it
+            // claims the junction (occupy) as it would once over the line.
+            const toLine = line - c.s - hc, free = toLine > commit(c.v);
+            if (jn && free && toLine < 40) {
+              if (c.next === undefined) c.next = G.next(path);
+              if (c.next && (this.crossed(occOf().get(path.to), c, G.move(path, c.next), c.jw > 15) || blocked)) { toStop = Math.min(toStop, toLine); c.jw += dt; }
+            }
+            const want = Math.min(c.want, path.speed * 1.1, Math.max(0, (gap - 6) / 1.6), Math.max(0, (toStop - 1) / 1.6));
+            const dv = clamp(want - c.v, -6 * dt, 2.2 * dt);
+            c.brake = dv < -0.5 * dt ? 1 : Math.max(0, c.brake - dt * 2);
+            c.v = Math.max(0, c.v + dv); c.s += c.v * adv; c.roll += c.v * adv;
+            if (jn && free && c.next && line - c.s - hc <= commit(c.v)) this.occupy(occOf(), path.to, c, G.move(path, c.next)); // (committed now: in the junction)
+            if (c.s >= path.total) moves.push(c);
           }
-          const want = Math.min(c.want, path.speed * 1.1, Math.max(0, (gap - 6) / 1.6), Math.max(0, (toStop - 1) / 1.6));
-          const dv = clamp(want - c.v, -6 * dt, 2.2 * dt);
-          c.brake = dv < -0.5 * dt ? 1 : Math.max(0, c.brake - dt * 2);
-          c.v = Math.max(0, c.v + dv); c.s += c.v * dt; c.roll += c.v * dt;
-          if (jn && free && c.next && line - c.s - hc <= commit(c.v)) this.occupy(occ, path.to, c, G.move(path, c.next)); // (committed now: in the junction)
-          if (c.s >= path.total) moves.push(c);
-        }
-      } else if (list.length === 1) { const c = list[0], dv = clamp(c.want - c.v, -6 * dt, 2.2 * dt); c.brake = dv < -0.5 * dt ? 1 : Math.max(0, c.brake - dt * 2); c.v = Math.max(0, c.v + dv); c.s = (c.s + c.v * dt) % path.total; c.roll += c.v * dt; }
-      else {
-        list.sort((a, b) => a.s - b.s);
-        for (let i = 0; i < list.length; i++) {
-          const c = list[i], ahead = list[(i + 1) % list.length];
-          const gap = (ahead.s - c.s + path.total) % path.total - this.model(ahead.type).L * 0.5 - this.model(c.type).L * 0.5;
-          const want = Math.min(c.want, Math.max(0, (gap - 6) / 1.6));
-          const dv = clamp(want - c.v, -6 * dt, 2.2 * dt);
-          c.brake = dv < -0.5 * dt ? 1 : Math.max(0, c.brake - dt * 2);
-          c.v = Math.max(0, c.v + dv); c.s = (c.s + c.v * dt) % path.total; c.roll += c.v * dt;
-        }
-      }
-      if (far) continue; // the whole lane is too far to see: simulate only
-      for (const c of list) {
-        this.pathPoint(path, c.s, p, d, c.lay ||= {});
-        const dd = camPos ? (p.x - camPos.x) ** 2 + (p.z - camPos.z) ** 2 : 0;
-        if (dd > R2) continue;
-        const mdl = this.model(c.type);
-        // pitch with the road's grade (no per-frame allocations: reuse eu)
-        const yaw = Math.atan2(-d.x, -d.z), pitch = Math.atan2(d.y, Math.hypot(d.x, d.z));
-        q.setFromEuler(eu.set(pitch, yaw, 0, 'YXZ'));
-        m4.compose(p, q, one); if (!draw(c, mdl, dd)) continue; // (no body drawn: no lamps either, nor a tow)
-        const tail = Math.max(show * 0.5, c.brake ? 1 : 0);
-        if (show || tail) { put(mdl.head[0], 1, 0.95, 0.8, show); put(mdl.head[1], 1, 0.95, 0.8, show); put(mdl.tail[0], 1, 0.08, 0.04, tail); put(mdl.tail[1], 1, 0.08, 0.04, tail); }
-        if (c.tow) { // the towed carts, each on the path behind the one ahead (3.3 m apart, drawbar included)
-          const cm = this.model('cart'), cart = (this._cart ??= { type: 'cart', color: 0xffffff, roll: 0 });
-          for (let k = 0; k < c.tow; k++) {
-            this.pathPoint(path, c.s - mdl.L / 2 - 0.4 - cm.L * (k + 0.5) - 0.4 * k, p, d);
-            q.setFromEuler(eu.set(0, Math.atan2(-d.x, -d.z), 0, 'YXZ')); m4.compose(p, q, one);
-            draw(cart, cm, (p.x - (camPos?.x ?? p.x)) ** 2 + (p.z - (camPos?.z ?? p.z)) ** 2);
+        } else if (list.length === 1) { const c = list[0], dv = clamp(c.want - c.v, -6 * dt, 2.2 * dt); c.brake = dv < -0.5 * dt ? 1 : Math.max(0, c.brake - dt * 2); c.v = Math.max(0, c.v + dv); c.s = (c.s + c.v * adv) % path.total; c.roll += c.v * adv; }
+        else {
+          list.sort((a, b) => a.s - b.s);
+          for (let i = 0; i < list.length; i++) {
+            const c = list[i], ahead = list[(i + 1) % list.length];
+            const gap = (ahead.s - c.s + path.total) % path.total - this.model(ahead.type).L * 0.5 - this.model(c.type).L * 0.5;
+            const want = Math.min(c.want, Math.max(0, (gap - 6) / 1.6));
+            const dv = clamp(want - c.v, -6 * dt, 2.2 * dt);
+            c.brake = dv < -0.5 * dt ? 1 : Math.max(0, c.brake - dt * 2);
+            c.v = Math.max(0, c.v + dv); c.s = (c.s + c.v * adv) % path.total; c.roll += c.v * adv;
           }
         }
+    };
+    const drawLane = (L, rough) => {
+      const path = L;
+      for (const c of L.list) {
+          this.pathPoint(path, c.s, p, d, c.lay ||= {}, rough); // (rough: a lane past the near ones, the lane's own heights)
+          const dd = camPos ? (p.x - camPos.x) ** 2 + (p.z - camPos.z) ** 2 : 0;
+          if (dd > R2) continue;
+          const mdl = this.model(c.type);
+          // pitch with the road's grade (no per-frame allocations: reuse eu)
+          const yaw = Math.atan2(-d.x, -d.z), pitch = Math.atan2(d.y, Math.hypot(d.x, d.z));
+          q.setFromEuler(eu.set(pitch, yaw, 0, 'YXZ'));
+          m4.compose(p, q, one); if (!draw(c, mdl, dd)) continue; // (no body drawn: no lamps either, nor a tow)
+          const tail = Math.max(show * 0.5, c.brake ? 1 : 0);
+          if (show || tail) { put(mdl.head[0], 1, 0.95, 0.8, show); put(mdl.head[1], 1, 0.95, 0.8, show); put(mdl.tail[0], 1, 0.08, 0.04, tail); put(mdl.tail[1], 1, 0.08, 0.04, tail); }
+          if (c.tow) { // the towed carts, each on the path behind the one ahead (3.3 m apart, drawbar included)
+            const cm = this.model('cart'), carts = (c.carts ??= Array.from({ length: c.tow }, () => mkCar({ type: 'cart', color: 0xffffff }))); // (each its own: its own slot)
+            for (let k = 0; k < c.tow; k++) { const cart = carts[k];
+              this.pathPoint(path, c.s - mdl.L / 2 - 0.4 - cm.L * (k + 0.5) - 0.4 * k, p, d);
+              q.setFromEuler(eu.set(0, Math.atan2(-d.x, -d.z), 0, 'YXZ')); m4.compose(p, q, one);
+              draw(cart, cm, (p.x - (camPos?.x ?? p.x)) ** 2 + (p.z - (camPos?.z ?? p.z)) ** 2);
+            }
+          }
       }
-    }
-    this.signals.update(camPos, this.t);
+    };
+    // (first every car moved on, then onto its next lane, then drawn: a car is never drawn where it was before a turn)
+    if (tick) {
+      for (const L of this.active) {
+        if (!L.list.length) { this.active.delete(L); continue; }
+        if (camPos && Math.hypot(L.cx - camPos.x, L.cz - camPos.z) - L.r > this.drawDist && T - (L.last ?? -1e9) < 1 / FAR_HZ) continue;
+        step(L);
+      }
+    } else for (const L of this.nearSet) { L.kin = (L.kin || 0) + DT; for (const c of L.list) { c.s += c.v * DT; c.roll += c.v * DT; if (L.loop) c.s %= L.total; else if (c.s >= L.total) moves.push(c); } }
+    if (tick) this.signals.update(camPos, this.t);
     // traffic where it can be seen: a few cars a frame that are far beyond the draw distance come back on a lane at
     // its edge (a city's roads run to thousands of km: spread evenly, the cars round the camera would be few)
-    if (camPos && this.graph.lanes.length) for (let k = 0; k < 8; k++) {
+    if (tick && camPos && this.graph.lanes.length) for (let k = 0; k < 24; k++) { // (24 a step: as many a second as 8 a frame were)
       const c = this.cars[(this.recycle = ((this.recycle || 0) + 1) % this.cars.length)];
       if (!c || c.path.loop || c.path.transient) continue;
       const R0 = this.city ? Math.min(600, this.drawDist) : this.drawDist; // (a city's streets are dense: keep the traffic within a few blocks)
@@ -377,14 +432,30 @@ export class Vehicles {
         dest = G.move(L, N).T || N;
       }
       c.next = undefined; c.jw = 0;
+      if (!dest.list.length) { dest.last = this.t; dest.kin = 0; } // (an empty lane's clock starts now: what its new car has moved is in its s already)
+      if (this.nearSet?.has(L)) this.nearSet.add(dest); // (on from a near lane: still drawn every frame)
       c.path = dest; c.s = Math.min(over, dest.total * 0.99); dest.list.push(c); this.active.add(dest);
     }
+    // drawn: at the step every lane in sight, the near ones sorted out (their lamps after the rest's, which stay till the
+    // next step); between steps the near ones
+    if (tick) {
+      const nearSet = (this.nearSet = new Set()); nl = 0;
+      for (const L of this.active) {
+        if (!L.list.length) continue;
+        const dh = camPos ? Math.hypot(L.cx - camPos.x, L.cz - camPos.z) - L.r : 0; if (camPos && dh > this.drawDist) continue;
+        const dy = camPos ? camPos.y - (L.y0 ??= L.pts[0].y) : 0;
+        if (!camPos || Math.max(0, dh) ** 2 + dy * dy < NEAR * NEAR) nearSet.add(L); else drawLane(L, true);
+      }
+      this.nlFar = nl;
+    } else nl = this.nlFar || 0;
+    for (const L of this.nearSet) drawLane(L, false);
     // hide the instances dealt last frame but not this one
     if (B) {
-      for (let i = nb; i < (this.nbLast || 0); i++) B.setVisibleAt(S[i], false);
-      for (let i = nw; i < (this.nwLast || 0); i++) B.setVisibleAt(S[NS - 1 - i], false);
+      if (tick) for (const c of this.held) if (c.seen !== FN) { const k = c.slot; B.setVisibleAt(k, false); sc[k] = null; this.freeB.push(k); c.slot = null; this.held.delete(c); } // (not drawn this frame: its slot back)
+      for (let i = nw; i < (this.nwLast || 0); i++) { B.setVisibleAt(S[NS - 1 - i], false); sc[S[NS - 1 - i]] = null; }
       this.nbLast = nb; this.nwLast = nw;
-      const bl = this.blobs; bl.count = this.nBlob; if (this.nBlob) { bl.instanceMatrix.clearUpdateRanges(); bl.instanceMatrix.addUpdateRange(0, this.nBlob * 16); bl.instanceMatrix.needsUpdate = true; }
+      const bl = this.blobs, p0 = this.pBlobDirty ? 0 : this.pBlobN; bl.count = this.nBlob; this.pBlobDirty = false; // (the parked blobs uploaded only when dealt)
+      if (this.nBlob > p0) { bl.instanceMatrix.clearUpdateRanges(); bl.instanceMatrix.addUpdateRange(p0 * 16, (this.nBlob - p0) * 16); bl.instanceMatrix.needsUpdate = true; }
     }
     const lg = this.lights.geometry;
     lg.setDrawRange(0, nl);
