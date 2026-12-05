@@ -667,6 +667,7 @@ export class CityScenery extends CityBuilder {
     const j = t.job;
     if (!j) { this.lowSend(t); return false; }
     const r = j.reply; if (!r) return false;
+    if (this.lowOne && !STEP.on && !r.err && (r.one || j.phase !== 'foot')) return false; // (#469: in flight one tile's buildings made a frame (20-40 ms each at tablet speed): another reply waits for the next)
     j.reply = null;
     if (r.err) { console.warn('[city worker]', r.err); this.cwStop(true); return false; }
     if (j.phase === 'foot' && !r.one) { // (r.one: built in one round, the worker read its ground itself: cwPrep)
@@ -678,7 +679,7 @@ export class CityScenery extends CityBuilder {
       return false;
     }
     t.job = null; this.cwTiles.delete(t); this.cwL.release(j.L); this.cwRounds = (this.cwRounds || 0) + (r.one || j.L.iw ? 0 : 1); // (cwRounds: tiles that asked the page for heights, tools/test/jobs/cityworker.js)
-    this.lowArrive(t, r);
+    this.lowArrive(t, r); this.lowOne = true;
     return true;
   }
   // tile t to the worker: the records of the tiles round it it hasn't got (every tile its records' box reaches: what
@@ -864,7 +865,7 @@ export class CityScenery extends CityBuilder {
   }
   // the low tiles in the workers: each one's next step (lowAdvance: lowJob), and the next ready ones in the queue's order
   // sent to the lanes free (lowFill) (lowMax at once, pool.js). With one lane (in place) a tall group waiting has its turn first (tallTurn).
-  lowAdvance() { for (const b of [...this.cwTiles]) if (this.lowJob(b)) { const k = this.queue.indexOf(b); if (k >= 0) this.queue.splice(k, 1); } }
+  lowAdvance() { this.lowOne = false; for (const b of [...this.cwTiles]) if (this.lowJob(b)) { const k = this.queue.indexOf(b); if (k >= 0) this.queue.splice(k, 1); } }
   lowFill(ready) {
     if (this.cwL?.lanes.length === 1 && (this.tallJob || (this.tallQ?.length && this.tallTurn))) return;
     for (const t of this.queue) {
