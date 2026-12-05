@@ -58,6 +58,7 @@ function near(a, b, d) {
   }
   return false;
 }
+const FAR_HZ = 4; // (lanes out of sight: steps a second, Vehicles.update)
 const commit = (v) => Math.max(0.5, (v * v) / 12); // a car this close to its stop line (m) can't stop short of it: it goes on
 // relative odds of each model by lane kind; NYC adds its yellow cabs and buses
 const MIX = {
@@ -250,7 +251,7 @@ export class Vehicles {
     return gap;
   }
   update(dt, camPos) {
-    this.t += dt;
+    this.t += dt; const DT = dt;
     const W = this.world, night = W.night || W.W.dark > 0.5, B = this.batch;
     const m4 = this._m4 ??= new THREE.Matrix4(), w4 = this._w4 ??= new THREE.Matrix4(), q = this._q ??= new THREE.Quaternion(), p = this._p ??= new THREE.Vector3(), d = this._d ??= new THREE.Vector3(), one = this._one ??= new THREE.Vector3(1, 1, 1);
     const eu = this._eu ??= new THREE.Euler(), lv = this._lv ??= new THREE.Vector3(), col = this._col ??= new THREE.Color(), wp = this._wp ??= new THREE.Vector3(), wq = this._wq ??= new THREE.Quaternion(), X = this._X ??= new THREE.Vector3(1, 0, 0);
@@ -287,6 +288,11 @@ export class Vehicles {
     for (const L of this.active) {
       const path = L, list = L.list;
       if (!list.length) { this.active.delete(L); continue; }
+      // a lane wholly past the draw distance: nobody sees its cars, so it's stepped FAR_HZ times a second, each step all
+      // the time since its last (#469); seen lanes every frame
+      const far = !!camPos && Math.hypot(L.cx - camPos.x, L.cz - camPos.z) - L.r > this.drawDist;
+      L.acc = (L.acc || 0) + DT; if (far && L.acc < 1 / FAR_HZ) continue;
+      const dt = Math.min(L.acc, 0.5); L.acc = 0;
       // car following along the lane; a car past a road lane's end goes on to the next lane (below)
       if (!path.loop) {
         list.sort((a, b) => a.s - b.s);
@@ -325,7 +331,7 @@ export class Vehicles {
           c.v = Math.max(0, c.v + dv); c.s = (c.s + c.v * dt) % path.total; c.roll += c.v * dt;
         }
       }
-      if (camPos) { const dl = Math.hypot(L.cx - camPos.x, L.cz - camPos.z) - L.r; if (dl > this.drawDist) continue; } // the whole lane is too far to see: simulate only
+      if (far) continue; // the whole lane is too far to see: simulate only
       for (const c of list) {
         this.pathPoint(path, c.s, p, d, c.lay ||= {});
         const dd = camPos ? (p.x - camPos.x) ** 2 + (p.z - camPos.z) ** 2 : 0;

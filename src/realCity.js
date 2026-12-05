@@ -37,6 +37,7 @@ const LEVEL_D = { low: [5000, 3000, 1800], medium: [8000, 5000, 3000], high: [14
 // is drawn from a cheaper copy of its buildings: footprints simplified to FAR_TOL m (3/4 of a pixel at FAR.d, 1280 x
 // 720, 60 degree view), no passages; its upright triangles sorted into SECT compass sectors by the way they face, so
 // the sectors facing wholly away from the camera are left out of the draw range (back faces: never drawn anyway)
+const VIS_MOVE = 20; // (m the camera moves before the tall groups' detail is worked out again: CityScenery.update)
 export const FAR = { d: 1000 }; // (FAR_TOL, SECT: cityBuild.js) (FAR.d: tools/test/jobs/bldfar.js draws the cells near, Infinity, to compare)
 // the 2 km group meshes (drawn past the cells' range, 3.2 km and more at Low) from copies simplified to FAR_TOL_G (half
 // a pixel at 3 km); room after a group's vertices for the copies' own, a share of its own count (a building whose copy
@@ -568,7 +569,7 @@ export class CityScenery extends CityBuilder {
       gf.used += F.n; FS.verts += F.n;
     }
     FS.hash = (FS.hash + o.h) >>> 0; // (order-free: a sum)
-    if (j.ci >= 0) { const c = gf.cells[j.ci]; c.fm = this.farCell(o.K, o.off, o.oE, G, c, g.m); FS.tris += o.nL / 3; }
+    if (j.ci >= 0) { const c = gf.cells[j.ci]; c.fm = this.farCell(o.K, o.off, o.oE, G, c, g.m); FS.tris += o.nL / 3; this.visAt = null; } // (visAt: its detail worked out next frame, update)
     else { // (the group mesh's index, written over: never longer than the near one it replaces, level for level)
       const ix = g.m.geometry.index;
       if (o.nL <= ix.count) { farPut(ix, o.J, 0, o.nL); g.lvF = o.lv; FS.groupTris += o.nL / 3; FS.groupNear += g.lv[LEVELS.length - 2] / 3; }
@@ -883,7 +884,11 @@ export class CityScenery extends CityBuilder {
     // tall buildings: fewer far away (draw range by height level, the whole group one mesh); near, every height, a
     // mesh per cell (culled each on its own), the roof furniture (its indices last) only nearer still
     const nl = this.levelD.length;
-    for (const g of this.tallGroups) {
+    // (all by distance, at steps of hundreds of metres; a far cell's sectors from 1 km on: worked out again only once the
+    // camera has moved VIS_MOVE m, or groups came in, or the shadows changed, #469)
+    const va = this.visAt, moved = !va || va.n !== this.tallGroups.length || va.sh !== this.shadows || (cam.x - va.x) ** 2 + (cam.y - va.y) ** 2 + (cam.z - va.z) ** 2 > VIS_MOVE * VIS_MOVE;
+    if (moved) this.visAt = { x: cam.x, y: cam.y, z: cam.z, n: this.tallGroups.length, sh: this.shadows };
+    if (moved) for (const g of this.tallGroups) {
       const d = Math.hypot(g.x - cam.x, g.z - cam.z) - T * GROUP * 0.7, near = d <= this.levelD[nl - 1], sh = this.shadows && d < 2500; // (shadow maps reach a few km: no need to draw the far skyline into them)
       for (const c of g.cells) {
         const f = c.fm, B = c.box;

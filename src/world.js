@@ -97,9 +97,19 @@ export function detailLow(h0, on, k, n, lift) {
 // into its world matrix every frame: ~570 objects at New York, ~3 ms of a 4x-throttled frame). The terrain core, the road
 // tiles and the shore water: their geometry is in world coordinates and nothing moves them (no transform is set in
 // roads.js). onAdd: what's added to it later (road tiles as they're built) frozen as it's added.
+// The frame's matrix walk skips it altogether (#469: it still visited every object, ~4.3k of the ~5.5k at New York in the
+// city's group): its world matrices made here once, and for what's added, when it's added (to root itself or to
+// anything under it, layout/runtime.js's way). So nothing under a frozen root may be moved after it's added.
 function freeze(root, onAdd = false) {
   root.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = false; });
-  if (onAdd) { const add = root.add; root.add = function (...objs) { const r = add.apply(this, objs); for (const o of objs) o.traverse((x) => { x.updateMatrix(); x.matrixAutoUpdate = false; }); return r; }; }
+  root.updateMatrixWorld(true); root.matrixWorldAutoUpdate = false;
+  if (onAdd) hookAdd(root);
+}
+function hookAdd(g) {
+  if (g.add.frozen) return;
+  const add = g.add, f = function (...objs) { const r = add.apply(this, objs); for (const o of objs) { o.traverse((x) => { x.updateMatrix(); x.matrixAutoUpdate = false; hookAdd(x); }); o.updateMatrixWorld(true); } return r; };
+  f.frozen = true; g.add = f;
+  for (const c of g.children) hookAdd(c);
 }
 
 export class World {
@@ -141,7 +151,7 @@ export class World {
     this.buildAirport();
     this.flora = new Flora(this);
     if (this.real) this.net.towns = this.real.towns(this);
-    this.towns = new RealScenery(this);
+    this.towns = new RealScenery(this); freeze(this.towns.group, true); // (the city's buildings, towns, landmarks: built in world coordinates or placed once before they're added, never moved)
     if (this.plazaAt) { const F = this.flora, bare = F.bare, P = this.plazaAt; F.setForestMask(F.mask, (x, z) => !!P(x, z) || (bare ? bare(x, z) : false)); } // (nothing grows on a plaza)
     if (this.stuntPlan) { // the stunt park and the canyon jump (src/stuntPark.js): nothing grows on them
       this.stunts = new StuntParks(this, this.stuntPlan);

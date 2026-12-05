@@ -738,14 +738,15 @@ export function setCrewView(h, tier) { VIEW.h = h || 800; VIEW.low = tier === 'l
 // and an airliner's crew, further off, the 35 mm one. (Below a pixel the layered clothes don't show the
 // simplification: a strap a millimetre or two over the vest may go under it, but only by a fraction of a pixel.)
 //
-// Posing follows its own opt-in (crewDetail({ pose: true }), other players' planes only: our own crew is posed every
-// frame; crewPose, from updateDetail before the frame is drawn, with the camera of the frame
-// before): a vehicle off screen, or past where its people are hidden, isn't posed at all (the pose waits where it
-// was; margins all round, so it's posed again before it can be seen); one whose people are small on screen (under
-// POSE_FAR.px pixels a metre, a person under about 40 px tall; on Low under 40 px a metre, about 70 px tall) is posed
-// about 20 times a second instead of every frame, each time with all the time since the last, and without the arms' search for their
-// most comfortable angles (crew.js comfortArm keeps the last answer: the hands stay exactly on the controls).
-const POSE_FAR = { px: 25, low: 40, hz: 20 }, CREW_PX = { px: 1, low: 1.5 };
+// Posing follows its own opt-in (crewDetail({ pose: true }): every vehicle, ours too since #469; crewPose, from
+// updateDetail before the frame is drawn, with the camera of the frame before): a vehicle off screen, or past where its
+// people are hidden, isn't posed at all (the pose waits where it was; margins all round, so it's posed again before it
+// can be seen); one whose people are small on screen (under POSE_FAR.px pixels a metre, a person under about 40 px tall;
+// on Low under 40 px a metre, about 70 px tall) is posed POSE_FAR.hz times a second, each time with all the time since
+// the last, and without the arms' search for their most comfortable angles (crew.js comfortArm keeps the last answer:
+// the hands stay exactly on the controls); otherwise POSE_NEAR.hz times a second. Only our own cockpit views pose every
+// frame: the hands on the controls fill the view there.
+const POSE_FAR = { px: 25, low: 40, hz: 5 }, POSE_NEAR = { hz: 20 }, CREW_PX = { px: 1, low: 1.5 };
 const _frus = new THREE.Frustum(), _pm = new THREE.Matrix4(), _poseSph = new THREE.Sphere();
 class DetailLOD extends THREE.Object3D {
   constructor(items, radius) { super(); this.isLOD = true; this.autoUpdate = true; this.items = items; this.far = 40 + radius * 1.2; this.radius = radius; this.on = true; this._p = V(); this.figs = null; this.poseLod = false; this.cam = null; this.poseDt = 0; }
@@ -759,8 +760,10 @@ class DetailLOD extends THREE.Object3D {
     _frus.setFromProjectionMatrix(_pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     if (!_frus.intersectsSphere(_poseSph.set(at, this.radius * 1.3 + 4))) return null;
     const pxPerM = VIEW.h * (cam.zoom || 1) / (2 * Math.tan(cam.fov * Math.PI / 360)) / Math.max(d - this.radius, 0.1);
-    if (pxPerM < (VIEW.low ? POSE_FAR.low : POSE_FAR.px)) { if (this.poseDt < 1 / POSE_FAR.hz) return null; out.coarse = true; }
-    this.poseDt = 0; return out;
+    if (this.own && cam.userData.cockpit) { this.poseDt = 0; return out; }
+    const far = pxPerM < (VIEW.low ? POSE_FAR.low : POSE_FAR.px);
+    if (this.poseDt < 1 / (far ? POSE_FAR : POSE_NEAR).hz) return null;
+    out.coarse = far; this.poseDt = 0; return out;
   }
   // pose: also pose the crew less often far away, not at all unseen (other players' planes); own: the player's vehicle,
   // whose people are all full in its cockpit views
