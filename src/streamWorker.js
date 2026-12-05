@@ -10,7 +10,12 @@ import { groundMsg } from './workerGround.js';
 
 const H = { city: cityWorker(), road: roadWorker(), flora: floraWorker() };
 let busy = 0; // (this worker's handlers' time so far, ms: each reply carries it, wb, for flight_perf's worker_busy_ms, #463)
-self.onmessage = (e) => { const t0 = performance.now(); try { handle(e, t0); } finally { busy += performance.now() - t0; } };
+// the same by job kind (k.type: 'layout', 'city.build', 'city.far', 'road.tile', 'flora.cells', 'ground', ...): each reply
+// carries the running totals, wbk, for flight_perf's worker_ms_by (#475: which job the workers' time goes to)
+// and their counts, wbn
+const byKind = {}, byN = {};
+self.onmessage = (e) => { const t0 = performance.now(); try { handle(e, t0); } finally { const dt = performance.now() - t0; busy += dt; const k = kindOf(e.data); byKind[k] = (byKind[k] || 0) + dt; byN[k] = (byN[k] || 0) + 1; } };
+const kindOf = (m) => (m.k === 'ground' ? m.k : m.k + '.' + ((m.k === 'layout' ? m.level : m.type) || 'job'));
 function handle(e, t0) {
   const m = e.data, k = m.k;
   let r;
@@ -18,5 +23,5 @@ function handle(e, t0) {
   if (k === 'layout') { try { r = layoutJob(m); } catch (err) { r = [{ gen: m.gen, id: m.id, uid: m.uid, level: m.level, err: String(err?.stack || err) }, []]; } } // (a chunk that throws: that chunk stays today's, the worker goes on)
   else r = H[k](m);
   if (!r) return;
-  r[0].k = k; r[0].g = m.g; r[0].wb = busy + (performance.now() - t0); self.postMessage(r[0], r[1]);
+  r[0].k = k; r[0].g = m.g; r[0].wb = busy + (performance.now() - t0); r[0].wbk = byKind; r[0].wbn = byN; self.postMessage(r[0], r[1]);
 }

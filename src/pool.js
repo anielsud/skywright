@@ -25,6 +25,9 @@ export const POOL = poolSize((() => { try { return JSON.parse(localStorage.getIt
 // the stream pool's workers' busy time so far, ms (each reply carries its worker's running total, streamWorker.js); null
 // before the pool is made
 export const poolBusy = () => { if (!P) return null; let t = 0; for (const W of P.ws) t += W.busy || 0; return t; };
+// the same by job kind (streamWorker.js wbk: each worker's running totals, the reply in hand's own not yet in them)
+// and their counts (wbn): { ms: { kind: ms }, n: { kind: jobs } }
+export const poolBusyBy = () => { if (!P) return null; const ms = {}, n = {}; for (const W of P.ws) if (W.busyK) for (const k in W.busyK) { ms[k] = (ms[k] || 0) + W.busyK[k]; n[k] = (n[k] || 0) + (W.busyN?.[k] || 0); } return { ms, n }; };
 const HELD = 4; // (a held worker's load, to the layout: its chunks go to the others first)
 
 class Pool {
@@ -36,7 +39,7 @@ class Pool {
   }
   make(i) {
     const W = { i, w: new Worker(new URL('./streamWorker.js', import.meta.url), { type: 'module' }), lay: [], held: null };
-    W.w.onmessage = (e) => { const d = e.data; if (d.wb != null) W.busy = d.wb; if (d.k === 'layout') { this.layDone(W, d); this.layout?.(d, W); } else this.subs.get(d.g)?.(d, W); };
+    W.w.onmessage = (e) => { const d = e.data; if (d.wb != null) { W.busy = d.wb; W.busyK = d.wbk; W.busyN = d.wbn; } if (d.k === 'layout') { this.layDone(W, d); this.layout?.(d, W); } else this.subs.get(d.g)?.(d, W); };
     // (a throw the handlers didn't catch, or the script not loaded: every client told, each gives up what it had there)
     W.w.onerror = (e) => { e.preventDefault?.(); console.warn('[stream pool] worker ' + i + ':', e.message || e); this.layoutErr?.(W, e); for (const f of [...this.subs.values()]) f({ dead: true, why: String(e.message || e) }, W); };
     return W;
