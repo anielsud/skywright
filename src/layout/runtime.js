@@ -150,7 +150,7 @@ export class Layout {
     // (a reply: this layout's if its generation; a chunk that throws (err): that chunk stays today's, the worker goes on)
     this.onLay = P.layout = (d, wk) => { if (d.gen !== this.gen || !d.mine) return; /* (an earlier layout's, still in the worker: dropped; pool.js layDone took it off the worker's list) */ const t0 = performance.now(); this.busy--;
       if (d.err) { console.warn('[layout] a chunk failed to mesh:', d.id + ':' + d.level, d.err); this.pump(); return; }
-      const st = this.stats; if (st) { st.meshed++; st.workMs += d.ms; } if (this.eager()) this.arrive(d); else { d.tr = t0; this.done.push(d); } this.pump(); this.note(t0); }; /* (d.tr: its wait to be applied, arrive) */
+      const st = this.stats; if (st) { st.meshed++; st.workMs += d.ms; } if (d.st) for (const f in d.st) jobStat('layout.' + d.level, 'w_' + f, d.st[f]); /* (the worker's stages: layoutWork.js) */ if (this.eager()) this.arrive(d); else { d.tr = t0; this.done.push(d); } this.pump(); this.note(t0); }; /* (d.tr: its wait to be applied, arrive) */
     P.layoutErr = (wk) => { this.busy -= wk.lay.filter((e) => e.gen === this.gen).length; wk.lay.length = 0; this.pump(); }; // (the worker failed: its chunks lost, asked again by no one; as before, they stay today's)
   }
   // the natural ground at a chunk's grid points (rules.js groundNode: today's terrain base without the roads' carving)
@@ -172,8 +172,8 @@ export class Layout {
   meshesOf(c, e) {
     if (!e.pm || globalThis.SKY_BAKED_MESH === false) return;
     c.wait = true; this.loading++;
-    this.bakedOk().then((ok) => (ok ? fetch(this.dir + e.pm).then((r) => { if (!r.ok) throw new Error(e.pm + ' ' + r.status); return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }).then((pts) => { c.baked = { pts, mg: e.mg }; }) : null))
-      .catch((err) => console.warn('[layout] baked points', c.k, err?.message || err))
+    this.bakedOk().then((ok) => (ok ? fetch(this.dir + e.pm).then((r) => { if (!r.ok) throw new Error(e.pm + ' ' + r.status); return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }).then((pts) => { c.baked = { pts, mg: e.mg }; }) : (c.bakedFail = 'off')))
+      .catch((err) => { c.bakedFail = 'lost'; console.warn('[layout] baked points', c.k, err?.message || err); })
       .finally(() => { c.wait = false; if (!--this.loading || this.queue.size) this.pump(); });
   }
   // whether the index's meshes are today's: its mk the mesh code's (MESH_CODE, fetched: the game's files are served as they
@@ -209,13 +209,20 @@ export class Layout {
       if (best == null) break;
       if (bp >= 2e5 && (this.giving || (this.loading && this.eager()))) break; // (the first view's fine far off waits for every fetch: a worker isn't taken from what the loading screen waits for)
       const [c, level, tAsk] = this.queue.get(best); this.queue.delete(best); jobStat('layout.' + level, 'queue', performance.now() - tAsk); const { grid, G } = this.lattice(c.L), edgeH = this.edgeH(c), wl = this.w.waterLevel; // (the water drawn only where the World has some: show)
-      // (the bake's fine points if they are this one's: no edge heights of today's terrain (the outer edge's are worked out
-      // here), the same natural ground; used once: a chunk dropped and back is fetched again)
-      const B = c.baked, baked = level === 'fine' && B?.pts && !edgeH && gHash(G) === B.mg ? B.pts : null; if (baked) B.pts = null; if (this.stats) this.stats[baked ? 'baked' : 'meshedLive'] = (this.stats[baked ? 'baked' : 'meshedLive'] || 0) + 1;
+      // (the bake's fine points if they are this one's: the same natural ground; used once: a chunk dropped and back is
+      // fetched again. The layout's outer edge too: its edge heights of today's terrain (edgeH) only set the heights of
+      // points the bake gathered without them (mesh.js: the points are kept before the heights), the same mesh byte for
+      // byte (#475: every New York edge chunk checked; they were ~15% of the chunks, meshed in full at ~3x the cost))
+      const B = c.baked, baked = level === 'fine' && B?.pts && gHash(G) === B.mg ? B.pts : null; if (baked) B.pts = null; if (this.stats) this.stats[baked ? 'baked' : 'meshedLive'] = (this.stats[baked ? 'baked' : 'meshedLive'] || 0) + 1;
+      if (level === 'fine') jobStat('layout.fine', 'n_' + (baked ? 'baked' : this.liveWhy(c, B)), 0); // (flight_perf jobs: how many fine meshes from the bake's points, and why not)
       if (this.workers.length) { const P = this.pool, wk = this.workers.reduce((a, b) => (P.load(b) < P.load(a) ? b : a)); wk.lay.push({ gen: this.gen, k: c.k + ':' + level }); this.busy++; wk.w.postMessage({ k: 'layout', gen: this.gen, id: c.k, uid: c.uid, buf: c.buf.slice(0), grid, G, level, edgeH, wl, baked }, baked ? [G.buffer, baked] : [G.buffer]); } // (the least loaded: a worker held for a city or road job counts as busy, pool.js)
       else { const m = meshChunk(c.L, grid, G, level, edgeH, baked ? { pts: pointsFrom(unpackMesh(baked)) } : {}), d = this.mats ? drawBuffers(m, wl) : null; if (d) d.rails = level === 'fine' ? railBuffers(c.L, m) : null; this.got(c, level, m, d); } // (Node: no workers; the same functions)
     }
   }
+  // why a chunk's fine mesh is worked out in full (flight_perf jobs['layout.fine'].n_*): none baked for it (no_pm: an
+  // older bake, or a chunk the bake skipped), the mesh code or ground grid not the bake's (off: bakedOk), its points
+  // didn't come (lost: a failed fetch), already used (used: asked again), or its natural ground not the bake's (mg)
+  liveWhy(c, B) { const e = this.index.get(c.k); return !e?.pm ? 'no_pm' : globalThis.SKY_BAKED_MESH === false || this.mk == null ? 'off' : c.bakedFail ? c.bakedFail : !B ? 'lost' : !B.pts ? 'used' : 'mg'; }
   // until the first view is in (behind the loading screen) a mesh is drawn as it arrives; then a few a frame (update)
   eager() { const st = this.stats; return !st || (st.firstViewMs == null && performance.now() - st.t0 < 10000); }
   arrive(r) { const t = performance.now(), c = this.chunks.get(r.id); if (r.tr != null) jobStat('layout.' + r.level, 'hold', t - r.tr); if (c && c.uid === r.uid) { this.got(c, r.level, r.m, r.d); jobStat('layout.' + r.level, 'apply', performance.now() - t); } } // (not a dropped chunk's: unload. Its wait to be applied and the applying: pool.js JOBS)
