@@ -980,6 +980,9 @@ export class CityScenery extends CityBuilder {
     for (const t of this.tiles.values()) { if (t.meshes) for (const m of t.meshes) test(m); if (t.furn) for (const f of t.furn) test(f); }
     Object.assign(S, { cands: C.length, occluders: st.occluders, corners: st.corners, pixels: st.pixels, tested: st.tested, hidden: st.hidden, tris, ms: performance.now() - t0 });
   }
+  // flight_perf's lateness (#475): the low tiles with buildings nearer than D m to (x, z) (the plan's measure: update) not
+  // built yet
+  lateLow(x, z, D) { const T = this.city.hdr.tile; let n = 0; for (const t of this.tiles.values()) { if (!t.nLow || t.low) continue; const [cx, cz] = this.tileCentre(t.i, t.j); if (Math.hypot(cx - x, cz - z) - T * 0.7 < D) n++; } return n; }
   // everything near the camera built (the loading screen waits for this on the first frames)
   get ready() { return !this.queue.length || this.queue.every((t) => !!t.low); }
   info() {

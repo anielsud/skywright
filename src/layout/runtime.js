@@ -494,6 +494,14 @@ export class Layout {
   placeY(x, z) { return this.place && this.on ? this.heightAt(x, z) : NaN; }
   // the physics height at (x, z) (NaN outside the active chunks)
   heightAt(x, z, out, memo) { const c = this.at(x, z); return c ? physAt(c.L, c.m.fine, c.phys, x, z, out, memo || c.phys) : NaN; } /* (memo: an object of the caller's own holding the triangle it found last, physAt) */
+  // flight_perf's lateness (#475): of the baked chunks whose middles are within D m of (x, z), how many have nothing drawn
+  // yet (bare: today's ground shows there) and how many aren't drawn fine
+  lateNow(x, z, D) {
+    const S = this.size, r = Math.ceil(D / S), o = { bare: 0, coarse: 0 };
+    for (let i = Math.floor(x / S) - r; i <= Math.floor(x / S) + r; i++) for (let j = Math.floor(z / S) - r; j <= Math.floor(z / S) + r; j++) { const k = i + ',' + j; if (!this.index.has(k) || Math.hypot((i + 0.5) * S - x, (j + 0.5) * S - z) >= D) continue;
+      const sh = this.chunks.get(k)?.shown; if (!sh) o.bare++; else if (sh !== 'fine') o.coarse++; }
+    return o;
+  }
   // whether every chunk over the square x0..x1, z0..z1 that will be in (baked, in reach of the camera) is in: what's
   // built over it then stands on the layout's surface, not today's ground (realCity.js: a low tile waits for it)
   readyIn(x0, z0, x1, z1) {
