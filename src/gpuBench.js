@@ -54,9 +54,21 @@ export async function runGpuBench({ renderer, scene, camera, target = null, root
   // keep every current program alive while variants compile their own (so restoring is free)
   const progs = renderer.info.programs.slice(); for (const p of progs) p.usedTimes++;
   // mediump fragment shaders: rewrite the precision statement three puts first (positions in fragment shaders lose
-  // precision: some surfaces may show artefacts; the timing is the point)
-  const src0 = gl.shaderSource; let mediump = false;
-  gl.shaderSource = function (sh, src) { if (mediump && gl.getShaderParameter(sh, gl.SHADER_TYPE) === gl.FRAGMENT_SHADER) src = src.replace(/precision highp float;/g, 'precision mediump float;').replace(/precision highp int;/g, 'precision mediump int;'); return src0.call(this, sh, src); };
+  // precision: some surfaces may show artefacts; the timing is the point). A uniform the vertex shader also declares
+  // keeps highp: GLSL ES fails the link when the two stages' precisions differ, and a program that fails to link draws
+  // nothing (1.307's tablet run: the lean ground and buildings' fogBase, three's viewMatrix/cameraPosition -> 12 of ~51
+  // programs, "11 ms vs 48"). Programs that still fail are counted (link_fail) so a variant can't look fast by not drawing.
+  const src0 = gl.shaderSource; let mediump = false, vsUniforms = new Set();
+  const UNI = /(\buniform\s+)((?:float|u?int|[iu]?vec[234]|mat[234](?:x[234])?)\s+(\w+))/g;
+  gl.shaderSource = function (sh, src) {
+    if (mediump) {
+      if (gl.getShaderParameter(sh, gl.SHADER_TYPE) === gl.VERTEX_SHADER) vsUniforms = new Set([...src.matchAll(UNI)].map((m) => m[3])); // (three compiles the vertex shader first)
+      else src = src.replace(/precision highp float;/g, 'precision mediump float;').replace(/precision highp int;/g, 'precision mediump int;')
+        .replace(UNI, (m, u, rest, name) => vsUniforms.has(name) ? u + 'highp ' + rest : m);
+    }
+    return src0.call(this, sh, src);
+  };
+  const failed = () => renderer.info.programs.filter((p) => p.diagnostics && !p.diagnostics.runnable).length;
   const mats = new Set(); scene.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) mats.add(m); });
   const withDefine = (name, on) => { for (const m of mats) { m.defines ??= {}; if (on) m.defines[name] = ''; else delete m.defines[name]; m.needsUpdate = true; } };
 
@@ -96,8 +108,8 @@ export async function runGpuBench({ renderer, scene, camera, target = null, root
       // A/B/A: the normal frame timed right before and after each variant (the GPU's clocks drift over a run: #480's first
       // tablet run saw the 1/16 baseline double), the variant's own numbers next to their mean
       const a0 = both();
-      const c0 = now(); on(); renderer.setRenderTarget(target); draw(); sync(); const compile = now() - c0;
-      let v; try { v = { ...both(), compile_ms: Math.round(compile) }; } finally { off(); }
+      const fail0 = failed(), c0 = now(); on(); renderer.setRenderTarget(target); draw(); sync(); const compile = now() - c0;
+      let v; try { v = { ...both(), compile_ms: Math.round(compile), link_fail: failed() - fail0 }; } finally { off(); }
       renderer.setRenderTarget(target); draw(); sync(); const a1 = both();
       v.ref_full = (a0.full + a1.full) / 2; v.ref_px = (a0.px + a1.px) / 2; v.ref_small = (a0.small + a1.small) / 2; out.variants[name] = v;
     }
@@ -116,7 +128,7 @@ export async function runGpuBench({ renderer, scene, camera, target = null, root
 
 // the result as rows for the player (and the analytics event as flat properties)
 export function benchRows(b) {
-  const rows = [['Whole frame', b.frame], ['Empty frame', b.empty], ...Object.entries(b.owners).sort((x, y) => y[1].px - x[1].px), ...Object.entries(b.variants).flatMap(([k, v]) => [['Frame, ' + k.replace(/_/g, ' '), v], ['  (normal frame, before + after)', { full: v.ref_full, px: v.ref_px, small: v.ref_small }]])];
+  const rows = [['Whole frame', b.frame], ['Empty frame', b.empty], ...Object.entries(b.owners).sort((x, y) => y[1].px - x[1].px), ...Object.entries(b.variants).flatMap(([k, v]) => [['Frame, ' + k.replace(/_/g, ' ') + (v.link_fail ? ` (${v.link_fail} shaders failed: not drawn)` : ''), v], ['  (normal frame, before + after)', { full: v.ref_full, px: v.ref_px, small: v.ref_small }]])];
   return rows.map(([n, r]) => ({ name: n, full: r.full, px: r.px, small: r.small, cpu: r.cpu, calls: r.calls }));
 }
 export function benchEvent(b) {
@@ -124,7 +136,7 @@ export function benchEvent(b) {
   const put = (p, r) => { e[p + '_ms'] = r.full; e[p + '_px_ms'] = r.px; e[p + '_small_ms'] = r.small; e[p + '_cpu_ms'] = r.cpu; };
   put('frame', b.frame); put('empty', b.empty);
   for (const [k, r] of Object.entries(b.owners)) put('o_' + k, r);
-  for (const [k, r] of Object.entries(b.variants)) { put('v_' + k, r); e['v_' + k + '_compile_ms'] = r.compile_ms; e['v_' + k + '_ref_ms'] = r.ref_full; e['v_' + k + '_ref_px_ms'] = r.ref_px; }
+  for (const [k, r] of Object.entries(b.variants)) { put('v_' + k, r); e['v_' + k + '_compile_ms'] = r.compile_ms; e['v_' + k + '_link_fail'] = r.link_fail; e['v_' + k + '_ref_ms'] = r.ref_full; e['v_' + k + '_ref_px_ms'] = r.ref_px; }
   e.json = JSON.stringify(b);
   return e;
 }
