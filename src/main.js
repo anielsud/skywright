@@ -60,7 +60,7 @@ const LS = {
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 // Must be read before anything below writes to storage (the settings migration does, for every new player).
 const returningPlayer = LS.get('settings', null) !== null || LS.get('current', null) !== null;
-const settings = Object.assign({ callouts: true, quality: 'auto', units: 'imperial', invert: false, controlMode: 'stick', mix: null, touch: 'auto', showFps: false, analytics: true }, LS.get('settings', {}));
+const settings = Object.assign({ callouts: true, quality: 'auto', units: 'imperial', invert: false, controlMode: 'stick', mix: null, touch: 'auto', showFps: false, analytics: true, smoothEdges: true }, LS.get('settings', {}));
 const analytics = new Analytics({ version: VERSION, commit: COMMIT, enabled: settings.analytics !== false });
 const bbox = new Blackbox(); // the last two minutes of a flight, for 🐞 reports (blackbox.js)
 addEventListener('error', (e) => bbox.log('js_error', `${e.message} @${String(e.filename || '').split('/').pop()}:${e.lineno}`));
@@ -78,10 +78,10 @@ const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 
 // ---------- renderer ----------
 const canvas = document.getElementById('c');
-// ?aa=0: no 4x MSAA on the canvas (what Low draws into; the composer's MSAA is already off), kept on this device, the
-// installed app too, until ?aa=1. A tablet A/B of its cost low over a city (#463); flight_ready/flight_perf carry msaa
-const AA_OFF = (() => { try { const m = /[?&]aa=([01])\b/.exec(location.search); if (m) { if (m[1] === '0') localStorage.setItem('skywright.aaOff', '1'); else localStorage.removeItem('skywright.aaOff'); } return localStorage.getItem('skywright.aaOff') === '1'; } catch { return false; } })();
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: !AA_OFF, powerPreference: 'high-performance' });
+// Settings > Smooth edges: the canvas's 4x MSAA (what Low draws into; the composer's MSAA is already off). Fixed when the
+// context is made, so a change applies after a restart. flight_ready/flight_perf carry msaa (#463: its cost on the tablet)
+try { localStorage.removeItem('skywright.aaOff'); } catch { /* (1.294's ?aa=0 flag, gone) */ }
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: settings.smoothEdges !== false, powerPreference: 'high-performance' });
 const MSAA = (() => { try { return !!renderer.getContext().getContextAttributes()?.antialias; } catch { return null; } })(); // (what the browser granted)
 installStaticMatrices(); // (#388: an unmoved object's matrices aren't recomputed every frame)
 renderer.info.autoReset = false; // (frame() resets it once a frame: the draw counts cover every pass, flight_perf)
@@ -540,7 +540,7 @@ function buildInfo() {
 // The deployed src/version.js is the source of truth: poll it (a ~200-byte no-store fetch) and when its COMMIT differs
 // from the one we're running, wipe the offline cache and reload. Relying on the browser's service-worker update alone
 // was unreliable: it only checks on load / every 10 min / on refocus, and its all-or-nothing precache can fail on flaky wifi.
-let updatePending = false, lastInput = 0;
+let updatePending = false, lastInput = 0, aaRestart = false; // (aaRestart: Smooth edges changed in flight: reload when it ends)
 for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel']) addEventListener(ev, () => { lastInput = performance.now(); }, { capture: true, passive: true });
 async function liveCommit() {
   const txt = await (await fetch(`src/version.js?t=${Date.now()}`, { cache: 'no-store' })).text();
@@ -625,6 +625,7 @@ function settingsModal(onClose = null) {
     <label class="lbl">Graphics</label><div class="chips">${['auto', 'low', 'medium', 'high', 'ultra'].map((q) => `<button data-q="${q}" class="${settings.quality === q ? 'on' : ''}">${q === 'auto' ? 'Auto (recommended)' : q[0].toUpperCase() + q.slice(1)}</button>`).join('')}</div>
     <p class="version" style="margin:6px 0 4px;text-align:left">Auto picks ${autoTier[0].toUpperCase() + autoTier.slice(1)} on this device. Ultra adds far-reaching shadows, ambient occlusion, sun shafts and sharper edges: for desktop graphics cards. A new tier applies fully from the next flight.</p>
     <label class="check"><input type="checkbox" id="fps" ${settings.showFps ? 'checked' : ''}> Show frame rate</label>
+    <label class="check"><input type="checkbox" id="aa" ${settings.smoothEdges !== false ? 'checked' : ''}> Smooth edges (turning it off can make a tablet faster; the game restarts to change it)</label>
     <label class="lbl">Units</label><div class="chips"><button data-u="imperial" class="${settings.units === 'imperial' ? 'on' : ''}">Knots &amp; feet</button><button data-u="metric" class="${settings.units === 'metric' ? 'on' : ''}">km/h &amp; metres</button></div>
     <label class="lbl">Touch steering</label><div class="chips"><button data-cm="stick" class="${settings.controlMode === 'stick' ? 'on' : ''}">On-screen stick</button><button data-cm="tilt" class="${settings.controlMode === 'tilt' ? 'on' : ''}">Tilt the tablet</button></div>
     <label class="lbl">On-screen controls</label><div class="chips">${['auto', 'on', 'off'].map((t) => `<button data-t="${t}" class="${settings.touch === t ? 'on' : ''}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>
@@ -645,6 +646,9 @@ function settingsModal(onClose = null) {
   el.querySelector('#upd').addEventListener('click', () => updateNow(el.querySelector('#upd-status')));
   el.querySelector('#wn').addEventListener('click', () => whatsNewModal(CHANGELOG, 'What’s new'));
   el.querySelector('#fps').addEventListener('change', (e) => { settings.showFps = e.target.checked; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'showFps', value: settings.showFps }); });
+  el.querySelector('#aa').addEventListener('change', (e) => { settings.smoothEdges = e.target.checked; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'smoothEdges', value: settings.smoothEdges });
+    aaRestart = settings.smoothEdges !== MSAA; if (!aaRestart) return;
+    if (state === 'hangar') { ui.hint('Restarting to change smooth edges…'); setTimeout(() => location.reload(), 800); } else ui.hint('Smooth edges changes when this flight ends'); });
   el.querySelector('#stats').addEventListener('change', (e) => { settings.analytics = e.target.checked; LS.set('settings', settings); analytics.setEnabled(settings.analytics); });
   pick('u', 'units', renderInspector); pick('cm', 'controlMode', () => controls.setMode(settings.controlMode)); pick('t', 'touch');
   el.querySelector('#inv').addEventListener('change', (e) => { settings.invert = e.target.checked; controls.invert = settings.invert; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'invert', value: settings.invert }); });
@@ -1029,6 +1033,7 @@ function endFlight(restarting = false) {
   trackFlightEnd(F, restarting ? 'restart' : 'hangar');
   net.detach(); if (!restarting) net.leave();
   if (updatePending) { if (isoOnly) location.reload(); else reloadFresh(); return; } // (isoOnly: for cross-origin isolation, the caches kept: isoCheck)
+  if (aaRestart) { location.reload(); return; } // (Settings > Smooth edges: the canvas's MSAA is fixed with the context)
   gvis.grey = gvis.red = 0; gvis.draw(false);
   fresh.length = 0;
   const f = F; F = null; CABIN.uCabinSunBake.value = 0; CABIN.uCabinNight.value = 0; // (the hangar's lamps cast their own shadows; the decks' night lamps off)
