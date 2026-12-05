@@ -10,7 +10,8 @@ import { cabinBakesReady } from './cabinLight.js';
 import { Aircraft, REALISM } from './aircraft.js';
 import { World, LOCATIONS, WEATHER, baseTier } from './world.js';
 import { Traffic, parkedStatic, parkedStaticGen, sliced } from './traffic.js';
-import { streamPool } from './pool.js';
+import { streamPool, POOL, AUTO_POOL, poolSize } from './pool.js';
+import { Diag } from './diag.js';
 import * as shaderTiming from './shaderTiming.js';
 import { FB, frameBegin, frameEnd, grant, spent } from './frameBudget.js';
 import { prewarmMarina } from './marina.js';
@@ -60,7 +61,7 @@ const LS = {
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 // Must be read before anything below writes to storage (the settings migration does, for every new player).
 const returningPlayer = LS.get('settings', null) !== null || LS.get('current', null) !== null;
-const settings = Object.assign({ callouts: true, quality: 'auto', units: 'imperial', invert: false, controlMode: 'stick', mix: null, touch: 'auto', showFps: false, analytics: true, smoothEdges: true }, LS.get('settings', {}));
+const settings = Object.assign({ callouts: true, quality: 'auto', units: 'imperial', invert: false, controlMode: 'stick', mix: null, touch: 'auto', showFps: false, analytics: true, smoothEdges: true, threads: 'auto' }, LS.get('settings', {}));
 const analytics = new Analytics({ version: VERSION, commit: COMMIT, enabled: settings.analytics !== false });
 const bbox = new Blackbox(); // the last two minutes of a flight, for 🐞 reports (blackbox.js)
 addEventListener('error', (e) => bbox.log('js_error', `${e.message} @${String(e.filename || '').split('/').pop()}:${e.lineno}`));
@@ -83,6 +84,9 @@ const canvas = document.getElementById('c');
 try { localStorage.removeItem('skywright.aaOff'); } catch { /* (1.294's ?aa=0 flag, gone) */ }
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: settings.smoothEdges !== false, powerPreference: 'high-performance' });
 const MSAA = (() => { try { return !!renderer.getContext().getContextAttributes()?.antialias; } catch { return null; } })(); // (what the browser granted)
+const diag = new Diag(renderer.getContext()); // (flight_perf's GPU time, long animation frames, CPU probe, worker busy time: diag.js, #463)
+let battery = null; try { navigator.getBattery?.().then((b) => { battery = b; }).catch(() => {}); } catch { /* (no Battery API) */ }
+const batteryInfo = () => (battery ? { battery_pct: Math.round(battery.level * 100), charging: battery.charging } : {});
 installStaticMatrices(); // (#388: an unmoved object's matrices aren't recomputed every frame)
 renderer.info.autoReset = false; // (frame() resets it once a frame: the draw counts cover every pass, flight_perf)
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
@@ -540,7 +544,14 @@ function buildInfo() {
 // The deployed src/version.js is the source of truth: poll it (a ~200-byte no-store fetch) and when its COMMIT differs
 // from the one we're running, wipe the offline cache and reload. Relying on the browser's service-worker update alone
 // was unreliable: it only checks on load / every 10 min / on refocus, and its all-or-nothing precache can fail on flaky wifi.
-let updatePending = false, lastInput = 0, aaRestart = false; // (aaRestart: Smooth edges changed in flight: reload when it ends)
+let updatePending = false, lastInput = 0, settingsRestart = false; // (settingsRestart: Smooth edges or Background threads changed in flight: reload when it ends)
+// Smooth edges (the canvas's MSAA) and Background threads (the stream pool) are fixed for the session: a change reloads,
+// at once in the hangar, when the flight ends from the pause menu
+const restartWanted = () => (settings.smoothEdges !== false) !== (MSAA ?? settings.smoothEdges !== false) || poolSize(settings.threads) !== POOL;
+function restartForSettings(what) {
+  settingsRestart = restartWanted(); if (!settingsRestart) return;
+  if (state === 'hangar') { ui.hint(`Restarting to change ${what}…`); setTimeout(() => location.reload(), 800); } else ui.hint(`${what[0].toUpperCase() + what.slice(1)} changes when this flight ends`);
+}
 for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel']) addEventListener(ev, () => { lastInput = performance.now(); }, { capture: true, passive: true });
 async function liveCommit() {
   const txt = await (await fetch(`src/version.js?t=${Date.now()}`, { cache: 'no-store' })).text();
@@ -626,6 +637,8 @@ function settingsModal(onClose = null) {
     <p class="version" style="margin:6px 0 4px;text-align:left">Auto picks ${autoTier[0].toUpperCase() + autoTier.slice(1)} on this device. Ultra adds far-reaching shadows, ambient occlusion, sun shafts and sharper edges: for desktop graphics cards. A new tier applies fully from the next flight.</p>
     <label class="check"><input type="checkbox" id="fps" ${settings.showFps ? 'checked' : ''}> Show frame rate</label>
     <label class="check"><input type="checkbox" id="aa" ${settings.smoothEdges !== false ? 'checked' : ''}> Smooth edges (turning it off can make a tablet faster; the game restarts to change it)</label>
+    <label class="lbl">Background threads</label><div class="chips">${['auto', '1', '2', '4'].map((t) => `<button data-th="${t}" class="${String(settings.threads) === t ? 'on' : ''}">${t === 'auto' ? `Auto (${AUTO_POOL})` : t}</button>`).join('')}</div>
+    <p class="version" style="margin:6px 0 4px;text-align:left">Helpers that build the world around you while you fly. Fewer can make a tablet smoother; places fill in a little slower. The game restarts to change it.</p>
     <label class="lbl">Units</label><div class="chips"><button data-u="imperial" class="${settings.units === 'imperial' ? 'on' : ''}">Knots &amp; feet</button><button data-u="metric" class="${settings.units === 'metric' ? 'on' : ''}">km/h &amp; metres</button></div>
     <label class="lbl">Touch steering</label><div class="chips"><button data-cm="stick" class="${settings.controlMode === 'stick' ? 'on' : ''}">On-screen stick</button><button data-cm="tilt" class="${settings.controlMode === 'tilt' ? 'on' : ''}">Tilt the tablet</button></div>
     <label class="lbl">On-screen controls</label><div class="chips">${['auto', 'on', 'off'].map((t) => `<button data-t="${t}" class="${settings.touch === t ? 'on' : ''}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>
@@ -647,8 +660,8 @@ function settingsModal(onClose = null) {
   el.querySelector('#wn').addEventListener('click', () => whatsNewModal(CHANGELOG, 'What’s new'));
   el.querySelector('#fps').addEventListener('change', (e) => { settings.showFps = e.target.checked; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'showFps', value: settings.showFps }); });
   el.querySelector('#aa').addEventListener('change', (e) => { settings.smoothEdges = e.target.checked; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'smoothEdges', value: settings.smoothEdges });
-    aaRestart = settings.smoothEdges !== MSAA; if (!aaRestart) return;
-    if (state === 'hangar') { ui.hint('Restarting to change smooth edges…'); setTimeout(() => location.reload(), 800); } else ui.hint('Smooth edges changes when this flight ends'); });
+    restartForSettings('smooth edges'); });
+  pick('th', 'threads', () => restartForSettings('background threads'));
   el.querySelector('#stats').addEventListener('change', (e) => { settings.analytics = e.target.checked; LS.set('settings', settings); analytics.setEnabled(settings.analytics); });
   pick('u', 'units', renderInspector); pick('cm', 'controlMode', () => controls.setMode(settings.controlMode)); pick('t', 'touch');
   el.querySelector('#inv').addEventListener('change', (e) => { settings.invert = e.target.checked; controls.invert = settings.invert; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'invert', value: settings.invert }); });
@@ -929,7 +942,7 @@ function flightReady(f, frames, loaded) {
       compile_via: r.via.compile || null, effects_via: r.via.effects || null, ready_via: loaded ? 'loaded' : 'giveup',
       programs_new: renderer.info.programs.length - r.p0, programs_total: renderer.info.programs.length, frames_hidden: frames,
       quality: settings.quality, quality_tier: qualityTier(), perf_level: perf.level, res_scale: +perf.scale.toFixed(2),
-      touch: isTouch, dpr: +devicePixelRatio.toFixed(2), msaa: MSAA, canvas_w: c.width, canvas_h: c.height, parallel_compile: PARALLEL(), gpu: (gpuFam ??= gpuFamily(renderer.getContext())),
+      touch: isTouch, dpr: +devicePixelRatio.toFixed(2), msaa: MSAA, threads: POOL, threads_setting: String(settings.threads), cpu_cores: navigator.hardwareConcurrency || null, gpu_timer: !!diag.ext, loaf_api: diag.loaf, ...batteryInfo(), canvas_w: c.width, canvas_h: c.height, parallel_compile: PARALLEL(), gpu: (gpuFam ??= gpuFamily(renderer.getContext())),
       ...shaderTiming.take(),
     };
     analytics.capture('flight_ready', lastStart);
@@ -940,24 +953,25 @@ function flightReady(f, frames, loaded) {
 // triangles (#388: where a device's frame goes). 'start': the first 10 s; 'steady': 10 s once STEADY_AT s in, past
 // the start's one-off building (streaming as you fly stays in)
 const STEADY_AT = 60;
-const newPerfRec = (rec, window) => ({ ms: [], js: [], rd: [], st: [], share: [], calls: [], tris: [], alt: [], agl: [], spd: [], ck: 0, sum: 0, gaps: 0, rec, window });
+const newPerfRec = (rec, window) => { diag.start(); return { ms: [], js: [], gap: [], rd: [], st: [], share: [], calls: [], tris: [], alt: [], agl: [], spd: [], ck: 0, sum: 0, gaps: 0, rec, window }; };
 const fstat = { js: 0, rd: 0, st: 0, share: 0, calls: 0, tris: 0 }; // (the last drawn frame's: frame() fills it)
 function perfFrame(f, ms) {
   const P = f.perfRec; if (f.paused || document.hidden) return; // (paused or in the background: not the device's frame rate)
   if (ms > 1000) { P.gaps++; return; } // (back from a tab switch)
   const ac = f.ac; if (ac) { P.alt.push(ac.x.y); P.agl.push(ac.x.y - f.world.heightAt(ac.x.x, ac.x.z)); P.spd.push(ac.v.length()); P.x = ac.x.x; P.z = ac.x.z; } if (rig.mode === 'cockpit') P.ck++; // (where the window was flown: #463)
+  diag.probe(); P.gap.push(Math.max(0, ms - fstat.js)); // (gap: this frame's interval less the JS of the frame it follows: the wait for anything else, paired frame by frame)
   P.ms.push(ms); P.sum += ms; P.js.push(fstat.js); P.rd.push(fstat.rd); P.st.push(fstat.st); P.share.push(fstat.share); P.calls.push(fstat.calls); P.tris.push(fstat.tris);
   if (P.sum >= PERF_WINDOW_MS) flightPerf(f, true);
 }
 function flightPerf(f, complete) {
-  const P = f.perfRec; if (!P) return; f.perfRec = null;
+  const P = f.perfRec; if (!P) return; f.perfRec = null; const D = diag.finish();
   if (P.window === 'start') f.steadyAt = f.t + STEADY_AT; // (then the steady window, once: stepFlight)
   if (!P.ms.length) return;
   try {
     const med = (a) => { const b = [...a].sort((x, y) => x - y); return b[b.length >> 1]; }, r1 = (v) => Math.round(v * 10) / 10;
     const R = P.rec, stats = { ...frameStats(P.ms), gaps: P.gaps, complete, perf_level: perf.level, res_scale: +perf.scale.toFixed(2), window: P.window,
       js_p50: r1(med(P.js)), render_p50: r1(med(P.rd)), stream_p50: r1(med(P.st)), stream_max: r1(Math.max(0, ...P.st)), share_p50: r1(med(P.share)), calls_p50: med(P.calls), tris_k_p50: Math.round(med(P.tris) / 1000), canvas_w: renderer.domElement.width, canvas_h: renderer.domElement.height, msaa: MSAA,
-      alt_m: P.alt.length ? Math.round(med(P.alt)) : null, agl_m: P.agl.length ? Math.round(med(P.agl)) : null, speed_kmh: P.spd.length ? Math.round(med(P.spd) * 3.6) : null, x: P.x != null ? Math.round(P.x) : null, z: P.z != null ? Math.round(P.z) : null, cockpit_share: r1(P.ck / P.ms.length) }; // (medians over the window; x/z where it ended)
+      alt_m: P.alt.length ? Math.round(med(P.alt)) : null, agl_m: P.agl.length ? Math.round(med(P.agl)) : null, speed_kmh: P.spd.length ? Math.round(med(P.spd) * 3.6) : null, x: P.x != null ? Math.round(P.x) : null, z: P.z != null ? Math.round(P.z) : null, cockpit_share: r1(P.ck / P.ms.length), gap_p50: P.gap.length ? r1(med(P.gap)) : null, ...D, ...batteryInfo() }; // (medians over the window; x/z where it ended)
     if (P.window === 'start') R.perf = stats;
     analytics.capture('flight_perf', { location: R.location, kind: R.kind, world: R.world, quality_tier: R.quality_tier, gpu: R.gpu, ...stats });
   } catch (err) { console.warn('flight_perf', err); }
@@ -1033,7 +1047,7 @@ function endFlight(restarting = false) {
   trackFlightEnd(F, restarting ? 'restart' : 'hangar');
   net.detach(); if (!restarting) net.leave();
   if (updatePending) { if (isoOnly) location.reload(); else reloadFresh(); return; } // (isoOnly: for cross-origin isolation, the caches kept: isoCheck)
-  if (aaRestart) { location.reload(); return; } // (Settings > Smooth edges: the canvas's MSAA is fixed with the context)
+  if (settingsRestart && restartWanted()) { location.reload(); return; } // (Settings > Smooth edges / Background threads: fixed for the session)
   gvis.grey = gvis.red = 0; gvis.draw(false);
   fresh.length = 0;
   const f = F; F = null; CABIN.uCabinSunBake.value = 0; CABIN.uCabinNight.value = 0; // (the hangar's lamps cast their own shadows; the decks' night lamps off)
@@ -1665,7 +1679,7 @@ function frameBody(dt) {
       flushNew();
       F.world.towns?.city?.occlude(flightCam, renderer); // (with the frame's final camera: realCity.js occlude)
       const progs = renderer.info.programs, n0 = progs.length;
-      const rd0 = performance.now(); post.render(F.scene, flightCam, dt); fstat.rd = performance.now() - rd0;
+      diag.poll(); const rd0 = performance.now(); diag.gpuBegin(); post.render(F.scene, flightCam, dt); diag.gpuEnd(); fstat.rd = performance.now() - rd0;
       if (warm?.n === 1) mark(warm.rec, 'frame');
       if (F.wantShot) { F.wantShot = false; report(grabShot()); } // (🐞: a WebGL canvas can only be read straight after it's drawn)
       // A program first made DURING the draw is a stall: the frame waits for it to compile (#273). Ones readyFirst made

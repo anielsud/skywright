@@ -14,7 +14,14 @@
 import { InlineWorker } from './inlineWorker.js';
 import { isShared } from './ground.js';
 
-export const POOL = Math.max(1, Math.min(4, ((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4) - 2));
+export const AUTO_POOL = Math.max(1, Math.min(4, ((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4) - 2));
+// Settings > Background threads (#463): 'auto' (AUTO_POOL) or 1-4, read once at load (the pool is the session's: a change
+// applies after a restart, main.js)
+export const poolSize = (t) => ([1, 2, 3, 4].includes(+t) ? +t : AUTO_POOL);
+export const POOL = poolSize((() => { try { return JSON.parse(localStorage.getItem('skywright.settings') || '{}').threads; } catch { return undefined; } })());
+// the stream pool's workers' busy time so far, ms (each reply carries its worker's running total, streamWorker.js); null
+// before the pool is made
+export const poolBusy = () => { if (!P) return null; let t = 0; for (const W of P.ws) t += W.busy || 0; return t; };
 const HELD = 4; // (a held worker's load, to the layout: its chunks go to the others first)
 
 class Pool {
@@ -26,7 +33,7 @@ class Pool {
   }
   make(i) {
     const W = { i, w: new Worker(new URL('./streamWorker.js', import.meta.url), { type: 'module' }), lay: [], held: null };
-    W.w.onmessage = (e) => { const d = e.data; if (d.k === 'layout') { this.layDone(W, d); this.layout?.(d, W); } else this.subs.get(d.g)?.(d, W); };
+    W.w.onmessage = (e) => { const d = e.data; if (d.wb != null) W.busy = d.wb; if (d.k === 'layout') { this.layDone(W, d); this.layout?.(d, W); } else this.subs.get(d.g)?.(d, W); };
     // (a throw the handlers didn't catch, or the script not loaded: every client told, each gives up what it had there)
     W.w.onerror = (e) => { e.preventDefault?.(); console.warn('[stream pool] worker ' + i + ':', e.message || e); this.layoutErr?.(W, e); for (const f of [...this.subs.values()]) f({ dead: true, why: String(e.message || e) }, W); };
     return W;
