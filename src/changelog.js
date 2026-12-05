@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.302.0', items: [
+    "New in Settings: Resolution. Try Full for the sharpest picture, or keep Auto to let the game choose.",
+  ] },
   { v: '1.301.0', items: [
     "Everything runs a bit lighter: the game now skips work for things that haven't changed.",
   ] },
