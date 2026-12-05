@@ -61,10 +61,11 @@ def main():
     sh('node --check src/changelog.js && node --check src/version.js')
     sh(f"git commit -qam 'Release {ver}\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'")
     sh(f'git push -q -f origin HEAD:{branch}')
+    head = sh('git rev-parse HEAD')
     # the PR: wait until GitHub has worked out it is mergeable, then squash-merge
     for _ in range(40):
-        st = sh(f'gh pr view {branch} --json mergeable,state -q ".mergeable+\\" \\"+.state"', check=False)
-        if st.startswith('MERGEABLE'):
+        st = sh(f'gh pr view {branch} --json mergeable,state,headRefOid -q ".mergeable+\\" \\"+.state+\\" \\"+.headRefOid"', check=False)
+        if st.startswith('MERGEABLE') and st.endswith(head):  # (GitHub's answer for the commit just pushed: right after a push it still reports the old head's)
             break
         if st.startswith('CONFLICTING'):
             undo_release(branch, '✗ the PR conflicts with main')
