@@ -1,3 +1,4 @@
+import { predownload } from './predownload.js';
 import { crewLodAll } from './crewLod.js';
 import * as THREE from 'three';
 import { installStaticMatrices } from './staticMatrix.js';
@@ -1952,10 +1953,25 @@ async function bootStep(name, msg, to, guessMs) {
   b.el.style.transform = `scaleX(${to})`;
   await new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0))); // paint first
 }
+// Everything under assets/ and tex/ downloaded before the hangar opens (src/predownload.js: the owner's call, so no flight
+// fetches mid-air): the bar from where the code's download left it (0.3) to 0.8 by the bytes in, with the MB on the line
+// under it. A local server has no manifest: nothing downloaded up front.
+async function downloadStep() {
+  const b = bootBar, size = (v, T) => (T < 1e6 ? `${Math.max(1, Math.round(v / 1e3))} kB` : `${(v / 1e6).toFixed(T < 1e7 ? 1 : 0)} MB`); let shown = false, last = 0; // (kB for a small update)
+  const r = await predownload((done, total, n, N) => {
+    if (!total || !b.el) return; const now = performance.now(); if (shown && now - last < 100 && done < total) return; last = now; // (10 updates a second)
+    if (!shown) { shown = true; b.el.dataset.boot = '1'; b.el.style.transition = 'transform 120ms linear'; }
+    b.el.style.transform = `scaleX(${0.3 + 0.5 * Math.min(1, done / total)})`;
+    if (b.msg) b.msg.textContent = `Downloading the world… ${size(done, total).replace(/ (kB|MB)$/, '')} of ${size(total, total)}`;
+  });
+  if (r.failed && b.msg) { b.msg.textContent = `${r.failed} file${r.failed > 1 ? 's' : ''} didn't download: they'll load when needed`; await new Promise((res) => setTimeout(res, 1500)); }
+  return r;
+}
 async function boot() {
   onResize();
   if (VIEWER) return bootViewer();
   const saved = LS.get('current', null);
+  const dl = await downloadStep().catch((e) => { console.warn('predownload', e); return null; });
   await bootStep('vehicle', 'Building your vehicle…', 0.85, 3000);
   await cabinBakesReady; // (this device's saved cabin lighting, so a vehicle built before isn't baked again)
   hangar.setQuality(qualityTier());
@@ -1974,6 +1990,7 @@ async function boot() {
   setTimeout(prewarmWorld, 2500);
   maybeShowWhatsNew();
   analytics.open({ isolated: !!globalThis.crossOriginIsolated, quality: settings.quality, units: settings.units, control_mode: settings.controlMode, saved_planes: LS.get('designs', []).length, gpu: gpuName() });
+  if (dl && !dl.none && dl.total) analytics.capture('app_download', { files: dl.files, mb: +(dl.bytes / 1e6).toFixed(1), total_mb: +(dl.total / 1e6).toFixed(1), seconds: +(dl.ms / 1000).toFixed(1), failed: dl.failed, mbps: dl.ms ? +((dl.bytes * 8) / 1e3 / dl.ms).toFixed(1) : null }); // (what the launch downloaded: src/predownload.js)
   document.addEventListener('pointerdown', () => { audio.init(); if (state === 'hangar') audio.music(true); }, { once: true });
   if ('serviceWorker' in navigator && location.protocol !== 'file:' && !location.hostname.match(/^(localhost|127\.)/)) {
     // The service worker is for offline play; updates are driven by autoCheckUpdate (see above).

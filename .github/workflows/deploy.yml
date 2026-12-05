@@ -66,6 +66,9 @@ jobs:
         run: |
           python -m pip install websockets
           python tools/bake/boot.py
+      # the download manifest (src/predownload.js): every file under assets/ and tex/ as served, made after the start-up data above
+      - name: Download manifest
+        run: python tools/manifest.py
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
