@@ -40,7 +40,7 @@ export class TerrainTiles {
         const d = Math.hypot(i + 0.5 - ci, j + 0.5 - cj); if (d > RADIUS) continue;
         want.set(this.key(i, j), { i, j, d, lod: this.lodFor(d) });
       }
-      for (const [k, t] of this.tiles) if (!want.has(k)) { this.drop(t); this.tiles.delete(k); this.tileNote(t, false); this.treesDirty = true; this.far.maskDirty = true; }
+      for (const [k, t] of this.tiles) if (!want.has(k)) { this.drop(t); this.tiles.delete(k); this.depthNote(t.i, t.j); this.tileNote(t, false); this.treesDirty = true; this.far.maskDirty = true; }
       this.queue = [...want.values()].filter((t) => { const have = this.tiles.get(this.key(t.i, t.j)); return !have || have.lod !== t.lod || have.stale; }).sort((a, b) => a.d - b.d);
     }
     // work is time-sliced (a few ms per frame) so streaming never causes a hitch, even on a tablet (stepClock.js:
@@ -55,7 +55,7 @@ export class TerrainTiles {
       const r = this.job.it.next();
       if (r.done) {
         if (this.job.t) {
-          const t = this.job.t, k = this.key(t.i, t.j), old = this.tiles.get(k); if (old) this.drop(old); this.tiles.set(k, r.value); this.tileNote(r.value, true); this.treesDirty = true; this.far.maskDirty = true; this.w.layout?.touch();
+          const t = this.job.t, k = this.key(t.i, t.j), old = this.tiles.get(k); if (old) this.drop(old); this.tiles.set(k, r.value); this.depthNote(t.i, t.j); this.tileNote(r.value, true); this.treesDirty = true; this.far.maskDirty = true; this.w.layout?.touch();
           if (this.job.stale) { r.value.stale = true; this.queue.push({ ...t, inv: true }); }
         }
         this.job = null;
@@ -140,17 +140,22 @@ export class TerrainTiles {
   layoutTrees() { this.w.flora?.tilesChanged?.(this.tiles); }
   treeHit() { return null; } // Flora.hit covers the outer tiles too
   // Sea-floor heights around the camera for the water shader (shallows and surf beyond the core map)
+  depthNote(i, j) { const T = this.size; (this.depthDirty ||= []).push([i * T - 1, j * T - 1, (i + 1) * T + 1, (j + 1) * T + 1]); } // (a tile's square, a metre round it)
   *updateWaterDepth(cam) {
     const W = this.w, U = W.waterMat?.userData.U; if (!U) return;
-    const R = 512, span = this.size * 8.6, // ~92 m texels: about the core's own water-depth spacing, so shorelines match across the edge
-      ox = Math.round(cam.x / 2000) * 2000 - span / 2, oz = Math.round(cam.z / 2000) * 2000 - span / 2;
+    const R = 512, span = this.size * 8.6, tx = span / R, // ~92 m texels: about the core's own water-depth spacing, so shorelines match across the edge
+      // (the origin on whole texels, ~2 km steps. Made again whenever a tile is built or dropped: the texels still in the
+      // map and outside the tiles that changed since are kept, only the rest sampled: a tile's ~3.6k, not all 262k, #469)
+      st = Math.round(2000 / tx) * tx, ox = Math.round(cam.x / st) * st - span / 2, oz = Math.round(cam.z / st) * st - span / 2;
     if (!this.depthData) { this.depthData = new Uint16Array(R * R); this.depthTex = new THREE.DataTexture(this.depthData, R, R, THREE.RedFormat, THREE.HalfFloatType); this.depthTex.magFilter = this.depthTex.minFilter = THREE.LinearFilter; }
-    const tmp = new Uint16Array(R * R);
+    const tmp = new Uint16Array(R * R), was = this.depthAt, di = was ? Math.round((ox - was.x) / tx) : R, dj = was ? Math.round((oz - was.z) / tx) : R;
+    const D = this.depthDirty || []; this.depthDirty = []; // (the tiles built or dropped since the last map: their ground may have changed)
+    const keep = (i, j) => { if (i + di < 0 || i + di >= R || j + dj < 0 || j + dj >= R) return false; const x = ox + (i + 0.5) * tx, z = oz + (j + 0.5) * tx; for (const b of D) if (x >= b[0] && x < b[2] && z >= b[1] && z < b[3]) return false; return true; }; // (texel i, j of the new map was texel i + di, j + dj of the old)
     // relative to the water level, like the core's height maps: half floats are fine-grained near zero, i.e. at the shore
     // (sampleCoarse: the same as sampleGrid outside the core, the only place the water shader reads this, and inside it
     // the coarse grid, for the texels at the core's edge to blend with, without the fine bake, roads or layout to look up)
-    for (let j = 0; j < R; j++) { for (let i = 0; i < R; i++) tmp[j * R + i] = THREE.DataUtils.toHalfFloat(W.sampleCoarse(ox + (i + 0.5) * span / R, oz + (j + 0.5) * span / R) - W.waterLevel); if (j % 4 === 3) yield; }
-    this.depthData.set(tmp);
+    for (let j = 0; j < R; j++) { for (let i = 0; i < R; i++) tmp[j * R + i] = keep(i, j) ? this.depthData[(j + dj) * R + i + di] : THREE.DataUtils.toHalfFloat(W.sampleCoarse(ox + (i + 0.5) * tx, oz + (j + 0.5) * tx) - W.waterLevel); if (j % 4 === 3) yield; }
+    this.depthData.set(tmp); this.depthAt = { x: ox, z: oz };
     this.depthTex.needsUpdate = true;
     U.outerTex.value = this.depthTex; U.outerOrigin.value.set(ox, oz); U.outerSize.value = span;
   }

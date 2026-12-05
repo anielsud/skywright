@@ -1153,7 +1153,7 @@ export class Aircraft {
     // world transforms are kept by Debris constructor
     this.root.updateMatrixWorld(true);
     const deb = new Debris(objs, c, v, wW, mass, hull, { burning: why === 'wreck' && burning ? burning : burning * 0.5, smoking: 1, name: names[0] });
-    syncBatch(this.batch); // its meshes left the plane: they draw themselves again (now, even if the plane is gone)
+    syncBatch(this.batch, true); // its meshes left the plane: they draw themselves again (now, even if the plane is gone)
     this.emit('debris', { debris: deb, why, names, ids: idxs.map((k) => this.parts[k].p.id), pos: c.clone(), speed: v.length(), cause: this.cause ? { ...this.cause } : null });
     if (why !== 'wreck') this.emit('msg', { text: `${names[0]} ${why === 'gear' ? 'snapped off' : 'broke off'}!`, bad: true });
     if (this.alive().length === 0) { this.dead = true; return; }
