@@ -920,6 +920,7 @@ export class CityScenery extends CityBuilder {
     const budget = STEP.on ? fixed : left();
     const LY = this.w.layout, ready = LY ? (t) => { const [cx, cz] = this.tileCentre(t.i, t.j); return LY.readyIn(cx - T / 2 - 40, cz - T / 2 - 40, cx + T / 2 + 40, cz + T / 2 + 40); } : null;
     if (this.cwTiles?.size) this.lowAdvance(); // (the tiles in the workers a step on, whether or not they're still wanted first)
+    if (LY?.needIn) { const bx = []; for (const t of this.queue) { if (t.low || t.job) continue; const [cx, cz] = this.tileCentre(t.i, t.j); bx.push([cx - T / 2 - 40, cz - T / 2 - 40, cx + T / 2 + 40, cz + T / 2 + 40]); if (bx.length === NEED_TILES) break; } LY.needIn(bx); } // (the next tiles' chunks meshed fine first: layout/runtime.js prio, #475)
     let go = true; if (LY && this.queue.length && !this.queue[0].low) { // (a baked layout chunk not in yet under the next tile: the first tile whose ground is ready first, #294)
       const k = this.queue.findIndex((t) => t.st || t.job || (ready(t) && (!this.lines || this.lines.get(t)))); if (k < 0) go = false; /* (and its building lines in: TileLines; or one already in a worker) */ else if (k > 0) this.queue.unshift(...this.queue.splice(k, 1)); }
     while (go && this.queue.length) {
@@ -992,3 +993,4 @@ export class CityScenery extends CityBuilder {
   }
 }
 const W_SHADOW = (W) => W.qBase === 'high';
+const NEED_TILES = 2; // (the low tiles next in line whose layout chunks are asked for first: update)
