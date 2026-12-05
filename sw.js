@@ -37,12 +37,29 @@ const iso = (resp) => {
 };
 // a refusal: GitHub Pages' rate limit (429) or a server error
 const refused = (r) => !!r && (r.status === 429 || r.status >= 500);
+// What this worker did with the page's requests (#469: a flight start's load_ms, by where its files came from): counts
+// since the page last asked with reset (main.js: a start's load), by group (the page's diag.js groups, coarser):
+//   cache (answered from a cache), net (from the network: fetched, ok), refused (a 429/5xx from the network), s429
+//   (of those, 429s), retry (a fetch tried again: fetchRetry), wait_ms (time spent waiting to retry), stale (a refusal
+//   answered with the stored copy), fail (a network error), net_ms (the network fetches' time, summed), match_ms (the
+//   assets' cache lookups' time, summed: #409's slow lookup).
+// Asked by a message { sky: 'stats', reset } with a port: the counts back on it ({ up_s: how long this worker has run:
+// a worker the browser stopped and started again has lost its counts }).
+const T_UP = Date.now(); let ST = {};
+const grp = (u) => (u.includes('/assets/real/') ? (u.includes('/layout/') ? 'layout' : 'real') : MANAGED.test(u) ? 'assets' : 'code');
+const st = (u, k, v = 1) => { const G = (ST[grp(u)] ||= {}); G[k] = (G[k] || 0) + v; };
+self.addEventListener('message', (e) => { const d = e.data; if (d?.sky !== 'stats') return; e.ports[0]?.postMessage({ up_s: Math.round((Date.now() - T_UP) / 1000), by: ST }); if (d.reset) ST = {}; });
+// a fetch from the network, counted (st)
+async function netFetch(req, init) {
+  const t0 = Date.now(), u = req.url || String(req);
+  try { const r = await fetch(req, init); st(u, refused(r) ? 'refused' : 'net'); if (r.status === 429) st(u, 's429'); st(u, 'net_ms', Date.now() - t0); return r; } catch (err) { st(u, 'fail'); throw err; }
+}
 // a fetch tried again on a refusal (twice: after Retry-After, at most 5 s, else 1 s then 2 s), for a file with no stored copy
 async function fetchRetry(req, init) {
   let r;
   for (let t = 0; t < 3; t++) {
-    r = await fetch(req, init); if (!refused(r) || t === 2) return r;
-    const ra = +r.headers.get('Retry-After'); await new Promise((res) => setTimeout(res, Math.min(5000, ra > 0 ? ra * 1000 : 1000 * (t + 1))));
+    r = await netFetch(req, init); if (!refused(r) || t === 2) return r;
+    const ra = +r.headers.get('Retry-After'), w = Math.min(5000, ra > 0 ? ra * 1000 : 1000 * (t + 1)); st(req.url, 'retry'); st(req.url, 'wait_ms', w); await new Promise((res) => setTimeout(res, w));
   }
   return r;
 }
@@ -57,14 +74,14 @@ self.addEventListener('fetch', (e) => {
   // a refusal (429: GitHub Pages' rate limit; 5xx) is never what the game gets if a copy is stored: the copy instead.
   // With none stored, tried again a couple of times first (Retry-After, at most 5 s)
   const stored = async (cached) => cached || (isDoc ? await caches.match('index.html') : null) || null;
-  const orStored = (cached) => async (r) => (refused(r) ? (await stored(cached)) || r : r);
+  const orStored = (cached) => async (r) => { if (!refused(r)) return r; const c = await stored(cached); if (c) st(req.url, 'stale'); return c || r; };
   // Code and styles (and the page) are network-first, so one load always gets one consistent version: with
   // stale-while-revalidate each file updated on its own, and a release could run new main.js with an old style.css.
   // The cache answers when offline, or if the network is slower than 3 s.
   const code = isDoc || /\.(js|css|html|webmanifest)(\?|$)/.test(new URL(req.url).pathname) && new URL(req.url).origin === location.origin;
   if (code) {
     e.respondWith(caches.match(req).then((cached) => {
-      const net = (cached ? fetch(req, { cache: 'no-cache' }) : fetchRetry(req, { cache: 'no-cache' })).then(put).then(orStored(cached));
+      const net = (cached ? netFetch(req, { cache: 'no-cache' }) : fetchRetry(req, { cache: 'no-cache' })).then(put).then(orStored(cached));
       const fallback = async () => (await stored(cached)) || net;
       if (!cached && !isDoc) return net.catch(() => caches.match(req));
       return Promise.race([net, new Promise((res) => setTimeout(() => res(null), 3000))]).then((r) => r || fallback()).catch(fallback);
@@ -77,12 +94,12 @@ self.addEventListener('fetch', (e) => {
   // York start's ~200 files took ~57 s at 4x CPU throttling, ~71 s on the tablet (#409). An exact lookup: ~0.3 ms.
   if (managed) {
     const key = url.origin + url.pathname;
-    e.respondWith(caches.open(store).then((c) => c.match(key)).then((cached) => cached || fetchRetry(req).then((r) => { if (r.ok) { const copy = r.clone(); caches.open(store).then((c) => c.put(key, copy)); } return r; })).then(iso));
+    const t0 = Date.now(); e.respondWith(caches.open(store).then((c) => c.match(key)).then((cached) => { st(key, 'match_ms', Date.now() - t0); if (cached) st(key, 'cache'); return cached || fetchRetry(req).then((r) => { if (r.ok) { const copy = r.clone(); caches.open(store).then((c) => c.put(key, copy)); } return r; }); }).then(iso));
     return;
   }
   // everything else: stale-while-revalidate
   e.respondWith(caches.match(req).then((cached) => {
-    const net = (cached ? fetch(req, { cache: 'no-cache' }) : fetchRetry(req, { cache: 'no-cache' })).then(put).then(orStored(cached)).catch(() => cached); // revalidate (cheap 304s), never trust a stale HTTP cache
-    return cached || net;
+    const net = (cached ? netFetch(req, { cache: 'no-cache' }) : fetchRetry(req, { cache: 'no-cache' })).then(put).then(orStored(cached)).catch(() => cached); // revalidate (cheap 304s), never trust a stale HTTP cache
+    if (cached) st(req.url, 'cache'); return cached || net;
   }).then(iso));
 });

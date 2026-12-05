@@ -1458,11 +1458,14 @@ export class World {
 
   // false while textures the first frames need are still loading (the photo ground detail; the rock impostors are
   // re-captured once the rock photo is in): main.js keeps the loading screen up meanwhile (at most a few seconds)
-  loaded() {
-    for (const u of Object.values(this.detailU)) if (u?.value?.isTexture && !u.value.image) return false;
-    if (this.layout && !this.layout.viewReady()) return false; // (the baked layout's first view: fine round the start, drawn in reach, layout/runtime.js begin)
-    if (!this.layout && this.roadCam && this.roadGroup?.userData.update && !this.roadGroup.userData.update(this.roadCam, 0, 2500)) return false; // (with the layout, it draws the roads round the start: today's tiles stream in after, #371; without it, those round the start built now, behind the loading screen)
-    return !this.flora || (!!this.flora.captured && !!this.flora.rockCaptured); // (the tree impostors too: captured after the warm-up, their textured shader would compile mid-flight)
+  loaded() { return !this.waitingOn(); }
+  // what loaded() still waits for, the first of them (null: nothing): flight_ready's settle_wait (main.js, #469)
+  waitingOn() {
+    for (const u of Object.values(this.detailU)) if (u?.value?.isTexture && !u.value.image) return 'textures';
+    if (this.layout && !this.layout.viewReady()) return 'layout'; // (the baked layout's first view: fine round the start, drawn in reach, layout/runtime.js begin)
+    if (!this.layout && this.roadCam && this.roadGroup?.userData.update && !this.roadGroup.userData.update(this.roadCam, 0, 2500)) return 'roads'; // (with the layout, it draws the roads round the start: today's tiles stream in after, #371; without it, those round the start built now, behind the loading screen)
+    if (this.flora && !this.flora.captured) return 'trees'; if (this.flora && !this.flora.rockCaptured) return 'rocks'; // (the tree impostors too: captured after the warm-up, their textured shader would compile mid-flight)
+    return null;
   }
   // The ground under (x0,z0)-(x1,z1) (world metres) has better data than it was built from (a real place's streamed
   // geodata arrived): rebuild the streamed tiles and far-field cells there, and the minimap's tiles. Time-sliced.

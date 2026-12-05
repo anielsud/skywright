@@ -14,7 +14,8 @@ let busy = 0; // (this worker's handlers' time so far, ms: each reply carries it
 // carries the running totals, wbk, for flight_perf's worker_ms_by (#475: which job the workers' time goes to)
 // and their counts, wbn
 const byKind = {}, byN = {};
-self.onmessage = (e) => { const t0 = performance.now(); try { handle(e, t0); } finally { const dt = performance.now() - t0; busy += dt; const k = kindOf(e.data); byKind[k] = (byKind[k] || 0) + dt; byN[k] = (byN[k] || 0) + 1; } };
+let wn = 0; // (messages handled but the ground's, wn: the page's count of jobs in flight, pool.js poolInflight)
+self.onmessage = (e) => { const t0 = performance.now(); if (e.data?.k !== 'ground') wn++; try { handle(e, t0); } finally { const dt = performance.now() - t0; busy += dt; const k = kindOf(e.data); byKind[k] = (byKind[k] || 0) + dt; byN[k] = (byN[k] || 0) + 1; } };
 const kindOf = (m) => (m.k === 'ground' ? m.k : m.k + '.' + ((m.k === 'layout' ? m.level : m.type) || 'job'));
 function handle(e, t0) {
   const m = e.data, k = m.k;
@@ -23,5 +24,8 @@ function handle(e, t0) {
   if (k === 'layout') { try { r = layoutJob(m); } catch (err) { r = [{ gen: m.gen, id: m.id, uid: m.uid, level: m.level, err: String(err?.stack || err) }, []]; } } // (a chunk that throws: that chunk stays today's, the worker goes on)
   else r = H[k](m);
   if (!r) return;
-  r[0].k = k; r[0].g = m.g; r[0].wb = busy + (performance.now() - t0); r[0].wbk = byKind; r[0].wbn = byN; self.postMessage(r[0], r[1]);
+  const t1 = performance.now(), T0 = performance.timeOrigin;
+  r[0].k = k; r[0].g = m.g; r[0].wb = busy + (t1 - t0); r[0].wbk = byKind; r[0].wbn = byN; r[0].wn = wn;
+  if (m.tq != null) { r[0].tq = m.tq; r[0].kd = kindOf(m); r[0].ts = T0 + t0; r[0].te = T0 + t1; } // (the job's way through the pool, pool.js JOBS: the page's stamp back, the kind, the worker's start and end, absolute)
+  self.postMessage(r[0], r[1]);
 }

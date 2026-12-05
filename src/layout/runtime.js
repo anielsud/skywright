@@ -21,7 +21,7 @@ import { groundGrid, latticeHeights } from './rules.js';
 import { MESH_CODE, meshKey, gHash, unpackMesh, pointsFrom } from './meshPack.js';
 import { SEG_N } from './walls.js';
 import { shareable, isShared, canShare } from '../ground.js';
-import { streamPool } from '../pool.js';
+import { streamPool, jobStat } from '../pool.js';
 import { grant, spent } from '../frameBudget.js';
 import { sidewalkMaterial, pathMaterial, regionLook, REGION } from '../roadSurface.js';
 // the gravel (tracks and verges): a region's own where it differs (Bora Bora's tracks and verges are coral sand and dirt)
@@ -150,7 +150,7 @@ export class Layout {
     // (a reply: this layout's if its generation; a chunk that throws (err): that chunk stays today's, the worker goes on)
     this.onLay = P.layout = (d, wk) => { if (d.gen !== this.gen || !d.mine) return; /* (an earlier layout's, still in the worker: dropped; pool.js layDone took it off the worker's list) */ const t0 = performance.now(); this.busy--;
       if (d.err) { console.warn('[layout] a chunk failed to mesh:', d.id + ':' + d.level, d.err); this.pump(); return; }
-      const st = this.stats; if (st) { st.meshed++; st.workMs += d.ms; } if (this.eager()) this.arrive(d); else this.done.push(d); this.pump(); this.note(t0); };
+      const st = this.stats; if (st) { st.meshed++; st.workMs += d.ms; } if (this.eager()) this.arrive(d); else { d.tr = t0; this.done.push(d); } this.pump(); this.note(t0); }; /* (d.tr: its wait to be applied, arrive) */
     P.layoutErr = (wk) => { this.busy -= wk.lay.filter((e) => e.gen === this.gen).length; wk.lay.length = 0; this.pump(); }; // (the worker failed: its chunks lost, asked again by no one; as before, they stay today's)
   }
   // the natural ground at a chunk's grid points (rules.js groundNode: today's terrain base without the roads' carving)
@@ -182,7 +182,7 @@ export class Layout {
     return (this.bakedP ??= this.mk == null ? Promise.resolve(false) : Promise.all(MESH_CODE.map((f) => fetch(f).then((r) => (r.ok ? r.text() : null))))
       .then((t) => { const ok = !t.includes(null) && meshKey(t, groundGrid(this.w)) === this.mk; if (!ok) console.warn('[layout] baked points not today\'s: working them out here (re-bake: tools/bake/all.mjs)'); return ok; }).catch(() => false));
   }
-  ask(c, level) { if (c.asked.has(level)) return; c.asked.add(level); this.queue.set(c.k + ':' + level, [c, level]); this.pump(); }
+  ask(c, level) { if (c.asked.has(level)) return; c.asked.add(level); this.queue.set(c.k + ':' + level, [c, level, performance.now()]); this.pump(); } // (when asked: its wait to be sent, pump: pool.js JOBS 'queue')
   // a point's distance (m) from the camera's track: from the camera to where it will be AHEAD s on at its speed
   dAhead(x, z) { const a = this.cam, v = this.vel, ex = v.x * AHEAD, ez = v.z * AHEAD, l = ex * ex + ez * ez, t = l ? Math.max(0, Math.min(1, ((x - a.x) * ex + (z - a.z) * ez) / l)) : 0; return Math.hypot(x - a.x - ex * t, z - a.z - ez * t); }
   // the order meshes are made in (lowest first): fine within FINE_D of the camera's track, the nearest first; then coarse
@@ -208,7 +208,7 @@ export class Layout {
       let best = null, bp = Infinity; for (const [q, [c, level]] of this.queue) { if (c.wait) continue; const p = this.prio(c, level); if (p < bp) { bp = p; best = q; } } // (c.wait: its baked meshes on their way, meshesOf)
       if (best == null) break;
       if (bp >= 2e5 && (this.giving || (this.loading && this.eager()))) break; // (the first view's fine far off waits for every fetch: a worker isn't taken from what the loading screen waits for)
-      const [c, level] = this.queue.get(best); this.queue.delete(best); const { grid, G } = this.lattice(c.L), edgeH = this.edgeH(c), wl = this.w.waterLevel; // (the water drawn only where the World has some: show)
+      const [c, level, tAsk] = this.queue.get(best); this.queue.delete(best); jobStat('layout.' + level, 'queue', performance.now() - tAsk); const { grid, G } = this.lattice(c.L), edgeH = this.edgeH(c), wl = this.w.waterLevel; // (the water drawn only where the World has some: show)
       // (the bake's fine points if they are this one's: no edge heights of today's terrain (the outer edge's are worked out
       // here), the same natural ground; used once: a chunk dropped and back is fetched again)
       const B = c.baked, baked = level === 'fine' && B?.pts && !edgeH && gHash(G) === B.mg ? B.pts : null; if (baked) B.pts = null; if (this.stats) this.stats[baked ? 'baked' : 'meshedLive'] = (this.stats[baked ? 'baked' : 'meshedLive'] || 0) + 1;
@@ -218,7 +218,7 @@ export class Layout {
   }
   // until the first view is in (behind the loading screen) a mesh is drawn as it arrives; then a few a frame (update)
   eager() { const st = this.stats; return !st || (st.firstViewMs == null && performance.now() - st.t0 < 10000); }
-  arrive(r) { const c = this.chunks.get(r.id); if (c && c.uid === r.uid) this.got(c, r.level, r.m, r.d); } // (not a dropped chunk's: unload)
+  arrive(r) { const t = performance.now(), c = this.chunks.get(r.id); if (r.tr != null) jobStat('layout.' + r.level, 'hold', t - r.tr); if (c && c.uid === r.uid) { this.got(c, r.level, r.m, r.d); jobStat('layout.' + r.level, 'apply', performance.now() - t); } } // (not a dropped chunk's: unload. Its wait to be applied and the applying: pool.js JOBS)
   // the main thread's time in layout work from t0 (a frame's update, an arrived mesh): the longest, and how many over 50 ms in flight
   note(t0) { const ms = performance.now() - t0, st = this.stats; if (!st) return; if (st.firstViewMs == null) { st.loadMainMax = Math.max(st.loadMainMax, ms); return; } st.mainMax = Math.max(st.mainMax, ms); if (ms > 50) st.long++; }
   // on each side of a chunk with no layout chunk beside it (the layout's outer edge), today's terrain there at the side's

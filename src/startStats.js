@@ -19,10 +19,29 @@
 //   0-3), res_scale; touch, dpr, canvas_w/h (drawing buffer px), parallel_compile (KHR_parallel_shader_compile),
 //   gpu (a coarse family only, never the renderer string: apple adreno mali intel nvidia amd swiftshader other).
 //   Every event also carries the device's $os, $browser, $device_type, cpu_cores, memory_gb (analytics.js).
+//   Inside load_ms (#469: what a start's load waits for; main.js loadInfo; ms from Start pressed):
+//     load_files_ms   the place's last file fetched (loadReal's progress at 100%; null: the place was in memory already)
+//     load_place_ms   the place decoded (load_place_ms - load_files_ms: unpacking on the main thread)
+//     load_cars_ms    the street cars' models in
+//     load_req        the requests made meanwhile by group (layout: the place's layout chunks, real: its other data, tex,
+//                     models, code, assets, ext: other hosts): { n, kb (bytes as sent), ms (summed), max, end (the last one
+//                     in, ms from Start), cache (no bytes over the network), sw (through the service worker), bad (not 2xx) }
+//     load_busy_ms / load_block_ms / load_loaf_n   the main thread's long animation frames meanwhile (their time, the
+//                     part over 50 ms each, how many): a busy page, not the network
+//     load_dl         the launch's download as the start found it: current | downloaded | failed:N | none | error | null
+//     load_sw         the service worker's own counts for the load, by group (sw.js ST): cache, net, refused (429/5xx),
+//                     s429, retry, wait_ms (waiting to retry), stale (a refusal answered from the cache), fail, net_ms,
+//                     match_ms (the assets' cache lookups, summed);
+//                     load_sw_up_s: how long that worker had run (counts lost if the browser restarted it)
+//   Settle (#469): settle_wait what the loading screen still waited for when it gave up (textures, layout, roads, trees,
+//   rocks: World.waitingOn; cars; under: the chunk under a start on the ground; null: all in), settle_by
+//   { reason: ms after compiled it was last waited for }, settle_layout_pct (the layout's first view, % in, then).
 // flight_perf: frame times over the first 10 s of flight after the loading screen (paused and hidden time not
 //   counted), sent when the 10 s are in or when the flight ends first (complete false). frames, seconds,
 //   ms_p50 / ms_p95 / ms_max (frame ms), over_50 (frames slower than 50 ms), gaps (frames over 1 s, left out: tab
-//   switches), perf_level / res_scale at the end; plus location, kind, quality_tier, world, gpu.
+//   switches), perf_level / res_scale at the end; plus location, kind, quality_tier, world, gpu. Where the frame goes
+//   (GPU timer, long animation frames, the frame timeline, vsyncs, the GPU backlog probe, uploads, GC, hitches, the
+//   pool's jobs): diag.js has those fields.
 // Anonymous: numbers and coarse labels only. Sent through analytics.capture, so the Settings opt-out (and local
 // checkouts being off) apply as to every event. Tests read the same record as window.__sky.lastStart.
 
