@@ -88,17 +88,21 @@ function crewPatch(m, kind) {
   m.customProgramCacheKey = () => 'crew2';
   return m;
 }
+// (#474: the kinds with a crewPatch all one program, not three: sheen and clearcoat each on in all of them, where a
+// kind has none at a strength that adds nothing. A sheen colour of black adds no sheen at all; a clearcoat of 1e-4 a
+// ten-thousandth of a coat, as aircraft.js damage() scorches. A program switch is the dearest part of a draw)
+const NO_SHEEN = { sheen: 1e-4, sheenColor: new THREE.Color(0, 0, 0) }, NO_CC = { clearcoat: 1e-4, clearcoatRoughness: 1 };
 export function crewMaterials() {
   if (_mats) return _mats;
   const P = (o, kind) => { const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, ...o }); m.name = 'crew_' + kind; return kind ? crewPatch(m, kind) : m; };
   _mats = {
-    fabric: P({ roughness: 0.86, metalness: 0, sheen: 1, sheenRoughness: 0.55, sheenColor: new THREE.Color(0.35, 0.35, 0.35) }, 'fabric'),
+    fabric: P({ roughness: 0.86, metalness: 0, sheen: 1, sheenRoughness: 0.55, sheenColor: new THREE.Color(0.35, 0.35, 0.35), ...NO_CC }, 'fabric'),
     skin: P({ roughness: 0.5, metalness: 0, specularIntensity: 0.45, sheen: 0.7, sheenRoughness: 0.35, sheenColor: new THREE.Color(0.62, 0.3, 0.22), clearcoat: 0.06, clearcoatRoughness: 0.45 }, 'skin'),
-    paint: P({ roughness: 0.28, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.25 }, 'paint'),
+    paint: P({ roughness: 0.28, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.25, ...NO_SHEEN }, 'paint'),
     glass: (() => { const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.04, metalness: 0.65, clearcoat: 1, clearcoatRoughness: 0.02, iridescence: 0.85, iridescenceIOR: 1.6, iridescenceThicknessRange: [180, 520], envMapIntensity: 2.2 }); m.name = 'crew_glass'; return m; })(),
-    rubber: P({ roughness: 0.62, metalness: 0, clearcoat: 0.25, clearcoatRoughness: 0.45 }, 'rubber'),
+    rubber: P({ roughness: 0.62, metalness: 0, clearcoat: 0.25, clearcoatRoughness: 0.45, ...NO_SHEEN }, 'rubber'),
     metal: (() => { const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.32, metalness: 1, envMapIntensity: 1.3 }); m.name = 'crew_metal'; return m; })(),
-    hair: P({ roughness: 0.55, metalness: 0, sheen: 1, sheenRoughness: 0.3, sheenColor: new THREE.Color(0.5, 0.45, 0.4) }, 'hair'),
+    hair: P({ roughness: 0.55, metalness: 0, sheen: 1, sheenRoughness: 0.3, sheenColor: new THREE.Color(0.5, 0.45, 0.4), ...NO_CC }, 'hair'),
   };
   _mats.matte = _mats.fabric; _mats.gloss = _mats.paint; // older names
   return _mats;
