@@ -365,9 +365,17 @@ export function buildRoadMeshes(w, net) {
   };
   // a baked layout chunk's surface arrived (#294): the lamps of the tiles built over it placed again on it
   const inBox = (P, b) => { for (let k = 0; k < P.length; k += 4) if (P[k] > b.x0 - 8 && P[k] < b.x1 + 8 && P[k + 2] > b.z0 - 8 && P[k + 2] < b.z1 + 8) return true; return false; }; // (a lamp moved onto the kerb can cross into it)
-  w.layout?.onActive((b) => { for (const t of all) { if (!t.built || !t.lampPoles || !inBox(t.lampPoles, b)) continue;
-    const vis = t.poles?.visible ?? true; for (const o of t.lampObjs || []) { group.remove(o); t.meshes.splice(t.meshes.indexOf(o), 1); if (o.isPoints) o.geometry.dispose(); else o.dispose(); } t.lampObjs = null; t.poles = null;
-    const lamps = [], poles = []; for (const k of t.roads) if (!net.roads[k].tunnel) lampsFor(net.roads[k], lamps, poles, J[k]); lampMeshes(lamps, poles, t); if (t.poles) t.poles.visible = vis; } });
+  // (#469: in flight not in the chunk's arrival (a tile's lamps placed again took 20-40 ms of a tablet-speed frame, on top
+  // of the chunk's own): the tiles queued (relamp) and done in update with the frame's roads share; under the test stepper at once)
+  // (a tile's lamps worked out a road at a time (lampsFor: 1-30 ms a road at tablet speed), the old ones swapped for them at the end)
+  function* relampGen(t) {
+    const lamps = [], poles = []; for (const k of t.roads) { if (!net.roads[k].tunnel) lampsFor(net.roads[k], lamps, poles, J[k]); yield; }
+    if (!t.built || !t.lampPoles) return; const vis = t.poles?.visible ?? true; for (const o of t.lampObjs || []) { group.remove(o); t.meshes.splice(t.meshes.indexOf(o), 1); if (o.isPoints) o.geometry.dispose(); else o.dispose(); } t.lampObjs = null; t.poles = null;
+    lampMeshes(lamps, poles, t); if (t.poles) t.poles.visible = vis;
+  }
+  const relamp = new Set(), relampTile = (t) => { const g = relampGen(t); while (!g.next().done); };
+  let relampCur = null; // (the tile's lamps being worked out: update)
+  w.layout?.onActive((b) => { for (const t of all) { if (!t.built || !t.lampPoles || !inBox(t.lampPoles, b)) continue; if (STEP.on) relampTile(t); else relamp.add(t); } });
   // tunnels: the tube (walls and a vault over the road, lined; a strip of lights along its crown) where there's
   // ground or water over it, and a concrete portal (a headwall round the opening) where it goes in
   const tubeMat = new THREE.MeshStandardMaterial({ color: 0x6e6c66, emissive: 0x2a2924, roughness: 0.9, side: THREE.DoubleSide }); // (lined; lit from within: the light strip)
@@ -592,7 +600,7 @@ export function buildRoadMeshes(w, net) {
   let lookAt = null, todoL = [], finished = false; // (update: where the camera was when the list to build was made; a tile finished last frame)
   let quiet = null; // (nothing left to build as of the camera at quiet: until it's moved QUIET_M, nothing to do, #469)
   group.userData.update = (cam, ms = null, within = 0) => {
-    if (quiet && ms == null && !within && !cur && (cam.x - quiet.x) ** 2 + (cam.z - quiet.z) ** 2 < QUIET_M * QUIET_M) return true;
+    if (quiet && ms == null && !within && !cur && !relamp.size && !relampCur && (cam.x - quiet.x) ** 2 + (cam.z - quiet.z) ** 2 < QUIET_M * QUIET_M) return true;
     quiet = null;
     const t0 = performance.now(); let n = 0;
     const over = () => (STEP.on ? n >= Math.max(1, ms) : performance.now() - t0 > ms);
@@ -601,7 +609,7 @@ export function buildRoadMeshes(w, net) {
     const moved = !lookAt || (cam.x - lookAt.x) ** 2 + (cam.z - lookAt.z) ** 2 > 400 || within > 0 || STEP.on || finished;
     if (moved) { lookAt = { x: cam.x, z: cam.z }; todoL = all.filter((t) => !t.built && (!D || near(t, cam) < D)); todoL.sort((a, b) => near(a, cam) - near(b, cam)); }
     let todo = todoL.filter((t) => !t.built && t !== cur?.t);
-    if (ms == null) ms = cur || todo.length || all.some((t) => t.skip) ? grant('roads', 4) : 4;
+    if (ms == null) ms = cur || todo.length || relamp.size || relampCur || all.some((t) => t.skip) ? grant('roads', 4) : 4;
     if (cur || todo.length) {
       for (;;) {
         const wanted = (t) => STEP.on || (within > 0 && near(t, cam) <= within); // (within 0: none forced, the camera's own tile neither) // (a tile it must have now, or the test stepper's whole tiles: to the end)
@@ -612,6 +620,7 @@ export function buildRoadMeshes(w, net) {
         if (!done) break; cur = null; n++;
       } }
     if (!cur && !(restAt && (cam.x - restAt.x) ** 2 + (cam.z - restAt.z) ** 2 < 400)) { let found = false; for (const t of all) { if (!t.skip) continue; if (over()) { found = true; break; } /* (out of time: not looked at them all) */ const go = restGo(t, cam); if (go) { cur = { t, gen: restGen(t, go) }; found = true; break; } } if (!found) restAt = { x: cam.x, z: cam.z }; } // (covered() is by distance from the camera: looked at again once it's moved 20 m, or till one's found, #469) // (the camera's left: what the layout covered there, meshed: from the next frame, as a tile)
+    for (let k = 0; relampCur || relamp.size; k++) { if (k && over()) break; if (!relampCur) { const t = relamp.values().next().value; relamp.delete(t); if (!t.built || !t.lampPoles) continue; relampCur = relampGen(t); } if (relampCur.next().done) relampCur = null; } // (the lamps over chunks arrived since: a road's at least a frame, #469)
     if (moved || n) for (const t of all) if (t.built) {
       const d = near(t, cam), v = !D || d < D; if (D) for (const m of t.meshes) m.visible = v;
       for (const k of t.walks || []) { k.m.geometry.setDrawRange(0, d < KERB_D ? Infinity : k.split); k.m.visible = v && d < WALK_D; } // (the kerbs' faces: near only)
