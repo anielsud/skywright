@@ -30,7 +30,7 @@ import { warmStations } from './stations.js';
 import { setCrewView } from './planeDetail.js';
 import { MODES, RingRace, LandingChallenge } from './missions.js';
 import { clamp, smoothstep } from './noise.js';
-import { installFog } from './shaders.js';
+import { installFog, FOG } from './shaders.js';
 import { Post } from './post.js';
 import { VERSION, COMMIT, BUILT } from './version.js';
 import { CHANGELOG, changesSince, newer } from './changelog.js';
@@ -125,6 +125,7 @@ renderer.shadowMap.type = isHigh(qualityTier()) ? THREE.PCFSoftShadowMap : THREE
 // Low on a touch device: mediump maths in fragment shaders (precision.js, #480: -15% pixel time on the tablet); programs
 // compiled from then on (a tier change takes effect with the next flight's world)
 setLowPrecision(isTouch && qualityTier() === 'low');
+FOG.fogVtx.value = qualityTier() === 'low' ? 1 : 0; // (Low: the height fog per vertex, shaders.js, #480)
 
 // mixer: the old single linear 'volume' setting is dropped (its scale meant something else); start from the new defaults
 if (!settings.mix || Object.keys(OLD_MIX_DEFAULTS).every((k) => settings.mix[k] === OLD_MIX_DEFAULTS[k])) settings.mix = { ...MIX_DEFAULTS }; delete settings.volume;
@@ -1676,6 +1677,7 @@ function applyQuality() {
   if (F) F.world.flora.setPerf?.(perf.level); // grass ring, then tree LOD range shrink under load
   hangar.setQuality(tier);
   setLowPrecision(isTouch && tier === 'low');
+  FOG.fogVtx.value = tier === 'low' ? 1 : 0;
   onResize();
 }
 // Adaptive quality: keep the frame rate up by lowering the render resolution, then
