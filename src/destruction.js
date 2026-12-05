@@ -263,6 +263,7 @@ export class Destruction {
     for (const e of B.ents) for (const [h, s, n] of e.rng || []) {
       if (!n) continue;
       const a = h.geo?.attributes.dmg;
+      if (val && a && !a.cut) { a.cut = true; DMG.ver++; } // (its meshes drawn by the program that cuts holes: buildings.js useSolid)
       if (!a) { (h.dmgW || (h.dmgW = [])).push([s, n, val]); continue; } // (its mesh isn't built yet: when it is)
       // static meshes free their arrays once uploaded (realCity.js): a zeroed stand-in, of which only this run uploads
       if (a.array.length !== a.count) a.array = new Uint8Array(a.count);

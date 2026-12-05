@@ -4,7 +4,7 @@
 // mountain lakes and rivers above the World's water level. (Generated towns, towns.js, went with the generated valley.)
 import * as THREE from 'three';
 import { FB } from './frameBudget.js';
-import { Builder, buildingMaterial, buildingDepthMaterial, C, TIER, tierCells, facade, linHex, updateBuildingLights } from './buildings.js';
+import { Builder, buildingMaterial, buildingDepthMaterial, C, TIER, tierCells, facade, linHex, updateBuildingLights, useSolid } from './buildings.js';
 import { toLocal } from './realworld.js';
 import { mulberry32, smoothstep } from './noise.js';
 import { CityScenery } from './realCity.js';
@@ -710,6 +710,7 @@ export class RealScenery {
   }
   update(dt, t, fx, cam) {
     updateBuildingLights(this.w, t || 0); // (the windows lit at this hour, the place's habits)
+    if (this.w.qName === 'low') useSolid(this.group, this.solidS ||= { ver: -1, n: 0 }); // (#480: walls without discard)
     if (this.river) this.river.material.normalMap.offset.y = -(t || 0) * 0.06; // flowing downstream
     if (cam && this.railChunks && !(this.railAt && (cam.x - this.railAt.x) ** 2 + (cam.z - this.railAt.z) ** 2 < 400)) { this.railAt = { x: cam.x, z: cam.z }; for (const c of this.railChunks) c.m.visible = Math.hypot(c.x - cam.x, c.z - cam.z) - c.r < (c.steel ? this.railView.steel : this.railView.ballast); } // (again only once the camera's moved 20 m: views of hundreds of m, #469)
     if (this.city) { this.city.update(dt, cam); this.landmarks.update(dt, cam); return; }
