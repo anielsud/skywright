@@ -23,6 +23,11 @@ export const FOG = {
   // flying high (space.js): 0 near the ground (none of this runs), 1 from ~16 km up. Things below the camera then take the
   // real air between them and us from the sky-view table, and the edge of the world fades into the planet (its ground map).
   fogSpace: { value: 0 }, fogGMap: PLANET.gmap,
+  // Low (#480: the fog was ~a fifth of a tablet's pixel time, gpu_bench no_fog -23%): 1 = the height fog worked out per
+  // vertex (its colour and amount, applyHeightFog's sums without the from-space part) and interpolated, for every
+  // material that takes three's fog (installFog). From high up (fogSpace > 0) the pixels take the full fog again. A
+  // uniform (the same branch for the whole draw), so a tier change needs no recompile. main.js sets it.
+  fogVtx: { value: 0 },
 };
 
 // (the distances and optical depths are highp whatever the fragment shaders' precision: precision.js; in fp16 the haze
@@ -50,7 +55,7 @@ export const FOG_GLSL = /* glsl */`
     }
     return base + fogSunColor * (pow(s, 8.0) * 0.55 + pow(s, 48.0) * 0.6) * (1.0 - sm * 0.6);
   }
-  // (leanFog: the colour hazed-out things take on and how much, per vertex; applyHeightFog's sums, without from space)
+  // (FOG.fogVtx: the colour hazed-out things take on and how much, per vertex; applyHeightFog's sums, without from space)
   void heightFogV(highp vec3 wp, vec3 fogCol, out vec3 fc, out vec3 amt) {
     highp vec3 rd = wp - cameraPosition;
     highp float dist = length(rd);
@@ -102,24 +107,11 @@ export const FOG_GLSL = /* glsl */`
 // ambient that stands in for the reflection environment's light (Lambert, no IBL), y / z the buildings' glass / window
 // sky, w the ground's sky ambient. Matched to the full materials by eye.
 export const LEAN_U = { uLeanSky: { value: new THREE.Color(0.5, 0.62, 0.8) }, uLeanK: { value: new THREE.Vector4(2, 0.12, 0.3, 3.5) } };
-// The height fog per vertex instead of per pixel (Low, #480: the fog was ~a fifth of a tablet's pixel time): the colour
-// and the amount (applyHeightFog's, without the from-space part) worked out at each vertex and interpolated. From high
-// up (fogSpace > 0) the pixels take the full per-pixel fog again (a uniform, so the same branch for the whole draw).
-export function leanFog(sh) {
-  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n#ifdef USE_FOG\nuniform vec3 fogColor; varying vec3 vLFogC; varying vec3 vLFogA;\n' + FOG_GLSL + '\n#endif')
-    .replace('#include <fog_vertex>', '#include <fog_vertex>\n#ifdef USE_FOG\nheightFogV(vFogWorldPos, fogColor, vLFogC, vLFogA);\n#endif');
-  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n#ifdef USE_FOG\nvarying vec3 vLFogC; varying vec3 vLFogA;\n#endif')
-    .replace('#include <fog_fragment>', `#ifdef USE_FOG
-      if (fogSpace > 0.0) gl_FragColor.rgb = applyHeightFog(gl_FragColor.rgb, vFogWorldPos, fogColor);
-      else gl_FragColor.rgb = mix(gl_FragColor.rgb, vLFogC, vLFogA);
-    #endif`);
-}
-
 let patched = false;
 export function installFog() {
   if (patched) return; patched = true;
   const C = THREE.ShaderChunk;
-  C.fog_pars_vertex = `#ifdef USE_FOG\n varying float vFogDepth;\n varying vec3 vFogWorldPos;\n#endif`;
+  C.fog_pars_vertex = `#ifdef USE_FOG\n varying float vFogDepth;\n varying vec3 vFogWorldPos;\n#ifdef FOG_EXP2\n uniform vec3 fogColor; uniform float fogVtx; varying vec3 vLFogC; varying vec3 vLFogA;\n${FOG_GLSL}\n#endif\n#endif`;
   C.fog_vertex = `#ifdef USE_FOG
     vFogDepth = - mvPosition.z;
     vec4 fogWP = vec4( transformed, 1.0 );
@@ -130,11 +122,15 @@ export function installFog() {
       fogWP = batchingMatrix * fogWP;
     #endif
     vFogWorldPos = ( modelMatrix * fogWP ).xyz;
+    #ifdef FOG_EXP2
+      vLFogC = vec3( 0.0 ); vLFogA = vec3( 0.0 );
+      if ( fogVtx > 0.5 ) heightFogV( vFogWorldPos, fogColor, vLFogC, vLFogA );
+    #endif
   #endif`;
   C.fog_pars_fragment = `#ifdef USE_FOG
     uniform vec3 fogColor; varying float vFogDepth; varying vec3 vFogWorldPos;
     #ifdef FOG_EXP2
-      uniform float fogDensity;
+      uniform float fogDensity; uniform float fogVtx; varying vec3 vLFogC; varying vec3 vLFogA;
       ${FOG_GLSL}
     #else
       uniform float fogNear; uniform float fogFar;
@@ -142,7 +138,8 @@ export function installFog() {
   #endif`;
   C.fog_fragment = `#ifdef USE_FOG
     #ifdef FOG_EXP2
-      gl_FragColor.rgb = applyHeightFog( gl_FragColor.rgb, vFogWorldPos, fogColor );
+      if ( fogVtx > 0.5 && fogSpace <= 0.0 ) gl_FragColor.rgb = mix( gl_FragColor.rgb, vLFogC, vLFogA );
+      else gl_FragColor.rgb = applyHeightFog( gl_FragColor.rgb, vFogWorldPos, fogColor );
     #else
       float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
       gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
@@ -172,7 +169,7 @@ const NO_COVER = new THREE.DataTexture(new Uint8Array([255]), 1, 1, THREE.RedFor
 export function terrainMaterial(maps, patch = false) {
   const detail = patch === 'detail';
   // Low (#480: the ground was most of a tablet's GPU time per pixel after the buildings): Lambert (no PBR, no reflection
-  // environment), one photo-detail read (terrainTex.js), no city paving pattern, the fog per vertex (leanFog)
+  // environment), one photo-detail read (terrainTex.js), no city paving pattern, the fog per vertex (FOG.fogVtx)
   const lean = !!maps.detailU?.tLean?.value;
   const mat = lean ? new THREE.MeshLambertMaterial() : new THREE.MeshStandardMaterial({ roughness: 0.93, metalness: 0 });
   const real = !!maps.detailU?.satHi; // real-world location: satellite imagery replaces the baked ground colour
@@ -188,7 +185,7 @@ export function terrainMaterial(maps, patch = false) {
   mat.defines = { ...(real ? { TERRAIN_NO_SAND: '' } : { TERRAIN_LAND: '' }), ...(lean ? { TERRAIN_LEAN: '' } : {}) };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, FOG, TUBES, U, LEAN_U);
-    if (lean) { leanFog(sh); sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nirradiance += uLeanK.w * uLeanSky; // (the sky light the reflection environment gave the full material)').replace('#include <common>', '#include <common>\nuniform vec3 uLeanSky; uniform vec4 uLeanK;'); }
+    if (lean) { sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nirradiance += uLeanK.w * uLeanSky; // (the sky light the reflection environment gave the full material)').replace('#include <common>', '#include <common>\nuniform vec3 uLeanSky; uniform vec4 uLeanK;'); }
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vTW; varying vec3 vWN;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTW = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>

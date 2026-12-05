@@ -6,7 +6,7 @@
 // blinds; lit at night with varied colour temperatures), sky reflections on the glass, normal + roughness maps,
 // rain streaks, splash dirt at the base of walls and moss/soot on roofs.
 import * as THREE from 'three';
-import { FOG, LEAN_U, leanFog } from './shaders.js';
+import { FOG, LEAN_U } from './shaders.js';
 import { C, NCELL, NFAC, FAC_DATA, facade, facadeSpec, floodlit, linHex, tierCells, TIER, LY0, LYS, onFacade } from './facades.js';
 export { C, facade, facadeSpec, floodlit, linHex, tierCells, TIER, LY0, LYS };
 
@@ -490,7 +490,6 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
   const U = { tData: { value: A.data }, tFac: { value: FAC_TEX }, uRect: { value: rectArr() }, uCP: { value: parArr() } };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, FOG, U, BLD_U, DMG.U);
-    if (lean) leanFog(sh); // (the fog per vertex at Low, shaders.js)
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 atl; varying vec4 vAtl; varying vec3 vWP; ' + DMG_VERT_HEAD)
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvAtl = atl; vWP = (modelMatrix * vec4(position, 1.0)).xyz; ' + DMG_VERT)
       .replace('#include <fog_vertex>', '#include <fog_vertex>\n' + DMG_VERT_KILL);
