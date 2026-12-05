@@ -40,6 +40,9 @@
 //    queue; layout only), inbox (sent -> the worker started it), work, back (worker done -> the page's handler),
 //    hand(ler), hold (reply -> applied; layout only), apply; and *_max of the worst; pool_idle_pct / idle_late_pct
 //    (main.js lateSample: of the 4-a-second samples, the pool with no job in flight; and that while something was late).
+//    layout.fine/coarse also: w_pts, w_pre, w_con, w_post, w_draw (the worker's stages, mean ms: layout/layoutWork.js),
+//    and fine n_baked (meshed from the bake's points) / n_no_pm, n_off, n_lost, n_used, n_mg (worked out in full, and
+//    why: layout/runtime.js liveWhy). A field n_* is a count, not a mean.
 // Load (loadBegin / loadEnd round a start's load_ms, startStats.js): its requests by group, the main thread's long frames.
 import { poolBusy, poolBusyBy, poolInflight, POOL, JOBS, REPLIES } from './pool.js';
 import { LIVE as SHADERS } from './shaderTiming.js';
@@ -238,7 +241,7 @@ function jobsSince(s0) {
   const out = {}; let any = false;
   for (const k in JOBS) {
     const o = {}; let has = false;
-    for (const f in JOBS[k]) { const e = JOBS[k][f], b = s0[k]?.[f] || { n: 0, ms: 0 }, n = e.n - b.n; if (!n) continue; has = true; o[F[f] || f] = r1((e.ms - b.ms) / n); if (f === 'work') o.n = n; }
+    for (const f in JOBS[k]) { const e = JOBS[k][f], b = s0[k]?.[f] || { n: 0, ms: 0 }, n = e.n - b.n; if (!n) continue; has = true; o[F[f] || f] = f.startsWith('n_') ? n : r1((e.ms - b.ms) / n); if (f === 'work') o.n = n; }
     if (!has) continue; if (JOBS[k].inbox) o.in_max = Math.round(JOBS[k].inbox.max); if (JOBS[k].hold) o.ho_max = Math.round(JOBS[k].hold.max);
     out[k] = o; any = true;
   }
