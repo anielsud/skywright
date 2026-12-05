@@ -52,6 +52,7 @@ import { cabinSun, CABIN } from './cabinLight.js';
 import { updateLive, setLiveRenderer } from './liveDisplays.js';
 import { GVision } from './gvision.js';
 import { runGpuBench, benchRows, benchEvent, ownerLabels } from './gpuBench.js';
+import { setLowPrecision, lowPrecision } from './precision.js';
 import { initThumbs, renderThumb, designKey, presetSlug, savedThumbs, storeThumb, stockThumbs, STOCK_SIZE } from './thumbs.js';
 await globalThis.__coi; // (index.html: once cross-origin isolation is settled; never, when the page reloads into it)
 installFog();
@@ -121,6 +122,9 @@ post.enabled = qualityTier() !== 'low';
 post.setSamples(0); post.setSMAA(isHigh(qualityTier()));
 post.setUltra(qualityTier() === 'ultra');
 renderer.shadowMap.type = isHigh(qualityTier()) ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+// Low on a touch device: mediump maths in fragment shaders (precision.js, #480: -15% pixel time on the tablet); programs
+// compiled from then on (a tier change takes effect with the next flight's world)
+setLowPrecision(isTouch && qualityTier() === 'low');
 
 // mixer: the old single linear 'volume' setting is dropped (its scale meant something else); start from the new defaults
 if (!settings.mix || Object.keys(OLD_MIX_DEFAULTS).every((k) => settings.mix[k] === OLD_MIX_DEFAULTS[k])) settings.mix = { ...MIX_DEFAULTS }; delete settings.volume;
@@ -1006,7 +1010,7 @@ function flightReady(f, frames, loaded) {
       location: f.cfg.location, kind: f.kind, start: f.cfgStart, world: r.world, ...phases(r), towns_ms: ms(r.towns), city_ms: ms(r.city),
       compile_via: r.via.compile || null, effects_via: r.via.effects || null, ready_via: loaded ? 'loaded' : 'giveup',
       programs_new: renderer.info.programs.length - r.p0, programs_total: renderer.info.programs.length, frames_hidden: frames,
-      quality: settings.quality, quality_tier: qualityTier(), perf_level: perf.level, res_scale: +perf.scale.toFixed(2),
+      quality: settings.quality, quality_tier: qualityTier(), mediump: lowPrecision(), perf_level: perf.level, res_scale: +perf.scale.toFixed(2),
       touch: isTouch, dpr: +devicePixelRatio.toFixed(2), msaa: MSAA, threads: POOL, threads_setting: String(settings.threads), res_setting: String(settings.resolution), cpu_cores: navigator.hardwareConcurrency || null, gpu_timer: !!diag.ext, loaf_api: diag.loaf, ...batteryInfo(), canvas_w: c.width, canvas_h: c.height, parallel_compile: PARALLEL(), gpu: (gpuFam ??= gpuFamily(renderer.getContext())),
       ...shaderTiming.take(), ...loadInfo(r), ...settleInfo(r),
     };
@@ -1671,6 +1675,7 @@ function applyQuality() {
   if (F) F.world.setPerfLevel?.(perf.level); // thinner clouds, no cirrus when struggling
   if (F) F.world.flora.setPerf?.(perf.level); // grass ring, then tree LOD range shrink under load
   hangar.setQuality(tier);
+  setLowPrecision(isTouch && tier === 'low');
   onResize();
 }
 // Adaptive quality: keep the frame rate up by lowering the render resolution, then

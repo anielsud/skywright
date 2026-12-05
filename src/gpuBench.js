@@ -7,11 +7,12 @@
 // question here; what's left at 1/16 is vertex work + CPU submission. Cases:
 //  - the whole frame, and an empty one (clear + overhead);
 //  - each owner alone (the top-level groups of the scene / World), the others hidden;
-//  - the whole frame with one suspect switched off: the reflection environment (IBL), the height fog, highp in fragment
-//    shaders (mediump instead) (VARIANTS). These recompile programs (~20 s each on a Mac): the originals are kept
+//  - the whole frame with one suspect switched off: the reflection environment (IBL), the height fog, the other
+//    float precision in fragment shaders (VARIANTS). These recompile programs (~20 s each on a Mac): the originals are kept
 //    alive meanwhile (usedTimes), so going back is instant and the flight compiles nothing new afterwards.
 // The result goes to analytics as 'gpu_bench' and is shown to the player.
 import * as THREE from 'three';
+import { setLowPrecision, lowPrecision } from './precision.js';
 
 const K = 4, TRIALS = 3, SHRINK = 4;
 const now = () => performance.now();
@@ -53,26 +54,15 @@ export async function runGpuBench({ renderer, scene, camera, target = null, root
 
   // keep every current program alive while variants compile their own (so restoring is free)
   const progs = renderer.info.programs.slice(); for (const p of progs) p.usedTimes++;
-  // mediump fragment shaders: rewrite the precision statement three puts first (positions in fragment shaders lose
-  // precision: some surfaces may show artefacts; the timing is the point). A uniform the vertex shader also declares
-  // keeps highp: GLSL ES fails the link when the two stages' precisions differ, and a program that fails to link draws
-  // nothing (1.307's tablet run: the lean ground and buildings' fogBase, three's viewMatrix/cameraPosition -> 12 of ~51
-  // programs, "11 ms vs 48"). Programs that still fail are counted (link_fail) so a variant can't look fast by not drawing.
-  const src0 = gl.shaderSource; let mediump = false, vsUniforms = new Set();
-  const UNI = /(\buniform\s+)((?:float|u?int|[iu]?vec[234]|mat[234](?:x[234])?)\s+(\w+))/g;
-  gl.shaderSource = function (sh, src) {
-    if (mediump) {
-      if (gl.getShaderParameter(sh, gl.SHADER_TYPE) === gl.VERTEX_SHADER) vsUniforms = new Set([...src.matchAll(UNI)].map((m) => m[3])); // (three compiles the vertex shader first)
-      else src = src.replace(/precision highp float;/g, 'precision mediump float;').replace(/precision highp int;/g, 'precision mediump int;')
-        .replace(UNI, (m, u, rest, name) => vsUniforms.has(name) ? u + 'highp ' + rest : m);
-    }
-    return src0.call(this, sh, src);
-  };
+  // the other float precision in fragment shaders (precision.js: mediump at Low on touch devices; the variant is then
+  // 'highp', what that saves, else 'mediump'). Programs that fail to link are counted (link_fail) so a variant can't look
+  // fast by not drawing (1.307's tablet run: 12 of ~51 programs, "11 ms vs 48", #488).
+  const low0 = lowPrecision(), precName = low0 ? 'highp' : 'mediump';
   const failed = () => renderer.info.programs.filter((p) => p.diagnostics && !p.diagnostics.runnable).length;
   const mats = new Set(); scene.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) mats.add(m); });
-  const withDefine = (name, on) => { for (const m of mats) { m.defines ??= {}; if (on) m.defines[name] = ''; else delete m.defines[name]; m.needsUpdate = true; } };
+  const precision = (low) => { setLowPrecision(low); for (const m of mats) m.needsUpdate = true; };
 
-  const out = { canvas_w: size.x, canvas_h: size.y, dpr, k: K, shrink: SHRINK };
+  const out = { canvas_w: size.x, canvas_h: size.y, dpr, k: K, shrink: SHRINK, mediump: low0 };
   try {
     renderer.info.autoReset = true;
     onProgress('empty frame'); await yieldUi();
@@ -100,7 +90,7 @@ export async function runGpuBench({ renderer, scene, camera, target = null, root
     const VARIANTS = [
       ['no_env', () => { scene.environment = null; }, () => { scene.environment = was.env; }],
       ['no_fog', () => { scene.fog = null; }, () => { scene.fog = was.fog; }],
-      ['mediump', () => { mediump = true; withDefine('GB_MEDIUMP', true); }, () => { mediump = false; withDefine('GB_MEDIUMP', false); }],
+      [precName, () => precision(!low0), () => precision(low0)],
     ];
     out.variants = {};
     for (const [name, on, off] of VARIANTS) {
@@ -114,8 +104,7 @@ export async function runGpuBench({ renderer, scene, camera, target = null, root
       v.ref_full = (a0.full + a1.full) / 2; v.ref_px = (a0.px + a1.px) / 2; v.ref_small = (a0.small + a1.small) / 2; out.variants[name] = v;
     }
   } finally {
-    gl.shaderSource = src0;
-    scene.environment = was.env; scene.fog = was.fog;
+    scene.environment = was.env; scene.fog = was.fog; setLowPrecision(low0);
     renderer.setRenderTarget(was.target); renderer.setViewport(was.vp); renderer.autoClear = was.autoClear; renderer.info.autoReset = was.infoReset;
     draw(); sync(); // (back on the original programs before releasing the hold)
     for (const p of progs) p.usedTimes--;
@@ -132,7 +121,7 @@ export function benchRows(b) {
   return rows.map(([n, r]) => ({ name: n, full: r.full, px: r.px, small: r.small, cpu: r.cpu, calls: r.calls }));
 }
 export function benchEvent(b) {
-  const e = { canvas_w: b.canvas_w, canvas_h: b.canvas_h, dpr: b.dpr };
+  const e = { canvas_w: b.canvas_w, canvas_h: b.canvas_h, dpr: b.dpr, mediump: !!b.mediump };
   const put = (p, r) => { e[p + '_ms'] = r.full; e[p + '_px_ms'] = r.px; e[p + '_small_ms'] = r.small; e[p + '_cpu_ms'] = r.cpu; };
   put('frame', b.frame); put('empty', b.empty);
   for (const [k, r] of Object.entries(b.owners)) put('o_' + k, r);

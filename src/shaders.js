@@ -25,6 +25,8 @@ export const FOG = {
   fogSpace: { value: 0 }, fogGMap: PLANET.gmap,
 };
 
+// (the distances and optical depths are highp whatever the fragment shaders' precision: precision.js; in fp16 the haze
+// over far water and land went wrong past a few km)
 export const FOG_GLSL = /* glsl */`
   uniform vec3 fogSunDir; uniform vec3 fogSunColor; uniform float fogBase; uniform float fogFalloff; uniform float fogLin;
   uniform sampler2D skyLUT; uniform float fogSkyMix; uniform vec3 fogExt; uniform float fogEnd; uniform float fogSpace; uniform vec3 fogGMap;
@@ -49,33 +51,33 @@ export const FOG_GLSL = /* glsl */`
     return base + fogSunColor * (pow(s, 8.0) * 0.55 + pow(s, 48.0) * 0.6) * (1.0 - sm * 0.6);
   }
   // (leanFog: the colour hazed-out things take on and how much, per vertex; applyHeightFog's sums, without from space)
-  void heightFogV(vec3 wp, vec3 fogCol, out vec3 fc, out vec3 amt) {
-    vec3 rd = wp - cameraPosition;
-    float dist = length(rd);
-    float h0 = cameraPosition.y - fogBase, h1 = wp.y - fogBase;
-    float k = fogFalloff, dh = h1 - h0;
-    float e0 = exp(-k * max(h0, -200.0));
-    float integ = abs(dh) > 1.0 ? (e0 - exp(-k * max(h1, -200.0))) / (k * dh) : e0;
-    float od = fogLin * dist * clamp(integ, 0.3, 4.0);
-    float fend = max(fogEnd, 1.0), fe = clamp((dist - fend * 0.45) / (fend * 0.55), 0.0, 1.0);
+  void heightFogV(highp vec3 wp, vec3 fogCol, out vec3 fc, out vec3 amt) {
+    highp vec3 rd = wp - cameraPosition;
+    highp float dist = length(rd);
+    highp float h0 = cameraPosition.y - fogBase, h1 = wp.y - fogBase;
+    highp float k = fogFalloff, dh = h1 - h0;
+    highp float e0 = exp(-k * max(h0, -200.0));
+    highp float integ = abs(dh) > 1.0 ? (e0 - exp(-k * max(h1, -200.0))) / (k * dh) : e0;
+    highp float od = fogLin * dist * clamp(integ, 0.3, 4.0);
+    highp float fend = max(fogEnd, 1.0), fe = clamp((dist - fend * 0.45) / (fend * 0.55), 0.0, 1.0);
     od += fe * fe * 8.0;
     vec3 ext;
     fc = fogTarget(rd / max(dist, 1e-3), fogCol, ext);
     amt = 1.0 - exp(-od * ext);
   }
-  vec3 applyHeightFog(vec3 col, vec3 wp, vec3 fogCol) {
-    vec3 rd = wp - cameraPosition;
-    float dist = length(rd);
-    float h0 = cameraPosition.y - fogBase, h1 = wp.y - fogBase;
-    float k = fogFalloff, dh = h1 - h0;
-    float e0 = exp(-k * max(h0, -200.0));
-    float integ = abs(dh) > 1.0 ? (e0 - exp(-k * max(h1, -200.0))) / (k * dh) : e0;
+  vec3 applyHeightFog(vec3 col, highp vec3 wp, vec3 fogCol) {
+    highp vec3 rd = wp - cameraPosition;
+    highp float dist = length(rd);
+    highp float h0 = cameraPosition.y - fogBase, h1 = wp.y - fogBase;
+    highp float k = fogFalloff, dh = h1 - h0;
+    highp float e0 = exp(-k * max(h0, -200.0));
+    highp float integ = abs(dh) > 1.0 ? (e0 - exp(-k * max(h1, -200.0))) / (k * dh) : e0;
     // a little haze at any height, so from high up the far land still fades with distance (aerial perspective) ...
-    float od = fogLin * dist * clamp(integ, 0.3, 4.0);
+    highp float od = fogLin * dist * clamp(integ, 0.3, 4.0);
     // ... and is gone completely by the edge of the far terrain, which then meets the sky below the horizon seamlessly
-    float fend = max(fogEnd, 1.0), fe = clamp((dist - fend * 0.45) / (fend * 0.55), 0.0, 1.0);
+    highp float fend = max(fogEnd, 1.0), fe = clamp((dist - fend * 0.45) / (fend * 0.55), 0.0, 1.0);
     od += fe * fe * 8.0;
-    vec3 vd = rd / max(dist, 1e-3);
+    highp vec3 vd = rd / max(dist, 1e-3);
     vec3 ext;
     vec3 fc = fogTarget(vd, fogCol, ext);
     vec3 amt = 1.0 - exp(-od * ext);
@@ -84,11 +86,11 @@ export const FOG_GLSL = /* glsl */`
       // from high up, looking down: the table gives the light scattered into the whole air column down to sea level and
       // how much gets through it; this point sees the share of that column between it and us (air thins ~8 km per e-fold)
       vec4 L = skyLookFull(skyLUT, vd);
-      float m0 = exp(-max(cameraPosition.y, 0.0) / 8000.0), mp = exp(-max(wp.y, 0.0) / 8000.0);
+      highp float m0 = exp(-max(cameraPosition.y, 0.0) / 8000.0), mp = exp(-max(wp.y, 0.0) / 8000.0);
       float fr = clamp((mp - m0) / max(1.0 - m0, 1e-4), 0.0, 1.0);
       vec3 T = pow(vec3(max(L.a, 1e-3)), vec3(0.4279, 1.0, 2.4414)), Tf = pow(T, vec3(fr));
       vec3 phys = col * Tf + L.rgb * (1.0 - Tf) / max(1.0 - T, vec3(1e-3));
-      float feh = clamp((length(wp.xz - cameraPosition.xz) - fend * 0.7) / (fend * 0.3), 0.0, 1.0); // (by ground distance up here)
+      highp float feh = clamp((length(wp.xz - cameraPosition.xz) - fend * 0.7) / (fend * 0.3), 0.0, 1.0); // (by ground distance up here)
       phys = mix(phys, L.rgb + T * groundMap(skyLUT, wp.xz, fogGMap), feh * feh); // the world's far edge melts into the planet
       res = mix(res, phys, fogSpace * smoothstep(0.0, 0.03, L.a));
     }
@@ -346,6 +348,7 @@ export function waterMaterial(o) {
         #endif
       }`,
     fragmentShader: /* glsl */`
+      precision highp float; // (whatever the tier: its waves and foam are worked out from world positions and time, which banded in fp16: precision.js)
       uniform sampler2D fineTex; uniform vec4 fineGrid; uniform mat4 projectionMatrix;
       uniform sampler2D outerTex; uniform vec2 outerOrigin; uniform float outerSize; uniform sampler2D nrm; uniform float waterLevel;
       uniform vec3 sunDir; uniform vec3 sunCol; uniform vec3 skyZen; uniform vec3 skyHor; uniform float amb;
