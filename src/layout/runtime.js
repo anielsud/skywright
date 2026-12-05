@@ -62,7 +62,7 @@ export class Layout {
   constructor(w, index, dir) {
     this.w = w; this.on = false; this.dir = dir; this.size = index.size; this.group = new THREE.Group(); this.group.name = 'layout'; freeze(this.group, true); /* (everything in it at the world's origin, never moved: no matrix walk over its hundreds of meshes a frame, freeze.js) */
     this.gen = ++GEN; // (this layout's jobs: a result from an earlier one's, still in a shared worker, is dropped)
-    this.mk = index.mk ?? null; /* (the baked fine points' key: bakedOk) */ const cs = indexChunks(index); this.index = new Map(cs.map((c) => [c.ix + ',' + c.iz, c])); this.chunks = new Map(); this.active = new Map(); this.act = new Map(); this.queue = new Map(); this.busy = 0; this.loading = 0; this.uids = 0; this.done = []; this.cam = { x: 0, z: 0 }; this.vel = { x: 0, z: 0, t: 0, px: 0, pz: 0 }; this.drawn = new Set(); this.workers = [];
+    this.mk = index.mk ?? null; /* (the baked fine points' key: bakedOk) */ const cs = indexChunks(index); this.index = new Map(cs.map((c) => [c.ix + ',' + c.iz, c])); this.chunks = new Map(); this.active = new Map(); this.act = new Map(); this.queue = new Map(); this.busy = 0; this.loading = 0; this.uids = 0; this.done = []; this.cam = { x: 0, z: 0 }; this.vel = { x: 0, z: 0, t: 0, px: 0, pz: 0 }; this.drawn = new Set(); this.need = new Set(); this.workers = [];
     // the drawn chunks, a byte a chunk over the square holding every baked chunk (drawnOver; New York's reach past the hi
     // square); the shaders' copy is the window about the camera (WIN: winSync)
     const S = this.size, ix0 = Math.min(0, ...cs.map((c) => c.ix)), iz0 = Math.min(0, ...cs.map((c) => c.iz)); this.gx0 = ix0 * S; this.gz0 = iz0 * S; this.gn = Math.max(1, ...cs.map((c) => Math.max(c.ix - ix0, c.iz - iz0) + 1));
@@ -187,7 +187,16 @@ export class Layout {
   dAhead(x, z) { const a = this.cam, v = this.vel, ex = v.x * AHEAD, ez = v.z * AHEAD, l = ex * ex + ez * ez, t = l ? Math.max(0, Math.min(1, ((x - a.x) * ex + (z - a.z) * ez) / l)) : 0; return Math.hypot(x - a.x - ex * t, z - a.z - ez * t); }
   // the order meshes are made in (lowest first): fine within FINE_D of the camera's track, the nearest first; then coarse
   // for the rest in reach (what's drawn further off); then fine for those (their physics, what stands on them)
-  prio(c, level) { const d = this.dAhead(c.cx, c.cz); return level === 'fine' ? (d < FINE_D ? d : 2e5 + d) : 1e5 + d; }
+  // A chunk a caller waits on for its fine mesh (needIn: the city's next low tiles, 1 km square, reach ~1.6 km past FINE_D)
+  // is in the first band too: behind every coarse mesh in reach, a tile's far chunks never came while the worker was
+  // busy, and the city built nothing (#475: tablet city_late_pct 100)
+  prio(c, level) { const d = this.dAhead(c.cx, c.cz); return level === 'fine' ? (d < FINE_D || this.need.has(c.k) ? d : 2e5 + d) : 1e5 + d; }
+  // the chunks over these boxes ([x0, z0, x1, z1], ...) wanted fine first (prio), in place of the last call's
+  needIn(boxes) {
+    const S = this.size, N = new Set();
+    for (const [x0, z0, x1, z1] of boxes) for (let i = Math.floor(x0 / S); i <= Math.floor(x1 / S); i++) for (let j = Math.floor(z0 / S); j <= Math.floor(z1 / S); j++) { const k = i + ',' + j; if (this.index.has(k) && !this.active.has(k)) N.add(k); }
+    this.need = N;
+  }
   // how many meshes a worker is given at once: while the loading screen is up the main thread is busy for 100s of ms at a
   // time (the World, the shaders), and a worker that had to wait for it to be given its next stood idle; in flight, two
   // (the order can still change with the camera's track)
