@@ -29,6 +29,21 @@ export const poolBusy = () => { if (!P) return null; let t = 0; for (const W of 
 // and their counts (wbn): { ms: { kind: ms }, n: { kind: jobs } }
 export const poolBusyBy = () => { if (!P) return null; const ms = {}, n = {}; for (const W of P.ws) if (W.busyK) for (const k in W.busyK) { ms[k] = (ms[k] || 0) + W.busyK[k]; n[k] = (n[k] || 0) + (W.busyN?.[k] || 0); } return { ms, n }; };
 const HELD = 4; // (a held worker's load, to the layout: its chunks go to the others first)
+// Each job's way through the pool, by job kind (#469: where streaming's time goes, for flight_perf's jobs, diag.js). Every
+// message to a worker but the ground's is stamped (tq, the page's clock) and its reply carries the worker's own times
+// (absolute, performance.timeOrigin + now, so comparable across the threads: streamWorker.js); the clients add what only
+// they know (jobStat: queue, the wait before it was sent; hold, a reply's wait before it's applied; apply, its main-thread
+// time). Fields a kind, each { n, ms, max }:
+//   inbox: sent -> the worker started it (behind other jobs there); work: its handling there; back: the worker done -> the
+//   page's handler ran (the main thread busy); hand: that handler's own time (pool.js onmessage, the client's sync part)
+export const JOBS = {};
+export function jobStat(kind, field, ms) { if (!(ms >= 0)) return; const K = (JOBS[kind] ||= {}), e = (K[field] ||= { n: 0, ms: 0, max: 0 }); e.n++; e.ms += ms; if (ms > e.max) e.max = ms; }
+// the replies handled on the page so far: { n, ms } (diag.js: worker replies between two frames, the main thread's time in them)
+export const REPLIES = { n: 0, ms: 0 };
+// the pool's jobs in flight (sent, not yet answered), all workers: 0 = every worker idle (about: a message the worker
+// answers with nothing counts till the worker's next reply, wn)
+export const poolInflight = () => { if (!P) return null; let n = 0; for (const W of P.ws) n += Math.max(0, W.sent - W.wn); return n; };
+const T0 = typeof performance !== 'undefined' ? performance.timeOrigin : 0;
 
 class Pool {
   constructor(n) {
@@ -38,8 +53,13 @@ class Pool {
     this.ws = Array.from({ length: n }, (_, i) => this.make(i));
   }
   make(i) {
-    const W = { i, w: new Worker(new URL('./streamWorker.js', import.meta.url), { type: 'module' }), lay: [], held: null };
-    W.w.onmessage = (e) => { const d = e.data; if (d.wb != null) { W.busy = d.wb; W.busyK = d.wbk; W.busyN = d.wbn; } if (d.k === 'layout') { this.layDone(W, d); this.layout?.(d, W); } else this.subs.get(d.g)?.(d, W); };
+    const W = { i, w: new Worker(new URL('./streamWorker.js', import.meta.url), { type: 'module' }), lay: [], held: null, sent: 0, wn: 0 };
+    const post = W.w.postMessage.bind(W.w); W.w.postMessage = (m, tr) => { if (m && m.k !== 'ground') { m.tq = performance.now(); W.sent++; } post(m, tr); }; // (stamped: JOBS)
+    W.w.onmessage = (e) => {
+      const d = e.data, ta = performance.now(); if (d.wb != null) { W.busy = d.wb; W.busyK = d.wbk; W.busyN = d.wbn; } if (d.wn != null) W.wn = d.wn;
+      try { if (d.k === 'layout') { this.layDone(W, d); this.layout?.(d, W); } else this.subs.get(d.g)?.(d, W); }
+      finally { const t = performance.now(), ms = t - ta; REPLIES.n++; REPLIES.ms += ms; if (d.tq != null && d.kd) { jobStat(d.kd, 'inbox', d.ts - T0 - d.tq); jobStat(d.kd, 'work', d.te - d.ts); jobStat(d.kd, 'back', ta - (d.te - T0)); jobStat(d.kd, 'hand', ms); } }
+    };
     // (a throw the handlers didn't catch, or the script not loaded: every client told, each gives up what it had there)
     W.w.onerror = (e) => { e.preventDefault?.(); console.warn('[stream pool] worker ' + i + ':', e.message || e); this.layoutErr?.(W, e); for (const f of [...this.subs.values()]) f({ dead: true, why: String(e.message || e) }, W); };
     return W;
