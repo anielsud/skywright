@@ -617,7 +617,7 @@ export async function safetyCheck(w) {
       if (k < 30 * 8 || k % EVERY) continue;
       out.samples++;
       // bodies drawn (positions), and the moving cars' places and headings
-      const bodies = []; for (let i = 0; i < V.nbLast; i++) { B.getMatrixAt(S[i], m4); bodies.push(bp.setFromMatrixPosition(m4).clone()); }
+      const bodies = [], ids = V.held ? [...V.held].map((c) => c.slot) : S.slice(0, V.nbLast); for (const k of ids) { B.getMatrixAt(k, m4); bodies.push(bp.setFromMatrixPosition(m4).clone()); } // (the moving cars' slots: each car its own while drawn, vehicles.js held)
       const cars = V.cars.filter((c) => !c.path.loop && c.path.pts).map((c) => { V.pathPoint(c.path, c.s, p, d); return { c, x: p.x, z: p.z, dx: d.x, dz: d.z, L: V.model(c.type).L, W: V.model(c.type).W }; });
       const near = cars.filter((q) => Math.hypot(q.x - cam.x, q.z - cam.z) < 400); out.cars += near.length; for (const q of near) { if (q.c.v < 0.3) out.still++; else out.moving++; }
       // lamps: four a car (head, head, tail, tail), packed

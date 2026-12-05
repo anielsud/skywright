@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { KIND } from './layout/format.js';
 
+const GRID = 250; // (m: the junctions' cells, update)
 const G = 18, A = 3, R = 2, CYCLE = 2 * (G + A + R); // seconds: green, amber, all red (per group)
 
 // The pole's place at a junction (node point c, the lanes in and out of it): on a corner's pavement, KERB metres past
@@ -126,7 +127,10 @@ export class Signals {
     if (!this.heads || !cam) return;
     if (!this.at || Math.hypot(cam.x - this.at.x, cam.z - this.at.z) > 60) {
       this.at = { x: cam.x, z: cam.z };
-      const near = []; for (const n of this.nodes.values()) { const d = Math.hypot(n.x - cam.x, n.z - cam.z); if (d < 450) near.push([d, n]); }
+      // (the junctions by GRID m cell, made once: only the cells within 450 m looked at, not all of a city's, #469)
+      if (!this.grid) { this.grid = new Map(); for (const n of this.nodes.values()) { const k = Math.floor(n.x / GRID) + ',' + Math.floor(n.z / GRID); let a = this.grid.get(k); if (!a) this.grid.set(k, (a = [])); a.push(n); } }
+      const near = [], r = Math.ceil(450 / GRID), gx = Math.floor(cam.x / GRID), gz = Math.floor(cam.z / GRID);
+      for (let i = gx - r; i <= gx + r; i++) for (let j = gz - r; j <= gz + r; j++) { const a = this.grid.get(i + ',' + j); if (a) for (const n of a) { const d = Math.hypot(n.x - cam.x, n.z - cam.z); if (d < 450) near.push([d, n]); } }
       near.sort((a, b) => a[0] - b[0]); this.near = near.slice(0, this.MAX / 4).map((e) => e[1]);
       const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3();
       let np = 0, nh = 0;
@@ -141,16 +145,18 @@ export class Signals {
       // lamps: red, amber, green, top to bottom, on the head's face
       const m2 = new THREE.Matrix4(), o = new THREE.Vector3();
       for (const n of this.near) for (const hd of n.heads) { if (hd.slot === undefined || hd.slot >= nh) continue; for (let k = 0; k < 3; k++) { o.set(0, 4.75 - k * 0.33, 3.0).applyQuaternion(hd.q).add(hd.c); this.lamps.setMatrixAt(hd.slot * 3 + k, m2.compose(o, hd.q, one)); } }
-      this.lamps.instanceMatrix.needsUpdate = true;
+      this.lamps.instanceMatrix.needsUpdate = true; this.lit = new Map(); // (slot -> its state written: dealt again, all written)
     }
-    const C = this.lamps.instanceColor.array, dim = 0.06;
+    // (a head's lamps written only when its light changes, #469)
+    const C = this.lamps.instanceColor.array, dim = 0.06, lit = (this.lit ??= new Map()); let any = false;
     for (const n of this.near) for (const hd of n.heads) {
       if (hd.slot === undefined) continue;
       const c = (t + n.off + (hd.group ? G + A + R : 0)) % CYCLE, s = c < G ? 2 : c < G + A ? 1 : 0, o = hd.slot * 9;
+      if (lit.get(hd.slot) === s) continue; lit.set(hd.slot, s); any = true;
       C[o] = s === 0 ? 3 : dim; C[o + 1] = dim; C[o + 2] = dim; // red
       C[o + 3] = s === 1 ? 3 : dim; C[o + 4] = s === 1 ? 1.6 : dim; C[o + 5] = dim; // amber
       C[o + 6] = dim; C[o + 7] = s === 2 ? 3 : dim; C[o + 8] = s === 2 ? 1.6 : dim; // green
     }
-    this.lamps.instanceColor.needsUpdate = true;
+    if (any) this.lamps.instanceColor.needsUpdate = true;
   }
 }
