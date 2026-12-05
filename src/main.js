@@ -41,6 +41,7 @@ import { Blackbox } from './blackbox.js';
 import { designSummary, trackHangar } from './buildStats.js';
 import { loadReal } from './realworld.js';
 import { roadHint } from './landStart.js';
+import { retireStandIns, clearStandIns } from './standIns.js';
 import { trafficModels } from './trafficModels.js';
 import { newStart, mark, phases, gpuFamily, frameStats, PERF_WINDOW_MS } from './startStats.js';
 import { aircraftLights, updateAircraftLights } from './navLights.js';
@@ -85,6 +86,11 @@ const canvas = document.getElementById('c');
 // context is made, so a change applies after a restart. flight_ready/flight_perf carry msaa (#463: its cost on the tablet)
 try { localStorage.removeItem('skywright.aaOff'); } catch { /* (1.294's ?aa=0 flag, gone) */ }
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: settings.smoothEdges !== false, powerPreference: 'high-performance' });
+// Opaque draws grouped by shader program, then by material (three's own order is by material id only, which brought the
+// same program back again and again between others). Switching program costs ~60 µs a draw at 4x CPU throttle, against
+// ~7-20 µs for a draw that keeps it: ~70 programs drawn in ~95 runs a NYC Low frame before this (#474)
+const progOf = (m) => renderer.properties.get(m).currentProgram?.id ?? 0;
+renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || progOf(a.material) - progOf(b.material) || a.material.id - b.material.id || a.z - b.z || a.id - b.id);
 const MSAA = (() => { try { return !!renderer.getContext().getContextAttributes()?.antialias; } catch { return null; } })(); // (what the browser granted)
 const diag = new Diag(renderer.getContext()); // (flight_perf's GPU time, long animation frames, CPU probe, worker busy time: diag.js, #463)
 let battery = null; try { navigator.getBattery?.().then((b) => { battery = b; }).catch(() => {}); } catch { /* (no Battery API) */ }
@@ -1087,6 +1093,7 @@ function collectGpu(root) {
 }
 function endFlight(restarting = false) {
   if (!F) return;
+  clearStandIns();
   trackFlightEnd(F, restarting ? 'restart' : 'hangar');
   net.detach(); if (!restarting) net.leave();
   if (updatePending) { if (isoOnly) location.reload(); else reloadFresh(); return; } // (isoOnly: for cross-origin isolation, the caches kept: isoCheck)
@@ -1733,6 +1740,7 @@ function frameBody(dt) {
       // A program first made DURING the draw is a stall: the frame waits for it to compile (#273). Ones readyFirst made
       // between frames are not: those objects wait hidden. (Under the loading screen, compiling in the draw is the point.)
       if (!F.warm && progs.length > n0) { const names = progs.slice(n0).map((p) => `${p.name} ${p.cacheKey?.slice(-48)}`).join(' | '); console.warn(`[shaders] ${progs.length - n0} compiled in flight, stalling a frame: ${names}`); window.__inflightCompiles = (window.__inflightCompiles || 0) + progs.length - n0; }
+      if (!F.warm) retireStandIns(); // (the shader warm-up stand-ins: drawn no more 60 frames in, standIns.js)
       if (!F.warm && F.world.later?.length) { FB.later = grant('later', 6); F.world.later.shift()(); spent('later'); FB.later = 6; } // (what the World left till after the start: one job a frame, its shaders compiled hidden, readyFirst)
       if (restore) { restore(); compileWith(F.scene, F.effects.boom, warm); } // and every shader as lit by a crash's explosion flash (effects.js)
       // ...and until the ground photos have arrived (their upload, and the rock impostors' re-capture, would hitch), and the street cars' models (startFlight loads them first, so this is a safety net)

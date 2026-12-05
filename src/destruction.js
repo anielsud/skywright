@@ -27,6 +27,7 @@
 import * as THREE from 'three';
 import { DMG, DMG_SLOTS, DMG_HOLES, C, buildingMaterial, buildingDepthMaterial, tierCells } from './buildings.js';
 import { FOG } from './shaders.js';
+import { standIn } from './standIns.js';
 
 const K_BLD = 800; // J per m³ of building: the energy that brings it down
 const K_HOLE = 9000; // J per m³ punched out of it
@@ -120,12 +121,12 @@ export class Destruction {
     for (let k = 0; k < n; k++) m.setMatrixAt(k, ZERO);
     m.setMatrixAt(0, PARK); // (one instance always drawn: its shaders, and its shadow shader, compile behind the loading screen)
     m.count = 1; m.frustumCulled = false; m.castShadow = bld && this.T.shadows; m.receiveShadow = true;
-    this.group.add(m); P.mesh = m;
+    this.group.add(standIn(m)); P.mesh = m; // (that parked instance drawn no more once the flight's under way, till one is used: standIns.js, #474)
     return P;
   }
   take(P) {
     const k = P.i; P.i = (P.i + 1) % P.n; if (P.i === 0) P.i = 1; // (instance 0 stays parked)
-    P.used = Math.max(P.used, k + 1); P.mesh.count = P.used;
+    P.used = Math.max(P.used, k + 1); P.mesh.count = P.used; P.mesh.layers.mask = 1; // (in use: drawn again, standIns.js)
     return k;
   }
   // a piece of debris: position, velocity, size (x, y, z), look ([cell, r, g, b] for building pieces, colour for shards)
@@ -201,7 +202,7 @@ export class Destruction {
     const m = new THREE.InstancedMesh(g, mat, n); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     for (let k = 0; k < n; k++) m.setMatrixAt(k, ZERO);
     m.setMatrixAt(0, PARK); m.count = 1; m.frustumCulled = false;
-    this.group.add(m);
+    this.group.add(standIn(m));
     return { m, A, B, n, i: 1, used: 1 };
   }
   scorches(n) {
@@ -214,10 +215,10 @@ export class Destruction {
     const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), mat, n);
     for (let k = 0; k < n; k++) m.setMatrixAt(k, ZERO);
     m.setMatrixAt(0, PARK); m.count = 1; m.frustumCulled = false; m.renderOrder = 1;
-    this.group.add(m);
+    this.group.add(standIn(m));
     return { m, n, i: 1, used: 1 };
   }
-  ring(R) { const k = R.i; R.i = (R.i + 1) % R.n || 1; R.used = Math.max(R.used, k + 1); R.m.count = R.used; return k; }
+  ring(R) { const k = R.i; R.i = (R.i + 1) % R.n || 1; R.used = Math.max(R.used, k + 1); R.m.count = R.used; R.m.layers.mask = 1; return k; }
 
   // ---------------- buildings: state, look, slots, flags ----------------
   // a collision entry's box: { x, z, ux, uz, hl, hw } (towns/OSM: e.ob; New York: the box in the entry; else a square).

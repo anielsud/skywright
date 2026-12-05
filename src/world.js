@@ -73,6 +73,9 @@ export const WEATHER = {
 // the airport's far stand-in (World.buildAirport, addParked): from AIRPORT_FAR m (at the flight camera's 60°: 0.25 px a
 // metre at 720p) only its faces of AIRPORT_FAR_FACE m² and up, and the parked planes as a prism a part (farLod.js)
 const AIRPORT_FAR = 2500, AIRPORT_FAR_FACE = 8;
+// the parked planes: their far stand-ins (farLod.js) from this far from the apron (as traffic.js PATTERN_FAR: a Kestrel's
+// stand-in error well under a pixel at 720p), the rest of the airport still near
+const PARKED_FAR = 800;
 const SHORE_CHUNK = 12000; // m: the shore water mesh is cut into squares this size (World.buildShoreWater): big, as the whole core's shores are a few draws' worth of triangles, and each square is a draw
 const CORE_CHUNKS = 8; // the core terrain mesh is cut into this many squares a side (World.coreChunks)
 const QUALITY = {
@@ -1204,9 +1207,15 @@ export class World {
       if (o.userData.far) standInInto(B, o.userData.far, o.position.x, o.position.y, o.position.z, s[2]);
       return o;
     });
-    const P = (this.parked = batchParked(placed)), near = lod?.near ?? this.group; // (as few draw calls as their materials allow: parkedBatch.js)
+    const P = (this.parked = batchParked(placed)); let near = lod?.near ?? this.group; // (as few draw calls as their materials allow: parkedBatch.js)
+    const g = lod && B.n ? B.toGeometry() : null;
+    if (g) { // (past PARKED_FAR the parked planes too are their far stand-ins, as the pattern plane's from PATTERN_FAR: ~30 draws as 1, #474)
+      const c = new THREE.Vector3(); for (const o of placed) c.add(o.position); c.divideScalar(placed.length);
+      const pl = (this.parkedLOD = new FarLOD(PARKED_FAR, c)); lod.near.add(pl); near = pl.near;
+      const m2 = new THREE.Mesh(g, this.airportMat); m2.receiveShadow = true; m2.name = 'parked mid'; pl.far.add(m2);
+    }
     for (const o of P.objects) near.add(this.nearShadow(o));
-    if (lod && B.n) { const m = new THREE.Mesh(B.toGeometry(), this.airportMat); m.receiveShadow = true; m.name = 'parked far'; lod.far.add(m); }
+    if (g) { const m = new THREE.Mesh(g, this.airportMat); m.receiveShadow = true; m.name = 'parked far'; lod.far.add(m); }
   }
 
   // ---------------- vegetation ----------------

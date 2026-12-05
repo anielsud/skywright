@@ -32,6 +32,7 @@ import { KEEP_PARTS } from './airportGround.js';
 import { Lanes } from './pool.js';
 import { floraWorker } from './floraWork.js';
 import { isShared, shareable, canShare } from './ground.js';
+import { standIn } from './standIns.js';
 
 const V3 = THREE.Vector3;
 const IMP_CH = 6; // impostor chunks: 6 x 6 cells (1650 m), each its own draw with a bounding sphere (frustum culled)
@@ -499,7 +500,7 @@ export class Flora {
     this.imp = new THREE.Group(); this.imp.visible = false; this.group.add(this.imp);
     // an empty stand-in chunk, always there, so the impostor shader compiles behind the loading screen with everything
     // else (the real chunks only appear as the forest streams in, a second into the flight: a hitch on the tablet)
-    this.impWarm = new THREE.Mesh(this.impBuf(1).g, this.impMat); this.impWarm.frustumCulled = false; this.group.add(this.impWarm);
+    this.impWarm = new THREE.Mesh(this.impBuf(1).g, this.impMat); this.impWarm.frustumCulled = false; this.group.add(standIn(this.impWarm));
     this.impCh = new Map(); this.impBig = new Map(); this.impDirtyCh = new Set(); this.impN = 0; this.impTmp = { pos: new Float32Array(0), data: new Float32Array(0) };
     for (const V of this.vars) V.ext = Math.abs(V.bC.y) + V.bR * 1.42; // reach of a quad from the tree's foot, per unit scale
     if (this.atlas.ready) this.capture();

@@ -454,11 +454,11 @@ export class Vehicles {
       if (tick) for (const c of this.held) if (c.seen !== FN) { const k = c.slot; B.setVisibleAt(k, false); sc[k] = null; this.freeB.push(k); c.slot = null; this.held.delete(c); } // (not drawn this frame: its slot back)
       for (let i = nw; i < (this.nwLast || 0); i++) { B.setVisibleAt(S[NS - 1 - i], false); sc[S[NS - 1 - i]] = null; }
       this.nbLast = nb; this.nwLast = nw;
-      const bl = this.blobs, p0 = this.pBlobDirty ? 0 : this.pBlobN; bl.count = this.nBlob; this.pBlobDirty = false; // (the parked blobs uploaded only when dealt)
+      const bl = this.blobs, p0 = this.pBlobDirty ? 0 : this.pBlobN; bl.count = this.nBlob; bl.visible = this.nBlob > 0; this.pBlobDirty = false; // (the parked blobs uploaded only when dealt)
       if (this.nBlob > p0) { bl.instanceMatrix.clearUpdateRanges(); bl.instanceMatrix.addUpdateRange(p0 * 16, (this.nBlob - p0) * 16); bl.instanceMatrix.needsUpdate = true; }
     }
     const lg = this.lights.geometry;
-    lg.setDrawRange(0, nl);
+    lg.setDrawRange(0, nl); this.lights.visible = nl > 0; // (none lit: no draw, #474)
     if (nl) for (const a of [lg.attributes.position, lg.attributes.color]) { a.clearUpdateRanges(); a.addUpdateRange(0, nl * 3); a.needsUpdate = true; }
     this.lightsOn = nl;
     this.updateTrain(dt);

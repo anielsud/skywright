@@ -12,6 +12,7 @@
 // Shaders that use modelMatrix for a mesh's own frame (cabin sun, grime, heat glow) take the batching matrix into
 // account (USE_BATCHING): see cabinLight.js, planeMaterials.js, sonic.js.
 import * as THREE from 'three';
+import { matKey, modeOf, PER_VERTEX, sharedMaterial, withFields, WRAPS, RELIEF_K } from './materialMerge.js';
 
 const _m = new THREE.Matrix4(), _inv = new THREE.Matrix4(), FLIP = new THREE.Matrix4().makeScale(-1, 1, 1);
 // A mirrored mesh (a symmetric part's left-hand copy: its matrix has a negative determinant) is drawn by three with its
@@ -27,6 +28,41 @@ function mirrored(g, cache) {
   const cs = c.attributes.cabinSun; if (cs) for (let i = 0; i < cs.count; i++) cs.array[i * 4 + 1] = -cs.array[i * 4 + 1];
   cache.set(g, c); return c;
 }
+// Fewer shader programs (#474). A program switch is what a draw costs most (~60 µs at 4x CPU throttle, against ~7-20 µs
+// for a draw that keeps its program), and a plane brought ~30 programs a frame. Materials alike but for which maps they
+// have (one with a colour map, one with roughness and bump maps, one with none) are each a program of their own: here
+// each such group gets the same set, the missing ones neutral 1x1 textures that change nothing (white: colour, roughness,
+// metalness, emissive, alpha and AO multiplied by 1; a bump map with no slope), on the same uv channel as the others'.
+const MAPS = ['map', 'roughnessMap', 'metalnessMap', 'bumpMap', 'emissiveMap', 'alphaMap', 'aoMap'];
+let _white = null;
+const neutral = (k, channel) => {
+  _white ??= new Map();
+  const key = k + '|' + channel; let t = _white.get(key); if (t) return t;
+  t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); t.channel = channel; t.needsUpdate = true;
+  if (k === 'map' || k === 'emissiveMap') t.colorSpace = THREE.SRGBColorSpace;
+  t.name = 'neutral ' + k; t.userData.neutral = true; _white.set(key, t); return t;
+};
+const progKey = (m) => [m.type, m.customProgramCacheKey?.() ?? '', m.side, !!m.vertexColors, !!m.transparent, m.alphaTest > 0, !!m.flatShading, m.clearcoat > 0, m.sheen > 0, m.transmission > 0, m.iridescence > 0, !!m.normalMap, !!m.envMap, JSON.stringify(m.defines || {})].join('|');
+// The batches draw copies with the group's maps (each with its original's hooks, and its place in materialMerge.js's
+// tables, so it merges as the original would); the plane's own materials stay as they were, so a part knocked off and
+// drawn by itself again draws with a program compiled at load.
+function withHooks(m) {
+  const c = m.clone(); c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; // (clone doesn't copy them)
+  if (WRAPS.has(m)) WRAPS.set(c, WRAPS.get(m)); if (RELIEF_K.has(m)) RELIEF_K.set(c, RELIEF_K.get(m));
+  return c;
+}
+// mats: the plane's materials. Returns original -> the material its batch draws with (itself when it has the maps already)
+export function unifiedMaps(mats) {
+  const groups = new Map(), out = new Map();
+  for (const m of mats) { out.set(m, m); if (!m.isMeshStandardMaterial || m.userData.noUnify) continue; const k = progKey(m); let g = groups.get(k); if (!g) groups.set(k, (g = [])); g.push(m); }
+  for (const g of groups.values()) {
+    if (g.length < 2) continue;
+    const want = new Map(); for (const m of g) for (const k of MAPS) if (m[k] && !want.has(k)) want.set(k, m[k].channel);
+    if (MAPS.some((k) => want.has(k) && g.some((m) => m[k] && m[k].channel !== want.get(k)))) continue; // (maps on different uv channels: leave the group be)
+    for (const m of g) { const miss = [...want].filter(([k]) => !m[k]); if (!miss.length) continue; const c = withHooks(m); for (const [k, ch] of miss) c[k] = neutral(k, ch); out.set(m, c); }
+  }
+  return out;
+}
 const attrSig = (g) => Object.keys(g.attributes).sort().map((k) => { const a = g.attributes[k]; return k + a.itemSize + a.array.constructor.name + (a.normalized ? 'n' : ''); }).join(',') + (g.index ? '|i' : '|-');
 
 // Built lazily (first visual frame), after anything that swaps the plane's materials at setup (SonicFX's heat copies).
@@ -38,7 +74,7 @@ export function batchAircraft(ac) {
     if (u.prop?.userData?.disc) skip.add(u.prop.userData.disc);
   }
   root.updateMatrixWorld(true); _inv.copy(root.matrixWorld).invert();
-  const buckets = new Map(), mir = new Map();
+  const buckets = new Map(), mir = new Map(), take = [];
   root.traverse((o) => {
     if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || o.isBatchedMesh || skip.has(o)) return;
     const mat = o.material, g = o.geometry;
@@ -47,21 +83,39 @@ export function batchAircraft(ac) {
     if (o.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) return; // (per-object uniform hooks)
     const flip = _m.multiplyMatrices(_inv, o.matrixWorld).determinant() < 0;
     if (flip && g.attributes.tangent) return; // (its handedness would need flipping too: leave it be)
-    const key = mat.uuid + '|' + (o.castShadow ? 1 : 0) + (o.receiveShadow ? 1 : 0) + (o.userData.innerShadow ? 'i' : '') + '|' + o.layers.mask + '|' + attrSig(g); // (interior casters apart: Aircraft.setInsideView switches their batch's shadow)
-    let b = buckets.get(key); if (!b) buckets.set(key, (b = { mat, list: [], cast: o.castShadow, recv: o.receiveShadow, mask: o.layers.mask, inner: !!o.userData.innerShadow }));
-    b.list.push({ o, g: flip ? mirrored(g, mir) : g, flip });
+    take.push({ o, g, flip });
   });
-  const B = { root, batches: [], entries: [], draws: 0, meshes: 0 };
+  const U = unifiedMaps(new Set(take.map((x) => x.o.material))); // (the material each batch draws with: unifiedMaps)
+  for (const { o, g, flip } of take) {
+    const mat = U.get(o.material);
+    // (materials that can share a draw, materialMerge.js: equal but for colour, roughness and metalness, or a relief kind,
+    // under hooks with no state of their own, one material with those per vertex, as parkedBatch.js does, #474)
+    const mode = modeOf(mat);
+    const key = mode + '|' + matKey(mat, PER_VERTEX[mode]) + '|' + (o.castShadow ? 1 : 0) + (o.receiveShadow ? 1 : 0) + (o.userData.innerShadow ? 'i' : '') + '|' + o.layers.mask + '|' + attrSig(g); // (interior casters apart: Aircraft.setInsideView switches their batch's shadow)
+    let b = buckets.get(key); if (!b) buckets.set(key, (b = { mat, mode, list: [], cast: o.castShadow, recv: o.receiveShadow, mask: o.layers.mask, inner: !!o.userData.innerShadow }));
+    b.list.push({ o, g, flip, mat });
+  }
+  const B = { root, batches: [], entries: [], draws: 0, meshes: 0, owned: [...new Set(U.values())].filter((m) => !U.has(m)) };
   for (const b of buckets.values()) {
-    if (b.list.length < 2) continue; // one mesh: nothing to gain
-    const geos = new Map(); let nv = 0, ni = 0;
-    for (const { g } of b.list) if (!geos.has(g)) { geos.set(g, -1); nv += g.attributes.position.count; ni += g.index ? g.index.count : 0; }
-    const batch = new THREE.BatchedMesh(b.list.length, nv, ni || undefined, b.mat);
-    batch.castShadow = b.cast; batch.receiveShadow = b.recv; batch.layers.mask = b.mask; batch.frustumCulled = false; // (per instance instead)
-    batch.sortObjects = !!b.mat.transparent; batch.userData.cosmetic = true; batch.userData.innerShadow = b.inner; batch.name = 'acBatch';
-    for (const g of geos.keys()) geos.set(g, batch.addGeometry(g));
-    for (const { o, g, flip } of b.list) {
-      const id = batch.addInstance(geos.get(g));
+    // (one mesh batched too: not a draw saved, but its program the batched one, shared with the rest, not a program of its own, #474)
+    const mats = new Set(b.list.map((x) => x.mat)), per = mats.size > 1 ? b.mode : 'none';
+    const mat = per === 'none' ? b.mat : sharedMaterial(b.mat, per); if (mat !== b.mat) B.owned.push(mat);
+    // (each source geometry with its material's per-vertex fields, mirrored if its mesh is: the geometry the batch gets)
+    const geos = new Map(), fields = new Map(); let nv = 0, ni = 0;
+    for (const x of b.list) {
+      const k = x.g.uuid + '|' + (per === 'none' ? '' : x.mat.uuid) + (x.flip ? '|f' : ''); x.k = k; if (geos.has(k)) continue;
+      const fk = x.g.uuid + '|' + (per === 'none' ? '' : x.mat.uuid); let fg = fields.get(fk); if (!fg) fields.set(fk, (fg = withFields(x.g, x.mat, per)));
+      const g = x.flip ? mirrored(fg, mir) : fg; geos.set(k, g); nv += g.attributes.position.count; ni += g.index ? g.index.count : 0;
+    }
+    const batch = new THREE.BatchedMesh(b.list.length, nv, ni || undefined, mat);
+    batch.castShadow = b.cast; batch.receiveShadow = b.recv; batch.layers.mask = b.mask; batch.frustumCulled = false;
+    // (and not per instance either: a plane is on screen nearly whole, and three's per-instance culling re-tested every
+    // part and re-uploaded the batch's draw list on every draw, the shadow maps' too: ~90 µs a batch at 4x, #474)
+    batch.perObjectFrustumCulled = false;
+    batch.sortObjects = !!mat.transparent; batch.userData.cosmetic = true; batch.userData.innerShadow = b.inner; batch.name = 'acBatch';
+    const ids = new Map(); for (const [k, g] of geos) ids.set(k, batch.addGeometry(g));
+    for (const { o, k, flip } of b.list) {
+      const id = batch.addInstance(ids.get(k));
       B.entries.push({ o, batch, id, flip, mat: o.material, geo: o.geometry, ver: o.geometry.attributes.position.version, mask: o.layers.mask });
       o.layers.mask = 0; // (no camera or shadow map draws it: the batch does)
     }
@@ -104,5 +158,6 @@ export function unbatchAircraft(B) {
   if (!B) return;
   for (const e of B.entries) e.o.layers.mask = e.mask;
   for (const b of B.batches) { b.removeFromParent(); b.dispose(); }
+  for (const m of B.owned || []) m.dispose();
   B.entries.length = 0; B.batches.length = 0;
 }

@@ -63,7 +63,7 @@ export class Billboards {
     };
     const mat = new THREE.ShaderMaterial({ vertexShader: vert, fragmentShader: frag, uniforms: this.uniforms, transparent: true, depthWrite: false, depthTest,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending });
-    this.mesh = new THREE.Mesh(g, mat); this.mesh.frustumCulled = false; this.geo = g;
+    this.mesh = new THREE.Mesh(g, mat); this.mesh.frustumCulled = false; this.mesh.visible = false; this.geo = g;
     this.mesh.renderOrder = additive ? 3 : 2;
   }
   set(i, x, y, z, size, rot, r, g, b, a) {
@@ -72,7 +72,7 @@ export class Billboards {
     this.col[i * 4] = r; this.col[i * 4 + 1] = g; this.col[i * 4 + 2] = b; this.col[i * 4 + 3] = a;
   }
   commit(n) {
-    this.count = n; this.geo.instanceCount = n;
+    this.count = n; this.geo.instanceCount = n; this.mesh.visible = n > 0; // (nothing to show: no draw call, #474)
     for (const k of ['iPos', 'iColor', 'iSizeRot']) { const at = this.geo.attributes[k]; at.needsUpdate = true; at.clearUpdateRanges?.(); }
   }
   updateCamera(camera, fog) {
