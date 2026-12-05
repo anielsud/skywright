@@ -34,20 +34,21 @@ const LAT_PAD = 56; // (m past the chunk: the rules read the ground at a road's 
 // edge rule: the finer side adapts to the coarser side's edge points): that terrain's heights at the side's EDGE_STEP points,
 // from its low corner (x0 or z0) on, which the side's ground points take (drawn and physics), so the two meet; c: the
 // four corners' (null: a corner every chunk about is the layout's)
-export function meshChunk(L, grid, G, level = 'fine', edgeH = null) {
+export function meshChunk(L, grid, G, level = 'fine', edgeH = null, opt = {}) {
   const t0 = performance.now(), fine = level === 'fine', lat = latticeOf(L, grid), g = latticeGround(grid, lat, G), R = makeRules(L.net, g, !!L.city, grid.wl ?? -Infinity, [L.x0 - 30, L.z0 - 30, L.x0 + L.size + 30, L.z0 + L.size + 30]);
   const X0 = Math.round(L.x0 * 100), Z0 = Math.round(L.z0 * 100), S = Math.round(L.size * 100);
   // ---- the points (centimetres while they're gathered)
-  const PX = [], PZ = [], key = new Map(), kinds = [];
-  const add = (X, Z) => { const k = X * 1e7 + Z; let i = key.get(k); if (i == null) { i = PX.length; key.set(k, i); PX.push(X); PZ.push(Z); kinds.push(0); } return i; };
+  const B = fine && opt.pts ? opt.pts : null; // (the bake's points (meshPack.js, #475): everything to the heights given, not worked out)
+  const PX = B ? B.PX : [], PZ = B ? B.PZ : [], key = new Map(), kinds = B ? B.kinds : [];
+  const add = (X, Z) => { X += 0; Z += 0; /* (-0 as 0: Math.round(-0.3) is -0, and the bake stores points as integers, #475) */ const k = X * 1e7 + Z; let i = key.get(k); if (i == null) { i = PX.length; key.set(k, i); PX.push(X); PZ.push(Z); kinds.push(0); } return i; };
   const pre = !fine && L.edge; // (coarse, with the bake's edge points (format.js eg): no outlines)
-  const O = pre ? edgeOnly(L.edge) : L.outline || chunkOutlines(L.net, L.areas, L, fine ? R.seams(L.x0 - 30, L.z0 - 30, L.x0 + L.size + 30, L.z0 + L.size + 30) : []), ol = O.P.map(([x, z]) => add(x, z)), tOut = performance.now() - t0; // (the outlines: from the network, outline.js)
-  const E = []; for (const [a0, b0, k] of O.E) { const a = ol[a0], b = ol[b0]; E.push([a, b, k]); kinds[a] |= 1 << k; kinds[b] |= 1 << k; }
-  for (const [i, m] of O.edgeBits) kinds[ol[i]] = m; // (a point on the chunk's edge: its regions as the chunk beside sees them too (outline.js))
+  const O = B ? null : pre ? edgeOnly(L.edge) : L.outline || chunkOutlines(L.net, L.areas, L, fine ? R.seams(L.x0 - 30, L.z0 - 30, L.x0 + L.size + 30, L.z0 + L.size + 30) : []), ol = O ? O.P.map(([x, z]) => add(x, z)) : null, tOut = performance.now() - t0; // (the outlines: from the network, outline.js)
+  const E = B ? B.E : []; if (!B) for (const [a0, b0, k] of O.E) { const a = ol[a0], b = ol[b0]; E.push([a, b, k]); kinds[a] |= 1 << k; kinds[b] |= 1 << k; }
+  if (!B) for (const [i, m] of O.edgeBits) kinds[ol[i]] = m; // (a point on the chunk's edge: its regions as the chunk beside sees them too (outline.js))
   // (fine: each outline edge through a level crossing's circle, and LX_STEP m past it, split every LX_STEP m: inside, the
   // crossing's steep plane; outside, each way's own profile. A long edge across the circle's edge leaves only long thin
   // triangles there (its other points metres away), each tilted its own way: a step at their creases)
-  if (fine) for (const J of L.net.junctions) { if (!J.lx) continue; const cx = J.x * 100, cz = J.z * 100, R0 = (J.r + LX_STEP) * 100, st = LX_STEP * 100;
+  if (fine && !B) for (const J of L.net.junctions) { if (!J.lx) continue; const cx = J.x * 100, cz = J.z * 100, R0 = (J.r + LX_STEP) * 100, st = LX_STEP * 100;
     for (let e = E.length - 1; e >= 0; e--) { const [a0, b0, k] = E[e], sw = PX[a0] > PX[b0] || (PX[a0] === PX[b0] && PZ[a0] > PZ[b0]), a = sw ? b0 : a0, b = sw ? a0 : b0; /* (from its lower end: an edge two regions share is split at the same points from both) */ if ((PX[a] === PX[b] && (PX[a] === X0 || PX[a] === X0 + S)) || (PZ[a] === PZ[b] && (PZ[a] === Z0 || PZ[a] === Z0 + S))) continue; // (not along the chunk's edge: the chunk beside has it whole)
       const dx = PX[b] - PX[a], dz = PZ[b] - PZ[a], l = Math.hypot(dx, dz); if (l < 2 * st) continue; const fx = PX[a] - cx, fz = PZ[a] - cz, A = l * l, B = 2 * (fx * dx + fz * dz), Cq = fx * fx + fz * fz - R0 * R0, D = B * B - 4 * A * Cq; if (D <= 0) continue;
       const t0 = Math.max(0, (-B - Math.sqrt(D)) / (2 * A)), t1 = Math.min(1, (-B + Math.sqrt(D)) / (2 * A)); if (t1 <= t0) continue; const ins = [];
@@ -58,7 +59,7 @@ export function meshChunk(L, grid, G, level = 'fine', edgeH = null) {
   // (the hi grid's and the carriageway's own keep clear of it): a long one leaves long thin triangles beside it (a verge, a
   // bank's foot along a road on a grade), each tilted by points tens of metres away: walls and steps across the road's edge.
   // Once per edge, its regions' kinds together (the mesh's order picks its height): an edge two regions share split alike)
-  if (fine) { const sob = streetOverBed(L.net).has, hOf = (x, z, K) => { const kind = K & (1 << KIND.tarmac) && !(K & (1 << KIND.ballast) && !sob(x, z)) ? KIND.tarmac : K & (1 << KIND.ballast) ? KIND.ballast : K & ((1 << KIND.kerb) | (1 << KIND.pave)) ? KIND.pave : PAVED.find((q) => q !== KIND.lip && K & (1 << q)) ?? null; return kind == null ? R.ground(x, z) : R.drawn(x, z, kind); };
+  if (fine && !B) { const sob = streetOverBed(L.net).has, hOf = (x, z, K) => { const kind = K & (1 << KIND.tarmac) && !(K & (1 << KIND.ballast) && !sob(x, z)) ? KIND.tarmac : K & (1 << KIND.ballast) ? KIND.ballast : K & ((1 << KIND.kerb) | (1 << KIND.pave)) ? KIND.pave : PAVED.find((q) => q !== KIND.lip && K & (1 << q)) ?? null; return kind == null ? R.ground(x, z) : R.drawn(x, z, kind); };
     const byKey = new Map(); E.forEach(([a, b, k], e) => { const sw = PX[a] > PX[b] || (PX[a] === PX[b] && PZ[a] > PZ[b]), lo = sw ? b : a, hi = sw ? a : b, kk = lo * 1e7 + hi; let o = byKey.get(kk); if (!o) byKey.set(kk, (o = { lo, hi, K: 0, es: [] })); o.K |= 1 << k; o.es.push(e); });
     const rep = new Map(), st = EDGE_FID * 100;
     for (const { lo, hi, K, es } of byKey.values()) { if ((PX[lo] === PX[hi] && (PX[lo] === X0 || PX[lo] === X0 + S)) || (PZ[lo] === PZ[hi] && (PZ[lo] === Z0 || PZ[lo] === Z0 + S))) continue; const dx = PX[hi] - PX[lo], dz = PZ[hi] - PZ[lo], l = Math.hypot(dx, dz); if (l < 2 * st) continue;
@@ -67,15 +68,15 @@ export function meshChunk(L, grid, G, level = 'fine', edgeH = null) {
       const ins = []; for (let q = 1; q < Q.length - 1; q++) if (keep[q]) { const MX = Math.round(Q[q][2]), MZ = Math.round(Q[q][3]); if (key.has(MX * 1e7 + MZ)) continue; const m = add(MX, MZ); kinds[m] |= K; ins.push(m); }
       if (ins.length) for (const e of es) rep.set(e, ins); }
     if (rep.size) { const E2 = []; E.forEach(([a, b, k], e) => { const ins = rep.get(e); if (!ins) { E2.push([a, b, k]); return; } const ch = PX[a] > PX[b] || (PX[a] === PX[b] && PZ[a] > PZ[b]) ? [a, ...[...ins].reverse(), b] : [a, ...ins, b]; for (let q = 0; q + 1 < ch.length; q++) E2.push([ch[q], ch[q + 1], k]); }); E.length = 0; E.push(...E2); } }
-  for (let s = 0; s <= S; s += EDGE_STEP * 100) { add(X0 + s, Z0); add(X0 + s, Z0 + S); add(X0, Z0 + s); add(X0 + S, Z0 + s); }
+  if (!B) for (let s = 0; s <= S; s += EDGE_STEP * 100) { add(X0 + s, Z0); add(X0 + s, Z0 + S); add(X0, Z0 + s); add(X0 + S, Z0 + s); }
   // which paved region a point is in (cm), first in PAVED's order; ground otherwise
-  const RW = 200, rows = new Map(); for (const [a, b, k] of E) { const az = PZ[a], bz = PZ[b]; if (az === bz) continue; for (let r = Math.floor(Math.min(az, bz) / RW); r <= Math.floor(Math.max(az, bz) / RW); r++) (rows.get(r) || rows.set(r, []).get(r)).push(a, b, k); }
+  const RW = 200, rows = new Map(), nE0 = B ? B.nE0 : E.length; for (const [a, b, k] of B ? E.slice(0, nE0) : E) { /* (B: the edges there were here, before the kerbs') */ const az = PZ[a], bz = PZ[b]; if (az === bz) continue; for (let r = Math.floor(Math.min(az, bz) / RW); r <= Math.floor(Math.max(az, bz) / RW); r++) (rows.get(r) || rows.set(r, []).get(r)).push(a, b, k); }
   const classify = (x, z) => { const L2 = rows.get(Math.floor(z / RW)); if (!L2) return KIND.ground; let inside = 0; for (let q = 0; q < L2.length; q += 3) { const a = L2[q], b = L2[q + 1], az = PZ[a], bz = PZ[b]; if ((az > z) !== (bz > z) && x < PX[a] + (PX[b] - PX[a]) * (z - az) / (bz - az)) inside ^= 1 << L2[q + 2]; } for (const k of PAVED) if (inside & (1 << k)) return k; return KIND.ground; };
   const inside = (X, Z, m) => X > X0 + m && Z > Z0 + m && X < X0 + S - m && Z < Z0 + S - m;
   // the kerb (fine): a KERB_W strip on the pavement's side of every tarmac edge a pavement shares (listed for both), its
   // top a line of points offset from the tarmac's (mitred at corners), fixed; its triangles the kerb's (kerbSet)
-  const kerbSet = new Set(), kerbFrom = new Map(); // (kerbFrom: a kerb's top point -> its gutter's)
-  if (fine) {
+  const kerbSet = B ? B.kerbSet : new Set(), kerbFrom = B ? B.kerbFrom : new Map(); // (kerbFrom: a kerb's top point -> its gutter's)
+  if (fine && !B) {
     const kinds2 = new Map(); for (const [a, b, k] of E) { const kk = Math.min(a, b) * 1e7 + Math.max(a, b); (kinds2.get(kk) || kinds2.set(kk, [a, b, 0]).get(kk))[2] |= 1 << k; }
     const KE = [...kinds2.values()].filter(([, , m]) => (m & (1 << KIND.tarmac)) && (m & (1 << KIND.pave))), nrmOf = new Map(), deg = new Map();
     for (const e of KE) { const [a, b] = e, dx = PX[b] - PX[a], dz = PZ[b] - PZ[a], l = Math.hypot(dx, dz) || 1; let nx = -dz / l, nz = dx / l; const mx = (PX[a] + PX[b]) / 2, mz = (PZ[a] + PZ[b]) / 2;
@@ -107,11 +108,11 @@ export function meshChunk(L, grid, G, level = 'fine', edgeH = null) {
   const clear = (x, z, d) => { for (let i = Math.floor((x - d) / C); i <= Math.floor((x + d) / C); i++) for (let j = Math.floor((z - d) / C); j <= Math.floor((z + d) / C); j++) { const k = i * 1e6 + j, el = eg.get(k), pl = pg.get(k);
     if (el) for (let q = 0; q < el.length; q += 2) if (segD(x, z, el[q], el[q + 1]) < d) return false; if (pl) for (const p of pl) if (Math.hypot(PX[p] - x, PZ[p] - z) < d) return false; } return true; };
   const tarmacD = (x, z, max) => { let best = max; for (let i = Math.floor((x - max) / C); i <= Math.floor((x + max) / C); i++) for (let j = Math.floor((z - max) / C); j <= Math.floor((z + max) / C); j++) { const el = eg.get(i * 1e6 + j); if (!el) continue; for (let q = 0; q < el.length; q += 2) if ((kinds[el[q]] & (1 << KIND.tarmac)) && (kinds[el[q + 1]] & (1 << KIND.tarmac))) best = Math.min(best, segD(x, z, el[q], el[q + 1])); } return best; };
-    let keep = null; const bis = []; // (fid: a line's profile along a street, simplified (Douglas-Peucker on along, height): a point at each one kept (above))
+    let keep = null; const bis = B ? B.bis : []; // (fid: a line's profile along a street, simplified (Douglas-Peucker on along, height): a point at each one kept (above))
   const fid = (P) => { if (P.length < 3) return; const keepP = new Uint8Array(P.length), st = [[0, P.length - 1]]; while (st.length) { const [i, j] = st.pop(); let bi = -1, bd = FID_TOL; for (let k = i + 1; k < j; k++) { const f = (P[k][0] - P[i][0]) / (P[j][0] - P[i][0] || 1), d = Math.abs(P[k][1] - (P[i][1] + (P[j][1] - P[i][1]) * f)); if (d > bd) { bd = d; bi = k; } } if (bi >= 0) { keepP[bi] = 1; st.push([i, bi], [bi, j]); } }
     P.forEach(([, , X, Z], k) => { if (keepP[k] && clear(X, Z, 25)) putP(add(X, Z)); }); };
   let walls = null, wallMs = 0;
-  if (fine) {
+  if (fine) { if (B) walls = { seg: B.walls }; else {
     // the retaining walls (walls.js): a point just either side of each one's step (at a road's edge, just outside it), so
     // the surface steps over a sliver inside the wall, not across a triangle metres wide that would show beside it
     // (from the walls built (every one reaching the chunk, its neighbours' too), not the stations: a station no wall was built
@@ -156,7 +157,7 @@ export function meshChunk(L, grid, G, level = 'fine', edgeH = null) {
     L.net.runs.forEach((r) => { if (r.kind !== 'rail' || r.off) return; for (let s = 0; s + 1 < r.h.length; s++) { const ax = r.pts[s * 2], az = r.pts[s * 2 + 1], bx = r.pts[s * 2 + 2], bz = r.pts[s * 2 + 3], l = Math.hypot(bx - ax, bz - az); if (l < 1e-3) continue; const ux = (bx - ax) / l, uz = (bz - az) / l;
       for (let t = 0; t < l; t += RAIL_STEP) for (const o of [0, -(r.hw - 0.3), r.hw - 0.3]) { const QX = Math.round((ax + ux * t - uz * o) * 100), QZ = Math.round((az + uz * t + ux * o) * 100);
         if (inside(QX, QZ, 50) && classify(QX, QZ) === KIND.ballast && (key.has(QX * 1e7 + QZ) || clear(QX, QZ, 25))) putP(add(QX, QZ)); } } });
-  } else {
+  } } else {
     // (with the bake's edge points only: inside, each road's stations, thinned as the outlines' points are below; their
     // regions by the rules, as a chunk's edge points without stored regions)
     if (pre) for (const r of L.net.runs) { if (r.off) continue; for (let q = 0; q < r.h.length; q++) { const X = Math.round(r.pts[q * 2] * 100), Z = Math.round(r.pts[q * 2 + 1] * 100); if (inside(X, Z, 50)) add(X, Z); } }
@@ -164,6 +165,7 @@ export function meshChunk(L, grid, G, level = 'fine', edgeH = null) {
     for (let i = 0; i < PX.length; i++) { if (onB(i)) { keep.add(i); continue; } const k = Math.floor((PX[i] - X0) / (COARSE_CELL * 100)) * 4096 + Math.floor((PZ[i] - Z0) / (COARSE_CELL * 100)); if (!cells.has(k)) { cells.add(k); keep.add(i); } }
     for (let j = 1; j < lat.nj - 1; j++) for (let i = 1; i < lat.ni - 1; i++) { if ((lat.i0 + i) % 2 || (lat.j0 + j) % 2) continue; const X = Math.round((grid.x0 + (lat.i0 + i) * grid.sp) * 100), Z = Math.round((grid.z0 + (lat.j0 + j) * grid.sp) * 100); if (inside(X, Z, 50) && clear(X, Z, 100)) keep.add(add(X, Z)); }
   }
+  if (opt.keep && fine && !B) opt.keep.pts = { PX: Int32Array.from(PX), PZ: Int32Array.from(PZ), kinds: Uint32Array.from(kinds), E: Int32Array.from(E.flat()), nE0, kerbSet: Int32Array.from(kerbSet), kerbFrom: Int32Array.from([...kerbFrom].flat()), bis: Int32Array.from(bis.flat()), walls: walls.seg }; // (the points as the bake stores them, opt.keep: meshPack.js)
   const idxs = keep ? [...keep].sort((a, b) => a - b) : PX.map((_, i) => i), N = idxs.length, at = new Map(idxs.map((p, k) => [p, k]));
   // ---- heights: every one from the rules
   const X = new Float64Array(N), Z = new Float64Array(N), Y = new Float64Array(N), PY = new Float64Array(N);
@@ -312,7 +314,7 @@ export function meshChunk(L, grid, G, level = 'fine', edgeH = null) {
   let area = 0; for (let q = 0; q < nt; q++) { const a = idx[q * 3], b = idx[q * 3 + 1], c = idx[q * 3 + 2]; area += Math.abs((X[b] - X[a]) * (Z[c] - Z[a]) - (X[c] - X[a]) * (Z[b] - Z[a])) / 2; }
   const F32 = (a) => Float32Array.from(a);
   return { level, pos, phys, nrm, idx, tk, ang, nat, walls: walls ? walls.seg : null, portals: R.portals.map(({ x, z, dx, dz, hx, hz, phi, y, hw, hwT, W, rail, top, tA, tB, topG, twin }) => ({ x, z, dx, dz, hx, hz, phi, y, hw, hwT, W, rail, top, tA, tB, topG, twin })), rib: { pos: F32(rib.pos), nrm: F32(rib.nrm), road: F32(rib.road), lane: F32(rib.lane), kind: Uint8Array.from(rib.kind), id: Uint32Array.from(rib.id), mark: rib.mark, mid: rib.mid },
-    stats: { edge: fine ? edgeOf(O, X0, Z0) : null, outline: fine && !L.outline && O.P.length >= OUT_MIN && O.P.length < 65536 ? { P: O.P, E: O.E } : null, points: N, tris: nt, fixed, failed, failedAt, regionArea: O.area, why, softMissed, bendMissed, covered: area / (L.size * L.size), walls: walls ? walls.n : 0, wallLen: walls ? walls.len : 0, wallMs, outlineMs: tOut, delaunayMs: t1 - t0, constrainMs: t2 - t1, totalMs: performance.now() - t0 } };
+    stats: { edge: fine && O ? edgeOf(O, X0, Z0) : null, outline: fine && O && !L.outline && O.P.length >= OUT_MIN && O.P.length < 65536 ? { P: O.P, E: O.E } : null, points: N, tris: nt, fixed, failed, failedAt, regionArea: O ? O.area : null, why, softMissed, bendMissed, covered: area / (L.size * L.size), walls: walls ? walls.n : 0, wallLen: walls ? walls.len : 0, wallMs, outlineMs: tOut, delaunayMs: t1 - t0, constrainMs: t2 - t1, totalMs: performance.now() - t0 } };
 }
 
 // a chunk's edge points from its outlines (fine): Int32Array x, z (cm), regions (format.js eg), but not those every

@@ -3,19 +3,28 @@
 // changed one import line in src/roadgrade.js (in NET_CODE) and New York's start went from 5.3 to 15.3 s (#393).
 //  - the network bake (assets/real/<id>/net.bin.gz, src/netBake.js): its key's data and code parts (not the stunt sites')
 //  - a city's setbacks overlay (setbacks.bin.gz, src/layout/setbacks.js): the layout's index, city.bin, SETBACK_CODE
+//  - the layout's fine points (layout/index.json mk, src/layout/meshPack.js): MESH_CODE's, which must be mesh.js's imports
 // A failure says which file to re-bake: node --import ./tools/test/node/setup.mjs tools/bake/all.mjs <place>.
 import { readFileSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import { posix } from 'node:path';
 import { NET_CODE, netHeader, netData, netCode } from '../../src/netBake.js';
 import { overlayKey, hashBytes, SETBACK_CODE, setbacksHeader } from '../../src/layout/setbacks.js';
+import { MESH_CODE, meshCodeKey } from '../../src/layout/meshPack.js';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), PLACES = ['islands', 'lauterbrunnen', 'canyon', 'nyc'];
-export const nodeSuite = { files: [...NET_CODE, ...SETBACK_CODE, 'src/stockBoats.js', 'src/design.js', 'src/boat.js', 'src/parts.js', 'tools/test/bakekeys.js'], headless: true };
+export const nodeSuite = { files: [...NET_CODE, ...SETBACK_CODE, ...MESH_CODE, 'src/stockBoats.js', 'src/design.js', 'src/boat.js', 'src/parts.js', 'tools/test/bakekeys.js'], headless: true };
 
-export function cases() { return [...PLACES.map((id) => ({ id: `bakes keyed to today: ${id}`, place: id, cost: 1 })), { id: 'stock boats table', boats: true, cost: 2 }]; }
+export function cases() { return [...PLACES.map((id) => ({ id: `bakes keyed to today: ${id}`, place: id, cost: 1 })), { id: 'stock boats table', boats: true, cost: 2 }, { id: 'mesh code list', mesh: true, cost: 1 }]; }
 
 export async function runCase(c) {
+  if (c.mesh) { // (MESH_CODE: mesh.js's imports, all of them, and meshPack.js: a file left out could change the meshes without staling the bake)
+    const seen = new Set(), walk = (f) => { if (seen.has(f)) return; seen.add(f); for (const m of readFileSync(REPO + f, 'utf8').matchAll(/^import[^'"]*['"]([^'"]+)['"]/gm)) if (m[1] !== 'three') walk(posix.normalize(posix.join(posix.dirname(f), m[1]))); };
+    walk('src/layout/mesh.js'); walk('src/layout/meshPack.js');
+    const want = [...seen].sort(), have = [...MESH_CODE].sort(), ok = want.join() === have.join();
+    return [{ name: 'MESH_CODE is mesh.js and meshPack.js with everything they import', ok, why: ok ? `${have.length} files` : `MESH_CODE ${have.join(' ')}; imports ${want.join(' ')}` }];
+  }
   if (c.boats) { // (src/stockBoats.js: every stock hull design's analysis as tools/bake/stockboats.mjs works it out today)
     const { stockBoatTable } = await import('../bake/stockboats.mjs'), { STOCK_BOATS } = await import('../../src/stockBoats.js'), now = JSON.stringify(stockBoatTable()), kept = JSON.stringify(STOCK_BOATS);
     return [{ name: 'stock boats table (src/stockBoats.js) as analyze works it out today', ok: now === kept, why: now === kept ? `${Object.keys(STOCK_BOATS).length} designs` : `STALE: run tools/bake/stockboats.mjs (kept ${kept.slice(0, 200)} / today ${now.slice(0, 200)})` }];
@@ -33,5 +42,7 @@ export async function runCase(c) {
     const now = overlayKey(JSON.parse(readFileSync(d + 'layout/index.json', 'utf8')), hashBytes(new Uint8Array(readFileSync(d + 'city.bin.gz'))), SETBACK_CODE.map((f) => readFileSync(REPO + f, 'utf8')));
     out.push({ name: `${id}: setbacks overlay keyed to today's layout, city.bin and setback code`, ok: k === now, why: k === now ? k : `STALE: baked ${k}, today ${now} (${fix})` });
   }
+  { const ix = JSON.parse(readFileSync(d + 'layout/index.json', 'utf8')), now = meshCodeKey(MESH_CODE.map((f) => readFileSync(REPO + f, 'utf8'))), ok = typeof ix.mk === 'string' && ix.mk.startsWith(now + '-');
+    out.push({ name: `${id}: layout fine points keyed to today's mesh code`, ok, why: ok ? ix.mk : `STALE: baked ${ix.mk}, today ${now}-... (${fix})` }); }
   return out;
 }

@@ -18,6 +18,7 @@ import { decodeLayout, KIND, indexChunks, groundBytes } from './format.js';
 import { meshChunk, physIndex, physAt, latticeOf, EDGE_STEP, ZEBRA_IN, ZEBRA_OUT } from './mesh.js';
 import { drawBuffers, railBuffers } from './draw.js';
 import { groundGrid, latticeHeights } from './rules.js';
+import { MESH_CODE, meshKey, gHash, unpackMesh, pointsFrom } from './meshPack.js';
 import { SEG_N } from './walls.js';
 import { shareable, isShared, canShare } from '../ground.js';
 import { streamPool } from '../pool.js';
@@ -61,7 +62,7 @@ export class Layout {
   constructor(w, index, dir) {
     this.w = w; this.on = false; this.dir = dir; this.size = index.size; this.group = new THREE.Group(); this.group.name = 'layout'; freeze(this.group, true); /* (everything in it at the world's origin, never moved: no matrix walk over its hundreds of meshes a frame, freeze.js) */
     this.gen = ++GEN; // (this layout's jobs: a result from an earlier one's, still in a shared worker, is dropped)
-    const cs = indexChunks(index); this.index = new Map(cs.map((c) => [c.ix + ',' + c.iz, c])); this.chunks = new Map(); this.active = new Map(); this.act = new Map(); this.queue = new Map(); this.busy = 0; this.loading = 0; this.uids = 0; this.done = []; this.cam = { x: 0, z: 0 }; this.vel = { x: 0, z: 0, t: 0, px: 0, pz: 0 }; this.drawn = new Set(); this.workers = [];
+    this.mk = index.mk ?? null; /* (the baked fine points' key: bakedOk) */ const cs = indexChunks(index); this.index = new Map(cs.map((c) => [c.ix + ',' + c.iz, c])); this.chunks = new Map(); this.active = new Map(); this.act = new Map(); this.queue = new Map(); this.busy = 0; this.loading = 0; this.uids = 0; this.done = []; this.cam = { x: 0, z: 0 }; this.vel = { x: 0, z: 0, t: 0, px: 0, pz: 0 }; this.drawn = new Set(); this.workers = [];
     // the drawn chunks, a byte a chunk over the square holding every baked chunk (drawnOver; New York's reach past the hi
     // square); the shaders' copy is the window about the camera (WIN: winSync)
     const S = this.size, ix0 = Math.min(0, ...cs.map((c) => c.ix)), iz0 = Math.min(0, ...cs.map((c) => c.iz)); this.gx0 = ix0 * S; this.gz0 = iz0 * S; this.gn = Math.max(1, ...cs.map((c) => Math.max(c.ix - ix0, c.iz - iz0) + 1));
@@ -158,11 +159,28 @@ export class Layout {
   load(k) {
     let c = this.chunks.get(k); if (c) return c.ready.then(() => c); const e = this.index.get(k);
     c = { k, uid: ++this.uids, ix: e.ix, iz: e.iz, cx: (e.ix + 0.5) * this.size, cz: (e.iz + 0.5) * this.size, m: {}, phys: null, mesh: null, shown: null, asked: new Set() }; this.chunks.set(k, c);
+    this.meshesOf(c, e); // (the bake's meshes, fetched beside the file: the job waits for them, pump)
     const pre = e.file && this.pre?.get(e.file); if (pre) { this.pre.delete(e.file); c.buf = pre; c.L = decodeLayout(pre); c.ready = Promise.resolve(); return c.ready.then(() => c); } // (fetched with the place: realworld.js loadReal)
     if (!e.file) { c.buf = groundBytes(e.ix, e.iz, !!this.w.loc.city).buffer; c.L = decodeLayout(c.buf); c.ready = Promise.resolve(); return c.ready.then(() => c); } // (only ground: worked out, not fetched)
     this.loading++; c.ready = (async () => {
       { const r = await fetch(this.dir + e.file), s = r.body.pipeThrough(new DecompressionStream('gzip')); c.buf = await new Response(s).arrayBuffer(); } c.L = decodeLayout(c.buf); })().finally(() => { if (!--this.loading) this.pump(); }); // (the last fetch in: what was held for it, pump)
     return c.ready.then(() => c);
+  }
+  // the bake's fine points of a chunk (#475, meshPack.js: the first ~70% of fine meshing, which was ~95% of the workers'
+  // time), fetched as soon as its file is: c.wait while they come; c.baked { pts, mg } once in. Only if they're today's
+  // (bakedOk: the mesh code and ground grid as baked) and the bake made them (e.pm).
+  meshesOf(c, e) {
+    if (!e.pm || globalThis.SKY_BAKED_MESH === false) return;
+    c.wait = true; this.loading++;
+    this.bakedOk().then((ok) => (ok ? fetch(this.dir + e.pm).then((r) => { if (!r.ok) throw new Error(e.pm + ' ' + r.status); return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }).then((pts) => { c.baked = { pts, mg: e.mg }; }) : null))
+      .catch((err) => console.warn('[layout] baked points', c.k, err?.message || err))
+      .finally(() => { c.wait = false; if (!--this.loading || this.queue.size) this.pump(); });
+  }
+  // whether the index's meshes are today's: its mk the mesh code's (MESH_CODE, fetched: the game's files are served as they
+  // are) and the ground grid's key (meshPack.js meshKey); once a Layout
+  bakedOk() {
+    return (this.bakedP ??= this.mk == null ? Promise.resolve(false) : Promise.all(MESH_CODE.map((f) => fetch(f).then((r) => (r.ok ? r.text() : null))))
+      .then((t) => { const ok = !t.includes(null) && meshKey(t, groundGrid(this.w)) === this.mk; if (!ok) console.warn('[layout] baked points not today\'s: working them out here (re-bake: tools/bake/all.mjs)'); return ok; }).catch(() => false));
   }
   ask(c, level) { if (c.asked.has(level)) return; c.asked.add(level); this.queue.set(c.k + ':' + level, [c, level]); this.pump(); }
   // a point's distance (m) from the camera's track: from the camera to where it will be AHEAD s on at its speed
@@ -178,11 +196,15 @@ export class Layout {
   pump() {
     if (this.hold) return; // (early: every ask in first, then given out in order)
     while (this.queue.size && (!this.workers.length || this.busy < this.workers.length * this.depth())) {
-      let best = null, bp = Infinity; for (const [q, [c, level]] of this.queue) { const p = this.prio(c, level); if (p < bp) { bp = p; best = q; } }
+      let best = null, bp = Infinity; for (const [q, [c, level]] of this.queue) { if (c.wait) continue; const p = this.prio(c, level); if (p < bp) { bp = p; best = q; } } // (c.wait: its baked meshes on their way, meshesOf)
+      if (best == null) break;
       if (bp >= 2e5 && (this.giving || (this.loading && this.eager()))) break; // (the first view's fine far off waits for every fetch: a worker isn't taken from what the loading screen waits for)
       const [c, level] = this.queue.get(best); this.queue.delete(best); const { grid, G } = this.lattice(c.L), edgeH = this.edgeH(c), wl = this.w.waterLevel; // (the water drawn only where the World has some: show)
-      if (this.workers.length) { const P = this.pool, wk = this.workers.reduce((a, b) => (P.load(b) < P.load(a) ? b : a)); wk.lay.push({ gen: this.gen, k: c.k + ':' + level }); this.busy++; wk.w.postMessage({ k: 'layout', gen: this.gen, id: c.k, uid: c.uid, buf: c.buf.slice(0), grid, G, level, edgeH, wl }, [G.buffer]); } // (the least loaded: a worker held for a city or road job counts as busy, pool.js)
-      else { const m = meshChunk(c.L, grid, G, level, edgeH), d = this.mats ? drawBuffers(m, wl) : null; if (d) d.rails = level === 'fine' ? railBuffers(c.L, m) : null; this.got(c, level, m, d); } // (Node: no workers; the same functions)
+      // (the bake's fine points if they are this one's: no edge heights of today's terrain (the outer edge's are worked out
+      // here), the same natural ground; used once: a chunk dropped and back is fetched again)
+      const B = c.baked, baked = level === 'fine' && B?.pts && !edgeH && gHash(G) === B.mg ? B.pts : null; if (baked) B.pts = null; if (this.stats) this.stats[baked ? 'baked' : 'meshedLive'] = (this.stats[baked ? 'baked' : 'meshedLive'] || 0) + 1;
+      if (this.workers.length) { const P = this.pool, wk = this.workers.reduce((a, b) => (P.load(b) < P.load(a) ? b : a)); wk.lay.push({ gen: this.gen, k: c.k + ':' + level }); this.busy++; wk.w.postMessage({ k: 'layout', gen: this.gen, id: c.k, uid: c.uid, buf: c.buf.slice(0), grid, G, level, edgeH, wl, baked }, baked ? [G.buffer, baked] : [G.buffer]); } // (the least loaded: a worker held for a city or road job counts as busy, pool.js)
+      else { const m = meshChunk(c.L, grid, G, level, edgeH, baked ? { pts: pointsFrom(unpackMesh(baked)) } : {}), d = this.mats ? drawBuffers(m, wl) : null; if (d) d.rails = level === 'fine' ? railBuffers(c.L, m) : null; this.got(c, level, m, d); } // (Node: no workers; the same functions)
     }
   }
   // until the first view is in (behind the loading screen) a mesh is drawn as it arrives; then a few a frame (update)

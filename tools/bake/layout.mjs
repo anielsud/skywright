@@ -23,6 +23,7 @@ import { worldAt } from '../test/node/world.mjs';
 import { bakeLayout } from '../../src/layout/bake.js';
 import { CHUNK, LAYOUT_V, decodeLayout, indexChunks, withEdge } from '../../src/layout/format.js';
 import { latticeOf } from '../../src/layout/mesh.js';
+import { MESH_CODE, meshKey } from '../../src/layout/meshPack.js';
 import { groundGrid, latticeHeights } from '../../src/layout/rules.js';
 import { DRIFT_MAX } from './markcheck.mjs';
 import { groundOf, mergeGround } from './groundcheck.mjs';
@@ -79,15 +80,26 @@ export async function bakePlace(a, world, asksOf, cache) {
   const dir = `assets/real/${id}/layout/`; mkdirSync(dir, { recursive: true });
   const prev = (() => { try { return JSON.parse(readFileSync(dir + 'index.json', 'utf8')); } catch { return { chunks: [] }; } })(), keep = new Map(cs[0] === 'all' ? [] : indexChunks(prev).map((c) => [key(c.ix, c.iz), c]));
   let bytesAll = 0, lenAll = 0, bytesExtra = 0, filesExtra = 0, groundN = 0;
-  for (const { ix, iz, bytes: raw0, stats: cst } of r.chunks) { const k = key(ix, iz), raw = withEdge(raw0, byKey.get(k).edge, byKey.get(k).outline); if (failed.has(k)) { keep.delete(k); if (process.env.LAYOUT_DUMP) writeFileSync(`${process.env.LAYOUT_DUMP}/${ix}_${iz}.bin`, raw); continue; } // (LAYOUT_DUMP=dir: the failing chunks' bytes, to look at)
+  const toMesh = []; // (the chunks with files, their bytes as stored: their meshes baked below, #475)
+  for (const [q, { ix, iz, bytes: raw0, stats: cst }] of r.chunks.entries()) { const k = key(ix, iz), raw = withEdge(raw0, byKey.get(k).edge, byKey.get(k).outline); if (failed.has(k)) { keep.delete(k); if (process.env.LAYOUT_DUMP) writeFileSync(`${process.env.LAYOUT_DUMP}/${ix}_${iz}.bin`, raw); continue; } // (LAYOUT_DUMP=dir: the failing chunks' bytes, to look at)
     // (raw: with its edge points, from its check: the coarse level's, format.js eg; the densest chunks' outlines too, op)
     if (!cst.runs && !cst.junctions && !cst.areas) { keep.set(k, { ix, iz, file: null }); groundN++; continue; } // (only ground: no file, format.js groundBytes)
-    const bytes = gzipSync(raw, { level: 9 }), file = `${ix}_${iz}.${createHash('sha256').update(bytes).digest('hex').slice(0, 10)}.bin.gz`; writeFileSync(dir + file, bytes); keep.set(k, { ix, iz, file }); bytesAll += bytes.length; lenAll += seen.get(k) || 0; if (!seen.has(k)) { bytesExtra += bytes.length; filesExtra++; } }
+    const bytes = gzipSync(raw, { level: 9 }), file = `${ix}_${iz}.${createHash('sha256').update(bytes).digest('hex').slice(0, 10)}.bin.gz`; writeFileSync(dir + file, bytes); keep.set(k, { ix, iz, file }); toMesh.push({ ix, iz, buf: raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength), G: Gs[q] }); bytesAll += bytes.length; lenAll += seen.get(k) || 0; if (!seen.has(k)) { bytesExtra += bytes.length; filesExtra++; } }
+  // ---- each chunk's fine points, stored (meshes.mjs, src/layout/meshPack.js: the game meshes from them, #475); a chunk
+  // whose bytes, ground and the mesh code are the last bake's: from the cache
+  const tm = performance.now(), mcode = MESH_CODE.map((f) => readFileSync(f, 'utf8')), mk = meshKey(mcode, grid);
+  const mkey = C ? toMesh.map((j) => C.hash(new Uint8Array(j.buf), j.G, mk)) : [], mold = C ? toMesh.map((j, q) => C.getK(id + '/meshes', mkey[q])) : [];
+  const mtodo = toMesh.filter((j, q) => !mold[q]), mfresh = mtodo.length ? await onWorkers(new URL('./meshes.mjs', import.meta.url), mtodo, { grid }, workers(mtodo.length)) : [], mby = new Map(mfresh.map((m) => [key(m.ix, m.iz), m]));
+  let meshBytes = 0;
+  toMesh.forEach((j, q) => { const m = mold[q] || mby.get(key(j.ix, j.iz)); if (C && !mold[q]) C.putK(id + '/meshes', mkey[q], m); const e = keep.get(key(j.ix, j.iz)), base = e.file.replace(/\.bin\.gz$/, '');
+    const b = Buffer.from(m.pts), f = `${base}.p${createHash('sha256').update(b).digest('hex').slice(0, 8)}.bin.gz`; writeFileSync(dir + f, b); e.pm = f; e.mg = m.mg; meshBytes += b.length; });
+  if (C) C.prune(id + '/meshes');
+  console.log(`  fine points: ${toMesh.length} chunks, ${(meshBytes / 1e6).toFixed(1)} MB, ${mtodo.length} worked out and checked (${((performance.now() - tm) / 1000).toFixed(1)} s), the rest from the cache`);
   const all = [...keep.values()].sort((p, q) => p.iz - q.iz || p.ix - q.ix), ground = []; for (const c of all) { if (c.file) continue; const g = ground.at(-1); if (g && g[0] === c.iz && g[2] === c.ix - 1) g[2] = c.ix; else ground.push([c.iz, c.ix, c.ix]); }
   const chunksOut = all.filter((c) => c.file).sort((p, q) => p.ix - q.ix || p.iz - q.iz), fb = [...fallback].map(([k, w]) => { const [ix, iz] = k.split(',').map(Number); return { ix, iz, why: w }; }).sort((p, q) => p.ix - q.ix || p.iz - q.iz);
   // (the World's network the layout was baked from, for the game to load instead of working it out: src/netBake.js, #371)
   if (cs[0] === 'all') { if (!P.net) throw new Error(`${id}: the World has no network to bake (netBytes)`); writeFileSync(`assets/real/${id}/net.bin.gz`, gzipSync(P.net, { level: 9 })); }
-  writeFileSync(dir + 'index.json', JSON.stringify({ v: LAYOUT_V, size: CHUNK, chunks: chunksOut, ...(ground.length ? { ground } : {}), fallback: fb }) + '\n');
+  writeFileSync(dir + 'index.json', JSON.stringify({ v: LAYOUT_V, size: CHUNK, mk, chunks: chunksOut, ...(ground.length ? { ground } : {}), fallback: fb }) + '\n');
   // the extent: its chunk pairs where one side is the layout's and the other today's (a chunk that failed a check), and
   // its outer edge against today's terrain there (World.sampleGrid: the skirt's other end), each fine edge point
   let visible = 0, outerN = 0; const outer = [];
@@ -101,7 +113,7 @@ export async function bakePlace(a, world, asksOf, cache) {
     const ok = C && C.hash(solveKey, Float64Array.from(outer.flat())); let T = C && C.getK(id + '/outer', ok);
     if (!T) { const w = await W(); T = Float64Array.from(outer, ([, x, z]) => w.sampleGrid(x, z)); if (C) C.putK(id + '/outer', ok, T); }
     if (C) C.prune(id + '/outer'); outer.forEach((o, q) => { o[0] = Math.abs(o[0] - T[q]); }); outer.sort((p, q) => p[0] - q[0]); }
-  for (const f of readdirSync(dir)) if (f.endsWith('.bin.gz') && !chunksOut.some((c) => c.file === f)) unlinkSync(dir + f);
+  { const live = new Set(chunksOut.flatMap((c) => [c.file, c.pm])); for (const f of readdirSync(dir)) if (f.endsWith('.bin.gz') && !live.has(f)) unlinkSync(dir + f); }
   // ---- the report
   const st = (f) => { const v = results.map(f).sort((p, q) => p - q); return `p50 ${v[v.length >> 1].toFixed(0)}, p90 ${v[Math.floor(v.length * 0.9)].toFixed(0)}, max ${v[v.length - 1].toFixed(0)}`; };
   console.log(`${id}: ${chunksOut.length} chunk files, ${(bytesAll / 1e6).toFixed(2)} MB (${(bytesAll / lenAll).toFixed(2)} bytes/m of road over ${(lenAll / 1000).toFixed(0)} km); fallback ${fallback.size}: ${count([...fallback.values()])}`);
