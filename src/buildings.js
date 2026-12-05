@@ -59,6 +59,19 @@ export const prewarmAtlas = (cellPx) => loadMats()?.then((ok) => { if (ok) build
 
 const _atlases = new Map();
 // cellPx: 128 low, 256 medium/high, 384 ultra
+// the cells whose colour carries alpha (cut out by alphaTest: paintAtlas's FRAME, RAIL_WOOD, RAIL_IRON)
+const CUT_CELLS = new Set([C.FRAME, C.RAIL_WOOD, C.RAIL_IRON]);
+export function cutCells(atl, n) { for (let i = 0; i < n * 4; i += 4) if (CUT_CELLS.has(atl[i])) return true; return false; }
+// Low (#480): each lean wall mesh of root drawn with its material's solid twin (buildingMaterial: no discard) unless its
+// geometry has cut-out cells or damage, then the cutting one. The flag: dmg.cut on its dmg attribute (shared with the far
+// copies made from it: realCity.js), set by the writers and destruction.js setFlag.
+// A walk of the group: every 30 calls, and at once whenever a building's been damaged (DMG.ver).
+export function useSolid(root, S) {
+  if (S.ver === DMG.ver && ++S.n % 30) return;
+  S.ver = DMG.ver; S.n = 0;
+  root.traverse((o) => { const m = o.material; if (!m) return;
+    const cut = !!o.geometry.attributes.dmg?.cut; if (m.solidTwin && !cut) o.material = m.solidTwin; else if (m.cutTwin && cut) o.material = m.cutTwin; });
+}
 export function buildingAtlas(cellPx = 256) {
   if (_atlases.has(cellPx)) return _atlases.get(cellPx);
   const A = { cellPx, map: null, data: null, nrm: null };
@@ -418,7 +431,7 @@ const dmgData = new Float32Array(DMG_SLOTS * (1 + DMG_HOLES) * 4);
 for (let s = 0; s < DMG_SLOTS; s++) dmgData[s * (1 + DMG_HOLES) * 4] = 1e9; // (no cut)
 const dmgTex = new THREE.DataTexture(dmgData, 1 + DMG_HOLES, DMG_SLOTS, THREE.RGBAFormat, THREE.FloatType);
 dmgTex.needsUpdate = true;
-export const DMG = { tex: dmgTex, data: dmgData, U: { tDmg: { value: dmgTex } } };
+export const DMG = { tex: dmgTex, data: dmgData, U: { tDmg: { value: dmgTex } }, ver: 0 }; // (ver: bumped as a building's damaged, useSolid)
 // (the building material already has its world position varying, vWP: the shadow material brings its own)
 const DMG_VERT_HEAD = 'attribute float dmg; flat varying float vDmgS;', DMG_VERT = 'vDmgS = dmg;';
 const DMG_DEPTH_VERT_HEAD = DMG_VERT_HEAD + ' varying vec3 vDmgP;', DMG_DEPTH_VERT = DMG_VERT + ' vDmgP = (modelMatrix * vec4(position, 1.0)).xyz;';
@@ -463,10 +476,14 @@ const parArr = () => { const a = []; for (let i = 0; i < NCELL; i++) { const w =
 // opts.lean (Low, #480: the walls were ~half of a tablet's GPU time per pixel in New York): the same facades, cheaper
 // pixels. Lambert lighting (no PBR, no reflection environment), no normal map, no weathering noise, windows a lamp or
 // a faked sky reflection instead of a room traced behind each pane. One program in place of the full one, not beside it.
-export function buildingMaterial({ cellPx = 256, interiors = true, ground = false, glass = false, lean = false } = {}) {
+// Lean walls also come solid (mat.solidTwin, #480): no discard at all (no cut-outs, no damage holes), so a tiled GPU
+// can reject hidden walls before shading them (a discard anywhere in a program turns that off for its every draw: the
+// buildings behind buildings were all shaded). useSolid() gives it to the meshes with neither (nearly all of them).
+export function buildingMaterial({ cellPx = 256, interiors = true, ground = false, glass = false, lean = false, solid = false } = {}) {
   const A = buildingAtlas(cellPx);
   if (lean) interiors = false;
-  const mat = lean ? new THREE.MeshLambertMaterial({ map: A.map, vertexColors: true, emissive: 0xffffff, emissiveIntensity: 0, alphaTest: ground ? 0 : 0.5 })
+  if (!lean || ground) solid = false;
+  const mat = lean ? new THREE.MeshLambertMaterial({ map: A.map, vertexColors: true, emissive: 0xffffff, emissiveIntensity: 0, alphaTest: ground || solid ? 0 : 0.5 })
     : new THREE.MeshStandardMaterial({ map: A.map, normalMap: A.nrm, vertexColors: true, roughness: 1, metalness: 0, emissive: 0xffffff, emissiveIntensity: 0, alphaTest: ground ? 0 : 0.5 });
   if (ground) { mat.polygonOffset = true; mat.polygonOffsetFactor = -2; mat.polygonOffsetUnits = -6; }
   mat.normalScale?.set(1, 1);
@@ -494,7 +511,7 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
         : h < 0.7 ? vec3(0.75, 0.68, 0.52) : h < 0.82 ? vec3(0.12, 0.13, 0.14) : h < 0.91 ? vec3(0.02, 0.14, 0.13) : vec3(0.45, 0.04, 0.03); }
       `)
       .replace('#include <map_fragment>', `
-        ${DMG_FRAG}
+        ${solid ? '' : DMG_FRAG}
         float ci = floor(vAtl.x + 0.5), ly = vAtl.z / ${LYS}.0 - ${LY0}.0;
         // ---- facade programs (FAC_TEX): which cell this fragment of the wall shows, and where in it
         vec2 muv = vMapUv; vec3 bTint = vColor;
@@ -638,7 +655,11 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
             float shop = step(0.5, cp.z) * step(cp.z, 1.5), office = step(3.5, cp.z);
             #ifdef BLD_LEAN
             // who's in with a lamp on, as below (the same hashes), the room behind the pane its average instead of traced;
-            // by day the sky in the glass
+            // by day the sky in the glass (and only that: no lamp is on before uDark 0.08, so by day none of this is worked out)
+            float fres = 1.0 - abs(dot(Ng, normalize(vViewPosition)));
+            vec3 skyG = uLeanK.z * uLeanSky * uDay * (0.1 + 0.35 * fres * fres) * (0.85 + 0.3 * wh);
+            rad = skyG;
+            if (uDark > 0.08) {
             float isOff = office;
             if (ii == ${C.APT} || ii == ${C.WIN_TALL}) isOff = max(isOff, uProf.x * step(0.5, bh1(vec2(seed, 8.1))));
             float occ = shop > 0.5 ? mix(uLit.z, 0.95, float(ii == ${C.SHOP3_N})) : mix(uLit.x, uLit.y, isOff);
@@ -655,12 +676,11 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
             if (shop > 0.5) lampC = vec3(1.0, 0.88, 0.72);
             lampC = mix(lampC, vec3(1.0, 0.64, 0.36), uProf.y * (1.0 - shop));
             vec3 alb = roomPal(wh2);
-            float fres = 1.0 - abs(dot(Ng, normalize(vViewPosition)));
-            vec3 skyG = uLeanK.z * uLeanSky * uDay * (0.1 + 0.35 * fres * fres) * (0.85 + 0.3 * wh);
             rad = skyG + alb * lampC * on * nightK * (isOff > 0.5 ? 0.3 : 0.22) * (0.6 + 0.4 * shop);
             vec3 lampM = isOff > 0.5 ? vec3(1.0, 0.87, 0.7) : shop > 0.5 ? vec3(1.0, 0.88, 0.72) : vec3(1.0, 0.68, 0.42);
             float onM = occ * (isOff > 0.5 || shop > 0.5 ? 0.94 : 0.7) * clamp((uDark - 0.08) / 0.85, 0.0, 1.0);
             rad = mix(rad, skyG + lampM * onM * nightK * 0.45 * (0.6 + 0.4 * shop), far);
+            }
             diffuseColor.rgb = vec3(0.015);
             #else
             vec3 ro = vec3(suv, -cp.x);
@@ -783,7 +803,8 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
         #endif`);
   };
   mat.defines = { ...(mat.defines || {}), ...(interiors ? { BLD_INTERIOR: '' } : {}), ...(glass ? { BLD_GLASS: '' } : {}), ...(lean ? { BLD_LEAN: '' } : {}) };
-  mat.customProgramCacheKey = () => 'bldg6' + (interiors ? 'i' : '') + (ground ? 'g' : '') + (glass ? 'q' : '') + (lean ? 'l' : '');
+  mat.customProgramCacheKey = () => 'bldg6' + (interiors ? 'i' : '') + (ground ? 'g' : '') + (glass ? 'q' : '') + (lean ? 'l' : '') + (solid ? 's' : '');
+  if (lean && !ground && !solid) { const s = buildingMaterial({ cellPx, interiors, ground, glass, lean, solid: true }); mat.solidTwin = s; s.cutTwin = mat; } // (not userData: Material.copy JSON-copies that)
   return mat;
 }
 
@@ -825,6 +846,7 @@ export function furnMaterial(opts, steel) {
   };
   const key = mat.customProgramCacheKey;
   mat.customProgramCacheKey = () => key() + 'f';
+  if (mat.solidTwin) { const s = furnMaterial({ ...opts, solid: true }, steel); mat.solidTwin = s; s.cutTwin = mat; }
   return mat;
 }
 // any material drawing the furniture instances in their shapes (tools/test/jobs/bldcull.js: an id colour each)
@@ -1077,6 +1099,7 @@ export class Builder {
     g.setAttribute('color', new THREE.BufferAttribute(this.col.slice(0, n * 3), 3, true));
     g.setAttribute('atl', new THREE.BufferAttribute(this.atl.slice(0, n * 4), 4, false));
     g.setAttribute('dmg', dmgAttr(n, this.dmgW));
+    if (cutCells(g.attributes.atl.array, n) || this.dmgW?.some((r) => r[2])) g.attributes.dmg.cut = true; // (useSolid)
     const I = this.idx.subarray(0, this.ni);
     g.setIndex(new THREE.BufferAttribute(n > 65535 ? I.slice() : Uint16Array.from(I), 1));
     this.pos = this.nor = this.uv = this.col = this.atl = null; this.idx = new Uint32Array(0); this.cap = 0; // free the staging buffers

@@ -11,7 +11,7 @@
 // the roofs. Collisions: an oriented box per building.
 import * as THREE from 'three';
 import { STEP, slice } from './stepClock.js';
-import { buildingMaterial, buildingDepthMaterial, furnMaterial, furnDepthMaterial, dmgAttr } from './buildings.js';
+import { buildingMaterial, buildingDepthMaterial, furnMaterial, furnDepthMaterial, dmgAttr, cutCells } from './buildings.js';
 import { C, NCELL, facadeSync, facadeTable } from './facades.js';
 import { Lanes } from './pool.js';
 import { isShared } from './ground.js';
@@ -81,6 +81,7 @@ export class MeshW extends MeshWriter {
     g.setAttribute('color', new THREE.BufferAttribute(this.col.slice(0, n * 3), 3, true));
     g.setAttribute('atl', new THREE.BufferAttribute(this.atl.slice(0, n * 4), 4, false));
     g.setAttribute('dmg', dmgAttr(n, this.dmgW)); // (destruction.js)
+    if (cutCells(g.attributes.atl.array, n) || this.dmgW?.some((r) => r[2])) g.attributes.dmg.cut = true; // (buildings.js useSolid)
     const I = this.idx.subarray(0, this.ni);
     g.setIndex(new THREE.BufferAttribute(n > 65535 ? I.slice() : Uint16Array.from(I), 1));
     g.boundingSphere = sphereOf(g.attributes.position.array, n); // (computeBoundingSphere's, without a Vector3 per vertex twice: ~3x faster)
@@ -147,6 +148,7 @@ export class FurnK extends FurnWriter {
     const inst = (A, k, norm = false) => { const a = new THREE.InstancedBufferAttribute(A, k, norm); a.onUpload(freeOnUpload); return a; };
     g.setAttribute('fi', inst(this.fi.slice(0, n * 4), 4)); g.setAttribute('fcA', inst(this.ca.slice(0, n * 3), 3, true)); g.setAttribute('fcB', inst(this.cb.slice(0, n * 3), 3, true));
     g.setAttribute('fl', inst(this.fl.slice(0, n), 1)); g.setAttribute('dmg', inst(dmgAttr(n, this.dmgW).array, 1)); // (destruction.js)
+    if (this.kind !== 'box' || this.dmgW?.some((r) => r[2])) g.attributes.dmg.cut = true; // (a tank's stand is cut out: buildings.js useSolid)
     const m = new THREE.InstancedMesh(g, mat, n); m.instanceMatrix.array.set(this.mx.subarray(0, n * 16)); m.instanceMatrix.onUpload(freeOnUpload);
     m.customDepthMaterial = furnDepthMaterial(); m.position.set(cx, 0, cz); m.matrixAutoUpdate = false; m.updateMatrix();
     // its box and sphere (three's culling), its boxes in 4 x 4 columns (occlusion.js worldBounds)
