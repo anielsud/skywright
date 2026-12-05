@@ -1,0 +1,212 @@
+// The far city (#493): every building of a real city drawn past the reach of its detailed buildings (realCity.js), so
+// the whole city stands to the horizon on every tier, from a baked file (tools/bake/farcity.mjs: farcity.bin.gz):
+//  - boxes: each building a box (its footprint's min-area rectangle, ground to top), merged per city.bin tile (1 km),
+//    in classes by height (low | tall < 35 | 35-70 | 70-150 | >= 150 m), so what a tile draws is one draw range: from
+//    after its low buildings once its low tile is built (CityScenery's t.low), up to the height level its tall group
+//    already draws (realCity.js update: g.farFrom). Nothing is drawn twice, nothing left out.
+//  - relief: past RELIEF_D, a group of G x G tiles drawn as the city's 2.5D relief (cells of RES m: the highest
+//    building's top in each, tops of one height merged into rectangles, walls between), coarser again past LOD_D. Only
+//    once none of its tiles has its low buildings built and its tall groups draw only their tallest (>= 150 m, which the
+//    relief leaves out); otherwise its tiles draw their boxes. A group's boxes are made before the relief gives way.
+// One flat-shaded program (Lambert, normals from the screen derivatives, vertex colours, the fog per vertex: shaders.js
+// leanFog), no shadows. Meshes made a few at a time, nearest first, within the frame's share; freed again far away.
+import * as THREE from 'three';
+import { FOG, LEAN_U, leanFog } from './shaders.js';
+
+// (bake: tools/bake/farcity.mjs) G: tiles a relief group a side; RES: its cells (m) at each level; HQ: heights rounded to (m);
+// FILL: a footprint filling less of its rectangle than this has the rectangle shrunk to its area
+export const FAR_CITY = { G: 4, RES: [31.25, 62.5], HQ: [2, 4], FILL: 0.75 };
+// (m) relief past this from a group's square (else boxes); its coarser level past LOD_D; boxes made ahead within
+// RELIEF_D + AHEAD, freed past RELIEF_D + FREE; a relief level's fine meshes freed past LOD_D + FREE
+const RELIEF_D = { low: 2500, medium: 4000, high: 6000, ultra: 7000 }, LOD_D = { low: 8000, medium: 10000, high: 14000, ultra: 14000 };
+const AHEAD = 1500, FREE = 3000, FAR_MOVE = 20;
+// the colours: walls the style's tint times the facade photos' mean (the near buildings' map), roofs the aerial image's
+export const FAR_K = { wall: 0.25, roof: 0.45 };
+const BOX_I = 30, Q = 8; // (indices a box; position units a metre)
+
+let _mat = null;
+export function farCityMaterial() {
+  if (_mat) return _mat;
+  const m = (_mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, FOG, LEAN_U);
+    leanFog(sh);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uLeanSky; uniform vec4 uLeanK;')
+      .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nirradiance += uLeanK.x * uLeanSky; // (the sky light, as the lean buildings have it)');
+  };
+  m.customProgramCacheKey = () => 'farCity1';
+  return m;
+}
+
+// farcity.bin: 'SKF1', uint32 header length, JSON header, int16 words
+export function decodeFarCity(bytes) {
+  if (String.fromCharCode(...bytes.subarray(0, 4)) !== 'SKF1') throw new Error('farcity.bin: bad header');
+  const hl = new DataView(bytes.buffer, bytes.byteOffset).getUint32(4, true), hdr = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + hl)));
+  const o = bytes.byteOffset + 8 + hl, n = (bytes.byteLength - 8 - hl) >> 1;
+  const W = o % 2 ? new Int16Array(bytes.slice(8 + hl).buffer, 0, n) : new Int16Array(bytes.buffer, o, n);
+  return { hdr, W };
+}
+// a place's far city, fetched and decoded (null: none baked, or it failed: the city as before)
+export async function loadFarCity(id) {
+  try {
+    const r = await fetch(`assets/real/${id}/farcity.bin.gz`); if (!r.ok) return null;
+    const s = new Blob([await r.arrayBuffer()]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return decodeFarCity(new Uint8Array(await new Response(s).arrayBuffer()));
+  } catch (e) { console.warn('[farCity]', e); return null; }
+}
+
+const un565 = (c, k, out, o) => { c &= 0xffff; out[o] = Math.min(255, Math.round((((c >> 11) & 31) / 31) * k * 255)); out[o + 1] = Math.min(255, Math.round((((c >> 5) & 63) / 63) * k * 255)); out[o + 2] = Math.min(255, Math.round(((c & 31) / 31) * k * 255)); };
+function geometry(P, Cl, I, nv, ni) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(P.length === nv * 3 ? P : P.subarray(0, nv * 3), 3));
+  g.setAttribute('color', new THREE.BufferAttribute(Cl.length === nv * 3 ? Cl : Cl.subarray(0, nv * 3), 3, true));
+  g.setIndex(new THREE.BufferAttribute(I.length === ni ? I : I.subarray(0, ni), 1));
+  g.computeBoundingSphere();
+  for (const a of [...Object.values(g.attributes), g.index]) a.onUpload(function () { this.array = new this.array.constructor(0); }); // (static: once on the GPU)
+  return g;
+}
+const idxArr = (nv, n) => (nv > 65535 ? new Uint32Array(n) : new Uint16Array(n));
+// boxes (ranges: [word offset, count, the middle their positions are about (x, z)]), positions about (cx, cz): made a
+// slice at a time (step(more): until more() says stop; true once done), a dense tile's ~5k boxes being ~5 ms
+export class BoxBuild {
+  constructor(W, ranges, cx, cz) {
+    const n = (this.n = ranges.reduce((s, r) => s + r[1], 0));
+    this.W = W; this.ranges = ranges; this.cx = cx; this.cz = cz; this.ri = 0; this.b = 0; this.nv = 0; this.ni = 0;
+    this.P = new Int16Array(n * 36); this.Cl = new Uint8Array(n * 36); this.I = idxArr(n * 12, n * BOX_I);
+  }
+  step(more) {
+    const { W, P, Cl, I } = this, wc = [0, 0, 0], rc = [0, 0, 0], X = [0, 0, 0, 0], Z = [0, 0, 0, 0];
+    for (; this.ri < this.ranges.length; this.ri++, this.b = 0) {
+      const [o0, nr, tx, tz] = this.ranges[this.ri], ox = tx - this.cx, oz = tz - this.cz;
+      for (; this.b < nr; this.b++) {
+        if ((this.b & 127) === 0 && this.b && !more()) return false;
+        const o = o0 + this.b * 10, x = ox + W[o] / 8, z = oz + W[o + 1] / 8, hw = W[o + 2] / 8, hl = W[o + 3] / 8, a = W[o + 4] / 10430, g = W[o + 5] / 4;
+        const y0 = Math.round((g + W[o + 6] / 4) * Q), y1 = Math.round((g + W[o + 7] / 4) * Q), ux = Math.cos(a), uz = Math.sin(a), v0 = this.nv;
+        const ax = ux * hw, az = uz * hw, bx = -uz * hl, bz = ux * hl; // (half the rectangle along each of its axes)
+        X[0] = x + ax + bx; Z[0] = z + az + bz; X[1] = x - ax + bx; Z[1] = z - az + bz; X[2] = x - ax - bx; Z[2] = z - az - bz; X[3] = x + ax - bx; Z[3] = z + az - bz;
+        un565(W[o + 8], FAR_K.wall, wc, 0); un565(W[o + 9], FAR_K.roof, rc, 0);
+        for (let k = 0, p = v0 * 3; k < 12; k++, p += 3) {
+          const c = k & 3, col = k < 8 ? wc : rc; P[p] = Math.round(X[c] * Q); P[p + 1] = k < 4 ? y0 : y1; P[p + 2] = Math.round(Z[c] * Q); Cl[p] = col[0]; Cl[p + 1] = col[1]; Cl[p + 2] = col[2];
+        }
+        // (the corners go round counter-clockwise in x, z: from above, clockwise on the screen; the faces wound to face out)
+        let ni = this.ni;
+        for (let k = 0; k < 4; k++) { const k1 = (k + 1) & 3, A = v0 + k, B = v0 + k1, C = v0 + 4 + k1, D = v0 + 4 + k; I[ni++] = A; I[ni++] = C; I[ni++] = B; I[ni++] = A; I[ni++] = D; I[ni++] = C; } // (bottom k, bottom k1, top k1, top k)
+        const r = v0 + 8; I[ni++] = r; I[ni++] = r + 2; I[ni++] = r + 1; I[ni++] = r; I[ni++] = r + 3; I[ni++] = r + 2;
+        this.ni = ni; this.nv += 12;
+      }
+    }
+    return true;
+  }
+  geometry() { return geometry(this.P, this.Cl, this.I, this.nv, this.ni); }
+}
+export function boxGeometry(W, ranges, cx, cz) { const B = new BoxBuild(W, ranges, cx, cz); B.step(() => true); return B.geometry(); }
+// a relief group's quads (rg: [level, gi, gj, word offset, tops, walls]), positions about the group's middle; a
+// generator (a pause every 512 quads: ReliefBuild)
+export function reliefGeometry(W, rg, r, x0, z0, gs) { const g = reliefGen(W, rg, r, x0, z0, gs); let v; while (!(v = g.next()).done); return v.value; }
+export class ReliefBuild {
+  constructor(...a) { this.g = reliefGen(...a); this.out = null; }
+  step(more) { for (;;) { const v = this.g.next(); if (v.done) { this.out = v.value; return true; } if (!more()) return false; } }
+  geometry() { return this.out; }
+}
+function* reliefGen(W, rg, r, x0, z0, gs) {
+  const [, gi, gj, off, nT, nW] = rg, gx = x0 + gi * gs, gz = z0 + gj * gs, h = gs / 2, n = nT + nW;
+  const P = new Int16Array(n * 12), Cl = new Uint8Array(n * 12), I = idxArr(n * 4, n * 6); let nv = 0, ni = 0;
+  const vert = (x, y, z, c, k) => { const p = nv * 3; P[p] = Math.round((x - h) * Q); P[p + 1] = Math.round(y * Q); P[p + 2] = Math.round((z - h) * Q); un565(c, k, Cl, p); return nv++; };
+  // (a quad a b c d, counter-clockwise seen from the side it faces)
+  const quad = (a, b, c, d) => { I[ni++] = a; I[ni++] = b; I[ni++] = c; I[ni++] = a; I[ni++] = c; I[ni++] = d; };
+  let o = off;
+  for (let q = 0; q < nT; q++, o += 6) {
+    if ((q & 511) === 511) yield;
+    const xa = W[o] * r, za = W[o + 1] * r, xb = xa + W[o + 2] * r, zb = za + W[o + 3] * r, y = W[o + 4] / 4, c = W[o + 5];
+    quad(vert(xa, y, za, c, FAR_K.roof), vert(xa, y, zb, c, FAR_K.roof), vert(xb, y, zb, c, FAR_K.roof), vert(xb, y, za, c, FAR_K.roof)); // (up: seen from above, x right and z down the screen)
+  }
+  for (let q = 0; q < nW; q++, o += 7) {
+    if ((q & 511) === 511) yield;
+    const f = W[o], i = W[o + 1], j = W[o + 2], L = W[o + 3], y0 = W[o + 4] / 4, y1 = W[o + 5] / 4, c = W[o + 6], k = FAR_K.wall;
+    if (f === 0) { const x = (i + 1) * r, za = j * r, zb = (j + L) * r; quad(vert(x, y0, zb, c, k), vert(x, y0, za, c, k), vert(x, y1, za, c, k), vert(x, y1, zb, c, k)); }
+    else if (f === 1) { const x = i * r, za = j * r, zb = (j + L) * r; quad(vert(x, y0, za, c, k), vert(x, y0, zb, c, k), vert(x, y1, zb, c, k), vert(x, y1, za, c, k)); }
+    else if (f === 2) { const z = (j + 1) * r, xa = i * r, xb = (i + L) * r; quad(vert(xa, y0, z, c, k), vert(xb, y0, z, c, k), vert(xb, y1, z, c, k), vert(xa, y1, z, c, k)); }
+    else { const z = j * r, xa = i * r, xb = (i + L) * r; quad(vert(xb, y0, z, c, k), vert(xa, y0, z, c, k), vert(xa, y1, z, c, k), vert(xb, y1, z, c, k)); }
+  }
+  return geometry(P, Cl, I, nv, ni);
+}
+
+const BW = 10; // (words a box)
+export class FarCity {
+  // city: the CityScenery (its tiles, tall groups, group), data: decodeFarCity's, q: the tier's name
+  constructor(city, data, q) {
+    const H = data.hdr; this.city = city; this.W = data.W; this.H = H; this.mat = farCityMaterial();
+    this.reliefD = RELIEF_D[q] ?? RELIEF_D.medium; this.lodD = LOD_D[q] ?? LOD_D.medium;
+    this.group = new THREE.Group(); this.group.name = 'farCity'; city.group.add(this.group);
+    const gs = (this.gs = FAR_CITY.G * H.tile), G = FAR_CITY.G;
+    this.tiles = H.tiles.map((t) => ({ t, cx: H.x0 + (t[0] + 0.5) * H.tile, cz: H.z0 + (t[1] + 0.5) * H.tile, ct: city.tiles.get(t[0] + ',' + t[1]), m: null, from: -1, to: -1, rk: Math.floor(t[0] / G) + ',' + Math.floor(t[1] / G), gk: (t[0] >> 1) + ',' + (t[1] >> 1) }));
+    // relief groups: { gi, gj, rg: per level, m: per level (undefined: not made, false: being made, null: none), rests:
+    // per tall group (its key) the boxes of its tiles' buildings of 70 m and up there ({ m, n3: class 3 first, n }), tiles }
+    this.relief = new Map(); const RG = (gi, gj) => ({ gi, gj, x0: H.x0 + gi * gs, z0: H.z0 + gj * gs, rg: [], m: [], rests: new Map(), tiles: [], on: false });
+    for (const rg of H.relief) { const k = rg[1] + ',' + rg[2]; if (!this.relief.has(k)) this.relief.set(k, RG(rg[1], rg[2])); this.relief.get(k).rg[rg[0]] = rg; }
+    for (const T of this.tiles) { if (!this.relief.has(T.rk)) { const [gi, gj] = T.rk.split(',').map(Number); this.relief.set(T.rk, RG(gi, gj)); } (T.R = this.relief.get(T.rk)).tiles.push(T); }
+    this.stats = { boxes: 0, reliefs: 0, ms: 0, maxMs: 0, n: 0 }; this.job = null; this.at = null;
+  }
+  mesh(g, x, z) { const m = new THREE.Mesh(g, this.mat); m.position.set(x, 0, z); m.scale.setScalar(1 / Q); m.castShadow = m.receiveShadow = false; m.visible = false; this.group.add(m); return m; }
+  // meshes are made by jobs, a slice at a time (BoxBuild, ReliefBuild), one under way at once: { B, done(geometry) }
+  boxJob(T) {
+    const t = T.t, n = t[3] + t[4] + t[5] + t[6] + t[7]; T.job = true; this.stats.boxes++;
+    return { B: new BoxBuild(this.W, [[t[2], n, T.cx, T.cz]], T.cx, T.cz), done: (g) => { T.job = false; T.m = this.mesh(g, T.cx, T.cz); T.from = T.to = -1; } };
+  }
+  reliefJob(R, lv) {
+    const cx = R.x0 + this.gs / 2, cz = R.z0 + this.gs / 2; this.stats.reliefs++;
+    if (typeof lv === 'string') { // (a tall group's (key lv) tall ones' boxes: class 3 of its tiles, then class 4)
+      const r3 = [], r4 = [], X = { m: false, n3: 0, n: 0 }; R.rests.set(lv, X);
+      for (const T of R.tiles) { if (T.gk !== lv) continue; const t = T.t, o = t[2] + BW * (t[3] + t[4] + t[5]); if (t[6]) r3.push([o, t[6], T.cx, T.cz]); if (t[7]) r4.push([o + BW * t[6], t[7], T.cx, T.cz]); }
+      X.n3 = r3.reduce((s, r) => s + r[1], 0); X.n = X.n3 + r4.reduce((s, r) => s + r[1], 0);
+      if (!X.n) { X.m = null; return null; }
+      return { B: new BoxBuild(this.W, [...r3, ...r4], cx, cz), done: (g) => { X.m = this.mesh(g, cx, cz); } };
+    }
+    const rg = R.rg[lv]; if (!rg) { R.m[lv] = null; return null; }
+    R.m[lv] = false; return { B: new ReliefBuild(this.W, rg, FAR_CITY.RES[lv], this.H.x0, this.H.z0, this.gs), done: (g) => { R.m[lv] = this.mesh(g, cx, cz); } };
+  }
+  free(m) { if (!m) return; this.group.remove(m); m.geometry.dispose(); }
+  // each frame (CityScenery.update, after the tall groups' levels): the job under way a slice on (budget: ms), and when
+  // the camera has moved FAR_MOVE m, or the city's low tiles or tall levels changed (ver), or a job's just done: what
+  // each tile and relief group draws, and the next job (the nearest wanted)
+  update(cam, budget, ver) {
+    const t0 = performance.now(), end = t0 + budget, more = () => performance.now() < end;
+    let fresh = false;
+    if (this.job) { if (this.job.B.step(more)) { this.job.done(this.job.B.geometry()); this.job = null; fresh = true; } }
+    const va = this.at; if (!fresh && va && va.ver === ver && (cam.x - va.x) ** 2 + (cam.z - va.z) ** 2 < FAR_MOVE * FAR_MOVE) { this.took(t0); return; }
+    this.at = { x: cam.x, z: cam.z, ver };
+    const tg = this.city.tallFrom, gs = this.gs, H = this.H;
+    const sqD = (x0, z0, s) => Math.hypot(Math.max(x0 - cam.x, 0, cam.x - x0 - s), Math.max(z0 - cam.z, 0, cam.z - z0 - s));
+    let next = null, nd = Infinity; const ask = (d, mk) => { if (d < nd) { nd = d; next = mk; } }; // (the next job: the nearest wanted)
+    for (const R of this.relief.values()) {
+      const d = (R.d = sqD(R.x0, R.z0, gs));
+      // relief: none of its tiles' low buildings built, and its tall groups all drawing from the same level, 70 m or up
+      // (3: >= 70, 4: >= 150, 5: not built yet: none); its own boxes then draw the tall ones the skyline doesn't
+      let ok = d > this.reliefD && R.rg.length > 0; const caps = new Map();
+      if (ok) for (const T of R.tiles) { if (T.ct?.low) { ok = false; break; } if (T.t[4] + T.t[5] + T.t[6] + T.t[7] === 0) continue; const c = tg.get(T.gk) ?? 5; if (c < 3) { ok = false; break; } caps.set(T.gk, c); }
+      const lv = d > this.lodD && R.rg[1] ? 1 : 0;
+      if (ok && R.m[lv] === undefined) ask(d, () => this.reliefJob(R, lv));
+      let restsIn = true; if (ok) for (const k of caps.keys()) { const X = R.rests.get(k); if (!X) ask(d, () => this.reliefJob(R, k)); if (!X || X.m === false) restsIn = false; }
+      const has = !restsIn ? -1 : R.m[lv] ? lv : R.m[1 - lv] ? 1 - lv : -1; // (the other level while this one's not made)
+      if (!ok && R.on && R.tiles.some((T) => !T.m)) { ok = true; caps.clear(); for (const [k, c] of R.caps) caps.set(k, c); for (const T of R.tiles) if (!T.m && !T.job) ask(-1, () => this.boxJob(T)); } // (its boxes made first, then the relief gives way)
+      R.on = ok && has >= 0; if (R.on) R.caps = caps;
+      for (let l = 0; l < 2; l++) if (R.m[l]) R.m[l].visible = R.on && l === has;
+      for (const [k, X] of R.rests) if (X.m) { const c = R.on ? R.caps.get(k) : 0, n = c === 4 ? X.n3 : c === 5 ? X.n : 0; X.m.geometry.setDrawRange(0, n * BOX_I); X.m.visible = n > 0; } // (what its tall group doesn't draw)
+      if (R.m[0] && d > this.lodD + FREE) { this.free(R.m[0]); R.m[0] = undefined; }
+      if (!R.on && d < this.reliefD + AHEAD) for (const T of R.tiles) if (!T.m && !T.job) ask(sqD(T.cx - H.tile / 2, T.cz - H.tile / 2, H.tile), () => this.boxJob(T));
+      if (R.on && d > this.reliefD + FREE) for (const T of R.tiles) if (T.m) { this.free(T.m); T.m = null; }
+    }
+    if (!this.job && next) { this.job = next(); if (this.job && this.job.B.step(more)) { this.job.done(this.job.B.geometry()); this.job = null; this.at = null; } } // (done at once: looked at again next frame)
+    if (this.job) this.at = null; // (a job under way: looked at again when it's done)
+    for (const T of this.tiles) {
+      if (!T.m) continue;
+      const t = T.t, n0 = t[3], cap = tg.get(T.gk) ?? 5; // (cap: the class its tall group draws from: 5 none drawn, 1 all)
+      let from = T.ct?.low ? n0 : 0, to = n0; for (let c = 1; c < cap; c++) to += t[3 + c];
+      if (T.R.on) from = to = 0;
+      if (from !== T.from || to !== T.to) { T.from = from; T.to = to; T.m.geometry.setDrawRange(from * BOX_I, (to - from) * BOX_I); T.m.visible = to > from; }
+    }
+    this.took(t0);
+  }
+  took(t0) { const ms = performance.now() - t0; this.stats.ms += ms; this.stats.maxMs = Math.max(this.stats.maxMs, ms); this.stats.n++; }
+  info() { let b = 0, r = 0, tris = 0; for (const T of this.tiles) if (T.m?.visible) { b++; tris += T.m.geometry.drawRange.count / 3; } for (const R of this.relief.values()) { for (const m of R.m) if (m?.visible) { r++; tris += m.geometry.index.count / 3; } for (const X of R.rests.values()) if (X.m?.visible) tris += X.m.geometry.drawRange.count / 3; } return { boxTiles: b, reliefMeshes: r, tris: Math.round(tris), made: this.stats }; }
+}

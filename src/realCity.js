@@ -20,6 +20,7 @@ import { cityWorker } from './cityWork.js';
 import { unpackWriter, unpackFurn } from './cityMsg.js';
 import { CityBuilder, MeshW as MeshWriter, FurnK as FurnWriter, readRec, cityParts, OCC, PQ, FAR_NP, TANK, farDone, farBytes, farPut, farRun, farOut, LEVELS, SECT, TALL_CELL, FURN_CELL, hash } from './cityBuild.js';
 import { marinaPatch } from './waterSites.js';
+import { FarCity, loadFarCity } from './farCity.js';
 import { toLocal } from './realworld.js';
 import { OcclusionBuffer, OCC_LAYER, binBounds, worldBounds, shadowsSeeOccluded } from './occlusion.js';
 import { chunkLines, linesIndex } from './layout/setbacks.js';
@@ -290,6 +291,10 @@ export class CityScenery extends CityBuilder {
     this.tallStats = { worker: 0, page: 0, ms: 0, maxMs: 0 }; this.tallTurn = true; // (the tall groups built after the start in the city worker: tallStep)
     if (!this.ov) this.density();
     this.buildTall();
+    // the far city (farCity.js, #493): every building past the reach of these, from its bake, once fetched (in the page only;
+    // a bake for another city.bin: none). tallFrom: each tall group's lowest height class it draws (update), what the far city leaves to it
+    this.tallFrom = new Map(); this.far = null; this.farVer = 0; // (farVer: bumped when a low tile or a tall group's level changes)
+    if (typeof window !== 'undefined' && !CityScenery.bake && W.loc?.id) loadFarCity(W.loc.id).then((d) => { if (d && d.hdr.city === H.tiles.reduce((n, t) => n + t[3] + t[4], 0)) this.far = new FarCity(this, d, W.qName); });
     this.msTall = performance.now() - t0; this.loadWork = { ...workSince(w0), irr: this.footStats.irr, n: this.footStats.n }; // (setback.js WORK at load: tools/test/setbacks.js)
     this.queue = []; this.lastPlan = null; this.shadows = W_SHADOW(W);
   }
@@ -375,7 +380,7 @@ export class CityScenery extends CityBuilder {
       const far = M.mesh(this.mat), G = far.geometry, I = G.index.array, P = G.attributes.position.array;
       yield;
       far.castShadow = W_SHADOW(this.w); far.receiveShadow = true;
-      const g = { m: far, x: gcx, z: gcz, lv, all: M.ni, main: M.main, nearN, cells: [], furn: [] }, cellM = new Map();
+      const g = { k, m: far, x: gcx, z: gcz, lv, all: M.ni, main: M.main, nearN, cells: [], furn: [] }, cellM = new Map();
       for (const fw of fws.values()) this.furnMeshes(fw, g.furn, false, W_SHADOW(this.w));
       yield;
       // (far: only what is drawn far, the levels down to the lowest a far group draws; no roof furniture; its far copy
@@ -600,7 +605,7 @@ export class CityScenery extends CityBuilder {
   }
   // a low tile built (on the page or by the city worker): its cells' meshes into the scene, its occluders, its roof furniture
   lowFinish(t, cells, occ, fw) {
-    t.st = null; t.low = true; t.meshes = []; t.tris = 0; // (t.low: built; t.meshes: its cells' meshes)
+    t.st = null; t.low = true; t.meshes = []; t.tris = 0; this.farVer++; // (t.low: built; t.meshes: its cells' meshes)
     const cellM = new Map();
     for (const [ck, M] of cells) {
       if (!M.n) continue;
@@ -858,7 +863,7 @@ export class CityScenery extends CityBuilder {
     for (const m of t.meshes || []) { this.group.remove(m); m.geometry.dispose(); }
     for (const f of t.furn || []) { this.group.remove(f); f.geometry.dispose(); f.dispose(); }
     t.furn = null;
-    t.low = null; t.meshes = null; t.st = null; t.tris = 0; t.occL = null;
+    t.low = null; t.meshes = null; t.st = null; t.tris = 0; t.occL = null; this.farVer++;
     const key = t.i + ',' + t.j;
     if (t.keys) for (const k of t.keys) { const a = this.grid.get(k); if (a) { const b = a.filter((x) => x.tile !== key); if (b.length) this.grid.set(k, b); else this.grid.delete(k); } }
     t.keys = null;
@@ -903,9 +908,11 @@ export class CityScenery extends CityBuilder {
         c.m.geometry.setDrawRange(0, d > this.furnD ? c.main : c.all); c.m.castShadow = sh;
       }
       for (const f of g.furn) { f.visible = near && d <= this.furnD; f.castShadow = sh; } // (its roof furniture's instances, FurnK)
+      const ff = near ? 1 : d > this.levelD[0] ? 4 : d > this.levelD[1] ? 3 : 2; if (this.tallFrom.get(g.k) !== ff) { this.tallFrom.set(g.k, ff); this.farVer++; } // (the far city's boxes draw the classes below: farCity.js)
       const lv = g.lvF || g.lv; let n = 0; if (!near) for (let k = 0; k < nl; k++) if (d > this.levelD[nl - 1 - k]) n = lv[nl - 1 - k]; // (lvF: its far copies, once made)
       g.m.geometry.setDrawRange(0, n); g.m.visible = n > 0; g.m.castShadow = sh;
     }
+    if (this.far) this.far.update(cam, STEP.on ? Infinity : Math.min(2, left()), this.farVer); // (the far city: what each tile draws, its meshes made nearest first)
     if (this.tallQ?.length || this.tallJob || this.tallArr?.length) this.tallStep(STEP.on ? 4 : left()); // (the tall groups left till after the start: first, the skyline)
     // low tiles: plan every ~100 m of camera movement, build one tile at a time (a few ms a frame)
     const R = this.lowR;
