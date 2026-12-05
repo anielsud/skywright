@@ -49,7 +49,8 @@ export function modeOf(m) {
   if (!segs.slice(0, -1).every(safe)) return 'none';
   if (last === 'relief') return 'relief';
   if (!safe(last) || !m.color || m.vertexColors) return 'none';
-  return m.isMeshStandardMaterial && !m.roughnessMap && !m.metalnessMap ? 'pbr' : 'color'; // (pbr: roughness and metalness per vertex too, where no map reads them)
+  const real = (t) => t && !t.userData?.neutral; // (acBatch.js unifyMaps' neutral 1x1 textures: they read 1, as no map)
+  return m.isMeshStandardMaterial && !real(m.roughnessMap) && !real(m.metalnessMap) ? 'pbr' : 'color'; // (pbr: roughness and metalness per vertex too, where no map reads them)
   return 'none';
 }
 export const attrSig = (g) => Object.keys(g.attributes).sort().map((k) => { const a = g.attributes[k]; return k + a.itemSize + a.array.constructor.name; }).join(',') + (g.index ? '|i' : '|-');
