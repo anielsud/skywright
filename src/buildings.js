@@ -6,7 +6,7 @@
 // blinds; lit at night with varied colour temperatures), sky reflections on the glass, normal + roughness maps,
 // rain streaks, splash dirt at the base of walls and moss/soot on roofs.
 import * as THREE from 'three';
-import { FOG } from './shaders.js';
+import { FOG, LEAN_U, leanFog } from './shaders.js';
 import { C, NCELL, NFAC, FAC_DATA, facade, facadeSpec, floodlit, linHex, tierCells, TIER, LY0, LYS, onFacade } from './facades.js';
 export { C, facade, facadeSpec, floodlit, linHex, tierCells, TIER, LY0, LYS };
 
@@ -363,7 +363,7 @@ function paintAtlas(CELL, photo) {
 // it is outside (0 day .. 1 night: each flat, office and shop switches its lights on at its own darkness, so they
 // come on one by one through the dusk); uProf the place's habits (x a city: tower blocks of offices, the streets'
 // glow on the walls; y warm lamps only; z the share of homes lit by a television); uTime for the televisions.
-export const BLD_U = { uDay: { value: 1 }, uLit: { value: new THREE.Vector4() }, uDark: { value: 0 }, uProf: { value: new THREE.Vector4() }, uTime: { value: 0 }, uLeanSky: { value: new THREE.Color(0.5, 0.62, 0.8) }, uLeanK: { value: new THREE.Vector4(2, 0.12, 0.3, 0) } }; // (lean: sky ambient, glass sky, window sky: matched to the full material by eye, #480)
+export const BLD_U = { uDay: { value: 1 }, uLit: { value: new THREE.Vector4() }, uDark: { value: 0 }, uProf: { value: new THREE.Vector4() }, uTime: { value: 0 }, uLeanSky: LEAN_U.uLeanSky, uLeanK: LEAN_U.uLeanK }; // (lean: shaders.js LEAN_U, #480)
 
 // ---------------- lights at night ----------------
 // How many windows are lit, by hour (the share of flats with someone home and a lamp on, of office floors working or
@@ -473,6 +473,7 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
   const U = { tData: { value: A.data }, tFac: { value: FAC_TEX }, uRect: { value: rectArr() }, uCP: { value: parArr() } };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, FOG, U, BLD_U, DMG.U);
+    if (lean) leanFog(sh); // (the fog per vertex at Low, shaders.js)
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 atl; varying vec4 vAtl; varying vec3 vWP; ' + DMG_VERT_HEAD)
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvAtl = atl; vWP = (modelMatrix * vec4(position, 1.0)).xyz; ' + DMG_VERT)
       .replace('#include <fog_vertex>', '#include <fog_vertex>\n' + DMG_VERT_KILL);

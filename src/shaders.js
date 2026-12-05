@@ -48,6 +48,21 @@ export const FOG_GLSL = /* glsl */`
     }
     return base + fogSunColor * (pow(s, 8.0) * 0.55 + pow(s, 48.0) * 0.6) * (1.0 - sm * 0.6);
   }
+  // (leanFog: the colour hazed-out things take on and how much, per vertex; applyHeightFog's sums, without from space)
+  void heightFogV(vec3 wp, vec3 fogCol, out vec3 fc, out vec3 amt) {
+    vec3 rd = wp - cameraPosition;
+    float dist = length(rd);
+    float h0 = cameraPosition.y - fogBase, h1 = wp.y - fogBase;
+    float k = fogFalloff, dh = h1 - h0;
+    float e0 = exp(-k * max(h0, -200.0));
+    float integ = abs(dh) > 1.0 ? (e0 - exp(-k * max(h1, -200.0))) / (k * dh) : e0;
+    float od = fogLin * dist * clamp(integ, 0.3, 4.0);
+    float fend = max(fogEnd, 1.0), fe = clamp((dist - fend * 0.45) / (fend * 0.55), 0.0, 1.0);
+    od += fe * fe * 8.0;
+    vec3 ext;
+    fc = fogTarget(rd / max(dist, 1e-3), fogCol, ext);
+    amt = 1.0 - exp(-od * ext);
+  }
   vec3 applyHeightFog(vec3 col, vec3 wp, vec3 fogCol) {
     vec3 rd = wp - cameraPosition;
     float dist = length(rd);
@@ -79,6 +94,24 @@ export const FOG_GLSL = /* glsl */`
     }
     return res;
   }`;
+
+// Low (#480): what the lean materials (buildings.js BLD_LEAN, terrainMaterial's TERRAIN_LEAN) share. uLeanSky: the sky's
+// light (the hemisphere light's sky colour, set each frame by buildings.js updateBuildingLights), uLeanK: x the sky
+// ambient that stands in for the reflection environment's light (Lambert, no IBL), y / z the buildings' glass / window
+// sky, w the ground's sky ambient. Matched to the full materials by eye.
+export const LEAN_U = { uLeanSky: { value: new THREE.Color(0.5, 0.62, 0.8) }, uLeanK: { value: new THREE.Vector4(2, 0.12, 0.3, 3.5) } };
+// The height fog per vertex instead of per pixel (Low, #480: the fog was ~a fifth of a tablet's pixel time): the colour
+// and the amount (applyHeightFog's, without the from-space part) worked out at each vertex and interpolated. From high
+// up (fogSpace > 0) the pixels take the full per-pixel fog again (a uniform, so the same branch for the whole draw).
+export function leanFog(sh) {
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n#ifdef USE_FOG\nuniform vec3 fogColor; varying vec3 vLFogC; varying vec3 vLFogA;\n' + FOG_GLSL + '\n#endif')
+    .replace('#include <fog_vertex>', '#include <fog_vertex>\n#ifdef USE_FOG\nheightFogV(vFogWorldPos, fogColor, vLFogC, vLFogA);\n#endif');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n#ifdef USE_FOG\nvarying vec3 vLFogC; varying vec3 vLFogA;\n#endif')
+    .replace('#include <fog_fragment>', `#ifdef USE_FOG
+      if (fogSpace > 0.0) gl_FragColor.rgb = applyHeightFog(gl_FragColor.rgb, vFogWorldPos, fogColor);
+      else gl_FragColor.rgb = mix(gl_FragColor.rgb, vLFogC, vLFogA);
+    #endif`);
+}
 
 let patched = false;
 export function installFog() {
@@ -136,7 +169,10 @@ export const TUBES = { tubeN: { value: 0 }, tubeA: { value: Array.from({ length:
 const NO_COVER = new THREE.DataTexture(new Uint8Array([255]), 1, 1, THREE.RedFormat, THREE.UnsignedByteType); NO_COVER.needsUpdate = true;
 export function terrainMaterial(maps, patch = false) {
   const detail = patch === 'detail';
-  const mat = new THREE.MeshStandardMaterial({ roughness: 0.93, metalness: 0 });
+  // Low (#480: the ground was most of a tablet's GPU time per pixel after the buildings): Lambert (no PBR, no reflection
+  // environment), one photo-detail read (terrainTex.js), no city paving pattern, the fog per vertex (leanFog)
+  const lean = !!maps.detailU?.tLean?.value;
+  const mat = lean ? new THREE.MeshLambertMaterial() : new THREE.MeshStandardMaterial({ roughness: 0.93, metalness: 0 });
   const real = !!maps.detailU?.satHi; // real-world location: satellite imagery replaces the baked ground colour
   const U = { albedoTex: { value: maps.albedo }, normTex: { value: maps.normal }, shadowTex: { value: maps.shadow },
     tOrig: { value: maps.orig }, tSpan: { value: maps.span }, sOrig: { value: maps.sOrig || maps.orig }, sSpan: { value: maps.sSpan || maps.span },
@@ -147,9 +183,10 @@ export function terrainMaterial(maps, patch = false) {
   // units with Ultra's extra shadow maps. Elsewhere the baked rivers/lakes map is one more sampler (see world.js).
   // A city's paved open ground (CITY_GLSL) is a uniform, not a define: as a define, the streamed tiles (no city) were a
   // second program the loading screen never compiled (#242). Per-place switches stay uniforms for that reason (#273).
-  mat.defines = real ? { TERRAIN_NO_SAND: '' } : { TERRAIN_LAND: '' };
+  mat.defines = { ...(real ? { TERRAIN_NO_SAND: '' } : { TERRAIN_LAND: '' }), ...(lean ? { TERRAIN_LEAN: '' } : {}) };
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, FOG, TUBES, U);
+    Object.assign(sh.uniforms, FOG, TUBES, U, LEAN_U);
+    if (lean) { leanFog(sh); sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nirradiance += uLeanK.w * uLeanSky; // (the sky light the reflection environment gave the full material)').replace('#include <common>', '#include <common>\nuniform vec3 uLeanSky; uniform vec4 uLeanK;'); }
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vTW; varying vec3 vWN;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTW = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
@@ -224,7 +261,7 @@ export function terrainMaterial(maps, patch = false) {
         'getDirectionalLightInfo( directionalLight, directLight );',
         'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= terrainShadow;'));
   };
-  mat.customProgramCacheKey = () => (detail ? 'terrain3-detail-' : patch ? 'terrain3-patch-' : 'terrain3-') + (real ? 'real' : maps.detailU?.key || '');
+  mat.customProgramCacheKey = () => (detail ? 'terrain3-detail-' : patch ? 'terrain3-patch-' : 'terrain3-') + (real ? 'real' : maps.detailU?.key || '') + (lean ? '-lean' : '');
   return mat;
 }
 
@@ -273,6 +310,9 @@ const CITY_GLSL = /* glsl */`
     return bare * (1.0 - veg) * (1.0 - smoothstep(500.0, 900.0, dist));
   }
   vec3 cityPave(vec2 p, float dist) {
+    #ifdef TERRAIN_LEAN
+    return vec3(0.175, 0.172, 0.165) * (0.92 + 0.16 * tvh(floor(p / 3.0))); // (Low: the slabs' shades, no joints or grime)
+    #endif
     vec2 sl = p / 3.0, f = abs(fract(sl) - 0.5), fw = fwidth(sl) * 1.5 + 0.015;
     float joint = max(smoothstep(0.5 - fw.x, 0.5, f.x), smoothstep(0.5 - fw.y, 0.5, f.y)) * (1.0 - smoothstep(60.0, 220.0, dist));
     return vec3(0.175, 0.172, 0.165) * (0.92 + 0.16 * tvh(floor(sl))) * (1.0 - 0.3 * joint) * (0.86 + 0.14 * tvn(p * 0.37)) * (0.9 + 0.1 * tvn(p * 0.045));

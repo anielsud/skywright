@@ -31,6 +31,7 @@ export function terrainDetailUniforms(locId, waterLevel, snowline = 99999, quali
     tWater: { value: waterLevel }, tDetail: { value: 1 }, tSnow: { value: snowline },
     // stochastic (hex-tile) sampling of the ground photos kills visible repeats; 3x the texture reads, so laptop tiers only
     tHex: { value: quality === 'high' || quality === 'ultra' ? 1 : 0 },
+    tLean: { value: quality === 'low' ? 1 : 0 }, // (Low: the lean ground material, shaders.js terrainMaterial: TERRAIN_LEAN, #480)
     tVarnish: { value: locId === 'canyon' ? 1 : 0 }, // desert varnish streaks down the canyon walls
     landTex: { value: null }, landOn: { value: 0 }, landDry: { value: 0 }, landOrig: { value: new THREE.Vector2() }, landSpan: { value: 1 },
     waterTint: { value: new THREE.Color(...(WATER[locId] || WATER.alpine)) },
@@ -76,6 +77,15 @@ export const TERRAIN_DETAIL_GLSL = /* glsl */`
   vec3 udn(vec3 n, vec2 tn, float k) { return snrm(vec3(n.x + tn.x * k, n.y, n.z + tn.y * k)); }
   void terrainDetail(vec3 p, vec3 wn, float dist, out vec3 mul, out vec3 nOut) {
     wn = snrm(wn);
+    #ifdef TERRAIN_LEAN
+    { // Low (#480): one read of the ground photo's colour (its 140 m scale) for grain near the camera; no relief normals,
+      // no second scale, no beach, no triplanar rock (each of those was more reads on every ground pixel)
+      float fade = (1.0 - smoothstep(600.0, 2500.0, dist)) * tDetail;
+      nOut = wn; mul = vec3(1.0);
+      if (fade > 0.0) mul = mix(vec3(1.0), texture2D(gD, mat2(0.8, -0.6, 0.6, 0.8) * p.xz / 140.0 + 0.37).rgb / avgOf(gD), fade * 0.8);
+      return;
+    }
+    #endif
     float fade = (1.0 - smoothstep(1800.0, 7000.0, dist)) * tDetail;
     if (fade <= 0.0) { mul = vec3(1.0); nOut = wn; return; }
     // ground: near pair (26 m x 140 m, rotated so repeats don't line up), far pair (140 m x 900 m), crossfaded by distance
