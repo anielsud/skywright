@@ -1155,7 +1155,7 @@ export class World {
     A.box(373, -0.5, -186, 30, 1.0, 1.0, C.CONCRETE, 0xbbbbbb);
     // landside car park
     A.plainQuad([346, 0.04, 112], [376, 0.04, 112], [376, 0.04, 52], [346, 0.04, 52], C.CONCRETE, 0x5a5a5c); // (east of the kerb canopy)
-    const mat = buildingMaterial({ cellPx: { low: 128, medium: 192, ultra: 384 }[this.qName] ?? 256, interiors: this.qName !== 'low' }); // same atlas as the towns
+    const mat = buildingMaterial({ cellPx: { low: 128, medium: 192, ultra: 384 }[this.qName] ?? 256, interiors: this.qName !== 'low', lean: this.qName === 'low' }); // same atlas as the towns
     this.windowMats = [mat]; if (this.apronMat) this.windowMats.push(this.apronMat);
     this.beacon = new THREE.Mesh(new THREE.SphereGeometry(0.6, 8, 6), M.light(0x40ff80).clone()); this.beacon.position.copy(TA.beacon); this.group.add(this.beacon);
     this.radar = TA.radar; this.radar.material = mat; this.group.add(this.radar);

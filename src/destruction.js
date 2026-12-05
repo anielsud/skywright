@@ -64,7 +64,7 @@ export class Destruction {
     this.texDirty = false;
     const cellPx = CELLPX[W.qName] ?? 256;
     // debris chunks + rubble mounds: the building material, instanced (each chunk shows its building's facade cell, tint)
-    this.bmat = buildingMaterial({ cellPx, interiors: false });
+    this.bmat = buildingMaterial({ cellPx, interiors: false, lean: W.qName === 'low' });
     this.chunks = this.pool(chunkGeo(), this.T.chunks, true);
     this.mounds = this.pool(moundGeo(), this.T.mounds, true);
     this.mounds.mesh.castShadow = false;
