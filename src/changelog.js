@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.329.0', items: [
+    "Buildings that stand out in New York's rivers on piers (like the Holland Tunnel's air tower and Pier 40) no longer sink into the water: they stand up at their real height again.",
+  ] },
   { v: '1.328.0', items: [
     "Forests now reach all the way to the horizon: faraway woods and parks show up as treetops instead of bare ground. You can turn them off with the faraway city in Settings.",
   ] },

@@ -250,6 +250,14 @@ export function earFast(P) {
 }
 
 // ---------------- reading city.bin ----------------
+// A building's ground never under the water (the 🐞 of 2026-12-06: the Holland Tunnel's ventilation building and
+// Pier 40 in the Hudson): the bake carves the sea, the rivers and the harbour into the heights (bake.py carve_water: a
+// bed sloping down from the shore), so a footprint standing out over the water (a pier shed, a vent shaft, a ferry
+// terminal, a corner over the river's edge) read its ground off the river bed, from city.bin, the setbacks' tape and
+// the layout's surface alike: its walls stood from 13 m down, its roof that much too low (Pier 40's at the water line).
+// Its ground is the water's surface where it's below it (its walls still go 3 m down into the water: no gap).
+export function aboveWater(R, wl) { if (wl === wl && wl != null) { if (R.g0 < wl) R.g0 = wl; if (R.g1 < wl) R.g1 = wl; } return R; }
+
 export function readRec(U, S, o, q, cx, cz, R) {
   const w0 = U[o], n = w0 & 4095, nh = w0 >> 12;
   R.flags = U[o + 1]; R.top = S[o + 2] / 4; R.mh = S[o + 3] / 4; R.g0 = S[o + 4] / 4; R.g1 = R.g0 + U[o + 5] / 4;
@@ -461,8 +469,8 @@ export function cityParts(city, Q, H, q, fit, quick = false, I = null) { /* (I: 
 // (city: city.bin's { hdr, U, S }), the quality (qn), the landmarks' (masts, hole: footprints left for a model,
 // helipads); what it worked out (sup, dens) and counted (the stats) as it went.
 export class CityBuilder {
-  constructor(city, qn, { masts = [], hole = null, helipads = [] } = {}) {
-    const H = city.hdr; this.city = city; this.q = H.q; this.T = H.tile; this.qn = qn;
+  constructor(city, qn, { masts = [], hole = null, helipads = [], water = null } = {}) {
+    const H = city.hdr; this.city = city; this.q = H.q; this.T = H.tile; this.qn = qn; this.water = water; // (the place's water level: aboveWater)
     this.grid = new Map(); // 50 m cells -> collision boxes
     this.furn = FURN[qn] ?? FURN.medium; // roof furniture: every tier, its detail by tier
     this.roofStats = { flat: 0, tanks: 0, bulkheads: 0, plant: 0, units: 0, hatches: 0, cake: 0, screen: 0, copper: 0, flood: 0, crownBox: 0, cells: {}, cols: new Set() }; // (what the roofs got: tools/test/bldcheck.js; crownBox: a crown's plant room or cap, a box instance like the roofs')
@@ -683,6 +691,7 @@ export class CityBuilder {
     if (this.layoutOn() && !(this.tp && !this.tp.rec)) {
       let a = Infinity, b = -Infinity; for (const p of P) { const y = this.layoutY(p[0], p[1]); if (!(y === y)) { a = Infinity; break; } a = Math.min(a, y); b = Math.max(b, y); }
       if (a < Infinity) { R.g0 = a; R.g1 = b; } }
+    aboveWater(R, this.water);
     const gm = (R.g0 + R.g1) / 2;
     let mx = 0, mz = 0; for (const p of P) { mx += p[0]; mz += p[1]; } mx /= P.length; mz /= P.length;
     // a part up in the air with nothing under it: down to the street; one on the ground inside a lower one: on its roof (base())

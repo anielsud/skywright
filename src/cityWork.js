@@ -41,7 +41,7 @@ const SEG = 10; // (numbers a building-line segment: setback.js indexSegs)
 class WorkerCity extends CityBuilder {
   constructor(m) {
     const buf = new ArrayBuffer(m.n * 2), city = { hdr: m.hdr, U: new Uint16Array(buf), S: new Int16Array(buf) };
-    super(city, m.qn, { masts: m.masts, hole: m.hole, helipads: m.helipads });
+    super(city, m.qn, { masts: m.masts, hole: m.hole, helipads: m.helipads, water: m.water });
     this.dens = new Map(m.dens); // (the page's: dense() counts every tile's tall records, and this has only some tiles)
     this.have = new Set(); this.feet = null; this.hy = null; this.hw = null; this.ops = null;
   }

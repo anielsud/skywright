@@ -17,7 +17,7 @@
 import { writeFileSync, readFileSync, mkdirSync, existsSync } from 'node:fs';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { execFileSync } from 'node:child_process';
-import { readRec, hash, PAL, LEVELS, c565, pick, inside } from '../../src/cityBuild.js';
+import { readRec, aboveWater, hash, PAL, LEVELS, c565, pick, inside } from '../../src/cityBuild.js';
 import { FAR_CITY } from '../../src/farCity.js';
 import { farCityKey } from './farcityKey.mjs';
 
@@ -75,7 +75,7 @@ const blds = []; const R = {}; let splits = 0; const SPLIT = 6;
 for (const t of H.tiles) {
   const [i, j, off, nT, nL] = t, cx = H.x0 + (i + 0.5) * H.tile, cz = H.z0 + (j + 0.5) * H.tile; let o = off;
   for (let r = 0; r < nT + nL; r++) {
-    readRec(U, S, o, H.q, cx, cz, R); o = R.next;
+    readRec(U, S, o, H.q, cx, cz, R); o = R.next; aboveWater(R, meta.water); // (as the game builds it: no ground under the water)
     const P = R.P, tall = r < nT;
     let A = 0, mx = 0, mz = 0;
     for (let k = 0; k < P.length; k++) { const a = P[k], c = P[(k + 1) % P.length], cr = a[0] * c[1] - c[0] * a[1]; A += cr; mx += (a[0] + c[0]) * cr; mz += (a[1] + c[1]) * cr; }
