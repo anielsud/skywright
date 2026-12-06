@@ -25,7 +25,7 @@ export async function floraWorkerCheck(T, n = 12) {
     for (const dense of [true, false]) {
       // (the page's cells and the worker's ground in the same task: a chunk going active between them would differ)
       const page = cells.map((c) => genCellData(W, F, c, dense)); w.postMessage(groundMessage(W));
-      const r = await send({ type: 'cells', id: 1, cells: cells.map((c) => ({ ci: c.ci, cj: c.cj, key: c.key, d: c.d, dense, extra: F.extra.get(c.key) || null })) });
+      const r = await send({ type: 'cells', id: 1, cells: cells.map((c) => ({ ci: c.ci, cj: c.cj, key: c.key, d: c.d, dense, only: !!c.only, extra: F.extra.get(c.key) || null, exFar: F.exFar.get(c.key) ?? null })) }); /* (as flora.js fwSend) */
       if (r.err) { T.check('the flora worker ran', false, r.err); return; }
       let same = 0, back = 0; const bad = [];
       r.outs.forEach((o, i) => {
