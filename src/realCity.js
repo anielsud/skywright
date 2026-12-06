@@ -21,6 +21,7 @@ import { unpackWriter, unpackFurn } from './cityMsg.js';
 import { CityBuilder, MeshW as MeshWriter, FurnK as FurnWriter, readRec, cityParts, OCC, PQ, FAR_NP, TANK, farDone, farBytes, farPut, farRun, farOut, LEVELS, SECT, TALL_CELL, hash } from './cityBuild.js';
 import { marinaPatch } from './waterSites.js';
 import { FarCity, loadFarCity } from './farCity.js';
+import { SKY, skyCompact } from './skyline.js';
 import { toLocal } from './realworld.js';
 import { OcclusionBuffer, OCC_LAYER, binBounds, worldBounds, shadowsSeeOccluded } from './occlusion.js';
 import { chunkLines, linesIndex } from './layout/setbacks.js';
@@ -38,6 +39,8 @@ const LEVEL_D = { low: [5000, 3000, 1800], medium: [8000, 5000, 3000], high: [14
 // is drawn from a cheaper copy of its buildings: footprints simplified to FAR_TOL m (3/4 of a pixel at FAR.d, 1280 x
 // 720, 60 degree view), no passages; its upright triangles sorted into SECT compass sectors by the way they face, so
 // the sectors facing wholly away from the camera are left out of the draw range (back faces: never drawn anyway)
+const SKY_MS = 2; // (ms a frame making the far groups' copies: skyStep)
+const SKY_SLICE = 1 << 20; // (bytes of the far skyline's blocks uploaded a frame: skyUpload)
 const VIS_MOVE = 20; // (m the camera moves before the tall groups' detail is worked out again: CityScenery.update)
 export const FAR = { d: 1000, set: true }; // (FAR_TOL, SECT: cityBuild.js) (FAR.d: tools/test/jobs/bldfar.js draws the cells near, Infinity, to compare; FAR.set false: a group's far cells drawn each on its own, not in one, farSet)
 // the 2 km group meshes (drawn past the cells' range, 3.2 km and more at Low) from copies simplified to FAR_TOL_G (half
@@ -138,6 +141,8 @@ function furnGeo(kind, F) {
   return g;
 }
 const freeOnUpload = function () { this.array = new this.array.constructor(0); };
+const keepOnUpload = function () { this.sent = true; }; // (a tall group's vertices, kept till its far copies are made: skyline.js)
+const freeSent = function () { this.array = new this.array.constructor(0); this.sent = true; };
 // a kind's roof furniture as one InstancedMesh (cityBuild.js FurnK: the instances' numbers)
 export class FurnK extends FurnWriter {
   // its InstancedMesh, at (cx, cz) (the writer's centre); own: its own copy of the unit shape's vertices (a mesh disposed
@@ -289,6 +294,8 @@ export class CityScenery extends CityBuilder {
     this.refiner = new Refiner(); // (a huge footprint's boxes, a piece at a time after load: setback.js tiledBoxes)
     this.farStats = { tris: 0, groupTris: 0, verts: 0, nearVerts: 0, room: 0, over: 0, ms: 0, maxMs: 0, steps: 0, built: 0, done: 0, kept: 0, keptI: 0, hash: 0, groupNear: 0 }; // (the far copies, made after load: farStep)
     this.farQ = null; // (their jobs, nearest their switch first: farPlan)
+    // the far skyline (skyline.js, #474): the far tall groups a mesh per block (blocks: by key; skyOf: each group's; skyDmg: the damage it has)
+    this.skyOn = SKY.on && W.qName === 'low' && !CityScenery.bake && !!W.renderer?.getContext; this.sky = new Map(); this.skyOf = new Map(); this.skyDmg = -1; this.skyStats = { blocks: 0, jobs: 0, ms: 0, maxMs: 0, max: {} }; // (max: the longest step of each kind, ms)
     this.tallStats = { worker: 0, page: 0, ms: 0, maxMs: 0 }; this.tallTurn = true; // (the tall groups built after the start in the city worker: tallStep)
     if (!this.ov) this.density();
     this.buildTall();
@@ -379,6 +386,7 @@ export class CityScenery extends CityBuilder {
       M.grow(nearN + room); for (let i = nearN; i < nearN + room; i++) M.pos.copyWithin(i * 3, 0, 3);
       M.n += room;
       const far = M.mesh(this.mat), G = far.geometry, I = G.index.array, P = G.attributes.position.array;
+      if (this.skyOn) for (const a of Object.values(G.attributes)) a.onUpload(keepOnUpload); // (its far level copied from them once made: farFinish; freed then, farFree)
       yield;
       far.castShadow = W_SHADOW(this.w); far.receiveShadow = true;
       const g = { k, m: far, x: gcx, z: gcz, lv, all: M.ni, main: M.main, nearN, cells: [], furn: [] }, cellM = new Map();
@@ -502,7 +510,7 @@ export class CityScenery extends CityBuilder {
         const per = gf.cells.map(() => []); for (let r = 0; r < gf.pk.n; r++) per[gf.pk.prm[r * FAR_NP + 1]].push(r);
         const js = []; per.forEach((recs, ci) => { if (recs.length && gf.cells[ci]) js.push({ g, ci, recs, k: 0 }); });
         const recs = []; for (let r = 0; r < gf.pk.n && gf.pk.prm[r * FAR_NP] >= LEVELS[LEVELS.length - 2]; r++) recs.push(r);
-        if (recs.length) js.push({ g, ci: -1, recs, k: 0 });
+        if (recs.length) js.push({ g, ci: -1, recs, k: 0 }); else g.sky = null; // (sky null: nothing drawn far)
         farSlots(gf, js); this.farQ.push(...js); gf.jobs = js.length;
         if (!gf.jobs) this.farFree(g);
       }
@@ -602,11 +610,113 @@ export class CityScenery extends CityBuilder {
     else { // (the group mesh's index, written over: never longer than the near one it replaces, level for level)
       const ix = g.m.geometry.index;
       if (o.nL <= ix.count) { farPut(ix, o.J, 0, o.nL); g.lvF = o.lv; FS.groupTris += o.nL / 3; FS.groupNear += g.lv[LEVELS.length - 2] / 3; }
+      if (this.skyOn && G.attributes.position.array.length) { const f = g.lvF === o.lv, J = f ? o.J : gf.I; g.skyGen = skyCompact(G.attributes, J, f ? o.nL : g.lv[LEVELS.length - 2], f ? o.lv : g.lv); (this.skyCQ ||= []).push(g); } // (made a few ms a frame: skyStep) // (what its group mesh draws, a copy of its own: skyline.js)
     }
     j.F = j.L = j.S = j.out = j.runs = null;
     if (!--gf.jobs) this.farFree(g);
   }
-  farFree(g) { g.far.I = null; g.far.pk = null; } // (what they were made from: dropped)
+  farFree(g) {
+    g.far.I = null; g.far.pk = null; // (what they were made from: dropped)
+    if (this.skyOn) { if (g.sky === undefined && !g.skyGen) g.sky = null; for (const [k, a] of Object.entries(g.m.geometry.attributes)) if (k !== 'dmg') { if (a.sent) (this.skyFreeQ ||= []).push([g, a]); else a.onUpload(freeSent); } } // (the vertices kept for its far copies, freed once their last changes are uploaded: skyFrees; the dmg bytes kept: skyDmgSync)
+  }
+  // ---- the far skyline (skyline.js): each block's mesh made in the city worker from its groups' far copies (skySend,
+  // skyArrive), once every group of the block has its copy (or none: nothing drawn far); what it draws, each group's
+  // level, its index (skyUpdate, after the groups' levels: update). A group the block's mesh doesn't draw at its level
+  // draws its own mesh, as before.
+  skyUpdate() {
+    if (!SKY.on) { for (const B of this.sky.values()) if (B.mesh) B.mesh.visible = false; return; } // (switched off since: each group its own mesh again, as update left them; gpu_bench, the probes' A/B)
+    const H = this.city.hdr, S = SKY.B, gs = GROUP * H.tile;
+    for (const g of this.tallGroups) if (!this.skyOf.has(g)) {
+      const [gi, gj] = g.k.split(',').map(Number), bi = Math.floor(gi / S), bj = Math.floor(gj / S), key = bi + ',' + bj;
+      let B = this.sky.get(key); if (!B) this.sky.set(key, (B = { key, x: H.x0 + (bi + 0.5) * S * gs, z: H.z0 + (bj + 0.5) * S * gs, gs: [], mesh: null, has: [], at: null, vb: null, idx: null, built: '', job: null, sig: '', drawn: new Map() }));
+      B.gs.push(g); this.skyOf.set(g, B);
+    }
+    const ds = this.w.destruct?.states?.size ?? 0, dmgNew = ds !== this.skyDmg; this.skyDmg = ds;
+    for (const B of this.sky.values()) {
+      const parts = B.gs.filter((g) => g.sky), key = parts.map((g) => g.k).join(';');
+      if (!B.job && key && key !== B.built && B.gs.every((g) => g.sky !== undefined)) this.skySend(B, parts, key);
+      if (!B.mesh) continue;
+      if (dmgNew) this.skyDmgSync(B);
+      let sig = '', tot = 0; for (let i = 0; i < B.has.length; i++) { const n = B.has[i].skyN | 0; if (n > 0) { sig += i + ':' + n + ';'; tot += n; } }
+      if (sig !== B.sig) {
+        const t0 = performance.now(), I = new Uint32Array(tot); let o = 0; B.drawn.clear();
+        for (let i = 0; i < B.has.length; i++) { const g = B.has[i], n = g.skyN | 0; if (n > 0) { I.set(B.idx.subarray(B.at[i], B.at[i] + n), o); o += n; B.drawn.set(g, n); } }
+        const old = B.mesh.geometry, ng = new THREE.BufferGeometry();
+        for (const [k, a] of Object.entries(old.attributes)) ng.setAttribute(k, a); // (shared: uploaded once)
+        ng.setIndex(new THREE.BufferAttribute(I, 1)); ng.index.onUpload(freeOnUpload); ng.boundingBox = old.boundingBox; ng.boundingSphere = old.boundingSphere;
+        old.attributes = {}; old.dispose(); B.mesh.geometry = ng; B.sig = sig; // (attributes emptied first: dispose frees only its index)
+        this.skyMs(performance.now() - t0, 'index');
+      }
+      B.mesh.visible = B.drawn.size > 0;
+      for (const [g, n] of B.drawn) if (g.skyN === n) g.m.visible = false;
+    }
+  }
+  skySend(B, parts, key) {
+    const L = this.cw()?.claim('sky', 1); if (!L) return;
+    const id = ++this.cwId; B.job = { id, L, key, parts }; this.skyStats.jobs++;
+    L.postMessage({ type: 'sky', id, pq: PQ, parts: parts.map((g) => { const c = g.sky; return { pos: c.pos, nor: c.nor, uv: c.uv, col: c.col, atl: c.atl, dmg: this.skyDmgOf(g), idx: c.idx, ox: g.x - B.x, oz: g.z - B.z }; }) });
+  }
+  // a block's buffers back from the worker: uploaded a slice a frame (skyUpload: GL buffers of our own, three's
+  // GLBufferAttribute, as a whole block's first upload, up to ~10 MB over Midtown, was a long frame, #515), then its mesh
+  skyArrive(d) {
+    let B = null; for (const b of this.sky.values()) if (b.job?.id === d.id) B = b; if (!B) return;
+    const J = B.job; B.job = null; this.cwL?.release(J.L); B.built = J.key; // (failed: not tried again till its groups change)
+    if (d.err) { console.warn('[city worker] skyline', d.err); return; }
+    const gl = this.w.renderer.getContext(), at = [['position', d.pos, gl.FLOAT, 3, false], ['normal', d.nor, gl.BYTE, 3, true], ['uv', d.uv, gl.HALF_FLOAT, 2, false], ['color', d.col, gl.UNSIGNED_BYTE, 3, true], ['atl', d.atl, gl.UNSIGNED_BYTE, 4, false]];
+    if (B.up) this.skyUnstage(B.up); // (a newer one: the one under way given up)
+    B.up = { d, J, at: at.map(([name, arr, type, itemSize, norm]) => { const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, arr.byteLength, gl.STATIC_DRAW); return { name, arr, type, itemSize, norm, buf, off: 0 }; }) };
+  }
+  skyUnstage(up) { const gl = this.w.renderer.getContext(); for (const a of up.at) gl.deleteBuffer(a.buf); }
+  // the blocks' uploads under way, bytes of them this frame (update)
+  skyUpload(bytes) {
+    for (const B of this.sky.values()) {
+      const up = B.up; if (!up) continue;
+      const gl = this.w.renderer.getContext(); let busy = false;
+      for (const a of up.at) {
+        if (a.off >= a.arr.byteLength) continue;
+        const n = Math.min(a.arr.byteLength - a.off, Math.max(0, bytes)); if (!n) { busy = true; break; }
+        const t0 = performance.now(); gl.bindBuffer(gl.ARRAY_BUFFER, a.buf); gl.bufferSubData(gl.ARRAY_BUFFER, a.off, new Uint8Array(a.arr.buffer, a.arr.byteOffset + a.off, n)); a.off += n; bytes -= n; this.skyMs(performance.now() - t0, 'upload');
+        if (a.off < a.arr.byteLength) { busy = true; break; }
+      }
+      if (busy) return;
+      B.up = null; this.skyMesh(B, up);
+    }
+  }
+  skyMesh(B, { d, J, at }) {
+    const t0 = performance.now(), g = new THREE.BufferGeometry(), nv = d.pos.length / 3;
+    for (const a of at) { const A = new THREE.GLBufferAttribute(a.buf, a.type, a.itemSize, a.arr.BYTES_PER_ELEMENT, nv); A.normalized = a.norm; g.setAttribute(a.name, A); }
+    g.setAttribute('dmg', new THREE.BufferAttribute(d.dmg, 1)); // (ours: kept, skyDmgSync)
+    g.attributes.dmg.cut = J.parts.some((p) => p.m.geometry.attributes.dmg.cut); // (buildings.js useSolid)
+    g.setIndex(new THREE.BufferAttribute(new Uint32Array(0), 1));
+    const b = d.box; g.boundingBox = new THREE.Box3(new THREE.Vector3(b[0], b[1], b[2]), new THREE.Vector3(b[3], b[4], b[5])); g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere());
+    if (B.mesh) this.skyDrop(B); else this.skyStats.blocks++;
+    const m = (B.mesh = new THREE.Mesh(g, this.mat)); m.customDepthMaterial = buildingDepthMaterial(); m.castShadow = false; m.receiveShadow = true; m.visible = false;
+    m.position.set(B.x, 0, B.z); m.matrixAutoUpdate = false; m.updateMatrix(); this.group.add(m);
+    B.has = J.parts; B.at = d.at; B.idx = d.idx; B.sig = ''; B.drawn = new Map();
+    B.vb = new Int32Array(J.parts.length); let v = 0; J.parts.forEach((p, i) => { B.vb[i] = v; v += p.sky.n; });
+    this.visAt = null; // (what it draws: worked out next frame, update)
+    this.skyMs(performance.now() - t0, 'mesh');
+  }
+  // a block's mesh gone (a new one made, or the city's): its own GL buffers too (three doesn't free a GLBufferAttribute's)
+  skyDrop(B) {
+    const m = B.mesh; if (!m) return; const gl = this.w.renderer.getContext();
+    this.group.remove(m); for (const a of Object.values(m.geometry.attributes)) if (a.isGLBufferAttribute) gl.deleteBuffer(a.buffer);
+    m.geometry.dispose(); B.mesh = null; B.drawn = new Map(); B.sig = '';
+  }
+  skyDispose() { for (const B of this.sky.values()) { this.skyDrop(B); if (B.up) { this.skyUnstage(B.up); B.up = null; } } }
+  // a group's dmg bytes as its copy has its vertices (destruction.js writes the group's own: kept, farFree)
+  skyDmgOf(g) { const d = g.m.geometry.attributes.dmg.array, m = g.sky.map, out = new Uint8Array(m.length); if (d.length) for (let i = 0; i < m.length; i++) out[i] = d[m[i]]; return out; }
+  skyDmgSync(B) {
+    const a = B.mesh.geometry.attributes.dmg;
+    B.has.forEach((g, i) => { a.array.set(this.skyDmgOf(g), B.vb[i]); if (g.m.geometry.attributes.dmg.cut && !a.cut) { a.cut = true; } });
+    a.needsUpdate = true;
+  }
+  skyStep(budget) {
+    const t0 = performance.now(), Q = this.skyCQ;
+    while (Q.length && performance.now() - t0 < budget) { const g = Q[0], r = g.skyGen.next(); if (r.done) { g.sky = r.value; g.skyGen = null; Q.shift(); this.visAt = null; } }
+    this.skyMs(performance.now() - t0, 'copy');
+  }
+  skyMs(ms, k) { const S = this.skyStats; S.ms += ms; S.maxMs = Math.max(S.maxMs, ms); S.max[k] = Math.max(S.max[k] || 0, ms); }
   hit(p) {
     const arr = this.grid.get(Math.floor(p.x / 50) + ',' + Math.floor(p.z / 50)); if (!arr) return null;
     for (const t of arr) {
@@ -659,6 +769,7 @@ export class CityScenery extends CityBuilder {
     if (d.dead) { if (!this.cwStopping) { console.warn('[city worker]', d.why); this.cwStop(true); } return; }
     if (d.tall) { const J = this.tallJob; if (J?.id !== d.id) return; if (d.ask) this.tallAnswer(J, d); else J.reply = d; return; }
     if (d.far) { if (this.farBusy?.id === d.id) this.farBusy.reply = d; return; }
+    if (d.sky) { this.skyArrive(d); return; }
     const t = this.cwJobs.get(d.id); this.cwJobs.delete(d.id); if (t?.job?.id === d.id) t.job.reply = d;
   }
   // a lane's first job: the city's init (its records buffer, the facade programs so far), and what it's been sent kept
@@ -936,8 +1047,12 @@ export class CityScenery extends CityBuilder {
       for (const f of g.furn) { f.visible = near && d <= this.furnD; f.castShadow = sh; } // (its roof furniture's instances, FurnK)
       const ff = near ? 1 : d > this.levelD[0] ? 4 : d > this.levelD[1] ? 3 : 2; if (this.tallFrom.get(g.k) !== ff) { this.tallFrom.set(g.k, ff); this.farVer++; } // (the far city's boxes draw the classes below: farCity.js)
       const lv = g.lvF || g.lv; let n = 0; if (!near) for (let k = 0; k < nl; k++) if (d > this.levelD[nl - 1 - k]) n = lv[nl - 1 - k]; // (lvF: its far copies, once made)
-      g.m.geometry.setDrawRange(0, n); g.m.visible = n > 0; g.m.castShadow = sh;
+      g.m.geometry.setDrawRange(0, n); g.m.visible = n > 0; g.m.castShadow = sh; g.skyN = n;
     }
+    if (moved && this.skyOn) this.skyUpdate(); // (the far groups in their blocks' meshes: their own hidden)
+    if (this.skyOn) this.skyUpload(SKY_SLICE); // (the skyline blocks' uploads, a slice a frame)
+    if (this.skyCQ?.length) this.skyStep(STEP.on ? Infinity : SKY_MS); // (the far groups' copies)
+    if (this.skyFreeQ?.length) this.skyFreeQ = this.skyFreeQ.filter(([g, a]) => { if (g.skyGen || a.updateRanges.length) return true; a.array = new a.array.constructor(0); return false; }); // (freed once its copy is made and three has uploaded what farPut wrote: its ranges cleared then)
     if (this.far) this.far.update(cam, STEP.on ? Infinity : Math.min(1.5, left()), this.farVer); // (the far city: what each tile draws, its meshes made nearest first)
     if (this.tallQ?.length || this.tallJob || this.tallArr?.length) this.tallStep(STEP.on ? 4 : left()); // (the tall groups left till after the start: first, the skyline)
     // low tiles: plan every ~100 m of camera movement, build one tile at a time (a few ms a frame)
