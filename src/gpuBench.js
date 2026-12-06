@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import { setLowPrecision, lowPrecision } from './precision.js';
 import { setLeanPrev } from './buildings.js';
+import { anisoMax, hwAniso, sceneTextures, applyAniso } from './aniso.js';
 
 const K = 4, TRIALS = 3, SHRINK = 4;
 const now = () => performance.now();
@@ -88,10 +89,13 @@ export async function runGpuBench({ renderer, scene, camera, target = null, root
       for (const [c, v] of vis) c.visible = v;
     }
     // the frame with one suspect off
+    const aMax = anisoMax() ?? hwAniso() ?? 1, hw = hwAniso() ?? aMax, anisoCapped = aMax < hw, texs = sceneTextures(scene);
     const VARIANTS = [
       ['no_env', () => { scene.environment = null; }, () => { scene.environment = was.env; }],
       ['no_fog', () => { scene.fog = null; }, () => { scene.fog = was.fog; }],
       [precName, () => precision(!low0), () => precision(low0)],
+      // the other anisotropic filtering limit (aniso.js: 2 at Low; the variant is then 'aniso_full', what the cap saves)
+      [anisoCapped ? 'aniso_full' : 'aniso_low', () => applyAniso(renderer, texs, anisoCapped ? hw : 2), () => applyAniso(renderer, texs, aMax)],
     ];
     // Low: the lean walls as they were before #480 round 5 (facade bytes read per pixel, two atlas reads at anisotropy 8)
     if ([...mats].some((m) => m.defines && 'BLD_LEAN' in m.defines)) VARIANTS.push(['bld_prev', () => setLeanPrev(true), () => setLeanPrev(false)]);

@@ -1,6 +1,7 @@
 import { predownload } from './predownload.js';
 import { crewLodAll } from './crewLod.js';
 import * as THREE from 'three';
+import { setAnisoCap, LOW_ANISO } from './aniso.js';
 import { installStaticMatrices } from './staticMatrix.js';
 import { PARTS, CATEGORIES, PAINTS } from './parts.js';
 import { makePresets, encodeDesign, decodeDesign, cloneDesign, analyze, sizeSliders, sizeValue, thrustScale, partPower, partBurn, POWER_RANGE, BURN_RANGE } from './design.js';
@@ -1702,6 +1703,7 @@ function applyQuality() {
   if (F) F.world.flora.setPerf?.(perf.level); // grass ring, then tree LOD range shrink under load
   hangar.setQuality(tier);
   FOG.fogVtx.value = tier === 'low' ? 1 : 0;
+  setAnisoCap(renderer, tier === 'low' ? LOW_ANISO : 0, F?.scene); // (#480: 2x anisotropic filtering at Low, aniso.js)
   onResize();
 }
 // Adaptive quality: keep the frame rate up by lowering the render resolution, then

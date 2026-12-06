@@ -495,7 +495,21 @@ export class Layout {
       if (u.layBox !== undefined && !D.some((r) => b.max.x > r[0] && b.min.x < r[2] && b.max.z > r[1] && b.min.z < r[3])) continue;
       const c = !b.isEmpty() && this.drawnOver(b.min.x, b.min.z, b.max.x, b.max.z); if (u.layBox === undefined) { u.layBox = false; u.layMask = o.layers.mask; }
       if (c !== u.layBox) { if (c) { u.layMask = o.layers.mask; o.layers.mask = 0; } else o.layers.mask = u.layMask; u.layBox = c; }
+      if (u.core && !c && !o.castShadow) this.trimCore(o);
     }
+  }
+  /* a core terrain chunk (World.coreChunks, 4 km across, so seldom wholly under drawn chunks): its grid cells wholly in drawn
+     chunks left out of its triangles (#480: their pixels were all shaded and then discarded by the mask, ~3 of 4 of the core's
+     over New York); a cell partly in one stays, the mask cutting it as before. Not when it casts a shadow (Medium+). */
+  trimCore(o) {
+    const g = o.geometry, C = o.userData.core, P = g.attributes.position.array, n = C.n, m = C.m, dst = g.index.array, src = (C.full ||= dst.slice());
+    let q = 0;
+    for (let j = 0; j < m - 1; j++) for (let i = 0; i < n - 1; i++) {
+      const a = (j * n + i) * 3, b = ((j + 1) * n + i + 1) * 3;
+      if (this.drawnOver(Math.min(P[a], P[b]), Math.min(P[a + 2], P[b + 2]), Math.max(P[a], P[b]), Math.max(P[a + 2], P[b + 2]))) continue;
+      const k = (j * (n - 1) + i) * 6; for (let e = 0; e < 6; e++) dst[q++] = src[k + e];
+    }
+    g.setDrawRange(0, q); g.index.needsUpdate = true;
   }
   /* the shaders' window of drawn chunks (WIN) about x, z: moved when the camera's chunk changes, its bits from the drawn chunks */
   winSync(x, z) {

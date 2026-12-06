@@ -164,7 +164,9 @@ export function installFog() {
 // the patch area.
 // the tunnels' tubes near the camera (World.update fills these): the ground doesn't draw inside them, so where the
 // terrain mesh's coarse triangles dip into a tube near its portal the tube is seen, not grass (#228)
-export const TUBES = { tubeN: { value: 0 }, tubeA: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) }, tubeB: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) } };
+// tubeBox: every listed tube's box (x0, z0, x1, z1, its radius in), tubeY: the heights a point inside one can have
+// (lowest - 0.6, highest + 5.9): a pixel outside skips the loop (#480: up to 24 tubes a pixel, every ground pixel)
+export const TUBES = { tubeBox: { value: new THREE.Vector4(1e9, 1e9, -1e9, -1e9) }, tubeY: { value: new THREE.Vector2(1e9, -1e9) }, tubeN: { value: 0 }, tubeA: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) }, tubeB: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) } };
 const NO_COVER = new THREE.DataTexture(new Uint8Array([255]), 1, 1, THREE.RedFormat, THREE.UnsignedByteType); NO_COVER.needsUpdate = true;
 export function terrainMaterial(maps, patch = false) {
   const detail = patch === 'detail';
@@ -190,7 +192,7 @@ export function terrainMaterial(maps, patch = false) {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTW = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 vTW; varying vec3 vWN; uniform sampler2D albedoTex; uniform sampler2D normTex; uniform sampler2D shadowTex;
-      uniform vec2 tOrig; uniform float tSpan; uniform vec2 sOrig; uniform float sSpan; uniform float shadowOn; uniform vec4 patchRect; uniform vec4 detailRect; uniform int tubeN; uniform vec4 tubeA[24]; uniform vec4 tubeB[24];
+      uniform vec2 tOrig; uniform float tSpan; uniform vec2 sOrig; uniform float sSpan; uniform float shadowOn; uniform vec4 patchRect; uniform vec4 detailRect; uniform int tubeN; uniform vec4 tubeA[24]; uniform vec4 tubeB[24]; uniform vec4 tubeBox; uniform vec2 tubeY;
       #ifdef TERRAIN_LAND
       uniform sampler2D landTex; uniform float landOn; uniform float landDry; uniform vec2 landOrig; uniform float landSpan; uniform vec3 waterTint; uniform float uTime;
       #endif
@@ -199,7 +201,7 @@ export function terrainMaterial(maps, patch = false) {
       ${real ? CITY_GLSL : ''}
       ${(!real && maps.detailU?.glsl) || 'vec3 fieldShade(vec2 p, float farm, vec3 base, float dist, out float isField) { isField = 0.0; return base; }'}`)
       .replace('#include <map_fragment>', `
-        for (int i = 0; i < 24; i++) { if (i >= tubeN) break; vec3 a = tubeA[i].xyz, b = tubeB[i].xyz; vec2 ab = b.xz - a.xz; float tt = clamp(dot(vTW.xz - a.xz, ab) / max(dot(ab, ab), 1e-3), 0.0, 1.0); float fy = mix(a.y, b.y, tt);
+        if (vTW.x > tubeBox.x && vTW.x < tubeBox.z && vTW.z > tubeBox.y && vTW.z < tubeBox.w && vTW.y > tubeY.x && vTW.y < tubeY.y) for (int i = 0; i < 24; i++) { if (i >= tubeN) break; vec3 a = tubeA[i].xyz, b = tubeB[i].xyz; vec2 ab = b.xz - a.xz; float tt = clamp(dot(vTW.xz - a.xz, ab) / max(dot(ab, ab), 1e-3), 0.0, 1.0); float fy = mix(a.y, b.y, tt);
           if (length(vTW.xz - a.xz - ab * tt) < tubeA[i].w && vTW.y > fy - 0.6 && vTW.y < fy + 5.9) discard; } // (inside a tunnel's tube)
         ${detail ? '' : patch ? 'if (vTW.x > detailRect.x && vTW.x < detailRect.z && vTW.z > detailRect.y && vTW.z < detailRect.w) discard;' : 'if (vTW.x > patchRect.x && vTW.x < patchRect.z && vTW.z > patchRect.y && vTW.z < patchRect.w) discard;'}
         vec2 tuv = (vTW.xz - tOrig) / tSpan; // texel centres sit exactly on the bake grid points
@@ -212,7 +214,7 @@ export function terrainMaterial(maps, patch = false) {
           pv = cityPaved(vTW.xz, alb.rgb, length(vTW - cameraPosition));
           alb.rgb = mix(alb.rgb, cityPave(vTW.xz, length(vTW - cameraPosition)), pv);
         }` : ''}
-        float terrainShadow = mix(1.0, texture2D(shadowTex, (vTW.xz - sOrig) / sSpan).r, shadowOn);
+        float terrainShadow = shadowOn > 0.0 ? mix(1.0, texture2D(shadowTex, (vTW.xz - sOrig) / sSpan).r, shadowOn) : 1.0; // (0: no hill shades anything, World.shadowLit: no read)
         float dist = length(vTW - cameraPosition);
         // farm parcels (farmland mask in the normal map's alpha), crisp up close
         float isField; alb.rgb = fieldShade(vTW.xz, nrmS.a, alb.rgb, dist, isField);

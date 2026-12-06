@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.325.0', items: [
+    "Flying over big cities is smoother on Low: the game skips painting ground that's hidden under the streets.",
+  ] },
   { v: '1.324.0', items: [
     "No more freeze when you take off from New York and turn: the boats in the harbour and the planes parked at the airport now get ready while the game loads, instead of while you're flying.",
   ] },
