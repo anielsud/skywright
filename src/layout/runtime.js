@@ -23,7 +23,7 @@ import { MESH_CODE, meshKey, gHash, unpackMesh, pointsFrom } from './meshPack.js
 import { SEG_N } from './walls.js';
 import { shareable, isShared, canShare } from '../ground.js';
 import { streamPool, jobStat } from '../pool.js';
-import { grant, spent } from '../frameBudget.js';
+import { grant, sub, spent } from '../frameBudget.js';
 import { STEP } from '../stepClock.js';
 import { sidewalkMaterial, pathMaterial, regionLook, REGION } from '../roadSurface.js';
 // the gravel (tracks and verges): a region's own where it differs (Bora Bora's tracks and verges are coral sand and dirt)
@@ -529,11 +529,11 @@ export class Layout {
   update(cam) {
     const t0 = performance.now(), x = cam.position.x, z = cam.position.z, v = this.vel; this.cam.x = x; this.cam.z = z; this.winSync(x, z);
     if (!this.stats) this.begin(x, z);
-    if (this.mats) this.fadeOn(t0); // (#521: the chunks fading in or out a step on)
+    if (this.mats) this.fadeOn(t0); let tS = performance.now(); sub('lay.fade', tS - t0); // (#521: the chunks fading in or out a step on)
     // (the camera's ground speed, smoothed over about half a second; a jump (a restart, goto.py) isn't a speed)
     const dt = (t0 - v.t) / 1000; if (!v.t || dt > 2) Object.assign(v, { t: t0, px: x, pz: z });
     else if (dt > 0.05) { const vx = (x - v.px) / dt, vz = (z - v.pz) / dt, k = Math.min(1, dt / 0.5); if (Math.hypot(vx, vz) > 3000) { v.x = v.z = 0; } else { v.x += (vx - v.x) * k; v.z += (vz - v.z) * k; } Object.assign(v, { t: t0, px: x, pz: z }); }
-    this.scan();
+    this.scan(); { const t = performance.now(); sub('lay.scan', t - tS); tS = t; } // (stages timed for a long frame's record, diag.js)
     // (the drawings due, the nearest first: a level wanted that's in, or a chunk's first; then the arrived meshes (their
     // physics), the nearest first: within the frame's BUDGET, and at least one of the two)
     /* (idle when nothing changed: no mesh in since, the camera within 20 m of the last look, nothing held over for want of budget) */
@@ -547,11 +547,12 @@ export class Layout {
     due.sort((a, b) => a[0] - b[0]); let did = 0;
     const BG = due.length || this.done.length || this.blocksDirty.size || this.rdirty.size || this.skirtsDirty ? grant('layout', BUDGET) : BUDGET; // (the frame's streaming share, frameBudget.js: when there's something to draw or merge)
     for (const [, c, lv] of due) { if (did && performance.now() - t0 >= BG) { this.dueDirty = true; break; } this.show(c, lv); did++; }
+    { const t = performance.now(); sub('lay.show', t - tS); tS = t; }
     for (let n = 0; this.done.length && ((!did && !n) || performance.now() - t0 < BG); n++) { let b = 0, bp = Infinity; this.done.forEach((r, q) => { const c = this.chunks.get(r.id), p = c ? this.prio(c, r.level) : 0; if (p < bp) { bp = p; b = q; } }); this.arrive(this.done.splice(b, 1)[0]); }
     /* (#469: in flight the merges below (a block's rails 15-35 ms, its coarse surfaces 5-20, the skirts 6-18 at tablet speed)
        one a frame, and only with the frame's layout share left, unless one has waited MERGE_WAIT ms: they all fell in one
        frame with the arrivals before, 50-80 ms. Loading and the test stepper: all at once, as before) */
-    const all = STEP.on || this.eager(), mt = performance.now(); let merges = 0;
+    const all = STEP.on || this.eager(), mt = performance.now(); let merges = 0; sub('lay.arrive', mt - tS); tS = mt;
     const may = () => all || (!merges && (mt - t0 < BG || mt - (this.mergeWait ??= mt) >= MERGE_WAIT)), did1 = () => { merges++; this.mergeWait = null; };
     // (a block's merged meshes rebuilt at most every REMERGE ms: while chunks arrive one after another (the start's ring), each
     // arrival re-merged its whole block again, #371)
@@ -559,7 +560,8 @@ export class Layout {
     if (this.blocksDirty.size) for (const k of [...this.blocksDirty]) { const B = this.blocks.get(k); if (B && now - (B.at || -1e9) < REMERGE) continue; if (B && !may()) { this.mergeWait ??= mt; break; } this.blocksDirty.delete(k); if (B) { this.blockMesh(B); B.at = now; did1(); } }
     if (this.skirtsDirty && this.mats && (this.skirtsAdd || performance.now() - (this.skirtAt ?? -1e9) >= REMERGE)) { if (may()) { this.skirtMesh(); this.skirtAt = performance.now(); this.skirtsAdd = false; did1(); } else this.mergeWait ??= mt; } // (one gone only (a crack no longer there, its skirt hidden under the chunk drawn now): with the others at most every REMERGE ms, #469)
     if (this.rdirty.size) for (const k of [...this.rdirty]) { const B = this.rblocks.get(k); if (B && now - (B.at || -1e9) < REMERGE) continue; if (B && !may()) { this.mergeWait ??= mt; break; } this.rdirty.delete(k); if (B) { this.railBlock(B); B.at = now; did1(); } }
-    if (this.mats && this.coverVer !== this.maskVer) this.cover();
+    { const t = performance.now(); sub('lay.merge', t - tS); tS = t; }
+    if (this.mats && this.coverVer !== this.maskVer) { this.cover(); sub('lay.cover', performance.now() - tS); }
     const st = this.stats; this.progress(); if ((st.firstViewMs != null || !this.eager()) && this.mats) { st.frames++; // (in flight: what's waiting, what's late; also once the start's 10 s are over without its first view all drawn (progress gives up then, firstViewMs stays null): else the stand-ins below were drawn all flight, ~15 draws)
       /* (the stand-ins, there for the shaders to compile behind the loading screen, drawn no more once the flight's well
          under way: out of every camera's layers, which renderer.compile doesn't read, so a later compile still has them) */

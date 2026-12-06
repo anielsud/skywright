@@ -16,17 +16,20 @@ import { STEP } from './stepClock.js';
 const W = { layout: 3, city: 3, roads: 2, flora: 2, tiles: 2, later: 1, far: 1 };
 const FRAC = 1 / 3, ROOM = 0.6, TARGET = 1000 / 60, MIN = 2, MAX = 12, FIRST = 6; // (FIRST: before any frame's been measured)
 
-export const FB = { later: 6, share: FIRST, rest: null, busy: new Set(), was: new Set(), t0: {}, by: {}, used: 0, frame: { share: FIRST, used: 0 } };
+export const FB = { later: 6, share: FIRST, rest: null, busy: new Set(), was: new Set(), t0: {}, by: {}, sub: {}, used: 0, frame: { share: FIRST, used: 0, sub: {} } };
 
 // a frame starts: last frame's streamers with work are this frame's split
 export function frameBegin() {
-  FB.was = FB.busy; FB.busy = new Set(); FB.by = {}; FB.used = 0; FB.t0 = {};
+  FB.was = FB.busy; FB.busy = new Set(); FB.by = {}; FB.sub = {}; FB.used = 0; FB.t0 = {};
 }
+// where a frame's time went, finer than the streamers' tags (diag.js: a long frame's 'sub', #469 tail): a stage of one
+// streamer ('lay.arrive') or a phase of the frame ('f.world'); ms added up over the frame, not part of the budget
+export function sub(tag, ms) { FB.sub[tag] = (FB.sub[tag] || 0) + ms; }
 // a frame ends: js, its JavaScript ms; the share for the next frame from the rest of it
 export function frameEnd(js) {
   const rest = Math.max(0, js - FB.used);
   FB.rest = FB.rest == null ? rest : FB.rest + (rest - FB.rest) * 0.1;
-  FB.frame = { share: FB.share, used: FB.used, by: FB.by };
+  FB.frame = { share: FB.share, used: FB.used, by: FB.by, sub: FB.sub };
   FB.share = Math.min(MAX, Math.max(MIN, FB.rest * FRAC, (TARGET - FB.rest) * ROOM));
 }
 // a streamer's ms this frame (fixed: its old budget, under the test stepper and wherever no frame is measured)

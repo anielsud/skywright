@@ -7,7 +7,8 @@
 //
 // Events are queued and sent in batches (every 20 s, and when the page is hidden). Batches that fail
 // to send (offline tablet) are kept in localStorage and retried on the next launch.
-// Off on local checkouts (COMMIT 'dev') unless ?analytics=1 is in the URL; Settings has an opt-out.
+// Off on local checkouts (COMMIT 'dev'), local hosts and automated browsers (sendable) unless ?analytics=1 is in the URL;
+// Settings has an opt-out.
 
 const HOST = 'https://eu.i.posthog.com';
 const KEY = 'phc_twxQofoeQ7hVZx8MxQmvrrEUE2hkTbQ5iX2McJ97BbJu'; // public project key (write-only)
@@ -39,11 +40,23 @@ function deviceInfo() {
   return { $os: os, $browser: browser, $device_type: deviceType, $screen_width: screen.width, $screen_height: screen.height, installed, native_app: app, cpu_cores: navigator.hardwareConcurrency || null, memory_gb: navigator.deviceMemory || null };
 }
 
+// Whether a page may send (#503): not a local checkout (COMMIT 'dev'), not a page served from this machine (localhost,
+// 127.x, [::1], *.localhost: the tests, the deploy's start-up bake (tools/bake/boot.py) and agents' runs serve the
+// stamped site there), not a browser driven by automation (navigator.webdriver: headless and CDP-driven Chrome). Their
+// events (js_errors from test pages, flights flown by scripts) were mixed in with the players'. ?analytics=1 still sends
+// from any of them (tools/test/bugreport.py: it catches the post in the page). app: the Android/iOS shell (native/),
+// whose offline fallback page may be served from its own localhost: a player's, so sent.
+export function sendable(commit, host, webdriver, app = false) {
+  if (commit === 'dev' || webdriver) return false; if (app) return true;
+  const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '');
+  return !(h === 'localhost' || h.endsWith('.localhost') || /^127\./.test(h) || h === '::1' || h === '0.0.0.0' || h === '');
+}
+
 export class Analytics {
   constructor({ version, commit, enabled = true }) {
     this.version = version; this.commit = commit;
     const params = new URLSearchParams(location.search);
-    this.allowed = commit !== 'dev' || params.get('analytics') === '1'; // keep local testing out of the stats
+    this.allowed = sendable(commit, location.hostname, typeof navigator !== 'undefined' && navigator.webdriver, /SkywrightApp\//.test(navigator.userAgent || '')) || params.get('analytics') === '1'; // keep local testing out of the stats
     this.enabled = enabled;
     this.id = ls.get(LS_ID); this.newDevice = !this.id;
     if (!this.id) { this.id = 'd-' + hex(8); ls.set(LS_ID, this.id); }
