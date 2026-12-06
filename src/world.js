@@ -5,7 +5,7 @@ import { FB } from './frameBudget.js';
 import { makeNoise, mulberry32, clamp, lerp, smoothstep } from './noise.js';
 import { glowTexture, M } from './materials.js';
 import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
-import { FOG, FOG_GLSL, FOG_RING, FogLite, setLiteFog, TUBES, terrainMaterial, waterMaterial } from './shaders.js';
+import { FOG, FOG_GLSL, FOG_RING, FogLite, LITE_SPACE, setLiteFog, TUBES, terrainMaterial, waterMaterial } from './shaders.js';
 import { Atmosphere, skyMaterial, cloudNoiseTexture } from './sky.js';
 import { CloudField, deckMaterial } from './clouds.js';
 import { flattenGrid, flattenHi, buildRoadMeshes, gradeReal, roadSurface, cityGround, plazaIndex } from './roads.js';
@@ -20,7 +20,9 @@ import { terrainDetailUniforms } from './terrainTex.js';
 import { CascadedShadows, NEAR_SHADOW } from './cascades.js';
 import { REAL_LOCATIONS, realData } from './realworld.js';
 import { groundMapped } from './groundMap.js';
-import { SpaceView, SPACE_START } from './space.js';
+import { SpaceView } from './space.js';
+// From high up (#531 round 2) the near detail isn't drawn: hidden from HIGH_UP, back below HIGH_DOWN (the camera's height, m)
+export const HIGH_UP = 9000, HIGH_DOWN = 8000;
 import { RealScenery } from './realBuildings.js';
 import { Destruction } from './destruction.js';
 import { SLAB } from './roadgrade.js';
@@ -39,8 +41,6 @@ import { Layout } from './layout/runtime.js';
 import { junctionShapes } from './junctions.js';
 import { layoutWanted } from './layout/format.js';
 import { decodeNet, netHeader, netKey } from './netBake.js';
-// Low: where the world swaps fog programs (liteSpace; fogSpace starts at 6 km), and where it starts compiling the high ones
-const LITE_UP = 5900, LITE_DOWN = 5600, LITE_PREP = SPACE_START - 1000;
 import { rawHeight, shoreSnap, workOutNet } from './netWork.js';
 import { Ground, shareable, nearRoadIn } from './ground.js';
 
@@ -797,34 +797,22 @@ export class World {
     return group;
   }
 
-  // Low (#480 round 8): the FogLite programs have no from-space haze (shaders.js FOG_LITE_GLSL: it was most of every fogged
-  // vertex shader), so from just below where it starts (space.js fogSpace, from 6 km) the world draws with the FogExp2
-  // programs (the fog per vertex with the sky table, the from-space part per pixel: Low as before #480 round 7). Those are
-  // compiled ahead while climbing, a program at a time (the tablet links serially, ~75 ms each), so crossing the line is a
-  // cache lookup; three keeps both programs per material, coming back down is one too.
-  liteSpace(camera) {
-    const lo = this.fogLow; if (!lo) return;
-    const h = camera.position.y, cur = this.scene.fog, high = cur === this.fogHigh;
-    const want = h > LITE_UP ? true : h < LITE_DOWN ? false : high;
-    if (want !== high && (cur === lo || high)) {
-      const to = want ? this.fogHigh : lo; to.color.copy(cur.color); to.density = cur.density; this.scene.fog = to; FOG.fogLite.value = want ? 0 : 1;
+  // From high up (#531 round 2: kids fly the Rocket to space) the near detail is sub-pixel or hazed away, so it isn't drawn:
+  // the city's near and tall buildings, road ribbons, flora, boats, pads, debris, and the traffic (highHideExtra,
+  // main.js). What's left is the ground (the layout's included: where it draws, the terrain has a hole), the water, the
+  // far city and canopy, the sky and the clouds, and the player's own vehicle. Hidden only while a frame draws (the scene's before/after render): streaming, culling and
+  // physics see them as always, so coming back down they are just there again.
+  highHide(camera) {
+    const h = camera.position.y;
+    this.high = h > HIGH_UP ? true : h < HIGH_DOWN ? false : !!this.high;
+    if (!this.highHooked) {
+      this.highHooked = true; const hid = [];
+      this.scene.onBeforeRender = () => {
+        if (!this.high) return;
+        for (const o of [this.towns?.group, this.roadGroup, this.flora?.group, this.marina?.group, this.pad?.group, this.destruct?.group, ...(this.highHideExtra || [])]) if (o?.visible) { o.visible = false; hid.push(o); }
+      };
+      this.scene.onAfterRender = () => { for (const o of hid) o.visible = true; hid.length = 0; };
     }
-    if (!want && h > LITE_PREP && cur === lo) this.prepHigh(camera);
-  }
-  // one new FogExp2 program every third frame at most: every fogged mesh in the scene, through three's compile with the high fog
-  prepHigh(camera) {
-    if ((this.prepN = (this.prepN || 0) + 1) % 3) return; // (every third frame: a climb from 4 to 5.9 km has thousands)
-    const R = this.renderer, sc = this.scene, P = R.info.programs;
-    if (!this.prepQ || (this.prepQ.length === 0 && this.t - this.prepT > 5)) { // (again every 5 s: things stream in)
-      this.prepT = this.t; this.prepSeen ??= new WeakSet(); this.prepQ = [];
-      sc.traverse((o) => { if ((o.isMesh || o.isPoints || o.isLine) && o.material && !this.prepSeen.has(o.material) && [].concat(o.material).some((m) => m.fog)) { this.prepSeen.add(o.material); this.prepQ.push(o); } });
-    }
-    const n0 = P?.length ?? 0, fog = sc.fog;
-    try {
-      sc.fog = this.fogHigh;
-      // (a root of one object: three's compile walks the whole scene for its lights each call, the root only for materials)
-      for (let k = 0; k < 6 && this.prepQ.length && (P?.length ?? 0) === n0; k++) { const o = this.prepQ.pop(); if (o.parent) R.compile({ traverseVisible() {}, traverse: (cb) => cb(o) }, camera, sc); }
-    } finally { sc.fog = fog; }
   }
 
   // ---------------- sky / light ----------------
@@ -835,7 +823,7 @@ export class World {
     const lean = this.qName === 'low';
     // (Low: the height fog's cheapest form, per vertex, shaders.js FogLite, #480)
     this.scene.fog = lean ? new FogLite(0xbfd1e5) : new THREE.FogExp2(0xbfd1e5, 0.00005); FOG.fogLite.value = lean ? 1 : 0;
-    if (lean) { this.fogLow = this.scene.fog; this.fogHigh = new THREE.FogExp2(0xbfd1e5, 0.00005); } // (liteSpace) // (Low: the sky's colour per vertex, sky.js skyMaterial lean: a finer dome then, 3.75 degrees a step)
+    // (Low: the sky's colour per vertex, sky.js skyMaterial lean: a finer dome then, 3.75 degrees a step)
     const sky = new THREE.Mesh(new THREE.SphereGeometry(1000, lean ? 96 : 48, lean ? 48 : 24), skyMaterial(this.atmo.texture, { lean, fog: { glsl: FOG_GLSL, uniforms: FOG, color: this.scene.fog.color } }));
     sky.frustumCulled = false; sky.renderOrder = 1e4; // (last of the opaque things, depth-tested at the far plane (depth 1, LessEqual): early-Z skips it wherever the city or the ground already drew, half a frame's fragments low over NYC, #463)
     this.sky = sky; this.scene.add(sky);
@@ -1481,8 +1469,9 @@ export class World {
     this.deck.renderOrder = this.deck2.renderOrder = aboveDeck ? 3 : 1; // over the low scud when seen from above
     this.sky.visible = !W.cover || aboveDeck;
     this.renderer.setClearColor(this.scene.fog.color);
-    this.liteSpace(camera);
-    if (this.scene.fog.isFogLite || this.fogLow) setLiteFog(this.scene.fog.color, camera.position.y); // (Low's clouds take it up high too)
+    this.highHide(camera);
+    if (this.scene.fog.isFogLite) this.atmo.readGround(LITE_SPACE); // (setLiteFog's haze from high up)
+    if (this.scene.fog.isFogLite) setLiteFog(this.scene.fog.color, camera.position.y); // (from high up too: the same programs, shaders.js)
     this.waterMat.userData.U.fogColor.value.copy(this.scene.fog.color);
     this.updatePrecip(dt, camera, camVel);
     // lightning
@@ -1545,6 +1534,6 @@ export class World {
     this.pmrem.dispose();
     this.atmo.dispose(); this.clouds.dispose();
     this.waterMat?.userData.U.fineTex.value.dispose();
-    this.scene.environment = null; this.scene.fog = null; FOG.fogLite.value = 0; FOG.envLiteK.value = 0; delete this.scene.userData.envPrev;
+    this.scene.environment = null; this.scene.fog = null; if (this.highHooked) this.scene.onBeforeRender = this.scene.onAfterRender = () => {}; FOG.fogLite.value = 0; FOG.envLiteK.value = 0; delete this.scene.userData.envPrev;
   }
 }

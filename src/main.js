@@ -884,6 +884,7 @@ function buildFlight(cfg, layoutAt = null) {
   const effects = new Effects(scene, { flash: world.qName !== 'low' }); // (Low: no explosion flash light, effects.js)
   const sonic = new SonicFX(ac, scene);
   const traffic = new Traffic(scene, world, presets);
+  world.highHideExtra = [traffic.group, traffic.vehicles?.group]; // (not drawn from high up: World.highHide)
   const st = analyze(design);
   const env = {
     groundAt: (x, z, y) => world.groundAt(x, z, y), maxGround: (x, z) => world.maxGround(x, z), windAt: (p) => world.windAt(p),
