@@ -559,7 +559,7 @@ export class Layout {
     if (this.skirtsDirty && this.mats && (this.skirtsAdd || performance.now() - (this.skirtAt ?? -1e9) >= REMERGE)) { if (may()) { this.skirtMesh(); this.skirtAt = performance.now(); this.skirtsAdd = false; did1(); } else this.mergeWait ??= mt; } // (one gone only (a crack no longer there, its skirt hidden under the chunk drawn now): with the others at most every REMERGE ms, #469)
     if (this.rdirty.size) for (const k of [...this.rdirty]) { const B = this.rblocks.get(k); if (B && now - (B.at || -1e9) < REMERGE) continue; if (B && !may()) { this.mergeWait ??= mt; break; } this.rdirty.delete(k); if (B) { this.railBlock(B); B.at = now; did1(); } }
     if (this.mats && this.coverVer !== this.maskVer) this.cover();
-    const st = this.stats; this.progress(); if (st.firstViewMs != null && this.mats) { st.frames++; // (in flight: what's waiting, what's late)
+    const st = this.stats; this.progress(); if ((st.firstViewMs != null || !this.eager()) && this.mats) { st.frames++; // (in flight: what's waiting, what's late; also once the start's 10 s are over without its first view all drawn (progress gives up then, firstViewMs stays null): else the stand-ins below were drawn all flight, ~15 draws)
       /* (the stand-ins, there for the shaders to compile behind the loading screen, drawn no more once the flight's well
          under way: out of every camera's layers, which renderer.compile doesn't read, so a later compile still has them) */
       if (st.frames === 60) for (const m of this.warm) m.layers.mask = 0;

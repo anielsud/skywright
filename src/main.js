@@ -1,3 +1,4 @@
+import { orderOf } from './drawOrder.js';
 import { predownload } from './predownload.js';
 import { crewLodAll } from './crewLod.js';
 import * as THREE from 'three';
@@ -99,7 +100,8 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: settings.smoothEdg
 // same program back again and again between others). Switching program costs ~60 µs a draw at 4x CPU throttle, against
 // ~7-20 µs for a draw that keeps it: ~70 programs drawn in ~95 runs a NYC Low frame before this (#474)
 const progOf = (m) => renderer.properties.get(m).currentProgram?.id ?? 0;
-renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || progOf(a.material) - progOf(b.material) || a.material.id - b.material.id || a.z - b.z || a.id - b.id);
+// (and the ground after what stands on it: drawOrder.js)
+renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || orderOf(a) - orderOf(b) || progOf(a.material) - progOf(b.material) || a.material.id - b.material.id || a.z - b.z || a.id - b.id);
 const MSAA = (() => { try { return !!renderer.getContext().getContextAttributes()?.antialias; } catch { return null; } })(); // (what the browser granted)
 const diag = new Diag(renderer.getContext()); // (flight_perf's GPU time, long animation frames, CPU probe, worker busy time: diag.js, #463)
 let battery = null; try { navigator.getBattery?.().then((b) => { battery = b; }).catch(() => {}); } catch { /* (no Battery API) */ }
