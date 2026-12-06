@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.328.0', items: [
+    "Forests now reach all the way to the horizon: faraway woods and parks show up as treetops instead of bare ground. You can turn them off with the faraway city in Settings.",
+  ] },
   { v: '1.327.0', items: [
     "Fewer sudden freezes while you fly and turn over New York: train tracks and streets now load in smaller pieces.",
   ] },
