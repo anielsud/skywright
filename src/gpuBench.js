@@ -33,7 +33,7 @@ export async function runGpuBench({ renderer, scene, camera, target = null, root
   const gl = renderer.getContext(), px = new Uint8Array(4);
   const yieldUi = () => new Promise((r) => setTimeout(r, 0));
   const was = { target: renderer.getRenderTarget(), vp: renderer.getViewport(new THREE.Vector4()), autoClear: renderer.autoClear,
-    infoReset: renderer.info.autoReset, env: scene.environment, fog: scene.fog };
+    infoReset: renderer.info.autoReset, env: scene.environment, fog: scene.fog, fogLite: FOG.fogLite.value };
   const rootSet = new Set([scene, ...roots]);
   const size = renderer.getDrawingBufferSize(new THREE.Vector2()), dpr = renderer.getPixelRatio();
   const W = size.x / dpr, H = size.y / dpr; // (viewport is in CSS pixels)
@@ -101,7 +101,10 @@ export async function runGpuBench({ renderer, scene, camera, target = null, root
     // Low: the lean walls as they were before #480 round 5 (facade bytes read per pixel, two atlas reads at anisotropy 8)
     if ([...mats].some((m) => m.defines && 'BLD_LEAN' in m.defines)) VARIANTS.push(['bld_prev', () => setLeanPrev(true), () => setLeanPrev(false)]);
     // Low: the per-vertex fog's sums as they were before #480 round 6 (shaders.js FOG.fogVtx 2: a uniform, nothing recompiles)
-    if (FOG.fogVtx.value === 1) VARIANTS.push(['fog_prev', () => { FOG.fogVtx.value = 2; }, () => { FOG.fogVtx.value = 1; }]);
+    // Low since #480 round 7 (shaders.js FogLite): fog_prev is the fog as it was before (FogExp2, its per-vertex sums with
+    // the sky table, FOG.fogVtx 1)
+    if (scene.fog?.isFogLite) VARIANTS.push(['fog_prev', () => { scene.fog = new THREE.FogExp2(was.fog.color, was.fog.density); FOG.fogLite.value = 0; FOG.fogVtx.value = 1; }, () => { scene.fog = was.fog; FOG.fogLite.value = 1; }]);
+    else if (FOG.fogVtx.value === 1) VARIANTS.push(['fog_prev', () => { FOG.fogVtx.value = 2; }, () => { FOG.fogVtx.value = 1; }]);
     out.variants = {};
     for (const [name, on, off] of VARIANTS) {
       onProgress(name.replace(/_/g, ' ')); await yieldUi();
@@ -114,7 +117,7 @@ export async function runGpuBench({ renderer, scene, camera, target = null, root
       v.ref_full = (a0.full + a1.full) / 2; v.ref_px = (a0.px + a1.px) / 2; v.ref_small = (a0.small + a1.small) / 2; out.variants[name] = v;
     }
   } finally {
-    scene.environment = was.env; scene.fog = was.fog; setLowPrecision(low0);
+    scene.environment = was.env; scene.fog = was.fog; setLowPrecision(low0); FOG.fogLite.value = was.fogLite;
     renderer.setRenderTarget(was.target); renderer.setViewport(was.vp); renderer.autoClear = was.autoClear; renderer.info.autoReset = was.infoReset;
     draw(); sync(); // (back on the original programs before releasing the hold)
     for (const p of progs) p.usedTimes--;

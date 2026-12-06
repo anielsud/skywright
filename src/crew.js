@@ -13,6 +13,7 @@ import { mergeGeometries, mergeVertices } from '../vendor/addons/BufferGeometryU
 import { PARTS } from './parts.js';
 import { COMMIT, SOLVER } from './version.js';
 import { bodyReady, body, person, poseBody, handModel, torsoPoints, bodyDims, spinePose, armRest, headSize, limbRadii } from './body.js';
+import { FOG } from './shaders.js';
 const LIP_BONES = /^oris/; // the mouth's ring muscle in the body mesh's skeleton: its skin is the lips
 // Helmet models (assets/people/helmets.*, made by tools/people/helmets.py from three Sketchfab models): unit width, facing
 // -Z, centred on their eye point; parts by role (shell, accent, visor, liner, rubber, metal, baked colours). Without them
@@ -76,7 +77,7 @@ const CREW_KINDS = Object.keys(CREW_FIELD);
 const crewPick = (f) => CREW_KINDS.map((k, i) => `${i ? 'else ' : ''}if (uCrewK < ${i}.5) { ${f(k)} }`).join('\n');
 function crewPatch(m, kind) {
   const K = { value: CREW_KINDS.indexOf(kind) };
-  m.onBeforeCompile = (sh) => {
+  m.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, FOG); // (the shared height fog's uniforms, shaders.js: without them a material is drawn unhazed)
     sh.uniforms.uCrewK = K;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest; varying vec3 vRestN;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position; vRestN = normal;');

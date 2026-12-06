@@ -18,6 +18,7 @@
 import * as THREE from 'three';
 import { CollisionMesh } from './collide.js';
 import { glowTexture } from './materials.js';
+import { FOG } from './shaders.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const RAISE = 2.4; // deck top above the roof (clear of any parapet)
@@ -245,7 +246,7 @@ export class Helipads {
       lamp: new THREE.MeshStandardMaterial({ vertexColors: true, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.3 }), // (glows in its own colour: below)
       pool: new THREE.MeshBasicMaterial({ map: glowTexture(), color: new THREE.Color(1.0, 0.94, 0.8), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }),
     };
-    this.mats.lamp.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = emissive * vColor;'); };
+    this.mats.lamp.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, FOG); sh.fragmentShader = sh.fragmentShader.replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = emissive * vColor;'); };
     this.meshes = {};
     for (const k of ['deck', 'paint', 'net', 'lamp', 'pool']) {
       if (!G[k].count) continue;

@@ -22,6 +22,7 @@ import { V, mx, bar, pipe, ringLoft, seatGeo, Bag, shell, capHoles, boxObstacle,
 import { LivePanel, Shape, color as liveColor } from './liveDisplays.js';
 import { collimatedHud } from './liveHud.js';
 import { fighterRadar, fighterMap, cautionLamps, gearLamps, sr71Triple, cautionPanel, cautionKey, fighterMapKey } from './liveScreens.js';
+import { FOG } from './shaders.js';
 
 const cache = new Map(), cached = (k, f) => { if (!cache.has(k)) cache.set(k, f()); return cache.get(k); };
 // cockpit paint (matt, a little sheen)
@@ -254,7 +255,7 @@ const SURF = /* glsl */`
     vec3 r1 = cross(dpy, n), r2 = cross(n, dpx); float det = dot(dpx, r1); return normalize(abs(det) * n - k * sign(det) * (dhx * r1 + dhy * r2)); }`;
 export const panelMat = () => cached('panelMat', () => {
   const t = drawAtlas(), m = new THREE.MeshStandardMaterial({ map: t.map, emissiveMap: t.emissiveMap, emissive: 0xffffff, emissiveIntensity: 0.9, roughness: 1, roughnessMap: t.roughnessMap, metalness: 0.1 });
-  m.onBeforeCompile = (sh) => {
+  m.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, FOG); // (the shared height fog's uniforms, shaders.js: without them a material is drawn unhazed)
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vJP; varying vec2 vJA;\n#ifndef USE_UV1\nattribute vec2 uv1;\n#endif')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvJP = position; vJA = uv1;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + SURF)

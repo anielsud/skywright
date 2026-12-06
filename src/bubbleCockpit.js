@@ -25,6 +25,7 @@ import { RELIEF_K } from './materialMerge.js';
 import { V, mx, bar, pipe, shell, Bag, seatGeo, boxObstacle } from './partDetail.js';
 import { LivePanel, Shape, sweep, color } from './liveDisplays.js';
 import { planeMap, planeMapKey } from './liveScreens.js';
+import { FOG } from './shaders.js';
 
 // the glass (partDetail's dome: half-axes across, up, along)
 const A = 0.45, C = 0.425, BB = 1.0;
@@ -47,7 +48,7 @@ const RELIEFS = [];
 function relief(m, field, key, tint = '', rough = '') { // (key: which kind, for reading)
   const K = { value: RELIEFS.length }; RELIEFS.push({ field, tint, rough });
   RELIEF_K.set(m, K.value); // (materialMerge.js: the kind per vertex, so relief materials can share a draw)
-  m.onBeforeCompile = (sh) => {
+  m.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, FOG); // (the shared height fog's uniforms, shaders.js: without them a material is drawn unhazed)
     sh.uniforms.uRelK = K;
     const pick = (f) => RELIEFS.map((r, i) => `${i ? 'else ' : ''}if (uRelK < ${i}.5) { ${f(r)} }`).join('\n');
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRelP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRelP = position;');

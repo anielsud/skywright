@@ -171,8 +171,27 @@ export class Atmosphere {
       const avg = (row, out) => { let r = 0, g = 0, b = 0; for (let x = 0; x < w; x++) { const i = (row * w + x) * 4; r += f(buf[i]); g += f(buf[i + 1]); b += f(buf[i + 2]); } return out.setRGB(r / w, g / w, b / w); };
       const half = h / 2, rowFor = (el) => Math.min(h - 1, half + Math.round(Math.sqrt(Math.sin(el)) * half - 0.5));
       const hz = avg(rowFor(0.035), new THREE.Color()), zn = avg(rowFor(1.3), new THREE.Color());
-      if ([hz.r, hz.g, hz.b, zn.r, zn.g, zn.b].every(Number.isFinite)) { this.horizon.copy(hz); this.zenith.copy(zn); this.readOk = true; }
+      if ([hz.r, hz.g, hz.b, zn.r, zn.g, zn.b].every(Number.isFinite)) { this.horizon.copy(hz); this.zenith.copy(zn); this.readOk = true; this.fitRing(buf, w, rowFor(0.035), rowFor(1.3)); }
     } catch { this.readOk = false; /* half-float readback unsupported: keep the previous estimate */ }
+  }
+  // Low's fog (shaders.js fogLiteV) has no table: the sky's colour just above the horizon all round, as fogTarget sees it
+  // (squashed out of bloom range), fitted by least squares to a + b c + k c^2 + p max(c, 0)^8 (c: the cosine of the angle
+  // from the sun's azimuth, the sky being symmetric about it; p the low sun's glow), and the zenith row's average.
+  // ring: { a, b, k, p, z } (Colors)
+  fitRing(buf, w, row, zrow) {
+    const f = THREE.DataUtils.fromHalfFloat, sd = this.mat.uniforms.sunDir.value, sa = Math.atan2(sd.z, sd.x), N = 4;
+    const M = new Array(N * N).fill(0), V = [...Array(N)].map(() => [0, 0, 0]), z = [0, 0, 0];
+    const sq = (r, g, b) => { const k = 1 / (1 + Math.max(r, g, b) * 0.25); return [r * k, g * k, b * k]; };
+    for (let x = 0; x < w; x++) {
+      const i = (row * w + x) * 4, c = Math.cos(((x + 0.5) / w - 0.5) * Math.PI * 2 - sa), p = [1, c, c * c, Math.max(c, 0) ** 8], col = sq(f(buf[i]), f(buf[i + 1]), f(buf[i + 2]));
+      for (let a = 0; a < N; a++) { for (let b = 0; b < N; b++) M[a * N + b] += p[a] * p[b]; for (let ch = 0; ch < 3; ch++) V[a][ch] += p[a] * col[ch]; }
+      const j = (zrow * w + x) * 4, zc = sq(f(buf[j]), f(buf[j + 1]), f(buf[j + 2])); for (let ch = 0; ch < 3; ch++) z[ch] += zc[ch] / w;
+    }
+    const inv = new THREE.Matrix4().fromArray(M).invert().elements; // (symmetric: the layout doesn't matter)
+    const co = [...Array(N)].map((_, a) => [0, 1, 2].map((ch) => V.reduce((t, v, b) => t + inv[b * N + a] * v[ch], 0)));
+    if (![...co.flat(), ...z].every(Number.isFinite)) return;
+    const C = (v) => new THREE.Color(v[0], v[1], v[2]);
+    this.ring = { a: C(co[0]), b: C(co[1]), k: C(co[2]), p: C(co[3]), z: C(z) };
   }
   // colour of direct sunlight after passing through the air (1,1,1 at noon)
   static sunTransmittance(sunDir, haze = 1, out = new THREE.Color(), altKm = 0.6) {
@@ -242,7 +261,7 @@ export function skyMaterial(lut, { env = false, fog = null, lean = false } = {})
     vertexShader: /* glsl */`
       varying vec3 vDir;
       #ifdef SKY_LEAN
-      uniform vec3 moonSky; uniform float space; uniform vec3 fogColor;
+      uniform vec3 moonSky; uniform float space; uniform vec3 fogColor; uniform float fogLite;
       ${fog ? fog.glsl : ''}
       varying vec3 vCol;
       #endif
@@ -251,7 +270,10 @@ export function skyMaterial(lut, { env = false, fog = null, lean = false } = {})
         vec3 d = normalize(position);
         vec3 col = skyLook(skyLUT, d) * (1.0 - clamp(-d.y * 6.0, 0.0, 1.0) * 0.45);
         col += moonSky * (0.6 + 0.8 * (1.0 - abs(d.y))) * (1.0 - space);
-        vec3 fext; vCol = mix(col, fogTarget(d, fogColor, fext), smoothstep(0.0, -0.012, d.y));
+        vec3 fext, ft;
+        if (fogLite > 0.5) { float s = max(dot(d, fogSunDir), 0.0), s2 = s * s, s4 = s2 * s2, s8 = s4 * s4, s16 = s8 * s8; ft = fogLiteColor(d, s8 * 0.55 + s16 * s16 * s16 * 0.6); } // (Low's fog colour, shaders.js fogLite: the far ground melts into the same)
+        else ft = fogTarget(d, fogColor, fext);
+        vCol = mix(col, ft, smoothstep(0.0, -0.012, d.y));
         #endif
       }`,
     fragmentShader: /* glsl */`
