@@ -73,7 +73,8 @@ export function setLiteFog(fogColor, camY) {
   // point and the camera (plane-parallel: tau (m(p) - m(cam)) / -vd.y), its colour the haze over the ground seen from up
   // here (LITE_SPACE, fitted to the table: Atmosphere.readGround), no sun glow, no fade-out at the far terrain (the planet
   // in the sky dome carries on beyond it). Only uniforms: no other programs from space (1.340's FogExp2 swap compiled ~100).
-  const k = FOG.fogSpace.value, j = 1 - k, Q = LITE_SPACE, lh = FOG.fogLH.value;
+  // Until the table has been read from up there (Q.alt, km; Atmosphere.readGround reads it at load) the near haze's settings stay.
+  const Q = LITE_SPACE, k = Q.alt >= 4 ? FOG.fogSpace.value : 0, j = 1 - k, lh = FOG.fogLH.value;
   lh.set(FOG.fogFalloff.value * j + k / 8000, FOG.fogBase.value * j, FOG.fogLin.value * j + Q.tau / 8000 * k, 0.3 * j);
   if (k > 0) {
     const m = (v, c) => v.set(v.x * j + c.r * k, v.y * j + c.g * k, v.z * j + c.b * k);
@@ -84,7 +85,7 @@ export function setLiteFog(fogColor, camY) {
 }
 // the haze over the ground as seen from high up, for FogLite (Atmosphere.readGround fills it from the sky table): its
 // colour by azimuth as the ring's a + b c + k c^2 + p max(c, 0)^8, and tau the whole air column's optical depth (green)
-export const LITE_SPACE = { a: new THREE.Color(0.75, 0.69, 0.7), b: new THREE.Color(-0.15, -0.14, -0.135), k: new THREE.Color(0.09, 0.085, 0.082), p: new THREE.Color(0, 0, 0), tau: 0.125 }; // (until read: NYC at noon from 20 km)
+export const LITE_SPACE = { a: new THREE.Color(0.75, 0.69, 0.7), b: new THREE.Color(-0.15, -0.14, -0.135), k: new THREE.Color(0.09, 0.085, 0.082), p: new THREE.Color(0, 0, 0), tau: 0.125, alt: 0 }; // (alt: the height, km, it was read from; 0: not yet)
 const SPACE_EXT = new THREE.Vector3(0.4279, 1, 2.4414).multiplyScalar(Math.LOG2E); // (applyHeightFog's from-space extinction by colour)
 
 // (the distances and optical depths are highp whatever the fragment shaders' precision: precision.js; in fp16 the haze

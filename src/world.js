@@ -5,7 +5,7 @@ import { FB } from './frameBudget.js';
 import { makeNoise, mulberry32, clamp, lerp, smoothstep } from './noise.js';
 import { glowTexture, M } from './materials.js';
 import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
-import { FOG, FOG_GLSL, FOG_RING, FogLite, setLiteFog, TUBES, terrainMaterial, waterMaterial } from './shaders.js';
+import { FOG, FOG_GLSL, FOG_RING, FogLite, LITE_SPACE, setLiteFog, TUBES, terrainMaterial, waterMaterial } from './shaders.js';
 import { Atmosphere, skyMaterial, cloudNoiseTexture } from './sky.js';
 import { CloudField, deckMaterial } from './clouds.js';
 import { flattenGrid, flattenHi, buildRoadMeshes, gradeReal, roadSurface, cityGround, plazaIndex } from './roads.js';
@@ -1470,6 +1470,7 @@ export class World {
     this.sky.visible = !W.cover || aboveDeck;
     this.renderer.setClearColor(this.scene.fog.color);
     this.highHide(camera);
+    if (this.scene.fog.isFogLite) this.atmo.readGround(LITE_SPACE); // (setLiteFog's haze from high up)
     if (this.scene.fog.isFogLite) setLiteFog(this.scene.fog.color, camera.position.y); // (from high up too: the same programs, shaders.js)
     this.waterMat.userData.U.fogColor.value.copy(this.scene.fog.color);
     this.updatePrecip(dt, camera, camVel);

@@ -156,7 +156,7 @@ export class Atmosphere {
   // then re-baked from the camera's height when that is up high.
   update(sunDir, haze) {
     this.mat.uniforms.sunDir.value.copy(sunDir); this.mat.uniforms.haze.value = haze;
-    this.bake(0.6); this.readBack();
+    this.bake(0.6); this.readBack(); this.gGen = (this.gGen || 0) + 1; // (readGround: the haze from up high is read again for this light)
     if (this.alt !== 0.6) this.bake(this.alt);
   }
   setAlt(altKm) { this.alt = altKm; if (altKm !== this.bakedAlt) this.bake(altKm); }
@@ -196,20 +196,23 @@ export class Atmosphere {
   // Low from high up (shaders.js setLiteFog, LITE_SPACE): the haze over the ground as this table sees it from up here,
   // one row looking down (vd.y -0.4) read back without stalling (the GPU hands it over when it gets there; none in
   // flight twice): the haze's colour L / (1 - T) by azimuth, fitted as fitRing does, and the column's optical depth.
+  // Called every frame at Low (World.update): after each change of light (and so at load) it reads once from 20 km up
+  // straight away (a bake there and back), so there's always a reading before anyone climbs; from 4 km up, once a bake.
   readGround(out) {
     const R = this.renderer, gl = R.getContext(), G = this.gRead;
     if (G) { // (one in flight: collect it once the GPU is past it, never waiting)
       const st = gl.clientWaitSync(G.sync, 0, 0);
       if (st === gl.TIMEOUT_EXPIRED) return;
       gl.deleteSync(G.sync); this.gRead = null;
-      if (st !== gl.WAIT_FAILED) { gl.bindBuffer(gl.PIXEL_PACK_BUFFER, G.pbo); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, G.buf); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); this.fitGround(G, out); }
+      if (st !== gl.WAIT_FAILED && G.gen === this.gGen) { gl.bindBuffer(gl.PIXEL_PACK_BUFFER, G.pbo); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, G.buf); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); this.fitGround(G, out); }
       gl.deleteBuffer(G.pbo); return;
     }
-    if (!gl.fenceSync || this.gType === 0 || this.gN === this.bakeN) return; // (WebGL 1, or not readable: the defaults; once per bake)
+    const prime = (this.gGen || 0) !== (this.gPrimed || 0);
+    if (!gl.fenceSync || this.gType === 0 || (!prime && (this.bakedAlt < 4 || this.gN === this.bakeN))) return; // (WebGL 1 or not readable: no space haze; once per bake)
     const w = this.rt.width, half = SKY_ROWS / 2, row = half - 1 - Math.round(Math.sqrt(0.4) * half - 0.5), prev = R.getRenderTarget();
     // (three's readRenderTargetPixelsAsync leaves its pack buffer bound until it resolves: any readPixels meanwhile, the
     // frame probes' included, would land in it)
-    let pbo = null, buf = null;
+    let pbo = null, buf = null, alt = this.bakedAlt;
     try {
       R.setRenderTarget(this.rt);
       if (this.gType === undefined) { // (what this GPU reads half-float targets as: asked once)
@@ -217,12 +220,16 @@ export class Atmosphere {
         this.gType = ty === gl.HALF_FLOAT && fm === gl.RGBA ? gl.HALF_FLOAT : gl.getExtension('EXT_color_buffer_float') ? gl.FLOAT : 0;
         if (!this.gType) return;
       }
-      buf = this.gType === gl.FLOAT ? new Float32Array(w * 4) : new Uint16Array(w * 4); pbo = gl.createBuffer(); this.gN = this.bakeN;
+      buf = this.gType === gl.FLOAT ? new Float32Array(w * 4) : new Uint16Array(w * 4); pbo = gl.createBuffer();
+      if (prime) { this.gPrimed = this.gGen || 0; this.bake(alt = 20); R.setRenderTarget(this.rt); }
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo); gl.bufferData(gl.PIXEL_PACK_BUFFER, buf.byteLength, gl.STREAM_READ);
       gl.readPixels(0, row, w, 1, gl.RGBA, this.gType, 0);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      if (prime) this.bake(this.alt); // (queued after the read: the copy is the 20 km table's)
+      this.gN = this.bakeN;
     } finally { gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); R.setRenderTarget(prev); }
     const sd = this.mat.uniforms.sunDir.value;
-    this.gRead = { pbo, buf, w, alt: this.bakedAlt, sa: Math.atan2(sd.z, sd.x), sync: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) }; gl.flush(); // (so the GPU gets to it by the next frame)
+    this.gOut = out; this.gRead = { pbo, buf, w, gen: this.gGen, alt, sa: Math.atan2(sd.z, sd.x), sync: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) }; gl.flush(); // (so the GPU gets to it by the next frame)
   }
   fitGround({ buf, w, alt, sa }, out) {
     const f = buf instanceof Float32Array ? (v) => v : THREE.DataUtils.fromHalfFloat, N = 4, M = new Array(N * N).fill(0), V = [...Array(N)].map(() => [0, 0, 0]); let tau = 0;
@@ -236,7 +243,7 @@ export class Atmosphere {
     const co = [...Array(N)].map((_, i) => [0, 1, 2].map((ch) => V.reduce((t, v, j) => t + inv[j * N + i] * v[ch], 0)));
     tau = tau / w * 0.4 / Math.max(1 - Math.exp(-alt / 8), 1e-3); // (along vd.y -0.4, to the whole column's)
     if (![...co.flat(), tau].every(Number.isFinite)) return;
-    out.a.setRGB(...co[0]); out.b.setRGB(...co[1]); out.k.setRGB(...co[2]); out.p.setRGB(...co[3]); out.tau = tau;
+    out.a.setRGB(...co[0]); out.b.setRGB(...co[1]); out.k.setRGB(...co[2]); out.p.setRGB(...co[3]); out.tau = tau; out.alt = alt;
   }
   // colour of direct sunlight after passing through the air (1,1,1 at noon)
   static sunTransmittance(sunDir, haze = 1, out = new THREE.Color(), altKm = 0.6) {
