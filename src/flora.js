@@ -330,7 +330,8 @@ const TSHADOW_UNI = 'uniform sampler2D tTShadow; uniform vec2 uSOrig; uniform fl
 function terrainShadowed(sh) {
   if (!TSH) return;
   Object.assign(sh.uniforms, TSH);
-  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + TSHADOW_UNI)
+  sh.vertexShader = '#define FOG_WP\n' + sh.vertexShader; // (the fog chunks hand on the world position: shaders.js installFog)
+  sh.fragmentShader = '#define FOG_WP\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + TSHADOW_UNI)
     .replace('#include <lights_fragment_begin>', `float floraTS = 1.0;
       #ifdef USE_FOG
         { vec2 st = (vFogWorldPos.xz - uSOrig) / uSSpan; if (st.x > 0.0 && st.y > 0.0 && st.x < 1.0 && st.y < 1.0) floraTS = mix(1.0, texture2D(tTShadow, st).r, uShadowOn); }

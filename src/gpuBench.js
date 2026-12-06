@@ -105,6 +105,10 @@ export async function runGpuBench({ renderer, scene, camera, target = null, root
     // the sky table, FOG.fogVtx 1), env_prev the reflection environment map instead of its sky-and-ground stand-in
     if (scene.fog?.isFogLite) VARIANTS.push(['fog_prev', () => { scene.fog = new THREE.FogExp2(was.fog.color, was.fog.density); FOG.fogLite.value = 0; FOG.fogVtx.value = 1; }, () => { scene.fog = was.fog; FOG.fogLite.value = 1; }]);
     else if (FOG.fogVtx.value === 1) VARIANTS.push(['fog_prev', () => { FOG.fogVtx.value = 2; }, () => { FOG.fogVtx.value = 1; }]);
+    // Low (#480 round 7b): no_fog swaps every program for one without fog; fog_vs0 keeps the fog programs and only skips the
+    // fog's sums (a uniform: the varyings are still written and read). no_fog - fog_vs0 is then what the fog's program shape
+    // costs (its varyings, its code's registers), fog_vs0 alone what its per-vertex sums cost
+    if (scene.fog?.isFogLite) VARIANTS.push(['fog_vs0', () => { FOG.fogLite.value = 0; }, () => { FOG.fogLite.value = 1; }]);
     if (!was.env && scene.userData.envPrev) VARIANTS.push(['env_prev', () => { scene.environment = scene.userData.envPrev(); FOG.envLiteK.value = 0; }, () => { scene.environment = was.env; FOG.envLiteK.value = was.envLiteK; }]);
     out.variants = {};
     for (const [name, on, off] of VARIANTS) {
