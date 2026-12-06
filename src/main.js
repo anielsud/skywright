@@ -6,6 +6,7 @@ import { installStaticMatrices } from './staticMatrix.js';
 import { PARTS, CATEGORIES, PAINTS } from './parts.js';
 import { makePresets, encodeDesign, decodeDesign, cloneDesign, analyze, sizeSliders, sizeValue, thrustScale, partPower, partBurn, POWER_RANGE, BURN_RANGE } from './design.js';
 import { Hangar, thumbnailDrawer } from './hangar.js';
+import { HangarPerf } from './hangarPerf.js';
 import { preloadTownTextures, prewarmAtlas } from './buildings.js';
 import { preloadFoliage } from './flora.js';
 import { cabinBakesReady } from './cabinLight.js';
@@ -159,6 +160,16 @@ const ui = {
 const VIEWER = typeof location !== 'undefined' && /[?&]viewer(=|&|$)/.test(location.search);
 const hangar = VIEWER ? { design: { name: 'My Vehicle', parts: [] }, stats: null, scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), undoStack: [], redoStack: [], onChange() {},
   load(d) { this.design = cloneDesign(d); this.stats = analyze(this.design); }, activate() {}, update() { return false; }, setQuality() {}, resize() {} } : new Hangar(renderer, ui, audio);
+// hangar_perf (hangarPerf.js, #469): the hangar's frame rate as this device draws it, a window per touch (two a visit)
+const hperf = new HangarPerf({ diag, capture: (n, p) => analytics.capture(n, p), ctx: () => {
+  const c = renderer.domElement;
+  return { quality: settings.quality, quality_tier: qualityTier(), res_setting: String(settings.resolution), res_scale: +perf.scale.toFixed(2), perf_level: perf.level, canvas_w: c.width, canvas_h: c.height,
+    dpr: +devicePixelRatio.toFixed(2), msaa: MSAA, touch: isTouch, gpu: (gpuFam ??= gpuFamily(renderer.getContext())), cpu_cores: navigator.hardwareConcurrency || null, programs: renderer.info.programs.length,
+    parts: hangar.design.parts.length, batched: !!hangar.batch, batch_draws: hangar.batch?.draws ?? null, batch_meshes: hangar.batch?.meshes ?? null, ...batteryInfo() };
+} });
+hangar.onRebuilt = (ms, quick) => hperf.rebuild(ms, quick);
+for (const ev of ['pointerdown', 'keydown', 'wheel']) addEventListener(ev, (e) => { if (state === 'hangar') hperf.poke(e.type); }, { capture: true, passive: true });
+let hangarDrew = false, prevState = null; // (whether the last frame drew the hangar; the state the last frame was in)
 initThumbs(renderer);
 // Part pictures for the palette: drawn by the deploy (tools/bake/boot.py -> assets/boot/parts.json, for this build
 // only, as a new build may have changed how parts look). Any it lacks are drawn here after the hangar is up
@@ -1766,6 +1777,8 @@ function frame(now) {
   diag.frameBegin(now); // (the frame timeline, before the frame's JS: diag.js, #469)
   const raw = now - last, dt = Math.min(0.1, raw / 1000); last = now;
   governPerf(dt);
+  if (state !== prevState) { if (state === 'hangar') hperf.arm(); else hperf.stop(false); prevState = state; } // (a hangar visit: its own windows)
+  if (state === 'hangar') hperf.frame(raw, hangarDrew, fstat); hangarDrew = false;
   if (state === 'flight' && F) { if (F.perfRec) perfFrame(F, raw); else if (F.steadyAt != null && F.t >= F.steadyAt) { F.steadyAt = null; F.perfRec = newPerfRec(lastStart, 'steady'); } }
   const js0 = performance.now(); renderer.info.reset(); // (autoReset off: the frame's passes all counted, flight_perf)
   frameBegin(); // (the frame's one streaming budget, #406: frameBudget.js)
@@ -1776,7 +1789,9 @@ function frameBody(dt) {
     if (hangar.update(dt)) {
       post.look({ bloom: 0.3, threshold: 3.0, vignette: 0.35, warmth: 0.3 });
       post.ambientOcclusion({ radiusK: 0.03, rMin: 0.12, rMax: 1.2, maxDist: 250, strength: 1.1 }); post.shafts(post.atmos.sunUV, 0); // Ultra: contact shadows under the plane
+      const rd0 = performance.now();
       if (isHigh(qualityTier()) && perf.level < 2) post.render(hangar.scene, hangar.camera, dt); else renderer.render(hangar.scene, hangar.camera);
+      fstat.rd = performance.now() - rd0; diag.afterRender(); hangarDrew = true;
     }
   }
   else if (state === 'tunnel') tunnel?.frame(dt);
@@ -2156,7 +2171,7 @@ async function bootViewer() {
   $('#splash').remove();
 }
 function exposeSky() {
-  window.__sky = { applyQuality, THREE, PARTS, Aircraft, REALISM, analyze, audio, post, renderer, get perf() { return perf; }, hangar, get F() { return F; }, startFlight, endFlight, restartFlight, get kept() { return kept; }, get lastStart() { return lastStart; }, get lastPerf() { return lastPerf; }, diag,
+  window.__sky = { applyQuality, THREE, PARTS, Aircraft, REALISM, analyze, audio, post, renderer, get perf() { return perf; }, hangar, get F() { return F; }, startFlight, endFlight, restartFlight, get kept() { return kept; }, get lastStart() { return lastStart; }, get lastPerf() { return lastPerf; }, hperf, diag,
     // tests (tools/test): advance(s) steps the flight s seconds at a fixed dt with no rendering (physics, world, effects,
     // traffic, missions: everything stepFlight does), ~50x faster than waiting for frames. Streaming that works to a
     // time budget per frame in play (terrain tiles, far field, flora, roads, city blocks, map tiles, geodata) gets a
