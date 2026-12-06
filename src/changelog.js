@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.344.0', items: [
+    "Flying the Rocket up to space on Low graphics should stay smooth now. The haze way up high no longer needs a big batch of new shaders on the way up or back down, and the streets, cars and nearby buildings that are far too small to see from up there aren't drawn until you come back down.",
+  ] },
   { v: '1.343.0', items: [
     "In New York, streets no longer pop in sharply as you fly towards them: they now fade in smoothly, and the painted lines on the road look right from high up.",
   ] },
