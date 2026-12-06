@@ -2,9 +2,6 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
-  { v: '1.347.0', items: [
-    "New York's streets are lined with trees now: all of the city's street trees (over 650,000 of them, from the city's own tree count) grow along Brooklyn, Queens, the Bronx and Manhattan's streets, and on Low graphics they now reach well past the edge of the detailed ground too.",
-  ] },
   { v: '1.346.0', items: [
     "From way up in space, New York no longer sits in a strange dark patch: the far-away buildings and treetops sink into the ground as you climb, so the city looks like the rest of the Earth.",
     "Up in space, the sun now glows so you can tell it apart from the moon. There was only ever one moon!",
