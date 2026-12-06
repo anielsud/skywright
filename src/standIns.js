@@ -18,5 +18,9 @@ export function retireStandIns() {
   }
 }
 
+// the stand-ins not yet retired: main.js draws them all once under the loading screen whatever their group's visibility
+// (today's roads hidden under the layout round the start: their lean, layout-clipped programs were first drawn on the take-off roll)
+export const liveStandIns = () => [...live.keys()];
+
 // the flight's over: its World (and these meshes) goes
 export function clearStandIns() { live.clear(); }

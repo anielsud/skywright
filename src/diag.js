@@ -43,6 +43,11 @@
 //    layout.fine/coarse also: w_pts, w_pre, w_con, w_post, w_draw (the worker's stages, mean ms: layout/layoutWork.js),
 //    and fine n_baked (meshed from the bake's points) / n_no_pm, n_off, n_lost, n_used, n_mg (worked out in full, and
 //    why: layout/runtime.js liveWhy). A field n_* is a count, not a mean.
+// Whole flight (flightBegin when the loading screen lifts / flightTake for flight_end, #469): the flight's 8 slowest
+//    intervals over 100 ms, windows or not (the take-off and the first turn come between flight_perf's two windows):
+//    flight_hitch_n (how many in all), flight_hitches [{ t: s since take-off (negative: before it; null: never left the
+//    ground), ms, js, turn: degrees turned since take-off (+ left), alt (m above the ground), sh (shader first uses in
+//    it) and sh_ms, prog: their families '|'-joined (shaderTiming.js), fb (streamers), up_kb, rep_ms, gc }], by time.
 // Load (loadBegin / loadEnd round a start's load_ms, startStats.js): its requests by group, the main thread's long frames.
 import { poolBusy, poolBusyBy, poolInflight, POOL, JOBS, REPLIES } from './pool.js';
 import { LIVE as SHADERS } from './shaderTiming.js';
@@ -97,6 +102,7 @@ export class Diag {
         }
       }
     }
+    const FL = this.fl; if (FL && this.prevNow != null && this.last) { const dt = now - this.prevNow; if (dt > 100 && dt < 1000) this.flHitch(FL, dt); } if (FL) FL.snap = { sn: SHADERS.n, sm: SHADERS.ms, ub: this.up.b, rep: REPLIES.ms, gc: this.gcs };
     if (this.reg) this.reg.register({}, 0);
     if (W) { W.snap = { gc: this.gcs, ub: this.up.b, um: this.up.ms, un: this.up.n, sn: SHADERS.n, sm: SHADERS.ms, rn: REPLIES.n, rep: REPLIES.ms };
       // (the sync probe: every 32nd frame, before the JS and after the drawing in turn)
@@ -104,6 +110,17 @@ export class Diag {
     }
     this.prevNow = now; this.prevCb = t; this.finMs = 0;
   }
+  // the flight's hitches (see the top): ctx() -> { t: s since take-off or null, turn, alt } where the flight is now
+  flightBegin(ctx) { this.fl = { ctx, n: 0, top: [], snap: null }; }
+  flHitch(FL, dt) {
+    try {
+      FL.n++; const S = FL.snap; if (!S) return; const L = this.last, c = FL.ctx() || {}, sn = SHADERS.n - S.sn;
+      const H = { t: c.t == null ? null : r1(c.t), ms: Math.round(dt), js: Math.round(L.js), turn: c.turn == null ? null : Math.round(c.turn), alt: c.alt == null ? null : Math.round(c.alt), sh: sn, sh_ms: Math.round(SHADERS.ms - S.sm),
+        prog: sn ? SHADERS.fam.slice(-Math.min(sn, 3)).join('|') : undefined, fb: L.fb || undefined, up_kb: Math.round((this.up.b - S.ub) / 1024), rep_ms: Math.round(REPLIES.ms - S.rep), gc: this.gcs - S.gc };
+      const T = FL.top; if (T.length < 8) T.push(H); else { let m = 0; for (let i = 1; i < 8; i++) if (T[i].ms < T[m].ms) m = i; if (T[m].ms < H.ms) T[m] = H; }
+    } catch (e) { this.err ??= String(e?.message || e).slice(0, 120); }
+  }
+  flightTake() { const FL = this.fl; this.fl = null; if (!FL) return {}; return { flight_hitch_n: FL.n, flight_hitches: FL.top.length ? FL.top.sort((a, b) => (a.t ?? -1e9) - (b.t ?? -1e9)) : null }; }
   // straight after the frame's drawing (main.js: after post.render)
   afterRender() { if (!this.finPost || !this.gl) return; this.finPost = false; if (!this.win) return; this.finMs = this.syncNow(); this.win.finPost.push(this.finMs); }
   // the GPU's backlog: a 1-pixel read of the canvas waits for every command given so far to be done (gl.finish() doesn't:
@@ -111,7 +128,7 @@ export class Diag {
   syncNow() { const gl = this.gl, t0 = performance.now(); if (!gl.READ_FRAMEBUFFER) return 0; const rb = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.px); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, rb); return performance.now() - t0; }
   // our frame's JS done (fs: main.js fstat: js, rd)
   frameDone(fs) {
-    this.prevEnd = performance.now(); if (!this.win) { this.last = null; return; }
+    this.prevEnd = performance.now(); if (!this.win && !this.fl) { this.last = null; return; }
     try { this.done(fs); } catch (e) { this.err ??= String(e?.message || e).slice(0, 120); }
   }
   done(fs) {
