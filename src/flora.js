@@ -925,7 +925,7 @@ export class Flora {
       }
       let ch = this.impCh.get(key);
       if (!cnt) { drop(key); if (big) for (let a = 0; a < IMP_BIG; a++) for (let b = 0; b < IMP_BIG; b++) drop((ki * IMP_BIG + a) + ',' + (kj * IMP_BIG + b)); continue; }
-      if (!ch) { const B = this.impBuf(Math.ceil(cnt * 1.3)), mesh = new THREE.Mesh(B.g, this.impMat); this.imp.add(mesh); this.impCh.set(key, (ch = { B, mesh, n: 0 })); }
+      if (!ch) { const B = this.impBuf(Math.ceil(cnt * 1.3)), mesh = new THREE.Mesh(B.g, this.impMat); mesh.visible = false; /* (placeImpostors shows it once it has a count, #474) */ this.imp.add(mesh); this.impCh.set(key, (ch = { B, mesh, n: 0 })); }
       // filled into scratch arrays over several slices, then copied into the chunk's buffers in one go: the chunk keeps
       // drawing (and, if it was off screen, uploading) its old content consistently until then
       const T = this.impTmp; if (T.pos.length < cnt * 4) { T.pos = new Float32Array(cnt * 4 * 1.3 | 0); T.data = new Float32Array(cnt * 2 * 1.3 | 0); }

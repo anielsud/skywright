@@ -778,7 +778,7 @@ class DetailLOD extends THREE.Object3D {
     if (camera.isPerspectiveCamera) this.cam = camera;
     const d = this._p.setFromMatrixPosition(this.matrixWorld).distanceTo(camera.position) * (camera.zoom ? 1 / camera.zoom : 1) * (camera.fov ? camera.fov / 50 : 1);
     const on = this.on ? d < this.far * 1.1 : d < this.far * 0.9;
-    if (on !== this.on) { this.on = on; for (const m of this.items) m.visible = on; }
+    if (on !== this.on) { this.on = on; for (const m of this.items) { m.visible = on; showTris(m, on); } }
     if (this.figs && on && camera.isPerspectiveCamera) {
       const pxPerM = VIEW.h * (camera.zoom || 1) / (2 * Math.tan(camera.fov * Math.PI / 360)), lim = VIEW.low ? CREW_PX.low : CREW_PX.px;
       for (const f of this.figs) {
@@ -789,12 +789,14 @@ class DetailLOD extends THREE.Object3D {
           while (lv < CREW_LOD_ERR.length && px(CREW_LOD_ERR[lv]) < lim * 0.9) lv++; // (CREW_LOD_ERR[lv]: level lv+1's error)
           while (lv > 0 && px(CREW_LOD_ERR[lv - 1]) > lim * 1.1) lv--;
         }
-        if (lv !== f.level) { f.level = lv; for (const x of f.meshes) if (x.geos.includes(x.m.geometry)) x.m.geometry = x.geos[lv]; } // (one swapped by anything else is left alone)
+        if (lv !== f.level) { f.level = lv; for (const x of f.meshes) if (x.geos.includes(x.m.geometry)) { x.m.geometry = x.geos[lv]; showTris(x.m, this.on); } } // (one swapped by anything else is left alone; a piece simplified away to no triangles not drawn, #474)
       }
     }
   }
 }
 
+// (a crew piece whose level has no triangles left: hidden while it has none, shown again (as `on`) once it has)
+const showTris = (m, on) => { const none = m.geometry.index?.count === 0; if (none && m.visible) { m.visible = false; m.userData.noTris = true; } else if (!none && m.userData.noTris) { m.userData.noTris = false; m.visible = on; } };
 // ---------- entry point ----------
 // design: { parts }, objs[i]: the built object of design part i (already placed, all under `root`).
 // opts.near: build the small near-only furniture and the LOD switch (flight/hangar), false for merged static planes.
