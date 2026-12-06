@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.340.0', items: [
+    "On Low graphics, the haze is now a much smaller job for your tablet's graphics chip, so flying over New York should run smoother. Way up near space it switches back to the full haze, so the view from up there still looks right.",
+  ] },
   { v: '1.339.0', items: [
     "The hangar is smoother on tablets: it only redraws when something changes, and your vehicle takes far fewer steps to draw.",
     "Fixed some plane stripes and colours that went missing in flight, like the white stripe on the Dragonfly's tail.",
