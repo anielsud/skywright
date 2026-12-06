@@ -261,6 +261,7 @@ export class CityScenery extends CityBuilder {
       hole: cfg.statue ? toLocal(D.meta, cfg.statue.lat, cfg.statue.lon) : null, // footprints there: drawn as a model
       // rooftop helipads (helipad.js): the tallest flat roof at each point is found while the skyline is built (h.roof)
       helipads: (cfg.helipads || []).map((h) => { const [x, z] = toLocal(D.meta, h.lat, h.lon), L = h.look && toLocal(D.meta, h.look.lat, h.look.lon); return { ...h, x, z, look: L ? { x: L[0], z: L[1] } : null, roof: null }; }),
+      water: D.meta.water ?? null, // (no building's ground under it: cityBuild.js aboveWater)
     });
     const W = (this.w = world);
     this.D = D; this.group = group;
@@ -653,7 +654,7 @@ export class CityScenery extends CityBuilder {
   // (each update first: the lanes for the mode the game is in now (a job sent to a thread before the stepper took over
   // is given up and sent again in place, so a test's results never wait on a thread), then an in-place lane's replies)
   cwSync() { const L = this.cwL; if (L && L.inline !== this.cwInline()) this.cwStop(false); this.cwL?.drain(); }
-  cwInit() { return { type: 'init', n: this.city.U.length, hdr: this.city.hdr, qn: this.qn, masts: this.masts, hole: this.hole, helipads: this.helipads, dens: [...this.dens], fac: facadeTable() }; } // (and tools/test/jobs/cityworker.js's own worker)
+  cwInit() { return { type: 'init', n: this.city.U.length, hdr: this.city.hdr, qn: this.qn, masts: this.masts, hole: this.hole, helipads: this.helipads, water: this.water, dens: [...this.dens], fac: facadeTable() }; } // (and tools/test/jobs/cityworker.js's own worker)
   // the lanes gone (dead: for good, the tiles built here from now on; else made again when next wanted) and their jobs
   cwStop(dead) {
     this.cwStopping = true;
