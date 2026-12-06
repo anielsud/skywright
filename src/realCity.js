@@ -817,7 +817,8 @@ export class CityScenery extends CityBuilder {
       return false;
     }
     t.job = null; this.cwTiles.delete(t); this.cwL.release(j.L); this.cwRounds = (this.cwRounds || 0) + (r.one || j.L.iw ? 0 : 1); // (cwRounds: tiles that asked the page for heights, tools/test/jobs/cityworker.js)
-    this.lowArrive(t, r);
+    if (STEP.on || CityScenery.bake) this.lowArrive(t, r); // (the test stepper, the bake: at once, as before)
+    else { const g = this.lowArriveGen(t, r); t.arr = g; (this.lowArr ??= []).push(g); this.lowArrived(0); } // (in play: a slice now, the rest with the frame's share: lowArrived)
     return true;
   }
   // tile t to the worker: the records of the tiles round it it hasn't got (every tile its records' box reaches: what
@@ -839,13 +840,25 @@ export class CityScenery extends CityBuilder {
   }
   // tile t back from the worker: its writers made again (destruction.js finds a building's vertices through them), the
   // collision boxes made in the order building() made them, the stats added, then finished as a tile built here is
-  lowArrive(t, r) {
+  lowArrive(t, r) { const g = this.lowArriveGen(t, r); while (!g.next().done); }
+  // (#469 tail: in flight a tile's arrival a few ms at a time (lowArrived), as a tall group's (tallArriveGen): made in one
+  // go it was 10-70 ms of one frame at 4x on the Mac, the tablet's 60-170 ms 'city' frames. Its facade programs at once
+  // (the next job sent carries the ones made since); its collision boxes a few hundred at a time; its meshes last.
+  // t.arr meanwhile: not built yet (t.low), not to be sent again (lowFill, the queue), dropped with the tile (dropLow))
+  *lowArriveGen(t, r) {
     this.tallTurn = true; // (a tall group's turn next, if one waits: tallStep)
     const remap = this.facadesIn(r), fw = r.fw && this.furnIn(r.fw, remap), cells = new Map();
-    for (const c of r.cells) cells.set(c.ck, this.writerIn(c, fw, remap));
-    this.opsIn(r.ops, (w) => (w === 'box' || w === 'tank' ? fw[w] : cells.get(w)), t);
+    let tq = performance.now(); const pause = () => STEP.on || performance.now() - tq > 3;
+    for (const c of r.cells) { cells.set(c.ck, this.writerIn(c, fw, remap)); if (pause()) { yield; tq = performance.now(); } }
+    const wr = (w) => (w === 'box' || w === 'tank' ? fw[w] : cells.get(w));
+    for (let a = 0; a < r.ops.length; a += 128) { this.opsIn(r.ops.slice(a, a + 128), wr, t); if (pause()) { yield; tq = performance.now(); } }
     this.statsIn(r.stats);
-    this.lowFinish(t, cells, r.occ, fw);
+    t.arr = null; this.lowFinish(t, cells, r.occ, fw);
+  }
+  // the low tiles back from the workers made, budget ms of them (in order; at least a step of one)
+  lowArrived(budget) {
+    const A = this.lowArr; if (!A?.length) return; const t0 = performance.now();
+    do { if (A[0].next().done) A.shift(); } while (A.length && performance.now() - t0 < budget);
   }
   // ---- what the city worker sends back, made here again (lowArrive, tallArrive)
   // the facade programs its job made (ids past the page's programs it had: fac0), given the page's own ids here (the
@@ -992,6 +1005,7 @@ export class CityScenery extends CityBuilder {
     return out;
   }
   dropLow(t) {
+    if (t.arr) { const g = t.arr, A = this.lowArr, k = A ? A.indexOf(g) : -1; if (k >= 0) A.splice(k, 1); while (!g.next().done); } // (one still arriving: finished first, then dropped as a built one)
     this.lowCancel(t);
     for (const m of t.meshes || []) { this.group.remove(m); m.geometry.dispose(); }
     for (const f of t.furn || []) { this.group.remove(f); f.geometry.dispose(); f.dispose(); }
@@ -1008,7 +1022,7 @@ export class CityScenery extends CityBuilder {
     if (this.cwL?.lanes.length === 1 && (this.tallJob || (this.tallQ?.length && this.tallTurn))) return;
     for (const t of this.queue) {
       if (!this.cwL || this.cwTiles.size >= this.lowMax()) break;
-      if (t.low || t.job || t.st) continue;
+      if (t.low || t.job || t.st || t.arr) continue;
       if (ready && !(ready(t) && (!this.lines || this.lines.get(t)))) continue;
       if (!this.lowSend(t)) break;
     }
@@ -1020,7 +1034,7 @@ export class CityScenery extends CityBuilder {
     // the frame's share of streaming (frameBudget.js, #406): the tall groups' arrivals first, then the low tiles and far
     // copies with what's left (each still a unit of work at least). Under the test stepper the old fixed ms (3 or 5, the
     // tall groups' 4), which its loops turn into fixed units a step.
-    const fixed = this.qn === 'low' || this.qn === 'medium' ? 3 : 5, work = this.tallQ?.length || this.tallJob || this.tallArr?.length || this.queue?.length || this.cwTiles?.size || this.farQ?.length || this.farDone?.length || this.farBusy || this.refiner.jobs.length;
+    const fixed = this.qn === 'low' || this.qn === 'medium' ? 3 : 5, work = this.tallQ?.length || this.tallJob || this.tallArr?.length || this.lowArr?.length || this.queue?.length || this.cwTiles?.size || this.farQ?.length || this.farDone?.length || this.farBusy || this.refiner.jobs.length;
     const end = performance.now() + (work ? grant('city', fixed + 4) : fixed), left = () => Math.max(0.5, end - performance.now());
     // tall buildings: fewer far away (draw range by height level, the whole group one mesh); near, every height, a
     // mesh per cell (culled each on its own), the roof furniture (its indices last) only nearer still
@@ -1063,20 +1077,21 @@ export class CityScenery extends CityBuilder {
       for (const t of this.tiles.values()) {
         if (!t.nLow) continue;
         const [cx, cz] = this.tileCentre(t.i, t.j), d = Math.max(0, Math.hypot(cx - cam.x, cz - cam.z) - T * 0.7);
-        if (d < R) { if (!t.low) want.push([d, t]); }
-        else if (d > R + 600 && (t.low || t.st)) this.dropLow(t);
+        if (d < R) { if (!t.low && !t.arr) want.push([d, t]); }
+        else if (d > R + 600 && (t.low || t.st || t.arr)) this.dropLow(t);
       }
       this.queue = want.sort((a, b) => a[0] - b[0]).map((w) => w[1]);
     }
     const budget = STEP.on ? fixed : left();
     const LY = this.w.layout, ready = LY ? (t) => { const [cx, cz] = this.tileCentre(t.i, t.j); return LY.readyIn(cx - T / 2 - 40, cz - T / 2 - 40, cx + T / 2 + 40, cz + T / 2 + 40); } : null;
+    if (this.lowArr?.length) this.lowArrived(STEP.on ? Infinity : left()); // (the tiles back from the workers, made on a step: lowArriveGen)
     if (this.cwTiles?.size) this.lowAdvance(); // (the tiles in the workers a step on, whether or not they're still wanted first)
     if (LY?.needIn) { const bx = []; for (const t of this.queue) { if (t.low || t.job) continue; const [cx, cz] = this.tileCentre(t.i, t.j); bx.push([cx - T / 2 - 40, cz - T / 2 - 40, cx + T / 2 + 40, cz + T / 2 + 40]); if (bx.length === NEED_TILES) break; } LY.needIn(bx); } // (the next tiles' chunks meshed fine first: layout/runtime.js prio, #475)
     let go = true; if (LY && this.queue.length && !this.queue[0].low) { // (a baked layout chunk not in yet under the next tile: the first tile whose ground is ready first, #294)
       const k = this.queue.findIndex((t) => t.st || t.job || (ready(t) && (!this.lines || this.lines.get(t)))); if (k < 0) go = false; /* (and its building lines in: TileLines; or one already in a worker) */ else if (k > 0) this.queue.unshift(...this.queue.splice(k, 1)); }
     while (go && this.queue.length) {
       const t = this.queue[0];
-      if (t.low) { this.queue.shift(); continue; }
+      if (t.low || t.arr) { this.queue.shift(); continue; }
       // (in the stream pool's workers, a few tiles at once (under the test stepper its code in place, one); without them on
       // the page, a step's share at a time: a tile half built in a worker then is built again here)
       if (!t.st && this.cw()) { this.lowFill(ready); break; }
@@ -1136,7 +1151,7 @@ export class CityScenery extends CityBuilder {
   // built yet
   lateLow(x, z, D) { const T = this.city.hdr.tile; let n = 0; for (const t of this.tiles.values()) { if (!t.nLow || t.low) continue; const [cx, cz] = this.tileCentre(t.i, t.j); if (Math.hypot(cx - x, cz - z) - T * 0.7 < D) n++; } return n; }
   // everything near the camera built (the loading screen waits for this on the first frames)
-  get ready() { return !this.queue.length || this.queue.every((t) => !!t.low); }
+  get ready() { return !this.lowArr?.length && (!this.queue.length || this.queue.every((t) => !!t.low)); }
   info() {
     let lowTris = 0, lowTiles = 0, lowMeshes = 0; for (const t of this.tiles.values()) if (t.meshes?.length) { lowTris += t.tris; lowTiles++; lowMeshes += t.meshes.length; }
     let occT = 0, occL = 0; for (const t of this.tiles.values()) { occT += t.occ?.length ?? 0; occL += t.occL?.length ?? 0; }

@@ -1075,7 +1075,7 @@ function flightReady(f, frames, loaded) {
     { const ms = { load: lastStart.load_ms, world: lastStart.world_ms, setup: lastStart.setup_ms, compile: lastStart.compile_ms, frame: lastStart.first_frame_ms, effects: lastStart.effects_ms, settle: lastStart.settle_ms };
       if (Object.values(ms).every(Number.isFinite)) { const all = LS.get('startMs', {}); all[`${lastStart.location}|${r.world}`] = ms; LS.set('startMs', all); } } // (the next start's loading bar, loadBar.js)
     f.perfRec = newPerfRec(lastStart, 'start');
-    diag.flightBegin(() => ({ t: f.tOff == null ? null : f.t - f.tOff, turn: f.turn, alt: f.ac.x.y - f.world.heightAt(f.ac.x.x, f.ac.x.z), paused: !!f.paused })); // (the whole flight's hitches, for flight_end: diag.js)
+    diag.flightBegin(() => ({ t: f.tOff == null ? null : f.t - f.tOff, turn: f.turn, alt: f.ac.x.y - f.world.heightAt(f.ac.x.x, f.ac.x.z), x: f.ac.x.x, z: f.ac.x.z, paused: !!f.paused })); // (the whole flight's hitches, for flight_end: diag.js)
   } catch (err) { console.warn('flight_ready', err); } // (analytics never breaks a flight)
 }
 // a flight_perf window: frame times, and per frame the CPU (JS) time, the part of it spent drawing, draw calls and

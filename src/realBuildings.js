@@ -57,7 +57,7 @@ export class RealScenery {
     else { this.buildBuildings(D.osm.buildings); W.layout?.onActive((b) => this.relayout(b)); }
     this.landmarks = new Landmarks(world, D, this.group); // bridge structures, the Statue of Liberty, bridge decks to land on
     this.tall = !!D.city || this.landmarks.boxes.length > 0; // obstacles far above the ground: main.js tests hits at any height
-    (world.later ??= []).push(() => this.buildRails(D.osm.rails)); // (after the start: World.later, #371; update shows them once built)
+    this.railMats = this.railMaterials(D.osm.rails?.length); (world.later ??= []).push(() => this.buildRails(D.osm.rails)); // (after the start: World.later, #371; update shows them once built; their materials now)
     this.buildCables(D.osm.cables);
     this.buildLakes(D.osm.lakes || []);
     this.buildRivers(D.rivers);
@@ -554,6 +554,17 @@ export class RealScenery {
   }
 
   // ---------------- railways: ballast + rails draped on the ground, bridges straight ----------------
+  // the rails' two materials and their empty stand-ins, made with the World (the constructor), so both shaders compile
+  // behind the loading screen even when no rails are in view yet: buildRails runs after the start (World.later), and made
+  // there, the first frame drawing them compiled them (a stall on the tablet, no parallel compile: ~76 ms on the take-off
+  // roll at New York, #469)
+  railMaterials(any) {
+    const ballast = new THREE.MeshStandardMaterial({ color: 0x4e463e, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
+    const steelM = new THREE.MeshStandardMaterial({ color: 0x8b9097, metalness: 0.8, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -6 });
+    this.w.layout?.clip(ballast, steelM); // (inside a baked layout chunk the layout lays the rails on its ballast, #294)
+    if (any) for (const m of [ballast, steelM]) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3)); g.setIndex([0, 1, 2]); const w = new THREE.Mesh(g, m); w.frustumCulled = false; w.receiveShadow = true; this.group.add(standIn(w)); }
+    return { ballast, steelM };
+  }
   buildRails(list) {
     // Merged per 2 km square (a city's rail network spans the whole map: one mesh could never be culled): squares off
     // screen are frustum culled, and update() shows the thin steel rails only near the camera (sub-pixel beyond) and
@@ -589,6 +600,7 @@ export class RealScenery {
     // (a slice a frame, ~6 ms: New York's every line at once was ~0.75 s at 4x throttle, one frame after the start; then
     // the meshes, a few squares a frame: World.later, the next slice put back first)
     let at = 0, mk = null, cs = null;
+    const { ballast, steelM } = (this.railMats ||= this.railMaterials(list.length));
     const job = () => {
       const t1 = performance.now(), more = () => performance.now() - t1 < 6;
       while (at < list.length && more()) {
@@ -604,10 +616,8 @@ export class RealScenery {
       }
       if (at < list.length) { W.later.unshift(job); return; }
       if (!mk) {
-        const ballast = new THREE.MeshStandardMaterial({ color: 0x4e463e, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
-        const steelM = new THREE.MeshStandardMaterial({ color: 0x8b9097, metalness: 0.8, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -6 });
         this.railView = { steel: RAIL_STEEL_D[W.qName] ?? 900, ballast: Math.min(this.view, RAIL_BALLAST_D[W.qName] ?? 6000) };
-        this.railChunks = []; W.layout?.clip(ballast, steelM); // (inside a baked layout chunk the layout lays the rails on its ballast, #294)
+        this.railChunks = [];
         const make = (p, i, m, steel, coarse = 0) => { if (!p.n) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p.a.slice(0, p.n), 3)); g.setIndex(new THREE.BufferAttribute(p.n / 3 > 65535 ? i.a.slice(0, i.n) : Uint16Array.from(i.a.subarray(0, i.n)), 1)); // (setIndex's rule: 32-bit once an index reaches 65535; every vertex is used, the last one too)
           g.setAttribute('normal', new THREE.BufferAttribute(vertexNormals(g.attributes.position.array, g.index.array), 3)); g.computeBoundingSphere(); const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; this.group.add(mesh); this.railChunks.push({ m: mesh, x: g.boundingSphere.center.x, z: g.boundingSphere.center.z, r: g.boundingSphere.radius, steel, coarse }); this.railAt = null; }; // (a new chunk: its distance looked at next frame, not only once the camera's moved 20 m: standing still, every chunk drew, #474)
         mk = { make, ballast, steelM }; cs = [...cells.values()];
@@ -615,10 +625,6 @@ export class RealScenery {
       const t2 = performance.now();
       while (cs.length && performance.now() - t2 < 6) { const c = cs.shift(); mk.make(c.pos, c.idx, mk.ballast, false, -1); mk.make(c.cPos, c.cIdx, mk.ballast, false, 1); mk.make(c.steel, c.sIdx, mk.steelM, true); }
       if (cs.length) { W.later.unshift(job); return; }
-      const ballast = mk.ballast, steelM = mk.steelM;
-      // empty stand-ins, always there, so both shaders compile behind the loading screen even when no rails are in view
-      // yet (a compile mid-flight is a hitch on the tablet)
-      if (this.railChunks.length) for (const m of [ballast, steelM]) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3)); g.setIndex([0, 1, 2]); const w = new THREE.Mesh(g, m); w.frustumCulled = false; w.receiveShadow = true; this.group.add(standIn(w)); }
     };
     job();
   }

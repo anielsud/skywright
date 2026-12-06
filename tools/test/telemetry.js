@@ -30,6 +30,8 @@ export async function runCase(c) {
       ['the step', longClass(200, 2, L({ js: 190, sb: { 'f.step': 140, 'f.world': 10 } }), 0), 'js.step'],
       ['js, no phase stands out', longClass(200, 2, L({ js: 190, sb: { 'f.step': 20, 'f.world': 10, 'f.prep': 20, 'f.traffic': 20 } }), 0), 'js'],
       ['before our frame', longClass(200, 150, L({}), 0), 'pre'],
+      ['a worker reply handled before it', longClass(233, 176, L({ js: 136, top: ['city', 34], sb: { 'f.traffic': 27 } }), 0, 171), 'rep'],
+      ['the biggest wins, not the first', longClass(300, 2, L({ js: 280, rd: 100, top: ['layout', 120], sb: { 'f.world': 140 } }), 0), 'js.world'],
     ];
     for (const [n, got, want] of cl) check(n, got === want, `got ${got}, want ${want}`);
   }

@@ -47,11 +47,12 @@
 // Whole flight (flightBegin when the loading screen lifts / flightTake for flight_end, #469): the flight's 8 slowest
 //    intervals over 100 ms, windows or not (the take-off and the first turn come between flight_perf's two windows):
 //    flight_hitch_n (how many in all), flight_hitches [{ t: s since take-off (negative: before it; null: never left the
-//    ground), ms, js, turn: degrees turned since take-off (+ left), alt (m above the ground), sh (shader first uses in
+//    ground), ms, js, turn: degrees turned since take-off (+ left), alt (m above the ground), at [x, z], sh (shader first uses in
 //    it) and sh_ms, prog: their families '|'-joined (shaderTiming.js), fb (streamers), up_kb, rep_ms, gc, cls (longClass below), rd, pre,
 //    sub: the frame's finer stages over 2 ms ('lay.arrive', 'lay.merge', 'f.world', ...: frameBudget.js sub) }], by time. And every interval over LONG
 //    (50 ms: 5+ vsyncs at 90 Hz) classed (longClass): flight_long_n, flight_long 'class:n/ms|...' (by ms, the biggest first),
-//    flight_hitch_cls 'class:n|...' (those over 100 ms).
+//    flight_hitch_cls 'class:n|...' (those over 100 ms), flight_long_gc (how many of the long ones saw GC_MANY GC markers
+//    collected: a big collection's pause in them); a kept hitch's rep_k: the longest worker reply in it 'kind:ms'.
 // Load (loadBegin / loadEnd round a start's load_ms, startStats.js): its requests by group, the main thread's long frames.
 import { poolBusy, poolBusyBy, poolInflight, POOL, JOBS, REPLIES } from './pool.js';
 import { LIVE as SHADERS } from './shaderTiming.js';
@@ -106,7 +107,7 @@ export class Diag {
         }
       }
     }
-    const FL = this.fl; if (FL && this.prevNow != null && this.last) { const dt = now - this.prevNow; if (dt > LONG && dt < 1000) this.flHitch(FL, dt, Math.max(0, t - now)); } if (FL) FL.snap = { sn: SHADERS.n, sm: SHADERS.ms, ub: this.up.b, rep: REPLIES.ms, gc: this.gcs };
+    const FL = this.fl; if (FL && this.prevNow != null && this.last) { const dt = now - this.prevNow; if (dt > LONG && dt < 1000) this.flHitch(FL, dt, Math.max(0, t - now)); } if (FL) FL.snap = { sn: SHADERS.n, sm: SHADERS.ms, ub: this.up.b, rep: REPLIES.ms, gc: this.gcs }; REPLIES.bigMs = 0;
     if (this.reg) this.reg.register({}, 0);
     if (W) { W.snap = { gc: this.gcs, ub: this.up.b, um: this.up.ms, un: this.up.n, sn: SHADERS.n, sm: SHADERS.ms, rn: REPLIES.n, rep: REPLIES.ms };
       // (the GPU latency probe: a fence put in after the drawing (afterRender), seen done as a later frame begins)
@@ -117,24 +118,24 @@ export class Diag {
     this.prevNow = now; this.prevCb = t;
   }
   // the flight's hitches (see the top): ctx() -> { t: s since take-off or null, turn, alt } where the flight is now
-  flightBegin(ctx) { this.fl = { ctx, n: 0, top: [], snap: null, long: new Map(), hcls: new Map(), longN: 0 }; }
+  flightBegin(ctx) { this.fl = { ctx, n: 0, top: [], snap: null, long: new Map(), hcls: new Map(), longN: 0, gcN: 0 }; }
   // an interval over LONG ms in flight: its class counted (all of them, flight_long / flight_hitch_cls), and over 100 ms
   // among the 8 slowest kept
   flHitch(FL, dt, pre) {
     try {
       const c = FL.ctx() || {}; if (c.paused) return; /* (paused: a menu, or Settings > Measure graphics speed rendering its variants between frames, #469: not the flight's) */ const S = FL.snap; if (!S) return; const L = this.last, sn = SHADERS.n - S.sn, shMs = SHADERS.ms - S.sm;
-      const k = longClass(dt, pre, L, shMs), e = FL.long.get(k) || [0, 0]; e[0]++; e[1] += dt; FL.long.set(k, e); FL.longN++;
+      const repMs = REPLIES.ms - S.rep, gcN = this.gcs - S.gc, k = longClass(dt, pre, L, shMs, repMs), e = FL.long.get(k) || [0, 0]; e[0]++; e[1] += dt; FL.long.set(k, e); FL.longN++; if (gcN >= GC_MANY) FL.gcN++;
       if (dt <= 100) return;
       FL.n++; FL.hcls.set(k, (FL.hcls.get(k) || 0) + 1);
-      const H = { t: c.t == null ? null : r1(c.t), ms: Math.round(dt), js: Math.round(L.js), rd: Math.round(L.rd), pre: Math.round(pre), cls: k, turn: c.turn == null ? null : Math.round(c.turn), alt: c.alt == null ? null : Math.round(c.alt), sh: sn, sh_ms: Math.round(shMs),
-        prog: sn ? SHADERS.fam.slice(-Math.min(sn, 3)).join('|') : undefined, fb: L.fb || undefined, sub: L.sub || undefined, up_kb: Math.round((this.up.b - S.ub) / 1024), rep_ms: Math.round(REPLIES.ms - S.rep), gc: this.gcs - S.gc };
+      const H = { t: c.t == null ? null : r1(c.t), ms: Math.round(dt), js: Math.round(L.js), rd: Math.round(L.rd), pre: Math.round(pre), cls: k, turn: c.turn == null ? null : Math.round(c.turn), alt: c.alt == null ? null : Math.round(c.alt), at: c.x == null ? undefined : [Math.round(c.x), Math.round(c.z)], sh: sn, sh_ms: Math.round(shMs),
+        prog: sn ? SHADERS.fam.slice(-Math.min(sn, 3)).join('|') : undefined, fb: L.fb || undefined, sub: L.sub || undefined, up_kb: Math.round((this.up.b - S.ub) / 1024), rep_ms: Math.round(repMs), rep_k: REPLIES.bigMs > 5 ? REPLIES.bigK + ':' + Math.round(REPLIES.bigMs) : undefined, gc: gcN };
       const T = FL.top; if (T.length < 8) T.push(H); else { let m = 0; for (let i = 1; i < 8; i++) if (T[i].ms < T[m].ms) m = i; if (T[m].ms < H.ms) T[m] = H; }
     } catch (e) { this.err ??= String(e?.message || e).slice(0, 120); }
   }
   flightTake() {
     const FL = this.fl; this.fl = null; if (!FL) return {};
     const long = [...FL.long].sort((a, b) => b[1][1] - a[1][1]).map(([k, [n, ms]]) => `${k}:${n}/${Math.round(ms)}`).join('|') || null, hcls = [...FL.hcls].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k}:${n}`).join('|') || null;
-    return { flight_hitch_n: FL.n, flight_hitches: FL.top.length ? FL.top.sort((a, b) => (a.t ?? -1e9) - (b.t ?? -1e9)) : null, flight_long_n: FL.longN, flight_long: long, flight_hitch_cls: hcls };
+    return { flight_hitch_n: FL.n, flight_hitches: FL.top.length ? FL.top.sort((a, b) => (a.t ?? -1e9) - (b.t ?? -1e9)) : null, flight_long_n: FL.longN, flight_long: long, flight_hitch_cls: hcls, flight_long_gc: FL.gcN };
   }
   // straight after the frame's drawing (main.js: after post.render)
   afterRender() { const gl = this.gl; if (!this.win || this.fence || !gl?.fenceSync || this.fc % 16) return; try { const f = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); if (f) this.fence = { s: f, t: performance.now(), fc: this.fc }; } catch { /* none */ } }
@@ -222,23 +223,23 @@ export class Diag {
   }
 }
 
-// A long interval's class (flight_long, flight_hitch_cls, a hitch's cls; #469 tail): what held the frame, the first that
-// took 30% of it: 'shader' (first uses compiling), a streamer's tag (frameBudget.js:
-// 'layout', 'city', 'roads', 'flora', 'tiles', 'later', 'far'), 'render' (inside the drawing: three's submission, uploads,
-// a GL call waiting), 'js.<phase>' (our frame's other JavaScript by phase, main.js sub, each less the streamers in it:
-// 'js.world' World.update, 'js.traffic' traffic.update, 'js.step' the rest of the flight's step, 'js.prep' between the step
-// and the drawing; 'js' none stands out), 'pre' (the main thread busy before our frame began: worker replies, timers, promises), else 'wait' (the main
-// thread idle: the browser not starting the frame, the compositor or the GPU behind)
-export const LONG = 50;
-export function longClass(dt, pre, L, shMs) {
-  const q = dt * 0.3;
-  if (shMs >= q) return 'shader';
-  if (L.top && L.top[1] >= q) return L.top[0];
-  if (L.rd >= q) return 'render';
-  if (L.js >= q) {
-    const s = L.sb || {}, ph = { 'js.world': s['f.world'] || 0, 'js.step': s['f.step'] || 0, 'js.traffic': s['f.traffic'] || 0, 'js.prep': s['f.prep'] || 0 };
-    let k = 'js', m = q * 0.5; for (const p in ph) if (ph[p] > m) { m = ph[p]; k = p; } return k;
-  }
+// A long interval's class (flight_long, flight_hitch_cls, a hitch's cls; #469 tail): what held the frame, the biggest of
+// these if it took 30% of it: 'shader' (first uses compiling, inside the drawing), a streamer's tag (frameBudget.js:
+// 'layout', 'city', 'roads', 'flora', 'tiles', 'later', 'far'), 'render' (the rest of the drawing: three's submission,
+// uploads, a GL call waiting), 'js.<phase>' (our frame's other JavaScript by phase, main.js sub, each less the streamers
+// in it: 'js.world' World.update, 'js.traffic' traffic.update, 'js.step' the rest of the flight's step, 'js.prep' between
+// the step and the drawing), 'rep' (worker replies handled between frames: pool.js; rep_k names the longest's job kind).
+// None that big: 'js' (our frame's JavaScript, none of it standing out), 'pre' (the main thread busy before our frame
+// began: timers, promises), else 'wait' (the main thread idle: the browser not starting the frame, the compositor or the
+// GPU behind). A GC's pause lands in whichever was running: flight_long_gc counts the long frames with many GC markers.
+export const LONG = 50, GC_MANY = 8; // (GC markers collected in one interval: a big collection, not a young one)
+export function longClass(dt, pre, L, shMs, repMs = 0) {
+  const q = dt * 0.3, s = L.sb || {}, rd = L.rd || 0;
+  const c = [['shader', shMs], ['render', rd - Math.min(rd, shMs)], ['rep', repMs], ['js.world', s['f.world'] || 0], ['js.step', s['f.step'] || 0], ['js.traffic', s['f.traffic'] || 0], ['js.prep', s['f.prep'] || 0]];
+  if (L.top) c.push(L.top);
+  let k = null, m = q; for (const [n, v] of c) if (v >= m) { m = v; k = n; }
+  if (k) return k;
+  if (L.js >= q) return 'js';
   if (pre >= q) return 'pre';
   return 'wait';
 }

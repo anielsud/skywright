@@ -411,18 +411,23 @@ export class Layout {
   // a chunk's retaining walls (walls.js, worked out with its fine mesh: segments of SEG_N): drawn (a box along each, its
   // faces o0 and o1 out along n from the step, from its foot to its top) and felt by the cars (wallBoxes: as a building's)
   wallsFor(c, S) {
-    const P = [], N = [], U = [], I = [], cells = new Map(), e = { layoutWall: true }; let along = 0;
-    const quad = (a, b, cc, d, n, ua, ub) => { const b0 = P.length / 3; for (const [v, uv] of [[a, [ua, a[1] / 3]], [b, [ub, b[1] / 3]], [cc, [ub, cc[1] / 3]], [d, [ua, d[1] / 3]]]) { P.push(v[0], v[1], v[2]); N.push(n[0], n[1], n[2]); U.push(uv[0], uv[1]); } I.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3); }; /* (its 4 corners, indexed: #480) */
+    /* (#469 tail: written straight into typed arrays, no arrays per corner or face: a wall-heavy chunk's walls took 100-170 ms
+       of one frame at 4x on the Mac, the tablet's 155-190 ms 'layout' frames; the same vertices, in the same order) */
+    const nSeg = Math.floor(S.length / SEG_N), P = new Float32Array(nSeg * 60), N = new Float32Array(nSeg * 60), U = new Float32Array(nSeg * 40), I = new Uint32Array(nSeg * 30), cells = new Map(), e = { layoutWall: true }; let along = 0, nv = 0, ni = 0;
+    const V = new Float64Array(24); /* (a segment's 8 corners: x, y, z each; iA0 iA1 iB0 iB1 oA0 oA1 oB0 oB1) */
+    const put = (k, u, nx, ny, nz) => { const q = nv * 3, w = nv * 2, y = V[k * 3 + 1]; P[q] = V[k * 3]; P[q + 1] = y; P[q + 2] = V[k * 3 + 2]; N[q] = nx; N[q + 1] = ny; N[q + 2] = nz; U[w] = u; U[w + 1] = y / 3; nv++; };
+    /* (a face: corners a b cc d, its normal; flipped (d cc b a, ua and ub swapped) when it faces the other way: each face's front outward; its 4 corners, indexed: #480) */
+    const quad = (fl, a, b, cc, d, nx, ny, nz, ua, ub) => { const b0 = nv; if (fl) { put(d, ub, nx, ny, nz); put(cc, ua, nx, ny, nz); put(b, ua, nx, ny, nz); put(a, ub, nx, ny, nz); } else { put(a, ua, nx, ny, nz); put(b, ub, nx, ny, nz); put(cc, ub, nx, ny, nz); put(d, ua, nx, ny, nz); } I[ni++] = b0; I[ni++] = b0 + 1; I[ni++] = b0 + 2; I[ni++] = b0; I[ni++] = b0 + 2; I[ni++] = b0 + 3; };
     for (let o = 0; o < S.length; o += SEG_N) { const ax = S[o], az = S[o + 1], bx = S[o + 2], bz = S[o + 3], nx = S[o + 4], nz = S[o + 5], tA = S[o + 6], fA = S[o + 7], tB = S[o + 8], fB = S[o + 9], o0 = S[o + 10], o1 = S[o + 11], l = Math.hypot(bx - ax, bz - az); if (l < 1e-3) continue;
-      const p = (x, z, off, y) => [x + nx * off, y, z + nz * off], ua = along / 3, ub = (along + l) / 3; along += l;
-      const iA0 = p(ax, az, o0, fA), iA1 = p(ax, az, o0, tA), iB0 = p(bx, bz, o0, fB), iB1 = p(bx, bz, o0, tB), oA0 = p(ax, az, o1, fA), oA1 = p(ax, az, o1, tA), oB0 = p(bx, bz, o1, fB), oB1 = p(bx, bz, o1, tB);
-      const ux = (bx - ax) / l, uz = (bz - az) / l, side = (nx * -uz + nz * ux) > 0 ? 1 : -1; /* (winding: each face's front outward) */
-      const f = (q, a, b, cc, d, n) => (side * q > 0 ? quad(a, b, cc, d, n, ua, ub) : quad(d, cc, b, a, n, ub, ua));
-      f(1, oA0, oB0, oB1, oA1, [nx, 0, nz]); f(-1, iA0, iB0, iB1, iA1, [-nx, 0, -nz]); f(-1, iA1, iB1, oB1, oA1, [0, 1, 0]); f(1, iA0, oA0, oA1, iA1, [-ux, 0, -uz]); f(1, oB0, iB0, iB1, oB1, [ux, 0, uz]); /* (its faces, top and ends) */
+      const ua = along / 3, ub = (along + l) / 3; along += l;
+      const pt = (k, x, z, off, y) => { V[k * 3] = x + nx * off; V[k * 3 + 1] = y; V[k * 3 + 2] = z + nz * off; };
+      pt(0, ax, az, o0, fA); pt(1, ax, az, o0, tA); pt(2, bx, bz, o0, fB); pt(3, bx, bz, o0, tB); pt(4, ax, az, o1, fA); pt(5, ax, az, o1, tA); pt(6, bx, bz, o1, fB); pt(7, bx, bz, o1, tB);
+      const ux = (bx - ax) / l, uz = (bz - az) / l, side = (nx * -uz + nz * ux) > 0 ? 1 : -1, fwd = side > 0; /* (winding: each face's front outward) */
+      quad(!fwd, 4, 6, 7, 5, nx, 0, nz, ua, ub); quad(fwd, 0, 2, 3, 1, -nx, 0, -nz, ua, ub); quad(fwd, 1, 3, 7, 5, 0, 1, 0, ua, ub); quad(!fwd, 0, 4, 5, 1, -ux, 0, -uz, ua, ub); quad(!fwd, 6, 2, 3, 7, ux, 0, uz, ua, ub); /* (its faces, top and ends) */
       // its box: along it, between its faces, foot to top (cells of 50 m by its middle, reach WALL_REACH)
       const mx = (ax + bx) / 2 + nx * (o0 + o1) / 2, mz = (az + bz) / 2 + nz * (o0 + o1) / 2, b = { x: mx, z: mz, ux, uz, hl: l / 2 + 0.05, hw: (o1 - o0) / 2, y0: Math.min(fA, fB), y1: Math.max(tA, tB), e }, k = Math.floor(mx / 50) + ',' + Math.floor(mz / 50); (cells.get(k) || cells.set(k, []).get(k)).push(b); }
-    c.wallCells = cells; if (!this.mats || !P.length) return;
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeBoundingSphere();
+    c.wallCells = cells; if (!this.mats || !nv) return;
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P.slice(0, nv * 3), 3)); g.setAttribute('normal', new THREE.BufferAttribute(N.slice(0, nv * 3), 3)); g.setAttribute('uv', new THREE.BufferAttribute(U.slice(0, nv * 2), 2)); g.setIndex(new THREE.BufferAttribute(nv > 65535 ? I.slice(0, ni) : Uint16Array.from(I.subarray(0, ni)), 1)); g.computeBoundingSphere();
     const me = new THREE.Mesh(g, this.mats.wall); me.name = 'layout walls ' + c.k; me.castShadow = me.receiveShadow = true; c.walls = me; this.group.add(me);
   }
   // the retaining walls' boxes within r of (x, z), added to out (World.wallBoxes: what a car or bike meets as a building's wall)
@@ -672,10 +677,16 @@ export class Layout {
   // { px, pz (the nearest point of its centre line), nx, nz (from there towards (x, z)), d, hw, pave } or null
   edgeAt(x, z, reach = 30) {
     const c = this.place && this.at(x, z); if (!c) return null;
-    let best = null, bd = reach;
-    for (const r of c.L.net.runs) { if (r.minor) continue; const P = r.pts;
-      for (let i = 0; i + 3 < P.length; i += 2) { const ax = P[i], az = P[i + 1], ex = P[i + 2] - ax, ez = P[i + 3] - az, l = ex * ex + ez * ez, t = l ? Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l)) : 0, px = ax + ex * t, pz = az + ez * t, d = Math.hypot(x - px, z - pz);
-        if (d < bd) { bd = d; const ll = Math.sqrt(l) || 1; let nx = -ez / ll, nz = ex / ll; if ((x - px) * nx + (z - pz) * nz < 0) { nx = -nx; nz = -nz; } best = { px, pz, nx, nz, d, hw: r.hw, pave: r.pave }; } } }
+    /* (#469 tail: the segments looked at only in the grid cells round (x, z), not every street of the chunk: a road's lamps
+       placed on the layout asked this per lamp, ~2.6 s of main thread on a 4x Mac flight round New York; the nearest the
+       same as the scan of them all in order gave: the lowest distance, the first in order on a tie) */
+    const G = c.L.edgeGrid || (c.L.edgeGrid = edgeGrid(c.L.net.runs)), runs = c.L.net.runs;
+    let best = null, bd = reach, bo = Infinity;
+    const i0 = Math.floor((x - reach) / EDGE_CELL), i1 = Math.floor((x + reach) / EDGE_CELL), j0 = Math.floor((z - reach) / EDGE_CELL), j1 = Math.floor((z + reach) / EDGE_CELL);
+    for (let ci = i0; ci <= i1; ci++) for (let cj = j0; cj <= j1; cj++) { const L = G.get(ci * 65536 + cj); if (!L) continue;
+      for (let q = 0; q < L.length; q += 3) { const o = L[q + 2];
+        const r = runs[L[q]], P = r.pts, k = L[q + 1], ax = P[k], az = P[k + 1], ex = P[k + 2] - ax, ez = P[k + 3] - az, l = ex * ex + ez * ez, t = l ? Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l)) : 0, px = ax + ex * t, pz = az + ez * t, d = Math.hypot(x - px, z - pz);
+        if (d < bd || (d === bd && best && o < bo)) { bd = d; bo = o; const ll = Math.sqrt(l) || 1; let nx = -ez / ll, nz = ex / ll; if ((x - px) * nx + (z - pz) * nz < 0) { nx = -nx; nz = -nz; } best = { px, pz, nx, nz, d, hw: r.hw, pave: r.pave }; } } }
     return best;
   }
   // World.groundAt's answer inside an active chunk (null outside): height, normal, surface type
@@ -768,4 +779,16 @@ function roadMat(texName, color, marks = false, yellow = 0) {
   };
   m.customProgramCacheKey = () => 'layoutRoad|' + marks; // (the texture and the yellow are uniforms: asphalt without marks, gravel, pavers and the pavements one program, not three)
   return m;
+}
+
+// edgeAt's grid (#469 tail): a chunk's street segments (not the ways off the network) by EDGE_CELL-metre cell, each in
+// every cell its box touches: [run, its first point's index into pts, its order among them all] flat per cell, by a
+// numeric key (i * 65536 + j)
+const EDGE_CELL = 32;
+function edgeGrid(runs) {
+  const G = new Map(); let o = 0;
+  runs.forEach((r, ri) => { if (r.minor) return; const P = r.pts;
+    for (let i = 0; i + 3 < P.length; i += 2, o++) { const i0 = Math.floor(Math.min(P[i], P[i + 2]) / EDGE_CELL), i1 = Math.floor(Math.max(P[i], P[i + 2]) / EDGE_CELL), j0 = Math.floor(Math.min(P[i + 1], P[i + 3]) / EDGE_CELL), j1 = Math.floor(Math.max(P[i + 1], P[i + 3]) / EDGE_CELL);
+      for (let a = i0; a <= i1; a++) for (let b = j0; b <= j1; b++) { const k = a * 65536 + b; let L = G.get(k); if (!L) G.set(k, (L = [])); L.push(ri, i, o); } } });
+  return G;
 }
