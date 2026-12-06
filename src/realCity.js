@@ -105,7 +105,8 @@ export class MeshW extends MeshWriter {
 // The unit shapes (per tier: a tank's sides, both faces of its stand, its platform)
 const FURN_GEO = new Map();
 function furnGeo(kind, F) {
-  const key = kind + (kind === 'tank' ? `${F.seg}${F.both}${F.platform}` : ''); let g = FURN_GEO.get(key); if (g) return g;
+  const key = kind + (kind !== 'box' ? `${F.seg}${F.both}${F.platform}` : ''); let g = FURN_GEO.get(key); if (g) return g;
+  const far = kind === 'tankFar'; // (its far level: the tank and its roof, no stand or platform: FURN_FAR)
   const P = [], N = [], UV = [], V = [], E = [], I = [];
   const vert = (x, y, z, nx, ny, nz, u, v, cell, col, mode, world = 0, a = 0, b = 0) => { P.push(x, y, z); N.push(nx, ny, nz); UV.push(u, v); V.push(cell, col, mode, world); E.push(a, b); return P.length / 3 - 1; };
   const quad = (o) => I.push(o, o + 1, o + 2, o, o + 2, o + 3);
@@ -122,11 +123,11 @@ function furnGeo(kind, F) {
     const o = P.length / 3; for (const [u, n] of Q) vert(u, 1, n, 0, 1, 0, u + 0.5, 0.5 - n, 254, 1, 3); quad(o);
   } else { // CityScenery.tank, its diameter 1
     const Q = ring(0.4); // the stand: legs high (both faces at High)
-    for (let k = 0; k < 4; k++) { const a = Q[k], b = Q[(k + 1) % 4]; side(a, b, C.FRAME, 2, 0, 0, 0, 0, 0, 0, 1); if (F.both) side(b, a, C.FRAME, 2, 0, 0, 0, 0, 0, 0, 1); }
-    if (F.platform) { const Pq = ring(0.51); for (let k = 0; k < 4; k++) side(Pq[k], Pq[(k + 1) % 4], C.METAL, 2, 4, 0, 0, 1, 0, 0.4, 1); } // (its beams, 0.4 m deep)
+    if (!far) for (let k = 0; k < 4; k++) { const a = Q[k], b = Q[(k + 1) % 4]; side(a, b, C.FRAME, 2, 0, 0, 0, 0, 0, 0, 1); if (F.both) side(b, a, C.FRAME, 2, 0, 0, 0, 0, 0, 0, 1); }
+    if (F.platform && !far) { const Pq = ring(0.51); for (let k = 0; k < 4; k++) side(Pq[k], Pq[(k + 1) % 4], C.METAL, 2, 4, 0, 0, 1, 0, 0.4, 1); } // (its beams, 0.4 m deep)
     // MeshW.lathe's rows [radius, c, v, normal out, normal up, a]: smooth round seg sides, aligned to the world's axes
     const lathe = (rows, cell, col, mode, uMax) => {
-      const seg = F.seg, m = seg + 1, o = P.length / 3;
+      const seg = far ? Math.min(F.seg, 4) : F.seg, m = seg + 1, o = P.length / 3; // (far: 4 sides at most, smooth normals: round enough a few pixels wide)
       for (const [r, y, v, no, nu, a] of rows) for (let k = 0; k <= seg; k++) { const t = (k / seg) * Math.PI * 2, s = Math.sin(t), c = Math.cos(t); vert(s * r, y, c * r, s * no, nu, c * no, (k / seg) * uMax, v, cell, col, mode, 1, a, 1); }
       for (let j = 0; j < rows.length - 1; j++) for (let k = 0; k < seg; k++) { const a = o + j * m + k, b = a + m; I.push(a, a + 1, b + 1, a, b + 1, b); }
     };
@@ -139,6 +140,17 @@ function furnGeo(kind, F) {
   g.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2)); g.setAttribute('fv', new THREE.BufferAttribute(new Uint8Array(V), 4)); g.setAttribute('fe', new THREE.Float32BufferAttribute(E, 2));
   g.setIndex(I); FURN_GEO.set(key, g);
   return g;
+}
+// A tank's far level (#474): past FURN_FAR metres from its mesh's box (all of a group's or a low tile's tanks of a kind
+// together), the tanks without their stands and platforms, 4 sides at most: 20 vertices and 16 triangles an instance,
+// not 44 and 32 at Low. A 3 m tank there is a few pixels wide on the tablet at Full and its legs a fraction of one; the roof furniture was 13-80 triangles a covered
+// pixel at the cruise views (the vertex shader runs per vertex per tile bin on the tablet)
+const FURN_FAR = 400;
+function furnLod(f, cam) {
+  const L = f.userData.lods; if (!L) return;
+  const b = f.boundingBox, x = cam.x - f.position.x, z = cam.z - f.position.z; // (its box: about its own position, no rotation or scale)
+  const dx = Math.max(b.min.x - x, 0, x - b.max.x), dy = Math.max(b.min.y - cam.y, 0, cam.y - b.max.y), dz = Math.max(b.min.z - z, 0, z - b.max.z);
+  f.geometry = L[dx * dx + dy * dy + dz * dz > FURN_FAR * FURN_FAR ? 1 : 0];
 }
 const freeOnUpload = function () { this.array = new this.array.constructor(0); };
 const keepOnUpload = function () { this.sent = true; }; // (a tall group's vertices, kept till its far copies are made: skyline.js)
@@ -155,6 +167,8 @@ export class FurnK extends FurnWriter {
     g.setAttribute('fi', inst(this.fi.slice(0, n * 4), 4)); g.setAttribute('fcA', inst(this.ca.slice(0, n * 3), 3, true)); g.setAttribute('fcB', inst(this.cb.slice(0, n * 3), 3, true));
     g.setAttribute('fl', inst(this.fl.slice(0, n), 1)); g.setAttribute('dmg', inst(dmgAttr(n, this.dmgW).array, 1)); // (destruction.js)
     if (this.kind !== 'box' || this.dmgW?.some((r) => r[2])) g.attributes.dmg.cut = true; // (a tank's stand is cut out: buildings.js useSolid)
+    // (a tank's far level, FURN_FAR: its own unit shape, the same instances' attributes, uploaded once for both)
+    if (this.kind === 'tank') { const Uf = furnGeo('tankFar', F), gf = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(g.attributes)) gf.setAttribute(k, Uf.attributes[k] ? (own ? Uf.attributes[k].clone() : Uf.attributes[k]) : a); gf.setIndex(own ? Uf.index.clone() : Uf.index); this.geoFar = gf; }
     const m = new THREE.InstancedMesh(g, mat, n); m.instanceMatrix.array.set(this.mx.subarray(0, n * 16)); m.instanceMatrix.onUpload(freeOnUpload);
     m.customDepthMaterial = furnDepthMaterial(); m.position.set(cx, 0, cz); m.matrixAutoUpdate = false; m.updateMatrix();
     // its box and sphere (three's culling), its boxes in 4 x 4 columns (occlusion.js worldBounds)
@@ -169,6 +183,7 @@ export class FurnK extends FurnWriter {
     }
     const L = []; for (let q = 0; q < B * B; q++) if (cols[q * 6] <= cols[q * 6 + 3]) L.push(...cols.subarray(q * 6, q * 6 + 6));
     m.userData.occL = L;
+    if (this.geoFar) { m.userData.lods = [g, this.geoFar]; this.geoFar = null; }
     this.geo = g; this.dmgW = null; this.mx = this.fi = this.ca = this.cb = this.fl = this.ex = null; // (the JS copies: uploaded and dropped)
     return m;
   }
@@ -1011,7 +1026,7 @@ export class CityScenery extends CityBuilder {
     if (t.arr) this.lowArrNow(t); // (one still arriving: finished first, then dropped as a built one)
     this.lowCancel(t);
     for (const m of t.meshes || []) { this.group.remove(m); m.geometry.dispose(); }
-    for (const f of t.furn || []) { this.group.remove(f); f.geometry.dispose(); f.dispose(); }
+    for (const f of t.furn || []) { this.group.remove(f); for (const x of f.userData.lods || [f.geometry]) x.dispose(); f.dispose(); }
     t.furn = null;
     t.low = null; t.meshes = null; t.st = null; t.tris = 0; t.occL = null; this.farVer++;
     const key = t.i + ',' + t.j;
@@ -1061,11 +1076,12 @@ export class CityScenery extends CityBuilder {
         if (far) { if (!one) { f.castShadow = sh; this.farRange(f, cam, sh); } continue; }
         c.m.geometry.setDrawRange(0, d > this.furnD ? c.main : c.all); c.m.castShadow = sh;
       }
-      for (const f of g.furn) { f.visible = near && d <= this.furnD; f.castShadow = sh; } // (its roof furniture's instances, FurnK)
+      for (const f of g.furn) { f.visible = near && d <= this.furnD; f.castShadow = sh; if (f.visible) furnLod(f, cam); } // (its roof furniture's instances, FurnK)
       const ff = near ? 1 : d > this.levelD[0] ? 4 : d > this.levelD[1] ? 3 : 2; if (this.tallFrom.get(g.k) !== ff) { this.tallFrom.set(g.k, ff); this.farVer++; } // (the far city's boxes draw the classes below: farCity.js)
       const lv = g.lvF || g.lv; let n = 0; if (!near) for (let k = 0; k < nl; k++) if (d > this.levelD[nl - 1 - k]) n = lv[nl - 1 - k]; // (lvF: its far copies, once made)
       g.m.geometry.setDrawRange(0, n); g.m.visible = n > 0; g.m.castShadow = sh; g.skyN = n;
     }
+    if (moved) for (const t of this.tiles.values()) if (t.furn) for (const f of t.furn) furnLod(f, cam); // (a low tile's roof furniture: its far level too)
     if (moved && this.skyOn) this.skyUpdate(); // (the far groups in their blocks' meshes: their own hidden)
     if (this.skyOn) this.skyUpload(SKY_SLICE); // (the skyline blocks' uploads, a slice a frame)
     if (this.skyCQ?.length) this.skyStep(STEP.on ? Infinity : SKY_MS); // (the far groups' copies)
