@@ -6,7 +6,7 @@
 // watch(renderer) once at boot; reset() as a start begins; take() its numbers for the event.
 const by = new Map(); let sum = 0, max = 0, maxFam = '';
 // every first-use wait since boot, never reset: { n, ms } (diag.js: the compiles inside a slow frame, flight_perf hitches)
-export const LIVE = { n: 0, ms: 0 };
+export const LIVE = { n: 0, ms: 0, fam: [] }; // (fam: the last 8 first uses' families, newest last: diag.js's flight hitches name them)
 const family = (p) => {
   const k = p.cacheKey || '', id = k.slice(0, k.indexOf(',')) || p.name || '?', f = k.indexOf('function (shader)');
   if (f >= 0) return (id + '*' + k.slice(k.lastIndexOf('}') + 1)).slice(0, 28); // (the default hook, shaders.js: its source has commas; a suffix after it, '|live', kept)
@@ -19,7 +19,7 @@ function wrap(p) {
     p[f] = function () {
       if (!first) return g.call(this);
       first = false; const t0 = performance.now(), r = g.call(this), ms = performance.now() - t0, k = family(p), e = by.get(k) || { n: 0, ms: 0 };
-      e.n++; e.ms += ms; by.set(k, e); sum += ms; LIVE.n++; LIVE.ms += ms; if (ms > max) { max = ms; maxFam = k; }
+      e.n++; e.ms += ms; by.set(k, e); sum += ms; LIVE.n++; LIVE.ms += ms; LIVE.fam.push(k); if (LIVE.fam.length > 8) LIVE.fam.shift(); if (ms > max) { max = ms; maxFam = k; }
       return r;
     };
   }

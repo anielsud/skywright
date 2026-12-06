@@ -65,7 +65,7 @@ export class Marina {
     this.group = new THREE.Group(); this.group.name = 'marina'; world.group.add(this.group);
     if (this.river) this.buildRiver(); else this.buildHarbour();
     this.cm.build();
-    { const L = (world.later ??= []), step = () => { if (prewarmMarina()) L.unshift(step); else sliced(this.buildBoatsGen(), L)(); }; L.push(step); } // (the moored boats after the start, a boat a frame (prewarmMarina's steps), then placed: World.later, #371)
+    { const L = (world.early ??= []), step = () => { if (prewarmMarina()) L.unshift(step); else sliced(this.buildBoatsGen(), L)(); }; L.push(step); } // (the moored boats, a boat a frame (prewarmMarina's steps), then placed, behind the loading screen: World.early (main.js runEarly), #469; was World.later, #371)
     const m = new THREE.Mesh(this.A.toGeometry(), world.windowMats[0]); m.castShadow = m.receiveShadow = true; this.group.add(m); this.A = null;
     if (this.lamps.length) {
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.lamps, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(this.lampCol, 3));

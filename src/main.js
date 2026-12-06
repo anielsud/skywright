@@ -41,7 +41,7 @@ import { Blackbox } from './blackbox.js';
 import { designSummary, trackHangar } from './buildStats.js';
 import { loadReal } from './realworld.js';
 import { roadHint } from './landStart.js';
-import { retireStandIns, clearStandIns } from './standIns.js';
+import { retireStandIns, clearStandIns, liveStandIns } from './standIns.js';
 import { trafficModels } from './trafficModels.js';
 import { newStart, mark, phases, gpuFamily, frameStats, PERF_WINDOW_MS } from './startStats.js';
 import { aircraftLights, updateAircraftLights } from './navLights.js';
@@ -797,7 +797,7 @@ function startFlight(cfgOverride) {
 const loadBar = new LoadBar($('#loading .load-bar i'), $('#loading p'), $('#loading'));
 const BUILDING = { nyc: 'Building the city…', lauterbrunnen: 'Raising the mountains…', canyon: 'Carving the canyon…', islands: 'Growing the islands…' };
 // what the loading screen's last wait is for (World.waitingOn's reasons, the cars, the ground under the start)
-const SETTLING = { layout: 'Laying out the streets…', under: 'Laying out the streets…', roads: 'Paving the roads…', trees: 'Planting the trees…', rocks: 'Placing the rocks…', textures: 'Rolling out the ground…', cars: 'Parking the cars…', world: 'Finishing the world…' };
+const SETTLING = { early: 'Parking the planes…', layout: 'Laying out the streets…', under: 'Laying out the streets…', roads: 'Paving the roads…', trees: 'Planting the trees…', rocks: 'Placing the rocks…', textures: 'Rolling out the ground…', cars: 'Parking the cars…', world: 'Finishing the world…' };
 const worldKey = (cfg) => World.key({ location: cfg.location, quality: qualityTier(), time: cfg.time, weather: cfg.weather, moon: cfg.moon });
 const PARKED = [2, 0, 4, 7]; // the airport's parked planes (presets)
 // Hangar idle time after boot: the first flight's share of the world's session caches (moored boats, parked planes,
@@ -846,7 +846,7 @@ function buildFlight(cfg, layoutAt = null) {
     scene = new THREE.Scene(); scene.matrixAutoUpdate = false; // (never moved: its own matrix made each frame marked the whole scene's world matrices to be made again, frozen or not, ~5k objects a frame at New York, #469)
     world = new World(renderer, scene, { location: cfg.location, quality: qualityTier(), time: cfg.time, weather: cfg.weather, layoutAt, heli: !!(hangar.stats || analyze(hangar.design)).heli }); // (heli: it may start on a rooftop helipad: those buildings built at load, realCity.js buildTall)
     const moonSet = MOONS.find(([k]) => k === cfg.moon)?.[2]; if (moonSet != null) world.setMoonAge(moonSet); // 'real' keeps today's phase
-    { const L = (world.later ??= []); L.push(...PARKED.map((i) => sliced(parkedStaticGen(presets[i]), L)), () => world.addParked(PARKED.map((i) => parkedStatic(presets[i])))); } // (kept per design for the session: traffic.js; after the start, a plane a frame: World.later, #371)
+    { const L = (world.early ??= []); L.push(...PARKED.map((i) => sliced(parkedStaticGen(presets[i]), L)), () => world.addParked(PARKED.map((i) => parkedStatic(presets[i])))); } // (kept per design for the session: traffic.js; a plane a frame behind the loading screen: World.early, #469)
     kids = new Set(scene.children);
   }
   const rec = startRec; startRec = null; mark(rec, 'world');
@@ -1038,6 +1038,7 @@ function flightReady(f, frames, loaded) {
     { const ms = { load: lastStart.load_ms, world: lastStart.world_ms, setup: lastStart.setup_ms, compile: lastStart.compile_ms, frame: lastStart.first_frame_ms, effects: lastStart.effects_ms, settle: lastStart.settle_ms };
       if (Object.values(ms).every(Number.isFinite)) { const all = LS.get('startMs', {}); all[`${lastStart.location}|${r.world}`] = ms; LS.set('startMs', all); } } // (the next start's loading bar, loadBar.js)
     f.perfRec = newPerfRec(lastStart, 'start');
+    diag.flightBegin(() => ({ t: f.tOff == null ? null : f.t - f.tOff, turn: f.turn, alt: f.ac.x.y - f.world.heightAt(f.ac.x.x, f.ac.x.z) })); // (the whole flight's hitches, for flight_end: diag.js)
   } catch (err) { console.warn('flight_ready', err); } // (analytics never breaks a flight)
 }
 // a flight_perf window: frame times, and per frame the CPU (JS) time, the part of it spent drawing, draw calls and
@@ -1098,6 +1099,7 @@ function trackFlightEnd(f, exit) {
     diag: { ...f.ac.diag, maxPen: +f.ac.diag.maxPen.toFixed(2), slow_frames: f.slowFrames || 0, worst_frame_ms: Math.round(f.worstMs || 0) },
     deep_pen_at: f.penAt || null, // (frames with a deep push-out, by stunt feature: where the "glitch" jolts happen)
     loops_tried: f.loops?.tried || 0, loops_made: f.loops?.made || 0, parts_lost_events: f.partEvents || 0,
+    ...diag.flightTake(), // (flight_hitch_n, flight_hitches: the flight's worst frames, with when (since take-off), the turn so far and why, #469)
   });
 }
 // A part came off (aircraft.js detach -> 'debris'): why (the hit, scrape, hard landing, over-G, wall... that broke it), where
@@ -1400,6 +1402,8 @@ function stepFlight(dtReal) {
   if (dtReal > 1 / 20) f.slowFrames = (f.slowFrames || 0) + 1; // (under 20 fps the game itself runs slow: physics gets at most 1/20 s a frame)
   f.worstMs = Math.max(f.worstMs || 0, dtReal * 1000); f.dtReal = dtReal;
   bbox.step({ t: f.t, x: ac.x.x, y: ac.x.y, z: ac.x.z, speed: ac.v.length(), agl: ac.x.y - world.heightAt(ac.x.x, ac.x.z), ground: !!ac.onGround, parts: ac.alive().length, dead: !!ac.dead, level: perf.level, ms: dtReal * 1000 });
+  { const fx = ac.q.x, fy = ac.q.y, fz = ac.q.z, fw = ac.q.w, h = Math.atan2(2 * (fx * fz + fw * fy), 1 - 2 * (fx * fx + fy * fy)); /* (heading, + left: the nose's -z, flattened) */
+    if (f.tOff == null) { if (!ac.onGround && f.t > 1) { f.tOff = f.t; f.turn = 0; f.hdg = h; } } else { let d = h - f.hdg; d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI; f.turn += d * 57.29578; f.hdg = h; } } // (since take-off: flight_end's hitches, diag.js)
   const c = controls.update(dtReal);
   if (ac.isCar || ac.isBoat) { // pedals: the engine starts on the first press of either (it drives you backwards too)
     const want = Math.max(c.gas, c.rev), go = want > 0 ? engineSwitch(f, ac, want, dtReal) / want : (engineSwitch(f, ac, 0, dtReal), 1);
@@ -1791,7 +1795,9 @@ function frameBody(dt) {
       flushNew();
       F.world.towns?.city?.occlude(flightCam, renderer); // (with the frame's final camera: realCity.js occlude)
       const progs = renderer.info.programs, n0 = progs.length;
+      const unforce = warm && (warm.n === 1 || warm.joined?.length) ? forceDraw([...(warm.n === 1 ? firstDraws(F.scene) : []), ...(warm.joined?.splice(0) ?? [])]) : null; // (the first frame: every stand-in and far-switched near detail too)
       diag.poll(); const rd0 = performance.now(); diag.gpuBegin(); post.render(F.scene, flightCam, dt); diag.gpuEnd(); fstat.rd = performance.now() - rd0; diag.afterRender();
+      unforce?.();
       if (warm?.n === 1) mark(warm.rec, 'frame');
       if (F.wantShot) { F.wantShot = false; report(grabShot()); } // (🐞: a WebGL canvas can only be read straight after it's drawn)
       // A program first made DURING the draw is a stall: the frame waits for it to compile (#273). Ones readyFirst made
@@ -1801,8 +1807,8 @@ function frameBody(dt) {
       if (!F.warm && F.world.later?.length) { FB.later = grant('later', 6); F.world.later.shift()(); spent('later'); FB.later = 6; } // (what the World left till after the start: one job a frame, its shaders compiled hidden, readyFirst)
       if (restore) { restore(); compileWith(F.scene, F.effects.boom, warm); } // and every shader as lit by a crash's explosion flash (effects.js)
       // ...and until the ground photos have arrived (their upload, and the rock impostors' re-capture, would hitch), and the street cars' models (startFlight loads them first, so this is a safety net)
-      else if (warm) { const lp = F.world.layout?.progress() ?? 1; if (!warm.settle) { warm.settle = true; loadBar.phase('settle', null, () => (F?.world.layout?.progress() ?? 1) * 0.8); /* (the layout's chunks round the start; the textures and cars after it on time) */ } const sp = F.spawn.x, LY = F.world.layout, under = !F.reseat || LY.readyIn(sp.x - 2, sp.z - 2, sp.x + 2, sp.z + 2); /* (a start on the ground: the layout's chunk under it in, reseat) */
-        const wait = (F.world.waitingOn ? F.world.waitingOn() : F.world.loaded?.() === false ? 'world' : null) || (!F.traffic.vehicles.ready ? 'cars' : !under ? 'under' : null), ok = !wait; loadBar.text(SETTLING[wait] ?? SETTLING.world); if (wait && warm.rec) { (warm.rec.wait ||= {})[wait] = performance.now(); warm.rec.waitNow = wait; warm.rec.lp = lp; } if (ok || performance.now() - warm.t > (!under ? 15000 : lp < 1 ? 4000 : 3000)) { F.warm = null; if (F.reseat?.()) { F.ac.syncVisual?.(); F.spawn = { x: F.ac.x.clone(), q: F.ac.q.clone() }; F.spawnPose = { x: F.ac.x.toArray(), q: F.ac.q.toArray(), v: F.ac.v.toArray() }; } loadBar.done(); $('#loading').classList.remove('show'); flightReady(F, warm.n, ok); } }
+      else if (warm) { const lp = F.world.layout?.progress() ?? 1, early = runEarly(F.world, warm); if (!warm.settle) { warm.settle = true; loadBar.phase('settle', null, () => (F?.world.layout?.progress() ?? 1) * 0.8); /* (the layout's chunks round the start; the textures and cars after it on time) */ } const sp = F.spawn.x, LY = F.world.layout, under = !F.reseat || LY.readyIn(sp.x - 2, sp.z - 2, sp.x + 2, sp.z + 2); /* (a start on the ground: the layout's chunk under it in, reseat) */
+        const wait = (F.world.waitingOn ? F.world.waitingOn() : F.world.loaded?.() === false ? 'world' : null) || (!F.traffic.vehicles.ready ? 'cars' : !under ? 'under' : early ? 'early' : null), ok = !wait; loadBar.text(SETTLING[wait] ?? SETTLING.world); if (wait && warm.rec) { (warm.rec.wait ||= {})[wait] = performance.now(); warm.rec.waitNow = wait; warm.rec.lp = lp; } if (ok || performance.now() - warm.t > (!under ? 15000 : early ? 12000 : lp < 1 ? 4000 : 3000)) { F.warm = null; if (F.world.early?.length) F.world.later.unshift(...F.world.early.splice(0)); /* (gave up: the rest after the start) */ if (F.reseat?.()) { F.ac.syncVisual?.(); F.spawn = { x: F.ac.x.clone(), q: F.ac.q.clone() }; F.spawnPose = { x: F.ac.x.toArray(), q: F.ac.q.toArray(), v: F.ac.v.toArray() }; } loadBar.done(); $('#loading').classList.remove('show'); flightReady(F, warm.n, ok); } }
     }
   }
 }
@@ -1858,6 +1864,7 @@ function flushNew() {
   // 4x, #469)
   const need = []; for (const o of objs) o.traverse((x) => { if (!x.material) return; const k = progKey(x); if (k.some((q) => !compiledKeys.has(q))) { need.push(x); k.forEach((q) => compiledKeys.add(q)); } });
   if (!need.length) return;
+  if (F.warm) (F.warm.joined ||= []).push(...need); // (under the loading screen: drawn once, wherever they are, before it lifts: forceDraw)
   const was = renderer.getRenderTarget(); renderer.setRenderTarget(post.enabled ? post.composer.readBuffer : null); // (as the scene really renders)
   const mats = renderer.compile({ traverse: (fn) => need.forEach(fn), traverseVisible() {} }, flightCam, F.scene);
   renderer.setRenderTarget(was);
@@ -1873,6 +1880,47 @@ function flushNew() {
   for (const o of objs) o.traverse((x) => { const ms = Array.isArray(x.material) ? x.material : x.material ? [x.material] : []; if (ms.some((m) => pend.has(m))) held.push(hide(x)); });
   const t0 = performance.now(), poll = () => { for (const m of pend) if (ready(m)) pend.delete(m); if (pend.size && performance.now() - t0 < 5000) setTimeout(poll, 10); else held.forEach((show) => show()); };
   poll();
+}
+// World.early (#469): what the World builds once it's up but wants behind the loading screen: the airport's parked planes,
+// the marina's moored boats. Their programs (a dozen or so each, plain three.js materials no other mesh uses) were
+// first drawn mid-flight the moment they came into view (the parked planes on the take-off roll, the boats as you
+// banked round towards the harbour): on a device without KHR_parallel_shader_compile (the tablet's Adreno) each one
+// a ~100 ms stall, ~2 s in all. Run in the settle (30 ms a frame); true while that isn't done or its last meshes not
+// yet drawn: two frames more (the frame after a job, flushNew compiles what it added; the one after, forceDraw draws it).
+function runEarly(world, warm) {
+  const E = world.early; if (!E?.length) return warm.n < (warm.earlyTo ?? 0);
+  const t0 = performance.now(), was = FB.later, f0 = fresh.length; FB.later = 30;
+  try { while (E.length && performance.now() - t0 < 30) E.shift()(); } finally { FB.later = was; }
+  // (and every mesh they added drawn once too, not only those with a new program: their geometry's upload, ~8 MB for the
+  // moored boats, was a 270 ms frame as they came into view)
+  for (let i = f0; i < fresh.length; i++) fresh[i].traverse((x) => { if (x.isMesh) (warm.joined ||= []).push(x); });
+  if (!E.length) warm.earlyTo = warm.n + 2;
+  return true;
+}
+// What the first frame under the loading screen draws whatever it's switched to (forceDraw): every shader warm-up stand-in
+// (standIns.js: today's roads round the start are hidden under the layout, so theirs weren't drawn) and the near detail of
+// every FarLOD (farLod.js), on screen or not: the circuit's traffic plane first came within PATTERN_FAR ~100 s into a
+// New York flight, its 5 programs a 200 ms stall (#469)
+function firstDraws(scene) {
+  const out = liveStandIns();
+  scene.traverse((o) => { if (o.isLOD && o.near) o.near.traverse((x) => { if (x.isMesh) out.push(x); }); });
+  return out;
+}
+// Meshes drawn this frame whatever their visibility, LOD or frustum says (World.early's, all a program not compiled yet
+// joined under the loading screen: flushNew): each mesh and its parents shown, the mesh not culled. The returned
+// function puts everything back. (Layers kept: a mesh no camera draws needs no program.)
+function forceDraw(meshes) {
+  const undo = [], seen = new Set();
+  for (const m of meshes) {
+    if (!m.parent || !m.layers.mask) continue;
+    if (m.frustumCulled) { m.frustumCulled = false; undo.push(() => (m.frustumCulled = true)); }
+    for (let p = m; p && !p.isScene && !seen.has(p); p = p.parent) {
+      seen.add(p); if (hiding.has(p)) continue; let v = p.visible; const o = p;
+      Object.defineProperty(o, 'visible', { configurable: true, get: () => true, set: (x) => { v = x; } }); // (a FarLOD sets its near/far's in the render: held)
+      undo.push(() => { delete o.visible; o.visible = v; });
+    }
+  }
+  return () => { for (const u of undo) u(); };
 }
 // Hidden without touching what the game sets: reads of .visible say false meanwhile, writes are kept and apply after.
 const hiding = new WeakSet();
