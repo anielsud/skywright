@@ -55,6 +55,7 @@ import { GVision } from './gvision.js';
 import { runGpuBench, benchRows, benchEvent, ownerLabels } from './gpuBench.js';
 import { lowPrecision } from './precision.js';
 import { FAR_ON } from './farCity.js';
+import { CANOPY_ON } from './farCanopy.js';
 import { LoadBar, expected as startExpected } from './loadBar.js';
 import { initThumbs, renderThumb, designKey, presetSlug, savedThumbs, storeThumb, stockThumbs, STOCK_SIZE } from './thumbs.js';
 await globalThis.__coi; // (index.html: once cross-origin isolation is settled; never, when the page reloads into it)
@@ -69,7 +70,7 @@ const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in win
 // Must be read before anything below writes to storage (the settings migration does, for every new player).
 const returningPlayer = LS.get('settings', null) !== null || LS.get('current', null) !== null;
 const settings = Object.assign({ callouts: true, quality: 'auto', units: 'imperial', invert: false, controlMode: 'stick', mix: null, touch: 'auto', showFps: false, analytics: true, smoothEdges: true, threads: 'auto', resolution: 'auto' }, LS.get('settings', {}));
-FAR_ON.on = settings.farCity !== false; // (Settings > Whole city to the horizon: farCity.js, #493)
+FAR_ON.on = CANOPY_ON.on = settings.farCity !== false; // (Settings > Whole city to the horizon: farCity.js, #493)
 const analytics = new Analytics({ version: VERSION, commit: COMMIT, enabled: settings.analytics !== false });
 const bbox = new Blackbox(); // the last two minutes of a flight, for 🐞 reports (blackbox.js)
 addEventListener('error', (e) => bbox.log('js_error', `${e.message} @${String(e.filename || '').split('/').pop()}:${e.lineno}`));
@@ -659,7 +660,7 @@ function settingsModal(onClose = null) {
     <p class="version" style="margin:6px 0 4px;text-align:left">Auto picks ${autoTier[0].toUpperCase() + autoTier.slice(1)} on this device. Ultra adds far-reaching shadows, ambient occlusion, sun shafts and sharper edges: for desktop graphics cards. A new tier applies fully from the next flight.</p>
     <label class="check"><input type="checkbox" id="fps" ${settings.showFps ? 'checked' : ''}> Show frame rate</label>
     <label class="check"><input type="checkbox" id="aa" ${settings.smoothEdges !== false ? 'checked' : ''}> Smooth edges (turning it off can make a tablet faster; the game restarts to change it)</label>
-    <label class="check"><input type="checkbox" id="farcity" ${settings.farCity !== false ? 'checked' : ''}> Whole city to the horizon (simple far buildings; turning it off can make a tablet faster)</label>
+    <label class="check"><input type="checkbox" id="farcity" ${settings.farCity !== false ? 'checked' : ''}> Whole city and forests to the horizon (simple far buildings and treetops; turning it off can make a tablet faster)</label>
     <label class="lbl">Resolution</label><div class="chips">${[['auto', 'Auto'], ['0.5', '50%'], ['0.75', '75%'], ['1', '100%'], ['full', 'Full']].map(([v, n]) => `<button data-res="${v}" class="${String(settings.resolution) === v ? 'on' : ''}">${n}</button>`).join('')}</div>
     <p class="version" style="margin:6px 0 4px;text-align:left">Auto makes the picture sharper or softer to keep the game smooth. The others stay put (Full: every pixel of this screen, ${Math.round(screen.width * (window.devicePixelRatio || 1))}×${Math.round(screen.height * (window.devicePixelRatio || 1))}).</p>
     <label class="lbl">Background threads</label><div class="chips">${['auto', '1', '2', '4'].map((t) => `<button data-th="${t}" class="${String(settings.threads) === t ? 'on' : ''}">${t === 'auto' ? `Auto (${AUTO_POOL})` : t}</button>`).join('')}</div>
@@ -686,7 +687,7 @@ function settingsModal(onClose = null) {
   el.querySelector('#gbench')?.addEventListener('click', () => { if (!F) return; m.close(); F.paused = true; gpuBenchModal(); });
   el.querySelector('#wn').addEventListener('click', () => whatsNewModal(CHANGELOG, 'What’s new'));
   el.querySelector('#fps').addEventListener('change', (e) => { settings.showFps = e.target.checked; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'showFps', value: settings.showFps }); });
-  el.querySelector('#farcity').addEventListener('change', (e) => { settings.farCity = FAR_ON.on = e.target.checked; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'farCity', value: settings.farCity }); });
+  el.querySelector('#farcity').addEventListener('change', (e) => { settings.farCity = FAR_ON.on = CANOPY_ON.on = e.target.checked; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'farCity', value: settings.farCity }); });
   el.querySelector('#aa').addEventListener('change', (e) => { settings.smoothEdges = e.target.checked; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'smoothEdges', value: settings.smoothEdges });
     restartForSettings('smooth edges'); });
   pick('th', 'threads', () => restartForSettings('background threads'));

@@ -33,12 +33,14 @@ import { Lanes } from './pool.js';
 import { floraWorker } from './floraWork.js';
 import { isShared, shareable, canShare } from './ground.js';
 import { standIn } from './standIns.js';
+import { FarCanopy, loadCanopy, canopyMaterial } from './farCanopy.js';
 
 const V3 = THREE.Vector3;
 const IMP_CH = 6; // impostor chunks: 6 x 6 cells (1650 m), each its own draw with a bounding sphere (frustum culled)
 // Past IMP_FAR a 3 x 3 block of chunks (~5 km) is drawn as one big chunk instead: with trees out to 12+ km the small
 // chunks far away were ~60 draw calls for little culling gain (far chunks are small on screen and mostly in view).
 const IMP_BIG = 3, IMP_FAR = 3000; /* (3 km, was 6: 13-14 fewer draws a frame on every tier, #434; flying at Low with 4x CPU throttle, flora's worst update and its total were within run-to-run noise of 6 km's. 4 km saved none: no block's middle fell between) */
+const CANOPY_R = 1500; // (m) Low: the far canopy (farCanopy.js) takes over from the trees here, just past the dense ring (1.3 km): past it a cell has only 40 of 450 trees and the forest read as bare ground (#513)
 const SMALL_FAR = 2500; // shrubs, logs and stones vanish into the ground texture beyond this
 
 // cand: candidates per dense cell, base: per far cell, dense / far: radii (m), lo: model -> impostor distance,
@@ -470,6 +472,15 @@ export class Flora {
     this.w = world; this.group = new THREE.Group(); world.group.add(this.group);
     const W = world, loc = W.loc, r = mulberry32(loc.seed * 3 + 11);
     this.T = TIER[W.qName] || TIER.medium; this.perfLevel = 0;
+    // the far forest canopy (farCanopy.js, #513): past CANOPY_R (Low) or the tier's own reach, from the place's bake; in
+    // the page only (the Node worlds keep the trees' reach as it was)
+    this.canopy = null;
+    if (typeof process === 'undefined' && W.real && loc.id) {
+      loadCanopy(loc.id).then((d) => { if (d && lastFlora === this) this.canopy = new FarCanopy(W, d, W.qName === 'low' ? CANOPY_R : this.T.far); });
+      // (its program compiled and first drawn behind the loading screen, not when the first block comes into view: #512)
+      const cw = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(9), 3)).setAttribute('canH', new THREE.Float32BufferAttribute(new Float32Array(3), 1)).setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(9), 3)), canopyMaterial());
+      cw.frustumCulled = false; this.group.add(standIn(cw)); this.canopyWarm = cw;
+    }
     this.loCut = { value: this.T.lo }; this.band = { value: Math.min(40, this.T.lo * 0.15) };
     this.atlas = foliageAtlas(this.T.atlas);
     const atlas = this.atlas.tex, rockD = W.detailU.rD.value, rockN = W.detailU.rN.value;
@@ -794,7 +805,7 @@ export class Flora {
   }
   // decide which cells should exist, dense or sparse, around the camera
   plan(cam) {
-    const T = this.T, k = this.perfLevel >= 2 ? 0.6 : 1, Rd = T.dense * k, Rf = T.far * k;
+    const T = this.T, k = this.perfLevel >= 2 ? 0.6 : 1, Rd = T.dense * k, Rf = Math.min(T.far * k, this.canopy?.on ? this.canopy.startR + CELL / 2 : Infinity); // (no cells past the far canopy's start)
     const i0 = Math.floor((cam.x - Rf) / CELL), i1 = Math.floor((cam.x + Rf) / CELL), j0 = Math.floor((cam.z - Rf) / CELL), j1 = Math.floor((cam.z + Rf) / CELL);
     const want = [];
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
@@ -814,6 +825,7 @@ export class Flora {
   update(cam, budgetMs) {
     this.frame++;
     if (!this.captured && this.atlas.ready) this.capture();
+    if (this.canopy) { this.canopy.update(cam, STEP.on ? Infinity : 1); if (this.canopyOn !== this.canopy.on) { this.canopyOn = this.canopy.on; this.wantAt = null; } } // (the switch: the trees' reach again)
     if (!this.wantAt || this.wantAt.distanceToSquared(cam) > 150 * 150 || this.tilesDirty) { this.tilesDirty = false; this.tileTouched = null; this.wantAt = cam.clone(); this.plan(cam); }
     else if (this.tileTouched) { const L = this.tileTouched; this.tileTouched = null; this.replanTiles(L); }
     if (this.captured && !this.rockCaptured && this.rockTex.image && this.rockTex.image.width) this.capture();
@@ -970,7 +982,7 @@ export class Flora {
     return null;
   }
   dispose() {
-    this.impRT.dispose(); for (const ch of this.impCh?.values() || []) ch.B.g.dispose(); this.impWarm?.geometry.dispose(); this.impMat?.dispose(); this.cover?.dispose();
+    this.canopy?.dispose(); this.canopyWarm?.geometry.dispose(); this.impRT.dispose(); for (const ch of this.impCh?.values() || []) ch.B.g.dispose(); this.impWarm?.geometry.dispose(); this.impMat?.dispose(); this.cover?.dispose();
     for (const m of Object.values(this.mats || {})) m.dispose();
     for (const V of this.vars || []) V.model.geo.dispose();
   }
