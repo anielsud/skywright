@@ -18,13 +18,13 @@ import { V, bar, tube, pipe, norm, ringLoft, Bag, kitMaterial, kitSlot, kitUV, E
 import { clamp, lerp } from './noise.js';
 import { applyLivery } from './liveries.js';
 import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
-import { blendSkins, addTubObstacle } from './skinBlend.js';
+import { blendSkinsGen, addTubObstacle } from './skinBlend.js';
 import { addCrew } from './crew.js';
 import { crewLodGeos, CREW_LOD_ERR } from './crewLod.js';
 import { routeGear, routeStruts } from './gearRoute.js';
 import { assembleCar } from './carDetail.js';
 import { fitOut } from './fitOut.js';
-import { keepOut, interiorOf, wellDepth, WELL_SLACK } from './interior.js';
+import { keepOutGen, interiorOf, wellDepth, WELL_SLACK } from './interior.js';
 import { bikeSync, wireRiders, riderInput } from './bikeParts.js';
 import { TANDEM_SHAPE, TANDEM_VOL, RAMJET } from './supersonicParts.js';
 
@@ -821,7 +821,7 @@ export function* assembleGen(design, objs, root, { near = true, quick = false } 
   const t0 = performance.now(); let seated = new Set();
   // (the canopy's rivet row is found on the blended skin's field: each rivet is snapped onto the built skin, or left out)
   let skins = null; const skinOf = () => skins || (skins = objs.flatMap((o, j) => (valid(j) && isBody(parts[j].id) ? solidMeshes(o) : [])));
-  try { seated = blendSkins(design, objs, { pods: POD, addTo, quick, rivets: (obj, pts, n) => { const bag = nearBag(obj), m = skinOf().filter((x) => !obj.children.includes(x)), I = quick ? null : (() => { try { return interiorOf(obj); } catch (e) { return null; } })(), inv = obj.matrixWorld.clone().invert(); pts.forEach((p, k) => { const h = snap(m, p, n[k]); if (h && !(I && I.f(h.p.clone().applyMatrix4(inv)) > -0.01)) rivet(bag, h.p, h.n, 0.008); }); } }); } catch (e) { console.warn('skinBlend', e); }
+  try { seated = yield* blendSkinsGen(design, objs, { pods: POD, addTo, quick, rivets: (obj, pts, n) => { const bag = nearBag(obj), m = skinOf().filter((x) => !obj.children.includes(x)), I = quick ? null : (() => { try { return interiorOf(obj); } catch (e) { return null; } })(), inv = obj.matrixWorld.clone().invert(); pts.forEach((p, k) => { const h = snap(m, p, n[k]); if (h && !(I && I.f(h.p.clone().applyMatrix4(inv)) > -0.01)) rivet(bag, h.p, h.n, 0.008); }); } }); } catch (e) { console.warn('skinBlend', e); }
   const tSkin = performance.now() - t0;
   yield;
   const fw = V(0, 0, -1).transformDirection(root.matrixWorld).normalize(), right = V(1, 0, 0).transformDirection(root.matrixWorld).normalize(), up = V(0, 1, 0).transformDirection(root.matrixWorld).normalize();
@@ -839,9 +839,10 @@ export function* assembleGen(design, objs, root, { near = true, quick = false } 
   const done = new Set(), joined = new Map(), tm = { skin: tSkin }, T = (k, f) => { const t0 = performance.now(); const r = f(); tm[k] = (tm[k] || 0) + performance.now() - t0; return r; }; out.timing = tm;
   const pairKey = (a, b) => (a < b ? a + ':' + b : b + ':' + a), pylons = new Map();
   const paintOf = (bp) => bp.color;
-  parts.forEach((p, i) => {
-    if (!valid(i) || !valid(p.parent)) return;
-    const q = parts[p.parent], j = p.parent, k = pairKey(i, j); if (done.has(k)) return; done.add(k);
+  for (let i = 0; i < parts.length; i++) { // (a loop, not forEach: it yields after each joint, for a sliced build, #530)
+    const p = parts[i];
+    if (!valid(i) || !valid(p.parent)) continue;
+    const q = parts[p.parent], j = p.parent, k = pairKey(i, j); if (done.has(k)) continue; done.add(k);
     const di = PARTS[p.id], dj = PARTS[q.id];
     try {
       let fm = null;
@@ -854,7 +855,8 @@ export function* assembleGen(design, objs, root, { near = true, quick = false } 
       if (pl && PARTS[pl.qp.id].wing) { T('nacelle', () => nacelle(pl)); if (!pylons.has(pl.qobj)) pylons.set(pl.qobj, []); pylons.get(pl.qobj).push(pl); }
       if (CANOPY[p.id] && isBody(q.id) && !seated.has(i)) T('seat', () => seat(p, objs[i], q, solidMeshes(objs[j]))); // only the body it sits on (a roll cage above is not a skin)
     } catch (e) { console.warn('planeDetail joint', p.id, q.id, e); }
-  });
+    yield;
+  }
   yield;
   for (const list of pylons.values()) try { T('beam', () => engineBeams(list, ctx)); } catch (e) { console.warn('planeDetail beam', e); }
   yield;
@@ -874,12 +876,15 @@ export function* assembleGen(design, objs, root, { near = true, quick = false } 
     cast, all: gearSolid, solid: gearSolid.filter((m) => !movable.has(m)), movable, fw, right, up, rootW: root.matrixWorld.clone(), rootInv: root.matrixWorld.clone().invert(),
     partner: (gp) => { const j = parts.findIndex((o, k) => valid(k) && o !== gp && o.id === gp.id && Math.abs(gp.pos[0]) > 0.05 && Math.abs(o.pos[0] + gp.pos[0]) < 0.02 && Math.abs(o.pos[1] - gp.pos[1]) < 0.02 && Math.abs(o.pos[2] - gp.pos[2]) < 0.02); return j >= 0 ? objs[j] : null; },
   };
-  parts.forEach((p, i) => {
-    if (!valid(i) || !valid(p.parent) || !PARTS[p.id].gear || objs[i].userData.corner || objs[i].userData.bikeWheel) return; // (car corners: carDetail.js; bike wheels: bikeParts.js)
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (!valid(i) || !valid(p.parent) || !PARTS[p.id].gear || objs[i].userData.corner || objs[i].userData.bikeWheel) continue; // (car corners: carDetail.js; bike wheels: bikeParts.js)
     try { T('gear', () => gearJoint(p, objs[i], parts[p.parent], structure, out, gc)); } catch (e) { console.warn('planeDetail gear', p.id, e); }
-  });
-  parts.forEach((p, i) => {
-    if (!valid(i)) return;
+    yield;
+  }
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (!valid(i)) continue;
     try {
       const d = PARTS[p.id];
       if (d.cat === 'fuselage') T('body', () => bodyFurniture(p, objs[i], partInfo(p.id), ctx));
@@ -890,7 +895,8 @@ export function* assembleGen(design, objs, root, { near = true, quick = false } 
       if (d.cat === 'car' && objs[i].userData.wheelsFixed && valid(p.parent) && isBody(parts[p.parent].id)) T('fender', () => carCorner(p, objs[i], parts[p.parent]));
       if (d.cat === 'car' && objs[i].userData.exhaust && valid(p.parent)) T('collar', () => engineCollar(objs[i], objs[p.parent]));
     } catch (e) { console.warn('planeDetail furniture', p.id, e); }
-  });
+    yield;
+  }
   yield;
   // cockpit seats and panels, rotor masts and shafts carried to the surfaces they stand on (fitOut.js)
   try { T('fit', () => fitOut(design, objs, root, { valid, cast, addTo, structure, quick })); } catch (e) { console.warn('fitOut', e); }
@@ -900,8 +906,10 @@ export function* assembleGen(design, objs, root, { near = true, quick = false } 
   yield;
   for (const [obj, bag] of nearBags) ctx.flush(bag, obj, true);
   // interiors are inviolate: every other part's geometry cut away inside each cockpit's or cabin's interior (interior.js)
-  if (!quick) try { root.updateMatrixWorld(true); out.keptOut = T('interior', () => keepOut(objs)).cut; } catch (e) { console.warn('interior', e); } // (not while a slider is dragged: the full rebuild after it does it)
+  if (!quick) try { root.updateMatrixWorld(true); const t0 = performance.now(); out.keptOut = (yield* keepOutGen(objs)).cut; tm.interior = (tm.interior || 0) + performance.now() - t0; } catch (e) { console.warn('interior', e); }
+  yield; // (not while a slider is dragged: the full rebuild after it does it)
   if (near) try { T('crew', () => { addCrew(design, objs); wireRiders(objs); }); } catch (e) { console.warn('crew', e); } // pilots and drivers on the declared seats (crew.js), riders' hands on the bars
+  yield;
   // near-only items: everything tagged near anywhere in the plane
   const items = [];
   for (const o of objs) if (o) o.traverse((m) => { if (m.isMesh && m.userData.near) { m.castShadow = false; if (near) items.push(m); else m.visible = false; } });

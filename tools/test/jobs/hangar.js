@@ -8,7 +8,8 @@
 //                      (the tunnel's own ms per drawn frame: logged, no verdict); closes; GPU memory back
 //                      to the hangar's (geometries and textures no higher than before it opened)
 //   held move:         a held Move step (hangar.js moveParts, #530) moves the wing's built meshes, no rebuild, nothing
-//                      uploaded; on release one full rebuild puts the wing where the held steps showed it; undone after
+//                      uploaded; on release one rebuild spread over frames (rebuildSliced) puts the wing where the held
+//                      steps showed it, byte for byte what a full rebuild makes (meshes, solver results); undone after
 //   audio: every clip decodes   every clip in assets/sfx/index.json decoded (waited on the loader's own flag)
 // (The tunnel's lift curves and forces, every stock vehicle: the Node suite tunnelcheck.)
 import { settle as hangarSettled, sweepStepped, pivotStepped } from '../tunnelcheck.js';
@@ -65,7 +66,7 @@ async function heldMove(T) {
   const h = T.S.hangar, THREE = T.S.THREE, parts = h.design.parts, i = parts.findIndex((p) => /^w_/.test(p.id));
   if (i < 0) { T.check('the vehicle has a wing to move', false, h.design.name); return; }
   await T.until(() => !!h.objs?.[i], { what: 'the vehicle built', timeout: 60 });
-  const kinds = [], was = h.onRebuilt; h.onRebuilt = (ms, kind) => { kinds.push(kind); was(ms, kind); };
+  let info = null; const kinds = [], was = h.onRebuilt; h.onRebuilt = (ms, kind, inf) => { kinds.push(kind); if (inf) info = inf; was(ms, kind, inf); };
   const up0 = T.S.diag.up.b, p0 = [...parts[i].pos], o0 = h.objs[i], w0 = o0.getWorldPosition(new THREE.Vector3());
   try {
     h.sel = i; h.holding = true;
@@ -76,12 +77,34 @@ async function heldMove(T) {
     T.check('nothing uploaded while held', up < 64 * 1024, `${(up / 1024).toFixed(0)} KB`);
     const mHeld = o0.matrix.clone(); // (in the vehicle's frame: the rebuild sets it on the floor again)
     h.holding = false;
-    await T.until(() => kinds.includes('full'), { what: 'the full rebuild after the release', timeout: 60 });
+    await T.until(() => kinds.includes('sliced') && !h.job, { what: 'the sliced rebuild after the release', timeout: 60 });
     const o1 = h.objs[i]; o1.updateMatrix();
     const d = o1.matrix.elements.reduce((m, v, k) => Math.max(m, Math.abs(v - mHeld.elements[k])), 0);
     T.check('the rebuild puts the wing where the held steps showed it', o1 !== o0 && d < 1e-4, `max matrix difference ${d.toExponential(2)}`);
-    return `${held.length} moves, then ${kinds.length - held.length} rebuild(s): ${kinds.slice(held.length).join(',')}`;
+    const frames = info?.frames ?? 0;
+    T.check('the rebuild after the release is spread over frames', kinds.filter((k) => k === 'sliced').length === 1 && !kinds.includes('full') && frames > 2, `${kinds.join(',')}, ${frames} frames`);
+    // the sliced build is the synchronous one to the last bit: every mesh's geometry, place and material, and the solver's numbers
+    await T.frames(2); const A = buildHash(h.designGroup), sA = JSON.stringify(h.stats);
+    h.lastRebuild = -1e9; h.rebuild({ full: true }); await T.frames(2); const B = buildHash(h.designGroup), sB = JSON.stringify(h.stats);
+    T.check('the sliced rebuild matches a full rebuild byte for byte', A.hash === B.hash && A.meshes === B.meshes, `sliced ${A.hash} (${A.meshes} meshes, ${A.mb} MB) vs full ${B.hash} (${B.meshes}, ${B.mb} MB)`);
+    T.check("the solver's results match", sA === sB, '');
+    return `${held.length} moves, then ${kinds.slice(held.length).join(',')} (sliced over ${frames} frames, longest piece ${info?.slice_max?.toFixed(0)} ms)`;
   } finally { h.onRebuilt = was; h.holding = false; h.lastRebuild = -1e9; h.undo(); } // (a full rebuild now: none left pending)
+}
+
+// a hash of what a build made: every mesh's type, place, visibility, geometry (all attributes, bytes) and material
+// type and colour, in order (not batches; not bones or groups, which the crew and the control check pose every frame)
+function buildHash(root) {
+  let h = 0x811c9dc5 >>> 0, meshes = 0, bytes = 0; const mix = (x) => { h = Math.imul(h ^ x, 16777619) >>> 0; };
+  const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer), num = (v) => { f32[0] = v; mix(u32[0]); }, str = (t) => { for (let k = 0; k < t.length; k++) mix(t.charCodeAt(k)); };
+  root.traverse((o) => {
+    if (o.isBatchedMesh) return; str(o.type + '|' + (o.name || ''));
+    if (o.isMesh) { o.updateMatrix(); for (const e of o.matrix.elements) num(e); mix(o.visible ? 1 : 0); }
+    if (o.geometry) { meshes++; const g = o.geometry; for (const k of Object.keys(g.attributes).sort()) { str(k); const a = g.attributes[k].array; bytes += a.byteLength; const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); for (let i = 0; i + 3 < u.length; i += 4) mix(u[i] | (u[i + 1] << 8) | (u[i + 2] << 16) | (u[i + 3] << 24)); }
+      if (g.index) for (const x of g.index.array) mix(x); }
+    for (const m of [].concat(o.material || [])) { str(m.type); if (m.color) { num(m.color.r); num(m.color.g); num(m.color.b); } }
+  });
+  return { hash: h.toString(16), meshes, mb: +(bytes / 1048576).toFixed(1) };
 }
 
 // the geometries and textures a scene draws with that another scene doesn't (the tunnel's own, not the hangar's it shares)

@@ -546,7 +546,9 @@ const smooth01 = (x) => x * x * (3 - 2 * x);
 // (planeDetail skips its own canopy skirt for those). opts.pods: POD table (radius/length of engine and store pods),
 // opts.addTo: planeDetail's world-geometry -> part mesh helper, opts.quick: coarser while a slider is dragged.
 export const TM = { reshape: 0, seat: 0, seam: 0 };
-export function blendSkins(design, objs, { pods, addTo, quick = false, rivets = null }) {
+export function blendSkins(...a) { const g = blendSkinsGen(...a); for (;;) { const r = g.next(); if (r.done) return r.value; } }
+// (the same, a generator: it yields after each body and each seam, for a build spread over frames, #530)
+export function* blendSkinsGen(design, objs, { pods, addTo, quick = false, rivets = null }) {
   const parts = design.parts, seated = new Set(), valid = (i) => i >= 0 && objs[i] && PARTS[parts[i]?.id];
   const bf = new Map();
   parts.forEach((p, i) => { if (valid(i) && objs[i].userData.body?.skin) { objs[i].updateMatrixWorld(true); bf.set(i, bodyField(objs[i])); } });
@@ -593,10 +595,11 @@ export function blendSkins(design, objs, { pods, addTo, quick = false, rivets = 
       const t0 = performance.now(), U = reshape(B, fields, cks, quick); TM.reshape += performance.now() - t0; const t1 = performance.now();
       for (const ck of cks) if (seatCanopy(ck, U, parts[i].color, addTo, quick ? null : rivets)) seated.add(parts.indexOf(ck.cp)); TM.seat += performance.now() - t1;
     } catch (e) { console.warn('skinBlend body', parts[i].id, e); }
+    yield;
   }
   for (const S of seams) for (const [X, e] of [[S.A, S.eA], [S.B, S.eB]]) { // a part faired onto a body's front covers its own nose (planeDetail's rule)
     const nc = X.obj.userData.noseCap; if (nc && e.s === 1 && nc.obj.parent === X.obj) { X.obj.remove(nc.obj); nc.obj.traverse((m) => m.geometry?.dispose()); X.obj.userData.seats = null; }
   }
-  for (const S of seams) try { const t0 = performance.now(); fairSeam(S); TM.seam += performance.now() - t0; } catch (e) { console.warn('skinBlend seam', parts[S.i].id, parts[S.j].id, e); }
+  for (const S of seams) { try { const t0 = performance.now(); fairSeam(S); TM.seam += performance.now() - t0; } catch (e) { console.warn('skinBlend seam', parts[S.i].id, parts[S.j].id, e); } yield; }
   return seated;
 }

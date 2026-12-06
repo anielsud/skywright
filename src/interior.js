@@ -207,26 +207,31 @@ function cutMesh(mesh, owner, I) {
 
 // Every crewed part's interior kept clear of every other part. objs: the design's part objects (world matrices current).
 // Returns { cut: triangles cut per cockpit part index, ms }.
-export function keepOut(objs) {
+export function keepOut(objs) { const g = keepOutGen(objs); for (;;) { const r = g.next(); if (r.done) return r.value; } }
+// (the same, a generator: it yields after each other part it cut, so a sliced build (the hangar's after an edit, #530)
+// can spread it over frames; the result is the same as keepOut's)
+export function* keepOutGen(objs) {
   const t0 = performance.now(), cut = {};
   if (globalThis.__noKeepOut) return { cut, ms: 0 }; // (off: for before/after measurements)
   const crewed = (o) => o && (o.userData.interior?.length || o.userData.seats?.length), cutCrewed = new Set();
-  objs.forEach((owner, i) => {
-    if (!crewed(owner)) return;
+  for (let i = 0; i < objs.length; i++) {
+    const owner = objs[i]; if (!crewed(owner)) continue;
     owner.updateMatrixWorld(true);
-    const I = interiorOf(owner); if (!I) return;
+    const I = interiorOf(owner); if (!I) continue;
     const wbox = I.box.clone().applyMatrix4(owner.matrixWorld);
     let n = 0;
-    objs.forEach((o, j) => {
-      if (!o || j === i) return;
+    for (let j = 0; j < objs.length; j++) {
+      const o = objs[j]; if (!o || j === i) continue;
+      let any = false;
       o.traverse((m) => {
         if (!m.isMesh || m.isSkinnedMesh || m.isInstancedMesh || !m.geometry) return;
         m.geometry.computeBoundingBox(); if (!m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld).intersectsBox(wbox)) return;
-        const k = cutMesh(m, owner, I); n += k; if (k && crewed(o)) cutCrewed.add(j);
+        const k = cutMesh(m, owner, I); n += k; any = true; if (k && crewed(o)) cutCrewed.add(j);
       });
-    });
+      if (any) yield;
+    }
     if (n) cut[i] = n;
-  });
+  }
   // two cockpits set into each other: each is cut clean along the other's interior (one wide twin cockpit); whatever
   // that leaves touching nothing (a strip of a panel whose pedestal was inside the other one) goes (orphans.js)
   for (const j of cutCrewed) try { dropOrphans(objs[j], objs); } catch (e) { console.warn('orphans', e); }
