@@ -23,6 +23,8 @@ import { groundMapped } from './groundMap.js';
 import { SpaceView } from './space.js';
 // From high up (#531 round 2) the near detail isn't drawn: hidden from HIGH_UP, back below HIGH_DOWN (the camera's height, m)
 export const HIGH_UP = 9000, HIGH_DOWN = 8000;
+// ...and the far city and far treetops sink into the ground between these heights, then aren't drawn either (World.highHide)
+export const FAR_SINK = [9000, 14000];
 import { RealScenery } from './realBuildings.js';
 import { Destruction } from './destruction.js';
 import { SLAB } from './roadgrade.js';
@@ -802,14 +804,23 @@ export class World {
   // main.js). What's left is the ground (the layout's included: where it draws, the terrain has a hole), the water, the
   // far city and canopy, the sky and the clouds, and the player's own vehicle. Hidden only while a frame draws (the scene's before/after render): streaming, culling and
   // physics see them as always, so coming back down they are just there again.
+  // The far city and canopy (farCity.js, farCanopy.js) go too, but gently: flat-shaded boxes and treetops in their own
+  // colours, from space they were a dark blue-grey patch round New York on the photo that already shows the city and the
+  // woods. From FAR_SINK[0] they sink into the ground (the tallest towers last), from FAR_SINK[1] they aren't drawn.
+  // (A group's offset, its matrices made again: no new shader programs on the climb, #535.)
   highHide(camera) {
     const h = camera.position.y;
     this.high = h > HIGH_UP ? true : h < HIGH_DOWN ? false : !!this.high;
+    const sink = smoothstep(FAR_SINK[0], FAR_SINK[1], h); this.farGone = sink >= 1;
+    for (const [g, d] of [[this.towns?.city?.far?.group, 600], [this.flora?.canopy?.group, 60]]) {
+      const y = -Math.round(sink * d); // (whole metres: matrices made again only while it moves)
+      if (g && g.position.y !== y) { g.position.y = y; g.updateMatrix(); g.updateMatrixWorld(true); }
+    }
     if (!this.highHooked) {
       this.highHooked = true; const hid = [];
       this.scene.onBeforeRender = () => {
         if (!this.high) return;
-        for (const o of [this.towns?.group, this.roadGroup, this.flora?.group, this.marina?.group, this.pad?.group, this.destruct?.group, ...(this.highHideExtra || [])]) if (o?.visible) { o.visible = false; hid.push(o); }
+        for (const o of [this.towns?.group, this.roadGroup, this.flora?.group, this.marina?.group, this.pad?.group, this.destruct?.group, ...(this.highHideExtra || []), ...(this.farGone ? [this.towns?.city?.far?.group, this.flora?.canopy?.group] : [])]) if (o?.visible) { o.visible = false; hid.push(o); }
       };
       this.scene.onAfterRender = () => { for (const o of hid) o.visible = true; hid.length = 0; };
     }
