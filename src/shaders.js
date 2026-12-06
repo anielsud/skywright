@@ -36,7 +36,7 @@ export const FOG = {
   // fogLite 1 while such a world is up (0: materials without the shared uniforms take no fog rather than garbage).
   fogLite: { value: 0 },
   fogLA: { value: new THREE.Vector3() }, fogLB: { value: new THREE.Vector3() }, fogLC: { value: new THREE.Vector3() }, fogLP: { value: new THREE.Vector3() }, fogLZ: { value: new THREE.Vector3() },
-  fogLExt: { value: new THREE.Vector3(1, 1, 1) }, fogLGlow: { value: new THREE.Vector3() }, fogLSunH: { value: new THREE.Vector2(1, 0) }, fogLE0: { value: 1 },
+  fogLExt: { value: new THREE.Vector3(1, 1, 1) }, fogLGlow: { value: new THREE.Vector3() }, fogLSunH: { value: new THREE.Vector2(1, 0) }, fogLE0: { value: 1 }, fogLF: { value: new THREE.Vector2(0, 0.818) },
   // Low (#480 round 7): no reflection environment (scene.environment null: its cube reads were ~7% of a tablet's frame);
   // the Standard/Physical materials take a sky-and-ground stand-in instead (installFog's lights_fragment_maps): the
   // horizon, zenith and ground colours the environment is drawn from (World.updateEnv), envLiteK its intensity (0: off).
@@ -60,7 +60,8 @@ export function setLiteFog(fogColor, camY) {
   FOG.fogLA.value.set(fogColor.r * u + R.a.r * sm, fogColor.g * u + R.a.g * sm, fogColor.b * u + R.a.b * sm);
   FOG.fogLB.value.set(R.b.r * sm, R.b.g * sm, R.b.b * sm); FOG.fogLC.value.set(R.k.r * sm, R.k.g * sm, R.k.b * sm); FOG.fogLP.value.set(R.p.r * sm, R.p.g * sm, R.p.b * sm);
   FOG.fogLZ.value.set(fogColor.r * u + R.z.r * sm, fogColor.g * u + R.z.g * sm, fogColor.b * u + R.z.b * sm);
-  const e = FOG.fogExt.value; FOG.fogLExt.value.set(1 + (e.x - 1) * sm, 1 + (e.y - 1) * sm, 1 + (e.z - 1) * sm);
+  const e = FOG.fogExt.value; FOG.fogLExt.value.set(1 + (e.x - 1) * sm, 1 + (e.y - 1) * sm, 1 + (e.z - 1) * sm).multiplyScalar(Math.LOG2E);
+  const fend = Math.max(FOG.fogEnd.value, 1); FOG.fogLF.value.set(1 / (fend * 0.55), 0.45 / 0.55);
   const g = FOG.fogSunColor.value; FOG.fogLGlow.value.set(g.r, g.g, g.b).multiplyScalar(1 - sm * 0.6);
   const sd = FOG.fogSunDir.value, hl = Math.hypot(sd.x, sd.z); FOG.fogLSunH.value.set(hl > 1e-4 ? sd.x / hl : 1, hl > 1e-4 ? sd.z / hl : 0);
   FOG.fogLE0.value = Math.exp(-FOG.fogFalloff.value * Math.max(camY - FOG.fogBase.value, -200));
@@ -127,7 +128,7 @@ export const FOG_GLSL = /* glsl */`
   // (Low, FogLite: the cheapest form, per vertex) how much of a point's light gets through the haze (T) and the haze's own
   // light (I): its colour is T * colour + I. heightFogV's sums with the camera's height term from the CPU (fogLE0), the sky's
   // colour from the fitted horizon curve and zenith (setLiteFog) instead of the table. black: fade to black (additive things).
-  uniform vec3 fogLA; uniform vec3 fogLB; uniform vec3 fogLC; uniform vec3 fogLP; uniform vec3 fogLZ; uniform vec3 fogLExt; uniform vec3 fogLGlow; uniform vec2 fogLSunH; uniform float fogLE0;
+  uniform vec3 fogLA; uniform vec3 fogLB; uniform vec3 fogLC; uniform vec3 fogLP; uniform vec3 fogLZ; uniform vec3 fogLExt; uniform vec3 fogLGlow; uniform vec2 fogLSunH; uniform float fogLE0; uniform vec2 fogLF;
   // the colour fully hazed-out things take on looking along vd (fogTarget's, from the fitted curve); glow: the sun's share
   vec3 fogLiteColor(vec3 vd, float glow) {
     float c = dot(vd.xz, fogLSunH) * inversesqrt(max(dot(vd.xz, vd.xz), 1e-6)), p = max(c, 0.0), p2 = p * p, p4 = p2 * p2;
@@ -139,12 +140,12 @@ export const FOG_GLSL = /* glsl */`
     highp float k = max(fogFalloff, 1e-7), dh = rd.y;
     highp float integ = abs(dh) > 1.0 ? (fogLE0 - exp(-k * max(wp.y - fogBase, -200.0))) / (k * dh) : fogLE0;
     highp float od = fogLin * dist * clamp(integ, 0.3, 4.0);
-    highp float fend = max(fogEnd, 1.0), fe = clamp((dist - fend * 0.45) / (fend * 0.55), 0.0, 1.0);
+    highp float fe = clamp(dist * fogLF.x - fogLF.y, 0.0, 1.0); // (fogEnd's ramp, its sums on the CPU: setLiteFog)
     od += fe * fe * 8.0;
     vec3 vd = rd * ir;
     float s = max(dot(vd, fogSunDir), 0.0), s2 = s * s, s4 = s2 * s2, s8 = s4 * s4, s16 = s8 * s8, s48 = s16 * s16 * s16;
     vec3 fc = black ? fogSunColor * (s8 * 0.55 + s48 * 0.6) : fogLiteColor(vd, s8 * 0.55 + s48 * 0.6);
-    T = exp(-od * (black ? vec3(1.0) : fogLExt));
+    T = exp2(-od * (black ? vec3(1.442695) : fogLExt)); // (fogLExt carries log2(e): setLiteFog)
     I = fc * (1.0 - T);
   }
   // (FOG.fogVtx 2, gpuBench.js fog_prev: as before #480 round 6) the colour hazed-out things take on and how much, per vertex; applyHeightFog's sums, without from space)
@@ -203,9 +204,11 @@ let patched = false;
 export function installFog() {
   if (patched) return; patched = true;
   const C = THREE.ShaderChunk;
-  C.fog_pars_vertex = `#ifdef USE_FOG\n varying float vFogDepth;\n varying vec3 vFogWorldPos;\n#ifdef FOG_EXP2\n uniform vec3 fogColor; uniform float fogVtx; varying vec3 vLFogC; varying vec3 vLFogA;\n${FOG_GLSL}\n#else\n uniform vec3 fogColor; uniform float fogNear; uniform float fogLite; varying vec3 vLFogT; varying vec3 vLFogI;\n${FOG_GLSL}\n#endif\n#endif`;
+  // (#480 round 7b: the non-EXP2 programs (FogLite, and the hangar's linear THREE.Fog) hand the fragments only T and I, and
+  // at mediump: vFogDepth and vFogWorldPos were 4 more interpolated floats per pixel, the per-pixel linear-fog branch kept
+  // vFogDepth alive in every Low program. FOG_WP (flora's terrain shadow) asks for the world position as well.)
+  C.fog_pars_vertex = `#ifdef USE_FOG\n#ifdef FOG_EXP2\n varying float vFogDepth;\n varying vec3 vFogWorldPos;\n uniform vec3 fogColor; uniform float fogVtx; varying vec3 vLFogC; varying vec3 vLFogA;\n${FOG_GLSL}\n#else\n#ifdef FOG_WP\n varying vec3 vFogWorldPos;\n#endif\n uniform vec3 fogColor; uniform float fogNear; uniform float fogFar; uniform float fogLite; varying mediump vec3 vLFogT; varying mediump vec3 vLFogI;\n${FOG_GLSL}\n#endif\n#endif`;
   C.fog_vertex = `#ifdef USE_FOG
-    vFogDepth = - mvPosition.z;
     vec4 fogWP = vec4( transformed, 1.0 );
     #ifdef USE_INSTANCING
       fogWP = instanceMatrix * fogWP;
@@ -213,26 +216,41 @@ export function installFog() {
     #ifdef USE_BATCHING
       fogWP = batchingMatrix * fogWP;
     #endif
-    vFogWorldPos = ( modelMatrix * fogWP ).xyz;
     #ifdef FOG_EXP2
+      vFogDepth = - mvPosition.z;
+      vFogWorldPos = ( modelMatrix * fogWP ).xyz;
       vLFogC = vec3( 0.0 ); vLFogA = vec3( 0.0 );
       if ( fogVtx > 1.5 ) heightFogV1( vFogWorldPos, fogColor, vLFogC, vLFogA ); else if ( fogVtx > 0.5 ) heightFogV( vFogWorldPos, fogColor, vLFogC, vLFogA );
     #else
-      vLFogT = vec3( 1.0 ); vLFogI = vec3( 0.0 );
-      if ( fogNear < 0.0 && fogLite > 0.5 ) {
-        // (from high up the full sums, per vertex: the result is affine in the colour, so its two ends give T and I)
-        if ( fogSpace > 0.0 ) { vLFogI = applyHeightFog( vec3( 0.0 ), vFogWorldPos, fogColor ); vLFogT = applyHeightFog( vec3( 1.0 ), vFogWorldPos, fogColor ) - vLFogI; }
-        else fogLiteV( vFogWorldPos, false, vLFogT, vLFogI );
+      highp vec3 fogP = ( modelMatrix * fogWP ).xyz;
+      #ifdef FOG_WP
+        vFogWorldPos = fogP;
+      #endif
+      vec3 fogT = vec3( 1.0 ), fogI = vec3( 0.0 );
+      if ( fogNear < 0.0 ) {
+        if ( fogLite > 0.5 ) {
+          // (from high up the full sums, per vertex: the result is affine in the colour, so its two ends give T and I)
+          if ( fogSpace > 0.0 ) { fogI = applyHeightFog( vec3( 0.0 ), fogP, fogColor ); fogT = applyHeightFog( vec3( 1.0 ), fogP, fogColor ) - fogI; }
+          else fogLiteV( fogP, false, fogT, fogI );
+        }
+      } else {
+        // a plain linear fog (the hangar's), per vertex as well
+        fogT = vec3( 1.0 - smoothstep( fogNear, fogFar, - mvPosition.z ) ); fogI = fogColor * ( 1.0 - fogT );
       }
+      vLFogT = fogT; vLFogI = fogI;
     #endif
   #endif`;
   C.fog_pars_fragment = `#ifdef USE_FOG
-    uniform vec3 fogColor; varying float vFogDepth; varying vec3 vFogWorldPos;
+    uniform vec3 fogColor;
     #ifdef FOG_EXP2
+      varying float vFogDepth; varying vec3 vFogWorldPos;
       uniform float fogDensity; uniform float fogVtx; varying vec3 vLFogC; varying vec3 vLFogA;
       ${FOG_GLSL}
     #else
-      uniform float fogNear; uniform float fogFar; varying vec3 vLFogT; varying vec3 vLFogI;
+      #ifdef FOG_WP
+        varying vec3 vFogWorldPos;
+      #endif
+      varying mediump vec3 vLFogT; varying mediump vec3 vLFogI;
     #endif
   #endif`;
   C.fog_fragment = `#ifdef USE_FOG
@@ -240,8 +258,7 @@ export function installFog() {
       if ( fogVtx > 0.5 && fogSpace <= 0.0 ) gl_FragColor.rgb = mix( gl_FragColor.rgb, vLFogC, vLFogA );
       else gl_FragColor.rgb = applyHeightFog( gl_FragColor.rgb, vFogWorldPos, fogColor );
     #else
-      if ( fogNear < 0.0 ) gl_FragColor.rgb = gl_FragColor.rgb * vLFogT + vLFogI; // (FogLite: the height fog, per vertex)
-      else gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, smoothstep( fogNear, fogFar, vFogDepth ) );
+      gl_FragColor.rgb = gl_FragColor.rgb * vLFogT + vLFogI; // (FogLite's height fog, or a plain linear fog: per vertex)
     #endif
   #endif`;
   // Low's stand-in for the reflection environment (FOG.envLiteK): without scene.environment the Standard/Physical
