@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.356.0', items: [
+    "New York's parks have their real trees now: Central Park, Prospect Park, Riverside, the Palisades and the rest are thick with woods where the real woods are, with rows of trees along the paths and the park edges, while the big lawns, ballfields and ponds stay open, traced from aerial photos of the parks. The far-away treetops follow the same map, so the woods carry on into the distance.",
+  ] },
   { v: '1.355.0', items: [
     "Far-away trees on Low graphics look like trees again, not round green discs: each one is cut to its own crown's shape (pointy spruces, lumpy oaks), without the dark ring round its edge, and in the same colours as the trees nearby.",
   ] },

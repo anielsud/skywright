@@ -1,6 +1,6 @@
 // Flora's tree and rock placement (#404 step 5): a cell's deterministic candidate sequence, as plain functions of what
 // they read, so the same code can run on the page and, later, in the stream pool. W: World-like (sampleGrid, nearRoad,
-// noise, loc, net, layout (on, pavedAt), landAt, real (waterAt), waterLevel); Fl: Flora-like (forestAt, bare, extra,
+// noise, loc, net, layout (on, pavedAt), landAt, real (waterAt), waterLevel); Fl: Flora-like (forestAt, sharp, bare, extra,
 // groups (dens, denseOnly, rock, vars [{ idx }]), T (base, cand), kinds (broadleaf), keep (airportGround.js KEEP_PARTS:
 // the airport's fence and lights' rectangles, passed in, as that file isn't the workers' to load: it's in the network
 // bake's key, netBake.js NET_CODE), cid (null, or an array each instance's candidate index is pushed to: -1 a fixed tree)). On the page they are the World and
@@ -66,7 +66,7 @@ export function genCellData(W, Fl, cell, dense) {
       e.h = fl ? fl.h(hg) : hg; e.wl = hg - wl + (fl?.wl || 0); // real places: altitudes mapped onto the borrowed biome's
       const dhx = ((gh[k00 + 1] - gh[k00]) * (1 - tz) + (gh[k00 + M + 1] - gh[k00 + M]) * tz) / grid.st, dhz = ((gh[k00 + M] - gh[k00]) * (1 - tx) + (gh[k00 + M + 1] - gh[k00 + 1]) * tx) / grid.st;
       e.s = 1 - 1 / Math.sqrt(1 + dhx * dhx + dhz * dhz);
-      e.F = bil(gF); e.C = bil(gC); e.E = e.F * (1 - e.F) * 4 * (0.5 + 0.5 * (1 - e.C)); e.open = 1 - e.F;
+      e.F = Fl.sharp ? Fl.forestAt(x, z) : bil(gF); /* (Fl.sharp: a city's photo-traced park trees, flora.js setForestMask) */ e.C = bil(gC); e.E = e.F * (1 - e.F) * 4 * (0.5 + 0.5 * (1 - e.C)); e.open = 1 - e.F;
       e.riv = 1 - smoothstep(1.5, 9, e.wl);
       const sparse = i < T.base; let tot = 0;
       for (let k = 0; k < nG; k++) { const g = G[k]; dens[k] = g.denseOnly && sparse ? 0 : Math.max(0, g.dens(e)); tot += dens[k]; } // (Math.max / Math.min, not ternaries: the same answer for a NaN density)
