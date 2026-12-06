@@ -502,7 +502,8 @@ const CITY_GLSL = /* glsl */`
 
 // ---------- water ----------
 // Two materials share one set of uniforms (o.U): the big plane (open water, and the core's fully-wet grid cells) and,
-// with o.shore, the core's shore mesh (World.buildShoreWater), whose edge is the shoreline itself.
+// with o.shore, the core's shore mesh (World.buildShoreWater), whose edge is the shoreline itself. o.lite (Low, #480):
+// the reflection only the sky's horizon and zenith colours (no sky-table read, no clouds in it), FogLite's haze.
 export function waterMaterial(o) {
   const U = o.U || {
     // ground heights for the shore, shallows and foam: the fine baked grid (World.heightTex), relative to the water level
@@ -516,13 +517,28 @@ export function waterMaterial(o) {
   };
   if (!o.U) Object.assign(U, FOG);
   const mat = new THREE.ShaderMaterial({
-    uniforms: U, defines: { ...(o.shore ? { WATER_SHORE: '' } : {}), ...(o.vdepth ? { WATER_VDEPTH: '' } : {}) }, // (vdepth: the ground's depth under each vertex given (aDepth), not read from the fine grid: the baked layout's water, layout/runtime.js)
+    uniforms: U, defines: { ...(o.shore ? { WATER_SHORE: '' } : {}), ...(o.vdepth ? { WATER_VDEPTH: '' } : {}), ...(o.lite ? { WATER_LITE: '' } : {}) }, // (vdepth: the ground's depth under each vertex given (aDepth), not read from the fine grid: the baked layout's water, layout/runtime.js)
     vertexShader: /* glsl */`
       varying vec3 vW;
       #ifdef WATER_VDEPTH
       attribute float aDepth; varying float vDepth;
       #endif
-      void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w;
+      // Where it IS water, it wins the depth test against ground less than lift metres above the water. Beyond the
+      // detail patch the ground is the coarse ~50 m mesh, whose nearly-level shore triangles stick out over (or sink
+      // under) the fine-grid shore by up to a metre or so: seen at a glancing angle they poked through the shallows
+      // as flat sheets and flickered against it. The depth drawn is that of the point on this view ray lift metres
+      // above the water: a vertical tolerance, so it works at any angle (a depth offset along the ray, or
+      // polygonOffset, is worth nothing at a glancing angle). It grows with distance, as the ground's error does, and
+      // stays a small fraction of the camera's height, so from just above the water nothing in front is covered.
+      // (#480 water: per vertex, the vertex moved along its own view ray, so where it lands on screen is unchanged and only
+      // its depth is lifted; the fragment shader no longer writes gl_FragDepth, which turned off early depth testing for
+      // every water pixel, and on tiled GPUs the low-resolution depth test (LRZ) for the rest of the frame. lift is linear in
+      // the distance between its clamps, so over the plane's grid (World.waterGrid: cells a fraction of their distance)
+      // the interpolated depth stays within a hair of the per-pixel one.)
+      void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz;
+        vec3 toCam = cameraPosition - w.xyz; float dist = length(toCam);
+        float lift = min(clamp(dist * 0.00025, 0.02, 1.2), max(toCam.y, 0.0) * 0.1);
+        gl_Position = projectionMatrix * viewMatrix * vec4(w.xyz + toCam * (lift / max(toCam.y, 0.01)), 1.0);
         #ifdef WATER_VDEPTH
         vDepth = aDepth;
         #endif
@@ -540,7 +556,7 @@ export function waterMaterial(o) {
       #ifdef WATER_VDEPTH
       varying float vDepth;
       #endif
-      ${FOG_GLSL}
+      ${o.lite ? FOG_LITE_GLSL : FOG_GLSL}
       vec3 nmap(vec2 p) { return texture2D(nrm, p).xzy * 2.0 - 1.0; }
       // Ground height relative to the water on the core's fine grid, interpolated over the triangles the ground is
       // drawn with (PlaneGeometry's split (a,b,d) + (b,c,d), as World.triAt). wet: is the whole grid cell under water?
@@ -585,16 +601,18 @@ export function waterMaterial(o) {
         n *= mix(1.0, 0.3, exp(-dist / 120.0)); // the long swells barely tilt the surface right under you
         // wind ripples at boat scale (4 m, 1.7 m, 0.7 m), fading out with distance before they could shimmer
         float f1 = exp(-dist / 160.0), f2 = exp(-dist / 60.0), f3 = exp(-dist / 25.0);
-        n += (nmap(p / 4.1 + vec2(uTime * 0.05, uTime * 0.031)) * 0.55 * f1 + nmap(p / 1.7 - vec2(uTime * 0.072, -uTime * 0.043)) * 0.38 * f2 + nmap(p / 0.73 + vec2(uTime * 0.11, uTime * 0.093)) * 0.25 * f3);
+        if (dist < 640.0) n += (nmap(p / 4.1 + vec2(uTime * 0.05, uTime * 0.031)) * 0.55 * f1 + nmap(p / 1.7 - vec2(uTime * 0.072, -uTime * 0.043)) * 0.38 * f2 + nmap(p / 0.73 + vec2(uTime * 0.11, uTime * 0.093)) * 0.25 * f3); // (beyond, under 1% of the tilt: 3 texture reads skipped)
         n = normalize(vec3(n.x, 2.6 + dist * 0.0035 - 0.5 * f1, n.z));
         vec3 v = normalize(cameraPosition - vW);
         float fres = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
         vec3 r = reflect(-v, n);
         vec3 sky = mix(mix(skyHor, skyZen, 0.45), skyZen, pow(clamp(r.y, 0.0, 1.0), 0.45)) * 0.85;
+        #ifndef WATER_LITE
         if (fogSkyMix > 0.001) { vec3 rs = normalize(vec3(r.x, max(r.y, 0.02), r.z)); vec3 ls = skyLook(skyLUT, rs); sky = mix(sky, ls / (1.0 + max(max(ls.r, ls.g), ls.b) * 0.45), 0.6); } // the real sky (atmosphere LUT) in the reflection
         { vec2 cq = r.xz / max(r.y, 0.06) * 2.2 + uTime * 0.003; // fair-weather clouds in the reflection
           float cl = smoothstep(0.55, 0.85, vnoise(cq) * 0.6 + vnoise(cq * 2.7) * 0.3 + vnoise(cq * 7.0) * 0.1) * smoothstep(0.02, 0.25, r.y);
           sky = mix(sky, sky * 1.35 + vec3(0.04), cl * 0.35); }
+        #endif
         float sd = max(dot(r, sunDir), 0.0);
         vec3 spec = sunCol * (pow(sd, 900.0) * 30.0 + pow(sd, 90.0) * 0.6) * (1.0 - rough * 0.5);
         // body colour: shallow -> deep, seabed showing through in the shallows
@@ -617,30 +635,22 @@ export function waterMaterial(o) {
         vec3 col = mix(body, sky, fres) + spec;
         // shoreline foam: animated bands rolling towards the beach
         float shore = 1.0 - smoothstep(0.0, 1.4, depth);
-        float bands = smoothstep(0.55, 0.95, sin(depth * 4.0 - uTime * 1.6 + texture2D(nrm, p / 37.0).r * 4.0) * 0.5 + 0.5);
-        float foam = shore * (0.35 + 0.65 * bands) * foamAmt;
+        float foam = 0.0;
+        if (shore > 0.0) { float bands = smoothstep(0.55, 0.95, sin(depth * 4.0 - uTime * 1.6 + texture2D(nrm, p / 37.0).r * 4.0) * 0.5 + 0.5); foam = shore * (0.35 + 0.65 * bands) * foamAmt; }
         float lightAmt = amb * 0.45 + lit * min(1.0, length(sunCol)) * 0.7;
         col = mix(col, vec3(0.9, 0.93, 0.95) * lightAmt, clamp(foam, 0.0, 1.0) * 0.85);
+        #ifdef WATER_LITE
+        { vec3 fT, fI; fogLiteV(vW, false, fT, fI); col = col * fT + fI; } // (Low: the haze every other Low material takes, FogLite's, here per pixel)
+        #else
         col = applyHeightFog(col, vW, fogColor);
+        #endif
         gl_FragColor = vec4(col, 1.0);
-        // Where it IS water, it wins the depth test against ground less than lift metres above the water. Beyond the
-        // detail patch the ground is the coarse ~50 m mesh, whose nearly-level shore triangles stick out over (or sink
-        // under) the fine-grid shore by up to a metre or so: seen at a glancing angle they poked through the shallows
-        // as flat sheets and flickered against it. The depth written is that of the point on this view ray lift metres
-        // above the water: a vertical tolerance, so it works at any angle (a depth offset along the ray, or
-        // polygonOffset, is worth nothing at a glancing angle). It grows with distance, as the ground's error does, and
-        // stays a small fraction of the camera's height, so from just above the water nothing in front is covered.
-        {
-          vec3 toCam = cameraPosition - vW;
-          float lift = min(clamp(dist * 0.00025, 0.02, 1.2), max(toCam.y, 0.0) * 0.1);
-          vec4 cp = projectionMatrix * viewMatrix * vec4(vW + toCam * (lift / max(toCam.y, 0.01)), 1.0);
-          gl_FragDepth = clamp(cp.z / cp.w * 0.5 + 0.5, 0.0, 1.0);
-        }
+        // (its depth: lifted per vertex, see the vertex shader)
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
   });
-  mat.userData.U = U;
+  mat.userData.U = U; mat.userData.lite = !!o.lite;
   return mat;
 }
 
