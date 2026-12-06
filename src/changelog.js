@@ -2,6 +2,10 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.358.0', items: [
+    "Moving parts in the hangar is smooth now: while you hold a Move, Turn or Size button or drag a slider, the part glides along with your finger instead of the whole vehicle being rebuilt at every step. The balance dots follow it as it moves. When you let go, the vehicle is fitted together again (the joins, the gear legs and the cockpits), as before.",
+    "The hangar is quicker for your tablet to draw on Low graphics: the sky is only painted where you can see it, and the sunlight on the floor comes from a picture made once each time the light changes, instead of being worked out again for every bit of the floor in every frame.",
+  ] },
   { v: '1.357.0', items: [
     "Your own plane is a little quicker to draw on Low graphics: each pilot and passenger is now drawn in one go instead of six pieces, and the cockpit glass in one pass instead of two. They look just the same.",
   ] },
