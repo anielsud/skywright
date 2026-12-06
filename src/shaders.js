@@ -414,13 +414,32 @@ export function terrainMaterial(maps, patch = false) {
   return mat;
 }
 
+// the photo already has the light and shadow of the moment it was taken (satSun): take some of that out, so the
+// game's own sun does the shading, and lift it to the game's ground brightness (also layout/runtime.js groundFade: the
+// fine layout's streets turned to the ground's look towards its edge)
+export const REAL_GROUND_GLSL = /* glsl */`
+  uniform vec3 satSun; uniform float satGain; uniform float satDeshade; uniform vec4 satCliff;
+  vec3 realGround(vec3 c, vec3 n) {
+    float lit = max(dot(n, satSun), 0.0) * 0.75 + 0.25, ref = max(satSun.y, 0.2) * 0.75 + 0.25;
+    float k = mix(1.0, clamp(ref / lit, 0.65, 2.0), satDeshade);
+    // shade in the photo is lit by the blue sky: lifting it must not turn hillsides blue
+    float sh = smoothstep(1.0, 1.6, k);
+    // Sentinel-2 greens read cool next to the game's warm sunlight: warm the darker (vegetated) ground a little
+    float veg = 1.0 - smoothstep(0.08, 0.3, dot(c, vec3(0.3, 0.59, 0.11)));
+    c *= vec3(1.0 + 0.05 * veg, 1.0 + 0.02 * veg, 1.0 - 0.2 * veg);
+    // cliffs: seen from above the satellite hardly sees a wall, and smears the meadow above / forest below down it
+    float cliff = smoothstep(0.42, 0.7, 1.0 - n.y) * (1.0 - smoothstep(0.35, 0.6, dot(c, vec3(0.3, 0.59, 0.11))));
+    c = mix(c, satCliff.rgb * (0.8 + 0.4 * fract(sin(dot(floor(n.xz * 9.0), vec2(12.9, 78.2))) * 43758.5)), cliff * satCliff.a); // (the place's rock colour)
+    c *= vec3(1.0 + 0.06 * sh, 1.0 + 0.03 * sh, 1.0 - 0.3 * sh);
+    return min(c * k * satGain, vec3(0.92));
+  }`;
+
 // Real-world locations (src/realworld.js): two nested squares of satellite imagery, the detailed one fading into
 // the coarse one at its edge. Mipmapped, so from high up it stays smooth. Past the coarse square (and across its last
 // few km, satFarR.w) the ground's own baked albedo takes over: the streamed tiles bake it from the imagery streamed
 // at runtime (geostream.js), brightened by the same gain, so that is taken back out. (No smeared edge row: #151.)
-const REAL_SAT_GLSL = /* glsl */`
-  uniform sampler2D satHi; uniform sampler2D satFar; uniform vec4 satHiR; uniform vec4 satFarR;
-  uniform vec3 satSun; uniform float satGain; uniform float satDeshade; uniform vec4 satCliff; uniform float satDetail;
+const REAL_SAT_GLSL = REAL_GROUND_GLSL + /* glsl */`
+  uniform sampler2D satHi; uniform sampler2D satFar; uniform vec4 satHiR; uniform vec4 satFarR; uniform float satDetail;
   vec3 satColor(vec2 p, vec3 baked) {
     vec2 u = (p - satHiR.xy) * satHiR.z, v0 = (p - satFarR.xy) * satFarR.z, v = clamp(v0, 0.0, 1.0);
     float e = min(min(u.x, 1.0 - u.x), min(u.y, 1.0 - u.y)), ef = min(min(v0.x, 1.0 - v0.x), min(v0.y, 1.0 - v0.y));
@@ -437,22 +456,7 @@ const REAL_SAT_GLSL = /* glsl */`
     far = mix(baked / satGain, far, smoothstep(0.0, satFarR.w, ef));
     return mix(far, hi, smoothstep(0.0, 0.01, e));
   }
-  // the photo already has the light and shadow of the moment it was taken (satSun): take some of that out, so the
-  // game's own sun does the shading, and lift it to the game's ground brightness
-  vec3 realGround(vec3 c, vec3 n) {
-    float lit = max(dot(n, satSun), 0.0) * 0.75 + 0.25, ref = max(satSun.y, 0.2) * 0.75 + 0.25;
-    float k = mix(1.0, clamp(ref / lit, 0.65, 2.0), satDeshade);
-    // shade in the photo is lit by the blue sky: lifting it must not turn hillsides blue
-    float sh = smoothstep(1.0, 1.6, k);
-    // Sentinel-2 greens read cool next to the game's warm sunlight: warm the darker (vegetated) ground a little
-    float veg = 1.0 - smoothstep(0.08, 0.3, dot(c, vec3(0.3, 0.59, 0.11)));
-    c *= vec3(1.0 + 0.05 * veg, 1.0 + 0.02 * veg, 1.0 - 0.2 * veg);
-    // cliffs: seen from above the satellite hardly sees a wall, and smears the meadow above / forest below down it
-    float cliff = smoothstep(0.42, 0.7, 1.0 - n.y) * (1.0 - smoothstep(0.35, 0.6, dot(c, vec3(0.3, 0.59, 0.11))));
-    c = mix(c, satCliff.rgb * (0.8 + 0.4 * fract(sin(dot(floor(n.xz * 9.0), vec2(12.9, 78.2))) * 43758.5)), cliff * satCliff.a); // (the place's rock colour)
-    c *= vec3(1.0 + 0.06 * sh, 1.0 + 0.03 * sh, 1.0 - 0.3 * sh);
-    return min(c * k * satGain, vec3(0.92));
-  }`;
+`;
 
 // A city's open ground (the lots, plazas, pedestrian streets and gaps between buildings: cover.png 0, at the pavements'
 // level, roads.js cityGround) is paved near the camera: concrete slabs 3 m square, a shade off one to the next, darker

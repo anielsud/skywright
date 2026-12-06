@@ -28,10 +28,14 @@ import { STEP } from '../stepClock.js';
 import { sidewalkMaterial, pathMaterial, regionLook, REGION } from '../roadSurface.js';
 // the gravel (tracks and verges): a region's own where it differs (Bora Bora's tracks and verges are coral sand and dirt)
 const GRAVEL = { fr: 0xc8b48e };
-import { terrainMaterial, waterMaterial, FOG } from '../shaders.js';
+import { terrainMaterial, waterMaterial, FOG, REAL_GROUND_GLSL } from '../shaders.js';
 
 const WALL_REACH = 30; /* (m: a retaining wall's box reaches at most this far from the 50 m cell its middle is filed under (a segment is a few metres)) */
 const FINE_D = 900, LOAD_D = 2500; // metres from the camera to a chunk's middle: fine within FINE_D; fetched within LOAD_D
+// (#521) a chunk turning fine in flight fades in over FADE_S s (its streets, pavements and paving from the ground's own
+// look, the imagery with the ground map drawn in, which the coarse level shows, to their own: groundFade), and one
+// turning coarse fades out first: the hand-off between the levels is a blend, not a 500 m square turning sharp at once
+const FADE_S = 2;
 // the meshing workers: the stream pool's (pool.js, #404 step 4), shared with the city's and the roads' jobs; made once a
 // session (main.js asks for it when a flight starts, while the place's data downloads, #371)
 let GEN = 0;
@@ -155,6 +159,11 @@ export class Layout {
     // (yellow centre lines where today's roads paint them, the US places (roadSurface.js LOOK); a desert's verges and dirt
     // tracks a warm brown, the islands' coral sand, not the Alps' grey gravel)
     this.mats = { skirt, ground, tarmac: roadMat('asphalt_d', 0x5a5a5c, true, yellow), alley: roadMat('asphalt_d', 0x5a5a5c), gravel: roadMat('gravel_d', loc.desert ? 0x9c8468 : GRAVEL[REGION[loc.id]] ?? 0xa09684), pavers: roadMat('sidewalk_d', 0xa89a88), walk: sidewalkMaterial({ lean: this.w.qName === 'low' }), track: pathMaterial(REGION[loc.id], { lean: this.w.qName === 'low' }) }; // (track: the gravel's, today's tracks' look, its ruts)
+    /* (#521: the same materials fading in or out, a set for each of FADE_N steps: fadeSet) */
+    const reg = REGION[loc.id], lean = this.w.qName === 'low', D = maps?.detailU;
+    this.fadeMake = D?.satHi ? (u) => ({ tarmac: groundFade(roadMat('asphalt_d', 0x5a5a5c, true, yellow), D, u), alley: groundFade(roadMat('asphalt_d', 0x5a5a5c), D, u), gravel: groundFade(roadMat('gravel_d', loc.desert ? 0x9c8468 : GRAVEL[reg] ?? 0xa09684), D, u), pavers: groundFade(roadMat('sidewalk_d', 0xa89a88), D, u), walk: groundFade(sidewalkMaterial({ lean }), D, u), track: groundFade(pathMaterial(reg, { lean }), D, u) }) : null;
+    this.fadeSets = []; this.fading = new Set(); this.fadeT = 0;
+    if (this.fadeMake) { const one = { value: 1 }; for (const k of ['tarmac', 'alley', 'gravel', 'pavers', 'walk', 'track']) groundFade(this.mats[k], D, one); } // (their own look: the same programs as the steps', none compiled in flight)
     // (a railway's bed, its sleepers and rails (realBuildings.js's look), a rail bridge's deck and a rail tunnel's tube (roads.js's))
     Object.assign(this.mats, { ballast: roadMat('gravel_d', 0x4e463e), sleeper: new THREE.MeshStandardMaterial({ color: 0x5a4a3a, roughness: 0.95 }), steel: new THREE.MeshStandardMaterial({ color: 0x8b9097, metalness: 0.8, roughness: 0.4 }),
       railPair: railPair(), deck: new THREE.MeshStandardMaterial({ color: 0x9a968e, roughness: 0.9 }), tube: new THREE.MeshStandardMaterial({ color: 0x6e6c66, emissive: 0x2a2924, roughness: 0.9, side: THREE.DoubleSide }) });
@@ -376,12 +385,27 @@ export class Layout {
       const s = d.surf, g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(s.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(s.nrm, 3)); g.setAttribute('aAng', new THREE.BufferAttribute(s.ang, 1)); g.setIndex(new THREE.BufferAttribute(s.idx, 1));
       for (let q = 0; q < s.groups.length; q += 3) g.addGroup(s.groups[q], s.groups[q + 1], s.groups[q + 2]);
-      g.computeBoundingSphere(); const surf = new THREE.Mesh(g, this.matList); surf.receiveShadow = true; c.mesh.add(surf); }
+      g.computeBoundingSphere(); const surf = new THREE.Mesh(g, this.matList); surf.receiveShadow = true; surf.userData.lay = 'surf'; c.mesh.add(surf); }
     if (d.water && this.mats.water && level !== 'coarse') { /* (a coarse chunk's water goes into its block's: blockWater) */ const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(d.water.pos, 3)); wg.setAttribute('aDepth', new THREE.BufferAttribute(d.water.dep, 1)); wg.setIndex(new THREE.BufferAttribute(d.water.idx, 1)); wg.computeBoundingSphere(); const wm = new THREE.Mesh(wg, this.mats.water); wm.name = 'layout water'; c.mesh.add(wm); }
     if (level !== 'coarse') for (const name of PARTS) { const p = d.parts[name], mat = this.mats[name]; if (!p) continue; /* (a coarse chunk's: in its block's, blockMesh, #474) */
       const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.BufferAttribute(p.pos, 3)); gg.setAttribute('normal', new THREE.BufferAttribute(p.nrm, 3)); for (const [a, [A, size]] of Object.entries(p.attrs)) gg.setAttribute(a, new THREE.BufferAttribute(A, size)); gg.setIndex(new THREE.BufferAttribute(p.idx, 1));
-      gg.computeBoundingSphere(); const me = new THREE.Mesh(gg, mat); me.receiveShadow = true; c.mesh.add(me); }
+      gg.computeBoundingSphere(); const me = new THREE.Mesh(gg, mat); me.receiveShadow = true; me.userData.lay = name; c.mesh.add(me); }
     const was = c.shown; c.shown = level; if (c.railArr && was !== level) this.nearRails(c); // (the rails and sleepers: near only, sub-pixel further)
+    /* (#521: a chunk turning fine in flight fades in from the coarse level's look) */
+    if (level === 'fine' && this.fadeMake && !this.eager() && !STEP.on) { c.gf = 0; c.gfDir = 1; c.gfStep = -1; this.fading.add(c); this.fadeStep(c); } else { c.gf = 1; c.gfDir = 0; c.gfStep = FADE_N; this.fading.delete(c); }
+  }
+  // (#521) the materials for a fading chunk's step s (0: the ground's look .. FADE_N: their own): one set a step, made once
+  fadeSet(s) { let F = this.fadeSets[s]; if (F) return F; F = this.fadeMake({ value: s / FADE_N }); F.list = [this.mats.ground, F.alley, F.gravel, F.pavers, this.mats.ballast]; return (this.fadeSets[s] = F); }
+  // a fine chunk's meshes drawn with its fade's step's materials (its own at FADE_N)
+  fadeStep(c) {
+    const s = Math.round(c.gf * FADE_N); if (s === c.gfStep || !c.mesh) return; c.gfStep = s; const F = s >= FADE_N ? null : this.fadeSet(s);
+    for (const m of c.mesh.children) { const k = m.userData.lay; if (k === 'surf') m.material = F ? F.list : this.matList; else if (k) m.material = F ? F[k] : this.mats[k]; }
+  }
+  // each frame: the fading chunks a step on (FADE_S s from one end to the other); one faded out is drawn coarse (update's due)
+  fadeOn(now) {
+    const dt = Math.min(0.1, Math.max(0, (now - (this.fadeT || now)) / 1000)); this.fadeT = now; if (!this.fading.size) return;
+    for (const c of this.fading) { c.gf = Math.min(1, Math.max(0, c.gf + c.gfDir * dt / FADE_S)); this.fadeStep(c);
+      if ((c.gfDir > 0 && c.gf >= 1) || (c.gfDir < 0 && c.gf <= 0) || c.shown !== 'fine' || this.chunks.get(c.k) !== c) { this.fading.delete(c); if (c.gfDir < 0) this.dueDirty = true; c.gfDir = 0; } }
   }
   // a chunk's retaining walls (walls.js, worked out with its fine mesh: segments of SEG_N): drawn (a box along each, its
   // faces o0 and o1 out along n from the step, from its foot to its top) and felt by the cars (wallBoxes: as a building's)
@@ -504,6 +528,7 @@ export class Layout {
   update(cam) {
     const t0 = performance.now(), x = cam.position.x, z = cam.position.z, v = this.vel; this.cam.x = x; this.cam.z = z; this.winSync(x, z);
     if (!this.stats) this.begin(x, z);
+    if (this.mats) this.fadeOn(t0); // (#521: the chunks fading in or out a step on)
     // (the camera's ground speed, smoothed over about half a second; a jump (a restart, goto.py) isn't a speed)
     const dt = (t0 - v.t) / 1000; if (!v.t || dt > 2) Object.assign(v, { t: t0, px: x, pz: z });
     else if (dt > 0.05) { const vx = (x - v.px) / dt, vz = (z - v.pz) / dt, k = Math.min(1, dt / 0.5); if (Math.hypot(vx, vz) > 3000) { v.x = v.z = 0; } else { v.x += (vx - v.x) * k; v.z += (vz - v.z) * k; } Object.assign(v, { t: t0, px: x, pz: z }); }
@@ -514,7 +539,10 @@ export class Layout {
     const idle = !this.dueDirty && this.dueAt && Math.abs(x - this.dueAt[0]) < 20 && Math.abs(z - this.dueAt[1]) < 20; if (!idle) { this.dueAt = [x, z]; this.dueDirty = false; }
     const due = []; if (this.mats && !idle) for (const c of this.chunks.values()) { if (!c.d) continue; const d = Math.hypot(c.cx - x, c.cz - z), want = d < FINE_D ? 'fine' : 'coarse';
       if (want === 'coarse' && c.shown && !c.asked.has('coarse')) this.ask(c, 'coarse');
-      const lv = c.d[want] ? want : !c.shown ? Object.keys(c.d)[0] : null; if (lv && lv !== c.shown) due.push([d, c, lv]); } // (not drawn yet: whatever level is in)
+      const lv = c.d[want] ? want : !c.shown ? Object.keys(c.d)[0] : null;
+      /* (#521: a fine one turning coarse fades out first, fadeOn; one wanted fine again while fading out fades back in) */
+      if (c.shown === 'fine' && c.gf > 0 && this.fadeMake && !STEP.on) { if (lv === 'coarse') { if (c.gfDir >= 0) { c.gfDir = -1; this.fading.add(c); } continue; } if (want === 'fine' && c.gfDir < 0) { c.gfDir = 1; this.fading.add(c); } }
+      if (lv && lv !== c.shown) due.push([d, c, lv]); } // (not drawn yet: whatever level is in)
     due.sort((a, b) => a[0] - b[0]); let did = 0;
     const BG = due.length || this.done.length || this.blocksDirty.size || this.rdirty.size || this.skirtsDirty ? grant('layout', BUDGET) : BUDGET; // (the frame's streaming share, frameBudget.js: when there's something to draw or merge)
     for (const [, c, lv] of due) { if (did && performance.now() - t0 >= BG) { this.dueDirty = true; break; } this.show(c, lv); did++; }
@@ -669,8 +697,29 @@ export class Layout {
 // stretch along the line, S: from its stretch's end), less 1e4 inside
 // its carriageway within its crossing's band, for a line nearest somewhere in the triangle (lane bits 128; two streets
 // overlapping without a junction: the crossing's street holds the band, so its zebra stays whole); the lowest score is taken (tools/bake/markcheck.mjs mark: the same)
-const MARK_GLSL = `float mDj(vec4 A, vec4 B) { float dj = abs(A.w) < abs(A.z) ? A.w : A.z; dj = abs(B.x) < abs(dj) ? B.x : dj; return abs(B.y) < abs(dj) ? B.y : dj; }
+// mLine: how much of a pixel h m either side of d (across the street, from a line's middle) a line w m either side of its
+// middle covers (a box filter: a line thinner than a pixel is faint, not a pixel wide at full strength: #521, the lines
+// were bold out to the fine ring's edge and popped there, where the ground map has none)
+const MARK_GLSL = `float mLine(float d, float w, float h) { return clamp((min(d + h, w) - max(d - h, -w)) / (2.0 * h), 0.0, 1.0); }
+float mDj(vec4 A, vec4 B) { float dj = abs(A.w) < abs(A.z) ? A.w : A.z; dj = abs(B.x) < abs(dj) ? B.x : dj; return abs(B.y) < abs(dj) ? B.y : dj; }
 float mScore(vec4 A, vec4 B, vec2 S) { if (B.z <= 0.0) return 1e9; float ex = max(0.0, max(S.x - A.x, A.x - S.y)), d = sqrt(A.y * A.y + ex * ex) - B.z, dj = mDj(A, B); return d < 0.0 && B.w >= 128.0 && mod(floor(B.w / 64.0), 2.0) > 0.5 && dj > ${ZEBRA_IN.toFixed(1)} && dj < ${ZEBRA_OUT.toFixed(1)} ? d - 1e4 : d; }`;
+/* (#521) the fine level's paved materials (the streets, pavements, paving, gravel) turned to the ground's look (the
+   imagery, with the ground map drawn in: shaders.js realGround, as the terrain's material shows it, the coarse level's)
+   by GF (1: their own look; 0: the ground's): a copy of each for each of FADE_N steps (Layout.fadeSet), drawn by a
+   fine chunk fading in or out (fadeStep), the same program as the materials' own (their cache key) with the imagery read
+   in the one branch, taken for a whole draw (a uniform). A real place's only (the imagery's uniforms: maps.detailU, D) */
+const FADE_N = 12;
+function groundFade(m, D, GF) {
+  const ob = m.onBeforeCompile, key = m.customProgramCacheKey.bind(m);
+  m.onBeforeCompile = function (sh, r) { ob.call(this, sh, r);
+    for (const k of ['satHi', 'satHiR', 'satSun', 'satGain', 'satDeshade', 'satCliff']) sh.uniforms[k] = D[k]; sh.uniforms.uGF = GF;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vGF;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGF = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D satHi; uniform vec4 satHiR; uniform float uGF; varying vec2 vGF;\n' + REAL_GROUND_GLSL)
+      .replace('#include <alphamap_fragment>', `if (uGF < 1.0) { vec2 su = clamp((vGF - satHiR.xy) * satHiR.z, 0.0, 1.0); diffuseColor.rgb = mix(realGround(texture2D(satHi, su).rgb, vec3(0.0, 1.0, 0.0)), diffuseColor.rgb, uGF); }
+      #include <alphamap_fragment>`); };
+  m.customProgramCacheKey = () => key() + '|groundFade';
+  return m;
+}
 /* (#474) a fine chunk's rails and sleepers in one mesh (nearRails): the sleeper's and the steel's materials' colour (vertex
    colours), metalness and roughness (aMR) per vertex */
 function railPair() {
@@ -698,18 +747,18 @@ function roadMat(texName, color, marks = false, yellow = 0) {
           if (d2 < bd) { A = vM4; B = vM5; fv = f2; fu = g2; bd = d2; }
           if (d3 < bd) { A = vM6; B = vM7; fv = f3; fu = g3; }
           float vLane = B.w, dj = mDj(A, B);
-          float v = A.y, u = A.x, hw = B.z, aa = fv * 0.8 + 0.005, ua = fu * 0.8 + 0.005;
+          float v = A.y, u = A.x, hw = B.z, h = 0.5 * fv + 0.005; /* (h: half a pixel's footprint across the street, m: mLine) */
           float lanes = max(1.0, mod(vLane, 16.0)), oneway = mod(floor(vLane / 16.0), 2.0), painted = mod(floor(vLane / 32.0), 2.0), zebra = mod(floor(vLane / 64.0), 2.0);
           float paint = 0.0; vec3 col = vec3(0.92);
           if (hw > 0.5 && dj > 0.5) { // (dj below 0: inside the junction's circle)
-            float dash = step(fract(u / 9.0), 0.45) * painted;
+            float dash = mix(step(fract(u / 9.0), 0.45), 0.45, smoothstep(2.0, 6.0, fu)) * painted; /* (a dash a pixel or less along: its average, not a flicker) */
             if (oneway < 0.5) { // two-way: the centre line, and lane lines each side
-              float c = uYellow > 0.5 ? max(1.0 - smoothstep(0.05, 0.05 + aa, abs(abs(v) - 0.12)), 0.0) : (1.0 - smoothstep(0.06, 0.06 + aa, abs(v))) * dash;
+              float c = uYellow > 0.5 ? min(1.0, mLine(v - 0.12, 0.05, h) + mLine(v + 0.12, 0.05, h)) : mLine(v, 0.06, h) * dash;
               if (c > 0.0) { paint = c; col = uYellow > 0.5 ? vec3(0.85, 0.66, 0.12) : vec3(0.92); }
               float per = max(1.0, floor(lanes / 2.0)), lw = hw / per;
-              for (int k = 1; k < 4; k++) { if (float(k) >= per) break; paint = max(paint, (1.0 - smoothstep(0.06, 0.06 + aa, abs(abs(v) - lw * float(k)))) * dash); }
-            } else { float lw = 2.0 * hw / lanes; for (int k = 1; k < 6; k++) { if (float(k) >= lanes) break; paint = max(paint, (1.0 - smoothstep(0.06, 0.06 + aa, abs(v + hw - lw * float(k)))) * dash); } }
-            if (zebra > 0.5 && dj > ${ZEBRA_IN.toFixed(1)} && dj < ${ZEBRA_OUT.toFixed(1)} && abs(v) < hw - 0.3) { paint = max(paint, step(0.5, fract(v / 1.2))); col = vec3(0.92); } // (the zebra)
+              for (int k = 1; k < 4; k++) { if (float(k) >= per) break; paint = max(paint, mLine(abs(v) - lw * float(k), 0.06, h) * dash); }
+            } else { float lw = 2.0 * hw / lanes; for (int k = 1; k < 6; k++) { if (float(k) >= lanes) break; paint = max(paint, mLine(v + hw - lw * float(k), 0.06, h) * dash); } }
+            if (zebra > 0.5 && dj > ${ZEBRA_IN.toFixed(1)} && dj < ${ZEBRA_OUT.toFixed(1)} && abs(v) < hw - 0.3) { paint = max(paint, mix(step(0.5, fract(v / 1.2)), 0.5, smoothstep(0.3, 1.2, fv))); col = vec3(0.92); } // (the zebra; its stripes a pixel or less: their average)
           }
           diffuseColor.rgb = mix(diffuseColor.rgb, col, paint * 0.9);
         }` : ''}`);
