@@ -39,7 +39,7 @@ const LEVEL_D = { low: [5000, 3000, 1800], medium: [8000, 5000, 3000], high: [14
 // 720, 60 degree view), no passages; its upright triangles sorted into SECT compass sectors by the way they face, so
 // the sectors facing wholly away from the camera are left out of the draw range (back faces: never drawn anyway)
 const VIS_MOVE = 20; // (m the camera moves before the tall groups' detail is worked out again: CityScenery.update)
-export const FAR = { d: 1000 }; // (FAR_TOL, SECT: cityBuild.js) (FAR.d: tools/test/jobs/bldfar.js draws the cells near, Infinity, to compare)
+export const FAR = { d: 1000, set: true }; // (FAR_TOL, SECT: cityBuild.js) (FAR.d: tools/test/jobs/bldfar.js draws the cells near, Infinity, to compare; FAR.set false: a group's far cells drawn each on its own, not in one, farSet)
 // the 2 km group meshes (drawn past the cells' range, 3.2 km and more at Low) from copies simplified to FAR_TOL_G (half
 // a pixel at 3 km); room after a group's vertices for the copies' own, a share of its own count (a building whose copy
 // doesn't fit is copied as it is: its sectors still left out)
@@ -443,6 +443,26 @@ export class CityScenery extends CityBuilder {
     const B = c.box; m.userData.far = { off: off.subarray(0, SECT + 1), oE, cx: (B[0] + B[3]) / 2, cz: (B[2] + B[5]) / 2, r: Math.hypot(B[3] - B[0], B[5] - B[2]) / 2 }; // (its middle and its reach round it, level: farRange)
     return m;
   }
+  // The far cells of a group in one mesh (#474: a far cell is a few hundred triangles and its draw is the cost on a
+  // tablet, ~40 of them a frame over Manhattan): their far copies' indices end to end over the group's vertices, all
+  // their sectors (no farRange: the back faces are culled anyway); made again when the group's far cells change (fs:
+  // them, key: which), its old index's buffer freed (not the shared vertices').
+  farSet(g, fs, key) {
+    const n = fs.reduce((s, c) => s + c.fk.length, 0), K = new (fs.some((c) => c.fk.BYTES_PER_ELEMENT === 4) ? Uint32Array : fs[0].fk.constructor)(n);
+    let o = 0; for (const c of fs) { K.set(c.fk, o); o += c.fk.length; }
+    const G = fs[0].fm.geometry, ga = new THREE.BufferGeometry();
+    for (const [k, a] of Object.entries(G.attributes)) ga.setAttribute(k, a); // (shared: uploaded once)
+    ga.setIndex(new THREE.BufferAttribute(K, 1)); ga.index.onUpload(function () { this.array = new this.array.constructor(0); });
+    const bb = new THREE.Box3(), occL = []; for (const c of fs) { bb.union(c.m.geometry.boundingBox); if (c.m.userData.occL) occL.push(...c.m.userData.occL); }
+    ga.boundingBox = bb; ga.boundingSphere = bb.getBoundingSphere(new THREE.Sphere());
+    let m = g.fa;
+    if (m) { const old = m.geometry; old.attributes = {}; old.dispose(); m.geometry = ga; } // (attributes emptied first: dispose frees only its index)
+    else {
+      const gm = g.m; m = g.fa = new THREE.Mesh(ga, this.mat); m.customDepthMaterial = gm.customDepthMaterial;
+      m.position.copy(gm.position); m.scale.copy(gm.scale); m.matrixAutoUpdate = false; m.updateMatrix(); m.receiveShadow = true; this.group.add(m);
+    }
+    m.userData.occL = occL; delete m.userData.occB; g.faKey = key; // (occB: its bounds in the world, worked out again: occlusion.js worldBounds)
+  }
   // a cell's far mesh's draw range (farCell) for the camera at c: the sectors that face wholly away from it from
   // anywhere in the cell left out (all: everything, for the shadow maps, which draw the faces turned from the sun)
   farRange(m, c, all) {
@@ -577,7 +597,8 @@ export class CityScenery extends CityBuilder {
       gf.used += F.n; FS.verts += F.n;
     }
     FS.hash = (FS.hash + o.h) >>> 0; // (order-free: a sum)
-    if (j.ci >= 0) { const c = gf.cells[j.ci]; c.fm = this.farCell(o.K, o.off, o.oE, G, c, g.m); FS.tris += o.nL / 3; this.visAt = null; } // (visAt: its detail worked out next frame, update)
+    if (j.ci >= 0) { const c = gf.cells[j.ci]; c.fm = this.farCell(o.K, o.off, o.oE, G, c, g.m); FS.tris += o.nL / 3; this.visAt = null; // (visAt: its detail worked out next frame, update)
+      c.fk = o.K.subarray(0, o.oE); } // (kept: the group's far mesh is made from it, farSet)
     else { // (the group mesh's index, written over: never longer than the near one it replaces, level for level)
       const ix = g.m.geometry.index;
       if (o.nL <= ix.count) { farPut(ix, o.J, 0, o.nL); g.lvF = o.lv; FS.groupTris += o.nL / 3; FS.groupNear += g.lv[LEVELS.length - 2] / 3; }
@@ -897,15 +918,19 @@ export class CityScenery extends CityBuilder {
     // camera has moved VIS_MOVE m, or groups came in, or the shadows changed, #469)
     const va = this.visAt, moved = !va || va.n !== this.tallGroups.length || va.sh !== this.shadows || (cam.x - va.x) ** 2 + (cam.y - va.y) ** 2 + (cam.z - va.z) ** 2 > VIS_MOVE * VIS_MOVE;
     if (moved) this.visAt = { x: cam.x, y: cam.y, z: cam.z, n: this.tallGroups.length, sh: this.shadows };
+    const farOf = (c) => { const B = c.box, bx = Math.max(B[0] - cam.x, 0, cam.x - B[3]), by = Math.max(B[1] - cam.y, 0, cam.y - B[4]), bz = Math.max(B[2] - cam.z, 0, cam.z - B[5]); return !!c.fm && bx * bx + by * by + bz * bz > FAR.d * FAR.d; }; // (a cell drawn far: its far copies made, past FAR.d from its box)
     if (moved) for (const g of this.tallGroups) {
       const d = Math.hypot(g.x - cam.x, g.z - cam.z) - T * GROUP * 0.7, near = d <= this.levelD[nl - 1], sh = this.shadows && d < 2500; // (shadow maps reach a few km: no need to draw the far skyline into them)
+      // (past FAR.d from the cell's box: its far mesh, farCell; two or more such: the group's far mesh, one draw, farSet)
+      let fs = 0, key = ''; for (const c of g.cells) { c.far = near && farOf(c); if (c.far) { fs++; key += c.x + ',' + c.z + ';'; } }
+      const one = FAR.set && fs >= 2; if (one && g.faKey !== key) this.farSet(g, g.cells.filter((c) => c.far), key);
+      if (g.fa) { g.fa.visible = one; g.fa.castShadow = sh; }
       for (const c of g.cells) {
-        const f = c.fm, B = c.box;
+        const f = c.fm;
         if (!near) { c.m.visible = false; if (f) f.visible = false; continue; }
-        // (past FAR.d from the cell's box: its far mesh, farCell)
-        const bx = Math.max(B[0] - cam.x, 0, cam.x - B[3]), by = Math.max(B[1] - cam.y, 0, cam.y - B[4]), bz = Math.max(B[2] - cam.z, 0, cam.z - B[5]), far = !!f && bx * bx + by * by + bz * bz > FAR.d * FAR.d;
-        c.m.visible = !far; if (f) f.visible = far;
-        if (far) { f.castShadow = sh; this.farRange(f, cam, sh); continue; }
+        const far = c.far;
+        c.m.visible = !far; if (f) f.visible = far && !one;
+        if (far) { if (!one) { f.castShadow = sh; this.farRange(f, cam, sh); } continue; }
         c.m.geometry.setDrawRange(0, d > this.furnD ? c.main : c.all); c.m.castShadow = sh;
       }
       for (const f of g.furn) { f.visible = near && d <= this.furnD; f.castShadow = sh; } // (its roof furniture's instances, FurnK)
@@ -988,7 +1013,7 @@ export class CityScenery extends CityBuilder {
       m.layers.set(OCC_LAYER); hid.push(m);
       const g = m.geometry; tris += (Math.min(g.index.count, g.drawRange.count) / 3) * (m.isInstancedMesh ? m.count : 1);
     };
-    for (const g of this.tallGroups) { test(g.m); for (const c of g.cells) { test(c.m); if (c.fm) test(c.fm); } for (const f of g.furn) test(f); } // (the roof furniture's instances: their own boxes, FurnK.mesh)
+    for (const g of this.tallGroups) { test(g.m); if (g.fa) test(g.fa); for (const c of g.cells) { test(c.m); if (c.fm) test(c.fm); } for (const f of g.furn) test(f); } // (the roof furniture's instances: their own boxes, FurnK.mesh)
     for (const t of this.tiles.values()) { if (t.meshes) for (const m of t.meshes) test(m); if (t.furn) for (const f of t.furn) test(f); }
     Object.assign(S, { cands: C.length, occluders: st.occluders, corners: st.corners, pixels: st.pixels, tested: st.tested, hidden: st.hidden, tris, ms: performance.now() - t0 });
   }
