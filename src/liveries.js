@@ -23,6 +23,7 @@
 import * as THREE from 'three';
 import { PARTS } from './parts.js';
 import { PM } from './planeMaterials.js';
+import { LIVERY } from './materialMerge.js';
 
 export const LIVERIES = {};
 export const liveryOf = (design) => LIVERIES[design?.livery] || null;
@@ -175,6 +176,7 @@ function liveryMaterial(L, base, mask, finish) {
   Object.assign(m, FINISH[finish] || {});
   m.onBeforeCompile = liveryCompile(base, L, mask);
   m.customProgramCacheKey = () => 'skinLivery2';
+  LIVERY.set(m, { L, base, mask }); // (materialMerge.js: one draw for a design's parts, the mask per vertex)
   L.mats.set(key, m);
   return m;
 }

@@ -50,6 +50,7 @@ import { Streaks } from './streaks.js';
 import { WindTunnel } from './windTunnel.js';
 import { BoatFX } from './boatFX.js';
 import { cabinSun, CABIN } from './cabinLight.js';
+import { BATCH } from './acBatch.js';
 import { updateLive, setLiveRenderer } from './liveDisplays.js';
 import { GVision } from './gvision.js';
 import { runGpuBench, benchRows, benchEvent, ownerLabels } from './gpuBench.js';
@@ -847,6 +848,7 @@ function buildFlight(cfg, layoutAt = null) {
     freeKept();
     scene = new THREE.Scene(); scene.matrixAutoUpdate = false; // (never moved: its own matrix made each frame marked the whole scene's world matrices to be made again, frozen or not, ~5k objects a frame at New York, #469)
     world = new World(renderer, scene, { location: cfg.location, quality: qualityTier(), time: cfg.time, weather: cfg.weather, layoutAt, heli: !!(hangar.stats || analyze(hangar.design)).heli }); // (heli: it may start on a rooftop helipad: those buildings built at load, realCity.js buildTall)
+    BATCH.shadows = !!world.q.shadows; // (acBatch.js: without shadow maps, casters and the rest share batches)
     const moonSet = MOONS.find(([k]) => k === cfg.moon)?.[2]; if (moonSet != null) world.setMoonAge(moonSet); // 'real' keeps today's phase
     { const L = (world.early ??= []); L.push(...PARKED.map((i) => sliced(parkedStaticGen(presets[i]), L)), () => world.addParked(PARKED.map((i) => parkedStatic(presets[i])))); } // (kept per design for the session: traffic.js; a plane a frame behind the loading screen: World.early, #469)
     kids = new Set(scene.children);

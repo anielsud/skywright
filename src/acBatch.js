@@ -12,7 +12,13 @@
 // Shaders that use modelMatrix for a mesh's own frame (cabin sun, grime, heat glow) take the batching matrix into
 // account (USE_BATCHING): see cabinLight.js, planeMaterials.js, sonic.js.
 import * as THREE from 'three';
-import { matKey, modeOf, PER_VERTEX, sharedMaterial, withFields, WRAPS, RELIEF_K } from './materialMerge.js';
+import { matKey, modeOf, PER_VERTEX, sharedMaterial, withFields, WRAPS, RELIEF_K, LIVERY, SHARED, hookKey } from './materialMerge.js';
+import { cabinMaterial } from './cabinLight.js';
+import { heatMaterial } from './sonic.js';
+
+// main.js, per flight: whether its tier draws shadow maps. Without them (Low) what casts or receives a shadow, or casts
+// one only from the cockpit, makes no difference to a draw, so those share batches (#474)
+export const BATCH = { shadows: true };
 
 const _m = new THREE.Matrix4(), _inv = new THREE.Matrix4(), FLIP = new THREE.Matrix4().makeScale(-1, 1, 1);
 // A mirrored mesh (a symmetric part's left-hand copy: its matrix has a negative determinant) is drawn by three with its
@@ -48,7 +54,7 @@ const progKey = (m) => [m.type, m.customProgramCacheKey?.() ?? '', m.side, !!m.v
 // drawn by itself again draws with a program compiled at load.
 function withHooks(m) {
   const c = m.clone(); c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; // (clone doesn't copy them)
-  if (WRAPS.has(m)) WRAPS.set(c, WRAPS.get(m)); if (RELIEF_K.has(m)) RELIEF_K.set(c, RELIEF_K.get(m));
+  if (WRAPS.has(m)) WRAPS.set(c, WRAPS.get(m)); if (RELIEF_K.has(m)) RELIEF_K.set(c, RELIEF_K.get(m)); if (LIVERY.has(m)) LIVERY.set(c, LIVERY.get(m)); if (SHARED.has(m)) SHARED.set(c, SHARED.get(m));
   return c;
 }
 // mats: the plane's materials. Returns original -> the material its batch draws with (itself when it has the maps already)
@@ -62,6 +68,40 @@ export function unifiedMaps(mats) {
     for (const m of g) { const miss = [...want].filter(([k]) => !m[k]); if (!miss.length) continue; const c = withHooks(m); for (const [k, ch] of miss) c[k] = neutral(k, ch); out.set(m, c); }
   }
   return out;
+}
+// Fewer programs, more shared draws (#474): a cockpit's parts are cabin-lit (cabinLight.js), the rest of the plane
+// isn't, which doubled the plane's programs (and its draws: a fuselage skin under the cockpit apart from the same skin
+// behind it). The batches draw the rest with the cabin-lit program too, its cabin attributes neutral (cabinLight
+// (1,0,1,0): sky light x1, no glow; cabinSun (1,0,0,0): sun x1), which changes nothing on screen. The cabin light goes
+// under the plane's heat wrapper (sonic.js), where the cabin-lit parts have it.
+const LIT = (m) => m && !Array.isArray(m) && m.isMeshStandardMaterial && !m.transparent && !(m.transmission > 0);
+function cabinLitCopy(m, made) {
+  const chain = []; let x = m;
+  while (WRAPS.has(x)) { const w = WRAPS.get(x); if (w.tag !== 'heat' || !w.U) return null; chain.push(w); x = w.inner; } // (already cabin-lit, or another wrapper: leave it)
+  if (!LIT(x) || x.userData?.cabinLit) return null;
+  let v = cabinMaterial(x); if (!v || v === x) return null; // (shared per material, like the cockpit's own: cabinLight.js)
+  for (let i = chain.length - 1; i >= 0; i--) { v = heatMaterial(v, chain[i].U); made.push(v); }
+  return v;
+}
+// what a batch's geometry reads where its source has no such attribute: what the shader would read without it
+// (only these: any other attribute a shader reads, e.g. the nav lights' own, keeps geometries with and without it apart)
+const DEFAULTS = { cabinLight: [1, 0, 1, 0], cabinSun: [1, 0, 0, 0] };
+const _filled = new WeakMap();
+// (force: the mesh's material got its cabin light here, so any cabin attributes its geometry has (a cockpit part's
+// baked ones, where only some materials took them) are replaced too)
+function filled(g, want, force = false) {
+  const miss = [...want.keys()].filter((k) => DEFAULTS[k] && (!g.attributes[k] || force)); if (!miss.length) return g;
+  const key = miss.join(',') + (force ? '!' : ''); let c = _filled.get(g)?.get(key); if (c) return c;
+  c = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(g.attributes)) if (!miss.includes(k)) c.setAttribute(k, a); if (g.index) c.setIndex(g.index);
+  const n = g.attributes.position.count;
+  for (const k of miss) {
+    const p = want.get(k) || g.attributes[k] || { array: new Float32Array(0), itemSize: 4, normalized: false }, arr = new p.array.constructor(n * p.itemSize), d = DEFAULTS[k];
+    const top = p.normalized && !(arr instanceof Float32Array) ? ({ Uint8Array: 255, Int8Array: 127, Uint16Array: 65535, Int16Array: 32767 }[arr.constructor.name] || 1) : 1;
+    for (let i = 0; i < n; i++) for (let q = 0; q < p.itemSize; q++) arr[i * p.itemSize + q] = d[q] * top;
+    c.setAttribute(k, new THREE.BufferAttribute(arr, p.itemSize, p.normalized));
+  }
+  if (!_filled.has(g)) _filled.set(g, new Map()); _filled.get(g).set(key, c);
+  return c;
 }
 const attrSig = (g) => Object.keys(g.attributes).sort().map((k) => { const a = g.attributes[k]; return k + a.itemSize + a.array.constructor.name + (a.normalized ? 'n' : ''); }).join(',') + (g.index ? '|i' : '|-');
 
@@ -85,17 +125,30 @@ export function batchAircraft(ac) {
     if (flip && g.attributes.tangent) return; // (its handedness would need flipping too: leave it be)
     take.push({ o, g, flip });
   });
-  const U = unifiedMaps(new Set(take.map((x) => x.o.material))); // (the material each batch draws with: unifiedMaps)
+  const made = [], C = new Map(), src = new Set(take.map((x) => x.o.material));
+  if ([...src].some((m) => hookKey(m).includes('cabin>'))) // (only where the plane has plain cabin-lit parts to share with)
+    for (const m of src) C.set(m, cabinLitCopy(m, made) || m);
+  const cab = (m) => C.get(m) || m;
+  const U = unifiedMaps(new Set([...src].map(cab))); // (the material each batch draws with: unifiedMaps)
+  const sh = BATCH.shadows, pre = new Map();
   for (const { o, g, flip } of take) {
-    const mat = U.get(o.material);
-    // (materials that can share a draw, materialMerge.js: equal but for colour, roughness and metalness, or a relief kind,
-    // under hooks with no state of their own, one material with those per vertex, as parkedBatch.js does, #474)
+    const mat = U.get(cab(o.material));
+    // (materials that can share a draw, materialMerge.js: equal but for colour, roughness and metalness, a relief kind or
+    // a livery's mask, under hooks with no state of their own, one material with those per vertex, as parkedBatch.js does, #474)
     const mode = modeOf(mat);
-    const key = mode + '|' + matKey(mat, PER_VERTEX[mode]) + '|' + (o.castShadow ? 1 : 0) + (o.receiveShadow ? 1 : 0) + (o.userData.innerShadow ? 'i' : '') + '|' + o.layers.mask + '|' + attrSig(g); // (interior casters apart: Aircraft.setInsideView switches their batch's shadow)
-    let b = buckets.get(key); if (!b) buckets.set(key, (b = { mat, mode, list: [], cast: o.castShadow, recv: o.receiveShadow, mask: o.layers.mask, inner: !!o.userData.innerShadow }));
-    b.list.push({ o, g, flip, mat });
+    const key = mode + '|' + matKey(mat, PER_VERTEX[mode]) + '|' + (sh ? (o.castShadow ? 1 : 0) + (o.receiveShadow ? 1 : 0) + (o.userData.innerShadow ? 'i' : '') : '') + '|' + o.layers.mask; // (interior casters apart: Aircraft.setInsideView switches their batch's shadow)
+    let p = pre.get(key); if (!p) pre.set(key, (p = { mat, mode, list: [], want: new Map() }));
+    const forced = cab(o.material) !== o.material; if (forced) for (const k of Object.keys(DEFAULTS)) if (!p.want.has(k)) p.want.set(k, null);
+    p.list.push({ o, g, flip, mat, forced }); for (const [k, a] of Object.entries(g.attributes)) if (!p.want.get(k)) p.want.set(k, a);
   }
-  const B = { root, batches: [], entries: [], draws: 0, meshes: 0, owned: [...new Set(U.values())].filter((m) => !U.has(m)) };
+  // (a geometry short of the cabin attributes its batch-mates have gets them neutral, which leaves its look as it was)
+  for (const [key, p] of pre) for (const x of p.list) {
+    x.g = filled(x.g, p.want, x.forced);
+    const k2 = key + '|' + attrSig(x.g), o = x.o;
+    let b = buckets.get(k2); if (!b) buckets.set(k2, (b = { mat: p.mat, mode: p.mode, list: [], cast: false, recv: false, mask: o.layers.mask, inner: sh && !!o.userData.innerShadow }));
+    b.cast ||= o.castShadow; b.recv ||= o.receiveShadow; b.list.push(x);
+  }
+  const B = { root, batches: [], entries: [], draws: 0, meshes: 0, owned: [...new Set([...U.values()].filter((m) => !U.has(m)).concat(made))] };
   for (const b of buckets.values()) {
     // (one mesh batched too: not a draw saved, but its program the batched one, shared with the rest, not a program of its own, #474)
     const mats = new Set(b.list.map((x) => x.mat)), per = mats.size > 1 ? b.mode : 'none';

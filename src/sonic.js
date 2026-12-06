@@ -94,9 +94,9 @@ const HEAT_GLSL = /* glsl */`
     vec3 c = vec3(1.0, 0.06 + 0.8 * pow(t, 1.35), 0.015 + 0.65 * pow(max(t - 0.45, 0.0) * 1.8, 1.6));
     return c * (pow(k, 1.5) * 8.5 + k * 0.3);
   }`;
-function heatMaterial(mat, U) {
+export function heatMaterial(mat, U) {
   const m = mat.clone();
-  m.userData.heat = true; WRAPS.set(m, { inner: mat, tag: 'heat' }); // (materialMerge.js: its hook adds only the plane-wide heat uniforms)
+  m.userData.heat = true; WRAPS.set(m, { inner: mat, tag: 'heat', U }); // (materialMerge.js: its hook adds only the plane-wide heat uniforms)
   const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey(); // keep the skin's own hook (panel skin, livery)
   m.onBeforeCompile = (sh, r) => {
     prev.call(m, sh, r);
