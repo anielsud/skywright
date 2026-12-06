@@ -41,7 +41,11 @@ const IMP_CH = 6; // impostor chunks: 6 x 6 cells (1650 m), each its own draw wi
 // Past IMP_FAR a 3 x 3 block of chunks (~5 km) is drawn as one big chunk instead: with trees out to 12+ km the small
 // chunks far away were ~60 draw calls for little culling gain (far chunks are small on screen and mostly in view).
 const IMP_BIG = 3, IMP_FAR = 3000; /* (3 km, was 6: 13-14 fewer draws a frame on every tier, #434; flying at Low with 4x CPU throttle, flora's worst update and its total were within run-to-run noise of 6 km's. 4 km saved none: no block's middle fell between) */
-const CANOPY_R = 1500; // (m) Low: the far canopy (farCanopy.js) takes over from the trees here, just past the dense ring (1.3 km): past it a cell has only 40 of 450 trees and the forest read as bare ground (#513)
+const CANOPY_R = 2700; // (m) Low: the far canopy (farCanopy.js) takes over from the trees here, just past the dense ring (2.5 km): past it a cell has only 40 of 450 trees and the forest read as bare ground (#513)
+// (was 1.5 km with the dense ring at 1.3 km: from 400-700 m up, the usual cruise, nearly all the ground in view is past
+// 1.5 km, so the trees seemed to arrive only once the plane was nearly over them while the buildings stood to the
+// horizon; streaming wasn't late, the ring was short. At 2.5 km, over Central Park from 650 m: 18.7k -> 41.4k trees, 14.2k
+// -> 25.7k impostors drawn; flying at Mac 4x with a tablet-speed worker the 2.5 km ring is dense ~12 s after arriving)
 // (m) a city's street trees (streetTrees.js) reach this far whatever the tier: past the trees' own reach (Low: CANOPY_R) cells
 // with only them (genCellData cell.only), to cover the detailed ground's edge (layout fine 0.9 km, loaded 2.5 km) and
 // the far canopy (it has the parks and woods, not the streets)
@@ -67,7 +71,7 @@ const FLORA_ORDER = 100;
 // cand: candidates per dense cell, base: per far cell, dense / far: radii (m), lo: model -> impostor distance,
 // near: shadow-casting model radius, budget: ms per frame, imp: impostor buffer, oct: impostor views per axis, cs: px per view
 const TIER = {
-  low: { cand: 450, base: 40, dense: 1300, far: 12000, lo: 150, near: 90, budget: 2, imp: 60000, oct: 4, cs: 64, atlas: 1024, solid: SOLID_D },
+  low: { cand: 450, base: 40, dense: 2500, far: 12000, lo: 150, near: 90, budget: 2, imp: 60000, oct: 4, cs: 64, atlas: 1024, solid: SOLID_D },
   medium: { cand: 800, base: 60, dense: 2000, far: 13000, lo: 190, near: 120, budget: 3, imp: 120000, oct: 6, cs: 48, atlas: 1024 },
   high: { cand: 1700, base: 150, dense: 3200, far: 16000, lo: 270, near: 160, budget: 5, imp: 350000, oct: 8, cs: 80, atlas: 2048 },
   ultra: { cand: 2400, base: 240, dense: 4200, far: 19000, lo: 380, near: 220, budget: 7, imp: 600000, oct: 8, cs: 112, atlas: 2048 },
@@ -686,7 +690,7 @@ export class Flora {
     for (const V of this.vars) V.ext = Math.abs(V.bC.y) + V.bR * 1.42; // reach of a quad from the tree's foot, per unit scale
     if (this.atlas.ready) this.capture();
     // streamed cells
-    this.cells = new Map(); this.queue = []; this.wantAt = null; this.nearAt = null; this.impDirty = true; this.nearDirty = true; this.frame = 0; this.lastImp = -99; this.cellMs = 1;
+    this.cells = new Map(); this.queue = []; this.wantAt = null; this.nearAt = null; this.impDirty = true; this.nearDirty = true; this.impGen = 0; this.impShown = 0; this.frame = 0; this.lastImp = -99; this.cellMs = 1;
     this.felled = new Map();
     this.cover = new GroundCover(this);
     // a baked layout chunk's surface arrived (#294): its cells' trees generated again on it (on its heights,
@@ -807,6 +811,7 @@ export class Flora {
   reset() { for (const c of this.cells.values()) this.cellChanged(c); this.cells.clear(); this.felled.clear(); this.wantAt = null; this.nearDirty = true; }
   // a cell's trees changed (generated, densified, thinned, dropped): its impostor chunk needs a rebuild
   cellChanged(c) {
+    c.ig = this.impGen + 1; // (shown once the impostor job after this change is done: lateNow)
     const ki = Math.floor(c.ci / IMP_CH), kj = Math.floor(c.cj / IMP_CH), bk = Math.floor(ki / IMP_BIG) + ',' + Math.floor(kj / IMP_BIG);
     this.impDirtyCh.add(this.impBig.get(bk) ? 'B' + bk : ki + ',' + kj); this.impDirty = true;
   }
@@ -1077,7 +1082,7 @@ export class Flora {
   // away), grouped in spatial chunks. Only chunks whose cells changed are rebuilt; each is swapped in whole (its
   // count and upload flagged once it's filled). A generator: a slice at a time, and at most ~3 MB of uploads a frame.
   *updateImpostors() {
-    this.impDirty = false; this.lastImp = this.frame;
+    this.impDirty = false; this.lastImp = this.frame; const gen = ++this.impGen;
     const vars = this.vars, keys = [...this.impDirtyCh]; this.impDirtyCh.clear();
     let budget = 0;
     const drop = (k) => { const ch = this.impCh.get(k); if (ch) { this.imp.remove(ch.mesh); if (ch.solid) this.imp.remove(ch.solid); ch.B.g.dispose(); this.impN -= ch.n; this.impCh.delete(k); } };
@@ -1128,6 +1133,20 @@ export class Flora {
       if (big) for (let a = 0; a < IMP_BIG; a++) for (let b = 0; b < IMP_BIG; b++) drop((ki * IMP_BIG + a) + ',' + (kj * IMP_BIG + b)); // the block's small chunks, now drawn by this one
       if ((this.impUp += n * 24) > 3e6) yield 'frame'; // spread big re-uploads over frames
     }
+    this.impShown = gen;
+  }
+  // flight_perf's lateness (main.js lateSample): of the cells within D m of (x, z), those with no trees drawn yet (no data,
+  // or not in their impostor chunk yet: late), and those nearer than the dense radius not drawn dense yet (thin)
+  lateNow(x, z, D) {
+    const Rd = this.T.dense * (this.perfLevel >= 2 ? 0.6 : 1), R = Math.max(D, Rd);
+    let late = 0, thin = 0;
+    for (const c of this.cells.values()) {
+      const d = Math.hypot((c.ci + 0.5) * CELL - x, (c.cj + 0.5) * CELL - z); if (d > R) continue;
+      const shown = !!c.data && c.ig <= this.impShown;
+      if (d <= D && !shown) late++;
+      if (d < Rd && !(shown && c.dense)) thin++;
+    }
+    return { late, thin, q: this.queue.length };
   }
   setPerf(level) {
     this.perfLevel = level;
