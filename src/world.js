@@ -348,7 +348,7 @@ export class World {
       const idx = new Uint16Array((n - 1) * (m - 1) * 6); let q = 0; // (PlaneGeometry's own triangles: a b d, b c d)
       for (let j = 0; j < m - 1; j++) for (let i = 0; i < n - 1; i++) { const a = j * n + i, b = a + n, d = a + 1; idx[q++] = a; idx[q++] = b; idx[q++] = d; idx[q++] = b; idx[q++] = b + 1; idx[q++] = d; }
       c.setIndex(new THREE.BufferAttribute(idx, 1)); c.computeBoundingSphere(); c.computeBoundingBox();
-      const mesh = new THREE.Mesh(c, mat); mesh.receiveShadow = true; g.add(mesh);
+      const mesh = new THREE.Mesh(c, mat); mesh.receiveShadow = true; mesh.userData.core = { n, m }; g.add(mesh); // (core: its grid, for the layout to leave out the cells it draws over, Layout.trimCore)
     }
     geo.dispose();
     return g;
@@ -480,6 +480,15 @@ export class World {
       if (i === SR - 1) { yield; if (this.shadowGen !== my) return; }
     }
     this.shadowTex.needsUpdate = true;
+    let lit = true; for (let k = 0; k < out.length; k += 4) if (out[k] < 254) { lit = false; break; }
+    this.shadowLit = lit; this.shadowUniforms(); // (#480: no hill shades anything (New York): the ground skips the read)
+  }
+  // the terrain shadow's strength in every ground material: 0 when nothing is shaded (shadowLit; the shader then reads
+  // nothing), else the core's and patch's dimmed at night (dark), the others' full as before
+  shadowUniforms() {
+    const lit = this.shadowLit, d = this.shadowDark ?? 0;
+    for (const m of [this.terrainMat, this.patchMat]) if (m) m.userData.U.shadowOn.value = lit ? 0 : 1 - d * 0.8;
+    for (const m of [this.detailMat, this.layout?.mats?.ground, this.layout?.mats?.skirt]) if (m?.userData.U) m.userData.U.shadowOn.value = lit ? 0 : 1;
   }
   detailTexture() { return this.tileNoise(99, [[8, 0.45], [16, 0.25], [32, 0.15], [64, 0.1], [128, 0.05]], [1, 1.01, 0.96], 1, 150, 120); }
   tileNoise(seed, octs, tint, stretch, base, amp) {
@@ -909,7 +918,7 @@ export class World {
       U.skyZen.value.copy(zen).multiplyScalar(1.3).lerp(skyC.clone().multiplyScalar(0.55 + 0.45 * day), 0.35 + dark * 0.6); U.skyHor.value.copy(fogC).lerp(new THREE.Color(1, 0.75, 0.5), golden * 0.3);
       U.amb.value = 0.25 + 0.75 * day; U.rough.value = W.turb * 0.5;
     }
-    for (const m of [this.terrainMat, this.patchMat]) if (m) m.userData.U.shadowOn.value = 1 - dark * 0.8;
+    this.shadowDark = dark; this.shadowUniforms();
     this.fogColor = fogC.clone();
     this.skyDarken = dark;
     // sky dome: sun disc, stars, cirrus
@@ -1393,6 +1402,8 @@ export class World {
       const near = this.tubeSegs.map((t) => [Math.hypot((t[0] + t[3]) / 2 - cp.x, (t[2] + t[5]) / 2 - cp.z), t]).filter((e) => e[0] < 250).sort((p, q) => p[0] - q[0]).slice(0, 24);
       near.forEach(([, t], i) => { TUBES.tubeA.value[i].set(t[0], t[1], t[2], t[6]); TUBES.tubeB.value[i].set(t[3], t[4], t[5], 0); });
       TUBES.tubeN.value = near.length;
+      const B = [1e9, 1e9, -1e9, -1e9, 1e9, -1e9]; for (const [, t] of near) { const r = t[6] + 0.01; B[0] = Math.min(B[0], t[0] - r, t[3] - r); B[1] = Math.min(B[1], t[2] - r, t[5] - r); B[2] = Math.max(B[2], t[0] + r, t[3] + r); B[3] = Math.max(B[3], t[2] + r, t[5] + r); B[4] = Math.min(B[4], t[1] - 0.61, t[4] - 0.61); B[5] = Math.max(B[5], t[1] + 5.91, t[4] + 5.91); }
+      TUBES.tubeBox.value.set(B[0], B[1], B[2], B[3]); TUBES.tubeY.value.set(B[4], B[5]); // (their box: the ground's pixels outside it skip the loop)
     } // (lazy road tiles: a few ms a frame, nearest first)
     this.updatePatch(cp); this.updateDetail(cp);
     if (this.layout && this.patchAt) { const st = this.hStep, x0 = -this.half + this.patchAt[0] * st, z0 = -this.half + this.patchAt[1] * st, e = this.patchP * st; this.layout.coverRect(this.patch, x0, z0, x0 + e, z0 + e); } /* (wholly in drawn layout chunks: not drawn) */
