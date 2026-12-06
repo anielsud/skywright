@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.357.0', items: [
+    "Your own plane is a little quicker to draw on Low graphics: each pilot and passenger is now drawn in one go instead of six pieces, and the cockpit glass in one pass instead of two. They look just the same.",
+  ] },
   { v: '1.356.0', items: [
     "New York's parks have their real trees now: Central Park, Prospect Park, Riverside, the Palisades and the rest are thick with woods where the real woods are, with rows of trees along the paths and the park edges, while the big lawns, ballfields and ponds stay open, traced from aerial photos of the parks. The far-away treetops follow the same map, so the woods carry on into the distance.",
   ] },
