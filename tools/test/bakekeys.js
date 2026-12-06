@@ -4,6 +4,8 @@
 //  - the network bake (assets/real/<id>/net.bin.gz, src/netBake.js): its key's data and code parts (not the stunt sites')
 //  - a city's setbacks overlay (setbacks.bin.gz, src/layout/setbacks.js): the layout's index, city.bin, SETBACK_CODE
 //  - the layout's fine points (layout/index.json mk, src/layout/meshPack.js): MESH_CODE's, which must be mesh.js's imports
+//  - the layout's ground map (groundmap.png, tools/bake/groundmap.mjs: its tEXt 'layout'): the layout's index and the colours
+//    (re-bake: node --import ./tools/test/node/setup.mjs tools/bake/groundmap.mjs <place>)
 // A failure says which file to re-bake: node --import ./tools/test/node/setup.mjs tools/bake/all.mjs <place>.
 import { readFileSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
@@ -14,7 +16,7 @@ import { overlayKey, hashBytes, SETBACK_CODE, setbacksHeader } from '../../src/l
 import { MESH_CODE, meshCodeKey } from '../../src/layout/meshPack.js';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), PLACES = ['islands', 'lauterbrunnen', 'canyon', 'nyc'];
-export const nodeSuite = { files: [...NET_CODE, ...SETBACK_CODE, ...MESH_CODE, 'src/stockBoats.js', 'src/design.js', 'src/boat.js', 'src/parts.js', 'tools/test/bakekeys.js'], headless: true };
+export const nodeSuite = { files: [...NET_CODE, ...SETBACK_CODE, ...MESH_CODE, 'src/stockBoats.js', 'src/design.js', 'src/boat.js', 'src/parts.js', 'tools/test/bakekeys.js', 'tools/bake/groundmap.mjs'], headless: true };
 
 export function cases() { return [...PLACES.map((id) => ({ id: `bakes keyed to today: ${id}`, place: id, cost: 1 })), { id: 'stock boats table', boats: true, cost: 2 }, { id: 'mesh code list', mesh: true, cost: 1 }]; }
 
@@ -44,5 +46,7 @@ export async function runCase(c) {
   }
   { const ix = JSON.parse(readFileSync(d + 'layout/index.json', 'utf8')), now = meshCodeKey(MESH_CODE.map((f) => readFileSync(REPO + f, 'utf8'))), ok = typeof ix.mk === 'string' && ix.mk.startsWith(now + '-');
     out.push({ name: `${id}: layout fine points keyed to today's mesh code`, ok, why: ok ? ix.mk : `STALE: baked ${ix.mk}, today ${now}-... (${fix})` }); }
+  if (existsSync(d + 'groundmap.png')) { const { groundMapKey, groundMapKeyOf } = await import('../bake/groundmap.mjs'), k = groundMapKeyOf(d + 'groundmap.png'), now = groundMapKey(d);
+    out.push({ name: `${id}: ground map keyed to today's layout`, ok: k === now, why: k === now ? k : `STALE: baked ${k}, today ${now} (re-bake: node --import ./tools/test/node/setup.mjs tools/bake/groundmap.mjs ${id})` }); }
   return out;
 }

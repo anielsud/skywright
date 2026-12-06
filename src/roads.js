@@ -437,7 +437,11 @@ export function buildRoadMeshes(w, net) {
   const leanOf = LAY ? new Int8Array(net.roads.length).fill(-1) : null, isLean = (k) => !!leanOf && (leanOf[k] < 0 ? (leanOf[k] = roadBox(net.roads[k]) ? 1 : 0) : leanOf[k]) === 1;
   const rdOf = (k) => (isLean(k) ? { ...net.roads[k], lean: true } : net.roads[k]);
   const far = (b, cam) => Math.max(Math.abs(b[0] - cam.x), Math.abs(b[2] - cam.x)) ** 2 + Math.max(Math.abs(b[1] - cam.z), Math.abs(b[3] - cam.z)) ** 2; // (squared, to its farthest corner)
-  const covered = (b, cam) => !!b && !!cam && far(b, cam) < LAY_D * LAY_D;
+  // (Low with the layout's ground map, #521: a road, junction or plaza wholly in baked chunks is never meshed at any
+  // distance: past the layout's reach the ground's imagery shows it, painted in the layout's colours (realworld.js
+  // groundMapped); its bridges, tubes and lamps still are)
+  const mapped = !!w.real?.mapBmp && w.qName === 'low';
+  const covered = (b, cam) => !!b && !!cam && (mapped || far(b, cam) < LAY_D * LAY_D);
   // the ground's meshes of a tile's roads ks, junctions js and plazas as, merged per material into t's meshes
   const groundMeshes = (t, ks, js, as) => {
     for (const k of ks) roadMesh(rdOf(k), k);

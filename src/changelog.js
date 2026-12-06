@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.336.0', items: [
+    "In New York you can now see the streets all the way out to the haze, and the ground no longer has a circle where it changes from sharp to blurry.",
+  ] },
   { v: '1.335.0', items: [
     "Railway tracks far away in New York are now simpler for your tablet to draw, so the city runs a little smoother.",
   ] },
