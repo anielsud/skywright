@@ -802,6 +802,7 @@ export class CityScenery extends CityBuilder {
   // tile t's job, a step on: sent ('foot'); its footprints' ground looked up and sent back ('build'); built. True once built.
   lowJob(t, hold = false) { // (hold: a tile's buildings already made this frame (lowAdvance), a reply with more waits)
     this.cwL?.drain();
+    if (t.arr) { this.lowArrNow(t); return true; } // (back already, still arriving (lowArriveGen): finished now, never sent again)
     const j = t.job;
     if (!j) { this.lowSend(t); return false; }
     const r = j.reply; if (!r) return false;
@@ -855,6 +856,8 @@ export class CityScenery extends CityBuilder {
     this.statsIn(r.stats);
     t.arr = null; this.lowFinish(t, cells, r.occ, fw);
   }
+  // tile t's arrival finished now (out of turn)
+  lowArrNow(t) { const g = t.arr, A = this.lowArr, k = A ? A.indexOf(g) : -1; if (k >= 0) A.splice(k, 1); while (!g.next().done); }
   // the low tiles back from the workers made, budget ms of them (in order; at least a step of one)
   lowArrived(budget) {
     const A = this.lowArr; if (!A?.length) return; const t0 = performance.now();
@@ -1005,7 +1008,7 @@ export class CityScenery extends CityBuilder {
     return out;
   }
   dropLow(t) {
-    if (t.arr) { const g = t.arr, A = this.lowArr, k = A ? A.indexOf(g) : -1; if (k >= 0) A.splice(k, 1); while (!g.next().done); } // (one still arriving: finished first, then dropped as a built one)
+    if (t.arr) this.lowArrNow(t); // (one still arriving: finished first, then dropped as a built one)
     this.lowCancel(t);
     for (const m of t.meshes || []) { this.group.remove(m); m.geometry.dispose(); }
     for (const f of t.furn || []) { this.group.remove(f); f.geometry.dispose(); f.dispose(); }
