@@ -5,7 +5,7 @@
 // column between us and the ground. Below 5 km none of it runs: update() returns straight away and nothing is changed.
 import * as THREE from 'three';
 import { PLANET, PLANET_R, CLOUD_SEA_GLSL, PLANET_LIGHT_GLSL, Atmosphere, cloudNoiseTexture } from './sky.js';
-import { FOG, FOG_GLSL } from './shaders.js';
+import { FOG, FOG_GLSL, LITE_SPACE } from './shaders.js';
 import { smoothstep } from './noise.js';
 import { MOON_U } from './moon.js';
 
@@ -112,6 +112,7 @@ export class SpaceView {
       atmo.alt = altKm; atmo.rebake(); this.bakeT = 0.12; this.sinceBake = 0; rebake = false;
     }
     this.pendingBake = rebake;
+    if (w.scene.fog?.isFogLite) atmo.readGround(LITE_SPACE); // (Low's haze from up here: shaders.js setLiteFog)
     // sky dome: stars by day from ~25 km, no cirrus once we're above it, a harder and whiter sun
     const u = w.sky.material.uniforms, B = this.base;
     u.stars.value = Math.max(B.stars, 0.45 * smoothstep(22000, 45000, h));

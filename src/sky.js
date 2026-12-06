@@ -149,7 +149,7 @@ export class Atmosphere {
   }
   bake(altKm) {
     const r = this.renderer, prev = r.getRenderTarget();
-    this.mat.uniforms.alt.value = altKm; this.bakedAlt = altKm;
+    this.mat.uniforms.alt.value = altKm; this.bakedAlt = altKm; this.bakeN = (this.bakeN || 0) + 1;
     r.setRenderTarget(this.rt); this.quad.render(r); r.setRenderTarget(prev);
   }
   // The CPU-side colours (fog, hemisphere light) are always those of the sky seen from the ground; the texture is
@@ -192,6 +192,51 @@ export class Atmosphere {
     if (![...co.flat(), ...z].every(Number.isFinite)) return;
     const C = (v) => new THREE.Color(v[0], v[1], v[2]);
     this.ring = { a: C(co[0]), b: C(co[1]), k: C(co[2]), p: C(co[3]), z: C(z) };
+  }
+  // Low from high up (shaders.js setLiteFog, LITE_SPACE): the haze over the ground as this table sees it from up here,
+  // one row looking down (vd.y -0.4) read back without stalling (the GPU hands it over when it gets there; none in
+  // flight twice): the haze's colour L / (1 - T) by azimuth, fitted as fitRing does, and the column's optical depth.
+  readGround(out) {
+    const R = this.renderer, gl = R.getContext(), G = this.gRead;
+    if (G) { // (one in flight: collect it once the GPU is past it, never waiting)
+      const st = gl.clientWaitSync(G.sync, 0, 0);
+      if (st === gl.TIMEOUT_EXPIRED) return;
+      gl.deleteSync(G.sync); this.gRead = null;
+      if (st !== gl.WAIT_FAILED) { gl.bindBuffer(gl.PIXEL_PACK_BUFFER, G.pbo); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, G.buf); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); this.fitGround(G, out); }
+      gl.deleteBuffer(G.pbo); return;
+    }
+    if (!gl.fenceSync || this.gType === 0 || this.gN === this.bakeN) return; // (WebGL 1, or not readable: the defaults; once per bake)
+    const w = this.rt.width, half = SKY_ROWS / 2, row = half - 1 - Math.round(Math.sqrt(0.4) * half - 0.5), prev = R.getRenderTarget();
+    // (three's readRenderTargetPixelsAsync leaves its pack buffer bound until it resolves: any readPixels meanwhile, the
+    // frame probes' included, would land in it)
+    let pbo = null, buf = null;
+    try {
+      R.setRenderTarget(this.rt);
+      if (this.gType === undefined) { // (what this GPU reads half-float targets as: asked once)
+        const ty = gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_TYPE), fm = gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_FORMAT);
+        this.gType = ty === gl.HALF_FLOAT && fm === gl.RGBA ? gl.HALF_FLOAT : gl.getExtension('EXT_color_buffer_float') ? gl.FLOAT : 0;
+        if (!this.gType) return;
+      }
+      buf = this.gType === gl.FLOAT ? new Float32Array(w * 4) : new Uint16Array(w * 4); pbo = gl.createBuffer(); this.gN = this.bakeN;
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo); gl.bufferData(gl.PIXEL_PACK_BUFFER, buf.byteLength, gl.STREAM_READ);
+      gl.readPixels(0, row, w, 1, gl.RGBA, this.gType, 0);
+    } finally { gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); R.setRenderTarget(prev); }
+    const sd = this.mat.uniforms.sunDir.value;
+    this.gRead = { pbo, buf, w, alt: this.bakedAlt, sa: Math.atan2(sd.z, sd.x), sync: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) }; gl.flush(); // (so the GPU gets to it by the next frame)
+  }
+  fitGround({ buf, w, alt, sa }, out) {
+    const f = buf instanceof Float32Array ? (v) => v : THREE.DataUtils.fromHalfFloat, N = 4, M = new Array(N * N).fill(0), V = [...Array(N)].map(() => [0, 0, 0]); let tau = 0;
+    for (let x = 0; x < w; x++) {
+      const a = Math.min(Math.max(f(buf[x * 4 + 3]), 1e-3), 0.999), T = [a ** 0.4279, a, a ** 2.4414], col = [0, 1, 2].map((ch) => f(buf[x * 4 + ch]) / Math.max(1 - T[ch], 1e-3));
+      const c = Math.cos(((x + 0.5) / w - 0.5) * Math.PI * 2 - sa), p = [1, c, c * c, Math.max(c, 0) ** 8];
+      for (let i = 0; i < N; i++) { for (let j = 0; j < N; j++) M[i * N + j] += p[i] * p[j]; for (let ch = 0; ch < 3; ch++) V[i][ch] += p[i] * col[ch]; }
+      tau -= Math.log(a);
+    }
+    const inv = new THREE.Matrix4().fromArray(M).invert().elements;
+    const co = [...Array(N)].map((_, i) => [0, 1, 2].map((ch) => V.reduce((t, v, j) => t + inv[j * N + i] * v[ch], 0)));
+    tau = tau / w * 0.4 / Math.max(1 - Math.exp(-alt / 8), 1e-3); // (along vd.y -0.4, to the whole column's)
+    if (![...co.flat(), tau].every(Number.isFinite)) return;
+    out.a.setRGB(...co[0]); out.b.setRGB(...co[1]); out.k.setRGB(...co[2]); out.p.setRGB(...co[3]); out.tau = tau;
   }
   // colour of direct sunlight after passing through the air (1,1,1 at noon)
   static sunTransmittance(sunDir, haze = 1, out = new THREE.Color(), altKm = 0.6) {
