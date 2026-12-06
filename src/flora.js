@@ -58,10 +58,13 @@ const STREET_FAR = 1 / 3;
 // rebuilt with or without them as it crosses (no cell made again)
 const STREET_NEAR = 700;
 const SMALL_FAR = 2500; // shrubs, logs and stones vanish into the ground texture beyond this
-// Low (IMP_LEAN, #543): an impostor is a tight convex polygon round the tree as its one captured view shows it (IMP_K
-// sides, from the view's support distances: impostorSupport), not the whole square; and past SOLID_D it is drawn
-// solid (no alpha test, the crown's outline only): a fragment shader with no discard keeps early depth rejection
-// (Adreno's LRZ) for the many small far trees
+// Low (IMP_LEAN, #543): an impostor is a tight polygon round the tree as its one captured view shows it, not the whole
+// square; and past SOLID_D it is drawn solid (no alpha test, the crown's outline only): a fragment shader with no
+// discard keeps early depth rejection (Adreno's LRZ) for the many small far trees. The polygon is a star of IMP_K
+// spokes round the view's centre (a fan of IMP_K triangles, IMP_K + 1 vertices), each spoke as long as the tree reaches
+// in its direction (impostorSupport): a spruce is a spire, an oak a lumpy dome with a flat underside, not a disc (the
+// convex 8-gon before it gave every tree the same round outline, its corners filled in the crown's colour). 8 spokes:
+// 9 vertices a tree, one more than the 8-gon; 12 looked the same from 300-600 m (#543)
 const IMP_K = 8, SOLID_D = 400;
 // the trees' meshes (models and impostors, all alpha-tested but Low's solid far form) draw after the rest of the opaque
 // world (renderOrder 0), before the sky (world.js, 1e4): the buildings and the ground in front of them reject their
@@ -405,9 +408,9 @@ const OCT_GLSL = `
   vec3 hemiOctDec(vec2 e) { vec2 p = vec2(e.x + e.y, e.x - e.y) * 0.5; return normalize(vec3(p.x, 1.0 - abs(p.x) - abs(p.y), p.y)); }
   void frameBasis(vec3 d, out vec3 fx, out vec3 fy) { vec3 up = abs(d.y) > 0.999 ? vec3(0.0, 0.0, -1.0) : vec3(0.0, 1.0, 0.0); fx = normalize(cross(up, d)); fy = cross(d, fx); }`;
 // Low's impostor vertex (#543): the one captured view nearest the actual view (as the fragment shader used to pick),
-// and the quad shrunk to a convex IMP_K-gon round the tree in that view: vertex k is where the view's support lines k
-// and k+1 meet (tSup: impostorSupport). s: the vertex in the billboard's frame (units of R, in [-1, 1]); L maps it into
-// the captured view's frame (the atlas cell, [-1, 1])
+// and the quad shrunk to a star round the tree in that view: vertex k < IMP_K is the tip of spoke k (angle k 2pi/IMP_K,
+// its length from tSup: impostorSupport), vertex IMP_K the centre. s: the vertex in the billboard's frame (units of R,
+// in [-1, 1]); L maps it into the captured view's frame (the atlas cell, [-1, 1])
 const LEAN_VERT_GLSL = (N) => `
         vec4 vr = uVar[int(iData.x + 0.5)];
         float sc = abs(iPos.w), R = vr.z * sc;
@@ -432,47 +435,54 @@ const LEAN_VERT_GLSL = (N) => `
         vec3 bxo = vec3(cy * bx.x - sy * bx.z, bx.y, sy * bx.x + cy * bx.z), byo = vec3(cy * by.x - sy * by.z, by.y, sy * by.x + cy * by.z);
         mat2 impL = mat2(dot(bxo, fx), dot(bxo, fy), dot(byo, fx), dot(byo, fy));
         int impK = int(position.x + 0.5), impRow = (int(iData.x + 0.5) * ${N} + int(fa.x + 0.5)) * ${N} + int(fa.y + 0.5);
+        vec4 sp = texelFetch(tSup, ivec2(min(impK, ${IMP_K - 1}), impRow), 0);
         #ifdef IMP_SOLID
         // (the crown's outline, widening to the whole tree's far away: the alpha-tested form's trees grow there too, their
         // alpha raised in the small mips, and a dot of a tree a few pixels wide read smaller than before without it)
-        vec4 sp0 = texelFetch(tSup, ivec2(impK, impRow), 0), sp1 = texelFetch(tSup, ivec2((impK + 1) % ${IMP_K}, impRow), 0);
-        float wf = smoothstep(800.0, 2500.0, cDist), h0 = mix(sp0.g, sp0.r, wf) * 1.5, h1 = mix(sp1.g, sp1.r, wf) * 1.5;
+        float h = mix(sp.g, sp.b, smoothstep(800.0, 2500.0, cDist)) * 1.5;
         #else
-        float h0 = texelFetch(tSup, ivec2(impK, impRow), 0).r * 1.5, h1 = texelFetch(tSup, ivec2((impK + 1) % ${IMP_K}, impRow), 0).r * 1.5;
+        float h = sp.r * 1.5;
         #endif
-        float a0 = float(impK) * ${(2 * Math.PI / IMP_K).toFixed(6)}, a1 = a0 + ${(2 * Math.PI / IMP_K).toFixed(6)};
-        vec2 e0 = vec2(cos(a0), sin(a0)), e1 = vec2(cos(a1), sin(a1));
-        vec2 pc = vec2(h0 * e1.y - h1 * e0.y, e0.x * h1 - e1.x * h0) / ${Math.sin(2 * Math.PI / IMP_K).toFixed(6)};
+        float a0 = float(impK) * ${(2 * Math.PI / IMP_K).toFixed(6)};
+        vec2 pc = impK < ${IMP_K} ? h * vec2(cos(a0), sin(a0)) : vec2(0.0); // (vertex IMP_K: the star's centre)
         impS = clamp(inverse(impL) * pc, -1.0, 1.0);
         vL0 = (impL * impS) * 0.5 + 0.5; vB0 = vr.xy * ${N.toFixed(1)} + fa;
         }
         float tq = fract(iData.y * 7.31), tw = fract(iData.y * 3.17) - 0.5;
         vTint = (0.82 + 0.36 * tq) * vec3(1.0 + tw * 0.22, 1.0, 1.0 - tw * 0.22);
         vFadeT = smoothstep(uLoCut - uBand, uLoCut, cDist);`;
-// The support distances of every captured view (#543): for each variant, view and direction k (angle k 2pi/IMP_K in the
-// atlas cell, [-1, 1]), how far the tree reaches that way. R: everything the alpha test can keep (level 1, any
-// coverage, plus a margin for the blur of the smaller mips: the outline of the alpha-tested form); G: the crown alone
-// (level 2, half covered: thin trunks and twigs gone; the solid form's outline). Stored / 1.5, rounded up.
+// The star of every captured view (#543): for each variant, view and spoke k (angle k 2pi/IMP_K in the atlas cell,
+// [-1, 1]), how far the tree reaches that way. R: the alpha-tested form's spoke, everything the alpha test can keep
+// (level 1, any coverage, plus a margin for the blur of the smaller mips) within a spoke's angle either side, and
+// lengthened by 1 / cos(pi / IMP_K), so the chord between two spokes never cuts into the tree; G: the solid form's,
+// the crown alone (level 2, half covered: thin trunks and twigs gone) in the spoke's own sector (half way to each
+// neighbour); B: as G, the whole tree (level 1, any coverage: the solid form far away). A texel counts in a sector its
+// square reaches into, and reaches as far as its far corner. Stored / 1.5, rounded up.
 function impostorSupport(R, F) {
-  const N = F.oct, cs = F.impCell, rt = F.impSup;
+  const N = F.oct, cs = F.impCell, rt = F.impSup, hw = Math.PI / IMP_K;
   const m = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, uniforms: { tA: { value: F.impRT.textures[0] } },
     vertexShader: 'void main() { gl_Position = vec4(position.xy * 2.0, 0.0, 1.0); }',
     fragmentShader: `precision highp float; uniform sampler2D tA; layout(location = 0) out vec4 o;
-      float sup(ivec2 c0, int lv, int n, float thr, vec2 u) {
-        float h = 0.0, ht = 1.0 / float(n), ex = ht * (abs(u.x) + abs(u.y));
+      // the farthest reach of the texels above thr within angle w of direction a (w1: a second, wider angle, result .y)
+      vec2 reach(ivec2 c0, int lv, int n, float thr, float a, float w, float w1, float e) {
+        vec2 h = vec2(0.0); float ht = 1.0 / float(n);
         for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
           if (texelFetch(tA, (c0 >> lv) + ivec2(x, y), lv).a <= thr) continue;
-          vec2 c = (vec2(x, y) + 0.5) * 2.0 * ht - 1.0; h = max(h, dot(c, u) + ex);
+          vec2 c = (vec2(x, y) + 0.5) * 2.0 * ht - 1.0; float r = length(c), tr = ht * 1.4143;
+          float d = abs(mod(atan(c.y, c.x) - a + ${(3 * Math.PI).toFixed(6)}, ${(2 * Math.PI).toFixed(6)}) - ${Math.PI.toFixed(6)}), s = r > tr ? asin(tr / r) : 4.0;
+          if (d <= w + s) h.x = max(h.x, r + tr * e);
+          if (d <= w1 + s) h.y = max(h.y, r + tr * e);
         }
         return h;
       }
       void main() {
         int k = int(gl_FragCoord.x), row = int(gl_FragCoord.y), v = row / ${N * N}, f = row - v * ${N * N}, fi = f / ${N}, fj = f - fi * ${N};
         ivec2 c0 = ivec2(((v % ${F.impGX}) * ${N} + fi) * ${cs}, ((v / ${F.impGX}) * ${N} + fj) * ${cs});
-        float a = float(k) * ${(2 * Math.PI / IMP_K).toFixed(6)}; vec2 u = vec2(cos(a), sin(a));
-        float hR = sup(c0, 1, ${cs >> 1}, 0.02, u) + 0.06, hG = sup(c0, 2, ${cs >> 2}, 0.5, u);
-        o = vec4(min(ceil(vec2(hR, hG) / 1.5 * 255.0) + 1.0, 255.0) / 255.0, 0.0, 1.0);
+        float a = float(k) * ${(2 * hw).toFixed(6)};
+        vec2 h1 = reach(c0, 1, ${cs >> 1}, 0.02, a, ${hw.toFixed(6)}, ${(2 * hw).toFixed(6)}, 1.0);
+        float hR = (h1.y + 0.06) / ${Math.cos(hw).toFixed(6)}, hG = reach(c0, 2, ${cs >> 2}, 0.5, a, ${hw.toFixed(6)}, 0.0, 0.0).x;
+        o = vec4(min(ceil(vec3(hR, hG, h1.x) / 1.5 * 255.0) + 1.0, 255.0) / 255.0, 1.0);
       }`,
   });
   const q = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), m), sc = new THREE.Scene(); q.frustumCulled = false; sc.add(q);
@@ -566,10 +576,13 @@ function impostorMaterial(F, solid = false) {
         #endif`)
       .replace('#include <map_fragment>', `
         #ifdef IMP_SOLID
-        // (no alpha test: between the leaves a blurred texel holds the atlas's clear colour (0x2a3a22, linear below) as
-        // much as it's empty; take it out, so the gaps have the leaves' colour, darkened for the shade and the ground the
-        // alpha-tested form shows through them: 0.6 matched its mean colour in shots of Brooklyn's trees)
-        impA.rgb = mix(vec3(0.05, 0.09, 0.03), (impA.rgb - (1.0 - impA.a) * vec3(0.0232, 0.0423, 0.0160)) / max(impA.a, 0.05), smoothstep(0.05, 0.3, impA.a)) * 0.6;
+        // (no alpha test: a blurred texel holds the atlas's clear colour (0x2a3a22, linear below) as much as it's empty;
+        // take it out, so a part-covered texel has its leaves' colour (divided by no less than 0.15: noise), and an empty
+        // one, a gap between the star's spokes and the crown, the leaves' mean colour in shade (0.7 of it), not a flat
+        // dark rim round every tree; 0.9 matched the alpha-tested form's mean colour over the same trees (Brooklyn at 300 m))
+        { vec3 CLR = vec3(0.0232, 0.0423, 0.0160);
+          vec3 leaf = max(impA.rgb - (1.0 - impA.a) * CLR, 0.0) / max(impA.a, 0.15);
+          impA.rgb = mix(vec3(0.0175, 0.0252, 0.0050), leaf, smoothstep(0.02, 0.25, impA.a)) * 0.9; }
         #endif
         diffuseColor *= vec4(impA.rgb * vTint * 0.8, impA.a); // no shadow map out here: stand-in for the crown's self-shadowing
         { vec2 mt = u0 * vec2(textureSize(map, 0)); vec2 dx = dFdx(mt), dy = dFdy(mt);
@@ -582,7 +595,7 @@ function impostorMaterial(F, solid = false) {
         // (no alpha test: inside the outline, between the leaves, the normal is the covered texels' (the atlas is
         // cleared to ~0, so a blurred texel divided by its coverage), and straight up where nothing is)
         vec4 impNa = texture2D(tImpN, u0);
-        vec3 impN = mix(vec3(0.0, 1.0, 0.0), impNa.xyz / max(impNa.a, 0.05) * 2.0 - 1.0, smoothstep(0.05, 0.3, impNa.a));
+        vec3 impN = mix(vec3(0.0, 1.0, 0.0), impNa.xyz / max(impNa.a, 0.02) * 2.0 - 1.0, smoothstep(0.02, 0.1, impNa.a));
         #elif defined(IMP_LEAN)
         vec3 impN = texture2D(tImpN, u0).xyz * 2.0 - 1.0;
         #else
@@ -674,7 +687,7 @@ export class Flora {
     this.impRT.textures[0].colorSpace = THREE.SRGBColorSpace;
     this.uVar = { value: this.vars.map((V, i) => { const bs = V.model.geo.boundingSphere; V.bR = bs.radius * 1.02; V.bC = bs.center.clone(); return new THREE.Vector4(i % gx, Math.floor(i / gx), V.bR, bs.center.y); }) };
     this.captured = false;
-    // Low: each view's support distances (impostorSupport, filled by capture) and the solid far form (#543)
+    // Low: each view's star (impostorSupport, filled by capture) and the solid far form (#543)
     this.impSup = W.qName === 'low' ? new THREE.WebGLRenderTarget(IMP_K, NV * N * N, { depthBuffer: false, generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }) : null;
     this.uSolid = { value: this.T.solid || 1e9 };
     this.impMat = impostorMaterial(this);
@@ -712,9 +725,9 @@ export class Flora {
   // an impostor chunk's instance buffers
   impBuf(cap) {
     const g = new THREE.InstancedBufferGeometry();
-    if (this.impSup) { // (Low: the convex IMP_K-gon, its corners numbered in position.x; the shader places them)
-      const pos = new Float32Array(IMP_K * 3), idx = []; for (let k = 0; k < IMP_K; k++) pos[k * 3] = k; for (let k = 1; k < IMP_K - 1; k++) idx.push(0, k, k + 1);
-      g.setIndex(idx); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(IMP_K * 2), 2)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(IMP_K * 3), 3));
+    if (this.impSup) { // (Low: the star, a fan of IMP_K triangles round vertex IMP_K, its vertices numbered in position.x; the shader places them)
+      const nv = IMP_K + 1, pos = new Float32Array(nv * 3), idx = []; for (let k = 0; k < nv; k++) pos[k * 3] = k; for (let k = 0; k < IMP_K; k++) idx.push(IMP_K, k, (k + 1) % IMP_K);
+      g.setIndex(idx); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(nv * 2), 2)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nv * 3), 3));
     } else { const q = new THREE.PlaneGeometry(1, 1); g.index = q.index; g.setAttribute('position', q.attributes.position); g.setAttribute('uv', q.attributes.uv); g.setAttribute('normal', q.attributes.normal); }
     const pos = new Float32Array(cap * 4), data = new Float32Array(cap * 2);
     g.setAttribute('iPos', new THREE.InstancedBufferAttribute(pos, 4).setUsage(THREE.DynamicDrawUsage));
