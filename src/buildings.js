@@ -87,12 +87,33 @@ export function buildingAtlas(cellPx = 256) {
       A.map.needsUpdate = A.data.needsUpdate = A.nrm.needsUpdate = true;
     }
     A.photo = matsLoaded();
+    if (A.packTex) packAtlas(A);
   };
   make();
   if (!A.photo && matReady) matReady.then((ok) => { if (ok) make(); }); // repaint in place once the photos arrive
   _atlases.set(cellPx, A);
   return A;
 }
+
+// Low (#480): the colour atlas with the window and tint masks (tData's r, g) in its alpha, for the lean walls that cut
+// nothing out (one texture read a pixel instead of two). a = 0.5 + 0.5 * tint - 0.5 * window: the two never overlap in
+// a cell (a window's glass is never tinted), and a filtered mix of a window and a tinted wall reads as a frame (neither)
+export function packAtlas(A) {
+  const rd = (cv) => cv.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, cv.width, cv.height).data;
+  const col = rd(A.map.image), d = rd(A.data.image), W = A.map.image.width, H = A.map.image.height;
+  const out = A.packTex?.image.width === W ? A.packTex.image.data : new Uint8Array(W * H * 4), row = W * 4;
+  for (let y = 0; y < H; y++) { const i0 = y * row, o0 = (H - 1 - y) * row; // (rows bottom up: the canvas atlas is uploaded flipped)
+    for (let x = 0; x < row; x += 4) { const i = i0 + x, o = o0 + x;
+      out[o] = col[i]; out[o + 1] = col[i + 1]; out[o + 2] = col[i + 2]; out[o + 3] = Math.max(0, Math.min(255, Math.round(127.5 + 0.5 * d[i + 1] - 0.5 * d[i]))); } }
+  if (!A.packTex) {
+    const t = (A.packTex = new THREE.DataTexture(out, W, H, THREE.RGBAFormat, THREE.UnsignedByteType));
+    t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
+    t.wrapS = A.map.wrapS; t.wrapT = A.map.wrapT; t.anisotropy = LEAN_ANISO;
+  }
+  A.packTex.needsUpdate = true;
+  return A.packTex;
+}
+const LEAN_ANISO = 2; // (the full atlas: 8. Lean walls seen edge-on from the air blur sooner: each anisotropic tap is another read)
 
 function paintAtlas(CELL, photo) {
   // each slot = a content square plus a wrapped gutter (PAD of the slot on every side), so mip-mapping never
@@ -467,6 +488,23 @@ export function buildingDepthMaterial() {
   m.customProgramCacheKey = () => 'bldgDepth1';
   return m;
 }
+// (lean v2) the facade program's bytes for a wall face, fetched per vertex (after vAtl is final: furnMaterial sets it)
+const FV_VERT_HEAD = `#ifdef BLD_FV
+  uniform highp sampler2D tFac; flat varying vec4 vF0; flat varying vec4 vF1; flat varying vec4 vF2; flat varying vec4 vF3; flat varying float vSK;
+  #endif`;
+const FV_VERT = `
+  #ifdef BLD_FV
+  { float fci = floor(vAtl.x + 0.5); vSK = fract(sin(dot(vec2(vAtl.y, 3.7), vec2(12.9898, 78.233))) * 43758.5453); vF0 = vec4(0.0); vF1 = vF0; vF2 = vF0; vF3 = vF0;
+    if (fci > ${NCELL - 0.5}) { int pid = int(fci);
+      vF0 = floor(texelFetch(tFac, ivec2(0, pid), 0) * 255.0 + 0.5); vF1 = floor(texelFetch(tFac, ivec2(1, pid), 0) * 255.0 + 0.5);
+      vF2 = texelFetch(tFac, ivec2(2, pid), 0); vF3 = texelFetch(tFac, ivec2(3, pid), 0); } }
+  #endif`;
+// a lean wall material and its solid twin (not userData: Material.copy JSON-copies that). The twin's lamps follow the
+// cutting one's (realCity.js sets emissiveIntensity on that one by the hour: the solid walls stayed dark at night)
+function twin(mat, s) {
+  mat.solidTwin = s; s.cutTwin = mat;
+  Object.defineProperty(s, 'emissiveIntensity', { get: () => mat.emissiveIntensity, set() {}, configurable: true });
+}
 const rectArr = () => { const a = []; for (let i = 0; i < NCELL; i++) { const w = WIN[i]; a.push(w ? new THREE.Vector4(...w.r) : new THREE.Vector4(2, 2, -1, -1)); } return a; };
 const parArr = () => { const a = []; for (let i = 0; i < NCELL; i++) { const w = WIN[i]; a.push(new THREE.Vector4(w ? w.rec : 0, w ? w.room : 0, w ? w.kind : -1, i === C.METAL || i === C.SEAM || i === C.HANGAR_DOOR || i === C.LOUVRE ? 0.6 : i === C.FRAME ? 0.4 : 0)); } return a; };
 
@@ -479,6 +517,18 @@ const parArr = () => { const a = []; for (let i = 0; i < NCELL; i++) { const w =
 // Lean walls also come solid (mat.solidTwin, #480): no discard at all (no cut-outs, no damage holes), so a tiled GPU
 // can reject hidden walls before shading them (a discard anywhere in a program turns that off for its every draw: the
 // buildings behind buildings were all shaded). useSolid() gives it to the meshes with neither (nearly all of them).
+// Lean v2 (#480 round 5: towns were 56% of a tablet's pixel time at Resolution Full): the facade program's four reads
+// per pixel are made per vertex instead (flat varyings: a wall face is one program), and walls with nothing cut out
+// read one texture, packAtlas's (colour + window/tint masks), at anisotropy 2. setLeanPrev(true) gives back the
+// previous lean programs (gpuBench.js: the 'bld_prev' variant, what this saves on the player's own GPU).
+const LEAN_MATS = new Set(), LEAN2 = { on: true };
+function leanV2(m) {
+  const on = LEAN2.on, pack = on && m._pack;
+  if (on) m.defines.BLD_FV = ''; else delete m.defines.BLD_FV;
+  if (pack) m.defines.BLD_PACK = ''; else delete m.defines.BLD_PACK;
+  m.map = pack ? (m._A.packTex || packAtlas(m._A)) : m._A.map;
+}
+export function setLeanPrev(prev) { LEAN2.on = !prev; let n = 0; for (const r of LEAN_MATS) { const m = r.deref(); if (!m) { LEAN_MATS.delete(r); continue; } leanV2(m); m.needsUpdate = true; n++; } return n; }
 export function buildingMaterial({ cellPx = 256, interiors = true, ground = false, glass = false, lean = false, solid = false } = {}) {
   const A = buildingAtlas(cellPx);
   if (lean) interiors = false;
@@ -492,10 +542,14 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
     Object.assign(sh.uniforms, FOG, U, BLD_U, DMG.U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 atl; varying vec4 vAtl; varying vec3 vWP; ' + DMG_VERT_HEAD)
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvAtl = atl; vWP = (modelMatrix * vec4(position, 1.0)).xyz; ' + DMG_VERT)
-      .replace('#include <fog_vertex>', '#include <fog_vertex>\n' + DMG_VERT_KILL);
+      .replace('#include <fog_vertex>', '#include <fog_vertex>\n' + DMG_VERT_KILL + (lean ? FV_VERT : ''));
+    if (lean) sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + FV_VERT_HEAD);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
       uniform sampler2D tData; uniform highp sampler2D tFac; uniform vec4 uRect[${NCELL}]; uniform vec4 uCP[${NCELL}]; uniform float uDay; uniform vec4 uLit; uniform float uDark; uniform vec4 uProf; uniform float uTime; uniform vec3 uLeanSky; uniform vec4 uLeanK;
       varying vec4 vAtl; varying vec3 vWP; ${DMG_FRAG_HEAD}
+      #ifdef BLD_FV
+      flat varying vec4 vF0; flat varying vec4 vF1; flat varying vec4 vF2; flat varying vec4 vF3; flat varying float vSK;
+      #endif
       #define vDmgP vWP
       float bh1(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       float vn3(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); vec2 o = vec2(1.0, 0.0);
@@ -519,9 +573,13 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
         float fpB = max(max(length(dUx), length(dUy)), 1e-4); // (a pixel's footprint in bays / floors: far away, the lights are averaged)
         if (ci > ${NCELL - 0.5}) {
           int pid = int(ci);
+          #ifdef BLD_FV
+          vec4 f0 = vF0, f1 = vF1, f2 = vF2, f3 = vF3;
+          #else
           vec4 f0 = floor(texelFetch(tFac, ivec2(0, pid), 0) * 255.0 + 0.5), f1 = floor(texelFetch(tFac, ivec2(1, pid), 0) * 255.0 + 0.5), f2 = texelFetch(tFac, ivec2(2, pid), 0), f3 = texelFetch(tFac, ivec2(3, pid), 0);
+          #endif
           float gH = f1.x / 20.0, bH = f1.y / 80.0, b0 = floor(vMapUv.x); int fl = int(f1.w + 0.5);
-          vec3 shopC = shopPal(bh1(vec2(vAtl.y * 0.37 + ci, floor((b0 + 1.0) / 3.0))));
+          float shopH = vAtl.y * 0.37 + ci; // (its colour worked out only for a shop, below)
           ci = f0.x; fFlood = float((fl & 64) != 0);
           bool door0 = b0 == 0.0 && f0.z < 254.5, door2 = f1.z > 0.5 && f0.w < 254.5 && mod(b0, f1.z) < 0.5;
           if ((fl & 32) != 0 && door0 && vMapUv.y < 1.0) ci = f0.z; // (a door from the ground up through the first floor, over any plinth)
@@ -531,7 +589,7 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
             ci = f0.y;
             if (door0) ci = f0.z; else if (door2) ci = f0.w;
             if ((fl & 2) != 0) { // a shop: its colour; some have a striped awning over the window (over the transom)
-              bTint = shopC; float sk = floor((b0 + 1.0) / 3.0);
+              bTint = shopPal(bh1(vec2(shopH, floor((b0 + 1.0) / 3.0)))); float sk = floor((b0 + 1.0) / 3.0);
               if (bh1(vec2(sk + 0.5, vAtl.y * 1.37 + 11.0)) < 0.45) { fAwn = 1.0; awnC = shopPal(bh1(vec2(sk, vAtl.y + 3.1))); }
             } else if ((fl & 4) != 0) bTint = f3.rgb;
             if (bH > 0.0) fShade = 1.0 - 0.4 * smoothstep(gH - 0.35, gH, ly); // in the band's shadow
@@ -549,7 +607,7 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
         const float CCF = ${(1 - 2 * PAD).toFixed(5)}, PADF = ${PAD.toFixed(5)};
         vec2 gdx = dUx * vec2(CCF / ${COLS}.0, CCF / ${ROWS}.0), gdy = dUy * vec2(CCF / ${COLS}.0, CCF / ${ROWS}.0);
         { // never sample coarser than the gutter can protect (the cell's own content stays >= 16 texels across)
-          vec2 ts = vec2(textureSize(map, 0)); float gm = max(length(gdx * ts), length(gdy * ts)), lim = ts.x / ${COLS}.0 / 16.0;
+          vec2 ts = vec2(${A.map.image.width}.0, ${A.map.image.height}.0); float gm = max(length(gdx * ts), length(gdy * ts)), lim = ts.x / ${COLS}.0 / 16.0;
           if (gm > lim) { gdx *= lim / gm; gdy *= lim / gm; } }
         vec4 rc = uRect[ii], cp = uCP[ii];
         vec2 suv = fu; float inWin = 0.0; vec3 rdT = vec3(0.0, 0.0, -1.0);
@@ -576,7 +634,11 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
         vec2 fuc = clamp(suv, 0.0, 1.0) * CCF + PADF;
         vec2 auv = vec2((cxy.x + fuc.x) / ${COLS}.0, 1.0 - (cxy.y + 1.0 - fuc.y) / ${ROWS}.0);
         vec4 bTex = textureGrad(map, auv, gdx, gdy);
+        #ifdef BLD_PACK
+        vec4 bDat = vec4(clamp(1.0 - 2.0 * bTex.a, 0.0, 1.0), clamp(2.0 * bTex.a - 1.0, 0.0, 1.0), 1.0, 1.0); bTex.a = 1.0;
+        #else
         vec4 bDat = textureGrad(tData, auv, gdx, gdy);
+        #endif
         float winM = bDat.r * (1.0 - step(0.5, bJamb));
         float seed = vAtl.y;
         diffuseColor.rgb *= bTex.rgb; diffuseColor.a *= bTex.a;
@@ -602,7 +664,12 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
         vec3 wN = normalize((vec4(Ng, 0.0) * viewMatrix).xyz);
         float wall = 1.0 - smoothstep(0.35, 0.7, abs(wN.y));
         float ground = smoothstep(0.85, 0.95, wN.y) * step(ly, 0.6);
-        diffuseColor.rgb *= 0.92 + 0.16 * bh1(vec2(seed, 3.7)) - 0.08 * wn * (1.0 - winM);
+        #ifdef BLD_FV
+        float seedK = vSK;
+        #else
+        float seedK = bh1(vec2(seed, 3.7));
+        #endif
+        diffuseColor.rgb *= 0.92 + 0.16 * seedK - 0.08 * wn * (1.0 - winM);
         // splash dirt at the foot of walls, rain streaks below roof lines, moss + soot on roofs
         diffuseColor.rgb *= 1.0 - wall * (1.0 - smoothstep(0.0, 0.8, ly)) * 0.35 * (1.0 - winM);
         float roof = smoothstep(0.3, 0.6, wN.y) * (1.0 - ground) * step(0.6, ly);
@@ -643,8 +710,12 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
         // ---- behind the glass ----
         float nightK = emissive.r * (1.0 - dmgDark); // a damaged building's power is out
         vec2 wid = bay + vec2(seed * 0.618, ci * 0.37);
+        #ifdef BLD_LEAN
+        float wh = 0.0, wh2 = 0.0, wh3 = 0.0, bS = 0.0, far = 0.0; // (worked out below only where they're used: by day only wh)
+        #else
         float wh = bh1(wid), wh2 = bh1(wid + 17.3), wh3 = bh1(wid + 41.9);
-        float bS = bh1(vec2(seed, 5.3)), far = smoothstep(1.2, 4.0, fpB); // (bS: how busy the building is; far: average the lights)
+        float bS = bh1(vec2(seed, 5.3)), far = smoothstep(1.2, 4.0, fpB);
+        #endif // (bS: how busy the building is; far: average the lights)
         vec3 rad = vec3(0.0);
         if (winM > 0.01) {
           if (cp.z > 1.5 && cp.z < 3.5) { // stained glass / neon: glow with the painted colour (offices, kind 4: rooms below)
@@ -655,10 +726,12 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
             #ifdef BLD_LEAN
             // who's in with a lamp on, as below (the same hashes), the room behind the pane its average instead of traced;
             // by day the sky in the glass (and only that: no lamp is on before uDark 0.08, so by day none of this is worked out)
+            wh = bh1(wid);
             float fres = 1.0 - abs(dot(Ng, normalize(vViewPosition)));
             vec3 skyG = uLeanK.z * uLeanSky * uDay * (0.1 + 0.35 * fres * fres) * (0.85 + 0.3 * wh);
             rad = skyG;
             if (uDark > 0.08) {
+            wh2 = bh1(wid + 17.3); wh3 = bh1(wid + 41.9); bS = bh1(vec2(seed, 5.3)); far = smoothstep(1.2, 4.0, fpB);
             float isOff = office;
             if (ii == ${C.APT} || ii == ${C.WIN_TALL}) isOff = max(isOff, uProf.x * step(0.5, bh1(vec2(seed, 8.1))));
             float occ = shop > 0.5 ? mix(uLit.z, 0.95, float(ii == ${C.SHOP3_N})) : mix(uLit.x, uLit.y, isOff);
@@ -802,8 +875,9 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
         #endif`);
   };
   mat.defines = { ...(mat.defines || {}), ...(interiors ? { BLD_INTERIOR: '' } : {}), ...(glass ? { BLD_GLASS: '' } : {}), ...(lean ? { BLD_LEAN: '' } : {}) };
-  mat.customProgramCacheKey = () => 'bldg6' + (interiors ? 'i' : '') + (ground ? 'g' : '') + (glass ? 'q' : '') + (lean ? 'l' : '') + (solid ? 's' : '');
-  if (lean && !ground && !solid) { const s = buildingMaterial({ cellPx, interiors, ground, glass, lean, solid: true }); mat.solidTwin = s; s.cutTwin = mat; } // (not userData: Material.copy JSON-copies that)
+  mat.customProgramCacheKey = () => 'bldg6' + (interiors ? 'i' : '') + (ground ? 'g' : '') + (glass ? 'q' : '') + (lean ? 'l' : '') + (solid ? 's' : '') + (lean && LEAN2.on ? '2' : '');
+  if (lean) { mat._A = A; mat._pack = solid || ground; LEAN_MATS.add(new WeakRef(mat)); /* (weak: a World's materials go with it) */ leanV2(mat); }
+  if (lean && !ground && !solid) twin(mat, buildingMaterial({ cellPx, interiors, ground, glass, lean, solid: true }));
   return mat;
 }
 
@@ -845,7 +919,7 @@ export function furnMaterial(opts, steel) {
   };
   const key = mat.customProgramCacheKey;
   mat.customProgramCacheKey = () => key() + 'f';
-  if (mat.solidTwin) { const s = furnMaterial({ ...opts, solid: true }, steel); mat.solidTwin = s; s.cutTwin = mat; }
+  if (mat.solidTwin) twin(mat, furnMaterial({ ...opts, solid: true }, steel));
   return mat;
 }
 // any material drawing the furniture instances in their shapes (tools/test/jobs/bldcull.js: an id colour each)
