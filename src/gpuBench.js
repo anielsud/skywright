@@ -109,6 +109,12 @@ export async function runGpuBench({ renderer, scene, camera, target = null, root
     // fog's sums (a uniform: the varyings are still written and read). no_fog - fog_vs0 is then what the fog's program shape
     // costs (its varyings, its code's registers), fog_vs0 alone what its per-vertex sums cost
     if (scene.fog?.isFogLite) VARIANTS.push(['fog_vs0', () => { FOG.fogLite.value = 0; }, () => { FOG.fogLite.value = 1; }]);
+    // Low (#480 round 8): fog_shape_prev, the FogLite vertex shaders with the from-space branch they carried before
+    // (shaders.js FOG_SHAPE_PREV: a define, so its own programs): what dropping it saved
+    if (scene.fog?.isFogLite) {
+      const defs = new Map(), shape = (on) => { for (const m of mats) { if (on) { defs.set(m, m.defines); m.defines = { ...m.defines, FOG_SHAPE_PREV: '' }; } else if (defs.has(m)) m.defines = defs.get(m); m.needsUpdate = true; } };
+      VARIANTS.push(['fog_shape_prev', () => shape(true), () => shape(false)]);
+    }
     if (!was.env && scene.userData.envPrev) VARIANTS.push(['env_prev', () => { scene.environment = scene.userData.envPrev(); FOG.envLiteK.value = 0; }, () => { scene.environment = was.env; FOG.envLiteK.value = was.envLiteK; }]);
     out.variants = {};
     for (const [name, on, off] of VARIANTS) {

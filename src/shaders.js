@@ -69,8 +69,38 @@ export function setLiteFog(fogColor, camY) {
 
 // (the distances and optical depths are highp whatever the fragment shaders' precision: precision.js; in fp16 the haze
 // over far water and land went wrong past a few km)
-export const FOG_GLSL = /* glsl */`
+// Low's vertex shaders take only FOG_LITE_GLSL (#480 round 8: the tablet's 1.337 gpu_bench, no_fog -14% of the frame while
+// fog_vs0 (the same programs, the fog's sums skipped) ~0: the cost was the programs' shape, and ~94% of every fogged vertex
+// shader was the from-space branch (applyHeightFog twice, 6 sky-table reads, 30 exp/pow) that never runs below 6 km but
+// still sizes the program; World.liteSpace swaps to the FogExp2 programs up there)
+export const FOG_LITE_GLSL = /* glsl */`
   uniform vec3 fogSunDir; uniform vec3 fogSunColor; uniform float fogBase; uniform float fogFalloff; uniform float fogLin;
+  // (Low, FogLite: the cheapest form, per vertex) how much of a point's light gets through the haze (T) and the haze's own
+  // light (I): its colour is T * colour + I. heightFogV's sums with the camera's height term from the CPU (fogLE0), the sky's
+  // colour from the fitted horizon curve and zenith (setLiteFog) instead of the table. black: fade to black (additive things).
+  uniform vec3 fogLA; uniform vec3 fogLB; uniform vec3 fogLC; uniform vec3 fogLP; uniform vec3 fogLZ; uniform vec3 fogLExt; uniform vec3 fogLGlow; uniform vec2 fogLSunH; uniform float fogLE0; uniform vec2 fogLF;
+  // the colour fully hazed-out things take on looking along vd (fogTarget's, from the fitted curve); glow: the sun's share
+  vec3 fogLiteColor(vec3 vd, float glow) {
+    float c = dot(vd.xz, fogLSunH) * inversesqrt(max(dot(vd.xz, vd.xz), 1e-6)), p = max(c, 0.0), p2 = p * p, p4 = p2 * p2;
+    return mix(fogLA + c * (fogLB + c * fogLC) + p4 * p4 * fogLP, fogLZ, sqrt(clamp(vd.y - 0.03, 0.0, 1.0))) + fogLGlow * glow;
+  }
+  void fogLiteV(highp vec3 wp, bool black, out vec3 T, out vec3 I) {
+    highp vec3 rd = wp - cameraPosition;
+    highp float d2 = max(dot(rd, rd), 1e-6), ir = inversesqrt(d2), dist = d2 * ir;
+    highp float k = max(fogFalloff, 1e-7), dh = rd.y;
+    highp float integ = abs(dh) > 1.0 ? (fogLE0 - exp(-k * max(wp.y - fogBase, -200.0))) / (k * dh) : fogLE0;
+    highp float od = fogLin * dist * clamp(integ, 0.3, 4.0);
+    highp float fe = clamp(dist * fogLF.x - fogLF.y, 0.0, 1.0); // (fogEnd's ramp, its sums on the CPU: setLiteFog)
+    od += fe * fe * 8.0;
+    vec3 vd = rd * ir;
+    float s = max(dot(vd, fogSunDir), 0.0), s2 = s * s, s4 = s2 * s2, s8 = s4 * s4, s16 = s8 * s8, s48 = s16 * s16 * s16;
+    vec3 fc = black ? fogSunColor * (s8 * 0.55 + s48 * 0.6) : fogLiteColor(vd, s8 * 0.55 + s48 * 0.6);
+    T = exp2(-od * (black ? vec3(1.442695) : fogLExt)); // (fogLExt carries log2(e): setLiteFog)
+    I = fc * (1.0 - T);
+  }
+`;
+export const FOG_GLSL = /* glsl */`
+  ${FOG_LITE_GLSL}
   uniform sampler2D skyLUT; uniform float fogSkyMix; uniform vec3 fogExt; uniform float fogEnd; uniform float fogSpace; uniform vec3 fogGMap;
   ${SKY_LOOKUP_GLSL}
   // the colour fully hazed-out things take on, looking along vd (also what the sky dome shows below the horizon)
@@ -124,29 +154,6 @@ export const FOG_GLSL = /* glsl */`
     float s2 = s * s, s4 = s2 * s2, s8 = s4 * s4, s16 = s8 * s8, s48 = s16 * s16 * s16;
     fc = base + fogSunColor * (s8 * 0.55 + s48 * 0.6) * (1.0 - sm * 0.6);
     amt = 1.0 - exp(-od * ext);
-  }
-  // (Low, FogLite: the cheapest form, per vertex) how much of a point's light gets through the haze (T) and the haze's own
-  // light (I): its colour is T * colour + I. heightFogV's sums with the camera's height term from the CPU (fogLE0), the sky's
-  // colour from the fitted horizon curve and zenith (setLiteFog) instead of the table. black: fade to black (additive things).
-  uniform vec3 fogLA; uniform vec3 fogLB; uniform vec3 fogLC; uniform vec3 fogLP; uniform vec3 fogLZ; uniform vec3 fogLExt; uniform vec3 fogLGlow; uniform vec2 fogLSunH; uniform float fogLE0; uniform vec2 fogLF;
-  // the colour fully hazed-out things take on looking along vd (fogTarget's, from the fitted curve); glow: the sun's share
-  vec3 fogLiteColor(vec3 vd, float glow) {
-    float c = dot(vd.xz, fogLSunH) * inversesqrt(max(dot(vd.xz, vd.xz), 1e-6)), p = max(c, 0.0), p2 = p * p, p4 = p2 * p2;
-    return mix(fogLA + c * (fogLB + c * fogLC) + p4 * p4 * fogLP, fogLZ, sqrt(clamp(vd.y - 0.03, 0.0, 1.0))) + fogLGlow * glow;
-  }
-  void fogLiteV(highp vec3 wp, bool black, out vec3 T, out vec3 I) {
-    highp vec3 rd = wp - cameraPosition;
-    highp float d2 = max(dot(rd, rd), 1e-6), ir = inversesqrt(d2), dist = d2 * ir;
-    highp float k = max(fogFalloff, 1e-7), dh = rd.y;
-    highp float integ = abs(dh) > 1.0 ? (fogLE0 - exp(-k * max(wp.y - fogBase, -200.0))) / (k * dh) : fogLE0;
-    highp float od = fogLin * dist * clamp(integ, 0.3, 4.0);
-    highp float fe = clamp(dist * fogLF.x - fogLF.y, 0.0, 1.0); // (fogEnd's ramp, its sums on the CPU: setLiteFog)
-    od += fe * fe * 8.0;
-    vec3 vd = rd * ir;
-    float s = max(dot(vd, fogSunDir), 0.0), s2 = s * s, s4 = s2 * s2, s8 = s4 * s4, s16 = s8 * s8, s48 = s16 * s16 * s16;
-    vec3 fc = black ? fogSunColor * (s8 * 0.55 + s48 * 0.6) : fogLiteColor(vd, s8 * 0.55 + s48 * 0.6);
-    T = exp2(-od * (black ? vec3(1.442695) : fogLExt)); // (fogLExt carries log2(e): setLiteFog)
-    I = fc * (1.0 - T);
   }
   // (FOG.fogVtx 2, gpuBench.js fog_prev: as before #480 round 6) the colour hazed-out things take on and how much, per vertex; applyHeightFog's sums, without from space)
   void heightFogV1(highp vec3 wp, vec3 fogCol, out vec3 fc, out vec3 amt) {
@@ -207,7 +214,7 @@ export function installFog() {
   // (#480 round 7b: the non-EXP2 programs (FogLite, and the hangar's linear THREE.Fog) hand the fragments only T and I, and
   // at mediump: vFogDepth and vFogWorldPos were 4 more interpolated floats per pixel, the per-pixel linear-fog branch kept
   // vFogDepth alive in every Low program. FOG_WP (flora's terrain shadow) asks for the world position as well.)
-  C.fog_pars_vertex = `#ifdef USE_FOG\n#ifdef FOG_EXP2\n varying float vFogDepth;\n varying vec3 vFogWorldPos;\n uniform vec3 fogColor; uniform float fogVtx; varying vec3 vLFogC; varying vec3 vLFogA;\n${FOG_GLSL}\n#else\n#ifdef FOG_WP\n varying vec3 vFogWorldPos;\n#endif\n uniform vec3 fogColor; uniform float fogNear; uniform float fogFar; uniform float fogLite; varying mediump vec3 vLFogT; varying mediump vec3 vLFogI;\n${FOG_GLSL}\n#endif\n#endif`;
+  C.fog_pars_vertex = `#ifdef USE_FOG\n#ifdef FOG_EXP2\n varying float vFogDepth;\n varying vec3 vFogWorldPos;\n uniform vec3 fogColor; uniform float fogVtx; varying vec3 vLFogC; varying vec3 vLFogA;\n${FOG_GLSL}\n#else\n#ifdef FOG_WP\n varying vec3 vFogWorldPos;\n#endif\n uniform vec3 fogColor; uniform float fogNear; uniform float fogFar; uniform float fogLite; varying mediump vec3 vLFogT; varying mediump vec3 vLFogI;\n#ifdef FOG_SHAPE_PREV\n${FOG_GLSL}\n#else\n${FOG_LITE_GLSL}\n#endif\n#endif\n#endif`;
   C.fog_vertex = `#ifdef USE_FOG
     vec4 fogWP = vec4( transformed, 1.0 );
     #ifdef USE_INSTANCING
@@ -230,8 +237,12 @@ export function installFog() {
       if ( fogNear < 0.0 ) {
         if ( fogLite > 0.5 ) {
           // (from high up the full sums, per vertex: the result is affine in the colour, so its two ends give T and I)
-          if ( fogSpace > 0.0 ) { fogI = applyHeightFog( vec3( 0.0 ), fogP, fogColor ); fogT = applyHeightFog( vec3( 1.0 ), fogP, fogColor ) - fogI; }
-          else fogLiteV( fogP, false, fogT, fogI );
+          // (from high up the world draws with the FogExp2 programs instead: World.liteSpace. FOG_SHAPE_PREV: gpuBench.js's
+          // fog_shape_prev, the from-space branch kept as before #480 round 8, the result affine in the colour)
+          #ifdef FOG_SHAPE_PREV
+          if ( fogSpace > 0.0 ) { fogI = applyHeightFog( vec3( 0.0 ), fogP, fogColor ); fogT = applyHeightFog( vec3( 1.0 ), fogP, fogColor ) - fogI; } else
+          #endif
+          fogLiteV( fogP, false, fogT, fogI );
         }
       } else {
         // a plain linear fog (the hangar's), per vertex as well

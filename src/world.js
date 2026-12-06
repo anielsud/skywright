@@ -20,7 +20,7 @@ import { terrainDetailUniforms } from './terrainTex.js';
 import { CascadedShadows, NEAR_SHADOW } from './cascades.js';
 import { REAL_LOCATIONS, realData } from './realworld.js';
 import { groundMapped } from './groundMap.js';
-import { SpaceView } from './space.js';
+import { SpaceView, SPACE_START } from './space.js';
 import { RealScenery } from './realBuildings.js';
 import { Destruction } from './destruction.js';
 import { SLAB } from './roadgrade.js';
@@ -39,6 +39,8 @@ import { Layout } from './layout/runtime.js';
 import { junctionShapes } from './junctions.js';
 import { layoutWanted } from './layout/format.js';
 import { decodeNet, netHeader, netKey } from './netBake.js';
+// Low: where the world swaps fog programs (liteSpace; fogSpace starts at 6 km), and where it starts compiling the high ones
+const LITE_UP = 5900, LITE_DOWN = 5600, LITE_PREP = SPACE_START - 1000;
 import { rawHeight, shoreSnap, workOutNet } from './netWork.js';
 import { Ground, shareable, nearRoadIn } from './ground.js';
 
@@ -795,6 +797,36 @@ export class World {
     return group;
   }
 
+  // Low (#480 round 8): the FogLite programs have no from-space haze (shaders.js FOG_LITE_GLSL: it was most of every fogged
+  // vertex shader), so from just below where it starts (space.js fogSpace, from 6 km) the world draws with the FogExp2
+  // programs (the fog per vertex with the sky table, the from-space part per pixel: Low as before #480 round 7). Those are
+  // compiled ahead while climbing, a program at a time (the tablet links serially, ~75 ms each), so crossing the line is a
+  // cache lookup; three keeps both programs per material, coming back down is one too.
+  liteSpace(camera) {
+    const lo = this.fogLow; if (!lo) return;
+    const h = camera.position.y, cur = this.scene.fog, high = cur === this.fogHigh;
+    const want = h > LITE_UP ? true : h < LITE_DOWN ? false : high;
+    if (want !== high && (cur === lo || high)) {
+      const to = want ? this.fogHigh : lo; to.color.copy(cur.color); to.density = cur.density; this.scene.fog = to; FOG.fogLite.value = want ? 0 : 1;
+    }
+    if (!want && h > LITE_PREP && cur === lo) this.prepHigh(camera);
+  }
+  // one new FogExp2 program every third frame at most: every fogged mesh in the scene, through three's compile with the high fog
+  prepHigh(camera) {
+    if ((this.prepN = (this.prepN || 0) + 1) % 3) return; // (every third frame: a climb from 4 to 5.9 km has thousands)
+    const R = this.renderer, sc = this.scene, P = R.info.programs;
+    if (!this.prepQ || (this.prepQ.length === 0 && this.t - this.prepT > 5)) { // (again every 5 s: things stream in)
+      this.prepT = this.t; this.prepSeen ??= new WeakSet(); this.prepQ = [];
+      sc.traverse((o) => { if ((o.isMesh || o.isPoints || o.isLine) && o.material && !this.prepSeen.has(o.material) && [].concat(o.material).some((m) => m.fog)) { this.prepSeen.add(o.material); this.prepQ.push(o); } });
+    }
+    const n0 = P?.length ?? 0, fog = sc.fog;
+    try {
+      sc.fog = this.fogHigh;
+      // (a root of one object: three's compile walks the whole scene for its lights each call, the root only for materials)
+      for (let k = 0; k < 6 && this.prepQ.length && (P?.length ?? 0) === n0; k++) { const o = this.prepQ.pop(); if (o.parent) R.compile({ traverseVisible() {}, traverse: (cb) => cb(o) }, camera, sc); }
+    } finally { sc.fog = fog; }
+  }
+
   // ---------------- sky / light ----------------
   buildSky() {
     // physically based sky: atmosphere LUT shared by the dome, the reflection map and the aerial-perspective fog
@@ -802,7 +834,8 @@ export class World {
     FOG.skyLUT.value = this.atmo.texture;
     const lean = this.qName === 'low';
     // (Low: the height fog's cheapest form, per vertex, shaders.js FogLite, #480)
-    this.scene.fog = lean ? new FogLite(0xbfd1e5) : new THREE.FogExp2(0xbfd1e5, 0.00005); FOG.fogLite.value = lean ? 1 : 0; // (Low: the sky's colour per vertex, sky.js skyMaterial lean: a finer dome then, 3.75 degrees a step)
+    this.scene.fog = lean ? new FogLite(0xbfd1e5) : new THREE.FogExp2(0xbfd1e5, 0.00005); FOG.fogLite.value = lean ? 1 : 0;
+    if (lean) { this.fogLow = this.scene.fog; this.fogHigh = new THREE.FogExp2(0xbfd1e5, 0.00005); } // (liteSpace) // (Low: the sky's colour per vertex, sky.js skyMaterial lean: a finer dome then, 3.75 degrees a step)
     const sky = new THREE.Mesh(new THREE.SphereGeometry(1000, lean ? 96 : 48, lean ? 48 : 24), skyMaterial(this.atmo.texture, { lean, fog: { glsl: FOG_GLSL, uniforms: FOG, color: this.scene.fog.color } }));
     sky.frustumCulled = false; sky.renderOrder = 1e4; // (last of the opaque things, depth-tested at the far plane (depth 1, LessEqual): early-Z skips it wherever the city or the ground already drew, half a frame's fragments low over NYC, #463)
     this.sky = sky; this.scene.add(sky);
@@ -1446,7 +1479,8 @@ export class World {
     this.deck.renderOrder = this.deck2.renderOrder = aboveDeck ? 3 : 1; // over the low scud when seen from above
     this.sky.visible = !W.cover || aboveDeck;
     this.renderer.setClearColor(this.scene.fog.color);
-    if (this.scene.fog.isFogLite) setLiteFog(this.scene.fog.color, camera.position.y);
+    this.liteSpace(camera);
+    if (this.scene.fog.isFogLite || this.fogLow) setLiteFog(this.scene.fog.color, camera.position.y); // (Low's clouds take it up high too)
     this.waterMat.userData.U.fogColor.value.copy(this.scene.fog.color);
     this.updatePrecip(dt, camera, camVel);
     // lightning
