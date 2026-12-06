@@ -2,6 +2,10 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.346.0', items: [
+    "From way up in space, New York no longer sits in a strange dark patch: the far-away buildings and treetops sink into the ground as you climb, so the city looks like the rest of the Earth.",
+    "Up in space, the sun now glows so you can tell it apart from the moon. There was only ever one moon!",
+  ] },
   { v: '1.345.0', items: [
     "The hangar runs smoother on Low graphics: the pilot and the toolboxes, shelves and barrels around the hangar are drawn with fewer little triangles, the glass on the generator and the wall clock no longer makes your tablet draw the whole hangar twice, and while you spin the camera around the picture is drawn a bit smaller and goes sharp again as soon as you stop.",
   ] },
