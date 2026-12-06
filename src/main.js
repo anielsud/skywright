@@ -1079,7 +1079,7 @@ function flightReady(f, frames, loaded) {
 // triangles (#388: where a device's frame goes). 'start': the first 10 s; 'steady': 10 s once STEADY_AT s in, past
 // the start's one-off building (streaming as you fly stays in)
 const STEADY_AT = 60;
-const newPerfRec = (rec, window) => { diag.start(); return { ms: [], js: [], gap: [], rd: [], st: [], share: [], calls: [], tris: [], alt: [], agl: [], spd: [], ck: 0, sum: 0, gaps: 0, late: { n: 0, at: 0, city: 0, cityN: 0, cityMax: 0, bare: 0, coarse: 0 }, rec, window }; };
+const newPerfRec = (rec, window) => { diag.start(); return { ms: [], js: [], gap: [], rd: [], st: [], share: [], calls: [], tris: [], alt: [], agl: [], spd: [], ck: 0, sum: 0, gaps: 0, late: { n: 0, at: 0, city: 0, cityN: 0, cityMax: 0, bare: 0, coarse: 0, flora: 0, floraN: 0, floraMax: 0, thinN: 0, floraQ: 0 }, rec, window }; };
 const fstat = { js: 0, rd: 0, st: 0, share: 0, calls: 0, tris: 0 }; // (the last drawn frame's: frame() fills it)
 function perfFrame(f, ms) {
   const P = f.perfRec; if (f.paused || document.hidden) return; // (paused or in the background: not the device's frame rate)
@@ -1093,12 +1093,15 @@ function perfFrame(f, ms) {
 // streaming's lateness about the aircraft (#475: what should be there by now and isn't), a sample: the city's low tiles
 // with buildings within LATE_CITY m not built (city: samples with any, city_late_pct; cityN: their count, summed; within lowR, the
 // tiles it wants), the layout's chunks within LATE_BARE m with nothing drawn (bare) or within LATE_FINE m not drawn fine
-const LATE_CITY = 300, LATE_BARE = 900, LATE_FINE = 450;
+// and the tree cells within LATE_TREES m with no trees drawn (flora: samples with any, flora_late_pct; floraN their count),
+// those inside the trees' dense ring not drawn dense yet (thinN, flora_thin_avg) and Flora's queue (floraQ) (flora.js lateNow)
+const LATE_CITY = 300, LATE_BARE = 900, LATE_FINE = 450, LATE_TREES = 900;
 function lateSample(w, x, z, L) {
   L.n++; const C = w.towns?.city, LY = w.layout;
   let late = false;
   if (C?.lateLow) { if (C.lateLow(x, z, LATE_CITY)) { L.city++; late = true; } const n = C.lateLow(x, z, C.lowR); L.cityN += n; L.cityMax = Math.max(L.cityMax, n); }
   if (LY?.lateNow) { if (LY.lateNow(x, z, LATE_BARE).bare) { L.bare++; late = true; } if (LY.lateNow(x, z, LATE_FINE).coarse) { L.coarse++; late = true; } }
+  const FL = w.flora; if (FL?.lateNow) { const f = FL.lateNow(x, z, LATE_TREES); if (f.late) { L.flora++; late = true; } L.floraN += f.late; L.floraMax = Math.max(L.floraMax, f.late); L.thinN += f.thin; L.floraQ += f.q; }
   diag.poolSample(late); // (the pool idle while something's late: dispatch, not the workers' speed; diag.js idle_late_pct)
 }
 function flightPerf(f, complete) {
@@ -1110,7 +1113,7 @@ function flightPerf(f, complete) {
     const R = P.rec, stats = { ...frameStats(P.ms), gaps: P.gaps, complete, perf_level: perf.level, res_scale: +perf.scale.toFixed(2), window: P.window,
       js_p50: r1(med(P.js)), render_p50: r1(med(P.rd)), stream_p50: r1(med(P.st)), stream_max: r1(Math.max(0, ...P.st)), share_p50: r1(med(P.share)), calls_p50: med(P.calls), tris_k_p50: Math.round(med(P.tris) / 1000), canvas_w: renderer.domElement.width, canvas_h: renderer.domElement.height, msaa: MSAA, far_city: FAR_ON.on,
       alt_m: P.alt.length ? Math.round(med(P.alt)) : null, agl_m: P.agl.length ? Math.round(med(P.agl)) : null, speed_kmh: P.spd.length ? Math.round(med(P.spd) * 3.6) : null, x: P.x != null ? Math.round(P.x) : null, z: P.z != null ? Math.round(P.z) : null, cockpit_share: r1(P.ck / P.ms.length), gap_p50: P.gap.length ? r1(med(P.gap)) : null,
-      late_n: P.late.n, city_late_pct: P.late.n ? Math.round(100 * P.late.city / P.late.n) : null, city_backlog_avg: P.late.n ? r1(P.late.cityN / P.late.n) : null, city_backlog_max: P.late.cityMax, layout_bare_pct: P.late.n ? Math.round(100 * P.late.bare / P.late.n) : null, layout_coarse_pct: P.late.n ? Math.round(100 * P.late.coarse / P.late.n) : null, ...D, ...batteryInfo() }; // (medians over the window; x/z where it ended)
+      late_n: P.late.n, city_late_pct: P.late.n ? Math.round(100 * P.late.city / P.late.n) : null, city_backlog_avg: P.late.n ? r1(P.late.cityN / P.late.n) : null, city_backlog_max: P.late.cityMax, layout_bare_pct: P.late.n ? Math.round(100 * P.late.bare / P.late.n) : null, layout_coarse_pct: P.late.n ? Math.round(100 * P.late.coarse / P.late.n) : null, flora_late_pct: P.late.n ? Math.round(100 * P.late.flora / P.late.n) : null, flora_backlog_avg: P.late.n ? r1(P.late.floraN / P.late.n) : null, flora_backlog_max: P.late.floraMax, flora_thin_avg: P.late.n ? r1(P.late.thinN / P.late.n) : null, flora_q_avg: P.late.n ? r1(P.late.floraQ / P.late.n) : null, ...D, ...batteryInfo() }; // (medians over the window; x/z where it ended)
     if (P.window === 'start') R.perf = stats; lastPerf = stats;
     analytics.capture('flight_perf', { location: R.location, kind: R.kind, world: R.world, quality_tier: R.quality_tier, gpu: R.gpu, ...stats });
   } catch (err) { console.warn('flight_perf', err); }

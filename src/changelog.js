@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.353.0', items: [
+    "On Low graphics, full forests of trees now reach about twice as far from your plane, so parks like Central Park are green with trees as you fly towards them, instead of the trees only popping up once you're nearly overhead.",
+  ] },
   { v: '1.352.0', items: [
     "New York on Low graphics should run a little smoother again: the tall buildings far away across the city are now drawn together in a few big pieces instead of lots of small ones. They look exactly the same.",
   ] },
