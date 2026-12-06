@@ -12,6 +12,7 @@ import { bikeStand } from './bikeParts.js';
 import { boatTrailer } from './boatTrailer.js';
 import { bakeCabinLight } from './cabinLight.js';
 import { setRefit } from './crew.js';
+import { crewLodAll, crewLodForget } from './crewLod.js';
 import { batchAircraft, syncBatch, unbatchAircraft, BATCH } from './acBatch.js';
 
 // the hour the flight settings will fly at: the hangar's daylight follows it
@@ -299,7 +300,7 @@ export class Hangar {
   rebuild({ full = false, drag = false, tap = false } = {}) {
     const now = performance.now(), quick = !full && (drag || now - (this.lastRebuild || -1e9) < 140);
     clearTimeout(this.fullT); clearTimeout(this.cabinT); this.unbatch(); if (quick) { const later = () => { if (this.holding) { this.fullT = setTimeout(later, 100); return; } this.lastRebuild = -1e9; this.rebuild({ full: true }); }; this.fullT = setTimeout(later, 200); } // (not while a button is still held: its repeat starts 400 ms after the press)
-    this.designGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); o.skeleton?.dispose(); o.userData.live?.dispose?.(); }); // (skeleton: the crew's bone texture; live: a cockpit panel's own screen texture, liveDisplays.js)
+    this.designGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); for (const g of crewLodAll(o)) if (g !== o.geometry) g.dispose(); o.skeleton?.dispose(); o.userData.live?.dispose?.(); }); // (skeleton: the crew's bone texture; live: a cockpit panel's own screen texture, liveDisplays.js; a crew figure's other detail levels, crewLod)
     this.designGroup.clear(); this.designGroup.position.y = 0; this.designGroup.updateMatrixWorld(true); // (built at the origin, like the flight's copy (aircraft.js): the same meshes to the last bit, so the flight reuses this copy's cabin light bake)
     setRefit(full || drag || tap); // (a crew's posture kept where it still fits: crew.js solvePosture; not when a design is loaded)
     let objs; const t0 = performance.now(); try { objs = buildDesign(this.design, this.designGroup, { quick, near: !quick, cabin: !tap }).parts; } finally { setRefit(false); } this.rebuildMs = performance.now() - t0; this.rebuildQuick = quick;
@@ -329,7 +330,7 @@ export class Hangar {
       this.thrustArrow.position.copy(this.comM.position);
       this.thrustArrow.setLength(1.5 + Math.min(6, this.stats.tw * 4), 0.6, 0.35);
     }
-    if (!quick) this.batchNow(objs); // (held steps draw the meshes as built: batching one costs more than it saves)
+    if (!quick) { this.batchNow(objs); this.crewLod(true); } // (held steps draw the meshes as built: batching one costs more than it saves)
     this.updateSelection();
     this.onChange();
     this.lastRebuild = performance.now(); this.onRebuilt(this.lastRebuild - now, quick); // (main.js hangar_perf: the whole rebuild's time)
@@ -338,7 +339,7 @@ export class Hangar {
     if (tap && !quick) this.cabinT = setTimeout(() => {
       if (!this.controls.enabled) return; // (a flight started)
       const g = this.designGroup, y = g.position.y; g.position.y = 0; g.updateMatrixWorld(true); // (baked at the origin, as buildDesign does)
-      this.unbatch(); try { bakeCabinLight(objs, g); } catch (e) { console.warn('cabinLight', e); }
+      this.unbatch(); this.crewLod(false, true); try { bakeCabinLight(objs, g); } catch (e) { console.warn('cabinLight', e); } this.crewLod(true); // (the bake writes the full figures' attributes: their levels made again over them)
       g.position.y = y; g.updateMatrixWorld(true); this.batchNow(objs); // (the bake writes the meshes' cabin light: batched again from them)
       this.shadowsDirty(); this.needsRender = true;
     }, 300);
@@ -351,6 +352,18 @@ export class Hangar {
     BATCH.shadows = true; // (the hangar's sun casts shadows on every tier: casters and the rest batched apart)
     try { this.batch = batchAircraft({ root: this.designGroup, parts: objs.filter(Boolean).map((obj) => ({ obj })) }); }
     catch (e) { console.warn('acBatch (hangar)', e); this.unbatch(); this.batchOff = true; }
+    this.needsRender = true;
+  }
+  // The crew drawn lighter as they get small on screen, as our own crew is in flight (planeDetail DetailLOD, crewLod.js:
+  // under a pixel of difference, 1.5 at Low; #530: the Hornet's pilot is 90k of the hangar's ~300k triangles, ~17k at
+  // the usual distance). A rebuild of the same figures reuses their levels (crewLod's cache). off: the full figures back
+  // (forget: and their levels dropped, to be made again).
+  crewLod(on, forget = false) {
+    const lods = []; this.designGroup.traverse((o) => { if (o.isLOD && o.crewDetail) lods.push(o); });
+    for (const lod of lods) {
+      for (const f of lod.figs || []) for (const x of f.meshes) { x.m.geometry = x.geos[0]; if (x.m.userData.noTris) { x.m.userData.noTris = false; x.m.visible = lod.on; } if (forget) crewLodForget(x.m); }
+      lod.figs = null; if (on) { try { lod.crewDetail({ pose: false }); } catch (e) { console.warn('crewLod (hangar)', e); } }
+    }
     this.needsRender = true;
   }
   unbatch() { if (!this.batch) return; unbatchAircraft(this.batch); this.batch = null; this.needsRender = true; }

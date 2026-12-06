@@ -28,7 +28,8 @@ function ownerName(o, roots) {
   return a.parent ? keyOf(a) : null;
 }
 
-export async function runGpuBench({ renderer, scene, camera, target = null, roots = [], labels = new Map(), onProgress = () => {} }) {
+// extra: more [name, on, off] variants for this scene (the hangar's, main.js)
+export async function runGpuBench({ renderer, scene, camera, target = null, roots = [], labels = new Map(), extra = [], onProgress = () => {} }) {
   LABELS = labels;
   const gl = renderer.getContext(), px = new Uint8Array(4);
   const yieldUi = () => new Promise((r) => setTimeout(r, 0));
@@ -116,6 +117,7 @@ export async function runGpuBench({ renderer, scene, camera, target = null, root
       VARIANTS.push(['fog_shape_prev', () => shape(true), () => shape(false)]);
     }
     if (!was.env && scene.userData.envPrev) VARIANTS.push(['env_prev', () => { scene.environment = scene.userData.envPrev(); FOG.envLiteK.value = 0; }, () => { scene.environment = was.env; FOG.envLiteK.value = was.envLiteK; }]);
+    VARIANTS.push(...extra);
     out.variants = {};
     for (const [name, on, off] of VARIANTS) {
       onProgress(name.replace(/_/g, ' ')); await yieldUi();
