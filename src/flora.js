@@ -809,7 +809,9 @@ export class Flora {
     if (this.mask) { const v = this.mask(x, z); if (v != null) return v; }
     return this.w.forestAt(x, z);
   }
-  setForestMask(fn, bare = null) { this.mask = fn || null; this.bare = bare; this.reset(); } // bare(x, z): nothing grows there (a city's pavements)
+  // (sharp: a city's mask is traced tree by tree from the photo, parktrees.py: each tree reads it where it stands, not
+  // from the cell's 23 m grid, so a line of trees along a path stays on the path's edge and a lawn stays open)
+  setForestMask(fn, bare = null) { this.mask = fn || null; this.bare = bare; this.sharp = !!(fn && this.w.loc.city); this.reset(); } // bare(x, z): nothing grows there (a city's pavements)
   // extra trees from outside (e.g. OpenStreamMap): [{ x, z, kind?, scale? }]
   addTrees(list) {
     for (const t of list) {
@@ -880,7 +882,7 @@ export class Flora {
     const W = this.w, fl = W.loc.flora, C = this.mask ? W.real.cover : null, LY = W.layout;
     return [{ type: 'init', seed: W.loc.seed, wl: W.waterLevel, biome: { id: fl ? fl.biome : W.loc.id, snowline: fl ? fl.snowline : W.loc.snowline }, vars: this.groups.map((g) => g.vars.map((v) => v.idx)), T: { base: this.T.base, cand: this.T.cand },
       grass: this.cover?.P ? this.cover.grassInit() : null,
-      fl: fl ? { h: fl.h.toString(), wl: fl.wl } : null, keep: this.keep, towns: W.net.towns.map((t) => ({ c: { x: t.c.x, z: t.c.z }, size: t.size })), roads: W.roadHash, cover: C ? { x0: C.x0, z0: C.z0, size: C.size, n: C.n, d: C.d } : null },
+      fl: fl ? { h: fl.h.toString(), wl: fl.wl } : null, keep: this.keep, towns: W.net.towns.map((t) => ({ c: { x: t.c.x, z: t.c.z }, size: t.size })), roads: W.roadHash, cover: C ? { x0: C.x0, z0: C.z0, size: C.size, n: C.n, d: C.d } : null, sharp: !!(C && this.sharp) },
     { type: 'ground', data: W.ground.data(), chunks: LY ? [...LY.active.values()].map((c) => LY.physData(c)) : [] }];
   }
   // a cell the worker can make: in the core (its fine and coarse grids are the worker's), or past it on a built outer

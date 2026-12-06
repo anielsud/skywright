@@ -49,7 +49,7 @@ export function floraWorker() {
     const groups = biome(m.biome, m.wl);
     groups.forEach((g, k) => { g.vars = m.vars[k].map((idx) => ({ idx })); });
     const kinds = {}; for (const g of groups) if (g.kind) kinds[g.kind] = g;
-    Fl = { forestAt: forest, bare: null, extra: new Map(), groups, T: m.T, kinds, keep: m.keep, cid: null };
+    Fl = { forestAt: forest, sharp: !!m.sharp, bare: null, extra: new Map(), groups, T: m.T, kinds, keep: m.keep, cid: null };
     gr = m.grass; // (grass: { per, desert, straw, snowline }, or null: none at this quality)
   }
 

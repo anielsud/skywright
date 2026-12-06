@@ -85,6 +85,7 @@ LOCS = {
         imagery='naiptiles',  # USGS The National Map NAIP tile cache (public domain, ~1 m) for the detailed square; Sentinel-2 farther out
         coast=True,      # the sea, the rivers and the harbour come from the OSM coastline (the heights are hydro-flattened)
         city=True,       # buildings packed into city.bin.gz (tools/realworld/city.py), not osm.json
+        parkTrees=True,  # the parks' tree density traced from the photo (tools/realworld/parktrees.py), not one value a park
         nyc_open_data=True, osm_west=-74.0, osm_west_min=-74.11, osm_west_tall=True,  # footprints: NYC Open Data in the five boroughs; New Jersey's towers from OSM
         landmarks={'Statue of Liberty': 1},
         bridges={        # deck height above water at mid-span (m), tower height (m), structure: by OSM name
@@ -1253,6 +1254,7 @@ def main():
     def write_cover(forest=None):
         cover = bake_cover(L, osm, L.get('coverN', L['hiImg']), sea.cover_base(L, cache, out) if sea else None, forest)
         if sea: cover = sea.bare_cliffs(L, cover, out)
+        if L.get('parkTrees'): import parktrees; cover = parktrees.apply(L, cover, cache)  # (where the parks' trees really stand, from the photo: #552)
         cover.save(os.path.join(out, 'cover.png'), optimize=True)
         print('  cover.png', os.path.getsize(os.path.join(out, 'cover.png')), flush=True)
     if 'osm' in only:
