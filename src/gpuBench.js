@@ -67,6 +67,10 @@ export async function runGpuBench({ renderer, scene, camera, target = null, root
   const precision = (low) => { setLowPrecision(low); for (const m of mats) m.needsUpdate = true; };
 
   const out = { canvas_w: size.x, canvas_h: size.y, dpr, k: K, shrink: SHRINK, mediump: low0 };
+  // the camera's pose (#543), as a bug_report has it (cam, look, fov): tools/test/goto.py can put a Node probe or a shot
+  // back where a bench was taken, so its per-owner times can be set against counted pixels
+  { const d = new THREE.Vector3(), p = new THREE.Vector3(), r2 = (v) => Math.round(v * 100) / 100; camera.updateMatrixWorld(); camera.getWorldDirection(d); camera.getWorldPosition(p);
+    out.cam = [r2(p.x), r2(p.y), r2(p.z)]; out.look = [d.x, d.y, d.z].map((v) => Math.round(v * 1e4) / 1e4); out.fov = camera.fov ?? null; }
   try {
     renderer.info.autoReset = true;
     onProgress('empty frame'); await yieldUi();
@@ -147,7 +151,7 @@ export function benchRows(b) {
   return rows.map(([n, r]) => ({ name: n, full: r.full, px: r.px, small: r.small, cpu: r.cpu, calls: r.calls }));
 }
 export function benchEvent(b) {
-  const e = { canvas_w: b.canvas_w, canvas_h: b.canvas_h, dpr: b.dpr, mediump: !!b.mediump };
+  const e = { canvas_w: b.canvas_w, canvas_h: b.canvas_h, dpr: b.dpr, mediump: !!b.mediump, cam: b.cam, look: b.look, fov: b.fov, ...(b.where || {}) };
   const put = (p, r) => { e[p + '_ms'] = r.full; e[p + '_px_ms'] = r.px; e[p + '_small_ms'] = r.small; e[p + '_cpu_ms'] = r.cpu; };
   put('frame', b.frame); put('empty', b.empty);
   for (const [k, r] of Object.entries(b.owners)) put('o_' + k, r);

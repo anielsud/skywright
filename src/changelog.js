@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.350.0', items: [
+    "Trees are quicker to draw on Low graphics: far-away trees are drawn as simple solid shapes cut to each tree's outline, and every tree is drawn after the buildings, so the ones hidden behind them cost nothing. Every tree is still there.",
+  ] },
   { v: '1.349.0', items: [
     "Flying over New York on Low should be a little smoother: the ground is now drawn after the buildings, so your tablet no longer paints streets that a skyscraper then hides.",
   ] },
