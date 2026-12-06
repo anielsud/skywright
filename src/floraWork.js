@@ -16,8 +16,8 @@
 //  'init'  { seed, wl (the water level), biome: { id, snowline }, vars (each group's variants' ids), T: { base, cand },
 //          fl: null or { h (loc.flora.h's source: the same function, so the same bits), wl }, keep (airportGround.js
 //          KEEP_PARTS), towns ([{ c: { x, z }, size }]: World.net's), roads (World.roadHash), cover (null or realworld.js cover: { x0, z0, size, n, d }) }
-//  'cells' { id, cells: [{ ci, cj, key, d, dense, extra (the cell's injected trees or null) }] }
-//          -> { id, outs: [{ key, dense, data, n, nBase, y0, y1, cid } | { key, dense, page: true }] }
+//  'cells' { id, cells: [{ ci, cj, key, d, dense, only (its fixed trees only), extra (the cell's injected trees or null), exFar (how many of them are far, or null: all) }] }
+//          -> { id, outs: [{ key, dense, only, data, n, nBase, y0, y1, cid } | { key, dense, only, page: true }] }
 import { genCellData, grassCell } from './floraGen.js';
 import { biome } from './floraBiome.js';
 import { makeNoise, smoothstep } from './noise.js';
@@ -30,7 +30,7 @@ export function floraWorker() {
   let W = null, Fl = null, G = null, roads = null, gr = null;
   const g = () => G || WG.G; // (its own, given by a 'ground' (in place, a test's worker), or the worker's one: workerGround.js)
   const sampleGrid = (x, z) => { const gg = g(), y = gg ? gg.sampleGrid(x, z) : NaN; if (y !== y) throw PAGE; return y; };
-  const paved = { on: true, pavedAt: (x, z) => { const k = g().kindAt(x, z); return k >= KIND.tarmac && k !== KIND.out; } };
+  const paved = { on: true, pavedAt: (x, z) => { const k = g().kindAt(x, z); return k >= KIND.tarmac && k !== KIND.out; }, kindAt: (x, z) => g().kindAt(x, z) };
 
   function init(m) {
     const noise = makeNoise(m.seed), C = m.cover;
@@ -57,11 +57,11 @@ export function floraWorker() {
     W.layout = g() && g().chunks.size ? paved : null; // (the page's layout.on: once it has a chunk; off it, kindAt -1: not paved)
     const outs = [], tr = [];
     for (const c of m.cells) {
-      Fl.extra = c.extra ? new Map([[c.key, c.extra]]) : new Map(); Fl.cid = [];
+      Fl.extra = c.extra ? new Map([[c.key, c.extra]]) : new Map(); Fl.exFar = c.exFar != null ? new Map([[c.key, c.exFar]]) : null; Fl.cid = [];
       try {
         const r = genCellData(W, Fl, c, c.dense), cid = Int32Array.from(Fl.cid);
-        outs.push({ key: c.key, dense: c.dense, data: r.data, n: r.n, nBase: r.nBase, y0: r.y0, y1: r.y1, cid, ys: r.ys }); tr.push(r.data.buffer, cid.buffer, r.ys.buffer);
-      } catch (e) { if (e !== PAGE) throw e; outs.push({ key: c.key, dense: c.dense, page: true }); }
+        outs.push({ key: c.key, dense: c.dense, only: !!c.only, data: r.data, n: r.n, nBase: r.nBase, nRest: r.nRest, y0: r.y0, y1: r.y1, cid, ys: r.ys }); tr.push(r.data.buffer, cid.buffer, r.ys.buffer);
+      } catch (e) { if (e !== PAGE) throw e; outs.push({ key: c.key, dense: c.dense, only: !!c.only, page: true }); }
     }
     Fl.cid = null;
     return [{ id: m.id, outs }, tr];

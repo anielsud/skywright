@@ -17,6 +17,8 @@ export const GN = 12; // per-cell grid of terrain / forest samples (23 m apart) 
 // within m of one of the rectangles [x0, x1, z0, z1] (airportGround.js inAirport, the same test)
 const inParts = (P, x, z, m) => { for (const [x0, x1, z0, z1] of P) if (x > x0 - m && x < x1 + m && z > z0 - m && z < z1 + m) return true; return false; };
 export const GN_FAR = 4, FINE_R = 3000; // (fine grid for sparse cells nearer than FINE_R)
+// layout/format.js KIND + 1 (-1: no layout there) -> a road's surface: tarmac, kerb, alley, a portal's lip, ballast
+const ON_ROAD = Uint8Array.from({ length: 257 }, (_, k) => [2, 3, 8, 9, 10].includes(k - 1) ? 1 : 0);
 
 // coarse samples over the cell: height, forest density, canopy clumping
 export function cellGrid(W, Fl, x0, z0, gn = GN) {
@@ -34,16 +36,19 @@ export function cellGrid(W, Fl, x0, z0, gn = GN) {
 // cell: { ci, cj, key, d }; returns { data, n, nBase, y0, y1 }
 export function genCellData(W, Fl, cell, dense) {
     const T = Fl.T, x0 = cell.ci * CELL, z0 = cell.cj * CELL, wl = W.waterLevel;
-    const r = mulberry32(hash2(cell.ci, cell.cj, W.loc.seed)), nC = dense ? T.cand : T.base;
+    const r = mulberry32(hash2(cell.ci, cell.cj, W.loc.seed)), nC = cell.only ? 0 : dense ? T.cand : T.base; // (cell.only: its fixed trees and nothing else, flora.js STREET_R)
     const out = [];
     const pad = 400, towns = W.net.towns.filter((t) => Math.abs(t.c.x - x0 - CELL / 2) < CELL / 2 + 360 * t.size + pad && Math.abs(t.c.z - z0 - CELL / 2) < CELL / 2 + 360 * t.size + pad);
-    const roadNear = W.nearRoad(x0 + CELL / 2, z0 + CELL / 2, CELL * 0.72 + 14);
+    const roadNear = nC > 0 && W.nearRoad(x0 + CELL / 2, z0 + CELL / 2, CELL * 0.72 + 14);
     const KP = Fl.keep, airport = KP.some(([a0, a1, b0, b1]) => x0 + CELL > a0 - 10 && x0 < a1 + 10 && z0 + CELL > b0 - 10 && z0 < b1 + 10); /* (the airport's fence and its lights' rows, airportGround.js: trees right up to it, #358) */
-    // fixed trees first (they belong to the far layer too): the injected ones
-    const ex = Fl.extra.get(cell.key);
+    // fixed trees first: the injected ones. The first exF belong to the far layer too (all of them, unless Fl.exFar says
+    // fewer: a city's street trees, a third of them far, streetTrees.js); the rest only in a dense cell, after its candidates
+    const ex = Fl.extra.get(cell.key), exN = ex ? ex.length / 4 : 0, exF = ex ? Math.min(exN, Fl.exFar?.get(cell.key) ?? exN) : 0;
     const L = W.layout?.on ? W.layout : null; // (a baked layout chunk: nothing on its paving)
-    if (ex) for (let k = 0; k < ex.length; k += 4) if (!L || !L.pavedAt(ex[k], ex[k + 1])) out.push(ex[k], W.sampleGrid(ex[k], ex[k + 1]) - 0.2, ex[k + 1], ex[k + 2], ex[k + 3], (ex[k] * 1.7 + ex[k + 1]) % 6.283);
-    const G = Fl.groups, dens = new Float32Array(G.length), grid = cellGrid(W, Fl, x0, z0, dense || cell.d < FINE_R ? GN : GN_FAR), gn = grid.gn, M = gn + 1;
+    // (a fixed tree stands anywhere but on a road's surface: a street tree's pit is in the pavement, streetTrees.js)
+    const fixed = (k0, k1) => { for (let k = k0 * 4; k < k1 * 4; k += 4) if (!L || !ON_ROAD[L.kindAt(ex[k], ex[k + 1]) + 1]) out.push(ex[k], W.sampleGrid(ex[k], ex[k + 1]) - 0.2, ex[k + 1], ex[k + 2], ex[k + 3], (ex[k] * 1.7 + ex[k + 1]) % 6.283); };
+    if (ex) fixed(0, exF);
+    const G = Fl.groups, dens = new Float32Array(G.length), grid = nC ? cellGrid(W, Fl, x0, z0, dense || cell.d < FINE_R ? GN : GN_FAR) : { h: null, F: null, C: null, st: 0, gn: 0 }, gn = grid.gn, M = gn + 1;
     const e = { h: 0, s: 0, F: 0, C: 0, E: 0, wl: 0, open: 0, riv: 0 };
     const CID = Fl.cid; if (CID) while (CID.length < out.length / STRIDE) CID.push(-1); // (the fixed trees: no candidate's)
     const nFixed = out.length / STRIDE, gh = grid.h, gF = grid.F, gC = grid.C, fl = W.loc.flora, nG = G.length;
@@ -91,9 +96,10 @@ export function genCellData(W, Fl, cell, dense) {
     }
     if (nC <= T.base) nBase = out.length / STRIDE;
     nBase = Math.max(nBase, nFixed);
+    let nRest = 0; if (dense && exF < exN) { const b = out.length; fixed(exF, exN); nRest = (out.length - b) / STRIDE; if (CID) while (CID.length < out.length / STRIDE) CID.push(-2); } // (the near-only fixed trees, last: -2, flora.js fwFilter; nRest of them)
     let y0 = Infinity, y1 = -Infinity; for (let k = 1; k < out.length; k += STRIDE) { if (out[k] < y0) y0 = out[k]; if (out[k] > y1) y1 = out[k]; }
     let ys = null; if (CID) { ys = new Float64Array(out.length / STRIDE); for (let q = 0; q < ys.length; q++) ys[q] = out[q * STRIDE + 1]; } // (with candidate ids: each instance's height before it's a float, for y0 / y1 after a filter, flora.js fwFilter)
-    return { data: new Float32Array(out), n: out.length / STRIDE, nBase, y0, y1, ys };
+    return { data: new Float32Array(out), n: out.length / STRIDE, nBase, nRest, y0, y1, ys };
 }
 
 // ---- grass: one 16 m cell's tufts (flora.js GroundCover.gen; floraWork.js 'tufts' the same code). W: World-like

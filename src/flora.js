@@ -34,6 +34,7 @@ import { floraWorker } from './floraWork.js';
 import { isShared, shareable, canShare } from './ground.js';
 import { standIn } from './standIns.js';
 import { FarCanopy, loadCanopy, canopyMaterial } from './farCanopy.js';
+import { loadStreetTrees, cellTrees } from './streetTrees.js';
 
 const V3 = THREE.Vector3;
 const IMP_CH = 6; // impostor chunks: 6 x 6 cells (1650 m), each its own draw with a bounding sphere (frustum culled)
@@ -41,6 +42,17 @@ const IMP_CH = 6; // impostor chunks: 6 x 6 cells (1650 m), each its own draw wi
 // chunks far away were ~60 draw calls for little culling gain (far chunks are small on screen and mostly in view).
 const IMP_BIG = 3, IMP_FAR = 3000; /* (3 km, was 6: 13-14 fewer draws a frame on every tier, #434; flying at Low with 4x CPU throttle, flora's worst update and its total were within run-to-run noise of 6 km's. 4 km saved none: no block's middle fell between) */
 const CANOPY_R = 1500; // (m) Low: the far canopy (farCanopy.js) takes over from the trees here, just past the dense ring (1.3 km): past it a cell has only 40 of 450 trees and the forest read as bare ground (#513)
+// (m) a city's street trees (streetTrees.js) reach this far whatever the tier: past the trees' own reach (Low: CANOPY_R) cells
+// with only them (genCellData cell.only), to cover the detailed ground's edge (layout fine 0.9 km, loaded 2.5 km) and
+// the far canopy (it has the parks and woods, not the streets)
+const STREET_R = 2500;
+// the share of a cell's street trees in its far (sparse) layer, as its own trees have T.base of T.cand: all of them in a
+// dense cell (nearer than T.dense), a third farther (a random third: the bake shuffles each cell's)
+const STREET_FAR = 1 / 3;
+// ...and a dense cell draws its other two thirds only nearer than this (m): out there they're a few pixels each and
+// (tablet pixels, #480) cost as much as near ones; a cell keeps them (its last nRest trees) and its impostor chunk is
+// rebuilt with or without them as it crosses (no cell made again)
+const STREET_NEAR = 700;
 const SMALL_FAR = 2500; // shrubs, logs and stones vanish into the ground texture beyond this
 
 // cand: candidates per dense cell, base: per far cell, dense / far: radii (m), lo: model -> impostor distance,
@@ -466,6 +478,13 @@ let lastFlora = null;
 // flora's cells in the stream pool (fw): cells a job, jobs at once; ?floraworker=0: all on the page
 const FW_BATCH = 16, FW_JOBS = 2, GW_BATCH = 32, FW_ON = !(typeof location !== 'undefined' && /[?&]floraworker=0\b/.test(location.search || ''));
 
+// Flora's fixed trees per cell (addTrees'), with a city's street trees (streetTrees.js) decoded into it the first time
+// a cell asks
+class Extra extends Map {
+  constructor() { super(); this.far = new Map(); } // (far: how many of a cell's street trees are in the far layer too)
+  get(k) { let a = super.get(k); if (a === undefined && this.S) { a = cellTrees(this.S, k, this.vars) || null; super.set(k, a); if (a) this.far.set(k, Math.ceil(a.length / 4 * STREET_FAR)); } return a || undefined; }
+  clear() { super.clear(); this.far.clear(); }
+}
 export class Flora {
   constructor(world) {
     if (lastFlora) lastFlora.dispose(); lastFlora = this; // one flight at a time: free the previous impostor atlas
@@ -485,7 +504,7 @@ export class Flora {
     this.loCut = { value: this.T.lo }; this.band = { value: Math.min(40, this.T.lo * 0.15) };
     this.atlas = foliageAtlas(this.T.atlas);
     const atlas = this.atlas.tex, rockD = W.detailU.rD.value, rockN = W.detailU.rN.value;
-    this.rockTex = rockD; this.mask = null; this.extra = new Map(); this.extraN = 0;
+    this.rockTex = rockD; this.mask = null; this.extra = new Extra(); this.exFar = this.extra.far; this.extraN = 0;
     const TU = W.terrainMat?.userData.U;
     TSH = TU ? { tTShadow: TU.shadowTex, uSOrig: TU.sOrig, uSSpan: TU.sSpan, uShadowOn: TU.shadowOn } : null;
     // materials
@@ -507,6 +526,14 @@ export class Flora {
       }
     }
     this.kinds = {}; for (const gr of this.groups) if (gr.kind) this.kinds[gr.kind] = gr;
+    // a city's street trees (page only, as the far canopy: the Node worlds keep their trees as they were); once in, every
+    // cell made again with them
+    this.street = null;
+    if (typeof process === 'undefined' && W.real && loc.id && this.kinds.broadleaf) loadStreetTrees(loc.id).then((S) => {
+      if (!S || lastFlora !== this) return;
+      this.street = S; this.extra.vars = this.kinds.broadleaf.vars; this.extra.S = S; this.extra.clear();
+      for (const c of this.cells.values()) c.regen = true; this.wantAt = null;
+    });
     // octahedral impostor atlas: every variant from oct x oct directions, albedo + normals (MRT)
     const NV = this.vars.length, N = (this.oct = this.T.oct);
     const maxT = Math.min(W.renderer.capabilities.maxTextureSize, 8192);
@@ -669,7 +696,7 @@ export class Flora {
   // a cell's trees (floraGen.js genCellData: the World and this as what it reads)
   genCell(cell, dense) {
     const r = genCellData(this.w, this, cell, dense);
-    cell.data = r.data; cell.n = r.n; cell.nBase = r.nBase; cell.dense = dense; cell.y0 = r.y0; cell.y1 = r.y1;
+    cell.data = r.data; cell.n = r.n; cell.nBase = r.nBase; cell.nRest = r.nRest; cell.dense = dense; cell.had = !!cell.only; cell.y0 = r.y0; cell.y1 = r.y1;
     cell.tile = this.tileOf(cell); cell.reseat = false; cell.regen = false;
   }
   // ---- cells in the stream pool (#404 step 5: floraWork.js, its trees byte for byte the page's). At a real place, cross-
@@ -713,7 +740,7 @@ export class Flora {
     this.fwPrep(L);
     const id = ++this.fwId; for (const c of cs) c.fw = id;
     this.fwBusy.set(id, { L, cs });
-    L.postMessage({ type: 'cells', id, cells: cs.map((c) => ({ ci: c.ci, cj: c.cj, key: c.key, d: c.d, dense: c.wantDense, extra: this.extra.get(c.key) || null })) });
+    L.postMessage({ type: 'cells', id, cells: cs.map((c) => ({ ci: c.ci, cj: c.cj, key: c.key, d: c.d, dense: c.wantDense, only: !!c.only, extra: this.extra.get(c.key) || null, exFar: this.exFar.get(c.key) ?? null })) });
     return true;
   }
   fwReply(d, L) {
@@ -730,9 +757,9 @@ export class Flora {
     const c = this.cells.get(o.key);
     if (!c || c.fw !== o.id) return false;
     c.fw = null;
-    if (o.page || c.wantDense !== o.dense) { if (o.page) c.fwNo = true; this.queue.unshift(c); return false; }
+    if (o.page || c.wantDense !== o.dense || !!c.only !== o.only) { if (o.page) c.fwNo = true; this.queue.unshift(c); return false; }
     const r = this.fwFilter(o);
-    c.data = r.data; c.n = r.n; c.nBase = r.nBase; c.dense = o.dense; c.y0 = r.y0; c.y1 = r.y1;
+    c.data = r.data; c.n = r.n; c.nBase = r.nBase; c.nRest = r.nRest; c.dense = o.dense; c.had = o.only; c.y0 = r.y0; c.y1 = r.y1;
     c.tile = this.tileOf(c); c.reseat = false; c.regen = false;
     this.cellChanged(c); if (c.d < this.T.lo + 600) this.nearDirty = true;
     return true;
@@ -741,20 +768,21 @@ export class Flora {
   fwFilter(o) {
     const T = this.T, real = this.w.real, rivers = !!(real && real.riverHash?.size), bare = this.bare, D = o.data, cid = o.cid, n = o.n;
     let data = D, cnt = n, nBase = o.nBase, y0 = o.y0, y1 = o.y1;
-    if (bare || rivers) {
+    let nr = 0; const filt = !!(bare || rivers);
+    if (filt) {
       const keep = new Uint8Array(n); let last = -2, ok = true, k = 0, kb = 0, kf = 0; y0 = Infinity; y1 = -Infinity;
       for (let q = 0; q < n; q++) {
         const id = cid[q];
-        if (id < 0) ok = true;
+        if (id < 0) ok = true; // (-1 a fixed tree, -2 a near-only fixed tree: genCellData)
         else if (id !== last) { const x = D[q * STRIDE], z = D[q * STRIDE + 2]; ok = !(bare && bare(x, z)) && !(rivers && real.waterAt(x, z, 16) != null); }
         last = id; if (!ok) continue;
-        keep[q] = 1; k++; if (id < 0) kf++; if (id < 0 || id < T.base) kb++;
+        keep[q] = 1; k++; if (id === -2) nr++; if (id === -1) kf++; if (id === -1 || (id >= 0 && id < T.base)) kb++;
         const y = o.ys[q]; if (y < y0) y0 = y; if (y > y1) y1 = y; // (the height as genCellData had it, before Float32: the same y0 / y1)
       }
       if (k < n) { data = new Float32Array(k * STRIDE); let w = 0; for (let q = 0; q < n; q++) if (keep[q]) { data.set(D.subarray(q * STRIDE, q * STRIDE + STRIDE), w * STRIDE); w++; } }
       cnt = k; nBase = Math.max(o.dense ? kb : k, kf); // (genCellData's: the instances before candidate T.base (all of a sparse cell's), at least the fixed ones)
     }
-    return { data, n: cnt, nBase, y0, y1 };
+    return { data, n: cnt, nBase, nRest: filt ? nr : o.nRest || 0, y0, y1 };
   }
   // The outer tile under a cell was rebuilt at another detail (or re-streamed): instead of generating the cell again,
   // move each tree by how much the ground moved under it, old tile -> new tile (the old tile's heights stay readable
@@ -807,18 +835,22 @@ export class Flora {
   // decide which cells should exist, dense or sparse, around the camera
   plan(cam) {
     const T = this.T, k = this.perfLevel >= 2 ? 0.6 : 1, Rd = T.dense * k, Rf = Math.min(T.far * k, this.canopy?.on ? this.canopy.startR + CELL / 2 : Infinity); // (no cells past the far canopy's start)
-    const i0 = Math.floor((cam.x - Rf) / CELL), i1 = Math.floor((cam.x + Rf) / CELL), j0 = Math.floor((cam.z - Rf) / CELL), j1 = Math.floor((cam.z + Rf) / CELL);
+    const S = this.street, Rs = S ? Math.max(Rf, STREET_R * k) : Rf; // (past Rf: cells with street trees, only those)
+    const i0 = Math.floor((cam.x - Rs) / CELL), i1 = Math.floor((cam.x + Rs) / CELL), j0 = Math.floor((cam.z - Rs) / CELL), j1 = Math.floor((cam.z + Rs) / CELL);
     const want = [];
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
-      const d = Math.hypot((i + 0.5) * CELL - cam.x, (j + 0.5) * CELL - cam.z); if (d > Rf) continue;
-      const key = this.key(i, j), dense = d < Rd; let c = this.cells.get(key);
+      const d = Math.hypot((i + 0.5) * CELL - cam.x, (j + 0.5) * CELL - cam.z); if (d > Rs) continue;
+      const key = this.key(i, j), only = d > Rf; if (only && !S.at.has(key)) continue;
+      const dense = d < Rd; let c = this.cells.get(key);
       if (!c) { c = { ci: i, cj: j, key, data: null, n: 0, nBase: 0, dense: false, tile: null }; this.cells.set(key, c); }
-      c.mark = this.frame; c.d = d;
+      c.mark = this.frame; c.d = d; c.only = only;
+      const sn = d < STREET_NEAR; if (c.sn !== sn) { c.sn = sn; if (c.data && c.nRest) this.cellChanged(c); } // (its near-only street trees in or out of its impostor chunk)
+      if (c.data && c.had !== only) c.regen = true; // (crossed Rf: made again with or without its own trees)
       if (c.data && c.tile && c.tile !== this.tileOf(c)) c.reseat = true; // the ground under it was re-meshed: re-seat its trees
-      if (c.data && !dense && c.dense) { c.dense = false; c.n = c.nBase; c.data = c.data.slice(0, c.nBase * STRIDE); this.cellChanged(c); }
+      if (c.data && !dense && c.dense) { c.dense = false; c.n = c.nBase; c.nRest = 0; c.data = c.data.slice(0, c.nBase * STRIDE); this.cellChanged(c); }
       if (!c.data || (dense && !c.dense) || c.reseat || c.regen) { c.wantDense = dense; want.push(c); }
     }
-    for (const [key, c] of this.cells) if (c.mark !== this.frame && c.d > Rf * 1.05) { this.cells.delete(key); this.cellChanged(c); }
+    for (const [key, c] of this.cells) if (c.mark !== this.frame && c.d > Rs * 1.05) { this.cells.delete(key); this.cellChanged(c); }
     this.impBlocks(cam);
     // sparse far layer first everywhere close, then densify nearest-first
     this.queue = want.sort((a, b) => a.d - b.d);
@@ -857,7 +889,7 @@ export class Flora {
     if (this.impJob) {
       const t1 = performance.now(), b2 = Math.max(1.2, budget - (t1 - t0)); this.impUp = 0;
       const more = slice(b2, 8); // (stepper: 8 slices of ~8000 impostors a step)
-      while (more()) { const r = this.impJob.next(); if (r.done) { this.impJob = null; break; } if (r.value === 'frame') break; }
+      while (more()) { const r = this.impJob.next(); if (r.done) { this.impJob = null; this.impTouched = true; break; } /* (placeImpostors below sets the new chunks' counts: a job begun and done in one frame left them at 0 until the camera moved 20 m) */ if (r.value === 'frame') break; }
     }
     spent('flora');
     // (the impostor chunks' near/far form: by distance at 2.5 km with 150 m to spare, so again once the camera's moved
@@ -921,7 +953,7 @@ export class Flora {
       let cnt = 0;
       for (let i = ki * span; i < (ki + 1) * span; i++) for (let j = kj * span; j < (kj + 1) * span; j++) {
         const c = this.cells.get(this.key(i, j)); if (!c || !c.data) continue;
-        list.push(c); cnt += c.dense ? c.n : c.nBase;
+        list.push(c); cnt += c.dense ? c.n - (c.sn ? 0 : c.nRest || 0) : c.nBase;
       }
       let ch = this.impCh.get(key);
       if (!cnt) { drop(key); if (big) for (let a = 0; a < IMP_BIG; a++) for (let b = 0; b < IMP_BIG; b++) drop((ki * IMP_BIG + a) + ',' + (kj * IMP_BIG + b)); continue; }
@@ -934,7 +966,7 @@ export class Flora {
       let n = 0, nBig = 0, x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity, ext = 0;
       for (let pass = 0; pass < 2; pass++) {
         for (const c of list) {
-          const d = c.data, m = c.dense ? c.n : c.nBase;
+          const d = c.data, m = c.dense ? c.n - (c.sn ? 0 : c.nRest || 0) : c.nBase;
           for (let k = 0; k < m; k++) {
             const o = k * STRIDE, V = vars[d[o + 4]]; if (V.small !== (pass === 1)) continue;
             const x = d[o], y = d[o + 1], z = d[o + 2], sc = d[o + 3];
