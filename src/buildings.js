@@ -37,7 +37,11 @@ export const WINDOW_RECTS = WIN;
 
 // the facade programs (facades.js), drawn: a texture over the table's bytes, re-uploaded when one is added
 export const FAC_TEX = new THREE.DataTexture(FAC_DATA, 4, NFAC, THREE.RGBAFormat, THREE.UnsignedByteType);
-FAC_TEX.needsUpdate = true; onFacade(() => { FAC_TEX.needsUpdate = true; });
+// (lean walls, #480 round 6: the same bytes as one 4 x 32-bit texel a program, so a vertex reads its program in one fetch and
+// hands it on as one flat uvec4: four reads and 17 varyings a vertex had made the towns' vertex work most of a tablet's)
+export const FAC_UTEX = new THREE.DataTexture(new Uint32Array(FAC_DATA.buffer, FAC_DATA.byteOffset, NFAC * 4), 1, NFAC, THREE.RGBAIntegerFormat, THREE.UnsignedIntType);
+FAC_UTEX.internalFormat = 'RGBA32UI'; FAC_UTEX.magFilter = FAC_UTEX.minFilter = THREE.NearestFilter; FAC_UTEX.generateMipmaps = false;
+FAC_TEX.needsUpdate = FAC_UTEX.needsUpdate = true; onFacade(() => { FAC_TEX.needsUpdate = FAC_UTEX.needsUpdate = true; });
  // { cell: { r: [u0, v0, u1, v1], ... } } for geometry (sills) and other modules
 
 // ---------------- texture atlas ----------------
@@ -490,14 +494,12 @@ export function buildingDepthMaterial() {
 }
 // (lean v2) the facade program's bytes for a wall face, fetched per vertex (after vAtl is final: furnMaterial sets it)
 const FV_VERT_HEAD = `#ifdef BLD_FV
-  uniform highp sampler2D tFac; flat varying vec4 vF0; flat varying vec4 vF1; flat varying vec4 vF2; flat varying vec4 vF3; flat varying float vSK;
+  uniform highp usampler2D tFacU; flat varying highp uvec4 vFU; flat varying float vSK;
   #endif`;
 const FV_VERT = `
   #ifdef BLD_FV
-  { float fci = floor(vAtl.x + 0.5); vSK = fract(sin(dot(vec2(vAtl.y, 3.7), vec2(12.9898, 78.233))) * 43758.5453); vF0 = vec4(0.0); vF1 = vF0; vF2 = vF0; vF3 = vF0;
-    if (fci > ${NCELL - 0.5}) { int pid = int(fci);
-      vF0 = floor(texelFetch(tFac, ivec2(0, pid), 0) * 255.0 + 0.5); vF1 = floor(texelFetch(tFac, ivec2(1, pid), 0) * 255.0 + 0.5);
-      vF2 = texelFetch(tFac, ivec2(2, pid), 0); vF3 = texelFetch(tFac, ivec2(3, pid), 0); } }
+  { float fci = floor(vAtl.x + 0.5); vSK = fract(sin(dot(vec2(vAtl.y, 3.7), vec2(12.9898, 78.233))) * 43758.5453); vFU = uvec4(0u);
+    if (fci > ${NCELL - 0.5}) vFU = texelFetch(tFacU, ivec2(0, int(fci)), 0); }
   #endif`;
 // a lean wall material and its solid twin (not userData: Material.copy JSON-copies that). The twin's lamps follow the
 // cutting one's (realCity.js sets emissiveIntensity on that one by the hour: the solid walls stayed dark at night)
@@ -537,7 +539,7 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
     : new THREE.MeshStandardMaterial({ map: A.map, normalMap: A.nrm, vertexColors: true, roughness: 1, metalness: 0, emissive: 0xffffff, emissiveIntensity: 0, alphaTest: ground ? 0 : 0.5 });
   if (ground) { mat.polygonOffset = true; mat.polygonOffsetFactor = -2; mat.polygonOffsetUnits = -6; }
   mat.normalScale?.set(1, 1);
-  const U = { tData: { value: A.data }, tFac: { value: FAC_TEX }, uRect: { value: rectArr() }, uCP: { value: parArr() } };
+  const U = { tData: { value: A.data }, tFac: { value: FAC_TEX }, tFacU: { value: FAC_UTEX }, uRect: { value: rectArr() }, uCP: { value: parArr() } };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, FOG, U, BLD_U, DMG.U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 atl; varying vec4 vAtl; varying vec3 vWP; ' + DMG_VERT_HEAD)
@@ -548,7 +550,8 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
       uniform sampler2D tData; uniform highp sampler2D tFac; uniform vec4 uRect[${NCELL}]; uniform vec4 uCP[${NCELL}]; uniform float uDay; uniform vec4 uLit; uniform float uDark; uniform vec4 uProf; uniform float uTime; uniform vec3 uLeanSky; uniform vec4 uLeanK;
       varying vec4 vAtl; varying vec3 vWP; ${DMG_FRAG_HEAD}
       #ifdef BLD_FV
-      flat varying vec4 vF0; flat varying vec4 vF1; flat varying vec4 vF2; flat varying vec4 vF3; flat varying float vSK;
+      flat varying highp uvec4 vFU; flat varying float vSK;
+      vec4 facB(highp uint u) { return vec4(uvec4(u, u >> 8u, u >> 16u, u >> 24u) & 255u); } // (a facade texel's 4 bytes, 0-255)
       #endif
       #define vDmgP vWP
       float bh1(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -574,7 +577,7 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
         if (ci > ${NCELL - 0.5}) {
           int pid = int(ci);
           #ifdef BLD_FV
-          vec4 f0 = vF0, f1 = vF1, f2 = vF2, f3 = vF3;
+          vec4 f0 = facB(vFU.x), f1 = facB(vFU.y), f2 = facB(vFU.z) / 255.0, f3 = facB(vFU.w) / 255.0;
           #else
           vec4 f0 = floor(texelFetch(tFac, ivec2(0, pid), 0) * 255.0 + 0.5), f1 = floor(texelFetch(tFac, ivec2(1, pid), 0) * 255.0 + 0.5), f2 = texelFetch(tFac, ivec2(2, pid), 0), f3 = texelFetch(tFac, ivec2(3, pid), 0);
           #endif

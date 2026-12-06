@@ -26,7 +26,8 @@ export const FOG = {
   // Low (#480: the fog was ~a fifth of a tablet's pixel time, gpu_bench no_fog -23%): 1 = the height fog worked out per
   // vertex (its colour and amount, applyHeightFog's sums without the from-space part) and interpolated, for every
   // material that takes three's fog (installFog). From high up (fogSpace > 0) the pixels take the full fog again. A
-  // uniform (the same branch for the whole draw), so a tier change needs no recompile. main.js sets it.
+  // uniform (the same branch for the whole draw), so a tier change needs no recompile. main.js sets it. 2: the per-vertex
+  // sums as they were before #480 round 6 (gpuBench.js's fog_prev variant: what the cheaper ones save on the player's GPU)
   fogVtx: { value: 0 },
 };
 
@@ -55,8 +56,41 @@ export const FOG_GLSL = /* glsl */`
     }
     return base + fogSunColor * (pow(s, 8.0) * 0.55 + pow(s, 48.0) * 0.6) * (1.0 - sm * 0.6);
   }
-  // (FOG.fogVtx: the colour hazed-out things take on and how much, per vertex; applyHeightFog's sums, without from space)
+  // (FOG.fogVtx 1: the colour hazed-out things take on and how much, per vertex; applyHeightFog's sums without from space,
+  // made cheap (#480 round 6: on a tiled GPU every vertex is shaded again for each screen bin it touches, and these were
+  // most of a Low vertex's work, gpu_bench no_fog -10 ms at 1/16 viewport): the sky's azimuth by a polynomial atan (within
+  // 0.004 rad: a fifth of a table texel), its elevation straight from vd.y (fogTarget's horizontal unit vector and its
+  // length cancel in the atan), the sun's glow by squaring instead of pow, the same 3-channel extinction)
   void heightFogV(highp vec3 wp, vec3 fogCol, out vec3 fc, out vec3 amt) {
+    highp vec3 rd = wp - cameraPosition;
+    highp float d2 = max(dot(rd, rd), 1e-6), ir = inversesqrt(d2), dist = d2 * ir;
+    highp float h0 = cameraPosition.y - fogBase, h1 = wp.y - fogBase;
+    highp float k = fogFalloff, dh = h1 - h0;
+    highp float e0 = exp(-k * max(h0, -200.0));
+    highp float integ = abs(dh) > 1.0 ? (e0 - exp(-k * max(h1, -200.0))) / (k * dh) : e0;
+    highp float od = fogLin * dist * clamp(integ, 0.3, 4.0);
+    highp float fend = max(fogEnd, 1.0), fe = clamp((dist - fend * 0.45) / (fend * 0.55), 0.0, 1.0);
+    od += fe * fe * 8.0;
+    vec3 vd = rd * ir;
+    float s = max(dot(vd, fogSunDir), 0.0);
+    float sm = fogSkyMix * step(1e-4, fogCol.r + fogCol.g + fogCol.b);
+    vec3 base = fogCol, ext = vec3(1.0);
+    if (sm > 0.001) {
+      float ax = abs(vd.x), az = abs(vd.z), t = min(ax, az) / max(max(ax, az), 1e-6);
+      float a = t * (0.7853982 + 0.273 * (1.0 - t));
+      a = az > ax ? 1.5707963 - a : a; a = vd.x < 0.0 ? 3.1415927 - a : a; a = vd.z < 0.0 ? -a : a;
+      float el = max(vd.y, 0.03);
+      vec3 sky = texture2D(skyLUT, vec2(a * 0.1591549 + 0.5, min((0.5 + 0.5 * sqrt(min(el, 1.0))) * SKY_V, SKY_VMAX))).rgb;
+      sky = sky / (1.0 + max(max(sky.r, sky.g), sky.b) * 0.25);
+      base = mix(fogCol, sky, sm);
+      ext = mix(vec3(1.0), fogExt, sm);
+    }
+    float s2 = s * s, s4 = s2 * s2, s8 = s4 * s4, s16 = s8 * s8, s48 = s16 * s16 * s16;
+    fc = base + fogSunColor * (s8 * 0.55 + s48 * 0.6) * (1.0 - sm * 0.6);
+    amt = 1.0 - exp(-od * ext);
+  }
+  // (FOG.fogVtx 2, gpuBench.js fog_prev: as before #480 round 6) the colour hazed-out things take on and how much, per vertex; applyHeightFog's sums, without from space)
+  void heightFogV1(highp vec3 wp, vec3 fogCol, out vec3 fc, out vec3 amt) {
     highp vec3 rd = wp - cameraPosition;
     highp float dist = length(rd);
     highp float h0 = cameraPosition.y - fogBase, h1 = wp.y - fogBase;
@@ -124,7 +158,7 @@ export function installFog() {
     vFogWorldPos = ( modelMatrix * fogWP ).xyz;
     #ifdef FOG_EXP2
       vLFogC = vec3( 0.0 ); vLFogA = vec3( 0.0 );
-      if ( fogVtx > 0.5 ) heightFogV( vFogWorldPos, fogColor, vLFogC, vLFogA );
+      if ( fogVtx > 1.5 ) heightFogV1( vFogWorldPos, fogColor, vLFogC, vLFogA ); else if ( fogVtx > 0.5 ) heightFogV( vFogWorldPos, fogColor, vLFogC, vLFogA );
     #endif
   #endif`;
   C.fog_pars_fragment = `#ifdef USE_FOG

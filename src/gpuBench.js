@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import { setLowPrecision, lowPrecision } from './precision.js';
 import { setLeanPrev } from './buildings.js';
+import { FOG } from './shaders.js';
 import { anisoMax, hwAniso, sceneTextures, applyAniso } from './aniso.js';
 
 const K = 4, TRIALS = 3, SHRINK = 4;
@@ -99,6 +100,8 @@ export async function runGpuBench({ renderer, scene, camera, target = null, root
     ];
     // Low: the lean walls as they were before #480 round 5 (facade bytes read per pixel, two atlas reads at anisotropy 8)
     if ([...mats].some((m) => m.defines && 'BLD_LEAN' in m.defines)) VARIANTS.push(['bld_prev', () => setLeanPrev(true), () => setLeanPrev(false)]);
+    // Low: the per-vertex fog's sums as they were before #480 round 6 (shaders.js FOG.fogVtx 2: a uniform, nothing recompiles)
+    if (FOG.fogVtx.value === 1) VARIANTS.push(['fog_prev', () => { FOG.fogVtx.value = 2; }, () => { FOG.fogVtx.value = 1; }]);
     out.variants = {};
     for (const [name, on, off] of VARIANTS) {
       onProgress(name.replace(/_/g, ' ')); await yieldUi();
