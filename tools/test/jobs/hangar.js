@@ -7,6 +7,8 @@
 //                      5 frames drawn on the free pivot, 3 s more stepped: it swings; no shader compiled while it ran;
 //                      (the tunnel's own ms per drawn frame: logged, no verdict); closes; GPU memory back
 //                      to the hangar's (geometries and textures no higher than before it opened)
+//   held move:         a held Move step (hangar.js moveParts, #530) moves the wing's built meshes, no rebuild, nothing
+//                      uploaded; on release one full rebuild puts the wing where the held steps showed it; undone after
 //   audio: every clip decodes   every clip in assets/sfx/index.json decoded (waited on the loader's own flag)
 // (The tunnel's lift curves and forces, every stock vehicle: the Node suite tunnelcheck.)
 import { settle as hangarSettled, sweepStepped, pivotStepped } from '../tunnelcheck.js';
@@ -46,6 +48,8 @@ export async function run(T) {
     return `${m.geo} geometries, ${m.tex} textures, ${m.progs} shader programs`;
   });
 
+  await T.step('held move: the meshes glide, one rebuild on release', () => heldMove(T));
+
   for (const name of TUNNEL) await T.step(`wind tunnel: ${name}`, () => tunnel(T, name));
 
   await T.step('audio: every clip decodes', async () => {
@@ -55,6 +59,29 @@ export async function run(T) {
     T.check(`all ${names.length} clips decoded`, !missing.length, missing.length ? `${missing.length} did not: ${missing.slice(0, 12).join(', ')}` : '');
     return `${names.length - missing.length}/${names.length} clips`;
   });
+}
+
+async function heldMove(T) {
+  const h = T.S.hangar, THREE = T.S.THREE, parts = h.design.parts, i = parts.findIndex((p) => /^w_/.test(p.id));
+  if (i < 0) { T.check('the vehicle has a wing to move', false, h.design.name); return; }
+  await T.until(() => !!h.objs?.[i], { what: 'the vehicle built', timeout: 60 });
+  const kinds = [], was = h.onRebuilt; h.onRebuilt = (ms, kind) => { kinds.push(kind); was(ms, kind); };
+  const up0 = T.S.diag.up.b, p0 = [...parts[i].pos], o0 = h.objs[i], w0 = o0.getWorldPosition(new THREE.Vector3());
+  try {
+    h.sel = i; h.holding = true;
+    for (let k = 1; k <= 3; k++) { h.setPosVec(p0.map((x, n) => (n === 1 ? x + 0.05 * k : x)), k === 1); await T.frames(1); }
+    const held = [...kinds], w1 = o0.getWorldPosition(new THREE.Vector3()), up = T.S.diag.up.b - up0;
+    T.check('held steps move the meshes, no rebuild', held.length === 3 && held.every((k) => k === 'move'), held.join(','));
+    T.check('the wing moved up 15 cm as it was held', Math.abs(w1.y - w0.y - 0.15) < 1e-4 && Math.hypot(w1.x - w0.x, w1.z - w0.z) < 1e-4, `moved ${w1.clone().sub(w0).toArray().map((v) => v.toFixed(4))}`);
+    T.check('nothing uploaded while held', up < 64 * 1024, `${(up / 1024).toFixed(0)} KB`);
+    const mHeld = o0.matrix.clone(); // (in the vehicle's frame: the rebuild sets it on the floor again)
+    h.holding = false;
+    await T.until(() => kinds.includes('full'), { what: 'the full rebuild after the release', timeout: 60 });
+    const o1 = h.objs[i]; o1.updateMatrix();
+    const d = o1.matrix.elements.reduce((m, v, k) => Math.max(m, Math.abs(v - mHeld.elements[k])), 0);
+    T.check('the rebuild puts the wing where the held steps showed it', o1 !== o0 && d < 1e-4, `max matrix difference ${d.toExponential(2)}`);
+    return `${held.length} moves, then ${kinds.length - held.length} rebuild(s): ${kinds.slice(held.length).join(',')}`;
+  } finally { h.onRebuilt = was; h.holding = false; h.lastRebuild = -1e9; h.undo(); } // (a full rebuild now: none left pending)
 }
 
 // the geometries and textures a scene draws with that another scene doesn't (the tunnel's own, not the hangar's it shares)
