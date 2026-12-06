@@ -13,6 +13,7 @@ import { MeshoptDecoder } from '../vendor/addons/meshopt_decoder.module.js';
 import { RoomEnvironment } from '../vendor/addons/RoomEnvironment.js';
 import { simplifyGeometry } from './meshSimplify.js';
 
+const SUN_LAYER = 7; // (the floor's sun bake: drawn by its own camera only)
 export const HW = 48, HD = 40, EAVE = 16, RIDGE = 21; // interior half width (x), half depth (z), eave and ridge heights
 const DOOR = { x0: -20, x1: 28, h: 15 };
 const PROP_ERR = 0.015; // (metres: the props' simplification at Low, instanceProps)
@@ -191,12 +192,23 @@ const SKY_FRAG = /* glsl */`
   }`;
 
 // ---------- the floor: tiled concrete + painted lines / stains (decal) + baked light pools and AO, and the planar reflection ----------
+// SUN_BAKE (Low, #530): the sun's shadow read from the floor's baked sun texture (HangarEnv.bakeSun), one read a pixel,
+// instead of the shadow map's 17-tap PCF (the floor is ~40% of the hangar's fragments)
+const SUN_SHADOW = 'directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0;';
 function patchFloor(mat, U) {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 reflMatrix; varying vec4 vReflUv;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvReflUv = reflMatrix * modelMatrix * vec4(transformed, 1.0);');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tDecal; uniform sampler2D tRefl; uniform float reflOn; uniform float reflK; varying vec4 vReflUv; vec4 decal;')
+    const lights = THREE.ShaderChunk.lights_fragment_begin;
+    if (!lights.includes(SUN_SHADOW)) console.warn('hangar floor: SUN_BAKE has no shadow line to replace');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 reflMatrix; varying vec4 vReflUv; varying vec2 vSunUv;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvReflUv = reflMatrix * modelMatrix * vec4(transformed, 1.0);\n#ifdef SUN_BAKE\nvSunUv = uv1;\n#endif');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tDecal; uniform sampler2D tRefl; uniform sampler2D tSun; uniform float reflOn; uniform float reflK; varying vec4 vReflUv; varying vec2 vSunUv; vec4 decal;')
+      .replace('#include <lights_fragment_begin>', lights.replace(SUN_SHADOW, `
+        #ifdef SUN_BAKE
+          directLight.color *= texture2D( tSun, vSunUv ).r;
+        #else
+          ${SUN_SHADOW}
+        #endif`))
       .replace('#include <map_fragment>', '#include <map_fragment>\ndecal = texture2D(tDecal, vAoMapUv); diffuseColor.rgb = mix(diffuseColor.rgb, decal.rgb, decal.a);')
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * mix(1.0, 0.8, decal.a), 0.04, 1.0);')
       .replace('#include <opaque_fragment>', `
@@ -229,6 +241,7 @@ export class HangarEnv {
     this.buildOutside();
     this.buildFloor();
     this.buildLights();
+    this.buildSunBake();
     this.buildShafts();
     this.flush();
   }
@@ -667,7 +680,9 @@ export class HangarEnv {
     this.skyU = { sunDir: { value: new THREE.Vector3(0, 1, 0) }, zenith: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, sunCol: { value: new THREE.Color() }, night: { value: 0 } };
     const sky = new THREE.Mesh(new THREE.SphereGeometry(1900, 32, 16), new THREE.ShaderMaterial({ uniforms: this.skyU, side: THREE.BackSide, depthWrite: false, fog: false,
       vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: SKY_FRAG }));
-    sky.renderOrder = -2; sky.frustumCulled = false; this.root.add(sky); this.sky = sky;
+    // drawn after everything opaque, depth tested (#530, as the flight's ground, #546): it shades only where it shows
+    // (the door, the skylights), not under the whole hangar first (2.2 M of the frame's ~5 M fragments at 1920x1155)
+    sky.renderOrder = 5; sky.frustumCulled = false; this.root.add(sky); this.sky = sky;
   }
 
   // ---------- floor ----------
@@ -676,12 +691,46 @@ export class HangarEnv {
     const p = g.attributes.position, uv = new Float32Array(p.count * 2), uv1 = new Float32Array(p.count * 2), TILE = 4;
     for (let i = 0; i < p.count; i++) { uv[i * 2] = p.getX(i) / TILE; uv[i * 2 + 1] = p.getZ(i) / TILE; uv1[i * 2] = (p.getX(i) + HW) / W; uv1[i * 2 + 1] = (p.getZ(i) + HD) / D; }
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('uv1', new THREE.BufferAttribute(uv1, 2));
-    this.floorU = { tDecal: { value: null }, tRefl: { value: null }, reflOn: { value: 0 }, reflK: { value: 0.9 }, reflMatrix: { value: new THREE.Matrix4() } };
+    this.floorU = { tDecal: { value: null }, tRefl: { value: null }, tSun: { value: null }, reflOn: { value: 0 }, reflK: { value: 0.9 }, reflMatrix: { value: new THREE.Matrix4() } };
     const mat = new THREE.MeshStandardMaterial({ color: 0xc4c4c4, roughness: 0.5, metalness: 0.0 });
     patchFloor(mat, this.floorU);
     this.floor = new THREE.Mesh(g, mat); this.floor.receiveShadow = true; this.floor.name = 'env_floor'; this.root.add(this.floor);
     this.floorMat = mat;
     this.paintBake();
+  }
+  // ---------- the sun on the floor at Low (#530) ----------
+  // The floor's sun shadow drawn into a texture over the floor (its uv1, 768 x 640: 12.5 cm a texel, about the
+  // shadow map's own 14 cm), through three's own shadow code (a ShadowMaterial drawn in uv space), whenever the sun's shadow
+  // map is redrawn. The floor (SUN_BAKE) then reads it once a pixel, filtered, instead of 17 PCF reads. The bake is a
+  // mesh on a layer only its camera sees, with the sun.
+  buildSunBake() {
+    const m = new THREE.ShadowMaterial({ fog: false, toneMapped: false, side: THREE.DoubleSide }); // (either winding in uv space)
+    m.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 uv1;').replace('#include <fog_vertex>', '#include <fog_vertex>\ngl_Position = vec4(uv1 * 2.0 - 1.0, 0.0, 1.0);');
+      const f = sh.fragmentShader.replace(/gl_FragColor = vec4\( ?color, opacity \* \( ?1\.0 - getShadowMask\(\) ?\) ?\);/, 'gl_FragColor = vec4( vec3( getShadowMask() ), 1.0 );');
+      if (f === sh.fragmentShader) console.warn('hangar sun bake: no shadow mask line'); sh.fragmentShader = f;
+    };
+    m.customProgramCacheKey = () => 'hangarSunBake';
+    const mesh = new THREE.Mesh(this.floor.geometry, m); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.layers.set(SUN_LAYER); mesh.name = 'env_sunBake';
+    this.root.add(mesh); this.sunBake = mesh;
+    this.sun.layers.enable(SUN_LAYER);
+    this.sunCam = new THREE.OrthographicCamera(); this.sunCam.layers.set(SUN_LAYER);
+  }
+  // Hangar.update, before a frame that draws (drawn: it will) and so after the last one: at Low, a frame that redraws the
+  // sun's shadow map (three draws it inside the frame's render, with the casters the frame's camera sees) is followed by
+  // the floor's sun texture drawn from it, and another frame. The floor shows the change a frame late. true: draw again.
+  bakeSun(drawn) {
+    if (this.tier !== 'low' || !this.sunBake) return false;
+    let again = false;
+    if (this.sunStale && this.sun.visible) {
+      const r = this.renderer, S = 768, H = Math.round((S * HD) / HW), sh = this.sun.shadow, nu = sh.needsUpdate;
+      if (!this.sunRT) { this.sunRT = new THREE.WebGLRenderTarget(S, H, { depthBuffer: false }); this.floorU.tSun.value = this.sunRT.texture; }
+      sh.needsUpdate = false; // (the map as the last frame drew it: drawn here, with the bake's camera, it would have no casters)
+      const prev = r.getRenderTarget(); r.setRenderTarget(this.sunRT); r.render(this.scene, this.sunCam); r.setRenderTarget(prev);
+      sh.needsUpdate = nu; this.sunStale = false; again = true;
+    }
+    if (drawn || again) this.sunStale = this.sunStale || this.sun.shadow.needsUpdate;
+    return again;
   }
   // AO (under props, along walls) and light (lamp pools, door spill) maps for the floor
   paintBake() {
@@ -888,6 +937,12 @@ export class HangarEnv {
   applyTier() {
     const hi = this.tier === 'high' || this.tier === 'ultra', sunUp = this.sun.visible && this.sunDir?.y > 0.05;
     this.reflect = hi; this.floorU.reflOn.value = hi ? 1 : 0; this.floorMat.envMapIntensity = hi ? 0.35 : 1;
+    // Low (#530): the floor without its normal map (a fine bump at 0.6, ~50 instructions and a read a pixel) and with
+    // the sun's shadow from its bake (SUN_BAKE)
+    const low = this.tier === 'low', fm = this.floorMat;
+    if (low && fm.normalMap) { this.floorN = fm.normalMap; fm.normalMap = null; fm.needsUpdate = true; }
+    else if (!low && this.floorN) { fm.normalMap = this.floorN; this.floorN = null; fm.needsUpdate = true; }
+    if (low !== 'SUN_BAKE' in (fm.defines || {})) { fm.defines = { ...fm.defines }; if (low) fm.defines.SUN_BAKE = ''; else delete fm.defines.SUN_BAKE; fm.needsUpdate = true; }
     this.shafts.visible = hi && sunUp; this.dust.visible = this.tier === 'ultra' && sunUp;
   }
   get animating() { return this.dust.visible; }
@@ -909,7 +964,9 @@ export class HangarEnv {
           // keep a decoded ImageBitmap (not the <img>, whose pixels the browser may drop and decode again): the
           // hangar re-uploads its textures every time a flight ends
           decoded(t).then(() => { if (--left === 0) {
+            if (name === 'floor') { this.floorN?.dispose(); this.floorN = null; } // (applyTier puts the new one away again at Low)
             for (const m of mats) { for (const k in out) { m[k]?.dispose?.(); m[k] = out[k]; } if (m.normalMap) m.normalScale.setScalar(name === 'floor' ? 0.6 : 1); if (name !== 'floor') m.roughness = 1; m.needsUpdate = true; } // the maps carry the roughness
+            if (name === 'floor') this.applyTier();
             this.loading--; this.onChange('tex');
           } });
         }, () => { if (--left === 0) this.loading--; });
@@ -1006,6 +1063,7 @@ export class HangarEnv {
       const env = this.pmrem.fromCubemap(this.cubeRT.texture);
       if (this.envRT) this.envRT.dispose(); this.envRT = env;
       this.scene.environment = env.texture; this.scene.environmentIntensity = 1.0;
+      if (i === 0) { this.sunStale = true; this.bakeSun(false); } // (Low: the floor's sun from the map the first bounce drew, for the second)
     }
     r.shadowMap.autoUpdate = auto;
     hidden.forEach((o, i) => (o.visible = vis[i])); [this.shafts.visible, this.dust.visible, this.floorU.reflOn.value] = sh;
@@ -1065,7 +1123,7 @@ export class HangarEnv {
     for (const t of this.heavyTextures()) t.dispose();
     this.root.traverse((o) => { if (o.geometry && o !== this.sky) o.geometry.dispose(); });
     for (const l of [this.sun, this.key]) { l.shadow.map?.dispose(); l.shadow.map = null; l.shadow.needsUpdate = true; }
-    this.reflRT?.dispose(); this.cubeRT?.dispose();
+    this.reflRT?.dispose(); this.cubeRT?.dispose(); this.sunRT?.dispose(); // (the sun bake is drawn again with the shadow map)
   }
   get restoring() { return !!this.restoreQ; }
   beginRestore() {
