@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.349.0', items: [
+    "Flying over New York on Low should be a little smoother: the ground is now drawn after the buildings, so your tablet no longer paints streets that a skyscraper then hides.",
+  ] },
   { v: '1.348.0', items: [
     "New York on Low graphics should run a little smoother: the ground under the city is drawn in fewer, bigger pieces, and the red helicopter that shuttles to the airport is drawn in fewer pieces too (and as a simple shape when it's far away).",
   ] },
