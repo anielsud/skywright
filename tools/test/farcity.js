@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
-import { decodeFarCity, boxGeometry, reliefGeometry, facing, FAR_CITY } from '../../src/farCity.js';
+import { decodeFarCity, boxGeometry, reliefGeometry, ReliefBuild, facing, FAR_CITY } from '../../src/farCity.js';
 import { readRec, LEVELS } from '../../src/cityBuild.js';
 import { farCityKey } from '../bake/farcityKey.mjs';
 
@@ -33,7 +33,7 @@ export async function runCase() {
   const T = H.tiles.reduce((a, t) => (t[3] + t[4] + t[5] + t[6] + t[7] > a[3] + a[4] + a[5] + a[6] + a[7] ? t : a)), nb = T[3] + T[4] + T[5] + T[6] + T[7];
   const g = boxGeometry(F.W, [[T[2], nb, 0, 0]], 0, 0), P = g.attributes.position, I = g.index.array; let wrong = 0;
   for (let b = 0; b < nb; b++) {
-    const mid = new THREE.Vector3(); for (let k = 0; k < 8; k++) mid.add(new THREE.Vector3().fromBufferAttribute(P, b * 12 + k)); mid.divideScalar(8);
+    const mid = new THREE.Vector3(); for (let k = 0; k < 8; k++) mid.add(new THREE.Vector3().fromBufferAttribute(P, b * 8 + k)); mid.divideScalar(8);
     for (let k = b * 30; k < b * 30 + 30; k += 3) { const { n, c } = tri(P, I, k); if (k - b * 30 >= 24 ? n.y < 0.99 : n.dot(c.sub(mid)) <= 0) wrong++; }
   }
   const rg = H.relief.find((r) => r[0] === 0 && r[4] > 100), gs = FAR_CITY.G * H.tile, rgeo = reliefGeometry(F.W, rg, FAR_CITY.RES[0], H.x0, H.z0, gs), RI = rgeo.index.array, fo = rgeo.userData.fo, RP = rgeo.attributes.position; let rw = 0, cut = 0;
@@ -44,6 +44,21 @@ export async function runCase() {
     const cam = new THREE.Vector3(gx + cx, 600, gz + cz); facing(m, cam, gx, gz, gs); const { start, count } = rgeo.drawRange;
     for (let k = 0; k < RI.length; k += 3) { if (k >= start && k < start + count) continue; const { n, c } = tri(RP, RI, k); c.applyMatrix4(m.matrixWorld); if (n.dot(cam.clone().sub(c)) > 0) cut++; }
   }
+  // a block of 4 x 4 groups' level 2 in one mesh (FarCity blocks): the same triangles as each group's own mesh, and its
+  // facing ranges leave out only walls facing away
+  const L2 = H.relief.filter((r) => r[0] === 2), cnt = new Map(); for (const r of L2) { const k = (r[1] >> 2) + ',' + (r[2] >> 2); cnt.set(k, (cnt.get(k) || 0) + r[4] + r[5]); }
+  const bk = [...cnt].sort((a, b) => b[1] - a[1])[0][0], rgs = L2.filter((r) => (r[1] >> 2) + ',' + (r[2] >> 2) === bk), [bi, bj] = bk.split(',').map((v) => 4 * v);
+  const world = (geo, x, z, a = 0, n = geo.index.count) => { const Pp = geo.attributes.position, Ii = geo.index.array, o = []; for (let k = a; k < a + n; k += 3) o.push([0, 1, 2].map((q) => [Pp.getX(Ii[k + q]) / 8 + x, Pp.getY(Ii[k + q]) / 8, Pp.getZ(Ii[k + q]) / 8 + z].map((v) => v.toFixed(1)).join(' ')).join('|')); return o; };
+  const sep = rgs.flatMap((r) => world(reliefGeometry(F.W, r, FAR_CITY.RES[2], H.x0, H.z0, gs), H.x0 + r[1] * gs + gs / 2, H.z0 + r[2] * gs + gs / 2)).sort();
+  const RB = new ReliefBuild(F.W, rgs, FAR_CITY.RES[2], H.x0, H.z0, gs, 4); RB.step(() => true); const bg = RB.geometry(), bx = H.x0 + bi * gs, bz = H.z0 + bj * gs, bs = 4 * gs;
+  const mrg = world(bg, bx + bs / 2, bz + bs / 2).sort(), same = sep.length === mrg.length && sep.every((t, i) => t === mrg[i]);
+  const bm = new THREE.Mesh(bg); bm.position.set(bx + bs / 2, 0, bz + bs / 2); bm.scale.setScalar(1 / 8); bm.updateMatrixWorld(); const BI = bg.index.array, BP = bg.attributes.position; let bcut = 0, bwrong = 0;
+  for (let k = 0; k < BI.length; k += 3) { const up = tri(BP, BI, k).n.y; if (k >= bg.userData.fo[2] && k < bg.userData.fo[3] ? up < 0.99 : Math.abs(up) > 0.01) bwrong++; }
+  for (const [cx, cz] of [[-5000, bs / 2], [bs + 5000, bs / 2], [bs / 2, -5000], [bs / 2, bs + 5000], [-4000, -4000], [bs + 4000, bs + 4000]]) {
+    const cam = new THREE.Vector3(bx + cx, 600, bz + cz); facing(bm, cam, bx, bz, bs); const { start, count } = bg.drawRange;
+    for (let k = 0; k < BI.length; k += 3) { if (k >= start && k < start + count) continue; const { n, c } = tri(BP, BI, k); c.applyMatrix4(bm.matrixWorld); if (n.dot(cam.clone().sub(c)) > 0) bcut++; }
+  }
+  out.push({ name: 'a block of relief groups in one mesh: their triangles, faces out, facing ranges', ok: same && !bcut && !bwrong && rgs.length > 1, why: `${rgs.length} groups, ${mrg.length} triangles (${sep.length} apart${same ? ', the same' : ', DIFFERENT'}), ${bwrong} wrong way, ${bcut} facing the camera left out` });
   out.push({ name: 'boxes and relief face out; walls left out of a draw range face away', ok: !wrong && !rw && !cut, why: `${nb * 10} box triangles (${wrong} wrong), ${RI.length / 3} relief triangles (${rw} wrong, ${cut} facing the camera left out)` });
   return out;
 }

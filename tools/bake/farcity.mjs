@@ -10,7 +10,8 @@
 //   classes by city.bin's height (low | tall < 35 | 35-70 | 70-150 | >= 150 m: cityBuild.js LEVELS), so the far layer's
 //   draw range leaves out what the detailed buildings draw (farCity.js). Colours: the walls the style palette the game
 //   picks (building()'s rules without the street checks), the roof the aerial image's colour over the footprint.
-// - relief: levels 0 (fine) and 1 (coarse) the low buildings, 2 (coarse) all below 150 m (the rest: the skyline's, or boxes over the relief, farCity.js) rasterised into cells of RES m
+// - relief: levels 0 (fine) and 1 (coarse) the low buildings, 2 (coarse) all below 150 m, 3 (fine) below 35 m, 4 (coarse) below
+//   70 m (FAR_CITY.C: the classes below what a tall group draws at each distance; the rest: the skyline's, or boxes over the relief, farCity.js) rasterised into cells of RES m
 //   (the highest building's top in each, a building smaller than a cell still raising its cell), tops of equal height
 //   merged into rectangles and the walls between cells of different heights into runs, per group of G x G tiles.
 import { writeFileSync, readFileSync, mkdirSync, existsSync } from 'node:fs';
@@ -21,7 +22,7 @@ import { FAR_CITY } from '../../src/farCity.js';
 import { farCityKey } from './farcityKey.mjs';
 
 const id = process.argv[2] || 'nyc', dir = `assets/real/${id}/`;
-const { G, RES, HQ, FILL } = FAR_CITY;
+const { G, RES, HQ, FILL, C } = FAR_CITY;
 const z = gunzipSync(readFileSync(dir + 'city.bin.gz')), hl = z.readUInt32LE(4), H = JSON.parse(z.subarray(8, 8 + hl).toString());
 const ab = z.buffer.slice(z.byteOffset + 8 + hl, z.byteOffset + z.length), U = new Uint16Array(ab), S = new Int16Array(ab);
 const meta = JSON.parse(readFileSync(dir + 'meta.json', 'utf8'));
@@ -131,7 +132,7 @@ for (let lv = 0; lv < RES.length; lv++) {
   const r = RES[lv], hq = HQ[lv], nx = Math.round((H.nx * H.tile) / r), nz = Math.round((H.nz * H.tile) / r), gn = Math.round(GS / r);
   const top = new Int32Array(nx * nz), base = new Int32Array(nx * nz).fill(1 << 30), who = new Int32Array(nx * nz).fill(-1);
   blds.forEach((b, bi) => {
-    if (b.c >= (lv === 2 ? 4 : 1)) return; /* (levels 0, 1: the low ones (the tall ones the skyline's, or boxes over it); level 2: all below 150 m, farCity.js) */
+    if (b.c >= C[lv]) return; /* (a level has the classes below its C: 0, 1 the low ones (the tall ones the skyline's, or boxes over it); 2 all below 150 m; 3 below 35 m; 4 below 70 m: farCity.js) */
     const yt = Math.round((b.g + b.top) / hq), yb = Math.floor((b.g - 3) / hq), R2 = Math.hypot(b.hw, b.hl);
     const i0 = Math.max(0, Math.floor((b.x - R2 - H.x0) / r)), i1 = Math.min(nx - 1, Math.floor((b.x + R2 - H.x0) / r)), j0 = Math.max(0, Math.floor((b.z - R2 - H.z0) / r)), j1 = Math.min(nz - 1, Math.floor((b.z + R2 - H.z0) / r));
     let hit = 0; const put = (k) => { if (who[k] < 0 || yt > top[k]) { top[k] = yt; who[k] = bi; } base[k] = Math.min(base[k], yb); hit++; };
