@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.341.0', items: [
+    "By day, street lamps and airport lights that are switched off are no longer drawn at all, so your tablet has a little less to do.",
+  ] },
   { v: '1.340.0', items: [
     "On Low graphics, the haze is now a much smaller job for your tablet's graphics chip, so flying over New York should run smoother. Way up near space it switches back to the full haze, so the view from up there still looks right.",
   ] },
