@@ -10,10 +10,10 @@
 //    gives way); its tall buildings then boxes per tall group, the classes below what that group draws (one range).
 //    Past LOD_D a coarse level with the tall buildings below 150 m in it too, drawn only where the tall group draws just
 //    the tallest (boxes then only for those, while the group isn't built yet).
-// One flat-shaded program (Lambert, normals from the screen derivatives, vertex colours, the fog per vertex: shaders.js
-// leanFog), no shadows. Meshes made a few at a time, nearest first, within the frame's share; freed again far away.
+// One flat-shaded program (Lambert, normals from the screen derivatives, vertex colours, the fog as every material has it:
+// shaders.js installFog), no shadows. Meshes made a few at a time, nearest first, within the frame's share; freed again far away.
 import * as THREE from 'three';
-import { FOG, LEAN_U, leanFog } from './shaders.js';
+import { FOG, LEAN_U } from './shaders.js';
 
 // (bake: tools/bake/farcity.mjs) G: tiles a relief group a side; RES: its cells (m) at each level; HQ: heights rounded to (m);
 // FILL: a footprint filling less of its rectangle than this has the rectangle shrunk to its area
@@ -33,8 +33,7 @@ export function farCityMaterial() {
   if (_mat) return _mat;
   const m = (_mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, FOG, LEAN_U);
-    leanFog(sh);
+    Object.assign(sh.uniforms, FOG, LEAN_U); // (the fog: shaders.js installFog's chunks, per vertex at Low)
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uLeanSky; uniform vec4 uLeanK;')
       .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nirradiance += uLeanK.x * uLeanSky; // (the sky light, as the lean buildings have it)');
   };
