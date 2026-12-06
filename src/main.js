@@ -734,6 +734,8 @@ async function gpuBench(onProgress) {
   const target = post.enabled ? post.composer.readBuffer : null;
   const b = await runGpuBench({ renderer, scene: F.scene, camera: flightCam, target, roots: [F.world.group], labels: ownerLabels([[F.world, 'world.'], [F, 'F.']]), onProgress });
   b.tier = qualityTier(); b.location = F.cfg?.location ?? flightCfg.location; b.res_setting = String(settings.resolution); b.msaa = MSAA; b.far_city = FAR_ON.on; b.gpu = (gpuFam ??= gpuFamily(renderer.getContext()));
+  // (and the rest of a bug_report's pose, so goto.py can take the same view: #543)
+  { const ac = F.ac, r2 = (v) => Math.round(v * 100) / 100; b.where = { pos: [r2(ac.x.x), r2(ac.x.y), r2(ac.x.z)], quat: [ac.q.x, ac.q.y, ac.q.z, ac.q.w].map((v) => Math.round(v * 1e4) / 1e4), vehicle: F.track?.plane, time_of_day: F.world?.time ?? F.cfg?.time, weather: F.cfg?.weather, cam_mode: rig.mode }; }
   analytics.capture('gpu_bench', { ...benchEvent(b), tier: b.tier, location: b.location, res_setting: b.res_setting, msaa: MSAA, far_city: FAR_ON.on, gpu: b.gpu });
   return b;
 }
