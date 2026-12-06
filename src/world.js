@@ -791,7 +791,8 @@ export class World {
     this.atmo = new Atmosphere(this.renderer);
     FOG.skyLUT.value = this.atmo.texture;
     this.scene.fog = new THREE.FogExp2(0xbfd1e5, 0.00005);
-    const sky = new THREE.Mesh(new THREE.SphereGeometry(1000, 48, 24), skyMaterial(this.atmo.texture, { fog: { glsl: FOG_GLSL, uniforms: FOG, color: this.scene.fog.color } }));
+    const lean = this.qName === 'low'; // (Low: the sky's colour per vertex, sky.js skyMaterial lean: a finer dome then, 3.75 degrees a step)
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(1000, lean ? 96 : 48, lean ? 48 : 24), skyMaterial(this.atmo.texture, { lean, fog: { glsl: FOG_GLSL, uniforms: FOG, color: this.scene.fog.color } }));
     sky.frustumCulled = false; sky.renderOrder = 1e4; // (last of the opaque things, depth-tested at the far plane (depth 1, LessEqual): early-Z skips it wherever the city or the ground already drew, half a frame's fragments low over NYC, #463)
     this.sky = sky; this.scene.add(sky);
     this.sun = new THREE.DirectionalLight(0xffffff, 3);

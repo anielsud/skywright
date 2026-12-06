@@ -185,13 +185,13 @@ export function buildRoadMeshes(w, net) {
   const SW = skirtWidth(w.hStep), meshH = (x, z) => w.ground.meshH(x, z); // (ground.js: the road worker's too)
   // the tarmac and its gravel shoulders (roadSurface.js): uv in metres (across, along), rinfo = half width, what is
   // painted on it, a seed
-  const region = REGION[w.loc.id] || 'ch', city = !!w.loc.roads?.chunk, tarmac = tarmacMaterial(region, { city: !!w.loc.city }), shoulder = shoulderMaterial(region);
-  const sidewalk = w.loc.city ? sidewalkMaterial() : null; // (a city's streets: kerbs and pavements)
-  const deckTarmac = w.layout ? tarmacMaterial(region, { city: !!w.loc.city, layout: true }) : null; // (decks' and tubes' tarmac: not clipped by the layout, #294)
+  const region = REGION[w.loc.id] || 'ch', city = !!w.loc.roads?.chunk, lean = w.qName === 'low', tarmac = tarmacMaterial(region, { city: !!w.loc.city, lean }), shoulder = shoulderMaterial(region, { lean }); // (lean: Low, roadSurface.js)
+  const sidewalk = w.loc.city ? sidewalkMaterial({ lean }) : null; // (a city's streets: kerbs and pavements)
+  const deckTarmac = w.layout ? tarmacMaterial(region, { city: !!w.loc.city, layout: true, lean }) : null; // (decks' and tubes' tarmac: not clipped by the layout, #294)
   // the ways off the street network (rd.minor) and the plazas (net.areas): paving, gravel, or the tarmac with nothing
   // painted on it (an alley); made only for the surfaces this place has
   const used = new Set([...net.roads.filter((r) => r.minor).map((r) => r.surf || 0), ...(net.areas || []).map((a) => a.surf || 0)]);
-  const paths = used.has(1) || used.has(2) ? pathMaterial(region) : null, pathMat = (sf) => (sf === 1 || sf === 2 ? paths : tarmac);
+  const paths = used.has(1) || used.has(2) ? pathMaterial(region, { lean }) : null, pathMat = (sf) => (sf === 1 || sf === 2 ? paths : tarmac);
   let J0 = null; const J = new Proxy([], { get: (t, k) => (J0 ??= net.roads.some((r) => r.jn) ? junctionsFromNodes(net.roads, region, city, net.junctions) : findJunctions(net.roads, region, city))[k] }); // (each road's junctions: worked out when the first tile is built, #371)
   // the roads' ribbons (roadBuild.js roadMesher: the same code builds a city's tiles in the road worker, roadWorker.js):
   // the World through these hooks, materials by name

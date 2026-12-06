@@ -226,7 +226,10 @@ export function cloudNoiseTexture() {
 // Sky dome: atmosphere + sun disc + stars + a high cirrus/altocumulus layer (+ the planet below, from high up).
 // fog: { glsl, uniforms, color } (the world's haze): below the horizon the dome shows exactly the colour the far terrain
 // fades into, so the edge of the world melts into it.
-export function skyMaterial(lut, { env = false, fog = null } = {}) {
+// lean (Low, #480): the sky's colour (the table, the haze below the horizon, the moonlit tint) worked out per vertex of the
+// dome and interpolated (a tablet spent ~3 ns a pixel on it, ~7 ms a frame at 1920x1155 where the sky shows); the
+// sun and moon discs, stars and the view from space stay per pixel. Give the dome enough vertices (World.buildSky).
+export function skyMaterial(lut, { env = false, fog = null, lean = false } = {}) {
   const U = {
     skyLUT: { value: lut }, noiseTex: { value: cloudNoiseTexture() }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunDisc: { value: new THREE.Color(0, 0, 0) },
     stars: { value: 0 }, cirrus: { value: 0 }, cirrusOff: { value: new THREE.Vector2() }, cirrusLit: { value: new THREE.Color(1, 1, 1) }, cirrusAmb: { value: new THREE.Color(0.5, 0.6, 0.7) },
@@ -235,10 +238,22 @@ export function skyMaterial(lut, { env = false, fog = null } = {}) {
   if (fog) { for (const k in fog.uniforms) if (k.startsWith('fog')) U[k] = fog.uniforms[k]; U.fogColor = { value: fog.color }; }
   return new THREE.ShaderMaterial({
     uniforms: U, depthWrite: false, depthTest: true, side: THREE.BackSide, fog: false, // (drawn after the opaque world on the far plane: only the pixels nothing covers are shaded, #463)
-    defines: env ? { ENV: 1 } : {},
+    defines: { ...(env ? { ENV: 1 } : {}), ...(lean && fog ? { SKY_LEAN: 1 } : {}) },
     vertexShader: /* glsl */`
       varying vec3 vDir;
-      void main() { vDir = position; vec4 p = projectionMatrix * viewMatrix * vec4(position + cameraPosition, 1.0); gl_Position = p; gl_Position.z = p.w; }`,
+      #ifdef SKY_LEAN
+      uniform vec3 moonSky; uniform float space; uniform vec3 fogColor;
+      ${fog ? fog.glsl : ''}
+      varying vec3 vCol;
+      #endif
+      void main() { vDir = position; vec4 p = projectionMatrix * viewMatrix * vec4(position + cameraPosition, 1.0); gl_Position = p; gl_Position.z = p.w;
+        #ifdef SKY_LEAN
+        vec3 d = normalize(position);
+        vec3 col = skyLook(skyLUT, d) * (1.0 - clamp(-d.y * 6.0, 0.0, 1.0) * 0.45);
+        col += moonSky * (0.6 + 0.8 * (1.0 - abs(d.y))) * (1.0 - space);
+        vec3 fext; vCol = mix(col, fogTarget(d, fogColor, fext), smoothstep(0.0, -0.012, d.y));
+        #endif
+      }`,
     fragmentShader: /* glsl */`
       ${fog ? "" : "uniform sampler2D skyLUT; "}uniform sampler2D noiseTex; uniform vec3 sunDir; uniform vec3 sunDisc; uniform float stars; uniform float cirrus; uniform vec2 cirrusOff;
       uniform vec3 cirrusLit; uniform vec3 cirrusAmb; uniform float grey; uniform vec3 greyCol; uniform float uTime;
@@ -250,15 +265,22 @@ export function skyMaterial(lut, { env = false, fog = null } = {}) {
       ${PLANET_LIGHT_GLSL}
       ${fog ? 'uniform vec3 fogColor;\n' + fog.glsl : SKY_LOOKUP_GLSL}
       float hash3(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+      #ifdef SKY_LEAN
+      varying vec3 vCol;
+      #endif
       void main() {
         vec3 d = normalize(vDir);
-        vec3 col = skyLook(skyLUT, d);
         float below = clamp(-d.y * 6.0, 0.0, 1.0);
         float cs = dot(d, sunDir);
+        #ifdef SKY_LEAN
+        vec3 col = vCol; // (the vertex shader's: the same sums as below)
+        #else
+        vec3 col = skyLook(skyLUT, d);
         col *= 1.0 - below * 0.45; // below the horizon: the haze over the ground is a little darker
         // a moonlit night sky is a deep blue, brightest low down (none of it from high up, above the air)
         col += moonSky * (0.6 + 0.8 * (1.0 - abs(d.y))) * (1.0 - space);
         ${fog ? 'vec3 fext; col = mix(col, fogTarget(d, fogColor, fext), smoothstep(0.0, -0.012, d.y));' : ''}
+        #endif
         #ifndef ENV
         // from high up: the round Earth below the horizon, seen through its own atmosphere (sky-view table: in-scattered
         // light, and in alpha how much of the ground's light gets through), with a glowing limb above it
