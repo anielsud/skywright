@@ -16,6 +16,13 @@ import * as THREE from 'three';
 export const RELIEF_K = new WeakMap();
 // a material whose hook wraps another's: material -> { inner, tag } (sonic.js heatMaterial, cabinLight.js cabinMaterial)
 export const WRAPS = new WeakMap();
+// liveries.js liveryMaterial: material -> { L: its design's compiled livery (shared by all its parts), base, mask: the
+// part's layer bits }. Liveries of one design differ only in that mask, which can go per vertex (#474)
+export const LIVERY = new WeakMap();
+// sharedMaterial's results: material -> { src, mode }. Two of them made from equal materials draw alike (their
+// per-vertex fields already in their geometries), so they can share a draw again: a cockpit's merged interior pieces
+// (interiorDraws.js) batched with each other by acBatch.js (#474)
+export const SHARED = new WeakMap();
 
 const fnId = new WeakMap(); let fnN = 0;
 const idOf = (f) => { if (!fnId.has(f)) fnId.set(f, ++fnN); return fnId.get(f); };
@@ -24,6 +31,8 @@ export const innermost = (m) => { while (WRAPS.has(m)) m = WRAPS.get(m).inner; r
 // 'fn<id>' (only by the same hook function, i.e. in practice the same material).
 export function hookKey(m) {
   const w = WRAPS.get(m); if (w) return w.tag + '>' + hookKey(w.inner);
+  const lv = LIVERY.get(m); if (lv) return 'livery' + idOf(lv.L) + '>' + hookKey(lv.base);
+  const sh = SHARED.get(m); if (sh) return 'pv-' + sh.mode + '>' + hookKey(sh.src);
   const h = m.onBeforeCompile;
   if (h === THREE.Material.prototype.onBeforeCompile) return 'proto'; // (read now: shaders.js replaces it after this module loads)
   if (RELIEF_K.has(m)) return 'relief';
@@ -33,6 +42,7 @@ export function hookKey(m) {
 const val = (v) => (v == null || typeof v !== 'object' ? v : v.isTexture ? 'tex:' + v.uuid : v.isColor ? v.getHex() : v.toArray ? v.toArray() : JSON.stringify(v));
 // everything about a material but its name and the fields in skip (those that move into the vertices): equal keys, equal pixels
 export function matKey(m, skip) {
+  const sh = SHARED.get(m); if (sh) skip = new Set([...skip, ...PER_VERTEX[sh.mode]]); // (what its vertices hold: not its own)
   const out = [m.type, hookKey(m), JSON.stringify(m.userData)];
   for (const k of Object.keys(m).sort()) {
     if (k === 'uuid' || k === 'id' || k === 'name' || k === 'version' || k === 'userData' || k === '_listeners' || skip.has(k) || typeof m[k] === 'function') continue;
@@ -40,12 +50,15 @@ export function matKey(m, skip) {
   }
   return out.join('|');
 }
-export const PER_VERTEX = { none: new Set(), color: new Set(['color']), pbr: new Set(['color', 'roughness', 'metalness']), relief: new Set(['color', 'roughness', 'metalness']) };
+export const PER_VERTEX = { none: new Set(), color: new Set(['color']), pbr: new Set(['color', 'roughness', 'metalness']), relief: new Set(['color', 'roughness', 'metalness']), livery: new Set() };
 // what can move into the vertices for this material: 'relief' (colour, roughness, metalness, kind), 'pbr' (colour,
-// roughness, metalness), 'color' or 'none'
+// roughness, metalness), 'livery' (a livery's layer mask), 'color' or 'none'
 export function modeOf(m) {
+  if (SHARED.has(m)) return 'none'; // (its fields are per vertex already: equal keys share its material as it is)
   const segs = hookKey(m).split('>'), last = segs[segs.length - 1];
   const safe = (s) => s === 'proto' || s === 'heat' || s === 'cabin' || s === 'cabin-lamp' || s.startsWith('safe:');
+  const liv = segs.findIndex((s) => s.startsWith('livery'));
+  if (liv >= 0) return segs.every((s, i) => i === liv || safe(s)) ? 'livery' : 'none';
   if (!segs.slice(0, -1).every(safe)) return 'none';
   if (last === 'relief') return 'relief';
   if (!safe(last) || !m.color || m.vertexColors) return 'none';
@@ -60,6 +73,16 @@ export const attrSig = (g) => Object.keys(g.attributes).sort().map((k) => { cons
 export function sharedMaterial(src, mode) {
   const m = src.clone(); m.name = (src.name || src.type) + ' (merged)';
   m.onBeforeCompile = src.onBeforeCompile; m.customProgramCacheKey = src.customProgramCacheKey; // (clone doesn't copy them)
+  if (mode === 'livery') { // (the layer mask from a vertex attribute instead of the livery hook's uniform: patched after the whole chain ran)
+    const hook = src.onBeforeCompile, key = src.customProgramCacheKey();
+    m.onBeforeCompile = function (sh, r) {
+      hook.call(this, sh, r);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float livMaskA; varying highp float vLivMask;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLivMask = livMaskA;');
+      sh.fragmentShader = sh.fragmentShader.replace('uniform int livMask;', 'varying highp float vLivMask;\n#define livMask int(vLivMask + 0.5)\n');
+    };
+    m.customProgramCacheKey = () => key + '|livmask-pv';
+    SHARED.set(m, { src, mode }); return m;
+  }
   m.color.set(0xffffff); m.vertexColors = true;
   if (mode === 'relief' || mode === 'pbr') {
     const hook = src.onBeforeCompile, key = src.customProgramCacheKey(), relief = mode === 'relief';
@@ -75,7 +98,7 @@ export function sharedMaterial(src, mode) {
     };
     m.customProgramCacheKey = () => key + '|' + mode + '-pv';
   }
-  return m;
+  SHARED.set(m, { src, mode }); return m;
 }
 // a geometry's attributes as they are (shared, not copied), plus its material's per-vertex fields
 export function withFields(g, mat, mode) {
@@ -84,6 +107,7 @@ export function withFields(g, mat, mode) {
   for (const [k, a] of Object.entries(g.attributes)) out.setAttribute(k, a);
   if (g.index) out.setIndex(g.index);
   const fill = (size, vals) => { const a = new Float32Array(n * size); for (let i = 0; i < n; i++) a.set(vals, i * size); return new THREE.BufferAttribute(a, size); };
+  if (mode === 'livery') { out.setAttribute('livMaskA', fill(1, [LIVERY.get(innermost(mat)).mask])); return out; }
   out.setAttribute('color', fill(3, [mat.color.r, mat.color.g, mat.color.b])); // (linear, as three reads vertex colours)
   if (mode === 'relief' || mode === 'pbr') out.setAttribute('pvRM', fill(2, [mat.roughness, mat.metalness]));
   if (mode === 'relief') out.setAttribute('relK', fill(1, [RELIEF_K.get(innermost(mat))]));
