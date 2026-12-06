@@ -18,7 +18,11 @@ import { heatMaterial } from './sonic.js';
 
 // main.js, per flight: whether its tier draws shadow maps. Without them (Low) what casts or receives a shadow, or casts
 // one only from the cockpit, makes no difference to a draw, so those share batches (#474)
-export const BATCH = { shadows: true };
+// single: double-sided opaque materials drawn front-sided in two copies (singleSided below; off: a same-frame A/B)
+export const BATCH = { shadows: true, single: true };
+// ac.onePass (main.js: our plane in flight at Low): a double-sided transparent material (canopy glass) drawn in one pass, not three's
+// two (inner faces, then outer): one draw and one program fewer a frame; where glass is seen through glass (the far side
+// of the canopy behind its near side) the two may then blend in the other order, faint either way (#474)
 
 const _m = new THREE.Matrix4(), _inv = new THREE.Matrix4(), FLIP = new THREE.Matrix4().makeScale(-1, 1, 1);
 // A mirrored mesh (a symmetric part's left-hand copy: its matrix has a negative determinant) is drawn by three with its
@@ -103,6 +107,27 @@ function filled(g, want, force = false) {
   if (!_filled.has(g)) _filled.set(g, new Map()); _filled.get(g).set(key, c);
   return c;
 }
+// Fewer programs (#474): a double-sided opaque material (thin shells: fairings, wheel spats' insides) is a program of its
+// own. Drawn instead as its geometry twice, the second copy facing the other way (winding reversed, normals negated: what
+// three's DoubleSide does per fragment), with a front-sided copy of the material, it shares the batch of its front-sided
+// twin. Only where nothing else reads the face's side (no normal or bump map: their tangent frames).
+const _single = new WeakMap(), _doubled = new WeakMap();
+const canSingle = (m) => m && m.side === THREE.DoubleSide && !m.transparent && !m.normalMap && !m.bumpMap && !m.clearcoatNormalMap && !m.forceSinglePass && m.isMeshStandardMaterial;
+const _onePass = new WeakMap();
+function onePass(m) { let c = _onePass.get(m); if (!c) { c = withHooks(m); c.forceSinglePass = true; _onePass.set(m, c); } return c; }
+function singleSided(m) { let c = _single.get(m); if (!c) { c = withHooks(m); c.side = THREE.FrontSide; _single.set(m, c); } return c; }
+function doubled(g) {
+  let c = _doubled.get(g); if (c) return c;
+  const n = g.attributes.position.count, ix = g.index.array, I = new (n * 2 > 65535 ? Uint32Array : ix.constructor === Uint32Array ? Uint32Array : Uint16Array)(ix.length * 2);
+  I.set(ix); for (let i = 0; i + 2 < ix.length; i += 3) { I[ix.length + i] = ix[i] + n; I[ix.length + i + 1] = ix[i + 2] + n; I[ix.length + i + 2] = ix[i + 1] + n; }
+  c = new THREE.BufferGeometry();
+  for (const [k, a] of Object.entries(g.attributes)) {
+    const arr = new a.array.constructor(a.array.length * 2); arr.set(a.array); arr.set(a.array, a.array.length);
+    if (k === 'normal') for (let i = a.array.length; i < arr.length; i++) arr[i] = -arr[i];
+    c.setAttribute(k, new THREE.BufferAttribute(arr, a.itemSize, a.normalized));
+  }
+  c.setIndex(new THREE.BufferAttribute(I, 1)); _doubled.set(g, c); return c;
+}
 const attrSig = (g) => Object.keys(g.attributes).sort().map((k) => { const a = g.attributes[k]; return k + a.itemSize + a.array.constructor.name + (a.normalized ? 'n' : ''); }).join(',') + (g.index ? '|i' : '|-');
 
 // Built lazily (first visual frame), after anything that swaps the plane's materials at setup (SonicFX's heat copies).
@@ -123,7 +148,8 @@ export function batchAircraft(ac) {
     if (o.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) return; // (per-object uniform hooks)
     const flip = _m.multiplyMatrices(_inv, o.matrixWorld).determinant() < 0;
     if (flip && g.attributes.tangent) return; // (its handedness would need flipping too: leave it be)
-    take.push({ o, g, flip });
+    const two = BATCH.single && canSingle(mat) && g.index && !g.attributes.tangent && g.attributes.normal && !g.attributes.normal.normalized; // (drawn as two front-sided copies: singleSided)
+    take.push({ o, g: two ? doubled(g) : g, flip, two });
   });
   const made = [], C = new Map(), src = new Set(take.map((x) => x.o.material));
   if ([...src].some((m) => hookKey(m).includes('cabin>'))) // (only where the plane has plain cabin-lit parts to share with)
@@ -131,8 +157,9 @@ export function batchAircraft(ac) {
   const cab = (m) => C.get(m) || m;
   const U = unifiedMaps(new Set([...src].map(cab))); // (the material each batch draws with: unifiedMaps)
   const sh = BATCH.shadows, pre = new Map();
-  for (const { o, g, flip } of take) {
-    const mat = U.get(cab(o.material));
+  for (const { o, g, flip, two } of take) {
+    let mat = two ? singleSided(U.get(cab(o.material))) : U.get(cab(o.material)); if (two) made.push(mat); // (owned: disposed with the batch)
+    if (ac.onePass && mat.transparent && mat.side === THREE.DoubleSide && !mat.forceSinglePass) { mat = onePass(mat); made.push(mat); }
     // (materials that can share a draw, materialMerge.js: equal but for colour, roughness and metalness, a relief kind or
     // a livery's mask, under hooks with no state of their own, one material with those per vertex, as parkedBatch.js does, #474)
     const mode = modeOf(mat);
