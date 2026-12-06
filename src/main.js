@@ -52,7 +52,7 @@ import { cabinSun, CABIN } from './cabinLight.js';
 import { updateLive, setLiveRenderer } from './liveDisplays.js';
 import { GVision } from './gvision.js';
 import { runGpuBench, benchRows, benchEvent, ownerLabels } from './gpuBench.js';
-import { setLowPrecision, lowPrecision } from './precision.js';
+import { lowPrecision } from './precision.js';
 import { FAR_ON } from './farCity.js';
 import { initThumbs, renderThumb, designKey, presetSlug, savedThumbs, storeThumb, stockThumbs, STOCK_SIZE } from './thumbs.js';
 await globalThis.__coi; // (index.html: once cross-origin isolation is settled; never, when the page reloads into it)
@@ -124,9 +124,9 @@ post.enabled = qualityTier() !== 'low';
 post.setSamples(0); post.setSMAA(isHigh(qualityTier()));
 post.setUltra(qualityTier() === 'ultra');
 renderer.shadowMap.type = isHigh(qualityTier()) ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
-// Low on a touch device: mediump maths in fragment shaders (precision.js, #480: -15% pixel time on the tablet); programs
-// compiled from then on (a tier change takes effect with the next flight's world)
-setLowPrecision(isTouch && qualityTier() === 'low');
+// mediump fragment maths (precision.js) is OFF for players: on the tablet (Adreno) it turned the ground and the clouds
+// black (1.317), and its honest gpu_bench saving there was only ~4% of pixel time (#480). gpu_bench's precision variant
+// still measures it.
 FOG.fogVtx.value = qualityTier() === 'low' ? 1 : 0; // (Low: the height fog per vertex, shaders.js, #480)
 
 // mixer: the old single linear 'volume' setting is dropped (its scale meant something else); start from the new defaults
@@ -1680,7 +1680,6 @@ function applyQuality() {
   if (F) F.world.setPerfLevel?.(perf.level); // thinner clouds, no cirrus when struggling
   if (F) F.world.flora.setPerf?.(perf.level); // grass ring, then tree LOD range shrink under load
   hangar.setQuality(tier);
-  setLowPrecision(isTouch && tier === 'low');
   FOG.fogVtx.value = tier === 'low' ? 1 : 0;
   onResize();
 }

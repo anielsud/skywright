@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.318.0', items: [
+    "The ground and clouds on tablets aren't black anymore: they have their real colours back.",
+  ] },
   { v: '1.317.0', items: [
     "Fly over New York and you can now see the whole city stretching all the way to the horizon, not just the buildings near you. (You can turn it off in Settings if your tablet gets slow.)",
   ] },
