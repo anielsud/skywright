@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.348.0', items: [
+    "New York on Low graphics should run a little smoother: the ground under the city is drawn in fewer, bigger pieces, and the red helicopter that shuttles to the airport is drawn in fewer pieces too (and as a simple shape when it's far away).",
+  ] },
   { v: '1.347.0', items: [
     "New York's streets are lined with trees now: all of the city's street trees (over 650,000 of them, from the city's own tree count) grow along the streets of Brooklyn, Queens, the Bronx and Manhattan, and on Low graphics they now reach well past the edge of the detailed ground too.",
   ] },
