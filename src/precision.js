@@ -1,4 +1,5 @@
-// mediump fragment shaders on touch devices at Low (#480: the tablet's honest gpu_bench, 1.312 NYC Low 100%: pixel time
+// mediump fragment shaders (OFF for players since 1.318: black ground and clouds on the tablet's Adreno, ~4% saving;
+// only gpu_bench's precision variant turns it on). Was: on touch devices at Low (#480: the tablet's honest gpu_bench, 1.312 NYC Low 100%: pixel time
 // 37.5 ms with mediump vs 44.2 highp, every program linked). Desktop GPUs run mediump as highp, so it only helps (and
 // only changes anything) on phone/tablet GPUs, which do fp16 maths twice as fast.
 //
@@ -39,15 +40,21 @@ export function lowPrecisionSource(src, vertex) {
 
 // on (or off) for programs compiled from now on (a new flight's world compiles its own). The hooks go in once: every
 // WebGL2 context (the hangar's thumbnail renderer too), and every material (three's own `precision` field is unused here)
-let hooked = false, P = 'highp';
+// The accessor reads null (three's default: the renderer's precision) until mediump has been asked for once. A non-null
+// precision makes three call capabilities.getMaxPrecision for every program it builds, which reads
+// gl.getShaderPrecisionFormat(...).precision, and that is null on a lost context: "Cannot read properties of null
+// (reading 'precision')" (1.316-1.317, headless Chrome). After mediump has been on it reads 'highp' / 'mediump' again:
+// three keeps the last material's precision for later null ones (a closure in WebGLPrograms), so highp must be explicit
+// to switch back.
+let hooked = false, used = false, P = 'highp';
 export function setLowPrecision(on) {
   if (!hooked && typeof WebGL2RenderingContext !== 'undefined') {
     hooked = true;
     const G = WebGL2RenderingContext.prototype, src0 = G.shaderSource;
     G.shaderSource = function (sh, src) { return src0.call(this, sh, lowPrecisionSource(src, this.getShaderParameter(sh, this.SHADER_TYPE) === this.VERTEX_SHADER)); };
-    Object.defineProperty(THREE.Material.prototype, 'precision', { configurable: true, get() { return P; }, set() { /* (always the setting here) */ } });
+    Object.defineProperty(THREE.Material.prototype, 'precision', { configurable: true, get() { return used ? P : null; }, set() { /* (always the setting here) */ } });
   }
-  P = on ? 'mediump' : 'highp';
+  P = on ? 'mediump' : 'highp'; if (on) used = true;
 }
 export const lowPrecision = () => P === 'mediump';
 // every material in the scene recompiles on its next draw (the precision is part of the program key)
