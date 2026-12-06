@@ -24,6 +24,8 @@ const RELIEF_D = { low: 1600, medium: 2400, high: 3200, ultra: 3600 }, MID_D = {
 const AHEAD = 1500, FREE = 3000, FAR_MOVE = 20;
 // the colours: walls the style's tint times the facade photos' mean (the near buildings' map), roofs the aerial image's
 export const FAR_K = { wall: 0.25, roof: 0.45 };
+// Settings > Whole city to the horizon (main.js): off, none of it drawn or made
+export const FAR_ON = { on: true };
 const BOX_I = 30, Q = 8; // (indices a box; position units a metre)
 
 let _mat = null;
@@ -184,6 +186,7 @@ export class FarCity {
   // the camera has moved FAR_MOVE m, or the city's low tiles or tall levels changed (ver), or a job's just done: what
   // each tile and relief group draws, and the next job (the nearest wanted)
   update(cam, budget, ver) {
+    this.group.visible = FAR_ON.on; if (!FAR_ON.on) return;
     const t0 = performance.now(), end = t0 + budget, more = () => performance.now() < end;
     let fresh = false;
     if (this.job) { if (this.job.B.step(more)) { this.job.done(this.job.B.geometry()); this.job = null; fresh = true; } }
@@ -210,8 +213,8 @@ export class FarCity {
       if (!R.on && d < this.reliefD + AHEAD) for (const T of R.tiles) if (!T.m && !T.job) ask(sqD(T.cx - H.tile / 2, T.cz - H.tile / 2, H.tile), () => this.boxJob(T));
       if (R.on && d > this.reliefD + FREE) for (const T of R.tiles) if (T.m) { this.free(T.m); T.m = null; }
     }
-    if (!this.job && next) { this.job = next(); if (this.job && this.job.B.step(more)) { this.job.done(this.job.B.geometry()); this.job = null; this.at = null; } } // (done at once: looked at again next frame)
-    if (this.job) this.at = null; // (a job under way: looked at again when it's done)
+    if (!this.job && next) { // (done at once, or nothing to make there: looked at again next frame; under way: when it's done, fresh)
+      this.job = next(); if (!this.job) this.at = null; else if (this.job.B.step(more)) { this.job.done(this.job.B.geometry()); this.job = null; this.at = null; } }
     for (const T of this.tiles) {
       if (!T.m) continue;
       const t = T.t, n0 = t[3], cap = tg.get(T.gk) ?? 5; // (cap: the class its tall group draws from: 5 none drawn, 1 all)
