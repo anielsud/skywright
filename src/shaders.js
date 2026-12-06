@@ -216,8 +216,8 @@ export function terrainMaterial(maps, patch = false) {
         float dist = length(vTW - cameraPosition);
         // farm parcels (farmland mask in the normal map's alpha), crisp up close
         float isField; alb.rgb = fieldShade(vTW.xz, nrmS.a, alb.rgb, dist, isField);
-        vec3 mul, dn; terrainDetail(vTW, wn, dist, mul, dn);
-        ${real ? 'mul = mix(vec3(1.0), mul, satDetail); // (a city: the aerial photo, not grass and rock photo detail)' : ''}
+        ${real && lean ? 'vec3 mul = vec3(1.0), dn = snrm(wn); // (Low, #480: the aerial photo alone, no photo grain over it: two reads less a pixel)' : `vec3 mul, dn; terrainDetail(vTW, wn, dist, mul, dn);
+        ${real ? 'mul = mix(vec3(1.0), mul, satDetail); // (a city: the aerial photo, not grass and rock photo detail)' : ''}`}
         // snow keeps the relief but not the photo colour
         float snowy = smoothstep(0.55, 0.72, min(alb.r, min(alb.g, alb.b)));
         mul = mix(mul, vec3(0.92 + 0.08 * dot(mul, vec3(0.333))), snowy);
@@ -274,7 +274,16 @@ const REAL_SAT_GLSL = /* glsl */`
   vec3 satColor(vec2 p, vec3 baked) {
     vec2 u = (p - satHiR.xy) * satHiR.z, v0 = (p - satFarR.xy) * satFarR.z, v = clamp(v0, 0.0, 1.0);
     float e = min(min(u.x, 1.0 - u.x), min(u.y, 1.0 - u.y)), ef = min(min(v0.x, 1.0 - v0.x), min(v0.y, 1.0 - v0.y));
-    vec3 far = texture2D(satFar, v).rgb, hi = texture2D(satHi, clamp(u, 0.0, 1.0)).rgb; // both sampled always: mip derivatives stay valid
+    vec3 hi = texture2D(satHi, clamp(u, 0.0, 1.0)).rgb;
+    #ifdef TERRAIN_LEAN
+    // (Low, #480: the coarse photo only where it shows, outside the detailed one's square and across its edge; its mip
+    // level from derivatives taken here, outside the branch)
+    vec2 vdx = dFdx(v), vdy = dFdy(v);
+    if (e >= 0.01) return hi;
+    vec3 far = textureGrad(satFar, v, vdx, vdy).rgb;
+    #else
+    vec3 far = texture2D(satFar, v).rgb; // both sampled always: mip derivatives stay valid
+    #endif
     far = mix(baked / satGain, far, smoothstep(0.0, satFarR.w, ef));
     return mix(far, hi, smoothstep(0.0, 0.01, e));
   }

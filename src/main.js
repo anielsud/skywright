@@ -864,7 +864,7 @@ function buildFlight(cfg, layoutAt = null) {
   // light set (none by day, the one spot after dark), and swapping one in keeps the kept World's compiled shaders
   // (a light more or less recompiles every lit material in the scene: ~120 programs at NYC, ~0.3 s each on a software GPU).
   if (!spot && ac.landingLight) ac.landingLight.visible = false;
-  const effects = new Effects(scene);
+  const effects = new Effects(scene, { flash: world.qName !== 'low' }); // (Low: no explosion flash light, effects.js)
   const sonic = new SonicFX(ac, scene);
   const traffic = new Traffic(scene, world, presets);
   const st = analyze(design);
@@ -1885,7 +1885,7 @@ function hide(o) {
 function compileWith(scene, light, warm) {
   const target = () => renderer.setRenderTarget(post.enabled ? post.composer.readBuffer : null);
   warm.pending = true;
-  const had = !!light.parent; // the explosion light now lives in the scene permanently: don't take it out again
+  const had = !!light.parent || light.userData.flash === false; // the explosion light now lives in the scene permanently: don't take it out again (Low: no flash light at all, effects.js; nothing to compile with it)
   target(); if (!had) scene.add(light); const done = compileAsync(scene, flightCam); if (!had) scene.remove(light); renderer.setRenderTarget(null);
   const finish = (via) => { if (!warm.pending) return; target(); renderer.compile(scene, flightCam); renderer.setRenderTarget(null); warm.pending = false; warm.t = performance.now(); mark(warm.rec, 'effects'); if (warm.rec) warm.rec.via.effects = via; };
   done.catch(() => {}).then(() => finish('done')); setTimeout(() => finish('timeout'), 15000);

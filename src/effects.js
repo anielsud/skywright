@@ -46,7 +46,7 @@ class Pool {
 }
 
 export class Effects {
-  constructor(scene) {
+  constructor(scene, { flash = true } = {}) {
     this.scene = scene;
     this.smoke = new Pool(3000, puffTexture(), false, scene);
     this.fire = new Pool(1500, glowTexture(), true, scene);
@@ -55,7 +55,9 @@ export class Effects {
     // with it present too, before the flight starts).
     // Always in the scene (at intensity 0 when idle): adding/removing a light changes the light count, and three.js
     // then recompiles every lit shader mid-crash (#99). Only its intensity ever changes.
-    this.boom = new THREE.PointLight(0xffa040, 0, 300, 1.5); this.boom.userData = { t: 0, d: 1.2, i: 0, on: false }; scene.add(this.boom);
+    // Low (flash false, #480): no flash light at all. Idle at intensity 0, it was still a point light every lit pixel of
+    // every frame worked out; explosions there light up nothing around them.
+    this.boom = new THREE.PointLight(0xffa040, 0, 300, 1.5); this.boom.userData = { t: 0, d: 1.2, i: 0, on: false, flash }; if (flash) scene.add(this.boom);
   }
   setLighting(world, camera) {
     for (const pool of [this.smoke, this.fire]) pool.bb.updateCamera(camera, world.scene.fog);

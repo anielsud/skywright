@@ -426,20 +426,32 @@ function impostorMaterial(F) {
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
         if (ign(gl_FragCoord.xy) >= vFadeT) discard;
         vec2 u0 = (vB01.xy + clamp(vL0, 0.004, 0.996)) / uDims, u1 = (vB01.zw + clamp(vL1, 0.004, 0.996)) / uDims, u2 = (vB2 + clamp(vL2, 0.004, 0.996)) / uDims;
+        #ifdef IMP_LEAN
+        // (Low, #480: the nearest captured view alone, not three blended: two reads a pixel instead of six; the mip level
+        // from the first view's uv, the same block size for all three, so the switch between views has no seam of blur)
+        vec2 uS = vWt.x >= max(vWt.y, vWt.z) ? u0 : vWt.y >= vWt.z ? u1 : u2, uDx = dFdx(u0), uDy = dFdy(u0);
+        vec4 impA = textureGrad(map, uS, uDx, uDy);
+        #else
         vec4 a0 = texture2D(map, u0), a1 = texture2D(map, u1), a2 = texture2D(map, u2);
-        vec4 impA = a0 * vWt.x + a1 * vWt.y + a2 * vWt.z;`)
+        vec4 impA = a0 * vWt.x + a1 * vWt.y + a2 * vWt.z;
+        #endif`)
       .replace('#include <map_fragment>', `diffuseColor *= vec4(impA.rgb * vTint * 0.8, impA.a); // no shadow map out here: stand-in for the crown's self-shadowing
         { vec2 mt = u0 * vec2(textureSize(map, 0)); vec2 dx = dFdx(mt), dy = dFdy(mt);
           diffuseColor.a *= 1.0 + max(0.0, 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8))) * 0.28; }`)
       .replace('#include <normal_fragment_begin>', `// (the normals are read after the alpha test: most of a distant forest's fragments are discarded)
+        #ifdef IMP_LEAN
+        vec3 impN = textureGrad(tImpN, uS, uDx, uDy).xyz * 2.0 - 1.0;
+        #else
         vec3 impN = (texture2D(tImpN, u0).xyz * vWt.x + texture2D(tImpN, u1).xyz * vWt.y + texture2D(tImpN, u2).xyz * vWt.z) * 2.0 - 1.0;
+        #endif
         vec3 impNO = normalize(impN);
         vec3 impNW = vec3(vYaw.x * impNO.x + vYaw.y * impNO.z, impNO.y, -vYaw.y * impNO.x + vYaw.x * impNO.z);
         vec3 normal = normalize((viewMatrix * vec4(impNW, 0.0)).xyz); vec3 nonPerturbedNormal = normal;`)
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + TRANSLUCENCY_GLSL);
     terrainShadowed(sh);
 };
-  mat.customProgramCacheKey = () => 'octimp' + nv + 'x' + N;
+  if (F.w.qName === 'low') mat.defines = { ...(mat.defines || {}), IMP_LEAN: '' };
+  mat.customProgramCacheKey = () => 'octimp' + nv + 'x' + N + (F.w.qName === 'low' ? 'l' : '');
   return mat;
 }
 

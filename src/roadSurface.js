@@ -56,8 +56,14 @@ const NOISE = /* glsl */`
   float rh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float rn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(rh(i), rh(i + vec2(1, 0)), f.x), mix(rh(i + vec2(0, 1)), rh(i + vec2(1, 1)), f.x), f.y); }
+  #ifdef ROAD_LEAN
+  float fbm(vec2 p) { return 0.5; } // (Low, #480: no value noise: twelve sine hashes a call, four or more calls a tarmac pixel)
+  #else
   float fbm(vec2 p) { return rn(p) * 0.5 + rn(p * 2.03) * 0.3 + rn(p * 4.1) * 0.2; }
+  #endif
 `;
+// Low (lean, #480): the road surfaces without their noise (fbm: flat), the tarmac without its normal map
+const leanDefs = (mat, lean) => { if (lean) mat.defines = { ...(mat.defines || {}), ROAD_LEAN: '' }; };
 
 // The tarmac. region: 'ch' | 'us' | 'fr'.
 // Street lamps at night (world.js applyLighting: rLamp 0 by day, 1 with every lamp on): their pools of light on the
@@ -71,7 +77,7 @@ const POOL = `
         float pool = exp(-d * d / 50.0) * (0.6 + 0.4 * smoothstep(-hw - 2.0, hw + 2.0, x * side));
         return mix(pool, 0.33, smoothstep(0.15, 0.6, fv / sp));
       }`;
-export function tarmacMaterial(region, { city = false, layout = false } = {}) {
+export function tarmacMaterial(region, { city = false, layout = false, lean = false } = {}) {
   const L = LOOK[region] || LOOK.ch;
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
   const U = { rD: { value: tex('asphalt_d', true) }, rN: { value: tex('asphalt_n') }, rTint: { value: new THREE.Color(...L.tint) }, rWear: { value: L.wear },
@@ -99,7 +105,11 @@ export function tarmacMaterial(region, { city = false, layout = false } = {}) {
         { float dj0 = min(vJ.x, vJ.y), jc0 = vJ.y < vJ.x ? vJ.w : vJ.z; if (jc0 > 0.5 && mod(floor(jc0 / 16.0), 2.0) > 0.5 && dj0 < floor(jc0 / 32.0) / 16.0 + 0.6) discard; }
         float cKind = mod(st, 8.0), edgeOn = mod(floor(st / 8.0), 4.0), lanes = floor(st / 32.0);
         vec2 tp = vec2(x, v) / 3.2; // the photo: 3.2 m square
+        #ifdef ROAD_LEAN
+        vec3 grain = texture2D(rD, tp).rgb * 2.0, nrm = vec3(0.5);
+        #else
         vec3 grain = texture2D(rD, tp).rgb * 2.0, nrm = texture2D(rN, tp).rgb;
+        #endif
         float town = step(hw, 3.6);
         // the tarmac's ragged edge: the last 25 cm crumble into the shoulder underneath
         float rag = fbm(vec2(v * 1.7, seed)) * 0.35;
@@ -187,13 +197,14 @@ export function tarmacMaterial(region, { city = false, layout = false } = {}) {
           // the ribbon lies flat along the road: its world normal is up, tilted by the profile; add the grain on top
           normal = normalize(normal + (viewMatrix * vec4(tn.x, 0.0, tn.z, 0.0)).xyz); }`);
   };
-  mat.customProgramCacheKey = () => 'tarmac4-' + region;
+  leanDefs(mat, lean);
+  mat.customProgramCacheKey = () => 'tarmac4-' + region + (lean ? '-lean' : '');
   return mat;
 }
 
 // The gravel shoulders (the verges either side of the tarmac): a band of gravel and dust whose outer part breaks up
 // into the ground beside it (dithered, so no sorting of transparent strips).
-export function shoulderMaterial(region) {
+export function shoulderMaterial(region, { lean = false } = {}) {
   const L = LOOK[region] || LOOK.ch;
   const mat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
   const U = { gD: { value: tex('gravel_d', true) }, gTint: { value: new THREE.Color(...L.gravel) } };
@@ -214,14 +225,15 @@ export function shoulderMaterial(region) {
         diffuseColor.rgb = col;
       `);
   };
-  mat.customProgramCacheKey = () => 'shoulder2-' + region;
+  leanDefs(mat, lean);
+  mat.customProgramCacheKey = () => 'shoulder2-' + region + (lean ? '-lean' : '');
   return mat;
 }
 
 // A city's pavements (#228): a granite kerb 15 cm up from the gutter, then concrete slabs (1.5 m, with their joints) to
 // the building line. uv = (metres across from the road's centre line, metres along); rinfo as the tarmac's (half width);
 // rjunc as the tarmac's: the pavement stops at a junction's clearance, where the crossing is, on the side(s) its mouth is on.
-export function sidewalkMaterial() {
+export function sidewalkMaterial({ lean = false } = {}) {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0 });
   const U = { sD: { value: tex('sidewalk_d', true) }, rLamp: ROAD_U.rLamp };
   mat.userData.U = U;
@@ -253,7 +265,8 @@ export function sidewalkMaterial() {
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.74, 0.44) * (0.3 + 2.4 * lampPool(v, vR.x, hw, vI.z, gFv)) * rLamp;`);
   };
-  mat.customProgramCacheKey = () => 'sidewalk3';
+  leanDefs(mat, lean);
+  mat.customProgramCacheKey = () => 'sidewalk3' + (lean ? '-lean' : '');
   return mat;
 }
 
@@ -270,7 +283,7 @@ const PAVING = {
   us: { tint: [0.50, 0.49, 0.47], size: [0.6, 0.3], vary: 0.12, joint: 0.35 },
   fr: { tint: [0.58, 0.55, 0.50], size: [0.4, 0.2], vary: 0.14, joint: 0.35 },
 };
-export function pathMaterial(region) {
+export function pathMaterial(region, { lean = false } = {}) {
   const L = LOOK[region] || LOOK.ch, P = PAVING[region] || PAVING.ch;
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }); // (under a street's tarmac, -4, where the two overlap: the street's mouth)
   const U = { pD: { value: tex('sidewalk_d', true) }, gD: { value: tex('gravel_d', true) }, pTint: { value: new THREE.Color(...P.tint) }, gTint: { value: new THREE.Color(...L.gravel) },
@@ -321,6 +334,7 @@ export function pathMaterial(region) {
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.74, 0.44) * (0.3 + 1.6 * lampPool(v, x, min(hw, 6.0), seed, gFv)) * rLamp * 0.8 * (1.0 - gravel);`);
   };
-  mat.customProgramCacheKey = () => 'path3-' + region;
+  leanDefs(mat, lean);
+  mat.customProgramCacheKey = () => 'path3-' + region + (lean ? '-lean' : '');
   return mat;
 }
