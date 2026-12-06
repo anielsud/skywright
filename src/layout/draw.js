@@ -3,12 +3,13 @@
 // streaming). Pure (no three.js, no World).
 //   surf: { pos, nrm, ang, idx, groups: [start, count, material, ...] } the surface (ground, alleys, gravel, pavers),
 //     a corner shared by triangles of two paving angles (mesh.js ang) given a copy for each
-//   water: { pos, dep } | null  the surface's part under the water level wl (null: none, or no water here)
-//   parts: { tarmac, walk, track }  the street ribbons by material, each { pos, nrm, attrs: { name: [array, size] } } | null
+//   water: { pos, dep, idx } | null  the surface's part under the water level wl (null: none, or no water here)
+//   parts: { tarmac, walk, track }  the street ribbons by material, each { pos, nrm, idx, attrs: { name: [array, size] } } | null
 import { KIND } from './format.js';
 import { MARK, physIndex, physAt } from './mesh.js';
 import { portalsOf, portalXZ, portalUV, portalTopAt, DECK_SIDE, DECK_DEPTH, TUBE_SIDE, TUBE_H, PORTAL_TOP, PORTAL_T, PORTAL_FOOT, SILL } from './rules.js';
 import { railPieces, railSide, RAIL_TOP, SLEEPER_TOP, SLEEPER_STEP, GAUGE, SLEEPER_L } from './rails.js';
+import { weldSoup } from '../weld.js';
 
 // (the surface's materials, runtime.js matList: ground, alley, gravel, pavers, ballast; -1 not in the surface)
 const matOf = (k, ribG) => (k === KIND.ground || k === KIND.bank ? 0 : k === KIND.alley ? 1 : k === KIND.verge || (k === KIND.gravel && !ribG) ? 2 : k === KIND.pavers ? 3 : k === KIND.ballast ? 4 : -1);
@@ -33,7 +34,9 @@ export function drawBuffers(m, wl = null) {
     const k = t * 3, P = new Float32Array(k * 3), N = new Float32Array(k * 3), A = attrs.map(([, size]) => new Float32Array(k * size));
     let o = 0; for (let v0 = 0; v0 < n; v0 += 3) { if (!want(r.kind[v0])) continue;
       for (let q = 0; q < 3; q++, o++) { const v = v0 + q; for (let e = 0; e < 3; e++) { P[o * 3 + e] = r.pos[v * 3 + e]; N[o * 3 + e] = r.nrm[v * 3 + e]; } for (let a = 0; a < attrs.length; a++) attrs[a][2](v, A[a], o * attrs[a][1]); } }
-    const out = { pos: P, nrm: N, attrs: {} }; attrs.forEach(([name, size], a) => (out.attrs[name] = [A[a], size])); return out; };
+    /* (welded: a corner shared by the ribbon's triangles drawn once, #480) */
+    const W = weldSoup(k, [[P, 3, 0], [N, 3, 0], ...attrs.map(([, size], a) => [A[a], size, 0])]);
+    const out = { pos: W.arrays[0], nrm: W.arrays[1], idx: W.index, attrs: {} }; attrs.forEach(([name, size], a) => (out.attrs[name] = [W.arrays[a + 2], size])); return out; };
   const R = r.road, uv = ['uv', 2, (v, A, o) => { A[o] = R[v * 4 + 1]; A[o + 1] = R[v * 4]; }], rjunc = ['rjunc', 4, (v, A, o) => { A[o] = 99; A[o + 1] = 99; }];
   const parts = {
     // (the carriageway's markings coordinates, aM0, aM1, ...: a vec4 each, MARK floats a corner: runtime.js roadMat)
@@ -58,13 +61,14 @@ function water(m, wl) {
       if (ya < wl) poly.push(P[a * 3], P[a * 3 + 2], wl - ya);
       if ((ya < wl) !== (yb < wl)) { const t = (ya - wl) / (ya - yb); poly.push(P[a * 3] + (P[b * 3] - P[a * 3]) * t, P[a * 3 + 2] + (P[b * 3 + 2] - P[a * 3 + 2]) * t, 0); } }
     for (let k = 1; k + 1 < poly.length / 3; k++) for (const e of [0, k, k + 1]) { out.push(poly[e * 3], wl, poly[e * 3 + 1]); dep.push(poly[e * 3 + 2]); } }
-  return out.length ? { pos: new Float32Array(out), dep: new Float32Array(dep) } : null;
+  if (!out.length) return null; const W = weldSoup(dep.length, [[new Float32Array(out), 3, 0], [new Float32Array(dep), 1, 0]]); /* (welded, #480) */
+  return { pos: W.arrays[0], dep: W.arrays[1], idx: W.index };
 }
 
 // a chunk's railways (rails.js; fine level only): the rails and sleepers laid on its surface (or a deck's, a tube's own
 // profile), and a rail bridge's deck, a rail tunnel's tube and portals (a road's are roads.js's, but for its headwall
-// raised under a way over it). -> null (none), or { pos: { steel, sleeper, deck, tube, ballast } (triangles, x y z),
-// nrm (their flat normals), piers: [x, z, top, ux, uz, half width, ...] (a deck's piers' places, every ~30 m) }
+// raised under a way over it). -> null (none), or { pos: { steel, sleeper, deck, tube, ballast } (x y z),
+// nrm (their flat normals), idx (their triangles), piers: [x, z, top, ux, uz, half width, ...] (a deck's piers' places, every ~30 m) }
 export function railBuffers(L, m) {
     const phys = physIndex(L, m), at = (x, z) => physAt(L, m, phys, x, z), pcs = railPieces(L, at), ports = m.portals || portalsOf(L.net.runs); if (!pcs.length && !L.net.runs.some((r) => r.kind === 'rail' && r.off) && !ports.length) return null; /* (m.portals: their headwalls' tops from the ground, mesh.js) */
     const G = { steel: [], sleeper: [], deck: [], tube: [], ballast: [] }, piers = [], quad = (A, a, b, cc, d) => { for (const v of [a, b, cc, a, cc, d]) A.push(v[0], v[1], v[2]); };
@@ -97,17 +101,18 @@ export function railBuffers(L, m) {
       /* (its opening the tube's own shape: a shoulder in each top corner, from the wall's top (TUBE_H 0.8) in to the crown's edge (0.55 of the width), #358) */
       for (const sd of [-1, 1]) { const a = [sd * p.hwT, TUBE_H * 0.8], b = [sd * p.hwT, TUBE_H], c = [sd * p.hwT * 0.55, TUBE_H], tri = (u, P0, P1, P2) => { for (const v of [pt(u, ...P0), pt(u, ...P1), pt(u, ...P2), pt(u, ...P0), pt(u, ...P2), pt(u, ...P1)]) G.tube.push(v[0], v[1], v[2]); };
         tri(-T, a, b, c); tri(T, a, b, c); quad(G.tube, pt(-T, ...a), pt(T, ...a), pt(T, ...c), pt(-T, ...c)); quad(G.tube, pt(-T, ...c), pt(T, ...c), pt(T, ...a), pt(-T, ...a)); } } // (its wings PORTAL_FOOT deep, a sill across the mouth: roads.js's)
-  const pos = {}, nrm = {};
-  for (const [k, A] of Object.entries(G)) { if (!A.length) continue; const P = (pos[k] = new Float32Array(A)), N = (nrm[k] = new Float32Array(P.length));
+  const pos = {}, nrm = {}, idx = {};
+  for (const [k, A] of Object.entries(G)) { if (!A.length) continue; const P = new Float32Array(A), N = new Float32Array(P.length);
     for (let t = 0; t < P.length; t += 9) { const ax = P[t + 3] - P[t], ay = P[t + 4] - P[t + 1], az = P[t + 5] - P[t + 2], bx = P[t + 6] - P[t], by = P[t + 7] - P[t + 1], bz = P[t + 8] - P[t + 2];
-      let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l; for (let v = 0; v < 9; v += 3) { N[t + v] = nx; N[t + v + 1] = ny; N[t + v + 2] = nz; } } }
-  return { pos, nrm, piers };
+      let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l; for (let v = 0; v < 9; v += 3) { N[t + v] = nx; N[t + v + 1] = ny; N[t + v + 2] = nz; } }
+    const W = weldSoup(P.length / 3, [[P, 3, 0], [N, 3, 0]]); pos[k] = W.arrays[0]; nrm[k] = W.arrays[1]; idx[k] = W.index; } /* (welded: the corners a flat face's triangles share drawn once, #480) */
+  return { pos, nrm, idx, piers };
 }
 
 // every buffer in a drawBuffers result (to transfer it from the worker)
 export function drawTransfer(d) {
-  const out = [d.surf.pos.buffer, d.surf.nrm.buffer, d.surf.ang.buffer, d.surf.idx.buffer]; if (d.water) out.push(d.water.pos.buffer, d.water.dep.buffer);
-  for (const p of Object.values(d.parts)) if (p) { out.push(p.pos.buffer, p.nrm.buffer); for (const [A] of Object.values(p.attrs)) out.push(A.buffer); }
-  if (d.rails) for (const k of Object.keys(d.rails.pos)) out.push(d.rails.pos[k].buffer, d.rails.nrm[k].buffer);
+  const out = [d.surf.pos.buffer, d.surf.nrm.buffer, d.surf.ang.buffer, d.surf.idx.buffer]; if (d.water) out.push(d.water.pos.buffer, d.water.dep.buffer, d.water.idx.buffer);
+  for (const p of Object.values(d.parts)) if (p) { out.push(p.pos.buffer, p.nrm.buffer, p.idx.buffer); for (const [A] of Object.values(p.attrs)) out.push(A.buffer); }
+  if (d.rails) for (const k of Object.keys(d.rails.pos)) out.push(d.rails.pos[k].buffer, d.rails.nrm[k].buffer, d.rails.idx[k].buffer);
   return out;
 }

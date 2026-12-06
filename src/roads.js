@@ -9,6 +9,7 @@ import { roadWorker } from './roadWork.js';
 import { smoothstep, lerp, clamp } from './noise.js';
 import { glowTexture as glow } from './materials.js';
 import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
+import { weldSoup } from './weld.js';
 import { REGION, roadStyle, tarmacMaterial, shoulderMaterial, sidewalkMaterial, pathMaterial } from './roadSurface.js';
 import { along } from './junctions.js';
 import { VERGE, carveGrid, RoadSurface, PAVE, PAVE_ROW, PAVE_RAMP, CITY_TOP, inside as inPoly } from './roadgrade.js';
@@ -347,7 +348,7 @@ export function buildRoadMeshes(w, net) {
   const lampMat = new THREE.PointsMaterial({ size: 3, color: new THREE.Color(3.2, 2.2, 1.1), map: glow(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 });
   group.userData.lampMat = lampMat;
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x8a8e94, metalness: 0.6, roughness: 0.45 });
-  const poleGeo = mergeGeometries([new THREE.CylinderGeometry(0.07, 0.12, 7.4, 6).translate(0, 3.5, 0), new THREE.BoxGeometry(0.08, 0.08, 1.5).translate(0, 7.15, 0.65), new THREE.BoxGeometry(0.28, 0.12, 0.6).translate(0, 7.05, 1.25)].map((g) => g.toNonIndexed()));
+  const poleGeo = mergeGeometries([new THREE.CylinderGeometry(0.07, 0.12, 7.4, 6).translate(0, 3.5, 0), new THREE.BoxGeometry(0.08, 0.08, 1.5).translate(0, 7.15, 0.65), new THREE.BoxGeometry(0.28, 0.12, 0.6).translate(0, 7.05, 1.25)]); /* (indexed: 88 vertices, not 144, #480) */
   const lampsFor = (rd, lamps, poles, jn = []) => { // (jn: the road's junctions, J[k]: no post within a junction's clearance, out in the crossing road)
     if (rd.kind === 'highway' || rd.mountain || rd.minor || (rd.kind === 'street' && (rd.real || w.qName !== 'low'))) return;
     const every = rd.kind === 'street' ? 4 : 6;
@@ -670,12 +671,16 @@ export function plazaIndex(areas) {
 // pixels wide there: the ground photo shows them)
 const DETAIL_D = { low: 500, medium: 800, high: 1200, ultra: 1500 };
 const KERB = {}; // (pending's key for a sidewalk's kerb faces: merged after the slabs, buildTile)
+// geometries as one, flat shaded (a normal per triangle), indexed: a corner shared by triangles of the same position and
+// normal (to within NQ: the two halves of a not quite flat quad) drawn once, not once a triangle (#480: the GPU runs the
+// vertex shader per vertex, and a tile GPU again in each screen bin)
+const NQ = 128;
 function mergeAll(geos) {
   const ni = geos.map((g) => (g.index ? g.toNonIndexed() : g));
   let n = 0; for (const g of ni) n += g.attributes.position.count;
   const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3); let o = 0;
   for (const g of ni) { g.computeVertexNormals(); pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); o += g.attributes.position.count; }
-  const out = new THREE.BufferGeometry(); out.setAttribute('position', new THREE.BufferAttribute(pos, 3)); out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  const W = weldSoup(n, [[pos, 3, 0], [nor, 3, NQ]]), out = new THREE.BufferGeometry(); out.setAttribute('position', new THREE.BufferAttribute(W.arrays[0], 3)); out.setAttribute('normal', new THREE.BufferAttribute(W.arrays[1], 3)); out.setIndex(new THREE.BufferAttribute(W.index, 1));
   return out;
 }
 

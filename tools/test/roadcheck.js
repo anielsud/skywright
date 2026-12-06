@@ -55,7 +55,7 @@ async function layoutMeshes(w, x, z) {
   if (!c.testMeshes) {
     const THREE = await import('three'), { drawBuffers } = await import('../../src/layout/draw.js'), d = drawBuffers(c.m.fine), mat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), out = [];
     const mesh = (pos, idx) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); if (idx) g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeBoundingSphere(); out.push(new THREE.Mesh(g, mat)); };
-    mesh(d.surf.pos, d.surf.idx); for (const k of ['tarmac', 'walk', 'track']) if (d.parts[k]) mesh(d.parts[k].pos, null);
+    mesh(d.surf.pos, d.surf.idx); for (const k of ['tarmac', 'walk', 'track']) if (d.parts[k]) mesh(d.parts[k].pos, d.parts[k].idx);
     c.testMeshes = out;
   }
   return c.testMeshes;
