@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.354.0', items: [
+    "Flying over New York on Low, the strange dark-green circle over Central Park is gone: the far-away treetops now only grow where real woods are, and they're the same colour as the ground around them, so there's no line where they start.",
+  ] },
   { v: '1.353.0', items: [
     "On Low graphics, full forests of trees now reach about twice as far from your plane, so parks like Central Park are green with trees as you fly towards them, instead of the trees only popping up once you're nearly overhead.",
   ] },
