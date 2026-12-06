@@ -71,7 +71,10 @@ export class LaneGraph {
   // a layout chunk's surface arrived (box: x0, z0, x1, z1): the lanes and turns made already within it, onto it
   relevel(b) {
     const inB = (pts) => pts.some((q) => q.x >= b.x0 && q.x < b.x1 && q.z >= b.z0 && q.z < b.z1);
-    for (const L of this.made) { if (inB(L.pts)) this.onSurf(L.pts, L.bridge); if (L.moves) for (const M of L.moves.values()) if (M.T && inB(M.T.pts)) this.onSurf(M.T.pts, null); }
+    /* (#469: a lane whose circle (cx, cz, r) is more than TURN_R from the box skipped whole, its turns too (they leave
+       from its end): every point of every lane was looked at for each chunk arriving, up to 40 ms of a 4x-throttled frame) */
+    const TURN_R = 40, near = (L) => L.cx == null || Math.max(b.x0 - L.cx, 0, L.cx - b.x1) ** 2 + Math.max(b.z0 - L.cz, 0, L.cz - b.z1) ** 2 <= (L.r + TURN_R) ** 2;
+    for (const L of this.made) { if (!near(L)) continue; if (inB(L.pts)) this.onSurf(L.pts, L.bridge); if (L.moves) for (const M of L.moves.values()) if (M.T && inB(M.T.pts)) this.onSurf(M.T.pts, null); }
   }
   // a random lane, by length (where to put a car)
   pick() {
