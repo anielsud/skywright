@@ -54,6 +54,7 @@ import { GVision } from './gvision.js';
 import { runGpuBench, benchRows, benchEvent, ownerLabels } from './gpuBench.js';
 import { lowPrecision } from './precision.js';
 import { FAR_ON } from './farCity.js';
+import { LoadBar, expected as startExpected } from './loadBar.js';
 import { initThumbs, renderThumb, designKey, presetSlug, savedThumbs, storeThumb, stockThumbs, STOCK_SIZE } from './thumbs.js';
 await globalThis.__coi; // (index.html: once cross-origin isolation is settled; never, when the page reloads into it)
 installFog();
@@ -765,29 +766,39 @@ function startFlight(cfgOverride) {
   const cfg = { ...flightCfg, ...cfgOverride };
   state = 'loading';
   $('#loading').classList.add('show');
-  const fail = (e) => { console.error(e); startRec = null; freeKept(); $('#loading').classList.remove('show'); state = 'hangar'; ui.hint('Something went wrong: ' + e.message); };
+  const fail = (e) => { console.error(e); startRec = null; freeKept(); loadBar.done(); $('#loading').classList.remove('show'); state = 'hangar'; ui.hint('Something went wrong: ' + e.message); };
   const rec = (startRec = newStart(renderer.info.programs.length)); shaderTiming.reset(); // what this start costs: flight_ready (startStats.js; its shader programs' first-use waits, shaderTiming.js)
   // real-world places load their baked geodata first (cached by the service worker after the first visit)
-  const loc = LOCATIONS[cfg.location], msg = $('#loading p'), msg0 = msg.textContent;
+  const loc = LOCATIONS[cfg.location];
+  // the bar (loadBar.js, #408): shared out by how long this device's last start here took, phase by phase
+  const keptHere = kept?.key === worldKey(cfg); let files = 0;
+  loadBar.begin(startExpected(LS.get('startMs', {}), cfg.location, keptHere ? 'kept' : 'new'));
+  loadBar.phase('load', `Unfolding the map of ${loc?.name ?? 'the world'}…`, () => files * 0.5); // (the files are in well before they're unpacked: half the phase by count, the rest on time)
   // (where the flight starts, about: the baked layout's chunks there fetched with the place and meshed while the World
   // is built (#294): a car's street start near the place's hint, anything else about the airfield)
   const st0 = hangar.stats || analyze(hangar.design), road = st0.car && !st0.heli && cfg.landStart === 'road';
   let layoutAt = [0, 0]; const startAt = (meta, osm) => (layoutAt = road ? roadHint(loc, meta, osm.places) : [0, 0]);
   if (loc?.real) streamPool(); // (the stream pool's workers (the layout's meshing, the city's and the roads' jobs, pool.js) made now, while the data downloads: their scripts load before the World is built, #371)
   diag.loadBegin(); swStats(true); rec.ld = { dl: dlState }; // (the load's requests, long frames and the service worker's counts: flight_ready load_*, #469)
-  const place = loadReal(loc, qualityTier(), (f) => { rec.ld.files = performance.now(); msg.textContent = `Loading ${loc.name}… ${Math.round(f * 100)}%`; }, startAt);
+  const place = loadReal(loc, qualityTier(), (f) => { rec.ld.files = performance.now(); files = f; }, startAt);
   place.then(() => { rec.ld.place = performance.now(); }, () => {});
   // (and the street cars' models, so the World is built with them: trafficModelsNow; never rejects)
   const cars = trafficModels(baseTier(qualityTier())); cars.then(() => { rec.ld.cars = performance.now(); });
   const ready = Promise.all([place, cars]);
   if (!warmAtlasDone) { warmAtlasDone = true; setTimeout(() => prewarmAtlas({ low: 128, medium: 192, ultra: 384 }[qualityTier()] ?? 256), 0); } // (the building atlas the World needs, painted while the data comes, #371)
-  ready.then(() => { const t = performance.now(); setTimeout(() => {
-    mark(rec, 'data', t); // (when the data was in: the 50 ms below is the page getting to show the message)
+  // (the World build and the setup after it hold the page: the bar glides across them on the compositor, painted first;
+  // the glide and the bar's label can't change till the block ends)
+  ready.then(() => { const t = performance.now(); loadBar.glide('world', PARALLEL() ? 'setup' : 'compile', BUILDING[cfg.location] ?? 'Building the world…'); /* (without KHR_parallel_shader_compile, the tablet's Adreno, renderer.compile links every program in the same block) */ loadBar.armed().then(() => {
+    mark(rec, 'data', t); // (when the data was in: the frame below is the page getting to show the bar)
     Object.assign(rec.ld, diag.loadEnd()); swStats(false).then((v) => { rec.ld.sw = v; });
-    msg.textContent = msg0;
     try { buildFlight(cfg, layoutAt); } catch (e) { fail(e); }
-  }, 50); }, (e) => { msg.textContent = msg0; fail(new Error(`couldn’t load ${loc.name} (it needs the internet the first time): ${e.message}`)); });
+  }); }, (e) => { fail(new Error(`couldn’t load ${loc.name} (it needs the internet the first time): ${e.message}`)); });
 }
+const loadBar = new LoadBar($('#loading .load-bar i'), $('#loading p'), $('#loading'));
+const BUILDING = { nyc: 'Building the city…', lauterbrunnen: 'Raising the mountains…', canyon: 'Carving the canyon…', islands: 'Growing the islands…' };
+// what the loading screen's last wait is for (World.waitingOn's reasons, the cars, the ground under the start)
+const SETTLING = { layout: 'Laying out the streets…', under: 'Laying out the streets…', roads: 'Paving the roads…', trees: 'Planting the trees…', rocks: 'Placing the rocks…', textures: 'Rolling out the ground…', cars: 'Parking the cars…', world: 'Finishing the world…' };
+const worldKey = (cfg) => World.key({ location: cfg.location, quality: qualityTier(), time: cfg.time, weather: cfg.weather, moon: cfg.moon });
 const PARKED = [2, 0, 4, 7]; // the airport's parked planes (presets)
 // Hangar idle time after boot: the first flight's share of the world's session caches (moored boats, parked planes,
 // building atlas), one step per idle slot so the hangar never stalls for long. Later flights reuse them anyway.
@@ -827,7 +838,7 @@ function freeKept() {
   renderer.renderLists.dispose();
 }
 function buildFlight(cfg, layoutAt = null) {
-  const key = World.key({ location: cfg.location, quality: qualityTier(), time: cfg.time, weather: cfg.weather, moon: cfg.moon });
+  const key = worldKey(cfg);
   let scene, world, kids, reused = false;
   if (kept?.key === key) { ({ scene, world, kids } = kept); kept = null; reused = true; } // (already reset by endFlight)
   else {
@@ -960,14 +971,18 @@ function buildFlight(cfg, layoutAt = null) {
   // (in a kept World only what this flight added needs that: the World's own hidden casters were drawn in its first flight's warm-up)
   F.startRec = rec; mark(rec, 'setup');
   world.layout?.begin(ac.x.x, ac.x.z); // (the baked layout round the start: fetched and meshed from now, while the shaders compile)
-  const warm = (F.warm = { t: performance.now(), n: 0, pending: true, skip: reused ? kids : null, rec }), compiled = (via) => { warm.pending = false; warm.t = performance.now(); mark(rec, 'compiled'); if (rec) rec.via.compile ||= via; };
+  // (compiled: the first frame then draws every hidden shadow caster, holding the page: the bar glides across it and the
+  // effects' compile after it, painted first: one frame later)
+  const warm = (F.warm = { t: performance.now(), n: 0, pending: true, skip: reused ? kids : null, rec }), compiled = (via) => { if (warm.compiled) return; warm.compiled = true; mark(rec, 'compiled'); if (rec) rec.via.compile ||= via;
+    loadBar.glide('frame', 'effects', 'Drawing the first picture…'); loadBar.armed().then(() => { warm.pending = false; warm.t = performance.now(); }); };
+  const progs = { n: 0, left: 0 }; loadBar.phase('compile', 'Getting the paint ready…', () => (progs.n ? 1 - progs.left / progs.n : 0)); // (the programs ready of those compiling)
   setTimeout(() => compiled('timeout'), 15000); // (never stuck behind the loading screen)
   // (into the post-processing target, as the scene really renders: tone mapping and output encoding are part of a
   // shader; and with the reflection environment in place, which the first world update would otherwise add)
   world.updateEnv();
   renderer.setRenderTarget(post.enabled ? post.composer.readBuffer : null);
   const seats = warmStations(ac.stations); // (the cockpit views' own cabins and linings, hidden until you sit there)
-  compileAsync(scene, flightCam).catch(() => {}).then(() => compiled('done'));
+  compileAsync(scene, flightCam, progs).catch(() => {}).then(() => compiled('done'));
   F.live = true; // (from here on, whatever joins the scene compiles on its own and waits hidden until ready: readyFirst)
   seats();
   renderer.setRenderTarget(null);
@@ -1020,6 +1035,8 @@ function flightReady(f, frames, loaded) {
       ...shaderTiming.take(), ...loadInfo(r), ...settleInfo(r),
     };
     analytics.capture('flight_ready', lastStart);
+    { const ms = { load: lastStart.load_ms, world: lastStart.world_ms, setup: lastStart.setup_ms, compile: lastStart.compile_ms, frame: lastStart.first_frame_ms, effects: lastStart.effects_ms, settle: lastStart.settle_ms };
+      if (Object.values(ms).every(Number.isFinite)) { const all = LS.get('startMs', {}); all[`${lastStart.location}|${r.world}`] = ms; LS.set('startMs', all); } } // (the next start's loading bar, loadBar.js)
     f.perfRec = newPerfRec(lastStart, 'start');
   } catch (err) { console.warn('flight_ready', err); } // (analytics never breaks a flight)
 }
@@ -1784,8 +1801,8 @@ function frameBody(dt) {
       if (!F.warm && F.world.later?.length) { FB.later = grant('later', 6); F.world.later.shift()(); spent('later'); FB.later = 6; } // (what the World left till after the start: one job a frame, its shaders compiled hidden, readyFirst)
       if (restore) { restore(); compileWith(F.scene, F.effects.boom, warm); } // and every shader as lit by a crash's explosion flash (effects.js)
       // ...and until the ground photos have arrived (their upload, and the rock impostors' re-capture, would hitch), and the street cars' models (startFlight loads them first, so this is a safety net)
-      else if (warm) { const lp = F.world.layout?.progress() ?? 1, lm = $('#loading p'); if (lp < 1) { warm.msg ??= lm.textContent; lm.textContent = `Laying out the streets… ${Math.round(lp * 100)}%`; } const sp = F.spawn.x, LY = F.world.layout, under = !F.reseat || LY.readyIn(sp.x - 2, sp.z - 2, sp.x + 2, sp.z + 2); /* (a start on the ground: the layout's chunk under it in, reseat) */
-        const wait = (F.world.waitingOn ? F.world.waitingOn() : F.world.loaded?.() === false ? 'world' : null) || (!F.traffic.vehicles.ready ? 'cars' : !under ? 'under' : null), ok = !wait; if (wait && warm.rec) { (warm.rec.wait ||= {})[wait] = performance.now(); warm.rec.waitNow = wait; warm.rec.lp = lp; } if (ok || performance.now() - warm.t > (!under ? 15000 : lp < 1 ? 4000 : 3000)) { F.warm = null; if (F.reseat?.()) { F.ac.syncVisual?.(); F.spawn = { x: F.ac.x.clone(), q: F.ac.q.clone() }; F.spawnPose = { x: F.ac.x.toArray(), q: F.ac.q.toArray(), v: F.ac.v.toArray() }; } if (warm.msg != null) lm.textContent = warm.msg; $('#loading').classList.remove('show'); flightReady(F, warm.n, ok); } }
+      else if (warm) { const lp = F.world.layout?.progress() ?? 1; if (!warm.settle) { warm.settle = true; loadBar.phase('settle', null, () => (F?.world.layout?.progress() ?? 1) * 0.8); /* (the layout's chunks round the start; the textures and cars after it on time) */ } const sp = F.spawn.x, LY = F.world.layout, under = !F.reseat || LY.readyIn(sp.x - 2, sp.z - 2, sp.x + 2, sp.z + 2); /* (a start on the ground: the layout's chunk under it in, reseat) */
+        const wait = (F.world.waitingOn ? F.world.waitingOn() : F.world.loaded?.() === false ? 'world' : null) || (!F.traffic.vehicles.ready ? 'cars' : !under ? 'under' : null), ok = !wait; loadBar.text(SETTLING[wait] ?? SETTLING.world); if (wait && warm.rec) { (warm.rec.wait ||= {})[wait] = performance.now(); warm.rec.waitNow = wait; warm.rec.lp = lp; } if (ok || performance.now() - warm.t > (!under ? 15000 : lp < 1 ? 4000 : 3000)) { F.warm = null; if (F.reseat?.()) { F.ac.syncVisual?.(); F.spawn = { x: F.ac.x.clone(), q: F.ac.q.clone() }; F.spawnPose = { x: F.ac.x.toArray(), q: F.ac.q.toArray(), v: F.ac.v.toArray() }; } loadBar.done(); $('#loading').classList.remove('show'); flightReady(F, warm.n, ok); } }
     }
   }
 }
@@ -1797,7 +1814,7 @@ function frameBody(dt) {
 // last pass without the light puts them back for the next frame's shadow maps.
 // renderer.compileAsync, but a material freed while it waits (the flight ended or restarted mid-warm-up: its program is
 // gone) counts as done instead of throwing from three's polling timer ('reading isReady' of undefined)
-function compileAsync(scene, cam) {
+function compileAsync(scene, cam, progs = null) {
   const mats = renderer.compile(scene, cam);
   if (!renderer.extensions.has('KHR_parallel_shader_compile')) return Promise.resolve(scene);
   // (and while the GPU compiles, the textures uploaded: the main thread waits idle then, and the first frame did all of it, #371)
@@ -1805,7 +1822,8 @@ function compileAsync(scene, cam) {
   const up = [...texs].filter((t) => t.image && !t.isRenderTargetTexture && !renderer.properties.get(t).__webglTexture);
   const upload = () => { const t0 = performance.now(); while (up.length && performance.now() - t0 < 25) { try { renderer.initTexture(up.pop()); } catch { /* (a texture three can't init outside a draw: it uploads then) */ } } if (up.length) setTimeout(upload, 0); };
   setTimeout(upload, 0);
-  return new Promise((res) => { const poll = () => { mats.forEach((m) => { const p = renderer.properties.get(m)?.currentProgram; if (!p || p.isReady()) mats.delete(m); }); if (mats.size) setTimeout(poll, 10); else res(scene); }; poll(); });
+  if (progs) progs.n = mats.size; // (how many are left: the loading bar, #408)
+  return new Promise((res) => { const poll = () => { mats.forEach((m) => { const p = renderer.properties.get(m)?.currentProgram; if (!p || p.isReady()) mats.delete(m); }); if (progs) progs.left = mats.size; if (mats.size) setTimeout(poll, 10); else res(scene); }; poll(); });
 }
 // Objects that join the flight scene after the warm-up (streamed tiles, street cars, late models, other players, #273)
 // compile their shaders between frames and stay hidden until those are ready, so a new shader is never a stall: at

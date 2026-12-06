@@ -186,6 +186,8 @@ input[type=range] { width: 100%; accent-color: var(--accent); padding: 0; }
 /* a sheen that sweeps the bar: runs on the compositor, so the splash looks alive even while a step blocks the page */
 .boot-bar::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .35), transparent); transform: translateX(-100%); animation: boot-sheen 1.4s ease-in-out infinite; }
 @keyframes boot-sheen { to { transform: translateX(100%); } }
+/* the flight's loading bar (src/loadBar.js): only while a flight start drives it (not for 'Finding other pilots…') */
+#loading .load-bar { margin-top: 14px; visibility: hidden; } #loading.on .load-bar { visibility: visible; }
 .boot-msg { margin-top: 10px; min-height: 1.3em; color: var(--dim); font-size: 13px; }
 
 /* ---------- flight HUD ---------- */
