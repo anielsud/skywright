@@ -1010,6 +1010,8 @@ export class World {
     // night lights
     if (this.lightsMat) this.lightsMat.opacity = this.night || dark > 0.55 ? 1 : 0;
     if (this.rwyLightsMat) this.rwyLightsMat.opacity = this.rabbitMat.opacity = this.lightsMat.opacity;
+    // (#474: a light switched off (opacity 0) isn't drawn at all: by day each of its Points was a draw of nothing)
+    for (const m of [this.lightsMat, this.rwyLightsMat, this.rabbitMat, this.roadGroup?.userData.lampMat]) if (m) m.visible = m.opacity > 0;
     const lampsOn = smoothstep(0.3, 0.55, this.lightsK); // (street lamps: on their photocells, in the last of the dusk)
     if (this.roadGroup) this.roadGroup.userData.lampMat.opacity = Math.max(lampsOn, dark > 0.6 ? 1 : 0);
     ROAD_U.rLamp.value = lampsOn;
