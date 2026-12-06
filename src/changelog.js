@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.355.0', items: [
+    "Far-away trees on Low graphics look like trees again, not round green discs: each one is cut to its own crown's shape (pointy spruces, lumpy oaks), without the dark ring round its edge, and in the same colours as the trees nearby.",
+  ] },
   { v: '1.354.0', items: [
     "Flying over New York on Low, the strange dark-green circle over Central Park is gone: the far-away treetops now only grow where real woods are, and they're the same colour as the ground around them, so there's no line where they start.",
   ] },
