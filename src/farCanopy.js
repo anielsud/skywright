@@ -32,7 +32,7 @@ export function canopyMaterial() {
         { vec4 cw = modelMatrix * vec4(transformed, 1.0); float k = smoothstep(uCanR.x, uCanR.x + uCanR.y, length(cw.xz - cameraPosition.xz));
           transformed.y += mix(-12.0, canH - 0.7, k); } // (nearer than the hand-off: well under the ground, the far terrain's coarser mesh too)`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uLeanSky; uniform vec4 uLeanK;')
-      .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nirradiance += uLeanK.x * uLeanSky; // (the sky light, as the lean buildings have it)');
+      .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nirradiance += uLeanK.w * uLeanSky; /* (the sky light the lean ground has, shaders.js terrainMaterial: the canopy in the colour of the ground under it) */');
   };
   m.customProgramCacheKey = () => 'farCanopy1';
   return m;

@@ -5,8 +5,8 @@ reach of the tree impostors (flora.js), so forests stand to the edge of the plac
 Usage:  python3 tools/realworld/canopy.py nyc lauterbrunnen islands canyon
 Needs:  numpy, Pillow (built locally and committed, never on deploy). Deterministic: the same inputs give the same bytes.
 
-What: the forest (cover.png's density; in New York also the photo's tree canopy: street trees, yards, the Palisades,
-by excess green and darkness as bake.py rgb_forest, water left out by height) rasterised into cells, a quadtree of
+What: the forest (cover.png's density: the one the trees nearer than the hand-off are planted by, realworld.js forest,
+Flora.forestAt) rasterised into cells, a quadtree of
 BLOCK x BLOCK-cell blocks: level 0 cells of RES[0] m in blocks of BLOCK * RES[0], each level's cells twice the last's.
 A block stores only what the game needs to mesh its 'canopy skin' (farCanopy.js): per cell whether it is drawn, per
 corner the ground height and the canopy's height over it and the photo's colour there.
@@ -42,24 +42,31 @@ def bilinear(H, x0, z0, size, X, Z):
     return (H[j, i] * (1 - tx) + H[j, i + 1] * tx) * (1 - tz) + (H[j + 1, i] * (1 - tx) + H[j + 1, i + 1] * tx) * tz
 
 
-def density(id, d, m, H):
+def density(d):
+    # (the trees' own density, nothing more: the canopy carries on past the hand-off what the trees show nearer it. #516
+    # also raised the New York photo's dark green (street trees, yards, parks' lawns and their reservoir alike): past
+    # 1.5 km at Low the whole of Central Park was one dark slab, nearer it the photo and its few mapped trees: a ring
+    # round the camera wherever a park was in view: 1.352 report)
     cv = np.asarray(Image.open(d + 'cover.png')).astype(np.float32)
-    f = np.where(cv <= 1, 0, (cv - 1) / 254)
-    if id == 'nyc':  # a city: OSM maps parks, not the street trees and yards: the photo's dark green canopy too
-        im = np.asarray(Image.open(d + 'hi.jpg').convert('RGB').resize(cv.shape[::-1], Image.BOX)).astype(np.float32)
-        r, g, b = im[..., 0], im[..., 1], im[..., 2]; s = r + g + b + 1; exg = (2 * g - r - b) / s; lum = s / 3
-        v = np.clip((exg - 0.06) / 0.06, 0, 1) * np.clip((95 - lum) / 30, 0, 1) * np.clip((lum - 15) / 15, 0, 1)
-        n = cv.shape[0]; zz, xx = np.mgrid[0:n, 0:n]
-        S = m['hi']['size']; X = m['hi']['x0'] + (xx + 0.5) * S / n; Z = m['hi']['z0'] + (zz + 0.5) * S / n
-        v[bilinear(H, m['hi']['x0'], m['hi']['z0'], S, X, Z) <= m.get('water', 0) + 0.6] = 0  # (water: the photo's green-grey bays)
-        f = np.maximum(f, v)
-    return f
+    return np.where(cv <= 1, 0, (cv - 1) / 254)
+
+
+def ground_look(c):
+    """the photo's colour (sRGB 0..1) as the ground under the canopy shows it (shaders.js realGround on flat ground:
+    the darker, vegetated photo warmed; terrainMaterial's 1.12): the canopy's top the ground's own colour, so where it
+    rises out of the ground at the hand-off no darker slab starts (#516 had the photo as it is, times 0.85: a third
+    darker than the ground round it). Its slopes keep their shade (farCanopy.js SIDE)."""
+    lin = np.power(np.clip(c, 0, 1), 2.2)
+    lum = lin @ np.array([0.3, 0.59, 0.11], np.float32)
+    t = np.clip((lum - 0.08) / 0.22, 0, 1); veg = 1 - t * t * (3 - 2 * t)
+    lin = lin * np.stack([1 + 0.05 * veg, 1 + 0.02 * veg, 1 - 0.2 * veg], -1) * 1.12
+    return np.power(np.clip(lin, 0, 1), 1 / 2.2)
 
 
 def bake(id):
     d = os.path.join(ROOT, 'assets', 'real', id) + '/'
     m = json.load(open(d + 'meta.json')); hi = m['hi']; S, x0, z0 = hi['size'], hi['x0'], hi['z0']
-    H = heights(d, hi['n']); F = density(id, d, m, H)
+    H = heights(d, hi['n']); F = density(d)
     img = Image.open(d + 'hi.jpg').convert('RGB')
     top = BLOCK * RES[-1]; nb = int(math.ceil(S / top)); hc = HC.get(id, 14)
     blocks, body = [], io.BytesIO()
@@ -83,7 +90,7 @@ def bake(id):
         cell = raised[:-1, :-1] | raised[:-1, 1:] | raised[1:, :-1] | raised[1:, 1:]
         X = x0 + jx * res; Z = z0 + jz * res
         gr = bilinear(H, x0, z0, S, X, Z)
-        cc = np.clip(cc * 0.85, 0, 1)  # (crowns' self-shadow)
+        cc = ground_look(cc)
         c565 = ((np.round(cc[..., 0] * 31).astype(np.uint16) << 11) | (np.round(cc[..., 1] * 63).astype(np.uint16) << 5) | np.round(cc[..., 2] * 31).astype(np.uint16))
         for bj in range(per):
             for bi in range(per):
