@@ -2,7 +2,9 @@
 // the visual-only assembly is meshcheck's and cockpitcheck's), then 6 s at full power the way smoke.py's flights used to drive it (throttle for planes, the gas for cars, bikes
 // and boats), on flat ground (or water for a boat). It must stay finite and in one piece, a bike upright and moving, and
 // its engines must have a voice the audio knows (cars, bikes and boats: their synthesized motor, motorSound.js). Every
-// cockpit view cycles the way the camera button steps through them, and the button then leaves the cockpit.
+// cockpit view cycles the way the camera button steps through them, and the button then leaves the cockpit. One more
+// case flies the Kestrel through a turn at uneven frame times (a slow tablet's) and checks the chase camera follows it
+// as smoothly as at a steady 60 fps (#507).
 // What needs the page (the real World, the frame loop, shaders, audible sound) is smoke.py's tour: one vehicle of each
 // kind flown for real.
 import * as THREE from 'three';
@@ -17,9 +19,10 @@ export const nodeSuite = { files: ['src/aircraft.js', 'src/design.js', 'src/part
 const VOICES = new Set(['piston', 'radial', 'turboprop', 'electric', 'jet', 'fan', 'rocket', 'rotor', ...Object.keys(MOTOR)]);
 const engSound = (e) => (e.type === 'rotor' ? 'rotor' : e.sound);
 
-export function cases(ctx) { return ctx.presets.map((d) => ({ id: d.name })); }
+export function cases(ctx) { return [...ctx.presets.map((d) => ({ id: d.name })), { id: 'chase camera', key: 'Kestrel' }]; }
 
 export async function runCase(c, ctx) {
+  if (c.id === 'chase camera') return chaseCase(ctx);
   const d = JSON.parse(JSON.stringify(ctx.presets.find((p) => p.name === c.id))), st = analyze(d), out = [];
   const check = (name, ok, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!ok, why: ok ? '' : why });
   const ac = new Aircraft(d, REALISM.pilot);
@@ -54,4 +57,43 @@ export async function runCase(c, ctx) {
   check('every cockpit view cycles, then out of the cockpit', rig.mode !== 'cockpit' && names.every(Boolean) && new Set(names).size === ac.stations.length,
     `views ${names.join(', ')}; camera now ${rig.mode}`);
   return out;
+}
+
+// The chase camera at uneven frame times (#507): main.js stepFlight steps the vehicle by at most 1/20 s of game time a
+// frame and hands the camera both times. The camera's look direction, against the plane's flight direction, must be as
+// smooth over game time as at a steady 60 fps: its high-frequency part (what's left after a local quadratic fit over
+// +-0.2 s) was 0.06-0.11 deg with the camera following over the frame's real time (the tablet's judder), 0.003-0.007
+// deg after. Deterministic: scripted frame times, no clocks.
+function chaseCase(ctx) {
+  const run = (frameDt) => {
+    const d = JSON.parse(JSON.stringify(ctx.presets.find((p) => p.name === 'Kestrel'))), ac = new Aircraft(d, REALISM.pilot);
+    const env = { groundAt: () => ({ h: 0, n: new THREE.Vector3(0, 1, 0), type: 'grass' }), maxGround: () => 0, windAt: () => new THREE.Vector3(), night: false, groundHeightAtSpawn: 0 };
+    ac.spawn(env, new THREE.Vector3(0, 500, 0), 0, { air: true, speed: 75, alt: 500 }); ac.engineRunning = true;
+    const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.2, 60000), rig = new CameraRig(cam, { addEventListener() {} });
+    rig.set('chase'); rig.lastDrag = -1e9;
+    const world = { heightAt: () => 0, waterLevel: -100, loc: { rwyH: 0 } }, out = [], fw = new THREE.Vector3();
+    for (let t = 0, i = 0; t < 6; i++) {
+      const dtReal = Math.min(0.1, frameDt(i)), dt = Math.min(dtReal, 1 / 20); // (main.js frame + stepFlight)
+      ac.setControls({ pitch: t > 1.5 && t < 5 ? 0.35 : 0, roll: t > 1.5 && t < 2.7 ? -0.6 : 0, yaw: 0, throttle: 0.85 }); ac.brake = 0;
+      ac.step(dt, env); ac.events.length = 0; t += dt;
+      rig.update(dtReal, ac, world, null, dt);
+      fw.set(0, 0, -1).applyQuaternion(cam.quaternion); const v = ac.v.clone().normalize();
+      if (t > 1) out.push({ t, yaw: Math.atan2(fw.x, -fw.z) - Math.atan2(v.x, -v.z), pitch: Math.asin(fw.y) - Math.asin(v.y) });
+    }
+    return out;
+  };
+  const hf = (r, k) => { // RMS of the residual from a local quadratic fit over +-0.2 s of game time, in degrees
+    let sum = 0, n = 0; const m = new THREE.Matrix3(), y = new THREE.Vector3();
+    for (const f of r) {
+      const w = r.filter((g) => Math.abs(g.t - f.t) <= 0.2); if (w.length < 5) continue;
+      const S = [0, 0, 0, 0, 0]; y.set(0, 0, 0);
+      for (const g of w) { const u = g.t - f.t; for (let p = 0; p < 5; p++) S[p] += u ** p; y.x += g[k]; y.y += g[k] * u; y.z += g[k] * u * u; }
+      m.set(S[0], S[1], S[2], S[1], S[2], S[3], S[2], S[3], S[4]).invert(); const a = y.applyMatrix3(m).x;
+      sum += ((f[k] - a) * 180 / Math.PI) ** 2; n++;
+    }
+    return Math.sqrt(sum / n);
+  };
+  const uneven = (i) => (i % 20 === 19 ? 0.16 : i % 2 ? 0.056 : 0.022); // 22/56 ms frames and a 160 ms stall
+  const steady = run(() => 1 / 60), rough = run(uneven), j0 = Math.max(hf(steady, 'yaw'), hf(steady, 'pitch')), j = Math.max(hf(rough, 'yaw'), hf(rough, 'pitch'));
+  return [{ name: 'chase camera: as smooth at uneven frame times as at 60 fps', ok: j < Math.max(0.02, 3 * j0), why: `look jitter ${j.toFixed(4)} deg at 22/56/160 ms frames vs ${j0.toFixed(4)} at 60 fps (limit max(0.02, 3x))` }];
 }
