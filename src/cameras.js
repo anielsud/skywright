@@ -72,7 +72,11 @@ export class CameraRig {
   stationName(ac) { return ac && !ac.dead ? this.curStation(ac)?.name || '' : ''; }
   shake(a) { this.shakeAmt = Math.min(2, this.shakeAmt + a); }
 
-  update(dt, ac, world, focusOverride) {
+  // dt: the frame's real time (the player's own look drift, shake); gameDt: the game time the vehicle was stepped this
+  // frame (main.js stepFlight: at most 1/20 s, slowed in slow motion). Everything that follows the vehicle's motion
+  // integrates over gameDt: over the real time a long frame (the vehicle moved only 1/20 s of it) read as the plane
+  // slowing down, so the camera's lag and with it its look direction jumped on every slow frame (the tablet's judder).
+  update(dt, ac, world, focusOverride, gameDt = dt) {
     const cam = this.cam; this.frame = (this.frame || 0) + 1;
     const target = focusOverride || ac.x;
     const R = Math.max(4, ac.radius);
@@ -90,7 +94,7 @@ export class CameraRig {
         // from the middle of the screen and stay there for a moment against the sky and the HUD's pitch ladder, instead
         // of the view snapping round behind it at once (which read as the nose springing back to the middle).
         if (!this.rocketDir || !this.init) this.rocketDir = dir.clone();
-        this.rocketDir.lerp(dir, Math.min(1, dt * 1.1)).normalize();
+        this.rocketDir.lerp(dir, 1 - Math.exp(-gameDt * 1.1)).normalize();
         dir.lerp(this.rocketDir, rk).normalize();
       } else this.rocketDir = null;
       const flat = new THREE.Vector3(dir.x, 0, dir.z);
@@ -104,7 +108,7 @@ export class CameraRig {
         if (h > 1e-3) {
           const f = this.rocketFlat, tx = flat.x / h, tz = flat.z / h;
           const ang = Math.atan2(f.z * tx - f.x * tz, f.x * tx + f.z * tz); // signed turn (about +Y) from the old heading to the new
-          f.applyAxisAngle(_yAxis, ang * Math.min(1, dt * 1.6 * h ** 4)).normalize();
+          f.applyAxisAngle(_yAxis, ang * (1 - Math.exp(-gameDt * 1.6 * h ** 4))).normalize();
         }
         flat.lerp(this.rocketFlat, rk);
       } else this.rocketFlat = null;
@@ -118,8 +122,8 @@ export class CameraRig {
       // Lag behind the wanted spot as a first-order follower, integrated exactly for a spot moving at a steady velocity
       // over the step: the offset from the plane then doesn't depend on the frame time (a plain lerp's lag shrinks on a
       // long frame and grows back on the next, which the eye reads as the plane twitching against the camera).
-      const E = Math.exp(-dt * 5), mv = _mv.copy(want).sub(this.wantPrev), off0 = _off.copy(this.pos).sub(this.wantPrev);
-      this.pos.copy(want).addScaledVector(off0, E).addScaledVector(mv, dt > 1e-4 ? -(1 - E) / (5 * dt) : -1);
+      const E = Math.exp(-gameDt * 5), mv = _mv.copy(want).sub(this.wantPrev), off0 = _off.copy(this.pos).sub(this.wantPrev);
+      this.pos.copy(want).addScaledVector(off0, E).addScaledVector(mv, gameDt > 1e-4 ? -(1 - E) / (5 * gameDt) : -1);
       this.wantPrev.copy(want); this.chaseFrame = this.frame;
       // stay a fixed distance (avoid lag stretching at high speed)
       const rel = this.pos.clone().sub(target); rel.setLength(clamp(rel.length(), d * 0.8, d * 1.25)); this.pos.copy(target).add(rel);
