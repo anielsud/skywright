@@ -66,3 +66,7 @@ export function crewLodGeos(mesh) {
 // Forget a mesh's levels (made before its full figure's attributes were replaced: the hangar's cabin light bake): the
 // next crewLodGeos makes them again over its current attributes (from the cache above: no simplification)
 export function crewLodForget(mesh) { const g = mesh.userData.crewGeo0; if (g) lodCache.delete(g); }
+// A mesh's levels made elsewhere (crewMerge.js: a merged figure's are its pieces' levels side by side, each piece
+// simplified alone as before, not the merged mesh simplified as one: where pieces meet (a glove at a cuff) their
+// coincident vertices would lock each other)
+export function crewLodSet(mesh, L) { mesh.userData.crewGeo0 = mesh.geometry; lodCache.set(mesh.geometry, L); }

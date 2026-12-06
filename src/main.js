@@ -1,6 +1,7 @@
 import { orderOf } from './drawOrder.js';
 import { predownload } from './predownload.js';
 import { crewLodAll } from './crewLod.js';
+import { mergeCrew } from './crewMerge.js';
 import * as THREE from 'three';
 import { setAnisoCap, LOW_ANISO } from './aniso.js';
 import { installStaticMatrices } from './staticMatrix.js';
@@ -889,6 +890,8 @@ function buildFlight(cfg, layoutAt = null) {
   const ac = new Aircraft(design, realism);
   scene.add(ac.root);
   void ac.stations; // the cockpit views (stations.js, with a capsule's cabin): made while loading, so their shaders warm up with the rest and the camera button never waits
+  ac.onePass = qualityTier() === 'low'; // (acBatch.js: the canopy's glass one pass, not two)
+  mergeCrew(ac.root, ac.root.userData.detail?.lod); // (each person's opaque slots one draw: crewMerge.js, #474)
   ac.root.userData.detail?.lod?.crewDetail({ pose: true, own: true }); // our crew: posed only when seen and not every frame, #469; lighter as they get small on screen (the chase view), full up close (planeDetail DetailLOD); its levels simplified now, under the loading screen. Same materials and vertices, so nothing more to compile
   const spot = world.sunElev < 0.2 || world.W.dark > 0.6;
   const nav = aircraftLights(ac, { spot }); // running lights (a real landing light after dark)
