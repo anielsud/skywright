@@ -13,6 +13,7 @@
 // The result goes to analytics as 'gpu_bench' and is shown to the player.
 import * as THREE from 'three';
 import { setLowPrecision, lowPrecision } from './precision.js';
+import { setLeanPrev } from './buildings.js';
 
 const K = 4, TRIALS = 3, SHRINK = 4;
 const now = () => performance.now();
@@ -92,6 +93,8 @@ export async function runGpuBench({ renderer, scene, camera, target = null, root
       ['no_fog', () => { scene.fog = null; }, () => { scene.fog = was.fog; }],
       [precName, () => precision(!low0), () => precision(low0)],
     ];
+    // Low: the lean walls as they were before #480 round 5 (facade bytes read per pixel, two atlas reads at anisotropy 8)
+    if ([...mats].some((m) => m.defines && 'BLD_LEAN' in m.defines)) VARIANTS.push(['bld_prev', () => setLeanPrev(true), () => setLeanPrev(false)]);
     out.variants = {};
     for (const [name, on, off] of VARIANTS) {
       onProgress(name.replace(/_/g, ' ')); await yieldUi();
