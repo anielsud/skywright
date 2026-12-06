@@ -41,6 +41,7 @@ import { Analytics } from './analytics.js';
 import { Blackbox } from './blackbox.js';
 import { designSummary, trackHangar } from './buildStats.js';
 import { loadReal } from './realworld.js';
+import { groundMapLoc, loadGroundMap } from './groundMap.js';
 import { roadHint } from './landStart.js';
 import { retireStandIns, clearStandIns, liveStandIns } from './standIns.js';
 import { trafficModels } from './trafficModels.js';
@@ -783,7 +784,8 @@ function startFlight(cfgOverride) {
   let layoutAt = [0, 0]; const startAt = (meta, osm) => (layoutAt = road ? roadHint(loc, meta, osm.places) : [0, 0]);
   if (loc?.real) streamPool(); // (the stream pool's workers (the layout's meshing, the city's and the roads' jobs, pool.js) made now, while the data downloads: their scripts load before the World is built, #371)
   diag.loadBegin(); swStats(true); rec.ld = { dl: dlState }; // (the load's requests, long frames and the service worker's counts: flight_ready load_*, #469)
-  const place = loadReal(loc, qualityTier(), (f) => { rec.ld.files = performance.now(); files = f; }, startAt);
+  groundMapLoc(loc); const gmap = loadGroundMap(loc); // (the layout's ground map, #521: the streets painted into the imagery; its imagery full size)
+  const place = Promise.all([loadReal(loc, qualityTier(), (f) => { rec.ld.files = performance.now(); files = f; }, startAt), gmap]).then(([D, m]) => { if (D && m && !D.mapBmp) D.mapBmp = m; return D; });
   place.then(() => { rec.ld.place = performance.now(); }, () => {});
   // (and the street cars' models, so the World is built with them: trafficModelsNow; never rejects)
   const cars = trafficModels(baseTier(qualityTier())); cars.then(() => { rec.ld.cars = performance.now(); });
