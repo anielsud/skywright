@@ -114,7 +114,7 @@ export class Diag {
   flightBegin(ctx) { this.fl = { ctx, n: 0, top: [], snap: null }; }
   flHitch(FL, dt) {
     try {
-      FL.n++; const S = FL.snap; if (!S) return; const L = this.last, c = FL.ctx() || {}, sn = SHADERS.n - S.sn;
+      const c = FL.ctx() || {}; if (c.paused) return; /* (paused: a menu, or Settings > Measure graphics speed rendering its variants between frames, #469: not the flight's) */ FL.n++; const S = FL.snap; if (!S) return; const L = this.last, sn = SHADERS.n - S.sn;
       const H = { t: c.t == null ? null : r1(c.t), ms: Math.round(dt), js: Math.round(L.js), turn: c.turn == null ? null : Math.round(c.turn), alt: c.alt == null ? null : Math.round(c.alt), sh: sn, sh_ms: Math.round(SHADERS.ms - S.sm),
         prog: sn ? SHADERS.fam.slice(-Math.min(sn, 3)).join('|') : undefined, fb: L.fb || undefined, up_kb: Math.round((this.up.b - S.ub) / 1024), rep_ms: Math.round(REPLIES.ms - S.rep), gc: this.gcs - S.gc };
       const T = FL.top; if (T.length < 8) T.push(H); else { let m = 0; for (let i = 1; i < 8; i++) if (T[i].ms < T[m].ms) m = i; if (T[m].ms < H.ms) T[m] = H; }
