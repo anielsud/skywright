@@ -39,12 +39,12 @@ export async function run(T) {
     cv.getContext('2d').putImageData(im, 0, 0); cv.style.display = 'block'; await T.shot(name); cv.style.display = 'none';
   };
   const frame = (d, out, only = false) => { // (the cells far past d m, or all near: Infinity; only: nothing drawn but the buildings)
-    if (FAR) FAR.d = d;
+    if (FAR) FAR.d = d; city.visAt = null; // (worked out again: the camera has not moved)
     const hid = []; if (only) { const keep = new Set([city.group]); F.scene.traverse((o) => { if ((o.isMesh || o.isPoints || o.isLine || o.isSprite) && o.visible && !keep.has(o.parent)) { o.visible = false; hid.push(o); } }); }
     city.update(0, cam.position); city.occlude(cam, R);
     let bt = 0, bm = 0; const seen = []; // (the buildings' meshes drawn: their triangles, counted as three draws them)
     const hook = (m) => { if (m.onAfterRender.__bf) return; const f = () => { const g = m.geometry, ic = g.index ? g.index.count : g.attributes.position.count; bt += (Math.min(ic - g.drawRange.start, g.drawRange.count) / 3) * (m.isInstancedMesh ? m.count : 1); bm++; }; f.__bf = 1; seen.push([m, m.onAfterRender]); m.onAfterRender = f; };
-    for (const g of city.tallGroups) { hook(g.fm || g.m); for (const f of g.furn) hook(f); } for (const c of city.tallMeshes) { hook(c.m); if (c.fm) hook(c.fm); }
+    for (const g of city.tallGroups) { hook(g.fm || g.m); if (g.fa) hook(g.fa); for (const f of g.furn) hook(f); } for (const c of city.tallMeshes) { hook(c.m); if (c.fm) hook(c.fm); }
     for (const t of city.tiles.values()) { for (const m of t.meshes || []) hook(m); for (const f of t.furn || []) hook(f); }
     R.info.autoReset = true; R.setRenderTarget(rt); R.render(F.scene, cam); const r = { calls: R.info.render.calls, tris: R.info.render.triangles, bt, bm };
     for (const [m, f] of seen) m.onAfterRender = f;
@@ -121,7 +121,8 @@ export async function run(T) {
       T.check('knocked down before: their far copies made with their damage (every vertex run the same slot)', ok, `${grew} of ${pre.all.length} got far vertices of their own; read back ${JSON.stringify(pre.seen)}`);
     }
     // one more now: a far cell's copy made already
-    const b = pick((c) => !!c.fm?.visible); T.check('found a tall building in a far cell drawn far', !!b); if (!b) return;
+    const b = pick((c) => !!c.fm && !!c.far); // (its own far mesh, or its group's: farAll)
+    T.check('found a tall building in a far cell drawn far', !!b); if (!b) return;
     const A0 = new Uint8Array(IW * IH * 4), N0 = new Uint8Array(IW * IH * 4);
     frame(1000, A0); frame(Infinity, N0); const before = diff(A0, N0);
     const all = knock(b.e), fl = flags(all);

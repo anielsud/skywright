@@ -58,6 +58,11 @@ export async function runCase() {
     const cam = new THREE.Vector3(bx + cx, 600, bz + cz); facing(bm, cam, bx, bz, bs); const { start, count } = bg.drawRange;
     for (let k = 0; k < BI.length; k += 3) { if (k >= start && k < start + count) continue; const { n, c } = tri(BP, BI, k); c.applyMatrix4(bm.matrixWorld); if (n.dot(cam.clone().sub(c)) > 0) bcut++; }
   }
+  // (a block's groups each at its own level, as FarCity's blocks are made: r null, each group's level's cells)
+  const mix = new Map(); for (const r of H.relief) { const k = r[1] + ',' + r[2]; if ((r[1] >> 2) + ',' + (r[2] >> 2) === bk) mix.set(k, [...(mix.get(k) || []), r]); }
+  const mrgs = [...mix.values()].map((rs, i) => rs[i % rs.length]), lvs = new Set(mrgs.map((r) => r[0])), MB = new ReliefBuild(F.W, mrgs, null, H.x0, H.z0, gs, 4); MB.step(() => true);
+  const msep = mrgs.flatMap((r) => world(reliefGeometry(F.W, r, FAR_CITY.RES[r[0]], H.x0, H.z0, gs), H.x0 + r[1] * gs + gs / 2, H.z0 + r[2] * gs + gs / 2)).sort(), mmrg = world(MB.geometry(), bx + bs / 2, bz + bs / 2).sort();
+  out.push({ name: 'a block of relief groups at different levels in one mesh: their triangles', ok: lvs.size > 1 && msep.length === mmrg.length && msep.every((t, i) => t === mmrg[i]), why: `${mrgs.length} groups at levels ${[...lvs]}, ${mmrg.length} triangles (${msep.length} apart)` });
   out.push({ name: 'a block of relief groups in one mesh: their triangles, faces out, facing ranges', ok: same && !bcut && !bwrong && rgs.length > 1, why: `${rgs.length} groups, ${mrg.length} triangles (${sep.length} apart${same ? ', the same' : ', DIFFERENT'}), ${bwrong} wrong way, ${bcut} facing the camera left out` });
   out.push({ name: 'boxes and relief face out; walls left out of a draw range face away', ok: !wrong && !rw && !cut, why: `${nb * 10} box triangles (${wrong} wrong), ${RI.length / 3} relief triangles (${rw} wrong, ${cut} facing the camera left out)` });
   return out;
