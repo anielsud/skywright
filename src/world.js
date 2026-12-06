@@ -1,4 +1,5 @@
 // Environment: terrain, water, sky, sun, weather, clouds, airport and scenery.
+import { drawLate } from './drawOrder.js';
 import * as THREE from 'three';
 import { freeze } from './freeze.js';
 import { FB } from './frameBudget.js';
@@ -306,6 +307,7 @@ export class World {
     this.roadGroup = buildRoadMeshes(this, this.net); this.group.add(this.roadGroup); freeze(this.roadGroup, true);
     this.buildPatch(); this.buildDetail();
     if (this.layout) { this.layout.start(maps); this.group.add(this.layout.group); }
+    for (const o of [this.terrain, this.roadGroup, this.patch, this.detail, this.layout?.group, this.tiles?.group]) drawLate(o); // (the ground drawn after what stands on it: drawOrder.js)
   }
   // The network the layout's roads are (#294, #358), baked (netBake.js, #371): loaded when its key is this data's and code's,
   // else worked out: twin carriageways each narrowed to fit beside the other (twins.js); every road graded on the

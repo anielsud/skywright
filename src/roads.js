@@ -197,7 +197,10 @@ export function buildRoadMeshes(w, net) {
   // the roads' ribbons (roadBuild.js roadMesher: the same code builds a city's tiles in the road worker, roadWorker.js):
   // the World through these hooks, materials by name
   const MAT = { tarmac, shoulder, sidewalk, kerb: KERB, deck: deckTarmac, paths, skirt: skirtMat };
-  const roadMesh = roadMesher({ city: !!w.loc.city, sidewalk: !!sidewalk, deck: !!deckTarmac, skirtsOn: !w.loc.city, SW, junctions: net.junctions },
+  // (Low with the layout's ground map: the baked chunks, whose ground the map and the layout draw: a road's segments in them
+  // aren't meshed, roadBuild.js roadMesher O.baked)
+  const BAKED = w.layout && w.real?.mapBmp && w.qName === 'low' ? { size: w.layout.size, keys: Int32Array.from([...w.layout.index.values()].flatMap((c) => [c.ix, c.iz])) } : null;
+  const roadMesh = roadMesher({ city: !!w.loc.city, sidewalk: !!sidewalk, deck: !!deckTarmac, skirtsOn: !w.loc.city, SW, junctions: net.junctions, baked: BAKED },
     { sampleGrid: (x, z) => w.sampleGrid(x, z), meshH, RS: w.roadSurf, style: (rd) => roadStyle(region, rd, city), J: (k) => J[k], add: (key, g) => add(MAT[key], g) }).roadMesh;
   const tileOf = (p) => Math.floor(p.x / TILE) + ',' + Math.floor(p.z / TILE), tiles = new Map();
   const tile = (key) => { let t = tiles.get(key); if (!t) { const [i, j] = key.split(',').map(Number); tiles.set(key, (t = { key, x: (i + 0.5) * TILE, z: (j + 0.5) * TILE, roads: [], built: false, meshes: [] })); } return t; };
@@ -485,7 +488,7 @@ export function buildRoadMeshes(w, net) {
     L.postMessage({ type: 'ground', data: G.data(), chunks: LY ? [...LY.active.values()].map((c) => LY.physData(c)) : [] });
   };
   w.layout?.onChunk((c, on) => { if (rwL) for (const L of rwL.lanes) if (L.st.g && L.iw) L.postMessage(on ? { type: 'chunk', c: w.layout.physData(c) } : { type: 'drop', ix: c.ix, iz: c.iz }); });
-  const rwCfg = { city: !!w.loc.city, sidewalk: !!sidewalk, deck: !!deckTarmac, skirtsOn: !w.loc.city, SW }; // (roadMesher's, in the worker)
+  const rwCfg = { city: !!w.loc.city, sidewalk: !!sidewalk, deck: !!deckTarmac, skirtsOn: !w.loc.city, SW, baked: BAKED }; // (roadMesher's, in the worker)
   // roads ks to the worker: each one's points and what its ribbons read, its junctions, the junction boxes round them it hasn't got
   // (sent: the boxes this worker has: its lane's)
   const rwMsg = (ks, sent) => {

@@ -63,8 +63,22 @@ export function leanRoad(rd) {
 }
 
 // O: { city, sidewalk (a city's pavements drawn), deck (decks' and tubes' own tarmac, the layout's places), skirtsOn, SW (skirts' width), junctions }
+// O.baked (Low with the layout's ground map, roads.js): { size, keys: [ix, iz, ...] } the baked layout's chunks. A road
+// not wholly in them (roads.js isLean: one reaching past the layout, through a chunk that failed its checks, or onto a
+// river's bridge) was meshed whole: inside the layout's reach its ribbons were drawn and clipped (discarded) pixel by
+// pixel, past it they lay over the ground map's own streets. Its segments on the ground lying wholly in baked chunks
+// (with their pavements' reach) aren't meshed now, as a lean road's whole length isn't; its bridges' and tubes' segments
+// still are. NYC Low over Manhattan: the road tiles' carriageways ~35-150k triangles a view (#480 ground pixels)
 export function roadMesher(O, H) {
   const S = (...a) => strip(H.add, ...a);
+  const BK = O.baked ? new Set() : null, BS = O.baked?.size;
+  if (BK) for (let i = 0; i + 1 < O.baked.keys.length; i += 2) BK.add(O.baked.keys[i] * 65536 + O.baked.keys[i + 1]);
+  const inBaked = (x0, z0, x1, z1) => { for (let i = Math.floor(x0 / BS); i <= Math.floor(x1 / BS); i++) for (let j = Math.floor(z0 / BS); j <= Math.floor(z1 / BS); j++) if (!BK.has(i * 65536 + j)) return false; return true; };
+  // (segment i of jp, r metres either side, on the ground and wholly in baked chunks: not meshed)
+  const gone = (jp, i, r) => { const n = jp.pts.length, j = (i + 1) % n, a = jp.pts[i], b = jp.pts[j]; if (jp.bridge[i] || jp.bridge[j] || jp.tube[i] || jp.tube[j]) return false;
+    return inBaked(Math.min(a.x, b.x) - r, Math.min(a.z, b.z) - r, Math.max(a.x, b.x) + r, Math.max(a.z, b.z) + r); };
+  // a road's strips, its segments in baked chunks left out (O.baked); r: how far its ribbons reach from its centre line
+  const strips = (rd, r) => (BK && !rd.lean ? (jp, offs, hf, seg, ...a) => S(jp, offs, hf, (i) => seg(i) && !gone(jp, i, r), ...a) : S);
 
   // (only off a city, only the main roads, only where the grid is half a metre or more off: near the camera the ground
   // detail mesh, World.updateDetail, draws the embankments exactly. #251 drew them for every street: 4.9M triangles
@@ -140,6 +154,7 @@ export function roadMesher(O, H) {
   // driveway: junctions.js leaves these out of the junctions)
   const minorMesh = (rd, k) => {
     const hw = rd.width / 2, jp = junctionPoints(rd, H.J(k)), m = rd.surf === 1 || rd.surf === 2 ? 'paths' : 'tarmac', info = [hw, m === 'tarmac' ? 32 : rd.surf, (k * 7.31) % 97]; // (the tarmac's style 32: nothing painted, one lane; pathMaterial's look)
+    const S = strips(rd, hw + VERGE);
     S(jp, [-hw, hw], (i, x, z) => surf(jp, i, x, z) + MINOR_LIFT, () => true, m, (c, d, o) => [o, d], -1, info, jp.rjunc);
   };
   // A road passing through a junction's box without being one of its roads (a carriageway alongside, a street whose
@@ -163,6 +178,7 @@ export function roadMesher(O, H) {
   const roadMesh = (rd, k) => {
     if (rd.lean) rd = leanRoad(rd);
     if (rd.minor) return minorMesh(rd, k);
+    const S = strips(rd, rd.width / 2 + VERGE + (PAVE[rd.kind] ?? 3.5));
     const hw = rd.width / 2, info = [hw, H.style(rd), (k * 7.31) % 97], jp0 = junctionPoints(rd, H.J(k)), mark = orMark(O.city ? null : overlaps(jp0, hw), boxMark(jp0, k, hw)), // (not a city's: New York's every junction mouth, +1.4M triangles; its gentle streets are covered by the detail mesh lying under them, World.updateDetail)
       jp = mark ? refine(jp0, mark) : jp0;
     const nc = Math.ceil(2 * hw / REFINE), fine = Array.from({ length: nc + 1 }, (_, c) => -hw + 2 * hw * c / nc), two = [-hw, hw], cols = mark ? (i) => (jp.fine[i] ? fine : two) : two;
