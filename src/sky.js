@@ -397,6 +397,12 @@ export function skyMaterial(lut, { env = false, fog = null, lean = false } = {})
         // sun disc with limb darkening (HDR: blooms through the post chain)
         float disc = smoothstep(0.99990, 0.99993, cs);
         if (disc > 0.0) { float lr = clamp((1.0 - cs) / 0.0001, 0.0, 1.0); col += sunDisc * disc * (1.0 - 0.45 * lr) * (1.0 - mix(below, hitP, space)); }
+        #ifdef SKY_LEAN
+        // above the air there's no bright sky round the sun to tell it from the moon (the same small white disc on black:
+        // "two moons?"): the glare a camera sees round it instead (sunDisc is 0 once it's set below our horizon, space.js).
+        // (Low only: Medium and up have the bloom, which gives the sun its glare already)
+        if (space > 0.001) col += sunDisc * (space * 0.02 / (1.0 + (1.0 - cs) * 2e4));
+        #endif
         #endif
         // high cirrus / altocumulus layer, 8 km up
         if (cirrus > 0.003 && d.y > 0.01) {
