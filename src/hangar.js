@@ -12,6 +12,7 @@ import { bikeStand } from './bikeParts.js';
 import { boatTrailer } from './boatTrailer.js';
 import { bakeCabinLight } from './cabinLight.js';
 import { setRefit } from './crew.js';
+import { batchAircraft, syncBatch, unbatchAircraft, BATCH } from './acBatch.js';
 
 // the hour the flight settings will fly at: the hangar's daylight follows it
 const flightHour = () => { try { const t = JSON.parse(localStorage.getItem('skywright.flight'))?.time; return Number.isFinite(t) ? t : 10; } catch { return 10; } };
@@ -39,7 +40,7 @@ export class Hangar {
     this.selBox = new THREE.BoxHelper(undefined, 0xffd400); this.selBox.visible = false; this.scene.add(this.selBox);
     this.raycaster = new THREE.Raycaster();
     this.bindPointer();
-    this.onChange = () => {};
+    this.onChange = () => {}; this.onRebuilt = () => {};
     this.preview = new ControlPreview(); // control check: arrows/WASD, Q/E, F
   }
 
@@ -79,6 +80,7 @@ export class Hangar {
     } else {
       cv.style.transition = 'none'; cv.style.opacity = ''; // the flight shares the canvas
       this.env.release(); // none of the hangar's GPU memory stays around during the flight
+      this.unbatch(); // (nor the vehicle's batches: activate(true) rebuilds them)
     }
   }
 
@@ -296,7 +298,7 @@ export class Hangar {
   // last rebuild's end: timed from its start, a full rebuild slower than 140 ms made every held step another full one.)
   rebuild({ full = false, drag = false, tap = false } = {}) {
     const now = performance.now(), quick = !full && (drag || now - (this.lastRebuild || -1e9) < 140);
-    clearTimeout(this.fullT); clearTimeout(this.cabinT); if (quick) { const later = () => { if (this.holding) { this.fullT = setTimeout(later, 100); return; } this.lastRebuild = -1e9; this.rebuild({ full: true }); }; this.fullT = setTimeout(later, 200); } // (not while a button is still held: its repeat starts 400 ms after the press)
+    clearTimeout(this.fullT); clearTimeout(this.cabinT); this.unbatch(); if (quick) { const later = () => { if (this.holding) { this.fullT = setTimeout(later, 100); return; } this.lastRebuild = -1e9; this.rebuild({ full: true }); }; this.fullT = setTimeout(later, 200); } // (not while a button is still held: its repeat starts 400 ms after the press)
     this.designGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); o.skeleton?.dispose(); o.userData.live?.dispose?.(); }); // (skeleton: the crew's bone texture; live: a cockpit panel's own screen texture, liveDisplays.js)
     this.designGroup.clear(); this.designGroup.position.y = 0; this.designGroup.updateMatrixWorld(true); // (built at the origin, like the flight's copy (aircraft.js): the same meshes to the last bit, so the flight reuses this copy's cabin light bake)
     setRefit(full || drag || tap); // (a crew's posture kept where it still fits: crew.js solvePosture; not when a design is loaded)
@@ -327,19 +329,31 @@ export class Hangar {
       this.thrustArrow.position.copy(this.comM.position);
       this.thrustArrow.setLength(1.5 + Math.min(6, this.stats.tw * 4), 0.6, 0.35);
     }
+    if (!quick) this.batchNow(objs); // (held steps draw the meshes as built: batching one costs more than it saves)
     this.updateSelection();
     this.onChange();
-    this.lastRebuild = performance.now();
+    this.lastRebuild = performance.now(); this.onRebuilt(this.lastRebuild - now, quick); // (main.js hangar_perf: the whole rebuild's time)
     // a tap (one Move / Turn / Size step) leaves the cabin light bake (0.1-0.3 s) until the taps stop: a run of taps
     // bakes once. It only lights the inside of cockpits and cabins; the flight bakes its own if it starts first.
     if (tap && !quick) this.cabinT = setTimeout(() => {
       if (!this.controls.enabled) return; // (a flight started)
       const g = this.designGroup, y = g.position.y; g.position.y = 0; g.updateMatrixWorld(true); // (baked at the origin, as buildDesign does)
-      try { bakeCabinLight(objs, g); } catch (e) { console.warn('cabinLight', e); }
-      g.position.y = y; g.updateMatrixWorld(true);
+      this.unbatch(); try { bakeCabinLight(objs, g); } catch (e) { console.warn('cabinLight', e); }
+      g.position.y = y; g.updateMatrixWorld(true); this.batchNow(objs); // (the bake writes the meshes' cabin light: batched again from them)
       this.shadowsDirty(); this.needsRender = true;
     }, 300);
   }
+  // The vehicle's meshes drawn as a few batches (acBatch.js, as in flight): a Kestrel is ~170 draw calls built, ~30
+  // batched, and on a tablet the per-draw cost is most of the hangar's frame (#469). The meshes stay where they are
+  // (picking, the selection box, the control check move them as before; update() copies their poses in).
+  batchNow(objs) {
+    if (this.batchOff) return; // (once batching failed: the meshes draw themselves from then on)
+    BATCH.shadows = true; // (the hangar's sun casts shadows on every tier: casters and the rest batched apart)
+    try { this.batch = batchAircraft({ root: this.designGroup, parts: objs.filter(Boolean).map((obj) => ({ obj })) }); }
+    catch (e) { console.warn('acBatch (hangar)', e); this.unbatch(); this.batchOff = true; }
+    this.needsRender = true;
+  }
+  unbatch() { if (!this.batch) return; unbatchAircraft(this.batch); this.batch = null; this.needsRender = true; }
   updateSelection() {
     this.needsRender = true;
     const o = this.designGroup.children.find((c) => c.userData.partIndex === this.sel);
@@ -399,6 +413,7 @@ export class Hangar {
         m.premultiply(this.designGroup.matrixWorld); m.decompose(this.ghost.position, this.ghost.quaternion, this.ghost.scale);
         this.ghost.visible = true;
       } else this.ghost.visible = false;
+      this.needsRender = true;
     });
     el.addEventListener('pointerup', (e) => {
       if (!this.controls.enabled || !down) return;
@@ -413,7 +428,9 @@ export class Hangar {
   }
   pick(v) {
     this.raycaster.setFromCamera(v, this.camera);
-    const hits = this.raycaster.intersectObject(this.designGroup, true).filter((h) => h.object.visible && !h.object.userData.isDisc && h.face);
+    const E = this.batch?.entries || []; for (const e of E) e.o.layers.mask = e.mask; // (batched meshes are on no layer: the raycaster skips those)
+    let hits; try { hits = this.raycaster.intersectObject(this.designGroup, true).filter((h) => h.object.visible && !h.object.isBatchedMesh && !h.object.userData.isDisc && h.face); }
+    finally { for (const e of E) e.o.layers.mask = 0; }
     return hits[0] || null;
   }
   // Returns true when the view changed and needs drawing (the hangar only renders on demand).
@@ -424,13 +441,13 @@ export class Hangar {
       this.shadowsDirty(); this.needsRender = true;
     }
     if (this.controls.update()) this.needsRender = true;
-    if (this.preview.update(dt)) this.needsRender = true;
+    const moving = this.preview.update(dt); if (moving) { this.needsRender = true; syncBatch(this.batch); } // (the control check moves surfaces and crew)
     if (this.env.clampCamera(this.camera, this.controls.target)) this.needsRender = true; // walls, office block
     if (this.updateNear()) this.needsRender = true;
     if (this.envDirty && !this.env.loading && this.env.tier) this.bakeEnv();
     if (this.env.animating) { this.env.update(dt); this.needsRender = true; } // Ultra: dust in the sunbeams
-    if (this.selBox.visible) this.updateSelection();
-    if (this.placing && this.ghost) { ghostMat.opacity = 0.35 + Math.sin(performance.now() / 200) * 0.15; this.needsRender = true; }
+    if (moving && this.selBox.visible) this.updateSelection(); // (follows a moving part; a still one needs no redraw: it kept the hangar drawing every frame while anything was selected)
+    if (this.placing && this.ghost?.visible) { ghostMat.opacity = 0.35 + Math.sin(performance.now() / 200) * 0.15; this.needsRender = true; }
     const r = this.needsRender; this.needsRender = false; return r;
   }
   setQuality(tier) { this.env.setTier(tier); this.envDirty = true; this.needsRender = true; }

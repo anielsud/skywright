@@ -152,7 +152,10 @@ export function batchAircraft(ac) {
   for (const b of buckets.values()) {
     // (one mesh batched too: not a draw saved, but its program the batched one, shared with the rest, not a program of its own, #474)
     const mats = new Set(b.list.map((x) => x.mat)), per = mats.size > 1 ? b.mode : 'none';
-    const mat = per === 'none' ? b.mat : sharedMaterial(b.mat, per); if (mat !== b.mat) B.owned.push(mat);
+    // (one material: that one. Not b.mat, the first of the group before it was split by attributes: another material
+    // there (a livery's other layer mask, another colour) drew this bucket's meshes with its own: a Dragonfly's fin lost
+    // its stripe)
+    const mat = per === 'none' ? b.list[0].mat : sharedMaterial(b.mat, per); if (mat !== b.mat && per !== 'none') B.owned.push(mat);
     // (each source geometry with its material's per-vertex fields, mirrored if its mesh is: the geometry the batch gets)
     const geos = new Map(), fields = new Map(); let nv = 0, ni = 0;
     for (const x of b.list) {
