@@ -5,7 +5,7 @@ import { FB } from './frameBudget.js';
 import { makeNoise, mulberry32, clamp, lerp, smoothstep } from './noise.js';
 import { glowTexture, M } from './materials.js';
 import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
-import { FOG, FOG_GLSL, TUBES, terrainMaterial, waterMaterial } from './shaders.js';
+import { FOG, FOG_GLSL, FOG_RING, FogLite, setLiteFog, TUBES, terrainMaterial, waterMaterial } from './shaders.js';
 import { Atmosphere, skyMaterial, cloudNoiseTexture } from './sky.js';
 import { CloudField, deckMaterial } from './clouds.js';
 import { flattenGrid, flattenHi, buildRoadMeshes, gradeReal, roadSurface, cityGround, plazaIndex } from './roads.js';
@@ -799,8 +799,9 @@ export class World {
     // physically based sky: atmosphere LUT shared by the dome, the reflection map and the aerial-perspective fog
     this.atmo = new Atmosphere(this.renderer);
     FOG.skyLUT.value = this.atmo.texture;
-    this.scene.fog = new THREE.FogExp2(0xbfd1e5, 0.00005);
-    const lean = this.qName === 'low'; // (Low: the sky's colour per vertex, sky.js skyMaterial lean: a finer dome then, 3.75 degrees a step)
+    const lean = this.qName === 'low';
+    // (Low: the height fog's cheapest form, per vertex, shaders.js FogLite, #480)
+    this.scene.fog = lean ? new FogLite(0xbfd1e5) : new THREE.FogExp2(0xbfd1e5, 0.00005); FOG.fogLite.value = lean ? 1 : 0; // (Low: the sky's colour per vertex, sky.js skyMaterial lean: a finer dome then, 3.75 degrees a step)
     const sky = new THREE.Mesh(new THREE.SphereGeometry(1000, lean ? 96 : 48, lean ? 48 : 24), skyMaterial(this.atmo.texture, { lean, fog: { glsl: FOG_GLSL, uniforms: FOG, color: this.scene.fog.color } }));
     sky.frustumCulled = false; sky.renderOrder = 1e4; // (last of the opaque things, depth-tested at the far plane (depth 1, LessEqual): early-Z skips it wherever the city or the ground already drew, half a frame's fragments low over NYC, #463)
     this.sky = sky; this.scene.add(sky);
@@ -873,7 +874,7 @@ export class World {
     this.scene.userData.nightK = clamp(1 - day + dark * 0.6, 0, 1); // running lights (navLights.js): full glow after dark or in murk
     // the atmosphere decides the sky, the horizon haze and the colour of the sunlight
     const atmoKey = `${this.sunDir.x.toFixed(4)},${this.sunDir.y.toFixed(4)},${this.sunDir.z.toFixed(4)},${W.haze ?? 1}`;
-    if (atmoKey !== this.atmoKey) { this.atmoKey = atmoKey; this.atmo.update(this.sunDir, W.haze ?? 1); } // GPU bake + readback: only when it changes
+    if (atmoKey !== this.atmoKey) { this.atmoKey = atmoKey; this.atmo.update(this.sunDir, W.haze ?? 1); if (this.atmo.ring) for (const k in FOG_RING) FOG_RING[k].copy(this.atmo.ring[k]); } // GPU bake + readback: only when it changes
     const trans = Atmosphere.sunTransmittance(this.sunDir, W.haze ?? 1);
     const tm = Math.max(trans.r, trans.g, trans.b, 1e-4);
     const sunCol = new THREE.Color(trans.r / tm, trans.g / tm, trans.b / tm).lerp(new THREE.Color(1, 0.97, 0.92).lerp(new THREE.Color(1, 0.62, 0.32), golden), 0.45);
@@ -1269,7 +1270,7 @@ export class World {
   }
   // ---------------- clouds ----------------
   buildClouds() {
-    this.clouds = new CloudField(this.q.clouds >= 1 ? 3200 : 1800);
+    this.clouds = new CloudField(this.q.clouds >= 1 ? 3200 : 1800, { lite: this.qName === 'low' });
     this.scene.add(this.clouds.mesh);
   }
   layoutClouds() {
@@ -1436,6 +1437,7 @@ export class World {
     this.deck.renderOrder = this.deck2.renderOrder = aboveDeck ? 3 : 1; // over the low scud when seen from above
     this.sky.visible = !W.cover || aboveDeck;
     this.renderer.setClearColor(this.scene.fog.color);
+    if (this.scene.fog.isFogLite) setLiteFog(this.scene.fog.color, camera.position.y);
     this.waterMat.userData.U.fogColor.value.copy(this.scene.fog.color);
     this.updatePrecip(dt, camera, camVel);
     // lightning
@@ -1498,6 +1500,6 @@ export class World {
     this.pmrem.dispose();
     this.atmo.dispose(); this.clouds.dispose();
     this.waterMat?.userData.U.fineTex.value.dispose();
-    this.scene.environment = null; this.scene.fog = null;
+    this.scene.environment = null; this.scene.fog = null; FOG.fogLite.value = 0;
   }
 }

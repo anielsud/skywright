@@ -9,6 +9,7 @@ import { M } from './materials.js';
 import { PM, lightGeometry } from './planeMaterials.js';
 import { LivePanel } from './liveDisplays.js';
 import { airlinerPFD, airlinerND, airlinerENG, airlinerGear, airlinerISFD, pfdKey, ndKey, engKey, gearKey, attKey } from './liveScreens.js';
+import { FOG } from './shaders.js';
 import { revolve, airfoil } from './parts.js'; // (circular, used at build time only)
 import { bubbleInterior } from './bubbleCockpit.js'; // (circular, used at build time only)
 import { fighterInterior } from './jetCockpit.js'; // (circular too: build time only)
@@ -1261,7 +1262,7 @@ const FD_GLSL = /* glsl */`varying vec3 vFdP;
   vec3 fdBump(vec3 n, vec3 vp, float h, float k) { vec3 dpx = dFdx(vp), dpy = dFdy(vp); float dhx = dFdx(h), dhy = dFdy(h);
     vec3 r1 = cross(dpy, n), r2 = cross(n, dpx); float det = dot(dpx, r1); vec3 g = sign(det) * (dhx * r1 + dhy * r2); return normalize(abs(det) * n - k * g); }`;
 function fdPatch(m, fixed, extra = '') {
-  m.onBeforeCompile = (sh) => {
+  m.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, FOG); // (the shared height fog's uniforms, shaders.js: without them a material is drawn unhazed)
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFdP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFdP = position;');
     const cls = fixed ? `vec4 fdC = vec4(${fixed[0].toFixed(3)}, 0.0, ${fixed[1].toFixed(3)}, 0.0);` : 'vec4 fdC = texture2D(roughnessMap, vRoughnessMapUv);';
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + FD_GLSL)

@@ -927,7 +927,7 @@ export function furnMaterial(opts, steel) {
 }
 // any material drawing the furniture instances in their shapes (tools/test/jobs/bldcull.js: an id colour each)
 export function furnShaped(mat) {
-  mat.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + FURN_VERT_HEAD).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + FURN_POS); };
+  mat.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, FOG); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + FURN_VERT_HEAD).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + FURN_POS); };
   mat.customProgramCacheKey = () => 'furnShaped1';
   return mat;
 }

@@ -48,12 +48,22 @@ const vert = /* glsl */`
   attribute vec3 iPos; attribute vec3 iSRV; attribute vec4 iLight; attribute vec4 iCloud;
   uniform vec3 camRight; uniform vec3 camUp;
   varying vec2 vUv; varying vec4 vLight; varying vec3 vWP; varying vec2 vRot; varying float vNear; varying vec4 vCloud;
+  #ifdef FOG_LITE
+  uniform vec3 fogColor;
+  ${FOG_GLSL}
+  varying vec3 vFT; varying vec3 vFI;
+  #endif
   void main() {
     vCloud = iCloud;
     float c = cos(iSRV.y), s = sin(iSRV.y);
     vec2 p = vec2(position.x * c - position.y * s, position.x * s + position.y * c) * iSRV.x;
     vec3 wp = iPos + camRight * p.x + camUp * p.y;
     vWP = wp; vRot = vec2(c, s); vLight = iLight;
+    #ifdef FOG_LITE
+    // (Low: the haze per corner, a puff is small; shaders.js fogLite. From high up the full sums: affine in the colour)
+    if (fogSpace > 0.0) { vFI = applyHeightFog(vec3(0.0), wp, fogColor); vFT = applyHeightFog(vec3(1.0), wp, fogColor) - vFI; }
+    else fogLiteV(wp, false, vFT, vFI);
+    #endif
     vUv = uv * 0.5 + vec2(mod(iSRV.z, 2.0), floor(iSRV.z * 0.5)) * 0.5;
     vec4 mv = viewMatrix * vec4(wp, 1.0);
     gl_Position = projectionMatrix * mv;
@@ -64,7 +74,11 @@ const frag = /* glsl */`
   uniform sampler2D map; uniform vec3 fogColor; uniform vec3 camRight; uniform vec3 camUp;
   uniform vec3 sunDir; uniform vec3 sunCol; uniform vec3 ambTop; uniform vec3 ambBottom; uniform float opacity;
   varying vec2 vUv; varying vec4 vLight; varying vec3 vWP; varying vec2 vRot; varying float vNear; varying vec4 vCloud;
+  #ifdef FOG_LITE
+  varying vec3 vFT; varying vec3 vFI;
+  #else
   ${FOG_GLSL}
+  #endif
   float hg(float c, float g) { float g2 = g * g; return (1.0 - g2) / pow(1.0 + g2 - 2.0 * g * c, 1.5) * 0.0795775; }
   void main() {
     vec4 t = texture2D(map, vUv);
@@ -90,14 +104,19 @@ const frag = /* glsl */`
     // sky light from above, darker bounce from below; cloud bases get less of it
     vec3 amb = mix(ambBottom, ambTop, clamp(n.y * 0.5 + 0.5, 0.0, 1.0)) * mix(0.4, 1.0, vLight.y) * 0.85;
     vec3 col = direct + amb;
+    #ifdef FOG_LITE
+    col = col * vFT + vFI;
+    #else
     col = applyHeightFog(col, vWP, fogColor);
+    #endif
     gl_FragColor = vec4(col, a);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`;
 
 export class CloudField {
-  constructor(capacity = 2400) {
+  // lite (Low, #480): the haze per vertex (shaders.js fogLite)
+  constructor(capacity = 2400, { lite = false } = {}) {
     this.capacity = capacity; this.count = 0;
     const g = new THREE.InstancedBufferGeometry(), base = new THREE.PlaneGeometry(1, 1);
     g.index = base.index; g.attributes.position = base.attributes.position; g.attributes.uv = base.attributes.uv;
@@ -115,7 +134,7 @@ export class CloudField {
       litColor: { value: new THREE.Color(1, 1, 1) }, shadeColor: { value: new THREE.Color(0.6, 0.65, 0.72) },
       ...FOG,
     };
-    const mat = new THREE.ShaderMaterial({ vertexShader: vert, fragmentShader: frag, uniforms: this.uniforms, transparent: true, depthWrite: false });
+    const mat = new THREE.ShaderMaterial({ vertexShader: vert, fragmentShader: frag, uniforms: this.uniforms, transparent: true, depthWrite: false, defines: lite ? { FOG_LITE: 1 } : {} });
     this.mesh = new THREE.Mesh(g, mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 2;
     // runs for whatever camera renders, so it is right even while the sim is paused
     this.mesh.onBeforeRender = (r, s, cam) => this.updateCamera(cam);

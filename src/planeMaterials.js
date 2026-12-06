@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { makeNoise, mulberry32 } from './noise.js';
 import { paintSkinDetail, SKIN_TEX_SIZE, SKIN_TILE } from './skinTexture.js';
+import { FOG } from './shaders.js';
 
 const cache = new Map();
 function cached(key, make) { if (!cache.has(key)) cache.set(key, make()); return cache.get(key); }
@@ -41,6 +42,7 @@ const GRIME_GLSL = /* glsl */`
     return mix(mix(mix(gH(i), gH(i + vec3(1,0,0)), f.x), mix(gH(i + vec3(0,1,0)), gH(i + vec3(1,1,0)), f.x), f.y),
                mix(mix(gH(i + vec3(0,0,1)), gH(i + vec3(1,0,1)), f.x), mix(gH(i + vec3(0,1,1)), gH(i + vec3(1,1,1)), f.x), f.y), f.z); }`;
 function skinCompile(sh) {
+  Object.assign(sh.uniforms, FOG); // (the shared height fog's uniforms, shaders.js: without them a material is drawn unhazed)
   {
     sh.uniforms.uGrime = { value: this?.userData?.grime ?? 0.32 };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGrimeW;')
@@ -130,7 +132,7 @@ export function lightGeometry(geo, mode) {
 function lightMat() {
   return cached('light', () => {
     const m = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: true, transparent: true }); // transparent: drawn after the skin and never a shadow caster
-    m.onBeforeCompile = (sh) => {
+    m.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, FOG);
       sh.uniforms.navTime = PLANE_FX.navTime; sh.uniforms.navNight = PLANE_FX.navNight;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vSide; varying float vMode;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_BATCHING\nvSide = sign(determinant(mat3(modelMatrix * getBatchingMatrix(getIndirectIndex(gl_DrawID))))) * sign(position.x);\n#else\nvSide = sign(determinant(mat3(modelMatrix))) * sign(position.x);\n#endif\nvMode = uv.x;'); // (batched: acBatch.js, all the plane's lights in one draw)
@@ -144,6 +146,7 @@ function lightMat() {
 }
 
 const DECAL_VS = (sh) => {
+  Object.assign(sh.uniforms, FOG); // (the shared height fog's uniforms, shaders.js: without them a material is drawn unhazed)
   // registration text reads nose-to-tail on the left side and tail-to-nose on the right (left-to-right for the viewer);
   // the side comes from the normal and the mirror sign, so mirrored and merged (parked) planes read correctly too.
   sh.vertexShader = sh.vertexShader.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
