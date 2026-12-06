@@ -11,9 +11,11 @@ import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
 import { GLTFLoader } from '../vendor/addons/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/addons/meshopt_decoder.module.js';
 import { RoomEnvironment } from '../vendor/addons/RoomEnvironment.js';
+import { simplifyGeometry } from './meshSimplify.js';
 
 export const HW = 48, HD = 40, EAVE = 16, RIDGE = 21; // interior half width (x), half depth (z), eave and ridge heights
 const DOOR = { x0: -20, x1: 28, h: 15 };
+const PROP_ERR = 0.015; // (metres: the props' simplification at Low, instanceProps)
 const FIRE_L = [-28.5, 2.0, 10.5, 22], FIRE_R = [-29, -11, 10.5, 20]; // fire points (extinguisher, sign, red hatching) along the side walls // the open part of the door wall (z = -HD)
 const roofY = (x) => EAVE + (RIDGE - EAVE) * (1 - Math.abs(x) / HW);
 const BASE = 'assets/hangar/';
@@ -773,7 +775,7 @@ export class HangarEnv {
       g.fillStyle = 'rgba(70,70,72,0.95)'; g.beginPath(); g.arc(x, z, 0.28, 0, Math.PI * 2); g.fill();
       g.fillStyle = 'rgba(15,15,15,0.95)'; for (let i = -2; i <= 2; i++) g.fillRect(x - 0.2, z + i * 0.08 - 0.02, 0.4, 0.035);
     }
-    const t = new THREE.CanvasTexture(c); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+    const t = new THREE.CanvasTexture(c); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16; /* (three caps it to the GPU's and the tier's limit as it uploads it: aniso.js) */
     this.floorU.tDecal.value?.dispose(); this.floorU.tDecal.value = t;
   }
 
@@ -894,7 +896,7 @@ export class HangarEnv {
   loadTextures(set) {
     if (this.texSet === set || (this.texSet === 'hi' && set === 'lo')) return; // never downgrade (already in memory)
     this.texSet = set;
-    const L = new THREE.TextureLoader(), aniso = this.renderer.capabilities.getMaxAnisotropy();
+    const L = new THREE.TextureLoader(), aniso = 16; // (three caps it to the GPU's and the tier's limit as it uploads each one: aniso.js, 2x at Low)
     const px = (name) => ({ floor: [2048, 1024], plate: [512, 256], plywood: [512, 256], rubber: [512, 256] }[name] || [1024, 512])[set === 'hi' ? 0 : 1];
     const load = (name, mats, rep = 1) => {
       const sz = px(name), out = {};
@@ -942,12 +944,21 @@ export class HangarEnv {
       const meshes = []; node.traverse((o) => { if (o.isMesh) meshes.push(o); });
       box.makeEmpty(); for (const m of meshes) { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld)); }
       const sz = box.getSize(new THREE.Vector3());
+      // Low (#530): each prop's mesh simplified until its surface would move by up to PROP_ERR metres (meshSimplify.js;
+      // UV seams kept): the props were ~140k of the hangar's ~300k triangles for about 1% of its pixels; ~87k now. Every
+      // prop is still there.
+      const ws = Math.max(...groups[id].map((p) => p[5] ?? 1));
       for (const m of meshes) {
-        const im = new THREE.InstancedMesh(m.geometry, m.material, groups[id].length);
+        const geo = this.tier === 'low' ? simplifyGeometry(m.geometry, PROP_ERR / (ws * m.matrixWorld.getMaxScaleOnAxis())) : m.geometry;
+        const im = new THREE.InstancedMesh(geo, m.material, groups[id].length);
         groups[id].forEach(([, x, y, z, ry, s = 1, rx = 0, rz = 0], i) => {
           M.compose(T.set(x, y, z), Q.setFromEuler(E.set(rx, ry, rz, 'YXZ')), S.setScalar(s)).multiply(m.matrixWorld); im.setMatrixAt(i, M);
         });
         im.castShadow = im.receiveShadow = true; im.computeBoundingSphere();
+        // (glass as plain see-through: a transmissive material makes three draw the whole opaque scene a second time into a
+        // full-size 4x multisampled half-float target, mipmapped, every frame it's in view: a 10-triangle generator window
+        // or the wall clock's doubled the hangar's draws and triangles, #530)
+        if (m.material.transmission > 0) Object.assign(m.material, { transmission: 0, transparent: true, opacity: Math.min(m.material.opacity, 0.35), depthWrite: false });
         m.material.envMapIntensity = 1; m.material.side = THREE.FrontSide; out.add(im); // (Poly Haven flags them double-sided: twice the raster work for nothing)
       }
       for (const [, x, y, z, ry, s = 1] of groups[id]) if (y < 0.05) { this.foot(x, z, sz.x * s, sz.z * s, ry, 0.9); foot = true; }

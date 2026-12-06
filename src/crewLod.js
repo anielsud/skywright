@@ -30,14 +30,39 @@ export const CREW_LOD_ERR = [0.002, 0.006, 0.015, 0.035];
 // Every level geometry made for a crew mesh so far (none: []): main.js collectGpu frees them all with the flight, not
 // just the level the mesh draws now (the others, and the full figure while a lighter level shows, aren't in the scene).
 export const crewLodAll = (mesh) => (mesh.userData.crewGeo0 && lodCache.get(mesh.userData.crewGeo0)) || [];
+// The levels' index buffers by the figure's content (its positions, normals, colours and triangles, hashed whole): a
+// rebuild of the same vehicle makes new geometries of the very same figures (the hangar rebuilds on every edit, #530;
+// the flight builds its own copy), whose levels are then the cached indices over their own vertices, not another
+// simplification (~0.1 s a pilot on a Mac, several times that on a tablet). The last IDX_KEEP figures.
+const idxCache = new Map(), IDX_KEEP = 24;
+function contentKey(g) {
+  let h = 0x811c9dc5 | 0;
+  const mix = (a) => { const u = new Uint32Array(a.buffer, a.byteOffset, a.byteLength >> 2); for (let i = 0; i < u.length; i++) h = Math.imul(h ^ u[i], 16777619); };
+  for (const k of ['position', 'normal', 'color']) { const A = g.attributes[k]; if (A.isInterleavedBufferAttribute || A.array.byteLength % 4) return null; mix(A.array); }
+  const ix = g.index.array; if (ix.byteLength % 4) mix(new Uint16Array(ix.buffer, ix.byteOffset, ix.length - 1)); else mix(ix);
+  return `${g.attributes.position.count}|${g.index.count}|${h >>> 0}`;
+}
+function withIndex(g, ix) {
+  const r = new THREE.BufferGeometry();
+  for (const k of Object.keys(g.attributes)) r.setAttribute(k, g.attributes[k]);
+  r.setIndex(new THREE.BufferAttribute(ix, 1)); return r;
+}
 // Each crew mesh's geometry per level ([full, lighter...]), cached per source geometry (figures of one build share it).
 export function crewLodGeos(mesh) {
   const g = mesh.userData.crewGeo0 ||= mesh.geometry;
   let L = lodCache.get(g);
   if (!L) { // (each from the one before, by the difference: much quicker than from the full mesh every time)
     L = [g]; const ok = g.index && g.attributes.normal && g.attributes.color && g.attributes.position.itemSize === 3;
-    CREW_LOD_ERR.forEach((e, k) => L.push(ok ? simplified(L[k], e - (CREW_LOD_ERR[k - 1] || 0)) : g));
+    const key = ok ? contentKey(g) : null, ixs = key && idxCache.get(key);
+    if (ixs) { L.push(...ixs.map((ix) => withIndex(g, ix))); idxCache.delete(key); idxCache.set(key, ixs); }
+    else {
+      CREW_LOD_ERR.forEach((e, k) => L.push(ok ? simplified(L[k], e - (CREW_LOD_ERR[k - 1] || 0)) : g));
+      if (key) { idxCache.set(key, L.slice(1).map((x) => x.index.array)); if (idxCache.size > IDX_KEEP) idxCache.delete(idxCache.keys().next().value); }
+    }
     lodCache.set(g, L);
   }
   return L;
 }
+// Forget a mesh's levels (made before its full figure's attributes were replaced: the hangar's cabin light bake): the
+// next crewLodGeos makes them again over its current attributes (from the cache above: no simplification)
+export function crewLodForget(mesh) { const g = mesh.userData.crewGeo0; if (g) lodCache.delete(g); }

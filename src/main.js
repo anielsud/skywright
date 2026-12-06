@@ -134,6 +134,7 @@ renderer.shadowMap.type = isHigh(qualityTier()) ? THREE.PCFSoftShadowMap : THREE
 // black (1.317), and its honest gpu_bench saving there was only ~4% of pixel time (#480). gpu_bench's precision variant
 // still measures it.
 FOG.fogVtx.value = qualityTier() === 'low' ? 1 : 0; // (Low: the height fog per vertex, shaders.js, #480)
+setAnisoCap(renderer, qualityTier() === 'low' ? LOW_ANISO : 0); // (before the hangar loads its textures: three caps each one to this as it uploads it; the hangar's floor drew at 16x on the tablet, #530)
 
 // mixer: the old single linear 'volume' setting is dropped (its scale meant something else); start from the new defaults
 if (!settings.mix || Object.keys(OLD_MIX_DEFAULTS).every((k) => settings.mix[k] === OLD_MIX_DEFAULTS[k])) settings.mix = { ...MIX_DEFAULTS }; delete settings.volume;
@@ -163,7 +164,7 @@ const hangar = VIEWER ? { design: { name: 'My Vehicle', parts: [] }, stats: null
 // hangar_perf (hangarPerf.js, #469): the hangar's frame rate as this device draws it, a window per touch (two a visit)
 const hperf = new HangarPerf({ diag, capture: (n, p) => analytics.capture(n, p), ctx: () => {
   const c = renderer.domElement;
-  return { quality: settings.quality, quality_tier: qualityTier(), res_setting: String(settings.resolution), res_scale: +perf.scale.toFixed(2), perf_level: perf.level, canvas_w: c.width, canvas_h: c.height,
+  return { quality: settings.quality, quality_tier: qualityTier(), res_setting: String(settings.resolution), res_scale: +perf.scale.toFixed(2), perf_level: perf.level, canvas_w: Math.round(c.width * pixelRatio() / renderer.getPixelRatio()), canvas_h: Math.round(c.height * pixelRatio() / renderer.getPixelRatio()), // (full size: hangarFrame)
     dpr: +devicePixelRatio.toFixed(2), msaa: MSAA, touch: isTouch, gpu: (gpuFam ??= gpuFamily(renderer.getContext())), cpu_cores: navigator.hardwareConcurrency || null, programs: renderer.info.programs.length,
     parts: hangar.design.parts.length, batched: !!hangar.batch, batch_draws: hangar.batch?.draws ?? null, batch_meshes: hangar.batch?.meshes ?? null, ...batteryInfo() };
 } });
@@ -688,7 +689,7 @@ function settingsModal(onClose = null) {
       `<label>${n}</label><input type="range" min="0" max="1" step="0.02" value="${settings.mix[k]}" data-mix="${k}"><b data-mixv="${k}">${Math.round(settings.mix[k] * 100)}</b>`).join('')}</div>
     <label class="lbl">Privacy</label>
     <label class="check"><input type="checkbox" id="stats" ${settings.analytics !== false ? 'checked' : ''}> Share anonymous usage stats (which vehicles and places get used, frame rate, errors). No names or locations.</label>
-    ${F ? '<div class="update-row"><button id="gbench">Measure graphics speed</button><span class="version" style="text-align:left">Times what each part of this view costs the graphics chip (about a minute; the picture may flicker).</span></div>' : ''}
+    ${F || state === 'hangar' ? '<div class="update-row"><button id="gbench">Measure graphics speed</button><span class="version" style="text-align:left">Times what each part of this view costs the graphics chip (about a minute; the picture may flicker).</span></div>' : ''}
     <p class="version">${buildInfo()} · device ${analytics.id}</p>
     <div class="update-row"><button id="upd">Check for updates</button><button id="wn">What’s new</button><span id="upd-status"></span></div>
     ${/Android/.test(navigator.userAgent) && !/SkywrightApp\//.test(navigator.userAgent) ? '<p class="version" style="text-align:left"><a href="https://github.com/anielsud/skywright/releases/download/android/Skywright.apk">Get the Skywright app for Android</a> (full screen, works offline, updates itself)</p>' : ''}
@@ -697,7 +698,7 @@ function settingsModal(onClose = null) {
   const pick = (attr, key, after) => el.querySelectorAll(`[data-${attr}]`).forEach((b) => b.addEventListener('click', () => { settings[key] = b.dataset[attr]; el.querySelectorAll(`[data-${attr}]`).forEach((x) => x.classList.toggle('on', x === b)); LS.set('settings', settings); analytics.capture('setting_changed', { setting: key, value: settings[key] }); after?.(); }));
   pick('q', 'quality', () => { perf.scale = 1; perf.level = 0; applyQuality(); });
   el.querySelector('#upd').addEventListener('click', () => updateNow(el.querySelector('#upd-status')));
-  el.querySelector('#gbench')?.addEventListener('click', () => { if (!F) return; m.close(); F.paused = true; gpuBenchModal(); });
+  el.querySelector('#gbench')?.addEventListener('click', () => { if (!F && state !== 'hangar') return; m.close(); if (F) F.paused = true; gpuBenchModal(); });
   el.querySelector('#wn').addEventListener('click', () => whatsNewModal(CHANGELOG, 'What’s new'));
   el.querySelector('#fps').addEventListener('change', (e) => { settings.showFps = e.target.checked; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'showFps', value: settings.showFps }); });
   el.querySelector('#farcity').addEventListener('change', (e) => { settings.farCity = FAR_ON.on = CANOPY_ON.on = e.target.checked; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'farCity', value: settings.farCity }); });
@@ -716,7 +717,18 @@ function settingsModal(onClose = null) {
 }
 // Settings > Measure graphics speed (#480): the paused view's GPU cost per part and with each suspect switched off
 // (gpuBench.js); sent as 'gpu_bench' for the developers, shown as a table.
+// In the hangar (#530): the hangar's view as it draws it at this tier (Low: straight to the canvas, at full size), owners
+// the hangar's own groups and the building's (env_floor, env_props, ...), event field scene 'hangar'.
 async function gpuBench(onProgress) {
+  if (state === 'hangar' && !F) {
+    const hp = isHigh(qualityTier()) && perf.level < 2;
+    const b = await runGpuBench({ renderer, scene: hangar.scene, camera: hangar.camera, target: hp ? post.composer.readBuffer : null, roots: [hangar.env.root], labels: ownerLabels([[hangar, 'hangar.'], [hangar.env, 'env.']]), onProgress,
+      // the sun's shadow (PCF: 17 shadow-map reads a pixel on every lit surface), cast and received: off (recompiles)
+      extra: [['no_sun_shadow', () => { hangar.env.sun.castShadow = false; }, () => { hangar.env.sun.castShadow = true; }]] });
+    Object.assign(b, { tier: qualityTier(), location: 'hangar', res_setting: String(settings.resolution), msaa: MSAA, far_city: null, gpu: (gpuFam ??= gpuFamily(renderer.getContext())) });
+    analytics.capture('gpu_bench', { ...benchEvent(b), scene: 'hangar', parts: hangar.design.parts.length, tier: b.tier, location: b.location, res_setting: b.res_setting, msaa: MSAA, gpu: b.gpu });
+    hangar.needsRender = true; return b;
+  }
   const target = post.enabled ? post.composer.readBuffer : null;
   const b = await runGpuBench({ renderer, scene: F.scene, camera: flightCam, target, roots: [F.world.group], labels: ownerLabels([[F.world, 'world.'], [F, 'F.']]), onProgress });
   b.tier = qualityTier(); b.location = F.cfg?.location ?? flightCfg.location; b.res_setting = String(settings.resolution); b.msaa = MSAA; b.far_city = FAR_ON.on; b.gpu = (gpuFam ??= gpuFamily(renderer.getContext()));
@@ -1720,7 +1732,7 @@ function applyQuality() {
   if (F) F.world.flora.setPerf?.(perf.level); // grass ring, then tree LOD range shrink under load
   hangar.setQuality(tier);
   FOG.fogVtx.value = tier === 'low' ? 1 : 0;
-  setAnisoCap(renderer, tier === 'low' ? LOW_ANISO : 0, F?.scene); // (#480: 2x anisotropic filtering at Low, aniso.js)
+  setAnisoCap(renderer, tier === 'low' ? LOW_ANISO : 0, [F?.scene, hangar.scene]); // (#480: 2x anisotropic filtering at Low, aniso.js; the hangar's too, #530)
   onResize();
 }
 // Adaptive quality: keep the frame rate up by lowering the render resolution, then
@@ -1778,23 +1790,41 @@ function frame(now) {
   diag.frameBegin(now); // (the frame timeline, before the frame's JS: diag.js, #469)
   const raw = now - last, dt = Math.min(0.1, raw / 1000); last = now;
   governPerf(dt);
-  if (state !== prevState) { if (state === 'hangar') hperf.arm(); else hperf.stop(false); prevState = state; } // (a hangar visit: its own windows)
+  if (state !== prevState) { if (state === 'hangar') hperf.arm(); else { hperf.stop(false); hangarRes(false); hangarDrewLast = false; } prevState = state; } // (a hangar visit: its own windows; the canvas back to its size)
   if (state === 'hangar') hperf.frame(raw, hangarDrew, fstat); hangarDrew = false;
   if (state === 'flight' && F) { if (F.perfRec) perfFrame(F, raw); else if (F.steadyAt != null && F.t >= F.steadyAt) { F.steadyAt = null; F.perfRec = newPerfRec(lastStart, 'steady'); } }
   const js0 = performance.now(); renderer.info.reset(); // (autoReset off: the frame's passes all counted, flight_perf)
   frameBegin(); // (the frame's one streaming budget, #406: frameBudget.js)
   try { frameBody(dt); } finally { fstat.js = performance.now() - js0; fstat.calls = renderer.info.render.calls; fstat.tris = renderer.info.render.triangles; frameEnd(fstat.js); fstat.st = FB.frame.used; fstat.share = FB.frame.share; diag.frameDone(fstat); }
 }
-function frameBody(dt) {
-  if (state === 'hangar') {
-    if (hangar.update(dt)) {
-      post.look({ bloom: 0.3, threshold: 3.0, vignette: 0.35, warmth: 0.3 });
-      post.ambientOcclusion({ radiusK: 0.03, rMin: 0.12, rMax: 1.2, maxDist: 250, strength: 1.1 }); post.shafts(post.atmos.sunUV, 0); // Ultra: contact shadows under the plane
-      const rd0 = performance.now();
-      if (isHigh(qualityTier()) && perf.level < 2) post.render(hangar.scene, hangar.camera, dt); else renderer.render(hangar.scene, hangar.camera);
-      fstat.rd = performance.now() - rd0; diag.afterRender(); hangarDrew = true;
-    }
+// The hangar at Low while its view moves (#530: an orbit, a zoom, a part dragged; the tablet at Resolution Full drew it
+// at 1920x1155 in 67-78 ms a frame, GPU-bound): drawn on a canvas of at most HANGAR_MOVE_PX pixels (Auto's size on the
+// tablet at Low), which the browser scales up to the screen, from the second frame in a row that draws; the frame after
+// it stops, one drawn at full size again. Softer while it moves, sharp when still. Nothing recompiles (the same canvas,
+// only its size changes); every program is the same.
+const HANGAR_MOVE_PX = 1280 * 770;
+let hangarLo = false, hangarDrewLast = false;
+function hangarRes(lo) {
+  if (lo === hangarLo) return; hangarLo = lo;
+  const pr = pixelRatio(); if (!lo) { renderer.setPixelRatio(pr); return; }
+  const s = renderer.getSize(new THREE.Vector2()), n = s.x * s.y * pr * pr; renderer.setPixelRatio(pr * Math.min(1, Math.sqrt(HANGAR_MOVE_PX / n)));
+}
+function hangarFrame(dt) {
+  const draw = hangar.update(dt), post0 = isHigh(qualityTier()) && perf.level < 2;
+  if (draw || hangarLo) {
+    const s = renderer.getSize(new THREE.Vector2()), pr = pixelRatio(), big = s.x * s.y * pr * pr > HANGAR_MOVE_PX * 1.2;
+    hangarRes(draw && hangarDrewLast && !post0 && qualityTier() === 'low' && big);
+    post.look({ bloom: 0.3, threshold: 3.0, vignette: 0.35, warmth: 0.3 });
+    post.ambientOcclusion({ radiusK: 0.03, rMin: 0.12, rMax: 1.2, maxDist: 250, strength: 1.1 }); post.shafts(post.atmos.sunUV, 0); // Ultra: contact shadows under the plane
+    setCrewView(renderer.domElement.height, qualityTier()); // (the crew's detail by size on screen: hangar.crewLod)
+    const rd0 = performance.now();
+    if (post0) post.render(hangar.scene, hangar.camera, dt); else renderer.render(hangar.scene, hangar.camera);
+    fstat.rd = performance.now() - rd0; fstat.lo = hangarLo; diag.afterRender(); hangarDrew = true;
   }
+  hangarDrewLast = draw;
+}
+function frameBody(dt) {
+  if (state === 'hangar') hangarFrame(dt);
   else if (state === 'tunnel') tunnel?.frame(dt);
   else if (state === 'flight' && F && !F.warm?.pending) {
     stepFlight(testDt ?? dt); // (testDt: tests only, __sky.fixedDt)

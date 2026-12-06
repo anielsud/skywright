@@ -6,12 +6,13 @@ export const LOW_ANISO = 2;
 let hw = null; // (the GPU's own limit)
 const limit = { max: null };
 export function anisoMax() { return limit.max; }
-// cap: the limit (0: the GPU's own); scene: its textures set again now (else only those uploaded from now on)
+// cap: the limit (0: the GPU's own); scene: a scene (or a list of them) whose textures are set again now (else only those
+// uploaded from now on)
 export function setAnisoCap(renderer, cap, scene = null) {
   const c = renderer.capabilities; if (hw === null) hw = c.getMaxAnisotropy();
   const max = cap ? Math.min(cap, hw) : hw; if (limit.max === max) return; limit.max = max;
   c.getMaxAnisotropy = () => limit.max;
-  if (scene) applyAniso(renderer, sceneTextures(scene), max);
+  for (const sc of [].concat(scene)) if (sc) applyAniso(renderer, sceneTextures(sc), max);
 }
 export const hwAniso = () => hw;
 // every texture the scene's materials hold (their maps and uniforms)
