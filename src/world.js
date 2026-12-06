@@ -1,5 +1,5 @@
 // Environment: terrain, water, sky, sun, weather, clouds, airport and scenery.
-import { drawLate } from './drawOrder.js';
+import { drawLate, WATER_ORDER } from './drawOrder.js';
 import * as THREE from 'three';
 import { freeze } from './freeze.js';
 import { FB } from './frameBudget.js';
@@ -83,6 +83,16 @@ const AIRPORT_FAR = 2500, AIRPORT_FAR_FACE = 8;
 // stand-in error well under a pixel at 720p), the rest of the airport still near
 const PARKED_FAR = 800;
 const SHORE_CHUNK = 12000; // m: the shore water mesh is cut into squares this size (World.buildShoreWater): big, as the whole core's shores are a few draws' worth of triangles, and each square is a draw
+// The sea plane's mesh (300 km, centred within 1 km of the camera: World.update snaps it to 2 km): a grid whose cells
+// are 200 m out to 1.2 km, then each 1.35x the last, so a cell is never more than about a third of its distance from
+// the camera. The water's depth lift is worked out per vertex (waterMaterial), and over cells that size its linear
+// interpolation stays within a hair of the per-pixel lift. (Was 2 triangles.) ~2.7k triangles.
+function waterGrid() {
+  const c = [0]; for (let x = 200; x <= 1200; x += 200) c.push(x); while (c[c.length - 1] < 150000) c.push(Math.min(150000, c[c.length - 1] * 1.35));
+  const t = [...c.slice(1).reverse().map((v) => -v), ...c], N = t.length - 1, g = new THREE.PlaneGeometry(1, 1, N, N), P = g.attributes.position;
+  for (let i = 0; i < P.count; i++) { P.setX(i, t[i % (N + 1)]); P.setY(i, -t[Math.floor(i / (N + 1))]); }
+  g.computeBoundingSphere(); return g;
+}
 const CORE_CHUNKS = { low: 4, other: 8 }; // the core terrain mesh is cut into this many squares a side (World.coreChunks; Low: fewer, bigger: a draw is the cost on a tablet, #474)
 const QUALITY = {
   low: { res: 180, bake: 384, trees: 6000, shadows: false, shadowSize: 1024, clouds: 0.45, cirrus: false, pixel: 1, post: false },
@@ -738,13 +748,15 @@ export class World {
     // where the water is drawn at all, shallows and foam: the fine baked grid, which the ground near the camera is drawn
     // from and physics uses (the coarse core mesh further out is covered by the water shader's depth lift)
     const fine = { tex: this.heightTex(this.Hh, this.hR + 1), grid: new THREE.Vector4(-this.half, -this.half, 1 / this.hStep, this.hR) };
-    const mat = waterMaterial({ fine, normal: nt, level: this.waterLevel, ...pal, foam: this.loc.id === 'islands' ? 1 : 0.6, reef: this.loc.waterReef ?? (this.loc.id === 'islands' ? 1 : 0) }); // waterReef: less made-up coral where the depths are real
-    const w = new THREE.Mesh(new THREE.PlaneGeometry(300000, 300000), mat); // under the whole far terrain (tiles.js / farfield.js)
+    const lite = this.qName === 'low'; // (Low: the cheaper water shader, waterMaterial o.lite)
+    const mat = waterMaterial({ fine, normal: nt, level: this.waterLevel, ...pal, foam: this.loc.id === 'islands' ? 1 : 0.6, reef: this.loc.waterReef ?? (this.loc.id === 'islands' ? 1 : 0), lite }); // waterReef: less made-up coral where the depths are real
+    const w = new THREE.Mesh(waterGrid(), mat); // under the whole far terrain (tiles.js / farfield.js)
     w.rotation.x = -Math.PI / 2; w.position.y = this.waterLevel;
     this.waterMat = mat;
     this.water = w; this.group.add(w);
-    this.shoreWater = this.buildShoreWater(waterMaterial({ U: mat.userData.U, shore: true })); freeze(this.shoreWater);
+    this.shoreWater = this.buildShoreWater(waterMaterial({ U: mat.userData.U, shore: true, lite })); freeze(this.shoreWater);
     this.group.add(this.shoreWater);
+    drawLate(w, WATER_ORDER); drawLate(this.shoreWater, WATER_ORDER); // (after the opaque world, before the ground: drawOrder.js)
     this.layout?.waterReady(); // (the layout started in buildTerrain, before this: its water hooked up now, #358)
   }
 
