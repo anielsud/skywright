@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.320.0', items: [
+    "Low graphics draw faster on tablets: the sky, the streets, the ground and faraway trees take less work, so New York should run smoother at full resolution.",
+  ] },
   { v: '1.319.0', items: [
     "When you start a flight, the loading bar now really shows how far along it is, and tells you what it's doing, like building the city or getting the paint ready.",
   ] },
