@@ -117,10 +117,11 @@ export class Hangar {
   edit(fn, undo = true) {
     if (this.sel < 0) return;
     if (undo) this.pushUndo();
-    const i = this.sel, parts = this.design.parts, grp = this.symGroup(i);
+    const i = this.sel, parts = this.design.parts, grp = this.symGroup(i), drag = !undo || this.holding, was = drag && shapeKeys(this.design);
     fn(parts[i]);
     for (const { j, make } of grp) { const m = make(parts[i]); m.parent = parts[j].parent; m.color = parts[i].color; parts[j] = m; }
-    this.rebuild({ drag: !undo || this.holding, tap: undo });
+    if (was && this.moveParts(was)) return;
+    this.rebuild({ drag, tap: undo });
   }
   // Fine placement. Move/rotate take absolute values so the inspector can drive them with sliders;
   // pass undo=false for follow-up steps of one slider drag or button hold.
@@ -187,8 +188,10 @@ export class Hangar {
   resizePart(axis, v, undo = true) {
     if (this.sel < 0) return;
     if (undo) this.pushUndo();
+    const drag = !undo || this.holding, was = drag && shapeKeys(this.design);
     for (const k of [this.sel, ...this.symGroup(this.sel).map((c) => c.j)]) this.scalePart(k, axis, v);
-    this.rebuild({ drag: !undo || this.holding, tap: undo });
+    if (was && this.moveParts(was)) return;
+    this.rebuild({ drag, tap: undo });
   }
   scalePart(i, axis, v) {
     const parts = this.design.parts, p = parts[i];
@@ -319,7 +322,53 @@ export class Hangar {
     this.env.setPlaneFootprint(vbox);
     this.fitOrbit(vbox);
     this.preview.attach(this.design, objs, this.stats.com);
-    // markers
+    this.placeMarkers();
+    if (!quick) { this.batchNow(objs); this.crewLod(true); } // (held steps draw the meshes as built: batching one costs more than it saves)
+    this.objs = objs; this.objMats = this.design.parts.map((p) => partMatrix(p)); // (moveParts: what each part was built at)
+    this.updateSelection();
+    this.onChange();
+    this.lastRebuild = performance.now(); this.onRebuilt(this.lastRebuild - now, quick ? 'quick' : 'full'); // (main.js hangar_perf: the whole rebuild's time)
+    // a tap (one Move / Turn / Size step) leaves the cabin light bake (0.1-0.3 s) until the taps stop: a run of taps
+    // bakes once. It only lights the inside of cockpits and cabins; the flight bakes its own if it starts first.
+    if (tap && !quick) this.cabinT = setTimeout(() => {
+      if (!this.controls.enabled) return; // (a flight started)
+      const g = this.designGroup, y = g.position.y; g.position.y = 0; g.updateMatrixWorld(true); // (baked at the origin, as buildDesign does)
+      this.unbatch(); this.crewLod(false, true); try { bakeCabinLight(objs, g); } catch (e) { console.warn('cabinLight', e); } this.crewLod(true); // (the bake writes the full figures' attributes: their levels made again over them)
+      g.position.y = y; g.updateMatrixWorld(true); this.batchNow(objs); // (the bake writes the meshes' cabin light: batched again from them)
+      this.shadowsDirty(); this.needsRender = true;
+    }, 300);
+  }
+  // A held Move / Turn / Size step or a slider drag (#530): when the edit only moved, turned or sized parts (was: the
+  // design's shapeKeys before it), the parts' meshes as last built are moved there (their batches follow: syncBatch),
+  // and the full rebuild waits for the release, as after quick rebuilds. A quick rebuild was ~250-300 ms a step at 4x
+  // CPU (~3 fps while held) with ~1.5 MB of geometry uploaded; this is under a millisecond and uploads nothing. While
+  // held, what the assembly fits round a moved part (fillets, skin blends, gear legs, interiors cut) stays as it was
+  // built; the balance markers and the control check follow (analyze() is cheap). false: do a rebuild instead (the
+  // edit changed something else, or the meshes are not there to move).
+  moveParts(was) {
+    const parts = this.design.parts, objs = this.objs, M = this.objMats, g = this.designGroup;
+    if (!objs || !M || M.length !== parts.length || objs.length > parts.length) return false;
+    const now = shapeKeys(this.design); for (let i = 0; i < parts.length; i++) if (now[i] !== was[i]) return false;
+    const t0 = performance.now(), m = new THREE.Matrix4(), d = new THREE.Matrix4(); let n = 0;
+    for (let i = 0; i < parts.length; i++) {
+      partMatrix(parts[i], m); if (m.equals(M[i])) continue;
+      const o = objs[i]; if (!o || o.parent !== g) return false;
+      d.copy(M[i]).invert().premultiply(m); o.matrix.premultiply(d); o.matrix.decompose(o.position, o.quaternion, o.scale); M[i].copy(m); n++;
+    }
+    clearTimeout(this.fullT); clearTimeout(this.cabinT);
+    const later = () => { if (this.holding) { this.fullT = setTimeout(later, 100); return; } this.lastRebuild = -1e9; this.rebuild({ full: true }); };
+    this.fullT = setTimeout(later, 200);
+    if (n) {
+      g.updateMatrixWorld(true); syncBatch(this.batch, true);
+      this.stats = analyze(this.design); this.preview.attach(this.design, objs, this.stats.com); this.placeMarkers();
+      this.shadowsDirty();
+    }
+    this.updateSelection(); this.onChange();
+    this.onRebuilt(performance.now() - t0, 'move');
+    return true;
+  }
+  // the balance markers: centre of mass, centre of lift, thrust
+  placeMarkers() {
     const show = this.showBalance && this.design.parts.length > 0;
     this.markers.visible = show;
     if (show) {
@@ -330,19 +379,6 @@ export class Hangar {
       this.thrustArrow.position.copy(this.comM.position);
       this.thrustArrow.setLength(1.5 + Math.min(6, this.stats.tw * 4), 0.6, 0.35);
     }
-    if (!quick) { this.batchNow(objs); this.crewLod(true); } // (held steps draw the meshes as built: batching one costs more than it saves)
-    this.updateSelection();
-    this.onChange();
-    this.lastRebuild = performance.now(); this.onRebuilt(this.lastRebuild - now, quick); // (main.js hangar_perf: the whole rebuild's time)
-    // a tap (one Move / Turn / Size step) leaves the cabin light bake (0.1-0.3 s) until the taps stop: a run of taps
-    // bakes once. It only lights the inside of cockpits and cabins; the flight bakes its own if it starts first.
-    if (tap && !quick) this.cabinT = setTimeout(() => {
-      if (!this.controls.enabled) return; // (a flight started)
-      const g = this.designGroup, y = g.position.y; g.position.y = 0; g.updateMatrixWorld(true); // (baked at the origin, as buildDesign does)
-      this.unbatch(); this.crewLod(false, true); try { bakeCabinLight(objs, g); } catch (e) { console.warn('cabinLight', e); } this.crewLod(true); // (the bake writes the full figures' attributes: their levels made again over them)
-      g.position.y = y; g.updateMatrixWorld(true); this.batchNow(objs); // (the bake writes the meshes' cabin light: batched again from them)
-      this.shadowsDirty(); this.needsRender = true;
-    }, 300);
   }
   // The vehicle's meshes drawn as a few batches (acBatch.js, as in flight): a Kestrel is ~170 draw calls built, ~30
   // batched, and on a tablet the per-draw cost is most of the hangar's frame (#469). The meshes stay where they are
@@ -461,12 +497,18 @@ export class Hangar {
     if (this.env.animating) { this.env.update(dt); this.needsRender = true; } // Ultra: dust in the sunbeams
     if (moving && this.selBox.visible) this.updateSelection(); // (follows a moving part; a still one needs no redraw: it kept the hangar drawing every frame while anything was selected)
     if (this.placing && this.ghost?.visible) { ghostMat.opacity = 0.35 + Math.sin(performance.now() / 200) * 0.15; this.needsRender = true; }
-    const r = this.needsRender; this.needsRender = false; return r;
+    const r = this.env.bakeSun(this.needsRender) || this.needsRender; this.needsRender = false; // (Low: the floor's sun texture after the sun's shadow map was redrawn: hangarEnv.js)
+    return r;
   }
   setQuality(tier) { this.env.setTier(tier); this.envDirty = true; this.needsRender = true; }
   resize(w, h) { this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.controls.maxDistance = Math.max(30, this.fitDistance() * 2.5); this.needsRender = true; }
   render() { this.renderer.render(this.scene, this.camera); }
 }
+
+// Each part's design entry less where it is, how it is turned and its size (moveParts): equal keys before and after an
+// edit mean the edit only moved, turned or sized parts.
+const MOVE_KEYS = new Set(['pos', 'quat', 'scale']);
+function shapeKeys(design) { return design.parts.map((p) => JSON.stringify(Object.keys(p).filter((k) => !MOVE_KEYS.has(k)).sort().map((k) => [k, p[k]]))); }
 
 // A part placed where a tap's ray met the vehicle: p, n (the surface point and its normal, design space). Wings and fins
 // go 4 cm into the surface, gear 5 cm, anything else rests on it by its box (sunk 10 %), all snapped to 5 cm and centred
