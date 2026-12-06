@@ -990,13 +990,21 @@ export class World {
     // (applyLighting marks it dirty every time, but often nothing it draws changed: the relight after a lightning flash,
     // and the first update of every flight, a vehicle swapped into a kept World too. The bake is a cube render plus
     // blur passes, seconds on a software GPU: skip it when its inputs are the ones it was made from.)
-    const key = this.envKey();
-    if (this.envRT && key === this.envBaked) { this.scene.environmentIntensity = 0.25 + 0.75 * smoothstep(-0.12, 0.25, this.sunElev); return; }
+    const key = this.envKey(), ei = 0.25 + 0.75 * smoothstep(-0.12, 0.25, this.sunElev);
+    if (this.qName === 'low') {
+      // Low (#480): no environment map, its sky-and-ground stand-in (shaders.js FOG.envLiteK) from the colours it is drawn from.
+      // (scene.userData.envPrev: what it would be, for gpuBench.js's env_prev variant, baked once on first use there)
+      this.scene.environment = null; this.scene.environmentIntensity = ei;
+      FOG.envLiteK.value = ei; FOG.envLiteHz.value.copy(this.atmo.horizon); FOG.envLiteZen.value.copy(this.atmo.zenith); FOG.envLiteGnd.value.copy(this.envGround.material.color);
+      this.scene.userData.envPrev = () => { if (this.envBaked !== key || !this.envRT) { this.envBaked = key; this.envRT?.dispose(); this.envRT = this.pmrem.fromScene(this.envScene, 0.02, 0.1, 200); } return this.envRT.texture; };
+      return;
+    }
+    if (this.envRT && key === this.envBaked) { this.scene.environmentIntensity = ei; return; }
     this.envBaked = key;
     if (this.envRT) this.envRT.dispose();
     this.envRT = this.pmrem.fromScene(this.envScene, 0.02, 0.1, 200);
     this.scene.environment = this.envRT.texture;
-    this.scene.environmentIntensity = 0.25 + 0.75 * smoothstep(-0.12, 0.25, this.sunElev);
+    this.scene.environmentIntensity = ei;
   }
   // What the reflection environment is drawn from: the env sky's uniforms (with the sky LUT's sun and haze) and the ground's colour
   envKey() {
@@ -1500,6 +1508,6 @@ export class World {
     this.pmrem.dispose();
     this.atmo.dispose(); this.clouds.dispose();
     this.waterMat?.userData.U.fineTex.value.dispose();
-    this.scene.environment = null; this.scene.fog = null; FOG.fogLite.value = 0;
+    this.scene.environment = null; this.scene.fog = null; FOG.fogLite.value = 0; FOG.envLiteK.value = 0; delete this.scene.userData.envPrev;
   }
 }

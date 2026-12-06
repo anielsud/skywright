@@ -37,6 +37,11 @@ export const FOG = {
   fogLite: { value: 0 },
   fogLA: { value: new THREE.Vector3() }, fogLB: { value: new THREE.Vector3() }, fogLC: { value: new THREE.Vector3() }, fogLP: { value: new THREE.Vector3() }, fogLZ: { value: new THREE.Vector3() },
   fogLExt: { value: new THREE.Vector3(1, 1, 1) }, fogLGlow: { value: new THREE.Vector3() }, fogLSunH: { value: new THREE.Vector2(1, 0) }, fogLE0: { value: 1 },
+  // Low (#480 round 7): no reflection environment (scene.environment null: its cube reads were ~7% of a tablet's frame);
+  // the Standard/Physical materials take a sky-and-ground stand-in instead (installFog's lights_fragment_maps): the
+  // horizon, zenith and ground colours the environment is drawn from (World.updateEnv), envLiteK its intensity (0: off).
+  // (Here because every material's hook already attaches FOG.)
+  envLiteK: { value: 0 }, envLiteHz: { value: new THREE.Color() }, envLiteZen: { value: new THREE.Color() }, envLiteGnd: { value: new THREE.Color() },
 };
 
 // The world's fog at Low: a linear THREE.Fog to three (its programs differ from FogExp2's) whose near of -1 tells the
@@ -239,6 +244,27 @@ export function installFog() {
       else gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, smoothstep( fogNear, fogFar, vFogDepth ) );
     #endif
   #endif`;
+  // Low's stand-in for the reflection environment (FOG.envLiteK): without scene.environment the Standard/Physical
+  // materials would lose all their sky light and metal would go black. Diffuse: ground to sky by the normal's height;
+  // reflections: the sky (horizon to zenith) above the horizon, the ground below, blurred towards the diffuse by roughness.
+  C.lights_physical_pars_fragment += `
+    #ifndef USE_ENVMAP
+    uniform float envLiteK; uniform vec3 envLiteHz; uniform vec3 envLiteZen; uniform vec3 envLiteGnd;
+    #endif`;
+  C.lights_fragment_maps += `
+    #if !defined( USE_ENVMAP ) && defined( RE_IndirectSpecular ) && defined( STANDARD )
+    if ( envLiteK > 0.0 ) {
+      vec3 eSky = ( envLiteHz + envLiteZen ) * 0.5, eN = inverseTransformDirection( geometryNormal, viewMatrix );
+      iblIrradiance += ( PI * envLiteK ) * mix( envLiteGnd, eSky, clamp( eN.y * 0.5 + 0.5, 0.0, 1.0 ) );
+      vec3 eR = inverseTransformDirection( reflect( - geometryViewDir, geometryNormal ), viewMatrix );
+      vec3 eC = mix( envLiteGnd, mix( envLiteHz, envLiteZen, sqrt( clamp( eR.y, 0.0, 1.0 ) ) ), smoothstep( -0.04, 0.04, eR.y ) );
+      eC = mix( eC, mix( envLiteGnd, eSky, clamp( eR.y * 0.5 + 0.5, 0.0, 1.0 ) ), material.roughness );
+      radiance += envLiteK * eC;
+      #ifdef USE_CLEARCOAT
+      clearcoatRadiance += envLiteK * eC;
+      #endif
+    }
+    #endif`;
   // attach shared uniforms by reference to every material that doesn't define its own hook
   THREE.Material.prototype.onBeforeCompile = function (shader) { Object.assign(shader.uniforms, FOG); };
   // Shadow depth (#287): three hands a caster's map to the shadow pass's depth material even when nothing alpha-tests it,
