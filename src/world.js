@@ -82,7 +82,7 @@ const AIRPORT_FAR = 2500, AIRPORT_FAR_FACE = 8;
 // stand-in error well under a pixel at 720p), the rest of the airport still near
 const PARKED_FAR = 800;
 const SHORE_CHUNK = 12000; // m: the shore water mesh is cut into squares this size (World.buildShoreWater): big, as the whole core's shores are a few draws' worth of triangles, and each square is a draw
-const CORE_CHUNKS = 8; // the core terrain mesh is cut into this many squares a side (World.coreChunks)
+const CORE_CHUNKS = { low: 4, other: 8 }; // the core terrain mesh is cut into this many squares a side (World.coreChunks; Low: fewer, bigger: a draw is the cost on a tablet, #474)
 const QUALITY = {
   low: { res: 180, bake: 384, trees: 6000, shadows: false, shadowSize: 1024, clouds: 0.45, cirrus: false, pixel: 1, post: false },
   medium: { res: 220, bake: 640, trees: 12000, shadows: true, shadowSize: 1024, clouds: 0.65, cirrus: true, pixel: 1.25, post: true },
@@ -341,7 +341,7 @@ export class World {
   // chunk is the very same vertices, normals and triangles as that stretch of the whole grid (the vertices along a
   // chunk's edge are copied into both chunks, so they meet exactly), with the one material and its uniforms.
   coreChunks(geo, mat) {
-    const N = this.N, W = N + 1, A = geo.attributes, K = Math.min(CORE_CHUNKS, N), cut = (k) => Math.round((k * N) / K), g = new THREE.Group();
+    const N = this.N, W = N + 1, A = geo.attributes, K = Math.min(CORE_CHUNKS[this.qName] ?? CORE_CHUNKS.other, N), cut = (k) => Math.round((k * N) / K), g = new THREE.Group();
     g.name = 'terrain core';
     for (let cj = 0; cj < K; cj++) for (let ci = 0; ci < K; ci++) {
       const i0 = cut(ci), i1 = cut(ci + 1), j0 = cut(cj), j1 = cut(cj + 1), n = i1 - i0 + 1, m = j1 - j0 + 1, c = new THREE.BufferGeometry();

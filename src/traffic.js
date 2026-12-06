@@ -77,6 +77,7 @@ export const buildStatic = (design) => runGen(buildStaticGen(design));
 // buildStatic merged into one mesh per material (the airport's parked planes). Each design is built once per session
 // and later flights get a clone sharing its geometry and materials (World.dispose may dispose that geometry: three.js
 // uploads it again when it is next drawn). Keyed by the whole design, so an edited copy of a stock design gets its own.
+const HELI_FAR = 800; // m: the shuttle helicopter's stand-in from here (its rotor 11 m across, as the Kestrel's span)
 const PATTERN_FAR = 800; // m: where the Kestrel (11 m span) is ~8 px across at 720p, its stand-in's error well under one
 const _parked = new Map();
 // (each design's pieces simplified to within PARKED_ERR m as they're merged, meshSimplify.js: a parked plane is seen from the apron, a
@@ -288,13 +289,18 @@ export class Traffic {
     const boom = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.35, 6, 8), paint); boom.rotation.x = Math.PI / 2; boom.position.set(0, 0.3, 4.4); g.add(boom);
     const fin = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.6, 0.9), paint); fin.position.set(0, 1, 7.2); g.add(fin);
     for (const s2 of [-0.9, 0.9]) { const skid = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 3.6, 6), dark); skid.rotation.x = Math.PI / 2; skid.position.set(s2, -1.6, 0); g.add(skid); }
-    const rotor = new THREE.Group(); for (let k = 0; k < 4; k++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 11), dark); b.rotation.y = k * Math.PI / 2; rotor.add(b); } rotor.position.y = 1.7; g.add(rotor);
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(5.5, 32), M.propDisc()); disc.rotation.x = -Math.PI / 2; disc.position.y = 1.72; g.add(disc);
-    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 2, 0.2), dark); tail.position.set(0.3, 1, 7.3); g.add(tail);
     g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-    this.group.add(g);
+    // (one draw a material: the body's pieces merged, the rotor's blades too; past HELI_FAR a stand-in of a few hundred
+    // triangles instead, one draw, as the circuit's Kestrel has: a draw is the cost on a tablet, #474. Lights stay on.)
+    const lod = new FarLOD(HELI_FAR); lod.near.add(mergeByMaterial(g)); lod.far.add(standInMesh(standIn(g.children, g, 0.4), this.world.windowMats[0]));
+    const blades = new THREE.Group(); for (let k = 0; k < 4; k++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 11), dark); b.rotation.y = k * Math.PI / 2; blades.add(b); }
+    const rotor = mergeByMaterial(blades); rotor.position.y = 1.7; lod.near.add(rotor);
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(5.5, 32), M.propDisc()); disc.rotation.x = -Math.PI / 2; disc.position.y = 1.72; lod.near.add(disc);
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 2, 0.2), dark); tail.position.set(0.3, 1, 7.3); lod.near.add(tail);
+    for (const o of [rotor, tail]) o.traverse((c) => { if (c.isMesh) c.castShadow = true; });
+    this.group.add(lod);
     const a = new THREE.Vector3(250, W.loc.rwyH, -60), b = t.c.clone().setY(W.sampleGrid(t.c.x, t.c.z));
-    this.heli = { g, rotor, tail, a, b, t: 0, phase: 0, nav: new NavLights(g, heliLamps({ side: 1.45, top: [0, 1.25, 1.2], belly: [0, -1.45, 0.2], tail: [0, 1.05, 7.7], nose: [0, -1.1, -1.9] }), { phase: 0.9 }) };
+    this.heli = { g: lod, rotor, tail, a, b, t: 0, phase: 0, nav: new NavLights(lod, heliLamps({ side: 1.45, top: [0, 1.25, 1.2], belly: [0, -1.45, 0.2], tail: [0, 1.05, 7.7], nose: [0, -1.1, -1.9] }), { phase: 0.9 }) };
   }
   updateHeli(dt) {
     const H = this.heli; if (!H) return;
