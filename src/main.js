@@ -18,7 +18,7 @@ import { Traffic, parkedStatic, parkedStaticGen, sliced } from './traffic.js';
 import { streamPool, POOL, AUTO_POOL, poolSize } from './pool.js';
 import { Diag } from './diag.js';
 import * as shaderTiming from './shaderTiming.js';
-import { FB, frameBegin, frameEnd, grant, spent } from './frameBudget.js';
+import { FB, frameBegin, frameEnd, grant, spent, sub } from './frameBudget.js';
 import { prewarmMarina } from './marina.js';
 import { Effects } from './effects.js';
 import { SonicFX } from './sonic.js';
@@ -1075,7 +1075,7 @@ function flightReady(f, frames, loaded) {
     { const ms = { load: lastStart.load_ms, world: lastStart.world_ms, setup: lastStart.setup_ms, compile: lastStart.compile_ms, frame: lastStart.first_frame_ms, effects: lastStart.effects_ms, settle: lastStart.settle_ms };
       if (Object.values(ms).every(Number.isFinite)) { const all = LS.get('startMs', {}); all[`${lastStart.location}|${r.world}`] = ms; LS.set('startMs', all); } } // (the next start's loading bar, loadBar.js)
     f.perfRec = newPerfRec(lastStart, 'start');
-    diag.flightBegin(() => ({ t: f.tOff == null ? null : f.t - f.tOff, turn: f.turn, alt: f.ac.x.y - f.world.heightAt(f.ac.x.x, f.ac.x.z), paused: !!f.paused })); // (the whole flight's hitches, for flight_end: diag.js)
+    diag.flightBegin(() => ({ t: f.tOff == null ? null : f.t - f.tOff, turn: f.turn, alt: f.ac.x.y - f.world.heightAt(f.ac.x.x, f.ac.x.z), x: f.ac.x.x, z: f.ac.x.z, paused: !!f.paused })); // (the whole flight's hitches, for flight_end: diag.js)
   } catch (err) { console.warn('flight_ready', err); } // (analytics never breaks a flight)
 }
 // a flight_perf window: frame times, and per frame the CPU (JS) time, the part of it spent drawing, draw calls and
@@ -1526,7 +1526,7 @@ function stepFlight(dtReal) {
   // wingtip contrails / vortices when pulling hard in humid air
   if (!ac.dead && Math.abs(ac.g) > 4 && ac.airspeed > 60) for (const p of ac.parts) if (p.alive && p.d.wing && p.d.cat === 'wing') { const tip = p.surfaces.at(-1); if (tip && Math.random() < 0.5) effects.puff(ac.worldPoint(tip.pos), ac.v.clone().multiplyScalar(0.8), { color: [1, 1, 1], s0: 0.3, s1: 1.5, life: 0.5, a: 0.4, drag: 2 }); }
   f.sonic.update(dt, { effects, world });
-  traffic.update(dt, effects, flightCam.position);
+  { const t = performance.now(), u = FB.used; traffic.update(dt, effects, flightCam.position); const d = performance.now() - t; subOut += d; sub('f.traffic', d - (FB.used - u)); } // (a long frame's phases, diag.js: own time, the streamers inside (flora, the towns) not counted)
   f.boatFx?.update(dt, effects);
   const wind = world.windBase.clone().add(world.gust);
   effects.update(dt, wind);
@@ -1538,7 +1538,7 @@ function stepFlight(dtReal) {
   gvis.update(dt, ac, ac.dead ? null : rig.curStation(ac), rig.mode === 'cockpit' && !focus); // (the body feels the g whatever the camera; it shows from the seat)
   f.streaks?.update(dtReal, flightCam.position, ac, ac.rocketK > 0.5 && (rig.mode === 'chase' || rig.mode === 'cockpit'));
   ac.setCockpitView(rig.mode === 'cockpit' && !focus ? rig.curStation(ac) : null); // (a capsule seat switches its cabin on: stations.js)
-  world.update(dtReal, flightCam, rig.vel, f.events);
+  { const t = performance.now(), u = FB.used; world.update(dtReal, flightCam, rig.vel, f.events); const d = performance.now() - t; subOut += d; sub('f.world', d - (FB.used - u)); }
   cabinSun(world.lightDir, world.q.shadows && perf.level < 3, world.deckNight ?? 0); // cockpits: the sun or moon through the glass (cabinLight.js: baked when there are no shadow maps)
   updateAircraftLights(f.nav, dtReal, f.env);
   effects.setLighting(world, flightCam);
@@ -1795,6 +1795,7 @@ function fitNearPlane(f) {
 // tests (tools/test, __sky.fixedDt): the game time each drawn frame steps, instead of the frame's own time, so what a
 // test's drawn frames do is the same on any machine (null in play: always)
 let testDt = null;
+let subOut = 0; // (this frame's World.update and traffic ms, the step's own time without them: frameBudget.js sub)
 function frame(now) {
   requestAnimationFrame(frame);
   diag.frameBegin(now); // (the frame timeline, before the frame's JS: diag.js, #469)
@@ -1837,7 +1838,7 @@ function frameBody(dt) {
   if (state === 'hangar') hangarFrame(dt);
   else if (state === 'tunnel') tunnel?.frame(dt);
   else if (state === 'flight' && F && !F.warm?.pending) {
-    stepFlight(testDt ?? dt); // (testDt: tests only, __sky.fixedDt)
+    const tSt = performance.now(); subOut = 0; stepFlight(testDt ?? dt); const tPr = performance.now(); sub('f.step', tPr - tSt - subOut); /* (the step's own: World.update and traffic counted apart) */ // (testDt: tests only, __sky.fixedDt)
     if (F) {
       // sun flare + per-time-of-day grade
       const w = F.world, sp = flightCam.position.clone().addScaledVector(w.sunDir, 1000).project(flightCam);
@@ -1859,7 +1860,7 @@ function frameBody(dt) {
       F.world.towns?.city?.occlude(flightCam, renderer); // (with the frame's final camera: realCity.js occlude)
       const progs = renderer.info.programs, n0 = progs.length;
       const unforce = warm && (warm.n === 1 || warm.joined?.length) ? forceDraw([...(warm.n === 1 ? firstDraws(F.scene) : []), ...(warm.joined?.splice(0) ?? [])]) : null; // (the first frame: every stand-in and far-switched near detail too)
-      diag.poll(); const rd0 = performance.now(); diag.gpuBegin(); post.render(F.scene, flightCam, dt); diag.gpuEnd(); fstat.rd = performance.now() - rd0; diag.afterRender();
+      diag.poll(); const rd0 = performance.now(); sub('f.prep', rd0 - tPr); diag.gpuBegin(); post.render(F.scene, flightCam, dt); diag.gpuEnd(); fstat.rd = performance.now() - rd0; diag.afterRender();
       unforce?.();
       if (warm?.n === 1) mark(warm.rec, 'frame');
       if (F.wantShot) { F.wantShot = false; report(grabShot()); } // (🐞: a WebGL canvas can only be read straight after it's drawn)

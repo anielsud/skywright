@@ -587,12 +587,13 @@ export function buildRoadMeshes(w, net) {
     pending = mine;
     if (geos) addGeos(geos);
     else for (const k of ks) { roadMesh(rdOf(k), k); pending = null; yield; pending = mine; }
-    groundMeshes(t, [], of('juncs'), of('plazas'));
-    for (const [material, geos] of pending) {
+    groundMeshes(t, [], of('juncs'), of('plazas')); pending = null; yield; pending = mine;
+    for (const [material, geos] of [...mine]) { // (a material a step, as tileGen: #469 tail)
       if (material === KERB) continue;
-      const kerbs = material === sidewalk ? pending.get(KERB) || [] : [], split = kerbs.length ? geos.reduce((n, g) => n + g.index.count, 0) : 0;
+      const kerbs = material === sidewalk ? mine.get(KERB) || [] : [], split = kerbs.length ? geos.reduce((n, g) => n + g.index.count, 0) : 0;
       const m = new THREE.Mesh(mergeGeometries(kerbs.length ? geos.concat(kerbs) : geos), material); m.receiveShadow = true; group.add(m); t.meshes.push(m);
       if (split) (t.walks ??= []).push({ m, split });
+      pending = null; yield; pending = mine;
     }
     pending = null; w.layout?.touch();
   };

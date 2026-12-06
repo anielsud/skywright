@@ -39,7 +39,7 @@ const HELD = 4; // (a held worker's load, to the layout: its chunks go to the ot
 export const JOBS = {};
 export function jobStat(kind, field, ms) { if (!(ms >= 0)) return; const K = (JOBS[kind] ||= {}), e = (K[field] ||= { n: 0, ms: 0, max: 0 }); e.n++; e.ms += ms; if (ms > e.max) e.max = ms; }
 // the replies handled on the page so far: { n, ms } (diag.js: worker replies between two frames, the main thread's time in them)
-export const REPLIES = { n: 0, ms: 0 };
+export const REPLIES = { n: 0, ms: 0, bigMs: 0, bigK: null }; // (bigMs, bigK: the longest since diag.js last reset it, a frame's)
 // the pool's jobs in flight (sent, not yet answered), all workers: 0 = every worker idle (about: a message the worker
 // answers with nothing counts till the worker's next reply, wn)
 export const poolInflight = () => { if (!P) return null; let n = 0; for (const W of P.ws) n += Math.max(0, W.sent - W.wn); return n; };
@@ -58,7 +58,7 @@ class Pool {
     W.w.onmessage = (e) => {
       const d = e.data, ta = performance.now(); if (d.wb != null) { W.busy = d.wb; W.busyK = d.wbk; W.busyN = d.wbn; } if (d.wn != null) W.wn = d.wn;
       try { if (d.k === 'layout') { this.layDone(W, d); this.layout?.(d, W); } else this.subs.get(d.g)?.(d, W); }
-      finally { const t = performance.now(), ms = t - ta; REPLIES.n++; REPLIES.ms += ms; if (d.tq != null && d.kd) { jobStat(d.kd, 'inbox', d.ts - T0 - d.tq); jobStat(d.kd, 'work', d.te - d.ts); jobStat(d.kd, 'back', ta - (d.te - T0)); jobStat(d.kd, 'hand', ms); } }
+      finally { const t = performance.now(), ms = t - ta; REPLIES.n++; REPLIES.ms += ms; if (ms > REPLIES.bigMs) { REPLIES.bigMs = ms; REPLIES.bigK = d.kd || d.k; } if (d.tq != null && d.kd) { jobStat(d.kd, 'inbox', d.ts - T0 - d.tq); jobStat(d.kd, 'work', d.te - d.ts); jobStat(d.kd, 'back', ta - (d.te - T0)); jobStat(d.kd, 'hand', ms); } }
     };
     // (a throw the handlers didn't catch, or the script not loaded: every client told, each gives up what it had there)
     W.w.onerror = (e) => { e.preventDefault?.(); console.warn('[stream pool] worker ' + i + ':', e.message || e); this.layoutErr?.(W, e); for (const f of [...this.subs.values()]) f({ dead: true, why: String(e.message || e) }, W); };

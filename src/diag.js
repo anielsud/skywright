@@ -19,11 +19,12 @@
 //    'dt/pre/js/rd/tail' ms each, space-separated (js, rd: the frame before the interval's end, whose JS it holds).
 //  - vsync: the display's interval, estimated (vsync_ms: the candidate refresh rate the dts fit best, no faster than the
 //    quickest interval seen this session); vs_1..vs_4, vs_5p: how many intervals took 1, 2, 3, 4, 5+ vsyncs.
-//  - sync: the GPU's backlog, measured: every 32nd frame a 1-pixel readPixels of the canvas (waits till the GPU has done all
-//    it was given; gl.finish() doesn't, Chrome makes it a flush), alternately before the frame's JS (sync_pre: what was
-//    still queued from earlier frames: ~0 = the GPU keeps up) and straight after its drawing (sync_post: the frame's own
-//    GPU work plus that backlog). sync_n_pre / sync_n_post: samples; *_p50, *_max ms. Its cost: that frame's main thread
-//    waits for the GPU instead of overlapping it (1 frame in 32; measured on #469).
+//  - gpu_lat: the GPU's backlog, measured without waiting for it: every 16th frame a fence after its drawing
+//    (gl.fenceSync), looked at as each later frame begins (never waited on): gpu_lat_* ms from the drawing's end to the
+//    first frame start that sees it done (so in steps of a frame), gpu_lat_fr_p50 in frames. ~one frame: the GPU keeps
+//    up; several: frames queue behind it (the main thread then waits on the browser: 'wait' below). It replaced a 1-pixel
+//    readPixels probe (sync_pre / sync_post up to 1.356) that stalled its own frame up to ~150 ms on the tablet: half the
+//    steady window's hitches were the probe's (#469 tail).
 //  - Main-thread work counted as it happens (always on, cheap): texture and buffer uploads (the context's tex*Image* /
 //    buffer*Data calls: their number, ms inside them, bytes as RGBA-equivalent texels or the buffer's length),
 //    shader first-use waits (shaderTiming.js LIVE), worker replies handled (pool.js REPLIES), GCs suspected (a marker
@@ -35,7 +36,7 @@
 //  - hitches: the 8 slowest intervals over 100 ms (hitch_n: how many in all, hitch_200: over 200), each
 //      { t: s into the window, ms, pre, js, rd, tail, idle, fb: the frame budget's streamers 'tag:ms|...' (frameBudget.js;
 //        'later' = a World.later job), up_kb, up_ms, up_n, sh_n, sh_ms (shader first uses), rep_n, rep_ms,
-//        gc (GC markers collected in it), sync (a sync probe in it, ms), lf: the long animation frame over it { d, pre, scr, raf, paint, top } }
+//        gc (GC markers collected in it), lf: the long animation frame over it { d, pre, scr, raf, paint, top } }
 //  - jobs (pool.js JOBS): per job kind { n, q, in, w, bk, hd, ho, ap }: mean ms of queue (asked -> sent, the page's
 //    queue; layout only), inbox (sent -> the worker started it), work, back (worker done -> the page's handler),
 //    hand(ler), hold (reply -> applied; layout only), apply; and *_max of the worst; pool_idle_pct / idle_late_pct
@@ -46,8 +47,12 @@
 // Whole flight (flightBegin when the loading screen lifts / flightTake for flight_end, #469): the flight's 8 slowest
 //    intervals over 100 ms, windows or not (the take-off and the first turn come between flight_perf's two windows):
 //    flight_hitch_n (how many in all), flight_hitches [{ t: s since take-off (negative: before it; null: never left the
-//    ground), ms, js, turn: degrees turned since take-off (+ left), alt (m above the ground), sh (shader first uses in
-//    it) and sh_ms, prog: their families '|'-joined (shaderTiming.js), fb (streamers), up_kb, rep_ms, gc }], by time.
+//    ground), ms, js, turn: degrees turned since take-off (+ left), alt (m above the ground), at [x, z], sh (shader first uses in
+//    it) and sh_ms, prog: their families '|'-joined (shaderTiming.js), fb (streamers), up_kb, rep_ms, gc, cls (longClass below), rd, pre,
+//    sub: the frame's finer stages over 2 ms ('lay.arrive', 'lay.merge', 'f.world', ...: frameBudget.js sub) }], by time. And every interval over LONG
+//    (50 ms: 5+ vsyncs at 90 Hz) classed (longClass): flight_long_n, flight_long 'class:n/ms|...' (by ms, the biggest first),
+//    flight_hitch_cls 'class:n|...' (those over 100 ms), flight_long_gc (how many of the long ones saw GC_MANY GC markers
+//    collected: a big collection's pause in them); a kept hitch's rep_k: the longest worker reply in it 'kind:ms'.
 // Load (loadBegin / loadEnd round a start's load_ms, startStats.js): its requests by group, the main thread's long frames.
 import { poolBusy, poolBusyBy, poolInflight, POOL, JOBS, REPLIES } from './pool.js';
 import { LIVE as SHADERS } from './shaderTiming.js';
@@ -73,7 +78,7 @@ export class Diag {
     // GCs, suspected: each frame a marker object is let go; FinalizationRegistry calls back once a GC has collected it
     // (minor or major: which isn't known, nor how long it took). gcs: callbacks so far
     this.gcs = 0; try { this.reg = new FinalizationRegistry(() => { this.gcs++; }); } catch { this.reg = null; }
-    this.fc = 0; this.prevNow = null; this.prevEnd = null; this.minDt = Infinity; this.last = null; this.finPost = false; this.finMs = 0;
+    this.fc = 0; this.prevNow = null; this.prevEnd = null; this.minDt = Infinity; this.last = null; this.fence = null;
   }
   // a start's load opens (startFlight) / is in (its data loaded): the requests by group and the long frames meanwhile
   loadBegin() { this.ld = { t0: performance.now(), g: {}, busy: 0, block: 0, lf: 0 }; }
@@ -96,49 +101,58 @@ export class Diag {
         if (W.tl.length < 48 && W.dt.length > 60) W.tl.push(`${Math.round(dt)}/${Math.round(pre)}/${Math.round(L.js)}/${Math.round(L.rd)}/${Math.round(tail)}`);
         if (dt > 100) {
           W.hitchN++; if (dt > 200) W.hitch200++;
-          const H = { t: r1((t - W.t0) / 1000), ms: Math.round(dt), pre: Math.round(pre), js: Math.round(L.js), rd: Math.round(L.rd), tail: Math.round(tail), idle: Math.round(idle), fb: L.fb,
-            up_kb: Math.round((up.b - S.ub) / 1024), up_ms: r1(up.ms - S.um), up_n: up.n - S.un, sh_n: sh.n - S.sn, sh_ms: Math.round(sh.ms - S.sm), rep_n: rep.n - S.rn, rep_ms: r1(repMs), gc, sync: L.fin ? r1(L.fin) : undefined, a: this.prevCb, b: t };
+          const H = { t: r1((t - W.t0) / 1000), ms: Math.round(dt), pre: Math.round(pre), js: Math.round(L.js), rd: Math.round(L.rd), tail: Math.round(tail), idle: Math.round(idle), fb: L.fb, sub: L.sub || undefined,
+            up_kb: Math.round((up.b - S.ub) / 1024), up_ms: r1(up.ms - S.um), up_n: up.n - S.un, sh_n: sh.n - S.sn, sh_ms: Math.round(sh.ms - S.sm), rep_n: rep.n - S.rn, rep_ms: r1(repMs), gc, a: this.prevCb, b: t };
           if (W.hitches.length < 8) W.hitches.push(H); else { let m = 0; for (let i = 1; i < 8; i++) if (W.hitches[i].ms < W.hitches[m].ms) m = i; if (W.hitches[m].ms < H.ms) W.hitches[m] = H; }
         }
       }
     }
-    const FL = this.fl; if (FL && this.prevNow != null && this.last) { const dt = now - this.prevNow; if (dt > 100 && dt < 1000) this.flHitch(FL, dt); } if (FL) FL.snap = { sn: SHADERS.n, sm: SHADERS.ms, ub: this.up.b, rep: REPLIES.ms, gc: this.gcs };
+    const FL = this.fl; if (FL && this.prevNow != null && this.last) { const dt = now - this.prevNow; if (dt > LONG && dt < 1000) this.flHitch(FL, dt, Math.max(0, t - now)); } if (FL) FL.snap = { sn: SHADERS.n, sm: SHADERS.ms, ub: this.up.b, rep: REPLIES.ms, gc: this.gcs }; REPLIES.bigMs = 0;
     if (this.reg) this.reg.register({}, 0);
     if (W) { W.snap = { gc: this.gcs, ub: this.up.b, um: this.up.ms, un: this.up.n, sn: SHADERS.n, sm: SHADERS.ms, rn: REPLIES.n, rep: REPLIES.ms };
-      // (the sync probe: every 32nd frame, before the JS and after the drawing in turn)
-      if (this.gl && ++this.fc % 32 === 0) { if ((this.fc >> 5) & 1) this.finPost = true; else { W.finPre.push(this.syncNow()); } }
+      // (the GPU latency probe: a fence put in after the drawing (afterRender), seen done as a later frame begins)
+      const Fc = this.fence; if (Fc && this.gl) { const gl = this.gl; let done = false; try { done = gl.getSyncParameter(Fc.s, gl.SYNC_STATUS) === gl.SIGNALED; } catch { done = true; Fc.bad = true; }
+        if (done || t - Fc.t > 3000) { if (!Fc.bad && done) { W.lat.push(t - Fc.t); W.latFr.push(this.fc - Fc.fc); } try { gl.deleteSync(Fc.s); } catch { /* lost */ } this.fence = null; } }
+      this.fc++;
     }
-    this.prevNow = now; this.prevCb = t; this.finMs = 0;
+    this.prevNow = now; this.prevCb = t;
   }
   // the flight's hitches (see the top): ctx() -> { t: s since take-off or null, turn, alt } where the flight is now
-  flightBegin(ctx) { this.fl = { ctx, n: 0, top: [], snap: null }; }
-  flHitch(FL, dt) {
+  flightBegin(ctx) { this.fl = { ctx, n: 0, top: [], snap: null, long: new Map(), hcls: new Map(), longN: 0, gcN: 0 }; }
+  // an interval over LONG ms in flight: its class counted (all of them, flight_long / flight_hitch_cls), and over 100 ms
+  // among the 8 slowest kept
+  flHitch(FL, dt, pre) {
     try {
-      const c = FL.ctx() || {}; if (c.paused) return; /* (paused: a menu, or Settings > Measure graphics speed rendering its variants between frames, #469: not the flight's) */ FL.n++; const S = FL.snap; if (!S) return; const L = this.last, sn = SHADERS.n - S.sn;
-      const H = { t: c.t == null ? null : r1(c.t), ms: Math.round(dt), js: Math.round(L.js), turn: c.turn == null ? null : Math.round(c.turn), alt: c.alt == null ? null : Math.round(c.alt), sh: sn, sh_ms: Math.round(SHADERS.ms - S.sm),
-        prog: sn ? SHADERS.fam.slice(-Math.min(sn, 3)).join('|') : undefined, fb: L.fb || undefined, up_kb: Math.round((this.up.b - S.ub) / 1024), rep_ms: Math.round(REPLIES.ms - S.rep), gc: this.gcs - S.gc };
+      const c = FL.ctx() || {}; if (c.paused) return; /* (paused: a menu, or Settings > Measure graphics speed rendering its variants between frames, #469: not the flight's) */ const S = FL.snap; if (!S) return; const L = this.last, sn = SHADERS.n - S.sn, shMs = SHADERS.ms - S.sm;
+      const repMs = REPLIES.ms - S.rep, gcN = this.gcs - S.gc, k = longClass(dt, pre, L, shMs, repMs), e = FL.long.get(k) || [0, 0]; e[0]++; e[1] += dt; FL.long.set(k, e); FL.longN++; if (gcN >= GC_MANY) FL.gcN++;
+      if (dt <= 100) return;
+      FL.n++; FL.hcls.set(k, (FL.hcls.get(k) || 0) + 1);
+      const H = { t: c.t == null ? null : r1(c.t), ms: Math.round(dt), js: Math.round(L.js), rd: Math.round(L.rd), pre: Math.round(pre), cls: k, turn: c.turn == null ? null : Math.round(c.turn), alt: c.alt == null ? null : Math.round(c.alt), at: c.x == null ? undefined : [Math.round(c.x), Math.round(c.z)], sh: sn, sh_ms: Math.round(shMs),
+        prog: sn ? SHADERS.fam.slice(-Math.min(sn, 3)).join('|') : undefined, fb: L.fb || undefined, sub: L.sub || undefined, up_kb: Math.round((this.up.b - S.ub) / 1024), rep_ms: Math.round(repMs), rep_k: REPLIES.bigMs > 5 ? REPLIES.bigK + ':' + Math.round(REPLIES.bigMs) : undefined, gc: gcN };
       const T = FL.top; if (T.length < 8) T.push(H); else { let m = 0; for (let i = 1; i < 8; i++) if (T[i].ms < T[m].ms) m = i; if (T[m].ms < H.ms) T[m] = H; }
     } catch (e) { this.err ??= String(e?.message || e).slice(0, 120); }
   }
-  flightTake() { const FL = this.fl; this.fl = null; if (!FL) return {}; return { flight_hitch_n: FL.n, flight_hitches: FL.top.length ? FL.top.sort((a, b) => (a.t ?? -1e9) - (b.t ?? -1e9)) : null }; }
+  flightTake() {
+    const FL = this.fl; this.fl = null; if (!FL) return {};
+    const long = [...FL.long].sort((a, b) => b[1][1] - a[1][1]).map(([k, [n, ms]]) => `${k}:${n}/${Math.round(ms)}`).join('|') || null, hcls = [...FL.hcls].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k}:${n}`).join('|') || null;
+    return { flight_hitch_n: FL.n, flight_hitches: FL.top.length ? FL.top.sort((a, b) => (a.t ?? -1e9) - (b.t ?? -1e9)) : null, flight_long_n: FL.longN, flight_long: long, flight_hitch_cls: hcls, flight_long_gc: FL.gcN };
+  }
   // straight after the frame's drawing (main.js: after post.render)
-  afterRender() { if (!this.finPost || !this.gl) return; this.finPost = false; if (!this.win) return; this.finMs = this.syncNow(); this.win.finPost.push(this.finMs); }
-  // the GPU's backlog: a 1-pixel read of the canvas waits for every command given so far to be done (gl.finish() doesn't:
-  // Chrome makes it a flush). The read framebuffer put back as three left it (its state cache)
-  syncNow() { const gl = this.gl, t0 = performance.now(); if (!gl.READ_FRAMEBUFFER) return 0; const rb = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.px); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, rb); return performance.now() - t0; }
+  afterRender() { const gl = this.gl; if (!this.win || this.fence || !gl?.fenceSync || this.fc % 16) return; try { const f = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); if (f) this.fence = { s: f, t: performance.now(), fc: this.fc }; } catch { /* none */ } }
   // our frame's JS done (fs: main.js fstat: js, rd)
   frameDone(fs) {
     this.prevEnd = performance.now(); if (!this.win && !this.fl) { this.last = null; return; }
     try { this.done(fs); } catch (e) { this.err ??= String(e?.message || e).slice(0, 120); }
   }
   done(fs) {
-    const by = FB.frame?.by; let fb = null; if (by) { const a = Object.entries(by).filter((e) => e[1] >= 1).sort((x, y) => y[1] - x[1]).slice(0, 4); if (a.length) fb = a.map(([k, v]) => k + ':' + Math.round(v)).join('|'); }
-    this.last = { js: fs.js, rd: fs.rd, fb, fin: this.finMs };
+    const by = FB.frame?.by, sb = FB.frame?.sub; let fb = null, top = null, sub = null; if (by) { const a = Object.entries(by).filter((e) => e[1] >= 1).sort((x, y) => y[1] - x[1]).slice(0, 4); if (a.length) { fb = a.map(([k, v]) => k + ':' + Math.round(v)).join('|'); top = a[0]; } }
+    if (sb && fs.js > LONG / 2) { const a = Object.entries(sb).filter((e) => e[1] >= 2).sort((x, y) => y[1] - x[1]).slice(0, 5); if (a.length) sub = a.map(([k, v]) => k + ':' + Math.round(v)).join('|'); } // (only a slow frame's: the string's not made every frame)
+    this.last = { js: fs.js, rd: fs.rd, fb, top, sub, sb };
   }
   // a flight_perf window opens / closes (finish: its numbers)
   start() {
     this.win = { t0: performance.now(), gpu: [], disjoint: 0, lost: 0, loaf: [], pre: 0, preScr: 0, raf: 0, paint: 0, block: 0, forced: 0, types: new Map(), inv: new Map(), probe: [], wb0: poolBusy(), wbk0: poolBusyBy(),
-      dt: [], fpre: [], tail: [], idle: [], tl: [], hitches: [], hitchN: 0, hitch200: 0, lfBig: [], finPre: [], finPost: [], gcN: 0, snap: null,
+      dt: [], fpre: [], tail: [], idle: [], tl: [], hitches: [], hitchN: 0, hitch200: 0, lfBig: [], lat: [], latFr: [], gcN: 0, snap: null,
       up0: { ...this.up }, rep0: { ...REPLIES }, jobs0: snapJobs(), idleS: 0, idleLate: 0, samples: 0, gc0: this.gcs };
     this.last = null;
   }
@@ -182,7 +196,7 @@ export class Diag {
     Object.assign(out, { pre_p50: p(W.fpre, 0.5), pre_p90: p(W.fpre, 0.9), tail_p50: p(W.tail, 0.5), tail_p90: p(W.tail, 0.9), idle_p50: p(W.idle, 0.5), idle_p90: p(W.idle, 0.9), tl: W.tl.join(' ') || null });
     const T = vsyncOf(W.dt, this.minDt); out.vsync_ms = T ? r1(T) : null;
     if (T) { const h = [0, 0, 0, 0, 0]; for (const d of W.dt) h[Math.min(4, Math.max(1, Math.round(d / T)) - 1)]++; [out.vs_1, out.vs_2, out.vs_3, out.vs_4, out.vs_5p] = h; }
-    Object.assign(out, { sync_pre_p50: p(W.finPre, 0.5), sync_pre_max: W.finPre.length ? r1(Math.max(...W.finPre)) : null, sync_post_p50: p(W.finPost, 0.5), sync_post_max: W.finPost.length ? r1(Math.max(...W.finPost)) : null, sync_n_pre: W.finPre.length, sync_n_post: W.finPost.length });
+    Object.assign(out, { gpu_lat_p50: p(W.lat, 0.5), gpu_lat_max: W.lat.length ? r1(Math.max(...W.lat)) : null, gpu_lat_n: W.lat.length, gpu_lat_fr_p50: pct(W.latFr, 0.5) });
     const up = this.up; Object.assign(out, { up_n: up.n - W.up0.n, up_mb: r1((up.b - W.up0.b) / 1048576), up_ms: Math.round(up.ms - W.up0.ms), rep_n: REPLIES.n - W.rep0.n, rep_ms: Math.round(REPLIES.ms - W.rep0.ms),
       gc_n: this.reg ? W.gcN : null, gc_marks: this.reg ? this.gcs - W.gc0 : null });
     // (each hitch's long animation frame: the one overlapping its interval most)
@@ -209,6 +223,26 @@ export class Diag {
   }
 }
 
+// A long interval's class (flight_long, flight_hitch_cls, a hitch's cls; #469 tail): what held the frame, the biggest of
+// these if it took 30% of it: 'shader' (first uses compiling, inside the drawing), a streamer's tag (frameBudget.js:
+// 'layout', 'city', 'roads', 'flora', 'tiles', 'later', 'far'), 'render' (the rest of the drawing: three's submission,
+// uploads, a GL call waiting), 'js.<phase>' (our frame's other JavaScript by phase, main.js sub, each less the streamers
+// in it: 'js.world' World.update, 'js.traffic' traffic.update, 'js.step' the rest of the flight's step, 'js.prep' between
+// the step and the drawing), 'rep' (worker replies handled between frames: pool.js; rep_k names the longest's job kind).
+// None that big: 'js' (our frame's JavaScript, none of it standing out), 'pre' (the main thread busy before our frame
+// began: timers, promises), else 'wait' (the main thread idle: the browser not starting the frame, the compositor or the
+// GPU behind). A GC's pause lands in whichever was running: flight_long_gc counts the long frames with many GC markers.
+export const LONG = 50, GC_MANY = 8; // (GC markers collected in one interval: a big collection, not a young one)
+export function longClass(dt, pre, L, shMs, repMs = 0) {
+  const q = dt * 0.3, s = L.sb || {}, rd = L.rd || 0;
+  const c = [['shader', shMs], ['render', rd - Math.min(rd, shMs)], ['rep', repMs], ['js.world', s['f.world'] || 0], ['js.step', s['f.step'] || 0], ['js.traffic', s['f.traffic'] || 0], ['js.prep', s['f.prep'] || 0]];
+  if (L.top) c.push(L.top);
+  let k = null, m = q; for (const [n, v] of c) if (v >= m) { m = v; k = n; }
+  if (k) return k;
+  if (L.js >= q) return 'js';
+  if (pre >= q) return 'pre';
+  return 'wait';
+}
 // The display's interval: the refresh rate whose multiples the intervals fit best (mean distance from a whole number of
 // vsyncs), of those no faster than the quickest interval seen this session (a device that never drew faster than 22 ms
 // can't tell 180 Hz from 90)
