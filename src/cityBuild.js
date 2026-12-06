@@ -21,7 +21,7 @@ export const REACH = 24, FRONT = 40, CONE = 0; // (m) a wall facing a street wit
 export const OCC = { on: true, h: 150, r: 1000, max: 64, corners: 40000, lowA: 300 };
 export const LEVELS = [150, 70, 35, 0]; // tall meshes, sorted by height: a far mesh draws only buildings >= LEVELS[k] m (realCity.js)
 export const FAR_TOL = 1.2, FAR_TOL_G = 2.4, SECT = 16;
-export const TALL_CELL = 500, FURN_CELL = 1000; // (m) a tall group's meshes, one per cell, and its roof furniture's, one per kind per cell (realCity.js) // (the far copies' footprints simplified to FAR_TOL m, a group mesh's to FAR_TOL_G; SECT compass sectors: realCity.js FAR)
+export const TALL_CELL = 500; // (m) a tall group's meshes, one per cell (realCity.js); its roof furniture one InstancedMesh per kind for the whole group (#474) // (the far copies' footprints simplified to FAR_TOL m, a group mesh's to FAR_TOL_G; SECT compass sectors: realCity.js FAR)
 export const FAR_NP = 24; // (farRec: numbers kept per building)
 // roof furniture per tier: tank sides, rooftop units, hatches; both faces of a tank's stand (seen through it)
 // (Low: no platform beams under a tank, no stair bulkheads on the walk-ups, which have no elevator)
@@ -185,10 +185,10 @@ export class MeshW {
 // The roof furniture (CityScenery.roofTop, crown) is instances of a unit shape per kind, not vertices in the merged
 // meshes: 'box' (bulkheads, plant rooms, rooftop units, hatches: four walls and a top, buildings.js furnMaterial uv
 // modes 1-3) and 'tank' (a water tank on its stand: the stand's sides, the platform's beams, the staves and the conical
-// roof, its heights a + b * legs + c * diameter). One InstancedMesh per kind per 500 m cell, a child of the cell's
-// mesh (hidden with it; its own frustum and occlusion tests, its own distance: CityScenery.update); a building's
+// roof, its heights a + b * legs + c * diameter). One InstancedMesh per kind per tall group (#474) or low tile
+// (its own frustum and occlusion tests, its own distance: CityScenery.update); a building's
 // instances are a run in each (destruction.js: their dmg flags, like its vertices').
-// One kind's instances in one cell, as they're written (positions in metres from the writer's centre), then its mesh
+// One kind's instances in one group or tile, as they're written (positions in metres from the writer's centre), then its mesh
 export class FurnK {
   constructor(kind) { this.kind = kind; this.n = 0; this.cap = 0; this.geo = null; this.grow(8); }
   grow(need) {
@@ -210,7 +210,7 @@ export class FurnK {
     const X = this.ex; X[e] = x - r; X[e + 1] = y; X[e + 2] = z - r; X[e + 3] = x + r; X[e + 4] = y + h; X[e + 5] = z + r;
   }
 }
-// a cell's writers, one per kind, positions from (cx, cz)
+// a group's or tile's writers, one per kind, positions from (cx, cz)
 export const furnW = (cx, cz) => ({ cx, cz, box: new FurnK('box'), tank: new FurnK('tank') });
 export const lyOf = (M, y) => Math.max(0, Math.min(255, (y - M.yg + LY0) * LYS)); // (MeshW.v's atl.z)
 
@@ -520,8 +520,8 @@ export class CityBuilder {
   }
   // A tall group's buildings (recs: its records, tallest first: realCity.js tallGroup, or the city worker's 'tall'), written
   // into its writer M, with their far packs (farRec): the index counts where each LEVELS height starts (lv), each TALL_CELL
-  // cell's index runs (cells: ck -> start, end, late start, late end, top, a building each), each FURN_CELL cell's roof
-  // furniture writer (fws), the cells numbered (ckOf), the occluders (each with its cell, ck, and its record's tile, t),
+  // cell's index runs (cells: ck -> start, end, late start, late end, top, a building each), its roof furniture's
+  // writer (fws: one, the whole group's, #474), the cells numbered (ckOf), the occluders (each with its cell, ck, and its record's tile, t),
   // how many were built (n)
   tallRecords(M, recs) {
     const U = this.city.U, S = this.city.S, R = {}, lv = [], cells = new Map(), occ = [], fws = new Map(), pk = (M.far = farPack()), ckOf = new Map();
@@ -532,7 +532,7 @@ export class CityBuilder {
       if (this.skipped(R)) continue;
       const ck = this.cellKey(R.P, TALL_CELL), a = M.ni, la = M.lni, v0 = M.n;
       pk.cell = ckOf.get(ck) ?? ckOf.set(ck, ckOf.size).get(ck); pk.top = rc.top;
-      const fk = this.cellKey(R.P, FURN_CELL); M.fw = fws.get(fk); if (!M.fw) fws.set(fk, (M.fw = this.furnWriter(...this.cellCentre(fk, FURN_CELL))));
+      const fk = 0; M.fw = fws.get(fk); if (!M.fw) fws.set(fk, (M.fw = this.furnWriter(M.cx, M.cz))); /* (the whole group's roof furniture one writer at its centre: an InstancedMesh per kind per group, not per 1 km cell, #474) */
       this.lastFoot = this.lastBase = null; this.curOrd = rc.ord; this.bt = rc.t; this.building(M, R, true); this.tapeLeft(); this.curOrd = null; this.tp = null; this.bt = null;
       const ob = M.n > v0 && this.occluder(R, true); if (ob) { ob.ck = ck; ob.t = rc.t; occ.push(ob); }
       let c = cells.get(ck); if (!c) cells.set(ck, (c = []));

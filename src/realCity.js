@@ -18,7 +18,7 @@ import { isShared } from './ground.js';
 import { grant, spent } from './frameBudget.js';
 import { cityWorker } from './cityWork.js';
 import { unpackWriter, unpackFurn } from './cityMsg.js';
-import { CityBuilder, MeshW as MeshWriter, FurnK as FurnWriter, readRec, cityParts, OCC, PQ, FAR_NP, TANK, farDone, farBytes, farPut, farRun, farOut, LEVELS, SECT, TALL_CELL, FURN_CELL, hash } from './cityBuild.js';
+import { CityBuilder, MeshW as MeshWriter, FurnK as FurnWriter, readRec, cityParts, OCC, PQ, FAR_NP, TANK, farDone, farBytes, farPut, farRun, farOut, LEVELS, SECT, TALL_CELL, hash } from './cityBuild.js';
 import { marinaPatch } from './waterSites.js';
 import { FarCity, loadFarCity } from './farCity.js';
 import { toLocal } from './realworld.js';
@@ -30,8 +30,8 @@ import { roadIndex, LATER, fitBox, footBoxes, inParts, lazyParts, packRing, unpa
 const GROUP = 2, TALL_NOW = 2000, TALL_SITE = 300; // (TALL_NOW: m from the start, the tall buildings built at load: buildTall) tall buildings: the far ones drawn by height, by their distance to these GROUP x GROUP data tiles
 // low tiles built in the city worker (cityWorker.js); ?cityworker=0: on the page (under the test stepper and in Node: its code in place, InlineWorker)
 const CW_ON = !(typeof location !== 'undefined' && /[?&]cityworker=0\b/.test(location.search || ''));
-// (TALL_CELL, FURN_CELL: cityBuild.js) (m) one mesh per cell (by a footprint's middle): culled each on its own (a low tile's: cityBuild.js LOW_CELL)
-// (m) roof furniture: an InstancedMesh per kind per FURN_CELL cell of a tall group (a low tile's: per tile), culled each on its own (FurnK)
+// (TALL_CELL: cityBuild.js) (m) one mesh per cell (by a footprint's middle): culled each on its own (a low tile's: cityBuild.js LOW_CELL)
+// roof furniture: an InstancedMesh per kind per tall group (#474; a low tile's: per tile), culled each on its own (FurnK)
 const LOW_R = { low: 900, medium: 1600, high: 2400, ultra: 2600 }; // low buildings within this distance of the camera
 const LEVEL_D = { low: [5000, 3000, 1800], medium: [8000, 5000, 3000], high: [14000, 8000, 5000], ultra: [15000, 9000, 5500] };
 // far meshes (cityBuild.js farBuilding, made after load: farStep): a 500 m cell of tall buildings whose box is more than FAR.d m from the camera
@@ -355,7 +355,7 @@ export class CityScenery extends CityBuilder {
       // through it), with their far copies (made after load: farStep; mostly the same triangles, a few vertices of their
       // own in the room after the buildings'), are drawn three ways, each through an index buffer of its own over them:
       //  - near (all heights drawn): one mesh per TALL_CELL cell, each culled on its own by three's frustum test (in
-      //    every pass: the shadow map's too), its buildings tallest first (any late indices last; the roof furniture is instances: FurnK, one InstancedMesh per kind per FURN_CELL);
+      //    every pass: the shadow map's too), its buildings tallest first (any late indices last; the roof furniture is instances: FurnK, one InstancedMesh per kind per group);
       //  - a cell past FAR.d: its far copies, one mesh per cell (farCell), its back-facing sectors left out;
       //  - far (only the tall ones): the whole group, tallest first, so a draw range by height level is one draw call (its
       //    near buildings till their coarser far copies are written over its index).

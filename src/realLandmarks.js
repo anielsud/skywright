@@ -34,12 +34,17 @@ export class Landmarks {
     const bridges = D.osm.bridges || [];
     const city = world.loc.city;
     if (bridges.length || city?.statue) {
-      this.mat = buildingMaterial({ cellPx: 128, interiors: false, lean: world.qName === 'low' });
+      this.mat = buildingMaterial({ cellPx: 128, interiors: false, lean: world.qName === 'low' }); this.hangers = [];
       for (const b of bridges) { // (one mesh each: positions are int16 around the mesh's centre)
         const M = new MeshW((b.a[0] + b.b[0]) / 2, (b.a[1] + b.b[1]) / 2, 8192);
         this.bridge(M, b);
         if (M.n) { const m = M.mesh(this.mat); m.castShadow = world.qBase === 'high'; m.receiveShadow = true; group.add(m); }
       }
+      if (this.hangers.length) { // (every bridge's suspenders, one draw: a bridge's own was a draw and a material each, #474)
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.hangers, 3));
+        group.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x3a3c40, transparent: true, opacity: 0.7 })));
+      }
+      this.hangers = null;
       if (city?.statue) this.statue(city.statue);
     }
   }
@@ -130,10 +135,7 @@ export class Landmarks {
       if (!c.main) continue;
       for (let k = 1; k < c.pts.length - 1; k++) { const p = c.pts[k], t = k / (c.pts.length - 1); lp.push(p[0], p[1], p[2], p[0], b.ya + (b.yb - b.ya) * t + 0.5, p[2]); }
     }
-    if (lp.length) {
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3));
-      this.group.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x3a3c40, transparent: true, opacity: 0.7 })));
-    }
+    for (const v of lp) this.hangers.push(v); // (all the bridges' in one LineSegments: the constructor, #474)
     if (!masonry) {
       M.color(col);
       for (const s of [-1, 1]) {
