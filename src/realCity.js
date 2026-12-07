@@ -41,6 +41,9 @@ const LEVEL_D = { low: [5000, 3000, 1800], medium: [8000, 5000, 3000], high: [14
 // the sectors facing wholly away from the camera are left out of the draw range (back faces: never drawn anyway)
 const SKY_MS = 2; // (ms a frame making the far groups' copies: skyStep)
 const SKY_SLICE = 1 << 20; // (bytes of the far skyline's blocks uploaded a frame: skyUpload)
+// (a block made again with the groups ready since, at most once every SKY_RE ms while more of its groups are still to
+// come (each time its whole buffer is merged and uploaded again, ~10 MB over Midtown); SKY_CHECK: ms between the checks)
+const SKY_RE = 15000, SKY_CHECK = 500;
 const VIS_MOVE = 20; // (m the camera moves before the tall groups' detail is worked out again: CityScenery.update)
 export const FAR = { d: 1000, set: true }; // (FAR_TOL, SECT: cityBuild.js) (FAR.d: tools/test/jobs/bldfar.js draws the cells near, Infinity, to compare; FAR.set false: a group's far cells drawn each on its own, not in one, farSet)
 // the 2 km group meshes (drawn past the cells' range, 3.2 km and more at Low) from copies simplified to FAR_TOL_G (half
@@ -58,7 +61,7 @@ export function farSlots(gf, js) {
   const W = wt.reduce((a, b) => a + b, 0); let off = 0;
   js.forEach((j, i) => { j.off = off; j.size = i === js.length - 1 ? gf.room - off : Math.floor(gf.room * wt[i] / W); off += j.size; });
 }
-const FAR_BATCH = 2000, FAR_SEND = 4e6; // (the city worker's far jobs: buildings a batch; bytes of groups' packs sent with one: farSend)
+const FAR_BATCH = 2000, FAR_NOW = 400, FAR_SEND = 4e6; // (the city worker's far jobs: buildings a batch; bytes of groups' packs sent with one: farSend)
 const FURN_D = { low: 1300, medium: 2400, high: 4000, ultra: 4500 }; // roof furniture (its instances, FurnK) drawn within this of a tall group
 // ---------------- the writers, drawn (cityBuild.js writes the arrays) ----------------
 export { readRec, OCC };
@@ -532,10 +535,13 @@ export class CityScenery extends CityBuilder {
     }
     if (!cam) return;
     const T = this.city.hdr.tile, nl = this.levelD.length;
+    // (the jobs whose copies would be drawn now first, nearest first: a far group's own (its skyline block waits for it),
+    // a near group's cells past FAR.d; then the rest, those nearest the distance they'd switch at first)
     for (const j of this.farQ) {
-      if (j.ci < 0) { const d = Math.hypot(j.g.x - cam.x, j.g.z - cam.z) - T * GROUP * 0.7; j.key = Math.abs(d - this.levelD[nl - 1]); continue; }
-      const B = j.g.far.cells[j.ci].box, bx = Math.max(B[0] - cam.x, 0, cam.x - B[3]), by = Math.max(B[1] - cam.y, 0, cam.y - B[4]), bz = Math.max(B[2] - cam.z, 0, cam.z - B[5]);
-      j.key = Math.abs(Math.hypot(bx, by, bz) - FAR.d);
+      const gd = Math.hypot(j.g.x - cam.x, j.g.z - cam.z) - T * GROUP * 0.7, gnear = gd <= this.levelD[nl - 1];
+      if (j.ci < 0) { j.key = gnear ? 1e6 + this.levelD[nl - 1] - gd : gd; continue; }
+      const B = j.g.far.cells[j.ci].box, bx = Math.max(B[0] - cam.x, 0, cam.x - B[3]), by = Math.max(B[1] - cam.y, 0, cam.y - B[4]), bz = Math.max(B[2] - cam.z, 0, cam.z - B[5]), d = Math.hypot(bx, by, bz);
+      j.key = gnear && d > FAR.d ? d : 1e6 + Math.abs(d - FAR.d);
     }
     const cur = this.farQ[0]?.F ? this.farQ.shift() : null; // (one under way stays first)
     this.farQ.sort((a, b) => a.key - b.key); if (cur) this.farQ.unshift(cur);
@@ -543,7 +549,9 @@ export class CityScenery extends CityBuilder {
   // (in the city worker, a batch at a time, while it has no low tile: farSend; page: on the page)
   farStep(budget, page = false) {
     const Q = this.farQ; if (!Q?.length) return;
-    if (!page && this.cw()) { if (!this.farBusy && !this.tallJob && !this.tallQ?.length) this.farSend(); return; } // (the tall groups waiting first: far copies are made from them)
+    if (!page && this.cw()) {
+      const busy = !!(this.tallJob || this.tallQ?.length || this.queue.length); // (tall groups or low tiles waiting)
+      if (!this.farBusy && (this.cwL.inline ? !this.tallJob && !this.tallQ?.length : !this.skyWant && (!busy || Q[0].key < 1e6))) this.farSend(busy && !this.cwL.inline); return; } // (in play between the tall groups and low tiles (cwYield); in place (the test stepper) once the tall groups waiting are built, as before)
     this.farCancel(); this.farDrain(Infinity);
     const t0 = performance.now(), more = slice(budget, Math.ceil(budget * 16)), FS = this.farStats; let n = 0;
     while (Q.length) {
@@ -560,11 +568,12 @@ export class CityScenery extends CityBuilder {
   // dropped there with its last job); their copies back, finished here a few a frame (farDrain). A group's room: as
   // it will be once the jobs back but not finished yet are (pend), so the next batch goes while they're finished.
   // (in the lane its groups' packs went to before: farL; another only once that one's gone, its packs sent again)
-  farSend() {
-    const L = this.farL ? this.cwL.claimOn(this.farL, 'far') : this.cwL.claim('far', 1); if (!L) return; this.farL = L; this.cwPrep(L);
+  // (now: only the jobs drawn now (farPlan's key), FAR_NOW buildings at most, between the tall groups and low tiles waiting)
+  farSend(now = false) {
+    const L = this.farL ? this.cwL.claimOn(this.farL, 'far') : this.cwL.claim('far', 1); if (!L) return; this.farL = L; this.cwPrep(L); this.farTurn = false;
     const t0 = performance.now(), Q = this.farQ, jobs = [], groups = new Map(); let nb = 0, bytes = 0;
-    while (Q.length && nb < FAR_BATCH) {
-      const j = Q[0], g = j.g, gf = g.far;
+    while (Q.length && nb < (now ? FAR_NOW : FAR_BATCH)) {
+      const j = Q[0], g = j.g, gf = g.far; if (now && !(j.key < 1e6)) break;
       let e = groups.get(g);
       if (!e) {
         const sent = gf.inW === L, b = sent ? 0 : farBytes(gf.pk) + gf.I.byteLength;
@@ -647,9 +656,8 @@ export class CityScenery extends CityBuilder {
       B.gs.push(g); this.skyOf.set(g, B);
     }
     const ds = this.w.destruct?.states?.size ?? 0, dmgNew = ds !== this.skyDmg; this.skyDmg = ds;
+    this.skySchedule(performance.now());
     for (const B of this.sky.values()) {
-      const parts = B.gs.filter((g) => g.sky), key = parts.map((g) => g.k).join(';');
-      if (!B.job && key && key !== B.built && B.gs.every((g) => g.sky !== undefined)) this.skySend(B, parts, key);
       if (!B.mesh) continue;
       if (dmgNew) this.skyDmgSync(B);
       let sig = '', tot = 0; for (let i = 0; i < B.has.length; i++) { const n = B.has[i].skyN | 0; if (n > 0) { sig += i + ':' + n + ';'; tot += n; } }
@@ -666,9 +674,53 @@ export class CityScenery extends CityBuilder {
       for (const [g, n] of B.drawn) if (g.skyN === n) g.m.visible = false;
     }
   }
+  // which block is made (again) next, if any, every SKY_CHECK ms and when the groups' levels are worked out (update): a
+  // block once two or more of its groups have their copies (or all it has: every group's copy made, or none drawn far),
+  // again with the ones ready since at most once every SKY_RE ms while some of its groups or tall groups still to be built
+  // aren't in (the groups not in it yet
+  // draw their own meshes meanwhile); one block at a time in the worker or uploading, the one with most groups new first.
+  // In place (the test stepper) only once every group of a block has its copy, as before (no clock there).
+  // (skyWant: the worker's lane wanted for it: the far copies, tall groups and low tiles hold off, cwYield)
+  skySchedule(now) {
+    this.skyAt = now + SKY_CHECK;
+    let best = null, bestN = 0, busy = false, pend = 0, formed = 0; const more = !!(this.tallQ?.length || this.tallJob); // (more: tall groups still to be built, any block's)
+    for (const B of this.sky.values()) {
+      if (B.job || B.up) busy = true;
+      if (B.mesh) formed++;
+      let n = 0, wait = false, key = ''; for (const g of B.gs) { if (g.sky === undefined) wait = true; else if (g.sky) { n++; key += g.k + ';'; } }
+      if (wait || (key && key !== B.built) || B.job || B.up) pend++;
+      if (B.job || !key || key === B.built) continue;
+      const nNew = n - B.has.length, inline = this.cwL?.inline;
+      if ((wait || more) && (inline ? wait : n < 2 || (B.sent && now - B.sent < SKY_RE))) continue;
+      if (nNew > bestN || !best) { best = B; bestN = nNew; best.key2 = key; }
+    }
+    if (formed && !this.skyFirstT) this.skyFirstT = now; // (skyInfo: flight_perf / flight_end)
+    if (formed && !pend && this.skyPend !== 0) this.skyAllT = now; // (the latest time every block was made with all its groups)
+    this.skyPend = pend; this.skyWant = false;
+    if (!best || (busy && !this.cwL?.inline)) return;
+    this.skySend(best, best.gs.filter((g) => g.sky), best.key2);
+  }
+  // the skyline now, for flight_perf / flight_end (main.js, times ms of performance.now): its blocks with a mesh, those
+  // with groups still to come in or to be merged (pend), the far groups drawn on their own (alone: not in a block's mesh
+  // yet), the groups whose far copy isn't made yet (nocopy), the far copies' jobs queued, the blocks made so far (jobs,
+  // more than one each when made again), when the first block was made (firstT), the last one (lastT) and the latest time
+  // none was left pending (allT)
+  skyInfo() {
+    if (!this.skyOn) return null;
+    let formed = 0, alone = 0, nocopy = 0; for (const B of this.sky.values()) if (B.mesh) formed++;
+    for (const g of this.tallGroups) { if (g.m.visible && g.skyN > 0) alone++; if (g.sky === undefined) nocopy++; }
+    return { formed, pend: this.skyPend ?? null, blocks: this.sky.size, alone, nocopy, farQ: this.farQ?.length ?? null, tallQ: this.tallQ?.length || 0, jobs: this.skyStats.jobs, firstT: this.skyFirstT || null, lastT: this.skyLastT || null, allT: this.skyAllT ?? null, max: this.skyStats.max, farMax: this.farStats.maxMs };
+  }
+  // (one lane (pool.js: Background threads 1) shared by kinds of jobs, in play: whether kind should leave it free now for
+  // a skyline block wanted (skyWant) or the far copies' turn (farTurn: after each tall group and low tile back))
+  cwYield(kind) {
+    const L = this.cwL; if (!L || L.inline) return false;
+    if (this.skyWant) return true;
+    return L.lanes.length === 1 && kind !== 'far' && this.farTurn && !this.farBusy && this.farQ?.[0]?.key < 1e6; // (only far jobs drawn now go between: farStep)
+  }
   skySend(B, parts, key) {
-    const L = this.cw()?.claim('sky', 1); if (!L) return;
-    const id = ++this.cwId; B.job = { id, L, key, parts }; this.skyStats.jobs++;
+    const L = this.cw()?.claim('sky', 1); if (!L) { this.skyWant = true; return; }
+    const id = ++this.cwId; B.job = { id, L, key, parts }; B.sent = performance.now(); this.skyStats.jobs++;
     L.postMessage({ type: 'sky', id, pq: PQ, parts: parts.map((g) => { const c = g.sky; return { pos: c.pos, nor: c.nor, uv: c.uv, col: c.col, atl: c.atl, dmg: this.skyDmgOf(g), idx: c.idx, ox: g.x - B.x, oz: g.z - B.z }; }) });
   }
   // a block's buffers back from the worker: uploaded a slice a frame (skyUpload: GL buffers of our own, three's
@@ -704,7 +756,7 @@ export class CityScenery extends CityBuilder {
     g.attributes.dmg.cut = J.parts.some((p) => p.m.geometry.attributes.dmg.cut); // (buildings.js useSolid)
     g.setIndex(new THREE.BufferAttribute(new Uint32Array(0), 1));
     const b = d.box; g.boundingBox = new THREE.Box3(new THREE.Vector3(b[0], b[1], b[2]), new THREE.Vector3(b[3], b[4], b[5])); g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere());
-    if (B.mesh) this.skyDrop(B); else this.skyStats.blocks++;
+    if (B.mesh) this.skyDrop(B); else this.skyStats.blocks++; this.skyLastT = performance.now(); // (skyInfo)
     const m = (B.mesh = new THREE.Mesh(g, this.mat)); m.customDepthMaterial = buildingDepthMaterial(); m.castShadow = false; m.receiveShadow = true; m.visible = false;
     m.position.set(B.x, 0, B.z); m.matrixAutoUpdate = false; m.updateMatrix(); this.group.add(m);
     B.has = J.parts; B.at = d.at; B.idx = d.idx; B.sig = ''; B.drawn = new Map();
@@ -862,7 +914,7 @@ export class CityScenery extends CityBuilder {
   // (the next job sent carries the ones made since); its collision boxes a few hundred at a time; its meshes last.
   // t.arr meanwhile: not built yet (t.low), not to be sent again (lowFill, the queue), dropped with the tile (dropLow))
   *lowArriveGen(t, r) {
-    this.tallTurn = true; // (a tall group's turn next, if one waits: tallStep)
+    this.tallTurn = true; this.farTurn = true; // (a tall group's turn next, if one waits: tallStep; the far copies' before either, cwYield)
     const remap = this.facadesIn(r), fw = r.fw && this.furnIn(r.fw, remap), cells = new Map();
     let tq = performance.now(); const pause = () => STEP.on || performance.now() - tq > 3;
     for (const c of r.cells) { cells.set(c.ck, this.writerIn(c, fw, remap)); if (pause()) { yield; tq = performance.now(); } }
@@ -935,7 +987,7 @@ export class CityScenery extends CityBuilder {
     if (!J) {
       if (!this.tallQ?.length) return;
       if (!this.cw()) { this.tallBuilt(this.tallQ.shift()); return; } // (a group a frame, as World.later did)
-      if (this.tallTurn || !this.queue.length || this.cwL.lanes.length > 1) this.tallNext(); // (a lane of its own (pool.js); with one lane (in place) a tall group and a low tile in turn while both wait)
+      if ((this.tallTurn || !this.queue.length || this.cwL.lanes.length > 1) && !this.cwYield('tall')) this.tallNext(); // (a lane of its own (pool.js); with one lane (in place) a tall group and a low tile in turn while both wait)
       return;
     }
     const r = J.reply; if (!r) return;
@@ -946,7 +998,7 @@ export class CityScenery extends CityBuilder {
     // (its facade programs now, before the next group is sent with the ones made since: facadesIn; the rest a few ms a frame, tallArrived)
     const remap = this.facadesIn(r), fws = new Map(r.fws.map(([fk, f]) => [fk, this.furnIn(f, remap)])), M = this.writerIn(r.M, null, remap);
     this.tallJob = null; (this.tallArr ??= []).push(this.tallArriveGen(J.j, r, remap, fws, M));
-    this.tallTurn = false; if (this.tallQ.length && (!this.queue.length || this.cwL.lanes.length > 1)) this.tallNext(); // (the next one now, unless a low tile's turn (one lane): the worker builds it while this frame goes on)
+    this.tallTurn = false; this.farTurn = true; if (this.tallQ.length && (!this.queue.length || this.cwL.lanes.length > 1) && !this.cwYield('tall')) this.tallNext(); // (the next one now, unless a low tile's turn (one lane): the worker builds it while this frame goes on)
   }
   // the nearest queued group whose ground is in (the baked layout's chunks under it, as a low tile waits for its: built
   // before, its footprints would read no layout and stand on city.bin's heights for good); none: next frame
@@ -1038,6 +1090,7 @@ export class CityScenery extends CityBuilder {
   lowAdvance() { let one = false; for (const b of [...this.cwTiles]) if (this.lowJob(b, one)) { one = true; const k = this.queue.indexOf(b); if (k >= 0) this.queue.splice(k, 1); } }
   lowFill(ready) {
     if (this.cwL?.lanes.length === 1 && (this.tallJob || (this.tallQ?.length && this.tallTurn))) return;
+    if (this.cwYield('low')) return;
     for (const t of this.queue) {
       if (!this.cwL || this.cwTiles.size >= this.lowMax()) break;
       if (t.low || t.job || t.st || t.arr) continue;
@@ -1083,6 +1136,7 @@ export class CityScenery extends CityBuilder {
     }
     if (moved) for (const t of this.tiles.values()) if (t.furn) for (const f of t.furn) furnLod(f, cam); // (a low tile's roof furniture: its far level too)
     if (moved && this.skyOn) this.skyUpdate(); // (the far groups in their blocks' meshes: their own hidden)
+    else if (this.skyOn && (this.skyWant || performance.now() >= (this.skyAt || 0))) this.skySchedule(performance.now()); // (a block's turn to be made (again), when nothing moved: skySchedule)
     if (this.skyOn) this.skyUpload(SKY_SLICE); // (the skyline blocks' uploads, a slice a frame)
     if (this.skyCQ?.length) this.skyStep(STEP.on ? Infinity : SKY_MS); // (the far groups' copies)
     if (this.skyFreeQ?.length) this.skyFreeQ = this.skyFreeQ.filter(([g, a]) => { if (g.skyGen || a.updateRanges.length) return true; a.array = new a.array.constructor(0); return false; }); // (freed once its copy is made and three has uploaded what farPut wrote: its ranges cleared then)
@@ -1120,7 +1174,7 @@ export class CityScenery extends CityBuilder {
     }
     if (!this.queue.length && this.refiner.jobs.length) this.refiner.step(STEP.on ? Infinity : 1, STEP.on ? 2 : Infinity); // (the low tiles first; then a huge footprint's boxes, a millisecond a frame)
     if (this.farBusy) this.farArrive(); // (far copies back from the worker: finished a few a frame, after the low tiles)
-    if (!this.queue.length) { this.farDrain(STEP.on ? fixed : left()); if (!this.farQ || this.farMoved || this.farNew) { this.farPlan(cam); this.farMoved = this.farNew = false; } this.farStep(STEP.on ? fixed : left()); } // (each with what's left of the share) // (farNew: a group built since, its jobs queued now, #403) // (then the far copies: farStep)
+    if (!this.queue.length || (this.cwL && !this.cwL.inline)) { this.farDrain(STEP.on ? fixed : left()); if (!this.farQ || this.farMoved || this.farNew) { this.farPlan(cam); this.farMoved = this.farNew = false; } this.farStep(STEP.on ? fixed : left()); } // (each with what's left of the share) // (farNew: a group built since, its jobs queued now, #403) // (then the far copies: farStep)
     if (work) spent('city');
     const k = this.w.lightsK ?? (this.w.night ? 1 : 0); this.mat.emissiveIntensity = this.fmat.emissiveIntensity = 1.6 * Math.min(1, k / 0.12); // (buildings.js updateBuildingLights: which windows, by hour)
   }
