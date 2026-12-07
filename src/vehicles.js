@@ -79,7 +79,7 @@ const PAINT = [0xc8102e, 0xf2f2ee, 0x1d4e89, 0x202326, 0x8a9099, 0xd0d3d6, 0x2e6
 const PAINTED = new Set(['sedan', 'hatch', 'compact', 'suv', 'wagon', 'minivan', 'coupe', 'sport', 'pickup', 'offroad']); // (the rest wear their own livery)
 function picker(r, odds) { const k = Object.keys(odds), w = k.map((t) => odds[t]), tot = w.reduce((a, b) => a + b, 0); return () => { let x = r() * tot; for (let i = 0; i < k.length; i++) if ((x -= w[i]) < 0) return k[i]; return k[0]; }; }
 // distances (m) where a vehicle switches to lod1 and lod2, per quality
-const LOD = { low: [35, 150], medium: [50, 220], high: [70, 320] };
+const LOD = { low: [35, 150], medium: [50, 220], high: [70, 320], ultra: [110, 450] }; // (Ultra: the full model further out, #564)
 const DEFAULT = { L: 4.6, W: 1.9, head: [[-0.6, 0.7, -2.3], [0.6, 0.7, -2.3]], tail: [[-0.6, 0.8, 2.3], [0.6, 0.8, 2.3]], wheels: [] }; // (until the models arrive)
 
 export class Vehicles {
@@ -130,7 +130,7 @@ export class Vehicles {
     // a baked layout chunk's surface arrived (#294): the lanes, turns, parked cars and signals in it onto it
     lay?.onActive((b) => { this.graph.relevel(b); this.signals.relayout(b); for (const c of this.parked) if (c.p.x >= b.x0 && c.p.x < b.x1 && c.p.z >= b.z0 && c.p.z < b.z1) { c.p.y = world.sampleGrid(c.p.x, c.p.z) + 0.03; c.m4 = null; this.pDirty = true; } });
     this.drawDist = { low: 1200, medium: 1800, high: 3000 }[world.qBase] || 1800;
-    this.lod = LOD[world.qBase] || LOD.medium;
+    this.lod = LOD[world.qName] || LOD[world.qBase] || LOD.medium;
     this.models = {}; // type -> meta (L, wheels, lights), once loaded
     // lights (points): 2 head + 2 tail per moving car
     const n = this.cars.length * 4;

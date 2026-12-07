@@ -48,6 +48,7 @@ import { layoutWanted } from './layout/format.js';
 import { decodeNet, netHeader, netKey } from './netBake.js';
 import { rawHeight, shoreSnap, workOutNet } from './netWork.js';
 import { Ground, shareable, nearRoadIn } from './ground.js';
+import { Crowd } from './crowd.js';
 
 export const RWY = { len: 1800, width: 45 };
 export { airportGate } from './airportKit.js'; // where the airport's landside road meets the road network (roads.js)
@@ -156,6 +157,7 @@ export class World {
     this.falls = makeWaterfalls(this); // (a place's big waterfalls: placeLook.js falls)
     if (this.real) this.net.towns = this.real.towns(this);
     this.towns = new RealScenery(this); freeze(this.towns.group, true); // (the city's buildings, towns, landmarks: built in world coordinates or placed once before they're added, never moved)
+    this.crowd = new Crowd(this); // (people and street furniture on the layout's pavements, Medium up: crowd.js)
     if (this.plazaAt) { const F = this.flora, bare = F.bare, P = this.plazaAt; F.setForestMask(F.mask, (x, z) => !!P(x, z) || (bare ? bare(x, z) : false)); } // (nothing grows on a plaza)
     if (this.stuntPlan) { // the stunt park and the canyon jump (src/stuntPark.js): nothing grows on them
       this.stunts = new StuntParks(this, this.stuntPlan);
@@ -1463,6 +1465,7 @@ export class World {
   update(dt, camera, camVel, events) {
     this.t += dt;
     this.layout?.update(camera);
+    this.crowd?.update(camera);
     // gusts / turbulence
     const W = this.W;
     if (Math.random() < dt * 1.5) this.gustT.set((Math.random() - 0.5) * 2, (Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 2).multiplyScalar(W.turb * 4);
