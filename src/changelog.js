@@ -2,6 +2,10 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.391.0', items: [
+    "The Grand Canyon's cliffs are real now: near your plane the walls are built from a super-detailed survey of the canyon, so you can see sheer rock faces, ledges and jagged towers, especially when you fly down into the deep inner gorge.",
+    "There's a new Cliff detail setting (Auto, Off, Low, Full) if you want the canyon even smoother or even sharper.",
+  ] },
   { v: '1.390.0', items: [
     "Bora Bora looks more like the postcards: Mount Otemanu is a sharp dark rock spire now, waves break in white surf along the outer reef, the lagoon is dotted with coral, and the little reef islands are covered in coconut palms.",
     "The jungle on Bora Bora is quicker to draw, so the game runs smoother there.",
