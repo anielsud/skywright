@@ -68,8 +68,9 @@ function biomeAll(loc, wl) {
   if (loc.id === 'islands') {
     const ok = (s, a = 0.45, b = 0.65) => 1 - smoothstep(a, b, s);
     return [
-      // coconut palms: groves along the beaches, scattered inland
-      { sp: 'palm', kind: 'palm', variants: 5, dens: (e) => (0.75 * smoothstep(0.8, 2, e.wl) * (1 - smoothstep(14, 40, e.wl)) * (0.35 + 0.65 * e.C) + e.F * 0.1 * (1 - smoothstep(40, 90, e.wl)) + e.open * 0.01) * ok(e.s, 0.3, 0.5) },
+      // coconut palms: groves along the beaches, scattered inland; and (#567) the motus, the reef islets a metre or two above
+      // the water, solid palm groves wherever the photo is green (e.F), from 0.4 m up
+      { sp: 'palm', kind: 'palm', variants: 5, dens: (e) => (0.75 * smoothstep(0.4, 1.5, e.wl) * (1 - smoothstep(14, 40, e.wl)) * (0.35 + 0.65 * e.C) + e.F * 0.6 * smoothstep(0.4, 1.2, e.wl) * (1 - smoothstep(8, 20, e.wl)) + e.F * 0.1 * (1 - smoothstep(40, 90, e.wl)) + e.open * 0.01) * ok(e.s, 0.3, 0.5) },
       // rainforest canopy: big-leaved trees, dense, with smaller understorey trees at the edges
       { sp: 'decid', kind: 'broadleaf', opts: { form: 'raintree' }, variants: 2, ages: ['m', 'o'], dens: (e) => (e.F * (0.3 + 0.35 * e.C) + 0.01) * smoothstep(6, 16, e.wl) * ok(e.s) },
       { sp: 'decid', opts: { form: 'almond' }, variants: 2, ages: ['m', 'y'], dens: (e) => (e.F * (0.2 + 0.25 * e.C) + 0.01) * smoothstep(3, 10, e.wl) * ok(e.s) }, // tropical almond (Terminalia): tiered

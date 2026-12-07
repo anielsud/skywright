@@ -124,6 +124,10 @@ export async function runGpuBench({ renderer, scene, camera, target = null, root
     // the rock relief (shaders.js rockRelief, #565/#566: a define, so its own programs): no_relief, what it costs
     const rel = [...mats].filter((m) => m.userData?.rockRelief && m.defines.ROCK_RELIEF), relLv = new Map(rel.map((m) => [m, m.defines.ROCK_RELIEF]));
     if (rel.length) VARIANTS.push(['no_relief', () => setRockRelief(rel, 0), () => { for (const [m, lv] of relLv) setRockRelief([m], lv); }]);
+    // Bora Bora's reef surf (shaders.js waterMaterial WATER_REEF, #567: a define, so its own programs): no_surf, what it
+    // costs
+    const reefM = [...mats].filter((m) => m.defines && 'WATER_REEF' in m.defines);
+    if (reefM.length) VARIANTS.push(['no_surf', () => { for (const m of reefM) { delete m.defines.WATER_REEF; m.needsUpdate = true; } }, () => { for (const m of reefM) { m.defines.WATER_REEF = ''; m.needsUpdate = true; } }]);
     VARIANTS.push(...extra);
     out.variants = {};
     for (const [name, on, off] of VARIANTS) {
