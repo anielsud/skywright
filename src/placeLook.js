@@ -55,20 +55,41 @@ const LOOKS = {
       ],
     },
   },
+  // Lauterbrunnen (#566): a U-shaped glacial valley cut into limestone, its walls sheer for 300-500 m.
+  lauterbrunnen: {
+    // Sentinel-2's forest and shaded slopes read blue-green under the game's light, the meadows emerald: warmer and a
+    // little less saturated (the valley's own photos: yellow-green meadows, dark spruce; Medium with it near them too)
+    grade: { sat: 0.85, tint: [1.12, 1, 0.94] },
+    // traced from photos of the walls (Wikimedia Commons: 'Stechelberg in Lauterbrunnen Valley ... Lauterbrunnen Wall',
+    // 'DJI_0267-Lauterbrunnen Valley'): the Malm (Quinten) limestone cliffs pale grey-cream in sun (~210,210,200), blue-grey
+    // in shade, with dark water streaks down them and rust stains, grassy and wooded ledges; above them the darker shales
+    // and marls of the terraces (Mürren, Wengen), and the high peaks' grey limestone and gneiss
+    rock: {
+      tilt: [[0, 0, 0]], amount: 0.75, bench: 0, steep: [0.32, 0.55], // (rock on the walls only: the steep meadows stay green)
+      cliff: { cycle: 14, ledge: 0.5, joint: 0.9, bed: 0.4 }, // (thick beds, dark streaks down the faces, ledges grown over)
+      bands: [
+        [-1e4, 0xa6a296], // Quinten limestone: the valley's walls
+        [1450, 0x8e897e], // shales and marls above the walls
+        [2100, 0xa29e94], // the high limestone (Schilthorn, the Lauterbrunnen Wall's crest)
+        [3000, 0x8c8a86], // gneiss: the Jungfrau massif
+      ],
+    },
+  },
 };
 const NONE = {};
 export function placeLook(id) { return LOOKS[id] || NONE; }
 
 // shaders.js rockBands' uniforms for place loc (rockK.w 0: none)
 export function rockUniforms(loc) {
-  const r = placeLook(loc.id).rock, band = Array.from({ length: ROCK_N }, () => new THREE.Vector4(0, 0, 0, 1e5)), k = new THREE.Vector4(0, 0, 0, 0), rim = new THREE.Vector4(1, 1, 1, 0), cliff = new THREE.Vector4(10, 0, 0, 0);
+  const r = placeLook(loc.id).rock, band = Array.from({ length: ROCK_N }, () => new THREE.Vector4(0, 0, 0, 1e5)), k = new THREE.Vector4(0, 0, 0, 0), rim = new THREE.Vector4(1, 1, 1, 0), cliff = new THREE.Vector4(10, 0, 0, 0), opt = new THREE.Vector4(0.4, 0.03, 0.3, 0);
   if (r) {
     r.bands.slice(0, ROCK_N).forEach(([h, hex], i) => { const c = new THREE.Color(hex); band[i].set(c.r, c.g, c.b, h); }); // (THREE.Color from hex: linear, as the photo's colour in the shader)
     const [nx, nz, c0] = fitPlane(r.tilt); k.set(nx, nz, c0, r.amount); // (the shader: y - dot(p.xz, k.xy) - k.z)
     if (r.cliff) cliff.set(r.cliff.cycle, r.cliff.ledge, r.cliff.joint, r.cliff.bed);
+    if (r.steep) opt.set(r.bench ?? 0.4, r.steep[0], r.steep[1], 0);
     if (r.rim) { const c = new THREE.Color(r.rim.colour), l = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; const d = (r.rim.dim ?? 1) / l; rim.set(c.r * d, c.g * d, c.b * d, r.rim.mix); }
   }
-  return { rockBand: { value: band }, rockK: { value: k }, rockSun: { value: new THREE.Vector4(0, 1, 0, 0) }, rockRim: { value: rim }, rockCliff: { value: cliff } }; // (rockSun: World.groundWB)
+  return { rockBand: { value: band }, rockK: { value: k }, rockSun: { value: new THREE.Vector4(0, 1, 0, 0) }, rockRim: { value: rim }, rockCliff: { value: cliff }, rockOpt: { value: opt } }; // (rockSun: World.groundWB)
 }
 
 // dy = a x + b z + c through the points [x, z, dy] (least squares; one point: level, two: along the line between them)

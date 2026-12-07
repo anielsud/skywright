@@ -227,6 +227,13 @@ export const FOG_GLSL = /* glsl */`
 // light (the hemisphere light's sky colour, set each frame by buildings.js updateBuildingLights), uLeanK: x the sky
 // ambient that stands in for the reflection environment's light (Lambert, no IBL), y / z the buildings' glass / window
 // sky, w the ground's sky ambient. Matched to the full materials by eye.
+// Low's ground sheen (#566): the full ground material (Standard, roughness 0.93) reflects a little of the light it gets,
+// a grey layer about 1.2% of the sun's light on it (its broad highlight) and ~0.8% of the sky's, whatever the colour under
+// it; Lambert has none. On dark ground (forest, shaded slopes: most of Lauterbrunnen) that layer is as bright as the
+// photo's red, so without it Low's valleys came out ~2x too saturated and teal where Medium's read natural. In the lean
+// materials' lights_fragment_maps, after the sky light: the sun's part is the direct light the albedo got (its
+// directDiffuse over the albedo: no light loop of its own), the sky's the indirect irradiance's brightness. ALU only.
+export const LEAN_SHEEN_GLSL = 'totalEmissiveRadiance += 0.012 * reflectedLight.directDiffuse / max(diffuseColor.rgb, vec3(1e-3)) + 0.008 * RECIPROCAL_PI * vec3(dot(irradiance, vec3(0.2126, 0.7152, 0.0722)));';
 export const LEAN_U = { uLeanSky: { value: new THREE.Color(0.5, 0.62, 0.8) }, uLeanK: { value: new THREE.Vector4(2, 0.12, 0.3, 3.5) } };
 let patched = false;
 export function installFog() {
@@ -355,7 +362,7 @@ export function terrainMaterial(maps, patch = false) {
   mat.defines = { ...(real ? { TERRAIN_NO_SAND: '' } : { TERRAIN_LAND: '' }), ...(lean ? { TERRAIN_LEAN: '' } : {}) };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, FOG, TUBES, U, LEAN_U);
-    if (lean) { sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nirradiance += uLeanK.w * uLeanSky; // (the sky light the reflection environment gave the full material)').replace('#include <common>', '#include <common>\nuniform vec3 uLeanSky; uniform vec4 uLeanK;'); }
+    if (lean) { sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nirradiance += uLeanK.w * uLeanSky; // (the sky light the reflection environment gave the full material)\n' + LEAN_SHEEN_GLSL).replace('#include <common>', '#include <common>\nuniform vec3 uLeanSky; uniform vec4 uLeanK;'); }
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vTW; varying vec3 vWN;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTW = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
@@ -453,13 +460,16 @@ export const REAL_GROUND_GLSL = /* glsl */`
   // rockCliff: the close-range rock on steep faces (placeLook.js cliff): x the metres from one ledge to the next, y the
   // ledges' strength (a dark undercut, a pale lip, a bench), z the vertical cracks', w the beds' tone; each fades out as a
   // pixel grows past its scale (fw), so far walls keep the band colours alone, with no shimmer. Arithmetic only.
-  uniform vec4 rockBand[${ROCK_N}]; uniform vec4 rockK; uniform vec4 rockSun; uniform vec4 rockRim; uniform vec4 rockCliff;
+  // rockOpt (placeLook.js rock.steep / rock.bench): x how much of its layer's colour the ground below the top layer takes
+  // however flat (the Grand Canyon's benches 0.4; Lauterbrunnen's meadows 0), y..z the steepness (1 - n.y) over which a
+  // face turns to rock (the canyon from 0.03: its slopes are all rock; Lauterbrunnen's steep meadows stay green)
+  uniform vec4 rockBand[${ROCK_N}]; uniform vec4 rockK; uniform vec4 rockSun; uniform vec4 rockRim; uniform vec4 rockCliff; uniform vec4 rockOpt;
   vec3 rockBands(vec3 c, vec3 n, vec3 p) {
     float y = p.y - dot(p.xz, rockK.xy) - rockK.z, fw = fwidth(y); // (outside the branch: derivatives)
     if (rockK.w <= 0.0 || p.y < 1.0) return c;
     float st = 1.0 - n.y, lc = dot(c, vec3(0.2126, 0.7152, 0.0722)), top = smoothstep(-30.0, 30.0, y - rockBand[${ROCK_N - 1}].w);
     c = mix(c, lc * rockRim.rgb, rockRim.w * top * (1.0 - smoothstep(0.05, 0.2, st)));
-    float a = rockK.w * max(smoothstep(0.03, 0.3, st), 0.4 * (1.0 - top));
+    float a = rockK.w * max(smoothstep(rockOpt.y, rockOpt.z, st), rockOpt.x * (1.0 - top));
     vec3 b = rockBand[0].rgb;
     for (int i = 1; i < ${ROCK_N}; i++) b = mix(b, rockBand[i].rgb, clamp((y - rockBand[i].w) * 0.125 + 0.5, 0.0, 1.0));
     b *= 1.0 + 0.06 * sin(y * 0.55) * (1.0 - smoothstep(1.5, 4.0, fw)); // (thin beds ~11 m apart, gone before they shimmer)
