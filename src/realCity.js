@@ -20,6 +20,7 @@ import { cityWorker } from './cityWork.js';
 import { unpackWriter, unpackFurn } from './cityMsg.js';
 import { CityBuilder, MeshW as MeshWriter, FurnK as FurnWriter, readRec, cityParts, OCC, PQ, FAR_NP, TANK, farDone, farBytes, farPut, farRun, farOut, LEVELS, SECT, TALL_CELL, RELIEF_LV, hash } from './cityBuild.js';
 import { relief } from './relief.js';
+import { Signs } from './signs.js';
 import { marinaPatch } from './waterSites.js';
 import { FarCity, loadFarCity } from './farCity.js';
 import { SKY, skyCompact } from './skyline.js';
@@ -302,7 +303,8 @@ export class CityScenery extends CityBuilder {
     this.D = D; this.group = group;
     this.lowR = LOW_R[W.qName] ?? 1600;
     this.furnD = FURN_D[W.qName] ?? FURN_D.medium;
-    this.relD = RELIEF_D[W.qName] ?? null; this.relLv = RELIEF_LV[W.qName] ?? 0; this.relQ = null; this.relStats = { made: 0, tris: 0, verts: 0, lv: [0, 0, 0], ms: 0, meshMax: 0 }; // (building relief: relStream; tris, verts, lv: what's made now)
+    this.signs = null; this.relD = RELIEF_D[W.qName] ?? null; if (this.relD) this.signs = new Signs(W, D.meta, group, W.qName); // (signs.js: shop signs, billboards, street signs; Medium up)
+    this.relLv = RELIEF_LV[W.qName] ?? 0; this.relQ = null; this.relStats = { made: 0, tris: 0, verts: 0, lv: [0, 0, 0], ms: 0, meshMax: 0 }; // (building relief: relStream; tris, verts, lv: what's made now)
     this.furnMade = { box: 0, tank: 0 }; // (roof furniture instances made, tall and low, every low tile build: roofStats' counts)
     this.levelD = LEVEL_D[W.qName] ?? LEVEL_D.medium;
     const mo = { cellPx: { low: 128, medium: 192, ultra: 384 }[W.qName] ?? 256, interiors: W.qName !== 'low', glass: true, lean: W.qName === 'low' };
@@ -1130,6 +1132,7 @@ export class CityScenery extends CityBuilder {
       this.relCells((c, box) => {
         const d = this.relDist(c, box, cam), L = this.relLvOf(d, c.lv || 0);
         if (c.rm) c.rm.geometry.setDrawRange(0, this.relCount(c.re, d));
+        if (c.sg?.m) c.sg.m.geometry.setDrawRange(0, d < (this.relD[1] ?? 0) ? Infinity : c.sg.n1); // (its shops' signs with the relief's street level)
         if (!L) { if (c.rm) this.relDrop(c); }
         else if (L !== (c.lv || 0)) want.push([d, c, L]); // (made, or made again with more levels or fewer)
       });
@@ -1143,13 +1146,15 @@ export class CityScenery extends CityBuilder {
   relStep(Q, cam, budget, t0, ds) {
     while (Q.length) {
       const c = Q[0]; if (!c.rd || c.rL === (c.lv || 0)) { Q.shift(); c.rj = null; continue; }
-      const j = c.rj?.L === c.rL ? c.rj : (c.rj = { k: 0, W: new MeshW(c.x, c.z, 4096), at: [], L: c.rL });
+      const j = c.rj?.L === c.rL ? c.rj : (c.rj = { k: 0, W: new MeshW(c.x, c.z, 4096), at: [], L: c.rL, bs: [] });
+      if (this.signs?.on) j.W.signs ??= []; // (relief.js signBoard's sink: the shops' boards, lettered by signs.js)
       while (j.k < c.rd.length) {
         const b = c.rd[j.k++]; if (ds?.has('c' + b.o)) continue; // (one knocked down: none)
-        const v0 = j.W.n; relief(j.W, b, j.L, this.roofStats); if (j.W.n > v0) j.at.push(b, v0, j.W.n - v0);
+        const v0 = j.W.n; relief(j.W, b, j.L, this.roofStats); if (j.W.n > v0) j.at.push(b, v0, j.W.n - v0); j.bs.push(b);
         if ((j.k & 7) === 0 && performance.now() - t0 > budget) return;
       }
       Q.shift(); c.rj = null; this.relDrop(c, true); c.lv = j.L;
+      if (this.signs?.on) { c.sg = this.signs.cellMeshes(c.x, c.z, j.W.signs || [], j.bs, j.L); if (c.sg?.m) c.sg.m.geometry.setDrawRange(0, this.relDist(c, c.sph ? null : c.box, this.visAt || cam) < (this.relD[1] ?? 0) ? Infinity : c.sg.n1); }
       if (!j.W.n) continue;
       const tm = performance.now(), m = j.W.mesh(this.mat); m.castShadow = W_SHADOW(this.w); m.receiveShadow = true; this.relStats.meshMax = Math.max(this.relStats.meshMax, performance.now() - tm); // (its arrays made into a geometry: the step not sliced)
       c.re = j.W.re; c.rm = m; c.rng = [];
@@ -1162,6 +1167,7 @@ export class CityScenery extends CityBuilder {
   // a cell's relief mesh dropped (swap: another's about to take its place)
   relDrop(c, swap = false) {
     c.rj = null; if (!swap) c.lv = 0;
+    if (c.sg) { this.signs.dropCell(c.sg); c.sg = null; }
     if (!c.rm) return;
     this.group.remove(c.rm); c.rm.geometry.dispose(); this.relStats.tris -= c.re[3] / 3; this.relStats.verts -= c.rm.geometry.attributes.position.count; for (let k = 0; k < 3; k++) this.relStats.lv[k] -= (c.re[k + 1] - c.re[k]) / 3;
     for (const [e, r] of c.rng) { const k = e.rng?.indexOf(r) ?? -1; if (k >= 0) e.rng.splice(k, 1); }
@@ -1207,6 +1213,7 @@ export class CityScenery extends CityBuilder {
     }
     if (moved) for (const t of this.tiles.values()) if (t.furn) for (const f of t.furn) furnLod(f, cam); // (a low tile's roof furniture: its far level too)
     if (this.relD) this.relStream(cam, moved, STEP.on ? Infinity : Math.min(2, left())); // (the buildings' relief near the camera)
+    if (this.signs?.on) this.signs.update(cam, STEP.on ? Infinity : Math.min(1, left())); // (street signs and gantries near the camera; the signs' night light)
     if (moved && this.skyOn) this.skyUpdate(); // (the far groups in their blocks' meshes: their own hidden)
     else if (this.skyOn && (this.skyWant || performance.now() >= (this.skyAt || 0))) this.skySchedule(performance.now()); // (a block's turn to be made (again), when nothing moved: skySchedule)
     if (this.skyOn) this.skyUpload(SKY_SLICE); // (the skyline blocks' uploads, a slice a frame)

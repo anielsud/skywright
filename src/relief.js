@@ -17,8 +17,9 @@
 //  - tenements and walk-ups: a pressed-metal cornice (frieze, sloped soffit, fascia), many paint colours;
 //  - pre-war towers and apartment houses: a deep stone or copper cornice with a dentil step, belt courses;
 //  - post-war apartments, warehouses: plain coping; glass towers: a metal coping and a lobby canopy.
-// Sign boards are plain coloured panels with a lighter lettering strip: each is counted (roofStats.rSign) and is where a
-// later signs system would put its texture (its wall, shop and height are known here: the hook is signBoard()).
+// Sign boards are plain coloured panels with a lighter lettering strip: each is counted (roofStats.rSign). Where the
+// writer has a sink for them (M.signs: realCity.js relStep, signs.js) the board's wall, span, height and seed go there
+// instead of the strip, and the signs system puts a lettered face on it (the hook is signBoard()).
 // No World, no three.js: data in, the writer's arrays out (the city worker runs it too).
 import { C, linHex } from './facades.js';
 
@@ -203,6 +204,7 @@ function storefront(M, p, r, Lw, nb, u0, bw, yF, gH, sh, lv, RS) {
 function signBoard(M, p, r, a, b, y0, y1, s, RS) {
   const col = pick(PAINT.sign, s), lc = pick(PAINT.letters, (s * 7.31) % 1);
   M.color(col); wallBox(M, p, r, a, b, 0, 0.3, y0, y1, C.TRIM);
+  if (M.signs) { M.signs.push([p, r, a, b, y0, y1, s]); RS.rSign++; return; } // (the signs system's: a lettered face on the board, signs.js Signs.shop)
   const w = b - a, lw = w * (0.45 + 0.3 * ((s * 13.7) % 1)), lm = a + (w - lw) / 2, lh = (y1 - y0) * 0.42, ym = (y0 + y1) / 2;
   M.color(lc); wallBox(M, p, r, lm, lm + lw, 0.3, 0.32, ym - lh / 2, ym + lh / 2, C.TRIM, { top: false, bottom: false });
   RS.rSign++;
