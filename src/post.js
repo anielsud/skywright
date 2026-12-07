@@ -1,6 +1,7 @@
 // Post-processing: HDR bloom, colour grade, vignette, crash shock (chromatic aberration) and heat shimmer.
 // Ultra adds (AtmosPass, before bloom, in HDR) screen-space ambient occlusion and sun shafts, a filmic split-tone in
-// the grade, and SMAA on top of MSAA.
+// the grade. Edge smoothing (Settings > Smooth edges): SMAA on High and Ultra, FXAA-lite in the grade on Medium (Low
+// draws to the canvas: its 4x MSAA).
 import * as THREE from 'three';
 import { EffectComposer } from '../vendor/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from '../vendor/addons/postprocessing/RenderPass.js';
@@ -43,14 +44,36 @@ const GradeShader = {
         vec2 o = d * ca * 0.03;
         c = vec3(texture2D(tDiffuse, uv + o).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv - o).b);
       } else c = texture2D(tDiffuse, uv).rgb;
+      #ifdef FXAA
+      // Medium's edge smoothing (#564: it had none; Settings > Smooth edges): FXAA-lite in this pass, no pass of its own.
+      // The edge's direction from the four neighbours (shared with the sharpen below), then the image blurred along it
+      // (two taps at a sixth and two at half the span, the inner pair kept if the outer pair overshoots), only where
+      // the neighbourhood's contrast says it's an edge
+      vec3 cn = texture2D(tDiffuse, uv + vec2(0.0, texel.y)).rgb, cs = texture2D(tDiffuse, uv - vec2(0.0, texel.y)).rgb;
+      vec3 ce = texture2D(tDiffuse, uv + vec2(texel.x, 0.0)).rgb, cw = texture2D(tDiffuse, uv - vec2(texel.x, 0.0)).rgb;
+      const vec3 LW = vec3(0.299, 0.587, 0.114);
+      float lM = dot(c, LW), lN = dot(cn, LW), lS = dot(cs, LW), lE = dot(ce, LW), lW = dot(cw, LW);
+      float lMin = min(lM, min(min(lN, lS), min(lE, lW))), lMax = max(lM, max(max(lN, lS), max(lE, lW)));
+      vec2 fd = vec2(lS - lN, lE - lW); // (along the edge: across the luma gradient)
+      fd = clamp(fd / (min(abs(fd.x), abs(fd.y)) + max((lN + lS + lE + lW) * 0.03125, 0.0078125)), -8.0, 8.0) * texel;
+      vec3 fA = 0.5 * (texture2D(tDiffuse, uv - fd * (1.0 / 6.0)).rgb + texture2D(tDiffuse, uv + fd * (1.0 / 6.0)).rgb);
+      vec3 fB = fA * 0.5 + 0.25 * (texture2D(tDiffuse, uv - fd * 0.5).rgb + texture2D(tDiffuse, uv + fd * 0.5).rgb);
+      float lB = dot(fB, LW), fEdge = step(max(0.0312, lMax * 0.125), lMax - lMin);
+      vec3 fx = lB < lMin || lB > lMax ? fA : fB;
+      #endif
       if (sharpen > 0.0) { // contrast-adaptive sharpening (AMD CAS-style): restores crispness when rendering below native resolution
+        #ifndef FXAA
         vec3 cn = texture2D(tDiffuse, uv + vec2(0.0, texel.y)).rgb, cs = texture2D(tDiffuse, uv - vec2(0.0, texel.y)).rgb;
         vec3 ce = texture2D(tDiffuse, uv + vec2(texel.x, 0.0)).rgb, cw = texture2D(tDiffuse, uv - vec2(texel.x, 0.0)).rgb;
+        #endif
         vec3 mn = min(c, min(min(cn, cs), min(ce, cw))), mx = max(c, max(max(cn, cs), max(ce, cw)));
         vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0));
         vec3 wt = -amp / mix(8.0, 5.0, sharpen);
         c = clamp((c + (cn + cs + ce + cw) * wt) / (1.0 + 4.0 * wt), 0.0, 1.0);
       }
+      #ifdef FXAA
+      c = mix(c, fx, fEdge); // (edges smoothed, the rest sharpened)
+      #endif
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       c = mix(vec3(l), c, saturation);
       c = (c - 0.5) * contrast + 0.5;
@@ -272,6 +295,8 @@ export class Post {
   setSize(w, h, pr) { this.composer.setPixelRatio(pr); this.composer.setSize(w, h); this.grade.uniforms.texel.value.set(1 / Math.max(1, w * pr), 1 / Math.max(1, h * pr)); }
   // SMAA (cheap, post) instead of MSAA (expensive at high resolution: measured 7-22 ms/frame at 1-2x on an M1 Pro)
   setSMAA(on) { this.smaa.enabled = on; }
+  // FXAA-lite inside the grade pass (Medium, #564): a define, so the grade's program changes only when it's switched
+  setFXAA(on) { const m = this.grade.material; if (('FXAA' in m.defines) === on) return; if (on) m.defines.FXAA = ''; else delete m.defines.FXAA; m.needsUpdate = true; }
   setSharpen(v) { this.grade.uniforms.sharpen.value = v; }
   render(scene, camera, dt = 0.016) {
     if (!this.enabled) { this.renderer.render(scene, camera); renderHudOverlay(this.renderer, camera, null); return; }

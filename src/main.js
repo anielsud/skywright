@@ -101,13 +101,16 @@ const canvas = document.getElementById('c');
 // Settings > Smooth edges: the canvas's 4x MSAA (what Low draws into; the composer's MSAA is already off). Fixed when the
 // context is made, so a change applies after a restart. flight_ready/flight_perf carry msaa (#463: its cost on the tablet)
 try { localStorage.removeItem('skywright.aaOff'); } catch { /* (1.294's ?aa=0 flag, gone) */ }
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: settings.smoothEdges !== false, powerPreference: 'high-performance' });
+const smoothEdges = () => settings.smoothEdges !== false;
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: smoothEdges(), powerPreference: 'high-performance' });
 // Opaque draws grouped by shader program, then by material (three's own order is by material id only, which brought the
 // same program back again and again between others). Switching program costs ~60 µs a draw at 4x CPU throttle, against
 // ~7-20 µs for a draw that keeps it: ~70 programs drawn in ~95 runs a NYC Low frame before this (#474)
 const progOf = (m) => renderer.properties.get(m).currentProgram?.id ?? 0;
 // (and the ground after what stands on it: drawOrder.js)
 renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || orderOf(a) - orderOf(b) || progOf(a.material) - progOf(b.material) || a.material.id - b.material.id || a.z - b.z || a.id - b.id);
+// the edge smoothing in use (flight_ready, flight_perf, gpu_bench): Low the canvas's MSAA, Medium FXAA-lite, High/Ultra SMAA
+const aaMode = () => (!smoothEdges() ? 'off' : qualityTier() === 'low' ? (MSAA ? 'msaa' : 'off') : qualityTier() === 'medium' ? 'fxaa' : perf.level < 2 ? 'smaa' : 'off');
 const MSAA = (() => { try { return !!renderer.getContext().getContextAttributes()?.antialias; } catch { return null; } })(); // (what the browser granted)
 const diag = new Diag(renderer.getContext()); // (flight_perf's GPU time, long animation frames, CPU probe, worker busy time: diag.js, #463)
 const pacer = new Pacer(renderer.getContext()); const paceMode = () => (PACE_MODES.includes(settings.pacing) ? settings.pacing : isTouch ? 'steady' : 'off'); // Auto: Steady 30 on touch devices, Off elsewhere
@@ -137,7 +140,7 @@ const pixelRatio = () => { const f = fixedRes(); if (f) return f; const t = qual
 renderer.setPixelRatio(pixelRatio());
 const post = new Post(renderer);
 post.enabled = qualityTier() !== 'low';
-post.setSamples(0); post.setSMAA(isHigh(qualityTier()));
+post.setSamples(0); post.setSMAA(isHigh(qualityTier()) && smoothEdges()); post.setFXAA(qualityTier() === 'medium' && smoothEdges());
 post.setUltra(qualityTier() === 'ultra');
 renderer.shadowMap.type = isHigh(qualityTier()) ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
 // mediump fragment maths (precision.js) is OFF for players: on the tablet (Adreno) it turned the ground and the clouds
@@ -175,7 +178,7 @@ const hangar = VIEWER ? { design: { name: 'My Vehicle', parts: [] }, stats: null
 const hperf = new HangarPerf({ diag, capture: (n, p) => analytics.capture(n, p), ctx: () => {
   const c = renderer.domElement;
   return { quality: settings.quality, quality_tier: qualityTier(), res_setting: String(settings.resolution), res_scale: +perf.scale.toFixed(2), perf_level: perf.level, canvas_w: Math.round(c.width * pixelRatio() / renderer.getPixelRatio()), canvas_h: Math.round(c.height * pixelRatio() / renderer.getPixelRatio()), // (full size: hangarFrame)
-    dpr: +devicePixelRatio.toFixed(2), msaa: MSAA, touch: isTouch, gpu: (gpuFam ??= gpuFamily(renderer.getContext())), cpu_cores: navigator.hardwareConcurrency || null, programs: renderer.info.programs.length,
+    dpr: +devicePixelRatio.toFixed(2), msaa: MSAA, aa: aaMode(), touch: isTouch, gpu: (gpuFam ??= gpuFamily(renderer.getContext())), cpu_cores: navigator.hardwareConcurrency || null, programs: renderer.info.programs.length,
     parts: hangar.design.parts.length, batched: !!hangar.batch, batch_draws: hangar.batch?.draws ?? null, batch_meshes: hangar.batch?.meshes ?? null, ...batteryInfo() };
 } });
 hangar.onRebuilt = (ms, kind, info) => hperf.rebuild(ms, kind, info); hperf.editing = () => !!hangar.holding;
@@ -715,7 +718,7 @@ function settingsModal(onClose = null) {
   el.querySelector('#fps').addEventListener('change', (e) => { settings.showFps = e.target.checked; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'showFps', value: settings.showFps }); });
   el.querySelector('#farcity').addEventListener('change', (e) => { settings.farCity = FAR_ON.on = CANOPY_ON.on = e.target.checked; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'farCity', value: settings.farCity }); });
   el.querySelector('#aa').addEventListener('change', (e) => { settings.smoothEdges = e.target.checked; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'smoothEdges', value: settings.smoothEdges });
-    restartForSettings('smooth edges'); });
+    applyQuality(); restartForSettings('smooth edges'); });
   pick('th', 'threads', () => restartForSettings('background threads'));
   pick('res', 'resolution', () => { perf.scale = 1; applyQuality(); });
   pick('pace', 'pacing', () => { pacer.mode = paceMode(); });
@@ -738,16 +741,16 @@ async function gpuBench(onProgress) {
     const b = await runGpuBench({ renderer, scene: hangar.scene, camera: hangar.camera, target: hp ? post.composer.readBuffer : null, roots: [hangar.env.root], labels: ownerLabels([[hangar, 'hangar.'], [hangar.env, 'env.']]), onProgress,
       // the sun's shadow (PCF: 17 shadow-map reads a pixel on every lit surface), cast and received: off (recompiles)
       extra: [['no_sun_shadow', () => { hangar.env.sun.castShadow = false; }, () => { hangar.env.sun.castShadow = true; }]] });
-    Object.assign(b, { tier: qualityTier(), location: 'hangar', res_setting: String(settings.resolution), msaa: MSAA, far_city: null, gpu: (gpuFam ??= gpuFamily(renderer.getContext())) });
-    analytics.capture('gpu_bench', { ...benchEvent(b), scene: 'hangar', parts: hangar.design.parts.length, tier: b.tier, location: b.location, res_setting: b.res_setting, msaa: MSAA, gpu: b.gpu });
+    Object.assign(b, { tier: qualityTier(), location: 'hangar', res_setting: String(settings.resolution), msaa: MSAA, aa: aaMode(), far_city: null, gpu: (gpuFam ??= gpuFamily(renderer.getContext())) });
+    analytics.capture('gpu_bench', { ...benchEvent(b), scene: 'hangar', parts: hangar.design.parts.length, tier: b.tier, location: b.location, res_setting: b.res_setting, msaa: MSAA, aa: b.aa, gpu: b.gpu });
     hangar.needsRender = true; return b;
   }
   const target = post.enabled ? post.composer.readBuffer : null;
   const b = await runGpuBench({ renderer, scene: F.scene, camera: flightCam, target, roots: [F.world.group], labels: ownerLabels([[F.world, 'world.'], [F, 'F.']]), onProgress });
-  b.tier = qualityTier(); b.location = F.cfg?.location ?? flightCfg.location; b.res_setting = String(settings.resolution); b.msaa = MSAA; b.far_city = FAR_ON.on; b.gpu = (gpuFam ??= gpuFamily(renderer.getContext()));
+  b.tier = qualityTier(); b.location = F.cfg?.location ?? flightCfg.location; b.res_setting = String(settings.resolution); b.msaa = MSAA; b.aa = aaMode(); b.far_city = FAR_ON.on; b.gpu = (gpuFam ??= gpuFamily(renderer.getContext()));
   // (and the rest of a bug_report's pose, so goto.py can take the same view: #543)
   { const ac = F.ac, r2 = (v) => Math.round(v * 100) / 100; b.where = { pos: [r2(ac.x.x), r2(ac.x.y), r2(ac.x.z)], quat: [ac.q.x, ac.q.y, ac.q.z, ac.q.w].map((v) => Math.round(v * 1e4) / 1e4), vehicle: F.track?.plane, time_of_day: F.world?.time ?? F.cfg?.time, weather: F.cfg?.weather, cam_mode: rig.mode }; }
-  analytics.capture('gpu_bench', { ...benchEvent(b), tier: b.tier, location: b.location, res_setting: b.res_setting, msaa: MSAA, far_city: FAR_ON.on, gpu: b.gpu });
+  analytics.capture('gpu_bench', { ...benchEvent(b), tier: b.tier, location: b.location, res_setting: b.res_setting, msaa: MSAA, aa: b.aa, far_city: FAR_ON.on, gpu: b.gpu });
   return b;
 }
 function gpuBenchModal() {
@@ -1094,7 +1097,7 @@ function flightReady(f, frames, loaded) {
       compile_via: r.via.compile || null, effects_via: r.via.effects || null, ready_via: loaded ? 'loaded' : 'giveup',
       programs_new: renderer.info.programs.length - r.p0, programs_total: renderer.info.programs.length, frames_hidden: frames,
       quality: settings.quality, quality_tier: qualityTier(), mediump: lowPrecision(), perf_level: perf.level, res_scale: +perf.scale.toFixed(2),
-      touch: isTouch, dpr: +devicePixelRatio.toFixed(2), msaa: MSAA, far_city: FAR_ON.on, threads: POOL, threads_setting: String(settings.threads), res_setting: String(settings.resolution), cpu_cores: navigator.hardwareConcurrency || null, gpu_timer: !!diag.ext, loaf_api: diag.loaf, ...batteryInfo(), canvas_w: c.width, canvas_h: c.height, parallel_compile: PARALLEL(), gpu: (gpuFam ??= gpuFamily(renderer.getContext())),
+      touch: isTouch, dpr: +devicePixelRatio.toFixed(2), msaa: MSAA, aa: aaMode(), far_city: FAR_ON.on, threads: POOL, threads_setting: String(settings.threads), res_setting: String(settings.resolution), cpu_cores: navigator.hardwareConcurrency || null, gpu_timer: !!diag.ext, loaf_api: diag.loaf, ...batteryInfo(), canvas_w: c.width, canvas_h: c.height, parallel_compile: PARALLEL(), gpu: (gpuFam ??= gpuFamily(renderer.getContext())),
       ...shaderTiming.take(), ...programPool.take(), ...loadInfo(r), ...settleInfo(r),
     };
     programPool.note(poolKey(f.cfg.location)); // (what this start used: compiled ahead next session)
@@ -1774,7 +1777,10 @@ function applyQuality() {
   // Under load shed the bloom pass instead.
   post.enabled = tier !== 'low'; post.bloom.enabled = perf.level < 2;
   post.setSamples(0); // MSAA cost 7-22 ms/frame at these resolutions; SMAA does the job for ~1 ms
-  post.setSMAA(isHigh(tier) && perf.level < 2);
+  // Settings > Smooth edges at every tier (#564): Low the canvas's MSAA (above), Medium FXAA-lite in the grade pass (an
+  // MSAA scene target would write every sample out on a tiled GPU: three only discards them on Oculus), High/Ultra SMAA
+  post.setSMAA(isHigh(tier) && perf.level < 2 && smoothEdges());
+  post.setFXAA(tier === 'medium' && smoothEdges());
   post.setUltra(tier === 'ultra' && perf.level < 1); // AO and sun shafts: the first things Auto sheds on Ultra
   post.setSharpen(renderer.getPixelRatio() < (window.devicePixelRatio || 1) - 0.01 ? 0.6 : 0.2);
   renderer.shadowMap.type = isHigh(tier) ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
