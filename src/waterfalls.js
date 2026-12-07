@@ -17,8 +17,8 @@ const NOISE_GLSL = /* glsl */`
   float wfN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(wfH(i), wfH(i + vec2(1.0, 0.0)), f.x), mix(wfH(i + vec2(0.0, 1.0)), wfH(i + 1.0), f.x), f.y); }`;
 
 // the lip, foot and outward direction of the cliff nearest (x, z) within r m (null: no cliff there)
-export function snapFall(h, x, z, r = 200, maxDrop = 1e4) {
-  const g = (px, pz) => { const e = 4; return [(h(px + e, pz) - h(px - e, pz)) / (2 * e), (h(px, pz + e) - h(px, pz - e)) / (2 * e)]; };
+export function snapFall(h, x, z, r = 200, maxDrop = 1e4, base = 3) { // (base: half the run the walks' slope is taken over, m: wider on the 2 m cliff detail, whose ledges stopped a 3 m walk part way, #597)
+  const g = (px, pz) => { const e = Math.max(4, base); return [(h(px + e, pz) - h(px - e, pz)) / (2 * e), (h(px, pz + e) - h(px, pz - e)) / (2 * e)]; };
   let best = null, bs = 0;
   for (let dz = -r; dz <= r; dz += 8) for (let dx = -r; dx <= r; dx += 8) {
     if (dx * dx + dz * dz > r * r) continue;
@@ -27,10 +27,12 @@ export function snapFall(h, x, z, r = 200, maxDrop = 1e4) {
   }
   if (!best || bs < 0.9) return null;
   const l = Math.hypot(best[2], best[3]), dx = -best[2] / l, dz = -best[3] / l; // (downhill)
-  const slope = (px, pz) => (h(px - dx * 3, pz - dz * 3) - h(px + dx * 3, pz + dz * 3)) / 6;
+  const slope = (px, pz) => (h(px - dx * base, pz - dz * base) - h(px + dx * base, pz + dz * base)) / (2 * base);
   let tx = best[0], tz = best[1], bx = best[0], bz = best[1];
-  for (let i = 0; i < 150 && slope(tx, tz) > 0.55; i++) { tx -= dx * 3; tz -= dz * 3; } // up to the lip
-  for (let i = 0; i < 300 && slope(bx, bz) > 0.3; i++) { bx += dx * 3; bz += dz * 3; } // down to the foot
+  // (with a wider base, a bench no wider than the base ahead doesn't stop the walks (down: only on to a sheer drop): a fall in steps, as the Mürrenbach's)
+  const up = (px, pz) => slope(px, pz) > 0.55 || (base > 3 && slope(px - dx * base * 2, pz - dz * base * 2) > 0.55), down = (px, pz) => slope(px, pz) > 0.3 || (base > 3 && slope(px + dx * base * 2, pz + dz * base * 2) > 0.55);
+  for (let i = 0; i < 150 && up(tx, tz); i++) { tx -= dx * 3; tz -= dz * 3; } // up to the lip
+  for (let i = 0; i < 300 && down(bx, bz); i++) { bx += dx * 3; bz += dz * 3; } // down to the foot
   let top = h(tx, tz); const foot = h(bx, bz);
   if (top - foot < 25) return null;
   if (top - foot > maxDrop) { // (a fall seen only at its foot, e.g. Trümmelbach's outflow from inside the rock: its lowest maxDrop m)
@@ -43,7 +45,7 @@ export function snapFall(h, x, z, r = 200, maxDrop = 1e4) {
 export class Waterfalls {
   // w: the World; list: placeLook falls ([{ name, lat, lon, w: width at the lip m, r: search radius, max: drop shown m }])
   constructor(w, list) {
-    const meta = w.real?.meta, h = (x, z) => w.heightAt(x, z);
+    const meta = w.real?.meta, h = w.cliffLift ? (x, z) => w.sampleToday(x, z) + w.cliffLift(x, z) : (x, z) => w.heightAt(x, z);
     this.falls = [];
     // the ribbons: one mesh for all, a strip a fall, in the wall's plane (across: the wall's level direction), its centre
     // line from the lip to the foot: falling free where the wall is sheer (the line between them clear of it), else
@@ -51,7 +53,7 @@ export class Waterfalls {
     // floated 100 m in front of them); a few metres out from the lip, more lower down (spray)
     const P = [], A = [], I = [];
     for (const f of list) {
-      const [x, z] = meta ? toLocal(meta, f.lat, f.lon) : [f.x, f.z], s = snapFall(h, x, z, f.r || 200, f.max || 1e4); if (!s) continue;
+      const [x, z] = meta ? toLocal(meta, f.lat, f.lon) : [f.x, f.z], s = snapFall(h, x, z, f.r || 200, f.max || 1e4, w.cliffLift ? 10 : 3); if (!s) continue;
       const seed = this.falls.length * 0.37 + 0.11, drop = s.top[1] - s.foot[1], sx = -s.dir[1], sz = s.dir[0], W = f.w || 6, base = P.length / 3;
       for (let j = 0; j <= SEG; j++) {
         const t = j / SEG, o = 2 + 6 * Math.sqrt(t), cx = s.top[0] + (s.foot[0] - s.top[0]) * t + s.dir[0] * o, cz = s.top[2] + (s.foot[2] - s.top[2]) * t + s.dir[1] * o;

@@ -13,7 +13,8 @@
 //     dark the vertical cracks, bed: the thin beds' and the cycles' tone }
 //     face (#566 v2; none: the canyon's look): { shade / lit: a wall's colour factor turned from the sun / in it (rgb),
 //     streak: how dark the water streaks down the faces, veg: [colour, amount] of the grass on the ledges, beds: the
-//     limestone's beds' tone, rust: the rust stains between the streaks }; with it the close-range terms fade by each
+//     limestone's beds' tone, rust: the rust stains between the streaks, irregular: 0..1 how far the thin beds wander and
+//     break up (#597) }; with it the close-range terms fade by each
 //     pixel's footprint (distance, smooth normal), not fwidth (constant over each 20 m triangle: a brick grid)
 //     relief (shaders.js rockRelief; none: no relief): { tile: the relief texture's height on the wall (m), strength: its
 //     tilt of the normal, far: the distance (m) it's gone by, stone: 0 the canyon's ledges, 1 the limestone's beds }
@@ -85,7 +86,7 @@ const LOOKS = {
       // #566 v2, measured against the Stechelberg photo (shaded walls ~55,75,97, sunlit ~215,213,205): walls in shade
       // blue-grey (the sky light), in sun a pale neutral grey (the grade's warm tint above is taken back out by the
       // bluish band colour); dark water streaks down the faces, a little rust between them, grassy ledges
-      face: { shade: [0.24, 0.38, 0.68], lit: [0.72, 0.92, 1.36], streak: 0.3, veg: [0x4a5a2a, 0.85], beds: 0.04, rust: 0.5 },
+      face: { shade: [0.24, 0.38, 0.68], lit: [0.72, 0.92, 1.36], streak: 0.3, veg: [0x4a5a2a, 0.85], beds: 0.04, rust: 0.5, irregular: 1 },
       bands: [
         [-1e4, 0x969ca4], // Quinten limestone: the valley's walls
         [1450, 0x8e897e], // shales and marls above the walls
@@ -94,14 +95,15 @@ const LOOKS = {
       ],
     },
     // the valley's big falls (waterfalls.js), from their Wikipedia (de) coordinates, snapped to the wall there. w: the
-    // stream's width at the lip (m); max: the drop drawn (Trümmelbach falls inside the rock: only its outflow shows)
+    // stream's width at the lip (m); max: the drop drawn (Trümmelbach falls inside the rock: only its outflow shows; the others their real drop: the 2 m
+    // cliff detail's walls run on above some lips, #597)
     // the rivers and streams (streams.js, osm.json streams): the glacier water's milky grey-turquoise in sun (photos of the
     // Weisse Lütschine at Lauterbrunnen and Stechelberg) and its pale gravel banks
     streams: { water: 0x5aa7a8, bank: 0xa9a79e },
     falls: [
-      { name: 'Staubbach', lat: 46.58965, lon: 7.905505, w: 14 }, // 297 m free fall over the village
+      { name: 'Staubbach', lat: 46.58965, lon: 7.905505, w: 14, max: 300 }, // 297 m free fall over the village
       { name: 'Trümmelbach', lat: 46.5695875, lon: 7.91394444, w: 10, max: 35 },
-      { name: 'Mürrenbach', lat: 46.55521667, lon: 7.89710833, w: 10 }, // 417 m in steps down to Stechelberg
+      { name: 'Mürrenbach', lat: 46.55521667, lon: 7.89710833, w: 10, max: 420 }, // 417 m in steps down to Stechelberg
       { name: 'Mattenbach', lat: 46.546543, lon: 7.909857, w: 8 },
     ],
   },
@@ -143,7 +145,7 @@ export function rockUniforms(loc) {
     if (r.rim) { const c = new THREE.Color(r.rim.colour), l = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; const d = (r.rim.dim ?? 1) / l; rim.set(c.r * d, c.g * d, c.b * d, r.rim.mix); }
   }
   const F = r?.face || {}, shd = new THREE.Vector4(...(F.shade || [0.46, 0.4, 0.42]), F.shade ? 1 : 0), lit = new THREE.Vector4(...(F.lit || [1.08, 1.0, 0.94]), F.streak || 0);
-  const veg = F.veg ? new THREE.Vector4(...new THREE.Color(F.veg[0]).toArray(), F.veg[1]) : new THREE.Vector4(0, 0, 0, 0), face = new THREE.Vector4(F.beds || 0, F.rust || 0, 0, 0);
+  const veg = F.veg ? new THREE.Vector4(...new THREE.Color(F.veg[0]).toArray(), F.veg[1]) : new THREE.Vector4(0, 0, 0, 0), face = new THREE.Vector4(F.beds || 0, F.rust || 0, F.irregular || 0, 0);
   const rel = r?.relief ? new THREE.Vector4(1 / r.relief.tile, r.relief.strength, r.relief.far, r.relief.stone) : new THREE.Vector4(0, 0, 0, 0);
   return { rockRel: { value: rel }, rockBand: { value: band }, rockK: { value: k }, rockSun: { value: new THREE.Vector4(0, 1, 0, 0) }, rockRim: { value: rim }, rockCliff: { value: cliff }, rockOpt: { value: opt }, rockShd: { value: shd }, rockLit: { value: lit }, rockVeg: { value: veg }, rockFace: { value: face } }; // (rockSun: World.groundWB)
 }
