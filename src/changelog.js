@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.387.0', items: [
+    "The cliffs at the Grand Canyon and Lauterbrunnen now have real bumps: rock ledges, layers and cracks that light up in the sun and fall into shadow as you fly past.",
+  ] },
   { v: '1.386.0', items: [
     "New York's streets come alive on Medium, High and Ultra: people walk along the pavements, crowd into Times Square, stroll through Central Park, wait at the crossings and sit on park benches.",
     "Fire hydrants, green litter bins and park benches line the streets on High and Ultra, and on Ultra the cars stay fully detailed further away.",
