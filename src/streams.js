@@ -5,6 +5,9 @@
 // no textures. Each ribbon is at least ~2 pixels wide at any distance (the vertex shader widens it), so a 3 m stream
 // still shows from a 350 m flyby without a wider ribbon up close. The ribbon is drawn a little toward the camera
 // (its screen position unchanged) so the 20 m ground's triangles don't cut it.
+// Under forest (#597): a stream's reach through dense forest isn't drawn (the canopy hides the real one; drawn over the
+// trees' ground it read as a thin line through the woods). Forest from the place's mapped cover (RealWorld.forest),
+// averaged over ~25 m so a forest's ragged edge doesn't cut the line into dashes; rivers are always drawn.
 // Level knob (#584, program-neutral): STREAMS.level 2 rivers and streams, 1 rivers only, 0 none (the index's draw range:
 // rivers first). gpu_bench owner: world.streams.
 import * as THREE from 'three';
@@ -12,6 +15,7 @@ import { FOG } from './shaders.js';
 import { placeLook } from './placeLook.js';
 
 export const STREAMS = { level: 2 };
+const FOREST_HIDE = 0.5; // (the mapped forest's density over which a stream is under the canopy)
 const NOISE_GLSL = /* glsl */`
   float stH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float stN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(stH(i), stH(i + vec2(1.0, 0.0)), f.x), mix(stH(i + vec2(0.0, 1.0)), stH(i + 1.0), f.x), f.y); }`;
@@ -19,8 +23,9 @@ const NOISE_GLSL = /* glsl */`
 export class Streams {
   // w: the World; list: osm.json streams ([half width m, x, z, x, z, ...] downstream); look: placeLook streams
   constructor(w, list, look) {
-    const h = (x, z) => w.heightAt(x, z), wl = (w.waterLevel ?? -1e4) + 0.3;
+    const h = w.cliffLift ? (x, z) => w.sampleToday(x, z) + w.cliffLift(x, z) : (x, z) => w.heightAt(x, z), wl = (w.waterLevel ?? -1e4) + 0.3;
     const P = [], S = [], D = [], I = []; let nRiver = 0;
+    const fr = w.real?.forest ? (x, z) => w.real.forest(x, z) ?? 0 : null, openAt = (x, z) => { if (!fr) return true; let t = 0; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) t += fr(x + a * 12, z + b * 12); return t / 9 <= FOREST_HIDE; };
     const order = [...list].sort((a, b) => (b[0] >= 5) - (a[0] >= 5)); // (rivers first: the level knob's draw range)
     for (const r of order) {
       const hw = r[0], n = (r.length - 1) / 2; if (n < 2) continue;
@@ -29,7 +34,7 @@ export class Streams {
       for (let i = 0; i < n; i++) {
         const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1), dx = X(b) - X(a), dz = Z(b) - Z(a), L = Math.hypot(dx, dz) || 1;
         if (i) along += Math.hypot(X(i) - X(i - 1), Z(i) - Z(i - 1));
-        const slope = Math.max(0, (Y[a] - Y[b]) / L), wet = Y[i] > wl; // (in a lake: the lake's water draws it)
+        const slope = Math.max(0, (Y[a] - Y[b]) / L), wet = Y[i] > wl && (hw >= 5 || openAt(X(i), Z(i))); // (in a lake: the lake's water draws it; under forest: hidden)
         const base = P.length / 3;
         for (const k of [-1, 1]) { P.push(X(i), Y[i] + 0.5, Z(i)); S.push(k, along, slope, hw); D.push(-dz / L, dx / L); }
         if (prevA >= 0 && wet) I.push(prevA, base, prevA + 1, prevA + 1, base, base + 1);

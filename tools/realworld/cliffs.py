@@ -15,8 +15,14 @@ Stored per hi grid cell (8 x 8 lattice points, int16 at Q m) only where any is n
 
   A new place also goes in src/layout/cliff.js CLIFF_PLACES (the game fetches the file only for those).
   python3 tools/realworld/cliffs.py canyon          (fetches 3DEP into ~/.cache/skywright-real/<id>/3dep, ~40 tiles)
-  Needs: numpy, scipy, Pillow; node (tools/realworld/cliffbase.mjs: the game's ground, pads and roads).
-  Licence: USGS 3DEP is public domain.
+  python3 tools/realworld/cliffs.py lauterbrunnen   (swissALTI3D 2 m from swissheights.py's cache, #597)
+  Needs: numpy, scipy, Pillow; node (tools/realworld/cliffbase.mjs: the game's ground, pads and roads); for
+  Lauterbrunnen also tifffile + imagecodecs (swissheights.py).
+  Licence: USGS 3DEP is public domain; swissALTI3D is swisstopo open data (free use with attribution).
+
+Lauterbrunnen (#597): its region is a rectangle in Swiss LV95 (the valley from Lauterbrunnen to past Stechelberg, the
+Staubbach wall, the Mürren and Wengen cliffs), faded over EDGE m inside it; its source is swissALTI3D (2 m), and the
+village's and hamlets' buildings (osm.json, BLD_IN-BLD_OUT m) are kept out besides the roads, rails and pads.
 
 cliff.bin: 'SKC1', uint32 header length, header JSON { v, sub, sp, x0, z0 (the hi grid's origin), q, n (cells),
 regions }, padded to 4; then int32 [ci, cj] per cell (hi grid cell indices, sorted by cj then ci); then int16 [sub *
@@ -35,7 +41,10 @@ STEEP, DILATE, FEATHER = 45.0, 8.0, 16.0
 ROAD_IN, ROAD_OUT, PAD_IN, PAD_OUT, EDGE = 25.0, 70.0, 60.0, 120.0, 150.0
 # the regions baked (local metres x0, z0, x1, z1): the South Rim's walls from the Village to past Grandeur Point (the
 # canyon jump, #582) and what's in view from it; the inner gorge below the Bright Angel Trail
-REGIONS = {'canyon': [[-10000, -13800, -2500, -9300], [-9600, -17500, -5200, -13800]]}
+REGIONS = {'canyon': [[-10000, -13800, -2500, -9300], [-9600, -17500, -5200, -13800]],
+           # LV95 E0, N0, E1, N1 (m): the valley's walls from Lauterbrunnen to past Stechelberg, the Mürren and Wengen cliffs
+           'lauterbrunnen': {'lv95': [2633900, 1153300, 2637600, 1161800]}}
+BLD_IN, BLD_OUT = 20.0, 60.0
 DEP = 'https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage'
 PX = 2e-5  # degrees a pixel (~2.2 m north-south, ~1.8 m east-west at 36 N)
 TILE = 1000
@@ -83,11 +92,22 @@ class Dem:
         return ndimage.map_coordinates(self.A, [y.ravel(), x.ravel()], order=1, mode='nearest', cval=np.nan).reshape(la.shape)
 
 
+class SwissDem:
+    """swissALTI3D (swissheights.py's tiles, LV95 2 m) with Dem's sample(lat, lon)."""
+    def __init__(self):
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import swissheights as SH
+        self.SH = SH; self.S = SH.Swiss(os.path.expanduser('~/.cache/skywright-real/lauterbrunnen/swissalti3d'))
+        if not self.S.t: raise IOError('no swissALTI3D tiles: run tools/realworld/swissheights.py first')
+
+    def sample(self, la, lo):
+        E, N = self.SH.wgs_to_lv95(la, lo); return self.S.sample(E, N)
+
+
 def smoothstep(a, b, x):
     t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
 
 
-def bake_region(M, D, base, box):
+def bake_region(M, D, base, box, clip=None, blds=None):
     g = base['grid']; sp = g['sp']; f = sp / SUB
     # the lattice: whole hi cells over the box, inside the base's window
     ci0 = max(base['i0'], math.floor((box[0] - g['x0']) / sp)); cj0 = max(base['j0'], math.floor((box[1] - g['z0']) / sp))
@@ -122,6 +142,13 @@ def bake_region(M, D, base, box):
     pf = ndimage.map_coordinates(pad.astype(np.float32), [GJ.ravel(), GI.ravel()], order=0, mode='constant').reshape(GI.shape) > 0.5
     dP = ndimage.distance_transform_edt(~pf) * f if pf.any() else np.full(XX.shape, np.inf)
     edge = np.minimum.reduce([XX - xs[0], xs[-1] - XX, ZZ - zs[0], zs[-1] - ZZ])
+    if clip is not None:  # (a rectangle in LV95: the edge's distance in it, ~metres)
+        E, N = D.SH.wgs_to_lv95(la, lo); edge = np.minimum.reduce([E - clip[0], clip[2] - E, N - clip[1], clip[3] - N])
+    if blds is not None:  # (the villages' buildings: their outlines' points, rasterised)
+        bm = np.zeros(XX.shape, bool); ii = np.round((blds[:, 0] - xs[0]) / f).astype(int); jj = np.round((blds[:, 1] - zs[0]) / f).astype(int)
+        k = (ii >= 0) & (jj >= 0) & (ii < nI) & (jj < nJ); bm[jj[k], ii[k]] = True
+        dB = ndimage.distance_transform_edt(~bm) * f if bm.any() else np.full(XX.shape, np.inf)
+        w = w * smoothstep(BLD_IN, BLD_OUT, dB)
     w = w * smoothstep(ROAD_IN, ROAD_OUT, road) * smoothstep(PAD_IN, PAD_OUT, dP) * smoothstep(0, EDGE, edge) * valid
     rw = r * w
     print(f'  box {box}: {nI}x{nJ} points, steep {steep.mean():.3f}, weighted {np.mean(w > 0.01):.3f}, |dh| p50/p99/max over w>0.5: '
@@ -139,18 +166,26 @@ def bake_region(M, D, base, box):
 
 def main():
     place = sys.argv[1] if len(sys.argv) > 1 else 'canyon'
-    M = json.load(open(f'{ROOT}/assets/real/{place}/meta.json')); boxes = REGIONS[place]
+    M = json.load(open(f'{ROOT}/assets/real/{place}/meta.json')); boxes = REGIONS[place]; clip = blds = None
+    if isinstance(boxes, dict):  # (an LV95 rectangle: its local box, the rectangle clipped in bake_region)
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import swissheights as SH
+        clip = boxes['lv95']; E0, N0, E1, N1 = clip; la, lo = SH.lv95_to_wgs(np.array([E0, E0, E1, E1], float), np.array([N0, N1, N0, N1], float))
+        x, z = SH.to_local(M, la, lo); boxes = [[math.floor(x.min()), math.floor(z.min()), math.ceil(x.max()), math.ceil(z.max())]]
+        osm = json.load(open(f'{ROOT}/assets/real/{place}/osm.json'))
+        P = [np.asarray(b[-1], float).reshape(-1, 2) for b in osm.get('buildings', []) if len(b[-1]) >= 2]
+        P = [p for p in P if p[:, 0].max() > boxes[0][0] and p[:, 0].min() < boxes[0][2] and p[:, 1].max() > boxes[0][1] and p[:, 1].min() < boxes[0][3]]
+        blds = np.concatenate(P) if P else np.zeros((0, 2)); print(f'{place}: region {boxes[0]}, {len(P)} buildings', flush=True)
     U = [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)]
     bp = os.path.expanduser(f'~/.cache/skywright-real/{place}/cliffbase.json')
     subprocess.run(['node', '--import', './tools/test/node/setup.mjs', 'tools/realworld/cliffbase.mjs', place, *map(str, U), bp], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     base = json.load(open(bp))
     cs = [to_latlon(M, x, z) for x in (U[0], U[2]) for z in (U[1], U[3])]
-    D = Dem(os.path.expanduser(f'~/.cache/skywright-real/{place}/3dep'), min(c[0] for c in cs) - 0.002, max(c[0] for c in cs) + 0.002, min(c[1] for c in cs) - 0.002, max(c[1] for c in cs) + 0.002)
+    D = SwissDem() if clip else Dem(os.path.expanduser(f'~/.cache/skywright-real/{place}/3dep'), min(c[0] for c in cs) - 0.002, max(c[0] for c in cs) + 0.002, min(c[1] for c in cs) - 0.002, max(c[1] for c in cs) + 0.002)
     cells = {}
-    for b in boxes: cells.update(bake_region(M, D, base, b))  # (boxes share an edge: the later one's cells win, both weigh 0 there)
+    for b in boxes: cells.update(bake_region(M, D, base, b, clip, blds))  # (boxes share an edge: the later one's cells win, both weigh 0 there)
     keys = sorted(cells, key=lambda k: (k[1], k[0]))
     g = base['grid']
-    hdr = json.dumps({'v': 1, 'sub': SUB, 'sp': g['sp'], 'x0': g['x0'], 'z0': g['z0'], 'q': Q, 'n': len(keys), 'regions': boxes}, separators=(',', ':')).encode()
+    hdr = json.dumps({'v': 1, 'sub': SUB, 'sp': g['sp'], 'x0': g['x0'], 'z0': g['z0'], 'q': Q, 'n': len(keys), 'regions': REGIONS[place]}, separators=(',', ':')).encode()
     hl = len(hdr) + (-(8 + len(hdr)) % 4); hdr = hdr + b' ' * (hl - len(hdr))
     V = np.stack([cells[k] for k in keys]).astype(np.int32) if keys else np.zeros((0, SUB, SUB), np.int32)
     Dl = np.concatenate([V[:, :, :1], np.diff(V, axis=2)], axis=2).astype('<i2').view(np.uint8).reshape(-1, 2)  # (each row from its first point: steps)

@@ -234,9 +234,13 @@ function paintAtlas(CELL, photo) {
   at(C.WIN_TALL); base(MAT.plaster, 1); window_(47, 17, 34, 90, { transom: 0.22 }); shutters(47, 17, 34, 90, '#4f7f9a'); P(40, 104, 48, 3, '#2a2a2a', { z: 190, rough: 0.4 }); for (let k = 42; k < 88; k += 5) P(k, 90, 1.5, 15, '#2a2a2a', { z: 190, rough: 0.4 }); done();
   at(C.DOOR); base(MAT.plaster, 1); door(42, 26, 44, 102, '#6b4529'); P(36, 16, 56, 6, '#b8b4ac', { z: 170 }); done();
   // chalet timber: horizontal boards, window with flower box; a pair of small windows with red/white shutters
-  at(C.WOOD); base(MAT.chalet, 0.35); done();
-  at(C.WOOD_WIN); base(MAT.chalet, 0.35); window_(42, 26, 44, 52, { frame: '#efe8da', sill: null }); flowerBox(36, 87, 56); done();
-  at(C.WOOD_DOOR); base(MAT.chalet, 0.35); door(40, 22, 48, 106, '#5a3a20', { frame: '#7a5a3a' }); P(34, 12, 60, 8, '#4a3020', { z: 170 }); done();
+  // (#597) the photo's weathered boards are near black once lit at Low: screened with a warm brown, so the timber reads
+  // as the Lauterbrunnen, Wengen and Mürren chalets' in sun (old ones ~(105,70,45), newer honey ~(195,140,85); the
+  // per-building tints, realBuildings.js WALLS.wood, spread them over that range), the boards' grain kept
+  const chaletWood = () => { g.save(); g.globalCompositeOperation = 'screen'; g.fillStyle = '#6e3c14'; g.fillRect(0, 0, 128, 128); g.restore(); };
+  at(C.WOOD); base(MAT.chalet, 0.35); chaletWood(); done();
+  at(C.WOOD_WIN); base(MAT.chalet, 0.35); chaletWood(); window_(42, 26, 44, 52, { frame: '#efe8da', sill: null }); flowerBox(36, 87, 56); done();
+  at(C.WOOD_DOOR); base(MAT.chalet, 0.35); chaletWood(); door(40, 22, 48, 106, '#5a3a20', { frame: '#7a5a3a' }); P(34, 12, 60, 8, '#4a3020', { z: 170 }); done();
   // natural wood from the pale painted-board photo: its hue and saturation replaced by a wood colour (the luminance kept),
   // so the building's tint can make it any timber from pale to brown
   const woodWash = (mat, col, a) => { base(mat, 1); g.save(); g.globalCompositeOperation = 'color'; g.globalAlpha = a; g.fillStyle = col; g.fillRect(0, 0, 128, 128); g.restore(); };

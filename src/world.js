@@ -44,6 +44,7 @@ import { Marina } from './marina.js';
 import { WaterParks } from './waterPark.js';
 import { MOON_U, moonAge, moonPhase, moonLagHours, loadMoonTexture } from './moon.js';
 import { Layout } from './layout/runtime.js';
+import { cliffSampler } from './layout/cliff.js';
 import { junctionShapes } from './junctions.js';
 import { layoutWanted } from './layout/format.js';
 import { decodeNet, netHeader, netKey } from './netBake.js';
@@ -155,6 +156,7 @@ export class World {
     this.buildRunway();
     this.buildAirport();
     this.flora = new Flora(this);
+    this.cliffLift = this.layout?.clv ? cliffSampler(this.layout.cl) : null; // (#597: the layout's cliff detail's lift, layout/cliff.js: the falls and streams sit on the walls drawn)
     this.falls = makeWaterfalls(this); // (a place's big waterfalls: placeLook.js falls)
     this.streams = makeStreams(this); // (its rivers and streams as water ribbons: placeLook.js streams, osm.json streams)
     if (this.real) this.net.towns = this.real.towns(this);
