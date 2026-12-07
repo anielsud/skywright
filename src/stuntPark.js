@@ -109,7 +109,7 @@ export function planStunts(w, cfg) {
   const c = Math.cos(site.yaw), s = Math.sin(site.yaw);
   let sum = 0, n = 0;
   for (let x = -L.pad[0]; x <= L.pad[0]; x += 24) for (let z = -L.pad[1]; z <= L.pad[1]; z += 24) { sum += w.height(site.x + (x * c + z * s), site.z + (-x * s + z * c)); n++; }
-  const pad = { x: site.x, z: site.z, c, s, hx: L.pad[0] + L.flat, hz: L.pad[1] + L.flat, blend: L.blend, h: Math.round((sum / n) * 10) / 10, fill: L.fill };
+  const pad = { x: site.x, z: site.z, c, s, hx: L.pad[0] + L.flat, hz: L.pad[1] + L.flat, blend: L.blend, h: Math.round((site.atJump ? evel.hA : sum / n) * 10) / 10, fill: L.fill }; // (at the jump: level with its launch rim, so the link lane onto the run-up is flat)
   const plan = { cfg, layout: L, theme: THEMES[cfg.theme || 'canyon'], site, park: { x: site.x, z: site.z, yaw: site.yaw, h: pad.h, link: site.link || 0, linkDy: evel && site.link ? evel.hA - pad.h : 0 }, pads: [pad] };
   if (evel) { plan.evel = evel; plan.pads.push(...evel.pads); }
   // where a real road crossing a site is closed (realworld.js network: no road mesh, no traffic there): the park's pad,

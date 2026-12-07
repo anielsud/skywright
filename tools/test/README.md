@@ -344,7 +344,7 @@ lane-keeping steer; gusts zeroed so every run is the same), in Pilot and Arcade.
 
 Every place uses the same layout ('compact'), so the track, ramps, loop and bowl are the same mesh in the park's own
 frame everywhere. What a place changes is its site, the ground levelled under it, the pad's height (the Grand Canyon's
-is at 2,169 m: thinner air), the ground under the track (sand at the Grand Canyon), the wind, the theme (the mesa
+is at 2,113 m: thinner air), the ground under the track (sand at the Grand Canyon), the wind, the theme (the mesa
 jump's surfaces), the road start, and at the Grand Canyon the link lane and fork to the canyon jump. So the full set of
 runs is driven once, and per place only what depends on the place. It is a Node suite (real Worlds built in Node:
 `node/world.mjs`) plus a short browser check (`placecheck.py`):

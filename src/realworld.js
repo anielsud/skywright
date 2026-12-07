@@ -82,10 +82,15 @@ export const REAL_LOCATIONS = {
     seed: 37, rwyH: 2002, water: 200, north: 40.5, cloudBase: 4300, trees: 'pine', snowline: 99999, erosion: false, desert: true,
     fogBase: 1300, // haze settles into the canyon
     marina: { river: true, at: [2330, -17474], r: 4000, waves: 0.02 }, // boats: a landing on the Colorado (flat water near Phantom Ranch)
-    // the daredevil area on the South Rim: the canyon jump (src/evelJump.js) across a side canyon, found near this hint
-    // (stuntSite.js findGap), and the stunt park (src/stuntPark.js) right behind its run-up, its track feeding the jump
+    // the daredevil area on the South Rim by Grandeur Point (between the Village and Yavapai Point): the canyon jump
+    // (src/evelJump.js) along the rim, across a notch in it with the main canyon's walls opening beside the flight,
+    // found near this hint (stuntSite.js findGap: rise/level, the far rim 16 m up and the rim ground's slope; edge, its
+    // run-out ends 250 m inside the core; the line held east of the notch's mouth, so the park clears a gully off the
+    // rim), and the stunt park (src/stuntPark.js) right behind its run-up, its track feeding the jump (on the rim ground
+    // between the canyon's edge and the Village, levelled as the compact layout's own; the street it crosses is closed
+    // there, planStunts cut)
     roadStart: { place: 'Tusayan', maxClass: 1 }, // cars and bikes 'On the road': the main road through Tusayan, by the airport (landStart.js)
-    stunts: { atJump: true, layout: 'compact', flat: 60, blend: 80, fill: 0, evel: { near: [1420, -10100], heading: 200, span: 140, turn: 16, dip: 150 } },
+    stunts: { atJump: true, layout: 'compact', evel: { near: [-6350, -10130], heading: 278, span: 10, turn: 2, dip: 140, rise: 25, level: 25, edge: 250 } },
     satGain: 1.05, // NAIP is brighter than Sentinel-2
     cliff: [0.36, 0.24, 0.18, 0.4], // the walls: red-stained limestone and sandstone (the deshadowed photos see most of them)
     sunLat: 36.05, // the real sun path: sunset light from the west on the canyon walls (world.js setTime)
