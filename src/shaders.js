@@ -326,10 +326,10 @@ export function installFog() {
 }
 
 // ---------- terrain material ----------
-// patch=true: the near-camera patch and the streamed outer tiles, which skip the ground-detail area (detailRect, set on
+// patch=true: the near-camera patch and the streamed outer tiles, which skip the ground-detail area (skipRect, set on
 // the patch's own material only); patch='detail': the ground-detail mesh itself (World.updateDetail), lit by its own
 // normals (the baked normal map is the grid's: it has no embankments); otherwise the coarse core mesh, which skips
-// the patch area.
+// the patch area (its own skipRect). Core, patch and tiles share one program: the same code, a uniform apart (#501).
 // the tunnels' tubes near the camera (World.update fills these): the ground doesn't draw inside them, so where the
 // terrain mesh's coarse triangles dip into a tube near its portal the tube is seen, not grass (#228)
 // tubeBox: every listed tube's box (x0, z0, x1, z1, its radius in), tubeY: the heights a point inside one can have
@@ -345,7 +345,7 @@ export function terrainMaterial(maps, patch = false) {
   const real = !!maps.detailU?.satHi; // real-world location: satellite imagery replaces the baked ground colour
   const U = { albedoTex: { value: maps.albedo }, normTex: { value: maps.normal }, shadowTex: { value: maps.shadow },
     tOrig: { value: maps.orig }, tSpan: { value: maps.span }, sOrig: { value: maps.sOrig || maps.orig }, sSpan: { value: maps.sSpan || maps.span },
-    shadowOn: { value: maps.shadowOn ?? 1 }, patchRect: { value: new THREE.Vector4(1e9, 1e9, -1e9, -1e9) }, detailRect: { value: new THREE.Vector4(1e9, 1e9, -1e9, -1e9) }, ...maps.detailU,
+    shadowOn: { value: maps.shadowOn ?? 1 }, skipRect: { value: new THREE.Vector4(1e9, 1e9, -1e9, -1e9) }, ...maps.detailU,
     coverTex: { value: maps.city?.tex ?? NO_COVER }, coverR: { value: maps.city?.rect ?? new THREE.Vector3(0, 0, 0) } }; // (no city: coverR.z = 0 switches the paving off)
   mat.userData.U = U;
   // real-world: no beach detail and no baked hydrology (the imagery has both); keeps the terrain within 16 texture
@@ -360,7 +360,7 @@ export function terrainMaterial(maps, patch = false) {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTW = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 vTW; varying vec3 vWN; uniform sampler2D albedoTex; uniform sampler2D normTex; uniform sampler2D shadowTex;
-      uniform vec2 tOrig; uniform float tSpan; uniform vec2 sOrig; uniform float sSpan; uniform float shadowOn; uniform vec4 patchRect; uniform vec4 detailRect; uniform int tubeN; uniform vec4 tubeA[24]; uniform vec4 tubeB[24]; uniform vec4 tubeBox; uniform vec2 tubeY;
+      uniform vec2 tOrig; uniform float tSpan; uniform vec2 sOrig; uniform float sSpan; uniform float shadowOn; uniform vec4 skipRect; uniform int tubeN; uniform vec4 tubeA[24]; uniform vec4 tubeB[24]; uniform vec4 tubeBox; uniform vec2 tubeY;
       #ifdef TERRAIN_LAND
       uniform sampler2D landTex; uniform float landOn; uniform float landDry; uniform vec2 landOrig; uniform float landSpan; uniform vec3 waterTint; uniform float uTime;
       #endif
@@ -371,7 +371,7 @@ export function terrainMaterial(maps, patch = false) {
       .replace('#include <map_fragment>', `
         if (vTW.x > tubeBox.x && vTW.x < tubeBox.z && vTW.z > tubeBox.y && vTW.z < tubeBox.w && vTW.y > tubeY.x && vTW.y < tubeY.y) for (int i = 0; i < 24; i++) { if (i >= tubeN) break; vec3 a = tubeA[i].xyz, b = tubeB[i].xyz; vec2 ab = b.xz - a.xz; float tt = clamp(dot(vTW.xz - a.xz, ab) / max(dot(ab, ab), 1e-3), 0.0, 1.0); float fy = mix(a.y, b.y, tt);
           if (length(vTW.xz - a.xz - ab * tt) < tubeA[i].w && vTW.y > fy - 0.6 && vTW.y < fy + 5.9) discard; } // (inside a tunnel's tube)
-        ${detail ? '' : patch ? 'if (vTW.x > detailRect.x && vTW.x < detailRect.z && vTW.z > detailRect.y && vTW.z < detailRect.w) discard;' : 'if (vTW.x > patchRect.x && vTW.x < patchRect.z && vTW.z > patchRect.y && vTW.z < patchRect.w) discard;'}
+        ${detail ? '' : 'if (vTW.x > skipRect.x && vTW.x < skipRect.z && vTW.z > skipRect.y && vTW.z < skipRect.w) discard;'}
         vec2 tuv = (vTW.xz - tOrig) / tSpan; // texel centres sit exactly on the bake grid points
         vec4 alb = texture2D(albedoTex, tuv);
         vec4 nrmS = texture2D(normTex, tuv);
@@ -430,7 +430,8 @@ export function terrainMaterial(maps, patch = false) {
         'getDirectionalLightInfo( directionalLight, directLight );',
         'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= terrainShadow;'));
   };
-  mat.customProgramCacheKey = () => (detail ? 'terrain3-detail-' : patch ? 'terrain3-patch-' : 'terrain3-') + (real ? 'real' : maps.detailU?.key || '') + (lean ? '-lean' : '');
+  mat.customProgramCacheKey = () => (detail ? 'terrain3-detail-' : 'terrain3-') + // (core and patch: the same code, only skipRect's value differs: one program, #501)
+    (real ? 'real' : maps.detailU?.key || '') + (lean ? '-lean' : '');
   return mat;
 }
 

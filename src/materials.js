@@ -6,6 +6,17 @@ function cached(key, make) { if (!cache.has(key)) cache.set(key, make()); return
 
 // Subtle procedural grime/roughness texture so surfaces don't look like plastic.
 let _grime;
+// Glass drawn in one pass at Low in flight (#501). three.js draws a transparent double-sided material twice (its back
+// faces, then its front faces), each pass a program of its own (FLIP_SIDED, then front). The vehicles' glass (canopies,
+// windows: userData.glassLow) is drawn in one pass instead while GLASS.onePass is on (main.js: a Low flight; off in the
+// hangar), as our own plane's canopy already was (acBatch.js onePass): one program (DOUBLE_SIDED, whose only extra is
+// the normal flipped on back faces) instead of two, and one draw instead of two. Where glass is seen through glass (the
+// far side of a canopy behind its near side) the two may blend in the other order: faint either way.
+// A getter, not a value, so every copy (acBatch.js, parkedBatch.js: clones keep userData) follows the switch.
+export const GLASS = { onePass: false };
+Object.defineProperty(THREE.Material.prototype, 'forceSinglePass', { configurable: true,
+  get() { return this.userData?.glassLow ? GLASS.onePass || !!this._fsp : !!this._fsp; }, set(v) { this._fsp = v; } });
+
 export function grimeTexture() {
   if (_grime) return _grime;
   const s = 256, c = document.createElement('canvas'); c.width = c.height = s;
@@ -60,7 +71,7 @@ export const M = {
   propTip: () => cached('propTip', () => new THREE.MeshStandardMaterial({ color: 0xf2c300, metalness: 0.2, roughness: 0.5 })),
   glass: (tint = 0x9fc6e0) => cached('glass' + tint, () => new THREE.MeshPhysicalMaterial({
     color: tint, metalness: 0.1, roughness: 0.04, transparent: true, opacity: 0.38, envMapIntensity: 1.6,
-    clearcoat: 1, side: THREE.DoubleSide, depthWrite: false,
+    clearcoat: 1, side: THREE.DoubleSide, depthWrite: false, userData: { glassLow: true }, // (GLASS above)
   })),
   propDisc: () => cached('pdisc', () => new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false, forceSinglePass: true })), // (a flat disc: its two sides never overlap, so one pass, not three.js's back-then-front two, #434)
   flame: () => cached('flame', () => new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 1.5, 0.5), transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })),

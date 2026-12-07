@@ -610,13 +610,13 @@ export class World {
   detailLift(DS) { return DS * (this.loc.city ? 0.05 : 0.15); }
   updateDetail(cp) {
     if (!this.detail) return;
-    const D = this.detailD, DS = this.detailS, ext = D * DS, half = this.half, hide = () => { if (this.detail.visible) { this.detail.visible = false; this.patchMat.userData.U.detailRect.value.set(1e9, 1e9, -1e9, -1e9); } };
+    const D = this.detailD, DS = this.detailS, ext = D * DS, half = this.half, hide = () => { if (this.detail.visible) { this.detail.visible = false; this.patchMat.userData.U.skipRect.value.set(1e9, 1e9, -1e9, -1e9); } };
     const lim = half - ext / 2 - 10, inCore = Math.abs(cp.x) < lim && Math.abs(cp.z) < lim;
     if (!inCore || !this.patch?.visible || cp.y - this.sampleGrid(cp.x, cp.z) > ext * 0.75) return hide();
     let i0 = Math.round(cp.x / DS) - D / 2, j0 = Math.round(cp.z / DS) - D / 2;
     if (this.detail.visible && this.detailAt && Math.abs(i0 - this.detailAt[0]) < D / 6 && Math.abs(j0 - this.detailAt[1]) < D / 6) return;
     // inside the patch (it moves in bigger steps): wait for it to catch up
-    const pr = this.terrainMat.userData.U.patchRect.value, x0 = i0 * DS, z0 = j0 * DS;
+    const pr = this.terrainMat.userData.U.skipRect.value, x0 = i0 * DS, z0 = j0 * DS;
     if (x0 < pr.x || z0 < pr.y || x0 + ext > pr.z || z0 + ext > pr.w) return hide();
     this.detailAt = [i0, j0];
     const n = D + 1, P = this.detail.geometry.attributes.position.array, N = this.detail.geometry.attributes.normal.array;
@@ -646,7 +646,7 @@ export class World {
     for (let r = 0; r < ring.length; r++) { const a = ring[r] * 3, o = (n * n + r) * 3; P[o] = P[a]; P[o + 1] = P[a + 1] - 1; P[o + 2] = P[a + 2]; N[o] = N[a]; N[o + 1] = N[a + 1]; N[o + 2] = N[a + 2]; }
     const g = this.detail.geometry; g.attributes.position.needsUpdate = true; g.attributes.normal.needsUpdate = true;
     this.detail.visible = true;
-    this.patchMat.userData.U.detailRect.value.set(x0 + B * DS * 0.5, z0 + B * DS * 0.5, x0 + ext - B * DS * 0.5, z0 + ext - B * DS * 0.5);
+    this.patchMat.userData.U.skipRect.value.set(x0 + B * DS * 0.5, z0 + B * DS * 0.5, x0 + ext - B * DS * 0.5, z0 + ext - B * DS * 0.5);
   }
   updatePatch(cp) {
     if (!this.patch) return;
@@ -655,7 +655,7 @@ export class World {
     let i0 = Math.round((cp.x + half) / st) - P / 2, j0 = Math.round((cp.z + half) / st) - P / 2;
     i0 = Math.max(0, Math.min(R - P, i0)); j0 = Math.max(0, Math.min(R - P, j0));
     const far = Math.abs(cp.x) > half + P * st * 0.3 || Math.abs(cp.z) > half + P * st * 0.3;
-    if (far) { if (this.patch.visible) { this.patch.visible = false; this.terrainMat.userData.U.patchRect.value.set(1e9, 1e9, -1e9, -1e9); } return; }
+    if (far) { if (this.patch.visible) { this.patch.visible = false; this.terrainMat.userData.U.skipRect.value.set(1e9, 1e9, -1e9, -1e9); } return; }
     if (this.patchAt && Math.abs(i0 - this.patchAt[0]) < P / 6 && Math.abs(j0 - this.patchAt[1]) < P / 6) return;
     this.patchAt = [i0, j0];
     const n = P + 1, pos = this.patch.geometry.attributes.position.array, H = this.Hh, W = R + 1;
@@ -666,7 +666,7 @@ export class World {
     }
     const g = this.patch.geometry; g.attributes.position.needsUpdate = true; g.computeBoundingSphere();
     this.patch.visible = true;
-    this.terrainMat.userData.U.patchRect.value.set(-half + i0 * st, -half + j0 * st, -half + (i0 + P) * st, -half + (j0 + P) * st);
+    this.terrainMat.userData.U.skipRect.value.set(-half + i0 * st, -half + j0 * st, -half + (i0 + P) * st, -half + (j0 + P) * st);
   }
   heightAt(x, z) { return this.sampleGrid(x, z); }
   maxGround(x, z) {

@@ -403,7 +403,7 @@ export async function junctionCheck(w, { detail = true, keep = false, within = n
       const cx = (Math.floor(L[0].j.x / Q) + 0.5) * Q, cz = (Math.floor(L[0].j.z / Q) + 0.5) * Q, cp = { x: cx, y: w.sampleGrid(cx, cz) + 3, z: cz };
       // where updateDetail would put the mesh, and whether it would show it (in the core, inside the patch)
       const i0 = Math.round(cx / DS) - D / 2, j0 = Math.round(cz / DS) - D / 2, x0 = i0 * DS, z0 = j0 * DS, ext = D * DS, lim = w.half - ext / 2 - 10;
-      w.patchAt = null; w.updatePatch(cp); const pr = w.terrainMat.userData.U.patchRect.value;
+      w.patchAt = null; w.updatePatch(cp); const pr = w.terrainMat.userData.U.skipRect.value;
       if (!(Math.abs(cx) < lim && Math.abs(cz) < lim) || !w.patch?.visible || x0 < pr.x || z0 < pr.y || x0 + ext > pr.z || z0 + ext > pr.w) continue;
       shown.push(cp);
       const det = (x, z) => { const fx = (x - x0) / DS, fz = (z - z0) / DS; if (fx < B || fz < B || fx >= D - B || fz >= D - B) return null; const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, vv = fz - j, h = (a, b) => lat(i0 + i + a, j0 + j + b);
