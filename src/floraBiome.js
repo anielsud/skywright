@@ -62,7 +62,7 @@ function biomeAll(loc, wl) {
       { sp: 'shrub', opts: { s: 0.45, uv: UV.juniper, tint: [0.36, 0.44, 0.3], bloom: [1.3, 0.5, 0.6], bp: 0.3 }, variants: 2, dens: (e) => (0.015 + e.E * 0.12 + 0.12 * z(e, tl - 500, tl - 300, tl + 60, tl + 160)) * (1 - smoothstep(sn - 100, sn, e.h)) * ok(e.s, 0.45, 0.65) }, // alpenrose, by the tree line
       { sp: 'log', variants: 1, denseOnly: true, dens: (e) => e.F * e.C * 0.02 * (1 - smoothstep(tl - 200, tl, e.h)) * ok(e.s) },
       { sp: 'dead', variants: 1, dens: (e) => (0.002 + e.F * 0.005) * z(e, 300, 500, tl - 50, tl + 50) },
-      { sp: 'rock', opts: { tint: [0.34, 0.35, 0.4], moss: [0.16, 0.2, 0.08] }, variants: 3, rock: true, dens: (e) => (0.02 + 0.22 * smoothstep(0.22, 0.5, e.s) + 0.12 * smoothstep(sn - 500, sn - 200, e.h) + e.F * 0.015) * (1 - smoothstep(sn - 120, sn + 40, e.h)) },
+      { sp: 'rock', opts: { tint: loc.real ? [0.6, 0.61, 0.64] : [0.34, 0.35, 0.4], moss: [0.16, 0.2, 0.08] }, variants: 3, rock: true, dens: (e) => (0.02 + 0.22 * smoothstep(0.22, 0.5, e.s) + 0.12 * smoothstep(sn - 500, sn - 200, e.h) + e.F * 0.015) * (1 - smoothstep(sn - 120, sn + 40, e.h)) },
     ];
   }
   if (loc.id === 'islands') {

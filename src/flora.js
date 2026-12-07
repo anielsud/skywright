@@ -66,6 +66,12 @@ const SMALL_FAR = 2500; // shrubs, logs and stones vanish into the ground textur
 // convex 8-gon before it gave every tree the same round outline, its corners filled in the crown's colour). 8 spokes:
 // 9 vertices a tree, one more than the 8-gon; 12 looked the same from 300-600 m (#543)
 const IMP_K = 8, SOLID_D = 400;
+// (#566) past MID_D Low's solid form is a 4-spoke diamond (5 vertices, 4 triangles; spokes 0, 2, 4, 6 of the star,
+// lengthened by MID_K so a tree covers about as much as its 8-spoke star): a tree there is a few pixels tall. And the
+// two near forms (alpha-tested to SOLID_D, the 8-spoke star to MID_D) draw from their own instance buffer of just the
+// trees within MID_D + NEAR_PAD of the camera (refilled as it moves NEAR_MOVE m), not every chunk's every tree with
+// all but a few collapsed in the vertex shader: at Lauterbrunnen's cruise that was 1.61M of the frame's 1.9M triangles
+const MID_D = 700, MID_K = 1.2, NEAR_PAD = 150, NEAR_MOVE = 75;
 // the trees' meshes (models and impostors, all alpha-tested but Low's solid far form) draw after the rest of the opaque
 // world (renderOrder 0), before the sky (world.js, 1e4): the buildings and the ground in front of them reject their
 // fragments by depth first (#543; a shader with discard can't write early depth itself)
@@ -578,9 +584,9 @@ const LEAN_VERT_GLSL = (N) => `
         vec3 C = iPos.xyz + vec3(0.0, vr.w * sc, 0.0);
         vec3 toCam = cameraPosition - C; float cDist = length(toCam); vec3 vw = toCam / max(cDist, 1e-3);
         #ifdef IMP_SOLID
-        bool impOut = cDist < uSolid; // (nearer: the alpha-tested form draws it)
+        bool impOut = cDist < uSolid.x || cDist >= uSolid.y; // (nearer: the alpha-tested form or the 8-spoke one draws it; farther: the 4-spoke one, MID_D)
         #else
-        bool impOut = cDist >= uSolid; // (farther: the solid form draws it)
+        bool impOut = cDist >= uSolid.y; // (farther: the solid form draws it)
         #endif
         impOut = impOut || cDist < uLoCut - uBand || (iPos.w < 0.0 && cDist > ${SMALL_FAR.toFixed(1)}); // (or the full model here / too small to see)
         vec3 bx = vec3(0.0), by = vec3(0.0); vec2 impS = vec2(0.0); vL0 = vec2(0.0); vB0 = vec2(0.0); vYaw = vec2(1.0, 0.0);
@@ -600,7 +606,7 @@ const LEAN_VERT_GLSL = (N) => `
         #ifdef IMP_SOLID
         // (the crown's outline, widening to the whole tree's far away: the alpha-tested form's trees grow there too, their
         // alpha raised in the small mips, and a dot of a tree a few pixels wide read smaller than before without it)
-        float h = mix(sp.g, sp.b, smoothstep(800.0, 2500.0, cDist)) * 1.5;
+        float h = mix(sp.g, sp.b, smoothstep(800.0, 2500.0, cDist)) * 1.5 * position.y; // (position.y: the 4-spoke form's lengthening, MID_K)
         #else
         float h = sp.r * 1.5;
         #endif
@@ -657,17 +663,17 @@ function frameBasis(d) { const up = Math.abs(d.y) > 0.999 ? new V3(0, 0, -1) : n
 // to the actual view direction (in the tree's own frame, so yaw is honoured), blends them, and lights the result
 // with the captured normals.
 // (Low, lean: solid = the far form, no alpha test: see IMP_K / SOLID_D)
-function impostorMaterial(F, solid = false) {
+function impostorMaterial(F, solid = false, range = null) {
   const lean = F.w.qName === 'low';
   const mat = new THREE.MeshStandardMaterial({ map: F.impRT.textures[0], alphaTest: solid ? 0 : 0.5, roughness: 0.85, side: THREE.DoubleSide });
   const N = F.oct, nv = F.vars.length;
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, FOG, { uVar: F.uVar, uLoCut: F.loCut, uBand: F.band, tImpN: { value: F.impRT.textures[1] }, uDims: { value: new THREE.Vector2(F.impGX * N, F.impGY * N) }, uTransl: { value: 0.7 } });
-    if (lean) Object.assign(sh.uniforms, { tSup: { value: F.impSup.texture }, uSolid: F.uSolid });
+    if (lean) Object.assign(sh.uniforms, { tSup: { value: F.impSup.texture }, uSolid: { value: range } }); // (each form's own range: one program for the two solid forms)
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
         attribute vec4 iPos; attribute vec2 iData; uniform vec4 uVar[${nv}]; uniform float uLoCut; uniform float uBand; uniform vec2 uDims;
         #ifdef IMP_LEAN
-        uniform sampler2D tSup; uniform float uSolid;
+        uniform sampler2D tSup; uniform vec2 uSolid;
         varying vec2 vL0; varying vec2 vB0;
         #else
         varying vec2 vL0; varying vec2 vL1; varying vec2 vL2; varying vec4 vB01; varying vec2 vB2; varying vec3 vWt;
@@ -870,9 +876,10 @@ export class Flora {
     this.captured = false;
     // Low: each view's star (impostorSupport, filled by capture) and the solid far form (#543)
     this.impSup = W.qName === 'low' ? new THREE.WebGLRenderTarget(IMP_K, NV * N * N, { depthBuffer: false, generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }) : null;
-    this.uSolid = { value: this.T.solid || 1e9 };
-    this.impMat = impostorMaterial(this);
-    this.impSolidMat = this.impSup ? impostorMaterial(this, true) : null;
+    const S = this.T.solid || 1e9;
+    this.impMat = impostorMaterial(this, false, new THREE.Vector2(0, S));
+    this.impSolidMat = this.impSup ? impostorMaterial(this, true, new THREE.Vector2(S, MID_D)) : null; // (Low: the near solid form, 8 spokes)
+    this.impFarMat = this.impSup ? impostorMaterial(this, true, new THREE.Vector2(MID_D, 1e9)) : null; // (Low: the chunks' far form, 4 spokes)
     // impostors live in spatial chunks: off-screen chunks are culled, and a chunk is rebuilt (and re-uploaded) only when
     // one of its cells changes, not the whole forest every time
     this.imp = new THREE.Group(); this.imp.visible = false; this.group.add(this.imp);
@@ -881,6 +888,8 @@ export class Flora {
     this.impWarm = new THREE.Mesh(this.impBuf(1).g, this.impMat); this.impWarm.frustumCulled = false; this.group.add(standIn(this.impWarm));
     if (this.impSolidMat) { const w = new THREE.Mesh(this.impWarm.geometry, this.impSolidMat); w.frustumCulled = false; this.group.add(standIn(w)); }
     this.impCh = new Map(); this.impBig = new Map(); this.impDirtyCh = new Set(); this.impN = 0; this.impTmp = { pos: new Float32Array(0), data: new Float32Array(0) };
+    // Low: the near forms' own instances (updateNearImp), both drawn from one buffer
+    if (this.impSup) { const B = (this.nearImp = { B: this.impBuf(4096), at: null, dirty: true, n: 0 }).B; for (const m of (this.nearImp.meshes = [new THREE.Mesh(B.g, this.impMat), new THREE.Mesh(B.g, this.impSolidMat)])) { m.frustumCulled = false; m.visible = false; m.renderOrder = FLORA_ORDER; this.imp.add(m); } }
     for (const V of this.vars) V.ext = Math.abs(V.bC.y) + V.bR * 1.42; // reach of a quad from the tree's foot, per unit scale
     if (this.atlas.ready) this.capture();
     // streamed cells
@@ -907,14 +916,44 @@ export class Flora {
   impBuf(cap) {
     const g = new THREE.InstancedBufferGeometry();
     if (this.impSup) { // (Low: the star, a fan of IMP_K triangles round vertex IMP_K, its vertices numbered in position.x; the shader places them)
-      const nv = IMP_K + 1, pos = new Float32Array(nv * 3), idx = []; for (let k = 0; k < nv; k++) pos[k * 3] = k; for (let k = 0; k < IMP_K; k++) idx.push(IMP_K, k, (k + 1) % IMP_K);
+      const nv = IMP_K + 1, pos = new Float32Array(nv * 3), idx = []; for (let k = 0; k < nv; k++) { pos[k * 3] = k; pos[k * 3 + 1] = 1; } for (let k = 0; k < IMP_K; k++) idx.push(IMP_K, k, (k + 1) % IMP_K);
       g.setIndex(idx); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(nv * 2), 2)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nv * 3), 3));
     } else { const q = new THREE.PlaneGeometry(1, 1); g.index = q.index; g.setAttribute('position', q.attributes.position); g.setAttribute('uv', q.attributes.uv); g.setAttribute('normal', q.attributes.normal); }
     const pos = new Float32Array(cap * 4), data = new Float32Array(cap * 2);
     g.setAttribute('iPos', new THREE.InstancedBufferAttribute(pos, 4).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('iData', new THREE.InstancedBufferAttribute(data, 2).setUsage(THREE.DynamicDrawUsage));
     g.instanceCount = 0; g.boundingSphere = new THREE.Sphere();
-    return { g, pos, data, cap };
+    let g4 = null;
+    if (this.impSup) { // (the 4-spoke far form: its own vertices (x the spoke, y MID_K) and fan, the same instance buffers)
+      g4 = new THREE.InstancedBufferGeometry(); const p4 = new Float32Array((IMP_K + 1) * 3); for (let k = 0; k <= IMP_K; k++) { p4[k * 3] = k; p4[k * 3 + 1] = MID_K; }
+      const i4 = []; for (let k = 0; k < IMP_K; k += 2) i4.push(IMP_K, k, (k + 2) % IMP_K);
+      g4.setIndex(i4); for (const [k, a] of Object.entries(g.attributes)) g4.setAttribute(k, a); g4.setAttribute('position', new THREE.BufferAttribute(p4, 3));
+      g4.instanceCount = 0; g4.boundingSphere = g.boundingSphere;
+    }
+    return { g, g4, pos, data, cap };
+  }
+  // (Low) the geometry a chunk's mesh draws: the 4-spoke far form
+  impGeo(B) { return B.g4 || B.g; }
+  // Low: the trees within MID_D (+ NEAR_PAD) of the camera into the near forms' buffer, from the cells (by the chunks'
+  // rule: c.n less the far-only street trees); again when the camera has moved NEAR_MOVE m or a cell near it changed
+  updateNearImp(cam) {
+    const N = this.nearImp; if (!N || !this.captured) return;
+    if (N.at && N.at.distanceToSquared(cam) < NEAR_MOVE * NEAR_MOVE && (!N.dirty || this.frame - N.f < 10)) return; // (a cell's change: at most every 10 frames while the cells stream in)
+    N.dirty = false; N.at = cam.clone(); N.f = this.frame;
+    const R = MID_D + NEAR_PAD, R2 = R * R, vars = this.vars, i0 = Math.floor((cam.x - R) / CELL), i1 = Math.floor((cam.x + R) / CELL), j0 = Math.floor((cam.z - R) / CELL), j1 = Math.floor((cam.z + R) / CELL);
+    let B = N.B, n = 0;
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+      const c = this.cells.get(this.key(i, j)); if (!c || !c.data) continue;
+      const d = c.data, m = c.dense ? c.n - (c.sn ? 0 : c.nRest || 0) : c.nBase;
+      for (let k = 0; k < m; k++) {
+        const o = k * STRIDE, x = d[o], y = d[o + 1], z = d[o + 2]; if ((x - cam.x) ** 2 + (y - cam.y) ** 2 + (z - cam.z) ** 2 > R2) continue;
+        if (n >= B.cap) { const B2 = this.impBuf(Math.ceil(B.cap * 1.6)); B2.pos.set(B.pos); B2.data.set(B.data); B.g.dispose(); B = N.B = B2; for (const me of N.meshes) me.geometry = B.g; }
+        const V = vars[d[o + 4]]; B.pos[n * 4] = x; B.pos[n * 4 + 1] = y; B.pos[n * 4 + 2] = z; B.pos[n * 4 + 3] = V.small ? -d[o + 3] : d[o + 3]; B.data[n * 2] = d[o + 4]; B.data[n * 2 + 1] = d[o + 5]; n++;
+      }
+    }
+    const g = B.g; g.instanceCount = n; N.n = n;
+    for (const a of [g.attributes.iPos, g.attributes.iData]) { a.clearUpdateRanges(); a.addUpdateRange(0, Math.max(n, 1) * a.itemSize); a.needsUpdate = true; }
+    for (const me of N.meshes) me.visible = n > 0;
   }
   // Photograph every variant from oct x oct directions over the upper hemisphere into the impostor atlas:
   // attachment 0 = albedo (unlit, with the baked crown AO), attachment 1 = normals in the tree's own frame.
@@ -1010,6 +1049,7 @@ export class Flora {
     c.ig = this.impGen + 1; // (shown once the impostor job after this change is done: lateNow)
     const ki = Math.floor(c.ci / IMP_CH), kj = Math.floor(c.cj / IMP_CH), bk = Math.floor(ki / IMP_BIG) + ',' + Math.floor(kj / IMP_BIG);
     this.impDirtyCh.add(this.impBig.get(bk) ? 'B' + bk : ki + ',' + kj); this.impDirty = true;
+    const N = this.nearImp; if (N && N.at && Math.hypot((c.ci + 0.5) * CELL - N.at.x, (c.cj + 0.5) * CELL - N.at.z) < MID_D + NEAR_PAD + CELL) N.dirty = true;
   }
   // which 3x3 blocks are drawn as one big chunk (far from the camera), with hysteresis; a switch rebuilds the block in
   // its new form, and the old form is removed only once the new one is in (no gap; at most a frame or two drawn twice)
@@ -1219,7 +1259,7 @@ export class Flora {
       this.cellChanged(c); if (c.d < this.T.lo + 600) this.nearDirty = true;
     }
     if (batch.length && !this.fwSend(batch)) this.queue.unshift(...batch);
-    this.updateNear(cam);
+    this.updateNear(cam); this.updateNearImp(cam);
     if (!this.impJob && this.impDirty && this.frame - this.lastImp > 12) this.impJob = this.updateImpostors();
     if (this.impJob) {
       const t1 = performance.now(), b2 = Math.max(1.2, budget - (t1 - t0)); this.impUp = 0;
@@ -1272,10 +1312,9 @@ export class Flora {
     for (const [key, ch] of this.impCh) {
       const sp = ch.B.g.boundingSphere, d = Math.hypot(sp.center.x - cam.x, sp.center.y - cam.y, sp.center.z - cam.z) - sp.radius;
       const far = d > SMALL_FAR + (ch.far ? 0 : 150); // (hysteresis; a far chunk is always wholly past SMALL_FAR)
-      if (far !== ch.far) { ch.far = far; ch.B.g.instanceCount = far ? ch.nBig : ch.n; }
-      const on = ch.B.g.instanceCount > 0, S = this.uSolid.value; // (Low: the alpha-tested form nearer than SOLID_D, the solid one past it; 50 m to spare as the camera moves 20 m between these)
-      ch.mesh.visible = on && d < S + 50;
-      if (ch.solid) ch.solid.visible = on && d + 2 * sp.radius > S - 50;
+      if (far !== ch.far) { ch.far = far; ch.B.g.instanceCount = far ? ch.nBig : ch.n; if (ch.B.g4) ch.B.g4.instanceCount = ch.B.g.instanceCount; }
+      const on = ch.B.g.instanceCount > 0; // (Low: a chunk draws its trees past MID_D only (the near ones: updateNearImp); 50 m to spare as the camera moves 20 m between these)
+      ch.mesh.visible = on && (this.impSup ? d + 2 * sp.radius > MID_D - 50 : true);
     }
   }
   // Every tree as one impostor quad (the shader collapses the ones inside the full-model range, and small ones far
@@ -1285,7 +1324,7 @@ export class Flora {
     this.impDirty = false; this.lastImp = this.frame; const gen = ++this.impGen;
     const vars = this.vars, keys = [...this.impDirtyCh]; this.impDirtyCh.clear();
     let budget = 0;
-    const drop = (k) => { const ch = this.impCh.get(k); if (ch) { this.imp.remove(ch.mesh); if (ch.solid) this.imp.remove(ch.solid); ch.B.g.dispose(); this.impN -= ch.n; this.impCh.delete(k); } };
+    const drop = (k) => { const ch = this.impCh.get(k); if (ch) { this.imp.remove(ch.mesh); ch.B.g.dispose(); ch.B.g4?.dispose(); this.impN -= ch.n; this.impCh.delete(k); } };
     for (const key of keys) {
       // 'B'+block: a far block as one chunk; 'X'+block: drop a block's big chunk (its small chunks were just rebuilt); else a small chunk
       if (key[0] === 'X') { if (!this.impBig.get(key.slice(1))) drop('B' + key.slice(1)); continue; }
@@ -1299,9 +1338,8 @@ export class Flora {
       let ch = this.impCh.get(key);
       if (!cnt) { drop(key); if (big) for (let a = 0; a < IMP_BIG; a++) for (let b = 0; b < IMP_BIG; b++) drop((ki * IMP_BIG + a) + ',' + (kj * IMP_BIG + b)); continue; }
       if (!ch) {
-        const B = this.impBuf(Math.ceil(cnt * 1.3)), mesh = new THREE.Mesh(B.g, this.impMat); mesh.visible = false; /* (placeImpostors shows it once it has a count, #474) */
-        mesh.renderOrder = FLORA_ORDER; this.imp.add(mesh); this.impCh.set(key, (ch = { B, mesh, solid: null, n: 0 }));
-        if (this.impSolidMat) { const m = (ch.solid = new THREE.Mesh(B.g, this.impSolidMat)); m.visible = false; m.renderOrder = FLORA_ORDER; this.imp.add(m); }
+        const B = this.impBuf(Math.ceil(cnt * 1.3)), mesh = new THREE.Mesh(this.impGeo(B), this.impFarMat || this.impMat); mesh.visible = false; /* (placeImpostors shows it once it has a count, #474) */
+        mesh.renderOrder = FLORA_ORDER; this.imp.add(mesh); this.impCh.set(key, (ch = { B, mesh, n: 0 }));
       }
       // filled into scratch arrays over several slices, then copied into the chunk's buffers in one go: the chunk keeps
       // drawing (and, if it was off screen, uploading) its old content consistently until then
@@ -1328,7 +1366,7 @@ export class Flora {
       g.boundingSphere.center.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
       g.boundingSphere.radius = Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2 + ext;
       for (const a of [g.attributes.iPos, g.attributes.iData]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; }
-      if (B !== ch.B) { ch.B.g.dispose(); ch.B = B; ch.mesh.geometry = g; if (ch.solid) ch.solid.geometry = g; }
+      if (B !== ch.B) { ch.B.g.dispose(); ch.B.g4?.dispose(); ch.B = B; ch.mesh.geometry = this.impGeo(B); }
       this.impN += n - ch.n; ch.n = n; ch.nBig = nBig; ch.far = null; // placeImpostors sets the count
       if (big) for (let a = 0; a < IMP_BIG; a++) for (let b = 0; b < IMP_BIG; b++) drop((ki * IMP_BIG + a) + ',' + (kj * IMP_BIG + b)); // the block's small chunks, now drawn by this one
       if ((this.impUp += n * 24) > 3e6) yield 'frame'; // spread big re-uploads over frames
@@ -1374,7 +1412,7 @@ export class Flora {
     return null;
   }
   dispose() {
-    this.canopy?.dispose(); this.canopyWarm?.geometry.dispose(); this.impRT.dispose(); this.impSup?.dispose(); this.impSolidMat?.dispose(); for (const ch of this.impCh?.values() || []) ch.B.g.dispose(); this.impWarm?.geometry.dispose(); this.impMat?.dispose(); this.cover?.dispose();
+    this.canopy?.dispose(); this.canopyWarm?.geometry.dispose(); this.impRT.dispose(); this.impSup?.dispose(); this.impSolidMat?.dispose(); this.impFarMat?.dispose(); this.nearImp?.B.g.dispose(); for (const ch of this.impCh?.values() || []) { ch.B.g.dispose(); ch.B.g4?.dispose(); } this.impWarm?.geometry.dispose(); this.impMat?.dispose(); this.cover?.dispose();
     for (const m of Object.values(this.mats || {})) m.dispose();
     for (const V of this.vars || []) { V.model.geo.dispose(); V.geo0?.dispose(); }
   }
