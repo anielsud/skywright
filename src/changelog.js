@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.385.0', items: [
+    "Far-away skyscrapers show their floors now: thin stripes of windows stacked up the tower instead of flat painted boxes, and they still don't flicker as you fly.",
+  ] },
   { v: '1.384.0', items: [
     "Lauterbrunnen's cliffs look like real limestone walls now: grey, blue-grey in the shade, with dark water streaks running down them and grassy ledges, instead of pale cream patches.",
     "Forests far away are cheaper to draw on Low, so the Swiss valleys, the Grand Canyon and New York run a bit smoother, with every tree still there.",
