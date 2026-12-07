@@ -1114,6 +1114,18 @@ function lateSample(w, x, z, L) {
   const FL = w.flora; if (FL?.lateNow) { const f = FL.lateNow(x, z, LATE_TREES); if (f.late) { L.flora++; late = true; } L.floraN += f.late; L.floraMax = Math.max(L.floraMax, f.late); L.thinN += f.thin; L.floraQ += f.q; }
   diag.poolSample(late); // (the pool idle while something's late: dispatch, not the workers' speed; diag.js idle_late_pct)
 }
+// the far skyline's state (realCity.js skyInfo, #474: whether its blocks form, and when), for flight_perf and flight_end:
+// sky_formed of sky_blocks blocks drawn as one mesh, sky_pend still waiting for groups or being made, sky_alone far tall
+// groups drawn on their own (not in a block yet), sky_nocopy groups whose far copy isn't made yet, sky_far_q far jobs
+// queued, sky_tall_q tall groups not built yet, sky_jobs blocks made (again); sky_first_s / sky_last_s / sky_all_s: s from
+// the flight's start to the first block, the latest, and the first time none was pending; sky_max_ms the longest page
+// step of the skyline's (copy, upload, mesh, index), sky_far_max_ms the far copies' longest
+function skyFields(f) {
+  let I = null; try { I = f.world?.towns?.city?.skyInfo?.(); } catch { I = null; } if (!I) return {}; // (analytics never breaks a flight)
+  const s = (t) => (t == null || f.t0 == null ? null : Math.round((t - f.t0) / 100) / 10);
+  return { sky_formed: I.formed, sky_blocks: I.blocks, sky_pend: I.pend, sky_alone: I.alone, sky_nocopy: I.nocopy, sky_far_q: I.farQ, sky_tall_q: I.tallQ, sky_jobs: I.jobs,
+    sky_first_s: s(I.firstT), sky_last_s: s(I.lastT), sky_all_s: s(I.allT), sky_max_ms: Math.round(Math.max(0, ...Object.values(I.max)) * 10) / 10, sky_far_max_ms: Math.round(I.farMax * 10) / 10 };
+}
 function flightPerf(f, complete) {
   const P = f.perfRec; if (!P) return; f.perfRec = null; const D = { ...diag.finish(), ...pacer.finish() };
   if (P.window === 'start') f.steadyAt = f.t + STEADY_AT; // (then the steady window, once: stepFlight)
@@ -1123,7 +1135,7 @@ function flightPerf(f, complete) {
     const R = P.rec, stats = { ...frameStats(P.ms), gaps: P.gaps, complete, perf_level: perf.level, res_scale: +perf.scale.toFixed(2), window: P.window,
       js_p50: r1(med(P.js)), render_p50: r1(med(P.rd)), stream_p50: r1(med(P.st)), stream_max: r1(Math.max(0, ...P.st)), share_p50: r1(med(P.share)), calls_p50: med(P.calls), tris_k_p50: Math.round(med(P.tris) / 1000), canvas_w: renderer.domElement.width, canvas_h: renderer.domElement.height, msaa: MSAA, far_city: FAR_ON.on,
       alt_m: P.alt.length ? Math.round(med(P.alt)) : null, agl_m: P.agl.length ? Math.round(med(P.agl)) : null, speed_kmh: P.spd.length ? Math.round(med(P.spd) * 3.6) : null, x: P.x != null ? Math.round(P.x) : null, z: P.z != null ? Math.round(P.z) : null, cockpit_share: r1(P.ck / P.ms.length), gap_p50: P.gap.length ? r1(med(P.gap)) : null,
-      late_n: P.late.n, city_late_pct: P.late.n ? Math.round(100 * P.late.city / P.late.n) : null, city_backlog_avg: P.late.n ? r1(P.late.cityN / P.late.n) : null, city_backlog_max: P.late.cityMax, layout_bare_pct: P.late.n ? Math.round(100 * P.late.bare / P.late.n) : null, layout_coarse_pct: P.late.n ? Math.round(100 * P.late.coarse / P.late.n) : null, flora_late_pct: P.late.n ? Math.round(100 * P.late.flora / P.late.n) : null, flora_backlog_avg: P.late.n ? r1(P.late.floraN / P.late.n) : null, flora_backlog_max: P.late.floraMax, flora_thin_avg: P.late.n ? r1(P.late.thinN / P.late.n) : null, flora_q_avg: P.late.n ? r1(P.late.floraQ / P.late.n) : null, ...D, ...batteryInfo() }; // (medians over the window; x/z where it ended)
+      late_n: P.late.n, city_late_pct: P.late.n ? Math.round(100 * P.late.city / P.late.n) : null, city_backlog_avg: P.late.n ? r1(P.late.cityN / P.late.n) : null, city_backlog_max: P.late.cityMax, layout_bare_pct: P.late.n ? Math.round(100 * P.late.bare / P.late.n) : null, layout_coarse_pct: P.late.n ? Math.round(100 * P.late.coarse / P.late.n) : null, flora_late_pct: P.late.n ? Math.round(100 * P.late.flora / P.late.n) : null, flora_backlog_avg: P.late.n ? r1(P.late.floraN / P.late.n) : null, flora_backlog_max: P.late.floraMax, flora_thin_avg: P.late.n ? r1(P.late.thinN / P.late.n) : null, flora_q_avg: P.late.n ? r1(P.late.floraQ / P.late.n) : null, ...skyFields(f), ...D, ...batteryInfo() }; // (medians over the window; x/z where it ended)
     if (P.window === 'start') R.perf = stats; lastPerf = stats;
     analytics.capture('flight_perf', { location: R.location, kind: R.kind, world: R.world, quality_tier: R.quality_tier, gpu: R.gpu, ...stats });
   } catch (err) { console.warn('flight_perf', err); }
@@ -1146,7 +1158,7 @@ function trackFlightEnd(f, exit) {
     diag: { ...f.ac.diag, maxPen: +f.ac.diag.maxPen.toFixed(2), slow_frames: f.slowFrames || 0, worst_frame_ms: Math.round(f.worstMs || 0) },
     deep_pen_at: f.penAt || null, // (frames with a deep push-out, by stunt feature: where the "glitch" jolts happen)
     loops_tried: f.loops?.tried || 0, loops_made: f.loops?.made || 0, parts_lost_events: f.partEvents || 0,
-    ...diag.flightTake(), ...pacer.flightTake(), // (flight_pace, flight_fif_*, flight_ip_*, flight_gt_pct: Settings > Frame pacing, pacer.js)
+    ...diag.flightTake(), ...pacer.flightTake(), ...skyFields(f), // (sky_*: the far skyline at the end, and when it formed) // (flight_pace, flight_fif_*, flight_ip_*, flight_gt_pct: Settings > Frame pacing, pacer.js)
     // (flight_hitch_n, flight_hitches: the flight's worst frames, with when (since take-off), the turn so far and why, #469)
   });
 }
