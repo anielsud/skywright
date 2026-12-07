@@ -238,7 +238,7 @@ export const PM = {
   // blending, so environment reflections add on top instead of being faded by the low opacity).
   canopy: (tint = 0x2c3c4a) => cached('canopy' + tint, () => {
     const m = new THREE.MeshPhysicalMaterial({ color: tint, metalness: 0, roughness: 0.03, transparent: true, opacity: 0.16, clearcoat: 1, clearcoatRoughness: 0.02,
-      envMapIntensity: 1.4, side: THREE.DoubleSide, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
+      envMapIntensity: 1.4, side: THREE.DoubleSide, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, userData: { glassLow: true } }); // (one pass at Low in flight: materials.js GLASS)
     m.onBeforeCompile = (sh) => {
       THREE.Material.prototype.onBeforeCompile.call(m, sh); // the shared height-fog uniforms (shaders.js): without them fogEnd is 0 and the glass is all haze from a metre away
       sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `

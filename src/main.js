@@ -57,6 +57,7 @@ import { WindTunnel } from './windTunnel.js';
 import { BoatFX } from './boatFX.js';
 import { cabinSun, CABIN } from './cabinLight.js';
 import { BATCH } from './acBatch.js';
+import { GLASS } from './materials.js';
 import { updateLive, setLiveRenderer } from './liveDisplays.js';
 import { GVision } from './gvision.js';
 import { runGpuBench, benchRows, benchEvent, ownerLabels } from './gpuBench.js';
@@ -895,6 +896,7 @@ function freeKept() {
   renderer.renderLists.dispose();
 }
 function buildFlight(cfg, layoutAt = null) {
+  GLASS.onePass = qualityTier() === 'low'; // (vehicle glass in one pass at Low: materials.js GLASS; before the World, whose parked planes and boats warm up with it)
   const key = worldKey(cfg);
   let scene, world, kids, reused = false;
   if (kept?.key === key) { ({ scene, world, kids } = kept); kept = null; reused = true; } // (already reset by endFlight)
@@ -1237,7 +1239,7 @@ function endFlight(restarting = false) {
   if (settingsRestart && restartWanted()) { location.reload(); return; } // (Settings > Smooth edges / Background threads: fixed for the session)
   gvis.grey = gvis.red = 0; gvis.draw(false);
   fresh.length = 0;
-  const f = F; F = null; CABIN.uCabinSunBake.value = 0; CABIN.uCabinNight.value = 0; // (the hangar's lamps cast their own shadows; the decks' night lamps off)
+  const f = F; F = null; GLASS.onePass = false; CABIN.uCabinSunBake.value = 0; CABIN.uCabinNight.value = 0; // (the hangar's lamps cast their own shadows; the decks' night lamps off)
   // Collect every GPU resource the flight scene holds BEFORE the subsystems detach their groups (anything detached first
   // used to be skipped, and materials/textures were never freed: ~64 geometries + ~18 textures leaked per flight, #80).
   const res = collectGpu(f.scene);
