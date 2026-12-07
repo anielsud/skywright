@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.379.0', items: [
+    "Central Park, Prospect Park and the other New York parks now have their real lawns and woods: the trees grow where the city's own laser map says real trees stand, and the big meadows and ballfields stay open, just like from a real plane.",
+  ] },
   { v: '1.378.0', items: [
     "The Daredevil Canyon Jump has moved to a brand-new spot right on the edge of the real Grand Canyon, by Grandeur Point near Grand Canyon Village! Blast down the rocket strip and fly across a deep notch in the rim with the whole canyon and its red rock cliffs opening up right beside you. The stunt park came along too, so you can still race out of the park and straight onto the jump.",
   ] },
