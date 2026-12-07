@@ -15,6 +15,8 @@
 //     streak: how dark the water streaks down the faces, veg: [colour, amount] of the grass on the ledges, beds: the
 //     limestone's beds' tone, rust: the rust stains between the streaks }; with it the close-range terms fade by each
 //     pixel's footprint (distance, smooth normal), not fwidth (constant over each 20 m triangle: a brick grid)
+//     relief (shaders.js rockRelief; none: no relief): { tile: the relief texture's height on the wall (m), strength: its
+//     tilt of the normal, far: the distance (m) it's gone by, stone: 0 the canyon's ledges, 1 the limestone's beds }
 import * as THREE from 'three';
 import { ROCK_N } from './shaders.js';
 
@@ -42,6 +44,7 @@ const LOOKS = {
       // ledges every ~8-10 m, each a cliff of grey-tan limestone over a dark undercut (~0.35 of the face), a pale lip, a
       // scrubby bench; cracks every few metres down the cliffs; beds alternately grey and cream
       cliff: { cycle: 9, ledge: 1, joint: 1, bed: 1 },
+      relief: { tile: 27, strength: 0.7, far: 2500, stone: 0 }, // (the ledges' relief: three 9 m cycles a tile, as cliff.cycle)
       // the rims' open ground: brown needle litter and dry grass between the pinyon, juniper and ponderosa (photos of the
       // South Rim's forest floor), not the photo's olive-yellow after the grade (#565 v2: 143,118,51 beside the run-up)
       rim: { colour: 0x6c6656, mix: 0.7, dim: 0.75 },
@@ -72,6 +75,7 @@ const LOOKS = {
       // (rock on the walls only: the steep meadows stay green; a wide ramp, so the forest thins into the walls' feet and tops)
       tilt: [[0, 0, 0]], amount: 0.85, bench: 0, steep: [0.28, 0.6],
       cliff: { cycle: 30, ledge: 0.08, joint: 0, bed: 0.25 }, // (thick beds, faint ledges; the streaks and the ledges' growth: face)
+      relief: { tile: 48, strength: 0.6, far: 2500, stone: 1 }, // (the limestone's beds (~5 m) and joints)
       // #566 v2, measured against the Stechelberg photo (shaded walls ~55,75,97, sunlit ~215,213,205): walls in shade
       // blue-grey (the sky light), in sun a pale neutral grey (the grade's warm tint above is taken back out by the
       // bluish band colour); dark water streaks down the faces, a little rust between them, grassy ledges
@@ -108,7 +112,8 @@ export function rockUniforms(loc) {
   }
   const F = r?.face || {}, shd = new THREE.Vector4(...(F.shade || [0.46, 0.4, 0.42]), F.shade ? 1 : 0), lit = new THREE.Vector4(...(F.lit || [1.08, 1.0, 0.94]), F.streak || 0);
   const veg = F.veg ? new THREE.Vector4(...new THREE.Color(F.veg[0]).toArray(), F.veg[1]) : new THREE.Vector4(0, 0, 0, 0), face = new THREE.Vector4(F.beds || 0, F.rust || 0, 0, 0);
-  return { rockBand: { value: band }, rockK: { value: k }, rockSun: { value: new THREE.Vector4(0, 1, 0, 0) }, rockRim: { value: rim }, rockCliff: { value: cliff }, rockOpt: { value: opt }, rockShd: { value: shd }, rockLit: { value: lit }, rockVeg: { value: veg }, rockFace: { value: face } }; // (rockSun: World.groundWB)
+  const rel = r?.relief ? new THREE.Vector4(1 / r.relief.tile, r.relief.strength, r.relief.far, r.relief.stone) : new THREE.Vector4(0, 0, 0, 0);
+  return { rockRel: { value: rel }, rockBand: { value: band }, rockK: { value: k }, rockSun: { value: new THREE.Vector4(0, 1, 0, 0) }, rockRim: { value: rim }, rockCliff: { value: cliff }, rockOpt: { value: opt }, rockShd: { value: shd }, rockLit: { value: lit }, rockVeg: { value: veg }, rockFace: { value: face } }; // (rockSun: World.groundWB)
 }
 
 // dy = a x + b z + c through the points [x, z, dy] (least squares; one point: level, two: along the line between them)

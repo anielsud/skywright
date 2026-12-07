@@ -36,7 +36,7 @@ import { warmStations } from './stations.js';
 import { setCrewView } from './planeDetail.js';
 import { MODES, RingRace, LandingChallenge } from './missions.js';
 import { clamp, smoothstep } from './noise.js';
-import { installFog, FOG } from './shaders.js';
+import { installFog, FOG, ROCK_RELIEF, setRockRelief, reliefLevel } from './shaders.js';
 import { Post } from './post.js';
 import { VERSION, COMMIT, BUILT } from './version.js';
 import { CHANGELOG, changesSince, newer } from './changelog.js';
@@ -78,7 +78,8 @@ const LS = {
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 // Must be read before anything below writes to storage (the settings migration does, for every new player).
 const returningPlayer = LS.get('settings', null) !== null || LS.get('current', null) !== null;
-const settings = Object.assign({ callouts: true, quality: 'auto', units: 'imperial', invert: false, controlMode: 'stick', mix: null, touch: 'auto', showFps: false, analytics: true, smoothEdges: true, threads: 'auto', resolution: 'auto', pacing: 'auto' }, LS.get('settings', {}));
+const settings = Object.assign({ callouts: true, quality: 'auto', units: 'imperial', invert: false, controlMode: 'stick', mix: null, touch: 'auto', showFps: false, analytics: true, smoothEdges: true, threads: 'auto', resolution: 'auto', pacing: 'auto', rockRelief: 'auto' }, LS.get('settings', {}));
+ROCK_RELIEF.level = settings.rockRelief; // (Settings > Rock relief: shaders.js rockRelief, #565/#566; read when the ground's materials are made)
 FAR_ON.on = CANOPY_ON.on = settings.farCity !== false; // (Settings > Whole city to the horizon: farCity.js, #493)
 const analytics = new Analytics({ version: VERSION, commit: COMMIT, enabled: settings.analytics !== false });
 const bbox = new Blackbox(); // the last two minutes of a flight, for 🐞 reports (blackbox.js)
@@ -690,6 +691,8 @@ function settingsModal(onClose = null) {
     <label class="check"><input type="checkbox" id="farcity" ${settings.farCity !== false ? 'checked' : ''}> Whole city and forests to the horizon (simple far buildings and treetops; turning it off can make a tablet faster)</label>
     <label class="lbl">Resolution</label><div class="chips">${[['auto', 'Auto'], ['0.5', '50%'], ['0.75', '75%'], ['1', '100%'], ['full', 'Full']].map(([v, n]) => `<button data-res="${v}" class="${String(settings.resolution) === v ? 'on' : ''}">${n}</button>`).join('')}</div>
     <p class="version" style="margin:6px 0 4px;text-align:left">Auto makes the picture sharper or softer to keep the game smooth. The others stay put (Full: every pixel of this screen, ${Math.round(screen.width * (window.devicePixelRatio || 1))}×${Math.round(screen.height * (window.devicePixelRatio || 1))}).</p>
+    <label class="lbl">Rock relief</label><div class="chips">${[['auto', 'Auto'], ['0', 'Off'], ['1', 'Simple'], ['2', 'Full']].map(([v, n]) => `<button data-rr="${v}" class="${String(settings.rockRelief) === v ? 'on' : ''}">${n}</button>`).join('')}</div>
+    <p class="version" style="margin:6px 0 4px;text-align:left">Ledges and cracks on the cliffs that catch the sun (the Grand Canyon, Lauterbrunnen). Simple is cheaper; Off is fastest. Auto: Simple at Low, Full above.</p>
     <label class="lbl">Frame pacing</label><div class="chips">${[['auto', 'Auto'], ['off', 'Off'], ['smooth', 'Smooth'], ['steady', 'Steady 30']].map(([v, n]) => `<button data-pace="${v}" class="${settings.pacing === v ? 'on' : ''}">${n}</button>`).join('')}</div>
     <p class="version" style="margin:6px 0 4px;text-align:left">When the graphics chip is the limit. Off: a new frame as often as possible. Smooth: a new frame only when the chip has nearly finished the last ones (evener frames, quicker response). Steady 30: Smooth, and at most 30 frames a second, evenly spaced. Auto: Steady 30 on phones and tablets, Off elsewhere.</p>
     <label class="lbl">Background threads</label><div class="chips">${['auto', '1', '2', '4'].map((t) => `<button data-th="${t}" class="${String(settings.threads) === t ? 'on' : ''}">${t === 'auto' ? `Auto (${AUTO_POOL})` : t}</button>`).join('')}</div>
@@ -722,6 +725,9 @@ function settingsModal(onClose = null) {
   pick('th', 'threads', () => restartForSettings('background threads'));
   pick('res', 'resolution', () => { perf.scale = 1; applyQuality(); });
   pick('pace', 'pacing', () => { pacer.mode = paceMode(); });
+  pick('rr', 'rockRelief', () => { ROCK_RELIEF.level = settings.rockRelief; // (the ground's materials re-made with the new level now: their programs compile once, here in the menu)
+    const ms = new Set(); F?.scene.traverse((o) => { if (o.material) for (const x of [].concat(o.material)) if (x.userData?.rockRelief) ms.add(x); });
+    for (const x of ms) setRockRelief([x], reliefLevel('TERRAIN_LEAN' in x.defines)); });
   el.querySelector('#stats').addEventListener('change', (e) => { settings.analytics = e.target.checked; LS.set('settings', settings); analytics.setEnabled(settings.analytics); });
   pick('u', 'units', renderInspector); pick('cm', 'controlMode', () => controls.setMode(settings.controlMode)); pick('t', 'touch');
   el.querySelector('#inv').addEventListener('change', (e) => { settings.invert = e.target.checked; controls.invert = settings.invert; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'invert', value: settings.invert }); });
@@ -750,7 +756,7 @@ async function gpuBench(onProgress) {
   b.tier = qualityTier(); b.location = F.cfg?.location ?? flightCfg.location; b.res_setting = String(settings.resolution); b.msaa = MSAA; b.aa = aaMode(); b.far_city = FAR_ON.on; b.gpu = (gpuFam ??= gpuFamily(renderer.getContext()));
   // (and the rest of a bug_report's pose, so goto.py can take the same view: #543)
   { const ac = F.ac, r2 = (v) => Math.round(v * 100) / 100; b.where = { pos: [r2(ac.x.x), r2(ac.x.y), r2(ac.x.z)], quat: [ac.q.x, ac.q.y, ac.q.z, ac.q.w].map((v) => Math.round(v * 1e4) / 1e4), vehicle: F.track?.plane, time_of_day: F.world?.time ?? F.cfg?.time, weather: F.cfg?.weather, cam_mode: rig.mode }; }
-  analytics.capture('gpu_bench', { ...benchEvent(b), tier: b.tier, location: b.location, res_setting: b.res_setting, msaa: MSAA, aa: b.aa, far_city: FAR_ON.on, gpu: b.gpu });
+  analytics.capture('gpu_bench', { ...benchEvent(b), tier: b.tier, location: b.location, res_setting: b.res_setting, msaa: MSAA, aa: b.aa, far_city: FAR_ON.on, rock_relief: String(settings.rockRelief), gpu: b.gpu });
   return b;
 }
 function gpuBenchModal() {
@@ -1097,7 +1103,7 @@ function flightReady(f, frames, loaded) {
       compile_via: r.via.compile || null, effects_via: r.via.effects || null, ready_via: loaded ? 'loaded' : 'giveup',
       programs_new: renderer.info.programs.length - r.p0, programs_total: renderer.info.programs.length, frames_hidden: frames,
       quality: settings.quality, quality_tier: qualityTier(), mediump: lowPrecision(), perf_level: perf.level, res_scale: +perf.scale.toFixed(2),
-      touch: isTouch, dpr: +devicePixelRatio.toFixed(2), msaa: MSAA, aa: aaMode(), far_city: FAR_ON.on, threads: POOL, threads_setting: String(settings.threads), res_setting: String(settings.resolution), cpu_cores: navigator.hardwareConcurrency || null, gpu_timer: !!diag.ext, loaf_api: diag.loaf, ...batteryInfo(), canvas_w: c.width, canvas_h: c.height, parallel_compile: PARALLEL(), gpu: (gpuFam ??= gpuFamily(renderer.getContext())),
+      touch: isTouch, dpr: +devicePixelRatio.toFixed(2), msaa: MSAA, aa: aaMode(), far_city: FAR_ON.on, rock_relief: String(settings.rockRelief), threads: POOL, threads_setting: String(settings.threads), res_setting: String(settings.resolution), cpu_cores: navigator.hardwareConcurrency || null, gpu_timer: !!diag.ext, loaf_api: diag.loaf, ...batteryInfo(), canvas_w: c.width, canvas_h: c.height, parallel_compile: PARALLEL(), gpu: (gpuFam ??= gpuFamily(renderer.getContext())),
       ...shaderTiming.take(), ...programPool.take(), ...loadInfo(r), ...settleInfo(r),
     };
     programPool.note(poolKey(f.cfg.location)); // (what this start used: compiled ahead next session)

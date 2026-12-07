@@ -360,8 +360,11 @@ export function terrainMaterial(maps, patch = false) {
   // A city's paved open ground (CITY_GLSL) is a uniform, not a define: as a define, the streamed tiles (no city) were a
   // second program the loading screen never compiled (#242). Per-place switches stay uniforms for that reason (#273).
   mat.defines = { ...(real ? { TERRAIN_NO_SAND: '' } : { TERRAIN_LAND: '' }), ...(lean ? { TERRAIN_LEAN: '' } : {}) };
+  // a place's rock relief (placeLook.js rock.relief: rockRel.y > 0) on its steep rock: ROCK_RELIEF the level (rockRelief)
+  if (real && U.rockRel?.value.y > 0) { mat.userData.rockRelief = true; U.rockRelTex = { value: reliefTex() }; setRockRelief([mat], reliefLevel(lean)); }
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, FOG, TUBES, U, LEAN_U);
+    const rr = +(mat.defines.ROCK_RELIEF || 0); // (read at compile time: setRockRelief changes it, and the program key with it)
     if (lean) { sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nirradiance += uLeanK.w * uLeanSky; // (the sky light the reflection environment gave the full material)\n' + LEAN_SHEEN_GLSL).replace('#include <common>', '#include <common>\nuniform vec3 uLeanSky; uniform vec4 uLeanK;'); }
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vTW; varying vec3 vWN;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTW = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);');
@@ -374,6 +377,7 @@ export function terrainMaterial(maps, patch = false) {
       ${TERRAIN_DETAIL_GLSL}
       ${real ? REAL_SAT_GLSL : ''}
       ${real ? CITY_GLSL : ''}
+      ${rr ? ROCK_RELIEF_GLSL : ''}
       ${(!real && maps.detailU?.glsl) || 'vec3 fieldShade(vec2 p, float farm, vec3 base, float dist, out float isField) { isField = 0.0; return base; }'}`)
       .replace('#include <map_fragment>', `
         if (vTW.x > tubeBox.x && vTW.x < tubeBox.z && vTW.z > tubeBox.y && vTW.z < tubeBox.w && vTW.y > tubeY.x && vTW.y < tubeY.y) for (int i = 0; i < 24; i++) { if (i >= tubeN) break; vec3 a = tubeA[i].xyz, b = tubeB[i].xyz; vec2 ab = b.xz - a.xz; float tt = clamp(dot(vTW.xz - a.xz, ab) / max(dot(ab, ab), 1e-3), 0.0, 1.0); float fy = mix(a.y, b.y, tt);
@@ -400,6 +404,7 @@ export function terrainMaterial(maps, patch = false) {
         mul = mix(mul, vec3(0.92 + 0.08 * dot(mul, vec3(0.333))), snowy);
         mul = mix(mul, vec3(1.0) + (mul - 1.0) * 0.6, isField); // fields: their own colour, softer photo texture
         mul = mix(mul, vec3(1.0), pv); wn = pv > 0.0 ? normalize(mix(dn, mix(wn, vec3(0.0, 1.0, 0.0), 0.8), pv)) : dn; // (paving: its own pattern, no photo grass; lit near flat, no facets of the ground mesh on the smooth concrete)
+        ${rr ? 'wn = rockRelief(wn, vTW, dist); // (the rock ledges and cracks: shaders.js ROCK_RELIEF_GLSL)' : ''}
         // rivers, streams and lakes from the baked hydrology: a still or flowing water surface with wet banks
         float tRough = -1.0, river = 0.0;
         #ifdef TERRAIN_LAND
@@ -438,9 +443,50 @@ export function terrainMaterial(maps, patch = false) {
         'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= terrainShadow;'));
   };
   mat.customProgramCacheKey = () => (detail ? 'terrain3-detail-' : 'terrain3-') + // (core and patch: the same code, only skipRect's value differs: one program, #501)
-    (real ? 'real' : maps.detailU?.key || '') + (lean ? '-lean' : '');
+    (real ? 'real' : maps.detailU?.key || '') + (lean ? '-lean' : '') + (mat.defines.ROCK_RELIEF ? '-rr' + mat.defines.ROCK_RELIEF : '');
   return mat;
 }
+
+// Rock relief (#565/#566: "bump mapping"): the walls' ledges, beds and cracks as a tilt of the normal, so they catch the
+// sun. tex/rock/relief.png (tools/realworld/rockrelief.py): a tiling height field's slopes on the wall's plane, R along
+// the wall (joints), G up it for the canyon's ledges, B for Lauterbrunnen's limestone beds (128 flat, 255 a slope of 2).
+// Projected on steep rock by the wall's world axis (u along it, v the rock layers' altitude, as rockBands' ledges, so
+// the canyon's painted ledges and their relief line up), tilting the normal by the slope: the same whichever way a wall
+// faces. rockRel (placeLook.js rock.relief): x 1 / the tile's height (m), y the strength, z the distance (m) it's gone
+// by, w the limestone's share (0 the canyon's ledges). Levels (ROCK_RELIEF, a define set at load: Settings > Rock relief,
+// gpu_bench's no_relief): 1 one read, the wall's nearer world axis (Low); 2 two reads blended by the facing (Medium+).
+export const ROCK_RELIEF = { level: 'auto' }; // (main.js: settings.rockRelief)
+export const ROCK_RELIEF_LOW = 1; // (Auto's level at Low)
+export const reliefLevel = (lean) => (ROCK_RELIEF.level === 'auto' || ROCK_RELIEF.level == null ? (lean ? ROCK_RELIEF_LOW : 2) : +ROCK_RELIEF.level);
+let RELIEF_TEX = null;
+function reliefTex() {
+  if (RELIEF_TEX) return RELIEF_TEX;
+  if (typeof document === 'undefined') { RELIEF_TEX = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1); RELIEF_TEX.needsUpdate = true; return RELIEF_TEX; } // (Node: flat)
+  const t = new THREE.TextureLoader().load('tex/rock/relief.png'); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.NoColorSpace; t.anisotropy = 1;
+  return (RELIEF_TEX = t);
+}
+// the relief's level on these materials (those with a rock table: userData.rockRelief; 0 off): their programs change
+export function setRockRelief(mats, level) {
+  for (const m of mats) { if (!m?.userData?.rockRelief) continue; const was = m.defines.ROCK_RELIEF || 0; if (level > 0) m.defines.ROCK_RELIEF = level; else delete m.defines.ROCK_RELIEF; if ((m.defines.ROCK_RELIEF || 0) !== was) m.needsUpdate = true; }
+}
+const ROCK_RELIEF_GLSL = /* glsl */`
+  uniform sampler2D rockRelTex; uniform vec4 rockRel;
+  vec2 relSlope(vec3 t) { return (vec2(t.r, mix(t.g, t.b, rockRel.w)) - 0.502) * 4.016; } // (texel -> slope, m/m)
+  vec3 rockRelief(vec3 n, vec3 p, float dist) {
+    float st = 1.0 - n.y, y = p.y - dot(p.xz, rockK.xy) - rockK.z + 1.5 * sin(p.x * 0.031 + p.z * 0.023); // (y: rockBands' yy)
+    float k = rockRel.y * smoothstep(rockOpt.y, rockOpt.z, st) * smoothstep(0.15, 0.4, st) * (1.0 - smoothstep(0.4 * rockRel.z, rockRel.z, dist));
+  #if ROCK_RELIEF > 1
+    vec2 w = n.xz * n.xz; w *= w; w /= w.x + w.y + 1e-4; // (the facing: x-facing walls read along z, z-facing along x)
+    vec2 gx = relSlope(texture2D(rockRelTex, vec2(p.z, y) * rockRel.x).rgb), gz = relSlope(texture2D(rockRelTex, vec2(p.x, y) * rockRel.x).rgb);
+    vec3 d = vec3(w.y * gz.x, w.x * gx.y + w.y * gz.y, w.x * gx.x);
+  #else
+    float ax = step(abs(n.z), abs(n.x)); // (1: the wall faces along x, so it runs along z)
+    vec2 g = relSlope(texture2D(rockRelTex, vec2(mix(p.x, p.z, ax), y) * rockRel.x).rgb);
+    vec3 d = vec3(g.x * (1.0 - ax), g.y, g.x * ax);
+  #endif
+    d.y *= mix(clamp((y - rockBand[1].w) / 30.0 + 0.5, 0.0, 1.0), 1.0, rockRel.w); // (the canyon's lowest layer, the schist, not bedded: its joints alone, as rockBands)
+    return normalize(n - k * d); // (a slope up the wall tilts the normal down: an undercut in shade, a bench's lip in the sun)
+  }`;
 
 // the photo already has the light and shadow of the moment it was taken (satSun): take some of that out, so the
 // game's own sun does the shading, and lift it to the game's ground brightness (also layout/runtime.js groundFade: the

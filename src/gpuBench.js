@@ -14,7 +14,7 @@
 import * as THREE from 'three';
 import { setLowPrecision, lowPrecision } from './precision.js';
 import { setLeanPrev } from './buildings.js';
-import { FOG } from './shaders.js';
+import { FOG, setRockRelief } from './shaders.js';
 import { anisoMax, hwAniso, sceneTextures, applyAniso } from './aniso.js';
 
 const K = 4, TRIALS = 3, SHRINK = 4;
@@ -121,6 +121,9 @@ export async function runGpuBench({ renderer, scene, camera, target = null, root
       VARIANTS.push(['fog_shape_prev', () => shape(true), () => shape(false)]);
     }
     if (!was.env && scene.userData.envPrev) VARIANTS.push(['env_prev', () => { scene.environment = scene.userData.envPrev(); FOG.envLiteK.value = 0; }, () => { scene.environment = was.env; FOG.envLiteK.value = was.envLiteK; }]);
+    // the rock relief (shaders.js rockRelief, #565/#566: a define, so its own programs): no_relief, what it costs
+    const rel = [...mats].filter((m) => m.userData?.rockRelief && m.defines.ROCK_RELIEF), relLv = new Map(rel.map((m) => [m, m.defines.ROCK_RELIEF]));
+    if (rel.length) VARIANTS.push(['no_relief', () => setRockRelief(rel, 0), () => { for (const [m, lv] of relLv) setRockRelief([m], lv); }]);
     VARIANTS.push(...extra);
     out.variants = {};
     for (const [name, on, off] of VARIANTS) {
