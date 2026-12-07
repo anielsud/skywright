@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.365.0', items: [
+    "The tall skyscrapers far away in New York now come together into a smooth skyline sooner after you start flying, so the game has less to draw and runs a little smoother.",
+  ] },
   { v: '1.364.0', items: [
     "On phones and tablets, flying now uses Steady 30 frame pacing by default: the picture comes at an even 30 times a second instead of jumping between fast and slow, so flying feels smoother. You can change it in Settings > Frame pacing.",
   ] },
