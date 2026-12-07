@@ -85,10 +85,12 @@ export function buildingAtlas(cellPx = 256) {
     if (!A.map) {
       A.map = new THREE.CanvasTexture(cv.col); A.map.colorSpace = THREE.SRGBColorSpace;
       A.data = new THREE.CanvasTexture(cv.dat); A.nrm = new THREE.CanvasTexture(cv.nrm);
+      A.avg = new THREE.DataTexture(cv.avg, NCELL, 2, THREE.RGBAFormat, THREE.UnsignedByteType); // (cellAverages)
+      A.avg.magFilter = A.avg.minFilter = THREE.NearestFilter; A.avg.generateMipmaps = false; A.avg.needsUpdate = true;
       for (const t of [A.map, A.data, A.nrm]) { t.anisotropy = 8; t.premultiplyAlpha = false; }
     } else {
-      A.map.image = cv.col; A.data.image = cv.dat; A.nrm.image = cv.nrm;
-      A.map.needsUpdate = A.data.needsUpdate = A.nrm.needsUpdate = true;
+      A.map.image = cv.col; A.data.image = cv.dat; A.nrm.image = cv.nrm; A.avg.image.data.set(cv.avg);
+      A.map.needsUpdate = A.data.needsUpdate = A.nrm.needsUpdate = A.avg.needsUpdate = true;
     }
     A.photo = matsLoaded();
     if (A.packTex) packAtlas(A);
@@ -118,6 +120,29 @@ export function packAtlas(A) {
   return A.packTex;
 }
 const LEAN_ANISO = 2; // (the full atlas: 8. Lean walls seen edge-on from the air blur sooner: each anisotropic tap is another read)
+
+// Each cell's average (#564: the window grid shimmered at distance at every tier; the shader blends a cell under ~2 px a
+// bay to this): row 0 its wall's colour (linear, the opaque texels that aren't window, weighted by how much they're
+// not) and, in alpha, its window share and its wall's tint share at 4 bits each (window * 16 + tint, 0..15 each);
+// row 1 its wall's roughness. Read from the pixels the gutter pass already has (no extra readback).
+const SRGB_LIN = Float32Array.from({ length: 256 }, (_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+function cellAverages(col, dat, W, CELL, pad, cc) {
+  const out = new Uint8Array(NCELL * 4 * 2), st = Math.max(1, Math.round(cc / 48)), b8 = (v) => Math.max(0, Math.min(255, Math.round(v * 255)));
+  for (let cell = 0; cell < NCELL; cell++) {
+    const x0 = (cell % COLS) * CELL + pad, y0 = Math.floor(cell / COLS) * CELL + pad;
+    let r = 0, g = 0, b = 0, k = 0, win = 0, tint = 0, rough = 0, n = 0;
+    for (let y = y0; y < y0 + cc; y += st) for (let x = x0; x < x0 + cc; x += st) {
+      const i = (y * W + x) * 4, w = dat[i] / 255, kk = (col[i + 3] / 255) * (1 - w);
+      r += SRGB_LIN[col[i]] * kk; g += SRGB_LIN[col[i + 1]] * kk; b += SRGB_LIN[col[i + 2]] * kk; k += kk;
+      tint += dat[i + 1] / 255 * kk; rough += dat[i + 2] / 255 * kk; win += w; n++;
+    }
+    const o = cell * 4, kd = k || 1;
+    out[o] = b8(r / kd); out[o + 1] = b8(g / kd); out[o + 2] = b8(b / kd);
+    out[o + 3] = Math.round((win / n) * 15) * 16 + Math.round((k ? tint / kd : 0) * 15);
+    out[NCELL * 4 + o] = b8(k ? rough / kd : 0.85);
+  }
+  return out;
+}
 
 function paintAtlas(CELL, photo) {
   // each slot = a content square plus a wrapped gutter (PAD of the slot on every side), so mip-mapping never
@@ -382,8 +407,9 @@ function paintAtlas(CELL, photo) {
   // fill the gutters by wrapping each cell's content around
   // (on the pixels, read once and written back once per canvas: four drawImage calls a cell of a canvas onto itself were
   // ~0.6 s of a start, #371)
+  const pxs = [];
   for (const c of [g, d, n]) {
-    const im = c.getImageData(0, 0, W, H), px = im.data;
+    const im = c.getImageData(0, 0, W, H), px = im.data; pxs.push(px);
     const cp = (sx, sy, w, hh, dx, dy) => { for (let r = 0; r < hh; r++) px.copyWithin(((dy + r) * W + dx) * 4, ((sy + r) * W + sx) * 4, ((sy + r) * W + sx + w) * 4); };
     for (let cell = 0; cell < NCELL; cell++) {
       const x0 = (cell % COLS) * CELL + pad, y0 = Math.floor(cell / COLS) * CELL + pad;
@@ -393,7 +419,7 @@ function paintAtlas(CELL, photo) {
     c.putImageData(im, 0, 0);
   }
   // the railing / iron cells carry alpha in the colour atlas; everything else is opaque
-  return { col: cv, dat: dv, nrm: nv };
+  return { col: cv, dat: dv, nrm: nv, avg: cellAverages(pxs[0], pxs[1], W, CELL, pad, cc) };
 }
 
 // Shared uniforms (updateBuildingLights, every frame): uDay daylight 0..1 (the rooms behind the glass by day); uLit
@@ -539,7 +565,7 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
     : new THREE.MeshStandardMaterial({ map: A.map, normalMap: A.nrm, vertexColors: true, roughness: 1, metalness: 0, emissive: 0xffffff, emissiveIntensity: 0, alphaTest: ground ? 0 : 0.5 });
   if (ground) { mat.polygonOffset = true; mat.polygonOffsetFactor = -2; mat.polygonOffsetUnits = -6; }
   mat.normalScale?.set(1, 1);
-  const U = { tData: { value: A.data }, tFac: { value: FAC_TEX }, tFacU: { value: FAC_UTEX }, uRect: { value: rectArr() }, uCP: { value: parArr() } };
+  const U = { tData: { value: A.data }, tAvg: { value: A.avg }, tFac: { value: FAC_TEX }, tFacU: { value: FAC_UTEX }, uRect: { value: rectArr() }, uCP: { value: parArr() } };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, FOG, U, BLD_U, DMG.U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 atl; varying vec4 vAtl; vec3 vWP; ' + DMG_VERT_HEAD)
@@ -547,7 +573,7 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
       .replace('#include <fog_vertex>', '#include <fog_vertex>\n' + DMG_VERT_KILL + (lean ? FV_VERT : ''));
     if (lean) sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + FV_VERT_HEAD);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      uniform sampler2D tData; uniform highp sampler2D tFac; uniform vec4 uRect[${NCELL}]; uniform vec4 uCP[${NCELL}]; uniform float uDay; uniform vec4 uLit; uniform float uDark; uniform vec4 uProf; uniform float uTime; uniform vec3 uLeanSky; uniform vec4 uLeanK;
+      uniform sampler2D tData; uniform highp sampler2D tAvg; uniform highp sampler2D tFac; uniform vec4 uRect[${NCELL}]; uniform vec4 uCP[${NCELL}]; uniform float uDay; uniform vec4 uLit; uniform float uDark; uniform vec4 uProf; uniform float uTime; uniform vec3 uLeanSky; uniform vec4 uLeanK;
       varying vec4 vAtl; vec3 vWP; ${DMG_FRAG_HEAD}
       #ifdef BLD_FV
       flat varying highp uvec4 vFU; flat varying float vSK;
@@ -555,6 +581,7 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
       #endif
       #define vDmgP vWP
       float bh1(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+      float sqw(float x, float d, float fw) { return mix(step(d, fract(x)), 1.0 - d, smoothstep(0.25, 0.5, fw)); } // step(d, fract(x)), its average once a period is under ~3 px (fw: periods a pixel)
       float vn3(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); vec2 o = vec2(1.0, 0.0);
         float a = mix(mix(bh1(i.xy + i.z * 7.1), bh1(i.xy + o.xy + i.z * 7.1), f.x), mix(bh1(i.xy + o.yx + i.z * 7.1), bh1(i.xy + o.xx + i.z * 7.1), f.x), f.y);
         float b = mix(mix(bh1(i.xy + (i.z + 1.0) * 7.1), bh1(i.xy + o.xy + (i.z + 1.0) * 7.1), f.x), mix(bh1(i.xy + o.yx + (i.z + 1.0) * 7.1), bh1(i.xy + o.xx + (i.z + 1.0) * 7.1), f.x), f.y);
@@ -643,6 +670,14 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
         #else
         vec4 bDat = textureGrad(tData, auv, gdx, gdy);
         #endif
+        // far away (#564): a cell under ~2 px a bay blends to its average (cellAverages: wall colour, window and tint
+        // shares), from ~5 px. The sample above can't: the gutter caps its mip at 16 texels a cell, so the window grid
+        // shimmered and moired at distance at every tier (no MSAA/SMAA fixes shader aliasing)
+        float pf = smoothstep(0.3, 0.6, fpB); vec4 bAvg = texelFetch(tAvg, ivec2(ii, 0), 0); float bAv = floor(bAvg.a * 255.0 + 0.5), bAw = floor(bAv / 16.0);
+        bTex.rgb = mix(bTex.rgb, bAvg.rgb, pf); bDat.rg = mix(bDat.rg, vec2(bAw, bAv - 16.0 * bAw) / 15.0, pf);
+        #ifndef BLD_LEAN
+        bDat.b = mix(bDat.b, texelFetch(tAvg, ivec2(ii, 1), 0).r, pf);
+        #endif
         float winM = bDat.r * (1.0 - step(0.5, bJamb));
         float seed = vAtl.y;
         diffuseColor.rgb *= bTex.rgb; diffuseColor.a *= bTex.a;
@@ -659,10 +694,10 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
         // shadows they cast on the wall below (their profile shades through the normal, below)
         diffuseColor.rgb *= fShade;
         float awnB = 0.0; // the awning: canvas stripes over the transom (rows 24..44 of a shop cell), its shadow on the window
-        if (fAwn > 0.5) { if (fu.y > 0.656 && fu.y < 0.82) { awnB = 1.0; winM = 0.0; diffuseColor.rgb = mix(awnC, vec3(0.8, 0.78, 0.72), step(0.5, fract(muv.x * 7.0))) * (0.85 + 0.15 * smoothstep(0.656, 0.7, fu.y)); } else if (fu.y > 0.5 && fu.y <= 0.656) diffuseColor.rgb *= 0.55 + 0.45 * smoothstep(0.5, 0.656, 0.5 + 0.656 - fu.y); }
+        if (fAwn > 0.5) { if (fu.y > 0.656 && fu.y < 0.82) { awnB = 1.0; winM = 0.0; diffuseColor.rgb = mix(awnC, vec3(0.8, 0.78, 0.72), sqw(muv.x * 7.0, 0.5, fpB * 7.0)) * (0.85 + 0.15 * smoothstep(0.656, 0.7, fu.y)); } else if (fu.y > 0.5 && fu.y <= 0.656) diffuseColor.rgb *= 0.55 + 0.45 * smoothstep(0.5, 0.656, 0.5 + 0.656 - fu.y); }
         if (fTop >= 0.0 && fCorn > 0.5) {
-          if (fTop < 0.06) diffuseColor.rgb *= 0.72 + 0.28 * step(0.5, fract(vMapUv.x * 12.0)); // dentils
-          else if (fTop < 0.2) diffuseColor.rgb *= 1.0 - 0.35 * step(fract(vMapUv.x * 4.0), 0.14); // brackets' shadowed sides
+          if (fTop < 0.06) diffuseColor.rgb *= 0.72 + 0.28 * sqw(vMapUv.x * 12.0, 0.5, fpB * 12.0); // dentils
+          else if (fTop < 0.2) diffuseColor.rgb *= 1.0 - 0.35 * (1.0 - sqw(vMapUv.x * 4.0, 0.14, fpB * 4.0)); // brackets' shadowed sides
           else if (fTop < 0.23) diffuseColor.rgb *= 0.55; // under the corona
         }
         vec3 wN = normalize((vec4(Ng, 0.0) * viewMatrix).xyz);
@@ -692,7 +727,7 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = cp.w * (1.0 - winM);')
       .replace('#include <normal_fragment_maps>', lean ? '' : `
         vec3 mapN = textureGrad(normalMap, auv, gdx, gdy).xyz * 2.0 - 1.0;
-        mapN.xy *= normalScale;
+        mapN.xy *= normalScale * (1.0 - pf);
         normal = normalize(mat3(Tt, Bt, normal) * mapN);
         if (bJamb > 0.0) normal = normalize(bJambN + Ng * 0.8);
         if (winM > 0.5) normal = Ng;
@@ -730,7 +765,7 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
             #ifdef BLD_LEAN
             // who's in with a lamp on, as below (the same hashes), the room behind the pane its average instead of traced;
             // by day the sky in the glass (and only that: no lamp is on before uDark 0.08, so by day none of this is worked out)
-            wh = bh1(wid);
+            wh = mix(bh1(wid), 0.5, pf);
             float fres = 1.0 - abs(dot(Ng, normalize(vViewPosition)));
             vec3 skyG = uLeanK.z * uLeanSky * uDay * (0.1 + 0.35 * fres * fres) * (0.85 + 0.3 * wh);
             rad = skyG;
@@ -757,7 +792,7 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
             float onM = occ * (isOff > 0.5 || shop > 0.5 ? 0.94 : 0.7) * clamp((uDark - 0.08) / 0.85, 0.0, 1.0);
             rad = mix(rad, skyG + lampM * onM * nightK * 0.45 * (0.6 + 0.4 * shop), far);
             }
-            diffuseColor.rgb = vec3(0.015);
+            diffuseColor.rgb = mix(vec3(0.015), diffuseColor.rgb, pf * (1.0 - winM)); // (far: the wall between the windows too)
             #else
             vec3 ro = vec3(suv, -cp.x);
             float x0 = -0.15 - wh2 * 0.5, x1 = 1.15 + wh3 * 0.5, back = -cp.x - cp.y * (0.8 + 0.4 * wh);
@@ -823,7 +858,7 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
             vec3 lampM = isOff > 0.5 ? vec3(1.0, 0.87, 0.7) : shop > 0.5 ? vec3(1.0, 0.88, 0.72) : vec3(1.0, 0.68, 0.42);
             float onM = occ * (isOff > 0.5 || shop > 0.5 ? 0.94 : 0.7) * clamp((uDark - 0.08) / 0.85, 0.0, 1.0);
             rad = mix(rad, vec3(0.1 * uDay) + lampM * onM * nightK * 0.45 * (0.6 + 0.4 * shop), far);
-            diffuseColor.rgb = mix(vec3(0.015), fc * 0.25, cov);
+            diffuseColor.rgb = mix(mix(vec3(0.015), fc * 0.25, cov), diffuseColor.rgb, pf * (1.0 - winM));
             #endif
           }
         }
@@ -832,7 +867,7 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
           vec3 tintN = vColor / max(max(vColor.r, vColor.g), max(vColor.b, 1e-3));
           float fres = 1.0 - abs(dot(Ng, normalize(vViewPosition)));
           diffuseColor.rgb = vColor * 0.09 * bPan;
-          rad = rad * mix(0.6, 0.12, uDay) + uLeanK.y * uLeanSky * uDay * mix(tintN * 0.35, vec3(0.9), fres * fres * fres) * (0.9 + 0.2 * bh1(vec2(bay.y, seed)));
+          rad = rad * mix(0.6, 0.12, uDay) + uLeanK.y * uLeanSky * uDay * mix(tintN * 0.35, vec3(0.9), fres * fres * fres) * (0.9 + 0.2 * mix(bh1(vec2(bay.y, seed)), 0.5, pf));
         }
         #elif defined(BLD_GLASS)
         if (winM > 0.5 && cp.z > 3.5) { // curtain walls (city towers): coated glass, dark itself; what it reflects (the sky,

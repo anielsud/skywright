@@ -20,7 +20,7 @@ import { standIn } from './standIns.js';
 // tablet's frame the tightest.
 const CHUNK = { low: 1000 };
 const NOW_R = 3500, NOW_SITE = 800; // m: buildings built at load round the start (where a start may put the vehicle, ~2 km off it, plus 800 m) and round a start site; the rest after (buildBuildings)
-const VIEW = { low: 4500, medium: 8000, high: 14000 };
+const VIEW = { low: 4500, medium: 8000, high: 14000, ultra: 15000 }; // (Ultra: as far as High at least: without it Ultra fell back to 8000 m, and its rail ballast reach with it, #564)
 // kind codes from the bake: 0 house, 1 apartments, 2 farm / barn / shed, 3 church, 4 industrial / commercial, 5 hotel, 6 public
 const WALLS = { plaster: [0xf2ece0, 0xe8dcc4, 0xefe2c8, 0xdcd0b8, 0xe6dccc, 0xd8d4c8, 0xf0e8d8], wood: [0xffffff, 0xf0e0c8, 0xd8b898, 0xc8a080] }; // tints over the photo atlas (buildings.js)
 const ROOFS = { tile: [0x7a5444, 0x6e4a3c, 0x845a48, 0x664436, 0x8a6250], grey: [0x6a6c70, 0x5a5c62, 0x7a7266, 0x666058], shingle: [0x6e6254, 0x5e544a, 0x7a6c5c, 0x645c54, 0x84786a] }; // (shingles weathered dark: grey-brown)
