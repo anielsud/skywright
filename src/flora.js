@@ -199,21 +199,34 @@ const plBark = (c, x, y, z) => { // London plane: flaking bark, cream and olive 
   c.setRGB(0.62, 0.58, 0.48).lerp(lin(0.86, 0.84, 0.66), smoothstep(0.1, 0.5, m)).multiplyScalar(0.6 + 0.4 * Math.min(1, y / 3));
 };
 // Deciduous crowns per species, from reference photos (habit shots: crown width / height, crown base, branching):
-// h + hv: mature height (m), cb: crown base (share of the height), wr: crown half-width / height, env: outline,
+// h + hv: mature height (m, to the crown's top: fitH; NYC street trees mostly 8-20 m, park giants 20-30 m), cb: crown base (share of the height), wr: crown half-width / height, env: outline,
 // leader: a trunk through the crown (else a fork low in it), nl: main limbs, up: how far each limb climbs (crown
 // share), droop: lower limbs bend down, nc: leaf clusters (Low), cs: cluster size, nq: cards a cluster
 const FORMS = {
-  plane: { h: 17, hv: 6, cb: 0.3, wr: 0.36, env: 'round', nl: 5, endLo: 0.4, endHi: 0.9, nc: 16, cs: 1.05, nq: 6, tint: [0.46, 0.52, 0.34], bark: plBark, tk: 1.2 },
-  oak: { h: 17, hv: 6, cb: 0.12, wr: 0.3, env: 'pyramid', leader: true, nl: 9, up: 0.12, droop: 0.14, nc: 18, cs: 0.85, nq: 6, tint: [0.4, 0.47, 0.29] },
+  plane: { h: 16, hv: 6, cb: 0.3, wr: 0.36, env: 'round', nl: 5, endLo: 0.4, endHi: 0.9, nc: 16, cs: 1.05, nq: 6, tint: [0.46, 0.52, 0.34], bark: plBark, tk: 1.2 },
+  oak: { h: 15, hv: 6, cb: 0.12, wr: 0.3, env: 'pyramid', leader: true, nl: 9, up: 0.12, droop: 0.14, nc: 18, cs: 0.85, nq: 6, tint: [0.4, 0.47, 0.29] },
   maple: { h: 12, hv: 4, cb: 0.25, wr: 0.37, env: 'round', nl: 6, endLo: 0.35, endHi: 0.85, nc: 16, cs: 1.05, nq: 6, tint: [0.34, 0.42, 0.25] },
-  linden: { h: 13, hv: 5, cb: 0.15, wr: 0.3, env: 'pyramid', leader: true, nl: 8, up: 0.2, nc: 18, cs: 0.9, nq: 6, tint: [0.42, 0.5, 0.3] },
-  locust: { h: 13, hv: 5, cb: 0.32, wr: 0.4, env: 'vase', nl: 5, endLo: 0.55, endHi: 0.95, bow: 0.05, nc: 22, cs: 0.55, nq: 4, tint: [0.58, 0.64, 0.34], twig: 2 },
+  linden: { h: 12, hv: 5, cb: 0.15, wr: 0.3, env: 'pyramid', leader: true, nl: 8, up: 0.2, nc: 18, cs: 0.9, nq: 6, tint: [0.42, 0.5, 0.3] },
+  locust: { h: 12, hv: 5, cb: 0.32, wr: 0.4, env: 'vase', nl: 5, endLo: 0.55, endHi: 0.95, bow: 0.05, nc: 22, cs: 0.55, nq: 4, tint: [0.58, 0.64, 0.34], twig: 2 },
   pear: { h: 9, hv: 3, cb: 0.2, wr: 0.34, env: 'egg', nl: 7, endLo: 0.55, endHi: 1.0, steep: true, nc: 16, cs: 0.85, nq: 6, tint: [0.44, 0.55, 0.32] },
-  beech: { h: 21, hv: 8, cb: 0.2, wr: 0.36, env: 'round', leader: true, nl: 8, up: 0.22, nc: 20, cs: 1.0, nq: 6, tint: [0.4, 0.48, 0.27], barkC: [0.82, 0.82, 0.8] },
+  beech: { h: 20, hv: 8, cb: 0.2, wr: 0.36, env: 'round', leader: true, nl: 8, up: 0.22, nc: 20, cs: 1.0, nq: 6, tint: [0.4, 0.48, 0.27], barkC: [0.82, 0.82, 0.8] },
   raintree: { h: 12, hv: 5, cb: 0.35, wr: 0.62, env: 'umbrella', nl: 6, endLo: 0.35, endHi: 0.75, bow: 0.06, nc: 22, cs: 0.95, nq: 6, tint: [0.42, 0.55, 0.36], uv: 'tropic' },
   almond: { h: 11, hv: 5, cb: 0.25, wr: 0.45, env: 'pyramid', leader: true, tiers: 4, nl: 16, nc: 20, cs: 0.8, nq: 5, tint: [0.44, 0.56, 0.34], uv: 'tropic' },
 };
 const seedOf = (r) => (r() * 4294967296) >>> 0;
+// A tree's H is its height (m) to the top of its crown. The broadleaf builders hang their leaf clusters on the limbs'
+// ends and the crown's shell, so the cards stood out past H by 10-37% (an old plane 28 m for an H of 23, an old beech
+// 45 m for 33; NYC parks had 30-40 m trees beside 8-storey buildings, #600): the plain model's top is fitted to H, and
+// the detailed and lean forms (the same tree) scaled with it, so every tier's tree is as tall. Conifers and palms were
+// within 3% already; shrubs, rocks and logs keep their sizes.
+const FIT_SP = new Set(['decid', 'broadleaf', 'pine', 'spruce', 'juniper', 'palm', 'pandanus', 'saguaro', 'dead']);
+function fitH(sp, m0, ...ms) {
+  if (!FIT_SP.has(sp) || m0.rock || !(m0.H > 0)) return 1;
+  m0.geo.computeBoundingBox(); const top = m0.geo.boundingBox.max.y; if (!(top > m0.H * 1.03)) return 1;
+  const f = m0.H / top;
+  for (const m of new Set([m0, ...ms])) { m.geo.scale(f, f, f); m.R *= f; }
+  return f;
+}
 
 const SPECIES = {
   // A deciduous tree of one of FORMS, at one of AGE, with detail q (0 Low .. 3 Ultra). The skeleton and the first leaf
@@ -842,6 +855,7 @@ export class Flora {
         const V = { idx, sp: gr.sp, age: opts.age || 'm', model: m, rock: !!m.rock, hit: !m.rock && !m.noHit, cast: !m.rock && !m.small, small: !!m.small || !!m.rock, nNear: 0, nHi: 0 };
         // (the far ring's model from Medium up: a ponderosa's lean form, LEAN_SP, as the near detailed one covers the close range)
         const mf = this.q && LEAN_SP.has(gr.sp) ? SPECIES[gr.sp](mulberry32(seed), { ...opts, lean: true }, 0) : m0;
+        fitH(gr.sp, m0, m, mf);
         V.near = this.mkInst(m.geo, m.rock ? rockMat(false) : leafMat(m.sway, false), 64); V.near.castShadow = V.cast && W.q.shadows; V.near.receiveShadow = true; W.nearShadow?.(V.near);
         // the near trees' shadows are cast by the plain model (V.geoSh, swapped in for the shadow maps only: shadowSwap),
         // not the detailed one (#574: Ultra's cascades drew 0.9-1.1M tree triangles)

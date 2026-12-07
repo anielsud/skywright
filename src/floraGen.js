@@ -110,8 +110,9 @@ export function genCellData(W, Fl, cell, dense) {
           const f0 = Fl.forestAt(x, z), gx = Fl.forestAt(x + 7, z) - f0, gz = Fl.forestAt(x, z + 7) - f0;
           if (gx * gx + gz * gz > 1e-6) yaw = Math.atan2(-gx, -gz);
         }
-        // trees in the open and at the forest edge grow a little smaller; old giants inside the stands
-        const sc = (0.68 + u4 * 0.6) * (0.8 + 0.25 * e.F);
+        // trees in the open and at the forest edge grow a little smaller; the tallest inside the stands (0.78-1.18 of the
+        // model there, 0.67-1.01 in the open: the ages give the rest of the spread; was 0.54-1.34, #600)
+        const sc = (0.78 + u4 * 0.4) * (0.86 + 0.14 * e.F);
         out.push(x, h - 0.2 - e.s * 1.5, z, sc, V.idx, yaw);
       }
       if (CID) while (CID.length < out.length / STRIDE) CID.push(i); // (its instances: a rock's stones too)
