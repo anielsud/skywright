@@ -2,6 +2,12 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.394.0', items: [
+    "Lauterbrunnen's cliffs are real now: near your plane the valley walls are built from Switzerland's super-detailed height map, with sheer faces, ledges and gullies, and Staubbach Falls pours down its real 300-metre drop.",
+    "The dark water streaks on the cliffs look natural now, long and short, thin and wide, running down the rock instead of a pattern of rectangles.",
+    "The wooden chalets in Lauterbrunnen are a warm honey brown now, like the real ones, instead of nearly black.",
+    "Little streams no longer show as lines through thick forest: you see them in the meadows and rocky gorges, where you'd really spot them.",
+  ] },
   { v: '1.393.0', items: [
     "Trees are the right size now: park trees in New York no longer tower as tall as ten-storey buildings, and trees everywhere match their real heights.",
     "Central Park's lakes and ponds look like real water now, with ripples, sky reflections and darker muddy shores, just like the rivers.",
