@@ -449,7 +449,10 @@ export const REAL_GROUND_GLSL = /* glsl */`
   // sun warm (at Low the sky light is as strong as the sun's, so a wall in shade came out as bright as one in sun: #565).
   // rockRim: the flat ground above the top layer's base (the rims' grass and needles) as its brightness times rgb, w
   // of the way. (p.y 0: layout/runtime.js groundFade's call, no position: the layers are off there.)
-  uniform vec4 rockBand[${ROCK_N}]; uniform vec4 rockK; uniform vec4 rockSun; uniform vec4 rockRim;
+  // rockCliff: the close-range rock on steep faces (placeLook.js cliff): x the metres from one ledge to the next, y the
+  // ledges' strength (a dark undercut, a pale lip, a bench), z the vertical cracks', w the beds' tone; each fades out as a
+  // pixel grows past its scale (fw), so far walls keep the band colours alone, with no shimmer. Arithmetic only.
+  uniform vec4 rockBand[${ROCK_N}]; uniform vec4 rockK; uniform vec4 rockSun; uniform vec4 rockRim; uniform vec4 rockCliff;
   vec3 rockBands(vec3 c, vec3 n, vec3 p) {
     float y = p.y - dot(p.xz, rockK.xy) - rockK.z, fw = fwidth(y); // (outside the branch: derivatives)
     if (rockK.w <= 0.0 || p.y < 1.0) return c;
@@ -462,6 +465,17 @@ export const REAL_GROUND_GLSL = /* glsl */`
     float lb = dot(b, vec3(0.2126, 0.7152, 0.0722));
     c = mix(c, b * clamp(mix(1.0, lc / max(lb, 1e-3), 0.3), 0.75, 1.35), a); // (clamped: a dark layer under a bright photo stays dark)
     float wall = smoothstep(0.2, 0.55, st) * rockSun.w, sl = smoothstep(-0.1, 0.5, dot(n, rockSun.xyz));
+    // close up (#565 v3, traced from photos of the walls below the South Rim): a ledge every rockCliff.x m, the beds
+    // wandering a little; each cycle from its base: a dark undercut, a cliff face cut by vertical cracks, a pale lip, a
+    // bench; the cycles alternately grey and cream. Steep faces only (the 20 m ground has no ledges of its own).
+    float yy = y + 1.5 * sin(p.x * 0.031 + p.z * 0.023), cy = yy / rockCliff.x, f = fract(cy), h = fract(floor(cy) * 0.618034); // (h: each cycle's own)
+    float lt = 0.35 + 0.5 * h, bench = clamp((f - lt) * 10.0, 0.0, 1.0), u = clamp((0.12 - f) * 10.0, 0.0, 1.0), lip = clamp((f - lt) * 12.5 + 1.0, 0.0, 1.0) - bench;
+    float t = mix(p.x, p.z, step(abs(n.z), abs(n.x))), sk = clamp(sin(t * (0.35 + 0.3 * h) + h * 6.0 + yy * 0.05) * 1.4 - 0.4, 0.0, 1.0); // (t: along the wall, the world axis nearer to it (not turned with the normal: rings on a rounded face); sk: cracks and dark streaks down the cliffs, each bed's own)
+    float cliff = clamp(st * 3.5 - 0.4, 0.0, 1.0), kL = cliff * clamp(1.52 - 4.35 * fw / rockCliff.x, 0.0, 1.0), kJ = cliff * clamp(1.5 - fw, 0.0, 1.0); // (fading out as the pixel grows past their scale)
+    float bw = clamp((y - rockBand[1].w) / 30.0 + 0.5, 0.0, 1.0), bed = kL * bw; // (the lowest layer (the Grand Canyon's schist) not bedded: the streaks alone, stronger)
+    float tone = rockCliff.y * bed * (0.3 + 0.7 * h) * (0.25 * lip - 0.47 * u + 0.23 * bench - 0.18) // (the taller cliffs' ledges bolder)
+      - rockCliff.z * kJ * sk * (0.4 - 0.22 * bw - 0.18 * bench) + rockCliff.w * bed * (0.1 * h - 0.05 + 0.05 * sin(yy * 2.9));
+    c *= (1.0 + tone) * (1.0 + rockCliff.w * bed * (vec3(-0.07, -0.04, 0.03) + h * vec3(0.09, 0.03, -0.08) - bench * vec3(0.12, 0.13, 0.27))); // (the cliffs' faces greyer, the benches' scrub olive; beds grey and cream by turns)
     return c * mix(vec3(1.0), mix(vec3(0.46, 0.4, 0.42), vec3(1.08, 1.0, 0.94), sl), wall);
   }
   vec3 realGround(vec3 c, vec3 n, vec3 p) {
