@@ -22,7 +22,7 @@ export function snapFall(h, x, z, r = 200, maxDrop = 1e4) {
   let best = null, bs = 0;
   for (let dz = -r; dz <= r; dz += 8) for (let dx = -r; dx <= r; dx += 8) {
     if (dx * dx + dz * dz > r * r) continue;
-    const [gx, gz] = g(x + dx, z + dz), s = Math.hypot(gx, gz) - Math.hypot(dx, dz) / r * 0.15; // (the nearer of two equal walls)
+    const [gx, gz] = g(x + dx, z + dz), s = Math.min(Math.hypot(gx, gz), 2) - Math.hypot(dx, dz) / r * 0.6; // (the nearest sheer wall: past ~63 degrees every face is as good, swissALTI3D's walls reach 10+)
     if (s > bs) { bs = s; best = [x + dx, z + dz, gx, gz]; }
   }
   if (!best || bs < 0.9) return null;

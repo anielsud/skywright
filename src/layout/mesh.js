@@ -27,6 +27,8 @@ const RIBBON = new Set([KIND.tarmac, KIND.kerb, KIND.pave]); // (drawn with a st
 // the hi grid's points a chunk's ground uses (and one more round it, for the bilinear ground): lat
 export const latticeOf = (L, grid) => { const m = Math.ceil(LAT_PAD / grid.sp) + 1, i0 = Math.floor((L.x0 - grid.x0) / grid.sp) - m, j0 = Math.floor((L.z0 - grid.z0) / grid.sp) - m, n = Math.ceil(L.size / grid.sp) + 2 * m + 1; return { i0, j0, ni: n, nj: n }; };
 export { EDGE_STEP };
+const COARSE_STEEP = 1.19; // (tan 50 deg: a lattice point the coarse level keeps whatever its parity, where the hi grid's slope there is steeper)
+const steepAt = (G, ni, k, sp) => Math.hypot(G[k + 1] - G[k - 1], G[k + ni] - G[k - ni]) > 2 * sp * COARSE_STEEP;
 const LAT_PAD = 56; // (m past the chunk: the rules read the ground at a road's nearest point (the banks' slope), up to rules.js PAD away; both chunks beside an edge must read the same)
 
 // L: a decoded chunk; grid: { x0, z0, sp } the hi grid; G: its heights at latticeOf(L, grid)'s points (ni * nj)
@@ -163,7 +165,9 @@ export function meshChunk(L, grid, G, level = 'fine', edgeH = null, opt = {}) {
     if (pre) for (const r of L.net.runs) { if (r.off) continue; for (let q = 0; q < r.h.length; q++) { const X = Math.round(r.pts[q * 2] * 100), Z = Math.round(r.pts[q * 2 + 1] * 100); if (inside(X, Z, 50)) add(X, Z); } }
     keep = new Set(); const cells = new Set(), onB = (i) => PX[i] === X0 || PZ[i] === Z0 || PX[i] === X0 + S || PZ[i] === Z0 + S;
     for (let i = 0; i < PX.length; i++) { if (onB(i)) { keep.add(i); continue; } const k = Math.floor((PX[i] - X0) / (COARSE_CELL * 100)) * 4096 + Math.floor((PZ[i] - Z0) / (COARSE_CELL * 100)); if (!cells.has(k)) { cells.add(k); keep.add(i); } }
-    for (let j = 1; j < lat.nj - 1; j++) for (let i = 1; i < lat.ni - 1; i++) { if ((lat.i0 + i) % 2 || (lat.j0 + j) % 2) continue; const X = Math.round((grid.x0 + (lat.i0 + i) * grid.sp) * 100), Z = Math.round((grid.z0 + (lat.j0 + j) * grid.sp) * 100); if (inside(X, Z, 50) && clear(X, Z, 100)) keep.add(add(X, Z)); }
+    /* (every other grid point, and every one where the ground is steeper than COARSE_STEEP (a cliff's face: at 39 m spacing the
+       walls of Lauterbrunnen and the Grand Canyon drew as rounded slopes from the coarse level's 0.9-2.5 km, #565 #566)) */
+    for (let j = 1; j < lat.nj - 1; j++) for (let i = 1; i < lat.ni - 1; i++) { if (((lat.i0 + i) % 2 || (lat.j0 + j) % 2) && !steepAt(G, lat.ni, j * lat.ni + i, grid.sp)) continue; const X = Math.round((grid.x0 + (lat.i0 + i) * grid.sp) * 100), Z = Math.round((grid.z0 + (lat.j0 + j) * grid.sp) * 100); if (inside(X, Z, 50) && clear(X, Z, 100)) keep.add(add(X, Z)); }
   }
   if (opt.keep && fine && !B) opt.keep.pts = { PX: Int32Array.from(PX), PZ: Int32Array.from(PZ), kinds: Uint32Array.from(kinds), E: Int32Array.from(E.flat()), nE0, kerbSet: Int32Array.from(kerbSet), kerbFrom: Int32Array.from([...kerbFrom].flat()), bis: Int32Array.from(bis.flat()), walls: walls.seg }; // (the points as the bake stores them, opt.keep: meshPack.js)
   const idxs = keep ? [...keep].sort((a, b) => a - b) : PX.map((_, i) => i), N = idxs.length, at = new Map(idxs.map((p, k) => [p, k]));
