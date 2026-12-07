@@ -14,6 +14,10 @@ import { ROCK_N } from './shaders.js';
 const LOOKS = {
   canyon: {
     grade: { sat: 1.15, gain: 0.75, tint: [1, 0.82, 0.85] },
+    // the far forest canopy (farCanopy.js) past the trees' reach: the photo there is crowns and bright soil together, much
+    // paler than the dark pines in front of it; its colour taken this much of the way to theirs (#565: the forest seemed
+    // to stop at 2.5 km)
+    canopy: { tree: 0x2a3424, mix: 0.55 },
     // The South Rim section at Grand Canyon Village (the Bright Angel Trail: rim 2,103 m, Plateau Point on the Tonto
     // Platform 1,140 m, the river at Phantom Ranch 732 m). Colours from aerial photos of the walls (Wikimedia Commons:
     // 'Grand Canyon (Arizona, USA), Luftaufnahme -- 2012', and Mather Point 2013), the reds and the gorge ~25% darker: in
