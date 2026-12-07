@@ -23,8 +23,13 @@ export const GN_FAR = 4, FINE_R = 3000; // (fine grid for sparse cells nearer th
 // glades between them stay as open as Low has them) and the edges round them (bushes and saplings: EDGE). Without it
 // Ultra's 2800 candidates planted 6x Low's trees everywhere and Central Park read as one forest (#574): the photo marks
 // two thirds of the park dense (a lawn with big trees reads as trees), which Low's 450 leave open between the crowns.
+// Inside New York City the density is the canopy's true share (the city's LiDAR land cover, landcover.py: lawns and
+// clearings are 0 where they really are), told apart by its cover values (one above the photo trace's 17 levels, 254 the
+// full one: LC_V): there the extra candidates fill the woods without GLADE's noise clearings. The photo trace outside
+// it (New Jersey) keeps them.
 export const OPEN_C = 450;
 const WOOD = [0.55, 0.85], EDGE = [0.25, 0.55], GLADE = [0.5, 0.9];
+const LC_V = new Uint8Array(256); for (let k = 1; k < 16; k++) LC_V[Math.floor(1.5 + k / 16 * 254) + 1] = 1; LC_V[254] = 1;
 // layout/format.js KIND + 1 (-1: no layout there) -> a road's surface: tarmac, kerb, alley, a portal's lip, ballast
 const ON_ROAD = Uint8Array.from({ length: 257 }, (_, k) => [2, 3, 8, 9, 10].includes(k - 1) ? 1 : 0);
 
@@ -80,7 +85,7 @@ export function genCellData(W, Fl, cell, dense) {
       const sparse = i < T.base; let tot = 0;
       for (let k = 0; k < nG; k++) { const g = G[k]; dens[k] = g.denseOnly && sparse ? 0 : Math.max(0, g.dens(e)); tot += dens[k]; } // (Math.max / Math.min, not ternaries: the same answer for a NaN density)
       if (under && i >= OPEN_C) { // (a city's extra candidates: woods and their edges only)
-        const wT = smoothstep(WOOD[0], WOOD[1], e.F) * smoothstep(GLADE[0], GLADE[1], e.C), wE = smoothstep(EDGE[0], EDGE[1], e.F); tot = 0;
+        const wT = smoothstep(WOOD[0], WOOD[1], e.F) * (LC_V[Math.round(e.F * 254) + 1] ? 1 : smoothstep(GLADE[0], GLADE[1], e.C)), wE = smoothstep(EDGE[0], EDGE[1], e.F); tot = 0;
         for (let k = 0; k < nG; k++) { dens[k] *= under[k] ? wE : wT; tot += dens[k]; }
       }
       if (u >= Math.min(1, tot)) continue;

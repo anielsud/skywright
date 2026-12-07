@@ -87,6 +87,7 @@ LOCS = {
         coast=True,      # the sea, the rivers and the harbour come from the OSM coastline (the heights are hydro-flattened)
         city=True,       # buildings packed into city.bin.gz (tools/realworld/city.py), not osm.json
         parkTrees=True,  # the parks' tree density traced from the photo (tools/realworld/parktrees.py), not one value a park
+        landCover=True,  # inside the city the canopy share from NYC's 2017 LiDAR land cover instead (tools/realworld/landcover.py, #574)
         nyc_open_data=True, osm_west=-74.0, osm_west_min=-74.11, osm_west_tall=True,  # footprints: NYC Open Data in the five boroughs; New Jersey's towers from OSM
         landmarks={'Statue of Liberty': 1},
         bridges={        # deck height above water at mid-span (m), tower height (m), structure: by OSM name
