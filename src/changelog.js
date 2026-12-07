@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.374.0', items: [
+    "New York's big bridges look like the real ones on Medium, High and Ultra: the Brooklyn Bridge has its stone towers with pointed arches and a web of cables, the George Washington Bridge has its tall steel towers with the big arch, the Queensboro Bridge has its giant steel frame, and the bridges have thick cables, steel trusses and railings. On Ultra, lamp posts line the bridges and at night lights hang along the cables like necklaces. Fly under them!",
+  ] },
   { v: '1.373.0', items: [
     "At the Grand Canyon jump, the canyon walls right next to you now look like real rock: stacked ledges with dark shadows under them, pale rims, cracks running down the cliffs and grey and cream layers.",
     "The walls of the deep gorge at the bottom are rough, cracked rock now, not smooth sand hills.",
