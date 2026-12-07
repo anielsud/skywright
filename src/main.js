@@ -17,6 +17,7 @@ import { World, LOCATIONS, WEATHER, baseTier } from './world.js';
 import { Traffic, parkedStatic, parkedStaticGen, sliced } from './traffic.js';
 import { streamPool, POOL, AUTO_POOL, poolSize } from './pool.js';
 import { Diag } from './diag.js';
+import { Pacer, PACE_MODES } from './pacer.js';
 import * as shaderTiming from './shaderTiming.js';
 import { FB, frameBegin, frameEnd, grant, spent, sub } from './frameBudget.js';
 import { prewarmMarina } from './marina.js';
@@ -74,7 +75,7 @@ const LS = {
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 // Must be read before anything below writes to storage (the settings migration does, for every new player).
 const returningPlayer = LS.get('settings', null) !== null || LS.get('current', null) !== null;
-const settings = Object.assign({ callouts: true, quality: 'auto', units: 'imperial', invert: false, controlMode: 'stick', mix: null, touch: 'auto', showFps: false, analytics: true, smoothEdges: true, threads: 'auto', resolution: 'auto' }, LS.get('settings', {}));
+const settings = Object.assign({ callouts: true, quality: 'auto', units: 'imperial', invert: false, controlMode: 'stick', mix: null, touch: 'auto', showFps: false, analytics: true, smoothEdges: true, threads: 'auto', resolution: 'auto', pacing: 'off' }, LS.get('settings', {}));
 FAR_ON.on = CANOPY_ON.on = settings.farCity !== false; // (Settings > Whole city to the horizon: farCity.js, #493)
 const analytics = new Analytics({ version: VERSION, commit: COMMIT, enabled: settings.analytics !== false });
 const bbox = new Blackbox(); // the last two minutes of a flight, for 🐞 reports (blackbox.js)
@@ -105,6 +106,7 @@ const progOf = (m) => renderer.properties.get(m).currentProgram?.id ?? 0;
 renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || orderOf(a) - orderOf(b) || progOf(a.material) - progOf(b.material) || a.material.id - b.material.id || a.z - b.z || a.id - b.id);
 const MSAA = (() => { try { return !!renderer.getContext().getContextAttributes()?.antialias; } catch { return null; } })(); // (what the browser granted)
 const diag = new Diag(renderer.getContext()); // (flight_perf's GPU time, long animation frames, CPU probe, worker busy time: diag.js, #463)
+const pacer = new Pacer(renderer.getContext()); pacer.mode = PACE_MODES.includes(settings.pacing) ? settings.pacing : 'off'; // (Settings > Frame pacing: pacer.js)
 let battery = null; try { navigator.getBattery?.().then((b) => { battery = b; }).catch(() => {}); } catch { /* (no Battery API) */ }
 const batteryInfo = () => (battery ? { battery_pct: Math.round(battery.level * 100), charging: battery.charging } : {});
 installStaticMatrices(); // (#388: an unmoved object's matrices aren't recomputed every frame)
@@ -680,6 +682,8 @@ function settingsModal(onClose = null) {
     <label class="check"><input type="checkbox" id="farcity" ${settings.farCity !== false ? 'checked' : ''}> Whole city and forests to the horizon (simple far buildings and treetops; turning it off can make a tablet faster)</label>
     <label class="lbl">Resolution</label><div class="chips">${[['auto', 'Auto'], ['0.5', '50%'], ['0.75', '75%'], ['1', '100%'], ['full', 'Full']].map(([v, n]) => `<button data-res="${v}" class="${String(settings.resolution) === v ? 'on' : ''}">${n}</button>`).join('')}</div>
     <p class="version" style="margin:6px 0 4px;text-align:left">Auto makes the picture sharper or softer to keep the game smooth. The others stay put (Full: every pixel of this screen, ${Math.round(screen.width * (window.devicePixelRatio || 1))}×${Math.round(screen.height * (window.devicePixelRatio || 1))}).</p>
+    <label class="lbl">Frame pacing</label><div class="chips">${[['off', 'Off'], ['smooth', 'Smooth'], ['steady', 'Steady 30']].map(([v, n]) => `<button data-pace="${v}" class="${pacer.mode === v ? 'on' : ''}">${n}</button>`).join('')}</div>
+    <p class="version" style="margin:6px 0 4px;text-align:left">When the graphics chip is the limit. Off: a new frame as often as possible. Smooth: a new frame only when the chip has nearly finished the last ones (evener frames, quicker response). Steady 30: Smooth, and at most 30 frames a second, evenly spaced.</p>
     <label class="lbl">Background threads</label><div class="chips">${['auto', '1', '2', '4'].map((t) => `<button data-th="${t}" class="${String(settings.threads) === t ? 'on' : ''}">${t === 'auto' ? `Auto (${AUTO_POOL})` : t}</button>`).join('')}</div>
     <p class="version" style="margin:6px 0 4px;text-align:left">Helpers that build the world around you while you fly. Fewer can make a tablet smoother; places fill in a little slower. The game restarts to change it.</p>
     <label class="lbl">Units</label><div class="chips"><button data-u="imperial" class="${settings.units === 'imperial' ? 'on' : ''}">Knots &amp; feet</button><button data-u="metric" class="${settings.units === 'metric' ? 'on' : ''}">km/h &amp; metres</button></div>
@@ -709,6 +713,7 @@ function settingsModal(onClose = null) {
     restartForSettings('smooth edges'); });
   pick('th', 'threads', () => restartForSettings('background threads'));
   pick('res', 'resolution', () => { perf.scale = 1; applyQuality(); });
+  pick('pace', 'pacing', () => { pacer.mode = settings.pacing; });
   el.querySelector('#stats').addEventListener('change', (e) => { settings.analytics = e.target.checked; LS.set('settings', settings); analytics.setEnabled(settings.analytics); });
   pick('u', 'units', renderInspector); pick('cm', 'controlMode', () => controls.setMode(settings.controlMode)); pick('t', 'touch');
   el.querySelector('#inv').addEventListener('change', (e) => { settings.invert = e.target.checked; controls.invert = settings.invert; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'invert', value: settings.invert }); });
@@ -830,7 +835,7 @@ function startFlight(cfgOverride) {
 const loadBar = new LoadBar($('#loading .load-bar i'), $('#loading p'), $('#loading'));
 const BUILDING = { nyc: 'Building the city…', lauterbrunnen: 'Raising the mountains…', canyon: 'Carving the canyon…', islands: 'Growing the islands…' };
 // what the loading screen's last wait is for (World.waitingOn's reasons, the cars, the ground under the start)
-const SETTLING = { early: 'Parking the planes…', layout: 'Laying out the streets…', under: 'Laying out the streets…', roads: 'Paving the roads…', trees: 'Planting the trees…', rocks: 'Placing the rocks…', textures: 'Rolling out the ground…', cars: 'Parking the cars…', world: 'Finishing the world…' };
+const SETTLING = { early: 'Parking the planes…', layout: 'Laying out the streets…', under: 'Laying out the streets…', roads: 'Paving the roads…', trees: 'Planting the trees…', rocks: 'Placing the rocks…', textures: 'Rolling out the ground…', cars: 'Parking the cars…', shaders: 'Warming up the shaders…', world: 'Finishing the world…' };
 const worldKey = (cfg) => World.key({ location: cfg.location, quality: qualityTier(), time: cfg.time, weather: cfg.weather, moon: cfg.moon });
 const PARKED = [2, 0, 4, 7]; // the airport's parked planes (presets)
 // Hangar idle time after boot: the first flight's share of the world's session caches (moored boats, parked planes,
@@ -1075,14 +1080,14 @@ function flightReady(f, frames, loaded) {
     { const ms = { load: lastStart.load_ms, world: lastStart.world_ms, setup: lastStart.setup_ms, compile: lastStart.compile_ms, frame: lastStart.first_frame_ms, effects: lastStart.effects_ms, settle: lastStart.settle_ms };
       if (Object.values(ms).every(Number.isFinite)) { const all = LS.get('startMs', {}); all[`${lastStart.location}|${r.world}`] = ms; LS.set('startMs', all); } } // (the next start's loading bar, loadBar.js)
     f.perfRec = newPerfRec(lastStart, 'start');
-    diag.flightBegin(() => ({ t: f.tOff == null ? null : f.t - f.tOff, turn: f.turn, alt: f.ac.x.y - f.world.heightAt(f.ac.x.x, f.ac.x.z), x: f.ac.x.x, z: f.ac.x.z, paused: !!f.paused })); // (the whole flight's hitches, for flight_end: diag.js)
+    pacer.flightBegin(); diag.flightBegin(() => ({ t: f.tOff == null ? null : f.t - f.tOff, turn: f.turn, alt: f.ac.x.y - f.world.heightAt(f.ac.x.x, f.ac.x.z), x: f.ac.x.x, z: f.ac.x.z, paused: !!f.paused })); // (the whole flight's hitches, for flight_end: diag.js)
   } catch (err) { console.warn('flight_ready', err); } // (analytics never breaks a flight)
 }
 // a flight_perf window: frame times, and per frame the CPU (JS) time, the part of it spent drawing, draw calls and
 // triangles (#388: where a device's frame goes). 'start': the first 10 s; 'steady': 10 s once STEADY_AT s in, past
 // the start's one-off building (streaming as you fly stays in)
 const STEADY_AT = 60;
-const newPerfRec = (rec, window) => { diag.start(); return { ms: [], js: [], gap: [], rd: [], st: [], share: [], calls: [], tris: [], alt: [], agl: [], spd: [], ck: 0, sum: 0, gaps: 0, late: { n: 0, at: 0, city: 0, cityN: 0, cityMax: 0, bare: 0, coarse: 0, flora: 0, floraN: 0, floraMax: 0, thinN: 0, floraQ: 0 }, rec, window }; };
+const newPerfRec = (rec, window) => { diag.start(); pacer.start(); return { ms: [], js: [], gap: [], rd: [], st: [], share: [], calls: [], tris: [], alt: [], agl: [], spd: [], ck: 0, sum: 0, gaps: 0, late: { n: 0, at: 0, city: 0, cityN: 0, cityMax: 0, bare: 0, coarse: 0, flora: 0, floraN: 0, floraMax: 0, thinN: 0, floraQ: 0 }, rec, window }; };
 const fstat = { js: 0, rd: 0, st: 0, share: 0, calls: 0, tris: 0 }; // (the last drawn frame's: frame() fills it)
 function perfFrame(f, ms) {
   const P = f.perfRec; if (f.paused || document.hidden) return; // (paused or in the background: not the device's frame rate)
@@ -1108,7 +1113,7 @@ function lateSample(w, x, z, L) {
   diag.poolSample(late); // (the pool idle while something's late: dispatch, not the workers' speed; diag.js idle_late_pct)
 }
 function flightPerf(f, complete) {
-  const P = f.perfRec; if (!P) return; f.perfRec = null; const D = diag.finish();
+  const P = f.perfRec; if (!P) return; f.perfRec = null; const D = { ...diag.finish(), ...pacer.finish() };
   if (P.window === 'start') f.steadyAt = f.t + STEADY_AT; // (then the steady window, once: stepFlight)
   if (!P.ms.length) return;
   try {
@@ -1139,7 +1144,8 @@ function trackFlightEnd(f, exit) {
     diag: { ...f.ac.diag, maxPen: +f.ac.diag.maxPen.toFixed(2), slow_frames: f.slowFrames || 0, worst_frame_ms: Math.round(f.worstMs || 0) },
     deep_pen_at: f.penAt || null, // (frames with a deep push-out, by stunt feature: where the "glitch" jolts happen)
     loops_tried: f.loops?.tried || 0, loops_made: f.loops?.made || 0, parts_lost_events: f.partEvents || 0,
-    ...diag.flightTake(), // (flight_hitch_n, flight_hitches: the flight's worst frames, with when (since take-off), the turn so far and why, #469)
+    ...diag.flightTake(), ...pacer.flightTake(), // (flight_pace, flight_fif_*, flight_ip_*, flight_gt_pct: Settings > Frame pacing, pacer.js)
+    // (flight_hitch_n, flight_hitches: the flight's worst frames, with when (since take-off), the turn so far and why, #469)
   });
 }
 // A part came off (aircraft.js detach -> 'debris'): why (the hit, scrape, hard landing, over-G, wall... that broke it), where
@@ -1799,8 +1805,12 @@ let testDt = null;
 let subOut = 0; // (this frame's World.update and traffic ms, the step's own time without them: frameBudget.js sub)
 function frame(now) {
   requestAnimationFrame(frame);
+  // (Settings > Frame pacing: in a flight, this rAF let go while the GPU is behind; its time carries over to the next frame, pacer.js)
+  const flying = state === 'flight' && !!F && !F.warm && !F.paused, t = performance.now();
+  if (!pacer.tick(now, t, flying)) return;
   diag.frameBegin(now); // (the frame timeline, before the frame's JS: diag.js, #469)
   const raw = now - last, dt = Math.min(0.1, raw / 1000); last = now;
+  if (flying) pacer.begin(now, t, raw); else pacer.reset();
   governPerf(dt);
   if (state !== prevState) { if (state === 'hangar') hperf.arm(); else { hperf.stop(false); hangarRes(false); hangarDrewLast = false; } prevState = state; } // (a hangar visit: its own windows; the canvas back to its size)
   if (state === 'hangar') hperf.frame(raw, hangarDrew, fstat); hangarDrew = false;
@@ -1861,7 +1871,7 @@ function frameBody(dt) {
       F.world.towns?.city?.occlude(flightCam, renderer); // (with the frame's final camera: realCity.js occlude)
       const progs = renderer.info.programs, n0 = progs.length;
       const unforce = warm && (warm.n === 1 || warm.joined?.length) ? forceDraw([...(warm.n === 1 ? firstDraws(F.scene) : []), ...(warm.joined?.splice(0) ?? [])]) : null; // (the first frame: every stand-in and far-switched near detail too)
-      diag.poll(); const rd0 = performance.now(); sub('f.prep', rd0 - tPr); diag.gpuBegin(); post.render(F.scene, flightCam, dt); diag.gpuEnd(); fstat.rd = performance.now() - rd0; diag.afterRender();
+      diag.poll(); const rd0 = performance.now(); sub('f.prep', rd0 - tPr); diag.gpuBegin(); post.render(F.scene, flightCam, dt); diag.gpuEnd(); fstat.rd = performance.now() - rd0; diag.afterRender(); pacer.submit();
       unforce?.();
       if (warm?.n === 1) mark(warm.rec, 'frame');
       if (F.wantShot) { F.wantShot = false; report(grabShot()); } // (🐞: a WebGL canvas can only be read straight after it's drawn)
@@ -1873,7 +1883,7 @@ function frameBody(dt) {
       if (restore) { restore(); compileWith(F.scene, F.effects.boom, warm); } // and every shader as lit by a crash's explosion flash (effects.js)
       // ...and until the ground photos have arrived (their upload, and the rock impostors' re-capture, would hitch), and the street cars' models (startFlight loads them first, so this is a safety net)
       else if (warm) { const lp = F.world.layout?.progress() ?? 1, early = runEarly(F.world, warm); if (!warm.settle) { warm.settle = true; loadBar.phase('settle', null, () => (F?.world.layout?.progress() ?? 1) * 0.8); /* (the layout's chunks round the start; the textures and cars after it on time) */ } const sp = F.spawn.x, LY = F.world.layout, under = !F.reseat || LY.readyIn(sp.x - 2, sp.z - 2, sp.x + 2, sp.z + 2); /* (a start on the ground: the layout's chunk under it in, reseat) */
-        const wait = (F.world.waitingOn ? F.world.waitingOn() : F.world.loaded?.() === false ? 'world' : null) || (!F.traffic.vehicles.ready ? 'cars' : !under ? 'under' : early ? 'early' : null), ok = !wait; loadBar.text(SETTLING[wait] ?? SETTLING.world); if (wait && warm.rec) { (warm.rec.wait ||= {})[wait] = performance.now(); warm.rec.waitNow = wait; warm.rec.lp = lp; } if (ok || performance.now() - warm.t > (!under ? 15000 : early ? 12000 : lp < 1 ? 4000 : 3000)) { F.warm = null; if (F.world.early?.length) F.world.later.unshift(...F.world.early.splice(0)); /* (gave up: the rest after the start) */ if (F.reseat?.()) { F.ac.syncVisual?.(); F.spawn = { x: F.ac.x.clone(), q: F.ac.q.clone() }; F.spawnPose = { x: F.ac.x.toArray(), q: F.ac.q.toArray(), v: F.ac.v.toArray() }; } loadBar.done(); $('#loading').classList.remove('show'); flightReady(F, warm.n, ok); } }
+        const wait = (F.world.waitingOn ? F.world.waitingOn() : F.world.loaded?.() === false ? 'world' : null) || (!F.traffic.vehicles.ready ? 'cars' : !under ? 'under' : early ? 'early' : shaderTiming.linkSome(renderer, [F.ac.root, F.world.flora?.group]) ? 'shaders' : null), ok = !wait; loadBar.text(SETTLING[wait] ?? SETTLING.world); if (wait && warm.rec) { (warm.rec.wait ||= {})[wait] = performance.now(); warm.rec.waitNow = wait; warm.rec.lp = lp; } if (ok || performance.now() - warm.t > (!under ? 15000 : early ? 12000 : lp < 1 ? 4000 : 3000)) { F.warm = null; if (F.world.early?.length) F.world.later.unshift(...F.world.early.splice(0)); /* (gave up: the rest after the start) */ if (F.reseat?.()) { F.ac.syncVisual?.(); F.spawn = { x: F.ac.x.clone(), q: F.ac.q.clone() }; F.spawnPose = { x: F.ac.x.toArray(), q: F.ac.q.toArray(), v: F.ac.v.toArray() }; } loadBar.done(); $('#loading').classList.remove('show'); flightReady(F, warm.n, ok); } }
     }
   }
 }
@@ -2214,7 +2224,7 @@ async function bootViewer() {
   $('#splash').remove();
 }
 function exposeSky() {
-  window.__sky = { applyQuality, THREE, PARTS, Aircraft, REALISM, analyze, audio, post, renderer, get perf() { return perf; }, hangar, get F() { return F; }, startFlight, endFlight, restartFlight, get kept() { return kept; }, get lastStart() { return lastStart; }, get lastPerf() { return lastPerf; }, hperf, diag,
+  window.__sky = { applyQuality, THREE, PARTS, Aircraft, REALISM, analyze, audio, post, renderer, get perf() { return perf; }, hangar, get F() { return F; }, startFlight, endFlight, restartFlight, get kept() { return kept; }, get lastStart() { return lastStart; }, get lastPerf() { return lastPerf; }, hperf, diag, pacer,
     // tests (tools/test): advance(s) steps the flight s seconds at a fixed dt with no rendering (physics, world, effects,
     // traffic, missions: everything stepFlight does), ~50x faster than waiting for frames. Streaming that works to a
     // time budget per frame in play (terrain tiles, far field, flora, roads, city blocks, map tiles, geodata) gets a
