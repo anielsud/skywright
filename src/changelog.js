@@ -2,10 +2,6 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
-  { v: '1.362.0', items: [
-    "New in Settings: Frame pacing. If flying feels jerky on a tablet, try Smooth: the game waits for the graphics chip to nearly catch up before drawing the next picture, so pictures come more evenly and the plane answers your stick sooner. Steady 30 also keeps it to an even 30 pictures a second.",
-    "No more little freeze the first time you swoop low over trees or when your plane breaks apart in a crash: those pictures are now made ready while the world loads.",
-  ] },
   { v: '1.361.0', items: [
     "Letting go of a part in the hangar no longer freezes the screen: after you move, turn or resize a part, your vehicle is fitted back together a little at a time over a second, while you can keep looking around, instead of all at once.",
   ] },
