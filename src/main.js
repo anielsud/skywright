@@ -63,6 +63,7 @@ import { lowPrecision } from './precision.js';
 import { FAR_ON } from './farCity.js';
 import { CANOPY_ON } from './farCanopy.js';
 import { LoadBar, expected as startExpected } from './loadBar.js';
+import * as programPool from './programPool.js';
 import { initThumbs, renderThumb, designKey, presetSlug, savedThumbs, storeThumb, stockThumbs, STOCK_SIZE } from './thumbs.js';
 await globalThis.__coi; // (index.html: once cross-origin isolation is settled; never, when the page reloads into it)
 installFog();
@@ -794,6 +795,11 @@ const gvis = new GVision($('#flight-ui')); // the grey / red haze of heavy g in 
 const controls = new Controls($('#touch-root'), (a) => onAction(a));
 controls.invert = settings.invert; controls.setMode(settings.controlMode);
 shaderTiming.watch(renderer); // (each program's first-use wait, for flight_ready: shaderTiming.js)
+// (the programs this device's last start at a place used, compiled ahead: in the hangar when nothing happens there, then
+// while a start loads, #501; programPool.js)
+programPool.install(renderer, () => state === 'hangar' && performance.now() - lastInput > 2000 && !hangar.placing && $('#modal-root').style.display !== 'block');
+const poolKey = (location) => `${location}|${qualityTier()}`; // (a place's programs differ by tier)
+addEventListener('visibilitychange', () => { if (document.hidden) { if (F && state === 'flight') programPool.note(poolKey(F.cfg.location)); programPool.save(); } });
 const flightCam = new THREE.PerspectiveCamera(60, 1, 0.2, 60000);
 const rig = new CameraRig(flightCam, canvas);
 const net = new Net({ ui, hud, audio, LS, getDesign: () => hangar.design, getCfg: () => flightCfg });
@@ -806,7 +812,7 @@ function startFlight(cfgOverride) {
   state = 'loading';
   $('#loading').classList.add('show');
   const fail = (e) => { console.error(e); startRec = null; freeKept(); loadBar.done(); $('#loading').classList.remove('show'); state = 'hangar'; ui.hint('Something went wrong: ' + e.message); };
-  const rec = (startRec = newStart(renderer.info.programs.length)); shaderTiming.reset(); // what this start costs: flight_ready (startStats.js; its shader programs' first-use waits, shaderTiming.js)
+  const rec = (startRec = newStart(renderer.info.programs.length)); shaderTiming.reset(); programPool.starting(poolKey(cfg.location)); // what this start costs: flight_ready (startStats.js; its shader programs' first-use waits, shaderTiming.js)
   // real-world places load their baked geodata first (cached by the service worker after the first visit)
   const loc = LOCATIONS[cfg.location];
   // the bar (loadBar.js, #408): shared out by how long this device's last start here took, phase by phase
@@ -831,6 +837,7 @@ function startFlight(cfgOverride) {
   ready.then(() => { const t = performance.now(); loadBar.glide('world', PARALLEL() ? 'setup' : 'compile', BUILDING[cfg.location] ?? 'Building the world…'); /* (without KHR_parallel_shader_compile, the tablet's Adreno, renderer.compile links every program in the same block) */ loadBar.armed().then(() => {
     mark(rec, 'data', t); // (when the data was in: the frame below is the page getting to show the bar)
     Object.assign(rec.ld, diag.loadEnd()); swStats(false).then((v) => { rec.ld.sw = v; });
+    programPool.flushAll(); // (the rest of the place's programs to the GPU process now: it compiles them while the World is built)
     try { buildFlight(cfg, layoutAt); } catch (e) { fail(e); }
   }); }, (e) => { fail(new Error(`couldn’t load ${loc.name} (it needs the internet the first time): ${e.message}`)); });
 }
@@ -1013,7 +1020,7 @@ function buildFlight(cfg, layoutAt = null) {
   // The loading screen stays up while every shader compiles (the hidden things' too: tree LODs, night lights, far town
   // detail), and over the first frame, which draws the hidden shadow casters for their shadow shaders (see warmShaders)
   // (in a kept World only what this flight added needs that: the World's own hidden casters were drawn in its first flight's warm-up)
-  F.startRec = rec; mark(rec, 'setup');
+  F.startRec = rec; mark(rec, 'setup'); programPool.stop();
   world.layout?.begin(ac.x.x, ac.x.z); // (the baked layout round the start: fetched and meshed from now, while the shaders compile)
   // (compiled: the first frame then draws every hidden shadow caster, holding the page: the bar glides across it and the
   // effects' compile after it, painted first: one frame later)
@@ -1076,8 +1083,9 @@ function flightReady(f, frames, loaded) {
       programs_new: renderer.info.programs.length - r.p0, programs_total: renderer.info.programs.length, frames_hidden: frames,
       quality: settings.quality, quality_tier: qualityTier(), mediump: lowPrecision(), perf_level: perf.level, res_scale: +perf.scale.toFixed(2),
       touch: isTouch, dpr: +devicePixelRatio.toFixed(2), msaa: MSAA, far_city: FAR_ON.on, threads: POOL, threads_setting: String(settings.threads), res_setting: String(settings.resolution), cpu_cores: navigator.hardwareConcurrency || null, gpu_timer: !!diag.ext, loaf_api: diag.loaf, ...batteryInfo(), canvas_w: c.width, canvas_h: c.height, parallel_compile: PARALLEL(), gpu: (gpuFam ??= gpuFamily(renderer.getContext())),
-      ...shaderTiming.take(), ...loadInfo(r), ...settleInfo(r),
+      ...shaderTiming.take(), ...programPool.take(), ...loadInfo(r), ...settleInfo(r),
     };
+    programPool.note(poolKey(f.cfg.location)); // (what this start used: compiled ahead next session)
     analytics.capture('flight_ready', lastStart);
     { const ms = { load: lastStart.load_ms, world: lastStart.world_ms, setup: lastStart.setup_ms, compile: lastStart.compile_ms, frame: lastStart.first_frame_ms, effects: lastStart.effects_ms, settle: lastStart.settle_ms };
       if (Object.values(ms).every(Number.isFinite)) { const all = LS.get('startMs', {}); all[`${lastStart.location}|${r.world}`] = ms; LS.set('startMs', all); } } // (the next start's loading bar, loadBar.js)
@@ -1212,6 +1220,7 @@ function collectGpu(root) {
 function endFlight(restarting = false) {
   if (!F) return;
   clearStandIns();
+  programPool.note(poolKey(F.cfg.location)); programPool.save(); // (and what the flight made since: programPool.js)
   trackFlightEnd(F, restarting ? 'restart' : 'hangar');
   net.detach(); if (!restarting) net.leave();
   if (updatePending) { if (isoOnly) location.reload(); else reloadFresh(); return; } // (isoOnly: for cross-origin isolation, the caches kept: isoCheck)
@@ -1826,7 +1835,7 @@ function frame(now) {
   const raw = now - last, dt = Math.min(0.1, raw / 1000); last = now;
   if (flying) pacer.begin(now, t, raw); else pacer.reset();
   governPerf(dt);
-  if (state !== prevState) { if (state === 'hangar') hperf.arm(); else { hperf.stop(false); hangarRes(false); hangarDrewLast = false; } prevState = state; } // (a hangar visit: its own windows; the canvas back to its size)
+  if (state !== prevState) { if (state === 'hangar') { hperf.arm(); programPool.idle(poolKey(flightCfg.location)); } else { hperf.stop(false); hangarRes(false); hangarDrewLast = false; } prevState = state; } // (a hangar visit: its own windows; the canvas back to its size)
   if (state === 'hangar') hperf.frame(raw, hangarDrew, fstat); hangarDrew = false;
   if (state === 'flight' && F) { if (F.perfRec) perfFrame(F, raw); else if (F.steadyAt != null && F.t >= F.steadyAt) { F.steadyAt = null; F.perfRec = newPerfRec(lastStart, 'steady'); } }
   const js0 = performance.now(); renderer.info.reset(); // (autoReset off: the frame's passes all counted, flight_perf)
@@ -1846,6 +1855,7 @@ function hangarRes(lo) {
   const s = renderer.getSize(new THREE.Vector2()), n = s.x * s.y * pr * pr; renderer.setPixelRatio(pr * Math.min(1, Math.sqrt(HANGAR_MOVE_PX / n)));
 }
 function hangarFrame(dt) {
+  programPool.idle(poolKey(flightCfg.location)); // (the picked place's programs, compiled while nothing happens here)
   const draw = hangar.update(dt), post0 = isHigh(qualityTier()) && perf.level < 2;
   if (draw || hangarLo) {
     const s = renderer.getSize(new THREE.Vector2()), pr = pixelRatio(), big = s.x * s.y * pr * pr > HANGAR_MOVE_PX * 1.2;
