@@ -221,10 +221,12 @@ export class EvelJump extends Site {
   flyY(v, x) { const c = Math.cos(THETA); return HK + (x - LIP) * Math.tan(THETA) - (G * (x - LIP) ** 2) / (2 * v * v * c * c); }
   flySlope(v, x) { const c = Math.cos(THETA); return Math.tan(THETA) - (G * (x - LIP)) / (v * v * c * c); }
   // the flight a launch is guided along: the plan's (down along the landing ramp) near the planned speed, a bigger one
-  // when faster, but coming down on the run-out no further than 130 m from its end (room for the parachute)
+  // when faster, but coming down no further than 130 m from the run-out's end (room for the parachute) and still on the
+  // landing ramp's curve, 25 m short of its foot (it flies on ~10 m past the guided flight: landing past the curve, flat
+  // onto the deck nose down, a monster truck rears up; how far along the curve ends depends on how far up the far rim is)
   flightSpeed(k) {
     const P = this.P; if (k < 1.09) return P.v;
-    const xMax = P.runEnd - 130, c = Math.cos(THETA), lands = (v) => { const a = (G / (2 * v * v * c * c)), b = Math.tan(THETA), d = HK - P.yB; return LIP + (b + Math.sqrt(b * b + 4 * a * d)) / (2 * a); };
+    const xMax = Math.min(P.runEnd - 130, this.landEnd - 25), c = Math.cos(THETA), lands = (v) => { const a = (G / (2 * v * v * c * c)), b = Math.tan(THETA), d = HK - P.yB; return LIP + (b + Math.sqrt(b * b + 4 * a * d)) / (2 * a); };
     let lo = P.v, hi = k * P.v; if (lands(hi) <= xMax) return hi;
     for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (lands(m) > xMax) hi = m; else lo = m; }
     return lo;

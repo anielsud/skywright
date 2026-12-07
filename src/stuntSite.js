@@ -99,11 +99,15 @@ export function findSite(w, cfg, L) {
 }
 
 // cfg: loc.stunts.evel = { near: [x, z] (on the launch rim), heading (deg: the jump runs along (cos, sin) in x, z),
-// span (m of sideways offsets to try), turn (deg either way), dip (m) }. Returns the line and the rims, or null.
+// span (m of sideways offsets to try), turn (deg either way), dip (m), and optionally rise (m the far rim may stand
+// above the launch spot, 3), level (m: the run-up's and the far plateau's height range, 14), edge (m the whole line stays
+// inside the core's edge, 500) }.
+// Returns the line and the rims, or null.
 export function findGap(w, cfg) {
   const t0 = performance.now(), R = w.real, H = (x, z) => w.height(x, z);
-  const [nx0, nz0] = centre(w, cfg.near), dipMin = cfg.dip ?? 150, lim = w.size / 2 - 500;
+  const [nx0, nz0] = centre(w, cfg.near), dipMin = cfg.dip ?? 150, lim = w.size / 2 - (cfg.edge ?? 500); // (edge: how far inside the core's edge it all stays)
   const RUN = cfg.run ?? 300, OUT = cfg.out ?? 230; // run-up behind the launch rim, run-out beyond the far rim
+  const RISE = cfg.rise ?? 3, LEVEL = cfg.level ?? 14; // how far the far rim may stand above the launch spot; the run-up's and run-out's height range (the pads level what's left)
   const clear = (x, z) => !(R && R.bare(x, z)) && Math.abs(x) < lim && Math.abs(z) < lim;
   let best = null, tried = 0;
   for (let off = -(cfg.span ?? 140); off <= (cfg.span ?? 140); off += 10) for (let da = -(cfg.turn ?? 16); da <= (cfg.turn ?? 16); da += 2) {
@@ -117,15 +121,15 @@ export function findGap(w, cfg) {
     let lo = Infinity, b = -1;
     for (let s = e; s < e + 700; s += 10) {
       const h = at(s); lo = Math.min(lo, h);
-      if (h0 - lo < dipMin || h < h0 - 45 || h > h0 + 3) continue;
+      if (h0 - lo < dipMin || h < h0 - 45 || h > h0 + RISE) continue;
       let fl = Infinity, fh = -Infinity; for (let u = 0; u <= 300; u += 15) { const g = at(s + u); fl = Math.min(fl, g); fh = Math.max(fh, g); }
-      if (fl >= h - 3 && fh - fl < 14) { b = s; break; }
+      if (fl >= h - 3 && fh - fl < LEVEL) { b = s; break; }
     }
     if (b < 0 || (best && b - e > best.gap + 20)) continue;
     // level run-up behind, and clear of roads and buildings near both rims
     let rl = Infinity, rh = -Infinity, ok = true;
     for (let u = 0; u <= RUN; u += 15) { const g = at(e - u); rl = Math.min(rl, g); rh = Math.max(rh, g); }
-    if (rh - rl > 14) continue;
+    if (rh - rl > LEVEL) continue;
     for (const o of [-25, -12, 0, 12, 25]) {
       for (let u = 10; u <= RUN && ok; u += 10) ok = clear(ax + dx * (e - u) + px * o, az + dz * (e - u) + pz * o);
       for (let u = 0; u <= OUT && ok; u += 10) ok = clear(ax + dx * (b + u) + px * o, az + dz * (b + u) + pz * o);

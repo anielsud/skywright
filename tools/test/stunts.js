@@ -335,7 +335,7 @@ export function judge(r, loc) {
 // layout, so the track, its ramps, the loop and the bowl are the same mesh in the park's own frame everywhere. What a
 // place changes: the site (found from its terrain, water, buildings, woods and, at New York, tree canopy in the
 // imagery; at the Grand Canyon placed right behind the canyon jump's run-up), the ground levelled under and round it,
-// the pad's height (air density: the Grand Canyon's pad is at 2,169 m), the ground type under the track (sand at the
+// the pad's height (air density: the Grand Canyon's pad is at 2,113 m), the ground type under the track (sand at the
 // Grand Canyon, grass elsewhere), the wind over it, the theme (the mesa jump's surfaces: rock, painted containers,
 // timber, lava), the link lane and fork to the canyon jump (the Grand Canyon only: there the rumble strip doesn't slow
 // you for the banked turn), the road start and the canyon jump. So:
