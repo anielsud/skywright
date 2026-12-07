@@ -75,7 +75,7 @@ const LS = {
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 // Must be read before anything below writes to storage (the settings migration does, for every new player).
 const returningPlayer = LS.get('settings', null) !== null || LS.get('current', null) !== null;
-const settings = Object.assign({ callouts: true, quality: 'auto', units: 'imperial', invert: false, controlMode: 'stick', mix: null, touch: 'auto', showFps: false, analytics: true, smoothEdges: true, threads: 'auto', resolution: 'auto', pacing: 'off' }, LS.get('settings', {}));
+const settings = Object.assign({ callouts: true, quality: 'auto', units: 'imperial', invert: false, controlMode: 'stick', mix: null, touch: 'auto', showFps: false, analytics: true, smoothEdges: true, threads: 'auto', resolution: 'auto', pacing: 'auto' }, LS.get('settings', {}));
 FAR_ON.on = CANOPY_ON.on = settings.farCity !== false; // (Settings > Whole city to the horizon: farCity.js, #493)
 const analytics = new Analytics({ version: VERSION, commit: COMMIT, enabled: settings.analytics !== false });
 const bbox = new Blackbox(); // the last two minutes of a flight, for 🐞 reports (blackbox.js)
@@ -83,6 +83,7 @@ addEventListener('error', (e) => bbox.log('js_error', `${e.message} @${String(e.
 addEventListener('unhandledrejection', (e) => bbox.log('js_error', String(e.reason?.message || e.reason)));
 for (const k of ['error', 'warn']) { const o = console[k]; console[k] = (...a) => { try { bbox.log('console_' + k, a.map((x) => (x instanceof Error ? x.message : typeof x === 'object' ? '[obj]' : String(x))).join(' ')); } catch { /* never break logging */ } o.apply(console, a); }; }
 if ((settings.v || 1) < 2) { settings.quality = 'auto'; settings.v = 2; LS.set('settings', settings); } // move everyone onto adaptive quality once
+if ((settings.v || 1) < 3) { if (settings.pacing === 'off') settings.pacing = 'auto'; settings.v = 3; LS.set('settings', settings); } // frame pacing Off was only the default (1.362-1.363): move it to Auto once; an explicit Smooth/Steady stays
 // 'auto' = medium features on tablets / high on desktops (Ultra is opt-in for now) (set once the renderer
 // exists), plus resolution and effects that adapt to the frame rate
 let autoTier = isTouch ? 'medium' : 'high';
@@ -106,7 +107,8 @@ const progOf = (m) => renderer.properties.get(m).currentProgram?.id ?? 0;
 renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || orderOf(a) - orderOf(b) || progOf(a.material) - progOf(b.material) || a.material.id - b.material.id || a.z - b.z || a.id - b.id);
 const MSAA = (() => { try { return !!renderer.getContext().getContextAttributes()?.antialias; } catch { return null; } })(); // (what the browser granted)
 const diag = new Diag(renderer.getContext()); // (flight_perf's GPU time, long animation frames, CPU probe, worker busy time: diag.js, #463)
-const pacer = new Pacer(renderer.getContext()); pacer.mode = PACE_MODES.includes(settings.pacing) ? settings.pacing : 'off'; // (Settings > Frame pacing: pacer.js)
+const pacer = new Pacer(renderer.getContext()); const paceMode = () => (PACE_MODES.includes(settings.pacing) ? settings.pacing : isTouch ? 'steady' : 'off'); // Auto: Steady 30 on touch devices, Off elsewhere
+pacer.mode = paceMode(); // (Settings > Frame pacing: pacer.js)
 let battery = null; try { navigator.getBattery?.().then((b) => { battery = b; }).catch(() => {}); } catch { /* (no Battery API) */ }
 const batteryInfo = () => (battery ? { battery_pct: Math.round(battery.level * 100), charging: battery.charging } : {});
 installStaticMatrices(); // (#388: an unmoved object's matrices aren't recomputed every frame)
@@ -682,8 +684,8 @@ function settingsModal(onClose = null) {
     <label class="check"><input type="checkbox" id="farcity" ${settings.farCity !== false ? 'checked' : ''}> Whole city and forests to the horizon (simple far buildings and treetops; turning it off can make a tablet faster)</label>
     <label class="lbl">Resolution</label><div class="chips">${[['auto', 'Auto'], ['0.5', '50%'], ['0.75', '75%'], ['1', '100%'], ['full', 'Full']].map(([v, n]) => `<button data-res="${v}" class="${String(settings.resolution) === v ? 'on' : ''}">${n}</button>`).join('')}</div>
     <p class="version" style="margin:6px 0 4px;text-align:left">Auto makes the picture sharper or softer to keep the game smooth. The others stay put (Full: every pixel of this screen, ${Math.round(screen.width * (window.devicePixelRatio || 1))}×${Math.round(screen.height * (window.devicePixelRatio || 1))}).</p>
-    <label class="lbl">Frame pacing</label><div class="chips">${[['off', 'Off'], ['smooth', 'Smooth'], ['steady', 'Steady 30']].map(([v, n]) => `<button data-pace="${v}" class="${pacer.mode === v ? 'on' : ''}">${n}</button>`).join('')}</div>
-    <p class="version" style="margin:6px 0 4px;text-align:left">When the graphics chip is the limit. Off: a new frame as often as possible. Smooth: a new frame only when the chip has nearly finished the last ones (evener frames, quicker response). Steady 30: Smooth, and at most 30 frames a second, evenly spaced.</p>
+    <label class="lbl">Frame pacing</label><div class="chips">${[['auto', 'Auto'], ['off', 'Off'], ['smooth', 'Smooth'], ['steady', 'Steady 30']].map(([v, n]) => `<button data-pace="${v}" class="${settings.pacing === v ? 'on' : ''}">${n}</button>`).join('')}</div>
+    <p class="version" style="margin:6px 0 4px;text-align:left">When the graphics chip is the limit. Off: a new frame as often as possible. Smooth: a new frame only when the chip has nearly finished the last ones (evener frames, quicker response). Steady 30: Smooth, and at most 30 frames a second, evenly spaced. Auto: Steady 30 on phones and tablets, Off elsewhere.</p>
     <label class="lbl">Background threads</label><div class="chips">${['auto', '1', '2', '4'].map((t) => `<button data-th="${t}" class="${String(settings.threads) === t ? 'on' : ''}">${t === 'auto' ? `Auto (${AUTO_POOL})` : t}</button>`).join('')}</div>
     <p class="version" style="margin:6px 0 4px;text-align:left">Helpers that build the world around you while you fly. Fewer can make a tablet smoother; places fill in a little slower. The game restarts to change it.</p>
     <label class="lbl">Units</label><div class="chips"><button data-u="imperial" class="${settings.units === 'imperial' ? 'on' : ''}">Knots &amp; feet</button><button data-u="metric" class="${settings.units === 'metric' ? 'on' : ''}">km/h &amp; metres</button></div>
@@ -713,7 +715,7 @@ function settingsModal(onClose = null) {
     restartForSettings('smooth edges'); });
   pick('th', 'threads', () => restartForSettings('background threads'));
   pick('res', 'resolution', () => { perf.scale = 1; applyQuality(); });
-  pick('pace', 'pacing', () => { pacer.mode = settings.pacing; });
+  pick('pace', 'pacing', () => { pacer.mode = paceMode(); });
   el.querySelector('#stats').addEventListener('change', (e) => { settings.analytics = e.target.checked; LS.set('settings', settings); analytics.setEnabled(settings.analytics); });
   pick('u', 'units', renderInspector); pick('cm', 'controlMode', () => controls.setMode(settings.controlMode)); pick('t', 'touch');
   el.querySelector('#inv').addEventListener('change', (e) => { settings.invert = e.target.checked; controls.invert = settings.invert; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'invert', value: settings.invert }); });
