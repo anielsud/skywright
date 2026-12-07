@@ -56,7 +56,7 @@ export function genCellData(W, Fl, cell, dense) {
     const bil = (A) => (A[k00] * (1 - tx) + A[k00 + 1] * tx) * (1 - tz) + (A[k00 + M] * (1 - tx) + A[k00 + M + 1] * tx) * tz; // (one closure for the cell, not one a candidate)
     for (let i = 0; i < nC; i++) {
       if (i === T.base) nBase = out.length / STRIDE;
-      const fx = r(), fz = r(), u = r(), u2 = r(), u3 = r(), u4 = r(), yaw = r() * Math.PI * 2, x = x0 + fx * CELL, z = z0 + fz * CELL;
+      const fx = r(), fz = r(), u = r(), u2 = r(), u3 = r(), u4 = r(), x = x0 + fx * CELL, z = z0 + fz * CELL; let yaw = r() * Math.PI * 2;
       // interpolate the coarse grid
       const gx = fx * gn, gz = fz * gn, ix = Math.min(gn - 1, gx | 0), iz = Math.min(gn - 1, gz | 0); tx = gx - ix; tz = gz - iz; k00 = iz * M + ix;
       const hg = bil(gh); if (hg < wl + 0.5) continue;
@@ -88,6 +88,10 @@ export function genCellData(W, Fl, cell, dense) {
           out.push(xx, W.sampleGrid(xx, zz) - e.s * s2 * 0.6, zz, s2, gr.vars[(V.idx - gr.vars[0].idx + q + 1) % gr.vars.length].idx, yaw + q);
         }
       } else {
+        if (gr.align) { // (a hedge: along the forest's edge, across its gradient; the model's length is its x)
+          const f0 = Fl.forestAt(x, z), gx = Fl.forestAt(x + 7, z) - f0, gz = Fl.forestAt(x, z + 7) - f0;
+          if (gx * gx + gz * gz > 1e-6) yaw = Math.atan2(-gx, -gz);
+        }
         // trees in the open and at the forest edge grow a little smaller; old giants inside the stands
         const sc = (0.68 + u4 * 0.6) * (0.8 + 0.25 * e.F);
         out.push(x, h - 0.2 - e.s * 1.5, z, sc, V.idx, yaw);

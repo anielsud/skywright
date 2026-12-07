@@ -26,13 +26,17 @@ export async function loadStreetTrees(id) {
   } catch (e) { console.warn('[street trees]', e); return null; }
 }
 // a cell's street trees as Flora's extra trees: [x, z, scale, variant] per tree (flora.js addTrees' layout); vars: the
-// broadleaf group's variants. Scale from the trunk: a young tree (3 in) about half the grown model, an old plane tree full.
+// broadleaf group's variants, or the street species' by age ({ y, m, o }, flora.js). Scale from the trunk: a young tree (3 in) about half the grown model, an old plane tree full.
 export function cellTrees(S, key, vars) {
   const k = S.at.get(key); if (k === undefined) return null;
   const x0 = S.ci[k] * CELL, z0 = S.cj[k] * CELL, a = [];
   for (let q = S.start[k]; q < S.start[k + 1]; q++) {
     const x = x0 + S.X[q] / 100, z = z0 + S.Z[q] / 100, h = ((Math.imul(S.X[q], 73856093) ^ Math.imul(S.Z[q], 19349663)) >>> 0);
-    a.push(x, z, Math.min(1.1, 0.45 + 0.03 * S.D[q]) * (0.92 + (h % 17) / 100), vars[(h >>> 5) % vars.length].idx);
+    const D = S.D[q], j = 0.92 + (h % 17) / 100;
+    if (Array.isArray(vars)) { a.push(x, z, Math.min(1.1, 0.45 + 0.03 * D) * j, vars[(h >>> 5) % vars.length].idx); continue; }
+    // (vars by age, flora.js: a young model for a thin trunk, an old one for a thick one, each scaled within its class)
+    const [L, sc] = D < 6 && vars.y.length ? [vars.y, 0.62 + 0.07 * D] : D >= 18 && vars.o.length ? [vars.o, Math.min(1.2, 0.78 + 0.01 * D)] : [vars.m, Math.min(1.15, 0.62 + 0.03 * D)];
+    a.push(x, z, sc * j, L[(h >>> 5) % L.length].idx);
   }
   return a;
 }
