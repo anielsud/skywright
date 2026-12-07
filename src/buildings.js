@@ -457,7 +457,7 @@ for (let s = 0; s < DMG_SLOTS; s++) dmgData[s * (1 + DMG_HOLES) * 4] = 1e9; // (
 const dmgTex = new THREE.DataTexture(dmgData, 1 + DMG_HOLES, DMG_SLOTS, THREE.RGBAFormat, THREE.FloatType);
 dmgTex.needsUpdate = true;
 export const DMG = { tex: dmgTex, data: dmgData, U: { tDmg: { value: dmgTex } }, ver: 0 }; // (ver: bumped as a building's damaged, useSolid)
-// (the building material already has its world position varying, vWP: the shadow material brings its own)
+// (the building material already has its world position, vWP (from vViewPosition): the shadow material brings its own)
 const DMG_VERT_HEAD = 'attribute float dmg; flat varying float vDmgS;', DMG_VERT = 'vDmgS = dmg;';
 const DMG_DEPTH_VERT_HEAD = DMG_VERT_HEAD + ' varying vec3 vDmgP;', DMG_DEPTH_VERT = DMG_VERT + ' vDmgP = (modelMatrix * vec4(position, 1.0)).xyz;';
 const DMG_VERT_KILL = 'if (dmg > 254.5) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);'; // a removed building: off screen (whole triangles)
@@ -542,13 +542,13 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
   const U = { tData: { value: A.data }, tFac: { value: FAC_TEX }, tFacU: { value: FAC_UTEX }, uRect: { value: rectArr() }, uCP: { value: parArr() } };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, FOG, U, BLD_U, DMG.U);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 atl; varying vec4 vAtl; varying vec3 vWP; ' + DMG_VERT_HEAD)
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 atl; varying vec4 vAtl; vec3 vWP; ' + DMG_VERT_HEAD)
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvAtl = atl; vWP = (modelMatrix * vec4(position, 1.0)).xyz; ' + DMG_VERT)
       .replace('#include <fog_vertex>', '#include <fog_vertex>\n' + DMG_VERT_KILL + (lean ? FV_VERT : ''));
     if (lean) sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + FV_VERT_HEAD);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
       uniform sampler2D tData; uniform highp sampler2D tFac; uniform vec4 uRect[${NCELL}]; uniform vec4 uCP[${NCELL}]; uniform float uDay; uniform vec4 uLit; uniform float uDark; uniform vec4 uProf; uniform float uTime; uniform vec3 uLeanSky; uniform vec4 uLeanK;
-      varying vec4 vAtl; varying vec3 vWP; ${DMG_FRAG_HEAD}
+      varying vec4 vAtl; vec3 vWP; ${DMG_FRAG_HEAD}
       #ifdef BLD_FV
       flat varying highp uvec4 vFU; flat varying float vSK;
       vec4 facB(highp uint u) { return vec4(uvec4(u, u >> 8u, u >> 16u, u >> 24u) & 255u); } // (a facade texel's 4 bytes, 0-255)
@@ -567,6 +567,7 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
         : h < 0.7 ? vec3(0.75, 0.68, 0.52) : h < 0.82 ? vec3(0.12, 0.13, 0.14) : h < 0.91 ? vec3(0.02, 0.14, 0.13) : vec3(0.45, 0.04, 0.03); }
       `)
       .replace('#include <map_fragment>', `
+        vWP = cameraPosition - vViewPosition * mat3(viewMatrix); // (the world position, from the view one: one varying fewer a vertex, #474)
         ${solid ? '' : DMG_FRAG}
         float ci = floor(vAtl.x + 0.5), ly = vAtl.z / ${LYS}.0 - ${LY0}.0;
         // ---- facade programs (FAC_TEX): which cell this fragment of the wall shows, and where in it
