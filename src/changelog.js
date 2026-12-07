@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.388.0', items: [
+    "Lauterbrunnen's cliffs are real now: the valley walls are made from Switzerland's own super-detailed height map, so they stand up sheer like the real thing instead of looking like smooth rounded hills, and Staubbach Falls drops straight off the edge.",
+  ] },
   { v: '1.387.0', items: [
     "The cliffs at the Grand Canyon and Lauterbrunnen now have real bumps: rock ledges, layers and cracks that light up in the sun and fall into shadow as you fly past.",
   ] },
