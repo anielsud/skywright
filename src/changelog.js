@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.380.0', items: [
+    "The Lauterbrunnen valley looks real now: green meadows instead of teal, and pale grey limestone cliffs.",
+  ] },
   { v: '1.379.0', items: [
     "Central Park, Prospect Park and the other New York parks now have their real lawns and woods: the trees grow where the city's own laser map says real trees stand, and the big meadows and ballfields stay open, just like from a real plane.",
   ] },
