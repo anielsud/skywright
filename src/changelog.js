@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.370.0', items: [
+    "Trees and bushes are new everywhere! New York's parks and streets have plane trees, oaks, maples, lindens, honey locusts and pear trees, with bushes, flowering azaleas and hedges. The Grand Canyon has ponderosa and pinyon pines and silver sagebrush, the Alps have firs, beeches and pink alpenrose, and Bora Bora has screw pines on stilts and hibiscus. Trees come in young, grown-up and old sizes, and on higher quality settings the trees near you have twigs and fuller leaves.",
+  ] },
   { v: '1.369.0', items: [
     "At the Grand Canyon the forests are real now: pine and juniper woods all around the airport, Tusayan and Grand Canyon Village, traced tree by tree from aerial photos, and the dark forest on the rim carries on into the distance instead of stopping in a green lawn. The canyon jump is a little quicker to draw, too.",
   ] },
