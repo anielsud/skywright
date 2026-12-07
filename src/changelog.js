@@ -2,6 +2,11 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.393.0', items: [
+    "Trees are the right size now: park trees in New York no longer tower as tall as ten-storey buildings, and trees everywhere match their real heights.",
+    "Central Park's lakes and ponds look like real water now, with ripples, sky reflections and darker muddy shores, just like the rivers.",
+    "Lots more billboards in New York: new ads on the rooftops, posters hung on walls, old ads painted on brick, ads that look like photos, and many more pictures on Times Square's screens.",
+  ] },
   { v: '1.392.0', items: [
     "Cars in New York's tunnels now drive down inside the tunnel, instead of driving on the grass and streets above it.",
   ] },
