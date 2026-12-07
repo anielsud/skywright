@@ -25,6 +25,7 @@
 // painted); on the face (+Y up) that is a turn of -angle.
 import * as THREE from 'three';
 import { MOTOR, isMotor, motorRpm } from './motorSound.js';
+import { TINTED } from './materialMerge.js';
 
 // ---------- what the instruments read ----------
 // The rest state (in the hangar, and how a panel is built): engine off, standing still, level, heading north.
@@ -100,7 +101,7 @@ const _mats = new WeakMap(); let _plain = null, _plainBasic = null;
 function liveMaterial(base, basic) {
   if (!base) return basic ? (_plainBasic ||= new THREE.MeshBasicMaterial({ vertexColors: true })) : (_plain ||= tint(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.1, roughness: 0.45 })));
   let m = _mats.get(base); if (m) return m;
-  m = tint(base.clone()); m.vertexColors = true; _mats.set(base, m); return m;
+  m = tint(base.clone()); m.vertexColors = true; _mats.set(base, m); TINTED.set(m, base); return m;
 }
 function tint(m) {
   const prev = m.onBeforeCompile, key = m.customProgramCacheKey?.() ?? '';

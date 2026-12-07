@@ -12,7 +12,7 @@
 // Shaders that use modelMatrix for a mesh's own frame (cabin sun, grime, heat glow) take the batching matrix into
 // account (USE_BATCHING): see cabinLight.js, planeMaterials.js, sonic.js.
 import * as THREE from 'three';
-import { matKey, modeOf, PER_VERTEX, sharedMaterial, withFields, WRAPS, RELIEF_K, LIVERY, SHARED, hookKey } from './materialMerge.js';
+import { matKey, modeOf, PER_VERTEX, sharedMaterial, withFields, WRAPS, RELIEF_K, LIVERY, SHARED, TINTED, innermost, hookKey } from './materialMerge.js';
 import { cabinMaterial } from './cabinLight.js';
 import { heatMaterial } from './sonic.js';
 
@@ -130,6 +130,67 @@ function doubled(g) {
 }
 const attrSig = (g) => Object.keys(g.attributes).sort().map((k) => { const a = g.attributes[k]; return k + a.itemSize + a.array.constructor.name + (a.normalized ? 'n' : ''); }).join(',') + (g.index ? '|i' : '|-');
 
+// Fewer draws (#474): one per-vertex material for everything plain. Three kinds of opaque material end up as the same
+// SHARED 'pbr' material (materialMerge.js: colour, roughness and metalness per vertex) and so share one draw:
+//   - a cockpit's merged interior pieces (interiorDraws.js), already SHARED;
+//   - plain materials with no maps (mode 'pbr'), even one alone: its batch-mates are the others above;
+//   - palette materials: maps of a few texels, read nearest, where every triangle reads one texel (planeMaterials.js's
+//     blade: black with yellow tips; a kit's part colours in a 17-texel strip). Each vertex gets its texel's colour,
+//     roughness and metalness, which is what the maps gave every pixel of its triangles.
+// Unifying maps (unifiedMaps) skips them: they draw without maps. Raw relief materials likewise join the interior's merged
+// relief ones ('relief' per vertex), and a material whose vertex-tinted copy is on the plane draws in that copy's draw
+// (TINTED, below). Measured on the Tempest at Low: 25 -> 19 draws, 15 -> 14 programs; Jumbo in the hangar -1 draw +2
+// programs (its plain parts no longer share the mapped parts' program).
+const PV = { on: true, pal: true, plain: true, relief: true, join: true }; // (on: all of it; the rest one kind each: A/B)
+export { PV as BATCH_PV };
+const PAL_MAPS = ['map', 'roughnessMap', 'metalnessMap'], realMap = (t) => t && !t.userData?.neutral;
+const plainPbr = (m) => m.isMeshStandardMaterial && !m.transparent && !(m.alphaTest > 0) && !m.vertexColors && modeOf(m) === 'pbr';
+const plainNoMaps = (m) => plainPbr(m) && !MAPS.some((k) => m[k]) && !m.normalMap;
+function texels(t) { // RGBA bytes of a small texture's image, rows top-down as drawn, or null
+  if (!realMap(t)) return null; const im = t.image; if (!im || im.width * im.height > 64) return null;
+  if (im.data) return im.data.length === im.width * im.height * 4 && (im.data instanceof Uint8Array || im.data instanceof Uint8ClampedArray) ? im.data : null;
+  try { const c = typeof document !== 'undefined' ? document.createElement('canvas') : null; if (!c) return null; c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0); return g.getImageData(0, 0, im.width, im.height).data; } catch (e) { return null; }
+}
+// the material's palette maps, if it is a palette material (as above, but its geometries not checked yet)
+function paletteOf(m) {
+  if (!m.isMeshStandardMaterial || m.transparent || m.alphaTest > 0 || m.vertexColors || m.normalMap) return null;
+  if (['emissiveMap', 'bumpMap', 'alphaMap', 'aoMap', 'lightMap', 'displacementMap'].some((k) => realMap(m[k]))) return null;
+  const P = {}; let any = false;
+  for (const k of PAL_MAPS) {
+    const t = m[k]; if (!t) continue; if (!realMap(t)) return null;
+    if (t.minFilter !== THREE.NearestFilter || t.magFilter !== THREE.NearestFilter || t.repeat.x !== 1 || t.repeat.y !== 1 || t.offset.x || t.offset.y || t.rotation || !t.matrixAutoUpdate) return null;
+    if (t.channel !== m[PAL_MAPS.find((q) => m[q])].channel) return null;
+    const d = texels(t); if (!d) return null; P[k] = { t, d, W: t.image.width, H: t.image.height }; any = true;
+  }
+  if (!any) return null;
+  const strip = m.clone(); for (const k of PAL_MAPS) strip[k] = null; // (what it is without its maps: plain, its fields per vertex)
+  strip.onBeforeCompile = m.onBeforeCompile; strip.customProgramCacheKey = m.customProgramCacheKey;
+  if (WRAPS.has(m)) WRAPS.set(strip, WRAPS.get(m));
+  return modeOf(strip) === 'pbr' ? { P, strip } : null;
+}
+// a geometry's per-vertex colour (linear) and roughness/metalness from the palette, or null if a triangle spans texels
+function paletteFields(g, m, pal) {
+  const ch = m[PAL_MAPS.find((q) => m[q])].channel, uv = g.attributes[ch ? 'uv' + ch : 'uv']; if (!uv) return null;
+  const n = g.attributes.position.count, ix = g.index, at = {};
+  for (const [k, p] of Object.entries(pal.P)) { // texel index per vertex (as three samples: v up, flipY rows from the top)
+    const a = new Int32Array(n);
+    for (let i = 0; i < n; i++) { const u = uv.getX(i), v = uv.getY(i); if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) return null; const x = Math.min(p.W - 1, Math.floor(u * p.W)), y0 = Math.min(p.H - 1, Math.floor(v * p.H)); a[i] = (p.t.flipY ? p.H - 1 - y0 : y0) * p.W + x; }
+    const tn = ix ? ix.count : n; for (let t = 0; t + 2 < tn; t += 3) { const i0 = ix ? ix.getX(t) : t, i1 = ix ? ix.getX(t + 1) : t + 1, i2 = ix ? ix.getX(t + 2) : t + 2; if (a[i0] !== a[i1] || a[i0] !== a[i2]) return null; }
+    at[k] = a;
+  }
+  const col = new Float32Array(n * 3), rm = new Float32Array(n * 2), c = new THREE.Color(), s = (b) => { const x = b / 255; return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }; // (sRGB texel to linear, as the GPU decodes it)
+  for (let i = 0; i < n; i++) {
+    c.copy(m.color); const P = pal.P;
+    if (at.map) { const d = P.map.d, o = at.map[i] * 4, lin = P.map.t.colorSpace === THREE.SRGBColorSpace; c.r *= lin ? s(d[o]) : d[o] / 255; c.g *= lin ? s(d[o + 1]) : d[o + 1] / 255; c.b *= lin ? s(d[o + 2]) : d[o + 2] / 255; }
+    col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+    rm[i * 2] = m.roughness * (at.roughnessMap ? P.roughnessMap.d[at.roughnessMap[i] * 4 + 1] / 255 : 1); // (three: roughness from G, metalness from B)
+    rm[i * 2 + 1] = m.metalness * (at.metalnessMap ? P.metalnessMap.d[at.metalnessMap[i] * 4 + 2] / 255 : 1);
+  }
+  const out = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(g.attributes)) out.setAttribute(k, a); if (g.index) out.setIndex(g.index);
+  out.setAttribute('color', new THREE.BufferAttribute(col, 3)); out.setAttribute('pvRM', new THREE.BufferAttribute(rm, 2));
+  return out;
+}
+
 // Built lazily (first visual frame), after anything that swaps the plane's materials at setup (SonicFX's heat copies).
 export function batchAircraft(ac) {
   const root = ac.root, skip = new Set();
@@ -155,10 +216,41 @@ export function batchAircraft(ac) {
   if ([...src].some((m) => hookKey(m).includes('cabin>'))) // (only where the plane has plain cabin-lit parts to share with)
     for (const m of src) C.set(m, cabinLitCopy(m, made) || m);
   const cab = (m) => C.get(m) || m;
-  const U = unifiedMaps(new Set([...src].map(cab))); // (the material each batch draws with: unifiedMaps)
+  // (per-vertex plain materials, palettes first: a palette whose meshes all pass; per call, not cached: unbatching disposes them)
+  const pal = new Map(), pvG = new Map(), pvM = new Map();
+  if (PV.on) {
+    for (const x of take) { const m = cab(x.o.material); if (!pal.has(m)) pal.set(m, PV.pal ? paletteOf(m) : null); const p = pal.get(m); if (!p) continue; const f = paletteFields(x.g, m, p); if (!f) pal.set(m, null); else (p.geo ||= new Map()).set(x.g, f); }
+    for (const [m, p] of pal) if (!p) pal.delete(m); else made.push(p.strip);
+  }
+  // (a material whose vertex-tinted copy (TINTED: a cockpit's live displays over the panel atlas) is on the plane too, under
+  // the same wrappers: drawn with that copy, white vertex colours, in its draw)
+  const tw = new Map(), join = new Map();
+  const chain = (m) => { const c = []; while (WRAPS.has(m)) { const w = WRAPS.get(m); c.push(w.tag, w.U); m = w.inner; } return c; };
+  const props = (m) => matKey(m, new Set(['vertexColors'])).slice([m.type, hookKey(m), JSON.stringify(m.userData)].join('|').length); // (all but type, hooks, userData)
+  if (PV.on && PV.join) {
+    for (const m of new Set([...src].map(cab))) { const b = TINTED.get(innermost(m)); if (b) tw.set(b, [...(tw.get(b) || []), m]); }
+    if (tw.size) for (const m of new Set([...src].map(cab))) {
+      const i = innermost(m), cands = tw.get(i); if (!cands || TINTED.has(i)) continue; const c = chain(m);
+      const L = cands.find((l) => { const lc = chain(l); return lc.length === c.length && lc.every((x, k) => x === c[k]) && innermost(l).type === i.type && props(innermost(l)) === props(i); });
+      if (L) join.set(m, L);
+    }
+  }
+  // (the per-vertex mode it joins: 'pbr', or 'relief' for raw relief materials, which share with the interior's merged ones)
+  const pvOf = (m) => !PV.on ? null : pal.has(m) || PV.plain && plainNoMaps(m) ? 'pbr' : PV.relief && !m.transparent && !SHARED.has(m) && modeOf(m) === 'relief' ? 'relief' : null;
+  const U = unifiedMaps(new Set([...src].map(cab).filter((m) => !pvOf(m) && !join.has(m)))); // (the material each batch draws with: unifiedMaps)
   const sh = BATCH.shadows, pre = new Map();
-  for (const { o, g, flip, two } of take) {
-    let mat = two ? singleSided(U.get(cab(o.material))) : U.get(cab(o.material)); if (two) made.push(mat); // (owned: disposed with the batch)
+  for (let { o, g, flip, two } of take) {
+    const base = cab(o.material), pl = pal.get(base);
+    const L = join.get(base);
+    let mat = pl ? pl.strip : L ? U.get(L) || L : U.get(base) || base;
+    if (pl) g = pl.geo.get(g); // (doubled already where two)
+    if (L) { let w = pvG.get(g.uuid + '|white'); if (!w) { w = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(g.attributes)) w.setAttribute(k, a); if (g.index) w.setIndex(g.index); w.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3)); pvG.set(g.uuid + '|white', w); } g = w; }
+    if (two) { mat = singleSided(mat); made.push(mat); } // (owned: disposed with the batch)
+    const pv = pl ? 'pbr' : pvOf(mat);
+    if (pv) { // (its fields into its vertices: SHARED, so it batches with every other plain one alike)
+      const src0 = mat; let pm = pvM.get(src0); if (!pm) { pm = sharedMaterial(src0, pv); pvM.set(src0, pm); made.push(pm); } mat = pm;
+      if (!pl) { const k = g.uuid + '|' + src0.uuid; let f = pvG.get(k); if (!f) pvG.set(k, (f = withFields(g, src0, pv))); g = f; }
+    }
     if (ac.onePass && mat.transparent && mat.side === THREE.DoubleSide && !mat.forceSinglePass) { mat = onePass(mat); made.push(mat); }
     // (materials that can share a draw, materialMerge.js: equal but for colour, roughness and metalness, a relief kind or
     // a livery's mask, under hooks with no state of their own, one material with those per vertex, as parkedBatch.js does, #474)

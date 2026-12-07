@@ -23,6 +23,9 @@ export const LIVERY = new WeakMap();
 // per-vertex fields already in their geometries), so they can share a draw again: a cockpit's merged interior pieces
 // (interiorDraws.js) batched with each other by acBatch.js (#474)
 export const SHARED = new WeakMap();
+// liveDisplays.js liveMaterial: a copy of a material whose only change is that vertex colours tint it (colour and glow)
+// -> the material it copies. Its base's meshes, given white vertex colours, draw alike with it (acBatch.js, #474)
+export const TINTED = new WeakMap();
 
 const fnId = new WeakMap(); let fnN = 0;
 const idOf = (f) => { if (!fnId.has(f)) fnId.set(f, ++fnN); return fnId.get(f); };
