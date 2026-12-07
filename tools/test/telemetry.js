@@ -3,10 +3,11 @@
 // flight_end's flight_long / flight_hitch_cls (diag.js longClass, #469: what held the frame). Plain logic, counts only.
 import { sendable } from '../../src/analytics.js';
 import { longClass } from '../../src/diag.js';
+import { Pacer, PACE_N } from '../../src/pacer.js';
 
-export const nodeSuite = { files: ['src/analytics.js', 'src/diag.js', 'src/frameBudget.js', 'tools/test/telemetry.js'] };
+export const nodeSuite = { files: ['src/analytics.js', 'src/diag.js', 'src/frameBudget.js', 'src/pacer.js', 'tools/test/telemetry.js'] };
 
-export function cases() { return [{ id: 'analytics sendable' }, { id: 'long frame classes' }]; }
+export function cases() { return [{ id: 'analytics sendable' }, { id: 'long frame classes' }, { id: 'frame pacing' }]; }
 
 export async function runCase(c) {
   const out = [], check = (name, ok, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!ok, why: ok ? '' : why });
@@ -19,6 +20,18 @@ export async function runCase(c) {
     check('an automated browser does not', !sendable('9a67a7d', site, true));
     check('the app shell sends (its fallback page on localhost)', sendable('9a67a7d', 'localhost', false, true));
     check('the app shell driven by automation does not', !sendable('9a67a7d', 'localhost', true, true));
+  } else if (c.id === 'frame pacing') {
+    // Settings > Frame pacing (pacer.js) on a simulated GPU-bound device: 90 Hz rAFs, 12 ms of JS a frame, the GPU
+    // 25-60 ms a frame (FIFO), the browser letting at most 3 frames queue (as Chrome throttles rAF). Counts only.
+    const off = simPace('off'), sm = simPace('smooth'), st = simPace('steady');
+    check('off: the GPU queue builds (frames started with 2+ unfinished)', off.f.fif_2 + off.f.fif_3p > 0, JSON.stringify(off.f));
+    for (const [n, R] of [['smooth', sm], ['steady', st]]) {
+      check(`${n}: never started with more than ${PACE_N} unfinished`, R.f.fif_2 === 0 && R.f.fif_3p === 0 && R.maxQ <= PACE_N, JSON.stringify(R.f));
+      check(`${n}: rAFs let go for the queue`, R.f.pace_skip_q > 0, JSON.stringify(R.f));
+      check(`${n}: input-to-GPU-done quicker than off`, R.f.ip_p50 < off.f.ip_p50, `${R.f.ip_p50} vs ${off.f.ip_p50}`);
+    }
+    for (const [n, R] of [['off', off], ['smooth', sm], ['steady', st]]) check(`${n}: no time lost to let-go rAFs (drawn intervals sum to the span)`, Math.abs(R.sumRaw - R.span) < 1e-6, `${R.sumRaw} vs ${R.span}`);
+    check('steady: every interval at least 3 vsyncs (30 a second at 90 Hz)', st.minGap >= 3 * VS - 1e-6, String(st.minGap));
   } else {
     const L = (o) => ({ js: 10, rd: 8, top: null, sb: {}, ...o });
     const cl = [
@@ -36,4 +49,26 @@ export async function runCase(c) {
     for (const [n, got, want] of cl) check(n, got === want, `got ${got}, want ${want}`);
   }
   return out;
+}
+
+// (frame pacing's simulation: deterministic, no clock; the fake context's fences signal when the simulated GPU is done)
+const VS = 1000 / 90;
+function simPace(mode) {
+  let now = 0; const gl = { SYNC_GPU_COMMANDS_COMPLETE: 1, SYNC_STATUS: 2, SIGNALED: 3, UNSIGNALED: 4, gpuFree: 0, pend: [],
+    fenceSync() { return { done: this.pend.at(-1) ?? 0 }; }, getSyncParameter(s) { return now >= s.done ? this.SIGNALED : this.UNSIGNALED; }, deleteSync() {} };
+  const P = new Pacer(gl); P.mode = mode; P.start();
+  let seed = 7; const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  let busyTo = 0, last = null, first = null, sumRaw = 0, maxQ = 0, minGap = Infinity; const swaps = [];
+  for (let k = 1; k < 2000; k++) {
+    now = k * VS;
+    while (swaps.length && swaps[0] <= now) swaps.shift(); // (the browser's queue: frames not yet finished on the GPU)
+    if (now < busyTo || swaps.length >= 3) continue; // (no rAF: the main thread busy, or the browser holding it back)
+    if (!P.tick(now, now, true)) continue;
+    maxQ = Math.max(maxQ, P.q.length);
+    const raw = last == null ? null : now - last; if (raw != null) { sumRaw += raw; minGap = Math.min(minGap, raw); } if (first == null) first = now; last = now;
+    P.begin(now, now, raw);
+    const J = 12, G = 25 + rnd() * 35, submit = now + J, start = Math.max(submit, gl.gpuFree); gl.gpuFree = start + G; gl.pend.push(gl.gpuFree); swaps.push(gl.gpuFree);
+    busyTo = submit; P.submit();
+  }
+  return { f: P.finish(), sumRaw, span: last - first, maxQ, minGap };
 }
