@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.368.0', items: [
+    "New York starts faster: the streets around your plane are now laid out while the city is being built, so the loading screen doesn't have to wait for them afterwards. The hangar also gets the parked planes and boats ready while you're designing.",
+  ] },
   { v: '1.367.0', items: [
     "The Grand Canyon looks like the real thing now: its rock walls are red and orange instead of pale cream, with the real rock layers in bands down the cliffs (the cream rim, the white sandstone band, the red cliffs and the dark rock deep in the gorge). Fly off the canyon jump and look down!",
   ] },
