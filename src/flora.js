@@ -26,7 +26,7 @@ import { STEP, slice } from './stepClock.js';
 import { grant, spent } from './frameBudget.js';
 import { mulberry32, smoothstep } from './noise.js';
 import { FOG } from './shaders.js';
-import { CELL, STRIDE, hash2, genCellData, grassCell } from './floraGen.js';
+import { CELL, STRIDE, hash2, genCellData, grassCell, OPEN_C } from './floraGen.js';
 import { AT, REG, UV, biome } from './floraBiome.js';
 import { KEEP_PARTS } from './airportGround.js';
 import { Lanes } from './pool.js';
@@ -70,12 +70,13 @@ const IMP_K = 8, SOLID_D = 400;
 // world (renderOrder 0), before the sky (world.js, 1e4): the buildings and the ground in front of them reject their
 // fragments by depth first (#543; a shader with discard can't write early depth itself)
 const FLORA_ORDER = 100;
+const LEAN_SP = new Set(['pine']); // (species with a lean far-ring form from Medium up: SPECIES[sp](r, { lean }))
 
 // cand: candidates per dense cell, base: per far cell, dense / far: radii (m), lo: model -> impostor distance,
 // near: the detailed (and, with shadows, shadow-casting) model's radius (Low: 0, every model drawn plain in one draw a
 // variant, no shadows to cast; Medium+ the near trees have twigs and layered crowns, SPECIES q), budget: ms per frame, imp: impostor buffer, oct: impostor views per axis, cs: px per view
 const TIER = {
-  low: { cand: 450, base: 40, dense: 2500, far: 12000, lo: 150, near: 0, budget: 2, imp: 60000, oct: 4, cs: 64, atlas: 1024, solid: SOLID_D },
+  low: { cand: OPEN_C, base: 40, dense: 2500, far: 12000, lo: 150, near: 0, budget: 2, imp: 60000, oct: 4, cs: 64, atlas: 1024, solid: SOLID_D },
   medium: { cand: 1000, base: 60, dense: 2000, far: 13000, lo: 190, near: 120, budget: 3, imp: 120000, oct: 6, cs: 48, atlas: 1024 },
   high: { cand: 2000, base: 150, dense: 3200, far: 16000, lo: 270, near: 160, budget: 5, imp: 350000, oct: 8, cs: 80, atlas: 2048 },
   ultra: { cand: 2800, base: 240, dense: 4200, far: 19000, lo: 380, near: 220, budget: 7, imp: 600000, oct: 8, cs: 112, atlas: 2048 },
@@ -255,9 +256,10 @@ const SPECIES = {
   },
   // Ponderosa (Grand Canyon rims): a straight orange-plated bole, clear of branches for half its height when grown,
   // an open crown of level branches ending in clumps of long needles, a rounded top (flat when old). o.pinyon: the
-  // small round pinyon pine, crowned to the ground, often on two or three stems
+  // small round pinyon pine, crowned to the ground, often on two or three stems. o.lean (the far ring from Medium up,
+  // 190-380 m, where the near model is the detailed one): no branch limbs and two needle clumps a branch, not three
   pine(r, o = {}, q = 0) {
-    const A = AGE[o.age || 'm'], pin = !!o.pinyon, rd = mulberry32(seedOf(r)), rx = mulberry32(seedOf(r)), b = new GB();
+    const A = AGE[o.age || 'm'], pin = !!o.pinyon, rd = mulberry32(seedOf(r)), rx = mulberry32(seedOf(r)), b = new GB(), lb = o.lean ? new GB() : null;
     const H = (pin ? 4.5 + r() * 3 : 21 + r() * 12) * A.h, cb = pin ? 0.08 : ({ y: 0.18, m: 0.42, o: 0.55 }[o.age || 'm']) + r() * 0.08;
     const Rw = H * (pin ? 0.46 : o.age === 'y' ? 0.25 : 0.23) * A.w, y0 = H * cb, ch = H * 0.98 - y0;
     const env = pin ? ENV.round : o.age === 'y' ? ENV.cone : o.age === 'o' ? ENV.umbrella : ENV.rcone;
@@ -276,16 +278,16 @@ const SPECIES = {
       for (let k = 0; k < nb; k++) {
         const a = (k / nb) * 6.283 + w * 2.4 + r() * 0.7, L = Math.max(0.6, env(t) * Rw * (0.85 + r() * 0.3)), dir = new V3(Math.cos(a), 0, Math.sin(a));
         const st = tops[k % stems].clone().multiplyScalar(Math.min(1, y / tops[0].y)), end = st.clone().addScaledVector(dir, L); end.y = y + L * ((t - 0.45) * 0.45 + (r() - 0.5) * 0.15);
-        b.geo(limb(st, end, 0.04 + 0.06 * (1 - t) * H / 25, 0.02, 3), bark, 'bark', 1, 0.3);
+        if (!o.lean) b.geo(limb(st, end, 0.04 + 0.06 * (1 - t) * H / 25, 0.02, 3), bark, 'bark', 1, 0.3);
         const s = (pin ? 0.9 : 1.1) * A.w * (0.85 + rd() * 0.3);
         cluster(b, rd, end, s, pin ? 4 : 4, UV.pine, tint, ao, nrm, 0.5); // the needle clumps: at the tip, and along the branch
         cluster(b, rd, st.clone().lerp(end, 0.7).add(new V3(0, s * 0.3, 0)), s * 0.8, 3, UV.pine, tint, ao, nrm, 0.4);
-        cluster(b, rd, st.clone().lerp(end, 0.42), s * 0.7, 2, UV.pine, tint, ao, nrm, 0.4);
+        cluster(o.lean ? lb : b, rd, st.clone().lerp(end, 0.42), s * 0.7, 2, UV.pine, tint, ao, nrm, 0.4); // (o.lean: drawn into nothing, the same random draws)
         ts.push([st, end, s]);
       }
     }
     cluster(b, rd, tops[0].clone().setY(H * 0.97), (pin ? 1.0 : 1.4) * A.w, 4, UV.pine, tint, ao, nrm, 0.5); // the top
-    if (q > 0) for (const [st, end, s] of ts) for (let k = 0; k < q; k++) cluster(b, rx, st.clone().lerp(end, 0.35 + rx() * 0.65).add(new V3((rx() - 0.5) * s, (rx() - 0.3) * s * 0.6, (rx() - 0.5) * s)), s * 0.6, 3, UV.pine, tint, ao, nrm, 0.5);
+    if (q > 0) for (const [st, end, s] of ts) for (let k = 0; k < Math.min(q, 2); k++) cluster(b, rx, st.clone().lerp(end, 0.35 + rx() * 0.65).add(new V3((rx() - 0.5) * s, (rx() - 0.3) * s * 0.6, (rx() - 0.5) * s)), s * 0.6, 3, UV.pine, tint, ao, nrm, 0.5);
     return { geo: b.build(), H, R: Rw, sway: pin ? 0.12 : 0.18 };
   },
   // Pandanus (screw pine, Polynesian shores): a leaning trunk on stilt roots, forking into a few branches, each ending
@@ -776,6 +778,12 @@ function upload(m, n) {
   for (const a of [m.instanceMatrix, m.instanceColor]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; }
 }
 let lastFlora = null;
+// the current Flora's near trees cast their plain models' shadows (Flora.shadowSwap): once per renderer
+function hookShadows(R) {
+  const sm = R?.shadowMap; if (!sm || sm.floraSwap) return;
+  const draw = sm.render; sm.floraSwap = true;
+  sm.render = function (...a) { const F = lastFlora; F?.shadowSwap(true); try { return draw.apply(this, a); } finally { F?.shadowSwap(false); } };
+}
 // flora's cells in the stream pool (fw): cells a job, jobs at once; ?floraworker=0: all on the page
 const FW_BATCH = 16, FW_JOBS = 2, GW_BATCH = 32, FW_ON = !(typeof location !== 'undefined' && /[?&]floraworker=0\b/.test(location.search || ''));
 
@@ -826,12 +834,19 @@ export class Flora {
         const seed = seedOf(r), opts = gr.ages ? { ...gr.opts, age: gr.ages[v % gr.ages.length] } : gr.opts || {};
         const m0 = SPECIES[gr.sp](mulberry32(seed), opts, 0), m = this.q && !m0.rock ? SPECIES[gr.sp](mulberry32(seed), opts, this.q) : m0, idx = this.vars.length;
         const V = { idx, sp: gr.sp, age: opts.age || 'm', model: m, rock: !!m.rock, hit: !m.rock && !m.noHit, cast: !m.rock && !m.small, small: !!m.small || !!m.rock, nNear: 0, nHi: 0 };
+        // (the far ring's model from Medium up: a ponderosa's lean form, LEAN_SP, as the near detailed one covers the close range)
+        const mf = this.q && LEAN_SP.has(gr.sp) ? SPECIES[gr.sp](mulberry32(seed), { ...opts, lean: true }, 0) : m0;
         V.near = this.mkInst(m.geo, m.rock ? rockMat(false) : leafMat(m.sway, false), 64); V.near.castShadow = V.cast && W.q.shadows; V.near.receiveShadow = true; W.nearShadow?.(V.near);
-        V.hi = this.mkInst(m0.geo, m.rock ? rockMat(true) : leafMat(m.sway, true), 256); V.hi.receiveShadow = W.qName === 'high' || W.qName === 'ultra'; V.geo0 = m0.geo;
+        // the near trees' shadows are cast by the plain model (V.geoSh, swapped in for the shadow maps only: shadowSwap),
+        // not the detailed one (#574: Ultra's cascades drew 0.9-1.1M tree triangles)
+        if (V.near.castShadow && mf.geo !== m.geo) V.geoSh = mf.geo;
+        V.hi = this.mkInst(mf.geo, m.rock ? rockMat(true) : leafMat(m.sway, true), 256); V.hi.receiveShadow = W.qName === 'high' || W.qName === 'ultra'; V.geo0 = mf.geo;
+        if (mf !== m0) m0.geo.dispose();
         gr.vars.push(V); this.vars.push(V);
       }
     }
     this.kinds = {}; for (const gr of this.groups) if (gr.kind) this.kinds[gr.kind] = gr;
+    if (this.vars.some((V) => V.geoSh)) hookShadows(W.renderer);
     // a city's street trees (page only, as the far canopy: the Node worlds keep their trees as they were); once in, every
     // cell made again with them
     this.street = null;
@@ -1248,6 +1263,10 @@ export class Flora {
     }
     for (const V of vars) for (const [m, n] of [[V.near, V.nNear], [V.hi, V.nHi]]) { m.count = n; m.visible = n > 0; if (n) upload(m, n); }
   }
+  // the near trees' plain models in for the shadow maps (on: true) and their detailed ones back after. Three builds the
+  // frame's draw list (with each mesh's geometry) before it draws the shadow maps, and the shadow maps take each mesh's
+  // geometry when they draw it, so the swap round renderer.shadowMap.render changes the shadows only (hookShadows)
+  shadowSwap(on) { for (const V of this.vars) if (V.geoSh) V.near.geometry = on ? V.geoSh : V.model.geo; }
   // Chunks entirely beyond SMALL_FAR skip their small things (stored last): no re-upload, just a shorter draw
   placeImpostors(cam) {
     for (const [key, ch] of this.impCh) {

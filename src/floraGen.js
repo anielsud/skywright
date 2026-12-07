@@ -17,6 +17,14 @@ export const GN = 12; // per-cell grid of terrain / forest samples (23 m apart) 
 // within m of one of the rectangles [x0, x1, z0, z1] (airportGround.js inAirport, the same test)
 const inParts = (P, x, z, m) => { for (const [x0, x1, z0, z1] of P) if (x > x0 - m && x < x1 + m && z > z0 - m && z < z1 + m) return true; return false; };
 export const GN_FAR = 4, FINE_R = 3000; // (fine grid for sparse cells nearer than FINE_R)
+// A city's park trees (Fl.sharp: the density traced from the aerial photo, parktrees.py): its first OPEN_C candidates
+// (all of Low's, flora.js TIER) plant the whole park, lawns and edges included; the extra ones the higher tiers evaluate
+// only fill the woods (trees where the photo is dense: WOOD, and there only in the canopy's clumps, e.C: GLADE, so the
+// glades between them stay as open as Low has them) and the edges round them (bushes and saplings: EDGE). Without it
+// Ultra's 2800 candidates planted 6x Low's trees everywhere and Central Park read as one forest (#574): the photo marks
+// two thirds of the park dense (a lawn with big trees reads as trees), which Low's 450 leave open between the crowns.
+export const OPEN_C = 450;
+const WOOD = [0.55, 0.85], EDGE = [0.25, 0.55], GLADE = [0.5, 0.9];
 // layout/format.js KIND + 1 (-1: no layout there) -> a road's surface: tarmac, kerb, alley, a portal's lip, ballast
 const ON_ROAD = Uint8Array.from({ length: 257 }, (_, k) => [2, 3, 8, 9, 10].includes(k - 1) ? 1 : 0);
 
@@ -52,6 +60,7 @@ export function genCellData(W, Fl, cell, dense) {
     const e = { h: 0, s: 0, F: 0, C: 0, E: 0, wl: 0, open: 0, riv: 0 };
     const CID = Fl.cid; if (CID) while (CID.length < out.length / STRIDE) CID.push(-1); // (the fixed trees: no candidate's)
     const nFixed = out.length / STRIDE, gh = grid.h, gF = grid.F, gC = grid.C, fl = W.loc.flora, nG = G.length;
+    const under = Fl.sharp && nC > OPEN_C ? G.map((g) => g.sp === 'shrub' || !!g.opts?.sapling) : null; // (OPEN_C: a bush or a sapling at the woods' edge)
     let nBase = 0, k00 = 0, tx = 0, tz = 0;
     const bil = (A) => (A[k00] * (1 - tx) + A[k00 + 1] * tx) * (1 - tz) + (A[k00 + M] * (1 - tx) + A[k00 + M + 1] * tx) * tz; // (one closure for the cell, not one a candidate)
     for (let i = 0; i < nC; i++) {
@@ -70,6 +79,10 @@ export function genCellData(W, Fl, cell, dense) {
       e.riv = 1 - smoothstep(1.5, 9, e.wl);
       const sparse = i < T.base; let tot = 0;
       for (let k = 0; k < nG; k++) { const g = G[k]; dens[k] = g.denseOnly && sparse ? 0 : Math.max(0, g.dens(e)); tot += dens[k]; } // (Math.max / Math.min, not ternaries: the same answer for a NaN density)
+      if (under && i >= OPEN_C) { // (a city's extra candidates: woods and their edges only)
+        const wT = smoothstep(WOOD[0], WOOD[1], e.F) * smoothstep(GLADE[0], GLADE[1], e.C), wE = smoothstep(EDGE[0], EDGE[1], e.F); tot = 0;
+        for (let k = 0; k < nG; k++) { dens[k] *= under[k] ? wE : wT; tot += dens[k]; }
+      }
       if (u >= Math.min(1, tot)) continue;
       if (roadNear && W.nearRoad(x, z, 11)) continue;
       const h = W.sampleGrid(x, z); if (h < wl + 0.7) continue;

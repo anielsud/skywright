@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.375.0', items: [
+    "Central Park and Prospect Park look like parks again on the higher graphics settings: the extra trees now grow in the woods and leave the big lawns, meadows and glades open, with bushes and young trees along the edges. Grand Canyon pine forests are lighter on the graphics card at High and Ultra, and tree shadows cost less.",
+  ] },
   { v: '1.374.0', items: [
     "New York's big bridges look like the real ones on Medium, High and Ultra: the Brooklyn Bridge has its stone towers with pointed arches and a web of cables, the George Washington Bridge has its tall steel towers with the big arch, the Queensboro Bridge has its giant steel frame, and the bridges have thick cables, steel trusses and railings. On Ultra, lamp posts line the bridges and at night lights hang along the cables like necklaces. Fly under them!",
   ] },
