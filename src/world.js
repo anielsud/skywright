@@ -8,6 +8,7 @@ import { glowTexture, M } from './materials.js';
 import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
 import { placeLook, rockUniforms } from './placeLook.js';
 import { makeWaterfalls } from './waterfalls.js';
+import { makeStreams } from './streams.js';
 import { FOG, FOG_GLSL, FOG_RING, FogLite, LEAN_U, LITE_SPACE, setLiteFog, TUBES, terrainMaterial, waterMaterial } from './shaders.js';
 import { Atmosphere, skyMaterial, cloudNoiseTexture } from './sky.js';
 import { CloudField, deckMaterial } from './clouds.js';
@@ -155,6 +156,7 @@ export class World {
     this.buildAirport();
     this.flora = new Flora(this);
     this.falls = makeWaterfalls(this); // (a place's big waterfalls: placeLook.js falls)
+    this.streams = makeStreams(this); // (its rivers and streams as water ribbons: placeLook.js streams, osm.json streams)
     if (this.real) this.net.towns = this.real.towns(this);
     this.towns = new RealScenery(this); freeze(this.towns.group, true); // (the city's buildings, towns, landmarks: built in world coordinates or placed once before they're added, never moved)
     this.crowd = new Crowd(this); // (people and street furniture on the layout's pavements, Medium up: crowd.js)
@@ -931,7 +933,8 @@ export class World {
     const tm = Math.max(trans.r, trans.g, trans.b, 1e-4);
     const sunCol = new THREE.Color(trans.r / tm, trans.g / tm, trans.b / tm).lerp(new THREE.Color(1, 0.97, 0.92).lerp(new THREE.Color(1, 0.62, 0.32), golden), 0.45);
     this.sun.color.copy(sunCol);
-    this.sun.intensity = 3.2 * day * (1 - dark * 0.85);
+    const look = placeLook(this.loc.id), lt = look.light || {}; // (#566: a place's own sun / sky balance and haze, uniforms only)
+    this.sun.intensity = 3.2 * day * (1 - dark * 0.85) * (lt.sun ?? 1);
     // the moon: how high, how full, and the light it gives (0 new or set, 1 a high full moon)
     const mPh = this.moonPh, mUp = smoothstep(-0.02, 0.12, this.moonElev), moonK = mPh.bright * mUp * (1 - dark) * (1 - 0.75 * (W.cover || 0));
     this.moonLight = moonK;
@@ -943,7 +946,7 @@ export class World {
     const grey = (k) => new THREE.Color(0x808890).multiplyScalar(k);
     const skyC = new THREE.Color(0x9ec4ff).lerp(new THREE.Color(0xffb27a), golden * 0.5).lerp(new THREE.Color(0x0a1020), 1 - day).lerp(grey(0.3 + day * 0.7), dark * 0.85);
     this.hemi.color.copy(skyC); this.hemi.groundColor.set(0x4a4436).multiplyScalar(0.3 + day * 0.7);
-    this.hemi.intensity = 0.25 + day * 0.9 + (el < 0 ? 0.08 + 0.4 * moonK : 0);
+    this.hemi.intensity = (0.25 + day * 0.9) * (1 + ((lt.sky ?? 1) - 1) * day) + (el < 0 ? 0.08 + 0.4 * moonK : 0);
     this.groundWB(sunCol, day);
     // fog / horizon: the sky's own horizon colour, greyed by cloud cover
     const hz = this.atmo.horizon.clone(), zen = this.atmo.zenith.clone();
@@ -959,13 +962,15 @@ export class World {
     FOG.fogLin.value = this.fogBase;
     FOG.fogBase.value = this.loc.fogBase ?? this.waterLevel;
     FOG.fogFalloff.value = this.weatherId === 'fog' ? 1 / 220 : W.cover ? 1 / 1400 : 1 / 750;
+    const hz0 = look.haze; if (hz0 && this.weatherId !== 'fog') { FOG.fogLin.value *= hz0.k ?? 1; if (hz0.height) FOG.fogFalloff.value = 1 / hz0.height; if (hz0.base != null) FOG.fogBase.value = hz0.base; } // (placeLook haze)
     FOG.fogSunDir.value.copy(this.sunDir);
     FOG.fogSunColor.value.copy(sunCol).multiplyScalar((0.25 + golden * 0.9) * day * (1 - dark * 0.9));
     // aerial perspective: how much the haze takes the sky's colour, and how much bluer it scatters
     this.fogSkyMix = (1 - W.cover * 0.85) * (1 - smoothstep(0.2, 0.8, dark)) * (this.weatherId === 'fog' ? 0.4 : 1);
     FOG.fogSkyMix.value = this.fogSkyMix;
     const blue = (1 - dark) * day;
-    FOG.fogExt.value.set(1 - 0.28 * blue, 1 - 0.06 * blue, 1 + 0.32 * blue);
+    const hb = 1 + ((hz0?.blue ?? 1) - 1) * (this.weatherId === 'fog' ? 0 : 1); // (placeLook haze.blue: how much bluer the far haze scatters)
+    FOG.fogExt.value.set(1 - 0.28 * blue * hb, 1 - 0.06 * blue * hb, 1 + 0.32 * blue * hb);
     if (this.waterMat) {
       const U = this.waterMat.userData.U;
       U.sunDir.value.copy(lightDir); U.sunCol.value.copy(this.sun.color).multiplyScalar(this.sun.intensity / 3.2);
@@ -1550,7 +1555,7 @@ export class World {
     this.space.update(camera, dt);
     this.stunts?.update(dt, this, camera.position); this.waterParks?.update(dt, this, camera.position);
     this.helipads?.update(dt, this);
-    this.falls?.update(this);
+    this.falls?.update(this); this.streams?.update(this, camera, this.renderer.domElement.height);
     this.updateEnv();
   }
 
@@ -1576,7 +1581,7 @@ export class World {
     this.cascades?.dispose(this.scene);
     this.scene.remove(this.group, this.sky, this.sun, this.sun.target, this.hemi, this.deck, this.deck2, this.clouds.mesh, this.rain, this.snow);
     this.towns?.city?.skyDispose?.(); this.towns?.city?.cwStop?.(true); this.roadGroup?.userData.dispose?.(); this.flora?.fwStop?.(); // (the city's and the roads' workers, #388)
-    this.tiles?.dispose(); this.layout?.dispose(); this.space.dispose(); this.stunts?.dispose(); this.waterParks?.dispose(); this.helipads?.dispose(); this.falls?.dispose();
+    this.tiles?.dispose(); this.layout?.dispose(); this.space.dispose(); this.stunts?.dispose(); this.waterParks?.dispose(); this.helipads?.dispose(); this.falls?.dispose(); this.streams?.dispose();
     this.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
     this.parked?.dispose(); // (the parked planes' batches and shared materials: addParked)
     this.envScene.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); // (the reflection environment's own sky and ground: not in the flight scene, so nothing else frees them, #213)

@@ -173,7 +173,7 @@ export class RealScenery {
       } else {
         // the Alps: chalets (dark timber over a whitewashed masonry ground floor) up in the villages, plaster in the
         // valley towns, plain white churches
-        chalet = (kind === 0 || kind === 5 || kind === 2) && r() < (kind === 2 ? 0.75 : smoothstep(600, 1100, hAbs) * 0.6 + 0.12);
+        chalet = (kind === 0 || kind === 5 || kind === 2) && r() < (kind === 2 ? 0.75 : smoothstep(500, 1000, hAbs) * 0.4 + 0.3); // (#566: over half on Lauterbrunnen's floor, as its photos; the white plaster blocks were most of it)
         if (kind === 2) { wallCell = chalet ? C.WOOD : C.BOARDS; wallCol = chalet ? WALLS.wood[(r() * 4) | 0] : 0xd8c8b0; }
         else if (chalet) { wallCell = eave > 4.8 ? TIER.CHALET : C.WOOD_WIN; wallCol = WALLS.wood[(r() * 4) | 0]; }
         else if (kind === 1) { wallCell = r() < 0.5 ? C.APT : C.BALCONY; wallCol = WALLS.plaster[(r() * WALLS.plaster.length) | 0]; }
@@ -184,7 +184,7 @@ export class RealScenery {
         else { wallCell = small ? C.PLAIN : [C.WIN_GREEN, C.WIN, C.WIN_BLUE][(r() * 3) | 0]; wallCol = WALLS.plaster[(r() * WALLS.plaster.length) | 0]; }
         // roofs: the usual Swiss mix (red-brown tiles in the valley towns, dark shingles or grey slate on chalets);
         // the satellite can't help, its 10 m pixels blur roofs into gardens (and the bake clears them from the photo)
-        const u = r(), style = kind === 4 ? 'grey' : chalet ? (u < 0.55 ? 'shingle' : u < 0.85 ? 'grey' : 'tile') : (u < 0.68 ? 'tile' : 'grey');
+        const u = r(), style = kind === 4 ? 'grey' : chalet ? (u < 0.55 ? 'shingle' : u < 0.85 ? 'grey' : 'tile') : (u < 0.45 ? 'tile' : 'grey'); // (#566: grey and brown roofs over the bright meadows, as the valley's photos; fewer red tiles)
         const pal = ROOFS[style]; roofC = pal[(r() * pal.length) | 0];
         // (the clay photo tile is bright: half the tiled roofs get the weathered dark tile)
         roofCell = style === 'tile' ? (r() < 0.5 ? C.TILES : C.DARKTILE) : style === 'shingle' ? C.SHINGLE : kind === 4 ? C.SEAM : C.SLATE;

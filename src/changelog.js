@@ -2,6 +2,10 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.389.0', items: [
+    "In Lauterbrunnen the rivers and mountain streams now shine as milky turquoise water with white rapids, so you can follow them down the valley from the air.",
+    "Lauterbrunnen's valley looks more like a postcard: sunny yellow-green meadows, blue-grey shadows on the cliffs, hazy blue mountains in the distance, and more wooden chalets with grey roofs in the villages.",
+  ] },
   { v: '1.388.0', items: [
     "Lauterbrunnen's cliffs are real now: the valley walls are made from Switzerland's own super-detailed height map, so they stand up sheer like the real thing instead of looking like smooth rounded hills, and Staubbach Falls drops straight off the edge.",
   ] },

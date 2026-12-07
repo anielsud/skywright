@@ -48,6 +48,9 @@ LOCS = {
         far=(-120000, -120000, 240000), farN=1024, farImg=2048, farZoomH=9, farZoomI=10,
         # one level for the game's water plane, between Thunersee (557.8 m) and Brienzersee (563.7 m)
         water=561,
+        unsmear=True,
+        rivers=(-6000, -6000, 16000, 12000),
+        streams=(3000, -3000, 15000, 11000),  # (bake_streams: the valley's streams, Interlaken to Stechelberg, Muerren and Wengen)  # the photo's pale walls off the flat ground beside the sharper swissALTI3D walls (#566, unsmear)
     ),
     'islands': dict(
         # Bora Bora: runway centre on Motu Mute, the reef islet north of the main island. Runway 11/29 runs 124.6 deg
@@ -535,6 +538,29 @@ def lift_shadows(c):
     out[..., 0] *= 1 + 0.12 * s
     return out
 
+def unsmear(L, img, H):
+    """#566: the heights are sharper than the photo (swissALTI3D, #594): its sheer walls take up almost no ground, so the
+    pale limestone the satellite saw on them (10 m pixels, orthorectified on a smoother model) now lies on the flat
+    ground at the walls' tops and feet, where it read as pale smears on the meadows. Pale, grey pixels within 120 m of
+    a wall (over 55 deg) on ground that the rock ramp doesn't cover (under ~60 deg), below the alpine scree (1950 m),
+    take the colour of the nearest ground that isn't pale or steep. Walls themselves are the shader's rock anyway."""
+    from scipy import ndimage
+    N = img.shape[0]; x0, z0, S = L['hi']
+    Hn = np.asarray(Image.fromarray(np.ascontiguousarray(H, np.float32)).resize((N, N), Image.BILINEAR))
+    gz, gx = np.gradient(Hn, S / N); sl = np.degrees(np.arctan(np.hypot(gx, gz)))
+    f = img.astype(np.float32); lum = f @ np.array([0.3, 0.59, 0.11], np.float32); mx = f.max(-1); sat = (mx - f.min(-1)) / (mx + 1)
+    pale = np.clip((lum - 75) / 30, 0, 1) * np.clip((0.32 - sat) / 0.1, 0, 1)
+    steep = sl > 55
+    near = ndimage.distance_transform_edt(~steep) * (S / N) < 120
+    w = pale * near * np.clip((60 - sl) / 10, 0, 1) * np.clip((1950 - Hn) / 100, 0, 1)
+    w = np.maximum(w, ndimage.grey_dilation(w, size=3) * 0.7)  # (the blurred rim of each smear too)
+    bad = (w > 0.05) | steep
+    _, (iy, ix) = ndimage.distance_transform_edt(bad, return_indices=True)
+    fill = ndimage.uniform_filter(f[iy, ix], size=(5, 5, 1))
+    out = f + (fill - f) * w[..., None]
+    print(f'  unsmeared {int((w > 0.5).sum())} pixels by the walls', flush=True)
+    return np.clip(out + 0.5, 0, 255).astype(np.uint8)
+
 def sample_grid(L, H, x, z):
     x0, z0, S = L['hi']; n = H.shape[0]; k = (n - 1) / S
     return bilinear(H, (np.asarray(x) - x0) * k + 0.5, (np.asarray(z) - z0) * k + 0.5)
@@ -932,6 +958,34 @@ def bake_rails(L, cache, out, api=False):
     with open(os.path.join(out, 'osm.json'), 'w') as f: json.dump(o, f, separators=(',', ':'))
     print(f'  osm.json rails: {len(rails)} ({sum(r[4] for r in rails)} in tunnels)', flush=True)
 
+def bake_streams(L, cache, out):
+    """osm.json 'streams' (#566): the place's rivers and its valley's streams as water ribbons (src/streams.js), from OSM
+    waterways (cached): every river in the hi square, and the streams (over 400 m, not in a culvert) inside L['streams']'
+    box (x0, z0, x1, z1), the rivers' stretches inside L['rivers'] box. Each: [half width m, x, z, x, z, ...] along the flow, every ~10 m (rivers 8 m). Width: the
+    way's width tag, else 7 m half width for a river (the Weisse Luetschine's ~12-15 m bed), 1.5 m for a stream.
+    bake.py LOC --only streams: every other key of osm.json as it was."""
+    bb = bbox(L, L['hi'], 500); hdr = f'[out:json][timeout:900][bbox:{bb}];'
+    js = overpass(hdr + '(way["waterway"~"^(river|stream|canal)$"];);out tags geom qt;', os.path.join(cache, 'osm', 'waterways.json'))
+    sq = L['hi']; bx0, bz0, bx1, bz1 = L['streams']; res = []; n = {'river': 0, 'stream': 0}
+    for t, P in sorted(lines(L, js), key=lambda e: (e[0].get('waterway', ''), float(e[1][0][0]), float(e[1][0][1]))):
+        ww = t.get('waterway'); river = ww == 'river'
+        if t.get('tunnel') in ('yes', 'culvert', 'flooded') or t.get('intermittent') == 'yes': continue
+        if river:  # (the rivers' stretches in the wider box only: Interlaken's Aare to the valley's head)
+            inb = (P[:, 0] > L['rivers'][0]) & (P[:, 0] < L['rivers'][2]) & (P[:, 1] > L['rivers'][1]) & (P[:, 1] < L['rivers'][3])
+            if inb.sum() < 2: continue
+            k = np.nonzero(inb)[0]; P = P[k[0]:k[-1] + 1]
+        if not river:
+            if ww != 'stream' or not ((P[:, 0] > bx0) & (P[:, 0] < bx1) & (P[:, 1] > bz0) & (P[:, 1] < bz1)).all(): continue
+            if np.hypot(*np.diff(P, axis=0).T).sum() < 400: continue
+        Q = resample_line(P, 8 if river else 10)
+        Q = np.concatenate([Q, P[-1:]]) if len(Q) and np.hypot(*(Q[-1] - P[-1])) > 1 else Q
+        if len(Q) < 2: continue
+        w = num(t.get('width'), None); hw = min(30, w / 2) if w and w > 0.5 else (7 if river else 1.5)
+        res.append([round(hw, 1)] + [round(float(c), 1) for p in Q for c in p]); n['river' if river else 'stream'] += 1
+    o = json.load(open(os.path.join(out, 'osm.json'))); o['streams'] = res
+    with open(os.path.join(out, 'osm.json'), 'w') as f: json.dump(o, f, separators=(',', ':'))
+    print(f'  osm.json streams: {n["river"]} rivers, {n["stream"]} streams, {sum(len(r) // 2 for r in res)} points', flush=True)
+
 def bake_osm(L, cache, api=False):
     bb = bbox(L, L['hi'], 500)
     hdr = f'[out:json][timeout:900][maxsize:1073741824][bbox:{bb}];'
@@ -1222,6 +1276,7 @@ def main():
     L['_osm_json'] = os.path.join(out, 'osm.json')
     os.makedirs(out, exist_ok=True)
     if only == {'rails'}: return bake_rails(L, cache, out, a.osm_api)
+    if only == {'streams'}: return bake_streams(L, cache, out)
     print('osm', flush=True)
     osm = bake_osm(L, cache, a.osm_api)  # heights need the lakes
     hi = None
@@ -1287,6 +1342,7 @@ def main():
                     az, el = sun_from_image(L, img, H, sp)
                     meta['sun'] = [round((az + L.get('north', 0)) % 360, 1), round(el, 1)]  # true azimuth, elevation
                     img = deshadow(L, img, H, sp, az, el)
+                if L.get('unsmear'): img = unsmear(L, img, hi if hi is not None else read_heights(os.path.join(out, 'hi.bin.gz'), L['hiN']))
                 if L.get('imagery') == 'naip': img = grade(img)
                 if L.get('forest') == 'rgb': write_cover(rgb_forest(img, L.get('coverN', L['hiImg'])))
                 img = clear_roofs(L, img, osm)
