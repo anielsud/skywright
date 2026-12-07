@@ -171,7 +171,7 @@ const hperf = new HangarPerf({ diag, capture: (n, p) => analytics.capture(n, p),
     dpr: +devicePixelRatio.toFixed(2), msaa: MSAA, touch: isTouch, gpu: (gpuFam ??= gpuFamily(renderer.getContext())), cpu_cores: navigator.hardwareConcurrency || null, programs: renderer.info.programs.length,
     parts: hangar.design.parts.length, batched: !!hangar.batch, batch_draws: hangar.batch?.draws ?? null, batch_meshes: hangar.batch?.meshes ?? null, ...batteryInfo() };
 } });
-hangar.onRebuilt = (ms, kind) => hperf.rebuild(ms, kind); hperf.editing = () => !!hangar.holding;
+hangar.onRebuilt = (ms, kind, info) => hperf.rebuild(ms, kind, info); hperf.editing = () => !!hangar.holding;
 for (const ev of ['pointerdown', 'keydown', 'wheel']) addEventListener(ev, (e) => { if (state === 'hangar') hperf.poke(e.type); }, { capture: true, passive: true });
 let hangarDrew = false, prevState = null; // (whether the last frame drew the hangar; the state the last frame was in)
 initThumbs(renderer);

@@ -12,7 +12,10 @@
 //  - rebuild_n / rebuild_quick_n / rebuild_ms_p50 / rebuild_ms_max: vehicle rebuilds in the window (an edit: a part
 //    placed, moved, turned, sized), quick = a held step's cheap one (hangar.js rebuild); rebuild_full_n /
 //    rebuild_full_ms_p50 / _max and rebuild_quick_ms_p50 apart. move_n / move_ms_p50 / move_ms_max: held steps and slider
-//    drags that only moved the built meshes (hangar.js moveParts, #530), no rebuild.
+//    drags that only moved the built meshes (hangar.js moveParts, #530), no rebuild. rebuild_sliced_n: full rebuilds
+//    after an edit spread over frames (hangar.js rebuildSliced, counted in rebuild_n, not in rebuild_full_n):
+//    rebuild_sliced_ms_p50 their whole work, rebuild_slice_max_ms the longest piece of any in one frame (the swap
+//    included: what a frame of it costs), rebuild_sliced_wall_ms_p50 release to swapped in, rebuild_sliced_frames_p50.
 //  - Edit frames (#530): the drawn frames whose interval had an edit (a rebuild or a move) or a held Move / Turn / Size
 //    button or slider: edit_frames, edit_ms_p50 / edit_ms_p95 / edit_ms_max, edit_js_p50 (the frame's JS, the edit's
 //    work included), edit_up_mb (GPU uploads in those intervals: rebuilt geometry), edit_vs5p (intervals of 5+ vsyncs,
@@ -38,7 +41,7 @@ export class HangarPerf {
   poke(trigger) {
     if (this.P || this.left <= 0) return;
     this.left--; this.diag.start();
-    this.P = { trigger, ms: [], js: [], rd: [], gap: [], calls: [], tris: [], idle: 0, sum: 0, gaps: 0, rb: [], rbQuick: [], rbFull: [], mv: [], lo: 0,
+    this.P = { trigger, ms: [], js: [], rd: [], gap: [], calls: [], tris: [], idle: 0, sum: 0, gaps: 0, rb: [], rbQuick: [], rbFull: [], mv: [], sl: [], slMax: [], slWall: [], slFr: [], lo: 0,
       ems: [], ejs: [], vms: [], eup: 0, edit: false, up0: this.diag.up?.b ?? 0 };
   }
   // every rAF in the hangar: ms, the interval ending now; drew, whether the frame before it drew; fs: that frame's
@@ -53,8 +56,12 @@ export class HangarPerf {
     if (edit) P.eup += dup;
     if (P.sum >= PERF_WINDOW_MS) this.stop(true);
   }
-  // kind: 'quick' | 'full' (hangar.js rebuild) | 'move' (moveParts)
-  rebuild(ms, kind) { const P = this.P; if (!P) return; P.edit = true; if (kind === 'move') { P.mv.push(ms); return; } P.rb.push(ms); (kind === 'quick' ? P.rbQuick : P.rbFull).push(ms); }
+  // kind: 'quick' | 'full' (hangar.js rebuild) | 'sliced' (rebuildSliced; info: slice_max, wall, frames) | 'move' (moveParts)
+  rebuild(ms, kind, info = null) {
+    const P = this.P; if (!P) return; P.edit = true; if (kind === 'move') { P.mv.push(ms); return; } P.rb.push(ms);
+    if (kind === 'sliced') { P.sl.push(ms); if (info) { P.slMax.push(info.slice_max); P.slWall.push(info.wall); P.slFr.push(info.frames); } return; }
+    (kind === 'quick' ? P.rbQuick : P.rbFull).push(ms);
+  }
   // the window closes: complete, or cut short (the hangar left)
   stop(complete = false) {
     const P = this.P; if (!P) return; this.P = null; const D = this.diag.finish();
@@ -65,6 +72,7 @@ export class HangarPerf {
         js_p50: r1(med(P.js)), render_p50: r1(med(P.rd)), gap_p50: r1(med(P.gap)), calls_p50: med(P.calls), tris_k_p50: P.tris.length ? Math.round(med(P.tris) / 1000) : null,
         rebuild_n: P.rb.length, rebuild_quick_n: P.rbQuick.length, rebuild_ms_p50: r1(med(P.rb)), rebuild_ms_max: mx(P.rb),
         rebuild_full_n: P.rbFull.length, rebuild_full_ms_p50: r1(med(P.rbFull)), rebuild_full_ms_max: mx(P.rbFull), rebuild_quick_ms_p50: r1(med(P.rbQuick)),
+        rebuild_sliced_n: P.sl.length, rebuild_sliced_ms_p50: r1(med(P.sl)), rebuild_slice_max_ms: mx(P.slMax), rebuild_sliced_wall_ms_p50: r1(med(P.slWall)), rebuild_sliced_frames_p50: med(P.slFr),
         move_n: P.mv.length, move_ms_p50: r1(med(P.mv)), move_ms_max: mx(P.mv),
         edit_frames: E.frames, edit_ms_p50: E.ms_p50, edit_ms_p95: E.ms_p95, edit_ms_max: E.ms_max, edit_js_p50: r1(med(P.ejs)), edit_up_mb: r1(P.eup / 1048576), edit_vs5p: P.ems.filter((v) => v >= 55).length,
         view_frames: V.frames, view_ms_p50: V.ms_p50, view_ms_p95: V.ms_p95, ...D });
