@@ -440,20 +440,29 @@ export function terrainMaterial(maps, patch = false) {
 export const ROCK_N = 10; // (rock layers per place at most: placeLook.js)
 export const REAL_GROUND_GLSL = /* glsl */`
   uniform vec3 satSun; uniform float satGain; uniform float satDeshade; uniform vec4 satCliff; uniform vec4 satWB;
-  // A place's rock layers by altitude (placeLook.js rock, World.rockUniforms) on its steep faces, where the photo seen
-  // from above sees no wall: rockBand[i] the colour (linear, like the photo's) from altitude w up, the lowest first;
+  // A place's rock layers by altitude (placeLook.js rock, World.rockUniforms) on its walls and slopes, where the photo
+  // seen from above sees no wall: rockBand[i] the colour (linear, like the photo's) from altitude w up, the lowest first;
   // rockK.xy how much the layers rise per metre across the map, z their offset, w how much of the band (0: none). The
-  // colour takes a third of the photo's light and dark (its shading and texture), and thin beds a few metres apart.
-  uniform vec4 rockBand[${ROCK_N}]; uniform vec4 rockK;
+  // colour takes a third of the photo's light and dark (its shading and texture, within -25%..+35%), and thin beds a few metres apart.
+  // Below the top layer the benches take some of their layer's colour too (the Tonto Platform grey-green, the Supai
+  // red). rockSun: the sun (world, xyz) and the daylight (w): a wall turned from the sun is darker and redder, one in
+  // sun warm (at Low the sky light is as strong as the sun's, so a wall in shade came out as bright as one in sun: #565).
+  // rockRim: the flat ground above the top layer's base (the rims' grass and needles) as its brightness times rgb, w
+  // of the way. (p.y 0: layout/runtime.js groundFade's call, no position: the layers are off there.)
+  uniform vec4 rockBand[${ROCK_N}]; uniform vec4 rockK; uniform vec4 rockSun; uniform vec4 rockRim;
   vec3 rockBands(vec3 c, vec3 n, vec3 p) {
     float y = p.y - dot(p.xz, rockK.xy) - rockK.z, fw = fwidth(y); // (outside the branch: derivatives)
-    float a = rockK.w * smoothstep(0.15, 0.45, 1.0 - n.y);
-    if (a <= 0.0) return c;
+    if (rockK.w <= 0.0 || p.y < 1.0) return c;
+    float st = 1.0 - n.y, lc = dot(c, vec3(0.2126, 0.7152, 0.0722)), top = smoothstep(-30.0, 30.0, y - rockBand[${ROCK_N - 1}].w);
+    c = mix(c, lc * rockRim.rgb, rockRim.w * top * (1.0 - smoothstep(0.05, 0.2, st)));
+    float a = rockK.w * max(smoothstep(0.03, 0.3, st), 0.4 * (1.0 - top));
     vec3 b = rockBand[0].rgb;
     for (int i = 1; i < ${ROCK_N}; i++) b = mix(b, rockBand[i].rgb, clamp((y - rockBand[i].w) * 0.125 + 0.5, 0.0, 1.0));
     b *= 1.0 + 0.06 * sin(y * 0.55) * (1.0 - smoothstep(1.5, 4.0, fw)); // (thin beds ~11 m apart, gone before they shimmer)
-    float lb = dot(b, vec3(0.2126, 0.7152, 0.0722)), lc = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    return mix(c, b * mix(1.0, lc / max(lb, 1e-3), 0.3), a);
+    float lb = dot(b, vec3(0.2126, 0.7152, 0.0722));
+    c = mix(c, b * clamp(mix(1.0, lc / max(lb, 1e-3), 0.3), 0.75, 1.35), a); // (clamped: a dark layer under a bright photo stays dark)
+    float wall = smoothstep(0.2, 0.55, st) * rockSun.w, sl = smoothstep(-0.1, 0.5, dot(n, rockSun.xyz));
+    return c * mix(vec3(1.0), mix(vec3(0.46, 0.4, 0.42), vec3(1.08, 1.0, 0.94), sl), wall);
   }
   vec3 realGround(vec3 c, vec3 n, vec3 p) {
     float lit = max(dot(n, satSun), 0.0) * 0.75 + 0.25, ref = max(satSun.y, 0.2) * 0.75 + 0.25;

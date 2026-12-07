@@ -1049,6 +1049,7 @@ export class World {
     const g = placeLook(this.loc.id).grade || {}, gain = 1 + ((g.gain ?? 1) - 1) * day;
     const t = g.tint || [1, 1, 1], y = lum(L), f = (v, i) => gain * (1 + (t[i] - 1) * day) * clamp(1 + (y / Math.max(v, 1e-4) - 1) * day, 0.5, 2);
     u.value.set(f(L.r, 0), f(L.g, 1), f(L.b, 2), 1 + ((g.sat ?? 1) - 1) * day);
+    this.detailU.rockSun?.value.set(this.sunDir.x, this.sunDir.y, this.sunDir.z, day); // (shaders.js rockBands: walls in shade)
   }
   updateEnv() {
     if (!this.envDirty) return;
