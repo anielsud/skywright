@@ -2,10 +2,6 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
-  { v: '1.384.0', items: [
-    "Lauterbrunnen's cliffs look like real limestone walls now: grey, blue-grey in the shade, with dark water streaks running down them and grassy ledges, instead of pale cream patches.",
-    "Forests far away are cheaper to draw on Low, so the Swiss valleys, the Grand Canyon and New York run a bit smoother, with every tree still there.",
-  ] },
   { v: '1.383.0', items: [
     "New York's streets get even more real on High and Ultra: old brick walk-ups have black zig-zag fire escapes up their fronts (with railings and drop ladders on Ultra), brownstones have stone stoops climbing up to their front doors, and rooftop water towers stand on steel legs when you fly close.",
     "The stepped tops of the big Midtown towers now have cornices too, from Medium up.",
