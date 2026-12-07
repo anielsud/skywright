@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { buildingMaterial, C } from './buildings.js';
 import { MeshW } from './realCity.js';
 import { toLocal } from './realworld.js';
+import { BridgeDetail } from './bridgeDetail.js';
 
 const STEEL = { 'Manhattan Bridge': 0x7f9cba, 'Williamsburg Bridge': 0xa89a90, 'George Washington Bridge Upper Level': 0xa8acb0, 'Robert F. Kennedy Bridge': 0xb8b0a0, 'Queensboro Bridge': 0xb0a898 };
 
@@ -35,14 +36,16 @@ export class Landmarks {
     const city = world.loc.city;
     if (bridges.length || city?.statue) {
       this.mat = buildingMaterial({ cellPx: 128, interiors: false, lean: world.qName === 'low' }); this.hangers = [];
-      for (const b of bridges) { // (one mesh each: positions are int16 around the mesh's centre)
+      // Medium up: New York's landmark bridges traced in detail, more by tier and by distance (bridgeDetail.js)
+      this.detail = world.qName !== 'low' && bridges.length ? new BridgeDetail(this, bridges, this.mat) : null;
+      for (const b of this.detail ? this.detail.items.filter((i) => i.plain).map((i) => i.b) : bridges) { // (one mesh each: positions are int16 around the mesh's centre)
         const M = new MeshW((b.a[0] + b.b[0]) / 2, (b.a[1] + b.b[1]) / 2, 8192);
         this.bridge(M, b);
-        if (M.n) { const m = M.mesh(this.mat); m.castShadow = world.qBase === 'high'; m.receiveShadow = true; group.add(m); }
+        if (M.n) { const m = M.mesh(this.mat); m.name = 'bridgeLow:' + b.name; m.castShadow = world.qBase === 'high'; m.receiveShadow = true; group.add(m); }
       }
       if (this.hangers.length) { // (every bridge's suspenders, one draw: a bridge's own was a draw and a material each, #474)
         const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.hangers, 3));
-        group.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x3a3c40, transparent: true, opacity: 0.7 })));
+        const ls = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x3a3c40, transparent: true, opacity: 0.7 })); ls.name = 'bridgeHangers'; group.add(ls);
       }
       this.hangers = null;
       if (city?.statue) this.statue(city.statue);
@@ -251,6 +254,7 @@ export class Landmarks {
     return null;
   }
   update(dt, cam) {
+    this.detail?.update(cam);
     const k = this.w.lightsK ?? (this.w.night ? 1 : 0), night = Math.min(1, Math.max(0, (k - 0.3) / 0.35)); // (floodlights on in the last of the dusk, with the towers' crowns: buildings.js)
     if (this.flame) this.flame.emissiveIntensity = 0.15 + 2.85 * night;
     if (this.flood) this.flood.emissiveIntensity = 0.9 * night;
