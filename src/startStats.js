@@ -33,6 +33,10 @@
 //                     s429, retry, wait_ms (waiting to retry), stale (a refusal answered from the cache), fail, net_ms,
 //                     match_ms (the assets' cache lookups, summed);
 //                     load_sw_up_s: how long that worker had run (counts lost if the browser restarted it)
+//   Programs compiled ahead (#501, programPool.js; absent on WebGL1): pool_n the programs held from this device's
+//   earlier starts (all places), pool_hangar compiled before Start was pressed (hangar idle), pool_done compiled when
+//   the start's own compile began (the rest it waited for), pool_hit the start's programs served from them (no compile
+//   or link on its path), pool_miss the ones it compiled itself (new or changed sources; all of them on a first visit).
 //   Settle (#469): settle_wait what the loading screen still waited for when it gave up (textures, layout, roads, trees,
 //   rocks: World.waitingOn; cars; under: the chunk under a start on the ground; null: all in), settle_by
 //   { reason: ms after compiled it was last waited for }, settle_layout_pct (the layout's first view, % in, then).
