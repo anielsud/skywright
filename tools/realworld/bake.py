@@ -73,6 +73,7 @@ LOCS = {
         water=200,
         imagery='naip', naipM=3.5, naipFarM=110,  # USGS NAIP (public domain): source metres per pixel
         deshadow=True, forest='rgb', river='Colorado River',
+        parkTrees='conifer',  # the rims' woodland traced crown by crown from the photo (parktrees.py apply_conifer, #565)
     ),
     'nyc': dict(
         # LaGuardia (LGA): the centre of runway 04/22, which runs 032/212 true, so game -z points to bearing 032
@@ -1254,7 +1255,7 @@ def main():
     def write_cover(forest=None):
         cover = bake_cover(L, osm, L.get('coverN', L['hiImg']), sea.cover_base(L, cache, out) if sea else None, forest)
         if sea: cover = sea.bare_cliffs(L, cover, out)
-        if L.get('parkTrees'): import parktrees; cover = parktrees.apply(L, cover, cache)  # (where the parks' trees really stand, from the photo: #552)
+        if L.get('parkTrees'): import parktrees; cover = parktrees.apply(L, cover, cache, H=hi)  # (where the parks' trees really stand, from the photo: #552)
         cover.save(os.path.join(out, 'cover.png'), optimize=True)
         print('  cover.png', os.path.getsize(os.path.join(out, 'cover.png')), flush=True)
     if 'osm' in only:

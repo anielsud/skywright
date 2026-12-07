@@ -12,6 +12,9 @@
 import * as THREE from 'three';
 import { FOG, LEAN_U } from './shaders.js';
 import { freeze } from './freeze.js';
+import { drawLate, LATE } from './drawOrder.js';
+import { placeLook } from './placeLook.js';
+const CANOPY_ORDER = LATE + 0.05; // (drawOrder.js: the ground's LATE, then the canopy)
 
 export const RISE = 400; // (m) the skin rises over this past the hand-off radius
 export const SPLIT = [0, 3500, 6000]; // (m) a block of level l splits into its children when its nearest point is nearer (62.5 m
@@ -24,17 +27,18 @@ let _mat = null;
 export function canopyMaterial() {
   if (_mat) return _mat;
   const m = (_mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
-  m.userData.R = { value: new THREE.Vector2(3000, RISE) };
+  m.userData.R = { value: new THREE.Vector2(3000, RISE) }; m.userData.WB = { value: new THREE.Vector4(1, 1, 1, 1) }; // (WB: the World's satWB, FarCanopy)
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, FOG, LEAN_U, { uCanR: m.userData.R });
+    Object.assign(sh.uniforms, FOG, LEAN_U, { uCanR: m.userData.R, satWB: m.userData.WB });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float canH; uniform vec2 uCanR;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         { vec4 cw = modelMatrix * vec4(transformed, 1.0); float k = smoothstep(uCanR.x, uCanR.x + uCanR.y, length(cw.xz - cameraPosition.xz));
-          transformed.y += mix(-12.0, canH - 0.7, k); } // (nearer than the hand-off: well under the ground, the far terrain's coarser mesh too)`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uLeanSky; uniform vec4 uLeanK;')
+          transformed.y += mix(-60.0, canH - 0.7, k); } // (nearer than the hand-off: well under the ground, the far terrain's coarser mesh too, and an airport's graded ground: #565)`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uLeanSky; uniform vec4 uLeanK; uniform vec4 satWB;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), diffuseColor.rgb, satWB.w) * satWB.rgb; /* (the photo colours as the ground has them: its white balance and the place grade, World.groundWB) */')
       .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nirradiance += uLeanK.w * uLeanSky; /* (the sky light the lean ground has, shaders.js terrainMaterial: the canopy in the colour of the ground under it) */');
   };
-  m.customProgramCacheKey = () => 'farCanopy1';
+  m.customProgramCacheKey = () => 'farCanopy2';
   return m;
 }
 
@@ -56,7 +60,8 @@ export async function loadCanopy(id) {
 const LIN5 = Float32Array.from({ length: 32 }, (_, i) => Math.pow(i / 31, 2.2)), LIN6 = Float32Array.from({ length: 64 }, (_, i) => Math.pow(i / 63, 2.2)); // (565 channels -> linear)
 // one block's geometry: positions about its corner (x along i, z along j), canH, colours (times gain: the place's imagery
 // brightness, realworld.js RealData.gain, as the ground's photo has it); only the drawn cells' triangles
-export function blockGeometry(body, off, B, res, gain = 1) {
+// tree: [r, g, b, k] (linear): the raised corners' colour taken k of the way to the trees' own (placeLook.js canopy)
+export function blockGeometry(body, off, B, res, gain = 1, tree = null) {
   const V = B + 1, nv = V * V;
   let o = off; const mask = body.subarray(o, o + B * B); o += B * B; o += o & 1;
   const gr = new Int16Array(body.buffer, body.byteOffset + o, nv); o += nv * 2;
@@ -67,6 +72,7 @@ export function blockGeometry(body, off, B, res, gain = 1) {
     P[k * 3] = i * res; P[k * 3 + 1] = gr[k] / 4; P[k * 3 + 2] = j * res; H[k] = ch[k] / 4;
     const c = cl[k], s = (ch[k] ? 1 : SIDE) * gain;
     C[k * 3] = LIN5[(c >> 11) & 31] * s; C[k * 3 + 1] = LIN6[(c >> 5) & 63] * s; C[k * 3 + 2] = LIN5[c & 31] * s;
+    if (tree && ch[k]) for (let q = 0; q < 3; q++) C[k * 3 + q] += (tree[q] * s - C[k * 3 + q]) * tree[3];
   }
   let n = 0; for (let q = 0; q < mask.length; q++) n += mask[q];
   const I = new Uint16Array(n * 6); let t = 0;
@@ -89,8 +95,11 @@ export function blockGeometry(body, off, B, res, gain = 1) {
 export class FarCanopy {
   // world: its group to draw in; data: decodeCanopy's; startR: the hand-off radius (m) (Flora.canopyR)
   constructor(world, data, startR) {
-    this.gain = world.real?.gain ?? 1; const H = (this.H = data.hdr); this.body = data.body; this.mat = canopyMaterial(); this.mat.userData.R.value.x = startR; this.startR = startR;
+    this.gain = world.real?.gain ?? 1; const H = (this.H = data.hdr);
+    const t = placeLook(world.loc?.id).canopy; this.tree = t ? [...new THREE.Color(t.tree).toArray(), t.mix] : null;
+    this.mat = canopyMaterial(); if (world.detailU?.satWB) this.mat.userData.WB.value = world.detailU.satWB.value; /* (the same Vector4: World.groundWB keeps it) */ this.body = data.body; this.mat.userData.R.value.x = startR; this.startR = startR;
     this.group = new THREE.Group(); this.group.name = 'canopy'; world.group.add(this.group); freeze(this.group, true);
+    drawLate(this.group, CANOPY_ORDER); // (after the ground: inside the hand-off ring the skin is under it, and the depth test skips it unshaded; #565 item 5)
     this.blocks = new Map(); for (const [lv, bi, bj, off] of H.blocks) this.blocks.set(lv + ',' + bi + ',' + bj, { lv, bi, bj, off, m: undefined, x0: H.x0 + bi * H.block * H.res[lv], z0: H.z0 + bj * H.block * H.res[lv], s: H.block * H.res[lv] });
     this.top = H.res.length - 1; this.want = []; this.shown = new Set(); this.at = null;
     this.stats = { blocks: 0, tris: 0, made: 0, ms: 0 }; this.off = false; // (off: this one hidden, whatever the setting: a test's A/B)
@@ -111,7 +120,7 @@ export class FarCanopy {
     return out.sort((a, b) => a[1] - b[1]).map((e) => e[0]);
   }
   make(B) {
-    const t0 = performance.now(), { g, tris } = blockGeometry(this.body, B.off, this.H.block, this.H.res[B.lv], this.gain);
+    const t0 = performance.now(), { g, tris } = blockGeometry(this.body, B.off, this.H.block, this.H.res[B.lv], this.gain, this.tree);
     const m = new THREE.Mesh(g, this.mat); m.position.set(B.x0, 0, B.z0); m.castShadow = m.receiveShadow = false; m.visible = false; m.userData.tris = tris;
     this.group.add(m); B.m = m; this.stats.made++; this.stats.ms += performance.now() - t0;
   }
