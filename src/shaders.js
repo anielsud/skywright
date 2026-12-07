@@ -361,7 +361,9 @@ export function terrainMaterial(maps, patch = false) {
   // second program the loading screen never compiled (#242). Per-place switches stay uniforms for that reason (#273).
   mat.defines = { ...(real ? { TERRAIN_NO_SAND: '' } : { TERRAIN_LAND: '' }), ...(lean ? { TERRAIN_LEAN: '' } : {}) };
   // a place's rock relief (placeLook.js rock.relief: rockRel.y > 0) on its steep rock: ROCK_RELIEF the level (rockRelief)
-  if (real && U.rockRel?.value.y > 0) { mat.userData.rockRelief = true; U.rockRelTex = { value: reliefTex() }; setRockRelief([mat], reliefLevel(lean)); }
+  // (no city has rock relief: with it the city's paving (its cover map's sampler) is left out, so Ultra's terrain stays
+  // within 16 texture units with the relief's)
+  if (real && !maps.city && U.rockRel?.value.y > 0) { mat.userData.rockRelief = true; U.rockRelTex = { value: reliefTex() }; setRockRelief([mat], reliefLevel(lean)); }
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, FOG, TUBES, U, LEAN_U);
     const rr = +(mat.defines.ROCK_RELIEF || 0); // (read at compile time: setRockRelief changes it, and the program key with it)
@@ -376,7 +378,7 @@ export function terrainMaterial(maps, patch = false) {
       #endif
       ${TERRAIN_DETAIL_GLSL}
       ${real ? REAL_SAT_GLSL : ''}
-      ${real ? CITY_GLSL : ''}
+      ${real && !rr ? CITY_GLSL : ''}
       ${rr ? ROCK_RELIEF_GLSL : ''}
       ${(!real && maps.detailU?.glsl) || 'vec3 fieldShade(vec2 p, float farm, vec3 base, float dist, out float isField) { isField = 0.0; return base; }'}`)
       .replace('#include <map_fragment>', `
@@ -389,7 +391,7 @@ export function terrainMaterial(maps, patch = false) {
         vec3 wn = ${detail ? 'normalize(vWN)' : 'normalize(nrmS.xyz * 2.0 - 1.0)'};
         ${real ? 'alb.rgb = realGround(satColor(vTW.xz, alb.rgb), wn, vTW); alb.a = mix(1.0, alb.a, 0.5); nrmS.a = 0.0;' : ''}
         float pv = 0.0; // (a city's paved open ground)
-        ${real ? `if (coverR.z > 0.0) { // (a uniform, so the same branch for every pixel: the derivatives cityPave takes stay defined)
+        ${real && !rr ? `if (coverR.z > 0.0) { // (a uniform, so the same branch for every pixel: the derivatives cityPave takes stay defined)
           pv = cityPaved(vTW.xz, alb.rgb, length(vTW - cameraPosition));
           alb.rgb = mix(alb.rgb, cityPave(vTW.xz, length(vTW - cameraPosition)), pv);
         }` : ''}
