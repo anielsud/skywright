@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.376.0', items: [
+    "New York has signs now! Shops show their names over the door, Times Square glows with giant bright screens at night, rooftops have billboards, and street corners show the real street names (Medium quality and up).",
+  ] },
   { v: '1.375.0', items: [
     "Central Park and Prospect Park look like parks again on the higher graphics settings: the extra trees now grow in the woods and leave the big lawns, meadows and glades open, with bushes and young trees along the edges. Grand Canyon pine forests are lighter on the graphics card at High and Ultra, and tree shadows cost less.",
   ] },
