@@ -171,7 +171,9 @@ async function solvePlace(id, cs, world, asksOf, tb) {
   for (const k of extra) chunks.push(k.split(',').map(Number));
   console.log(`${id}: ${wanted.length} chunks with roads${extent ? ` and ${extra.length} more without, in the extent` : ''}; ${chunks.length} to bake, ${fallback.size} keep today's roads (${count([...fallback.values()])})`);
   // ---- the bake (one height solve for them all)
-  const r = bakeLayout(world, chunks, (...m) => { if (!/^\s+\[layout\]\s{3}/.test(m[0])) console.log(...m); });
+  /* (SKY_DEM: the solve's natural ground from measured 1 m DEM mosaics where they cover it, tools/bake/dem.mjs: the roads' heights from the real roadbed) */
+  const dem = process.env.SKY_DEM ? (await import('./dem.mjs')).demGround(process.env.SKY_DEM.split(','), world.real.meta) : null;
+  const r = bakeLayout(world, chunks, (...m) => { if (!/^\s+\[layout\]\s{3}/.test(m[0])) console.log(...m); }, dem ? { ground: dem } : {});
   // ---- each chunk's natural ground as the runtime's (Layout.lattice), and the asks
   const grid = groundGrid(world), G = r.chunks.map(({ ix, iz }) => latticeHeights(world, grid, latticeOf({ x0: ix * CHUNK, z0: iz * CHUNK, size: CHUNK }, grid)));
   return { seen, bt, wanted, extent, extra, fallback, chunks, r, grid, G, asks: asksOf ? await asksOf(world) : null, city: !!world.real?.city, tb, net: world.netBytes };

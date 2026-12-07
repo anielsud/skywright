@@ -716,7 +716,13 @@ export async function runCase(c, ctx) {
     let still = 0, seen = 0;
     for (let k = 0; k < 60 * 20; k++) { V.update(1 / 20, null); if (k > 400 && k % 20 === 0) for (const q of V.cars) if (!q.path.loop && !q.path.transient) { seen++; if (q.v < 0.5) still++; } }
     const moves = on + back + none, lights = V.signals.nodes.size, city = !!w.loc.city;
+    // (in a tunnel's tube the cars drive its floor, the road's own height, never the ground over it: every metre of every lane through a tube, by Vehicles.pathPoint as a car's drawn height)
+    const tb = { n: 0, off: 0, worst: 0, at: null }, o3 = new THREE.Vector3(), d3 = new THREE.Vector3();
+    for (const L of G.lanes) { const rd = L.piece.rd; if (!rd.tube?.some(Boolean)) continue; G.ensure(L); const P = rd.pts;
+      for (let k = 0; k + 1 < L.pts.length; k++) { const i = L.fwd ? L.piece.a + k : L.piece.b - k, j = L.fwd ? i + 1 : i - 1; if (!rd.tube[i] || !rd.tube[j]) continue;
+        for (let s = L.len[k]; s < L.len[k + 1]; s += 1) { const t = (s - L.len[k]) / Math.max(1e-6, L.len[k + 1] - L.len[k]); V.pathPoint(L, s, o3, d3); const dy = Math.abs(o3.y - 0.02 - (P[i].y + (P[j].y - P[i].y) * t)); tb.n++; if (dy > 0.3) tb.off++; if (dy > tb.worst) { tb.worst = dy; tb.at = [Math.round(o3.x), Math.round(o3.z)]; } } } }
     return [
+      ...(tb.n ? [{ name: `${c.loc}: traffic in tunnels drives the tube's floor, not the ground over it`, ok: tb.off <= 0.001 * tb.n, why: `${tb.off} of ${tb.n} metres of lane in tubes more than 0.3 m off the road's height (worst ${tb.worst.toFixed(1)} m at ${tb.at})` }] : []),
       { name: `${c.loc}: traffic turns onto the next road at junctions`, ok: moves > 20 && back / moves < 0.15, /* (Bora Bora has many real dead ends; before #252 every road's end was a U-turn) */ why: `${on} onto another road, ${back} turned round at a dead end, ${none} with nowhere to go (${G.lanes.length} lanes, 60 s)` },
       { name: `${c.loc}: traffic rarely has nowhere to go`, ok: none / Math.max(1, moves) < 0.02, why: `${none} of ${moves}` },
       { name: `${c.loc}: ${city ? 'traffic lights hold the cars at red, not for ever' : 'no traffic lights out of town'}`, ok: city ? lights > 100 && still / seen > 0.05 && still / seen < 0.6 : !lights, why: `${lights} signalled junctions; cars standing ${(100 * still / Math.max(1, seen)).toFixed(0)}% of the time` },
