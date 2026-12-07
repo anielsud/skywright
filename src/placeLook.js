@@ -66,7 +66,13 @@ const LOOKS = {
   lauterbrunnen: {
     // Sentinel-2's forest and shaded slopes read blue-green under the game's light, the meadows emerald: warmer and a
     // little less saturated (the valley's own photos: yellow-green meadows, dark spruce; Medium with it near them too)
-    grade: { sat: 0.85, tint: [1.12, 1, 0.94] },
+    grade: { sat: 0.92, tint: [1.5, 1.05, 0.72] }, // (#566 look pass: the sunlit meadows yellow-green, as the photos; was 1.12 / 1 / 0.94, red came out 62 on the floor where the photos show ~150)
+    // #566 look pass, against the valley's photos (deep blue-grey shade on the walls beside bright yellow-green sunlit
+    // meadows; distant ridges blue-grey and paler, the snow crisp): light: the sun's and the sky fill's strength (by day);
+    // haze: { k: the haze's density x, height: its scale height m (the default 750 m left the ridges at 2-3 km clear),
+    // base: its reference altitude m, blue: how much bluer than the default it scatters }. Uniforms only, every tier.
+    light: { sun: 1.1, sky: 0.8 },
+    haze: { k: 1.5, height: 1500, base: 600, blue: 1.4 },
     // traced from photos of the walls (Wikimedia Commons: 'Stechelberg in Lauterbrunnen Valley ... Lauterbrunnen Wall',
     // 'DJI_0267-Lauterbrunnen Valley'): the Malm (Quinten) limestone cliffs pale grey-cream in sun (~210,210,200), blue-grey
     // in shade, with dark water streaks down them and rust stains, grassy and wooded ledges; above them the darker shales
@@ -79,7 +85,7 @@ const LOOKS = {
       // #566 v2, measured against the Stechelberg photo (shaded walls ~55,75,97, sunlit ~215,213,205): walls in shade
       // blue-grey (the sky light), in sun a pale neutral grey (the grade's warm tint above is taken back out by the
       // bluish band colour); dark water streaks down the faces, a little rust between them, grassy ledges
-      face: { shade: [0.32, 0.4, 0.52], lit: [0.97, 0.97, 1.04], streak: 0.3, veg: [0x4a5a2a, 0.85], beds: 0.04, rust: 0.5 },
+      face: { shade: [0.24, 0.38, 0.68], lit: [0.72, 0.92, 1.36], streak: 0.3, veg: [0x4a5a2a, 0.85], beds: 0.04, rust: 0.5 },
       bands: [
         [-1e4, 0x969ca4], // Quinten limestone: the valley's walls
         [1450, 0x8e897e], // shales and marls above the walls
@@ -89,6 +95,9 @@ const LOOKS = {
     },
     // the valley's big falls (waterfalls.js), from their Wikipedia (de) coordinates, snapped to the wall there. w: the
     // stream's width at the lip (m); max: the drop drawn (Trümmelbach falls inside the rock: only its outflow shows)
+    // the rivers and streams (streams.js, osm.json streams): the glacier water's milky grey-turquoise in sun (photos of the
+    // Weisse Lütschine at Lauterbrunnen and Stechelberg) and its pale gravel banks
+    streams: { water: 0x5aa7a8, bank: 0xa9a79e },
     falls: [
       { name: 'Staubbach', lat: 46.58965, lon: 7.905505, w: 14 }, // 297 m free fall over the village
       { name: 'Trümmelbach', lat: 46.5695875, lon: 7.91394444, w: 10, max: 35 },
