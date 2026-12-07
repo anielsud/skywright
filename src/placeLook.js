@@ -74,6 +74,14 @@ const LOOKS = {
         [3000, 0x8c8a86], // gneiss: the Jungfrau massif
       ],
     },
+    // the valley's big falls (waterfalls.js), from their Wikipedia (de) coordinates, snapped to the wall there. w: the
+    // stream's width at the lip (m); max: the drop drawn (Trümmelbach falls inside the rock: only its outflow shows)
+    falls: [
+      { name: 'Staubbach', lat: 46.58965, lon: 7.905505, w: 14 }, // 297 m free fall over the village
+      { name: 'Trümmelbach', lat: 46.5695875, lon: 7.91394444, w: 10, max: 35 },
+      { name: 'Mürrenbach', lat: 46.55521667, lon: 7.89710833, w: 10 }, // 417 m in steps down to Stechelberg
+      { name: 'Mattenbach', lat: 46.546543, lon: 7.909857, w: 8 },
+    ],
   },
 };
 const NONE = {};

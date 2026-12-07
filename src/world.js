@@ -7,6 +7,7 @@ import { makeNoise, mulberry32, clamp, lerp, smoothstep } from './noise.js';
 import { glowTexture, M } from './materials.js';
 import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
 import { placeLook, rockUniforms } from './placeLook.js';
+import { makeWaterfalls } from './waterfalls.js';
 import { FOG, FOG_GLSL, FOG_RING, FogLite, LEAN_U, LITE_SPACE, setLiteFog, TUBES, terrainMaterial, waterMaterial } from './shaders.js';
 import { Atmosphere, skyMaterial, cloudNoiseTexture } from './sky.js';
 import { CloudField, deckMaterial } from './clouds.js';
@@ -152,6 +153,7 @@ export class World {
     this.buildRunway();
     this.buildAirport();
     this.flora = new Flora(this);
+    this.falls = makeWaterfalls(this); // (a place's big waterfalls: placeLook.js falls)
     if (this.real) this.net.towns = this.real.towns(this);
     this.towns = new RealScenery(this); freeze(this.towns.group, true); // (the city's buildings, towns, landmarks: built in world coordinates or placed once before they're added, never moved)
     if (this.plazaAt) { const F = this.flora, bare = F.bare, P = this.plazaAt; F.setForestMask(F.mask, (x, z) => !!P(x, z) || (bare ? bare(x, z) : false)); } // (nothing grows on a plaza)
@@ -1545,6 +1547,7 @@ export class World {
     this.space.update(camera, dt);
     this.stunts?.update(dt, this, camera.position); this.waterParks?.update(dt, this, camera.position);
     this.helipads?.update(dt, this);
+    this.falls?.update(this);
     this.updateEnv();
   }
 
@@ -1570,7 +1573,7 @@ export class World {
     this.cascades?.dispose(this.scene);
     this.scene.remove(this.group, this.sky, this.sun, this.sun.target, this.hemi, this.deck, this.deck2, this.clouds.mesh, this.rain, this.snow);
     this.towns?.city?.skyDispose?.(); this.towns?.city?.cwStop?.(true); this.roadGroup?.userData.dispose?.(); this.flora?.fwStop?.(); // (the city's and the roads' workers, #388)
-    this.tiles?.dispose(); this.layout?.dispose(); this.space.dispose(); this.stunts?.dispose(); this.waterParks?.dispose(); this.helipads?.dispose();
+    this.tiles?.dispose(); this.layout?.dispose(); this.space.dispose(); this.stunts?.dispose(); this.waterParks?.dispose(); this.helipads?.dispose(); this.falls?.dispose();
     this.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
     this.parked?.dispose(); // (the parked planes' batches and shared materials: addParked)
     this.envScene.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); // (the reflection environment's own sky and ground: not in the flight scene, so nothing else frees them, #213)
