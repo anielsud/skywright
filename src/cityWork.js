@@ -69,7 +69,7 @@ class WorkerCity extends CityBuilder {
   // the stats a tile's build adds to (counted from zero each tile: the page adds them up)
   zero() {
     this.setbacks = { cut: 0, dropped: 0, through: 0, ms: 0 }; this.footStats = { n: 0, irr: 0, boxes: 0, max: 0, ms: 0, lazy: 0, load: 0 };
-    this.roofStats = { flat: 0, tanks: 0, bulkheads: 0, plant: 0, units: 0, hatches: 0, cake: 0, screen: 0, copper: 0, flood: 0, crownBox: 0, cells: {}, cols: new Set() };
+    this.roofStats = { flat: 0, tanks: 0, bulkheads: 0, plant: 0, units: 0, hatches: 0, cake: 0, screen: 0, copper: 0, flood: 0, crownBox: 0, rParapet: 0, rCornice: 0, rBracket: 0, rLedge: 0, rSill: 0, rSign: 0, rAwning: 0, rCanopy: 0, rBulk: 0, cells: {}, cols: new Set() };
     this.grounded = 0; this.nested = 0; this.kiosks = 0; this.passages = []; this.gf = { front: 0, ground: 0, parts: 0, miss: [] };
   }
 }
