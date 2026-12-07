@@ -463,7 +463,7 @@ const smooth01 = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2
 export function updateBuildingLights(w, t = 0) {
   const P = lightProfile(w.loc?.id), o = occupancy(w.time ?? 12, P), dark = w.lightsK ?? (w.night ? 1 : 0);
   BLD_U.uLit.value.set(o.home, o.office, o.shop, o.flood);
-  BLD_U.uDark.value = dark; BLD_U.uProf.value.set(P.city, P.warm, P.tv, 0); BLD_U.uTime.value = t % 1000;
+  BLD_U.uDark.value = dark; BLD_U.uProf.value.set(P.city, P.warm, P.tv, w.awnD2 ?? 0); BLD_U.uTime.value = t % 1000; // (uProf.w: the painted awnings drawn only past this (squared m); nearer, realCity.js's relief has 3D ones)
   BLD_U.uDay.value = Math.max(0.05, Math.min(1, ((w.sunElev ?? 0.5) + 0.05) * 3)) * (1 - 0.5 * (w.W?.dark ?? 0));
   if (w.hemi) BLD_U.uLeanSky.value.copy(w.hemi.color).multiplyScalar(w.hemi.intensity ?? 1); // (lean windows: the sky they show, BLD_LEAN)
   return dark;
@@ -621,7 +621,8 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
             if (door0) ci = f0.z; else if (door2) ci = f0.w;
             if ((fl & 2) != 0) { // a shop: its colour; some have a striped awning over the window (over the transom)
               bTint = shopPal(bh1(vec2(shopH, floor((b0 + 1.0) / 3.0)))); float sk = floor((b0 + 1.0) / 3.0);
-              if (bh1(vec2(sk + 0.5, vAtl.y * 1.37 + 11.0)) < 0.45) { fAwn = 1.0; awnC = shopPal(bh1(vec2(sk, vAtl.y + 3.1))); }
+              if (bh1(vec2(sk + 0.5, vAtl.y * 1.37 + 11.0)) < 0.45 && dot(vViewPosition, vViewPosition) > uProf.w) { fAwn = 1.0; // (uProf.w: nearer, the relief's 3D awnings instead, relief.js)
+                awnC = shopPal(bh1(vec2(sk, vAtl.y + 3.1))); }
             } else if ((fl & 4) != 0) bTint = f3.rgb;
             if (bH > 0.0) fShade = 1.0 - 0.4 * smoothstep(gH - 0.35, gH, ly); // in the band's shadow
           }

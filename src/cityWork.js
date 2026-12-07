@@ -29,7 +29,8 @@
 // past the core, the page's streamed terrain tiles).
 // The records are kept in one buffer the size of city.bin's, filled tile by tile (the pages a tile's records are in:
 // what's never sent is never written, so never takes memory).
-import { CityBuilder, readRec, area2, farRun, farOut, farDone } from './cityBuild.js';
+import { CityBuilder, readRec, area2, farRun, farOut, farDone, MeshW, FurnK } from './cityBuild.js';
+import { reliefJob } from './relief.js';
 import { skyMerge } from './skyline.js';
 import { indexSegs } from './setback.js';
 import { Facades, withFacades } from './facades.js';
@@ -69,7 +70,7 @@ class WorkerCity extends CityBuilder {
   // the stats a tile's build adds to (counted from zero each tile: the page adds them up)
   zero() {
     this.setbacks = { cut: 0, dropped: 0, through: 0, ms: 0 }; this.footStats = { n: 0, irr: 0, boxes: 0, max: 0, ms: 0, lazy: 0, load: 0 };
-    this.roofStats = { flat: 0, tanks: 0, bulkheads: 0, plant: 0, units: 0, hatches: 0, cake: 0, screen: 0, copper: 0, flood: 0, crownBox: 0, rParapet: 0, rCornice: 0, rBracket: 0, rLedge: 0, rSill: 0, rSign: 0, rAwning: 0, rCanopy: 0, rBulk: 0, cells: {}, cols: new Set() };
+    this.roofStats = { flat: 0, tanks: 0, bulkheads: 0, plant: 0, units: 0, hatches: 0, cake: 0, screen: 0, copper: 0, flood: 0, crownBox: 0, rParapet: 0, rCornice: 0, rBracket: 0, rLedge: 0, rSill: 0, rSign: 0, rAwning: 0, rCanopy: 0, rBulk: 0, rCrown: 0, rStoop: 0, rEscape: 0, rEscBox: 0, rTower: 0, cells: {}, cols: new Set() };
     this.grounded = 0; this.nested = 0; this.kiosks = 0; this.passages = []; this.gf = { front: 0, ground: 0, parts: 0, miss: [] };
   }
 }
@@ -172,8 +173,18 @@ export function cityWorker() {
     return [{ id: m.id, far: true, outs }, tr];
   }
 
+  // ---- 'rel': buildings' relief (realCity.js relSend): each job a cell's (relief.js reliefJob: its buildings, each
+  // with its levels by its sub-cell's distance), its mesh's arrays as drawn back
+  // (one batch at a time, REL_BATCH buildings or so)
+  function rel(m) {
+    const RS = {}, R = new Proxy(RS, { get: (t, k) => t[k] ?? 0 }), outs = [], tr = [];
+    for (const j of m.jobs) { const [o, t] = reliefJob(j, R, MeshW, FurnK); outs.push(o); tr.push(...t); }
+    return [{ id: m.id, rel: true, outs, RS }, tr];
+  }
+
   return (m) => {
     try {
+      if (m.type === 'rel') return rel(m); // (needs nothing the init sends)
       if (m.type === 'init') { C = new WorkerCity(m); F.sync(m.fac); groups.clear(); G = null; return null; }
       if (m.type === 'ground') { G = new Ground(m.data); for (const c of m.chunks) G.addChunk(c); C.G = G; return null; }
       if (m.type === 'chunk') { G?.addChunk(m.c); return null; }
@@ -181,6 +192,6 @@ export function cityWorker() {
       if (m.type === 'sky') { const r = skyMerge(m.parts, m.pq); return [{ id: m.id, sky: true, ...r }, [r.pos.buffer, r.nor.buffer, r.uv.buffer, r.col.buffer, r.atl.buffer, r.dmg.buffer, r.idx.buffer, r.at.buffer, r.box.buffer]]; } // (a block of the far skyline's: skyline.js)
       if (C) C.G = G || WG.G; // (its own ground, or the worker's one: workerGround.js) // (a pool worker is kept between flights: a new city's init starts it afresh; F only grows, as the page's table)
       return (m.type === 'far' ? far(m) : m.type === 'tall' ? tall(m) : m.type === 'tallh' ? tallh(m) : m.type === 'foot' ? foot(m) : build(m)) || null;
-    } catch (err) { if (C) C.tjob = C.miss = C.jobF = null; return [{ id: m.id, far: m.type === 'far', sky: m.type === 'sky', tall: m.type === 'tall' || m.type === 'tallh', err: String(err?.stack || err) }, []]; }
+    } catch (err) { if (C) C.tjob = C.miss = C.jobF = null; return [{ id: m.id, far: m.type === 'far', sky: m.type === 'sky', rel: m.type === 'rel', tall: m.type === 'tall' || m.type === 'tallh', err: String(err?.stack || err) }, []]; }
   };
 }

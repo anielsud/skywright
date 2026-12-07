@@ -23,12 +23,13 @@
 import * as THREE from 'three';
 import { Builder, C, WINDOW_RECTS, TIER, tierCells, facade, facadeSpec, floodlit, FAC_TEX, occupancy, lightsDark, LIGHT_PROFILES, LY0, LYS } from '../../src/buildings.js';
 
-export const nodeSuite = { files: ['src/buildings.js', 'src/realBuildings.js', 'src/realCity.js', 'src/setback.js', 'tools/test/bldcheck.js'] };
+export const nodeSuite = { files: ['src/buildings.js', 'src/realBuildings.js', 'src/realCity.js', 'src/setback.js', 'src/relief.js', 'src/cityWork.js', 'tools/test/bldcheck.js'] };
 
 export function cases() {
   return [
     { id: 'kit', cost: 0.1 },
     { id: 'lights', cost: 0.1 },
+    { id: 'relief', cost: 0.1 },
     { id: 'decks islands', loc: 'islands', world: 'islands', cost: 3 },
     { id: 'styles islands', loc: 'islands', cost: 8 },
     { id: 'styles lauterbrunnen', loc: 'lauterbrunnen', cost: 12 },
@@ -39,6 +40,33 @@ export function cases() {
     { id: 'roofs nyc', loc: 'nyc', world: 'nyc', cost: 6 },
     { id: 'streets nyc', loc: 'nyc', world: 'nyc', cost: 10 },
   ];
+}
+
+// relief (#564 v2, relief.js reliefJob as the city worker runs it), on made-up New York buildings: a brownstone (its
+// stoop and parlour door at level 2), a tenement walk-up with shops (fire escapes as box instances, its tank's stand),
+// a pre-war tower's building:part (a crown at level 1 only); every triangle wound the way its normal points; each
+// building's level 2 and 3 only when its sub-cell's levels ask for them (a building at level 1: none)
+async function reliefCase() {
+  const { reliefJob } = await import('../../src/relief.js'), { MeshW, FurnK } = await import('../../src/cityBuild.js');
+  const P = [[0, 0], [8, 0], [8, 15], [0, 15]], base = { P, street: [true, false, false, false], yFloor: 0, yfV: 0, flV: 3, raised: false, cut: false, kind: 0, seed: 7, yg: 0 };
+  const row = { ...base, o: 11, st: { cell: C.BROWN_WIN, col: 0x5a3a2c, bay: 2.6, row: true }, F2: { cornice: true, shop: false, gH: 3, band: 0, endDoor: false }, eave: 14, wTop: 15, parapet: 1, top: 15 };
+  const ten = { ...base, o: 1234, P: [[20, 0], [60, 0], [60, 15], [20, 15]], st: { cell: C.BRICK_WIN, col: 0x8a5446, bay: 1.8 }, F2: { cornice: true, shop: true, gH: 4, band: 0.3, endDoor: false }, eave: 20, wTop: 21, parapet: 1, top: 21, tanks: [24, 21, 7, 1, 0, 4, 3] };
+  const part = { ...base, o: 13, P: P.map(([x, z]) => [x * 3 + 40, z * 3]), st: { cell: C.LIME_WIN, col: 0xd0c0a0, bay: 3, prewar: true }, F2: null, part: true, parapet: 0, yFloor: 60, eave: 120, wTop: 120, top: 120 };
+  const out = [], RS = new Proxy({}, { get: (t, k) => t[k] ?? 0 });
+  const run = (lvs) => reliefJob({ x: 30, z: 5, rd: [row, ten, part], lvs, fe: true, signs: true }, RS, MeshW, FurnK)[0];
+  const far = run([1, 1, 1]), near = run([3, 3, 1]);
+  out.push({ name: 'relief: a building at level 1 only its roofline (no street, no close-up, no instances)', ok: far.re[2] === far.re[1] && far.re[3] === far.re[1] && !far.fe && far.re[1] > 0, why: JSON.stringify({ re: far.re, fe: far.fe?.n }) });
+  out.push({ name: 'relief: near, a stoop, fire escapes, a tank stand, a crown, brackets', ok: RS.rStoop > 0 && RS.rEscape > 0 && RS.rTower > 0 && RS.rCrown > 0 && RS.rBracket > 0 && near.re[3] > near.re[2] && near.fe?.n > 0, why: JSON.stringify({ stoop: RS.rStoop, esc: RS.rEscape, tower: RS.rTower, crown: RS.rCrown, br: RS.rBracket, re: near.re }) });
+  const F = near.fe, far2 = []; for (let i = 0; F && i < F.n; i++) { const x = F.mx[i * 16 + 12], z = F.mx[i * 16 + 14]; if (x < -15 || x > 35 || z < -10 || z > 15) far2.push([x, z].map(Math.round)); } // (about the job's origin, by the walk-up's walls)
+  out.push({ name: 'relief: fire escapes and tank stands at their buildings (instances about the mesh\'s origin)', ok: !!F && !far2.length, why: `${far2.length} of ${F?.n} away: ${JSON.stringify(far2.slice(0, 3))}` });
+  let bad = 0, n = 0; const p = near.pos, N = near.nor, I = near.idx;
+  for (let k = 0; k < I.length; k += 3) {
+    const a = I[k] * 3, b = I[k + 1] * 3, c = I[k + 2] * 3, u = [p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]], v = [p[c] - p[a], p[c + 1] - p[a + 1], p[c + 2] - p[a + 2]];
+    const w = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...w); if (l < 4) continue; n++;
+    if (dot(w, [N[a], N[a + 1], N[a + 2]]) <= 0) bad++;
+  }
+  out.push({ name: 'relief: every triangle wound the way its normal points', ok: n > 100 && !bad, why: `${bad} of ${n}` });
+  return out;
 }
 
 const DECK = 1.7; // (realBuildings.js)
@@ -364,6 +392,7 @@ export async function runCase(c) {
   if (c.id.startsWith('roofs')) return roofsNyc(c);
   if (c.id === 'kit') return kit();
   if (c.id === 'lights') return lights();
+  if (c.id === 'relief') return reliefCase();
   if (c.id.startsWith('facades')) return facadesNyc(c);
   if (c.id.startsWith('streets')) return streetsNyc(c);
   if (c.id.startsWith('rules')) return rules(c);

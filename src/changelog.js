@@ -2,6 +2,10 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.383.0', items: [
+    "New York's streets get even more real on High and Ultra: old brick walk-ups have black zig-zag fire escapes up their fronts (with railings and drop ladders on Ultra), brownstones have stone stoops climbing up to their front doors, and the rooftop water towers stand on real steel legs when you fly close. The setback tiers of the big Midtown towers now have cornices too, from Medium up.",
+    "Ultra is smoother in the city: the extra building detail is only built right where you are, and less of it goes into the shadows.",
+  ] },
   { v: '1.382.0', items: [
     "Lauterbrunnen has waterfalls now: watch Staubbach Falls pour down the cliff above the village, with mist at the bottom.",
   ] },
