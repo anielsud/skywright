@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.361.0', items: [
+    "Letting go of a part in the hangar no longer freezes the screen: after you move, turn or resize a part, your vehicle is fitted back together a little at a time over a second, while you can keep looking around, instead of all at once.",
+  ] },
   { v: '1.360.0', items: [
     "On Low graphics, the water tanks on New York's far-away rooftops are drawn more simply (they're only a few dots across from up there), so the city is a little quicker to draw. Every tank is still there.",
   ] },
