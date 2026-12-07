@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.371.0', items: [
+    "New York's buildings get real 3D detail at higher graphics settings: on Medium the rooftops have thick parapets and big overhanging cornices (dark wooden ones on the brownstones, painted metal on the old tenements, stone and green copper on the grand apartment buildings). On High the shops at street level get pillars, colourful sign boards and awnings, and on Ultra you can even see the little brackets under the cornices. Fly low down a street on High or Ultra to see them! Low looks the same as before.",
+  ] },
   { v: '1.370.0', items: [
     "Trees and bushes are new everywhere! New York's parks and streets have plane trees, oaks, maples, lindens, honey locusts and pear trees, with bushes, flowering azaleas and hedges. The Grand Canyon has ponderosa and pinyon pines and silver sagebrush, the Alps have firs, beeches and pink alpenrose, and Bora Bora has screw pines on stilts and hibiscus. Trees come in young, grown-up and old sizes, and on higher quality settings the trees near you have twigs and fuller leaves.",
   ] },
