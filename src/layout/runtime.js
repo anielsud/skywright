@@ -46,6 +46,25 @@ const AHEAD = 4, BUDGET = 6, REMERGE = 400, MERGE_WAIT = 1000;
 // a chunk further than DROP_D from the camera is dropped (its meshes, physics and bytes; fetched and meshed again on the
 // way back, within LOAD_D: the gap between the two keeps one at the edge from coming and going)
 const DROP_D = 4000;
+// (#409) the start's baked fine points and the mesh code's text, fetched with the place (main.js startFlight, beside
+// realworld.js loadReal's chunk files): the World's early() then gives the start's chunks to the worker with their points at
+// once, so they're meshed while the World is built and set up. Before, each chunk's points were fetched from early(), and the
+// fetch's reply (and the mesh code's check, bakedOk) could only be taken once the page was free again: after the World
+// build and the setup (~7.5 s at 4x CPU), and the worker sat idle all that time. dir (the place's layout/) -> { code, pts }
+const PREMESH = new Map(), CODE = new Map();
+const gz = (r) => { if (!r.ok) throw new Error(r.url + ' ' + r.status); return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); };
+export async function prefetchMeshes(dir, [x, z], reach = 2600) {
+  if (globalThis.SKY_BAKED_MESH === false) return; PREMESH.delete(dir);
+  try { // (the code's text once a session; the points each start: a worker is handed them, they're its then)
+    const code = CODE.get(dir) || Promise.all(MESH_CODE.map((f) => fetch(f).then((r) => (r.ok ? r.text() : null)))).catch(() => null); CODE.set(dir, code);
+    const ix = await fetch(dir + 'index.json').then((r) => (r.ok ? r.json() : null)); if (!ix?.mk) return;
+    const S = ix.size, pts = new Map();
+    // (and the chunk files: realworld.js loadReal fetches them only with a place not yet in memory, so a second start in a
+    // session had none in hand and meshed nothing while its World was built)
+    await Promise.all(indexChunks(ix).filter((c) => Math.hypot((c.ix + 0.5) * S - x, (c.iz + 0.5) * S - z) <= reach).flatMap((c) => [c.pm, c.file]).filter(Boolean).map((f) => fetch(dir + f).then(gz).then((b) => pts.set(f, b)).catch(() => {})));
+    PREMESH.set(dir, { code: await code, pts });
+  } catch { /* (fetched by the chunks as before) */ }
+}
 const loader = new THREE.TextureLoader(), texCache = new Map();
 const tex = (name) => { if (!texCache.has(name)) { const t = loader.load(`tex/roads/${name}.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; texCache.set(name, t); } return texCache.get(name); };
 const SIDES = [[-1, 0], [1, 0], [0, -1], [0, 1]];
@@ -209,7 +228,7 @@ export class Layout {
     let c = this.chunks.get(k); if (c) return c.ready.then(() => c); const e = this.index.get(k);
     c = { k, uid: ++this.uids, ix: e.ix, iz: e.iz, cx: (e.ix + 0.5) * this.size, cz: (e.iz + 0.5) * this.size, m: {}, phys: null, mesh: null, shown: null, asked: new Set() }; this.chunks.set(k, c);
     this.meshesOf(c, e); // (the bake's meshes, fetched beside the file: the job waits for them, pump)
-    const pre = e.file && this.pre?.get(e.file); if (pre) { this.pre.delete(e.file); c.buf = pre; c.L = decodeLayout(pre); c.ready = Promise.resolve(); return c.ready.then(() => c); } // (fetched with the place: realworld.js loadReal)
+    const P = PREMESH.get(this.dir), pre = e.file && (this.pre?.get(e.file) || P?.pts.get(e.file)); if (pre) { this.pre?.delete(e.file); P?.pts.delete(e.file); c.buf = pre; c.L = decodeLayout(pre); c.ready = Promise.resolve(); return c.ready.then(() => c); } // (fetched with the place: realworld.js loadReal)
     if (!e.file) { c.buf = groundBytes(e.ix, e.iz, !!this.w.loc.city).buffer; c.L = decodeLayout(c.buf); c.ready = Promise.resolve(); return c.ready.then(() => c); } // (only ground: worked out, not fetched)
     this.loading++; c.ready = (async () => {
       { const r = await fetch(this.dir + e.file), s = r.body.pipeThrough(new DecompressionStream('gzip')); c.buf = await new Response(s).arrayBuffer(); } c.L = decodeLayout(c.buf); })().finally(() => { if (!--this.loading) this.pump(); }); // (the last fetch in: what was held for it, pump)
@@ -220,6 +239,7 @@ export class Layout {
   // (bakedOk: the mesh code and ground grid as baked) and the bake made them (e.pm).
   meshesOf(c, e) {
     if (!e.pm || globalThis.SKY_BAKED_MESH === false) return;
+    { const P = PREMESH.get(this.dir), pts = P?.pts.get(e.pm); if (pts && this.bakedNow() === true) { P.pts.delete(e.pm); c.baked = { pts, mg: e.mg }; return; } } // (fetched with the place: in hand now, #409)
     c.wait = true; this.loading++;
     this.bakedOk().then((ok) => (ok ? fetch(this.dir + e.pm).then((r) => { if (!r.ok) throw new Error(e.pm + ' ' + r.status); return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }).then((pts) => { c.baked = { pts, mg: e.mg }; }) : (c.bakedFail = 'off')))
       .catch((err) => { c.bakedFail = 'lost'; console.warn('[layout] baked points', c.k, err?.message || err); })
@@ -227,7 +247,10 @@ export class Layout {
   }
   // whether the index's meshes are today's: its mk the mesh code's (MESH_CODE, fetched: the game's files are served as they
   // are) and the ground grid's key (meshPack.js meshKey); once a Layout
+  // the same, now, from the text fetched with the place (prefetchMeshes); null: not fetched
+  bakedNow() { if (this.bakedN !== undefined) return this.bakedN; const t = PREMESH.get(this.dir)?.code; this.bakedN = !t ? null : this.mk != null && !t.includes(null) && meshKey(t, groundGrid(this.w)) === this.mk; return this.bakedN; }
   bakedOk() {
+    if (this.bakedP == null && this.bakedNow() != null) this.bakedP = Promise.resolve(this.bakedN);
     return (this.bakedP ??= this.mk == null ? Promise.resolve(false) : Promise.all(MESH_CODE.map((f) => fetch(f).then((r) => (r.ok ? r.text() : null))))
       .then((t) => { const ok = !t.includes(null) && meshKey(t, groundGrid(this.w)) === this.mk; if (!ok) console.warn('[layout] baked points not today\'s: working them out here (re-bake: tools/bake/all.mjs)'); return ok; }).catch(() => false));
   }
@@ -484,7 +507,7 @@ export class Layout {
   // on the layout's outer edge (their edge heights are today's terrain's, not built yet): those once it is (edges).
   early(x, z, pre, edges = false) {
     this.pre = pre; this.ensurePool(); if (!this.workers.length) return; const S = this.size, has = (i, j) => this.index.has(i + ',' + j); this.cam.x = x; this.cam.z = z; this.giving = this.hold = true;
-    for (const [k, e] of this.index) { const d = Math.hypot((e.ix + 0.5) * S - x, (e.iz + 0.5) * S - z); if (d > LOAD_D || (e.file && !pre?.has(e.file))) continue;
+    for (const [k, e] of this.index) { const d = Math.hypot((e.ix + 0.5) * S - x, (e.iz + 0.5) * S - z); if (d > LOAD_D || (e.file && !pre?.has(e.file) && !PREMESH.get(this.dir)?.pts.has(e.file))) continue;
       let edge = false; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (!has(e.ix + a, e.iz + b)) edge = true; if (edge !== edges) continue;
       const c = this.chunks.get(k) || (this.load(k), this.chunks.get(k)); this.ask(c, 'fine'); if (d >= FINE_D) this.ask(c, 'coarse'); }
     this.hold = false; this.pump(); this.giving = false; this.earlyT = performance.now(); this.earlyAt = [x, z];
@@ -499,7 +522,7 @@ export class Layout {
     // early() was that long before); in flight mainMax / long the main thread's layout work (ms, and how many over 50 ms),
     // backlog the most fine meshes waiting within FINE_D, coarseNear the most chunks within FINE_D not drawn fine 2 s
     // after they came in range, chunks / dropped how many are held / were dropped)
-    this.first = { ring, view };
+    this.first = { ring, view }; PREMESH.get(this.dir)?.pts.clear(); // (the start's points not taken by now: fetched again if wanted)
     this.stats = { t0: performance.now(), earlyMs: this.earlyT ? Math.round(performance.now() - this.earlyT) : null, earlyOff: this.earlyAt ? Math.round(Math.hypot(x - this.earlyAt[0], z - this.earlyAt[1])) : null, earlyRing: ring.filter((k) => this.chunks.get(k)?.asked.has('fine')).length, ring: ring.length, view: view.length, firstRingMs: null, firstViewMs: null, pool: this.workers.length, meshed: 0, workMs: 0, loadMainMax: 0, mainMax: 0, long: 0, backlog: 0, coarseNear: 0, coarseNearFrames: 0, frames: 0, chunks: 0, dropped: 0 };
     this.nearT = new Map(); this.lastScan = null; this.scan(); this.ringCheck(); this.progress();
   }

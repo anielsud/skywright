@@ -13,7 +13,8 @@ import { preloadTownTextures, prewarmAtlas } from './buildings.js';
 import { preloadFoliage } from './flora.js';
 import { cabinBakesReady } from './cabinLight.js';
 import { Aircraft, REALISM } from './aircraft.js';
-import { World, LOCATIONS, WEATHER, baseTier } from './world.js';
+import { World, LOCATIONS, WEATHER, baseTier, RUNWAYS, RWY } from './world.js';
+import { prefetchMeshes } from './layout/runtime.js';
 import { Traffic, parkedStatic, parkedStaticGen, sliced } from './traffic.js';
 import { streamPool, POOL, AUTO_POOL, poolSize } from './pool.js';
 import { Diag } from './diag.js';
@@ -822,15 +823,20 @@ function startFlight(cfgOverride) {
   // (where the flight starts, about: the baked layout's chunks there fetched with the place and meshed while the World
   // is built (#294): a car's street start near the place's hint, anything else about the airfield)
   const st0 = hangar.stats || analyze(hangar.design), road = st0.car && !st0.heli && cfg.landStart === 'road';
-  let layoutAt = [0, 0]; const startAt = (meta, osm) => (layoutAt = road ? roadHint(loc, meta, osm.places) : [0, 0]);
+  // (a runway start: where Aircraft.spawn puts it, buildFlight; the layout's first view is the 900 m round it, #409)
+  const rwyAt = cfg.start === 'runway' && !road ? [(RUNWAYS[cfg.rwy || 0] || RUNWAYS[0]).x, RWY.len / 2 - 60] : [0, 0];
+  let layoutAt = rwyAt; const startAt = (meta, osm) => (layoutAt = road ? roadHint(loc, meta, osm.places) : rwyAt);
   if (loc?.real) streamPool(); // (the stream pool's workers (the layout's meshing, the city's and the roads' jobs, pool.js) made now, while the data downloads: their scripts load before the World is built, #371)
   diag.loadBegin(); swStats(true); rec.ld = { dl: dlState }; // (the load's requests, long frames and the service worker's counts: flight_ready load_*, #469)
   groundMapLoc(loc); const gmap = loadGroundMap(loc); // (the layout's ground map, #521: the streets painted into the imagery; its imagery full size)
-  const place = Promise.all([loadReal(loc, qualityTier(), (f) => { rec.ld.files = performance.now(); files = f; }, startAt), gmap]).then(([D, m]) => { if (D && m && !D.mapBmp) D.mapBmp = m; return D; });
+  const place = Promise.all([loadReal(loc, qualityTier(), (f) => { rec.ld.files = performance.now(); files = f; }, road ? startAt : null), gmap]).then(([D, m]) => { if (D && m && !D.mapBmp) D.mapBmp = m; return D; });
   place.then(() => { rec.ld.place = performance.now(); }, () => {});
   // (and the street cars' models, so the World is built with them: trafficModelsNow; never rejects)
   const cars = trafficModels(baseTier(qualityTier())); cars.then(() => { rec.ld.cars = performance.now(); });
-  const ready = Promise.all([place, cars]);
+  // (and the start's chunks' baked fine points with the mesh code's text: in hand when the World is built, so the worker
+  // meshes them while the page builds it, layout/runtime.js prefetchMeshes, #409; a road start's spot is known only from the place's data)
+  const pts = loc?.real && !road && !keptHere ? prefetchMeshes(`assets/real/${loc.id}/layout/`, rwyAt) : null;
+  const ready = Promise.all([place, cars, pts]);
   if (!warmAtlasDone) { warmAtlasDone = true; setTimeout(() => prewarmAtlas({ low: 128, medium: 192, ultra: 384 }[qualityTier()] ?? 256), 0); } // (the building atlas the World needs, painted while the data comes, #371)
   // (the World build and the setup after it hold the page: the bar glides across them on the compositor, painted first;
   // the glide and the bar's label can't change till the block ends)
@@ -848,28 +854,32 @@ const SETTLING = { early: 'Parking the planes…', layout: 'Laying out the stree
 const worldKey = (cfg) => World.key({ location: cfg.location, quality: qualityTier(), time: cfg.time, weather: cfg.weather, moon: cfg.moon });
 const PARKED = [2, 0, 4, 7]; // the airport's parked planes (presets)
 // Hangar idle time after boot: the first flight's share of the world's session caches (moored boats, parked planes,
-// building atlas), one step per idle slot so the hangar never stalls for long. Later flights reuse them anyway.
+// building atlas), a few ms at a time so the hangar never stalls for long. Later flights reuse them anyway.
+// (#409: it used to wait for an idle slot of 40 ms, which never comes while the hangar asks for a frame every vsync:
+// requestIdleCallback's slots are what's left of a frame, at most ~16 ms. So none of it was ever done there, and a
+// start built the parked planes behind the loading screen, World.early: ~1.5 s of the tablet's settle.)
+const WARM_MS = 6;
 function prewarmWorld() {
-  // (only in real idle time: not while the player is doing something, a window is open or the hangar is still coming
-  // back, and only in an idle slot the browser offers; a step is one block of work, so a busy device just skips it)
+  // (only while nothing happens: not while the player is doing something, a window is open or the hangar is still coming back)
   let lastInput = performance.now();
   for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart']) addEventListener(ev, () => (lastInput = performance.now()), { capture: true, passive: true });
   const quiet = () => state === 'hangar' && performance.now() - lastInput > 2000 && !hangar.envDirty && !hangar.env?.restoring && document.getElementById('modal-root')?.style.display !== 'block';
-  const next = (ms = 250) => setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(step) : step()), ms);
-  const step = (deadline) => {
-    if (!quiet() || (deadline && deadline.timeRemaining() < 40)) return next(1000);
-    if (warmStep()) next();
+  const step = () => {
+    if (!quiet()) return setTimeout(step, 1000);
+    const t = performance.now(); let more = true; while (more && performance.now() - t < WARM_MS) more = warmStep();
+    if (more) setTimeout(step, 50);
   };
-  next(1000);
+  setTimeout(step, 1000);
 }
-// one block of that warming (true: more to do). Also run while a flight's data downloads (startFlight: the main thread
-// waits on the network then; a Fly pressed straight after boot found none of it done, ~1.4 s of New York's start, #371)
-let warmParked = null, warmAtlasDone = false;
+// one step of that warming, a few ms at most but for the atlas (true: more to do)
+let warmParked = null, warmJob = null, warmCars = false, warmAtlasDone = false;
 function warmStep() {
   if (prewarmMarina()) return true;
-  warmParked ??= PARKED.map((i) => () => parkedStatic(presets[i]));
-  const p = warmParked.shift(); if (p) { p(); return true; }
-  if (!warmAtlasDone) { warmAtlasDone = true; prewarmAtlas({ low: 128, medium: 192, ultra: 384 }[qualityTier()] ?? 256); } // (the cell size World's buildings use)
+  if (warmJob) { if (warmJob.next().done) warmJob = null; return true; } // (a parked plane, a piece at a time: parkedStaticGen, kept for the session)
+  warmParked ??= PARKED.map((i) => presets[i]);
+  const d = warmParked.shift(); if (d) { warmJob = parkedStaticGen(d); return true; }
+  if (!warmCars) { warmCars = true; trafficModels(baseTier(qualityTier())); return true; } // (the street cars' models, unpacked once a session: ~0.25 s of a start's load at 4x CPU)
+  if (!warmAtlasDone) { warmAtlasDone = true; prewarmAtlas({ low: 128, medium: 192, ultra: 384 }[qualityTier()] ?? 256); } // (the cell size World's buildings use; one block, ~0.2-0.4 s: once a session)
   return false;
 }
 // A restart keeps the World (and its scene) when what it is built from hasn't changed (World.key): endFlight(true)
@@ -1984,12 +1994,14 @@ function flushNew() {
 // the marina's moored boats. Their programs (a dozen or so each, plain three.js materials no other mesh uses) were
 // first drawn mid-flight the moment they came into view (the parked planes on the take-off roll, the boats as you
 // banked round towards the harbour): on a device without KHR_parallel_shader_compile (the tablet's Adreno) each one
-// a ~100 ms stall, ~2 s in all. Run in the settle (30 ms a frame); true while that isn't done or its last meshes not
+// a ~100 ms stall, ~2 s in all. Run in the settle (EARLY_MS a frame); true while that isn't done or its last meshes not
 // yet drawn: two frames more (the frame after a job, flushNew compiles what it added; the one after, forceDraw draws it).
+const EARLY_MS = 100;
 function runEarly(world, warm) {
   const E = world.early; if (!E?.length) return warm.n < (warm.earlyTo ?? 0);
-  const t0 = performance.now(), was = FB.later, f0 = fresh.length; FB.later = 30;
-  try { while (E.length && performance.now() - t0 < 30) E.shift()(); } finally { FB.later = was; }
+  // (#409: 100 ms a frame, not 30: the screen is up and each of its frames draws the whole scene, so the fewer the sooner)
+  const t0 = performance.now(), was = FB.later, f0 = fresh.length; FB.later = EARLY_MS;
+  try { while (E.length && performance.now() - t0 < EARLY_MS) E.shift()(); } finally { FB.later = was; }
   // (and every mesh they added drawn once too, not only those with a new program: their geometry's upload, ~8 MB for the
   // moored boats, was a 270 ms frame as they came into view)
   for (let i = f0; i < fresh.length; i++) fresh[i].traverse((x) => { if (x.isMesh) (warm.joined ||= []).push(x); });
