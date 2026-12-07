@@ -19,7 +19,7 @@ import { grant, spent } from './frameBudget.js';
 import { cityWorker } from './cityWork.js';
 import { unpackWriter, unpackFurn } from './cityMsg.js';
 import { CityBuilder, MeshW as MeshWriter, FurnK as FurnWriter, readRec, cityParts, OCC, PQ, FAR_NP, TANK, farDone, farBytes, farPut, farRun, farOut, LEVELS, SECT, TALL_CELL, RELIEF_LV, hash } from './cityBuild.js';
-import { relief } from './relief.js';
+import { reliefJob } from './relief.js';
 import { Signs } from './signs.js';
 import { marinaPatch } from './waterSites.js';
 import { FarCity, loadFarCity } from './farCity.js';
@@ -68,7 +68,18 @@ const FURN_D = { low: 1300, medium: 2400, high: 4000, ultra: 4500 }; // roof fur
 // building relief (relief.js: Medium up, levels 1..3 as cityBuild.js RELIEF_LV builds them): each level made and drawn
 // within this of a cell's bounds (REL_HYST of it more before a level made is dropped again) (level 1 the roofline: cornices, parapets' thickness; 2 the street: storefronts, awnings, sign
 // boards, belt courses, lobby canopies; 3 the close-up: cornice brackets, sill courses, shop window bulkheads)
-const RELIEF_D = { medium: [450], high: [700, 300], ultra: [1000, 450, 180] }, REL_HYST = 0.25;
+const RELIEF_D = { medium: [450], high: [700, 300], ultra: [700, 450, 180] }, REL_HYST = 0.25;
+// (a sub-cell: levels 2 and 3's unit (m); a cell's relief casts shadows only within REL_SH m of it (its cornices' and
+// awnings' shadows; Ultra's 4 cascades drew every cell in reach 1-4 times more); the buildings a batch to the city
+// worker; the vertices made into meshes a frame at most (the uploads sliced))
+const REL_SUB = 125, REL_SH = 120, REL_BATCH = 300, REL_VERTS = 60000;
+// a cell's level 3 (brackets, sills, bulkheads, the parlour doors' hood brackets, ladders) left out of the shadow maps: its draw range
+// cut to level 2 for a shadow pass (three calls these round each object's shadow draw)
+function relShadowOn(r, o, c, sc, g) { const R = g.drawRange; this.userData.rc = R.count; if (R.count > this.userData.re2) R.count = this.userData.re2; }
+function relShadowOff(r, o, c, sc, g) { g.drawRange.count = this.userData.rc; }
+// (and its instances': the street level's only, n2)
+function relFeShadowOn() { this.userData.nc = this.count; this.count = Math.min(this.count, this.userData.n2); }
+function relFeShadowOff() { this.count = this.userData.nc; }
 const boxD = (B, c) => Math.hypot(Math.max(B[0] - c.x, 0, c.x - B[3]), Math.max(B[1] - c.y, 0, c.y - B[4]), Math.max(B[2] - c.z, 0, c.z - B[5]));
 // ---------------- the writers, drawn (cityBuild.js writes the arrays) ----------------
 export { readRec, OCC };
@@ -304,7 +315,8 @@ export class CityScenery extends CityBuilder {
     this.lowR = LOW_R[W.qName] ?? 1600;
     this.furnD = FURN_D[W.qName] ?? FURN_D.medium;
     this.signs = null; this.relD = RELIEF_D[W.qName] ?? null; if (this.relD) this.signs = new Signs(W, D.meta, group, W.qName); // (signs.js: shop signs, billboards, street signs; Medium up)
-    this.relLv = RELIEF_LV[W.qName] ?? 0; this.relQ = null; this.relStats = { made: 0, tris: 0, verts: 0, lv: [0, 0, 0], ms: 0, meshMax: 0 }; // (building relief: relStream; tris, verts, lv: what's made now)
+    this.relLv = RELIEF_LV[W.qName] ?? 0; this.relQ = null; this.relStats = { made: 0, tris: 0, verts: 0, lv: [0, 0, 0], ms: 0, meshMax: 0, fe: 0 }; this.relLive = new Set(); this.relSh = W_SHADOW(W);
+    W.awnD2 = this.relD?.[1] ? (this.relD[1] + 60) ** 2 : 0; // (relStats: what's made now; awnD2: the facade program's painted awnings only past the 3D ones' reach, buildings.js updateBuildingLights)
     this.furnMade = { box: 0, tank: 0 }; // (roof furniture instances made, tall and low, every low tile build: roofStats' counts)
     this.levelD = LEVEL_D[W.qName] ?? LEVEL_D.medium;
     const mo = { cellPx: { low: 128, medium: 192, ultra: 384 }[W.qName] ?? 256, interiors: W.qName !== 'low', glass: true, lean: W.qName === 'low' };
@@ -854,6 +866,7 @@ export class CityScenery extends CityBuilder {
     if (d.tall) { const J = this.tallJob; if (J?.id !== d.id) return; if (d.ask) this.tallAnswer(J, d); else J.reply = d; return; }
     if (d.far) { if (this.farBusy?.id === d.id) this.farBusy.reply = d; return; }
     if (d.sky) { this.skyArrive(d); return; }
+    if (d.rel) { if (this.relJob?.id === d.id) this.relJob.reply = d; return; }
     const t = this.cwJobs.get(d.id); this.cwJobs.delete(d.id); if (t?.job?.id === d.id) t.job.reply = d;
   }
   // a lane's first job: the city's init (its records buffer, the facade programs so far), and what it's been sent kept
@@ -874,7 +887,7 @@ export class CityScenery extends CityBuilder {
   // the lanes gone (dead: for good, the tiles built here from now on; else made again when next wanted) and their jobs
   cwStop(dead) {
     this.cwStopping = true;
-    try { for (const t of [...(this.cwTiles || [])]) this.lowCancel(t); this.farCancel(); this.tallCancel(); } finally { this.cwStopping = false; }
+    try { for (const t of [...(this.cwTiles || [])]) this.lowCancel(t); this.farCancel(); this.tallCancel(); this.relCancel(); } finally { this.cwStopping = false; }
     this.cwL?.stop(); this.cwL = dead ? null : undefined; this.farL = null;
   }
   lowCancel(t) {
@@ -1095,7 +1108,7 @@ export class CityScenery extends CityBuilder {
     if (t.arr) this.lowArrNow(t); // (one still arriving: finished first, then dropped as a built one)
     this.lowCancel(t);
     for (const m of t.meshes || []) { this.group.remove(m); m.geometry.dispose(); }
-    for (const c of t.rel || []) { this.relDrop(c); c.rd = null; } t.rel = null; // (one queued: left out, relStream)
+    for (const c of t.rel || []) this.relForget(c); t.rel = null; // (one queued: left out, relStream)
     for (const f of t.furn || []) { this.group.remove(f); for (const x of f.userData.lods || [f.geometry]) x.dispose(); f.dispose(); }
     t.furn = null;
     t.low = null; t.meshes = null; t.st = null; t.tris = 0; t.occL = null; this.farVer++;
@@ -1116,63 +1129,134 @@ export class CityScenery extends CityBuilder {
       if (!this.lowSend(t)) break;
     }
   }
-  // ---- building relief (relief.js, Medium up): each cell's buildings' relief (rd: what building() kept of them) made
-  // into a mesh of its own when the cell comes within reach (RELIEF_D's first: level 1), nearest first, a slice of
-  // buildings a frame (budget ms); dropped past the reach and a margin. Its levels drawn by distance (one draw range:
-  // relCount). Same material and programs as the buildings. Each building's relief vertices join its damage runs
-  // (destruction.js: hidden when it's knocked down).
+  // ---- building relief (relief.js, Medium up): a mesh per cell (its writer's 500 m cell, one draw), made when the cell
+  // comes within reach (level 1, the roofline) and made again as its 125 m sub-cells come within the street's and the
+  // close-up's reach (levels 2 and 3, High up: each building's levels by its own sub-cell, so "within 180 m" means
+  // 180 m, not the whole cell) or leave it (REL_HYST more); dropped past the roofline's reach. Made in the city worker
+  // (cityWork.js 'rel', relief.js reliefJob: pure), the meshes put in here a few a frame (REL_VERTS: the uploads
+  // sliced); on the page only without one. Same material and programs as the buildings (the fire escapes and tank
+  // stands: the roof furniture's box instances); level 3 casts no shadow (relShadowOn), a cell's only near (REL_SH).
+  // In the occlusion culling (occlude). Each building's relief vertices join its damage runs (destruction.js).
   relCells(fn) { for (const t of this.tiles.values()) if (t.rel) for (const c of t.rel) fn(c, null); for (const g of this.tallGroups) for (const c of g.cells) if (c.rd) fn(c, c.box); }
+  // a cell's sub-cells (made the first time it's near): its buildings with a street level, by their first corner
+  relSubs(c) {
+    if (c.subs) return c.subs;
+    const m = new Map(); c.si = new Int16Array(c.rd.length).fill(-1);
+    c.rd.forEach((b, bi) => {
+      if (!b.F2 || b.raised) return;
+      const p = b.P[0], i = Math.floor(p[0] / REL_SUB), j = Math.floor(p[1] / REL_SUB), k = i + ',' + j;
+      let u = m.get(k); if (!u) m.set(k, (u = { i: m.size, lv: 0, box: [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity] }));
+      c.si[bi] = u.i; const B = u.box;
+      for (const q of b.P) { B[0] = Math.min(B[0], q[0]); B[2] = Math.min(B[2], q[1]); B[3] = Math.max(B[3], q[0]); B[5] = Math.max(B[5], q[1]); }
+      B[1] = Math.min(B[1], b.yFloor - 1); B[4] = Math.max(B[4], b.wTop + 1);
+    });
+    return (c.subs = [...m.values()]);
+  }
   relDist(c, box, cam) { if (box) return boxD(box, cam); const S = c.sph; return Math.max(0, Math.hypot(S[0] - cam.x, S[1] - cam.y, S[2] - cam.z) - S[3]); }
-  relCount(re, d) { const D = this.relD; let n = 0; for (let k = 0; k < D.length; k++) if (d < D[k] && re[k + 1] > n) n = re[k + 1]; return n; }
-  // the levels a cell's relief should have at d m (cur: the ones it has: kept a little past their reach, REL_HYST)
-  relLvOf(d, cur) { const D = this.relD; let n = 0; for (let k = 0; k < D.length; k++) if (d < D[k] * (k < cur ? 1 + REL_HYST : 1)) n = k + 1; return n; }
+  // a level's reach (k 1..3), kept a little past it once made (REL_HYST)
+  relIn(k, d, had) { const D = this.relD[k - 1]; return D !== undefined && d < D * (had ? 1 + REL_HYST : 1); }
   relStream(cam, moved, budget) {
     if (moved || this.relNew) {
-      this.relNew = false; const want = [];
+      this.relNew = false; const want = [], D2 = this.relD.length > 1;
       this.relCells((c, box) => {
-        const d = this.relDist(c, box, cam), L = this.relLvOf(d, c.lv || 0);
-        if (c.rm) c.rm.geometry.setDrawRange(0, this.relCount(c.re, d));
-        if (c.sg?.m) c.sg.m.geometry.setDrawRange(0, d < (this.relD[1] ?? 0) ? Infinity : c.sg.n1); // (its shops' signs with the relief's street level)
-        if (!L) { if (c.rm) this.relDrop(c); }
-        else if (L !== (c.lv || 0)) want.push([d, c, L]); // (made, or made again with more levels or fewer)
+        const d = this.relDist(c, box, cam), on = this.relIn(1, d, c.lv > 0);
+        if (c.rm) c.rm.castShadow = this.relSh && d < REL_SH;
+        if (c.fe) c.fe.castShadow = this.relSh && d < REL_SH;
+        if (!on) { if (c.lv || c.rj) this.relDrop(c); return; }
+        let key = '1';
+        if (D2 && (c.subs || this.relIn(2, d, false))) for (const u of this.relSubs(c)) { // (each sub-cell's levels: 1, 2 the street, 3 the close-up)
+          const e = boxD(u.box, cam), had = u.lv; u.want = this.relIn(3, e, had >= 3) ? 3 : this.relIn(2, e, had >= 2) ? 2 : 1; if (u.want > 1) key += ',' + u.i + ':' + u.want;
+        }
+        if (key !== c.key) want.push([d, c, key]); // (made, or made again with the levels its sub-cells want now)
       });
       this.relNew = false; // (drops above: planned already)
-      this.relQ = want.sort((a, b) => a[0] - b[0]).map((w) => { w[1].rL = w[2]; return w[1]; });
+      this.relQ = want.sort((a, b) => a[0] - b[0]).map((w) => { w[1].rKey = w[2]; return w[1]; });
     }
-    const Q = this.relQ; if (!Q?.length) return;
-    const t0 = performance.now(), ds = this.w.destruct?.states;
-    try { this.relStep(Q, cam, budget, t0, ds); } finally { this.relStats.ms += performance.now() - t0; }
-  }
-  relStep(Q, cam, budget, t0, ds) {
-    while (Q.length) {
-      const c = Q[0]; if (!c.rd || c.rL === (c.lv || 0)) { Q.shift(); c.rj = null; continue; }
-      const j = c.rj?.L === c.rL ? c.rj : (c.rj = { k: 0, W: new MeshW(c.x, c.z, 4096), at: [], L: c.rL, bs: [] });
-      if (this.signs?.on) j.W.signs ??= []; // (relief.js signBoard's sink: the shops' boards, lettered by signs.js)
-      while (j.k < c.rd.length) {
-        const b = c.rd[j.k++]; if (ds?.has('c' + b.o)) continue; // (one knocked down: none)
-        const v0 = j.W.n; relief(j.W, b, j.L, this.roofStats); if (j.W.n > v0) j.at.push(b, v0, j.W.n - v0); j.bs.push(b);
-        if ((j.k & 7) === 0 && performance.now() - t0 > budget) return;
+    const t0 = performance.now();
+    try {
+      this.relArrive();
+      if (this.relDone?.length) this.relDrain(cam, budget, t0);
+      const Q = this.relQ; if (!Q?.length) return;
+      if (this.cw() && !this.relNoWorker) { if (!this.relJob) this.relSend(Q); return; }
+      while (Q.length) { // (no worker: made here, a cell a frame)
+        const c = Q.shift(), j = this.relJobOf(c); if (!j) continue;
+        const R = this.roofStats, [o] = reliefJob(j, R, MeshWriter, FurnWriter); this.relPut(c, c.rKey, j.rd, o, cam);
+        if (performance.now() - t0 > budget) return;
       }
-      Q.shift(); c.rj = null; this.relDrop(c, true); c.lv = j.L;
-      if (this.signs?.on) { c.sg = this.signs.cellMeshes(c.x, c.z, j.W.signs || [], j.bs, j.L); if (c.sg?.m) c.sg.m.geometry.setDrawRange(0, this.relDist(c, c.sph ? null : c.box, this.visAt || cam) < (this.relD[1] ?? 0) ? Infinity : c.sg.n1); }
-      if (!j.W.n) continue;
-      const tm = performance.now(), m = j.W.mesh(this.mat); m.castShadow = W_SHADOW(this.w); m.receiveShadow = true; this.relStats.meshMax = Math.max(this.relStats.meshMax, performance.now() - tm); // (its arrays made into a geometry: the step not sliced)
-      c.re = j.W.re; c.rm = m; c.rng = [];
-      for (let i = 0; i < j.at.length; i += 3) { const b = j.at[i], e = this.entryOf(b), r = [j.W, j.at[i + 1], j.at[i + 2]]; if (e) { (e.rng ||= []).push(r); c.rng.push([e, r]); } }
-      m.geometry.setDrawRange(0, this.relCount(c.re, this.relDist(c, c.sph ? null : c.box, this.visAt || cam)));
-      this.group.add(m); this.relStats.made++; this.relStats.tris += c.re[3] / 3; this.relStats.verts += j.W.n; for (let k = 0; k < 3; k++) this.relStats.lv[k] += (c.re[k + 1] - c.re[k]) / 3;
-      if (performance.now() - t0 > budget) return;
+    } finally { this.relStats.ms += performance.now() - t0; }
+  }
+  // a cell's job for its levels now (rKey: '1', then each sub-cell's levels), its sub-cells' levels taken as made
+  relJobOf(c) {
+    if (!c.rd || c.rKey === c.key) return null;
+    const ds = this.w.destruct?.states, rd = [], lvs = []; let fe = false;
+    c.rd.forEach((b, i) => { if (ds?.has('c' + b.o)) return; const u = c.si && c.si[i] >= 0 ? c.subs[c.si[i]] : null, L = u ? u.want : 1; rd.push(b); lvs.push(L); if (L >= 2) fe = true; }); // (one knocked down: none)
+    if (c.subs) for (const u of c.subs) u.lv = u.want;
+    return { x: c.x, z: c.z, rd, lvs, fe, signs: !!this.signs?.on, max: this.relD.length };
+  }
+  // (in the city worker: the next cells, REL_BATCH buildings or so, one batch at a time)
+  relSend(Q) {
+    const lanes = this.cwL, L = lanes?.claim('rel', 1); if (!L) return; this.cwPrep(L);
+    const jobs = [], cells = []; let nb = 0;
+    while (Q.length && nb < REL_BATCH) { const c = Q.shift(), j = this.relJobOf(c); if (!j) continue; jobs.push(j); cells.push([c, c.rKey, j.rd]); nb += j.rd.length; }
+    if (!jobs.length) { lanes.release(L); return; }
+    const id = ++this.cwId; this.relJob = { id, L, cells, reply: null };
+    L.postMessage({ type: 'rel', id, jobs });
+  }
+  relBusy() { return !!(this.relJob || this.relDone?.length || this.relQ?.length); }
+  relArrive() {
+    const J = this.relJob, r = J?.reply; if (!r) return;
+    this.relJob = null; this.cwL?.release(J.L);
+    if (r.err) { console.warn('[city worker] relief', r.err); this.relNoWorker = true; for (const [c] of J.cells) c.key = null; this.relNew = true; return; } // (made on the page from now on)
+    const RS = this.roofStats; for (const [k, v] of Object.entries(r.RS)) RS[k] = (RS[k] || 0) + v;
+    for (let i = 0; i < r.outs.length; i++) (this.relDone ??= []).push([J.cells[i], r.outs[i]]);
+  }
+  relCancel() { const J = this.relJob; if (!J) return; this.relJob = null; this.cwL?.release(J.L); for (const [c] of J.cells) c.key = null; this.relNew = true; }
+  // the cells back from the worker put in, REL_VERTS vertices a frame at most (each mesh's upload at its first draw:
+  // sliced so) and budget ms
+  relDrain(cam, budget, t0) {
+    const D = this.relDone; let nv = 0;
+    while (D.length) {
+      const [[c, key, rd], o] = D.shift();
+      if (!c.rd || c.rKey !== key) { this.relNew = true; continue; } // (dropped, or wanted otherwise meanwhile)
+      const tm = performance.now(); this.relPut(c, key, rd, o, cam); this.relStats.meshMax = Math.max(this.relStats.meshMax, performance.now() - tm);
+      nv += o.n + (o.fe ? o.fe.n * 24 : 0);
+      if (!STEP.on && (nv > REL_VERTS || performance.now() - t0 > budget)) return;
     }
   }
-  // a cell's relief mesh dropped (swap: another's about to take its place)
+  // a cell's relief (reliefJob's out, o) into its meshes, in place of what it had
+  relPut(c, key, rd, o, cam) {
+    this.relDrop(c, true); c.key = key; c.lv = 1;
+    const sh = this.relSh && this.relDist(c, c.sph ? null : c.box, this.visAt || cam) < REL_SH, two = o.re[3] > o.re[1];
+    const ts = performance.now(); if (this.signs?.on) { c.sg = this.signs.cellMeshes(c.x, c.z, o.signs || [], rd, two ? 2 : 1); if (c.sg?.m) this.relLive.add(c); } const RS = this.relStats; RS.sgMax = Math.max(RS.sgMax || 0, performance.now() - ts); // (signs.js: the cell's lettering made here, the longest)
+    if (o.fe) { const K = Object.assign(Object.create(FurnK.prototype), o.fe, { kind: 'box', cap: o.fe.n, geo: null, dmgW: null }), f = K.mesh(this.fmat, this.furn, true, c.x, c.z); if (o.fe.n2 < o.fe.n) { f.userData.n2 = o.fe.n2; f.onBeforeShadow = relFeShadowOn; f.onAfterShadow = relFeShadowOff; } f.castShadow = sh; f.receiveShadow = true; f.userData.relief = true; this.group.add(f); c.fe = f; c.feN = o.fe.n; this.relStats.fe += c.feN; this.relLive.add(c); }
+    if (!o.n || !o.re[3]) return;
+    const n = o.n, g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(o.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(o.nor, 3, true));
+    g.setAttribute('uv', new THREE.Float16BufferAttribute(o.uv, 2)); g.setAttribute('color', new THREE.BufferAttribute(o.col, 3, true));
+    g.setAttribute('atl', new THREE.BufferAttribute(o.atl, 4, false)); g.setAttribute('dmg', dmgAttr(n, null)); g.setIndex(new THREE.BufferAttribute(o.idx, 1));
+    if (cutCells(o.atl, n)) g.attributes.dmg.cut = true; // (buildings.js useSolid)
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(o.sph[0], o.sph[1], o.sph[2]), o.sph[3]);
+    for (const a of [...Object.values(g.attributes), g.index]) a.onUpload(freeSent);
+    const m = new THREE.Mesh(g, this.mat); m.customDepthMaterial = buildingDepthMaterial(); m.position.set(c.x, 0, c.z); m.scale.setScalar(1 / PQ); m.matrixAutoUpdate = false; m.updateMatrix();
+    m.castShadow = sh; m.receiveShadow = true; m.userData.relief = true; m.userData.occL = o.occL;
+    if (o.re[3] > o.re[2]) { m.userData.re2 = o.re[2]; m.onBeforeShadow = relShadowOn; m.onAfterShadow = relShadowOff; } // (level 3: no shadow)
+    const W = { geo: g }; c.re = o.re; c.rm = m; c.rng = []; // (destruction.js: a building's vertices through the writer's geo)
+    for (let i = 0; i < o.at.length; i += 3) { const e = this.entryOf(rd[o.at[i]]), r = [W, o.at[i + 1], o.at[i + 2]]; if (e) { (e.rng ||= []).push(r); c.rng.push([e, r]); } }
+    this.group.add(m); this.relLive.add(c); this.relStats.made++; this.relStats.tris += o.re[3] / 3; this.relStats.verts += n; for (let k = 0; k < 3; k++) this.relStats.lv[k] += (o.re[k + 1] - o.re[k]) / 3;
+  }
+  // a cell's relief meshes dropped (swap: others about to take their place)
   relDrop(c, swap = false) {
-    c.rj = null; if (!swap) c.lv = 0;
+    c.rj = null; if (!swap) { c.lv = 0; c.key = null; if (c.subs) for (const u of c.subs) u.lv = 0; }
     if (c.sg) { this.signs.dropCell(c.sg); c.sg = null; }
-    if (!c.rm) return;
+    if (c.fe) { this.group.remove(c.fe); c.fe.geometry.dispose(); c.fe.dispose(); c.fe = null; this.relStats.fe -= c.feN; }
+    this.relLive.delete(c);
+    if (!c.rm) { if (!swap) this.relNew = true; return; }
     this.group.remove(c.rm); c.rm.geometry.dispose(); this.relStats.tris -= c.re[3] / 3; this.relStats.verts -= c.rm.geometry.attributes.position.count; for (let k = 0; k < 3; k++) this.relStats.lv[k] -= (c.re[k + 1] - c.re[k]) / 3;
     for (const [e, r] of c.rng) { const k = e.rng?.indexOf(r) ?? -1; if (k >= 0) e.rng.splice(k, 1); }
     c.rm = c.rng = c.re = null; if (!swap) this.relNew = true;
   }
+  relForget(c) { this.relDrop(c); c.rd = null; c.subs = null; }
+  relMeshes() { const out = []; for (const c of this.relLive) { if (c.rm) out.push(c.rm); if (c.fe) out.push(c.fe); } return out; }
   // a building's collision entry (its damage key 'c' + record), from its footprint's first point's 50 m cell
   entryOf(b) { const p = b.P[0], a = this.grid.get(Math.floor(p[0] / 50) + ',' + Math.floor(p[1] / 50)), dk = 'c' + b.o; return a?.find((e) => e.dk === dk) || null; }
   update(dt, cam) {
@@ -1293,10 +1377,11 @@ export class CityScenery extends CityBuilder {
     const test = (m) => {
       if (!m.visible || !B.hidden(worldBounds(m))) return;
       m.layers.set(OCC_LAYER); hid.push(m);
-      const g = m.geometry; tris += (Math.min(g.index.count, g.drawRange.count) / 3) * (m.isInstancedMesh ? m.count : 1);
+      const g = m.geometry; tris += (Math.min(g.index ? g.index.count : g.attributes.position.count, g.drawRange.count) / 3) * (m.isInstancedMesh ? m.count : 1);
     };
     for (const g of this.tallGroups) { test(g.m); if (g.fa) test(g.fa); for (const c of g.cells) { test(c.m); if (c.fm) test(c.fm); } for (const f of g.furn) test(f); } // (the roof furniture's instances: their own boxes, FurnK.mesh)
     for (const t of this.tiles.values()) { if (t.meshes) for (const m of t.meshes) test(m); if (t.furn) for (const f of t.furn) test(f); }
+    for (const c of this.relLive) { if (c.rm) test(c.rm); if (c.fe) test(c.fe); if (c.sg?.m) test(c.sg.m); } // (the buildings' relief, its fire escapes, its shops' signs)
     Object.assign(S, { cands: C.length, occluders: st.occluders, corners: st.corners, pixels: st.pixels, tested: st.tested, hidden: st.hidden, tris, ms: performance.now() - t0 });
   }
   // flight_perf's lateness (#475): the low tiles with buildings nearer than D m to (x, z) (the plan's measure: update) not

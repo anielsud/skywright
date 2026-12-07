@@ -488,7 +488,7 @@ export class CityBuilder {
     this.grid = new Map(); // 50 m cells -> collision boxes
     this.furn = FURN[qn] ?? FURN.medium; // roof furniture: every tier, its detail by tier
     this.relLv = RELIEF_LV[qn] ?? 0; // building relief levels built (relief.js; none at Low)
-    this.roofStats = { flat: 0, tanks: 0, bulkheads: 0, plant: 0, units: 0, hatches: 0, cake: 0, screen: 0, copper: 0, flood: 0, crownBox: 0, rParapet: 0, rCornice: 0, rBracket: 0, rLedge: 0, rSill: 0, rSign: 0, rAwning: 0, rCanopy: 0, rBulk: 0, cells: {}, cols: new Set() }; // (what the roofs got: tools/test/bldcheck.js; crownBox: a crown's plant room or cap, a box instance like the roofs')
+    this.roofStats = { flat: 0, tanks: 0, bulkheads: 0, plant: 0, units: 0, hatches: 0, cake: 0, screen: 0, copper: 0, flood: 0, crownBox: 0, rParapet: 0, rCornice: 0, rBracket: 0, rLedge: 0, rSill: 0, rSign: 0, rAwning: 0, rCanopy: 0, rBulk: 0, rCrown: 0, rStoop: 0, rEscape: 0, rEscBox: 0, rTower: 0, cells: {}, cols: new Set() }; // (what the roofs got: tools/test/bldcheck.js; crownBox: a crown's plant room or cap, a box instance like the roofs')
     this.tiles = new Map(); let ord0 = 0; for (const t of H.tiles) { this.tiles.set(t[0] + ',' + t[1], { i: t[0], j: t[1], off: t[2], nTall: t[3], nLow: t[4], low: null, ord0 }); ord0 += t[3]; } // (ord0: its first tall record's place in city.bin's order)
     this.masts = masts; this.hole = hole; this.helipads = helipads;
     this.ov = null; this.tp = null; this.ovStats = { used: 0, miss: 0, left: 0 }; this.curLines = null;
@@ -833,7 +833,8 @@ export class CityBuilder {
     if (cut) { this.passage(M, P, pass, yBase, yPass, inPass); this.passages.push([mx, mz, pass.length]); }
     // ---- relief (Medium up: relief.js): what it needs kept with the writer (M.rd), its meshes made near the camera only
     // (realCity.js relStream: a few hundred vertices a building, for every building in reach, would be ~60 M at Ultra)
-    if (this.relLv && !st.kiosk && ((roof === 'flat' && !part && parapet > 0) || (F2 && !raised))) (M.rd ??= []).push(reliefDesc({ P, st, F2, street, yFloor, eave, wTop, parapet: roof === 'flat' && !part ? parapet : 0, yfV, flV, raised, cut, top, kind, tall, o: R.o, seed: M.seed, yg: M.yg }));
+    const partTop = roof === 'flat' && !!part && eave - yFloor > 12; // (a building:part's flat top: Midtown's towers and their setback tiers, its crown: relief.js)
+    this.curRel = null; if (this.relLv && !st.kiosk && ((roof === 'flat' && !part && parapet > 0) || partTop || (F2 && !raised))) (M.rd ??= []).push((this.curRel = reliefDesc({ P, st, F2, street, yFloor, eave, wTop, parapet: roof === 'flat' && !part ? parapet : 0, part: partTop, yfV, flV, raised, cut, top, kind, tall, o: R.o, seed: M.seed, yg: M.yg })));
     // ---- roof
     let rLook = null, iR0 = M.ni, iR1 = M.ni;
     if (roof === 'flat') {
@@ -1027,6 +1028,7 @@ export class CityBuilder {
   // platform, the stand cross-braced (FRAME, cut out) and anything from a metre to two storeys tall. D: the tank's
   // diameter, legs: the stand's height
   tank(M, x, z, ux, uz, D, y, legs, h) { // (an instance, FurnK 'tank': its stand's corners reach 0.72 D out, its roof 1.28 D over the legs and platform)
+    if (this.relLv >= 2 && this.curRel) (this.curRel.tanks ??= []).push(x, y, z, ux, uz, D, legs); // (its steel stand in 3D near the camera: relief.js waterTower)
     M.fw.tank.add(x - M.fw.cx, y, z - M.fw.cz, ux, uz, D, D, D, legs, 0, 0, M.seed, lyOf(M, y), pick(TANK.staves, h), pick(TANK.cone, (h * 7.3) % 1), 0.73 * D, legs + 0.4 + 1.29 * D);
   }
 

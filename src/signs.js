@@ -149,15 +149,23 @@ const uvPatch = (k) => { const [x, y, w, h] = PATCH[k]; const u = (x + w / 2) / 
 
 // ---------------- geometry: quads (two triangles), positions about a cell's origin ----------------
 class Quads {
-  constructor(ox, oz) { this.ox = ox; this.oz = oz; this.p = []; this.n = []; this.uv = []; }
-  get count() { return this.p.length / 3; }
+  // (typed arrays grown as needed: a Times Square cell is thousands of rectangles, plain arrays and spreads cost ms)
+  constructor(ox, oz) { this.ox = ox; this.oz = oz; this.n3 = 0; this.cap = 0; this.grow(256); }
+  grow(nv) { if (nv <= this.cap) return; const cap = Math.max(nv, this.cap * 2), f = (A, k) => { const b = new Float32Array(cap * k); if (A) b.set(A.subarray(0, this.n3 / 3 * k)); return b; }; this.p = f(this.p, 3); this.n = f(this.n, 3); this.uv = f(this.uv, 2); this.cap = cap; }
+  get count() { return this.n3 / 3; }
   // a rectangle: at o, right r (unit, horizontal), up u (unit), normal nn; from (t0, y0) to (t1, y1); uv rect U (u0 v0 u1 v1)
   rect(o, r, u, nn, t0, y0, t1, y1, U) {
-    const P = (t, y) => [o[0] + r[0] * t + u[0] * y - this.ox, o[1] + r[1] * t + u[1] * y, o[2] + r[2] * t + u[2] * y - this.oz];
-    const a = P(t0, y0), b = P(t1, y0), c = P(t1, y1), d = P(t0, y1);
-    this.tri(a, b, c, nn, [U[0], U[1]], [U[2], U[1]], [U[2], U[3]]); this.tri(a, c, d, nn, [U[0], U[1]], [U[2], U[3]], [U[0], U[3]]);
+    const ox = o[0] - this.ox, oy = o[1], oz = o[2] - this.oz;
+    const ax = ox + r[0] * t0 + u[0] * y0, ay = oy + r[1] * t0 + u[1] * y0, az = oz + r[2] * t0 + u[2] * y0, bx = ox + r[0] * t1 + u[0] * y0, by = oy + r[1] * t1 + u[1] * y0, bz = oz + r[2] * t1 + u[2] * y0;
+    const cx = ox + r[0] * t1 + u[0] * y1, cy = oy + r[1] * t1 + u[1] * y1, cz = oz + r[2] * t1 + u[2] * y1, dx = ox + r[0] * t0 + u[0] * y1, dy = oy + r[1] * t0 + u[1] * y1, dz = oz + r[2] * t0 + u[2] * y1;
+    this.tri(ax, ay, az, bx, by, bz, cx, cy, cz, nn, U[0], U[1], U[2], U[1], U[2], U[3]); this.tri(ax, ay, az, cx, cy, cz, dx, dy, dz, nn, U[0], U[1], U[2], U[3], U[0], U[3]);
   }
-  tri(a, b, c, nn, ua, ub, uc) { this.p.push(...a, ...b, ...c); for (let k = 0; k < 3; k++) this.n.push(nn[0], nn[1], nn[2]); this.uv.push(...ua, ...ub, ...uc); }
+  tri(ax, ay, az, bx, by, bz, cx, cy, cz, nn, ua, va, ub, vb, uc, vc) {
+    const i = this.n3; this.grow(i / 3 + 3); const P = this.p, N = this.n, T = this.uv, j = (i / 3) * 2;
+    P[i] = ax; P[i + 1] = ay; P[i + 2] = az; P[i + 3] = bx; P[i + 4] = by; P[i + 5] = bz; P[i + 6] = cx; P[i + 7] = cy; P[i + 8] = cz;
+    for (let k = 0; k < 9; k += 3) { N[i + k] = nn[0]; N[i + k + 1] = nn[1]; N[i + k + 2] = nn[2]; }
+    T[j] = ua; T[j + 1] = va; T[j + 2] = ub; T[j + 3] = vb; T[j + 4] = uc; T[j + 5] = vc; this.n3 = i + 9;
+  }
   // an upright box (centre x, z; half sizes along its axis a (unit x, z) and across; y0..y1), flat colour U, sides and top
   box(x, z, ax, az, ha, hc, y0, y1, U) {
     const cx = -az, cz = ax;
@@ -165,9 +173,9 @@ class Quads {
     this.rect([x, y1, z], [ax, 0, az], [cx, 0, cz], [0, 1, 0], -ha, -hc, ha, hc, U);
   }
   mesh(mat) {
-    if (!this.p.length) return null;
+    const n = this.n3; if (!n) return null;
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    g.setAttribute('position', new THREE.BufferAttribute(this.p.slice(0, n), 3)); g.setAttribute('normal', new THREE.BufferAttribute(this.n.slice(0, n), 3)); g.setAttribute('uv', new THREE.BufferAttribute(this.uv.slice(0, (n / 3) * 2), 2));
     g.computeBoundingSphere(); this.p = this.n = this.uv = null;
     const m = new THREE.Mesh(g, mat); m.position.set(this.ox, 0, this.oz); m.matrixAutoUpdate = false; m.updateMatrix(); m.receiveShadow = true; m.name = 'signs';
     return m;
@@ -367,7 +375,7 @@ export class Signs {
     const rx = nz, rz = -nx, cu = (U[0] + U[2]) / 2, cv = (U[1] + U[3]) / 2, hu = (U[2] - U[0]) / 2, hv = (U[3] - U[1]) / 2, ox = Q.ox, oz = Q.oz;
     const pt = (k) => { const a = (k + 0.5) * Math.PI / 4, c = Math.cos(a), s = Math.sin(a); return [[x + rx * c * r - ox, y + s * r, z + rz * c * r - oz], [cu + c * hu, cv + s * hv]]; };
     const C = [[x - ox, y, z - oz], [cu, cv]];
-    for (let k = 0; k < 8; k++) { const A = pt(k), B = pt(k + 1); Q.tri(C[0], A[0], B[0], [nx, 0, nz], C[1], A[1], B[1]); }
+    for (let k = 0; k < 8; k++) { const A = pt(k), B = pt(k + 1); Q.tri(...C[0], ...A[0], ...B[0], [nx, 0, nz], ...C[1], ...A[1], ...B[1]); }
   }
   // an overhead gantry: two posts beyond the carriageway's edges, a truss across, a green panel facing the traffic
   // (its exit number, route and destination in the street lettering)
