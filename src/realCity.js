@@ -18,7 +18,8 @@ import { isShared } from './ground.js';
 import { grant, spent } from './frameBudget.js';
 import { cityWorker } from './cityWork.js';
 import { unpackWriter, unpackFurn } from './cityMsg.js';
-import { CityBuilder, MeshW as MeshWriter, FurnK as FurnWriter, readRec, cityParts, OCC, PQ, FAR_NP, TANK, farDone, farBytes, farPut, farRun, farOut, LEVELS, SECT, TALL_CELL, hash } from './cityBuild.js';
+import { CityBuilder, MeshW as MeshWriter, FurnK as FurnWriter, readRec, cityParts, OCC, PQ, FAR_NP, TANK, farDone, farBytes, farPut, farRun, farOut, LEVELS, SECT, TALL_CELL, RELIEF_LV, hash } from './cityBuild.js';
+import { relief } from './relief.js';
 import { marinaPatch } from './waterSites.js';
 import { FarCity, loadFarCity } from './farCity.js';
 import { SKY, skyCompact } from './skyline.js';
@@ -63,6 +64,11 @@ export function farSlots(gf, js) {
 }
 const FAR_BATCH = 2000, FAR_NOW = 400, FAR_SEND = 4e6; // (the city worker's far jobs: buildings a batch; bytes of groups' packs sent with one: farSend)
 const FURN_D = { low: 1300, medium: 2400, high: 4000, ultra: 4500 }; // roof furniture (its instances, FurnK) drawn within this of a tall group
+// building relief (relief.js: Medium up, levels 1..3 as cityBuild.js RELIEF_LV builds them): each level made and drawn
+// within this of a cell's bounds (REL_HYST of it more before a level made is dropped again) (level 1 the roofline: cornices, parapets' thickness; 2 the street: storefronts, awnings, sign
+// boards, belt courses, lobby canopies; 3 the close-up: cornice brackets, sill courses, shop window bulkheads)
+const RELIEF_D = { medium: [450], high: [700, 300], ultra: [1000, 450, 180] }, REL_HYST = 0.25;
+const boxD = (B, c) => Math.hypot(Math.max(B[0] - c.x, 0, c.x - B[3]), Math.max(B[1] - c.y, 0, c.y - B[4]), Math.max(B[2] - c.z, 0, c.z - B[5]));
 // ---------------- the writers, drawn (cityBuild.js writes the arrays) ----------------
 export { readRec, OCC };
 // three's BufferGeometry.computeBoundingSphere for positions P (n points, three a point, not normalised), the same
@@ -81,6 +87,12 @@ export class MeshW extends MeshWriter {
     this.main = this.ni; // (the late indices follow the others: a draw range up to main leaves them out)
     if (this.lni) { this.growI(this.lni); this.idx.set(this.lidx.subarray(0, this.lni), this.ni); this.ni += this.lni; this.lni = 0; }
     this.lidx = null;
+    // then the relief levels (cityBuild.js MeshW.rel), nearest-drawn last: re, where each ends (after the late ones, then
+    // levels 1, 2, 3), so a draw range up to re[k] draws levels 1..k
+    if (this.rx) this.rel(0);
+    this.re = [this.ni];
+    for (let k = 0; k < 3; k++) { const n = this.rn?.[k] || 0; if (n) { this.growI(n); this.idx.set(this.rx[k].subarray(0, n), this.ni); this.ni += n; } this.re.push(this.ni); }
+    this.rx = null;
     const g = new THREE.BufferGeometry(), n = this.n;
     g.setAttribute('position', new THREE.BufferAttribute(this.pos.slice(0, n * 3), 3));
     g.setAttribute('normal', new THREE.BufferAttribute(this.nor.slice(0, n * 3), 3, true));
@@ -290,6 +302,7 @@ export class CityScenery extends CityBuilder {
     this.D = D; this.group = group;
     this.lowR = LOW_R[W.qName] ?? 1600;
     this.furnD = FURN_D[W.qName] ?? FURN_D.medium;
+    this.relD = RELIEF_D[W.qName] ?? null; this.relLv = RELIEF_LV[W.qName] ?? 0; this.relQ = null; this.relStats = { made: 0, tris: 0, verts: 0, lv: [0, 0, 0], ms: 0, meshMax: 0 }; // (building relief: relStream; tris, verts, lv: what's made now)
     this.furnMade = { box: 0, tank: 0 }; // (roof furniture instances made, tall and low, every low tile build: roofStats' counts)
     this.levelD = LEVEL_D[W.qName] ?? LEVEL_D.medium;
     const mo = { cellPx: { low: 128, medium: 192, ultra: 384 }[W.qName] ?? 256, interiors: W.qName !== 'low', glass: true, lean: W.qName === 'low' };
@@ -408,6 +421,7 @@ export class CityScenery extends CityBuilder {
       yield;
       far.castShadow = W_SHADOW(this.w); far.receiveShadow = true;
       const g = { k, m: far, x: gcx, z: gcz, lv, all: M.ni, main: M.main, nearN, cells: [], furn: [] }, cellM = new Map();
+      const rdOf = new Map(); for (const d of M.rd || []) { let a = rdOf.get(d.ck); if (!a) rdOf.set(d.ck, (a = [])); a.push(d); } M.rd = null; // (its buildings' relief by cell: relStream)
       for (const fw of fws.values()) this.furnMeshes(fw, g.furn, false, W_SHADOW(this.w));
       yield;
       // (far: only what is drawn far, the levels down to the lowest a far group draws; no roof furniture; its far copy
@@ -440,14 +454,14 @@ export class CityScenery extends CityBuilder {
         m.position.copy(far.position); m.scale.copy(far.scale); m.matrixAutoUpdate = false; m.updateMatrix();
         m.castShadow = far.castShadow; m.receiveShadow = true; m.visible = false;
         this.group.add(m);
-        const [x, z] = this.cellCentre(ck, TALL_CELL), cell = { m, x, z, lv: clv, all: n, main, fm: null, box: [far.position.x + x0 / PQ, y0 / PQ, far.position.z + z0 / PQ, far.position.x + x1 / PQ, y1 / PQ, far.position.z + z1 / PQ] };
+        const [x, z] = this.cellCentre(ck, TALL_CELL), cell = { m, x, z, lv: clv, all: n, main, fm: null, rd: rdOf.get(ck) || null, rm: null, box: [far.position.x + x0 / PQ, y0 / PQ, far.position.z + z0 / PQ, far.position.x + x1 / PQ, y1 / PQ, far.position.z + z1 / PQ] };
         g.cells.push(cell); cellM.set(ck, m); g.far.cells[ckOf.get(ck)] = cell;
         if (performance.now() - tq > 4) { yield; tq = performance.now(); }
       }
       for (const ob of occ) ob.m = cellM.get(ob.ck); // (an occluder counts only while its cell mesh is drawn)
       this.group.add(far);
       this.stats.tris += M.ni / 3; this.farStats.nearVerts += nearN; this.farStats.room += room;
-      this.tallGroups.push(g); this.farNew = true; // (its far jobs queued at the next farPlan, not after 100 m of camera movement)
+      this.tallGroups.push(g); this.farNew = true; this.relNew = true; // (its far jobs queued at the next farPlan, not after 100 m of camera movement)
     }
   }
 
@@ -810,6 +824,7 @@ export class CityScenery extends CityBuilder {
       if (!M.n) continue;
       const m = M.mesh(this.mat); m.castShadow = W_SHADOW(this.w); m.receiveShadow = true; binBounds(m, m.geometry.attributes.position.array, m.geometry.index.array, m.geometry.index.count, 4); // (its bounds in columns: occlude())
       t.tris += M.ni / 3; t.meshes.push(m); this.group.add(m); cellM.set(ck, m);
+      if (M.rd?.length) { const S = m.geometry.boundingSphere; (t.rel ??= []).push({ rd: M.rd, x: M.cx, z: M.cz, sph: [M.cx + S.center.x / PQ, S.center.y / PQ, M.cz + S.center.z / PQ, S.radius / PQ], rm: null }); M.rd = null; this.relNew = true; } // (its buildings' relief, made near the camera: relStream)
     }
     t.occL = (occ || []).filter((ob) => (ob.m = cellM.get(ob.ck)));
     t.furn = []; this.furnMeshes(fw, t.furn, true, W_SHADOW(this.w));
@@ -1078,6 +1093,7 @@ export class CityScenery extends CityBuilder {
     if (t.arr) this.lowArrNow(t); // (one still arriving: finished first, then dropped as a built one)
     this.lowCancel(t);
     for (const m of t.meshes || []) { this.group.remove(m); m.geometry.dispose(); }
+    for (const c of t.rel || []) { this.relDrop(c); c.rd = null; } t.rel = null; // (one queued: left out, relStream)
     for (const f of t.furn || []) { this.group.remove(f); for (const x of f.userData.lods || [f.geometry]) x.dispose(); f.dispose(); }
     t.furn = null;
     t.low = null; t.meshes = null; t.st = null; t.tris = 0; t.occL = null; this.farVer++;
@@ -1098,6 +1114,61 @@ export class CityScenery extends CityBuilder {
       if (!this.lowSend(t)) break;
     }
   }
+  // ---- building relief (relief.js, Medium up): each cell's buildings' relief (rd: what building() kept of them) made
+  // into a mesh of its own when the cell comes within reach (RELIEF_D's first: level 1), nearest first, a slice of
+  // buildings a frame (budget ms); dropped past the reach and a margin. Its levels drawn by distance (one draw range:
+  // relCount). Same material and programs as the buildings. Each building's relief vertices join its damage runs
+  // (destruction.js: hidden when it's knocked down).
+  relCells(fn) { for (const t of this.tiles.values()) if (t.rel) for (const c of t.rel) fn(c, null); for (const g of this.tallGroups) for (const c of g.cells) if (c.rd) fn(c, c.box); }
+  relDist(c, box, cam) { if (box) return boxD(box, cam); const S = c.sph; return Math.max(0, Math.hypot(S[0] - cam.x, S[1] - cam.y, S[2] - cam.z) - S[3]); }
+  relCount(re, d) { const D = this.relD; let n = 0; for (let k = 0; k < D.length; k++) if (d < D[k] && re[k + 1] > n) n = re[k + 1]; return n; }
+  // the levels a cell's relief should have at d m (cur: the ones it has: kept a little past their reach, REL_HYST)
+  relLvOf(d, cur) { const D = this.relD; let n = 0; for (let k = 0; k < D.length; k++) if (d < D[k] * (k < cur ? 1 + REL_HYST : 1)) n = k + 1; return n; }
+  relStream(cam, moved, budget) {
+    if (moved || this.relNew) {
+      this.relNew = false; const want = [];
+      this.relCells((c, box) => {
+        const d = this.relDist(c, box, cam), L = this.relLvOf(d, c.lv || 0);
+        if (c.rm) c.rm.geometry.setDrawRange(0, this.relCount(c.re, d));
+        if (!L) { if (c.rm) this.relDrop(c); }
+        else if (L !== (c.lv || 0)) want.push([d, c, L]); // (made, or made again with more levels or fewer)
+      });
+      this.relNew = false; // (drops above: planned already)
+      this.relQ = want.sort((a, b) => a[0] - b[0]).map((w) => { w[1].rL = w[2]; return w[1]; });
+    }
+    const Q = this.relQ; if (!Q?.length) return;
+    const t0 = performance.now(), ds = this.w.destruct?.states;
+    try { this.relStep(Q, cam, budget, t0, ds); } finally { this.relStats.ms += performance.now() - t0; }
+  }
+  relStep(Q, cam, budget, t0, ds) {
+    while (Q.length) {
+      const c = Q[0]; if (!c.rd || c.rL === (c.lv || 0)) { Q.shift(); c.rj = null; continue; }
+      const j = c.rj?.L === c.rL ? c.rj : (c.rj = { k: 0, W: new MeshW(c.x, c.z, 4096), at: [], L: c.rL });
+      while (j.k < c.rd.length) {
+        const b = c.rd[j.k++]; if (ds?.has('c' + b.o)) continue; // (one knocked down: none)
+        const v0 = j.W.n; relief(j.W, b, j.L, this.roofStats); if (j.W.n > v0) j.at.push(b, v0, j.W.n - v0);
+        if ((j.k & 7) === 0 && performance.now() - t0 > budget) return;
+      }
+      Q.shift(); c.rj = null; this.relDrop(c, true); c.lv = j.L;
+      if (!j.W.n) continue;
+      const tm = performance.now(), m = j.W.mesh(this.mat); m.castShadow = W_SHADOW(this.w); m.receiveShadow = true; this.relStats.meshMax = Math.max(this.relStats.meshMax, performance.now() - tm); // (its arrays made into a geometry: the step not sliced)
+      c.re = j.W.re; c.rm = m; c.rng = [];
+      for (let i = 0; i < j.at.length; i += 3) { const b = j.at[i], e = this.entryOf(b), r = [j.W, j.at[i + 1], j.at[i + 2]]; if (e) { (e.rng ||= []).push(r); c.rng.push([e, r]); } }
+      m.geometry.setDrawRange(0, this.relCount(c.re, this.relDist(c, c.sph ? null : c.box, this.visAt || cam)));
+      this.group.add(m); this.relStats.made++; this.relStats.tris += c.re[3] / 3; this.relStats.verts += j.W.n; for (let k = 0; k < 3; k++) this.relStats.lv[k] += (c.re[k + 1] - c.re[k]) / 3;
+      if (performance.now() - t0 > budget) return;
+    }
+  }
+  // a cell's relief mesh dropped (swap: another's about to take its place)
+  relDrop(c, swap = false) {
+    c.rj = null; if (!swap) c.lv = 0;
+    if (!c.rm) return;
+    this.group.remove(c.rm); c.rm.geometry.dispose(); this.relStats.tris -= c.re[3] / 3; this.relStats.verts -= c.rm.geometry.attributes.position.count; for (let k = 0; k < 3; k++) this.relStats.lv[k] -= (c.re[k + 1] - c.re[k]) / 3;
+    for (const [e, r] of c.rng) { const k = e.rng?.indexOf(r) ?? -1; if (k >= 0) e.rng.splice(k, 1); }
+    c.rm = c.rng = c.re = null; if (!swap) this.relNew = true;
+  }
+  // a building's collision entry (its damage key 'c' + record), from its footprint's first point's 50 m cell
+  entryOf(b) { const p = b.P[0], a = this.grid.get(Math.floor(p[0] / 50) + ',' + Math.floor(p[1] / 50)), dk = 'c' + b.o; return a?.find((e) => e.dk === dk) || null; }
   update(dt, cam) {
     if (!cam) return;
     this.cwSync();
@@ -1135,6 +1206,7 @@ export class CityScenery extends CityBuilder {
       g.m.geometry.setDrawRange(0, n); g.m.visible = n > 0; g.m.castShadow = sh; g.skyN = n;
     }
     if (moved) for (const t of this.tiles.values()) if (t.furn) for (const f of t.furn) furnLod(f, cam); // (a low tile's roof furniture: its far level too)
+    if (this.relD) this.relStream(cam, moved, STEP.on ? Infinity : Math.min(2, left())); // (the buildings' relief near the camera)
     if (moved && this.skyOn) this.skyUpdate(); // (the far groups in their blocks' meshes: their own hidden)
     else if (this.skyOn && (this.skyWant || performance.now() >= (this.skyAt || 0))) this.skySchedule(performance.now()); // (a block's turn to be made (again), when nothing moved: skySchedule)
     if (this.skyOn) this.skyUpload(SKY_SLICE); // (the skyline blocks' uploads, a slice a frame)

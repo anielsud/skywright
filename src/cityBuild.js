@@ -8,6 +8,7 @@ import { C, facade, facadeSpec, floodlit, linHex, LY0, LYS } from './facades.js'
 import { inscribedBox } from './occlusion.js';
 import { SNAP } from './layout/setbacks.js';
 import { onPatch } from './waterSites.js';
+import { reliefDesc } from './relief.js';
 import { setBack, holeInside, fitBox, footBoxes, boundBox, irregular, FOOT, MAJOR, streetWalls, PASSAGE, clip, intrusion, fillBare } from './setback.js';
 
 export const PQ = 16; // GPU position units per metre: int16 positions relative to each mesh's centre (+-2 km, 6 cm steps)
@@ -27,6 +28,8 @@ export const FAR_NP = 24; // (farRec: numbers kept per building)
 // (Low: no platform beams under a tank, no stair bulkheads on the walk-ups, which have no elevator)
 export const FURN = { low: { seg: 6, units: 0, hatch: 0, both: false, platform: false, stair: false, tanks: 0.75 }, medium: { seg: 8, units: 1, hatch: 1, both: false, platform: true, stair: true },
   high: { seg: 10, units: 2, hatch: 2, both: true, platform: true, stair: true }, ultra: { seg: 12, units: 3, hatch: 2, both: true, platform: true, stair: true } };
+// building relief (relief.js) per tier: the levels built (1 the roofline, 2 the street, 3 the close-up; realCity.js RELIEF_D their reach)
+export const RELIEF_LV = { low: 0, medium: 1, high: 2, ultra: 3 };
 export const half = toHalfFloat;
 export const hash = (a, b) => { let h = (a * 374761393 + b * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 
@@ -58,6 +61,17 @@ export class MeshW {
   // Late triangles (roof furniture): their vertices go with the building's (one run, destruction.js), their indices
   // to a second list drawn after all the others, so a draw range can leave them out far away (CityScenery.update)
   setLate(on) { if (on === this.late) return; [this.idx, this.lidx] = [this.lidx, this.idx]; [this.ni, this.lni] = [this.lni, this.ni]; this.late = on; }
+  // Relief triangles (relief.js, Medium up: cornices, parapets' thickness, storefronts, ledges), by level k 1..3: their
+  // vertices with the building's (one run, destruction.js), their indices in a list per level, drawn after the late
+  // ones in level order, so a draw range by distance draws the nearer levels only (CityScenery.update: an LOD chain in
+  // one draw). rel(0): back to the main list. (Not while setLate(true).)
+  rel(k) {
+    const c = this.rcur || 0; if (k === c) return;
+    if (!this.rx) { this.rx = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)]; this.rn = [0, 0, 0]; }
+    if (c) { [this.idx, this.rx[c - 1]] = [this.rx[c - 1], this.idx]; [this.ni, this.rn[c - 1]] = [this.rn[c - 1], this.ni]; }
+    if (k) { [this.idx, this.rx[k - 1]] = [this.rx[k - 1], this.idx]; [this.ni, this.rn[k - 1]] = [this.rn[k - 1], this.ni]; }
+    this.rcur = k;
+  }
   grow(need) {
     if (need <= this.cap) return;
     const cap = Math.max(need, this.cap * 2), cp = (A, T, k) => { const b = new T(cap * k); if (A) b.set(A.subarray(0, this.n * k)); return b; };
@@ -473,7 +487,8 @@ export class CityBuilder {
     const H = city.hdr; this.city = city; this.q = H.q; this.T = H.tile; this.qn = qn; this.water = water; // (the place's water level: aboveWater)
     this.grid = new Map(); // 50 m cells -> collision boxes
     this.furn = FURN[qn] ?? FURN.medium; // roof furniture: every tier, its detail by tier
-    this.roofStats = { flat: 0, tanks: 0, bulkheads: 0, plant: 0, units: 0, hatches: 0, cake: 0, screen: 0, copper: 0, flood: 0, crownBox: 0, cells: {}, cols: new Set() }; // (what the roofs got: tools/test/bldcheck.js; crownBox: a crown's plant room or cap, a box instance like the roofs')
+    this.relLv = RELIEF_LV[qn] ?? 0; // building relief levels built (relief.js; none at Low)
+    this.roofStats = { flat: 0, tanks: 0, bulkheads: 0, plant: 0, units: 0, hatches: 0, cake: 0, screen: 0, copper: 0, flood: 0, crownBox: 0, rParapet: 0, rCornice: 0, rBracket: 0, rLedge: 0, rSill: 0, rSign: 0, rAwning: 0, rCanopy: 0, rBulk: 0, cells: {}, cols: new Set() }; // (what the roofs got: tools/test/bldcheck.js; crownBox: a crown's plant room or cap, a box instance like the roofs')
     this.tiles = new Map(); let ord0 = 0; for (const t of H.tiles) { this.tiles.set(t[0] + ',' + t[1], { i: t[0], j: t[1], off: t[2], nTall: t[3], nLow: t[4], low: null, ord0 }); ord0 += t[3]; } // (ord0: its first tall record's place in city.bin's order)
     this.masts = masts; this.hole = hole; this.helipads = helipads;
     this.ov = null; this.tp = null; this.ovStats = { used: 0, miss: 0, left: 0 }; this.curLines = null;
@@ -533,7 +548,7 @@ export class CityBuilder {
       const ck = this.cellKey(R.P, TALL_CELL), a = M.ni, la = M.lni, v0 = M.n;
       pk.cell = ckOf.get(ck) ?? ckOf.set(ck, ckOf.size).get(ck); pk.top = rc.top;
       const fk = 0; M.fw = fws.get(fk); if (!M.fw) fws.set(fk, (M.fw = this.furnWriter(M.cx, M.cz))); /* (the whole group's roof furniture one writer at its centre: an InstancedMesh per kind per group, not per 1 km cell, #474) */
-      this.lastFoot = this.lastBase = null; this.curOrd = rc.ord; this.bt = rc.t; this.building(M, R, true); this.tapeLeft(); this.curOrd = null; this.tp = null; this.bt = null;
+      const rd0 = M.rd?.length ?? 0; this.lastFoot = this.lastBase = null; this.curOrd = rc.ord; this.bt = rc.t; this.building(M, R, true); if (M.rd) for (let k = rd0; k < M.rd.length; k++) M.rd[k].ck = ck; /* (its relief's cell: realCity.js) */ this.tapeLeft(); this.curOrd = null; this.tp = null; this.bt = null;
       const ob = M.n > v0 && this.occluder(R, true); if (ob) { ob.ck = ck; ob.t = rc.t; occ.push(ob); }
       let c = cells.get(ck); if (!c) cells.set(ck, (c = []));
       c.push(a, M.ni, la, M.lni, rc.top); // (its main and late index runs)
@@ -816,6 +831,9 @@ export class CityBuilder {
     ring(P, false, wIo); holes.forEach((h, k) => ring(h, true, wIh[k]));
     M.top = 0;
     if (cut) { this.passage(M, P, pass, yBase, yPass, inPass); this.passages.push([mx, mz, pass.length]); }
+    // ---- relief (Medium up: relief.js): what it needs kept with the writer (M.rd), its meshes made near the camera only
+    // (realCity.js relStream: a few hundred vertices a building, for every building in reach, would be ~60 M at Ultra)
+    if (this.relLv && !st.kiosk && ((roof === 'flat' && !part && parapet > 0) || (F2 && !raised))) (M.rd ??= []).push(reliefDesc({ P, st, F2, street, yFloor, eave, wTop, parapet: roof === 'flat' && !part ? parapet : 0, yfV, flV, raised, cut, top, kind, tall, o: R.o, seed: M.seed, yg: M.yg }));
     // ---- roof
     let rLook = null, iR0 = M.ni, iR1 = M.ni;
     if (roof === 'flat') {
@@ -913,7 +931,7 @@ export class CityBuilder {
       if (o.gH > 0 && hFl - o.gH < 2.4) o = {}; // (no room for a floor over the ground floor: the floors' v would blow up)
       // (the cornice: cut stone or painted metal, cream over brick, whatever the parapet behind it is made of)
       const fr = cornice ? { top: C.LIME, bandCol: brick ? stone : undefined, ...o } : { top, ...o };
-      return { front: facade({ upper: u, cornice, ...fr }), rear: facade({ upper: u, top, cornice: false }), gH: o.gH ?? 0, endDoor: !!o.endDoor };
+      return { front: facade({ upper: u, cornice, ...fr }), rear: facade({ upper: u, top, cornice: false }), gH: o.gH ?? 0, endDoor: !!o.endDoor, shop: !!o.shop, band: o.band ?? 0, bandCol: o.bandCol ?? null, cornice }; // (shop, band, cornice: relief.js)
     };
     if (kind === 2 || hFl < 4) return null;
     if (st.glass) return hFl >= 6.5 ? mk({ ground: C.SHOP3_N, gH: hFl > 9 ? 5 : hFl - 3, band: 0.35, bandCell: C.METAL, bandCol: 0x2a2c30 }) : mk({}); // (a low glass block: its lobby a storey, one floor over it)
