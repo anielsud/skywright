@@ -9,6 +9,7 @@ import { sampleTile } from './ground.js';
 import { grant, spent } from './frameBudget.js';
 import { terrainMaterial } from './shaders.js';
 import { FarField } from './farfield.js';
+import { placeLook } from './placeLook.js';
 
 const RADIUS = 4.3; // tiles (centre distance) kept around the camera
 
@@ -18,8 +19,9 @@ export class TerrainTiles {
     this.size = world.size / 4; // the core map is exactly 4x4 tiles: indices -2..1
     this.tiles = new Map(); this.queue = [];
     this.group = new THREE.Group(); world.group.add(this.group);
-    // texels per tile at full detail: the core's bake spacing
-    this.texR = Math.round(world.q.bake * world.coreK / 4);
+    // texels per tile at full detail: the core's bake spacing, or a place's finer one (placeLook.js tiles.texR: the Grand
+    // Canyon's walls past the core's edge, #565)
+    this.texR = Math.max(Math.round(world.q.bake * world.coreK / 4), placeLook(world.loc.id).tiles?.texR || 0);
     this.white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); this.white.needsUpdate = true;
     this.lastCam = null; this.treeCam = null;
     this.far = new FarField(world, this); // coarse land beyond the tiles, out to the haze

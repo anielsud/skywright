@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.372.0', items: [
+    "The Grand Canyon looks more like the real thing: red rock layers down the walls, cliffs dark in the shade, and sharper canyon walls far away.",
+  ] },
   { v: '1.371.0', items: [
     "New York's buildings get real 3D detail at higher graphics settings: on Medium the rooftops have thick parapets and big overhanging cornices (dark wooden ones on the brownstones, painted metal on the old tenements, stone and green copper on the grand apartment buildings). On High the shops at street level get pillars, colourful sign boards and awnings, and on Ultra you can even see the little brackets under the cornices. Fly low down a street on High or Ultra to see them! Low looks the same as before.",
   ] },
