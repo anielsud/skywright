@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.369.0', items: [
+    "At the Grand Canyon the forests are real now: pine and juniper woods all around the airport, Tusayan and Grand Canyon Village, traced tree by tree from aerial photos, and the dark forest on the rim carries on into the distance instead of stopping in a green lawn. The canyon jump is a little quicker to draw, too.",
+  ] },
   { v: '1.368.0', items: [
     "New York starts faster: the streets around your plane are now laid out while the city is being built, so the loading screen doesn't have to wait for them afterwards. The hangar also gets the parked planes and boats ready while you're designing.",
   ] },
