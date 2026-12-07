@@ -12,8 +12,9 @@ Needs:  numpy, scipy, Pillow; the cached OSM and buildings (bake.py, city.py), U
 Built locally and committed, never on deploy. Deterministic: the same inputs give the same bytes.
 
 Why not the mapped classes: OSM gives a park one value (28 / 255, ~0.1: a handful of trees in Central Park) and maps
-few of its woods. Why the photo and not NYC's land cover: one rule for the whole square, New Jersey's parks (the
-Palisades, Liberty State Park) included, and the cover stays the photo the ground is painted with.
+few of its woods. Inside New York City (a place with landCover=True) the city's LiDAR land cover replaces the photo
+(landcover.py, #574): the photo reads a lawn with big scattered trees as woods (two thirds of Central Park). The photo
+stays for New Jersey's parks (the Palisades, Liberty State Park), outside the land cover.
 
 How: a photo pixel is a tree when it is green (excess green) and either rough (a crown's leaves and shadows: lawns are
 smooth) or dark (the shade inside a stand). A cover pixel's (6.8 m) density is the share of its photo pixels that are
@@ -84,7 +85,13 @@ def apply(L, cover, cache, log=print, H=None):
         tree[sel] = T[qy, qx]
     f = tree.reshape(len(i), -1).mean(1)
     f = np.where(C[j, i] == 255, np.maximum(f, WOOD_MIN), f)
-    C[j, i] = np.clip(1 + np.round(f * 16) / 16 * 254 + 0.5, 1, 255).astype(np.uint8)  # (17 levels, as rgb_forest; 1: grows nothing, not paved)
+    if L.get('landCover'):  # (inside the city: its LiDAR land cover's canopy share instead, landcover.py, #574)
+        import landcover
+        lc, inside = landcover.canopy(L, cache, i, j, N, log)
+        if os.environ.get('SKY_LC_DUMP'): np.savez_compressed(os.environ['SKY_LC_DUMP'], i=i, j=j, naip=f, lc=lc, inside=inside)
+        f = np.where(inside, lc, f)
+        C[j, i] = landcover.code(f, inside)
+    else: C[j, i] = np.clip(1 + np.round(f * 16) / 16 * 254 + 0.5, 1, 255).astype(np.uint8)  # (17 levels, as rgb_forest; 1: grows nothing, not paved)
     log(f'  park trees: mean density {f.mean():.3f} (was {(np.asarray(cover)[j, i].astype(np.float32) - 1).mean() / 254:.3f})', flush=True)
     return Image.fromarray(C)
 
