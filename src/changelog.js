@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.382.0', items: [
+    "Lauterbrunnen has waterfalls now: watch Staubbach Falls pour down the cliff above the village, with mist at the bottom.",
+  ] },
   { v: '1.381.0', items: [
     "Faraway buildings no longer sparkle and crawl as you fly: once their windows get too small to see one by one, the walls fade smoothly into their real colours. Up close the windows look exactly the same as before.",
     "Medium graphics now smooths jagged edges too (it had none), and the Smooth edges setting now works on every graphics setting.",
