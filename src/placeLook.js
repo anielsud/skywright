@@ -105,6 +105,29 @@ const LOOKS = {
       { name: 'Mattenbach', lat: 46.546543, lon: 7.909857, w: 8 },
     ],
   },
+  // Bora Bora (#567): a drowned volcano's remains. Mount Otemanu (727 m) and Pahia (661 m) are dark basalt towers and
+  // ridges, sheer for 200-400 m, with jungle up to the foot of the cliffs and in green tufts on every ledge
+  islands: {
+    // Sentinel-2's slopes come out emerald under the game's light (#567 item 5); the island's photos are deep, slightly
+    // yellow jungle greens
+    grade: { sat: 0.85, tint: [1.08, 1, 0.92] },
+    // the towers stand 2-6 km from most of the lagoon, on the streamed tiles: a vertex every 57 m, not Low's 115 (round
+    // humps), as the canyon's walls
+    tiles: { texR: 192 },
+    // traced from photos of Otemanu (Wikimedia Commons: 'Mount Otemanu, Bora Bora - French Polynesia', 'Bora Bora' aerial):
+    // the walls dark grey-brown basalt (sun ~120,118,110, shade ~45,52,60), stacked lava flows (thin beds a few metres
+    // apart, the odd thick one), streaked dark where water runs, and green on every ledge that holds soil
+    rock: {
+      tilt: [[0, 0, 0]], amount: 0.9, bench: 0, steep: [0.2, 0.45],
+      cliff: { cycle: 14, ledge: 0.25, joint: 0.4, bed: 0.3 },
+      relief: { tile: 48, strength: 0.7, far: 2500, stone: 1 },
+      face: { shade: [0.38, 0.42, 0.5], lit: [0.95, 0.95, 0.97], streak: 0.35, veg: [0x3a5a22, 0.8], beds: 0.06, rust: 0.15 },
+      bands: [
+        [-1e4, 0x3c3a38], // basalt flows
+        [520, 0x484642], // the summit towers: a little paler, weathered
+      ],
+    },
+  },
 };
 const NONE = {};
 export function placeLook(id) { return LOOKS[id] || NONE; }

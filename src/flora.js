@@ -71,7 +71,7 @@ const IMP_K = 8, SOLID_D = 400;
 // two near forms (alpha-tested to SOLID_D, the 8-spoke star to MID_D) draw from their own instance buffer of just the
 // trees within MID_D + NEAR_PAD of the camera (refilled as it moves NEAR_MOVE m), not every chunk's every tree with
 // all but a few collapsed in the vertex shader: at Lauterbrunnen's cruise that was 1.61M of the frame's 1.9M triangles
-const MID_D = 700, MID_K = 1.2, NEAR_PAD = 150, NEAR_MOVE = 75;
+const MID_D = 700, MID_K = 1.2, NEAR_PAD = 150, NEAR_MOVE = 75, NEAR_RINGS = 48;
 // the trees' meshes (models and impostors, all alpha-tested but Low's solid far form) draw after the rest of the opaque
 // world (renderOrder 0), before the sky (world.js, 1e4): the buildings and the ground in front of them reject their
 // fragments by depth first (#543; a shader with discard can't write early depth itself)
@@ -941,14 +941,22 @@ export class Flora {
     if (N.at && N.at.distanceToSquared(cam) < NEAR_MOVE * NEAR_MOVE && (!N.dirty || this.frame - N.f < 10)) return; // (a cell's change: at most every 10 frames while the cells stream in)
     N.dirty = false; N.at = cam.clone(); N.f = this.frame;
     const R = MID_D + NEAR_PAD, R2 = R * R, vars = this.vars, i0 = Math.floor((cam.x - R) / CELL), i1 = Math.floor((cam.x + R) / CELL), j0 = Math.floor((cam.z - R) / CELL), j1 = Math.floor((cam.z + R) / CELL);
-    let B = N.B, n = 0;
-    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
-      const c = this.cells.get(this.key(i, j)); if (!c || !c.data) continue;
-      const d = c.data, m = c.dense ? c.n - (c.sn ? 0 : c.nRest || 0) : c.nBase;
-      for (let k = 0; k < m; k++) {
-        const o = k * STRIDE, x = d[o], y = d[o + 1], z = d[o + 2]; if ((x - cam.x) ** 2 + (y - cam.y) ** 2 + (z - cam.z) ** 2 > R2) continue;
-        if (n >= B.cap) { const B2 = this.impBuf(Math.ceil(B.cap * 1.6)); B2.pos.set(B.pos); B2.data.set(B.data); B.g.dispose(); B = N.B = B2; for (const me of N.meshes) me.geometry = B.g; }
-        const V = vars[d[o + 4]]; B.pos[n * 4] = x; B.pos[n * 4 + 1] = y; B.pos[n * 4 + 2] = z; B.pos[n * 4 + 3] = V.small ? -d[o + 3] : d[o + 3]; B.data[n * 2] = d[o + 4]; B.data[n * 2 + 1] = d[o + 5]; n++;
+    // (Bora Bora #567) written front to back: a counting sort into NEAR_RINGS distance rings, so the nearer crowns are
+    // drawn (and write depth) first and the ones behind them fail the depth test unshaded. Dense forest seen from
+    // low down stacks ~3 alpha-tested crowns a pixel; O(n), two passes over the trees in reach
+    let B = N.B, n = 0; const cnt = (N.cnt ||= new Uint32Array(NEAR_RINGS + 1)); cnt.fill(0);
+    const rk = NEAR_RINGS / R;
+    for (let pass = 0; pass < 2; pass++) {
+      if (pass) { for (let r = 0, a = 0; r <= NEAR_RINGS; r++) { const c = cnt[r]; cnt[r] = a; a += c; } if (n > B.cap) { const B2 = this.impBuf(Math.ceil(n * 1.3)); B.g.dispose(); B = N.B = B2; for (const me of N.meshes) me.geometry = B.g; } }
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+        const c = this.cells.get(this.key(i, j)); if (!c || !c.data) continue;
+        const d = c.data, m = c.dense ? c.n - (c.sn ? 0 : c.nRest || 0) : c.nBase;
+        for (let k = 0; k < m; k++) {
+          const o = k * STRIDE, x = d[o], y = d[o + 1], z = d[o + 2], q = (x - cam.x) ** 2 + (y - cam.y) ** 2 + (z - cam.z) ** 2; if (q > R2) continue;
+          const r = Math.min(NEAR_RINGS - 1, Math.floor(Math.sqrt(q) * rk)); // (rings ~18 m wide)
+          if (!pass) { cnt[r]++; n++; continue; }
+          const w = cnt[r]++, V = vars[d[o + 4]]; B.pos[w * 4] = x; B.pos[w * 4 + 1] = y; B.pos[w * 4 + 2] = z; B.pos[w * 4 + 3] = V.small ? -d[o + 3] : d[o + 3]; B.data[w * 2] = d[o + 4]; B.data[w * 2 + 1] = d[o + 5];
+        }
       }
     }
     const g = B.g; g.instanceCount = n; N.n = n;
@@ -1279,15 +1287,19 @@ export class Flora {
     const lo = this.loCut.value + 35, lo2 = lo * lo, nr = Math.min(this.T.near, this.loCut.value * 0.7), nr2 = nr * nr;
     for (const V of this.vars) V.nNear = V.nHi = 0;
     const i0 = Math.floor((cam.x - lo) / CELL), i1 = Math.floor((cam.x + lo) / CELL), j0 = Math.floor((cam.z - lo) / CELL), j1 = Math.floor((cam.z + lo) / CELL);
-    const vars = this.vars;
+    const vars = this.vars, L = [];
+    // (#567) front to back, so the nearer crowns write depth first and the ones behind fail the depth test unshaded
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+      const c = this.cells.get(this.key(i, j)); if (!c || !c.data) continue;
+      const d = c.data, n = c.dense ? c.n : c.nBase;
+      for (let k = 0; k < n; k++) { const o = k * STRIDE, dd = (d[o] - cam.x) ** 2 + (d[o + 1] - cam.y) ** 2 + (d[o + 2] - cam.z) ** 2; if (dd <= lo2) L.push({ d, o, dd }); }
+    }
+    L.sort((a, b) => a.dd - b.dd);
     for (let pass = 0; pass < 2; pass++) {
       let overflow = false;
-      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
-        const c = this.cells.get(this.key(i, j)); if (!c || !c.data) continue;
-        const d = c.data, n = c.dense ? c.n : c.nBase;
-        for (let k = 0; k < n; k++) {
-          const o = k * STRIDE, x = d[o], y = d[o + 1], z = d[o + 2], dd = (x - cam.x) ** 2 + (y - cam.y) ** 2 + (z - cam.z) ** 2;
-          if (dd > lo2) continue;
+      {
+        for (const { d, o, dd } of L) {
+          const x = d[o], y = d[o + 1], z = d[o + 2];
           const V = vars[d[o + 4]], near = dd < nr2, which = near ? 'near' : 'hi', idx = near ? V.nNear++ : V.nHi++, m = V[which];
           if (idx >= m.instanceMatrix.count) { overflow = true; continue; }
           const s = d[o + 3], cy = Math.cos(d[o + 5]) * s, sy = Math.sin(d[o + 5]) * s, e = m.instanceMatrix.array, b = idx * 16;

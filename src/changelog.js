@@ -2,6 +2,10 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.390.0', items: [
+    "Bora Bora looks more like the postcards: Mount Otemanu is a sharp dark rock spire now, waves break in white surf along the outer reef, the lagoon is dotted with coral, and the little reef islands are covered in coconut palms.",
+    "The jungle on Bora Bora is quicker to draw, so the game runs smoother there.",
+  ] },
   { v: '1.389.0', items: [
     "In Lauterbrunnen the rivers and mountain streams now shine as milky turquoise water with white rapids, so you can follow them down the valley from the air.",
     "Lauterbrunnen's valley looks more like a postcard: sunny yellow-green meadows, blue-grey shadows on the cliffs, hazy blue mountains in the distance, and more wooden chalets with grey roofs in the villages.",

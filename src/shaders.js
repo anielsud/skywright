@@ -641,7 +641,7 @@ export function waterMaterial(o) {
   };
   if (!o.U) Object.assign(U, FOG);
   const mat = new THREE.ShaderMaterial({
-    uniforms: U, defines: { ...(o.shore ? { WATER_SHORE: '' } : {}), ...(o.vdepth ? { WATER_VDEPTH: '' } : {}), ...(o.lite ? { WATER_LITE: '' } : {}) }, // (vdepth: the ground's depth under each vertex given (aDepth), not read from the fine grid: the baked layout's water, layout/runtime.js)
+    uniforms: U, defines: { ...(o.shore ? { WATER_SHORE: '' } : {}), ...(o.vdepth ? { WATER_VDEPTH: '' } : {}), ...(o.lite ? { WATER_LITE: '' } : {}), ...((o.reef ?? U.reef.value) > 0 ? { WATER_REEF: '' } : {}) }, // (vdepth: the ground's depth under each vertex given (aDepth), not read from the fine grid: the baked layout's water, layout/runtime.js)
     vertexShader: /* glsl */`
       varying vec3 vW;
       #ifdef WATER_VDEPTH
@@ -747,7 +747,7 @@ export function waterMaterial(o) {
         float coral = 0.0;
         if (reef > 0.0 && depth > 0.2 && depth < 16.0 && dist < 25000.0) {
           float rn = vnoise(p / 46.0) * 0.55 + vnoise(p / 13.0) * 0.3 + vnoise(p / 3.7) * 0.15;
-          coral = smoothstep(0.5, 0.6, rn) * smoothstep(16.0, 5.0, depth) * smoothstep(0.2, 1.0, depth) * reef;
+          coral = smoothstep(0.5, 0.6, rn) * smoothstep(16.0, 5.0, depth) * smoothstep(0.2, 1.0, depth) * min(1.0, reef * 4.0); // (#567: x4, Bora Bora's 0.15 read as no coral at all; the lagoon's photos are mottled with coral heads)
           seabed = mix(seabed * (0.92 + 0.16 * vnoise(p / 2.1)), vec3(0.19, 0.16, 0.11) + vec3(0.05, 0.08, 0.02) * vnoise(p / 5.0), coral * 0.8);
         }
         // light reaching the seabed and coming back is absorbed per colour (red fastest, then green, blue least): white
@@ -761,6 +761,19 @@ export function waterMaterial(o) {
         float shore = 1.0 - smoothstep(0.0, 1.4, depth);
         float foam = 0.0;
         if (shore > 0.0) { float bands = smoothstep(0.55, 0.95, sin(depth * 4.0 - uTime * 1.6 + texture2D(nrm, p / 37.0).r * 4.0) * 0.5 + 0.5); foam = shore * (0.35 + 0.65 * bands) * foamAmt; }
+        #ifdef WATER_REEF
+        // (Bora Bora #567) surf on the barrier reef: the ocean's swell breaks where the bottom rises steeply to the reef
+        // crest, a white band ~30 m wide along it, the lagoon side calm. The bottom's slope from the screen-space
+        // derivatives of the depth (no extra reads): steep (> ~0.1, the reef's outer wall) and shallow (< ~12 m) is surf;
+        // the lagoon's gentle shores and the beaches keep the foam above. x: metres out from the crest (depth / slope),
+        // the white water rolling out from it to ~60 m, broken up along the reef by drifting noise. Islands only (a define).
+        float slope = length(vec2(dFdx(depth), dFdy(depth))) / max(length(vec2(length(dFdx(p)), length(dFdy(p)))), 0.05);
+        { float x = depth / max(slope, 0.05);
+          float surf = smoothstep(0.07, 0.2, slope) * (1.0 - smoothstep(6.0, 16.0, depth)) * (1.0 - smoothstep(20.0, 65.0, x));
+          float brk = vnoise(p / 23.0 + vec2(uTime * 0.05, -uTime * 0.03)) * 0.6 + vnoise(p / 7.0 - uTime * 0.11) * 0.4;
+          float roll = smoothstep(0.4, 0.9, sin(x * 0.35 - uTime * 1.3 + brk * 5.0) * 0.5 + 0.5);
+          foam = max(foam, surf * mix(0.6, 1.0, roll) * smoothstep(0.15, 0.45, brk + 0.3 * (1.0 - x / 65.0)) * 1.2); }
+        #endif
         float lightAmt = amb * 0.45 + lit * min(1.0, length(sunCol)) * 0.7;
         col = mix(col, vec3(0.9, 0.93, 0.95) * lightAmt, clamp(foam, 0.0, 1.0) * 0.85);
         #ifdef WATER_LITE
