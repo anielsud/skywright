@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.363.0', items: [
+    "Your own plane is a little quicker to draw on Low graphics: its wheels, struts, propeller and cockpit panel are now drawn together with the rest of its plain parts, in fewer pieces. It looks just the same.",
+  ] },
   { v: '1.362.0', items: [
     "New in Settings: Frame pacing. If flying feels jerky on a tablet, try Smooth: the game waits for the graphics chip to nearly catch up before drawing the next picture, so pictures come more evenly and the plane answers your stick sooner. Steady 30 also keeps it to an even 30 pictures a second.",
     "No more little freeze the first time you swoop low over trees or when your plane breaks apart in a crash: those pictures are now made ready while the world loads.",
