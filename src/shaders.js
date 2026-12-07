@@ -463,12 +463,30 @@ export const REAL_GROUND_GLSL = /* glsl */`
   // rockOpt (placeLook.js rock.steep / rock.bench): x how much of its layer's colour the ground below the top layer takes
   // however flat (the Grand Canyon's benches 0.4; Lauterbrunnen's meadows 0), y..z the steepness (1 - n.y) over which a
   // face turns to rock (the canyon from 0.03: its slopes are all rock; Lauterbrunnen's steep meadows stay green)
+  // rockShd / rockLit (placeLook.js rock.face; #566 v2): rgb a wall's colour turned from the sun / in it (the canyon's
+  // darker and redder / warm); rockShd.w 1: each fade by the pixel's footprint from its distance and the smooth normal,
+  // 0: by fwidth(y), which is constant over each triangle of the 20 m ground, so a fade part way switched triangle by
+  // triangle: Lauterbrunnen's walls showed the mesh as a fine brick grid; rockLit.w how dark the water streaks down the
+  // faces; rockVeg: rgb the colour (linear) of the grass and shrubs on the ledges, w how much; rockFace.x the
+  // limestone's beds' tone, y the rust between the streaks. All 0 (the canyon): the same as before. (A ragged forest
+  // edge, the streaks' noise added to the steepness, combed the walls' feet into teeth: the edge is a wider ramp,
+  // placeLook.js rock.steep, and the streaks fade out into it.)
   uniform vec4 rockBand[${ROCK_N}]; uniform vec4 rockK; uniform vec4 rockSun; uniform vec4 rockRim; uniform vec4 rockCliff; uniform vec4 rockOpt;
+  uniform vec4 rockShd; uniform vec4 rockLit; uniform vec4 rockVeg; uniform vec4 rockFace;
   vec3 rockBands(vec3 c, vec3 n, vec3 p) {
-    float y = p.y - dot(p.xz, rockK.xy) - rockK.z, fw = fwidth(y); // (outside the branch: derivatives)
+    vec3 vd = cameraPosition - p; float dist = length(vd);
+    float y = p.y - dot(p.xz, rockK.xy) - rockK.z, fw = mix(fwidth(y), dist * 0.0016 / max(abs(dot(n, vd)) / max(dist, 1.0), 0.25), rockShd.w); // (outside the branch: derivatives)
     if (rockK.w <= 0.0 || p.y < 1.0) return c;
     float st = 1.0 - n.y, lc = dot(c, vec3(0.2126, 0.7152, 0.0722)), top = smoothstep(-30.0, 30.0, y - rockBand[${ROCK_N - 1}].w);
     c = mix(c, lc * rockRim.rgb, rockRim.w * top * (1.0 - smoothstep(0.05, 0.2, st)));
+    // (v2) streaks down the faces, three widths (~75, 30, 11 m; the finest gone before it shimmers), broken down the face.
+    // Their coordinate runs along the wall: the wall's facing in 32 steps (11.25 deg), the two nearest blended, so a
+    // streak follows the fall line within ~6 deg (x and z alone crossed a diagonal wall's streaks over each other; the
+    // normal's own direction put the 20 m ground's facets into them, times the distance from the map's middle)
+    float ang = atan(n.z, n.x) * 5.092958, a0 = floor(ang), w1 = smoothstep(0.3, 0.7, ang - a0); vec2 ag = vec2(a0, a0 + 1.0) * 0.19635;
+    vec2 tq = p.z * cos(ag) - p.x * sin(ag); float fs = 1.0 - smoothstep(2.0, 8.0, fw);
+    vec2 sA = sin(tq * 0.083 + y * 0.004), sB = sin(tq * 0.21 + 1.7), s2 = sA * 0.45 + sB * 0.25 + sin(tq * 0.57 + 4.2 + y * 0.012) * (0.2 * fs) + 0.45 * sin(y * 0.019 + tq * 0.031);
+    float sa = mix(sA.x, sA.y, w1), sn = mix(s2.x, s2.y, w1), streak = smoothstep(0.25, 0.75, sn), rust = smoothstep(0.3, 0.6, mix(sB.x, sB.y, w1)) * (1.0 - streak);
     float a = rockK.w * max(smoothstep(rockOpt.y, rockOpt.z, st), rockOpt.x * (1.0 - top));
     vec3 b = rockBand[0].rgb;
     for (int i = 1; i < ${ROCK_N}; i++) b = mix(b, rockBand[i].rgb, clamp((y - rockBand[i].w) * 0.125 + 0.5, 0.0, 1.0));
@@ -487,7 +505,13 @@ export const REAL_GROUND_GLSL = /* glsl */`
     float tone = rockCliff.y * bed * (0.3 + 0.7 * h) * (0.25 * lip - 0.47 * u + 0.23 * bench - 0.18) // (the taller cliffs' ledges bolder)
       - rockCliff.z * kJ * sk * (0.4 - 0.22 * bw - 0.18 * bench) + rockCliff.w * bed * (0.1 * h - 0.05 + 0.05 * sin(yy * 2.9));
     c *= (1.0 + tone) * (1.0 + rockCliff.w * bed * (vec3(-0.07, -0.04, 0.03) + h * vec3(0.09, 0.03, -0.08) - bench * vec3(0.12, 0.13, 0.27))); // (the cliffs' faces greyer, the benches' scrub olive; beds grey and cream by turns)
-    return c * mix(vec3(1.0), mix(vec3(0.46, 0.4, 0.42), vec3(1.08, 1.0, 0.94), sl), wall);
+    // (v2) the limestone's beds (~57 and ~17 m), the streaks dark (some rusty), and the ledges grown over: a thin band at
+    // the top of some cycles, broken along the wall; far off, where a ledge is under a pixel, a faint green over the face
+    // (all on the rock alone, rk: not the meadows; the streaks fade out towards the forest's edge, not combed into it)
+    float rk = a / rockK.w, rk2 = rk * rk * cliff, lv = smoothstep(0.72, 0.84, f) * step(0.45, h) * smoothstep(-0.3, 0.2, sa), fl = 1.0 - smoothstep(2.5, 9.0, fw);
+    c *= (1.0 + rockFace.x * rk2 * (0.6 * sin(yy * 0.11) + 0.4 * fs * sin(yy * 0.37 + h * 3.0))) * (1.0 - rockLit.w * rk2 * streak) * (1.0 + rockFace.y * rk2 * rust * vec3(0.06, -0.03, -0.12));
+    c = mix(c, rockVeg.rgb * (0.75 + 0.5 * h), rockVeg.w * rk * cliff * mix(0.12, lv, fl));
+    return c * mix(vec3(1.0), mix(rockShd.rgb, rockLit.rgb, sl), wall);
   }
   vec3 realGround(vec3 c, vec3 n, vec3 p) {
     float lit = max(dot(n, satSun), 0.0) * 0.75 + 0.25, ref = max(satSun.y, 0.2) * 0.75 + 0.25;
