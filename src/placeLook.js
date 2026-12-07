@@ -5,9 +5,12 @@
 //   out cream. Matched looking straight down from 3 km against the imagery itself (#565): hue 32 / saturation 0.40 /
 //   value 0.74 (the photo 33 / 0.37 / 0.63; aerial photos of the canyon 21 / 0.44 / 0.73; before 43 / 0.11 / 0.74).
 //   rock: the rock layers on steep faces (shaders.js rockBands), which the photo seen from above can't show.
-//     bands: [bottom altitude m, sRGB colour as a photo would show it], lowest first (at most ROCK_N); at: the point
-//     where those altitudes hold; rise: how much the layers climb per metre to the north; amount: how much of the
-//     band colour on a steep face (the rest the photo).
+//     bands: [bottom altitude m, sRGB colour as a photo would show it], lowest first (at most ROCK_N); tilt: points
+//     [x, z, dy] where the layers sit dy m above the table (a plane is fitted through them: least squares); amount: how
+//     much of the band colour on a steep face (the rest the photo).
+//     cliff: the close-range rock on steep faces (shaders.js rockBands; it fades out as a pixel grows past its scale):
+//     { cycle: m from one ledge to the next, ledge: how dark the shade under a ledge and how pale its lip, joint: how
+//     dark the vertical cracks, bed: the thin beds' and the cycles' tone }
 import * as THREE from 'three';
 import { ROCK_N } from './shaders.js';
 
@@ -25,10 +28,16 @@ const LOOKS = {
     // Platform 1,140 m, the river at Phantom Ranch 732 m). Colours from aerial photos of the walls (Wikimedia Commons:
     // 'Grand Canyon (Arizona, USA), Luftaufnahme -- 2012', and Mather Point 2013), the reds and the gorge ~25% darker: in
     // the game they come out that much brighter (checked on the drawn walls: Supai/Redwall 194,118,81 against the
-    // photos' ~205,145,110). The layers rise to the north: the North Rim's Kaibab is ~330 m higher, 16 km away (the
-    // game's own heights: 2,100 vs 2,430 m).
+    // photos' ~205,145,110). The layers rise to the north and the east: the rim is the Kaibab's top, and the game's own
+    // heights put it at 2,113 m by the Village, 2,181 m by the jump and 2,461 m on the North Rim. (#565 v3: a rise to the
+    // north alone put the jump's side canyon, 2,181 down to 1,973 m, all in the Kaibab, one pale band.)
     rock: {
-      at: [-6975, -9273], rise: 0.02, amount: 0.8,
+      tilt: [[-6975, -9273, 0], [1351, -10133, 68], [-17216, -22439, 348]], amount: 0.8,
+      // traced from photos of the walls below the South Rim (Wikimedia Commons: 'Grand Canyon National Park- Trail through
+      // Kaibab Limestone 0493', 'Top of Bright Angel Trail 0084', 'Cliffs of Coconino Sandstone on Bright Angel Trail'):
+      // ledges every ~8-10 m, each a cliff of grey-tan limestone over a dark undercut (~0.35 of the face), a pale lip, a
+      // scrubby bench; cracks every few metres down the cliffs; beds alternately grey and cream
+      cliff: { cycle: 9, ledge: 1, joint: 1, bed: 1 },
       // the rims' open ground: brown needle litter and dry grass between the pinyon, juniper and ponderosa (photos of the
       // South Rim's forest floor), not the photo's olive-yellow after the grade (#565 v2: 143,118,51 beside the run-up)
       rim: { colour: 0x6c6656, mix: 0.7, dim: 0.75 },
@@ -52,12 +61,22 @@ export function placeLook(id) { return LOOKS[id] || NONE; }
 
 // shaders.js rockBands' uniforms for place loc (rockK.w 0: none)
 export function rockUniforms(loc) {
-  const r = placeLook(loc.id).rock, band = Array.from({ length: ROCK_N }, () => new THREE.Vector4(0, 0, 0, 1e5)), k = new THREE.Vector4(0, 0, 0, 0), rim = new THREE.Vector4(1, 1, 1, 0);
+  const r = placeLook(loc.id).rock, band = Array.from({ length: ROCK_N }, () => new THREE.Vector4(0, 0, 0, 1e5)), k = new THREE.Vector4(0, 0, 0, 0), rim = new THREE.Vector4(1, 1, 1, 0), cliff = new THREE.Vector4(10, 0, 0, 0);
   if (r) {
     r.bands.slice(0, ROCK_N).forEach(([h, hex], i) => { const c = new THREE.Color(hex); band[i].set(c.r, c.g, c.b, h); }); // (THREE.Color from hex: linear, as the photo's colour in the shader)
-    const th = THREE.MathUtils.degToRad(loc.north || 0), nx = -Math.sin(th) * r.rise, nz = -Math.cos(th) * r.rise; // (north in the game's frame: realworld.js captureSun)
-    k.set(nx, nz, -(nx * r.at[0] + nz * r.at[1]), r.amount);
+    const [nx, nz, c0] = fitPlane(r.tilt); k.set(nx, nz, c0, r.amount); // (the shader: y - dot(p.xz, k.xy) - k.z)
+    if (r.cliff) cliff.set(r.cliff.cycle, r.cliff.ledge, r.cliff.joint, r.cliff.bed);
     if (r.rim) { const c = new THREE.Color(r.rim.colour), l = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; const d = (r.rim.dim ?? 1) / l; rim.set(c.r * d, c.g * d, c.b * d, r.rim.mix); }
   }
-  return { rockBand: { value: band }, rockK: { value: k }, rockSun: { value: new THREE.Vector4(0, 1, 0, 0) }, rockRim: { value: rim } }; // (rockSun: World.groundWB)
+  return { rockBand: { value: band }, rockK: { value: k }, rockSun: { value: new THREE.Vector4(0, 1, 0, 0) }, rockRim: { value: rim }, rockCliff: { value: cliff } }; // (rockSun: World.groundWB)
+}
+
+// dy = a x + b z + c through the points [x, z, dy] (least squares; one point: level, two: along the line between them)
+export function fitPlane(pts) {
+  const n = pts.length, mx = pts.reduce((s, q) => s + q[0], 0) / n, mz = pts.reduce((s, q) => s + q[1], 0) / n, my = pts.reduce((s, q) => s + q[2], 0) / n;
+  let xx = 0, xz = 0, zz = 0, xy = 0, zy = 0;
+  for (const [x, z, y] of pts) { const X = x - mx, Z = z - mz, Y = y - my; xx += X * X; xz += X * Z; zz += Z * Z; xy += X * Y; zy += Z * Y; }
+  const det = xx * zz - xz * xz; let a = 0, b = 0;
+  if (Math.abs(det) > 1e-6 * (xx * zz + 1)) { a = (xy * zz - zy * xz) / det; b = (zy * xx - xy * xz) / det; } else if (xx + zz > 0) { a = xy / (xx + zz); b = zy / (xx + zz); } // (in a line: the slope along it)
+  return [a, b, my - a * mx - b * mz];
 }

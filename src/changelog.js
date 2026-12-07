@@ -2,6 +2,10 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.373.0', items: [
+    "At the Grand Canyon jump, the canyon walls right next to you now look like real rock: stacked ledges with dark shadows under them, pale rims, cracks running down the cliffs and grey and cream layers.",
+    "The walls of the deep gorge at the bottom are rough, cracked rock now, not smooth sand hills.",
+  ] },
   { v: '1.372.0', items: [
     "The Grand Canyon looks more like the real thing: red rock layers down the walls, cliffs dark in the shade, and sharper canyon walls far away.",
   ] },
