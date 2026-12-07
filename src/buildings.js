@@ -85,7 +85,7 @@ export function buildingAtlas(cellPx = 256) {
     if (!A.map) {
       A.map = new THREE.CanvasTexture(cv.col); A.map.colorSpace = THREE.SRGBColorSpace;
       A.data = new THREE.CanvasTexture(cv.dat); A.nrm = new THREE.CanvasTexture(cv.nrm);
-      A.avg = new THREE.DataTexture(cv.avg, NCELL, 2, THREE.RGBAFormat, THREE.UnsignedByteType); // (cellAverages)
+      A.avg = new THREE.DataTexture(cv.avg, NCELL, AVG_ROWS, THREE.RGBAFormat, THREE.UnsignedByteType); // (cellAverages)
       A.avg.magFilter = A.avg.minFilter = THREE.NearestFilter; A.avg.generateMipmaps = false; A.avg.needsUpdate = true;
       for (const t of [A.map, A.data, A.nrm]) { t.anisotropy = 8; t.premultiplyAlpha = false; }
     } else {
@@ -121,25 +121,34 @@ export function packAtlas(A) {
 }
 const LEAN_ANISO = 2; // (the full atlas: 8. Lean walls seen edge-on from the air blur sooner: each anisotropic tap is another read)
 
-// Each cell's average (#564: the window grid shimmered at distance at every tier; the shader blends a cell under ~2 px a
-// bay to this): row 0 its wall's colour (linear, the opaque texels that aren't window, weighted by how much they're
-// not) and, in alpha, its window share and its wall's tint share at 4 bits each (window * 16 + tint, 0..15 each);
-// row 1 its wall's roughness. Read from the pixels the gutter pass already has (no extra readback).
+// Each cell's averages (#564: the window grid shimmered at distance at every tier; the shader blends a cell under ~2 px a
+// bay to these). Two bands (floor lines far away): row 0 the rows outside the cell's window rect (WIN: the spandrel,
+// all of a cell without one), row 2 the rows inside it (the window band; row 0's copy for a cell without one). Each:
+// its wall's colour (linear, the opaque texels that aren't window, weighted by how much they're not) and, in alpha, its
+// window share and its wall's tint share at 4 bits each (window * 16 + tint, 0..15 each). Row 1: the whole cell's
+// wall roughness. Read from the pixels the gutter pass already has (no extra readback).
 const SRGB_LIN = Float32Array.from({ length: 256 }, (_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+const AVG_ROWS = 3;
 function cellAverages(col, dat, W, CELL, pad, cc) {
-  const out = new Uint8Array(NCELL * 4 * 2), st = Math.max(1, Math.round(cc / 48)), b8 = (v) => Math.max(0, Math.min(255, Math.round(v * 255)));
+  const out = new Uint8Array(NCELL * 4 * AVG_ROWS), st = Math.max(1, Math.round(cc / 48)), b8 = (v) => Math.max(0, Math.min(255, Math.round(v * 255)));
   for (let cell = 0; cell < NCELL; cell++) {
-    const x0 = (cell % COLS) * CELL + pad, y0 = Math.floor(cell / COLS) * CELL + pad;
-    let r = 0, g = 0, b = 0, k = 0, win = 0, tint = 0, rough = 0, n = 0;
-    for (let y = y0; y < y0 + cc; y += st) for (let x = x0; x < x0 + cc; x += st) {
-      const i = (y * W + x) * 4, w = dat[i] / 255, kk = (col[i + 3] / 255) * (1 - w);
-      r += SRGB_LIN[col[i]] * kk; g += SRGB_LIN[col[i + 1]] * kk; b += SRGB_LIN[col[i + 2]] * kk; k += kk;
-      tint += dat[i + 1] / 255 * kk; rough += dat[i + 2] / 255 * kk; win += w; n++;
+    const x0 = (cell % COLS) * CELL + pad, y0 = Math.floor(cell / COLS) * CELL + pad, wr = WIN[cell]?.r;
+    const A = [0, 1].map(() => ({ r: 0, g: 0, b: 0, k: 0, win: 0, tint: 0, n: 0 })); let rough = 0, kr = 0;
+    for (let y = y0; y < y0 + cc; y += st) {
+      const v = 1 - (y - y0 + 0.5) / cc, a = A[wr && v >= wr[1] && v < wr[3] ? 1 : 0]; // (v up, as the shader's fu.y)
+      for (let x = x0; x < x0 + cc; x += st) {
+        const i = (y * W + x) * 4, w = dat[i] / 255, kk = (col[i + 3] / 255) * (1 - w);
+        a.r += SRGB_LIN[col[i]] * kk; a.g += SRGB_LIN[col[i + 1]] * kk; a.b += SRGB_LIN[col[i + 2]] * kk; a.k += kk;
+        a.tint += dat[i + 1] / 255 * kk; rough += dat[i + 2] / 255 * kk; kr += kk; a.win += w; a.n++;
+      }
     }
-    const o = cell * 4, kd = k || 1;
-    out[o] = b8(r / kd); out[o + 1] = b8(g / kd); out[o + 2] = b8(b / kd);
-    out[o + 3] = Math.round((win / n) * 15) * 16 + Math.round((k ? tint / kd : 0) * 15);
-    out[NCELL * 4 + o] = b8(k ? rough / kd : 0.85);
+    if (!A[1].n) A[1] = A[0]; if (!A[0].n) A[0] = A[1];
+    for (const [row, a] of [[0, A[0]], [2, A[1]]]) {
+      const o = (row * NCELL + cell) * 4, kd = a.k || 1;
+      out[o] = b8(a.r / kd); out[o + 1] = b8(a.g / kd); out[o + 2] = b8(a.b / kd);
+      out[o + 3] = Math.round((a.win / a.n) * 15) * 16 + Math.round((a.k ? a.tint / kd : 0) * 15);
+    }
+    out[NCELL * 4 + cell * 4] = b8(kr ? rough / kr : 0.85);
   }
   return out;
 }
@@ -671,11 +680,18 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
         #else
         vec4 bDat = textureGrad(tData, auv, gdx, gdy);
         #endif
-        // far away (#564): a cell under ~2 px a bay blends to its average (cellAverages: wall colour, window and tint
-        // shares), from ~5 px. The sample above can't: the gutter caps its mip at 16 texels a cell, so the window grid
-        // shimmered and moired at distance at every tier (no MSAA/SMAA fixes shader aliasing)
-        float pf = smoothstep(0.3, 0.6, fpB); vec4 bAvg = texelFetch(tAvg, ivec2(ii, 0), 0); float bAv = floor(bAvg.a * 255.0 + 0.5), bAw = floor(bAv / 16.0);
-        bTex.rgb = mix(bTex.rgb, bAvg.rgb, pf); bDat.rg = mix(bDat.rg, vec2(bAw, bAv - 16.0 * bAw) / 15.0, pf);
+        // far away (#564): a cell under ~2 px a bay blends to its averages (cellAverages: wall colour, window and tint
+        // shares), from ~3 px. The sample above can't: the gutter caps its mip at 16 texels a cell, so the window grid
+        // shimmered and moired at distance at every tier (no MSAA/SMAA fixes shader aliasing). Not to one flat colour:
+        // to floor lines, the window band's average inside the window rect's rows and the spandrel's outside, box-filtered
+        // over the pixel's height in floors (fpF), and those to the cell's average (fh: the band's share) as a floor goes
+        // from 2 px to 1 px tall. Floor lines are horizontal (a pan doesn't make them flicker) and keep a far tower's scale
+        float pf = smoothstep(0.3, 0.6, fpB), fpF = max(abs(dUx.y), abs(dUy.y)) + 1e-4, fh = clamp(rc.w - rc.y, 0.0, 1.0);
+        vec2 fy = muv.y - rc.y + vec2(0.5, -0.5) * fpF, fF = floor(fy) * fh + clamp(fract(fy), 0.0, fh);
+        float fb = mix((fF.x - fF.y) / fpF, fh, smoothstep(0.5, 1.0, fpF));
+        vec4 bAs = texelFetch(tAvg, ivec2(ii, 0), 0), bAb = texelFetch(tAvg, ivec2(ii, 2), 0);
+        vec2 bAv = floor(vec2(bAs.a, bAb.a) * 255.0 + 0.5), bAw = floor(bAv / 16.0), bAt = bAv - 16.0 * bAw;
+        bTex.rgb = mix(bTex.rgb, mix(bAs.rgb, bAb.rgb, fb), pf); bDat.rg = mix(bDat.rg, mix(vec2(bAw.x, bAt.x), vec2(bAw.y, bAt.y), fb) / 15.0, pf);
         #ifndef BLD_LEAN
         bDat.b = mix(bDat.b, texelFetch(tAvg, ivec2(ii, 1), 0).r, pf);
         #endif
