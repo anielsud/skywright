@@ -726,10 +726,10 @@ const FADE_N = 12;
 function groundFade(m, D, GF) {
   const ob = m.onBeforeCompile, key = m.customProgramCacheKey.bind(m);
   m.onBeforeCompile = function (sh, r) { ob.call(this, sh, r);
-    for (const k of ['satHi', 'satHiR', 'satSun', 'satGain', 'satDeshade', 'satCliff']) sh.uniforms[k] = D[k]; sh.uniforms.uGF = GF;
+    for (const k of ['satHi', 'satHiR', 'satSun', 'satGain', 'satDeshade', 'satCliff', 'satWB', 'rockBand', 'rockK']) sh.uniforms[k] = D[k]; sh.uniforms.uGF = GF;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vGF;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGF = (modelMatrix * vec4(transformed, 1.0)).xz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D satHi; uniform vec4 satHiR; uniform float uGF; varying vec2 vGF;\n' + REAL_GROUND_GLSL)
-      .replace('#include <alphamap_fragment>', `if (uGF < 1.0) { vec2 su = clamp((vGF - satHiR.xy) * satHiR.z, 0.0, 1.0); diffuseColor.rgb = mix(realGround(texture2D(satHi, su).rgb, vec3(0.0, 1.0, 0.0)), diffuseColor.rgb, uGF); }
+      .replace('#include <alphamap_fragment>', `if (uGF < 1.0) { vec2 su = clamp((vGF - satHiR.xy) * satHiR.z, 0.0, 1.0); diffuseColor.rgb = mix(realGround(texture2D(satHi, su).rgb, vec3(0.0, 1.0, 0.0), vec3(0.0)), diffuseColor.rgb, uGF); }
       #include <alphamap_fragment>`); };
   m.customProgramCacheKey = () => key() + '|groundFade';
   return m;

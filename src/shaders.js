@@ -376,7 +376,7 @@ export function terrainMaterial(maps, patch = false) {
         vec4 alb = texture2D(albedoTex, tuv);
         vec4 nrmS = texture2D(normTex, tuv);
         vec3 wn = ${detail ? 'normalize(vWN)' : 'normalize(nrmS.xyz * 2.0 - 1.0)'};
-        ${real ? 'alb.rgb = realGround(satColor(vTW.xz, alb.rgb), wn); alb.a = mix(1.0, alb.a, 0.5); nrmS.a = 0.0;' : ''}
+        ${real ? 'alb.rgb = realGround(satColor(vTW.xz, alb.rgb), wn, vTW); alb.a = mix(1.0, alb.a, 0.5); nrmS.a = 0.0;' : ''}
         float pv = 0.0; // (a city's paved open ground)
         ${real ? `if (coverR.z > 0.0) { // (a uniform, so the same branch for every pixel: the derivatives cityPave takes stay defined)
           pv = cityPaved(vTW.xz, alb.rgb, length(vTW - cameraPosition));
@@ -437,9 +437,25 @@ export function terrainMaterial(maps, patch = false) {
 // the photo already has the light and shadow of the moment it was taken (satSun): take some of that out, so the
 // game's own sun does the shading, and lift it to the game's ground brightness (also layout/runtime.js groundFade: the
 // fine layout's streets turned to the ground's look towards its edge)
+export const ROCK_N = 10; // (rock layers per place at most: placeLook.js)
 export const REAL_GROUND_GLSL = /* glsl */`
-  uniform vec3 satSun; uniform float satGain; uniform float satDeshade; uniform vec4 satCliff;
-  vec3 realGround(vec3 c, vec3 n) {
+  uniform vec3 satSun; uniform float satGain; uniform float satDeshade; uniform vec4 satCliff; uniform vec4 satWB;
+  // A place's rock layers by altitude (placeLook.js rock, World.rockUniforms) on its steep faces, where the photo seen
+  // from above sees no wall: rockBand[i] the colour (linear, like the photo's) from altitude w up, the lowest first;
+  // rockK.xy how much the layers rise per metre across the map, z their offset, w how much of the band (0: none). The
+  // colour takes a third of the photo's light and dark (its shading and texture), and thin beds a few metres apart.
+  uniform vec4 rockBand[${ROCK_N}]; uniform vec4 rockK;
+  vec3 rockBands(vec3 c, vec3 n, vec3 p) {
+    float y = p.y - dot(p.xz, rockK.xy) - rockK.z, fw = fwidth(y); // (outside the branch: derivatives)
+    float a = rockK.w * smoothstep(0.15, 0.45, 1.0 - n.y);
+    if (a <= 0.0) return c;
+    vec3 b = rockBand[0].rgb;
+    for (int i = 1; i < ${ROCK_N}; i++) b = mix(b, rockBand[i].rgb, clamp((y - rockBand[i].w) * 0.125 + 0.5, 0.0, 1.0));
+    b *= 1.0 + 0.06 * sin(y * 0.55) * (1.0 - smoothstep(1.5, 4.0, fw)); // (thin beds ~11 m apart, gone before they shimmer)
+    float lb = dot(b, vec3(0.2126, 0.7152, 0.0722)), lc = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    return mix(c, b * mix(1.0, lc / max(lb, 1e-3), 0.3), a);
+  }
+  vec3 realGround(vec3 c, vec3 n, vec3 p) {
     float lit = max(dot(n, satSun), 0.0) * 0.75 + 0.25, ref = max(satSun.y, 0.2) * 0.75 + 0.25;
     float k = mix(1.0, clamp(ref / lit, 0.65, 2.0), satDeshade);
     // shade in the photo is lit by the blue sky: lifting it must not turn hillsides blue
@@ -450,8 +466,10 @@ export const REAL_GROUND_GLSL = /* glsl */`
     // cliffs: seen from above the satellite hardly sees a wall, and smears the meadow above / forest below down it
     float cliff = smoothstep(0.42, 0.7, 1.0 - n.y) * (1.0 - smoothstep(0.35, 0.6, dot(c, vec3(0.3, 0.59, 0.11))));
     c = mix(c, satCliff.rgb * (0.8 + 0.4 * fract(sin(dot(floor(n.xz * 9.0), vec2(12.9, 78.2))) * 43758.5)), cliff * satCliff.a); // (the place's rock colour)
+    c = rockBands(c, n, p); // (or its rock layers: then satCliff.a is 0)
     c *= vec3(1.0 + 0.06 * sh, 1.0 + 0.03 * sh, 1.0 - 0.3 * sh);
-    return min(c * k * satGain, vec3(0.92));
+    c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, satWB.w); // (the place's grade: placeLook.js)
+    return min(c * k * satGain * satWB.rgb, vec3(0.92)); // (satWB: the photo's white balance against the game's own light, World.groundWB)
   }`;
 
 // Real-world locations (src/realworld.js): two nested squares of satellite imagery, the detailed one fading into

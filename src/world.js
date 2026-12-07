@@ -6,7 +6,8 @@ import { FB } from './frameBudget.js';
 import { makeNoise, mulberry32, clamp, lerp, smoothstep } from './noise.js';
 import { glowTexture, M } from './materials.js';
 import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
-import { FOG, FOG_GLSL, FOG_RING, FogLite, LITE_SPACE, setLiteFog, TUBES, terrainMaterial, waterMaterial } from './shaders.js';
+import { placeLook, rockUniforms } from './placeLook.js';
+import { FOG, FOG_GLSL, FOG_RING, FogLite, LEAN_U, LITE_SPACE, setLiteFog, TUBES, terrainMaterial, waterMaterial } from './shaders.js';
 import { Atmosphere, skyMaterial, cloudNoiseTexture } from './sky.js';
 import { CloudField, deckMaterial } from './clouds.js';
 import { flattenGrid, flattenHi, buildRoadMeshes, gradeReal, roadSurface, cityGround, plazaIndex } from './roads.js';
@@ -133,7 +134,7 @@ export class World {
     if (this.loc.real && !this.real) throw new Error('location data not loaded');
     this.startAt = opts.layoutAt || null; this.startHeli = !!opts.heli; // (where the flight starts, about: what's built at load first, the rest after (realCity.js buildTall))
     this.layout = this.real?.layout?.index?.chunks?.length ? new Layout(this, this.real.layout.index, this.real.layout.dir) : null; // the baked road layout (#294): its chunks stream in about the camera
-    if (this.real) { this.real.paintHi = (bmp, r, gain) => { const b = groundMapped(bmp, this.real.mapBmp); return paintInfieldImagery(this, b, r, gain) || (b !== bmp ? b : null); }; Object.assign(this.detailU, this.real.uniforms()); } // (the airport's infield painted into the imagery: airportGround.js; over the layout's ground map, groundMap.js)
+    if (this.real) { this.real.paintHi = (bmp, r, gain) => { const b = groundMapped(bmp, this.real.mapBmp); return paintInfieldImagery(this, b, r, gain) || (b !== bmp ? b : null); }; Object.assign(this.detailU, this.real.uniforms(), { satWB: { value: new THREE.Vector4(1, 1, 1, 1) } }, rockUniforms(this.loc)); if (this.detailU.rockK.value.w) this.detailU.satCliff.value.w = 0; } // (the airport's infield painted into the imagery: airportGround.js; over the layout's ground map, groundMap.js)
     this.real?.attach(this); // land past its baked squares streams in while flying (src/geostream.js) and rebuilds what it changes
     this.landUniforms(); // no bake on real places: rivers/lakes off (and compiled out of the terrain shader)
     this.size = this.loc.core || 22000; // (a real place can ask for a bigger detailed core: New York's reaches the Statue of Liberty)
@@ -939,6 +940,7 @@ export class World {
     const skyC = new THREE.Color(0x9ec4ff).lerp(new THREE.Color(0xffb27a), golden * 0.5).lerp(new THREE.Color(0x0a1020), 1 - day).lerp(grey(0.3 + day * 0.7), dark * 0.85);
     this.hemi.color.copy(skyC); this.hemi.groundColor.set(0x4a4436).multiplyScalar(0.3 + day * 0.7);
     this.hemi.intensity = 0.25 + day * 0.9 + (el < 0 ? 0.08 + 0.4 * moonK : 0);
+    this.groundWB(sunCol, day);
     // fog / horizon: the sky's own horizon colour, greyed by cloud cover
     const hz = this.atmo.horizon.clone(), zen = this.atmo.zenith.clone();
     const hzMax = Math.max(hz.r, hz.g, hz.b);
@@ -1031,6 +1033,22 @@ export class World {
     if (this.windowMats) for (const m of this.windowMats) m.emissiveIntensity = 3.5 * smoothstep(0, 0.12, this.lightsK);
     this.space?.onLighting();
     this.envDirty = true;
+  }
+  // The aerial photos are white-balanced for daylight: a sunlit field in them is its true colour. The game lights them
+  // with its sun and a blue sky fill (the hemisphere light, and Low's sky stand-in uLeanK.w or the reflection environment),
+  // which on flat sunlit ground was as strong as the sun: blue 1.8x red, the Grand Canyon's red rock grey and
+  // Lauterbrunnen's meadows teal at Low (#565). satWB divides that light's colour back out of the photo (shaders.js
+  // realGround), so flat sunlit ground shows the photo's colour and slopes facing away still go cool. By day only.
+  groundWB(sunCol, day) {
+    const u = this.detailU?.satWB; if (!u) return;
+    const lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    const L = sunCol.clone().multiplyScalar(this.sun.intensity * Math.max(this.sunDir.y, 0));
+    const sky = this.hemi.color.clone().multiplyScalar(this.hemi.intensity);
+    if (this.qName === 'low') L.add(sky.clone().multiplyScalar(1 + LEAN_U.uLeanK.value.w)); // (Lambert: the hemisphere light plus the lean ground's sky ambient)
+    else L.add(sky).add(this.atmo.zenith.clone().multiplyScalar(0.6).add(this.atmo.horizon.clone().multiplyScalar(0.4)).multiplyScalar(3 * Math.PI * (0.25 + 0.75 * day))); // (the reflection environment's sky: x3 measured against the photo at Medium, #565)
+    const g = placeLook(this.loc.id).grade || {}, gain = 1 + ((g.gain ?? 1) - 1) * day;
+    const t = g.tint || [1, 1, 1], y = lum(L), f = (v, i) => gain * (1 + (t[i] - 1) * day) * clamp(1 + (y / Math.max(v, 1e-4) - 1) * day, 0.5, 2);
+    u.value.set(f(L.r, 0), f(L.g, 1), f(L.b, 2), 1 + ((g.sat ?? 1) - 1) * day);
   }
   updateEnv() {
     if (!this.envDirty) return;
