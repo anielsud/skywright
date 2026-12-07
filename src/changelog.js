@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.392.0', items: [
+    "Cars in New York's tunnels now drive down inside the tunnel, instead of driving on the grass and streets above it.",
+  ] },
   { v: '1.391.0', items: [
     "The Grand Canyon's cliffs are real now: near your plane the walls are built from a super-detailed survey of the canyon, so you can see sheer rock faces, ledges and jagged towers, especially when you fly down into the deep inner gorge.",
     "There's a new Cliff detail setting (Auto, Off, Low, Full) if you want the canyon even smoother or even sharper.",
