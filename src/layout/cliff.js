@@ -1,5 +1,5 @@
 // Cliff detail (#565, #594's follow-up): a place's fine cliff heights (tools/realworld/cliffs.py: cliff.bin.gz, USGS 3DEP
-// on a sp / 8 = 2.44 m lattice, only where the ground is steep and away from roads, rails and pads, faded to 0 round
+// (swissALTI3D at Lauterbrunnen, #597) on a sp / 8 = 2.44 m lattice, only where the ground is steep and away from roads, rails and pads, faded to 0 round
 // it) added to the layout's chunks: their heights lifted by it, and more points where it bends, so the walls get real
 // ledges and sheer faces near the camera, today's mesh further off. Pure (no three.js, no World): the stream workers
 // run meshCliff (layoutWork.js), the page slices each chunk's part of the asset (cliffJob) and adds the chunks the
