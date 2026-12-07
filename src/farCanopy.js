@@ -10,7 +10,7 @@
 // has it), no shadows. Meshes made when first wanted, a few a frame, nearest first. Settings > Whole city to the
 // horizon (CANOPY_ON, with the far city's FAR_ON) turns it off: Flora's trees then reach as far as they did before.
 import * as THREE from 'three';
-import { FOG, LEAN_U } from './shaders.js';
+import { FOG, LEAN_U, LEAN_SHEEN_GLSL } from './shaders.js';
 import { freeze } from './freeze.js';
 import { drawLate, LATE } from './drawOrder.js';
 import { placeLook } from './placeLook.js';
@@ -21,6 +21,7 @@ export const SPLIT = [0, 3500, 6000]; // (m) a block of level l splits into its 
 // cells only for blocks reaching inside 3.5 km, 250 m past 6 km: NYC's views 33-43k -> 21-37k triangles)
 // Settings > Whole city and forests to the horizon (main.js sets it with farCity.js FAR_ON): off, none drawn, Flora's trees as far as before
 export const CANOPY_ON = { on: true };
+const STEEP = 1.2; // (a cell's ground falling more than this x its width: a cliff, no skin)
 const SIDE = 0.8; // (the slopes at a forest's edge: darker, crowns in their own shade)
 
 let _mat = null;
@@ -36,9 +37,9 @@ export function canopyMaterial() {
           transformed.y += mix(-60.0, canH - 0.7, k); } // (nearer than the hand-off: well under the ground, the far terrain's coarser mesh too, and an airport's graded ground: #565)`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uLeanSky; uniform vec4 uLeanK; uniform vec4 satWB;')
       .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), diffuseColor.rgb, satWB.w) * satWB.rgb; /* (the photo colours as the ground has them: its white balance and the place grade, World.groundWB) */')
-      .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nirradiance += uLeanK.w * uLeanSky; /* (the sky light the lean ground has, shaders.js terrainMaterial: the canopy in the colour of the ground under it) */');
+      .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nirradiance += uLeanK.w * uLeanSky; /* (the sky light the lean ground has, shaders.js terrainMaterial: the canopy in the colour of the ground under it) */\n' + LEAN_SHEEN_GLSL);
   };
-  m.customProgramCacheKey = () => 'farCanopy2';
+  m.customProgramCacheKey = () => 'farCanopy3';
   return m;
 }
 
@@ -74,11 +75,15 @@ export function blockGeometry(body, off, B, res, gain = 1, tree = null) {
     C[k * 3] = LIN5[(c >> 11) & 31] * s; C[k * 3 + 1] = LIN6[(c >> 5) & 63] * s; C[k * 3 + 2] = LIN5[c & 31] * s;
     if (tree && ch[k]) for (let q = 0; q < 3; q++) C[k * 3 + q] += (tree[q] * s - C[k * 3 + q]) * tree[3];
   }
-  let n = 0; for (let q = 0; q < mask.length; q++) n += mask[q];
+  // (a cell over a cliff (its ground falling more than STEEP x its width) isn't drawn: the skin's flat triangle stood out
+  // of a sheer wall as black spikes (Lauterbrunnen's walls, #566), and no forest grows there)
+  const steep = (a, b, c, d) => Math.max(gr[a], gr[b], gr[c], gr[d]) - Math.min(gr[a], gr[b], gr[c], gr[d]) > STEEP * res * 4;
+  let n = 0; for (let j = 0; j < B; j++) for (let i = 0; i < B; i++) { const a = j * V + i; if (mask[j * B + i] && !steep(a, a + 1, a + V, a + V + 1)) n++; }
   const I = new Uint16Array(n * 6); let t = 0;
   for (let j = 0; j < B; j++) for (let i = 0; i < B; i++) {
     if (!mask[j * B + i]) continue;
     const a = j * V + i, b = a + 1, c = a + V, d = c + 1;
+    if (steep(a, b, c, d)) continue;
     // (split along the diagonal whose ends differ least: the crowns' bumps keep their shape)
     if (Math.abs(H[a] - H[d]) <= Math.abs(H[b] - H[c])) { I[t++] = a; I[t++] = c; I[t++] = d; I[t++] = a; I[t++] = d; I[t++] = b; }
     else { I[t++] = a; I[t++] = c; I[t++] = b; I[t++] = b; I[t++] = c; I[t++] = d; }
