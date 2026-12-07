@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.366.0', items: [
+    "New York (and every place you've flown before) starts much faster on tablets: the game now gets its paint ready while you're in the hangar and while the map loads, instead of making you wait for it after the world is built.",
+  ] },
   { v: '1.365.0', items: [
     "The tall skyscrapers far away in New York now come together into a smooth skyline sooner after you start flying, so the game has less to draw and runs a little smoother.",
   ] },
