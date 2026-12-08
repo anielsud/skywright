@@ -8,18 +8,25 @@
 //   node --import ./tools/test/node/setup.mjs tools/bake/layout.mjs lauterbrunnen:-4,-3 nyc:-7,25:-6,25
 //     (place:all: every CHUNK-metre square of the layout's extent: the World's core and every one with roads, closed and
 //     with no holes (extentOf); a chunk with nothing of the network in reach is only ground: no file, listed in the index's
-//     `ground` (format.js groundBytes); or place:ix,iz[:ix,iz...]. A place's chunks are baked together:
-//     one height solve)
+//     `ground` (format.js groundBytes); or place:ix,iz[:ix,iz...]. A place:all bake is one height solve; a scoped one
+//     (place:ix,iz...) solves locally, held to the committed full bake (holdOpts, below; tools/roads/README.md "Scoped
+//     bakes"): its chunks come out byte for byte as a full bake's. Chunks more than 2 apart are baked as separate areas, each
+//     its own local solve, on one World)
 // A chunk that fails a check isn't baked: it keeps today's roads,
 // listed in the index's fallback with why. Every baked chunk is checked the game's way (layout-check.mjs, on a worker
 // per core): fixed edges, cover, holes, tarmac drawn - physics, kerbs not physics, the markings on their street's centre
 // line (markcheck.mjs: within DRIFT_MAX), and each shared edge between two baked chunks, at every pair of levels. Writes each chunk as <ix>_<iz>.<hash>.bin.gz (hash: of its bytes) and the
 // place's index.json; removes the files the new index no longer names.
-import { writeFileSync, readdirSync, unlinkSync, mkdirSync, readFileSync } from 'node:fs';
-import { gzipSync } from 'node:zlib';
+import { writeFileSync, readdirSync, unlinkSync, mkdirSync, readFileSync, existsSync, renameSync, statSync } from 'node:fs';
+import { gzipSync, gunzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
-import { pathToFileURL } from 'node:url';
+import { pathToFileURL, fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
+import { dirname } from 'node:path';
+import { serialize, deserialize } from 'node:v8';
 import { worldAt } from '../test/node/world.mjs';
+import { loadReal } from '../../src/realworld.js';
+import { LOCATIONS } from '../../src/world.js';
 import { bakeLayout } from '../../src/layout/bake.js';
 import { CHUNK, LAYOUT_V, decodeLayout, indexChunks, withEdge } from '../../src/layout/format.js';
 import { latticeOf } from '../../src/layout/mesh.js';
@@ -37,11 +44,34 @@ const key = (ix, iz) => ix + ',' + iz, WARN = 0.02, LX_FAIL = 0.05, RAIL_FAIL = 
 // EDGE_ALONG m: each chunk works out where a road's edge crosses the chunk's border from its own copy of the network, and
 // a crossing at x.xx5 rounds to two different centimetres, #603 step 4c's -12,-15|-12,-14: 5 mm apart at one height)
 const EDGE_ALONG = 0.011, sameEdge = (a, b) => a.length === b.length && a.every((p, i) => { if (p === b[i]) return true; const [u, h] = p.split('@'), [v, g] = b[i].split('@'); return h === g && Math.abs(+u - +v) <= EDGE_ALONG; });
+/* (a scoped bake's holds, holdOpts below: here, before the script's bakes run) */
+const REPO = fileURLToPath(new URL('../../', import.meta.url)), FREE = +(process.env.LAYOUT_FREE || 2500), HOLD = 150, REF_KEEP = 4;
+export const refKey = (indexText) => { const ix = JSON.parse(indexText); delete ix.mk; return createHash('sha1').update(JSON.stringify(ix)).digest('hex'); }; /* (the layout's index without its mesh code key: a restamp, restamp.mjs, keeps it) */
 if (import.meta.url === pathToFileURL(process.argv[1]).href) { // (run as a script; all.mjs calls bakePlace)
   const args = process.argv.slice(2);
   if (!args.length) { console.error(readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//')).join('\n')); process.exit(1); }
-  for (const a of args) await bakePlace(a);
+  for (const a of args.flatMap(areasOf)) await bakePlace(a); /* (each area on its own, on one World) */
   process.exit(process.exitCode || 0);
+}
+// a scoped bake's chunks split into areas: chunks within 2 of each other (8-neighbour) one area, each baked on its own (its
+// own local solve: three test areas across the city as one would solve most of it) -> ['place:ix,iz:...', ...]
+export function areasOf(a) {
+  const [id, ...cs] = a.split(':'); if (!cs.length || cs[0] === 'all' || cs[0] === 'rails') return [a];
+  const left = new Set(cs.map((c) => c.split(',').map(Number).join(','))), out = [];
+  while (left.size) { const [s0] = left, comp = [s0]; left.delete(s0);
+    for (let q = 0; q < comp.length; q++) { const [i, j] = comp[q].split(',').map(Number); for (const k of [...left]) { const [p, r] = k.split(',').map(Number); if (Math.abs(p - i) <= 2 && Math.abs(r - j) <= 2) { left.delete(k); comp.push(k); } } }
+    out.push(id + ':' + comp.join(':')); }
+  return out;
+}
+// a scoped bake's World: with the network bake loaded when it's keyed to today's data and network code (as the game loads
+// it: the same roads as working them out, src/netBake.js; ~9 s of New York's World instead of ~24). A full bake works it
+// out (it writes net.bin.gz). SKY_NETBAKE=0: worked out here too
+export async function scopedWorld(id) {
+  /* (the place's data loaded first, offline as worldAt loads it (node/world.mjs), the network bake handed to it; worldAt
+     then builds the World on that same data: loadReal keeps it) */
+  if (process.env.SKY_NETBAKE !== '0') { const f0 = globalThis.fetch; globalThis.fetch = (u, o) => (/^https?:|geo\.bin$/.test(String(u?.url ?? u)) ? Promise.reject(new Error('offline (tests)')) : f0(u, o));
+    try { const D = await loadReal(LOCATIONS[id], 'low'), f = `assets/real/${id}/net.bin.gz`; if (D.net && !D.net.bytes && existsSync(f)) D.net.bytes = new Uint8Array(gunzipSync(readFileSync(f))); } finally { globalThis.fetch = f0; } }
+  const { world } = await worldAt(id), prep = process.env.SKY_NETBAKE !== '0'; console.log(`${id}: network ${world.netBytes ? 'worked out' + (prep ? ' (net.bin.gz is keyed to other data or network code)' : '') : 'from net.bin.gz'}`); return world;
 }
 // one place's bake (a: 'place:all' or 'place:ix,iz[:...]'); world: its World if it's built already; asksOf(world) ->
 // Map('ix,iz' -> Float64Array x, z, ...): points whose height on the chunk's fine mesh the checks give back (setbacks.mjs
@@ -50,7 +80,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) { // (run as a scri
 // -> a summary for all.mjs (heights: the asks' answers in the chunks that passed)
 export async function bakePlace(a, world, asksOf, cache) {
   const [id, ...cs] = a.split(':'), t0 = performance.now(), C = cs[0] === 'all' ? cache : null;
-  const W = async () => (world ||= (await worldAt(id)).world);
+  const W = async () => (world ||= cs[0] === 'all' ? (await worldAt(id)).world : await scopedWorld(id)); /* (a scoped bake's: the network bake loaded, scopedWorld) */
   // ---- the solve: the World, which chunks, the height solve, each chunk's ground lattice (or all that from the cache)
   const hit = C?.get(`${id}/solve`, a); let P = hit?.value, solveKey = hit?.key;
   if (!P) { await W(); P = await solvePlace(id, cs, world, asksOf, performance.now()); if (C) solveKey = C.put(`${id}/solve`, C.traced(), a, P); }
@@ -85,6 +115,7 @@ export async function bakePlace(a, world, asksOf, cache) {
   const dir = `assets/real/${id}/layout/`; mkdirSync(dir, { recursive: true });
   const prev = (() => { try { return JSON.parse(readFileSync(dir + 'index.json', 'utf8')); } catch { return { chunks: [] }; } })(), keep = new Map(cs[0] === 'all' ? [] : indexChunks(prev).map((c) => [key(c.ix, c.iz), c]));
   let bytesAll = 0, lenAll = 0, bytesExtra = 0, filesExtra = 0, groundN = 0;
+  if (cs[0] !== 'all') { const mine = new Set(P.wanted); for (const f of prev.fallback || []) { const k = key(f.ix, f.iz); if (!mine.has(k) && !fallback.has(k)) fallback.set(k, f.why); } } /* (a scoped bake: the other chunks' fallbacks kept in the index, as their files are) */
   const toMesh = []; // (the chunks with files, their bytes as stored: their meshes baked below, #475)
   for (const [q, { ix, iz, bytes: raw0, stats: cst }] of r.chunks.entries()) { const k = key(ix, iz), raw = withEdge(raw0, byKey.get(k).edge, byKey.get(k).outline); if (failed.has(k)) { keep.delete(k); if (process.env.LAYOUT_DUMP) writeFileSync(`${process.env.LAYOUT_DUMP}/${ix}_${iz}.bin`, raw); continue; } // (LAYOUT_DUMP=dir: the failing chunks' bytes, to look at)
     // (raw: with its edge points, from its check: the coarse level's, format.js eg; the densest chunks' outlines too, op)
@@ -104,7 +135,7 @@ export async function bakePlace(a, world, asksOf, cache) {
   const chunksOut = all.filter((c) => c.file).sort((p, q) => p.ix - q.ix || p.iz - q.iz), fb = [...fallback].map(([k, w]) => { const [ix, iz] = k.split(',').map(Number); return { ix, iz, why: w }; }).sort((p, q) => p.ix - q.ix || p.iz - q.iz);
   // (the World's network the layout was baked from, for the game to load instead of working it out: src/netBake.js, #371)
   if (cs[0] === 'all') { if (!P.net) throw new Error(`${id}: the World has no network to bake (netBytes)`); writeFileSync(`assets/real/${id}/net.bin.gz`, gzipSync(P.net, { level: 9 })); }
-  writeFileSync(dir + 'index.json', JSON.stringify({ v: LAYOUT_V, size: CHUNK, mk, chunks: chunksOut, ...(ground.length ? { ground } : {}), fallback: fb, ...(placeRoadsSync(id).measured ? { lanes: 1 } : {}) }) + '\n'); /* (lanes: the place's traffic lanes are baked (lanes.mjs, after this): the game fetches them, #603 step 5) */
+  const ixText = JSON.stringify({ v: LAYOUT_V, size: CHUNK, mk, chunks: chunksOut, ...(ground.length ? { ground } : {}), fallback: fb, ...(placeRoadsSync(id).measured ? { lanes: 1 } : {}) }) + '\n'; writeFileSync(dir + 'index.json', ixText); if (cs[0] === 'all' && r.solved) saveRef(id, ixText, r); /* (lanes: the place's traffic lanes are baked (lanes.mjs, after this): the game fetches them, #603 step 5) */
   // the extent: its chunk pairs where one side is the layout's and the other today's (a chunk that failed a check), and
   // its outer edge against today's terrain there (World.sampleGrid: the skirt's other end), each fine edge point
   let visible = 0, outerN = 0; const outer = [];
@@ -182,7 +213,9 @@ async function solvePlace(id, cs, world, asksOf, tb) {
     if (rs.measured || rs.corrections.length || errs.length) console.log(`${id}: roads.json: measured roads ${rs.measured ? 'ON' : 'off'}; ${rs.corrections.length} corrections, ${m.matched.length} matched${rs.measured ? '' : ' (not applied: switch off)'}${errs.length ? '; PROBLEMS: ' + errs.join('; ') : ''}`);
     if (errs.length && rs.measured) throw new Error(`${id}: roads.json: ${errs.join('; ')}`); }
   // ---- the bake (one height solve for them all)
-  const r = bakeLayout(world, chunks, (...m) => { if (!/^\s+\[layout\]\s{3}/.test(m[0])) console.log(...m); }, { measured }); /* (measured: the measured roads' profiles and junctions, #603 step 3) */
+  const held = cs[0] === 'all' ? null : holdOpts(id, chunks); /* (a scoped bake: held to the committed full bake, holdOpts) */
+  const r = bakeLayout(world, chunks, (...m) => { if (!/^\s+\[layout\]\s{3}/.test(m[0])) console.log(...m); }, { measured, ...held?.opts }); /* (measured: the measured roads' profiles and junctions, #603 step 3) */
+  if (held) console.log(`${id}: ${held.note()}`);
   // ---- each chunk's natural ground as the runtime's (Layout.lattice), and the asks
   const grid = groundGrid(world), G = r.chunks.map(({ ix, iz }) => latticeHeights(world, grid, latticeOf({ x0: ix * CHUNK, z0: iz * CHUNK, size: CHUNK }, grid)));
   return { seen, bt, wanted, extent, extra, fallback, chunks, r, grid, G, asks: asksOf ? await asksOf(world) : null, city: !!world.real?.city, tb, net: world.netBytes };
@@ -202,3 +235,42 @@ export function extentOf(world, seen) {
   return E;
 }
 function count(list) { const m = new Map(); for (const v of list) m.set(v, (m.get(v) || 0) + 1); return [...m].map(([k, n]) => `${n} ${k}`).join(', '); }
+
+// ---- a scoped bake held to the committed full bake (#603 bake speed). Every full bake (place:all) keeps each station's solved
+// height (bakeLayout's solved) in .cache/bake/<id>/ref/<key>.bin, named by the index.json it wrote (refKey). A scoped bake
+// finds the one of HEAD's index.json (by refKey: its mesh code key left out) (here or in the main checkout's .cache), solves only the ways reaching its chunks plus
+// FREE + HOLD m, each whole, and pins every station further than FREE m out at the full bake's height (and runs its relax
+// rounds and enforce passes, which stop on the whole network's state, at its counts; its markings' chain lengths): the interior comes out as the full bake's (tools/roads/README.md: "Scoped bakes"). No reference: the old
+// scoped bake (its own solve, not the full bake's: chunks near its edge differ), said in the log.
+// LAYOUT_FREE=m sets FREE; LAYOUT_REF=<key>|work picks the reference (work: the working tree's index.json); LAYOUT_REF=none: unheld.
+function refDirs(id) {
+  const d = [`${REPO}.cache/bake/${id}/ref/`];
+  try { const main = dirname(execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: REPO, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()) + '/'; if (main !== REPO) d.push(`${main}.cache/bake/${id}/ref/`); } catch { /* (not a git checkout) */ }
+  return d;
+}
+// (a full bake's: its stations' heights, relax rounds, enforce passes and chain lengths, under its index's refKey; the newest
+// REF_KEEP kept)
+export function saveRef(id, indexText, r) {
+  const d = refDirs(id)[0], rounds = ((rl) => { const i = rl.findIndex((n) => !n); return i < 0 ? rl.length : i; })(r.stats.relax || []);
+  mkdirSync(d, { recursive: true }); const f = d + refKey(indexText) + '.bin';
+  writeFileSync(f + '.tmp', serialize({ x: r.solved.x, z: r.solved.z, h: r.solved.h, chains: r.solved.chains, rounds, passes: r.stats.passes })); renameSync(f + '.tmp', f);
+  const old = readdirSync(d).filter((n) => n.endsWith('.bin')).map((n) => [n, statSync(d + n).mtimeMs]).sort((p, q) => q[1] - p[1]).slice(REF_KEEP); for (const [n] of old) unlinkSync(d + n);
+}
+function holdOpts(id, chunks) {
+  const want = process.env.LAYOUT_REF || 'HEAD'; if (want === 'none') return { opts: {}, note: () => 'not held (LAYOUT_REF=none): its own solve' };
+  let blob = want; try { if (want === 'work') blob = refKey(readFileSync(`${REPO}assets/real/${id}/layout/index.json`, 'utf8')); else if (want === 'HEAD') blob = refKey(execFileSync('git', ['show', `HEAD:assets/real/${id}/layout/index.json`], { cwd: REPO, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 28 }).toString()); } catch { blob = null; }
+  const f = blob && refDirs(id).map((d) => d + blob + '.bin').find((p) => existsSync(p));
+  if (!f) return { opts: {}, note: () => `NOT HELD: no full bake's heights for ${want}'s index (${blob?.slice(0, 10) ?? 'none'}) in .cache/bake/${id}/ref/: its own solve, chunks near its edge differ from a full bake's. A full bake of the base (all.mjs ${id}) keeps them` };
+  const ref = deserialize(readFileSync(f)), ix0 = Math.min(...chunks.map((c) => c[0])), ix1 = Math.max(...chunks.map((c) => c[0])), iz0 = Math.min(...chunks.map((c) => c[1])), iz1 = Math.max(...chunks.map((c) => c[1]));
+  const F = { x0: ix0 * CHUNK - FREE, x1: (ix1 + 1) * CHUNK + FREE, z0: iz0 * CHUNK - FREE, z1: (iz1 + 1) * CHUNK + FREE }, st = { held: 0, of: 0, unmatched: 0 };
+  const hold = (V, JN) => {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const v of V) { x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); z0 = Math.min(z0, v.z); z1 = Math.max(z1, v.z); }
+    const at = new Map(), mine = new Map(), y = new Float64Array(V.length).fill(NaN); /* (by exact coordinates; two stations at one point, here or there: not held) */
+    for (let q = 0; q < ref.x.length; q++) { const x = ref.x[q], z = ref.z[q]; if (x < x0 || x > x1 || z < z0 || z > z1) continue; const k = x + ',' + z; at.set(k, at.has(k) ? NaN : ref.h[q]); }
+    for (const v of V) { const k = v.x + ',' + v.z; mine.set(k, (mine.get(k) || 0) + 1); }
+    V.forEach((v, k) => { if (v.x > F.x0 && v.x < F.x1 && v.z > F.z0 && v.z < F.z1) return; st.of++; const kk = v.x + ',' + v.z, t = at.get(kk); if (t === undefined || t !== t || mine.get(kk) > 1) { st.unmatched++; return; } y[k] = t; });
+    for (const J of JN) if (J.m.some((k) => y[k] !== y[k])) for (const k of J.m) y[k] = NaN; /* (a junction held whole or not at all) */
+    const out = []; y.forEach((t, k) => { if (t === t) out.push([k, t]); }); st.held = out.length; st.n = V.length; return out; };
+  if (!ref.passes) return { opts: {}, note: () => `NOT HELD: the full bake's heights in ${f} are from an older bake (no enforce passes kept): a full bake of the base keeps new ones` };
+  return { opts: { margin: FREE + HOLD, whole: true, hold, rounds: ref.rounds, passes: ref.passes, chains: ref.chains }, note: () => `held to the full bake ${blob.slice(0, 10)} (${want}): ${st.held} of ${st.n} stations pinned (${st.of} past ${FREE} m from its chunks, ${st.unmatched} of them not in the full bake), ${ref.rounds} relax rounds, ${ref.passes.length} enforces of ${ref.passes.join('/')} passes` };
+}
