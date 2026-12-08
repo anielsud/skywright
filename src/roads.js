@@ -183,6 +183,9 @@ export function buildRoadMeshes(w, net) {
   const onOther = (rd, x, z, y, pad) => { const c = feet().get(fk(Math.floor(x / FG), Math.floor(z / FG))) || []; for (let q = 0; q < c.length; q += 2) { const r = c[q], i = c[q + 1]; if (r === rd) continue; const a = r.pts[i], b = r.pts[i + 1], dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz || 1e-9, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / L2)), tube = r.tube?.[i] && r.tube?.[i + 1];
       if (a.y + (b.y - a.y) * t < y - 2 && Math.hypot(x - a.x - dx * t, z - a.z - dz * t) < r.width / 2 + (tube ? 1.2 : 0) + pad) return true; } return false; };
   const ABUT_DOWN = 0.08; // m: a deck's top and its abutments' under its carriageway (the layout's, or today's tarmac on it)
+  /* (bridges' detail by tier, #603 step 4c: 0 Low, 1 Medium (edge girders), 2 High and Ultra (railings too); GIRDER: [across (of the
+     half width), depth under the slab, width] each; railing posts every POST_STEP m (Ultra's closer); a pier every PIER_SPAN m or the next point past it clear of the ways under, at most PIER_MAX) */
+  const BR_TIER = { low: 0, medium: 1, high: 2, ultra: 2 }[w.qName] ?? 0, GIRDER = [[-0.62, 1.1, 0.7], [0.62, 1.1, 0.7]], RAIL_TOP = 1.45, POST_STEP = w.qName === 'ultra' ? 2.4 : 4, PIER_SPAN = 32, PIER_MAX = 56;
   const SW = skirtWidth(w.hStep), meshH = (x, z) => w.ground.meshH(x, z); // (ground.js: the road worker's too)
   // the tarmac and its gravel shoulders (roadSurface.js): uv in metres (across, along), rinfo = half width, what is
   // painted on it, a seed
@@ -323,6 +326,13 @@ export function buildRoadMeshes(w, net) {
         quad(at(A, ra, o, 1.0), at(B, rb, o, 1.0), at(B, rb, o - 0.3 * s, 1.0), at(A, ra, o - 0.3 * s, 1.0)); // parapet top
       }
       quad(at(A, ra, hR, -1.4), at(A, ra, -hL, -1.4), at(B, rb, -hL, -1.4), at(B, rb, hR, -1.4));
+      /* (detail by tier, in the deck's own mesh and material (no draw, no program more): Medium and up, the deck's edge girders
+         under the slab (GIRDER: across, how far under, how wide) so it reads as a beam, not a board; High and up, a steel rail on
+         posts over each outer parapet. #603 step 4c) */
+      if (BR_TIER >= 1) for (const [c, d, gw] of GIRDER) { const o1 = (c < 0 ? -hL : hR) * Math.abs(c), oo = o1 + Math.sign(c) * gw / 2, oi = o1 - Math.sign(c) * gw / 2; quad(at(A, ra, oo, -1.4), at(B, rb, oo, -1.4), at(B, rb, oo, -1.4 - d), at(A, ra, oo, -1.4 - d)); quad(at(A, ra, oi, -1.4 - d), at(B, rb, oi, -1.4 - d), at(B, rb, oo, -1.4 - d), at(A, ra, oo, -1.4 - d)); } /* (its outer face and its bottom: the inner face is seen only from right under the deck) */
+      if (BR_TIER >= 2) for (const s of [-1, 1]) { if (tw[(s + 1) / 2]) continue; const o = hw * s - 0.15 * s, L = Math.hypot(B.x - A.x, B.z - A.z); quad(at(A, ra, o - 0.04, RAIL_TOP), at(B, rb, o - 0.04, RAIL_TOP), at(B, rb, o + 0.04, RAIL_TOP), at(A, ra, o + 0.04, RAIL_TOP)); quad(at(A, ra, o + 0.04 * s, RAIL_TOP), at(B, rb, o + 0.04 * s, RAIL_TOP), at(B, rb, o + 0.04 * s, RAIL_TOP - 0.08), at(A, ra, o + 0.04 * s, RAIL_TOP - 0.08)); /* (the rail's top and its outer face) */
+        for (let u = POST_STEP / 2; u < L; u += POST_STEP) { const f = u / L, Q = { x: A.x + (B.x - A.x) * f, y: A.y + (B.y - A.y) * f, z: A.z + (B.z - A.z) * f }, rq = { x: ra.x + (rb.x - ra.x) * f, z: ra.z + (rb.z - ra.z) * f }, ux = (B.x - A.x) / L * 0.03, uz = (B.z - A.z) / L * 0.03, P0 = at(Q, rq, o, 1.0), P1 = at(Q, rq, o, RAIL_TOP);
+          quad([P0[0] - ux, P0[1], P0[2] - uz], [P0[0] + ux, P0[1], P0[2] + uz], [P1[0] + ux, P1[1], P1[2] + uz], [P1[0] - ux, P1[1], P1[2] - uz]); } }
       // piers every ~32 m where the deck is clear of the ground; abutments where a span starts or ends
       runLen += A.distanceTo(B);
       const start = !isBr(rd, (i - 1 + n) % n) || (!closed && i === 0), end = !isBr(rd, j) || (!closed && j === n - 1);
@@ -334,11 +344,15 @@ export function buildRoadMeshes(w, net) {
           const st = p === A ? 1 : -1; let yMin = p.y, run = 0; for (let k = p === A ? i : j; ; k += st) { const k2 = k + st; if (k2 < 0 || k2 >= n || !rd.bridge?.[k2]) break; const a = P[k], b = P[k2], l = Math.hypot(b.x - a.x, b.z - a.z); if (run + l >= 2.5) { yMin = Math.min(yMin, a.y + (b.y - a.y) * (2.5 - run) / (l || 1)); break; } yMin = Math.min(yMin, b.y); run += l; }
           const wL = tw[0] ? hL : hw + 0.2, wR = tw[1] ? hR : hw + 0.2, bh = yMin - ABUT_DOWN - bed, sh = (wR - wL) / 2;
           if (ht > 0.2 && bh > 0.2 && !brOn(rd, p) && !onOther(rd, p.x, p.z, p.y, hw)) bridgeGeos.push(new THREE.BoxGeometry(wL + wR, bh, 2.5).rotateY(Math.atan2(-r.z, r.x)).translate(p.x + ix + r.x * sh, bed + bh / 2, p.z + iz + r.z * sh)); continue; } /* (not where the deck goes on into another way's (OSM splits a bridge, tubes.js span): no terminus there) */ /* (its top a hand's breadth under the road: not a concrete band across the carriageway where the road meets the deck, #358 d9) */
-        if (p !== B || runLen < 32 || ht < 2.5 || end || rd.span?.[j]) continue; // (no piers under a suspended span)
+        if (p !== B || runLen < PIER_SPAN || ht < 2.5 || end || rd.span?.[j]) continue; // (no piers under a suspended span)
+        /* (a pier where its columns stand clear of every way under the deck (a street, a railway, another deck's): the next such
+           point along, up to PIER_MAX m from the last pier; past that, it stands there without the columns that would be in a way.
+           Before, every PIER_SPAN m whatever was under it: a pier cap over a road with a column left out, #603 step 4c) */
+        const cols = [-1, 1].map((s) => [p.x + r.x * hw * 0.5 * s, p.z + r.z * hw * 0.5 * s]), clear = cols.map(([cx, cz]) => !onOther(rd, cx, cz, p.y, 1)); if (!clear.every(Boolean) && runLen < PIER_MAX) continue; if (!clear.some(Boolean)) { runLen = 0; continue; }
         runLen = 0;
         const yaw = Math.atan2(-r.z, r.x);
         bridgeGeos.push(new THREE.BoxGeometry(hw * 2 - 0.5, 1.2, 2.2).rotateY(yaw).translate(p.x, p.y - 2.0, p.z)); // pier cap
-        for (const s of [-1, 1]) { const cx = p.x + r.x * hw * 0.5 * s, cz = p.z + r.z * hw * 0.5 * s; if (onOther(rd, cx, cz, p.y, 1)) continue; const cb = Math.min(w.sampleGrid(cx, cz), meshH(cx, cz)) - 1.5, ch = p.y - 2.6 - cb; if (ch > 0.5) bridgeGeos.push(new THREE.CylinderGeometry(0.75, 0.95, ch, 8, 1, true).translate(cx, cb + ch / 2, cz)); /* (8 sides, no ends: its top under the pier cap, its foot 1.5 m in the ground; 16 triangles, not 40) */ }
+        for (const s of [-1, 1]) { const cx = p.x + r.x * hw * 0.5 * s, cz = p.z + r.z * hw * 0.5 * s; if (!clear[(s + 1) / 2]) continue; const cb = Math.min(w.sampleGrid(cx, cz), meshH(cx, cz)) - 1.5, ch = p.y - 2.6 - cb; if (ch > 0.5) bridgeGeos.push(new THREE.CylinderGeometry(0.75, 0.95, ch, 8, 1, true).translate(cx, cb + ch / 2, cz)); /* (8 sides, no ends: its top under the pier cap, its foot 1.5 m in the ground; 16 triangles, not 40) */ }
       }
     }
     for (const dp of decks.values()) if (dp.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(dp, 3)); bridgeGeos.push(g); }
