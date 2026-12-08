@@ -28,7 +28,7 @@ import { groundGrid, latticeHeights } from '../../src/layout/rules.js';
 import { DRIFT_MAX } from './markcheck.mjs';
 import { groundOf, mergeGround } from './groundcheck.mjs';
 import { onWorkers, workers } from './pool.mjs';
-import { placeRoads, matchCorrections } from '../roads/place.mjs';
+import { placeRoads, placeRoadsSync, matchCorrections } from '../roads/place.mjs';
 
 globalThis.SKY_LAYOUT_BAKE = true; /* (the World as the game builds it with the layout on: realworld.js decksOverRails) */
 globalThis.SKY_LAYOUT ??= false; globalThis.SKY_LAYOUT_LAZY = false; /* (the layout is baked from today's network and ground: the World without the layout's chunks or setbacks read, node/world.mjs lazyLayout; setbacks.mjs run as a script turns the layout on) */
@@ -100,7 +100,7 @@ export async function bakePlace(a, world, asksOf, cache) {
   const chunksOut = all.filter((c) => c.file).sort((p, q) => p.ix - q.ix || p.iz - q.iz), fb = [...fallback].map(([k, w]) => { const [ix, iz] = k.split(',').map(Number); return { ix, iz, why: w }; }).sort((p, q) => p.ix - q.ix || p.iz - q.iz);
   // (the World's network the layout was baked from, for the game to load instead of working it out: src/netBake.js, #371)
   if (cs[0] === 'all') { if (!P.net) throw new Error(`${id}: the World has no network to bake (netBytes)`); writeFileSync(`assets/real/${id}/net.bin.gz`, gzipSync(P.net, { level: 9 })); }
-  writeFileSync(dir + 'index.json', JSON.stringify({ v: LAYOUT_V, size: CHUNK, mk, chunks: chunksOut, ...(ground.length ? { ground } : {}), fallback: fb }) + '\n');
+  writeFileSync(dir + 'index.json', JSON.stringify({ v: LAYOUT_V, size: CHUNK, mk, chunks: chunksOut, ...(ground.length ? { ground } : {}), fallback: fb, ...(placeRoadsSync(id).measured ? { lanes: 1 } : {}) }) + '\n'); /* (lanes: the place's traffic lanes are baked (lanes.mjs, after this): the game fetches them, #603 step 5) */
   // the extent: its chunk pairs where one side is the layout's and the other today's (a chunk that failed a check), and
   // its outer edge against today's terrain there (World.sampleGrid: the skirt's other end), each fine edge point
   let visible = 0, outerN = 0; const outer = [];

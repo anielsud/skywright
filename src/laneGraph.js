@@ -7,6 +7,7 @@
 // lanes). At a lane's end the car picks a lane leaving that junction: never straight back the way it came unless the
 // road ends there (a dead end, or where the map's core cuts the road), and more often straight on than round a corner.
 import * as THREE from 'three';
+import { NONE, NODE_NONE } from './laneBake.js';
 
 // the point s metres along a made lane (x, z)
 function at(L, s) {
@@ -38,7 +39,7 @@ export class LaneGraph {
         const piece = { rd, a, b, len: S.get(b) - S.get(a) }, made = [];
         for (const fwd of [true, false]) {
           if ((fwd && rd.oneway < 0) || (!fwd && rd.oneway > 0)) continue;
-          const L = { piece, fwd, from: key(fwd ? a : b), to: key(fwd ? b : a), total: piece.len, speed: SPEED[rd.kind] ?? 14, kind: rd.kind, pts: null, list: [], rev: null };
+          const L = { i: this.lanes.length, piece, fwd, from: key(fwd ? a : b), to: key(fwd ? b : a), total: piece.len, speed: SPEED[rd.kind] ?? 14, kind: rd.kind, pts: null, list: [], rev: null };
           this.lanes.push(L); made.push(L);
           let o = this.out.get(L.from); if (!o) this.out.set(L.from, (o = [])); o.push(L);
         }
@@ -60,21 +61,46 @@ export class LaneGraph {
       let dx = q1.x - q0.x, dz = q1.z - q0.z; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
       pts.push(new THREE.Vector3(p.x - dz * off, p.y, p.z + dx * off)); br.push(!!(rd.bridge?.[idx[k]] || rd.tube?.[idx[k]])); /* (a deck: a bridge's, or a tunnel's floor in its tube: the road's own height, never the ground over it) */
     }
-    this.onSurf(pts, br); this.made.push(L);
-    L.pts = pts; L.bridge = br; L.len = []; let s = 0; pts.forEach((q, i) => { if (i) s += Math.hypot(q.x - pts[i - 1].x, q.z - pts[i - 1].z); L.len.push(s); }); L.total = Math.max(s, 0.01);
+    let fix = br, vi = idx; const B = this.bk; /* (fix: the points whose heights are final: a deck's, a tube's, the bake's (#603 step 5); vi: each point's road point, -1 for one the bake added) */
+    if (B) { // (the baked lane, laneBake.js: its points' heights from the finished surface, and the points it added where that bends between them)
+      const p0 = B.po[L.i], s0 = p0 - L.i, n = pts.length, Y = new Float64Array(n), bp = new Uint8Array(n), P2 = [], br2 = [], fix2 = [], vi2 = []; let e = B.eo[L.i];
+      for (let k = 0; k < n; k++) { bp[k] = (k > 0 && B.sg[s0 + k - 1] !== NONE) || (k + 1 < n && B.sg[s0 + k] !== NONE) ? 1 : 0; Y[k] = pts[k].y + (bp[k] ? B.dy[p0 + k] / 100 : 0); }
+      for (let k = 0; k < n; k++) { const q = pts[k]; q.y = Y[k]; P2.push(q); br2.push(br[k]); fix2.push(br[k] || !!bp[k]); vi2.push(idx[k]);
+        const c = k + 1 < n ? B.sg[s0 + k] : NONE; if (c === NONE) continue;
+        for (let j = 0; j < c; j++, e++) { const t = B.et[e] / 65535, r = pts[k + 1]; P2.push(new THREE.Vector3(q.x + (r.x - q.x) * t, Y[k] + (Y[k + 1] - Y[k]) * t + B.ey[e] / 100, q.z + (r.z - q.z) * t)); br2.push(false); fix2.push(true); vi2.push(-1); } }
+      pts.length = 0; pts.push(...P2); br.length = 0; br.push(...br2); fix = fix2; vi = vi2;
+    }
+    this.onSurf(pts, fix); this.made.push(L);
+    L.pts = pts; L.bridge = br; L.fix = fix; L.vi = vi; L.len = []; let s = 0; pts.forEach((q, i) => { if (i) s += Math.hypot(q.x - pts[i - 1].x, q.z - pts[i - 1].z); L.len.push(s); }); L.total = Math.max(s, 0.01);
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const q of pts) { x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); z0 = Math.min(z0, q.z); z1 = Math.max(z1, q.z); }
     L.cx = (x0 + x1) / 2; L.cz = (z0 + z1) / 2; L.r = Math.hypot(x1 - x0, z1 - z0) / 2 + 10;
     return L;
   }
-  // a lane's points onto the baked layout's surface where it's in (#294; not a bridge's deck nor a tunnel's tube: L.bridge marks both)
-  onSurf(pts, br) { const f = this.surf; if (f) pts.forEach((q, i) => { if (br?.[i]) return; const y = f(q.x, q.z); if (y === y) q.y = y; }); }
+  // a lane's points onto the baked layout's surface where it's in (#294; not a bridge's deck nor a tunnel's tube, nor a
+  // point the lanes' bake gave its height: fix marks those)
+  onSurf(pts, fix) { const f = this.surf; if (f) pts.forEach((q, i) => { if (fix?.[i]) return; const y = f(q.x, q.z); if (y === y) q.y = y; }); }
+  // the place's baked lanes (#603 step 5, laneBake.js decodeLanes) for this graph, if they're its network's (the caller
+  // checks the keys): each lane's first point and first added point.
+  // Lanes made already are made again from them (their cars keep their places: the lanes' lengths are along the ground,
+  // the same), and so are their turns. -> whether they're used
+  useBaked(B) {
+    const n = this.lanes.length; if (!B || B.n !== n) return false;
+    const po = new Int32Array(n + 1), eo = new Int32Array(n + 1), sg = B.sg; let p = 0, e = 0;
+    for (let i = 0; i < n; i++) { const { a, b } = this.lanes[i].piece, s1 = p + b - a - i; for (let s = p - i; s < s1; s++) { const c = sg[s]; if (c !== NONE) e += c; } p += b - a + 1; po[i + 1] = p; eo[i + 1] = e; }
+    if (p !== B.P || B.S !== B.P - n || e !== B.E || B.N !== n) return false;
+    this.bk = { ...B, po, eo };
+    const made = this.made; this.made = [];
+    for (const L of made) { L.pts = null; this.ensure(L); }
+    for (const L of made) if (L.moves) for (const M of L.moves.values()) if (M.T) { const T = this.turn(M.A, M.B); if (T) for (const k of ['pts', 'bridge', 'fix', 'len', 'total']) M.T[k] = T[k]; }
+    return true;
+  }
   // a layout chunk's surface arrived (box: x0, z0, x1, z1): the lanes and turns made already within it, onto it
   relevel(b) {
     const inB = (pts) => pts.some((q) => q.x >= b.x0 && q.x < b.x1 && q.z >= b.z0 && q.z < b.z1);
     /* (#469: a lane whose circle (cx, cz, r) is more than TURN_R from the box skipped whole, its turns too (they leave
        from its end): every point of every lane was looked at for each chunk arriving, up to 40 ms of a 4x-throttled frame) */
     const TURN_R = 40, near = (L) => L.cx == null || Math.max(b.x0 - L.cx, 0, L.cx - b.x1) ** 2 + Math.max(b.z0 - L.cz, 0, L.cz - b.z1) ** 2 <= (L.r + TURN_R) ** 2;
-    for (const L of this.made) { if (!near(L)) continue; if (inB(L.pts)) this.onSurf(L.pts, L.bridge); if (L.moves) for (const M of L.moves.values()) if (M.T && inB(M.T.pts)) this.onSurf(M.T.pts, M.T.bridge); }
+    for (const L of this.made) { if (!near(L)) continue; if (inB(L.pts)) this.onSurf(L.pts, L.fix); if (L.moves) for (const M of L.moves.values()) if (M.T && inB(M.T.pts)) this.onSurf(M.T.pts, M.T.fix); }
   }
   // a random lane, by length (where to put a car)
   pick() {
@@ -121,10 +147,14 @@ export class LaneGraph {
   turn(A, B) {
     const p0 = A.pts.at(-1), p2 = B.pts[0], c = A.piece.rd.pts[A.fwd ? A.piece.b : A.piece.a], pts = [];
     if (Math.hypot(p2.x - p0.x, p2.z - p0.z) < 0.6) return null;
-    for (let k = 0; k <= 6; k++) { const t = k / 6, u = 1 - t; pts.push(new THREE.Vector3(u * u * p0.x + 2 * u * t * c.x + t * t * p2.x, u * u * p0.y + 2 * u * t * c.y + t * t * p2.y, u * u * p0.z + 2 * u * t * c.z + t * t * p2.z)); }
-    const deck = !!(A.bridge?.at(-1) && B.bridge?.[0]), br = pts.map(() => deck); /* (a junction out on a deck (a bridge's, a tunnel's): the turn on it too, not on the ground) */
-    this.onSurf(pts, br);
-    const T = { pts, bridge: br, len: [], total: 0, speed: Math.min(A.speed, B.speed) * 0.6, kind: A.kind, list: [], then: B, transient: true };
+    const deck = !!(A.bridge?.at(-1) && B.bridge?.[0]), K = this.bk, nd = K && !A.bridge?.at(-1) && !B.bridge?.[0] && A.fix?.at(-1) && B.fix?.[0] ? K.nd[A.i] : NODE_NONE; /* (a turn on or off a deck: as before) */
+    /* (through a junction the lanes' bake gave a height (#603 step 5): the curve with the surface's height at the node in its
+       middle, the lanes' ends at theirs; within 3 cm of the junction's surface (prototype, 786 turns)) */
+    const cy = nd !== NODE_NONE ? c.y + nd / 100 : NaN, baked = cy === cy;
+    for (let k = 0; k <= 6; k++) { const t = k / 6, u = 1 - t; pts.push(new THREE.Vector3(u * u * p0.x + 2 * u * t * c.x + t * t * p2.x, u * u * p0.y + 2 * u * t * (baked ? cy : c.y) + t * t * p2.y, u * u * p0.z + 2 * u * t * c.z + t * t * p2.z)); }
+    const br = pts.map(() => deck), fix = baked ? pts.map(() => true) : br; /* (a junction out on a deck (a bridge's, a tunnel's): the turn on it too, not on the ground) */
+    this.onSurf(pts, fix);
+    const T = { pts, bridge: br, fix, len: [], total: 0, speed: Math.min(A.speed, B.speed) * 0.6, kind: A.kind, list: [], then: B, transient: true };
     let s = 0; pts.forEach((q, i) => { if (i) s += Math.hypot(q.x - pts[i - 1].x, q.z - pts[i - 1].z); T.len.push(s); }); T.total = Math.max(s, 0.01);
     T.cx = c.x; T.cz = c.z; T.r = s / 2 + 10;
     return T;

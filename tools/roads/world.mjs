@@ -10,7 +10,7 @@ import { demGround, demPieces } from '../bake/dem.mjs';
 import { roadCtx } from './metrics.mjs';
 
 export const REPO = fileURLToPath(new URL('../../', import.meta.url));
-export const BAKED = (id) => [`assets/real/${id}/layout`, `assets/real/${id}/net.bin.gz`, `assets/real/${id}/setbacks.bin.gz`];
+export const BAKED = (id) => [`assets/real/${id}/layout`, `assets/real/${id}/net.bin.gz`, `assets/real/${id}/setbacks.bin.gz`, `assets/real/${id}/lanes.bin.gz`];
 
 // a bake as a directory with assets/real/<id>/ in it: '' = the working tree; a directory; else a git revision
 export function bakeDir(id, spec) {
@@ -28,7 +28,7 @@ export const indexOf = (id, dir) => JSON.parse(readFileSync(`${dir}assets/real/$
 // { world, dem, ctx, meta } for place id on bake `spec` (see bakeDir)
 export async function roadWorld(id, spec) {
   const dir = bakeDir(id, spec), alt = dir !== REPO, pre = `assets/real/${id}/`;
-  const swap = (s) => { const p = s.replace(/^\.?\//, '').replace(REPO, ''); return alt && p.startsWith(pre) && /^(layout\/|net\.bin\.gz|setbacks\.bin\.gz)/.test(p.slice(pre.length)) ? dir + p : null; };
+  const swap = (s) => { const p = s.replace(/^\.?\//, '').replace(REPO, ''); return alt && p.startsWith(pre) && /^(layout\/|net\.bin\.gz|setbacks\.bin\.gz|lanes\.bin\.gz)/.test(p.slice(pre.length)) ? dir + p : null; };
   const f0 = globalThis.fetch; if (alt) globalThis.fetch = (u, o) => { const s = String(u?.url ?? u), t = /^https?:/.test(s) ? null : swap(s.startsWith('file:') ? fileURLToPath(s) : s); return f0(t ? 'file://' + t : u, o); };
   const { worldAt } = await import('../test/node/world.mjs');
   let world; try { ({ world } = await worldAt(id)); } finally { globalThis.fetch = f0; }

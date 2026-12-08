@@ -336,7 +336,7 @@ export class World {
   // ground and the streets over them (tubes.js). A network worked out goes through the bake's encoding too: loaded or
   // worked out, the same roads. The junctions' shapes from the result, once.
   layoutNet() {
-    const N = this.real.net, key = N?.code ? netKey(N.data, N.code, this) : null, city = !!this.loc.city;
+    const N = this.real.net, key = N?.code ? netKey(N.data, N.code, this) : null, city = !!this.loc.city; this.netKey = key; // (the baked lanes are this network's only if baked with this key: vehicles.js bakedLanes)
     let B = null, areas = null;
     if (N?.bytes && key) { if (netHeader(N.bytes).key === key) B = decodeNet(N.bytes); else console.warn('[net] baked against other data or network code: worked out at load'); }
     if (!B) { const o = workOutNet(this, key); areas = o.areas; this.netBytes = o.bytes; B = decodeNet(o.bytes); } // (netWork.js; tools/bake/all.mjs writes netBytes: net.bin.gz)

@@ -4,6 +4,8 @@
 //  - the network bake (assets/real/<id>/net.bin.gz, src/netBake.js): its key's data and code parts (not the stunt sites')
 //  - a city's setbacks overlay (setbacks.bin.gz, src/layout/setbacks.js): the layout's index, city.bin, SETBACK_CODE
 //  - the layout's fine points (layout/index.json mk, src/layout/meshPack.js): MESH_CODE's, which must be mesh.js's imports
+//  - the traffic lanes (lanes.bin.gz, src/laneBake.js, #603 step 5): with the measured roads on, the network bake's key, the
+//    layout's and LANE_CODE's; with them off, none
 //  - the layout's ground map (groundmap.png, tools/bake/groundmap.mjs: its tEXt 'layout'): the layout's index and the colours
 //    (re-bake: node --import ./tools/test/node/setup.mjs tools/bake/groundmap.mjs <place>)
 //  - the measured ground (tools/realworld/demground.py, #603; its switch: assets/real/<id>/roads.json "measured"): a place with
@@ -20,7 +22,7 @@ import { MESH_CODE, meshCodeKey } from '../../src/layout/meshPack.js';
 import { createHash } from 'node:crypto';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), PLACES = ['islands', 'lauterbrunnen', 'canyon', 'nyc'];
-export const nodeSuite = { files: [...NET_CODE, ...SETBACK_CODE, ...MESH_CODE, 'src/stockBoats.js', 'src/design.js', 'src/boat.js', 'src/parts.js', 'tools/test/bakekeys.js', 'tools/bake/groundmap.mjs', 'tools/realworld/ground.json', 'assets/real/nyc/roads.json'], headless: true };
+export const nodeSuite = { files: [...NET_CODE, ...SETBACK_CODE, ...MESH_CODE, 'src/stockBoats.js', 'src/design.js', 'src/boat.js', 'src/parts.js', 'tools/test/bakekeys.js', 'tools/bake/groundmap.mjs', 'tools/realworld/ground.json', 'assets/real/nyc/roads.json', 'src/laneGraph.js', 'src/laneBake.js', 'tools/bake/lanes.mjs'], headless: true };
 
 export function cases() { return [...PLACES.map((id) => ({ id: `bakes keyed to today: ${id}`, place: id, cost: 1 })), { id: 'stock boats table', boats: true, cost: 2 }, { id: 'mesh code list', mesh: true, cost: 1 }, { id: 'measured-ground switch', ground: true, cost: 1 }]; }
 
@@ -56,6 +58,13 @@ export async function runCase(c) {
   }
   { const ix = JSON.parse(readFileSync(d + 'layout/index.json', 'utf8')), now = meshCodeKey(MESH_CODE.map((f) => readFileSync(REPO + f, 'utf8'))), ok = typeof ix.mk === 'string' && ix.mk.startsWith(now + '-');
     out.push({ name: `${id}: layout fine points keyed to today's mesh code`, ok, why: ok ? ix.mk : `STALE: baked ${ix.mk}, today ${now}-... (${fix})` }); }
+  { // the traffic lanes (lanes.bin.gz, src/laneBake.js, #603 step 5): baked for a place with its measured roads on, from its network bake, layout and lane code; none for one with them off
+    const { layKey, laneCodeKey, LANE_CODE, lanesHeader } = await import('../../src/laneBake.js'), ix = JSON.parse(readFileSync(d + 'layout/index.json', 'utf8')), on = (() => { try { return JSON.parse(readFileSync(d + 'roads.json', 'utf8')).measured === true; } catch { return false; } })();
+    if (!on) out.push({ name: `${id}: no baked lanes with the measured roads off`, ok: !existsSync(d + 'lanes.bin.gz') && !ix.lanes, why: `lanes.bin.gz ${existsSync(d + 'lanes.bin.gz') ? 'there' : 'none'}, index lanes ${ix.lanes ?? '-'} (${fix})` });
+    else if (!existsSync(d + 'lanes.bin.gz')) out.push({ name: `${id}: baked lanes`, ok: false, why: `no lanes.bin.gz (${fix})` });
+    else { const H = lanesHeader(new Uint8Array(gunzipSync(readFileSync(d + 'lanes.bin.gz')))), nk = existsSync(d + 'net.bin.gz') ? netHeader(new Uint8Array(gunzipSync(readFileSync(d + 'net.bin.gz')))).key : null, lk = layKey(ix), ck = laneCodeKey(LANE_CODE.map((f) => readFileSync(REPO + f, 'utf8'))), ok = !!ix.lanes && H.key === nk && H.lay === lk && H.code === ck;
+      out.push({ name: `${id}: baked lanes keyed to today's network bake, layout and lane code`, ok, why: ok ? `${H.key} ${H.lay} ${H.code}` : `STALE: network ${H.key === nk ? 'ok' : H.key + ' vs ' + nk}, layout ${H.lay === lk ? 'ok' : H.lay + ' vs ' + lk}, code ${H.code === ck ? 'ok' : H.code + ' vs ' + ck}, index lanes ${ix.lanes ?? '-'} (${fix})` }); }
+  }
   if (existsSync(d + 'groundmap.png')) { const { groundMapKey, groundMapKeyOf } = await import('../bake/groundmap.mjs'), k = groundMapKeyOf(d + 'groundmap.png'), now = groundMapKey(d);
     out.push({ name: `${id}: ground map keyed to today's layout`, ok: k === now, why: k === now ? k : `STALE: baked ${k}, today ${now} (re-bake: node --import ./tools/test/node/setup.mjs tools/bake/groundmap.mjs ${id})` }); }
   return out;
