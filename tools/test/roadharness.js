@@ -36,7 +36,7 @@ export async function runCase(c) {
     for (const c of j.cases || []) { if (ids.has(c.id)) bad.push(`${c.id}: id used twice`); ids.add(c.id);
       if (!PROPS.includes(c.property)) bad.push(`${c.id}: property ${c.property}`);
       if (!Number.isFinite(c.x) || !Number.isFinite(c.z)) bad.push(`${c.id}: x, z`);
-      if (c.property === 'structure' ? !['tunnel', 'bridge', 'grade'].includes(c.threshold) : !Number.isFinite(c.threshold)) bad.push(`${c.id}: threshold ${c.threshold}`);
+      if (c.property === 'structure' ? !['tunnel', 'bridge', 'grade'].includes(c.threshold) : c.property === 'rail_structure' ? !['tube', 'deck', 'grade'].includes(c.threshold) : !Number.isFinite(c.threshold)) bad.push(`${c.id}: threshold ${c.threshold}`);
       if (!c.note || !c.source) bad.push(`${c.id}: needs a note and a source`); }
     for (const [n, a] of Object.entries(j.areas || {})) if (!(a.ix?.length === 2 && a.iz?.length === 2 && a.ix[0] <= a.ix[1] && a.iz[0] <= a.iz[1])) bad.push(`area ${n}`);
     out.push({ name: `case list ${f}: well-formed`, ok: !bad.length, why: bad.join('; ') || `${ids.size} cases, ${Object.keys(j.areas || {}).length} areas` }); }
