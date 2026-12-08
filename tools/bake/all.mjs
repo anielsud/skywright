@@ -15,7 +15,7 @@
 // changed since the last bake gives back its output: per place the World and height solve, per chunk its checks, a
 // city's setbacks. The summary says per place what was given back and what was worked out again.
 //
-// Each place bakes in its own process (one World each, its log under $TMPDIR/skywright-bake/<id>.log): New York in one
+// Each place bakes in its own process (one World each, its log under $TMPDIR/skywright-bake/<checkout>/<id>.log): New York in one
 // lane, the other places one after another in a second lane beside it (its long single-threaded height solve leaves
 // the cores to them). BAKE_WORKERS=n caps each stage's worker threads (default: a core each but one).
 import { spawn } from 'node:child_process';
@@ -28,7 +28,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { overlayKey, hashBytes, SETBACK_CODE, setbacksHeader } from '../../src/layout/setbacks.js';
 
 const PLACES = ['islands', 'lauterbrunnen', 'canyon', 'nyc'];
-const REPO = fileURLToPath(new URL('../../', import.meta.url)), LOGS = tmpdir() + '/skywright-bake/';
+const REPO = fileURLToPath(new URL('../../', import.meta.url)), LOGS = tmpdir() + '/skywright-bake/' + REPO.split('/').filter(Boolean).pop() + '/'; /* (per checkout: worktrees baking side by side don't overwrite each other's logs) */
 
 if (process.argv[2] === '--one') { // (a child: one place, its layout then its setbacks, on one World)
   const id = process.argv[3], C = (await import('./cache.mjs')).openCache(!process.argv.includes('--no-cache')), { bakePlace } = await import('./layout.mjs'), { CHUNK } = await import('../../src/layout/format.js');

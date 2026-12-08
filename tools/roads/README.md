@@ -228,16 +228,88 @@ Cases seeded from #599 that fail today are the targets of steps 2–4. Cases tha
 - Cost: about 11 s for 9 changed chunks (two Worlds in parallel). A full-city change costs more, because every changed
   chunk is meshed on both sides.
 
-**A scoped bake is not byte-identical to the full bake** of the same code. Its height solve covers only the chunks
-asked for (seen 2026-12-07: a scoped bake of Washington Heights changed all 9 chunks against the committed full bake).
-For the inner loop:
+### Scoped bakes (the inner loop)
 
-1. Scoped-bake the area on the unchanged code.
-2. Copy `assets/real/<place>/` to a directory (e.g. `/tmp/base/assets/real/nyc/`).
-3. Make the change and scoped-bake again.
-4. Run `report.mjs nyc --base /tmp/base`.
+    node tools/bake/scoped.mjs nyc:-18,-9:-18,-8:-18,-7:-17,-9:-17,-8:-17,-7:-16,-9:-16,-8:-16,-7     # warm World: ~15-20 s
+    node --import ./tools/test/node/setup.mjs tools/bake/layout.mjs nyc:-18,-9:...                    # cold: ~30 s
+
+**A scoped bake is byte-identical to the full bake** of the same code in its chunks (since #603's bake-speed PR). It
+solves only the network about its chunks, held to the committed full bake at the edges:
+
+- **The reference.** Every full bake (`all.mjs`, `layout.mjs nyc:all`) keeps each station's solved height in
+  `.cache/bake/<place>/ref/`, named by the layout index it wrote (its mesh key left out, so a restamp keeps it; the newest
+  4 kept, ~45 MB each for New York). A scoped bake looks up the one for HEAD's `index.json`, here or in the main
+  checkout's `.cache` (where the integrated bakes run). It says which in its log: `held to the full bake <key> (HEAD)`.
+  `NOT HELD` means no reference was found: the bake is the old local solve, and chunks near its edge differ from a full
+  bake's. One full bake of the base (`all.mjs nyc`, before changing code) makes one.
+- **The local solve.** Each way that reaches within `FREE` + 150 m of the chunks is taken whole, so the stations and the
+  stored shapes are the full bake's. Stations further than `FREE` m from the chunks are pinned at the reference heights,
+  and junctions are held whole or not at all. The relax rounds and the enforce passes run the full bake's counts, because
+  they stop on the state of the whole network.
+- **`FREE` is 2500 m** (`LAYOUT_FREE=m` to change it). The solve has hard constraints (grade limits, levels, deck pins),
+  and it doesn't converge: every enforce runs its 400-pass cap. A difference at the held edge therefore travels a long way
+  through them. Measured on the unchanged code, 2026-12-08, against the full bake: with `FREE` at 400 m, heights were up
+  to 3.5 m off in Washington Heights. At 1500 m, Washington Heights and Lower Manhattan came out identical, but the GWB
+  approaches did not (2 m off). At 2500 m all three test areas came out byte-identical: all 27 chunk files, their fine
+  points and `index.json`, so `git status` stays clean. A smaller `FREE` is faster but not exact: use it to look, never to
+  judge a change report.
+- **What a code change shows.** The held edge stays the committed bake's, so a scoped bake shows the change within `FREE` of
+  its chunks, against everything else as committed. Compare it straight with what's committed: `report.mjs nyc` (the
+  default `--base HEAD`). You don't need a base scoped bake first.
+- **Areas.** Chunks more than 2 apart are baked as separate areas, each with its own local solve, on one World. Name
+  several test areas in one call and each gets its own solve, not one that covers the city between them.
+- **The World** loads the network bake (`net.bin.gz`) when it's keyed to today's network code: ~9 s for New York, not ~24.
+  After an edit to `NET_CODE` the network is worked out again (the log says so). `SKY_NETBAKE=0` forces that.
+- **The warm server** (`scoped.mjs`): the first call starts one per checkout and place, which builds the World once
+  (~3 GB). Each call hands it the bake. The bake's code (`tools/bake`, `tools/roads`, `src/layout`) is loaded fresh for
+  each bake, so a rule edit shows at once. An edit to anything else the World was built from (`NET_CODE`, the place's
+  data) restarts it, which costs one World build. `node tools/bake/scoped.mjs stop` stops the servers; an idle one stops
+  after 30 min.
+- **The bake lock** still applies: a scoped bake uses the cores for its checks and ~3 GB of memory.
+
+Loop costs (New York, 3×3, measured 2026-12-08 under load 6-14; before = main 1.394.x):
+
+| | before | after |
+|---|---|---|
+| scoped 3×3, cold | 62 s (World 24, network 30, solve 1, checks 4, files 2), not a full bake's | ~30 s (World 9, network 3.5, solve ~10, checks 4, files 2), byte-identical |
+| scoped 3×3, World warm | – | 15-20 s |
+| full NYC: network step | 41 s | 14 s (railWays: pairs of rail tunnels and decks whose boxes are 8 m+ apart skipped, the same result) |
 
 For the full rebake once per PR, compare against `--base HEAD`.
+
+### Keys and restamps
+
+A bake is keyed to the code that made it: `net.bin.gz` to `NET_CODE`'s text, the layout index's `mk` to `MESH_CODE`'s, and
+`groundmap.png` to the index. `tools/test/bakekeys.js` fails CI on any key that isn't today's. So an edit the outputs never
+reach (a branch only taken with the `measured` switch on, a comment, a refactor) stales every place, switch off too. It
+used to need the all-places rebake (10-13 min quiet, up to 76 min under load) only to restamp the keys. Now:
+
+    node --import ./tools/test/node/setup.mjs tools/bake/restamp.mjs [place ...]    # --dry: check only
+
+For each place whose keys aren't today's, it proves the outputs are unchanged and writes the new keys, byte for byte what
+a full bake would write:
+
+- **The network** is worked out again in full and compared with `net.bin.gz`, all but the key.
+- **The layout** is sampled: held scoped bakes of the place's test areas (`cases/<place>.json`) and 3 more 3×3 areas spread
+  over it (`--areas N`). Every chunk file and fine-points file must come out as committed. This needs the reference
+  heights (a full bake of the committed layout on this machine or in the main checkout).
+- **The fine points** are sampled: 300 more chunks (`--mesh N`; all of a smaller place) meshed with today's `MESH_CODE`.
+- **Then the keys:** `net.bin.gz`'s header, the index's `mk`, and `groundmap.png`'s `layout` text. A place with the measured
+  roads on gets its `lanes.bin.gz` re-baked. A stale setbacks overlay (`SETBACK_CODE` or `city.bin` changed) isn't
+  restamped: that needs `all.mjs`.
+
+Any difference: nothing is restamped, it exits 1, and the place needs its full bake.
+
+**The full all-places bake (`all.mjs --verify`) is still required:**
+
+- when a change is meant to alter a switch-off place's roads;
+- when the change touches code the switch-off bake runs (anything not behind the `measured` switch: the sample could miss a
+  chunk it changes);
+- when `restamp.mjs` finds a difference or has no reference;
+- for the integrated bake after merging a batch.
+
+The restamp is for edits that can't reach the switch-off outputs. The CI check is unchanged: a key that isn't today's still
+fails.
 
 ### Test areas (inner loop) and spots
 
@@ -249,10 +321,10 @@ For the full rebake once per PR, compare against `--base HEAD`.
 | Lower Manhattan | -12..-10, 24..26 | Battery underpass, Brooklyn-Battery portal |
 | GWB approaches (NJ) | -23..-21, -8..-6 | interchange |
 
-To scoped-bake one:
+To scoped-bake one (see "Scoped bakes" above):
 
-    node --import ./tools/test/node/setup.mjs tools/bake/layout.mjs nyc:-18,-9:-18,-8:...
+    node tools/bake/scoped.mjs nyc:-18,-9:-18,-8:...
 
-This takes about 60 s. Bake the 3×3 ring, not just one chunk.
+It takes 15-20 s with a warm World, ~30 s cold. Bake the 3×3 ring, not just one chunk.
 
 Then view it with `python3 tools/viewer/serve.py` and the links in #603.
