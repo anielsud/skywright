@@ -1,0 +1,28 @@
+{
+ "nyc": {
+  "on": true,
+  "areas": [
+   [
+    -18,
+    -16,
+    -9,
+    -7
+   ],
+   [
+    -12,
+    -10,
+    24,
+    26
+   ],
+   [
+    -23,
+    -21,
+    -8,
+    -6
+   ]
+  ],
+  "base": "4d0d9809927ab5dae0aace579f88211b5a711175",
+  "cityBase": "c29136ab5f909b98194995214016378a36955630",
+  "note": "shots branch: the DEM in the three #603 test areas, layout scoped-baked there; city.bin left as main (only off-layout buildings read it)"
+ }
+}
