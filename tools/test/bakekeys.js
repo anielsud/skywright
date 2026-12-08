@@ -6,6 +6,8 @@
 //  - the layout's fine points (layout/index.json mk, src/layout/meshPack.js): MESH_CODE's, which must be mesh.js's imports
 //  - the layout's ground map (groundmap.png, tools/bake/groundmap.mjs: its tEXt 'layout'): the layout's index and the colours
 //    (re-bake: node --import ./tools/test/node/setup.mjs tools/bake/groundmap.mjs <place>)
+//  - the measured-ground switch (tools/realworld/ground.json, demground.py, #603): a place with it off has its base hi grid
+//    (and city.bin) byte for byte, the git blobs the switch names; one with it on, the DEM's inputs recorded
 // A failure says which file to re-bake: node --import ./tools/test/node/setup.mjs tools/bake/all.mjs <place>.
 import { readFileSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
@@ -14,13 +16,18 @@ import { posix } from 'node:path';
 import { NET_CODE, netHeader, netData, netCode } from '../../src/netBake.js';
 import { overlayKey, hashBytes, SETBACK_CODE, setbacksHeader } from '../../src/layout/setbacks.js';
 import { MESH_CODE, meshCodeKey } from '../../src/layout/meshPack.js';
+import { createHash } from 'node:crypto';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), PLACES = ['islands', 'lauterbrunnen', 'canyon', 'nyc'];
-export const nodeSuite = { files: [...NET_CODE, ...SETBACK_CODE, ...MESH_CODE, 'src/stockBoats.js', 'src/design.js', 'src/boat.js', 'src/parts.js', 'tools/test/bakekeys.js', 'tools/bake/groundmap.mjs'], headless: true };
+export const nodeSuite = { files: [...NET_CODE, ...SETBACK_CODE, ...MESH_CODE, 'src/stockBoats.js', 'src/design.js', 'src/boat.js', 'src/parts.js', 'tools/test/bakekeys.js', 'tools/bake/groundmap.mjs', 'tools/realworld/ground.json'], headless: true };
 
-export function cases() { return [...PLACES.map((id) => ({ id: `bakes keyed to today: ${id}`, place: id, cost: 1 })), { id: 'stock boats table', boats: true, cost: 2 }, { id: 'mesh code list', mesh: true, cost: 1 }]; }
+export function cases() { return [...PLACES.map((id) => ({ id: `bakes keyed to today: ${id}`, place: id, cost: 1 })), { id: 'stock boats table', boats: true, cost: 2 }, { id: 'mesh code list', mesh: true, cost: 1 }, { id: 'measured-ground switch', ground: true, cost: 1 }]; }
 
 export async function runCase(c) {
+  if (c.ground) { // (the switch off: the files are the base blobs, so the game is today's; on: what the DEM was)
+    const G = JSON.parse(readFileSync(REPO + 'tools/realworld/ground.json', 'utf8')), blob = (f) => { const b = readFileSync(f); return createHash('sha1').update(`blob ${b.length}\0`).update(b).digest('hex'); };
+    return Object.entries(G).flatMap(([id, g]) => g.on ? [{ name: `${id}: measured ground on, its DEM inputs recorded`, ok: !!g.inputs?.sha256, why: g.inputs ? `${g.inputs.tiles} tiles` : 'no inputs: run tools/realworld/demground.py ' + id }]
+      : [['hi.bin.gz', g.base], ['city.bin.gz', g.cityBase]].filter(([, b]) => b).map(([f, b]) => { const h = blob(`${REPO}assets/real/${id}/${f}`); return { name: `${id}: measured ground off, ${f} is the base`, ok: h === b, why: h === b ? b.slice(0, 10) : `${f} is ${h.slice(0, 10)}, the base ${b.slice(0, 10)}: run tools/realworld/demground.py ${id} (or a re-bake of the heights: set "base" to it)` }; })); }
   if (c.mesh) { // (MESH_CODE: mesh.js's imports, all of them, and meshPack.js: a file left out could change the meshes without staling the bake)
     const seen = new Set(), walk = (f) => { if (seen.has(f)) return; seen.add(f); for (const m of readFileSync(REPO + f, 'utf8').matchAll(/^import[^'"]*['"]([^'"]+)['"]/gm)) if (m[1] !== 'three') walk(posix.normalize(posix.join(posix.dirname(f), m[1]))); };
     walk('src/layout/mesh.js'); walk('src/layout/meshPack.js');
