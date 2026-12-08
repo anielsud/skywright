@@ -11,7 +11,7 @@ import Delaunator from '../../vendor/layout/delaunator.js';
 import Constrainautor from '../../vendor/layout/constrainautor.mjs';
 import { KIND } from './format.js';
 import { makeRules, latticeGround, streetOverBed, KERB, KERB_W, PAVE_RAMP, painted, zebra } from './rules.js';
-import { chunkOutlines } from './outline.js';
+import { chunkOutlines, gores } from './outline.js';
 import { wallsOf, WALL_EPS, SEG_N } from './walls.js';
 const WALL_CLOSE = 0.1, FINE_MIN = 0.25; // (FINE_MIN: m, a fine point's residual for it to be a point of the mesh) // (m past a wall's end: the point its step closes on)
 
@@ -20,6 +20,7 @@ const LAP = 0.03, LX_STEP = 1.5, EDGE_FID = 4, EDGE_TOL = 0.15, RAIL_STEP = 6, N
 // op): working them out takes 60+ ms there
 export const OUT_MIN = 1650;
 export const ZEBRA_IN = 0.5, ZEBRA_OUT = 3.5; // (a crossing's band, m past a junction's circle: runtime.js roadMat paints it)
+export const GORE = 256; // (a markings line's lane bits: a gore's wedge, #603 step 3b)
 export const MARK_K = 4, MARK_S = 8, MARK = MARK_K * MARK_S + MARK_K * 2; // (a carriageway corner's markings coordinates, rib.mark: below)
 const PAVED = [KIND.lip, KIND.tarmac, KIND.kerb, KIND.ballast, KIND.pave, KIND.alley, KIND.pavers, KIND.gravel, KIND.verge]; // (the order a point is classed in)
 const RIBBON = new Set([KIND.tarmac, KIND.kerb, KIND.pave]); // (drawn with a street's coordinates: markings, the pavement's slabs)
@@ -246,6 +247,12 @@ export function meshChunk(L, grid, G, level = 'fine', edgeH = null, opt = {}) {
   const laneBits = (ri, ln) => Math.min(15, ln.lanes) + (ln.oneway ? 16 : 0) + (painted(L.net.runs[ri], L.city) ? 32 : 0) + (zebra(L.net.runs[ri], L.city) ? 64 : 0);
   const PICK = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [0.8, 0.1, 0.1], [0.1, 0.8, 0.1], [0.1, 0.1, 0.8], [1 / 3, 1 / 3, 1 / 3]];
   const SAMPLE = [[0.9, 0.05, 0.05], [0.05, 0.9, 0.05], [0.05, 0.05, 0.9], [0.6, 0.2, 0.2], [0.2, 0.6, 0.2], [0.2, 0.2, 0.6], [0.45, 0.45, 0.1], [0.1, 0.45, 0.45], [0.45, 0.1, 0.45], [1 / 3, 1 / 3, 1 / 3]];
+  const GO = fine ? gores(L.net) : [], goreAt = (vs) => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const v of vs) { x0 = Math.min(x0, X[v]); x1 = Math.max(x1, X[v]); z0 = Math.min(z0, Z[v]); z1 = Math.max(z1, Z[v]); }
+    for (const g of GO) { let gx0 = Infinity, gx1 = -Infinity, gz0 = Infinity, gz1 = -Infinity; for (const [x, z] of g.ring) { gx0 = Math.min(gx0, x); gx1 = Math.max(gx1, x); gz0 = Math.min(gz0, z); gz1 = Math.max(gz1, z); } if (gx1 < x0 - 0.5 || gx0 > x1 + 0.5 || gz1 < z0 - 0.5 || gz0 > z1 + 0.5) continue;
+      const inW = (x, z) => { const u = (x - g.x) * g.ux + (z - g.z) * g.uz, v = g.ux * (z - g.z) - g.uz * (x - g.x); return u > -0.3 && u < g.len + 0.3 && Math.abs(v) < g.k * Math.max(0, u) + 0.3; };
+      if (SAMPLE.some(([a, b, c]) => inW(a * X[vs[0]] + b * X[vs[1]] + c * X[vs[2]], a * Z[vs[0]] + b * Z[vs[1]] + c * Z[vs[2]])) || vs.some((v) => inW(X[v], Z[v])) || g.ring.some(([x, z]) => triD(vs, x, z) === 0))
+        return { ri: g.a, ln: { ax: g.x, az: g.z, dx: g.ux, dz: g.uz, u0: 0, hw: g.k }, ms: [], lane: GORE, lo: 0, hi: g.len }; }
+    return null; };
   if (fine) for (let q = 0; q < nt; q++) { if (tk[q] !== KIND.tarmac) continue; const vs = [idx[q * 3], idx[q * 3 + 1], idx[q * 3 + 2]], cx = (X[vs[0]] + X[vs[1]] + X[vs[2]]) / 3, cz = (Z[vs[0]] + Z[vs[1]] + Z[vs[2]]) / 3;
     // (the streets' lines nearest a few points inside it, by how many: the first MARK_K)
     // (a street's line there: a bend's two segments are two, the nearer taken per fragment as across a bend's bisector;
@@ -272,6 +279,9 @@ export function meshChunk(L, grid, G, level = 'fine', edgeH = null, opt = {}) {
       const M0 = mouthsOf(ri), M1 = M0.filter((M) => Math.abs(M[4] * ln.dx + M[5] * ln.dz) > 0.7 && Math.abs(ln.dx * (M[3] - ln.az) - ln.dz * (M[2] - ln.ax)) < ln.hw + 5), MS = M1.length ? M1 : M0, mv = MS.map((M) => [0, triD(vs, M[2], M[3]), M]); if (MS.length > 4) for (const [a, b, c] of PICK) { const x = a * X[vs[0]] + b * X[vs[1]] + c * X[vs[2]], z = a * Z[vs[0]] + b * Z[vs[1]] + c * Z[vs[2]]; let bi = 0, bd = Infinity; MS.forEach((M, i) => { const d = Math.hypot(M[2] - x, M[3] - z); if (d < bd) { bd = d; bi = i; } }); mv[bi][0]--; }
       const ms = msOf.get(ri) || msOf.set(ri, mv.sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, 4).map((m) => m[2])).get(ri);
       return { ri, ln, ms, lane: laneBits(ri, ln) + (nv ? 128 : 0), lo: r.s[qa], hi: r.s[qb + 1] }; }).filter(Boolean); // (128: a line nearest somewhere in it, not only a bend's neighbour: only it holds a crossing's band, runtime.js mScore)
+    /* (by a gore (#603 step 3b, outline.js gores): its wedge as one more line, lane bits GORE: along its bisector from its tip, across it, its
+       half width a metre along as hw, its length as its stretch; the material paints it where a fragment is in the wedge, runtime.js roadMat) */
+    const gq = GO.length ? goreAt(vs) : null; if (gq) { if (cands.length >= MARK_K) cands.length = MARK_K - 1; cands.push(gq); }
     const first = cands[0];
     vs.forEach((v) => { const x = X[v], z = Z[v], rv = rib.kind.length, m = rib.mark.subarray(rv * MARK, rv * MARK + MARK); rib.pos.push(x, Y[v], z); rib.nrm.push(nrm[v * 3], nrm[v * 3 + 1], nrm[v * 3 + 2]);
       cands.forEach((c, i) => { const { ln, ms } = c, o = i * MARK_S, dj = ms.map((M) => M[1] * ((x - M[2]) * M[4] + (z - M[3]) * M[5])); m[o] = ln.u0 + (x - ln.ax) * ln.dx + (z - ln.az) * ln.dz; m[o + 1] = ln.dx * (z - ln.az) - ln.dz * (x - ln.ax);

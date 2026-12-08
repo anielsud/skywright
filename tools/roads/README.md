@@ -99,6 +99,11 @@ Each property is measured on the stations every 2 m along the chosen roads withi
 - `portal_near`: the distance from the spot, which is a *mapped* portal (the end of an OSM `tunnel` way), to the
   nearest end of a game tube;
 - `structure`: the nearest station's structure (`tunnel` / `bridge` / `grade`).
+- `uv_seam_max` (#603 step 3b): the largest jump in the markings' along coordinate (m, folded into the 9 m dash period)
+  where a road within `r` crosses a chunk's edge (both chunks' stored stretches) or runs on into the next way, end to end
+  and in line;
+- `gore_present` (#603 step 3b): how many gores (`src/layout/outline.js` `gores`) have their tip within `r`; passes at
+  `threshold` or more.
 
 The checker reports pass and fail for every case. It exits non-zero only when the place's switch is on.
 
@@ -124,6 +129,14 @@ Cases seeded from #599 that fail today are the targets of steps 2–4. Cases tha
     their junctions are no tilted planes but the arms' own level surfaces blended (rules.js `warp`). A junction on a
     tunnel's approach, or under a deck that holds it a metre or more under its roadbed, keeps its plane (`jp`) until
     step 4 builds the structures from data.
+  - It also switches merges and surfaces (step 3b):
+    - **Gores:** where two one-way main roads or highways leave one node at grade within 25° of each other (a dual
+      carriageway parting, a slip road leaving or joining), the wedge between them, from the nose's tip until the
+      carriageways are 2.5 m apart (30 m at most), is tarmac with a painted gore: edge lines and chevrons
+      (`outline.js` `gores`, `mesh.js` `GORE`, `runtime.js` `roadMat`). It is no longer a kerb's point between two outlines.
+    - **Continuous markings:** each road's along coordinate continues along the chain of ways it runs on into, end to end
+      and in line, and across chunk edges (`bake.js` `chainAt`, the chunk header's `su`). Before this, it restarted at 0 at
+      every way's end and every chunk's edge, so the dashes and the pavement's slabs jumped there.
   - It is a separate file, not a field in `meta.json`, because `meta.json` is part of the network bake's key and
     editing it would stale `net.bin.gz` (#372).
 - **`corrections`** fix bad source data where it is.

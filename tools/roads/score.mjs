@@ -49,7 +49,7 @@ export async function score(id, { bake, fetchTruth = true, log = console.log } =
     areas[name] = { label: a.label, chunks: `${a.ix.join('..')}, ${a.iz.join('..')}`, truthCover: g.length ? +(100 * g.filter((r) => r.dz != null).length / g.length).toFixed(1) : null,
       all: summarize(rows), streetMain: summarize(rows.filter((r) => r.cls !== 'highway')), street: summarize(rows.filter((r) => r.cls === 'street')), main: summarize(rows.filter((r) => r.cls === 'main')), highway: summarize(rows.filter((r) => r.cls === 'highway')), tunnel: summarize(rows.filter((r) => r.st === 'tunnel')), elevated: summarize(rows.filter((r) => r.st === 'elevated')) }; }
   // ---- the cases
-  const cases = evalCases(ctx, C.cases);
+  const cases = await evalCases(ctx, C.cases);
   let rev = null; try { rev = execFileSync('git', ['rev-parse', '--short=12', 'HEAD'], { cwd: REPO, encoding: 'utf8' }).trim(); } catch {}
   const out = { place: id, bake: bake || 'working tree', head: rev, measured: placeRoadsSync(id).measured, truth: { pieces: demPieces(id).map((p) => p.split('/').pop()), sampleMissing: miss.length },
     sample: { n: S.rows.length, all: summarize(S.rows), strata, counts: S.counts }, areas, cases };
@@ -87,7 +87,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const outF = opt('--out') || `${REPO}reports/roads/score-${id}.json`; mkdirSync(dirname(outF), { recursive: true });
   if (opt('--chunks')) { // (report.mjs's per-chunk side)
     const t0 = performance.now(), { ctx } = await roadWorld(id, opt('--bake')), chunks = new Set(JSON.parse(readFileSync(opt('--chunks'), 'utf8'))), rows = dense(ctx, { chunks });
-    writeFileSync(outF, JSON.stringify({ place: id, bake: opt('--bake') || 'working tree', chunks: perChunk(rows), cases: evalCases(ctx, loadCases(id).cases) }));
+    writeFileSync(outF, JSON.stringify({ place: id, bake: opt('--bake') || 'working tree', chunks: perChunk(rows), cases: await evalCases(ctx, loadCases(id).cases) }));
     console.log(`${id} (${opt('--bake') || 'working tree'}): ${rows.length} stations in ${chunks.size} chunks, ${((performance.now() - t0) / 1000).toFixed(1)} s`);
     process.exit(0);
   }

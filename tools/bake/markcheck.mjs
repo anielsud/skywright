@@ -10,13 +10,15 @@
 //           distance-from-the-junction coordinate is the one wanted (ZEBRA_TOL: the band square across). whole / mouths.
 //           Where another street's carriageway overlaps the band (left out of those): whether no street without a
 //           crossing there takes part of it. overHeld / overMouths.
+//   seams   (measured roads, #603 step 3b) where a street runs on into the next way end to end and in line: the jump in
+//           the along coordinate the dashes are painted by (m, folded into the dash period; format.js su). seam / seamN.
 //   kerbs   the pavement's slabs: at every pavement and kerb ribbon corner, the across coordinate it's given against its
 //           true distance from its street's centre line (joints run along the kerb when they agree): max error.
 import { KIND } from '../../src/layout/format.js';
 import { zebra } from '../../src/layout/rules.js';
-import { MARK, MARK_K, MARK_S, ZEBRA_IN, ZEBRA_OUT } from '../../src/layout/mesh.js';
+import { MARK, MARK_K, MARK_S, ZEBRA_IN, ZEBRA_OUT, GORE } from '../../src/layout/mesh.js';
 
-export const MARK_OUT = 4, ZEBRA_AT = [0.8, 2, 3.2], ZEBRA_BAND = 3.5, ZEBRA_TOL = 0.15, DRIFT_MAX = 0.05, SHARP = Math.PI / 3; // (ZEBRA_BAND: the crossing's far edge past the circle, runtime.js roadMat)
+export const MARK_OUT = 4, ZEBRA_AT = [0.8, 2, 3.2], ZEBRA_BAND = 3.5, ZEBRA_TOL = 0.15, DRIFT_MAX = 0.05, SHARP = Math.PI / 3, DASH = 9, SEAM_MAX = 0.05; // (DASH: a lane line's dash period, runtime.js roadMat; SEAM_MAX: m a dash may jump where a way runs on into the next) // (ZEBRA_BAND: the crossing's far edge past the circle, runtime.js roadMat)
 export function markCheck(L, m, detail = false) {
   const R = m.rib, C = 8, grid = new Map(), J = L.net.junctions.filter((j) => !j.lx), runs = L.net.runs; // (not a level crossing's: no markings stop there)
   for (let t = 0; t < R.kind.length; t += 3) { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (let q = 0; q < 3; q++) { x0 = Math.min(x0, R.pos[(t + q) * 3]); x1 = Math.max(x1, R.pos[(t + q) * 3]); z0 = Math.min(z0, R.pos[(t + q) * 3 + 2]); z1 = Math.max(z1, R.pos[(t + q) * 3 + 2]); }
@@ -29,6 +31,7 @@ export function markCheck(L, m, detail = false) {
   const M = MARK, ml = (h, c) => h[1] * R.mark[h[0] * M + c] + h[2] * R.mark[(h[0] + 1) * M + c] + h[3] * R.mark[(h[0] + 2) * M + c];
   const mdj = (h, o) => [2, 3, 4, 5].map((k) => ml(h, o + k)).reduce((p, q) => (Math.abs(q) < Math.abs(p) ? q : p));
   const mark = (h) => { let b = -1, bd = Infinity; for (let i = 0; i < MARK_K; i++) { const o = i * MARK_S, hw = R.mark[h[0] * M + o + 6]; if (!(hw > 0)) continue; const u = ml(h, o), v = ml(h, o + 1), S = MARK_K * MARK_S + i * 2, ex = Math.max(0, R.mark[h[0] * M + S] - u, u - R.mark[h[0] * M + S + 1]); let d = Math.hypot(v, ex) - hw; const dj = mdj(h, o);
+      if (R.mark[h[0] * M + o + 7] >= GORE) { const g = Math.abs(v) - hw * u; d = u >= 0 && u <= R.mark[h[0] * M + S + 1] && g < 0 ? g - 2e4 : Infinity; if (d < bd) { bd = d; b = i; } continue; } /* (a gore's wedge: runtime.js mScore) */
       if (d < 0 && R.mark[h[0] * M + o + 7] >= 128 && (R.mark[h[0] * M + o + 7] & 64) && dj > ZEBRA_IN && dj < ZEBRA_OUT) d -= 1e4; if (d < bd) { bd = d; b = i; } } // (inside its carriageway in its crossing's band: that street, runtime.js mScore)
     if (b < 0) return { id: -1, v: 0, hw: 0, dj: 99 }; const o = b * MARK_S;
     return { id: R.mid[h[0] * MARK_K + b], v: ml(h, o + 1), hw: R.mark[h[0] * M + o + 6], dj: mdj(h, o), zb: !!(R.mark[h[0] * M + o + 7] & 64) }; };
@@ -71,7 +74,14 @@ export function markCheck(L, m, detail = false) {
   let kerbErr = 0, kerbN = 0; for (let t = 0; t < R.kind.length; t++) { if (R.kind[t] !== KIND.kerb && R.kind[t] !== KIND.pave) continue; const rd = runs[R.id[t]], x = R.pos[t * 3], z = R.pos[t * 3 + 2]; let best = Infinity, mid = false;
     for (let s = 0; s + 1 < rd.h.length; s++) { const ax = rd.pts[s * 2], az = rd.pts[s * 2 + 1], dx = rd.pts[s * 2 + 2] - ax, dz = rd.pts[s * 2 + 3] - az, L2 = dx * dx + dz * dz || 1e-9, q0 = ((x - ax) * dx + (z - az) * dz) / L2, q = Math.max(0, Math.min(1, q0)), d = Math.hypot(x - ax - dx * q, z - az - dz * q); if (d < best) { best = d; mid = q0 > 0 && q0 < 1; } }
     if (mid && best < rd.hw + rd.pave + 1 && jd(x, z) > 1) { kerbErr = Math.max(kerbErr, Math.abs(Math.abs(R.road[t * 4 + 1]) - best)); kerbN++; } }
-  const r = { drift, samples, lost, atSharp, mouths, whole, tight, overMouths, overHeld, kerbErr, kerbN };
-  if (detail) Object.assign(r, { worst, lostAt, broken, overAt });
+  // the seams (#603 step 3b, measured roads: format.js su): where a street runs on into the next way, end to end and in line
+  // (the way most in line within 30 deg, bake.js chainAt), the jump in the along coordinate its dashes are painted by, folded into their period
+  let seam = 0, seamN = 0, seamAt = null; if (L.net.warp) { const K = (x, z) => Math.round(x * 100) + ',' + Math.round(z * 100), ends = new Map(), st = (q) => !q.minor && q.kind !== 'rail' && q.h.length > 1;
+    for (const q of runs) if (st(q)) { const k = K(q.pts[q.h.length * 2 - 2], q.pts[q.h.length * 2 - 1]); (ends.get(k) || ends.set(k, []).get(k)).push(q); }
+    for (const q of runs) { if (!st(q) || !inC(q.pts[0], q.pts[1], 0)) continue; const ux = q.pts[2] - q.pts[0], uz = q.pts[3] - q.pts[1], ul = Math.hypot(ux, uz) || 1; let bp = null, bc = Math.cos(SHARP / 2);
+      for (const p of ends.get(K(q.pts[0], q.pts[1])) || []) { if (p === q) continue; const m = p.h.length, vx = p.pts[m * 2 - 2] - p.pts[m * 2 - 4], vz = p.pts[m * 2 - 1] - p.pts[m * 2 - 3], c = (ux * vx + uz * vz) / ul / (Math.hypot(vx, vz) || 1); if (c > bc) { bc = c; bp = p; } }
+      if (!bp) continue; const f = (((q.s[0] - bp.s[bp.h.length - 1]) % DASH) + DASH) % DASH, d = Math.min(f, DASH - f); seamN++; if (d > seam) { seam = d; seamAt = [+q.pts[0].toFixed(1), +q.pts[1].toFixed(1)]; } } }
+  const r = { drift, samples, lost, atSharp, mouths, whole, tight, overMouths, overHeld, kerbErr, kerbN, seam, seamN };
+  if (detail) Object.assign(r, { worst, lostAt, broken, overAt, seamAt });
   return r;
 }
