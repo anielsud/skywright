@@ -6,7 +6,7 @@ place.mjs; off for every place today). Nothing reads the DEM at runtime: it is b
   fine.bin.gz  residuals on a grid 3 times finer (4.6 m), kept in 8 x 8 blocks only where they're over "tol" (the hi
                grid misses the DEM there: slopes, embankments, trench edges), zero at the hi grid's points
                (src/fineGround.js; read where meta.json names it);
-  meta.json    "fine": "fine.bin.gz";
+  meta.json    "fine": "fine.bin.gz" (and "structures": "structures.json", the mapped tunnels: tools/roads/structures.py);
   city.bin.gz  each building's ground (g0, g1: the buildings off the layout, the far city) from the two.
 Every consumer reads that one ground: the World's terrain and rawHeight (realworld.js height), the layout's natural
 ground and lattice (rules.js groundGrid f, latticeHeights, latticeGround, naturalGround: the solve, the fine and coarse
@@ -222,7 +222,9 @@ def main():
     H = Hf[::f, ::f].astype(np.float64); size = bake.write_heights(out, H.astype(np.float32)); hq = bake.read_heights(out, L['hiN']).astype(np.float64)
     R = Hf - up(hq, f); R[::f, ::f] = 0; Rq = np.round(R / Fc['q']).clip(-32767, 32767).astype(np.int16); del Hf, R
     fz, kept, nbk = fine_bytes(Rq, Fc, n); open(os.path.join(dr, 'fine.bin.gz'), 'wb').write(fz)
-    meta = json.loads(blob(C, 'metaBase')); meta['fine'] = 'fine.bin.gz'; open(os.path.join(dr, 'meta.json'), 'w').write(json.dumps(meta, indent=1) + '\n')
+    meta = json.loads(blob(C, 'metaBase')); meta['fine'] = 'fine.bin.gz'
+    if os.path.exists(os.path.join(dr, 'structures.json')): meta['structures'] = 'structures.json'  # (the mapped structures, #603 step 4: tools/roads/structures.py; the network reads them only when meta names them)
+    open(os.path.join(dr, 'meta.json'), 'w').write(json.dumps(meta, indent=1) + '\n')
     if C.get('cityBase'):  # (the ground as the runtime reads it: hi.bin.gz's 0.125 m steps plus the fine residuals kept)
         F = up(hq, f) + kept.astype(np.float32) * Fc['q']; cb, nb = city_ground(L, C, F, f); open(os.path.join(dr, 'city.bin.gz'), 'wb').write(cb); print(f'  city.bin.gz: the ground under {nb} buildings from it')
     sha = hashlib.sha256(); [sha.update(open(os.path.join(d, f'{k[0]}_{k[1]}.f32'), 'rb').read()) for k in used]; sha = sha.hexdigest()

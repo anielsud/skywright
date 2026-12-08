@@ -31,6 +31,7 @@ It changes no roads. Every later step is measured against it, so fixing one plac
 | `world.mjs` | a World on the working tree's bake or another (a git revision or a directory) |
 | `place.mjs` | reads `assets/real/<place>/roads.json` (the switch and the corrections) |
 | `dem_fetch.py` | fetches the 1 m DEM truth into the local cache |
+| `structures.py` | the place's mapped structures (`assets/real/<place>/structures.json`): each tunnel way's OSM tag, each mapped portal's measured roadbed |
 | `../bake/dem.mjs` | reads the DEM cache in the game's frame (shared with the bakes) |
 
 All Node commands run from the repo root with `node --import ./tools/test/node/setup.mjs ...`. Building the NYC World
@@ -126,9 +127,8 @@ Cases seeded from #599 that fail today are the targets of steps 2–4. Cases tha
   - It also switches the measured roads (step 3): the layout bake (`tools/bake/layout.mjs`, `bakeLayout` `opts.measured`)
     pulls each street's, main road's and highway's profile to the median of the measured ground across its carriageway
     (smoothed within the grade and vertical-curve limits as before), and stores the place's chunks with `wj` (format.js):
-    their junctions are no tilted planes but the arms' own level surfaces blended (rules.js `warp`). A junction on a
-    tunnel's approach, or under a deck that holds it a metre or more under its roadbed, keeps its plane (`jp`) until
-    step 4 builds the structures from data.
+    their junctions are no tilted planes but the arms' own level surfaces blended (rules.js `warp`). Since step 4 no
+    junction keeps its plane (`jp` stays empty).
   - It also switches merges and surfaces (step 3b):
     - **Gores:** where two one-way main roads or highways leave one node at grade within 25° of each other (a dual
       carriageway parting, a slip road leaving or joining), the wedge between them, from the nose's tip until the
@@ -137,6 +137,22 @@ Cases seeded from #599 that fail today are the targets of steps 2–4. Cases tha
     - **Continuous markings:** each road's along coordinate continues along the chain of ways it runs on into, end to end
       and in line, and across chunk edges (`bake.js` `chainAt`, the chunk header's `su`). Before this, it restarted at 0 at
       every way's end and every chunk's edge, so the dashes and the pavement's slabs jumped there.
+  - It also switches the structures to the data (step 4): `demground.py` names `structures.json` in `meta.json`, so
+    the network bake (`src/netWork.js`, key `netData`) reads it:
+    - **Tunnels** are where OpenStreetMap tags them `tunnel=yes` (or `culvert`). A building passage, or a way on a
+      negative layer with no tunnel tag, is a road at grade (`realworld.js` `network`).
+    - Every mapped tunnel is a tube from portal to portal (`netGrade.js`), not where 8 m of cover on the 13.7 m grid
+      says. Each **mapped portal** is pinned at the measured roadbed just outside it: the 25th percentile of the 1 m DEM
+      3–12 m out along the approach, across the carriageway (`structures.py`), held over the water level.
+    - Inside, the dive (`tubes.js` `diveTubes`) keeps one grade under the ground and the water, with `DATA_SLACK`
+      (3 m) of the layout's fill (`rules.js` `FILL_MAX_DATA`) allowed on land: the measured ground is smoothed, so a
+      headwall's cliff comes out a slope. The first `DATA_ZONE` (25 m) in from a mapped portal is a tube whatever its
+      twin does; the headwall is moved in only as far as the ground (with that fill) reaches its lintel.
+    - **Decks** clear what's under them (`tubes.js` `deckEnvelope`, in place of `clearDecks`' half-and-half): a way
+      crossing under, a way along it under its carriageway (on a lower OSM layer, whatever the graded heights say:
+      the FDR viaduct over South St), and a deck on a lower layer (a stacked interchange's ramps). The raise is the
+      upper envelope of those needs, falling off at the ramp grade along the deck, and tapering to nothing at a baked
+      (suspended) span. The way under stays on its measured roadbed.
   - It is a separate file, not a field in `meta.json`, because `meta.json` is part of the network bake's key and
     editing it would stale `net.bin.gz` (#372).
 - **`corrections`** fix bad source data where it is.

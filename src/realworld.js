@@ -217,6 +217,8 @@ export async function loadReal(loc, quality = 'high', onProgress, startAt = null
   const fineZ = meta.fine ? await get(dir + meta.fine) : null; // (the measured ground's fine residuals, #603: fineGround.js; only with the place's switch on)
   const D = new RealData(loc, meta, decodeHeights(await gunzip(hiZ), meta.hi.n), decodeHeights(await gunzip(farZ), meta.far.n), hiBmp, farBmp, coverBmp, osm);
   if (fineZ) D.fine = decodeFine(await gunzip(fineZ), D.hi);
+  const structs = meta.structures ? await get(dir + meta.structures, 'json') : null; // (the mapped structures: what OSM tags each tunnel, #603 step 4: tools/roads/structures.py; only with the switch on)
+  if (structs) D.structures = structs;
   if (geoB) D.stream.seed(geoB); // (the shipped coarse backdrop: decoded like fetched tiles, no outside fetch)
   // the streamed land the first view reaches past the coarse square: requested now, not waited for (up to 3 s on a cold
   // cache). Ground built before a tile arrives samples a coarser level or the edge means, and is rebuilt when it does
@@ -224,7 +226,7 @@ export async function loadReal(loc, quality = 'high', onProgress, startAt = null
   D.stream.prime();
   { const b = await gunzip(roadsZ); D.roadnet = decodeRoadnet(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); } // every road, with its junctions (roadnet.js)
   // the World's network, baked (netBake.js): its bytes, and what its key is made from (the World checks it: World.buildTerrain)
-  if (netLay) { const code = await netCode; D.net = { data: netData(roadsZ, hiZ, meta, osm, loc, fineZ), code: code && !code.includes(null) ? code : null, bytes: null };
+  if (netLay) { const code = await netCode; D.net = { data: netData(roadsZ, hiZ, meta, osm, loc, fineZ, structs), code: code && !code.includes(null) ? code : null, bytes: null };
     if (netZ) try { const z = await netZ; if (z) D.net.bytes = await gunzip(z); } catch (e) { console.warn('[net]', e); } }
   if (cityZ) D.city = decodeCity(await gunzip(cityZ));
   // the baked road layout's chunks (#294; on unless ?layout=0: format.js layoutWanted): their bytes, decoded by the World
@@ -489,12 +491,15 @@ class RealData {
     for (let k = 0; k < R.ways; k++) {
       const W = way(R, k);
       const minor = W.cls >= MINOR, kind = minor ? MINOR_KINDS[W.cls - MINOR] : kinds[W.cls], width = Math.min(W.width, W.cls === 0 ? 12 : 9);
-      const props = { kind, width, real: true, oneway: W.oneway, lanes: W.lanes, roundabout: W.roundabout, layer: W.layer, cls: W.cls, ...(W.tunnel ? { tunnel: true } : {}), ...(minor ? { minor: true, surf: W.surf } : {}) }; // (minor: off the street network, roads.js)
+      /* (with the mapped structures (the measured roads' switch on, #603 step 4): a tunnel only where OSM tags one (tunnel=yes, culvert); a
+         building passage, or a way on a negative layer with no tunnel tag (a road in a trench, under an overpass), is at grade) */
+      const tunnel = W.tunnel && (!this.structures || /^(yes|culvert)$/.test(this.structures.tunnels[k]?.[0] ?? 'yes'));
+      const props = { kind, width, real: true, oneway: W.oneway, lanes: W.lanes, roundabout: W.roundabout, layer: W.layer, cls: W.cls, ...(tunnel ? { tunnel: true } : {}), ...(minor ? { minor: true, surf: W.surf } : {}) }; // (minor: off the street network, roads.js)
       if (W.ys) { // a bridge over water with baked deck heights (bake.py bridge_profiles): keep them, no pillars under the suspended spans
         const pts = []; for (let i = 0; i < W.n; i++) pts.push(new THREE.Vector3(R.x[W.s + i], W.ys[i], R.z[W.s + i]));
         const rp = resample(pts, step), span = rp.map((p) => spans.some((b) => { const L2 = b.dx * b.dx + b.dz * b.dz, t = ((p.x - b.ax) * b.dx + (p.z - b.az) * b.dz) / L2; return t > 0.02 && t < 0.98 && Math.abs((p.x - b.ax) * b.dz - (p.z - b.az) * b.dx) / Math.sqrt(L2) < 30; }));
         const jn = []; if (R.node[W.s] >= 0) jn.push([0, R.node[W.s]]); if (R.node[W.s + W.n - 1] >= 0) jn.push([rp.length - 1, R.node[W.s + W.n - 1]]);
-        roads.push({ pts: rp, ...props, bridge: rp.map(() => true), span, baked: true, jn });
+        roads.push({ pts: rp, ...props, bridge: rp.map(() => true), span, baked: true, jn, ...(this.structures ? { mapped: true } : {}) });
         continue;
       }
       // runs inside the core (a road can leave and come back: split it), resampled between its junctions
@@ -532,7 +537,8 @@ class RealData {
         rp.forEach((p, i) => (p.y = Math.max(hs[i], w.waterLevel + 0.6)));
         // (a tunnel cut where it's still underground: that end comes up to the ground (roads.js: not under there), so the
         // road ramps down to a portal instead of starting at the bottom of a hole, #358)
-        roads.push({ pts: rp, ...props, bridge: rp.map(() => W.bridge), jn, ...(W.tunnel && (cut[0] || cut[1]) ? { cutEnds: cut } : {}) });
+        const pY = tunnel && this.structures?.tunnels[k]; // (a mapped portal's measured height, at the way's own end: structures.py)
+        roads.push({ pts: rp, ...props, bridge: rp.map(() => W.bridge), jn, ...(tunnel && (cut[0] || cut[1]) ? { cutEnds: cut } : {}), ...(pY?.[3] != null && !cut[0] ? { portalA: pY[3] } : {}), ...(pY?.[4] != null && !cut[1] ? { portalB: pY[4] } : {}), ...(W.bridge && this.structures ? { mapped: true } : {}) }); /* (mapped: a bridge OSM maps, not a deck the network adds: the mapped structures' decks, tubes.js deckEnvelope) */
       }
     }
     // longest first: roads[0] is what the World calls "the road"; the ways off the street network after every street

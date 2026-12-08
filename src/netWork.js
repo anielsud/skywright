@@ -33,6 +33,6 @@ export function workOutNet(w, key) {
   const net = w.real.network(w), twins = twinWidths(net.roads), ng = naturalGround(w);
   gradeReal(w, net, ng, false);
   net.roads = decksOverRails(net.roads, w.real.osm?.rails, ng);
-  const dive = diveTubes(net.roads, ng, !!w.loc.city, w.loc.shore ? w.waterLevel : -Infinity);
+  const dive = diveTubes(net.roads, ng, !!w.loc.city, w.loc.shore ? w.waterLevel : -Infinity, !!w.real?.structures); /* (the mapped structures: the measured roads' tunnels, #603 step 4) */
   return { bytes: encodeNet(net.roads, key, { twins, dive }), areas: net.areas };
 }

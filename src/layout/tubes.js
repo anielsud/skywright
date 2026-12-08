@@ -7,10 +7,14 @@
 // cover (by a portal, or a short underpass all along) it's no tube but an open cut, and a street over the cut is a deck (as
 // rails.js decksOverRails: roads.js draws it and collides with it at its own height). Ground over a tube is then only ever the
 // natural ground or a street (rules.js).
-import { TUBE_H, TUBE_SIDE, DECK_DEPTH, DECK_SIDE, vergeW } from './rules.js';
+import { TUBE_H, TUBE_SIDE, DECK_DEPTH, DECK_SIDE, FILL_MAX, vergeW } from './rules.js';
 import { TWIN_COS } from './twins.js';
 
 export const MAPPED = 6, APPROACH = 120; /* (m in from a mapped mouth where the roof's under the ground) */
+// (DATA_SLACK: with the mapped structures (#603 step 4) a mapped tunnel is a tube, and its mouth where it's mapped, wherever its roof
+// is no more than this over the measured ground less COVER: the layout's fill over a bare roof (rules.js FILL_MAX) makes it up. The
+// measured ground is smoothed over metres, so a portal's headwall, a cliff in the 1 m DEM, comes out a slope a few metres under its lintel)
+export const DATA_SLACK = FILL_MAX - 1, DATA_ZONE = 25;
 export const COVER = 0.5, MARGIN = 0.25, DIVE_K = 0.85, RUN_MIN = 40, TWIN_D = 15, TUBE_STEP = 10, DECK_PAD = 2, OVER_MIN = 2;
 // the grade limits by kind (as bake.js GRADE and GRADE_CITY), and a railway's by class (bake.js RAIL_GRADE)
 const GRADE = { highway: 0.18, main: 0.18, street: 0.22 }, GRADE_CITY = { highway: 0.07, main: 0.12, street: 0.2 }, GRADE_OTHER = 0.2;
@@ -39,7 +43,7 @@ function tidy(c0, S) { const covered = c0.slice(), n = covered.length, runs = []
 // roads: World.net's (pts [{x, y, z}] (Vector3), tube[], bridge[], jn, terr, wet); g(x, z): the natural ground; city -> stats
 // (the roads changed in place: their tubes' profiles, tube[] and bridge[]; points added along a tube every TUBE_STEP m and on a
 // street either side of a cut it passes over; inserted: whether any were, so the caller works out the junctions again)
-export function diveTubes(roads, g, city, wl = -Infinity) { /* (wl: a shore place's water level (rules.js groundGrid): the water over a tunnel is its cover too) */
+export function diveTubes(roads, g, city, wl = -Infinity, fromData = false) { /* (wl: a shore place's water level (rules.js groundGrid): the water over a tunnel is its cover too. fromData: the mapped structures (the measured roads, #603 step 4): the tubes are the mapped tunnels, their portals at the measured ground where they're mapped) */
   const st = { tunnels: 0, dived: 0, cuts: 0, partCut: 0, decks: 0, lowDecks: 0, inserted: false, maxDrop: 0 };
   // (a tunnel's tube carried on along its mapped way from where today's grading put it (8 m of cover, roads.js) for as long
   // as the road is under the natural ground: the dive then decides which of that is a tube (covered) and which an open
@@ -84,7 +88,7 @@ export function diveTubes(roads, g, city, wl = -Infinity) { /* (wl: a shore plac
     // the ground's over the roof from side to side, not where a hillside falls away across it and the roof comes out of
     // the ground beside the mouth (#358); a street over it the layout puts about there, its graded height today's terrain's, roads.js)
     const cov = (k) => { const p = P(pts[k]), a = P(pts[Math.max(0, k - 1)]), b = P(pts[Math.min(pts.length - 1, k + 1)]), l = Math.hypot(b.x - a.x, b.z - a.z) || 1, o = pts[k].rd.width / 2 + TUBE_SIDE, nx = -(b.z - a.z) / l * o, nz = (b.x - a.x) / l * o;
-      const G = (x, z) => Math.max(g(x, z), wl); return Math.min(G(p.x, p.z), G(p.x + nx, p.z + nz), G(p.x - nx, p.z - nz), G(p.x + nx / 2, p.z + nz / 2), G(p.x - nx / 2, p.z - nz / 2)) - COVER; }; /* (and halfway out each side: a seawall's slope a metre in a metre, NYC -10,11) */
+      const G = (x, z) => { const h = g(x, z); return h >= wl ? h + (fromData ? DATA_SLACK : 0) : wl; }; return /* (the mapped structures': DATA_SLACK more on land, the fill's; none under the water, where nothing fills) */ Math.min(G(p.x, p.z), G(p.x + nx, p.z + nz), G(p.x - nx, p.z - nz), G(p.x + nx / 2, p.z + nz / 2), G(p.x - nx / 2, p.z - nz / 2)) - COVER; }; /* (and halfway out each side: a seawall's slope a metre in a metre, NYC -10,11) */
     // (a mouth where the tunnel's mapped way ends (not where the airport or a stunt site cut it, realworld.js network): the
     // tube runs right out to it, the road there deep enough for the roof to be under the ground MAPPED m in, the approach
     // brought down to it in a cut (bake.js pins it to the tube's end). A cut-and-cover tunnel's cover is thin: what's
@@ -93,19 +97,23 @@ export function diveTubes(roads, g, city, wl = -Infinity) { /* (wl: a shore plac
     const mouth = (q) => (q.k === 0 && !q.rd.cutEnds?.[0]) || (q.k === q.rd.pts.length - 1 && !q.rd.cutEnds?.[1]), n = pts.length, ys = pts.map((q) => P(q).y); /* (the way's own end, not cut: its mapped mouth) */
     const mapped = [mouth(pts[0]), mouth(pts[n - 1])];
     if (n > 2) { const j0 = Math.max(1, S.findIndex((s) => s >= MAPPED)), j1 = (() => { let j = n - 2; while (j > 1 && S[n - 1] - S[j] < MAPPED) j--; return j; })();
-      if (mapped[0]) ys[0] = Math.max(Math.min(ys[0], cov(j0) - TUBE_H - MARGIN), approachFloor(pts[0], G)); if (mapped[1]) ys[n - 1] = Math.max(Math.min(ys[n - 1], cov(j1) - TUBE_H - MARGIN), approachFloor(pts[n - 1], G)); }
+      if (!fromData) { if (mapped[0]) ys[0] = Math.max(Math.min(ys[0], cov(j0) - TUBE_H - MARGIN), approachFloor(pts[0], G)); if (mapped[1]) ys[n - 1] = Math.max(Math.min(ys[n - 1], cov(j1) - TUBE_H - MARGIN), approachFloor(pts[n - 1], G)); } }
     const r = diveProfile(ys, S, cov, G);
     /* (a tube only where the dive gets its roof under the ground: a short underpass the grade can't take under the street over it stays an open cut, the street a deck, as before) */
+    /* (the mapped structures: the DATA_ZONE m in from a mapped mouth a tube whatever the measured ground says there (smoothed over
+       metres, the headwall's cliff is a slope; the layout's fill makes the cover up), so the mouth is where it's mapped) */
+    if (fromData) { const any = r.covered.some(Boolean), zA = mapped[0] && any, zB = mapped[1] && any; /* (only a tunnel the ground covers somewhere: an underpass with nothing over it but decks or buildings (the Trans-Manhattan's short ones under its platforms) stays an open cut with decks over it) */
+      for (let k = 0; k < n; k++) if ((zA && S[k] <= DATA_ZONE) || (zB && S[n - 1] - S[k] <= DATA_ZONE)) { r.covered[k] = true; pts[k].zone = true; } }
     pts.forEach((q, k) => { const y = r.ys[k]; st.maxDrop = Math.max(st.maxDrop, P(q).y - y); for (const [rd, i] of [[q.rd, q.k], ...q.also]) rd.pts[i].y = y; q.cov = r.covered[k]; });
     chainS.set(pts, S); }
   // (tunnels side by side (a twin carriageway's two tubes): a point a tube only where every other tunnel's point within TWIN_D m
   // is too, so one's open cut never runs beside the other's mouth; then again no dip or island shorter than RUN_MIN m)
   { const cvs = twinAnd(chains.map(({ pts }) => ({ S: chainS.get(pts), at: (k) => pts[k].rd.pts[pts[k].k], cov: pts.map((q) => q.cov) })));
-    chains.forEach(({ pts }, ci) => { const cv = cvs[ci]; pts.forEach((q, k) => { for (const [rd, i] of [[q.rd, q.k], ...q.also]) rd.tube[i] = cv[k]; });
+    chains.forEach(({ pts }, ci) => { const cv = cvs[ci]; pts.forEach((q, k) => { if (q.zone) cv[k] = true; }); /* (a mapped mouth's zone stays a tube whatever its twin's is) */ pts.forEach((q, k) => { for (const [rd, i] of [[q.rd, q.k], ...q.also]) rd.tube[i] = cv[k]; });
       if (!cv.some(Boolean)) st.cuts++; else { st.dived++; if (cv.some((c) => !c)) st.partCut++; } }); }
   // (a street at grade over a stretch that's now an open cut, OVER_MIN m or more over it: a deck there, DECK_PAD m past the cut's edge)
   // (the mouths where the ground meets the crown: before the decks, so a street over the stretch a mouth moved in from gets one, #358)
-  headwalls(roads, g, st);
+  headwalls(roads, g, st, false, roads, fromData ? DATA_SLACK : 0, fromData ? { wl, city } : null);
   const segs = segIndex(roads.filter((s) => s.kind !== 'rail' && !s.minor && !hadTube.has(s))); // (a street: a way off the street network crosses as it is)
   for (const rd of hadTube) { const P = rd.pts, hw = rd.width / 2; /* (every stretch of a tunnel's way that's an open cut: the dive's, and where a mouth moved in) */
     for (let k = 0; k + 1 < P.length; k++) { if (rd.tube[k] && rd.tube[k + 1]) continue; const p = P[k], q = P[k + 1];
@@ -117,8 +125,8 @@ export function diveTubes(roads, g, city, wl = -Infinity) { /* (wl: a shore plac
           let i0 = i, i1 = i + 1; if (u1 < 1 - 1e-3) { insertAt(s, i + 1, u1, i); st.inserted = true; } if (u0 > 1e-3) { insertAt(s, i + 1, u0 / (u1 < 1 - 1e-3 ? u1 : 1), i); st.inserted = true; i0 = i + 1; i1 = i + 2; }
           s.bridge[i0] = s.bridge[i1] = true; st.decks++; if (yc - yr < TUBE_H) st.lowDecks++; segs.dirty(s); done.add(s); } } } }
   roadOverRoad(roads, st);
-  clearDecks(roads, st);
-  twinDecks(roads, st);
+  clearDecks(roads, st, fromData);
+  twinDecks(roads, st, fromData);
   straightenMouths(roads, g, st);
   approachDecks(roads, st);
   return st;
@@ -166,7 +174,7 @@ function roadOverRoad(roads, st) { st.overRoad = 0; const way = (r) => r.kind !=
 // deck's underside, DECK_DEPTH under its surface): the whole deck raised by RAISE_SHARE of the worst shortfall (the way under
 // dips the rest, held under the deck in the layout's solve, bake.js deckCeil); its approaches ramp to it there, #358 0,-4's
 // main road 1.7 m under a highway's deck
-function clearDecks(roads, st) { st.decksRaised = 0; st.raiseMax = 0; const way = (r) => r.kind !== 'rail' && !r.closed, segs = segIndex(roads.filter(way));
+function clearDecks(roads, st, fromData = false) { st.decksRaised = 0; st.raiseMax = 0; /* (fromData: the mapped structures' decks, #603 step 4: raised only where a way under needs it, deckEnvelope) */ const way = (r) => r.kind !== 'rail' && !r.closed, segs = segIndex(roads.filter(way));
   // (each deck: its runs of bridge points joined end to end across ways (span() carries a short mapped deck on into the next
   // OSM way): raised as one. Per way, the mapped piece went up and its extension on the next way stayed down, a 2.6 m step
   // across the carriageway at each end, #358 -2,-1 pin 1)
@@ -177,6 +185,7 @@ function clearDecks(roads, st) { st.decksRaised = 0; st.raiseMax = 0; const way 
   const top = (R) => { while (R.up) R = R.up; return R; }; for (const [key, L] of at) for (let i = 1; i < L.length; i++) { if (Math.abs(yEnd(L[0], key) - yEnd(L[i], key)) > LEVEL_DY) continue; const A = top(L[0]), B = top(L[i]); if (A !== B) B.up = A; } /* (one deck only where they meet at one height: a stacked interchange's decks share a node at different levels, OSM, #358 NYC -16,-9) */
   const decks = new Map(); for (const R of runs) { const T = top(R); (decks.get(T) || decks.set(T, []).get(T)).push(R); }
   const endsAt = new Map(); for (const r of roads) { if (r.kind === 'rail' || r.closed) continue; for (const k of [0, r.pts.length - 1]) { const p = r.pts[k], key = Math.floor(p.x) * 1e6 + Math.floor(p.z); (endsAt.get(key) || endsAt.set(key, []).get(key)).push([r, k]); } }
+  if (fromData) { deckEnvelope(roads, st, decks, segs, at, top, P2, endsAt); return; }
   for (const D of decks.values()) { if (D.some((R) => R.s.baked)) continue; const own = new Set(D.map((R) => R.s)); let raise = 0;
     for (const { s, a, b } of D) { const Q = s.pts; for (let i = a; i < b; i++) for (const [r, k] of segs(Q[i], Q[i + 1])) { if (own.has(r) || (r.bridge?.[k] && r.bridge?.[k + 1]) || (r.tube?.[k] && r.tube?.[k + 1])) continue; const P = r.pts, X = cross(Q[i], Q[i + 1], P[k], P[k + 1]); if (!X) continue;
       if ([P[k], P[k + 1]].some((e) => Math.hypot(e.x - Q[i].x, e.z - Q[i].z) < 0.5 || Math.hypot(e.x - Q[i + 1].x, e.z - Q[i + 1].z) < 0.5)) continue; /* (a way meeting it at a point of both: its approach, not under it) */
@@ -192,8 +201,54 @@ function clearDecks(roads, st) { st.decksRaised = 0; st.raiseMax = 0; const way 
 // oblique crossing the two came out metres apart along the road, one carriageway on its deck beside the other still on its
 // approach, the deck's side and parapet standing in its lane (-2,-1 pin 11). Marked from each one's deck as it was, so the
 // two end up bridged over the union; their ends then fall at the same place along the pair
+// The mapped structures' decks (#603 step 4: the measured roads): the way under a deck is at its measured roadbed, so the deck
+// clears it, not the two meeting halfway (clearDecks' RAISE_SHARE, which held South St metres under the ground under the FDR
+// viaduct). What's under a deck: every way crossing under it, a way along it under its carriageway (on a lower OSM layer: the
+// FDR's layer 1 over South St's 0, whatever their graded heights; on its own, UNDER_DY m or more under it), and a deck on a
+// lower layer (a stacked interchange's ramps: each over the ones under it, the decks raised lowest layer first). Each deck (its
+// runs joined end to end, clearDecks) is raised by the upper envelope of what each of those needs (its height, clearance and
+// DECK_DEPTH, less the deck's there), falling off at the ramp grade (RAMP_G) along the deck's runs: a long viaduct rises only
+// where it must, not as one piece. A suspended span's points (a baked deck's span, bake.py bridge_profiles) stay put and the
+// envelope tapers to nothing at them, so its neighbours meet it; a deck's outer end raised: the road on from it too.
+const UNDER_DY = 2, SIDE_OVER = 0.2; /* (m: a way along a deck on its own layer this far under it is under it; their carriageways overlapping by SIDE_OVER, bake.js SIDE_OVERLAP) */
+function deckEnvelope(roads, st, decks, segs, at, top, P2, endsAt) {
+  const lay = (r) => (Number.isFinite(r.layer) && r.layer !== 0 ? r.layer : r.bridge?.some(Boolean) ? 1 : 0), order = [...decks.values()].map((D) => ({ D, L: Math.min(...D.map((R) => lay(R.s))) })).sort((p, q) => p.L - q.L);
+  const byNode = new Map(); for (const r of roads) for (const [, nd] of r.jn || []) (byNode.get(nd) || byNode.set(nd, []).get(nd)).push(r);
+  for (const { D, L } of order) { if (D.every((R) => R.s.baked && R.s.span?.some(Boolean))) continue; const own = new Set(D.map((R) => R.s));
+    const joined = new Set(); for (const { s, a, b } of D) for (const [j, nd] of s.jn || []) if (j >= a && j <= b) for (const r of byNode.get(nd) || []) joined.add(r); /* (a way joining the deck (its approach, a ramp onto it): not under it) */
+    // (the deck as a graph: its points, those of its runs at one spot one node)
+    const id = new Map(), at2 = [], adj = [], fixed = [], src = []; const node = (p, baked) => { const k = P2(p); let v = id.get(k); if (v === undefined) { v = at2.length; id.set(k, v); at2.push([]); adj.push([]); fixed.push(false); src.push(0); } if (!at2[v].includes(p)) at2[v].push(p); if (baked) fixed[v] = true; return v; };
+    let G = Infinity; for (const { s, a, b } of D) { G = Math.min(G, RAMP_G[s.kind] ?? RAMP_G.other); const sp = (i) => !!(s.baked && s.span?.[i]) || !s.mapped; /* (fixed: a suspended span's points, and a deck the network added on a way OSM maps no bridge on (over a cut, a road): the envelope tapers to nothing there) */ let u = node(s.pts[a], sp(a)); for (let i = a + 1; i <= b; i++) { const v = node(s.pts[i], sp(i)), l = Math.hypot(s.pts[i].x - s.pts[i - 1].x, s.pts[i].z - s.pts[i - 1].z); adj[u].push([v, l]); adj[v].push([u, l]); u = v; } }
+    const need = (s, i, m) => { const v = id.get(P2(s.pts[i])); if (m > src[v]) src[v] = m; };
+    for (const { s, a, b } of D) { const Q = s.pts, hw = s.width / 2;
+      // (ways crossing under it)
+      for (let i = a; i < b; i++) for (const [r, k] of segs(Q[i], Q[i + 1])) { if (own.has(r) || (r.tube?.[k] && r.tube?.[k + 1])) continue; const deck = !!(r.bridge?.[k] && r.bridge?.[k + 1]); if (deck && !(lay(r) < L)) continue;
+        const P = r.pts, X = cross(Q[i], Q[i + 1], P[k], P[k + 1]); if (!X) continue;
+        if ([P[k], P[k + 1]].some((e) => Math.hypot(e.x - Q[i].x, e.z - Q[i].z) < 0.5 || Math.hypot(e.x - Q[i + 1].x, e.z - Q[i + 1].z) < 0.5)) continue; /* (a way meeting it at a point of both: its approach) */
+        const yd = Q[i].y + (Q[i + 1].y - Q[i].y) * X.t, yl = P[k].y + (P[k + 1].y - P[k].y) * X.u; if (!deck && yd < yl - 0.5) continue; /* (at grade: under it whatever its height; one over it isn't. A lower layer's deck: under it) */
+        const short = yl + clearUnder(r) + DECK_DEPTH - yd; if (short > 0.05) need(s, X.t < 0.5 ? i : i + 1, short); }
+      // (ways along it under its carriageway)
+      for (let i = a; i <= b; i++) { const p = Q[i], R = hw + 9, yd = p.y; let worst = 0;
+        for (const [r, k] of segs({ x: p.x - R, z: p.z - R }, { x: p.x + R, z: p.z + R })) { if (own.has(r) || joined.has(r) || r.kind === 'rail' || (r.tube?.[k] && r.tube?.[k + 1])) continue; const deck = !!(r.bridge?.[k] && r.bridge?.[k + 1]); if (deck && !(lay(r) < L)) continue; const lower = lay(r) < L;
+          const A = r.pts[k], B = r.pts[k + 1], dx = B.x - A.x, dz = B.z - A.z, L2 = dx * dx + dz * dz || 1e-9, t = Math.max(0, Math.min(1, ((p.x - A.x) * dx + (p.z - A.z) * dz) / L2)), d = Math.hypot(p.x - A.x - dx * t, p.z - A.z - dz * t);
+          if (d >= hw + r.width / 2 - SIDE_OVER) continue; const yl = A.y + (B.y - A.y) * t; if (!lower && yd - yl < UNDER_DY) continue; if (yl > yd + 0.5) continue; worst = Math.max(worst, yl + clearUnder(r) + DECK_DEPTH - yd); }
+        if (worst > 0.05) need(s, i, worst); } }
+    const n = at2.length; if (!src.some((m) => m > 0)) continue;
+    // (the envelope: each node's raise the most any need asks less G a metre along the deck; capped at G a metre from a fixed node)
+    const env = (init, better) => { const val = init.slice(), done = new Uint8Array(n); for (;;) { let u = -1; for (let v = 0; v < n; v++) if (!done[v] && Number.isFinite(val[v]) && (u < 0 || better(val[v], val[u]))) u = v; if (u < 0) break; done[u] = 1;
+      for (const [v, l] of adj[u]) { const c = better === MAXF ? val[u] - G * l : val[u] + G * l; if (!done[v] && (!Number.isFinite(val[v]) || better(c, val[v]))) val[v] = c; } } return val; };
+    const up = env(src.map((m) => (m > 0 ? m : -Infinity)), MAXF), cap = fixed.some(Boolean) ? env(fixed.map((f) => (f ? 0 : Infinity)), MINF) : new Array(n).fill(Infinity);
+    let any = 0; const moved = new Set();
+    for (let v = 0; v < n; v++) { if (fixed[v]) continue; const d = Math.min(Math.max(0, up[v]), cap[v]); if (d <= 0.005) continue; any = Math.max(any, d);
+      for (const p of at2[v]) if (!moved.has(p)) { moved.add(p); p.y += d; }
+      /* (a deck's outer end (no other run of it goes on from there): the road on from it raised with it) */
+      if (adj[v].length === 1) { const E = at2[v][0], i0 = Math.floor(E.x), j0 = Math.floor(E.z);
+        for (let x = i0 - 1; x <= i0 + 1; x++) for (let z = j0 - 1; z <= j0 + 1; z++) for (const [r, k] of endsAt.get(x * 1e6 + z) || []) { const p = r.pts[k]; if (!moved.has(p) && Math.hypot(p.x - E.x, p.z - E.z) < 0.5 && !(r.bridge?.[k]) && Math.abs(p.y - (E.y - d)) <= LEVEL_DY) { moved.add(p); p.y += d; } } } }
+    if (any) { st.decksRaised++; st.raiseMax = Math.max(st.raiseMax, any); } }
+}
+const MAXF = (a, b) => a > b, MINF = (a, b) => a < b;
 export const TWIN_SLACK = 1, TWIN_STEP_M = 0.25, LEVEL_DY = 1; /* (LEVEL_DY: m apart, two runs' ends at one node are at two levels, clearDecks) */
-function twinDecks(roads, st) { st.twinBridged = 0; const way = (r) => r.kind !== 'rail' && !r.closed && !r.minor;
+function twinDecks(roads, st, fromData = false) { st.twinBridged = 0; /* (fromData: the mapped structures': a twin only on the deck's own OSM layer, so South St (0) beside and under the FDR viaduct (1) stays on the ground) */ const way = (r) => r.kind !== 'rail' && !r.closed && !r.minor;
   const runs = [], P2 = (p) => Math.round(p.x * 2) + ',' + Math.round(p.z * 2), at = new Map();
   for (const s of roads) { if (!way(s) || !s.bridge?.some(Boolean)) continue; const Q = s.pts, n = Q.length;
     for (let a = 0; a + 1 < n; a++) { if (!(s.bridge[a] && s.bridge[a + 1])) continue; let b = a + 1; while (b + 1 < n && s.bridge[b + 1]) b++; const R = { s, a, b, up: null }; runs.push(R); for (const e of [a, b]) { const key = P2(Q[e]); (at.get(key) || at.set(key, []).get(key)).push(R); } a = b; } }
@@ -213,7 +268,8 @@ function twinDecks(roads, st) { st.twinBridged = 0; const way = (r) => r.kind !=
       if (!best || d < best.d) best = { d, y: p.y + (q.y - p.y) * t, ux: dx / Math.sqrt(L2), uz: dz / Math.sqrt(L2), past: (t0 < -1e-6 && free.has(p)) || (t0 > 1 + 1e-6 && free.has(q)) }; } return best; };
     /* (the one-ways' segments in the deck's box, from the index: every road in the place per deck took 30 s of New York's load, #358) */
     const R0 = (w + wMax) / 2 + TWIN_SLACK, cand = oneIdx({ x: x0 - R0, z: z0 - R0 }, { x: x1 + R0, z: z1 + R0 }).filter(([T]) => !own.has(T)).sort((p, q) => (p[0] === q[0] ? p[1] - q[1] : roadNo.get(p[0]) - roadNo.get(q[0])));
-    for (const [T, i] of cand) { const Q = T.pts, reach = (w + T.width) / 2 + TWIN_SLACK;
+    const layers = new Set(D.filter((R) => R.s.mapped).map((R) => R.s.layer || 1)); /* (the OSM layers of its mapped bridges: one with no layer tag on 1) */
+    for (const [T, i] of cand) { if (fromData && !layers.has(T.layer || 0)) continue; const Q = T.pts, reach = (w + T.width) / 2 + TWIN_SLACK;
       { const c = Q[i], e = Q[i + 1]; if (Math.max(c.x, e.x) < x0 - reach || Math.min(c.x, e.x) > x1 + reach || Math.max(c.z, e.z) < z0 - reach || Math.min(c.z, e.z) > z1 + reach) continue;
         if ((T.bridge?.[i] && T.bridge?.[i + 1]) || (T.tube?.[i] && T.tube?.[i + 1])) continue; const l = Math.hypot(e.x - c.x, e.z - c.z); if (l < 0.05) continue; const vx = (e.x - c.x) / l, vz = (e.z - c.z) / l;
         const beside = (t) => { const f = foot(c.x + (e.x - c.x) * t, c.z + (e.z - c.z) * t); return f && !f.past && f.d <= reach && f.ux * vx + f.uz * vz < -TWIN_COS ? f : null; }; /* (alongside it, the other way, not past its ends) */
@@ -299,8 +355,15 @@ export function railMouths(rails, roads, g) { const st = {}; headwalls(rails, g,
 // tube end moved gets a point of its own where the headwall crosses the road, rd.skew: its index -> the headwall's
 // angle (radians, positive: its +v side further in, rules.js portalUV), and the World's tube flags follow (today's
 // tube meshes, roads.js, draw it so; the bake stores the angle with the road ending there, format.js).
+// (the mapped structures': a tunnel's road between its mapped end and a mouth the headwall moved in is an open cut at grade, held
+// over the water as the layout holds every road at grade (bake.js FREEBOARD): not dived under the sea level by the tube's profile,
+// a step up to the layout's surface at the mouth (the Brooklyn-Battery's). From there the tube's floor no steeper than its grade)
+function dryCut(rd, { wl, city }) { if (!Number.isFinite(wl)) return; const P = rd.pts, T = rd.tube, n = P.length, lo = wl + 0.6, G = roadGrade(rd.kind, city); let any = false;
+  for (let i = 0; i < n; i++) if (!T[i] && P[i].y < lo) { P[i].y = lo; any = true; } if (!any) return;
+  for (let i = 1; i < n; i++) P[i].y = Math.max(P[i].y, P[i - 1].y - G * Math.hypot(P[i].x - P[i - 1].x, P[i].z - P[i - 1].z));
+  for (let i = n - 2; i >= 0; i--) P[i].y = Math.max(P[i].y, P[i + 1].y - G * Math.hypot(P[i + 1].x - P[i].x, P[i + 1].z - P[i].z)); }
 export const HW_SIDE = 0, HW_IN = 60, HW_SKEW = Math.PI / 4, HW_STEP = 0.5;
-function headwalls(roads, g, st, rail = false, over = roads) {
+function headwalls(roads, g, st, rail = false, over = roads, slack = 0, dry = null) { /* (dry: the mapped structures' { wl, city }: the open approach a mouth moved in leaves, over the water (dryCut)) */ /* (slack: the mapped structures' (DATA_SLACK): a mapped mouth moved in only as far as the ground, with the fill behind the headwall, reaches its lintel) */
   const P2 = (p) => Math.round(p.x * 2) + ',' + Math.round(p.z * 2), endsAt = new Map(); st.headwalls = 0; st.moved = 0; st.skewed = 0; st.capped = 0;
   const stretches = (rd) => { const T = rd.tube, out = []; for (let a = 0; a + 1 < rd.pts.length; a++) { if (!(T[a] && T[a + 1])) continue; let e = a + 1; while (e + 1 < rd.pts.length && T[e + 1]) e++; out.push([a, e]); a = e; } return out; };
   const tubed = roads.filter((rd) => rd.tube?.some(Boolean) && !rd.closed && mouthWay(rd, rail));
@@ -312,7 +375,7 @@ function headwalls(roads, g, st, rail = false, over = roads) {
       const idx = []; for (let k = i; dir > 0 ? k <= e : k >= a; k += dir) idx.push(k); const S = [0]; for (let q = 1; q < idx.length; q++) S.push(S[q - 1] + Math.hypot(rd.pts[idx[q]].x - rd.pts[idx[q - 1]].x, rd.pts[idx[q]].z - rd.pts[idx[q - 1]].z));
       const L = S[S.length - 1]; if (L < 2) continue; st.headwalls++;
       const along = (s) => { let q = 0; while (q + 2 < S.length && S[q + 1] < s) q++; const A = rd.pts[idx[q]], B = rd.pts[idx[q + 1]], l = S[q + 1] - S[q] || 1, f = Math.min(1, Math.max(0, (s - S[q]) / l)); return { x: A.x + (B.x - A.x) * f, z: A.z + (B.z - A.z) * f, y: A.y + (B.y - A.y) * f, dx: (B.x - A.x) / l, dz: (B.z - A.z) / l }; };
-      const o = rd.width / 2 + TUBE_SIDE + HW_SIDE, top = Math.min(HW_IN, L - 1), corner = (sd) => { let c = null; for (let s = top; s >= 0; s -= HW_STEP) { const q = along(s), x = q.x - q.dz * o * sd, z = q.z + q.dx * o * sd; if (g(x, z) < q.y + TUBE_H) break; c = s; } return c ?? 0; }; /* (sd +1: the +v side, rules.js portalUV: (-dz, dx)) */
+      const o = rd.width / 2 + TUBE_SIDE + HW_SIDE, top = Math.min(HW_IN, L - 1), corner = (sd) => { let c = null; for (let s = top; s >= 0; s -= HW_STEP) { const q = along(s), x = q.x - q.dz * o * sd, z = q.z + q.dx * o * sd; if (g(x, z) + slack < q.y + TUBE_H) break; c = s; } return c ?? 0; }; /* (sd +1: the +v side, rules.js portalUV: (-dz, dx)) */
       const p0 = along(0), shared = rail && sharedBore(rd); /* (a bore two tracks share (bake.js mergeBores): its mouth where it's mapped, the other track held at its floor there) */
       mouths.push({ rd, i, dir, L, x: p0.x, z: p0.z, dx: p0.dx, dz: p0.dz, o, cP: shared ? 0 : corner(1), cM: shared ? 0 : corner(-1) }); } }
   // (each mouth's headwall square to its tube, where the land is at its lintel on both sides: the further in of its two
@@ -340,7 +403,8 @@ function headwalls(roads, g, st, rail = false, over = roads) {
           rd.skew = new Map([...rd.skew].map(([q, v]) => [q >= lo + 1 ? q + 1 : q, v])); } /* (the angles already set past it: their points one on) */
         else k = f >= 0.98 ? n : j;
         rd.tube[k] = true; if (m.dir > 0) { for (let q = end; q < k; q++) rd.tube[q] = false; } else { for (let q = k + 1; q <= end; q++) rd.tube[q] = false; } }
-      rd.skew.set(k, m.phi); } }
+      rd.skew.set(k, m.phi); }
+    if (dry && moves.some((m) => m.c > 0.25)) dryCut(rd, dry); }
   underRoads(roads, st, g, rail, over);
 }
 // A road over a tunnel's approach just out of its mouth (#358, Lauterbrunnen #2, #3, #13: a hairpin beside the cutting, a street

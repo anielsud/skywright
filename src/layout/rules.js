@@ -56,7 +56,7 @@ export const PORTAL_FOOT = 12, SILL = 2, FLUSH = 0.3, TOP_OVER = 0.5;
 // a fill over a tube where the ground leaves its roof bare (#358: behind a headwall, a dip over a shallow tunnel): to FILL_OVER over the
 // crown, never more than FILL_MAX over the natural ground (a deeper dip is a fault the cover check finds), sloping down FILL_SLOPE
 // (across : down) past the tube's side, not in the water
-export const FILL_OVER = 0.5, FILL_MAX = 4, FILL_SLOPE = 1.5;
+export const FILL_OVER = 0.5, FILL_MAX = 4, FILL_MAX_DATA = 8, FILL_SLOPE = 1.5;
 export const HOLD = 10, SLAB_MAX = 0.3, STACK_D = 1, DECK_CUT = 10, DECK_DRY = 0.3; const UNDER = 0.1, OVER = 0.3; // (the ground kept this far under a deck's underside, over a tube's crown)
 // a tunnel's portals, from the roads stopping at a tube (ends 2, 8): where (the road's end), which way into the hill (dx,
 // dz: the road's last segment's, and the tube's first's if it's stored: roads.js frames the headwall by both), the road's
@@ -151,6 +151,7 @@ export function streetOverBed(net) {
 export function makeRules(net, g, city, wl = -Infinity, box = null) {
   const bi0 = box ? Math.floor(box[0] / SC) : -Infinity, bj0 = box ? Math.floor(box[1] / SC) : -Infinity, bi1 = box ? Math.floor(box[2] / SC) : Infinity, bj1 = box ? Math.floor(box[3] / SC) : Infinity;
   const runs = net.runs, JN = net.junctions, sob = streetOverBed(net), deckCut = deckEndCuts(net.runs);
+  const FM = net.warp ? FILL_MAX_DATA : FILL_MAX; /* (the measured roads' (#603 step 4): their mapped mouths are where they're mapped, on a ground smoothed over metres (its headwalls' cliffs slopes): the fill behind one makes the hillside up, tubes.js DATA_ZONE) */
   const warp = !!net.warp; /* (a place's measured roads (#603 step 3, format.js wj): a junction is no plane but the arms' own surfaces blended (blended: each
      arm level across its own carriageway, the roads covering a point weighed by how deep in each it is), so no arm tilts to
      fit a plane across arms of different grades (#599 C4, the weird banks). A level crossing keeps its plane, as does a junction
@@ -164,7 +165,7 @@ export function makeRules(net, g, city, wl = -Infinity, box = null) {
   // (segNear: the segments within PAD_N of a cell, in segIdx's order; a segment left out is more than PAD_N away, more than
   // NEAR_D past its tarmac's edge: an answer nearer than that from segNear alone is segIdx's, exactly)
   const NEAR_D = PAD_N - runs.reduce((m, r) => (r.off ? m : Math.max(m, r.hw)), 0);
-  runs.forEach((r, ri) => { if (!r.off || r.off === 'rails') return; const wd = r.hw + (r.off === 'deck' ? DECK_SIDE + DECK_CUT : TUBE_SIDE + 0.5 + FILL_MAX * FILL_SLOPE); for (let s = 0; s + 1 < r.h.length; s++) { const ax = r.pts[s * 2], az = r.pts[s * 2 + 1], bx = r.pts[s * 2 + 2], bz = r.pts[s * 2 + 3];
+  runs.forEach((r, ri) => { if (!r.off || r.off === 'rails') return; const wd = r.hw + (r.off === 'deck' ? DECK_SIDE + DECK_CUT : TUBE_SIDE + 0.5 + FM * FILL_SLOPE); for (let s = 0; s + 1 < r.h.length; s++) { const ax = r.pts[s * 2], az = r.pts[s * 2 + 1], bx = r.pts[s * 2 + 2], bz = r.pts[s * 2 + 3];
     for (let i = Math.floor((Math.min(ax, bx) - wd) / SC); i <= Math.floor((Math.max(ax, bx) + wd) / SC); i++) for (let j = Math.floor((Math.min(az, bz) - wd) / SC); j <= Math.floor((Math.max(az, bz) + wd) / SC); j++) { const k = key(i, j); (offIdx.get(k) || offIdx.set(k, []).get(k)).push(ri, s); } } });
   // (a road's raw projection t on its segment s past an end where it stops at a deck or tube: past it, it isn't there)
   const pastCut = (r, s, t, kind) => (t < 0 && s === 0 && r.cutA && (!kind || r.cutA === kind)) || (t > 1 && s === r.h.length - 2 && r.cutB && (!kind || r.cutB === kind));
@@ -173,7 +174,7 @@ export function makeRules(net, g, city, wl = -Infinity, box = null) {
   const offClamp = (x, z, y) => { const L = offIdx.get(key(Math.floor(x / SC), Math.floor(z / SC))); if (!L) return y;
     for (let q = 0; q < L.length; q += 2) { const r = runs[L[q]], s = L[q + 1], ax = r.pts[s * 2], az = r.pts[s * 2 + 1], dx = r.pts[s * 2 + 2] - ax, dz = r.pts[s * 2 + 3] - az, L2 = dx * dx + dz * dz || 1e-9, t0 = ((x - ax) * dx + (z - az) * dz) / L2;
       if ((t0 < 0 && s === 0) || (t0 > 1 && s === r.h.length - 2)) continue; const t = Math.max(0, Math.min(1, t0)), d = Math.hypot(x - ax - dx * t, z - az - dz * t), hy = r.h[s] + (r.h[s + 1] - r.h[s]) * t;
-      if (r.off === 'deck') { const e = d - r.hw - DECK_SIDE - 0.05; if (e <= 0) y = Math.min(y, hy - DECK_DEPTH - UNDER); else if (e <= DECK_CUT) y = Math.min(y, Math.max(hy - DECK_DEPTH - UNDER + CUT * e, Math.min(y, wl + DECK_DRY))); } /* (the cutting beside it never under the water where the ground was dry: a lake showed through by a shore bridge, #358 -3,5) */ /* (and beside it a cutting: at its edge under its underside, rising at CUT, out to DECK_CUT m; a hillside stood above a bridge's edge, #358 d9) */ else { const e = d - r.hw - TUBE_SIDE - 0.5, gn = g(x, z); if (gn < wl) { if (e <= 0) y = Math.max(y, Math.min(hy + TUBE_H + OVER, gn + SLAB_MAX)); } else if (e <= FILL_MAX * FILL_SLOPE) y = Math.max(y, Math.min(hy + TUBE_H + FILL_OVER, gn + FILL_MAX) - Math.max(0, e) / FILL_SLOPE); } } /* (under the water: held over its crown within SLAB_MAX, as before) */ // (a tube: its road dives under the ground, tubes.js; the ground over it held over its crown only within SLAB_MAX of the natural ground: by a portal, where the ground dips)
+      if (r.off === 'deck') { const e = d - r.hw - DECK_SIDE - 0.05; if (e <= 0) y = Math.min(y, hy - DECK_DEPTH - UNDER); else if (e <= DECK_CUT) y = Math.min(y, Math.max(hy - DECK_DEPTH - UNDER + CUT * e, Math.min(y, wl + DECK_DRY))); } /* (the cutting beside it never under the water where the ground was dry: a lake showed through by a shore bridge, #358 -3,5) */ /* (and beside it a cutting: at its edge under its underside, rising at CUT, out to DECK_CUT m; a hillside stood above a bridge's edge, #358 d9) */ else { const e = d - r.hw - TUBE_SIDE - 0.5, gn = g(x, z); if (gn < wl) { if (e <= 0) y = Math.max(y, Math.min(hy + TUBE_H + OVER, gn + SLAB_MAX)); } else if (e <= FM * FILL_SLOPE) y = Math.max(y, Math.min(hy + TUBE_H + FILL_OVER, gn + FM) - Math.max(0, e) / FILL_SLOPE); } } /* (under the water: held over its crown within SLAB_MAX, as before) */ // (a tube: its road dives under the ground, tubes.js; the ground over it held over its crown only within SLAB_MAX of the natural ground: by a portal, where the ground dips)
     return y; };
   // a portal's opening: its lip (behind the portal, the headwall's back half, across the headwall: no surface); and the ground
   // there kept within the headwall (its rim hidden in it)
@@ -327,10 +328,10 @@ export function makeRules(net, g, city, wl = -Infinity, box = null) {
   // (and in front of it, beside the approach (past its walls' line, |v| over W): the wing's fill, at the headwall's top at its end
   // and down WING_SLOPE (1:1) away from it, so the approach's wall starts at the headwall's end at its height and steps down,
   // never an arch of open ground between them, #358)
-  const portalFill = (x, z, y) => { for (const p of portals) { if (p.drop) continue; const [u, v] = portalUV(p, x, z), av = Math.abs(v); if (u > FILL_NEAR + FILL_MAX * FILL_SLOPE + 1 || av > p.W + FILL_MAX * FILL_SLOPE + 1) continue;
+  const portalFill = (x, z, y) => { for (const p of portals) { if (p.drop) continue; const [u, v] = portalUV(p, x, z), av = Math.abs(v); if (u > FILL_NEAR + FM * FILL_SLOPE + 1 || av > p.W + FM * FILL_SLOPE + 1) continue;
       const gn = g(x, z); if (gn < wl) continue;
       const tG = Math.min(p.topG ?? p.top, portalTopAt(p, v)); /* (the fills from the hillside's top, not one raised for a way over the headwall: no thin mound behind or beside it, #358) */
-      if (u >= PORTAL_T / 2) { const e = Math.max(0, av - p.W, u - FILL_NEAR); y = Math.max(y, Math.min(p.y + tG, gn + FILL_MAX) - e / FILL_SLOPE); }
+      if (u >= PORTAL_T / 2 - (net.warp ? 0.05 : 0)) { const e = Math.max(0, av - p.W, u - FILL_NEAR); /* (the measured roads': from the lip's back edge on, its rim's points too: a mapped mouth's hillside is the fill's, not the ground's, so the rim meets the lintel, not a gap under it) */ y = Math.max(y, Math.min(p.y + tG, gn + FM) - e / FILL_SLOPE); }
       else if (u < -PORTAL_T / 2 && av > p.W && u > -tG / WING_SLOPE) y = Math.max(y, p.y + tG + u * WING_SLOPE - (av - p.W) / FILL_SLOPE); }
     return y; };
   const ground = (x, z) => portalClamp(x, z, portalFill(x, z, offClamp(x, z, ground0(x, z))));

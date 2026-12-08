@@ -46,7 +46,7 @@ export async function runCase(c) {
   if (!existsSync(d + 'net.bin.gz')) out.push({ name: `${id}: network bake`, ok: false, why: `no net.bin.gz (${fix})` });
   else {
     const k = netHeader(new Uint8Array(gunzipSync(readFileSync(d + 'net.bin.gz')))).key || '';
-    const now = netData(readFileSync(d + 'roads.bin.gz'), readFileSync(d + 'hi.bin.gz'), JSON.parse(readFileSync(d + 'meta.json', 'utf8')), JSON.parse(readFileSync(d + 'osm.json', 'utf8')), LOCATIONS[id], (({ fine }) => (fine ? readFileSync(d + fine) : null))(JSON.parse(readFileSync(d + 'meta.json', 'utf8')))) + '-' + netCode(NET_CODE.map((f) => readFileSync(REPO + f, 'utf8')));
+    const now = netData(readFileSync(d + 'roads.bin.gz'), readFileSync(d + 'hi.bin.gz'), JSON.parse(readFileSync(d + 'meta.json', 'utf8')), JSON.parse(readFileSync(d + 'osm.json', 'utf8')), LOCATIONS[id], (({ fine }) => (fine ? readFileSync(d + fine) : null))(JSON.parse(readFileSync(d + 'meta.json', 'utf8'))), (({ structures: f }) => (f ? JSON.parse(readFileSync(d + f, 'utf8')) : null))(JSON.parse(readFileSync(d + 'meta.json', 'utf8')))) + '-' + netCode(NET_CODE.map((f) => readFileSync(REPO + f, 'utf8')));
     out.push({ name: `${id}: network bake keyed to today's data and network code`, ok: k.startsWith(now + '-'), why: k.startsWith(now + '-') ? k : `STALE: baked ${k}, today ${now}-... (${fix})` });
   }
   if (existsSync(d + 'setbacks.bin.gz')) {
