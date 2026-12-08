@@ -259,6 +259,45 @@
    "r": 20,
    "note": "Road end 26.8 m off (roadcheck, C6)",
    "source": "#599 findings (2026-12-07)"
+  },
+  {
+   "id": "wahts-junction-bank-a",
+   "x": -8375.6,
+   "z": -4022.9,
+   "property": "cross_slope_max",
+   "threshold": 0.04,
+   "r": 4,
+   "roads": [
+    "main"
+   ],
+   "note": "Washington Heights hill junction: the main road banked 20% by its junction's plane (C4); r 4: the arm where the plane tilted it, outside the junction box (where the arms cross, the surface warps between their grades by design, rules.js warp)",
+   "source": "#603 step 3 (2026-12-07)"
+  },
+  {
+   "id": "wahts-junction-bank-b",
+   "x": -8372.2,
+   "z": -4104.6,
+   "property": "cross_slope_max",
+   "threshold": 0.04,
+   "r": 4,
+   "roads": [
+    "main"
+   ],
+   "note": "Washington Heights junction by the Trans-Manhattan trench: main road banked 17% by its junction's plane (C4); r 4: the arm where the plane tilted it, outside the junction box (where the arms cross, the surface warps between their grades by design, rules.js warp)",
+   "source": "#603 step 3 (2026-12-07)"
+  },
+  {
+   "id": "gwb-street-junction-bank",
+   "x": -10543.2,
+   "z": -2750.3,
+   "property": "cross_slope_max",
+   "threshold": 0.04,
+   "r": 4,
+   "roads": [
+    "street"
+   ],
+   "note": "Fort Lee street junction on a slope: banked 14% by its junction's plane (C4); r 4: the arm where the plane tilted it, outside the junction box (where the arms cross, the surface warps between their grades by design, rules.js warp)",
+   "source": "#603 step 3 (2026-12-07)"
   }
  ]
 }

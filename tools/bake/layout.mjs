@@ -173,11 +173,11 @@ async function solvePlace(id, cs, world, asksOf, tb) {
   console.log(`${id}: ${wanted.length} chunks with roads${extent ? ` and ${extra.length} more without, in the extent` : ''}; ${chunks.length} to bake, ${fallback.size} keep today's roads (${count([...fallback.values()])})`);
   // ---- the place's road settings (assets/real/<id>/roads.json, tools/roads/place.mjs, #603): the measured-data switch and
   // the corrections. Fetched, so it is in the solve's cache key. Off (every place now): read and checked, nothing applied
-  { const rs = await placeRoads(id), m = matchCorrections(world.net.roads, rs.corrections), errs = [...rs.errors, ...m.errors];
+  let measured = false; { const rs = await placeRoads(id), m = matchCorrections(world.net.roads, rs.corrections), errs = [...rs.errors, ...m.errors]; measured = rs.measured;
     if (rs.measured || rs.corrections.length || errs.length) console.log(`${id}: roads.json: measured roads ${rs.measured ? 'ON' : 'off'}; ${rs.corrections.length} corrections, ${m.matched.length} matched${rs.measured ? '' : ' (not applied: switch off)'}${errs.length ? '; PROBLEMS: ' + errs.join('; ') : ''}`);
     if (errs.length && rs.measured) throw new Error(`${id}: roads.json: ${errs.join('; ')}`); }
   // ---- the bake (one height solve for them all)
-  const r = bakeLayout(world, chunks, (...m) => { if (!/^\s+\[layout\]\s{3}/.test(m[0])) console.log(...m); });
+  const r = bakeLayout(world, chunks, (...m) => { if (!/^\s+\[layout\]\s{3}/.test(m[0])) console.log(...m); }, { measured }); /* (measured: the measured roads' profiles and junctions, #603 step 3) */
   // ---- each chunk's natural ground as the runtime's (Layout.lattice), and the asks
   const grid = groundGrid(world), G = r.chunks.map(({ ix, iz }) => latticeHeights(world, grid, latticeOf({ x0: ix * CHUNK, z0: iz * CHUNK, size: CHUNK }, grid)));
   return { seen, bt, wanted, extent, extra, fallback, chunks, r, grid, G, asks: asksOf ? await asksOf(world) : null, city: !!world.real?.city, tb, net: world.netBytes };

@@ -151,6 +151,10 @@ export function streetOverBed(net) {
 export function makeRules(net, g, city, wl = -Infinity, box = null) {
   const bi0 = box ? Math.floor(box[0] / SC) : -Infinity, bj0 = box ? Math.floor(box[1] / SC) : -Infinity, bi1 = box ? Math.floor(box[2] / SC) : Infinity, bj1 = box ? Math.floor(box[3] / SC) : Infinity;
   const runs = net.runs, JN = net.junctions, sob = streetOverBed(net), deckCut = deckEndCuts(net.runs);
+  const warp = !!net.warp; /* (a place's measured roads (#603 step 3, format.js wj): a junction is no plane but the arms' own surfaces blended (blended: each
+     arm level across its own carriageway, the roads covering a point weighed by how deep in each it is), so no arm tilts to
+     fit a plane across arms of different grades (#599 C4, the weird banks). A level crossing keeps its plane, as does a junction
+     at a deck or a tube (J.plane, bake.js keep: step 4's)) */
   for (const r of runs) { const n = r.h.length; r.s = new Float64Array(n); for (let i = 1; i < n; i++) r.s[i] = r.s[i - 1] + Math.hypot(r.pts[i * 2] - r.pts[i * 2 - 2], r.pts[i * 2 + 1] - r.pts[i * 2 - 1]); }
   const segIdx = new Map(), segNear = new Map(), key = (i, j) => i * 100003 + j, offIdx = new Map(), portals = portalsOf(runs, g);
   runs.forEach((r, ri) => { if (r.off) return; for (let s = 0; s + 1 < r.h.length; s++) { const ax = r.pts[s * 2], az = r.pts[s * 2 + 1], bx = r.pts[s * 2 + 2], bz = r.pts[s * 2 + 3];
@@ -203,7 +207,7 @@ export function makeRules(net, g, city, wl = -Infinity, box = null) {
   const streetH = (x, z, h, lx = false) => { const a = streetH0(x, z, h, lx); if (!lx) return a; let fl = 0;
     for (const q of jGrid.get(key(Math.floor(x / SC), Math.floor(z / SC))) || []) { const J = JN[q]; if (!J.lx) continue; const d = Math.hypot(x - J.x, z - J.z) - J.r; fl = Math.max(fl, d <= 0 ? 1 : 1 - sstep(d / JBLEND)); }
     return fl > 0 ? a + (streetH0(x, z, h) - a) * fl : a; };
-  const streetH0 = (x, z, h, lx = false) => { let sw = 0, sp = 0, dmin = Infinity; for (const q of jGrid.get(key(Math.floor(x / SC), Math.floor(z / SC))) || []) { const J = JN[q]; if (lx && !J.lx) continue; const d = Math.hypot(x - J.x, z - J.z) - J.r; if (d >= JBLEND) continue; const u = (JBLEND - d) / JBLEND, wt = u * u, f = d > 0 ? J.r / (d + J.r) : 1; sw += wt; sp += wt * (J.y0 + (J.gx * (x - J.x) + J.gz * (z - J.z)) * f); if (d < dmin) dmin = d; } /* (past its circle the plane's height at the circle's edge, not the plane carried on at its own slope: the blend then only closes what's between the plane and the road there) */
+  const streetH0 = (x, z, h, lx = false) => { let sw = 0, sp = 0, dmin = Infinity; for (const q of jGrid.get(key(Math.floor(x / SC), Math.floor(z / SC))) || []) { const J = JN[q]; if ((lx || (warp && !J.plane)) && !J.lx) continue; const d = Math.hypot(x - J.x, z - J.z) - J.r; if (d >= JBLEND) continue; const u = (JBLEND - d) / JBLEND, wt = u * u, f = d > 0 ? J.r / (d + J.r) : 1; sw += wt; sp += wt * (J.y0 + (J.gx * (x - J.x) + J.gz * (z - J.z)) * f); if (d < dmin) dmin = d; } /* (past its circle the plane's height at the circle's edge, not the plane carried on at its own slope: the blend then only closes what's between the plane and the road there) */
     if (!sw) return h; const ph = sp / sw; if (dmin <= 0) return ph; const t = dmin / JBLEND, w = t * t * (3 - 2 * t); return ph + (h - ph) * w; };
   // the streets' height at (x, z) away from a junction: every street segment within SBLEND of the nearest (by distance past
   // its tarmac's edge) blended, each weighted down to nothing as it falls SBLEND behind. Per segment, not per road: a

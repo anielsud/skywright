@@ -118,6 +118,12 @@ Cases seeded from #599 that fail today are the targets of steps 2–4. Cases tha
   - It also switches the measured ground (step 2): `tools/realworld/demground.py <place>` bakes the 1 m DEM into the
     place's `hi.bin.gz`, `fine.bin.gz`, `meta.json` and `city.bin.gz` when it is on, and restores today's files byte for
     byte when it is off (`tools/test/bakekeys.js` checks which).
+  - It also switches the measured roads (step 3): the layout bake (`tools/bake/layout.mjs`, `bakeLayout` `opts.measured`)
+    pulls each street's, main road's and highway's profile to the median of the measured ground across its carriageway
+    (smoothed within the grade and vertical-curve limits as before), and stores the place's chunks with `wj` (format.js):
+    their junctions are no tilted planes but the arms' own level surfaces blended (rules.js `warp`). A junction on a
+    tunnel's approach, or under a deck that holds it a metre or more under its roadbed, keeps its plane (`jp`) until
+    step 4 builds the structures from data.
   - It is a separate file, not a field in `meta.json`, because `meta.json` is part of the network bake's key and
     editing it would stale `net.bin.gz` (#372).
 - **`corrections`** fix bad source data where it is.

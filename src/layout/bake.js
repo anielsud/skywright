@@ -45,10 +45,17 @@ const PLANE_ACROSS = 0.5, CROSS_MAX = 0.3;
 // (a road's vertical curves (#358 waves): the most its grade may change per metre along it, a street's and a main road's or
 // a highway's: a crest or a sag rounded over tens of metres, not a grade limit's ramp meeting the profile at one station)
 const VC_STREET = 0.01, VC_MAIN = 0.006;
+// the measured roads (#603 step 3; a place's roads.json "measured", tools/bake/layout.mjs opts.measured): each street's,
+// main road's and highway's station pulled to the robust median of the measured ground across its carriageway (MED_ACROSS
+// samples edge to edge, at MED_ALONG m before, at and after it), not the ground under its centre line alone; then smoothed
+// along the road within its grade and vertical-curve limits as before. Its junctions are no planes: each arm keeps its own
+// level cross-section, the junction the arms' surfaces blended (rules.js warp). A level crossing keeps its plane
+const MED_ACROSS = 5, MED_ALONG = [-3, 0, 3], DECK_HELD = 1;
 const RELAX_OFF = 2, RELAX_HOPS = 3, RELAX_MAX = 1, RELAX_STREET = 0.3, RELAX_MAIN = 0.2, PLANE_MAX = 0.25, PLANE_MAX_CITY = 0.2, RELAX_WG = 1, RELAX_ROUNDS = 4;
 const cm = (v) => Math.round(v * 100);
 
 export function bakeLayout(w, chunks, log = () => {}, opts = {}) {
+  const M = !!opts.measured; // (the place's measured roads, #603 step 3)
   const T = {}, tic = (k, t0) => { T[k] = (T[k] || 0) + performance.now() - t0; log(`  [layout] ${k} ${Math.round(T[k])} ms`); }, city = !!w.loc.city, g = naturalGround(w), wl = w.loc.shore ? w.waterLevel : -Infinity;
   const ix0 = Math.min(...chunks.map((c) => c[0])), ix1 = Math.max(...chunks.map((c) => c[0])), iz0 = Math.min(...chunks.map((c) => c[1])), iz1 = Math.max(...chunks.map((c) => c[1]));
   const R = { x0: ix0 * CHUNK - MARGIN, x1: (ix1 + 1) * CHUNK + MARGIN, z0: iz0 * CHUNK - MARGIN, z1: (iz1 + 1) * CHUNK + MARGIN }, inR = (p, m = 0) => p.x > R.x0 - m && p.x < R.x1 + m && p.z > R.z0 - m && p.z < R.z1 + m;
@@ -166,13 +173,13 @@ export function bakeLayout(w, chunks, log = () => {}, opts = {}) {
   tic('networkMs', t0);
   // ---- 2. height solve
   t0 = performance.now();
-  const nv = V.length, floor = wl + FREEBOARD, gt = Float64Array.from(V, (v) => Math.max(v.g, floor)), h = Float64Array.from(gt), edges = [], nb = V.map(() => []); // (gt: the ground each station is pulled to: the natural ground, above the water)
+  const nv = V.length, floor = wl + FREEBOARD, med = M ? roadbedMedian(V, runs, g) : null, g0 = (k) => (med && med[k] === med[k] ? med[k] : V[k].g), gt = Float64Array.from(V, (v, k) => Math.max(g0(k), floor)), h = Float64Array.from(gt), edges = [], nb = V.map(() => []); // (gt: the ground each station is pulled to: the natural ground (measured roads: its median across the carriageway), above the water)
   const lo = crownFloor(V, runs, offRuns, pins, floor, T); // (each station's lowest: the floor, or over a tube near its portal its crown's)
   /* (but a road within WET_APPROACH m of a tunnel's end: not held over the water, its approach going down to a portal below the water
      level in its cut (New York's river tunnels), #358) */
   if (floor > -Infinity) { const EC = 100, ends = new Map(); for (const t of offRuns) { if (t.off !== 'tube' || t.pts.length < 2) continue; for (const p of [t.pts[0], t.pts[t.pts.length - 1]]) { const k = Math.floor(p[0] / EC) * 100003 + Math.floor(p[1] / EC); (ends.get(k) || ends.set(k, []).get(k)).push(p); } }
     if (ends.size) for (let k = 0; k < nv; k++) { const v = V[k], i0 = Math.floor(v.x / EC), j0 = Math.floor(v.z / EC); let near = false; for (let i = i0 - 2; i <= i0 + 2 && !near; i++) for (let j = j0 - 2; j <= j0 + 2 && !near; j++) for (const p of ends.get(i * 100003 + j) || []) if (Math.hypot(p[0] - v.x, p[1] - v.z) < WET_APPROACH) { near = true; break; }
-      if (near) { gt[k] = h[k] = v.g; if (lo[k] === floor) lo[k] = -Infinity; } } }
+      if (near) { gt[k] = h[k] = g0(k); if (lo[k] === floor) lo[k] = -Infinity; } } }
   const up = deckCeil(V, runs, offRuns, pins, T); /* (each station's highest: under a rail deck over it, its underside less the clearance) */
   const lift = () => { let n = 0; for (let k = 0; k < nv; k++) { if (h[k] < lo[k]) { if (!pins.has(k)) { h[k] = lo[k]; n++; } } else if (h[k] > up[k] && !pins.has(k)) { h[k] = up[k]; n++; } } return n; }; /* (the bounds first: a pin's lookup only where one applies) */
   for (const r of runs) for (let i = 0; i + 1 < r.vars.length; i++) { const a = r.vars[i], b = r.vars[i + 1]; if (a === b) continue; const l = Math.max(0.5, r.s[i + 1] - r.s[i]); edges.push([a, b, l, r.grade, r.rail, r.grade]); nb[a].push([b, 1 / l]); nb[b].push([a, 1 / l]); }
@@ -221,7 +228,7 @@ export function bakeLayout(w, chunks, log = () => {}, opts = {}) {
     { const m2 = (a + c) / 2, r2 = Math.hypot((a - c) / 2, b), lmin = m2 - r2, lmax = m2 + r2; const th = 0.5 * Math.atan2(2 * b, a - c), ux = Math.cos(th), uz = Math.sin(th); J.line = n >= 3 && lmax > 1e-6 && lmin < PLANE_ACROSS * PLANE_ACROSS * n && Math.abs(gz * ux - gx * uz) > CROSS_MAX; if (J.line) { J.wasLine = true; const sl = (d * ux + e * uz) / lmax; gx = sl * ux; gz = sl * uz; } }
     { const gl = Math.hypot(gx, gz), cap = city ? PLANE_MAX_CITY : PLANE_MAX; if (gl > cap) { gx *= cap / gl; gz *= cap / gl; } } /* (no steeper than its streets may be (relaxed): a plane fitted across arms of different grades can come out steeper than any of them) */
     J.mx = mx; J.mz = mz; J.my = my; J.gx = gx; J.gz = gz; };
-  const toPlane = () => { for (const J of JN) { plane(J); const { my, gx, gz, mx, mz } = J; for (const k of J.m) h[k] = my + gx * (VX[k] - mx) + gz * (VZ[k] - mz); } pinAll(); };
+  const toPlane = () => { for (const J of JN) { plane(J); if (M && !J.lx && !J.keep) continue; /* (measured roads: fitted (stored), not held to) */ const { my, gx, gz, mx, mz } = J; for (const k of J.m) h[k] = my + gx * (VX[k] - mx) + gz * (VZ[k] - mz); } pinAll(); };
   const clampGrades = (passes) => { for (let p = 0; p < passes; p++) for (let e = 0; e < ne; e++) { const a = EA[e], b = EB[e], d = h[a] - h[b], lim = EG[e] * EL[e]; if (Math.abs(d) > lim) { const ex = (Math.abs(d) - lim) / 2 * Math.sign(d); h[a] -= ex; h[b] += ex; } } pinAll(); };
   // (the ground a road is pulled to, outside a city: the natural ground averaged along the network over GROUND_AVG m (diffused
   // along its edges), not each station's own: the road's profile the hillside's trend, cut and filled through its 10-20 m
@@ -246,10 +253,14 @@ export function bakeLayout(w, chunks, log = () => {}, opts = {}) {
   // BUILT_SPAN m apart, at least one a portal or a deck, no pull to the ground: the road a straight grade line from one to the
   // other (out of a tunnel and down to a bridge, up from a bridge to a junction), the ground cut and filled to it, the
   // approach's walls holding it (walls.js). Longer free stretches keep to the ground as before)
-  { const jm = new Set(); for (const J of JN) for (const k of J.m) jm.add(k);
+  const nearBuilt = new Set(); { const jm = new Set(); for (const J of JN) for (const k of J.m) jm.add(k);
     for (const r of runs) { if (r.minor && r.rail < 0) continue; const nV = r.vars.length, built = []; /* (a railway's too: a portal's and a deck's ends joined on a straight grade, as a road's, #358) */
-      for (let i = 0; i < nV; i++) { const v = r.vars[i], cut = (i === 0 && r.cutA) || (i === nV - 1 && r.cutB); if (cut || jm.has(v)) built.push([i, !!cut]); }
-      for (let q = 0; q + 1 < built.length; q++) { const [i, ci] = built[q], [j, cj] = built[q + 1]; if (j - i < 2 || !(ci || cj) || r.s[j] - r.s[i] > BUILT_SPAN) continue; for (let k = i + 1; k < j; k++) wg[r.vars[k]] = 0; } } }
+      for (let i = 0; i < nV; i++) { const v = r.vars[i], cut = (i === 0 && r.cutA) || (i === nV - 1 && r.cutB); if (cut || jm.has(v)) built.push([i, cut || false]); }
+      for (let q = 0; q + 1 < built.length; q++) { const [i, ci] = built[q], [j, cj] = built[q + 1]; if (M && (ci === 'tube' || cj === 'tube') && r.s[j] - r.s[i] <= BUILT_SPAN) for (const k of [i, j]) nearBuilt.add(r.vars[k]); if (j - i < 2 || !(ci || cj) || r.s[j] - r.s[i] > BUILT_SPAN) continue; for (let k = i + 1; k < j; k++) wg[r.vars[k]] = 0; } }
+    /* (measured roads: a junction on a tunnel's approach (a station of it within BUILT_SPAN m along a road of where the road
+       stops at a tube) or under a deck that holds it DECK_HELD m or more under its measured roadbed (deckCeil) keeps its plane: the portals, the decks
+       and what they hold are step 4's (#603), on today's rules till then) */
+    if (M) for (const J of JN) J.keep = !J.lx && J.m.some((k) => nearBuilt.has(k) || up[k] < gt[k] - DECK_HELD); T.keptPlanes = JN.filter((J) => J.keep).length; }
   const smooth = (n) => { for (let it = 0; it < n; it++, iters++) {
     for (let k = 0; k < nv; k++) { const q0 = nbAt[k], q1 = nbAt[k + 1]; if (q0 === q1) continue; let s = wg[k] * gp[k], ws = wg[k]; for (let q = q0; q < q1; q++) { const wt = nbW[q]; s += wt * h[nbO[q]]; ws += wt; } h[k] = s / ws; }
     toPlane(); clampGrades(2); lift();
@@ -257,7 +268,7 @@ export function bakeLayout(w, chunks, log = () => {}, opts = {}) {
   smooth(600);
   // (last: each junction on its plane, then every road within its grade limit, away from the junctions: a junction's own
   // slope is its ground's; the clamp leaves a junction's points where they are and moves the road's next to it)
-  toPlane(); const memberOf = new Map(); JN.forEach((J, q) => { for (const k of J.m) memberOf.set(k, q); });
+  toPlane(); const memberOf = new Map(); JN.forEach((J, q) => { for (const k of J.m) memberOf.set(k, q); }); /* (measured roads: a junction's stations held where the smoothing left them, on no plane) */
   const member = { has: (k) => memberOf.has(k) || pins.has(k) }, inOne = (a, b) => memberOf.has(a) && memberOf.get(a) === memberOf.get(b);
   const isMem = new Uint8Array(nv), one = new Uint8Array(ne); for (let k = 0; k < nv; k++) isMem[k] = member.has(k) ? 1 : 0; for (let e = 0; e < ne; e++) one[e] = inOne(EA[e], EB[e]) ? 1 : 0; // (enforce's: typed, as above)
   // (each road station between two others on its way, off the junctions and pins: at most its vertical curve's offset from the
@@ -306,7 +317,7 @@ export function bakeLayout(w, chunks, log = () => {}, opts = {}) {
   // the railways' grades against their class's limit (relaxed or not: how far over the limit, where the ground is steeper)
   { const R = {}; for (const e of edges) { const [a, b, l, , c, G0] = e; if (!(c >= 0) || inOne(a, b)) continue; const k = RAIL_CLASS[c], o = Math.abs(h[a] - h[b]) / l - G0, q = R[k] || (R[k] = { edges: 0, km: 0, over: 0, overRelaxed: 0, max: 0, limit: G0 }); q.edges++; q.km += l / 1000; if (o > 1e-3) { q.over++; if (e[3] > G0) q.overRelaxed++; q.max = Math.max(q.max, o); } }
     for (const q of Object.values(R)) { q.km = +q.km.toFixed(1); q.max = +q.max.toFixed(3); } T.rail = { grades: R, levelCrossings: JN.filter((J) => J.lx).length, eqs: eqs.length }; }
-  T.solve = { infeasible: T.infeasible, linePlanes: JN.filter((J) => J.wasLine).length, shore: T.shore, crown: T.crown, deckCeil: T.deckCeil, relax: T.relax, relaxedEdges: T.relaxedEdges, minorHeld: T.minorHeld, vars: nv, junctions: JN.length, iters, maxFromGround: +dev.toFixed(2), worstOverGrade: +Math.max(0, over).toFixed(3) };
+  T.solve = { infeasible: T.infeasible, keptPlanes: T.keptPlanes, linePlanes: JN.filter((J) => J.wasLine).length, shore: T.shore, crown: T.crown, deckCeil: T.deckCeil, relax: T.relax, relaxedEdges: T.relaxedEdges, minorHeld: T.minorHeld, vars: nv, junctions: JN.length, iters, maxFromGround: +dev.toFixed(2), worstOverGrade: +Math.max(0, over).toFixed(3) };
   { // (the worst edges over their limit: between which junctions, how long, how far the planes' ends are apart)
     const ov = edges.filter(([a, b]) => !inOne(a, b)).map(([a, b, l, G]) => [Math.abs(h[a] - h[b]) / l - G, a, b, l, G]).filter((e) => e[0] > 1e-3).sort((p, q) => q[0] - p[0]);
     T.overGrade = { edges: ov.length, bothJunctions: ov.filter(([, a, b]) => memberOf.has(a) && memberOf.has(b)).length, worst: ov.slice(0, 4).map(([o, a, b, l, G]) => ({ x: +V[a].x.toFixed(1), z: +V[a].z.toFixed(1), over: +o.toFixed(3), l: +l.toFixed(1), limit: G, rise: +Math.abs(h[a] - h[b]).toFixed(2), ends: [memberOf.has(a) ? 'junction' : V[a].tie ? 'tie' : 'road', memberOf.has(b) ? 'junction' : V[b].tie ? 'tie' : 'road'] })) }; }
@@ -350,7 +361,7 @@ export function bakeLayout(w, chunks, log = () => {}, opts = {}) {
   for (const [ix, iz] of chunks) {
     t0 = performance.now(); const cell = byCell.get(ix * 100003 + iz) || { r: [], j: [], a: [] };
     const x0 = ix * CHUNK, z0 = iz * CHUNK, X0 = cm(x0), Z0 = cm(z0), S = cm(CHUNK);
-    const Q = { ix, iz, x0, z0, size: CHUNK, city, runs: [], jn: [], areas: [] };
+    const Q = { ix, iz, x0, z0, size: CHUNK, city, warp: M, runs: [], jn: [], areas: [] };
     // the plazas near it (their rings, int16 steps: longer ones split)
     for (const ar of cell.a.map((q) => w.net.areas[q])) { if (!(ar.bb[2] > x0 - NET_PAD && ar.bb[0] < x0 + CHUNK + NET_PAD && ar.bb[3] > z0 - NET_PAD && ar.bb[1] < z0 + CHUNK + NET_PAD)) continue;
       const rp = []; for (let q = 0; q < ar.ring.length; q += 2) rp.push([cm(ar.ring[q]) - X0, cm(ar.ring[q + 1]) - Z0]); const ring = rdpRing(rp, SHAPE_TOL + 5); if (ring.length < 3) continue;
@@ -375,13 +386,27 @@ export function bakeLayout(w, chunks, log = () => {}, opts = {}) {
     // chunk stores there, so the chunks either side of an edge could see one road or two, and blend their lots differently)
     // the roads and the junctions in order across the chunk, so each start is near the one before
     Q.runs.sort((a, b) => a.x[0] - b.x[0] || a.z[0] - b.z[0]);
-    for (const J of cell.j.map((q) => JN[q])) { if (!near(J.x, J.z, NET_PAD + J.r)) continue; const y = J.my + J.gx * (J.x - J.mx) + J.gz * (J.z - J.mz); Q.jn.push({ x: cm(J.x) - X0, z: cm(J.z) - Z0, r: J.lx ? -cm(J.r) : cm(J.r), y: Math.round(y * 1000), gx: Math.round(J.gx * 1e4), gz: Math.round(J.gz * 1e4) }); }
+    for (const J of cell.j.map((q) => JN[q])) { if (!near(J.x, J.z, NET_PAD + J.r)) continue; const y = J.my + J.gx * (J.x - J.mx) + J.gz * (J.z - J.mz); Q.jn.push({ x: cm(J.x) - X0, z: cm(J.z) - Z0, r: J.lx ? -cm(J.r) : cm(J.r), y: Math.round(y * 1000), gx: Math.round(J.gx * 1e4), gz: Math.round(J.gz * 1e4), ...(J.keep ? { plane: true } : {}) }); }
     Q.jn.sort((a, b) => a.x - b.x || a.z - b.z);
     const bytes = encodeLayout(Q);
     T.chunkMs = (T.chunkMs || 0) + performance.now() - t0;
     out.push({ ix, iz, bytes, stats: { areas: Q.areas.length, runs: Q.runs.length, stations: Q.runs.reduce((s, r) => s + r.x.length, 0), junctions: Q.jn.length } });
   }
   return { chunks: out, stats: T };
+}
+
+// the measured roads' pull (#603 step 3): each street's, main road's and highway's station (off decks and tubes) -> the
+// median of the natural ground g over its carriageway there: MED_ACROSS points edge to edge, at each of MED_ALONG along
+// (a station several roads share, a junction's node: over all of theirs). Others NaN (their own ground)
+function roadbedMedian(V, runs, g) {
+  const S = new Map();
+  for (const r of runs) { if (r.minor || r.rail >= 0) continue; const n = r.pts.length;
+    for (let i = 0; i < n; i++) { const [ax, az] = r.pts[Math.max(0, i - 1)], [bx, bz] = r.pts[Math.min(n - 1, i + 1)], l = Math.hypot(bx - ax, bz - az); if (l < 1e-6) continue;
+      const ux = (bx - ax) / l, uz = (bz - az) / l, [x, z] = r.pts[i], v = r.vars[i]; let a = S.get(v); if (!a) S.set(v, (a = []));
+      for (const t of MED_ALONG) for (let q = 0; q < MED_ACROSS; q++) { const o = r.hw * (2 * q / (MED_ACROSS - 1) - 1); a.push(g(x + ux * t - uz * o, z + uz * t + ux * o)); } } }
+  const out = new Float64Array(V.length).fill(NaN);
+  for (const [v, a] of S) { const b = a.filter((y) => y === y).sort((p, q) => p - q); if (b.length) out[v] = b.length % 2 ? b[(b.length - 1) / 2] : (b[b.length / 2 - 1] + b[b.length / 2]) / 2; }
+  return out;
 }
 
 // the railways (World.real.osm.rails: bake.py rail_entry) as the network's ways: a way off the street network (minor) of kind
