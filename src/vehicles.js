@@ -11,6 +11,7 @@ import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
 import { mulberry32, clamp } from './noise.js';
 import { glowTexture } from './materials.js';
 import { LaneGraph } from './laneGraph.js';
+import { decodeLanes, lanesHeader } from './laneBake.js';
 import { Signals } from './signals.js';
 import { trafficModels, trafficModelsNow } from './trafficModels.js';
 
@@ -82,6 +83,17 @@ function picker(r, odds) { const k = Object.keys(odds), w = k.map((t) => odds[t]
 const LOD = { low: [35, 150], medium: [50, 220], high: [70, 320], ultra: [110, 450] }; // (Ultra: the full model further out, #564)
 const DEFAULT = { L: 4.6, W: 1.9, head: [[-0.6, 0.7, -2.3], [0.6, 0.7, -2.3]], tail: [[-0.6, 0.8, 2.3], [0.6, 0.8, 2.3]], wheels: [] }; // (until the models arrive)
 
+// the place's baked lanes (#603 step 5, laneBake.js: assets/real/<id>/lanes.bin.gz, a place with its measured roads on), if
+// they were baked from this World's network and layout; else null (none, or stale: the lanes sample the surface as before)
+export async function bakedLanes(w) {
+  const lay = w.layout, dir = lay?.dir; if (!dir || !lay.lanesBaked || !w.netKey || globalThis.SKY_BAKED_LANES === false) return null; /* (lanesBaked: the layout's index says the place has them) */
+  try {
+    const r = await fetch(dir.replace(/layout\/$/, '') + 'lanes.bin.gz'); if (!r.ok) return null;
+    const u8 = new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+    const H = lanesHeader(u8); if (H.key !== w.netKey || H.lay !== lay.layKey) { console.warn('[lanes] baked against another network or layout: the surface sampled as before'); return null; }
+    return decodeLanes(u8);
+  } catch { return null; }
+}
 export class Vehicles {
   constructor(scene, world) {
     this.world = world; this.group = new THREE.Group(); scene.add(this.group);
@@ -94,6 +106,7 @@ export class Vehicles {
     // (the road graph, laneGraph.js: cars go from road to road at the junctions)
     this.graph = new LaneGraph(world.net, r);
     const lay = world.layout; if (lay) this.graph.surf = (x, z) => lay.placeY(x, z); // (the baked layout's surface where it's in, #294)
+    this.lanesReady = lay ? bakedLanes(world).then((B) => !!B && !this.disposed && this.graph.useBaked(B)) : Promise.resolve(false); // (the lanes' heights baked, #603 step 5: until they come, and where there are none, the surface as before)
     this.signals = new Signals(this.graph, { city, layout: lay }); this.signals.build(this.group); // (a city's crossroads: traffic lights)
     this.cars = [];
     const want = ({ low: 70, medium: 140, high: 240 }[world.qBase] || 140) * (city ? 3 : 1); // (a city: busy streets; only the cars near the camera are drawn)
@@ -222,8 +235,9 @@ export class Vehicles {
     out.lerpVectors(a, b, t); dirOut.subVectors(b, a).normalize();
     // roads and rail carry their own profile (what physics drives on, bridges included); the apron loop is flat ground
     out.y = path.kind === 'apron' ? this.world.sampleGrid(out.x, out.z) + 0.25 : a.y + (b.y - a.y) * t + 0.02;
-    // (a baked layout chunk, #294: its surface, which the lane's points only sample; not a bridge's deck or the rail)
-    const lay = this.world.layout; if (!rough && lay?.on && lay.place && path.kind !== 'apron' && path.kind !== 'rail' && !path.bridge?.[lo] && !path.bridge?.[(lo + 1) % path.pts.length]) { const y = lay.heightAt(out.x, out.z, undefined, memo); if (y === y) out.y = y + 0.02; } /* (memo: this car's last triangle, layout/mesh.js physAt) */
+    // (a baked layout chunk, #294: its surface, which the lane's points only sample; not a bridge's deck or the rail, nor
+    // between two points the lanes' bake gave their heights (#603 step 5): the lane is the surface there already)
+    const lay = this.world.layout, F = path.fix || path.bridge; if (!rough && lay?.on && lay.place && path.kind !== 'apron' && path.kind !== 'rail' && !F?.[lo] && !F?.[(lo + 1) % path.pts.length]) { const y = lay.heightAt(out.x, out.z, undefined, memo); if (y === y) out.y = y + 0.02; } /* (memo: this car's last triangle, layout/mesh.js physAt) */
     return lo;
   }
   // Who is in each junction (node key -> [{ c, M: its way through }]): the cars on the turn curves, the cars over their

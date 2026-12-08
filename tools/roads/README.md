@@ -98,7 +98,10 @@ Each property is measured on the stations every 2 m along the chosen roads withi
 - `cross_slope_max`: the drawn carriageway's largest cross-slope;
 - `height_vs_dem_max`: the largest |drawn surface − DEM| at grade;
 - `no_step`: the largest jump between 1 m samples along the centre;
-- `traffic_on_deck`: the largest |car − deck| (in a tube, the deck is the tube's floor);
+- `traffic_on_deck`: the largest |car − deck| (in a tube, the deck is the tube's floor). Elsewhere the deck is the
+  surface under the car: the higher of a deck (`World.groundAt`) and the layout's surface, either no more than 0.5 m
+  over the car. Before step 5 the deck was looked for up to 4.5 m over the network's height, so at a stacked interchange
+  it was often a deck over the road the car was on;
 - `portal_near`: the distance from the spot, which is a *mapped* portal (the end of an OSM `tunnel` way), to the
   nearest end of a game tube;
 - `structure`: the nearest station's structure (`tunnel` / `bridge` / `grade`).
@@ -184,6 +187,19 @@ Cases seeded from #599 that fail today are the targets of steps 2–4. Cases tha
       (suspended) span. The way under stays on its measured roadbed.
   - It is a separate file, not a field in `meta.json`, because `meta.json` is part of the network bake's key and
     editing it would stale `net.bin.gz` (#372).
+  - It also bakes the traffic lanes (step 5, `tools/bake/lanes.mjs`, `src/laneBake.js`): `assets/real/<place>/lanes.bin.gz`
+    (NYC: 1.8 MB), and the layout's `index.json` says `"lanes": 1`. Each lane segment off decks and tubes is sampled every
+    1 m on the surface its cars drive on: the layout's fine mesh as the game makes it (from the bake's points, on a worker
+    per core), or today's roads in a chunk that falls back (`World.groundAt`). A segment from a deck's end onto the ground
+    starts at the deck's height and then follows the ground. Points are added where the surface bends more than 2 cm from
+    the straight line (Douglas-Peucker), and each lane stores the surface's height at the junction it ends at, for the
+    turns through it. The game (`vehicles.js` `bakedLanes`, `LaneGraph.useBaked`) uses the file only when its keys are
+    the World's network's (`World.netKey`) and the layout's (`laneBake.js` `layKey`), and its counts are the graph's.
+    Then no lane point is lifted onto the layout when a chunk arrives, and no car samples the surface each frame. Until
+    the file arrives, and wherever it has nothing, the surface is sampled as before. `all.mjs` runs `lanes.mjs` after each
+    place's layout. With the switch off, `lanes.mjs` removes the file. `bakekeys.js` checks its keys and the lane code's
+    (`LANE_CODE`). Run it alone after a scoped bake: `node --import ./tools/test/node/setup.mjs tools/bake/lanes.mjs nyc`
+    (about 1 min; `--force` bakes it with the switch off, to compare).
 - **`corrections`** fix bad source data where it is.
   - Each entry selects the stretch of ONE road between two points; both points must lie within 15 m of that road's
     centre line. `kind` is optional.

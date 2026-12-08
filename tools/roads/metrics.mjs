@@ -11,7 +11,8 @@
 //   dz        the drawn surface's height at the centre minus the DEM's (at grade, on tarmac)
 //   step      the biggest height jump between 1 m samples of the drawn surface along the next 10 m (at grade, tarmac)
 //   traffic   a traffic car's height (the game's LaneGraph + Vehicles.pathPoint) minus the deck it should be on:
-//             physics (World.groundAt) at grade and on bridges, the road's own height in a tube
+//             physics (World.groundAt) at grade and on bridges: the surface under the car, a deck at most 0.5 m over
+//             it (#603 step 5: not a deck over the road it's on), the road's own height in a tube
 //   kerb      pavement minus carriageway edge, each side that has one
 import { pathToFileURL, fileURLToPath } from 'node:url';
 
@@ -22,6 +23,15 @@ export const STRATA = ['flat', 'sloped', 'waterfront', 'junction', 'ramp', 'port
 export const CHUNK = 500;
 export const chunkOf = (x, z) => [Math.floor(x / CHUNK), Math.floor(z / CHUNK)];
 
+// the place's baked lanes (src/laneBake.js) for World w, read from its layout's bake (tools/roads/world.mjs: the working
+// tree's or another), if they're its network's and layout's (as vehicles.js bakedLanes): else null
+export async function lanesFor(w) {
+  const { readFileSync, existsSync } = await import('node:fs'), { gunzipSync } = await import('node:zlib'), { decodeLanes, lanesHeader } = await src('laneBake.js');
+  const dir = w.layout?.dir; if (!dir) return null; const f = (dir.startsWith('/') ? '' : REPO) + dir.replace(/layout\/$/, '') + 'lanes.bin.gz'; if (!existsSync(f)) return null;
+  const u8 = new Uint8Array(gunzipSync(readFileSync(f))), H = lanesHeader(u8);
+  if (H.key !== w.netKey || H.lay !== w.layout.layKey) { console.warn(`[lanes] ${f}: baked against another network or layout, not used`); return null; }
+  return decodeLanes(u8);
+}
 // what the measures need from a World, built once: lanes, junction cells
 export async function roadCtx(w, dem) {
   const { KIND } = await src('layout/format.js'), { LaneGraph } = await src('laneGraph.js'), { Vehicles } = await src('vehicles.js'), THREE = await import('three');
@@ -30,6 +40,7 @@ export async function roadCtx(w, dem) {
   const jk = (i, j) => (i + 50000) * 100000 + j + 50000, jcell = new Map(); R.forEach((rd) => (rd.jn || []).forEach(([j]) => { const p = rd.pts[j]; if (!p) return; const k = jk(Math.floor(p.x / 20), Math.floor(p.z / 20)); (jcell.get(k) || jcell.set(k, []).get(k)).push(p); }));
   const nearJ = (x, z, r) => { for (let i = Math.floor((x - r) / 20); i <= Math.floor((x + r) / 20); i++) for (let j = Math.floor((z - r) / 20); j <= Math.floor((z + r) / 20); j++) { const c = jcell.get(jk(i, j)); if (c) for (const p of c) if ((p.x - x) ** 2 + (p.z - z) ** 2 < r * r) return true; } return false; };
   let seed = 777; const G = new LaneGraph(w.net, () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296)); G.surf = (x, z) => L.placeY(x, z);
+  const baked = await lanesFor(w), usedBaked = baked ? G.useBaked(baked) : false; /* (the place's baked lanes, #603 step 5, as the game uses them: vehicles.js bakedLanes) */
   const byRoad = new Map(); for (const ln of G.lanes) (byRoad.get(ln.piece.rd) || byRoad.set(ln.piece.rd, []).get(ln.piece.rd)).push(ln);
   const V = { world: w }, o3 = new THREE.Vector3(), d3 = new THREE.Vector3();
   const carAt = (rd, i, x, z) => {
@@ -43,7 +54,7 @@ export async function roadCtx(w, dem) {
   const geoOf = (rd) => { let g = geo.get(rd); if (g) return g; const P = rd.pts, S = [0]; for (let i = 1; i < P.length; i++) S.push(S[i - 1] + Math.hypot(P[i].x - P[i - 1].x, P[i].z - P[i - 1].z));
     const trans = []; if (rd.tube) for (let i = 1; i < P.length; i++) if (!!rd.tube[i] !== !!rd.tube[i - 1]) trans.push(S[i]); geo.set(rd, (g = { S, trans })); return g; };
   const wanted = (rd) => rd.kind !== 'rail' && !rd.minor && CLASSES.includes(rd.kind) && rd.pts.length >= 2;
-  return { w, L, R, KIND, dem, nearJ, carAt, geoOf, wanted };
+  return { w, L, R, KIND, dem, nearJ, carAt, geoOf, wanted, lanesBaked: usedBaked };
 }
 
 // the stratum of a station on segment i of road rd at x, z (sa: its distance along the road)
@@ -70,7 +81,7 @@ export function measure(ctx, ri, i, t) {
     for (const sd of [1, -1]) for (const d of [hw + 0.8, hw + 1.5, hw + 2.5]) { const q = at(sd * d); if (q.k === KIND.pave) { const ed = sd > 0 ? Lf : Rt; if (q.h === q.h && ed.h === ed.h) (r.kerb ||= []).push(+(q.h - ed.h).toFixed(3)); break; } }
   }
   const car = ctx.carAt(rd, i, x, z);
-  if (car) { const deck = st === 'tunnel' ? roadY : w.groundAt(car.x, car.z, roadY + 2.5)?.h; if (deck != null && deck === deck) r.traffic = +(car.y - deck).toFixed(3); }
+  if (car) { let deck = st === 'tunnel' ? roadY : w.groundAt(car.x, car.z, car.y - 1.5)?.h; const ly = st === 'tunnel' ? NaN : L.heightAt(car.x, car.z); if (ly === ly && ly <= car.y + 0.5 && !(deck >= ly)) deck = ly; if (deck != null && deck === deck) r.traffic = +(car.y - deck).toFixed(3); } /* (the surface under the car: the highest of a deck (World.groundAt takes decks up to its y + 2) and the layout's no more than 0.5 m over it; before #603 step 5 the deck was looked for up to 4.5 m over the network's height, which at a stacked interchange was the deck over the road the car was on) */
   return r;
 }
 

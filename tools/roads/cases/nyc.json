@@ -458,6 +458,46 @@
    "r": 6,
    "note": "the Trans-Manhattan trench's side: a real 11 m step, the wall stays",
    "source": "#608 (#603 step 3b, second PR): found by the kerb and wall probe over the test chunks"
+  },
+  {
+   "id": "battery-underpass-traffic",
+   "x": -5448,
+   "z": 13146,
+   "property": "traffic_on_deck",
+   "threshold": 0.3,
+   "r": 60,
+   "note": "Battery Park underpass: traffic on the tube floor and the trough at its portals",
+   "source": "#603 step 5 (traffic lanes baked from the finished road and deck geometry, 2026-12-08)"
+  },
+  {
+   "id": "holland-traffic",
+   "x": -6078,
+   "z": 10787,
+   "property": "traffic_on_deck",
+   "threshold": 0.3,
+   "r": 80,
+   "note": "Holland Tunnel exit: traffic in the tube and up the portal ramps",
+   "source": "#603 step 5 (traffic lanes baked from the finished road and deck geometry, 2026-12-08)"
+  },
+  {
+   "id": "gwb-interchange-traffic",
+   "x": -10977,
+   "z": -3329,
+   "property": "traffic_on_deck",
+   "threshold": 0.3,
+   "r": 80,
+   "note": "GWB interchange, Fort Lee: stacked ramps and decks",
+   "source": "#603 step 5 (traffic lanes baked from the finished road and deck geometry, 2026-12-08)"
+  },
+  {
+   "id": "crossbronx-deegan-traffic",
+   "x": -7256,
+   "z": -4332,
+   "property": "traffic_on_deck",
+   "threshold": 0.3,
+   "r": 80,
+   "note": "Cross Bronx / Major Deegan interchange: stacked decks over roads (owner pin \"messy\")",
+   "source": "#603 step 5 (traffic lanes baked from the finished road and deck geometry, 2026-12-08)"
   }
  ]
 }

@@ -31,6 +31,7 @@ import { sidewalkMaterial, pathMaterial, regionLook, REGION } from '../roadSurfa
 const GRAVEL = { fr: 0xc8b48e };
 import { terrainMaterial, waterMaterial, FOG, REAL_GROUND_GLSL } from '../shaders.js';
 import { drawLate, WATER_ORDER } from '../drawOrder.js';
+import { layKey } from '../laneBake.js';
 
 const WALL_REACH = 30; /* (m: a retaining wall's box reaches at most this far from the 50 m cell its middle is filed under (a segment is a few metres)) */
 const CLIFF_PAINT = 0.4; // (#565: the painted ledges' and the rock relief's share on chunks with cliff detail: matCliff)
@@ -127,7 +128,7 @@ export class Layout {
   constructor(w, index, dir) {
     this.w = w; this.on = false; this.dir = dir; this.size = index.size; this.group = new THREE.Group(); this.group.name = 'layout'; freeze(this.group, true); /* (everything in it at the world's origin, never moved: no matrix walk over its hundreds of meshes a frame, freeze.js) */
     this.gen = ++GEN; // (this layout's jobs: a result from an earlier one's, still in a shared worker, is dropped)
-    this.mk = index.mk ?? null; /* (the baked fine points' key: bakedOk) */ const cs = indexChunks(index);
+    this.mk = index.mk ?? null; /* (the baked fine points' key: bakedOk) */ this.layKey = layKey(index); this.lanesBaked = !!index.lanes; /* (the baked lanes' key for this layout: laneBake.js, vehicles.js bakedLanes) */ const cs = indexChunks(index);
     // (#565) the cliff detail (cliff.js): its level for this World's tier, and the chunks the place's cliffs reach past the
     // layout's extent, added as ground-only ones (their natural ground the hi grid's, as the extent's own past the core)
     this.clv = w.loc ? cliffLevel(w.qName) : 0; this.cl = this.clv ? cliffFor(w.loc.id) : null; if (!this.cl) this.clv = 0;

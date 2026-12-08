@@ -50,14 +50,20 @@ if (process.argv[2] === '--one') { // (a child: one place, its layout then its s
 const args = process.argv.slice(2), verify = args.includes('--verify'), noCache = args.includes('--no-cache'), places = args.filter((a) => !a.startsWith('--'));
 const want = places.length ? places : PLACES, bad = want.filter((p) => !PLACES.includes(p)); if (bad.length) { console.error(`no place ${bad.join(', ')} (${PLACES.join(', ')})`); process.exit(1); }
 // every file the bake owns, by its bytes' hash
-const owned = () => { const m = new Map(); for (const id of want) { const d = `${REPO}assets/real/${id}/`; if (existsSync(d + 'layout')) for (const f of readdirSync(d + 'layout')) m.set(`${id}/layout/${f}`, hash(d + 'layout/' + f)); if (existsSync(d + 'net.bin.gz')) m.set(`${id}/net.bin.gz`, hash(d + 'net.bin.gz')); if (existsSync(d + 'setbacks.bin.gz')) m.set(`${id}/setbacks.bin.gz`, hash(d + 'setbacks.bin.gz')); } return m; };
+const owned = () => { const m = new Map(); for (const id of want) { const d = `${REPO}assets/real/${id}/`; if (existsSync(d + 'layout')) for (const f of readdirSync(d + 'layout')) m.set(`${id}/layout/${f}`, hash(d + 'layout/' + f)); if (existsSync(d + 'net.bin.gz')) m.set(`${id}/net.bin.gz`, hash(d + 'net.bin.gz')); if (existsSync(d + 'setbacks.bin.gz')) m.set(`${id}/setbacks.bin.gz`, hash(d + 'setbacks.bin.gz')); if (existsSync(d + 'lanes.bin.gz')) m.set(`${id}/lanes.bin.gz`, hash(d + 'lanes.bin.gz')); } return m; };
 const hash = (f) => createHash('sha256').update(readFileSync(f)).digest('hex');
 const before = verify ? owned() : null, t0 = performance.now(); mkdirSync(LOGS, { recursive: true });
 const one = (id) => new Promise((res) => { const log = [], t = performance.now();
   const ch = spawn(process.execPath, ['--import', pathToFileURL(REPO + 'tools/test/node/setup.mjs').href, '--import', pathToFileURL(REPO + 'tools/bake/cache.mjs').href, fileURLToPath(import.meta.url), '--one', id, ...(noCache ? ['--no-cache'] : [])], { cwd: REPO, stdio: ['ignore', 'pipe', 'pipe'] });
   ch.stdout.on('data', (d) => log.push(d)); ch.stderr.on('data', (d) => log.push(d));
   ch.on('close', (code) => { const text = Buffer.concat(log).toString(); writeFileSync(LOGS + id + '.log', text); const line = text.split('\n').find((l) => l.startsWith('@@summary '));
-    const s = line ? JSON.parse(line.slice(10)) : { id, error: `exit ${code}` }; s.wall = (performance.now() - t) / 1000; console.log(`  ${id} done in ${s.wall.toFixed(0)} s${s.error ? ' FAILED (' + s.error + ')' : ''}`); res(s); }); });
+    const s = line ? JSON.parse(line.slice(10)) : { id, error: `exit ${code}` };
+    /* (then its traffic lanes, from the layout just written (lanes.mjs, #603 step 5: a place with its measured roads on; its
+       own process: a World with the layout on, which this one's bake isn't) */
+    const lc = s.error ? null : spawn(process.execPath, ['--import', pathToFileURL(REPO + 'tools/test/node/setup.mjs').href, REPO + 'tools/bake/lanes.mjs', id], { cwd: REPO, stdio: ['ignore', 'pipe', 'pipe'] }), ll = [];
+    const done = () => { s.wall = (performance.now() - t) / 1000; console.log(`  ${id} done in ${s.wall.toFixed(0)} s${s.error ? ' FAILED (' + s.error + ')' : ''}`); res(s); };
+    if (!lc) return done(); lc.stdout.on('data', (d) => ll.push(d)); lc.stderr.on('data', (d) => ll.push(d));
+    lc.on('close', (c2) => { const tx = Buffer.concat(ll).toString(); writeFileSync(LOGS + id + '.lanes.log', tx); const l2 = tx.split('\n').find((l) => l.startsWith('@@lanes ')); if (l2) s.lanes = JSON.parse(l2.slice(8)); else s.error = `lanes: exit ${c2} (see ${LOGS}${id}.lanes.log)`; done(); }); }); });
 console.log(`baking ${want.join(', ')} (logs in ${LOGS}; ${noCache ? 'no cache: every step run' : 'cache in .cache/bake/: unchanged steps given back'})`);
 const lanes = [want.filter((p) => p === 'nyc'), want.filter((p) => p !== 'nyc')].filter((l) => l.length);
 let stale = false;
@@ -69,6 +75,7 @@ for (const s of out) { if (s.error) { console.log(`${s.id.padEnd(14)}  FAILED: $
   console.log(`${s.id.padEnd(14)}${pad(s.chunks, 8)}${pad(s.fallback, 10)}${pad(s.failed, 8)}  ${s.seams.padEnd(10)}${pad(s.holes, 6)}${pad(s.mb.toFixed(2), 7)}${pad(f1(s.s.world), 8)}${pad(f1(s.s.bake), 6)}${pad(f1(s.s.checks), 8)}${pad(f1(s.s.ground), 8)}${pad(f1(s.setbacks?.s.all), 10)}${pad(f1(s.wall), 10)}`);
   if (s.extent) console.log(`${''.padEnd(14)}  extent ${s.extent} chunks: ${s.added} added (${s.ground} only ground, no file; ${s.mbAdded.toFixed(3)} MB of files added); visible edges inside ${s.visible}; outer edge step vs today's terrain p99 ${s.outerP99?.toFixed(2)} m, max ${s.outerMax?.toFixed(2)} m`);
   if (s.cache) { const c = s.cache; console.log(`${''.padEnd(14)}  cache: solve ${c.solve ? 'hit' : 'miss'}, chunks re-checked ${c.checked}/${c.of}${'setbacks' in c ? `, setbacks ${c.setbacks ? 'hit' : 'miss'}` : ''}; World ${c.world ? 'built' : 'not built'}`); }
+  if (s.lanes && !s.lanes.off) console.log(`${''.padEnd(14)}  lanes ${s.lanes.kb} KB: ${s.lanes.baked} of ${s.lanes.segments} segments baked, ${s.lanes.added} points added, worst ${s.lanes.worstCm} cm off the surface between points (${f1(s.lanes.s.all)} s)`);
   if (s.setbacks) console.log(`${''.padEnd(14)}  setbacks ${s.setbacks.kb.toFixed(0)} KB: ${s.setbacks.cut} cut, ${s.setbacks.drop} dropped, ${s.setbacks.through} with a road through (ground ${f1(s.setbacks.s.ground)} s, buildings ${f1(s.setbacks.s.buildings)} s)`); }
 // (a setbacks overlay is keyed to the layout, city.bin and the setback code it was baked with: the game ignores one whose key isn't theirs)
 for (const id of want) { const d = `${REPO}assets/real/${id}/`; if (!existsSync(d + 'setbacks.bin.gz')) continue;
