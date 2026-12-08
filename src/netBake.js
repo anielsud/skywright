@@ -25,7 +25,7 @@ import { hashBytes } from './layout/setbacks.js';
 export const NET_V = 1; // (bump with any change to the format)
 // what works the network out: its text is part of the key (fetched at load, as the setbacks' code is: layout/setbacks.js)
 export const NET_CODE = ['src/netBake.js', 'src/netWork.js', 'src/realworld.js', 'src/roadnet.js', 'src/netGrade.js', 'src/roadgrade.js', 'src/junctions.js', 'src/noise.js', 'src/airportGround.js', 'src/airportKit.js',
-  'src/layout/tubes.js', 'src/layout/rails.js', 'src/layout/twins.js', 'src/layout/rules.js', 'src/layout/format.js'];
+  'src/layout/tubes.js', 'src/layout/rails.js', 'src/layout/twins.js', 'src/layout/rules.js', 'src/layout/format.js', 'src/fineGround.js'];
 const ARR = ['pts', 'bridge', 'span', 'tube', 'terr', 'wet', 'jn'], EXTRA = ['gate', 'to', 'cutEnds', 'skew', 'mouthG', 'approach'];
 const HAS_BRIDGE = 1, HAS_SPAN = 2, HAS_TUBE = 4, HAS_TERR = 8, HAS_WET = 16, HAS_JN = 32;
 const Q = [100, 1000, 100, 100]; // (each column's steps per metre: x, z and the natural ground under a point to the centimetre, its height to the millimetre)
@@ -37,13 +37,14 @@ export function netKey(dataHash, texts, w) {
   const sp = w.stuntPlan ? JSON.stringify({ cut: w.stuntPlan.cut, pads: w.stuntPlan.pads }) : '';
   return dataHash + '-' + netCode(texts) + '-' + hashBytes(new TextEncoder().encode(sp + '|' + w.half + '|' + NET_V));
 }
-// the data's part of the key: roads.bin and hi.bin's bytes (gzipped, as fetched), meta, the OSM data the network reads
+// the data's part of the key: roads.bin and hi.bin's bytes (gzipped, as fetched; and fine.bin's, the measured ground's
+// fine residuals, where meta names it: fineGround.js), meta, the OSM data the network reads
 // and the place's settings (LOCATIONS': as they were when the place was first loaded, locJSON)
 const LOC0 = new Map();
 export const locJSON = (loc) => LOC0.get(loc.id) ?? (LOC0.set(loc.id, JSON.stringify({ ...loc, img: undefined })), LOC0.get(loc.id));
-export function netData(roadsZ, hiZ, meta, osm, loc) {
+export function netData(roadsZ, hiZ, meta, osm, loc, fineZ = null) {
   const t = JSON.stringify([meta, osm?.rails, osm?.bridges]) + locJSON(loc);
-  return [new Uint8Array(roadsZ), new Uint8Array(hiZ), new TextEncoder().encode(t)].map((b) => hashBytes(b)).join('');
+  return [new Uint8Array(roadsZ), new Uint8Array(hiZ), new TextEncoder().encode(t), ...(fineZ ? [new Uint8Array(fineZ)] : [])].map((b) => hashBytes(b)).join('');
 }
 // the bake wanted (with the layout; ?netbake=0 or SKY_NETBAKE=0: worked out at load, for comparisons; the bakes never load it)
 export const netBakeWanted = () => globalThis.SKY_NETBAKE ?? !((typeof process !== 'undefined' && process.env?.SKY_NETBAKE === '0') || (typeof location !== 'undefined' && /[?&]netbake=0\b/.test(location.search || '')));

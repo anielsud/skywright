@@ -13,7 +13,7 @@ import { KIND } from './format.js';
 import { makeRules, latticeGround, streetOverBed, KERB, KERB_W, PAVE_RAMP, painted, zebra } from './rules.js';
 import { chunkOutlines } from './outline.js';
 import { wallsOf, WALL_EPS, SEG_N } from './walls.js';
-const WALL_CLOSE = 0.1; // (m past a wall's end: the point its step closes on)
+const WALL_CLOSE = 0.1, FINE_MIN = 0.25; // (FINE_MIN: m, a fine point's residual for it to be a point of the mesh) // (m past a wall's end: the point its step closes on)
 
 const LAP = 0.03, LX_STEP = 1.5, EDGE_FID = 4, EDGE_TOL = 0.15, RAIL_STEP = 6, NONE = new Set(), KERB_GRADE = 0.3, EDGE_STEP = 4, COARSE_CELL = 8, CITY_IN = 10, BANK_STEP = 4, BANK_MIN = 0.03, CLEAR = 0.75, MOUTH_D = 6, FID_STEP = 4, FID_TOL = 0.1;
 // a chunk whose outlines have OUT_MIN points or more (the densest ~5% of New York's) has them stored by the bake (format.js
@@ -132,6 +132,11 @@ export function meshChunk(L, grid, G, level = 'fine', edgeH = null, opt = {}) {
     // the hi grid's points off the paved regions, clear of the outlines
     for (let j = 1; j < lat.nj - 1; j++) for (let i = 1; i < lat.ni - 1; i++) { const X = Math.round((grid.x0 + (lat.i0 + i) * grid.sp) * 100), Z = Math.round((grid.z0 + (lat.j0 + j) * grid.sp) * 100);
       if (inside(X, Z, 50) && classify(X, Z) === KIND.ground && clear(X, Z, CLEAR * 100)) putP(add(X, Z)); }
+    // the measured ground's fine points (#603: rules.js groundGrid f) where its residual is over FINE_MIN (the hi grid
+    // misses it there), off the paved regions: the ground follows them there, and only there
+    if (grid.f) { const f = grid.f, nf = (lat.ni - 1) * f + 1, mf = (lat.nj - 1) * f + 1, o = lat.ni * lat.nj, fsp = grid.sp / f;
+      for (let J = f; J < mf - f; J++) for (let I = f; I < nf - f; I++) { if (I % f === 0 && J % f === 0) continue; const q = o + J * nf + I; if (!(Math.abs(G[q]) > FINE_MIN)) continue;
+        const X = Math.round((grid.x0 + (lat.i0 * f + I) * fsp) * 100), Z = Math.round((grid.z0 + (lat.j0 * f + J) * fsp) * 100); if (inside(X, Z, 50) && classify(X, Z) === KIND.ground && clear(X, Z, CLEAR * 100)) putP(add(X, Z)); } }
     // where the roads reshape the ground: a city's lots on a CITY_IN lattice; elsewhere the banks, on a BANK_STEP one
     const step = L.city ? CITY_IN : BANK_STEP;
     for (let x = L.x0 + step / 2; x < L.x0 + L.size; x += step) for (let z = L.z0 + step / 2; z < L.z0 + L.size; z += step) { const X = Math.round(x * 100), Z = Math.round(z * 100);

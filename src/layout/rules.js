@@ -379,23 +379,31 @@ export function makeRules(net, g, city, wl = -Infinity, box = null) {
 // ground within decimetres of the water). The game's terrain shapes the same base before roads.js carves it; the layout
 // samples it at the hi grid's points (11.7 m in the islands; today's grid is the quality's, 14-57 m), bilinear between.
 // The bake (its solve, and the meshes it checks) and the runtime both read it from the World through these.
-export const groundGrid = (w) => { const H = w.real.hi; return { x0: H.x0, z0: H.z0, sp: H.sp, wl: w.loc.shore ? w.waterLevel : -Infinity }; };
+export const groundGrid = (w) => { const H = w.real.hi, F = w.real.fine; return { x0: H.x0, z0: H.z0, sp: H.sp, wl: w.loc.shore ? w.waterLevel : -Infinity, ...(F ? { f: F.f } : {}) }; };
+// (f: the measured ground's fine residuals, f points a hi grid cell (#603, fineGround.js: World.real.fineAt), after the
+// lattice's ni * nj heights in G: its (ni - 1) * f + 1 points a side, from the lattice's first point)
 export const groundNode = (w, grid, i, j) => w.shoreSnap(w.rawHeight(grid.x0 + i * grid.sp, grid.z0 + j * grid.sp));
 // the natural ground's heights at a chunk's lattice (latticeOf)
 export function latticeHeights(w, grid, lat) {
-  const G = new Float32Array(lat.ni * lat.nj); for (let j = 0; j < lat.nj; j++) for (let i = 0; i < lat.ni; i++) G[j * lat.ni + i] = groundNode(w, grid, lat.i0 + i, lat.j0 + j);
+  const f = grid.f || 0, nf = f ? (lat.ni - 1) * f + 1 : 0, mf = f ? (lat.nj - 1) * f + 1 : 0, o = lat.ni * lat.nj, G = new Float32Array(o + nf * mf), R = f ? w.real.fine : null;
+  for (let j = 0; j < lat.nj; j++) for (let i = 0; i < lat.ni; i++) G[j * lat.ni + i] = groundNode(w, grid, lat.i0 + i, lat.j0 + j);
+  for (let J = 0; J < mf; J++) for (let I = 0; I < nf; I++) G[o + J * nf + I] = w.real.fineAt(R.x0 + (lat.i0 * f + I) * R.sp, R.z0 + (lat.j0 * f + J) * R.sp);
   return G;
 }
 // the natural ground anywhere (the bake's solve): bilinear over the same points, each worked out once
 export function naturalGround(w) {
   const grid = groundGrid(w), memo = new Map(), node = (i, j) => { const k = i * 1048576 + j; let v = memo.get(k); if (v === undefined) memo.set(k, (v = groundNode(w, grid, i, j))); return v; };
   return (x, z) => { const fx = (x - grid.x0) / grid.sp, fz = (z - grid.z0) / grid.sp, i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j;
-    return (node(i, j) * (1 - u) + node(i + 1, j) * u) * (1 - v) + (node(i, j + 1) * (1 - u) + node(i + 1, j + 1) * u) * v; };
+    return (node(i, j) * (1 - u) + node(i + 1, j) * u) * (1 - v) + (node(i, j + 1) * (1 - u) + node(i + 1, j + 1) * u) * v + (grid.f ? w.real.fineAt(x, z) : 0); };
 }
 
 // the natural ground from the hi grid's points around a chunk (lat: i0, j0, ni, nj; G their heights): bilinear, as the
 // World's (realworld.js sampleH)
 export function latticeGround(grid, lat, G) {
+  const f = grid.f || 0, nf = (lat.ni - 1) * f + 1, mf = (lat.nj - 1) * f + 1, o = lat.ni * lat.nj;
   return (x, z) => { const fx = (x - grid.x0) / grid.sp - lat.i0, fz = (z - grid.z0) / grid.sp - lat.j0, i = Math.max(0, Math.min(lat.ni - 2, Math.floor(fx))), j = Math.max(0, Math.min(lat.nj - 2, Math.floor(fz))), u = fx - i, v = fz - j, k = j * lat.ni + i;
-    return (G[k] * (1 - u) + G[k + 1] * u) * (1 - v) + (G[k + lat.ni] * (1 - u) + G[k + lat.ni + 1] * u) * v; };
+    const h = (G[k] * (1 - u) + G[k + 1] * u) * (1 - v) + (G[k + lat.ni] * (1 - u) + G[k + lat.ni + 1] * u) * v; if (!f) return h;
+    let px = fx * f, pz = fz * f; const rx = Math.round(px), rz = Math.round(pz); if (Math.abs(px - rx) < 1e-6) px = rx; if (Math.abs(pz - rz) < 1e-6) pz = rz; /* (the fine residuals: as fineGround.js fineAt) */
+    const I = Math.max(0, Math.min(nf - 2, Math.floor(px))), J = Math.max(0, Math.min(mf - 2, Math.floor(pz))), a = px - I, b = pz - J, q = o + J * nf + I;
+    return h + (G[q] * (1 - a) + G[q + 1] * a) * (1 - b) + (G[q + nf] * (1 - a) + G[q + nf + 1] * a) * b; };
 }

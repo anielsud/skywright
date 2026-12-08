@@ -18,6 +18,7 @@ import { MeshoptDecoder } from '../vendor/addons/meshopt_decoder.module.js';
 import { GeoStream } from './geostream.js';
 import { decodeRoadnet, way, plazas, MINOR, MINOR_KINDS } from './roadnet.js';
 import { NET_CODE, netData, netBakeWanted } from './netBake.js';
+import { decodeFine, fineAt } from './fineGround.js';
 import { layoutWanted, indexChunks } from './layout/format.js';
 import { overlayKey, hashBytes, SETBACK_CODE, decodeSetbacks, setbacksHeader } from './layout/setbacks.js';
 
@@ -213,7 +214,9 @@ export async function loadReal(loc, quality = 'high', onProgress, startAt = null
     createImageBitmap(hiB, !loc.img && texSize < 4096 ? fit : {}),
     createImageBitmap(farB, texSize < 4096 ? fit : {}), createImageBitmap(coverB, opt),
   ]);
+  const fineZ = meta.fine ? await get(dir + meta.fine) : null; // (the measured ground's fine residuals, #603: fineGround.js; only with the place's switch on)
   const D = new RealData(loc, meta, decodeHeights(await gunzip(hiZ), meta.hi.n), decodeHeights(await gunzip(farZ), meta.far.n), hiBmp, farBmp, coverBmp, osm);
+  if (fineZ) D.fine = decodeFine(await gunzip(fineZ), D.hi);
   if (geoB) D.stream.seed(geoB); // (the shipped coarse backdrop: decoded like fetched tiles, no outside fetch)
   // the streamed land the first view reaches past the coarse square: requested now, not waited for (up to 3 s on a cold
   // cache). Ground built before a tile arrives samples a coarser level or the edge means, and is rebuilt when it does
@@ -221,7 +224,7 @@ export async function loadReal(loc, quality = 'high', onProgress, startAt = null
   D.stream.prime();
   { const b = await gunzip(roadsZ); D.roadnet = decodeRoadnet(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); } // every road, with its junctions (roadnet.js)
   // the World's network, baked (netBake.js): its bytes, and what its key is made from (the World checks it: World.buildTerrain)
-  if (netLay) { const code = await netCode; D.net = { data: netData(roadsZ, hiZ, meta, osm, loc), code: code && !code.includes(null) ? code : null, bytes: null };
+  if (netLay) { const code = await netCode; D.net = { data: netData(roadsZ, hiZ, meta, osm, loc, fineZ), code: code && !code.includes(null) ? code : null, bytes: null };
     if (netZ) try { const z = await netZ; if (z) D.net.bytes = await gunzip(z); } catch (e) { console.warn('[net]', e); } }
   if (cityZ) D.city = decodeCity(await gunzip(cityZ));
   // the baked road layout's chunks (#294; on unless ?layout=0: format.js layoutWanted): their bytes, decoded by the World
@@ -386,11 +389,13 @@ class RealData {
   inHi(x, z) { const G = this.hi; return Math.min(x - G.x0, G.x0 + G.size - x, z - G.z0, G.z0 + G.size - z); }
   // distance (m) inside the coarse square (negative outside)
   inFar(x, z) { const G = this.far; return Math.min(x - G.x0, G.x0 + G.size - x, z - G.z0, G.z0 + G.size - z); }
+  // the fine residuals (fineGround.js; 0 without them, and at the hi grid's points)
+  fineAt(x, z) { return this.fine ? fineAt(this.fine, x, z) : 0; }
   height(x, z) {
     const e = this.inHi(x, z);
-    if (e >= this.edge) return this.sampleH(this.hi, x, z);
+    if (e >= this.edge) return this.sampleH(this.hi, x, z) + (this.fine ? fineAt(this.fine, x, z) : 0);
     const f = this.farHeight(x, z);
-    if (e > 0) return f + (this.sampleH(this.hi, x, z) - f) * smoothstep(0, this.edge, e);
+    if (e > 0) return f + (this.sampleH(this.hi, x, z) + (this.fine ? fineAt(this.fine, x, z) : 0) - f) * smoothstep(0, this.edge, e);
     return this.lift && f < this.wl + LIFT ? this.lifted(x, z, f, e) : f;
   }
   // the coarse square's heights, fading into the streamed ones over its last BAND m, and the streamed ones past it
