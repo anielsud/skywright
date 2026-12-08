@@ -72,7 +72,7 @@ export function measure(ctx, ri, i, t) {
   const hw = rd.width / 2, e = Math.max(1, hw - 0.4), [ix, iz] = chunkOf(x, z);
   const r = { ri, i, t: +t.toFixed(4), x: +x.toFixed(2), z: +z.toFixed(2), ch: ix + ',' + iz, cls: rd.kind, st };
   const at = (o) => { const px = x - uz * o, pz = z + ux * o, h = L.heightAt(px, pz); return { x: px, z: pz, h, k: L.kindAt(px, pz) }; };
-  const C = at(0);
+  const C = at(0); if (st === 'elevated') r.deck = +roadY.toFixed(3); /* (the deck's height there: deck_vs_lidar_max, cases.mjs) */
   if (st !== 'tunnel' && st !== 'elevated') {
     const Lf = at(e), Rt = at(-e);
     if (Lf.k === KIND.tarmac && Rt.k === KIND.tarmac && Lf.h === Lf.h && Rt.h === Rt.h) r.cs = +(Math.abs(Lf.h - Rt.h) / (2 * e)).toFixed(4);

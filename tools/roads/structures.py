@@ -102,6 +102,7 @@ def main():
         out['tunnels'][k] += [None] * (5 - len(out['tunnels'][k])); out['tunnels'][k][3 + e] = round(float(np.percentile(v, 25)), 2)
     if miss: sys.exit(f'{id_}: {len(miss)} flagged ways with no OSM way: {miss[:10]}')
     path = os.path.join(REPO, 'assets', 'real', id_, 'structures.json')
+    if os.path.exists(path) and 'decks' in json.load(open(path)): out['decks'] = json.load(open(path))['decks']  # (the decks' measured heights: dsm_decks.py, #603 step 4c)
     s = json.dumps(out, separators=(',', ':')); open(path, 'w').write(s + '\n')
     from collections import Counter
     print(f'{id_}: structures.json {len(s)} bytes: {len(out["tunnels"])} tunnel ways {dict(Counter(v[0] or "(layer only)" for v in out["tunnels"].values()))}, {len(out["bridges"])} bridge ways')
