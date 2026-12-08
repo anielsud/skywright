@@ -568,6 +568,46 @@
    "r": 3,
    "note": "owner: \"guessing here, but it looks like the service road should be into an intersection onto the bridge?\" (chunk 3,14). OSM: the service road ends at node 40534 on the street 6.6 m past the bridge way's end (node 40533): a junction at grade by the bridge's end; the service road must meet the street there at its height",
    "source": "owner review of #617's test-area bake, 2026-12-08 (#603 step 4c)"
+  },
+  {
+   "id": "rail-cut-floor-12-5",
+   "x": -5722,
+   "z": -2350,
+   "property": "rail_vs_dem_max",
+   "threshold": 0.5,
+   "r": 15,
+   "note": "the Harlem Line in its open cut on the measured floor (not lowered under the street bridge). Metro-North Harlem Line at Concourse Village East / E 156th St (40.8229, -73.9200): open stretches (railway=rail, ways 180743254, 340723769, 340895927, 760062876) alternate with covered ones (tunnel=yes layer=-1: 152995373, 153008150, 153008152, 153008156, 760062854, 760062855; crossovers 340895920, 340895925); the streets cross on layer-1 bridges (Concourse Village East 5698358, 868222182; Morris Ave 153450282). Measured (1 m DEM): in the open stretches by the bridges the track bed is 6.2-7.8 m and the street grade 20-25 m either side 12.2-13.4 m, a cut 5-6.4 m deep (3-4 m further north); over the covered stretches the DEM is 14.7-15.5 m, level with the streets. On main the game draws the covered stretches at the surface (rails climbing 9.6 -> 15.3 m, under the buildings), the open rails 2-3 m under the cut's floor by the bridge (4.5 m against 7.2), and the street bridge at 8.7-9.2 m, 4 m under the streets either side.",
+   "source": "owner review of #617's test-area bake, 2026-12-08 (#603 step 4c); OSM facts from the coordinator"
+  },
+  {
+   "id": "rail-covered-12-5",
+   "x": -5684,
+   "z": -2467,
+   "property": "rail_structure",
+   "threshold": "tube",
+   "r": 10,
+   "note": "the covered stretch (OSM tunnel=yes) under the buildings is a tube, not track at street level; owner: buildings were standing on the track. Metro-North Harlem Line at Concourse Village East / E 156th St (40.8229, -73.9200): open stretches (railway=rail, ways 180743254, 340723769, 340895927, 760062876) alternate with covered ones (tunnel=yes layer=-1: 152995373, 153008150, 153008152, 153008156, 760062854, 760062855; crossovers 340895920, 340895925); the streets cross on layer-1 bridges (Concourse Village East 5698358, 868222182; Morris Ave 153450282). Measured (1 m DEM): in the open stretches by the bridges the track bed is 6.2-7.8 m and the street grade 20-25 m either side 12.2-13.4 m, a cut 5-6.4 m deep (3-4 m further north); over the covered stretches the DEM is 14.7-15.5 m, level with the streets. On main the game draws the covered stretches at the surface (rails climbing 9.6 -> 15.3 m, under the buildings), the open rails 2-3 m under the cut's floor by the bridge (4.5 m against 7.2), and the street bridge at 8.7-9.2 m, 4 m under the streets either side.",
+   "source": "owner review of #617's test-area bake, 2026-12-08 (#603 step 4c); OSM facts from the coordinator"
+  },
+  {
+   "id": "street-deck-level-12-5",
+   "x": -5718,
+   "z": -2364,
+   "property": "deck_vs_banks_max",
+   "threshold": 1.0,
+   "r": 12,
+   "note": "the Concourse Village East bridge at the streets' level either side, not down in the cut; owner: \"it really looks like this bridge should be higher and the rails flat.\" Metro-North Harlem Line at Concourse Village East / E 156th St (40.8229, -73.9200): open stretches (railway=rail, ways 180743254, 340723769, 340895927, 760062876) alternate with covered ones (tunnel=yes layer=-1: 152995373, 153008150, 153008152, 153008156, 760062854, 760062855; crossovers 340895920, 340895925); the streets cross on layer-1 bridges (Concourse Village East 5698358, 868222182; Morris Ave 153450282). Measured (1 m DEM): in the open stretches by the bridges the track bed is 6.2-7.8 m and the street grade 20-25 m either side 12.2-13.4 m, a cut 5-6.4 m deep (3-4 m further north); over the covered stretches the DEM is 14.7-15.5 m, level with the streets. On main the game draws the covered stretches at the surface (rails climbing 9.6 -> 15.3 m, under the buildings), the open rails 2-3 m under the cut's floor by the bridge (4.5 m against 7.2), and the street bridge at 8.7-9.2 m, 4 m under the streets either side.",
+   "source": "owner review of #617's test-area bake, 2026-12-08 (#603 step 4c); OSM facts from the coordinator"
+  },
+  {
+   "id": "rail-under-bridge-12-5",
+   "x": -5718,
+   "z": -2366,
+   "property": "rail_clear_min",
+   "threshold": 6.2,
+   "r": 12,
+   "note": "the Concourse Village East bridge clears the Harlem Line by a main line's clearance (4.8 m) and the deck's depth (rules.js DECK_DEPTH 1.4 m), with the rails on the cut's floor: the deck rises, the track is never lowered. Metro-North Harlem Line at Concourse Village East / E 156th St (40.8229, -73.9200): open stretches (railway=rail, ways 180743254, 340723769, 340895927, 760062876) alternate with covered ones (tunnel=yes layer=-1: 152995373, 153008150, 153008152, 153008156, 760062854, 760062855; crossovers 340895920, 340895925); the streets cross on layer-1 bridges (Concourse Village East 5698358, 868222182; Morris Ave 153450282). Measured (1 m DEM): in the open stretches by the bridges the track bed is 6.2-7.8 m and the street grade 20-25 m either side 12.2-13.4 m, a cut 5-6.4 m deep (3-4 m further north); over the covered stretches the DEM is 14.7-15.5 m, level with the streets. On main the game draws the covered stretches at the surface (rails climbing 9.6 -> 15.3 m, under the buildings), the open rails 2-3 m under the cut's floor by the bridge (4.5 m against 7.2), and the street bridge at 8.7-9.2 m, 4 m under the streets either side.",
+   "source": "owner review of #617's test-area bake, 2026-12-08 (#603 step 4c); OSM facts from the coordinator"
   }
  ]
 }
