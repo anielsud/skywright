@@ -498,6 +498,76 @@
    "r": 80,
    "note": "Cross Bronx / Major Deegan interchange: stacked decks over roads (owner pin \"messy\")",
    "source": "#603 step 5 (traffic lanes baked from the finished road and deck geometry, 2026-12-08)"
+  },
+  {
+   "id": "bridge-low-12-15",
+   "x": -5880,
+   "z": -7078,
+   "property": "deck_vs_lidar_max",
+   "threshold": 0.5,
+   "r": 15,
+   "note": "owner: \"the bridge itself looks to be 1m lower than it should be.\" (street bridge over the tracks, chunk -12,-15)",
+   "source": "owner review of #617's test-area bake, 2026-12-08 (#603 step 4c)"
+  },
+  {
+   "id": "bridge-low-12-5",
+   "x": -5718,
+   "z": -2364,
+   "property": "deck_vs_lidar_max",
+   "threshold": 0.5,
+   "r": 12,
+   "note": "owner: \"it really looks like this bridge should be higher and the rails flat.\" (chunk -12,-5): raise the deck, never lower the tracks",
+   "source": "owner review of #617's test-area bake, 2026-12-08 (#603 step 4c)"
+  },
+  {
+   "id": "bridge-end-low-12-3",
+   "x": -5812,
+   "z": -1462,
+   "property": "deck_vs_lidar_max",
+   "threshold": 0.5,
+   "r": 15,
+   "note": "owner: \"the end of the bridge marked 1 is running into the embankment wall rather than merging onto the surface road. I think it's 1m low at that end. the other end has a messy intersection but looks to be the right height.\" (chunk -12,-3)",
+   "source": "owner review of #617's test-area bake, 2026-12-08 (#603 step 4c)"
+  },
+  {
+   "id": "bridge-end-meets-12-3",
+   "x": -5812,
+   "z": -1462,
+   "property": "end_meets",
+   "threshold": 0.1,
+   "r": 8,
+   "note": "the -12,-3 bridge end meets the surface road at its height, not the embankment wall (owner, as bridge-end-low-12-3)",
+   "source": "owner review of #617's test-area bake, 2026-12-08 (#603 step 4c)"
+  },
+  {
+   "id": "deck-end-off-highway-7-9",
+   "x": -3528,
+   "z": -4470,
+   "property": "deck_end_clear",
+   "threshold": 0,
+   "r": 25,
+   "note": "owner: \"a high overpass with a middle lane leading up, with sloping road to either side. that flows into an overpass that is three lanes wide, that comes down onto the full width of the highway it merges into, blocking the highway itself.\" (chunk -7,-9): no deck end lands inside a through carriageway",
+   "source": "owner review of #617's test-area bake, 2026-12-08 (#603 step 4c)"
+  },
+  {
+   "id": "exit-lane-drop-7-9",
+   "x": -3084,
+   "z": -4035,
+   "property": "no_step",
+   "threshold": 0.3,
+   "r": 15,
+   "note": "owner: \"the exit lane that flows past the overpass on the right to the surface road looks correctish, but has a pretty good drop for the last 2 meters or so.\" (chunk -7,-9)",
+   "source": "owner review of #617's test-area bake, 2026-12-08 (#603 step 4c)"
+  },
+  {
+   "id": "service-joins-bridge-3-14",
+   "x": 1685,
+   "z": 7196,
+   "property": "end_meets",
+   "threshold": 0.1,
+   "r": 3,
+   "note": "owner: \"guessing here, but it looks like the service road should be into an intersection onto the bridge?\" (chunk 3,14). OSM: the service road ends at node 40534 on the street 6.6 m past the bridge way's end (node 40533): a junction at grade by the bridge's end; the service road must meet the street there at its height",
+   "source": "owner review of #617's test-area bake, 2026-12-08 (#603 step 4c)"
   }
  ]
 }
