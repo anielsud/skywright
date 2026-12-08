@@ -10,10 +10,11 @@
 import Delaunator from '../../vendor/layout/delaunator.js';
 import Constrainautor from '../../vendor/layout/constrainautor.mjs';
 import { KIND } from './format.js';
-import { makeRules, latticeGround, streetOverBed, KERB, KERB_W, PAVE_RAMP, painted, zebra } from './rules.js';
+import { makeRules, latticeGround, streetOverBed, KERB, KERB_W, PAVE_RAMP, PORTAL_CLEAR, painted, zebra } from './rules.js';
 import { chunkOutlines, gores } from './outline.js';
 import { wallsOf, WALL_EPS, SEG_N } from './walls.js';
-const WALL_CLOSE = 0.1, FINE_MIN = 0.25; // (FINE_MIN: m, a fine point's residual for it to be a point of the mesh) // (m past a wall's end: the point its step closes on)
+const WALL_CLOSE = 0.1, FINE_MIN = 0.25, FLAT_IN = 1, FLAT_STEP = 3, FLAT_TOL = 0.1, FLAT_CLEAR = 0.7; // (FLAT_*: a shared pavement's points by its kerbs, #603 step 3b, below)
+ // (FINE_MIN: m, a fine point's residual for it to be a point of the mesh) // (m past a wall's end: the point its step closes on)
 
 const LAP = 0.03, LX_STEP = 1.5, EDGE_FID = 4, EDGE_TOL = 0.15, RAIL_STEP = 6, NONE = new Set(), KERB_GRADE = 0.3, EDGE_STEP = 4, COARSE_CELL = 8, CITY_IN = 10, BANK_STEP = 4, BANK_MIN = 0.03, CLEAR = 0.75, MOUTH_D = 6, FID_STEP = 4, FID_TOL = 0.1;
 // a chunk whose outlines have OUT_MIN points or more (the densest ~5% of New York's) has them stored by the bake (format.js
@@ -160,6 +161,14 @@ export function meshChunk(L, grid, G, level = 'fine', edgeH = null, opt = {}) {
       for (let s = 0; s + 1 < r.h.length; s++) { const ax = r.pts[s * 2], az = r.pts[s * 2 + 1], bx = r.pts[s * 2 + 2], bz = r.pts[s * 2 + 3], l = Math.hypot(bx - ax, bz - az); if (l < 1e-3) continue; const ux = (bx - ax) / l, uz = (bz - az) / l;
         for (let t = 0; t < l; t += FID_STEP) { const x = ax + ux * t - uz * o, z = az + uz * t + ux * o, X = Math.round(x * 100), Z = Math.round(z * 100); if (!(inside(X, Z, 50) && classify(X, Z) === KIND.tarmac)) { fid(P); P.length = 0; continue; } P.push([r.s[s] + t, R.base(x, z, KIND.tarmac), X, Z]); } }
       fid(P); } });
+    // (measured roads, #603 step 3b: a pavement two roads at different heights share (a median, a frontage road's by a ramp,
+    // a junction's corner: rules.js blendedIn, each road's own height by its kerb, sloping between): points FLAT_IN m in
+    // from each kerb every FLAT_STEP m, so the pavement stays level with its kerb's top there and slopes only between, not
+    // one plane from kerb top to kerb top. Only where the pavement's far side is off the kerb's height (a level one needs none)
+    if (L.net.warp) L.net.runs.forEach((r) => { if (r.minor || r.off || !r.pave || r.pave < 2 * FLAT_IN) return; for (let s = 0; s + 1 < r.h.length; s++) { const ax = r.pts[s * 2], az = r.pts[s * 2 + 1], bx = r.pts[s * 2 + 2], bz = r.pts[s * 2 + 3], l = Math.hypot(bx - ax, bz - az); if (l < 1e-3) continue; const ux = (bx - ax) / l, uz = (bz - az) / l;
+      for (let t = FLAT_STEP / 2; t < l; t += FLAT_STEP) for (const sg of [-1, 1]) { const at = (o) => [ax + ux * t - uz * o * sg, az + uz * t + ux * o * sg], [x, z] = at(r.hw + FLAT_IN), X = Math.round(x * 100), Z = Math.round(z * 100);
+        if (!(inside(X, Z, 50) && classify(X, Z) === KIND.pave) || R.portals.some((p) => Math.hypot(x - p.x, z - p.z) < p.W + PORTAL_CLEAR)) continue; const [fx, fz] = at(r.hw + r.pave - 0.1); if (Math.abs(R.drawn(fx, fz, KIND.pave) - R.drawn(x, z, KIND.pave)) < FLAT_TOL) continue;
+        if (clear(X, Z, FLAT_CLEAR * 100)) putP(add(X, Z)); } } });
     // along each railway's centre line on the ground and just inside its bed's edges, points every RAIL_STEP m: the bed
     // follows its solved profile between the outline's corners (the rails are laid on it, rails.js)
     L.net.runs.forEach((r) => { if (r.kind !== 'rail' || r.off) return; for (let s = 0; s + 1 < r.h.length; s++) { const ax = r.pts[s * 2], az = r.pts[s * 2 + 1], bx = r.pts[s * 2 + 2], bz = r.pts[s * 2 + 3], l = Math.hypot(bx - ax, bz - az); if (l < 1e-3) continue; const ux = (bx - ax) / l, uz = (bz - az) / l;

@@ -112,16 +112,20 @@ export function chunkOutlines(net, areas, L, seams = []) {
 // network alone, the same in every chunk that stores the two roads there (bake.js NET_PAD > GORE_REACH + CLIP).
 //   gores(net) -> [{ x, z (the tip), ux, uz (along the gore, its bisector), k (its half width a metre along: tan of half
 //   the angle), len (m along to its end), ring: [[x, z], ...] (m), a, b (the two runs' indexes) }]
-export const GORE_W = 2.5, GORE_LEN = 30, GORE_REACH = 45, GORE_COS = Math.cos(Math.PI * 25 / 180), GORE_MIN = Math.cos(Math.PI / 90);
+export const GORE_STEM = Math.cos(Math.PI * 35 / 180), GORE_W = 2.5, GORE_LEN = 30, GORE_REACH = 45, GORE_COS = Math.cos(Math.PI * 25 / 180), GORE_MIN = Math.cos(Math.PI / 90);
 export function gores(net) {
   if (!net.warp) return []; const runs = net.runs, ends = new Map(), out = [];
-  runs.forEach((r, i) => { if (r.minor || r.off || !r.oneway || (r.kind !== 'main' && r.kind !== 'highway') || r.h.length < 2) return; const n = r.h.length; /* (one-way carriageways only: a dual carriageway's two sides parting, a slip road leaving or joining; two streets at an acute corner keep their kerb) */
+  /* (two-way roads too (#608): a fork, not an acute corner: only where a third road ends at the node running on against
+     both (its way out within GORE_STEM of straight back along their bisector: the stem they part from or join)) */
+  const allEnds = new Map(); runs.forEach((r, i) => { if (r.minor || r.off || r.kind === 'rail' || r.h.length < 2) return; const n = r.h.length; for (const atB of [false, true]) { const k = Math.round(r.pts[atB ? n * 2 - 2 : 0] * 100) + ',' + Math.round(r.pts[atB ? n * 2 - 1 : 1] * 100); (allEnds.get(k) || allEnds.set(k, []).get(k)).push({ i, atB }); } });
+  runs.forEach((r, i) => { if (r.minor || r.off || (r.kind !== 'main' && r.kind !== 'highway') || r.h.length < 2) return; const n = r.h.length; /* (one-way carriageways only: a dual carriageway's two sides parting, a slip road leaving or joining; two streets at an acute corner keep their kerb) */
     for (const atB of [false, true]) { if (atB ? r.cutB : r.cutA) continue; const k = Math.round(r.pts[atB ? n * 2 - 2 : 0] * 100) + ',' + Math.round(r.pts[atB ? n * 2 - 1 : 1] * 100); (ends.get(k) || ends.set(k, []).get(k)).push({ i, atB }); } });
   /* (a point t m along run r from its end, and the way on there) */
   const walk = (r, atB, t) => { const n = r.h.length; let acc = 0; for (let q = 0; q + 1 < n; q++) { const a = atB ? n - 1 - q : q, b = atB ? n - 2 - q : q + 1, ax = r.pts[a * 2], az = r.pts[a * 2 + 1], dx = r.pts[b * 2] - ax, dz = r.pts[b * 2 + 1] - az, l = Math.hypot(dx, dz); if (l < 1e-6) continue; if (acc + l >= t) { const f = (t - acc) / l; return [ax + dx * f, az + dz * f, dx / l, dz / l]; } acc += l; } return null; };
   for (const E of ends.values()) { if (E.length < 2) continue;
     for (let p = 0; p < E.length; p++) for (let q = p + 1; q < E.length; q++) { const A = runs[E[p].i], B = runs[E[q].i]; if (E[p].i === E[q].i) continue;
       const a0 = walk(A, E[p].atB, 0), b0 = walk(B, E[q].atB, 0); if (!a0 || !b0) continue; const c = a0[2] * b0[2] + a0[3] * b0[3]; if (c < GORE_COS || c > GORE_MIN) continue;
+      if (!A.oneway || !B.oneway) { const bx = a0[2] + b0[2], bz = a0[3] + b0[3], bl = Math.hypot(bx, bz) || 1; if (!(allEnds.get(Math.round(a0[0] * 100) + ',' + Math.round(a0[1] * 100)) || []).some(({ i, atB }) => { if (i === E[p].i || i === E[q].i) return false; const w = walk(runs[i], atB, 0); return w && (w[2] * bx + w[3] * bz) / bl < -GORE_STEM; })) continue; } /* (a two-way road: a fork's only) */
       /* (the two inner edges' gap t m out along each: the centre lines' distance less both half widths) */
       const gap = (t) => { const a = walk(A, E[p].atB, t), b = walk(B, E[q].atB, t); return a && b ? [Math.hypot(a[0] - b[0], a[1] - b[1]) - A.hw - B.hw, a, b] : null; };
       let t0 = -1, t1 = -1; for (let t = 0.5; t <= GORE_REACH; t += 0.5) { const g = gap(t); if (!g) break; if (t0 < 0 && g[0] >= 0) t0 = t; if (t0 >= 0 && (g[0] >= GORE_W || t - t0 >= GORE_LEN)) { t1 = t; break; } }
