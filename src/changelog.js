@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.395.0', items: [
+    "Behind the scenes: new road-checking tools that measure New York's streets against a super-detailed map of the real ground, so future road fixes can't quietly break other streets.",
+  ] },
   { v: '1.394.0', items: [
     "Lauterbrunnen's cliffs are real now: near your plane the valley walls are built from Switzerland's super-detailed height map, with sheer faces, ledges and gullies, and Staubbach Falls pours down its real 300-metre drop.",
     "The dark water streaks on the cliffs look natural now, long and short, thin and wide, running down the rock instead of a pattern of rectangles.",
