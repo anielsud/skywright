@@ -752,7 +752,7 @@ export class Layout {
 // were bold out to the fine ring's edge and popped there, where the ground map has none)
 const MARK_GLSL = `float mLine(float d, float w, float h) { return clamp((min(d + h, w) - max(d - h, -w)) / (2.0 * h), 0.0, 1.0); }
 float mDj(vec4 A, vec4 B) { float dj = abs(A.w) < abs(A.z) ? A.w : A.z; dj = abs(B.x) < abs(dj) ? B.x : dj; return abs(B.y) < abs(dj) ? B.y : dj; }
-float mScore(vec4 A, vec4 B, vec2 S) { if (B.z <= 0.0) return 1e9; float ex = max(0.0, max(S.x - A.x, A.x - S.y)), d = sqrt(A.y * A.y + ex * ex) - B.z, dj = mDj(A, B); return d < 0.0 && B.w >= 128.0 && mod(floor(B.w / 64.0), 2.0) > 0.5 && dj > ${ZEBRA_IN.toFixed(1)} && dj < ${ZEBRA_OUT.toFixed(1)} ? d - 1e4 : d; }`;
+float mScore(vec4 A, vec4 B, vec2 S) { if (B.z <= 0.0) return 1e9; if (B.w >= 256.0) { float g = abs(A.y) - B.z * A.x; return A.x >= 0.0 && A.x <= S.y && g < 0.0 ? g - 2e4 : 1e9; } /* (a gore's wedge (mesh.js GORE): inside it, it wins) */ float ex = max(0.0, max(S.x - A.x, A.x - S.y)), d = sqrt(A.y * A.y + ex * ex) - B.z, dj = mDj(A, B); return d < 0.0 && B.w >= 128.0 && mod(floor(B.w / 64.0), 2.0) > 0.5 && dj > ${ZEBRA_IN.toFixed(1)} && dj < ${ZEBRA_OUT.toFixed(1)} ? d - 1e4 : d; }`;
 /* (#521) the fine level's paved materials (the streets, pavements, paving, gravel) turned to the ground's look (the
    imagery, with the ground map drawn in: shaders.js realGround, as the terrain's material shows it, the coarse level's)
    by GF (1: their own look; 0: the ground's): a copy of each for each of FADE_N steps (Layout.fadeSet), drawn by a
@@ -800,7 +800,10 @@ function roadMat(texName, color, marks = false, yellow = 0) {
           float v = A.y, u = A.x, hw = B.z, h = 0.5 * fv + 0.005; /* (h: half a pixel's footprint across the street, m: mLine) */
           float lanes = max(1.0, mod(vLane, 16.0)), oneway = mod(floor(vLane / 16.0), 2.0), painted = mod(floor(vLane / 32.0), 2.0), zebra = mod(floor(vLane / 64.0), 2.0);
           float paint = 0.0; vec3 col = vec3(0.92);
-          if (hw > 0.5 && dj > 0.5) { // (dj below 0: inside the junction's circle)
+          if (vLane >= 256.0) { /* (a gore (#603 step 3b): its two edges' solid lines and chevrons between them, pointing at its tip) */
+            float e = hw * u - abs(v); paint = mLine(e - 0.12, 0.08, h);
+            if (e > 0.35) paint = max(paint, mix(step(fract((u + abs(v) * 1.5) / 3.0), 0.3), 0.3, smoothstep(2.0, 6.0, fu)));
+          } else if (hw > 0.5 && dj > 0.5) { // (dj below 0: inside the junction's circle)
             float dash = mix(step(fract(u / 9.0), 0.45), 0.45, smoothstep(2.0, 6.0, fu)) * painted; /* (a dash a pixel or less along: its average, not a flicker) */
             if (oneway < 0.5) { // two-way: the centre line, and lane lines each side
               float c = uYellow > 0.5 ? min(1.0, mLine(v - 0.12, 0.05, h) + mLine(v + 0.12, 0.05, h)) : mLine(v, 0.06, h) * dash;

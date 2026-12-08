@@ -51,7 +51,8 @@ export function chunkOutlines(net, areas, L, seams = []) {
   const B0 = minus(union(strips((r) => minorKind(r) === KIND.ballast, (r) => r.hw, true), strips((r) => minorKind(r) === KIND.ballast && approach(r), apronW, true, segsNear)), ...(behind.length ? [behind] : []));
   const sob = B0.length ? streetOverBed(net) : { lx: [], ends: [], stack: [] }, lxs = [...sob.stack.filter(([ax, az, bx, bz]) => Math.max(ax, bx) > cx0 && Math.min(ax, bx) < cx1 && Math.max(az, bz) > cz0 && Math.min(az, bz) < cz1).flatMap(([ax, az, bx, bz, , , hw]) => off([[[cm(ax), cm(az)], [cm(bx), cm(bz)]]], cm(hw) + 2)), /* (a street beside a bed at another height: its own) */...sob.lx.filter((J) => J.x > cx0 - J.r && J.x < cx1 + J.r && J.z > cz0 - J.r && J.z < cz1 + J.r).map((J) => { const o = []; for (let q = 0; q < LX_N; q++) o.push([cm(J.x + J.r * Math.cos(q * 2 * Math.PI / LX_N)), cm(J.z + J.r * Math.sin(q * 2 * Math.PI / LX_N))]); return o; }),
     ...sob.ends.filter((c) => c.x > cx0 - HOLD && c.x < cx1 + HOLD && c.z > cz0 - HOLD && c.z < cz1 + HOLD).map((c) => [corner(c.x, c.z, c.dx, c.dz, 0, -c.w), corner(c.x, c.z, c.dx, c.dz, -HOLD, -c.w), corner(c.x, c.z, c.dx, c.dz, -HOLD, c.w), corner(c.x, c.z, c.dx, c.dz, 0, c.w)])];
-  const Tc0 = minus(union(strips(street, (r) => r.hw)), minus(B0, lxs)), Pv0 = union(strips((r) => r.pave > 0, (r) => r.hw + r.pave)), Vg0 = union(strips((r) => vergeW(r) > 0, (r) => r.hw + vergeW(r)), strips((r) => !r.minor && approach(r), apronW, false, segsNear)); /* (a road's verge out to its approach's walls) */
+  const G0 = gores(net).filter((g) => g.ring.some(([x, z]) => x > cx0 && x < cx1 && z > cz0 && z < cz1)).map((g) => g.ring.map(([x, z]) => [cm(x), cm(z)])); /* (the gores' wedges: tarmac, #603 step 3b) */
+  const Tc0 = minus(union(strips(street, (r) => r.hw), G0), minus(B0, lxs)), Pv0 = union(strips((r) => r.pave > 0, (r) => r.hw + r.pave)), Vg0 = union(strips((r) => vergeW(r) > 0, (r) => r.hw + vergeW(r)), strips((r) => !r.minor && approach(r), apronW, false, segsNear)); /* (a road's verge out to its approach's walls) */
   // (the seams, rules.js: a SEAM_W strip on each, out of every street's surface: its two sides' points each its own street's, the strip the step's face, #358)
   // (never on a chunk line: kept SEAM_EDGE m clear of each of the chunk's four, so neither chunk beside one has a point of it there
   // (the clippings that shape it round a cm differently either side); there the two streets meet on the rules' points, both sides alike)
@@ -102,6 +103,37 @@ export function chunkOutlines(net, areas, L, seams = []) {
   const edgeBits = new Map(), ins = pre.map(([k, sp]) => [k, ringsIndex(sp)]);
   P.forEach(([X, Z], i) => { if (!onEdge(X, Z)) return; let m = 0; for (const [k, ix] of ins) if (ix.has(X, Z)) m |= 1 << k; edgeBits.set(i, m); });
   return { P, E, edgeBits, area: regionArea }; // (area: m², each region's in the chunk: a check on the meshing)
+}
+
+// the gores (#603 step 3b, a place's measured roads only: net.warp): where two streets at grade leave one node at a
+// shallow angle (a carriageway splitting in two, a slip road leaving or joining), the wedge between them, from where their
+// inner edges part (the nose's tip) until they are GORE_W apart (at most GORE_LEN on), is one carriageway's tarmac with a
+// painted gore (runtime.js roadMat), not a kerb's or a pavement's point between two outlines. Worked out from the stored
+// network alone, the same in every chunk that stores the two roads there (bake.js NET_PAD > GORE_REACH + CLIP).
+//   gores(net) -> [{ x, z (the tip), ux, uz (along the gore, its bisector), k (its half width a metre along: tan of half
+//   the angle), len (m along to its end), ring: [[x, z], ...] (m), a, b (the two runs' indexes) }]
+export const GORE_W = 2.5, GORE_LEN = 30, GORE_REACH = 45, GORE_COS = Math.cos(Math.PI * 25 / 180), GORE_MIN = Math.cos(Math.PI / 90);
+export function gores(net) {
+  if (!net.warp) return []; const runs = net.runs, ends = new Map(), out = [];
+  runs.forEach((r, i) => { if (r.minor || r.off || !r.oneway || (r.kind !== 'main' && r.kind !== 'highway') || r.h.length < 2) return; const n = r.h.length; /* (one-way carriageways only: a dual carriageway's two sides parting, a slip road leaving or joining; two streets at an acute corner keep their kerb) */
+    for (const atB of [false, true]) { if (atB ? r.cutB : r.cutA) continue; const k = Math.round(r.pts[atB ? n * 2 - 2 : 0] * 100) + ',' + Math.round(r.pts[atB ? n * 2 - 1 : 1] * 100); (ends.get(k) || ends.set(k, []).get(k)).push({ i, atB }); } });
+  /* (a point t m along run r from its end, and the way on there) */
+  const walk = (r, atB, t) => { const n = r.h.length; let acc = 0; for (let q = 0; q + 1 < n; q++) { const a = atB ? n - 1 - q : q, b = atB ? n - 2 - q : q + 1, ax = r.pts[a * 2], az = r.pts[a * 2 + 1], dx = r.pts[b * 2] - ax, dz = r.pts[b * 2 + 1] - az, l = Math.hypot(dx, dz); if (l < 1e-6) continue; if (acc + l >= t) { const f = (t - acc) / l; return [ax + dx * f, az + dz * f, dx / l, dz / l]; } acc += l; } return null; };
+  for (const E of ends.values()) { if (E.length < 2) continue;
+    for (let p = 0; p < E.length; p++) for (let q = p + 1; q < E.length; q++) { const A = runs[E[p].i], B = runs[E[q].i]; if (E[p].i === E[q].i) continue;
+      const a0 = walk(A, E[p].atB, 0), b0 = walk(B, E[q].atB, 0); if (!a0 || !b0) continue; const c = a0[2] * b0[2] + a0[3] * b0[3]; if (c < GORE_COS || c > GORE_MIN) continue;
+      /* (the two inner edges' gap t m out along each: the centre lines' distance less both half widths) */
+      const gap = (t) => { const a = walk(A, E[p].atB, t), b = walk(B, E[q].atB, t); return a && b ? [Math.hypot(a[0] - b[0], a[1] - b[1]) - A.hw - B.hw, a, b] : null; };
+      let t0 = -1, t1 = -1; for (let t = 0.5; t <= GORE_REACH; t += 0.5) { const g = gap(t); if (!g) break; if (t0 < 0 && g[0] >= 0) t0 = t; if (t0 >= 0 && (g[0] >= GORE_W || t - t0 >= GORE_LEN)) { t1 = t; break; } }
+      if (t0 < 0 || t1 < 0 || t1 - t0 < 3) continue;
+      /* (the wedge: A's inner edge from t0 to t1, then B's back; inner: the side towards the other road) */
+      const side = Math.sign(a0[2] * b0[3] - a0[3] * b0[2]) || 1, ring = [], edge = (R, atB, sg, t) => { const w = walk(R, atB, t); return [w[0] - w[3] * R.hw * sg, w[1] + w[2] * R.hw * sg]; };
+      for (let t = t0; t <= t1 + 1e-9; t += 1) ring.push(edge(A, E[p].atB, side, Math.min(t, t1))); for (let t = t1; t >= t0 - 1e-9; t -= 1) ring.push(edge(B, E[q].atB, -side, Math.max(t, t0)));
+      const [tx, tz] = ring[0], mx = (ring[Math.floor(ring.length / 2) - 1][0] + ring[Math.floor(ring.length / 2)][0]) / 2, mz = (ring[Math.floor(ring.length / 2) - 1][1] + ring[Math.floor(ring.length / 2)][1]) / 2, l = Math.hypot(mx - tx, mz - tz) || 1;
+      const half = Math.hypot(ring[Math.floor(ring.length / 2) - 1][0] - ring[Math.floor(ring.length / 2)][0], ring[Math.floor(ring.length / 2) - 1][1] - ring[Math.floor(ring.length / 2)][1]) / 2;
+      if (half / l > 0.47) continue; /* (a wedge wider than ~50 deg: two roads at a corner, not a gore) */
+      out.push({ x: tx, z: tz, ux: (mx - tx) / l, uz: (mz - tz) / l, k: half / l, len: l, ring, a: E[p].i, b: E[q].i }); } }
+  return out;
 }
 
 // rings with a vertex wherever they cross a chunk line (x or z a multiple of S cm), at a crossing worked out the

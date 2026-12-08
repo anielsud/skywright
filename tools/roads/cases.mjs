@@ -15,12 +15,18 @@
 //   traffic_on_deck     the biggest |traffic car - its deck| (tube floor in a tunnel)  <= threshold (m)
 //   portal_near         distance from x, z (a MAPPED portal) to the nearest end of a game tube <= threshold (m)
 //   structure           the nearest station's structure is threshold: tunnel | bridge | grade
+//   uv_seam_max         the biggest jump in the markings' along coordinate (m, folded into the 9 m dash period) where a road
+//                       within r crosses a chunk's edge (the two chunks' stored stretches) or runs on into the next way end
+//                       to end, in line (#603 step 3b; format.js su)                                <= threshold (m)
+//   gore_present        how many gores (a carriageway parting in two or a slip road leaving or joining, outline.js gores)
+//                       have their tip within r                                                       >= threshold
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { measure, CLASSES, chunkOf } from './metrics.mjs';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
-export const PROPS = ['cross_slope_max', 'height_vs_dem_max', 'no_step', 'traffic_on_deck', 'portal_near', 'structure'];
+export const PROPS = ['cross_slope_max', 'height_vs_dem_max', 'no_step', 'traffic_on_deck', 'portal_near', 'structure', 'uv_seam_max', 'gore_present'];
 export const casesFile = (id) => `${REPO}tools/roads/cases/${id}.json`;
 export const loadCases = (id) => (existsSync(casesFile(id)) ? JSON.parse(readFileSync(casesFile(id), 'utf8')) : { place: id, areas: {}, cases: [] });
 export const viewerLink = (id, x, z, label = '') => `http://localhost:8358/?viewer&loc=${id}&p=${Math.round(x)},${Math.round(z)},0,180,40,${encodeURIComponent(label)}`;
@@ -37,9 +43,34 @@ export function near(ctx, x, z, r, classes = CLASSES, step = 2) {
 // the ends of the game's tubes (non-rail roads), for portal_near
 const tubeEnds = (ctx) => (ctx._ends ||= ctx.R.flatMap((rd) => { if (!rd.tube || rd.kind === 'rail') return []; const e = []; for (let i = 1; i < rd.pts.length; i++) if (!!rd.tube[i] !== !!rd.tube[i - 1]) e.push(rd.pts[i]); return e; }));
 
+// the stored network of the bake's chunk ix, iz (format.js decodeLayout), or null
+const DASH = 9; /* (runtime.js roadMat: a lane line's dash period, m) */
+async function chunkNet(ctx, ix, iz) { const k = ix + ',' + iz; ctx._nets ||= new Map(); if (ctx._nets.has(k)) return ctx._nets.get(k);
+  const { decodeLayout } = await import(REPO + 'src/layout/format.js'), dir = REPO + ctx.L.dir; ctx._idx ||= JSON.parse(readFileSync(dir + 'index.json', 'utf8')); const list = ctx._idx.chunks || ctx._idx;
+  const e = Object.values(list).find((c) => c.ix === ix && c.iz === iz); let L = null; if (e?.file) { const b = gunzipSync(readFileSync(dir + e.file)); L = decodeLayout(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); L.net.runs.forEach((r) => { const n = r.h.length; r.s = new Float64Array(n); r.s[0] = r.s0 || 0; for (let i = 1; i < n; i++) r.s[i] = r.s[i - 1] + Math.hypot(r.pts[i * 2] - r.pts[i * 2 - 2], r.pts[i * 2 + 1] - r.pts[i * 2 - 1]); }); }
+  ctx._nets.set(k, L); return L; }
+const fold = (d) => { const f = ((d % DASH) + DASH) % DASH; return Math.min(f, DASH - f); };
+// uv_seam_max: the along coordinates two pieces give one point of a road, where they meet: a chunk's edge (the same road
+// stored by both chunks: the same station, by its point) and a way's end (the next way on, end to end and in line)
+async function uvSeam(ctx, c, r) {
+  const [ix, iz] = chunkOf(c.x, c.z), nets = []; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const L = await chunkNet(ctx, ix + a, iz + b); if (L) nets.push(L); }
+  const street = (q) => !q.minor && q.kind !== 'rail', K = (x, z) => Math.round(x * 100) + ',' + Math.round(z * 100); let worst = 0, at = null, n = 0;
+  const pts = new Map(); for (const L of nets) for (const q of L.net.runs) { if (!street(q)) continue; for (let i = 0; i < q.h.length; i++) { const x = q.pts[i * 2], z = q.pts[i * 2 + 1]; if (Math.hypot(x - c.x, z - c.z) > r) continue; const j = i + 1 < q.h.length ? i : i - 1, k = K(x, z) + ':' + q.kind + ':' + q.hw + ':' + Math.round(Math.atan2(q.pts[j * 2 + 3] - q.pts[j * 2 + 1], q.pts[j * 2 + 2] - q.pts[j * 2]) * 20); /* (the same road: its point, class, width and way on there) */ (pts.get(k) || pts.set(k, []).get(k)).push([q.s[i], x, z]); } }
+  for (const v of pts.values()) for (let i = 1; i < v.length; i++) { n++; const d = fold(v[i][0] - v[0][0]); if (d > worst) { worst = d; at = [Math.round(v[0][1]), Math.round(v[0][2])]; } }
+  for (const L of nets) { const ends = new Map(); for (const q of L.net.runs) { if (!street(q)) continue; const m = q.h.length; ends.set(K(q.pts[m * 2 - 2], q.pts[m * 2 - 1]), [...(ends.get(K(q.pts[m * 2 - 2], q.pts[m * 2 - 1])) || []), q]); }
+    for (const q of L.net.runs) { if (!street(q) || q.h.length < 2 || Math.hypot(q.pts[0] - c.x, q.pts[1] - c.z) > r) continue; const ux = q.pts[2] - q.pts[0], uz = q.pts[3] - q.pts[1], ul = Math.hypot(ux, uz) || 1;
+      /* (the way it runs on from: the one most in line, within 30 deg (bake.js chainAt); a second way merging there can't run on into it too) */
+      let bp = null, bc = Math.cos(Math.PI / 6); for (const p of ends.get(K(q.pts[0], q.pts[1])) || []) { if (p === q) continue; const m = p.h.length, vx = p.pts[m * 2 - 2] - p.pts[m * 2 - 4], vz = p.pts[m * 2 - 1] - p.pts[m * 2 - 3], vl = Math.hypot(vx, vz) || 1, cs = (ux * vx + uz * vz) / ul / vl; if (cs > bc) { bc = cs; bp = p; } }
+      if (bp) { n++; const d = fold(q.s[0] - bp.s[bp.h.length - 1]); if (d > worst) { worst = d; at = [Math.round(q.pts[0]), Math.round(q.pts[1])]; } } } }
+  return { value: +worst.toFixed(3), n, at };
+}
+
 // one case -> { id, property, threshold, value, pass, n, at, chunk, why }
-export function evalCase(ctx, c) {
+export async function evalCase(ctx, c) {
   const r = c.r ?? 15, out = { id: c.id, property: c.property, threshold: c.threshold, chunk: chunkOf(c.x, c.z).join() };
+  if (c.property === 'uv_seam_max') { const u = await uvSeam(ctx, c, r); return { ...out, ...u, pass: u.n > 0 && u.value <= c.threshold, why: u.n ? null : 'no road piece meets another within r' }; }
+  if (c.property === 'gore_present') { const { gores } = await import(REPO + 'src/layout/outline.js'), L = await chunkNet(ctx, ...chunkOf(c.x, c.z)); const g = L ? gores(L.net).filter((q) => Math.hypot(q.x - c.x, q.z - c.z) <= r) : [];
+    return { ...out, value: g.length, pass: g.length >= c.threshold, n: g.length, at: g[0] ? [Math.round(g[0].x), Math.round(g[0].z)] : null, why: L?.net.warp ? null : 'not measured roads (gores are measured-only)' }; }
   if (c.property === 'portal_near') { let best = Infinity, at = null; for (const p of tubeEnds(ctx)) { const d = Math.hypot(p.x - c.x, p.z - c.z); if (d < best) { best = d; at = [Math.round(p.x), Math.round(p.z)]; } }
     return { ...out, value: Number.isFinite(best) ? +best.toFixed(1) : null, pass: best <= c.threshold, at, n: 1 }; }
   const rows = near(ctx, c.x, c.z, r, c.roads || CLASSES);
@@ -51,7 +82,7 @@ export function evalCase(ctx, c) {
   if (!worst) return { ...out, value: null, pass: false, n: rows.length, why: rows.length ? `nothing measured (${key === 'dz' ? 'no DEM truth here, or not at grade' : 'not at grade'})` : 'no road within r' };
   const v = Math.abs(worst[key]); return { ...out, value: +v.toFixed(3), pass: v <= c.threshold, n: rows.length, at: [Math.round(worst.x), Math.round(worst.z)] };
 }
-export const evalCases = (ctx, cases) => cases.map((c) => evalCase(ctx, c));
+export const evalCases = async (ctx, cases) => { const out = []; for (const c of cases) out.push(await evalCase(ctx, c)); return out; };
 
 export function casesTable(id, res, cases) {
   const by = new Map(cases.map((c) => [c.id, c])), L = [];
@@ -79,7 +110,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const id = a[0]; if (!id) { console.error(readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//')).join('\n')); process.exit(1); }
   const { roadWorld } = await import('./world.mjs'), { placeRoadsSync } = await import('./place.mjs');
   const C = loadCases(id), only = opt('--only')?.split(','), cases = only ? C.cases.filter((c) => only.includes(c.id)) : C.cases;
-  const { ctx } = await roadWorld(id, opt('--bake')), res = evalCases(ctx, cases), on = placeRoadsSync(id).measured;
+  const { ctx } = await roadWorld(id, opt('--bake')), res = await evalCases(ctx, cases), on = placeRoadsSync(id).measured;
   console.log(casesTable(id, res, cases));
   if (opt('--json')) writeFileSync(opt('--json'), JSON.stringify(res, null, 1) + '\n');
   const fails = res.filter((r) => !r.pass).length;

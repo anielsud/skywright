@@ -17,6 +17,7 @@ import { naturalGround, TUBE_H, TUBE_SIDE, DECK_SIDE, DECK_DEPTH } from './rules
 
 const BUILT_SPAN = 150; /* (m: a road between two built points nearer than this, one a portal or a deck, a straight line, #358) */
 const SIDE_ROAD_DY = 4, GROUND_AVG = 20, GROUND_AVG_MAIN = 50, RAIL_AVG = 40, CROSS_CORE = 15, CROSS_FADE = 45, SIDE_PAD = 1, SIDE_OVERLAP = 0.2, MERGE_COS = 0.5; // (SIDE_OVERLAP: two roads, their carriageways overlapping by this or more within ~60 deg of each other (MERGE_COS; a merge or a diverge; steeper, a crossing: a junction's or a bridge's): held level (a sliver less: OSM's lines' noise, two ways), #358) // (SIDE_PAD: a road's verge, past its half width, in its footprint for a track beside it) // m: the natural ground averaged along a road (outside a city) and a railway over this, for its pull (#358)
+const CHAIN_COS = Math.cos(Math.PI / 6), SU_MOD = 360; // (SU_MOD: a multiple of every markings' and slabs' period, runtime.js)
 const LAYER_GAP = 2, PIN_W = 1e4, SEG = 8, MARGIN = 150, ARC = 8, SIMPLIFY = 25, SHAPE_TOL = 15, EDGE_STEP = 4, NET_PAD = 75; // (NET_PAD: the network stored with a chunk reaches this far past it: past every rule's reach, rules.js)
 const PAVE = { main: 4.5, street: 3.5 }; // (as roadgrade.js: a city street's pavement, a country road's verge)
 // a country place's pavements: only along a street's built-up stretches (OpenStreetMap's sidewalk tags aren't in the
@@ -356,6 +357,16 @@ export function bakeLayout(w, chunks, log = () => {}, opts = {}) {
   const allRuns = [...runs, ...offRuns];
   allRuns.forEach((r, ri) => { const sh = r.ceil || r.keepAt ? keepLine(r) : r.keepAll ? r.osmPts.map(([x, z]) => [cm(x), cm(z)]) : rdpLine(r.osmPts.map(([x, z]) => [cm(x), cm(z)]), SHAPE_TOL); r.shape = [sh[0]]; for (let i = 1; i < sh.length; i++) { const [px, pz] = sh[i - 1], [qx, qz] = sh[i], k = Math.ceil(Math.max(Math.abs(qx - px), Math.abs(qz - pz)) / 30000); for (let s2 = 1; s2 <= k; s2++) r.shape.push([Math.round(px + (qx - px) * s2 / k), Math.round(pz + (qz - pz) * s2 / k)]); }
     for (let i = 0; i + 1 < r.shape.length; i++) { const [ax, az] = r.shape[i], [bx, bz] = r.shape[i + 1]; boxCells(Math.min(ax, bx) / 100 - NET_PAD, Math.min(az, bz) / 100 - NET_PAD, Math.max(ax, bx) / 100 + NET_PAD, Math.max(az, bz) / 100 + NET_PAD, 'r', ri); } });
+  /* (a place's measured roads (#603 step 3b): each road's length along the chain of ways it continues, end to end and
+     in line (within CHAIN_COS), so its markings' dashes and the pavement's slabs run on through a way's end and a chunk's
+     edge without a jump: stored per chunk as the length at its stretch's first point (format.js su), modulo SU_MOD m) */
+  const chainAt = new Map(); if (M) { const lenOf = (r) => { const c = [0]; for (let i = 1; i < r.shape.length; i++) c.push(c[i - 1] + Math.hypot(r.shape[i][0] - r.shape[i - 1][0], r.shape[i][1] - r.shape[i - 1][1]) / 100); return c; };
+    const ok = (r) => !r.minor && r.kind !== 'rail' && r.shape.length > 1, byEnd = new Map(); allRuns.forEach((r) => { if (!ok(r)) return; r.cum = lenOf(r); const e = r.shape[r.shape.length - 1]; (byEnd.get(e[0] + ',' + e[1]) || byEnd.set(e[0] + ',' + e[1], []).get(e[0] + ',' + e[1])).push(r); });
+    const dir = (a, b) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; };
+    const prev = (r) => { const a = r.shape[0], d = dir(a, r.shape[1]); let best = null, bc = CHAIN_COS; for (const p of byEnd.get(a[0] + ',' + a[1]) || []) { if (p === r) continue; const n = p.shape.length, e = dir(p.shape[n - 2], p.shape[n - 1]), c = d[0] * e[0] + d[1] * e[1]; if (c > bc) { bc = c; best = p; } } return best; };
+    const off = (r) => { if (chainAt.has(r)) return chainAt.get(r); const seen = new Set([r]), path = [r]; let p = prev(r); while (p && !seen.has(p) && !chainAt.has(p) && path.length < 400) { seen.add(p); path.push(p); p = prev(p); }
+      let acc = p && chainAt.has(p) && !path.includes(p) ? chainAt.get(p) + p.cum[p.cum.length - 1] : 0; for (let i = path.length - 1; i >= 0; i--) { chainAt.set(path[i], acc % SU_MOD); acc += path[i].cum[path[i].cum.length - 1]; } return chainAt.get(r); };
+    allRuns.forEach((r) => { if (ok(r)) off(r); }); }
   JN.forEach((J, q) => boxCells(J.x - NET_PAD - J.r, J.z - NET_PAD - J.r, J.x + NET_PAD + J.r, J.z + NET_PAD + J.r, 'j', q));
   (w.net.areas || []).forEach((ar, q) => boxCells(ar.bb[0] - NET_PAD, ar.bb[1] - NET_PAD, ar.bb[2] + NET_PAD, ar.bb[3] + NET_PAD, 'a', q));
   for (const [ix, iz] of chunks) {
@@ -381,7 +392,7 @@ export function bakeLayout(w, chunks, log = () => {}, opts = {}) {
       // (ends: where it stops at a deck or a tube, if this stretch of it reaches that end; flags: a deck's or a tube's own)
       const ends = (a === 0 ? (r.cutA === 'deck' ? 1 : r.cutA === 'tube' ? 2 : 0) : 0) | (b === O.length - 1 ? (r.cutB === 'deck' ? 4 : r.cutB === 'tube' ? 8 : 0) : 0);
       const sk = (v) => Math.max(-90, Math.min(90, Math.round((v || 0) * 180 / Math.PI))); /* (whole degrees) */
-      Q.runs.push({ ends, skA: a === 0 ? sk(r.skA) : 0, skB: b === O.length - 1 ? sk(r.skB) : 0, k: KCODE[r.kind] ?? KCODE.other, flags: (r.minor ? 1 : 0) | (r.oneway ? 2 : 0) | (Math.min(3, r.surf) << 2) | (r.off === 'deck' ? 16 : r.off === 'tube' ? 32 : r.off === 'rails' ? 64 : 0), hw: Math.round(r.hw * 10), pave: Math.round(r.pave * 10), lanes: r.rail >= 0 ? r.rail : Math.min(255, r.lanes), x: xs, z: zs, h: hs }); } // (a railway's lanes: its class, RAIL_CLASS)
+      Q.runs.push({ ends, skA: a === 0 ? sk(r.skA) : 0, skB: b === O.length - 1 ? sk(r.skB) : 0, k: KCODE[r.kind] ?? KCODE.other, flags: (r.minor ? 1 : 0) | (r.oneway ? 2 : 0) | (Math.min(3, r.surf) << 2) | (r.off === 'deck' ? 16 : r.off === 'tube' ? 32 : r.off === 'rails' ? 64 : 0), hw: Math.round(r.hw * 10), pave: Math.round(r.pave * 10), lanes: r.rail >= 0 ? r.rail : Math.min(255, r.lanes), x: xs, z: zs, h: hs, su: chainAt.has(r) ? Math.round(((chainAt.get(r) + r.cum[a]) % SU_MOD) * 100) : 0 }); } // (a railway's lanes: its class, RAIL_CLASS)
     // (each way stored as it is, not joined to one it meets end to end: whether it could be depended on which other roads the
     // chunk stores there, so the chunks either side of an edge could see one road or two, and blend their lots differently)
     // the roads and the junctions in order across the chunk, so each start is near the one before

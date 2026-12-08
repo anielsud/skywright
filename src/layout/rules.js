@@ -155,7 +155,7 @@ export function makeRules(net, g, city, wl = -Infinity, box = null) {
      arm level across its own carriageway, the roads covering a point weighed by how deep in each it is), so no arm tilts to
      fit a plane across arms of different grades (#599 C4, the weird banks). A level crossing keeps its plane, as does a junction
      at a deck or a tube (J.plane, bake.js keep: step 4's)) */
-  for (const r of runs) { const n = r.h.length; r.s = new Float64Array(n); for (let i = 1; i < n; i++) r.s[i] = r.s[i - 1] + Math.hypot(r.pts[i * 2] - r.pts[i * 2 - 2], r.pts[i * 2 + 1] - r.pts[i * 2 - 1]); }
+  for (const r of runs) { const n = r.h.length; r.s = new Float64Array(n); r.s[0] = r.s0 || 0; /* (its length along its chain of ways at its first station, format.js su) */ for (let i = 1; i < n; i++) r.s[i] = r.s[i - 1] + Math.hypot(r.pts[i * 2] - r.pts[i * 2 - 2], r.pts[i * 2 + 1] - r.pts[i * 2 - 1]); }
   const segIdx = new Map(), segNear = new Map(), key = (i, j) => i * 100003 + j, offIdx = new Map(), portals = portalsOf(runs, g);
   runs.forEach((r, ri) => { if (r.off) return; for (let s = 0; s + 1 < r.h.length; s++) { const ax = r.pts[s * 2], az = r.pts[s * 2 + 1], bx = r.pts[s * 2 + 2], bz = r.pts[s * 2 + 3];
     const ni0 = Math.floor((Math.min(ax, bx) - PAD_N) / SC), ni1 = Math.floor((Math.max(ax, bx) + PAD_N) / SC), nj0 = Math.floor((Math.min(az, bz) - PAD_N) / SC), nj1 = Math.floor((Math.max(az, bz) + PAD_N) / SC);
