@@ -237,7 +237,7 @@ Cases seeded from #599 that fail today are the targets of steps 2–4. Cases tha
 solves only the network about its chunks, held to the committed full bake at the edges:
 
 - **The reference.** Every full bake (`all.mjs`, `layout.mjs nyc:all`) keeps each station's solved height in
-  `.cache/bake/<place>/ref/`, named by the layout index it wrote (its mesh key left out, so a restamp keeps it; the newest
+  `.cache/bake/<place>/ref/`, in its own checkout and the main checkout (so a PR's full bake, once merged, holds every worktree's scoped bakes on main), named by the layout index it wrote (its mesh key left out, so a restamp keeps it; the newest
   4 kept, ~45 MB each for New York). A scoped bake looks up the one for HEAD's `index.json`, here or in the main
   checkout's `.cache` (where the integrated bakes run). It says which in its log: `held to the full bake <key> (HEAD)`.
   `NOT HELD` means no reference was found: the bake is the old local solve, and chunks near its edge differ from a full

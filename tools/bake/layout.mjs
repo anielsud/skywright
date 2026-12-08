@@ -248,13 +248,13 @@ function refDirs(id) {
   try { const main = dirname(execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: REPO, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()) + '/'; if (main !== REPO) d.push(`${main}.cache/bake/${id}/ref/`); } catch { /* (not a git checkout) */ }
   return d;
 }
-// (a full bake's: its stations' heights, relax rounds, enforce passes and chain lengths, under its index's refKey; the newest
-// REF_KEEP kept)
+// (a full bake's: its stations' heights, relax rounds, enforce passes and chain lengths, under its index's refKey, in this
+// checkout's .cache and the main checkout's; the newest REF_KEEP kept in each)
 export function saveRef(id, indexText, r) {
-  const d = refDirs(id)[0], rounds = ((rl) => { const i = rl.findIndex((n) => !n); return i < 0 ? rl.length : i; })(r.stats.relax || []);
-  mkdirSync(d, { recursive: true }); const f = d + refKey(indexText) + '.bin';
-  writeFileSync(f + '.tmp', serialize({ x: r.solved.x, z: r.solved.z, h: r.solved.h, chains: r.solved.chains, rounds, passes: r.stats.passes })); renameSync(f + '.tmp', f);
-  const old = readdirSync(d).filter((n) => n.endsWith('.bin')).map((n) => [n, statSync(d + n).mtimeMs]).sort((p, q) => q[1] - p[1]).slice(REF_KEEP); for (const [n] of old) unlinkSync(d + n);
+  const rounds = ((rl) => { const i = rl.findIndex((n) => !n); return i < 0 ? rl.length : i; })(r.stats.relax || []), buf = serialize({ x: r.solved.x, z: r.solved.z, h: r.solved.h, chains: r.solved.chains, rounds, passes: r.stats.passes });
+  for (const d of refDirs(id)) { /* (here and in the main checkout's .cache: a PR's full bake, once merged, holds every worktree's scoped bakes on main) */
+    mkdirSync(d, { recursive: true }); const f = d + refKey(indexText) + '.bin'; writeFileSync(f + '.tmp', buf); renameSync(f + '.tmp', f);
+    const old = readdirSync(d).filter((n) => n.endsWith('.bin')).map((n) => [n, statSync(d + n).mtimeMs]).sort((p, q) => q[1] - p[1]).slice(REF_KEEP); for (const [n] of old) unlinkSync(d + n); }
 }
 function holdOpts(id, chunks) {
   const want = process.env.LAYOUT_REF || 'HEAD'; if (want === 'none') return { opts: {}, note: () => 'not held (LAYOUT_REF=none): its own solve' };
