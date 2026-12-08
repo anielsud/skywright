@@ -2,6 +2,10 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.396.0', items: [
+    "Bridge and highway-overpass pillars now stand beside the roads and railways underneath, instead of being cut off where a road runs below.",
+    "On Medium and higher, bridge decks have beams along their undersides, and on High and Ultra a steel railing runs along their edges.",
+  ] },
   { v: '1.395.0', items: [
     "Behind the scenes: new road-checking tools that measure New York's streets against a super-detailed map of the real ground, so future road fixes can't quietly break other streets.",
   ] },
