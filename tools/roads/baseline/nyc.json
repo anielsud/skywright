@@ -1,0 +1,1999 @@
+{
+ "place": "nyc",
+ "bake": "working tree",
+ "head": "1221989f7b0a",
+ "measured": false,
+ "truth": {
+  "pieces": [
+   "gwb.json",
+   "lowerman.json",
+   "wahts.json",
+   "windows.json"
+  ],
+  "sampleMissing": 0
+ },
+ "sample": {
+  "n": 646,
+  "all": {
+   "n": 646,
+   "cs": {
+    "n": 395,
+    "gt4": 5.6,
+    "p90": 1.77
+   },
+   "cst": {
+    "n": 466,
+    "gt4": 12.9
+   },
+   "bankOnLevel": {
+    "n": 395,
+    "pct": 3.3
+   },
+   "dz": {
+    "n": 396,
+    "med": 0.63,
+    "p90": 3.23,
+    "gt1": 36.6
+   },
+   "step": {
+    "n": 396,
+    "gt05": 1,
+    "max": 0.52
+   },
+   "traffic": {
+    "n": 646,
+    "med": 0,
+    "p90": 0,
+    "gt05": 1.9
+   },
+   "kerb": {
+    "n": 464,
+    "off03": 0.9
+   }
+  },
+  "strata": {
+   "street|flat": {
+    "pop": 328133,
+    "n": 30,
+    "cs": {
+     "n": 29,
+     "gt4": 0,
+     "p90": 0.75
+    },
+    "cst": {
+     "n": 30,
+     "gt4": 0
+    },
+    "bankOnLevel": {
+     "n": 29,
+     "pct": 0
+    },
+    "dz": {
+     "n": 29,
+     "med": 0.53,
+     "p90": 1.84,
+     "gt1": 24.1
+    },
+    "step": {
+     "n": 29,
+     "gt05": 0,
+     "max": 0.03
+    },
+    "traffic": {
+     "n": 30,
+     "med": 0,
+     "p90": 0,
+     "gt05": 0
+    },
+    "kerb": {
+     "n": 58,
+     "off03": 0
+    }
+   },
+   "street|sloped": {
+    "pop": 62068,
+    "n": 30,
+    "cs": {
+     "n": 30,
+     "gt4": 0,
+     "p90": 1.15
+    },
+    "cst": {
+     "n": 30,
+     "gt4": 3.3
+    },
+    "bankOnLevel": {
+     "n": 30,
+     "pct": 0
+    },
+    "dz": {
+     "n": 30,
+     "med": 0.48,
+     "p90": 1.24,
+     "gt1": 16.7
+    },
+    "step": {
+     "n": 30,
+     "gt05": 0,
+     "max": 0.12
+    },
+    "traffic": {
+     "n": 30,
+     "med": 0,
+     "p90": 0,
+     "gt05": 0
+    },
+    "kerb": {
+     "n": 60,
+     "off03": 0
+    }
+   },
+   "street|waterfront": {
+    "pop": 11350,
+    "n": 30,
+    "cs": {
+     "n": 30,
+     "gt4": 0,
+     "p90": 0.56
+    },
+    "cst": {
+     "n": 30,
+     "gt4": 10
+    },
+    "bankOnLevel": {
+     "n": 30,
+     "pct": 0
+    },
+    "dz": {
+     "n": 30,
+     "med": 0.34,
+     "p90": 1.92,
+     "gt1": 30
+    },
+    "step": {
+     "n": 30,
+     "gt05": 0,
+     "max": 0.48
+    },
+    "traffic": {
+     "n": 30,
+     "med": 0,
+     "p90": 0.48,
+     "gt05": 10
+    },
+    "kerb": {
+     "n": 60,
+     "off03": 0
+    }
+   },
+   "street|junction": {
+    "pop": 135829,
+    "n": 30,
+    "cs": {
+     "n": 29,
+     "gt4": 0,
+     "p90": 2.56
+    },
+    "cst": {
+     "n": 30,
+     "gt4": 3.3
+    },
+    "bankOnLevel": {
+     "n": 29,
+     "pct": 0
+    },
+    "dz": {
+     "n": 29,
+     "med": 0.33,
+     "p90": 1.62,
+     "gt1": 20.7
+    },
+    "step": {
+     "n": 29,
+     "gt05": 0,
+     "max": 0.06
+    },
+    "traffic": {
+     "n": 30,
+     "med": 0,
+     "p90": 0,
+     "gt05": 0
+    },
+    "kerb": {
+     "n": 49,
+     "off03": 0
+    }
+   },
+   "street|portal": {
+    "pop": 17,
+    "n": 17,
+    "cs": {
+     "n": 0,
+     "gt4": null,
+     "p90": 0
+    },
+    "cst": {
+     "n": 17,
+     "gt4": 5.9
+    },
+    "bankOnLevel": {
+     "n": 0,
+     "pct": null
+    },
+    "dz": {
+     "n": 0,
+     "med": null,
+     "p90": null,
+     "gt1": null
+    },
+    "step": {
+     "n": 0,
+     "gt05": 0,
+     "max": null
+    },
+    "traffic": {
+     "n": 17,
+     "med": 0,
+     "p90": 1.96,
+     "gt05": 11.8
+    },
+    "kerb": {
+     "n": 0,
+     "off03": null
+    }
+   },
+   "street|elevated": {
+    "pop": 952,
+    "n": 30,
+    "cs": {
+     "n": 0,
+     "gt4": null,
+     "p90": 0
+    },
+    "cst": {
+     "n": 0,
+     "gt4": null
+    },
+    "bankOnLevel": {
+     "n": 0,
+     "pct": null
+    },
+    "dz": {
+     "n": 0,
+     "med": null,
+     "p90": null,
+     "gt1": null
+    },
+    "step": {
+     "n": 0,
+     "gt05": 0,
+     "max": null
+    },
+    "traffic": {
+     "n": 30,
+     "med": 0,
+     "p90": 0,
+     "gt05": 3.3
+    },
+    "kerb": {
+     "n": 0,
+     "off03": null
+    }
+   },
+   "street|tunnel": {
+    "pop": 168,
+    "n": 30,
+    "cs": {
+     "n": 0,
+     "gt4": null,
+     "p90": 0
+    },
+    "cst": {
+     "n": 0,
+     "gt4": null
+    },
+    "bankOnLevel": {
+     "n": 0,
+     "pct": null
+    },
+    "dz": {
+     "n": 0,
+     "med": null,
+     "p90": null,
+     "gt1": null
+    },
+    "step": {
+     "n": 0,
+     "gt05": 0,
+     "max": null
+    },
+    "traffic": {
+     "n": 30,
+     "med": 0,
+     "p90": 0,
+     "gt05": 0
+    },
+    "kerb": {
+     "n": 0,
+     "off03": null
+    }
+   },
+   "main|flat": {
+    "pop": 113885,
+    "n": 30,
+    "cs": {
+     "n": 28,
+     "gt4": 0,
+     "p90": 0.99
+    },
+    "cst": {
+     "n": 30,
+     "gt4": 10
+    },
+    "bankOnLevel": {
+     "n": 28,
+     "pct": 0
+    },
+    "dz": {
+     "n": 28,
+     "med": 0.36,
+     "p90": 2.25,
+     "gt1": 28.6
+    },
+    "step": {
+     "n": 28,
+     "gt05": 0,
+     "max": 0.09
+    },
+    "traffic": {
+     "n": 30,
+     "med": 0,
+     "p90": 0,
+     "gt05": 0
+    },
+    "kerb": {
+     "n": 55,
+     "off03": 0
+    }
+   },
+   "main|sloped": {
+    "pop": 18913,
+    "n": 30,
+    "cs": {
+     "n": 27,
+     "gt4": 0,
+     "p90": 1.49
+    },
+    "cst": {
+     "n": 30,
+     "gt4": 3.3
+    },
+    "bankOnLevel": {
+     "n": 27,
+     "pct": 0
+    },
+    "dz": {
+     "n": 27,
+     "med": 0.54,
+     "p90": 1.45,
+     "gt1": 14.8
+    },
+    "step": {
+     "n": 27,
+     "gt05": 0,
+     "max": 0.29
+    },
+    "traffic": {
+     "n": 30,
+     "med": 0,
+     "p90": 0,
+     "gt05": 0
+    },
+    "kerb": {
+     "n": 53,
+     "off03": 0
+    }
+   },
+   "main|waterfront": {
+    "pop": 3348,
+    "n": 30,
+    "cs": {
+     "n": 30,
+     "gt4": 3.3,
+     "p90": 0.48
+    },
+    "cst": {
+     "n": 30,
+     "gt4": 3.3
+    },
+    "bankOnLevel": {
+     "n": 30,
+     "pct": 0
+    },
+    "dz": {
+     "n": 30,
+     "med": 0.14,
+     "p90": 1.42,
+     "gt1": 16.7
+    },
+    "step": {
+     "n": 30,
+     "gt05": 0,
+     "max": 0.08
+    },
+    "traffic": {
+     "n": 30,
+     "med": 0,
+     "p90": 0,
+     "gt05": 0
+    },
+    "kerb": {
+     "n": 59,
+     "off03": 0
+    }
+   },
+   "main|junction": {
+    "pop": 92448,
+    "n": 30,
+    "cs": {
+     "n": 28,
+     "gt4": 7.1,
+     "p90": 2.27
+    },
+    "cst": {
+     "n": 30,
+     "gt4": 3.3
+    },
+    "bankOnLevel": {
+     "n": 28,
+     "pct": 7.1
+    },
+    "dz": {
+     "n": 28,
+     "med": 0.47,
+     "p90": 1.83,
+     "gt1": 17.9
+    },
+    "step": {
+     "n": 28,
+     "gt05": 0,
+     "max": 0.34
+    },
+    "traffic": {
+     "n": 30,
+     "med": 0,
+     "p90": 0,
+     "gt05": 0
+    },
+    "kerb": {
+     "n": 47,
+     "off03": 2.1
+    }
+   },
+   "main|portal": {
+    "pop": 29,
+    "n": 29,
+    "cs": {
+     "n": 5,
+     "gt4": 0,
+     "p90": 0.64
+    },
+    "cst": {
+     "n": 29,
+     "gt4": 13.8
+    },
+    "bankOnLevel": {
+     "n": 5,
+     "pct": 0
+    },
+    "dz": {
+     "n": 5,
+     "med": 3.18,
+     "p90": 4.91,
+     "gt1": 80
+    },
+    "step": {
+     "n": 5,
+     "gt05": 0,
+     "max": 0.12
+    },
+    "traffic": {
+     "n": 29,
+     "med": 0,
+     "p90": 0,
+     "gt05": 0
+    },
+    "kerb": {
+     "n": 11,
+     "off03": 0
+    }
+   },
+   "main|elevated": {
+    "pop": 7003,
+    "n": 30,
+    "cs": {
+     "n": 0,
+     "gt4": null,
+     "p90": 0
+    },
+    "cst": {
+     "n": 0,
+     "gt4": null
+    },
+    "bankOnLevel": {
+     "n": 0,
+     "pct": null
+    },
+    "dz": {
+     "n": 0,
+     "med": null,
+     "p90": null,
+     "gt1": null
+    },
+    "step": {
+     "n": 0,
+     "gt05": 0,
+     "max": null
+    },
+    "traffic": {
+     "n": 30,
+     "med": 0,
+     "p90": 0,
+     "gt05": 3.3
+    },
+    "kerb": {
+     "n": 0,
+     "off03": null
+    }
+   },
+   "main|tunnel": {
+    "pop": 320,
+    "n": 30,
+    "cs": {
+     "n": 0,
+     "gt4": null,
+     "p90": 0
+    },
+    "cst": {
+     "n": 0,
+     "gt4": null
+    },
+    "bankOnLevel": {
+     "n": 0,
+     "pct": null
+    },
+    "dz": {
+     "n": 0,
+     "med": null,
+     "p90": null,
+     "gt1": null
+    },
+    "step": {
+     "n": 0,
+     "gt05": 0,
+     "max": null
+    },
+    "traffic": {
+     "n": 30,
+     "med": 0,
+     "p90": 0,
+     "gt05": 0
+    },
+    "kerb": {
+     "n": 0,
+     "off03": null
+    }
+   },
+   "highway|flat": {
+    "pop": 50002,
+    "n": 30,
+    "cs": {
+     "n": 29,
+     "gt4": 3.4,
+     "p90": 0.58
+    },
+    "cst": {
+     "n": 30,
+     "gt4": 6.7
+    },
+    "bankOnLevel": {
+     "n": 29,
+     "pct": 0
+    },
+    "dz": {
+     "n": 30,
+     "med": 1.51,
+     "p90": 3.18,
+     "gt1": 56.7
+    },
+    "step": {
+     "n": 30,
+     "gt05": 0,
+     "max": 0.14
+    },
+    "traffic": {
+     "n": 30,
+     "med": 0,
+     "p90": 0,
+     "gt05": 3.3
+    },
+    "kerb": {
+     "n": 3,
+     "off03": 33.3
+    }
+   },
+   "highway|sloped": {
+    "pop": 7123,
+    "n": 30,
+    "cs": {
+     "n": 29,
+     "gt4": 13.8,
+     "p90": 5.89
+    },
+    "cst": {
+     "n": 30,
+     "gt4": 40
+    },
+    "bankOnLevel": {
+     "n": 29,
+     "pct": 6.9
+    },
+    "dz": {
+     "n": 29,
+     "med": 0.45,
+     "p90": 5.35,
+     "gt1": 41.4
+    },
+    "step": {
+     "n": 29,
+     "gt05": 0,
+     "max": 0.11
+    },
+    "traffic": {
+     "n": 30,
+     "med": 0,
+     "p90": 0,
+     "gt05": 0
+    },
+    "kerb": {
+     "n": 1,
+     "off03": 0
+    }
+   },
+   "highway|waterfront": {
+    "pop": 3334,
+    "n": 30,
+    "cs": {
+     "n": 29,
+     "gt4": 6.9,
+     "p90": 2.3
+    },
+    "cst": {
+     "n": 30,
+     "gt4": 23.3
+    },
+    "bankOnLevel": {
+     "n": 29,
+     "pct": 6.9
+    },
+    "dz": {
+     "n": 29,
+     "med": 1.48,
+     "p90": 2.5,
+     "gt1": 65.5
+    },
+    "step": {
+     "n": 29,
+     "gt05": 1,
+     "max": 0.52
+    },
+    "traffic": {
+     "n": 30,
+     "med": 0,
+     "p90": 0,
+     "gt05": 0
+    },
+    "kerb": {
+     "n": 1,
+     "off03": 100
+    }
+   },
+   "highway|junction": {
+    "pop": 16430,
+    "n": 30,
+    "cs": {
+     "n": 29,
+     "gt4": 17.2,
+     "p90": 8.73
+    },
+    "cst": {
+     "n": 30,
+     "gt4": 26.7
+    },
+    "bankOnLevel": {
+     "n": 29,
+     "pct": 10.3
+    },
+    "dz": {
+     "n": 29,
+     "med": 0.74,
+     "p90": 2.22,
+     "gt1": 41.4
+    },
+    "step": {
+     "n": 29,
+     "gt05": 0,
+     "max": 0.19
+    },
+    "traffic": {
+     "n": 30,
+     "med": 0,
+     "p90": 0,
+     "gt05": 6.7
+    },
+    "kerb": {
+     "n": 6,
+     "off03": 0
+    }
+   },
+   "highway|ramp": {
+    "pop": 13003,
+    "n": 30,
+    "cs": {
+     "n": 27,
+     "gt4": 18.5,
+     "p90": 10.49
+    },
+    "cst": {
+     "n": 30,
+     "gt4": 26.7
+    },
+    "bankOnLevel": {
+     "n": 27,
+     "pct": 7.4
+    },
+    "dz": {
+     "n": 27,
+     "med": 1.69,
+     "p90": 6.89,
+     "gt1": 63
+    },
+    "step": {
+     "n": 27,
+     "gt05": 0,
+     "max": 0.4
+    },
+    "traffic": {
+     "n": 30,
+     "med": 0,
+     "p90": 0.01,
+     "gt05": 3.3
+    },
+    "kerb": {
+     "n": 1,
+     "off03": 100
+    }
+   },
+   "highway|portal": {
+    "pop": 159,
+    "n": 30,
+    "cs": {
+     "n": 16,
+     "gt4": 12.5,
+     "p90": 20.43
+    },
+    "cst": {
+     "n": 30,
+     "gt4": 23.3
+    },
+    "bankOnLevel": {
+     "n": 16,
+     "pct": 12.5
+    },
+    "dz": {
+     "n": 16,
+     "med": 6.35,
+     "p90": 10.31,
+     "gt1": 93.8
+    },
+    "step": {
+     "n": 16,
+     "gt05": 0,
+     "max": 0.4
+    },
+    "traffic": {
+     "n": 30,
+     "med": 0,
+     "p90": 0,
+     "gt05": 0
+    },
+    "kerb": {
+     "n": 0,
+     "off03": null
+    }
+   },
+   "highway|elevated": {
+    "pop": 24871,
+    "n": 30,
+    "cs": {
+     "n": 0,
+     "gt4": null,
+     "p90": 0
+    },
+    "cst": {
+     "n": 0,
+     "gt4": null
+    },
+    "bankOnLevel": {
+     "n": 0,
+     "pct": null
+    },
+    "dz": {
+     "n": 0,
+     "med": null,
+     "p90": null,
+     "gt1": null
+    },
+    "step": {
+     "n": 0,
+     "gt05": 0,
+     "max": null
+    },
+    "traffic": {
+     "n": 30,
+     "med": 0,
+     "p90": 0,
+     "gt05": 3.3
+    },
+    "kerb": {
+     "n": 0,
+     "off03": null
+    }
+   },
+   "highway|tunnel": {
+    "pop": 2988,
+    "n": 30,
+    "cs": {
+     "n": 0,
+     "gt4": null,
+     "p90": 0
+    },
+    "cst": {
+     "n": 0,
+     "gt4": null
+    },
+    "bankOnLevel": {
+     "n": 0,
+     "pct": null
+    },
+    "dz": {
+     "n": 0,
+     "med": null,
+     "p90": null,
+     "gt1": null
+    },
+    "step": {
+     "n": 0,
+     "gt05": 0,
+     "max": null
+    },
+    "traffic": {
+     "n": 30,
+     "med": 0,
+     "p90": 0,
+     "gt05": 0
+    },
+    "kerb": {
+     "n": 0,
+     "off03": null
+    }
+   }
+  },
+  "counts": {
+   "highway|elevated": 24871,
+   "highway|flat": 50002,
+   "highway|junction": 16430,
+   "highway|portal": 159,
+   "highway|ramp": 13003,
+   "highway|sloped": 7123,
+   "highway|tunnel": 2988,
+   "highway|waterfront": 3334,
+   "main|elevated": 7003,
+   "main|flat": 113885,
+   "main|junction": 92448,
+   "main|portal": 29,
+   "main|sloped": 18913,
+   "main|tunnel": 320,
+   "main|waterfront": 3348,
+   "street|elevated": 952,
+   "street|flat": 328133,
+   "street|junction": 135829,
+   "street|portal": 17,
+   "street|sloped": 62068,
+   "street|tunnel": 168,
+   "street|waterfront": 11350
+  }
+ },
+ "areas": {
+  "wahts": {
+   "label": "Washington Heights: hill junctions (banks), Trans-Manhattan trench",
+   "chunks": "-18..-16, -9..-7",
+   "truthCover": 100,
+   "all": {
+    "n": 6200,
+    "cs": {
+     "n": 5016,
+     "gt4": 9.8,
+     "p90": 3.88
+    },
+    "cst": {
+     "n": 5021,
+     "gt4": 13.7
+    },
+    "bankOnLevel": {
+     "n": 5016,
+     "pct": 5
+    },
+    "dz": {
+     "n": 5021,
+     "med": 1.04,
+     "p90": 4.58,
+     "gt1": 51.1
+    },
+    "step": {
+     "n": 5021,
+     "gt05": 56,
+     "max": 2.83
+    },
+    "traffic": {
+     "n": 6200,
+     "med": 0,
+     "p90": 0,
+     "gt05": 2.9
+    },
+    "kerb": {
+     "n": 6117,
+     "off03": 2.2
+    }
+   },
+   "streetMain": {
+    "n": 3287,
+    "cs": {
+     "n": 3127,
+     "gt4": 6.2,
+     "p90": 2.5
+    },
+    "cst": {
+     "n": 3129,
+     "gt4": 5.1
+    },
+    "bankOnLevel": {
+     "n": 3127,
+     "pct": 3.8
+    },
+    "dz": {
+     "n": 3129,
+     "med": 0.78,
+     "p90": 2.19,
+     "gt1": 39.2
+    },
+    "step": {
+     "n": 3129,
+     "gt05": 4,
+     "max": 1.58
+    },
+    "traffic": {
+     "n": 3287,
+     "med": 0,
+     "p90": 0,
+     "gt05": 0.6
+    },
+    "kerb": {
+     "n": 6032,
+     "off03": 1.7
+    }
+   },
+   "street": {
+    "n": 1497,
+    "cs": {
+     "n": 1481,
+     "gt4": 3.7,
+     "p90": 2.16
+    },
+    "cst": {
+     "n": 1482,
+     "gt4": 5.7
+    },
+    "bankOnLevel": {
+     "n": 1481,
+     "pct": 1.4
+    },
+    "dz": {
+     "n": 1482,
+     "med": 0.76,
+     "p90": 1.92,
+     "gt1": 38.5
+    },
+    "step": {
+     "n": 1482,
+     "gt05": 3,
+     "max": 1.58
+    },
+    "traffic": {
+     "n": 1497,
+     "med": 0,
+     "p90": 0,
+     "gt05": 0.2
+    },
+    "kerb": {
+     "n": 2907,
+     "off03": 0.4
+    }
+   },
+   "main": {
+    "n": 1790,
+    "cs": {
+     "n": 1646,
+     "gt4": 8.4,
+     "p90": 3.22
+    },
+    "cst": {
+     "n": 1647,
+     "gt4": 4.6
+    },
+    "bankOnLevel": {
+     "n": 1646,
+     "pct": 6
+    },
+    "dz": {
+     "n": 1647,
+     "med": 0.79,
+     "p90": 2.76,
+     "gt1": 39.8
+    },
+    "step": {
+     "n": 1647,
+     "gt05": 1,
+     "max": 0.88
+    },
+    "traffic": {
+     "n": 1790,
+     "med": 0,
+     "p90": 0,
+     "gt05": 0.9
+    },
+    "kerb": {
+     "n": 3125,
+     "off03": 2.9
+    }
+   },
+   "highway": {
+    "n": 2913,
+    "cs": {
+     "n": 1889,
+     "gt4": 15.7,
+     "p90": 8.15
+    },
+    "cst": {
+     "n": 1892,
+     "gt4": 28
+    },
+    "bankOnLevel": {
+     "n": 1889,
+     "pct": 6.9
+    },
+    "dz": {
+     "n": 1892,
+     "med": 1.94,
+     "p90": 6.78,
+     "gt1": 70.9
+    },
+    "step": {
+     "n": 1892,
+     "gt05": 52,
+     "max": 2.83
+    },
+    "traffic": {
+     "n": 2913,
+     "med": 0,
+     "p90": 0,
+     "gt05": 5.5
+    },
+    "kerb": {
+     "n": 85,
+     "off03": 38.8
+    }
+   },
+   "tunnel": {
+    "n": 130,
+    "cs": {
+     "n": 0,
+     "gt4": null,
+     "p90": 0
+    },
+    "cst": {
+     "n": 0,
+     "gt4": null
+    },
+    "bankOnLevel": {
+     "n": 0,
+     "pct": null
+    },
+    "dz": {
+     "n": 0,
+     "med": null,
+     "p90": null,
+     "gt1": null
+    },
+    "step": {
+     "n": 0,
+     "gt05": 0,
+     "max": null
+    },
+    "traffic": {
+     "n": 130,
+     "med": 0,
+     "p90": 0,
+     "gt05": 0
+    },
+    "kerb": {
+     "n": 0,
+     "off03": null
+    }
+   },
+   "elevated": {
+    "n": 1049,
+    "cs": {
+     "n": 0,
+     "gt4": null,
+     "p90": 0
+    },
+    "cst": {
+     "n": 0,
+     "gt4": null
+    },
+    "bankOnLevel": {
+     "n": 0,
+     "pct": null
+    },
+    "dz": {
+     "n": 0,
+     "med": null,
+     "p90": null,
+     "gt1": null
+    },
+    "step": {
+     "n": 0,
+     "gt05": 0,
+     "max": null
+    },
+    "traffic": {
+     "n": 1049,
+     "med": 0,
+     "p90": 0,
+     "gt05": 3.3
+    },
+    "kerb": {
+     "n": 0,
+     "off03": null
+    }
+   }
+  },
+  "lowerman": {
+   "label": "Lower Manhattan: Battery underpass, Brooklyn-Battery portal",
+   "chunks": "-12..-10, 24..26",
+   "truthCover": 91.5,
+   "all": {
+    "n": 3973,
+    "cs": {
+     "n": 2988,
+     "gt4": 5.3,
+     "p90": 2.41
+    },
+    "cst": {
+     "n": 3266,
+     "gt4": 11.5
+    },
+    "bankOnLevel": {
+     "n": 2988,
+     "pct": 2.2
+    },
+    "dz": {
+     "n": 2988,
+     "med": 0.1,
+     "p90": 1.03,
+     "gt1": 10.2
+    },
+    "step": {
+     "n": 2988,
+     "gt05": 17,
+     "max": 1.42
+    },
+    "traffic": {
+     "n": 3973,
+     "med": 0,
+     "p90": 0,
+     "gt05": 0.7
+    },
+    "kerb": {
+     "n": 4968,
+     "off03": 0.9
+    }
+   },
+   "streetMain": {
+    "n": 2795,
+    "cs": {
+     "n": 2566,
+     "gt4": 3.9,
+     "p90": 2.13
+    },
+    "cst": {
+     "n": 2777,
+     "gt4": 10.6
+    },
+    "bankOnLevel": {
+     "n": 2566,
+     "pct": 1.6
+    },
+    "dz": {
+     "n": 2566,
+     "med": 0.09,
+     "p90": 0.3,
+     "gt1": 4.4
+    },
+    "step": {
+     "n": 2566,
+     "gt05": 11,
+     "max": 1.42
+    },
+    "traffic": {
+     "n": 2795,
+     "med": 0,
+     "p90": 0,
+     "gt05": 0.7
+    },
+    "kerb": {
+     "n": 4903,
+     "off03": 0.6
+    }
+   },
+   "street": {
+    "n": 2009,
+    "cs": {
+     "n": 1905,
+     "gt4": 1.6,
+     "p90": 1.8
+    },
+    "cst": {
+     "n": 2009,
+     "gt4": 11.3
+    },
+    "bankOnLevel": {
+     "n": 1905,
+     "pct": 0.9
+    },
+    "dz": {
+     "n": 1905,
+     "med": 0.09,
+     "p90": 0.24,
+     "gt1": 1.4
+    },
+    "step": {
+     "n": 1905,
+     "gt05": 0,
+     "max": 0.27
+    },
+    "traffic": {
+     "n": 2009,
+     "med": 0,
+     "p90": 0,
+     "gt05": 0
+    },
+    "kerb": {
+     "n": 3674,
+     "off03": 0.2
+    }
+   },
+   "main": {
+    "n": 786,
+    "cs": {
+     "n": 661,
+     "gt4": 10.4,
+     "p90": 4.61
+    },
+    "cst": {
+     "n": 768,
+     "gt4": 8.7
+    },
+    "bankOnLevel": {
+     "n": 661,
+     "pct": 3.8
+    },
+    "dz": {
+     "n": 661,
+     "med": 0.1,
+     "p90": 1.6,
+     "gt1": 13
+    },
+    "step": {
+     "n": 661,
+     "gt05": 11,
+     "max": 1.42
+    },
+    "traffic": {
+     "n": 786,
+     "med": 0,
+     "p90": 0,
+     "gt05": 2.5
+    },
+    "kerb": {
+     "n": 1229,
+     "off03": 2
+    }
+   },
+   "highway": {
+    "n": 1178,
+    "cs": {
+     "n": 422,
+     "gt4": 13.7,
+     "p90": 4.85
+    },
+    "cst": {
+     "n": 489,
+     "gt4": 16.4
+    },
+    "bankOnLevel": {
+     "n": 422,
+     "pct": 5.7
+    },
+    "dz": {
+     "n": 422,
+     "med": 0.64,
+     "p90": 8.22,
+     "gt1": 45.5
+    },
+    "step": {
+     "n": 422,
+     "gt05": 6,
+     "max": 0.97
+    },
+    "traffic": {
+     "n": 1178,
+     "med": 0,
+     "p90": 0,
+     "gt05": 0.8
+    },
+    "kerb": {
+     "n": 65,
+     "off03": 20
+    }
+   },
+   "tunnel": {
+    "n": 393,
+    "cs": {
+     "n": 0,
+     "gt4": null,
+     "p90": 0
+    },
+    "cst": {
+     "n": 0,
+     "gt4": null
+    },
+    "bankOnLevel": {
+     "n": 0,
+     "pct": null
+    },
+    "dz": {
+     "n": 0,
+     "med": null,
+     "p90": null,
+     "gt1": null
+    },
+    "step": {
+     "n": 0,
+     "gt05": 0,
+     "max": null
+    },
+    "traffic": {
+     "n": 393,
+     "med": 0,
+     "p90": 0,
+     "gt05": 0
+    },
+    "kerb": {
+     "n": 0,
+     "off03": null
+    }
+   },
+   "elevated": {
+    "n": 314,
+    "cs": {
+     "n": 0,
+     "gt4": null,
+     "p90": 0
+    },
+    "cst": {
+     "n": 0,
+     "gt4": null
+    },
+    "bankOnLevel": {
+     "n": 0,
+     "pct": null
+    },
+    "dz": {
+     "n": 0,
+     "med": null,
+     "p90": null,
+     "gt1": null
+    },
+    "step": {
+     "n": 0,
+     "gt05": 0,
+     "max": null
+    },
+    "traffic": {
+     "n": 314,
+     "med": 0,
+     "p90": 0,
+     "gt05": 1
+    },
+    "kerb": {
+     "n": 0,
+     "off03": null
+    }
+   }
+  },
+  "gwb": {
+   "label": "GWB approaches (NJ, 3DEP only): interchange",
+   "chunks": "-23..-21, -8..-6",
+   "truthCover": 100,
+   "all": {
+    "n": 3556,
+    "cs": {
+     "n": 3157,
+     "gt4": 9,
+     "p90": 3.65
+    },
+    "cst": {
+     "n": 3159,
+     "gt4": 11
+    },
+    "bankOnLevel": {
+     "n": 3157,
+     "pct": 4.7
+    },
+    "dz": {
+     "n": 3158,
+     "med": 0.2,
+     "p90": 1.34,
+     "gt1": 14.7
+    },
+    "step": {
+     "n": 3158,
+     "gt05": 16,
+     "max": 2.37
+    },
+    "traffic": {
+     "n": 3556,
+     "med": 0,
+     "p90": 0,
+     "gt05": 1.8
+    },
+    "kerb": {
+     "n": 4301,
+     "off03": 1.2
+    }
+   },
+   "streetMain": {
+    "n": 2236,
+    "cs": {
+     "n": 2185,
+     "gt4": 6.7,
+     "p90": 2.87
+    },
+    "cst": {
+     "n": 2186,
+     "gt4": 7.9
+    },
+    "bankOnLevel": {
+     "n": 2185,
+     "pct": 3.5
+    },
+    "dz": {
+     "n": 2185,
+     "med": 0.16,
+     "p90": 0.74,
+     "gt1": 6.8
+    },
+    "step": {
+     "n": 2185,
+     "gt05": 1,
+     "max": 0.86
+    },
+    "traffic": {
+     "n": 2236,
+     "med": 0,
+     "p90": 0,
+     "gt05": 0.3
+    },
+    "kerb": {
+     "n": 4234,
+     "off03": 0.8
+    }
+   },
+   "street": {
+    "n": 1103,
+    "cs": {
+     "n": 1102,
+     "gt4": 7.4,
+     "p90": 2.68
+    },
+    "cst": {
+     "n": 1103,
+     "gt4": 13
+    },
+    "bankOnLevel": {
+     "n": 1102,
+     "pct": 2.6
+    },
+    "dz": {
+     "n": 1102,
+     "med": 0.2,
+     "p90": 0.78,
+     "gt1": 6.3
+    },
+    "step": {
+     "n": 1102,
+     "gt05": 0,
+     "max": 0.36
+    },
+    "traffic": {
+     "n": 1103,
+     "med": 0,
+     "p90": 0,
+     "gt05": 0
+    },
+    "kerb": {
+     "n": 2183,
+     "off03": 0.6
+    }
+   },
+   "main": {
+    "n": 1133,
+    "cs": {
+     "n": 1083,
+     "gt4": 6,
+     "p90": 2.92
+    },
+    "cst": {
+     "n": 1083,
+     "gt4": 2.8
+    },
+    "bankOnLevel": {
+     "n": 1083,
+     "pct": 4.4
+    },
+    "dz": {
+     "n": 1083,
+     "med": 0.13,
+     "p90": 0.6,
+     "gt1": 7.4
+    },
+    "step": {
+     "n": 1083,
+     "gt05": 1,
+     "max": 0.86
+    },
+    "traffic": {
+     "n": 1133,
+     "med": 0,
+     "p90": 0,
+     "gt05": 0.5
+    },
+    "kerb": {
+     "n": 2051,
+     "off03": 0.9
+    }
+   },
+   "highway": {
+    "n": 1320,
+    "cs": {
+     "n": 972,
+     "gt4": 14,
+     "p90": 5.8
+    },
+    "cst": {
+     "n": 973,
+     "gt4": 17.9
+    },
+    "bankOnLevel": {
+     "n": 972,
+     "pct": 7.4
+    },
+    "dz": {
+     "n": 973,
+     "med": 0.51,
+     "p90": 2.8,
+     "gt1": 32.4
+    },
+    "step": {
+     "n": 973,
+     "gt05": 15,
+     "max": 2.37
+    },
+    "traffic": {
+     "n": 1320,
+     "med": 0,
+     "p90": 0,
+     "gt05": 4.5
+    },
+    "kerb": {
+     "n": 67,
+     "off03": 31.3
+    }
+   },
+   "tunnel": {
+    "n": 20,
+    "cs": {
+     "n": 0,
+     "gt4": null,
+     "p90": 0
+    },
+    "cst": {
+     "n": 0,
+     "gt4": null
+    },
+    "bankOnLevel": {
+     "n": 0,
+     "pct": null
+    },
+    "dz": {
+     "n": 0,
+     "med": null,
+     "p90": null,
+     "gt1": null
+    },
+    "step": {
+     "n": 0,
+     "gt05": 0,
+     "max": null
+    },
+    "traffic": {
+     "n": 20,
+     "med": 0,
+     "p90": 0,
+     "gt05": 0
+    },
+    "kerb": {
+     "n": 0,
+     "off03": null
+    }
+   },
+   "elevated": {
+    "n": 377,
+    "cs": {
+     "n": 0,
+     "gt4": null,
+     "p90": 0
+    },
+    "cst": {
+     "n": 0,
+     "gt4": null
+    },
+    "bankOnLevel": {
+     "n": 0,
+     "pct": null
+    },
+    "dz": {
+     "n": 0,
+     "med": null,
+     "p90": null,
+     "gt1": null
+    },
+    "step": {
+     "n": 0,
+     "gt05": 0,
+     "max": null
+    },
+    "traffic": {
+     "n": 377,
+     "med": 0,
+     "p90": 2.57,
+     "gt05": 10.6
+    },
+    "kerb": {
+     "n": 0,
+     "off03": null
+    }
+   }
+  }
+ },
+ "cases": [
+  {
+   "id": "fortwash-height",
+   "property": "height_vs_dem_max",
+   "threshold": 0.5,
+   "chunk": "-18,-9",
+   "value": 3.508,
+   "pass": false,
+   "n": 46,
+   "at": [
+    -8895,
+    -4485
+   ]
+  },
+  {
+   "id": "fortwash-bank",
+   "property": "cross_slope_max",
+   "threshold": 0.04,
+   "chunk": "-18,-9",
+   "value": 0.011,
+   "pass": true,
+   "n": 46,
+   "at": [
+    -8895,
+    -4485
+   ]
+  },
+  {
+   "id": "gwb-interchange-planes",
+   "property": "cross_slope_max",
+   "threshold": 0.04,
+   "chunk": "-22,-7",
+   "value": 0.893,
+   "pass": false,
+   "n": 87,
+   "at": [
+    -10957,
+    -3325
+   ]
+  },
+  {
+   "id": "tmx-trench-height",
+   "property": "height_vs_dem_max",
+   "threshold": 1,
+   "chunk": "-17,-9",
+   "value": 5.097,
+   "pass": false,
+   "n": 127,
+   "at": [
+    -8293,
+    -4050
+   ]
+  },
+  {
+   "id": "tmx-portal-e",
+   "property": "portal_near",
+   "threshold": 15,
+   "chunk": "-17,-9",
+   "value": 220.7,
+   "pass": false,
+   "at": [
+    -8549,
+    -4013
+   ],
+   "n": 1
+  },
+  {
+   "id": "holland-portal-a",
+   "property": "portal_near",
+   "threshold": 15,
+   "chunk": "-13,21",
+   "value": 3.2,
+   "pass": true,
+   "at": [
+    -6173,
+    10709
+   ],
+   "n": 1
+  },
+  {
+   "id": "holland-portal-b",
+   "property": "portal_near",
+   "threshold": 15,
+   "chunk": "-13,21",
+   "value": 198,
+   "pass": false,
+   "at": [
+    -6173,
+    10709
+   ],
+   "n": 1
+  },
+  {
+   "id": "lincoln-portal-a",
+   "property": "portal_near",
+   "threshold": 15,
+   "chunk": "-20,15",
+   "value": 9.1,
+   "pass": true,
+   "at": [
+    -9706,
+    7500
+   ],
+   "n": 1
+  },
+  {
+   "id": "lincoln-portal-b",
+   "property": "portal_near",
+   "threshold": 15,
+   "chunk": "-20,15",
+   "value": 255.8,
+   "pass": false,
+   "at": [
+    -9736,
+    7517
+   ],
+   "n": 1
+  },
+  {
+   "id": "lincoln-helix-traffic",
+   "property": "traffic_on_deck",
+   "threshold": 0.3,
+   "chunk": "-20,15",
+   "value": 0.11,
+   "pass": true,
+   "n": 58,
+   "at": [
+    -9654,
+    7637
+   ]
+  },
+  {
+   "id": "fdr-un-tube",
+   "property": "structure",
+   "threshold": "tunnel",
+   "chunk": "-10,13",
+   "value": "grade",
+   "pass": false,
+   "n": 9,
+   "at": [
+    -4743,
+    6571
+   ],
+   "why": null
+  },
+  {
+   "id": "fdr-un-portal-s",
+   "property": "portal_near",
+   "threshold": 15,
+   "chunk": "-10,12",
+   "value": 22.2,
+   "pass": false,
+   "at": [
+    -4759,
+    6344
+   ],
+   "n": 1
+  },
+  {
+   "id": "fdr-un-portal-n",
+   "property": "portal_near",
+   "threshold": 15,
+   "chunk": "-10,13",
+   "value": 14.2,
+   "pass": true,
+   "at": [
+    -4758,
+    6790
+   ],
+   "n": 1
+  },
+  {
+   "id": "battery-underpass-portal",
+   "property": "portal_near",
+   "threshold": 15,
+   "chunk": "-12,26",
+   "value": 120.7,
+   "pass": false,
+   "at": [
+    -5579,
+    12959
+   ],
+   "n": 1
+  },
+  {
+   "id": "bbt-portal-ny",
+   "property": "portal_near",
+   "threshold": 15,
+   "chunk": "-11,26",
+   "value": 0.5,
+   "pass": true,
+   "at": [
+    -5137,
+    13156
+   ],
+   "n": 1
+  },
+  {
+   "id": "bbt-portal-west",
+   "property": "portal_near",
+   "threshold": 15,
+   "chunk": "-12,25",
+   "value": 22.4,
+   "pass": false,
+   "at": [
+    -5579,
+    12959
+   ],
+   "n": 1
+  },
+  {
+   "id": "bbt-portal-height",
+   "property": "height_vs_dem_max",
+   "threshold": 1,
+   "chunk": "-11,26",
+   "value": null,
+   "pass": false,
+   "n": 65,
+   "why": "nothing measured (no DEM truth here, or not at grade)"
+  },
+  {
+   "id": "parkave-tunnel-portal",
+   "property": "portal_near",
+   "threshold": 15,
+   "chunk": "-12,14",
+   "value": 653,
+   "pass": false,
+   "at": [
+    -5032,
+    7239
+   ],
+   "n": 1
+  },
+  {
+   "id": "parkave-viaduct",
+   "property": "structure",
+   "threshold": "bridge",
+   "chunk": "-12,13",
+   "value": "grade",
+   "pass": false,
+   "n": 23,
+   "at": [
+    -5563,
+    6927
+   ],
+   "why": null
+  },
+  {
+   "id": "cp79-traffic",
+   "property": "traffic_on_deck",
+   "threshold": 0.3,
+   "chunk": "-13,7",
+   "value": 0.002,
+   "pass": true,
+   "n": 35,
+   "at": [
+    -6459,
+    3903
+   ]
+  },
+  {
+   "id": "riverside-viaduct",
+   "property": "structure",
+   "threshold": "bridge",
+   "chunk": "-17,-1",
+   "value": "bridge",
+   "pass": true,
+   "n": 10,
+   "at": [
+    -8318,
+    -55
+   ],
+   "why": null
+  },
+  {
+   "id": "battery-road-end-step",
+   "property": "no_step",
+   "threshold": 0.05,
+   "chunk": "-12,25",
+   "value": 0.119,
+   "pass": false,
+   "n": 50,
+   "at": [
+    -5618,
+    12862
+   ]
+  }
+ ]
+}

@@ -28,6 +28,7 @@ import { groundGrid, latticeHeights } from '../../src/layout/rules.js';
 import { DRIFT_MAX } from './markcheck.mjs';
 import { groundOf, mergeGround } from './groundcheck.mjs';
 import { onWorkers, workers } from './pool.mjs';
+import { placeRoads, matchCorrections } from '../roads/place.mjs';
 
 globalThis.SKY_LAYOUT_BAKE = true; /* (the World as the game builds it with the layout on: realworld.js decksOverRails) */
 globalThis.SKY_LAYOUT ??= false; globalThis.SKY_LAYOUT_LAZY = false; /* (the layout is baked from today's network and ground: the World without the layout's chunks or setbacks read, node/world.mjs lazyLayout; setbacks.mjs run as a script turns the layout on) */
@@ -170,6 +171,11 @@ async function solvePlace(id, cs, world, asksOf, tb) {
   for (const k of wanted) { if (why.has(k)) fallback.set(k, [...why.get(k)].sort().join('+')); else if (seen.has(k)) chunks.push(k.split(',').map(Number)); }
   for (const k of extra) chunks.push(k.split(',').map(Number));
   console.log(`${id}: ${wanted.length} chunks with roads${extent ? ` and ${extra.length} more without, in the extent` : ''}; ${chunks.length} to bake, ${fallback.size} keep today's roads (${count([...fallback.values()])})`);
+  // ---- the place's road settings (assets/real/<id>/roads.json, tools/roads/place.mjs, #603): the measured-data switch and
+  // the corrections. Fetched, so it is in the solve's cache key. Off (every place now): read and checked, nothing applied
+  { const rs = await placeRoads(id), m = matchCorrections(world.net.roads, rs.corrections), errs = [...rs.errors, ...m.errors];
+    if (rs.measured || rs.corrections.length || errs.length) console.log(`${id}: roads.json: measured roads ${rs.measured ? 'ON' : 'off'}; ${rs.corrections.length} corrections, ${m.matched.length} matched${rs.measured ? '' : ' (not applied: switch off)'}${errs.length ? '; PROBLEMS: ' + errs.join('; ') : ''}`);
+    if (errs.length && rs.measured) throw new Error(`${id}: roads.json: ${errs.join('; ')}`); }
   // ---- the bake (one height solve for them all)
   const r = bakeLayout(world, chunks, (...m) => { if (!/^\s+\[layout\]\s{3}/.test(m[0])) console.log(...m); });
   // ---- each chunk's natural ground as the runtime's (Layout.lattice), and the asks

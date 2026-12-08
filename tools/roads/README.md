@@ -1,0 +1,175 @@
+# Road rebuild harness (#603 step 1)
+
+The regression harness for rebuilding a place's roads and tunnels on measured data (#603; findings and design in #599).
+It changes no roads. Every later step is measured against it, so fixing one place can't quietly break another.
+
+## Working model
+
+1. **Every problem becomes a case first.** A viewer pin, bug report or finding becomes an entry in
+   `tools/roads/cases/<place>.json`: a spot plus a property that must hold there. Cases are never deleted, so a fixed
+   problem stays checked.
+2. **Bad data or wrong method?**
+   - **Bad data** (one-off: an untagged tunnel, a mislabelled bridge, a DEM artefact): add an entry to the place's
+     corrections (`assets/real/<place>/roads.json`). It can only act on its own stretch of road.
+   - **Wrong method** (a whole category): a code change. It affects everywhere, so it needs a change report.
+3. **Change report.** The bake is deterministic, so the chunks whose files changed are exactly the chunks a change
+   touched. The rule: the target improves, and everything else stays the same or gets better. A chunk that got worse
+   means the fix is too broad. Narrow it; don't accept the regression.
+4. **Four gates, all required:** the bake-time validators, the scorecard (no stratum worse), the case list, and
+   before/after shots of the test spots.
+5. **Ship behind the per-place switch** (`"measured"` in `roads.json`).
+
+## The pieces
+
+| file | what |
+|---|---|
+| `score.mjs` | the scorecard: #599's stratified sample + dense metrics for the test areas + the cases, as JSON and a table |
+| `cases.mjs` | the case checker, and viewer pins -> draft cases |
+| `cases/<place>.json` | the place's test areas and case list (committed) |
+| `report.mjs` | the change report between two bakes |
+| `metrics.mjs` | the per-station measures shared by all of these |
+| `world.mjs` | a World on the working tree's bake or another (a git revision or a directory) |
+| `place.mjs` | reads `assets/real/<place>/roads.json` (the switch and the corrections) |
+| `dem_fetch.py` | fetches the 1 m DEM truth into the local cache |
+| `../bake/dem.mjs` | reads the DEM cache in the game's frame (shared with the bakes) |
+
+All Node commands run from the repo root with `node --import ./tools/test/node/setup.mjs ...`. Building the NYC World
+takes about 5 s.
+
+### Truth: the 1 m DEM
+
+USGS 3DEP 1 m bare earth (NYC's 2017 LiDAR; 3DEP alone in NJ). It is cached locally in the **main checkout's**
+`.cache/dem/<place>/truth/`, which every worktree shares, and only `dem_fetch.py` writes (`SKY_DEM_CACHE=dir` overrides it). It is never committed. The
+cache holds mosaics over areas and a pack of 50 m windows round single stations; `tools/bake/dem.mjs` documents the
+format.
+
+Ask the 3DEP server for pixels that are **square in degrees**. Otherwise it widens the box it returns, about its
+centre, to make them square, and the rows come back stretched 1.32× north–south at NYC. The #599 prototype's
+mosaics were stretched this way, and were metres off away from their centres. `dem_fetch.py` asks for square
+pixels; its mosaics and windows agree with each other, and with step 2's tiles, to a few mm (median).
+
+    python3 tools/roads/dem_fetch.py nyc mosaic gwb -11600 -4100 -9900 -2400   # a 1 m mosaic over a game-frame box
+    python3 tools/roads/dem_fetch.py nyc windows stations.json                 # 50 m windows round [[x, z], ...]
+
+The scorecard fetches any sample stations it lacks by itself, once. As of 2026-12-07 the NYC cache holds mosaics for
+the three test areas and windows for every sample station. A place with no cache still scores; only the height
+measures are missing.
+
+### Scorecard
+
+    node --import ./tools/test/node/setup.mjs tools/roads/score.mjs nyc [--bake REV|DIR] [--out FILE]
+
+The output is `reports/roads/score-nyc.json` (gitignored) plus a table. It runs in about 60 s, most of it meshing the
+chunks the sample lands in. The sections:
+
+- **Stratified sample:** road class (street / main / highway) × stratum (flat, sloped, waterfront, junction, ramp,
+  portal, elevated, tunnel). The sample uses at most 30 stations per stratum, and the seed is fixed, so the same
+  network gives the same 646 stations. For each stratum it reports:
+  - its population;
+  - the game's cross-slope >4%, and the measured ground's;
+  - "bank on level": game cross-slope >4% where the real roadbed is under 2%;
+  - centre height vs the DEM (median / p90 / share >1 m);
+  - steps >0.5 m;
+  - the traffic car minus its deck.
+- **Test areas:** every 10 m of every street, main road and highway in each area listed in `cases/<place>.json`.
+- **Cases:** the case list.
+
+The output is deterministic, so any difference between two runs is real.
+
+`--compare FILE` lists every stratum and area measure that got worse or better against another scorecard, plus any
+case that flipped. With the place's switch on, anything worse exits 1; this is gate 2, "no stratum worse".
+`tools/roads/baseline/nyc.json` is NYC before the rebuild (main 1.394.0, 2026-12-07); its numbers are in #603. Use `--bake HEAD~3` or `--bake DIR` to score
+another bake with today's code.
+
+### Cases
+
+    node --import ./tools/test/node/setup.mjs tools/roads/cases.mjs nyc [--bake REV|DIR] [--only id,id]   # ~6 s
+    node tools/roads/cases.mjs pins nyc [--pins FILE] [--append]       # .viewer/pins.jsonl -> draft cases
+
+A case looks like this:
+
+    { "id", "x", "z", "property", "threshold", "r" (m, default 15), "roads" (classes), "note", "source" }
+
+Each property is measured on the stations every 2 m along the chosen roads within `r` of the spot:
+
+- `cross_slope_max`: the drawn carriageway's largest cross-slope;
+- `height_vs_dem_max`: the largest |drawn surface − DEM| at grade;
+- `no_step`: the largest jump between 1 m samples along the centre;
+- `traffic_on_deck`: the largest |car − deck| (in a tube, the deck is the tube's floor);
+- `portal_near`: the distance from the spot, which is a *mapped* portal (the end of an OSM `tunnel` way), to the
+  nearest end of a game tube;
+- `structure`: the nearest station's structure (`tunnel` / `bridge` / `grade`).
+
+The checker reports pass and fail for every case. It exits non-zero only when the place's switch is on.
+
+Draft cases from pins guess the property from the pin's note. Check the property and threshold, then drop `"draft"`.
+Cases seeded from #599 that fail today are the targets of steps 2–4. Cases that pass today guard against regressions.
+
+### Corrections and the per-place switch: `assets/real/<place>/roads.json`
+
+    { "measured": false,
+      "corrections": [ { "id": "...", "from": [x, z], "to": [x, z], "kind": "highway", "set": "tunnel|bridge|grade",
+                         "note": "...", "source": "..." } ] }
+
+- **`measured`** is the per-place switch. It is the place's data, not a URL param, and it is off everywhere now.
+  - Later steps turn the measured-data roads on with it.
+  - The harness's gates are enforced only while it is on.
+  - A missing file means off.
+  - It is a separate file, not a field in `meta.json`, because `meta.json` is part of the network bake's key and
+    editing it would stale `net.bin.gz` (#372).
+- **`corrections`** fix bad source data where it is.
+  - Each entry selects the stretch of ONE road between two points; both points must lie within 15 m of that road's
+    centre line. `kind` is optional.
+  - Each entry sets what that stretch really is.
+  - The layout bake (`tools/bake/layout.mjs`, in the solve) reads the file with `fetch`, so it is part of the solve's
+    cache key. An edit re-runs the solve, and only the chunks whose bytes change are re-checked and rewritten.
+  - The bake checks that every entry matches a road. With the switch on, an entry that doesn't match fails the bake.
+  - **Corrections are applied only when the switch is on**, and the stages that use them come in steps 4+. When
+    corrections start changing the network, they must also go into the network bake's key (`src/netBake.js` `netData`).
+
+### Change report
+
+    node --import ./tools/test/node/setup.mjs tools/roads/report.mjs nyc [--base REV|DIR] [--new DIR] \
+         [--target ix0..ix1,iz0..iz1 ...] [--allow 'ix,iz;ix,iz'|all] [--json FILE]
+
+- The defaults are `--base HEAD` (what's committed) and `--new` = the working tree.
+- The changed chunks are those whose file (named by its bytes' hash) differs, or that now fall back.
+- For each changed chunk it reports, before and after:
+  - height vs DEM (p90, and the count >1 m off);
+  - cross-slopes >4%;
+  - steps >0.5 m;
+  - traffic >0.5 m off its deck;
+  - the cases in it.
+- Then it lists every chunk that got WORSE, with a viewer link to its worst station.
+- It exits 1 if a chunk outside `--target` got worse and isn't covered by `--allow`.
+- Cost: about 11 s for 9 changed chunks (two Worlds in parallel). A full-city change costs more, because every changed
+  chunk is meshed on both sides.
+
+**A scoped bake is not byte-identical to the full bake** of the same code. Its height solve covers only the chunks
+asked for (seen 2026-12-07: a scoped bake of Washington Heights changed all 9 chunks against the committed full bake).
+For the inner loop:
+
+1. Scoped-bake the area on the unchanged code.
+2. Copy `assets/real/<place>/` to a directory (e.g. `/tmp/base/assets/real/nyc/`).
+3. Make the change and scoped-bake again.
+4. Run `report.mjs nyc --base /tmp/base`.
+
+For the full rebake once per PR, compare against `--base HEAD`.
+
+### Test areas (inner loop) and spots
+
+`cases/nyc.json` `areas`:
+
+| area | chunks | covers |
+|---|---|---|
+| Washington Heights | -18..-16, -9..-7 | hill junctions, Trans-Manhattan trench |
+| Lower Manhattan | -12..-10, 24..26 | Battery underpass, Brooklyn-Battery portal |
+| GWB approaches (NJ) | -23..-21, -8..-6 | interchange |
+
+To scoped-bake one:
+
+    node --import ./tools/test/node/setup.mjs tools/bake/layout.mjs nyc:-18,-9:-18,-8:...
+
+This takes about 60 s. Bake the 3×3 ring, not just one chunk.
+
+Then view it with `python3 tools/viewer/serve.py` and the links in #603.

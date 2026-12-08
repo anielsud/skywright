@@ -1,0 +1,264 @@
+{
+ "place": "nyc",
+ "areas": {
+  "wahts": {
+   "label": "Washington Heights: hill junctions (banks), Trans-Manhattan trench",
+   "ix": [
+    -18,
+    -16
+   ],
+   "iz": [
+    -9,
+    -7
+   ]
+  },
+  "lowerman": {
+   "label": "Lower Manhattan: Battery underpass, Brooklyn-Battery portal",
+   "ix": [
+    -12,
+    -10
+   ],
+   "iz": [
+    24,
+    26
+   ]
+  },
+  "gwb": {
+   "label": "GWB approaches (NJ, 3DEP only): interchange",
+   "ix": [
+    -23,
+    -21
+   ],
+   "iz": [
+    -8,
+    -6
+   ]
+  }
+ },
+ "cases": [
+  {
+   "id": "fortwash-height",
+   "x": -8918,
+   "z": -4484,
+   "property": "height_vs_dem_max",
+   "threshold": 0.5,
+   "r": 30,
+   "note": "Fort Washington Ave hill: streets off the measured ground (C2). #599 said 35 m, measured on a stretched DEM mosaic; 3.5 m on the corrected truth",
+   "source": "#599 findings (2026-12-07)"
+  },
+  {
+   "id": "fortwash-bank",
+   "x": -8918,
+   "z": -4484,
+   "property": "cross_slope_max",
+   "threshold": 0.04,
+   "r": 30,
+   "note": "Fort Washington Ave hill junctions: banks from one tilted plane per junction (C4)",
+   "source": "#599 findings (2026-12-07)"
+  },
+  {
+   "id": "gwb-interchange-planes",
+   "x": -10977,
+   "z": -3329,
+   "property": "cross_slope_max",
+   "threshold": 0.04,
+   "r": 40,
+   "roads": [
+    "highway"
+   ],
+   "note": "GWB approach interchange, Fort Lee: junction planes 77-89% cross-slope (C4/C5)",
+   "source": "#599 findings (2026-12-07)"
+  },
+  {
+   "id": "tmx-trench-height",
+   "x": -8331,
+   "z": -4048,
+   "property": "height_vs_dem_max",
+   "threshold": 1.0,
+   "r": 40,
+   "roads": [
+    "highway"
+   ],
+   "note": "Trans-Manhattan Expressway trench: highway heights from rules, not the roadbed (C5)",
+   "source": "#599 findings (2026-12-07)"
+  },
+  {
+   "id": "tmx-portal-e",
+   "x": -8331,
+   "z": -4048,
+   "property": "portal_near",
+   "threshold": 15,
+   "note": "Trans-Manhattan Expressway: mapped tunnel portal; the game tube ends ~220 m away (C3)",
+   "source": "#599 findings (2026-12-07)"
+  },
+  {
+   "id": "holland-portal-a",
+   "x": -6171,
+   "z": 10712,
+   "property": "portal_near",
+   "threshold": 15,
+   "note": "Holland Tunnel, mapped portal (passes today: keep it)",
+   "source": "#599 findings (2026-12-07)"
+  },
+  {
+   "id": "holland-portal-b",
+   "x": -6132,
+   "z": 10903,
+   "property": "portal_near",
+   "threshold": 15,
+   "note": "Holland Tunnel, mapped portal; the game tube ends ~200 m away (C3)",
+   "source": "#599 findings (2026-12-07)"
+  },
+  {
+   "id": "lincoln-portal-a",
+   "x": -9708,
+   "z": 7509,
+   "property": "portal_near",
+   "threshold": 15,
+   "note": "Lincoln Tunnel, mapped portal (passes today: keep it)",
+   "source": "#599 findings (2026-12-07)"
+  },
+  {
+   "id": "lincoln-portal-b",
+   "x": -9747,
+   "z": 7773,
+   "property": "portal_near",
+   "threshold": 15,
+   "note": "Lincoln Tunnel approach, Weehawken: mapped portal ~250 m from any game tube end (C3)",
+   "source": "#599 findings (2026-12-07)"
+  },
+  {
+   "id": "lincoln-helix-traffic",
+   "x": -9672,
+   "z": 7657,
+   "property": "traffic_on_deck",
+   "threshold": 0.3,
+   "r": 40,
+   "note": "Lincoln Tunnel helix: traffic on the deck (C1, fixed in #600 for tubes)",
+   "source": "#599 findings (2026-12-07)"
+  },
+  {
+   "id": "fdr-un-tube",
+   "x": -4743,
+   "z": 6571,
+   "property": "structure",
+   "threshold": "tunnel",
+   "r": 8,
+   "roads": [
+    "highway"
+   ],
+   "note": "FDR Drive at the UN: the mapped 450 m tunnel; this carriageway is drawn as an open cut, the other is in a tube (C3)",
+   "source": "#599 findings (2026-12-07)"
+  },
+  {
+   "id": "fdr-un-portal-s",
+   "x": -4739,
+   "z": 6335,
+   "property": "portal_near",
+   "threshold": 15,
+   "note": "FDR at the UN, south mapped portal (C3)",
+   "source": "#599 findings (2026-12-07)"
+  },
+  {
+   "id": "fdr-un-portal-n",
+   "x": -4744,
+   "z": 6786,
+   "property": "portal_near",
+   "threshold": 15,
+   "note": "FDR at the UN, north mapped portal (C3)",
+   "source": "#599 findings (2026-12-07)"
+  },
+  {
+   "id": "battery-underpass-portal",
+   "x": -5683,
+   "z": 13021,
+   "property": "portal_near",
+   "threshold": 15,
+   "note": "Battery Park Underpass, mapped portal ~120 m from the game tube end (C3)",
+   "source": "#599 findings (2026-12-07)"
+  },
+  {
+   "id": "bbt-portal-ny",
+   "x": -5137,
+   "z": 13156,
+   "property": "portal_near",
+   "threshold": 15,
+   "note": "Brooklyn-Battery Tunnel, Manhattan portal (passes today: keep it)",
+   "source": "#599 findings (2026-12-07)"
+  },
+  {
+   "id": "bbt-portal-west",
+   "x": -5584,
+   "z": 12937,
+   "property": "portal_near",
+   "threshold": 15,
+   "note": "Brooklyn-Battery Tunnel approach, mapped portal ~22 m off (C3)",
+   "source": "#599 findings (2026-12-07)"
+  },
+  {
+   "id": "bbt-portal-height",
+   "x": -5160,
+   "z": 13140,
+   "property": "height_vs_dem_max",
+   "threshold": 1.0,
+   "r": 40,
+   "roads": [
+    "highway"
+   ],
+   "note": "Brooklyn-Battery portal approach: road 6.4 m below the measured ground at the median of portals (C3)",
+   "source": "#599 findings (2026-12-07)"
+  },
+  {
+   "id": "parkave-tunnel-portal",
+   "x": -5665,
+   "z": 7079,
+   "property": "portal_near",
+   "threshold": 15,
+   "note": "Park Ave tunnel, Grand Central: mapped portal ~650 m from any game tube (C3)",
+   "source": "#599 findings (2026-12-07)"
+  },
+  {
+   "id": "parkave-viaduct",
+   "x": -5563,
+   "z": 6924,
+   "property": "structure",
+   "threshold": "bridge",
+   "r": 20,
+   "note": "Park Ave viaduct round Grand Central is a bridge; no bridge within 80 m of this spot today (spot from #603's test link: confirm in the viewer)",
+   "source": "#599 findings (2026-12-07)"
+  },
+  {
+   "id": "cp79-traffic",
+   "x": -6436,
+   "z": 3896,
+   "property": "traffic_on_deck",
+   "threshold": 0.3,
+   "r": 30,
+   "note": "Central Park 79th St transverse tube: traffic was 6 m off its floor (C1, fixed in #600: keep it)",
+   "source": "#599 findings (2026-12-07)"
+  },
+  {
+   "id": "riverside-viaduct",
+   "x": -8318,
+   "z": -54,
+   "property": "structure",
+   "threshold": "bridge",
+   "r": 10,
+   "note": "Riverside Drive viaduct at 125th St is a bridge (passes today: keep it)",
+   "source": "#599 findings (2026-12-07)",
+   "roads": [
+    "main"
+   ]
+  },
+  {
+   "id": "battery-road-end-step",
+   "x": -5605,
+   "z": 12847,
+   "property": "no_step",
+   "threshold": 0.05,
+   "r": 20,
+   "note": "Road end 26.8 m off (roadcheck, C6)",
+   "source": "#599 findings (2026-12-07)"
+  }
+ ]
+}
