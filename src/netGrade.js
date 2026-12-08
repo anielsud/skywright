@@ -31,7 +31,7 @@ export function resample(pts, step, closed = false) {
 // Real places: OSM roads get a profile too (smoothed, grade-limited, mapped bridges kept as straight decks), so they
 // can be carved in and driven like the planned ones. Reads the raw fine heights (w.Hh0).
 export function gradeReal(w, net, ground = null, shapes = true) { /* (ground: the layout's natural ground, world.js; else the raw fine grid. shapes: false, the caller works the junctions' shapes out once it's done with the network) */
-  const city = !!w.loc.city;
+  const city = !!w.loc.city, mapped = !!w.real?.structures; /* (mapped: the place's mapped structures, its measured roads' switch on: realworld.js) */
   const roadK = new Map(net.roads.map((r, k) => [r, k]));
   const terr = ground || gridSampler(w, w.Hh0, w.hR0), wl = w.waterLevel;
   // Ways are graded longest first; each is pinned to the ways already done wherever it meets them (#228):
@@ -87,6 +87,9 @@ export function gradeReal(w, net, ground = null, shapes = true) { /* (ground: th
   const grounded = new Set();
   for (const rd of net.roads) if (!rd.baked) for (const [j, nd] of rd.jn || []) if ((!rd.bridge?.[j] && !rd.tunnel) || j === 0 || j === rd.pts.length - 1) grounded.add(nd); // (not out on a bridge, nor inside a tunnel; its ends, the portals, are on the ground)
   for (const rd of net.roads) if (!rd.baked) for (const [j, nd] of rd.jn || []) if (grounded.has(nd) && !nodeY.has(nd) && carUse.get(nd) !== 1) { const p = rd.pts[j]; nodeY.set(nd, Math.max(wl + 0.6, (terr(p.x, p.z) * 2 + terr(p.x + 9, p.z) + terr(p.x - 9, p.z) + terr(p.x, p.z + 9) + terr(p.x, p.z - 9)) / 6)); }
+  // (the mapped structures: a mapped portal's node at the measured roadbed just out of it, structures.py, not the ground's
+  // average round it: the cut's floor, not the hill the tunnel goes into)
+  if (mapped) for (const rd of net.roads) if (rd.tunnel) for (const [j, nd] of rd.jn || []) { const y = j === 0 ? rd.portalA : j === rd.pts.length - 1 ? rd.portalB : null; if (y != null) nodeY.set(nd, Math.max(wl + 0.6, y)); }
   // a junction is only made level (a box) where its neighbours along each arm can still be reached at a street's
   // grade from its mouth: on a steep street with a junction every 15-20 m, level boxes would leave a wall between
   // them (Bora Bora's hillside lanes); those junctions keep their roads' own grades (junctionShapes: a warped box)
@@ -175,7 +178,8 @@ export function gradeReal(w, net, ground = null, shapes = true) { /* (ground: th
       const q = m.rd, k = q.pts.length, at = (j) => m.start + (m.rev ? k - 1 - j : j);
       q.terr = new Float32Array(k); q.wet = new Uint8Array(k); q.bridge = [];
       for (let j = 0; j < k; j++) { const a = at(j); q.pts[j].y = P[a].y; q.terr[j] = rd.terr[a]; q.wet[j] = rd.wet[a]; q.bridge.push(rd.bridge[a]); }
-      if (q.tunnel) { // where the tunnel is a tube: 8 m of ground over it (less: an open cutting, carved), or below the water; one tube from the first such point to the last (no portals inside it)
+      if (q.tunnel && mapped) q.tube = q.pts.map(() => true); // (the mapped structures (measured roads, #603 step 4): the tube is the mapped tunnel, its portals its ends; tubes.js dives it)
+      else if (q.tunnel) { // where the tunnel is a tube: 8 m of ground over it (less: an open cutting, carved), or below the water; one tube from the first such point to the last (no portals inside it)
         const o = q.width / 2 + 3, tb = q.pts.map((p, i) => { const a = q.pts[Math.max(0, i - 1)], b = q.pts[Math.min(q.pts.length - 1, i + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, rx = -(b.z - a.z) / l * o, rz = (b.x - a.x) / l * o;
           return Math.min(terr(p.x, p.z), terr(p.x + rx, p.z + rz), terr(p.x - rx, p.z - rz)) - p.y > 8 || p.y < wl - 0.3; }), a = tb.indexOf(true), b = tb.lastIndexOf(true); // (the ground clears the tube either side too: no hillside inside the opening)
         q.tube = tb.map((_, i) => a >= 0 && i >= a && i <= b);
