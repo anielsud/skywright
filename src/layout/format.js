@@ -6,7 +6,9 @@
 //
 // A chunk file (assets/real/<id>/layout/<ix>_<iz>.<hash>.bin.gz; listed in layout/index.json), little-endian: the solved
 // network within the bake's NET_PAD of the chunk, and its plazas; the outlines are worked out from them (outline.js)
-//   uint32 header length, JSON header { v, ix, iz, x0, z0, size, city, runs, sp (shape points), st (stations), jn, na, ap }, padded
+//   uint32 header length, JSON header { v, ix, iz, x0, z0, size, city, runs, sp (shape points), st (stations), jn, na, ap,
+//                    wj (1: measured roads, #603 step 3: the junctions' planes not used, rules.js streetH0, but those of jp: their
+//                    indexes, a deck's or a tube's, step 4's) }, padded
 //   rk uint8 x 6     per road: kind (RKINDS), flags (minor 1, one-way 2, surf << 2, a bridge's deck 16, a tunnel's tube 32,
 //                    a railway's other track in a tube shared with another's 64: its rails only, bake.js mergeBores),
 //                    half width dm, pavement dm, lanes, ends (it stops where a deck begins: at its first point 1, its last 4;
@@ -42,7 +44,7 @@ export function stations(xs, zs, unit = 1) { const out = [[xs[0], zs[0]]]; for (
 
 // Q (integers): { ix, iz, x0, z0, size, city, areas: [{ surf, x[], z[] (cm from the corner) }], runs: [{ k, flags, hw, pave, lanes, x[], z[], h[] (cm) }], jn: [{ x, z, r (cm), y (mm), gx, gz (1e-4) }] }
 export function encodeLayout(Q) {
-  const sp = Q.runs.reduce((s, r) => s + r.x.length, 0), st = Q.runs.reduce((s, r) => s + r.h.length, 0), H = { v: LAYOUT_V, ix: Q.ix, iz: Q.iz, x0: Q.x0, z0: Q.z0, size: Q.size, city: Q.city ? 1 : 0, runs: Q.runs.length, sp, st, jn: Q.jn.length, na: Q.areas.length, ap: Q.areas.reduce((n, a) => n + a.x.length, 0) };
+  const sp = Q.runs.reduce((s, r) => s + r.x.length, 0), st = Q.runs.reduce((s, r) => s + r.h.length, 0), H = { v: LAYOUT_V, ix: Q.ix, iz: Q.iz, x0: Q.x0, z0: Q.z0, size: Q.size, city: Q.city ? 1 : 0, runs: Q.runs.length, sp, st, jn: Q.jn.length, na: Q.areas.length, ap: Q.areas.reduce((n, a) => n + a.x.length, 0), ...(Q.warp ? { wj: 1, jp: Q.jn.flatMap((j, i) => (j.plane ? [i] : [])) } : {}) }; /* (wj: the place's measured roads (#603 step 3): its junctions no planes but those listed in jp, rules.js) */
   const A = { ac: Uint16Array.from(Q.areas, (a) => a.x.length), ak: Uint8Array.from(Q.areas, (a) => a.surf), a0: new Int32Array(H.na * 2), ad: new Int16Array(Math.max(0, H.ap - H.na) * 2),
     rk: new Uint8Array(H.runs * 8), rn: new Uint16Array(H.runs), r0: new Int32Array(H.runs * 3), rd: new Int16Array(Math.max(0, sp - H.runs) * 2), rh: new Int16Array(Math.max(0, st - H.runs)), jx: new Int32Array(H.jn * 4), jg: new Int16Array(H.jn * 2), eg: new Uint16Array(0), op: new Uint16Array(0), oe: new Uint16Array(0), ok: new Uint8Array(0) };
   let d = 0, e = 0; Q.runs.forEach((r, i) => { A.rk.set([r.k, r.flags, r.hw, r.pave, r.lanes, r.ends || 0, (r.skA || 0) + 128, (r.skB || 0) + 128], i * 8); A.rn[i] = r.x.length; A.r0.set([r.x[0], r.z[0], r.h[0]], i * 3); for (let s = 1; s < r.x.length; s++, d++) A.rd.set([r.x[s] - r.x[s - 1], r.z[s] - r.z[s - 1]], d * 2); for (let s = 1; s < r.h.length; s++, e++) A.rh[e] = r.h[s] - r.h[s - 1]; });
@@ -68,7 +70,7 @@ export function decodeLayout(buf) {
     St.forEach(([x, z], s) => { if (s) y += A.rh[e++]; pts[s * 2] = H.x0 + x / 100; pts[s * 2 + 1] = H.z0 + z / 100; h[s] = y / 100; });
     const shape = new Float64Array(n * 2); for (let q = 0; q < n; q++) { shape[q * 2] = H.x0 + xs[q] / 100; shape[q * 2 + 1] = H.z0 + zs[q] / 100; }
     const k = A.rk.subarray(i * 8, i * 8 + 8); runs.push({ kind: RKINDS[k[0]], minor: !!(k[1] & 1), oneway: !!(k[1] & 2), surf: (k[1] >> 2) & 3, off: k[1] & 16 ? 'deck' : k[1] & 32 ? 'tube' : k[1] & 64 ? 'rails' : null, cutA: k[5] & 1 ? 'deck' : k[5] & 2 ? 'tube' : null, cutB: k[5] & 4 ? 'deck' : k[5] & 8 ? 'tube' : null, hw: k[2] / 10, pave: k[3] / 10, lanes: k[4], skA: (k[6] - 128) * Math.PI / 180, skB: (k[7] - 128) * Math.PI / 180, pts, h, shape }); }
-  const junctions = []; for (let i = 0; i < H.jn; i++) junctions.push({ x: H.x0 + A.jx[i * 4] / 100, z: H.z0 + A.jx[i * 4 + 1] / 100, r: Math.abs(A.jx[i * 4 + 2]) / 100, lx: A.jx[i * 4 + 2] < 0, y0: A.jx[i * 4 + 3] / 1000, gx: A.jg[i * 2] / 1e4, gz: A.jg[i * 2 + 1] / 1e4 });
+  const junctions = [], jp = new Set(H.jp || []); for (let i = 0; i < H.jn; i++) junctions.push({ ...(jp.has(i) ? { plane: true } : {}), x: H.x0 + A.jx[i * 4] / 100, z: H.z0 + A.jx[i * 4 + 1] / 100, r: Math.abs(A.jx[i * 4 + 2]) / 100, lx: A.jx[i * 4 + 2] < 0, y0: A.jx[i * 4 + 3] / 1000, gx: A.jg[i * 2] / 1e4, gz: A.jg[i * 2 + 1] / 1e4 });
   const areas = []; let ad = 0, X0 = Math.round(H.x0 * 100), Z0 = Math.round(H.z0 * 100);
   for (let i = 0; i < H.na; i++) { let x = A.a0[i * 2], z = A.a0[i * 2 + 1]; const ring = [[X0 + x, Z0 + z]]; for (let s = 1; s < A.ac[i]; s++, ad++) { x += A.ad[ad * 2]; z += A.ad[ad * 2 + 1]; ring.push([X0 + x, Z0 + z]); } areas.push({ surf: A.ak[i], ring }); }
   let edge = null; if (H.ne) { edge = new Int32Array(A.eg.length / 2 * 3); const S = Math.round(H.size * 100); let q = 0, o = 0;
@@ -77,7 +79,7 @@ export function decodeLayout(buf) {
     const P = [], E = [], edgeBits = new Map(); let x = 0, z = 0; for (let i = 0; i < H.no[0]; i++) { x = (x + A.op[i * 2]) & 0xffff; z = (z + A.op[i * 2 + 1]) & 0xffff; const X = X0 + x, Z = Z0 + z; if (x === 0 || z === 0 || x === S || z === S) edgeBits.set(i, bits.get(X * 1e7 + Z) || 0); P.push([X, Z]); }
     let a = 0; for (let i = 0; i < H.no[1]; i++) { a = (a + A.oe[i * 2]) & 0xffff; E.push([a, (a + A.oe[i * 2 + 1]) & 0xffff, A.ok[i]]); }
     outline = { P, E, edgeBits, area: null }; }
-  return { ...H, net: { runs, junctions }, areas, edge, outline }; // (edge: Int32Array x, z (cm), regions per edge point, or null; outline: the stored outlines (outline.js chunkOutlines's), or null)
+  return { ...H, net: { runs, junctions, warp: !!H.wj }, areas, edge, outline }; // (edge: Int32Array x, z (cm), regions per edge point, or null; outline: the stored outlines (outline.js chunkOutlines's), or null)
 }
 // a chunk's bytes (encodeLayout's, without edge points) with its edge points added: edge Int32Array x, z (cm), regions
 // (mesh.js stats.edge); and, for the densest chunks, its outlines (outline: { P, E } as chunkOutlines gives them, mesh.js stats.outline)
