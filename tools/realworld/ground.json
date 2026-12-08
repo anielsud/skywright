@@ -1,0 +1,8 @@
+{
+ "nyc": {
+  "on": false,
+  "areas": null,
+  "base": "4d0d9809927ab5dae0aace579f88211b5a711175",
+  "cityBase": "c29136ab5f909b98194995214016378a36955630"
+ }
+}
