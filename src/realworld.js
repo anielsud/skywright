@@ -538,7 +538,9 @@ class RealData {
         // (a tunnel cut where it's still underground: that end comes up to the ground (roads.js: not under there), so the
         // road ramps down to a portal instead of starting at the bottom of a hole, #358)
         const pY = tunnel && this.structures?.tunnels[k]; // (a mapped portal's measured height, at the way's own end: structures.py)
-        roads.push({ pts: rp, ...props, bridge: rp.map(() => W.bridge), jn, ...(tunnel && (cut[0] || cut[1]) ? { cutEnds: cut } : {}), ...(pY?.[3] != null && !cut[0] ? { portalA: pY[3] } : {}), ...(pY?.[4] != null && !cut[1] ? { portalB: pY[4] } : {}), ...(W.bridge && this.structures ? { mapped: true } : {}) }); /* (mapped: a bridge OSM maps, not a deck the network adds: the mapped structures' decks, tubes.js deckEnvelope) */
+        const dM = W.bridge && this.structures?.decks?.[k]; // (its deck's measured heights, every dM[0] m along the way from its first point: tools/roads/dsm_decks.py, #603 step 4c; tubes.js measuredDecks)
+        const deckM = dM ? (() => { const out = [], st = dM[0]; let s = 0, q = 1; for (let i = 0; i + 1 < W.n && q < dM.length; i++) { const ax = R.x[W.s + i], az = R.z[W.s + i], l = Math.hypot(R.x[W.s + i + 1] - ax, R.z[W.s + i + 1] - az); while (q < dM.length && (q - 1) * st <= s + l + 1e-6) { const f = l > 0 ? ((q - 1) * st - s) / l : 0; out.push(ax + (R.x[W.s + i + 1] - ax) * f, az + (R.z[W.s + i + 1] - az) * f, dM[q] == null ? NaN : dM[q] / 100); q++; } s += l; } return out; })() : null;
+        roads.push({ pts: rp, ...props, bridge: rp.map(() => W.bridge), jn, ...(tunnel && (cut[0] || cut[1]) ? { cutEnds: cut } : {}), ...(pY?.[3] != null && !cut[0] ? { portalA: pY[3] } : {}), ...(pY?.[4] != null && !cut[1] ? { portalB: pY[4] } : {}), ...(W.bridge && this.structures ? { mapped: true } : {}), ...(deckM ? { deckM } : {}) }); /* (mapped: a bridge OSM maps, not a deck the network adds: the mapped structures' decks, tubes.js deckEnvelope) */
       }
     }
     // longest first: roads[0] is what the World calls "the road"; the ways off the street network after every street

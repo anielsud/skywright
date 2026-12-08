@@ -16,6 +16,7 @@ import { diveProfile, twinAnd, railMouths, clearUnder, DIVE_K, TUBE_STEP, COVER 
 import { naturalGround, TUBE_H, TUBE_SIDE, DECK_SIDE, DECK_DEPTH } from './rules.js';
 
 const BUILT_SPAN = 150; /* (m: a road between two built points nearer than this, one a portal or a deck, a straight line, #358) */
+const END_REACH = 12, END_SLACK = 0.02; /* (measured roads: a junction this far along a road from a deck's or tube's end follows it, #603 step 4c) */
 const SIDE_ROAD_DY = 4, GROUND_AVG = 20, GROUND_AVG_MAIN = 50, RAIL_AVG = 40, CROSS_CORE = 15, CROSS_FADE = 45, SIDE_PAD = 1, SIDE_OVERLAP = 0.2, MERGE_COS = 0.5; // (SIDE_OVERLAP: two roads, their carriageways overlapping by this or more within ~60 deg of each other (MERGE_COS; a merge or a diverge; steeper, a crossing: a junction's or a bridge's): held level (a sliver less: OSM's lines' noise, two ways), #358) // (SIDE_PAD: a road's verge, past its half width, in its footprint for a track beside it) // m: the natural ground averaged along a road (outside a city) and a railway over this, for its pull (#358)
 const CHAIN_COS = Math.cos(Math.PI / 6), SU_MOD = 360; // (SU_MOD: a multiple of every markings' and slabs' period, runtime.js)
 const LAYER_GAP = 2, PIN_W = 1e4, SEG = 8, MARGIN = 150, ARC = 8, SIMPLIFY = 25, SHAPE_TOL = 15, EDGE_STEP = 4, NET_PAD = 75; // (NET_PAD: the network stored with a chunk reaches this far past it: past every rule's reach, rules.js)
@@ -272,6 +273,16 @@ export function bakeLayout(w, chunks, log = () => {}, opts = {}) {
   toPlane(); const memberOf = new Map(); JN.forEach((J, q) => { for (const k of J.m) memberOf.set(k, q); }); /* (measured roads: a junction's stations held where the smoothing left them, on no plane) */
   const member = { has: (k) => memberOf.has(k) || pins.has(k) }, inOne = (a, b) => memberOf.has(a) && memberOf.get(a) === memberOf.get(b);
   const isMem = new Uint8Array(nv), one = new Uint8Array(ne); for (let k = 0; k < nv; k++) isMem[k] = member.has(k) ? 1 : 0; for (let e = 0; e < ne; e++) one[e] = inOne(EA[e], EB[e]) ? 1 : 0; // (enforce's: typed, as above)
+  /* (measured roads, #603 step 4c: a junction within END_REACH m along a road of a deck's or tube's end (pinned) and further off
+     its height than the road's grade allows between them (the deck step: a member held where the smoothing left it, 1-10 m
+     from an end metres higher, #613) follows the end: its stations free, its own edges held to the grade like a road's, so
+     the end's pin carries the junction up or down and its other arms ramp away within their grades) */
+  if (M) { const soft = new Set();
+    for (const r of runs) { if (r.minor && r.rail < 0) continue; const n = r.vars.length;
+      for (const [c, i0, dir] of [[r.cutA, 0, 1], [r.cutB, n - 1, -1]]) { const p = r.vars[i0]; if (!c || !isPin[p]) continue;
+        for (let i = i0 + dir; i >= 0 && i < n && Math.abs(r.s[i] - r.s[i0]) <= END_REACH; i += dir) { const k = r.vars[i], q = memberOf.get(k); if (q == null) { if (isPin[k]) break; continue; } if (!isPin[k] && Math.abs(h[k] - h[p]) > r.grade * Math.abs(r.s[i] - r.s[i0]) + END_SLACK) soft.add(q); break; } } }
+    for (const q of [...soft]) if (JN[q].lx || JN[q].m.some((k) => railVar.has(k))) soft.delete(q); /* (not a level crossing's, nor one a railway runs through: its track and road stay level, held) */
+    for (const q of soft) for (const k of JN[q].m) if (!isPin[k]) isMem[k] = 0; for (let e = 0; e < ne; e++) if (one[e] && soft.has(memberOf.get(EA[e]))) one[e] = 0; T.softJunctions = soft.size; }
   // (each road station between two others on its way, off the junctions and pins: at most its vertical curve's offset from the
   // line between them, VC * la * lb / 2; the excess shared, the station half and its neighbours a quarter each (a fixed one's
   // share to the others). Before the grade limits in each pass, so the limits have the last word)

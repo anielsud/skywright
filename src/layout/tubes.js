@@ -492,3 +492,34 @@ function insertAt(rd, i, f, j = i - 1) { const P = rd.pts, a = P[j], b = P[j + 1
 // points every step m along road rd's segments where ok(i) (from the end: indices before stay put) -> whether any
 function densify(rd, ok, step) { let any = false; for (let i = rd.pts.length - 2; i >= 0; i--) { if (!ok(i)) continue; const a = rd.pts[i], b = rd.pts[i + 1], m = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / step);
     for (let s = m - 1; s >= 1; s--) { insertAt(rd, i + 1, s / (s + 1), i); any = true; } } return any; } // (the next point already s + 1 of m along: this one s of them)
+// The decks at their measured heights (#603 step 4c, the measured roads: the mapped structures' structures.json "decks",
+// tools/roads/dsm_decks.py: the LiDAR's surface over each bridge way every few metres, smoothed). Each road's deck (a run of
+// bridge points) is moved by the measured height less its own, that offset interpolated along the run between the measured
+// stations, carried level past the last one to the run's end (a stacked interchange's lower ramp, under a deck the survey
+// sees instead: unmeasured), and to nothing at a suspended span's end (bake.py's baked deck: a landmark bridge's, #576), so the
+// approach meets the span where it is. A deck point a road ends at (the approach, another OSM way on from it) and a deck's point
+// shared with another's at about its height move with it, the two met at their mean. A suspended span's baked profile
+// (bake.py bridge_profiles) stays. -> how many decks moved, and the largest move
+export const DECK_NEAR_M = 3, DECK_OFF_MAX = 12, TUBE_NEAR = 60, DECK_ENDS_HELD = true; /* (m: a deck point's measured station at most this far off its line; a measured height at most this far off the network's) */
+export function measuredDecks(roads) { const st = { measuredDecks: 0, measuredMax: 0 }, P2 = (p) => Math.round(p.x * 2) + ',' + Math.round(p.z * 2), moved = new Map();
+  const TE = new Map(), C = 50; for (const rd of roads) { const T = rd.tube; if (!T?.some(Boolean)) continue; rd.pts.forEach((p, i) => { if (T[i] && (!T[i - 1] || !T[i + 1])) { const k = Math.floor(p.x / C) * 100003 + Math.floor(p.z / C); (TE.get(k) || TE.set(k, []).get(k)).push(p); } }); }
+  const nearTube = (p) => { for (let i = Math.floor(p.x / C) - 2; i <= Math.floor(p.x / C) + 2; i++) for (let j = Math.floor(p.z / C) - 2; j <= Math.floor(p.z / C) + 2; j++) for (const q of TE.get(i * 100003 + j) || []) if (Math.hypot(q.x - p.x, q.z - p.z) < TUBE_NEAR) return true; return false; }; /* (a deck within TUBE_NEAR m of a tube's end stays where the network put it: its approach is the portal's, held to its cover) */
+  const fixedAt = new Set(); for (const rd of roads) if (rd.baked) for (const k of [0, rd.pts.length - 1]) fixedAt.add(P2(rd.pts[k]));
+  if (DECK_ENDS_HELD) for (const rd of roads) { if (rd.kind === 'rail' || rd.closed) continue; const n = rd.pts.length; for (let k = 0; k < n; k++) if (!rd.bridge?.[k] && ((k > 0 && rd.bridge?.[k - 1]) || (k + 1 < n && rd.bridge?.[k + 1]) || k === 0 || k === n - 1)) fixedAt.add(P2(rd.pts[k])); } /* (DECK_ENDS_HELD: a deck's end where a road on the ground goes on from it stays where the network put it (its approach's ramp, held within its grade); the measured heights shape the deck between) */ /* (a suspended span's ends (a landmark bridge's, #576): the approach's deck meets it where it is, its offset 0 there) */
+  for (const rd of roads) { const M = rd.deckM; if (!M || rd.baked || !rd.bridge?.some(Boolean)) continue; const P = rd.pts, n = P.length, B = rd.bridge;
+    const yAt = (p) => { let bd = DECK_NEAR_M, y = NaN; for (let q = 0; q + 3 < M.length; q += 3) { const ax = M[q], az = M[q + 1], dx = M[q + 3] - ax, dz = M[q + 4] - az, L2 = dx * dx + dz * dz; if (!(L2 > 1e-6) || !(M[q + 2] === M[q + 2]) || !(M[q + 5] === M[q + 5])) continue; const t = Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.z - az) * dz) / L2)), d = Math.hypot(p.x - ax - dx * t, p.z - az - dz * t); if (d < bd) { bd = d; y = M[q + 2] + (M[q + 5] - M[q + 2]) * t; } } return y; };
+    for (let a = 0; a < n; a++) { if (!B[a]) continue; let b = a; while (b + 1 < n && B[b + 1]) b++; if (b === a) continue; if (P.slice(a, b + 1).some(nearTube)) { a = b; continue; }
+      const S = [0]; for (let k = a + 1; k <= b; k++) S.push(S[S.length - 1] + Math.hypot(P[k].x - P[k - 1].x, P[k].z - P[k - 1].z));
+      const off = []; for (let k = a; k <= b; k++) { const y = yAt(P[k]); off.push(y === y && Math.abs(y - P[k].y) <= DECK_OFF_MAX ? y - P[k].y : NaN); } /* (DECK_OFF_MAX m or more off: the survey saw something else there (a building over it, a deck the OSM line misses)) */
+      if (fixedAt.has(P2(P[a]))) off[0] = 0; if (fixedAt.has(P2(P[b]))) off[b - a] = 0;
+      const got = off.map((o, i) => (o === o ? i : -1)).filter((i) => i >= 0); if (!got.length || got.every((i) => off[i] === 0)) { a = b; continue; }
+      for (let i = 0; i < off.length; i++) { if (off[i] === off[i]) continue; let lo = -1, hi = -1; for (const g of got) { if (g < i) lo = g; else if (hi < 0) hi = g; } off[i] = lo < 0 ? off[hi] : hi < 0 ? off[lo] : off[lo] + (off[hi] - off[lo]) * (S[i] - S[lo]) / (S[hi] - S[lo]); }
+      let mx = 0; for (let k = a; k <= b; k++) { const d = off[k - a]; if (Math.abs(d) < 0.005) continue; const key = P2(P[k]); (moved.get(key) || moved.set(key, []).get(key)).push([P[k], P[k].y, P[k].y + d]); P[k].y += d; mx = Math.max(mx, Math.abs(d)); }
+      if (mx) { st.measuredDecks++; st.measuredMax = Math.max(st.measuredMax, mx); } a = b; } }
+  // (each moved point's node: the deck points there within LEVEL_DY of each other (before) at their mean; a road's end there at the
+  // deck's old height (its approach) to it too)
+  for (const [key, L] of moved) { const m = L.reduce((s, q) => s + q[2], 0) / L.length; if (L.every((q) => Math.abs(q[1] - L[0][1]) <= LEVEL_DY)) for (const q of L) q[0].y = m; }
+  for (const rd of roads) { if (rd.kind === 'rail' || rd.closed) continue; for (const k of [0, rd.pts.length - 1]) { const p = rd.pts[k]; if (rd.bridge?.[k]) continue; const L = moved.get(P2(p)); if (!L) continue; const q = L.find((e) => Math.abs(e[1] - p.y) <= LEVEL_DY && e[0] !== p); if (q) p.y = q[0].y; } }
+  for (const rd of roads) delete rd.deckM; /* (read: not the network bake's, netBake.js stores plain values) */
+  return st;
+}

@@ -56,7 +56,12 @@ export function railSide(pc, o, at, refine = false) {
 // crossing would ramp that far; the bake holds the railway under the deck, deckCeil):
 // its segments over the bed a deck too (g: the natural ground; without it, none), #358
 export const DECK_EXT = 30, RAIL_BED = 4, UNDER_CLEAR = 2.5; // (RAIL_BED: past the line, a bed and its shoulders: a deck ending at 2 m ended on the bed, its end at the bed's height, #358 -3,9)
-export function decksOverRails(roads, rails, g = null) {
+// fromData (the mapped structures, the measured roads' switch on, #603 step 4c): a deck's end at a way's end carried on into
+// each way going on from that node over the bed the same way, up to DECK_EXT m out along it (OpenStreetMap splits a street's
+// bridge over the tracks into ways at its junctions, and maps the pieces over the bed's edge with no bridge: the street went
+// to the ground over the rails, #613). Only a deck OSM puts on a layer over the ground's: a layer-0 bridge by the tracks is
+// a road at their level, its crossings level crossings
+export function decksOverRails(roads, rails, g = null, fromData = false) {
   const C = 25, grid = new Map(), key = (i, j) => i * 100003 + j;
   for (const [, br, f] of rails || []) { if (br) continue; for (let k = 0; k + 3 < f.length; k += 2) { /* (a tunnel's way too: its ends an open cut, a bed on the ground, where it dives (tubes.js), #358 -3,9) */ const sg = [f[k], f[k + 1], f[k + 2], f[k + 3]];
     for (let i = Math.floor(Math.min(sg[0], sg[2]) / C); i <= Math.floor(Math.max(sg[0], sg[2]) / C); i++) for (let j = Math.floor(Math.min(sg[1], sg[3]) / C); j <= Math.floor(Math.max(sg[1], sg[3]) / C); j++) (grid.get(key(i, j)) || grid.set(key(i, j), []).get(key(i, j))).push(sg); } }
@@ -71,9 +76,16 @@ export function decksOverRails(roads, rails, g = null) {
     for (let i = 0; i + 1 < n; i++) { if (rd.bridge?.[i] && rd.bridge?.[i + 1]) continue; if (rd.tube?.[i] && rd.tube?.[i + 1]) continue; const X = crossAt(P[i], P[i + 1]); if (!X) continue; const gy = g(X.x, X.z); if (!(P[i].y + (P[i + 1].y - P[i].y) * X.t - gy >= UNDER_CLEAR)) continue;
       B ??= (rd.bridge ? rd.bridge.slice() : new Array(n).fill(false)); B[i] = B[i + 1] = true; }
     if (B) { rd.bridge = B; rd.underpass = true; } }
-  return roads.map((rd) => { if (rd.kind === 'rail' || rd.baked || !rd.bridge?.some(Boolean)) return rd; const P = rd.pts, n = P.length, B = rd.bridge.slice(), w = rd.width / 2 + RAIL_BED; let changed = false;
+  const ends = []; /* (fromData: [x, z, y, s]: a deck's end at its way's end, s m of DECK_EXT used on its own way) */
+  const out = roads.map((rd) => { if (rd.kind === 'rail' || rd.baked || !rd.bridge?.some(Boolean)) return rd; const P = rd.pts, n = P.length, B = rd.bridge.slice(), w = rd.width / 2 + RAIL_BED; let changed = false;
     for (let a = 0; a < n; a++) { if (!rd.bridge[a] || (a > 0 && rd.bridge[a - 1])) continue; let b = a; while (b + 1 < n && rd.bridge[b + 1]) b++; if (b === a) { continue; } /* (each deck: its first point a, its last b) */
-      for (const [e, st] of [[a, -1], [b, 1]]) { let s = 0; for (let i = e; i + st >= 0 && i + st < n; i += st) { const p = P[i], q = P[i + st]; s += Math.hypot(q.x - p.x, q.z - p.z); if (s > DECK_EXT || !over(p, q, w)) break; B[i + st] = true; changed = true; } }
+      for (const [e, st] of [[a, -1], [b, 1]]) { let s = 0, i = e; for (; i + st >= 0 && i + st < n; i += st) { const p = P[i], q = P[i + st]; s += Math.hypot(q.x - p.x, q.z - p.z); if (s > DECK_EXT || !over(p, q, w)) break; B[i + st] = true; changed = true; } if (fromData && !rd.minor && !rd.closed && (rd.layer || 0) > 0 && (i === 0 || i === n - 1) && s <= DECK_EXT) ends.push([P[i].x, P[i].z, P[i].y, s]); }
       a = b; }
     if (changed) rd.bridge = B; return rd; });
+  if (!ends.length) return out;
+  const at = new Map(), K = (x, z) => Math.round(x * 2) + ',' + Math.round(z * 2); for (const rd of out) { if (rd.kind === 'rail' || rd.baked || rd.minor || rd.closed || rd.tunnel) continue; for (const k of [0, rd.pts.length - 1]) { const key = K(rd.pts[k].x, rd.pts[k].z); (at.get(key) || at.set(key, []).get(key)).push([rd, k]); } }
+  for (const [x, z, , s0] of ends) for (const [rd, k] of at.get(K(x, z)) || []) { const P = rd.pts, n = P.length, st = k === 0 ? 1 : -1, w = rd.width / 2 + RAIL_BED; if (rd.bridge?.[k + st] && rd.bridge?.[k]) continue; /* (a way on from it there, not itself a deck at that end: another deck's at a stacked node is) */
+    let s = s0, B = null; for (let i = k; i + st >= 0 && i + st < n; i += st) { const p = P[i], q = P[i + st]; s += Math.hypot(q.x - p.x, q.z - p.z); if (s > DECK_EXT || !over(p, q, w)) break; B ??= rd.bridge ? rd.bridge.slice() : new Array(n).fill(false); B[i] = B[i + st] = true; }
+    if (B) rd.bridge = B; }
+  return out;
 }
