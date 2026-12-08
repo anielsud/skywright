@@ -230,12 +230,12 @@
   },
   {
    "id": "parkave-viaduct",
-   "x": -5563,
-   "z": 6924,
+   "x": -5675,
+   "z": 6895,
    "property": "structure",
    "threshold": "bridge",
    "r": 20,
-   "note": "Park Ave viaduct round Grand Central is a bridge; no bridge within 80 m of this spot today (spot from #603's test link: confirm in the viewer)",
+   "note": "Park Ave viaduct round Grand Central is a bridge; no bridge within 80 m of this spot today (spot from #603's test link: confirm in the viewer). 2026-12-08 (#603 step 4b): the spot was (-5563, 6924), on E 41st St by Lexington Ave, 110 m east of the viaduct: OSM maps the viaduct (way 988956476, Park Avenue, bridge=yes, layer 1) over E 41st St at x -5675, so the spot moved onto it, between 41st and 42nd St; the data needed no correction",
    "source": "#599 findings (2026-12-07)"
   },
   {

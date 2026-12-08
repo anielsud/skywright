@@ -52,8 +52,10 @@ pixels; its mosaics and windows agree with each other, and with step 2's tiles, 
     python3 tools/roads/dem_fetch.py nyc mosaic gwb -11600 -4100 -9900 -2400   # a 1 m mosaic over a game-frame box
     python3 tools/roads/dem_fetch.py nyc windows stations.json                 # 50 m windows round [[x, z], ...]
 
-The scorecard fetches any sample stations it lacks by itself, once. As of 2026-12-07 the NYC cache holds mosaics for
-the three test areas and windows for every sample station. A place with no cache still scores; only the height
+The scorecard fetches any sample stations it lacks by itself, once. `windows` asks 4 at a time (polite to the public
+server), cuts a stalled request at 40 s and retries it with backoff (5 tries), and saves the pack every 24 windows, so a
+stopped run resumes where it left off; it exits 1 if any window failed (run it again). As of 2026-12-08 (#603 step 4b)
+the NYC cache holds mosaics for the four test areas and windows for every sample station (the last 391 took 5.6 min). A place with no cache still scores; only the height
 measures are missing.
 
 ### Scorecard
@@ -161,11 +163,20 @@ Cases seeded from #599 that fail today are the targets of steps 2–4. Cases tha
       negative layer with no tunnel tag, is a road at grade (`realworld.js` `network`).
     - Every mapped tunnel is a tube from portal to portal (`netGrade.js`), not where 8 m of cover on the 13.7 m grid
       says. Each **mapped portal** is pinned at the measured roadbed just outside it: the 25th percentile of the 1 m DEM
-      3–12 m out along the approach, across the carriageway (`structures.py`), held over the water level.
+      3–12 m out along the approach, across the carriageway (`structures.py`), held over the water level, except in a
+      cut on dry land (step 4b, `netGrade.js` `PORTAL_DRY`): where the ground within 40 m either side of the approach
+      rises over the water, the portal stays at its measured roadbed under the sea level (the Battery Park Underpass's and
+      the Brooklyn-Battery Tunnel's walled troughs, ~3 m under it), and the open cut a moved mouth leaves (`dryCut`) is
+      held no higher than that.
     - Inside, the dive (`tubes.js` `diveTubes`) keeps one grade under the ground and the water, with `DATA_SLACK`
       (3 m) of the layout's fill (`rules.js` `FILL_MAX_DATA`) allowed on land: the measured ground is smoothed, so a
       headwall's cliff comes out a slope. The first `DATA_ZONE` (25 m) in from a mapped portal is a tube whatever its
       twin does; the headwall is moved in only as far as the ground (with that fill) reaches its lintel.
+    - **The lip's rim** (step 4b, `mesh.js` `rimOut`): a point of a portal's opening's rim that a paved surface shares (a
+      pavement, verge or rail bed running up to the headwall) takes the lip's height, the ground's held within the
+      headwall, wherever the paved height would leave the opening's edge outside what covers it (under the lintel
+      behind the mouth, over the headwall's top beside it). Before, those points kept the pavement's height, metres
+      under the lintel: 25 of NYC's portal-gap fallbacks.
     - **Decks** clear what's under them (`tubes.js` `deckEnvelope`, in place of `clearDecks`' half-and-half): a way
       crossing under, a way along it under its carriageway (on a lower OSM layer, whatever the graded heights say:
       the FDR viaduct over South St), and a deck on a lower layer (a stacked interchange's ramps). The raise is the

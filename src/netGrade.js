@@ -89,7 +89,13 @@ export function gradeReal(w, net, ground = null, shapes = true) { /* (ground: th
   for (const rd of net.roads) if (!rd.baked) for (const [j, nd] of rd.jn || []) if (grounded.has(nd) && !nodeY.has(nd) && carUse.get(nd) !== 1) { const p = rd.pts[j]; nodeY.set(nd, Math.max(wl + 0.6, (terr(p.x, p.z) * 2 + terr(p.x + 9, p.z) + terr(p.x - 9, p.z) + terr(p.x, p.z + 9) + terr(p.x, p.z - 9)) / 6)); }
   // (the mapped structures: a mapped portal's node at the measured roadbed just out of it, structures.py, not the ground's
   // average round it: the cut's floor, not the hill the tunnel goes into)
-  if (mapped) for (const rd of net.roads) if (rd.tunnel) for (const [j, nd] of rd.jn || []) { const y = j === 0 ? rd.portalA : j === rd.pts.length - 1 ? rd.portalB : null; if (y != null) nodeY.set(nd, Math.max(wl + 0.6, y)); }
+  // (#603 step 4b: below the water level only in a cut on dry land (the Battery Park Underpass's and the Brooklyn-Battery
+  // Tunnel's walled troughs, ~3 m under the sea level, the ground round them 2 m over it): where the ground within PORTAL_DRY m
+  // either side of the approach rises over the water (a twin's trough beside it doesn't count), on low ground (all of it under PORTAL_LOW m over
+  // the water: the waterfront the floor was for; the Queens-Midtown's Manhattan portals, 10 m under Murray Hill's streets, keep it:
+  // let down, their approach left steps, NYC -11,14); a portal by the water's edge is held over it as before)
+  const PORTAL_DRY = 40, PORTAL_LOW = 4, dryCut = (rd, j) => { const p = rd.pts[j], q = rd.pts[j === 0 ? 1 : j - 1], l = Math.hypot(q.x - p.x, q.z - p.z) || 1, nx = -(q.z - p.z) / l, nz = (q.x - p.x) / l; const hs = [-1, 1].map((s) => [0.25, 0.5, 0.75, 1].map((f) => terr(p.x + nx * s * f * PORTAL_DRY, p.z + nz * s * f * PORTAL_DRY))); return hs.every((a) => a.some((h) => h > wl + 0.6)) && hs.flat().every((h) => h < wl + PORTAL_LOW); };
+  if (mapped) for (const rd of net.roads) if (rd.tunnel) for (const [j, nd] of rd.jn || []) { const y = j === 0 ? rd.portalA : j === rd.pts.length - 1 ? rd.portalB : null; if (y != null) nodeY.set(nd, y < wl + 0.6 && rd.pts.length > 1 && dryCut(rd, j) ? y : Math.max(wl + 0.6, y)); }
   // a junction is only made level (a box) where its neighbours along each arm can still be reached at a street's
   // grade from its mouth: on a steep street with a junction every 15-20 m, level boxes would leave a wall between
   // them (Bora Bora's hillside lanes); those junctions keep their roads' own grades (junctionShapes: a warped box)

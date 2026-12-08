@@ -10,7 +10,7 @@
 import Delaunator from '../../vendor/layout/delaunator.js';
 import Constrainautor from '../../vendor/layout/constrainautor.mjs';
 import { KIND } from './format.js';
-import { makeRules, latticeGround, streetOverBed, KERB, KERB_W, PAVE_RAMP, PORTAL_CLEAR, painted, zebra } from './rules.js';
+import { makeRules, latticeGround, streetOverBed, KERB, KERB_W, PAVE_RAMP, PORTAL_CLEAR, painted, zebra, portalUV, portalTopAt, PORTAL_T, PORTAL_FOOT, SILL, TUBE_H, FLUSH } from './rules.js';
 import { chunkOutlines, gores } from './outline.js';
 import { wallsOf, WALL_EPS, SEG_N } from './walls.js';
 const WALL_CLOSE = 0.1, FINE_MIN = 0.25, FLAT_IN = 1, FLAT_STEP = 3, FLAT_TOL = 0.1, FLAT_CLEAR = 0.7; // (FLAT_*: a shared pavement's points by its kerbs, #603 step 3b, below)
@@ -40,6 +40,9 @@ const LAT_PAD = 56; // (m past the chunk: the rules read the ground at a road's 
 // four corners' (null: a corner every chunk about is the layout's)
 export function meshChunk(L, grid, G, level = 'fine', edgeH = null, opt = {}) {
   const t0 = performance.now(), fine = level === 'fine', lat = latticeOf(L, grid), g = latticeGround(grid, lat, G), R = makeRules(L.net, g, !!L.city, grid.wl ?? -Infinity, [L.x0 - 30, L.z0 - 30, L.x0 + L.size + 30, L.z0 + L.size + 30]);
+  // (a height y at (x, z) off a lip's rim: outside what covers the rim there (layout-off.mjs's check); measured roads only)
+  const rimOut = L.net.warp && fine && R.portals.length ? (x, z, y) => { for (const p of R.portals) { const [u, w] = portalUV(p, x, z); if (u < -0.05 || u > PORTAL_T / 2 + 0.05 || Math.abs(w) > p.W + 0.05) continue;
+    const d = y - p.y, mouth = Math.abs(w) <= p.hwT + 0.01, tw = portalTopAt(p, w), lo = !mouth ? -PORTAL_FOOT : u < PORTAL_T / 4 ? -SILL : TUBE_H; if (mouth && d >= -SILL - 0.01 && d <= FLUSH + 0.01) continue; if (d < lo - 0.005 || d > tw + 0.005) return true; } return false; } : null;
   const X0 = Math.round(L.x0 * 100), Z0 = Math.round(L.z0 * 100), S = Math.round(L.size * 100);
   // ---- the points (centimetres while they're gathered)
   const B = fine && opt.pts ? opt.pts : null; // (the bake's points (meshPack.js, #475): everything to the heights given, not worked out)
@@ -201,6 +204,12 @@ export function meshChunk(L, grid, G, level = 'fine', edgeH = null, opt = {}) {
       if (cn >= 0) { const h = edgeH.c?.[cn]; if (h != null) { Y[k] = PY[k] = h; return; } } else { const sd = PX[p] === X0 ? 'w' : PX[p] === X0 + S ? 'e' : null, H = sd && edgeH[sd], sz = PZ[p] === Z0 ? 's' : PZ[p] === Z0 + S ? 'n' : null, H2 = sz && edgeH[sz], at = (A, u) => { const f = u / (EDGE_STEP * 100), i = Math.min(A.length - 2, Math.floor(f)); return A[i] + (A[i + 1] - A[i]) * (f - i); };
       if (H) { Y[k] = PY[k] = at(H, PZ[p] - Z0); return; } if (H2) { Y[k] = PY[k] = at(H2, PX[p] - X0); return; } } } // (the layout's outer edge: today's terrain's; a corner, c: [x0 z0, x1 z0, x0 z1, x1 z1], today's where any chunk about it isn't the layout's, so all of those about it agree)
     if (kind === KIND.ground || kind === KIND.lip) { Y[k] = PY[k] = R.ground(x, z); return; } // (a portal's lip's rim: the ground's, held within the headwall, rules.js)
+    if (rimOut && K & (1 << KIND.lip) && rimOut(x, z, R.drawn(x, z, kind))) { Y[k] = PY[k] = R.ground(x, z); return; }
+    /* (the measured roads' (#603 step 4b): a point of a portal's lip's rim that a paved surface shares (a pavement, verge or
+       bed running up to the headwall, a street's pavement over it) takes the lip's height where the paved one would leave the
+       opening's edge outside what covers it (under the lintel behind the mouth, over the headwall's top beside it:
+       layout-off.mjs rim): the ground's, held within the headwall, as the lip's other points. Within the headwall's thickness,
+       so the paved surface's slope up to it is hidden in the wall) */
     Y[k] = R.drawn(x, z, kind);
     PY[k] = kind === KIND.pave && !(K & (1 << KIND.tarmac)) ? Y[k] - KERB * (1 - Math.min(1, tarmacD(PX[p], PZ[p], PAVE_RAMP * 100) / (PAVE_RAMP * 100))) : Y[k]; // (the slabs: physics ramps up to them from the carriageway's edge: a kerb is never physics)
   });

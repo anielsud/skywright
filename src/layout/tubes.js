@@ -358,7 +358,7 @@ export function railMouths(rails, roads, g) { const st = {}; headwalls(rails, g,
 // (the mapped structures': a tunnel's road between its mapped end and a mouth the headwall moved in is an open cut at grade, held
 // over the water as the layout holds every road at grade (bake.js FREEBOARD): not dived under the sea level by the tube's profile,
 // a step up to the layout's surface at the mouth (the Brooklyn-Battery's). From there the tube's floor no steeper than its grade)
-function dryCut(rd, { wl, city }) { if (!Number.isFinite(wl)) return; const P = rd.pts, T = rd.tube, n = P.length, lo = wl + 0.6, G = roadGrade(rd.kind, city); let any = false;
+function dryCut(rd, { wl, city }) { if (!Number.isFinite(wl)) return; const P = rd.pts, T = rd.tube, n = P.length, lo = Math.min(wl + 0.6, rd.portalA != null ? P[0].y : Infinity, rd.portalB != null ? P[n - 1].y : Infinity), G = roadGrade(rd.kind, city); let any = false; /* (no higher than its mapped ends: a mapped portal in a cut on dry land is under the water level, netGrade.js PORTAL_DRY, #603 step 4b) */
   for (let i = 0; i < n; i++) if (!T[i] && P[i].y < lo) { P[i].y = lo; any = true; } if (!any) return;
   for (let i = 1; i < n; i++) P[i].y = Math.max(P[i].y, P[i - 1].y - G * Math.hypot(P[i].x - P[i - 1].x, P[i].z - P[i - 1].z));
   for (let i = n - 2; i >= 0; i--) P[i].y = Math.max(P[i].y, P[i + 1].y - G * Math.hypot(P[i + 1].x - P[i].x, P[i + 1].z - P[i].z)); }
