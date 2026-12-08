@@ -6,10 +6,12 @@ piece already there is not fetched again.
 
   python3 tools/roads/dem_fetch.py PLACE mosaic NAME X0 Z0 X1 Z1   a 1 m mosaic over a game-frame box (2000 px per request)
   python3 tools/roads/dem_fetch.py PLACE windows FILE.json          50 m windows (100 x 100, 0.5 m) round each [x, z] in
-                                                                    FILE (a JSON list), added to the place's window pack
+                                                                    FILE (a JSON list), added to the place's window pack:
+                                                                    4 requests at a time, saved every 24, so a stopped
+                                                                    run resumes; exits 1 if any window failed (run again)
 The scorecard (score.mjs) writes the windows it lacks to .cache/dem/<place>/missing.todo and runs this.
 """
-import io, json, math, os, sys, urllib.request
+import io, json, math, os, sys, time, urllib.request
 import concurrent.futures as cf
 import numpy as np
 from PIL import Image
@@ -44,14 +46,16 @@ def frame(place):
     return ll, lat0
 
 
-def get(bb, w, h):
+def get(bb, w, h, tries=5, timeout=40):
+    """one exportImage request; retried with backoff (the service drops or stalls a request now and then: a stalled one
+    is cut at `timeout` s rather than waited on)"""
     err = None
-    for _ in range(3):
+    for k in range(tries):
         try:
-            b = urllib.request.urlopen(URL % (*bb, w, h), timeout=120).read()
+            b = urllib.request.urlopen(URL % (*bb, w, h), timeout=timeout).read()
             a = np.array(Image.open(io.BytesIO(b)), dtype=np.float32); a[a < -100] = np.nan; return a
-        except Exception as e:  # (the service drops a request now and then)
-            err = e
+        except Exception as e:
+            err = e; time.sleep(min(30, 2 * 2 ** k))
     raise err
 
 
@@ -76,34 +80,47 @@ def mosaic(place, name, x0, z0, x1, z1):
     print(name, W, H, 'nan share', float(np.isnan(img).mean()))
 
 
-def add_windows(place, centres, arrays=None):
-    """centres: [[x, z], ...]; arrays: their 100 x 100 rows if already fetched (else fetched here, 8 at a time)"""
+def add_windows(place, centres, arrays=None, batch=24, workers=4):
+    """centres: [[x, z], ...]; arrays: their 100 x 100 rows if already fetched (else fetched here).
+    Fetched `workers` at a time (polite to the public server) in batches of `batch`; each batch is appended to the pack
+    and the pack's index saved before the next starts, so a stopped or failed run resumes where it left off (a window
+    already in the pack is never fetched again). A window that fails all its retries is left out and reported; run again
+    to retry it."""
     d = cache_dir(place); ll, lat0 = frame(place); R = 6371008.8; dg = math.pi / 180
     jp, fp = os.path.join(d, 'windows.json'), os.path.join(d, 'windows.f32')
     meta = json.load(open(jp)) if os.path.exists(jp) else {'w': WPX, 'h': WPX, 'file': 'windows.f32', 'tiles': [], 'at': []}
+    # (the pack's rows and its index must agree: a run killed between the two writes leaves rows past the index, cut here)
+    n0 = len(meta['tiles']) * WPX * WPX * 4
+    if os.path.exists(fp) and os.path.getsize(fp) != n0:
+        with open(fp, 'r+b') as f: f.truncate(n0)
     have = {(round(x), round(z)) for x, z in meta['at']}
     todo = [(i, c) for i, c in enumerate(centres) if (round(c[0]), round(c[1])) not in have]
-    if not todo: print('windows: all', len(centres), 'cached'); return
+    if not todo: print('windows: all', len(centres), 'cached'); return 0
     def bbox(c):
         lat, lon = ll(c[0], c[1]); dn = WIN / (R * dg * math.cos(lat0 * dg))
         return (lon - dn, lat - dn, lon + dn, lat + dn)  # (square in degrees: see mosaic)
     def one(ic):
         i, c = ic
         try: return i, (arrays[i] if arrays is not None else get(bbox(c), WPX, WPX))
-        except Exception as e: print('window', c, 'failed:', e); return i, None
-    with cf.ThreadPoolExecutor(8) as ex: got = list(ex.map(one, todo))
-    with open(fp, 'ab') as f:
-        for i, a in got:
-            if a is None: continue
-            c = centres[i]; b = bbox(c)
-            f.write(np.asarray(a, np.float32).reshape(WPX, WPX).tobytes())
-            meta['tiles'].append([b[1], b[3], b[0], b[2]]); meta['at'].append([round(c[0], 2), round(c[1], 2)])
-    json.dump(meta, open(jp, 'w'))
-    print('windows: added', sum(1 for _, a in got if a is not None), 'of', len(todo), '; pack now', len(meta['tiles']))
+        except Exception as e: print('window', c, 'failed:', e, flush=True); return i, None
+    added = failed = 0; t0 = time.time()
+    with cf.ThreadPoolExecutor(workers) as ex:
+        for b0 in range(0, len(todo), batch):
+            got = list(ex.map(one, todo[b0:b0 + batch]))
+            with open(fp, 'ab') as f:
+                for i, a in got:
+                    if a is None: failed += 1; continue
+                    c = centres[i]; b = bbox(c)
+                    f.write(np.asarray(a, np.float32).reshape(WPX, WPX).tobytes())
+                    meta['tiles'].append([b[1], b[3], b[0], b[2]]); meta['at'].append([round(c[0], 2), round(c[1], 2)]); added += 1
+            tmp = jp + '.tmp'; json.dump(meta, open(tmp, 'w')); os.replace(tmp, jp)
+            print('windows: %d of %d (%d failed), %.0f s' % (added, len(todo), failed, time.time() - t0), flush=True)
+    print('windows: added', added, 'of', len(todo), '; failed', failed, '; pack now', len(meta['tiles']))
+    return failed
 
 
 if __name__ == '__main__':
     a = sys.argv[1:]
     if len(a) >= 7 and a[1] == 'mosaic': mosaic(a[0], a[2], *map(float, a[3:7]))
-    elif len(a) == 3 and a[1] == 'windows': add_windows(a[0], json.load(open(a[2])))
+    elif len(a) == 3 and a[1] == 'windows': sys.exit(1 if add_windows(a[0], json.load(open(a[2]))) else 0)
     else: print(__doc__); sys.exit(1)
