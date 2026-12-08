@@ -51,7 +51,7 @@ const VC_STREET = 0.01, VC_MAIN = 0.006;
 // samples edge to edge, at MED_ALONG m before, at and after it), not the ground under its centre line alone; then smoothed
 // along the road within its grade and vertical-curve limits as before. Its junctions are no planes: each arm keeps its own
 // level cross-section, the junction the arms' surfaces blended (rules.js warp). A level crossing keeps its plane
-const MED_ACROSS = 5, MED_ALONG = [-3, 0, 3], DECK_HELD = 1;
+const MED_ACROSS = 5, MED_ALONG = [-3, 0, 3];
 const RELAX_OFF = 2, RELAX_HOPS = 3, RELAX_MAX = 1, RELAX_STREET = 0.3, RELAX_MAIN = 0.2, PLANE_MAX = 0.25, PLANE_MAX_CITY = 0.2, RELAX_WG = 1, RELAX_ROUNDS = 4;
 const cm = (v) => Math.round(v * 100);
 
@@ -254,14 +254,14 @@ export function bakeLayout(w, chunks, log = () => {}, opts = {}) {
   // BUILT_SPAN m apart, at least one a portal or a deck, no pull to the ground: the road a straight grade line from one to the
   // other (out of a tunnel and down to a bridge, up from a bridge to a junction), the ground cut and filled to it, the
   // approach's walls holding it (walls.js). Longer free stretches keep to the ground as before)
-  const nearBuilt = new Set(); { const jm = new Set(); for (const J of JN) for (const k of J.m) jm.add(k);
+  { const jm = new Set(); for (const J of JN) for (const k of J.m) jm.add(k);
     for (const r of runs) { if (r.minor && r.rail < 0) continue; const nV = r.vars.length, built = []; /* (a railway's too: a portal's and a deck's ends joined on a straight grade, as a road's, #358) */
       for (let i = 0; i < nV; i++) { const v = r.vars[i], cut = (i === 0 && r.cutA) || (i === nV - 1 && r.cutB); if (cut || jm.has(v)) built.push([i, cut || false]); }
-      for (let q = 0; q + 1 < built.length; q++) { const [i, ci] = built[q], [j, cj] = built[q + 1]; if (M && (ci === 'tube' || cj === 'tube') && r.s[j] - r.s[i] <= BUILT_SPAN) for (const k of [i, j]) nearBuilt.add(r.vars[k]); if (j - i < 2 || !(ci || cj) || r.s[j] - r.s[i] > BUILT_SPAN) continue; for (let k = i + 1; k < j; k++) wg[r.vars[k]] = 0; } }
-    /* (measured roads: a junction on a tunnel's approach (a station of it within BUILT_SPAN m along a road of where the road
-       stops at a tube) or under a deck that holds it DECK_HELD m or more under its measured roadbed (deckCeil) keeps its plane: the portals, the decks
-       and what they hold are step 4's (#603), on today's rules till then) */
-    if (M) for (const J of JN) J.keep = !J.lx && J.m.some((k) => nearBuilt.has(k) || up[k] < gt[k] - DECK_HELD); T.keptPlanes = JN.filter((J) => J.keep).length; }
+      for (let q = 0; q + 1 < built.length; q++) { const [i, ci] = built[q], [j, cj] = built[q + 1]; if (j - i < 2 || !(ci || cj) || r.s[j] - r.s[i] > BUILT_SPAN) continue; for (let k = i + 1; k < j; k++) wg[r.vars[k]] = 0; } }
+    /* (measured roads: no junction keeps its plane. Step 3 kept the planes of those on a tunnel's approach and under a deck that
+       held them a metre or more under their roadbed; since step 4 the portals are the mapped ones at the measured roadbed and
+       the decks clear the roads under them (#603, tubes.js deckEnvelope)) */
+    if (M) T.keptPlanes = 0; }
   const smooth = (n) => { for (let it = 0; it < n; it++, iters++) {
     for (let k = 0; k < nv; k++) { const q0 = nbAt[k], q1 = nbAt[k + 1]; if (q0 === q1) continue; let s = wg[k] * gp[k], ws = wg[k]; for (let q = q0; q < q1; q++) { const wt = nbW[q]; s += wt * h[nbO[q]]; ws += wt; } h[k] = s / ws; }
     toPlane(); clampGrades(2); lift();

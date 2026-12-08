@@ -41,7 +41,10 @@ export function near(ctx, x, z, r, classes = CLASSES, step = 2) {
   return rows;
 }
 // the ends of the game's tubes (non-rail roads), for portal_near
-const tubeEnds = (ctx) => (ctx._ends ||= ctx.R.flatMap((rd) => { if (!rd.tube || rd.kind === 'rail') return []; const e = []; for (let i = 1; i < rd.pts.length; i++) if (!!rd.tube[i] !== !!rd.tube[i - 1]) e.push(rd.pts[i]); return e; }));
+// (and a road's own first or last point in a tube that no other road's tube goes on from: a tube right out to the way's mapped end, #603 step 4)
+const tubeEnds = (ctx) => (ctx._ends ||= (() => { const R = ctx.R.filter((rd) => rd.tube && rd.kind !== 'rail'), k = (p) => Math.round(p.x * 2) + ',' + Math.round(p.z * 2), at = new Map();
+  for (const rd of R) for (const i of [0, rd.pts.length - 1]) if (rd.tube[i]) at.set(k(rd.pts[i]), (at.get(k(rd.pts[i])) || 0) + 1);
+  return R.flatMap((rd) => { const e = []; for (let i = 1; i < rd.pts.length; i++) if (!!rd.tube[i] !== !!rd.tube[i - 1]) e.push(rd.pts[i]); for (const i of [0, rd.pts.length - 1]) if (rd.tube[i] && at.get(k(rd.pts[i])) === 1) e.push(rd.pts[i]); return e; }); })());
 
 // the stored network of the bake's chunk ix, iz (format.js decodeLayout), or null
 const DASH = 9; /* (runtime.js roadMat: a lane line's dash period, m) */

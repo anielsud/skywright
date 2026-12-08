@@ -38,12 +38,13 @@ export function netKey(dataHash, texts, w) {
   return dataHash + '-' + netCode(texts) + '-' + hashBytes(new TextEncoder().encode(sp + '|' + w.half + '|' + NET_V));
 }
 // the data's part of the key: roads.bin and hi.bin's bytes (gzipped, as fetched; and fine.bin's, the measured ground's
-// fine residuals, where meta names it: fineGround.js), meta, the OSM data the network reads
+// fine residuals, where meta names it: fineGround.js), meta, the OSM data the network reads (and the mapped structures,
+// where meta names them: tools/roads/structures.py)
 // and the place's settings (LOCATIONS': as they were when the place was first loaded, locJSON)
 const LOC0 = new Map();
 export const locJSON = (loc) => LOC0.get(loc.id) ?? (LOC0.set(loc.id, JSON.stringify({ ...loc, img: undefined })), LOC0.get(loc.id));
-export function netData(roadsZ, hiZ, meta, osm, loc, fineZ = null) {
-  const t = JSON.stringify([meta, osm?.rails, osm?.bridges]) + locJSON(loc);
+export function netData(roadsZ, hiZ, meta, osm, loc, fineZ = null, structs = null) { /* (structs: the mapped structures, where meta names them: realworld.js) */
+  const t = JSON.stringify([meta, osm?.rails, osm?.bridges]) + locJSON(loc) + (structs ? JSON.stringify(structs) : '');
   return [new Uint8Array(roadsZ), new Uint8Array(hiZ), new TextEncoder().encode(t), ...(fineZ ? [new Uint8Array(fineZ)] : [])].map((b) => hashBytes(b)).join('');
 }
 // the bake wanted (with the layout; ?netbake=0 or SKY_NETBAKE=0: worked out at load, for comparisons; the bakes never load it)
