@@ -80,7 +80,7 @@ export function markCheck(L, m, detail = false) {
     for (const q of runs) if (st(q)) { const k = K(q.pts[q.h.length * 2 - 2], q.pts[q.h.length * 2 - 1]); (ends.get(k) || ends.set(k, []).get(k)).push(q); }
     for (const q of runs) { if (!st(q) || !inC(q.pts[0], q.pts[1], 0)) continue; const ux = q.pts[2] - q.pts[0], uz = q.pts[3] - q.pts[1], ul = Math.hypot(ux, uz) || 1; let bp = null, bc = Math.cos(SHARP / 2);
       for (const p of ends.get(K(q.pts[0], q.pts[1])) || []) { if (p === q) continue; const m = p.h.length, vx = p.pts[m * 2 - 2] - p.pts[m * 2 - 4], vz = p.pts[m * 2 - 1] - p.pts[m * 2 - 3], c = (ux * vx + uz * vz) / ul / (Math.hypot(vx, vz) || 1); if (c > bc) { bc = c; bp = p; } }
-      if (!bp) continue; const f = (((q.s[0] - bp.s[bp.h.length - 1]) % DASH) + DASH) % DASH, d = Math.min(f, DASH - f); seamN++; if (d > seam) { seam = d; seamAt = [+q.pts[0].toFixed(1), +q.pts[1].toFixed(1)]; } } }
+      if (!bp) continue; if (L.net.junctions.some((J) => !J.lx && Math.hypot(q.pts[0] - J.x, q.pts[1] - J.z) <= J.r + 0.5)) continue; /* (a join in a junction's circle: no dashes painted there (runtime.js roadMat dj), so no jump to see: a loop of ways restarts there, bake.js chainAt, #608) */ const f = (((q.s[0] - bp.s[bp.h.length - 1]) % DASH) + DASH) % DASH, d = Math.min(f, DASH - f); seamN++; if (d > seam) { seam = d; seamAt = [+q.pts[0].toFixed(1), +q.pts[1].toFixed(1)]; } } }
   const r = { drift, samples, lost, atSharp, mouths, whole, tight, overMouths, overHeld, kerbErr, kerbN, seam, seamN };
   if (detail) Object.assign(r, { worst, lostAt, broken, overAt, seamAt });
   return r;

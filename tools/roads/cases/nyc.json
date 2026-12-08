@@ -379,6 +379,85 @@
    "r": 10,
    "note": "Bronx main road carriageways parting, painted gore",
    "source": "#603 step 3b: owner named the GWB interchange; gores found by outline.js gores in the test chunks"
+  },
+  {
+   "id": "kerb-tmx-frontage-n",
+   "x": -8202.8,
+   "z": -4113.3,
+   "property": "kerb_off_max",
+   "threshold": 0.3,
+   "r": 6,
+   "roads": [
+    "main"
+   ],
+   "note": "Trans-Manhattan frontage road by the trench: its pavement's outer edge was blended metres down to the expressway (kerb -0.88 m)",
+   "source": "#608 (#603 step 3b, second PR): found by the kerb and wall probe over the test chunks"
+  },
+  {
+   "id": "kerb-tmx-frontage-e",
+   "x": -8026.5,
+   "z": -4039.9,
+   "property": "kerb_off_max",
+   "threshold": 0.3,
+   "r": 4,
+   "roads": [
+    "main"
+   ],
+   "note": "Trans-Manhattan frontage road at the east end of the trench (kerb -1.45 m)",
+   "source": "#608 (#603 step 3b, second PR): found by the kerb and wall probe over the test chunks"
+  },
+  {
+   "id": "kerb-gwb-corner",
+   "x": -10857.8,
+   "z": -3387.2,
+   "property": "kerb_off_max",
+   "threshold": 0.3,
+   "r": 2,
+   "roads": [
+    "street"
+   ],
+   "note": "Fort Lee street corner by the GWB approach ramps: corner pavement blended between arms (kerb -0.72 m)",
+   "source": "#608 (#603 step 3b, second PR): found by the kerb and wall probe over the test chunks"
+  },
+  {
+   "id": "wall-none-wahts-hwy",
+   "x": -8699.1,
+   "z": -3427.8,
+   "property": "wall_len",
+   "threshold": 0,
+   "r": 6,
+   "note": "wall at an expressway's edge where the measured ground is at the road's height (at grade)",
+   "source": "#608 (#603 step 3b, second PR): found by the kerb and wall probe over the test chunks"
+  },
+  {
+   "id": "wall-none-gwb-hwy",
+   "x": -11383.7,
+   "z": -3920.4,
+   "property": "wall_len",
+   "threshold": 0,
+   "r": 6,
+   "note": "wall at a GWB approach's edge where the measured ground is at the road's height (at grade)",
+   "source": "#608 (#603 step 3b, second PR): found by the kerb and wall probe over the test chunks"
+  },
+  {
+   "id": "wall-none-bronx-hwy",
+   "x": -7413.4,
+   "z": -3785.6,
+   "property": "wall_len",
+   "threshold": 0,
+   "r": 6,
+   "note": "wall at a Bronx expressway's edge where the measured ground is at the road's height (at grade)",
+   "source": "#608 (#603 step 3b, second PR): found by the kerb and wall probe over the test chunks"
+  },
+  {
+   "id": "wall-keep-tmx-trench",
+   "x": -8202.2,
+   "z": -4100.5,
+   "property": "wall_present",
+   "threshold": 5,
+   "r": 6,
+   "note": "the Trans-Manhattan trench's side: a real 11 m step, the wall stays",
+   "source": "#608 (#603 step 3b, second PR): found by the kerb and wall probe over the test chunks"
   }
  ]
 }

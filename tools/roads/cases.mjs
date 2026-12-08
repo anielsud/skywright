@@ -20,13 +20,18 @@
 //                       to end, in line (#603 step 3b; format.js su)                                <= threshold (m)
 //   gore_present        how many gores (a carriageway parting in two or a slip road leaving or joining, outline.js gores)
 //                       have their tip within r                                                       >= threshold
+//   kerb_off_max        the biggest |pavement - carriageway edge - 0.15| beside the roads within r (physics, tools/roads/
+//                       metrics.mjs kerb: a pavement within 2.5 m of the carriageway's edge, #603 step 3b)  <= threshold (m)
+//   wall_len            metres of retaining wall (walls.js, the layout's fine mesh) within r of x, z: 0 for a spot where
+//                       none should stand (an expressway at grade, #603 step 3b)                     <= threshold (m)
+//   wall_present        the same, where a real one must stay (a trench's side)                        >= threshold (m)
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { measure, CLASSES, chunkOf } from './metrics.mjs';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
-export const PROPS = ['cross_slope_max', 'height_vs_dem_max', 'no_step', 'traffic_on_deck', 'portal_near', 'structure', 'uv_seam_max', 'gore_present'];
+export const PROPS = ['cross_slope_max', 'height_vs_dem_max', 'no_step', 'traffic_on_deck', 'portal_near', 'structure', 'uv_seam_max', 'gore_present', 'kerb_off_max', 'wall_len', 'wall_present'];
 export const casesFile = (id) => `${REPO}tools/roads/cases/${id}.json`;
 export const loadCases = (id) => (existsSync(casesFile(id)) ? JSON.parse(readFileSync(casesFile(id), 'utf8')) : { place: id, areas: {}, cases: [] });
 export const viewerLink = (id, x, z, label = '') => `http://localhost:8358/?viewer&loc=${id}&p=${Math.round(x)},${Math.round(z)},0,180,40,${encodeURIComponent(label)}`;
@@ -64,6 +69,7 @@ async function uvSeam(ctx, c, r) {
     for (const q of L.net.runs) { if (!street(q) || q.h.length < 2 || Math.hypot(q.pts[0] - c.x, q.pts[1] - c.z) > r) continue; const ux = q.pts[2] - q.pts[0], uz = q.pts[3] - q.pts[1], ul = Math.hypot(ux, uz) || 1;
       /* (the way it runs on from: the one most in line, within 30 deg (bake.js chainAt); a second way merging there can't run on into it too) */
       let bp = null, bc = Math.cos(Math.PI / 6); for (const p of ends.get(K(q.pts[0], q.pts[1])) || []) { if (p === q) continue; const m = p.h.length, vx = p.pts[m * 2 - 2] - p.pts[m * 2 - 4], vz = p.pts[m * 2 - 1] - p.pts[m * 2 - 3], vl = Math.hypot(vx, vz) || 1, cs = (ux * vx + uz * vz) / ul / vl; if (cs > bc) { bc = cs; bp = p; } }
+      if (bp && L.net.junctions.some((J) => !J.lx && Math.hypot(q.pts[0] - J.x, q.pts[1] - J.z) <= J.r + 0.5)) bp = null; /* (a join in a junction's circle: no dashes painted there, runtime.js roadMat dj; markcheck.mjs alike, #608) */
       if (bp) { n++; const d = fold(q.s[0] - bp.s[bp.h.length - 1]); if (d > worst) { worst = d; at = [Math.round(q.pts[0]), Math.round(q.pts[1])]; } } } }
   return { value: +worst.toFixed(3), n, at };
 }
@@ -74,6 +80,12 @@ export async function evalCase(ctx, c) {
   if (c.property === 'uv_seam_max') { const u = await uvSeam(ctx, c, r); return { ...out, ...u, pass: u.n > 0 && u.value <= c.threshold, why: u.n ? null : 'no road piece meets another within r' }; }
   if (c.property === 'gore_present') { const { gores } = await import(REPO + 'src/layout/outline.js'), L = await chunkNet(ctx, ...chunkOf(c.x, c.z)); const g = L ? gores(L.net).filter((q) => Math.hypot(q.x - c.x, q.z - c.z) <= r) : [];
     return { ...out, value: g.length, pass: g.length >= c.threshold, n: g.length, at: g[0] ? [Math.round(g[0].x), Math.round(g[0].z)] : null, why: L?.net.warp ? null : 'not measured roads (gores are measured-only)' }; }
+  if (c.property === 'wall_len' || c.property === 'wall_present') { let len = 0, at = null; const [ix, iz] = chunkOf(c.x, c.z);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const W = ctx.L.chunkAt(ix + a, iz + b)?.m?.fine?.walls; if (!W) continue;
+      for (let q = 0; q < W.length; q += 13) { const ax = W[q], az = W[q + 1], bx = W[q + 2], bz = W[q + 3], l = Math.hypot(bx - ax, bz - az), m = Math.max(1, Math.ceil(l / 0.5)); for (let i = 0; i < m; i++) { const t = (i + 0.5) / m, px = ax + (bx - ax) * t, pz = az + (bz - az) * t; if (Math.hypot(px - c.x, pz - c.z) <= r) { len += l / m; at ||= [Math.round(px), Math.round(pz)]; } } } }
+    return { ...out, value: +len.toFixed(1), pass: c.property === 'wall_len' ? len <= c.threshold : len >= c.threshold, n: 1, at }; }
+  if (c.property === 'kerb_off_max') { const rows = near(ctx, c.x, c.z, r, c.roads || CLASSES); let worst = null, n = 0; for (const m of rows) for (const k of m.kerb || []) { n++; const v = Math.abs(k - 0.15); if (!worst || v > worst[0]) worst = [v, m]; }
+    if (!worst) return { ...out, value: null, pass: false, n: rows.length, why: 'no kerb within r' }; return { ...out, value: +worst[0].toFixed(3), pass: worst[0] <= c.threshold, n, at: [Math.round(worst[1].x), Math.round(worst[1].z)] }; }
   if (c.property === 'portal_near') { let best = Infinity, at = null; for (const p of tubeEnds(ctx)) { const d = Math.hypot(p.x - c.x, p.z - c.z); if (d < best) { best = d; at = [Math.round(p.x), Math.round(p.z)]; } }
     return { ...out, value: Number.isFinite(best) ? +best.toFixed(1) : null, pass: best <= c.threshold, at, n: 1 }; }
   const rows = near(ctx, c.x, c.z, r, c.roads || CLASSES);

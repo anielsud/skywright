@@ -360,13 +360,23 @@ export function bakeLayout(w, chunks, log = () => {}, opts = {}) {
   /* (a place's measured roads (#603 step 3b): each road's length along the chain of ways it continues, end to end and
      in line (within CHAIN_COS), so its markings' dashes and the pavement's slabs run on through a way's end and a chunk's
      edge without a jump: stored per chunk as the length at its stretch's first point (format.js su), modulo SU_MOD m) */
-  const chainAt = new Map(); if (M) { const lenOf = (r) => { const c = [0]; for (let i = 1; i < r.shape.length; i++) c.push(c[i - 1] + Math.hypot(r.shape[i][0] - r.shape[i - 1][0], r.shape[i][1] - r.shape[i - 1][1]) / 100); return c; };
+  const chainAt = new Map(), chainLoops = { n: 0, jn: 0 }; if (M) { const lenOf = (r) => { const c = [0]; for (let i = 1; i < r.shape.length; i++) c.push(c[i - 1] + Math.hypot(r.shape[i][0] - r.shape[i - 1][0], r.shape[i][1] - r.shape[i - 1][1]) / 100); return c; };
     const ok = (r) => !r.minor && r.kind !== 'rail' && r.shape.length > 1, byEnd = new Map(); allRuns.forEach((r) => { if (!ok(r)) return; r.cum = lenOf(r); const e = r.shape[r.shape.length - 1]; (byEnd.get(e[0] + ',' + e[1]) || byEnd.set(e[0] + ',' + e[1], []).get(e[0] + ',' + e[1])).push(r); });
     const dir = (a, b) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; };
     const prev = (r) => { const a = r.shape[0], d = dir(a, r.shape[1]); let best = null, bc = CHAIN_COS; for (const p of byEnd.get(a[0] + ',' + a[1]) || []) { if (p === r) continue; const n = p.shape.length, e = dir(p.shape[n - 2], p.shape[n - 1]), c = d[0] * e[0] + d[1] * e[1]; if (c > bc) { bc = c; best = p; } } return best; };
-    const off = (r) => { if (chainAt.has(r)) return chainAt.get(r); const seen = new Set([r]), path = [r]; let p = prev(r); while (p && !seen.has(p) && !chainAt.has(p) && path.length < 400) { seen.add(p); path.push(p); p = prev(p); }
-      let acc = p && chainAt.has(p) && !path.includes(p) ? chainAt.get(p) + p.cum[p.cum.length - 1] : 0; for (let i = path.length - 1; i >= 0; i--) { chainAt.set(path[i], acc % SU_MOD); acc += path[i].cum[path[i].cum.length - 1]; } return chainAt.get(r); };
-    allRuns.forEach((r) => { if (ok(r)) off(r); }); }
+    /* (a chain of ways closing into a loop (a ring road, a block's one-way streets, a pair of ways round an island) has to
+       restart somewhere: there its dashes jump by the loop's length modulo the period. It restarts at the way that starts
+       in a junction's circle, where no dashes are painted (runtime.js roadMat dj), else the first. No cap on a chain's length:
+       before, a chain over 400 ways restarted at 0 there, #608) */
+    const inJn = (r) => { const x = r.shape[0][0] / 100, z = r.shape[0][1] / 100; let bd = Infinity; for (const J of JN) { if (J.lx) continue; const d = Math.hypot(x - J.x, z - J.z) - J.r; if (d < bd) bd = d; } return bd; };
+    const off = (r) => { if (chainAt.has(r)) return chainAt.get(r); const seen = new Set([r]), path = [r]; let p = prev(r); while (p && !seen.has(p) && !chainAt.has(p)) { seen.add(p); path.push(p); p = prev(p); }
+      const k = p && seen.has(p) ? path.indexOf(p) : -1, order = [];
+      if (k >= 0) { let j = k, bj = Infinity; for (let i = k; i < path.length; i++) { const d = inJn(path[i]); if (d < bj - 1e-9) { bj = d; j = i; } } chainLoops.n++; if (bj <= 0.5) chainLoops.jn++;
+        for (let i = j; i >= k; i--) order.push(path[i]); for (let i = path.length - 1; i > j; i--) order.push(path[i]); }
+      else for (let i = path.length - 1; i >= 0; i--) order.push(path[i]);
+      let acc = k < 0 && p && chainAt.has(p) ? chainAt.get(p) + p.cum[p.cum.length - 1] : 0; for (const q of order) { chainAt.set(q, acc % SU_MOD); acc += q.cum[q.cum.length - 1]; }
+      if (k > 0) { acc = chainAt.get(path[k]) + path[k].cum[path[k].cum.length - 1]; for (let i = k - 1; i >= 0; i--) { chainAt.set(path[i], acc % SU_MOD); acc += path[i].cum[path[i].cum.length - 1]; } } /* (the ways on from the loop: after the way they leave it by) */ return chainAt.get(r); };
+    allRuns.forEach((r) => { if (ok(r)) off(r); }); log(`  markings' chains: ${chainLoops.n} close into a loop, ${chainLoops.jn} of them restart in a junction's circle (#608)`); }
   JN.forEach((J, q) => boxCells(J.x - NET_PAD - J.r, J.z - NET_PAD - J.r, J.x + NET_PAD + J.r, J.z + NET_PAD + J.r, 'j', q));
   (w.net.areas || []).forEach((ar, q) => boxCells(ar.bb[0] - NET_PAD, ar.bb[1] - NET_PAD, ar.bb[2] + NET_PAD, ar.bb[3] + NET_PAD, 'a', q));
   for (const [ix, iz] of chunks) {

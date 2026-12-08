@@ -102,9 +102,13 @@ Each property is measured on the stations every 2 m along the chosen roads withi
 - `structure`: the nearest station's structure (`tunnel` / `bridge` / `grade`).
 - `uv_seam_max` (#603 step 3b): the largest jump in the markings' along coordinate (m, folded into the 9 m dash period)
   where a road within `r` crosses a chunk's edge (both chunks' stored stretches) or runs on into the next way, end to end
-  and in line;
+  and in line, outside a junction's circle (no dashes are painted inside it);
 - `gore_present` (#603 step 3b): how many gores (`src/layout/outline.js` `gores`) have their tip within `r`; passes at
   `threshold` or more.
+- `kerb_off_max` (#608): the largest |pavement − carriageway edge − 0.15| beside the roads within `r` (physics, as the
+  scorecard's kerb measure);
+- `wall_len` / `wall_present` (#608): metres of retaining wall (`walls.js`, the fine mesh) within `r`: at most `threshold`
+  where none should stand (an expressway at grade), at least `threshold` where a real one must stay (a trench's side).
 
 The checker reports pass and fail for every case. It exits non-zero only when the place's switch is on.
 
@@ -137,6 +141,20 @@ Cases seeded from #599 that fail today are the targets of steps 2–4. Cases tha
     - **Continuous markings:** each road's along coordinate continues along the chain of ways it runs on into, end to end
       and in line, and across chunk edges (`bake.js` `chainAt`, the chunk header's `su`). Before this, it restarted at 0 at
       every way's end and every chunk's edge, so the dashes and the pavement's slabs jumped there.
+      A chain of ways that closes into a loop restarts at a way starting in a junction's circle, where no dashes are
+      painted; chains have no length cap (#608: the cap of 400 ways restarted long chains mid-road).
+    - **Gores at two-way forks** (#608): a two-way main road or highway forking at a shallow angle gets a gore too, but only
+      where a third road ends at the node running on against both (the stem they part from), so an acute street corner
+      keeps its kerb (`outline.js` `gores`, `GORE_STEM`).
+    - **Pavements between roads at different heights** (#608, `rules.js` `blendedIn`): a pavement's outer edge is its own
+      road's (`EDGE_CE`; before, a frontage road's edge was blended metres down into the trench beside it). Off every
+      carriageway, where two or more footprints cover a point (a median, a pavement between parallel roads, a junction's
+      corner), each road keeps its own height by its kerb and the surface slopes between (inverse distance, `PAVE_P`), with
+      points a metre in from each kerb (`mesh.js` `FLAT_IN`). A step (the seam) is kept only where that slope would be
+      steeper than `PAVE_SLOPE` (1:6.7) across, carriageway edge to carriageway edge.
+    - **At-grade walls** (#608, `rules.js` `hwLot`): a city lot beside an expressway at grade, where the measured ground at
+      the edge is within `LOT_AGREE` of the road and no steeper than `LOT_SLOPE` from it, blends to the expressway's edge,
+      so `walls.js` stands no wall there. In a trench or beside a deck the measured ground is off the road and the wall stays.
   - It also switches the structures to the data (step 4): `demground.py` names `structures.json` in `meta.json`, so
     the network bake (`src/netWork.js`, key `netData`) reads it:
     - **Tunnels** are where OpenStreetMap tags them `tunnel=yes` (or `culvert`). A building passage, or a way on a
