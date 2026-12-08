@@ -55,7 +55,7 @@ export function railSide(pc, o, at, refine = false) {
 // railway's line (an underpass OpenStreetMap doesn't map: a road on its embankment over a valley's line, Lauterbrunnen 11,4: a level
 // crossing would ramp that far; the bake holds the railway under the deck, deckCeil):
 // its segments over the bed a deck too (g: the natural ground; without it, none), #358
-export const DECK_EXT = 30, RAIL_BED = 4, UNDER_CLEAR = 2.5; // (RAIL_BED: past the line, a bed and its shoulders: a deck ending at 2 m ended on the bed, its end at the bed's height, #358 -3,9)
+export const DECK_EXT = 30, RAIL_BED = 4, UNDER_CLEAR = 2.5, LX_NEAR = 40; // (RAIL_BED: past the line, a bed and its shoulders: a deck ending at 2 m ended on the bed, its end at the bed's height, #358 -3,9)
 // fromData (the mapped structures, the measured roads' switch on, #603 step 4c): a deck's end at a way's end carried on into
 // each way going on from that node over the bed the same way, up to DECK_EXT m out along it (OpenStreetMap splits a street's
 // bridge over the tracks into ways at its junctions, and maps the pieces over the bed's edge with no bridge: the street went
@@ -79,13 +79,14 @@ export function decksOverRails(roads, rails, g = null, fromData = false) {
   const ends = []; /* (fromData: [x, z, y, s]: a deck's end at its way's end, s m of DECK_EXT used on its own way) */
   const out = roads.map((rd) => { if (rd.kind === 'rail' || rd.baked || !rd.bridge?.some(Boolean)) return rd; const P = rd.pts, n = P.length, B = rd.bridge.slice(), w = rd.width / 2 + RAIL_BED; let changed = false;
     for (let a = 0; a < n; a++) { if (!rd.bridge[a] || (a > 0 && rd.bridge[a - 1])) continue; let b = a; while (b + 1 < n && rd.bridge[b + 1]) b++; if (b === a) { continue; } /* (each deck: its first point a, its last b) */
-      for (const [e, st] of [[a, -1], [b, 1]]) { let s = 0, i = e; for (; i + st >= 0 && i + st < n; i += st) { const p = P[i], q = P[i + st]; s += Math.hypot(q.x - p.x, q.z - p.z); if (s > DECK_EXT || !over(p, q, w)) break; B[i + st] = true; changed = true; } if (fromData && !rd.minor && !rd.closed && (rd.layer || 0) > 0 && (i === 0 || i === n - 1) && s <= DECK_EXT) ends.push([P[i].x, P[i].z, P[i].y, s]); }
+      for (const [e, st] of [[a, -1], [b, 1]]) { let s = 0, i = e; for (; i + st >= 0 && i + st < n; i += st) { const p = P[i], q = P[i + st]; s += Math.hypot(q.x - p.x, q.z - p.z); if (s > DECK_EXT || !over(p, q, w)) break; B[i + st] = true; changed = true; } if (fromData && !rd.minor && !rd.closed && (rd.layer || 0) > 0 && (i === 0 || i === n - 1) && s <= DECK_EXT && over(P[i], P[i], w)) ends.push([P[i].x, P[i].z, P[i].y, s]); }
       a = b; }
     if (changed) rd.bridge = B; return rd; });
   if (!ends.length) return out;
   const at = new Map(), K = (x, z) => Math.round(x * 2) + ',' + Math.round(z * 2); for (const rd of out) { if (rd.kind === 'rail' || rd.baked || rd.minor || rd.closed || rd.tunnel) continue; for (const k of [0, rd.pts.length - 1]) { const key = K(rd.pts[k].x, rd.pts[k].z); (at.get(key) || at.set(key, []).get(key)).push([rd, k]); } }
   for (const [x, z, , s0] of ends) for (const [rd, k] of at.get(K(x, z)) || []) { const P = rd.pts, n = P.length, st = k === 0 ? 1 : -1, w = rd.width / 2 + RAIL_BED; if (rd.bridge?.[k + st] && rd.bridge?.[k]) continue; /* (a way on from it there, not itself a deck at that end: another deck's at a stacked node is) */
     let s = s0, B = null; for (let i = k; i + st >= 0 && i + st < n; i += st) { const p = P[i], q = P[i + st]; s += Math.hypot(q.x - p.x, q.z - p.z); if (s > DECK_EXT || !over(p, q, w)) break; B ??= rd.bridge ? rd.bridge.slice() : new Array(n).fill(false); B[i] = B[i + st] = true; }
-    if (B) rd.bridge = B; }
+    if (B) { let j = -1; for (let i = k; i + st >= 0 && i + st < n; i += st) if (B[i + st]) j = i + st; else break; /* (and not where the way goes on to cross a railway on the ground within LX_NEAR m past it: a level crossing there wants the road at the tracks' level, -11,-7) */
+      let r = 0, lx = false; for (let i = j; i + st >= 0 && i + st < n && r < LX_NEAR; i += st) { r += Math.hypot(P[i + st].x - P[i].x, P[i + st].z - P[i].z); if (crossAt(P[i], P[i + st])) { lx = true; break; } } if (!lx) rd.bridge = B; } }
   return out;
 }

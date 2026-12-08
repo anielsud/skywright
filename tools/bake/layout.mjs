@@ -33,6 +33,10 @@ import { placeRoads, matchCorrections } from '../roads/place.mjs';
 globalThis.SKY_LAYOUT_BAKE = true; /* (the World as the game builds it with the layout on: realworld.js decksOverRails) */
 globalThis.SKY_LAYOUT ??= false; globalThis.SKY_LAYOUT_LAZY = false; /* (the layout is baked from today's network and ground: the World without the layout's chunks or setbacks read, node/world.mjs lazyLayout; setbacks.mjs run as a script turns the layout on) */
 const key = (ix, iz) => ix + ',' + iz, WARN = 0.02, LX_FAIL = 0.05, RAIL_FAIL = 0.1;
+// (two chunks' points on their shared edge, "along@height" sorted: the same points at the same heights. Along to within
+// EDGE_ALONG m: each chunk works out where a road's edge crosses the chunk's border from its own copy of the network, and
+// a crossing at x.xx5 rounds to two different centimetres, #603 step 4c's -12,-15|-12,-14: 5 mm apart at one height)
+const EDGE_ALONG = 0.011, sameEdge = (a, b) => a.length === b.length && a.every((p, i) => { if (p === b[i]) return true; const [u, h] = p.split('@'), [v, g] = b[i].split('@'); return h === g && Math.abs(+u - +v) <= EDGE_ALONG; });
 if (import.meta.url === pathToFileURL(process.argv[1]).href) { // (run as a script; all.mjs calls bakePlace)
   const args = process.argv.slice(2);
   if (!args.length) { console.error(readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//')).join('\n')); process.exit(1); }
@@ -72,7 +76,7 @@ export async function bakePlace(a, world, asksOf, cache) {
   // shared edges between two baked chunks: the same points and heights from both sides, at every pair of levels
   let pairs = 0, seamBad = 0; const seamList = [];
   for (const c of results) for (const [dx, dz, mine, theirs] of [[1, 0, 'e', 'w'], [0, 1, 'n', 's']]) { const o = byKey.get(key(c.ix + dx, c.iz + dz)); if (!o || failed.has(key(c.ix, c.iz)) || failed.has(key(o.ix, o.iz))) continue; pairs++; // (between two that pass: one that fails keeps today's roads, a skirt between)
-    const bad = [['fine', 'fine'], ['fine', 'coarse'], ['coarse', 'fine']].filter(([la, lb]) => c.edges[la][mine].join() !== o.edges[lb][theirs].join()); if (bad.length) { seamBad++; seamList.push(`${key(c.ix, c.iz)}|${key(o.ix, o.iz)}`); } }
+    const bad = [['fine', 'fine'], ['fine', 'coarse'], ['coarse', 'fine']].filter(([la, lb]) => !sameEdge(c.edges[la][mine], o.edges[lb][theirs])); if (bad.length) { seamBad++; seamList.push(`${key(c.ix, c.iz)}|${key(o.ix, o.iz)}`); } }
   const failedOnChecks = failed.size;
   if (failed.size || seamList.length) console.log(`  failed chunks: ${[...failed].map(([k, w]) => k + ' ' + w).join('; ')}${seamList.length ? '; seams ' + seamList.join(' ') : ''}`);
   for (const pr of seamList) for (const k of pr.split('|')) if (!failed.has(k)) failed.set(k, 'seam'); // (a shared edge that doesn't match: both keep today's roads, skirts between)
