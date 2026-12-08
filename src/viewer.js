@@ -97,6 +97,21 @@ export async function start(S) {
     for (let i = 0; i < 20; i++) { const m = (t0 + t) / 2; if (above(m)) t0 = m; else t = m; }
     const p = P(t); return { x: p[0], z: p[2], y: surfY(p[0], p[2]), dist: t };
   }
+  // (a click: the drawn scene too, so a pin lands on a bridge or deck instead of the ground under it. The nearest mesh
+  // hit in front of the ground's, up to 120 m above it (not clouds or sky), on something drawn (not the markers))
+  const poles = new Set(), shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
+  function pickAt(sx, sy) {
+    const g = surfaceAt(sx, sy); ray.far = g ? g.dist + 0.5 : 5000;
+    let hits = []; try { hits = ray.intersectObject(F.scene, true); } catch { /* (a mesh kind three can't raycast: the ground's answer) */ }
+    ray.far = Infinity;
+    for (const h of hits) {
+      if (poles.has(h.object) || !shown(h.object)) continue;
+      const base = surfY(h.point.x, h.point.z); if (base === base && h.point.y - base > 120) continue;
+      if (g && h.distance >= g.dist - 0.3) break;
+      return { x: h.point.x, z: h.point.z, y: h.point.y, dist: h.distance, on: h.object.name || h.object.parent?.name || h.object.type };
+    }
+    return g;
+  }
   const renderer = () => S.renderer.domElement;
   // what the layout says about a point: its surface kind, the nearest ways (kind, metres), the chunk's state
   function chunkState(x, z) {
@@ -132,7 +147,7 @@ export async function start(S) {
   // ---- the list (the link's locations, saved pins, new pins) and their markers ----
   function addMark(it) {
     const lab = document.createElement('div'); lab.className = 'vw-mark ' + it.src; document.body.appendChild(lab);
-    const y = it.y ?? poseY(it.x, it.z), pole = new T3.Mesh(poleGeo, new T3.MeshBasicMaterial({ color: poleMat[it.src], fog: false })); pole.position.set(it.x, y, it.z); F.scene.add(pole);
+    const y = it.y ?? poseY(it.x, it.z), pole = new T3.Mesh(poleGeo, new T3.MeshBasicMaterial({ color: poleMat[it.src], fog: false })); pole.position.set(it.x, y, it.z); F.scene.add(pole); poles.add(pole);
     marks.set(it, { lab, pole });
   }
   function renderList() {
@@ -150,14 +165,14 @@ export async function start(S) {
   // ---- the pin panel ----
   function openPin(s) {
     const cs = chunkState(s.x, s.z), ab = about(s.x, s.z), v = viewPose(), it = { x: +s.x.toFixed(2), z: +s.z.toFixed(2), y: +s.y.toFixed(2), heading: v.heading, dist: v.dist, elev: v.elev, src: 'new', note: '' };
-    pinBox.innerHTML = `<b>Pin ${items.length + 1}</b> <span style="float:right;cursor:pointer" data-x>✕</span><br>x ${fmt(s.x, 2)}  z ${fmt(s.z, 2)}  y ${fmt(s.y, 2)}<br>chunk ${cs.ix},${cs.iz} <span class="${cs.cls}">${cs.s}</span>${cs.file ? `<br>bake ${cs.file.split('.')[1] || cs.file}` : ''}<br>surface: ${esc(ab.kind)}<br>ways: ${ab.ways.map((q) => esc(q.kind) + ' ' + q.d + ' m').join(', ') || '–'}<textarea placeholder="Note (what looks wrong)"></textarea><button data-save>Save</button> <button data-x>Cancel</button>`;
+    pinBox.innerHTML = `<b>Pin ${items.length + 1}</b> <span style="float:right;cursor:pointer" data-x>✕</span><br>x ${fmt(s.x, 2)}  z ${fmt(s.z, 2)}  y ${fmt(s.y, 2)}<br>chunk ${cs.ix},${cs.iz} <span class="${cs.cls}">${cs.s}</span>${cs.file ? `<br>bake ${cs.file.split('.')[1] || cs.file}` : ''}<br>surface: ${esc(ab.kind)}${s.on ? ' · clicked: ' + esc(s.on) + ' (' + fmt(s.y - surfY(s.x, s.z), 1) + ' m over the ground)' : ''}<br>ways: ${ab.ways.map((q) => esc(q.kind) + ' ' + q.d + ' m').join(', ') || '–'}<textarea placeholder="Note (what looks wrong)"></textarea><button data-save>Save</button> <button data-x>Cancel</button>`;
     pinBox.style.display = 'block'; addMark(it); marks.get(it).lab.textContent = items.length + 1;
     const close = () => { pinBox.style.display = 'none'; };
     const drop = () => { const m = marks.get(it); if (m && !items.includes(it)) { m.lab.remove(); F.scene.remove(m.pole); marks.delete(it); } };
     pinBox.querySelectorAll('[data-x]').forEach((b) => (b.onclick = () => { drop(); close(); }));
     pinBox.querySelector('[data-save]').onclick = async () => {
       it.note = pinBox.querySelector('textarea').value; it.view = { ...v, x: it.x, z: it.z, link: viewLink({ ...v, x: it.x, z: it.z }) };
-      const body = { loc, x: it.x, z: it.z, y: it.y, chunk: [cs.ix, cs.iz], note: it.note, view: it.view, kind: ab.kind, ways: ab.ways, meshed: cs.cls === 'ok' };
+      const body = { loc, x: it.x, z: it.z, y: it.y, chunk: [cs.ix, cs.iz], note: it.note, view: it.view, kind: ab.kind, on: s.on, ways: ab.ways, meshed: cs.cls === 'ok' };
       try { const r = await fetch('pin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); if (!r.ok) throw new Error(r.status); it.time = (await r.json()).time; /* (its id for a delete: the server's stamp) */ items.push(it); cur = items.length - 1; renderList(); close(); toast('Pin saved'); }
       catch (e) { toast('Save failed (is tools/viewer/serve.py serving this?): ' + e.message, 6000); }
     };
@@ -178,7 +193,7 @@ export async function start(S) {
   ov.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, moved: 0 }; ov.setPointerCapture(e.pointerId); });
   ov.addEventListener('pointermove', (e) => { if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.moved += Math.abs(dx) + Math.abs(dy); drag.x = e.clientX; drag.y = e.clientY;
     if (drag.moved > 4) { ov.classList.add('drag'); V.heading += dx * 0.2; V.elev = Math.max(-89, Math.min(89, V.elev + dy * 0.2)); V.settle = null; applyCam(); } });
-  ov.addEventListener('pointerup', (e) => { const d = drag; drag = null; ov.classList.remove('drag'); if (d && d.moved <= 4) { const s = surfaceAt(e.clientX, e.clientY); if (s) openPin(s); else toast('No surface there'); } });
+  ov.addEventListener('pointerup', (e) => { const d = drag; drag = null; ov.classList.remove('drag'); if (d && d.moved <= 4) { const s = pickAt(e.clientX, e.clientY); if (s) openPin(s); else toast('No surface there'); } });
   ov.addEventListener('wheel', (e) => { e.preventDefault(); const agl = Math.max(5, V.p.y - surfY(V.p.x, V.p.z)); V.p.y += Math.sign(e.deltaY) * -Math.max(2, agl * 0.12); V.settle = null; applyCam(); }, { passive: false });
   addEventListener('resize', () => setTimeout(applyCam, 0));
 
@@ -214,7 +229,7 @@ export async function start(S) {
     for (const [it, m] of marks) { p.set(it.x, m.pole.position.y + 8.5, it.z).project(cam); const vis = p.z < 1 && Math.abs(p.x) < 1.1 && Math.abs(p.y) < 1.1; m.lab.style.display = vis ? 'block' : 'none';
       if (vis) { m.lab.style.left = r.left + (p.x + 1) / 2 * r.width + 'px'; m.lab.style.top = r.top + (1 - p.y) / 2 * r.height + 'px'; } }
   }
-  window.__viewer = { items, goItem, jump, surfaceAt, viewPose, viewLink, about, chunkState, V, get cur() { return cur; } };
+  window.__viewer = { items, goItem, jump, surfaceAt, pickAt, viewPose, viewLink, about, chunkState, V, get cur() { return cur; } };
   if (first) { if (first === items[0]) cur = 0; jump(first); renderList(); } else { V.p.set(ac.x.x, ac.x.y + 40, ac.x.z + 60); V.elev = 30; applyCam(); }
   requestAnimationFrame(tick);
   window.__viewer.ready = true;
