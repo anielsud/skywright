@@ -115,6 +115,9 @@ Cases seeded from #599 that fail today are the targets of steps 2–4. Cases tha
   - Later steps turn the measured-data roads on with it.
   - The harness's gates are enforced only while it is on.
   - A missing file means off.
+  - It also switches the measured ground (step 2): `tools/realworld/demground.py <place>` bakes the 1 m DEM into the
+    place's `hi.bin.gz`, `fine.bin.gz`, `meta.json` and `city.bin.gz` when it is on, and restores today's files byte for
+    byte when it is off (`tools/test/bakekeys.js` checks which).
   - It is a separate file, not a field in `meta.json`, because `meta.json` is part of the network bake's key and
     editing it would stale `net.bin.gz` (#372).
 - **`corrections`** fix bad source data where it is.

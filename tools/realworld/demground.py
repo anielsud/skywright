@@ -1,40 +1,43 @@
 #!/usr/bin/env python3
-"""One measured ground (#603 step 2): a place's hi grid (assets/real/<id>/hi.bin.gz) from the 1 m bare-earth DEM
-(USGS 3DEP; New York's is the city's 2017 LiDAR, New Jersey's the state's), behind the per-place switch in
-tools/realworld/ground.json.
+"""One measured ground (#603 step 2): a place's ground from the 1 m bare-earth DEM (USGS 3DEP; New York's is the city's
+2017 LiDAR, New Jersey's the state's), behind the place's switch: assets/real/<id>/roads.json "measured" (tools/roads/
+place.mjs; off for every place today). Nothing reads the DEM at runtime: it is baked into
+  hi.bin.gz    the hi grid (13.7 m in New York), every point the smoothed DEM there;
+  fine.bin.gz  residuals on a grid 3 times finer (4.6 m), kept in 8 x 8 blocks only where they're over "tol" (the hi
+               grid misses the DEM there: slopes, embankments, trench edges), zero at the hi grid's points
+               (src/fineGround.js; read where meta.json names it);
+  meta.json    "fine": "fine.bin.gz";
+  city.bin.gz  each building's ground (g0, g1: the buildings off the layout, the far city) from the two.
+Every consumer reads that one ground: the World's terrain and rawHeight (realworld.js height), the layout's natural
+ground and lattice (rules.js groundGrid f, latticeHeights, latticeGround, naturalGround: the solve, the fine and coarse
+meshes, which add the fine points where a residual is over mesh.js FINE_MIN), the network grade (netBake: fine.bin in
+its key), the buildings on the layout's surface and so physics.
 
-Everything that stands on the ground reads the hi grid: the World's terrain (realworld.js), the layout's natural ground
-and its lattice (rules.js groundNode: World.rawHeight at the hi grid's points: the solve, the fine and coarse meshes, the
-runtime's Layout.lattice), the network's grading (netBake), and so the buildings on the layout's surface (cityBuild.js
-layoutY) and the setbacks' tapes. So putting the DEM into the hi grid makes the roads, the ground under the city and the
-building bases one ground, with no runtime change: nothing is read from the DEM at runtime.
+The prefilter (#603: the faceted ground between the Washington Heights ramps): the DEM's mean over each 4.6 m cell (3 x 3
+samples of the 2 m fetch), a 3 x 3 median (pits and spikes the bare earth leaves: removed buildings, holes under
+structures), then a gaussian low-pass of one fine cell ("sigma"), so walls and terraces become smooth slopes, not
+sawtooth facets between the grid's points. Measured against the 1 m DEM and its curvature: see #603 step 2's second PR.
 
-The hi grid in New York came from the AWS Terrain Tiles (Terrarium, ~7.6 m pixels, blurred): against the 1 m DEM in
-Washington Heights it was 1.2 m off at the median and 4.4 m at p90 (the Palisades and Fort Washington's slopes: tens of
-metres). Each grid point takes the mean of the DEM over its cell (7x7 samples of the 2 m fetch): 0.17 m / 0.9 m there
-(at the 13.7 m spacing; a finer lattice would hold it closer: see #603 step 2's PR for the numbers and sizes).
-
-Where it applies (ground.json, per place):
-  "on": false              the switch: off, hi.bin.gz is the base (the git blob "base", byte for byte)
-  "areas": [[ix0, ix1, iz0, iz1], ...] or null    layout chunks (500 m) the DEM covers, null: the whole hi grid;
-                           blended into the base over BLEND m outside them (and inside the hi square's edge)
-  "base": git blob id      the hi.bin.gz the DEM is put into (today's, from the Terrain Tiles): read with git, so the
-                           tool is idempotent and switching off restores it exactly
-Water stays the base's (the coastline's carving: a point under wl + 0.35 m in the base); on land the DEM is held at
-least wl + 0.35 m (no new water from the DEM's low shore).
+tools/realworld/ground.json, per place (no switch here):
+  "base", "cityBase", "metaBase": git blob ids of the files the DEM replaces (today's, from the Terrain Tiles): read with
+                  git, so the tool is idempotent and with the switch off it restores them exactly (and removes fine.bin.gz)
+  "fine": { f, block, q (m a step), tol (m: a block kept if any residual is over it), median, sigma (fine cells) }
+  "inputs": the tiles' sha256 (written by a whole-place run)
+Water stays the base's (the coastline's carving: a point under wl + 0.35 m in the base); on land the DEM is held at least
+wl + 0.35 m (no new water from the DEM's low shore).
 
   python3 tools/realworld/demground.py nyc              apply the switch (fetching what's missing), report
   python3 tools/realworld/demground.py nyc --fetch      only fetch the tiles over the whole hi grid
-  python3 tools/realworld/demground.py nyc --on [--areas ix0,ix1,iz0,iz1 ...]   force on (for scoped bakes; not saved)
+  python3 tools/realworld/demground.py nyc --on [--areas ix0,ix1,iz0,iz1 ...]   on whatever roads.json says (scoped
+                                                        bakes: blended into the base 150 m outside the areas)
 
-Then the bakes that read the hi grid: tools/bake/all.mjs nyc (layout, network, setbacks; scoped: layout.mjs
-nyc:ix,iz...). city.bin's g0/g1 (buildings off the layout) and canopy.py also read it: re-run them when the switch goes
-on for the whole place.
+Then the bakes that read the ground: tools/bake/all.mjs nyc (layout, network, setbacks; scoped: layout.mjs
+nyc:ix,iz...) and canopy.py, farcity.mjs when the switch goes on for the whole place.
 
 Tiles: <repo>/.cache/dem/<id>/tiles/ (git ignores .cache; shared by worktrees: the main checkout's), 0.02 x 0.025 deg
-each at 0.00002 deg (1000 x 1250 pixels: 2.2 m north-south, 1.7 m east-west), from the National Map's 3DEPElevation ImageServer; their sha256s go into the output's
-summary (ground.json "inputs" after a run), so a changed tile changes the hi grid's bytes and every bake keyed on them.
-Needs numpy, scipy, Pillow.
+each at 0.00002 deg (1000 x 1250 pixels: 2.2 m north-south, 1.7 m east-west), from the National Map's 3DEPElevation
+ImageServer; pixels square in degrees, or the server widens the box it returns (the #599 prototype's mosaics were
+stretched 1.32x north-south that way). Needs numpy, scipy, Pillow.
 """
 import sys, os, io, json, math, gzip, hashlib, subprocess, time, urllib.request, concurrent.futures as cf
 import numpy as np
@@ -83,7 +86,7 @@ def base_heights(L, cf_):
     n = L['hiN']; q = np.frombuffer(gzip.decompress(raw), '<u2').reshape(n, n).astype(np.int64)
     return raw, (np.cumsum(q, axis=1) % 65536 / 8 - 200).astype(np.float64)
 
-def city_ground(L, C, H):
+def city_ground(L, C, H, f=1):
     """city.bin's ground per building (g0: its lowest corner, g1 - g0: the rise to its highest; city.py bake_city, from the hi
     grid; what the buildings off the layout and the far city stand on) from H, in the base city.bin (the git blob
     "cityBase") -> its bytes"""
@@ -98,7 +101,7 @@ def city_ground(L, C, H):
             recs.append((o, len(pts), n)); pts.append(P); k = o + 10 + 2 * n
             for _ in range(nh): k += 1 + 2 * int(U[k])
             o = k
-    allp = np.concatenate(pts); g = bake.sample_grid(L, H, allp[:, 0], allp[:, 1]); a = 0
+    allp = np.concatenate(pts); x0, z0, S = L['hi']; k = (L['hiN'] - 1) * f / S; g = ndimage.map_coordinates(H, [(allp[:, 1] - z0) * k, (allp[:, 0] - x0) * k], order=1, mode='nearest'); a = 0
     for (o, _, n) in recs:
         gg = g[a:a + n]; a += n; g0 = int(round(float(gg.min()) * 4)); W[o + 4] = g0; U[o + 5] = int(min(65535, round((float(gg.max()) - float(gg.min())) * 4)))
     return gzip.compress(raw[:8 + hl] + W.tobytes(), 9, mtime=0), len(recs)
@@ -143,28 +146,89 @@ def dem_means(L, X, Z, sp, mask, d):
     sha = hashlib.sha256(); [sha.update(open(paths[k], 'rb').read()) for k in ks]
     return m, len(ks), sha.hexdigest()
 
+def dem_grid(L, f, keep, d, sub=3):
+    """the DEM's mean over each cell of the fine grid (the hi grid's spacing / f: node (i, j) at x0 + i * sp / f), sub x sub
+    samples a cell, at the points keep (bool, fine rows x columns) is true; NaN elsewhere or without data. In bands of rows,
+    each band's samples grouped by tile (a tile read once a band)"""
+    x0, z0, S = L['hi']; n = (L['hiN'] - 1) * f + 1; sp = S / (L['hiN'] - 1) / f; h, w = tile_shape(L)
+    used = set(); out = np.full((n, n), np.nan, np.float32); off = (np.arange(sub) + 0.5) / sub * sp - sp / 2; band = 192; cache = {}
+    for r0 in range(0, n, band):
+        J, I = np.nonzero(keep[r0:r0 + band]); J = J + r0
+        if not I.size: continue
+        xs, zs = x0 + I * sp, z0 + J * sp; acc = np.zeros(I.size); cnt = np.zeros(I.size)
+        for ox in off:
+            for oz in off:
+                la, lo = bake.to_latlon(L, xs + ox, zs + oz); key = np.floor(la / DLAT).astype(np.int64) * 100000 + np.floor(lo / DLON).astype(np.int64) + 50000000
+                order = np.argsort(key, kind='stable'); ks, starts = np.unique(key[order], return_index=True); ends = np.append(starts[1:], order.size)
+                for a0, a1 in zip(starts.tolist(), ends.tolist()):
+                    k = (int(np.floor(la[order[a0]] / DLAT)), int(np.floor(lo[order[a0]] / DLON)))
+                    used.add(k)
+                    if k not in cache:
+                        if len(cache) > 24: cache.pop(next(iter(cache)))
+                        cache[k] = np.fromfile(fetch(L, d, k), np.float32).reshape(h, w)
+                    a = cache[k]; q = order[a0:a1]
+                    py = (k[0] * DLAT + DLAT - la[q]) / DLAT * h - 0.5; px = (lo[q] - k[1] * DLON) / DLON * w - 0.5
+                    v = ndimage.map_coordinates(a, [py, px], order=1, mode='nearest'); ok = ~np.isnan(v); acc[q[ok]] += v[ok]; cnt[q[ok]] += 1
+        out[J, I] = np.where(cnt > sub * sub / 2, acc / np.maximum(cnt, 1), np.nan)
+    return out, sorted(used)
+
+def up(A, f):
+    """bilinear from the hi grid to the fine one (f), exact at the shared nodes"""
+    A = np.asarray(A, np.float32); m = A.shape[0]; o = np.empty(((m - 1) * f + 1, A.shape[1]), np.float32)
+    for k in range(f): o[k::f][: m - 1 if k else m] = A[:m - 1 if k else m] * (1 - k / f) + (A[1:] * (k / f) if k else 0)
+    p = np.empty((o.shape[0], (A.shape[1] - 1) * f + 1), np.float32)
+    for k in range(f): p[:, k::f][:, : A.shape[1] - 1 if k else A.shape[1]] = o[:, :A.shape[1] - 1 if k else A.shape[1]] * (1 - k / f) + (o[:, 1:] * (k / f) if k else 0)
+    return p
+
+def measured(id_):
+    """the per-place switch: assets/real/<id>/roads.json "measured" (tools/roads/place.mjs; a missing file is off)"""
+    try: return json.load(open(os.path.join(REPO, 'assets', 'real', id_, 'roads.json'))).get('measured') is True
+    except FileNotFoundError: return False
+
+def blob(C, k): return subprocess.check_output(['git', '-C', REPO, 'cat-file', 'blob', C[k]])
+
+def fine_bytes(Rq, Fc, n):
+    """fine.bin (src/fineGround.js): 'SKF1', uint32 header length, JSON header {f, B, n, q, nb} padded to 4 bytes, then
+    int16 bj[nb], bi[nb] (the kept blocks, row-major order) and each block's B x B residuals (rows of z, then x), in q m"""
+    import struct
+    B = Fc['block']; nb_ = (n + B - 1) // B; P = np.zeros((nb_ * B, nb_ * B), np.int16); P[:n, :n] = Rq
+    blk = P.reshape(nb_, B, nb_, B).transpose(0, 2, 1, 3); sel = np.abs(blk).max(axis=(2, 3)) * Fc['q'] > Fc['tol']; bj, bi = np.nonzero(sel)
+    kept = np.zeros_like(P); kept.reshape(nb_, B, nb_, B).transpose(0, 2, 1, 3)[bj, bi] = blk[bj, bi]
+    hdr = json.dumps(dict(f=Fc['f'], B=B, n=n, q=Fc['q'], nb=int(bj.size)), separators=(',', ':')).encode(); hdr += b' ' * (-len(hdr) % 4)
+    raw = b'SKF1' + struct.pack('<I', len(hdr)) + hdr + bj.astype('<i2').tobytes() + bi.astype('<i2').tobytes() + blk[bj, bi].astype('<i2').tobytes()
+    return gzip.compress(raw, 9, mtime=0), kept[:n, :n], int(bj.size)
+
 def main():
-    a = sys.argv[1:]; id_ = a[0]; L = dict(bake.LOCS[id_], id=id_); conf = json.load(open(CONF)); C = dict(conf[id_])
-    if '--on' in a: C['on'] = True
-    if '--areas' in a: C['areas'] = [list(map(int, s.split(','))) for s in a[a.index('--areas') + 1:] if not s.startswith('--')]
-    out = os.path.join(REPO, 'assets', 'real', id_, 'hi.bin.gz'); raw, base = base_heights(L, C); d = cache_dir(id_); os.makedirs(d, exist_ok=True)
-    if not C['on'] and '--fetch' not in a:
-        open(out, 'wb').write(raw)
-        if C.get('cityBase'): open(os.path.join(REPO, 'assets', 'real', id_, 'city.bin.gz'), 'wb').write(subprocess.check_output(['git', '-C', REPO, 'cat-file', 'blob', C['cityBase']]))
-        print(f'{id_}: switch off: hi.bin.gz{" and city.bin.gz" if C.get("cityBase") else ""} the base ({C["base"][:10]})'); return
-    t0 = time.time(); X, Z, sp, w = weights(L, None if '--fetch' in a else C.get('areas'))
-    wl = L.get('water', -1e9); land = base >= wl + 0.35; mask = (w > 0) & land
-    dem, nt, sha = dem_means(L, X, Z, sp, mask, d)
-    if '--fetch' in a: print(f'{id_}: {nt} tiles in {d} ({time.time() - t0:.0f} s)'); return
-    H = base.copy(); wm = w[mask]; ok = ~np.isnan(dem); v = np.maximum(dem, wl + 0.35)
-    hm = H[mask]; hm[ok] = hm[ok] * (1 - wm[ok]) + v[ok] * wm[ok]; H[mask] = hm
-    dz = (H - base)[mask][ok & (wm > 0.999)]
-    size = bake.write_heights(out, H.astype(np.float32))
-    if C.get('cityBase'):  # (the ground as the runtime reads it: hi.bin.gz's 0.125 m steps)
-        cb, nb = city_ground(L, C, bake.read_heights(out, L['hiN'])); open(os.path.join(REPO, 'assets', 'real', id_, 'city.bin.gz'), 'wb').write(cb); print(f'  city.bin.gz: the ground under {nb} buildings from it')
-    print(f'{id_}: DEM into the hi grid at {mask.sum()} points ({(wm > 0.999).sum()} full, {(~ok).sum()} without DEM kept), {nt} tiles (sha256 {sha[:12]}), {time.time() - t0:.0f} s')
-    print(f'  new - base where full: median {np.median(dz):+.2f} m, |.| p50 {np.median(np.abs(dz)):.2f} p90 {np.percentile(np.abs(dz), 90):.2f} p99 {np.percentile(np.abs(dz), 99):.2f} max {np.abs(dz).max():.1f} m; hi.bin.gz {size} bytes (base {len(raw)})')
-    if C['on'] and '--on' not in a and '--areas' not in a:  # (the committed switch: its inputs recorded)
-        conf[id_]['inputs'] = {'tiles': nt, 'sha256': sha, 'res_deg': RES, 'sub': SUB, 'blend': BLEND}; json.dump(conf, open(CONF, 'w'), indent=1); open(CONF, 'a').write('\n')
+    a = sys.argv[1:]; id_ = a[0]; L = dict(bake.LOCS[id_], id=id_); conf = json.load(open(CONF)); C = dict(conf[id_]); on = measured(id_) or '--on' in a
+    areas = [list(map(int, s.split(','))) for s in a[a.index('--areas') + 1:] if not s.startswith('--')] if '--areas' in a else None
+    dr = os.path.join(REPO, 'assets', 'real', id_); out = os.path.join(dr, 'hi.bin.gz'); raw, base = base_heights(L, C); d = cache_dir(id_); os.makedirs(d, exist_ok=True)
+    if not on and '--fetch' not in a:  # (off: the base files, byte for byte, and no fine.bin)
+        for f_, k in (('hi.bin.gz', 'base'), ('city.bin.gz', 'cityBase'), ('meta.json', 'metaBase')):
+            if C.get(k): open(os.path.join(dr, f_), 'wb').write(blob(C, k))
+        if os.path.exists(os.path.join(dr, 'fine.bin.gz')): os.unlink(os.path.join(dr, 'fine.bin.gz'))
+        print(f'{id_}: measured off: hi.bin.gz, city.bin.gz and meta.json the base ({C["base"][:10]}), no fine.bin.gz'); return
+    if '--fetch' in a:
+        X, Z, sp, w = weights(L, None); dem, nt, sha = dem_means(L, X, Z, sp, (w > 0) & (base >= 0.35), d); print(f'{id_}: {nt} tiles in {d}'); return
+    t0 = time.time(); Fc = C['fine']; f = Fc['f']; n = (L['hiN'] - 1) * f + 1; wl = L.get('water', -1e9)
+    _, _, _, w = weights(L, areas); Bf = up(base, f); wf = up(w, f); keep = ndimage.binary_dilation((Bf >= wl + 0.35) & (wf > 0), iterations=2 * f)
+    Df, used = dem_grid(L, f, keep, d)
+    # the prefilter (#603: the faceted ground between the ramps): a median (pits and spikes of the bare earth: removed
+    # buildings, holes under structures) then a gaussian low-pass at the fine spacing, so walls and terraces become
+    # smooth slopes, not sawtooth facets between the grid's points
+    D0 = np.where(np.isfinite(Df), Df, wl + 0.35).astype(np.float32)
+    if Fc['median'] > 1: D0 = ndimage.median_filter(D0, size=Fc['median'])
+    if Fc['sigma'] > 0: D0 = ndimage.gaussian_filter(D0, Fc['sigma'], truncate=3.0)
+    land = (Bf >= wl + 0.35) & np.isfinite(Df); Hf = Bf.copy(); Hf[land] = Bf[land] * (1 - wf[land]) + np.maximum(D0[land], wl + 0.35) * wf[land]; del Df, D0
+    H = Hf[::f, ::f].astype(np.float64); size = bake.write_heights(out, H.astype(np.float32)); hq = bake.read_heights(out, L['hiN']).astype(np.float64)
+    R = Hf - up(hq, f); R[::f, ::f] = 0; Rq = np.round(R / Fc['q']).clip(-32767, 32767).astype(np.int16); del Hf, R
+    fz, kept, nbk = fine_bytes(Rq, Fc, n); open(os.path.join(dr, 'fine.bin.gz'), 'wb').write(fz)
+    meta = json.loads(blob(C, 'metaBase')); meta['fine'] = 'fine.bin.gz'; open(os.path.join(dr, 'meta.json'), 'w').write(json.dumps(meta, indent=1) + '\n')
+    if C.get('cityBase'):  # (the ground as the runtime reads it: hi.bin.gz's 0.125 m steps plus the fine residuals kept)
+        F = up(hq, f) + kept.astype(np.float32) * Fc['q']; cb, nb = city_ground(L, C, F, f); open(os.path.join(dr, 'city.bin.gz'), 'wb').write(cb); print(f'  city.bin.gz: the ground under {nb} buildings from it')
+    sha = hashlib.sha256(); [sha.update(open(os.path.join(d, f'{k[0]}_{k[1]}.f32'), 'rb').read()) for k in used]; sha = sha.hexdigest()
+    dz = (hq - base)[(w > 0.999) & (base >= wl + 0.35)]
+    print(f'{id_}: measured ground: hi.bin.gz {size} bytes (base {len(raw)}), fine.bin.gz {len(fz)} bytes ({nbk} blocks of {Fc["block"]}x{Fc["block"]} at {L["hi"][2] / (L["hiN"] - 1) / f:.2f} m), {len(used)} tiles (sha256 {sha[:12]}), {time.time() - t0:.0f} s')
+    print(f'  hi - base where full: |.| p50 {np.median(np.abs(dz)):.2f} p90 {np.percentile(np.abs(dz), 90):.2f} p99 {np.percentile(np.abs(dz), 99):.2f} m')
+    if not areas and '--on' not in a: conf[id_]['inputs'] = {'tiles': len(used), 'sha256': sha, 'res_deg': RES}; json.dump(conf, open(CONF, 'w'), indent=1); open(CONF, 'a').write('\n')
 
 if __name__ == '__main__': main()

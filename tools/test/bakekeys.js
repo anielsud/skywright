@@ -6,8 +6,9 @@
 //  - the layout's fine points (layout/index.json mk, src/layout/meshPack.js): MESH_CODE's, which must be mesh.js's imports
 //  - the layout's ground map (groundmap.png, tools/bake/groundmap.mjs: its tEXt 'layout'): the layout's index and the colours
 //    (re-bake: node --import ./tools/test/node/setup.mjs tools/bake/groundmap.mjs <place>)
-//  - the measured-ground switch (tools/realworld/ground.json, demground.py, #603): a place with it off has its base hi grid
-//    (and city.bin) byte for byte, the git blobs the switch names; one with it on, the DEM's inputs recorded
+//  - the measured ground (tools/realworld/demground.py, #603; its switch: assets/real/<id>/roads.json "measured"): a place with
+//    it off has its base hi grid, city.bin and meta.json byte for byte (the git blobs tools/realworld/ground.json names) and no
+//    fine.bin.gz; one with it on, the DEM's inputs recorded
 // A failure says which file to re-bake: node --import ./tools/test/node/setup.mjs tools/bake/all.mjs <place>.
 import { readFileSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
@@ -19,15 +20,17 @@ import { MESH_CODE, meshCodeKey } from '../../src/layout/meshPack.js';
 import { createHash } from 'node:crypto';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), PLACES = ['islands', 'lauterbrunnen', 'canyon', 'nyc'];
-export const nodeSuite = { files: [...NET_CODE, ...SETBACK_CODE, ...MESH_CODE, 'src/stockBoats.js', 'src/design.js', 'src/boat.js', 'src/parts.js', 'tools/test/bakekeys.js', 'tools/bake/groundmap.mjs', 'tools/realworld/ground.json'], headless: true };
+export const nodeSuite = { files: [...NET_CODE, ...SETBACK_CODE, ...MESH_CODE, 'src/stockBoats.js', 'src/design.js', 'src/boat.js', 'src/parts.js', 'tools/test/bakekeys.js', 'tools/bake/groundmap.mjs', 'tools/realworld/ground.json', 'assets/real/nyc/roads.json'], headless: true };
 
 export function cases() { return [...PLACES.map((id) => ({ id: `bakes keyed to today: ${id}`, place: id, cost: 1 })), { id: 'stock boats table', boats: true, cost: 2 }, { id: 'mesh code list', mesh: true, cost: 1 }, { id: 'measured-ground switch', ground: true, cost: 1 }]; }
 
 export async function runCase(c) {
-  if (c.ground) { // (the switch off: the files are the base blobs, so the game is today's; on: what the DEM was)
+  if (c.ground) { // (the switch, roads.json "measured", off: the files are the base blobs and there's no fine.bin, so the game is today's; on: what the DEM was)
     const G = JSON.parse(readFileSync(REPO + 'tools/realworld/ground.json', 'utf8')), blob = (f) => { const b = readFileSync(f); return createHash('sha1').update(`blob ${b.length}\0`).update(b).digest('hex'); };
-    return Object.entries(G).flatMap(([id, g]) => g.on ? [{ name: `${id}: measured ground on, its DEM inputs recorded`, ok: !!g.inputs?.sha256, why: g.inputs ? `${g.inputs.tiles} tiles` : 'no inputs: run tools/realworld/demground.py ' + id }]
-      : [['hi.bin.gz', g.base], ['city.bin.gz', g.cityBase]].filter(([, b]) => b).map(([f, b]) => { const h = blob(`${REPO}assets/real/${id}/${f}`); return { name: `${id}: measured ground off, ${f} is the base`, ok: h === b, why: h === b ? b.slice(0, 10) : `${f} is ${h.slice(0, 10)}, the base ${b.slice(0, 10)}: run tools/realworld/demground.py ${id} (or a re-bake of the heights: set "base" to it)` }; })); }
+    const on = (id) => { try { return JSON.parse(readFileSync(`${REPO}assets/real/${id}/roads.json`, 'utf8')).measured === true; } catch { return false; } };
+    return Object.entries(G).flatMap(([id, g]) => on(id) ? [{ name: `${id}: measured ground on, its DEM inputs recorded and its fine residuals there`, ok: !!g.inputs?.sha256 && existsSync(`${REPO}assets/real/${id}/fine.bin.gz`), why: g.inputs ? `${g.inputs.tiles} tiles` : 'no inputs: run tools/realworld/demground.py ' + id }]
+      : [...[['hi.bin.gz', g.base], ['city.bin.gz', g.cityBase], ['meta.json', g.metaBase]].filter(([, b]) => b).map(([f, b]) => { const h = blob(`${REPO}assets/real/${id}/${f}`); return { name: `${id}: measured ground off, ${f} is the base`, ok: h === b, why: h === b ? b.slice(0, 10) : `${f} is ${h.slice(0, 10)}, the base ${b.slice(0, 10)}: run tools/realworld/demground.py ${id} (or a re-bake of it: set the base to it)` }; }),
+        { name: `${id}: measured ground off, no fine.bin.gz`, ok: !existsSync(`${REPO}assets/real/${id}/fine.bin.gz`), why: 'run tools/realworld/demground.py ' + id }]); }
   if (c.mesh) { // (MESH_CODE: mesh.js's imports, all of them, and meshPack.js: a file left out could change the meshes without staling the bake)
     const seen = new Set(), walk = (f) => { if (seen.has(f)) return; seen.add(f); for (const m of readFileSync(REPO + f, 'utf8').matchAll(/^import[^'"]*['"]([^'"]+)['"]/gm)) if (m[1] !== 'three') walk(posix.normalize(posix.join(posix.dirname(f), m[1]))); };
     walk('src/layout/mesh.js'); walk('src/layout/meshPack.js');
@@ -43,7 +46,7 @@ export async function runCase(c) {
   if (!existsSync(d + 'net.bin.gz')) out.push({ name: `${id}: network bake`, ok: false, why: `no net.bin.gz (${fix})` });
   else {
     const k = netHeader(new Uint8Array(gunzipSync(readFileSync(d + 'net.bin.gz')))).key || '';
-    const now = netData(readFileSync(d + 'roads.bin.gz'), readFileSync(d + 'hi.bin.gz'), JSON.parse(readFileSync(d + 'meta.json', 'utf8')), JSON.parse(readFileSync(d + 'osm.json', 'utf8')), LOCATIONS[id]) + '-' + netCode(NET_CODE.map((f) => readFileSync(REPO + f, 'utf8')));
+    const now = netData(readFileSync(d + 'roads.bin.gz'), readFileSync(d + 'hi.bin.gz'), JSON.parse(readFileSync(d + 'meta.json', 'utf8')), JSON.parse(readFileSync(d + 'osm.json', 'utf8')), LOCATIONS[id], (({ fine }) => (fine ? readFileSync(d + fine) : null))(JSON.parse(readFileSync(d + 'meta.json', 'utf8')))) + '-' + netCode(NET_CODE.map((f) => readFileSync(REPO + f, 'utf8')));
     out.push({ name: `${id}: network bake keyed to today's data and network code`, ok: k.startsWith(now + '-'), why: k.startsWith(now + '-') ? k : `STALE: baked ${k}, today ${now}-... (${fix})` });
   }
   if (existsSync(d + 'setbacks.bin.gz')) {

@@ -79,7 +79,7 @@ let code = out.some((s) => s.error) || stale ? 1 : 0;
 // (and each place's network bake (src/netBake.js): baked from this data and network code; the stunt sites' part of its key isn't checked here)
 { const { netHeader, netData, netCode, NET_CODE } = await import('../../src/netBake.js'), { LOCATIONS } = await import('../../src/world.js'), code = netCode(NET_CODE.map((f) => readFileSync(REPO + f, 'utf8')));
   for (const id of want) { const d = `${REPO}assets/real/${id}/`; if (!existsSync(d + 'net.bin.gz')) { console.log(`${id}: no network bake (net.bin.gz)`); stale = true; continue; }
-    const k = netHeader(new Uint8Array(gunzipSync(readFileSync(d + 'net.bin.gz')))).key || '', lk = netData(readFileSync(d + 'roads.bin.gz'), readFileSync(d + 'hi.bin.gz'), JSON.parse(readFileSync(d + 'meta.json', 'utf8')), JSON.parse(readFileSync(d + 'osm.json', 'utf8')), LOCATIONS[id]) + '-' + code;
+    const k = netHeader(new Uint8Array(gunzipSync(readFileSync(d + 'net.bin.gz')))).key || '', lk = netData(readFileSync(d + 'roads.bin.gz'), readFileSync(d + 'hi.bin.gz'), JSON.parse(readFileSync(d + 'meta.json', 'utf8')), JSON.parse(readFileSync(d + 'osm.json', 'utf8')), LOCATIONS[id], (({ fine }) => (fine ? readFileSync(d + fine) : null))(JSON.parse(readFileSync(d + 'meta.json', 'utf8')))) + '-' + code;
     if (k.startsWith(lk + '-')) console.log(`${id}: network bake key ${k} matches`); else { console.log(`${id}: network bake STALE: key ${k}, now ${lk}-... (re-bake: all.mjs ${id})`); stale = true; } } }
 if (verify) { const after = owned(), diff = [];
   for (const [f, h] of after) if (before.get(f) !== h) diff.push((before.has(f) ? 'changed ' : 'new     ') + f);
