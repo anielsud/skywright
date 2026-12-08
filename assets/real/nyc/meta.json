@@ -16,5 +16,7 @@
   "z0": -60000,
   "size": 120000,
   "n": 1024
- }
+ },
+ "fine": "fine.bin.gz",
+ "structures": "structures.json"
 }
