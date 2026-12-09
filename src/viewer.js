@@ -179,7 +179,7 @@ export async function start(S) {
     setTimeout(() => pinBox.querySelector('textarea').focus(), 0);
   }
 
-  // ---- input: drag to look, click to pin, WASD/QE/scroll to move, [ ] for the list ----
+  // ---- input: drag to orbit, click to pin, WASD/QE/pinch/two-finger drag to move, [ ] for the list ----
   const keys = new Set(); let drag = null;
   const typing = (e) => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName);
   const onKey = (down) => (e) => {
@@ -190,11 +190,33 @@ export async function start(S) {
   };
   addEventListener('keydown', onKey(true), true); addEventListener('keyup', onKey(false), true);
   addEventListener('blur', () => keys.clear());
-  ov.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, moved: 0 }; ov.setPointerCapture(e.pointerId); });
+  const keepAbove = () => { const g = surfY(V.p.x, V.p.z); if (g === g && V.p.y < g + 1.5) V.p.y = g + 1.5; };
+  // (what the crosshair looks at, or 60 m ahead over the sky: the point a drag orbits round)
+  const pivotOf = () => { const r = renderer().getBoundingClientRect(), s = surfaceAt(r.left + r.width / 2, r.top + r.height / 2), d = s ? s.dist : 60, l = dirOf(V.heading, V.elev); return { c: V.p.clone().addScaledVector(l, d), d }; };
+  // drag: orbit round the crosshair's point (right drag or Shift drag: look round from where the camera is)
+  ov.addEventListener('contextmenu', (e) => e.preventDefault());
+  ov.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, moved: 0, look: e.button === 2 || e.shiftKey, button: e.button, pv: null }; ov.setPointerCapture(e.pointerId); });
   ov.addEventListener('pointermove', (e) => { if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.moved += Math.abs(dx) + Math.abs(dy); drag.x = e.clientX; drag.y = e.clientY;
-    if (drag.moved > 4) { ov.classList.add('drag'); V.heading += dx * 0.2; V.elev = Math.max(-89, Math.min(89, V.elev + dy * 0.2)); V.settle = null; applyCam(); } });
-  ov.addEventListener('pointerup', (e) => { const d = drag; drag = null; ov.classList.remove('drag'); if (d && d.moved <= 4) { const s = pickAt(e.clientX, e.clientY); if (s) openPin(s); else toast('No surface there'); } });
-  ov.addEventListener('wheel', (e) => { e.preventDefault(); const agl = Math.max(5, V.p.y - surfY(V.p.x, V.p.z)); V.p.y += Math.sign(e.deltaY) * -Math.max(2, agl * 0.12); V.settle = null; applyCam(); }, { passive: false });
+    if (drag.moved <= 4) return;
+    ov.classList.add('drag'); V.settle = null;
+    if (drag.look) { V.heading += dx * 0.2; V.elev = Math.max(-89, Math.min(89, V.elev + dy * 0.2)); applyCam(); return; }
+    const pv = drag.pv ??= pivotOf();
+    V.heading += dx * 0.25; V.elev = Math.max(-30, Math.min(89, V.elev + dy * 0.25));
+    V.p.copy(pv.c).addScaledVector(dirOf(V.heading, V.elev), -pv.d); keepAbove(); applyCam(); });
+  ov.addEventListener('pointerup', (e) => { const d = drag; drag = null; ov.classList.remove('drag'); if (d && d.moved <= 4 && d.button === 0) { const s = pickAt(e.clientX, e.clientY); if (s) openPin(s); else toast('No surface there'); } });
+  // trackpad: pinch (Chrome sends it as a wheel with ctrlKey) zooms toward the point under the cursor; two-finger drag
+  // (a plain wheel) moves over the ground like WASD (fingers up: forward). A mouse wheel moves forward/back.
+  ov.addEventListener('wheel', (e) => { e.preventDefault(); V.settle = null;
+    const px = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1, dX = e.deltaX * px, dY = e.deltaY * px;
+    if (e.ctrlKey) {
+      const s = surfaceAt(e.clientX, e.clientY), d = s ? s.dist : 60, dir = ray.ray.direction.clone();
+      const step = Math.min(d - 2, d * (1 - Math.exp(dY * 0.01))); // (deltaY < 0: pinch out, closer; never within 2 m of the point)
+      V.p.addScaledVector(dir, step);
+    } else {
+      const agl = Math.max(5, V.p.y - surfY(V.p.x, V.p.z)), k = Math.max(0.05, agl * 0.004), h = V.heading * R, fw = dY * k, rt = -dX * k;
+      V.p.x += Math.sin(h) * fw + Math.cos(h) * rt; V.p.z += -Math.cos(h) * fw + Math.sin(h) * rt;
+    }
+    keepAbove(); applyCam(); }, { passive: false });
   addEventListener('resize', () => setTimeout(applyCam, 0));
 
   // ---- the readout ----
