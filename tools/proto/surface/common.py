@@ -35,7 +35,7 @@ def game2ll(x, z):
 
 LAYERS = {  # NYC Open Data (Socrata) tabular ids of the 2022 planimetrics (imagery March 2022), served in EPSG:4326
     'roadbed': 'i36f-5ih7', 'sidewalk': '52n9-sdep', 'median': 'ees7-4ufv', 'curb': '5xvt-8cbk', 'pavement_edge': 'vs44-rznx',
-    'transport_struct': 'r9cu-9r7b', 'parking': '7cgt-uhhz', 'retaining_wall': 's2pi-ccum', 'railroad_struct': 'dwer-xbgx',
+    'transport_struct': 'r9cu-9r7b', 'parking': '7cgt-uhhz', 'retaining_wall': 's2pi-ccum', 'railroad_struct': 'dwer-xbgx', 'cscl': 'inkn-q76z',  # (cscl: the street centreline LION is built from: same node level codes)
 }
 
 def fetch_layer(layer, a):

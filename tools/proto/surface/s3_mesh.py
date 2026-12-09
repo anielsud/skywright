@@ -33,9 +33,16 @@ def fill_holes(Hs, M, it=400):
         upd = hole & (w > 0); V = np.where(upd, s / np.maximum(w, 1e-9), V); W = np.where(upd, 1.0, W)
     H[hole] = np.where(W[hole] > 0, V[hole], np.nan); return H, hole
 
+V2017 = '--2017' in sys.argv
+DECK, STACK = (235, 125, 20), (150, 60, 200)
+
 def build(a):
-    d = np.load(C.OUT / f's2_{a}.npz'); M = d['M']; x0, z0, res = float(d['x0']), float(d['z0']), float(d['res'])
-    H, hole = fill_holes(d["Hs"], M); U = d["U"]
+    if V2017:  # (#638: step 2's ROAD (2017 DEM + deck tops) and step 3's levels)
+        d = np.load(C.OUT / f's2b_{a}.npz'); M = d['M']; x0, z0, res = float(d['x0']), float(d['z0']), float(d['res'])
+        H, hole = fill_holes(np.where(M > 0, d['road'], np.nan), M); U = np.zeros(M.shape, bool); deck = d['deck']; stacked = np.load(C.OUT / f's3b_{a}.npz')['stacked']
+    else:
+        d = np.load(C.OUT / f's2_{a}.npz'); M = d['M']; x0, z0, res = float(d['x0']), float(d['z0']), float(d['res'])
+        H, hole = fill_holes(d["Hs"], M); U = d["U"]; deck = stacked = None
     nz, nx = M.shape
     pav = (M > 0) & ~np.isnan(H)
     q = pav[:-1, :-1] & pav[1:, :-1] & pav[:-1, 1:] & pav[1:, 1:]
@@ -48,8 +55,12 @@ def build(a):
     pos = np.stack([X, Y, Z], 2).reshape(-1, 3).astype(np.float32)
     kind = M[jj, ii]; col = np.array([COL.get(int(k), (255, 0, 0)) for k in range(4)], np.uint8)[kind]
     hq = hole[jj, ii] | hole[jj, ii + 1] | hole[jj + 1, ii] | hole[jj + 1, ii + 1]
-    uq = U[jj, ii] & d["stacked"][jj, ii] & (kind == 1)  # (decks the survey left unclassified; street-level unclassified cells untinted)
-    col[uq] = UNCL; col[hq] = HOLE
+    uq = (U[jj, ii] & d["stacked"][jj, ii] & (kind == 1)) if not V2017 else np.zeros(n, bool)  # (decks the survey left unclassified; street-level unclassified cells untinted)
+    col[uq] = UNCL
+    if deck is not None:
+        dq = deck[jj, ii] & deck[jj + 1, ii + 1]; col[dq & (kind == 1)] = DECK; col[dq & (kind != 1)] = (np.array(DECK) * 0.75).astype(np.uint8)
+        col[stacked[jj, ii] & dq] = STACK
+    col[hq] = HOLE
     col = np.round(255 * (col / 255.0) ** 2.2).astype(np.uint8)  # (sRGB -> linear: three treats vertex colours as linear)
     rgba = np.concatenate([np.repeat(col, 4, 0), np.full((n * 4, 1), 255, np.uint8)], 1)
     base = (np.arange(n) * 4)[:, None]; idx = (base + np.array([0, 2, 1, 0, 3, 2])[None, :]).reshape(-1).astype(np.uint32)  # (wound to face up: +y)
@@ -62,6 +73,6 @@ def build(a):
     print(json.dumps(st)); return st
 
 if __name__ == '__main__':
-    areas = [build(a) for a in (sys.argv[1:] or ['A', 'B'])]
+    areas = [build(a) for a in ([x for x in sys.argv[1:] if not x.startswith('--')] or ['A', 'B'])]
     (C.REPO / '.viewer/surface/nyc.json').write_text(json.dumps({'note': 'measured-surface prototype (tools/proto/surface): planimetric 2022 + USGS 3DEP NYC LiDAR', 'lift': LIFT,
-        'legend': {'roadbed': COL[1], 'sidewalk': COL[2], 'median': COL[3], 'hole (interpolated)': HOLE, 'roadbed from unclassified points (decks)': UNCL}, 'areas': areas}, indent=1))
+        'source': '2017 DEM + 2017 points deck tops, levels (#638)' if V2017 else '2013-14 3DEP points', 'legend': {'deck (level 1)': DECK, 'deck over a ground street (2 levels)': STACK, 'roadbed': COL[1], 'sidewalk': COL[2], 'median': COL[3], 'hole (interpolated)': HOLE, 'roadbed from unclassified points (decks)': UNCL}, 'areas': areas}, indent=1))
