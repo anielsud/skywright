@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.403.0', items: [
+    "Trees in New York are trimmed up high like real city trees, so you can drive down the street without going through the leaves.",
+  ] },
   { v: '1.402.0', items: [
     "Crash into traffic cars and they get bumped out of the way! Cars stop for you when you walk in the road, and if one hits you, you tumble over and get back up. Walking into people pushes them aside.",
   ] },
