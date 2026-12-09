@@ -108,6 +108,11 @@ export async function runCase(c) {
   if (c.kind === 'nyc') {
     const { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt('nyc'), C = W.crowd;
     add('the crowd is on at Low in New York', C?.on && C.level === 0, `on ${C?.on}, level ${C?.level}`);
+    // every level builds, street furniture and all (Medium up: benches, hydrants, bins), on the same World as if it were
+    // that quality (a level's own setup only reads the quality's name)
+    { const { Crowd } = await import('../../src/crowd.js'), errs = [];
+      for (const q of ['medium', 'high', 'ultra']) { try { const c2 = new Crowd(Object.create(W, { qName: { value: q } })); if (!c2.on) errs.push(`${q}: off`); c2.group?.removeFromParent(); c2.furn?.removeFromParent(); } catch (e) { errs.push(`${q}: ${e.message}`); } }
+      add('the crowd builds at every level, furniture and all', !errs.length, errs.join('; ') || 'medium, high, ultra'); }
     if (!C?.on) return out;
     const [x, z] = C.ts, y = W.layout.heightAt(x, z), cam = new THREE.PerspectiveCamera(); cam.position.set(x + 10, (y === y ? y : 0) + 2, z + 10);
     W.layout.heightAt(x, z); // (the layout's chunk there meshed: lazyLayout)

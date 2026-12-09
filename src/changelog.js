@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.401.0', items: [
+    "Fixed: New York on High and Ultra quality works again.",
+  ] },
   { v: '1.400.0', items: [
     "Bump into people in New York and they go flying, then dust themselves off and walk on. Run into them on foot and they fall over too!",
   ] },
