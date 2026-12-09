@@ -3,12 +3,17 @@
 //             the levels within their triangle budgets; every pose finite, standing 1 tall on y = 0, the walk looping
 //             (its last frame flows into its first), sitting lower than standing; every kind of clothing present
 //   nyc       the crowd is on at Low (Niam's tier) in New York, its people worked out round Times Square, and drawn
+//   ragdoll   a person knocked over at 4, 8 and 15 m/s on flat ground: finite, never under the ground, the body's links
+//             held, comes to rest, gets up on its feet; thrown at a wall: never inside it
+//   knock     at New York: a car driven at someone knocks them over, they tumble and get back up into the crowd where
+//             they stood up (and nobody else is lost); a walker running into someone knocks them over, walking into
+//             someone they step aside and the walker never passes through them
 import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-export const nodeSuite = { files: ['src/crowd.js', 'src/crew.js', 'src/body.js', 'assets/people/gait.json', 'assets/people/crowd.json', 'assets/people/crowd.bin', 'tools/people/crowd.mjs', 'tools/test/crowd.js'], headless: true };
-export function cases() { return [{ id: 'bake', kind: 'bake', cost: 3 }, { id: 'nyc crowd at Low', kind: 'nyc', world: 'nyc', cost: 4 }]; }
+export const nodeSuite = { files: ['src/ragdoll.js', 'src/walker.js', 'src/crowd.js', 'src/crew.js', 'src/body.js', 'assets/people/gait.json', 'assets/people/crowd.json', 'assets/people/crowd.bin', 'tools/people/crowd.mjs', 'tools/test/crowd.js'], headless: true };
+export function cases() { return [{ id: 'bake', kind: 'bake', cost: 3 }, { id: 'nyc crowd at Low', kind: 'nyc', world: 'nyc', cost: 4 }, { id: 'ragdoll', kind: 'ragdoll', cost: 4 }, { id: 'nyc knocked over', kind: 'knock', world: 'nyc', cost: 8 }]; }
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 
 export async function runCase(c) {
@@ -34,6 +39,69 @@ export async function runCase(c) {
       add(`${L.name}: sitting is lower than standing`, sit1 < 0.85, `top of the head ${sit1.toFixed(2)} sitting`);
       add(`${L.name}: the walk loops`, step(W - 1, 0) < avg * 2, `last to first ${step(W - 1, 0).toFixed(3)}, a frame on average ${avg.toFixed(3)} (heights)`);
       add(`${L.name}: skin, shirt, trousers, shoes and hair all there`, [0, 1, 2, 3, 4].every((k) => kinds.has(k)), [...kinds].sort().join(','));
+    }
+    return out;
+  }
+  if (c.kind === 'ragdoll') {
+    const { Walker } = await import('../../src/walker.js'), { Ragdoll } = await import('../../src/ragdoll.js'), { BONES } = await import('../../src/crew.js');
+    const up = new THREE.Vector3(0, 1, 0), wall = { x: 6, z: 0, ux: 1, uz: 0, hl: 1, hw: 4, y0: 0, y1: 10, e: null };
+    for (const [sp, withWall] of [[4, false], [8, false], [15, false], [10, true]]) {
+      const env = { groundAt: () => ({ h: 0, n: up.clone(), type: 'runway' }), ...(withWall ? { walls: (x, z, r, o = []) => { o.length = 0; o.push(wall); return o; } } : {}) };
+      const scene = new THREE.Group(), w = new Walker({ seed: 1 }).place(env, 0, 0, -Math.PI / 2); scene.add(w.root);
+      const rd = new Ragdoll(w.figure, w.rig, BONES, { v: new THREE.Vector3(sp, 0, 0), y: 0.6 }, { env });
+      let t = 0, under = 0, nan = 0, inWall = 0, flyStretch = { share: 0, m: 0 };
+      while (rd.update(1 / 60) && t < 15) {
+        t += 1 / 60;
+        for (const v of rd.x) { if (!Number.isFinite(v.x + v.y + v.z)) nan++; if (v.y < -0.01) under++; if (withWall && Math.abs(v.x - wall.x) < wall.hl - 0.05 && Math.abs(v.z) < wall.hw && v.y < wall.y1) inWall++; }
+        if (rd.state === 'fly') { const st = rd.stretch(); if (st.m > flyStretch.m) flyStretch = st; }
+      }
+      const label = withWall ? `thrown at a wall at ${sp} m/s` : `knocked at ${sp} m/s`;
+      add(`ragdoll ${label}: finite, never under the ground${withWall ? ', never inside the wall' : ''}`, !nan && !under && !inWall, `${nan} not finite, ${under} under the ground, ${inWall} in the wall`);
+      add(`ragdoll ${label}: the body holds together`, flyStretch.m < 0.04, `links within ${(flyStretch.m * 100).toFixed(1)} cm of their lengths while it tumbled (worst ${(flyStretch.share * 100).toFixed(0)} %, joints ${flyStretch.link})`); // (a short link's cm reads as a big share)
+      add(`ragdoll ${label}: comes to rest and gets back up`, rd.standing && t < 12, `${rd.state} after ${t.toFixed(1)} s`);
+      const ft = w.root.position.y; add(`ragdoll ${label}: stands on the ground`, Math.abs(ft) < 0.02, `feet at ${ft.toFixed(3)} m`);
+    }
+    return out;
+  }
+  if (c.kind === 'knock') {
+    const { worldAt } = await import('./node/world.mjs'), { world: W, env } = await worldAt('nyc'), C = W.crowd, { Aircraft, REALISM } = await import('../../src/aircraft.js'), { makePresets } = await import('../../src/design.js'), { Walker } = await import('../../src/walker.js');
+    W.reset(); const [x0, z0] = C.ts, cam = new THREE.PerspectiveCamera(); cam.position.set(x0, W.layout.heightAt(x0, z0) + 2, z0);
+    for (const k of W.layout.active?.keys?.() || []) if (!C.chunks.has(k)) C.chunks.set(k, { c: W.layout.active.get(k), cells: null });
+    for (let i = 0; i < 400 && (C.gen || [...C.chunks.values()].some((e) => !e.cells)); i++) C.update(cam);
+    const total = () => { let n = 0; for (const e of C.chunks.values()) for (const q of e.cells?.values() || []) for (let i = 0; i < q.p.length; i += 16) if (q.p[i + 10] > 0) n++; return n; }, n0 = total();
+    // someone walking near Times Square, on open pavement (no building within 6 m of them or the car's run-up)
+    const cands = C.around(x0, z0, 120).filter((o) => o.sp > 0), dt = 1 / 60;
+    let target = null, ac = null;
+    for (const o of cands) {
+      const ax = Math.sin(o.yaw + Math.PI / 2), az = Math.cos(o.yaw + Math.PI / 2), start = new THREE.Vector3(o.x - ax * 14, o.y, o.z - az * 14); // (from the side, 14 m out)
+      if (env.walls(start.x, start.z, 3, []).length || env.walls(o.x, o.z, 3, []).length) continue;
+      if (Math.abs(W.groundAt(start.x, start.z, o.y + 2).h - o.y) > 0.5) continue;
+      ac = new Aircraft(JSON.parse(JSON.stringify(makePresets().find((p) => p.name === 'Dune Buggy'))), REALISM.pilot);
+      ac.spawn(env, start, Math.atan2(-ax, -az)); ac.v.set(ax, 0, az).multiplyScalar(12); target = o; break;
+    }
+    add('knock: a pedestrian on open pavement and a car lined up at them', !!target, `${cands.length} walking near Times Square`);
+    if (!target) return out;
+    const id = target.p, ii = target.i; let knocked = false, upAgain = false, t = 0, maxF = 0;
+    for (; t < 14; t += dt) {
+      ac.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: knocked ? 0 : 0.6, rev: 0, hand: knocked ? 1 : 0 }); ac.brake = knocked ? 1 : 0; ac.step(dt, env);
+      W.t += dt; C.U.uCrT.value = W.t % 4096;
+      C.people(dt, { ac, env }); maxF = Math.max(maxF, C.fallers.length);
+      if (!(id[ii + 10] > 0)) knocked = true; else if (knocked) { upAgain = true; break; }
+    }
+    add('knock: the car knocks them over', knocked, `${maxF} down at most; car at ${ac.v.length().toFixed(1)} m/s`);
+    add('knock: they get back up into the crowd', upAgain && C.fallers.length === 0, `${upAgain ? 'up' : 'not up'} after ${t.toFixed(1)} s, ${C.fallers.length} still down`);
+    add('knock: nobody lost from the crowd', total() === n0, `${total()} of ${n0}`);
+    // a walker running into someone knocks them over; walking into someone, never through them
+    const w = new Walker({ figure: false }), others = C.around(x0, z0, 150).filter((o) => o.sp === 0 && !env.walls(o.x, o.z, 3, []).length);
+    if (others.length >= 2) {
+      const a = others[0], b = others[1];
+      w.place(env, a.x - 6, a.z, 0, a.y + 2); let ok = false, through = 0;
+      for (let k = 0; k < 180 && !ok; k++) { w.step(dt, { mx: 1, mz: (a.z - w.x.z) * 0.5, run: true }, env, W); W.t += dt; C.U.uCrT.value = W.t % 4096; C.people(dt, { walker: w, env }); if (!(a.p[a.i + 10] > 0)) ok = true; }
+      add('walker: running into someone knocks them over', ok, `${C.fallers.length} down`);
+      C.standAllUp();
+      w.place(env, b.x - 5, b.z, 0, b.y + 2); let closest = Infinity;
+      for (let k = 0; k < 300; k++) { w.step(dt, { mx: 1, mz: (b.z - w.x.z) * 2, run: false }, env, W); C.people(dt, { walker: w, env }); const o = C.around(w.x.x, w.x.z, 2).find((q) => q.p === b.p && q.i === b.i); if (o) closest = Math.min(closest, Math.hypot(o.x - w.x.x, o.z - w.x.z)); }
+      add('walker: walking into someone never passes through them', closest > 0.35 && b.p[b.i + 10] > 0, `closest ${closest.toFixed(2)} m, still standing ${b.p[b.i + 10] > 0}`);
     }
     return out;
   }

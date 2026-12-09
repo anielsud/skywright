@@ -1580,6 +1580,8 @@ function stepFlight(dtReal) {
   }
   ac.step(dt, f.env);
   if (f.onFoot) stepWalker(f, c, dt);
+  { const hit = world.crowd?.people(dt, { ac: f.onFoot ? null : ac, walker: f.onFoot ? f.walker : null, env: f.env }); // (people knocked over by the vehicle or the walker; the knocked ones' ragdolls: crowd.js)
+    if (hit) { const at = f.onFoot ? f.walker.x : ac.x; audio.play('impact', f.onFoot ? 0.15 : 0.3, at.clone()); if (!f.onFoot) ac.v.multiplyScalar(0.99); } }
   if (f.clamp) holdDown(f, ac, world.pad);
   if (f.cfgStart === 'pad') world.pad.update(dtReal, f.eng.on && !ac.dead ? f.thr || 0 : 0, ac.x.y - world.pad.deckY, effects, f.eng.hold > 0 || f.eng.on);
   const s1 = world.stunts?.drive(ac, dt), s2 = world.waterParks?.drive(ac, dt), stunt = s1 && s2 ? s1.concat(s2) : s1 || s2; // boost pads, big air, loops; the water park's ramps

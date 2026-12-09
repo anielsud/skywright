@@ -87,6 +87,19 @@ export function bodyOverlap(ac, f, r = WALK.radius) {
   }
   return o;
 }
+// Push a point p (world, in place) of radius r out of the vehicle's parts (ragdoll.js: a knocked person landing on the
+// bonnet rolls off it instead of through it): along the shortest way out of the part box it's deepest in. true if moved
+export function pushOutOfVehicle(ac, p, r) {
+  const boxes = partBoxes(ac), P = toBody(ac, p, new THREE.Vector3()); let best = null, bd = Infinity;
+  for (const b of boxes) {
+    const o = [P.x - (b.lo.x - r), b.hi.x + r - P.x, P.y - (b.lo.y - r), b.hi.y + r - P.y, P.z - (b.lo.z - r), b.hi.z + r - P.z];
+    if (o.some((v) => v <= 0)) continue;
+    for (let k = 0; k < 6; k++) if (k !== 2 && o[k] < bd) { bd = o[k]; best = k; } // (never out the bottom: that's between the vehicle and the ground)
+  }
+  if (best == null) return false;
+  const d = new THREE.Vector3(); d.setComponent(best >> 1, best & 1 ? bd : -bd); // (even: out the low side, odd: the high side)
+  p.add(d.applyQuaternion(ac.q)); return true;
+}
 // What's solid round feet f at body height: building and tunnel boxes, tree trunks. Fills `into` with
 // { boxes: [...], trunks: [...] }
 function solidsNear(env, world, f, r, into) {
@@ -132,16 +145,17 @@ function outOfVehicle(ac, f, r, out) {
 
 export class Walker {
   // outfit / colors / seed: the crew's (crew.js OUTFITS); figure: false for physics only (tests)
-  constructor({ outfit = 'light', colors = null, seed = 0, figure = true } = {}) {
+  // tall: the figure's height (m; the walker's own: WALK.tall); recolor: as buildCrew's
+  constructor({ outfit = 'light', colors = null, seed = 0, figure = true, tall = WALK.tall, recolor = null } = {}) {
     this.x = new THREE.Vector3(); this.v = new THREE.Vector3(); this.heading = 0; // feet; velocity; facing (0 = -z, as Aircraft.spawn)
     this.onGround = true; this.air = 0; this.phase = 0; this.speed = 0; this.ground = null;
     this.vehicle = null; // the parked vehicle (an Aircraft) it bumps into, if any
     this.solids = {}; this.blocked = 0; // (scratch; how many steps this frame a wall, rise or water held it back: tests)
     this.root = new THREE.Group(); this.root.name = 'walker';
     if (figure) {
-      const F = this.figure = buildCrew(outfit, 'none', { seed, colors, stand: true }); this.rig = F.userData.crewRig; this.root.add(F);
+      const F = this.figure = buildCrew(outfit, 'none', { seed, colors, stand: true, recolor }); this.rig = F.userData.crewRig; this.root.add(F);
       let top = -Infinity; for (const m of F.children) if (m.isSkinnedMesh) { if (!m.geometry.boundingBox) m.geometry.computeBoundingBox(); top = Math.max(top, m.geometry.boundingBox.max.y); } // (rest pose: standing)
-      this.scale = WALK.tall / (top - this.rig.floorY); F.scale.setScalar(this.scale); F.position.y = -this.rig.floorY * this.scale;
+      this.scale = tall / (top - this.rig.floorY); F.scale.setScalar(this.scale); F.position.y = -this.rig.floorY * this.scale;
     }
   }
   // feet on the ground at (x, z), facing heading (from about y, for decks and tunnels: the ground under it)
@@ -197,6 +211,13 @@ export class Walker {
       for (const B of S.tunnel) if (outOfBox(env, B, f, r, p)) { f.add(p); this.slideOff(p); moved = true; }
       for (const t of S.trunks) if (outOfTrunk(t, f, r, p)) { f.add(p); this.slideOff(p); moved = true; }
       if (this.vehicle && outOfVehicle(this.vehicle, f, r, p)) { f.add(p); this.slideOff(p); moved = true; }
+      // people about town (crowd.js): solid, and they give way: the walker held back a little, they stepped aside
+      const C = world?.crowd; if (C?.on && it === 0) for (const o of C.around(f.x, f.z, r + 0.6, this._ppl || (this._ppl = []))) {
+        if (Math.abs(o.y - f.y) > 1) continue;
+        const dx = f.x - o.x, dz = f.z - o.z, d = Math.hypot(dx, dz), R = r + 0.28; if (d >= R) continue;
+        const nx = d > 1e-4 ? dx / d : 1, nz = d > 1e-4 ? dz / d : 0, e = R - d;
+        p.set(nx * e * 0.6, 0, nz * e * 0.6); f.add(p); this.slideOff(p); C.nudge(o, -nx * e * 0.4, -nz * e * 0.4); moved = true;
+      }
       if (!moved) break;
     }
   }
