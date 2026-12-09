@@ -83,6 +83,8 @@ export async function run(T) {
     try { return await tourWithEngine(T); } finally { await S.audio.ctx?.suspend(); } // (no more sound checked: spare the CPU)
   });
 
+  await T.step('canyon: on foot (Dune Buggy): out, walk, back in', () => onFoot(T)); // (#620; stalls fail it: the walker's figure compiles nothing in flight)
+
   await T.step('canyon: sweep: scene drawn', async () => {
     const q = await T.settle(), r = await sceneDrawn();
     T.checks(phaseChecks('canyon scene', r));
@@ -222,4 +224,38 @@ async function memQuiet(T) {
   const m = () => { const i = T.S.renderer.info.memory; return `${i.textures}/${i.geometries}`; };
   let last = m(), calm = 0;
   await T.untilFrames(() => { const k = m(); calm = k === last ? calm + 1 : 0; last = k; return calm >= 3; }, { max: 120, what: 'GPU memory to hold still after the fresh start' });
+}
+
+// On foot (#620): stopped, get out (the GET OUT button showing, the pilot's seat emptied, the walker on the ground beside
+// the vehicle, the walking controls), walk away on the keys (moving, on the ground, never inside the vehicle), walk
+// back (GET IN showing within reach), get in (the pilot back, the car's controls), and drive off.
+async function onFoot(T) {
+  const S = T.S, F = T.F, ac = F.ac, { reach, bodyOverlap, groundBelow, WALK } = await import('/src/walker.js');
+  const btn = () => document.querySelector('[data-act="exit"]'), shown = () => document.querySelector('.touch').classList.contains('can-exit');
+  T.stepUntil(() => ac.v.length() < 0.5 && shown(), { max: 20, what: 'stopped, with GET OUT showing' });
+  T.check('stopped: GET OUT shows', shown() && btn().textContent === 'GET OUT', btn().textContent);
+  S.onAction('exit'); await T.until(() => F.onFoot && !F.blink, { what: 'getting out', timeout: 10 });
+  const w = F.walker, g = groundBelow(F.env, w.x.x, w.x.z, w.x.y);
+  T.check('out: the walker stands on the ground beside the vehicle', Math.abs(w.x.y - g.h) < 0.05 && reach(ac, w.x) < WALK.reach && bodyOverlap(ac, w.x) === 0, `${(w.x.y - g.h).toFixed(3)} m off the ground, ${reach(ac, w.x).toFixed(2)} m from the vehicle`);
+  T.check('out: the seat is empty, the walker shows, walking controls', F.pilot && !F.pilot.visible && w.root.visible && S.controls.vehicle === 'walk' && btn().textContent === 'GET IN', `pilot ${F.pilot?.visible}, controls ${S.controls.vehicle}, button ${btn().textContent}`);
+  const p0 = w.x.clone(); let inside = 0, air = 0;
+  S.rig.walkYaw = w.heading + Math.PI; S.rig.look.yaw = 0; // (facing away from the vehicle: walk off)
+  S.controls.keys.add('w');
+  try { for (let i = 0; i < 180; i++) { T.advance(1 / 60); if (bodyOverlap(ac, w.x) > 0.02) inside++; if (w.x.y < groundBelow(F.env, w.x.x, w.x.z, w.x.y).h - 0.02) air++; } } finally { S.controls.keys.delete('w'); }
+  const went = Math.hypot(w.x.x - p0.x, w.x.z - p0.z);
+  T.check('walking: 3 s on the W key goes somewhere, never under the ground or into the vehicle', went > 3 && !inside && !air, `${went.toFixed(1)} m; ${inside} frames in the vehicle, ${air} under the ground`); // (off a kerb or a berm it drops: fine)
+  T.check('walking: GET IN hides away from the vehicle', reach(ac, w.x) > WALK.reach ? !shown() : true, `${reach(ac, w.x).toFixed(1)} m away, button ${shown() ? 'shown' : 'hidden'}`);
+  S.rig.walkYaw = Math.atan2(-(ac.x.x - w.x.x), -(ac.x.z - w.x.z)); S.controls.keys.add('w'); // (back towards it)
+  let back = true; try { T.stepUntil(() => reach(ac, w.x) < WALK.reach - 0.5, { max: 10, what: 'back at the vehicle' }); } catch (e) { back = false; } finally { S.controls.keys.delete('w'); }
+  if (!back) { const t = { x: ac.x.x - w.x.x, z: ac.x.z - w.x.z }, l = Math.hypot(t.x, t.z), prof = [];
+    for (let dd = 0; dd <= 1.2; dd += 0.15) { const g = groundBelow(F.env, w.x.x + t.x / l * dd, w.x.z + t.z / l * dd, w.x.y); prof.push(`${(g.h - w.x.y).toFixed(2)}/${g.n.y.toFixed(2)}${g.type[0]}${g.stunt ? 's' : ''}`); }
+    T.check('back: walking back reaches the vehicle', false, `stuck at ${[w.x.x, w.x.y, w.x.z].map((v) => v.toFixed(1))}, vehicle ${[ac.x.x, ac.x.y, ac.x.z].map((v) => v.toFixed(1))}, ${l.toFixed(1)} m; heading ${w.heading.toFixed(2)} camYaw ${S.rig.walkYawNow().toFixed(2)} want ${Math.atan2(-t.x, -t.z).toFixed(2)}; speed ${w.speed.toFixed(2)} ground ${w.onGround}; ahead ${prof.join(' ')}; vel ${[w.v.x, w.v.z].map((v) => v.toFixed(2))}`); return 'stuck'; }
+  T.advance(0.1);
+  T.check('back: GET IN shows next to the vehicle', shown() && btn().textContent === 'GET IN', btn().textContent);
+  S.onAction('exit'); await T.until(() => !F.onFoot && !F.blink, { what: 'getting in', timeout: 10 });
+  T.check('in: the pilot is back in the seat, the walker gone, the car\'s controls', F.pilot.visible && !w.root.visible && S.controls.vehicle === 'car', `pilot ${F.pilot.visible}, controls ${S.controls.vehicle}`);
+  S.controls.pedal.gas = 1; try { T.advance(2); } finally { S.controls.pedal.gas = 0; }
+  T.check('in: it drives off', ac.v.length() > 2, `${ac.v.length().toFixed(1)} m/s after 2 s of gas`);
+  T.advance(3); // (rolling to a stop before the next step)
+  return `walked ${went.toFixed(1)} m and back; ${S.F.walked?.toFixed(0)} m in all`;
 }

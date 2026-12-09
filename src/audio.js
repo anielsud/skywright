@@ -787,6 +787,12 @@ export class Audio {
         for (let i = 0; i < 10; i++) this.burst('crackle', 'highpass', 500, 0.7, 0.8, 0.5, d, 0.1 + Math.random() * 2);
         this.clatter(1.4, d, 20, 3.5);
         break;
+      case 'step': { // a footstep on foot (walker.js): p is how hard (running ~1); soft ground (grass, sand, snow) duller and quieter
+        const soft = pos?.soft ? 0.55 : 1, k = 0.9 + Math.random() * 0.2;
+        this.burst('brown', 'lowpass', (soft < 1 ? 260 : 420) * k, 0.8, 0.16 * P * soft, 0.07, d);
+        this.burst('white', 'bandpass', (soft < 1 ? 900 : 2200) * k, 1.4, 0.035 * P * soft, 0.04, d, 0.005);
+        break;
+      }
       case 'chirp': this.burst('brown', 'lowpass', 180, 1, 0.6 * P, 0.25);
         if (this.shot('tyre_chirp', { gain: SHOT.chirp * P, rate: 0.95 + Math.random() * 0.2 })) break;
         this.burst('white', 'bandpass', 2600, 4, 0.22 * P, 0.12, this.fx, 0, 1700); this.burst('white', 'bandpass', 2300, 4, 0.18 * P, 0.1, this.fx, 0.07, 1600); break;

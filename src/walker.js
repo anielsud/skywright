@@ -222,7 +222,7 @@ export function exitSpot(ac, env, world) {
   const crewed = boxes.find((b) => b.cat === 'cockpit') || boxes.find((b) => b.cat === 'car') || boxes.find((b) => b.cat === 'fuselage') || boxes[0];
   const seat = ac.worldPoint ? ac.worldPoint(crewed.centre, new THREE.Vector3()) : crewed.centre.clone().applyQuaternion(ac.q).add(ac.x);
   const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(ac.q); fwd.y = 0; if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1); fwd.normalize();
-  const right = new THREE.Vector3(-fwd.z, 0, fwd.x), heading = Math.atan2(-fwd.x, -fwd.z);
+  const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
   let span = 0; for (const b of boxes) span = Math.max(span, b.lo.length(), b.hi.length());
   const base = groundBelow(env, ac.x.x, ac.x.z, ac.x.y).h, f = new THREE.Vector3(), w = new Walker({ figure: false });
   for (const dir of [right.clone().negate(), right, fwd.clone().negate(), fwd]) {
@@ -234,7 +234,7 @@ export function exitSpot(ac, env, world) {
       // nothing solid there: the collision step leaves it where it is
       w.x.copy(f); w.collide(env, world);
       if (w.x.distanceTo(f) > 1e-3) continue;
-      return { x: f.x, y: f.y, z: f.z, heading };
+      return { x: f.x, y: f.y, z: f.z, heading: Math.atan2(dir.x, dir.z) }; // (facing back towards the seat: the camera behind sees the walker and the vehicle)
     }
   }
   return null;
