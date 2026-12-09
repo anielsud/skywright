@@ -6,6 +6,7 @@
 //   ?viewer&loc=lauterbrunnen&tier=high&at=-3910,8575&heading=108&dist=55&elev=35
 //   &p=x,z,heading,dist,elev,label  (repeatable: the side list; label is the rest, commas and all)
 import { KIND } from './layout/format.js';
+import { load, setMode } from './viewerSurface.js';
 
 const Q = new URLSearchParams(typeof location !== 'undefined' ? location.search : ''); // (browser only; guarded so a Node import (a syntax sweep) doesn't throw)
 const num = (v, d) => (v == null || v === '' || isNaN(+v) ? d : +v);
@@ -72,7 +73,7 @@ export async function start(S) {
   const toastEl = el('<div id="vw-toast" class="vw-box"></div>');
   const marks = new Map(); // item -> { label el, pole mesh }
   const poleGeo = new T3.CylinderGeometry(0.25, 0.25, 8, 6).translate(0, 4, 0), poleMat = { link: 0x3c7ad8, saved: 0xa64ad0, new: 0xd8962a };
-  let cur = -1;
+  let cur = -1, MS = null; // (MS: the measured-surface prototype's layer, when its files are there)
   const toast = (t, ms = 2500) => { toastEl.textContent = t; toastEl.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => (toastEl.style.display = 'none'), ms); };
 
   // ---- the camera: a position, heading (deg, goto.py's: 0 looks along -z, 90 along +x) and elevation (deg below level) ----
@@ -186,6 +187,7 @@ export async function start(S) {
     if (typing(e)) return; e.stopImmediatePropagation(); // (the game's own keys (Esc pauses, P, C...) don't see the viewer's)
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if (down && k === '[') goItem(cur - 1); else if (down && k === ']') goItem(cur + 1);
+    if (down && k === 'm' && MS) toast(setMode(MS, (MS.mode + 1) % 3, [LY?.group, LY?.cliffGroup, w.roadGroup])); // (the measured-surface prototype's layer: src/viewerSurface.js)
     if (down) keys.add(k); else keys.delete(k); if (e.key === 'Shift') down ? keys.add('Shift') : keys.delete('Shift');
   };
   addEventListener('keydown', onKey(true), true); addEventListener('keyup', onKey(false), true);
@@ -226,7 +228,7 @@ export async function start(S) {
   function readout() {
     const r = renderer().getBoundingClientRect(), s = surfaceAt(r.left + r.width / 2, r.top + r.height / 2), cs = chunkState(V.p.x, V.p.z);
     let unm = 0; if (LY) for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) { const k = (cs.ix + di) + ',' + (cs.iz + dj); if (LY.index.has(k) && !LY.chunks.get(k)?.shown) unm++; }
-    rd.innerHTML = `cam x ${fmt(V.p.x)}  z ${fmt(V.p.z)}  y ${fmt(V.p.y)}<br>hdg ${fmt(((V.heading % 360) + 360) % 360, 0)}°  elev ${fmt(V.elev, 0)}°<br>crosshair ${s ? `${fmt(s.x)}, ${fmt(s.z)}  h ${fmt(s.y, 2)}  (${fmt(s.dist, 0)} m)` : '–'}<br>chunk ${cs.ix},${cs.iz} <span class="${cs.cls}">${cs.s}</span>${cs.file ? `<br>bake ${cs.file.split('.')[1]}` : ''}${unm ? `<br><span class="${cs.cls === 'bad' ? 'bad' : 'warn'}">${unm} of 9 chunks round it not meshed</span>` : ''}`;
+    rd.innerHTML = `cam x ${fmt(V.p.x)}  z ${fmt(V.p.z)}  y ${fmt(V.p.y)}<br>hdg ${fmt(((V.heading % 360) + 360) % 360, 0)}°  elev ${fmt(V.elev, 0)}°<br>crosshair ${s ? `${fmt(s.x)}, ${fmt(s.z)}  h ${fmt(s.y, 2)}  (${fmt(s.dist, 0)} m)` : '–'}<br>chunk ${cs.ix},${cs.iz} <span class="${cs.cls}">${cs.s}</span>${cs.file ? `<br>bake ${cs.file.split('.')[1]}` : ''}${unm ? `<br><span class="${cs.cls === 'bad' ? 'bad' : 'warn'}">${unm} of 9 chunks round it not meshed</span>` : ''}${MS ? `<br>measured surface [M]: ${['off', 'ON', 'ON alone'][MS.mode]}` : ''}`;
     window.__viewer.state = { x: V.p.x, z: V.p.z, y: V.p.y, chunk: [cs.ix, cs.iz], meshed: cs.cls === 'ok', status: cs.s, unmeshed: unm, cross: s };
   }
 
@@ -251,7 +253,8 @@ export async function start(S) {
     for (const [it, m] of marks) { p.set(it.x, m.pole.position.y + 8.5, it.z).project(cam); const vis = p.z < 1 && Math.abs(p.x) < 1.1 && Math.abs(p.y) < 1.1; m.lab.style.display = vis ? 'block' : 'none';
       if (vis) { m.lab.style.left = r.left + (p.x + 1) / 2 * r.width + 'px'; m.lab.style.top = r.top + (1 - p.y) / 2 * r.height + 'px'; } }
   }
-  window.__viewer = { items, goItem, jump, surfaceAt, pickAt, viewPose, viewLink, about, chunkState, V, get cur() { return cur; } };
+  load(T3, F.scene, loc).then((r) => { MS = r; if (r) toast('Measured surface layer loaded: M toggles it', 5000); });
+  window.__viewer = { get MS() { return MS; }, items, goItem, jump, surfaceAt, pickAt, viewPose, viewLink, about, chunkState, V, get cur() { return cur; } };
   if (first) { if (first === items[0]) cur = 0; jump(first); renderList(); } else { V.p.set(ac.x.x, ac.x.y + 40, ac.x.z + 60); V.elev = 30; applyCam(); }
   requestAnimationFrame(tick);
   window.__viewer.ready = true;
