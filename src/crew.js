@@ -679,9 +679,79 @@ class Rig {
     this.p = Array.from({ length: NB }, () => V());
     // posture: solved once for this person in this seat at these controls (cached), then only the arms follow the
     // controls each frame
-    if (ctl === 'bars' && opts.ride) this.configureRide(this.solveRide()); // (a rider: solved on the vehicle's declared geometry)
+    if (opts.stand) this.configureStand(); // (on foot: walker.js)
+    else if (ctl === 'bars' && opts.ride) this.configureRide(this.solveRide()); // (a rider: solved on the vehicle's declared geometry)
     else this.configure(HM && opts.seat ? this.solvePosture() : this.defaultPosture());
     this.pose(this.state);
+  }
+  // ---- on foot (opts.stand: walker.js) ----
+  // Standing upright: the hips at the rig's origin over straight legs, the spine its own shape bent a little forward,
+  // the sole of the feet at floorY (rig space; the walker stands it on the ground). No controls, no seat.
+  configureStand() {
+    const D = this.D;
+    this.standing = true; this.v = { lean: 0, flex: 0.08, prot: 0, slide: 0, shin: 0, splay: 0 };
+    this.spine = this.body ? spinePose(D, 0.08, 0, this.body) : null;
+    this.base = V(); this.spineQ = new THREE.Quaternion(); this.spinePos = V(0, 0.03, 0);
+    this.legReach = (D.thigh + D.shin) * 0.995; // (a standing leg keeps the knee just off locked)
+    this.floorY = -this.legReach - (D.ankleH ?? 0.07);
+    this.grips = { R: { r: 0.06 }, L: { r: 0.06 } }; // (the fingers curl a little, round an imaginary 12 cm bar: relaxed hands, not flat ones)
+  }
+  // A step of the gait, s: { phase (0..1 round one stride: right foot planted at 0, left at 0.5), stride (m the body
+  // moves in a whole stride), speed (m/s), look (head turn, rad), lean (into a turn, rad), air (0..1: off the ground,
+  // legs tucked) }. Each foot is planted for the stance part of the stride and slides back under the hips as the body
+  // moves over it, then swings forward, lifted. The hips ride as high as the planted feet let them (so they dip at
+  // double support, as people's do), lower when running; the arms swing against the legs, bent more when running.
+  standFrame(s) {
+    const D = this.D, p = this.p, q = this.q, TAU = Math.PI * 2;
+    const sp = Math.max(0, s.speed || 0), go = clamp(sp / 0.8, 0, 1), run = clamp((sp - 2.4) / 1.4, 0, 1), air = clamp(s.air || 0, 0, 1);
+    const duty = 0.62 - 0.24 * run, stride = s.stride || 0, phase = s.phase || 0, aY = this.floorY + (D.ankleH ?? 0.07);
+    const lift = (0.07 + 0.13 * run) * go, sm = (u) => u * u * (3 - 2 * u);
+    const feet = {}, stance = {};
+    for (const [k, off] of [['R', 0], ['L', 0.5]]) {
+      const t = (((phase + off) % 1) + 1) % 1, A = (stride * duty) / 2, x = (k === 'R' ? 1 : -1) * D.hipW * (0.95 - 0.25 * go);
+      if (t < duty) { const u = t / duty; feet[k] = V(x, aY, -A + 2 * A * u); stance[k] = true; }
+      else { const u = (t - duty) / (1 - duty); feet[k] = V(x, aY + lift * Math.sin(Math.PI * u), A - 2 * A * sm(u)); }
+      if (air) feet[k].lerp(V(x, aY + 0.25, (k === 'R' ? -0.15 : 0.1)), air);
+    }
+    // the hips: as high as every planted foot allows, then down a little more with speed (bent knees take the load)
+    let hy = 0; for (const k of ['R', 'L']) if (stance[k] && !air) { const f = feet[k], dx = f.x - (k === 'R' ? D.hipW : -D.hipW), r2 = this.legReach ** 2 - dx * dx - f.z * f.z; if (r2 > 0) hy = Math.min(hy, aY + Math.sqrt(r2)); }
+    // (no lower than a few cm, though: real feet roll heel to toe, which the rigid foot here can't, so at the ends of a
+    // stance the ankle rises off the ground instead, like a heel coming up)
+    hy = Math.max(hy, -(0.045 + 0.09 * run) * go) - 0.012 * go - 0.06 * run;
+    const hipAt = V(0, hy, 0), lean = clamp(s.lean || 0, -0.4, 0.4);
+    this.spineQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(-(0.03 + 0.05 * go + 0.14 * run), 0.06 * go * Math.sin(TAU * phase) * (1 - run * 0.5), -lean * 0.5, 'XYZ'));
+    this.spinePos = V(0, 0.03, 0).add(hipAt);
+    this.joints((x, y, z) => V(x, y, z).applyQuaternion(this.spineQ).add(this.spinePos));
+    this.hipR = V(D.hipW, 0, 0).add(hipAt); this.hipL = V(-D.hipW, 0, 0).add(hipAt);
+    p[B.hips].copy(hipAt); q[B.hips].setFromEuler(new THREE.Euler(0, 0, -lean * 0.3));
+    p[B.spine].copy(this.spinePos); q[B.spine].copy(this.spineQ);
+    p[B.head].copy(this.neck); q[B.head].setFromEuler(new THREE.Euler(-0.04 + 0.6 * (0.05 * go + 0.14 * run), s.look || 0, lean * 0.3, 'YXZ')); // (eyes about level, over the lean)
+    // two-bone limbs, framed from the plane they bend in (as pose's limb)
+    const E = V(), P = V(), N = V(), M4 = new THREE.Matrix4();
+    const frame = (dir, out) => { const y = dir.normalize(), z = V().crossVectors(N, y).normalize(); return out.setFromRotationMatrix(M4.makeBasis(V().crossVectors(y, z), y, z)); };
+    const limb = (S, T, a, b, pole, iu, iff, side) => {
+      ikTwo(S, T, a, b, pole, E, P);
+      N.crossVectors(P, T.clone().sub(S).normalize()).multiplyScalar(side).normalize();
+      p[iu].copy(S); frame(E.clone().sub(S), q[iu]);
+      p[iff].copy(E); frame(T.clone().sub(E), q[iff]);
+    };
+    limb(this.hipR, feet.R, D.thigh, D.shin, V(0.05, 0, -1), B.thighR, B.shinR, 1);
+    limb(this.hipL, feet.L, D.thigh, D.shin, V(-0.05, 0, -1), B.thighL, B.shinL, 1);
+    // arms: hanging a little out from the sides, swinging against the legs (the right arm forward as the left foot is),
+    // the elbows bending more as the pace picks up; hands relaxed, palms in
+    const amp = 0.3 * go * (1 - run) + 0.6 * run, bend = 0.22 + 0.2 * go + 1.1 * run, out = 0.1 + (this.o.bulk || 0) * 2;
+    for (const [k, off] of [['R', 0], ['L', 0.5]]) {
+      const sx = k === 'R' ? 1 : -1, sh = k === 'R' ? this.shR : this.shL, iu = k === 'R' ? B.uArmR : B.uArmL, iff = k === 'R' ? B.fArmR : B.fArmL, ih = k === 'R' ? B.handR : B.handL;
+      const a = -amp * Math.cos(TAU * (phase + off)) * (1 - air) + air * 0.5, ud = V(sx * out, -Math.cos(a), -Math.sin(a)).normalize();
+      const fd = V(sx * out * 0.5, -Math.cos(a + bend), -Math.sin(a + bend)).normalize();
+      const wrist = sh.clone().addScaledVector(ud, D.upper).addScaledVector(fd, D.fore);
+      limb(sh, wrist, D.upper, D.fore, ud.clone().addScaledVector(fd, -0.5), iu, iff, -1); // (the elbow where it was put: out along the upper arm, away from the forearm)
+      const Y = V(0, 1, 0).applyQuaternion(q[iff]), Z = V(sx, 0, 0); Z.addScaledVector(Y, -Z.dot(Y)).normalize(); const X = V().crossVectors(Y, Z); // (the hand frame's +Z is the back of the hand: out to the side)
+      p[ih].copy(Y).multiplyScalar(D.fore).add(p[iff]); q[ih].setFromRotationMatrix(M4.makeBasis(X, Y, Z));
+      const Xf = V(1, 0, 0).applyQuaternion(q[iff]); // (the forearm takes half the twist to the hand, as pose's arm)
+      const tw = Math.atan2(V().crossVectors(Xf, X).dot(Y), Xf.dot(X)); q[iff].premultiply(new THREE.Quaternion().setFromAxisAngle(Y, tw / 2));
+    }
+    return true;
   }
   defaultPosture() {
     const reach = this.ctl === 'wheel' || this.ctl === 'stick' || this.ctl === 'cyclic' || this.ctl === 'yoke';
@@ -1018,6 +1088,7 @@ class Rig {
     return { hands, feet, axes, radii };
   }
   pose(s) {
+    if (this.standing) return this.standFrame(s);
     const D = this.D, p = this.p, q = this.q, { hands, feet, axes, radii } = this.controls(s), bars = this.ctl === 'bars';
     if (bars && this.opts.ride) this.rideFrame(s);
     else if (bars) { // a rider: bent forward over the tank (more when tucked at speed), leaning further into a turn than the bike
@@ -1276,7 +1347,7 @@ function figureGeometry(rig) {
   const route = (hex, gloss) => (typeof gloss === 'string' ? gloss : gloss ? (hex === o.visor ? 'glass' : 'paint') : hex === skin ? 'skin' : hex === hair ? 'hair' : (hex === o.glove || hex === o.boot || hex === 0x1d1d1f || hex === 0x15161a) ? 'rubber' : 'fabric');
   const at = (i, geo, hex, gloss = false) => k.add(geo, hex, i, route(hex, gloss), geo.attributes.skinIndex ? null : R(i)); // (a loft is built in rig space)
   // ---- the body: the skinned human mesh posed onto this rig (body.js), coloured by what the outfit covers ----
-  const BP = rig.body ? poseBody({ p: rig.p, q: rig.q, B, DIM: rig.D, grips: glovedGrips(rig), spine: rig.spine, body: rig.body, footFlat: rig.floorY != null }, { seat: rig.ctl === 'bars' ? { y: rig.rideSeatY ?? -0.08, back: null, over: rig.opts.ride ? (x, z) => { const sc = loftAt(rig.opts.ride.saddle, z); return !!sc && Math.abs(x - (sc.cx || 0)) < sc.hw; } : null } : rig.seatY != null ? { y: rig.seatY - 0.012, back: null } : { y: -0.09, back: 0.125 } }) : null;
+  const BP = rig.body ? poseBody({ p: rig.p, q: rig.q, B, DIM: rig.D, grips: glovedGrips(rig), spine: rig.spine, body: rig.body, footFlat: rig.floorY != null }, { seat: rig.standing ? null : rig.ctl === 'bars' ? { y: rig.rideSeatY ?? -0.08, back: null, over: rig.opts.ride ? (x, z) => { const sc = loftAt(rig.opts.ride.saddle, z); return !!sc && Math.abs(x - (sc.cx || 0)) < sc.hw; } : null } : rig.seatY != null ? { y: rig.seatY - 0.012, back: null } : { y: -0.09, back: 0.125 } }) : null;
   const GF = BP ? garmentFields() : null; // (what's worn where on the body: garmentFields below)
   // lips: the skin the mouth's ring muscle carries (by the mesh's own weights), shading from the skin to a lip tone
   const SRC = rig.body, lipBone = SRC ? SRC.bones.map((b) => LIP_BONES.test(b.name)) : [], LIP = new THREE.Color(0x9a4f4a);
@@ -2523,7 +2594,7 @@ function figureGeometry(rig) {
 
 // Where the figure looks from (rig space, rest pose, head straight): just behind the eyes on the head bone.
 function eyePoint(rig) {
-  const r = new Rig(rig.kind, rig.ctl, rig.o, rig.seed, { pegs: rig.pegs, groundY: rig.groundY, ride: rig.opts.ride }); // (posed at rest)
+  const r = new Rig(rig.kind, rig.ctl, rig.o, rig.seed, { pegs: rig.pegs, groundY: rig.groundY, ride: rig.opts.ride, stand: rig.opts.stand }); // (posed at rest)
   const k = rig.o.head === 'bubble' && !r.body ? 1.18 : 1; // (the old procedural bubble's big head; the mesh body's head is its own)
   return V(0, 0.155, -0.075 * k).applyQuaternion(r.q[B.head]).add(r.p[B.head]);
 }
@@ -2547,11 +2618,11 @@ function nearSeat(v) {
   if (seen.size > 64) seen.delete(seen.keys().next().value);
   return v;
 }
-export function buildCrew(outfitKey, ctl = 'stick', { seed = 0, colors = null, pegs = null, groundY, seat = null, helm = null, ride = null } = {}) {
+export function buildCrew(outfitKey, ctl = 'stick', { seed = 0, colors = null, pegs = null, groundY, seat = null, helm = null, ride = null, stand = false } = {}) {
   seat = nearSeat(seat); helm = nearSeat(helm);
   const outfit = { ...(OUTFITS[outfitKey] || OUTFITS.light), ...(colors || {}) };
-  const rig = new Rig(outfitKey, ctl, outfit, seed, { pegs, groundY, seat, helm, ride });
-  const key = outfitKey + '|' + ctl + '|' + (seed % 4) + '|' + JSON.stringify(colors || 0) + (pegs ? '|' + JSON.stringify(pegs.map((v) => v.toArray().map((x) => +x.toFixed(3)))) : '') + (seat ? '|' + JSON.stringify(seat) : '') + (helm ? '|' + JSON.stringify(helm) : '') + (ride ? '|' + JSON.stringify(ride) : '');
+  const rig = new Rig(outfitKey, stand ? 'none' : ctl, outfit, seed, stand ? { stand: true } : { pegs, groundY, seat, helm, ride });
+  const key = outfitKey + '|' + ctl + '|' + (seed % 4) + '|' + JSON.stringify(colors || 0) + (pegs ? '|' + JSON.stringify(pegs.map((v) => v.toArray().map((x) => +x.toFixed(3)))) : '') + (seat ? '|' + JSON.stringify(seat) : '') + (helm ? '|' + JSON.stringify(helm) : '') + (ride ? '|' + JSON.stringify(ride) : '') + (stand ? '|stand' : '');
   if (!geoCache.has(key)) geoCache.set(key, figureGeometry(rig));
   const geos = geoCache.get(key), mats = crewMaterials();
   const root = new THREE.Group(); root.name = 'crew';
@@ -2576,6 +2647,9 @@ export function buildCrew(outfitKey, ctl = 'stick', { seed = 0, colors = null, p
     // first person: the head and torso (with whatever they wear) shrink to nothing so the camera in the head sees out;
     // hands, arms, legs and the controls stay
     firstPerson(on) { const k = on ? 1e-4 : 1; for (const i of [B.head, B.spine]) bones[i].scale.setScalar(k); },
+    // on foot (stand): the sole's height in rig space standing still, and a step of the gait (Rig.standFrame's s)
+    floorY: rig.floorY,
+    walk(g) { if (!rig.standing) return; rig.pose(g); for (let i = 0; i < NB; i++) { bones[i].position.copy(rig.p[i]); bones[i].quaternion.copy(rig.q[i]); } },
     // c: { pitch, roll, yaw, throttle, steer } (stick back = +pitch, right = +roll and +yaw); returns true while still moving
     update(c, dt) {
       const k = Math.min(1, (dt || 0.016) * 12), s = smooth;

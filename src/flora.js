@@ -1437,6 +1437,24 @@ export class Flora {
     }
     return null;
   }
+  // Tree trunks within r of (x, z), for someone on foot (walker.js): [x, y, z, trunk radius, height] each, into out. Unlike
+  // hit() it marks nothing (hit() files every tree it touches as hit) and its radius is the trunk's, not the crown's.
+  // A tree flattened by a crash (its height cut, see hit) is no longer in the way.
+  trunks(x, z, r, out = []) {
+    out.length = 0;
+    for (let i = Math.floor((x - r) / CELL); i <= Math.floor((x + r) / CELL); i++) for (let j = Math.floor((z - r) / CELL); j <= Math.floor((z + r) / CELL); j++) {
+      const c = this.cells.get(this.key(i, j)); if (!c || !c.data) continue;
+      const d = c.data, n = c.dense ? c.n : c.nBase;
+      for (let k = 0; k < n; k++) {
+        const o = k * STRIDE, V = this.vars[d[o + 4]]; if (!V.hit) continue;
+        const dx = d[o] - x, dz = d[o + 2] - z, s = d[o + 3], tr = Math.min(0.5, Math.max(0.12, V.model.R * s * 0.07));
+        if (dx * dx + dz * dz > (r + tr) ** 2) continue;
+        const t = this.felled.get(c.key + ':' + k), H = t ? t[3] : V.model.H * s; if (H < 1) continue;
+        out.push([d[o], d[o + 1], d[o + 2], tr, H]);
+      }
+    }
+    return out;
+  }
   dispose() {
     this.canopy?.dispose(); this.canopyWarm?.geometry.dispose(); this.impRT.dispose(); this.impSup?.dispose(); this.impSolidMat?.dispose(); this.impFarMat?.dispose(); this.nearImp?.B.g.dispose(); for (const ch of this.impCh?.values() || []) { ch.B.g.dispose(); ch.B.g4?.dispose(); } this.impWarm?.geometry.dispose(); this.impMat?.dispose(); this.cover?.dispose();
     for (const m of Object.values(this.mats || {})) m.dispose();
