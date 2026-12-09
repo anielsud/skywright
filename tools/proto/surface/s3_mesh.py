@@ -92,9 +92,9 @@ def build(a):
                             t_ = (b0 - a0); t_ = t_ / max(1e-6, np.hypot(*t_)); nn = np.array([-t_[1], t_[0]]) * 0.08
                             quads.append((a0 - nn, b0 - nn, b0 + nn, a0 + nn))
                     for qd in quads:
-                        for q in qd:
-                            i_, j_ = int((q[0] - x0) / res), int((q[1] - z0) / res); y_ = H[min(max(j_, 0), nz - 1), min(max(i_, 0), nx - 1)]
-                            LP.append((q[0], (y_ if np.isfinite(y_) else 0) + LIFT + 0.03, q[1])); LC.append(cl)
+                        cq = np.mean(qd, 0); i_, j_ = int((cq[0] - x0) / res), int((cq[1] - z0) / res); y_ = H[min(max(j_, 0), nz - 1), min(max(i_, 0), nx - 1)]
+                        if not np.isfinite(y_): continue
+                        for q in qd: LP.append((q[0], y_ + LIFT + 0.03, q[1])); LC.append(cl)  # (one height per quad, its centre's: no hanging triangles at deck edges)
                 continue
             P = np.array(pts); seg = np.hypot(*np.diff(P, axis=0).T); s_ = np.r_[0, np.cumsum(seg)]
             wdt = {'lane': 0.15, 'centre': 0.15, 'park': 0.1, 'edge': 0.12}[kind]; cl = {'lane': (240, 240, 240), 'centre': (250, 200, 0), 'park': (200, 200, 200), 'edge': (235, 235, 235)}[kind]
@@ -105,10 +105,9 @@ def build(a):
                     u1 = min(seg[k_], u0 + 0.5); sm = s_[k_] + (u0 + u1) / 2
                     if kind == 'lane' and (sm % 9.0) > 3.0: continue
                     a_ = P[k_] + t * u0; b_ = P[k_] + t * u1
-                    for q in (a_ - n_, a_ + n_, b_ + n_, b_ - n_):
-                        i_, j_ = int((q[0] - x0) / res), int((q[1] - z0) / res)
-                        y_ = H[min(max(j_, 0), nz - 1), min(max(i_, 0), nx - 1)]
-                        LP.append((q[0], (y_ if np.isfinite(y_) else 0) + LIFT + 0.05, q[1])); LC.append(cl)
+                    cq = (a_ + b_) / 2; i_, j_ = int((cq[0] - x0) / res), int((cq[1] - z0) / res); y_ = H[min(max(j_, 0), nz - 1), min(max(i_, 0), nx - 1)]
+                    if not np.isfinite(y_): continue
+                    for q in (a_ - n_, a_ + n_, b_ + n_, b_ - n_): LP.append((q[0], y_ + LIFT + 0.05, q[1])); LC.append(cl)
         if s5p.exists():  # (step 5: the lower street under a deck, its own surface, teal)
             lw_ = np.load(s5p)['lower']; ok_ = np.isfinite(lw_)
             for j_, i_ in zip(*np.nonzero(ok_[:-1, :-1] & ok_[1:, :-1] & ok_[:-1, 1:] & ok_[1:, 1:])):

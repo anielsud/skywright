@@ -64,6 +64,9 @@ def sample(P, step=1.0):
     out.append(P[-1]); tang.append(tang[-1] if tang else np.array([1.0, 0]))
     return np.array(out), np.array(tang)
 
+import os
+SPLIT = os.environ.get('SPLIT', 'lanes')
+
 def run(a):
     s2 = np.load(C.OUT / f's2b_{a}.npz'); M, deck, road, dem = s2['M'], s2['deck'], s2['road'].astype(float), s2['dem'].astype(float)
     x0, z0 = float(s2['x0']), float(s2['z0']); g = C.Grid(a, 1.0); nz, nx = M.shape
@@ -104,7 +107,13 @@ def run(a):
         ways.append({'id': w['id'], 'hw': hw, 'name': w['tags'].get('name', ''), 'S': S, 'T': T, 'level': level, 'lanes': lanes, 'lanes_src': src, 'park': park,
                      'oneway': oneway, 'fw': fw, 'bw': bw, 'bridge': w['tags'].get('bridge'), 'layer': ol, 'cscl_level': float(clv)})
     # ---- 4b assign: nearest compatible way sample, within the cell's own roadbed piece
-    lab, npieces = ndimage.label(rb)
+    # (the roadbed's pieces, split by medians, gores and gaps: a thin barrier rasterised as a diagonal of cells leaks under
+    # 4-connectivity, so the pieces are labelled on the roadbed less a one-cell band round everything that isn't roadbed, then
+    # that band given back to its nearest piece)
+    core = rb & ~ndimage.binary_dilation(~rb, structure=np.ones((3, 3), bool))
+    lab0, npieces = ndimage.label(core)
+    _, (nj_, ni_) = ndimage.distance_transform_edt(lab0 == 0, return_indices=True)
+    lab = np.where(rb, lab0[nj_, ni_], 0)
     WP = np.concatenate([w['S'] for w in ways]); WI = np.concatenate([[k] * len(w['S']) for k, w in enumerate(ways)]); WL0 = np.array([ways[k]['level'] for k in WI])
     # (per sample: a way declared upper (OSM / LION) is upper only where the measured deck lies under its line (within 2 m);
     # elsewhere it is on an embankment or at grade and competes with the ground ways. A declared ground way stays ground
@@ -116,18 +125,23 @@ def run(a):
     wi_, wj_ = g.ij(WP[:, 0], WP[:, 1]); wi_ = np.clip(wi_.astype(int), 0, nx - 1); wj_ = np.clip(wj_.astype(int), 0, nz - 1)
     wpiece = lab[wj_, wi_]  # (the roadbed piece under each way sample; 0: off the roadbed)
     tree = cKDTree(WP)
+    # (#638 answer 3: the pavement split between neighbouring ways weighs each by its lanes: a cell goes to the way whose
+    # expected EDGE is nearest (distance to its centre line minus half its lanes' width), not its centre line: OSM's lines
+    # sit off the carriageway's middle, and a 3-lane boulevard beside a 1-lane ramp got the ramp's share. SPLIT=nearest: the old rule)
+    WHW = np.array([ways[k]['lanes'] * (3.6 if ways[k]['hw'] in ('motorway', 'motorway_link', 'trunk', 'trunk_link') else 3.3) / 2 for k in WI])
     jj, ii = np.nonzero(rb); cx, cz = g.xz(ii, jj); cdeck = deck[jj, ii]; cpiece = lab[jj, ii]
     d, idx = tree.query(np.stack([cx, cz], 1), k=48, distance_upper_bound=45)
     owner = np.full(len(jj), -1); osamp = np.full(len(jj), -1); flag = np.zeros(len(jj), np.uint8)
     for r in range(len(jj)):
         best = None
         for pass_ in (0, 1, 2):
+            cand = []
             for dd, k in zip(d[r], idx[r]):
                 if not np.isfinite(dd): break
                 lvok = (WL[k] == 1) if cdeck[r] else (WL[k] != 1)
                 piok = wpiece[k] == cpiece[r] or wpiece[k] == 0
-                if (pass_ == 0 and lvok and piok) or (pass_ == 1 and lvok) or pass_ == 2: best = k; break
-            if best is not None: flag[r] = pass_; break
+                if (pass_ == 0 and lvok and piok) or (pass_ == 1 and lvok) or pass_ == 2: cand.append((dd - (WHW[k] if SPLIT == 'lanes' else 0), k))
+            if cand: best = min(cand)[1]; flag[r] = pass_; break
         if best is not None: owner[r] = WI[best]; osamp[r] = best
     own = np.full(M.shape, -1, int); own[jj, ii] = owner
     st = {'area': a, 'ways': len(ways), 'roadbed_cells': int(rb.sum()), 'assigned_same_piece_and_level': int((flag == 0).sum()),
@@ -144,7 +158,9 @@ def run(a):
             for sg in (-1, 1):
                 for u in np.arange(1, 10.5, 0.5):
                     q = p + n * u * sg; i, j = int(q[0] - x0), int(q[1] - z0)
-                    if not (0 <= i < nx and 0 <= j < nz) or not rb[j, i]: break  # (a median / gore / edge between: not an added lane)
+                    # (a median / gore / edge between: not an added lane. All four cells round the point must be roadbed: a
+                    # thin barrier rasterised as a diagonal of cells leaves gaps a one-cell test walks through)
+                    if not all(0 <= int(q[0] + ddx - x0) < nx and 0 <= int(q[1] + ddz - z0) < nz and rb[int(q[1] + ddz - z0), int(q[0] + ddx - x0)] for ddx in (-0.35, 0.35) for ddz in (-0.35, 0.35)): break
                     o = own[j, i]
                     if o >= 0 and o != k and ways[o]['hw'] in CARRIAGE | {'motorway', 'trunk'} and ways[o]['level'] == w['level']:
                         s_ = int(np.argmin(np.hypot(*(ways[o]['S'] - q).T)))
@@ -191,6 +207,7 @@ def run(a):
     btree = cKDTree(np.array([b[0] for b in bsegs])) if bsegs else None
     LOCAL = {'residential', 'tertiary', 'secondary', 'primary', 'unclassified', 'living_street', 'tertiary_link', 'secondary_link', 'primary_link'}
     HWY = {'motorway', 'motorway_link', 'trunk', 'trunk_link'}
+    dropped = [0]; narrow_pre = [0]; narrow_by = {}
     fill_m = {}  # kind -> metres of width summed over stations
     def bikes_at(p, t):
         """the bike lanes along a station: [(side 'hi'|'lo', width, curbside?)]"""
@@ -233,6 +250,9 @@ def run(a):
                 if ls_ > 0.3: outer['lo'].append(('shoulder', ls_))
                 else: avail += ls_
             # 4 lanes up to 4.3 m, 5 the rest a buffer
+            nl0 = nl; narrow_pre[0] += avail / nl < 2.6
+            if avail / nl < 2.6: narrow_by.setdefault((w['id'], w['name'], w['hw'], w['lanes'], nl), []).append(round(W, 1))
+            if avail / nl < 2.6 and nl > 1: nl = max(1, int(avail // 2.6)); dropped[0] += nl0 - nl  # (#638 answer 3: still under 2.6 m after the split fix: a lane dropped)
             lw = min(4.3, avail / nl); buf = avail - lw * nl
             if buf < 0.3: lw = avail / nl; buf = 0.0
             widths.append(lw); wdbg.append((w['id'], w['name'], w['hw'], nl, w['lanes_src'], pk, w['oneway'], round(W, 1), round(lw, 1)))
@@ -268,6 +288,35 @@ def run(a):
             for key in list(cur):
                 if key not in keys: out.append(cur.pop(key))
         return out + list(cur.values()), nonlocal_park[0]
+    wtrees = {}
+    def wdir(o, q):
+        if o not in wtrees: wtrees[o] = cKDTree(ways[o]['S'])
+        return ways[o]['T'][wtrees[o].query(q)[1]]
+    nl_at = lambda k_, si_: ways[k_]['lanes'] + added.get(k_, {}).get(si_, 0)
+    nshare = [0]
+    def share(k, p, n, start, nlk):
+        """the station's [lo, hi] (along n) as k's lanes' share of the contiguous roadbed span it lies in, shared with the
+        parallel ways (|cos| > 0.9, same level) whose cells lie in that span, in the order their cells lie; None: no other"""
+        t = np.array([n[1], -n[0]]); seq = []
+        for sg in (-1, 1):
+            u = start
+            while abs(u - start) < 45:
+                q = p + n * u; i, j = int(q[0] - x0), int(q[1] - z0)
+                if not all(0 <= int(q[0] + ddx - x0) < nx and 0 <= int(q[1] + ddz - z0) < nz and rb[int(q[1] + ddz - z0), int(q[0] + ddx - x0)] and not shoulder[int(q[1] + ddz - z0), int(q[0] + ddx - x0)] for ddx in (-0.35, 0.35) for ddz in (-0.35, 0.35)): break
+                o = own[j, i]
+                if o != k:
+                    if o < 0 or abs(wdir(o, q) @ t) < 0.9 or ways[o]['level'] != ways[k]['level']: break
+                seq.append((u, o)); u += sg * 0.5
+        if not seq: return None
+        us = np.array([q_[0] for q_ in seq]); os_ = np.array([q_[1] for q_ in seq]); others = set(os_.tolist()) - {k}
+        if not others: return None
+        lo_, hi_ = us.min() - 0.25, us.max() + 0.25; order = sorted(set(os_.tolist()), key=lambda o: us[os_ == o].mean())
+        L = {o: (nlk if o == k else ways[o]['lanes']) for o in order}; tot = sum(L.values()); c = lo_
+        for o in order:
+            wdt = (hi_ - lo_) * L[o] / tot
+            if o == k: return [c + 0.25, c + wdt - 0.25]
+            c += wdt
+        return None
     for k, w in enumerate(ways):
         S, T = w['S'], w['T']; run_ = []
         def flush():
@@ -298,6 +347,9 @@ def run(a):
                     if not okq: break
                     u += sg * 0.5
                 ext.append(u)
+            if SPLIT == 'lanes':  # (#638 answer 3: share the whole roadbed span across parallel ways by their lanes)
+                sh = share(k, p, n, start, nl_at(k, si))
+                if sh is not None: ext = sh; nshare[0] += 1
             if ext[1] - ext[0] + 0.5 < 2.4: flush(); continue  # (a sliver: what's left of a link merged into its carriageway, a taper)
             run_.append((si, p, n, ext[0] - 0.25, ext[1] + 0.25))
         flush()
@@ -311,6 +363,7 @@ def run(a):
     import collections as _co
     bad = _co.Counter((d_[0], d_[1], d_[2], d_[3], d_[4], d_[5], d_[6]) for d_ in wdbg if d_[8] < 2.6 or d_[8] > 5.0)
     st['implausible_by_way'] = [list(k_) + [v_, float(np.median([d_[7] for d_ in wdbg if d_[0] == k_[0]]))] for k_, v_ in bad.most_common(10)]
+    st['stations_shared_across_parallel_ways'] = nshare[0]; st['narrow_by_way'] = sorted([[*k_, len(v_), float(np.median(v_))] for k_, v_ in narrow_by.items()], key=lambda r: -r[5])[:15]; st['lanes_dropped_station_lanes'] = dropped[0]; st['stations_narrow_before_drop'] = narrow_pre[0]; st['split_rule'] = SPLIT
     st['extra_width_filled_m2_by_kind'] = {k_: round(v_) for k_, v_ in sorted(fill_m.items(), key=lambda kv: -kv[1])}
     W_ = np.array(widths); impl = int(np.sum((W_ < 2.6) | (W_ > 5.0))); st['stations_lane_narrower_2_6'] = int(np.sum(W_ < 2.6)); st['stations_lane_wider_5_0'] = int(np.sum(W_ > 5.0)); st['stations_parking_inferred'] = int(nparkinf)
     st.update({'lane_lines': len(lines), 'lane_line_samples': nvert, 'lane_line_samples_off_roadbed': nviol, 'lane_width_median': round(float(np.median(W_)), 2),
@@ -371,7 +424,7 @@ def run(a):
     P = np.pad(dem, 2, constant_values=np.nan); offs_ = [(p, q) for p in range(-2, 3) for q in range(-2, 3)]
     stk = np.stack([P[2 + p:P.shape[0] - 2 + p, 2 + q:P.shape[1] - 2 + q] for p, q in offs_]); X_ = np.c_[np.ones(25), np.array(offs_, float)]
     full = ~np.isnan(stk).any(0) & rb; Sv = stk[:, full]; cf_ = np.linalg.pinv(X_) @ Sv; rough[full] = np.sqrt(((X_ @ cf_ - Sv) ** 2).mean(0))
-    stale = np.zeros(M.shape, bool); stale_list = []
+    stale = np.zeros(M.shape, bool); stale_list = []; mism_log = []
     height_fix = np.full(M.shape, np.nan)
     for k, w in enumerate(ways):
         if w['level'] != 1: continue
@@ -399,7 +452,27 @@ def run(a):
                 cls_ = None
                 if len(inarea) >= 25:
                     if onrb < 0.5: cls_ = 'no roadbed outline (an elevated road over non-street land: the outlines file it as a Transportation Structure)'
-                    elif jump > 2.0 or new_bridge: cls_ = 'outline newer than the 2017 LiDAR'
+                    elif jump > 2.0 or new_bridge:
+                        # (#638 answer 2: and the 2017 surface must be > 0.5 m off the way's expected height: the line between
+                        # its measured joins (the nearest paved cells of other ways within 12 m of each end) and any NBI pin)
+                        def joinh(q):
+                            i, j = int(S[q][0] - x0), int(S[q][1] - z0); best = None
+                            for dj in range(-12, 13):
+                                for di in range(-12, 13):
+                                    ii_, jj_ = i + di, j + dj
+                                    if 0 <= ii_ < nx and 0 <= jj_ < nz and rb[jj_, ii_] and own[jj_, ii_] not in (k, -1) and np.isfinite(road[jj_, ii_]):
+                                        dd_ = math.hypot(di, dj)
+                                        if best is None or dd_ < best[0]: best = (dd_, float(road[jj_, ii_]))
+                            return best[1] if best else None
+                        ea, eb = joinh(r0), joinh(r1)
+                        m17 = []
+                        if ea is not None and eb is not None:
+                            for k_ in inarea:
+                                i, j = int(S[k_][0] - x0), int(S[k_][1] - z0)
+                                if rb[j, i] and np.isfinite(road[j, i]): m17.append(abs(road[j, i] - (ea + (eb - ea) * (k_ - r0) / max(1, r1 - r0))))
+                        mism = float(np.median(m17)) if m17 else None
+                        mism_log.append({'way': w['id'], 'x': round(float(S[(r0 + r1) // 2][0])), 'z': round(float(S[(r0 + r1) // 2][1])), 'median_abs_2017_vs_expected_m': None if mism is None else round(mism, 2)})
+                        if mism is not None and mism > 0.5: cls_ = 'outline newer than the 2017 LiDAR'
                 if cls_:
                     mid = S[(r0 + r1) // 2]; yrs = [(yb, fac) for xx, zz, yb, fac in nbi if math.hypot(xx - mid[0], zz - mid[1]) < 40 + (r1 - r0) / 2]
                     # heights: the measured ends (where it meets measured pavement), linear along the way
@@ -421,7 +494,7 @@ def run(a):
                                        'nbi_built': yrs, 'ends_m': [None if ha is None else round(float(ha), 2), None if hb is None else round(float(hb), 2)],
                                        'rough_frac_2017': round(float(np.mean(rough[stale & (own == k)] > 0.25)) if (stale & (own == k)).any() else 0, 2)})
             if not off: r0 = None
-    st['stale_ways'] = stale_list; st['stale_cells'] = int(stale.sum()); st['rough_roadbed_cells_2017'] = int(((rough > 0.25) & rb & ~deck).sum())
+    st['stale_candidates_height_check'] = mism_log; st['stale_ways'] = stale_list; st['stale_cells'] = int(stale.sum()); st['rough_roadbed_cells_2017'] = int(((rough > 0.25) & rb & ~deck).sum())
     final = np.where(np.isfinite(height_fix), height_fix, road)
     # ---- pictures
     import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt

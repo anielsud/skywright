@@ -5,7 +5,7 @@ export async function load(T3, scene, loc) {
   let meta;
   try { const r = await fetch('.viewer/surface/' + encodeURIComponent(loc) + '.json'); if (!r.ok) return null; meta = await r.json(); } catch { return null; }
   const group = new T3.Group(); group.name = 'measuredSurface'; group.visible = false; scene.add(group);
-  const mat = new T3.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4, side: T3.DoubleSide });
+  const mat = new T3.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4, side: T3.FrontSide });
   for (const a of meta.areas) {
     const buf = await (await fetch('.viewer/surface/' + a.file)).arrayBuffer();
     const pos = new Float32Array(buf, 0, a.nv * 3), col = new Uint8Array(buf, a.nv * 12, a.nv * 4), idx = new Uint32Array(buf, a.nv * 16, a.ni);

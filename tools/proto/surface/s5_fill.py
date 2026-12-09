@@ -14,7 +14,7 @@
    feature below (54A H: an OSM road by name / ref; R: the OSM rail lines), nearest the NBI point (<= 150 m). There:
    TOP = the measured deck (step 2), LOWER = the edge-only fill (H, under a patch) or the bare-earth DEM (interpolated under
    the deck; rail beds), OURS = TOP - LOWER - DEPTH. Reported against 54B, with the implied structure depth TOP - LOWER - 54B.
-DEPTH = 1.2 m (deck top to underside: an assumed typical NYC girder depth; nothing here measures it).
+DEPTH: 2.0 m by default (owner, #638); each bridge with an NBI 54B its own (deck top - surface below - 54B, clamped 1-3 m).
 Writes out/s5_<area>.npz/.json and s5_<area>_xs.png (Bronx River Ave under the viaduct, the expressway under the Sheridan
 ramp, the stale Sheridan link's profile).
 """
@@ -26,7 +26,8 @@ from scipy.spatial import cKDTree
 sys.path.insert(0, str(Path(__file__).parent)); import common as C
 from s4_assign import sample, DRIVE
 
-DEPTH = 1.2
+DEPTH = 2.0  # (#638 answer 1: the default; a bridge with an NBI clearance gets its own, deck top - surface below - 54B, clamped to 1-3 m)
+DMIN, DMAX = 1.0, 3.0
 
 def harmonic(H0, fixed, solve, it=3000):
     """Jacobi: cells in `solve` relax to their 4-neighbours' mean; `fixed` cells hold H0"""
@@ -128,10 +129,11 @@ def run(a):
             for dj in range(-1, 2):
                 for di in range(-1, 2):
                     ii, jj = i + di, j + dj
-                    lim = top[jj, ii] - DEPTH - b['nbi_m']
+                    dep = float(np.clip(top[jj, ii] - e[jj, ii] - b['nbi_m'], DMIN, DMAX)) if np.isfinite(e[jj, ii]) else DEPTH
+                    lim = top[jj, ii] - dep - b['nbi_m']
                     # (NBI 54B is the MINIMUM clearance: the street may sit lower, never higher. Pinned only where the edge fill
                     # leaves less than it)
-                    if inb(ii, jj) and P[jj, ii] and np.isfinite(top[jj, ii]) and e[jj, ii] > lim: fixed[jj, ii] = True; H1[jj, ii] = lim
+                    if inb(ii, jj) and P[jj, ii] and np.isfinite(top[jj, ii]) and e[jj, ii] > lim + 0.05: fixed[jj, ii] = True; H1[jj, ii] = lim
             pins.append(b['id'] + (' (applied)' if (fixed & P).any() else ' (not needed: the edge fill already clears it)'))
         f = harmonic(np.where(fixed & P, H1, e), fixed | (ring & False), solve) if (fixed & P).any() else e
         if (fixed & P).any(): f = harmonic(np.where(fixed, H1, np.nan), fixed, solve)
@@ -151,11 +153,11 @@ def run(a):
         if not np.isfinite(tp).any(): b['note'] = 'no 2017 deck measured at the crossing' + (' (built after 2017)' if b['year'] > 2017 else ''); continue
         T = float(np.nanmax(tp))
         ef = edge_fill[win]; low = float(np.nanmin(ef)) if np.isfinite(ef).any() else float(np.nanmin(dem[win])); src = 'edge-only fill' if np.isfinite(ef).any() else 'bare-earth DEM (interpolated under the deck)'
-        ours = T - low - DEPTH
-        b.update(ours={'deck_top_m': round(T, 2), 'lower_m': round(low, 2), 'lower_from': src, 'clearance_m': round(ours, 2), 'diff_vs_nbi_m': round(ours - b['nbi_m'], 2),
-                       'implied_depth_m': round(T - low - b['nbi_m'], 2)})
+        ours = T - low - DEPTH; dep = float(np.clip(T - low - b['nbi_m'], DMIN, DMAX)); own_ = T - low - dep
+        b.update(ours={'deck_top_m': round(T, 2), 'lower_m': round(low, 2), 'lower_from': src, 'clearance_default_depth_m': round(ours, 2), 'diff_default_vs_nbi_m': round(ours - b['nbi_m'], 2),
+                       'implied_depth_m': round(T - low - b['nbi_m'], 2), 'bridge_depth_m': round(dep, 2), 'clearance_m': round(own_, 2), 'diff_vs_nbi_m': round(own_ - b['nbi_m'], 2)})
         if np.isfinite(final[win]).any() and np.isfinite(ef).any():
-            b['ours']['clearance_after_pin_m'] = round(T - float(np.nanmin(final[win])) - DEPTH, 2)
+            b['ours']['clearance_after_pin_m'] = round(T - float(np.nanmin(final[win])) - b['ours']['bridge_depth_m'], 2)
     # 5b stale stretches
     stale_out = []; h5 = h4.copy()
     for k in sorted(set(own[stale].tolist())):
@@ -233,10 +235,14 @@ def run(a):
         for ax, (nm, P, _) in zip(np.atleast_1d(axs), secs):
             S, _ = sample(P, 0.5); u = np.r_[0, np.cumsum(np.hypot(*np.diff(S, axis=0).T))]
             ij = [cell(*p) for p in S]; ok = np.array([inb(i, j) for i, j in ij])
-            g_ = lambda A: np.array([A[j, i] if inb(i, j) else np.nan for i, j in ij])
+            def g_(A):  # (bilinear between the 1 m cells' centres: the surface the mesh draws; nearest-cell made 0.1-0.2 m stairs on a slope)
+                A = np.asarray(A, float); fx = S[:, 0] - x0 - 0.5; fz = S[:, 1] - z0 - 0.5; i0 = np.floor(fx).astype(int); j0 = np.floor(fz).astype(int); tx = fx - i0; tz = fz - j0; out = np.full(len(S), np.nan)
+                ok_ = (i0 >= 0) & (j0 >= 0) & (i0 + 1 < nx) & (j0 + 1 < nz); i0, j0, tx, tz = i0[ok_], j0[ok_], tx[ok_], tz[ok_]
+                v = A[j0, i0] * (1 - tx) * (1 - tz) + A[j0, i0 + 1] * tx * (1 - tz) + A[j0 + 1, i0] * (1 - tx) * tz + A[j0 + 1, i0 + 1] * tx * tz
+                out[np.nonzero(ok_)[0]] = v; return out
             T_, D_, E_, F_, H4_, H5_, dk_ = g_(top), g_(dem), g_(edge_fill), g_(final), g_(h4), g_(h5), g_(deck.astype(float))
             ax.plot(u, np.where(dk_ > 0, T_, np.nan), '-', color='#e70', lw=2, label='deck top (2017 points)')
-            ax.plot(u, np.where(dk_ > 0, T_ - DEPTH, np.nan), ':', color='#e70', lw=1, label=f'deck underside (top - {DEPTH} m, assumed)')
+            ax.plot(u, np.where(dk_ > 0, T_ - DEPTH, np.nan), ':', color='#e70', lw=1, label=f'deck underside (top - {DEPTH} m default)')
             ax.plot(u, D_, '-', color='#063', lw=1, label='2017 bare-earth DEM (interpolated under decks)')
             ax.plot(u, np.where(dk_ > 0, np.nan, T_), 'k-', lw=1.5, label='measured road (step 2)')
             ax.plot(u, E_, '--', color='b', lw=1.5, label='lower street: edge-only fill')
