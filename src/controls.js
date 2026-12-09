@@ -31,6 +31,7 @@ export class Controls {
         if (this.vehicle === 'car') delete map[' ']; // space is the handbrake
         if (this.vehicle === 'walk') { map[' '] = 'jump'; delete map.g; delete map.v; delete map.l; } // (on foot: space jumps)
         if (k === 'x' || k === 'Enter') map[k] = 'exit'; // get out of the vehicle / back in
+        if (k === 'r' && this.vehicle === 'walk') map[k] = 'repair'; // (on foot, facing the damaged vehicle: main.js canRepair)
         if (map[k]) { this.onAction(map[k]); e.preventDefault(); }
         if (k >= '0' && k <= '9' && this.vehicle !== 'car' && this.vehicle !== 'walk') this.setThrottle(k === '0' ? 1 : (+k) / 10);
       }
@@ -55,6 +56,7 @@ export class Controls {
         <button data-act="smoke" class="t-btn">SMOKE</button>
         <button data-act="jump" class="t-btn foot">JUMP</button>
         <button data-act="exit" class="t-btn exit">GET OUT</button>
+        <button data-act="repair" class="t-btn repair">REPAIR</button>
       </div>`;
     this.root.appendChild(el); this.el = el;
     const thr = el.querySelector('.t-throttle');
@@ -117,6 +119,8 @@ export class Controls {
     this.el.classList.toggle('can-exit', !!state);
     this.el.querySelector('[data-act="exit"]').textContent = state === 'in' ? 'GET IN' : 'GET OUT';
   }
+  // the REPAIR button: on foot, facing the vehicle while it's damaged (main.js canRepair)
+  setRepair(on) { if (!!on === !!this.repairOn) return; this.repairOn = !!on; this.el.classList.toggle('can-repair', !!on); }
   // Cars get pedals (GAS / BRAKE-then-reverse) instead of the throttle and rudder sliders, and a handbrake button;
   // rockets keep the plane layout but the rudder slider rolls.
   setVehicle(kind, { bike = false } = {}) {

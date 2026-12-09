@@ -1078,11 +1078,36 @@ export class Aircraft {
     p.dmg += amount;
     if (!p.scorched && p.dmg > p.hp * 0.55) {
       p.scorched = true;
-      p.obj.traverse((o) => { if (o.isMesh && !o.material.transparent && o.material.color) { const old = o.material; o.material = old.clone(); keepCabinPatch(old, o.material); keepHeatPatch(old, o.material); o.material.color.multiplyScalar(0.45); if (o.material.roughness !== undefined) o.material.roughness = 0.8; if (o.material.clearcoat) o.material.clearcoat = 1e-4; } }); // (not 0: that's another shader, compiled mid-crash)
+      p.obj.traverse((o) => { if (o.isMesh && !o.material.transparent && o.material.color) { const old = o.material; o.userData.unscorched = old; o.material = old.clone(); keepCabinPatch(old, o.material); keepHeatPatch(old, o.material); o.material.color.multiplyScalar(0.45); if (o.material.roughness !== undefined) o.material.roughness = 0.8; if (o.material.clearcoat) o.material.clearcoat = 1e-4; } }); // (not 0: that's another shader, compiled mid-crash)
       if (p.engine) this.emit('msg', { text: `${p.name} damaged!`, bad: true });
     }
     if (p.dmg >= p.hp) this.breakPart(p.i, 'impact');
   }
+
+  // Fixed as new (on foot, main.js repair): every broken-off part back where it was (the same objects, taken back from
+  // their debris wherever it lies), the dents knocked out, the scorch cleaned off, the damage gone. Not once it's a wreck
+  // (dead: the flight's over). Returns how many parts came back.
+  repair() {
+    if (this.dead) return 0;
+    let back = 0;
+    for (const p of this.parts) {
+      if (!p.alive) {
+        const o = p.obj; o.parent?.remove(o); p.m.decompose(o.position, o.quaternion, o.scale); this.root.add(o); p.alive = true; back++;
+        if (p.gear) for (const w of p.gear.wheels) { w.comp = 0; w.contact = false; }
+      }
+      p.dmg = 0;
+      p.obj.traverse((o) => {
+        const u = o.userData.unscorched; if (u) { o.material.dispose(); o.material = u; delete o.userData.unscorched; }
+        if (o.isMesh) { for (const A of [o.geometry.attributes.position, o.geometry.attributes.normal]) if (A?.undented) { A.array.set(A.undented); A.needsUpdate = true; delete A.undented; } o.userData.dirtyNormals = false; }
+      });
+      p.scorched = false;
+    }
+    this.wrecked = false; this.dented = false; this.wallBox = null; this.root.updateMatrixWorld(true);
+    this.updateMass(); this.hasEngine = this.parts.some((p) => p.alive && p.engine); this.hasRCS = this.parts.some((p) => p.alive && (p.d.rcs || p.engine?.type === 'rocket'));
+    return back;
+  }
+  // anything to fix: a part off, damaged or dented
+  get damaged() { return !this.dead && (this.parts.some((p) => !p.alive || p.dmg > 0 || p.scorched) || !!this.dented); }
 
   deform(p, worldPt, dirWorld, amount) {
     if (amount < 0.01) return;
@@ -1100,6 +1125,7 @@ export class Aircraft {
       lp.copy(worldPt).applyMatrix4(inv);
       ld.copy(dirWorld).transformDirection(inv);
       const pos = o.geometry.attributes.position;
+      for (const A of [pos, o.geometry.attributes.normal]) if (A && !A.undented) A.undented = A.array.slice(); // (as built, for repair: kept on the attribute itself, which meshes and geometries may share: a prop's blades)
       let changed = false;
       for (let i = 0; i < pos.count; i++) {
         v.fromBufferAttribute(pos, i);
@@ -1112,7 +1138,7 @@ export class Aircraft {
       }
       if (changed) { pos.needsUpdate = true; o.userData.dirtyNormals = true; }
     });
-    this.normalsDirty = true;
+    this.normalsDirty = true; this.dented = true;
   }
 
   breakPart(i, why) {

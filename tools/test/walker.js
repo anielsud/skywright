@@ -9,6 +9,9 @@
 //   vehicles   every stock vehicle and random builds parked on the canyon's runway: there is a clear, dry spot to get
 //              out (boats afloat excepted), the walker walking into the vehicle from every side never gets inside it,
 //              and ends up within reach of getting back in
+//   repair     every stock vehicle scorched, dented and every other part broken off, then repaired (Aircraft.repair):
+//              each part back on at its place as built, its own materials and shape back, the mass as built, nothing
+//              left to fix; a Dune Buggy dropped nose first from 14 m onto the runway (a real crash: dented, scorched) repaired drives off again
 import * as THREE from 'three';
 import { STANDINS, faces } from './walls.js';
 import { randomBuilds } from './meshcheck.js';
@@ -22,6 +25,7 @@ export function cases() {
     { id: 'stand-in buildings', kind: 'standin', cost: 1 },
     ...PLACES.map((loc) => ({ id: `${loc} on foot`, kind: 'place', loc, world: loc, cost: 4 })),
     { id: 'vehicles: stock', kind: 'vehicles', set: 'stock', world: 'canyon', cost: 6 },
+    { id: 'repair', kind: 'repair', world: 'canyon', cost: 4 },
     { id: 'vehicles: random builds', kind: 'vehicles', set: 'random', world: 'canyon', cost: 6 },
   ];
 }
@@ -183,6 +187,47 @@ export async function runCase(c, { presets }) {
     return out;
   }
 
+  if (c.kind === 'repair') {
+    const { Aircraft, REALISM } = await import('../../src/aircraft.js');
+    const pos = new THREE.Vector3(W.runway.x, 0, W.runway.len / 2 - 120), bad = [];
+    // as built: each part's place on the vehicle, each mesh's material and vertices
+    const snap = (ac) => ac.parts.map((p) => { const meshes = []; p.obj.traverse((o) => { if (o.isMesh) meshes.push({ o, mat: o.material, pos: o.geometry.attributes.position.array.slice() }); }); return { p, at: [p.obj.position.clone(), p.obj.quaternion.clone(), p.obj.scale.clone()], meshes }; });
+    const differs = (ac, S0, mass0) => {
+      const why = [];
+      for (const { p, at, meshes } of S0) {
+        if (!p.alive || p.obj.parent !== ac.root) { why.push(`${p.name} not on`); continue; }
+        if (p.obj.position.distanceTo(at[0]) > 1e-6 || Math.abs(p.obj.quaternion.dot(at[1])) < 1 - 1e-9 || p.obj.scale.distanceTo(at[2]) > 1e-6) why.push(`${p.name} out of place`);
+        if (p.dmg || p.scorched) why.push(`${p.name} still damaged`);
+        for (const m of meshes) { if (m.o.material !== m.mat) { why.push(`${p.name} scorched`); break; } const a = m.o.geometry.attributes.position.array; if (a.length !== m.pos.length || a.some((v, i) => Math.abs(v - m.pos[i]) > 1e-6)) { why.push(`${p.name} dented`); break; } }
+      }
+      if (Math.abs(ac.mass - mass0) > mass0 * 1e-6) why.push(`mass ${ac.mass.toFixed(1)} of ${mass0.toFixed(1)}`);
+      if (ac.damaged) why.push('still says damaged');
+      return why;
+    };
+    let n = 0, lost = 0, dmgSeen = 0;
+    for (const d of presets) {
+      const ac = new Aircraft(JSON.parse(JSON.stringify(d)), REALISM.pilot); ac.spawn(env, pos.clone(), 0.4);
+      const S0 = snap(ac), mass0 = ac.mass; ac.root.updateMatrixWorld(true);
+      if (ac.damaged) { bad.push(`${d.name}: damaged as built`); continue; }
+      ac.parts.forEach((p, k) => { if (!k) return; const c0 = ac.worldPoint(p.center); ac.deform(p, c0, new THREE.Vector3(0, -1, 0), 0.25); ac.damage(p, p.hp * 0.6, c0); });
+      ac.parts.forEach((p, k) => { if (k && k % 2 === 0 && p.alive) ac.breakPart(p.i, 'impact'); });
+      if (ac.dead) continue; // (nothing left but the core: not a case)
+      if (ac.damaged) dmgSeen++; lost += ac.parts.filter((p) => !p.alive).length;
+      const back = ac.repair(); n++;
+      const why = differs(ac, S0, mass0); if (why.length) bad.push(`${d.name}: ${why.slice(0, 3).join(', ')} (${back} back)`);
+    }
+    add('repair: every stock vehicle, broken and repaired, is as built', !bad.length && n > 10 && dmgSeen === n, bad.slice(0, 5).join('; ') || `${n} vehicles, ${lost} parts put back on`);
+    // a real crash: a Dune Buggy dropped nose first from 14 m onto the runway, then repaired, drives off
+    { const ac = new Aircraft(JSON.parse(JSON.stringify(presets.find((p) => p.name === 'Dune Buggy'))), REALISM.pilot), at = pos.clone().setX(pos.x + 30);
+      ac.spawn(env, at, 0, { air: true, alt: W.groundAt(at.x, at.z).h + 14, pitch: -1.1, speed: 6 }); const S0 = snap(ac), mass0 = ac.mass;
+      for (let i = 0; i < 240; i++) { ac.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 0 }); ac.step(DT, env); }
+      const off = ac.parts.filter((p) => !p.alive).length, hurt = ac.damaged;
+      ac.spawn(env, at, 0); const back = ac.repair(); const why = differs(ac, S0, mass0);
+      const x0 = ac.x.clone(); for (let i = 0; i < 180; i++) { ac.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 1 }); ac.step(DT, env); }
+      add('repair: a Dune Buggy crashed nose first is damaged, and repaired is as built', hurt && !ac.dead && !why.length, `${hurt ? 'damaged' : 'not damaged'}, ${off} parts off, ${back} back; ${why.join(', ') || 'as built'}`);
+      add('repair: and drives off again', ac.x.distanceTo(x0) > 8, `${ac.x.distanceTo(x0).toFixed(1)} m in 3 s at full gas`); }
+    return out;
+  }
   if (c.kind === 'vehicles') {
     const { Aircraft, REALISM } = await import('../../src/aircraft.js');
     const designs = c.set === 'stock' ? presets : randomBuilds(12, 11);
