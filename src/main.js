@@ -1254,7 +1254,7 @@ function endFlight(restarting = false) {
   if (settingsRestart && restartWanted()) { location.reload(); return; } // (Settings > Smooth edges / Background threads: fixed for the session)
   gvis.grey = gvis.red = 0; gvis.draw(false);
   fresh.length = 0;
-  document.body.classList.remove('onfoot'); controls.setExit(null); $('#blink')?.classList.remove('on');
+  document.body.classList.remove('onfoot'); controls.setExit(null); controls.setRepair(false); $('#blink')?.classList.remove('on');
   const f = F; F = null; GLASS.onePass = false; CABIN.uCabinSunBake.value = 0; CABIN.uCabinNight.value = 0; // (the hangar's lamps cast their own shadows; the decks' night lamps off)
   // Collect every GPU resource the flight scene holds BEFORE the subsystems detach their groups (anything detached first
   // used to be skipped, and materials/textures were never freed: ~64 geometries + ~18 textures leaked per flight, #80).
@@ -1317,6 +1317,7 @@ function onAction(a) {
   switch (a) {
     case 'exit': if (F.onFoot) getIn(F); else getOut(F); break;
     case 'jump': if (F.onFoot) F.jump = true; break;
+    case 'repair': if (F.onFoot) startRepair(F); break;
     case 'gear': ac.toggleGear(); break;
     case 'flaps': ac.cycleFlaps(); audio.play('flaps'); break;
     case 'camera': { const t = rig.next(ac); if (rig.mode === 'cockpit') hud.station(rig.stationName(ac)); else { hud.station(''); hud.toast(t); } break; } // cockpit: one view per seat, named
@@ -1505,7 +1506,7 @@ function outSpot(f, dt) {
   if (f.spot && !footHinted && f.t > 12) { footHinted = true; ui.hint(touchOn() ? 'Tap GET OUT to climb out and walk around!' : 'Press X to climb out and walk around!', 4500); } // (once a session: the first stop with somewhere to step)
   return f.spot;
 }
-let footHinted = false;
+let footHinted = false, repairHinted = false;
 const touchOn = () => document.body.classList.contains('touch-on');
 // the seated figure the walker is (the first crew aboard: the pilot or driver)
 function pilotOf(ac) { let p = null; ac.root.traverse((o) => { if (!p && o.userData.crewRig) p = o; }); return p; }
@@ -1532,7 +1533,7 @@ function getOut(f) {
   });
 }
 function getIn(f) {
-  const ac = f.ac, w = f.walker; if (!f.onFoot || f.blink || !w || w.down || ac.dead) return;
+  const ac = f.ac, w = f.walker; if (!f.onFoot || f.blink || !w || w.down || f.repairT > 0 || ac.dead) return;
   if (reach(ac, w.x) > WALK.reach) { hud.toast('Walk up to it to get in'); return; }
   blink(f, () => {
     f.onFoot = false; w.root.visible = false; if (f.pilot) f.pilot.visible = true;
@@ -1541,8 +1542,36 @@ function getIn(f) {
     bbox.log('foot', 'in'); analytics.capture('on_foot', { ...f.track, act: 'in', kind: f.kind, walked_m: Math.round(f.walked || 0) });
   });
 }
+// Repair (on foot): walk up to the vehicle while it's damaged and face it; REPAIR (R) and a moment's work with sparks
+// and a ratchet puts it right (Aircraft.repair: the broken-off parts back on, dents and scorch gone)
+const REPAIR_S = 1.6;
+function canRepair(f) {
+  const ac = f.ac, w = f.walker; if (!f.onFoot || !w || w.down || f.blink || f.repairT > 0 || !ac.damaged) return false;
+  if (reach(ac, w.x) > WALK.reach) return false;
+  const dx = ac.x.x - w.x.x, dz = ac.x.z - w.x.z, d = Math.hypot(dx, dz);
+  return d < 0.5 || (-Math.sin(w.heading) * dx - Math.cos(w.heading) * dz) / d > 0.3; // (facing it: within ~70 degrees of its middle)
+}
+function startRepair(f) {
+  if (!canRepair(f)) { if (f.onFoot && f.ac.damaged) hud.toast('Walk up to it and face it to repair'); else if (f.onFoot) hud.toast('Nothing to fix!'); return; }
+  f.repairT = REPAIR_S; f.repairTick = 0; audio.play('rotate');
+  bbox.log('foot', 'repair');
+}
+function stepRepair(f, dt) {
+  const w = f.walker, ac = f.ac;
+  if (ac.dead || !f.onFoot) { f.repairT = 0; return; }
+  f.repairT -= dt; f.repairTick -= dt;
+  const fx = -Math.sin(w.heading), fz = -Math.cos(w.heading);
+  if (f.repairTick <= 0) { f.repairTick = 0.28; f.effects.sparks(_v.set(w.x.x + fx * 0.7, w.x.y + 0.9, w.x.z + fz * 0.7), ac.v, 6); audio.play(Math.random() < 0.5 ? 'rotate' : 'move'); }
+  if (f.repairT > 0) return;
+  f.repairT = 0;
+  const back = ac.repair();
+  f.debris = f.debris.filter((d) => { if (d.group.children.length) return true; f.scene.remove(d.group); return false; }); // (debris whose every part went back on)
+  ac.syncVisual?.(); audio.play('place'); if (/REPAIR|press R/.test($('#hint')?.textContent || '')) $('#hint').classList.remove('show'); /* (the repair hint, done with) */ hud.toast(back ? `All fixed! ${back} part${back > 1 ? 's' : ''} back on` : 'All fixed!', 'good');
+  analytics.capture('on_foot', { ...f.track, act: 'repair', kind: f.kind, parts_back: back });
+}
 // a frame on foot: the stick turned from the camera's heading into the world, the walker stepped, footsteps
 function stepWalker(f, c, dt) {
+  if (f.repairT > 0) { c = {}; f.jump = false; } // (busy repairing: standing still)
   const w = f.walker, yaw = rig.walkYawNow(), fx = -Math.sin(yaw), fz = -Math.cos(yaw); // (the camera looks along -z at heading 0)
   const x0 = w.x.x, z0 = w.x.z, sx = c.walkX || 0, sy = c.walkY || 0; rig.walkSide = Math.hypot(sx, sy) > 0.05 ? Math.abs(sx) / Math.hypot(sx, sy) : 0;
   w.step(dt, { mx: fx * (c.walkY || 0) - fz * (c.walkX || 0), mz: fz * (c.walkY || 0) + fx * (c.walkX || 0), run: !!c.run, jump: !!f.jump }, f.env, f.world);
@@ -1580,6 +1609,7 @@ function stepFlight(dtReal) {
   }
   ac.step(dt, f.env);
   if (f.onFoot) stepWalker(f, c, dt);
+  if (f.repairT > 0) stepRepair(f, dt);
   { const hit = world.crowd?.people(dt, { ac: f.onFoot ? null : ac, walker: f.onFoot ? f.walker : null, env: f.env }); // (people knocked over by the vehicle or the walker; the knocked ones' ragdolls: crowd.js)
     if (hit) { const at = f.onFoot ? f.walker.x : ac.x; audio.play('impact', f.onFoot ? 0.15 : 0.3, at.clone()); if (!f.onFoot) ac.v.multiplyScalar(0.99); } }
   if (f.clamp) holdDown(f, ac, world.pad);
@@ -1672,6 +1702,8 @@ function stepFlight(dtReal) {
     ac.setCockpitView(rig.mode === 'cockpit' && !focus ? rig.curStation(ac) : null); // (a capsule seat switches its cabin on: stations.js)
   }
   controls.setExit(f.blink ? null : f.onFoot ? (!ac.dead && !f.walker.down && reach(ac, f.walker.x) < WALK.reach ? 'in' : null) : outSpot(f, dtReal) ? 'out' : null);
+  { const can = canRepair(f); controls.setRepair(can); // (REPAIR: on foot, facing the damaged vehicle; the first time, a hint)
+    if (can && !repairHinted) { repairHinted = true; ui.hint(touchOn() ? 'Your vehicle is damaged: tap REPAIR to fix it!' : 'Your vehicle is damaged: press R to fix it!', 4500); } }
   { const t = performance.now(), u = FB.used; world.update(dtReal, flightCam, rig.vel, f.events); const d = performance.now() - t; subOut += d; sub('f.world', d - (FB.used - u)); }
   cabinSun(world.lightDir, world.q.shadows && perf.level < 3, world.deckNight ?? 0); // cockpits: the sun or moon through the glass (cabinLight.js: baked when there are no shadow maps)
   updateAircraftLights(f.nav, dtReal, f.env);

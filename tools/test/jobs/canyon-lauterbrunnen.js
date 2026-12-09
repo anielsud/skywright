@@ -256,6 +256,16 @@ async function onFoot(T) {
     T.check('back: walking back reaches the vehicle', false, `stuck at ${[w.x.x, w.x.y, w.x.z].map((v) => v.toFixed(1))}, vehicle ${[ac.x.x, ac.x.y, ac.x.z].map((v) => v.toFixed(1))}, ${l.toFixed(1)} m; heading ${w.heading.toFixed(2)} camYaw ${S.rig.walkYawNow().toFixed(2)} want ${Math.atan2(-t.x, -t.z).toFixed(2)}; speed ${w.speed.toFixed(2)} ground ${w.onGround}; ahead ${prof.join(' ')}; vel ${[w.v.x, w.v.z].map((v) => v.toFixed(2))}`); return 'stuck'; }
   T.advance(0.1);
   T.check('back: GET IN shows next to the vehicle', shown() && btn().textContent === 'GET IN', btn().textContent);
+  // repair: a wheel knocked off and the body scorched, the REPAIR button shows (the walker came back facing the
+  // vehicle); a press, a moment's work, and the wheel is back on, its debris gone, nothing left to fix
+  const fix = () => document.querySelector('.touch').classList.contains('can-repair');
+  T.check('repair: no REPAIR button while there\'s nothing to fix', !fix() && !ac.damaged, `button ${fix() ? 'shown' : 'hidden'}`);
+  const wheel = ac.parts.find((p) => p.gear && p.i > 0), body = ac.parts[0], nDeb = F.debris.length;
+  ac.damage(body, body.hp * 0.6, ac.x.clone()); ac.breakPart(wheel.i, 'impact');
+  T.advance(0.1);
+  T.check('repair: a wheel off (its debris on the ground), REPAIR shows facing the vehicle', !wheel.alive && F.debris.length === nDeb + 1 && fix(), `wheel ${wheel.alive ? 'on' : 'off'}, ${F.debris.length - nDeb} new debris, button ${fix() ? 'shown' : 'hidden'}`);
+  S.onAction('repair'); T.advance(2);
+  T.check('repair: fixed, the wheel back on, its debris gone, the button hidden', !ac.damaged && wheel.alive && wheel.obj.parent === ac.root && F.debris.length === nDeb && !fix(), `damaged ${ac.damaged}, wheel ${wheel.alive ? 'on' : 'off'}, debris ${F.debris.length - nDeb}, button ${fix() ? 'shown' : 'hidden'}`);
   S.onAction('exit'); await T.until(() => !F.onFoot && !F.blink, { what: 'getting in', timeout: 10 });
   T.advance(1 / 30);
   T.check('in: the pilot is back in the seat, the walker gone, the car\'s controls', F.pilot.visible && !w.root.visible && S.controls.vehicle === 'car', `pilot ${F.pilot.visible}, controls ${S.controls.vehicle}`);
