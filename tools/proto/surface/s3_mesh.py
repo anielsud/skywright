@@ -33,7 +33,8 @@ def fill_holes(Hs, M, it=400):
         upd = hole & (w > 0); V = np.where(upd, s / np.maximum(w, 1e-9), V); W = np.where(upd, 1.0, W)
     H[hole] = np.where(W[hole] > 0, V[hole], np.nan); return H, hole
 
-V2017 = '--2017' in sys.argv
+V2017 = '--2017' in sys.argv or '--s4' in sys.argv
+VS4 = '--s4' in sys.argv  # (#638 step 4: coloured by road, lane lines, stale tint)
 DECK, STACK = (235, 125, 20), (150, 60, 200)
 
 def build(a):
@@ -57,13 +58,41 @@ def build(a):
     hq = hole[jj, ii] | hole[jj, ii + 1] | hole[jj + 1, ii] | hole[jj + 1, ii + 1]
     uq = (U[jj, ii] & d["stacked"][jj, ii] & (kind == 1)) if not V2017 else np.zeros(n, bool)  # (decks the survey left unclassified; street-level unclassified cells untinted)
     col[uq] = UNCL
-    if deck is not None:
+    if deck is not None and not VS4:
         dq = deck[jj, ii] & deck[jj + 1, ii + 1]; col[dq & (kind == 1)] = DECK; col[dq & (kind != 1)] = (np.array(DECK) * 0.75).astype(np.uint8)
         col[stacked[jj, ii] & dq] = STACK
+    if VS4:
+        s4 = np.load(C.OUT / f's4_{a}.npz'); own = s4['own']; rc = (np.clip(s4['cols'], 0, 1) * 255).astype(np.uint8)
+        H = np.where(np.isfinite(s4['height']), s4['height'], H)  # (stale stretches: heights from their measured ends)
+        o = own[jj, ii]; m = o >= 0; col[m] = rc[o[m]]
+        gq = s4['gore'][jj, ii] & (kind != 1); col[gq] = (200, 40, 40)
+        sq = s4['stacked'][jj, ii]; col[sq] = (col[sq] * 0.45 + np.array([230, 0, 230]) * 0.55).astype(np.uint8)
+        tq = s4['stale'][jj, ii]; col[tq] = (col[tq] * 0.45 + np.array([255, 240, 0]) * 0.55).astype(np.uint8)
+        Y = H[cj, ci] + LIFT; pos = np.stack([X, Y, Z], 2).reshape(-1, 3).astype(np.float32)
     col[hq] = HOLE
     col = np.round(255 * (col / 255.0) ** 2.2).astype(np.uint8)  # (sRGB -> linear: three treats vertex colours as linear)
     rgba = np.concatenate([np.repeat(col, 4, 0), np.full((n * 4, 1), 255, np.uint8)], 1)
     base = (np.arange(n) * 4)[:, None]; idx = (base + np.array([0, 2, 1, 0, 3, 2])[None, :]).reshape(-1).astype(np.uint32)  # (wound to face up: +y)
+    if VS4:  # lane lines: flat quads 0.15 m wide (centre 0.3 m yellow, parking edge 0.1 m), 0.05 m over the surface; lane lines dashed 3 m on / 6 m off
+        LP, LC = [], []
+        for kind, wid, pts in json.loads((C.OUT / f's4_{a}_lines.json').read_text()):
+            P = np.array(pts); seg = np.hypot(*np.diff(P, axis=0).T); s_ = np.r_[0, np.cumsum(seg)]
+            wdt = {'lane': 0.15, 'centre': 0.3, 'park': 0.1}[kind]; cl = {'lane': (240, 240, 240), 'centre': (250, 200, 0), 'park': (200, 200, 200)}[kind]
+            for k_ in range(len(P) - 1):
+                if seg[k_] < 1e-6: continue
+                t = (P[k_ + 1] - P[k_]) / seg[k_]; n_ = np.array([-t[1], t[0]]) * wdt / 2
+                for u0 in np.arange(0, seg[k_], 0.5):
+                    u1 = min(seg[k_], u0 + 0.5); sm = s_[k_] + (u0 + u1) / 2
+                    if kind == 'lane' and (sm % 9.0) > 3.0: continue
+                    a_ = P[k_] + t * u0; b_ = P[k_] + t * u1
+                    for q in (a_ - n_, a_ + n_, b_ + n_, b_ - n_):
+                        i_, j_ = int((q[0] - x0) / res), int((q[1] - z0) / res)
+                        y_ = H[min(max(j_, 0), nz - 1), min(max(i_, 0), nx - 1)]
+                        LP.append((q[0], (y_ if np.isfinite(y_) else 0) + LIFT + 0.05, q[1])); LC.append(cl)
+        if LP:
+            LP = np.array(LP, np.float32); LC = np.array(LC, np.uint8); nq = len(LP) // 4; base0 = len(pos)
+            pos = np.concatenate([pos, LP]); rgba = np.concatenate([rgba, np.concatenate([np.round(255 * (LC / 255.0) ** 2.2).astype(np.uint8), np.full((len(LC), 1), 255, np.uint8)], 1)])
+            idx = np.concatenate([idx, (base0 + (np.arange(nq) * 4)[:, None] + np.array([0, 2, 1, 0, 3, 2])[None, :]).reshape(-1).astype(np.uint32)])
     out = C.REPO / '.viewer/surface'; out.mkdir(parents=True, exist_ok=True)
     f = out / f'nyc_{a}.bin'
     with open(f, 'wb') as fh: fh.write(pos.tobytes()); fh.write(rgba.tobytes()); fh.write(idx.tobytes())
