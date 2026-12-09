@@ -34,13 +34,16 @@ function biomeAll(loc, wl) {
     // street trees' common species (London plane, honey locust, pin oak, Norway maple, callery pear, littleleaf linden)
     // in the parks too, shrubs and clipped hedges along the parks' edges, saplings under the canopy from Medium up
     const ok = (s) => 1 - smoothstep(0.35, 0.55, s);
+    // street trees limbed up (flora.js decid o.clear): no leaves under 0.3 of the tree's height, ~4-6 m on a grown one
+    // as planted (streetTrees.js scales), over the roadway's 4.3 m; a young one's 1.5-2.5 m over the pavement
+    const CLEAR = 0.3;
     return [
-      { sp: 'decid', kind: 'broadleaf', street: true, opts: { form: 'plane' }, variants: 3, ages: ['m', 'y', 'o'], dens: (e) => (e.F * e.C * 0.35 + e.E * 0.06) * ok(e.s) },
-      { sp: 'decid', street: true, opts: { form: 'oak' }, variants: 2, ages: ['m', 'o'], dens: (e) => e.F * (0.12 + e.C * 0.25) * ok(e.s) },
-      { sp: 'decid', street: true, opts: { form: 'maple' }, variants: 2, ages: ['m', 'y'], dens: (e) => (e.F * e.C * 0.3 + e.E * 0.05) * ok(e.s) },
-      { sp: 'decid', street: true, opts: { form: 'linden' }, variants: 2, ages: ['m', 'o'], dens: (e) => e.F * 0.15 * ok(e.s) },
-      { sp: 'decid', street: true, opts: { form: 'locust' }, variants: 2, ages: ['m', 'y'], dens: (e) => (e.E * 0.15 + e.F * 0.06 + e.open * 0.002) * ok(e.s) },
-      { sp: 'decid', street: true, opts: { form: 'pear' }, variants: 2, ages: ['m', 'y'], dens: (e) => (e.E * 0.1 + e.F * 0.02 + e.open * 0.002) * ok(e.s) },
+      { sp: 'decid', kind: 'broadleaf', street: true, opts: { form: 'plane', clear: CLEAR }, variants: 3, ages: ['m', 'y', 'o'], dens: (e) => (e.F * e.C * 0.35 + e.E * 0.06) * ok(e.s) },
+      { sp: 'decid', street: true, opts: { form: 'oak', clear: CLEAR }, variants: 2, ages: ['m', 'o'], dens: (e) => e.F * (0.12 + e.C * 0.25) * ok(e.s) },
+      { sp: 'decid', street: true, opts: { form: 'maple', clear: CLEAR }, variants: 2, ages: ['m', 'y'], dens: (e) => (e.F * e.C * 0.3 + e.E * 0.05) * ok(e.s) },
+      { sp: 'decid', street: true, opts: { form: 'linden', clear: CLEAR }, variants: 2, ages: ['m', 'o'], dens: (e) => e.F * 0.15 * ok(e.s) },
+      { sp: 'decid', street: true, opts: { form: 'locust', clear: CLEAR }, variants: 2, ages: ['m', 'y'], dens: (e) => (e.E * 0.15 + e.F * 0.06 + e.open * 0.002) * ok(e.s) },
+      { sp: 'decid', street: true, opts: { form: 'pear', clear: CLEAR }, variants: 2, ages: ['m', 'y'], dens: (e) => (e.E * 0.1 + e.F * 0.02 + e.open * 0.002) * ok(e.s) },
       { sp: 'shrub', kind: 'shrub', opts: { s: 0.9, uv: UV.broad, tint: [0.42, 0.5, 0.3] }, variants: 2, dens: (e) => (0.03 + e.E * 0.4 + e.F * 0.08) * ok(e.s) }, // privet, yew, boxwood
       { sp: 'shrub', opts: { s: 0.7, uv: UV.broad, tint: [0.4, 0.48, 0.3], bloom: [1.25, 0.55, 0.75], bp: 0.35 }, variants: 1, dens: (e) => e.E * 0.12 * ok(e.s) }, // azalea
       { sp: 'shrub', opts: { hedge: true, s: 0.8, uv: UV.broad, tint: [0.38, 0.47, 0.28] }, variants: 2, align: true, dens: (e) => e.E * 0.22 * ok(e.s) },
