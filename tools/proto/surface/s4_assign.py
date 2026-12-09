@@ -177,32 +177,94 @@ def run(a):
     lines = []  # (kind, way id, [(x, z), ...])
     widths, nviol, nvert, impl = [], 0, 0, 0
     offs_of = {}
+    # (#638 width rule, owner-approved: the measured width wins; the OSM/CSCL lane count is kept and the extra width is filled
+    # in order: 1 parking on local streets (CSCL count, else one per side when a travel lane would exceed 9 m), 2 bike lanes
+    # (NYC DOT bike routes, current, on-street lane types), 3 shoulders on highways, 4 wider lanes up to 4.3 m, 5 a painted buffer)
+    BIKEW = {'Curbside': 1.8, 'Conventional': 1.8, 'Curbside Buffered': 2.4, 'Conventional Buffered': 2.4, 'Protected': 2.4, 'Buffered': 2.4}
+    bsegs = []
+    for f in C.fetch_layer('bike', a)['features']:
+        pr = f['properties']
+        if pr.get('status') != 'Current' or pr.get('onoffst') == 'OFF': continue
+        for kind_, rs in C.rings(f['geometry']):
+            P_, T_ = sample(rs[0], 2.0)
+            for q, t in zip(P_, T_): bsegs.append((q, t, pr.get('ft_facilit'), pr.get('tf_facilit')))
+    btree = cKDTree(np.array([b[0] for b in bsegs])) if bsegs else None
+    LOCAL = {'residential', 'tertiary', 'secondary', 'primary', 'unclassified', 'living_street', 'tertiary_link', 'secondary_link', 'primary_link'}
+    HWY = {'motorway', 'motorway_link', 'trunk', 'trunk_link'}
+    fill_m = {}  # kind -> metres of width summed over stations
+    def bikes_at(p, t):
+        """the bike lanes along a station: [(side 'hi'|'lo', width, curbside?)]"""
+        if btree is None: return []
+        out_ = []
+        for i_ in btree.query_ball_point(p, 8.0):
+            q, tb, ft, tf = bsegs[i_]
+            if abs(tb @ t) < 0.85: continue
+            same = tb @ t > 0  # (ft: the right side going from->to)
+            for fac, side in ((ft, 'hi' if same else 'lo'), (tf, 'lo' if same else 'hi')):
+                if fac in BIKEW and side not in [o[0] for o in out_]: out_.append((side, BIKEW[fac], fac.startswith('Curbside')))
+            if out_: break
+        return out_
     def layout(k, w, run_):
         """lay one run of consecutive good stations out: edges smoothed (running median over 7 stations = 14 m)"""
         lo = ndimage.median_filter(np.array([r[3] for r in run_]), size=7, mode='nearest'); hi = ndimage.median_filter(np.array([r[4] for r in run_]), size=7, mode='nearest')
         nonlocal_park = [0]; cur = {}; out = []
+        hwy = w['hw'] in HWY; local = w['hw'] in LOCAL and not hwy
+        base = 3.6 if hwy else 3.3
         for (si, p, n, _, _), l_, h_ in zip(run_, lo, hi):
-            W = h_ - l_; nl = w['lanes'] + added.get(k, {}).get(si, 0)
-            pk = w['park']
-            if not pk and w['hw'] in ('residential', 'tertiary', 'secondary', 'primary', 'unclassified') and W / nl > 4.6:
-                pk = min(2 if not w['oneway'] else 1, int((W - 3.3 * nl) / 2.4)); nonlocal_park[0] += pk > 0  # (parking inferred from the width: OSM/CSCL silent)
-            pw = 2.4 if pk and W - 2.4 * pk >= 2.8 * nl else 0
-            a_, b_ = l_ + (pw if pk >= 1 else 0), h_ - (pw if pk >= 2 else 0)
-            lw = (b_ - a_) / nl; widths.append(lw); wdbg.append((w['id'], w['name'], w['hw'], nl, w['lanes_src'], pk, w['oneway'], round(W, 1), round(lw, 1)))
-            offs = []
-            if pw and pk >= 1: offs.append(('park', 0, a_))
-            if pw and pk >= 2: offs.append(('park', 1, b_))
+            W = h_ - l_; nl = w['lanes'] + added.get(k, {}).get(si, 0); avail = W
+            outer = {'lo': [], 'hi': []}  # (kind, width), kerb first
+            # 1 parking
+            ip_, jp_ = int(p[0] - x0), int(p[1] - z0); ondeck = 0 <= ip_ < nx and 0 <= jp_ < nz and deck[jp_, ip_]
+            pk = w['park'] if local and not ondeck else 0  # (no parking on a bridge deck)
+            if local and not ondeck and not pk and W / nl > 9.0: pk = 2; nonlocal_park[0] += 1
+            for side in (['hi', 'lo'] if pk >= 2 else ['hi'] if pk == 1 else []):
+                if avail - 2.4 >= nl * 2.8: outer[side].append(('park', 2.4)); avail -= 2.4
+            # 2 bike lanes
+            if not hwy:
+                for side, bw, curb in bikes_at(p, np.array([n[1], -n[0]])):  # (the way direction)
+                    if avail - bw >= nl * 2.8:
+                        (outer[side].insert(0, ('bike', bw)) if curb else outer[side].append(('bike', bw))); avail -= bw
+            # 3 shoulders
+            if hwy:
+                rs_ = min(3.0, max(0.0, avail - nl * base)); avail -= rs_
+                ls_ = min(1.2, max(0.0, avail - nl * base)); avail -= ls_
+                if rs_ > 0.3: outer['hi'].append(('shoulder', rs_))
+                else: avail += rs_
+                if ls_ > 0.3: outer['lo'].append(('shoulder', ls_))
+                else: avail += ls_
+            # 4 lanes up to 4.3 m, 5 the rest a buffer
+            lw = min(4.3, avail / nl); buf = avail - lw * nl
+            if buf < 0.3: lw = avail / nl; buf = 0.0
+            widths.append(lw); wdbg.append((w['id'], w['name'], w['hw'], nl, w['lanes_src'], pk, w['oneway'], round(W, 1), round(lw, 1)))
+            for side in ('lo', 'hi'):
+                for kd, ww in outer[side]: fill_m[kd] = fill_m.get(kd, 0) + ww * 2
+            fill_m['lane widening'] = fill_m.get('lane widening', 0) + max(0, lw - base) * nl * 2
+            if buf: fill_m['buffer'] = fill_m.get('buffer', 0) + buf * 2
+            # positions, lo -> hi
+            segs_ = []; o = l_
+            for kd, ww in outer['lo']: segs_.append((kd, 'lo', o, o + ww)); o += ww
+            lanes0 = o
             if w['oneway']:
-                for q_ in range(1, nl): offs.append(('lane', q_, a_ + lw * q_))
+                if buf: segs_.append(('buffer', 'c', o, o + buf)); o += buf; lanes0 = o
+                offs = [('lane', q_, lanes0 + lw * q_) for q_ in range(1, nl)]; o = lanes0 + lw * nl
             else:
                 nf = (w['fw'] or (nl + 1) // 2) if nl > 1 else 1; nb = nl - nf if nl > 1 else 0
-                offs.append(('centre', 0, a_ + lw * nb if nl > 1 else (a_ + b_) / 2))  # (backward lanes on the left of the way's direction)
-                for q_ in range(1, nl):
-                    if q_ != nb: offs.append(('lane', q_, a_ + lw * q_))
+                if nl == 1: nb = 0
+                offs = [('lane', q_, lanes0 + lw * q_) for q_ in range(1, nb)]
+                c0 = lanes0 + lw * nb
+                if buf: segs_.append(('buffer', 'c', c0, c0 + buf)); offs += [('centre', 0, c0), ('centre', 1, c0 + buf)]
+                else: offs.append(('centre', 0, c0))
+                c1 = c0 + buf; offs += [('lane', 10 + q_, c1 + lw * q_) for q_ in range(1, nl - nb)]; o = c1 + lw * (nl - nb)
+            for kd, ww in reversed(outer['hi']): segs_.append((kd, 'hi', o, o + ww)); o += ww
+            for kd, sd, o1, o2 in segs_: offs += [(f'edge:{kd}', f'{sd}{o1:.0f}'[:3] + kd, o1 if sd == 'hi' else o2)] if kd != 'shoulder' or True else []
             keys = set()
-            for kind, q_, o in offs:
-                key = (kind, q_, nl); keys.add(key); pt = p + n * o
-                cur.setdefault(key, (kind, w['id'], []))[2].append((float(pt[0]), float(pt[1])))
+            for kind, q_, o_ in offs:
+                key = (kind, q_, nl); keys.add(key); pt = p + n * o_
+                cur.setdefault(key, (kind if not kind.startswith('edge:') else 'edge', w['id'], []))[2].append((float(pt[0]), float(pt[1])))
+            for kd, sd, o1, o2 in segs_:
+                key = ('strip:' + kd, sd + str(len([x for x in segs_ if x[1] == sd and x[2] < o1])), nl); keys.add(key)
+                a1, a2 = p + n * o1, p + n * o2
+                cur.setdefault(key, ('strip:' + kd, w['id'], []))[2].append((float(a1[0]), float(a1[1]), float(a2[0]), float(a2[1])))
             for key in list(cur):
                 if key not in keys: out.append(cur.pop(key))
         return out + list(cur.values()), nonlocal_park[0]
@@ -241,6 +303,7 @@ def run(a):
         flush()
     lines = [l for l in lines if len(l[2]) >= 2]
     for kind, wid, pts in lines:
+        if kind.startswith('strip:'): continue
         for (xa, za), (xb, zb) in zip(pts[:-1], pts[1:]):
             for t_ in np.linspace(0, 1, max(2, int(math.hypot(xb - xa, zb - za) / 0.5) + 1)):
                 xq, zq = xa + (xb - xa) * t_, za + (zb - za) * t_; i, j = int(xq - x0), int(zq - z0); nvert += 1
@@ -248,7 +311,8 @@ def run(a):
     import collections as _co
     bad = _co.Counter((d_[0], d_[1], d_[2], d_[3], d_[4], d_[5], d_[6]) for d_ in wdbg if d_[8] < 2.6 or d_[8] > 5.0)
     st['implausible_by_way'] = [list(k_) + [v_, float(np.median([d_[7] for d_ in wdbg if d_[0] == k_[0]]))] for k_, v_ in bad.most_common(10)]
-    W_ = np.array(widths); impl = int(np.sum((W_ < 2.6) | (W_ > 5.0))); st['stations_parking_inferred'] = int(nparkinf)
+    st['extra_width_filled_m2_by_kind'] = {k_: round(v_) for k_, v_ in sorted(fill_m.items(), key=lambda kv: -kv[1])}
+    W_ = np.array(widths); impl = int(np.sum((W_ < 2.6) | (W_ > 5.0))); st['stations_lane_narrower_2_6'] = int(np.sum(W_ < 2.6)); st['stations_lane_wider_5_0'] = int(np.sum(W_ > 5.0)); st['stations_parking_inferred'] = int(nparkinf)
     st.update({'lane_lines': len(lines), 'lane_line_samples': nvert, 'lane_line_samples_off_roadbed': nviol, 'lane_width_median': round(float(np.median(W_)), 2),
                'lane_width_p10_p90': [round(float(np.percentile(W_, 10)), 2), round(float(np.percentile(W_, 90)), 2)], 'stations_implausible_width': int(impl), 'stations': len(W_)})
     # ---- gores: painted medians / gore polygons kept unpaved
@@ -371,14 +435,21 @@ def run(a):
     ext = [g.x0, g.x0 + nx, g.z0 + nz, g.z0]
     for zoom in (False, True):
         fig, ax = plt.subplots(figsize=(13, 12)); ax.imshow(img, extent=ext, interpolation='nearest')
+        from matplotlib.patches import Polygon as _Pg
+        SC = {'strip:park': ('#5577aa', None), 'strip:bike': ('#22bb44', None), 'strip:buffer': ('#ffffff', '////'), 'strip:shoulder': ('#555555', None)}
         for kind, wid, pts in lines:
-            P_ = np.array(pts); ax.plot(P_[:, 0], P_[:, 1], '-', color={'lane': 'w', 'centre': 'yellow', 'park': '#9cf'}[kind], lw=0.9 if zoom else 0.5,
-                                       dashes=(4, 3) if kind == 'lane' else (None, None) if False else (8, 0))
+            if kind.startswith('strip:'):
+                P_ = np.array(pts); poly = np.r_[P_[:, :2], P_[::-1, 2:]]
+                fc, hatch = SC[kind]; ax.add_patch(_Pg(poly, closed=True, facecolor=fc if not hatch else 'none', edgecolor=fc if hatch else 'none', hatch=hatch, lw=0, alpha=0.85))
+        for kind, wid, pts in lines:
+            if kind.startswith('strip:'): continue
+            P_ = np.array(pts); ax.plot(P_[:, 0], P_[:, 1], '-', color={'lane': 'w', 'centre': 'yellow', 'edge': '#eeeeee'}[kind], lw=0.9 if zoom else 0.5,
+                                       dashes=(4, 3) if kind == 'lane' else (8, 0))
         for w in ways: ax.plot(w['S'][:, 0], w['S'][:, 1], ':', color='k', lw=0.6)
         cx, cz, half = C.AREAS[a]; h = 110 if zoom else half
         ax.set_xlim(cx - h, cx + h); ax.set_ylim(cz + h, cz - h)
-        ax.set_title(f'Area {a}, step 4: roadbed coloured by road (OSM name + class; unnamed: per way) (added lanes merged into their carriageway); white dashed lane lines, yellow centre lines, '
-                     f'blue parking edges; black dotted: OSM centre lines.\nRed: painted gores kept unpaved. Magenta tint: deck over a ground street (fixed rule). '
+        ax.set_title(f'Area {a}, step 4: roadbed coloured by road (OSM name + class; unnamed: per way) (added lanes merged into their carriageway); white dashed lane lines, yellow centre lines, white edge lines; '
+                     f'STRIPS: blue parking, green bike lane, white-hatched buffer, dark grey shoulder; black dotted: OSM centre lines.\nRed: painted gores kept unpaved. Magenta tint: deck over a ground street (fixed rule). '
                      f'Yellow tint: STALE (outline newer than the 2017 LiDAR). Lane-line samples off the roadbed: {nviol} of {nvert}.', fontsize=8)
         fig.tight_layout(); fig.savefig(C.OUT / f's4_{a}{"_zoom" if zoom else ""}.png', dpi=110); plt.close(fig)
     np.savez_compressed(C.OUT / f's4_{a}.npz', cols=cols, own=own, stacked=stacked, stale=stale, height=final.astype(np.float32), gore=gore,

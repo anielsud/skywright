@@ -64,6 +64,8 @@ def build(a):
     if VS4:
         s4 = np.load(C.OUT / f's4_{a}.npz'); own = s4['own']; rc = (np.clip(s4['cols'], 0, 1) * 255).astype(np.uint8)
         H = np.where(np.isfinite(s4['height']), s4['height'], H)  # (stale stretches: heights from their measured ends)
+        s5p = C.OUT / f's5_{a}.npz'
+        if s5p.exists(): H = np.where(np.isfinite(np.load(s5p)['height']), np.load(s5p)['height'], H)  # (step 5: ends + NBI)
         o = own[jj, ii]; m = o >= 0; col[m] = rc[o[m]]
         gq = s4['gore'][jj, ii] & (kind != 1); col[gq] = (200, 40, 40)
         sq = s4['stacked'][jj, ii]; col[sq] = (col[sq] * 0.45 + np.array([230, 0, 230]) * 0.55).astype(np.uint8)
@@ -74,10 +76,28 @@ def build(a):
     rgba = np.concatenate([np.repeat(col, 4, 0), np.full((n * 4, 1), 255, np.uint8)], 1)
     base = (np.arange(n) * 4)[:, None]; idx = (base + np.array([0, 2, 1, 0, 3, 2])[None, :]).reshape(-1).astype(np.uint32)  # (wound to face up: +y)
     if VS4:  # lane lines: flat quads 0.15 m wide (centre 0.3 m yellow, parking edge 0.1 m), 0.05 m over the surface; lane lines dashed 3 m on / 6 m off
-        LP, LC = [], []
+        LP, LC = [], []; s5p = C.OUT / f's5_{a}.npz'
+        STRIPC = {'strip:park': (70, 95, 140), 'strip:bike': (40, 170, 70), 'strip:buffer': (215, 215, 215), 'strip:shoulder': (75, 75, 78)}
         for kind, wid, pts in json.loads((C.OUT / f's4_{a}_lines.json').read_text()):
+            if kind.startswith('strip:'):  # (a filled strip between two offset lines, 0.03 m over the surface; buffer drawn as diagonal hatch bars)
+                P = np.array(pts); cl = STRIPC[kind]
+                for k_ in range(len(P) - 1):
+                    quads = [(P[k_, :2], P[k_, 2:], P[k_ + 1, 2:], P[k_ + 1, :2])]
+                    if kind == 'strip:buffer':
+                        L_ = np.hypot(*(P[k_ + 1, :2] - P[k_, :2]))
+                        if L_ < 1e-6: continue
+                        quads = []
+                        for f0 in np.arange(0, 1, 0.5):  # (two hatch bars per 2 m station)
+                            a0 = P[k_, :2] + (P[k_ + 1, :2] - P[k_, :2]) * f0; b0 = P[k_, 2:] + (P[k_ + 1, 2:] - P[k_, 2:]) * min(1, f0 + 0.35)
+                            t_ = (b0 - a0); t_ = t_ / max(1e-6, np.hypot(*t_)); nn = np.array([-t_[1], t_[0]]) * 0.08
+                            quads.append((a0 - nn, b0 - nn, b0 + nn, a0 + nn))
+                    for qd in quads:
+                        for q in qd:
+                            i_, j_ = int((q[0] - x0) / res), int((q[1] - z0) / res); y_ = H[min(max(j_, 0), nz - 1), min(max(i_, 0), nx - 1)]
+                            LP.append((q[0], (y_ if np.isfinite(y_) else 0) + LIFT + 0.03, q[1])); LC.append(cl)
+                continue
             P = np.array(pts); seg = np.hypot(*np.diff(P, axis=0).T); s_ = np.r_[0, np.cumsum(seg)]
-            wdt = {'lane': 0.15, 'centre': 0.3, 'park': 0.1}[kind]; cl = {'lane': (240, 240, 240), 'centre': (250, 200, 0), 'park': (200, 200, 200)}[kind]
+            wdt = {'lane': 0.15, 'centre': 0.15, 'park': 0.1, 'edge': 0.12}[kind]; cl = {'lane': (240, 240, 240), 'centre': (250, 200, 0), 'park': (200, 200, 200), 'edge': (235, 235, 235)}[kind]
             for k_ in range(len(P) - 1):
                 if seg[k_] < 1e-6: continue
                 t = (P[k_ + 1] - P[k_]) / seg[k_]; n_ = np.array([-t[1], t[0]]) * wdt / 2
@@ -89,6 +109,11 @@ def build(a):
                         i_, j_ = int((q[0] - x0) / res), int((q[1] - z0) / res)
                         y_ = H[min(max(j_, 0), nz - 1), min(max(i_, 0), nx - 1)]
                         LP.append((q[0], (y_ if np.isfinite(y_) else 0) + LIFT + 0.05, q[1])); LC.append(cl)
+        if s5p.exists():  # (step 5: the lower street under a deck, its own surface, teal)
+            lw_ = np.load(s5p)['lower']; ok_ = np.isfinite(lw_)
+            for j_, i_ in zip(*np.nonzero(ok_[:-1, :-1] & ok_[1:, :-1] & ok_[:-1, 1:] & ok_[1:, 1:])):
+                for di, dj in ((0, 0), (1, 0), (1, 1), (0, 1)):
+                    LP.append((x0 + (i_ + di + 0.5) * res, lw_[j_ + dj, i_ + di] + LIFT, z0 + (j_ + dj + 0.5) * res)); LC.append((40, 170, 170))
         if LP:
             LP = np.array(LP, np.float32); LC = np.array(LC, np.uint8); nq = len(LP) // 4; base0 = len(pos)
             pos = np.concatenate([pos, LP]); rgba = np.concatenate([rgba, np.concatenate([np.round(255 * (LC / 255.0) ** 2.2).astype(np.uint8), np.full((len(LC), 1), 255, np.uint8)], 1)])
