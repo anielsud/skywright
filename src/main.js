@@ -1532,7 +1532,7 @@ function getOut(f) {
   });
 }
 function getIn(f) {
-  const ac = f.ac, w = f.walker; if (!f.onFoot || f.blink || !w || ac.dead) return;
+  const ac = f.ac, w = f.walker; if (!f.onFoot || f.blink || !w || w.down || ac.dead) return;
   if (reach(ac, w.x) > WALK.reach) { hud.toast('Walk up to it to get in'); return; }
   blink(f, () => {
     f.onFoot = false; w.root.visible = false; if (f.pilot) f.pilot.visible = true;
@@ -1654,6 +1654,9 @@ function stepFlight(dtReal) {
   if (!ac.dead && Math.abs(ac.g) > 4 && ac.airspeed > 60) for (const p of ac.parts) if (p.alive && p.d.wing && p.d.cat === 'wing') { const tip = p.surfaces.at(-1); if (tip && Math.random() < 0.5) effects.puff(ac.worldPoint(tip.pos), ac.v.clone().multiplyScalar(0.8), { color: [1, 1, 1], s0: 0.3, s1: 1.5, life: 0.5, a: 0.4, drag: 2 }); }
   f.sonic.update(dt, { effects, world });
   { const t = performance.now(), u = FB.used; traffic.update(dt, effects, flightCam.position); const d = performance.now() - t; subOut += d; sub('f.traffic', d - (FB.used - u)); } // (a long frame's phases, diag.js: own time, the streamers inside (flora, the towns) not counted)
+  { const T = traffic.vehicles.contacts(dt, { ac, walker: f.onFoot ? f.walker : null, env: f.env }); // (#625: traffic cars shoved aside by your vehicle, the walker knocked over by one: vehicles.js)
+    if (T.bump > 1) { audio.play('impact', Math.min(0.6, 0.1 + T.bump / 40), ac.x.clone()); if (!f.onFoot) rig.shake(Math.min(0.4, T.bump / 40)); bbox.log('hit', `traffic car at ${T.bump.toFixed(1)} m/s`); }
+    if (T.knocked) { audio.play('impact', 0.3, f.walker.x.clone()); rig.shake(0.3); bbox.log('foot', 'knocked over by a car'); } }
   f.boatFx?.update(dt, effects);
   const wind = world.windBase.clone().add(world.gust);
   effects.update(dt, wind);
@@ -1668,7 +1671,7 @@ function stepFlight(dtReal) {
     f.streaks?.update(dtReal, flightCam.position, ac, ac.rocketK > 0.5 && (rig.mode === 'chase' || rig.mode === 'cockpit'));
     ac.setCockpitView(rig.mode === 'cockpit' && !focus ? rig.curStation(ac) : null); // (a capsule seat switches its cabin on: stations.js)
   }
-  controls.setExit(f.blink ? null : f.onFoot ? (!ac.dead && reach(ac, f.walker.x) < WALK.reach ? 'in' : null) : outSpot(f, dtReal) ? 'out' : null);
+  controls.setExit(f.blink ? null : f.onFoot ? (!ac.dead && !f.walker.down && reach(ac, f.walker.x) < WALK.reach ? 'in' : null) : outSpot(f, dtReal) ? 'out' : null);
   { const t = performance.now(), u = FB.used; world.update(dtReal, flightCam, rig.vel, f.events); const d = performance.now() - t; subOut += d; sub('f.world', d - (FB.used - u)); }
   cabinSun(world.lightDir, world.q.shadows && perf.level < 3, world.deckNight ?? 0); // cockpits: the sun or moon through the glass (cabinLight.js: baked when there are no shadow maps)
   updateAircraftLights(f.nav, dtReal, f.env);

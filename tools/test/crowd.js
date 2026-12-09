@@ -7,7 +7,7 @@
 //             held, comes to rest, gets up on its feet; thrown at a wall: never inside it
 //   knock     at New York: a car driven at someone knocks them over, they tumble and get back up into the crowd where
 //             they stood up (and nobody else is lost); a walker running into someone knocks them over, walking into
-//             someone they step aside and the walker never passes through them
+//             someone shoves them aside (the walker isn't held back) and never passes through them
 import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -101,7 +101,8 @@ export async function runCase(c) {
       C.standAllUp();
       w.place(env, b.x - 5, b.z, 0, b.y + 2); let closest = Infinity;
       for (let k = 0; k < 300; k++) { w.step(dt, { mx: 1, mz: (b.z - w.x.z) * 2, run: false }, env, W); C.people(dt, { walker: w, env }); const o = C.around(w.x.x, w.x.z, 2).find((q) => q.p === b.p && q.i === b.i); if (o) closest = Math.min(closest, Math.hypot(o.x - w.x.x, o.z - w.x.z)); }
-      add('walker: walking into someone never passes through them', closest > 0.35 && b.p[b.i + 10] > 0, `closest ${closest.toFixed(2)} m, still standing ${b.p[b.i + 10] > 0}`);
+      add('walker: walking into someone shoves them aside, never through them', closest > 0.35 && b.p[b.i + 10] > 0, `closest ${closest.toFixed(2)} m, still standing ${b.p[b.i + 10] > 0}`);
+      add('walker: and isn\'t held back by them (walks on past)', w.x.x > b.x + 2 && w.shoved > 0, `${(w.x.x - b.x).toFixed(1)} m past where they stood, ${w.shoved} shoves`);
     }
     return out;
   }

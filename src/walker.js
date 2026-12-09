@@ -14,7 +14,8 @@
 // vehicle's own level and out of any building or tree. None: no getting out there. Getting in (reach): within
 // WALK.reach of the vehicle's parts.
 import * as THREE from 'three';
-import { buildCrew } from './crew.js';
+import { buildCrew, BONES } from './crew.js';
+import { Ragdoll } from './ragdoll.js';
 import { groundUnder } from './collide.js';
 
 export const WALK = {
@@ -150,7 +151,7 @@ export class Walker {
     this.x = new THREE.Vector3(); this.v = new THREE.Vector3(); this.heading = 0; // feet; velocity; facing (0 = -z, as Aircraft.spawn)
     this.onGround = true; this.air = 0; this.phase = 0; this.speed = 0; this.ground = null;
     this.vehicle = null; // the parked vehicle (an Aircraft) it bumps into, if any
-    this.solids = {}; this.blocked = 0; // (scratch; how many steps this frame a wall, rise or water held it back: tests)
+    this.solids = {}; this.blocked = 0; this.shoved = 0; this.down = null; // (down: the Ragdoll while knocked over by a car) // (scratch; how many steps this frame a wall, rise or water held it back: tests)
     this.root = new THREE.Group(); this.root.name = 'walker';
     if (figure) {
       const F = this.figure = buildCrew(outfit, 'none', { seed, colors, stand: true, recolor }); this.rig = F.userData.crewRig; this.root.add(F);
@@ -161,12 +162,13 @@ export class Walker {
   // feet on the ground at (x, z), facing heading (from about y, for decks and tunnels: the ground under it)
   place(env, x, z, heading = 0, y = 1e4) {
     const g = groundBelow(env, x, z, y);
-    this.x.set(x, g.h, z); this.v.set(0, 0, 0); this.heading = heading; this.onGround = true; this.air = 0; this.ground = g; this.speed = 0;
+    this.down = null; this.x.set(x, g.h, z); this.v.set(0, 0, 0); this.heading = heading; this.onGround = true; this.air = 0; this.ground = g; this.speed = 0;
     this.sync(0);
     return this;
   }
   // in: { mx, mz } where to go (world xz, length 0..1: how far the stick is pushed), run (bool), jump (bool)
   step(dt, input, env, world) {
+    if (this.down) { this.stepDown(dt); return; }
     const n = Math.max(1, Math.ceil(dt / (1 / 60))), h = dt / n;
     for (let i = 0; i < n; i++) this.substep(h, input, env, world);
     this.sync(dt);
@@ -211,15 +213,29 @@ export class Walker {
       for (const B of S.tunnel) if (outOfBox(env, B, f, r, p)) { f.add(p); this.slideOff(p); moved = true; }
       for (const t of S.trunks) if (outOfTrunk(t, f, r, p)) { f.add(p); this.slideOff(p); moved = true; }
       if (this.vehicle && outOfVehicle(this.vehicle, f, r, p)) { f.add(p); this.slideOff(p); moved = true; }
-      // people about town (crowd.js): solid, and they give way: the walker held back a little, they stepped aside
+      // people about town (crowd.js): shoved out of the walker's way (the walker isn't held back: they are moved, all of it)
       const C = world?.crowd; if (C?.on && it === 0) for (const o of C.around(f.x, f.z, r + 0.6, this._ppl || (this._ppl = []))) {
         if (Math.abs(o.y - f.y) > 1) continue;
         const dx = f.x - o.x, dz = f.z - o.z, d = Math.hypot(dx, dz), R = r + 0.28; if (d >= R) continue;
-        const nx = d > 1e-4 ? dx / d : 1, nz = d > 1e-4 ? dz / d : 0, e = R - d;
-        p.set(nx * e * 0.6, 0, nz * e * 0.6); f.add(p); this.slideOff(p); C.nudge(o, -nx * e * 0.4, -nz * e * 0.4); moved = true;
+        const nx = d > 1e-4 ? dx / d : 1, nz = d > 1e-4 ? dz / d : 0, e = R - d + 0.02;
+        C.nudge(o, -nx * e, -nz * e); this.shoved++;
       }
       if (!moved) break;
     }
+  }
+  // knocked over (a car, vehicles.js contacts): hit as Ragdoll's. The figure tumbles, lies a moment and gets up; till
+  // then step() is the ragdoll's and the feet (x, what the camera follows) go along with the body. false: no figure, or down already
+  knock(hit, env, world) {
+    if (this.down || !this.figure) return false;
+    this.figure.updateWorldMatrix(true, true);
+    this.down = new Ragdoll(this.figure, this.rig, BONES, hit, { ac: this.vehicle, env, world });
+    this.v.set(0, 0, 0); this.speed = 0; return true;
+  }
+  stepDown(dt) {
+    const rd = this.down, up = !rd.update(dt), r = this.root;
+    if (up) { this.down = null; this.x.copy(r.position); this.heading = r.rotation.y; this.v.set(0, 0, 0); this.onGround = true; this.air = 0; this.phase = 0; this.speed = 0; return; }
+    const P = rd.x[0], k = 1 - Math.exp(-dt * 8); // (the pelvis while it tumbles and lies; standing up, the feet where it stands)
+    if (rd.state === 'rise') this.x.lerp(r.position, k); else this.x.lerp((this._dn ||= new THREE.Vector3()).set(P.x, P.y - 0.9, P.z), k);
   }
   slideOff(p) { const l = p.length(); if (l < 1e-6) return; const nx = p.x / l, nz = p.z / l, d = this.v.x * nx + this.v.z * nz; if (d < 0) { this.v.x -= d * nx; this.v.z -= d * nz; } this.blocked++; }
   // the figure: where the feet are, facing the heading, its gait from how far the feet have gone

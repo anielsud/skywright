@@ -135,6 +135,8 @@ export async function run(T) {
 
     await T.step('Dune Buggy: road start', () => roadCheck(T, 'Dune Buggy'));
 
+    await T.step('a traffic car knocked off its lane, drawn sliding', () => knockedCar(T));
+
     await T.step('Dune Buggy: into two buildings (the crash)', () => walls(T, parkAt));
 
     await T.step('Dirt Bike: at the arch + road start', async () => {
@@ -198,6 +200,21 @@ function roadCheck(T, name) {
   const st = carAt(T, 'road');
   T.check(`${name} starts on the road, in its lane, facing along it`, st && st.d < 3 && st.fx > 0.95 && st.hit === 0,
     st ? `${st.d.toFixed(1)} m from the spot ${JSON.stringify(st.road)}, heading ${st.fx.toFixed(2)}, ground ${st.ground}, on a drawn road ${st.onRoad}, ${st.hit} hull points in a building` : 'no road start');
+}
+
+// A traffic car knocked off its lane (#625, vehicles.js loosen: as a shove from the player's vehicle leaves it) is drawn
+// where it slides, with the real models in the batch, by the game loop's own frames (the Node suite traffichits has the
+// physics, but no batch to draw into)
+function knockedCar(T) {
+  const F = T.F, V = F.traffic.vehicles, ac = F.ac; let c = null, best = Infinity;
+  for (const L of V.nearSet || []) for (const o of L.list) { if (o.at !== V.frameNo || o.tow) continue; const d = Math.hypot(o.px - ac.x.x, o.pz - ac.x.z); if (d < best) { best = d; c = o; } }
+  T.check('a traffic car near the buggy', !!c, c ? `${best.toFixed(0)} m off` : `${V.nearSet?.size ?? 0} near lanes`); if (!c) return;
+  const o = V.loosen(c); o.vx += -c.hz * 8; o.vz += c.hx * 8; o.w = 2;
+  T.advance(0.5);
+  const fine = [c.px, c.py, c.pz].every(Number.isFinite);
+  T.check('the knocked car slides, drawn (a slot in the batch) where it is', !!c.loose && c.slot != null && c.seen === V.frameNo && fine, `loose ${!!c.loose}, slot ${c.slot}, at ${fine ? `${c.px.toFixed(0)}, ${c.pz.toFixed(0)}` : 'not finite'}`);
+  c.loose.t = 1e3; T.advance(0.2); // (a long time loose: back into the traffic wherever it can go)
+  T.check('and back into the traffic', !c.loose && c.path.list.includes(c), c.loose ? 'still loose' : 'on a lane');
 }
 
 // The game loop's own runs into building faces near the park (placecheck.py's walls part), the second one the crash
