@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.397.0', items: [
+    "You can climb out of your vehicle now! Stop, tap GET OUT and walk or run around (JUMP too), then walk back and tap GET IN to carry on.",
+  ] },
   { v: '1.396.0', items: [
     "Bridge and highway-overpass pillars now stand beside the roads and railways underneath, instead of being cut off where a road runs below.",
     "On Medium and higher, bridge decks have beams along their undersides, and on High and Ultra a steel railing runs along their edges.",

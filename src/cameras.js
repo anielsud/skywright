@@ -183,6 +183,38 @@ export class CameraRig {
     cam.fov += (fov - cam.fov) * k; cam.updateProjectionMatrix();
     this.finish(dt, world, false);
   }
+  // On foot (walker.js): over the shoulder, behind where the walker is going. The camera swings round behind them lazily
+  // as they turn (walkSide: 0..1, how far the stick is held to the side; main.js sets it each frame), drag
+  // looks round and pinch / wheel zooms as in chase, and the boom shortens so a building or a parked vehicle never
+  // comes between the camera and the walker. yaw(): the camera's heading, for turning the stick into the world.
+  updateWalk(dt, w, world, env, blockers = null) {
+    const cam = this.cam, wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+    if (!this.walkInit) { this.walkYaw = w.heading; this.look.yaw = 0; this.look.pitch = 0; this.look.dist = 1; }
+    if (!this.dragging && performance.now() - (this.lastDrag || 0) > 2500) { this.look.yaw *= 1 - Math.min(1, dt * 1.5); this.look.pitch *= 1 - Math.min(1, dt * 1.5); }
+    // (only as far as the stick is held to the side: walking forward goes where the camera looks and nothing turns; held
+    // to the side, the walker turns and the camera swings round after them. Following the heading whatever the stick
+    // did, a U-turn's lagging heading dragged the camera back the old way, and the walk with it.)
+    if (w.speed > 0.3 && this.walkSide > 0) this.walkYaw += wrap(w.heading - this.walkYaw) * (1 - Math.exp(-dt * 2.2 * this.walkSide));
+    const yaw = this.walkYaw + this.look.yaw, pitch = clamp(0.3 + this.look.pitch * 0.7, -0.25, 1.25), d = 4.2 * clamp(this.look.dist, 0.5, 3);
+    const head = _se.set(w.x.x, w.x.y + 1.55, w.x.z), want = _want.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(d).add(head);
+    if (!this.walkInit) { this.pos.copy(want); this.walkInit = true; }
+    this.pos.lerp(want, 1 - Math.exp(-dt * 10));
+    // pull in: from the head out along the boom, stop short of the first wall box (or the vehicle) in the way
+    const boxes = env.walls ? env.walls(head.x, head.z, d + 2, this.walkBoxes || (this.walkBoxes = [])) : [], P = _mv, M = 0.35;
+    let t = 1;
+    for (let s = 0.08; s <= 1.0001; s += 0.08) {
+      P.copy(head).lerp(this.pos, s); let hit = false;
+      for (const B of boxes) { if (P.y < B.y0 - 2.5 || P.y > B.y1 + M) continue; const dx = P.x - B.x, dz = P.z - B.z, u = dx * B.ux + dz * B.uz, v = -dx * B.uz + dz * B.ux; if (Math.abs(u) < B.hl + M && Math.abs(v) < B.hw + M && !(B.e && env.wallPass?.(B.e, P))) { hit = true; break; } }
+      if (!hit && blockers?.(P)) hit = true;
+      if (hit) { t = Math.max(0.12, s - 0.08); break; }
+    }
+    const camPos = _off.copy(head).lerp(this.pos, t), gh = Math.max(world.heightAt(camPos.x, camPos.z), world.waterLevel) + 0.4;
+    if (camPos.y < gh) camPos.y = gh;
+    cam.position.copy(camPos); this.lookAt.copy(head).add(_fw.set(0, -0.15, 0)); cam.up.set(0, 1, 0); cam.lookAt(this.lookAt);
+    cam.fov += (60 - cam.fov) * (1 - Math.exp(-dt * 6)); cam.updateProjectionMatrix(); cam.userData.cockpit = false;
+    this.finish(dt, world, false);
+  }
+  walkYawNow() { return (this.walkYaw ?? 0) + this.look.yaw; }
   finish(dt, world, cockpit) {
     const cam = this.cam;
     if (this.shakeAmt > 0.001) {

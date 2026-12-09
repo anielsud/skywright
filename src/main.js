@@ -32,6 +32,7 @@ import { chooseStart, findWater, BOAT_STARTS, LAND_STARTS, AFLOAT_STARTS } from 
 import { Controls } from './controls.js';
 import { HUD } from './hud.js';
 import { CameraRig } from './cameras.js';
+import { Walker, exitSpot, reach, WALK } from './walker.js';
 import { warmStations } from './stations.js';
 import { setCrewView } from './planeDetail.js';
 import { MODES, RingRace, LandingChallenge } from './missions.js';
@@ -998,7 +999,7 @@ function buildFlight(cfg, layoutAt = null) {
   } else controls.setThrottle(0);
   if (start === 'air') { ac.flaps = 0; }
   const touchUI = settings.touch === 'on' || (settings.touch === 'auto' && isTouch);
-  controls.setVehicle((st.car || st.boat) && !st.heli ? 'car' : st.rocket ? 'rocket' : 'plane', { bike: !!st.bike }); ac.viewQ = flightCam.quaternion; // rockets steer relative to the screen
+  const ctlKind = [(st.car || st.boat) && !st.heli ? 'car' : st.rocket ? 'rocket' : 'plane', { bike: !!st.bike }]; controls.setVehicle(...ctlKind); ac.viewQ = flightCam.quaternion; // rockets steer relative to the screen
   if (st.bike) setTimeout(() => ui.hint(touchUI ? 'Bike: GAS to go, BRAKE to stop, stick to lean into turns. Full GAS for a wheelie! Hold SKID and steer to slide the back wheel.' : 'Bike: W go · S brake · A D lean and turn · full W for a wheelie, hard S for a stoppie · Space + steer to skid', 6000), 1500);
   else if (st.boat) setTimeout(() => ui.hint(touchUI ? 'Boat: GAS to go, BRAKE to slow down (keep holding it to reverse), stick to steer.' : 'Boat: W go · S slow down, hold to reverse · A D steer', 6000), 1500);
   else if (st.car && !st.heli) setTimeout(() => ui.hint((touchUI ? 'Car: GAS to go, BRAKE to stop (keep holding it to reverse), stick to steer' : 'Car: W go · S brake, hold to reverse · A D steer · Space handbrake') + (cfg.realism === 'pilot' ? (touchUI ? ' · HANDBRAKE + steer to drift!' : ' · Space + steer to drift!') : ''), 6000), 1500);
@@ -1014,7 +1015,7 @@ function buildFlight(cfg, layoutAt = null) {
     ac.boomed = true; rig.shake(1.4); post.shock(0.45);
   };
   sonic.onMilestone = (n) => { hud.center(`MACH ${n}!`, 1800); audio.play('ring'); };
-  F = { worldKey: key, worldKids: kids, kind: vehicleKind(st), stallWarn: vehicleKind(st) === 'plane', scene, world, ac, nav, effects, sonic, shim: [], traffic, env, cfg, mission, debris: [], timeScale: 1, slowmo: 0, endT: null, paused: false, shownEnd: false, events: [], sounds: [], cfgStart: start, lastSlowmo: -99 };
+  F = { ctlKind, worldKey: key, worldKids: kids, kind: vehicleKind(st), stallWarn: vehicleKind(st) === 'plane', scene, world, ac, nav, effects, sonic, shim: [], traffic, env, cfg, mission, debris: [], timeScale: 1, slowmo: 0, endT: null, paused: false, shownEnd: false, events: [], sounds: [], cfgStart: start, lastSlowmo: -99 };
   F.spawn = { x: ac.x.clone(), q: ac.q.clone() }; // (where it started: tools/test/restart.js compares restarts with fresh starts)
   F.reseat = reseat;
   if (ac.isRocket) F.streaks = new Streaks(scene); // rockets: air rushing past (a climbing rocket sees only sky)
@@ -1253,6 +1254,7 @@ function endFlight(restarting = false) {
   if (settingsRestart && restartWanted()) { location.reload(); return; } // (Settings > Smooth edges / Background threads: fixed for the session)
   gvis.grey = gvis.red = 0; gvis.draw(false);
   fresh.length = 0;
+  document.body.classList.remove('onfoot'); controls.setExit(null); $('#blink')?.classList.remove('on');
   const f = F; F = null; GLASS.onePass = false; CABIN.uCabinSunBake.value = 0; CABIN.uCabinNight.value = 0; // (the hangar's lamps cast their own shadows; the decks' night lamps off)
   // Collect every GPU resource the flight scene holds BEFORE the subsystems detach their groups (anything detached first
   // used to be skipped, and materials/textures were never freed: ~64 geometries + ~18 textures leaked per flight, #80).
@@ -1311,7 +1313,10 @@ function onAction(a) {
   if (!F) return;
   const ac = F.ac;
   audio.init();
+  if (F.onFoot && ['gear', 'flaps', 'smoke', 'camera'].includes(a)) return; // (on foot: the vehicle's switches are out of reach)
   switch (a) {
+    case 'exit': if (F.onFoot) getIn(F); else getOut(F); break;
+    case 'jump': if (F.onFoot) F.jump = true; break;
     case 'gear': ac.toggleGear(); break;
     case 'flaps': ac.cycleFlaps(); audio.play('flaps'); break;
     case 'camera': { const t = rig.next(ac); if (rig.mode === 'cockpit') hud.station(rig.stationName(ac)); else { hud.station(''); hud.toast(t); } break; } // cockpit: one view per seat, named
@@ -1489,6 +1494,66 @@ function engineSwitch(f, ac, thr, dt) {
   return thr;
 }
 
+// ---------- on foot (#620): getting out of the vehicle, walking about, getting back in (walker.js) ----------
+// stopped (on the ground, or a boat), in one piece enough to have a seat
+function canGetOut(ac) { return !ac.dead && ac.v.length() < 1.5 && (ac.onGround || ac.isBoat); }
+// where to get out, while stopped: looked for four times a second (exitSpot walks out round the vehicle), so the GET
+// OUT button only shows when there's somewhere to step
+function outSpot(f, dt) {
+  if (!canGetOut(f.ac)) { f.spot = null; f.spotT = 0; return null; }
+  if ((f.spotT = (f.spotT || 0) - dt) <= 0) { f.spotT = 0.25; f.spot = exitSpot(f.ac, f.env, f.world); }
+  if (f.spot && !footHinted && f.t > 12) { footHinted = true; ui.hint(touchOn() ? 'Tap GET OUT to climb out and walk around!' : 'Press X to climb out and walk around!', 4500); } // (once a session: the first stop with somewhere to step)
+  return f.spot;
+}
+let footHinted = false;
+const touchOn = () => document.body.classList.contains('touch-on');
+// the seated figure the walker is (the first crew aboard: the pilot or driver)
+function pilotOf(ac) { let p = null; ac.root.traverse((o) => { if (!p && o.userData.crewRig) p = o; }); return p; }
+// A quick fade to black and back: what happens under it (building the walker's figure, the first time) doesn't show
+function blink(f, fn) {
+  let el = $('#blink'); if (!el) { el = document.createElement('div'); el.id = 'blink'; document.body.appendChild(el); }
+  f.blink = true; el.classList.add('on');
+  setTimeout(() => { try { if (F === f) fn(); } finally { f.blink = false; requestAnimationFrame(() => el.classList.remove('on')); } }, 200);
+}
+function getOut(f) {
+  const ac = f.ac; if (f.onFoot || f.blink) return;
+  if (ac.dead) return;
+  if (!canGetOut(ac)) { hud.toast(ac.onGround ? 'Stop first to get out' : 'Land first to get out!'); return; }
+  const spot = exitSpot(ac, f.env, f.world); if (!spot) { hud.toast(ac.isBoat ? 'Nowhere to step out here: get next to dry land!' : 'No room to get out here', 'bad'); return; }
+  blink(f, () => {
+    const pilot = pilotOf(ac), R = pilot?.userData.crewRig?.rig;
+    if (!f.walker) { f.walker = new Walker({ outfit: R?.kind || 'light', colors: R ? { ...R.o } : null, seed: R?.seed || 0 }); f.scene.add(f.walker.root); }
+    const w = f.walker; w.vehicle = ac; w.place(f.env, spot.x, spot.z, spot.heading, spot.y + 1); w.root.visible = true;
+    f.pilot = pilot; if (pilot) pilot.visible = false;
+    f.onFoot = true; f.camWas = rig.mode === 'cockpit' ? 'chase' : rig.mode; rig.walkInit = false; f.stepPh = w.phase;
+    controls.setVehicle('walk'); document.body.classList.add('onfoot'); hud.station(''); footHinted = true;
+    ui.hint(touchOn() ? 'On foot! Stick to walk, push it all the way to run, JUMP to jump. GET IN next to your vehicle.' : 'On foot! W A S D to walk, Shift to run, Space to jump, X next to your vehicle to get back in.', 6000);
+    bbox.log('foot', 'out'); analytics.capture('on_foot', { ...f.track, act: 'out', kind: f.kind });
+  });
+}
+function getIn(f) {
+  const ac = f.ac, w = f.walker; if (!f.onFoot || f.blink || !w || ac.dead) return;
+  if (reach(ac, w.x) > WALK.reach) { hud.toast('Walk up to it to get in'); return; }
+  blink(f, () => {
+    f.onFoot = false; w.root.visible = false; if (f.pilot) f.pilot.visible = true;
+    controls.setVehicle(...f.ctlKind); document.body.classList.remove('onfoot');
+    rig.set(f.camWas || 'chase', ac); rig.init = false;
+    bbox.log('foot', 'in'); analytics.capture('on_foot', { ...f.track, act: 'in', kind: f.kind, walked_m: Math.round(f.walked || 0) });
+  });
+}
+// a frame on foot: the stick turned from the camera's heading into the world, the walker stepped, footsteps
+function stepWalker(f, c, dt) {
+  const w = f.walker, yaw = rig.walkYawNow(), fx = -Math.sin(yaw), fz = -Math.cos(yaw); // (the camera looks along -z at heading 0)
+  const x0 = w.x.x, z0 = w.x.z, sx = c.walkX || 0, sy = c.walkY || 0; rig.walkSide = Math.hypot(sx, sy) > 0.05 ? Math.abs(sx) / Math.hypot(sx, sy) : 0;
+  w.step(dt, { mx: fx * (c.walkY || 0) - fz * (c.walkX || 0), mz: fz * (c.walkY || 0) + fx * (c.walkX || 0), run: !!c.run, jump: !!f.jump }, f.env, f.world);
+  f.jump = false; f.walked = (f.walked || 0) + Math.hypot(w.x.x - x0, w.x.z - z0);
+  // a footstep each time a foot is planted (the gait's phase passing 0 and 0.5), and on landing
+  const ph = w.phase, was = f.stepPh ?? ph; f.stepPh = ph;
+  const crossed = w.onGround && w.speed > 0.4 && ((was < 0.5 && ph >= 0.5) || ph < was);
+  if (crossed || (w.onGround && f.wasAir)) { const p = w.x.clone(); p.soft = /grass|sand|snow|dirt/.test(w.ground?.type || ''); audio.play('step', f.wasAir ? 1.4 : 0.5 + w.speed / 6, p); }
+  f.wasAir = !w.onGround && w.air > 0.3;
+}
+
 function stepFlight(dtReal) {
   const f = F; if (!f || f.paused) return;
   const { ac, world, effects, traffic } = f;
@@ -1501,7 +1566,10 @@ function stepFlight(dtReal) {
   { const fx = ac.q.x, fy = ac.q.y, fz = ac.q.z, fw = ac.q.w, h = Math.atan2(2 * (fx * fz + fw * fy), 1 - 2 * (fx * fx + fy * fy)); /* (heading, + left: the nose's -z, flattened) */
     if (f.tOff == null) { if (!ac.onGround && f.t > 1) { f.tOff = f.t; f.turn = 0; f.hdg = h; } } else { let d = h - f.hdg; d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI; f.turn += d * 57.29578; f.hdg = h; } } // (since take-off: flight_end's hitches, diag.js)
   const c = controls.update(dtReal);
-  if (ac.isCar || ac.isBoat) { // pedals: the engine starts on the first press of either (it drives you backwards too)
+  if (f.onFoot) { // the vehicle parked, the engine let go: brakes on, nothing pressed (a boat drifts as boats do)
+    engineSwitch(f, ac, 0, dtReal); f.thr = 0;
+    ac.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 0, rev: 0, hand: 1 }); ac.brake = 1;
+  } else if (ac.isCar || ac.isBoat) { // pedals: the engine starts on the first press of either (it drives you backwards too)
     const want = Math.max(c.gas, c.rev), go = want > 0 ? engineSwitch(f, ac, want, dtReal) / want : (engineSwitch(f, ac, 0, dtReal), 1);
     ac.setControls({ pitch: 0, roll: c.roll, yaw: 0, throttle: c.gas * go, rev: c.rev * (go || (ac.groundSpeed > 0.6 ? 1 : 0)), hand: c.hand });
     ac.brake = want < 0.03 && ac.onGround && ac.v.length() < 1.5 ? 1 : 0; // parked: hold still (even on a slope)
@@ -1511,6 +1579,7 @@ function stepFlight(dtReal) {
     ac.brake = c.brake || (thr < 0.03 && ac.onGround && ac.v.length() < 3 ? 1 : 0); // parking brake
   }
   ac.step(dt, f.env);
+  if (f.onFoot) stepWalker(f, c, dt);
   if (f.clamp) holdDown(f, ac, world.pad);
   if (f.cfgStart === 'pad') world.pad.update(dtReal, f.eng.on && !ac.dead ? f.thr || 0 : 0, ac.x.y - world.pad.deckY, effects, f.eng.hold > 0 || f.eng.on);
   const s1 = world.stunts?.drive(ac, dt), s2 = world.waterParks?.drive(ac, dt), stunt = s1 && s2 ? s1.concat(s2) : s1 || s2; // boost pads, big air, loops; the water park's ramps
@@ -1590,10 +1659,14 @@ function stepFlight(dtReal) {
   // camera
   let focus = null;
   if (ac.dead || ac.wrecked) { const biggest = ac.dead ? f.debris.reduce((a, d) => (!a || d.mass > a.mass ? d : a), null) : null; focus = biggest ? biggest.x : null; if (rig.mode === 'cockpit') rig.set('orbit'); }
-  rig.update(dtReal, ac, world, focus, dt); // (dt: the game time the vehicle just moved, which the chase camera follows over)
-  gvis.update(dt, ac, ac.dead ? null : rig.curStation(ac), rig.mode === 'cockpit' && !focus); // (the body feels the g whatever the camera; it shows from the seat)
-  f.streaks?.update(dtReal, flightCam.position, ac, ac.rocketK > 0.5 && (rig.mode === 'chase' || rig.mode === 'cockpit'));
-  ac.setCockpitView(rig.mode === 'cockpit' && !focus ? rig.curStation(ac) : null); // (a capsule seat switches its cabin on: stations.js)
+  if (f.onFoot) { rig.updateWalk(dtReal, f.walker, world, f.env, (p) => !ac.dead && reach(ac, p.clone().setY(p.y - 1)) < 0.15); gvis.update(dt, ac, null, false); f.streaks?.update(dtReal, flightCam.position, ac, false); ac.setCockpitView(null); }
+  else {
+    rig.update(dtReal, ac, world, focus, dt); // (dt: the game time the vehicle just moved, which the chase camera follows over)
+    gvis.update(dt, ac, ac.dead ? null : rig.curStation(ac), rig.mode === 'cockpit' && !focus); // (the body feels the g whatever the camera; it shows from the seat)
+    f.streaks?.update(dtReal, flightCam.position, ac, ac.rocketK > 0.5 && (rig.mode === 'chase' || rig.mode === 'cockpit'));
+    ac.setCockpitView(rig.mode === 'cockpit' && !focus ? rig.curStation(ac) : null); // (a capsule seat switches its cabin on: stations.js)
+  }
+  controls.setExit(f.blink ? null : f.onFoot ? (!ac.dead && reach(ac, f.walker.x) < WALK.reach ? 'in' : null) : outSpot(f, dtReal) ? 'out' : null);
   { const t = performance.now(), u = FB.used; world.update(dtReal, flightCam, rig.vel, f.events); const d = performance.now() - t; subOut += d; sub('f.world', d - (FB.used - u)); }
   cabinSun(world.lightDir, world.q.shadows && perf.level < 3, world.deckNight ?? 0); // cockpits: the sun or moon through the glass (cabinLight.js: baked when there are no shadow maps)
   updateAircraftLights(f.nav, dtReal, f.env);
@@ -1601,7 +1674,7 @@ function stepFlight(dtReal) {
   post.shimmer(f.sonic.shimmer(flightCam, f.shim), perf.level < 1 && qualityTier() !== 'low'); // heat haze is the first thing Auto quality sheds
   // end of flight detection
   const stopped = ac.v.length() < 0.6;
-  if (!f.shownEnd && f.mission?.done !== true) {
+  if (!f.shownEnd && f.mission?.done !== true && !f.onFoot) { // (on foot: walked away from it; the pause menu still has restart and the hangar)
     if (ac.dead || (ac.wrecked && stopped)) { f.endT = (f.endT ?? 0) + dtReal; if (f.endT > 4) showEnd(ac.dead ? 'Kaboom! It’s in pieces.' : 'Crashed!'); }
     else if (ac.onGround && stopped && ac.stats.partsLost > 0 && ac.stats.airTime > 3) { f.endT = (f.endT ?? 0) + dtReal; if (f.endT > 4) showEnd('Crash landing!'); }
     else if (ac.x.y < world.waterLevel - 2) { f.endT = (f.endT ?? 0) + dtReal; if (f.endT > 3) showEnd('Splashdown! Glub glub.'); }
@@ -1624,7 +1697,7 @@ function stepFlight(dtReal) {
     else if (!p.engine && !p.gear) dmgAudio.rattle = Math.max(dmgAudio.rattle, fr);
   }
   for (const k in engines) engines[k].pos.divideScalar(engines[k].count);
-  const cockpit = rig.mode === 'cockpit' && !ac.dead;
+  const cockpit = rig.mode === 'cockpit' && !ac.dead && !f.onFoot;
   ac.setInsideView?.(rig.mode === 'cockpit'); // (the interior's shadows: interiorDraws.js)
   let doppler = 1;
   if (!cockpit) {
@@ -2291,6 +2364,6 @@ function exposeSky() {
     swapVehicle(design) { hangar.load(design); if (F) restartFlight(); },
     // fixedDt: the game seconds each drawn frame steps the flight (tests: deterministic drawn frames); null: the frame's
     // own time, as in play
-    gpuBench: (p) => gpuBench(p), get fixedDt() { return testDt; }, set fixedDt(v) { testDt = v > 0 ? v : null; }, get tunnel() { return tunnel; }, gvis, openTunnel, closeTunnel, net, presets, settings, flightCfg, controls, rig, analytics, hud };
+    gpuBench: (p) => gpuBench(p), get fixedDt() { return testDt; }, set fixedDt(v) { testDt = v > 0 ? v : null; }, get tunnel() { return tunnel; }, gvis, openTunnel, closeTunnel, net, presets, settings, flightCfg, controls, rig, analytics, hud, onAction };
 }
 boot();

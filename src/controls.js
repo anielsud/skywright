@@ -8,7 +8,7 @@ export class Controls {
   constructor(root, onAction) {
     this.root = root; this.onAction = onAction;
     this.out = { pitch: 0, roll: 0, yaw: 0, throttle: 0, brake: 0, gas: 0, rev: 0, hand: 0 };
-    this.vehicle = 'plane'; this.pedal = { gas: 0, brake: 0 }; // vehicle: plane | car | rocket (see setVehicle)
+    this.vehicle = 'plane'; this.pedal = { gas: 0, brake: 0 }; // vehicle: plane | car | rocket | walk (on foot: see setVehicle)
     this.keys = new Set();
     this.touch = { pitch: 0, roll: 0, yaw: 0, active: false };
     this.invert = false; this.mode = 'stick'; // stick | tilt
@@ -29,8 +29,10 @@ export class Controls {
       if (!this.keys.has(k)) {
         const map = { g: 'gear', v: 'flaps', c: 'camera', ' ': 'smoke', p: 'pause', Escape: 'pause', h: 'hud', m: 'map', l: 'lights', '`': 'debug' };
         if (this.vehicle === 'car') delete map[' ']; // space is the handbrake
+        if (this.vehicle === 'walk') { map[' '] = 'jump'; delete map.g; delete map.v; delete map.l; } // (on foot: space jumps)
+        if (k === 'x' || k === 'Enter') map[k] = 'exit'; // get out of the vehicle / back in
         if (map[k]) { this.onAction(map[k]); e.preventDefault(); }
-        if (k >= '0' && k <= '9' && this.vehicle !== 'car') this.setThrottle(k === '0' ? 1 : (+k) / 10);
+        if (k >= '0' && k <= '9' && this.vehicle !== 'car' && this.vehicle !== 'walk') this.setThrottle(k === '0' ? 1 : (+k) / 10);
       }
       this.keys.add(k);
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(k)) e.preventDefault();
@@ -51,6 +53,8 @@ export class Controls {
         <button data-act="gear" class="t-btn">GEAR</button>
         <button data-act="flaps" class="t-btn">FLAPS</button>
         <button data-act="smoke" class="t-btn">SMOKE</button>
+        <button data-act="jump" class="t-btn foot">JUMP</button>
+        <button data-act="exit" class="t-btn exit">GET OUT</button>
       </div>`;
     this.root.appendChild(el); this.el = el;
     const thr = el.querySelector('.t-throttle');
@@ -106,11 +110,18 @@ export class Controls {
     this.el.querySelector('.t-thr-label').textContent = t > 0.95 ? 'MAX' : `${Math.round(t * 100)}%`;
   }
   showTouch(on) { this.el.style.display = on ? '' : 'none'; }
+  // the GET OUT / GET IN button: shown when there's somewhere to go ('out': stopped in the vehicle; 'in': on foot,
+  // next to it), hidden otherwise
+  setExit(state) {
+    if (state === this.exitState) return; this.exitState = state;
+    this.el.classList.toggle('can-exit', !!state);
+    this.el.querySelector('[data-act="exit"]').textContent = state === 'in' ? 'GET IN' : 'GET OUT';
+  }
   // Cars get pedals (GAS / BRAKE-then-reverse) instead of the throttle and rudder sliders, and a handbrake button;
   // rockets keep the plane layout but the rudder slider rolls.
   setVehicle(kind, { bike = false } = {}) {
     this.vehicle = kind; this.pedal.gas = this.pedal.brake = 0;
-    this.el.classList.toggle('car', kind === 'car'); this.el.classList.toggle('rocket', kind === 'rocket');
+    this.el.classList.toggle('car', kind === 'car'); this.el.classList.toggle('rocket', kind === 'rocket'); this.el.classList.toggle('walk', kind === 'walk');
     this.el.querySelector('.t-rud-label').textContent = kind === 'rocket' ? 'ROLL' : 'RUDDER';
     this.el.querySelector('[data-act="brake"]').textContent = bike ? 'SKID' : kind === 'car' ? 'HANDBRAKE' : 'BRAKE'; // (on a bike it locks the back wheel)
   }
@@ -172,6 +183,13 @@ export class Controls {
       if (pressed(4)) this.onAction('smoke'); if (pressed(9)) this.onAction('pause'); if (pressed(5)) this.onAction('flaps');
       this.gpPrev = gp.buttons.map((b) => b.pressed);
       break;
+    }
+    if (this.vehicle === 'walk') { // on foot: the stick (or WASD) is where to go, relative to the camera (main.js turns it into the world)
+      let x = clamp(roll + yaw, -1, 1), y = clamp(-pitch, -1, 1); const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; }
+      const analog = this.touch.active || Array.prototype.some.call(gps, (g) => g && (Math.abs(g.axes[0]) > 0.12 || Math.abs(g.axes[1]) > 0.12)); // (a stick pushed right out runs; on keys, Shift runs)
+      o.walkX = x; o.walkY = y; o.run = K.has('Shift') || (analog && Math.hypot(x, y) > 0.9);
+      o.gas = o.rev = o.hand = o.pitch = o.roll = o.yaw = 0; o.throttle = 0; o.brake = 1;
+      return o;
     }
     if (car) { // W / up / stick forward / GAS = go; S / down / stick back / BRAKE = brake, then reverse once stopped
       const p = clamp(pitch, -1, 1);
