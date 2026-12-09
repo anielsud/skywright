@@ -84,8 +84,11 @@ async def main(a):
                     here = r.get('at') or (r.get('pos') or [0, 0, 0])[::2]
                     near = prev is not None and ((here[0] - prev[0]) ** 2 + (here[1] - prev[1]) ** 2) ** 0.5 < 150; prev = here
                     if r.get('noTrees'): await cdp.js(f"(() => {{ const w = {S}.F.world; if (w.flora?.group) w.flora.group.visible = false; return 1; }})()")  # (a debugging shot: the trees hidden, what's under them seen)
+                    sc = "await import(new URL('src/stepClock.js', location.href).href)" if a.later else 'null'
                     for _ in range(1 if near else max(1, int(a.wait))):  # (near the last pose: it's streamed in already)
-                        await cdp.js(f"""(() => {{ const F = {S}.F, cam = {S}.rig.cam; for (let i = 0; i < 20; i++) {{ F.world.update(1 / 60, cam, cam.position.clone().set(0, 0, 0), []); F.world.towns?.update(1 / 60, F.world.t, null, cam.position); F.world.flora?.update?.(cam.position); }}
+                        await cdp.js(f"""(async () => {{ const F = {S}.F, cam = {S}.rig.cam, SC = {sc}; const go = (fn) => SC ? SC.stepping(() => {{ for (let i = 0; i < 20; i++) {{ SC.stepTick(1 / 60); fn(); }} }}) : fn(); /* (--later: as __sky.advance steps it, a fixed amount of work a step, so paused streaming isn't starved of the frame's time budget) */
+                            go(() => {{ for (let i = 0; i < (SC ? 1 : 20); i++) {{ F.world.update(1 / 60, cam, cam.position.clone().set(0, 0, 0), []); F.world.towns?.update(1 / 60, F.world.t, null, cam.position); F.world.flora?.update?.(cam.position); }} }});
+                            if ({'true' if a.later else 'false'}) {{ const t0 = performance.now(), L = F.world.later; while (L?.length && performance.now() - t0 < 400) L.shift()(); }} /* (--later: the builds the game defers to after the start, e.g. tall groups far from it) */
                             F.world.roadGroup?.userData.update?.(cam.position, 1e5, 3000); return 1; }})()""", timeout=300)
                         await asyncio.sleep(1)
                     # (a camera inside a tree, a hill or a building shows nothing: if anything stands between the camera and
@@ -110,4 +113,5 @@ async def main(a):
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('poses', nargs='+'); ap.add_argument('--out', default='goto.png', help='a file for one pose, a directory for several'); ap.add_argument('--size', default='1280x720'); ap.add_argument('--wait', type=float, default=8); ap.add_argument('--query', default='', help="the page's query string, e.g. layout=1"); ap.add_argument('--stats', action='store_true', help='print each place\'s load time (and the baked layout\'s first ring)')
+    ap.add_argument('--later', action='store_true', help="run the World's deferred builds (World.later: far tall groups, parked planes) while streaming; without it they show as their far stand-ins")
     asyncio.run(main(ap.parse_args()))
