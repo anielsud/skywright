@@ -31,6 +31,21 @@
 //   deck_vs_lidar_max   (#603 step 4c) the largest |deck - the LiDAR's deck surface| on the decks within r: the truth is
 //                       tools/roads/dsm_decks.py's raw stations (unsmoothed), in the main checkout's .cache/dsm/<place>/
 //                       deck_truth.json; a deck station with none within 3 m isn't measured             <= threshold (m)
+//   deck_curv_max       (#603 step 4c) the largest vertical curvature (1/m: the second difference of each deck's profile every
+//                       5 m, over 25 m^2) on the decks within r: a deck is one smooth curve, not humps    <= threshold (1/m)
+//   deck_twin_dy_max    (#603 step 4c) the largest height difference between two decks side by side within r (their centre
+//                       lines parallel within 25 deg and closer than their half widths and 3 m): one carriageway's two
+//                       decks at one height                                                               <= threshold (m)
+//   level_overlap_max   (#603 step 4c) the deepest plan overlap (m) between two carriageways within r running along each other (within
+//                       30 deg) at heights 1-4 m apart (too close for one to pass under the other): a lane drawn on two levels (a 1-lane ramp drawn 3 lanes wide over the
+//                       road beside it as one rises onto a deck and the other goes down, -7,-9)               <= threshold (m)
+//   deck_mouth_blocked  (#603 step 4c) road ends within r that meet a deck from its side mid-way (within its half width and 1.5 m
+//                       of its centre line, not at the deck's own end: there roads.js opens the parapet, switch on): the deck's
+//                       parapet runs across that junction's mouth                                              <= threshold
+//   deck_over_min       (#603 step 4c) where a deck within r passes over another road crossing under it (its line, not a
+//                       junction of the two), the least height of the deck over that road: it clears it   >= threshold (m)
+//   width_per_lane_max  (#603 step 4c) the widest carriageway per lane (its lanes tag, else 1 a way for a one-way) of the roads
+//                       within r: a lane drawn as wide as a 3-lane road                                      <= threshold (m)
 //   uv_seam_max         the biggest jump in the markings' along coordinate (m, folded into the 9 m dash period) where a road
 //                       within r crosses a chunk's edge (the two chunks' stored stretches) or runs on into the next way end
 //                       to end, in line (#603 step 3b; format.js su)                                <= threshold (m)
@@ -48,7 +63,32 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 import { measure, CLASSES, chunkOf } from './metrics.mjs';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
-export const PROPS = ['cross_slope_max', 'height_vs_dem_max', 'no_step', 'traffic_on_deck', 'portal_near', 'structure', 'uv_seam_max', 'gore_present', 'kerb_off_max', 'wall_len', 'wall_present', 'deck_vs_lidar_max', 'end_meets', 'deck_end_clear', 'rail_vs_dem_max', 'rail_structure', 'deck_vs_banks_max', 'rail_clear_min'];
+// (whether (x, z) is under a deck of the chunk's: within its half width and 4 m of its centre line: the bare earth is filled in a few metres past its edges too)
+const underDeck = (L, x, z) => L.net.runs.some((q) => q.off === 'deck' && q.kind !== 'rail' && (() => { for (let i = 0; i + 1 < q.h.length; i++) { const ax = q.pts[i * 2], az = q.pts[i * 2 + 1], dx = q.pts[i * 2 + 2] - ax, dz = q.pts[i * 2 + 3] - az, L2 = dx * dx + dz * dz || 1e-9, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2)); if (Math.hypot(x - ax - dx * t, z - az - dz * t) <= (q.hw ?? 4) + 4) return true; } return false; })());
+// (two carriageways of a chunk overlapping in plan at two levels: [x, z, depth (m), dy] every 2 m along each road (not a railway, minor or
+// tube) where another road's carriageway runs along it (within 30 deg) more than LEVEL_OVERLAP_DY apart in height and overlaps it by over
+// 0.2 m; inside(x, z): the points looked at)
+// (road ends meeting a deck from its side: [x, z] of each road's (not a railway's, not a deck's) end within inside() lying within the
+// deck's half width and 1.5 m of a deck run's centre line, away from that run's own ends (2 m), not at a deck's end, where roads.js opens the parapet for a road coming in from the side: a junction on a deck's side, its parapet across the mouth)
+const MOUTH_COS = Math.cos(Math.PI * 35 / 180);
+export function deckMouths(L, inside = () => true) { const D = L.net.runs.filter((q) => q.off === 'deck' && q.kind !== 'rail'), out = [];
+  for (const r0 of L.net.runs) { if (r0.kind === 'rail' || r0.off) continue; const m = r0.h.length; for (const e of [0, m - 1]) { const x = r0.pts[e * 2], z = r0.pts[e * 2 + 1]; if (!inside(x, z)) continue;
+    const k2 = e === 0 ? 1 : m - 2, rx = r0.pts[k2 * 2] - x, rz = r0.pts[k2 * 2 + 1] - z, rl = Math.hypot(rx, rz) || 1;
+    for (const d of D) { const n = d.h.length, ex = [[0, 1], [n - 1, n - 2]]; let atEnd = false, side = false;
+      for (const [i, j] of ex) { if (Math.hypot(d.pts[i * 2] - x, d.pts[i * 2 + 1] - z) >= 2) continue; atEnd = true; const ux = d.pts[i * 2] - d.pts[j * 2], uz = d.pts[i * 2 + 1] - d.pts[j * 2 + 1], ul = Math.hypot(ux, uz) || 1; if ((ux * rx + uz * rz) / ul / rl < MOUTH_COS) side = true; } /* (at the deck's own end: a road going on in line from it is its approach; one coming in from the side is a junction on the deck's end, its parapet across that road's mouth) */
+      if (atEnd) continue; let hit = false; /* (at the deck's end: a road coming in from its side gets the parapet opened there (roads.js mouthAt, switch on); one meeting the deck mid-way from its side has a parapet across its mouth) */
+      for (let i = 0; i + 1 < n && !hit; i++) { const ax = d.pts[i * 2], az = d.pts[i * 2 + 1], dx = d.pts[i * 2 + 2] - ax, dz = d.pts[i * 2 + 3] - az, L2 = dx * dx + dz * dz || 1e-9, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2)); if (Math.hypot(x - ax - dx * t, z - az - dz * t) <= d.hw + 1.5) hit = true; }
+      if (hit) { out.push([x, z]); break; } } } }
+  return out; }
+export const LEVEL_OVERLAP_DY = 1, LEVEL_STACK_DY = 4; /* (LEVEL_STACK_DY: that far apart one can pass under the other: a viaduct over a street, stacked, not this) */
+export function levelOverlaps(L, inside = () => true) { const R = L.net.runs.filter((q) => q.kind !== 'rail' && !q.minor && q.off !== 'tube' && q.off !== 'rails'), out = [];
+  for (const a of R) { const m = a.h.length; for (let i = 0; i + 1 < m; i++) { const ax = a.pts[i * 2], az = a.pts[i * 2 + 1], dx = a.pts[i * 2 + 2] - ax, dz = a.pts[i * 2 + 3] - az, l = Math.hypot(dx, dz); if (l < 1e-3) continue;
+    for (let t = 0; t < l; t += 2) { const x = ax + dx * t / l, z = az + dz * t / l; if (!inside(x, z)) continue; const y = a.h[i] + (a.h[i + 1] - a.h[i]) * t / l;
+      for (const b of R) { if (b === a) continue; for (let k = 0; k + 1 < b.h.length; k++) { const bx = b.pts[k * 2], bz = b.pts[k * 2 + 1], ex = b.pts[k * 2 + 2] - bx, ez = b.pts[k * 2 + 3] - bz, L2 = ex * ex + ez * ez; if (L2 < 1e-6) continue;
+        const u = ((x - bx) * ex + (z - bz) * ez) / L2; if (u < 0 || u > 1) continue; const d = Math.abs((x - bx) * ez - (z - bz) * ex) / Math.sqrt(L2), dep = a.hw + b.hw - d; if (dep <= 0.2) continue;
+        if (Math.abs((dx * ex + dz * ez) / l / Math.sqrt(L2)) < 0.87) continue; const dy = y - (b.h[k] + (b.h[k + 1] - b.h[k]) * u); if (Math.abs(dy) <= LEVEL_OVERLAP_DY || Math.abs(dy) >= LEVEL_STACK_DY) continue; out.push([x, z, Math.min(dep, 2 * Math.min(a.hw, b.hw)), dy]); } } } } }
+  return out; }
+export const PROPS = ['cross_slope_max', 'height_vs_dem_max', 'no_step', 'traffic_on_deck', 'portal_near', 'structure', 'uv_seam_max', 'gore_present', 'kerb_off_max', 'wall_len', 'wall_present', 'deck_vs_lidar_max', 'end_meets', 'deck_end_clear', 'rail_vs_dem_max', 'rail_structure', 'deck_vs_banks_max', 'rail_clear_min', 'deck_curv_max', 'deck_twin_dy_max', 'level_overlap_max', 'deck_mouth_blocked', 'deck_over_min', 'width_per_lane_max'];
 export const casesFile = (id) => `${REPO}tools/roads/cases/${id}.json`;
 export const loadCases = (id) => (existsSync(casesFile(id)) ? JSON.parse(readFileSync(casesFile(id), 'utf8')) : { place: id, areas: {}, cases: [] });
 export const viewerLink = (id, x, z, label = '') => `http://localhost:8358/?viewer&loc=${id}&p=${Math.round(x)},${Math.round(z)},0,180,40,${encodeURIComponent(label)}`;
@@ -117,12 +157,34 @@ export async function evalCase(ctx, c) {
     for (const q of L.net.runs) { const rail = q.kind === 'rail'; if (c.property !== 'deck_vs_banks_max' && !rail) continue; if (c.property === 'deck_vs_banks_max' && (rail || q.off !== 'deck')) continue;
       for (let i = 0; i < q.h.length; i++) { const x = q.pts[i * 2], z = q.pts[i * 2 + 1], d = Math.hypot(x - c.x, z - c.z); if (d > r) continue;
         if (c.property === 'rail_structure') { if (d < best) { best = d; st = q.off === 'tube' || q.off === 'rails' ? 'tube' : q.off === 'deck' ? 'deck' : 'grade'; } continue; }
-        if (c.property === 'rail_vs_dem_max') { if (q.off) continue; const t = dem?.(x, z); if (t == null) continue; n++; const v = q.h[i] - t; if (worst == null || Math.abs(v) > Math.abs(worst)) { worst = v; at = [Math.round(x), Math.round(z)]; } continue; }
+        if (c.property === 'rail_vs_dem_max') { if (q.off || underDeck(L, x, z)) continue; const t = dem?.(x, z); if (t == null) continue; /* (not under a deck: the bare earth there is filled in between the deck's sides, the survey can't see under it; LiDAR ground points either side put the Harlem Line's floor at 6.2-6.9 m where the DEM under the bridge says 8.5, #603 step 4c) */ n++; const v = q.h[i] - t; if (worst == null || Math.abs(v) > Math.abs(worst)) { worst = v; at = [Math.round(x), Math.round(z)]; } continue; }
         const j = Math.min(i + 1, q.h.length - 1), k = Math.max(i - 1, 0), dx = q.pts[j * 2] - q.pts[k * 2], dz = q.pts[j * 2 + 1] - q.pts[k * 2 + 1], l = Math.hypot(dx, dz) || 1, ux = dx / l, uz = dz / l;
         const v = []; for (const o of [-25, -20, 20, 25]) { const y = dem?.(x - uz * o, z + ux * o); if (y != null) v.push(y); } if (!v.length) continue; n++; const g = q.h[i] - Math.max(...v); if (worst == null || Math.abs(g) > Math.abs(worst)) { worst = g; at = [Math.round(x), Math.round(z)]; } } }
     if (c.property === 'rail_structure') return { ...out, value: st, pass: st === c.threshold, n: st ? 1 : 0, why: st ? null : 'no railway within r' };
     if (worst == null) return { ...out, value: null, pass: false, n, why: 'nothing measured within r (no DEM truth, or no open railway / deck)' };
     return { ...out, value: +Math.abs(worst).toFixed(3), signed: +worst.toFixed(3), pass: Math.abs(worst) <= c.threshold, n, at }; }
+  if (c.property === 'deck_over_min' || c.property === 'width_per_lane_max') { const L = await chunkNet(ctx, ...chunkOf(c.x, c.z)); if (!L) return { ...out, value: null, pass: false, why: 'the chunk has no baked layout (falls back to today\'s roads)' };
+    if (c.property === 'width_per_lane_max') { let worst = 0, at = null, n = 0; for (const q of L.net.runs) { if (q.kind === 'rail' || q.minor) continue; if (!q.pts.some((v, i) => i % 2 === 0 && Math.hypot(v - c.x, q.pts[i + 1] - c.z) <= r)) continue; n++; const w = 2 * q.hw / Math.max(1, q.lanes || 1); if (w > worst) { worst = w; at = [Math.round(q.pts[0]), Math.round(q.pts[1])]; } } return { ...out, value: +worst.toFixed(2), pass: worst <= c.threshold, n, at }; }
+    let least = Infinity, at = null, n = 0; const D = L.net.runs.filter((q) => q.off === 'deck' && q.kind !== 'rail'), U = L.net.runs.filter((q) => q.off !== 'deck' && q.off !== 'tube' && q.kind !== 'rail');
+    for (const d of D) for (let i = 0; i + 1 < d.h.length; i++) { const A = [d.pts[i * 2], d.pts[i * 2 + 1]], B = [d.pts[i * 2 + 2], d.pts[i * 2 + 3]];
+      for (const u of U) for (let k = 0; k + 1 < u.h.length; k++) { const C = [u.pts[k * 2], u.pts[k * 2 + 1]], E = [u.pts[k * 2 + 2], u.pts[k * 2 + 3]], den = (B[0] - A[0]) * (E[1] - C[1]) - (B[1] - A[1]) * (E[0] - C[0]); if (Math.abs(den) < 1e-9) continue;
+        const t = ((C[0] - A[0]) * (E[1] - C[1]) - (C[1] - A[1]) * (E[0] - C[0])) / den, v = ((C[0] - A[0]) * (B[1] - A[1]) - (C[1] - A[1]) * (B[0] - A[0])) / den; if (t <= 0.02 || t >= 0.98 || v <= 0.02 || v >= 0.98) continue; const x = A[0] + (B[0] - A[0]) * t, z = A[1] + (B[1] - A[1]) * t; if (Math.hypot(x - c.x, z - c.z) > r) continue;
+        const yd = d.h[i] + (d.h[i + 1] - d.h[i]) * t, yu = u.h[k] + (u.h[k + 1] - u.h[k]) * v; if (yd < yu - 0.5) continue; n++; if (yd - yu < least) { least = yd - yu; at = [Math.round(x), Math.round(z)]; } } }
+    return n ? { ...out, value: +least.toFixed(2), pass: least >= c.threshold, n, at } : { ...out, value: null, pass: false, n, why: 'no road crossing under a deck within r' }; }
+  if (c.property === 'deck_mouth_blocked') { const L = await chunkNet(ctx, ...chunkOf(c.x, c.z)); if (!L) return { ...out, value: null, pass: false, why: 'the chunk has no baked layout (falls back to today\'s roads)' };
+    const b = deckMouths(L, (x, z) => Math.hypot(x - c.x, z - c.z) <= r); return { ...out, value: b.length, pass: b.length <= c.threshold, n: b.length, at: b[0] ? b[0].map(Math.round) : null }; }
+  if (c.property === 'level_overlap_max') { const L = await chunkNet(ctx, ...chunkOf(c.x, c.z)); if (!L) return { ...out, value: null, pass: false, why: 'the chunk has no baked layout (falls back to today\'s roads)' };
+    const o = levelOverlaps(L, (x, z) => Math.hypot(x - c.x, z - c.z) <= r); const worst = o.reduce((m, q) => (q[2] > m[2] ? q : m), [0, 0, 0]);
+    return { ...out, value: +worst[2].toFixed(2), pass: worst[2] <= c.threshold, n: o.length, at: o.length ? [Math.round(worst[0]), Math.round(worst[1])] : null }; }
+  if (c.property === 'deck_curv_max' || c.property === 'deck_twin_dy_max') { const L = await chunkNet(ctx, ...chunkOf(c.x, c.z)); if (!L) return { ...out, value: null, pass: false, why: 'the chunk has no baked layout (falls back to today\'s roads)' };
+    const D = L.net.runs.filter((q) => q.off === 'deck' && q.kind !== 'rail'); let worst = 0, at = null, n = 0;
+    const res = (q) => { const m = q.h.length, S = [0]; for (let i = 1; i < m; i++) S.push(S[i - 1] + Math.hypot(q.pts[i * 2] - q.pts[i * 2 - 2], q.pts[i * 2 + 1] - q.pts[i * 2 - 1])); const out2 = []; for (let t = 0; t <= S[m - 1] + 1e-6; t += 5) { let i = 0; while (i < m - 2 && S[i + 1] < t) i++; const f = (t - S[i]) / ((S[i + 1] - S[i]) || 1); out2.push([q.pts[i * 2] + (q.pts[i * 2 + 2] - q.pts[i * 2]) * f, q.pts[i * 2 + 1] + (q.pts[i * 2 + 3] - q.pts[i * 2 + 1]) * f, q.h[i] + (q.h[i + 1] - q.h[i]) * f]); } return out2; };
+    if (c.property === 'deck_curv_max') { for (const q of D) { const P = res(q); for (let k = 1; k + 1 < P.length; k++) { if (Math.hypot(P[k][0] - c.x, P[k][1] - c.z) > r) continue; n++; const v = Math.abs(P[k + 1][2] - 2 * P[k][2] + P[k - 1][2]) / 25; if (v > worst) { worst = v; at = [Math.round(P[k][0]), Math.round(P[k][1])]; } } }
+      return { ...out, value: +worst.toFixed(4), pass: worst <= c.threshold, n, at, why: n ? null : 'no deck within r' }; }
+    for (const a of D) for (const b of D) { if (a === b) continue; const Pa = res(a); for (let k = 0; k < Pa.length; k++) { const [x, z, y] = Pa[k]; if (Math.hypot(x - c.x, z - c.z) > r) continue; const ka = Math.min(k + 1, Pa.length - 1), kb = Math.max(k - 1, 0), ux = Pa[ka][0] - Pa[kb][0], uz = Pa[ka][1] - Pa[kb][1], ul = Math.hypot(ux, uz) || 1;
+      for (let i = 0; i + 1 < b.h.length; i++) { const bx = b.pts[i * 2], bz = b.pts[i * 2 + 1], ex = b.pts[i * 2 + 2] - bx, ez = b.pts[i * 2 + 3] - bz, L2 = ex * ex + ez * ez; if (L2 < 1e-6) continue; const t0 = ((x - bx) * ex + (z - bz) * ez) / L2; if (t0 < 0 || t0 > 1) continue; const d = Math.hypot(x - bx - ex * t0, z - bz - ez * t0); if (d > a.hw + b.hw + 3 || Math.abs((ux * ex + uz * ez) / ul / Math.sqrt(L2)) < Math.cos(Math.PI * 25 / 180)) continue;
+        n++; const v = Math.abs(y - (b.h[i] + (b.h[i + 1] - b.h[i]) * t0)); if (v > worst) { worst = v; at = [Math.round(x), Math.round(z)]; } } } }
+    return { ...out, value: +worst.toFixed(3), pass: worst <= c.threshold, n, at, why: n ? null : 'no two decks side by side within r' }; }
   if (c.property === 'rail_clear_min') { const L = await chunkNet(ctx, ...chunkOf(c.x, c.z)); if (!L) return { ...out, value: null, pass: false, why: 'the chunk has no baked layout (falls back to today\'s roads)' };
     const R = L.net.runs, rails = R.filter((q) => q.kind === 'rail' && !q.off); let least = Infinity, at = null, n = 0;
     for (const q of R) { if (q.off !== 'deck' || q.kind === 'rail') continue; for (let i = 0; i + 1 < q.h.length; i++) { const ax = q.pts[i * 2], az = q.pts[i * 2 + 1], dx = q.pts[i * 2 + 2] - ax, dz = q.pts[i * 2 + 3] - az, l = Math.hypot(dx, dz); if (l < 1e-3) continue;

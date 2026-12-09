@@ -488,9 +488,15 @@ class RealData {
     const spans = (this.osm.bridges || []).map((b) => ({ ax: b.a[0], az: b.a[1], dx: b.b[0] - b.a[0], dz: b.b[1] - b.a[1] }));
     const step = (this.loc.roads || {}).step || 8;
     const ok = (x, z) => Math.abs(x) < lim && Math.abs(z) < lim && !inAirport(x, z, KEEP_M) && !inStuntCut(w.stuntPlan, x, z); // (inside the core, off the game's airport, not across a stunt site)
+    /* (the measured roads (#603 step 4c): a one-way highway (a motorway's or trunk's ramp) with 1 or 2 lanes and no OSM width is as wide as its lanes, not its
+       class: a 1-lane motorway_link was drawn 10.5 m wide (bake.py HWIDTH), metres over the carriageways beside it at a diverge, so the
+       strip they share stood on two levels (Bruckner Expwy, -7,-9). A way with no lanes tag takes them from the one-way way of its class
+       it runs on from, end to end (OSM splits a ramp at its bridge)) */
+    const laneOf = this.structures ? lanesFromChains(R, way) : null;
     for (let k = 0; k < R.ways; k++) {
       const W = way(R, k);
-      const minor = W.cls >= MINOR, kind = minor ? MINOR_KINDS[W.cls - MINOR] : kinds[W.cls], width = Math.min(W.width, W.cls === 0 ? 12 : 9);
+      const minor = W.cls >= MINOR, kind = minor ? MINOR_KINDS[W.cls - MINOR] : kinds[W.cls]; let width = Math.min(W.width, W.cls === 0 ? 12 : 9);
+      const nl = laneOf ? laneOf[k] : 0; if (nl && !minor && W.cls === 0 && W.oneway && nl <= LANES_NARROW && Math.abs(W.width - CLASS_W[W.cls]) < 0.13) width = Math.min(width, nl * LANE_W[W.cls] + LANE_EDGE);
       /* (with the mapped structures (the measured roads' switch on, #603 step 4): a tunnel only where OSM tags one (tunnel=yes, culvert); a
          building passage, or a way on a negative layer with no tunnel tag (a road in a trench, under an overpass), is at grade) */
       const tunnel = W.tunnel && (!this.structures || /^(yes|culvert)$/.test(this.structures.tunnels[k]?.[0] ?? 'yes'));
@@ -499,7 +505,8 @@ class RealData {
         const pts = []; for (let i = 0; i < W.n; i++) pts.push(new THREE.Vector3(R.x[W.s + i], W.ys[i], R.z[W.s + i]));
         const rp = resample(pts, step), span = rp.map((p) => spans.some((b) => { const L2 = b.dx * b.dx + b.dz * b.dz, t = ((p.x - b.ax) * b.dx + (p.z - b.az) * b.dz) / L2; return t > 0.02 && t < 0.98 && Math.abs((p.x - b.ax) * b.dz - (p.z - b.az) * b.dx) / Math.sqrt(L2) < 30; }));
         const jn = []; if (R.node[W.s] >= 0) jn.push([0, R.node[W.s]]); if (R.node[W.s + W.n - 1] >= 0) jn.push([rp.length - 1, R.node[W.s + W.n - 1]]);
-        roads.push({ pts: rp, ...props, bridge: rp.map(() => true), span, baked: true, jn, ...(this.structures ? { mapped: true } : {}) });
+        const dMb = this.structures?.decks?.[k], deckMb = dMb ? deckStations(R, W, dMb) : null; /* (the survey's heights on a landmark's span too, tubes.js smoothDecks) */
+        roads.push({ pts: rp, ...props, bridge: rp.map(() => true), span, baked: true, jn, ...(this.structures ? { mapped: true } : {}), ...(deckMb ? { deckM: deckMb } : {}) });
         continue;
       }
       // runs inside the core (a road can leave and come back: split it), resampled between its junctions
@@ -538,7 +545,9 @@ class RealData {
         // (a tunnel cut where it's still underground: that end comes up to the ground (roads.js: not under there), so the
         // road ramps down to a portal instead of starting at the bottom of a hole, #358)
         const pY = tunnel && this.structures?.tunnels[k]; // (a mapped portal's measured height, at the way's own end: structures.py)
-        roads.push({ pts: rp, ...props, bridge: rp.map(() => W.bridge), jn, ...(tunnel && (cut[0] || cut[1]) ? { cutEnds: cut } : {}), ...(pY?.[3] != null && !cut[0] ? { portalA: pY[3] } : {}), ...(pY?.[4] != null && !cut[1] ? { portalB: pY[4] } : {}), ...(W.bridge && this.structures ? { mapped: true } : {}) }); /* (mapped: a bridge OSM maps, not a deck the network adds: the mapped structures' decks, tubes.js deckEnvelope) */
+        const dM = W.bridge && this.structures?.decks?.[k]; // (its deck's measured heights, every dM[0] m along the way from its first point: tools/roads/dsm_decks.py, #603 step 4c; tubes.js smoothDecks)
+        const deckM = dM ? deckStations(R, W, dM) : null;
+        roads.push({ pts: rp, ...props, bridge: rp.map(() => W.bridge), jn, ...(tunnel && (cut[0] || cut[1]) ? { cutEnds: cut } : {}), ...(pY?.[3] != null && !cut[0] ? { portalA: pY[3] } : {}), ...(pY?.[4] != null && !cut[1] ? { portalB: pY[4] } : {}), ...(W.bridge && this.structures ? { mapped: true } : {}), ...(deckM ? { deckM } : {}) }); /* (mapped: a bridge OSM maps, not a deck the network adds: the mapped structures' decks, tubes.js deckEnvelope) */
       }
     }
     // longest first: roads[0] is what the World calls "the road"; the ways off the street network after every street
@@ -582,3 +591,17 @@ class RealData {
   }
   dispose() { this.tex?.hi.dispose(); this.tex?.far.dispose(); this.tex = null; this.stream.dispose(); }
 }
+
+// (the measured roads: each way's lanes, a one-way highway's or main road's with no lanes tag taken from the one-way way of its class it
+// runs on from end to end (one only, either way), passed along a chain of them; 0 where none says)
+const CLASS_W = [10.5, 7.5, 6.5, 5], LANE_W = [3.5, 3.3, 3.3, 3], LANE_EDGE = 1, LANES_NARROW = 2; /* (CLASS_W: bake.py HWIDTH, the class's width with no width tag) */
+function lanesFromChains(R, way) { const out = new Uint8Array(R.ways), W = [], ends = new Map(), add = (nd, k) => { if (nd < 0) return; (ends.get(nd) || ends.set(nd, []).get(nd)).push(k); };
+  for (let k = 0; k < R.ways; k++) { const w = way(R, k); W.push(w); out[k] = w.lanes || 0; if (w.cls >= MINOR || w.cls > 2 || !w.oneway) continue; add(R.node[w.s], k); add(R.node[w.s + w.n - 1], k); }
+  for (let pass = 0; pass < 8; pass++) { let any = false;
+    for (let k = 0; k < R.ways; k++) { const w = W[k]; if (out[k] || w.cls >= MINOR || w.cls > 2 || !w.oneway) continue; const a = R.node[w.s], b = R.node[w.s + w.n - 1];
+      const prev = (ends.get(a) || []).filter((j) => j !== k && W[j].cls === w.cls && R.node[W[j].s + W[j].n - 1] === a), next = (ends.get(b) || []).filter((j) => j !== k && W[j].cls === w.cls && R.node[W[j].s] === b);
+      const L = [prev.length === 1 ? out[prev[0]] : 0, next.length === 1 ? out[next[0]] : 0].filter(Boolean); if (L.length) { out[k] = Math.min(...L); any = true; } }
+    if (!any) break; }
+  return out; }
+// (a way's deck stations from structures.json "decks" ([step, cm, ...] from its first point): [x, z, y (m, NaN unmeasured), ...])
+function deckStations(R, W, dM) { const out = [], st = dM[0]; let s = 0, q = 1; for (let i = 0; i + 1 < W.n && q < dM.length; i++) { const ax = R.x[W.s + i], az = R.z[W.s + i], l = Math.hypot(R.x[W.s + i + 1] - ax, R.z[W.s + i + 1] - az); while (q < dM.length && (q - 1) * st <= s + l + 1e-6) { const f = l > 0 ? ((q - 1) * st - s) / l : 0; out.push(ax + (R.x[W.s + i + 1] - ax) * f, az + (R.z[W.s + i + 1] - az) * f, dM[q] == null ? NaN : dM[q] / 100); q++; } s += l; } return out; }

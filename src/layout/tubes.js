@@ -43,7 +43,7 @@ function tidy(c0, S) { const covered = c0.slice(), n = covered.length, runs = []
 // roads: World.net's (pts [{x, y, z}] (Vector3), tube[], bridge[], jn, terr, wet); g(x, z): the natural ground; city -> stats
 // (the roads changed in place: their tubes' profiles, tube[] and bridge[]; points added along a tube every TUBE_STEP m and on a
 // street either side of a cut it passes over; inserted: whether any were, so the caller works out the junctions again)
-export function diveTubes(roads, g, city, wl = -Infinity, fromData = false) { /* (wl: a shore place's water level (rules.js groundGrid): the water over a tunnel is its cover too. fromData: the mapped structures (the measured roads, #603 step 4): the tubes are the mapped tunnels, their portals at the measured ground where they're mapped) */
+export function diveTubes(roads, g, city, wl = -Infinity, fromData = false, rails = null) { /* (rails: World.real.osm.rails, the mapped structures' decks clear the railways under them: smoothDecks) */ /* (wl: a shore place's water level (rules.js groundGrid): the water over a tunnel is its cover too. fromData: the mapped structures (the measured roads, #603 step 4): the tubes are the mapped tunnels, their portals at the measured ground where they're mapped) */
   const st = { tunnels: 0, dived: 0, cuts: 0, partCut: 0, decks: 0, lowDecks: 0, inserted: false, maxDrop: 0 };
   // (a tunnel's tube carried on along its mapped way from where today's grading put it (8 m of cover, roads.js) for as long
   // as the road is under the natural ground: the dive then decides which of that is a tube (covered) and which an open
@@ -125,7 +125,7 @@ export function diveTubes(roads, g, city, wl = -Infinity, fromData = false) { /*
           let i0 = i, i1 = i + 1; if (u1 < 1 - 1e-3) { insertAt(s, i + 1, u1, i); st.inserted = true; } if (u0 > 1e-3) { insertAt(s, i + 1, u0 / (u1 < 1 - 1e-3 ? u1 : 1), i); st.inserted = true; i0 = i + 1; i1 = i + 2; }
           s.bridge[i0] = s.bridge[i1] = true; st.decks++; if (yc - yr < TUBE_H) st.lowDecks++; segs.dirty(s); done.add(s); } } } }
   roadOverRoad(roads, st);
-  clearDecks(roads, st, fromData);
+  clearDecks(roads, st, fromData, g, rails);
   twinDecks(roads, st, fromData);
   straightenMouths(roads, g, st);
   approachDecks(roads, st);
@@ -174,7 +174,7 @@ function roadOverRoad(roads, st) { st.overRoad = 0; const way = (r) => r.kind !=
 // deck's underside, DECK_DEPTH under its surface): the whole deck raised by RAISE_SHARE of the worst shortfall (the way under
 // dips the rest, held under the deck in the layout's solve, bake.js deckCeil); its approaches ramp to it there, #358 0,-4's
 // main road 1.7 m under a highway's deck
-function clearDecks(roads, st, fromData = false) { st.decksRaised = 0; st.raiseMax = 0; /* (fromData: the mapped structures' decks, #603 step 4: raised only where a way under needs it, deckEnvelope) */ const way = (r) => r.kind !== 'rail' && !r.closed, segs = segIndex(roads.filter(way));
+function clearDecks(roads, st, fromData = false, g = null, rails = null) { st.decksRaised = 0; st.raiseMax = 0; /* (fromData: the mapped structures' decks, #603 step 4: raised only where a way under needs it, deckEnvelope) */ const way = (r) => r.kind !== 'rail' && !r.closed, segs = segIndex(roads.filter(way));
   // (each deck: its runs of bridge points joined end to end across ways (span() carries a short mapped deck on into the next
   // OSM way): raised as one. Per way, the mapped piece went up and its extension on the next way stayed down, a 2.6 m step
   // across the carriageway at each end, #358 -2,-1 pin 1)
@@ -185,7 +185,7 @@ function clearDecks(roads, st, fromData = false) { st.decksRaised = 0; st.raiseM
   const top = (R) => { while (R.up) R = R.up; return R; }; for (const [key, L] of at) for (let i = 1; i < L.length; i++) { if (Math.abs(yEnd(L[0], key) - yEnd(L[i], key)) > LEVEL_DY) continue; const A = top(L[0]), B = top(L[i]); if (A !== B) B.up = A; } /* (one deck only where they meet at one height: a stacked interchange's decks share a node at different levels, OSM, #358 NYC -16,-9) */
   const decks = new Map(); for (const R of runs) { const T = top(R); (decks.get(T) || decks.set(T, []).get(T)).push(R); }
   const endsAt = new Map(); for (const r of roads) { if (r.kind === 'rail' || r.closed) continue; for (const k of [0, r.pts.length - 1]) { const p = r.pts[k], key = Math.floor(p.x) * 1e6 + Math.floor(p.z); (endsAt.get(key) || endsAt.set(key, []).get(key)).push([r, k]); } }
-  if (fromData) { deckEnvelope(roads, st, decks, segs, at, top, P2, endsAt); return; }
+  if (fromData) { smoothDecks(roads, st, decks, segs, P2, endsAt, g, rails); return; }
   for (const D of decks.values()) { if (D.some((R) => R.s.baked)) continue; const own = new Set(D.map((R) => R.s)); let raise = 0;
     for (const { s, a, b } of D) { const Q = s.pts; for (let i = a; i < b; i++) for (const [r, k] of segs(Q[i], Q[i + 1])) { if (own.has(r) || (r.bridge?.[k] && r.bridge?.[k + 1]) || (r.tube?.[k] && r.tube?.[k + 1])) continue; const P = r.pts, X = cross(Q[i], Q[i + 1], P[k], P[k + 1]); if (!X) continue;
       if ([P[k], P[k + 1]].some((e) => Math.hypot(e.x - Q[i].x, e.z - Q[i].z) < 0.5 || Math.hypot(e.x - Q[i + 1].x, e.z - Q[i + 1].z) < 0.5)) continue; /* (a way meeting it at a point of both: its approach, not under it) */
@@ -247,6 +247,150 @@ function deckEnvelope(roads, st, decks, segs, at, top, P2, endsAt) {
     if (any) { st.decksRaised++; st.raiseMax = Math.max(st.raiseMax, any); } }
 }
 const MAXF = (a, b) => a > b, MINF = (a, b) => a < b;
+// The mapped structures' decks, one smooth profile each (#603 step 4c, the measured roads; in place of deckEnvelope's humps,
+// local raises falling off at the ramp grade: a vertical curve of ~0.01-0.03 /m where a highway deck is built to ~0.0003).
+// Each deck (its runs joined end to end at one level, clearDecks) and its twin carriageway's (opposite one-ways side by side on
+// one OSM layer) is fitted as one: the least-squares curve, its bending (the squared curvature along it, stiffer the bigger
+// the road: DK_LEN, the length it smooths over) against
+//  - the LiDAR's deck surface where the survey measured it (structures.json "decks", tools/roads/dsm_decks.py: rd.deckM);
+//  - at an outer end where a road on the ground goes on: the measured roadbed there (the median of the natural ground across
+//    the approach's carriageway a few metres out), so the deck meets its approach at the approach's own height;
+//  - its twin's surface beside it (one carriageway's two decks at one height, not metres apart);
+//  - the network's heights, a little (a deck with neither: where today's grading put it, smoothed);
+// held at or over what it must clear, never the other way: every way crossing under it (a road at its measured roadbed, not
+// lowered to fit), a road along it under its carriageway, a lower OSM layer's deck (fitted first) and each open railway under
+// it (its bed's floor: the lowest of the natural ground across it) by the clearance and DECK_DEPTH. The bounds are an active
+// set: a station under its bound held there and the rest fitted again, so the curve passes over the clearance minima.
+// A suspended span (a landmark bridge's baked deck) and a deck the network added (over a cut, not OSM's) stay where they are.
+export const DK_SIG_L = 0.3, DK_SIG_E = 0.05, DK_SIG_T = 0.05, DK_PRIOR = 0.05, DK_LEN = { highway: 30, main: 20, street: 8, other: 8 }, DK_FLAT = 5, DK_LMIN = 4, DK_NEAR = 3, DK_OFF_MAX = 15, DK_OFF_NEAR = 8, DK_OFF_HIGH = 12, /* (a station over DK_OFF_NEAR m off the network's deck only where it's under DK_OFF_HIGH m over the ground: a deck the network put 11 m low over the TMX trench, not the Helmsley Building's roof over the Park Ave viaduct, 14 m over the street) */ DK_APPROACH = 4, DK_UNDER = 0.3, DK_LEVEL = 8, DK_END_PAD = 8, DK_END_LEVEL = 1.5, DK_END_NEAR = 15, DK_END_FAR = 80, DK_END_G = 0.04, DK_CAP_G = 0.05, DK_SPAN = 300, DK_TWIN_MIN = 1.5, DK_TWIN_DY = 3, DK_OFF_SPAN = 30, DK_MED = 35, DK_MED_DY = 3, DK_STACK = 8, DK_G = { highway: 0.05, main: 0.07, street: 0.1 }, DK_ALONG_DY = 1, DK_OVER = 0.5, RAIL_CLEAR = 4.8, RAIL_PAD = 0.3;
+const RAIL_BED_HW = [2.1, 2, 1.8, 1.6, 1.5]; /* (a railway's bed half width by class: bake.js RAIL_HW) */
+function smoothDecks(roads, st, decks, segs, P2, endsAt, g, rails) {
+  st.decksSmoothed = 0; st.deckMoveMax = 0; st.deckLidar = 0; st.deckHeld = 0; st.twinTied = 0;
+  const lay = (r) => (Number.isFinite(r.layer) && r.layer !== 0 ? r.layer : r.bridge?.some(Boolean) ? 1 : 0);
+  const byNode = new Map(); for (const r of roads) for (const [, nd] of r.jn || []) (byNode.get(nd) || byNode.set(nd, []).get(nd)).push(r);
+  const med = (a) => { const b = a.filter((y) => y === y).sort((p, q) => p - q); return b.length ? (b.length % 2 ? b[(b.length - 1) / 2] : (b[b.length / 2 - 1] + b[b.length / 2]) / 2) : NaN; };
+  const bedAt = (x, z, ux, uz, hw, low) => { const ys = []; for (const t of [-2, 0, 2]) for (let q = 0; q < 5; q++) { const o = hw * (q / 2 - 1); ys.push(g(x + ux * t - uz * o, z + uz * t + ux * o)); } return low ? Math.min(...ys.filter((y) => y === y)) : med(ys); }; /* (a road's measured roadbed: the median across its carriageway; a railway's floor: the lowest across its bed, never a blurred mean) */
+  const RC = 25, rgrid = new Map(); for (const [, br, f, cls = 0, tun = 0] of rails || []) { if (br || tun) continue; for (let k = 0; k + 3 < f.length; k += 2) { const sg = [f[k], f[k + 1], f[k + 2], f[k + 3], RAIL_BED_HW[cls] ?? 2];
+    for (let i = Math.floor(Math.min(sg[0], sg[2]) / RC); i <= Math.floor(Math.max(sg[0], sg[2]) / RC); i++) for (let j = Math.floor(Math.min(sg[1], sg[3]) / RC); j <= Math.floor(Math.max(sg[1], sg[3]) / RC); j++) (rgrid.get(i * 100003 + j) || rgrid.set(i * 100003 + j, []).get(i * 100003 + j)).push(sg); } }
+  /* (the survey's stations of every deck, by OSM layer: a lower level the survey can't see (the GWB's under its upper one) stacked DK_STACK m
+     under the one over it) */
+  const SC = 20, sgrid = new Map(); for (const r of roads) { const M = r.deckM; if (!M) continue; for (let q = 0; q + 2 < M.length; q += 3) { if (!(M[q + 2] === M[q + 2])) continue; const key = Math.floor(M[q] / SC) * 100003 + Math.floor(M[q + 1] / SC); (sgrid.get(key) || sgrid.set(key, []).get(key)).push([M[q], M[q + 1], M[q + 2], lay(r), r.width / 2]); } }
+  const over = (p, L0, hw) => { let best = null, bd = Infinity; for (let i = Math.floor(p.x / SC) - 1; i <= Math.floor(p.x / SC) + 1; i++) for (let j = Math.floor(p.z / SC) - 1; j <= Math.floor(p.z / SC) + 1; j++) for (const t of sgrid.get(i * 100003 + j) || []) { if (t[3] <= L0) continue; const d = Math.hypot(t[0] - p.x, t[1] - p.z); if (d < hw + t[4] - SIDE_OVER && d < bd) { bd = d; best = t[2]; } } return best; };
+  // (each deck as a graph: its points, those of its runs at one spot one node)
+  const G = []; for (const D of decks.values()) { if (D.every((R) => R.s.baked && R.s.span?.some(Boolean))) continue;
+    const id = new Map(), at2 = [], adj = [], fixed = [], kinds = new Set(); const node = (p, fx) => { const k = P2(p); let v = id.get(k); if (v === undefined) { v = at2.length; id.set(k, v); at2.push([]); adj.push([]); fixed.push(false); } if (!at2[v].includes(p)) at2[v].push(p); if (fx) fixed[v] = true; return v; };
+    for (const { s, a, b } of D) { kinds.add(s.kind); const surveyed = (!!s.deckM && s.deckM.some((v, j) => j % 3 === 2 && v === v)) || (s.baked && s.pts.some((p, i) => i % 4 === 0 && over(p, lay(s), s.width / 2) != null)), fx = (i) => !!(s.baked && s.span?.[i]) && !surveyed; /* (a deck the network added (over a cut, a railway's bed) fitted with the rest: its ends on the streets either side; a suspended span the survey measured too (bake.py's profile is a ramp from the ground at its ends at 4.5% up to the table's deck: the GWB's 20 m under the LiDAR at the Manhattan tower), its landmark's towers and cables on the drawn deck, bridgeDetail.js deckFn) */ let u = node(s.pts[a], fx(a)); for (let i = a + 1; i <= b; i++) { const v = node(s.pts[i], fx(i)), l = Math.hypot(s.pts[i].x - s.pts[i - 1].x, s.pts[i].z - s.pts[i - 1].z); if (v !== u) { adj[u].push([v, l]); adj[v].push([u, l]); } u = v; } }
+    const len = kinds.has('highway') ? DK_LEN.highway : kinds.has('main') ? DK_LEN.main : kinds.has('street') ? DK_LEN.street : DK_LEN.other;
+    const nl = at2.map((ps) => Math.max(...D.filter(({ s }) => ps.some((p) => s.pts.includes(p))).map(({ s }) => lay(s)))); /* (each node's OSM layer: the highest of the runs through it) */
+    G.push({ D, L: Math.min(...D.map((R) => lay(R.s))), id, at2, adj, fixed, len, up: null, twins: [], nl }); }
+  // (twins: decks OSM maps, on one layer, side by side and parallel (a dual carriageway's two, or two branches of one joined deck, lane by
+  // lane): tied, so one carriageway's decks stand at one height)
+  const box = (q) => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, w = 0; for (const { s, a, b } of q.D) { w = Math.max(w, s.width); for (let i = a; i <= b; i++) { const p = s.pts[i]; x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); } } return { x0, x1, z0, z1, w }; };
+  const top = (q) => { while (q.up) q = q.up; return q; }, cand = G; for (const q of cand) q.bx = box(q);
+  for (let i = 0; i < cand.length; i++) for (let j = i + 1; j < cand.length; j++) { const A = cand[i], B = cand[j], ra = (A.bx.w + B.bx.w) / 2 + TWIN_SLACK; if (A.L !== B.L || A.bx.x0 > B.bx.x1 + ra || B.bx.x0 > A.bx.x1 + ra || A.bx.z0 > B.bx.z1 + ra || B.bx.z0 > A.bx.z1 + ra) continue;
+    const ties = twinTies(A, B, ra); if (!ties.length) continue; A.twins.push([B, ties]); const ta = top(A), tb = top(B); if (ta !== tb) tb.up = ta; }
+  for (const q of cand) { const ties = twinTies(q, q, q.bx.w + TWIN_SLACK); if (ties.length) q.twins.push([q, ties]); }
+  const groups = new Map(); for (const q of G) { const t = top(q); (groups.get(t) || groups.set(t, []).get(t)).push(q); }
+  const order = [...groups.values()].sort((p, q) => Math.min(...p.map((d) => d.L)) - Math.min(...q.map((d) => d.L)));
+  for (const grp of order) {
+    const base = new Map(); let n = 0; for (const q of grp) { base.set(q, n); n += q.at2.length; }
+    const y0 = new Float64Array(n), lb = new Float64Array(n).fill(-Infinity), fx = new Uint8Array(n), terms = [], tL = new Float64Array(n).fill(NaN), cap = new Float64Array(n).fill(Infinity), tE = new Float64Array(n).fill(NaN);
+    for (const q of grp) { const o = base.get(q); q.at2.forEach((ps, v) => { y0[o + v] = ps[0].y; if (q.fixed[v]) fx[o + v] = 1; }); }
+    for (const q of grp) { const o = base.get(q), { D, L, at2, adj } = q, own = new Set(D.map((R) => R.s)), lam = q.len ** 4 / (5 * DK_SIG_L * DK_SIG_L);
+      const joined = new Set(); for (const { s, a, b } of D) for (const [j, nd] of s.jn || []) if (j >= a && j <= b) for (const r of byNode.get(nd) || []) joined.add(r);
+      const need = (v, m) => { if (m > lb[o + v]) lb[o + v] = m; };
+      const ds = (v) => Math.max(1, adj[v].reduce((t, [, l]) => t + l, 0) / 2);
+      // (the bending: at each node, each pair of its neighbours running on through it, the curvature 2 (y - the chord's) / (la lb) squared over (la + lb) / 2)
+      for (let v = 0; v < at2.length; v++) { const p = at2[v][0]; for (let i = 0; i < adj[v].length; i++) for (let j = i + 1; j < adj[v].length; j++) { const [a, la0] = adj[v][i], [b, lb0] = adj[v][j], pa = at2[a][0], pb = at2[b][0];
+        const cs = ((pa.x - p.x) * (pb.x - p.x) + (pa.z - p.z) * (pb.z - p.z)) / ((la0 || 1) * (lb0 || 1)); if (cs > -0.7) continue; const la = Math.max(DK_LMIN, la0), lb2 = Math.max(DK_LMIN, lb0);
+        const ta = Math.max(0.01, la0), tb = Math.max(0.01, lb0); terms.push([[o + v, o + a, o + b], [1, -tb / (ta + tb), -ta / (ta + tb)], 0, lam * (2 / (la * lb2)) ** 2 * (la + lb2) / 2]); } } /* (the chord through the neighbours at their true distances, only the weight's floored at DK_LMIN: a node 0.1 m from the deck's end on the chord with it, not on a line through a point DK_LMIN m off (a 0.24 m step in 0.1 m at the Cross Bronx ramp's end)) */
+      for (let v = 0; v < at2.length; v++) { terms.push([[o + v], [1], y0[o + v], DK_PRIOR * ds(v)]); for (const [u, l] of adj[v]) if (u > v) terms.push([[o + v, o + u], [1, -1], 0, DK_FLAT / Math.max(DK_LMIN, l)]); } /* (and a little membrane: a branch with nothing to fit carries on level from where it leaves, not at the network's height) */
+      // (the LiDAR's surface; within DK_SPAN m along the deck of a suspended span (a landmark bridge's baked deck, which stays) weighed less and
+      // less towards it, so the approach meets the span where it is: the survey sees the GWB's upper level over the span's)
+      const dSpan = new Float64Array(at2.length).fill(Infinity); { const todo = []; for (let v = 0; v < at2.length; v++) if (q.fixed[v]) { dSpan[v] = 0; todo.push(v); } while (todo.length) { let bi = 0; for (let i = 1; i < todo.length; i++) if (dSpan[todo[i]] < dSpan[todo[bi]]) bi = i; const u = todo.splice(bi, 1)[0]; for (const [w2, l] of adj[u]) if (dSpan[u] + l < dSpan[w2]) { dSpan[w2] = dSpan[u] + l; todo.push(w2); } } }
+      const raw = new Float64Array(at2.length).fill(NaN), spanOf = new Uint8Array(at2.length); for (let v = 0; v < at2.length; v++) { for (const p of at2[v]) { for (const { s } of D) { if (!s.pts.includes(p)) continue; if (s.baked) spanOf[v] = 1; if (!s.deckM) continue; const t = deckAt(s.deckM, p); if (t === t) { raw[v] = t; break; } } if (raw[v] === raw[v]) break; }
+        if (!(raw[v] === raw[v])) { const hw = Math.max(...D.filter(({ s }) => at2[v].some((p) => s.pts.includes(p))).map(({ s }) => s.width / 2), 3), u = over(at2[v][0], L, hw); if (u != null) raw[v] = u - DK_STACK; } }
+      /* (a station off the median of the survey's within DK_MED m along the deck by DK_MED_DY: a tower, a sign gantry, a truck) */
+      const medNear = (v0) => { const seen = new Set([v0]), todo = [[v0, 0]], ys = []; while (todo.length) { const [u, d] = todo.shift(); if (u !== v0 && raw[u] === raw[u]) ys.push(raw[u] + 0 * d); for (const [w2, l] of adj[u]) if (!seen.has(w2) && d + l <= DK_MED) { seen.add(w2); todo.push([w2, d + l]); } } ys.sort((a, b) => a - b); return ys.length >= 1 ? ys[(ys.length - 1) >> 1] : NaN; }; /* (the others' median, within DK_MED m along: one is enough to tell a roof from the deck by it) */
+      for (let v = 0; v < at2.length; v++) { let y = raw[v]; if (y === y) { const m = medNear(v); if (m === m && Math.abs(y - m) > DK_MED_DY) y = NaN; }
+        const p = at2[v][0], gz = g(p.x, p.z); if (y === y && Math.abs(y - y0[o + v]) <= (spanOf[v] ? DK_OFF_SPAN : DK_OFF_MAX) && (spanOf[v] || Math.abs(y - y0[o + v]) <= DK_OFF_NEAR || y - gz < DK_OFF_HIGH) && !(y < gz - 1) && dSpan[v] > DK_SPAN / 3) { const f = Math.min(1, (dSpan[v] - DK_SPAN / 3) / (DK_SPAN * 2 / 3)); terms.push([[o + v], [1], y, f * f * ds(v) / 5 / (DK_SIG_L * DK_SIG_L)]); if (f >= 1) tL[o + v] = y; st.deckLidar++; } }
+      // (an outer end a road on the ground goes on from: the measured roadbed out along it)
+      const nearD = (v0, reach = DK_END_NEAR) => { const seen = new Set([v0]), todo = [[v0, 0]]; while (todo.length) { todo.sort((p, q2) => p[1] - q2[1]); const [u, d] = todo.shift(); if (d > reach) break; if (tL[o + u] === tL[o + u]) return [tL[o + u], d]; for (const [w2, l] of adj[u]) if (!seen.has(w2)) { seen.add(w2); todo.push([w2, d + l]); } } return [NaN, Infinity]; }, near = (v0) => nearD(v0)[0]; /* (the survey's deck height nearest along the deck, within DK_END_NEAR m, and how far) */
+      for (let v = 0; v < at2.length; v++) { const [y, d] = nearD(v); cap[o + v] = y === y ? y - DK_UNDER + DK_CAP_G * d : Infinity; }
+      for (let v = 0; v < at2.length; v++) { if (adj[v].length !== 1 || q.fixed[v] || tL[o + v] === tL[o + v]) continue; const E = at2[v][0], ys = []; /* (an end the survey measured: its height, the approach ramps to it in the layout's solve) */
+        for (let x = Math.floor(E.x) - 1; x <= Math.floor(E.x) + 1; x++) for (let z = Math.floor(E.z) - 1; z <= Math.floor(E.z) + 1; z++) for (const [r, k] of endsAt.get(x * 1e6 + z) || []) { const p = r.pts[k]; if (Math.hypot(p.x - E.x, p.z - E.z) >= 0.5 || r.bridge?.[k] || r.tube?.[k] || own.has(r) || Math.abs(p.y - E.y) > DK_LEVEL) continue;
+          const k2 = k === 0 ? 1 : k - 1, P = r.pts[k2], l = Math.hypot(P.x - p.x, P.z - p.z) || 1, ux = (P.x - p.x) / l, uz = (P.z - p.z) / l, f = Math.min(DK_APPROACH, l); const y = bedAt(p.x + ux * f, p.z + uz * f, ux, uz, r.width / 2, false); if (y === y) ys.push(y); }
+        for (const { s, a, b } of D) for (const [e, st2] of [[a, -1], [b, 1]]) { const k2 = e + st2; if (P2(s.pts[e]) !== P2(E) || k2 < 0 || k2 >= s.pts.length || s.bridge?.[k2] || s.tube?.[k2]) continue; /* (the deck's own way going on at grade from there: a deck carried over the bed ends mid-way, rails.js decksOverRails) */
+          const p = s.pts[e], P = s.pts[k2], l = Math.hypot(P.x - p.x, P.z - p.z) || 1, ux = (P.x - p.x) / l, uz = (P.z - p.z) / l, f = Math.min(DK_APPROACH, l), y = bedAt(p.x + ux * f, p.z + uz * f, ux, uz, s.width / 2, false); if (y === y) ys.push(y); }
+        if (ys.length) { const [ny, nd] = nearD(v, DK_END_FAR); if (ny === ny && (nd <= DK_END_NEAR || Math.abs(ys.reduce((t, y) => t + y, 0) / ys.length - ny) > DK_END_G * nd + DK_UNDER)) ys.length = 0; } /* (or further along, unless the ground there is within DK_END_G of it: a deck the survey has 4 m over its approaches' ground 20 m on (the Cross Bronx's street bridges) keeps on, the approaches ramp up to it, not a 20% drop on the deck) */
+        /* (an end the survey measured the deck within DK_END_NEAR m of: the deck carried on as measured, the approach ramps to it in the layout's solve. The smoothed ground out from the end reads low beside a cut's edge (0.8 m at Concourse Village's north end), or is the cut's floor under a street OSM maps on the ground (its E 156th St over the covered tracks: 6 m)) */
+        if (ys.length) { tE[o + v] = ys.reduce((t, y) => t + y, 0) / ys.length; terms.push([[o + v], [1], tE[o + v], 1 / (DK_SIG_E * DK_SIG_E)]); } }
+      // (what it clears: ways crossing under it, at their measured roadbed. Not one at the deck's own level (the network's) by an end of it
+      // (an outer end, or a node a road on the ground goes on from): the junction it meets there, not a way under it (-23,-7: a 6 m raise))
+      const endPts = []; for (let v = 0; v < at2.length; v++) { const E = at2[v][0]; let e = adj[v].length === 1; if (!e) for (let x = Math.floor(E.x) - 1; x <= Math.floor(E.x) + 1 && !e; x++) for (let z = Math.floor(E.z) - 1; z <= Math.floor(E.z) + 1 && !e; z++) for (const [r, k] of endsAt.get(x * 1e6 + z) || []) if (!own.has(r) && !r.bridge?.[k] && Math.hypot(r.pts[k].x - E.x, r.pts[k].z - E.z) < 0.5) { e = true; break; } if (e) endPts.push(E); }
+      const yd0At = (x, z) => { let bd = Infinity, y = NaN; for (let v = 0; v < at2.length; v++) { const d = Math.hypot(at2[v][0].x - x, at2[v][0].z - z); if (d < bd) { bd = d; y = y0[o + v]; } } return y; };
+      for (const { s, a, b } of D) { const Q = s.pts, hw = s.width / 2, vi = (i) => q.id.get(P2(Q[i]));
+        for (let i = a; i < b; i++) { for (const [r, k] of segs(Q[i], Q[i + 1])) { if (own.has(r) || (r.tube?.[k] && r.tube?.[k + 1])) continue; const deck = !!(r.bridge?.[k] && r.bridge?.[k + 1]); if (deck && !(lay(r) < L)) continue;
+            const P = r.pts, X = cross(Q[i], Q[i + 1], P[k], P[k + 1]); if (!X) continue;
+            if ([P[k], P[k + 1]].some((e) => Math.hypot(e.x - Q[i].x, e.z - Q[i].z) < 0.5 || Math.hypot(e.x - Q[i + 1].x, e.z - Q[i + 1].z) < 0.5)) continue; /* (a way meeting it at a point of both: its approach) */
+            { const xx = Q[i].x + (Q[i + 1].x - Q[i].x) * X.t, zz = Q[i].z + (Q[i + 1].z - Q[i].z) * X.t; if (endPts.some((E) => Math.hypot(E.x - xx, E.z - zz) < r.width / 2 + DK_END_PAD) && Math.abs(yd0At(xx, zz) - (P[k].y + (P[k + 1].y - P[k].y) * X.u)) < DK_END_LEVEL) continue; } /* (a street across the deck's outer end (where OSM's way stops, or the bed's edge it was carried to): the junction it meets at grade, not under it) */
+            const yd = Q[i].y + (Q[i + 1].y - Q[i].y) * X.t; let yl = P[k].y + (P[k + 1].y - P[k].y) * X.u; if (!deck && yd < yl - 0.5) continue;
+            if (!deck) { const l = Math.hypot(P[k + 1].x - P[k].x, P[k + 1].z - P[k].z) || 1, xx = P[k].x + (P[k + 1].x - P[k].x) * X.u, zz = P[k].z + (P[k + 1].z - P[k].z) * X.u, m = bedAt(xx, zz, (P[k + 1].x - P[k].x) / l, (P[k + 1].z - P[k].z) / l, r.width / 2, false); if (m === m) yl = Math.max(yl, m); } /* (at grade: where the layout puts it, its measured roadbed, or higher) */
+            const m = yl + clearUnder(r) + DECK_DEPTH; need(vi(i), m); need(vi(i + 1), m); }
+          // (open railways crossing under it: over the bed's floor)
+          const A = Q[i], B = Q[i + 1], seen = new Set(); for (let x = Math.floor(Math.min(A.x, B.x) / RC); x <= Math.floor(Math.max(A.x, B.x) / RC); x++) for (let z = Math.floor(Math.min(A.z, B.z) / RC); z <= Math.floor(Math.max(A.z, B.z) / RC); z++) for (const sg of rgrid.get(x * 100003 + z) || []) { if (seen.has(sg)) continue; seen.add(sg);
+            const X = cross(A, B, { x: sg[0], z: sg[1] }, { x: sg[2], z: sg[3] }); if (!X) continue; const l = Math.hypot(sg[2] - sg[0], sg[3] - sg[1]) || 1, xx = sg[0] + (sg[2] - sg[0]) * X.u, zz = sg[1] + (sg[3] - sg[1]) * X.u, fl = bedAt(xx, zz, (sg[2] - sg[0]) / l, (sg[3] - sg[1]) / l, sg[4] + 1, true);
+            if (fl === fl) { const m = fl + RAIL_CLEAR + DECK_DEPTH + RAIL_PAD; need(vi(i), m); need(vi(i + 1), m); } } }
+        // (ways along it under its carriageway)
+        for (let i = a; i <= b; i++) { if (adj[vi(i)].length === 1) continue; /* (not at an outer end: the streets there meet it at grade) */ const p = Q[i], R0 = hw + 9, yd = p.y; let worst = -Infinity;
+          for (const [r, k] of segs({ x: p.x - R0, z: p.z - R0 }, { x: p.x + R0, z: p.z + R0 })) { if (own.has(r) || joined.has(r) || r.kind === 'rail' || (r.tube?.[k] && r.tube?.[k + 1])) continue; const deck = !!(r.bridge?.[k] && r.bridge?.[k + 1]); if (deck && !(lay(r) < L)) continue; const lower = lay(r) < L;
+            const A = r.pts[k], B = r.pts[k + 1], dx = B.x - A.x, dz = B.z - A.z, L2 = dx * dx + dz * dz || 1e-9, t = Math.max(0, Math.min(1, ((p.x - A.x) * dx + (p.z - A.z) * dz) / L2)), d = Math.hypot(p.x - A.x - dx * t, p.z - A.z - dz * t);
+            if (d >= hw + r.width / 2 - SIDE_OVER) continue; let yl = A.y + (B.y - A.y) * t; if (!deck) { const l = Math.sqrt(L2), m = bedAt(A.x + dx * t, A.z + dz * t, dx / l, dz / l, r.width / 2, false); if (m === m) yl = Math.max(yl, m); } if (yd - yl < (lower ? DK_ALONG_DY : UNDER_DY)) continue; if (yl > yd + 0.5) continue; worst = Math.max(worst, yl + clearUnder(r) + DECK_DEPTH); } /* (a lower layer's road at the deck's own level there (at its measured roadbed, within DK_ALONG_DY): the road it runs on into, not one under it, 0,7) */
+          if (worst > -Infinity) need(vi(i), worst); } }
+      // (its twin's surface beside it)
+      for (const [B, ties] of q.twins) { const ob = base.get(B); for (const [v, a, b, t] of ties) { if (tE[o + v] === tE[o + v] || tE[ob + a] === tE[ob + a] || tE[ob + b] === tE[ob + b]) continue; /* (not at an end held at its approach: the twin beside it carries on, -24,-7's dip) */ terms.push([[o + v, ob + a, ob + b], [1, -(1 - t), -t], 0, 1 / (DK_SIG_T * DK_SIG_T)]); st.twinTied++; } } }
+    /* (nor higher than the deck can climb from an end it meets its approach at (its end target), at DK_G for its class along it: a way
+       crossing metres from a deck's end at the deck's own level can't be cleared by the full clearance there (-23,-7: 6 m in 11 m); the
+       deck meets its approach and the crossing keeps what clearance that allows) */
+    for (const q of grp) { const o2 = base.get(q), G2 = q.len >= DK_LEN.highway ? DK_G.highway : q.len >= DK_LEN.main ? DK_G.main : DK_G.street, dist = new Float64Array(q.at2.length).fill(Infinity), todo = [];
+      for (let v = 0; v < q.at2.length; v++) if (tE[o2 + v] === tE[o2 + v]) { dist[v] = 0; todo.push(v); }
+      if (!todo.length) continue; const reach = new Float64Array(q.at2.length).fill(Infinity); for (const v of todo) reach[v] = tE[o2 + v];
+      while (todo.length) { let bi = 0; for (let i = 1; i < todo.length; i++) if (reach[todo[i]] < reach[todo[bi]]) bi = i; const u = todo.splice(bi, 1)[0]; for (const [w2, l] of q.adj[u]) { const c = reach[u] + G2 * l; if (c < reach[w2]) { reach[w2] = c; todo.push(w2); } } }
+      for (let v = 0; v < q.at2.length; v++) cap[o2 + v] = Math.min(cap[o2 + v], reach[v] - DK_UNDER); }
+    for (let v = 0; v < n; v++) lb[v] = Math.min(lb[v], cap[v]); /* (where the survey measured the deck (within DK_END_NEAR m along it), it clears what is under it as built: the bounds, from the smoothed natural ground (filled in under a bridge: the bare earth), only up to it) */
+    // (the fit, then the stations under their bounds held at them and fitted again)
+    let top = -Infinity; for (let v = 0; v < n; v++) for (const t of [y0[v], tL[v], tE[v], lb[v]]) if (Number.isFinite(t) && t > top) top = t; top += DK_OVER; /* (and no higher than anything it's fitted to or must clear: a spline's overshoot over a loop ramp held at its ends, 0,7) */
+    const y = Float64Array.from(y0); for (let v = 0; v < n; v++) if (tE[v] === tE[v] && !fx[v]) { fx[v] = 1; y[v] = Math.max(tE[v], Math.min(lb[v], tE[v] + DK_UNDER)); } /* (an end its approach goes on from at its measured roadbed: held there, the junction beside it at one height with it (-23,-7); the bounds were capped to what it can climb from there) */
+    for (let round = 0; round < 40; round++) { lsqFit(n, terms, y, fx); let any = false; for (let v = 0; v < n; v++) { if (!fx[v] && y[v] < lb[v] - 0.005) { fx[v] = 2; y[v] = lb[v]; any = true; } else if (!fx[v] && y[v] > top + 0.005) { fx[v] = 3; y[v] = top; any = true; } } if (any) continue;
+      /* (a held station the fit would lift (the energy falls as it rises): let go) */ const gr = new Float64Array(n); for (const [vs, cs, t, w] of terms) { let r = -t; for (let i = 0; i < vs.length; i++) r += cs[i] * y[vs[i]]; for (let i = 0; i < vs.length; i++) gr[vs[i]] += w * cs[i] * r; }
+      let rel = false; for (let v = 0; v < n; v++) if ((fx[v] === 2 && gr[v] < -1e-6) || (fx[v] === 3 && gr[v] > 1e-6)) { fx[v] = 0; rel = true; } if (!rel) break; }
+    for (let v = 0; v < n; v++) if (fx[v] === 2) st.deckHeld++;
+    let mv = 0; for (const q of grp) { const o = base.get(q); const moved = new Set();
+      q.at2.forEach((ps, v) => { if (q.fixed[v]) return; const yn = y[o + v], d = yn - y0[o + v]; mv = Math.max(mv, Math.abs(d)); for (const p of ps) { moved.add(p); p.y = yn; }
+        if (q.adj[v].length === 1) { const E = ps[0], i0 = Math.floor(E.x), j0 = Math.floor(E.z); /* (an outer end: the road on from it at its height, at the deck's) */
+          for (let x = i0 - 1; x <= i0 + 1; x++) for (let z = j0 - 1; z <= j0 + 1; z++) for (const [r, k] of endsAt.get(x * 1e6 + z) || []) { const p = r.pts[k]; if (!moved.has(p) && Math.hypot(p.x - E.x, p.z - E.z) < 0.5 && !(r.bridge?.[k]) && Math.abs(p.y - y0[o + v]) <= LEVEL_DY) { moved.add(p); p.y = yn; } } } }); }
+    st.decksSmoothed += grp.length; st.deckMoveMax = Math.max(st.deckMoveMax, mv); }
+}
+// (deck B beside deck A's nodes, the other way: [A's node, B's two nodes, t between them] for each of A's nodes within reach of B's line, alongside it)
+function twinTies(A, B, reach) { const out = [], segsB = []; B.adj.forEach((L, u) => { for (const [v] of L) if (u < v) segsB.push([u, v]); });
+  A.at2.forEach((ps, v) => { const p = ps[0], nb = A.adj[v]; if (!nb.length) return; const q0 = A.at2[nb[0][0]][0], q1 = nb[1] ? A.at2[nb[1][0]][0] : p, ux0 = (nb[1] ? q0.x - q1.x : q0.x - p.x), uz0 = (nb[1] ? q0.z - q1.z : q0.z - p.z), ul = Math.hypot(ux0, uz0) || 1;
+    let best = null; for (const [a, b] of segsB) { const P = B.at2[a][0], Q = B.at2[b][0], dx = Q.x - P.x, dz = Q.z - P.z, L2 = dx * dx + dz * dz; if (L2 < 1e-6) continue; const t0 = ((p.x - P.x) * dx + (p.z - P.z) * dz) / L2; if (t0 < -1e-6 || t0 > 1 + 1e-6) continue; const t = Math.max(0, Math.min(1, t0)), d = Math.hypot(p.x - P.x - dx * t, p.z - P.z - dz * t);
+      if (d > reach || d < DK_TWIN_MIN || Math.abs((dx * ux0 + dz * uz0) / Math.sqrt(L2) / ul) < TWIN_COS) continue; if (A === B && (a === v || b === v || nb.some(([u]) => u === a || u === b))) continue; /* (one deck's own branches: not its own line) */ if (Math.abs(p.y - (P.y + (Q.y - P.y) * t)) > DK_TWIN_DY || A.nl[v] !== B.nl[a] || A.nl[v] !== B.nl[b]) continue; /* (and not across OSM layers: the GWB's two levels, the same heights in bake.py's profile) */ /* (nor a deck at another level beside it on the same OSM layer: a skyway over a road's deck, -20,24) */ if (!best || d < best[4]) best = [v, a, b, t, d]; }
+    if (best) out.push(best.slice(0, 4)); }); return out; }
+// (a deck's measured height at point p: deckM's stations [x, z, y, ...] every few metres along its way, between the two either side of p's foot within DK_NEAR m of the line, NaN where unmeasured)
+function deckAt(M, p) { let bd = DK_NEAR, y = NaN; for (let q = 0; q + 5 < M.length; q += 3) { const ax = M[q], az = M[q + 1], dx = M[q + 3] - ax, dz = M[q + 4] - az, L2 = dx * dx + dz * dz; if (!(L2 > 1e-6) || !(M[q + 2] === M[q + 2]) || !(M[q + 5] === M[q + 5])) continue;
+  const t = Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.z - az) * dz) / L2)), d = Math.hypot(p.x - ax - dx * t, p.z - az - dz * t); if (d < bd) { bd = d; y = M[q + 2] + (M[q + 5] - M[q + 2]) * t; } } return y; }
+// (least squares: terms [vars, coefficients, target, weight], each w (sum c y - t)^2; y in place, its fx (fixed) entries held. Conjugate gradients on the normal equations, Jacobi-preconditioned)
+function lsqFit(n, terms, y, fx) { const rows = Array.from({ length: n }, () => new Map()), bb = new Float64Array(n);
+  for (const [vs, cs, t, w] of terms) { let r = t; for (let i = 0; i < vs.length; i++) if (fx[vs[i]]) r -= cs[i] * y[vs[i]]; for (let i = 0; i < vs.length; i++) { const a = vs[i]; if (fx[a]) continue; bb[a] += w * cs[i] * r; const R = rows[a]; for (let j = 0; j < vs.length; j++) { const b = vs[j]; if (fx[b]) continue; R.set(b, (R.get(b) || 0) + w * cs[i] * cs[j]); } } }
+  const ix = [...rows.keys()].filter((v) => !fx[v]), m = ix.length; if (!m) return; const pos = new Int32Array(n).fill(-1); ix.forEach((v, k) => { pos[v] = k; });
+  const RJ = ix.map((v) => Int32Array.from([...rows[v].keys()].map((u) => pos[u]))), RA = ix.map((v) => Float64Array.from(rows[v].values())), dg = Float64Array.from(ix, (v) => rows[v].get(v) || 1);
+  const mul = (x, out) => { for (let k = 0; k < m; k++) { let s = 0; const J = RJ[k], A = RA[k]; for (let q = 0; q < J.length; q++) s += A[q] * x[J[q]]; out[k] = s; } };
+  const x = Float64Array.from(ix, (v) => y[v]), r = new Float64Array(m), z = new Float64Array(m), p = new Float64Array(m), Ap = new Float64Array(m); mul(x, Ap); let bn = 0; for (let k = 0; k < m; k++) { r[k] = bb[ix[k]] - Ap[k]; bn += bb[ix[k]] ** 2; z[k] = r[k] / dg[k]; p[k] = z[k]; }
+  let rz = 0; for (let k = 0; k < m; k++) rz += r[k] * z[k]; const tol = 1e-20 * Math.max(1, bn);
+  for (let it = 0; it < 20 * m + 100; it++) { mul(p, Ap); let pAp = 0; for (let k = 0; k < m; k++) pAp += p[k] * Ap[k]; if (!(pAp > 0)) break; const al = rz / pAp; let rr = 0; for (let k = 0; k < m; k++) { x[k] += al * p[k]; r[k] -= al * Ap[k]; rr += r[k] * r[k]; } if (rr < tol) break;
+    let rz2 = 0; for (let k = 0; k < m; k++) { z[k] = r[k] / dg[k]; rz2 += r[k] * z[k]; } const be = rz2 / rz; rz = rz2; for (let k = 0; k < m; k++) p[k] = z[k] + be * p[k]; }
+  ix.forEach((v, k) => { y[v] = x[k]; }); }
 export const TWIN_SLACK = 1, TWIN_STEP_M = 0.25, LEVEL_DY = 1; /* (LEVEL_DY: m apart, two runs' ends at one node are at two levels, clearDecks) */
 function twinDecks(roads, st, fromData = false) { st.twinBridged = 0; /* (fromData: the mapped structures': a twin only on the deck's own OSM layer, so South St (0) beside and under the FDR viaduct (1) stays on the ground) */ const way = (r) => r.kind !== 'rail' && !r.closed && !r.minor;
   const runs = [], P2 = (p) => Math.round(p.x * 2) + ',' + Math.round(p.z * 2), at = new Map();
@@ -345,7 +489,7 @@ function approachDecks(roads, st, rail = false) {
 // A railway's mouths (bake.js railWays, after its tunnels dived): the roads' rules (#358): its headwall where the hillside
 // meets its lintel, the tube under a road crossing its approach, a straight grade just inside, and out of it on the tube's
 // own grade (pinned) for MOUTH_EASE m. Its approaches' heights are otherwise the bake's solve's (built points: bake.js)
-export function railMouths(rails, roads, g) { const st = {}; headwalls(rails, g, st, true, roads); straightenMouths(rails, g, st, true); approachDecks(rails, st, true); return st; }
+export function railMouths(rails, roads, g, M = false) { const st = {}; headwalls(rails, g, st, true, roads, M ? DATA_SLACK : 0); /* (M: the measured roads' covered railways, OSM's (bake.js coveredFloors): a mouth moved in only as far as the ground, with the layout's fill over the roof, reaches its lintel, as a mapped road tunnel's, #603 step 4c) */ straightenMouths(rails, g, st, true); approachDecks(rails, st, true); return st; }
 // Headwalls (#358): where each tunnel's mouth goes, from the ground. On each side of the road, a line HW_SIDE m out from its
 // tube's wall at its crown's height (the road's height there and TUBE_H) is followed from inside the tunnel (up to
 // HW_IN m in) out towards the tube's end until the ground drops under it: that side's top corner. The headwall is the

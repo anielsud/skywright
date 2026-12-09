@@ -180,11 +180,61 @@ Cases seeded from #599 that fail today are the targets of steps 2–4. Cases tha
       headwall, wherever the paved height would leave the opening's edge outside what covers it (under the lintel
       behind the mouth, over the headwall's top beside it). Before, those points kept the pavement's height, metres
       under the lintel: 25 of NYC's portal-gap fallbacks.
-    - **Decks** clear what's under them (`tubes.js` `deckEnvelope`, in place of `clearDecks`' half-and-half): a way
-      crossing under, a way along it under its carriageway (on a lower OSM layer, whatever the graded heights say:
-      the FDR viaduct over South St), and a deck on a lower layer (a stacked interchange's ramps). The raise is the
-      upper envelope of those needs, falling off at the ramp grade along the deck, and tapering to nothing at a baked
-      (suspended) span. The way under stays on its measured roadbed.
+    - **Decks, one smooth profile each** (step 4c, `tubes.js` `smoothDecks`, in place of step 4's `deckEnvelope`, whose local
+      raises falling off at the ramp grade left humps of 0.01-0.03 /m curvature). Each deck (its runs joined end to end at one
+      level) and its twin carriageway's (opposite one-ways side by side on one OSM layer) are fitted as one least-squares curve,
+      its bending (squared curvature; `DK_LEN` by class) against:
+      - the LiDAR's deck surface where the survey measured it (`structures.json` `decks`, `tools/roads/dsm_decks.py`, read as
+        `deckM` in `realworld.js`), faded out within `DK_SPAN` of a suspended span (a landmark's baked deck, which stays put);
+      - at an outer end a road on the ground goes on from: the measured roadbed out along the approach, unless the survey
+        measured the deck within `DK_END_NEAR` m of the end, or further along beyond `DK_END_G` of it (then the deck carries on
+        as measured and the approach ramps to it in the layout's solve);
+      - its twin's surface beside it.
+
+      It is held at or over what it clears (an active set: held stations let go when the fit would lift them): every way
+      crossing under it at its measured roadbed (not lowered), a road along it under its carriageway, a lower layer's deck
+      (fitted first), and each open railway under it, over its bed's floor (the lowest of the natural ground across it) by 4.8 m,
+      `DECK_DEPTH` and 0.3 m. Where the survey measured the deck (within `DK_END_NEAR` m along it) those bounds go only up to it
+      (the bare earth under a bridge is filled in, so the floors there read high). A deck OSM splits at the bed's edge is
+      carried on over the bed (`rails.js` `decksOverRails`), and fitted over the tracks.
+    - **Deck ends and the bounds** (step 4c): an end a road on the ground goes on from (no survey within `DK_END_NEAR` m) is held at
+      that road's measured roadbed, and the clearance bounds are capped at what the deck can climb from its held ends (`DK_G`: 5%
+      highway, 7% main, 10% street) and from the survey's stations. LiDAR stations are checked against the others' lower median within
+      `DK_MED` m (a roof, a tower, a truck), and one more than `DK_OFF_NEAR` m off the network's deck is kept only under `DK_OFF_HIGH` m
+      over the ground (the Helmsley Building's roof over the Park Ave viaduct is not). A suspended span the survey measured (the GWB's,
+      20 m under the LiDAR in bake.py's profile) is fitted too, its towers and cables on the drawn deck; a lower level the survey can't
+      see is held `DK_STACK` m under the one over it. Decks are tied only on one OSM layer.
+    - **Ramps as wide as their lanes** (`realworld.js`): a one-way highway-class way (a motorway's or trunk's ramp) with 1-2 lanes and
+      no OSM width is lanes x 3.5 m + 1 m, not its class's 10.5 m (bake.py `HWIDTH`); a ramp with no lanes tag takes them from the ramp
+      way it runs on from. The 10.5 m ramp overlapped the carriageways beside it at a diverge, so one strip stood on two levels (-7,-9).
+    - **Level splits** (`bake.js`): a junction's members are only stations at its level (`JN_LEVEL`); a pavement doesn't reach a
+      carriageway more than `PAVE_LEVEL` m above or below it (a street at a trench's edge over the ramp in it, -15,-9); a road's stations
+      under a deck take their roadbed from its own stations either side (the bare earth is filled in under the deck).
+    - **A city's lots stand on the ground** (`rules.js` `lot`, switch on only): a lot takes its height from the nearest streets on the
+      ground, never a deck's or a tube's. A lot 30 m from a street bridge stood at the bridge's height; with the bridge lowered onto the
+      LiDAR, the hillside by the ramp beside it fell 3 m (8,20).
+      Known limitation: the lot model flattens a hillside between streets to their level. By the ramp at 8,20 the lots stand about
+      4 m under the LiDAR's slope (41 to 37 m); not fixed here.
+    - **Deck profiles bend through each node's true neighbours** (`tubes.js` `smoothDecks`): the bending term's chord uses the real
+      distances, and only its weight is floored at `DK_LMIN`. A node 0.1 m from a deck's end had stood 0.24 m over it, on a line
+      through a point 4 m away (the Cross Bronx ramp's end).
+    - **Runtime, switch on only** (`roads.js`): physics (`roadSurface`) keeps only the deck and tube stretches of a road the baked
+      layout draws (the whole road's surface stood up to a metre over the layout's tarmac past a deck's end); a deck's parapet is left
+      open where a road joins it from the side; no terminus box where a deck ends inside a carriageway at its level (a diverge's gore);
+      no physics point within 1 m of a deck stretch's end (`END_MIN`: a 0.1 m last segment left the one before it a joint, whose round
+      end put a 5 m disc of deck out over the approach, cars 0.47 m under it at the Cross Bronx).
+    - **Nothing under a deck is lowered to clear it** (`bake.js` `deckCeil` with the switch on: the deck rises; the stations it
+      would have lowered are counted as `deckCeil.short`). A railway deck clears a road under it at the road's measured roadbed
+      (`deckProfiles`).
+    - **Railways on their cut's floor** (`bake.js` `roadbedMedian`): each station's target is the lowest of the natural
+      ground across its bed (not a blurred mean), then no higher than the floor along its line allows at `FLOOR_G` (1%): the
+      bare earth under a street bridge over the cut is filled in. A track beside another track's tube is not held over it
+      (`crownFloor`). The Harlem Line at Concourse Village: LiDAR ground points (ASPRS class 2) put the cut's floor at
+      6.2-6.9 m, the 1 m DEM at 6.4-7.7 m away from the bridges; the 2 m tiles' 3.8 m was wrong.
+    - **Covered railways at depth** (`bake.js` `coveredFloors`): a railway OSM maps in a tunnel (`tunnel=yes` or a negative
+      layer: a covered cut under buildings) runs at the floor of the open track it joins (through the covered ways between),
+      a tube all along, its mouths moved in only as far as the ground, with the layout's fill, reaches the lintel (as a mapped
+      road tunnel's). Not where the open track it joins meets a railway viaduct (its height is the deck's, not the ground's).
   - It is a separate file, not a field in `meta.json`, because `meta.json` is part of the network bake's key and
     editing it would stale `net.bin.gz` (#372).
   - It also bakes the traffic lanes (step 5, `tools/bake/lanes.mjs`, `src/laneBake.js`): `assets/real/<place>/lanes.bin.gz`
@@ -253,6 +303,9 @@ solves only the network about its chunks, held to the committed full bake at the
   approaches did not (2 m off). At 2500 m all three test areas came out byte-identical: all 27 chunk files, their fine
   points and `index.json`, so `git status` stays clean. A smaller `FREE` is faster but not exact: use it to look, never to
   judge a change report.
+- **Marking chains are held too.** A scoped bake carries the full bake's marking-chain lengths, so a change that moves where runs
+  split (a ramp's width moving a junction's circle) shows false `uv_seam_max` failures in a scoped bake. An unheld bake of the same
+  areas (`LAYOUT_REF=none`) tells them apart; the full bake settles them (#603 step 4c: the GWB interchange and the Cross Bronx).
 - **What a code change shows.** The held edge stays the committed bake's, so a scoped bake shows the change within `FREE` of
   its chunks, against everything else as committed. Compare it straight with what's committed: `report.mjs nyc` (the
   default `--base HEAD`). You don't need a base scoped bake first.

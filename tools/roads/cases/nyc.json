@@ -608,6 +608,156 @@
    "r": 12,
    "note": "the Concourse Village East bridge clears the Harlem Line by a main line's clearance (4.8 m) and the deck's depth (rules.js DECK_DEPTH 1.4 m), with the rails on the cut's floor: the deck rises, the track is never lowered. Metro-North Harlem Line at Concourse Village East / E 156th St (40.8229, -73.9200): open stretches (railway=rail, ways 180743254, 340723769, 340895927, 760062876) alternate with covered ones (tunnel=yes layer=-1: 152995373, 153008150, 153008152, 153008156, 760062854, 760062855; crossovers 340895920, 340895925); the streets cross on layer-1 bridges (Concourse Village East 5698358, 868222182; Morris Ave 153450282). Measured (1 m DEM): in the open stretches by the bridges the track bed is 6.2-7.8 m and the street grade 20-25 m either side 12.2-13.4 m, a cut 5-6.4 m deep (3-4 m further north); over the covered stretches the DEM is 14.7-15.5 m, level with the streets. On main the game draws the covered stretches at the surface (rails climbing 9.6 -> 15.3 m, under the buildings), the open rails 2-3 m under the cut's floor by the bridge (4.5 m against 7.2), and the street bridge at 8.7-9.2 m, 4 m under the streets either side.",
    "source": "owner review of #617's test-area bake, 2026-12-08 (#603 step 4c); OSM facts from the coordinator"
+  },
+  {
+   "id": "deck-twin-lanes-24-7",
+   "x": -11779,
+   "z": -3335,
+   "property": "deck_twin_dy_max",
+   "threshold": 0.3,
+   "r": 20,
+   "note": "owner: \"is this lane supposed to be at a different elevation than the one next to it?\" (chunk -24,-7, the GWB approach in Fort Lee: two decks of one carriageway 2.8 m apart): side-by-side decks at one height",
+   "source": "owner's viewer pins on the step 4c test-area bake, 2026-12-08 (#603 step 4c, smooth decks)"
+  },
+  {
+   "id": "deck-smooth-24-7-a",
+   "x": -11701,
+   "z": -3318,
+   "property": "deck_curv_max",
+   "threshold": 0.004,
+   "r": 20,
+   "note": "owner: \"smoothness\" (chunk -24,-7): one smooth deck profile, not humps (base: deckEnvelope's local raises, curvature 0.01-0.03 /m)",
+   "source": "owner's viewer pins on the step 4c test-area bake, 2026-12-08 (#603 step 4c, smooth decks)"
+  },
+  {
+   "id": "deck-smooth-24-7-b",
+   "x": -11615,
+   "z": -3267,
+   "property": "deck_curv_max",
+   "threshold": 0.004,
+   "r": 20,
+   "note": "owner: \"smoothness\" (chunk -24,-7)",
+   "source": "owner's viewer pins on the step 4c test-area bake, 2026-12-08 (#603 step 4c, smooth decks)"
+  },
+  {
+   "id": "deck-smooth-24-7-c",
+   "x": -11620,
+   "z": -3229,
+   "property": "deck_curv_max",
+   "threshold": 0.004,
+   "r": 20,
+   "note": "owner: \"smoothness\" (chunk -24,-7)",
+   "source": "owner's viewer pins on the step 4c test-area bake, 2026-12-08 (#603 step 4c, smooth decks)"
+  },
+  {
+   "id": "deck-smooth-24-7-d",
+   "x": -11768,
+   "z": -3235,
+   "property": "deck_curv_max",
+   "threshold": 0.004,
+   "r": 20,
+   "note": "owner: \"smoothness\" (chunk -24,-7)",
+   "source": "owner's viewer pins on the step 4c test-area bake, 2026-12-08 (#603 step 4c, smooth decks)"
+  },
+  {
+   "id": "deck-connects-18-7",
+   "x": -8716,
+   "z": -3440,
+   "property": "deck_curv_max",
+   "threshold": 0.004,
+   "r": 25,
+   "note": "owner: \"bridge doesn't smoothly connect\" (chunk -18,-7): the deck runs on into its approach in one smooth curve",
+   "source": "owner's viewer pins on the step 4c test-area bake, 2026-12-08 (#603 step 4c, smooth decks)"
+  },
+  {
+   "id": "lane-two-levels-7-9",
+   "x": -3090,
+   "z": -4038,
+   "property": "level_overlap_max",
+   "threshold": 0.3,
+   "r": 25,
+   "note": "owner: one lane, the 2nd from the right, both rises onto the overpass and runs under it (Bruckner Expwy at the Bronx River, -7,-9). Root cause: a 1-lane motorway_link drawn 10.5 m wide (its class's width, bake.py HWIDTH) over the 2-lane exit beside it and the 3-lane mainline: carriageways overlapping in plan at two levels",
+   "source": "owner review of the smooth-deck test-area bake, 2026-12-08 (#603 step 4c)"
+  },
+  {
+   "id": "service-mouth-open-3-14",
+   "x": 1685,
+   "z": 7196,
+   "property": "deck_mouth_blocked",
+   "threshold": 0,
+   "r": 12,
+   "note": "owner: the service road doesn't connect to the main road as an intersection; the bridge wall and the sidewalk run straight across where it joins (3,14): no road meets a deck from its side (the deck stops short of the junction, the junction at grade)",
+   "source": "owner review of the smooth-deck test-area bake, 2026-12-08 (#603 step 4c)"
+  },
+  {
+   "id": "pin14-gwb-deck-over-road",
+   "x": -8809,
+   "z": -3840,
+   "property": "deck_over_min",
+   "threshold": 5,
+   "r": 20,
+   "note": "owner: \"elevation at this point seems too low compared to road underneath\": the deck clears the road under it",
+   "source": "owner's viewer pins 14-21 on the round-1 test-area bake, 2026-12-08 (#603 step 4c, GWB Manhattan approach)"
+  },
+  {
+   "id": "pin15-gwb-goes-under",
+   "x": -8921,
+   "z": -3945,
+   "property": "deck_over_min",
+   "threshold": 5,
+   "r": 15,
+   "note": "owner: \"why this road high, should go under the overpass\": the road passes under the overpass with clearance",
+   "source": "owner's viewer pins 14-21 on the round-1 test-area bake, 2026-12-08 (#603 step 4c, GWB Manhattan approach)"
+  },
+  {
+   "id": "pin16-gwb-lane-width",
+   "x": -8730,
+   "z": -3954,
+   "property": "width_per_lane_max",
+   "threshold": 5.0,
+   "r": 10,
+   "note": "owner: \"this lane is too wide\" (5 m a lane: a lane and its edges)",
+   "source": "owner's viewer pins 14-21 on the round-1 test-area bake, 2026-12-08 (#603 step 4c, GWB Manhattan approach)"
+  },
+  {
+   "id": "pin17-gwb-underpass",
+   "x": -8791,
+   "z": -3905,
+   "property": "deck_over_min",
+   "threshold": 5,
+   "r": 12,
+   "note": "owner: \"this underpass is not under\" KNOWN FAIL (#603 follow-up): OSM's way runs over the cut's bank (LiDAR ground 55.5 m at its junction node) with the underpass floor 8 m north at 49.6 m; neither the smoothed ground nor a 1 m DEM read along OSM's line finds the floor, and the 1 m DEM isn't a bake input",
+   "source": "owner's viewer pins 14-21 on the round-1 test-area bake, 2026-12-08 (#603 step 4c, GWB Manhattan approach)"
+  },
+  {
+   "id": "pin18-gwb-connects",
+   "x": -8804,
+   "z": -3910,
+   "property": "end_meets",
+   "threshold": 0.1,
+   "r": 10,
+   "note": "owner: \"this does not connect to anything\": the road's end meets the surface it joins",
+   "source": "owner's viewer pins 14-21 on the round-1 test-area bake, 2026-12-08 (#603 step 4c, GWB Manhattan approach)"
+  },
+  {
+   "id": "pin19-gwb-goes-under-b",
+   "x": -8810,
+   "z": -3926,
+   "property": "deck_over_min",
+   "threshold": 5,
+   "r": 12,
+   "note": "owner: \"this doesn't go under\"",
+   "source": "owner's viewer pins 14-21 on the round-1 test-area bake, 2026-12-08 (#603 step 4c, GWB Manhattan approach)"
+  },
+  {
+   "id": "pin21-gwb-razor-wall",
+   "x": -8660,
+   "z": -3987,
+   "property": "wall_len",
+   "threshold": 2,
+   "r": 6,
+   "note": "owner: \"razor wall\": no thin wall standing there",
+   "source": "owner's viewer pins 14-21 on the round-1 test-area bake, 2026-12-08 (#603 step 4c, GWB Manhattan approach)"
   }
  ]
 }
