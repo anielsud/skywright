@@ -28,7 +28,10 @@ and any of the game's own flags (`layout=0`, `laywalls=0`, `setbacks=0`, ...).
 
 ## Keys
 
-- Drag: look round. W/A/S/D or arrows: move (Shift: 4x faster; speed grows with height). Q/E or scroll: down/up.
+- Drag: orbit round the point the crosshair looks at. Right drag or Shift drag: look round from where the camera is.
+- Trackpad pinch: zoom toward the point under the cursor. Two-finger drag: move over the ground like W/A/S/D (fingers
+  up: forward; a mouse wheel moves forward/back).
+- W/A/S/D or arrows: move (Shift: 4x faster; speed grows with height). Q/E: down/up.
 - `[` / `]`: previous / next item in the list; click an item to jump there.
 - Click the scene: a pin at that surface point (x, z, height, chunk, the layout's surface kind there, the nearest ways)
   with a note box; Save sends it to the server.
