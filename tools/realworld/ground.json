@@ -1,4 +1,20 @@
 {
- "nyc": {"base": "4d0d9809927ab5dae0aace579f88211b5a711175", "cityBase": "c29136ab5f909b98194995214016378a36955630", "metaBase": "069b8bab3c5c2b73962d25ac68f5d15004f7c476",
-  "fine": {"f": 3, "block": 8, "q": 0.02, "tol": 0.5, "median": 3, "sigma": 1}}
+ "nyc": {
+  "base": "4d0d9809927ab5dae0aace579f88211b5a711175",
+  "cityBase": "c29136ab5f909b98194995214016378a36955630",
+  "metaBase": "069b8bab3c5c2b73962d25ac68f5d15004f7c476",
+  "fine": {
+   "f": 3,
+   "block": 8,
+   "q": 0.02,
+   "tol": 0.5,
+   "median": 3,
+   "sigma": 1
+  },
+  "inputs": {
+   "tiles": 198,
+   "sha256": "41041d019492473ef1f52ed6558ac54d1ac7494989fb7fd206d2be93b0b1e1b8",
+   "res_deg": 2e-05
+  }
+ }
 }
