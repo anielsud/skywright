@@ -170,13 +170,14 @@ const perp = (n) => { const a = Math.abs(n.y) < 0.9 ? new V3(0, 1, 0) : new V3(1
 const lin = (r, g, b) => new THREE.Color().setRGB(r, g, b);
 const barkCol = (col) => (c, x, y) => c.copy(col).multiplyScalar(0.55 + 0.45 * Math.min(1, y / 3)); // darker at the root (soil, moss)
 // a cluster of leaf cards facing every way (broadleaf crowns, junipers, shrubs). ao(p) -> 0..1 how exposed the spot is
-function cluster(b, r, c0, s, n, uv, tint, ao, nrm, wind = 0.7) {
+function cluster(b, r, c0, s, n, uv, tint, ao, nrm, wind = 0.7, floor = -Infinity) {
   const col = new THREE.Color(), p = new V3(), nn = new V3();
   for (let q = 0; q < n; q++) {
     p.copy(c0).addScaledVector(randUnit(r), s * 0.45);
     randUnit(r, nn); nn.y = Math.abs(nn.y) * 0.7 + 0.25; nn.normalize();
     const ax = perp(nn), ay = new V3().crossVectors(nn, ax), sz = s * (0.6 + r() * 0.25), rot = r() * Math.PI;
     const ax2 = ax.clone().multiplyScalar(Math.cos(rot)).addScaledVector(ay, Math.sin(rot)).multiplyScalar(sz), ay2 = new V3().crossVectors(nn, ax2);
+    p.y = Math.max(p.y, floor + Math.abs(ax2.y) + Math.abs(ay2.y)); // (a card's lowest corner no lower than floor: a street tree's clearance)
     col.copy(tint).multiplyScalar(0.18 + 0.95 * ao(p) * (0.9 + r() * 0.2));
     b.quad(p, ax2, ay2, uv, col, nrm, wind);
   }
@@ -234,7 +235,10 @@ const SPECIES = {
   // one (farther, and the impostor's source) with more on it: twigs, an outer leaf layer and an inner one (rx)
   decid(r, o = {}, q = 0) {
     const F = FORMS[o.form || 'maple'], A = AGE[o.sapling ? 's' : o.age || 'm'], rd = mulberry32(seedOf(r)), rx = mulberry32(seedOf(r));
-    const b = new GB(), H = (F.h + r() * F.hv) * A.h, y0 = H * F.cb * A.cb, ch = H - y0, Rw = H * F.wr * A.w * (0.9 + r() * 0.2), env = ENV[F.env];
+    // o.clear: a street tree's clearance (share of H): crown base and every leaf at least that high, as the city prunes
+    // them (NYC: 14 ft over the roadway, 8 over the pavement; the forms' own crown bases, and leaf clusters hanging a few m
+    // under them, had foliage on the road and oaks' even under it: cars drove through the crowns)
+    const b = new GB(), H = (F.h + r() * F.hv) * A.h, clr = (o.clear || 0) * H, y0 = Math.max(H * F.cb * A.cb, clr), ch = H - y0, fl = clr || -Infinity, Rw = H * F.wr * A.w * (0.9 + r() * 0.2), env = ENV[F.env];
     const bark = F.bark || barkCol(lin(...(F.barkC || [0.55, 0.48, 0.42]))), trunkR = (H * 0.028 + 0.1) * A.k * (F.tk || 1), seg = q >= 2 ? 9 : 7;
     const at = (t, a, f) => { const w = env(Math.min(1, Math.max(0, t))) * Rw * f; return new V3(Math.cos(a) * w, y0 + t * ch, Math.sin(a) * w); };
     const lean = new V3((r() - 0.5) * H * 0.05, 0, (r() - 0.5) * H * 0.05), base = new V3();
@@ -245,7 +249,7 @@ const SPECIES = {
       const a = (i / nl) * Math.PI * 2 * (F.tiers ? F.tiers : 1) + r() * 0.9;
       let ts, te;
       if (F.tiers) { const k = Math.floor(i * F.tiers / nl); ts = (k + 0.35) / F.tiers * 0.9; te = ts + 0.03; } // whorls of level limbs (Terminalia)
-      else if (F.leader) { ts = 0.02 + (i / nl) * 0.72 + r() * 0.06; te = Math.min(0.97, ts + (F.up ?? 0.18) + (r() - 0.5) * 0.08 - (F.droop || 0) * (1 - smoothstep(0.1, 0.45, ts)) * 1.6); }
+      else if (F.leader) { ts = 0.02 + (i / nl) * 0.72 + r() * 0.06; te = Math.min(0.97, ts + (F.up ?? 0.18) + (r() - 0.5) * 0.08 - (F.droop || 0) * (1 - smoothstep(0.1, 0.45, ts)) * 1.6); if (clr) te = Math.max(te, 0.04); }
       else { ts = 0.1; te = F.endLo + r() * (F.endHi - F.endLo); }
       const start = F.leader || F.tiers ? base.clone().lerp(top, (y0 + ts * ch) / topY) : top.clone();
       const end = at(te, a, (F.steep ? 0.55 : 0.75) + r() * 0.2), mid = start.clone().lerp(end, 0.5);
@@ -262,14 +266,14 @@ const SPECIES = {
     const ao = (p) => { const d = Math.hypot((p.x - cen.x) / Rw, (p.y - cen.y) / hy); return Math.min(1, 0.25 + 0.55 * Math.min(1, d) + 0.45 * Math.max(0, (p.y - cen.y) / hy + 0.3)); };
     const s0 = (Rw * 0.5 + ch * 0.12) * F.cs, nc = Math.max(4, Math.round(F.nc * Math.sqrt(A.n)));
     const shell = (R, f0, f1) => { const t = F.tiers ? (Math.floor(R() * F.tiers) + 0.4) / F.tiers * 0.92 : 0.06 + R() * 0.9; return at(t, R() * Math.PI * 2, f0 + R() * (f1 - f0)); };
-    for (let k = 0; k < nc; k++) cluster(b, rd, k % 2 === 0 ? ends[(k >> 1) % ends.length] : shell(rd, 0.5, 0.92), s0 * (0.9 + rd() * 0.3), F.nq, uv, tint, ao, nrm);
+    for (let k = 0; k < nc; k++) cluster(b, rd, k % 2 === 0 ? ends[(k >> 1) % ends.length] : shell(rd, 0.5, 0.92), s0 * (0.9 + rd() * 0.3), F.nq, uv, tint, ao, nrm, 0.7, fl);
     if (q > 0) {
       for (const [mid, end, a, te, r0] of limbs) for (let k = 0; k < (F.twig || 1) + (q >= 2 ? 1 : 0); k++) { // twigs off each limb, out to the crown's edge
         const p = mid.clone().lerp(end, 0.3 + rx() * 0.6), e = at(te + (rx() - 0.5) * 0.35, a + (rx() - 0.5) * 1.3, 0.85 + rx() * 0.15);
         b.geo(limb(p, p.clone().lerp(e, 0.6), r0 * 0.2, 0.015, 3), bark, 'bark', 1, 0.6);
       }
-      for (let k = 0, n = Math.round(nc * 0.45 * q); k < n; k++) cluster(b, rx, shell(rx, 0.84, 1.02), s0 * 0.7, Math.max(3, F.nq - 2), uv, tint, ao, nrm); // the outer leaf layer
-      for (let k = 0, n = Math.round(nc * 0.22 * q); k < n; k++) cluster(b, rx, shell(rx, 0.25, 0.6), s0 * 0.8, 3, uv, tint, ao, nrm); // and the inner one
+      for (let k = 0, n = Math.round(nc * 0.45 * q); k < n; k++) cluster(b, rx, shell(rx, 0.84, 1.02), s0 * 0.7, Math.max(3, F.nq - 2), uv, tint, ao, nrm, 0.7, fl); // the outer leaf layer
+      for (let k = 0, n = Math.round(nc * 0.22 * q); k < n; k++) cluster(b, rx, shell(rx, 0.25, 0.6), s0 * 0.8, 3, uv, tint, ao, nrm, 0.7, fl); // and the inner one
     }
     return { geo: b.build(), H, R: Rw, sway: F.tiers ? 0.2 : 0.28, small: !!o.sapling };
   },
