@@ -232,9 +232,13 @@ async function memQuiet(T) {
 async function onFoot(T) {
   const S = T.S, F = T.F, ac = F.ac, { reach, bodyOverlap, groundBelow, WALK } = await import('/src/walker.js');
   const btn = () => document.querySelector('[data-act="exit"]'), shown = () => document.querySelector('.touch').classList.contains('can-exit');
+  // (from the stunt park's start arch, on the flat: the tour before leaves the buggy wherever its 3 s ended, which on CI's
+  // slower frames was up on a stunt structure, where the walk away stepped off the deck's edge)
+  const s0 = F.world.landStart('park'); ac.spawn(F.env, (s0.at ? s0.at(0) : s0.pos).clone(), s0.heading);
   T.stepUntil(() => ac.v.length() < 0.5 && shown(), { max: 20, what: 'stopped, with GET OUT showing' });
   T.check('stopped: GET OUT shows', shown() && btn().textContent === 'GET OUT', btn().textContent);
   S.onAction('exit'); await T.until(() => F.onFoot && !F.blink, { what: 'getting out', timeout: 10 });
+  T.advance(1 / 30); // (a frame or two on foot: the button follows in the frame)
   const w = F.walker, g = groundBelow(F.env, w.x.x, w.x.z, w.x.y);
   T.check('out: the walker stands on the ground beside the vehicle', Math.abs(w.x.y - g.h) < 0.05 && reach(ac, w.x) < WALK.reach && bodyOverlap(ac, w.x) === 0, `${(w.x.y - g.h).toFixed(3)} m off the ground, ${reach(ac, w.x).toFixed(2)} m from the vehicle`);
   T.check('out: the seat is empty, the walker shows, walking controls', F.pilot && !F.pilot.visible && w.root.visible && S.controls.vehicle === 'walk' && btn().textContent === 'GET IN', `pilot ${F.pilot?.visible}, controls ${S.controls.vehicle}, button ${btn().textContent}`);
@@ -253,6 +257,7 @@ async function onFoot(T) {
   T.advance(0.1);
   T.check('back: GET IN shows next to the vehicle', shown() && btn().textContent === 'GET IN', btn().textContent);
   S.onAction('exit'); await T.until(() => !F.onFoot && !F.blink, { what: 'getting in', timeout: 10 });
+  T.advance(1 / 30);
   T.check('in: the pilot is back in the seat, the walker gone, the car\'s controls', F.pilot.visible && !w.root.visible && S.controls.vehicle === 'car', `pilot ${F.pilot.visible}, controls ${S.controls.vehicle}`);
   S.controls.pedal.gas = 1; try { T.advance(2); } finally { S.controls.pedal.gas = 0; }
   T.check('in: it drives off', ac.v.length() > 2, `${ac.v.length().toFixed(1)} m/s after 2 s of gas`);
