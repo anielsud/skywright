@@ -2722,13 +2722,15 @@ function nearSeat(v) {
   if (seen.size > 64) seen.delete(seen.keys().next().value);
   return v;
 }
-export function buildCrew(outfitKey, ctl = 'stick', { seed = 0, colors = null, pegs = null, groundY, seat = null, helm = null, ride = null, stand = false } = {}) {
+// recolor (optional): (slot, geometry) -> geometry: the cached figure's geometry recoloured for this one (crowd.js: a
+// knocked-over person in their own clothes, from one figure built ahead)
+export function buildCrew(outfitKey, ctl = 'stick', { seed = 0, colors = null, pegs = null, groundY, seat = null, helm = null, ride = null, stand = false, recolor = null } = {}) {
   seat = nearSeat(seat); helm = nearSeat(helm);
   const outfit = { ...(OUTFITS[outfitKey] || OUTFITS.light), ...(colors || {}) };
   const rig = new Rig(outfitKey, stand ? 'none' : ctl, outfit, seed, stand ? { stand: true } : { pegs, groundY, seat, helm, ride });
   const key = outfitKey + '|' + ctl + '|' + (seed % 4) + '|' + JSON.stringify(colors || 0) + (pegs ? '|' + JSON.stringify(pegs.map((v) => v.toArray().map((x) => +x.toFixed(3)))) : '') + (seat ? '|' + JSON.stringify(seat) : '') + (helm ? '|' + JSON.stringify(helm) : '') + (ride ? '|' + JSON.stringify(ride) : '') + (stand ? '|stand' : '');
   if (!geoCache.has(key)) geoCache.set(key, figureGeometry(rig));
-  const geos = geoCache.get(key), mats = crewMaterials();
+  const geos = recolor ? Object.fromEntries(Object.entries(geoCache.get(key)).map(([k, g]) => [k, g && recolor(k, g)])) : geoCache.get(key), mats = crewMaterials();
   const root = new THREE.Group(); root.name = 'crew';
   const bones = []; for (let i = 0; i < NB; i++) { const b = new THREE.Bone(); b.position.copy(rig.p[i]); b.quaternion.copy(rig.q[i]); root.add(b); bones.push(b); }
   root.updateMatrixWorld(true);
@@ -2754,6 +2756,8 @@ export function buildCrew(outfitKey, ctl = 'stick', { seed = 0, colors = null, p
     // on foot (stand): the sole's height in rig space standing still, and a step of the gait (Rig.standFrame's s)
     floorY: rig.floorY,
     stride: (sp) => rig.strideAt(sp), // (rig units: a whole stride's length at this speed)
+    // the bones straight from positions and rotations (rig space): ragdoll.js drives the figure this way
+    setBones(P, Q) { for (let i = 0; i < NB; i++) { bones[i].position.copy(P[i]); bones[i].quaternion.copy(Q[i]); } },
     walk(g) { if (!rig.standing) return; rig.pose(g); for (let i = 0; i < NB; i++) { bones[i].position.copy(rig.p[i]); bones[i].quaternion.copy(rig.q[i]); } },
     // c: { pitch, roll, yaw, throttle, steer } (stick back = +pitch, right = +roll and +yaw); returns true while still moving
     update(c, dt) {

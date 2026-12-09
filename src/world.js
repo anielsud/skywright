@@ -205,7 +205,7 @@ export class World {
   // cloud drift from the start. What only depends on where the camera is (streamed tiles, flora cells, the minimap,
   // New York's low tiles, the detail patch) stays: it is a cache and follows the next flight's camera.
   reset() {
-    this.destruct.reset();
+    this.destruct.reset(); this.crowd?.standAllUp?.(); // (anyone knocked over: back in the crowd as they were)
     for (const [t, h] of this.flat) t[3] = h;
     this.flat.clear(); this.flora.felled?.clear();
     if (this.space.active) this.space.leave();

@@ -24,6 +24,9 @@ import { KIND } from './layout/format.js';
 import { toLocal } from './realworld.js';
 import { STEP } from './stepClock.js';
 import { sub } from './frameBudget.js';
+import { buildCrew, BONES } from './crew.js';
+import { Walker, reach } from './walker.js';
+import { Ragdoll } from './ragdoll.js';
 
 // reach: m (3D) people are drawn to; near: m (to a 50 m cell) the detailed figure is drawn to; dens: x the people per
 // metre; walk: people walk (else they stand about); cross: people wait at the crossings; sit: people on the benches;
@@ -175,11 +178,40 @@ function setCap(m, cap) {
   m.userData.ib = ib; m.userData.cap = cap;
 }
 
+// ---------- knocked over (#625): a person hit swaps out of the instanced crowd into a figure of their own ----------
+// One figure is built ahead (while the place loads) in marker colours; a knocked person gets a copy recoloured to
+// their own clothes, skin and hair (building one at the moment of the hit would stall the frame). It tumbles
+// (ragdoll.js), lies a moment, gets up, and goes back into the crowd where it stood up, walking on.
+const MARK = { head: 'bare', glasses: false, suit: 0xff0000, suit2: 0x00ff00, boot: 0x0000ff, trim: 0x2a2c2e };
+const MAX_FALLERS = 6; // (down at once, at most: about half a millisecond a frame each on the tablet)
+let warmed = false;
+function warmFallers() { if (warmed) return; warmed = true; buildCrew('light', 'none', { stand: true, seed: 0, colors: MARK }); }
+// (slot, geometry) -> that geometry in this person's colours (sRGB 0xRRGGBB: shirt, trousers, skin, hair): the marker
+// colours replaced, the skin and hair shaded from the built figure's own tones
+function recolorFor(shirt, pants, skin, hair) {
+  const cS = new THREE.Color(shirt), cP = new THREE.Color(pants), cK = new THREE.Color(skin), cH = new THREE.Color(hair), cB = new THREE.Color(0x1d1d1f);
+  return (k, g) => {
+    const C = g.attributes.color; if (!C) return g;
+    const out = new THREE.BufferGeometry(); for (const [n, a] of Object.entries(g.attributes)) if (n !== 'color') out.setAttribute(n, a); out.setIndex(g.index); for (const gr of g.groups) out.addGroup(gr.start, gr.count, gr.materialIndex);
+    const A = C.array, O = new Float32Array(A.length), base = g.userData.tone ??= toneOf(A), to = k === 'skin' ? cK : k === 'hair' ? cH : null;
+    for (let i = 0; i < A.length; i += 3) {
+      const r = A[i], gg = A[i + 1], b = A[i + 2]; let c = null;
+      if (to) { O[i] = Math.min(1, r * to.r / base[0]); O[i + 1] = Math.min(1, gg * to.g / base[1]); O[i + 2] = Math.min(1, b * to.b / base[2]); continue; }
+      if (r > 0.9 && gg < 0.1 && b < 0.1) c = cS; else if (gg > 0.9 && r < 0.1 && b < 0.1) c = cP; else if (b > 0.9 && r < 0.1 && gg < 0.1) c = cB;
+      if (c) { O[i] = c.r; O[i + 1] = c.g; O[i + 2] = c.b; } else { O[i] = r; O[i + 1] = gg; O[i + 2] = b; }
+    }
+    out.setAttribute('color', new THREE.BufferAttribute(O, 3)); out.boundingSphere = g.boundingSphere; return out;
+  };
+}
+// the most common colour of a slot (its base tone: lips and shading aside)
+function toneOf(A) { const n = new Map(); let best = null, bn = 0; for (let i = 0; i < A.length; i += 3) { const k = `${A[i].toFixed(2)},${A[i + 1].toFixed(2)},${A[i + 2].toFixed(2)}`, c = (n.get(k) || 0) + 1; n.set(k, c); if (c > bn) { bn = c; best = [Math.max(1e-3, A[i]), Math.max(1e-3, A[i + 1]), Math.max(1e-3, A[i + 2])]; } } return best || [1, 1, 1]; }
+
 export class Crowd {
   constructor(world) {
     this.w = world; const lv = TIER[world.qName] ?? 0;
     this.level = lv; this.L = LEVELS[lv];
     this.on = !!this.L && !!PEOPLE && world.loc?.id === 'nyc' && !!world.layout && !!world.real?.meta && typeof document !== 'undefined';
+    this.fallers = []; // (people knocked over: their own figures, ragdolls; empty where there's no crowd)
     this.stats = { chunks: 0, people: 0, furn: 0, near: 0, far: 0, furnDrawn: 0, genMax: 0, gatherMax: 0, gathers: 0 };
     if (!this.on) return;
     const meta = world.real.meta, ll = (a) => { const [x, z] = toLocal(meta, a[0], a[1]); return [x, z, a[2], a[3]]; };
@@ -197,6 +229,7 @@ export class Crowd {
       for (const geo of [bench(), hydrant(), bin()]) { const m = new THREE.InstancedMesh(geo, fm, 256); m.count = 0; m.matrixAutoUpdate = false; m.frustumCulled = false; m.receiveShadow = true; m.castShadow = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.furn.add(m); this.furnKinds.push(m); }
       world.group.add(this.furn);
     }
+    if (typeof document !== 'undefined') warmFallers(); // (the knocked-over people's figure, built while the place loads)
     this.chunks = new Map(); // k -> { c, cells: Map(cellKey -> { x, z, y, p: Float32Array, f: [Float32Array x 3] }) | null }
     this.queue = []; this.gen = null; this.at = null; this.dirty = true; this.lastT = -1;
     world.layout.onChunk((c, on) => { if (on) { this.chunks.set(c.k, { c, cells: null }); } else { this.chunks.delete(c.k); this.dirty = true; } });
@@ -328,6 +361,62 @@ export class Crowd {
     const moved = !this.at || this.at.distanceTo(cp) > 8;
     if ((moved || this.dirty) && (STEP.on || this.w.t - this.lastT > 0.2 || this.dirty)) this.gather(cp);
     this.stats.ms = performance.now() - t0; sub('crowd', this.stats.ms); // (a long frame's share: diag.js)
+  }
+  // everyone knocked over back in the crowd at once, as they were (a restart: World.reset)
+  standAllUp() { for (const fl of this.fallers) { fl.o.p[fl.o.i + 10] = fl.h; fl.w.dispose(); } this.fallers.length = 0; this.dirty = true; }
+  // ---- people as they are now (the vertex shader's sums, here for the few near a point) ----
+  // the people within r of (x, z): [{ p (their cell's array), i (their offset), x, y, z, yaw, sp, h, ph }]
+  around(x, z, r, out = []) {
+    out.length = 0; if (!this.on) return out;
+    const t = this.U.uCrT.value, R = r + CELL * 0.71, st = PEOPLE.meta.stride;
+    for (const e of this.chunks.values()) if (e.cells) for (const q of e.cells.values()) {
+      if (Math.abs(q.x - x) > R || Math.abs(q.z - z) > R) continue;
+      const P = q.p;
+      for (let i = 0; i < P.length; i += F) {
+        const h = P[i + 10]; if (!(h > 0)) continue; // (hidden: knocked over, or out of the crowd for now)
+        const len = Math.max(P[i + 3], 0.001), sp = P[i + 7], walk = sp > 0.001, dist = t * sp + P[i + 8], u = ((dist % (2 * len)) + 2 * len) % (2 * len), s = len - Math.abs(u - len), back = walk && u >= len;
+        const px = P[i] + P[i + 4] * s, pz = P[i + 2] + P[i + 5] * s; if ((px - x) ** 2 + (pz - z) ** 2 > r * r) continue;
+        out.push({ p: P, i, x: px, y: P[i + 1] + P[i + 6] * s / len, z: pz, yaw: walk ? Math.atan2(P[i + 4], P[i + 5]) + (back ? Math.PI : 0) : P[i + 11], sp: walk ? sp : 0, h, ph: walk ? (((dist / (Math.max(h, 0.5) * st)) % 1) + 1) % 1 : 0 });
+      }
+    }
+    return out;
+  }
+  // nudge someone aside (the walker bumping into them): their stretch of pavement moved by (dx, dz)
+  nudge(o, dx, dz) { o.p[o.i] += dx; o.p[o.i + 2] += dz; this.dirty = true; }
+  // knock someone over: hit { v (the vehicle's velocity, world), y (the hit's height), hop }, ac: the vehicle; their own
+  // figure takes over (false if too many are down already)
+  knock(o, hit, ac, env) {
+    if (this.fallers.length >= MAX_FALLERS || !(o.p[o.i + 10] > 0)) return false;
+    const P = o.p, i = o.i, pk = (f) => Math.round(f), w = new Walker({ outfit: 'light', colors: MARK, seed: 0, tall: o.h, recolor: recolorFor(pk(P[i + 12]), pk(P[i + 13]), pk(P[i + 14]), pk(P[i + 15])) });
+    w.root.position.set(o.x, o.y, o.z); w.root.rotation.set(0, o.yaw + Math.PI, 0); w.rig.walk({ phase: o.ph, speed: o.sp });
+    this.w.group.add(w.root);
+    const rd = new Ragdoll(w.figure, w.rig, BONES, hit, { ac, env, world: this.w });
+    P[i + 10] = 0; this.dirty = true; // (out of the crowd while down)
+    this.fallers.push({ o, w, rd, h: o.h });
+    return true;
+  }
+  // a frame of the people's reactions (main.js): a vehicle (ac) hitting them, the walker running into them, and the
+  // knocked-over ones tumbling and getting up. Returns how many were hit this frame.
+  people(dt, { ac = null, walker = null, env } = {}) {
+    if (!this.on) return 0;
+    let hits = 0; const L = this._near || (this._near = []);
+    if (ac && !ac.dead && ac.v.length() > 2) for (const o of this.around(ac.x.x, ac.x.z, ac.radius + 1.5, L)) {
+      if (Math.abs(o.y - ac.x.y) > ac.radius + 2) continue;
+      if (reach(ac, new THREE.Vector3(o.x, o.y, o.z)) < 0.32 && this.knock(o, { v: ac.v.clone().clampLength(0, 20), /* (a plane's 100 m/s would throw someone out of sight) */ y: o.y + Math.min(1.2, 0.5 + Math.max(0, ac.x.y - o.y) * 0.5), hop: 1.5 + Math.min(3, ac.v.length() * 0.15) }, ac, env)) hits++;
+    }
+    if (walker && walker.speed > 3.6) for (const o of this.around(walker.x.x, walker.x.z, 0.75, L)) // (running into someone knocks them down; walking, you bump them aside: walker.js)
+      if (Math.abs(o.y - walker.x.y) < 1 && this.knock(o, { v: walker.v.clone().multiplyScalar(0.8), y: o.y + 1.1, hop: 1.2 }, null, env)) hits++;
+    for (let k = this.fallers.length - 1; k >= 0; k--) {
+      const fl = this.fallers[k];
+      if (fl.rd.update(dt)) continue;
+      // up again: back into the crowd where they stood up, walking on the way they face (or standing, if they stood)
+      const P = fl.o.p, i = fl.o.i, r = fl.w.root, hd = r.rotation.y, ux = -Math.sin(hd), uz = -Math.cos(hd), sp = P[i + 7], len = Math.max(P[i + 3], 0.001);
+      P[i] = r.position.x; P[i + 1] = r.position.y; P[i + 2] = r.position.z; P[i + 4] = ux; P[i + 5] = uz; P[i + 6] = 0; P[i + 11] = Math.atan2(ux, uz);
+      if (sp > 0.001) P[i + 8] = -(((this.U.uCrT.value * sp) % (2 * len)) + 2 * len) % (2 * len); // (at the start of its stretch now)
+      P[i + 10] = fl.h; this.dirty = true;
+      fl.w.dispose(); this.fallers.splice(k, 1);
+    }
+    return hits;
   }
   // the people (and furniture) within reach into the meshes: near cells' into the detailed one, the rest the far one
   gather(cp) {
