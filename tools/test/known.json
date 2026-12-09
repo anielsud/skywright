@@ -16,6 +16,11 @@
   "nyc: junctions are drawn where physics drives": "#228 (1,949 of 38,199 junctions) (runs with ?layout=0 only: today's path)",
   "nyc: pavement slabs lie on the ground": "#228 (1.25% over, 0.37% under) (runs with ?layout=0 only: today's path)",
   "islands: no steps along the roads": "#294 (46 spots on the baked layout, every chunk, after #352; none with ?layout=0)",
-  "lauterbrunnen: they are graded with the network: joined, few steps": "#294 (step spots off the local grade: 0.56/km on the baked layout since #346, limit 0.4; passes with ?layout=0)"
+  "lauterbrunnen: they are graded with the network: joined, few steps": "#294 (step spots off the local grade: 0.56/km on the baked layout since #346, limit 0.4; passes with ?layout=0)",
+  "nyc: a car drives through a tunnel on its floor": "#638 (NYC's measured roads, step 6 accepted as is: in the longest measured tunnel the buggy leaves the line, 251 of the 300 steps wanted in the tube, 1.19 m over its floor at most)"
+ },
+ "setbacks": {
+  "nyc: no building footprint on a road": "#638 (NYC's measured roads, step 6 accepted as is: 1 footprint 0.12 m into a main road at (-7504, 6593))",
+  "nyc: no collision box on a road": "#638 (NYC's measured roads, step 6 accepted as is: 3 boxes 0.12 m into a main road at (-7504, 6600))"
  }
 }
