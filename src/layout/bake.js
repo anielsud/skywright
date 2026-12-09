@@ -341,6 +341,7 @@ export function bakeLayout(w, chunks, log = () => {}, opts = {}) {
   // (constraints the solve can't meet (pins over a grade limit) leave stations NaN, and the network about them with them: each
   // put back on its ground, counted and logged, so one infeasible tunnel never takes the network to 0)
   { let bad = 0; for (let k = 0; k < nv; k++) if (!Number.isFinite(h[k])) { h[k] = pins.has(k) ? pins.get(k) : V[k].g; bad++; } T.infeasible = bad; if (bad) log(`  [layout] height solve: ${bad} stations not finite, put back on their pin or ground`); }
+  if (opts.surface) T.surface = opts.surface.heights({ V, h, runs, pins, log }); /* (#638 step 7: a place's measured surface, tools/bake/surface.mjs: its areas' ground roads on the measured top surface) */
   { let low = 0, lifted = 0; for (let k = 0; k < nv; k++) { if (h[k] < floor - 1e-6) low++; if (V[k].g < floor) lifted++; } T.shore = { below: low, overWater: lifted }; } // (stations below the floor after all (0); stations whose ground is under it)
   let dev = 0, over = 0; for (let k = 0; k < nv; k++) dev = Math.max(dev, Math.abs(h[k] - V[k].g)); for (const [a, b, l, G] of edges) if (!inOne(a, b) && G < 0.3) over = Math.max(over, Math.abs(h[a] - h[b]) / l - G);
   // the railways' grades against their class's limit (relaxed or not: how far over the limit, where the ground is steeper)

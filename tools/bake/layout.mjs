@@ -36,6 +36,7 @@ import { DRIFT_MAX } from './markcheck.mjs';
 import { groundOf, mergeGround } from './groundcheck.mjs';
 import { onWorkers, workers } from './pool.mjs';
 import { placeRoads, placeRoadsSync, matchCorrections } from '../roads/place.mjs';
+import { loadSurface, surfaceHeights, surfaceChunks, hasEdge } from './surface.mjs';
 
 globalThis.SKY_LAYOUT_BAKE = true; /* (the World as the game builds it with the layout on: realworld.js decksOverRails) */
 globalThis.SKY_LAYOUT ??= false; globalThis.SKY_LAYOUT_LAZY = false; /* (the layout is baked from today's network and ground: the World without the layout's chunks or setbacks read, node/world.mjs lazyLayout; setbacks.mjs run as a script turns the layout on) */
@@ -117,7 +118,7 @@ export async function bakePlace(a, world, asksOf, cache) {
   let bytesAll = 0, lenAll = 0, bytesExtra = 0, filesExtra = 0, groundN = 0;
   if (cs[0] !== 'all') { const mine = new Set(P.wanted); for (const f of prev.fallback || []) { const k = key(f.ix, f.iz); if (!mine.has(k) && !fallback.has(k)) fallback.set(k, f.why); } } /* (a scoped bake: the other chunks' fallbacks kept in the index, as their files are) */
   const toMesh = []; // (the chunks with files, their bytes as stored: their meshes baked below, #475)
-  for (const [q, { ix, iz, bytes: raw0, stats: cst }] of r.chunks.entries()) { const k = key(ix, iz), raw = withEdge(raw0, byKey.get(k).edge, byKey.get(k).outline); if (failed.has(k)) { keep.delete(k); if (process.env.LAYOUT_DUMP) writeFileSync(`${process.env.LAYOUT_DUMP}/${ix}_${iz}.bin`, raw); continue; } // (LAYOUT_DUMP=dir: the failing chunks' bytes, to look at)
+  for (const [q, { ix, iz, bytes: raw0, stats: cst }] of r.chunks.entries()) { const k = key(ix, iz), raw = hasEdge(raw0) ? raw0 : withEdge(raw0, byKey.get(k).edge, byKey.get(k).outline); /* (hasEdge: a measured-surface chunk's, its outlines and edge points stored already, surface.mjs) */ if (failed.has(k)) { keep.delete(k); if (process.env.LAYOUT_DUMP) writeFileSync(`${process.env.LAYOUT_DUMP}/${ix}_${iz}.bin`, raw); continue; } // (LAYOUT_DUMP=dir: the failing chunks' bytes, to look at)
     // (raw: with its edge points, from its check: the coarse level's, format.js eg; the densest chunks' outlines too, op)
     if (!cst.runs && !cst.junctions && !cst.areas) { keep.set(k, { ix, iz, file: null }); groundN++; continue; } // (only ground: no file, format.js groundBytes)
     const bytes = gzipSync(raw, { level: 9 }), file = `${ix}_${iz}.${createHash('sha256').update(bytes).digest('hex').slice(0, 10)}.bin.gz`; writeFileSync(dir + file, bytes); keep.set(k, { ix, iz, file }); toMesh.push({ ix, iz, buf: raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength), G: Gs[q] }); bytesAll += bytes.length; lenAll += seen.get(k) || 0; if (!seen.has(k)) { bytesExtra += bytes.length; filesExtra++; } }
@@ -214,10 +215,12 @@ async function solvePlace(id, cs, world, asksOf, tb) {
     if (errs.length && rs.measured) throw new Error(`${id}: roads.json: ${errs.join('; ')}`); }
   // ---- the bake (one height solve for them all)
   const held = cs[0] === 'all' ? null : holdOpts(id, chunks); /* (a scoped bake: held to the committed full bake, holdOpts) */
-  const r = bakeLayout(world, chunks, (...m) => { if (!/^\s+\[layout\]\s{3}/.test(m[0])) console.log(...m); }, { measured, ...held?.opts }); /* (measured: the measured roads' profiles and junctions, #603 step 3) */
+  const surf = measured ? loadSurface(id) : null; if (surf) console.log(`${id}: roads.json: measured surface (${surf.kind}) ON in ${surf.areas.map((a) => a.id + ' ' + JSON.stringify(a.box)).join(', ')} (product ${surf.dir})`); /* (#638 step 7, tools/bake/surface.mjs) */
+  const r = bakeLayout(world, chunks, (...m) => { if (!/^\s+\[layout\]\s{3}/.test(m[0])) console.log(...m); }, { measured, ...held?.opts, ...(surf ? { surface: { heights: (a) => surfaceHeights(surf, a) } } : {}) }); /* (measured: the measured roads' profiles and junctions, #603 step 3) */
   if (held) console.log(`${id}: ${held.note()}`);
   // ---- each chunk's natural ground as the runtime's (Layout.lattice), and the asks
   const grid = groundGrid(world), G = r.chunks.map(({ ix, iz }) => latticeHeights(world, grid, latticeOf({ x0: ix * CHUNK, z0: iz * CHUNK, size: CHUNK }, grid)));
+  if (surf) surfaceChunks(surf, r.chunks, grid, G, console.log); /* (#638 step 7: the measured outlines stored in the chunks the areas reach) */
   return { seen, bt, wanted, extent, extra, fallback, chunks, r, grid, G, asks: asksOf ? await asksOf(world) : null, city: !!world.real?.city, tb, net: world.netBytes };
 }
 // the layout's extent: the World's core and every chunk with roads (seen), closed (a notch or a gap one or two chunks wide

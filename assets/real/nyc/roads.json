@@ -1,4 +1,12 @@
 {
  "measured": true,
+ "surface": {
+  "kind": "measured2",
+  "areas": [
+   { "id": "A", "box": [-3385, -4333, -2795, -3743], "note": "Bruckner merge, Bronx River Ave, Sheridan ramps (#638 area A)" },
+   { "id": "B", "box": [-5900, -2659, -5423, -2080], "note": "Harlem Line cut, Concourse Village East bridge, E 156th St (#638 area B)" }
+  ],
+  "blend": 40
+ },
  "corrections": []
 }
