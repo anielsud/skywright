@@ -225,6 +225,9 @@ export function poseBody(rig, { grip = true, scale = 1.07, seat = { y: -0.09, ba
     segs['hand' + s] = { src: HM[s].src, bone: B['hand' + s], len: null }; // (the rig's hand bone: placed on its grip by the rig)
     segs['thigh' + s] = { src: frame(hp, kn.clone().sub(hp), FRONT), bone: B['thigh' + s], len: [kn.distanceTo(hp), DIM.thigh] };
     segs['shin' + s] = { src: frame(kn, an.clone().sub(kn), FRONT), bone: B['shin' + s], len: [an.distanceTo(kn), DIM.shin] };
+    // on foot (rig.feet: crew.js standing): the foot (and its toes) on a bone of its own, ankle to the ball of the foot (+Y)
+    // with the top of the foot +Z, so it can roll heel to toe as people's do; seated, it goes with the shin
+    if (rig.feet) segs['foot' + s] = { src: frame(an, J('toe3-1.' + s).sub(an), V(0, -1, 0)), bone: B['ped' + s], len: null, as: segs['shin' + s] }; // (as: what it counts as for the clothes, seg / along: still the lower leg)
     void kk;
   }
   // fingers round the grip (hand-local, then back to source space). The bar lies along the hand's X at (gy, -(palm+r)).
@@ -283,7 +286,7 @@ export function poseBody(rig, { grip = true, scale = 1.07, seat = { y: -0.09, ba
   }
   // feet flat on a floor (rig.footFlat): each foot turns at the ankle until its sole is level again (the shin leans;
   // the foot, standing, was square to it), so the sole rests on the floor instead of the heel digging in
-  if (rig.footFlat) for (const s of ['R', 'L']) {
+  if (rig.footFlat && !rig.feet) for (const s of ['R', 'L']) {
     const g = segs['shin' + s], an = J('foot.' + s).applyMatrix4(g.M), upP = V(0, 1, 0).applyMatrix4(new THREE.Matrix4().extractRotation(g.M)).normalize();
     const rot = new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(upP, V(0, 1, 0)));
     const W = new THREE.Matrix4().makeTranslation(an.x, an.y, an.z).multiply(rot).multiply(new THREE.Matrix4().makeTranslation(-an.x, -an.y, -an.z));
@@ -292,7 +295,7 @@ export function poseBody(rig, { grip = true, scale = 1.07, seat = { y: -0.09, ba
   }
   // blend
   const n = S.n, pos = new Float32Array(n * 3), seg = new Array(n), along = new Float32Array(n), skI = new Uint16Array(n * 4), skW = new Float32Array(n * 4);
-  const segOfBone = SB.map((b) => segs[segmentOf(b.name)] || segs.spine), v = V(), acc = V(), tmp = V();
+  const segOfBone = SB.map((b) => (rig.feet && /^(foot|toe)/.test(b.name) ? segs['foot' + b.name.slice(-1)] : segs[segmentOf(b.name)]) || segs.spine), v = V(), acc = V(), tmp = V();
   // The finger joints blend as dual quaternions (rigid transforms blended without the collapse linear blending gives
   // at a strongly bent knuckle); the rig segments then blend linearly as before.
   const toDQ = (M) => { const q = new THREE.Quaternion(), t = V(); M.decompose(t, q, V());
@@ -343,7 +346,7 @@ export function poseBody(rig, { grip = true, scale = 1.07, seat = { y: -0.09, ba
         wsum2[g.bone] = (wsum2[g.bone] || 0) + w; if (wsum2[g.bone] > bw2) { bw2 = wsum2[g.bone]; best2 = g; } }
       const pv = v.clone(); dqApply(pv); acc.copy(pv);
       pos[i * 3] = acc.x; pos[i * 3 + 1] = acc.y; pos[i * 3 + 2] = acc.z;
-      seg[i] = best2 ? best2.key : 'spine'; if (best2 && best2.len) { const local = v.clone().applyMatrix4(best2.src.clone().invert()); along[i] = local.y / best2.len[0]; }
+      const g2 = best2?.as || best2; seg[i] = g2 ? g2.key : 'spine'; if (g2 && g2.len) { const local = v.clone().applyMatrix4(g2.src.clone().invert()); along[i] = local.y / g2.len[0]; }
       const ent = Object.entries(wsum2).sort((a, b) => b[1] - a[1]).slice(0, 4), tot = ent.reduce((s2, e) => s2 + e[1], 0) || 1;
       ent.forEach(([bn, w], k) => { skI[i * 4 + k] = +bn; skW[i * 4 + k] = w / tot; });
       continue;
@@ -356,8 +359,8 @@ export function poseBody(rig, { grip = true, scale = 1.07, seat = { y: -0.09, ba
       wsum[g.bone] = (wsum[g.bone] || 0) + w; const gw = (wsum[g.bone]); if (gw > bw) { bw = gw; best = g; }
     }
     pos[i * 3] = acc.x; pos[i * 3 + 1] = acc.y; pos[i * 3 + 2] = acc.z;
-    seg[i] = best ? best.key : 'spine';
-    if (best && best.len) { const local = v.clone().applyMatrix4(best.src.clone().invert()); along[i] = local.y / best.len[0]; }
+    const gb = best?.as || best; seg[i] = gb ? gb.key : 'spine';
+    if (gb && gb.len) { const local = v.clone().applyMatrix4(gb.src.clone().invert()); along[i] = local.y / gb.len[0]; }
     const ent = Object.entries(wsum).sort((a, b) => b[1] - a[1]).slice(0, 4), tot = ent.reduce((s, e) => s + e[1], 0) || 1;
     ent.forEach(([bn, w], k) => { skI[i * 4 + k] = +bn; skW[i * 4 + k] = w / tot; });
   }

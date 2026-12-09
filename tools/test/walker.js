@@ -76,8 +76,18 @@ export async function runCase(c, { presets }) {
     }
     add('walking: the lower foot stays on the ground', n > 100 && low < 0.04, `lowest sole within ${low.toFixed(3)} m of the ground over ${n} frames`);
     add('running: a foot is down for a good part of each stride', runN > 100 && runDown / runN > 0.3 && runDown / runN < 0.95, `${runDown} of ${runN} frames`);
-    add('walking and running: the feet lift as they swing', high > 0.08 && high < 0.45, `highest sole ${high.toFixed(2)} m`);
+    add('walking and running: the feet lift as they swing', high > 0.08 && high < 0.65, /* (a runner's heel kicks up behind, toward the seat) */ `highest sole ${high.toFixed(2)} m`);
     add('walking and running: the hips stay up', hipLo > 0.65, `lowest hip ${hipLo.toFixed(2)} m`);
+    // planted feet stay put: the ball of each foot, while it's on the ground (within 2 cm), moves no more than a few cm
+    // (the phase runs at the gait's own stride, so the body passes over a planted foot without it skating)
+    for (const run of [false, true]) {
+      const w2 = new Walker({ seed: 2 }).place(env, 0, 0, 0), bb = w2.figure.children.filter((x) => x.isBone), FL = 0.16 * (w2.rig.rig.D.thigh + w2.rig.rig.D.shin) / 0.9;
+      for (let i = 0; i < 120; i++) w2.step(DT, { mx: 0, mz: -1, run }, env, null);
+      let worst = 0, m = 0; const down = {};
+      for (let i = 0; i < 240; i++) { w2.step(DT, { mx: 0, mz: -1, run }, env, null); w2.figure.updateMatrixWorld(true);
+        for (const j of [13, 14]) { const ball = bb[j].localToWorld(new THREE.Vector3(0, FL, 0)); if (ball.y < 0.02) { if (!down[j]) down[j] = ball.clone(); else { worst = Math.max(worst, Math.hypot(ball.x - down[j].x, ball.z - down[j].z)); m++; } } else down[j] = null; } }
+      add(`${run ? 'running' : 'walking'}: planted feet don't skate`, m > 40 && worst < 0.06, `worst ${worst.toFixed(3)} m over ${m} planted samples`);
+    }
     add('it moves at the walking and running speeds', Math.abs(w.speed - WALK.run) < 0.05, `${w.speed.toFixed(2)} m/s at the end (run ${WALK.run})`);
     return out;
   }

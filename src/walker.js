@@ -204,11 +204,11 @@ export class Walker {
   // the figure: where the feet are, facing the heading, its gait from how far the feet have gone
   sync(dt) {
     const sp = Math.hypot(this.v.x, this.v.z); this.speed = sp;
-    const stride = 0.9 + 0.42 * sp; // (m per whole stride: about 1.5 walking, 2.9 running)
-    if (this.onGround && sp > 0.05) this.phase = (this.phase + (sp * dt) / stride) % 1;
+    const stride = this.rig ? this.rig.stride(sp) * this.scale : (0.9 + 0.42 * sp) * Math.min(1, sp / 0.5); // (m a whole stride: the gait's own, so the feet don't slide)
+    if (this.onGround && sp > 0.05 && stride > 1e-3) this.phase = (this.phase + (sp * dt) / stride) % 1;
     else if (sp <= 0.05) { const to = this.phase < 0.25 ? 0 : this.phase < 0.75 ? 0.5 : 1; this.phase += (to - this.phase) * Math.min(1, dt * 6); this.phase %= 1; } // (coming to a stop: feet together)
     this.root.position.copy(this.x); this.root.rotation.set(0, this.heading, 0);
-    this.rig?.walk({ phase: this.phase, stride: (stride * Math.min(1, sp / 0.5)) / this.scale, speed: sp, air: this.air }); // (stride in the rig's units)
+    this.rig?.walk({ phase: this.phase, stride: stride / this.scale, speed: sp, air: this.air }); // (stride in the rig's units)
   }
   dispose() { this.root.removeFromParent(); this.figure = null; this.rig = null; this.vehicle = null; } // (the figure's geometry and materials are crew.js's shared caches)
 }
