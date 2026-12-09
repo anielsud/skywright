@@ -1,5 +1,5 @@
-// Street life (#564): people on New York's pavements, crossings, plazas, park paths and bridge promenades, and the
-// street furniture they use (benches, hydrants, litter bins), Medium and up. Nothing at Low.
+// Street life (#564, #625): people on New York's pavements, crossings, plazas, park paths and bridge promenades, and the
+// street furniture they use (benches, hydrants, litter bins). At Low, fewer people and no furniture.
 //
 // Where: the baked layout's own streets (layout/format.js runs: half width, pavement width, kind, bridge decks) and
 // plazas, read from each active fine chunk (Layout.onChunk) as it arrives: a pavement's middle line on each side of a
@@ -8,8 +8,8 @@
 // How many: people per metre of pavement from a few hand-placed hot spots (Times Square, Midtown, the Financial
 // District...) over a residential base, times the level's density.
 //
-// Drawing: one instanced mesh near (a 436-triangle figure: head, torso, thighs, shins, shoes, arms) and one far (a
-// 60-triangle figure, legs swinging), the same material: 2 draws, 1 program at every level. Every person is a straight
+// Drawing: one instanced mesh near (the crew's human body simplified to about 1400 triangles) and one far (about 260),
+// posed from baked motion capture (PEOPLE below): 2 draws, 1 program at every level. Every person is a straight
 // stretch of pavement walked back and forth (or a spot stood or sat on) worked out in the vertex shader from the time:
 // no per-frame JavaScript per person. Which people go in which mesh is re-gathered from 50 m cells only when the camera
 // has moved (a copy of typed arrays). The furniture: one instanced mesh per kind (3 draws, 1 program), gathered the same way.
@@ -29,8 +29,8 @@ import { sub } from './frameBudget.js';
 // metre; walk: people walk (else they stand about); cross: people wait at the crossings; sit: people on the benches;
 // furn: street furniture (0 none, 1 hydrants + bins + park benches, 2 + benches on wide pavements); furnR: m it's drawn to
 export const LEVELS = [
-  null,
-  { reach: 160, near: 45, dens: 0.35, walk: false, cross: false, sit: false, furn: 0, furnR: 0 },
+  { reach: 120, near: 32, dens: 0.22, walk: true, cross: false, sit: false, furn: 0, furnR: 0 }, // (Low: fewer, closer; owner's call 2026-12-08: Niam plays Low)
+  { reach: 160, near: 45, dens: 0.35, walk: true, cross: false, sit: false, furn: 0, furnR: 0 }, // (walking costs nothing more: the pose comes from the same texture)
   { reach: 320, near: 60, dens: 0.65, walk: true, cross: true, sit: false, furn: 1, furnR: 220 },
   { reach: 460, near: 85, dens: 1, walk: true, cross: true, sit: true, furn: 2, furnR: 320 },
 ];
@@ -68,55 +68,27 @@ const PANTS = [0x23314d, 0x1a1b1e, 0x3b3e45, 0x8a7a5c, 0x2e3a5a, 0x4b3a2c, 0x5d6
 const SKIN = [0xf1c8a8, 0xe0ac86, 0xc68a62, 0xa36a45, 0x7d4c2e, 0x5a3520];
 const HAIR = [0x16110e, 0x2c1d14, 0x4a3020, 0x8c6a3e, 0xb89a68, 0x9a9a9a, 0x1b1b1b];
 
-// ---------- the figures (model frame: height 1, feet on y = 0, facing +z) ----------
-// anthropometry as fractions of stature (Drillis & Contini): shoulder 0.818, hip joint 0.53, knee 0.285, ankle 0.039,
-// elbow 0.63, wrist 0.485, chin 0.87, shoulder width 0.259, hip width 0.191, foot 0.152
-// per vertex: aPart (side ±1, kind 0 body / 1 thigh / 2 shin and shoe / 3 arm, pivot y (hip or shoulder), knee y), aMat
-// (0 skin, 1 shirt, 2 trousers, 3 shoes, 4 hair)
-function partGeo(g, side, kind, pivot, knee, matOf) {
-  g.deleteAttribute('uv');
-  const n = g.attributes.position.count, P = new Float32Array(n * 4), M = new Float32Array(n), p = g.attributes.position;
-  for (let i = 0; i < n; i++) { P.set([side, kind, pivot, knee], i * 4); M[i] = typeof matOf === 'function' ? matOf(p.getX(i), p.getY(i), p.getZ(i)) : matOf; }
-  g.setAttribute('aPart', new THREE.BufferAttribute(P, 4)); g.setAttribute('aMat', new THREE.BufferAttribute(M, 1));
-  return g;
-}
-// a tube through rings [y, rx, rz] (x about cx, z about cz), N sides, open ends; smooth normals
-function tube(rings, N, cx = 0, cz = 0) {
-  const pos = [], idx = [];
-  for (const [y, rx, rz] of rings) for (let k = 0; k < N; k++) { const a = (k / N) * Math.PI * 2; pos.push(cx + Math.sin(a) * rx, y, cz + Math.cos(a) * rz); }
-  for (let r = 0; r + 1 < rings.length; r++) for (let k = 0; k < N; k++) { const a = r * N + k, b = r * N + ((k + 1) % N), c = a + N, d = b + N; if (rings[r][0] > rings[r + 1][0]) idx.push(a, b, c, b, d, c); else idx.push(a, c, b, b, c, d); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2)); return g;
-}
-const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
-export function figure(near) {
-  const parts = [], HIP = 0.53, KNEE = 0.285, SH = 0.805;
-  if (near) {
-    const head = new THREE.SphereGeometry(1, 8, 6).scale(0.05, 0.068, 0.058).translate(0, 0.932, 0.004);
-    parts.push(partGeo(head, 0, 0, 0, 0, (x, y, z) => (y > 0.945 || (z < -0.02 && y > 0.9) ? 4 : 0)));
-    parts.push(partGeo(tube([[0.875, 0.026, 0.028], [0.83, 0.03, 0.032]], 6), 0, 0, 0, 0, 0)); // the neck
-    // the torso, waist down in trousers; a cap at the shoulders
-    const torso = tube([[0.47, 0.1, 0.062], [0.53, 0.104, 0.064], [0.6, 0.088, 0.058], [0.7, 0.1, 0.066], [0.78, 0.124, 0.064], [0.825, 0.1, 0.05], [0.838, 0.035, 0.03]], 8);
-    parts.push(partGeo(torso, 0, 0, 0, 0, (x, y) => (y < 0.565 ? 2 : 1)));
-    for (const s of [-1, 1]) {
-      const cx = s * 0.052;
-      const thigh = tube([[0.56, 0.062, 0.066], [0.45, 0.055, 0.058], [0.36, 0.045, 0.048], [KNEE, 0.038, 0.04]], 6, cx, 0);
-      parts.push(partGeo(thigh, s, 1, HIP, KNEE, 2));
-      const shin = tube([[KNEE, 0.038, 0.04], [0.2, 0.037, 0.042], [0.1, 0.028, 0.03], [0.045, 0.025, 0.027]], 6, cx, 0);
-      parts.push(partGeo(shin, s, 2, HIP, KNEE, 2));
-      parts.push(partGeo(box(0.056, 0.045, 0.152, cx, 0.0225, 0.04), s, 2, HIP, KNEE, 3)); // the shoe
-      const ax = s * 0.138, arm = tube([[0.815, 0.036, 0.038], [0.72, 0.032, 0.034], [0.63, 0.026, 0.028], [0.49, 0.022, 0.024], [0.41, 0.02, 0.026]], 5, ax, 0);
-      parts.push(partGeo(arm, s, 3, SH, 0, (x, y) => (y > 0.665 ? 1 : 0)));
-    }
-  } else {
-    parts.push(partGeo(box(0.1, 0.13, 0.11, 0, 0.935, 0), 0, 0, 0, 0, (x, y) => (y > 0.96 ? 4 : 0)));
-    parts.push(partGeo(box(0.25, 0.27, 0.12, 0, 0.7, 0), 0, 0, 0, 0, 1));
-    parts.push(partGeo(box(0.2, 0.08, 0.11, 0, 0.53, 0), 0, 0, 0, 0, 2));
-    for (const s of [-1, 1]) parts.push(partGeo(box(0.075, 0.53, 0.08, s * 0.052, 0.265, 0), s, 1, HIP, KNEE, (x, y) => (y < 0.05 ? 3 : 2)));
-  }
-  for (const g of parts) for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'aPart', 'aMat'].includes(k)) g.deleteAttribute(k);
-  return mergeGeometries(parts);
-}
+// ---------- the figures: the crew's own human body, simplified, its poses baked (tools/people/crowd.mjs) ----------
+// assets/people/crowd.json + .bin: per level of detail (near, far) the body's vertices' clothing (aMat: 0 skin, 1 shirt,
+// 2 trousers, 3 shoes, 4 hair), its triangles, and per pose (the motion-capture walk's frames, standing, sitting) each
+// vertex's position and normal (half floats; model frame: 1 tall, feet on y = 0, facing +z). The poses go to the GPU as a
+// texture (a row a pose, two texels a vertex: position, normal) that the vertex shader reads by gl_VertexID.
+const PEOPLE = await (async () => {
+  try {
+    const base = new URL('../assets/people/', import.meta.url);
+    const [meta, bin] = await Promise.all([fetch(new URL('crowd.json', base)).then((r) => r.json()), fetch(new URL('crowd.bin', base)).then((r) => r.arrayBuffer())]);
+    const n = meta.frames.count;
+    return { meta, levels: meta.levels.map((L) => {
+      const g = new THREE.BufferGeometry(), vat = new Uint16Array(bin, L.vat, n * L.verts * 8), st = meta.frames.stand, P = new Float32Array(L.verts * 3), N = new Float32Array(L.verts * 3);
+      for (let j = 0; j < L.verts; j++) for (let k = 0; k < 3; k++) { P[j * 3 + k] = THREE.DataUtils.fromHalfFloat(vat[(st * L.verts + j) * 8 + k]); N[j * 3 + k] = THREE.DataUtils.fromHalfFloat(vat[(st * L.verts + j) * 8 + 4 + k]); }
+      g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); // (standing: what the bounds see; the shader reads the pose)
+      g.setAttribute('aMat', new THREE.BufferAttribute(Float32Array.from(new Uint8Array(bin, L.mat, L.verts)), 1));
+      g.setIndex(new THREE.BufferAttribute(new Uint16Array(bin, L.index, L.tris * 3), 1));
+      const tex = new THREE.DataTexture(vat, L.verts * 2, n, THREE.RGBAFormat, THREE.HalfFloatType); tex.needsUpdate = true; // (nearest, no mipmaps: read texel by texel)
+      return { geo: g, tex, verts: L.verts };
+    }) };
+  } catch (e) { console.warn('people unavailable: no crowd', e); return null; }
+})();
 
 // ---------- street furniture (vertex colours, real sizes: m) ----------
 const coloured = (g, hex) => { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute('uv'); const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
@@ -141,8 +113,9 @@ function bin() {
 
 const pack = (hex) => hex; // (sRGB 0xRRGGBB, exact in a float)
 const GLSL_HEAD = `
-attribute vec4 iA; attribute vec4 iB; attribute vec4 iC; attribute vec4 iD; attribute vec4 aPart; attribute float aMat;
+attribute vec4 iA; attribute vec4 iB; attribute vec4 iC; attribute vec4 iD; attribute float aMat;
 uniform float uCrT; uniform vec3 uCrCam; uniform float uCrReach;
+uniform highp sampler2D uCrVat; uniform float uCrStride; uniform float uCrWalkN; uniform float uCrStand; uniform float uCrSit;
 varying vec3 vCrC;
 vec3 crRGB(float f) { vec3 c = vec3(floor(f / 65536.0), mod(floor(f / 256.0), 256.0), mod(f, 256.0)) / 255.0; return c * c; }
 `;
@@ -153,14 +126,15 @@ const GLSL_BODY = `
   float crU = mod(uCrT * crSp + iC.x, 2.0 * crLen), crS = crLen - abs(crU - crLen), crBack = step(crLen, crU) * crWalk;
   vec3 crBase = vec3(iA.x + iB.x * crS, iA.y + iB.z * crS / crLen, iA.z + iB.y * crS);
   float crYaw = mix(iC.w, atan(iB.x, iB.y) + crBack * 3.14159265, crWalk);
-  float crPh = (uCrT * crSp + iC.x) * 4.4 / max(iC.z, 0.5) * 1.7, crSw = sin(crPh) * crWalk, crSit = iC.y;
-  float crK = aPart.y, crLeg = step(0.5, crK) * step(crK, 2.5), crShin = step(1.5, crK) * step(crK, 2.5), crArm = step(2.5, crK);
-  float crHip = crLeg * (aPart.x * crSw * 0.42 - crSit * 1.5) + crArm * (-aPart.x * crSw * 0.36 - crSit * 0.35);
-  float crKnee = crShin * (max(0.0, aPart.x * cos(crPh)) * 0.75 * crWalk + crSit * 1.5);
-  vec3 crP = position, crN = normal; float c, s; vec2 q;
-  c = cos(crKnee); s = sin(crKnee); q = crP.yz - vec2(aPart.w, 0.0); crP.yz = vec2(c * q.x - s * q.y, s * q.x + c * q.y) + vec2(aPart.w, 0.0); crN.yz = vec2(c * crN.y - s * crN.z, s * crN.y + c * crN.z);
-  c = cos(crHip); s = sin(crHip); q = crP.yz - vec2(aPart.z, 0.0); crP.yz = vec2(c * q.x - s * q.y, s * q.x + c * q.y) + vec2(aPart.z, 0.0); crN.yz = vec2(c * crN.y - s * crN.z, s * crN.y + c * crN.z);
-  crP.y -= crSit * (0.53 - 0.47 / iC.z); crP.z += crSit * 0.06;
+  // the pose: walking, the walk's frame from how far they've gone (in their own heights: the bake's stride is in
+  // heights), so the feet keep pace with the ground; standing or sitting, that pose
+  float crSit = iC.y, crF = crWalk > 0.5 ? fract((uCrT * crSp + iC.x) / (max(iC.z, 0.5) * uCrStride)) * uCrWalkN : mix(uCrStand, uCrSit, crSit);
+  float crF0 = floor(crF), crFu = crF - crF0, crF1 = crWalk > 0.5 ? mod(crF0 + 1.0, uCrWalkN) : crF0;
+  ivec2 crT0 = ivec2(gl_VertexID * 2, int(crF0)), crT1 = ivec2(gl_VertexID * 2, int(crF1));
+  vec3 crP = mix(texelFetch(uCrVat, crT0, 0).xyz, texelFetch(uCrVat, crT1, 0).xyz, crFu);
+  vec3 crN = normalize(mix(texelFetch(uCrVat, crT0 + ivec2(1, 0), 0).xyz, texelFetch(uCrVat, crT1 + ivec2(1, 0), 0).xyz, crFu));
+  float c, s;
+  crP.z -= crSit * 0.06; // (sat back on the bench)
   float crFade = 1.0 - smoothstep(uCrReach * 0.85, uCrReach, distance(crBase, uCrCam));
   crP *= iC.z * crFade;
   c = cos(crYaw); s = sin(crYaw);
@@ -175,10 +149,11 @@ const GLSL_BODY = `
 #endif
 `;
 
-function crowdMaterial(U) {
-  const m = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0 });
+function crowdMaterial(U, L) {
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0 }), F2 = PEOPLE.meta.frames;
+  const V = { uCrVat: { value: L.tex }, uCrStride: { value: PEOPLE.meta.stride }, uCrWalkN: { value: F2.walk[1] - F2.walk[0] }, uCrStand: { value: F2.stand }, uCrSit: { value: F2.sit } };
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, FOG, U);
+    Object.assign(s.uniforms, FOG, U, V);
     s.vertexShader = GLSL_HEAD + s.vertexShader.replace('#include <beginnormal_vertex>', GLSL_BODY).replace('#include <begin_vertex>', 'vec3 transformed = crP;');
     s.fragmentShader = 'varying vec3 vCrC;\n' + s.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.rgb *= vCrC;');
   };
@@ -204,15 +179,15 @@ export class Crowd {
   constructor(world) {
     this.w = world; const lv = TIER[world.qName] ?? 0;
     this.level = lv; this.L = LEVELS[lv];
-    this.on = !!this.L && world.loc?.id === 'nyc' && !!world.layout && !!world.real?.meta && typeof document !== 'undefined';
+    this.on = !!this.L && !!PEOPLE && world.loc?.id === 'nyc' && !!world.layout && !!world.real?.meta && typeof document !== 'undefined';
     this.stats = { chunks: 0, people: 0, furn: 0, near: 0, far: 0, furnDrawn: 0, genMax: 0, gatherMax: 0, gathers: 0 };
     if (!this.on) return;
     const meta = world.real.meta, ll = (a) => { const [x, z] = toLocal(meta, a[0], a[1]); return [x, z, a[2], a[3]]; };
     this.hot = HOT.map(ll); this.pedHot = PED_HOT.map(ll); this.ts = this.hot[0];
     this.U = { uCrT: { value: 0 }, uCrCam: { value: new THREE.Vector3() }, uCrReach: { value: this.L.reach } };
-    this.mat = crowdMaterial(this.U);
+    this.mat = crowdMaterial(this.U, PEOPLE.levels[0]); this.matFar = crowdMaterial(this.U, PEOPLE.levels[1]); // (one program: the levels differ only in their pose texture)
     this.group = new THREE.Group(); this.group.name = 'crowd'; this.group.matrixAutoUpdate = false;
-    this.near = crowdMesh(figure(true), this.mat, 512); this.far = crowdMesh(figure(false), this.mat, 2048);
+    this.near = crowdMesh(PEOPLE.levels[0].geo, this.mat, 512); this.far = crowdMesh(PEOPLE.levels[1].geo, this.matFar, 2048);
     this.near.name = 'crowd.near'; this.far.name = 'crowd.far';
     this.group.add(this.near, this.far); world.group.add(this.group);
     this.furnKinds = [];

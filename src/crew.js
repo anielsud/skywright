@@ -402,6 +402,7 @@ class Kit {
 // ---------- the rig ----------
 // Bones (flat, all children of the rig root; transforms in rig space)
 const B = { hips: 0, spine: 1, head: 2, uArmR: 3, fArmR: 4, uArmL: 5, fArmL: 6, thighR: 7, shinR: 8, thighL: 9, shinL: 10, ctlA: 11, ctlB: 12, pedR: 13, pedL: 14, ctlC: 15, handR: 16, handL: 17 };
+export const BONES = Object.freeze({ ...B }); // (the rig's bones, for tools/people/crowd.mjs)
 const NB = 18;
 const DIM = { lean: 0.2, spine: 0.5, shoulderW: 0.19, shoulderUp: 0.44, upper: 0.29, fore: 0.27, hand: 0.05, hipW: 0.1, thigh: 0.45, shin: 0.43, ankle: 0.07 };
 
@@ -733,15 +734,18 @@ class Rig {
   // floor (to within a few cm: the capture's proportions aren't this body's).
   standFrameMocap(s) {
     const D = this.D, p = this.p, q = this.q, G = GAIT, n = G.n, L = D.thigh + D.shin, M4 = new THREE.Matrix4();
-    const sp = Math.max(0, s.speed || 0), { go, run } = gaitMix(sp), air = clamp(s.air || 0, 0, 1), lean = clamp(s.lean || 0, -0.4, 0.4);
+    const sp = Math.max(0, s.speed || 0), { go, run } = gaitMix(sp), air = clamp(s.air || 0, 0, 1), lean = clamp(s.lean || 0, -0.4, 0.4), sit = clamp(s.sit || 0, 0, 1);
     const f = ((((s.phase || 0) % 1) + 1) % 1) * n, i0 = Math.floor(f) % n, i1 = (i0 + 1) % n, u = f - Math.floor(f);
     const Wf = G.clips.walk.frames, Rf = G.clips.run.frames, roll = new THREE.Quaternion().setFromAxisAngle(V(0, 0, -1), lean * 0.6);
     const TUCK = { thighR: V(0.05, -0.55, -0.83), shinR: V(0.03, -0.95, 0.3), thighL: V(-0.05, -0.75, -0.6), shinL: V(-0.03, -0.9, 0.45), footR: V(0, -0.5, -0.86), footL: V(0, -0.5, -0.86), uArmR: V(0.5, -0.5, -0.4), uArmL: V(-0.5, -0.5, -0.4), fArmR: V(0.3, 0.2, -0.9), fArmL: V(-0.3, 0.2, -0.9) };
+    // sitting (on a bench: s.sit): thighs forward, shins down, feet flat, sat back a little, hands on the thighs
+    const SIT = { thighR: V(0.06, -0.05, -1), thighL: V(-0.06, -0.05, -1), shinR: V(0.02, -1, 0.05), shinL: V(-0.02, -1, 0.05), footR: V(0, -0.3, -0.95), footL: V(0, -0.3, -0.95), spine: V(0, 1, 0.12), head: V(0, 1, -0.05), uArmR: V(0.12, -0.95, -0.35), uArmL: V(-0.12, -0.95, -0.35), fArmR: V(0.05, -0.25, -1), fArmL: V(-0.05, -0.25, -1), hipAx: V(1, 0, 0), shAx: V(1, 0, 0) };
     const at = (k) => {
       const w = Wf[i0][k].clone().lerp(Wf[i1][k], u), r = Rf[i0][k].clone().lerp(Rf[i1][k], u);
       if (k === 'hips') { const h = w.lerp(r, run); return h.lerp(G.rest.hips, 1 - go); }
       const v = w.normalize().lerp(r.normalize(), run).normalize().lerp(G.rest[k], 1 - go).normalize();
       if (air && TUCK[k]) v.lerp(TUCK[k].clone().normalize(), air).normalize();
+      if (sit && SIT[k]) v.lerp(SIT[k].clone().normalize(), sit).normalize();
       return v.applyQuaternion(roll);
     };
     const dir = {}; for (const k of ['hipAx', 'shAx', 'spine', 'head', 'thighR', 'shinR', 'footR', 'uArmR', 'fArmR', 'thighL', 'shinL', 'footL', 'uArmL', 'fArmL']) dir[k] = at(k);
@@ -757,7 +761,7 @@ class Rig {
     const ah = D.ankleH ?? 0.07, fl = 0.16 * L / 0.9, sole = (a, fd) => Math.min(a.y - ah, a.y + fd.y * fl - 0.02);
     let y = this.floorY + hp.y * L * 0.98;
     const low = Math.min(sole(aR, dir.footR), sole(aL, dir.footL)) + y, gap = low - this.floorY;
-    if (!air && (gap < 0 || gap < 0.05 * (1 - run * 0.6))) y -= gap; // (planted: exactly on it; a running stride's flight keeps its lift)
+    if (!air && (sit > 0.5 || gap < 0 || gap < 0.05 * (1 - run * 0.6))) y -= gap; // (sitting: the feet on the floor set the seat's height) // (planted: exactly on it; a running stride's flight keeps its lift)
     const up = V(0, y, 0); for (const v of [hipAt, hR, hL, kR, kL, aR, aL]) v.add(up);
     p[B.hips].copy(hipAt); basis(V(0, 1, 0).lerp(dir.spine, 0.3), dir.hipAx, q[B.hips]);
     // the spine and head: along their captured directions, turned with the shoulders
@@ -2269,6 +2273,8 @@ function figureGeometry(rig) {
     at(B.head, capAB(V(-0.1, hc.y - 0.02, hc.z - 0.005), V(-0.035, hc.y - 0.052, hc.z - 0.098), 0.004, 0.005), 0x15161a, 'rubber'); // boom mic
     at(B.head, ellipsoid(V(-0.032, hc.y - 0.054, hc.z - 0.1), 0.009, 0.008, 0.01), 0x15161a, 'rubber');
     if (o.glasses) aviators();
+  } else if (o.head === 'bare') { // nothing on the head: the face and the hair (people about town: crowd.js)
+    face(); if (o.glasses) aviators();
   } else if (o.head === 'cap') {
     face();
     // a baseball cap: six-panel crown down to just above the ears, a button on top, the brim forward, curved and tipped down
