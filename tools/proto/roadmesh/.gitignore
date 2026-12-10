@@ -1,0 +1,6 @@
+out/
+ref/*
+!ref/*.py
+roadmesh_rs/target/
+*.so
+__pycache__/
