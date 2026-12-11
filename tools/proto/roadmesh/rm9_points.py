@@ -92,6 +92,40 @@ def smooth_offsets(ss, offs, sigma=0.12, reach=3.0):
     # fade to 0 over 2 m where the measured stretch ends, so the line rejoins the outline smoothly
     d = np.min(np.abs(ss[:, None] - ss[ok][None, :]), axis=1); out *= np.clip((reach - d) / 2.0, 0, 1) ** 0 if False else 1
     return out
+def run_offsets(ss, offs, gm, pen=3.0, reach=3.0):
+    """a manufactured kerb on the measured step: the offsets along the city line as few straight pieces as possible (segmented
+    least squares, >= 15 measured samples per piece, each new piece costs 3 m2 of squared misfit: only a sustained change of
+    kerb line starts one), blended over ~3 m between pieces; beyond `reach` m from any measured sample the city line itself.
+    Errs on the side of oversmoothing: kerbs are built straight, roads are a defined width"""
+    ok = np.isfinite(offs)
+    if ok.sum() < 4: return np.zeros(len(ss))
+    with np.errstate(all='ignore'), __import__('warnings').catch_warnings():
+        __import__('warnings').simplefilter('ignore')
+        rm = np.nanmedian(np.lib.stride_tricks.sliding_window_view(np.pad(offs, 3, constant_values=np.nan), 7), axis=1)
+    ok &= np.abs(offs - rm) < 0.4
+    xs, ys = ss[ok], offs[ok]; n = len(xs)
+    if n < 4: return np.zeros(len(ss))
+    c1 = np.r_[0, np.cumsum(np.ones(n))]; cx = np.r_[0, np.cumsum(xs)]; cy = np.r_[0, np.cumsum(ys)]; cxx = np.r_[0, np.cumsum(xs * xs)]; cxy = np.r_[0, np.cumsum(xs * ys)]; cyy = np.r_[0, np.cumsum(ys * ys)]
+    def fitc(i, j):   # samples i..j-1: least-squares line, its SSE
+        m = c1[j] - c1[i]; sx = cx[j] - cx[i]; sy = cy[j] - cy[i]; sxx = cxx[j] - cxx[i]; sxy = cxy[j] - cxy[i]; syy = cyy[j] - cyy[i]
+        d = m * sxx - sx * sx
+        if m < 2 or d < 1e-9: return (syy - sy * sy / max(m, 1)), 0.0, sy / max(m, 1)
+        k = (m * sxy - sx * sy) / d; b0 = (sy - k * sx) / m; return max(syy - 2 * k * sxy - 2 * b0 * sy + k * k * sxx + 2 * k * b0 * sx + m * b0 * b0, 0.0), k, b0
+    MINP = 15; best = np.full(n + 1, np.inf); best[0] = 0.0; arg = np.zeros(n + 1, int)
+    for j in range(MINP, n + 1):
+        for i in range(0, j - MINP + 1):
+            if not np.isfinite(best[i]): continue
+            v = best[i] + fitc(i, j)[0] + pen
+            if v < best[j]: best[j] = v; arg[j] = i
+    if not np.isfinite(best[n]): return np.zeros(len(ss))
+    cuts = [n]
+    while cuts[-1] > 0: cuts.append(arg[cuts[-1]])
+    cuts = cuts[::-1]; out = np.zeros(len(ss)); edges_ = [xs[0] - reach] + [(xs[cuts[q] - 1] + xs[cuts[q]]) / 2 for q in range(1, len(cuts) - 1)] + [xs[-1] + reach]
+    for q in range(len(cuts) - 1):
+        _, k, b0 = fitc(cuts[q], cuts[q + 1]); m_ = (ss >= edges_[q]) & (ss <= edges_[q + 1]); out[m_] = k * ss[m_] + b0
+    near = np.min(np.abs(ss[:, None] - xs[None, :]), axis=1) <= reach; out[~near] = 0.0
+    from scipy.ndimage import gaussian_filter1d as _g1
+    return np.clip(_g1(out, 3.0, mode='nearest'), -1.5, 1.5)
 def snap_kerbs(rb, sw, md):
     from shapely.geometry import Polygon as P_
     K = _kerb_surface(); kgrid = K['grid']
@@ -123,7 +157,7 @@ def snap_kerbs(rb, sw, md):
             offs = kgrid.kerb_offsets(np.ascontiguousarray(Aa), np.ascontiguousarray(t), np.ascontiguousarray(nn), good, -1.5, 1.5, 0.05)
             if not np.isfinite(offs).any(): continue
             report['step_found'] += int(np.isfinite(offs).sum())
-            use = smooth_offsets(ss, offs)
+            use = run_offsets(ss, offs, gm)
             if len(ss) > 1:
                 tap = np.clip(np.minimum(ss, ss[-1] - ss) / 2.0, 0, 1); use = use * tap
             newpts = Aa + nn * use[:, None]; newpts[0], newpts[-1] = Aa[0], Aa[-1]
@@ -178,9 +212,15 @@ np.add.at(_cnt, (_j[_ok], _i[_ok]), 1); _m = ndimage.binary_opening(ndimage.bina
 _rings = [Polygon(np.c_[x0 + (sg[:, 0] + .5) * 0.5, z0 + (sg[:, 1] + .5) * 0.5]).buffer(0) for sg in contour05(np.arange(_nx + 2) - 1, np.arange(_nz + 2) - 1, np.pad(_m, 1)) if len(sg) >= 4]
 _dk = Polygon()
 for _r in sorted([r for r in _rings if r.area > 1], key=lambda r: -r.area): _dk = _dk.symmetric_difference(_r)
-up = _dk.simplify(0.15).buffer(0).difference(unary_union([rb, sw, md]).buffer(0.05))
+TS = layer('transport_struct')   # (city 'Transportation Structures': highway structures the roadbed layer leaves out)
+up = unary_union([_dk.simplify(0.15).buffer(0), TS]).difference(unary_union([rb, sw, md]).buffer(0.05))
 up = unary_union([q_ for q_ in getattr(up, 'geoms', [up]) if isinstance(q_, Polygon) and q_.area > 2.0 and q_.area / max(q_.length / 2, 1e-6) > 0.4]) if not up.is_empty else Polygon()
+if __import__('os').environ.get('RM9_MODEL'):   # (road model: ground roads without kerbs are their drawn outline; city roadbed that is theirs but outside it is trimmed)
+    import pickle as _pk; _MG = _pk.loads((D / f'rm33_{A}_model.pkl').read_bytes()); _G, _TR = _MG['ground_polys'], _MG['ground_trim']
+    _PT = _MG.get('postscan_trim', Polygon()); rb = rb.difference(_PT); sw = sw.difference(_MG.get('postscan_trim_sw', Polygon()))   # (under a bridge built after the scan: the old roadbed is no road; sidewalks there are still real)
+    rb = rb.difference(_TR).union(_G).buffer(0); sw = sw.difference(_G).buffer(0); md = md.difference(_G).buffer(0); up = up.difference(_G).buffer(0)   # (up keeps deck coverage: not trimmed)
 OUTL = {1: rb, 2: sw, 3: md, 4: up}
+import pickle; (D / f'rm9_{A}_outlines.pkl').write_bytes(pickle.dumps({'rb': rb, 'sw': sw, 'md': md, 'up': up}))
 from PIL import Image, ImageDraw
 def raster(geoms, res):
     """class map: each class rendered on its own mask (outer filled, holes cleared), later classes override earlier ones only
@@ -195,6 +235,13 @@ def raster(geoms, res):
         out[np.asarray(im, bool)] = v
     return out
 FINE = 0.1
+OUTL_GR = raster([(1, unary_union(list(OUTL.values())))], GR).astype(bool)   # (outline on the coverage grid)
+# road model (rm33, RM9_MODEL=1): the deck sheet is meshed inside the decks' own road outlines (drawn from the deck points), not
+# the city outlines, which on a bridge are the roads below it; everything on a deck is roadbed
+MODEL_DECK = None
+if __import__('os').environ.get('RM9_MODEL'):
+    import pickle as _pk; _MD = _pk.loads((D / f'rm33_{A}_model.pkl').read_bytes()); MODEL_DECK = _MD['deck_polys']; DCH = _MD.get('deck_chunks', [])
+    DECK_GR = raster([(1, MODEL_DECK)], GR).astype(bool)
 clsF = raster([(4, up), (2, sw), (3, md), (1, rb)], FINE)            # 0.1 m class map: point labels, boundary distance
 log('outlines', {c: round(g.area) for c, g in OUTL.items()})
 
@@ -203,7 +250,10 @@ p = pts_file()
 x, z, y, k = p['x'], p['z'], p['y'], p['cls']
 fi, fj = ((x - x0) / FINE).astype(int), ((z - z0) / FINE).astype(int); inb = (fi >= 0) & (fi < clsF.shape[1]) & (fj >= 0) & (fj < clsF.shape[0])
 pc = np.zeros(len(x), np.uint8); pc[inb] = clsF[fj[inb], fi[inb]]
-keep = pc > 0; x, z, y, k, pc = x[keep], z[keep], y[keep], k[keep], pc[keep]; _PTS.clear()
+INDECK = np.zeros(len(x), bool)
+if MODEL_DECK is not None:   # (points inside the decks' own outlines are kept, whatever the city outlines below say)
+    _DF = raster([(1, MODEL_DECK)], FINE).astype(bool); INDECK[inb] = _DF[fj[inb], fi[inb]]; pc[INDECK & (pc == 0)] = 4
+keep = pc > 0; x, z, y, k, pc, INDECK = x[keep], z[keep], y[keep], k[keep], pc[keep], INDECK[keep]; _PTS.clear()
 # held: points more than BLUR from a material boundary (the kerb face itself is not held to the tolerance); rm9 took
 # distance_transform_edt of the 0.1 m edge cells > BLUR, i.e. no edge cell within 4.5 cells (d^2 <= 20)
 HELD = RS.held_mask(clsF, ((x - x0) / FINE).astype(np.int64).clip(0, clsF.shape[1] - 1), ((z - z0) / FINE).astype(np.int64).clip(0, clsF.shape[0] - 1), int(np.floor((BLUR / FINE) ** 2 + 1e-9)))
@@ -362,14 +412,30 @@ def prep_level(s, pidx, lab, L, real, cliff, osc):
     if i0 == 0: cov[:, :2] |= cov[:, 2:3]
     if i1 == nx: cov[:, -2:] |= cov[:, -3:-2]
     cov &= ~CL
+    # thin unscanned strips inside the outline (<= ~2 m wide: a building's shadow, a parked truck along the kerb) are surface:
+    # the outline, not the scan's coverage, sets the edge there. Wider unscanned areas stay out (filled later), as do strips
+    # over another level or across a barrier
+    _in = (DECK_GR if (MODEL_DECK is not None and s == 1) else OUTL_GR)[j0:j1, i0:i1]; _miss = _in & ~cov; _big = ndimage.binary_opening(_miss, iterations=2)
+    cov |= _miss & ~_big & ~ndimage.binary_dilation(others | OS | CL, iterations=1)
     _block = ndimage.binary_dilation(others | OS, iterations=1)   # grow a level by one cell towards anything that isn't another level
     cov |= ndimage.binary_dilation(cov, iterations=1) & ~_block
     cvp = np.pad(cov, 1)   # (closed contours: a coverage touching the box edge must not leave open contour lines)
     rings_ = [Polygon(np.c_[x0 + (sg[:, 0] + .5) * GR, z0 + (sg[:, 1] + .5) * GR]).buffer(0) for sg in contour05(np.arange(w_ + 2) - 1 + i0, np.arange(h_ + 2) - 1 + j0, cvp) if len(sg) >= 4]
     cg = Polygon()
     for r_ in sorted([r_ for r_ in rings_ if r_.area > 1], key=lambda r_: -r_.area): cg = cg.symmetric_difference(r_)
-    cg = cg.buffer(0.25).simplify(0.15)   # (half a coverage cell of slack: the outline, not the coverage grid, sets the edge)
-    dom = {c: g.intersection(cg).buffer(0) for c, g in OUTL.items()}   # (whole layers: a clipped layer starts rings elsewhere, and the simplified chains differ)
+    cg = cg.buffer(0.25).buffer(0.75, join_style='round').buffer(-0.75, join_style='round').simplify(0.15)   # (half a cell of slack; closed by 0.75 m: notches in the edge of a real unscanned area filled; no opening, which deletes thin real coverage beside walls)
+    if MODEL_DECK is not None and s == 1:   # (this deck level: only the outline pieces at its level, judged by its own points)
+        _sel = []
+        for _pp, _hc in DCH:
+            _b = _pp.bounds; _m = (px >= _b[0]) & (px <= _b[2]) & (pz >= _b[1]) & (pz <= _b[3])
+            if _m.sum() < 3: continue
+            _inn = shapely.contains_xy(_pp, px[_m], pz[_m])
+            if _inn.sum() >= 3 and abs(float(np.median(py[_m][_inn])) - _hc) < 1.0: _sel.append(_pp)
+        _lvd = unary_union(_sel).buffer(1.0, join_style='mitre').buffer(-1.0, join_style='mitre') if _sel else Polygon()
+        _src = {1: _lvd, 2: Polygon(), 3: Polygon(), 4: Polygon()}
+    else: _src = OUTL
+    _cgd = cg.buffer(3.0) if (MODEL_DECK is not None and s == 1) else cg   # (a deck's sides are its drawn outline wherever the scan comes within 3 m of it)
+    dom = {c: g.intersection(_cgd).buffer(0) for c, g in _src.items()}   # (whole layers: a clipped layer starts rings elsewhere, and the simplified chains differ)
     dom = {c: MultiPolygon([q for q in getattr(g, 'geoms', [g]) if isinstance(q, Polygon) and q.area > 1.0]) for c, g in dom.items()}
     area = {c: g.area for c, g in dom.items()}
     if sum(area.values()) < 10: return None
@@ -377,14 +443,29 @@ def prep_level(s, pidx, lab, L, real, cliff, osc):
     held = HELD[pidx]
     # boundary chains from the domain vectors, simplified (plan 0.15 m)
     bounds = unary_union([g_.boundary for g_ in dom.values() if not g_.is_empty]); chains = shapely.line_merge(bounds) if bounds.geom_type == 'MultiLineString' else bounds; chains = list(getattr(chains, 'geoms', [chains]))
-    BP, BS = [], []
-    for ch in chains:
-        q = np.asarray(shapely.simplify(ch, XY_TOL).coords)
-        k0 = len(BP); BP.extend(q.tolist()); BS.extend([(k0 + i, k0 + i + 1) for i in range(len(q) - 1)])
-    BP = np.asarray(BP); BS = np.asarray(BS)
-    key = np.round(BP / 0.01).astype(np.int64); _, inv = np.unique(key[:, 0] * 100_000_000 + key[:, 1], return_inverse=True)
-    UB = np.zeros((inv.max() + 1, 2)); UB[inv] = BP; BS = np.unique(np.sort(inv[BS], 1), axis=0); BS = BS[BS[:, 0] != BS[:, 1]]
-    t = tr.triangulate({'vertices': UB, 'segments': BS}, 'pQ')
+    def boundary_cdt(seg_len, tol=XY_TOL, chs=None):
+        BP, BS = [], []
+        for ch in (chains if chs is None else chs):
+            q = shapely.simplify(ch, tol); q = np.asarray((shapely.segmentize(q, seg_len) if seg_len else q).coords)   # (vertices every <= 3 m: long straight kerbs make sliver triangles otherwise)
+            k0 = len(BP); BP.extend(q.tolist()); BS.extend([(k0 + i, k0 + i + 1) for i in range(len(q) - 1)])
+        BP = np.asarray(BP); BS = np.asarray(BS)
+        key = np.round(BP / 0.01).astype(np.int64); _, inv = np.unique(key[:, 0] * 100_000_000 + key[:, 1], return_inverse=True)
+        UB = np.zeros((inv.max() + 1, 2)); UB[inv] = BP; BS = np.unique(np.sort(inv[BS], 1), axis=0); BS = BS[BS[:, 0] != BS[:, 1]]
+        return UB, BS, tr.triangulate({'vertices': UB, 'segments': BS}, 'pQ')
+    # (Triangle refuses near-touching input: retry without the added points, then on a 1 cm grid, then simplified more)
+    _snap = None
+    for _try in range(4):
+        try:
+            if _try == 0: UB, BS, t = boundary_cdt(3.0)
+            elif _try == 1: UB, BS, t = boundary_cdt(None)
+            else:
+                if _snap is None:
+                    _b = shapely.set_precision(unary_union([g_.boundary for g_ in dom.values() if not g_.is_empty]), 0.01); _m = shapely.line_merge(_b) if _b.geom_type == 'MultiLineString' else _b; _snap = list(getattr(_m, 'geoms', [_m]))
+                UB, BS, t = boundary_cdt(None, XY_TOL * (1 if _try == 2 else 2), _snap)
+            break
+        except RuntimeError:
+            DENSIFY_FAILED.append((s, _try))
+            if _try == 3: raise
     X0, Tt, S0 = t['vertices'], t['triangles'], t.get('segments', BS)
     # material classes on the 0.1 m grid, on a window around the boundary vertices
     ci0, cj0 = int(np.floor((X0[:, 0].min() - x0) / FINE)) - 2, int(np.floor((X0[:, 1].min() - z0) / FINE)) - 2
@@ -401,10 +482,28 @@ def run_level(P):
     r['rust_s'] = time.time() - T0
     return r
 
+def fill_heights(X, Ycl, Tf, tcf):
+    """vertices of a class's triangles with no height of that class (no point within 3 m: an unscanned strip) get one from a
+    smooth (harmonic) fill over that class's triangles, the measured vertices fixed"""
+    from scipy import sparse as _sp
+    from scipy.sparse.linalg import spsolve as _ss
+    Ycl = Ycl.copy()
+    for c in range(1, 5):
+        Tc = Tf[tcf == c]
+        if not len(Tc): continue
+        vs = np.unique(Tc); h = Ycl[vs, c - 1]; miss = ~np.isfinite(h)
+        if not miss.any() or miss.all(): continue
+        loc = -np.ones(len(X), int); loc[vs] = np.arange(len(vs)); E_ = np.unique(np.sort(loc[np.r_[Tc[:, [0, 1]], Tc[:, [1, 2]], Tc[:, [2, 0]]]], 1), axis=0)
+        W_ = _sp.csr_matrix((np.ones(2 * len(E_)), (np.r_[E_[:, 0], E_[:, 1]], np.r_[E_[:, 1], E_[:, 0]])), shape=(len(vs), len(vs))); L_ = (_sp.diags(np.asarray(W_.sum(1)).ravel()) - W_).tocsr()
+        A_ = (L_[miss][:, miss] + _sp.identity(int(miss.sum())) * 1e-9).tocsc(); hn = h.copy(); hn[miss] = _ss(A_, -L_[miss][:, ~miss] @ h[~miss])
+        lone = np.abs(hn[miss]) < 1e-6; hn[np.flatnonzero(miss)[lone]] = np.nan
+        Ycl[vs, c - 1] = hn
+    return Ycl
 def post_level(P, r):
     s, px, pz, pcl, held = P['s'], P['px'], P['pz'], P['pcl'], P['held']
     X, Ycl, Tf, tcf, res_, py = r['X'], r['Y'], r['T'], r['tc'], r['res'], r['py']
     badp = np.abs(np.nan_to_num(res_, nan=0.0)) > TOL
+    Ycl = fill_heights(X, Ycl, Tf, tcf)
     BADPTS.append(np.c_[px[badp], pz[badp], py[badp], res_[badp], np.full(badp.sum(), s)])
     # kerbs: shared boundary edges between roadbed and sidewalk/median triangles; height step per end
     Ed = np.sort(Tf[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), 1); kt = np.repeat(np.arange(len(Tf)), 3)
@@ -438,7 +537,7 @@ def post_level(P, r):
     return {'X': X, 'Y': Ycl, 'T': Tf, 'tc': tcf, 'struct': struct, 'stats': st, 'dom': P['dom']}
 
 from concurrent.futures import ThreadPoolExecutor
-BADPTS = []
+BADPTS = []; DENSIFY_FAILED = []
 out = {}
 def merge_parts(parts):
     """one mesh from several disconnected level meshes (vertex arrays concatenated)"""
@@ -451,6 +550,7 @@ def merge_parts(parts):
     dom = {c: unary_union([d_[c] for d_ in doms]) for c in doms[0]}
     return {'X': np.vstack(Xs), 'Y': np.vstack(Ys), 'T': np.vstack(Ts), 'tc': np.concatenate(tcs), 'struct': np.concatenate(sts), 'stats': st, 'dom': dom}
 # all levels of both sheets: Python prepares each level in turn while the pool meshes the ones already prepared (largest first)
+if MODEL_DECK is not None: pc[(sheet == 1) & INDECK] = 1   # (everything on a deck is roadbed: its points are class 1 for the deck mesh's heights)
 POOL = ThreadPoolExecutor(max_workers=int(__import__('os').environ.get('RM_THREADS', '8')))
 jobs = {0: [], 1: []}
 for s, name in ((0, 'ground'), (1, 'deck')):
