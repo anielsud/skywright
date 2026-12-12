@@ -8,12 +8,12 @@
   "road_on_median_m2": 0.0,
   "median_in_lanes_m2": 0.0,
   "cracks": 1,
-  "road_steps": 15,
+  "road_steps": 8,
   "lumps": 0,
   "roadbed_precision": 0.997,
   "roadbed_recall": 0.93,
   "ground_dz_p50": 0.04,
-  "ground_dz_p95": 0.178,
+  "ground_dz_p95": 0.177,
   "cases_failed": 0
  },
  "cases": {}
