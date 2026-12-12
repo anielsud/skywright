@@ -176,6 +176,11 @@ for li in sorted(LIVE, key=lambda q: (RANK.get(M[q]['cls'], 7), -len(M[q]['Q']))
             if connected(m['wid'][k], M[h_]['wid'][LT[h_].query(m['Q'][k])[1]]): tgt[k] += wh[k] * (zh[k] - tgt[k]); anc[k] |= wh[k] > 0.999
     if anc.any() and not anc.all(): PROF[li] = m['h'] + whit(tgt - m['h'], np.where(anc, 1e3, 1.0), 1e4); REP['anchored'] += int(anc.sum())
     done.append(li)
+_LC = {}
+def lines_joined(a, b):
+    k = (min(a, b), max(a, b))
+    if k not in _LC: _LC[k] = a == b or any(connected(w1, w2) for w1 in np.unique(M[a]['wid']) for w2 in np.unique(M[b]['wid']))
+    return _LC[k]
 def blend_z(P, lines, deck, lead=None):
     """the surface at P from the given roads' parts on (deck=True) or off a deck: the road holding the point most leads; roads
     within 1 m of its height blend in by weight; outside every road (a corner, a gap) by distance over the roads within 15 m"""
@@ -184,7 +189,8 @@ def blend_z(P, lines, deck, lead=None):
     W_, Z_, D_ = np.array(W_), np.array(Z_), np.array(D_); n = len(P); none = W_.max(0) <= 0
     if lead is None: lead = np.where(none, np.argmin(D_, 0), np.argmax(W_ - 1e-9 * D_, 0))
     zl = Z_[lead, np.arange(n)]
-    ag = np.abs(Z_ - zl) < 1.0; Wf = np.where(none[None], np.where((D_ < 15) & ag, 1.0 / (D_ + 0.5) ** 2, 0.0), W_ * ag); Wf[lead, np.arange(n)] = np.maximum(Wf[lead, np.arange(n)], 1e-6)
+    J = np.array([[lines_joined(a, b) for b in lines] for a in lines]); jl = J[:, lead]   # (roads joined to the lead blend with it within 1 m; others only where they agree within 15 cm)
+    ag = (np.abs(Z_ - zl) < 1.0) & (jl | (np.abs(Z_ - zl) < 0.15)); Wf = np.where(none[None], np.where((D_ < 15) & ag, 1.0 / (D_ + 0.5) ** 2, 0.0), W_ * ag); Wf[lead, np.arange(n)] = np.maximum(Wf[lead, np.arange(n)], 1e-6)
     return (Wf * Z_).sum(0) / Wf.sum(0)
 def lead_of(P, lines, deck):
     """the road holding each point most (by weight; outside every road, the nearest): an index into lines"""
@@ -366,4 +372,10 @@ for li in LIVE:
 (OUT / f'rm40_{A}_edges.pkl').write_bytes(pickle.dumps(EDG))
 tarea = lambda P: np.abs((P[:, 1, 0] - P[:, 0, 0]) * (P[:, 2, 1] - P[:, 0, 1]) - (P[:, 2, 0] - P[:, 0, 0]) * (P[:, 1, 1] - P[:, 0, 1])) / 2
 REP |= {'verts': int(len(V)), 'tris': int(len(T)), 'walls': len(WALL), 'area_m2': {k: round(float(tarea(V[T[cls == c]]).sum())) for k, c in (('road', 1), ('sidewalk', 2), ('median', 3), ('terrain', 4))}}
+if os.environ.get('NET_PROBE'):
+    x_, z_, d_ = map(float, os.environ['NET_PROBE'].split(',')); P_ = np.array([[x_, z_]]); DK = d_ > 0
+    for li in (LIVE):
+        w, zz, dd = surf(li, P_, DK)
+        if w[0] > 0 or dd[0] < 6: print('  probe line', li, M[li]['name'][:20], 'w', round(float(w[0]), 2), 'z', round(float(zz[0]), 2), 'dout', round(float(dd[0]), 2), 'joined to 4:', lines_joined(li, 4))
+    print('  blend', blend_z(P_, GL if not DK else LIVE, DK))
 tick('out'); (OUT / f'net_{A}.json').write_text(json.dumps(REP, indent=1)); print(A, json.dumps(REP))
