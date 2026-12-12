@@ -156,10 +156,18 @@ for li in LIVE:
     Lm, Rm = m['Lm'].copy(), m['Rm'].copy(); ok = np.isfinite(Lm) & far
     for arr in (Lm, Rm):
         md = runmed(np.where(ok, arr, np.nan)); ok &= ~(np.abs(arr - md) > 1.5)
-    W0 = np.full(n, np.nan)
-    for w_ in np.unique(m['wid']):
-        k = m['wid'] == w_; tg = WT.get(int(w_), {}); lanes = float(str(tg.get('lanes', '1' if tg.get('oneway') == 'yes' else '2')).split(';')[0] or 1)
-        W0[k] = float(np.median((Rm - Lm)[k & ok])) if (k & ok).sum() >= 8 else lanes * 3.5 + (1.5 if m['cls'] in NOKERB or 'link' in m['cls'] else 0.5)
+    W0 = np.full(n, np.nan); wm_ = Rm - Lm; fin_ = np.isfinite(wm_) & (wm_ >= 2.5) & (wm_ <= 30)
+    for w_ in np.unique(m['wid']):   # (a way's width: its measurements away from junctions; a short way between junctions (a bridge span): all its own, by median)
+        k = m['wid'] == w_
+        if (k & ok).sum() >= 8: W0[k] = float(np.median(wm_[k & ok]))
+        elif (k & fin_).sum() >= 5: W0[k] = float(np.median(wm_[k & fin_]))
+    for w_ in np.unique(m['wid']):   # (none: the nearest measured way along the line - a street keeps its width across a short piece; else OSM's lanes)
+        k = m['wid'] == w_
+        if np.isfinite(W0[k]).all(): continue
+        meas = np.flatnonzero(np.isfinite(W0))
+        if len(meas): kk = np.flatnonzero(k); W0[k] = W0[meas[np.argmin(np.abs(meas[:, None] - kk[None, :]).min(1))]]
+        else:
+            tg = WT.get(int(w_), {}); lanes = float(str(tg.get('lanes', '1' if tg.get('oneway') == 'yes' else '2')).split(';')[0] or 1); W0[k] = lanes * 3.5 + (1.5 if m['cls'] in NOKERB or 'link' in m['cls'] else 0.5)
     W0 = uniform_filter1d(uniform_filter1d(W0, 21, mode='nearest'), 21, mode='nearest')
     wt = np.where(ok, 1.0, 0.02); C = np.where(ok, (Lm + Rm) / 2, 0.0); Wm = np.where(ok, Rm - Lm, W0)
     C[[0, -1]] = 0.0; wc = wt.copy(); wc[[0, -1]] = 50.0

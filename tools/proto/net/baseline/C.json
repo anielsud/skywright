@@ -1,19 +1,19 @@
 {
  "metrics": {
-  "own_level_pct": 99.79,
-  "flags_gt1m": 3,
-  "holes_m": 627,
-  "steep_m2": 5.9,
+  "own_level_pct": 99.74,
+  "flags_gt1m": 4,
+  "holes_m": 519,
+  "steep_m2": 6.3,
   "median_on_roadbed_m2": 0.0,
   "road_on_median_m2": 41.9,
   "median_in_lanes_m2": 0.0,
-  "cracks": 70,
-  "road_steps": 158,
-  "lumps": 12,
-  "roadbed_precision": 0.992,
+  "cracks": 77,
+  "road_steps": 159,
+  "lumps": 10,
+  "roadbed_precision": 0.99,
   "roadbed_recall": 0.992,
   "ground_dz_p50": 0.042,
-  "ground_dz_p95": 0.213,
+  "ground_dz_p95": 0.218,
   "cases_failed": 0
  },
  "cases": {}
