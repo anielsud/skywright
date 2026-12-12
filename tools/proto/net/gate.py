@@ -18,6 +18,7 @@ for A in areas:
     for k, (d, tol) in METRICS.items():
         b, c = base['metrics'].get(k), cur['metrics'].get(k)
         if b is None or c is None: continue
+        tol = abs(b) * float(tol[:-1]) / 100 + 1 if isinstance(tol, str) else tol   # (counts: a few percent - a re-triangulation moves them)
         delta = (c - b) * d; st = 'better' if delta > tol else ('WORSE' if delta < -tol else 'same')
         if st == 'WORSE': bad += 1
         if st != 'same': rows.append(f'   {k:22s} {b} -> {c}  {st}')

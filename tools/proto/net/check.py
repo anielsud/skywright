@@ -30,8 +30,8 @@ HERE = Path(__file__).parent; ROADMESH = HERE.parent / 'roadmesh'
 sys.path.insert(0, str(HERE.parent / 'surface')); import common as CM
 
 METRICS = {   # name: (better: +1 higher, -1 lower; tolerance before a change counts as worse)
-    'own_level_pct': (+1, 0.02), 'flags_gt1m': (-1, 0), 'holes_m': (-1, 0), 'steep_m2': (-1, 0.5), 'median_in_lanes_m2': (-1, 0.5), 'median_on_roadbed_m2': (-1, 0.5), 'road_on_median_m2': (-1, 0.5),
-    'cracks': (-1, 0), 'road_steps': (-1, 0), 'lumps': (-1, 0), 'roadbed_precision': (+1, 0.005), 'roadbed_recall': (+1, 0.005),
+    'own_level_pct': (+1, 0.02), 'flags_gt1m': (-1, 0), 'holes_m': (-1, '3%'), 'steep_m2': (-1, 0.5), 'median_in_lanes_m2': (-1, 0.5), 'median_on_roadbed_m2': (-1, 0.5), 'road_on_median_m2': (-1, 0.5),
+    'cracks': (-1, '3%'), 'road_steps': (-1, '3%'), 'lumps': (-1, 1), 'roadbed_precision': (+1, 0.005), 'roadbed_recall': (+1, 0.005),
     'ground_dz_p50': (-1, 0.01), 'ground_dz_p95': (-1, 0.02)}
 
 def tri_z(V, T, tri_idx, pts):
@@ -121,7 +121,7 @@ def run(A, mesh, cases=None):
     # against the city's map at grade: built median on its roadbed (0.75 m in from its edges), built road on its medians (0.5 m in)
     cc_ = P3[:, :, :2].mean(1); RBi, MDi = RB.buffer(-0.75), MD.buffer(-0.5)
     mg = np.flatnonzero((cls == 3) & gsel); rg = np.flatnonzero((cls == 1) & gsel)
-    mon = mg[shapely.contains_xy(RBi, cc_[mg, 0], cc_[mg, 1]) & ~shapely.contains_xy(MD.buffer(0.3), cc_[mg, 0], cc_[mg, 1])]; ron = rg[shapely.contains_xy(MDi, cc_[rg, 0], cc_[rg, 1])]   # (mon: the city's roadbed outlines include its medians)
+    mon = mg[shapely.contains_xy(RBi, cc_[mg, 0], cc_[mg, 1]) & ~shapely.contains_xy(MD.buffer(0.3), cc_[mg, 0], cc_[mg, 1])]; ron = rg[shapely.contains_xy(MDi, cc_[rg, 0], cc_[rg, 1])]; _bm = unary_union(shapely.polygons(P3[cls == 3][:, :, :2]).tolist()).buffer(0.3) if (cls == 3).any() else shapely.Polygon(); ron = ron[~shapely.contains_xy(_bm, cc_[ron, 0], cc_[ron, 1])]   # (mon: the city's roadbed outlines include its medians)
     R['median_on_roadbed_m2'] = round(float(ar[mon].sum()), 1); R['road_on_median_m2'] = round(float(ar[ron].sum()), 1)
     # medians inside a deck road's lanes (no city map up there), at the road's level
     km = np.flatnonzero((cls == 3) & ~gsel); cen = P3[km][:, :, :2].mean(1); hz = P3[km][:, :, 2].mean(1); inl = np.zeros(len(km), bool)

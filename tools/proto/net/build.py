@@ -253,9 +253,23 @@ def lane_core(li):   # (a one-way carriageway's lanes around its line - OSM's la
         if e - a >= 2: ps.append(shapely.Polygon(np.r_[m['Q'][a:e] - m['nr'][a:e] * hw[a:e, None], (m['Q'][a:e] + m['nr'][a:e] * hw[a:e, None])[::-1]]).buffer(0))
     return ps
 CORES = unary_union([p_ for li in LIVE for p_ in lane_core(li)]).buffer(0)
-DMED = on_deck(smooth(MD, 0.4).intersection(MD.buffer(0.1)).difference(CORES), DECKFP.buffer(1.5)); DSIDE = on_deck(smooth(SW, 0.5), DECKFP.buffer(6.0)).difference(DECKFP).difference(DMED).buffer(0)
-MED = smooth(MD.intersection(ROAD.buffer(1.5)), 0.4).intersection(MD.buffer(0.1)).difference(DMED).difference(CORES).intersection(BOX)   # (rounded, never grown past the city's outline)
-MED = unary_union([q for q in getattr(MED, 'geoms', [MED]) if q.area > 2.0 and q.area / max(q.length, 1e-6) > 0.25 and q.intersection(ROAD.buffer(1.0)).area > 0 and at_grade(q)]) if not MED.is_empty else MED
+GLs = [li for li in LIVE if (~M[li]['dk']).any()]; DLs = [li for li in LIVE if M[li]['dk'].any()]
+def median_is_deck(q):
+    """a city median's level (the city's outlines have none): the scan's points inside it near the ground road's height
+    there, or near the deck's; neither seen (under a deck nothing is): the level of the road beside it"""
+    c_ = np.array(q.representative_point().coords); zg = float(blend_z(c_, GLs, False)[0]) if GLs else -1e9; zk = float(blend_z(c_, DLs, True)[0]) if DLs else 1e9
+    b = q.bounds; k = (GPX >= b[0]) & (GPX <= b[2]) & (GPZ >= b[1]) & (GPZ <= b[3]); y = GPY[k][shapely.contains_xy(q, GPX[k], GPZ[k])] if k.any() else np.zeros(0)
+    ng, nk = int((np.abs(y - zg) < 1.0).sum()), int((np.abs(y - zk) < 1.0).sum())
+    if nk >= 3 and nk >= ng: return True
+    if ng >= 3: return False
+    return q.buffer(1.5).intersection(ROAD).area < q.buffer(1.5).intersection(DECKFP).area
+_MDc = smooth(MD, 0.4).intersection(MD.buffer(0.1)).difference(CORES).intersection(BOX).buffer(0)
+_near = _MDc.intersection(unary_union([ROAD.buffer(1.5), DECKFP.buffer(1.5)])) if not _MDc.is_empty else _MDc
+_pc = [q for q in getattr(_near, 'geoms', [_near]) if q.geom_type == 'Polygon' and q.area > 2.0 and q.area / max(q.length, 1e-6) > 0.25]
+_isd = [median_is_deck(q) for q in _pc]; REP['medians_deck_ground'] = [int(sum(_isd)), int(len(_isd) - sum(_isd))]
+DMED = unary_union([q for q, d_ in zip(_pc, _isd) if d_]).buffer(0) if any(_isd) else shapely.Polygon()
+MED = unary_union([q.intersection(ROAD.buffer(1.5)) for q, d_ in zip(_pc, _isd) if not d_]).buffer(0) if _pc and not all(_isd) else shapely.Polygon()
+DSIDE = on_deck(smooth(SW, 0.5), DECKFP.buffer(6.0)).difference(DECKFP).difference(DMED).buffer(0)
 ROAD = ROAD.difference(MED).buffer(0)
 SIDE = smooth(SW.intersection(ROAD.buffer(15.0)), 0.5).difference(ROAD).difference(MED).difference(DSIDE.buffer(0.05)).buffer(0).intersection(BOX)
 SIDE = unary_union([q for q in getattr(SIDE, 'geoms', [SIDE]) if q.area > 2.0]) if not SIDE.is_empty else SIDE
