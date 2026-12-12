@@ -401,6 +401,26 @@ DMED = unary_union([q for q, d_ in zip(_pc, _isd) if d_]).buffer(0) if any(_isd)
 MED = unary_union([q.intersection(ROAD.buffer(1.5)) for q, d_ in zip(_pc, _isd) if not d_]).buffer(0) if _pc and not all(_isd) else shapely.Polygon()
 DBAND = unary_union([ribbon(M[li], a, b, 6.0) for _, li, a, b in DCH]).buffer(0) if DCH else shapely.Polygon()   # (beside a deck: sideways from it, never past its ends)
 DSIDE = on_deck(smooth(SW, 0.5), DBAND).difference(DECKFP).difference(DMED).buffer(0)
+DEXT = shapely.Polygon()   # (a deck wider than its roads - a bridge carrying a junction: the city's roadbed and sidewalks beside it, where the scan's surface is at the deck's height over real clearance (> 2.5 m above the DEM), are the deck's - its outline the city's)
+if DCH:
+    _cd = unary_union([RB, SW]).intersection(DECKFP.buffer(20.0)).difference(DECKFP).difference(ROAD).intersection(BOX).buffer(0); _ok = []   # (never over a ground road)
+    if not _cd.is_empty:   # (beside each 5 m deck piece - sideways, never past its ends - the city's roadbed and sidewalk there, kept where most of it passes: edges are the city's lines and the deck pieces' cross-sections)
+        for p_, li_, a_, b_ in DCH:
+            bd = ribbon(M[li_], a_, b_, 15.0)
+            if bd is None: continue
+            for q in shapely.get_parts(bd.difference(p_).intersection(_cd)):
+                if q.geom_type != 'Polygon' or q.area < 0.5: continue
+                x0_, z0_, x1_, z1_ = q.bounds; gx, gz = np.meshgrid(np.arange(x0_ + 0.5, x1_, 1.0), np.arange(z0_ + 0.5, z1_, 1.0)); G_ = np.c_[gx.ravel(), gz.ravel()]; G_ = G_[shapely.contains_xy(q, G_[:, 0], G_[:, 1])]
+                if not len(G_): G_ = np.array(q.representative_point().coords)
+                sm = np.array([np.median(GPY[ix]) if len(ix) >= 3 else np.nan for ix in GPT.query_ball_point(G_, 1.0)]); zk = surf(li_, G_, True, rng=(a_, b_))[1]
+                ps_ = np.isfinite(sm) & (np.abs(sm - zk) < 0.6) & (zk - dem_at(G_) > 2.5); fr_ = float(np.mean(ps_))
+                if fr_ >= 0.6: _ok.append(q)
+                elif fr_ >= 0.1 and len(G_) > 1:   # (a piece straddling the trench's edge: its part over the trench, to the wall)
+                    _ok.append(shapely.MultiPoint(G_[ps_]).convex_hull.buffer(0.5, join_style='mitre').intersection(q).buffer(0))   # (straight: the passing cells' hull - a trench wall is straight)
+    if _ok:
+        _u = unary_union(_ok).buffer(0.05).buffer(-0.05); _u = unary_union([q for q in shapely.get_parts(_u) if q.distance(DECKFP) < 0.1]) if not _u.is_empty else _u
+        if not _u.is_empty:
+            DEXT = _u.intersection(RB).difference(SW).buffer(0); DSIDE = unary_union([DSIDE, _u.intersection(SW)]).buffer(0); REP['deck_extended_m2'] = round(_u.area)
 ROAD = ROAD.difference(MED).buffer(0)
 def _clear(c):   # (a deck piece's clearance: over the bare earth, or over the ground road beside it where there is one within 15 m - whichever is higher)
     q = np.array(c[0].representative_point().coords); hm = float(M[c[1]]['h'][(c[2] + c[3]) // 2]); zg = float(dem_at(q)[0])
@@ -669,6 +689,10 @@ if DCH:
                 ha, hb = unary_union(cells[Wq == 0]).intersection(pc).buffer(0), unary_union(cells[Wq == 1]).intersection(pc).buffer(0)
                 ADD.setdefault(sa, []).append(ha); ADD.setdefault(sb, []).append(hb); REP['struct_gap_m2'] += round(pc.area, 1)
     for k, v in ADD.items(): PREG[k] = unary_union([PREG[k]] + v).buffer(0)
+    if not DEXT.is_empty:   # (the city's roadbed a deck carries beyond its roads: to the structure it touches most)
+        for q in shapely.get_parts(DEXT):
+            sh = [(PREG[k].buffer(0.5).intersection(q).area, k) for k in SK]; a_, k_ = max(sh)
+            if a_ > 0: PREG[k_] = unary_union([PREG[k_], q]).buffer(0.3, join_style='mitre').buffer(-0.3, join_style='mitre').buffer(0)
     STR_ = shapely.STRtree([PREG[k] for k in SK])
     for a_i, sa in enumerate(SK):   # (where two structures meet: the edge of one along the other)
         for b_i in STR_.query(PREG[sa].buffer(0.1), predicate='intersects'):
@@ -692,8 +716,7 @@ if DCH:
         rd_ = np.isin(cl_, (1, 3)) & ~inb; gr_[rd_] = cl_[rd_] * 100000 + owner_lead(cd_[rd_], own_)   # (as on the ground: a road triangle follows the road holding it; a face where two disagree)
         zdk = blend_z(Xd, ls, True); zsw = zdk.copy()
         if (cl_ == 2).any():
-            bd = P_.boundary; vs = np.unique(Td[cl_ == 2]); nearp = shapely.line_interpolate_point(bd, shapely.line_locate_point(bd, shapely.points(Xd[vs]))); NP = np.c_[shapely.get_x(nearp), shapely.get_y(nearp)]
-            zsw[vs] = blend_z(NP, ls, True) + 0.15 + 0.015 * np.minimum(np.hypot(*(Xd[vs] - NP).T), 8)
+            vs = np.unique(Td[cl_ == 2]); zsw[vs] = blend_z(Xd[vs], ls, True) + 0.15   # (the deck's surface carried under it: continuous - the nearest point of the outline jumps between parts of a wide deck)
         def zdeck(g):
             if g >= 100000:
                 z = np.full(len(Xd), np.nan); vs = np.unique(Td[gr_ == g]); z[vs] = surf(KS[g % 100000][0], Xd[vs], True, rng=KS[g % 100000][1:])[1] + (0.15 if g // 100000 == 3 else 0.0); return z
