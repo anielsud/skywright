@@ -222,10 +222,11 @@ for li in LIVE:
 # layer 0; the parts under a bridge layer 1 (their own surfaces, triangulated apart)
 _CT0 = shapely.STRtree([c[0] for c in CH]); CH2 = []
 for i, (p, li, a, b, h) in enumerate(CH):
-    ov = [p.intersection(CH[j][0]) for j in _CT0.query(p, predicate='intersects') if j != i and CH[j][4] > h + 1.5]
+    hiC = [CH[j][0] for j in _CT0.query(p.buffer(0.1), predicate='intersects') if j != i and CH[j][4] > h + 1.5]
+    ov = [p.intersection(q) for q in hiC]
     ov = [q for q in ov if not q.is_empty and q.area > 0.01]   # (every overlap, however small: a scrap left at the lower level inside the higher road's footprint would become its own surface there and be cut out of the higher road)
-    if not ov: CH2.append((p, li, a, b, h, 0)); continue
-    U_ = unary_union(ov).buffer(0); op = p.difference(U_).buffer(0); un = p.intersection(U_).buffer(0)
+    if not hiC: CH2.append((p, li, a, b, h, 0)); continue
+    U_ = unary_union(ov).buffer(0) if ov else shapely.Polygon(); op = p.difference(unary_union(hiC).buffer(0.05)).buffer(0); un = p.intersection(U_).buffer(0) if ov else U_   # (kept 5 cm off every higher road it overlaps or merely touches)   # (the open part kept 5 cm off the higher road: touching, the two would merge into one outline in a sheet that holds both, and be triangulated as one sloping surface between the levels)
     if not op.is_empty and op.area > 0.2: CH2.append((op, li, a, b, h, 0))
     if not un.is_empty and un.area > 0.2: CH2.append((un, li, a, b, h, 1))
 CH = CH2; CT = shapely.STRtree([c[0] for c in CH]); par = list(range(len(CH)))
@@ -314,6 +315,56 @@ for s in range(NS):
     U = U.difference(cut).buffer(0); U = unary_union([g for g in getattr(U, 'geoms', [U]) if g.geom_type == 'Polygon' and g.area > 1.0]) if not U.is_empty else U
     SIDEW[s] = U
 
+# ---- 4b. two carriageways of one road side by side on a deck (one-way, one ref/name, opposite directions, either on a deck
+# there): the gap between their facing kerbs is deck surface, not a median - each half flush road at its own carriageway's
+# height, with a 0.6 m barrier strip along the middle (where the two differ in height the barrier stands on the step). Only
+# where nothing else lies between them and the scan has surface at road height in the gap (twin bridges with air between
+# them stay apart). Off decks, such gaps keep their spline medians (below)
+_sp = np.load(Path.home() / f'.cache/skywright-real/nyc/planimetric/2017/{A}_pts.npz'); _sk = np.isin(_sp['cls'], (1, 2, 17))
+_SCX = np.c_[_sp['x'][_sk], _sp['z'][_sk]].astype(float); _SCY = _sp['y'][_sk].astype(float); _SCT = cKDTree(_SCX); del _sp, _sk
+def _rkey(w_):
+    t_ = WT.get(int(w_), {}); return (t_.get('ref') or t_.get('name')) if t_.get('oneway') == 'yes' else None
+SAMEFILL = []; SAMEPAIR = set(); REP['same_road_deck_fill_m2'] = 0.0
+for li in LIVE:
+    m = M[li]; n = len(m['Q']); kl = [_rkey(w_) for w_ in m['wid']]
+    if not any(kl): continue
+    for lj in LIVE:
+        if lj <= li: continue
+        o = M[lj]; no = len(o['Q']); dd, KJ = _ST[lj].query(m['Q']); ok = np.zeros(n, bool); side = np.zeros(n); sj = np.zeros(n)
+        for k in np.flatnonzero(dd < 25):
+            kj = KJ[k]
+            if kl[k] is None or kl[k] != _rkey(o['wid'][kj]) or kj in (0, no - 1) or float(m['t'][k] @ o['t'][kj]) > -0.8: continue
+            if abs(m['h'][k] - o['h'][kj]) > 1.5 or not (m['deck'][k] or o['deck'][kj]): continue
+            sd = np.sign(float((o['Q'][kj] - m['Q'][k]) @ m['nr'][k])); sdj = np.sign(float((m['Q'][k] - o['Q'][kj]) @ o['nr'][kj]))
+            if sd == 0 or sdj == 0: continue
+            a1 = m['Q'][k] + m['nr'][k] * (m['Rw'][k] if sd > 0 else m['Lw'][k]); a2 = o['Q'][kj] + o['nr'][kj] * (o['Rw'][kj] if sdj > 0 else o['Lw'][kj])
+            g_ = float(np.hypot(*(a2 - a1)))
+            if not (0.3 <= g_ <= 15.0) or float((a2 - a1) @ m['nr'][k]) * sd <= 0: continue
+            u_ = (a2 - a1) / g_; seg = shapely.LineString([a1 + 0.2 * u_, a2 - 0.2 * u_])
+            if any(CH[q][1] not in (li, lj) and abs(CH[q][4] - m['h'][k]) < 3.0 for q in CT.query(seg, predicate='intersects')): continue   # (another road between them)
+            ii = _SCT.query_ball_point((a1 + a2) / 2, 1.0)
+            if not ii or float(np.min(_SCY[ii])) < min(m['h'][k], o['h'][kj]) - 1.5: continue   # (air in the gap)
+            ok[k] = True; side[k] = sd; sj[k] = sdj
+        if not ok.any(): continue
+        idx = np.flatnonzero(ok)
+        for run in np.split(idx, np.flatnonzero(np.diff(idx) > 6) + 1):
+            a, b = run[0], run[-1]
+            if b - a < 10: continue
+            ks = np.arange(a, b + 1); sd = np.sign(np.median(side[run])); sdj = np.sign(np.median(sj[run]))
+            kj = np.round(np.interp(ks, run, KJ[run].astype(float))).astype(int); kj = np.maximum.accumulate(kj) if kj[-1] >= kj[0] else np.minimum.accumulate(kj)
+            E1 = m['Q'][ks] + m['nr'][ks] * (m['Rw'][ks] if sd > 0 else m['Lw'][ks])[:, None]
+            E2 = o['Q'][kj] + o['nr'][kj] * (o['Rw'][kj] if sdj > 0 else o['Lw'][kj])[:, None]; Mi = (E1 + E2) / 2
+            f1 = shapely.make_valid(shapely.Polygon(np.r_[E1, Mi[::-1]])).buffer(0); f2 = shapely.make_valid(shapely.Polygon(np.r_[Mi, E2[::-1]])).buffer(0)
+            br = shapely.LineString(Mi).buffer(0.3, cap_style='flat').intersection(unary_union([f1, f2]).buffer(0.01)).buffer(0)
+            hf_ = float(max(m['h'][ks].max(), o['h'][kj].max())); oth = [CH[q][0] for q in CT.query(unary_union([f1, f2]), predicate='intersects') if CH[q][1] not in (li, lj) and CH[q][4] > hf_ + 1.5]   # (a road over the gap - a bridge across both - keeps its surface: the fill stops at it; roads below don't matter)
+            if oth: _o = unary_union(oth).buffer(0.25); f1, f2, br = f1.difference(_o).buffer(0), f2.difference(_o).buffer(0), br.difference(_o).buffer(0)
+            SAMEFILL.append((li, lj, f1.buffer(0.05), f2.buffer(0.05), br)); SAMEPAIR.add((li, lj)); REP['same_road_deck_fill_m2'] += round(f1.area + f2.area, 1)
+def _sheet_of(li_, geom):
+    c_ = geom.representative_point(); cand = [s_ for s_ in range(NS) if li_ in SHEET[s_]['lines'] and SHEET[s_]['layer'] == 0] or [s_ for s_ in range(NS) if li_ in SHEET[s_]['lines']]
+    return min(cand, key=lambda s_: SHEET[s_]['poly'].distance(c_)) if cand else None
+SAMEFILL = [(li_, lj_, f1, f2, br, _sheet_of(li_, f1), _sheet_of(lj_, f2)) for li_, lj_, f1, f2, br in SAMEFILL]
+SAMEFILL = [x for x in SAMEFILL if x[5] is not None and x[6] is not None]
+
 # ---- 5 (with 4). level groups: sheets touching at about one height; pieces: road (per sheet), sidewalk, median, gap-fill
 gpar = list(range(NS))
 def gfind(x):
@@ -331,6 +382,8 @@ for s in range(NS):
         if ga == gb: continue
         if SHEET[s]['layer'] != SHEET[s2]['layer']: continue   # (a surface under a bridge is triangulated apart from the one over it)
         gpar[ga] = gb
+for *_, s1_, s2_ in SAMEFILL:   # (two carriageways joined by their deck between them: one surface, one triangulation - the barrier's faces on both sides)
+    if SHEET[s1_]['layer'] == SHEET[s2_]['layer'] and gfind(s1_) != gfind(s2_): gpar[gfind(s1_)] = gfind(s2_)
 GID = np.array([gfind(s) for s in range(NS)])
 LT = {li: cKDTree(M[li]['Q']) for li in LIVE}
 
@@ -400,6 +453,8 @@ def road_z(s, P, ref=None):
 
 # ---- triangulate each level group, heights per piece, kerb faces
 VS, TS, CL, ST, WALL = [], [], [], [], []
+GAPLOW = []   # (gap-fill outline beside a deck, the roads it lies between)
+MEDPAIR = []   # (outline, li, lj): every median built between two roads, for its heights
 ALLROAD = unary_union([c[0] for c in CH] + [SHEET[s_]['poly'] for s_ in range(NS)]).buffer(0)   # (every road piece, both layers)
 REP['groups'] = int(len(np.unique(GID))); REP['pieces'] = {'road': 0, 'sidewalk': 0, 'median': 0}
 for g in np.unique(GID):
@@ -409,7 +464,7 @@ for g in np.unique(GID):
     mdc = CITY_MD.intersection(R_U.buffer(1.0)).difference(cores).buffer(0)   # (a city median inside the roads cuts them: each carriageway ends at its median)
     mdc = unary_union([q for q in getattr(mdc, 'geoms', [mdc]) if q.geom_type == 'Polygon' and q.area > 2.0 and q.area / max(q.length, 1e-6) > 0.15]) if not mdc.is_empty else mdc
     def at_level(q):
-        lv = median_level(q); c_ = q.representative_point(); zr = road_z(ss[0], np.array([[c_.x, c_.y]]))[0]
+        lv = median_level(q); c_ = q.representative_point(); s_ = min(ss, key=lambda t_: SHEET[t_]['poly'].distance(c_)); zr = road_z(s_, np.array([[c_.x, c_.y]]))[0]   # (against the road it lies in, not the group's first sheet - a group can span levels along its ramps)
         return np.isfinite(lv) and abs(lv - zr) < 1.5
     sws = [(SIDEW[s].difference(R_U).buffer(0), 2, s) for s in ss if s in SIDEW]; S_U = unary_union([p for p, _, _ in sws] + [R_U])
     md = CITY_MD.intersection(S_U.buffer(8.0)).difference(S_U).difference(ALLROAD).buffer(0)   # (never on any road surface, at any level)
@@ -428,6 +483,7 @@ for g in np.unique(GID):
             o = M[lj]; dd, KJ = LT[lj].query(m['Q']); ok = np.zeros(n, bool); side = np.zeros(n); sj = np.zeros(n); gap = np.full(n, np.nan)
             for k in np.flatnonzero(dd < 25):
                 kj = KJ[k]
+                if kj in (0, len(o['Q']) - 1): continue   # (the partner has ended: a run past it would make a wedge out to its last point)
                 if abs(float(m['t'][k] @ o['t'][kj])) < 0.8 or abs(m['h'][k] - o['h'][kj]) > 1.0 or connected(m['wid'][k], o['wid'][kj]): continue
                 sd = np.sign(float((o['Q'][kj] - m['Q'][k]) @ m['nr'][k])); sdj = np.sign(float((m['Q'][k] - o['Q'][kj]) @ o['nr'][kj]))
                 if sd == 0 or sdj == 0: continue
@@ -450,26 +506,54 @@ for g in np.unique(GID):
                 if q_.is_empty: continue
                 wmed = float(np.nanmedian(gap[run])); r_ = min(1.0, 0.4 * wmed)
                 if wmed >= 1.0: q_ = q_.buffer(-r_, join_style='round').buffer(r_, join_style='round')   # (rounded noses; a thin taper is dropped)
-                if not q_.is_empty: SMs.append(q_)
+                if not q_.is_empty: SMs.append(q_); MEDPAIR.append((q_, li, lj))
     SM = unary_union(SMs).difference(S_U).difference(ALLROAD).buffer(0) if SMs else shapely.Polygon()   # (nor under a bridge deck: medians there belong to the layer under, not built yet)
     SM = unary_union([q for q in getattr(SM, 'geoms', [SM]) if q.geom_type == 'Polygon' and q.area > 1.0]) if not SM.is_empty else SM
     md = unary_union([md, SM]) if not SM.is_empty else md; REP['spline_median_m2'] = REP.get('spline_median_m2', 0) + round(SM.area)
-    ALL = unary_union([S_U, md]); gaps = ALL.buffer(0.75, join_style='mitre').buffer(-0.75, join_style='mitre').difference(ALL).buffer(0)
+    # the same-road deck gaps (4b): where medians already cover most of one, the rest is median too (it carries on); where it is
+    # mostly empty, flush road each side of a barrier, and a city median inside those two roads is dropped (the barrier replaces it)
+    _sf = []; _sfd = shapely.Polygon(); _gm = []
+    for x in SAMEFILL:
+        if GID[x[5]] != g: continue
+        gap_ = unary_union([x[2], x[3]]); had = unary_union([md, mdc]) if not mdc.is_empty else md
+        nb_ = gap_.buffer(8.0).difference(R_U).buffer(0); cov_ = nb_.intersection(had).area / max(nb_.area, 1e-6)   # (the gap and its surroundings off the roads: a median either side of it carries on through it)
+        if cov_ > 0.4:   # (its own piece: merged into the city medians it would fuse them into one outline, judged - and dropped - as one)
+            _gm.append(gap_.difference(S_U).difference(ALLROAD.difference(gap_)).buffer(0)); MEDPAIR.append((gap_, x[0], x[1])); REP['same_road_gap_median'] = REP.get('same_road_gap_median', 0) + 1
+        else: _sf.append(x); _sfd = unary_union([_sfd, gap_]); REP['same_road_gap_deck'] = REP.get('same_road_gap_deck', 0) + 1
+    if _sf:
+        _sz = unary_union([CH[i][0] for i in range(len(CH)) if CH[i][1] in {x[0] for x in _sf} | {x[1] for x in _sf}] + [_sfd]).intersection(_sfd.buffer(15.0))
+        mdc = unary_union([q for q in getattr(mdc, 'geoms', [mdc]) if q.intersection(_sz).area < 0.5 * q.area]) if not mdc.is_empty else mdc
+        md = md.difference(_sfd).buffer(0) if not md.is_empty else md
+        pieces += [(x[4], 3, x[5]) for x in _sf if not x[4].is_empty]; MEDPAIR.extend((x[4], x[0], x[1]) for x in _sf if not x[4].is_empty)
+    ALL = unary_union([S_U, md] + _gm); gaps = ALL.buffer(0.75, join_style='mitre').buffer(-0.75, join_style='mitre').difference(ALL).buffer(0)
     gaps = unary_union([q for q in getattr(gaps, 'geoms', [gaps]) if q.geom_type == 'Polygon' and q.area > 0.05]) if not gaps.is_empty else gaps
     def nearest_sheet(geom):
         c = geom.representative_point(); return min(ss, key=lambda s: SHEET[s]['poly'].distance(c))
     for q in getattr(mdc, 'geoms', [mdc]):
-        if not q.is_empty and q.geom_type == 'Polygon' and at_level(q): pieces.append((q, 3, nearest_sheet(q)))
-    pieces += roads + sws
+        if not q.is_empty and q.geom_type == 'Polygon' and at_level(q):   # (never through a road above its level: one group can hold a deck and the road under it, joined by ramps)
+            lv = median_level(q); hi_ = [CH[i][0] for s_ in ss for i in SHEET[s_]['chunks'] if CH[i][4] > lv + 1.5 and CH[i][0].intersects(q)]
+            q = q.difference(unary_union(hi_).buffer(0.25)).buffer(0) if hi_ else q
+            for q_ in getattr(q, 'geoms', [q]):
+                if not q_.is_empty and q_.geom_type == 'Polygon' and q_.area > 1.0: pieces.append((q_, 3, nearest_sheet(q_)))
+    pieces += roads + sws + [(x[2], 1, x[5]) for x in _sf] + [(x[3], 1, x[6]) for x in _sf]
     for q in getattr(md, 'geoms', [md]):
         if not q.is_empty and q.geom_type == 'Polygon' and (q.difference(CITY_MD).area > 0.5 * q.area or at_level(q)): pieces.append((q, 3, nearest_sheet(q)))   # (city medians only at their own level; spline medians are between this group's roads)
+    for q in _gm:
+        for q_ in getattr(q, 'geoms', [q]):
+            if not q_.is_empty and q_.geom_type == 'Polygon': pieces.append((q_, 3, nearest_sheet(q_)))
     for q in getattr(gaps, 'geoms', [gaps]):   # (a narrow gap between pieces (a merge gore tapering out) is flush road, not a raised median)
-        if not q.is_empty and q.geom_type == 'Polygon': pieces.append((q, 1, nearest_sheet(q)))
-    pieces = [(shapely.set_precision(p, 0.01), c, s) for p, c, s in pieces]; pieces = [(p, c, s) for p, c, s in pieces if not p.is_empty and p.area > 0.05]
+        if not q.is_empty and q.geom_type == 'Polygon':   # (flush with the lowest road it touches: between a raised road and one beside it below, the strip is the lower one's - never a slope or a floor between them)
+            tc = [i for s_ in ss for i in SHEET[s_]['chunks'] if CH[i][0].distance(q) < 0.3]
+            lo_ = min(tc, key=lambda i: CH[i][4]) if tc else None; hi_ = max(tc, key=lambda i: CH[i][4]) if tc else None
+            if tc and CH[hi_][4] - CH[lo_][4] > 1.0 and not (M[CH[hi_][1]]['deck'][CH[hi_][2]:CH[hi_][3] + 1].mean() > 0.5 and not M[CH[lo_][1]]['deck'][CH[lo_][2]:CH[lo_][3] + 1].mean() > 0.5): continue   # (between two raised roads at different heights: air between two structures - left open)
+            if tc and CH[hi_][4] - CH[lo_][4] > 1.0:   # (a deck beside a road on the ground)
+                GAPLOW.append((q, tuple(sorted({CH[i][1] for i in tc})))); pieces.append((q, 1, next(s_ for s_ in ss if lo_ in SHEET[s_]['chunks'])))   # (only between roads at different heights; between roads at one height it blends as any road)
+            else: pieces.append((q, 1, nearest_sheet(q)))
+    pieces = [(shapely.set_precision(p, 0.01), c, s) for p, c, s in pieces]; pieces = [(p if p.geom_type in ('Polygon', 'MultiPolygon') else unary_union([g_ for g_ in shapely.get_parts(p) if g_.geom_type == 'Polygon']), c, s) for p, c, s in pieces]; pieces = [(p, c, s) for p, c, s in pieces if not p.is_empty and p.area > 0.05]
     # planar partition: earlier pieces win (roads, then sidewalks, medians, gaps)
     taken = shapely.Polygon(); part = []
     for p, c, s in pieces:
-        q = p.difference(taken).buffer(0)
+        q = p.difference(taken).buffer(0); q = unary_union([g_ for g_ in shapely.get_parts(q) if g_.geom_type == 'Polygon']) if q.geom_type not in ('Polygon', 'MultiPolygon') else q   # (polygons only: an overlay can leave stray lines)
         if q.is_empty or q.area < 0.05: continue
         part.append((q, c, s)); taken = unary_union([taken, q])
         REP['pieces'][{1: 'road', 2: 'sidewalk', 3: 'median'}[c]] += 1
@@ -486,8 +570,10 @@ for g in np.unique(GID):
         return KEYS[k_]
     jobs = []
     for pi_, (q, c, s_) in enumerate(part):
-        qs = shapely.make_valid(shapely.snap(shapely.segmentize(q, 2.0), LPT, 0.02))
-        for poly in getattr(qs, 'geoms', [qs]):
+        qs0 = shapely.snap(shapely.segmentize(q, 2.0), LPT, 0.02)
+        try: qs = shapely.make_valid(qs0)
+        except shapely.errors.GEOSException: qs = qs0.buffer(0); REP['snap_repaired'] = REP.get('snap_repaired', 0) + 1; print('snap repaired: piece cls', c, q.geom_type, round(q.area, 1), q.representative_point(), file=sys.stderr)   # (snapping folded the outline: rebuilt by buffer)
+        for poly in shapely.get_parts(shapely.get_parts(qs)):   # (flattened fully: a collection can hold a multipolygon)
             if poly.geom_type == 'Polygon' and poly.area >= 1e-4: jobs.append((pi_, poly))
     def tri_quality(jobs_, conn):
         out = []
@@ -549,15 +635,25 @@ for g in np.unique(GID):
     rz = {}
     for pi_ in np.unique(own):
         q, c, s = part[pi_]; vs = np.unique(TT[own == pi_]); P = X[vs]
-        if c == 1: z = road_z(s, P)
+        gl_ = [(q.intersection(gq).area, l_) for gq, l_ in GAPLOW if c == 1 and gq.intersects(q)] if c == 1 else []
+        gl_ = [x_ for x_ in gl_ if x_[0] > 0.5 * q.area]
+        if gl_: z = road_z(s, P, ref=np.min([surf(l_, P)[1] for l_ in max(gl_)[1]], 0))   # (a gap fill beside a deck: the surface at the level of the lowest road beside it, point by point, as blended there)
+        elif c == 1: z = road_z(s, P)
         elif c == 2:   # sidewalk: the nearest road edge + 0.15, rising 1.5% away from it
             bd = SHEET[s]['poly'].boundary; d_ = shapely.distance(shapely.points(P), SHEET[s]['poly']); near = shapely.line_interpolate_point(bd, shapely.line_locate_point(bd, shapely.points(P)))
             NP = np.c_[shapely.get_x(near), shapely.get_y(near)]; bad_ = ~np.isfinite(NP).all(1); NP[bad_] = P[bad_]; d_ = np.where(np.isfinite(d_), d_, 0.0)
             z = road_z(s, NP) + 0.15 + 0.015 * d_
         else:   # (median: its own level (the scan inside it, else the nearest road's), then the roads around it at that level, + 0.15)
-            lv_ = median_level(q)
-            if not np.isfinite(lv_): c_ = q.representative_point(); lv_ = float(road_z(s, np.array([[c_.x, c_.y]]))[0])
-            z = road_z(s, P, ref=lv_) + 0.15
+            if q.intersection(CITY_MD).area > 0.5 * q.area:   # (a city median: its level from the scan inside it)
+                lv_ = median_level(q)
+                if not np.isfinite(lv_): c_ = q.representative_point(); lv_ = float(road_z(s, np.array([[c_.x, c_.y]]))[0])
+                z = road_z(s, P, ref=lv_) + 0.15
+            else:   # (one built between two roads: from those two roads' surfaces, blended by distance to each one's kerb - never the scan inside it (it may be a deck overhead), nor whichever road is nearest)
+                cand = [(q.intersection(mo).area, a_, b_) for mo, a_, b_ in MEDPAIR if mo.intersects(q)]
+                if cand:
+                    _, a_, b_ = max(cand, key=lambda t_: t_[0]); _, za, _, _, da = surf(a_, P); _, zb, _, _, db = surf(b_, P)
+                    wa, wb = 1.0 / (da + 0.3), 1.0 / (db + 0.3); z = (wa * za + wb * zb) / (wa + wb) + 0.15
+                else: z = road_z(s, P) + 0.15
         for v_, zz in zip(vs, z): vid[(int(v_), int(pi_))] = len(newV) + base; newV.append((X[v_, 0], X[v_, 1], float(zz)))
     T_ = np.array([[vid[(int(v), int(o))] for v in tri] for tri, o in zip(TT, own)])
     VS.append(np.array(newV)); TS.append(T_); CL.append(np.array([part[o][1] for o in own])); ST.append(np.array([SHEET[part[o][2]]['deck'] for o in own]))
@@ -584,6 +680,12 @@ for li in LIVE:
 (D / f'rm40_{A}_edges.pkl').write_bytes(pickle.dumps(_ed))
 def tarea(P): u = P[:, 1, :2] - P[:, 0, :2]; w = P[:, 2, :2] - P[:, 0, :2]; return (u[:, 0] * w[:, 1] - u[:, 1] * w[:, 0]) / 2
 V = np.vstack(VS); T = np.vstack(TS); cls = np.concatenate(CL); struct = np.concatenate(ST)
+# steep pieces trimmed: no surface triangle steeper than 30 deg rising more than 0.2 m (a slope left between two levels, a
+# blend stretched over a step - kerbs and barriers are vertical faces (walls), never sloped triangles)
+_P = V[T]; _n = np.cross(_P[:, 1] - _P[:, 0], _P[:, 2] - _P[:, 0]); _sl = np.degrees(np.arccos(np.abs(_n[:, 2]) / (np.linalg.norm(_n, axis=1) + 1e-12)))
+_cut = (_sl > 30) & (np.ptp(_P[:, :, 2], 1) > 0.2)
+REP['steep_trimmed'] = {k: [int((_cut & (cls == c)).sum()), round(float((np.linalg.norm(_n, axis=1)[_cut & (cls == c)] / 2).sum()), 1)] for k, c in (('road', 1), ('sidewalk', 2), ('median', 3))}
+T, cls, struct = T[~_cut], cls[~_cut], struct[~_cut]
 np.savez_compressed(D / f'rm32_{A}.npz', V=V, T=T, cls=cls, src=np.ones(len(T), int), struct=struct, walls=np.array(WALL).reshape(-1, 3, 3), msrc=np.zeros((len(T), 2), int))
 REP |= {'verts': int(len(V)), 'tris': int(len(T)), 'walls': len(WALL), 'area_m2': {k: round(float(np.abs(tarea(V[T[cls == c]])).sum())) for k, c in (('road', 1), ('sidewalk', 2), ('median', 3))}, 'seconds': round(time.time() - t0, 1)}
 (D / f'rm32_{A}.json').write_text(json.dumps({'islands': {'kept_roadbed_for_review': []}, 'layout': REP})); (D / f'rm40_{A}.json').write_text(json.dumps(REP)); print(A, json.dumps(REP))
