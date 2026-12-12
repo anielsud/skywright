@@ -166,7 +166,12 @@ const pl = document.getElementById('pins');
 PINS.forEach(p => {{ const d = document.createElement('div'); d.textContent = p.label; d.onclick = () => {{ const t = new THREE.Vector3(p.x, (p.y - YMIN) * EX, p.z); ctl.target.copy(t); cam.position.set(t.x - 45, t.y + 35, t.z + 45); ctl.update(); }}; pl.appendChild(d); }});
 const lr = new CSS2DRenderer(); lr.setSize(innerWidth, innerHeight); lr.domElement.style.position = 'absolute'; lr.domElement.style.top = '0'; lr.domElement.style.pointerEvents = 'none'; document.body.appendChild(lr.domElement);
 const LABELS = {json.dumps(LABELS)}; const labs = [];
-for (const [x, y, z, t] of LABELS) {{ const d = document.createElement('div'); d.textContent = t; d.style.cssText = 'font:11px system-ui;color:#fff;background:#000a;padding:1px 4px;border-radius:3px;white-space:nowrap';
+function copyText(t, d) {{   // (click a label: its text to the clipboard; the label flashes 'copied')
+  const done = () => {{ const o = d.textContent; d.textContent = 'copied'; d.style.background = '#2a7a3aee'; setTimeout(() => {{ d.textContent = o; d.style.background = '#000a'; }}, 700); }};
+  const fall = () => {{ const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); done(); }};
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done, fall); else fall(); }}
+for (const [x, y, z, t] of LABELS) {{ const d = document.createElement('div'); d.textContent = t; d.title = 'click to copy'; d.style.cssText = 'font:11px system-ui;color:#fff;background:#000a;padding:1px 4px;border-radius:3px;white-space:nowrap;pointer-events:auto;cursor:copy;user-select:none';
+  d.addEventListener('pointerdown', e => e.stopPropagation()); d.addEventListener('click', e => {{ e.stopPropagation(); copyText(t, d); }});
   const o = new CSS2DObject(d); o.position.set(x, (y - YMIN) * EX + 1.2, z); o.userData = {{y}}; scene.add(o); labs.push(o); }}
 function updLabels() {{ const on = document.getElementById('lab').checked; const R = Math.max(60, cam.position.distanceTo(ctl.target) * 0.9);
   for (const o of labs) {{ o.position.y = (o.userData.y - YMIN) * EX + 1.2; const dd = Math.hypot(o.position.x - ctl.target.x, o.position.z - ctl.target.z); o.visible = on && dd < R; }} }}
