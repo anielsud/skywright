@@ -18,7 +18,7 @@ for i, nb in enumerate(tr.query_ball_point(P[:, :2], 2.5)):
     X = np.c_[P[nb, :2] - P[i, :2], np.ones(len(nb))]; c, *_ = np.linalg.lstsq(X, P[nb, 2], rcond=None); res[i] = abs(P[i, 2] - c[2])
     if res[i] > LUMP:   # (two clean surfaces at different heights side by side (carriageways either side of a barrier, a kerb line) is a step, not a lump)
         zz = P[nb, 2]; thr = (zz.min() + zz.max()) / 2; lo, hi = zz < thr, zz >= thr
-        if lo.sum() >= 3 and hi.sum() >= 3 and zz[hi].mean() - zz[lo].mean() > 0.2:
+        if lo.sum() >= 3 and hi.sum() >= 3 and zz[hi].mean() - zz[lo].mean() > 0.05:
             rr = []
             for g_ in (lo, hi):
                 c2, *_ = np.linalg.lstsq(X[g_], zz[g_], rcond=None); rr.append(np.abs(X[g_] @ c2 - zz[g_]).max())

@@ -14,9 +14,9 @@ level), the city's roadbed and median outlines (2022), the 2017 DEM. Metrics (se
   median_on_roadbed_m2 / road_on_median_m2   at grade: built median on the city's roadbed / built road on the city's medians
   cracks           a sliver of nothing (< 0.3 m) between two surfaces at about one height
   road_steps       road on both sides of a seam, 3-50 cm apart, no wall (a seam between surfaces that don't agree)
-  lumps            road surface vertices off a local plane by > 6 cm (not a clean two-level step), in patches >= 3
+  lumps            road surface vertices off a local plane by > 6 cm (not a clean two-level step), in patches >= 3; neighbours across a face don't count
   roadbed_precision / roadbed_recall   ground road area inside the city roadbed / city roadbed covered by road or median
-  ground_dz_p50 / ground_dz_p95        at-grade road vertices against the 2017 DEM (m)
+  ground_dz_p50 / ground_dz_p95        at-grade road surface (sampled by area) against the 2017 DEM (m)
 Cases (cases.json): owner pins, each a box and the metrics that must be 0 inside it.
 """
 import json, sys, argparse
@@ -122,7 +122,11 @@ def run(A, mesh, cases=None):
     cc_ = P3[:, :, :2].mean(1); RBi, MDi = RB.buffer(-0.75), MD.buffer(-0.5)
     mg = np.flatnonzero((cls == 3) & gsel); rg = np.flatnonzero((cls == 1) & gsel)
     mon = mg[shapely.contains_xy(RBi, cc_[mg, 0], cc_[mg, 1]) & ~shapely.contains_xy(MD.buffer(0.3), cc_[mg, 0], cc_[mg, 1])]; ron = rg[shapely.contains_xy(MDi, cc_[rg, 0], cc_[rg, 1])]; _bm = unary_union(shapely.polygons(P3[cls == 3][:, :, :2]).tolist()).buffer(0.3) if (cls == 3).any() else shapely.Polygon(); ron = ron[~shapely.contains_xy(_bm, cc_[ron, 0], cc_[ron, 1])]   # (mon: the city's roadbed outlines include its medians)
-    R['median_on_roadbed_m2'] = round(float(ar[mon].sum()), 1); R['road_on_median_m2'] = round(float(ar[ron].sum()), 1)
+    # (by exact overlap, not by triangle middles: a different triangulation of the same surface mustn't move them)
+    _mg = unary_union(shapely.polygons(P3[mg][:, :, :2]).tolist()).buffer(0) if len(mg) else shapely.Polygon(); _rg = unary_union(shapely.polygons(P3[rg][:, :, :2]).tolist()).buffer(0) if len(rg) else shapely.Polygon()
+    _mo = _mg.intersection(RBi).difference(MD.buffer(0.3)); _ro = _rg.intersection(MDi).difference(_bm)
+    R['median_on_roadbed_m2'] = round(float(_mo.area), 1); R['road_on_median_m2'] = round(float(_ro.area), 1)
+    RON_PTS = np.array([list(q.representative_point().coords[0]) + [q.area] for q in shapely.get_parts(_ro) if q.area > 0.05]).reshape(-1, 3)
     # medians inside a deck road's lanes (no city map up there), at the road's level
     km = np.flatnonzero((cls == 3) & ~gsel); cen = P3[km][:, :, :2].mean(1); hz = P3[km][:, :, 2].mean(1); inl = np.zeros(len(km), bool)
     for l in LN:
@@ -153,13 +157,24 @@ def run(A, mesh, cases=None):
     R['cracks'] = len(seam); R['road_steps'] = len(steps)
     # lumps (rm35's test on road vertices)
     rv = np.unique(T[cls == 1]); P = V[rv]; tr = cKDTree(P[:, :2]); res = np.zeros(len(rv)); step = np.zeros(len(rv), bool)
+    # (a lump is a bump in one connected surface: a vertex's neighbours across a face - a kerb, a wall between two roads - are
+    # another surface. Each vertex stands for the middle of its own triangles, so one on a face line is on its own side)
+    Tr = T[cls == 1]; ix = np.searchsorted(rv, Tr); cc = V[Tr][:, :, :2].mean(1); PI = np.zeros((len(rv), 2)); nI = np.zeros(len(rv))
+    for k in range(3): np.add.at(PI, ix[:, k], cc); np.add.at(nI, ix[:, k], 1)
+    PI /= np.maximum(nI, 1)[:, None]; Wl = z['walls'] if 'walls' in z.files else np.zeros((0, 3, 3))
+    WS = shapely.linestrings(np.stack([Wl[:, 0, :2], Wl[:, 1, :2]], 1)) if len(Wl) else None; WT_ = shapely.STRtree(WS) if WS is not None else None
+    nearw = np.zeros(len(rv), bool)
+    if WT_ is not None: nearw[np.unique(WT_.query(shapely.points(P[:, :2]), predicate='dwithin', distance=2.5)[0])] = True
     for i, nb in enumerate(tr.query_ball_point(P[:, :2], 2.5)):
         nb = np.asarray(nb); nb = nb[np.abs(P[nb, 2] - P[i, 2]) < 0.5]
+        if nearw[i] and len(nb):
+            hit = WT_.query(shapely.linestrings(np.stack([np.repeat(PI[i][None], len(nb), 0), PI[nb]], 1)), predicate='intersects')[0]
+            nb = np.delete(nb, np.unique(hit))
         if len(nb) < 6: continue
         X = np.c_[P[nb, :2] - P[i, :2], np.ones(len(nb))]; c, *_ = np.linalg.lstsq(X, P[nb, 2], rcond=None); res[i] = abs(P[i, 2] - c[2])
         if res[i] > 0.06:
             zz = P[nb, 2]; thr = (zz.min() + zz.max()) / 2; lo_, hi_ = zz < thr, zz >= thr
-            if lo_.sum() >= 3 and hi_.sum() >= 3 and zz[hi_].mean() - zz[lo_].mean() > 0.2:
+            if lo_.sum() >= 3 and hi_.sum() >= 3 and zz[hi_].mean() - zz[lo_].mean() > 0.05:   # (two flat levels: a step - walled, or counted in road_steps - not a lump)
                 rr = [np.abs(X[g_] @ np.linalg.lstsq(X[g_], zz[g_], rcond=None)[0] - zz[g_]).max() for g_ in (lo_, hi_)]
                 if max(rr) < 0.04: step[i] = True
     bad = np.flatnonzero((res > 0.06) & ~step); lumps = []
@@ -175,15 +190,17 @@ def run(A, mesh, cases=None):
     R['roadbed_precision'] = round(GR.intersection(RB.buffer(0.5)).area / max(GR.area, 1), 3); R['roadbed_recall'] = round(RB.intersection(GRM.buffer(0.5)).area / max(RB.area, 1), 3)
     # ground road heights against the DEM
     band = np.load(Path.home() / f'.cache/skywright-real/nyc/planimetric/2017/{A}_band.npz'); dem, bx0, bz0, res_ = band['dem'], float(band['x0']), float(band['z0']), float(band['res'])
-    gv = np.unique(T[(cls == 1) & gsel]); gv = gv[shapely.contains_xy(dom, V[gv, 0], V[gv, 1])]
+    Pr = V[T[(cls == 1) & gsel]]; e1, e2 = Pr[:, 1, :2] - Pr[:, 0, :2], Pr[:, 2, :2] - Pr[:, 0, :2]; ar_ = np.abs(e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]) / 2   # (sampled by area, 4 per m2 - not per vertex: a finer triangulation mustn't move it)
+    rg_ = np.random.default_rng(0); ti = np.repeat(np.arange(len(Pr)), rg_.poisson(ar_ * 4)); u_, v_ = rg_.random(len(ti)), rg_.random(len(ti)); f_ = u_ + v_ > 1; u_[f_], v_[f_] = 1 - u_[f_], 1 - v_[f_]
+    GV = Pr[ti, 0] + u_[:, None] * (Pr[ti, 1] - Pr[ti, 0]) + v_[:, None] * (Pr[ti, 2] - Pr[ti, 0]); gv = np.flatnonzero(shapely.contains_xy(dom, GV[:, 0], GV[:, 1]))
     MM = pickle.loads((ROADMESH / 'out' / f'rm33_{A}_model.pkl').read_bytes())['lines']   # (only beside roads the scan measured at grade: not decks, not built after the scan - the 2017 DEM can't know them)
     SQ = np.vstack([np.asarray(m['Q']) for m in MM]); SB = np.concatenate([np.asarray(m['deck'], bool) | np.asarray(m.get('pscan', np.zeros(len(m['Q']), bool)), bool) for m in MM])
-    gv = gv[~SB[cKDTree(SQ).query(V[gv, :2])[1]]]
-    i_ = np.clip(((V[gv, 0] - bx0) / res_).astype(int), 0, dem.shape[1] - 1); j_ = np.clip(((V[gv, 1] - bz0) / res_).astype(int), 0, dem.shape[0] - 1); dd = np.abs(V[gv, 2] - dem[j_, i_]); dd = dd[np.isfinite(dd)]
+    gv = gv[~SB[cKDTree(SQ).query(GV[gv, :2])[1]]]
+    i_ = np.clip(((GV[gv, 0] - bx0) / res_).astype(int), 0, dem.shape[1] - 1); j_ = np.clip(((GV[gv, 1] - bz0) / res_).astype(int), 0, dem.shape[0] - 1); dd = np.abs(GV[gv, 2] - dem[j_, i_]); dd = dd[np.isfinite(dd)]
     R['ground_dz_p50'] = round(float(np.median(dd)), 3) if len(dd) else None; R['ground_dz_p95'] = round(float(np.percentile(dd, 95)), 3) if len(dd) else None
     # where things are (for the viewer and the cases)
     loc = {'flags': runs, 'holes': [list(map(lambda v: round(v, 1), h[:2])) + [h[2]] for h in holes], 'seams': [[round(float(s[0]), 1), round(float(s[1]), 1)] for s in seam] + [[round(float(s[0]), 1), round(float(s[1]), 1)] for s in steps],
-           'lumps': [list(map(lambda v: round(v, 1), q[:2])) + list(q[2:]) for q in lumps], 'median_in_lanes': np.round(med_pts, 1).tolist() + np.round(cc_[mon], 1).tolist() + np.round(cc_[ron], 1).tolist(),
+           'lumps': [list(map(lambda v: round(v, 1), q[:2])) + list(q[2:]) for q in lumps], 'median_in_lanes': np.round(med_pts, 1).tolist() + np.round(cc_[mon], 1).tolist() + np.round(cc_[ron], 1).tolist(), 'road_on_median': np.round(RON_PTS, 1).tolist(),
            'steep': np.round(P3[st][:, :, :2].mean(1), 1).tolist()}
     # cases: each a box where the listed counts must be 0
     CR = []
