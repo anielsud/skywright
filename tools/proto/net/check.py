@@ -184,7 +184,7 @@ def run(A, mesh, cases=None):
         nlab, lab = connected_components(sparse.coo_matrix((np.ones(len(pr)), (pr[:, 0], pr[:, 1])), shape=(len(bad), len(bad))) if len(pr) else sparse.coo_matrix((len(bad), len(bad))), directed=False)
         for c_ in range(nlab):
             kk = bad[lab == c_]
-            if len(kk) >= 3: lumps.append((float(P[kk, 0].mean()), float(P[kk, 1].mean()), len(kk), round(float(res[kk].max()) * 100, 1)))
+            if len(kk) >= 3: lumps.append((float(P[kk, 0].mean()), float(P[kk, 1].mean()), len(kk), round(float(res[kk].max()) * 100, 1), round(float(P[kk, 2].mean()), 2)))
     R['lumps'] = len(lumps)
     GR = unary_union(shapely.polygons(P3[(cls == 1) & gsel][:, :, :2]).tolist()).intersection(dom); GRM = unary_union(shapely.polygons(P3[np.isin(cls, (1, 3))][:, :, :2]).tolist()).intersection(dom)   # (recall: road or median at any level - the city's roadbed covers decks too)
     R['roadbed_precision'] = round(GR.intersection(RB.buffer(0.5)).area / max(GR.area, 1), 3); R['roadbed_recall'] = round(RB.intersection(GRM.buffer(0.5)).area / max(RB.area, 1), 3)
