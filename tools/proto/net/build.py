@@ -80,7 +80,7 @@ for li, m in enumerate(M):
     brg = np.array([WT.get(int(w_), {}).get('bridge') not in (None, 'no') for w_ in META[li]['wid']])   # (OSM says bridge: with the road > 2 m over the ground, a deck the 2017 scan may not have seen - built after it)
     up = m['h'] - dem_at(Q)   # (the road model's deck flag also covers roads it couldn't see: a street under a viaduct (at the ground) and bridges built after the scan (well above it) - height over the ground tells them apart)
     ps = np.asarray(m.get('pscan', np.zeros(n, bool)), bool)
-    dk = ((np.asarray(m['deck'], bool) | brg) & (up > 1.0)) | ((up > 3.0) & ~(ps & ~brg))   # (> 3 m over the bare earth is a structure whatever the flags (they flicker on approach spans) - unless built after the scan as an embankment: the DEM is the old ground there)
+    dk = ((np.asarray(m['deck'], bool) | brg) & (up > 1.0)) | ((up > 3.0) & ~(ps & ~brg)) | (up < -3.0)   # (or > 3 m under it: a covered stretch or a tunnel, its own surface below the ground's)   # (> 3 m over the bare earth is a structure whatever the flags (they flicker on approach spans) - unless built after the scan as an embankment: the DEM is the old ground there)
     for b_ in (True, False):   # (short deck runs at grade, short gaps in a deck on it)
         for a, e in runs(dk == b_):
             if e - a < 10 and a > 0 and e < n: dk[a:e] = not b_
