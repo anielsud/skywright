@@ -326,8 +326,21 @@ for c in (1, 2, 3, 4): inc[c][np.unique(Tg[cls_g == c])] = True
 zr = np.full(len(X), np.nan); need = inc[1] | inc[3] | inc[2]; zr[need] = blend_z(X[need], GL, False)   # (each vertex's own lead: for sidewalks and terrain)
 zs = np.full(len(X), np.nan)
 if inc[2].any():
-    P2 = X[inc[2]]; bd = ROAD.boundary; nearp = shapely.line_interpolate_point(bd, shapely.line_locate_point(bd, shapely.points(P2))); NP = np.c_[shapely.get_x(nearp), shapely.get_y(nearp)]
-    d2 = np.hypot(*(P2 - NP).T); zs[inc[2]] = blend_z(NP, GL, False) + 0.15 + 0.015 * np.minimum(d2, 12)
+    # sidewalks are owned like roads: each sidewalk triangle belongs to one road - the nearest road edge at about its ground
+    # (within 0.8 m of the DEM there), else the nearest - and takes that road's kerb (+0.15, rising 1.5% away); where two
+    # owners at different heights meet (a street beside a road in a cut) a wall stands between them, never a slope
+    BS = np.asarray(shapely.get_coordinates(shapely.segmentize(ROAD.boundary, 1.0)))[:, :2]; zb = blend_z(BS, GL, False); bl = lead_of(BS, GL, False)
+    BT = cKDTree(BS); BTL = {o: (cKDTree(BS[bl == o]), np.flatnonzero(bl == o)) for o in np.unique(bl)}
+    s2 = np.flatnonzero(cls_g == 2); c2 = cen[s2]; g2 = dem_at(c2); dq, iq = BT.query(c2, k=24, distance_upper_bound=15.0); own = np.full(len(s2), -1)
+    for r in range(len(s2)):
+        if not np.isfinite(dq[r, 0]): continue
+        own[r] = bl[iq[r, 0]]
+        for d_, i_ in zip(dq[r], iq[r]):
+            if not np.isfinite(d_): break
+            if abs(zb[i_] - g2[r]) < 0.8: own[r] = bl[i_]; break
+    own[own < 0] = bl[BT.query(c2[own < 0])[1]] if (own < 0).any() else own[own < 0]
+    grp[s2] = 2000 + own
+    vs2 = np.flatnonzero(inc[2]); d_, i_ = BT.query(X[vs2]); zs[vs2] = zb[i_] + 0.15 + 0.015 * np.minimum(d_, 12.0)   # (for the terrain meeting a sidewalk: the nearest kerb)
 zd = dem_at(X)
 if DCH:   # (terrain never above a deck it lies under or beside: within 2 m of a deck it stays 15 cm below it)
     nd = shapely.contains_xy(DECKFP.buffer(2.0), X[:, 0], X[:, 1]) & ~inc[1] & ~inc[2] & ~inc[3]
@@ -337,7 +350,8 @@ def z_ground(g):
     c, ld = g // 1000, g % 1000
     if c in (1, 3):
         z = np.full(len(X), np.nan); vs = np.unique(Tg[grp == g]); z[vs] = blend_z(X[vs], GL, False, lead=np.full(len(vs), ld)) + (0.15 if c == 3 else 0.0); return z
-    if c == 2: return zs
+    if c == 2:
+        z = np.full(len(X), np.nan); vs = np.unique(Tg[grp == g]); tr_, ix_ = BTL[ld]; d_, i_ = tr_.query(X[vs]); z[vs] = zb[ix_[i_]] + 0.15 + 0.015 * np.minimum(d_, 12.0); return z
     return np.where(inc[1], zr, np.where(inc[2], zs, np.where(inc[3], zr + 0.15, zd)))
 emit(X, Tg, grp, cls_g, z_ground, 0, lambda g1, g2: g1 // 1000 in (1, 2, 3) and g2 // 1000 in (1, 2, 3)); tick('ground')
 

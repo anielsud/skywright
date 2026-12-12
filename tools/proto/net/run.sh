@@ -9,5 +9,6 @@ for a in "$@"; do
   cp $RMD/out/rm29_${a}_meta.pkl $O/rm29_${a}_meta.pkl
   NET_OUT=$O $V build.py $a > $O/build.log 2>&1 || { echo "$a build FAIL"; tail -3 $O/build.log; continue; }
   (cd $RMD && RM_OUT=../net/$O RM29_MODEL=1 RM29_CENTRES=../net/$O/rm40_${a}_edges.pkl $V rm29_coverage.py $a > /dev/null && RM_OUT=../net/$O $V rm35_lumps.py $a > /dev/null; RM_OUT=../net/$O $V rm27_lines.py $a > /dev/null; RM_OUT=../net/$O $V rm26_view.py $a > /dev/null)
-  $V check.py $a $O/rm32_$a.npz --out $O/check_$a.json > $O/check.log; echo "$a done in $((SECONDS - t0)) s: viewer $O/rm26_$a.html"; cat $O/check.log
+  $V check.py $a $O/rm32_$a.npz --out $O/check_$a.json > $O/check.log; echo "$a done in $((SECONDS - t0)) s: viewer $O/rm26_$a.html"; cat $O/check.log | head -1
 done
+$V gate.py "$@"

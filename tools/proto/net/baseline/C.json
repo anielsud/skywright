@@ -1,0 +1,20 @@
+{
+ "metrics": {
+  "own_level_pct": 97.83,
+  "flags_gt1m": 25,
+  "holes_m": 1534,
+  "steep_m2": 30.2,
+  "median_on_roadbed_m2": 0.0,
+  "road_on_median_m2": 224.3,
+  "median_in_lanes_m2": 30.2,
+  "cracks": 288,
+  "road_steps": 963,
+  "lumps": 16,
+  "roadbed_precision": 0.99,
+  "roadbed_recall": 0.986,
+  "ground_dz_p50": 0.086,
+  "ground_dz_p95": 0.975,
+  "cases_failed": 0
+ },
+ "cases": {}
+}
