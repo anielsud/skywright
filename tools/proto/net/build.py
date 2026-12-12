@@ -53,6 +53,9 @@ RB, MD, SW = city('roadbed'), city('median'), city('sidewalk')
 _b = np.load(Path.home() / f'.cache/skywright-real/nyc/planimetric/2017/{A}_band.npz'); DEM, DX0, DZ0, DRES = _b['dem'].astype(float), float(_b['x0']), float(_b['z0']), float(_b['res'])
 if np.isnan(DEM).any(): _i = distance_transform_edt(np.isnan(DEM), return_distances=False, return_indices=True); DEM = DEM[tuple(_i)]
 def dem_at(P): return map_coordinates(DEM, [(P[:, 1] - DZ0) / DRES - 0.5, (P[:, 0] - DX0) / DRES - 0.5], order=1, mode='nearest')
+_pt = np.load(Path.home() / f'.cache/skywright-real/nyc/planimetric/2017/{A}_pts.npz'); _k = np.isin(_pt['cls'], (1, 2, 17))
+GPX, GPZ, GPY = _pt['x'][_k].astype(float), _pt['z'][_k].astype(float), _pt['y'][_k].astype(float); del _pt
+GPT = cKDTree(np.c_[GPX, GPZ])
 tick('inputs')
 
 # ---- OSM connectivity (as rm33/rm40: a shared node, a short piece between, or both ending on one road within 40 m)
@@ -121,10 +124,14 @@ def roadbed_kerbs(Q, nr):
         while hi < len(OFFS) - 1 and row[hi + 1]: hi += 1
         if lo > 0 and hi < len(OFFS) - 1: L[k], R[k] = OFFS[lo] - 0.125, OFFS[hi] + 0.125
     return L, R
+ALLQ = np.vstack([M[l]['Q0'] for l in LIVE]); ALLI = np.concatenate([np.full(len(M[l]['Q0']), l) for l in LIVE]); ALLH = np.concatenate([np.asarray(M[l]['h'], float) for l in LIVE]); ALLT = cKDTree(ALLQ)
 for li in LIVE:
     m = M[li]; n = len(m['Q0']); Lr, Rr = roadbed_kerbs(m['Q0'], m['nr0'])
     Ls, Rs = np.asarray(m['L'], float), np.asarray(m['R'], float); ws = Rs - Ls
     wr = Rr - Lr; rb_ok = ~m['dk'] & np.isfinite(wr) & (wr >= 2.5) & (wr <= 30) & ~(np.isfinite(ws) & (np.abs(wr - ws) > 4.0))   # (the city's edge, where it ends within reach and agrees with the scan's)
+    for k in np.flatnonzero(~m['dk'] & np.isfinite(wr) & (wr >= 2.5) & (wr <= 30) & ~rb_ok & shapely.contains_xy(RB, m['Q0'][:, 0], m['Q0'][:, 1])):   # (or disagrees with the 2017 scan but holds no other road at about its level - the 2022 outline is the newer survey; the scan's kerbs can be construction, parked trucks)
+        P_ = m['Q0'][k] + m['nr0'][k] * np.arange(Lr[k], Rr[k] + 0.01, 1.0)[:, None]; hit = {j for ix in ALLT.query_ball_point(P_, 1.5) for j in ix if ALLI[j] != li and abs(ALLH[j] - m['h'][k]) < 3.0}
+        if not hit: rb_ok[k] = True
     sc_ok = np.isfinite(ws) & (ws >= 2.5) & (ws <= 30)   # (else the scan's kerbs: on decks, and where the pavement runs on into the next road's)
     L_ = np.where(rb_ok, Lr, np.where(sc_ok, Ls, np.nan)); R_ = np.where(rb_ok, Rr, np.where(sc_ok, Rs, np.nan)); m['Lm'], m['Rm'] = L_, R_
 REP['kerbs_measured_pct'] = round(100 * float(np.mean(np.concatenate([np.isfinite(M[li]['Lm']) for li in LIVE]))), 1); tick('kerbs')
@@ -170,6 +177,23 @@ tick('lines')
 FADE = 3.0
 def crown(li, off):
     return -0.02 * off if (M[li]['cls'] in NOKERB or 'link' in M[li]['cls']) else -0.02 * np.abs(off)
+# cross-fall measured: at each sample the scan's surface across the ribbon at the road's own level, fitted as a slope (after
+# the crown a two-way road has), smoothed along the road (~10 m), within 8%; unmeasured (too few points, a structure built
+# after the scan): none beyond the crown. A deck warped across - two roads parting on one structure - is then one surface
+for li in LIVE:
+    m = M[li]; n = len(m['Q']); xs = np.zeros(n); wt = np.full(n, 1e-3); hh = np.asarray(m['h'], float)
+    for k, ix in enumerate(GPT.query_ball_point(m['Q'], np.maximum(-m['Lw'], m['Rw']) + 0.5)):
+        if len(ix) < 8: continue
+        ix = np.asarray(ix); r = np.c_[GPX[ix], GPZ[ix]] - m['Q'][k]; al = r @ m['t'][k]; off = r @ m['nr'][k]
+        sel = (np.abs(al) < 1.0) & (off > m['Lw'][k] + 0.3) & (off < m['Rw'][k] - 0.3)
+        if sel.sum() < 8 or np.ptp(off[sel]) < 3.0: continue
+        o, y = off[sel], GPY[ix][sel] - hh[k] - crown(li, off[sel]); y = y - np.median(y); lv = np.abs(y) < 0.8
+        if lv.sum() < 8: continue
+        A_ = np.c_[o[lv], np.ones(lv.sum())]; c_, *_ = np.linalg.lstsq(A_, y[lv], rcond=None); rr = y[lv] - A_ @ c_; kk = np.abs(rr) < max(0.05, 2.5 * np.median(np.abs(rr)))
+        if kk.sum() >= 8: c_, *_ = np.linalg.lstsq(A_[kk], y[lv][kk], rcond=None)
+        xs[k] = c_[0]; wt[k] = 1.0
+    m['xs'] = np.clip(whit(xs, wt, 300.0), -0.08, 0.08) if n >= 3 else xs
+REP['crossfall_measured_pct'] = round(100 * float(np.mean(np.concatenate([np.abs(M[li]['xs']) > 1e-4 for li in LIVE]))), 1)
 LT = {li: cKDTree(M[li]['Q']) for li in LIVE}; PROF = {}; _ST = {}
 def surf(li, P, deck=None, rng=None):
     """road li at points P: weight (1 inside its width, to 0 over FADE beyond, 0 past its ends; with deck=True/False only its
@@ -187,7 +211,7 @@ def surf(li, P, deck=None, rng=None):
             ix = np.flatnonzero(ok_); _ST[k_] = (cKDTree(m['Q'][ix]), ix)
         tr_, ix = _ST[k_]; s_ = ix[tr_.query(P)[1]]; rel = P - m['Q'][s_]; off = (rel * m['nr'][s_]).sum(1); al = (rel * m['t'][s_]).sum(1)
     al_ = np.where(s_ == 0, np.maximum(al, 0), np.where(s_ == n - 1, np.minimum(al, 0), al))
-    z = Pp[s_] + np.gradient(Pp)[s_] * al_ + crown(li, np.clip(off, m['Lw'][s_], m['Rw'][s_])); return w, z, dout
+    oc = np.clip(off, m['Lw'][s_], m['Rw'][s_]); z = Pp[s_] + np.gradient(Pp)[s_] * al_ + crown(li, oc) + m['xs'][s_] * oc; return w, z, dout
 done = []; REP['anchored'] = 0
 for li in sorted(LIVE, key=lambda q: (RANK.get(M[q]['cls'], 7), -len(M[q]['Q']))):
     m = M[li]; tgt = m['h'].copy(); anc = np.zeros(len(tgt), bool)
@@ -296,7 +320,7 @@ for li in LIVE:   # (the deck flag follows the pieces: a ground part ends exactl
     for a in range(0, n - 1, 5): b = min(a + 5, n - 1); dk2[a:b + 1] = m['dk'][a:b + 1].mean() > 0.5
     m['dk'] = dk2
 _ST.clear()
-ROAD = unary_union([c[0] for c in GCH]).buffer(0)
+ROAD = shapely.unary_union([c[0] for c in GCH], grid_size=0.01).buffer(0)
 fil = []   # junction corners: at each node where at-grade streets meet (not motorways or slip roads: those merge), rounded by type
 for key_, ids in NODE.items():
     ls = sorted({li for li in LIVE for w_ in ids if w_ in set(M[li]['wid'].tolist())})
@@ -307,11 +331,12 @@ for key_, ids in NODE.items():
     loc = unary_union([c[0] for c in GCH if c[1] in ls]).intersection(disc.buffer(R_))
     if not loc.is_empty: fil.append(loc.buffer(R_, join_style='round').buffer(-R_, join_style='round').intersection(disc).difference(loc))
 gaps = ROAD.buffer(2.0, join_style='mitre').buffer(-2.0, join_style='mitre').difference(ROAD).intersection(RB.buffer(0.3))   # (between ribbons where the city has pavement: gores, wide junctions)
-ROAD = unary_union([ROAD] + fil + [gaps]).buffer(0)
+_dfp = unary_union([c[0] for c in DCH]).buffer(1.0) if DCH else shapely.Polygon()
+corners = RB.intersection(ROAD.buffer(6.0, join_style='mitre')).difference(ROAD).difference(_dfp)
+corners = corners.buffer(0)   # (the city's roadbed within 6 m past the ribbons - the outside of a bend, a corner the ribbons cut, the surveyed kerb where a ribbon falls short - is road: added below, where it's at ground level)
+ROAD = shapely.unary_union([ROAD] + fil + [gaps], grid_size=0.01).buffer(0)   # (on a 1 cm grid: GEOS's plain union of many pieces can drop a hole - a whole block enclosed by roads came out road)
 ROAD = ROAD.buffer(0.3, join_style='mitre').buffer(-0.3, join_style='mitre').intersection(BOX).buffer(0)   # (a slot < 0.6 m between road pieces is a crack, never a feature)
 def smooth(g, r): return g.buffer(-r, join_style='round').buffer(2 * r, join_style='round').buffer(-r, join_style='round') if not g.is_empty else g
-_pt = np.load(Path.home() / f'.cache/skywright-real/nyc/planimetric/2017/{A}_pts.npz'); _k = np.isin(_pt['cls'], (1, 2, 17))
-GPX, GPZ, GPY = _pt['x'][_k].astype(float), _pt['z'][_k].astype(float), _pt['y'][_k].astype(float); del _pt
 def at_grade(q):
     """a city outline at grade: the scan's surface inside it (most of its points: ground, unclassified or deck) at the DEM;
     on a deck most points are the deck's, well above it (a few ground points seen under an edge don't count)"""
@@ -320,6 +345,15 @@ def at_grade(q):
     ins = shapely.contains_xy(q, GPX[k], GPZ[k])
     if ins.sum() < 3: return True
     up = GPY[k][ins] - dem_at(np.c_[GPX[k][ins], GPZ[k][ins]]); return float(np.mean(up < 1.5)) > 0.5
+if not corners.is_empty:   # (the city's roadbed has no levels: a piece of it is the ground road's only where the scan's surface there is at the ground and the road beside it is too - tested in 10 m cells)
+    _gl = [li for li in LIVE if (~M[li]['dk']).any()]; _cx0, _cz0, _cx1, _cz1 = corners.bounds; _add = []
+    for gx in np.arange(_cx0, _cx1, 10.0):
+        for gz in np.arange(_cz0, _cz1, 10.0):
+            for q in shapely.get_parts(corners.intersection(shapely.box(gx, gz, gx + 10, gz + 10))):
+                if q.geom_type != 'Polygon' or q.area < 0.05: continue
+                c_ = np.array(q.representative_point().coords)
+                if at_grade(q) and abs(float(blend_z(c_, _gl, False)[0]) - float(dem_at(c_)[0])) < 1.0: _add.append(q)
+    if _add: ROAD = shapely.unary_union([ROAD] + _add, grid_size=0.01).buffer(0.3, join_style='mitre').buffer(-0.3, join_style='mitre').intersection(BOX).buffer(0); REP['roadbed_corners_m2'] = round(sum(q.area for q in _add))
 DECKFP = unary_union([c[0] for c in DCH]).buffer(0) if DCH else shapely.Polygon()
 def on_deck(g, near):   # (a city outline's pieces next to a deck with no scan points at the ground: the deck's)
     if g.is_empty or near.is_empty: return shapely.Polygon()
@@ -352,9 +386,17 @@ MED = unary_union([q.intersection(ROAD.buffer(1.5)) for q, d_ in zip(_pc, _isd) 
 DBAND = unary_union([ribbon(M[li], a, b, 6.0) for _, li, a, b in DCH]).buffer(0) if DCH else shapely.Polygon()   # (beside a deck: sideways from it, never past its ends)
 DSIDE = on_deck(smooth(SW, 0.5), DBAND).difference(DECKFP).difference(DMED).buffer(0)
 ROAD = ROAD.difference(MED).buffer(0)
-DLOW = unary_union([c[0] for c in DCH if float((M[c[1]]['h'][c[2]:c[3] + 1] - dem_at(M[c[1]]['Q'][c[2]:c[3] + 1])).mean()) < 2.5]).buffer(0) if DCH else shapely.Polygon()   # (a deck < 2.5 m over the ground: nothing of the ground's under it - no clearance)
+def _clear(c):   # (a deck piece's clearance: over the bare earth, or over the ground road beside it where there is one within 15 m - whichever is higher)
+    q = np.array(c[0].representative_point().coords); hm = float(M[c[1]]['h'][(c[2] + c[3]) // 2]); zg = float(dem_at(q)[0])
+    if not ROAD.is_empty and ROAD.distance(c[0]) < 15.0: zg = max(zg, float(blend_z(q, GLs, False)[0]))
+    return hm - zg
+DLOW = unary_union([c[0] for c in DCH if _clear(c) < 2.5]).buffer(0) if DCH else shapely.Polygon()   # (a deck < 2.5 m over the ground: nothing of the ground's under it - no clearance)
 SIDE = smooth(SW.intersection(ROAD.buffer(15.0)), 0.5).difference(ROAD).difference(MED).difference(DSIDE.buffer(0.05)).difference(DLOW).buffer(0).intersection(BOX)
 SIDE = unary_union([q for q in getattr(SIDE, 'geoms', [SIDE]) if q.area > 2.0]) if not SIDE.is_empty else SIDE
+if not SIDE.is_empty:   # (no earth between a road and its sidewalk: a gap under 2 m between them is sidewalk, the kerb at the road's edge)
+    _rs = unary_union([ROAD, SIDE]).buffer(1.0, join_style='mitre').buffer(-1.0, join_style='mitre').difference(ROAD).difference(SIDE).difference(MED).difference(DLOW).difference(DSIDE.buffer(0.05)).buffer(0)
+    _rs = unary_union([q for q in shapely.get_parts(_rs) if q.distance(SIDE) < 0.05 and q.distance(ROAD) < 0.05 and abs(float(blend_z(np.array(q.representative_point().coords), GLs, False)[0]) - float(dem_at(np.array(q.representative_point().coords))[0])) < 1.0]) if not _rs.is_empty else _rs   # (only where the road there is at the ground: not between a street's sidewalk and a road on its embankment above)
+    SIDE = unary_union([SIDE, _rs]).intersection(BOX).buffer(0) if not _rs.is_empty else SIDE
 REP['ground_m2'] = {'road': round(ROAD.area), 'median': round(MED.area), 'sidewalk': round(SIDE.area)}; tick('outlines')
 
 # ---- 6. triangulation: one constrained triangulation (Triangle, in a child process; GEOS's as the fallback) of a region's
@@ -453,6 +495,7 @@ def emit(X, Tt, grp_of, cls_of, z_of, layer, wall_ok, follow=None, weld=lambda g
 GL = [li for li in LIVE if (~M[li]['dk']).any()]
 tick('ground owners start'); RIB_G = stretches(GCH); KG = sorted(RIB_G); OWN_G = owners(KG, RIB_G, ROAD)
 tick('ground owners'); ROAD, MED, SIDE = G5(ROAD), G5(MED), G5(SIDE)
+BS = np.asarray(shapely.get_coordinates(shapely.segmentize(ROAD.boundary, 1.0)))[:, :2]; zb = blend_z(BS, GL, False); bl = lead_of(BS, GL, False)
 X, Tg, LWg = triangulate(BOX, [ROAD.boundary, MED.boundary, SIDE.boundary] + [p_.boundary for _, p_ in OWN_G], 12)
 cen0 = X[Tg].mean(1); cen = face_points(LWg, cen0); cls_g = np.full(len(Tg), 4)
 cls_g[shapely.contains_xy(SIDE, cen[:, 0], cen[:, 1])] = 2; cls_g[shapely.contains_xy(ROAD, cen[:, 0], cen[:, 1])] = 1; cls_g[shapely.contains_xy(MED, cen[:, 0], cen[:, 1])] = 3
@@ -470,8 +513,7 @@ if inc[2].any():
     # sidewalks are owned like roads: each sidewalk triangle belongs to one road - the nearest road edge at about its ground
     # (within 0.8 m of the DEM there), else the nearest - and takes that road's kerb (+0.15, rising 1.5% away); where two
     # owners at different heights meet (a street beside a road in a cut) a wall stands between them, never a slope
-    BS = np.asarray(shapely.get_coordinates(shapely.segmentize(ROAD.boundary, 1.0)))[:, :2]; zb = blend_z(BS, GL, False); bl = lead_of(BS, GL, False)
-    BT = cKDTree(BS); BTL = {o: (cKDTree(BS[bl == o]), np.flatnonzero(bl == o)) for o in np.unique(bl)}
+    BT = cKDTree(BS); BTL = {o: (cKDTree(BS[bl == o]), zb[bl == o]) for o in np.unique(bl)}
     s2 = np.flatnonzero(cls_g == 2); c2 = cen0[s2]; g2 = dem_at(c2); dq, iq = BT.query(c2, k=24, distance_upper_bound=15.0); own = np.full(len(s2), -1)
     for r in range(len(s2)):
         if not np.isfinite(dq[r, 0]): continue
@@ -492,13 +534,14 @@ def z_ground(g):
     if c in (1, 3):
         z = np.full(len(X), np.nan); vs = np.unique(Tg[grp == g]); z[vs] = surf(KG[ld][0], X[vs], False, rng=KG[ld][1:])[1] + (0.15 if c == 3 else 0.0); return z
     if c == 2:
-        z = np.full(len(X), np.nan); vs = np.unique(Tg[grp == g]); tr_, ix_ = BTL[ld]; d_, i_ = tr_.query(X[vs]); z[vs] = zb[ix_[i_]] + 0.15 + 0.015 * np.minimum(d_, 12.0); return z
+        z = np.full(len(X), np.nan); vs = np.unique(Tg[grp == g]); tr_, zk_ = BTL[ld]; kq = min(8, len(zk_)); d_, i_ = tr_.query(X[vs], k=kq); d_, i_ = d_.reshape(len(vs), kq), i_.reshape(len(vs), kq)
+        w_ = np.exp(-((d_ - d_[:, :1]) / 0.75) ** 2); z[vs] = (w_ * zk_[i_]).sum(1) / w_.sum(1) + 0.15 + 0.015 * np.minimum(d_[:, 0], 12.0); return z   # (the kerb heights near it blended - the nearest kerb point jumps between edges)
     return np.where(inc[1], zr, np.where(inc[2], zs, np.where(inc[3], zr + 0.15, zd)))
 if os.environ.get('NET_DBGT'):
     _p = np.array([list(map(float, os.environ['NET_DBGT'].split(',')))])
     for t in np.flatnonzero(shapely.contains_xy(shapely.polygons(X[Tg]), _p[0, 0], _p[0, 1])):
         g = grp[t]; zz = z_ground(g)[Tg[t]]; print('  DBGT tri', t, 'cls', cls_g[t], 'group', g, 'owner', KG[g % 100000] if g // 100000 in (1, 3) else None, 'z', np.round(zz, 2), 'xy', np.round(X[Tg[t]], 2).tolist(), flush=True)
-emit(X, Tg, grp, cls_g, z_ground, 0, lambda g1, g2: g1 // 100000 in (1, 2, 3) and g2 // 100000 in (1, 2, 3), follow=400000, weld=lambda g1, g2: 0.5 if g1 // 100000 in (1, 3) and g2 // 100000 in (1, 3) and lines_joined(KG[g1 % 100000][0], KG[g2 % 100000][0]) else 0.15); tick('ground')
+emit(X, Tg, grp, cls_g, z_ground, 0, lambda g1, g2: g1 // 100000 in (1, 2, 3) and g2 // 100000 in (1, 2, 3), follow=400000, weld=lambda g1, g2: 0.5 if (g1 // 100000 in (1, 3) and g2 // 100000 in (1, 3) and lines_joined(KG[g1 % 100000][0], KG[g2 % 100000][0])) or (g1 // 100000 == 2 and g2 // 100000 == 2 and lines_joined(GL[g1 % 100000], GL[g2 % 100000])) else 0.15); tick('ground')
 
 # ---- 7. decks: the deck parts' 5 m pieces join where they touch at about one height (and are one road, or joined roads):
 # each structure one surface, its heights from its own roads' deck parts
@@ -527,7 +570,7 @@ if DCH:
     # them: each takes its half of the gap; a 0.6 m barrier, 0.8 m tall, along the middle on the higher one, a face down to the lower
     def rkey(w_):
         t_ = WT.get(int(w_), {}); return (t_.get('ref') or t_.get('name')) if t_.get('oneway') == 'yes' else None
-    GPT = cKDTree(np.c_[GPX, GPZ]); CT_ = cKDTree(np.array([c[0].centroid.coords[0] for c in DCH])); GAPF, GAPB = {}, []; REP['deck_gap_m2'] = 0.0
+    CT_ = cKDTree(np.array([c[0].centroid.coords[0] for c in DCH])); GAPF, GAPB = {}, []; REP['deck_gap_m2'] = 0.0
     def struct_of(li, xy):
         ids = [i for i in CT_.query(xy, k=min(12, len(DCH)))[1] if DCH[i][1] == li]; return SID[ids[0]] if ids else None
     for li in LIVE:

@@ -1,30 +1,30 @@
 {
  "metrics": {
-  "own_level_pct": 99.86,
+  "own_level_pct": 99.87,
   "flags_gt1m": 1,
-  "holes_m": 389,
-  "steep_m2": 0.5,
+  "holes_m": 155,
+  "steep_m2": 0.0,
   "median_on_roadbed_m2": 0.0,
-  "road_on_median_m2": 6.0,
+  "road_on_median_m2": 5.4,
   "median_in_lanes_m2": 0.0,
-  "cracks": 18,
-  "road_steps": 58,
-  "lumps": 6,
-  "roadbed_precision": 0.951,
-  "roadbed_recall": 0.944,
-  "ground_dz_p50": 0.049,
-  "ground_dz_p95": 0.374,
+  "cracks": 14,
+  "road_steps": 34,
+  "lumps": 4,
+  "roadbed_precision": 0.958,
+  "roadbed_recall": 0.961,
+  "ground_dz_p50": 0.044,
+  "ground_dz_p95": 0.285,
   "cases_failed": 3
  },
  "cases": {
   "A-895-deck-holes": false,
   "A-895-medians": true,
   "A-edgewater-trench": true,
-  "A-bronx-river-underpass": false,
+  "A-bronx-river-underpass": true,
   "A-edgewater-bruckner-ramps": true,
   "A-whittier-bruckner": true,
   "A-552-edgewater-split": false,
-  "A-expressway-seam": true,
+  "A-expressway-seam": false,
   "A-expressway-median-lanes": true
  }
 }
