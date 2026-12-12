@@ -1,0 +1,11 @@
+[
+ {"id": "A-895-deck-holes", "area": "A", "what": "NY 895 viaduct: holes and slits in the deck (owner, 2026-12-11)", "box": [-3390, -3990, -3340, -3740], "zero": ["holes", "seams"]},
+ {"id": "A-895-medians", "area": "A", "what": "NY 895: medians in the middle of the highway; Bruckner median stuck to its side", "box": [-3390, -3990, -3340, -3740], "zero": ["median_in_lanes"]},
+ {"id": "A-edgewater-trench", "area": "A", "what": "Edgewater Rd beside ramp 14's viaduct: a trench with walls between them", "box": [-3215, -3930, -3080, -3815], "zero": ["steep"]},
+ {"id": "A-bronx-river-underpass", "area": "A", "what": "Bronx River Ave under the expressway: walls from the deck down to the street", "box": [-3100, -4100, -3040, -4045], "zero": ["steep", "holes"]},
+ {"id": "A-edgewater-bruckner-ramps", "area": "A", "what": "Bruckner/Edgewater junction under ramps 10/11: walls from the ramps", "box": [-3235, -3945, -3195, -3900], "zero": ["steep"]},
+ {"id": "A-whittier-bruckner", "area": "A", "what": "Whittier St into Bruckner Blvd: z discontinuity on one side of the junction", "box": [-3285, -3895, -3250, -3860], "zero": ["seams", "lumps"]},
+ {"id": "A-552-edgewater-split", "area": "A", "what": "split of 552 from Edgewater: gore and outer kerbs", "box": [-3060, -3795, -3010, -3745], "zero": ["holes", "steep", "seams"]},
+ {"id": "A-expressway-seam", "area": "A", "what": "Bruckner Expressway: two separate surfaces with a 0.19 m step (the biggest break)", "box": [-3170, -4030, -3135, -3995], "zero": ["seams", "flags"]},
+ {"id": "A-expressway-median-lanes", "area": "A", "what": "Bruckner Expressway: a city median inside the westbound lanes", "box": [-3140, -4050, -3095, -4005], "zero": ["median_in_lanes"]}
+]

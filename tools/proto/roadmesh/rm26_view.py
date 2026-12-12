@@ -8,7 +8,9 @@ z = np.load(next(D / f'{p_}_{A}.npz' for p_ in ('rm32', 'rm34', 'rm31', 'rm25') 
 cx, cz = float(V[:, 0].mean()), float(V[:, 1].mean()); ymin = float(np.percentile(V[:, 2], 1))
 P = np.stack([V[T][:, :, 0] - cx, V[T][:, :, 2], V[T][:, :, 1] - cz], -1)
 cr = (P[:, 1, 0] - P[:, 0, 0]) * (P[:, 2, 2] - P[:, 0, 2]) - (P[:, 1, 2] - P[:, 0, 2]) * (P[:, 2, 0] - P[:, 0, 0]); P[cr > 0] = P[cr > 0][:, [0, 2, 1]]
-COL = {1: (0.36, 0.38, 0.41), 2: (0.85, 0.80, 0.69), 3: (0.37, 0.62, 0.33), 4: (0.23, 0.43, 0.65)}; FCOL = {1: (0.62, 0.30, 0.70), 2: (0.90, 0.68, 0.92), 3: (0.62, 0.45, 0.80), 4: (0.55, 0.35, 0.80)}
+COL = {1: (0.36, 0.38, 0.41), 2: (0.85, 0.80, 0.69), 3: (0.37, 0.62, 0.33), 4: (0.23, 0.43, 0.65), 5: (0.55, 0.55, 0.55)}
+if 'layer' in z.files: COL[4] = (0.42, 0.40, 0.30)   # (the network builder's terrain; 5 its kerb faces and walls)
+FCOL = {1: (0.62, 0.30, 0.70), 2: (0.90, 0.68, 0.92), 3: (0.62, 0.45, 0.80), 4: (0.55, 0.35, 0.80)}
 C = np.array([(FCOL if s else COL)[int(c)] for s, c in zip(src, cls)], np.float32); C = np.repeat(C, 3, 0)
 WP = np.stack([W[:, :, 0] - cx, W[:, :, 2], W[:, :, 1] - cz], -1).reshape(-1, 3).astype(np.float32) if len(W) else np.zeros((0, 3), np.float32)
 pins = []
