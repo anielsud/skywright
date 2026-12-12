@@ -223,7 +223,7 @@ for li in LIVE:
 _CT0 = shapely.STRtree([c[0] for c in CH]); CH2 = []
 for i, (p, li, a, b, h) in enumerate(CH):
     ov = [p.intersection(CH[j][0]) for j in _CT0.query(p, predicate='intersects') if j != i and CH[j][4] > h + 1.5]
-    ov = [q for q in ov if not q.is_empty and q.area > 0.5]
+    ov = [q for q in ov if not q.is_empty and q.area > 0.01]   # (every overlap, however small: a scrap left at the lower level inside the higher road's footprint would become its own surface there and be cut out of the higher road)
     if not ov: CH2.append((p, li, a, b, h, 0)); continue
     U_ = unary_union(ov).buffer(0); op = p.difference(U_).buffer(0); un = p.intersection(U_).buffer(0)
     if not op.is_empty and op.area > 0.2: CH2.append((op, li, a, b, h, 0))
@@ -273,8 +273,9 @@ for i_, s in enumerate(order):
             ov = SHEET[s]['poly'].intersection(SHEET[s2]['poly'])
             if ov.area < 0.01: continue
             c = ov.representative_point(); hh = []
-            for ss in (s, s2):
-                for l in SHEET[ss]['lines']:
+            for ss in (s, s2):   # (each sheet's height there: from the roads whose own pieces cover the point, not merely the nearest road of the sheet - a joined sheet can span levels)
+                own_ = [CH[i][1] for i in SHEET[ss]['chunks'] if CH[i][0].distance(c) < 0.5] or SHEET[ss]['lines']
+                for l in own_:
                     d_, k_ = cKDTree(M[l]['Q']).query([c.x, c.y]); hh.append((d_, ss, M[l]['h'][k_]))
             h1 = min((x for x in hh if x[1] == s), key=lambda x: x[0])[2]; h2 = min((x for x in hh if x[1] == s2), key=lambda x: x[0])[2]
             if abs(h1 - h2) < 1.5: SHEET[s]['poly'] = SHEET[s]['poly'].difference(SHEET[s2]['poly'].buffer(0.25)).buffer(0)
