@@ -12,7 +12,7 @@ CITY = Path.home() / '.cache/skywright-real/nyc/planimetric/city'
 FILES = ['network/roads.json', 'network/junctions.json', 'network/crossings.json', 'network/samples.npz', 'network/ways.pkl', 'network/levels.pkl',
          'network/census.json', 'network/nodes.npz', 'network/view', 'observed/observed.npz', 'observed/observed_groups.json',
          'observed/observed_crossings.json', 'observed/sample_group.npy', 'observed/observed_report.json', 'queue/queue.json', 'queue/queue.md',
-         'queue/sample_in_scope.npy', 'queue/scope.json', 'queue/view', 'ground/checked', 'ground/checked_report.json', 'ground/overrides.json',
+         'queue/sample_in_scope.npy', 'queue/scope.json', 'queue/view', 'queue/units_all.json', 'queue/audit.json', 'queue/review', 'ground/checked', 'ground/checked_report.json', 'ground/overrides.json',
          'ground/clusters.json']
 name = sys.argv[1] if len(sys.argv) > 1 else 'snap'
 dst = CITY / 'review' / name; tmp = dst.with_name(name + '.tmp')

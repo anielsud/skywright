@@ -6,10 +6,10 @@ answer authored as a few height pins or a level choice, and the re-solved result
 
 ```
 V=~/.cache/skywright-real/nyc/planimetric/city/.venv/bin/python
-$V -I tools/proto/review/serve.py            # http://localhost:8375/   (#u=R0040 opens a unit)
+$V -I tools/proto/review/serve.py            # http://localhost:8375/   (#u=R0082 opens a unit; #w=68325078 the unit holding OSM way 68325078)
 $V -I tools/proto/review/test_locality.py    # proof that one unit's answers never move another unit
 $V -I tools/proto/review/snapshot.py         # re-snapshot the city products (after the other runs finish), then restart serve.py
-./tools/proto/review/shots.sh OUTDIR "R0040&sel=46590816&view=north"   # headless screenshots
+./tools/proto/review/shots.sh OUTDIR "R0082&w=68325078&sel=46590816&view=north"   # headless screenshots
 ```
 
 | file | what |
@@ -41,8 +41,26 @@ $V -I tools/proto/review/snapshot.py         # re-snapshot the city products (af
 - Answer buttons act on the selected unresolved stretch: Add pin (P), Delete pin (Del), Use the DEM here, Under / Over that
   road (then click the other road), Its surface is the deck / the ground (mixed surfaces), Defer to today's game, Note.
   Undo (Ctrl+Z) for the session; Save draft (S); Accept (locks the place's answers; Unlock in the list to change one).
-- ← / → step through the queue; the filter limits it to one kind of place; "needs a decision" hides places the proposed
-  default settles (post-scan structures always count as needing a decision, per the owner's later rule).
+- ← / → step through the queue in the final queue's order of work (`queue.json`: pattern groups, hardest to undo first; open
+  units by queue position, then the closed ones). Filters: needs a decision / closed by a default / every place; today's baked
+  area / the new area; the kind of place, each with its counts and progress (n accepted / n drafts / n open). The line under
+  the filters gives the same for the current place's kind and area. (Progress finds the units an answer touches by its ways,
+  without solving: a long answer can count against a neighbour that shares a way.)
+- Deep links: `#u=<unit id>` and `#w=<OSM way id>`. Unit ids change from run to run (R0040 became R0082); way ids do not, so
+  the page writes both and resolves `#w=` through the server (`/api/way/<id>`) when the id is stale.
+- Closed by a default: the header says which rule closed the place and what it set (units.py's `resolution`); the roads show
+  the default's own profile (green): the DEM for defaults 4 and 6, the straight line between the measured ends for 5 and 8,
+  the samples on the line for 2. **Overturn: reopen as decide** writes a `reopen` answer: the place is then solved as an open
+  one, with the owner's pins. Deleting the reopen answer restores the default.
+- Readings of what is over the road (units.py's `over` flag: a deck reading on an under or tunnel way, the street over a bored
+  tunnel, water read as the road under a bridge) are struck through in the chart and left out of the solve; the samples join
+  the place's own run. "use flagged readings" puts them back.
+- Today's game (origin/main's `net.bin.gz`, matched to the samples by units.py) is a thin green line in the chart and the 3D
+  view, for deferred roads and "how does this compare with today". Matching at stacked levels is by height to the road's
+  measured neighbours, so it can hop between levels where the game has two roads close together.
+- An open-ended run (nothing fixed beyond it) carries on at the grade it arrives with for 30 m and is then left unsolved
+  (dark grey, "needs a pin at the far end").
+- Unknown sample states (a newer units.py) are drawn as plain ground with a console warning; they never stop the page.
 
 ## answers.json
 
@@ -74,6 +92,9 @@ $V -I tools/proto/review/snapshot.py         # re-snapshot the city products (af
   - `use-dem`: the stretch follows the checked ground (`ground/checked`, NOAA 2017 with the cluster fixes).
   - `defer-to-game`: the stretch keeps today's game geometry; not solved, reported as deferred.
   - `note`: text only.
+  - `reopen`: the owner overturns the approved default that closed the place (units_all.json `status: closed`): the
+    stretches (the place's runs) are solved as an open place and no longer get the default's profile. The units file is never
+    edited: the overturn is this answer.
 - Saving is atomic (temp file, rename), and the previous file is kept as `answers.json.bak`. An accepted answer cannot be
   changed or deleted until it is unlocked (set back to draft).
 
@@ -107,10 +128,18 @@ one-deck step.
 holds only the snapshot's measurements in its window plus the effects of answers on its own samples (and on measured samples
 next to them that no other unit owns, which an answer may claim). Ties into another unit's unresolved road are dropped and
 listed ("continues into ..."). `test_locality.py` gives the neighbour of a unit wild answers (a pin 25 m up on every run, DEM,
-defer, surface) and checks the unit's result is identical and the neighbour's is not, for R0040/R0739, R0040/R0720,
-R0031/R0032 and R0031/R0030.
+defer, surface) and checks the unit's result is identical and the neighbour's is not, for pairs found from OSM ways
+(the GWB approach, the Sheridan / Bruckner ramps, the Verrazzano approach in Staten Island) and their neighbours.
 
 ## Data it reads
+
+`units.py` exports what the tool needs to `queue/review/` (`export_review`; the map's files are unchanged, byte for byte):
+`samples.npz` (per sample: state, state before the defaults, owning unit, the over-the-road flags, what each scan deck layer
+is: an OSM way or a structure without a road, today's game height and its distance), `units.json` (per unit: pieces by sample
+index, runs with their measured end samples, stations and heights), `roads.json` (a usable label for every road, e.g. "ramp
+from Riverside Drive to US 9") and `crossings.json` (each crossing with the units it belongs to). Without them the tool falls
+back to rebuilding states from `queue/view/state.json` and membership from the unit boxes.
+
 
 A snapshot made by `snapshot.py` under `<cache>/review/snap/` (APFS clones of `network/`, `observed/`, `queue/`,
 `ground/checked`), plus the stage-0 sources through `city/city.py` (points, outlines). The unit's samples, states and

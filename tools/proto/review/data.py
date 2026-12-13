@@ -8,7 +8,11 @@ rewrite): ~/.cache/skywright-real/nyc/planimetric/city/review/snap/ (made by sna
 A LINE is one road's consecutive samples inside the unit's window (a road that leaves and re-enters the window gives two).
 Per sample: game x, z; station s along the road; OSM way id and distance along that way IN THE WAY'S OWN NODE ORDER (the
 stable key answers use); what the scan measured (h, verdict, ground, deck layers); the census tag class and layer; the map
-state from units.py (queue/view/state.json); and whether it belongs to the unit (its unresolved samples).
+state from units.py; and whether it belongs to the unit (its unresolved samples).
+
+Where the snapshot has units.py's review export (queue/review/: export_review), states, unit membership, run ends, flags for
+readings of what is over the road, deck layer identities, road labels and today's game heights come from it; without it the
+tool falls back to rebuilding states from queue/view/state.json and membership from bboxes (data.owner).
 """
 import json, math, os, pickle, sys, functools
 from pathlib import Path
@@ -19,8 +23,10 @@ CITY = Path.home() / '.cache/skywright-real/nyc/planimetric/city'
 SNAP = Path(os.environ.get('REVIEW_SNAP', CITY / 'review' / 'snap'))
 sys.path.insert(0, str(HERE.parent / 'city')); sys.path.insert(0, str(HERE.parent / 'surface'))
 
-STATES = ['out', 'ground', 'seen', 'eased', 'hidden', 'no-data', 'mixed', 'post-scan']
+STATES = ['out', 'ground', 'seen', 'eased', 'hidden', 'no-data', 'mixed', 'post-scan', 'resolved']   # (8: in a unit an approved default closed)
 UNRES = (4, 5, 6, 7)
+UNIT_STATES = (4, 5, 6, 7, 8)   # a unit's own samples (open or closed)
+NEUTRAL = 1                      # an unknown state name in the map file: treated as plain ground (drawn quiet), with a warning
 VERDICT = ['no-data', 'seen-ground', 'seen-deck', 'hidden']
 TAGCLS = ['ground', 'deck', 'under', 'tunnel']
 MARGIN = 60.0          # m around the unit's bbox
@@ -52,11 +58,38 @@ class Data:
             self.road_ways.append(out)
         st = np.r_[0, np.flatnonzero(np.diff(self.road)) + 1]; self.rst = st; self.ren = np.r_[st[1:], len(self.road)]
         Q = json.load(open(self.snap / 'queue/queue.json'))
-        self.Q = Q; self.U = {u['id']: u for u in Q['units']}
+        self.Q = Q
+        A = self.snap / 'queue/units_all.json'
+        allu = json.load(open(A))['units'] if A.exists() else Q['units']   # (every unit: open ones in queue order, then closed)
+        for u in allu: u.setdefault('status', 'open'); u.setdefault('area', 'baked')
+        self.all = allu; self.U = {u['id']: u for u in allu}
         self.titles = {p['pattern']: p['title'] for p in Q['patterns']}
+        V = self.snap / 'queue/view/queue.json'
+        if V.exists():
+            vq = json.load(open(V)); self.titles = {**vq.get('titles', {}), **self.titles}; self.rules = vq.get('rules', {})
+        else: self.rules = {}
         self.sg = np.load(self.snap / 'observed/sample_group.npy')
-        self._state_tree()
+        self.warnings = []
+        self._export()
+        if self.X is None: self._state_tree()
         self.cache = {}
+
+    # ---------------------------------------------------------------- units.py's review export (queue/review/)
+    def _export(self):
+        R = self.snap / 'queue/review'; self.X = None
+        if not (R / 'samples.npz').exists(): return
+        S = np.load(R / 'samples.npz')
+        names = [str(q) for q in S['state_names']]
+        st = S['state'].astype(np.int16); lut = np.array([STATES.index(n) if n in STATES else -1 for n in names], np.int16)
+        bad = sorted({names[k] for k in range(len(names)) if lut[k] < 0})
+        if bad: self.warnings.append(f'unknown states in the export, drawn as ground: {bad}'); print('WARNING', self.warnings[-1], flush=True)
+        mapped = lut[np.clip(st, 0, len(lut) - 1)]; mapped[(st < 0) | (st >= len(lut)) | (mapped < 0)] = NEUTRAL
+        self.X = dict(state=mapped.astype(np.int8), unit=S['unit'], over=S['over'], top_way=S['top_way'], top_kind=S['top_kind'],
+                      low_way=S['low_way'], low_kind=S['low_kind'], game_h=S['game_h'], game_d=S['game_d'])
+        self.unit_ids = [str(q) for q in S['unit_ids']]; self.unit_ix = {u: k for k, u in enumerate(self.unit_ids)}
+        J = json.load(open(R / 'units.json')); self.XU = J['units']; self.game_src = J.get('game')
+        self.labels = json.load(open(R / 'roads.json'))
+        self.xcross = json.load(open(R / 'crossings.json'))
 
     # ---------------------------------------------------------------- map state per sample (units.py's, from its map file)
     def _state_tree(self):
@@ -64,7 +97,9 @@ class Data:
         S = json.load(open(self.snap / 'queue/view/state.json'))
         xy, lab = [], []
         for name, lines in S.items():
-            k = STATES.index(name)
+            if name not in STATES:   # (never crash on a state this tool does not know: drawn as ground, warned once)
+                self.warnings.append(f'unknown state {name!r} in queue/view/state.json: drawn as ground'); print('WARNING', self.warnings[-1], flush=True)
+            k = STATES.index(name) if name in STATES else NEUTRAL
             for l in lines:
                 a = np.asarray(l, np.float64).reshape(-1, 2); xy.append(a); lab.append(np.full(len(a), k, np.int8))
         self.st_xy = np.concatenate(xy); self.st_lab = np.concatenate(lab); self.st_tree = cKDTree(self.st_xy)
@@ -72,7 +107,9 @@ class Data:
     def states(self, ii):
         """units.py's state for samples ii. The map file stores each state's polylines at 1 m with one sample of the
         neighbouring state joined on at each end, so a sample can match two labels; the one consistent with its verdict wins
-        (measured: ground/seen/mixed/post-scan; not measured: eased/hidden/no-data/post-scan). No match: ground (1)."""
+        (measured: ground/seen/mixed/post-scan; not measured: eased/hidden/no-data/post-scan). No match: ground (1).
+        With the review export: its per-sample state array."""
+        if self.X is not None: return self.X['state'][ii].copy()
         v = self.O['verdict'][ii]; out = np.ones(len(ii), np.int8)
         hits = self.st_tree.query_ball_point(np.c_[self.x[ii], self.z[ii]], 1.0)
         meas_ok = {1, 2, 6, 7}; un_ok = {3, 4, 5, 7}
@@ -80,7 +117,8 @@ class Data:
             if not hs: continue
             labs = set(self.st_lab[hs].tolist()); ok = meas_ok if v[k] in (1, 2) else un_ok
             good = [q for q in labs if q in ok]
-            if 7 in labs: out[k] = 7
+            if 8 in labs: out[k] = 8
+            elif 7 in labs: out[k] = 7
             elif good: out[k] = max(good)          # (mixed over seen; hidden over eased: the stricter label)
             else: out[k] = (2 if self.cls[ii[k]] > 0 else 1) if v[k] in (1, 2) else max(labs)
         return out
@@ -89,7 +127,7 @@ class Data:
     @functools.lru_cache(maxsize=8192)
     def pieces(self, r):
         """maximal runs of unresolved samples along road r: [(first, last sample index)]"""
-        a, b = int(self.rst[r]), int(self.ren[r]); st = self.states(np.arange(a, b)); un = np.isin(st, UNRES)
+        a, b = int(self.rst[r]), int(self.ren[r]); st = self.states(np.arange(a, b)); un = np.isin(st, UNIT_STATES)
         out, k = [], 0
         while k < len(un):
             if not un[k]: k += 1; continue
@@ -103,8 +141,8 @@ class Data:
         of the piece's samples, ties to the smallest bbox. Every piece has one owner, so no sample is in two units."""
         if not hasattr(self, '_by_road'):
             self._by_road = {}
-            for u in self.Q['units']:
-                for q in u['roads']: self._by_road.setdefault(q, []).append(u)
+            for u in self.all:
+                for q in u.get('roads', []): self._by_road.setdefault(q, []).append(u)
         best = None
         for u in self._by_road.get(r, []):
             b = u['bbox']; xs, zs = self.x[a:e + 1], self.z[a:e + 1]
@@ -117,11 +155,25 @@ class Data:
     # ---------------------------------------------------------------- queue
     def units(self, pattern=None, road_only=True):
         out = []
-        for u in self.Q['units']:
+        for u in self.all:
             if road_only and u['pattern'].startswith('ground'): continue
             if pattern and u['pattern'] != pattern: continue
             out.append(u)
         return out
+
+    def unit_for_way(self, wid):
+        """the units holding samples of OSM way wid (open first, then closed), for #w= deep links that survive id churn"""
+        wid = int(wid)
+        if not hasattr(self, '_ufw'): self._ufw = {}
+        if wid not in self._ufw: self._ufw[wid] = self._unit_for_way(wid)
+        return self._ufw[wid]
+
+    def _unit_for_way(self, wid):
+        if self.X is not None and wid in self.widx:
+            k = self.widx[wid]; ii = np.flatnonzero(self.O['wi'] == k); us = self.X['unit'][ii]; us = us[us >= 0]
+            ids = [self.unit_ids[q] for q in np.unique(us)]
+        else: ids = [u['id'] for u in self.all if wid in (u.get('ways') or [])]
+        return sorted(ids, key=lambda u: (self.U[u]['status'] != 'open', self.U[u].get('queue_pos') or 1e9, u))
 
     # ---------------------------------------------------------------- per-way geometry
     @functools.lru_cache(maxsize=4096)
@@ -160,11 +212,14 @@ class Data:
         if not len(ii): raise KeyError(f'{uid}: no samples in its window')
         st = self.states(ii)
         state = np.zeros(len(x), np.int8); state[ii] = st
-        # the unit's own samples: the unresolved pieces on its roads that this unit owns (owner())
+        # the unit's own samples: units.py's membership (export), else the unresolved pieces on its roads this unit owns (owner())
         inu = np.zeros(len(x), bool)
-        for r in U['roads']:
-            for a, e in self.pieces(r):
-                if self.owner(r, a, e) == uid: inu[a:e + 1] = True
+        if self.X is not None and uid in self.XU:
+            for a, e in self.XU[uid]['pieces']: inu[a:e + 1] = True
+        else:
+            for r in U['roads']:
+                for a, e in self.pieces(r):
+                    if self.owner(r, a, e) == uid: inu[a:e + 1] = True
         # lines: consecutive window samples of one road
         brk = np.flatnonzero((np.diff(ii) != 1) | (self.road[ii[1:]] != self.road[ii[:-1]])) + 1
         lines = []
@@ -185,8 +240,10 @@ class Data:
                         L = self.ways[wj]['len']; d = self.s[i] - off; wd[k] = d if fwd else L - d; break
             names = [self.ways[w]['name'] or ' / '.join(self.ways[w]['refs'] or []) for w in wi]
             hwy = self.ways[wi[len(wi) // 2]]['cls']
+            lab = self.labels[r]['label'] if self.X is not None else None
+            Xs = self.X
             def col(a_, nd=2): return [_f(q, nd) for q in a_]
-            ln = dict(id=f'{r}:{int(seg[0])}', road=r, name=max(set(names), key=names.count) or '', hwy=hwy,
+            ln = dict(id=f'{r}:{int(seg[0])}', road=r, name=max(set(names), key=names.count) or (lab or ''), hwy=hwy,
                       i0=int(seg[0]), n=len(seg),
                       x=col(x[seg], 2), z=col(z[seg], 2), s=col(self.s[seg], 2),
                       way=[int(self.wid[w]) for w in wi], wd=col(wd, 2),
@@ -197,7 +254,14 @@ class Data:
                       deck_low=col(np.where(np.isfinite(O['dc_low'][seg]), O['dc_low'][seg], O['d_low'][seg])),
                       over1=[int(q) for q in O['over1'][seg]],
                       hw=col(O['hw'][seg], 1), tag=[int(q) for q in self.cls[seg]], L=[int(q) for q in O['L'][seg]],
-                      state=[int(q) for q in state[seg]], unit=[bool(q) for q in inu[seg]])
+                      state=[int(q) for q in state[seg]], unit=[bool(q) for q in inu[seg]],
+                      over=[int(q) for q in Xs['over'][seg]] if Xs is not None else [0] * len(seg),
+                      game=col(np.where(Xs['game_d'][seg] <= 8, Xs['game_h'][seg], np.nan)) if Xs is not None else [None] * len(seg),
+                      top_way=[int(q) for q in Xs['top_way'][seg]] if Xs is not None else [0] * len(seg),
+                      top_kind=[int(q) for q in Xs['top_kind'][seg]] if Xs is not None else [0] * len(seg),
+                      low_way=[int(q) for q in Xs['low_way'][seg]] if Xs is not None else [0] * len(seg),
+                      low_kind=[int(q) for q in Xs['low_kind'][seg]] if Xs is not None else [0] * len(seg),
+                      label=lab or '')
             ln['in_unit'] = any(ln['unit'])
             # OSM nodes this line passes: (global node id, station on the road)
             nodes = []
@@ -228,7 +292,8 @@ class Data:
             if not (box[0] <= c['x'] <= box[2] and box[1] <= c['z'] <= box[3]): continue
             if c['a'] in wins and c['b'] in wins:
                 cr.append(dict(a=int(c['a']), b=int(c['b']), x=round(float(c['x']), 2), z=round(float(c['z']), 2), over=int(c['over']) if c.get('over') is not None else None, flag=c.get('flag')))
-        out = dict(uid=uid, box=[round(q, 1) for q in box], lines=lines, joins=joins, crossings=cr)
+        out = dict(uid=uid, box=[round(q, 1) for q in box], lines=lines, joins=joins, crossings=cr,
+                   xruns=(self.XU.get(uid) or {}).get('runs', []) if self.X is not None else [])
         self.cache[uid] = out
         if len(self.cache) > 24: self.cache.pop(next(iter(self.cache)))
         return out

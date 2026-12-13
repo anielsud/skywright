@@ -31,20 +31,33 @@ MIME = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=ut
 
 def unit_head(U):
     keys = ('id', 'pattern', 'names', 'borough', 'group_kind', 'group_name', 'why', 'answer', 'effort', 'effort_why', 'default', 'len_m',
-            'bbox', 'centre', 'lat', 'lon', 'osm', 'queue_pos', 'ways', 'roads', 'runs', 'example', 'stage_link')
+            'bbox', 'centre', 'lat', 'lon', 'osm', 'queue_pos', 'ways', 'roads', 'runs', 'example', 'stage_link', 'status', 'resolved_by', 'resolution',
+            'area', 'work_item', 'work_pattern', 'decide', 'audited')
     return {k: U.get(k) for k in keys}
 
 
 def needs_review(U):
-    # PIPELINE.md (owner, 2026-12-13): post-scan structures are decide, whatever the queue's default says
-    return (not U['default']['closes']) or U['pattern'] == 'post_scan'
+    # the final queue: open units need a decision; closed ones an approved default settled (units_all.json status)
+    return U.get('status', 'open') == 'open'
 
 
-def solved(uid, override=None):
+def progress():
+    """per unit, from answers.json: 'accepted' (it has answers and every one is accepted), 'draft' (any draft), else None.
+    Units an answer touches are found by its ways (stretches and pins), without solving: cheap, and close to touches()"""
+    A = ANS.load()['answers']; per = {}
+    for a in A:
+        if a['kind'] == 'note': continue
+        ws = {st['way'] for st in a.get('stretches', [])} | {p['way'] for p in a.get('pins', [])}
+        for w in ws:
+            for uid in D.unit_for_way(w): per.setdefault(uid, set()).add(a['status'])
+    return {u: ('draft' if 'draft' in s_ else 'accepted') for u, s_ in per.items()}
+
+
+def solved(uid, override=None, use_over=False):
     doc = ANS.load(); A = doc['answers']
     if override is not None:
         ids = {a['id'] for a in override}; A = [a for a in A if a['id'] not in ids] + [ANS.validate(dict(a)) for a in override]
-    R = solve_unit.solve(D, uid, A)
+    R = solve_unit.solve(D, uid, A, use_over=use_over)
     E = D.extract(uid)
     touching = [a for a in A if solve_unit.touches(E, a)]
     return R, touching
@@ -74,24 +87,32 @@ class H(BaseHTTPRequestHandler):
             if parts[0] == 'stages' and '..' not in parts: return self._file(HERE.parent.joinpath(*parts))   # (shared helpers: stages/view/util.js)
             if parts[0] != 'api': return self._send(404, {'error': 'not found'})
             if parts[1] == 'queue':
-                us = D.units()
+                us = D.units()   # (road units; open ones in the final queue's order of work, then the closed ones)
+                with LOCK: pg = progress()
                 fr = json.loads((REPO / 'assets/real/nyc/meta.json').read_text())
-                return self._send(200, dict(titles=D.titles, frame=dict(lat0=fr['lat0'], lon0=fr['lon0'], north=fr['north']), snapshot=(D.snap / 'SNAPSHOT_TIME').read_text().strip() if (D.snap / 'SNAPSHOT_TIME').exists() else '',
-                                            units=[dict(id=U['id'], p=U['pattern'], nm=U['names'][:3], gn=U['group_name'], e=U['effort'], q=U['queue_pos'],
-                                                        review=needs_review(U), L=U['len_m']['total'], bo=U['borough']) for U in us]))
+                order = [p['pattern'] for p in D.Q['patterns']]
+                return self._send(200, dict(titles=D.titles, order=order, rules=D.rules, warnings=D.warnings, game=getattr(D, 'game_src', None),
+                                            frame=dict(lat0=fr['lat0'], lon0=fr['lon0'], north=fr['north']), snapshot=(D.snap / 'SNAPSHOT_TIME').read_text().strip() if (D.snap / 'SNAPSHOT_TIME').exists() else '',
+                                            units=[dict(id=U['id'], p=U['pattern'], wp=U.get('work_pattern') or U['pattern'], nm=U['names'][:3], gn=U['group_name'], e=U['effort'], q=U.get('queue_pos'),
+                                                        wi=U.get('work_item'), st=U.get('status', 'open'), ar=U.get('area', 'baked'), rb=U.get('resolved_by'), pg=pg.get(U['id']),
+                                                        review=needs_review(U), L=U['len_m']['total'], bo=U['borough'], ways=U.get('ways', [])[:60]) for U in us]))
+            if parts[1] == 'way' and len(parts) >= 3:   # (#w=<OSM way id> deep links: the units holding that way, open first)
+                return self._send(200, dict(units=D.unit_for_way(int(parts[2]))))
             if parts[1] == 'unit' and len(parts) >= 3:
                 uid = parts[2]
                 if uid not in D.U: return self._send(404, {'error': f'no unit {uid}'})
                 what = parts[3] if len(parts) > 3 else ''
                 with LOCK: E = D.extract(uid)
+                over = parse_qs(u.query).get('over', ['0'])[0] == '1'
                 if what == '':
-                    with LOCK: R, touching = solved(uid)
+                    with LOCK: R, touching = solved(uid, use_over=over)
                     U = D.U[uid]
                     lines = [{k: v for k, v in ln.items() if k not in ('nodes',)} for ln in E['lines']]
                     for ln in lines: ln['wmap'] = {str(k): v for k, v in ln['wmap'].items()}
                     return self._send(200, dict(unit=unit_head(U), title=D.titles.get(U['pattern']), review=needs_review(U), box=E['box'],
                                                 lines=lines, joins=E['joins'], crossings=E['crossings'], answers=touching, solved=R,
-                                                limits=dict(grade_max_pct=100 * solve_unit.GRADE_MAX, gap_min_m=solve_unit.GAP_MIN)))
+                                                limits=dict(grade_max_pct=100 * solve_unit.GRADE_MAX, gap_min_m=solve_unit.GAP_MIN, open_hold_m=solve_unit.OPEN_HOLD),
+                                                rule=D.rules.get(U['pattern']), game=getattr(D, 'game_src', None), warnings=D.warnings))
                 if what == 'points':
                     with LOCK: P = D.points(uid)
                     n = len(P['x']); xyz = np.empty((n, 3), np.float32); xyz[:, 0] = P['x']; xyz[:, 1] = P['y']; xyz[:, 2] = P['z']
@@ -116,13 +137,13 @@ class H(BaseHTTPRequestHandler):
                 if uid not in D.U: return self._send(404, {'error': f'no unit {uid}'})
                 with LOCK:
                     if parts[3] == 'solve':
-                        R, touching = solved(uid, [normalise(a) for a in body.get('answers', [])])
+                        R, touching = solved(uid, [normalise(a) for a in body.get('answers', [])], use_over=bool(body.get('use_over')))
                         return self._send(200, dict(solved=R))
                     doc = ANS.load()
                     try: ANS.apply(doc, [normalise(a) for a in body.get('upsert', [])], body.get('delete', []))
                     except ValueError as e: return self._send(409, {'error': str(e)})
                     ANS.save(doc)
-                    R, touching = solved(uid)
+                    R, touching = solved(uid, use_over=bool(body.get('use_over')))
                     return self._send(200, dict(solved=R, answers=touching))
             return self._send(404, {'error': 'not found'})
         except Exception as e:

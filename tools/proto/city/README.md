@@ -114,4 +114,6 @@ $V -I tools/proto/city/units.py            # per-sample states, work units, appr
 python3 tools/proto/city/audit_draw.py     # the audit panels (queue/audit/sheet_*.png, queue/view/audit/<id>.png)
 ```
 `scope_baked.py` is the earlier scope (five boroughs inside today's baked area); `scope_city.py` reuses its extent reader.
-Outputs in `queue/`. The census map (`census_view/`, port 8372) opens in "What needs doing" mode, which reads `queue/view/`.
+Outputs in `queue/`; `units.py` also writes `queue/review/` for the review tool (`tools/proto/review/README.md`: per-sample
+states and unit membership, run ends, over-the-road reading flags, deck layer identities, road labels, today's game heights
+from `origin/main`'s `net.bin.gz` read with `git show`, crossings by unit). The census map (`census_view/`, port 8372) opens in "What needs doing" mode, which reads `queue/view/`.

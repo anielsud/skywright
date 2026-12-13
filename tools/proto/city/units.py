@@ -27,7 +27,8 @@ Inputs: observed/ (rules v2), network/, queue/sample_in_scope.npy + sample_area.
 ground/clusters.json + ground/view/clusters.json (inside hi: NOAA vs the game) and ground/out/ (outside: NOAA vs raw 3DEP).
 Output: queue/queue.json, queue/queue.md (open units, in order of work; the earlier ones are kept as queue_prev.*),
 queue/units_all.json (every unit, closed ones with their resolution), queue/audit.json (+ audit/*.npz for audit_draw.py),
-queue/dispositions_before_after.txt, queue/view/{state,units,scope,queue}.json for the census map.
+queue/dispositions_before_after.txt, queue/view/{state,units,scope,queue}.json for the census map, and queue/review/ for the
+review tool (tools/proto/review; export_review: per-sample state, unit membership and flags, runs, road labels, crossings).
 Run: <venv python> -I units.py
 """
 import json, os, sys, time, collections
@@ -248,8 +249,9 @@ def main():
     km = {STATES[k]: round(float(wl[(st2 == k) & insc].sum()) / 1000, 2) for k in range(1, 9)}
     km['by_area'] = km_area; km['before_defaults'] = {STATES[k]: round(float(wl[(state == k) & insc].sum()) / 1000, 2) for k in range(1, 8)}
     km['before_defaults_by_area'] = {nm: {STATES[k]: round(float(wl[(state == k) & (area == ai)].sum()) / 1000, 2) for k in range(1, 8)} for ai, nm in ((1, 'baked'), (2, 'new'))}
-    state = st2
+    state0 = state; state = st2
     write(allu, units, gun, state, O, x, z, road, wl, km, R1, R2, insc, sg, census, t0)
+    export_review(allu, units, state0, state, O, x, z, road, ways, roads, runs, rstat, P, area, t0)
 
 
 PAT = {  # id: (title, what an answer is, default (None = none proposed), effort hint)
@@ -796,6 +798,190 @@ def final_queue(allu, state, wl, km, disp, t0):
                for U in order + cls_], open(V / 'units.json', 'w'), separators=(',', ':'), default=float)
     json.dump(dict(patterns=prow, head=head, titles={p: PAT[p][0] for p in PAT}, rules={p: list(v_) for p, v_ in APPROVED.items()}), open(V / 'queue.json', 'w'), separators=(',', ':'), default=float)
     print(json.dumps(head, indent=1, default=float))
+
+
+# ======================= exports for the review tool (tools/proto/review), queue/review/ =======================
+GAME_REF = 'origin/main'   # today's game data: the committed net.bin.gz (git show; never the worktree's assets/, which may be mid-rebake)
+
+
+def _game_net():
+    """today's game road network (assets/real/nyc/net.bin.gz on GAME_REF, src/netBake.js format): per point x, y, z (game
+    frame, m), its road index and flags (1 bridge, 2 span, 4 tube)"""
+    import gzip, struct, subprocess
+    raw = gzip.decompress(subprocess.run(['git', 'show', f'{GAME_REF}:assets/real/nyc/net.bin.gz'], cwd=HERE, capture_output=True, check=True).stdout)
+    hl = struct.unpack('<I', raw[:4])[0]; H = json.loads(raw[4:4 + hl].decode().rstrip()); R, P_, J = H['R'], H['P'], H['J']
+    o = 4 + hl; pad = lambda n: (4 - n % 4) % 4
+    def at(dt, n):
+        nonlocal o
+        a = np.frombuffer(raw, dt, n, o); o += n * np.dtype(dt).itemsize; o += pad(o); return a
+    rs = at('<u4', R * 3).reshape(R, 3); at('u1', R); planes = at('u1', P_ * 16); pf = at('u1', P_)
+    cols = []
+    for c in range(4):
+        b = c * 4 * P_
+        zz = planes[b:b + P_].astype(np.uint32) | (planes[b + P_:b + 2 * P_].astype(np.uint32) << 8) | (planes[b + 2 * P_:b + 3 * P_].astype(np.uint32) << 16) | (planes[b + 3 * P_:b + 4 * P_].astype(np.uint32) << 24)
+        v_ = ((zz >> 1).astype(np.int64)) ^ -((zz & 1).astype(np.int64)); cols.append(v_)
+    n = rs[:, 0].astype(np.int64); rid = np.repeat(np.arange(R), n); st_ = np.r_[0, np.cumsum(n)[:-1]]
+    # (decodeNet sums the second differences back twice per road: from index 1, then from index 0)
+    idx = np.arange(P_) - st_[rid]
+    def csum_from(C, r_):
+        """per road, C[i] += C[i - 1] for i > r_ (netBake.js decodeNet), as one cumulative sum: point r_ is the base"""
+        C = C.copy(); m = idx >= r_
+        cs = np.cumsum(np.where(m, C, 0.0)); first = st_ + r_; okk = first < st_ + n
+        base = np.zeros(R); base[okk] = cs[first[okk]] - C[first[okk]]
+        C[m] = cs[m] - base[rid[m]]
+        return C
+    res = []
+    for c in range(4):
+        C = cols[c].astype(np.float64)
+        C = csum_from(C, 1); C = csum_from(C, 0)
+        res.append(C)
+    Q = (100.0, 1000.0, 100.0, 100.0)
+    return dict(x=res[0] / Q[0], y=res[1] / Q[1], z=res[2] / Q[2], road=rid, flags=pf.copy(), props=[H['props'][k] for k in rs[:, 2]], key=H['key'])
+
+
+def _road_labels(ways, roads):
+    """a usable name for every road: its name, else its refs, else "ramp from X to Y" from the named roads it joins (through at
+    most 3 unnamed roads at each end)"""
+    road_of_way = np.empty(len(ways), np.int64)
+    for r, seq in enumerate(roads):
+        for i, _ in seq: road_of_way[i] = r
+    thru = collections.defaultdict(set)
+    for i, w in enumerate(ways):
+        for nd in np.asarray(w['nidx']).tolist(): thru[nd].add(int(road_of_way[i]))
+    def own(r):
+        nm = collections.Counter(ways[i]['name'] for i, _ in roads[r] if ways[i]['name']).most_common(1)
+        if nm: return nm[0][0]
+        rf = collections.Counter(' / '.join(ways[i]['refs']) for i, _ in roads[r] if ways[i]['refs']).most_common(1)
+        return rf[0][0] if rf else ''
+    def ends(r):
+        (i0, f0), (i1, f1) = roads[r][0], roads[r][-1]
+        a = np.asarray(ways[i0]['nidx']); b = np.asarray(ways[i1]['nidx'])
+        return int(a[0] if f0 else a[-1]), int(b[-1] if f1 else b[0])
+    names = [own(r) for r in range(len(roads))]
+    def reach(r, nd):
+        seen = {r}; frontier = [(nd, 0)]
+        while frontier:
+            n_, d = frontier.pop(0)
+            for r2 in sorted(thru[n_]):
+                if r2 in seen: continue
+                seen.add(r2)
+                if names[r2]: return names[r2]
+                if d < 3: frontier.extend((e, d + 1) for e in ends(r2) if e != n_)
+        return ''
+    out = []
+    for r in range(len(roads)):
+        cls_ = ways[roads[r][0][0]]['cls']; refs = sorted({q for i, _ in roads[r] for q in (ways[i]['refs'] or [])})
+        if names[r]: lab = names[r]
+        else:
+            a, b = ends(r); A, B = reach(r, a), reach(r, b)
+            kind = 'ramp' if cls_.endswith('_link') else (cls_ or 'road').replace('_', ' ')
+            lab = f'{kind} from {A} to {B}' if A and B and A != B else f'{kind} off {A or B}' if (A or B) else f'unnamed {kind}'
+        out.append(dict(name=names[r], refs=refs, label=lab, cls=cls_))
+    return out
+
+
+def export_review(allu, units, state0, state, O, x, z, road, ways, roads, runs, rstat, P, area, t0):
+    """queue/review/ for the review tool (README there). Adds files only; nothing above reads them.
+      samples.npz  aligned with network/samples.npz: state (STATES, with 8 = closed by a default), state0 (before the defaults),
+                   unit (index into unit_ids, -1 none: the unit whose pieces hold the sample), over (bit flags: 1 a deck reading on
+                   an under / tunnel way, 2 the street over a bored tunnel read as the road, 4 water read as the road under a
+                   bridge), top_way / low_way (the OSM way whose measured surface the deck layer d_top / d_low is, 0 = none
+                   found: a structure without a road, e.g. a railway or girders), top_kind / low_kind (0 no layer, 1 a road's
+                   deck, 2 a structure without a road), game_h / game_d (today's game road height at the sample and the plan
+                   distance to that game road, NaN where none within 8 m; GAME_REF's net.bin.gz), unit_ids
+      units.json   per unit: status, area, pieces [[first, last sample]], runs (sample range, measured end samples, their
+                   stations and heights, open ends), resolved_by
+      roads.json   per road (index = road id): name, refs, label (a usable name: "ramp from X to Y"), cls
+      crossings.json  every crossing (network levels: two ways, no shared node) with the units it belongs to"""
+    D = OUT / 'review'; D.mkdir(exist_ok=True)
+    N = len(road); v, h, dem, cls = O['verdict'], O['h'], O['dem'], O['cls']
+    ids = [U['id'] for U in units]; uidx = np.full(N, -1, np.int32)
+    for k, U in enumerate(units):
+        for a, b in U['_pc']: uidx[a:b + 1] = k
+    # over-the-road readings
+    with np.errstate(invalid='ignore'):
+        over = np.zeros(N, np.uint8)
+        under_t = np.isin(cls, (2, 3))
+        over[under_t & ((v == 2) | ((v == 1) & (h - dem > 2.0)))] |= 1
+        over[O['bored'] & (v == 1)] |= 2
+        brg = np.array([str(w['tags'].get('bridge') or 'no') != 'no' for w in ways])[O['wi']]
+        over[(brg | (cls == 1)) & (v == 1) & (h < 1.5)] |= 4
+    # what each deck layer is: the measured road surface it matches (another road within 12 m in plan, within 1 m in height)
+    from scipy.spatial import cKDTree
+    meas = np.flatnonzero(((v == 1) | (v == 2)) & np.isfinite(h)); T = cKDTree(np.c_[x[meas], z[meas]])
+    wid = np.array([w['id'] for w in ways], np.int64)
+    lay = {}
+    for nm in ('top', 'low'):
+        L_ = np.where(np.isfinite(O['dc_' + nm]), O['dc_' + nm], O['d_' + nm])
+        q = np.flatnonzero(np.isfinite(L_)); way_ = np.zeros(N, np.int64); kind = np.zeros(N, np.int8); kind[q] = 2
+        if len(q):
+            dd, jj = T.query(np.c_[x[q], z[q]], k=12, distance_upper_bound=12.0)
+            for c in range(jj.shape[1]):
+                okk = np.isfinite(dd[:, c]) & (kind[q] == 2)
+                j2 = np.where(okk, jj[:, c], 0); cand = meas[np.minimum(j2, len(meas) - 1)]
+                hit = okk & (road[cand] != road[q]) & (np.abs(h[cand] - L_[q]) <= 1.0)
+                way_[q[hit]] = wid[O['wi'][cand[hit]]]; kind[q[hit]] = 1
+        lay[nm] = (way_, kind)
+    # today's game heights: the nearest game road point within 8 m in plan (by height too, where the sample has a measurement),
+    # interpolated along that game road's segment
+    try:
+        G = _game_net(); gp = np.c_[G['x'], G['z']]; GT = cKDTree(gp)
+        dd, jj = GT.query(np.c_[x, z], k=6, distance_upper_bound=8.0)
+        # (the height to match by: the measurement, else the measured heights either side along the road, interpolated: a
+        # hidden sample under a deck must not match the road on the ground under it)
+        ref = h.astype(np.float64).copy(); meas_ = ((v == 1) | (v == 2)) & np.isfinite(h) & (over == 0); ref[~meas_] = np.nan
+        rst = np.r_[0, np.flatnonzero(np.diff(road)) + 1]; ren = np.r_[rst[1:], N]
+        for a, b in zip(rst, ren):
+            mm = meas_[a:b]
+            if mm.all(): continue
+            if mm.any(): ref[a:b] = np.where(mm, h[a:b], np.interp(O['s'][a:b], O['s'][a:b][mm], h[a:b][mm]))
+            else: ref[a:b] = dem[a:b]
+        best = np.full(N, -1, np.int64); bd = np.full(N, np.inf)
+        for c in range(jj.shape[1]):
+            okk = np.isfinite(dd[:, c]); j2 = np.where(okk, jj[:, c], 0)
+            sc_ = dd[:, c] + np.where(np.isfinite(ref), 2.0 * np.abs(G['y'][j2] - ref), 0.0)
+            better = okk & (sc_ < bd); best[better] = j2[better]; bd[better] = sc_[better]
+        game_h = np.full(N, np.nan, np.float32); game_d = np.full(N, np.nan, np.float32)
+        m = best >= 0; j = best[m]; px, pz = x[m], z[m]; gr = G['road']
+        hv = G['y'][j].copy(); dv = np.hypot(G['x'][j] - px, G['z'][j] - pz)
+        for nb in (-1, 1):   # project onto the segment to the neighbour on the same game road
+            k2 = np.clip(j + nb, 0, len(gr) - 1); okk = (gr[k2] == gr[j]) & (k2 != j)
+            ax, az, bx, bz = G['x'][j], G['z'][j], G['x'][k2], G['z'][k2]
+            L2 = np.maximum((bx - ax) ** 2 + (bz - az) ** 2, 1e-9); t = np.clip(((px - ax) * (bx - ax) + (pz - az) * (bz - az)) / L2, 0, 1)
+            qx, qz = ax + t * (bx - ax), az + t * (bz - az); dq = np.hypot(qx - px, qz - pz); bet = okk & (dq < dv)
+            hv[bet] = (G['y'][j] + t * (G['y'][k2] - G['y'][j]))[bet]; dv[bet] = dq[bet]
+        game_h[m] = hv; game_d[m] = dv; game_src = f"{GAME_REF}:assets/real/nyc/net.bin.gz key {G['key']}"
+    except Exception as e:   # (no git, no file: the tool shows no reference line)
+        game_h = np.full(N, np.nan, np.float32); game_d = game_h.copy(); game_src = f'unavailable: {e}'
+    np.savez_compressed(D / 'samples.npz', state=state.astype(np.int8), state0=state0.astype(np.int8), unit=uidx, over=over,
+                        top_way=lay['top'][0], top_kind=lay['top'][1], low_way=lay['low'][0], low_kind=lay['low'][1],
+                        game_h=game_h, game_d=game_d, unit_ids=np.array(ids), state_names=np.array(STATES))
+    rec = {}
+    for k, U in enumerate(units):
+        rr = []
+        for r in U['runs']:
+            R = runs[r['_q']]
+            rr.append(dict(road=int(R['road']), way=r['way'], i0=int(R['i0']), i1=int(R['i1']), ia=R.get('ia'), ib=R.get('ib'),
+                           sa=None if R.get('sa') is None else round(float(R['sa']), 2), sb=None if R.get('sb') is None else round(float(R['sb']), 2),
+                           ha=None if R.get('ha') is None else round(float(R['ha']), 3), hb=None if R.get('hb') is None else round(float(R['hb']), 3),
+                           open=R['open'], hop=bool(R.get('hop_a') or R.get('hop_b')), why=rstat[r['_q']]['why']))
+        rec[U['id']] = dict(status=U['status'], area=U['area'], pattern=U['pattern'], resolved_by=U.get('resolved_by'),
+                            pieces=[[int(a), int(b)] for a, b in U['_pc']], runs=rr, ways=U['ways'])
+    json.dump(dict(note='export_review (units.py): unit membership and runs by sample index (network/samples.npz order)', game=game_src, units=rec),
+              open(D / 'units.json', 'w'), separators=(',', ':'), default=float)
+    json.dump(_road_labels(ways, roads), open(D / 'roads.json', 'w'), separators=(',', ':'))
+    # crossings: the units each belongs to (a unit sample of either way within 10 m of the crossing)
+    us = np.flatnonzero(uidx >= 0); UT = cKDTree(np.c_[x[us], z[us]]) if len(us) else None; cr = []
+    for c in P['crossings']:
+        u_ = set()
+        if UT is not None:
+            for j_ in UT.query_ball_point([c['x'], c['z']], 10.0):
+                i_ = us[j_]
+                if wid[O['wi'][i_]] in (c['a'], c['b']): u_.add(ids[uidx[i_]])
+        cr.append(dict(a=int(c['a']), b=int(c['b']), x=round(float(c['x']), 2), z=round(float(c['z']), 2), over=c.get('over'), flag=c.get('flag'), units=sorted(u_)))
+    json.dump(cr, open(D / 'crossings.json', 'w'), separators=(',', ':'), default=float)
+    print(f'review export: {int((uidx >= 0).sum())} unit samples, {int((over > 0).sum())} over-the-road readings, '
+          f'{int(np.isfinite(game_h).sum())} samples with a game height ({game_src}), {sum(1 for c in cr if c["units"])} crossings in units, {time.time() - t0:.1f}s', flush=True)
 
 
 if __name__ == '__main__':

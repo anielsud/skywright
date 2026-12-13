@@ -2,7 +2,7 @@
 
     ~/.cache/skywright-real/nyc/planimetric/city/.venv/bin/python -I tools/proto/review/test_locality.py
 
-For each pair (A, B) of neighbouring units (B inside A's window, sharing roads with it): solve A with the saved answers; give B
+For each pair (A, B) of neighbouring units (B's samples inside A's window; A named by an OSM way, B found there): solve A with the saved answers; give B
 new answers (a pin far off on each of B's runs, "use the DEM" and "defer" on its stretches, a level choice); solve A again and
 require A's result to be identical, bit for bit; solve B both ways and require B's result to change (so the edit was live).
 """
@@ -11,7 +11,25 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE))
 import data, solve_unit as S, answers as ANS
 
-PAIRS = [('R0040', 'R0739'), ('R0040', 'R0720'), ('R0031', 'R0032'), ('R0031', 'R0030')]
+# units named by an OSM way they hold (ids change between runs), and their neighbours found in their windows
+ANCHORS = [68325078,      # GWB approach (the TME), today's baked area
+           1110318938,    # Sheridan / Bruckner post-scan ramps
+           191951871,     # Grand Concourse short tunnel (closed by default 5)
+           10670862]      # Verrazzano-Narrows Bridge approach, Staten Island (new area)
+
+
+def pairs(D):
+    out = []
+    for w in ANCHORS:
+        us = D.unit_for_way(w)
+        if not us: continue
+        A = us[0]; E = D.extract(A); nb = []
+        for ln in E['lines']:
+            for i in range(ln['i0'], ln['i0'] + ln['n']):
+                k = int(D.X['unit'][i]) if D.X is not None else -1
+                if k >= 0 and D.unit_ids[k] != A and D.unit_ids[k] not in nb and not D.unit_ids[k].startswith('G'): nb.append(D.unit_ids[k])
+        out += [(A, B) for B in nb[:2]]
+    return out
 
 
 def b_answers(D, uid):
@@ -35,6 +53,8 @@ def key(R):
 
 def main():
     D = data.Data(); base = ANS.load()['answers']; ok = True
+    PAIRS = pairs(D); print('pairs', PAIRS)
+    if not PAIRS: print('FAIL: no neighbouring units found'); sys.exit(1)
     for A, B in PAIRS:
         EA, EB = D.extract(A), D.extract(B)
         shared = {w for l in EA['lines'] for w in l['way']} & {w for l in EB['lines'] if l['in_unit'] for w, u in zip(l['way'], l['unit']) if u}

@@ -3,7 +3,7 @@
 import { niceTicks } from '/stages/view/util.js';
 
 const MUT = '#7c848e', GRID = 'rgba(255,255,255,0.06)', AXIS = 'rgba(255,255,255,0.2)';
-export const COL = { dem: '#8a8f96', ground: '#c9a46a', deck: '#4fc3e8', meas: '#e8edf2', solved: '#f08a3c', pin: '#ffd23f', warn: '#ff5d5d', cross: '#b58cf0', unit: 'rgba(240,138,60,0.09)', defer: '#9aa4b0' };
+export const COL = { rule: '#7fc79b', game: '#7ee07e', dem: '#8a8f96', ground: '#c9a46a', deck: '#4fc3e8', meas: '#e8edf2', solved: '#f08a3c', pin: '#ffd23f', warn: '#ff5d5d', cross: '#b58cf0', unit: 'rgba(240,138,60,0.09)', defer: '#9aa4b0' };
 
 // scan deck surfaces over the road (solve_unit.cover_layers): the top one, and the lower one only if it is a separate deck
 export function coverLayers(ln, k, h) { const t = ln.deck_top[k], l = ln.deck_low[k], o = []; if (t != null && t - h >= 2) o.push(t); if (l != null && l - h >= 2 && (t == null || t - l > 3)) o.push(l); return o; }
@@ -29,7 +29,7 @@ export class Chart {
     const { line: ln, final } = this.L, vals = [];
     for (let k = 0; k < ln.n; k++) {
       if (ln.s[k] < this.sa || ln.s[k] > this.sb) continue;
-      for (const v of [ln.h[k], ln.dem[k], final[k], ln.g[k]]) if (v != null) vals.push(v);
+      for (const v of [ln.h[k], ln.dem[k], final[k], ln.g[k], ln.game?.[k]]) if (v != null) vals.push(v);
       for (const v of [ln.deck_top[k], ln.deck_low[k]]) if (v != null) vals.push(v);
     }
     for (const p of this.L.pins) vals.push(p.h); for (const c of this.L.cross) vals.push(c.h);
@@ -59,15 +59,21 @@ export class Chart {
     // the unit's runs (unresolved stretches)
     for (const r of runs) { g.fillStyle = r.deferred ? 'rgba(154,164,176,0.12)' : COL.unit; g.fillRect(X(r.s0), G.mt, X(r.s1) - X(r.s0), yb - G.mt); }
     const path = (vals, keep = () => true) => { g.beginPath(); let pen = false; for (let k = 0; k < ln.n; k++) { const v = vals[k]; if (v == null || !keep(k)) { pen = false; continue; } pen ? g.lineTo(X(S[k]), Y(v)) : g.moveTo(X(S[k]), Y(v)); pen = true; } g.stroke(); };
-    // DEM
+    // DEM, and today's game road (origin/main) as a thin green reference
     g.strokeStyle = COL.dem; g.lineWidth = 1; g.setLineDash([4, 3]); path(ln.dem); g.setLineDash([]);
+    if (ln.game) { g.strokeStyle = COL.game; g.lineWidth = 1; g.globalAlpha = 0.85; path(ln.game); g.globalAlpha = 1; }
     // decks over it (scan deck layers more than 2 m above the road)
     g.fillStyle = COL.deck;
     for (let k = 0; k < ln.n; k++) { const f = final[k] ?? ln.h[k] ?? ln.dem[k]; for (const v of [ln.deck_top[k], ln.deck_low[k]]) if (v != null && f != null && v - f >= 2) g.fillStyle = v === ln.deck_top[k] ? COL.deck : 'rgba(79,195,232,0.45)', g.fillRect(X(S[k]) - 3, Y(v) - 1.5, 6, 3); }
     // scan ground and measured road heights
     for (let k = 0; k < ln.n; k++) {
       if (ln.g[k] != null && ln.verdict[k] !== 1) { g.fillStyle = COL.ground; g.fillRect(X(S[k]) - 1.5, Y(ln.g[k]) - 1.5, 3, 3); }
-      if (ln.h[k] != null && (ln.verdict[k] === 1 || ln.verdict[k] === 2)) { g.fillStyle = ln.verdict[k] === 2 ? COL.deck : COL.meas; g.beginPath(); g.arc(X(S[k]), Y(ln.h[k]), 2.2, 0, 7); g.fill(); }
+      if (ln.h[k] != null && (ln.verdict[k] === 1 || ln.verdict[k] === 2)) {
+        const x = X(S[k]), y = Y(ln.h[k]);
+        if (ln.over?.[k] && !this.L.useOver) {   // a reading of what is over the road (units.py flag): struck through, not used
+          g.strokeStyle = 'rgba(255,120,120,0.9)'; g.lineWidth = 1.2; g.beginPath(); g.arc(x, y, 3, 0, 7); g.stroke(); g.beginPath(); g.moveTo(x - 5, y + 5); g.lineTo(x + 5, y - 5); g.stroke();
+        } else { g.fillStyle = ln.verdict[k] === 2 ? COL.deck : COL.meas; g.beginPath(); g.arc(x, y, 2.2, 0, 7); g.fill(); }
+      }
     }
     // final line: measured part thin, solved part thick orange, steep segments red
     g.lineWidth = 1.2; g.strokeStyle = 'rgba(232,237,242,0.55)'; path(final, k => !role || !role[k] || role[k] === 'meas');
@@ -76,7 +82,7 @@ export class Chart {
       const a = final[k - 1], b = final[k]; if (a == null || b == null) continue;
       const free = role && (ln.unit[k] || ln.unit[k - 1]) && role[k] !== 'deferred'; if (!free) continue;
       const steep = Math.abs((b - a) / Math.max(0.5, S[k] - S[k - 1])) > gm;
-      g.strokeStyle = steep ? COL.warn : COL.solved; g.lineWidth = steep ? 3.5 : 2.6; g.beginPath(); g.moveTo(X(S[k - 1]), Y(a)); g.lineTo(X(S[k]), Y(b)); g.stroke();
+      g.strokeStyle = steep ? COL.warn : (role[k] === 'rule' || role[k - 1] === 'rule') ? COL.rule : COL.solved; g.lineWidth = steep ? 3.5 : 2.6; g.beginPath(); g.moveTo(X(S[k - 1]), Y(a)); g.lineTo(X(S[k]), Y(b)); g.stroke();
     }
     // clearance ties to the deck over it, red when short
     const gmin = limits?.gap_min_m ?? 4.3;
@@ -106,7 +112,7 @@ export class Chart {
     const key = (col, t, kind) => { g.fillStyle = col; g.strokeStyle = col; if (kind === 'dot') { g.beginPath(); g.arc(kx + 4, G.mt + 6, 2.5, 0, 7); g.fill(); } else if (kind === 'dash') { g.setLineDash([4, 3]); g.beginPath(); g.moveTo(kx, G.mt + 6); g.lineTo(kx + 12, G.mt + 6); g.stroke(); g.setLineDash([]); } else if (kind === 'box') g.fillRect(kx, G.mt + 2, 12, 8); else { g.lineWidth = 2.5; g.beginPath(); g.moveTo(kx, G.mt + 6); g.lineTo(kx + 12, G.mt + 6); g.stroke(); }
       g.fillStyle = '#aab2bc'; g.fillText(t, kx + 16, G.mt + 1); kx += 26 + Math.max(g.measureText(t).width, t.length * 6.2); };
     key(COL.meas, 'scan: road', 'dot'); key(COL.deck, 'scan: deck', 'dot'); key(COL.ground, 'scan: ground under', 'dot'); key(COL.dem, 'DEM', 'dash');
-    key(COL.solved, 'solved', 'line'); key(COL.pin, 'pin', 'dot'); key(COL.warn, 'over the limit', 'line'); key('rgba(240,138,60,0.35)', 'unresolved', 'box');
+    key(COL.game, "today's game", 'line'); key('rgba(255,120,120,0.9)', 'over-the-road reading (unused)', 'dot'); key(COL.solved, 'solved', 'line'); if (role && role.includes('rule')) key(COL.rule, "the default's profile", 'line'); key(COL.pin, 'pin', 'dot'); key(COL.warn, 'over the limit', 'line'); key('rgba(240,138,60,0.35)', 'unresolved', 'box');
   }
   _ev(e) { const r = this.c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
   _pinAt(x, y) { if (!this.L) return null; let best = null; for (const p of this.L.pins) { const d = Math.hypot(this.X(p.s) - x, this.Y(p.h) - y); if (d < 10 && (!best || d < best[0])) best = [d, p]; } return best && best[1]; }

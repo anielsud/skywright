@@ -16,9 +16,13 @@
       <button id="next" title="Next place (→)">&#8250;</button>
     </div>
     <div class="filters">
-      <select id="patSel" title="Show only one kind of place"></select>
-      <label class="chk" title="Hide places the proposed default already settles"><input id="onlyReview" type="checkbox" checked> needs a decision</label>
+      <select id="stSel" title="Which places"><option value="open">needs a decision</option><option value="closed">closed by a default</option><option value="all">every place</option></select>
+      <select id="arSel" title="Today's baked game area or the new area"><option value="">both areas</option><option value="baked">today's baked area</option><option value="new">new area</option></select>
     </div>
+    <div class="filters">
+      <select id="patSel" title="Show only one kind of place (in the queue's order of work)"></select>
+    </div>
+    <div id="prog" class="hint"></div>
     <section id="head"></section>
     <section id="links"></section>
     <section id="actions">
@@ -56,6 +60,7 @@
           <div class="grp seg" id="ptsGrp" title="Which scan points to show"><button data-c="all" class="on">all</button><button data-c="2">ground</button><button data-c="17">deck</button><button data-c="1">other</button><button data-c="none">none</button></div>
           <label class="grp chk"><input id="gnd" type="checkbox" checked> ground</label>
           <label class="grp chk"><input id="outl" type="checkbox" checked> outlines</label>
+          <label class="grp chk" title="Today's game roads (origin/main), as a thin green line"><input id="gameRef" type="checkbox" checked> today's game</label>
           <button class="grp" id="mapBtn" title="Show Google Maps (satellite) beside the 3D view">Map beside</button>
         </div>
         <div id="compass" title="North"><svg viewBox="-20 -20 40 40"><circle r="18"/><path d="M0,-15 L5,4 L0,0 L-5,4 Z"/><text y="-7" text-anchor="middle">N</text></svg></div>
@@ -72,7 +77,8 @@
       </div>
     </div>
     <section id="drawer">
-      <header><div id="roadTitle">Select a road to see its profile.</div><div id="readout"></div></header>
+      <header><div id="roadTitle">Select a road to see its profile.</div><div id="readout"></div>
+        <label class="chk hint" title="Readings units.py flags as what is over the road (a deck over an under or tunnel way, the street over a tunnel, water under a bridge) are struck through and not used. Tick to use them."><input id="useOver" type="checkbox"> use flagged readings</label></header>
       <div class="cwrap"><canvas id="chart"></canvas></div>
     </section>
   </main>

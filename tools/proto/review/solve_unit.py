@@ -38,6 +38,7 @@ SIG_FLOAT = 1000.0     # m: a pull to the ground only so a run with nothing fixe
 GRADE_MAX = 0.08       # warning above
 GAP_MIN = 4.3          # m, surface to surface: warning below (briefed value; the GWB answer asks 5.2)
 OVER_MIN = 2.0         # m: a scan deck layer at least this far above the road counts as "over it"
+OPEN_HOLD = 30.0       # m: an open-ended run holds its arriving grade this far, then is left unsolved (needs a pin)
 HUMP = 0.3             # m: an unpinned run rising above / dipping below both its ends by more (net/check.py profile_humps_m)
 JOIN_SUSPECT = 3.0     # m: a join whose height differs this much from the road's own nearest measurement is flagged
 JOIN_PIN = 15.0        # m: a pin this close to a shared node overrides the other road's measured height there (owner decides)
@@ -109,15 +110,33 @@ def cover_layers(ln, k, hk):
     return out
 
 
+CFG = dict(use_over=False)   # set per solve (serve.py solves under one lock)
+
+
 def _measured(ln, k):
-    """a measurement this unit may lean on: seen by the scan, not post-scan, and not another unit's mixed sample"""
-    return ln['verdict'][k] in (1, 2) and ln['h'][k] is not None and ln['state'][k] != 7 and (ln['state'][k] != 6 or ln['unit'][k])
+    """a measurement this unit may lean on: seen by the scan, not post-scan, not another unit's mixed or closed sample, and
+    (unless the readings toggle is on) not flagged by units.py as a reading of what is over the road (over: a deck over an
+    under / tunnel way, the street over a bored tunnel, water under a bridge)"""
+    st = ln['state'][k]
+    if ln['verdict'][k] not in (1, 2) or ln['h'][k] is None or st == 7: return False
+    if st in (6, 8) and not ln['unit'][k]: return False
+    if not CFG['use_over'] and ln.get('over') and ln['over'][k]: return False
+    return True
 
 
-def solve(D, uid, answers):
+RULE_DEM = ('under_long', 'under_grade')       # closed by default 4 / 6: the DEM through the stretch
+RULE_LINE = ('tunnel_portals', 'stacked')       # closed by default 5 / 8: straight between the measured ends (units.py's runs)
+
+
+def solve(D, uid, answers, use_over=False):
+    """use_over: lean on readings units.py flags as what is over the road (off by default: they are excluded and the samples
+    join the unit's own run)"""
+    CFG['use_over'] = bool(use_over)
     E = D.extract(uid)
     U = D.U[uid]
     mine = [a for a in answers if touches(E, a)]
+    reopened = [a['id'] for a in mine if a['kind'] == 'reopen']
+    rule = U['pattern'] if U.get('status') == 'closed' and not reopened else None
     lines = _own(E['lines'], mine)
     warnings = []
     # ---------------------------------------------------------------- roles per sample
@@ -144,13 +163,24 @@ def solve(D, uid, answers):
                         if sf == 'ground' and v is None and ln['verdict'][k] == 1: v = ln['h'][k]
                         if sf == 'deck' and v is None and ln['verdict'][k] == 2: v = ln['h'][k]
                         if v is not None: role[k], tgt[k] = 'surface', float(v)
-        # the mixed default (units.py's proposal) where no answer picked a surface: samples within 1 m of the straight line
-        # between the measured ends either side stay measured
+        # a unit an approved default closed (and the owner has not reopened): the default's own profile, as soft targets
+        if rule in RULE_DEM:
+            for k in range(n):
+                if role[k] == 'free' and ln['dem'][k] is not None: role[k], tgt[k] = 'rule', float(ln['dem'][k])
+        elif rule in RULE_LINE:
+            for R in E.get('xruns', []):
+                if R['road'] != ln['road'] or R['sa'] is None or R['sb'] is None or R['ha'] is None or R['hb'] is None: continue
+                for k in range(n):
+                    if role[k] == 'free' and R['sa'] - 0.01 <= ln['s'][k] <= R['sb'] + 0.01:
+                        role[k], tgt[k] = 'rule', R['ha'] + (ln['s'][k] - R['sa']) / max(R['sb'] - R['sa'], 1.0) * (R['hb'] - R['ha'])
+        # the mixed default (default 2) where no answer picked a surface: samples within 1 m of the straight line between the
+        # measured ends either side stay measured (also the profile of a mixed unit that default closed: state 8)
+        mixed_state = lambda q: ln['state'][q] == 6 or (ln['state'][q] == 8 and U['pattern'] == 'mixed' and not reopened)
         k = 0
         while k < n:
-            if not (role[k] == 'free' and ln['state'][k] == 6): k += 1; continue
+            if not (role[k] == 'free' and mixed_state(k) and ln['verdict'][k] in (1, 2)): k += 1; continue
             a = k
-            while k + 1 < n and role[k + 1] == 'free' and ln['state'][k + 1] == 6: k += 1
+            while k + 1 < n and role[k + 1] == 'free' and mixed_state(k + 1): k += 1
             ia = next((j for j in range(a - 1, -1, -1) if _measured(ln, j) and not ln['unit'][j]), None)
             ib = next((j for j in range(k + 1, n) if _measured(ln, j) and not ln['unit'][j]), None)
             if ia is not None and ib is not None:
@@ -161,7 +191,7 @@ def solve(D, uid, answers):
             k += 1
         # soft measured neighbours
         for k in range(n):
-            if role[k] not in ('free', 'dem', 'surface'): continue
+            if role[k] not in ('free', 'dem', 'surface', 'rule'): continue
             for d in (-1, 1):
                 j = k + d; c = 0
                 while 0 <= j < n and c < K_SOFT:
@@ -222,7 +252,7 @@ def solve(D, uid, answers):
             if kind == 'sample':
                 var = newvar(li, s); node_of[(li, pl)] = var
                 r = role[pl]
-                if r in ('meas', 'dem', 'surface'): rows.append(({var: 1.0 / SIG_MEAS}, targets[li][pl] / SIG_MEAS, r))
+                if r in ('meas', 'dem', 'surface', 'rule'): rows.append(({var: 1.0 / SIG_MEAS}, targets[li][pl] / SIG_MEAS, r))
             else:
                 var = newvar(li, s); _attach(rows, var, kind, pl, ln, s)
             cur.append((s, var)); last_s = s
@@ -276,9 +306,9 @@ def solve(D, uid, answers):
     h = spsolve(AtA, A.T @ B)
     fixed_any = np.zeros(nV, bool)
     for cs, rhs, kind in rows:
-        if kind in ('meas', 'dem', 'surface', 'pin', 'join'):
+        if kind in ('meas', 'dem', 'surface', 'rule', 'pin', 'join'):
             for v in cs: fixed_any[v] = True
-    return _report(D, uid, U, dict(E, lines=lines), mine, roles, chains, V, h, rows, node_of, pins_used, pins_ignored, open_into, fixed_any, [dict(j, vars=None, at=V[j['vars'][0]]) for j in join_log], overridden, suspect)
+    return _report(D, uid, U, dict(E, lines=lines), mine, roles, chains, V, h, rows, node_of, pins_used, pins_ignored, open_into, fixed_any, [dict(j, vars=None, at=V[j['vars'][0]]) for j in join_log], overridden, suspect, rule_on=bool(rule), reopened=reopened)
 
 
 CLAIM_KINDS = ('level', 'use-dem', 'defer-to-game')
@@ -298,6 +328,7 @@ def _own(lines, mine):
         ok = [False] * n
         for k in range(n):
             if own[k] or ln['state'][k] not in (1, 2, 3): continue
+            if not CFG['use_over'] and ln.get('over') and ln['over'][k]: ok[k] = True; continue   # (a reading of what is over the road)
             for a in mine:
                 if a['kind'] not in CLAIM_KINDS: continue
                 L = a.get('level') or {}
@@ -347,8 +378,21 @@ def _empty(uid, U, mine, pins_ignored):
     return dict(uid=uid, lines={}, runs=[], crossings=[], answers=[a['id'] for a in mine], pins_ignored=pins_ignored, warnings=[], summary={})
 
 
-def _report(D, uid, U, E, mine, roles, chains, V, h, rows, node_of, pins_used, pins_ignored, open_into, fixed_any, JL=(), overridden=(), suspect=()):
+def _report(D, uid, U, E, mine, roles, chains, V, h, rows, node_of, pins_used, pins_ignored, open_into, fixed_any, JL=(), overridden=(), suspect=(),
+            rule_on=False, reopened=()):
     lines = E['lines']
+    # the open-end guard: past the last fixed node of a chain (measured, pinned, joined, a target) a run carries on at the grade
+    # it arrives with for at most OPEN_HOLD m; beyond that it is not solved ("needs a pin at the far end"). A chain with nothing
+    # fixed is not solved at all.
+    cut = set(); open_cut = []
+    for li, ch in chains.items():
+        for c in ch:
+            fx = [q for q, v in c if fixed_any[v]]
+            lo, hi = (min(fx) - OPEN_HOLD, max(fx) + OPEN_HOLD) if fx else (None, None)
+            bad = [(q, v) for q, v in c if lo is None or q < lo - 0.01 or q > hi + 0.01]
+            if bad:
+                cut.update(v for _, v in bad)
+                open_cut.append(dict(line=lines[li]['id'], s0=round(min(q for q, _ in bad), 1), s1=round(max(q for q, _ in bad), 1), nothing_fixed=not fx))
     # final profile per line: measured where measured (and not the unit's), solved on unit samples
     out_lines = {}
     final = {}
@@ -357,10 +401,10 @@ def _report(D, uid, U, E, mine, roles, chains, V, h, rows, node_of, pins_used, p
         role = roles.get(li)
         if role:
             for k in range(ln['n']):
-                if (li, k) in node_of and ln['unit'][k] and role[k] != 'deferred': f[k] = round(float(h[node_of[(li, k)]]), 2)
+                if (li, k) in node_of and ln['unit'][k] and role[k] != 'deferred' and node_of[(li, k)] not in cut: f[k] = round(float(h[node_of[(li, k)]]), 2)
         final[li] = f
         if role:
-            nodes = sorted([(s, round(float(h[v]), 3)) for v, (l2, s) in enumerate(V) if l2 == li])
+            nodes = sorted([(s, round(float(h[v]), 3)) for v, (l2, s) in enumerate(V) if l2 == li and v not in cut])
             misfit = max([abs(float(h[node_of[(li, k)]]) - ln['h'][k]) for k in range(ln['n']) if role[k] == 'meas' and (li, k) in node_of] or [0.0])
             out_lines[ln['id']] = dict(final=f, role=role, nodes=nodes, meas_misfit_m=round(misfit, 3))
     # ---------------------------------------------------------------- per run: grade, cover gap, warnings
@@ -408,6 +452,8 @@ def _report(D, uid, U, E, mine, roles, chains, V, h, rows, node_of, pins_used, p
                 if abs(g) > GRADE_MAX: R['warn'].append(f'grade {100 * g:.1f}% (> {100 * GRADE_MAX:.0f}%)')
                 if gap is not None and gap < GAP_MIN: R['warn'].append(f'{gap:.1f} m under the deck over it (< {GAP_MIN} m)')
                 if not fixed: R['warn'].append('nothing measured or pinned: needs a height')
+                elif any(f[k] is None for k in range(a, b + 1) if role[k] != 'deferred'):
+                    R['warn'].append(f'open end: held its last grade for {OPEN_HOLD:.0f} m, then not solved: needs a pin at the far end'); R['open_cut'] = True
                 if hump is not None and hump > HUMP and not pins_here: R['warn'].append(f'hump: {hump:.1f} m above or below both measured ends')
             runs.append(R)
     # ---------------------------------------------------------------- crossings (one road over another, no shared node)
@@ -485,7 +531,8 @@ def _report(D, uid, U, E, mine, roles, chains, V, h, rows, node_of, pins_used, p
     summ = dict(runs=len(runs), max_grade_pct=max([abs(r['max_grade_pct']) for r in runs if not r['deferred']] or [0]),
                 min_gap_m=min([r['min_gap_m'] for r in runs if r['min_gap_m'] is not None and not r['deferred']] + [c['gap_m'] for c in cr if c['gap_m'] > 0.5] or [None]) if (runs or cr) else None,
                 warnings=len(warnings), deferred_runs=sum(1 for r in runs if r['deferred']))
-    return dict(uid=uid, lines=out_lines, runs=runs, joins_used=JL, joins_overridden=list(overridden), joins_suspect=list(suspect), crossings=cr, level=level, answers=[a['id'] for a in mine],
+    return dict(uid=uid, status=U.get('status', 'open'), resolved_by=U.get('resolved_by'), rule_applied=bool(rule_on), reopened=list(reopened),
+                use_over=CFG['use_over'], open_cut=open_cut, lines=out_lines, runs=runs, joins_used=JL, joins_overridden=list(overridden), joins_suspect=list(suspect), crossings=cr, level=level, answers=[a['id'] for a in mine],
                 pins_used=pins_used, pins_ignored=pins_ignored, open_into=open_into, warnings=warnings, summary=summ)
 
 

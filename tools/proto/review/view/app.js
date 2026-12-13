@@ -7,11 +7,15 @@ import { esc } from '/stages/view/util.js';
 
 const $ = s => document.querySelector(s);
 const STATE_NAMES = ['out', 'ground', 'seen', 'eased', 'hidden', 'no-data', 'mixed', 'post-scan'];
-const STATE_COL = { 1: '#6d737b', 2: '#4e9be6', 3: '#62c4b8', 4: '#f08a3c', 5: '#9aa4b0', 6: '#b58cf0', 7: '#f06aa8', 0: '#6d737b' };
-const STATE_WORD = { 1: 'on the ground (measured)', 2: 'seen by the scan', 3: 'eased by rule (short, both ends measured)', 4: 'hidden (under a deck or in a tunnel)', 5: 'no scan data', 6: 'two surfaces mixed', 7: 'built after the 2017 scan', 0: 'outside the scope' };
+const STATE_COL = { 1: '#6d737b', 2: '#4e9be6', 3: '#62c4b8', 4: '#f08a3c', 5: '#9aa4b0', 6: '#b58cf0', 7: '#f06aa8', 8: '#5b8a72', 0: '#6d737b' };
+const STATE_WORD = { 1: 'on the ground (measured)', 2: 'seen by the scan', 3: 'eased by rule (short, both ends measured)', 4: 'hidden (under a deck or in a tunnel)', 5: 'no scan data', 6: 'two surfaces mixed', 7: 'built after the 2017 scan', 8: 'closed by an approved default', 0: 'outside the scope' };
+const NEUTRAL_COL = '#6d737b'; const warned = new Set();
+// a state this page does not know: drawn neutral, warned once (never a crash)
+const stCol = k => { if (k in STATE_COL) return STATE_COL[k]; if (!warned.has(k)) { warned.add(k); console.warn('review: unknown sample state', k, '- drawn neutral'); } return NEUTRAL_COL; };
+const stWord = k => STATE_WORD[k] ?? `state ${k} (unknown to this page)`;
 const PTS_COL = { 2: [0.69, 0.54, 0.35], 17: [0.25, 0.76, 0.91], 1: [0.55, 0.58, 0.61] };
 const EFFORT = { S: 'small: a few minutes', M: 'medium: a sitting', L: 'large: a whole structure' };
-const KIND_WORD = { pins: 'Height pins', level: 'Level', 'use-dem': 'Use the DEM', 'defer-to-game': 'Defer to today\'s game', note: 'Note' };
+const KIND_WORD = { pins: 'Height pins', level: 'Level', 'use-dem': 'Use the DEM', 'defer-to-game': 'Defer to today\'s game', note: 'Note', reopen: 'Reopened as decide (default overturned)' };
 
 // ------------------------------------------------------------------ state
 let Q = null, FR = null, LIST = [], IDX = 0;
@@ -19,6 +23,8 @@ let UD = null, SOL = null, ANSW = [], SAVED = '[]', UNDO = [];
 let SEL = { li: null, run: null }, SELPIN = null, MODE = null;
 let CX = 0, CZ = 0, EXAG = 1;
 const hashU = () => new URLSearchParams(location.hash.slice(1)).get('u');
+const hashW = () => new URLSearchParams(location.hash.slice(1)).get('w');
+const USE_OVER = () => $('#useOver').checked;
 
 // ------------------------------------------------------------------ three
 const canvas = $('#gl'), view = $('#view');
@@ -48,26 +54,46 @@ const heading = (dx, dz) => ((Math.atan2(CS * dx - SN * dz, -SN * dx - CS * dz) 
 const J = async (u, o) => { const r = await fetch(u, o); const d = await r.json(); if (!r.ok) throw new Error(d.error || r.status); return d; };
 async function boot() {
   Q = await J('/api/queue'); setFrame(Q.frame);
-  const pats = [...new Set(Q.units.map(u => u.p))];
-  $('#patSel').innerHTML = `<option value="">every kind of place</option>` + pats.map(p => `<option value="${p}">${esc(Q.titles[p] || p)} (${Q.units.filter(u => u.p === p && u.review).length})</option>`).join('');
-  $('#patSel').onchange = () => { buildList(); go(0); }; $('#onlyReview').onchange = () => { buildList(); go(0); };
+  for (const w of Q.warnings || []) console.warn('review data:', w);
+  patOptions();
+  for (const id of ['#patSel', '#stSel', '#arSel']) $(id).onchange = () => { if (id !== '#patSel') patOptions(); buildList(); go(0, true); };
   buildList();
-  const h = hashU(); if (h && !LIST.some(u => u.id === h)) { $('#onlyReview').checked = false; $('#patSel').value = ''; buildList(); }
-  const k = Math.max(0, LIST.findIndex(u => u.id === h)); go(k);
+  let h = hashU(); const w = hashW();
+  if (!h && w) { const r = await J('/api/way/' + encodeURIComponent(w)); h = r.units[0]; }   // (#w=<OSM way id>: survives unit id churn)
+  if (h && !LIST.some(u => u.id === h)) { $('#stSel').value = 'all'; $('#arSel').value = ''; $('#patSel').value = ''; patOptions(); buildList(); }
+  const k = Math.max(0, LIST.findIndex(u => u.id === h)); go(k, true);
 }
-function buildList() { const p = $('#patSel').value, only = $('#onlyReview').checked; LIST = Q.units.filter(u => (!p || u.p === p) && (!only || u.review)); }
-async function go(k) {
+// the queue's order of work: patterns in the final queue's order (work_pattern groups), open units by queue position, then the
+// closed ones; counts and progress (accepted / drafts / open) per pattern for the current status and area filter
+const pg = (us) => ({ acc: us.filter(u => u.pg === 'accepted').length, dr: us.filter(u => u.pg === 'draft').length, open: us.filter(u => u.st === 'open' && !u.pg).length });
+function scoped() { const st = $('#stSel').value, ar = $('#arSel').value; return Q.units.filter(u => (st === 'all' || (st === 'open' ? u.st === 'open' : u.st !== 'open')) && (!ar || u.ar === ar)); }
+function patOptions() {
+  const us = scoped(), cur = $('#patSel').value, order = [...(Q.order || []), ...new Set(Q.units.map(u => u.p))].filter((p, i, a) => a.indexOf(p) === i && us.some(u => u.p === p));
+  $('#patSel').innerHTML = `<option value="">every kind of place (${us.length})</option>` + order.map(p => { const g = us.filter(u => u.p === p), c = pg(g);
+    return `<option value="${p}">${esc(Q.titles[p] || p)}: ${g.length} (${c.acc} accepted / ${c.dr} drafts / ${c.open} open)</option>`; }).join('');
+  if ([...$('#patSel').options].some(o => o.value === cur)) $('#patSel').value = cur;
+}
+function buildList() {
+  const p = $('#patSel').value, rank = Object.fromEntries((Q.order || []).map((q, i) => [q, i]));
+  LIST = scoped().filter(u => !p || u.p === p).sort((a, b) => (a.st !== 'open') - (b.st !== 'open') || (a.q ?? 1e9) - (b.q ?? 1e9) || (rank[a.p] ?? 99) - (rank[b.p] ?? 99) || (a.id < b.id ? -1 : 1));
+}
+function progLine() {
+  const u = LIST[IDX]; if (!u) return ''; const grp = LIST.filter(q => q.p === u.p && q.ar === u.ar), c = pg(grp);
+  return `${esc(u.ar === 'new' ? 'New area' : "Today's baked area")} · ${esc(Q.titles[u.p] || u.p)}: <b>${c.acc}</b> accepted / <b>${c.dr}</b> drafts / <b>${c.open}</b> open of ${grp.length}${u.wi ? ` · work item ${u.wi}` : ''}`;
+}
+async function go(k, keepHash) {
   if (!LIST.length) { $('#head').innerHTML = '<p>No places match the filter.</p>'; return; }
   if (dirty() && !confirm('This place has unsaved changes. Leave without saving?')) return;
   IDX = (k + LIST.length) % LIST.length; const id = LIST[IDX].id;
-  if (hashU() !== id) history.replaceState(null, '', '#u=' + id);
-  $('#pos').textContent = `${IDX + 1} of ${LIST.length}`; status('loading ' + id + '…');
-  UD = await J('/api/unit/' + id); SOL = UD.solved; ANSW = UD.answers.map(a => structuredClone(a)); SAVED = JSON.stringify(ANSW); UNDO = [];
+  if (hashU() !== id && !(keepHash && hashW())) history.replaceState(null, '', '#u=' + id + (LIST[IDX].ways?.length ? '&w=' + LIST[IDX].ways[0] : ''));
+  $('#pos').textContent = `${IDX + 1} of ${LIST.length}`; $('#prog').innerHTML = progLine(); status('loading ' + id + '…');
+  UD = await J('/api/unit/' + id + (USE_OVER() ? '?over=1' : '')); SOL = UD.solved; ANSW = UD.answers.map(a => structuredClone(a)); SAVED = JSON.stringify(ANSW); UNDO = [];
   SEL = { li: null, run: null }; SELPIN = null; setMode(null);
   const b = UD.box; CX = (b[0] + b[2]) / 2; CZ = (b[1] + b[3]) / 2;
   header(); clearScene(); buildRoads(); buildPins(); buildTies(); fit(); panels(); chartSel();
   status(''); loadEvidence(id); mapFollow();   // (the point count replaces this once the evidence is in)
   const H = new URLSearchParams(location.hash.slice(1)), sw = +H.get('sel');
+  if (!sw) { const li = UD.lines.findIndex(l => l.in_unit); if (li >= 0) selectLine(li, UD.lines[li].unit.findIndex(u => u)); }   // (the first unresolved road, so the chart shows something)
   if (sw) { const li = UD.lines.findIndex(l => l.in_unit && l.way.some((w, k) => w === sw && l.unit[k])); const li2 = li >= 0 ? li : UD.lines.findIndex(l => l.way.includes(sw)); if (li2 >= 0) selectLine(li2, UD.lines[li2].way.findIndex((w, k) => w === sw && UD.lines[li2].unit[k])); }
   if (H.get('view') === 'north') northUp(false); if (H.get('view') === 'top') northUp(true);
   if (H.get('map') === '1') mapShow(true);
@@ -132,9 +158,10 @@ function buildOutlines(o, g) {
 }
 $('#gnd').onchange = () => { if (G.ground) G.ground.visible = $('#gnd').checked; req(); };
 $('#outl').onchange = () => { if (G.outl) G.outl.visible = $('#outl').checked; req(); };
+$('#gameRef').onchange = () => { if (G.game) G.game.visible = $('#gameRef').checked; req(); };
 
 // ------------------------------------------------------------------ roads (ribbons at the road's width, coloured by state)
-const finalOf = li => { const ln = UD.lines[li], s = SOL.lines[ln.id]; return s ? s.final : ln.h.map((v, k) => (ln.verdict[k] === 1 || ln.verdict[k] === 2) && ln.state[k] !== 7 ? v : null); };
+const finalOf = li => { const ln = UD.lines[li], s = SOL.lines[ln.id]; return s ? s.final : ln.h.map((v, k) => (ln.verdict[k] === 1 || ln.verdict[k] === 2) && ln.state[k] !== 7 && ln.state[k] !== 8 && !(ln.over?.[k] && !USE_OVER()) ? v : null); };
 const roleOf = li => SOL.lines[UD.lines[li].id]?.role || null;
 // heights to draw: final, with gaps (not this unit's, unmeasured) bridged straight between their measured ends
 function drawH(li) {
@@ -146,8 +173,9 @@ function drawH(li) {
 }
 function sampleColor(li, k, warnSet) {
   const ln = UD.lines[li], role = roleOf(li);
-  if (ln.unit[k]) { if (role && role[k] === 'deferred') return '#7d8590'; if (warnSet.has(k)) return '#ff4d4d'; return ln.state[k] === 7 ? '#f06aa8' : ln.state[k] === 6 ? '#b58cf0' : '#f08a3c'; }
-  return STATE_COL[ln.state[k]] || '#6d737b';
+  if (ln.unit[k]) { if (role && role[k] === 'deferred') return '#7d8590'; if (role && finalOf(li)[k] == null) return '#3b4047'; if (warnSet.has(k)) return '#ff4d4d';
+    if (role && role[k] === 'rule') return '#7fc79b'; return ln.state[k] === 7 ? '#f06aa8' : ln.state[k] === 6 ? '#b58cf0' : '#f08a3c'; }
+  return stCol(ln.state[k]);
 }
 function warnSamples(li) {
   const ln = UD.lines[li], f = finalOf(li), out = new Set(), gm = UD.limits.grade_max_pct / 100, gmin = UD.limits.gap_min_m;
@@ -172,6 +200,10 @@ function ribbon(li, colorFn, lift = 0.15, widen = 1) {
 function buildRoads() {
   G.roads.clear();
   UD.lines.forEach((ln, li) => { const ws = warnSamples(li); const m = ribbon(li, k => sampleColor(li, k, ws)); m.userData.li = li; G.roads.add(m); });
+  // today's game roads (origin/main net.bin.gz, matched per sample by units.py): a thin green reference line
+  const P = [];
+  for (const ln of UD.lines) { const g = ln.game || []; for (let k = 1; k < ln.n; k++) if (g[k] != null && g[k - 1] != null && Math.abs(g[k] - g[k - 1]) < 3) P.push(ln.x[k - 1] - CX, g[k - 1] + 0.3, ln.z[k - 1] - CZ, ln.x[k] - CX, g[k] + 0.3, ln.z[k] - CZ); }
+  if (P.length) { const gl = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(P, 3)), new THREE.LineBasicMaterial({ color: 0x7ee07e, transparent: true, opacity: 0.8 })); gl.visible = $('#gameRef')?.checked ?? true; G.roads.add(gl); G.game = gl; }
   buildSel(); req();
 }
 function buildSel() {
@@ -266,16 +298,16 @@ canvas.addEventListener('pointerdown', e => {
 canvas.addEventListener('pointermove', e => {
   if (DRAG3) { const r = canvas.getBoundingClientRect(); mouse.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); ray.setFromCamera(mouse, camera);
     const p = new THREE.Vector3(); if (ray.ray.intersectPlane(DRAG3.plane, p)) { const h = Math.round((p.y / EXAG - 1.7) * 20) / 20; setPinH(DRAG3.key, h, false); pinTip(e, h); } return; }
-  const hit = pick(e, G.roads.children); const tip = $('#tip');
+  const hit = pick(e, G.roads.children.filter(o => o.isMesh)); const tip = $('#tip');
   if (hit) { const li = hit.object.userData.li, ln = UD.lines[li], pt = hit.point.clone(); pt.y /= EXAG; const k = nearestK(ln, pt.x + CX, pt.z + CZ), f = drawH(li)[k];
     tip.hidden = false; tip.style.left = (e.offsetX + 14) + 'px'; tip.style.top = (e.offsetY + 10) + 'px';
-    tip.innerHTML = `<b>${esc(ln.name || ln.hwy)}</b> · ${esc(ln.unit[k] ? 'unresolved: ' + STATE_WORD[ln.state[k]] : STATE_WORD[ln.state[k]])} · ${f != null ? f.toFixed(1) + ' m' : ''} · way ${ln.way[k]}`;
+    tip.innerHTML = `<b>${esc(ln.name || ln.hwy)}</b> · ${esc(ln.unit[k] ? 'unresolved: ' + stWord(ln.state[k]) : stWord(ln.state[k]))} · ${f != null ? f.toFixed(1) + ' m' : ''} · way ${ln.way[k]}`;
     canvas.style.cursor = MODE ? 'crosshair' : 'pointer'; } else { tip.hidden = true; canvas.style.cursor = MODE ? 'crosshair' : ''; }
 });
 canvas.addEventListener('pointerup', e => {
   if (DRAG3) { const k = DRAG3.key; DRAG3 = null; controls.enabled = true; $('#pinTip').hidden = true; const P = allPins().find(q => q.key === k); if (P) setPinH(k, P.h, true); return; }
   if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4) return;     // a drag of the view, not a click
-  const hit = pick(e, G.roads.children);
+  const hit = pick(e, G.roads.children.filter(o => o.isMesh));
   if (!hit) { if (!MODE) { selectLine(null); selectPin(null); } return; }
   const li = hit.object.userData.li, ln = UD.lines[li], pt = hit.point.clone(); pt.y /= EXAG; const k = nearestK(ln, pt.x + CX, pt.z + CZ);
   if (MODE === 'pin') { addPinAt(li, ln.s[k], drawH(li)[k]); return; }
@@ -297,7 +329,7 @@ function selectPin(key) { SELPIN = key; const P = allPins().find(q => q.key === 
 const chart = new Chart($('#chart'), {
   onHover: k => { marker(k); if (k == null || SEL.li == null) { $('#readout').textContent = ''; return; } const ln = UD.lines[SEL.li], f = finalOf(SEL.li);
     const deck = f[k] != null ? coverLayers(ln, k, f[k]) : [];
-    $('#readout').innerHTML = `at ${(ln.s[k] - ln.s[0]).toFixed(0)} m · road ${f[k] != null ? f[k].toFixed(2) + ' m' : '–'}${ln.h[k] != null ? ` (scan ${ln.h[k].toFixed(2)})` : ''} · DEM ${ln.dem[k] != null ? ln.dem[k].toFixed(2) : '–'}${deck.length ? ` · deck over it ${Math.min(...deck).toFixed(2)} (gap ${(Math.min(...deck) - f[k]).toFixed(2)} m)` : ''} · ${esc(STATE_WORD[ln.state[k]])}`; },
+    $('#readout').innerHTML = `at ${(ln.s[k] - ln.s[0]).toFixed(0)} m · road ${f[k] != null ? f[k].toFixed(2) + ' m' : '–'}${ln.h[k] != null ? ` (scan ${ln.h[k].toFixed(2)})` : ''} · DEM ${ln.dem[k] != null ? ln.dem[k].toFixed(2) : '–'}${deck.length ? ` · deck over it ${Math.min(...deck).toFixed(2)} (gap ${(Math.min(...deck) - f[k]).toFixed(2)} m)` : ''} · ${esc(stWord(ln.state[k]))}`; },
   onPinDrag: (key, h, done) => setPinH(key, h, done),
   onPinSelect: key => selectPin(key),
   onAdd: (s, h) => { if (SEL.li != null) addPinAt(SEL.li, s, h); },
@@ -308,7 +340,7 @@ function chartData() {
   const cross = []; const ws = new Set(ln.way);
   for (const c of SOL.crossings || []) { const mine = ws.has(c.a) ? 'a' : ws.has(c.b) ? 'b' : null; if (!mine) continue; const k = nearestK(ln, c.x, c.z);
     const hs = mine === 'a' ? c.h_a : c.h_b, ho = mine === 'a' ? c.h_b : c.h_a; cross.push({ s: ln.s[k], h: ho, hself: hs, gap: Math.abs(ho - hs), warn: c.warn.length > 0 }); }
-  return { line: ln, final: f, role: roleOf(li), runs, pins, cross, limits: UD.limits, selPin: SELPIN };
+  return { line: ln, final: f, role: roleOf(li), runs, pins, cross, limits: UD.limits, selPin: SELPIN, useOver: USE_OVER() };
 }
 function chartSel() {
   const d = chartData(); if (!d) { chart.clear(); $('#roadTitle').textContent = 'Select a road to see its height profile.'; return; }
@@ -364,12 +396,13 @@ function levelRel(rel, li2) {
   snap(); ANSW.push({ id: nid(), kind: 'level', status: 'draft', by: 'owner', reason: `${r.name} runs ${rel} ${other.name || other.hwy}.`, stretches: runStretches(r), pins: [], level: { [rel]: ways }, _session: true }); changed();
 }
 function changed() { buildPins(); panels(); chartSel(); solveSoon(); }
+const _solved = () => { if (UD && UD.unit.status === 'closed') header(); };
 let INFL = false, PEND = false;
 async function solveSoon() {
   if (INFL) { PEND = true; return; } INFL = true; status('solving…');
-  try { const r = await J(`/api/unit/${UD.unit.id}/solve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ answers: ANSW.map(clean) }) }); SOL = r.solved; }
+  try { const r = await J(`/api/unit/${UD.unit.id}/solve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ answers: ANSW.map(clean), use_over: USE_OVER() }) }); SOL = r.solved; }
   catch (e) { flash('Solve failed: ' + e.message); }
-  INFL = false; buildRoads(); buildTies(); chartUpdate(); if (!DRAGGING) panels(); status(dirty() ? 'unsaved changes' : '');
+  INFL = false; buildRoads(); buildTies(); chartUpdate(); if (!DRAGGING) { _solved(); panels(); } status(dirty() ? 'unsaved changes' : '');
   if (PEND) { PEND = false; solveSoon(); }
 }
 function chartUpdate() { const d = chartData(); if (!d) return; if (chart.drag) chart.update({ final: d.final, role: d.role, runs: d.runs, cross: d.cross }); else chartSel(); }
@@ -384,8 +417,10 @@ async function save(accept) {
   }
   const saved = JSON.parse(SAVED), ids = new Set(ANSW.map(a => a.id));
   const del = saved.filter(a => !ids.has(a.id)).map(a => a.id), up = ANSW.filter(a => JSON.stringify(a) !== JSON.stringify(saved.find(q => q.id === a.id))).map(clean);
-  try { const r = await J(`/api/unit/${UD.unit.id}/save`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ upsert: up, delete: del }) });
-    SOL = r.solved; ANSW = r.answers.map(a => structuredClone(a)); SAVED = JSON.stringify(ANSW); UNDO = []; flash(accept ? 'Accepted and saved.' : 'Saved as draft.'); }
+  try { const r = await J(`/api/unit/${UD.unit.id}/save`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ upsert: up, delete: del, use_over: USE_OVER() }) });
+    SOL = r.solved; ANSW = r.answers.map(a => structuredClone(a)); SAVED = JSON.stringify(ANSW); UNDO = []; flash(accept ? 'Accepted and saved.' : 'Saved as draft.');
+    const act = ANSW.filter(a => a.kind !== 'note'), me = Q.units.find(u => u.id === UD.unit.id);
+    if (me) me.pg = act.some(a => a.status === 'draft') ? 'draft' : act.length ? 'accepted' : null; $('#prog').innerHTML = progLine(); patOptions(); }
   catch (e) { flash('Save failed: ' + e.message); if (accept) for (const a of ANSW) if (!JSON.parse(SAVED).find(q => q.id === a.id && q.status === 'accepted')) a.status = 'draft'; }
   buildRoads(); buildPins(); buildTies(); panels(); chartSel(); status('');
 }
@@ -402,6 +437,7 @@ $('#aUnder').onclick = () => { if (selRun()) setMode('under'); };
 $('#aOver').onclick = () => { if (selRun()) setMode('over'); };
 $('#aNote').onclick = () => { const t = prompt('Note for this place:'); if (!t) return; const r = SEL.run != null ? SOL.runs[SEL.run] : null;
   snap(); ANSW.push({ id: nid(), kind: 'note', status: 'draft', by: 'owner', reason: t, stretches: r ? runStretches(r) : SOL.runs.flatMap(runStretches), pins: [], _session: true }); changed(); };
+$('#useOver').onchange = () => solveSoon();
 $('#undo').onclick = undo; $('#saveDraft').onclick = () => save(false); $('#accept').onclick = () => save(true);
 $('#prev').onclick = () => go(IDX - 1); $('#next').onclick = () => go(IDX + 1);
 addEventListener('keydown', e => {
@@ -423,9 +459,37 @@ function header() {
     <span class="lbl">What is unresolved, and why</span><p>${esc(U.why)}</p>
     <span class="lbl">What an answer looks like</span><p>${esc(U.answer)}</p>
     <span class="lbl">Effort</span><p><span class="eff">${esc(EFFORT[U.effort] || U.effort)}</span> (${esc(U.effort_why)})</p>
-    ${U.default?.proposed ? `<span class="lbl">Proposed default</span><p class="dflt">${esc(U.default.proposed)} <br>Would settle this place: <b class="${U.default.closes ? 'good' : 'bad'}">${U.default.closes ? 'yes' : 'no'}</b> (${esc(U.default.check)})${U.pattern === 'post_scan' ? '<br>The owner\'s later decision: structures built after the scan are decided one by one.' : ''}</p>` : ''}
+    ${closedBox(U)}
+    ${U.status !== 'closed' && U.default?.proposed ? `<span class="lbl">Default</span><p class="dflt">${esc(U.default.proposed)} <br>Settles this place: <b class="bad">no</b> (${esc(U.default.check)})</p>` : ''}
+    ${U.status !== 'closed' && !U.default?.proposed ? `<p class="dflt">${esc(U.default?.check || 'no default: decide individually')}</p>` : ''}
     <div id="results"></div>`;
+  $('#reopenBtn')?.addEventListener('click', reopen);
   links();
+}
+function closedBox(U) {
+  if (U.status !== 'closed') return '';
+  const reo = SOL.reopened?.length, res = U.resolution ? fmtRes(U.resolution) : '';
+  return `<div class="closedbox"><div class="rule">${reo ? 'Reopened as decide by the owner (the default is overturned)' : 'Closed by an approved default'}</div>
+    <div>${esc(U.resolved_by || '')}</div><div class="hint">${esc(U.default?.check || '')}${U.audited ? ' · in the audit sample' : ''}</div>
+    ${res ? `<pre>${esc(res.slice(0, 700))}</pre>` : ''}
+    <div class="hint">${reo ? 'The roads are solved as an open place now; delete the reopen answer to restore the default.' : 'The roads show the default\'s profile (green). If it is wrong here:'}</div>
+    ${reo ? '' : '<button id="reopenBtn" title="Write an answer that overturns the default for this place: it becomes an open decide place">Overturn: reopen as decide…</button>'}</div>`;
+}
+// a resolution (units.py) in plain lines: "key: value", numbers to 2 decimals, lists one item a line
+function fmtRes(o, ind = '') {
+  const v = x => typeof x === 'number' ? (+x.toFixed(2)).toString() : x == null ? '–' : String(x);
+  const out = [];
+  for (const [k, x] of Object.entries(o)) {
+    const key = k.replace(/_/g, ' ');
+    if (Array.isArray(x)) { out.push(`${ind}${key}:`); for (const it of x) out.push(`${ind}  · ` + (it && typeof it === 'object' ? Object.entries(it).map(([a, b]) => `${a.replace(/_/g, ' ')} ${b && typeof b === 'object' ? Object.values(b).map(v).join('/') : v(b)}`).join(', ') : v(it))); }
+    else if (x && typeof x === 'object') { out.push(`${ind}${key}:`); out.push(fmtRes(x, ind + '  ')); }
+    else out.push(`${ind}${key}: ${v(x)}`);
+  }
+  return out.join('\n');
+}
+function reopen() {
+  const t = prompt('Why is the default wrong here? (this reopens the place as a decide unit)'); if (!t) return;
+  snap(); ANSW.push({ id: nid(), kind: 'reopen', status: 'draft', by: 'owner', reason: t, stretches: SOL.runs.flatMap(runStretches), pins: [], _session: true }); changed(); header(); panels();
 }
 function zoomFor() { const b = UD.box, ext = Math.max(b[2] - b[0], b[3] - b[1]), lat = UD.unit.lat * Math.PI / 180; return Math.max(15, Math.min(20, Math.floor(Math.log2(156543.03 * Math.cos(lat) * 640 / ext)))); }
 function streetView() {
@@ -453,6 +517,7 @@ function panels() {
     <table class="res"><tr><th>road</th><th>length</th><th>steepest</th><th>under deck</th></tr>${rows}</table>
     ${warns ? `<ul class="warns">${warns}</ul>` : '<div class="good">No grade or clearance warnings.</div>'}
     ${S.open_into?.length ? `<div class="hint">Continues into unresolved road outside this place (not tied): ${[...new Set(S.open_into.map(o => o.road))].map(esc).join(', ')}</div>` : ''}
+    ${S.open_cut?.length ? `<div class="hint">Not solved past ${UD.limits.open_hold_m ?? 30} m from the last fixed point (dark grey): a pin at the far end is needed.</div>` : ''}
     ${S.pins_ignored?.length ? `<div class="hint">${S.pins_ignored.length} pin(s) of these answers lie outside this place's unresolved stretches and apply elsewhere.</div>` : ''}`;
   document.querySelectorAll('table.res tr[data-i]').forEach(tr => tr.onclick = () => { const r = SOL.runs[+tr.dataset.i]; const li = UD.lines.findIndex(l => l.id === r.line); SEL.li = li; SEL.run = +tr.dataset.i; buildSel(); chartSel(); panels(); links(); req(); });
   // answers
@@ -475,7 +540,7 @@ function panels() {
 }
 function flash(t) { const el = $('#status'); el.textContent = t; el.style.color = '#ffd772'; clearTimeout(flash.t); flash.t = setTimeout(() => { el.style.color = ''; el.textContent = dirty() ? 'unsaved changes' : ''; }, 4000); }
 function status(t) { $('#status').textContent = t || ''; }
-$('#legend3d').innerHTML = [['#f08a3c', 'unresolved (solved)'], ['#ff4d4d', 'over a limit'], ['#7d8590', 'deferred (drawn on the ground)'], ['#4e9be6', 'seen'], ['#62c4b8', 'eased by rule'], ['#b58cf0', 'mixed'], ['#f06aa8', 'post-scan'], ['#6d737b', 'ground']].map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join('')
+$('#legend3d').innerHTML = [['#f08a3c', 'unresolved (solved)'], ['#7fc79b', 'closed by a default (its profile)'], ['#ff4d4d', 'over a limit'], ['#3b4047', 'not solved: needs a pin'], ['#7d8590', 'deferred (drawn on the ground)'], ['#7ee07e', "today's game"], ['#5b8a72', 'closed (other units)'], ['#4e9be6', 'seen'], ['#62c4b8', 'eased by rule'], ['#b58cf0', 'mixed'], ['#f06aa8', 'post-scan'], ['#6d737b', 'ground']].map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join('')
   + '<br>' + [['#b08a59', 'scan: ground'], ['#40c2e8', 'scan: deck'], ['#8c949c', 'scan: other']].map(([c, t]) => `<span><i class="pt" style="background:${c}"></i>${t}</span>`).join('') + '<span><i class="pt" style="background:#ffd23f"></i>pin</span>';
 
 // ------------------------------------------------------------------ Google Maps beside (keyless embed, satellite)
@@ -495,5 +560,5 @@ try { if (localStorage.getItem('review.map')) MAP = true; } catch (e) {}
 if (MAP) { $('#mapPane').hidden = false; $('#gutter').hidden = false; $('#mapBtn').classList.add('on'); }
 
 window.REVIEW = { get UD() { return UD; }, get SOL() { return SOL; }, get ANSW() { return ANSW; }, selectLine, addPinAt, setPinH, northUp, mapShow, go: id => { const k = LIST.findIndex(u => u.id === id); if (k >= 0) go(k); } };
-addEventListener('hashchange', () => { const h = hashU(); if (h && UD && h !== UD.unit.id) { const k = LIST.findIndex(u => u.id === h); if (k >= 0) go(k); else { $('#onlyReview').checked = false; $('#patSel').value = ''; buildList(); go(Math.max(0, LIST.findIndex(u => u.id === h))); } } });
+addEventListener('hashchange', async () => { let h = hashU(); if (!h && hashW()) h = (await J('/api/way/' + encodeURIComponent(hashW()))).units[0]; if (h && UD && h !== UD.unit.id) { const k = LIST.findIndex(u => u.id === h); if (k >= 0) go(k); else { $('#stSel').value = 'all'; $('#arSel').value = ''; $('#patSel').value = ''; patOptions(); buildList(); go(Math.max(0, LIST.findIndex(u => u.id === h))); } } });
 boot().catch(e => { console.error(e); $('#head').innerHTML = `<p class="bad">Failed to load: ${esc(e.message)}</p>`; });
