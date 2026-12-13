@@ -6,6 +6,8 @@
 // What matches the browser: everything found from heights, OpenStreetMap and the landcover map (the PNG decodes in
 // Node: setup.mjs). What doesn't: anything read from the imagery colours (JPEGs don't decode in Node), which only New
 // York's stunt site search uses (its tree-canopy rule): there the Node World's park is not where the game's is.
+import { unpackMesh } from '../../../src/layout/meshPack.js';
+import { applySurface } from '../../../src/layout/surface.js';
 import * as THREE from 'three';
 import { World, LOCATIONS } from '../../../src/world.js';
 import { loadReal } from '../../../src/realworld.js';
@@ -64,7 +66,7 @@ export function lazyLayout(world) {
       if (!e.file) c.buf = groundBytes(e.ix, e.iz, !!world.loc.city).buffer; else { const b = gunzipSync(readFileSync(REPO + L.dir + e.file)); c.buf = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); }
       c.L = decodeLayout(c.buf); c.ready = Promise.resolve(); }
     if (!c.L) return undefined; /* (being fetched by the streaming: it meshes it) */
-    if (!c.m.fine) { c.asked.add('fine'); const { grid, G } = L.lattice(c.L); L.got(c, 'fine', meshChunk(c.L, grid, G, 'fine', L.edgeH(c)), null); }
+    if (!c.m.fine) { c.asked.add('fine'); const { grid, G } = L.lattice(c.L), m = meshChunk(c.L, grid, G, 'fine', L.edgeH(c)); if (e.sf) applySurface(m, unpackMesh(gunzipSync(readFileSync(REPO + L.dir + e.sf))), { L: c.L, grid, G }); /* (stage 8b prototype: a whole-chunk surface, as the game's worker applies it: layout/surface.js) */ L.got(c, 'fine', m, null); }
     return Map.prototype.get.call(L.active, k); };
   class Active extends Map { off = 0; get(k) { return super.get(k) ?? (this.off || quietly.n ? undefined : mesh(k)); } has(k) { return super.has(k) || (!this.off && !quietly.n && !!mesh(k)); } }
   const A = new Active(L.active); L.active = A; L.lazy = true; L.on = true;

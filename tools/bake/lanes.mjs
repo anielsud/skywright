@@ -49,7 +49,8 @@ export async function bakeLanes(id, { force = false } = {}) {
     const L = decodeLayout(buf), { G: Gl } = Lay.lattice(L), edgeH = Lay.edgeH({ ix, iz, L }), pmOk = e.pm && !edgeH && e.mg === gHash(Gl); /* (the game's choice: runtime.js bakedOk) */
     const pm = pmOk ? (() => { const b = gunzipSync(readFileSync(dir + e.pm)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); })() : null;
     const xz = new Float32Array(list.length * 2); list.forEach((q, j) => { xz[j * 2] = X[q]; xz[j * 2 + 1] = Z[q]; });
-    jobs.push({ ix, iz, buf, pm, G: Gl, edgeH, xz, list }); per.set(k, list.length); }
+    const sf = e.sf ? (() => { const b = gunzipSync(readFileSync(dir + e.sf)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); })() : null; /* (stage 8b prototype: the chunk's whole-chunk surface, layout/surface.js) */
+    jobs.push({ ix, iz, buf, pm, sf, G: Gl, edgeH, xz, list }); per.set(k, list.length); }
   const ts = performance.now(), res = await onWorkers(new URL('./lanesWork.mjs', import.meta.url), jobs.map(({ list, ...j }) => j), { grid }, workers(jobs.length)), byK = new Map(jobs.map((j) => [j.ix + ',' + j.iz, j.list]));
   for (const r of res) { const list = byK.get(r.ix + ',' + r.iz); list.forEach((q, j) => { H[q] = r.h[j]; }); }
   // (outside them: a chunk that keeps today's roads; the surface under the road, no deck more than 0.5 m over it)

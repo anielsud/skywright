@@ -16,6 +16,7 @@
 import { KIND } from './format.js';
 import { MARK, MARK_K } from './mesh.js';
 import { SEG_N } from './walls.js';
+import { applyWhole } from './surfaceWhole.js';
 
 export const KINDS = ['roadbed', 'sidewalk', 'median', 'park', 'bike', 'buffer', 'shoulder', 'gore', 'deck', 'deckwalk', 'lower', 'fill'];
 const WALK = new Set([1, 2, 9]), FILL = 11, DEPTH = 2.0, PARAPET = 0.8, PARAPET_T = 0.3;
@@ -47,7 +48,8 @@ const cat = (A, B) => { const o = new A.constructor(A.length + B.length); o.set(
 
 // m: a fine mesh (mesh.js meshChunk), its ribbons still on it; S: the unpacked surface file. -> { deck: { pos, nrm, idx },
 // paint: { pos, nrm, idx, col } } for draw.js's rails (mergeRails); m changed in place (and m.deckS added)
-export function applySurface(m, S) {
+export function applySurface(m, S, ctx = null) {
+  if (S.whole) return applyWhole(m, S, ctx); /* (stage 8b prototype: a whole-chunk surface, surfaceWhole.js) */
   const X0 = S.ix * 50000, Z0 = S.iz * 50000, hole = holeTest(S.mask), st = { cut: 0, ribCut: 0, wallsCut: 0 };
   // today's surface in the hole: its triangles out (the vertices stay, unused)
   { const cut = cutOf(m.pos, m.idx, hole), nt = m.tk.length; let k = 0; const idx = new Uint32Array(m.idx.length), tk = new Uint8Array(nt), ang = new Float32Array(nt);
@@ -108,6 +110,7 @@ export function applySurface(m, S) {
 }
 // draw.js railBuffers' result (or null) with the surface's concrete and markings added -> the rails' arrays
 export function mergeRails(rb, sx) {
+  if (!sx) return rb;
   const out = rb || { pos: {}, nrm: {}, idx: {}, piers: [] };
   const put = (k, A) => { if (!A.idx.length) return; const P0 = out.pos[k]; if (!P0) { out.pos[k] = A.pos; out.nrm[k] = A.nrm; out.idx[k] = A.idx; return; } const n0 = P0.length / 3, I = new Uint32Array(out.idx[k].length + A.idx.length); I.set(out.idx[k]); for (let i = 0; i < A.idx.length; i++) I[out.idx[k].length + i] = A.idx[i] + n0; out.pos[k] = cat(P0, A.pos); out.nrm[k] = cat(out.nrm[k], A.nrm); out.idx[k] = I; };
   put('deck', sx.deck); if (sx.paint.idx.length) { out.pos.paint = sx.paint.pos; out.nrm.paint = sx.paint.nrm; out.idx.paint = sx.paint.idx; out.col = { paint: sx.paint.col }; }

@@ -21,6 +21,7 @@ import { createHash } from 'node:crypto';
 import { worldAt } from '../test/node/world.mjs';
 import { decodeLayout, KIND } from '../../src/layout/format.js';
 import { meshChunk, latticeOf } from '../../src/layout/mesh.js';
+import { applySurface } from '../../src/layout/surface.js';
 import { unpackMesh, pointsFrom } from '../../src/layout/meshPack.js';
 import { groundGrid, latticeHeights } from '../../src/layout/rules.js';
 
@@ -45,7 +46,8 @@ export async function bakeGroundMap(arg, out) {
     if (!e.file || (bb && (e.ix < bb[0] || e.iz < bb[1] || e.ix > bb[2] || e.iz > bb[3]))) continue;
     const buf = gunzipSync(readFileSync(dir + 'layout/' + e.file)), L = decodeLayout(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
     const pts = e.pm && existsSync(dir + 'layout/' + e.pm) ? pointsFrom(unpackMesh(gunzipSync(readFileSync(dir + 'layout/' + e.pm)))) : undefined;
-    const m = meshChunk(L, grid, latticeHeights(world, grid, latticeOf(L, grid)), 'fine', null, pts ? { pts } : {});
+    const Gl = latticeHeights(world, grid, latticeOf(L, grid)), m = meshChunk(L, grid, Gl, 'fine', null, pts ? { pts } : {});
+    if (e.sf) applySurface(m, unpackMesh(gunzipSync(readFileSync(dir + 'layout/' + e.sf))), { L, grid, G: Gl }); /* (stage 8b prototype: a whole-chunk surface, layout/surface.js) */
     const P = m.pos, I = m.idx;
     for (let q = 0; q < m.tk.length; q++) { const c = PAINT[m.tk[q]]; if (!c) continue; tris++;
       const a = I[q * 3], b = I[q * 3 + 1], d = I[q * 3 + 2];

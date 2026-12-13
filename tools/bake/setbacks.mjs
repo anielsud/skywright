@@ -53,7 +53,8 @@ export async function bakeSetbacks(id, W, answered = new Map()) {
   // that chunk is baked); the chunks not answered already meshed in parallel, a worker per core (heights.mjs)
   const { recs, asks } = tallCorners(W, S), ground = new Map(), grid = groundGrid(W), ck = (x, z) => Math.floor(x / S) + ',' + Math.floor(z / S);
   const jobs = [...asks].filter(([k]) => L.index.has(k) && !answered.has(k)).map(([k, Q]) => { const e = L.index.get(k), buf = e.file ? gunzipSync(readFileSync(`assets/real/${id}/layout/${e.file}`)) : groundBytes(e.ix, e.iz, !!W.loc.city), lat = latticeOf({ x0: e.ix * S, z0: e.iz * S, size: S }, grid);
-    return { k, buf: buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), G: latticeHeights(W, grid, lat), Q }; });
+    const sfb = e.sf ? gunzipSync(readFileSync(`assets/real/${id}/layout/${e.sf}`)) : null; /* (stage 8b prototype: the chunk's whole-chunk surface) */
+    return { k, buf: buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), sf: sfb ? sfb.buffer.slice(sfb.byteOffset, sfb.byteOffset + sfb.byteLength) : null, G: latticeHeights(W, grid, lat), Q }; });
   const tl = performance.now(), hts = new Map(), at = new Map();
   for (const [k, H] of answered) if (L.index.has(k)) hts.set(k, H);
   if (jobs.length) for (const [k, H] of await onWorkers(new URL('./heights.mjs', import.meta.url), jobs, { grid })) hts.set(k, H);

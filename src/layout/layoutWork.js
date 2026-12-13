@@ -12,7 +12,7 @@ import { unpackMesh } from './meshPack.js';
 
 export function layoutJob(data) {
   const t0 = performance.now(), { gen, id, uid, buf, grid, G, level, edgeH, wl, baked, cliff, sf } = data, L = decodeLayout(buf), m = meshCliff(L, grid, G, level, edgeH, baked, cliff); // (baked: the bake's fine points of it, packed: meshPack.js, #475)
-  const sx = sf && level === 'fine' ? applySurface(m, unpackMesh(sf)) : null; /* (#638 step 8 prototype: the chunk's measured surface, surface.js) */
+  const sx = sf && level === 'fine' ? applySurface(m, unpackMesh(sf), { L, grid, G }) : null; /* (#638 step 8 prototype: the chunk's measured surface, surface.js) */
   const d = drawBuffers(m, wl);
   d.rails = level === 'fine' ? railBuffers(L, m) : null; // (the railways: on the fine level's surface)
   if (sx) d.rails = mergeRails(d.rails, sx);
