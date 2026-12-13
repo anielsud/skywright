@@ -56,16 +56,17 @@ let mode = 'todo', obs = {}, onD = {settled: true, ease: true, decide: true, 'no
 const colOf = g => mode === 'ground' ? '#6a6a63' : mode === 'disp' ? (DISPC[(obs[g.id] || {}).d] || '#8a897f') : KINDS[g.kind];
 const visible = g => mode === 'ground' ? true : mode === 'disp' ? onD[(obs[g.id] || {}).d] !== false : on[g.kind];
 // "what needs doing" mode: per-sample states, work units, scope (queue/: tools/proto/city/units.py, scope_baked.py)
-const STC = {ground: 'rgba(200,198,190,.30)', seen: '#5d7896', eased: '#4f9aa6', mixed: '#e15fd0', 'no-data': '#f2b233', 'post-scan': '#a77dff', hidden: '#ff5a4a'};
+const STC = {ground: 'rgba(200,198,190,.30)', resolved: '#6f8f7a', seen: '#5d7896', eased: '#4f9aa6', mixed: '#e15fd0', 'no-data': '#f2b233', 'post-scan': '#a77dff', hidden: '#ff5a4a'};
 const STXT = {ground: 'Plain street on the ground: heights come from the bare-earth survey by rule. Done.',
   seen: 'On or under a bridge, seen and measured by the 2017 scan. Done.',
   eased: 'Not seen, but a short gap between measured ends; filled by a straight slope by rule. Done.',
+  resolved: 'Was hidden, mixed or without data, and an approved default closed it (DEM, eased line, straight slope or level order). Done; auditable.',
   hidden: 'Not seen (under a deck, in a tunnel) and too long, steep or stacked for the rules: needs an answer.',
   'no-data': 'No scan points at all here (outside the fetched areas, or over water): needs data or an answer.',
   mixed: 'Measured, but the scan mixes the deck and the ground under it: needs a pick of which is the road.',
   'post-scan': 'On a structure built after the 2017 scan, so the scan shows what stood before: needs an answer.'};
-const SORD = ['seen', 'eased', 'mixed', 'no-data', 'post-scan', 'hidden'];
-let Q = null, qPat = null, usel = null, stPath = {}, qScope = null, qOut = null;
+const SORD = ['seen', 'eased', 'resolved', 'mixed', 'no-data', 'post-scan', 'hidden'];
+let Q = null, qPat = null, usel = null, stPath = {}, qScope = null, qOut = null, qBaked = null, qNew = null, bakedLabel = null;
 const cv = document.getElementById('map'), ctx = cv.getContext('2d');
 let W, H, dpr = devicePixelRatio || 1, view = {cx: -2000, cz: 5000, s: 0.02}, data = {}, on = {}, sel = null, roadPath, majPath, scopePath, railPath;
 for (const k in KINDS) on[k] = true;
@@ -144,11 +145,16 @@ function buildQ() {
   for (const k in Q.state) { const p = new Path2D(); for (const c of Q.state[k]) pathOf(c, p); stPath[k] = p; }
   qScope = new Path2D(); for (const r of Q.scope.scope) { pathOf(r, qScope); qScope.closePath(); }
   qOut = new Path2D(); for (const r of Q.scope.outside) { pathOf(r, qOut); qOut.closePath(); }
-  for (const u of Q.units) { u.path = new Path2D(); for (const r of u.o) { pathOf(r, u.path); u.path.closePath(); } u.ground = u.p.startsWith('ground'); }
+  qBaked = new Path2D(); for (const r of Q.scope.baked || []) { pathOf(r, qBaked); qBaked.closePath(); }
+  qNew = new Path2D(); for (const r of Q.scope.new_area || []) { pathOf(r, qNew); qNew.closePath(); }
+  // (label anchor for today's baked area: its southernmost vertex, i.e. the largest z, on the longest ring)
+  const br = (Q.scope.baked || []).slice().sort((a, b) => b.length - a.length)[0];
+  if (br) { let k = 1; for (let i = 3; i < br.length; i += 2) if (br[i] > br[k]) k = i; bakedLabel = [br[k - 1], br[k]]; }
+  for (const u of Q.units) { u.path = new Path2D(); for (const r of u.o) { pathOf(r, u.path); u.path.closePath(); } u.ground = u.p.startsWith('ground'); u.dc = u.st === 'closed'; }
   Q.byId = {}; for (const u of Q.units) Q.byId[u.id] = u;
   Q.title = Q.queue.titles;
 }
-const uVis = u => qPat ? u.p === qPat : (!u.ground || view.s > 0.12);
+const uVis = u => qPat ? u.p === qPat : (u.dc ? view.s > 0.08 : (!u.ground || view.s > 0.03));
 function drawTodo() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#121211'; ctx.fillRect(0, 0, W, H);
   ctx.setTransform(dpr * view.s, 0, 0, dpr * view.s, dpr * (W / 2 - view.cx * view.s), dpr * (H / 2 - view.cz * view.s));
@@ -161,7 +167,9 @@ function drawTodo() {
   ctx.strokeStyle = STC.ground; ctx.lineWidth = Math.max(px * 0.6, 3); ctx.stroke(roadPath);
   ctx.strokeStyle = 'rgba(210,208,200,.40)'; ctx.lineWidth = Math.max(px * 0.9, 5); ctx.stroke(majPath);
   ctx.restore();
-  for (const k of SORD) { if (!stPath[k]) continue; ctx.strokeStyle = STC[k]; ctx.lineWidth = (k === 'seen' || k === 'eased') ? Math.max(px * 1.3, 5) : Math.max(px * 2.4, 7); ctx.stroke(stPath[k]); }
+  for (const k of SORD) { if (!stPath[k]) continue; ctx.strokeStyle = STC[k]; ctx.lineWidth = (k === 'seen' || k === 'eased' || k === 'resolved') ? Math.max(px * 1.3, 5) : Math.max(px * 2.4, 7); ctx.stroke(stPath[k]); }
+  ctx.fillStyle = 'rgba(134,182,239,.06)'; ctx.fill(qNew, 'evenodd');   // (the new game map area: a faint blue wash)
+  ctx.strokeStyle = 'rgba(134,182,239,.9)'; ctx.lineWidth = 2.2 * px; ctx.setLineDash([2 * px, 3 * px]); ctx.stroke(qBaked);
   ctx.setLineDash([6 * px, 4 * px]); ctx.strokeStyle = '#d8d4c4'; ctx.lineWidth = 1.3 * px; ctx.stroke(qScope); ctx.setLineDash([]);
   const r0 = Math.max((view.s < 0.05 ? 1.3 : 2.4) * px, 3);
   for (const [x, z, , e] of Q.scope.handover) { ctx.beginPath(); ctx.moveTo(x, z - r0 * 1.4); ctx.lineTo(x + r0, z); ctx.lineTo(x, z + r0 * 1.4); ctx.lineTo(x - r0, z); ctx.closePath(); ctx.fillStyle = e ? '#86b6ef' : '#d8d4c4'; ctx.fill(); }
@@ -170,38 +178,52 @@ function drawTodo() {
   for (const u of Q.units) {
     if (!uVis(u) || u === usel) continue; const b = u.b; if (b[2] < x0 || b[0] > x1 || b[3] < z0 || b[1] > z1) continue;
     const tiny = (b[2] - b[0]) * view.s < 6 && (b[3] - b[1]) * view.s < 6; if (tiny && !showMarks) continue;
-    ctx.strokeStyle = u.ground ? '#c9a86a' : (u.dc ? '#9a998f' : 'rgba(240,239,236,.8)'); ctx.lineWidth = 1.2 * px; ctx.setLineDash(u.dc ? [4 * px, 3 * px] : []);
-    if (tiny) { ctx.beginPath(); ctx.arc(u.c[0], u.c[1], 4 * px, 0, 7); ctx.stroke(); } else ctx.stroke(u.path);
+    if (u.dc) { ctx.strokeStyle = 'rgba(150,150,140,.35)'; ctx.lineWidth = 0.8 * px; }   // closed by an approved default: quiet
+    else { ctx.strokeStyle = u.p === 'post_scan' ? '#c9a5ff' : u.ground ? '#e0bd78' : '#ffffff'; ctx.lineWidth = 2 * px; }
+    if (tiny) { ctx.beginPath(); ctx.arc(u.c[0], u.c[1], (u.dc ? 2.5 : 5) * px, 0, 7); ctx.stroke(); } else ctx.stroke(u.path);
+  }
+  if (!qPat && view.s <= 0.04) {   // city scale: every open unit as a dot, so none disappears
+    for (const pass of [0, 1]) for (const u of Q.units) {   // (ground patches first, small and dim; road units over them)
+      if (u.dc || u === usel || (pass === 0) !== u.ground) continue;
+      ctx.beginPath(); ctx.arc(u.c[0], u.c[1], (u.ground ? 1.6 : 2.8) * px, 0, 7); ctx.fillStyle = u.p === 'post_scan' ? '#c9a5ff' : u.ground ? 'rgba(224,189,120,.55)' : '#ffffff'; ctx.fill(); }
   }
   ctx.setLineDash([]);
   if (usel) { ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3 * px; ctx.stroke(usel.path); ctx.fillStyle = 'rgba(255,255,255,.08)'; ctx.fill(usel.path);
     const b = usel.b, m = 25 + 8 * px; ctx.lineWidth = 1.2 * px; ctx.strokeRect(b[0] - m, b[1] - m, b[2] - b[0] + 2 * m, b[3] - b[1] + 2 * m); }
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); let m = 10; while (m * view.s < 60) m *= (String(m)[0] === '1' ? 2 : String(m)[0] === '2' ? 2.5 : 2);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (bakedLabel) { const [sx, sy] = toScr(bakedLabel[0], bakedLabel[1]); if (sx > 0 && sx < W && sy > 0 && sy < H) { ctx.font = '12px system-ui'; ctx.fillStyle = 'rgba(134,182,239,.95)'; ctx.fillText("▲ today's baked game area ends here", sx - 20, sy + 18); } }
+  let m = 10; while (m * view.s < 60) m *= (String(m)[0] === '1' ? 2 : String(m)[0] === '2' ? 2.5 : 2);
   ctx.fillStyle = '#c3c2b7'; ctx.fillRect(16, H - 22, m * view.s, 2); ctx.font = '11px system-ui'; ctx.fillText(m >= 1000 ? m / 1000 + ' km' : m + ' m', 16, H - 28);
 }
 const n0 = v => Math.round(v).toLocaleString('en-US'), k1 = v => (+v).toFixed(1);
 function todoPanel() {
-  const el = document.getElementById('todo'), h = Q.queue.head, km = h.state_km_in_scope, P = Q.queue.patterns;
-  const unres = km.hidden + km['no-data'] + km.mixed + km['post-scan'];
-  let s = `<h1>NYC roads: what needs doing</h1><div class="sub">Five boroughs inside today's baked map (dashed outline). Faint roads outside it are not part of the rebuild.</div>
-  <div class="hl"><span class="big">${k1(unres)} km</span> of road still needs an answer, out of ${n0(km.ground + km.seen + km.eased + unres)} km in scope.<br>
-  It is split into <b>${n0(h.units)}</b> work units (${n0(h.road_units)} road, ${n0(h.ground_units)} ground patches): S ${h.effort.S || 0} · M ${h.effort.M || 0} · L ${h.effort.L || 0}.<br>
-  If the proposed default answers below are approved, <b>${n0(h.if_all_defaults_approved_close)}</b> close by rule and <b>${n0(h.individual)}</b> need a look one by one
-  (S ${h.individual_effort.S || 0} · M ${h.individual_effort.M || 0} · L ${h.individual_effort.L || 0}).</div>
+  const el = document.getElementById('todo'), h = Q.queue.head, km = h.state_km_in_scope, KA = h.state_km_by_area, P = Q.queue.patterns;
+  const un = k => k.hidden + k['no-data'] + k.mixed + k['post-scan'], tot = k => k.ground + k.seen + k.eased + un(k);
+  const ef = e => `S ${e.S || 0} · M ${e.M || 0} · L ${e.L || 0}`;
+  let s = `<h1>NYC roads: what needs doing</h1><div class="sub">All five boroughs (dashed outline). The dotted blue line is where today's baked game area ends: beyond it (faint blue) is the new game map area.</div>
+  <div class="hl"><span class="big">${n0(h.open)}</span> open work units in ${n0(h.work_items)} work items; <b>${n0(h.closed_by_default)}</b> more were closed by the approved defaults (drawn faint; click one to see the rule).<br>
+  Today's baked area: <b>${n0(h.open_by_area.baked)}</b> open (${ef(h.open_effort.baked)}) · ${k1(un(KA.baked))} km of ${n0(tot(KA.baked))} km unresolved.<br>
+  New game map area: <b>${n0(h.open_by_area.new)}</b> open (${ef(h.open_effort.new)}) · ${k1(un(KA.new))} km of ${n0(tot(KA.new))} km unresolved.<br>
+  Built after the 2017 scan: <b>${h.post_scan_open}</b> open “decide” units (no default).</div>
   <h2>Map key</h2>`;
-  for (const k of ['ground', 'seen', 'eased', 'hidden', 'no-data', 'mixed', 'post-scan'])
-    s += `<div class="st"><i style="background:${STC[k]}${k === 'ground' ? ';background:rgba(200,198,190,.55)' : ''}"></i><span>${k === 'ground' ? 'plain ground' : k}</span><span class="k">${k1(km[k])} km</span><span class="d">${STXT[k]}</span></div>`;
-  s += `<div class="st"><i style="border-top:2px solid #f0efec;height:0"></i><span>work unit outline</span><span></span><span class="d">Solid: needs a look. Dashed: the proposed default would close it. Sand: a ground patch.</span></div>
-  <div class="st"><i style="border-top:2px dashed #d8d4c4;height:0"></i><span>scope edge</span><span></span><span class="d">◆ white: ${Q.scope.handover.filter(q => !q[3]).length} roads crossing the baked map's edge; ◆ blue: ${Q.scope.handover.filter(q => q[3]).length} crossing the city line. Each keeps its height, width and lanes at the edge.</span></div>
-  <h2>Review queue, by pattern</h2><div class="sub">Click a pattern to show only its units; click again to show all.</div>`;
-  P.forEach((r, i) => {
+  for (const k of ['ground', 'seen', 'eased', 'resolved', 'hidden', 'no-data', 'mixed', 'post-scan'])
+    s += `<div class="st"><i style="background:${STC[k]}${k === 'ground' ? ';background:rgba(200,198,190,.55)' : ''}"></i><span>${k === 'ground' ? 'plain ground' : k === 'resolved' ? 'closed by a default' : k}</span><span class="k">${k1(km[k])} km</span><span class="d">${STXT[k]}</span></div>`;
+  s += `<div class="st"><i style="border-top:2px solid #fff;height:0"></i><span>open work unit</span><span></span><span class="d">White: a road unit · violet: built after the scan · sand: a ground patch (most are terrain off the road, so they are drawn small). At city scale each open unit is also a dot.</span></div>
+  <div class="st"><i style="border-top:1px solid rgba(150,150,140,.6);height:0"></i><span>closed by a default</span><span></span><span class="d">Faint; shown when zoomed in. Click for the rule that closed it and, if audited, its profile.</span></div>
+  <div class="st"><i style="border-top:2px dotted #86b6ef;height:0"></i><span>today's baked area</span><span></span><span class="d">The game's baked map today. Outside it (inside the city) is new game-side work: ground, buildings, layout.</span></div>
+  <div class="st"><i style="border-top:2px dashed #d8d4c4;height:0"></i><span>scope: the city</span><span></span><span class="d">◆ ${Q.scope.handover.length} roads cross the city line (Westchester, Nassau, New Jersey); each keeps its height, width and lanes at the edge.</span></div>
+  <h2>Final queue, in order of work</h2><div class="sub">Hardest to undo first; the units of one structure together. Click a pattern to show only its units.</div>`;
+  P.filter(r => r.open).forEach((r, i) => {
     s += `<div class="pat${qPat === r.pattern ? ' on' : ''}" data-p="${r.pattern}"><div class="t">${i + 1}. ${r.title}</div>
-      <div class="c"><b>${r.units}</b> units · default closes <b>${r.default_closes}</b> · one by one <b>${r.individual}</b> · S/M/L ${r.effort.S || 0}/${r.effort.M || 0}/${r.effort.L || 0}</div>
-      ${qPat === r.pattern ? `<div class="c" style="margin-top:4px;color:var(--ink2)">Answer: ${r.answer}<br>Default: ${r.default || 'none, each one is looked at'}</div>` : ''}</div>`;
+      <div class="c"><b>${r.open}</b> open (baked ${r.open_baked} · new ${r.open_new}) · ${ef(r.effort)}${r.closed ? ` · ${r.closed} closed by ${r.rule[0]}` : ''}</div>
+      ${qPat === r.pattern ? `<div class="c" style="margin-top:4px;color:var(--ink2)">Why here: ${r.why_here}.<br>An answer: ${r.answer}</div>` : ''}</div>`;
     if (qPat === r.pattern) {
-      s += '<div class="ul">' + Q.units.filter(u => u.p === r.pattern).map(u => `<div data-u="${u.id}" class="${u === usel ? 'sel' : ''}"><span class="tag ${u.dc ? 'y' : 'n'}">${u.dc ? 'default' : 'look'}</span><span class="tag">${u.e}</span>${u.id}${u.ex ? ' (example)' : ''} · ${u.bo}: ${(u.nm || []).slice(0, 2).join(' / ') || u.gn || (u.a ? Math.round(u.a) + ' m²' : '')}</div>`).join('') + '</div>';
+      s += '<div class="ul">' + Q.units.filter(u => u.p === r.pattern && !u.dc).map(u => `<div data-u="${u.id}" class="${u === usel ? 'sel' : ''}"><span class="tag">#${u.q}</span><span class="tag ${u.ar === 'new' ? 'y' : ''}">${u.ar}</span><span class="tag">${u.e}</span>${u.id} · ${u.bo}: ${(u.nm || []).slice(0, 2).join(' / ') || u.gn || (u.a ? Math.round(u.a) + ' m²' : '')}</div>`).join('') + '</div>';
     }
   });
+  const closedP = P.filter(r => r.closed);
+  s += `<h2>Closed by the approved defaults</h2>` + closedP.map(r => `<div class="c" style="font-size:11px;color:var(--mute);margin:3px 0">${r.rule[0]}: ${r.rule[1]} — <b style="color:var(--ink2)">${r.closed}</b>` +
+    (h.audit[r.pattern] ? ` · audit: ${h.audit[r.pattern].overturn} of ${h.audit[r.pattern].looked} overturned` : '') + `</div>`).join('');
   el.innerHTML = s;
   for (const d of el.querySelectorAll('.pat')) d.onclick = () => { qPat = qPat === d.dataset.p ? null : d.dataset.p; todoPanel(); draw(); };
   for (const d of el.querySelectorAll('.ul div')) d.onclick = e => { e.stopPropagation(); flyU(Q.byId[d.dataset.u]); };
@@ -214,15 +236,28 @@ function showU(u) {
   const runs = u.runs.length ? `<table class="runs"><tr><td>way</td><td>length</td><td>measured ends</td><td>slope</td><td>failed on</td></tr>` + u.runs.map(r => `<tr><td>${r.way}</td><td>${Math.round(r.len_m)} m</td><td>${r.ends_m.map(e => e == null ? '—' : e.toFixed(1)).join(' → ')}</td><td>${r.grade_pct == null ? '—' : r.grade_pct.toFixed(1) + '%'}</td><td>${r.why || ''}</td></tr>`).join('') + (u.nr > u.runs.length ? `<tr><td colspan="5">… ${u.nr - u.runs.length} more</td></tr>` : '') + '</table>' : '';
   el.innerHTML = `<div style="font-weight:600;font-size:13px;margin-bottom:6px">${u.id} · ${Q.title[u.p]}</div><table>` +
     row("what's unresolved", u.why) + row('an answer is', u.ans) +
-    row('proposed default', `${D.proposed || 'none for this pattern'}<br><span class="tag ${u.dc ? 'y' : 'n'}">${u.dc ? 'would close this unit' : 'does not close this unit'}</span><span style="color:var(--mute)">${D.check}</span>`) +
-    row('effort', `${u.e} <span style="color:var(--mute)">(${u.ew})</span>`) + row('size', len) + row('queue position', u.q) +
+    (u.dc ? row('status', `<span class="tag y">closed</span>${u.rb}`) + row('what it set', `<span style="color:var(--ink2)">${resText(u.res)}</span>`) +
+            row('check', `<span style="color:var(--mute)">${D.check}</span>`)
+          : row('status', `<span class="tag n">open</span>${u.p === 'post_scan' ? 'decide (no default: built after the scan)' : D.proposed ? 'the approved default does not close it: ' : 'no default for this pattern'}<span style="color:var(--mute)">${D.proposed ? D.check : ''}</span>`) +
+            row('queue position', `#${u.q} (work item ${u.wi})`)) +
+    row('area', u.ar === 'new' ? 'new game map area' : "today's baked area") + (u.cw ? row('compared with', u.cw) : '') +
+    row('effort', `${u.e} <span style="color:var(--mute)">(${u.ew})</span>`) + row('size', len) +
     (u.g != null ? row('parent group', `<a href="#c=disp&g=${u.g}">#${u.g}</a> ${(u.gk || '').replace('_', ' ')} · ${u.gn || ''}`) : '') +
     (u.nm && u.nm.length ? row('roads', u.nm.join(', ')) : '') + (u.ways.length ? row('OSM ways', `<span class="ids">${wl}</span>`) : '') +
     row('centre', `x ${u.c[0]}, z ${u.c[1]}<br>${u.lat}, ${u.lon}`) +
     row('links', `<a href="${u.osm}" target="_blank" rel="noopener">OpenStreetMap</a>` + (u.stage ? ` · <a href="${u.stage}" target="_blank" rel="noopener">stage browser</a>` : '')) +
-    '</table>' + runs + '<div style="margin-top:6px"><a href="#" id="uclose">close</a></div>';
+    '</table>' + runs + (u.aud ? `<div style="margin-top:6px;color:var(--mute);font-size:11px">Audit profile (green = what the default set):</div><a href="queue/audit/${u.id}.png" target="_blank"><img src="queue/audit/${u.id}.png" style="width:100%;margin-top:3px;border:1px solid var(--line)"></a>` : '') +
+    '<div style="margin-top:6px"><a href="#" id="uclose">close</a></div>';
   document.getElementById('uclose').onclick = e => { e.preventDefault(); showU(null); panels(); };
   document.getElementById('side').scrollTop = 0; draw();
+}
+function resText(r) {
+  if (!r) return '';
+  if (r.height_source) return r.height_source + (r.ends_vs_dem_max_m != null ? ` (DEM vs measured ends ${(+r.ends_vs_dem_max_m).toFixed(2)} m, largest step ${(+r.largest_dem_step_m).toFixed(2)} m)` : r.scan_vs_noaa_median_m != null ? ` (scan ground vs NOAA ${r.scan_vs_noaa_median_m} m over ${r.scan_samples} samples)` : '');
+  if (r.line) return `line ${r.line.h0} m → ${r.line.h1} m (${r.line.slope_pct}%); ${r.own_samples} samples kept as the road's own, ${r.eased_samples} eased`;
+  if (r.tubes) return r.profile + ': ' + r.tubes.map(t => `${t.portal_a.h} → ${t.portal_b.h} m over ${t.length_m} m (${t.slope_pct}%)`).join('; ');
+  if (r.levels) return `OSM level order; least clearance ${r.least_clearance_m == null ? '—' : (+r.least_clearance_m).toFixed(1)} m; ` + r.levels.map(l => `layer ${l.layer}: ${l.end_a} → ${l.end_b} m`).join('; ');
+  return JSON.stringify(r);
 }
 function flyU(u) {
   if (!u) return; const b = u.b, m = 160; view.cx = (b[0] + b[2]) / 2; view.cz = (b[1] + b[3]) / 2;

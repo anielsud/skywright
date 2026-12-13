@@ -45,10 +45,8 @@ def runs(mask, road):
 
 def marked_geoms():
     """OSM bridge ways (any highway / railway, incl. subway bridges) and the city's structure polygons, game frame"""
-    d = json.load(open(OSM)); lines = []
-    els = d['elements']
-    sub = NET / 'osm_subway_bridges.json'
-    if sub.exists(): els = els + json.load(open(sub))['elements']
+    import osm_ext
+    lines = []; els = osm_ext.elements('ways') + osm_ext.elements('sub')   # (the cache + the new area; duplicates only repeat a line)
     for e in els:
         tg = e.get('tags', {})
         try: lay = float(str(tg.get('layer', '0')).split(';')[0])
@@ -190,8 +188,8 @@ def main():
                                   note='1.25 m cells inside the land scope with no DEM value; distance to the nearest five-borough road sample (5 m spacing)')
     print(f'3 dem {time.time() - t0:.1f}s', flush=True)
     # ---- 4. OSM cache extent vs CSCL
-    d = json.load(open(OSM)); la_, lo_ = [], []
-    for e in d['elements']:
+    import osm_ext; la_, lo_ = [], []
+    for e in osm_ext.elements('ways'):
         for q in (e.get('geometry') or [])[::3]: la_.append(q['lat']); lo_.append(q['lon'])
     ext = dict(lat_min=min(la_), lat_max=max(la_), lon_min=min(lo_), lon_max=max(lo_))
     from crosscheck import DRIVE_RW

@@ -19,6 +19,11 @@ Evidence per component (cells C; rim R = 2..4 cells (9..18 m) outside C, minus o
   <= 40 m; census groups whose outline meets C; scan points in C (ground class 2 and deck class 17 heights vs N and G).
 Output: ground/clusters.json (records), ground/labels.npz (component id per > 2 m cell), ground/diff_report.json
 Run: <venv python> -I ground_diff.py [index|evidence|classify]   (index: the building footprints; evidence then classify)
+
+GROUND_GRID=out (scope = all five boroughs, 2026-12-13): the same clustering, evidence and rules on ground/out/grids.npz (land
+outside the hi core, ground_grids.py out) where G is RAW 3DEP; outputs in ground/out/. Rule 2 (the game's filter) cannot fire
+there (G = T), so every cluster outside is a NOAA-vs-3DEP disagreement; narrow features the game's 3 x 3 median + gaussian would
+have hidden inside hi (a 3DEP bump of a few cells) are seen outside.
 """
 import collections, functools, json, math, sys, time
 from pathlib import Path
@@ -28,7 +33,10 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent / 'surface'))
 import city  # noqa: E402
 
-OUTD = city.ROOT / 'ground'
+import os
+GROUND = city.ROOT / 'ground'
+OUTSIDE = os.environ.get('GROUND_GRID') == 'out'   # the grid outside the hi square's core (ground_grids.py out): NOAA vs RAW 3DEP
+OUTD = GROUND / 'out' if OUTSIDE else GROUND
 OSM = Path.home() / '.cache/skywright-real/nyc/osm/ways.json'
 NYCBF = Path.home() / '.cache/skywright-real/nyc/nycbf'
 NYC = ['Bronx', 'Brooklyn', 'Manhattan', 'Queens', 'Staten Island']
@@ -40,8 +48,10 @@ NODATA = -32768
 def load_grids():
     d = np.load(OUTD / 'grids.npz'); sp = float(d['sp']); n = int(d['n'])
     G, N, T = [np.where(d[k] == NODATA, np.nan, d[k].astype(np.float32) / 100) for k in 'GNT']
-    ii = np.arange(n) * sp; e1 = np.minimum(ii, (n - 1) * sp - ii)
-    core = (e1[None, :] >= EDGE) & (e1[:, None] >= EDGE)
+    if 'nx' in d.files: core = np.ones(G.shape, bool)   # (outside grid: 'land' is already the land outside the hi core)
+    else:
+        ii = np.arange(n) * sp; e1 = np.minimum(ii, (n - 1) * sp - ii)
+        core = (e1[None, :] >= EDGE) & (e1[:, None] >= EDGE)
     return dict(G=G, N=N, T=T, land=d['land'] > 0, core=core, x0=float(d['x0']), z0=float(d['z0']), sp=sp, n=n)
 
 
@@ -61,14 +71,14 @@ def index_buildings():
                 try: hr.append(float(r.get('height_roof') or 'nan') * 0.3048)
                 except ValueError: hr.append(np.nan)
                 fc.append(int(r.get('feature_code') or 0) if str(r.get('feature_code') or '0').isdigit() else 0); oid.append(int(r.get('objectid') or 0))
-    np.savez_compressed(OUTD / 'bldg.npz', xy=np.concatenate(xy), off=np.array(off, np.int64), bbox=np.array(bb, np.float32), cyear=np.array(cy, np.int16),
+    np.savez_compressed(GROUND / 'bldg.npz', xy=np.concatenate(xy), off=np.array(off, np.int64), bbox=np.array(bb, np.float32), cyear=np.array(cy, np.int16),
                         hroof=np.array(hr, np.float32), fcode=np.array(fc, np.int16), objectid=np.array(oid, np.int64))
     print('buildings', len(bb))
 
 
 @functools.lru_cache(1)
 def _bldg():
-    d = np.load(OUTD / 'bldg.npz'); return {k: d[k] for k in d.files}
+    d = np.load(GROUND / 'bldg.npz'); return {k: d[k] for k in d.files}
 
 
 def buildings(bbox):
@@ -90,9 +100,8 @@ def osm_lines():
     import shapely
     from shapely.geometry import LineString, Point
     from common import ll2game
-    els = json.load(open(OSM))['elements']
-    sub = city.ROOT / 'network' / 'osm_subway_bridges.json'
-    if sub.exists(): els = els + json.load(open(sub))['elements']
+    import osm_ext
+    els = osm_ext.elements('ways') + osm_ext.elements('sub')   # (the cache + the new area, osm_ext.py)
     out = collections.defaultdict(list); seen = set()
     for e in els:
         if e.get('id') in seen: continue
@@ -190,7 +199,7 @@ def evidence(only=None):
     MG = 12
     for q, k in enumerate(ids):
         sj, si = objs[k - 1]
-        j0, j1 = max(sj.start - MG, 0), min(sj.stop + MG, n); i0, i1 = max(si.start - MG, 0), min(si.stop + MG, n)
+        j0, j1 = max(sj.start - MG, 0), min(sj.stop + MG, G.shape[0]); i0, i1 = max(si.start - MG, 0), min(si.stop + MG, G.shape[1])
         L = lab[j0:j1, i0:i1]; C = L == k
         xs = Gd['x0'] + np.arange(i0, i1) * sp; zs = Gd['z0'] + np.arange(j0, j1) * sp; X, Z = np.meshgrid(xs, zs)
         okw = ok[j0:j1, i0:i1]; Mw = M[j0:j1, i0:i1]
@@ -413,9 +422,11 @@ def classify_all():
 
 def report(recs, E):
     ar = lambda rs: round(sum(r['area_m2'] for r in rs) / 1e4, 2)  # ha
-    rep = dict(note='>2 m NOAA vs game clusters on land in scope inside the game hi square (>= 200 m from its edge); area in ha', thr_m=THR,
+    where = ('NOAA 2017 vs RAW 3DEP (no game fine ground there): land outside the hi square core (hi - 200 m), all five boroughs' if OUTSIDE else
+             "NOAA 2017 vs today's game ground (3DEP, 3 x 3 median + gaussian): land in scope inside the hi square (>= 200 m from its edge)")
+    rep = dict(note='>2 m clusters, ' + where + '; area in ha', thr_m=THR, compared_with='raw 3DEP' if OUTSIDE else 'game ground (smoothed 3DEP)',
                land_core_km2=E['land_core_km2'], components=E['components'], tiny=E['tiny'], tiers={})
-    L = [f"NOAA 2017 vs today's game ground, |d| > {THR:g} m, land in scope inside the hi square ({E['land_core_km2']} km2)", '']
+    L = [f"{where}, |d| > {THR:g} m ({E['land_core_km2']} km2)", '']
     for tier in ('cluster', 'small'):
         rs = [r for r in recs if r['tier'] == tier]; T = {}
         L.append(f"{tier}s ({'>= 10 cells, >= 208 m2' if tier == 'cluster' else '3..9 cells'}): {len(rs)}, {ar(rs)} ha")

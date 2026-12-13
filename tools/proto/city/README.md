@@ -91,11 +91,27 @@ The arrays in each tile file are:
 - **Plan:** `pts/plan.json` holds every block's node list. It is computed from the EPT hierarchy alone, before any point download.
 - **Stored per point:** x and z as uint16 cm from the tile origin, y as int16 cm, `cls` uint8, and `rn` uint8 (return | nret << 4).
 
+## The new area (scope = all five boroughs, owner 2026-12-13)
+
+```
+$V -I tools/proto/city/osm_ext.py fetch          # OSM ways outside the game's cache box (cache untouched) -> city/osm_ext/
+$V -I tools/proto/city/zones_new.py plan         # point zones for them (projected size first), then:
+$V -I tools/proto/city/fetch_city.py points; $V -I tools/proto/city/zones_new.py record
+$V -I tools/proto/city/dem3dep.py fetch          # raw USGS 3DEP outside the hi square -> city/dem3dep/ (main cache reused read-only)
+```
+`network.py`, `levels.py`, `observed_coverage.py` and `ground_diff.py` read the game's cache merged with the extension
+(`osm_ext.elements()`, by way id). Then, in order: `network.py`, `levels.py`, `crosscheck.py`, `census.py`, `observed.py`,
+`observed_coverage.py`, `RULES=v1 observed_groups.py` (copied to `observed/rules_v1/`), `observed_groups.py`, `scope_city.py`,
+`ground_grids.py out`, `GROUND_GRID=out ground_diff.py evidence|classify|view`, `ground_checked.py build`, `units.py`, then
+`python3 audit_draw.py` (system python: Pillow). The previous (baked-area) outputs are in `city/prev_baked/`.
+
 ## Scope and review queue (stages 1-3)
 
 ```
-$V -I tools/proto/city/scope_baked.py      # scope = five boroughs ∩ today's baked area (origin/main layout extent); hand-over crossings
+$V -I tools/proto/city/scope_city.py       # scope = the five boroughs; today's baked area and the new game map area recorded; hand-overs at the city line
 $V -I tools/proto/city/observed_groups.py  # stage 1 dispositions; RULES=v2 (default) or v1; the v1 outputs are kept in observed/rules_v1/
-$V -I tools/proto/city/units.py            # per-sample states, work units, queue.json / queue.md
+$V -I tools/proto/city/units.py            # per-sample states, work units, approved defaults applied, audit, final queue.json / queue.md
+python3 tools/proto/city/audit_draw.py     # the audit panels (queue/audit/sheet_*.png, queue/view/audit/<id>.png)
 ```
+`scope_baked.py` is the earlier scope (five boroughs inside today's baked area); `scope_city.py` reuses its extent reader.
 Outputs in `queue/`. The census map (`census_view/`, port 8372) opens in "What needs doing" mode, which reads `queue/view/`.

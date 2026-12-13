@@ -179,3 +179,23 @@ Review queue: `~/.cache/skywright-real/nyc/planimetric/city/queue/queue.md`; map
   within 0.3 m; 5 short tunnel with both portals measured -> straight slope if <= 150 m and <= 6%; 7 ground patch at a
   road -> NOAA when the scan's ground at the road agrees within 0.3 m; 8 stacked levels -> OSM's level order when slopes
   and clearances are plausible.
+
+## State after the five-borough run (2026-12-13, evening)
+
+- **Scope**: all five boroughs. 101,157 ways chained into 36,915 roads; both chaining rules hold with 0 violations.
+  Hand-overs: 253, at the city line only (Westchester 105, Nassau 133, New Jersey 15).
+- **Road km by state**: plain ground 10,673.5; seen on structures 387.0; eased 33.2; closed by an approved default 16.9;
+  open: hidden 65.5, post-scan 63.3, mixed 8.3, no data 6.0.
+- **New game map area** (in the city, outside today's baked area): 231.7 km² of land, 1,140 chunks with land, 2,661.5 km of
+  road. It has no game ground, buildings or layout yet.
+- **Final open queue**: 1,545 units (1,270 in today's baked area, 275 in the new area); 857 closed by defaults, each
+  listed with its rule. Queue: `~/.cache/skywright-real/nyc/planimetric/city/queue/queue.md`.
+- **Defaults as tightened by audit** (10 random closures each): default 1 closes on NOAA only where NOAA is continuous
+  with its own surroundings (bump or pit under 1 m) - as first approved it failed 6 in 10; defaults 4 and 6 also count the
+  steps into the stretch from its measured ends.
+- **Ground check**: NOAA against the game's ground (smoothed 3DEP) inside the game's fine-ground square, against raw 3DEP
+  outside it; the outside check is the stricter one.
+- **Caveat**: "the DEM meets the measured ends" is trivially true where the ends are themselves DEM-sourced (outside the
+  point zones). Overpass refuses browser-like User-Agents; use a plain generic one.
+- **Owed**: point re-fetch for 7 deck units with no scan points (`zones_ext.py` must start from the current zones).
+- **Review tool**: `tools/proto/review/` (port 8375); answers in `tools/proto/review/answers.json`.

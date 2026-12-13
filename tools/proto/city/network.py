@@ -1,6 +1,6 @@
 """Stage 2 (network), part 1: chain the city's driveable OSM ways into roads, with a connectivity table.
 
-Input: ~/.cache/skywright-real/nyc/osm/ways.json (Overpass `out geom`: per-way geometry, no node ids; a node is identified by
+Input: ~/.cache/skywright-real/nyc/osm/ways.json + city/osm_ext/ways_ext.json (the new area, osm_ext.py; merged by way id) (Overpass `out geom`: per-way geometry, no node ids; a node is identified by
 its exact 1e-7 degree coordinate, which is how Overpass prints a shared node in every way that uses it).
 
 Hard rules (asserted over the whole input, counts written to network_report.json):
@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / 'surface'))
+sys.path.insert(0, str(HERE.parent / 'surface')); sys.path.insert(0, str(HERE))
 from common import ll2game  # noqa: E402
 
 OSM = Path.home() / '.cache/skywright-real/nyc/osm/ways.json'
@@ -45,8 +45,13 @@ def parse_lanes(v, cls, oneway):
 
 
 def load(path=OSM, rail=False):
-    """parsed ways: list of dicts (id, tags, cls, name, refs, oneway, lanes, keys (node coord keys), x, z, county)."""
-    els = json.load(open(path))['elements']
+    """parsed ways: list of dicts (id, tags, cls, name, refs, oneway, lanes, keys (node coord keys), x, z, county).
+    path = OSM (the default): the game's cache merged with the new area's extension (osm_ext.py: de-duplicated by way id);
+    path = 'sub': the subway bridges (network/osm_subway_bridges.json + the extension's); any other path: that file alone."""
+    if path == OSM or path == 'sub':
+        import osm_ext
+        els = osm_ext.elements('ways' if path == OSM else 'sub')
+    else: els = json.load(open(path))['elements']
     out = []
     for e in els:
         tg = e.get('tags', {}); g = e.get('geometry') or []
@@ -252,7 +257,8 @@ def main():
                 pairs.append([ra, rb, kind])
         junctions.append(dict(node=n, x=round(float(nx[n]), 2), z=round(float(nz[n]), 2),
                               roads=[[r, at] for r, at in items], pairs=pairs))
-    rep = dict(input=str(OSM), ways=len(ways), roads=len(recs), km=round(sum(r['length_m'] for r in recs) / 1000, 1),
+    import osm_ext
+    rep = dict(input=str(OSM) + ' + ' + str(osm_ext.EXT / 'ways_ext.json'), osm_merge=osm_ext.merge_stats(), ways=len(ways), roads=len(recs), km=round(sum(r['length_m'] for r in recs) / 1000, 1),
                R1_way_in_exactly_one_road=dict(violations=len(r1_bad), examples=r1_bad[:10]),
                R2_road_never_revisits_node=dict(violations=len(r2_bad), examples=r2_bad[:10],
                                                 allowed_single_closed_way_roads=r2_ring, revisit_splits=n_splits),

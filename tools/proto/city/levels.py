@@ -146,8 +146,9 @@ def main():
     t0 = time.time()
     P = pickle.load(open(OUTDIR / 'ways.pkl', 'rb')); ways = P['ways']; roads = P['roads']
     rails = [r for r in network.load(rail=True) if r['tags'].get('bridge') in BRIDGE]
-    sub = OUTDIR / 'osm_subway_bridges.json'   # railway=subway + bridge (elevated lines), Overpass 2026-12-13: not in ways.json
-    if sub.exists(): rails += [r for r in network.load(sub, rail=True) if r['tags'].get('bridge') in BRIDGE]
+    # railway=subway + bridge (elevated lines), Overpass 2026-12-13: not in ways.json; + the new area's (osm_ext.py), by way id
+    have = {r['id'] for r in rails}
+    rails += [r for r in network.load('sub', rail=True) if r['tags'].get('bridge') in BRIDGE and r['id'] not in have]
     W = len(ways)
     for w in ways + rails:
         w['L'], w['Lx'], w['deck'], w['tunnel'], w['layer_only'] = level_of(w['tags'])

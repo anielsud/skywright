@@ -1,5 +1,5 @@
-"""Work units and the review queue for stages 1-3 (what a person must decide), inside the scope (five boroughs in today's baked
-area, scope_baked.py).
+"""Work units and the review queue for stages 1-3 (what a person must decide), inside the scope: ALL FIVE BOROUGHS (owner,
+2026-12-13; scope_city.py). Each unit is also tagged with the area it lies in: today's baked area or the new game map area.
 
 Per road sample (in scope) a STATE, for the map:
   ground     no structure (ground tag, scan sees the ground): heights from the DEM / scan by rule
@@ -15,13 +15,19 @@ along one road) within LINK m of each other and in the same census group are one
 post-scan group is one unit; seen, measured stretches are never units, so a viaduct splits wherever something actually fails.
 Ground-disagreement clusters classed unknown (ground_diff.py) are units of their own kind.
 
-Each unit gets a pattern, a plain-language what / why / answer, lengths, roads, OSM ways, bbox, centre, an effort class and the
-proposed default for its pattern with whether that default would close it (the checks are measured facts; the default itself is
-a proposal for the owner).
+Each unit gets a pattern, a plain-language what / why / answer, lengths, roads, OSM ways, bbox, centre and an effort class.
 
-Inputs: observed/ (rules v2), network/, queue/sample_in_scope.npy + queue/scope.json (scope_baked.py), ground/clusters.json and
-ground/view/clusters.json. Output: queue/queue.json, queue/queue.md, queue/units.json, queue/dispositions_before_after.txt,
-queue/view/{state,units,scope}.json for the census map.
+APPROVED DEFAULTS (owner, 2026-12-13; queue patterns 1, 2, 4, 5, 6, 7, 8 of the earlier queue, exactly as proposed there) are
+applied as RESOLUTIONS: a unit whose measured check passes gets status 'closed', resolved_by = the rule, and resolution = the
+values it sets (height source, eased line, slope), and stays listed so it can be audited. Structures built after the 2017 scan
+have no default: they are open 'decide' units (the earlier "keep today's geometry" proposal is withdrawn). Open units form the
+final queue, in an order of work (final_queue): by pattern, hardest to undo first, with the units of one structure together.
+
+Inputs: observed/ (rules v2), network/, queue/sample_in_scope.npy + sample_area.npy + scope.json (scope_city.py),
+ground/clusters.json + ground/view/clusters.json (inside hi: NOAA vs the game) and ground/out/ (outside: NOAA vs raw 3DEP).
+Output: queue/queue.json, queue/queue.md (open units, in order of work; the earlier ones are kept as queue_prev.*),
+queue/units_all.json (every unit, closed ones with their resolution), queue/audit.json (+ audit/*.npz for audit_draw.py),
+queue/dispositions_before_after.txt, queue/view/{state,units,scope,queue}.json for the census map.
 Run: <venv python> -I units.py
 """
 import json, os, sys, time, collections
@@ -40,7 +46,7 @@ from common import game2ll, AREAS  # noqa: E402
 NET = city.ROOT / 'network'; OBS = city.ROOT / 'observed'; GND = city.ROOT / 'ground'; OUT = city.ROOT / 'queue'
 LINK = 25.0              # m: unresolved pieces this close (same group) are one unit
 SPLIT, SECTION = 1200.0, 800.0   # m: a chain with more unresolved road than SPLIT splits into sections of about SECTION
-STATES = ['out', 'ground', 'seen', 'eased', 'hidden', 'no-data', 'mixed', 'post-scan']
+STATES = ['out', 'ground', 'seen', 'eased', 'hidden', 'no-data', 'mixed', 'post-scan', 'resolved']   # (8 'resolved': in a unit an approved default closed; map and km only)
 UNRES = (4, 5, 6, 7)
 DEM_END_TOL = 0.3        # default D-dem: the DEM within this of the measured height at both ends of the run
 DEM_STEP = 0.4           # ... and no DEM step above this between 5 m samples along it (8%)
@@ -86,7 +92,7 @@ def main():
     v, h, wl, cls, dem, road = O['verdict'], O['h'], O['wlen'], O['cls'], O['dem'], O['road']
     x, z, s = O['x'].astype(np.float64), O['z'].astype(np.float64), O['s'].astype(np.float64)
     N = len(v)
-    insc = np.load(OUT / 'sample_in_scope.npy')
+    insc = np.load(OUT / 'sample_in_scope.npy'); area = np.load(OUT / 'sample_area.npy')
     R2 = json.load(open(OBS / 'observed_groups.json')); R1 = json.load(open(OBS / 'rules_v1' / 'observed_groups.json'))
     sg = np.load(OBS / 'sample_group.npy')
     census = {g['id']: g for g in C}
@@ -211,14 +217,14 @@ def main():
                  len_m=dict(hidden=round(L['hidden'], 1), no_data=round(L['nodata'], 1), mixed=round(L['mixed'], 1), post_scan=round(L['post_scan'], 1), total=round(tot, 1)),
                  bbox=[round(float(x[ii].min()), 1), round(float(z[ii].min()), 1), round(float(x[ii].max()), 1), round(float(z[ii].max()), 1)],
                  centre=[round(float(x[k0]), 1), round(float(z[k0]), 1)], runs=rr)
-        U['lat'], U['lon'] = ll(x[k0], z[k0])
+        U['lat'], U['lon'] = ll(x[k0], z[k0]); U['area'] = 'new' if (area[ii] == 2).mean() >= 0.5 else 'baked'
         U['_ii'] = ii; U['_pc'] = [(pieces[k][0], pieces[k][1]) for k in ks]
         classify(U, ii, O, state, stacked, stack_pairs, cls, v, h, dem, wl, runs, rstat, fm)
         units.append(U)
     print(f'units classified {time.time() - t0:.1f}s', flush=True)
 
     # ---- ground unknown clusters
-    gun = ground_units(O, x, z, v, h, dem, O['src'], insc, fm)
+    gun = ground_units(O, x, z, v, h, dem, O['src'], insc, fm, area)
     allu = units + gun
     # ids
     for k, U in enumerate(units): U['id'] = f'R{k + 1:04d}'
@@ -233,13 +239,23 @@ def main():
     # ---- outlines for the map
     for U in units:
         U['_o'] = outline(x, z, U['_pc'])
+    resolve(allu)
+    audit(allu, O, x, z, state, road, h, dem, area)
+    st2 = state.copy()   # (the samples of the units an approved default closed: 'resolved')
+    for U in units:
+        if U['status'] == 'closed': st2[U['_ii'][np.isin(state[U['_ii']], UNRES)]] = 8
+    km_area = {nm: {STATES[k]: round(float(wl[(st2 == k) & (area == ai)].sum()) / 1000, 2) for k in range(1, 9)} for ai, nm in ((1, 'baked'), (2, 'new'))}
+    km = {STATES[k]: round(float(wl[(st2 == k) & insc].sum()) / 1000, 2) for k in range(1, 9)}
+    km['by_area'] = km_area; km['before_defaults'] = {STATES[k]: round(float(wl[(state == k) & insc].sum()) / 1000, 2) for k in range(1, 8)}
+    km['before_defaults_by_area'] = {nm: {STATES[k]: round(float(wl[(state == k) & (area == ai)].sum()) / 1000, 2) for k in range(1, 8)} for ai, nm in ((1, 'baked'), (2, 'new'))}
+    state = st2
     write(allu, units, gun, state, O, x, z, road, wl, km, R1, R2, insc, sg, census, t0)
 
 
 PAT = {  # id: (title, what an answer is, default (None = none proposed), effort hint)
     'post_scan': ('Structure built after the 2017 scan',
-                  'The structure as built today: deck heights at each end and at the crest or low point of every road on it, from plans or a newer scan.',
-                  'Keep today\'s game geometry for it (like the baked edge) until a newer survey is fetched; defers, does not solve.'),
+                  'The structure as built today: deck heights at each end and at the crest or low point of every road on it, from plans or site '
+                  'photos (no newer scan is fetched; owner 2026-12-13).', None),
     'tunnel_portals': ('Short tunnel or covered stretch, both portals measured',
                        'Confirm a straight slope between the two measured portal heights (or give the low point).',
                        'Straight slope between the measured portals when the covered stretch is <= 150 m and the slope <= 6%.'),
@@ -271,10 +287,10 @@ PAT = {  # id: (title, what an answer is, default (None = none proposed), effort
     'tag_contra': ('Deck tag, but the scan sees ground that is not the bare earth',
                    'Is the road on a deck the scan missed, or on the ground? If ground, no numbers are needed.', None),
     'ground_road': ('Ground disagreement (unknown cause) at a road',
-                    'Which ground is right here: NOAA 2017, today\'s game ground, or neither (mask and fill).',
+                    'Which ground is right here: NOAA 2017, the other survey (today\'s game ground inside the hi square, raw 3DEP outside it), or neither (mask and fill).',
                     'NOAA, when the scan\'s own ground points at the road inside the cluster agree with NOAA within 0.3 m.'),
     'ground_away': ('Ground disagreement (unknown cause) away from roads',
-                    'Which ground is right here: NOAA 2017, today\'s game ground, or neither (mask and fill).',
+                    'Which ground is right here: NOAA 2017, the other survey (today\'s game ground inside the hi square, raw 3DEP outside it), or neither (mask and fill).',
                     'NOAA (the rebuild\'s one DEM product): more than 10 m from any road, it moves lots and terrain only.'),
 }
 
@@ -293,7 +309,7 @@ def classify(U, ii, O, state, stacked, stack_pairs, cls, v, h, dem, wl, runs, rs
     if L['post_scan'] > 0:
         pat = 'post_scan'
         why = f"{fm(L['post_scan'])} of road on {U['group_name'] or 'a structure'} built after the 2017 scan (census: NBI year built or OSM construction tags); the scan shows what stood before."
-        closes, check = True, 'default defers every post-scan unit'
+        closes, check = False, 'no default (owner: decide individually)'
         eff = ('L', 'a whole structure to author') if L['post_scan'] > 500 else ('M', 'a short structure: a few heights')
     elif tunL >= 0.5 * tot:
         tr = [r for r in rr if r['tunnel']]; tl = sum(r['len_m'] for r in tr)
@@ -307,6 +323,13 @@ def classify(U, ii, O, state, stacked, stack_pairs, cls, v, h, dem, wl, runs, rs
             why = f"{fm(tl)} covered ({nm}); both portals measured" + (f", slope between them up to {g:.1f}%." if tr else '.')
             closes = g <= 6.0 and len(tr) == len(rr)
             check = f'max slope between portals {g:.1f}% ({"<=" if g <= 6 else ">"} 6%)'
+            ri, rh, rv = [], [], []
+            for r in tr:
+                R = runs[r['_q']]; seg = np.arange(R['i0'], R['i1'] + 1); t = (O['s'][seg] - R['sa']) / max(R['sb'] - R['sa'], 1.0)
+                ri.append(seg); rh.append(R['ha'] + t * (R['hb'] - R['ha']))
+                rv.append(dict(road=r['road'], way=r['way'], portal_a=dict(s=round(R['sa'], 1), h=round(R['ha'], 2)), portal_b=dict(s=round(R['sb'], 1), h=round(R['hb'], 2)), slope_pct=r['grade_pct'], length_m=r['gap_m']))
+            if ri: U['_rh'] = (np.concatenate(ri), np.concatenate(rh))
+            U['_res'] = dict(profile='straight slope between the measured portal heights', tubes=rv)
             if len(tr) < len(rr): check += f'; also {len(rr) - len(tr)} hidden stretches outside the tunnel'
             eff = ('S', 'confirm one straight slope per tube')
         else:
@@ -329,7 +352,13 @@ def classify(U, ii, O, state, stacked, stack_pairs, cls, v, h, dem, wl, runs, rs
                 hi_, lo_ = (a, b) if O['L'][a] > O['L'][b] else (b, a)
                 if ez[hi_] - ez[lo_] < CLEAR: bad += 1
             ok = bool(prs) and bad == 0
-            check = f'{len(prs)} stacked sample pairs, {bad} without >= 4 m clearance in the tag order'
+            cl_ = [float(ez[hi_] - ez[lo_]) for a, b in prs if a in ez and b in ez for hi_, lo_ in [((a, b) if O['L'][a] > O['L'][b] else (b, a))]]
+            check = f'{len(prs)} stacked sample pairs, {bad} without >= 4 m clearance in the tag order' + (f'; least clearance {min(cl_):.1f} m' if cl_ else '')
+            if ez:
+                kk = np.array(sorted(ez)); U['_rh'] = (kk, np.array([ez[k_] for k_ in kk]))
+            U['_res'] = dict(level_order='OSM layer tags', least_clearance_m=round(min(cl_), 2) if cl_ else None,
+                             levels=[dict(road=r['road'], way=r['way'], layer=int(O['L'][runs[r['_q']]['i0']]), end_a=r['ends_m'][0], end_b=r['ends_m'][1], slope_pct=r['grade_pct'],
+                                          length_m=r['gap_m']) for r in rr])
         else: check = 'a run with an open end or a slope > 8%'
         closes = bool(ok)
         eff = ('L', f'{nroads} roads on stacked levels') if nroads > 3 or tot > 600 else ('M', f'{nroads} roads on two levels')
@@ -350,6 +379,12 @@ def classify(U, ii, O, state, stacked, stack_pairs, cls, v, h, dem, wl, runs, rs
                 on = np.abs(h[ii] - line) <= 1.0
                 closes = abs(gr) <= og.GRADE_MAX and on.mean() >= 0.5
                 check = f'line slope {100 * gr:.1f}%, {int(on.sum())} of {len(ii)} samples on it'
+                own = np.where(on, h[ii], np.nan)   # the road's own: the samples on the line; the others eased between their own neighbours
+                sx_ = O['s'][ii]; kk = np.flatnonzero(np.isfinite(own)); kk = kk[np.argsort(sx_[kk])]
+                eh = np.interp(sx_, np.r_[O['s'][a0], sx_[kk], O['s'][b0]], np.r_[h[a0], own[kk], h[b0]])
+                U['_rh'] = (ii, eh); U['_own'] = on
+                U['_res'] = dict(line=dict(s0=round(float(O['s'][a0]), 1), h0=round(float(h[a0]), 2), s1=round(float(O['s'][b0]), 1), h1=round(float(h[b0]), 2), slope_pct=round(100 * float(gr), 2)),
+                                 own_samples=int(on.sum()), eased_samples=int((~on).sum()), rule='samples within 1 m of the line are the road\'s own; the rest eased between them')
             else: check = 'not a single stretch with measured samples at both ends'
             eff = ('S', 'one pick per stretch') if U['n_pieces'] <= 2 and tot <= 100 else ('M', f"{U['n_pieces']} stretches to pick")
     elif L['no_data'] >= 0.5 * tot and (cls[ii] == 1).mean() >= 0.5:
@@ -376,10 +411,16 @@ def classify(U, ii, O, state, stacked, stack_pairs, cls, v, h, dem, wl, runs, rs
                 if r['open'] or (cls[seg] == 1).any() or bo[seg].any() or stacked[seg].any() or (O['L'][seg] > 0).any() or not np.isfinite(dem[seg]).all(): ok = False; break
                 ia, ib = R['ia'], R['ib']
                 de = max(abs(dem[ia] - h[ia]) if np.isfinite(dem[ia]) else 9, abs(dem[ib] - h[ib]) if np.isfinite(dem[ib]) else 9)
-                stp = float(np.abs(np.diff(dem[seg])).max()) if len(seg) > 1 else 0.0
+                sq = np.r_[ia, seg, ib]   # (the steps into the stretch from its measured ends count too: audit 2026-12-13, a one-sample DEM pit passed)
+                stp = float(np.nanmax(np.abs(np.diff(dem[sq])))) if np.isfinite(dem[sq]).all() else 9.0
                 worst = max(worst, de); stepmx = max(stepmx, stp)
             closes = ok and worst <= DEM_END_TOL and stepmx <= DEM_STEP
             check = (f'DEM vs measured ends up to {worst:.2f} m, largest DEM step {stepmx:.2f} m' if ok else 'a run on a deck, in a tunnel, open, or without DEM')
+            if ok:
+                segs = [np.arange(runs[r['_q']]['i0'], runs[r['_q']]['i1'] + 1) for r in rr]; kk = np.concatenate(segs)
+                U['_rh'] = (kk, dem[kk].astype(np.float64))
+                U['_res'] = dict(height_source='the bare-earth DEM (NOAA 2017) through the hidden stretch', ends_vs_dem_max_m=round(worst, 2), largest_dem_step_m=round(stepmx, 2),
+                                 stretches=[dict(road=r['road'], way=r['way'], length_m=r['len_m'], ends_m=r['ends_m']) for r in rr])
             if hasT: why += f' Includes {fm(tunL)} of tunnel.'
             if covL: why += f' {fm(covL)} of it is tagged covered (OSM covered=yes: under a deck or building, open at the sides).'
         n = len(rr)
@@ -389,54 +430,67 @@ def classify(U, ii, O, state, stacked, stack_pairs, cls, v, h, dem, wl, runs, rs
     U['default'] = dict(proposed=PAT[pat][2], closes=bool(closes) and PAT[pat][2] is not None, check=check)
 
 
-def ground_units(O, x, z, v, h, dem, src, insc, fm):
-    """unknown ground-difference clusters in scope: large ones are units; small ones get a rule (counted)"""
-    G = json.load(open(GND / 'clusters.json'))['recs']; V = {r['id']: r for r in json.load(open(GND / 'view' / 'clusters.json'))['recs']}
+def ground_units(O, x, z, v, h, dem, src, insc, fm, area):
+    """unknown ground-difference clusters in scope, from both grids (inside hi: NOAA vs the game ground; outside: NOAA vs raw
+    3DEP): large ones are units; small ones get a rule (counted)"""
     scope = shapely.union_all([Polygon(np.asarray(r).reshape(-1, 2)) for r in json.load(open(OUT / 'scope.json'))['scope']])
     shapely.prepare(scope)
     pts = shapely.points(x[insc], z[insc]); idx = np.flatnonzero(insc); tree = shapely.STRtree(pts)
-    out = []; small = collections.Counter()
-    for c in G:
-        if c['cls'] != 'unknown' or not shapely.contains_xy(scope, float(c['x']), float(c['z'])): continue
-        o = V.get(c['id'], {}).get('o') or []
-        polys = [Polygon(np.asarray(r).reshape(-1, 2)).buffer(0) for r in o if len(r) >= 6]
-        poly = shapely.union_all(polys) if polys else shapely.Point(c['x'], c['z']).buffer(max(np.sqrt(c['area_m2'] / np.pi), 3))
-        near = idx[tree.query(poly, predicate='dwithin', distance=NEAR_ROAD)]
-        inside = idx[tree.query(poly, predicate='intersects')]
-        # the scan's own ground at road samples inside (or, if none, within NEAR_ROAD): points, not the DEM
-        q = inside if len(inside) else near
-        sc = q[(v[q] == 1) & np.isin(src[q], (1, 2))]
-        with np.errstate(invalid='ignore'): dd = np.abs(h[sc] - dem[sc])
-        conf = len(sc) >= 3 and bool(np.isfinite(dd).all()) and float(np.median(dd)) <= GROUND_TOL
-        # (alternative, looser: NOAA has no step > DEM_STEP between 5 m samples along every road through the cluster)
-        smooth = False
-        if len(inside):
-            ext_ = np.unique(np.clip(np.r_[inside - 1, inside, inside + 1], 0, len(dem) - 1))
-            dd2 = np.abs(np.diff(dem[ext_])); same = O['road'][ext_[1:]] == O['road'][ext_[:-1]]; cons = np.diff(ext_) == 1
-            dd2 = dd2[same & cons]; smooth = bool(len(dd2)) and bool(np.isfinite(dd2).all()) and float(dd2.max()) <= DEM_STEP
-        isnear = len(near) > 0
-        if c['tier'] == 'small':
-            small['n'] += 1; small['near' if isnear else 'away'] += 1
-            if isnear and conf: small['near, scan confirms NOAA'] += 1
-            if isnear and not conf: small['near, left'] += 1
-            if isnear and not conf and smooth: small['near, left, NOAA smooth along the road (alternative default)'] += 1
-            small['ha_left'] += (c['area_m2'] / 1e4) if (isnear and not conf) else 0
-            continue
-        lat, lon = ll(c['x'], c['z'])
-        pat = 'ground_road' if isnear else 'ground_away'
-        d = float(c['d_mean'])
-        why = (f"{c['area_m2']:.0f} m2 where NOAA 2017 is {d:+.1f} m from today's game ground (extreme {float(c['d_ext']):+.1f} m) and the rules found no cause"
-               + (f"; {len(near)} road samples within {NEAR_ROAD:.0f} m." if isnear else '; no road within 10 m.'))
-        b = [float(q) for q in c['bbox']]
-        out.append(dict(id=f"G{int(c['id']):05d}", group=None, group_kind='ground', group_name=None, borough=c['boro'], names=[], roads=sorted({int(q) for q in O['road'][near]}),
-                        ways=[], n_pieces=1, len_m=dict(hidden=0, no_data=0, mixed=0, post_scan=0, total=0), area_m2=float(c['area_m2']), noaa_minus_game_m=d,
-                        bbox=[round(q, 1) for q in b], centre=[float(c['x']), float(c['z'])], lat=lat, lon=lon, runs=[], cluster=int(c['id']),
-                        pattern=pat, why=why, answer=PAT[pat][1], effort='S', effort_why='one pick for the patch',
-                        default=dict(proposed=PAT[pat][2], closes=(not isnear) or conf,
-                                     check='away from roads' if not isnear else (f'scan ground at {len(sc)} road samples vs NOAA: median {float(np.median(dd)):.2f} m' if len(sc) else 'no scan ground points at the road')),
-                        alt_smooth=bool(smooth), _o=[[int(round(t)) for t in r] for r in o], _h=float(c.get('N_mean') or 30)))
+    out = []; small = collections.Counter(); ground_units.by_grid = {}
+    for D, pre, other in ((GND, 'G', "today's game ground"), (GND / 'out', 'GO', 'raw 3DEP')):
+        if not (D / 'clusters.json').exists(): continue
+        G = json.load(open(D / 'clusters.json'))['recs']; V = {r['id']: r for r in json.load(open(D / 'view' / 'clusters.json'))['recs']}
+        bg = collections.Counter()
+        for c in G:
+            if c['tier'] == 'cluster': bg[c['cls']] += 1
+            if c['cls'] != 'unknown' or not shapely.contains_xy(scope, float(c['x']), float(c['z'])): continue
+            o = V.get(c['id'], {}).get('o') or []
+            polys = [Polygon(np.asarray(r).reshape(-1, 2)).buffer(0) for r in o if len(r) >= 6]
+            poly = shapely.union_all(polys) if polys else shapely.Point(c['x'], c['z']).buffer(max(np.sqrt(c['area_m2'] / np.pi), 3))
+            near = idx[tree.query(poly, predicate='dwithin', distance=NEAR_ROAD)]
+            inside = idx[tree.query(poly, predicate='intersects')]
+            q = inside if len(inside) else near
+            sc = q[(v[q] == 1) & np.isin(src[q], (1, 2))]
+            with np.errstate(invalid='ignore'): dd = np.abs(h[sc] - dem[sc])
+            conf = len(sc) >= 3 and bool(np.isfinite(dd).all()) and float(np.median(dd)) <= GROUND_TOL
+            smooth = False
+            if len(inside):
+                ext_ = np.unique(np.clip(np.r_[inside - 1, inside, inside + 1], 0, len(dem) - 1))
+                dd2 = np.abs(np.diff(dem[ext_])); same = O['road'][ext_[1:]] == O['road'][ext_[:-1]]; cons = np.diff(ext_) == 1
+                dd2 = dd2[same & cons]; smooth = bool(len(dd2)) and bool(np.isfinite(dd2).all()) and float(dd2.max()) <= DEM_STEP
+            isnear = len(near) > 0
+            if c['tier'] == 'small':
+                small['n'] += 1; small['near' if isnear else 'away'] += 1; small[pre + ' n'] += 1
+                if isnear and conf: small['near, scan confirms NOAA'] += 1
+                if isnear and not conf: small['near, left'] += 1
+                if isnear and not conf and smooth: small['near, left, NOAA smooth along the road (alternative default)'] += 1
+                small['ha_left'] += (c['area_m2'] / 1e4) if (isnear and not conf) else 0
+                continue
+            lat, lon = ll(c['x'], c['z'])
+            pat = 'ground_road' if isnear else 'ground_away'
+            d = float(c['d_mean'])
+            why = (f"{c['area_m2']:.0f} m2 where NOAA 2017 is {d:+.1f} m from {other} (extreme {float(c['d_ext']):+.1f} m) and the rules found no cause"
+                   + (f"; {len(near)} road samples within {NEAR_ROAD:.0f} m." if isnear else '; no road within 10 m.'))
+            b = [float(q_) for q_ in c['bbox']]
+            ar = 'new' if area[near].size and (area[near] == 2).mean() >= 0.5 else ('new' if not len(near) and _in_new(c['x'], c['z']) else 'baked')
+            out.append(dict(id=f"{pre}{int(c['id']):05d}", group=None, group_kind='ground', group_name=None, borough=c['boro'], names=[], roads=sorted({int(q_) for q_ in O['road'][near]}),
+                            ways=[], n_pieces=1, len_m=dict(hidden=0, no_data=0, mixed=0, post_scan=0, total=0), area_m2=float(c['area_m2']), noaa_minus_other_m=d, compared_with=other,
+                            bbox=[round(q_, 1) for q_ in b], centre=[float(c['x']), float(c['z'])], lat=lat, lon=lon, runs=[], cluster=int(c['id']), grid=D.name,
+                            pattern=pat, why=why, answer=PAT[pat][1], effort='S', effort_why='one pick for the patch', area=ar,
+                            default=dict(proposed=PAT[pat][2], closes=(not isnear) or conf,
+                                         check='away from roads' if not isnear else (f'scan ground at {len(sc)} road samples vs NOAA: median {float(np.median(dd)):.2f} m' if len(sc) else 'no scan ground points at the road')),
+                            scan_vs_noaa_m=round(float(np.median(dd)), 2) if len(sc) else None, scan_n=int(len(sc)), u_N=c.get('u_N'), u_other=c.get('u_G'), pos=c.get('pos'),
+                            alt_smooth=bool(smooth), _o=[[int(round(t)) for t in r] for r in o], _h=float(c.get('N_mean') or 30), _near=near))
+        ground_units.by_grid[pre] = dict(compared_with=other, clusters_by_cause=dict(bg))
     ground_units.small = dict(small)
     return out
+
+
+_NEWP = []
+def _in_new(px, pz):
+    if not _NEWP:
+        g = shapely.union_all([Polygon(np.asarray(r).reshape(-1, 2)).buffer(0) for r in json.load(open(OUT / 'scope.json'))['new_area'] if len(r) >= 6]); shapely.prepare(g); _NEWP.append(g)
+    return bool(shapely.contains_xy(_NEWP[0], float(px), float(pz)))
 
 
 def table(recs, insc_g):
@@ -455,7 +509,7 @@ def write(allu, units, gun, state, O, x, z, road, wl, km, R1, R2, insc, sg, cens
     insc_g = {g: (cin[g] >= 0.5 * cnt[g]) if cnt[g] else bool(shapely.contains_xy(scope, *census[g]['centre'])) for g in census}
     kinds = ['overpass', 'viaduct', 'stacked', 'tunnel_short', 'tunnel_long', 'water_bridge', 'post_scan', 'unresolved', 'rail_overpass', 'rail_viaduct', 'ALL']
     T1, T2 = table(R1, insc_g), table(R2, insc_g)
-    Ls = ['Dispositions of the census groups inside the scope (five boroughs in today\'s baked area), rules v1 (before) and v2 (after)',
+    Ls = ['Dispositions of the census groups inside the scope (all five boroughs), rules v1 (before) and v2 (after)',
           'cells: groups / structure km / measured hidden km / no-data km', '']
     for nm, T in (('BEFORE (v1)', T1), ('AFTER (v2: side-join hop, deck tag on bare earth)', T2)):
         Ls += [nm, f"{'kind':14s}" + ''.join(f'{d:>27s}' for d in og.DISP)]
@@ -479,94 +533,8 @@ def write(allu, units, gun, state, O, x, z, road, wl, km, R1, R2, insc, sg, cens
     (OUT / 'dispositions_before_after.txt').write_text('\n'.join(Ls) + '\n')
     disp = {'before': {f'{k}|{d}': T1[(k, d)] for k in kinds for d in og.DISP}, 'after': {f'{k}|{d}': T2[(k, d)] for k in kinds for d in og.DISP}}
 
-    # ---- patterns and the queue
-    pats = collections.defaultdict(list)
-    for U in allu: pats[U['pattern']].append(U)
-    prow = []
-    for p, us in pats.items():
-        n = len(us); nc = sum(1 for U in us if U['default']['closes'])
-        eff = collections.Counter(U['effort'] for U in us)
-        prow.append(dict(pattern=p, title=PAT[p][0], answer=PAT[p][1], default=PAT[p][2], units=n, default_closes=nc, individual=n - nc,
-                         effort=dict(eff), hidden_m=round(sum(U['len_m']['hidden'] for U in us), 1), nodata_m=round(sum(U['len_m']['no_data'] for U in us), 1),
-                         mixed_m=round(sum(U['len_m']['mixed'] for U in us), 1), post_scan_m=round(sum(U['len_m']['post_scan'] for U in us), 1)))
-    # order: patterns whose default settles most come first (one approval teaches the most), then the rest by count
-    prow.sort(key=lambda r: (r['default'] is None, -r['default_closes'], -r['units']))
-    EO = {'S': 0, 'M': 1, 'L': 2}
-    order = []
-    for r in prow:
-        us = pats[r['pattern']]
-        tot = lambda U: U['len_m']['total'] or U.get('area_m2', 0)
-        # the example: a typical unit (median size) among the ones the default closes (else among all)
-        pool = [U for U in us if U['default']['closes']] or us
-        pool = sorted(pool, key=tot); ex = pool[len(pool) // 2]
-        ex['example'] = True
-        indiv = sorted([U for U in us if not U['default']['closes'] and U is not ex], key=lambda U: (EO[U['effort']], -tot(U)))
-        bulk = sorted([U for U in us if U['default']['closes'] and U is not ex], key=lambda U: -tot(U))
-        r['example'] = ex['id']; seq = [ex] + indiv + bulk
-        for U in seq: order.append(U)
-    for k, U in enumerate(order): U['queue_pos'] = k + 1
-    eff_all = collections.Counter(U['effort'] for U in allu)
-    eff_ind = collections.Counter(U['effort'] for U in allu if not U['default']['closes'])
-    road_units = [U for U in allu if U['pattern'] not in ('ground_road', 'ground_away')]
-    head = dict(units=len(allu), road_units=len(road_units), ground_units=len(allu) - len(road_units),
-                effort=dict(eff_all), individual=sum(1 for U in allu if not U['default']['closes']), individual_effort=dict(eff_ind),
-                individual_road_units=sum(1 for U in road_units if not U['default']['closes']),
-                if_all_defaults_approved_close=sum(1 for U in allu if U['default']['closes']),
-                closed_by_deferring_post_scan=sum(1 for U in allu if U['pattern'] == 'post_scan'),
-                data_step_first=sum(1 for U in allu if U['pattern'] == 'deck_nodata'),
-                ground_road_left_but_noaa_smooth=sum(1 for U in allu if U['pattern'] == 'ground_road' and not U['default']['closes'] and U.get('alt_smooth')),
-                state_km_in_scope=km, small_ground_rule=ground_units.small)
-    clean = lambda U: {k: (vv if k != 'runs' else [{a: b for a, b in r.items() if not a.startswith('_')} for r in vv]) for k, vv in U.items() if not k.startswith('_')}
-    Q = dict(note='Review queue: work units inside the scope, grouped by pattern; patterns whose proposed default would settle most come first. '
-                  'Within a pattern: one example (approve or reject the default on it), then the units the default does not close (individual review), '
-                  'then the ones it would close. Lengths are sums of 5 m sample weights. "closes" is measured (the check text says what was checked); '
-                  'the default itself is a proposal for the owner.',
-             scope='five boroughs inside today\'s baked area (queue/scope_report.txt)', headline=head, patterns=prow, dispositions=disp,
-             units=[clean(U) for U in order])
-    json.dump(Q, open(OUT / 'queue.json', 'w'), indent=1)
-    # ---- markdown
-    M = ['# Review queue: NYC roads rebuild, stages 1-3', '',
-         'Scope: the five boroughs inside today\'s baked area (see `scope_report.txt`). Generated by `tools/proto/city/units.py`.', '',
-         '## Headline', '',
-         f"- Work units: **{head['units']}** ({head['road_units']} road units, {head['ground_units']} ground-disagreement units).",
-         f"- By effort: S {eff_all.get('S', 0)}, M {eff_all.get('M', 0)}, L {eff_all.get('L', 0)}.",
-         f"- If every proposed default is approved, **{head['if_all_defaults_approved_close']}** close by rule and **{head['individual']}** need individual attention "
-         f"(S {eff_ind.get('S', 0)}, M {eff_ind.get('M', 0)}, L {eff_ind.get('L', 0)}; {head['individual_road_units']} of them road units).",
-         f"- Unresolved road length in scope: hidden {km['hidden']} km, no data {km['no-data']} km, mixed {km['mixed']} km, post-scan {km['post-scan']} km "
-         f"(eased by rule {km['eased']} km; seen on structures {km['seen']} km; plain ground {km['ground']} km).",
-         f"- Small ground clusters (3-9 cells, unknown cause): {ground_units.small.get('n', 0)}; rule: NOAA unless within {NEAR_ROAD:.0f} m of a road; "
-         f"{ground_units.small.get('near', 0)} are near a road, of which the scan confirms NOAA at {ground_units.small.get('near, scan confirms NOAA', 0)}; "
-         f"**{ground_units.small.get('near, left', 0)} left** ({ground_units.small.get('ha_left', 0):.2f} ha).", '',
-         '## Patterns (in queue order)', '', '| # | pattern | units | default closes | individual | S/M/L | proposed default |', '|---|---|---|---|---|---|---|']
-    for k, r in enumerate(prow, 1):
-        e = r['effort']
-        M.append(f"| {k} | {r['title']} | {r['units']} | {r['default_closes']} | {r['individual']} | {e.get('S', 0)}/{e.get('M', 0)}/{e.get('L', 0)} | {r['default'] or 'none: each is reviewed'} |")
-    M += ['']
-    byp = collections.defaultdict(list)
-    for U in order: byp[U['pattern']].append(U)
-    for k, r in enumerate(prow, 1):
-        M += [f"## {k}. {r['title']}", '', f"What an answer is: {r['answer']}", '', f"Proposed default: {r['default'] or 'none'}", '',
-              f"{r['units']} units; the default would close {r['default_closes']}; {r['individual']} need individual review.", '']
-        M += ['| queue | unit | where | effort | unresolved | why | default closes? |', '|---|---|---|---|---|---|---|']
-        us = byp[r['pattern']]
-        show = us[:25]
-        for U in show:
-            L = U['len_m']; what = (f"{U.get('area_m2', 0):.0f} m2" if U['pattern'].startswith('ground') else
-                                    ', '.join(f'{nm.replace("_", "-")} {L[k2]:.0f} m' for nm, k2 in (('hidden', 'hidden'), ('no data', 'no_data'), ('mixed', 'mixed'), ('post-scan', 'post_scan')) if L[k2] > 0))
-            nm = ' / '.join(U['names'][:2]) or (U['group_name'] or '')
-            M.append(f"| {U['queue_pos']} | {U['id']}{' (example)' if U.get('example') else ''} | {U['borough']}: {nm} ([OSM]({U['osm']})) | {U['effort']} | {what} | {U['why']} | "
-                     f"{'yes' if U['default']['closes'] else 'no'} ({U['default']['check']}) |")
-        if len(us) > len(show): M.append(f"| | ... {len(us) - len(show)} more in queue.json | | | | | |")
-        M.append('')
-    (OUT / 'queue.md').write_text('\n'.join(M) + '\n')
-    # ---- map files
+    final_queue(allu, state, wl, km, disp, t0)
     V = OUT / 'view'
-    json.dump([dict(id=U['id'], p=U['pattern'], e=U['effort'], c=U['centre'], b=U['bbox'], o=U['_o'], q=U['queue_pos'], dc=U['default']['closes'], ex=bool(U.get('example')),
-                    why=U['why'], ans=U['answer'], dflt=U['default'], L=U['len_m'], a=U.get('area_m2'), g=U['group'], gk=U['group_kind'], gn=U['group_name'], bo=U['borough'],
-                    nm=U['names'], ways=U['ways'][:40], nw=len(U['ways']), roads=U['roads'][:40], lat=U['lat'], lon=U['lon'], osm=U['osm'], stage=U.get('stage_link'), ew=U['effort_why'],
-                    runs=[{a: b for a, b in r.items() if not a.startswith('_')} for r in U['runs'][:8]], nr=len(U['runs']))
-               for U in order], open(V / 'units.json', 'w'), separators=(',', ':'))
-    json.dump(dict(patterns=prow, head=head, titles={p: PAT[p][0] for p in PAT}), open(V / 'queue.json', 'w'), separators=(',', ':'))
     # state polylines (states 2..7): per road, consecutive samples of one state, 1 m coordinates; the sample before and after
     # join on so that lines meet
     lines = collections.defaultdict(list)
@@ -580,9 +548,254 @@ def write(allu, units, gun, state, O, x, z, road, wl, km, R1, R2, insc, sg, cens
         lines[k].append([int(round(q)) for q in c.ravel()])
     json.dump({STATES[k]: lines[k] for k in sorted(lines)}, open(V / 'state.json', 'w'), separators=(',', ':'))
     import shutil; shutil.copy(OUT / 'scope.json', V / 'scope.json')
-    print((OUT / 'dispositions_before_after.txt').read_text()); print(json.dumps(head, indent=1))
-    for r in prow: print(f"{r['units']:5d} {r['default_closes']:5d} {r['individual']:5d} {r['effort']} {r['pattern']}")
     print(f'done {time.time() - t0:.1f}s')
+
+
+# ======================= approved defaults, applied =======================
+APPROVED = {  # pattern: (rule id, rule as approved by the owner, 2026-12-13; numbers = the earlier queue's pattern numbers)
+    'ground_away': ('default 1', 'ground patch away from roads -> NOAA'),
+    'mixed': ('default 2', 'mixed surfaces -> keep the samples on the line between the measured ends, ease the rest (line slope <= 8%, half the samples on it)'),
+    'under_long': ('default 4', 'street under a structure, long hidden stretch -> the DEM, when it meets both measured ends within 0.3 m (no 5 m DEM step > 0.4 m)'),
+    'tunnel_portals': ('default 5', 'short tunnel with both portals measured -> straight slope, when <= 150 m and <= 6%'),
+    'under_grade': ('default 6', 'street under a structure, implausible slope -> the DEM, when it meets both measured ends within 0.3 m (no 5 m DEM step > 0.4 m)'),
+    'ground_road': ('default 7', 'ground patch at a road -> NOAA, when the scan\'s own ground at the road agrees within 0.3 m'),
+    'stacked': ('default 8', 'stacked levels -> the OSM level order, when every level has both ends measured, slopes <= 8% and the levels clear by >= 4 m'),
+}
+# {pattern: extra rule} a default must also meet, set after the audit (2026-12-13). Default 1 closed NOAA patches that are bumps
+# NOAA alone has (flat-topped plateaus with steep sides, narrow spikes: a building or structure NOAA kept as ground). First audit:
+# 6 of 10 overturned; (a) NOAA bump >= 1.5 m over its rim reopened: 4 of 10; (b) also NOAA-higher with u_N >= 0.5: 4 of 10 (NOAA
+# pits with flat floors and steep walls, i.e. 2017 excavations, and plateaus). Final rule (c): a patch away from roads closes on
+# NOAA only where NOAA is continuous with its own rim (|u_N| < 1.0 m): the bump or pit is in the other ground, not in NOAA
+TIGHTEN = json.loads(os.environ.get('TIGHTEN', '{"ground_away": "noaa_continuous"}'))
+
+
+def tightened(U):
+    """an extra condition a default must also meet after the audit (None = passes); returns the reason it fails"""
+    t = TIGHTEN.get(U['pattern'])
+    if not t: return None
+    r = U.get('_res') or {}
+    if t == 'dem_ends_0.15' and (r.get('ends_vs_dem_max_m') or 0) > 0.15: return 'tightened: DEM vs measured ends > 0.15 m'
+    if t == 'mixed_own_0.7' and r.get('own_samples', 0) < 0.7 * max(1, r.get('own_samples', 0) + r.get('eased_samples', 0)): return 'tightened: < 70% of the samples on the line'
+    if t == 'scan_n_5' and (U.get('scan_n') or 0) < 5: return 'tightened: fewer than 5 scan ground samples at the road'
+    if t == 'noaa_continuous' and (U.get('u_N') is None or abs(U['u_N']) >= 1.0):
+        return f"tightened (audit): NOAA has its own bump or pit here (u_N {U.get('u_N')} m over its rim)"
+    if t == 'noaa_lower_or_continuous' and (U.get('pos') or 0) > 0.4 and (U.get('u_N') is None or U['u_N'] >= 0.5):
+        return f"tightened (audit): NOAA is the higher surface ({100 * (U.get('pos') or 0):.0f}% of cells) and stands {U.get('u_N')} m over its own rim"
+    if t == 'no_noaa_bump' and (U.get('u_N') or 0) >= 1.5 and (U.get('u_other') is None or U['u_other'] < 1.0):
+        return f"tightened (audit): NOAA stands {U['u_N']:+.1f} m over its rim where the other ground does not ({U.get('u_other')}): a structure NOAA may have kept"
+    return None
+
+
+def resolve(allu):
+    for U in allu:
+        p = U['pattern']; d = U['default']
+        if p in APPROVED and d['closes']:
+            why = tightened(U)
+            if why: d['check'] += '; ' + why; d['closes'] = False
+        if p in APPROVED and d['closes']:
+            U['status'] = 'closed'; U['resolved_by'] = f'{APPROVED[p][0]}: {APPROVED[p][1]}'
+            if p.startswith('ground'):
+                U['_res'] = dict(height_source='NOAA 2017 bare earth (the checked ground, as fetched)', compared_with=U.get('compared_with'),
+                                 scan_vs_noaa_median_m=U.get('scan_vs_noaa_m'), scan_samples=U.get('scan_n'))
+            U['resolution'] = U.get('_res') or {}
+        else:
+            U['status'] = 'open'; U['resolved_by'] = None; U['resolution'] = None
+            U['decide'] = 'decide' if p == 'post_scan' else None
+
+
+def audit(allu, O, x, z, state, road, h, dem, area, n=10, seed=638):
+    """10 closed units at random per default (fewer if fewer): the data for audit_draw.py (profile of the road's samples with
+    the resolution drawn against the measurements, and the map), queue/audit/<id>.npz; the list in queue/audit.json, with the
+    verdicts from queue/audit_verdicts.json when present ({id: [keep|overturn, reason]})."""
+    import random
+    D = OUT / 'audit'; D.mkdir(exist_ok=True)
+    rnd = random.Random(seed); pick = {}
+    for p in APPROVED:
+        cl = sorted([U for U in allu if U['pattern'] == p and U['status'] == 'closed'], key=lambda U: U['id'])
+        pick[p] = rnd.sample(cl, min(n, len(cl)))
+    gr = {}
+    for nm in ('', 'out'):
+        f = GND / nm / 'grids.npz' if nm else GND / 'grids.npz'
+        if f.exists():
+            g = np.load(f); gr[nm] = dict(N=g['N'], G=g['G'], T=g['T'], x0=float(g['x0']), z0=float(g['z0']), sp=float(g['sp']))
+    S2 = np.load(NET / 'samples.npz'); sx, sz = S2['x'], S2['z']
+    for p, us in pick.items():
+        for U in us:
+            out = dict(id=U['id'], pattern=p, title=PAT[p][0], rule=U['resolved_by'], why=U['why'], check=U['default']['check'], boro=U['borough'], area=U['area'],
+                       names=U['names'][:2], res=U['resolution'])
+            b = U['bbox']; pad = 120.0
+            mk = (sx >= b[0] - pad) & (sx <= b[2] + pad) & (sz >= b[1] - pad) & (sz <= b[3] + pad)
+            arr = dict(mx=sx[mk], mz=sz[mk], mst=state[mk], mroad=road[mk], o=np.array([v_ for r in U['_o'] for v_ in r] + [-1e9], np.float32) if U['_o'] else np.zeros(0, np.float32),
+                       olen=np.array([len(r) for r in U['_o']], np.int32))
+            if not p.startswith('ground'):
+                ii = U['_ii']; rh = U.get('_rh')
+                rs = collections.Counter(road[ii].tolist()).most_common(3); prof = []
+                for k_, (r_, _) in enumerate(rs):
+                    jj = ii[road[ii] == r_]; a_, b_ = jj.min(), jj.max()
+                    lo_, hi_ = a_, b_
+                    while lo_ > 0 and road[lo_ - 1] == r_ and O['s'][a_] - O['s'][lo_ - 1] <= 80: lo_ -= 1
+                    while hi_ + 1 < len(road) and road[hi_ + 1] == r_ and O['s'][hi_ + 1] - O['s'][b_] <= 80: hi_ += 1
+                    seg = np.arange(lo_, hi_ + 1)
+                    arr[f's{k_}'] = O['s'][seg]; arr[f'h{k_}'] = h[seg]; arr[f'd{k_}'] = dem[seg]; arr[f'st{k_}'] = state[seg]; arr[f'u{k_}'] = np.isin(seg, ii)
+                    arr[f'v{k_}'] = O['verdict'][seg]
+                    if rh is not None:
+                        m_ = np.isin(rh[0], seg); idx_ = rh[0][m_]; o_ = np.argsort(O['s'][idx_])
+                        arr[f'rs{k_}'] = O['s'][idx_][o_]; arr[f'rh{k_}'] = rh[1][m_][o_]
+                    if U.get('_own') is not None and k_ == 0: arr['own_s'] = O['s'][ii][U['_own']]; arr['own_h'] = h[ii][U['_own']]
+                    prof.append(dict(road=int(r_), name=next((nm_ for nm_ in U['names']), '')))
+                out['profiles'] = prof
+            else:
+                g = gr.get(U.get('grid') if U.get('grid') == 'out' else '')
+                if g is not None:   # a section through the patch along its long side, 3x its size
+                    bx = U['bbox']; cx_, cz_ = U['centre']; L_ = max(bx[2] - bx[0], bx[3] - bx[1]) * 1.5 + 40
+                    dx, dz = (1.0, 0.0) if bx[2] - bx[0] >= bx[3] - bx[1] else (0.0, 1.0)
+                    t_ = np.arange(-L_, L_ + 0.1, g['sp'] / 2); px, pz = cx_ + t_ * dx, cz_ + t_ * dz
+                    I_ = np.round((px - g['x0']) / g['sp']).astype(int); J_ = np.round((pz - g['z0']) / g['sp']).astype(int)
+                    okk = (I_ >= 0) & (J_ >= 0) & (I_ < g['N'].shape[1]) & (J_ < g['N'].shape[0])
+                    for key in 'NGT':
+                        vv = np.full(len(t_), np.nan); A = g[key]; q_ = A[J_[okk], I_[okk]]; vv[okk] = np.where(q_ == -32768, np.nan, q_ / 100.0); arr['x_' + key] = vv
+                    arr['x_t'] = t_
+                near = U.get('_near')
+                if near is not None and len(near):
+                    r_ = collections.Counter(road[near].tolist()).most_common(1)[0][0]; jj = near[road[near] == r_]
+                    lo_, hi_ = jj.min(), jj.max()
+                    while lo_ > 0 and road[lo_ - 1] == r_ and O['s'][jj.min()] - O['s'][lo_ - 1] <= 60: lo_ -= 1
+                    while hi_ + 1 < len(road) and road[hi_ + 1] == r_ and O['s'][hi_ + 1] - O['s'][jj.max()] <= 60: hi_ += 1
+                    seg = np.arange(lo_, hi_ + 1)
+                    arr['s0'] = O['s'][seg]; arr['h0'] = h[seg]; arr['d0'] = dem[seg]; arr['st0'] = state[seg]; arr['u0'] = np.isin(seg, near); arr['v0'] = O['verdict'][seg]
+                    arr['src0'] = O['src'][seg]
+            np.savez_compressed(D / f"{U['id']}.npz", meta=np.frombuffer(json.dumps(out, default=float).encode(), np.uint8), **arr)
+            U['audited'] = True
+    ver = json.load(open(OUT / 'audit_verdicts.json')) if (OUT / 'audit_verdicts.json').exists() else {}
+    rec = {}
+    for p, us in pick.items():
+        vs = {U['id']: ver.get(U['id']) for U in us}
+        nv = [v_ for v_ in vs.values() if v_]; no = sum(1 for v_ in nv if v_[0] == 'overturn')
+        rec[p] = dict(rule=APPROVED[p], closed=sum(1 for U in allu if U['pattern'] == p and U['status'] == 'closed'), sampled=[U['id'] for U in us],
+                      verdicts=vs, looked=len(nv), overturn=no, overturn_rate=round(no / len(nv), 2) if nv else None, tightened=TIGHTEN.get(p))
+    json.dump(rec, open(OUT / 'audit.json', 'w'), indent=1)
+    audit.rec = rec
+
+
+# ======================= the final queue (open units, in an order of work) =======================
+WORK_ORDER = [  # hardest to undo first: what other answers rest on comes first
+    ('post_scan', 'a structure as built after the scan fixes the heights of everything on it and next to it'),
+    ('stacked', 'which road is on which level decides the clearances and the heights of every road around it'),
+    ('tunnel_long', 'a long tunnel\'s low point and portals tie the roads at both ends'),
+    ('tunnel_open', 'an unmeasured portal fixes the slope through the tunnel'),
+    ('deck_nodata', 'a deck with no points: fetch the data first, then pins'),
+    ('tunnel_portals', 'short tunnel profiles'),
+    ('open_end', 'a hidden stretch with one free end'),
+    ('under_grade', 'a street under a structure, one pin'),
+    ('under_long', 'a street under a structure, confirm a slope'),
+    ('mixed', 'which surface is the road\'s own, per stretch'),
+    ('tag_contra', 'yes / no on a deck tag'),
+    ('ground_road', 'which ground is right at a road'),
+    ('ground_away', 'which ground is right away from roads'),
+]
+WRANK = {p: k for k, (p, _) in enumerate(WORK_ORDER)}
+EO = {'S': 0, 'M': 1, 'L': 2}
+
+
+def final_queue(allu, state, wl, km, disp, t0):
+    import shutil
+    for f in ('queue.json', 'queue.md'):   # (the queue before this one, kept once)
+        if (OUT / f).exists() and not (OUT / f.replace('queue', 'queue_prev')).exists(): shutil.copy2(OUT / f, OUT / f.replace('queue', 'queue_prev'))
+    tot = lambda U: U['len_m']['total'] or U.get('area_m2', 0)
+    opn = [U for U in allu if U['status'] == 'open']; cls_ = [U for U in allu if U['status'] == 'closed']
+    # work items: the open units of one census group (one structure) go together, at the place of the group's hardest pattern
+    items = collections.defaultdict(list)
+    for U in opn: items[('g', U['group']) if U['group'] is not None else ('u', U['id'])].append(U)
+    its = []
+    for k, us in items.items():
+        r = min(WRANK[U['pattern']] for U in us); its.append(dict(key=k, units=sorted(us, key=lambda U: (WRANK[U['pattern']], -EO[U['effort']], -tot(U))), rank=r,
+                                                                 size=sum(tot(U) for U in us), eff=max(EO[U['effort']] for U in us)))
+    its.sort(key=lambda it: (it['rank'], -it['eff'], -it['size']))
+    order = []
+    for n_, it in enumerate(its, 1):
+        for U in it['units']: U['work_item'] = n_; U['work_pattern'] = WORK_ORDER[it['rank']][0]; order.append(U)
+    for k, U in enumerate(order): U['queue_pos'] = k + 1
+    for U in cls_: U['queue_pos'] = None
+    def counts(us):
+        c = collections.defaultdict(lambda: collections.Counter())
+        for U in us: c[U['pattern']][U['effort']] += 1
+        return {p: dict(units=sum(c[p].values()), **{e: c[p].get(e, 0) for e in 'SML'}) for p in sorted(c, key=lambda p: WRANK[p])}
+    head = dict(units_all=len(allu), closed_by_default=len(cls_), open=len(opn), work_items=len(its),
+                closed_by_rule={APPROVED[p][0] + ' ' + p: sum(1 for U in cls_ if U['pattern'] == p) for p in APPROVED},
+                open_by_area={a: sum(1 for U in opn if U['area'] == a) for a in ('baked', 'new')},
+                open_effort={a: dict(collections.Counter(U['effort'] for U in opn if U['area'] == a)) for a in ('baked', 'new')},
+                open_by_pattern={a: counts([U for U in opn if U['area'] == a]) for a in ('baked', 'new')},
+                open_road_units={a: sum(1 for U in opn if U['area'] == a and not U['pattern'].startswith('ground')) for a in ('baked', 'new')},
+                all_by_area={a: sum(1 for U in allu if U['area'] == a) for a in ('baked', 'new')},
+                state_km_in_scope={k: v for k, v in km.items() if not k.startswith(('by_area', 'before'))}, state_km_by_area=km['by_area'],
+                state_km_before_defaults=km['before_defaults'], state_km_before_defaults_by_area=km['before_defaults_by_area'], small_ground_rule=ground_units.small,
+                ground_clusters=ground_units.by_grid, audit={p: dict(sampled=len(r['sampled']), looked=r['looked'], overturn=r['overturn'], rate=r['overturn_rate'], tightened=r['tightened'])
+                                                             for p, r in audit.rec.items()},
+                post_scan_open=sum(1 for U in opn if U['pattern'] == 'post_scan'))
+    clean = lambda U: {k: (vv if k != 'runs' else [{a: b for a, b in r.items() if not a.startswith('_')} for r in vv]) for k, vv in U.items() if not k.startswith('_')}
+    prow = [dict(pattern=p, title=PAT[p][0], answer=PAT[p][1], why_here=w, open=sum(1 for U in opn if U['pattern'] == p),
+                 open_baked=sum(1 for U in opn if U['pattern'] == p and U['area'] == 'baked'), open_new=sum(1 for U in opn if U['pattern'] == p and U['area'] == 'new'),
+                 closed=sum(1 for U in cls_ if U['pattern'] == p), rule=APPROVED.get(p), effort=dict(collections.Counter(U['effort'] for U in opn if U['pattern'] == p)))
+            for p, w in WORK_ORDER if any(U['pattern'] == p for U in allu)]
+    Q = dict(note='The final queue: OPEN work units only, in an order of work: by pattern, hardest to undo first; the open units of one structure '
+                  '(census group) form one work item at the place of its hardest pattern. Closed units (approved defaults) are in units_all.json with '
+                  'resolved_by and the resolution. Lengths are sums of 5 m sample weights.',
+             scope='all five boroughs (queue/scope_report.txt); area = "baked" (today\'s baked game area) or "new" (the new game map area)',
+             headline=head, patterns=prow, dispositions=disp, units=[clean(U) for U in order])
+    json.dump(Q, open(OUT / 'queue.json', 'w'), indent=1, default=float)
+    json.dump(dict(note='every unit, open and closed', units=[clean(U) for U in order + sorted(cls_, key=lambda U: U['id'])]), open(OUT / 'units_all.json', 'w'), indent=0, default=float)
+    # ---- markdown
+    k1 = lambda v_: f'{v_:,.1f}'
+    M = ['# Final queue: NYC roads rebuild, stages 0-2, all five boroughs', '',
+         'Generated by `tools/proto/city/units.py`. Scope: all five boroughs (`scope_report.txt`). The earlier queue (today\'s baked area only, defaults as proposals) is kept as `queue_prev.md`.', '',
+         '## Headline', '',
+         f"- Units found: **{len(allu)}**. Closed by the approved defaults: **{len(cls_)}** (they stay listed in `units_all.json`, each with the rule that closed it and the values it set). "
+         f"**Open: {len(opn)}**, in {len(its)} work items.",
+         f"- Open in today's baked area: **{head['open_by_area']['baked']}** (S {head['open_effort']['baked'].get('S', 0)}, M {head['open_effort']['baked'].get('M', 0)}, L {head['open_effort']['baked'].get('L', 0)}; "
+         f"{head['open_road_units']['baked']} road units).",
+         f"- Open in the new game map area: **{head['open_by_area']['new']}** (S {head['open_effort']['new'].get('S', 0)}, M {head['open_effort']['new'].get('M', 0)}, L {head['open_effort']['new'].get('L', 0)}; "
+         f"{head['open_road_units']['new']} road units).",
+         f"- Structures built after the 2017 scan: **{head['post_scan_open']}** open `decide` units (no default)."]
+    for nm, lab in (('baked', "today's baked area"), ('new', 'the new area')):
+        kk = km['by_area'][nm]
+        kb = km['before_defaults_by_area'][nm]
+        M.append(f"- Road km by state, {lab} (before the defaults): plain ground {k1(kb['ground'])}, seen {k1(kb['seen'])}, eased {k1(kb['eased'])}, hidden {k1(kb['hidden'])}, "
+                 f"no data {k1(kb['no-data'])}, mixed {k1(kb['mixed'])}, post-scan {k1(kb['post-scan'])}; after them, {k1(kk['resolved'])} km are closed by a default and "
+                 f"{k1(kk['hidden'] + kk['no-data'] + kk['mixed'] + kk['post-scan'])} km stay open.")
+    M += ['', '## Defaults applied', '', '| rule | pattern | closed | audited | overturned |', '|---|---|---|---|---|']
+    for p, (rid, txt) in APPROVED.items():
+        r = audit.rec[p]
+        M.append(f"| {rid}: {txt} | {PAT[p][0]} | {r['closed']} | {r['looked']} of {len(r['sampled'])} | {r['overturn']}{' (rule tightened: ' + r['tightened'] + ')' if r['tightened'] else ''} |")
+    M += ['', '## Open units by pattern, in order of work', '', '| order | pattern | why it comes here | open (baked / new) | S / M / L | what an answer is |', '|---|---|---|---|---|---|']
+    for k, r in enumerate([r for r in prow if r['open']], 1):
+        e = r['effort']
+        M.append(f"| {k} | {r['title']} | {r['why_here']} | {r['open']} ({r['open_baked']} / {r['open_new']}) | {e.get('S', 0)} / {e.get('M', 0)} / {e.get('L', 0)} | {r['answer']} |")
+    M += ['', 'Effort: S = one pick or one or two pins; M = a few pins or stretches; L = a whole structure or many stretches.', '']
+    for nm, lab in (('baked', "Today's baked area"), ('new', 'The new game map area')):
+        us = [U for U in order if U['area'] == nm]
+        M += [f'## {lab}: {len(us)} open units', '']
+        for p, _ in WORK_ORDER:
+            pu = [U for U in us if U['pattern'] == p]
+            if not pu: continue
+            M += [f'### {PAT[p][0]} ({len(pu)})', '', f'An answer: {PAT[p][1]}', '', '| queue | unit | work item | where | effort | unresolved | why |', '|---|---|---|---|---|---|---|']
+            for U in pu[:40]:
+                L = U['len_m']; what = (f"{U.get('area_m2', 0):.0f} m2" if U['pattern'].startswith('ground') else
+                                        ', '.join(f'{nm2.replace("_", "-")} {L[k2]:.0f} m' for nm2, k2 in (('hidden', 'hidden'), ('no data', 'no_data'), ('mixed', 'mixed'), ('post-scan', 'post_scan')) if L[k2] > 0))
+                nmx = ' / '.join(U['names'][:2]) or (U['group_name'] or '')
+                M.append(f"| {U['queue_pos']} | {U['id']} | {U['work_item']} | {U['borough']}: {nmx} ([OSM]({U['osm']})) | {U['effort']} | {what} | {U['why']} |")
+            if len(pu) > 40: M.append(f"| | ... {len(pu) - 40} more in queue.json | | | | | |")
+            M.append('')
+    (OUT / 'queue.md').write_text('\n'.join(M) + '\n')
+    # ---- map files
+    V = OUT / 'view'; (V / 'audit').mkdir(parents=True, exist_ok=True)
+    json.dump([dict(id=U['id'], p=U['pattern'], e=U['effort'], c=U['centre'], b=U['bbox'], o=U['_o'], q=U['queue_pos'], st=U['status'], rb=U['resolved_by'], res=U['resolution'],
+                    ar=U['area'], wi=U.get('work_item'), aud=bool(U.get('audited')),
+                    why=U['why'], ans=U['answer'], dflt=U['default'], L=U['len_m'], a=U.get('area_m2'), g=U['group'], gk=U['group_kind'], gn=U['group_name'], bo=U['borough'],
+                    nm=U['names'], ways=U['ways'][:40], nw=len(U['ways']), roads=U['roads'][:40], lat=U['lat'], lon=U['lon'], osm=U['osm'], stage=U.get('stage_link'), ew=U['effort_why'],
+                    cw=U.get('compared_with'), runs=[{a: b for a, b in r.items() if not a.startswith('_')} for r in U['runs'][:8]], nr=len(U['runs']))
+               for U in order + cls_], open(V / 'units.json', 'w'), separators=(',', ':'), default=float)
+    json.dump(dict(patterns=prow, head=head, titles={p: PAT[p][0] for p in PAT}, rules={p: list(v_) for p, v_ in APPROVED.items()}), open(V / 'queue.json', 'w'), separators=(',', ':'), default=float)
+    print(json.dumps(head, indent=1, default=float))
 
 
 if __name__ == '__main__':

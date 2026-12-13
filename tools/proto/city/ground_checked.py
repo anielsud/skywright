@@ -19,7 +19,8 @@ Source per cell (src):
   5 filled-gap               NOAA no-data on land with no 3DEP (outside the hi square): harmonic fill from the rim (<= GAP_MAX)
   0 no-data                  outside the land scope with no NOAA value, or a land gap too large to fill
 Flags (bits): 8 review (inside an 'unknown' cluster), 16 construction (a 'construction' cluster: NOAA shows the 2017 state),
-  32 outside the game's hi square (no comparison with the game made there).
+  32 outside the game's hi square (compared with RAW 3DEP there, not with the game: the clusters of ground/out/, ground_diff.py
+  GROUND_GRID=out; masks and flags come from both grids).
 
 Masks (1.25 m pixels):
   deck      the cluster's 4.56 m cells (pixel -> nearest fine node), the mapped deck polygons (planimetric transportation and
@@ -149,20 +150,33 @@ def _disk(r):
 
 
 # ---------------- build ----------------
-def _labels():
-    d = np.load(OUTD / 'labels.npz'); return d['j'].astype(np.int64), d['i'].astype(np.int64), d['lab']
+GRIDS = [OUTD, OUTD / 'out']   # the hi pass (NOAA vs the game) and the outside pass (NOAA vs raw 3DEP; ground_diff GROUND_GRID=out)
 
 
-def _fine_georef():
-    d = np.load(OUTD / 'grids.npz'); return float(d['x0']), float(d['z0']), float(d['sp']), int(d['n'])
+def _labels(D=OUTD):
+    d = np.load(D / 'labels.npz'); return d['j'].astype(np.int64), d['i'].astype(np.int64), d['lab']
+
+
+def _fine_georef(D=OUTD):
+    d = np.load(D / 'grids.npz'); return float(d['x0']), float(d['z0']), float(d['sp']), int(d['n'])
+
+
+def _grids():
+    return [D for D in GRIDS if (D / 'clusters.json').exists() and (D / 'labels.npz').exists()]
 
 
 def cluster_masks():
-    """per masked cluster: (kind, window bbox, pixel mask on the 1.25 m grid window, georef)"""
+    """per masked cluster, both grids: (kind, window bbox, pixel mask on the 1.25 m grid window, georef)"""
+    out = []
+    for D in _grids(): out += _cluster_masks(D)
+    return out
+
+
+def _cluster_masks(D):
     import shapely
     from scipy import ndimage
     sys.path.insert(0, str(HERE)); import ground_diff as GD
-    C = json.load(open(OUTD / 'clusters.json'))['recs']; x0, z0, sp, n = _fine_georef(); J, I, LAB = _labels()
+    C = json.load(open(D / 'clusters.json'))['recs']; x0, z0, sp, n = _fine_georef(D); J, I, LAB = _labels(D)
     order = np.argsort(LAB, kind='stable'); Ls = LAB[order]; st = np.searchsorted(Ls, np.arange(Ls.max() + 2))
     want = [r for r in C if r['cls'] in ('noaa_deck', 'noaa_bldg', 'noaa_pit') or (r['cls'] == 'cut' and r['right'] == 'fallback-3dep')]
     out = []
@@ -195,7 +209,7 @@ def cluster_masks():
             m = ndimage.binary_dilation(m, iterations=1); kind = 'building'
         else:
             m = ndimage.binary_dilation(cell, iterations=2); kind = 'fallback'
-        out.append(dict(id=k, kind=kind, i0=i0, j0=j0, mask=m))
+        out.append(dict(id=k, grid=D.name, kind=kind, i0=i0, j0=j0, mask=m))
     return out
 
 
@@ -228,17 +242,18 @@ def build():
     import shapely
     from scipy import ndimage
     t0 = time.time(); TD.mkdir(parents=True, exist_ok=True)
-    C = json.load(open(OUTD / 'clusters.json'))['recs']
     masks = cluster_masks(); print(f'{len(masks)} masks {time.time() - t0:.0f}s', flush=True)
     solved = solve_masks(masks); print(f'solved {time.time() - t0:.0f}s', flush=True)
     land = city.scope(False); shapely.prepare(land)
     x0f, z0f, sp, n = _fine_georef(); hi = (x0f, z0f, x0f + (n - 1) * sp, z0f + (n - 1) * sp)
-    # flag rasters from the review / construction clusters (pixel -> nearest fine node -> label -> class)
-    J, I, LAB = _labels(); cls_of = {r['id']: r['cls'] for r in C}
-    flagv = np.zeros(LAB.max() + 1, np.uint8)
-    for k, c in cls_of.items(): flagv[k] = 8 if c == 'unknown' else 16 if c == 'construction' else 0
-    fl_fine = {}  # (j, i) -> flag, only flagged nodes
-    sel = flagv[LAB] > 0; fk = J[sel] * 100000 + I[sel]; fvals = flagv[LAB[sel]]; fo = np.argsort(fk); fk, fvals = fk[fo], fvals[fo]
+    # flag rasters from the review / construction clusters (pixel -> nearest fine node -> label -> class), per grid
+    FL = []
+    for D in _grids():
+        J, I, LAB = _labels(D); cls_of = {r['id']: r['cls'] for r in json.load(open(D / 'clusters.json'))['recs']}
+        flagv = np.zeros(LAB.max() + 1, np.uint8)
+        for k, c in cls_of.items(): flagv[k] = 8 if c == 'unknown' else 16 if c == 'construction' else 0
+        sel = flagv[LAB] > 0; fk = J[sel] * 100000 + I[sel]; fvals = flagv[LAB[sel]]; fo = np.argsort(fk)
+        FL.append((_fine_georef(D), fk[fo], fvals[fo]))
     stats = dict(tiles=0, px_land=0, src={v: 0 for v in SRC.values()}, nodata_land_px_noaa=0)
     tiles = sorted(tuple(map(int, p.stem.split('_')[1:])) for p in (city.ROOT / 'dem').glob('t_*.npz'))
     MG = 64
@@ -278,9 +293,11 @@ def build():
                     hf = laplace_fill(h, small, np.ones_like(small)); okf = small & np.isfinite(hf); h[okf] = hf[okf]; src[okf] = 5
         # 3) flags
         fl = np.zeros(h.shape, np.uint8)
-        ni = np.round((PX - x0f) / sp).astype(np.int64); nj = np.round((PZ - z0f) / sp).astype(np.int64)
-        kk = nj * 100000 + ni; pos = np.clip(np.searchsorted(fk, kk), 0, len(fk) - 1); hit = fk[pos] == kk
-        fl[hit] = fvals[pos[hit]]
+        for (gx0, gz0, gsp, _), fk, fvals in FL:
+            if not len(fk): continue
+            ni = np.round((PX - gx0) / gsp).astype(np.int64); nj = np.round((PZ - gz0) / gsp).astype(np.int64)
+            kk = nj * 100000 + ni; pos = np.clip(np.searchsorted(fk, kk), 0, len(fk) - 1); hit = (fk[pos] == kk) & (ni >= 0) & (nj >= 0)
+            fl[hit] |= fvals[pos[hit]]
         outside = (PX < hi[0]) | (PX > hi[2]) | (PZ < hi[1]) | (PZ > hi[3]); fl[outside & L] |= 32
         c = (slice(MG, MG + NT), slice(MG, MG + NT)); hc, sc = h[c], src[c] | fl[c]
         hq = np.where(np.isfinite(hc), np.clip(np.round(hc * 100), -32767, 32767), -32768).astype(np.int16)
@@ -291,7 +308,8 @@ def build():
     a = RES * RES / 1e6
     rep = dict(note=__doc__.split('\n\n')[2] if len(__doc__.split('\n\n')) > 2 else '', tiles=stats['tiles'], land_km2=round(stats['px_land'] * a, 2),
                src_km2_on_land={k: round(v * a, 4) for k, v in stats['src'].items()}, noaa_nodata_land_km2=round(stats['nodata_land_px_noaa'] * a, 4),
-               masks=dict(n=len(masks), by_kind={k: sum(1 for m in masks if m['kind'] == k) for k in ('deck', 'building', 'fallback')}),
+               masks=dict(n=len(masks), by_kind={k: sum(1 for m in masks if m['kind'] == k) for k in ('deck', 'building', 'fallback')},
+                          by_grid={D.name: sum(1 for m in masks if m['grid'] == D.name) for D in _grids()}),
                fill=dict(deck=f'Laplace, Dirichlet on the low rim (> {LOW_DROP} m below the mask p75 NOAA, if >= 5% of the rim; else within {LOW_TOL} m of the lowest rim pixel within {LOW_R} m), Neumann elsewhere; capped at NOAA',
                          building='Laplace, Dirichlet on the whole rim', fallback='raw 3DEP + harmonic (NOAA - 3DEP) from the rim', gap=f'harmonic from the rim, components <= {GAP_MAX:g} m2'),
                seconds=round(time.time() - t0))
