@@ -13,6 +13,7 @@ level), the city's roadbed and median outlines (2022), the 2017 DEM. Metrics (se
   median_in_lanes_m2  deck median triangles inside a one-way road's lanes (OSM lane count around its centre) at its level
   median_on_roadbed_m2 / road_on_median_m2   at grade: built median on the city's roadbed / built road on the city's medians
   cracks           a sliver of nothing (< 0.3 m) between two surfaces at about one height
+  tall_faces_m2    vertical faces taller than 1.5 m (retaining walls, or curtains between levels that should be apart)
   road_steps       road on both sides of a seam, 3-50 cm apart, no wall (a seam between surfaces that don't agree)
   lumps            road surface vertices off a local plane by > 6 cm (not a clean two-level step), in patches >= 3; neighbours across a face don't count
   roadbed_precision / roadbed_recall   ground road area inside the city roadbed / city roadbed covered by road or median
@@ -31,7 +32,7 @@ sys.path.insert(0, str(HERE.parent / 'surface')); import common as CM
 
 METRICS = {   # name: (better: +1 higher, -1 lower; tolerance before a change counts as worse)
     'own_level_pct': (+1, 0.02), 'flags_gt1m': (-1, 0), 'holes_m': (-1, '3%'), 'steep_m2': (-1, 0.5), 'median_in_lanes_m2': (-1, 0.5), 'median_on_roadbed_m2': (-1, 0.5), 'road_on_median_m2': (-1, 0.5),
-    'cracks': (-1, '3%'), 'road_steps': (-1, '3%'), 'lumps': (-1, 1), 'roadbed_precision': (+1, 0.005), 'roadbed_recall': (+1, 0.005),
+    'cracks': (-1, '3%'), 'tall_faces_m2': (-1, '5%'), 'road_steps': (-1, '3%'), 'lumps': (-1, 1), 'roadbed_precision': (+1, 0.005), 'roadbed_recall': (+1, 0.005),
     'ground_dz_p50': (-1, 0.01), 'ground_dz_p95': (-1, 0.02)}
 
 def tri_z(V, T, tri_idx, pts):
@@ -155,6 +156,8 @@ def run(A, mesh, cases=None):
                 if fc[i] == 1 and r5[i] and not any(abs(z_ - mid[i, 2]) < 0.03 for z_ in r5[i]) and any(0.03 <= abs(z_ - mid[i, 2]) < 0.5 for z_ in r5[i]):
                     if WC is None or WC.query(mid[i, :2])[0] > 0.5: steps.append(mid[i])
     R['cracks'] = len(seam); R['road_steps'] = len(steps)
+    Wf = z['walls'] if 'walls' in z.files else np.zeros((0, 3, 3)); hf = np.ptp(Wf[:, :, 2], 1) if len(Wf) else np.zeros(0)   # (faces taller than 1.5 m: a retaining wall, or a curtain between two levels that should be apart)
+    R['tall_faces_m2'] = round(float((np.linalg.norm(np.cross(Wf[:, 1] - Wf[:, 0], Wf[:, 2] - Wf[:, 0]), axis=1) / 2)[hf > 1.5].sum()), 1) if len(Wf) else 0.0
     # lumps (rm35's test on road vertices)
     rv = np.unique(T[cls == 1]); P = V[rv]; tr = cKDTree(P[:, :2]); res = np.zeros(len(rv)); step = np.zeros(len(rv), bool)
     # (a lump is a bump in one connected surface: a vertex's neighbours across a face - a kerb, a wall between two roads - are

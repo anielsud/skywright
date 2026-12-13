@@ -527,7 +527,7 @@ def triangulate(region, lines_, area):
     if not np.isfinite(Xv).all(): print('  NONFINITE', (~np.isfinite(Xv)).any(1).sum(), len(Pv), flush=True)
     cen = Xv[Tv].mean(1); keep = shapely.contains_xy(G5(region), cen[:, 0], cen[:, 1]); return Xv, Tv[keep], lw
 VS, TS, CL, LY, WALL = [], [], [], [], []
-def emit(X, Tt, grp_of, cls_of, z_of, layer, wall_ok, follow=None, weld=lambda g1, g2: 0.15, follow_cap=None):
+def emit(X, Tt, grp_of, cls_of, z_of, layer, wall_ok, follow=None, weld=lambda g1, g2: 0.15, follow_cap=None, max_wall=None):
     """vertices split per group where groups meet (kerbs; two unjoined roads at different heights), z per (vertex, group) from
     z_of(group) (an array over X); a vertical face where a split's two copies differ by > 2 cm and wall_ok(g1, g2)"""
     base = sum(len(v) for v in VS); key = {}; Vn = []; zc = {g: z_of(g) for g in np.unique(grp_of)}
@@ -578,6 +578,7 @@ def emit(X, Tt, grp_of, cls_of, z_of, layer, wall_ok, follow=None, weld=lambda g
         if len(gs) != 2 or not wall_ok(gs[0], gs[1]): continue
         pa, pb, qa, qb = key[(a_, gs[0])], key[(a_, gs[1])], key[(b_, gs[0])], key[(b_, gs[1])]
         if max(abs(Va[pa, 2] - Va[pb, 2]), abs(Va[qa, 2] - Va[qb, 2])) < 0.02: continue
+        if max_wall is not None and max(abs(Va[pa, 2] - Va[pb, 2]), abs(Va[qa, 2] - Va[qb, 2])) > max_wall: continue   # (no curtain: an edge in the air)
         WALL.append([Va[pa], Va[qa], Va[qb]]); WALL.append([Va[pa], Va[qb], Va[pb]])
 
 # the ground: road 1, sidewalk 2, median 3, terrain 4. Heights: road from the at-grade roads; median +0.15 over it; sidewalk
@@ -656,7 +657,7 @@ if DCH:
         for j in DT.query(p.buffer(1.0), predicate='intersects'):   # (within 1 m: a gap that narrow between two decks at one height is never a real one)
             if j <= i: continue
             lj = DCH[j][1]
-            if abs(hmid[i] - hmid[j]) > 1.0 and p.intersection(DCH[j][0]).area > 0.5: BAN[i].add(j); BAN[j].add(i); continue   # (stacked: never one surface)
+            if (abs(hmid[i] - hmid[j]) > 1.0 and p.intersection(DCH[j][0]).area > 0.5): BAN[i].add(j); BAN[j].add(i); continue   # (stacked: never one surface)
             if abs(hmid[i] - hmid[j]) > 0.6: continue
             if li == lj and abs(a - DCH[j][2]) <= 5: cand.append((0, i, j))   # (one road's next piece)
             elif li != lj: cand.append((1 if any(connected(w1, w2) for w1 in np.unique(M[li]['wid'][a:b + 1]) for w2 in np.unique(M[lj]['wid'][DCH[j][2]:DCH[j][3] + 1])) else 2, i, j))   # (joined roads; then any other road's piece touching it at about its height - side by side they're one deck)
@@ -767,13 +768,13 @@ if DCH:
             if g >= 100000:
                 z = np.full(len(Xd), np.nan); vs = np.unique(Td[gr_ == g]); z[vs] = surf(KS[g % 100000][0], Xd[vs], True, rng=KS[g % 100000][1:])[1] + (0.15 if g // 100000 == 3 else 0.0); return z
             return zdk + 0.15 if g == 3 else (zdk + 0.8 if g == 6 else zsw)
-        emit(Xd, Td, gr_, cl_, zdeck, 1, lambda g1, g2: True, weld=lambda g1, g2: 0.5 if g1 >= 100000 and g2 >= 100000 and g1 // 100000 in (1, 3) and g2 // 100000 in (1, 3) and lines_joined(KS[g1 % 100000][0], KS[g2 % 100000][0]) else 0.15)
+        emit(Xd, Td, gr_, cl_, zdeck, 1, lambda g1, g2: True, max_wall=1.5, weld=lambda g1, g2: 0.5 if g1 >= 100000 and g2 >= 100000 and g1 // 100000 in (1, 3) and g2 // 100000 in (1, 3) and lines_joined(KS[g1 % 100000][0], KS[g2 % 100000][0]) else 0.15)
         ST_LINES[s] = ls; SMESH[s] = (VS[-1], TS[-1] - sum(len(v) for v in VS[:-1]))
     _MZ = {}
     def mesh_z(s, P):   # (a structure's built surface height at points: its triangles holding them, the highest; nan off it)
         Vs, Ts = SMESH[s]
         if s not in _MZ: _MZ[s] = shapely.STRtree(shapely.polygons(Vs[Ts][:, :, :2]))
-        tr_ = _MZ[s]; pi, ti = tr_.query_nearest(shapely.points(P), max_distance=0.1, all_matches=True); z = np.full(len(P), np.nan)   # (within 10 cm: the split runs on the 5 cm grid's neighbours)
+        tr_ = _MZ[s]; pi, ti = tr_.query_nearest(shapely.points(P), max_distance=0.3, all_matches=True); z = np.full(len(P), np.nan)   # (within 10 cm: the split runs on the 5 cm grid's neighbours)
         for p_, t_ in zip(pi, ti):
             A_ = Vs[Ts[t_]]; d_ = np.linalg.det(np.c_[A_[:, :2], np.ones(3)])
             if abs(d_) < 1e-12: continue
@@ -808,8 +809,10 @@ if DCH:
                 WALL.append([a3, b3, c3]); WALL.append([a3, c3, d3])
     for hi_, br, lo_, far, lf in GAPB:   # (the barrier's face down to the lower carriageway; between other neighbours, the higher's edge down to the lower)
         if lo_ not in ST_LINES or hi_ not in ST_LINES: continue
-        top = blend_z(far, ST_LINES[hi_], True) + lf; bot = blend_z(far, ST_LINES[lo_], True)
+        top = mesh_z(hi_, far) + lf; bot = mesh_z(lo_, far)   # (from the built surfaces: a structure's blend can pick up another of its levels)
+        top, bot = np.where(np.isfinite(top), top, blend_z(far, ST_LINES[hi_], True) + lf), np.where(np.isfinite(bot), bot, blend_z(far, ST_LINES[lo_], True))
         for i in range(len(far) - 1):
+            if max(top[i] - bot[i], top[i + 1] - bot[i + 1]) > 1.5 + lf: continue   # (no curtain: the two parted too far there)
             a3, b3, c3, d3 = (*far[i], top[i]), (*far[i + 1], top[i + 1]), (*far[i + 1], bot[i + 1]), (*far[i], bot[i])
             WALL.append([a3, b3, c3]); WALL.append([a3, c3, d3])
 tick('decks')
