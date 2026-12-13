@@ -1,0 +1,179 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Stage 4 plan shape</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root { --bg:#16181b; --panel:#202328ee; --ink:#e6e6e6; --dim:#9aa0a6; }
+html,body { margin:0; height:100%; background:var(--bg); color:var(--ink); font:12px/1.35 system-ui, sans-serif; overflow:hidden; }
+canvas { position:absolute; inset:0; width:100%; height:100%; cursor:grab; }
+#panel { position:absolute; top:8px; left:8px; width:330px; max-height:calc(100% - 16px); overflow:auto; background:var(--panel); padding:8px 10px; border-radius:6px; }
+#panel h1 { font-size:13px; margin:0 0 6px; }
+select, button { font:inherit; background:#2c3036; color:var(--ink); border:1px solid #444; border-radius:4px; padding:2px 4px; }
+select { width:100%; margin:2px 0 4px; }
+.row { display:flex; gap:4px; align-items:center; flex-wrap:wrap; margin:3px 0; }
+.lg { display:inline-flex; align-items:center; gap:3px; margin-right:6px; color:var(--dim); }
+.sw { width:14px; height:3px; display:inline-block; }
+#info { color:var(--dim); white-space:pre-wrap; margin-top:4px; }
+#status { position:absolute; bottom:8px; left:8px; background:var(--panel); padding:3px 8px; border-radius:4px; color:var(--dim); }
+label { color:var(--dim); margin-right:6px; }
+</style></head><body>
+<canvas id="c"></canvas>
+<div id="panel">
+  <h1>Stage 4: plan shape</h1>
+  <select id="preset"></select>
+  <div class="row"><b>Failures</b>&nbsp;<select id="pat" style="width:auto;flex:1"></select></div>
+  <div class="row"><button id="prev">prev</button><button id="next">next</button><span id="fn"></span></div>
+  <div class="row" id="layers"></div>
+  <div class="row">
+    <span class="lg"><span class="sw" style="background:#4fc3f7"></span>measured edge</span>
+    <span class="lg"><span class="sw" style="background:#ff9800"></span>fallback edge</span>
+    <span class="lg"><span class="sw" style="background:#e040fb"></span>measured centre</span>
+    <span class="lg"><span class="sw" style="background:#ef5350"></span>OSM line</span>
+    <span class="lg"><span class="sw" style="background:#fff"></span>lane</span>
+    <span class="lg"><span class="sw" style="background:#ffd600"></span>centre line</span>
+    <span class="lg"><span class="sw" style="background:#64b5f6"></span>parking</span>
+    <span class="lg"><span class="sw" style="background:#66bb6a"></span>bike</span>
+    <span class="lg"><span class="sw" style="background:#bdbdbd"></span>buffer / edge</span>
+    <span class="lg"><span class="sw" style="background:#ffab40;height:8px;opacity:.6"></span>junction (city piece)</span>
+    <span class="lg"><span class="sw" style="background:#ce93d8;height:8px;opacity:.6"></span>junction (edges)</span>
+    <span class="lg"><span class="sw" style="background:#ff1744;height:5px"></span>stop line</span>
+    <span class="lg"><span class="sw" style="background:#2e7d32;height:8px"></span>median</span>
+  </div>
+  <div id="info">click a station for its record</div>
+</div>
+<div id="status"></div>
+<script>
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+let view = { x: -6063, z: 6949, w: 420 }, data = null, meta = null, sel = null, pat = '', fk = 0, pick = null;
+const LAYERS = { sidewalk: 1, roadbed: 1, median: 1, osm: 1, edges: 1, centre: 1, lanes: 1, junctions: 1, stops: 1, fails: 1 };
+const LCOL = { lane: '#ffffff', centre: '#ffd600', parking: '#64b5f6', bike: '#66bb6a', buffer: '#bdbdbd', edge: '#9e9e9e' };
+const FCOL = { '3 width step': '#ff4081', '4 lane width': '#ffea00', '5 junction': '#ff6d00', '5 junction arm': '#ff9100', '6 no roadbed': '#00e5ff', '7 lane line off roadbed': '#76ff03' };
+function sizes() { cv.width = innerWidth * devicePixelRatio; cv.height = innerHeight * devicePixelRatio; }
+function S() { return cv.width / view.w; }
+function X(x) { return (x - view.x) * S() + cv.width / 2; }
+function Z(z) { return (z - view.z) * S() + cv.height / 2; }
+function bbox() { const h = view.w * cv.height / cv.width; return [view.x - view.w / 2, view.z - h / 2, view.x + view.w / 2, view.z + h / 2]; }
+function hash() { history.replaceState(null, '', '#' + [Math.round(view.x), Math.round(view.z), Math.round(view.w)].join(',') + (pat ? '|' + encodeURIComponent(pat) : '')); }
+let tmr = null, seq = 0;
+function fetchArea() {
+  clearTimeout(tmr); tmr = setTimeout(async () => {
+    const b = bbox(), my = ++seq; document.getElementById('status').textContent = 'loading…';
+    const r = await fetch('/api/area?b=' + b.map(v => v.toFixed(0)).join(',')); const j = await r.json();
+    if (my !== seq) return;
+    if (j.error) { document.getElementById('status').textContent = j.error; data = null; draw(); return; }
+    data = j; document.getElementById('status').textContent = `${j.st.i.length} stations, ${j.lines.length} lines, ${j.junctions.length} junctions, ${j.fails.length} failures in view`;
+    draw(); document.body.dataset.ready = '1';
+  }, 120);
+}
+function poly(rs, fill) {
+  ctx.beginPath();
+  for (const r of rs) { for (let k = 0; k < r.length; k += 2) { const px = X(r[k]), pz = Z(r[k + 1]); k ? ctx.lineTo(px, pz) : ctx.moveTo(px, pz); } ctx.closePath(); }
+  ctx.fillStyle = fill; ctx.fill('evenodd');
+}
+function path(pts, gap) {
+  ctx.beginPath(); let pen = false;
+  for (let k = 0; k < pts.length / 2; k++) {
+    const x = pts[2 * k], z = pts[2 * k + 1];
+    if (x === null || (gap && gap[k])) { pen = false; if (x === null) continue; }
+    pen ? ctx.lineTo(X(x), Z(z)) : ctx.moveTo(X(x), Z(z)); pen = true;
+  }
+  ctx.stroke();
+}
+function stationRuns(fn) {   // runs of consecutive stations on one road: fn(array of station positions in data.st)
+  const st = data.st; let run = [];
+  for (let k = 0; k < st.i.length; k++) {
+    if (run.length && (st.i[k] !== st.i[k - 1] + 1 || st.road[k] !== st.road[k - 1])) { fn(run); run = []; }
+    run.push(k);
+  }
+  if (run.length) fn(run);
+}
+function draw() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#16181b'; ctx.fillRect(0, 0, cv.width, cv.height);
+  if (!data) return;
+  const px = devicePixelRatio, st = data.st;
+  if (LAYERS.sidewalk) for (const p of data.polys.sidewalk) poly(p.r, '#3b3d40');
+  if (LAYERS.roadbed) for (const p of data.polys.roadbed) poly(p.r, p.sub === '350010' ? '#5d5a63' : p.sub === '350020' ? '#4a4a4a' : '#545454');
+  if (LAYERS.median) for (const p of data.polys.median) poly(p.r, p.sub === '360010' ? '#4e6b3a' : '#2e7d32');
+  if (LAYERS.junctions) for (const j of data.junctions) {
+    for (const pg of j.polygon) { poly(pg.map(r => r.flat()), j.source === 'edge geometry' ? 'rgba(206,147,216,.35)' : 'rgba(255,171,64,.30)'); }
+    ctx.strokeStyle = j.flags.length ? '#ff1744' : (j.source === 'edge geometry' ? '#ce93d8' : '#ffab40'); ctx.lineWidth = 1 * px;
+    for (const pg of j.polygon) for (const r of pg) path(r.flat());
+  }
+  ctx.lineCap = 'round';
+  if (LAYERS.osm) { ctx.strokeStyle = '#ef5350'; ctx.lineWidth = 1 * px; ctx.setLineDash([]); stationRuns(run => path(run.flatMap(k => [st.x[k], st.z[k]]))); }
+  if (LAYERS.edges || LAYERS.centre) stationRuns(run => {
+    const seg = (side, src) => run.flatMap(k => { const e = st[side][k]; if (e === null || st.state[k] === 1) return [null, null];
+      const meas = st.src[k] <= 1; if (meas !== src) return [null, null];
+      return [st.x[k] + st.tz[k] * e, st.z[k] - st.tx[k] * e]; });
+    if (LAYERS.edges) for (const [srcm, col] of [[true, '#4fc3f7'], [false, '#ff9800']]) {
+      ctx.strokeStyle = col; ctx.lineWidth = 1.6 * px; ctx.setLineDash([]); path(seg('eL', srcm)); path(seg('eR', srcm));
+    }
+    if (LAYERS.centre) { ctx.strokeStyle = '#e040fb'; ctx.lineWidth = 1 * px; ctx.setLineDash([3 * px, 3 * px]);
+      path(run.flatMap(k => { if (st.eL[k] === null || st.eR[k] === null || st.state[k] === 1 || st.src[k] > 1) return [null, null]; const c = (st.eL[k] + st.eR[k]) / 2; return [st.x[k] + st.tz[k] * c, st.z[k] - st.tx[k] * c]; }));
+      ctx.setLineDash([]); }
+  });
+  if (LAYERS.lanes) for (const l of data.lines) {
+    ctx.strokeStyle = LCOL[l.kind] || '#fff'; ctx.lineWidth = (l.kind === 'centre' ? 1.6 : 1) * px;
+    ctx.setLineDash(l.kind === 'lane' ? [6 * px, 5 * px] : l.kind === 'buffer' ? [2 * px, 3 * px] : []); path(l.pts, l.gap);
+  }
+  ctx.setLineDash([]);
+  if (LAYERS.stops) for (const j of data.junctions) for (const a of j.arms) if (a.stop) {
+    ctx.strokeStyle = '#ff1744'; ctx.lineWidth = 3 * px; path(a.stop.flat());
+  }
+  if (LAYERS.fails) for (const f of data.fails) {
+    if (pat && f.check + ' | ' + f.pattern !== pat) continue;
+    ctx.strokeStyle = FCOL[f.check] || '#fff'; ctx.lineWidth = 2 * px; ctx.beginPath(); ctx.arc(X(f.x), Z(f.z), (pat ? 9 : 5) * px, 0, 7); ctx.stroke();
+  }
+  if (pick !== null) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 * px; ctx.beginPath(); ctx.arc(X(st.x[pick]), Z(st.z[pick]), 6 * px, 0, 7); ctx.stroke(); }
+  // scale bar
+  ctx.fillStyle = '#ddd'; const m = view.w > 800 ? 100 : view.w > 200 ? 50 : 10; ctx.fillRect(cv.width - 20 * px - m * S(), cv.height - 20 * px, m * S(), 3 * px);
+  ctx.font = `${11 * px}px system-ui`; ctx.fillText(m + ' m', cv.width - 20 * px - m * S(), cv.height - 26 * px);
+}
+// interaction
+let drag = null;
+cv.onmousedown = e => { drag = { x: e.clientX, y: e.clientY, vx: view.x, vz: view.z, moved: false }; };
+onmousemove = e => { if (!drag) return; const dx = (e.clientX - drag.x) * devicePixelRatio / S(), dz = (e.clientY - drag.y) * devicePixelRatio / S();
+  if (Math.abs(dx) + Math.abs(dz) > 0.5) drag.moved = true; view.x = drag.vx - dx; view.z = drag.vz - dz; draw(); };
+onmouseup = e => { if (!drag) return; const d = drag; drag = null; if (d.moved) { hash(); fetchArea(); } else clickAt(e); };
+cv.onwheel = e => { e.preventDefault(); const f = Math.exp(e.deltaY * 0.0015);
+  const mx = view.x + (e.clientX * devicePixelRatio - cv.width / 2) / S(), mz = view.z + (e.clientY * devicePixelRatio - cv.height / 2) / S();
+  view.w *= f; view.x = mx - (mx - view.x) * f; view.z = mz - (mz - view.z) * f; draw(); hash(); fetchArea(); };
+const STATES = ['measured', 'junction', 'no roadbed', 'structure', 'off the line'], SRCS = ['roadbed', 'roadbed shared', 'CSCL width', 'class rule', 'interpolated'];
+function clickAt(e) {
+  if (!data) return; const st = data.st; const x = view.x + (e.clientX * devicePixelRatio - cv.width / 2) / S(), z = view.z + (e.clientY * devicePixelRatio - cv.height / 2) / S();
+  let best = -1, bd = 1e9; for (let k = 0; k < st.i.length; k++) { const d = Math.hypot(st.x[k] - x, st.z[k] - z); if (d < bd) { bd = d; best = k; } }
+  if (best < 0 || bd > 15) return; pick = best; const k = best, rd = data.roads[st.road[k]];
+  const stt = rd.stretches.find(s => st.i[k] >= s.i0 && st.i[k] < s.i1) || {};
+  document.getElementById('info').textContent =
+    `${rd.name || '(no name)'} ${rd.cls}  road ${rd.key}\nway ${stt.way}  state ${STATES[st.state[k]]}  src ${SRCS[st.src[k]] || 'none'}\n` +
+    `edges L ${st.eL[k]} R ${st.eR[k]}  width ${st.eL[k] !== null && st.eR[k] !== null ? (st.eL[k] - st.eR[k]).toFixed(2) : '-'}\n` +
+    `lanes fwd ${stt.n_fwd} bwd ${stt.n_bwd} (${stt.lanes_src}) oneway ${stt.oneway}\nparking R ${stt.park_r} L ${stt.park_l} (${stt.park_src})  bike R ${stt.bike_r} L ${stt.bike_l} (${stt.bike_src})\n` +
+    `lane width ${st.lane_w[k]}  buffer ${st.buffer[k]}\nadjust: ${(stt.adjust || []).join(', ') || '-'}`;
+  draw();
+}
+async function jump(d) {
+  if (!pat) return; const [c, p] = pat.split(' | '); fk += d;
+  const r = await (await fetch(`/api/fail?check=${encodeURIComponent(c)}&pattern=${encodeURIComponent(p)}&k=${fk}`)).json();
+  if (!r.f) return; document.getElementById('fn').textContent = `${((fk % r.n) + r.n) % r.n + 1} / ${r.n}`;
+  view.x = r.f.x; view.z = r.f.z; view.w = Math.min(view.w, 200); hash(); fetchArea();
+}
+document.getElementById('next').onclick = () => jump(1); document.getElementById('prev').onclick = () => jump(-1);
+function layersUI() {
+  const el = document.getElementById('layers');
+  for (const k in LAYERS) { const l = document.createElement('label'); l.innerHTML = `<input type=checkbox ${LAYERS[k] ? 'checked' : ''}> ${k}`; l.firstChild.onchange = e => { LAYERS[k] = e.target.checked; draw(); }; el.appendChild(l); }
+}
+async function init() {
+  sizes(); layersUI();
+  meta = await (await fetch('/api/meta')).json();
+  const ps = document.getElementById('preset'); ps.innerHTML = '<option value="">go to…</option>' + meta.presets.map((p, k) => `<option value=${k}>${p.name}</option>`).join('');
+  ps.onchange = () => { const p = meta.presets[ps.value]; if (!p) return; view = { x: p.x, z: p.z, w: p.w }; hash(); fetchArea(); };
+  const pp = document.getElementById('pat');
+  pp.innerHTML = '<option value="">all failures</option>' + meta.patterns.map(p => `<option>${p.check} | ${p.pattern}</option>`).join('');
+  [...pp.options].forEach((o, k) => { if (k) o.textContent += ` (${meta.patterns[k - 1].n})`; o.value = k ? meta.patterns[k - 1].check + ' | ' + meta.patterns[k - 1].pattern : ''; });
+  pp.onchange = () => { pat = pp.value; fk = -1; hash(); if (pat) jump(1); else draw(); };
+  const h = decodeURIComponent(location.hash.slice(1));
+  if (h) { const [v, p] = h.split('|'); const [x, z, w] = v.split(',').map(Number); if (isFinite(x)) view = { x, z, w: w || 420 }; if (p) { pat = p; pp.value = p; } }
+  fetchArea();
+}
+onresize = () => { sizes(); draw(); fetchArea(); };
+init();
+</script></body></html>
