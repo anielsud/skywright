@@ -8,6 +8,18 @@ z = np.load(next(D / f'{p_}_{A}.npz' for p_ in ('rm32', 'rm34', 'rm31', 'rm25') 
 cx, cz = float(V[:, 0].mean()), float(V[:, 1].mean()); ymin = float(np.percentile(V[:, 2], 1))
 P = np.stack([V[T][:, :, 0] - cx, V[T][:, :, 2], V[T][:, :, 1] - cz], -1)
 cr = (P[:, 1, 0] - P[:, 0, 0]) * (P[:, 2, 2] - P[:, 0, 2]) - (P[:, 1, 2] - P[:, 0, 2]) * (P[:, 2, 0] - P[:, 0, 0]); P[cr > 0] = P[cr > 0][:, [0, 2, 1]]
+# kerb faces and walls (class 5) drawn last with smooth horizontal normals: a wall along an edge that zigzags by centimetres
+# reads as one surface, not a strip per segment catching the light differently
+o_ = np.argsort(cls == 5, kind='stable'); T, src, cls, P = T[o_], src[o_], cls[o_], P[o_]; NW0 = int((cls != 5).sum())
+from scipy.spatial import cKDTree as _KD
+_n = np.cross(P[NW0:, 1] - P[NW0:, 0], P[NW0:, 2] - P[NW0:, 0]); _n[:, 1] = 0; _n /= np.maximum(np.linalg.norm(_n, axis=1, keepdims=True), 1e-9)
+WN = _n.copy()
+if len(_n):
+    _c = P[NW0:].mean(1); _tr = _KD(_c[:, [0, 2]]); _acc = np.zeros_like(_n)
+    for i, js in enumerate(_tr.query_ball_point(_c[:, [0, 2]], 1.5)):
+        d_ = _n[js] @ _n[i]; _acc[i] = (_n[js] * np.sign(d_)[:, None] * (np.abs(d_) > 0.5)[:, None]).sum(0)
+    WN = _acc / np.maximum(np.linalg.norm(_acc, axis=1, keepdims=True), 1e-9)
+WN = np.repeat(WN, 3, 0).astype(np.float32)
 COL = {1: (0.36, 0.38, 0.41), 2: (0.85, 0.80, 0.69), 3: (0.37, 0.62, 0.33), 4: (0.23, 0.43, 0.65), 5: (0.55, 0.55, 0.55)}
 if 'layer' in z.files: COL[4] = (0.42, 0.40, 0.30)   # (the network builder's terrain; 5 its kerb faces and walls)
 FCOL = {1: (0.62, 0.30, 0.70), 2: (0.90, 0.68, 0.92), 3: (0.62, 0.45, 0.80), 4: (0.55, 0.35, 0.80)}
@@ -120,14 +132,15 @@ fill: <span class="sw" style="background:#9e4db3"></span>roadbed <span class="sw
 <script type="module">
 import * as THREE from 'three'; import {{ OrbitControls }} from 'three/addons/controls/OrbitControls.js'; import {{ CSS2DRenderer, CSS2DObject }} from 'three/addons/renderers/CSS2DRenderer.js';
 const dec = (s) => new Float32Array(Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer);
-const LS = dec("{b64(LS)}"), LCc = dec("{b64(LC)}"), LK = dec("{b64(LK)}"); const P = dec("{b64(P.reshape(-1, 3))}"), C0 = dec("{b64(C)}"), WP = dec("{b64(WP)}"); const YMIN = {ymin}, PINS = {json.dumps(pins)};
+const LS = dec("{b64(LS)}"), LCc = dec("{b64(LC)}"), LK = dec("{b64(LK)}"); const NW0 = {NW0}, WN = dec("{b64(WN)}"); const P = dec("{b64(P.reshape(-1, 3))}"), C0 = dec("{b64(C)}"), WP = dec("{b64(WP)}"); const YMIN = {ymin}, PINS = {json.dumps(pins)};
 const r = new THREE.WebGLRenderer({{antialias:true}}); r.setPixelRatio(devicePixelRatio); r.setSize(innerWidth, innerHeight); document.body.appendChild(r.domElement);
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0x15171a);
 const cam = new THREE.PerspectiveCamera(50, innerWidth/innerHeight, 0.5, 5000); cam.position.set(-220, 260, 260);
 const ctl = new OrbitControls(cam, r.domElement); ctl.update();
 scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x2a2620, 1.1)); const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(-200, 400, 150); scene.add(sun);
 const base = P.slice(), Cc = C0.slice(); const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('color', new THREE.BufferAttribute(Cc, 3));
-const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({{vertexColors:true, roughness:0.95, flatShading:true, side:THREE.DoubleSide}})); scene.add(mesh);
+geo.addGroup(0, NW0 * 3, 0); geo.addGroup(NW0 * 3, P.length / 3 - NW0 * 3, 1);
+const mesh = new THREE.Mesh(geo, [new THREE.MeshStandardMaterial({{vertexColors:true, roughness:0.95, flatShading:true, side:THREE.DoubleSide}}), new THREE.MeshStandardMaterial({{vertexColors:true, roughness:0.95, side:THREE.DoubleSide}})]); scene.add(mesh);
 const wire = new THREE.LineSegments(new THREE.WireframeGeometry(geo), new THREE.LineBasicMaterial({{color:0x000000, transparent:true, opacity:0.35}})); wire.visible = false; scene.add(wire);
 const wb = WP.slice(); const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(WP, 3)); const wm = new THREE.Mesh(wg, new THREE.MeshBasicMaterial({{color:0xff3030, transparent:true, opacity:0.6, side:THREE.DoubleSide}})); wm.visible = false; scene.add(wm);
 const lb = LS.slice(); const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.BufferAttribute(LS, 3)); lg.setAttribute('color', new THREE.BufferAttribute(LCc, 3));
@@ -148,7 +161,7 @@ document.getElementById('cl').onchange = lvis; document.getElementById('fw').onc
 document.getElementById('top').onchange = (ev) => {{ lmat.depthTest = emat.depthTest = !ev.target.checked; lmat.needsUpdate = emat.needsUpdate = true; }};
 let EX = 1;
 function setEx(e) {{ EX = e; for (let i = 1; i < P.length; i += 3) P[i] = (base[i] - YMIN) * e; for (let i = 1; i < WP.length; i += 3) WP[i] = (wb[i] - YMIN) * e;
-  geo.attributes.position.needsUpdate = true; geo.computeVertexNormals(); wg.attributes.position.needsUpdate = true; if (typeof lvis === 'function') lvis(); if (typeof evis === 'function') evis(); wire.geometry.dispose(); wire.geometry = new THREE.WireframeGeometry(geo); document.getElementById('exv').textContent = e + '×'; }}
+  geo.attributes.position.needsUpdate = true; geo.computeVertexNormals(); geo.attributes.normal.array.set(WN, NW0 * 9); geo.attributes.normal.needsUpdate = true; wg.attributes.position.needsUpdate = true; if (typeof lvis === 'function') lvis(); if (typeof evis === 'function') evis(); wire.geometry.dispose(); wire.geometry = new THREE.WireframeGeometry(geo); document.getElementById('exv').textContent = e + '×'; }}
 setEx(1); document.getElementById('ex').oninput = (ev) => setEx(+ev.target.value);
 document.getElementById('wire').onchange = (ev) => wire.visible = ev.target.checked; document.getElementById('walls').onchange = (ev) => wm.visible = ev.target.checked;
 let lo = Infinity, hi = -Infinity; for (let i = 1; i < base.length; i += 3) {{ lo = Math.min(lo, base[i]); hi = Math.max(hi, base[i]); }}

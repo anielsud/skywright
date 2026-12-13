@@ -527,9 +527,10 @@ def triangulate(region, lines_, area):
     if not np.isfinite(Xv).all(): print('  NONFINITE', (~np.isfinite(Xv)).any(1).sum(), len(Pv), flush=True)
     cen = Xv[Tv].mean(1); keep = shapely.contains_xy(G5(region), cen[:, 0], cen[:, 1]); return Xv, Tv[keep], lw
 VS, TS, CL, LY, WALL, PWALL = [], [], [], [], [], []
-def emit(X, Tt, grp_of, cls_of, z_of, layer, wall_ok, follow=None, weld=lambda g1, g2: 0.15, follow_cap=None, max_wall=None):
+def emit(X, Tt, grp_of, cls_of, z_of, layer, wall_ok, follow=None, weld=lambda g1, g2: 0.15, follow_cap=None, max_wall=None, follow_drop=None):
     """vertices split per group where groups meet (kerbs; two unjoined roads at different heights), z per (vertex, group) from
     z_of(group) (an array over X); a vertical face where a split's two copies differ by > 2 cm and wall_ok(g1, g2)"""
+    FG = () if follow is None else (tuple(follow) if isinstance(follow, (tuple, list)) else (follow,)); fcap = follow_cap if isinstance(follow_cap, dict) else {g: follow_cap for g in FG}
     base = sum(len(v) for v in VS); key = {}; Vn = []; zc = {g: z_of(g) for g in np.unique(grp_of)}
     for tri, g in zip(Tt, grp_of):
         for v in tri:
@@ -538,7 +539,7 @@ def emit(X, Tt, grp_of, cls_of, z_of, layer, wall_ok, follow=None, weld=lambda g
     gi_ = {}
     for (v, g), i in key.items():
         gi_[i] = g
-        if g != follow: cp.setdefault((v, g // 100000), []).append(i)
+        if g not in FG: cp.setdefault((v, g // 100000), []).append(i)
     for ids in cp.values():
         if len(ids) < 2: continue
         ids = sorted(ids, key=lambda i: Vn[i][2]); run = [ids[0]]
@@ -550,7 +551,7 @@ def emit(X, Tt, grp_of, cls_of, z_of, layer, wall_ok, follow=None, weld=lambda g
             run = [i]
     gv_ = {}   # (and eased: each owner's surface takes the weld's change, fading over 2 m from the seam - no sliver carrying it)
     for (v, g), i in key.items():
-        if g != follow: gv_.setdefault(g, []).append((v, i))
+        if g not in FG: gv_.setdefault(g, []).append((v, i))
     for g, vi in gv_.items():
         wi = [(v, i) for v, i in vi if i in dlt]
         if not wi: continue
@@ -562,12 +563,16 @@ def emit(X, Tt, grp_of, cls_of, z_of, layer, wall_ok, follow=None, weld=lambda g
             ok = np.isfinite(dd)
             if not ok.any(): continue
             w_ = 1.0 / (dd[ok] + 0.05); u = 1.0 - dd[ok].min() / 2.0; Vn[i] = (Vn[i][0], Vn[i][1], Vn[i][2] + float((w_ * dw[jj[ok]]).sum() / w_.sum()) * u * u * (3 - 2 * u))
-    if follow is not None:   # (the terrain meets a road, sidewalk or median edge at its height - the highest where several meet - never its own)
+    if FG:   # (the terrain meets a road, sidewalk or median edge at its height - the highest where several meet - never its own)
         oth = {}
         for (v, g), i in key.items():
-            if g != follow: oth[v] = max(oth.get(v, -1e9), Vn[i][2])
+            if g not in FG: oth[v] = max(oth.get(v, -1e9), Vn[i][2])
         for v, zz in oth.items():
-            if (v, follow) in key: i = key[(v, follow)]; Vn[i] = (Vn[i][0], Vn[i][1], zz if follow_cap is None else min(zz, follow_cap[v]))   # (never above a deck over it)
+            for fg in FG:
+                if (v, fg) in key:
+                    i = key[(v, fg)]; z_ = zz if fcap[fg] is None else min(zz, fcap[fg][v])   # (never above a deck over it)
+                    if follow_drop is not None and z_ > follow_drop[v] + 1.0: z_ = follow_drop[v]   # (nor up a road crossing over a gap between decks - the road's side drops to it)
+                    Vn[i] = (Vn[i][0], Vn[i][1], z_)
     Tn = np.array([[key[(v, g)] + base for v in tri] for tri, g in zip(Tt, grp_of)]); VS.append(np.array(Vn)); TS.append(Tn); CL.append(np.asarray(cls_of)); LY.append(np.full(len(Tt), layer))
     E = {}
     for tri, g in zip(Tt, grp_of):
@@ -575,8 +580,13 @@ def emit(X, Tt, grp_of, cls_of, z_of, layer, wall_ok, follow=None, weld=lambda g
     Va = np.array(Vn); REP['walls_by'] = REP.get('walls_by', {})
     for (a_, b_), gs in E.items():
         gs = sorted(gs)
-        if len(gs) != 2 or not wall_ok(gs[0], gs[1]): continue
+        if len(gs) != 2: continue
+        ft = (gs[0] in FG) != (gs[1] in FG)   # (terrain held below a road over it - a deck's footprint, a gap between decks: the road's side down to it)
+        if not ft and not wall_ok(gs[0], gs[1]): continue
         pa, pb, qa, qb = key[(a_, gs[0])], key[(a_, gs[1])], key[(b_, gs[0])], key[(b_, gs[1])]
+        if ft:
+            if min(abs(Va[pa, 2] - Va[pb, 2]), abs(Va[qa, 2] - Va[qb, 2])) > 1.0: PWALL.append([Va[pa], Va[qa], Va[qb]]); PWALL.append([Va[pa], Va[qb], Va[pb]])
+            continue
         if max(abs(Va[pa, 2] - Va[pb, 2]), abs(Va[qa, 2] - Va[qb, 2])) < 0.02: continue
         if max_wall is not None and max(abs(Va[pa, 2] - Va[pb, 2]), abs(Va[qa, 2] - Va[qb, 2])) > max_wall: continue   # (no curtain: an edge in the air)
         WALL.append([Va[pa], Va[qa], Va[qb]]); WALL.append([Va[pa], Va[qb], Va[pb]])
@@ -626,10 +636,19 @@ zd = dem_at(X)
 if DCH:   # (terrain never above a deck it lies under or beside: within 2 m of a deck it stays 15 cm below it)
     nd = shapely.contains_xy(DECKFP.buffer(2.0), X[:, 0], X[:, 1]) & ~inc[1] & ~inc[2] & ~inc[3]
     if nd.any():
-        DL = [li for li in LIVE if M[li]['dk'].any()]; zdk_ = blend_z(X[nd], DL, True); zd[nd] = np.minimum(zd[nd], zdk_ - 0.15); REP['terrain_lowered_under_decks'] = int((zd[nd] == zdk_ - 0.15).sum())
+        DL = [li for li in LIVE if M[li]['dk'].any()]; zdk_ = blend_z(X[nd], DL, True)
+        gap = shapely.contains_xy(DECKFP.buffer(6.0).buffer(-6.0), X[nd, 0], X[nd, 1])   # (a gap under 12 m between decks - carriageways in a cut, a gore: the decks' level, as under them)
+        low = gap | (zd[nd] - zdk_ < 1.0)   # (beside a deck: only terrain poking just above it is lowered; ground standing higher meets it with a wall - a cut, a portal - never a fin)
+        zd[nd] = np.where(low, np.minimum(zd[nd], zdk_ - 0.15), zd[nd]); REP['terrain_lowered_under_decks'] = int((low & (zd[nd] == zdk_ - 0.15)).sum())
+    GP_ = shapely.contains_xy(DECKFP.buffer(6.0).buffer(-6.0).difference(DECKFP), X[:, 0], X[:, 1]); ZGAP = np.full(len(X), np.inf)   # (every vertex in a gap between decks, a road's edge too)
+    if GP_.any(): ZGAP[GP_] = blend_z(X[GP_], [li for li in LIVE if M[li]['dk'].any()], True) - 0.15
+    ge_ = GP_ & ~inc[1] & ~inc[2] & ~inc[3]; zd[ge_] = np.minimum(zd[ge_], ZGAP[ge_])   # (the terrain across the whole gap, not only its edges)
     UND = shapely.contains_xy(G5(DECKFP).buffer(-0.05), X[:, 0], X[:, 1]); ZUND = np.full(len(X), np.inf)   # (and under a deck, even where it meets a road or sidewalk hidden there)
     if UND.any(): ZUND[UND] = blend_z(X[UND], [li for li in LIVE if M[li]['dk'].any()], True) - 0.15
-else: ZUND = np.full(len(X), np.inf)
+    UNDE = shapely.contains_xy(G5(DECKFP).buffer(0.05), X[:, 0], X[:, 1]); ZUNDE = np.full(len(X), np.inf)   # (earth over a deck's footprint: below the deck at every vertex, its edge too - its own copy there; the
+    if UNDE.any(): ZUNDE[UNDE] = blend_z(X[UNDE], [li for li in LIVE if M[li]['dk'].any()], True) - 0.15   #  terrain outside keeps its height, and a portal wall joins them - never a fin leaning over the deck)
+    UT = (cls_g == 4) & shapely.contains_xy(G5(DECKFP), cen[:, 0], cen[:, 1]); grp[UT] = 400001
+else: ZUND = ZUNDE = ZGAP = np.full(len(X), np.inf)
 def z_ground(g):
     c, ld = g // 100000, g % 100000
     if c in (1, 3):
@@ -637,12 +656,12 @@ def z_ground(g):
     if c == 2:
         z = np.full(len(X), np.nan); vs = np.unique(Tg[grp == g]); tr_, zk_ = BTL[ld]; kq = min(8, len(zk_)); d_, i_ = tr_.query(X[vs], k=kq); d_, i_ = d_.reshape(len(vs), kq), i_.reshape(len(vs), kq)
         w_ = np.exp(-((d_ - d_[:, :1]) / 0.75) ** 2); z[vs] = (w_ * zk_[i_]).sum(1) / w_.sum(1) + 0.15 + 0.015 * np.minimum(d_[:, 0], 12.0); return z   # (the kerb heights near it blended - the nearest kerb point jumps between edges)
-    return np.minimum(np.where(inc[1], zr, np.where(inc[2], zs, np.where(inc[3], zr + 0.15, zd))), ZUND)
+    return np.minimum(np.where(inc[1], zr, np.where(inc[2], zs, np.where(inc[3], zr + 0.15, zd))), ZUNDE if g == 400001 else ZUND)
 if os.environ.get('NET_DBGT'):
     _p = np.array([list(map(float, os.environ['NET_DBGT'].split(',')))])
     for t in np.flatnonzero(shapely.contains_xy(shapely.polygons(X[Tg]), _p[0, 0], _p[0, 1])):
         g = grp[t]; zz = z_ground(g)[Tg[t]]; print('  DBGT tri', t, 'cls', cls_g[t], 'group', g, 'owner', KG[g % 100000] if g // 100000 in (1, 3) else None, 'z', np.round(zz, 2), 'xy', np.round(X[Tg[t]], 2).tolist(), flush=True)
-emit(X, Tg, grp, cls_g, z_ground, 0, lambda g1, g2: g1 // 100000 in (1, 2, 3) and g2 // 100000 in (1, 2, 3), follow=400000, follow_cap=ZUND, weld=lambda g1, g2: 0.5 if (g1 // 100000 in (1, 3) and g2 // 100000 in (1, 3) and lines_joined(KG[g1 % 100000][0], KG[g2 % 100000][0])) or (g1 // 100000 == 2 and g2 // 100000 == 2 and lines_joined(GL[g1 % 100000], GL[g2 % 100000])) else 0.15); tick('ground')
+GRP0 = grp.copy(); emit(X, Tg, grp, cls_g, z_ground, 0, lambda g1, g2: g1 // 100000 in (1, 2, 3) and g2 // 100000 in (1, 2, 3), follow=(400000, 400001), follow_cap={400000: ZUND, 400001: ZUNDE}, follow_drop=ZGAP, weld=lambda g1, g2: 0.5 if (g1 // 100000 in (1, 3) and g2 // 100000 in (1, 3) and lines_joined(KG[g1 % 100000][0], KG[g2 % 100000][0])) or (g1 // 100000 == 2 and g2 // 100000 == 2 and lines_joined(GL[g1 % 100000], GL[g2 % 100000])) else 0.15); tick('ground')
 
 # ---- 7. decks: the deck parts' 5 m pieces join where they touch at about one height (and are one road, or joined roads):
 # each structure one surface, its heights from its own roads' deck parts
@@ -795,7 +814,7 @@ if DCH:
                 if dz_ < 0.02 or dz_ > 1.0: continue   # (> 1 m: one passes over the other there - no face)
                 a3, b3, c3, d3 = (*q[i], za[i]), (*q[i + 1], za[i + 1]), (*q[i + 1], zb[i + 1]), (*q[i], zb[i])
                 WALL.append([a3, b3, c3]); WALL.append([a3, c3, d3]); REP['struct_faces'][2] += 1
-    SMESH['G'] = (VS[0], TS[0][CL[0] == 1]); SMESH['GA'] = (VS[0], TS[0])
+    SMESH['G'] = (VS[0], TS[0][CL[0] == 1]); SMESH['GA'] = (VS[0], TS[0][GRP0 != 400001])   # (the ground beside a deck - not the earth under it)
     for s, P_ in PREG.items():   # (a deck below the ground at its edge - a covered stretch, a tunnel's portal: the wall from its edge up to the ground there, never a hole into the dark)
         if s not in SMESH: continue
         q = np.asarray(shapely.get_coordinates(shapely.segmentize(P_.boundary, 0.5)))[:, :2]
@@ -825,6 +844,30 @@ if DCH:
             if max(top[i] - bot[i], top[i + 1] - bot[i + 1]) > 1.5 + lf: continue   # (no curtain: the two parted too far there)
             a3, b3, c3, d3 = (*far[i], top[i]), (*far[i + 1], top[i + 1]), (*far[i + 1], bot[i + 1]), (*far[i], bot[i])
             WALL.append([a3, b3, c3]); WALL.append([a3, c3, d3])
+    RS_ = ['G'] + [k for k in PREG if k in SMESH]; REP['portal_openings'] = 0
+    def road_at(Q, z0):   # (some road surface - the ground's, a deck's - within 0.6 m of z0 at each point)
+        ok = np.zeros(len(Q), bool)
+        for k in RS_: zz = mesh_z(k, Q); ok |= np.isfinite(zz) & (np.abs(zz - z0) < 0.6)
+        return ok
+    for L_ in (WALL, PWALL):   # (a face standing across a road - road at its foot on both sides, the road running on under what's above: a portal;
+        if not L_: continue    #  the road stays open to 4.9 m and only the headwall above stands, or nothing where the ground over it is lower)
+        A_ = np.array(L_, float).reshape(-1, 3, 3); tall = np.flatnonzero(A_[:, :, 2].max(1) - A_[:, :, 2].min(1) > 1.0)
+        if not len(tall): continue
+        mid, nrm, bot = [], [], []
+        for t in tall:
+            xy = A_[t, :, :2]; d_ = xy[np.argmax(np.hypot(*(xy - xy[0]).T))] - xy[0]; L2 = np.hypot(*d_)
+            nrm.append(np.array([-d_[1], d_[0]]) / max(L2, 1e-9) if L2 > 1e-3 else np.zeros(2)); mid.append(xy.mean(0)); bot.append(A_[t, :, 2].min())
+        mid, nrm, bot = np.array(mid), np.array(nrm), np.array(bot)
+        op = road_at(mid + 0.5 * nrm, bot) & road_at(mid - 0.5 * nrm, bot) & (np.abs(nrm).sum(1) > 0)
+        col = {}   # (each point's column over the whole face - a quad's two triangles each hold only one of a corner's copies)
+        for t in tall[op]:
+            for j in range(3): k_ = tuple(np.round(A_[t, j, :2] / 0.01).astype(int)); lo_, hi_ = col.get(k_, (np.inf, -np.inf)); col[k_] = (min(lo_, A_[t, j, 2]), max(hi_, A_[t, j, 2]))
+        for t in tall[op]:
+            for j in range(3):
+                lo_, hi_ = col[tuple(np.round(A_[t, j, :2] / 0.01).astype(int))]
+                if hi_ - lo_ > 0.02 and A_[t, j, 2] < lo_ + 1e-6: A_[t, j, 2] = min(lo_ + 4.9, hi_)
+            REP['portal_openings'] += 1
+        L_[:] = [list(map(tuple, tri)) for tri in A_]
 tick('decks')
 
 # ---- 8. out: the mesh, the kerb lines (viewer), the report
