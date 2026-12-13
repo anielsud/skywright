@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stage browser</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{ "imports": { "three": "/vendor/three.module.min.js" } }</script>
+</head>
+<body>
+<div id="app">
+  <aside id="rail">
+    <header>
+      <div class="brand">Road pipeline <span class="sep">/</span> <select id="areaSel" title="Area"></select></div>
+      <div class="nav"><button id="prev" title="Previous stage (←)">&#8249;</button><button id="next" title="Next stage (→)">&#8250;</button></div>
+    </header>
+    <ol id="stages"></ol>
+    <footer>Arrow keys step through stages. Click a road for its profile.</footer>
+  </aside>
+
+  <main id="main">
+    <div id="view">
+      <canvas id="gl"></canvas>
+      <div id="toolbar">
+        <div class="grp">
+          <button id="topBtn" title="Look straight down, north up">Top-down</button>
+          <button id="resetBtn" title="Back to the overview">Reset view</button>
+        </div>
+        <label class="grp" title="Exaggerate heights to see small level changes">Height <input id="exag" type="range" min="1" max="5" step="0.5" value="1"><output id="exagOut">1×</output></label>
+        <div class="grp seg" id="wsGrp" title="Lengthen whiskers so small moves are visible">Whiskers
+          <button data-ws="1">×1</button><button data-ws="5">×5</button><button data-ws="20">×20</button></div>
+        <label class="grp chk" title="Show the final surface as quiet grey ground under layers that are not a surface themselves"><input id="ground" type="checkbox" checked> Ground</label>
+        <label class="grp chk" title="Compare with the previous stage: overlay its line layers faintly"><input id="cmp" type="checkbox"> <span id="cmpTxt">Overlay previous</span></label>
+      </div>
+      <div id="tip" hidden></div>
+      <div id="roadLabel" hidden></div>
+      <div id="status"></div>
+      <div id="empty" hidden></div>
+    </div>
+    <section id="drawer" hidden>
+      <header>
+        <div id="roadTitle"></div>
+        <button id="closeRoad" title="Close (Esc)">&times;</button>
+      </header>
+      <div class="charts">
+        <div class="hwrap"><canvas id="hChart"></canvas></div>
+        <div class="wwrap"><div class="wlegend"></div><div class="wcv"><canvas id="wChart"></canvas></div></div>
+        <div class="rside"><div id="legend"></div><div id="readout"></div></div>
+      </div>
+    </section>
+  </main>
+
+  <aside id="side">
+    <section id="moved"></section>
+    <section><h3>Layers in this stage</h3><ul id="layers" class="layers"></ul></section>
+    <section id="pinnedSec" hidden><h3>Pinned from other stages</h3><ul id="pinned" class="layers"></ul></section>
+  </aside>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

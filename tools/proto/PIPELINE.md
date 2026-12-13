@@ -1,0 +1,181 @@
+# NYC road rebuild: stages, records and locks
+
+Agreed with the owner on 2026-12-13. Supersedes the open-problems list in `net/HANDOFF-2026-12-13.md`. Tracker: #638.
+
+## Principle
+
+Split by what the 2017 scan can see.
+
+- **Open ground** (seen from above, at ground level): heights from the DEM, materials from the city's outlines. No road
+  model decides geometry.
+- **Visible decks**: one surface per structure, from the scan's deck points.
+- **Hidden roads** (under a deck, in a tunnel, built after the scan): authored. A few height pins per road, eased between.
+
+Centimetre accuracy is not a goal. Tolerances of about 10 cm are fine.
+
+## Stages
+
+Each stage reads only the locked output of the stages above it and writes a file the stage browser can show.
+
+| # | Stage | Decides | Unit |
+|---|---|---|---|
+| 0 | Sources | What data we have, dated and aligned | tile (raster), city (vector) |
+| 1 | Observed | What the scan saw: ground height, deck tops, where it saw nothing | tile |
+| 2 | Network | Which roads exist, how they chain and connect, each one's level | road |
+| 3 | Heights | One height profile per road: measured, eased or pinned | road |
+| 4 | Plan shape | Centre line, width, kerbs, lane placement, merges, gores, junction areas | road |
+| 5 | Ground surfaces | The tile's whole ground: roadbed, junctions, medians, sidewalks, lots, terrain | tile |
+| 6 | Structures | Decks, walls, portals, piers, parapets | structure |
+| 7 | Lanes and markings | Lane lines, stop bars, crosswalks, traffic paths | road, then tile |
+| 8 | Game export | Chunk files, detail levels, physics | tile |
+| 9 | In game | Gates, shots, tablet check | place |
+
+## Phases (the same for every stage)
+
+1. **Define**: inputs, output file, the checks that say what "right" means.
+2. **Build** on the easy area (B).
+3. **View** in the stage browser.
+4. **Sweep** the tile classes: plain grid, boulevard with medians, viaduct crossing, stacked interchange, tunnel portal.
+5. **Accept and lock.**
+
+## Order of work
+
+1. Stages 0-4 citywide, as whole-road records. Lock stage 2 citywide, then 3, then 4.
+2. Then tile work, stages 5-9.
+
+Scope is the five boroughs. New Jersey stays on today's roads.
+
+## Locking
+
+- A stage's **output data** is what locks. Stage N can lock only when stage N-1 is locked for the same unit.
+- Unlocking a stage voids the later locks that depend on it, visibly.
+- Units that pass the stage's checks lock automatically. The owner reviews one example per class and every flagged
+  exception.
+- Locked data is a fixed end for its neighbours: later work treats it as a measurement and cannot move it.
+- Anything unresolved at a tile edge (an eased or hidden run, a structure) locks as one group with what it continues into.
+
+## The network record (stages 2-4)
+
+Fields marked **new** were found missing by the area B spike (2026-12-13).
+
+**Per road** (a way belongs to exactly one road; a road never revisits a node)
+
+| Field | Stage | Notes |
+|---|---|---|
+| id, name, class, OSM ways in order | 2 | |
+| one-way, lanes per direction | 2 | **new**; from tags, else CSCL, else a rule; record which |
+| level class per stretch: ground, deck, under, tunnel; seen or hidden | 2 | with the stations where each starts and ends |
+| height per station, with source: measured, eased, pinned | 3 | open ground reads the DEM; the profile matters on decks and hidden runs |
+| centre line and left/right carriageway edge per station | 4 | measured from the city roadbed; cannot be computed on the fly everywhere |
+| where the lanes sit across the roadbed (parking side, offset) | 4 | **new** |
+
+**Per junction or join**
+
+| Field | Stage | Notes |
+|---|---|---|
+| node identity, roads meeting, end-to-end or side join | 2 | |
+| which road continues which across a plain join | 2 | **new**; for unbroken lines |
+| junction area polygon | 4 | **new**; where paint stops, where stop bars and crosswalks go |
+
+**Per structure**
+
+| Field | Stage | Notes |
+|---|---|---|
+| footprint polygon | 2 | the bare-earth DEM drops under a deck, so the ground is cut here |
+| roads and junctions that ride it, roads under it | 2 | |
+| deck top heights, end heights tied to the ground at each end | 3 | **new** (end ties) |
+| clearance bound, with every hold reported | 3 | a bound, never a target |
+
+**Per lane** (stage 7 output, built from the above)
+
+| Field | Notes |
+|---|---|
+| path with heights from its own surface, link to the traffic graph's lane, merge and begin links | **new** |
+
+## Stage 8: whole-tile ground replacement
+
+Owner decision, 2026-12-13. A measured tile replaces the tile's **whole ground**, not a hole cut for the paved part.
+
+Why: the spike dropped measured roads into today's ground in area B. Today's game is more than 0.5 m off the DEM on 9% of
+one chunk's roadbed (up to 5 m, around the bridge), so the new roads stood above lots, buildings and deck ends that still
+sat at today's heights.
+
+Consequences to settle in stage 8's Define phase:
+
+- Everything that reads ground height takes it from the measured ground: lots and setbacks, buildings, trees, street
+  furniture, pedestrians, traffic.
+- The seam moves from "road edge against today's ground" to "measured tile against an unmeasured tile". It needs a
+  hand-over rule at tile edges.
+- Today's rule-built decks and tunnels inside a measured tile either move onto the measured ends or are replaced by stage 6.
+
+## Tools
+
+- Stage browser: `stages/` (`run.sh B C`, `serve.sh`, port 8371). Shows today's scripts; to be relabelled to these stages.
+- Citywide sources, network and census: `city/` (census page on port 8372).
+- Area B spike: `spike/`.
+
+## Amendments from stage 8's Define phase (2026-12-13, proposed; see `STAGE8-WHOLE-TILE.md`)
+
+Why today's game is off the measured ground near structures: NYC's current measured ground was built from USGS 3DEP
+tiles, which have holes around decks wider than the decks; the rebuild uses NOAA's 2017 1 ft bare-earth DEM. Streets near
+decks were graded on the holed ground, and the layout rules pull lots and banks toward them.
+
+- **Stages 0-1**: one DEM product for measured tiles (NOAA 2017), fetched as whole tiles, plus a map of where the DEM
+  sources disagree.
+- **Stage 5**: output covers the whole tile: lot, terrain, rail-bed and water kinds, and kerb and step faces.
+- **Stage 6**: adds retaining walls, and which chunks each structure spans.
+- **Stage 8** splits in two:
+  - **8a, ground input** (data only, non-local): rebuild the game's ground files from the one DEM for the measured chunks
+    and the ring round them, then rebake. Every existing consumer follows with no game-code change.
+  - **8b, surface export**: a whole-chunk surface file replacing the chunk's fine mesh behind the mesh's own interface.
+  - Unit: a measured set of whole chunks plus a ring, with structures at least 40 m clear of its edge.
+- **Records**: add a per-tile record (chunk set, DEM product and date, kinds, height grid, faces, neighbour edge heights),
+  walls per structure, deck-lane heights per lane.
+- **Tools**: the Node World and the bake tools (lanes, setbacks, ground map) do not apply a surface file today.
+
+## Requirement: the map continues cleanly past the baked area (owner, 2026-12-13)
+
+Outside the baked New York area the map must carry on cleanly, with sparser procedural content. The baked area's outer
+edge is therefore a designed hand-over, not a cut:
+
+- **Stages 2-4**: a road that leaves the baked area keeps its record up to the edge, with its height, width and lane count
+  at the edge stored, so whatever is generated outside can continue it.
+- **Stages 5 and 8**: the ground at the outer edge meets the outside ground with no step, by the same hand-over rule used
+  between a measured tile and an unmeasured one.
+- **Stage 9 check**: fly and drive across the outer edge at named spots; no step, gap, wall or road that ends in nothing.
+- The same applies at the inner boundary where the five boroughs meet New Jersey on today's roads.
+
+## Scope (owner, 2026-12-13)
+
+The rebuild covers the five boroughs **inside today's baked area** only. The baked area is not extended: southern Staten
+Island and the strip of Queens south of latitude 40.5644 (the OSM cache's edge) stay outside, and that edge is part of the
+clean-continuation boundary above.
+
+## Scope, corrected (2026-12-13, measured from the game's data)
+
+"Today's baked area" is the layout extent in `assets/real/nyc/layout/index.json`: 4,665 chunks of 500 m. The earlier
+wording in this file ("southern Staten Island and the Queens strip") was wrong. Outside the baked area: **all of Staten
+Island**, about 57 km² of southern Brooklyn and about 25 km² of southern Queens. In scope: 549 km² of city land and
+8,592 km of road. No roads are drawn outside the baked area today.
+
+- Hand-over crossings: 435 (236 at the baked edge in Brooklyn and Queens; 199 at the city line, mostly Westchester and
+  Nassau; 9 to New Jersey from Manhattan, mid-river, needing authored heights).
+- In-scope chunks outside the fine ground square have only the coarse far ground (about 117 m spacing; 1,742 km of road,
+  mostly north Bronx and east Queens). Stage 8a needs a ground target there.
+- Locks at stages 1-2 are on per-sample states and work units, not on whole groups.
+- Open policy questions: structures built after the 2017 scan; `covered` roads versus bored tunnels as level classes.
+
+Review queue: `~/.cache/skywright-real/nyc/planimetric/city/queue/queue.md`; map on port 8372.
+
+## Owner decisions on scope and defaults (2026-12-13, later; supersedes "keep to today's baked area")
+
+- **Scope is all five boroughs.** The rest is baked too: all of Staten Island, southern Brooklyn and southern Queens join
+  the rebuild. Hand-over crossings are then at the city line only. Extending the game's baked map there (ground, buildings,
+  trees, layout chunks) is new game-side work beyond roads; stages 0-4 cover it first.
+- **Structures built after the 2017 scan are `decide`**, worked through individually with the other unclear places. No
+  default, and no 2021 scan fetch (it did not help on the case explored earlier).
+- **Approved defaults** (queue patterns): 1 ground patch away from roads -> NOAA; 2 mixed surfaces -> keep samples on the
+  line between measured ends, ease the rest; 4 and 6 street under a structure -> the DEM when it meets both measured ends
+  within 0.3 m; 5 short tunnel with both portals measured -> straight slope if <= 150 m and <= 6%; 7 ground patch at a
+  road -> NOAA when the scan's ground at the road agrees within 0.3 m; 8 stacked levels -> OSM's level order when slopes
+  and clearances are plausible.
