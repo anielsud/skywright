@@ -127,12 +127,12 @@ export function cityGround(w, net, Hh, R, levelled = null) { // (levelled(x, z):
 // embankment/cutting width beside a road on a heightfield of spacing st (physics and the skirt meshes)
 export const skirtWidth = (st) => Math.min(60, st * 0.75 + 10);
 // The road surface index World.sampleGrid / groundAt read (built once the fine heights are carved)
-export function roadSurface(w, net) { const M = !!w.real?.structures; return new RoadSurface(w, allRoads(net).flatMap((rd) => (!inLayout(w, rd) ? [rd] : !(rd.bridge?.some(Boolean) || rd.tube?.some(Boolean)) ? [] : M ? offPieces(rd) : [rd])), skirtWidth(w.hStep), w.detailGrid()[1] * 1.45, net.junctions); }
+export function roadSurface(w, net) { const M = !!w.real?.structures; return new RoadSurface(w, allRoads(net).flatMap((rd) => (!inLayout(w, rd) ? [rd] : !(rd.bridge?.some(Boolean) || rd.tube?.some(Boolean)) ? [] : M ? offPieces(rd, w.layout?.holes ? (x, z) => w.layout.holeAt(x, z) : null) : [rd])), skirtWidth(w.hStep), w.detailGrid()[1] * 1.45, net.junctions); }
 /* (the measured roads (#603 step 4c): a road the baked layout draws, with a deck or a tube: only its deck and tube stretches, each a
    piece of its own. Its stretches on the ground are the layout's; the whole road's surface, at the network's heights, stood up to a metre
    over the layout's tarmac past a deck's end (-15,-9: cars under it). Switch off: the whole road, as before) */
 const END_MIN = 1; // m
-function offPieces(rd) { const P = rd.pts, n = P.length, out = [], off = (i) => (rd.bridge?.[i] && rd.bridge?.[i + 1]) || (rd.tube?.[i] && rd.tube?.[i + 1]);
+function offPieces(rd, hole = null) { const P = rd.pts, n = P.length, out = [], off = (i) => ((rd.bridge?.[i] && rd.bridge?.[i + 1]) || (rd.tube?.[i] && rd.tube?.[i + 1])) && !(hole && hole((P[i].x + P[i + 1].x) / 2, (P[i].z + P[i + 1].z) / 2)); /* (hole: #638 step 8 prototype, a measured surface's decks there: layout/surface.js) */
   for (let a = 0; a + 1 < n; a++) { if (!off(a)) continue; let b = a + 1; while (b + 1 < n && off(b)) b++; const keep = []; for (let i = a; i <= b; i++) if (i === a || i === b || (Math.hypot(P[i].x - P[a].x, P[i].z - P[a].z) >= END_MIN && Math.hypot(P[i].x - P[b].x, P[i].z - P[b].z) >= END_MIN)) keep.push(i); /* (no point within END_MIN of the piece's ends: a deck's last segment 0.1 m long left the one before it a joint, its round end a disc of deck 5 m out over the approach past the deck's end, Cross Bronx ramp: cars 0.47 m under it) */
     const pk = (A) => (A ? keep.map((i) => A[i]) : A); out.push({ ...rd, pts: pk(P), bridge: pk(rd.bridge), tube: pk(rd.tube), span: pk(rd.span), closed: false, jn: [] }); a = b; }
   return out; } // (not a road the baked layout draws and drives, on the ground: decks and tubes are today's everywhere, #371)
@@ -329,6 +329,7 @@ export function buildRoadMeshes(w, net) {
     for (let i = 0; i < (closed ? n : n - 1); i++) {
       if (!isBr(rd, i)) { runLen = 0; continue; }
       if (performance.now() - tq > 4) { yield; tq = performance.now(); }
+      if (w.layout?.holes && w.layout.holeAt((P[i].x + P[(i + 1) % n].x) / 2, (P[i].z + P[(i + 1) % n].z) / 2)) { runLen = 0; continue; } /* (#638 step 8 prototype: a measured surface's deck there, layout/surface.js) */
       const j = (i + 1) % n, A = P[i], B = P[j], ra = jointRight(rd, i) || frame(P, i, closed)[1], rb = jointRight(rd, j) || frame(P, j, closed)[1];
       const dk = chunk ? Math.floor(A.x / chunk) + ',' + Math.floor(A.z / chunk) : ''; pos = decks.get(dk); if (!pos) decks.set(dk, (pos = []));
       const at = (p, r, o, dy) => [p.x + r.x * o, p.y + dy, p.z + r.z * o];

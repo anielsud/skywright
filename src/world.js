@@ -699,6 +699,7 @@ export class World {
   groundAt(x, z, y) {
     const e = 1.5, S = this.roadSurf, pad = this.pad?.ground(x, z, y); // the launch pad's slab, trench and stand deck
     if (pad) return pad;
+    if (this.layout?.holes && this.layout.on) { const D = this.layout.deckAt(x, z, y ?? Infinity); if (D) return D; } /* (#638 step 8 prototype: a measured deck, before today's) */
     if (S && S.q(x, z, true, y ?? Infinity)) return { h: S.y, n: new THREE.Vector3(-S.gx, 1, -S.gz).normalize(), type: 'runway' }; // (a bridge's deck, a tunnel's floor: before the layout, which is the ground under them)
     if (this.layout?.on) { const L = this.layout.ground(x, z); if (L) { if (L.type !== 'runway') { const wt = this.waterOver(x, z, L.h, true); if (wt) return wt; } return L; } } // (the baked layout's ground; water over it: a river under a bridge)
     const h = this.sampleGrid(x, z);

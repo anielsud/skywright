@@ -19,6 +19,8 @@ KE, KN = R * D2R * math.cos(LAT0 * D2R), R * D2R   # metres per degree lon / lat
 AREAS = {  # name: (cx, cz, half)
     'A': (-3090.0, -4038.0, 300.0),   # Bruckner merge, chunk -7,-9
     'B': (-5718.0, -2364.0, 300.0),   # Harlem Line cut, Concourse Village East bridge, E 156th St, chunk -12,-5
+    'C': (-8725.0, -3900.0, 375.0),     # GWB Manhattan approach: Trans-Manhattan Expwy trench, ramps, bus terminal (owner pins 14-21)
+    'D': (-7250.0, -4330.0, 300.0),   # Cross Bronx Expwy / Major Deegan stacked interchange, chunk -15,-9
 }
 
 def box(a):

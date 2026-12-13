@@ -20,7 +20,8 @@ import { cliffFor, cliffJob, cliffLevel, meshCliff } from './cliff.js';
 import { drawBuffers, railBuffers } from './draw.js';
 import { catIndex } from '../weld.js';
 import { groundGrid, latticeHeights } from './rules.js';
-import { MESH_CODE, meshKey, gHash } from './meshPack.js';
+import { MESH_CODE, meshKey, gHash, unpackMesh } from './meshPack.js';
+import { applySurface, mergeRails, holeTest } from './surface.js';
 import { SEG_N } from './walls.js';
 import { shareable, isShared, canShare } from '../ground.js';
 import { streamPool, jobStat } from '../pool.js';
@@ -71,7 +72,7 @@ export async function prefetchMeshes(dir, [x, z], reach = 2600) {
 const loader = new THREE.TextureLoader(), texCache = new Map();
 const tex = (name) => { if (!texCache.has(name)) { const t = loader.load(`tex/roads/${name}.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; texCache.set(name, t); } return texCache.get(name); };
 const SIDES = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-const NEAR_RAILS = ['sleeper', 'steel']; /* (a fine chunk's own rails and sleepers, one mesh: nearRails; in the order they were drawn as two, the sleepers' material first) */
+const NEAR_RAILS = ['sleeper', 'steel', 'paint']; /* (a fine chunk's own rails and sleepers, one mesh: nearRails; in the order they were drawn as two, the sleepers' material first) */
 const BLOCK = 4; /* (chunks a side of a block, whose coarse surfaces are drawn as one mesh: blockMesh) */
 const PARTS = ['tarmac', 'walk', 'track']; /* (a chunk's street ribbons, a mesh each: show; a coarse chunk's in its block's, blockMesh) */
 /* (#474, draws) arrays laid end to end, one geometry: L [{ pos, nrm, idx, attrs: { name: [array, size] } }], the attributes
@@ -134,6 +135,7 @@ export class Layout {
     this.clv = w.loc ? cliffLevel(w.qName) : 0; this.cl = this.clv ? cliffFor(w.loc.id) : null; if (!this.cl) this.clv = 0;
     if (this.cl) { const have = new Set(cs.map((c) => c.ix + ',' + c.iz)); for (const k of this.cl.chunks.keys()) if (!have.has(k)) { const [ix, iz] = k.split(',').map(Number); cs.push({ ix, iz, file: null, cliff: true }); } }
     this.cliffGroup = new THREE.Group(); this.cliffGroup.name = 'layoutCliff'; freeze(this.cliffGroup, true); /* (the fine chunks with cliff detail: their own gpu_bench owner, #584) */ this.index = new Map(cs.map((c) => [c.ix + ',' + c.iz, c])); this.chunks = new Map(); this.active = new Map(); this.act = new Map(); this.queue = new Map(); this.busy = 0; this.loading = 0; this.uids = 0; this.done = []; this.cam = { x: 0, z: 0 }; this.vel = { x: 0, z: 0, t: 0, px: 0, pz: 0 }; this.drawn = new Set(); this.need = new Set(); this.workers = [];
+    /* (#638 step 8 prototype: the measured surfaces' holes, index sh: holeAt) */ { const H = new Map(); for (const [k, e] of this.index) if (e.sh) H.set(k, holeTest({ ...e.sh, bits: Uint8Array.from(atob(e.sh.bits), (ch) => ch.charCodeAt(0)), packed: 1 })); this.holes = H.size ? H : null; }
     // the drawn chunks, a byte a chunk over the square holding every baked chunk (drawnOver; New York's reach past the hi
     // square); the shaders' copy is the window about the camera (WIN: winSync)
     const S = this.size, ix0 = Math.min(0, ...cs.map((c) => c.ix)), iz0 = Math.min(0, ...cs.map((c) => c.iz)); this.gx0 = ix0 * S; this.gz0 = iz0 * S; this.gn = Math.max(1, ...cs.map((c) => Math.max(c.ix - ix0, c.iz - iz0) + 1));
@@ -240,6 +242,7 @@ export class Layout {
     let c = this.chunks.get(k); if (c) return c.ready.then(() => c); const e = this.index.get(k);
     c = { k, uid: ++this.uids, ix: e.ix, iz: e.iz, cx: (e.ix + 0.5) * this.size, cz: (e.iz + 0.5) * this.size, m: {}, phys: null, mesh: null, shown: null, asked: new Set() }; this.chunks.set(k, c);
     this.meshesOf(c, e); // (the bake's meshes, fetched beside the file: the job waits for them, pump)
+    this.surfOf(c, e); /* (#638 step 8 prototype: its measured surface, surface.js) */
     const P = PREMESH.get(this.dir), pre = e.file && (this.pre?.get(e.file) || P?.pts.get(e.file)); if (pre) { this.pre?.delete(e.file); P?.pts.delete(e.file); c.buf = pre; c.L = decodeLayout(pre); c.ready = Promise.resolve(); return c.ready.then(() => c); } // (fetched with the place: realworld.js loadReal)
     if (!e.file) { c.buf = groundBytes(e.ix, e.iz, !!this.w.loc.city).buffer; c.L = decodeLayout(c.buf); c.ready = Promise.resolve(); return c.ready.then(() => c); } // (only ground: worked out, not fetched)
     this.loading++; c.ready = (async () => {
@@ -249,6 +252,15 @@ export class Layout {
   // the bake's fine points of a chunk (#475, meshPack.js: the first ~70% of fine meshing, which was ~95% of the workers'
   // time), fetched as soon as its file is: c.wait while they come; c.baked { pts, mg } once in. Only if they're today's
   // (bakedOk: the mesh code and ground grid as baked) and the bake made them (e.pm).
+  /* (#638 step 8 prototype) a chunk's measured surface file (index sf: written only for a place whose roads.json has "surface"),
+     fetched beside its file: its fine job waits for it (c.sfWait); c.sf the decompressed bytes */
+  surfOf(c, e) {
+    if (!e.sf) return; c.sfWait = true; this.loading++;
+    fetch(this.dir + e.sf).then((r) => { if (!r.ok) throw new Error(e.sf + ' ' + r.status); return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }).then((b) => { c.sf = b; })
+      .catch((err) => console.warn('[layout] measured surface', c.k, err?.message || err)).finally(() => { c.sfWait = false; if (!--this.loading || this.queue.size) this.pump(); });
+  }
+  // a measured surface's hole (index sh, surface.js): today's bridge decks not drawn or stood on there (roads.js)
+  holeAt(x, z) { if (!this.holes) return false; const h = this.holes.get(Math.floor(x / this.size) + ',' + Math.floor(z / this.size)); return !!h && h(x, z); }
   meshesOf(c, e) {
     if (!e.pm || globalThis.SKY_BAKED_MESH === false) return;
     { const P = PREMESH.get(this.dir), pts = P?.pts.get(e.pm); if (pts && this.bakedNow() === true) { P.pts.delete(e.pm); c.baked = { pts, mg: e.mg }; return; } } // (fetched with the place: in hand now, #409)
@@ -289,7 +301,7 @@ export class Layout {
   pump() {
     if (this.hold) return; // (early: every ask in first, then given out in order)
     while (this.queue.size && (!this.workers.length || this.busy < this.workers.length * this.depth())) {
-      let best = null, bp = Infinity; for (const [q, [c, level]] of this.queue) { if (c.wait) continue; const p = this.prio(c, level); if (p < bp) { bp = p; best = q; } } // (c.wait: its baked meshes on their way, meshesOf)
+      let best = null, bp = Infinity; for (const [q, [c, level]] of this.queue) { if (c.wait || c.sfWait) continue; const p = this.prio(c, level); if (p < bp) { bp = p; best = q; } } // (c.wait: its baked meshes on their way, meshesOf)
       if (best == null) break;
       if (bp >= 2e5 && (this.giving || (this.loading && this.eager()))) break; // (the first view's fine far off waits for every fetch: a worker isn't taken from what the loading screen waits for)
       const [c, level, tAsk] = this.queue.get(best); this.queue.delete(best); jobStat('layout.' + level, 'queue', performance.now() - tAsk); const { grid, G } = this.lattice(c.L), edgeH = this.edgeH(c), wl = this.w.waterLevel; // (the water drawn only where the World has some: show)
@@ -299,8 +311,8 @@ export class Layout {
       // byte (#475: every New York edge chunk checked; they were ~15% of the chunks, meshed in full at ~3x the cost))
       const B = c.baked, baked = level === 'fine' && B?.pts && gHash(G) === B.mg ? B.pts : null; if (baked) B.pts = null; if (this.stats) this.stats[baked ? 'baked' : 'meshedLive'] = (this.stats[baked ? 'baked' : 'meshedLive'] || 0) + 1;
       if (level === 'fine') jobStat('layout.fine', 'n_' + (baked ? 'baked' : this.liveWhy(c, B)), 0); // (flight_perf jobs: how many fine meshes from the bake's points, and why not)
-      if (this.workers.length) { const P = this.pool, wk = this.workers.reduce((a, b) => (P.load(b) < P.load(a) ? b : a)); wk.lay.push({ gen: this.gen, k: c.k + ':' + level }); this.busy++; const cliff = this.cliffOf(c, level); wk.w.postMessage({ k: 'layout', gen: this.gen, id: c.k, uid: c.uid, buf: c.buf.slice(0), grid, G, level, edgeH, wl, baked, cliff }, [G.buffer, ...(baked ? [baked] : []), ...(cliff ? [cliff.R.buffer] : [])]); } // (the least loaded: a worker held for a city or road job counts as busy, pool.js)
-      else { const m = meshCliff(c.L, grid, G, level, edgeH, baked, this.cliffOf(c, level)), d = this.mats ? drawBuffers(m, wl) : null; if (d) d.rails = level === 'fine' ? railBuffers(c.L, m) : null; this.got(c, level, m, d); } // (Node: no workers; the same functions)
+      if (this.workers.length) { const P = this.pool, wk = this.workers.reduce((a, b) => (P.load(b) < P.load(a) ? b : a)); wk.lay.push({ gen: this.gen, k: c.k + ':' + level }); this.busy++; const cliff = this.cliffOf(c, level); wk.w.postMessage({ k: 'layout', gen: this.gen, id: c.k, uid: c.uid, buf: c.buf.slice(0), grid, G, level, edgeH, wl, baked, cliff, sf: level === 'fine' && c.sf ? c.sf.slice(0) : null }, [G.buffer, ...(baked ? [baked] : []), ...(cliff ? [cliff.R.buffer] : [])]); } // (the least loaded: a worker held for a city or road job counts as busy, pool.js)
+      else { const m = meshCliff(c.L, grid, G, level, edgeH, baked, this.cliffOf(c, level)), sx = level === 'fine' && c.sf ? applySurface(m, unpackMesh(c.sf)) : null, d = this.mats ? drawBuffers(m, wl) : null; if (d) d.rails = level === 'fine' ? railBuffers(c.L, m) : null; if (d && sx) d.rails = mergeRails(d.rails, sx); this.got(c, level, m, d); } // (Node: no workers; the same functions)
     }
   }
   // (#565) a chunk's cliff detail for this mesh (cliff.js cliffJob; null: none); c.cliff: its fine mesh has some (drawn in cliffGroup)
@@ -331,7 +343,7 @@ export class Layout {
     c.m[level] = m; if (d) (c.d ||= {})[level] = d; this.dueDirty = true;
     const st = this.stats; this.ringCheck();
     if (level === 'fine' && !c.phys) { // physics starts with the fine mesh
-      c.phys = physIndex(c.L, m); this.active.set(c.k, c); this.act.set(akey(c.ix, c.iz), c); this.on = true;
+      c.phys = physIndex(c.L, m); if (m.deckS) c.deckPhys = physIndex(c.L, m.deckS); /* (#638 step 8: the measured decks, deckAt) */ this.active.set(c.k, c); this.act.set(akey(c.ix, c.iz), c); this.on = true;
       sharePhys(m, c.phys); if (this.chunkSubs) for (const f of this.chunkSubs) f(c, true);
       if (this.mats) this.railsFor(c, d?.rails);
       if (this.wallsOn && m.walls?.length) this.wallsFor(c, m.walls);
@@ -476,7 +488,7 @@ export class Layout {
   // a chunk's railways (draw.js railBuffers, made in the worker): their meshes, and a rail bridge's piers down to today's
   // ground (the World's terrain: here)
   railsFor(c, rb) {
-    if (!rb) return; const A = {}; for (const k of Object.keys(rb.pos)) A[k] = [rb.pos[k], rb.nrm[k], rb.idx[k]];
+    if (!rb) return; const A = {}; for (const k of Object.keys(rb.pos)) A[k] = [rb.pos[k], rb.nrm[k], rb.idx[k], rb.col?.[k]]; /* (col: a colour a corner, the measured surface's markings: surface.js) */
     // (a deck's piers, where it's 3 m or more over the ground: with the deck)
     const pr = [], pn = [], R = rb.piers, quad = (a, b, cc, d) => { for (const [p, q, r] of [[a, b, cc], [a, cc, d]]) { const ux = q[0] - p[0], uy = q[1] - p[1], uz = q[2] - p[2], vx = r[0] - p[0], vy = r[1] - p[1], vz = r[2] - p[2], nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz) || 1; for (const v of [p, q, r]) { pr.push(v[0], v[1], v[2]); pn.push(nx / l, ny / l, nz / l); } } }; /* (flat normals, as computeVertexNormals gave them) */
     for (let q = 0; q < R.length; q += 6) { const x = R[q], z = R[q + 1], top = R[q + 2], gy = this.w.sampleGrid(x, z); if (top - gy < 3) continue; const ux = R[q + 3], uz = R[q + 4], hx = 0.8, hz = R[q + 5], cx = (a, o) => [x + ux * a - uz * o, z + uz * a + ux * o];
@@ -497,8 +509,8 @@ export class Layout {
     if (c.railNear && !want) { for (const m of c.railNear) { this.group.remove(m); m.geometry.dispose(); } c.railNear = null; }
     if (!want || c.railNear) return; c.railNear = [];
     /* (#474: the rails and the sleepers one mesh, one draw: each one's colour, metalness and roughness per vertex, railPair) */
-    const L = []; for (const k of NEAR_RAILS) { const a = c.railArr[k]; if (!a || !a[0].length) continue; const nv = a[0].length / 3, m = this.mats[k], col = new Float32Array(nv * 3), mr = new Float32Array(nv * 2);
-      for (let v = 0; v < nv; v++) { col[v * 3] = m.color.r; col[v * 3 + 1] = m.color.g; col[v * 3 + 2] = m.color.b; mr[v * 2] = m.metalness; mr[v * 2 + 1] = m.roughness; }
+    const L = []; for (const k of NEAR_RAILS) { const a = c.railArr[k]; if (!a || !a[0].length) continue; const nv = a[0].length / 3, m = this.mats[k] || { color: { r: 1, g: 1, b: 1 }, metalness: 0, roughness: 0.85 }, col = new Float32Array(nv * 3), mr = new Float32Array(nv * 2); /* (paint: the measured surface's markings, their colours a corner, a[3]) */
+      for (let v = 0; v < nv; v++) { col[v * 3] = m.color.r; col[v * 3 + 1] = m.color.g; col[v * 3 + 2] = m.color.b; mr[v * 2] = m.metalness; mr[v * 2 + 1] = m.roughness; } if (a[3]) col.set(a[3]);
       L.push({ pos: a[0], nrm: a[1], idx: a[2], attrs: { color: [col, 3], aMR: [mr, 2] } }); }
     if (!L.length) return;
     const me = new THREE.Mesh(catParts(L), this.mats.railPair); me.receiveShadow = true; me.name = 'layout rails ' + c.k + ' near'; this.group.add(me); c.railNear.push(me);
@@ -725,6 +737,12 @@ export class Layout {
         const r = runs[L[q]], P = r.pts, k = L[q + 1], ax = P[k], az = P[k + 1], ex = P[k + 2] - ax, ez = P[k + 3] - az, l = ex * ex + ez * ez, t = l ? Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l)) : 0, px = ax + ex * t, pz = az + ez * t, d = Math.hypot(x - px, z - pz);
         if (d < bd || (d === bd && best && o < bo)) { bd = d; bo = o; const ll = Math.sqrt(l) || 1; let nx = -ez / ll, nz = ex / ll; if ((x - px) * nx + (z - pz) * nz < 0) { nx = -nx; nz = -nz; } best = { px, pz, nx, nz, d, hw: r.hw, pave: r.pave }; } } }
     return best;
+  }
+  // (#638 step 8 prototype) a measured deck at (x, z) for a point at height y (World.groundAt): the ground for anything
+  // not well below it (1.5 m, as RoadSurface's decks), else null
+  deckAt(x, z, y = Infinity) {
+    const c = this.at(x, z); if (!c?.deckPhys) return null; const o = this.out, h = physAt(c.L, c.m.fine.deckS, c.deckPhys, x, z, o); if (!(h === h) || h > y + 1.5) return null;
+    return { h, n: new THREE.Vector3(0, 1, 0), type: 'runway', deck: true };
   }
   // World.groundAt's answer inside an active chunk (null outside): height, normal, surface type
   ground(x, z) {
