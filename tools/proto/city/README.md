@@ -117,3 +117,32 @@ python3 tools/proto/city/audit_draw.py     # the audit panels (queue/audit/sheet
 Outputs in `queue/`; `units.py` also writes `queue/review/` for the review tool (`tools/proto/review/README.md`: per-sample
 states and unit membership, run ends, over-the-road reading flags, deck layer identities, road labels, today's game heights
 from `origin/main`'s `net.bin.gz` read with `git show`, crossings by unit). The census map (`census_view/`, port 8372) opens in "What needs doing" mode, which reads `queue/view/`.
+
+## Data-quality fixes (2026-12-13, late)
+
+- **Post-scan is judged from the scan, per deck run** (`observed_groups.py` `post_scan_check`). The census `post_scan` kind
+  (NBI year built >= 2017, never the reconstruction year, or OSM construction tags) is only a candidate. Each deck-tagged
+  run of a candidate group is `contradicted` (the road model says deck; the 2017 points show none over >= 25 m or >= 30% of
+  it: the old ground at the DEM, points but no deck, or a > 1 m jump), `seen` (the scan sees the deck along it: not
+  post-scan, whatever NBI says) or `unclear` (scan points on < 50% of it; stays open). Fragments < 15 m take the verdict of
+  their way. Only contradicted and unclear runs are post-scan (`observed/post_scan.npy`); a cleared group takes
+  `kind_if_not_post_scan` (census). A contradicted run is never a v2b tag correction. Groups record `post_scan` (per-run
+  evidence, incl. the share inside the 2022 structure polygons).
+- **The reading of what is over the road** (`observed.py` `over_road()`, any tag class, applied in the verdict before the
+  zone-cut walk): a run of deck readings > 3 m over the DEM, <= 120 m, that the road's own profile cannot reach from either
+  side (each side's own reading within 40 m more than 1 m + 8% x distance below, the run > 2.5 m over the line between them),
+  with something over it (a crossing within 15 m, another way's deck or a railway bridge, a city structure polygon, or the
+  reading matching a higher road's deck within 1 m). With no own reading on a side, only samples matching the road over it;
+  on a deck-tagged road only an island <= 15 m amid hidden road. The samples become hidden; `h_over` keeps the reading;
+  `observed/over_road.json` lists the runs. Run: `observed.py --verdict-only`.
+- **Today's game height** (`units.py` `_game_match`): per sample the game roads within 8 m, scored by plan distance, height
+  against the sample's own (measured, else eased) and OSM layer; a min-sum path along each road with a multi-level
+  neighbourhood keeps one game road unless switching pays; `game_conf` 2 (no height given) where another level's best path
+  is within 3 of the chosen one. Ramp labels: nearest named road (way-level name) by path distance through unnamed roads,
+  against / with the traffic, within 400 m (1,200 m if none).
+- **Unit ids are stable** (`assign_ids`): matched by shared unresolved samples to the previous run's `queue/review/units.json`
+  (or `UNITS_PREV`); new units numbered after the highest old id. `AUDIT_FRESH=pattern,...` (with `UNITS_PREV`, `AUDIT_PREV`)
+  draws a fresh audit for defaults whose inputs changed; the others keep their earlier draw and verdicts.
+- Order after a verdict change: `observed.py --verdict-only`, `RULES=v1 observed_groups.py` (copy to `observed/rules_v1/`),
+  `observed_groups.py`, `observed_check.py`, `units.py`, `python3 audit_draw.py`. The outputs before these fixes are in
+  `city/prev_quality/`.

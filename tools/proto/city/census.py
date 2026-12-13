@@ -8,7 +8,10 @@ flagged crossings. Union-find over elements:
   - any two elements closer than D m (D chosen by looking at the four test areas, see report).
 Kinds (first that applies): post_scan, stacked, tunnel_short / tunnel_long, water_bridge, viaduct, overpass, unresolved, and for
 groups whose only cover is a railway bridge: rail_overpass / rail_viaduct (beyond the brief: elevated lines hide streets).
-All levels and visibility are tag-based guesses; post_scan is a guess from NBI year built / OSM tags.
+All levels and visibility are tag-based guesses; post_scan is a CANDIDATE from NBI year built (never the reconstruction year,
+which marks a rehabilitation) or OSM construction / start_date tags: stage 1 (observed_groups.py, post_scan_check) confirms it
+per deck run where the 2017 scan contradicts the deck, and clears it where the scan sees the deck along its length. Each
+post_scan group also records kind_if_not_post_scan, the kind it has when cleared.
 
 Outputs (OUTDIR): census.json, counts.txt, hardest.txt, census_report.json, view/*.json (for census_view/index.html).
 Run: <venv python> census.py [D]
@@ -357,33 +360,32 @@ def main():
         nlev = len(Ls); road_hidden = g['under_m'] - g['under_rail_only_m']
         has_road = bool(g['deck_w'] or g['tun_w'] or g['road_cover'])
         why = []
-        if (nbi_built_after or osm_post) and has_road:
-            kind = 'post_scan'
-            why.append('NBI year built ' + ','.join(sorted({str(r['built']) for r in nbi_built_after})) if nbi_built_after else 'OSM construction/start_date tag')
-        elif not g['deck_w'] and not g['tun_w'] and not g['osm_road_cover'] and (g['vec_m'] - (g['under_rail_only_m'] if g['rail_struct'] else 0) > 0 or g['untagged_m'] > 0) and not g['rail']:
-            kind = 'unresolved'; why.append('city vectors show a structure the OSM tags do not')
-        elif (g['rail'] or g['rail_struct']) and g['under_rail_only_m'] > 2 * (road_hidden + g['tunnel_m']) and (g['deck_m'] < 300 or g['under_rail_only_m'] > 10 * (road_hidden + g['tunnel_m'])):
-            kind = 'rail_viaduct' if g['par'] > PARALLEL or g['under_rail_only_m'] > 300 else 'rail_overpass'
-            why.append('mostly streets under an elevated railway')
-        elif g['tun_w'] and g['tunnel_m'] > max(g['deck_m'], road_hidden):
-            kind = 'tunnel_short' if g['tun_run'] < SHORT_TUNNEL else 'tunnel_long'
-            if g['deck_w']: why.append('tunnel with its portal ramps / decks')
-        elif not has_road and (g['rail'] or g['rail_struct']):
-            kind = 'rail_viaduct' if g['par'] > PARALLEL or g['under_rail_only_m'] > 300 else 'rail_overpass'
-        elif not has_road:
-            kind = 'unresolved'
-        elif nlev >= 3 or g['deck_under_deck'] or (g['par'] > PARALLEL and g['deck_w']):
-            kind = 'stacked'
-        elif g['tun_w'] and not g['deck_w']:
-            kind = 'tunnel_short' if g['tun_run'] < SHORT_TUNNEL else 'tunnel_long'
-        elif g['deck_w'] and (over_water_m > 10 or nbi_water) and g['under_m'] - g['under_rail_only_m'] < 20:
-            kind = 'water_bridge'
-        elif g['max_run'] > VIADUCT:
-            kind = 'viaduct'
-        elif g['deck_w']:
-            kind = 'overpass'
-        else:
-            kind = 'tunnel_short'
+        def kind_of(allow_post):
+            if allow_post and (nbi_built_after or osm_post) and has_road:
+                why.append('NBI year built ' + ','.join(sorted({str(r['built']) for r in nbi_built_after})) if nbi_built_after else 'OSM construction/start_date tag')
+                return 'post_scan'
+            if not g['deck_w'] and not g['tun_w'] and not g['osm_road_cover'] and (g['vec_m'] - (g['under_rail_only_m'] if g['rail_struct'] else 0) > 0 or g['untagged_m'] > 0) and not g['rail']:
+                why.append('city vectors show a structure the OSM tags do not'); return 'unresolved'
+            if (g['rail'] or g['rail_struct']) and g['under_rail_only_m'] > 2 * (road_hidden + g['tunnel_m']) and (g['deck_m'] < 300 or g['under_rail_only_m'] > 10 * (road_hidden + g['tunnel_m'])):
+                why.append('mostly streets under an elevated railway')
+                return 'rail_viaduct' if g['par'] > PARALLEL or g['under_rail_only_m'] > 300 else 'rail_overpass'
+            if g['tun_w'] and g['tunnel_m'] > max(g['deck_m'], road_hidden):
+                if g['deck_w']: why.append('tunnel with its portal ramps / decks')
+                return 'tunnel_short' if g['tun_run'] < SHORT_TUNNEL else 'tunnel_long'
+            if not has_road and (g['rail'] or g['rail_struct']):
+                return 'rail_viaduct' if g['par'] > PARALLEL or g['under_rail_only_m'] > 300 else 'rail_overpass'
+            if not has_road: return 'unresolved'
+            if nlev >= 3 or g['deck_under_deck'] or (g['par'] > PARALLEL and g['deck_w']): return 'stacked'
+            if g['tun_w'] and not g['deck_w']: return 'tunnel_short' if g['tun_run'] < SHORT_TUNNEL else 'tunnel_long'
+            if g['deck_w'] and (over_water_m > 10 or nbi_water) and g['under_m'] - g['under_rail_only_m'] < 20: return 'water_bridge'
+            if g['max_run'] > VIADUCT: return 'viaduct'
+            if g['deck_w']: return 'overpass'
+            return 'tunnel_short'
+        kind = kind_of(True)
+        # (post_scan is only a CANDIDATE: stage 1 (observed_groups.py) confirms it per deck run from the scan, or clears it; the
+        # kind the group has when it is cleared)
+        kind_else = kind_of(False) if kind == 'post_scan' else kind
+        if kind == 'post_scan': why[:] = why[:1]
         # difficulty (a guess): hidden metres dominate; extra levels, lower decks, flagged tags, post-scan add
         parts = [('hidden under decks', (g['under_m'] - g['under_rail_only_m']) * 1.0),
                  ('hidden under rail', g['under_rail_only_m'] * 0.4),
@@ -421,7 +423,7 @@ def main():
                          hidden_ways=[ways[i]['id'] for i in g['under_w']], ways=[ways[i]['id'] for i in allw], rail_covers=g['rail'],
                          roads=sorted({way_road[i] for i in allw}),
                          nbi=[dict(id=r['id'], built=r['built'], recon=r['recon'], carried=r['carried'], under=r['under']) for r in nb][:30],
-                         post_scan_evidence=why if kind == 'post_scan' else [], why_kind=why,
+                         post_scan_evidence=why if kind == 'post_scan' else [], why_kind=why, kind_if_not_post_scan=kind_else,
                          difficulty=round(score), difficulty_why=', '.join(top),
                          _outline=outline))
     print(f'records {time.time() - t0:.1f}s')

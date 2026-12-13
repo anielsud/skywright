@@ -46,18 +46,23 @@ $V -I tools/proto/review/snapshot.py         # re-snapshot the city products (af
   area / the new area; the kind of place, each with its counts and progress (n accepted / n drafts / n open). The line under
   the filters gives the same for the current place's kind and area. (Progress finds the units an answer touches by its ways,
   without solving: a long answer can count against a neighbour that shares a way.)
-- Deep links: `#u=<unit id>` and `#w=<OSM way id>`. Unit ids change from run to run (R0040 became R0082); way ids do not, so
-  the page writes both and resolves `#w=` through the server (`/api/way/<id>`) when the id is stale.
+- Deep links: `#u=<unit id>` and `#w=<OSM way id>`. Unit ids are now kept across runs where a unit holds the same unresolved
+  road (units.py `assign_ids`), but a split or new unit still gets a new id; way ids do not change, so the page writes both
+  and resolves `#w=` through the server (`/api/way/<id>`) when the id is stale. Restart the server with its full path
+  (`$V -I tools/proto/review/serve.py`) so `pkill -f "[r]eview/serve.py"` finds it.
 - Closed by a default: the header says which rule closed the place and what it set (units.py's `resolution`); the roads show
   the default's own profile (green): the DEM for defaults 4 and 6, the straight line between the measured ends for 5 and 8,
   the samples on the line for 2. **Overturn: reopen as decide** writes a `reopen` answer: the place is then solved as an open
   one, with the owner's pins. Deleting the reopen answer restores the default.
-- Readings of what is over the road (units.py's `over` flag: a deck reading on an under or tunnel way, the street over a bored
-  tunnel, water read as the road under a bridge) are struck through in the chart and left out of the solve; the samples join
-  the place's own run. "use flagged readings" puts them back.
-- Today's game (origin/main's `net.bin.gz`, matched to the samples by units.py) is a thin green line in the chart and the 3D
-  view, for deferred roads and "how does this compare with today". Matching at stacked levels is by height to the road's
-  measured neighbours, so it can hop between levels where the game has two roads close together.
+- Readings of what is over the road (units.py's `over` flag: 1 the deck of something over the road, found from the evidence
+  for any tag class by `city/observed.py` `over_road()` and already hidden upstream, so these samples are unmeasured in the
+  snapshot; 2 the street over a bored tunnel; 4 water read as the road under a bridge) are struck through in the chart and
+  left out of the solve; the samples join the place's own run. "use flagged readings" puts them back (for bit 1 there is no
+  reading left to put back; the dropped reading is `h_over` in `queue/review/samples.npz`).
+- Today's game (origin/main's `net.bin.gz`, matched to the samples by units.py `_game_match`) is a thin green line in the
+  chart and the 3D view, for deferred roads and "how does this compare with today". The game keeps no OSM way ids: the match
+  follows one game road along the road (a path solve with the sample's own height and the OSM layer), and where another game
+  level is about as likely no height is given (`game_conf` 2), so the line has a gap there instead of hopping levels.
 - An open-ended run (nothing fixed beyond it) carries on at the grade it arrives with for 30 m and is then left unsolved
   (dark grey, "needs a pin at the far end").
 - Unknown sample states (a newer units.py) are drawn as plain ground with a console warning; they never stop the page.

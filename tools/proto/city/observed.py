@@ -16,7 +16,8 @@ Per sample, from 1 m cells (a cell's height = the median of its points of one cl
   over1          class-1 points >= OVER1 m above the DEM in the centre window (structure or canopy; trucks are < 4.5 m)
   n_surf         distinct surfaces stacked at the sample: ground + deck cells of the band, split at LAYER_GAP, >= 2 cells each
 Verdict (see verdict()): seen-ground / seen-deck / hidden / no-data, with h = the road's own measured height and src
-(how it was measured: pts-centre, pts-band, dem).
+(how it was measured: pts-centre, pts-band, dem). A deck reading that is what is over the road (over_road(): the road's own
+profile cannot reach it, something else is over it) is hidden, its reading kept as h_over (flag over_road).
 
 Output: observed/observed.npz (aligned with samples.npz), observed/observed_report.json.
 Run: <venv python> -I observed.py [--blocks i,j;...] [--workers 3]
@@ -43,6 +44,14 @@ OVER_DECK = 3.0       # a deck layer this far above the road's own surface is on
 DECK_MIN = 0.5        # a deck-class surface this far above the DEM is a deck that has left the ground (lower: flagged deck_low)
 MIN_PTS = 3           # points needed for a surface
 JUMP_Z = 1.0          # consecutive measured samples (5 m apart) further apart than this are two different surfaces
+# the reading of what is over the road (over_road(); 2026-12-13): a short run of deck readings > OVER_DECK over the DEM that
+# the road's own profile cannot reach from either side, under another structure, is that structure, not the road
+OVR_MAX = 120.0       # m: longest such run (a road genuinely on a deck is on it along a longer run, with its ends tied in)
+OVR_REACH = 40.0      # m: how far along the road the own-profile reference on each side may be
+OVR_STEP = 2.5        # m: the run stands at least this far above the line between the two references ...
+OVR_GRADE = 0.08      # ... and each reference is further from the run's nearest sample than JUMP_Z + this grade x distance
+OVR_NEAR = 15.0       # m: a crossing this close to the run is a road over it
+OVR_ISLAND = 15.0     # m: on a deck-tagged road with no own reading either side, only an island this short amid hidden road
 
 
 def sample_meta():
@@ -196,6 +205,114 @@ def zones_at(x, z, M):
     return zc, zb
 
 
+OVER = None   # over_context(), set by main() before verdict()
+
+
+def over_context(M, ways):
+    """what can be over a road sample: crossings (two ways crossing with no shared node), OSM deck ways and railway bridges
+    (footprints, levels.halfwidth), and the city's transportation-structure polygons (2300 road, 2320 elevated railroad)"""
+    import shapely
+    from shapely.geometry import LineString
+    from levels import halfwidth
+    P = pickle.load(open(NET / 'levels.pkl', 'rb')); rails = P['rails']
+    road_of_way = np.full(len(ways), -1, np.int64)
+    for r, seq in enumerate(P['roads']):
+        for i, _ in seq: road_of_way[i] = r
+    cr = collections.defaultdict(list)
+    for c in P['crossings']:
+        for a, b in ((c['ia'], c['ib']), (c['ib'], c['ia'])): cr[a].append((c['x'], c['z'], b))
+    dk = [(i, w) for i, w in enumerate(ways) if w['deck']] + [(-1, w) for w in rails]
+    fp = [LineString(np.c_[w['x'], w['z']]).buffer(halfwidth(w) if i >= 0 else 3.0, cap_style='flat') for i, w in dk]
+    ts = shapely.union_all([g.buffer(0) for g, p in city.shapes('transport_struct') if p['feat_code'] in ('2300', '2320')]); shapely.prepare(ts)
+    return dict(cross=cr, deck_ways=[i for i, _ in dk], deck_L=[(w['L'] if i >= 0 else 1) for i, w in dk], deck_tree=shapely.STRtree(fp), struct=ts,
+                own_deck=np.array([bool(w['deck']) for w in ways]), way_id=np.array([w['id'] for w in ways]), L=np.array([w['L'] for w in ways]), road_of_way=road_of_way)
+
+
+def over_road(M, v, h, dem, C):
+    """the samples whose deck reading is what is over the road, not the road (2026-12-13). A run of consecutive deck readings on
+    one road, each > OVER_DECK over the DEM, at most OVR_MAX long, that the road's own profile cannot reach: the nearest own
+    reading on EACH side (seen ground, the DEM where nothing else, or a deck reading that is not itself a candidate; within
+    OVR_REACH) is more than JUMP_Z + OVR_GRADE x distance below the run's end, and the whole run stands > OVR_STEP over the
+    line between them; and something else is over it there: a crossing within OVR_NEAR, another way's deck or a railway
+    bridge (footprint), or a city structure polygon. A road whose own way is deck-tagged in OSM needs a way over it on a higher
+    level. Where one side (or both) has no own reading within reach (hidden or no data there), the run's reading must instead
+    BE the road over it: within JUMP_Z of another road's deck reading, 12 m away in plan, on a higher OSM level or crossing
+    this road (half the run's samples; only the matching samples are taken); on a road whose own way is deck-tagged, only as
+    an island (<= OVR_ISLAND, hidden road on both sides, every sample matching): a deck-tagged run seen along its length is
+    the road's own deck even where a higher deck is close. A road genuinely on a deck is not touched: its deck run ties into its own profile at a
+    plausible grade (approach spans, ramps), or is longer than OVR_MAX. Returns (sample indices, reasons Counter)."""
+    import shapely
+    road, s, wi, x, z = M['road'], M['s'], M['wi'], M['x'], M['z']; N = len(v)
+    with np.errstate(invalid='ignore'): cand = (v == 2) & np.isfinite(dem) & (h - dem > OVER_DECK)
+    st = np.flatnonzero(cand & ~np.r_[False, cand[:-1] & (road[1:] == road[:-1])])
+    out = []; why = collections.Counter(); over_road.recs = []
+    def ref(i, d):
+        j = i + d
+        while 0 <= j < N and road[j] == road[i] and abs(s[j] - s[i]) <= OVR_REACH:
+            if (v[j] == 1 and np.isfinite(h[j])) or (v[j] == 2 and not cand[j]): return j
+            j += d
+        return None
+    dk = np.flatnonzero(v == 2); DT = None
+    def matched(seg, own, r, Lown):
+        """the run's reading is another road's measured deck (within 1 m in height, 12 m in plan) that is on a higher level or
+        crosses this road"""
+        nonlocal DT
+        if DT is None:
+            from scipy.spatial import cKDTree
+            DT = cKDTree(np.c_[x[dk], z[dk]])
+        dd, jj = DT.query(np.c_[x[seg], z[seg]], k=16, distance_upper_bound=12.0)
+        hit = np.zeros(len(seg), bool)
+        for a in range(len(seg)):
+            for d_, j_ in zip(dd[a], jj[a]):
+                if not np.isfinite(d_): break
+                o = dk[j_]; ow = wi[o]
+                if road[o] == r or abs(h[o] - h[seg[a]]) > JUMP_Z: continue
+                if C['L'][ow] > Lown or any(other == ow for k in own for _, _, other in C['cross'].get(k, [])): hit[a] = True; break
+        return hit
+    for i0 in st:
+        i1 = i0
+        while i1 + 1 < N and cand[i1 + 1] and road[i1 + 1] == road[i0]: i1 += 1
+        why['runs'] += 1
+        if s[i1] - s[i0] + 5 > OVR_MAX: why['longer than OVR_MAX'] += 1; continue
+        ja, jb = ref(i0, -1), ref(i1, +1)
+        ba = ja is not None and h[i0] - h[ja] > JUMP_Z + OVR_GRADE * (s[i0] - s[ja])
+        bb = jb is not None and h[i1] - h[jb] > JUMP_Z + OVR_GRADE * (s[jb] - s[i1])
+        if (ja is not None and not ba) or (jb is not None and not bb): why['reachable from its own profile'] += 1; continue
+        seg = np.arange(i0, i1 + 1)
+        if ja is not None and jb is not None:
+            line = h[ja] + (s[seg] - s[ja]) / max(s[jb] - s[ja], 1.0) * (h[jb] - h[ja])
+            if not (h[seg] - line > OVR_STEP).all(): why['not clear of the line between its references'] += 1; continue
+        own = set(wi[seg].tolist()); r = road[i0]; Lown = max(C['L'][k] for k in own); osm_deck = any(C['own_deck'][k] for k in own)
+        mh = matched(seg, own, r, Lown); mt = mh.mean() >= 0.5
+        if ja is None or jb is None:   # (one side or both unjudgeable: only the samples that ARE the road over it)
+            flank = all(0 <= q < N and road[q] == r and v[q] == 3 for q in (i0 - 1, i1 + 1))
+            if not mt: why['no own reference on a side, and not matched to the road over it'] += 1; continue
+            if osm_deck and not (s[i1] - s[i0] + 5 <= OVR_ISLAND and flank and mh.all()):
+                why['deck-tagged, no own reference on a side, not an island of the deck over it amid hidden road'] += 1; continue
+            seg = seg[mh]
+        hit = 'its reading is the deck of a road over it' if mt else None
+        for k in (own if not hit else ()):   # a crossing near the run
+            for cx, cz, other in C['cross'].get(k, []):
+                if C['road_of_way'][other] == r or (osm_deck and C['L'][other] <= Lown): continue
+                if np.min(np.hypot(x[seg] - cx, z[seg] - cz)) <= OVR_NEAR: hit = 'crossing'; break
+            if hit: break
+        if not hit:
+            qa, qb = C['deck_tree'].query(shapely.points(x[seg], z[seg]), predicate='intersects')
+            for b in qb.tolist():
+                wk = C['deck_ways'][b]
+                if wk >= 0 and (wk in own or C['road_of_way'][wk] == r): continue
+                if osm_deck and C['deck_L'][b] <= Lown: continue
+                hit = 'deck footprint' if wk >= 0 else 'railway bridge'; break
+        if not hit and not osm_deck and shapely.contains_xy(C['struct'], x[seg], z[seg]).any(): hit = 'city structure polygon'
+        if not hit: why['nothing else over it'] += 1; continue
+        why['flagged: ' + hit] += 1; why['flagged samples'] += len(seg); out.append(seg)
+        f2 = lambda q: None if q is None or not np.isfinite(q) else round(float(q), 2)
+        over_road.recs.append(dict(i0=int(i0), i1=int(i1), road=int(r), way=int(C['way_id'][wi[i0]]), cls=int(M['cls'][i0]), len_m=round(float(s[i1] - s[i0] + 5), 1),
+                                   reading_m=f2(np.median(h[seg])), dem_m=f2(np.median(dem[seg])), ref_a=None if ja is None else [round(float(s[i0] - s[ja]), 1), f2(h[ja])],
+                                   ref_b=None if jb is None else [round(float(s[jb] - s[i1]), 1), f2(h[jb])], evidence=hit, x=round(float(x[i0]), 1), z=round(float(z[i0]), 1)))
+    return (np.concatenate(out) if out else np.zeros(0, np.int64)), why
+
+
 V_NAMES = ['no-data', 'seen-ground', 'seen-deck', 'hidden']
 SRC_NAMES = ['none', 'pts-centre', 'pts-band', 'dem', 'pts-deck-centre', 'pts-deck-band']
 
@@ -250,6 +367,12 @@ def verdict(M, F):
             ok = cand & ((np.abs(F['dc_top'] - hn) <= CONT) | (np.abs(F['dc_top'] - hp) <= CONT))
             if not ok.any(): break
             v[ok] = 2; h[ok] = F['dc_top'][ok]; src[ok] = 4; cand &= ~ok
+    # the reading of what is over the road (before the zone-cut walk, which would otherwise start from it)
+    h_over = np.full(N, np.nan, np.float32); over_road_ = np.zeros(N, bool)
+    if OVER is not None:
+        ii, why = over_road(M, v, h, dem, OVER)
+        h_over[ii] = h[ii]; over_road_[ii] = True; v[ii] = 3; h[ii] = np.nan; src[ii] = 0
+        verdict.over_why = why
     # a deck that runs on out of the fetched zone: the DEM-only samples after it are the ground under it, not the road.
     # Walk on (<= 100 m) from a seen-deck sample over DEM-only samples that sit > JUMP below / above the deck's last height
     # until one lands within JUMP of it; those become no-data (zone_cut: a point re-fetch is needed there)
@@ -271,7 +394,7 @@ def verdict(M, F):
     nxt = np.r_[road[1:] == road[:-1], False] & ms & np.r_[ms[1:], False]
     with np.errstate(invalid='ignore'): jmp = nxt & (np.abs(np.r_[h[1:], np.nan] - h) > JUMP)
     jump = jmp | np.r_[False, jmp[:-1]]
-    flags = dict(zone_cut=zone_cut, cover_unseen=cls3_unseen, jump=jump, deck_low=(v == 2) & (h - dem < DECK_MIN), over=over_any & (v == 1), dem_only=src == 3,
+    flags = dict(over_road=over_road_, h_over=h_over, zone_cut=zone_cut, cover_unseen=cls3_unseen, jump=jump, deck_low=(v == 2) & (h - dem < DECK_MIN), over=over_any & (v == 1), dem_only=src == 3,
                  gdiff=np.where(v == 1, h - dem, np.nan).astype(np.float32))
     return v, h, src, flags
 
@@ -281,7 +404,9 @@ def main():
     args = sys.argv[1:]; only = None; workers = 3
     if '--blocks' in args: only = {tuple(map(int, b.split(','))) for b in args[args.index('--blocks') + 1].split(';')}
     if '--workers' in args: workers = int(args[args.index('--workers') + 1])
+    global OVER
     M, ways, roads = sample_meta(); N = len(M['x'])
+    if '--no-over' not in args: OVER = over_context(M, ways)
     print(f'{N} samples, meta {time.time() - t0:.1f}s', flush=True)
     if '--verdict-only' in args:   # (re-judge from the stored measured fields; nothing re-read)
         Z = np.load(OUT / 'observed.npz'); F = {k: Z[k] for k in ['dem', 'zone', 'zone_b', 'g_c', 'ng_c', 'g_b', 'ng_b', 'g_lo', 'd_top', 'd_top_n', 'd_low', 'd_low_n', 'n_dl', 'nd_b', 'dc_top', 'dc_top_n', 'dc_low', 'n_dc', 'nd_c', 'over1', 'n1_c', 'n_surf']}
@@ -319,7 +444,7 @@ def finish(M, F, need, order, stats, t0):
     N = len(M['x'])
     v, h, src, fl = verdict(M, F)
     np.savez_compressed(OUT / 'observed.npz', verdict=v, h=h, src=src, verdict_names=np.array(V_NAMES), src_names=np.array(SRC_NAMES),
-                        deck_low=fl['deck_low'], over=fl['over'], cover_unseen=fl['cover_unseen'], jump=fl['jump'], zone_cut=fl['zone_cut'], road=M['road'], s=M['s'].astype(np.float32), wi=M['wi'], cover=M['cover'], wlen=M['wlen'].astype(np.float32),
+                        deck_low=fl['deck_low'], over=fl['over'], over_road=fl['over_road'], h_over=fl['h_over'], cover_unseen=fl['cover_unseen'], jump=fl['jump'], zone_cut=fl['zone_cut'], road=M['road'], s=M['s'].astype(np.float32), wi=M['wi'], cover=M['cover'], wlen=M['wlen'].astype(np.float32),
                         hw=M['hw'], L=M['L'], **{k: F[k] for k in F})
     nyc = np.isin(M['boro'], ['Bronx', 'Brooklyn', 'Manhattan', 'Queens', 'Staten Island'])
     CLS = ['ground', 'deck', 'under', 'tunnel']
@@ -336,12 +461,17 @@ def finish(M, F, need, order, stats, t0):
                km_tag_class_to_verdict=dict(tab), km_by_src=srct,
                km_jump_flag=round(float(M['wlen'][nyc & fl['jump']].sum()) / 1000, 2), km_deck_low=round(float(M['wlen'][nyc & fl['deck_low']].sum()) / 1000, 2),
                km_zone_cut=round(float(M['wlen'][nyc & fl['zone_cut']].sum()) / 1000, 2),
+               over_road=dict(rule='over_road(): a short deck-reading run the road\'s own profile cannot reach, under another structure -> hidden',
+                              samples=int(fl['over_road'].sum()), samples_nyc=int((nyc & fl['over_road']).sum()), km_nyc=round(float(M['wlen'][nyc & fl['over_road']].sum()) / 1000, 2),
+                              runs=dict(getattr(verdict, 'over_why', {}))),
                km_tunnel_cover_unseen=round(float(M['wlen'][nyc & fl['cover_unseen']].sum()) / 1000, 2),
                ground_minus_dem_centre_m=dict(n=int(len(gd)), median=round(float(np.median(gd)), 3) if len(gd) else None,
                                               p05=round(float(np.percentile(gd, 5)), 3) if len(gd) else None, p95=round(float(np.percentile(gd, 95)), 3) if len(gd) else None,
                                               within_0_1=round(float(np.mean(np.abs(gd) <= 0.1)), 3) if len(gd) else None),
                block_seconds_sum=round(sum(s['s'] for s in stats), 1), seconds=round(time.time() - t0, 1))
     json.dump(rep, open(OUT / 'observed_report.json', 'w'), indent=1); json.dump(stats, open(OUT / 'blocks.json', 'w'))
+    json.dump(dict(note='over_road(): runs of deck readings that are what is over the road (now hidden; h_over in observed.npz keeps the reading)',
+                   runs=getattr(over_road, 'recs', [])), open(OUT / 'over_road.json', 'w'), indent=0)
     print(json.dumps(rep, indent=1)); print(f'done {time.time() - t0:.1f}s')
 
 

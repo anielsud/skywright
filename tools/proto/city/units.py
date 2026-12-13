@@ -9,7 +9,9 @@ Per road sample (in scope) a STATE, for the map:
   no-data    no scan points (outside the fetched zones, a zone cut, water) and not eased
   mixed      measured, but two surfaces mixed on the road (a > 1 m jump between 5 m samples), or a deck tag the scan shows as
              ground that rule v2b did not clear
-  post-scan  on a structure built after the 2017 scan: the scan shows the old state
+  post-scan  on a structure built after the 2017 scan: a deck run of a census post_scan candidate that the 2017 scan
+             contradicts (observed/post_scan.npy, observed_groups.py post_scan_check); the rest of such a group is judged as any
+             other place (a deck the scan sees along its length is seen, whatever NBI says)
 A WORK UNIT is a connected stretch of unresolved samples (hidden / no-data / mixed / post-scan): pieces (maximal unresolved runs
 along one road) within LINK m of each other and in the same census group are one unit (single linkage); every piece of a
 post-scan group is one unit; seen, measured stretches are never units, so a viaduct splits wherever something actually fails.
@@ -123,6 +125,7 @@ def main():
     # ---- contradictions left after rule v2b, post-scan groups
     contra = np.zeros(N, bool); tagfix = np.zeros(N, bool)
     ps_groups = {int(g) for g, r in R2.items() if r['kind'] == 'post_scan'}
+    ps_samples = np.load(OBS / 'post_scan.npy')   # (observed_groups.py post_scan_check: the deck runs the 2017 scan contradicts)
     for g, r in R2.items():
         fixed = {t['way'] for t in r.get('tag_corrections', [])}
         for d in r['deck_ends']:
@@ -144,7 +147,7 @@ def main():
     state[insc & ns & ~eased & (v == 3)] = 4
     state[insc & ns & ~eased & (v == 0)] = 5
     state[insc & (O['jump'] | contra) & ((v == 1) | (v == 2))] = 6
-    ps = insc & np.isin(sg, list(ps_groups)) & (structure | ns | O['jump'])
+    ps = insc & ps_samples   # (no longer the whole census group: only the deck runs of it the scan contradicts, or cannot see)
     state[ps] = 7
     km = {STATES[k]: round(float(wl[state == k].sum()) / 1000, 2) for k in range(1, 8)}
     print('state km in scope', km, f'{time.time() - t0:.1f}s', flush=True)
@@ -198,7 +201,8 @@ def main():
     units = []
     for ks in sorted(clus.values(), key=lambda q: min(pieces[k][0] for k in q)):
         ii = np.concatenate([np.arange(pieces[k][0], pieces[k][1] + 1) for k in ks])
-        grp = pieces[ks[0]][2]; cg = census.get(grp, {})
+        grp = pieces[ks[0]][2]; cg = dict(census.get(grp, {})); r2 = R2.get(str(grp)) or {}
+        if r2: cg['kind'] = r2['kind']   # (the kind after stage 1: a post-scan candidate the scan clears takes its other kind)
         L = {nm: float(wl[ii][state[ii] == k].sum()) for k, nm in ((4, 'hidden'), (5, 'nodata'), (6, 'mixed'), (7, 'post_scan'))}
         tot = sum(L.values())
         rk = sorted({int(q) for q in run_at[ii] if q >= 0 and not rstat[q]['ok']})
@@ -220,6 +224,7 @@ def main():
                  centre=[round(float(x[k0]), 1), round(float(z[k0]), 1)], runs=rr)
         U['lat'], U['lon'] = ll(x[k0], z[k0]); U['area'] = 'new' if (area[ii] == 2).mean() >= 0.5 else 'baked'
         U['_ii'] = ii; U['_pc'] = [(pieces[k][0], pieces[k][1]) for k in ks]
+        U['_ps'] = r2.get('post_scan')
         classify(U, ii, O, state, stacked, stack_pairs, cls, v, h, dem, wl, runs, rstat, fm)
         units.append(U)
     print(f'units classified {time.time() - t0:.1f}s', flush=True)
@@ -227,8 +232,9 @@ def main():
     # ---- ground unknown clusters
     gun = ground_units(O, x, z, v, h, dem, O['src'], insc, fm, area)
     allu = units + gun
-    # ids
-    for k, U in enumerate(units): U['id'] = f'R{k + 1:04d}'
+    # ids: kept from the previous run where a unit holds the same unresolved samples (answers key on OSM ways, but links and the
+    # owner's notes name units)
+    assign_ids(units, N)
     # stage browser links
     for U in allu:
         for a in STAGE_AREAS:
@@ -252,6 +258,40 @@ def main():
     state0 = state; state = st2
     write(allu, units, gun, state, O, x, z, road, wl, km, R1, R2, insc, sg, census, t0)
     export_review(allu, units, state0, state, O, x, z, road, ways, roads, runs, rstat, P, area, t0)
+
+
+ID_KEEP = 0.25   # a new unit keeps an old unit's id when they share at least this share of either one's unresolved samples
+
+
+def assign_ids(units, N):
+    """R ids, stable across runs: each new unit takes the id of the previous run's unit (queue/review/units.json, or the file in
+    UNITS_PREV) it shares the most unresolved samples with (>= ID_KEEP of either), each old id once, largest overlaps first; the
+    rest get new numbers after the highest old one. Without a previous run: R0001.. in order along the roads."""
+    f = Path(os.environ.get('UNITS_PREV') or (OUT / 'review' / 'units.json'))
+    old = json.load(open(f))['units'] if f.exists() else {}
+    oids = sorted(k for k in old if k.startswith('R'))
+    if not oids:
+        for k, U in enumerate(units): U['id'] = f'R{k + 1:04d}'
+        assign_ids.stats = dict(previous=None); return
+    at = np.full(N, -1, np.int32); osz = np.zeros(len(oids))
+    for j, k in enumerate(oids):
+        for a, b in old[k]['pieces']: at[a:b + 1] = j; osz[j] += b - a + 1
+    pairs = []
+    for k, U in enumerate(units):
+        q = at[U['_ii']]; q = q[q >= 0]
+        if not len(q): continue
+        c = np.bincount(q, minlength=len(oids)); js = np.flatnonzero(c)
+        for j in js:
+            if c[j] >= ID_KEEP * len(U['_ii']) or c[j] >= ID_KEEP * osz[j]: pairs.append((int(c[j]), k, int(j)))
+    used_u, used_o = set(), set()
+    for c, k, j in sorted(pairs, reverse=True):
+        if k in used_u or j in used_o: continue
+        units[k]['id'] = oids[j]; used_u.add(k); used_o.add(j)
+    nxt = max(int(k[1:]) for k in oids) + 1
+    for U in units:
+        if U.get('id') is None: U['id'] = f'R{nxt:04d}'; nxt += 1
+    assign_ids.stats = dict(previous=str(f), previous_units=len(oids), kept=len(used_u), new=len(units) - len(used_u), retired=len(oids) - len(used_o))
+    print('unit ids', assign_ids.stats, flush=True)
 
 
 PAT = {  # id: (title, what an answer is, default (None = none proposed), effort hint)
@@ -310,7 +350,11 @@ def classify(U, ii, O, state, stacked, stack_pairs, cls, v, h, dem, wl, runs, rs
     U['_h'] = float(np.median(eh)) if eh else float(np.nanmedian(np.where(np.isfinite(h[ii]), h[ii], dem[ii]))) if np.isfinite(dem[ii]).any() else 30.0
     if L['post_scan'] > 0:
         pat = 'post_scan'
-        why = f"{fm(L['post_scan'])} of road on {U['group_name'] or 'a structure'} built after the 2017 scan (census: NBI year built or OSM construction tags); the scan shows what stood before."
+        ps_ = U.get('_ps') or {}
+        pr = [q for q in ps_.get('runs', []) if q['verdict'] != 'seen' and bool(np.any((ii >= q['i0']) & (ii <= q['i1'])))]
+        ev = '; '.join(f"way {q['way']}: {q['why']}" for q in sorted(pr, key=lambda q: -q['len_m'])[:2]) or 'the scan does not see the deck'
+        why = (f"{fm(L['post_scan'])} of road on {U['group_name'] or 'a structure'} built after the 2017 scan ({ps_.get('candidate') or 'census'}; "
+               f"the 2017 scan contradicts the deck: {ev}).")
         closes, check = False, 'no default (owner: decide individually)'
         eff = ('L', 'a whole structure to author') if L['post_scan'] > 500 else ('M', 'a short structure: a few heights')
     elif tunL >= 0.5 * tot:
@@ -612,9 +656,27 @@ def audit(allu, O, x, z, state, road, h, dem, area, n=10, seed=638):
     import random
     D = OUT / 'audit'; D.mkdir(exist_ok=True)
     rnd = random.Random(seed); pick = {}
+    # AUDIT_FRESH=pattern,...: for a default whose inputs changed since the run in UNITS_PREV, a fresh draw: every closure that is
+    # new since then, then closures not drawn before (AUDIT_PREV's audit.json) at random, n in all (seed + 1); the other defaults
+    # keep AUDIT_PREV's draw while every unit in it is still closed by them
+    fresh = [q for q in os.environ.get('AUDIT_FRESH', '').split(',') if q]
+    fu = Path(os.environ.get('UNITS_PREV') or '')
+    prev_closed = {k for k, r in json.load(open(fu))['units'].items() if r['status'] == 'closed'} if fresh and fu.is_file() else set()
+    fa = Path(os.environ.get('AUDIT_PREV') or '')
+    prev_aud = json.load(open(fa)) if fa.is_file() else {}
+    drawn = {q for r in prev_aud.values() for q in r['sampled']} if fresh else set()
+    rnd2 = random.Random(seed + 1); audit.fresh = {}
     for p in APPROVED:
         cl = sorted([U for U in allu if U['pattern'] == p and U['status'] == 'closed'], key=lambda U: U['id'])
         pick[p] = rnd.sample(cl, min(n, len(cl)))
+        byid = {U['id']: U for U in cl}
+        if p not in fresh and p in prev_aud and prev_aud[p]['sampled'] and all(q in byid for q in prev_aud[p]['sampled']):
+            pick[p] = [byid[q] for q in prev_aud[p]['sampled']]   # (inputs unchanged: the earlier draw and its verdicts stand)
+        if p in fresh:
+            new = [U for U in cl if U['id'] not in prev_closed]
+            rest = [U for U in cl if U['id'] in prev_closed and U['id'] not in drawn]
+            pick[p] = (new + rnd2.sample(rest, max(0, min(n - len(new), len(rest)))))[:max(n, len(new))]
+            audit.fresh[p] = dict(new_closures=[U['id'] for U in new], drawn=[U['id'] for U in pick[p]])
     gr = {}
     for nm in ('', 'out'):
         f = GND / nm / 'grids.npz' if nm else GND / 'grids.npz'
@@ -674,7 +736,8 @@ def audit(allu, O, x, z, state, road, h, dem, area, n=10, seed=638):
         vs = {U['id']: ver.get(U['id']) for U in us}
         nv = [v_ for v_ in vs.values() if v_]; no = sum(1 for v_ in nv if v_[0] == 'overturn')
         rec[p] = dict(rule=APPROVED[p], closed=sum(1 for U in allu if U['pattern'] == p and U['status'] == 'closed'), sampled=[U['id'] for U in us],
-                      verdicts=vs, looked=len(nv), overturn=no, overturn_rate=round(no / len(nv), 2) if nv else None, tightened=TIGHTEN.get(p))
+                      verdicts=vs, looked=len(nv), overturn=no, overturn_rate=round(no / len(nv), 2) if nv else None, tightened=TIGHTEN.get(p),
+                      fresh=getattr(audit, 'fresh', {}).get(p))
     json.dump(rec, open(OUT / 'audit.json', 'w'), indent=1)
     audit.rec = rec
 
@@ -733,7 +796,7 @@ def final_queue(allu, state, wl, km, disp, t0):
                 state_km_before_defaults=km['before_defaults'], state_km_before_defaults_by_area=km['before_defaults_by_area'], small_ground_rule=ground_units.small,
                 ground_clusters=ground_units.by_grid, audit={p: dict(sampled=len(r['sampled']), looked=r['looked'], overturn=r['overturn'], rate=r['overturn_rate'], tightened=r['tightened'])
                                                              for p, r in audit.rec.items()},
-                post_scan_open=sum(1 for U in opn if U['pattern'] == 'post_scan'))
+                post_scan_open=sum(1 for U in opn if U['pattern'] == 'post_scan'), unit_ids=getattr(assign_ids, 'stats', None))
     clean = lambda U: {k: (vv if k != 'runs' else [{a: b for a, b in r.items() if not a.startswith('_')} for r in vv]) for k, vv in U.items() if not k.startswith('_')}
     prow = [dict(pattern=p, title=PAT[p][0], answer=PAT[p][1], why_here=w, open=sum(1 for U in opn if U['pattern'] == p),
                  open_baked=sum(1 for U in opn if U['pattern'] == p and U['area'] == 'baked'), open_new=sum(1 for U in opn if U['pattern'] == p and U['area'] == 'new'),
@@ -839,41 +902,142 @@ def _game_net():
     return dict(x=res[0] / Q[0], y=res[1] / Q[1], z=res[2] / Q[2], road=rid, flags=pf.copy(), props=[H['props'][k] for k in rs[:, 2]], key=H['key'])
 
 
+GM_R = 8.0        # m: game road points this close in plan are candidates
+GM_H = 2.0        # weight of |game height - the sample's own height| (m per m)
+GM_LAYER = 2.0    # cost per OSM layer of difference between the game road and the sample's way
+GM_SWITCH = 4.0   # cost of changing game road between consecutive samples (+ GM_STEP x the height step)
+GM_STEP = 1.0
+GM_LEVEL = 2.0    # m: two candidates further apart than this in height are different levels
+GM_AMBIG = 3.0    # a different-level candidate whose best whole-road path costs less than this more: no confident match
+
+
+def _game_match(G, x, z, road, s, ref, Lown):
+    """today's game road height per sample, by road identity: the game net keeps no OSM way ids, so per sample the candidates are
+    the game roads within GM_R m (projected onto their segments), scored by plan distance, the height against the sample's own
+    (measured, else eased between its measured neighbours: ref; NaN = unknown) and the OSM layer; along each road a min-sum
+    path (Viterbi) keeps one game road unless switching pays (continuity: no hopping between stacked levels). Confidence from
+    the path min-marginals: where a candidate on another level (> GM_LEVEL m away in height) has a best path within GM_AMBIG of
+    the chosen one, the match is not confident and no height is given. Returns game_h, game_d (NaN: none), game_conf (0 no game
+    road within GM_R, 1 confident, 2 not confident), stats."""
+    from scipy.spatial import cKDTree
+    N = len(x); K = 12; C6 = 6
+    gl = np.array([float(p.get('layer', 0) or 0) for p in G['props']]); GT = cKDTree(np.c_[G['x'], G['z']]); gr = G['road']; n = len(gr)
+    g_id = np.full((N, C6), -1, np.int64); dv = np.full((N, C6), np.inf, np.float32); hv = np.full((N, C6), np.nan, np.float32)
+    for c0 in range(0, N, 400000):   # (in chunks: memory)
+        c1 = min(N, c0 + 400000)
+        dd, jj = GT.query(np.c_[x[c0:c1], z[c0:c1]], k=K, distance_upper_bound=GM_R)
+        ok = np.isfinite(dd); j = np.where(ok, jj, 0)
+        h_ = G['y'][j].copy(); d_ = np.where(ok, dd, np.inf)
+        px, pz = x[c0:c1, None], z[c0:c1, None]
+        for nb in (-1, 1):   # project onto the segment to the neighbour on the same game road
+            k2 = np.clip(j + nb, 0, n - 1); same = (gr[k2] == gr[j]) & (k2 != j) & ok
+            ax, az, bx, bz = G['x'][j], G['z'][j], G['x'][k2], G['z'][k2]
+            L2 = np.maximum((bx - ax) ** 2 + (bz - az) ** 2, 1e-9); tt = np.clip(((px - ax) * (bx - ax) + (pz - az) * (bz - az)) / L2, 0, 1)
+            dq = np.hypot(ax + tt * (bx - ax) - px, az + tt * (bz - az) - pz); bet = same & (dq < d_)
+            h_ = np.where(bet, G['y'][j] + tt * (G['y'][k2] - G['y'][j]), h_); d_ = np.where(bet, dq, d_)
+        gi = np.where(ok, gr[j], -1)
+        # one candidate per game road per sample (its nearest projection), the C6 nearest roads kept
+        o = np.lexsort((d_, gi), axis=1); gi = np.take_along_axis(gi, o, 1); d_ = np.take_along_axis(d_, o, 1); h_ = np.take_along_axis(h_, o, 1)
+        dup = np.zeros_like(ok); dup[:, 1:] = gi[:, 1:] == gi[:, :-1]
+        d_ = np.where(dup | (gi < 0), np.inf, d_)
+        o = np.argsort(d_, 1)[:, :C6]
+        g_id[c0:c1] = np.take_along_axis(gi, o, 1); dv[c0:c1] = np.take_along_axis(d_, o, 1); hv[c0:c1] = np.take_along_axis(h_, o, 1)
+    valid = np.isfinite(dv)
+    lay = np.where(valid, gl[np.maximum(g_id, 0)], 0.0)
+    em = dv + GM_LAYER * np.abs(lay - Lown[:, None]) + np.where(np.isfinite(ref)[:, None], GM_H * np.abs(hv - ref[:, None]), 0.0)
+    em = np.where(valid, em, np.inf)
+    pick = np.argmin(em, 1); conf = np.where(valid[:, 0], 1, 0).astype(np.int8)
+    with np.errstate(invalid='ignore'):
+        spread = np.nanmax(np.where(valid, hv, np.nan), 1) - np.nanmin(np.where(valid, hv, np.nan), 1)
+    multi = np.nan_to_num(spread) > GM_LEVEL
+    st = {'samples': int(N), 'with a game road within %g m' % GM_R: int(valid[:, 0].sum()), 'more than one game level near': int(multi.sum())}
+    # min-sum path along each road that has a multi-level sample
+    rst = np.r_[0, np.flatnonzero(np.diff(road)) + 1]; ren = np.r_[rst[1:], N]
+    todo = np.unique(road[multi]); rs_of = {int(r_): (a, b) for r_, a, b in zip(road[rst], rst, ren)}
+    INF = 1e9; switched = 0
+    for r_ in todo.tolist():
+        a, b = rs_of[r_]; E = np.where(np.isfinite(em[a:b]), em[a:b], INF); Hh = hv[a:b]; Gi = g_id[a:b]; m_ = b - a
+        Fw = np.empty_like(E); Bw = np.empty_like(E); Fw[0] = E[0]
+        def trans(i):   # cost from sample i-1's candidates (rows) to sample i's (columns)
+            same = Gi[i - 1][:, None] == Gi[i][None, :]
+            dh = np.abs(np.nan_to_num(Hh[i - 1][:, None], nan=0.0) - np.nan_to_num(Hh[i][None, :], nan=0.0))
+            return np.where(same, GM_STEP * np.maximum(dh - 0.5, 0.0), GM_SWITCH + GM_STEP * dh)
+        Tr = [None] + [trans(i) for i in range(1, m_)]
+        for i in range(1, m_): Fw[i] = E[i] + np.min(Fw[i - 1][:, None] + Tr[i], 0)
+        Bw[m_ - 1] = 0.0
+        for i in range(m_ - 2, -1, -1): Bw[i] = np.min(Tr[i + 1] + (E[i + 1] + Bw[i + 1])[None, :], 1)
+        Mg = Fw + Bw   # min-marginal: the best whole-road path through each candidate
+        pk = np.argmin(Mg, 1); switched += int((pk != pick[a:b]).sum()); pick[a:b] = pk
+        hc = Hh[np.arange(m_), pk]; other = np.abs(Hh - hc[:, None]) > GM_LEVEL
+        gap = np.min(np.where(other & (Mg < INF / 2), Mg - Mg[np.arange(m_), pk][:, None], np.inf), 1)
+        amb = (gap < GM_AMBIG) & valid[a:b, 0]
+        conf[a:b][amb] = 2
+    st['roads with a path solve'] = int(len(todo)); st['samples whose pick the path changed'] = switched
+    st['not confident (another level as likely)'] = int((conf == 2).sum())
+    r = np.arange(N); game_h = np.where(conf == 1, hv[r, pick], np.nan).astype(np.float32); game_d = np.where(conf == 1, dv[r, pick], np.nan).astype(np.float32)
+    return game_h, game_d, conf, st
+
+
+LABEL_REACH = 400.0   # m: a ramp's end names the nearest named road within this path distance (through unnamed roads only)
+
+
 def _road_labels(ways, roads):
-    """a usable name for every road: its name, else its refs, else "ramp from X to Y" from the named roads it joins (through at
-    most 3 unnamed roads at each end)"""
-    road_of_way = np.empty(len(ways), np.int64)
+    """a usable name for every road: its name, else its refs, else "ramp from X to Y": X and Y the nearest named roads at each
+    end by path distance, walking only along unnamed roads, within LABEL_REACH m (the same interchange; a long chain of unnamed
+    ramps no longer reaches a far road's name). With a name at one end only: "ramp off X"."""
+    import heapq
+    nodes, cums, pw = [], [], []
     for r, seq in enumerate(roads):
-        for i, _ in seq: road_of_way[i] = r
-    thru = collections.defaultdict(set)
-    for i, w in enumerate(ways):
-        for nd in np.asarray(w['nidx']).tolist(): thru[nd].add(int(road_of_way[i]))
+        nn, cc, off, ww = [], [], 0.0, []
+        for i, fwd in seq:
+            w = ways[i]; ni = np.asarray(w['nidx']); xs, zs = np.asarray(w['x'], float), np.asarray(w['z'], float)
+            sw = np.r_[0.0, np.cumsum(np.hypot(np.diff(xs), np.diff(zs)))]
+            if not fwd: ni, sw = ni[::-1], sw[-1] - sw[::-1]
+            if nn: ni, sw = ni[1:], sw[1:]
+            nn.extend(ni.tolist()); cc.extend((sw + off).tolist()); ww.extend([i] * len(ni))
+            if cc: off = cc[-1]
+        nodes.append(np.array(nn, np.int64)); cums.append(np.array(cc)); pw.append(ww)
+    at = collections.defaultdict(list)
+    for r, nn in enumerate(nodes):
+        for k, nd in enumerate(nn.tolist()): at[nd].append((r, k))
     def own(r):
         nm = collections.Counter(ways[i]['name'] for i, _ in roads[r] if ways[i]['name']).most_common(1)
         if nm: return nm[0][0]
         rf = collections.Counter(' / '.join(ways[i]['refs']) for i, _ in roads[r] if ways[i]['refs']).most_common(1)
         return rf[0][0] if rf else ''
-    def ends(r):
-        (i0, f0), (i1, f1) = roads[r][0], roads[r][-1]
-        a = np.asarray(ways[i0]['nidx']); b = np.asarray(ways[i1]['nidx'])
-        return int(a[0] if f0 else a[-1]), int(b[-1] if f1 else b[0])
     names = [own(r) for r in range(len(roads))]
-    def reach(r, nd):
-        seen = {r}; frontier = [(nd, 0)]
-        while frontier:
-            n_, d = frontier.pop(0)
-            for r2 in sorted(thru[n_]):
-                if r2 in seen: continue
-                seen.add(r2)
-                if names[r2]: return names[r2]
-                if d < 3: frontier.extend((e, d + 1) for e in ends(r2) if e != n_)
-        return ''
+    wname = lambda i: ways[i]['name'] or ' / '.join(sorted(ways[i]['refs'] or []))   # (the way's own name where it meets: a long
+    # chained road's majority name can be a far road's, e.g. the New Jersey Turnpike's on the George Washington Bridge road)
+    ow = [all(ways[i]['oneway'] for i, _ in seq) for seq in roads]   # (network.py orients a one-way road with its traffic)
+    def nearest(r, nd, d_=0, reach=LABEL_REACH):
+        """(distance, name) of the nearest named road from node nd, leaving road r, through unnamed roads only; d_ = -1 walks
+        against the traffic of one-way roads (where the ramp comes from), +1 with it (where it goes), 0 either way"""
+        hp = [(0.0, nd)]; seen = {}
+        while hp:
+            d, q = heapq.heappop(hp)
+            if q in seen: continue
+            seen[q] = d
+            for r2, k in at[q]:
+                if r2 == r: continue
+                if wname(pw[r2][k]): return d, wname(pw[r2][k])
+                c = cums[r2]
+                for k2 in range(len(c)):
+                    if d_ and ow[r2] and (k2 - k) * d_ < 0: continue
+                    d2 = d + abs(c[k2] - c[k])
+                    if d2 <= reach and nodes[r2][k2] not in seen: heapq.heappush(hp, (d2, int(nodes[r2][k2])))
+        return None, ''
     out = []
     for r in range(len(roads)):
         cls_ = ways[roads[r][0][0]]['cls']; refs = sorted({q for i, _ in roads[r] for q in (ways[i]['refs'] or [])})
         if names[r]: lab = names[r]
         else:
-            a, b = ends(r); A, B = reach(r, a), reach(r, b)
+            dA, dB = (-1, 1) if ow[r] else (0, 0)
+            def end_name(nd, dd):   # (with the traffic first, then either way; then, failing both, up to 3x as far)
+                for rc in (LABEL_REACH, 3 * LABEL_REACH):
+                    nm = nearest(r, nd, dd, rc)[1] or nearest(r, nd, 0, rc)[1]
+                    if nm: return nm
+                return ''
+            A = end_name(int(nodes[r][0]), dA); B = end_name(int(nodes[r][-1]), dB)
             kind = 'ramp' if cls_.endswith('_link') else (cls_ or 'road').replace('_', ' ')
             lab = f'{kind} from {A} to {B}' if A and B and A != B else f'{kind} off {A or B}' if (A or B) else f'unnamed {kind}'
         out.append(dict(name=names[r], refs=refs, label=lab, cls=cls_))
@@ -883,12 +1047,13 @@ def _road_labels(ways, roads):
 def export_review(allu, units, state0, state, O, x, z, road, ways, roads, runs, rstat, P, area, t0):
     """queue/review/ for the review tool (README there). Adds files only; nothing above reads them.
       samples.npz  aligned with network/samples.npz: state (STATES, with 8 = closed by a default), state0 (before the defaults),
-                   unit (index into unit_ids, -1 none: the unit whose pieces hold the sample), over (bit flags: 1 a deck reading on
-                   an under / tunnel way, 2 the street over a bored tunnel read as the road, 4 water read as the road under a
-                   bridge), top_way / low_way (the OSM way whose measured surface the deck layer d_top / d_low is, 0 = none
+                   unit (index into unit_ids, -1 none: the unit whose pieces hold the sample), over (bit flags: 1 the reading of
+                   what is over the road (observed.py over_road(): already hidden upstream; h_over = the reading), 2 the street
+                   over a bored tunnel read as the road, 4 water read as the road under a bridge), top_way / low_way (the OSM way whose measured surface the deck layer d_top / d_low is, 0 = none
                    found: a structure without a road, e.g. a railway or girders), top_kind / low_kind (0 no layer, 1 a road's
                    deck, 2 a structure without a road), game_h / game_d (today's game road height at the sample and the plan
-                   distance to that game road, NaN where none within 8 m; GAME_REF's net.bin.gz), unit_ids
+                   distance to that game road, NaN where none; GAME_REF's net.bin.gz, matched by _game_match), game_conf (0 no
+                   game road within 8 m, 1 confident, 2 not confident: another game level as likely, no height given), unit_ids
       units.json   per unit: status, area, pieces [[first, last sample]], runs (sample range, measured end samples, their
                    stations and heights, open ends), resolved_by
       roads.json   per road (index = road id): name, refs, label (a usable name: "ramp from X to Y"), cls
@@ -901,8 +1066,10 @@ def export_review(allu, units, state0, state, O, x, z, road, ways, roads, runs, 
     # over-the-road readings
     with np.errstate(invalid='ignore'):
         over = np.zeros(N, np.uint8)
-        under_t = np.isin(cls, (2, 3))
-        over[under_t & ((v == 2) | ((v == 1) & (h - dem > 2.0)))] |= 1
+        # (1: the reading of what is over the road, found from the evidence in observed.py over_road() for any tag class and
+        # already applied there: the sample is hidden, its reading kept as h_over; it replaces the tag-based flag that covered
+        # under / tunnel ways only and struck lower-deck readings that tie into their own road)
+        over[O['over_road']] |= 1
         over[O['bored'] & (v == 1)] |= 2
         brg = np.array([str(w['tags'].get('bridge') or 'no') != 'no' for w in ways])[O['wi']]
         over[(brg | (cls == 1)) & (v == 1) & (h < 1.5)] |= 4
@@ -922,40 +1089,24 @@ def export_review(allu, units, state0, state, O, x, z, road, ways, roads, runs, 
                 hit = okk & (road[cand] != road[q]) & (np.abs(h[cand] - L_[q]) <= 1.0)
                 way_[q[hit]] = wid[O['wi'][cand[hit]]]; kind[q[hit]] = 1
         lay[nm] = (way_, kind)
-    # today's game heights: the nearest game road point within 8 m in plan (by height too, where the sample has a measurement),
-    # interpolated along that game road's segment
+    # today's game heights, matched by road identity: _game_match (continuity along the road, OSM layer, the sample's own
+    # measured or eased height); samples with no confident match get none (game_conf 2) instead of a guess
     try:
-        G = _game_net(); gp = np.c_[G['x'], G['z']]; GT = cKDTree(gp)
-        dd, jj = GT.query(np.c_[x, z], k=6, distance_upper_bound=8.0)
-        # (the height to match by: the measurement, else the measured heights either side along the road, interpolated: a
-        # hidden sample under a deck must not match the road on the ground under it)
+        G = _game_net()
         ref = h.astype(np.float64).copy(); meas_ = ((v == 1) | (v == 2)) & np.isfinite(h) & (over == 0); ref[~meas_] = np.nan
         rst = np.r_[0, np.flatnonzero(np.diff(road)) + 1]; ren = np.r_[rst[1:], N]
         for a, b in zip(rst, ren):
             mm = meas_[a:b]
             if mm.all(): continue
             if mm.any(): ref[a:b] = np.where(mm, h[a:b], np.interp(O['s'][a:b], O['s'][a:b][mm], h[a:b][mm]))
-            else: ref[a:b] = dem[a:b]
-        best = np.full(N, -1, np.int64); bd = np.full(N, np.inf)
-        for c in range(jj.shape[1]):
-            okk = np.isfinite(dd[:, c]); j2 = np.where(okk, jj[:, c], 0)
-            sc_ = dd[:, c] + np.where(np.isfinite(ref), 2.0 * np.abs(G['y'][j2] - ref), 0.0)
-            better = okk & (sc_ < bd); best[better] = j2[better]; bd[better] = sc_[better]
-        game_h = np.full(N, np.nan, np.float32); game_d = np.full(N, np.nan, np.float32)
-        m = best >= 0; j = best[m]; px, pz = x[m], z[m]; gr = G['road']
-        hv = G['y'][j].copy(); dv = np.hypot(G['x'][j] - px, G['z'][j] - pz)
-        for nb in (-1, 1):   # project onto the segment to the neighbour on the same game road
-            k2 = np.clip(j + nb, 0, len(gr) - 1); okk = (gr[k2] == gr[j]) & (k2 != j)
-            ax, az, bx, bz = G['x'][j], G['z'][j], G['x'][k2], G['z'][k2]
-            L2 = np.maximum((bx - ax) ** 2 + (bz - az) ** 2, 1e-9); t = np.clip(((px - ax) * (bx - ax) + (pz - az) * (bz - az)) / L2, 0, 1)
-            qx, qz = ax + t * (bx - ax), az + t * (bz - az); dq = np.hypot(qx - px, qz - pz); bet = okk & (dq < dv)
-            hv[bet] = (G['y'][j] + t * (G['y'][k2] - G['y'][j]))[bet]; dv[bet] = dq[bet]
-        game_h[m] = hv; game_d[m] = dv; game_src = f"{GAME_REF}:assets/real/nyc/net.bin.gz key {G['key']}"
+            elif not np.isin(cls[a:b], (1, 3)).any(): ref[a:b] = dem[a:b]   # (no measurement at all: the DEM for ground / under roads only)
+        game_h, game_d, game_conf, gstat = _game_match(G, x, z, road, O['s'].astype(np.float64), ref, O['L'].astype(np.int64))
+        game_src = f"{GAME_REF}:assets/real/nyc/net.bin.gz key {G['key']}"
     except Exception as e:   # (no git, no file: the tool shows no reference line)
-        game_h = np.full(N, np.nan, np.float32); game_d = game_h.copy(); game_src = f'unavailable: {e}'
-    np.savez_compressed(D / 'samples.npz', state=state.astype(np.int8), state0=state0.astype(np.int8), unit=uidx, over=over,
+        game_h = np.full(N, np.nan, np.float32); game_d = game_h.copy(); game_conf = np.zeros(N, np.int8); game_src = f'unavailable: {e}'; gstat = {}
+    np.savez_compressed(D / 'samples.npz', state=state.astype(np.int8), state0=state0.astype(np.int8), unit=uidx, over=over, h_over=O['h_over'],
                         top_way=lay['top'][0], top_kind=lay['top'][1], low_way=lay['low'][0], low_kind=lay['low'][1],
-                        game_h=game_h, game_d=game_d, unit_ids=np.array(ids), state_names=np.array(STATES))
+                        game_h=game_h, game_d=game_d, game_conf=game_conf, unit_ids=np.array(ids), state_names=np.array(STATES))
     rec = {}
     for k, U in enumerate(units):
         rr = []
@@ -967,7 +1118,7 @@ def export_review(allu, units, state0, state, O, x, z, road, ways, roads, runs, 
                            open=R['open'], hop=bool(R.get('hop_a') or R.get('hop_b')), why=rstat[r['_q']]['why']))
         rec[U['id']] = dict(status=U['status'], area=U['area'], pattern=U['pattern'], resolved_by=U.get('resolved_by'),
                             pieces=[[int(a), int(b)] for a, b in U['_pc']], runs=rr, ways=U['ways'])
-    json.dump(dict(note='export_review (units.py): unit membership and runs by sample index (network/samples.npz order)', game=game_src, units=rec),
+    json.dump(dict(note='export_review (units.py): unit membership and runs by sample index (network/samples.npz order)', game=game_src, game_match=gstat, units=rec),
               open(D / 'units.json', 'w'), separators=(',', ':'), default=float)
     json.dump(_road_labels(ways, roads), open(D / 'roads.json', 'w'), separators=(',', ':'))
     # crossings: the units each belongs to (a unit sample of either way within 10 m of the crossing)

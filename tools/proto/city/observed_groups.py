@@ -8,7 +8,8 @@ samples whose verdict is hidden or no-data; its ends are the measured samples ei
 continues (one hop) into the other roads that end at that node, up to their first measured sample.
 
 Disposition (first that applies; conservative):
-  decide   post-scan structure (census post_scan: NBI year built >= 2017 or OSM construction tags), any tunnel sample, stacked
+  decide   post-scan structure (census post_scan is a candidate: NBI year built >= 2017 or OSM construction tags; it stands only
+           where the 2017 scan contradicts a deck run of it along its length, see post_scan_check), any tunnel sample, stacked
            hidden levels (two hidden roads on different tag levels within STACK_R m, or a hidden deck under a deck), a not-seen run
            with an unmeasured end, a run longer than EASE_MAX, a run whose implied grade is implausible (> GRADE_MAX, or more than
            GRADE_BREAK off the measured grade either side), or a contradiction (two surfaces mixed on one road: a jump > 1 m
@@ -27,7 +28,15 @@ Rule sets (RULES env, default v2; RULES=v1 reproduces the first run, kept in obs
           not a decision, when the ground it sees is the bare earth: |h - DEM| median <= 0.3 m and max <= 1.0 m over its
           seen-ground samples, no 1 m jump on it, and no structure overhead (class-1 points > 4.5 m over the DEM on < 20% of its
           samples). It is recorded in tag_corrections; otherwise it stays a decide reason.
-Output: observed/observed_groups.json, observed/observed_groups_report.json, observed/dispositions.txt, observed/view/obs.json.
+Post-scan check (2026-12-13; replaces "the whole census group is post-scan"): each deck-tagged run of a candidate group is
+judged from the scan along its length (post_scan_check): 'seen' where the scan sees the deck along it (whatever NBI says: NBI
+year built also marks replaced decks on old alignments), 'contradicted' where the road model (OSM bridge tags, the 2022 city
+structure polygons) says deck and the 2017 points show none over >= PS_RUN m (or >= PS_SHARE of it): the old ground at the DEM,
+points but no deck, or a different surface (a > 1 m jump); 'unclear' (stays post-scan, open) with points on < PS_DATA of it.
+Only the samples of contradicted and unclear runs are post-scan (observed/post_scan.npy); a cleared group takes the kind it
+would have without the candidate (census kind_if_not_post_scan). A contradicted run is never a v2b tag correction.
+Output: observed/observed_groups.json, observed/observed_groups_report.json, observed/dispositions.txt, observed/view/obs.json,
+observed/post_scan.npy.
 Run: <venv python> -I observed_groups.py
 """
 import json, math, os, pickle, sys, time, collections
@@ -49,6 +58,42 @@ STACK_R = 4.0             # m: hidden samples of two roads this close in plan, o
 NODATA_SHARE = 0.25
 DISP = ['settled', 'ease', 'decide', 'no-data']
 RULES = os.environ.get('RULES', 'v2')
+PS_RUN = 25.0             # m: a stretch of a candidate post-scan deck run this long where the scan shows no deck confirms it
+PS_SHARE = 0.3            # ... or this share of its scanned samples (and >= PS_MIN m)
+PS_MIN = 15.0
+PS_END = 20.0             # m: no-deck samples at a deck run's ends up to this long are the tag end vs the abutment, not evidence
+PS_DATA = 0.5             # a deck run with scan points on less than this share of it cannot be judged: it stays a candidate (open)
+
+
+def post_scan_check(seg, O, v, h, dem, s22):
+    """one deck run (sample range on one road, tag class deck) of a census post_scan candidate, judged from the 2017 scan along
+    its length. Returns a record with verdict 'seen' (the scan sees the deck along it: not post-scan, whatever NBI says),
+    'contradicted' (the scan shows no deck where the road model says deck: the old ground or pavement at the DEM, points but no
+    deck, or a different surface: a > 1 m jump) or 'unclear' (scan points on < PS_DATA of it; stays open)."""
+    vv = v[seg]; data = vv != 0; jm = O['jump'][seg]
+    with np.errstate(invalid='ignore'): at_dem = (vv == 1) & (np.abs(h[seg] - dem[seg]) <= 1.0)
+    bad = data & ((vv != 2) | jm)
+    q = np.flatnonzero(data); bq = bad[q]
+    # (the tag's ends: no-deck samples at either end up to PS_END are the abutment, when the scan sees deck further in)
+    lead = int(np.argmax(~bq)) if (~bq).any() else len(bq); trail = int(np.argmax(~bq[::-1])) if (~bq).any() else len(bq)
+    if (~bq).any():
+        if lead * 5 <= PS_END: bq[:lead] = False
+        if trail * 5 <= PS_END: bq[len(bq) - trail:] = False
+    best = cur = 0
+    for b_ in bq: cur = cur + 1 if b_ else 0; best = max(best, cur)
+    n_bad = int(bq.sum()); nd = int(data.sum())
+    rec = dict(i0=int(seg[0]), i1=int(seg[-1]), len_m=5.0 * len(seg), scanned_share=round(float(data.mean()), 2), deck_seen_share=round(float(((vv == 2) & ~jm).sum() / max(nd, 1)), 2),
+               no_deck_m=5.0 * n_bad, longest_no_deck_m=5.0 * best, old_ground_at_dem_m=5.0 * int((at_dem & bad).sum()), points_no_deck_m=5.0 * int(((vv == 3) & bad).sum()),
+               jumps=int(jm.sum()), in_2022_structure=round(float(s22.mean()), 2) if s22 is not None else None)
+    if data.mean() < PS_DATA: rec['verdict'] = 'unclear'; rec['why'] = f'scan points on {100 * data.mean():.0f}% of it'
+    elif 5.0 * best >= PS_RUN or (n_bad / max(nd, 1) >= PS_SHARE and 5.0 * n_bad >= PS_MIN):
+        rec['verdict'] = 'contradicted'
+        kinds = [k for k, m_ in (('the old ground at the DEM', rec['old_ground_at_dem_m']), ('points but no deck', rec['points_no_deck_m']), ('a different surface (jumps)', 5 * rec['jumps'])) if m_ > 0]
+        rec['why'] = f"no deck in the 2017 scan over {rec['no_deck_m']:.0f} m (longest {rec['longest_no_deck_m']:.0f} m): " + ', '.join(kinds)
+    elif n_bad and 5.0 * len(seg) < PS_MIN and not ((vv == 2) & ~jm).any():
+        rec['verdict'] = 'unclear'; rec['why'] = 'too short to judge, no deck seen'
+    else: rec['verdict'] = 'seen'; rec['why'] = f"the scan sees the deck along it ({100 * rec['deck_seen_share']:.0f}% of its scanned samples)"
+    return rec
 
 
 def load():
@@ -297,6 +342,51 @@ def main():
     for k, R in enumerate(deck_runs):
         for wi in set(O['wi'][R['i0']:R['i1'] + 1].tolist()): deck_run_at[wi].append(k)
     print(f'deck runs {len(deck_runs)} {time.time() - t0:.1f}s', flush=True)
+    # post-scan candidates (census post_scan: NBI year built >= 2017 / OSM tags) judged per deck run from the scan
+    ps_mask = np.zeros(N, bool); ps_rec = {}
+    sgc = None
+    cand_g = [g for g in C if g['kind'] == 'post_scan']
+    if cand_g:
+        ts = shapely.union_all([q.buffer(0) for q, p in city.shapes('transport_struct') if p['feat_code'] in ('2300', '2320')]); shapely.prepare(ts)
+        dr_road = np.array([R['road'] for R in deck_runs]); dr_i0 = np.array([R['i0'] for R in deck_runs]); dr_i1 = np.array([R['i1'] for R in deck_runs])
+    for g in cand_g:
+        gv = G.get(g['id']); polys = [Polygon(np.asarray(r).reshape(-1, 2)) for r in (gv['outline'] if gv else []) if len(r) >= 6]
+        outline = shapely.union_all([p.buffer(0) for p in polys]) if polys else None
+        wis = [wid2i[w] for w in g['ways'] if w in wid2i]
+        ii = np.concatenate([samples_of_way(i) for i in wis]) if wis else np.zeros(0, np.int64)
+        if outline is not None and len(ii): ii = ii[shapely.contains_xy(outline, O['x'][ii], O['z'][ii])]
+        ii = np.unique(ii); inn = np.zeros(N, bool); inn[ii] = True
+        rr = []
+        for k in np.flatnonzero(np.isin(dr_road, np.unique(O['road'][ii]))):
+            seg = np.arange(dr_i0[k], dr_i1[k] + 1); seg = seg[inn[seg]]
+            if not len(seg): continue
+            for part in np.split(seg, np.flatnonzero(np.diff(seg) > 1) + 1):   # (the run's pieces inside the group)
+                pr = post_scan_check(part, O, v, h, dem, shapely.contains_xy(ts, O['x'][part], O['z'][part]))
+                pr['way'] = ways[O['wi'][part[0]]]['id']; pr['road'] = int(O['road'][part[0]]); pr['_run'] = (int(dr_i0[k]), int(dr_i1[k])); rr.append(pr)
+        # (a piece too short to judge takes the verdict of the longest judged piece of its own OSM way in the group, else of the
+        # group's judged deck by length: one structure is judged along its length, not at a fragment)
+        for pr in rr:
+            if pr['why'] != 'too short to judge, no deck seen': continue
+            same = [q for q in rr if q['way'] == pr['way'] and q['verdict'] in ('seen', 'contradicted') and q is not pr]
+            if same: vd = max(same, key=lambda q: q['len_m'])['verdict']; src_ = 'its way'
+            else:
+                ln = collections.Counter()
+                for q in rr:
+                    if q['verdict'] in ('seen', 'contradicted'): ln[q['verdict']] += q['len_m']
+                vd = ln.most_common(1)[0][0] if ln else 'unclear'; src_ = 'the group'
+            if vd != 'unclear': pr['verdict'] = vd; pr['why'] += f'; takes the verdict of {src_}: {vd}'
+        for pr in rr:
+            if pr['verdict'] != 'seen':   # (and the same deck run's samples outside the group: one structure, one verdict)
+                ps_mask[pr['i0']:pr['i1'] + 1] = True
+                a_, b_ = pr['_run']; out_ = np.arange(a_, b_ + 1); out_ = out_[~inn[out_] & (v[out_] != 2)]   # (its no-deck samples)
+                if len(out_): ps_mask[out_[(out_ < pr['i0']) & (out_ >= pr['i0'] - 200) | (out_ > pr['i1']) & (out_ <= pr['i1'] + 200)]] = True
+        for pr in rr: pr.pop('_run', None)
+        m_ = lambda vd: round(sum(r['len_m'] for r in rr if r['verdict'] == vd), 1)
+        ps_rec[g['id']] = dict(candidate='; '.join(g.get('post_scan_evidence') or ['census']), runs=sorted(rr, key=lambda r: -r['len_m'])[:60], n_runs=len(rr),
+                               contradicted_m=m_('contradicted'), unclear_m=m_('unclear'), seen_m=m_('seen'),
+                               verdict='confirmed' if m_('contradicted') else 'unclear' if m_('unclear') else 'cleared')
+    np.save(OUT / 'post_scan.npy', ps_mask)
+    print(f"post-scan candidates {len(ps_rec)}: " + str(collections.Counter(r['verdict'] for r in ps_rec.values())) + f', {int(ps_mask.sum())} samples stay post-scan {time.time() - t0:.1f}s', flush=True)
 
     # groups
     recs = {}; sample_group = np.full(N, -1, np.int32)
@@ -315,7 +405,9 @@ def main():
         sample_group[ii[sample_group[ii] < 0]] = gid
         core = ii[(cls[ii] > 0) | (v[ii] >= 2) | (v[ii] == 0)]   # the structure part: tagged non-ground, or the scan saw deck / nothing
         L = lambda m: round(float(wl[ii][m].sum()), 1)
-        rec = dict(id=gid, kind=g['kind'], name=g['name'], borough=g['borough'], in_scope=g['in_scope'], n_samples=int(len(ii)),
+        psr = ps_rec.get(gid)
+        kind = g['kind'] if psr is None or psr['verdict'] != 'cleared' else g.get('kind_if_not_post_scan', g['kind'])
+        rec = dict(id=gid, kind=kind, census_kind=g['kind'], name=g['name'], borough=g['borough'], in_scope=g['in_scope'], n_samples=int(len(ii)),
                    census=dict(hidden_m=g['hidden_m'], under_road_m=g['hidden_under_road_m'], under_rail_m=g['hidden_under_rail_m'],
                                tunnel_m=g['tunnel_m'], deck_m=g['deck_m']))
         vv = v[ii]; cc = cls[ii]; cov = O['cover'][ii]
@@ -370,6 +462,9 @@ def main():
         jumps = int(O['jump'][core].sum())
         deck_all_ground = [R for R in rec['deck_ends'] if R['seen_ground_share'] >= 0.8 and R['tag_len_m'] >= 15]
         rec['tag_corrections'] = []
+        if psr is not None:   # (a post-scan deck run is not a tag correction: the bare earth there is what stood before the deck)
+            rec['post_scan'] = psr
+            deck_all_ground = [R for R in deck_all_ground if not ps_mask[R['i0']:R['i1'] + 1].any()]
         if RULES == 'v2':   # (rule v2b: the ground it sees is the bare earth, nothing overhead, no jump: a ground road, wrong tag)
             keep = []
             for R in deck_all_ground:
@@ -383,7 +478,10 @@ def main():
             deck_all_ground = keep
         # disposition
         reasons = []
-        if g['kind'] == 'post_scan': reasons.append('post-scan structure (' + '; '.join(g.get('post_scan_evidence') or ['census']) + ')')
+        if psr is not None and psr['verdict'] != 'cleared':
+            nr = [r for r in psr['runs'] if r['verdict'] != 'seen']
+            reasons.append('post-scan structure (' + psr['candidate'] + f"; the 2017 scan contradicts {sum(r['verdict'] == 'contradicted' for r in nr)} deck runs, "
+                           f"{psr['contradicted_m']:.0f} m" + (f", {psr['unclear_m']:.0f} m unclear" if psr['unclear_m'] else '') + ')')
         if (cc == 3).any() or any(r['tunnel'] for r in rr): reasons.append(f'tunnel {L(cc == 3):.0f} m')
         if any(r['stacked'] for r in rr): reasons.append('stacked hidden levels')
         bad = [r for r in rr if not r['ok'] and not r['tunnel'] and not r['stacked']]
