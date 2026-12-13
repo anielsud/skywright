@@ -10,6 +10,8 @@ from pathlib import Path
 import numpy as np, shapely
 sys.path.insert(0, str(Path.home() / 'Development/sw-lidarproto/tools/proto/surface')); import common as CM
 D = Path(os.environ.get('RM_OUT', Path(__file__).parent / 'out')); A = sys.argv[1]
+_SD = None   # (stage browser dumps: STAGE_DUMP=<dir>, tools/proto/stages/dump.py; off by default, additive only)
+if os.environ.get('STAGE_DUMP'): import importlib.util as _ilu; _sds = _ilu.spec_from_file_location('stage_dump', Path(__file__).resolve().parents[1] / 'stages' / 'dump.py'); _SD = _ilu.module_from_spec(_sds); _sds.loader.exec_module(_SD)
 def meshes():
     m = np.load(D / f'rm9_{A}.npz'); P, H = [], []
     for sh in ('ground', 'deck'):
@@ -208,16 +210,18 @@ def crossing_exclusions(TP, TH, p1):
                         if np.isfinite(ow[j]): EXC.setdefault(lose, {}).setdefault(i, []).append(float(ow[j]))
     return EXC
 SAMP = []; WIDS = None
+LEVELS = os.environ.get('RM29_LEVELS', 'merged')   # (whose levels go out as each line's own: 'measured' - the scan's surfaces only - for the road model, never a
+                                                   #  built mesh, or a guess under a deck comes back as a measurement; 'merged' to check a build)
 from scipy.spatial import cKDTree as _KD
 for k, (TP, TH) in meshes().items():
     if os.environ.get('RM29_MERGED_ONLY') and k != 'merged': continue
     p1 = []; run(TP, TH, p1)   # pass 1: every road's own level, to know who runs on which surface
     EXC = crossing_exclusions(TP, TH, p1)
-    if k == 'merged': WIDS = []
-    s, br = run(TP, TH, SAMP if k == 'merged' else None, owners=EXC); out[k] = {'summary': s, 'breaks': sorted(br, key=lambda b: -b['m'])}; print(A, f'{k:15s}', s)
+    if k == LEVELS: WIDS = []
+    s, br = run(TP, TH, SAMP if k == LEVELS else None, owners=EXC); out[k] = {'summary': s, 'breaks': sorted(br, key=lambda b: -b['m'])}; print(A, f'{k:15s}', s)
 jp = D / f'rm29_{A}.json'; prev = json.loads(jp.read_text()) if jp.exists() else {}
 prev.update(out); jp.write_text(json.dumps(prev, indent=1))
-import pickle; (D / f'rm29_{A}_lines.pkl').write_bytes(pickle.dumps(SAMP))
+import pickle; (D / f'rm29_{A}_lines.pkl').write_bytes(pickle.dumps(SAMP)); (D / f'rm29_{A}_lines.src').write_text(LEVELS)
 # SPANS. Every discontinuity in a road's profile (no surface at its level, a surface at another level, a step, a kink) is
 # bridged from the nearest good stretch before it to the nearest good stretch after it (>= 3 m of good surface each side),
 # widened until the two ends are within road grade (8%). The road gets a new surface along that span: a smooth profile
@@ -385,3 +389,4 @@ for li, (name, cl, Q, own, st) in enumerate(SAMP):
         for h_ in junction_heights(Q[k], li, WIDS[li][k]):
             if abs(h_ - own[k]) > 0.6: NODE_BREAKS.append({'road': name[:40], 'x': round(float(Q[k, 0]), 1), 'z': round(float(Q[k, 1]), 1), 'own': round(float(own[k]), 2), 'joins_at': round(float(h_), 2)}); break
 _j = json.loads(jp.read_text()); _j['node_breaks'] = NODE_BREAKS; jp.write_text(json.dumps(_j, indent=1)); print(f'  node breaks (connected roads meeting at different levels): {len(NODE_BREAKS)}')
+if _SD: _SD.write_rm29(globals())

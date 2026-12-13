@@ -7,7 +7,9 @@ cd ${0:A:h}
 for a in "$@"; do
   t0=$SECONDS
   RM29_META_ONLY=1 $V rm29_coverage.py $a > /dev/null
+  RM29_LEVELS=measured $V rm29_coverage.py $a > /dev/null   # (each line's own level from the scan's surfaces only - never a built mesh: rm33 refuses anything else)
   $V rm33_model.py $a > out/rm33_$a.log 2>&1 || { echo "$a rm33 FAIL"; tail -3 out/rm33_$a.log; continue; }
+  $V rm33_candidates.py $a   # (places the scan can't settle: viewer pins, corrections.json decides them)
   RM9_MODEL=1 $V rm9_points.py $a > out/rm9_$a.log 2>&1 || { echo "$a rm9 FAIL"; tail -3 out/rm9_$a.log; continue; }
   RM25_NOFILL=1 $V rm25_merge.py $a > out/rm25_$a.log 2>&1 || { echo "$a rm25 FAIL"; tail -3 out/rm25_$a.log; continue; }
   rm -f out/rm31_$a.npz out/rm32_$a.npz out/rm34_$a.npz out/rm29_${a}_seeds.json

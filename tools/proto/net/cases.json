@@ -7,5 +7,7 @@
  {"id": "A-whittier-bruckner", "area": "A", "what": "Whittier St into Bruckner Blvd: z discontinuity on one side of the junction", "box": [-3285, -3895, -3250, -3860], "zero": ["seams", "lumps"]},
  {"id": "A-552-edgewater-split", "area": "A", "what": "split of 552 from Edgewater: gore and outer kerbs", "box": [-3060, -3795, -3010, -3745], "zero": ["holes", "steep", "seams"]},
  {"id": "A-expressway-seam", "area": "A", "what": "Bruckner Expressway: two separate surfaces with a 0.19 m step (the biggest break)", "box": [-3170, -4030, -3135, -3995], "zero": ["seams", "flags"]},
- {"id": "A-expressway-median-lanes", "area": "A", "what": "Bruckner Expressway: a city median inside the westbound lanes", "box": [-3140, -4050, -3095, -4005], "zero": ["median_in_lanes"]}
+ {"id": "A-expressway-median-lanes", "area": "A", "what": "Bruckner Expressway: a city median inside the westbound lanes", "box": [-3140, -4050, -3095, -4005], "zero": ["median_in_lanes"]},
+ {"id": "C-gwb-approach-levels", "area": "C", "what": "GWB approach: lower level and US 9 under the upper deck, eased from their joins - no hump or dip where the scan can't see (owner, 2026-12-13; corrections.json)", "box": [-9100, -3965, -8775, -3845], "zero": ["humps"]},
+ {"id": "C-tme-level-with-569", "area": "C", "what": "Trans-Manhattan Expressway #68325078 level with #8119569 at the split, no hump under the GWB decks (owner, 2026-12-13)", "box": [-8820, -4010, -8700, -3960], "zero": ["humps", "flags"]}
 ]

@@ -26,8 +26,12 @@ from PIL import Image, ImageDraw
 sys.path.insert(0, str(Path.home() / 'Development/sw-lidarproto/tools/proto/surface')); import common as CM
 import roadmesh_rs as RS
 D = Path(os.environ.get('RM_OUT', Path(__file__).parent / 'out')); A = sys.argv[1]; t0 = time.time()
+_SD = None   # (stage browser dumps: STAGE_DUMP=<dir>, tools/proto/stages/dump.py; off by default, additive only)
+if os.environ.get('STAGE_DUMP'): import importlib.util as _ilu; _sds = _ilu.spec_from_file_location('stage_dump', Path(__file__).resolve().parents[1] / 'stages' / 'dump.py'); _SD = _ilu.module_from_spec(_sds); _sds.loader.exec_module(_SD)
 x0, z0, X1, Z1 = CM.box(A); GR = 0.5; nx, ny = int(round((X1 - x0) / GR)), int(round((Z1 - z0) / GR))
 LINES = pickle.loads((D / f'rm29_{A}_lines.pkl').read_bytes())
+_src = D / f'rm29_{A}_lines.src'   # (each line's own level must be the scan's - read from a built mesh, last run's guesses come back as measurements)
+if not _src.exists() or _src.read_text().strip() != 'measured': sys.exit(f'rm29_{A}_lines.pkl was not read from the measured surfaces: RM29_LEVELS=measured python rm29_coverage.py {A}')
 O = pickle.loads((D / f'rm9_{A}_outlines.pkl').read_bytes())
 
 # ---- point rasters
@@ -72,13 +76,17 @@ def smooth_level(own):
 M = []
 for li, (name, cl, Q, own, st) in enumerate(LINES):
     n = len(Q); d = np.gradient(Q, axis=0) if n > 1 else np.array([[1.0, 0.0]]); d /= np.maximum(np.hypot(*d.T), 1e-9)[:, None]
-    M.append({'name': name, 'cls': cl, 'Q': Q, 'seen': np.array([x in ('OK', 'JUMP', 'STEP') for x in st]) & np.isfinite(own), 'h': smooth_level(own), 't': d, 'nr': np.c_[-d[:, 1], d[:, 0]], 'typ': (-3.5, 3.5), 'RAW': np.full((n, 2), np.nan), 'NB': {}})
+    sn_ = np.array([x in ('OK', 'JUMP', 'STEP') for x in st]) & np.isfinite(own)   # (rm29 fills an unmeasured sample with the last measured level held flat: not data - blank before smoothing, or it bends the measured end)
+    M.append({'name': name, 'cls': cl, 'Q': Q, 'seen': sn_, 'h': smooth_level(np.where(sn_, own, np.nan)), 't': d, 'nr': np.c_[-d[:, 1], d[:, 0]], 'typ': (-3.5, 3.5), 'RAW': np.full((n, 2), np.nan), 'NB': {}})
+if _SD: _SD.keep('rm33_smooth', [(m['h'], m['seen']) for m in M])
 # ---- 1b. hidden roads (a lower deck under an upper one, ramps under a deck): the scan only sees the top surface, so a road with
 # a lower OSM layer than a road over it, sitting at that road's height, is draped on it: its own height there is unknown. Those
 # heights are solved over the whole network at once: each road's profile smooth (second differences), roads that meet held to
 # one height where they meet, visible stretches fixed, and every hidden stretch at least CLEAR below the road covering it;
 # working back from wherever the hidden roads surface
-CLEAR = 5.0; GRADE_MAX = 0.08; REP0 = {}
+def W_(li, ks): return sorted({int(M[li]['wid'][k]) for k in ks}) if 'wid' in M[li] else []   # (the OSM ways a candidate is about: corrections name ways)
+CANDS = []   # (correction candidates: every place the model guessed or hit a limit - viewer pins, owner decisions)
+CLEAR = 5.2; CLEAR_CHECK = 4.9; GRADE_MAX = 0.08; REP0 = {}; HOLD_CLEAR = int(os.environ.get('RM33_HOLD_CLEAR', '1'))   # (4.1 m published clearance and a deck: a bound, not a target - a road eases on until it would come closer, then rides at it; each hold reported)
 _mf = D / f'rm29_{A}_meta.pkl'; META = pickle.loads(_mf.read_bytes()) if _mf.exists() else None
 for m in M: m['hidden'] = np.zeros(len(m['Q']), bool); m['cover_h'] = np.full(len(m['Q']), np.nan); m['cover_li'] = -np.ones(len(m['Q']), int); m['side'] = -np.ones(len(m['Q']), int)   # (side -1: under the cover, +1: over it)
 def on_deck(p, h):
@@ -130,6 +138,17 @@ if META is not None and len(META) == len(M):
             c = AP[q]; c = c[(c[:, 4] != li) & (c[:, 3] > m['layer'][k]) & np.isfinite(c[:, 2]) & (np.abs(c[:, 2] - m['h'][k]) < 1.0)]
             c = c[[not connected(int(m['wid'][k]), int(M[int(r[4])]['wid'][int(r[5])])) and abs(float(m['t'][k] @ M[int(r[4])]['t'][int(r[5])])) > 0.9 for r in c]] if len(c) else c
             if len(c) and on_deck(m['Q'][k], m['h'][k]): m['hidden'][k] = True; j = int(np.argmax(c[:, 2])); m['cover_h'][k] = c[j, 2]; m['cover_li'][k] = int(c[j, 4])   # (only when the shared surface is a deck: over ground it is the lower road's own)
+    SH = [m['hidden'].copy() | (np.asarray(m['layer'], float) < 0) | np.array([_WT.get(int(w_), {}).get('tunnel') not in (None, 'no') for w_ in m['wid']]) for m in M]   # (and a tunnel's: the scan reads what's over it)   # (every sample sharing a higher road's surface, before any is let go: such a sample is no evidence of where a road arrives)
+
+    def arrives(li, k):   # (the measured level a road arrives with at its end sample k: a joined road's, measured there and not itself under another's surface)
+        m = M[li]
+        for q in APT.query_ball_point(m['Q'][k], 2.0):
+            lj, kj = int(AP[q, 4]), int(AP[q, 5])
+            if lj == li or not M[lj]['seen'][kj] or SH[lj][kj]: continue
+            mn = meet_nodes(int(m['wid'][k]), int(M[lj]['wid'][kj]))
+            if mn and min(np.hypot(m['Q'][k][0] - x_, m['Q'][k][1] - z_) for x_, z_ in mn) <= 2.5 and np.isfinite(LINES[lj][3][kj]): return float(LINES[lj][3][kj])
+        return None
+    for li, m in enumerate(M):
         for rr in np.split(np.arange(len(m['hidden'])), np.flatnonzero(np.diff(m['hidden'].astype(int))) + 1):
             if m['hidden'][rr[0]] and len(rr) < 30: m['hidden'][rr] = False; m['cover_h'][rr] = np.nan; m['cover_li'][rr] = -1
     # bridges the scan has no deck for: an OSM bridge (layer >= 1) for >= 30 m with no deck at its scanned height anywhere along
@@ -174,14 +193,23 @@ if META is not None and len(META) == len(M):
             rng = rng[np.isfinite(m['h'][rng]) & ~m['hidden'][rng] & ~INCONF[li][rng] & m['seen'][rng]] if len(rng) else rng   # (only scanned stretches in no conflict: a draped or interpolated stretch says nothing)
             if len(rng) >= 5:
                 c = np.polyfit(rng, m['h'][rng], 1); c[0] = np.clip(c[0], -0.08, 0.08); kk = k0 if side < 0 else k1; est.append((side, float(np.polyval(c, kk))))
+        for side, e_ in ((-1, 0), (1, n - 1)):   # (and at the line's end: the level a joined road arrives with there - a road in conflict along its whole length still arrives from somewhere)
+            if not any(s_ == side for s_, _ in est) and abs(e_ - (k0 if side < 0 else k1)) <= 40:
+                z_ = arrives(li, e_)
+                if z_ is not None: est.append((side, z_))
         if not est: return None
         return float(np.mean([e for _, e in est]))
+    _LM = {}
+    def lines_meet(li, lj):   # (any of their ways meet at an OSM node)
+        k_ = (min(li, lj), max(li, lj))
+        if k_ not in _LM: _LM[k_] = any(meet_nodes(int(a_), int(b_)) for a_ in set(M[li]['wid'].tolist()) for b_ in set(M[lj]['wid'].tolist()))
+        return _LM[k_]
     DECIS = []
     REPH = {'conflicts': len(PAIRS), 'decided_by_profile': 0, 'decided_by_layer': 0, 'at_grade': 0}
     for (li, lj), (ki, kj) in PAIRS.items():
         if len(ki) < 2 or len(kj) < 2: continue
         hs = float(np.nanmedian(M[li]['h'][sorted(ki)])); ei, ej = approach(li, ki), approach(lj, kj)
-        loser = None
+        loser = None; basis_ = 'evidence'   # (what decided it: the measured approaches, or a fallback - a fallback is a place to check)
         if ei is not None and ej is not None:
             di, dj = ei - hs, ej - hs
             if abs(di) < 1.0 and dj <= -2.0: loser = (lj, kj, li)
@@ -197,21 +225,23 @@ if META is not None and len(META) == len(M):
                     i_, j_, ok_ = cells(M[l_]['Q'][r]); emp = ok_ & ~np.isfinite(HG[j_, i_]) & ~np.isfinite(HD[j_, i_])
                     return float(emp.sum()) / max(len(np.arange(max(0, ks.min() - 60), min(len(M[l_]['Q']), ks.max() + 61))), 1)
                 ui, uj = unseen(li, ki), unseen(lj, kj); la, lb = np.median(M[li]['layer'][sorted(ki)]), np.median(M[lj]['layer'][sorted(kj)])
-                if la != lb:   # (the tags say which is above: the shared surface is on a deck -> it's the upper road's and the lower goes under; on the ground -> it's the lower road's and the upper goes over it, e.g. a flyover built after the scan)
+                if lines_meet(li, lj): pass   # (joined to each other, both arriving at the surface: one surface - a link leaving its road - at grade)
+                elif la != lb:   # (the tags say which is above: the shared surface is on a deck -> it's the upper road's and the lower goes under; on the ground -> it's the lower road's and the upper goes over it, e.g. a flyover built after the scan)
                     pm = M[li]['Q'][sorted(ki)[len(ki) // 2]]; lo_l, hi_l = ((li, ki, lj), (lj, kj, li)) if la < lb else ((lj, kj, li), (li, ki, lj))
+                    basis_ = 'OSM layers'
                     if on_deck(pm, hs) or min(la, lb) < 0: loser = lo_l   # (a deck is the upper road's; over a tunnel the ground is the upper road's)
                     else: loser = hi_l + (1,)   # (ground, and the upper one is a bridge: the ground is the lower road's, the bridge goes over)
-                elif ui >= 0.3 and uj < 0.1: loser = (li, ki, lj)   # (one is covered nearby: buildings or decks over it)
-                elif uj >= 0.3 and ui < 0.1: loser = (lj, kj, li)
+                elif ui >= 0.3 and uj < 0.1: loser = (li, ki, lj); basis_ = 'covered nearby'   # (one is covered nearby: buildings or decks over it)
+                elif uj >= 0.3 and ui < 0.1: loser = (lj, kj, li); basis_ = 'covered nearby'
                 if loser is None: REPH['at_grade'] += 1
-            else: REPH['at_grade'] += 1   # (neither, or one off the other way: no call)
+            else: REPH['at_grade'] += 1; basis_ = 'no call'   # (neither, or one off the other way: no call)
             if loser: REPH['decided_by_profile'] += 1
         elif (ei is None) != (ej is None):   # (one road has no scanned approach: if the other's meets the surface, the unseen one goes under, unless tagged higher)
             la, lb = np.median(M[li]['layer'][sorted(ki)]), np.median(M[lj]['layer'][sorted(kj)])
             seen_, unseen_ = ((li, ki, ei, la), (lj, kj, ej, lb)) if ei is not None else ((lj, kj, ej, lb), (li, ki, ei, la))
             if abs(seen_[2] - hs) < 1.0 and unseen_[3] <= seen_[3]: loser = (unseen_[0], unseen_[1], seen_[0]); REPH['decided_by_profile'] += 1
-            elif abs(seen_[2] - hs) < 1.0 and unseen_[3] > seen_[3] and M[unseen_[0]]['pscan'][sorted(unseen_[1])].mean() > 0.5: loser = (unseen_[0], unseen_[1], seen_[0], 1); REPH['decided_by_layer'] += 1   # (a bridge the scan has no deck for, over a scanned road: it goes over)
-            else: REPH['at_grade'] += 1
+            elif abs(seen_[2] - hs) < 1.0 and unseen_[3] > seen_[3] and M[unseen_[0]]['pscan'][sorted(unseen_[1])].mean() > 0.5: loser = (unseen_[0], unseen_[1], seen_[0], 1); REPH['decided_by_layer'] += 1; basis_ = 'OSM layers'   # (a bridge the scan has no deck for, over a scanned road: it goes over)
+            else: REPH['at_grade'] += 1; basis_ = 'no call'
         else:
             la, lb = np.median(M[li]['layer'][sorted(ki)]), np.median(M[lj]['layer'][sorted(kj)])
             if la != lb:
@@ -220,6 +250,12 @@ if META is not None and len(META) == len(M):
                 if eu is None or abs(eu - hs) < 1.5:
                     pm = M[li]['Q'][sorted(ki)[len(ki) // 2]]
                     loser = (lo_[0], lo_[1], up_[0]) if on_deck(pm, hs) or eu is not None else (up_[0], up_[1], lo_[0], 1); REPH['decided_by_layer'] += 1
+            basis_ = 'OSM layers' if loser else 'no call'   # (neither road has a measured approach)
+        if basis_ != 'evidence' and os.environ.get('RM33_ALT'): loser = None   # (the alternative solve: every fallback decision left at grade - where the answer moves, the rule decided it)
+        if basis_ != 'evidence':
+            _pm = M[li]['Q'][sorted(ki)[len(ki) // 2]]
+            CANDS.append({'wids': W_(li, ki) + W_(lj, kj), 'kind': 'decided without evidence', 'x': round(float(_pm[0]), 1), 'z': round(float(_pm[1]), 1), 'h': round(hs, 1), 'lines': [M[li]['name'][:40], M[lj]['name'][:40]],
+                          'what': f"two roads on one scanned surface ({round(hs, 1)} m), no measured approach settles it: decided by {basis_}", 'chose': 'at grade' if loser is None else (('over: ' if len(loser) > 3 else 'under: ') + M[loser[0]]['name'][:40]), 'm': len(ki)})
         DECIS.append((M[li]['name'][:30], M[lj]['name'][:30], round(hs, 1), None if ei is None else round(ei, 1), None if ej is None else round(ej, 1), 'at grade' if loser is None else (('over: ' if len(loser) > 3 else 'under: ') + M[loser[0]]['name'][:30]), np.round(M[li]['Q'][sorted(ki)[len(ki) // 2]], 0).tolist()))
         if loser:
             l_, ks_, cov_ = loser[:3]; side_ = loser[3] if len(loser) > 3 else -1; ks_ = np.array(sorted(ks_)); ks_ = np.arange(max(0, ks_.min() - 3), min(len(M[l_]['Q']), ks_.max() + 4))
@@ -243,6 +279,19 @@ if META is not None and len(META) == len(M):
                 if not hv[rr[0]] and len(rr) <= 20 and ((q_ > 0) + (q_ < len(rr_) - 1) >= 1) and (q_ in (0, len(rr_) - 1) or len(rr) <= 10): hv[rr] = True
             g = np.isfinite(m['cover_h']); m['cover_h'] = np.interp(np.arange(len(hv)), np.flatnonzero(g), m['cover_h'][g]) if g.any() else m['cover_h']
             m['cover_h'][m['pscan'] & (m['cover_li'] < 0)] = np.nan   # (a bridge with no scanned deck clears only the roads it was found crossing)
+    # corrections (corrections.json): places the scan can't settle, decided once - here, roads declared under a deck: the scan
+    # reading along them is the deck over them (its height their cover), their own height solved from their joins
+    _CF = Path(__file__).parent / 'corrections.json'; REPH['corrected_m'] = 0
+    ONE_SURF = {int(w_) for cr_ in (json.loads(_CF.read_text()) if _CF.exists() else []) if cr_.get('area') == A for w_ in cr_.get('one_surface', [])}
+    for cr_ in (json.loads(_CF.read_text()) if _CF.exists() else []):
+        if cr_.get('area') != A or not cr_.get('under_deck'): continue
+        bx_ = cr_['box']; ud_ = set(int(w_) for w_ in cr_['under_deck'])
+        for li, m in enumerate(M):
+            k_ = np.array([int(w_) in ud_ for w_ in m['wid']]) & (m['Q'][:, 0] >= bx_[0]) & (m['Q'][:, 0] <= bx_[2]) & (m['Q'][:, 1] >= bx_[1]) & (m['Q'][:, 1] <= bx_[3])
+            if not k_.any(): continue
+            m['hidden'][k_] = True; m['side'][k_] = -1; m['seen'][k_] = False; ow_ = np.asarray(LINES[li][3], float)
+            m['cover_h'][k_] = np.where(np.isfinite(ow_[k_]), ow_[k_], m['cover_h'][k_]); REPH['corrected_m'] += int(k_.sum())
+            if _SD: _SD.keep_add('rm33_corr', (li, np.flatnonzero(k_)))
     if any(m['hidden'].any() for m in M):
         off = np.cumsum([0] + [len(m['Q']) for m in M]); N = off[-1]; hall = np.concatenate([m['h'] for m in M])
         # a scanned road that OSM joins (at a shared node) to a road built after the scan: what the scan shows near that node may be
@@ -264,36 +313,69 @@ if META is not None and len(META) == len(M):
         unk = np.concatenate([m['hidden'] | ~m['seen'] for m in M]) | ~np.isfinite(hall) | aff
         cov = np.concatenate([np.where(m['hidden'], m['cover_h'], np.nan) for m in M]); side = np.concatenate([m['side'] for m in M])   # (the clearance applies only where a road is hidden)
         rows, cols, vals, rhs_w = [], [], [], []
+        def nearest_per_line(p_, r_):   # (one sample per other road - its nearest: tying a point to every sample within reach holds a stretch of that road flat)
+            qs = APT.query_ball_point(p_, r_); qs = sorted(qs, key=lambda q: float(np.hypot(*(AP[q, :2] - p_)))); seen_l = set(); out_ = []
+            for q in qs:
+                if int(AP[q, 4]) not in seen_l: seen_l.add(int(AP[q, 4])); out_.append(q)
+            return out_
+        def proj_on(lj, kj, p_):   # (p projected onto road lj near its sample kj: (sample a, sample b, t along a-b))
+            Qj = M[lj]['Q']; best = (kj, kj, 0.0, float(np.hypot(*(Qj[kj] - p_))))
+            for a_ in (kj - 1, kj):
+                if 0 <= a_ and a_ + 1 < len(Qj):
+                    d_ = Qj[a_ + 1] - Qj[a_]; L2_ = float(d_ @ d_)
+                    if L2_ < 1e-12: continue
+                    t_ = float(np.clip((p_ - Qj[a_]) @ d_ / L2_, 0, 1)); e_ = float(np.hypot(*(Qj[a_] + t_ * d_ - p_)))
+                    if e_ < best[3]: best = (a_, a_ + 1, t_, e_)
+            return best[:3]
         def eq(idx, coef, w, b=0.0): r = len(rhs_w); rows.extend([r] * len(idx)); cols.extend(idx); vals.extend([c * w for c in coef]); rhs_w.append(b * w)
         for li, m in enumerate(M):
             n = len(m['Q'])
             for k in range(1, n - 1):
                 g = off[li] + k
-                if unk[g - 1] or unk[g] or unk[g + 1]: eq([g - 1, g, g + 1], [1, -2, 1], 1.0)
+                if unk[g - 1] or unk[g] or unk[g + 1]: eq([g - 1, g, g + 1], [1, -2, 1], 10.0 if int(m['wid'][k]) in ONE_SURF else 1.0)   # (a declared deck is rigid: the ramps joining it bend, not it)
         # links where roads meet: at their shared OSM node
         for li, m in enumerate(M):
             for k in (0, len(m['Q']) - 1):
                 if len(m['Q']) < 2: continue
-                for q in APT.query_ball_point(m['Q'][k], 2.0):
+                for q in nearest_per_line(m['Q'][k], 2.0):
                     lj, kj = int(AP[q, 4]), int(AP[q, 5])
                     if lj == li: continue
                     mn = meet_nodes(int(m['wid'][k]), int(M[lj]['wid'][kj]))   # (only where they really meet: at the shared OSM node, not anywhere near a road it joins elsewhere)
                     if not mn or min(np.hypot(m['Q'][k][0] - x_, m['Q'][k][1] - z_) for x_, z_ in mn) > 2.5: continue
-                    a_, b_ = off[li] + k, off[lj] + kj
-                    if unk[a_] or unk[b_]: eq([a_, b_], [1, -1], 5.0)
+                    a_, b_ = off[li] + k, off[lj] + kj; pr_ = proj_on(lj, kj, m['Q'][k])   # (at the exact point it meets, between the other road's samples)
+                    if unk[a_] or unk[b_]: eq([a_, off[lj] + pr_[0], off[lj] + pr_[1]], [1, -(1 - pr_[2]), -pr_[2]], 5.0)
+                    if kj not in (0, len(M[lj]['Q']) - 1): continue   # (grade carries only end to end: at a merge into a road's middle, the spacing across the join isn't one sample)
+                    k2 = 1 if k == 0 else k - 1; din = m['Q'][k2] - m['Q'][k]; din = din / max(np.hypot(*din), 1e-9); best_ = None
+                    for kj2 in (kj - 1, kj + 1):   # (and its grade: a road running on straight into another carries the grade across the join - one fixed end eases on, not flat)
+                        if 0 <= kj2 < len(M[lj]['Q']):
+                            dj = M[lj]['Q'][kj2] - M[lj]['Q'][kj]; c_ = float(din @ dj) / max(np.hypot(*dj), 1e-9)
+                            if c_ < -0.9 and (best_ is None or c_ < best_[1]): best_ = (kj2, c_)
+                    if best_ is not None and (unk[a_] or unk[off[li] + k2] or unk[off[lj] + best_[0]]): eq([off[lj] + best_[0], a_, off[li] + k2], [1, -2, 1], 1.0)
         # joined roads running side by side (a merge or split: centre lines within 4.5 m, one surface) are held to one height
         # along the whole overlap, not only at the node
         for li, m in enumerate(M):
             for k in range(len(m['Q'])):
                 g_ = off[li] + k
                 if not unk[g_]: continue
-                for q in APT.query_ball_point(m['Q'][k], 4.5):
+                for q in nearest_per_line(m['Q'][k], 15.0 if int(m['wid'][k]) in ONE_SURF else 4.5):   # (one declared deck: across its width)
                     lj, kj = int(AP[q, 4]), int(AP[q, 5])
                     if lj <= li or abs(float(m['t'][k] @ M[lj]['t'][kj])) < 0.9: continue
-                    if not connected(int(m['wid'][k]), int(M[lj]['wid'][kj])): continue
-                    eq([g_, off[lj] + kj], [1, -1], 2.0)
-        for g in np.flatnonzero(unk & np.isfinite(cov)): eq([g], [1], 1e-3, cov[g] + (8.0 if side[g] > 0 else -8.0))   # (weak: where nothing else says, ~8 m under the cover / over the road below)
-        for g in np.flatnonzero(unk & ~np.isfinite(cov) & np.isfinite(hall) & ~seen_): eq([g], [1], 1e-3, hall[g])
+                    os_ = int(m['wid'][k]) in ONE_SURF and int(M[lj]['wid'][kj]) in ONE_SURF   # (declared one deck - corrections.json: across its width)
+                    if not os_ and (np.hypot(*(AP[q, :2] - m['Q'][k])) > 4.5 or not connected(int(m['wid'][k]), int(M[lj]['wid'][kj]))): continue
+                    if os_ and abs(float(m['t'][k] @ M[lj]['t'][kj])) < 0.985: continue   # (one deck: only where its two sides run parallel - where one swings off, the pairing isn't one station)
+                    if kj == 0 or kj == len(M[lj]['Q']) - 1: continue   # (alongside it, not off its end: there the node link joins them - several samples held to one end point hold a stretch flat)
+                    if m['hidden'][k] != M[lj]['hidden'][kj]: continue   # (one under a deck, the other not: two levels side by side, not one surface - a hidden lower deck isn't dragged to a ramp beside it)
+                    pr_ = proj_on(lj, kj, m['Q'][k])   # (the point beside it on the other road, between its samples: tying to a whole sample shifts the pairing by up to a sample, and
+                    eq([g_, off[lj] + pr_[0], off[lj] + pr_[1]], [1, -(1 - pr_[2]), -pr_[2]], 2.0)   #  against the node link that offset only holds if the grade is zero)
+        for g in np.flatnonzero(unk & np.isfinite(cov)): eq([g], [1], 1e-6, cov[g] + (8.0 if side[g] > 0 else -8.0))   # (only so a road with nothing measured at either end still solves: never a target - it bent hidden roads into sags)
+        for g in np.flatnonzero(unk & ~np.isfinite(cov) & np.isfinite(hall) & ~seen_): eq([g], [1], 1e-6, hall[g])   # (only so it solves: hall there is the last measured value held flat - not a target)
+        if os.environ.get('RM33_ROWS'):   # (debug: every equation touching a line's sample)
+            _li, _k = map(int, os.environ['RM33_ROWS'].split(',')); _R = np.array(rows); _C = np.array(cols); _V = np.array(vals)
+            _gs = np.arange(off[_li], off[_li + 1]) if _k < 0 else np.array([off[_li] + _k])
+            for _r in sorted(set(_R[np.isin(_C, _gs)])):
+                _cs = _C[_R == _r]
+                if _k < 0 and (len(_cs) == 3 and len({int(np.searchsorted(off, c_, 'right') - 1) for c_ in _cs}) == 1 or len(_cs) == 1): continue   # (all: skip a line's own smoothness and the token pulls)
+                _cs = _C[_R == _r]; print('ROW', [(int(np.searchsorted(off, c_, 'right') - 1), int(c_ - off[np.searchsorted(off, c_, 'right') - 1]), round(float(v_), 4), bool(unk[c_]), round(float(hall[c_]), 2)) for c_, v_ in zip(_cs, _V[_R == _r])], 'rhs', round(float(rhs_w[_r]), 3))
         nbase = len(rhs_w); ui = np.flatnonzero(unk); ki = np.flatnonzero(~unk); pos_u = -np.ones(N, int); pos_u[ui] = np.arange(len(ui))
         anchors = np.flatnonzero(unk & seen_); RL = np.concatenate([m['relink'] for m in M]); W0 = np.where(RL[anchors], 0.3, 3.0); wd = W0.copy()   # (near a join with a road built after the scan, the scan is a weak guide: it may be the old road)
         near_h = np.concatenate([(np.convolve((m['hidden'] & (m['side'] < 0)).astype(float), np.ones(121), 'full')[60:60 + len(m['Q'])] > 0) | m['relink'] for m in M])   # ('full' cut to the line: 'same' returns the window's length on a line shorter than it)   # (within 60 m of a stretch under something: drapes happen there; a road going over keeps its approaches)
@@ -319,6 +401,7 @@ if META is not None and len(META) == len(M):
                     if not aff[off[li]]: continue
                     seg = hfull[off[li]:off[li + 1]]; dd = np.diff(seg); bad = np.flatnonzero(np.abs(dd) > GRADE_MAX + 1e-3)
                     gviol += [(off[li] + k, np.sign(dd[k])) for k in bad if unk[off[li] + k] and unk[off[li] + k + 1]]
+                viol = viol[:0] if HOLD_CLEAR == 0 else viol
                 if not len(viol) and not gviol: break
                 for v in viol: extra_r.append(10.0 * (cov[ui[v]] + (CLEAR if sd[v] > 0 else -CLEAR))); extra_c.append(v); extra_v.append(10.0)
                 for g_, sg_ in gviol:   # (h[k+1] - h[k] = +-8%, firmly)
@@ -327,6 +410,19 @@ if META is not None and len(META) == len(M):
             if np.array_equal(wd_new, wd): break
             wd = wd_new
         hall2 = hall.copy(); hall2[ui] = hu
+        cv_ = np.flatnonzero(np.isfinite(cov) & unk & np.where(side > 0, hall2 < cov + CLEAR_CHECK, hall2 > cov - CLEAR_CHECK))   # (a hidden road closer than 4.9 m to what covers it - through the 5.2 m bound: a real conflict)
+        hd_ = np.flatnonzero(np.isfinite(cov) & unk & (np.abs(hall2 - np.where(side > 0, cov + CLEAR, cov - CLEAR)) < 0.02))   # (riding the clearance bound: its own easing would have come closer - to look at)
+        REPH['clearance_held_m'] = int(len(hd_)); REPH['clearance_held_at'] = sorted({(round(float(AP[g, 0]) / 20) * 20, round(float(AP[g, 1]) / 20) * 20) for g in hd_})[:40]
+        REPH['clearance_conflicts_m'] = int(len(cv_)); gc_ = [off[li] + k for li in range(len(M)) for k in np.flatnonzero(np.abs(np.diff(hall2[off[li]:off[li + 1]])) > GRADE_MAX - 2e-3) if unk[off[li] + k] and unk[off[li] + k + 1]]   # (a solved stretch held at the 8% cap: its carried grade was too steep - to look at)
+        for gs_, kind_, what_ in ((hd_, 'held at the clearance bound', 'its own easing would come within 5.2 m of the deck over it: held there - the assumption (eases from its join) may be wrong'),
+                                  (np.array(gc_, int), 'held at the grade cap', 'its carried grade went past 8%: held there - the measured end it eases from may not be its own')):
+            gl_ = np.searchsorted(off, gs_, 'right') - 1
+            for l_ in np.unique(gl_):
+                ks_ = np.sort(gs_[gl_ == l_] - off[l_])
+                for r_ in np.split(ks_, np.flatnonzero(np.diff(ks_) > 3) + 1):
+                    if len(r_) < 10: continue
+                    q_ = M[l_]['Q'][r_[len(r_) // 2]]; CANDS.append({'wids': W_(l_, r_), 'kind': kind_, 'x': round(float(q_[0]), 1), 'z': round(float(q_[1]), 1), 'h': round(float(hall2[off[l_] + r_[len(r_) // 2]]), 1), 'lines': [M[l_]['name'][:40]], 'what': what_, 'chose': f'{len(r_)} m held', 'm': int(len(r_))})
+        REPH['grade_cap_m'] = len(gc_); REPH['grade_cap_at'] = sorted({(round(float(AP[g, 0]) / 20) * 20, round(float(AP[g, 1]) / 20) * 20) for g in gc_})[:40]; REPH['clearance_conflicts'] = sorted({(round(float(AP[g, 0]) / 20) * 20, round(float(AP[g, 1]) / 20) * 20) for g in cv_})[:40]
         for li, m in enumerate(M):
             new_h = hall2[off[li]:off[li + 1]]; ch = unk[off[li]:off[li + 1]] & np.isfinite(new_h)
             m['h'] = np.where(ch, new_h, m['h']); m['solved'] = ch   # (heights from the network solve: rm29 holds the road to them)
@@ -337,6 +433,38 @@ if META is not None and len(META) == len(M):
                     hv = m['hidden']; print('DBG', m['name'][:40], 'hidden runs', [(int(r[0]), len(r), int(m['side'][r[0]]), round(float(m['cover_h'][r[0]]), 1), M[m['cover_li'][r[0]]]['name'][:25] if m['cover_li'][r[0]] >= 0 else None) for r in np.split(np.arange(len(hv)), np.flatnonzero(np.diff(hv.astype(int))) + 1) if hv[r[0]]], 'seen', int(m['seen'].sum()), 'first-pass h/20', np.round(np.concatenate([x['h'] for x in [m]])[::20], 1).tolist())
         REP0 = {'hidden_m': int(sum(m['hidden'].sum() for m in M)), 'hidden_lines': int(sum(m['hidden'].any() for m in M)), 'clearance_holds': len(extra_r)} | REPH
 SP = np.vstack([np.c_[m['Q'], m['h'], np.full(len(m['Q']), li)] for li, m in enumerate(M)]); SP = SP[np.isfinite(SP[:, 2])]; SPT = cKDTree(SP[:, :2])
+
+# ---- correction candidates: what the scan can't settle (2: unmeasured with nothing measured at an end, or very long; 5: OSM and the
+# scan disagree - a tunnel reading the road over it, a bridge with no deck in the scan)
+_x0, _z0, _x1, _z1 = CM.box(A); _IN = lambda q: _x0 + 12 < q[0] < _x1 - 12 and _z0 + 12 < q[1] < _z1 - 12
+for li, m in enumerate(M):
+    n = len(m['Q']); un = (~m['seen']) | m.get('hidden', np.zeros(n, bool))
+    for rr in np.split(np.arange(n), np.flatnonzero(np.diff(un.astype(int))) + 1):
+        if not un[rr[0]] or len(rr) < 40: continue
+        def anch(side):
+            k_ = rr[0] - 1 if side < 0 else rr[-1] + 1
+            if 0 <= k_ < n: return bool(m['seen'][k_] and not m.get('hidden', np.zeros(n, bool))[k_])
+            e_ = 0 if side < 0 else n - 1
+            return ('arrives' in globals() and META is not None and arrives(li, e_) is not None), (not _IN(m['Q'][e_]))
+        a0, a1 = anch(-1), anch(1)
+        edge = any(isinstance(a_, tuple) and a_[1] for a_ in (a0, a1)); a0 = a0[0] if isinstance(a0, tuple) else a0; a1 = a1[0] if isinstance(a1, tuple) else a1
+        if a0 and a1 and len(rr) < 150: continue
+        q_ = m['Q'][rr[len(rr) // 2]]
+        if not _IN(q_): continue
+        CANDS.append({'wids': W_(li, rr), 'kind': 'unmeasured to the area edge (the next tile decides)' if edge else ('unmeasured, nothing measured at either end' if not (a0 or a1) else 'long unmeasured stretch'), 'x': round(float(q_[0]), 1), 'z': round(float(q_[1]), 1), 'h': round(float(m['h'][rr[len(rr) // 2]]), 1),
+                      'lines': [m['name'][:40]], 'what': f"{len(rr)} m the scan doesn't measure" + (' (runs off the area: its other end is in the next one)' if edge else ''), 'chose': 'solved from its joins', 'm': int(len(rr))})
+    if META is not None:
+        tn_ = (np.asarray(m['layer'], float) < 0) | np.array([_WT.get(int(w_), {}).get('tunnel') not in (None, 'no') for w_ in m['wid']])
+        rd_ = tn_ & m['seen']   # (tagged tunnel, yet the scan reads a surface along it: the street or deck over it, or an open cut)
+        for rr in np.split(np.arange(n), np.flatnonzero(np.diff(rd_.astype(int))) + 1):
+            if not rd_[rr[0]] or len(rr) < 20: continue
+            q_ = m['Q'][rr[len(rr) // 2]]
+            if _IN(q_): CANDS.append({'wids': W_(li, rr), 'kind': 'OSM and scan disagree', 'x': round(float(q_[0]), 1), 'z': round(float(q_[1]), 1), 'h': round(float(m['h'][rr[len(rr) // 2]]), 1), 'lines': [m['name'][:40]], 'what': f'tagged tunnel, but the scan reads a surface along it for {len(rr)} m: the road over it, or an open cut', 'chose': 'its scanned level', 'm': int(len(rr))})
+        ps_ = m.get('pscan', np.zeros(n, bool))
+        for rr in np.split(np.arange(n), np.flatnonzero(np.diff(ps_.astype(int))) + 1):
+            if not ps_[rr[0]] or len(rr) < 30: continue
+            q_ = m['Q'][rr[len(rr) // 2]]
+            if _IN(q_): CANDS.append({'wids': W_(li, rr), 'kind': 'OSM and scan disagree', 'x': round(float(q_[0]), 1), 'z': round(float(q_[1]), 1), 'h': round(float(m['h'][rr[len(rr) // 2]]), 1), 'lines': [m['name'][:40]], 'what': f'OSM bridge with no deck in the scan for {len(rr)} m (built after 2017?)', 'chose': 'solved from its joins', 'm': int(len(rr))})
 
 # ---- 2. sections from points
 OFF = np.arange(-15, 15.01, 0.5); C0 = len(OFF) // 2
@@ -445,8 +573,10 @@ for m in M:
             if cv >= 0: lo, hi = M[cv]['typ']
         if gl.sum() < 3 or gr.sum() < 3: REP['default_width'] += 1
         Le = np.full(n, lo) if Le is None else Le; Re = np.full(n, hi) if Re is None else Re
+    if _SD: _SD.keep_add('rm33_fit', (Le, Re))
     Le = np.minimum(Le, -1.5); Re = np.maximum(Re, 1.5)   # (at least 3 m wide)
     m['L'], m['R'] = Le, Re; REP['deck_m'] += int(m['deck'].sum())
+if _SD: _SD.keep('rm33_min', [(m['L'], m['R']) for m in M])
 # ---- roads built after the scan (bridge / embankment with nothing of it scanned): the widths measured there are the old
 # pavement's. Their width comes from OSM lanes (3.6 m each + 1 m shoulders), blended over 20 m into the measured width where
 # they join scanned road; a road running alongside one keeps clear of it (its edge on that side stops 0.5 m short)
@@ -458,6 +588,7 @@ for li, m in enumerate(M):
     ln = np.array([float(str(_WT.get(int(w_), {}).get('lanes', '1')).split(';')[0] or 1) for w_ in m['wid']]); W = ln * 3.6 + 2.0
     wgt = np.clip(1 - distance_transform_edt(~ps) / 20.0, 0, 1); wgt = wgt * wgt * (3 - 2 * wgt)
     m['L'] = wgt * (-W / 2) + (1 - wgt) * m['L']; m['R'] = wgt * (W / 2) + (1 - wgt) * m['R']
+if _SD: _SD.keep('rm33_ps', [(m['L'], m['R']) for m in M])
 REP['postscan_capped_m'] = 0
 if PS:
     PQ = np.array([M[li]['Q'][k] for li, k in PS]); PT = cKDTree(PQ)
@@ -479,6 +610,7 @@ if PS:
             m['L'] = np.minimum(gaussian_filter1d(np.maximum(Lc, m['L']), 3.0, mode='nearest'), -1.5)
             m['R'] = np.maximum(gaussian_filter1d(np.minimum(Rc, m['R']), 3.0, mode='nearest'), 1.5); REP['postscan_capped_m'] += int(hit.sum()); m['capped_L'], m['capped_R'] = capL, capR
 
+if _SD: _SD.keep('rm33_cap', [(m['L'], m['R']) for m in M])
 # ---- continuity: roads that meet end to end (ends within 1.5 m, pointing the same way) meet at the average of their edges,
 # each blended to it over its last 25 m
 ENDS = []
@@ -603,8 +735,10 @@ for p, li, hb in BANDS:
     for g in getattr(p2, 'geoms', [p2]):
         if g.geom_type == 'Polygon' and g.area > 0.5: SWB.append((g, li))
 REP['sidewalk_band_m2'] = round(sum(g.area for g, _ in SWB))
-(D / f'rm33_{A}_model.pkl').write_bytes(pickle.dumps({'lines': [{k: m.get(k, np.zeros(len(m['Q']), bool)) for k in ('name', 'cls', 'Q', 'h', 'L', 'R', 'deck', 'S', 'hidden', 'solved', 'pscan')} for m in M], 'deck_polys': DECK, 'deck_chunks': DCHUNKS, 'ground_polys': GROUND, 'ground_trim': TRIM, 'postscan_trim': PSTRIM, 'postscan_trim_sw': PSTRIM_SW, 'sidewalk_bands': SWB}))
+(D / f'rm33_{A}_model.pkl').write_bytes(pickle.dumps({'lines': [{k: m.get(k, np.zeros(len(m['Q']), bool)) for k in ('name', 'cls', 'Q', 'h', 'L', 'R', 'deck', 'S', 'hidden', 'solved', 'pscan', 'wid')} for m in M], 'deck_polys': DECK, 'deck_chunks': DCHUNKS, 'ground_polys': GROUND, 'ground_trim': TRIM, 'postscan_trim': PSTRIM, 'postscan_trim_sw': PSTRIM_SW, 'sidewalk_bands': SWB}))
 (D / f'rm33_{A}_spans.json').write_text(json.dumps(spans))
+(D / f'rm33_{A}_candidates.json').write_text(json.dumps(CANDS, indent=0))
+(D / f'rm33_{A}_solve.json').write_text(json.dumps({k: v for k, v in REP0.items()}, indent=0))   # (clearance conflicts, grade caps: the solve's own flags)
 REP['deck_area_m2'] = round(DECK.area); (D / f'rm33_{A}_levels.json').write_text(json.dumps(globals().get('DECIS', []), indent=0)); REP['seconds'] = round(time.time() - t0, 1)
 # plan render: measured edges (dots) and the drawn edges (lines)
 import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt
@@ -618,3 +752,4 @@ for m in M:
 ax.set_aspect('equal'); ax.set_title(f'{A}: drawn road edges (cyan ground, orange on a deck), measured section edges (red dots); background: deck points bright, ground pavement dim')
 plt.tight_layout(); plt.savefig(D / f'rm33_{A}.png', dpi=60)
 print(A, json.dumps(REP))
+if _SD: _SD.write_rm33(globals())

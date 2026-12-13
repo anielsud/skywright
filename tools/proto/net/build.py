@@ -38,13 +38,16 @@ from scipy.ndimage import uniform_filter1d, distance_transform_edt, map_coordina
 HERE = Path(__file__).parent; RM = HERE.parent / 'roadmesh'
 sys.path.insert(0, str(HERE.parent / 'surface')); import common as CM
 A = sys.argv[1]; OUT = Path(os.environ.get('NET_OUT', HERE / 'out')); OUT.mkdir(parents=True, exist_ok=True); T0 = time.time(); REP = {}
+_SD = None   # (stage browser dumps: STAGE_DUMP=<dir>, tools/proto/stages/dump.py; off by default, additive only)
+if os.environ.get('STAGE_DUMP'): import importlib.util as _ilu; _sds = _ilu.spec_from_file_location('stage_dump', Path(__file__).resolve().parents[1] / 'stages' / 'dump.py'); _SD = _ilu.module_from_spec(_sds); _sds.loader.exec_module(_SD)
+RMO = Path(os.environ.get('NET_RM', RM / 'out'))   # (where the road model and line meta are read from: ../roadmesh/out by default)
 X0, Z0, X1, Z1 = CM.box(A); BOX = shapely.box(X0, Z0, X1, Z1)
 NOKERB = {'motorway', 'motorway_link', 'trunk', 'trunk_link'}
 RANK = {'motorway': 0, 'trunk': 1, 'primary': 2, 'secondary': 3, 'tertiary': 4, 'motorway_link': 5, 'trunk_link': 5, 'primary_link': 5, 'secondary_link': 5, 'tertiary_link': 5, 'residential': 6, 'unclassified': 6, 'service': 7}
 def tick(k): REP.setdefault('seconds', {})[k] = round(time.time() - T0, 1); print(f'  {k}: {REP["seconds"][k]} s', flush=True)
 
 # ---- inputs
-M = pickle.loads((RM / 'out' / f'rm33_{A}_model.pkl').read_bytes())['lines']; META = pickle.loads((RM / 'out' / f'rm29_{A}_meta.pkl').read_bytes())
+M = pickle.loads((RMO / f'rm33_{A}_model.pkl').read_bytes())['lines']; META = pickle.loads((RMO / f'rm29_{A}_meta.pkl').read_bytes())
 WAYS = [w for w in CM.osm_ways(A) if 'highway' in w['tags']]; WT = {w['id']: w['tags'] for w in WAYS}
 def city(layer):
     gs = [shapely.Polygon(rs[0], [r for r in rs[1:] if len(r) >= 3]).buffer(0) for f in CM.fetch_layer(layer, A)['features'] for k, rs in CM.rings(f['geometry']) if k == 'poly' and len(rs[0]) >= 3]
@@ -134,6 +137,7 @@ for li in LIVE:
         if not hit: rb_ok[k] = True
     sc_ok = np.isfinite(ws) & (ws >= 2.5) & (ws <= 30)   # (else the scan's kerbs: on decks, and where the pavement runs on into the next road's)
     L_ = np.where(rb_ok, Lr, np.where(sc_ok, Ls, np.nan)); R_ = np.where(rb_ok, Rr, np.where(sc_ok, Rs, np.nan)); m['Lm'], m['Rm'] = L_, R_
+    if _SD: _SD.put('b_rbok', li, rb_ok)
 REP['kerbs_measured_pct'] = round(100 * float(np.mean(np.concatenate([np.isfinite(M[li]['Lm']) for li in LIVE]))), 1); tick('kerbs')
 
 # ---- 3. the road's lines: the centre line midway between the measured kerbs and the width between them, each smoothed as a
@@ -177,6 +181,7 @@ for li in LIVE:
     if n >= 5: Q = np.c_[whit(Q[:, 0], np.r_[50.0, np.ones(n - 2), 50.0], 30.0), whit(Q[:, 1], np.r_[50.0, np.ones(n - 2), 50.0], 30.0)]
     t = np.gradient(Q, axis=0); t /= np.maximum(np.hypot(*t.T), 1e-9)[:, None]
     m['Q'], m['t'], m['nr'], m['Lw'], m['Rw'] = Q, t, np.c_[-t[:, 1], t[:, 0]], -W / 2, W / 2
+    if _SD: _SD.put('b_ok', li, (ok, far, W0))
     if os.environ.get('NET_DBG') == str(li): np.savez(OUT / f'dbg_{li}.npz', Lr=m['Lm'], Lm=Lm, Rm=Rm, ok=ok, W=W, Cs=Cs, W0=W0, far=far, Ls=np.asarray(m['L'], float), Rs=np.asarray(m['R'], float), dk=m['dk'])
 tick('lines')
 
@@ -229,6 +234,7 @@ for li in sorted(LIVE, key=lambda q: (RANK.get(M[q]['cls'], 7), -len(M[q]['Q']))
         for k in np.flatnonzero((wh > 0) & (np.abs(zh - m['h']) < 0.6) & (M[h_]['dk'][LT[h_].query(m['Q'])[1]] == m['dk'])):
             if connected(m['wid'][k], M[h_]['wid'][LT[h_].query(m['Q'][k])[1]]): tgt[k] += wh[k] * (zh[k] - tgt[k]); anc[k] |= wh[k] > 0.999
     if anc.any() and not anc.all(): PROF[li] = m['h'] + whit(tgt - m['h'], np.where(anc, 1e3, 1.0), 1e4); REP['anchored'] += int(anc.sum())
+    if _SD: _SD.put('b_anc', li, (anc, tgt))
     done.append(li)
 _LC = {}
 def lines_joined(a, b):
@@ -586,6 +592,7 @@ def emit(X, Tt, grp_of, cls_of, z_of, layer, wall_ok, follow=None, weld=lambda g
         if max(abs(Va[pa, 2] - Va[pb, 2]), abs(Va[qa, 2] - Va[qb, 2])) < 0.02: continue
         if max_wall is not None and max(abs(Va[pa, 2] - Va[pb, 2]), abs(Va[qa, 2] - Va[qb, 2])) > max_wall: continue   # (no curtain: an edge in the air)
         WALL.append([Va[pa], Va[qa], Va[qb]]); WALL.append([Va[pa], Va[qb], Va[pb]])
+    if _SD: _SD.emit_seen(locals())
 
 # the ground: road 1, sidewalk 2, median 3, terrain 4. Heights: road from the at-grade roads; median +0.15 over it; sidewalk
 # the nearest road edge +0.15, rising 1.5% away; terrain the DEM, but where it meets a road or a sidewalk it takes theirs (one
@@ -658,6 +665,7 @@ if os.environ.get('NET_DBGT'):
     for t in np.flatnonzero(shapely.contains_xy(shapely.polygons(X[Tg]), _p[0, 0], _p[0, 1])):
         g = grp[t]; zz = z_ground(g)[Tg[t]]; print('  DBGT tri', t, 'cls', cls_g[t], 'group', g, 'owner', KG[g % 100000] if g // 100000 in (1, 3) else None, 'z', np.round(zz, 2), 'xy', np.round(X[Tg[t]], 2).tolist(), flush=True)
 emit(X, Tg, grp, cls_g, z_ground, 0, lambda g1, g2: g1 // 100000 in (1, 2, 3) and g2 // 100000 in (1, 2, 3), follow=(400000, 400001), follow_cap={400000: ZUND, 400001: ZUNDE}, follow_drop=ZGAP, max_wall=1.5, weld=lambda g1, g2: 0.5 if (g1 // 100000 in (1, 3) and g2 // 100000 in (1, 3) and lines_joined(KG[g1 % 100000][0], KG[g2 % 100000][0])) or (g1 // 100000 == 2 and g2 // 100000 == 2 and lines_joined(GL[g1 % 100000], GL[g2 % 100000])) else 0.15); tick('ground')
+if _SD: _SD.keep_add('b_tri', ('ground', grp, cls_g, cen0, list(KG), list(GL), RIB_G))
 
 # ---- 7. decks: the deck parts' 5 m pieces join where they touch at about one height (and are one road, or joined roads):
 # each structure one surface, its heights from its own roads' deck parts
@@ -785,6 +793,7 @@ if DCH:
             return zdk + 0.15 if g == 3 else (zdk + 0.8 if g == 6 else zsw)
         emit(Xd, Td, gr_, cl_, zdeck, 1, lambda g1, g2: True, max_wall=1.5, weld=lambda g1, g2: 0.5 if g1 >= 100000 and g2 >= 100000 and g1 // 100000 in (1, 3) and g2 // 100000 in (1, 3) and lines_joined(KS[g1 % 100000][0], KS[g2 % 100000][0]) else 0.15)
         ST_LINES[s] = ls; SMESH[s] = (VS[-1], TS[-1] - sum(len(v) for v in VS[:-1]))
+        if _SD: _SD.keep_add('b_tri', ('deck', gr_, cl_, Xd[Td].mean(1), list(KS), list(ls), RIB_))
     _MZ = {}
     def mesh_z(s, P):   # (a structure's built surface height at points: its triangles holding them, the highest; nan off it)
         Vs, Ts = SMESH[s]
@@ -795,6 +804,7 @@ if DCH:
             if abs(d_) < 1e-12: continue
             l_ = np.linalg.solve(np.c_[A_[:, :2], np.ones(3)].T, np.r_[P[p_], 1.0]); zz = float(l_ @ A_[:, 2]); z[p_] = zz if np.isnan(z[p_]) else max(z[p_], zz)
         return z
+    if _SD: _SD.keep('b_wall_emit', len(WALL))
     REP['struct_faces'] = [0, 0, 0]
     for sa, sb, ln in SFACE:   # (the face between two structures side by side, from the higher's edge to the lower's)
         REP['struct_faces'][0] += 1
@@ -810,6 +820,7 @@ if DCH:
                 if dz_ < 0.02 or dz_ > 1.0: continue   # (> 1 m: one passes over the other there - no face)
                 a3, b3, c3, d3 = (*q[i], za[i]), (*q[i + 1], za[i + 1]), (*q[i + 1], zb[i + 1]), (*q[i], zb[i])
                 WALL.append([a3, b3, c3]); WALL.append([a3, c3, d3]); REP['struct_faces'][2] += 1
+    if _SD: _SD.keep('b_wall_struct', len(WALL))
     SMESH['G'] = (VS[0], TS[0][CL[0] == 1]); 
     for s, P_ in PREG.items():   # (a deck's edge beside a ground road below it (< 1.5 m): a face down to the road - the barrier, never a see-through slot)
         if s not in SMESH: continue
@@ -822,6 +833,7 @@ if DCH:
                 if max(abs(dz_[0]), abs(dz_[1])) < 0.02 or max(abs(dz_[0]), abs(dz_[1])) > 1.5: continue
                 a3, b3, c3, d3 = (*q[i], zd[i]), (*q[i + 1], zd[i + 1]), (*q[i + 1], zg[i + 1]), (*q[i], zg[i])
                 WALL.append([a3, b3, c3]); WALL.append([a3, c3, d3])
+    if _SD: _SD.keep('b_wall_edge', len(WALL))
     for hi_, br, lo_, far, lf in GAPB:   # (the barrier's face down to the lower carriageway; between other neighbours, the higher's edge down to the lower)
         if lo_ not in ST_LINES or hi_ not in ST_LINES: continue
         top = mesh_z(hi_, far) + lf; bot = mesh_z(lo_, far)   # (from the built surfaces: a structure's blend can pick up another of its levels)
@@ -852,3 +864,4 @@ if os.environ.get('NET_PROBE'):
         if w[0] > 0 or dd[0] < 6: print('  probe line', li, M[li]['name'][:20], 'w', round(float(w[0]), 2), 'z', round(float(zz[0]), 2), 'dout', round(float(dd[0]), 2), 'joined to 4:', lines_joined(li, 4))
     print('  blend', blend_z(P_, GL if not DK else LIVE, DK))
 tick('out'); (OUT / f'net_{A}.json').write_text(json.dumps(REP, indent=1)); print(A, json.dumps(REP))
+if _SD: _SD.write_build(globals())

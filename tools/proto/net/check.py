@@ -18,6 +18,7 @@ level), the city's roadbed and median outlines (2022), the 2017 DEM. Metrics (se
   lumps            road surface vertices off a local plane by > 6 cm (not a clean two-level step), in patches >= 3; neighbours across a face don't count
   roadbed_precision / roadbed_recall   ground road area inside the city roadbed / city roadbed covered by road or median
   ground_dz_p50 / ground_dz_p95        at-grade road surface (sampled by area) against the 2017 DEM (m)
+  profile_humps_m  road metres the scan didn't measure where the model's profile rises and falls back (or dips) by > 0.3 m
 Cases (cases.json): owner pins, each a box and the metrics that must be 0 inside it.
 """
 import json, sys, argparse
@@ -33,7 +34,7 @@ sys.path.insert(0, str(HERE.parent / 'surface')); import common as CM
 METRICS = {   # name: (better: +1 higher, -1 lower; tolerance before a change counts as worse)
     'own_level_pct': (+1, 0.02), 'flags_gt1m': (-1, 0), 'holes_m': (-1, '3%'), 'steep_m2': (-1, 0.5), 'median_in_lanes_m2': (-1, 0.5), 'median_on_roadbed_m2': (-1, 0.5), 'road_on_median_m2': (-1, 0.5),
     'cracks': (-1, '3%'), 'tall_faces_m2': (-1, '5%'), 'road_steps': (-1, '3%'), 'lumps': (-1, 1), 'roadbed_precision': (+1, 0.005), 'roadbed_recall': (+1, 0.005),
-    'ground_dz_p50': (-1, 0.01), 'ground_dz_p95': (-1, 0.02)}
+    'ground_dz_p50': (-1, 0.01), 'ground_dz_p95': (-1, 0.02), 'profile_humps_m': (-1, 0)}
 
 def tri_z(V, T, tri_idx, pts):
     """heights of triangles tri_idx at pts (barycentric), arrays aligned"""
@@ -89,6 +90,18 @@ def run(A, mesh, cases=None):
             for r in np.split(bad, np.flatnonzero(np.diff(bad) > 1) + 1):
                 if len(r) > 1: runs.append({'line': l['li'], 'name': l['name'], 'm': int(len(r)), 'x': round(float(l['Q'][k[r[0]], 0]), 1), 'z': round(float(l['Q'][k[r[0]], 1]), 1)})
     R['own_level_pct'] = round(100 * okm / max(allm, 1), 2); R['flags_gt1m'] = len(runs)
+    # humps: a road's height where the scan didn't measure it (under a deck, under buildings) is the model's to choose, from the
+    # measured ends: it may ease or keep a grade, never rise and fall back (or dip and come back up) by > 0.3 m in between
+    LV = pickle.loads((ROADMESH / 'out' / f'rm29_{A}_lines.pkl').read_bytes()); hump = []
+    for l in LN:
+        st = LV[l['li']][4]; meas = np.array([x_ in ('OK', 'JUMP', 'STEP') for x_ in st]); h = l['h']
+        for r in np.split(np.arange(len(h)), np.flatnonzero(np.diff(meas.astype(int))) + 1):
+            if meas[r[0]] or len(r) < 10: continue
+            a_, b_ = max(r[0] - 1, 0), min(r[-1] + 1, len(h) - 1); hr = h[a_:b_ + 1]; e0, e1 = hr[0], hr[-1]
+            over = hr.max() - max(e0, e1); under = min(e0, e1) - hr.min()
+            if max(over, under) > 0.3:
+                k_ = a_ + int(np.argmax(hr) if over >= under else np.argmin(hr)); hump.append({'line': l['li'], 'name': l['name'], 'm': int(len(r)), 'dz': round(float(max(over, under)), 2), 'x': round(float(l['Q'][k_, 0]), 1), 'z': round(float(l['Q'][k_, 1]), 1)})
+    R['profile_humps_m'] = int(sum(h_['m'] for h_ in hump))
     x0, z0, x1, z1 = CM.box(A); dom = shapely.box(x0 + 12, z0 + 12, x1 - 12, z1 - 12)
     def polys(layer):
         gs = []
@@ -202,7 +215,7 @@ def run(A, mesh, cases=None):
     i_ = np.clip(((GV[gv, 0] - bx0) / res_).astype(int), 0, dem.shape[1] - 1); j_ = np.clip(((GV[gv, 1] - bz0) / res_).astype(int), 0, dem.shape[0] - 1); dd = np.abs(GV[gv, 2] - dem[j_, i_]); dd = dd[np.isfinite(dd)]
     R['ground_dz_p50'] = round(float(np.median(dd)), 3) if len(dd) else None; R['ground_dz_p95'] = round(float(np.percentile(dd, 95)), 3) if len(dd) else None
     # where things are (for the viewer and the cases)
-    loc = {'flags': runs, 'holes': [list(map(lambda v: round(v, 1), h[:2])) + [h[2]] for h in holes], 'seams': [[round(float(s[0]), 1), round(float(s[1]), 1)] for s in seam] + [[round(float(s[0]), 1), round(float(s[1]), 1)] for s in steps],
+    loc = {'humps': hump, 'flags': runs, 'holes': [list(map(lambda v: round(v, 1), h[:2])) + [h[2]] for h in holes], 'seams': [[round(float(s[0]), 1), round(float(s[1]), 1)] for s in seam] + [[round(float(s[0]), 1), round(float(s[1]), 1)] for s in steps],
            'lumps': [list(map(lambda v: round(v, 1), q[:2])) + list(q[2:]) for q in lumps], 'median_in_lanes': np.round(med_pts, 1).tolist() + np.round(cc_[mon], 1).tolist() + np.round(cc_[ron], 1).tolist(), 'road_on_median': np.round(RON_PTS, 1).tolist(),
            'steep': np.round(P3[st][:, :, :2].mean(1), 1).tolist()}
     # cases: each a box where the listed counts must be 0
@@ -210,7 +223,7 @@ def run(A, mesh, cases=None):
     for c in (json.loads(Path(cases).read_text()) if cases else []):
         if c['area'] != A: continue
         bx = c['box']; inb = lambda pts: [p for p in pts if bx[0] <= p[0] <= bx[2] and bx[1] <= p[1] <= bx[3]]
-        got = {k: len(inb(loc[k] if k != 'flags' else [[f['x'], f['z']] for f in loc['flags']])) for k in c['zero']}
+        got = {k: len(inb(loc[k] if k not in ('flags', 'humps') else [[f['x'], f['z']] for f in loc[k]])) for k in c['zero']}
         CR.append({'id': c['id'], 'what': c['what'], 'counts': got, 'pass': all(v == 0 for v in got.values())})
     R['cases_failed'] = sum(not c['pass'] for c in CR)
     return R, loc, CR

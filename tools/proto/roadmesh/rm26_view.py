@@ -59,6 +59,9 @@ for c_ in _cj.get('conflicts', [])[::-1]:
 if (D / f'rm32_{A}.json').exists():
     for c_ in json.loads((D / f'rm32_{A}.json').read_text())['islands']['kept_roadbed_for_review'][::-1]:
         pins.insert(0, {'label': f"ISLAND? {c_['m2']} m2 roadbed, no road line on it (kept)", 'x': c_['x'] - cx, 'z': c_['z'] - cz, 'y': c_['h']})
+if (D / f'rm33_{A}_candidates.json').exists():   # (places the scan can't settle: the road model guessed or hit a limit - corrections.json decides them)
+    for c_ in json.loads((D / f'rm33_{A}_candidates.json').read_text())[::-1]:
+        if 'kinds' in c_: pins.insert(0, {'label': f"CORRECT? {' + '.join(k_.split(',')[0] for k_ in c_['kinds'])} · {' / '.join(c_['lines'])[:60]} ({c_['m']} m)", 'x': c_['x'] - cx, 'z': c_['z'] - cz, 'y': c_['h']})
 if (D / f'rm35_{A}.json').exists():   # (lumpy road surface anywhere across the width: rm35)
     for c_ in json.loads((D / f'rm35_{A}.json').read_text())['lumps'][::-1]:
         pins.insert(0, {'label': f"LUMP {c_['worst_cm']} cm ({c_['verts']} verts)", 'x': c_['x'] - cx, 'z': c_['z'] - cz, 'y': c_['h']})
