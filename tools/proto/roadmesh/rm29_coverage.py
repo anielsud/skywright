@@ -20,6 +20,7 @@ def meshes():
         F = np.load(D / f'{f}_{A}.npz')
         if len(F['T']): fP.append(F['X'][F['T']][:, :, :2]); fH.append(F['X'][F['T']][:, :, 2])
     z = np.load(next(D / f'{p}_{A}.npz' for p in ('rm32', 'rm34', 'rm31', 'rm25') if (D / f'{p}_{A}.npz').exists())); V, T = z['V'], z['T']   # (merged = after spans, once there are any)
+    if 'cls' in z.files and 'layer' in z.files: T = T[z['cls'] == 1]   # (a classed mesh: its road only - earth held under a deck, kerb faces and sidewalks aren't a road's level)
     return {'measured': meas, 'separate_fills': (np.vstack(fP), np.vstack(fH)), 'merged': (V[T][:, :, :2], V[T][:, :, 2])}
 SKIP = {'footway', 'path', 'steps', 'cycleway', 'pedestrian', 'corridor', 'track', 'bridleway', 'elevator', 'platform', 'proposed', 'construction'}
 x0, z0, x1, z1 = CM.box(A); inner = shapely.box(x0 + 10, z0 + 10, x1 - 10, z1 - 10)

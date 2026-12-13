@@ -405,6 +405,40 @@ _MDc = smooth(MD, 0.4).intersection(MD.buffer(0.1)).difference(CORES).intersecti
 _near = _MDc.intersection(unary_union([ROAD.buffer(1.5), DECKFP.buffer(1.5)])) if not _MDc.is_empty else _MDc
 _pc = [q for q in getattr(_near, 'geoms', [_near]) if q.geom_type == 'Polygon' and q.area > 2.0 and q.area / max(q.length, 1e-6) > 0.25]
 _isd = [median_is_deck(q) for q in _pc]; REP['medians_deck_ground'] = [int(sum(_isd)), int(len(_isd) - sum(_isd))]
+def median_along(q, lines):
+    """does a road among these run along this median piece (a kerb within 1.5 m, its direction within ~45 deg of the piece's long axis)?
+    a piece with no clear long axis passes"""
+    r = np.asarray(q.minimum_rotated_rectangle.exterior.coords)[:4]; e = np.diff(np.r_[r, r[:1]], axis=0); ln = np.hypot(*e.T); i = int(np.argmax(ln))
+    if ln[i] < 1.5 * np.min(ln) or ln[i] < 4.0: return True
+    ax = e[i] / ln[i]; zone = q.buffer(1.5)
+    for li in lines:   # (its kerbs border the median: a kerb line within 1.5 m of it, running along it; or its centre line runs in it - a two-way road drawn as one line down its median)
+        m = M[li]
+        for sd in ('Lw', 'Rw', None):
+            if sd is None:   # (or the median lies within the road's width, +1.5 m: a median between two of its lanes, its kerbs measured beyond it)
+                P_ = np.array([q.representative_point().coords[0], q.centroid.coords[0]]); d_, s_ = LT[li].query(P_)
+                off = ((P_ - m['Q'][s_]) * m['nr'][s_]).sum(1); al = ((P_ - m['Q'][s_]) * m['t'][s_]).sum(1)
+                if ((off > m['Lw'][s_] - 1.5) & (off < m['Rw'][s_] + 1.5) & (np.abs(al) < 2.0) & (np.abs(m['t'][s_] @ ax) > 0.7)).any(): return True
+                continue
+            K = m['Q'] + m['nr'] * m[sd][:, None]; k = shapely.contains_xy(zone, K[:, 0], K[:, 1])
+            if k.any() and (np.abs(m['t'][k] @ ax) > 0.7).any(): return True
+    return False
+_keep = []   # (a median belongs to the roads running along it: one crossing a street - the expressway's median drawn across the streets bridging its trench - is the level below's, or nobody's)
+for q, d_ in zip(_pc, _isd):
+    if median_along(q, DLs if d_ else GLs): _keep.append((q, d_))
+    elif median_along(q, GLs if d_ else DLs): _keep.append((q, not d_))
+REP['medians_dropped_crossing'] = len(_pc) - len(_keep); _pc, _isd = [q for q, _ in _keep], [d_ for _, d_ in _keep]
+_CT = {lv: (shapely.STRtree([c[0] for c in ch]), ch) for lv, ch in ((False, GCH), (True, DCH)) if ch}; _pc2, _isd2 = [], []
+for q, d_ in zip(_pc, _isd):   # (a median never lies across a road on its own level: where one crosses it - a street over the expressway's median drawn through it - it's cut out; a bridge passing over leaves it)
+    r = np.asarray(q.minimum_rotated_rectangle.exterior.coords)[:4]; e = np.diff(np.r_[r, r[:1]], axis=0); ln = np.hypot(*e.T); ax = e[int(np.argmax(ln))] / max(ln.max(), 1e-9)
+    tr_, ch = _CT.get(d_, (None, []))
+    cut = [ch[j][0] for j in (tr_.query(q, predicate='intersects') if tr_ is not None else []) if abs(float(M[ch[j][1]]['t'][(ch[j][2] + ch[j][3]) // 2] @ ax)) < 0.5]
+    q2 = q.difference(unary_union(cut)).buffer(0) if cut else q
+    for p_ in shapely.get_parts(q2):
+        if p_.geom_type == 'Polygon' and p_.area > 2.0 and p_.area / max(p_.length, 1e-6) > 0.25: _pc2.append(p_); _isd2.append(d_)
+    if cut:   # (the part cut out: the other level's, if a road there runs along it - the expressway's median through the covered stretch under the avenue)
+        for p_ in shapely.get_parts(q.intersection(unary_union(cut)).buffer(0)):
+            if p_.geom_type == 'Polygon' and p_.area > 2.0 and median_along(p_, GLs if d_ else DLs): _pc2.append(p_); _isd2.append(not d_)
+_pc, _isd = _pc2, _isd2
 DMED = unary_union([q for q, d_ in zip(_pc, _isd) if d_]).buffer(0) if any(_isd) else shapely.Polygon()
 MED = unary_union([q.intersection(ROAD.buffer(1.5)) for q, d_ in zip(_pc, _isd) if not d_]).buffer(0) if _pc and not all(_isd) else shapely.Polygon()
 DBAND = unary_union([ribbon(M[li], a, b, 6.0) for _, li, a, b in DCH]).buffer(0) if DCH else shapely.Polygon()   # (beside a deck: sideways from it, never past its ends)
@@ -672,10 +706,14 @@ if DCH:
                 hi_ = s1 if m['h'][ks].mean() >= o['h'][kj].mean() else s2; far = B2 if hi_ == s1 else B1
                 if same: GAPF.setdefault(hi_, []).append(br)
                 if s1 != s2: GAPB.append((hi_, br, s2 if hi_ == s1 else s1, far, 0.8 if same else 0.0))
-    ST_LINES = {}; _DU = []; PREG, SLS = {}, {}
+    ST_LINES = {}; _DU = []; PREG, SLS = {}, {}; _MCL = set()
     for s in np.unique(SID):
         ids = np.flatnonzero(SID == s); P_ = unary_union([DCH[i][0] for i in ids] + GAPF.get(s, [])).buffer(0.5, join_style='mitre').buffer(-0.5, join_style='mitre').buffer(0)
-        if not P_.is_empty and P_.area >= 1.0: PREG[s], SLS[s] = P_, sorted({DCH[i][1] for i in ids})
+        if not P_.is_empty and P_.area >= 1.0:
+            if not DMED.is_empty:   # (a median beside it at its level - between its carriageways - is part of it)
+                md0 = [q for q in shapely.get_parts(DMED) if q.distance(P_) < 0.5 and q.wkb not in _MCL]; _MCL.update(q.wkb for q in md0)   # (to one structure only)
+                if md0: P_ = unary_union([P_] + md0).buffer(0.3, join_style='mitre').buffer(-0.3, join_style='mitre').buffer(0)
+            PREG[s], SLS[s] = P_, sorted({DCH[i][1] for i in ids})
     # two structures side by side at about one height (kept apart because elsewhere one passes over the other): the gap
     # under 1 m between them split halfway, each takes its half; a face along the split where their heights differ
     SK = list(PREG); STR_ = shapely.STRtree([PREG[k] for k in SK]); ADD, SFACE = {}, []; REP['struct_gap_m2'] = 0.0
