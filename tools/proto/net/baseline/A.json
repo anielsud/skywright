@@ -9,7 +9,7 @@
   "median_in_lanes_m2": 0.0,
   "cracks": 28,
   "road_steps": 36,
-  "tall_faces_m2": 39.8,
+  "tall_faces_m2": 7.9,
   "lumps": 4,
   "roadbed_precision": 0.957,
   "roadbed_recall": 0.968,

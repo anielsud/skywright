@@ -157,8 +157,6 @@ def run(A, mesh, cases=None):
                     if WC is None or WC.query(mid[i, :2])[0] > 0.5: steps.append(mid[i])
     R['cracks'] = len(seam); R['road_steps'] = len(steps)
     Wf = z['walls'] if 'walls' in z.files else np.zeros((0, 3, 3)); hf = np.ptp(Wf[:, :, 2], 1) if len(Wf) else np.zeros(0)   # (faces taller than 1.5 m: a retaining wall, or a curtain between two levels that should be apart)
-    if len(Wf) and 'walls_portal' in z.files and len(z['walls_portal']):   # (tunnel and portal walls are meant to be tall: not counted)
-        pk = {tuple(np.round(w, 3).ravel()) for w in z['walls_portal']}; keep_ = np.array([tuple(np.round(w, 3).ravel()) not in pk for w in Wf]); Wf, hf = Wf[keep_], hf[keep_]
     R['tall_faces_m2'] = round(float((np.linalg.norm(np.cross(Wf[:, 1] - Wf[:, 0], Wf[:, 2] - Wf[:, 0]), axis=1) / 2)[hf > 1.5].sum()), 1) if len(Wf) else 0.0
     # lumps (rm35's test on road vertices)
     rv = np.unique(T[cls == 1]); P = V[rv]; tr = cKDTree(P[:, :2]); res = np.zeros(len(rv)); step = np.zeros(len(rv), bool)
