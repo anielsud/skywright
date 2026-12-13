@@ -526,7 +526,7 @@ def triangulate(region, lines_, area):
     Xv, Tv = res
     if not np.isfinite(Xv).all(): print('  NONFINITE', (~np.isfinite(Xv)).any(1).sum(), len(Pv), flush=True)
     cen = Xv[Tv].mean(1); keep = shapely.contains_xy(G5(region), cen[:, 0], cen[:, 1]); return Xv, Tv[keep], lw
-VS, TS, CL, LY, WALL = [], [], [], [], []
+VS, TS, CL, LY, WALL, PWALL = [], [], [], [], [], []
 def emit(X, Tt, grp_of, cls_of, z_of, layer, wall_ok, follow=None, weld=lambda g1, g2: 0.15, follow_cap=None, max_wall=None):
     """vertices split per group where groups meet (kerbs; two unjoined roads at different heights), z per (vertex, group) from
     z_of(group) (an array over X); a vertical face where a split's two copies differ by > 2 cm and wall_ok(g1, g2)"""
@@ -707,12 +707,12 @@ if DCH:
                 hi_ = s1 if m['h'][ks].mean() >= o['h'][kj].mean() else s2; far = B2 if hi_ == s1 else B1
                 if same: GAPF.setdefault(hi_, []).append(br)
                 if s1 != s2: GAPB.append((hi_, br, s2 if hi_ == s1 else s1, far, 0.8 if same else 0.0))
-    ST_LINES = {}; _DU = []; PREG, SLS = {}, {}; _MCL = set()
+    ST_LINES = {}; _DU = []; PREG, SLS = {}, {}; _MCL = set(); _DFB = DECKFP.buffer(0.5)
     for s in np.unique(SID):
         ids = np.flatnonzero(SID == s); P_ = unary_union([DCH[i][0] for i in ids] + GAPF.get(s, [])).buffer(0.5, join_style='mitre').buffer(-0.5, join_style='mitre').buffer(0)
         if not P_.is_empty and P_.area >= 1.0:
             if not DMED.is_empty:   # (a median beside it at its level - between its carriageways - is part of it)
-                md0 = [q for q in shapely.get_parts(DMED) if q.distance(P_) < 0.5 and q.wkb not in _MCL]; _MCL.update(q.wkb for q in md0)   # (to one structure only)
+                md0 = [q for q in shapely.get_parts(DMED) if q.distance(P_) < 0.5 and q.wkb not in _MCL and q.boundary.intersection(_DFB).length > 0.5 * q.boundary.length]   # (flanked by decks: half its outline along them); _MCL.update(q.wkb for q in md0)   # (to one structure only)
                 if md0: P_ = unary_union([P_] + md0).buffer(0.3, join_style='mitre').buffer(-0.3, join_style='mitre').buffer(0)
             PREG[s], SLS[s] = P_, sorted({DCH[i][1] for i in ids})
     # two structures side by side at about one height (kept apart because elsewhere one passes over the other): the gap
@@ -795,7 +795,17 @@ if DCH:
                 if dz_ < 0.02 or dz_ > 1.0: continue   # (> 1 m: one passes over the other there - no face)
                 a3, b3, c3, d3 = (*q[i], za[i]), (*q[i + 1], za[i + 1]), (*q[i + 1], zb[i + 1]), (*q[i], zb[i])
                 WALL.append([a3, b3, c3]); WALL.append([a3, c3, d3]); REP['struct_faces'][2] += 1
-    SMESH['G'] = (VS[0], TS[0][CL[0] == 1])   # (the ground's road only: the face goes down to the road, never into the earth)
+    SMESH['G'] = (VS[0], TS[0][CL[0] == 1]); SMESH['GA'] = (VS[0], TS[0])
+    for s, P_ in PREG.items():   # (a deck below the ground at its edge - a covered stretch, a tunnel's portal: the wall from its edge up to the ground there, never a hole into the dark)
+        if s not in SMESH: continue
+        q = np.asarray(shapely.get_coordinates(shapely.segmentize(P_.boundary, 0.5)))[:, :2]
+        if len(q) < 2: continue
+        zd, zg = mesh_z(s, q), mesh_z('GA', q); REP['portal_faces'] = REP.get('portal_faces', 0)
+        for i in range(len(q) - 1):
+            if np.hypot(*(q[i + 1] - q[i])) > 0.8 or not np.isfinite([zd[i], zd[i + 1], zg[i], zg[i + 1]]).all(): continue
+            if min(zg[i] - zd[i], zg[i + 1] - zd[i + 1]) < 1.0: continue
+            a3, b3, c3, d3 = (*q[i], zd[i]), (*q[i + 1], zd[i + 1]), (*q[i + 1], zg[i + 1]), (*q[i], zg[i])
+            PWALL.append([a3, b3, c3]); PWALL.append([a3, c3, d3]); REP['portal_faces'] += 1   # (the ground's road only: the face goes down to the road, never into the earth)
     for s, P_ in PREG.items():   # (a deck's edge beside a ground road below it (< 1.5 m): a face down to the road - the barrier, never a see-through slot)
         if s not in SMESH: continue
         for g in shapely.get_parts(P_.boundary.intersection(ROAD.buffer(0.3))):
@@ -819,9 +829,10 @@ tick('decks')
 
 # ---- 8. out: the mesh, the kerb lines (viewer), the report
 V = np.vstack(VS); T = np.vstack(TS); cls = np.concatenate(CL); layer = np.concatenate(LY)
-WA = np.array(WALL).reshape(-1, 3, 3); VW = np.vstack([V, WA.reshape(-1, 3)]) if len(WA) else V; TW = np.vstack([T, len(V) + np.arange(3 * len(WA)).reshape(-1, 3)]) if len(WA) else T   # (kerb faces and walls as triangles too, class 5: drawn)
+WP = np.array(PWALL).reshape(-1, 3, 3); WA = np.array(WALL + PWALL).reshape(-1, 3, 3);   # (all faces drawn; tunnel and portal walls also kept apart - they're meant to be tall)
+WA = np.array(WALL + PWALL).reshape(-1, 3, 3); VW = np.vstack([V, WA.reshape(-1, 3)]) if len(WA) else V; TW = np.vstack([T, len(V) + np.arange(3 * len(WA)).reshape(-1, 3)]) if len(WA) else T   # (kerb faces and walls as triangles too, class 5: drawn)
 clsW = np.r_[cls, np.full(len(WA), 5)]; layW = np.r_[layer, np.zeros(len(WA), int)]
-np.savez_compressed(OUT / f'rm32_{A}.npz', V=VW, T=TW, cls=clsW, layer=layW, src=np.zeros(len(TW), int), struct=layW.copy(), walls=WA, msrc=np.zeros((len(TW), 2), int))
+np.savez_compressed(OUT / f'rm32_{A}.npz', V=VW, T=TW, cls=clsW, layer=layW, src=np.zeros(len(TW), int), struct=layW.copy(), walls=WA, walls_portal=WP, msrc=np.zeros((len(TW), 2), int))
 EDG = []
 for li in LIVE:
     m = M[li]; QL, QR = m['Q'] + m['nr'] * m['Lw'][:, None], m['Q'] + m['nr'] * m['Rw'][:, None]
