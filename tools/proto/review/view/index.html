@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Road review</title>
+<link rel="stylesheet" href="/view/style.css">
+<script type="importmap">{ "imports": { "three": "/vendor/three.module.min.js" } }</script>
+</head>
+<body>
+<div id="app">
+  <aside id="rail">
+    <div class="nav">
+      <button id="prev" title="Previous place (←)">&#8249;</button>
+      <div id="pos"></div>
+      <button id="next" title="Next place (→)">&#8250;</button>
+    </div>
+    <div class="filters">
+      <select id="patSel" title="Show only one kind of place"></select>
+      <label class="chk" title="Hide places the proposed default already settles"><input id="onlyReview" type="checkbox" checked> needs a decision</label>
+    </div>
+    <section id="head"></section>
+    <section id="links"></section>
+    <section id="actions">
+      <h3>Answer</h3>
+      <div class="hint" id="selHint">Click a road to select it. Orange roads are the unresolved ones.</div>
+      <div class="btns">
+        <button id="aPin" title="Then click an orange road (3D or chart) to put a height pin there (P)">Add pin</button>
+        <button id="aDelPin" title="Delete the selected pin (Delete)">Delete pin</button>
+        <button id="aDem" title="The selected stretch follows the bare-earth ground">Use the DEM here</button>
+        <button id="aUnder" title="Then click the road that is over the selected one">Under that road…</button>
+        <button id="aOver" title="Then click the road that is under the selected one">Over that road…</button>
+        <button id="aDeck" title="Mixed surfaces: the road's own surface is the deck the scan saw">Its surface is the deck</button>
+        <button id="aGround" title="Mixed surfaces: the road's own surface is the ground the scan saw">Its surface is the ground</button>
+        <button id="aDefer" title="Leave the selected stretch as today's game has it">Defer to today's game</button>
+        <button id="aNote" title="Write a note on this place">Note</button>
+      </div>
+      <div class="btns save">
+        <button id="undo" title="Undo the last change (Ctrl+Z)">Undo</button>
+        <button id="saveDraft" class="pri" title="Save the changes as a draft (S)">Save draft</button>
+        <button id="accept" class="ok" title="Accept this place's answers: they become locked data">Accept</button>
+      </div>
+      <div id="dirty"></div>
+    </section>
+    <section id="answers"></section>
+  </aside>
+
+  <main id="main">
+    <div id="split">
+      <div id="view">
+        <canvas id="gl"></canvas>
+        <div id="toolbar">
+          <div class="grp"><button id="northUp" title="Turn the view so north is up (like the map)">North up</button><button id="topBtn" title="Look straight down, north up">Top-down</button><button id="resetBtn" title="Back to the overview">Reset</button></div>
+          <label class="grp" title="Exaggerate heights">Height ×<input id="exag" type="range" min="1" max="4" step="0.5" value="1"><output id="exagOut">1</output></label>
+          <div class="grp" title="Show only scan points between these heights: peel stacked decks apart">Points <input id="sliceLo" type="range" step="0.5"><output id="sliceOut"></output><input id="sliceHi" type="range" step="0.5"></div>
+          <div class="grp seg" id="ptsGrp" title="Which scan points to show"><button data-c="all" class="on">all</button><button data-c="2">ground</button><button data-c="17">deck</button><button data-c="1">other</button><button data-c="none">none</button></div>
+          <label class="grp chk"><input id="gnd" type="checkbox" checked> ground</label>
+          <label class="grp chk"><input id="outl" type="checkbox" checked> outlines</label>
+          <button class="grp" id="mapBtn" title="Show Google Maps (satellite) beside the 3D view">Map beside</button>
+        </div>
+        <div id="compass" title="North"><svg viewBox="-20 -20 40 40"><circle r="18"/><path d="M0,-15 L5,4 L0,0 L-5,4 Z"/><text y="-7" text-anchor="middle">N</text></svg></div>
+        <div id="legend3d"></div>
+        <div id="tip" hidden></div>
+        <div id="pinTip" hidden></div>
+        <div id="status"></div>
+        <div id="mode" hidden></div>
+      </div>
+      <div id="gutter" hidden></div>
+      <div id="mapPane" hidden>
+        <div class="mapbar"><button id="mapCentre" title="Centre the map on the 3D view's current centre">Centre here</button><span class="hint">satellite only, no tilt</span><button id="mapClose" title="Close the map">&times;</button></div>
+        <iframe id="mapFrame" referrerpolicy="no-referrer" title="Google Maps"></iframe>
+      </div>
+    </div>
+    <section id="drawer">
+      <header><div id="roadTitle">Select a road to see its profile.</div><div id="readout"></div></header>
+      <div class="cwrap"><canvas id="chart"></canvas></div>
+    </section>
+  </main>
+</div>
+<script type="module" src="/view/app.js"></script>
+</body>
+</html>

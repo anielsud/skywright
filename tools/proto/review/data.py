@@ -1,0 +1,301 @@
+"""Per-unit data for the review tool, read from a SNAPSHOT of the citywide products (never the live files, which other runs
+rewrite): ~/.cache/skywright-real/nyc/planimetric/city/review/snap/ (made by snapshot.py; override with REVIEW_SNAP).
+
+    import data; D = data.Data()
+    D.units()                 -> the queue's road units, in queue order
+    D.extract('R0040')        -> the unit's window: lines (road pieces with their samples), shared nodes, crossings
+
+A LINE is one road's consecutive samples inside the unit's window (a road that leaves and re-enters the window gives two).
+Per sample: game x, z; station s along the road; OSM way id and distance along that way IN THE WAY'S OWN NODE ORDER (the
+stable key answers use); what the scan measured (h, verdict, ground, deck layers); the census tag class and layer; the map
+state from units.py (queue/view/state.json); and whether it belongs to the unit (its unresolved samples).
+"""
+import json, math, os, pickle, sys, functools
+from pathlib import Path
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+CITY = Path.home() / '.cache/skywright-real/nyc/planimetric/city'
+SNAP = Path(os.environ.get('REVIEW_SNAP', CITY / 'review' / 'snap'))
+sys.path.insert(0, str(HERE.parent / 'city')); sys.path.insert(0, str(HERE.parent / 'surface'))
+
+STATES = ['out', 'ground', 'seen', 'eased', 'hidden', 'no-data', 'mixed', 'post-scan']
+UNRES = (4, 5, 6, 7)
+VERDICT = ['no-data', 'seen-ground', 'seen-deck', 'hidden']
+TAGCLS = ['ground', 'deck', 'under', 'tunnel']
+MARGIN = 60.0          # m around the unit's bbox
+OBS_KEYS = ('verdict', 'h', 'src', 'jump', 'dem', 'g_c', 'g_b', 'd_top', 'd_low', 'dc_top', 'dc_low', 'over1', 'n_surf', 'hw', 'wi', 'L')
+
+
+def _f(v, nd=2):
+    v = float(v); return None if not math.isfinite(v) else round(v, nd)
+
+
+class Data:
+    def __init__(self, snap=SNAP):
+        self.snap = Path(snap)
+        S = np.load(self.snap / 'network/samples.npz')
+        self.x, self.z, self.s, self.road, self.cls = (S['x'].astype(np.float64), S['z'].astype(np.float64), S['s'].astype(np.float64),
+                                                      S['road'], S['cls'])
+        O = np.load(self.snap / 'observed/observed.npz')
+        self.O = {k: O[k] for k in OBS_KEYS}
+        P = pickle.load(open(self.snap / 'network/levels.pkl', 'rb'))
+        self.ways, self.roads = P['ways'], P['roads']
+        self.crossings = P['crossings']
+        self.wid = np.array([w['id'] for w in self.ways], np.int64)
+        self.widx = {int(w): i for i, w in enumerate(self.wid)}
+        # road -> [(way index, forward, start station on the road)]
+        self.road_ways = []
+        for seq in self.roads:
+            off, out = 0.0, []
+            for i, fwd in seq: out.append((i, bool(fwd), off)); off += self.ways[i]['len']
+            self.road_ways.append(out)
+        st = np.r_[0, np.flatnonzero(np.diff(self.road)) + 1]; self.rst = st; self.ren = np.r_[st[1:], len(self.road)]
+        Q = json.load(open(self.snap / 'queue/queue.json'))
+        self.Q = Q; self.U = {u['id']: u for u in Q['units']}
+        self.titles = {p['pattern']: p['title'] for p in Q['patterns']}
+        self.sg = np.load(self.snap / 'observed/sample_group.npy')
+        self._state_tree()
+        self.cache = {}
+
+    # ---------------------------------------------------------------- map state per sample (units.py's, from its map file)
+    def _state_tree(self):
+        from scipy.spatial import cKDTree
+        S = json.load(open(self.snap / 'queue/view/state.json'))
+        xy, lab = [], []
+        for name, lines in S.items():
+            k = STATES.index(name)
+            for l in lines:
+                a = np.asarray(l, np.float64).reshape(-1, 2); xy.append(a); lab.append(np.full(len(a), k, np.int8))
+        self.st_xy = np.concatenate(xy); self.st_lab = np.concatenate(lab); self.st_tree = cKDTree(self.st_xy)
+
+    def states(self, ii):
+        """units.py's state for samples ii. The map file stores each state's polylines at 1 m with one sample of the
+        neighbouring state joined on at each end, so a sample can match two labels; the one consistent with its verdict wins
+        (measured: ground/seen/mixed/post-scan; not measured: eased/hidden/no-data/post-scan). No match: ground (1)."""
+        v = self.O['verdict'][ii]; out = np.ones(len(ii), np.int8)
+        hits = self.st_tree.query_ball_point(np.c_[self.x[ii], self.z[ii]], 1.0)
+        meas_ok = {1, 2, 6, 7}; un_ok = {3, 4, 5, 7}
+        for k, hs in enumerate(hits):
+            if not hs: continue
+            labs = set(self.st_lab[hs].tolist()); ok = meas_ok if v[k] in (1, 2) else un_ok
+            good = [q for q in labs if q in ok]
+            if 7 in labs: out[k] = 7
+            elif good: out[k] = max(good)          # (mixed over seen; hidden over eased: the stricter label)
+            else: out[k] = (2 if self.cls[ii[k]] > 0 else 1) if v[k] in (1, 2) else max(labs)
+        return out
+
+    # ---------------------------------------------------------------- unit membership (units.py keeps it in memory only)
+    @functools.lru_cache(maxsize=8192)
+    def pieces(self, r):
+        """maximal runs of unresolved samples along road r: [(first, last sample index)]"""
+        a, b = int(self.rst[r]), int(self.ren[r]); st = self.states(np.arange(a, b)); un = np.isin(st, UNRES)
+        out, k = [], 0
+        while k < len(un):
+            if not un[k]: k += 1; continue
+            j = k
+            while j + 1 < len(un) and un[j + 1]: j += 1
+            out.append((a + k, a + j)); k = j + 1
+        return tuple(out)
+
+    def owner(self, r, a, e):
+        """the one unit that owns piece a..e of road r: among the units listing the road, the one whose bbox (+3 m) holds most
+        of the piece's samples, ties to the smallest bbox. Every piece has one owner, so no sample is in two units."""
+        if not hasattr(self, '_by_road'):
+            self._by_road = {}
+            for u in self.Q['units']:
+                for q in u['roads']: self._by_road.setdefault(q, []).append(u)
+        best = None
+        for u in self._by_road.get(r, []):
+            b = u['bbox']; xs, zs = self.x[a:e + 1], self.z[a:e + 1]
+            inside = float(np.mean((xs >= b[0] - 3) & (xs <= b[2] + 3) & (zs >= b[1] - 3) & (zs <= b[3] + 3)))
+            if inside == 0: continue
+            area = (b[2] - b[0] + 6) * (b[3] - b[1] + 6)
+            if best is None or (inside, -area) > best[0]: best = ((inside, -area), u['id'])
+        return best[1] if best else None
+
+    # ---------------------------------------------------------------- queue
+    def units(self, pattern=None, road_only=True):
+        out = []
+        for u in self.Q['units']:
+            if road_only and u['pattern'].startswith('ground'): continue
+            if pattern and u['pattern'] != pattern: continue
+            out.append(u)
+        return out
+
+    # ---------------------------------------------------------------- per-way geometry
+    @functools.lru_cache(maxsize=4096)
+    def way_cum(self, wi):
+        w = self.ways[wi]; x, z = np.asarray(w['x'], float), np.asarray(w['z'], float)
+        c = np.r_[0, np.cumsum(np.hypot(np.diff(x), np.diff(z)))]
+        if c[-1] > 0: c *= w['len'] / c[-1]
+        return c
+
+    def way_point(self, wid, d):
+        """game x, z of the point d m along OSM way wid (node order)"""
+        wi = self.widx[int(wid)]; w = self.ways[wi]; c = self.way_cum(wi)
+        return float(np.interp(d, c, w['x'])), float(np.interp(d, c, w['z']))
+
+    def way_dist(self, wid, x, z):
+        """distance along way wid (node order) of the point on it nearest (x, z), and that distance off it"""
+        wi = self.widx[int(wid)]; w = self.ways[wi]; c = self.way_cum(wi)
+        X, Z = np.asarray(w['x'], float), np.asarray(w['z'], float)
+        ax, az, bx, bz = X[:-1], Z[:-1], X[1:], Z[1:]; dx, dz = bx - ax, bz - az; L2 = np.maximum(dx * dx + dz * dz, 1e-9)
+        t = np.clip(((x - ax) * dx + (z - az) * dz) / L2, 0, 1); px, pz = ax + t * dx, az + t * dz
+        d2 = (px - x) ** 2 + (pz - z) ** 2; k = int(np.argmin(d2))
+        return float(c[k] + t[k] * (c[k + 1] - c[k])), float(math.sqrt(d2[k]))
+
+    def ll(self, x, z):
+        from common import game2ll
+        lon, lat = game2ll(x, z); return round(float(lat), 6), round(float(lon), 6)
+
+    # ---------------------------------------------------------------- the unit's window
+    def extract(self, uid):
+        if uid in self.cache: return self.cache[uid]
+        U = self.U[uid]; b = U['bbox']; M = MARGIN
+        box = (b[0] - M, b[1] - M, b[2] + M, b[3] + M)
+        x, z = self.x, self.z
+        m = (x >= box[0]) & (x <= box[2]) & (z >= box[1]) & (z <= box[3])
+        ii = np.flatnonzero(m)
+        if not len(ii): raise KeyError(f'{uid}: no samples in its window')
+        st = self.states(ii)
+        state = np.zeros(len(x), np.int8); state[ii] = st
+        # the unit's own samples: the unresolved pieces on its roads that this unit owns (owner())
+        inu = np.zeros(len(x), bool)
+        for r in U['roads']:
+            for a, e in self.pieces(r):
+                if self.owner(r, a, e) == uid: inu[a:e + 1] = True
+        # lines: consecutive window samples of one road
+        brk = np.flatnonzero((np.diff(ii) != 1) | (self.road[ii[1:]] != self.road[ii[:-1]])) + 1
+        lines = []
+        O = self.O
+        for seg in np.split(ii, brk):
+            if len(seg) < 2: continue
+            r = int(self.road[seg[0]])
+            # extend one sample either side (so a line reaches the window edge), same road
+            a, e = seg[0], seg[-1]
+            if a - 1 >= self.rst[r]: a -= 1
+            if e + 1 < self.ren[r]: e += 1
+            seg = np.arange(a, e + 1)
+            wi = O['wi'][seg]
+            wd = np.empty(len(seg))
+            for k, i in enumerate(seg):
+                for (wj, fwd, off) in self.road_ways[r]:
+                    if wj == wi[k]:
+                        L = self.ways[wj]['len']; d = self.s[i] - off; wd[k] = d if fwd else L - d; break
+            names = [self.ways[w]['name'] or ' / '.join(self.ways[w]['refs'] or []) for w in wi]
+            hwy = self.ways[wi[len(wi) // 2]]['cls']
+            def col(a_, nd=2): return [_f(q, nd) for q in a_]
+            ln = dict(id=f'{r}:{int(seg[0])}', road=r, name=max(set(names), key=names.count) or '', hwy=hwy,
+                      i0=int(seg[0]), n=len(seg),
+                      x=col(x[seg], 2), z=col(z[seg], 2), s=col(self.s[seg], 2),
+                      way=[int(self.wid[w]) for w in wi], wd=col(wd, 2),
+                      h=col(O['h'][seg]), verdict=[int(q) for q in O['verdict'][seg]], src=[int(q) for q in O['src'][seg]],
+                      jump=[bool(q) for q in O['jump'][seg]],
+                      dem=col(O['dem'][seg]), g=col(np.where(np.isfinite(O['g_c'][seg]), O['g_c'][seg], O['g_b'][seg])),
+                      deck_top=col(np.where(np.isfinite(O['dc_top'][seg]), O['dc_top'][seg], O['d_top'][seg])),
+                      deck_low=col(np.where(np.isfinite(O['dc_low'][seg]), O['dc_low'][seg], O['d_low'][seg])),
+                      over1=[int(q) for q in O['over1'][seg]],
+                      hw=col(O['hw'][seg], 1), tag=[int(q) for q in self.cls[seg]], L=[int(q) for q in O['L'][seg]],
+                      state=[int(q) for q in state[seg]], unit=[bool(q) for q in inu[seg]])
+            ln['in_unit'] = any(ln['unit'])
+            # OSM nodes this line passes: (global node id, station on the road)
+            nodes = []
+            s0, s1 = self.s[seg[0]], self.s[seg[-1]]
+            for (wj, fwd, off) in self.road_ways[r]:
+                L = self.ways[wj]['len']
+                if off > s1 + 1 or off + L < s0 - 1: continue
+                c = self.way_cum(wj); nid = np.asarray(self.ways[wj]['nidx'])
+                for k in range(len(nid)):
+                    sr = off + (c[k] if fwd else L - c[k])
+                    if s0 - 0.01 <= sr <= s1 + 0.01: nodes.append((int(nid[k]), round(float(sr), 2), int(self.wid[wj]), round(float(c[k]), 2)))
+            ln['nodes'] = nodes
+            ln['wmap'] = {int(self.wid[wj]): [round(off, 3), fwd, round(self.ways[wj]['len'], 3)] for (wj, fwd, off) in self.road_ways[r]
+                          if not (off > s1 + 1 or off + self.ways[wj]['len'] < s0 - 1)}
+            lines.append(ln)
+        # shared OSM nodes between lines (junctions and side joins: same node = same surface)
+        at = {}
+        for li, ln in enumerate(lines):
+            seen = set()
+            for nid, sr, w, d in ln['nodes']:
+                if nid in seen: continue       # (a node between two ways of one road is listed by both)
+                seen.add(nid); at.setdefault(nid, []).append((li, sr))
+        joins = [dict(node=n, at=[[li, sr] for li, sr in v]) for n, v in at.items() if len({li for li, _ in v}) > 1]
+        # crossings (no shared node: one road over the other) inside the window
+        wins = {w for ln in lines for w in ln['way']}
+        cr = []
+        for c in self.crossings:
+            if not (box[0] <= c['x'] <= box[2] and box[1] <= c['z'] <= box[3]): continue
+            if c['a'] in wins and c['b'] in wins:
+                cr.append(dict(a=int(c['a']), b=int(c['b']), x=round(float(c['x']), 2), z=round(float(c['z']), 2), over=int(c['over']) if c.get('over') is not None else None, flag=c.get('flag')))
+        out = dict(uid=uid, box=[round(q, 1) for q in box], lines=lines, joins=joins, crossings=cr)
+        self.cache[uid] = out
+        if len(self.cache) > 24: self.cache.pop(next(iter(self.cache)))
+        return out
+
+    # ---------------------------------------------------------------- evidence for the page
+    def points(self, uid, cap=180000):
+        """the scan's points in the window, thinned for display: float32 x, y, z then uint8 class (1 unclassified, 2 ground,
+        17 deck)"""
+        import city
+        b = self.extract(uid)['box']; P = city.points(tuple(b))
+        n = len(P['x'])
+        if n > cap:
+            rng = np.random.default_rng(7); keep = np.sort(rng.choice(n, cap, replace=False))
+            P = {k: v[keep] for k, v in P.items()}
+        return P
+
+    def ground(self, uid, maxn=240):
+        """checked ground (ground/checked in the snapshot) over the window, block-averaged to at most maxn cells a side"""
+        b = self.extract(uid)['box']; RES, NT = 1.25, 1600
+        i0, j0 = math.floor(b[0] / RES), math.floor(b[1] / RES); i1, j1 = math.ceil(b[2] / RES), math.ceil(b[3] / RES)
+        h = np.full((j1 - j0, i1 - i0), np.nan, np.float32)
+        for ti in range(math.floor(b[0] / 2000), math.floor(b[2] / 2000) + 1):
+            for tj in range(math.floor(b[1] / 2000), math.floor(b[3] / 2000) + 1):
+                p = self.snap / 'ground/checked' / f't_{ti}_{tj}.npz'
+                if not p.exists(): continue
+                a = np.load(p)['h']; gi0, gj0 = ti * NT, tj * NT
+                si0, sj0 = max(i0, gi0), max(j0, gj0); si1, sj1 = min(i1, gi0 + NT), min(j1, gj0 + NT)
+                if si0 >= si1 or sj0 >= sj1: continue
+                t = a[sj0 - gj0:sj1 - gj0, si0 - gi0:si1 - gi0]
+                h[sj0 - j0:sj1 - j0, si0 - i0:si1 - i0] = np.where(t == -32768, np.nan, t.astype(np.float32) / 100)
+        f = max(1, math.ceil(max(h.shape) / maxn)); nz, nx = h.shape[0] // f, h.shape[1] // f
+        hb = h[:nz * f, :nx * f].reshape(nz, f, nx, f)
+        with np.errstate(all='ignore'): g = np.nanmean(hb, axis=(1, 3))
+        return dict(x0=i0 * RES, z0=j0 * RES, cell=RES * f, nx=nx, nz=nz, h=[None if not np.isfinite(v) else round(float(v), 2) for v in g.ravel()])
+
+    def ground_at(self, xs, zs):
+        """checked ground at points (bilinear on the 1.25 m grid; NaN where none)"""
+        xs = np.asarray(xs, float); zs = np.asarray(zs, float); out = np.full(len(xs), np.nan)
+        if not len(xs): return out
+        RES, NT = 1.25, 1600
+        for k in range(len(xs)):
+            c, r = xs[k] / RES - 0.5, zs[k] / RES - 0.5; c0, r0 = math.floor(c), math.floor(r); fc, fr = c - c0, r - r0
+            vals = []
+            for dj in (0, 1):
+                for di in (0, 1):
+                    gi, gj = c0 + di, r0 + dj; t = self._gtile(gi // NT, gj // NT)
+                    vals.append(np.nan if t is None or t[gj % NT, gi % NT] == -32768 else t[gj % NT, gi % NT] / 100.0)
+            out[k] = vals[0] * (1 - fc) * (1 - fr) + vals[1] * fc * (1 - fr) + vals[2] * (1 - fc) * fr + vals[3] * fc * fr
+        return out
+
+    @functools.lru_cache(maxsize=16)
+    def _gtile(self, ti, tj):
+        p = self.snap / 'ground/checked' / f't_{ti}_{tj}.npz'
+        return np.load(p)['h'] if p.exists() else None
+
+    def outlines(self, uid):
+        """city outlines in the window (planimetric roadbed, medians, transportation structures): game-frame rings, 0.1 m"""
+        import city
+        b = tuple(self.extract(uid)['box']); out = {}
+        for name in ('roadbed', 'median', 'transport_struct'):
+            rings = []
+            for f in city.layer(name, b):
+                for kind, rs in f['geom']:
+                    for r in rs[:1] if kind == 'poly' else rs:
+                        a = np.asarray(r)
+                        if len(a) < 2: continue
+                        if a[:, 0].max() < b[0] or a[:, 0].min() > b[2] or a[:, 1].max() < b[1] or a[:, 1].min() > b[3]: continue
+                        rings.append([round(float(q), 1) for q in a.ravel()])
+            out[name] = rings
+        return out

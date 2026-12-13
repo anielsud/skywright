@@ -1,0 +1,462 @@
+{
+ "format": 1,
+ "answers": [
+  {
+   "id": "seed-gwb-under-deck",
+   "kind": "level",
+   "status": "accepted",
+   "by": "owner",
+   "at": "2026-12-13",
+   "stretches": [
+    {
+     "way": 8119587,
+     "from_m": 0.0,
+     "to_m": 20.36
+    },
+    {
+     "way": 46590816,
+     "from_m": 0.0,
+     "to_m": 197.86
+    },
+    {
+     "way": 46617679,
+     "from_m": 0.0,
+     "to_m": 119.39
+    },
+    {
+     "way": 46617791,
+     "from_m": 0.0,
+     "to_m": 65.09
+    },
+    {
+     "way": 46618199,
+     "from_m": 0.0,
+     "to_m": 774.8
+    },
+    {
+     "way": 46618200,
+     "from_m": 0.0,
+     "to_m": 197.78
+    },
+    {
+     "way": 232473896,
+     "from_m": 0.0,
+     "to_m": 778.04
+    },
+    {
+     "way": 1302911150,
+     "from_m": 0.0,
+     "to_m": 80.62
+    },
+    {
+     "way": 1303147022,
+     "from_m": 0.0,
+     "to_m": 54.55
+    }
+   ],
+   "level": {
+    "under": [
+     9702602,
+     16586045,
+     44763891,
+     1339765258,
+     1339765260,
+     68325078,
+     46590835,
+     46590817
+    ],
+    "min_gap_m": 5.2
+   },
+   "reason": "GWB approach (owner, 2026-12-13): the lower level (both directions), the exit ramp leaving it (#46617791) and US 9 into its tunnel under the Trans-Manhattan Expressway run under what is over them (the upper level, the TME and link #46590817); heights ease from their measured joins, at least 5.2 m below it (the published 4.1 m lower-level clearance plus a deck).",
+   "source": "tools/proto/roadmesh/corrections.json C-gwb-approach-levels (under_deck, over_deck)",
+   "pins": []
+  },
+  {
+   "id": "seed-gwb-one-deck",
+   "kind": "level",
+   "status": "accepted",
+   "by": "owner",
+   "at": "2026-12-13",
+   "stretches": [
+    {
+     "way": 46590816,
+     "from_m": 0.0,
+     "to_m": 197.86
+    },
+    {
+     "way": 46618199,
+     "from_m": 0.0,
+     "to_m": 774.8
+    },
+    {
+     "way": 46618200,
+     "from_m": 0.0,
+     "to_m": 197.78
+    },
+    {
+     "way": 232473896,
+     "from_m": 0.0,
+     "to_m": 778.04
+    }
+   ],
+   "level": {
+    "one_deck": true
+   },
+   "reason": "The lower level's two directions are one deck: held to one height across it.",
+   "source": "tools/proto/roadmesh/corrections.json C-gwb-approach-levels (one_surface)",
+   "pins": []
+  },
+  {
+   "id": "seed-gwb-hhp-ramp",
+   "kind": "note",
+   "status": "accepted",
+   "by": "owner",
+   "at": "2026-12-13",
+   "stretches": [
+    {
+     "way": 8119592,
+     "from_m": 0.0,
+     "to_m": 638.82
+    }
+   ],
+   "reason": "The ramp down to the Henry Hudson Parkway (#8119592) eases from its joins under the decks (the default; no pins).",
+   "source": "tools/proto/roadmesh/corrections.json C-gwb-approach-levels (accept_ways)",
+   "pins": []
+  },
+  {
+   "id": "seed-bruckner-new-ramps",
+   "kind": "note",
+   "status": "accepted",
+   "by": "owner",
+   "at": "2026-12-13",
+   "stretches": [
+    {
+     "way": 1110318937,
+     "from_m": 0.0,
+     "to_m": 115.02
+    },
+    {
+     "way": 1110318938,
+     "from_m": 0.0,
+     "to_m": 51.51
+    },
+    {
+     "way": 1110318939,
+     "from_m": 0.0,
+     "to_m": 110.58
+    },
+    {
+     "way": 1110318941,
+     "from_m": 0.0,
+     "to_m": 112.64
+    },
+    {
+     "way": 1274017250,
+     "from_m": 0.0,
+     "to_m": 122.59
+    },
+    {
+     "way": 1306456241,
+     "from_m": 0.0,
+     "to_m": 71.89
+    },
+    {
+     "way": 1306675649,
+     "from_m": 0.0,
+     "to_m": 60.05
+    },
+    {
+     "way": 1306675650,
+     "from_m": 0.0,
+     "to_m": 108.35
+    },
+    {
+     "way": 1306675651,
+     "from_m": 0.0,
+     "to_m": 41.75
+    },
+    {
+     "way": 1306675652,
+     "from_m": 0.0,
+     "to_m": 106.18
+    },
+    {
+     "way": 1306675653,
+     "from_m": 0.0,
+     "to_m": 43.48
+    }
+   ],
+   "reason": "Bruckner/Sheridan ramps built after the 2017 scan: the owner accepted area A's layering of them as built (heights solved from their joins; how they stack over Bruckner Boulevard, the Expressway and Edgewater Road), including the layering decisions they share with those roads (#46662048, #46662129, #46662185, #46662192, #122625705, #122625707). Kept as a note: it has no heights to carry over, and the later owner decision (PIPELINE.md, \"Structures built after the 2017 scan are decide\") makes these units decide again.",
+   "source": "tools/proto/roadmesh/corrections.json A-bruckner-new-ramps-layering + A-bruckner-new-ramps-crossings",
+   "pins": []
+  },
+  {
+   "id": "w-gwb-pins",
+   "kind": "pins",
+   "status": "draft",
+   "by": "owner (authored by Claude for review)",
+   "reason": "GWB approach, the owner's decision of 2026-12-13 as pins: the lower level (both directions) and US 9 ease from their joins under the upper deck at least 5.2 m clear; west ends pinned 6 m under the upper deck; US 9 pinned 5.4 m under the street over its tunnel portal where its tunnel starts.",
+   "stretches": [
+    {
+     "way": 46590816,
+     "from_m": 0.0,
+     "to_m": 300.0
+    },
+    {
+     "way": 46618200,
+     "from_m": 0.0,
+     "to_m": 300.0
+    },
+    {
+     "way": 46617679,
+     "from_m": 0.0,
+     "to_m": 300.0
+    },
+    {
+     "way": 1302911150,
+     "from_m": 0.0,
+     "to_m": 300.0
+    },
+    {
+     "way": 8119587,
+     "from_m": 0.0,
+     "to_m": 300.0
+    },
+    {
+     "way": 46588494,
+     "from_m": 0.0,
+     "to_m": 300.0
+    }
+   ],
+   "pins": [
+    {
+     "way": 46590816,
+     "at_m": 157.3,
+     "h": 58.9,
+     "x": -8967.69,
+     "z": -3915.11,
+     "lat": 40.849896,
+     "lon": -73.943079
+    },
+    {
+     "way": 46590816,
+     "at_m": 197.9,
+     "h": 59.2,
+     "x": -9003.94,
+     "z": -3897.23,
+     "lat": 40.849933,
+     "lon": -73.943556
+    },
+    {
+     "way": 46618200,
+     "at_m": 0.0,
+     "h": 59.2,
+     "x": -9000.59,
+     "z": -3886.8,
+     "lat": 40.849837,
+     "lon": -73.943588
+    },
+    {
+     "way": 46618200,
+     "at_m": 35.5,
+     "h": 58.9,
+     "x": -8965.48,
+     "z": -3891.3,
+     "lat": 40.849704,
+     "lon": -73.943206
+    },
+    {
+     "way": 46617679,
+     "at_m": 0.0,
+     "h": 59.5,
+     "x": -9000.59,
+     "z": -3886.8,
+     "lat": 40.849837,
+     "lon": -73.943588
+    },
+    {
+     "way": 8119587,
+     "at_m": 8.0,
+     "h": 50.0,
+     "under": 68325078,
+     "x": -8802.42,
+     "z": -3923.3,
+     "lat": 40.849171,
+     "lon": -73.941363
+    },
+    {
+     "way": 46588494,
+     "at_m": 70.2,
+     "h": 47.93,
+     "x": -8918.24,
+     "z": -3935.41,
+     "lat": 40.849815,
+     "lon": -73.942453
+    }
+   ],
+   "at": "2026-12-13T17:08:11-0500",
+   "updated": "2026-12-13T17:08:11-0500"
+  },
+  {
+   "id": "w-gwb-tme-east-ground",
+   "kind": "level",
+   "status": "draft",
+   "by": "owner (authored by Claude for review)",
+   "reason": "Trans-Manhattan Expressway eastbound (#46590835) at its join with the lower level: the scan reads the upper deck over it (63 m); the road's own surface is the ground beside it.",
+   "stretches": [
+    {
+     "way": 46590835,
+     "from_m": 0.0,
+     "to_m": 47.0
+    }
+   ],
+   "level": {
+    "surface": "ground"
+   },
+   "pins": [],
+   "at": "2026-12-13T17:08:11-0500",
+   "updated": "2026-12-13T17:08:11-0500"
+  },
+  {
+   "id": "w-80th-st-pin",
+   "kind": "pins",
+   "status": "draft",
+   "by": "owner (authored by Claude for review)",
+   "reason": "80th Street under the Long Island Expressway: one pin mid-way, just under the DEM (which steps 0.8 m there), so the street climbs smoothly from the flat measured west end to the measured east end.",
+   "stretches": [
+    {
+     "way": 1436647248,
+     "from_m": 0.0,
+     "to_m": 50.0
+    },
+    {
+     "way": 1436647250,
+     "from_m": 20.0,
+     "to_m": 30.0
+    }
+   ],
+   "pins": [
+    {
+     "way": 1436647248,
+     "at_m": 26.3,
+     "h": 24.6,
+     "x": 2538.46,
+     "z": 4802.31,
+     "lat": 40.728577,
+     "lon": -73.882057
+    }
+   ],
+   "at": "2026-12-13T17:04:12-0500",
+   "updated": "2026-12-13T17:04:12-0500"
+  },
+  {
+   "id": "w-grand-concourse-tunnel",
+   "kind": "pins",
+   "status": "draft",
+   "by": "owner (authored by Claude for review)",
+   "reason": "Grand Concourse under East Fordham Road: confirm the straight slope between the two measured portals (31.3 m and 30.7 m); one pin mid-way on that line.",
+   "stretches": [
+    {
+     "way": 191951871,
+     "from_m": 0.0,
+     "to_m": 46.8
+    }
+   ],
+   "pins": [
+    {
+     "way": 191951871,
+     "at_m": 26.0,
+     "h": 30.99,
+     "x": -6426.36,
+     "z": -7147.08,
+     "lat": 40.862434,
+     "lon": -73.897144
+    }
+   ],
+   "at": "2026-12-13T17:06:16-0500",
+   "updated": "2026-12-13T17:06:16-0500"
+  },
+  {
+   "id": "w-sheridan-bruckner-defer",
+   "kind": "defer-to-game",
+   "status": "draft",
+   "by": "owner (authored by Claude for review)",
+   "reason": "Sheridan / Bruckner ramps built after the 2017 scan: keep today's game geometry for them (area A's layering, which the owner accepted as built on 2026-12-13: answer seed-bruckner-new-ramps) until plans or a newer survey give deck heights. The rebuilt Bruckner Boulevard / Expressway stretches beside them ease between their measured ends.",
+   "stretches": [
+    {
+     "way": 1306675647,
+     "from_m": 0.0,
+     "to_m": 27.74
+    },
+    {
+     "way": 1306675648,
+     "from_m": 0.33,
+     "to_m": 20.98
+    },
+    {
+     "way": 1110318938,
+     "from_m": 0.15,
+     "to_m": 56.51
+    },
+    {
+     "way": 1306675649,
+     "from_m": 0.0,
+     "to_m": 65.05
+    },
+    {
+     "way": 1110318939,
+     "from_m": 0.0,
+     "to_m": 115.58
+    },
+    {
+     "way": 1306675653,
+     "from_m": 0.43,
+     "to_m": 48.48
+    },
+    {
+     "way": 1306675652,
+     "from_m": 0.06,
+     "to_m": 111.18
+    },
+    {
+     "way": 1274017821,
+     "from_m": 0.0,
+     "to_m": 45.09
+    },
+    {
+     "way": 1274017250,
+     "from_m": 0.11,
+     "to_m": 61.19
+    },
+    {
+     "way": 1202627247,
+     "from_m": 186.88,
+     "to_m": 196.88
+    },
+    {
+     "way": 1110318941,
+     "from_m": 0.12,
+     "to_m": 117.64
+    },
+    {
+     "way": 1306675651,
+     "from_m": 5.44,
+     "to_m": 46.75
+    },
+    {
+     "way": 1306675650,
+     "from_m": 0.16,
+     "to_m": 113.35
+    },
+    {
+     "way": 1110318937,
+     "from_m": 65.01,
+     "to_m": 120.02
+    }
+   ],
+   "pins": [],
+   "at": "2026-12-13T17:06:33-0500",
+   "updated": "2026-12-13T17:06:33-0500"
+  }
+ ]
+}
