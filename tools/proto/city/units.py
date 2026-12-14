@@ -1054,7 +1054,7 @@ def export_review(allu, units, state0, state, O, x, z, road, ways, roads, runs, 
                    observed.py end_fixes(), also hidden upstream with the reading in h_over: 16 the ground under a road on a deck
                    (under_end), 32 the rim of a cut beside the road (beside_end), 64 what is over the road with the road's own
                    profile seen on both sides (over_both), 128 a DEM-only reading past a deck and a short hidden gap (zone_cut_gap,
-                   no-data)), top_way / low_way (the OSM way whose measured surface the deck layer d_top / d_low is, 0 = none
+                   no-data), 256 the reading at a node that is what is over the hidden roads meeting there (over_node)), top_way / low_way (the OSM way whose measured surface the deck layer d_top / d_low is, 0 = none
                    found: a structure without a road, e.g. a railway or girders), top_kind / low_kind (0 no layer, 1 a road's
                    deck, 2 a structure without a road), game_h / game_d (today's game road height at the sample and the plan
                    distance to that game road, NaN where none; GAME_REF's net.bin.gz, matched by _game_match), game_conf (0 no
@@ -1070,7 +1070,7 @@ def export_review(allu, units, state0, state, O, x, z, road, ways, roads, runs, 
         for a, b in U['_pc']: uidx[a:b + 1] = k
     # over-the-road readings
     with np.errstate(invalid='ignore'):
-        over = np.zeros(N, np.uint8)
+        over = np.zeros(N, np.uint16)   # (bit 256: uint16 since over_node(), 2026-12-14)
         # (1: the reading of what is over the road, found from the evidence in observed.py over_road() for any tag class and
         # already applied there: the sample is hidden, its reading kept as h_over; it replaces the tag-based flag that covered
         # under / tunnel ways only and struck lower-deck readings that tie into their own road)
@@ -1078,10 +1078,10 @@ def export_review(allu, units, state0, state, O, x, z, road, ways, roads, runs, 
         # (8: the reading of what is over the road just past a hidden stretch, observed.py over_end(): the street over a tunnel
         # portal, the deck a road dives under; also already hidden upstream, its reading kept as h_end, exported in h_over)
         if 'over_end' in O: over[O['over_end']] |= 8
-        # (16 / 32 / 64 / 128: observed.py end_fixes(), END_FIX codes 1-4: under_end, beside_end, over_both, zone_cut_gap; also
-        # already applied upstream, the reading kept as h_fix, exported in h_over)
+        # (16 / 32 / 64 / 128 / 256: observed.py end_fixes(), END_FIX codes 1-4: under_end, beside_end, over_both, zone_cut_gap,
+        # and over_node(), code 5; also already applied upstream, the reading kept as h_fix, exported in h_over)
         if 'end_fix' in O:
-            for c in (1, 2, 3, 4): over[O['end_fix'] == c] |= 8 << c
+            for c in (1, 2, 3, 4, 5): over[O['end_fix'] == c] |= 8 << c
         over[O['bored'] & (v == 1)] |= 2
         brg = np.array([str(w['tags'].get('bridge') or 'no') != 'no' for w in ways])[O['wi']]
         over[(brg | (cls == 1)) & (v == 1) & (h < 1.5)] |= 4
@@ -1117,7 +1117,7 @@ def export_review(allu, units, state0, state, O, x, z, road, ways, roads, runs, 
     except Exception as e:   # (no git, no file: the tool shows no reference line)
         game_h = np.full(N, np.nan, np.float32); game_d = game_h.copy(); game_conf = np.zeros(N, np.int8); game_src = f'unavailable: {e}'; gstat = {}
     h_over = np.where(O['over_end'], O['h_end'], O['h_over']).astype(np.float32) if 'over_end' in O else O['h_over']   # (the dropped reading, bits 1 and 8)
-    if 'end_fix' in O: h_over = np.where(O['end_fix'] > 0, O['h_fix'], h_over).astype(np.float32)   # (... and bits 16-128)
+    if 'end_fix' in O: h_over = np.where(O['end_fix'] > 0, O['h_fix'], h_over).astype(np.float32)   # (... and bits 16-256)
     np.savez_compressed(D / 'samples.npz', state=state.astype(np.int8), state0=state0.astype(np.int8), unit=uidx, over=over, h_over=h_over,
                         top_way=lay['top'][0], top_kind=lay['top'][1], low_way=lay['low'][0], low_kind=lay['low'][1],
                         game_h=game_h, game_d=game_d, game_conf=game_conf, unit_ids=np.array(ids), state_names=np.array(STATES))

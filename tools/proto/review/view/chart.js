@@ -68,7 +68,7 @@ export class Chart {
     // decks over it (scan deck layers more than 2 m above the road)
     g.fillStyle = COL.deck;
     for (let k = 0; k < ln.n; k++) { const f = final[k] ?? ln.h[k] ?? ln.dem[k]; for (const v of [ln.deck_top[k], ln.deck_low[k]]) if (v != null && f != null && v - f >= 2) g.fillStyle = v === ln.deck_top[k] ? COL.deck : 'rgba(79,195,232,0.45)', g.fillRect(X(S[k]) - 3, Y(v) - 1.5, 6, 3); }
-    // readings a rule upstream dropped as what is over the road (units.py over bits 1 / 8): struck through at the dropped height
+    // readings a rule upstream dropped as what is over the road (units.py over bits 1, 8, 16-256): struck through at the dropped height
     for (let k = 0; k < ln.n; k++) {
       const v = ln.dropped?.[k]; if (v == null) continue; const x = X(S[k]), y = Y(v);
       g.strokeStyle = 'rgba(255,170,120,0.9)'; g.lineWidth = 1.2; g.setLineDash([2, 2]); g.beginPath(); g.arc(x, y, 3.5, 0, 7); g.stroke(); g.setLineDash([]);

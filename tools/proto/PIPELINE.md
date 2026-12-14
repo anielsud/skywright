@@ -277,3 +277,45 @@ over bits 16-128, drawn struck through, hover names the rule).
   Parkway R0168, Roosevelt Avenue R0609/R0612, R0455); deck-over-deck readings with no hidden sample (Van Wyck R0743's other
   carriageway); long ground readings under a deck or along a trench rim (BQE R0039, R0070); a likely over_road() miss at
   Harlem River Drive R0571 (the ramp deck dropped as "over the road").
+
+## Stage 1 rule: the reading AT a node where hidden roads meet (2026-12-14)
+
+Owner's report: "Morris Ave is supposed to connect to E 175th" (R0869, Bronx). Both roads end at one node under the Grand
+Concourse, both arrive hidden (tunnel-tagged) from about 15.4-16.2 m, and the node's sample read the Concourse (30.69 m), so the
+place solved a 72% climb to a false node. over_end() and over_both have no road profile beyond a node where every road ends.
+`city/observed.py over_node()` runs after end_fixes() (reading kept as `h_fix`, rule `over_node`, END_FIX code 5, records in
+`observed/end_fix.json`; review tool: over bit 256, struck through, hover names the rule; `over` is now uint16).
+
+Rule, per network node where ways meet or a way ends: the node's reading is the nearest sample of a road there within 3 m, with
+the readings continuing it (within 1 m) up to 10 m out; any other road seen at the node at another height keeps it. Arms: each
+road through the node gives two, each road ending there one, carried across road-end joins (every path must agree). Dropped
+when (a) at least one arm arrives hidden and the reading is within 1 m of what the scan reads over a hidden arm's first two
+hidden samples (over_end()'s (b)); (b) every arm's own profile (first consistent pair of readings past the node's, within 60 m,
+not readings of what is over that arm) stands at least 2 m + 8% x its distance below the reading; an arm with no profile counts
+only when it is hidden and the reading matches what is over it; at least one arm has a profile.
+
+- **Dropped**: 5 samples at 3 nodes, all looked at (profile + points), 5 of 5 right: R0869's node (30.69 over ~15.8 m); the
+  Lincoln Tunnel's Manhattan helix portal node in R0339 (two ramp starts read 8.77 m, the structure over the portal, with
+  every ramp at -1.0 m 5 m away); R0455's ramp from the Queens-Midtown Expressway ending on a ramp of the BQE-LIE interchange
+  (33.3 m, the deck above, both ramps at about 25 m).
+- **Before -> after**: open units 1,453 -> 1,452 (road units 556 -> 555): R0869 closes by default 5 (short tunnel, both
+  portals measured), its node at 15.81 m, 1.55% steepest, 14.1 m under the Concourse; reopened, the review solve gives 15.79 m.
+  Open km hidden 75.67 -> 75.63, mixed 7.02 -> 7.00. Stretch end > 4 m off a reading 2-8 m out: 19 -> 19; both ends > 4 m
+  apart and steeper than 8%: 39 -> 38. Open units steeper than 8% (today's answers): 272 -> 271. R0455's ramp end drops from
+  33.4 m to 25.0 m (warnings 13 -> 8); R0339 moves at most 1 cm (the review tool already left the reading out).
+- **Unit ids**: 1,116 of 1,116 kept, 0 new, 0 retired; all 28 saved answers attach as before.
+- **Near misses kept** (the rule's guards): readings where one road arrives seen at the reading's own level (Bruckner
+  Boulevard, Fordham Road, BQE ramps); nodes with no arm profile at all (LaGuardia terminal arrival roads); one inner node of
+  a single way (an FDR-bound ramp under two decks, 36.2 m over ~16 m: a likely over_road() miss, not a node).
+- **Root cause, left for stage 2** (`city/levels.py`, not changed here): `w['levels']` rounds interval ends to 0.1 m, so the
+  sample at a way's own end (s = L) falls outside its interval: 3,128 way-end samples carry the wrong tag class (deck 1,970,
+  under 897, tunnel 261), R0869's node sample among them (tagged ground on a tunnel way). And a way the road runs against its
+  node order, after the road's first, loses its road-order end sample (s[0] is dropped in node order): 13,874 ways; Morris
+  Avenue stops 5.8 m short of the node. Fixing either changes the sample set (a full observed re-run).
+- **East 175th Street "gap"** (east of the node, to way 232489968; Morris Avenue restarting as 232489971): not a missing link.
+  OSM and CSCL agree: the lower street (East 175th west of the Concourse, under it, into Morris Avenue south) meets at the node;
+  East 175th east and Morris Avenue north start at 31 m on the Concourse's service roads, 15 m higher, and only footways,
+  crossings and steps lie between. Citywide (rough, the game's minor-way cache): 55 places in the five boroughs where a named
+  road stops and restarts within 150 m with an uncached OSM way joining the two ends: 16 by service ways only (alleys,
+  driveways, parking aisles: candidate drivable links), 1 by a service way and a footway, 38 by pedestrian ways only
+  (pedestrian streets and plazas).

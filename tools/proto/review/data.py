@@ -276,7 +276,7 @@ class Data:
                       over=[int(q) for q in Xs['over'][seg]] if Xs is not None else [0] * len(seg),
                       # (the reading a rule upstream dropped as what is over the road: over bit 1 observed.py over_road(), bit 8
                       # over_end() at a hidden stretch's end; the sample is hidden, the reading is drawn struck through)
-                      dropped=col(np.where((Xs['over'][seg] & 249) > 0, Xs['h_over'][seg], np.nan)) if Xs is not None else [None] * len(seg),   # (bits 1, 8 and end_fixes() 16-128)
+                      dropped=col(np.where((Xs['over'][seg].astype(np.int32) & 505) > 0, Xs['h_over'][seg], np.nan)) if Xs is not None else [None] * len(seg),   # (bits 1, 8, end_fixes() 16-128 and over_node() 256)
                       game=col(np.where(Xs['game_d'][seg] <= 8, Xs['game_h'][seg], np.nan)) if Xs is not None else [None] * len(seg),
                       top_way=[int(q) for q in Xs['top_way'][seg]] if Xs is not None else [0] * len(seg),
                       top_kind=[int(q) for q in Xs['top_kind'][seg]] if Xs is not None else [0] * len(seg),

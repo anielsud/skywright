@@ -105,10 +105,12 @@ $V -I tools/proto/review/snapshot.py         # re-snapshot the city products (af
   under) and also hidden upstream; and `city/observed.py` `end_fixes()`, also hidden upstream: 16 `under_end`, the ground
   under a road on a deck; 32 `beside_end`, the rim of a cut beside the road; 64 `over_both`, what is over the road where the
   road's own surface is seen on both sides of the stretch; 128 `zone_cut_gap`, the bare-earth DEM past a deck outside the
-  scan zone, no-data) are struck through in the chart and
+  scan zone, no-data; and 256 `over_node` (`city/observed.py` `over_node()`, also hidden upstream), the reading at a node
+  where the roads meeting arrive hidden that is what is over them, e.g. R0869 under the Grand Concourse; `over` is uint16
+  since) are struck through in the chart and
   left out of the solve; the samples join the place's own run. "use flagged readings" puts them back (for bits 1, 8 and
-  16-128 there is no reading left to put back; the dropped reading is `h_over` in `queue/review/samples.npz`). The readings
-  dropped upstream (bits 1, 8, 16-128) are drawn struck through at their height (dashed orange ring, "reading dropped by
+  16-256 there is no reading left to put back; the dropped reading is `h_over` in `queue/review/samples.npz`). The readings
+  dropped upstream (bits 1, 8, 16-256) are drawn struck through at their height (dashed orange ring, "reading dropped by
   rule"), and the hover readout names the rule.
 - Today's game (origin/main's `net.bin.gz`, matched to the samples by units.py `_game_match`) is a thin green line in the
   chart and the 3D view, for deferred roads and "how does this compare with today". The game keeps no OSM way ids: the match
