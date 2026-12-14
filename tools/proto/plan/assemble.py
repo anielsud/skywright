@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pcommon import (OUT, SNAP, STEP, STATE, SRC, SHARE, NO_PARK, PARK_W, BIKE_W, NOMINAL_LANE, LANE_MIN, LANE_MAX,
-                     BIKE_LANE, F_SPIKE, F_SHARED_LINE_OUT, F_ON_MEDIAN, F_TWO_CW, load_json, dump_json, savez)
+                     BIKE_LANE, F_SPIKE, F_SHARED_LINE_OUT, F_ON_MEDIAN, F_TWO_CW, WHY, load_json, dump_json, savez)
 
 PARK_ON = {'lane', 'parallel', 'yes', 'street_side', 'diagonal', 'perpendicular', 'half_on_kerb', 'on_kerb', 'marked', 'on_street'}
 PARK_OFF = {'no', 'no_parking', 'no_stopping', 'separate', 'fire_lane', 'none'}
@@ -383,35 +383,16 @@ def main():
             if nd_.any():
                 eL[rows[nd_]] = ruleW / 2; eR[rows[nd_]] = -ruleW / 2; src[rows[nd_]] = SRC['class_rule']
                 if Wm is None: Wm = ruleW
-            if Wm is not None:
-                def lw(): return (Wm - sum(shm) - sum(park) * PARK_W - fixed_b) / max(nl, 1)
-                if lw() > LANE_MAX and p_src == 'rule' and cls in STREET:
-                    for sd in (0, 1):
-                        if lw() > LANE_MAX and not park[sd]: park[sd] = 1; adj.append('rule parking added')
-                if lw() > LANE_MAX and l_src == 'rule':
-                    k = math.ceil((Wm - sum(shm) - sum(park) * PARK_W - fixed_b) / LANE_MAX)
-                    if oneway:
-                        if traffic > 0: n_f = k
-                        else: n_b = k
-                    else: n_b = k // 2; n_f = k - n_b
-                    nl = n_f + n_b; adj.append('rule lanes added')
-                if lw() < LANE_MIN:
-                    for sd in (1, 0):
-                        if lw() < LANE_MIN and park[sd] and p_src == 'rule': park[sd] = 0; adj.append('rule parking dropped')
-                    for sd in (1, 0):
-                        if lw() < LANE_MIN and park[sd]: park[sd] = 0; adj.append(f'{p_src} parking dropped to fit')
-                    if lw() < LANE_MIN and l_src == 'rule':
-                        while lw() < LANE_MIN and (n_f > minf or n_b > minb):
-                            if n_f >= n_b and n_f > minf: n_f -= 1
-                            elif n_b > minb: n_b -= 1
-                            else: break
-                            nl = n_f + n_b
-                        adj.append('rule lanes dropped')
+            # (the width rule is per station now, in H: the owner's policy of 2026-12-13, README "Lane policy")
+            # may a parking lane be added on a side (a street, and no OSM tag saying there is none there)?
+            pt_r, pt_l = (pr_, pl_) if p_src == 'osm' else (None, None)
+            can = [int(cls in STREET and pt_r != 0), int(cls in STREET and pt_l != 0)]
             lane_src_count[l_src] += 1
             st = dict(way=sw, i0=int(a), i1=int(b), oneway=oneway, oneway_src=ow_src, n_fwd=n_f, n_bwd=n_b, lanes_src=l_src,
                       park_r=park[0], park_l=park[1], park_src=p_src, bike_r=bikes[0], bike_l=bikes[1], bike_src=b_src,
                       shoulder_r=round(shm[0], 2), shoulder_l=round(shm[1], 2), width_med=None if Wm is None else round(Wm, 2),
-                      cscl=cp.get('physicalid'), adjust=adj)
+                      cscl=cp.get('physicalid'), adjust=adj, n_fwd_tag=n_f, n_bwd_tag=n_b, park_r_tag=park[0], park_l_tag=park[1],
+                      _min=(minf, minb), _can=can)
             r['stretches'].append(st)
             stretch_id[a:b] = nst; nst += 1
         out_roads.append(r)
@@ -431,68 +412,177 @@ def main():
     cL = np.minimum(cL, eL); cR = np.maximum(cR, eR)     # smoothing only ever narrows: lines never leave the measured edges
     cshL = np.where(run_ok, shL, 0); cshR = np.where(run_ok, shR, 0)
 
-    # ---------- H: lane layout and lines per stretch, per station. Strips from the right kerb: parking, buffer, bike,
-    # forward lanes | backward lanes, bike, buffer, parking. Parking strips stretch to 3.0 m or shrink to 2.0 m to keep
-    # lanes inside 2.6-4.6 m; with a lane count from data, width still left over goes to a buffer (recorded, checked).
-    # Where one two-way way spans a median, each direction is laid inside its own carriageway (no centre line).
+    # ---------- H: lanes per station, by the owner's lane policy (2026-12-13: trust the measured width, adjust the lanes;
+    # README "Lane policy"). From the stretch's tagged layout, per station: if a travel lane would be narrower than LANE_MIN
+    # (parking squeezed to P_MIN), drop parking (left, then right), then travel lanes (the direction with more first), never
+    # below one lane per direction of travel. If wider than LANE_MAX (parking stretched to P_MAX): add a parking lane where
+    # the class has parking and no OSM tag says there is none there (right, then left); add travel lanes only to a count
+    # from the rule; lay what is left as a painted margin, half at each edge of the lane group. Lane-count changes shorter
+    # than LANE_RUN stations are undone (a short pinch keeps its lanes, narrow); parking added for fewer than PARK_ADD_RUN
+    # stations is undone, and any parking run shorter than PARK_RUN stations is not laid (unless it is the whole stretch). Then the strips per station, and the lines per
+    # piece (a run of one layout within a stretch). Strips from the right kerb: parking, margin, bike, forward lanes | backward lanes, bike, margin, parking. Where one
+    # two-way way spans a median, each direction is laid inside its own carriageway.
+    P_MIN, P_MAX, LANE_RUN, PARK_RUN, PARK_ADD_RUN = 2.0, 3.0, 12, 4, 8
+    EDGE_IN = 0.2      # an edge line by the kerb (a side with no parking): its centre this far in from it; a margin lies inside it
+    path_dir, path_k, path_i0, path_i1, path_road, path_off = [], [], [], [], [], []
     two = (flags & F_TWO_CW).astype(bool) & np.isfinite(mdL) & np.isfinite(mdR)
-    lane_even = np.full(N, np.nan, np.float32); buf = np.zeros(N, np.float32); parkw = np.full(N, np.nan, np.float32)
+    R0 = cR + cshR; L0 = cL - cshL
+    I16 = lambda: np.zeros(N, np.int16)
+    tnf, tnb, tpr, tpl, mnf, mnb, cnr, cnl, rul = (I16() for _ in range(9))
+    bRa = np.zeros(N); bLa = np.zeros(N)
     for r in out_roads:
         for st in r['stretches']:
-            a, b = st['i0'], st['i1']; rows = np.arange(a, b)
-            R0 = cR[rows] + cshR[rows]; L0 = cL[rows] - cshL[rows]
-            nf, nb = st['n_fwd'], st['n_bwd']; n = max(nf + nb, 1)
-            npk = st['park_r'] + st['park_l']
-            bR = BIKE_W[st['bike_r']] if st['bike_r'] else 0.0; bL = BIKE_W[st['bike_l']] if st['bike_l'] else 0.0
-            sp = two[rows] & (nf > 0) & (nb > 0)
-            travel = L0 - R0 - bR - bL - npk * PARK_W
-            lane_even[rows] = travel / n
-            P = np.full(len(rows), PARK_W); Bf = np.zeros(len(rows))
-            if npk:
-                ex = (travel - n * LANE_MAX) / npk; P = P + np.clip(ex, 0, 0.6)
-                sh = (travel - n * LANE_MIN) / npk; P = P + np.clip(sh, -0.4, 0)
-            travel = L0 - R0 - bR - bL - npk * P
-            if st['lanes_src'] != 'rule': Bf = np.maximum(travel - n * LANE_MAX, 0)
-            travel = travel - Bf
-            lw = travel / n
-            BR, BL = (Bf / 2, Bf / 2) if (nf and nb) else ((Bf, np.zeros_like(Bf)) if nf else (np.zeros_like(Bf), Bf))
-            # split layout (two carriageways): each side on its own, parking at nominal width, no buffer
-            fR = st['park_r'] * PARK_W + bR; fL = st['park_l'] * PARK_W + bL
-            lwR = (mdR[rows] - R0 - fR) / max(nf, 1); lwL = (L0 - mdL[rows] - fL) / max(nb, 1)
-            P = np.where(sp, PARK_W, P); BR = np.where(sp, 0, BR); BL = np.where(sp, 0, BL)
-            lwR = np.where(sp, lwR, lw); lwL = np.where(sp, lwL, lw)
-            lanew[rows] = np.where(sp, np.minimum(lwR, lwL), lw); buf[rows] = BR + BL; parkw[rows] = P if npk else np.nan
-            strips = []      # (kind, width per station, group R/L)
-            if st['park_r']: strips.append(('parking', P, 'R'))
-            if (BR > 0).any(): strips.append(('buffer', BR, 'R'))
-            if st['bike_r']: strips.append(('bike', np.full(len(rows), bR), 'R'))
-            strips += [('lane', lwR, 'R')] * nf + [('lane', lwL, 'L')] * nb
-            if not nf and not nb: strips.append(('lane', lw, 'R'))
-            if st['bike_l']: strips.append(('bike', np.full(len(rows), bL), 'L'))
-            if (BL > 0).any(): strips.append(('buffer', BL, 'L'))
-            if st['park_l']: strips.append(('parking', P, 'L'))
-            off = R0.copy(); bounds, kinds = [], []
-            for q, (kd, wq, g) in enumerate(strips):
-                off = off + wq
-                if q == len(strips) - 1: break
-                nk, nw, ng = strips[q + 1]
-                if g == 'R' and ng == 'L' and nf and nb:      # the boundary between the directions
-                    k2 = 'centre'; o = np.where(sp, np.nan, off); off = np.where(sp, mdL[rows], off)
+            sl = slice(st['i0'], st['i1'])
+            tnf[sl], tnb[sl], tpr[sl], tpl[sl] = st['n_fwd'], st['n_bwd'], st['park_r'], st['park_l']
+            mnf[sl], mnb[sl] = st.pop('_min'); cnr[sl], cnl[sl] = st.pop('_can'); rul[sl] = st['lanes_src'] == 'rule'
+            bRa[sl] = BIKE_W[st['bike_r']] if st['bike_r'] else 0.0; bLa[sl] = BIKE_W[st['bike_l']] if st['bike_l'] else 0.0
+    sp = two & (tnf > 0) & (tnb > 0)
+    nf, nb, pr, pl = tnf.copy(), tnb.copy(), tpr.copy(), tpl.copy()
+    TJ = L0 - R0 - bRa - bLa; TR = mdR - R0 - bRa; TL = L0 - mdL - bLa
+
+    def fit(m, T, a, b, pa, pb, mina, minb, ca, cb):
+        """in place on the stations m: travel counts a, b; parking pa (added first, dropped last), pb"""
+        ok = m & np.isfinite(T)
+        lo = lambda: ok & ((T - (pa + pb) * P_MIN) / np.maximum(a + b, 1) < LANE_MIN)
+        for p_ in (pb, pa):
+            q = lo() & (p_ > 0); p_[q] = 0
+        for _ in range(16):
+            nar = lo(); da = nar & (a >= b) & (a > mina); db = nar & ~da & (b > minb); da |= nar & ~db & (a > mina)
+            if not (da | db).any(): break
+            a[da] -= 1; b[db] -= 1
+        hi = lambda: ok & ((T - (pa + pb) * P_MAX) / np.maximum(a + b, 1) > LANE_MAX)
+        for p_, c_ in ((pa, ca), (pb, cb)):
+            q = hi() & (p_ == 0) & (c_ > 0); p_[q] = 1
+        q = hi() & (rul > 0)
+        if q.any():
+            k = np.ceil((T[q] - (pa[q] + pb[q]) * P_MAX) / LANE_MAX).astype(np.int16)
+            twoway = (mina[q] > 0) & (minb[q] > 0)
+            onlyb = ~twoway & (mina[q] == 0)
+            a[q] = np.maximum(a[q], np.where(twoway, k - k // 2, np.where(onlyb, 0, k)))
+            b[q] = np.maximum(b[q], np.where(twoway, k // 2, np.where(onlyb, k, 0)))
+    Z = lambda: np.zeros(N, np.int16)
+    fit(~sp, TJ, nf, nb, pr, pl, mnf, mnb, cnr, cnl)
+    fit(sp, TR, nf, Z(), pr, Z(), mnf, Z(), cnr, Z())
+    fit(sp, TL, nb, Z(), pl, Z(), mnb, Z(), cnl, Z())
+    fitn = nf + nb
+    # run cleaning, within each stretch over its stations with edges
+    valid = np.isfinite(R0) & np.isfinite(L0)
+
+    def runs_in(v):
+        idx = np.nonzero(valid)[0]; c = v[idx]; g = stretch_id[idx]
+        brk = np.r_[True, (c[1:] != c[:-1]) | (g[1:] != g[:-1])]
+        s = np.nonzero(brk)[0]; e = np.r_[s[1:], len(c)]; rg = g[s]
+        return idx, c, s, e, np.r_[True, rg[1:] != rg[:-1]], np.r_[rg[1:] != rg[:-1], True]
+    code = (nf * 32 + nb).astype(np.int32)
+    for _ in range(3):
+        idx, c, s, e, fst, lst = runs_in(code)
+        cand = np.nonzero((e - s < LANE_RUN) & ~(fst & lst))[0]
+        if not len(cand): break
+        newc = c.copy()
+        for q in cand:
+            nbr = ([c[s[q - 1]]] if not fst[q] else []) + ([c[s[q + 1]]] if not lst[q] else [])
+            newc[s[q]:e[q]] = max(nbr, key=lambda v: (v // 32 + v % 32, v))      # a pinch keeps the larger count
+        code[idx] = newc
+    nf, nb = (code // 32).astype(np.int16), (code % 32).astype(np.int16)
+    for p_, t_ in ((pr, tpr), (pl, tpl)):    # parking added for a short run is not laid (a margin there instead); nor is any
+        idx, c, s, e, fst, lst = runs_in((p_ > t_).astype(np.int8))      # parking run too short for a car between pinches
+        for q in np.nonzero((c[s] == 1) & (e - s < PARK_ADD_RUN))[0]: p_[idx[s[q]:e[q]]] = t_[idx[s[q]:e[q]]]
+        idx, c, s, e, fst, lst = runs_in((p_ > 0).astype(np.int8))
+        for q in np.nonzero((c[s] == 1) & (e - s < PARK_RUN) & ~(fst & lst))[0]: p_[idx[s[q]:e[q]]] = 0
+    # stations without edges take the layout of the nearest station before them in the stretch with edges (else after)
+    ar = np.arange(N)
+    pv = np.maximum.accumulate(np.where(valid, ar, -1)); nx_ = np.minimum.accumulate(np.where(valid, ar, N)[::-1])[::-1]
+    usep = ~valid & (pv >= 0) & (stretch_id[np.clip(pv, 0, N - 1)] == stretch_id)
+    usen = ~valid & ~usep & (nx_ < N) & (stretch_id[np.clip(nx_, 0, N - 1)] == stretch_id)
+    for arr in (nf, nb, pr, pl):
+        arr[usep] = arr[pv[usep]]; arr[usen] = arr[nx_[usen]]
+    # strips per station
+    def alloc(T, n, npk):
+        n = np.maximum(n, 1); t0 = T - npk * PARK_W
+        with np.errstate(divide='ignore', invalid='ignore'):
+            P = PARK_W + np.where(npk > 0, np.clip((t0 - n * LANE_MAX) / np.maximum(npk, 1), 0, P_MAX - PARK_W) + np.clip((t0 - n * LANE_MIN) / np.maximum(npk, 1), P_MIN - PARK_W, 0), 0)
+        t1 = T - npk * P; M = np.maximum(t1 - n * LANE_MAX, 0)
+        return P, M, (t1 - M) / n
+    PJ, MJ, lwJ = alloc(TJ, nf + nb, pr + pl)
+    PR_, MR_, lwR = alloc(TR, nf, pr); PL_, ML_, lwL = alloc(TL, nb, pl)
+    lanew = np.where(sp, np.minimum(lwR, lwL), lwJ).astype(np.float32)
+    lane_even = ((TJ - (tpr + tpl) * PARK_W) / np.maximum(tnf + tnb, 1)).astype(np.float32)
+    marg_r = np.where(sp, MR_, MJ / 2).astype(np.float32); marg_l = np.where(sp, ML_, MJ / 2).astype(np.float32)
+    buf = (marg_r + marg_l).astype(np.float32)
+    parkw = np.where(sp, np.where(pr > 0, PR_, PL_), PJ); parkw = np.where(pr + pl > 0, parkw, np.nan).astype(np.float32)
+    # why the placed layout differs from the tagged one (bits; WHY in pcommon.py)
+    why = ((pr < tpr) * 1 | (pl < tpl) * 2 | (nf < tnf) * 4 | (nb < tnb) * 8 | (pr > tpr) * 16 | (pl > tpl) * 32 |
+           ((nf + nb) > (tnf + tnb)) * 64 | ((nf + nb) > fitn) * 128 | (buf >= 0.3) * 256 |
+           ((np.round(lanew, 2) < LANE_MIN) & ((nf + nb) <= fitn)) * 512).astype(np.int32)
+    why[~valid] = 0
+    medR_ = S['medR'].astype(bool); medL_ = S['medL'].astype(bool)
+    # (an edge is a kerb unless a shared roadbed was split there: no edge line on a split)
+    kerbR = ~(np.isfinite(rawR) & (np.abs(eR - rawR) > 0.3)); kerbL = ~(np.isfinite(rawL) & (np.abs(eL - rawL) > 0.3))
+    for r in out_roads:
+        for st in r['stretches']:
+            a0, b0 = st['i0'], st['i1']
+            key = (nf[a0:b0].astype(np.int64) * 1000000 + nb[a0:b0] * 10000 + pr[a0:b0] * 100 + pl[a0:b0] * 10 + sp[a0:b0])
+            cut = np.r_[0, np.nonzero(key[1:] != key[:-1])[0] + 1, b0 - a0]
+            st['pieces'] = []
+            for u, v in zip(cut[:-1], cut[1:]):
+                a, b = a0 + u, a0 + v; rows = np.arange(a, b)
+                f, bk, prk, plk, spk = int(nf[a]), int(nb[a]), int(pr[a]), int(pl[a]), bool(sp[a])
+                bR, bL = bRa[a], bLa[a]
+                lines = []
+                if not spk:
+                    P = PJ[rows]; MR = MJ[rows] / 2; ML = MR; lw = lwJ[rows]
+                    Rb = R0[rows] + prk * P + MR; Rl = Rb + bR; Lb = L0[rows] - plk * P - ML; Ll = Lb - bL
+                    if prk: lines.append(('parking', R0[rows] + P))
+                    if not prk: lines.append(('median' if medR_[rows].mean() > 0.5 else 'edge', np.where(kerbR[rows], R0[rows] + EDGE_IN, np.nan)))
+                    if bR: lines.append(('bike', Rl))
+                    o = Rl.copy()
+                    for k in range(f + bk - 1):
+                        o = o + lw; lines.append(('centre' if (k == f - 1 and f and bk) else 'lane', o.copy()))
+                    if bL: lines.append(('bike', Ll))
+                    if not plk: lines.append(('median' if medL_[rows].mean() > 0.5 else 'edge', np.where(kerbL[rows], L0[rows] - EDGE_IN, np.nan)))
+                    if plk: lines.append(('parking', L0[rows] - P))
+                    grp = (Rl + Ll) / 2
+                    paths = [(1, k, Rl + (k + 0.5) * lw) for k in range(f)] + [(-1, k, Ll - (k + 0.5) * lw) for k in range(bk)]
                 else:
-                    k2 = 'parking' if 'parking' in (kd, nk) else 'buffer' if 'buffer' in (kd, nk) else 'bike' if 'bike' in (kd, nk) else 'lane'
-                    o = off.copy()
-                    if kd == 'buffer': o = np.where(wq < 0.3, np.nan, o)      # a buffer under 0.3 m: no second line
-                    if nk == 'buffer' and kd != 'parking': o = np.where(nw < 0.3, np.nan, o)
-                bounds.append(np.array(o, float)); kinds.append(k2)
-            if cshR[rows].max() > 0.3: bounds.append(R0.copy()); kinds.append('edge')
-            if cshL[rows].max() > 0.3: bounds.append(L0.copy()); kinds.append('edge')
-            on_struct = lev[rows] >= 2                  # decks and tunnels: stage 6 lays their lanes
-            for kd, of in zip(kinds, bounds):
-                of = np.where(on_struct, np.nan, of)
-                lines_kind.append(kd); lines_i0.append(a); lines_i1.append(b); lines_off.append(of.astype(np.float32)); lines_road.append(r['row'])
-            st['lines'] = len(kinds)
-            okb = np.isfinite(Bf)
-            st['buffer_max'] = round(float(np.nanmax(BR + BL)), 2) if okb.any() and len(rows) else 0.0
+                    P = PR_[rows]; M = MR_[rows] / 2; lw = lwR[rows]
+                    Rb = R0[rows] + prk * P + M; Rl = Rb + bR
+                    paths = [(1, k, Rl + (k + 0.5) * lw) for k in range(f)]
+                    if prk: lines.append(('parking', R0[rows] + P))
+                    if not prk: lines.append(('edge', np.where(kerbR[rows], R0[rows] + EDGE_IN, np.nan)))
+                    if bR: lines.append(('bike', Rl))
+                    o = Rl.copy()
+                    for k in range(f - 1): o = o + lw; lines.append(('lane', o.copy()))
+                    lines.append(('median', mdR[rows] - EDGE_IN))
+                    P = PL_[rows]; M = ML_[rows] / 2; lw = lwL[rows]
+                    Lb = L0[rows] - plk * P - M; Ll = Lb - bL
+                    paths += [(-1, k, Ll - (k + 0.5) * lw) for k in range(bk)]
+                    if plk: lines.append(('parking', L0[rows] - P))
+                    if not plk: lines.append(('edge', np.where(kerbL[rows], L0[rows] - EDGE_IN, np.nan)))
+                    if bL: lines.append(('bike', Ll))
+                    o = Ll.copy()
+                    for k in range(bk - 1): o = o - lw; lines.append(('lane', o.copy()))
+                    lines.append(('median', mdL[rows] + EDGE_IN))
+                    grp = (Rl + Ll) / 2
+                on_struct = lev[rows] >= 2                  # decks and tunnels: stage 6 lays their lanes
+                for dr, kk, of in paths:
+                    path_dir.append(dr); path_k.append(kk); path_i0.append(a); path_i1.append(b); path_road.append(r['row'])
+                    path_off.append(np.where(on_struct, np.nan, of).astype(np.float32))
+                for kd, of in lines:
+                    of = np.where(on_struct, np.nan, of)
+                    lines_kind.append(kd); lines_i0.append(a); lines_i1.append(b); lines_off.append(of.astype(np.float32)); lines_road.append(r['row'])
+                vv = valid[rows] & ~on_struct
+                med = lambda x: round(float(np.median(x[vv])), 2) if vv.any() else None
+                wb = int(np.bitwise_or.reduce(why[rows])) if len(rows) else 0
+                st['pieces'].append(dict(i0=int(a), i1=int(b), n_fwd=f, n_bwd=bk, park_r=prk, park_l=plk, split=spk,
+                                         lane_w=med(lanew[rows]), margin_r=med(marg_r[rows]), margin_l=med(marg_l[rows]),
+                                         off=med(grp - (cL[rows] + cR[rows]) / 2), why=[WHY[q] for q in sorted(WHY) if wb & q], lines=len(lines)))
+            # the stretch's placed layout: its longest piece's (by stations with edges)
+            if st['pieces']:
+                pc = max(st['pieces'], key=lambda p_: (int(valid[p_['i0']:p_['i1']].sum()), p_['i1'] - p_['i0']))
+                st['n_fwd'], st['n_bwd'], st['park_r'], st['park_l'] = pc['n_fwd'], pc['n_bwd'], pc['park_r'], pc['park_l']
+            st['lines'] = sum(p_['lines'] for p_ in st['pieces'])
+            st['buffer_max'] = round(float(np.nanmax(buf[a0:b0])), 2) if b0 > a0 and np.isfinite(buf[a0:b0]).any() else 0.0
+            st['adjust'] = st['adjust'] + sorted({w_ for p_ in st['pieces'] for w_ in p_['why']})
 
     # ---------- write
     dump_json([{k: v for k, v in r.items() if k not in ('nodes', 'node_s', 'node_ll')} for r in out_roads], OUT / 'roads.json')
@@ -503,11 +593,17 @@ def main():
           rawR=rawR.astype(np.float32), mdL=mdL.astype(np.float32), mdR=mdR.astype(np.float32),
           sh_l=shL.astype(np.float32), sh_r=shR.astype(np.float32), share=share, flags=flags,
           cL=cL.astype(np.float32), cR=cR.astype(np.float32), lane_w=lanew, lane_even=lane_even, buffer=buf, park_w=parkw, stretch=stretch_id,
+          n_fwd=nf.astype(np.int8), n_bwd=nb.astype(np.int8), park_r=pr.astype(np.int8), park_l=pl.astype(np.int8), why=why,
+          margin_r=marg_r, margin_l=marg_l, n_fwd_tag=tnf.astype(np.int8), n_bwd_tag=tnb.astype(np.int8), split=sp,
           inter=inter, rb_dist=S['rb_dist'], cscl_fid=S['cscl_fid'], cscl_d=S['cscl_d'], boro_names=B['boro_names'])
     lo = np.concatenate(lines_off) if lines_off else np.zeros(0, np.float32)
     ln = np.array([len(v) for v in lines_off]); lstart = np.r_[0, np.cumsum(ln)[:-1]]
     savez(OUT / 'lines.npz', kind=np.array(lines_kind), i0=np.array(lines_i0), i1=np.array(lines_i1), road=np.array(lines_road),
           off_start=lstart, off=lo)
+    po = np.concatenate(path_off) if path_off else np.zeros(0, np.float32)
+    pn = np.array([len(v) for v in path_off]); pstart = np.r_[0, np.cumsum(pn)[:-1]]
+    savez(OUT / 'paths.npz', dir=np.array(path_dir, np.int8), k=np.array(path_k, np.int8), i0=np.array(path_i0), i1=np.array(path_i1),
+          road=np.array(path_road), off_start=pstart, off=po)
     print(f'assemble: {N} stations, {nst} stretches, {len(lines_kind)} lines, {len(jnodes)} junction nodes, '
           f'lanes src {dict(lane_src_count)}, {time.time() - t0:.0f}s')
 

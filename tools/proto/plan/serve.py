@@ -72,7 +72,8 @@ def area(bb):
     fs = [M['F'][k] for k in np.nonzero(fm)[0]]
     rd = {str(r): dict(key=M['roads'][r]['key'], name=M['roads'][r]['name'], cls=M['roads'][r]['cls'],
                        stretches=[{k: s[k] for k in ('way', 'i0', 'i1', 'oneway', 'n_fwd', 'n_bwd', 'lanes_src', 'park_r', 'park_l', 'park_src',
-                                                     'bike_r', 'bike_l', 'bike_src', 'width_med', 'adjust')} for s in M['roads'][r]['stretches']])
+                                                     'bike_r', 'bike_l', 'bike_src', 'width_med', 'adjust', 'n_fwd_tag', 'n_bwd_tag', 'park_r_tag', 'park_l_tag', 'pieces') if k in s}
+                                  for s in M['roads'][r]['stretches']])
           for r in set(st['road'])}
     return dict(bbox=bb, polys={k: rings(k, bb) for k in ('roadbed', 'median', 'sidewalk')}, st=st, lines=lo, junctions=js,
                 fails=fs, roads=rd)

@@ -137,6 +137,7 @@ export function applyWhole(m, S, ctx) {
   for (const s of keepT) for (let c = 0; c < 3; c++, o++) { const v = s + c; for (let e = 0; e < 3; e++) { pos[o * 3 + e] = rib.pos[v * 3 + e]; nrm[o * 3 + e] = rib.nrm[v * 3 + e]; } for (let e = 0; e < 4; e++) road[o * 4 + e] = rib.road[v * 4 + e]; lane[o] = rib.lane[v]; kind[o] = KIND.tarmac; id[o] = rib.id[v]; mark.set(rib.mark.subarray(v * MARK, v * MARK + MARK), o * MARK); mid.set(rib.mid.subarray(v * MARK_K, v * MARK_K + MARK_K), o * MARK_K); }
   for (let v = 0; v < nW; v++, o++) { for (let e = 0; e < 3; e++) { pos[o * 3 + e] = out.pos[v * 3 + e]; nrm[o * 3 + e] = out.nrm[v * 3 + e]; } for (let e = 0; e < 4; e++) road[o * 4 + e] = out.road[v * 4 + e]; kind[o] = out.kind[v]; id[o] = 0xffffffff; }
   for (let v = d0; v < nOld; v++, o++) { pos.set(r0.pos.subarray(v * 3, v * 3 + 3), o * 3); nrm.set(r0.nrm.subarray(v * 3, v * 3 + 3), o * 3); road.set(r0.road.subarray(v * 4, v * 4 + 4), o * 4); lane[o] = r0.lane[v]; kind[o] = r0.kind[v]; id[o] = r0.id[v]; mark.set(r0.mark.subarray(v * MARK, v * MARK + MARK), o * MARK); mid.set(r0.mid.subarray(v * MARK_K, v * MARK_K + MARK_K), o * MARK_K); }
+  if (S.p) mark.fill(0, 0, nK * MARK); /* (stage 7 prototype: the file's own markings, S.p, are drawn: none by the shader on the sheet's roadbed) */
   m.rib = { pos, nrm, road, lane, kind, id, mark, mid };
   // the mesh: the sheet, then the ground faces (their own corners: flat normals)
   const nf = gf.pos.length / 3, P = new Float32Array((nv + nf) * 3), NR = new Float32Array((nv + nf) * 3), PH = new Float32Array(nv + nf);
@@ -149,5 +150,16 @@ export function applyWhole(m, S, ctx) {
   const st0 = { todayTris: m.tk.length, todayRib: nOld / 3, todayWalls: m.walls ? m.walls.length : 0 };
   m.pos = P; m.nrm = NR; m.phys = PH; m.nat = PH; m.idx = idx; m.tk = TK; m.ang = ang; m.walls = null;
   m.surfStats = { whole: 1, ...st0, tris: TK.length, sheetTris: nt, groundFaceTris: nf / 3, marked: keepT.length, alley: nTar - keepT.length, walkCorners: nW, deckRib: nD / 3, kerbSegs: segs.length, ms: +(performance.now() - t0).toFixed(1) };
-  return null;
+  return S.p ? paintOf(S.p, X0, Z0) : null;
+}
+
+/* (stage 7 prototype, tools/proto/stage7/addpaint.mjs: the file's markings p { dx, dz, dy (Int32 cm, each corner from the one
+   before, the first from the chunk's corner and 0), idx, col (0 white, 1 yellow) a corner }: strips draped on the sheet, for
+   the near rails' mesh (surface.js mergeRails, runtime.js nearRails)) */
+function paintOf(p, X0, Z0) {
+  const n = p.dx.length, pos = new Float32Array(n * 3), nrm = new Float32Array(n * 3), col = new Float32Array(n * 3); let x = Math.round(X0 * 100), y = 0, z = Math.round(Z0 * 100);
+  for (let v = 0; v < n; v++) { x += p.dx[v]; y += p.dy[v]; z += p.dz[v]; pos[v * 3] = x / 100; pos[v * 3 + 1] = y / 100; pos[v * 3 + 2] = z / 100; nrm[v * 3 + 1] = 1; const yl = p.col[v] === 1; col[v * 3] = yl ? 0.86 : 0.9; col[v * 3 + 1] = yl ? 0.68 : 0.9; col[v * 3 + 2] = yl ? 0.2 : 0.88; }
+  const idx = Uint32Array.from(p.idx);
+  for (let t = 0; t < idx.length; t += 3) { const a = idx[t], b = idx[t + 1], c = idx[t + 2]; if ((pos[b * 3 + 2] - pos[a * 3 + 2]) * (pos[c * 3] - pos[a * 3]) - (pos[b * 3] - pos[a * 3]) * (pos[c * 3 + 2] - pos[a * 3 + 2]) < 0) { idx[t + 1] = c; idx[t + 2] = b; } } /* (wound up: y of (b - a) x (c - a) > 0) */
+  return { deck: { pos: new Float32Array(0), nrm: new Float32Array(0), idx: new Uint32Array(0) }, paint: { pos, nrm, idx, col } };
 }

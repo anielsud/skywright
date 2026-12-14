@@ -32,7 +32,8 @@ label { color:var(--dim); margin-right:6px; }
     <span class="lg"><span class="sw" style="background:#ffd600"></span>centre line</span>
     <span class="lg"><span class="sw" style="background:#64b5f6"></span>parking</span>
     <span class="lg"><span class="sw" style="background:#66bb6a"></span>bike</span>
-    <span class="lg"><span class="sw" style="background:#bdbdbd"></span>buffer / edge</span>
+    <span class="lg"><span class="sw" style="background:#9e9e9e"></span>edge</span>
+    <span class="lg"><span class="sw" style="background:#ffab00"></span>median edge</span>
     <span class="lg"><span class="sw" style="background:#ffab40;height:8px;opacity:.6"></span>junction (city piece)</span>
     <span class="lg"><span class="sw" style="background:#ce93d8;height:8px;opacity:.6"></span>junction (edges)</span>
     <span class="lg"><span class="sw" style="background:#ff1744;height:5px"></span>stop line</span>
@@ -45,7 +46,7 @@ label { color:var(--dim); margin-right:6px; }
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 let view = { x: -6063, z: 6949, w: 420 }, data = null, meta = null, sel = null, pat = '', fk = 0, pick = null;
 const LAYERS = { sidewalk: 1, roadbed: 1, median: 1, osm: 1, edges: 1, centre: 1, lanes: 1, junctions: 1, stops: 1, fails: 1 };
-const LCOL = { lane: '#ffffff', centre: '#ffd600', parking: '#64b5f6', bike: '#66bb6a', buffer: '#bdbdbd', edge: '#9e9e9e' };
+const LCOL = { lane: '#ffffff', centre: '#ffd600', parking: '#64b5f6', bike: '#66bb6a', buffer: '#bdbdbd', edge: '#9e9e9e', median: '#ffab00' };
 const FCOL = { '3 width step': '#ff4081', '4 lane width': '#ffea00', '5 junction': '#ff6d00', '5 junction arm': '#ff9100', '6 no roadbed': '#00e5ff', '7 lane line off roadbed': '#76ff03' };
 function sizes() { cv.width = innerWidth * devicePixelRatio; cv.height = innerHeight * devicePixelRatio; }
 function S() { return cv.width / view.w; }
@@ -147,7 +148,13 @@ function clickAt(e) {
     `${rd.name || '(no name)'} ${rd.cls}  road ${rd.key}\nway ${stt.way}  state ${STATES[st.state[k]]}  src ${SRCS[st.src[k]] || 'none'}\n` +
     `edges L ${st.eL[k]} R ${st.eR[k]}  width ${st.eL[k] !== null && st.eR[k] !== null ? (st.eL[k] - st.eR[k]).toFixed(2) : '-'}\n` +
     `lanes fwd ${stt.n_fwd} bwd ${stt.n_bwd} (${stt.lanes_src}) oneway ${stt.oneway}\nparking R ${stt.park_r} L ${stt.park_l} (${stt.park_src})  bike R ${stt.bike_r} L ${stt.bike_l} (${stt.bike_src})\n` +
-    `lane width ${st.lane_w[k]}  buffer ${st.buffer[k]}\nadjust: ${(stt.adjust || []).join(', ') || '-'}`;
+    `lane width ${st.lane_w[k]}  margin ${st.buffer[k]}\nadjust: ${(stt.adjust || []).join(', ') || '-'}` +
+    /* (the lane policy, README "Lane policy": tagged against placed, the piece this station is in) */
+    (stt.pieces ? (() => { const pc = stt.pieces.find(p => st.i[k] >= p.i0 && st.i[k] < p.i1) || {};
+      return `\ntagged: ${stt.n_fwd_tag} fwd / ${stt.n_bwd_tag} bwd, parking R ${stt.park_r_tag} L ${stt.park_l_tag}` +
+        `\nplaced here: ${pc.n_fwd} fwd / ${pc.n_bwd} bwd, parking R ${pc.park_r} L ${pc.park_l}${pc.split ? ' (each side of a median)' : ''}` +
+        `\n  lanes ${pc.lane_w} m, margin R ${pc.margin_r} L ${pc.margin_l}, group offset ${pc.off} m  (piece ${stt.pieces.indexOf(pc) + 1} of ${stt.pieces.length})` +
+        `\n  why: ${(pc.why || []).join('; ') || 'as tagged'}`; })() : '');
   draw();
 }
 async function jump(d) {

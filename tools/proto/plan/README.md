@@ -24,7 +24,9 @@ stored direction. Station spacing is 2.5 m along the road. Every second station 
 |---|---|
 | `stations.npz` | one row per station: `road` (row in roads.json), `s`, `x`, `z`, `tx`, `tz`, `way`, `s_way`, `level` (0 ground, 1 under a structure, 2 deck, 3 tunnel), `state`, `eL`, `eR` (signed offsets of the left/right carriageway edge from the OSM line along the left normal, m), `src`, `sh_l`, `sh_r` (shoulder widths), `share` (kind of shared roadbed), `flags`, `cL`, `cR` (smoothed edges used for lanes) |
 | `roads.json` | per road: `key`, `ways`, `name`, `cls`, `boro`, `oneway`, `i0`, `i1` (station rows), `stretches` (per way: lanes per direction, parking and bike per side, each with its source, the strip template and the rule adjustments) |
-| `lines.npz` | lane lines per way stretch: `kind` (centre, lane, parking, bike, edge), `i0`, `i1` (station rows), `off` (offset per station from the OSM line, NaN inside junctions) |
+| `lines.npz` | lane lines per piece: `kind` (centre, lane, parking, bike, edge, median), `i0`, `i1` (station rows), `off` (offset per station from the OSM line, NaN inside junctions) |
+| `paths.npz` | lane paths per piece: `dir`, `k`, `i0`, `i1`, `road`, `off` (each placed travel lane's centre) |
+| `spot.json`, `spot.txt` | `spot.py`: ten random stretches the lane policy changed, before and after, for spot checks |
 | `junctions.json` | per junction: member nodes (lat/lon), polygon, source (`city intersection piece` or `edge geometry`), arms (road key, mouth station, stop line, heading), continuations, flags |
 | `joins.json` | plain joins (two roads end to end): lanes either side, whether the lines continue |
 | `handover.json` | width and lane layout at every hand-over crossing |
@@ -50,14 +52,33 @@ stored direction. Station spacing is 2.5 m along the road. Every second station 
   CSCL (`number_travel_lanes`, `trafdir`), then the width rule. Parking comes from OSM `parking:*`, then CSCL
   `number_park_lanes`, then the rule. Bike lanes come from OSM `cycleway*`, then NYC DOT bike lanes. Strips are laid from
   each kerb inwards (shoulder, parking 2.4 m, bike 1.5 / 2.1 / 3.0 m); travel lanes share the rest evenly.
-- **Width rule (per stretch):** if a travel lane would be wider than 4.6 m, add rule parking (up to one per side), then, if
-  the count did not come from data, add travel lanes. If a lane would be narrower than 2.6 m, drop rule parking, then data
-  parking, then (if the count came from the rule) lanes, down to 1 per direction.
-- **Allocation (per station):** parking strips stretch to 3.0 m or shrink to 2.0 m to keep lanes inside 2.6-4.6 m. With a
-  count from data, width still left over goes to a `buffer` strip next to the parking (recorded per station, reported; a
-  buffer over 2.5 m is a review pattern, as it usually means a lane, bike lane or parking the sources don't record). Lane
-  lines are offsets from the OSM line, from edges smoothed over 5 stations that may only narrow (never past the measured
-  edge). No lane lines on decks and tunnels (stage 6).
+- **Lane policy (owner, 2026-12-13: trust the measured width, adjust the lanes).** Per station, from the stretch's tagged
+  layout (lanes and parking as above), against the smoothed measured width:
+  - *Too narrow* (a lane under 2.6 m with parking squeezed to 2.0 m): drop parking (left side, then right), then travel
+    lanes (the direction with more first), never below one lane per direction of travel the road has. Still narrow at
+    one lane per direction with no parking: kept, flagged.
+  - *Too wide* (a lane over 4.6 m with parking stretched to 3.0 m), **proposal awaiting the owner**: add a parking lane on
+    a side with none, right side first, where the class has street parking (primary to living street) and no OSM tag says
+    there is none on that side; travel lanes are added only to a count from the rule (never over OSM or CSCL); what is
+    still left is a painted margin, half at each edge of the lane group (between the kerb or parking and the outer lane),
+    lanes held at 4.6 m. A margin of 3.3 m or more (a lane's width) is reported: it usually means a lane the sources don't
+    record.
+  - *Steadiness*: a lane-count change shorter than 30 m is undone (a short pinch keeps its lanes, narrow, flagged);
+    parking added for less than 20 m is undone, and any parking run shorter than 10 m is not laid (no room for a car).
+  - Parking strips stretch to 3.0 m or shrink to 2.0 m to keep lanes inside 2.6-4.6 m.
+  - Recorded per stretch (roads.json): `n_fwd_tag`, `n_bwd_tag`, `park_r_tag`, `park_l_tag` (as tagged), `lanes_src`,
+    `park_src` (osm, cscl, rule), and `pieces`: each run of one placed layout: `i0`, `i1`, `n_fwd`, `n_bwd`, `park_r`,
+    `park_l`, `split` (each direction in its own carriageway), `lane_w`, `margin_r`, `margin_l`, `off` (the lane group's
+    centre from the roadbed's centre, m, + left), `why` (pcommon.py WHY). The stretch's `n_fwd` ... `park_l` are its
+    longest piece's. Per station (stations.npz): `n_fwd`, `n_bwd`, `park_r`, `park_l`, `n_fwd_tag`, `n_bwd_tag`, `why`
+    (bits), `margin_r`, `margin_l`, `split`.
+- **Lines and lane paths (per piece):** strips from the right kerb: parking, margin, bike, forward lanes | backward lanes,
+  bike, margin, parking (a two-way way across a median: each direction in its own carriageway). Lines (`lines.npz`):
+  `centre`, `lane`, `parking`, `bike`, `edge` (0.2 m in from the kerb, on a side with no parking; a margin lies inside it,
+  unmarked) and `median` (the same along a median). Lane paths (`paths.npz`): each placed travel
+  lane's centre, `dir` (+1 along the road, -1 against it) and `k` (lanes from the kerb on the driver's right). Lines are
+  offsets from the OSM line, from edges smoothed over 5 stations that may only narrow (never past the measured edge). No
+  lines on decks and tunnels (stage 6).
 - **Junction area:** the city's intersection piece (roadbed 350010) at the node; nodes sharing a piece form one junction.
   Per arm, the *mouth* is the first station from which, for 3 stations, both edges change < 0.2 m per station and lie
   within 2 m of the arm's own edges 15-60 m out. At a piece, the kerb flare between the piece's edge and the mouth (up to

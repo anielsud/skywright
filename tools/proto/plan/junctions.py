@@ -18,7 +18,8 @@ G = {}
 
 def init():
     d = np.load(OUT / 'stations.npz')
-    for k in ('x', 'z', 'tx', 'tz', 's', 'road', 'cL', 'cR', 'state', 'src', 'lane_w', 'sh_l', 'sh_r', 'stretch', 'level', 'inter', 'park_w', 'buffer'):
+    for k in ('x', 'z', 'tx', 'tz', 's', 'road', 'cL', 'cR', 'state', 'src', 'lane_w', 'sh_l', 'sh_r', 'stretch', 'level', 'inter', 'park_w', 'buffer',
+              'n_fwd', 'n_bwd', 'park_r', 'park_l', 'margin_r', 'split', 'mdL', 'mdR'):
         G[k] = d[k]
     G['roads'] = load_json(OUT / 'roads.json')
     G['stretches'] = [st for r in G['roads'] for st in r['stretches']]
@@ -51,13 +52,15 @@ def point_at(road, s):
 
 
 def lane_split(k):
-    """offsets (from the OSM line) of the right kerb, the centre line and the left kerb at station k (usable lanes only)"""
+    """offsets (from the OSM line) of the right kerb, the centre line and the left kerb at station k (usable lanes only),
+    and the station's placed lanes (forward, backward)"""
     st = G['stretches'][G['stretch'][k]]
     R0 = G['cR'][k] + G['sh_r'][k]; L0 = G['cL'][k] - G['sh_l'][k]
+    nf, nb = int(G['n_fwd'][k]), int(G['n_bwd'][k])
+    if G['split'][k]: return float(R0), float((G['mdL'][k] + G['mdR'][k]) / 2), float(L0), st, nf, nb
     P = G['park_w'][k] if np.isfinite(G['park_w'][k]) else PARK_W
-    bR = G['buffer'][k] / 2 if (st['n_fwd'] and st['n_bwd']) else (G['buffer'][k] if st['n_fwd'] else 0)
-    c = R0 + st['park_r'] * P + bR + (BIKE_W[st['bike_r']] if st['bike_r'] else 0) + st['n_fwd'] * G['lane_w'][k]
-    return float(R0), float(c), float(L0), st
+    c = R0 + G['park_r'][k] * P + G['margin_r'][k] + (BIKE_W[st['bike_r']] if st['bike_r'] else 0) + nf * G['lane_w'][k]
+    return float(R0), float(c), float(L0), st, nf, nb
 
 
 def cluster_tile(args):
@@ -180,14 +183,14 @@ def cluster_tile(args):
                 arm['heading'] = [round(tx * a['dir'], 3), round(tz * a['dir'], 3)]
                 if G['state'][k] == STATE['junction'] or not np.isfinite(G['cL'][k]):
                     arm['flag'] = 'stop station has no edges'; arms.append(arm); continue
-                R0, c, L0, st = lane_split(k)
+                R0, c, L0, st, s_nf, s_nb = lane_split(k)
                 arm['way'] = st['way']
-                n_in = st['n_bwd'] if a['dir'] > 0 else st['n_fwd']
-                n_out = st['n_fwd'] if a['dir'] > 0 else st['n_bwd']
+                n_in = s_nb if a['dir'] > 0 else s_nf
+                n_out = s_nf if a['dir'] > 0 else s_nb
                 arm['lanes_in'], arm['lanes_out'] = n_in, n_out
                 arm['width'] = round(float(G['cL'][k] - G['cR'][k]), 2)
                 if n_in:
-                    if st['n_fwd'] + st['n_bwd'] == 1 or not (st['n_fwd'] and st['n_bwd']): o0, o1 = R0, L0
+                    if s_nf + s_nb == 1 or not (s_nf and s_nb): o0, o1 = R0, L0
                     elif a['dir'] > 0: o0, o1 = c, L0
                     else: o0, o1 = R0, c
                     arm['stop'] = [[round(x + nx * o0, 2), round(z + nz * o0, 2)], [round(x + nx * o1, 2), round(z + nz * o1, 2)]]
@@ -315,7 +318,8 @@ def main():
     for nd, es in ends.items():
         if len(es) != 2 or mids[nd] or nd in nodes: continue
         (ra, pa), (rb, pb) = es
-        sa = roads[ra]['stretches'][0 if pa == 'start' else -1]; sb = roads[rb]['stretches'][0 if pb == 'start' else -1]
+        pa_ = roads[ra]['stretches'][0 if pa == 'start' else -1]['pieces']; pb_ = roads[rb]['stretches'][0 if pb == 'start' else -1]['pieces']
+        sa = pa_[0 if pa == 'start' else -1]; sb = pb_[0 if pb == 'start' else -1]
         la = (sa['n_fwd'] + sa['n_bwd']); lb = (sb['n_fwd'] + sb['n_bwd'])
         k = rn[str(ra)]['nodes'].index(nd)
         joins.append(dict(node_ll=rn[str(ra)]['node_ll'][k], a=roads[ra]['key'], a_end=pa, b=roads[rb]['key'], b_end=pb,

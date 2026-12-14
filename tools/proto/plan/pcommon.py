@@ -29,6 +29,12 @@ SHARE = {'none': 0, 'opposite': 1, 'added_lane': 2, 'parallel': 3}
 NO_PARK = {'motorway', 'motorway_link', 'trunk', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link'}
 # flags (bit field on stations)
 F_SPIKE, F_SHARED_LINE_OUT, F_ON_MEDIAN, F_OPEN_L, F_OPEN_R, F_TWO_CW = 1, 2, 4, 8, 16, 32
+# why a station's placed lanes differ from its stretch's tagged ones (bit field, stations.npz `why`; README "Lane policy")
+WHY = {1: 'parking dropped right (lanes < 2.6 m)', 2: 'parking dropped left (lanes < 2.6 m)',
+       4: 'travel lane dropped forward (lanes < 2.6 m)', 8: 'travel lane dropped backward (lanes < 2.6 m)',
+       16: 'parking added right (lanes > 4.6 m)', 32: 'parking added left (lanes > 4.6 m)', 64: 'travel lanes added (rule count)',
+       128: 'short pinch (< 30 m): lanes kept, narrow', 256: 'painted margin (lanes > 4.6 m)',
+       512: 'narrow at the minimum (one lane per direction, no parking)'}
 
 
 def tile_of(x, z):

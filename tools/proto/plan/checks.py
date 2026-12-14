@@ -102,25 +102,24 @@ def main():
     C['3_width_steps_over_1m'] = dict(pairs_tested=int(len(a)), steps=int(big.sum()), per_100km=round(big.sum() / max(km(ground & meas), 1e-9) * 100, 1),
                                       patterns=dict(pat3.most_common()))
     # 4. lanes outside the band
-    lw = d['lane_w'].astype(float)
+    lw = np.round(d['lane_w'].astype(float), 2)     # (cm: lanes squeezed or stretched to the band's ends sit on them, not a float's width outside)
     tested = ground & meas & np.isfinite(lw)
     out = tested & ((lw < LANE_MIN) | (lw > LANE_MAX))
     pat4 = collections.Counter(); pat4km = collections.Counter()
     sid = d['stretch']
+    why = d['why']; nfs, nbs = d['n_fwd'].astype(int), d['n_bwd'].astype(int)
     for side, mm in (('narrow', tested & (lw < LANE_MIN)), ('wide', tested & (lw > LANE_MAX))):
         for i, j in runs(mm, sid):
             stt = stretches[sid[i]]
-            nl = stt['n_fwd'] + stt['n_bwd']
+            nl = int(nfs[i] + nbs[i]); wb = int(np.bitwise_or.reduce(why[i:j + 1]))
             if side == 'wide':
-                if stt['lanes_src'] == 'rule': p = 'wide: rule count'
-                elif nl == 1 or (not stt['oneway'] and nl == 2): p = f"wide: {stt['lanes_src']} says {nl} lane{'s' if nl > 1 else ''}, street wider"
-                else: p = f"wide: {stt['lanes_src']} count, street wider"
                 if (d['flags'][i:j + 1] & F_TWO_CW).any(): p = 'wide: one way spans a median'
+                else: p = f"wide: {stt['lanes_src']} count, {nl} lane{'s' if nl > 1 else ''}"
             else:
-                if any(x.endswith('dropped to fit') for x in stt['adjust']): p = f"narrow: {stt['lanes_src']} count after dropping parking"
-                elif stt['park_r'] or stt['park_l']: p = f"narrow: {stt['lanes_src']} count with {stt['park_src']} parking"
-                else: p = f"narrow: {stt['lanes_src']} count, street narrower"
                 if j - i < 6: p = 'narrow: short taper (< 15 m)'
+                elif wb & 128: p = 'narrow: short pinch (< 30 m), lanes kept'
+                elif wb & 512: p = 'narrow: one lane per direction, no parking, roadbed still narrower'
+                else: p = f"narrow: {stt['lanes_src']} count, other"
             L = float(w[i:j + 1].sum()); pat4[p] += 1; pat4km[p] += L / 1000
             fail('4 lane width', p, (i + j) // 2, dict(lane_w=round(float(np.nanmedian(lw[i:j + 1])), 2)), L)
     lsrc_km = collections.Counter(); psrc_km = collections.Counter(); bsrc_km = collections.Counter(); ow_km = collections.Counter()
@@ -130,11 +129,11 @@ def main():
         if L <= 0: continue
         lsrc_km[stt['lanes_src']] += L; psrc_km[stt['park_src']] += L; bsrc_km[stt['bike_src']] += L; ow_km[stt['oneway_src']] += L
         for x in stt['adjust']: adj[x] += 1
-    le = d['lane_even'].astype(float); bf = d['buffer'].astype(float)
+    le = np.round(d['lane_even'].astype(float), 2); bf = d['buffer'].astype(float)
     te = tested & np.isfinite(le)
     for i, j in runs(tested & (bf > 2.5), sid):
         stt = stretches[sid[i]]; L = float(w[i:j + 1].sum())
-        p = f"buffer > 2.5 m: {stt['lanes_src']} says {stt['n_fwd'] + stt['n_bwd']} lane(s)"
+        p = f"margin > 2.5 m: {stt['lanes_src']} {stt['n_fwd_tag'] + stt['n_bwd_tag']} lane(s), placed {int(nfs[i] + nbs[i])}"
         pat4[p] += 1; pat4km[p] += L / 1000
         fail('4 lane width', p, (i + j) // 2, dict(buffer=round(float(np.median(bf[i:j + 1])), 2)), L)
     C['4_lane_width'] = dict(band=[LANE_MIN, LANE_MAX], stations_tested=int(tested.sum()), stations_outside=int(out.sum()),
@@ -153,6 +152,17 @@ def main():
                              parking_source_km={k: round(v, 1) for k, v in psrc_km.most_common()},
                              bike_source_km={k: round(v, 1) for k, v in bsrc_km.most_common()},
                              rule_adjustments=dict(adj.most_common()))
+    # 4b. the lane policy (owner, 2026-12-13): placed against tagged, by reason
+    from pcommon import WHY
+    gm = ground & meas & np.isfinite(lw)
+    tag_n = d['n_fwd_tag'].astype(int) + d['n_bwd_tag'].astype(int); pl_n = nfs + nbs
+    C['4b_lane_policy'] = dict(
+        km_tested=km(gm), km_changed=km(gm & ((why & 0x7f) > 0)),
+        km_by_reason={WHY[q]: km(gm & ((why & q) > 0)) for q in sorted(WHY)},
+        travel_lanes_km=dict(fewer=km(gm & (pl_n < tag_n)), same=km(gm & (pl_n == tag_n)), more=km(gm & (pl_n > tag_n))),
+        margin_km={'> 0.3 m': km(gm & (bf > 0.3)), '> 1 m': km(gm & (bf > 1)), '> 2.5 m': km(gm & (bf > 2.5)), '>= 3.3 m (a lane wide)': km(gm & (bf >= 3.3))},
+        stretches=len(stretches), stretches_changed=sum(1 for st in stretches if any(p['why'] for p in st.get('pieces', []))),
+        pieces=sum(len(st.get('pieces', [])) for st in stretches))
     # 5. junctions
     J = load_json(OUT / 'junctions.json')
     jf = collections.Counter(); af = collections.Counter()
