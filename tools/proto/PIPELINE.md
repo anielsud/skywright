@@ -229,3 +229,13 @@ branch keeps it.
   dropped (East New York Avenue: a reading of the wall or street beside the cut, not of the structure over it).
 - **Left for the owner**: readings of what is beside the road; false readings of the ground UNDER a deck road (the opposite
   defect); long stretches that read the deck above for more than 25 m; deck-tagged hidden stretches.
+
+## Lane-width policy (owner, 2026-12-13, night; both halves approved)
+
+Trust the measured roadbed width and adjust the lanes (`plan/`, commit 9bf6ebe2c).
+
+- **Too narrow**: drop parking first, then a travel lane, never below one lane per direction. A pinch under 30 m keeps its
+  lanes.
+- **Too wide**: widen parking to 3.0 m; add parking on a side with none (right first) unless OSM says no parking; add a
+  travel lane only where the count came from a rule; the rest is an unmarked margin split between the edges. Margins of
+  3.3 m or more are reported (112 km).
