@@ -17,10 +17,14 @@ Per sample, from 1 m cells (a cell's height = the median of its points of one cl
   n_surf         distinct surfaces stacked at the sample: ground + deck cells of the band, split at LAYER_GAP, >= 2 cells each
 Verdict (see verdict()): seen-ground / seen-deck / hidden / no-data, with h = the road's own measured height and src
 (how it was measured: pts-centre, pts-band, dem). A deck reading that is what is over the road (over_road(): the road's own
-profile cannot reach it, something else is over it) is hidden, its reading kept as h_over (flag over_road).
+profile cannot reach it, something else is over it) is hidden, its reading kept as h_over (flag over_road). So is a reading just
+past a hidden stretch that is what is over the road there (over_end(): the street over a tunnel portal, the deck a road dives
+under), its reading kept as h_end (flag over_end; records in observed/over_end.json).
 
-Output: observed/observed.npz (aligned with samples.npz), observed/observed_report.json.
-Run: <venv python> -I observed.py [--blocks i,j;...] [--workers 3]
+Output: observed/observed.npz (aligned with samples.npz), observed/observed_report.json, over_road.json, over_end.json.
+Run: <venv python> -I observed.py [--blocks i,j;...] [--workers 3] [--verdict-only] [--no-over] [--no-end]
+  (OBS_DIR=<dir under the city cache, or absolute>: write there instead of observed/; with --verdict-only, OBS_IN=<dir> reads
+  the measured fields from another run's directory)
 """
 import json, math, os, pickle, sys, time, collections
 from pathlib import Path
@@ -31,7 +35,7 @@ sys.path.insert(0, str(HERE))
 import city  # noqa: E402
 
 NET = city.ROOT / 'network'
-OUT = city.ROOT / 'observed'
+OUT = city.ROOT / os.environ.get('OBS_DIR', 'observed')   # (OBS_DIR: another output directory, e.g. a side run beside the live one)
 BLK = 2000.0          # processing block (= DEM tile), m
 MARGIN = 12.0         # points read beyond the block edge (window reach 8 m + diagonal)
 CELL = 1.0
@@ -52,6 +56,16 @@ OVR_STEP = 2.5        # m: the run stands at least this far above the line betwe
 OVR_GRADE = 0.08      # ... and each reference is further from the run's nearest sample than JUMP_Z + this grade x distance
 OVR_NEAR = 15.0       # m: a crossing this close to the run is a road over it
 OVR_ISLAND = 15.0     # m: on a deck-tagged road with no own reading either side, only an island this short amid hidden road
+# the reading of what is over the road at a hidden stretch's end (over_end(); 2026-12-13): at a tunnel portal or where a road
+# dives under a deck or a street, the first samples past the hidden stretch often read the thing over it (the street over the
+# portal, the headwall, the deck), not the road
+END_REACH = 25.0      # m: such readings only this far past the stretch's last hidden sample (along the road and across road-end joins)
+END_STEP = 2.0        # m: the reading stands at least this far above the road's own profile carried in from further out (40% in 5 m)
+END_TOL = 1.0         # m: it matches a reading of what is over the hidden road within this; the road's own lower surface matches the profile within this
+END_CONT = 1.0        # m: the road's own profile further out: two measured samples 2-15 m apart within this + END_GRADE x distance
+END_GRADE = 0.10      # that profile's grade, carried back toward the stretch, is clamped to this
+END_PTS_R = 3.0       # m: the road's own surface seen lower down: class 2 / 17 points this close to the sample ...
+END_PTS_N = 3         # ... at least this many, within END_TOL of the profile
 
 
 def sample_meta():
@@ -82,8 +96,9 @@ def sample_meta():
     hw = np.array([halfwidth(w) for w in ways], np.float32)[wi]
     boro = np.array([w['boro'] for w in ways], object)[wi]
     L = np.array([w['L'] for w in ways], np.int8)[wi]
+    bored = np.array([str(w['tags'].get('tunnel') or 'no') != 'no' for w in ways])[wi]   # (OSM tunnel=*: a bored tunnel, not only covered)
     return dict(road=road, s=s, x=x, z=z, cls=S['cls'], hidden=S['hidden'], wi=wi, cover=cov, hw=hw, tx=tx, tz=tz, wlen=wlen,
-                boro=boro, L=L), ways, roads
+                boro=boro, L=L, bored=bored), ways, roads
 
 
 def cell_stats(px, pz, py, x0, z0, n, fr=0.5):
@@ -313,6 +328,107 @@ def over_road(M, v, h, dem, C):
     return (np.concatenate(out) if out else np.zeros(0, np.int64)), why
 
 
+def over_end(M, v, h, src, F, h_over, over_flag):
+    """the measured samples just past a hidden stretch that read what is over the road there, not the road (2026-12-13): at a
+    tunnel portal the street or headwall over it, where a road dives under a deck or a street that deck. From the stretch's last
+    hidden sample, walk outward along the road (and across road-end joins into the roads that meet there: the ramps at a portal)
+    up to END_REACH. The road's own profile there is the first measured scan sample >= 2 m out (DEM-only only on a ground-tagged
+    road; not within END_TOL of the reading over the hidden road that the first reading out matches, see (b): a run of such
+    readings is walked past) with a second one 2-15 m beyond it within END_CONT + END_GRADE x distance: a line fitted to it and
+    the consistent measured samples within 15 m beyond it (grade clamped to END_GRADE), carried back toward the stretch. Walking outward from the stretch, each measured sample before that profile is dropped while ALL of:
+      (a) it stands >= END_STEP above the profile;
+      (b) it is within END_TOL of a reading of what is over the hidden road at the stretch's last two hidden samples (their
+          ground: the street over a tunnel; their deck layers; the over_road() reading), those samples tagged ground, under or
+          tunnel (a deck-tagged hidden sample only when over_road() flagged it: its deck reading may be its own deck);
+      (c) the road's own surface is seen lower down at the sample, within END_TOL of the profile: the band's lowest ground cell,
+          the deck layer under the top (band or centre), or >= END_PTS_N class 2 / 17 points within END_PTS_R m; or, for a
+          ground-class reading only, the bare-earth DEM there is >= END_STEP below the reading (the reading is no bare earth);
+    and the walk stops at the first sample that fails. A sample on several paths (before a junction) is dropped only when no
+    path keeps it. Returns (sample indices, records, reasons Counter)."""
+    road, s, x, z, cls = M['road'], M['s'], M['x'], M['z'], M['cls']; N = len(v)
+    st = np.r_[0, np.flatnonzero(np.diff(road)) + 1]; en = np.r_[st[1:], N]
+    key = lambda i: (round(float(x[i]) * 20), round(float(z[i]) * 20))
+    ends = collections.defaultdict(list)
+    for r, (a, b) in enumerate(zip(st, en)): ends[key(a)].append((r, a, +1)); ends[key(b - 1)].append((r, b - 1, -1))
+    meas = ((v == 1) | (v == 2)) & np.isfinite(h); ns = (v == 0) | (v == 3)
+    def paths(i, d, dist, cap, seen):
+        """the sample paths outward from sample i (exclusive), direction d along its road, across road-end joins: [(index, m)]"""
+        r = road[i]; a, b = st[r], en[r]; cur = []; j = i + d; last = i
+        while a <= j < b:
+            dist += abs(s[j] - s[last]); last = j
+            if dist > cap: return [cur]
+            cur.append((j, dist)); j += d
+        br = [(r2, k, d2) for r2, k, d2 in ends[key(last)] if r2 != r and (r2, k) not in seen]
+        if not br: return [cur]
+        return [cur + [(k, dist)] + p for r2, k, d2 in br for p in paths(k, d2, dist, cap, seen | {(r2, k), (r, last)})]
+    def low_pts(c, prof):
+        p = city.points((x[c] - END_PTS_R, z[c] - END_PTS_R, x[c] + END_PTS_R, z[c] + END_PTS_R))
+        if not len(p['x']): return False
+        m = np.isin(p['cls'], (2, 17)) & (np.hypot(p['x'] - x[c], p['z'] - z[c]) <= END_PTS_R) & (np.abs(p['y'] - prof) <= END_TOL)
+        return int(m.sum()) >= END_PTS_N
+    votes = collections.defaultdict(lambda: [0, 0]); recs = {}; why = collections.Counter()
+    f2 = lambda q: round(float(q), 2)
+    edge = np.flatnonzero(ns & ~np.r_[False, ns[:-1] & (road[1:] == road[:-1])])
+    for i0 in edge:
+        i1 = i0
+        while i1 + 1 < N and ns[i1 + 1] and road[i1 + 1] == road[i0]: i1 += 1
+        for nb, d in ((i0, -1), (i1, +1)):
+            if v[nb] != 3: continue
+            inner = [k for k in (nb, nb - d) if st[road[nb]] <= k < en[road[nb]] and v[k] == 3 and (cls[k] != 1 or over_flag[k])]
+            tops = [float(q) for k in inner for q in (F['g_c'][k], F['g_b'][k], F['dc_top'][k], F['d_top'][k], h_over[k]) if np.isfinite(q)]
+            why['stretch ends at a hidden sample'] += 1
+            if not tops: why['no reading of what is over the hidden road'] += 1; continue
+            for P in paths(nb, d, 0.0, END_REACH + 20.0, frozenset()):
+                m0 = next((c for c, _ in P if meas[c]), None)
+                if m0 is None: continue
+                T0 = min(tops, key=lambda T: abs(T - h[m0]))   # (the surface over the road that the first reading out may be)
+                if abs(h[m0] - T0) > END_TOL: continue
+                t = tn = None
+                for q in range(1, len(P)):
+                    j, dj = P[q]
+                    if dj > END_REACH: break
+                    if not meas[j] or dj < 2.0 or (src[j] == 3 and cls[j] != 0): continue
+                    if abs(h[j] - T0) <= END_TOL: continue   # (more readings of that surface are no profile: a run of them is walked past)
+                    for q2 in range(q + 1, len(P)):
+                        k, dk = P[q2]
+                        if dk - dj > 15.0: break
+                        if meas[k] and dk - dj >= 2.0:
+                            if abs(h[k] - h[j]) <= END_CONT + END_GRADE * (dk - dj): t, tn = q, q2
+                            break
+                    if t is not None: break
+                if t is None: continue
+                j, dj = P[t]
+                # (the profile: a line fitted to the consistent measured samples within 15 m beyond its first one, grade clamped)
+                cs = [(dq, float(h[q])) for q, dq in P[t:] if meas[q] and dq - dj <= 15.0 and abs(h[q] - h[j]) <= END_CONT + END_GRADE * (dq - dj)]
+                dd_, hh_ = np.array(cs).T; gf, b0 = np.polyfit(dd_, hh_, 1)
+                g = float(np.clip(gf, -END_GRADE, END_GRADE)); hj = float(b0 + gf * dj)
+                for q in range(t):
+                    c, dc = P[q]
+                    if not meas[c]: continue
+                    prof = hj - g * (dj - dc)
+                    lows = [float(L) for L in (F['g_lo'][c], F['dc_low'][c], F['d_low'][c]) if np.isfinite(L)]
+                    a_ = h[c] - prof >= END_STEP
+                    top = min(tops, key=lambda T: abs(T - h[c])); b_ = abs(h[c] - top) <= END_TOL
+                    lower = None
+                    if a_ and b_:
+                        if any(abs(L - prof) <= END_TOL for L in lows): lower = 'a lower surface in the cells'
+                        elif low_pts(c, prof): lower = "scan points at the road's own level"
+                        elif src[c] in (1, 2) and np.isfinite(F['dem'][c]) and h[c] - F['dem'][c] >= END_STEP: lower = 'the bare-earth DEM well below this ground reading'
+                    ok = lower is not None
+                    votes[c][0 if ok else 1] += 1
+                    if ok and c not in recs:
+                        recs[c] = dict(i=int(c), road=int(road[c]), run_road=int(road[nb]), hidden_end=int(nb), dist_m=round(float(dc), 1), reading_m=f2(h[c]),
+                                       own_profile_m=f2(prof), over_hidden_m=f2(top), dem_m=None if not np.isfinite(F['dem'][c]) else f2(F['dem'][c]),
+                                       reading=('a deck reading' if src[c] >= 4 else 'a ground reading'), lower=lower,
+                                       hidden=('bored tunnel' if M['bored'][nb] else 'covered' if cls[nb] == 3 else 'under a structure' if cls[nb] == 2 else 'ground road under something'),
+                                       joined=bool(road[c] != road[nb]), x=round(float(x[c]), 1), z=round(float(z[c]), 1))
+                    if not ok: break
+    rel = np.array(sorted(c for c, (a, b) in votes.items() if a and not b), np.int64)
+    why['kept: another path through a junction keeps it'] = sum(1 for c, (a, b) in votes.items() if a and b)
+    why['dropped samples'] = len(rel); why['stretch ends with a dropped reading'] = len({recs[int(c)]['hidden_end'] for c in rel})
+    return rel, [recs[int(c)] for c in rel], why
+
+
 V_NAMES = ['no-data', 'seen-ground', 'seen-deck', 'hidden']
 SRC_NAMES = ['none', 'pts-centre', 'pts-band', 'dem', 'pts-deck-centre', 'pts-deck-band']
 
@@ -373,6 +489,12 @@ def verdict(M, F):
         ii, why = over_road(M, v, h, dem, OVER)
         h_over[ii] = h[ii]; over_road_[ii] = True; v[ii] = 3; h[ii] = np.nan; src[ii] = 0
         verdict.over_why = why
+    # the reading of what is over the road at a hidden stretch's end (also before the zone-cut walk)
+    h_end = np.full(N, np.nan, np.float32); over_end_ = np.zeros(N, bool); verdict.end_recs = []
+    if '--no-end' not in sys.argv:
+        ii, recs, why = over_end(M, v, h, src, F, h_over, over_road_)
+        h_end[ii] = h[ii]; over_end_[ii] = True; v[ii] = 3; h[ii] = np.nan; src[ii] = 0
+        verdict.end_why = why; verdict.end_recs = recs
     # a deck that runs on out of the fetched zone: the DEM-only samples after it are the ground under it, not the road.
     # Walk on (<= 100 m) from a seen-deck sample over DEM-only samples that sit > JUMP below / above the deck's last height
     # until one lands within JUMP of it; those become no-data (zone_cut: a point re-fetch is needed there)
@@ -394,7 +516,7 @@ def verdict(M, F):
     nxt = np.r_[road[1:] == road[:-1], False] & ms & np.r_[ms[1:], False]
     with np.errstate(invalid='ignore'): jmp = nxt & (np.abs(np.r_[h[1:], np.nan] - h) > JUMP)
     jump = jmp | np.r_[False, jmp[:-1]]
-    flags = dict(over_road=over_road_, h_over=h_over, zone_cut=zone_cut, cover_unseen=cls3_unseen, jump=jump, deck_low=(v == 2) & (h - dem < DECK_MIN), over=over_any & (v == 1), dem_only=src == 3,
+    flags = dict(over_road=over_road_, h_over=h_over, over_end=over_end_, h_end=h_end, zone_cut=zone_cut, cover_unseen=cls3_unseen, jump=jump, deck_low=(v == 2) & (h - dem < DECK_MIN), over=over_any & (v == 1), dem_only=src == 3,
                  gdiff=np.where(v == 1, h - dem, np.nan).astype(np.float32))
     return v, h, src, flags
 
@@ -409,8 +531,9 @@ def main():
     if '--no-over' not in args: OVER = over_context(M, ways)
     print(f'{N} samples, meta {time.time() - t0:.1f}s', flush=True)
     if '--verdict-only' in args:   # (re-judge from the stored measured fields; nothing re-read)
-        Z = np.load(OUT / 'observed.npz'); F = {k: Z[k] for k in ['dem', 'zone', 'zone_b', 'g_c', 'ng_c', 'g_b', 'ng_b', 'g_lo', 'd_top', 'd_top_n', 'd_low', 'd_low_n', 'n_dl', 'nd_b', 'dc_top', 'dc_top_n', 'dc_low', 'n_dc', 'nd_c', 'over1', 'n1_c', 'n_surf']}
-        need = np.flatnonzero(F['zone'] | (F['zone_b'] > 0)); order = []; stats = json.load(open(OUT / 'blocks.json'))
+        IN = city.ROOT / os.environ.get('OBS_IN', str(OUT))   # (OBS_IN: read the measured fields from another run's directory)
+        Z = np.load(IN / 'observed.npz'); F = {k: Z[k] for k in ['dem', 'zone', 'zone_b', 'g_c', 'ng_c', 'g_b', 'ng_b', 'g_lo', 'd_top', 'd_top_n', 'd_low', 'd_low_n', 'n_dl', 'nd_b', 'dc_top', 'dc_top_n', 'dc_low', 'n_dc', 'nd_c', 'over1', 'n1_c', 'n_surf']}
+        need = np.flatnonzero(F['zone'] | (F['zone_b'] > 0)); order = []; stats = json.load(open(IN / 'blocks.json'))
         return finish(M, F, need, order, stats, t0)
     F = {'dem': dem_all(M['x'], M['z'])}
     print(f'dem {time.time() - t0:.1f}s', flush=True)
@@ -444,7 +567,7 @@ def finish(M, F, need, order, stats, t0):
     N = len(M['x'])
     v, h, src, fl = verdict(M, F)
     np.savez_compressed(OUT / 'observed.npz', verdict=v, h=h, src=src, verdict_names=np.array(V_NAMES), src_names=np.array(SRC_NAMES),
-                        deck_low=fl['deck_low'], over=fl['over'], over_road=fl['over_road'], h_over=fl['h_over'], cover_unseen=fl['cover_unseen'], jump=fl['jump'], zone_cut=fl['zone_cut'], road=M['road'], s=M['s'].astype(np.float32), wi=M['wi'], cover=M['cover'], wlen=M['wlen'].astype(np.float32),
+                        deck_low=fl['deck_low'], over=fl['over'], over_road=fl['over_road'], h_over=fl['h_over'], over_end=fl['over_end'], h_end=fl['h_end'], cover_unseen=fl['cover_unseen'], jump=fl['jump'], zone_cut=fl['zone_cut'], road=M['road'], s=M['s'].astype(np.float32), wi=M['wi'], cover=M['cover'], wlen=M['wlen'].astype(np.float32),
                         hw=M['hw'], L=M['L'], **{k: F[k] for k in F})
     nyc = np.isin(M['boro'], ['Bronx', 'Brooklyn', 'Manhattan', 'Queens', 'Staten Island'])
     CLS = ['ground', 'deck', 'under', 'tunnel']
@@ -464,6 +587,12 @@ def finish(M, F, need, order, stats, t0):
                over_road=dict(rule='over_road(): a short deck-reading run the road\'s own profile cannot reach, under another structure -> hidden',
                               samples=int(fl['over_road'].sum()), samples_nyc=int((nyc & fl['over_road']).sum()), km_nyc=round(float(M['wlen'][nyc & fl['over_road']].sum()) / 1000, 2),
                               runs=dict(getattr(verdict, 'over_why', {}))),
+               over_end=dict(rule='over_end(): the readings just past a hidden stretch that match what is over the hidden road, stand >= 2 m above the road\'s own '
+                                  'profile further out, with the road\'s own surface seen lower down -> hidden',
+                             samples=int(fl['over_end'].sum()), samples_nyc=int((nyc & fl['over_end']).sum()), km_nyc=round(float(M['wlen'][nyc & fl['over_end']].sum()) / 1000, 3),
+                             runs=dict(getattr(verdict, 'end_why', {})),
+                             by_kind=dict(collections.Counter(f"{r['hidden']}, {r['reading']}" + (', on a road joined at the end' if r['joined'] else '') for r in verdict.end_recs)),
+                             evidence_lower=dict(collections.Counter(r['lower'] for r in verdict.end_recs))),
                km_tunnel_cover_unseen=round(float(M['wlen'][nyc & fl['cover_unseen']].sum()) / 1000, 2),
                ground_minus_dem_centre_m=dict(n=int(len(gd)), median=round(float(np.median(gd)), 3) if len(gd) else None,
                                               p05=round(float(np.percentile(gd, 5)), 3) if len(gd) else None, p95=round(float(np.percentile(gd, 95)), 3) if len(gd) else None,
@@ -472,6 +601,8 @@ def finish(M, F, need, order, stats, t0):
     json.dump(rep, open(OUT / 'observed_report.json', 'w'), indent=1); json.dump(stats, open(OUT / 'blocks.json', 'w'))
     json.dump(dict(note='over_road(): runs of deck readings that are what is over the road (now hidden; h_over in observed.npz keeps the reading)',
                    runs=getattr(over_road, 'recs', [])), open(OUT / 'over_road.json', 'w'), indent=0)
+    json.dump(dict(note='over_end(): readings just past a hidden stretch that are what is over the road there (now hidden; h_end in observed.npz keeps the reading)',
+                   samples=getattr(verdict, 'end_recs', [])), open(OUT / 'over_end.json', 'w'), indent=0)
     print(json.dumps(rep, indent=1)); print(f'done {time.time() - t0:.1f}s')
 
 

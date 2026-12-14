@@ -85,7 +85,8 @@ class Data:
         if bad: self.warnings.append(f'unknown states in the export, drawn as ground: {bad}'); print('WARNING', self.warnings[-1], flush=True)
         mapped = lut[np.clip(st, 0, len(lut) - 1)]; mapped[(st < 0) | (st >= len(lut)) | (mapped < 0)] = NEUTRAL
         self.X = dict(state=mapped.astype(np.int8), unit=S['unit'], over=S['over'], top_way=S['top_way'], top_kind=S['top_kind'],
-                      low_way=S['low_way'], low_kind=S['low_kind'], game_h=S['game_h'], game_d=S['game_d'])
+                      low_way=S['low_way'], low_kind=S['low_kind'], game_h=S['game_h'], game_d=S['game_d'],
+                      h_over=S['h_over'] if 'h_over' in S.files else np.full(len(st), np.nan, np.float32))
         self.unit_ids = [str(q) for q in S['unit_ids']]; self.unit_ix = {u: k for k, u in enumerate(self.unit_ids)}
         J = json.load(open(R / 'units.json')); self.XU = J['units']; self.game_src = J.get('game')
         self.labels = json.load(open(R / 'roads.json'))
@@ -256,6 +257,9 @@ class Data:
                       hw=col(O['hw'][seg], 1), tag=[int(q) for q in self.cls[seg]], L=[int(q) for q in O['L'][seg]],
                       state=[int(q) for q in state[seg]], unit=[bool(q) for q in inu[seg]],
                       over=[int(q) for q in Xs['over'][seg]] if Xs is not None else [0] * len(seg),
+                      # (the reading a rule upstream dropped as what is over the road: over bit 1 observed.py over_road(), bit 8
+                      # over_end() at a hidden stretch's end; the sample is hidden, the reading is drawn struck through)
+                      dropped=col(np.where((Xs['over'][seg] & 9) > 0, Xs['h_over'][seg], np.nan)) if Xs is not None else [None] * len(seg),
                       game=col(np.where(Xs['game_d'][seg] <= 8, Xs['game_h'][seg], np.nan)) if Xs is not None else [None] * len(seg),
                       top_way=[int(q) for q in Xs['top_way'][seg]] if Xs is not None else [0] * len(seg),
                       top_kind=[int(q) for q in Xs['top_kind'][seg]] if Xs is not None else [0] * len(seg),

@@ -29,7 +29,7 @@ export class Chart {
     const { line: ln, final } = this.L, vals = [];
     for (let k = 0; k < ln.n; k++) {
       if (ln.s[k] < this.sa || ln.s[k] > this.sb) continue;
-      for (const v of [ln.h[k], ln.dem[k], final[k], ln.g[k], ln.game?.[k]]) if (v != null) vals.push(v);
+      for (const v of [ln.h[k], ln.dem[k], final[k], ln.g[k], ln.game?.[k], ln.dropped?.[k]]) if (v != null) vals.push(v);
       for (const v of [ln.deck_top[k], ln.deck_low[k]]) if (v != null) vals.push(v);
     }
     for (const p of this.L.pins) vals.push(p.h); for (const c of this.L.cross) vals.push(c.h);
@@ -68,6 +68,12 @@ export class Chart {
     // decks over it (scan deck layers more than 2 m above the road)
     g.fillStyle = COL.deck;
     for (let k = 0; k < ln.n; k++) { const f = final[k] ?? ln.h[k] ?? ln.dem[k]; for (const v of [ln.deck_top[k], ln.deck_low[k]]) if (v != null && f != null && v - f >= 2) g.fillStyle = v === ln.deck_top[k] ? COL.deck : 'rgba(79,195,232,0.45)', g.fillRect(X(S[k]) - 3, Y(v) - 1.5, 6, 3); }
+    // readings a rule upstream dropped as what is over the road (units.py over bits 1 / 8): struck through at the dropped height
+    for (let k = 0; k < ln.n; k++) {
+      const v = ln.dropped?.[k]; if (v == null) continue; const x = X(S[k]), y = Y(v);
+      g.strokeStyle = 'rgba(255,170,120,0.9)'; g.lineWidth = 1.2; g.setLineDash([2, 2]); g.beginPath(); g.arc(x, y, 3.5, 0, 7); g.stroke(); g.setLineDash([]);
+      g.beginPath(); g.moveTo(x - 5, y + 5); g.lineTo(x + 5, y - 5); g.stroke();
+    }
     // scan ground and measured road heights
     for (let k = 0; k < ln.n; k++) {
       if (ln.g[k] != null && ln.verdict[k] !== 1) { g.fillStyle = COL.ground; g.fillRect(X(S[k]) - 1.5, Y(ln.g[k]) - 1.5, 3, 3); }
@@ -115,7 +121,7 @@ export class Chart {
     const key = (col, t, kind) => { g.fillStyle = col; g.strokeStyle = col; if (kind === 'dot') { g.beginPath(); g.arc(kx + 4, G.mt + 6, 2.5, 0, 7); g.fill(); } else if (kind === 'dash') { g.setLineDash([4, 3]); g.beginPath(); g.moveTo(kx, G.mt + 6); g.lineTo(kx + 12, G.mt + 6); g.stroke(); g.setLineDash([]); } else if (kind === 'box') g.fillRect(kx, G.mt + 2, 12, 8); else { g.lineWidth = 2.5; g.beginPath(); g.moveTo(kx, G.mt + 6); g.lineTo(kx + 12, G.mt + 6); g.stroke(); }
       g.fillStyle = '#aab2bc'; g.fillText(t, kx + 16, G.mt + 1); kx += 26 + Math.max(g.measureText(t).width, t.length * 6.2); };
     key(COL.meas, 'scan: road', 'dot'); key(COL.deck, 'scan: deck', 'dot'); key(COL.ground, 'scan: ground under', 'dot'); key(COL.dem, 'DEM', 'dash');
-    key(COL.game, "today's game", 'line'); key('rgba(255,120,120,0.9)', 'reading not used', 'dot'); key(COL.solved, 'solved', 'line'); if (role && role.includes('rule')) key(COL.rule, "the default's profile", 'line'); key(COL.pin, 'pin', 'dot'); key(COL.warn, 'over the limit', 'line'); key('rgba(240,138,60,0.35)', 'unresolved', 'box');
+    key(COL.game, "today's game", 'line'); key('rgba(255,120,120,0.9)', 'reading not used', 'dot'); if (ln.dropped?.some(v => v != null)) key('rgba(255,170,120,0.9)', 'reading dropped by rule: what is over the road', 'dot'); key(COL.solved, 'solved', 'line'); if (role && role.includes('rule')) key(COL.rule, "the default's profile", 'line'); key(COL.pin, 'pin', 'dot'); key(COL.warn, 'over the limit', 'line'); key('rgba(240,138,60,0.35)', 'unresolved', 'box');
   }
   _ev(e) { const r = this.c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
   _pinAt(x, y) { if (!this.L) return null; let best = null; for (const p of this.L.pins) { const d = Math.hypot(this.X(p.s) - x, this.Y(p.h) - y); if (d < 10 && (!best || d < best[0])) best = [d, p]; } return best && best[1]; }

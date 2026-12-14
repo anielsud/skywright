@@ -49,7 +49,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent / 'surface'))
 import city  # noqa: E402
 
-NET = city.ROOT / 'network'; OUT = city.ROOT / 'observed'
+NET = city.ROOT / 'network'; OUT = city.ROOT / os.environ.get('OBS_DIR', 'observed')   # (OBS_DIR: a side run's directory)
 NYC = ['Bronx', 'Brooklyn', 'Manhattan', 'Queens', 'Staten Island']
 EASE_MAX = float(os.environ.get('EASE_MAX', 60))   # m between measured ends
 GRADE_MAX = 0.08          # implied grade across a run

@@ -199,3 +199,33 @@ Review queue: `~/.cache/skywright-real/nyc/planimetric/city/queue/queue.md`; map
   point zones). Overpass refuses browser-like User-Agents; use a plain generic one.
 - **Owed**: point re-fetch for 7 deck units with no scan points (`zones_ext.py` must start from the current zones).
 - **Review tool**: `tools/proto/review/` (port 8375); answers in `tools/proto/review/answers.json`.
+
+## Stage 1 rule: the reading of what is over the road at a hidden stretch's end (2026-12-13, late)
+
+At a tunnel portal, or where a road dives under a deck or a street, the first "measured" samples past the hidden stretch
+often read the thing over it (the street over the portal, the headwall, the deck). Example: the Lincoln Tunnel's Manhattan
+portal read 9.9 m (the street) where the road is at about -0.9 m, and both ramps starting at that node read it too; the
+solver climbed 101% to it. `city/observed.py over_end()` now drops such readings upstream (hidden, reading kept as `h_end`,
+flag `over_end`, records in `observed/over_end.json`; review tool: over bit 8, drawn struck through).
+
+Rule, per hidden stretch end, walking up to 25 m outward along the road and across road-end joins: the road's own profile is
+the first measured scan sample at least 2 m out with a second one within 1 m + 10% x distance (a line fitted to them, grade
+clamped to 10%). A reading before it is dropped when all hold: (a) at least 2 m above that profile; (b) within 1 m of what
+the scan reads over the hidden road's last two samples (street ground over a tunnel, deck layers, the over_road reading;
+hidden samples tagged ground, under or tunnel only); (c) the road's own surface seen lower at that spot (lowest ground cell,
+the deck layer under the top, or 3 class 2/17 points within 3 m, each within 1 m of the profile), or for a ground reading the
+DEM at least 2 m below it. The walk stops at the first reading that fails; a sample before a junction drops only if no
+branch keeps it.
+
+- **Dropped**: 108 samples at 89 stretch ends (0.54 km): bored-tunnel portals, ground readings, 31 (2 on ramps joined at the
+  portal); under a structure, deck readings, 71; under a structure, ground readings, 5; covered, 1.
+- **Before -> after**: open units 1,478 -> 1,460 (road units 581 -> 563); open km hidden 76.3 -> 75.4, no data 7.7 -> 7.7,
+  mixed 8.2 -> 7.3, post-scan 12.8 -> 12.8. Stretch end > 4 m off a reading 2-8 m further out: 70 places -> 24; both ends
+  > 4 m apart and steeper than 8%: 86 -> 55. Open units whose steepest solved grade exceeds 8%: 293 -> 286 (most of the
+  dropped readings were already left out of the solve by the review tool's flags). Default 5 closes 9 more short tunnels,
+  default 8 6 more stacked places; R0330 (130th Street) and R0867 reopen (their closures rested on a false portal reading).
+- **Unit ids**: 1,121 of 1,126 kept, 0 new, 5 retired (wholly resolved). Every saved answer attaches as before.
+- **Audit** (10 dropped and 10 kept suspect ends, profile + points): 0 of 10 drops overturned; 1 of 10 kept should have been
+  dropped (East New York Avenue: a reading of the wall or street beside the cut, not of the structure over it).
+- **Left for the owner**: readings of what is beside the road; false readings of the ground UNDER a deck road (the opposite
+  defect); long stretches that read the deck above for more than 25 m; deck-tagged hidden stretches.

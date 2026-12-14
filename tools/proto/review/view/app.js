@@ -338,7 +338,7 @@ function selectPin(key) { SELPIN = key; const P = allPins().find(q => q.key === 
 const chart = new Chart($('#chart'), {
   onHover: k => { marker(k); if (k == null || SEL.li == null) { $('#readout').textContent = ''; return; } const ln = UD.lines[SEL.li], f = finalOf(SEL.li);
     const deck = f[k] != null ? coverLayers(ln, k, f[k]) : [];
-    $('#readout').innerHTML = `at ${(ln.s[k] - ln.s[0]).toFixed(0)} m · road ${f[k] != null ? f[k].toFixed(2) + ' m' : '–'}${ln.h[k] != null ? ` (scan ${ln.h[k].toFixed(2)})` : ''} · DEM ${ln.dem[k] != null ? ln.dem[k].toFixed(2) : '–'}${deck.length ? ` · deck over it ${Math.min(...deck).toFixed(2)} (gap ${(Math.min(...deck) - f[k]).toFixed(2)} m)` : ''} · ${esc(stWord(ln.state[k]))}`; },
+    $('#readout').innerHTML = `at ${(ln.s[k] - ln.s[0]).toFixed(0)} m · road ${f[k] != null ? f[k].toFixed(2) + ' m' : '–'}${ln.h[k] != null ? ` (scan ${ln.h[k].toFixed(2)})` : ''}${ln.dropped?.[k] != null ? ` (reading ${ln.dropped[k].toFixed(2)} dropped by rule: ${ln.over[k] & 8 ? 'the surface over the road at the end of a hidden stretch' : 'the deck of something over the road'})` : ''} · DEM ${ln.dem[k] != null ? ln.dem[k].toFixed(2) : '–'}${deck.length ? ` · deck over it ${Math.min(...deck).toFixed(2)} (gap ${(Math.min(...deck) - f[k]).toFixed(2)} m)` : ''} · ${esc(stWord(ln.state[k]))}`; },
   onPinDrag: (key, h, done) => setPinH(key, h, done),
   onPinSelect: key => selectPin(key),
   onAdd: (s, h) => { if (SEL.li != null) addPinAt(SEL.li, s, h); },

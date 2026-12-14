@@ -46,7 +46,7 @@ import city  # noqa: E402
 import observed_groups as og  # noqa: E402
 from common import game2ll, AREAS  # noqa: E402
 
-NET = city.ROOT / 'network'; OBS = city.ROOT / 'observed'; GND = city.ROOT / 'ground'; OUT = city.ROOT / 'queue'
+NET = city.ROOT / 'network'; OBS = city.ROOT / os.environ.get('OBS_DIR', 'observed'); GND = city.ROOT / 'ground'; OUT = city.ROOT / os.environ.get('QUEUE_DIR', 'queue')   # (side runs)
 LINK = 25.0              # m: unresolved pieces this close (same group) are one unit
 SPLIT, SECTION = 1200.0, 800.0   # m: a chain with more unresolved road than SPLIT splits into sections of about SECTION
 STATES = ['out', 'ground', 'seen', 'eased', 'hidden', 'no-data', 'mixed', 'post-scan', 'resolved']   # (8 'resolved': in a unit an approved default closed; map and km only)
@@ -1049,7 +1049,8 @@ def export_review(allu, units, state0, state, O, x, z, road, ways, roads, runs, 
       samples.npz  aligned with network/samples.npz: state (STATES, with 8 = closed by a default), state0 (before the defaults),
                    unit (index into unit_ids, -1 none: the unit whose pieces hold the sample), over (bit flags: 1 the reading of
                    what is over the road (observed.py over_road(): already hidden upstream; h_over = the reading), 2 the street
-                   over a bored tunnel read as the road, 4 water read as the road under a bridge), top_way / low_way (the OSM way whose measured surface the deck layer d_top / d_low is, 0 = none
+                   over a bored tunnel read as the road, 4 water read as the road under a bridge, 8 the reading of what is over
+                   the road just past a hidden stretch (observed.py over_end(): already hidden upstream; h_over = the reading)), top_way / low_way (the OSM way whose measured surface the deck layer d_top / d_low is, 0 = none
                    found: a structure without a road, e.g. a railway or girders), top_kind / low_kind (0 no layer, 1 a road's
                    deck, 2 a structure without a road), game_h / game_d (today's game road height at the sample and the plan
                    distance to that game road, NaN where none; GAME_REF's net.bin.gz, matched by _game_match), game_conf (0 no
@@ -1070,6 +1071,9 @@ def export_review(allu, units, state0, state, O, x, z, road, ways, roads, runs, 
         # already applied there: the sample is hidden, its reading kept as h_over; it replaces the tag-based flag that covered
         # under / tunnel ways only and struck lower-deck readings that tie into their own road)
         over[O['over_road']] |= 1
+        # (8: the reading of what is over the road just past a hidden stretch, observed.py over_end(): the street over a tunnel
+        # portal, the deck a road dives under; also already hidden upstream, its reading kept as h_end, exported in h_over)
+        if 'over_end' in O: over[O['over_end']] |= 8
         over[O['bored'] & (v == 1)] |= 2
         brg = np.array([str(w['tags'].get('bridge') or 'no') != 'no' for w in ways])[O['wi']]
         over[(brg | (cls == 1)) & (v == 1) & (h < 1.5)] |= 4
@@ -1104,7 +1108,8 @@ def export_review(allu, units, state0, state, O, x, z, road, ways, roads, runs, 
         game_src = f"{GAME_REF}:assets/real/nyc/net.bin.gz key {G['key']}"
     except Exception as e:   # (no git, no file: the tool shows no reference line)
         game_h = np.full(N, np.nan, np.float32); game_d = game_h.copy(); game_conf = np.zeros(N, np.int8); game_src = f'unavailable: {e}'; gstat = {}
-    np.savez_compressed(D / 'samples.npz', state=state.astype(np.int8), state0=state0.astype(np.int8), unit=uidx, over=over, h_over=O['h_over'],
+    h_over = np.where(O['over_end'], O['h_end'], O['h_over']).astype(np.float32) if 'over_end' in O else O['h_over']   # (the dropped reading, bits 1 and 8)
+    np.savez_compressed(D / 'samples.npz', state=state.astype(np.int8), state0=state0.astype(np.int8), unit=uidx, over=over, h_over=h_over,
                         top_way=lay['top'][0], top_kind=lay['top'][1], low_way=lay['low'][0], low_kind=lay['low'][1],
                         game_h=game_h, game_d=game_d, game_conf=game_conf, unit_ids=np.array(ids), state_names=np.array(STATES))
     rec = {}

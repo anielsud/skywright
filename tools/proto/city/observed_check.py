@@ -9,7 +9,7 @@ Output: observed/check.json, observed/check.txt; `--draw N SEED` prints N groups
 per-road sample strips (verdict letters . G D H, heights), for inspection.
 Run: <venv python> -I observed_check.py [--draw 15 1]
 """
-import json, pickle, sys, collections, random
+import json, os, pickle, sys, collections, random
 from pathlib import Path
 import numpy as np
 import shapely
@@ -19,7 +19,7 @@ sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent / 'surface'))
 import city  # noqa: E402
 from common import AREAS, box  # noqa: E402
 
-NET = city.ROOT / 'network'; OUT = city.ROOT / 'observed'
+NET = city.ROOT / 'network'; OUT = city.ROOT / os.environ.get('OBS_DIR', 'observed')
 GWB_LOWER = [46590816, 46618199, 46618200, 232473896]; US9 = [46617679, 1302911150, 8119587]
 
 
