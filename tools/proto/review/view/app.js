@@ -342,6 +342,7 @@ const chart = new Chart($('#chart'), {
   onPinDrag: (key, h, done) => setPinH(key, h, done),
   onPinSelect: key => selectPin(key),
   onAdd: (s, h) => { if (SEL.li != null) addPinAt(SEL.li, s, h); },
+  onPick: s => { if (SEL.li == null) return; SEL.k = nearS(UD.lines[SEL.li], s); panels(); },   // (a click on the chart picks the point, e.g. a wrong reading)
   onRelClick: s => { if (SEL.li != null) releaseClick(SEL.li, nearS(UD.lines[SEL.li], s)); },
   onRelRange: (a, b) => { if (SEL.li != null) releaseRange(SEL.li, nearS(UD.lines[SEL.li], a), nearS(UD.lines[SEL.li], b)); },
 });

@@ -124,7 +124,7 @@ export class Chart {
     if (p) { this.drag = { key: p.key, y0: y, h0: p.h }; this.c.setPointerCapture(e.pointerId); this.cb.onPinSelect?.(p.key); return; }
     if (this.addMode) { this.cb.onAdd?.(this.invS(x), this.invY(y)); return; }
     if (this.relMode) { this.rdown = x; this.rsel = [this.invS(x), this.invS(x)]; this.c.setPointerCapture(e.pointerId); this.draw(); return; }
-    this.cb.onPinSelect?.(null);
+    this.cb.onPinSelect?.(null); this.cb.onPick?.(this.invS(x));
   }
   _move(e) {
     if (!this.L) return; const [x, y] = this._ev(e);
