@@ -239,3 +239,41 @@ Trust the measured roadbed width and adjust the lanes (`plan/`, commit 9bf6ebe2c
 - **Too wide**: widen parking to 3.0 m; add parking on a side with none (right first) unless OSM says no parking; add a
   travel lane only where the count came from a rule; the rest is an unmarked margin split between the edges. Margins of
   3.3 m or more are reported (112 km).
+
+## Stage 1 rules: the other false readings at a hidden stretch's end (2026-12-13, night)
+
+`city/observed.py end_fixes()` runs after `over_end()`, with the same walk outward from a hidden stretch's end (25 m, across
+road-end joins, a sample on several paths dropped only if no path keeps it) and the same tolerances (2 m step, 1 m match).
+Each drop is hidden, its reading kept as `h_fix`, the rule as `end_fix` (records in `observed/end_fix.json`; review tool:
+over bits 16-128, drawn struck through, hover names the rule).
+
+- **under_end** (the ground UNDER a road on a deck): a ground reading at the bare earth (within 1 m of the DEM) at least 2 m
+  below the road's own deck profile (two consistent deck readings on a deck-tagged sample, within 40 m outward or across the
+  stretch), with a scan deck layer at the reading itself within 1 m of that profile. Not when the stretch end is an
+  over_end drop, nor when the readings carry on at their own level (the next reading past them, or the first one across the
+  stretch when it is nearer their level than the deck's): then they are a ground road of their own.
+- **beside_end** (the rim of a cut BESIDE the road): a band-only ground reading at least 2 m above the road's own profile
+  further out, with the band's lowest ground cell within 1 m of that profile.
+- **over_both** (what is over the road, road seen on both sides; covers deck-tagged stretches and runs up to 60 m): the
+  road's own profile on the near side and on the far side of the stretch meet on a line no steeper than 8%; a reading at
+  least 2 m above that line AND above each side's profile carried at its own grade, within 1 m of what is over the hidden
+  road, is dropped; readings on the line are walked past; a path whose two profiles do not meet keeps its readings.
+- **zone_cut_gap**: the zone-cut walk (DEM-only samples past a seen deck become no-data) also starts across 1-2 hidden samples.
+
+- **Dropped**: 78 samples: under_end 14 at 11 stretch ends (0.07 km), beside_end 1 (East New York Avenue), over_both 50 at
+  16 ends (0.26 km: Atlantic Avenue and 31st Street and Queens Boulevard under elevated trains, Van Wyck middle deck, ...),
+  zone_cut_gap 13 at 2 places (LIE, Henry Hudson Parkway).
+- **Before -> after**: open units 1,460 -> 1,453 (road units 563 -> 556); open km hidden 75.4 -> 75.7, no data 7.7 -> 7.7,
+  mixed 7.3 -> 7.0, post-scan 12.8 -> 12.8. Stretch end > 4 m off a reading 2-8 m out: 24 -> 19 places; both ends > 4 m apart
+  and steeper than 8%: 55 -> 39. Open road units steeper than 8% (today's answers): 285 -> 275. Default 8 closes 4 more
+  (R0496, R0697, R0849, R0867); R0264 and R0807 reopen (their default-4 closures rested on a false ground end).
+- **Unit ids**: 1,115 of 1,121 kept; 1 new (R1204, split from R0486); 6 retired (R0177, R0341, R0698, R0840, R0846 now
+  eased; R0497 merged into R0496). Every saved answer attaches as before.
+- **Audit** (10 random drops, 10 random kept suspect ends, profile + points): 0 of 10 drops wrong; 2 of 10 kept should go
+  (R0374: two layers over the hidden road; a Kew Gardens ground dip, post-scan). The first version's 38 drop groups were all
+  looked at; its faults (readings continuing one side's own profile, ground roads running on under a deck, a clash with
+  over_road at Harlem River Drive) set the guards above.
+- **Left for the owner**: stacked levels where either level can be the road (R0060 Staten Island Expressway/Verrazzano, Belt
+  Parkway R0168, Roosevelt Avenue R0609/R0612, R0455); deck-over-deck readings with no hidden sample (Van Wyck R0743's other
+  carriageway); long ground readings under a deck or along a trench rim (BQE R0039, R0070); a likely over_road() miss at
+  Harlem River Drive R0571 (the ramp deck dropped as "over the road").

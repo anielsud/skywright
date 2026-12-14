@@ -74,11 +74,14 @@ $V -I tools/proto/review/snapshot.py         # re-snapshot the city products (af
   for any tag class by `city/observed.py` `over_road()` and already hidden upstream, so these samples are unmeasured in the
   snapshot; 2 the street over a bored tunnel; 4 water read as the road under a bridge; 8 the reading of what is over the road
   just past a hidden stretch, found by `city/observed.py` `over_end()` (the street over a tunnel portal, the deck a road dives
-  under) and also hidden upstream) are struck through in the chart and
-  left out of the solve; the samples join the place's own run. "use flagged readings" puts them back (for bit 1 there is no
-  reading left to put back; the dropped reading is `h_over` in `queue/review/samples.npz`). The readings dropped upstream
-  (bits 1 and 8) are drawn struck through at their height (dashed orange ring, "reading dropped by rule"), and the hover
-  readout names the rule.
+  under) and also hidden upstream; and `city/observed.py` `end_fixes()`, also hidden upstream: 16 `under_end`, the ground
+  under a road on a deck; 32 `beside_end`, the rim of a cut beside the road; 64 `over_both`, what is over the road where the
+  road's own surface is seen on both sides of the stretch; 128 `zone_cut_gap`, the bare-earth DEM past a deck outside the
+  scan zone, no-data) are struck through in the chart and
+  left out of the solve; the samples join the place's own run. "use flagged readings" puts them back (for bits 1, 8 and
+  16-128 there is no reading left to put back; the dropped reading is `h_over` in `queue/review/samples.npz`). The readings
+  dropped upstream (bits 1, 8, 16-128) are drawn struck through at their height (dashed orange ring, "reading dropped by
+  rule"), and the hover readout names the rule.
 - Today's game (origin/main's `net.bin.gz`, matched to the samples by units.py `_game_match`) is a thin green line in the
   chart and the 3D view, for deferred roads and "how does this compare with today". The game keeps no OSM way ids: the match
   follows one game road along the road (a path solve with the sample's own height and the OSM layer), and where another game
