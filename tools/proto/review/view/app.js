@@ -15,11 +15,15 @@ const stCol = k => { if (k in STATE_COL) return STATE_COL[k]; if (!warned.has(k)
 const stWord = k => STATE_WORD[k] ?? `state ${k} (unknown to this page)`;
 const PTS_COL = { 2: [0.69, 0.54, 0.35], 17: [0.25, 0.76, 0.91], 1: [0.55, 0.58, 0.61] };
 const EFFORT = { S: 'small: a few minutes', M: 'medium: a sitting', L: 'large: a whole structure' };
+// samples data.py adds where a road's samples stop short of its end node (data.Data._node_points)
+const ADDED_WORD = { 1: 'the junction point (the road\'s samples stopped short of it): the scan sample there belongs to the other road', 2: 'the junction point (the road\'s samples stopped short of it), as its neighbour', 3: 'the junction point (the road\'s samples stopped short of it), its reading between its neighbours', 4: 'the road\'s end node (its samples stopped short of it): no reading here' };
 const KIND_WORD = { pins: 'Height pins', level: 'Level', 'use-dem': 'Follows the ground (DEM)', 'defer-to-game': 'Defer to today\'s game', note: 'Note', reopen: 'Reopened as decide (default overturned)', release: 'Set by you (taken over)', match: 'Heights matched with another road' };
 
 // ------------------------------------------------------------------ state
 let Q = null, FR = null, LIST = [], IDX = 0;
 let UD = null, SOL = null, ANSW = [], SAVED = '[]', UNDO = [];
+let PROPS = [], PREV = null;   // the place's proposals (proposals.json, via the server); PREV: the one shown (Show it), never saved
+const viewAnsw = () => PREV ? ANSW.concat(PREV.answers) : ANSW;   // (what is solved and drawn: the answers, plus a proposal being shown)
 let SEL = { li: null, run: null, k: null }, SELPIN = null, MODE = null, EDIT = null;   // EDIT: the take-over / match being set {aid, li, ka, kb}
 let CX = 0, CZ = 0, EXAG = 1;
 const hashU = () => new URLSearchParams(location.hash.slice(1)).get('u');
@@ -53,7 +57,7 @@ const heading = (dx, dz) => ((Math.atan2(CS * dx - SN * dz, -SN * dx - CS * dz) 
 // ------------------------------------------------------------------ loading
 const J = async (u, o) => { const r = await fetch(u, o); const d = await r.json(); if (!r.ok) throw new Error(d.error || r.status); return d; };
 async function boot() {
-  Q = await J('/api/queue'); setFrame(Q.frame);
+  Q = await J('/api/queue'); setFrame(Q.frame); propLine();
   for (const w of Q.warnings || []) console.warn('review data:', w);
   patOptions();
   for (const id of ['#patSel', '#stSel', '#arSel']) $(id).onchange = () => { if (id !== '#patSel') patOptions(); buildList(); go(0, true); };
@@ -66,11 +70,12 @@ async function boot() {
 // the queue's order of work: patterns in the final queue's order (work_pattern groups), open units by queue position, then the
 // closed ones; counts and progress (accepted / drafts / open) per pattern for the current status and area filter
 const pg = (us) => ({ acc: us.filter(u => u.pg === 'accepted').length, dr: us.filter(u => u.pg === 'draft').length, open: us.filter(u => u.st === 'open' && !u.pg).length });
-function scoped() { const st = $('#stSel').value, ar = $('#arSel').value; return Q.units.filter(u => (st === 'all' || (st === 'open' ? u.st === 'open' : u.st !== 'open')) && (!ar || u.ar === ar)); }
+function scoped() { const st = $('#stSel').value, ar = $('#arSel').value; return Q.units.filter(u => (st === 'all' || (st === 'prop' ? u.pw > 0 : st === 'open' ? u.st === 'open' : u.st !== 'open')) && (!ar || u.ar === ar)); }
 function patOptions() {
   const us = scoped(), cur = $('#patSel').value, order = [...(Q.order || []), ...new Set(Q.units.map(u => u.p))].filter((p, i, a) => a.indexOf(p) === i && us.some(u => u.p === p));
   $('#patSel').innerHTML = `<option value="">every kind of place (${us.length})</option>` + order.map(p => { const g = us.filter(u => u.p === p), c = pg(g);
-    return `<option value="${p}">${esc(Q.titles[p] || p)}: ${g.length} (${c.acc} accepted / ${c.dr} drafts / ${c.open} open)</option>`; }).join('');
+    const np = g.filter(u => u.pw > 0).length;
+    return `<option value="${p}">${esc(Q.titles[p] || p)}: ${g.length} (${c.acc} accepted / ${c.dr} drafts / ${c.open} open)${np ? ` · ${np} with a proposal` : ''}</option>`; }).join('');
   if ([...$('#patSel').options].some(o => o.value === cur)) $('#patSel').value = cur;
 }
 function buildList() {
@@ -86,8 +91,9 @@ async function go(k, keepHash) {
   if (dirty() && !confirm('This place has unsaved changes. Leave without saving?')) return;
   IDX = (k + LIST.length) % LIST.length; const id = LIST[IDX].id;
   if (hashU() !== id && !(keepHash && hashW())) history.replaceState(null, '', '#u=' + id + (LIST[IDX].ways?.length ? '&w=' + LIST[IDX].ways[0] : ''));
-  $('#pos').textContent = `${IDX + 1} of ${LIST.length}`; $('#prog').innerHTML = progLine(); status('loading ' + id + '…');
+  posLine(); $('#prog').innerHTML = progLine(); status('loading ' + id + '…');
   UD = await J('/api/unit/' + id + (USE_OVER() ? '?over=1' : '')); SOL = UD.solved; ANSW = UD.answers.map(a => structuredClone(a)); SAVED = JSON.stringify(ANSW); UNDO = [];
+  PROPS = UD.proposals || []; PREV = null; $('#previewBanner').hidden = true;
   SEL = { li: null, run: null, k: null }; SELPIN = null; EDIT = null; MATCHA = null; GIDX = null; setMode(null);
   const b = UD.box; CX = (b[0] + b[2]) / 2; CZ = (b[1] + b[3]) / 2;
   header(); clearScene(); buildRoads(); buildPins(); buildTies(); buildMatches(); fit(); panels(); chartSel();
@@ -97,6 +103,7 @@ async function go(k, keepHash) {
   if (sw) { const li = UD.lines.findIndex(l => l.in_unit && l.way.some((w, k) => w === sw && l.unit[k])); const li2 = li >= 0 ? li : UD.lines.findIndex(l => l.way.includes(sw)); if (li2 >= 0) selectLine(li2, UD.lines[li2].way.findIndex((w, k) => w === sw && UD.lines[li2].unit[k])); }
   if (H.get('view') === 'north') northUp(false); if (H.get('view') === 'top') northUp(true);
   if (H.get('map') === '1') mapShow(true);
+  if (H.get('prop')) { const p = PROPS.find(q => q.id === H.get('prop') && q.status === 'waiting'); if (p) { showProp(p); $('#propBox').scrollIntoView({ block: 'start' }); } }   // (from the proposals queue: the preview on)
   if (H.get('cam')) { const c = H.get('cam').split(',').map(Number); controls.target.set(c[3] - CX, c[4] * EXAG, c[5] - CZ); camera.position.set(c[0] - CX, c[1] * EXAG, c[2] - CZ); controls.update(); }
 }
 async function loadEvidence(id) {
@@ -229,14 +236,14 @@ function pinStation(ln, p) { const m = ln.wmap[String(p.way)]; if (!m) return nu
 function atS(ln, s, arr) { const S = ln.s; let k = 1; while (k < ln.n - 1 && S[k] < s) k++; const a = k - 1, f = Math.max(0, Math.min(1, (s - S[a]) / ((S[k] - S[a]) || 1))); const va = arr[a], vb = arr[k]; return va == null ? vb : vb == null ? va : va + (vb - va) * f; }
 function allPins() {   // [{key, a, i, li, s, h, p}]
   const out = [];
-  for (const a of ANSW) (a.pins || []).forEach((p, i) => { for (let li = 0; li < UD.lines.length; li++) { const ln = UD.lines[li]; if (!lineEditable(li)) continue; const s = pinStation(ln, p); if (s != null) { out.push({ key: pinKey(a.id, i), a, i, li, s, h: p.h, p }); break; } } });
+  for (const a of viewAnsw()) (a.pins || []).forEach((p, i) => { for (let li = 0; li < UD.lines.length; li++) { const ln = UD.lines[li]; if (!lineEditable(li)) continue; const s = pinStation(ln, p); if (s != null) { out.push({ key: pinKey(a.id, i), a, i, li, s, h: p.h, p }); break; } } });
   return out;
 }
 function buildPins() {
   G.pins.clear();
   for (const P of allPins()) {
     const ln = UD.lines[P.li], x = atS(ln, P.s, ln.x), z = atS(ln, P.s, ln.z), sel = SELPIN === P.key;
-    const m = new THREE.Mesh(new THREE.SphereGeometry(sel ? 2.2 : 1.7, 16, 12), new THREE.MeshLambertMaterial({ color: sel ? 0xffffff : 0xffd23f, emissive: 0x443300 }));
+    const m = new THREE.Mesh(new THREE.SphereGeometry(sel ? 2.2 : 1.7, 16, 12), new THREE.MeshLambertMaterial({ color: sel ? 0xffffff : P.a._preview ? 0x7fdcff : 0xffd23f, emissive: P.a._preview ? 0x0b3344 : 0x443300 }));
     m.position.set(x - CX, P.h + 1.7, z - CZ); m.userData.pin = P.key; G.pins.add(m);
     const g = gridH(x, z) ?? P.h - 5;
     G.pins.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x - CX, Math.min(g, P.h), z - CZ), new THREE.Vector3(x - CX, P.h + 1.7, z - CZ)]), new THREE.LineBasicMaterial({ color: 0xffd23f })));
@@ -339,7 +346,7 @@ function selectPin(key) { SELPIN = key; const P = allPins().find(q => q.key === 
 const chart = new Chart($('#chart'), {
   onHover: k => { marker(k); if (k == null || SEL.li == null) { $('#readout').textContent = ''; return; } const ln = UD.lines[SEL.li], f = finalOf(SEL.li);
     const deck = f[k] != null ? coverLayers(ln, k, f[k]) : [];
-    $('#readout').innerHTML = `at ${(ln.s[k] - ln.s[0]).toFixed(0)} m · road ${f[k] != null ? f[k].toFixed(2) + ' m' : '–'}${ln.h[k] != null ? ` (scan ${ln.h[k].toFixed(2)})` : ''}${ln.dropped?.[k] != null ? ` (reading ${ln.dropped[k].toFixed(2)} dropped by rule: ${ln.over[k] & 256 ? 'over_node, what is over the hidden roads meeting at this node' : ln.over[k] & 16 ? 'under_end, the ground under the road\'s own deck' : ln.over[k] & 32 ? 'beside_end, the rim of a cut beside the road' : ln.over[k] & 64 ? 'over_both, what is over the road (its own surface seen on both sides)' : ln.over[k] & 128 ? 'zone_cut_gap, the bare-earth DEM past a deck, outside the scan zone' : ln.over[k] & 8 ? 'over_end, the surface over the road at the end of a hidden stretch' : 'over_road, the deck of something over the road'})` : ''} · DEM ${ln.dem[k] != null ? ln.dem[k].toFixed(2) : '–'}${deck.length ? ` · deck over it ${Math.min(...deck).toFixed(2)} (gap ${(Math.min(...deck) - f[k]).toFixed(2)} m)` : ''} · ${esc(stWord(ln.state[k]))}`; },
+    $('#readout').innerHTML = `at ${(ln.s[k] - ln.s[0]).toFixed(0)} m · road ${f[k] != null ? f[k].toFixed(2) + ' m' : '–'}${ln.h[k] != null ? ` (scan ${ln.h[k].toFixed(2)})` : ''}${ln.dropped?.[k] != null ? ` (reading ${ln.dropped[k].toFixed(2)} dropped by rule: ${ln.over[k] & 256 ? 'over_node, what is over the hidden roads meeting at this node' : ln.over[k] & 16 ? 'under_end, the ground under the road\'s own deck' : ln.over[k] & 32 ? 'beside_end, the rim of a cut beside the road' : ln.over[k] & 64 ? 'over_both, what is over the road (its own surface seen on both sides)' : ln.over[k] & 128 ? 'zone_cut_gap, the bare-earth DEM past a deck, outside the scan zone' : ln.over[k] & 8 ? 'over_end, the surface over the road at the end of a hidden stretch' : 'over_road, the deck of something over the road'})` : ''}${ln.added?.[k] ? ` · ${ADDED_WORD[ln.added[k]] || 'a point added at the junction'}` : ''} · DEM ${ln.dem[k] != null ? ln.dem[k].toFixed(2) : '–'}${deck.length ? ` · deck over it ${Math.min(...deck).toFixed(2)} (gap ${(Math.min(...deck) - f[k]).toFixed(2)} m)` : ''} · ${esc(stWord(ln.state[k]))}`; },
   onPinDrag: (key, h, done) => setPinH(key, h, done),
   onPinSelect: key => selectPin(key),
   onAdd: (s, h) => { if (SEL.li != null) addPinAt(SEL.li, s, h); },
@@ -351,7 +358,7 @@ const chart = new Chart($('#chart'), {
 const nearS = (ln, s) => { let k = 0, b = Infinity; for (let i = 0; i < ln.n; i++) { const d = Math.abs(ln.s[i] - s); if (d < b) { b = d; k = i; } } return k; };
 function chartData() {
   if (SEL.li == null) return null; const li = SEL.li, ln = UD.lines[li], f = finalOf(li);
-  const runs = SOL.runs.filter(r => r.line === ln.id), pins = allPins().filter(P => P.li === li).map(P => ({ key: P.key, s: P.s, h: P.h }));
+  const runs = SOL.runs.filter(r => r.line === ln.id), pins = allPins().filter(P => P.li === li).map(P => ({ key: P.key, s: P.s, h: P.h, preview: !!P.a._preview }));
   const cross = []; const ws = new Set(ln.way);
   for (const c of SOL.crossings || []) { const mine = ws.has(c.a) ? 'a' : ws.has(c.b) ? 'b' : null; if (!mine) continue; const k = nearestK(ln, c.x, c.z);
     const hs = mine === 'a' ? c.h_a : c.h_b, ho = mine === 'a' ? c.h_b : c.h_a; cross.push({ s: ln.s[k], h: ho, hself: hs, gap: Math.abs(ho - hs), warn: c.warn.length > 0 }); }
@@ -399,6 +406,7 @@ function addPinAt(li, s, h) {
 }
 function setPinH(key, h, done) {
   const P = allPins().find(q => q.key === key); if (!P) return;
+  if (P.a._preview) { if (done) flash('That pin is part of the proposal being shown. Press Use it to make its answers yours, then change them.'); buildPins(); chartSel(); return; }
   if (locked(P.a)) { if (done) flash('That answer is accepted (locked). Unlock it in the list to change it.'); buildPins(); chartSel(); return; }
   if (!DRAGGING) { snap(); DRAGGING = true; } P.a.pins[P.i].h = +h.toFixed(2); if (done) DRAGGING = false;
   buildPins(); solveSoon(); if (done) panels();
@@ -406,6 +414,7 @@ function setPinH(key, h, done) {
 let DRAGGING = false;
 function delPin() {
   const P = allPins().find(q => q.key === SELPIN); if (!P) { flash('Select a pin first (click it).'); return; }
+  if (P.a._preview) { flash('That pin is part of the proposal being shown. Press Use it first.'); return; }
   if (locked(P.a)) { flash('That answer is accepted (locked). Unlock it first.'); return; }
   snap(); P.a.pins.splice(P.i, 1); SELPIN = null; if (!P.a.pins.length && P.a._session) ANSW = ANSW.filter(q => q !== P.a); changed();
 }
@@ -422,13 +431,13 @@ const _solved = () => { if (UD && UD.unit.status === 'closed') header(); };
 let INFL = false, PEND = false;
 async function solveSoon() {
   if (INFL) { PEND = true; return; } INFL = true; status('solving…');
-  try { const r = await J(`/api/unit/${UD.unit.id}/solve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ answers: ANSW.map(clean), use_over: USE_OVER() }) }); SOL = r.solved; }
+  try { const r = await J(`/api/unit/${UD.unit.id}/solve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ answers: viewAnsw().map(clean), use_over: USE_OVER() }) }); SOL = r.solved; }
   catch (e) { flash('Solve failed: ' + e.message); }
   INFL = false; buildRoads(); buildTies(); buildMatches(); chartUpdate(); if (!DRAGGING) { _solved(); panels(); } status(dirty() ? 'unsaved changes' : '');
   if (PEND) { PEND = false; solveSoon(); }
 }
 function chartUpdate() { const d = chartData(); if (!d) return; if (chart.drag) chart.update({ line: d.line, final: d.final, role: d.role, runs: d.runs, cross: d.cross, rel: d.rel, relEdit: d.relEdit, others: d.others }); else chartSel(); }
-const clean = a => { const o = { ...a }; delete o._session; delete o._uid; return o; };
+const clean = a => { const o = { ...a }; delete o._session; delete o._uid; delete o._preview; return o; };
 async function save(accept) {
   if (accept) {
     const todo = ANSW.filter(a => !locked(a));
@@ -440,7 +449,8 @@ async function save(accept) {
   const saved = JSON.parse(SAVED), ids = new Set(ANSW.map(a => a.id));
   const del = saved.filter(a => !ids.has(a.id)).map(a => a.id), up = ANSW.filter(a => JSON.stringify(a) !== JSON.stringify(saved.find(q => q.id === a.id))).map(clean);
   try { const r = await J(`/api/unit/${UD.unit.id}/save`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ upsert: up, delete: del, use_over: USE_OVER() }) });
-    SOL = r.solved; ANSW = r.answers.map(a => structuredClone(a)); SAVED = JSON.stringify(ANSW); UNDO = []; flash(accept ? 'Accepted and saved.' : 'Saved as draft.');
+    SOL = r.solved; ANSW = r.answers.map(a => structuredClone(a)); SAVED = JSON.stringify(ANSW); UNDO = []; PREV = null; flash(accept ? 'Accepted and saved.' : 'Saved as draft.');
+    if (r.proposals) PROPS = r.proposals; const mq = Q.units.find(u => u.id === UD.unit.id); if (mq) { mq.pw = PROPS.filter(p => p.status === 'waiting').length; posLine(); propLine(); }
     const act = ANSW.filter(a => a.kind !== 'note'), me = Q.units.find(u => u.id === UD.unit.id);
     if (me) me.pg = act.some(a => a.status === 'draft') ? 'draft' : act.length ? 'accepted' : null; $('#prog').innerHTML = progLine(); patOptions(); }
   catch (e) { flash('Save failed: ' + e.message); if (accept) for (const a of ANSW) if (!JSON.parse(SAVED).find(q => q.id === a.id && q.status === 'accepted')) a.status = 'draft'; }
@@ -618,6 +628,72 @@ addEventListener('keydown', e => {
 });
 addEventListener('beforeunload', e => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
 
+// ------------------------------------------------------------------ proposals (proposals.json: a sweep's proposed answers; the owner takes or leaves them)
+// Never saved by themselves: Show it solves and draws them on top of the owner's answers (nothing saved), Use it copies them
+// in as the owner's drafts (carrying "proposal": <id>), Not right records a short reason so the proposal is not offered again.
+const CONF_WORD = { high: 'high confidence', medium: 'medium confidence', low: 'low confidence' };
+const pct = v => v == null ? '–' : `${Math.abs(v).toFixed(1)}%`;
+const usedHere = p => ANSW.some(a => a.proposal === p.id);
+const OPENED = new Set();
+function posLine() { const u = LIST[IDX]; $('#pos').innerHTML = `${IDX + 1} of ${LIST.length}${u?.pw ? ' <a href="#" id="toProp" class="pmark" title="A proposed answer is waiting for this place: show it (top of the Answer panel)">● proposal</a>' : ''}`;
+  $('#toProp')?.addEventListener('click', e => { e.preventDefault(); $('#propBox').scrollIntoView({ block: 'start', behavior: 'smooth' }); }); }
+function propLine() {
+  const P = Q.proposals || { waiting: 0, places: 0, total: 0 }, el = $('#propLine'); if (!el) return;
+  const w = Q.units.filter(u => u.pw > 0).length;
+  el.innerHTML = P.total ? `<span class="pmark">●</span> <b>${w}</b> place${w === 1 ? ' has' : 's have'} a proposed answer waiting · <a href="/view/proposals.html">all proposals</a>${w ? ' <button id="nextProp" title="Go to the next place with a proposed answer waiting">Next with a proposal ›</button>' : ''}`
+    : '<span class="hint">No proposed answers yet · <a href="/view/proposals.html">proposals</a></span>';
+  $('#nextProp')?.addEventListener('click', nextProp);
+}
+function nextProp() {
+  for (let d = 1; d <= LIST.length; d++) { const k = (IDX + d) % LIST.length; if (LIST[k].pw > 0) { go(k); return; } }
+  $('#stSel').value = 'prop'; $('#arSel').value = ''; $('#patSel').value = ''; patOptions(); buildList(); go(0);
+}
+function showProp(p) {   // toggles the preview
+  if (PREV && PREV.id === p.id) { PREV = null; flash('Proposal hidden: showing your answers only.'); }
+  else { PREV = { id: p.id, answers: p.answers.map((a, i) => ({ ...structuredClone(a), id: `preview-${p.id}-${i}`, status: 'draft', _preview: true })) }; flash('Showing the proposal on the 3D view and the chart (blue pins). Nothing is saved.'); }
+  $('#previewBanner').hidden = !PREV; buildPins(); panels(); solveSoon();
+}
+function useProp(p) {
+  if (usedHere(p)) { flash('Its answers are already in your list below.'); return; }
+  snap(); PREV = null; $('#previewBanner').hidden = true;
+  for (const a of p.answers) ANSW.push({ ...structuredClone(a), id: nid(), status: 'draft', by: 'owner', reason: a.reason || p.reason, proposal: p.id, _session: true });
+  changed(); flash('The proposal\'s answers are now your drafts (below): change them as you like, then Save draft or Accept.');
+}
+async function propPost(p, what, body = {}) {
+  const R = await J(`/api/proposals/${encodeURIComponent(p.id)}/${what}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  PROPS = R.proposals.filter(q => q.place === UD.unit.id);
+  const me = Q.units.find(u => u.id === UD.unit.id); if (me) me.pw = PROPS.filter(q => q.status === 'waiting').length;
+  Q.proposals = { ...(Q.proposals || {}), total: R.proposals.length }; posLine(); propLine(); return R;
+}
+async function rejectProp(p) {
+  const t = prompt('What is not right about this proposal? (a few words; it will not be offered again)'); if (!t || !t.trim()) return;
+  try { await propPost(p, 'reject', { reason: t.trim() }); if (PREV && PREV.id === p.id) { PREV = null; $('#previewBanner').hidden = true; solveSoon(); } flash('Noted: the proposal is not offered again.'); }
+  catch (e) { flash('Could not record it: ' + e.message); }
+  panels();
+}
+function propBox() {
+  const el = $('#propBox'); if (!el) return; if (!PROPS.length) { el.innerHTML = ''; return; }
+  const word = p => p.status === 'used' ? 'its answers are your drafts' : p.status === 'accepted' ? 'you accepted its answers' : p.status === 'rejected' ? `you said it is not right: “${p.why}”` : `not offered: ${p.why}`;
+  el.innerHTML = PROPS.map((p, i) => {
+    if (p.status === 'waiting' && !usedHere(p)) {
+      const on = PREV && PREV.id === p.id, b = p.before || {}, a = p.after || {};
+      const tip = `Before: ${(b.warnings || []).join('; ') || 'no warnings'}\nAfter: ${(a.warnings || []).join('; ') || 'no warnings'}`;
+      return `<div class="prop ${p.confidence}"><div class="top"><b>Proposed answer</b><span class="conf">${CONF_WORD[p.confidence]}</span><span class="hint">${esc(p.recipe)}</span></div>
+        <p>${esc(p.reason)}</p>
+        <div class="nums" title="${esc(tip)}">steepest ${pct(b.steepest_pct)} → <b>${pct(a.steepest_pct)}</b> · warnings ${(b.warnings || []).length} → <b>${(a.warnings || []).length}</b></div>
+        ${p.left_open ? `<div class="left">Still needs you: ${esc(p.left_open)}</div>` : ''}
+        <div class="hint">${p.answers.map(q => esc(KIND_WORD[q.kind] || q.kind) + (q.pins?.length ? ` (${q.pins.length} pin${q.pins.length > 1 ? 's' : ''})` : '')).join(', ')}</div>
+        <div class="row"><button data-i="${i}" data-act="show" class="${on ? 'on' : ''}" title="Show its answers on the 3D view and the chart, without saving (press again to hide)">Show it</button><button data-i="${i}" data-act="use" class="pri" title="Copy its answers in as your drafts, to change, save or accept as usual">Use it</button><button data-i="${i}" data-act="no" title="Say in a few words what is wrong; it will not be offered again">Not right…</button></div></div>`;
+    }
+    const st = usedHere(p) && p.status === 'waiting' ? 'its answers are in your list (not saved yet)' : word(p);
+    return `<div class="prop done ${p.status}"><span class="hint">Proposal “${esc(p.recipe)}”: ${esc(st)}</span>${p.status === 'rejected' ? ` <button data-i="${i}" data-act="again">Offer it again</button>` : ''}</div>`;
+  }).join('');
+  el.querySelectorAll('button').forEach(b => b.onclick = () => { const p = PROPS[+b.dataset.i];
+    if (b.dataset.act === 'show') showProp(p); else if (b.dataset.act === 'use') useProp(p); else if (b.dataset.act === 'no') rejectProp(p);
+    else if (b.dataset.act === 'again') propPost(p, 'unreject').then(() => panels()).catch(e => flash('Could not: ' + e.message)); });
+  for (const p of PROPS) if (p.status === 'waiting' && !p.opened && !OPENED.has(p.id)) { OPENED.add(p.id); propPost(p, 'opened').catch(e => console.warn('review: could not mark proposal opened', e)); }   // (counts towards its group's bulk accept)
+}
+
 // ------------------------------------------------------------------ panels
 function header() {
   const U = UD.unit, nm = U.names?.length ? U.names.slice(0, 3).join(' / ') : (U.group_name || 'an unnamed road');
@@ -683,9 +759,9 @@ function links() {
 function fmtStretch(a) { return a.stretches.slice(0, 4).map(s => `#${s.way} ${s.from_m.toFixed(0)}–${s.to_m.toFixed(0)} m`).join(', ') + (a.stretches.length > 4 ? ` +${a.stretches.length - 4}` : ''); }
 function levelWord(L, a) { if (a?.kind === 'match') return `with #${(a.match?.ways || []).slice(0, 3).join(', #')}${(a.match?.ways || []).length > 3 ? '…' : ''}`; if (!L) return ''; if (L.surface) return L.surface === 'deck' ? 'follows the deck' : 'follows the scan\'s ground'; if (L.one_deck) return 'both directions are one deck'; const r = L.under ? 'under' : 'over'; return `${r} ${(L.under || L.over).slice(0, 4).map(w => '#' + w).join(', ')}${(L.under || L.over).length > 4 ? '…' : ''}${L.min_gap_m ? `, at least ${L.min_gap_m} m apart` : ''}`; }
 function panels() {
-  const S = SOL, U = UD.unit;
+  const S = SOL, U = UD.unit; propBox();
   // results
-  const row = (r, i) => `<tr data-i="${i}" class="${SEL.run === i ? 'sel' : ''}${moved(r) ? ' moved' : ''}"><td>${esc(r.name)}${r.deferred ? ' <span class="hint">(deferred)</span>' : ''}${r.pins ? ` · ${r.pins} pin${r.pins > 1 ? 's' : ''}` : ''}${moved(r) ? ` <span class="mv" title="How far this stretch moved from its saved solve because of the change on this page (not saved yet)">moved ${r.moved_m >= 99 ? '(newly solved or unsolved)' : r.moved_m.toFixed(2) + ' m'} by this change${r.line == null ? ', outside this view' : ''}</span>` : ''}</td><td>${r.len_m} m</td>
+  const row = (r, i) => `<tr data-i="${i}" class="${SEL.run === i ? 'sel' : ''}${moved(r) ? ' moved' : ''}"><td>${esc(r.name)}${r.node_only ? ' <span class="hint">(its end at the junction, solved with this place)</span>' : ''}${r.deferred ? ' <span class="hint">(deferred)</span>' : ''}${r.pins ? ` · ${r.pins} pin${r.pins > 1 ? 's' : ''}` : ''}${moved(r) ? ` <span class="mv" title="How far this stretch moved from its saved solve because of the change on this page (not saved yet)">moved ${r.moved_m >= 99 ? '(newly solved or unsolved)' : r.moved_m.toFixed(2) + ' m'} by this change${r.line == null ? ', outside this view' : ''}</span>` : ''}</td><td>${r.len_m} m</td>
     <td class="${Math.abs(r.max_grade_pct) > UD.limits.grade_max_pct && !r.deferred ? 'bad' : ''}">${Math.abs(r.max_grade_pct).toFixed(1)}%</td><td class="${r.min_gap_m != null && r.min_gap_m < UD.limits.gap_min_m && !r.deferred ? 'bad' : ''}">${r.min_gap_m != null ? r.min_gap_m.toFixed(1) + ' m' : '–'}</td></tr>`;
   // grouped by place: this place first, then the others in view (all editable here), then the places solved together with
   // this one that are outside the view (their stretches only when the unsaved change moves them by more than 5 cm)

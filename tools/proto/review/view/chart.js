@@ -120,7 +120,7 @@ export class Chart {
     // pins
     for (const p of pins) {
       const x = X(p.s), y = Y(p.h), sel = this.L.selPin === p.key;
-      g.fillStyle = COL.pin; g.strokeStyle = sel ? '#fff' : '#111'; g.lineWidth = sel ? 2.5 : 1.5; g.beginPath(); g.arc(x, y, sel ? 7 : 6, 0, 7); g.fill(); g.stroke();
+      g.fillStyle = p.preview ? '#7fdcff' : COL.pin; /* (blue: a proposal being shown, not saved) */ g.strokeStyle = sel ? '#fff' : '#111'; g.lineWidth = sel ? 2.5 : 1.5; g.beginPath(); g.arc(x, y, sel ? 7 : 6, 0, 7); g.fill(); g.stroke();
       if (sel || (this.drag && this.drag.key === p.key)) { g.fillStyle = COL.pin; g.font = '600 12px system-ui'; g.fillText(`${p.h.toFixed(2)} m`, x + 10, y - 10); }
     }
     if (this.hover != null) { const x = X(S[this.hover]); g.strokeStyle = 'rgba(255,255,255,0.4)'; g.lineWidth = 1; g.beginPath(); g.moveTo(x, G.mt); g.lineTo(x, yb); g.stroke(); }

@@ -16,17 +16,19 @@
       <button id="next" title="Next place (→)">&#8250;</button>
     </div>
     <div class="filters">
-      <select id="stSel" title="Which places"><option value="open">needs a decision</option><option value="closed">closed by a default</option><option value="all">every place</option></select>
+      <select id="stSel" title="Which places"><option value="open">needs a decision</option><option value="closed">closed by a default</option><option value="all">every place</option><option value="prop">with a proposed answer waiting</option></select>
       <select id="arSel" title="Today's baked game area or the new area"><option value="">both areas</option><option value="baked">today's baked area</option><option value="new">new area</option></select>
     </div>
     <div class="filters">
       <select id="patSel" title="Show only one kind of place (in the queue's order of work)"></select>
     </div>
     <div id="prog" class="hint"></div>
+    <div id="propLine"></div>
     <section id="head"></section>
     <section id="links"></section>
     <section id="actions">
       <h3>Answer</h3>
+      <div id="propBox"></div>
       <div class="hint" id="selHint">Click a road to select it. Orange roads are the unresolved ones.</div>
       <div class="btns">
         <button id="aPin" title="Then click an orange road (3D or chart) to put a height pin there (P)">Add pin</button>
@@ -72,6 +74,7 @@
         <div id="pinTip" hidden></div>
         <div id="status"></div>
         <div id="mode" hidden></div>
+        <div id="previewBanner" hidden>Showing a proposed answer (blue pins) · not saved · press Show it again to hide</div>
       </div>
       <div id="gutter" hidden></div>
       <div id="mapPane" hidden>

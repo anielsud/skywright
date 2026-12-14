@@ -1,5 +1,47 @@
 # Road review: deciding the "decide" places one at a time
 
+## proposals.json (answers proposed by a sweep, for the owner to take or leave)
+
+Proposed answers NEVER go into `answers.json`: the owner's page holds the answers in memory while editing, and the owner
+alone accepts. A sweep writes `tools/proto/review/proposals.json` (or `REVIEW_PROPOSALS=<path>`), whole, atomically (write a
+temp file, then rename), in exactly this format:
+
+```json
+{"proposals": [ {
+  "id": "p-R0869-ends-meet",                 // unique, stable across rewrites of the file (the owner's decisions are kept by id)
+  "unit": "R0869",                           // the place (unit id); if the id is gone after a snapshot change, the answers' ways find it
+  "confidence": "high",                      // high | medium | low
+  "recipe": "short name",                    // what kind of fix (proposals are grouped by recipe and confidence)
+  "reason": "One or two plain sentences: what was done and why it is believed right.",
+  "answers": [ {"kind": "pins", "stretches": [{"way": 359243368, "from_m": 0, "to_m": 29.0}],
+                "pins": [{"way": 359243368, "at_m": 0, "h": 15.8}], "reason": "..."} ],
+                                             // answer objects exactly as answers.json takes them (kind, stretches, pins, level,
+                                             // match, reason ...), WITHOUT status (and without id: the page gives them ids)
+  "before": {"steepest_pct": 9.4, "warnings": ["grade 9.4% (> 8%)"]},   // the place's solve without the proposal
+  "after":  {"steepest_pct": 6.1, "warnings": []},                      // ... and with it
+  "left_open": "what still needs the owner, or null"
+} ] }
+```
+
+- On every read the server checks each proposal: the fields above (`confidence` one of the three; `answers` a non-empty
+  list) and every answer through `answers.py validate()`. An invalid proposal is skipped and reported (server log, the
+  queue page's "skipped" line), never fatal. A `status` in a proposed answer is ignored (they always arrive as drafts).
+- A proposal is **stale** (shown greyed, never offered) when its answers no longer attach (a way or a distance gone after a
+  snapshot change, or its place gone) or when the owner has since answered its place (an answer not from this proposal on
+  the place's ways, notes aside).
+- The owner's decisions are kept beside it in `proposals_decisions.json` (`<proposals stem>_decisions.json`; never written
+  by a sweep): which proposals were opened, rejected (with the reason) and bulk-accepted. Answers taken from a proposal carry
+  `"proposal": "<id>"` in answers.json (and `"bulk": "<bulk id>"` when accepted in bulk), so a status is derived, not stored:
+  **waiting** (offered), **used** (its answers are drafts in answers.json), **accepted** (all its answers accepted),
+  **rejected**, **stale**.
+- The page: a box at the top of the Answer panel (reason, confidence, before -> after) with **Show it** (preview on the 3D
+  view and the chart, nothing saved; toggles), **Use it** (copies the answers in as drafts, to edit, save or accept as
+  usual) and **Not right** (asks a short reason; not offered again). The queue page (`/view/proposals.html`, linked from
+  the rail) lists all proposals by recipe and confidence with filters; **Accept all waiting in this group** is enabled once
+  at least 5 of the group (all of them if fewer; stale ones do not count) have been opened, writes the answers as accepted with reason "accepted in
+  bulk from proposal <recipe>", and **Undo this bulk accept** removes exactly those answers (one step; any you have changed
+  since are kept and named).
+
 The owner's tool for the work units of the New York road rebuild that the rules cannot settle (`PIPELINE.md`; queue in
 `~/.cache/skywright-real/nyc/planimetric/city/queue/`). Per unit: what the 2017 scan measured, what is unresolved and why, an
 answer authored as a few height pins or a level choice, and the re-solved result at once.
@@ -12,8 +54,11 @@ $V -I tools/proto/review/test_groups.py      # places solved together, through t
 $V -I tools/proto/review/test_release.py     # a release frees the readings, moves the fixed end; deleting it restores the solve exactly
 $V -I tools/proto/review/test_takeover.py    # take-overs of no-reading, ground and default-closed stretches: solvable, pinnable, local, undone exactly
 $V -I tools/proto/review/test_match.py       # a match ties two roads within 2 cm, respects pins, stays local, joins their groups, undone exactly
+$V -I tools/proto/review/test_nodes.py       # roads reach their end nodes (R0869): drawn and solved to the node, a join there, one height
+$V -I tools/proto/review/test_proposals.py   # proposals: checks on reading, Show it saves nothing, Use it / Not right, bulk accept + undo, stale
 REVIEW_ANSWERS=/tmp/scratch.json $V -I tools/proto/review/serve.py 8377     # experiments: another answers file, another port
-                                             # (REVIEW_VIEW=<dir>: serve the page from another copy of view/)
+                                             # (REVIEW_VIEW=<dir>: serve the page from another copy of view/;
+                                             #  REVIEW_PROPOSALS=<path>: another proposals file, its decisions beside it)
 $V -I tools/proto/review/snapshot.py         # re-snapshot the city products (after the other runs finish), then restart serve.py
 ./tools/proto/review/shots.sh OUTDIR "R0082&w=68325078&sel=46590816&view=north"   # headless screenshots (PORT=8377 for a scratch server;
                                                                                    # the page's console lines land beside each PNG)
@@ -25,9 +70,10 @@ $V -I tools/proto/review/snapshot.py         # re-snapshot the city products (af
 | `answers.py` | load / validate / atomic save (keeps `answers.json.bak`); `seed` converted `roadmesh/corrections.json` |
 | `data.py` | per-unit data from a **snapshot** of the city products (`<cache>/review/snap/`, never the live files) |
 | `solve_unit.py` | the local solve for one unit and its report (grades, clearances, warnings) |
+| `proposals.py`, `proposals.json` | a sweep's proposed answers (format at the top), their checks and status; the owner's decisions in `proposals_decisions.json` (not committed) |
 | `serve.py` | the server (standard library; numpy/scipy for the solve), port 8375 |
-| `view/` | the page (three.js from `/vendor/`, `stages/view/util.js` helpers) |
-| `test_locality.py`, `test_groups.py`, `test_release.py`, `test_takeover.py`, `test_match.py`, `snapshot.py`, `shots.sh` | as above |
+| `view/` | the page (three.js from `/vendor/`, `stages/view/util.js` helpers); `view/proposals.html` the proposals queue |
+| `test_locality.py`, `test_groups.py`, `test_release.py`, `test_takeover.py`, `test_match.py`, `test_nodes.py`, `test_proposals.py`, `snapshot.py`, `shots.sh` | as above |
 
 ## Using the page
 
@@ -238,6 +284,24 @@ index, runs with their measured end samples, stations and heights), `roads.json`
 from Riverside Drive to US 9") and `crossings.json` (each crossing with the units it belongs to). Without them the tool falls
 back to rebuilding states from `queue/view/state.json` and membership from the unit boxes.
 
+
+**Roads reach their end nodes** (`data.Data._node_points`, 2026-12-14). `city/levels.py` samples each way at
+`linspace(0, L)` and, after a road's first way, drops the way's first sample in NODE order as the previous way's last; for a
+way the road runs against its node order that is the road-order END, so the way's end node had no sample of that road (and
+its start a duplicate). The road stopped one step (up to ~10 m) short of its end node, so the node was never one of its
+nodes: no join, and the road was drawn, charted and solved without its end (R0869: Morris Avenue stopped 5.8 m short of node
+368460, East 175th Street's last sample). On the 2026-12-14 00:20 snapshot: 2465 road ends (2057 of them at a node another
+road uses) and 1300 way ends inside roads. The loader adds a sample there, a copy of the sample another road has at the node
+when that one is a reading or a place's own (same node = same surface), else from the road's own neighbours (interpolated
+between two readings, a copy of an unmeasured neighbour, or at a road end its last sample without its reading); `added` per
+sample says which, and the chart's hover names it. Sample indices differ from `network/samples.npz` by these insertions
+(`D.src_index` maps back); `REVIEW_NODE_FIX=0` turns it off. 7 of the 555 open places move by more than 5 cm (R0726 Bruckner Boulevard
+9.5 m: its 2 m clearance warning goes; R0797's ramp: a 10.8% grade becomes 1.1%; R0520 Queensboro Bridge Approach 1.2 m:
+it now meets the bridge's height at their node; R0813, R0376: an open end now ends at a reading at the node), and R0784's
+open end too (by less than 5 cm). A run consisting only
+of such a junction point on a road meeting the place is listed "its end at the junction" (length 0). The proper fix is in
+levels.py (drop the road-order first sample of a reversed way); it changes the network and every product after it, so it
+waits for a full re-run.
 
 A snapshot made by `snapshot.py` under `<cache>/review/snap/` (APFS clones of `network/`, `observed/`, `queue/`,
 `ground/checked`), plus the stage-0 sources through `city/city.py` (points, outlines). The unit's samples, states and

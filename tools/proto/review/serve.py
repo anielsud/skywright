@@ -13,7 +13,13 @@ GET  /api/unit/<id>/outlines         city outlines (roadbed, median, transport_s
 POST /api/unit/<id>/solve            {answers: [...]}: solve with these answers in place of the saved ones with the same ids
                                      (nothing saved: for live dragging)
 POST /api/unit/<id>/save             {upsert: [...], delete: [ids]}: write answers.json (atomic, .bak), return the re-solved unit
-The unit's answer file is answers.json beside this script, or REVIEW_ANSWERS=<path> (a scratch copy for experiments).
+GET  /api/proposals                  every proposal (proposals.json) with its status, the recipe groups and their bulk gate
+POST /api/proposals/<id>/opened      the owner saw it on its place's page (counts towards a group's bulk gate)
+POST /api/proposals/<id>/reject      {reason}: not offered again;  .../unreject: offered again
+POST /api/proposals/bulk             {recipe, confidence}: accept every waiting proposal of the group (answers.json, accepted)
+POST /api/proposals/bulk/<id>/undo   remove that bulk accept's answers (those changed since are kept and named)
+The unit's answer file is answers.json beside this script, or REVIEW_ANSWERS=<path> (a scratch copy for experiments); the
+proposals file proposals.json, or REVIEW_PROPOSALS=<path> (its decisions file beside it, proposals.py).
 """
 import json, os, sys, threading, time, traceback, struct
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -23,7 +29,7 @@ from urllib.parse import urlparse, parse_qs
 HERE = Path(__file__).resolve().parent; REPO = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 import numpy as np
-import data, solve_unit, answers as ANS
+import data, solve_unit, answers as ANS, proposals as PR
 
 D = None; LOCK = threading.Lock()
 VIEW = Path(os.environ.get('REVIEW_VIEW', HERE / 'view'))     # (the page's files; another copy for experiments)
@@ -147,14 +153,20 @@ class H(BaseHTTPRequestHandler):
             if parts[0] != 'api': return self._send(404, {'error': 'not found'})
             if parts[1] == 'queue':
                 us = D.units()   # (road units; open ones in the final queue's order of work, then the closed ones)
-                with LOCK: pg = progress()
+                with LOCK: pg = progress(); PRS = PR.read(D, ANS.load()['answers'])
+                pw = {}
+                for p in PRS['proposals']:
+                    if p['status'] == 'waiting' and p['place']: pw[p['place']] = pw.get(p['place'], 0) + 1
                 fr = json.loads((REPO / 'assets/real/nyc/meta.json').read_text())
                 order = [p['pattern'] for p in D.Q['patterns']]
                 return self._send(200, dict(titles=D.titles, order=order, rules=D.rules, warnings=D.warnings, game=getattr(D, 'game_src', None),
                                             frame=dict(lat0=fr['lat0'], lon0=fr['lon0'], north=fr['north']), snapshot=(D.snap / 'SNAPSHOT_TIME').read_text().strip() if (D.snap / 'SNAPSHOT_TIME').exists() else '',
                                             units=[dict(id=U['id'], p=U['pattern'], wp=U.get('work_pattern') or U['pattern'], nm=U['names'][:3], gn=U['group_name'], e=U['effort'], q=U.get('queue_pos'),
                                                         wi=U.get('work_item'), st=U.get('status', 'open'), ar=U.get('area', 'baked'), rb=U.get('resolved_by'), pg=pg.get(U['id']),
-                                                        review=needs_review(U), L=U['len_m']['total'], bo=U['borough'], ways=U.get('ways', [])[:60]) for U in us]))
+                                                        review=needs_review(U), L=U['len_m']['total'], bo=U['borough'], ways=U.get('ways', [])[:60], pw=pw.get(U['id'], 0)) for U in us],
+                                            proposals=dict(waiting=sum(pw.values()), places=len(pw), total=len(PRS['proposals']), invalid=len(PRS['invalid']))))
+            if parts[1] == 'proposals':
+                with LOCK: return self._send(200, proposals_view())
             if parts[1] == 'way' and len(parts) >= 3:   # (#w=<OSM way id> deep links: the units holding that way, open first)
                 return self._send(200, dict(units=D.unit_for_way(int(parts[2]))))
             if parts[1] == 'unit' and len(parts) >= 3:
@@ -164,7 +176,7 @@ class H(BaseHTTPRequestHandler):
                 with LOCK: E = D.extract(uid)
                 over = parse_qs(u.query).get('over', ['0'])[0] == '1'
                 if what == '':
-                    with LOCK: R, touching = solved(uid, use_over=over)
+                    with LOCK: R, touching = solved(uid, use_over=over); PRS = PR.offered(PR.read(D, ANS.load()['answers']), uid)
                     U = D.U[uid]
                     lines = [{k: v for k, v in ln.items() if k not in ('nodes',)} for ln in E['lines']]
                     for ln in lines: ln['wmap'] = {str(k): v for k, v in ln['wmap'].items()}
@@ -174,7 +186,7 @@ class H(BaseHTTPRequestHandler):
                                                 link_m=25.0,
                                                 lines=lines, joins=E['joins'], crossings=E['crossings'], answers=touching, solved=R, merges=merges(uid),
                                                 limits=dict(grade_max_pct=100 * solve_unit.GRADE_MAX, gap_min_m=solve_unit.GAP_MIN, open_hold_m=solve_unit.OPEN_HOLD),
-                                                rule=D.rules.get(U['pattern']), game=getattr(D, 'game_src', None), warnings=D.warnings))
+                                                rule=D.rules.get(U['pattern']), game=getattr(D, 'game_src', None), warnings=D.warnings, proposals=PRS))
                 if what == 'points':
                     with LOCK: P = D.points(uid)
                     n = len(P['x']); xyz = np.empty((n, 3), np.float32); xyz[:, 0] = P['x']; xyz[:, 1] = P['y']; xyz[:, 2] = P['z']
@@ -194,6 +206,9 @@ class H(BaseHTTPRequestHandler):
         try:
             u = urlparse(self.path); parts = [q for q in u.path.split('/') if q]
             n = int(self.headers.get('Content-Length') or 0); body = json.loads(self.rfile.read(n) or b'{}')
+            if len(parts) >= 2 and parts[0] == 'api' and parts[1] == 'proposals':
+                with LOCK: code, out = proposals_post(parts[2:], body)
+                return self._send(code, out)
             if len(parts) == 4 and parts[0] == 'api' and parts[1] == 'unit' and parts[3] in ('solve', 'save'):
                 uid = parts[2]
                 if uid not in D.U: return self._send(404, {'error': f'no unit {uid}'})
@@ -206,10 +221,64 @@ class H(BaseHTTPRequestHandler):
                     except ValueError as e: return self._send(409, {'error': str(e)})
                     ANS.save(doc)
                     R, touching = solved(uid, use_over=bool(body.get('use_over')), keep=[a.get('id') for a in body.get('upsert', [])])
-                    return self._send(200, dict(solved=R, answers=touching))
+                    return self._send(200, dict(solved=R, answers=touching, proposals=PR.offered(PR.read(D, ANS.load()['answers']), uid)))
             return self._send(404, {'error': 'not found'})
         except Exception as e:
             traceback.print_exc(); self._send(500, {'error': str(e)})
+
+
+def proposals_view():
+    """the queue page's data: every proposal with its status, grouped by recipe and confidence, each group's bulk gate"""
+    R = PR.read(D, ANS.load()['answers']); groups = {}
+    for p in R['proposals']: groups.setdefault(PR.group_key(p), []).append(p['id'])
+    G = []
+    for (rc, cf), ids in sorted(groups.items(), key=lambda t: (t[0][0], PR.CONF.index(t[0][1]))):
+        op, need, g = PR.bulk_gate(R, rc, cf)
+        G.append(dict(recipe=rc, confidence=cf, ids=ids, opened=op, need=need, waiting=sum(1 for p in g if p['status'] == 'waiting'),
+                      bulks=[b for b in R['bulks'] if b['recipe'] == rc and b['confidence'] == cf and not b.get('undone_at')]))
+    return dict(R, groups=G, bulk_open=PR.BULK_OPEN)
+
+
+def proposals_post(parts, body):
+    """the owner's decisions on proposals (proposals_decisions.json) and bulk accepts (answers.json)"""
+    dec = PR.load_decisions()
+    if len(parts) == 2 and parts[1] in ('opened', 'reject', 'unreject'):
+        pid = parts[0]; R = PR.read(D, ANS.load()['answers'])
+        if not any(p['id'] == pid for p in R['proposals']): return 404, {'error': f'no proposal {pid}'}
+        if parts[1] == 'opened': dec['opened'].setdefault(pid, ANS.now())
+        elif parts[1] == 'reject':
+            why = str(body.get('reason') or '').strip()
+            if not why: return 400, {'error': 'say in a few words why it is not right'}
+            dec['rejected'][pid] = dict(reason=why, at=ANS.now())
+        else: dec['rejected'].pop(pid, None)
+        PR.save_decisions(dec); return 200, proposals_view()
+    if parts == ['bulk']:
+        rc, cf = body.get('recipe'), body.get('confidence'); R = PR.read(D, ANS.load()['answers'])
+        op, need, g = PR.bulk_gate(R, rc, cf)
+        if not g: return 404, {'error': f'no proposals in {rc} / {cf}'}
+        if op < need: return 409, {'error': f'open at least {need} of this group first ({op} opened)'}
+        todo = [p for p in g if p['status'] == 'waiting']
+        if not todo: return 409, {'error': 'nothing waiting in this group'}
+        bid = PR.new_bulk_id(); new = [a for p in todo for a in PR.answers_from(p, bulk=bid)]
+        doc = ANS.load(); ANS.apply(doc, new); ANS.save(doc)
+        saved = {a['id']: a for a in doc['answers'] if a.get('bulk') == bid}
+        dec['bulks'].append(dict(id=bid, recipe=rc, confidence=cf, at=ANS.now(), proposals=[p['id'] for p in todo], answers=sorted(saved),
+                                 cores={i: ANS._core(a) for i, a in saved.items()}))
+        PR.save_decisions(dec); return 200, dict(proposals_view(), bulk=bid, accepted=len(todo))
+    if len(parts) == 3 and parts[0] == 'bulk' and parts[2] == 'undo':
+        bid = parts[1]; b = next((q for q in dec['bulks'] if q['id'] == bid), None)
+        if b is None: return 404, {'error': f'no bulk accept {bid}'}
+        if b.get('undone_at'): return 409, {'error': f'{bid} was undone already'}
+        doc = ANS.load(); keep, gone = [], []
+        for a in doc['answers']:
+            if a.get('bulk') == bid and a['id'] in b['answers'] and a.get('status') == 'accepted' and ANS._core(a) == b['cores'].get(a['id']): gone.append(a['id'])
+            else:
+                keep.append(a)
+        kept = [a['id'] for a in keep if a.get('bulk') == bid]
+        doc['answers'] = keep; ANS.save(doc)    # (accepted answers are removed here on purpose: the undo of the owner's own bulk accept)
+        b.update(undone_at=ANS.now(), removed=gone, kept=kept); PR.save_decisions(dec)
+        return 200, dict(proposals_view(), removed=len(gone), kept=kept)
+    return 404, {'error': 'not found'}
 
 
 _MERGES = {}

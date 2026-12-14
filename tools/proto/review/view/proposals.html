@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Proposed answers</title>
+<link rel="stylesheet" href="/view/style.css">
+<style>
+  body { overflow-y: auto; }
+  #pq { max-width: 1180px; margin: 0 auto; padding: 14px 18px 40px; }
+  #pq h1 { font-size: 18px; margin: 0 0 4px; } #pq .top { display: flex; gap: 14px; align-items: baseline; flex-wrap: wrap; }
+  #pq .filters { margin: 10px 0; } #pq .filters input { flex: 1; min-width: 120px; }
+  .grp { border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; background: var(--panel); }
+  .grp > header { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  .grp > header h2 { font-size: 14px; margin: 0; } .grp .gate { color: var(--mut); font-size: 12px; } .grp header .sp { flex: 1; }
+  table.pt { width: 100%; border-collapse: collapse; font-size: 12px; } table.pt td, table.pt th { padding: 4px 8px; border-bottom: 1px solid #23272d; text-align: left; vertical-align: top; }
+  table.pt th { color: var(--mut); font-weight: 500; } table.pt tr.stale td, table.pt tr.rejected td { opacity: 0.55; }
+  table.pt td.reason { max-width: 460px; } table.pt tr.open { cursor: pointer; } table.pt tr.open:hover td { background: #1f2b38; }
+  .pill { display: inline-block; padding: 1px 7px; border-radius: 9px; font-size: 11px; background: #2a2f36; }
+  .pill.waiting { background: #23404e; color: #bfe9ff; } .pill.used { background: #3a3320; color: #e2b84a; } .pill.accepted { background: #1f3a2b; color: var(--ok); }
+  .pill.rejected { background: #43262a; color: #f3b0b0; } .pill.stale { background: #2a2f36; color: var(--mut); }
+  .seen { color: #7fdcff; font-size: 11px; } .bulk { font-size: 12px; color: var(--mut); padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  #skipped { color: #ffc861; font-size: 12px; } #msg { color: #ffd772; min-height: 1.2em; font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="pq">
+  <div class="top"><h1>Proposed answers</h1><a href="/">back to the places</a><span id="counts" class="hint"></span></div>
+  <p class="hint">A sweep proposes answers in <code>proposals.json</code>; none of them is saved until you take it. Open a place (click its row) to see
+    the proposal shown on the 3D view and the chart, then Use it, change it, or say it is not right. Once you have opened at least 5 proposals of a
+    group (all of them if fewer), you can accept every waiting one of that group at once, and undo that in one step.</p>
+  <div id="skipped"></div>
+  <div class="filters">
+    <select id="fSt" title="Which proposals"><option value="">every status</option><option value="waiting" selected>waiting</option><option value="used">used</option><option value="accepted">accepted</option><option value="rejected">not right</option><option value="stale">stale</option></select>
+    <select id="fConf" title="Confidence"><option value="">every confidence</option><option value="high">high</option><option value="medium">medium</option><option value="low">low</option></select>
+    <select id="fRec" title="Recipe"><option value="">every recipe</option></select>
+    <input id="fText" type="text" placeholder="place or road name">
+  </div>
+  <div id="msg"></div>
+  <div id="groups"></div>
+</div>
+<script type="module" src="/view/proposals.js"></script>
+</body>
+</html>

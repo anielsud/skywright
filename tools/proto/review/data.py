@@ -30,6 +30,7 @@ NEUTRAL = 1                      # an unknown state name in the map file: treate
 VERDICT = ['no-data', 'seen-ground', 'seen-deck', 'hidden']
 TAGCLS = ['ground', 'deck', 'under', 'tunnel']
 MARGIN = 60.0          # m around the unit's bbox
+NODE_FIX = os.environ.get('REVIEW_NODE_FIX', '1') != '0'   # (Data._node_points: the road ends the network's sampling leaves out)
 OBS_KEYS = ('verdict', 'h', 'src', 'jump', 'dem', 'g_c', 'g_b', 'd_top', 'd_low', 'dc_top', 'dc_low', 'over1', 'n_surf', 'hw', 'wi', 'L')
 
 
@@ -71,8 +72,107 @@ class Data:
         self.sg = np.load(self.snap / 'observed/sample_group.npy')
         self.warnings = []
         self._export()
+        self.added = np.zeros(len(self.x), np.int8); self.src_index = np.arange(len(self.x)); self.node_fix = dict(on=False)
+        if NODE_FIX: self._node_points()
         if self.X is None: self._state_tree()
         self.cache = {}
+
+    # ---------------------------------------------------------------- the road ends the network's sampling leaves out
+    def _node_points(self):
+        """Add a sample at every way end (an OSM node where a road ends, or where one of its ways meets the next) that has no
+        sample of that road, so every road reaches its nodes in the drawing, the chart and the solve, and a node where two
+        roads meet is a join on both, whichever road the scan sample there belongs to.
+
+        Why (2026-12-14): city/levels.py samples each way at linspace(0, L) and drops the way's first sample in NODE order
+        after the road's first way (it is the previous way's last). For a way the road runs against its node order that is
+        the road-order END of the way, so its end node gets no sample: the road stops one step (up to ~10 m) short, e.g.
+        R0869 Morris Avenue 5.8 m short of node 368460, where East 175th Street's last sample is (and the way's start gets a
+        duplicate of the previous way's last sample). Fixed here in the loader, without touching the network products.
+
+        Each added sample takes, in this order: a copy of the scan sample another road has at that node when that sample is
+        a reading or a place's own (same node = same surface: its reading, state and place; code 1 in `added`); else, mid-road, the reading interpolated between the
+        road's own two neighbours when both are readings (code 3) or a copy of the unmeasured neighbour (code 2); else, at a
+        road end, a copy of the road's own last sample, without its reading if it had one (code 4: no reading is made up).
+        Its own road's attributes (road, way, tag class, width, OSM layer) are its own. Sample indices then differ from
+        network/samples.npz: src_index maps back (-1 for added samples). REVIEW_NODE_FIX=0 turns this off."""
+        from scipy.spatial import cKDTree
+        N = len(self.x); ins = {}
+        for r, seq in enumerate(self.road_ways):
+            a, b = int(self.rst[r]), int(self.ren[r]); S = self.s[a:b]
+            for wj, fwd, off in seq:
+                w = self.ways[wj]; L = w['len']; last = len(w['nidx']) - 1
+                for sb, kk in ((off, 0 if fwd else last), (off + L, last if fwd else 0)):
+                    j = int(np.searchsorted(S, sb))
+                    if any(0 <= q < len(S) and abs(S[q] - sb) <= 0.3 for q in (j - 1, j)): continue
+                    key = (r, round(sb, 1))
+                    if key not in ins: ins[key] = (a + j, r, float(sb), wj, int(w['nidx'][kk]), float(w['x'][kk]), float(w['z'][kk]))
+        ins = sorted(ins.values(), key=lambda t: (t[0], t[1]))
+        if not ins: self.node_fix = dict(on=True, added=0); return
+        n_end = sum(1 for t in ins if t[0] in (int(self.rst[t[1]]), int(self.ren[t[1]])))
+        T = cKDTree(np.c_[self.x, self.z]); O = self.O; X = self.X
+        meas = lambda g: O['verdict'][g] in (1, 2) and np.isfinite(O['h'][g])
+        unit = (lambda g: int(X['unit'][g])) if X is not None else (lambda g: -1)
+        spec, codes = [], []
+        for pos, r, sb, wj, nid, nx, nz in ins:
+            a, b = int(self.rst[r]), int(self.ren[r])
+            own = pos - 1 if pos - 1 >= a else pos
+            # (only a sample that says something about the surface there: a reading, or a place's own sample; another road's
+            # eased or plain unmeasured sample would cut this road's hidden run in two, e.g. R0603 Laurel Hill Boulevard)
+            cand = [g for g in T.query_ball_point([nx, nz], 0.5) if int(self.road[g]) != r and (meas(g) or unit(g) >= 0)]
+            if cand:
+                g = min(cand, key=lambda q: (math.hypot(self.x[q] - nx, self.z[q] - nz), q)); spec.append(('copy', g, own)); codes.append(1); continue
+            if a <= pos - 1 and pos < b:      # mid-road: both neighbours on this road
+                p, q = pos - 1, pos; t = (sb - self.s[p]) / max(self.s[q] - self.s[p], 1e-6)
+                if meas(p) and meas(q): spec.append(('interp', p, q, t, own)); codes.append(3); continue
+                um = [g for g in (p, q) if not meas(g)]
+                g = max(um, key=lambda g: (unit(g) >= 0, -abs(self.s[g] - sb))); spec.append(('copy', g, own)); codes.append(2); continue
+            g = own
+            if meas(g): spec.append(('noread', g, own)); codes.append(4)
+            else: spec.append(('copy', g, own)); codes.append(2)
+
+        def val(arr, sp):
+            if sp[0] == 'interp':
+                _, p, q, t, _o = sp; v0, v1 = arr[p], arr[q]
+                if arr.dtype.kind == 'f' and np.isfinite(v0) and np.isfinite(v1): return v0 + t * (v1 - v0)
+                return v0 if t < 0.5 else v1
+            return arr[sp[1]]
+        pos = np.array([t[0] for t in ins]); m = len(ins)
+        def grow(arr, vals): return np.insert(arr, pos, np.asarray(vals, dtype=arr.dtype))
+        OWN = ('hw', 'L')                                   # (the road's own attributes, from its own neighbour)
+        NOREAD = dict(verdict=0, h=np.nan, src=0, jump=False)
+        for k in list(O):
+            if k == 'wi': vals = [t[3] for t in ins]
+            elif k in OWN: vals = [O[k][sp[-1]] for sp in spec]
+            else: vals = [NOREAD[k] if sp[0] == 'noread' and k in NOREAD else val(O[k], sp) for sp in spec]
+            O[k] = grow(O[k], vals)
+        if X is not None:
+            for k in list(X):
+                vals = [(0 if k == 'over' else np.nan) if sp[0] == 'noread' and k in ('over', 'h_over') else val(X[k], sp) for sp in spec]
+                X[k] = grow(X[k], vals)
+        self.sg = grow(self.sg, [val(self.sg, sp) for sp in spec])
+        self.cls = grow(self.cls, [self.cls[sp[-1]] for sp in spec])
+        self.x = grow(self.x, [t[5] for t in ins]); self.z = grow(self.z, [t[6] for t in ins]); self.s = grow(self.s, [t[2] for t in ins])
+        self.road = grow(self.road, [t[1] for t in ins])
+        self.added = np.insert(np.zeros(N, np.int8), pos, np.asarray(codes, np.int8))
+        self.src_index = np.insert(np.arange(N), pos, np.full(m, -1))
+        new_of = np.arange(N) + np.searchsorted(pos, np.arange(N), side='right')     # old sample index -> new
+        st = np.r_[0, np.flatnonzero(np.diff(self.road)) + 1]; self.rst = st; self.ren = np.r_[st[1:], len(self.road)]
+        if X is not None:
+            # units.py's membership, rebuilt from the per-sample place array (it equals the pieces exactly: checked
+            # 2026-12-14), so an added sample belongs to the place of the sample it copies; run ends follow the new indices
+            un = X['unit']; brk = np.flatnonzero((np.diff(un) != 0) | (np.diff(self.road) != 0)) + 1
+            pcs = {}
+            for a_, e_ in zip(np.r_[0, brk], np.r_[brk, len(un)] - 1):
+                if un[a_] >= 0: pcs.setdefault(self.unit_ids[int(un[a_])], []).append([int(a_), int(e_)])
+            for u, U in self.XU.items():
+                U['pieces'] = pcs.get(u, [])
+                for R in U.get('runs', []):
+                    for k in ('i0', 'i1', 'ia', 'ib'):
+                        if R.get(k) is not None: R[k] = int(new_of[R[k]])
+        c = np.asarray(codes)
+        self.node_fix = dict(on=True, added=m, road_ends=n_end, copied_from_node=int((c == 1).sum()), copied_neighbour=int((c == 2).sum()), interpolated=int((c == 3).sum()),
+                             end_no_reading=int((c == 4).sum()))
+        print(f'node points: {m} way ends without a sample of their road added ({self.node_fix})', flush=True)
 
     # ---------------------------------------------------------------- units.py's review export (queue/review/)
     def _export(self):
@@ -282,7 +382,8 @@ class Data:
                       top_kind=[int(q) for q in Xs['top_kind'][seg]] if Xs is not None else [0] * len(seg),
                       low_way=[int(q) for q in Xs['low_way'][seg]] if Xs is not None else [0] * len(seg),
                       low_kind=[int(q) for q in Xs['low_kind'][seg]] if Xs is not None else [0] * len(seg),
-                      label=lab or '')
+                      label=lab or '',
+                      added=[int(q) for q in self.added[seg]])   # (Data._node_points: 0 a scan sample, else a sample added at a way end)
             ln['owner'] = [own.get(int(g)) for g in seg]
             ln['in_unit'] = any(ln['unit'])
             # OSM nodes this line passes: (global node id, station on the road)

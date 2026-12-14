@@ -65,3 +65,15 @@ table.res tr.grp td { color: var(--mut); font-size: 11px; padding-top: 6px; curs
 .mv { color: #ffc861; font-size: 12px; } tr.moved td:first-child { box-shadow: inset 3px 0 0 #ffc861; } p.together { border-left: 3px solid #62c4b8; padding-left: 8px; }
 #suggest .sug { margin: 6px 0; padding: 6px 8px; border: 1px solid rgba(224,163,255,0.45); border-radius: 6px; background: rgba(224,163,255,0.07); font-size: 12px; }
 #suggest .sug .row { display: flex; gap: 5px; margin-top: 5px; }
+
+/* proposals (proposals.json): the box at the top of the Answer panel, the marks in the rail */
+#propLine { margin-top: 6px; font-size: 12px; } #propLine button { padding: 1px 7px; font-size: 12px; margin-left: 4px; }
+.pmark { color: #7fdcff; font-size: 12px; }
+.prop { border: 1px solid #2f6f8c; background: #142a35; border-radius: 6px; padding: 7px 9px; margin: 6px 0 8px; }
+.prop .top { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; } .prop .conf { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: #23404e; color: #bfe9ff; }
+.prop.medium .conf { background: #3d3a22; color: #ecd98a; } .prop.low .conf { background: #43262a; color: #f3b0b0; }
+.prop p { margin: 5px 0; } .prop .nums { font-size: 12px; } .prop .left { font-size: 12px; color: #ffd772; margin-top: 3px; }
+.prop .row { display: flex; gap: 5px; margin-top: 6px; flex-wrap: wrap; }
+.prop.done { background: transparent; border-style: dashed; border-color: #34414a; padding: 4px 8px; }
+#previewBanner { position: absolute; top: 86px; left: 50%; transform: translateX(-50%); background: #142a35; color: #bfe9ff; border: 1px solid #2f6f8c; border-radius: 6px; padding: 5px 12px; font-weight: 600; }
+#previewBanner[hidden] { display: none; }

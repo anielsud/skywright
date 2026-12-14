@@ -1216,6 +1216,9 @@ def _report(D, members, E, mine, roles, targets, pieces, chains, V, h, rows, nod
                      deferred=deferred, pins=len(pins_here), fixed=bool(fixed),
                      h_range=[min(vals) if vals else None, max(vals) if vals else None],
                      warn=[])
+            # (a road whose only sample here is the one data.py adds at its end node, a copy of this place's sample there: the
+            # junction point, solved with the place; listed as such, length 0)
+            if ln.get('added') and all(ln['added'][k] for k in range(a, b + 1)): R.update(node_only=True, len_m=0.0)
             if not deferred:
                 if abs(g) > GRADE_MAX: R['warn'].append(f'grade {100 * g:.1f}% (> {100 * GRADE_MAX:.0f}%)')
                 if gap is not None and gap < GAP_MIN: R['warn'].append(f'{gap:.1f} m under the deck over it (< {GAP_MIN} m)')
