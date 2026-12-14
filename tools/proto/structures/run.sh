@@ -15,7 +15,7 @@ mkdir -p $OUT/prep $OUT/gc $OUT/tin; ln -sfn $CITY/ground/checked $OUT/gc/checke
 for c in $CH; do [ -f $OUT/prep/prep_${c/,/_}.json ] || NEED=1; done
 [ -n "$NEED" ] && node --import ./tools/test/node/setup.mjs tools/proto/stage8/prep.mjs $OUT/prep $CH
 $P -I tools/proto/structures/structures.py $OUT $OUT/prep $OUT/gc > $OUT/structures.log
-S6_DIR=$OUT S8_BUDGET=${S8_BUDGET:-124500} $P -I tools/proto/stage8/tile_tin.py $OUT/prep $OUT/tin $OUT/gc $CH > $OUT/tin.log
+S6_DIR=$OUT S8_BUDGET=${S8_BUDGET:-200000} $P -I tools/proto/stage8/tile_tin.py $OUT/prep $OUT/tin $OUT/gc $CH > $OUT/tin.log
 $P -I tools/proto/structures/checks.py $OUT $OUT/prep $OUT/gc $OUT/checks.json after=$OUT/tin ${BEFORE_TIN:+before=$BEFORE_TIN} ${BEFORE_S6:+before_s6=$BEFORE_S6} probe=$OUT/probe_pts.json > /dev/null
 echo "stage 6: $OUT/structures.json, checks $OUT/checks.json"
 L=/tmp/sky-bake.lock

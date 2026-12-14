@@ -191,7 +191,7 @@ Keyed file lists: **NET** = `src/netBake.js` NET_CODE; **MESH** = `src/layout/me
 | 6 | Consumers on the ground, read from the game's own placements in a Node World built with `sf`. Buildings: no footprint corner with ground more than 0.3 m above its base or more than 1.0 m below it. Trees, lamps, signals, signs: base within 0.2 m, none on roadbed kinds. Pedestrians: on walk kinds, within 0.05 m. `lanes.bin` points: within 0.02 m (laneBake TOL), on roadbed or deck. Rails: within 0.05 m of the bed | 0 failures (each failure becomes a case) |
 | 7 | Coarse vs fine in measured chunks, a 5 m sample | p95 ≤ 0.3 m, max ≤ 1.0 m |
 | 8 | Drawing: shader program count; draws per measured chunk; frame triangles at named spots (E 156th St, the CVE bridge, the Harlem Line cut, plus the owner's A/B pins), counted from a fixed camera in the shot harness | program count unchanged; draws ≤ today's per-chunk maximum (9); frame triangles ≤ today's densest NYC spot |
-| 9 | Bytes | each `sf` ≤ 129 KB (today's largest chunk, layout plus points); place total recorded against the 1 GB site limit |
+| 9 | Bytes | each `sf` ≤ 200 KB (owner, 2026-12-13: raised from 129 KB so streets keep the 10 cm tolerance); place total recorded against the 1 GB site limit |
 | 10 | Switch-off identity: chunks without `sf`, and the other places | byte-identical meshes (restamp.mjs sample, then `all.mjs --verify`) |
 | 11 | Physics probes: walker over a kerb, car across a deck end, landing on E 156th St | step ≤ the walker's step-up; no wheel more than 0.05 m off the surface |
 

@@ -457,6 +457,337 @@
    "pins": [],
    "at": "2026-12-13T17:06:33-0500",
    "updated": "2026-12-13T17:06:33-0500"
+  },
+  {
+   "id": "a-20261214-de9169",
+   "kind": "pins",
+   "status": "draft",
+   "by": "owner",
+   "reason": "",
+   "stretches": [
+    {
+     "way": 46482819,
+     "from_m": 133.25,
+     "to_m": 133.25
+    },
+    {
+     "way": 60325671,
+     "from_m": 5.02,
+     "to_m": 15.06
+    },
+    {
+     "way": 320888292,
+     "from_m": 5.01,
+     "to_m": 991.7
+    },
+    {
+     "way": 5669566,
+     "from_m": 944.86,
+     "to_m": 959.93
+    },
+    {
+     "way": 36806907,
+     "from_m": 5.12,
+     "to_m": 5.12
+    },
+    {
+     "way": 320888283,
+     "from_m": 5.01,
+     "to_m": 1243.4
+    },
+    {
+     "way": 36807164,
+     "from_m": 0.0,
+     "to_m": 10.12
+    },
+    {
+     "way": 46492017,
+     "from_m": 0.0,
+     "to_m": 10.02
+    }
+   ],
+   "pins": [
+    {
+     "way": 36807164,
+     "at_m": 4.77,
+     "h": -1.0,
+     "x": -7356.47,
+     "z": 7189.58,
+     "lat": 40.757526,
+     "lon": -73.996737
+    },
+    {
+     "way": 36807164,
+     "at_m": 0.1,
+     "h": -1.15,
+     "x": -7360.5,
+     "z": 7187.21,
+     "lat": 40.757563,
+     "lon": -73.996763
+    },
+    {
+     "way": 46492017,
+     "at_m": 0.0,
+     "h": -1.4,
+     "x": -7360.58,
+     "z": 7187.16,
+     "lat": 40.757564,
+     "lon": -73.996763
+    },
+    {
+     "way": 320888292,
+     "at_m": 530.93,
+     "h": -6.55,
+     "x": -8139.96,
+     "z": 7211.15,
+     "lat": 40.761095,
+     "lon": -74.004764
+    }
+   ],
+   "at": "2026-12-13T20:13:47-0500",
+   "updated": "2026-12-13T21:43:20-0500"
+  },
+  {
+   "id": "a-20261214-3d5c19",
+   "kind": "pins",
+   "status": "draft",
+   "by": "owner",
+   "reason": "",
+   "stretches": [
+    {
+     "way": 8028096,
+     "from_m": 939.69,
+     "to_m": 954.77
+    },
+    {
+     "way": 60325668,
+     "from_m": 5.01,
+     "to_m": 1237.61
+    }
+   ],
+   "pins": [
+    {
+     "way": 60325668,
+     "at_m": 1087.85,
+     "h": -4.15,
+     "x": -7506.38,
+     "z": 7257.9,
+     "lat": 40.757719,
+     "lon": -73.998677
+    },
+    {
+     "way": 60325668,
+     "at_m": 652.85,
+     "h": -6.65,
+     "x": -7940.8,
+     "z": 7280.33,
+     "lat": 40.759619,
+     "lon": -74.003193
+    }
+   ],
+   "at": "2026-12-13T21:43:20-0500",
+   "updated": "2026-12-13T21:43:20-0500"
+  },
+  {
+   "id": "a-20261214-b51e04",
+   "kind": "pins",
+   "status": "draft",
+   "by": "owner",
+   "reason": "",
+   "stretches": [
+    {
+     "way": 46492034,
+     "from_m": 81.69,
+     "to_m": 188.91
+    }
+   ],
+   "pins": [
+    {
+     "way": 46492034,
+     "at_m": 81.64,
+     "h": 0.65,
+     "x": -7291.35,
+     "z": 7173.45,
+     "lat": 40.757339,
+     "lon": -73.99598
+    }
+   ],
+   "at": "2026-12-13T21:43:20-0500",
+   "updated": "2026-12-13T21:43:20-0500"
+  },
+  {
+   "id": "a-20261214-f7c6e8",
+   "kind": "pins",
+   "status": "accepted",
+   "by": "owner",
+   "reason": "",
+   "stretches": [
+    {
+     "way": 5710113,
+     "from_m": 20.12,
+     "to_m": 35.21
+    }
+   ],
+   "pins": [
+    {
+     "way": 5710113,
+     "at_m": 30.3,
+     "h": 7.35,
+     "x": 13048.85,
+     "z": 6377.12,
+     "lat": 40.666477,
+     "lon": -73.786112
+    }
+   ],
+   "at": "2026-12-13T22:04:32-0500",
+   "updated": "2026-12-13T22:04:32-0500",
+   "accepted_at": "2026-12-13T22:04:32-0500"
+  },
+  {
+   "id": "a-20261214-29a732",
+   "kind": "level",
+   "status": "accepted",
+   "by": "owner",
+   "reason": "The road's own surface here is the deck.",
+   "stretches": [
+    {
+     "way": 248304208,
+     "from_m": 5.0,
+     "to_m": 5.0
+    },
+    {
+     "way": 248304209,
+     "from_m": 5.87,
+     "to_m": 23.47
+    }
+   ],
+   "pins": [],
+   "level": {
+    "surface": "deck"
+   },
+   "at": "2026-12-13T22:07:43-0500",
+   "updated": "2026-12-13T22:07:43-0500",
+   "accepted_at": "2026-12-13T22:07:43-0500"
+  },
+  {
+   "id": "a-20261214-b8b108",
+   "kind": "level",
+   "status": "accepted",
+   "by": "owner",
+   "reason": "The road's own surface here is the deck.",
+   "stretches": [
+    {
+     "way": 248304208,
+     "from_m": 5.0,
+     "to_m": 10.0
+    },
+    {
+     "way": 248304209,
+     "from_m": 5.87,
+     "to_m": 23.47
+    }
+   ],
+   "pins": [],
+   "level": {
+    "surface": "deck"
+   },
+   "at": "2026-12-13T22:07:43-0500",
+   "updated": "2026-12-13T22:07:43-0500",
+   "accepted_at": "2026-12-13T22:07:43-0500"
+  },
+  {
+   "id": "a-20261214-e3ff9b",
+   "kind": "level",
+   "status": "accepted",
+   "by": "owner",
+   "reason": "The road's own surface here is the deck.",
+   "stretches": [
+    {
+     "way": 248304208,
+     "from_m": 5.0,
+     "to_m": 15.0
+    },
+    {
+     "way": 248304209,
+     "from_m": 5.87,
+     "to_m": 23.47
+    }
+   ],
+   "pins": [],
+   "level": {
+    "surface": "deck"
+   },
+   "at": "2026-12-13T22:07:43-0500",
+   "updated": "2026-12-13T22:07:43-0500",
+   "accepted_at": "2026-12-13T22:07:43-0500"
+  },
+  {
+   "id": "a-20261214-07956c",
+   "kind": "level",
+   "status": "accepted",
+   "by": "owner",
+   "reason": "The road's own surface here is the deck.",
+   "stretches": [
+    {
+     "way": 248304208,
+     "from_m": 5.0,
+     "to_m": 20.0
+    },
+    {
+     "way": 248304209,
+     "from_m": 5.87,
+     "to_m": 23.47
+    }
+   ],
+   "pins": [],
+   "level": {
+    "surface": "deck"
+   },
+   "at": "2026-12-13T22:07:43-0500",
+   "updated": "2026-12-13T22:07:43-0500",
+   "accepted_at": "2026-12-13T22:07:43-0500"
+  },
+  {
+   "id": "a-20261214-55cc0b",
+   "kind": "match",
+   "status": "accepted",
+   "by": "owner",
+   "reason": "Bruckner Expressway and Bruckner Expressway are at one height where they run side by side.",
+   "stretches": [
+    {
+     "way": 999035855,
+     "from_m": 10.28,
+     "to_m": 92.5
+    }
+   ],
+   "pins": [],
+   "match": {
+    "ways": [
+     46662057,
+     587061810
+    ]
+   },
+   "at": "2026-12-13T23:22:17-0500",
+   "updated": "2026-12-13T23:22:17-0500",
+   "accepted_at": "2026-12-13T23:22:17-0500"
+  },
+  {
+   "id": "a-20261214-05aca0",
+   "kind": "release",
+   "status": "accepted",
+   "by": "owner",
+   "reason": "I set the heights of ramp from Bruckner Expressway to Bruckner Boulevard here myself.",
+   "stretches": [
+    {
+     "way": 44608531,
+     "from_m": 25.22,
+     "to_m": 136.21
+    }
+   ],
+   "pins": [],
+   "at": "2026-12-13T23:22:17-0500",
+   "updated": "2026-12-13T23:22:17-0500",
+   "accepted_at": "2026-12-13T23:22:17-0500"
   }
  ]
 }
