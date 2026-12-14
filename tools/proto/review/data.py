@@ -204,23 +204,36 @@ class Data:
 
     # ---------------------------------------------------------------- the unit's window
     def extract(self, uid):
-        if uid in self.cache: return self.cache[uid]
-        U = self.U[uid]; b = U['bbox']; M = MARGIN
-        box = (b[0] - M, b[1] - M, b[2] + M, b[3] + M)
-        x, z = self.x, self.z
-        m = (x >= box[0]) & (x <= box[2]) & (z >= box[1]) & (z <= box[3])
+        """the unit's window (its box + MARGIN)"""
+        return self.extract_group((uid,))
+
+    def extract_group(self, uids):
+        """the window of several units solved as one system (solve_unit.group_of): the union of their windows; `unit` marks
+        every member's own samples and `owner` names the member that owns each (None elsewhere). One unit: its own window."""
+        uids = tuple(sorted(set(uids))); key = uids[0] if len(uids) == 1 else uids
+        if key in self.cache: return self.cache[key]
+        M = MARGIN; boxes = []
+        x, z = self.x, self.z; m = np.zeros(len(x), bool)
+        for u in uids:
+            b = self.U[u]['bbox']; bx = (b[0] - M, b[1] - M, b[2] + M, b[3] + M); boxes.append(bx)
+            m |= (x >= bx[0]) & (x <= bx[2]) & (z >= bx[1]) & (z <= bx[3])
+        box = (min(q[0] for q in boxes), min(q[1] for q in boxes), max(q[2] for q in boxes), max(q[3] for q in boxes))
+        uid = uids[0]
         ii = np.flatnonzero(m)
-        if not len(ii): raise KeyError(f'{uid}: no samples in its window')
+        if not len(ii): raise KeyError(f'{uids}: no samples in the window')
         st = self.states(ii)
         state = np.zeros(len(x), np.int8); state[ii] = st
-        # the unit's own samples: units.py's membership (export), else the unresolved pieces on its roads this unit owns (owner())
-        inu = np.zeros(len(x), bool)
-        if self.X is not None and uid in self.XU:
-            for a, e in self.XU[uid]['pieces']: inu[a:e + 1] = True
-        else:
-            for r in U['roads']:
-                for a, e in self.pieces(r):
-                    if self.owner(r, a, e) == uid: inu[a:e + 1] = True
+        # the units' own samples: units.py's membership (export), else the unresolved pieces on its roads this unit owns (owner())
+        inu = np.zeros(len(x), bool); own = {}
+        for uid in uids:
+            U = self.U[uid]
+            if self.X is not None and uid in self.XU:
+                for a, e in self.XU[uid]['pieces']: inu[a:e + 1] = True; own.update((g, uid) for g in range(a, e + 1))
+            else:
+                for r in U['roads']:
+                    for a, e in self.pieces(r):
+                        if self.owner(r, a, e) == uid: inu[a:e + 1] = True; own.update((g, uid) for g in range(a, e + 1))
+        uid = uids[0]
         # lines: consecutive window samples of one road
         brk = np.flatnonzero((np.diff(ii) != 1) | (self.road[ii[1:]] != self.road[ii[:-1]])) + 1
         lines = []
@@ -266,6 +279,7 @@ class Data:
                       low_way=[int(q) for q in Xs['low_way'][seg]] if Xs is not None else [0] * len(seg),
                       low_kind=[int(q) for q in Xs['low_kind'][seg]] if Xs is not None else [0] * len(seg),
                       label=lab or '')
+            ln['owner'] = [own.get(int(g)) for g in seg]
             ln['in_unit'] = any(ln['unit'])
             # OSM nodes this line passes: (global node id, station on the road)
             nodes = []
@@ -293,14 +307,23 @@ class Data:
         wins = {w for ln in lines for w in ln['way']}
         cr = []
         for c in self.crossings:
-            if not (box[0] <= c['x'] <= box[2] and box[1] <= c['z'] <= box[3]): continue
+            if not any(bx[0] <= c['x'] <= bx[2] and bx[1] <= c['z'] <= bx[3] for bx in boxes): continue
             if c['a'] in wins and c['b'] in wins:
                 cr.append(dict(a=int(c['a']), b=int(c['b']), x=round(float(c['x']), 2), z=round(float(c['z']), 2), over=int(c['over']) if c.get('over') is not None else None, flag=c.get('flag')))
-        out = dict(uid=uid, box=[round(q, 1) for q in box], lines=lines, joins=joins, crossings=cr,
-                   xruns=(self.XU.get(uid) or {}).get('runs', []) if self.X is not None else [])
-        self.cache[uid] = out
-        if len(self.cache) > 24: self.cache.pop(next(iter(self.cache)))
+        xr = [dict(q, uid=u) for u in uids for q in ((self.XU.get(u) or {}).get('runs', []) if self.X is not None else [])]
+        out = dict(uid=uid, uids=list(uids), box=[round(q, 1) for q in box], boxes=[[round(q, 1) for q in bx] for bx in boxes], lines=lines, joins=joins, crossings=cr,
+                   xruns=xr)
+        self.cache[key] = out
+        if len(self.cache) > 400: self.cache.pop(next(iter(self.cache)))
         return out
+
+    def wd_at(self, g):
+        """OSM way id and distance along it (node order) of sample g"""
+        r = int(self.road[g]); wi = int(self.O['wi'][g])
+        for (wj, fwd, off) in self.road_ways[r]:
+            if wj == wi:
+                L = self.ways[wj]['len']; d = self.s[g] - off; return int(self.wid[wj]), float(d if fwd else L - d)
+        return int(self.wid[wi]), 0.0
 
     # ---------------------------------------------------------------- evidence for the page
     def points(self, uid, cap=180000):

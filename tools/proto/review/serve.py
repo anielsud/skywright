@@ -66,70 +66,56 @@ def scene_units(uid):
     return [uid] + sorted(cnt, key=lambda u: (-cnt[u], u))
 
 
+MOVED = 0.05      # m: a neighbour's stretch that moves more than this with the unsaved change is listed (the knock-on)
+
+
 def solved(uid, override=None, use_over=False, keep=()):
-    """solve uid and every other unit in its view (each on its own: solve_unit's locality holds), then lay the others' results
-    onto uid's lines (by sample index) so the page draws and edits them all. Returns (result, answers touching any of them;
-    plus the ids in keep, so an answer just saved stays listed even if it touches nothing here)"""
-    doc = ANS.load(); A = doc['answers']
+    """solve every unit in uid's view. Units that touch (solve_unit.group_of: no trusted reading between them) are solved as
+    one system, so the groups of the units in view are solved, each once, and laid onto uid's lines (by sample index) so the
+    page draws and edits them all; uid's whole group is reported, also the members outside the view. With `override` (an
+    unsaved change) each stretch also gets moved_m: how far it moved from the saved answers' solve. Returns (result,
+    answers touching any of them; plus the ids in keep, so an answer just saved stays listed even if it touches nothing here)"""
+    doc = ANS.load(); A0 = doc['answers']; A = A0
     if override is not None:
-        ids = {a['id'] for a in override}; A = [a for a in A if a['id'] not in ids] + [ANS.validate(dict(a)) for a in override]
-    E = D.extract(uid)
-    R = solve_unit.solve(D, uid, A, use_over=use_over)
-    my = {ln['id']: ln for ln in E['lines']}
-    for lid, o in R['lines'].items():
-        o['uid'] = [uid if u else None for u in o['unit']] if 'unit' in o else None
-    for r in R['runs']: r['uid'] = uid
-    for w in R['warnings']: w['uid'] = uid
-    used = {(p['answer'], p['way'], p['at_m']) for p in R['pins_used']}
-    ignored = {(p['answer'], p['way'], p['at_m']): p for p in R['pins_ignored']}
-    scene = [dict(id=uid, names=D.U[uid].get('names', [])[:2], status=D.U[uid].get('status', 'open'), pattern=D.U[uid]['pattern'], summary=R['summary'], current=True)]
-    ans_ids = set(R['answers'])
-    by_road = {}
-    for ln in E['lines']: by_road.setdefault(ln['road'], []).append(ln)
-    def to_mine(road, s0, s1):
-        for ln in by_road.get(road, ()):
-            if ln['s'][0] - 0.5 <= s1 and s0 <= ln['s'][-1] + 0.5: return ln['id']
-        return None
-    for B in scene_units(uid)[1:]:
-        RB = solve_unit.solve(D, B, A, use_over=use_over); EB = D.extract(B); bl = {ln['id']: ln for ln in EB['lines']}
-        ans_ids |= set(RB['answers'])
-        used |= {(p['answer'], p['way'], p['at_m']) for p in RB['pins_used']}
-        for p in RB['pins_ignored']: ignored.setdefault((p['answer'], p['way'], p['at_m']), p)
-        for lidb, ob in RB['lines'].items():
-            lb = bl[lidb]
-            if 'unit' not in ob and 'rel' not in ob: continue
-            for ln in by_road.get(lb['road'], ()):
-                a, b = max(ln['i0'], lb['i0']), min(ln['i0'] + ln['n'], lb['i0'] + lb['n'])
-                if a >= b: continue
-                o = R['lines'][ln['id']]
-                if o.get('uid') is None: o['uid'] = [None] * ln['n']
-                if o.get('role') is None: o['role'] = [None] * ln['n']
-                for g in range(a, b):
-                    k, kb = g - ln['i0'], g - lb['i0']
-                    if ob.get('rel') and ob['rel'][kb]: o.setdefault('rel', [False] * ln['n'])[k] = True
-                    if 'unit' in ob and ob['unit'][kb] and o['uid'][k] is None:
-                        o['final'][k] = ob['final'][kb]; o['role'][k] = ob['role'][kb]; o['uid'][k] = B
-        nvis = 0
-        for r in RB['runs']:
-            lid = to_mine(bl[r['line']]['road'], r['s0'], r['s1'])
-            if lid is None: continue
-            R['runs'].append(dict(r, line=lid, uid=B)); nvis += 1
-        for w in RB['warnings']: R['warnings'].append(dict(w, uid=B))
-        bx = E['box']; have = {(c['a'], c['b'], c['x'], c['z']) for c in R['crossings']}
-        for c in RB['crossings']:
-            if bx[0] <= c['x'] <= bx[2] and bx[1] <= c['z'] <= bx[3] and (c['a'], c['b'], c['x'], c['z']) not in have: R['crossings'].append(dict(c, uid=B))
-        for L in RB['level']:
-            if L.get('at_line') in bl:
-                lid = to_mine(bl[L['at_line']]['road'], L['at_s'], L['at_s'])
-                if lid: R['level'].append(dict(L, at_line=lid, uid=B))
-        for oc in RB['open_cut']:
-            lid = to_mine(bl[oc['line']]['road'], oc['s0'], oc['s1'])
-            if lid: R['open_cut'].append(dict(oc, line=lid, uid=B))
-        R['handover'] += [dict(h, uid=B, line=to_mine(bl[h['line']]['road'], h['s'], h['s'])) for h in RB.get('handover', []) if to_mine(bl[h['line']]['road'], h['s'], h['s'])]
-        scene.append(dict(id=B, names=D.U[B].get('names', [])[:2], status=D.U[B].get('status', 'open'), pattern=D.U[B]['pattern'], summary=RB['summary'], runs_in_view=nvis))
+        ids = {a['id'] for a in override}; A = [a for a in A0 if a['id'] not in ids] + [ANS.validate(dict(a)) for a in override]
+    view = scene_units(uid)
+    GRs, gof = [], {}
+    for u in view:
+        if u in gof: continue
+        GR = solve_unit.solve_group(D, solve_unit.group_of(D, u, A, use_over), A, use_over)
+        for m in GR['members']: gof[m] = len(GRs)
+        GRs.append(GR)
+    mine = [m for m in GRs[0]['members']]
+    R = solve_unit.project(D, GRs, uid, runs_for=set(view) | set(mine), offview=mine)
+    used = {(p['answer'], p['way'], p['at_m']) for G in GRs for p in G['pins_used']}
+    ignored = {(p['answer'], p['way'], p['at_m']): p for G in GRs for p in G['pins_ignored']}
     R['pins_ignored'] = [p for k, p in ignored.items() if k not in used]
-    R['scene'] = scene; R['scene_answers'] = sorted(ans_ids)
-    touching = [a for a in A if a['id'] in ans_ids or a['id'] in set(keep)]
+    vis = {}
+    for r in R['runs']:
+        if r['line'] is not None: vis[r['uid']] = vis.get(r['uid'], 0) + 1
+    scene = []
+    for u in view + [m for m in mine if m not in view]:
+        U = D.U[u]
+        scene.append(dict(id=u, names=U.get('names', [])[:2], status=U.get('status', 'open'), pattern=U['pattern'], summary=solve_unit.summary_of(GRs[gof[u]], u),
+                          current=u == uid, in_view=u in view, together=u in mine and u != uid, runs_in_view=vis.get(u, 0)))
+    R['scene'] = scene; R['together'] = [m for m in mine if m != uid]
+    R['scene_answers'] = sorted({i for G in GRs for i in G['answers']})
+    if override is not None:   # the knock-on of the unsaved change: how far each stretch moved from the saved solve
+        base = {}
+        for r in R['runs']:
+            u = r['uid']
+            if u not in base:
+                G0 = solve_unit.solve_group(D, solve_unit.group_of(D, u, A0, use_over), A0, use_over)
+                f0 = solve_unit.finals_by_index(G0)
+                for m in G0['members']: base[m] = f0
+            f0, f1 = base[u], solve_unit.finals_by_index(GRs[gof[u]]) if u in gof else {}
+            d = 0.0
+            for g in range(r['gi'][0], r['gi'][1] + 1):
+                a, b = f0.get(g), f1.get(g)
+                if (a is None) != (b is None): d = max(d, 99.0)
+                elif a is not None: d = max(d, abs(a - b))
+            r['moved_m'] = round(d, 2)
+    touching = [a for a in A if a['id'] in set(R['scene_answers']) or a['id'] in set(keep)]
     return R, touching
 
 

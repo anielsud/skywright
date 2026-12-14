@@ -62,3 +62,4 @@ table.res td:first-child, table.res th:first-child { text-align: left; } table.r
 .closedbox .rule { color: #8fd6ad; font-weight: 600; } .closedbox pre { white-space: pre-wrap; font-size: 11px; color: var(--mut); margin: 4px 0; }
 #drawer header label { flex: none; }
 table.res tr.grp td { color: var(--mut); font-size: 11px; padding-top: 6px; cursor: default; } table.res tr.grp a { color: #9cc7ff; }
+.mv { color: #ffc861; font-size: 12px; } tr.moved td:first-child { box-shadow: inset 3px 0 0 #ffc861; } p.together { border-left: 3px solid #62c4b8; padding-left: 8px; }

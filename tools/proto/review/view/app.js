@@ -495,7 +495,7 @@ $('#aGround').onclick = () => addAnswer('level', { level: { surface: 'ground' },
 $('#aUnder').onclick = () => { if (selRun()) setMode('under'); };
 $('#aOver').onclick = () => { if (selRun()) setMode('over'); };
 $('#aNote').onclick = () => { const t = prompt('Note for this place:'); if (!t) return; const r = SEL.run != null ? SOL.runs[SEL.run] : null;
-  snap(); ANSW.push({ id: nid(), kind: 'note', status: 'draft', by: 'owner', reason: t, stretches: r ? runStretches(r) : SOL.runs.flatMap(runStretches), pins: [], _session: true }); changed(); };
+  snap(); ANSW.push({ id: nid(), kind: 'note', status: 'draft', by: 'owner', reason: t, stretches: r ? runStretches(r) : SOL.runs.filter(q => q.line != null).flatMap(runStretches), pins: [], _session: true }); changed(); };
 $('#useOver').onchange = () => solveSoon();
 $('#undo').onclick = undo; $('#saveDraft').onclick = () => save(false); $('#accept').onclick = () => save(true);
 $('#prev').onclick = () => go(IDX - 1); $('#next').onclick = () => go(IDX + 1);
@@ -527,7 +527,7 @@ function header() {
   links();
 }
 function groupWords(U) {
-  const others = (SOL.scene || []).filter(q => q.id !== U.id), lk = q => `<a href="#u=${q.id}">${q.id}</a> (${esc(q.names?.[0] || 'unnamed road')})`;
+  const others = (SOL.scene || []).filter(q => q.id !== U.id && q.in_view !== false), lk = q => `<a href="#u=${q.id}">${q.id}</a> (${esc(q.names?.[0] || 'unnamed road')})`;
   const inView = new Set(others.map(q => q.id)), sib = (UD.work_item_units || []).filter(q => !inView.has(q.id));
   return `Unresolved road within ${UD.link_m ?? 25} m of other unresolved road ${U.group_name ? `in the same structure (${esc(U.group_name)})` : 'with no mapped structure over it'} makes one place.`
     + (others.length ? ` Also in view, and answered from here: ${others.map(lk).join(', ')}.` : ' No other place is in view.')
@@ -556,7 +556,7 @@ function fmtRes(o, ind = '') {
 }
 function reopen() {
   const t = prompt('Why is the default wrong here? (this reopens the place as a decide unit)'); if (!t) return;
-  snap(); ANSW.push({ id: nid(), kind: 'reopen', status: 'draft', by: 'owner', reason: t, stretches: SOL.runs.flatMap(runStretches), pins: [], _session: true }); changed(); header(); panels();
+  snap(); ANSW.push({ id: nid(), kind: 'reopen', status: 'draft', by: 'owner', reason: t, stretches: SOL.runs.filter(q => q.line != null && (q.uid || UD.unit.id) === UD.unit.id).flatMap(runStretches), pins: [], _session: true }); changed(); header(); panels();
 }
 function zoomFor() { const b = UD.box, ext = Math.max(b[2] - b[0], b[3] - b[1]), lat = UD.unit.lat * Math.PI / 180; return Math.max(15, Math.min(20, Math.floor(Math.log2(156543.03 * Math.cos(lat) * 640 / ext)))); }
 function streetView() {
@@ -577,21 +577,29 @@ function levelWord(L) { if (!L) return ''; if (L.surface) return `own surface: t
 function panels() {
   const S = SOL, U = UD.unit;
   // results
-  const row = (r, i) => `<tr data-i="${i}" class="${SEL.run === i ? 'sel' : ''}"><td>${esc(r.name)}${r.deferred ? ' <span class="hint">(deferred)</span>' : ''}${r.pins ? ` · ${r.pins} pin${r.pins > 1 ? 's' : ''}` : ''}</td><td>${r.len_m} m</td>
+  const row = (r, i) => `<tr data-i="${i}" class="${SEL.run === i ? 'sel' : ''}${moved(r) ? ' moved' : ''}"><td>${esc(r.name)}${r.deferred ? ' <span class="hint">(deferred)</span>' : ''}${r.pins ? ` · ${r.pins} pin${r.pins > 1 ? 's' : ''}` : ''}${moved(r) ? ` <span class="mv" title="How far this stretch moved from its saved solve because of the change on this page (not saved yet)">moved ${r.moved_m >= 99 ? '(newly solved or unsolved)' : r.moved_m.toFixed(2) + ' m'} by this change${r.line == null ? ', outside this view' : ''}</span>` : ''}</td><td>${r.len_m} m</td>
     <td class="${Math.abs(r.max_grade_pct) > UD.limits.grade_max_pct && !r.deferred ? 'bad' : ''}">${Math.abs(r.max_grade_pct).toFixed(1)}%</td><td class="${r.min_gap_m != null && r.min_gap_m < UD.limits.gap_min_m && !r.deferred ? 'bad' : ''}">${r.min_gap_m != null ? r.min_gap_m.toFixed(1) + ' m' : '–'}</td></tr>`;
-  // grouped by place: this place first, then the others in view (each solved on its own, all editable here)
-  const order = (S.scene || [{ id: U.id }]).map(q => q.id), groups = order.map(id => [id, S.runs.map((r, i) => [r, i]).filter(([r]) => (r.uid || U.id) === id)]).filter(([, g]) => g.length);
-  const rows = groups.map(([id, g]) => `<tr class="grp"><td colspan="4">${id === U.id ? `<b>${id}</b> this place` : `<a href="#u=${id}" title="Open ${id} on its own">${id}</a> ${esc(unitWord(id))}`}</td></tr>` + g.map(([r, i]) => row(r, i)).join('')).join('');
+  // grouped by place: this place first, then the others in view (all editable here), then the places solved together with
+  // this one that are outside the view (their stretches only when the unsaved change moves them by more than 5 cm)
+  const MOVED = 0.05, together = new Set(S.together || []), moved = r => r.moved_m != null && r.moved_m > MOVED && (r.uid || U.id) !== U.id;
+  const shown = r => r.line != null || moved(r);
+  const order = (S.scene || [{ id: U.id }]).map(q => q.id), groups = order.map(id => [id, S.runs.map((r, i) => [r, i]).filter(([r]) => (r.uid || U.id) === id && shown(r))]).filter(([, g]) => g.length);
+  const tag = id => together.has(id) ? ' <span class="hint">· solved together with this place</span>' : '';
+  const rows = groups.map(([id, g]) => `<tr class="grp"><td colspan="4">${id === U.id ? `<b>${id}</b> this place` : `<a href="#u=${id}" title="Open ${id} on its own">${id}</a> ${esc(unitWord(id))}${tag(id)}`}</td></tr>` + g.map(([r, i]) => row(r, i)).join('')).join('');
+  const knock = S.runs.filter(moved);
   const warns = S.warnings.map(w => `<li>${w.uid && w.uid !== U.id ? `<span class="hint">${w.uid}</span> ` : ''}${esc(w.where)}: ${esc(w.what)}</li>`).join('');
   const ho = (S.handover || []).filter(h => (h.uid || U.id) === U.id);
-  const el = $('#results'); if (el) el.innerHTML = `<span class="lbl">Result now (${S.runs.length} unresolved stretch${S.runs.length === 1 ? '' : 'es'} in view)</span>
+  const nv = S.runs.filter(r => r.line != null).length, lk = id => `<a href="#u=${id}" title="Open ${id}">${id}</a> (${esc(unitWord(id))})`;
+  const tog = (S.together || []).length ? `<p class="together">Solved together with ${S.together.map(lk).join(', ')}: their unresolved road meets this place's with no trusted reading between, so they are solved as one and agree where they meet. A change here moves them as far as the next trusted reading.</p>` : '';
+  const kn = knock.length ? `<div class="mv">This unsaved change also moves ${knock.length} stretch${knock.length === 1 ? '' : 'es'} of ${[...new Set(knock.map(r => r.uid))].map(lk).join(', ')} by more than 5 cm (marked below).</div>` : '';
+  const el = $('#results'); if (el) el.innerHTML = `${tog}<span class="lbl">Result now (${nv} unresolved stretch${nv === 1 ? '' : 'es'} in view)</span>${kn}
     <table class="res"><tr><th>road</th><th>length</th><th>steepest</th><th>under deck</th></tr>${rows}</table>
     ${ho.length ? `<div class="hint">Where the road leaves the area we rebuild, it is tied to today's game height: ${ho.map(h => `${esc(h.name)} ${h.h.toFixed(1)} m`).join(', ')}.</div>` : ''}
     ${warns ? `<ul class="warns">${warns}</ul>` : '<div class="good">No grade or clearance warnings.</div>'}
     ${S.open_into?.length ? `<div class="hint">Continues into unresolved road outside this place (not tied): ${[...new Set(S.open_into.map(o => o.road))].map(esc).join(', ')}</div>` : ''}
     ${S.open_cut?.length ? `<div class="hint">Not solved past ${UD.limits.open_hold_m ?? 30} m from the last fixed point (dark grey): a pin at the far end is needed.</div>` : ''}
     ${S.pins_ignored?.length ? `<div class="hint">${S.pins_ignored.length} pin(s) of these answers lie outside this place's unresolved stretches and apply elsewhere.</div>` : ''}`;
-  document.querySelectorAll('table.res tr[data-i]').forEach(tr => tr.onclick = () => { const r = SOL.runs[+tr.dataset.i]; const li = UD.lines.findIndex(l => l.id === r.line); SEL.li = li; SEL.run = +tr.dataset.i; buildSel(); chartSel(); panels(); links(); req(); });
+  document.querySelectorAll('table.res tr[data-i]').forEach(tr => tr.onclick = () => { const r = SOL.runs[+tr.dataset.i]; const li = UD.lines.findIndex(l => l.id === r.line); if (li < 0) { flash(`That stretch of ${r.uid} is outside this view: open ${r.uid} to see it.`); return; } SEL.li = li; SEL.run = +tr.dataset.i; buildSel(); chartSel(); panels(); links(); req(); });
   // answers
   const sel = SEL.run != null ? SOL.runs[SEL.run] : null;
   const sk = SEL.li != null && SEL.k != null ? SEL.k : null, sln = SEL.li != null ? UD.lines[SEL.li] : null;

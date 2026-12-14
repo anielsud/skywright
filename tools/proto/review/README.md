@@ -7,7 +7,8 @@ answer authored as a few height pins or a level choice, and the re-solved result
 ```
 V=~/.cache/skywright-real/nyc/planimetric/city/.venv/bin/python
 $V -I tools/proto/review/serve.py            # http://localhost:8375/   (#u=R0082 opens a unit; #w=68325078 the unit holding OSM way 68325078)
-$V -I tools/proto/review/test_locality.py    # proof that one unit's answers never move another unit
+$V -I tools/proto/review/test_locality.py    # what a change can and cannot move (groups, parts, pins, meeting points)
+$V -I tools/proto/review/test_groups.py      # places solved together, through the server (scratch answers copy)
 $V -I tools/proto/review/test_release.py     # a release frees the readings, moves the fixed end; deleting it restores the solve exactly
 REVIEW_ANSWERS=/tmp/scratch.json $V -I tools/proto/review/serve.py 8377     # experiments: another answers file, another port
 $V -I tools/proto/review/snapshot.py         # re-snapshot the city products (after the other runs finish), then restart serve.py
@@ -23,7 +24,7 @@ $V -I tools/proto/review/snapshot.py         # re-snapshot the city products (af
 | `solve_unit.py` | the local solve for one unit and its report (grades, clearances, warnings) |
 | `serve.py` | the server (standard library; numpy/scipy for the solve), port 8375 |
 | `view/` | the page (three.js from `/vendor/`, `stages/view/util.js` helpers) |
-| `test_locality.py`, `snapshot.py`, `shots.sh` | as above |
+| `test_locality.py`, `test_groups.py`, `test_release.py`, `snapshot.py`, `shots.sh` | as above |
 
 ## Using the page
 
@@ -51,11 +52,14 @@ $V -I tools/proto/review/snapshot.py         # re-snapshot the city products (af
   The chart strikes the released readings through. Deleting the answer gives the readings back. A stretch that does not reach
   any unresolved road changes nothing (the page says so).
 - **Every place in view is answered here.** The server solves every unit with unresolved road in the current unit's window
-  (each on its own, as before) and lays the results onto the page, so every orange road in view takes pins and the other
+  (each with the places it is solved together with, below) and lays the results onto the page, so every orange road in view takes pins and the other
   answers, and they are saved under that road's way (they then belong to its unit). The result table groups the stretches by
   place (unit id, link to open it alone); the answers list holds the answers touching any of them. "How this place was
   grouped" says in one sentence why these roads are one place (unresolved road within 25 m of other unresolved road in the
   same census structure, units.py `LINK`), which other places are in view (links) and which others share its work item.
+  "Solved together with ..." (above the result table) names the places solved as one system with this one (links); while a
+  change is unsaved, any of their stretches it moves by more than 5 cm is marked "moved 0.14 m by this change" (also when that
+  place is outside the view).
   Undo (Ctrl+Z) for the session; Save draft (S); Accept (locks the place's answers; Unlock in the list to change one).
 - ← / → step through the queue in the final queue's order of work (`queue.json`: pattern groups, hardest to undo first; open
   units by queue position, then the closed ones). Filters: needs a decision / closed by a default / every place; today's baked
@@ -141,35 +145,56 @@ decide again).
 
 ## The solve (`solve_unit.py`)
 
-Per unit, nothing outside it. The system holds every line (road piece in the unit's window) with unit samples. Unknowns: the
-unit's own unresolved samples, up to 4 measured samples either side, and inserted pin / join stations. Least squares:
+**Places that meet are solved together.** Two places TOUCH where one's unresolved road reaches the other's with no trusted
+reading between: along a road (one's run ends where the other's starts, or only set-aside readings lie between: released
+ones, and ones units.py flags as what is over the road unless "use flagged readings" is on), or at an OSM node inside one's
+run where the other road carries the other's run (`solve_unit.reach` / `touching`, symmetric). A place's **group** is the
+closure of that (`group_of`); it changes with release answers and the toggle, never with pins. On the 2026-12-13 snapshot
+1084 groups for 1121 road places: 1063 alone, 14 pairs, 3 of 3, 2 of 4, 1 of 5 (Bruckner ramps), 1 of 7 (LaGuardia
+Terminal B); e.g. R0340 (Lincoln Tunnel north tube) + R0501 (the ramp at its portal node), R0082 + R0083 + R0332 (GWB lower
+level). A group is one system (`solve_group`, cached on the answers that touch it; about 50 ms for the largest once its
+window is loaded), so every place in it agrees where they meet, and an answer saved (draft or accepted) in any member
+changes the others when they are opened, whichever is open. The page says "Solved together with ..." (links) and, while a
+change is unsaved, marks every stretch of another place that it moves by more than 5 cm (also members outside the view).
 
+The system holds every line (road piece in the members' windows) with their samples. Unknowns: the members' own unresolved
+samples (and the readings their answers claim), up to 4 trusted readings either side, and inserted pin / join stations.
+
+- **pieces**: a stretch of the places' own samples on one line plus its own copies of the trusted readings either side.
+  Pieces meet only at an OSM node where both roads are the places' own there: **one unknown for the node** (same node = same
+  surface, exactly; before, a soft tie let roads at one node differ, e.g. the Lincoln portal ramps by 5 cm and R0339's two
+  ramps by 25 cm). A node at a trusted reading is a data row to that reading and never joins two pieces, so the system falls
+  apart into independent **parts** bounded by trusted readings, each solved on its own;
 - **minimum curvature**: (grade after − grade before) / 0.01 at every interior node, a discrete smoothing spline: between
   fixed points the natural cubic spline, past the last fixed point it carries on at the grade it arrives with;
-- **data**: measured samples, "use the DEM" and "surface" targets held to 3 cm; pins to 0.5 mm (hard);
-- **joins**: a shared OSM node between two unit lines ties them (same node = same surface); a shared node whose other road is
-  measured there pulls to that height ("eased from its join"), unless a pin is within 15 m (the owner decides); a join that
-  pulls more than 3 m off the road's own nearest measurement is reported as suspect. A chain tied at a node to a chain with
-  something fixed counts as held there (the open-end guard below does not cut it);
+- **data**: trusted readings, "use the DEM" and "surface" targets held to 3 cm; pins to 0.5 mm (hard). Two pins at one node
+  that ask different heights cannot both hold: the node takes between them and the page warns ("pins at one junction ask for
+  different heights");
+- **joins**: a shared node whose other road is measured there pulls to that height ("eased from its join"), unless a pin is
+  within 15 m (the owner decides); a join that pulls more than 3 m off the road's own nearest measurement is reported as
+  suspect. A chain tied at a node to a chain with something fixed counts as held there (the open-end guard does not cut it);
 - **hand-over**: where a run ends at road outside the rebuild (state `out`, e.g. the Lincoln Tunnel on into New Jersey) with
   no measurement there, the first sample beyond is held to today's game height (`game_h`, units.py `_game_match`, where it is
-  given). Before this, such an end had nothing fixed: the run held its grade 30 m from the other end and the rest was unsolved.
+  given).
 
-Measured samples keep their measured heights; unit samples take the solved ones. Then, reported, never corrected: per
+Measured samples keep their measured heights; the places' samples take the solved ones. Then, reported, never corrected: per
 stretch the steepest grade (warning over 8%), the gap from the road surface to the scan deck surface over it (the top layer;
 a lower layer only when it is a separate deck, more than 3 m under the top; warning under 4.3 m), a hump (rising above or
 dipping below both measured ends by more than 0.3 m without a pin), stretches with nothing fixed; per crossing (no shared
 node) the gap between the two roads and whether the order contradicts OSM; per level answer its own minimum gap and the
 one-deck step.
 
-**Locality.** Unit membership is disjoint: each unresolved piece of road has one owner (`data.Data.owner`). A unit's system
-holds only the snapshot's measurements in its window plus the effects of answers on its own samples (and on measured samples
-next to them that no other unit owns, which an answer may claim). Ties into another unit's unresolved road are dropped and
-listed ("continues into ..."). One exception, on purpose: a pin or a release AT an OSM node inside one of a unit's runs is
-seen by that unit even when it is keyed to another unit's way (units that share a node both take it; a pin within 0.5 m
-of the node along its way, a released sample within 3 m). `test_locality.py` gives the neighbour of a unit wild answers (a pin 25 m up on every run, DEM,
-defer, surface) and checks the unit's result is identical and the neighbour's is not, for pairs found from OSM ways
-(the GWB approach, the Sheridan / Bruckner ramps, the Verrazzano approach in Staten Island) and their neighbours.
+**Locality**, in its right form now that touching places are one system: a change moves only the part it is in, the
+unresolved road it reaches without crossing a trusted reading, across every place in it; nothing in another part or another
+group moves, bit for bit. Pins and accepted answers' heights hold (they do not move), but the curve is smooth through them,
+so a change on one side of a pin still bends the other side as far as the next trusted reading (a few cm in the checks).
+`test_locality.py` checks: other groups untouched by wild answers (pairs from OSM ways: GWB approach, Sheridan / Bruckner,
+Grand Concourse tunnel, Verrazzano approach, Lincoln Tunnel); parts bounded by trusted readings untouched by a wild pin in
+another part; saved pins held; one height at every node where places meet; a pin 15 m inside the Lincoln tube moves R0501.
+`test_groups.py` runs the server on a free port against a temporary copy of answers.json and checks, through the page's own
+calls: a saved draft and a saved accepted pin inside A change B when B is opened later; a pin put from A's page on a place
+in view that shares no node with A is saved, listed and used when that place is opened; an unsaved change (live solve)
+reports the knock-on and changes nothing else.
 
 ## Data it reads
 
