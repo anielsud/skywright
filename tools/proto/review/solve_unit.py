@@ -69,8 +69,50 @@ def _adjacent(ln):
     return m
 
 
+NODE_AT = 0.5          # m: a pin this close to an OSM node of its way is AT that node (shared-node rule)
+NODE_NEAR = 3.0        # m: a released sample this close to a node is at it (samples are ~5 m apart)
+
+
+def own_nodes(lines):
+    """OSM nodes inside one of this unit's runs (on any of its lines): {node id: [(line index, station)]}. A node two units
+    share is in both units' sets, so a pin or a release at it is seen by both."""
+    out = {}
+    for li, ln in enumerate(lines):
+        if not ln['in_unit']: continue
+        rs = runs_of(ln)
+        for nid, sr, w, d in ln.get('nodes', ()):
+            if any(r['s0'] - 0.5 <= sr <= r['s1'] + 0.5 for r in rs): out.setdefault(nid, []).append((li, sr))
+    return out
+
+
+def pin_node(lines, p):
+    """the OSM node a pin sits at (within NODE_AT m along its way), or None"""
+    for ln in lines:
+        for nid, sr, w, d in ln.get('nodes', ()):
+            if w == p['way'] and abs(d - p['at_m']) <= NODE_AT: return nid
+    return None
+
+
+def _rel_flags(ln, rels):
+    """per sample: inside a release stretch (the owner says this reading is not this road)"""
+    if not rels: return [False] * ln['n']
+    return [any(_stretch_hit(st, ln['way'][k], ln['wd'][k]) for a in rels for st in a.get('stretches', [])) for k in range(ln['n'])]
+
+
 def touches(E, a):
-    """does answer a touch this unit's unresolved samples (or the measured samples joined to them that it may claim)?"""
+    """does answer a touch this unit's unresolved samples (or the measured samples joined to them that it may claim)? A pin
+    or a release at an OSM node inside one of this unit's runs touches it too (units that share a node both see it)."""
+    if a['kind'] == 'release':
+        L = _own(E['lines'], [a], E.get('joins', ()))
+        for ln in L:
+            if any(r and u for r, u in zip(ln.get('rel', ()), ln['unit'])): return True
+        on = own_nodes(L)
+        for ln in L:
+            rel = ln.get('rel')
+            if not rel or not any(rel): continue
+            for nid, sr, w, d in ln.get('nodes', ()):
+                if nid in on and any(rel[k] and abs(ln['s'][k] - sr) <= NODE_NEAR for k in range(ln['n'])): return True
+        return False
     for ln in E['lines']:
         if not ln['in_unit']: continue
         adj = _adjacent(ln) if a['kind'] in CLAIM_KINDS else ln['unit']
@@ -83,6 +125,9 @@ def touches(E, a):
             if s is None: continue
             for run in runs_of(ln):
                 if run['s0'] - 0.5 <= s <= run['s1'] + 0.5: return True
+    if a.get('pins'):
+        on = own_nodes(E['lines'])
+        if on and any(pin_node(E['lines'], p) in on for p in a['pins']): return True
     return False
 
 
@@ -119,6 +164,7 @@ def _measured(ln, k):
     under / tunnel way, the street over a bored tunnel, water under a bridge)"""
     st = ln['state'][k]
     if ln['verdict'][k] not in (1, 2) or ln['h'][k] is None or st == 7: return False
+    if ln.get('rel') and ln['rel'][k]: return False          # (the owner released it: not this road's reading)
     if st in (6, 8) and not ln['unit'][k]: return False
     if not CFG['use_over'] and ln.get('over') and ln['over'][k]: return False
     return True
@@ -134,14 +180,17 @@ def solve(D, uid, answers, use_over=False):
     CFG['use_over'] = bool(use_over)
     E = D.extract(uid)
     U = D.U[uid]
-    mine = [a for a in answers if touches(E, a)]
+    # releases first: the samples they free become this unit's, so a pin on a released stretch touches the unit
+    rels = [a for a in answers if a['kind'] == 'release' and touches(E, a)]
+    E2 = dict(E, lines=_own(E['lines'], rels, E['joins'])) if rels else E
+    mine = [a for a in answers if a['kind'] == 'release' and a in rels or a['kind'] != 'release' and touches(E2, a)]
     reopened = [a['id'] for a in mine if a['kind'] == 'reopen']
     rule = U['pattern'] if U.get('status') == 'closed' and not reopened else None
-    lines = _own(E['lines'], mine)
+    lines = _own(E['lines'], mine, E['joins'])
     warnings = []
     # ---------------------------------------------------------------- roles per sample
     # role: 'free' | 'meas' (soft, measured) | 'dem' | 'surface' | 'deferred' | None (not in the system)
-    roles, targets = {}, {}
+    roles, targets = {}, {}; handover = []
     for li, ln in enumerate(lines):
         if not ln['in_unit']: continue
         n = ln['n']; role = [None] * n; tgt = [None] * n
@@ -175,7 +224,8 @@ def solve(D, uid, answers, use_over=False):
                         role[k], tgt[k] = 'rule', R['ha'] + (ln['s'][k] - R['sa']) / max(R['sb'] - R['sa'], 1.0) * (R['hb'] - R['ha'])
         # the mixed default (default 2) where no answer picked a surface: samples within 1 m of the straight line between the
         # measured ends either side stay measured (also the profile of a mixed unit that default closed: state 8)
-        mixed_state = lambda q: ln['state'][q] == 6 or (ln['state'][q] == 8 and U['pattern'] == 'mixed' and not reopened)
+        rel = ln.get('rel') or [False] * n
+        mixed_state = lambda q: not rel[q] and (ln['state'][q] == 6 or (ln['state'][q] == 8 and U['pattern'] == 'mixed' and not reopened))
         k = 0
         while k < n:
             if not (role[k] == 'free' and mixed_state(k) and ln['verdict'][k] in (1, 2)): k += 1; continue
@@ -198,6 +248,13 @@ def solve(D, uid, answers, use_over=False):
                     if role[j] is not None: break
                     if not _measured(ln, j): break
                     role[j], tgt[j] = 'meas', float(ln['h'][j]); j += d; c += 1
+        # the hand-over: a run that ends where the road leaves the scope (state out, e.g. a tunnel on into New Jersey) and has
+        # no measurement there is tied to today's game height at the first sample beyond it (units.py's game match)
+        game = ln.get('game') or [None] * n
+        for k in range(n):
+            if role[k] is not None or ln['state'][k] != 0 or _measured(ln, k) or game[k] is None: continue
+            if any(0 <= j < n and ln['unit'][j] and role[j] in ('free', 'dem', 'surface', 'rule') for j in (k - 1, k + 1)):
+                role[k], tgt[k] = 'handover', float(game[k]); handover.append(dict(line=ln['id'], name=ln['name'] or ln['hwy'], s=ln['s'][k], h=round(float(game[k]), 2)))
         roles[li], targets[li] = role, tgt
 
     # ---------------------------------------------------------------- nodes (samples + inserted pins and joins), per line
@@ -210,6 +267,7 @@ def solve(D, uid, answers, use_over=False):
     def newvar(li, s): V.append((li, s)); return len(V) - 1
 
     extra = {li: [] for li in roles}   # li -> [(station, kind, payload)]
+    onodes = own_nodes(lines)
     for a in mine:
         for p in a.get('pins', []):
             placed = False
@@ -220,6 +278,10 @@ def solve(D, uid, answers, use_over=False):
                     if run['s0'] - 0.5 <= s <= run['s1'] + 0.5:
                         extra[li].append((s, 'pin', dict(pin=p, answer=a['id']))); placed = True; break
                 if placed: break
+            if not placed and onodes:   # a pin on another road AT a node inside one of this unit's runs: seen here too
+                nid = pin_node(lines, p)
+                for li, s in onodes.get(nid, ())[:1]:
+                    if li in roles: extra[li].append((s, 'pin', dict(pin=p, answer=a['id']))); placed = True
             (pins_used if placed else pins_ignored).append(dict(answer=a['id'], **p))
     # joins
     join_rows = []
@@ -252,7 +314,7 @@ def solve(D, uid, answers, use_over=False):
             if kind == 'sample':
                 var = newvar(li, s); node_of[(li, pl)] = var
                 r = role[pl]
-                if r in ('meas', 'dem', 'surface', 'rule'): rows.append(({var: 1.0 / SIG_MEAS}, targets[li][pl] / SIG_MEAS, r))
+                if r in ('meas', 'dem', 'surface', 'rule', 'handover'): rows.append(({var: 1.0 / SIG_MEAS}, targets[li][pl] / SIG_MEAS, r))
             else:
                 var = newvar(li, s); _attach(rows, var, kind, pl, ln, s)
             cur.append((s, var)); last_s = s
@@ -306,15 +368,28 @@ def solve(D, uid, answers, use_over=False):
     h = spsolve(AtA, A.T @ B)
     fixed_any = np.zeros(nV, bool)
     for cs, rhs, kind in rows:
-        if kind in ('meas', 'dem', 'surface', 'rule', 'pin', 'join'):
+        if kind in ('meas', 'dem', 'surface', 'rule', 'handover', 'pin', 'join'):
             for v in cs: fixed_any[v] = True
-    return _report(D, uid, U, dict(E, lines=lines), mine, roles, chains, V, h, rows, node_of, pins_used, pins_ignored, open_into, fixed_any, [dict(j, vars=None, at=V[j['vars'][0]]) for j in join_log], overridden, suspect, rule_on=bool(rule), reopened=reopened)
+    # a chain tied (same OSM node) to a chain with something fixed is held there too: the tie node counts as fixed for the
+    # open-end guard (a released portal reading hands its end to the road it joins)
+    chain_of = {v: (li, ci) for li, ch in chains.items() for ci, c in enumerate(ch) for _, v in c}
+    ties = [tuple(cs) for cs, rhs, kind in rows if kind == 'tie']
+    for _ in range(8):
+        anch = {chain_of[v] for v in range(nV) if fixed_any[v] and v in chain_of}
+        grew = False
+        for va, vb in ties:
+            for x, y in ((va, vb), (vb, va)):
+                if not fixed_any[x] and chain_of.get(y) in anch: fixed_any[x] = True; grew = True
+        if not grew: break
+    R = _report(D, uid, U, dict(E, lines=lines), mine, roles, chains, V, h, rows, node_of, pins_used, pins_ignored, open_into, fixed_any, [dict(j, vars=None, at=V[j['vars'][0]]) for j in join_log], overridden, suspect, rule_on=bool(rule), reopened=reopened)
+    R['handover'] = handover; R['released'] = [a['id'] for a in mine if a['kind'] == 'release']
+    return R
 
 
 CLAIM_KINDS = ('level', 'use-dem', 'defer-to-game')
 
 
-def _own(lines, mine):
+def _own(lines, mine, joins=()):
     """copies of the lines whose `unit` flag also covers the samples this unit's answers claim: measured samples no other unit
     owns (state ground / seen / eased), inside an answer's stretch and joined to one of this unit's runs through unit or claimed
     samples. A level answer (under / over) claims only readings of something over the road (a deck reading, or > 2 m over the
@@ -322,12 +397,16 @@ def _own(lines, mine):
     stretch it reads what is over the road, e.g. the street over a tunnel portal): the answer says the scan's reading there is
     what is over the road, not the road. `unit0` keeps the original flags."""
     out = []
+    rels = [a for a in mine if a['kind'] == 'release']
     for ln in lines:
-        if not ln['in_unit']: out.append(ln); continue
+        rel = _rel_flags(ln, rels)
+        if not ln['in_unit']:
+            out.append(dict(ln, rel=rel, unit0=ln['unit']) if any(rel) else ln); continue
         own = list(ln['unit']); n = ln['n']
         ok = [False] * n
         for k in range(n):
             if own[k] or ln['state'][k] not in (1, 2, 3): continue
+            if rel[k]: ok[k] = True; continue   # (released: the owner says this reading is not this road; it joins the run)
             if not CFG['use_over'] and ln.get('over') and ln['over'][k]: ok[k] = True; continue   # (a reading of what is over the road)
             for a in mine:
                 if a['kind'] not in CLAIM_KINDS: continue
@@ -345,8 +424,46 @@ def _own(lines, mine):
                 if ln['unit'][k]: prev = True
                 elif ok[k] and prev: own[k] = True
                 else: prev = False
-        out.append(dict(ln, unit=own, unit0=ln['unit']))
+        out.append(dict(ln, unit=own, unit0=ln['unit'], rel=rel))
+    if rels: _claim_through_joins(out, joins)
     return out
+
+
+REL_CLAIM = (1, 2, 3)   # states a release may hand to a unit (another unit's mixed / hidden samples stay that unit's)
+
+
+def _claim_through_joins(lines, joins):
+    """a released stretch that starts at an OSM node inside one of this unit's runs, on a road with nothing of this unit,
+    joins the unit (the fixed end moves out along that road) unless it also touches another unit's unresolved samples
+    along its road (then it is that unit's to solve; here it only stops counting as a measurement)"""
+    for _ in range(4):
+        grew = False
+        for j in joins:
+            ats = [(li, sr) for li, sr in j['at']]
+            if not any(_own_at(lines[li], sr) for li, sr in ats): continue
+            for li, sr in ats:
+                ln = lines[li]; rel = ln.get('rel')
+                if not rel or not any(rel): continue
+                ks = [k for k in range(ln['n']) if abs(ln['s'][k] - sr) <= NODE_NEAR and rel[k] and not ln['unit'][k] and ln['state'][k] in REL_CLAIM]
+                if not ks: continue
+                a = b = ks[0]
+                while a - 1 >= 0 and rel[a - 1] and not ln['unit'][a - 1] and ln['state'][a - 1] in REL_CLAIM: a -= 1
+                while b + 1 < ln['n'] and rel[b + 1] and not ln['unit'][b + 1] and ln['state'][b + 1] in REL_CLAIM: b += 1
+                other = lambda q: 0 <= q < ln['n'] and not ln['unit'][q] and ln['state'][q] in UNIT_STATES_ANY
+                if other(a - 1) or other(b + 1): continue
+                own = list(ln['unit'])
+                for k in range(a, b + 1): own[k] = True
+                lines[li] = dict(ln, unit=own, unit0=ln.get('unit0', ln['unit']), in_unit=True); grew = True
+        if not grew: break
+
+
+UNIT_STATES_ANY = (4, 5, 6, 7, 8)
+
+
+def _own_at(ln, sr):
+    """is there a sample of this unit's (own) at station sr of line ln?"""
+    if not ln['in_unit']: return False
+    return any(ln['unit'][k] and abs(ln['s'][k] - sr) <= NODE_NEAR for k in range(ln['n']))
 
 
 def _in_region(ln, role, s):
@@ -375,7 +492,7 @@ def _measured_at(ln, s):
 
 
 def _empty(uid, U, mine, pins_ignored):
-    return dict(uid=uid, lines={}, runs=[], crossings=[], answers=[a['id'] for a in mine], pins_ignored=pins_ignored, warnings=[], summary={})
+    return dict(uid=uid, lines={}, runs=[], crossings=[], answers=[a['id'] for a in mine], pins_ignored=pins_ignored, warnings=[], summary={}, handover=[], released=[])
 
 
 def _report(D, uid, U, E, mine, roles, chains, V, h, rows, node_of, pins_used, pins_ignored, open_into, fixed_any, JL=(), overridden=(), suspect=(),
@@ -406,7 +523,10 @@ def _report(D, uid, U, E, mine, roles, chains, V, h, rows, node_of, pins_used, p
         if role:
             nodes = sorted([(s, round(float(h[v]), 3)) for v, (l2, s) in enumerate(V) if l2 == li and v not in cut])
             misfit = max([abs(float(h[node_of[(li, k)]]) - ln['h'][k]) for k in range(ln['n']) if role[k] == 'meas' and (li, k) in node_of] or [0.0])
-            out_lines[ln['id']] = dict(final=f, role=role, nodes=nodes, meas_misfit_m=round(misfit, 3))
+            out_lines[ln['id']] = dict(final=f, role=role, nodes=nodes, meas_misfit_m=round(misfit, 3), unit=[bool(q) for q in ln['unit']])
+        else:
+            out_lines[ln['id']] = dict(final=f)       # (not in this unit's system: what it leans on, for the scene view)
+        if ln.get('rel') and any(ln['rel']): out_lines[ln['id']]['rel'] = [bool(q) for q in ln['rel']]
     # ---------------------------------------------------------------- per run: grade, cover gap, warnings
     runs = []; warnings = []
     for li, role in roles.items():

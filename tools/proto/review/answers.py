@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 FILE = Path(os.environ.get('REVIEW_ANSWERS', HERE / 'answers.json'))
-KINDS = ('pins', 'level', 'use-dem', 'defer-to-game', 'note', 'reopen')
+KINDS = ('pins', 'level', 'use-dem', 'defer-to-game', 'note', 'reopen', 'release')
 STATUS = ('draft', 'accepted')
 
 
@@ -37,7 +37,7 @@ def validate(a):
         for k in ('under', 'over'):
             if p.get(k) is not None: p[k] = int(p[k])
     if a['kind'] == 'pins' and not a['stretches'] and not a['pins']: raise ValueError('a pins answer needs pins or a stretch')
-    if a['kind'] in ('use-dem', 'defer-to-game', 'level', 'reopen') and not a['stretches']: raise ValueError(f'{a["kind"]} needs at least one stretch')
+    if a['kind'] in ('use-dem', 'defer-to-game', 'level', 'reopen', 'release') and not a['stretches']: raise ValueError(f'{a["kind"]} needs at least one stretch')
     if a['kind'] == 'level' and not a.get('level'): raise ValueError('level answer needs a level object')
     return a
 

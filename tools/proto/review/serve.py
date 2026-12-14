@@ -53,13 +53,83 @@ def progress():
     return {u: ('draft' if 'draft' in s_ else 'accepted') for u, s_ in per.items()}
 
 
-def solved(uid, override=None, use_over=False):
+def scene_units(uid):
+    """the units with unresolved road in uid's window (uid first, then by how many of their samples are in view): every one is
+    solved and drawn, and its roads take answers from this page"""
+    if D.X is None: return [uid]
+    cnt = {}
+    for ln in D.extract(uid)['lines']:
+        us = D.X['unit'][ln['i0']:ln['i0'] + ln['n']]
+        for q, c in zip(*np.unique(us[us >= 0], return_counts=True)):
+            u = D.unit_ids[int(q)]
+            if u != uid and u in D.U and not D.U[u]['pattern'].startswith('ground'): cnt[u] = cnt.get(u, 0) + int(c)
+    return [uid] + sorted(cnt, key=lambda u: (-cnt[u], u))
+
+
+def solved(uid, override=None, use_over=False, keep=()):
+    """solve uid and every other unit in its view (each on its own: solve_unit's locality holds), then lay the others' results
+    onto uid's lines (by sample index) so the page draws and edits them all. Returns (result, answers touching any of them;
+    plus the ids in keep, so an answer just saved stays listed even if it touches nothing here)"""
     doc = ANS.load(); A = doc['answers']
     if override is not None:
         ids = {a['id'] for a in override}; A = [a for a in A if a['id'] not in ids] + [ANS.validate(dict(a)) for a in override]
-    R = solve_unit.solve(D, uid, A, use_over=use_over)
     E = D.extract(uid)
-    touching = [a for a in A if solve_unit.touches(E, a)]
+    R = solve_unit.solve(D, uid, A, use_over=use_over)
+    my = {ln['id']: ln for ln in E['lines']}
+    for lid, o in R['lines'].items():
+        o['uid'] = [uid if u else None for u in o['unit']] if 'unit' in o else None
+    for r in R['runs']: r['uid'] = uid
+    for w in R['warnings']: w['uid'] = uid
+    used = {(p['answer'], p['way'], p['at_m']) for p in R['pins_used']}
+    ignored = {(p['answer'], p['way'], p['at_m']): p for p in R['pins_ignored']}
+    scene = [dict(id=uid, names=D.U[uid].get('names', [])[:2], status=D.U[uid].get('status', 'open'), pattern=D.U[uid]['pattern'], summary=R['summary'], current=True)]
+    ans_ids = set(R['answers'])
+    by_road = {}
+    for ln in E['lines']: by_road.setdefault(ln['road'], []).append(ln)
+    def to_mine(road, s0, s1):
+        for ln in by_road.get(road, ()):
+            if ln['s'][0] - 0.5 <= s1 and s0 <= ln['s'][-1] + 0.5: return ln['id']
+        return None
+    for B in scene_units(uid)[1:]:
+        RB = solve_unit.solve(D, B, A, use_over=use_over); EB = D.extract(B); bl = {ln['id']: ln for ln in EB['lines']}
+        ans_ids |= set(RB['answers'])
+        used |= {(p['answer'], p['way'], p['at_m']) for p in RB['pins_used']}
+        for p in RB['pins_ignored']: ignored.setdefault((p['answer'], p['way'], p['at_m']), p)
+        for lidb, ob in RB['lines'].items():
+            lb = bl[lidb]
+            if 'unit' not in ob and 'rel' not in ob: continue
+            for ln in by_road.get(lb['road'], ()):
+                a, b = max(ln['i0'], lb['i0']), min(ln['i0'] + ln['n'], lb['i0'] + lb['n'])
+                if a >= b: continue
+                o = R['lines'][ln['id']]
+                if o.get('uid') is None: o['uid'] = [None] * ln['n']
+                if o.get('role') is None: o['role'] = [None] * ln['n']
+                for g in range(a, b):
+                    k, kb = g - ln['i0'], g - lb['i0']
+                    if ob.get('rel') and ob['rel'][kb]: o.setdefault('rel', [False] * ln['n'])[k] = True
+                    if 'unit' in ob and ob['unit'][kb] and o['uid'][k] is None:
+                        o['final'][k] = ob['final'][kb]; o['role'][k] = ob['role'][kb]; o['uid'][k] = B
+        nvis = 0
+        for r in RB['runs']:
+            lid = to_mine(bl[r['line']]['road'], r['s0'], r['s1'])
+            if lid is None: continue
+            R['runs'].append(dict(r, line=lid, uid=B)); nvis += 1
+        for w in RB['warnings']: R['warnings'].append(dict(w, uid=B))
+        bx = E['box']; have = {(c['a'], c['b'], c['x'], c['z']) for c in R['crossings']}
+        for c in RB['crossings']:
+            if bx[0] <= c['x'] <= bx[2] and bx[1] <= c['z'] <= bx[3] and (c['a'], c['b'], c['x'], c['z']) not in have: R['crossings'].append(dict(c, uid=B))
+        for L in RB['level']:
+            if L.get('at_line') in bl:
+                lid = to_mine(bl[L['at_line']]['road'], L['at_s'], L['at_s'])
+                if lid: R['level'].append(dict(L, at_line=lid, uid=B))
+        for oc in RB['open_cut']:
+            lid = to_mine(bl[oc['line']]['road'], oc['s0'], oc['s1'])
+            if lid: R['open_cut'].append(dict(oc, line=lid, uid=B))
+        R['handover'] += [dict(h, uid=B, line=to_mine(bl[h['line']]['road'], h['s'], h['s'])) for h in RB.get('handover', []) if to_mine(bl[h['line']]['road'], h['s'], h['s'])]
+        scene.append(dict(id=B, names=D.U[B].get('names', [])[:2], status=D.U[B].get('status', 'open'), pattern=D.U[B]['pattern'], summary=RB['summary'], runs_in_view=nvis))
+    R['pins_ignored'] = [p for k, p in ignored.items() if k not in used]
+    R['scene'] = scene; R['scene_answers'] = sorted(ans_ids)
+    touching = [a for a in A if a['id'] in ans_ids or a['id'] in set(keep)]
     return R, touching
 
 
@@ -109,7 +179,10 @@ class H(BaseHTTPRequestHandler):
                     U = D.U[uid]
                     lines = [{k: v for k, v in ln.items() if k not in ('nodes',)} for ln in E['lines']]
                     for ln in lines: ln['wmap'] = {str(k): v for k, v in ln['wmap'].items()}
-                    return self._send(200, dict(unit=unit_head(U), title=D.titles.get(U['pattern']), review=needs_review(U), box=E['box'],
+                    wi = U.get('work_item')
+                    sib = [dict(id=q['id'], names=q.get('names', [])[:2]) for q in D.all if wi is not None and q.get('work_item') == wi and q['id'] != uid]
+                    return self._send(200, dict(unit=unit_head(U), title=D.titles.get(U['pattern']), review=needs_review(U), box=E['box'], work_item_units=sib,
+                                                link_m=25.0,
                                                 lines=lines, joins=E['joins'], crossings=E['crossings'], answers=touching, solved=R,
                                                 limits=dict(grade_max_pct=100 * solve_unit.GRADE_MAX, gap_min_m=solve_unit.GAP_MIN, open_hold_m=solve_unit.OPEN_HOLD),
                                                 rule=D.rules.get(U['pattern']), game=getattr(D, 'game_src', None), warnings=D.warnings))
@@ -143,7 +216,7 @@ class H(BaseHTTPRequestHandler):
                     try: ANS.apply(doc, [normalise(a) for a in body.get('upsert', [])], body.get('delete', []))
                     except ValueError as e: return self._send(409, {'error': str(e)})
                     ANS.save(doc)
-                    R, touching = solved(uid, use_over=bool(body.get('use_over')))
+                    R, touching = solved(uid, use_over=bool(body.get('use_over')), keep=[a.get('id') for a in body.get('upsert', [])])
                     return self._send(200, dict(solved=R, answers=touching))
             return self._send(404, {'error': 'not found'})
         except Exception as e:

@@ -8,8 +8,11 @@ answer authored as a few height pins or a level choice, and the re-solved result
 V=~/.cache/skywright-real/nyc/planimetric/city/.venv/bin/python
 $V -I tools/proto/review/serve.py            # http://localhost:8375/   (#u=R0082 opens a unit; #w=68325078 the unit holding OSM way 68325078)
 $V -I tools/proto/review/test_locality.py    # proof that one unit's answers never move another unit
+$V -I tools/proto/review/test_release.py     # a release frees the readings, moves the fixed end; deleting it restores the solve exactly
+REVIEW_ANSWERS=/tmp/scratch.json $V -I tools/proto/review/serve.py 8377     # experiments: another answers file, another port
 $V -I tools/proto/review/snapshot.py         # re-snapshot the city products (after the other runs finish), then restart serve.py
-./tools/proto/review/shots.sh OUTDIR "R0082&w=68325078&sel=46590816&view=north"   # headless screenshots
+./tools/proto/review/shots.sh OUTDIR "R0082&w=68325078&sel=46590816&view=north"   # headless screenshots (PORT=8377 for a scratch server;
+                                                                                   # the page's console lines land beside each PNG)
 ```
 
 | file | what |
@@ -40,6 +43,19 @@ $V -I tools/proto/review/snapshot.py         # re-snapshot the city products (af
   to add one). Edits in either view re-solve and redraw both.
 - Answer buttons act on the selected unresolved stretch: Add pin (P), Delete pin (Del), Use the DEM here, Under / Over that
   road (then click the other road), Its surface is the deck / the ground (mixed surfaces), Defer to today's game, Note.
+- **This reading is wrong here** (a `release` answer): click a road where the scan has a reading (blue seen, teal eased, grey
+  ground, purple mixed) and press the button. The stretch from the click to the adjoining unresolved road (the nearest orange
+  sample on that road, else the nearest junction with an orange road, else the clicked reading alone) stops counting as this
+  road's height: it turns orange, takes pins, and the fixed end moves out to the next reading still trusted. While the mode is
+  on, a click on that road (3D or chart) moves the nearer end of the stretch and a drag across the chart sets it; Esc ends it.
+  The chart strikes the released readings through. Deleting the answer gives the readings back. A stretch that does not reach
+  any unresolved road changes nothing (the page says so).
+- **Every place in view is answered here.** The server solves every unit with unresolved road in the current unit's window
+  (each on its own, as before) and lays the results onto the page, so every orange road in view takes pins and the other
+  answers, and they are saved under that road's way (they then belong to its unit). The result table groups the stretches by
+  place (unit id, link to open it alone); the answers list holds the answers touching any of them. "How this place was
+  grouped" says in one sentence why these roads are one place (unresolved road within 25 m of other unresolved road in the
+  same census structure, units.py `LINK`), which other places are in view (links) and which others share its work item.
   Undo (Ctrl+Z) for the session; Save draft (S); Accept (locks the place's answers; Unlock in the list to change one).
 - ← / → step through the queue in the final queue's order of work (`queue.json`: pattern groups, hardest to undo first; open
   units by queue position, then the closed ones). Filters: needs a decision / closed by a default / every place; today's baked
@@ -72,7 +88,7 @@ $V -I tools/proto/review/snapshot.py         # re-snapshot the city products (af
 ```json
 {"format": 1, "answers": [ {
   "id": "a-20261213-3f9c1a",
-  "kind": "pins",                                   // pins | level | use-dem | defer-to-game | note
+  "kind": "pins",                                   // pins | level | use-dem | defer-to-game | note | reopen | release
   "status": "draft",                                // draft | accepted (accepted = locked data)
   "stretches": [{"way": 46590816, "from_m": 0, "to_m": 197.9}],
   "pins": [{"way": 46590816, "at_m": 157.3, "h": 58.9, "under": 16586045,
@@ -97,6 +113,12 @@ $V -I tools/proto/review/snapshot.py         # re-snapshot the city products (af
   - `use-dem`: the stretch follows the checked ground (`ground/checked`, NOAA 2017 with the cluster fixes).
   - `defer-to-game`: the stretch keeps today's game geometry; not solved, reported as deferred.
   - `note`: text only.
+  - `release`: the scan's readings on the stretches are not this road (e.g. the street over a tunnel portal). In the solve
+    they lose their measured / mixed / eased / ground role and are free like hidden samples; a released measured sample joined
+    to a unit's run (along the road, or at an OSM node inside the run on a road with nothing of another unit) becomes the
+    unit's own, so it is solved with it and takes pins; the fixed end moves out to the next sample still measured. Deleting
+    the answer restores the readings. (Another unit's own hidden or mixed samples stay that unit's: the release reaches them
+    through that unit's solve.)
   - `reopen`: the owner overturns the approved default that closed the place (units_all.json `status: closed`): the
     stretches (the place's runs) are solved as an open place and no longer get the default's profile. The units file is never
     edited: the overturn is this answer.
@@ -120,7 +142,11 @@ unit's own unresolved samples, up to 4 measured samples either side, and inserte
 - **data**: measured samples, "use the DEM" and "surface" targets held to 3 cm; pins to 0.5 mm (hard);
 - **joins**: a shared OSM node between two unit lines ties them (same node = same surface); a shared node whose other road is
   measured there pulls to that height ("eased from its join"), unless a pin is within 15 m (the owner decides); a join that
-  pulls more than 3 m off the road's own nearest measurement is reported as suspect.
+  pulls more than 3 m off the road's own nearest measurement is reported as suspect. A chain tied at a node to a chain with
+  something fixed counts as held there (the open-end guard below does not cut it);
+- **hand-over**: where a run ends at road outside the rebuild (state `out`, e.g. the Lincoln Tunnel on into New Jersey) with
+  no measurement there, the first sample beyond is held to today's game height (`game_h`, units.py `_game_match`, where it is
+  given). Before this, such an end had nothing fixed: the run held its grade 30 m from the other end and the rest was unsolved.
 
 Measured samples keep their measured heights; unit samples take the solved ones. Then, reported, never corrected: per
 stretch the steepest grade (warning over 8%), the gap from the road surface to the scan deck surface over it (the top layer;
@@ -132,7 +158,9 @@ one-deck step.
 **Locality.** Unit membership is disjoint: each unresolved piece of road has one owner (`data.Data.owner`). A unit's system
 holds only the snapshot's measurements in its window plus the effects of answers on its own samples (and on measured samples
 next to them that no other unit owns, which an answer may claim). Ties into another unit's unresolved road are dropped and
-listed ("continues into ..."). `test_locality.py` gives the neighbour of a unit wild answers (a pin 25 m up on every run, DEM,
+listed ("continues into ..."). One exception, on purpose: a pin or a release AT an OSM node inside one of a unit's runs is
+seen by that unit even when it is keyed to another unit's way (units that share a node both take it; a pin within 0.5 m
+of the node along its way, a released sample within 3 m). `test_locality.py` gives the neighbour of a unit wild answers (a pin 25 m up on every run, DEM,
 defer, surface) and checks the unit's result is identical and the neighbour's is not, for pairs found from OSM ways
 (the GWB approach, the Sheridan / Bruckner ramps, the Verrazzano approach in Staten Island) and their neighbours.
 

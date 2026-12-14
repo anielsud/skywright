@@ -10,7 +10,7 @@ export function coverLayers(ln, k, h) { const t = ln.deck_top[k], l = ln.deck_lo
 
 export class Chart {
   constructor(canvas, cb) {
-    this.c = canvas; this.cb = cb; this.L = null; this.drag = null; this.hover = null; this.addMode = false;
+    this.c = canvas; this.cb = cb; this.L = null; this.drag = null; this.hover = null; this.addMode = false; this.relMode = false; this.rsel = null;
     canvas.addEventListener('pointerdown', e => this._down(e)); canvas.addEventListener('pointermove', e => this._move(e));
     canvas.addEventListener('pointerup', e => this._up(e)); canvas.addEventListener('pointerleave', () => { if (!this.drag) { this.hover = null; this.draw(); this.cb.onHover?.(null); } });
     new ResizeObserver(() => this.draw()).observe(canvas.parentElement);
@@ -58,6 +58,9 @@ export class Chart {
     g.save(); g.beginPath(); g.rect(G.ml, G.mt - 2, w - G.ml - G.mr, yb - G.mt + 4); g.clip();
     // the unit's runs (unresolved stretches)
     for (const r of runs) { g.fillStyle = r.deferred ? 'rgba(154,164,176,0.12)' : COL.unit; g.fillRect(X(r.s0), G.mt, X(r.s1) - X(r.s0), yb - G.mt); }
+    // the wrong-reading stretch being set (release), or the range being dragged
+    const re = this.rsel ? [Math.min(...this.rsel), Math.max(...this.rsel)] : this.L.relEdit;
+    if (re) { g.fillStyle = 'rgba(255,120,120,0.16)'; g.fillRect(X(re[0]) - 3, G.mt, X(re[1]) - X(re[0]) + 6, yb - G.mt); g.strokeStyle = 'rgba(255,120,120,0.8)'; g.lineWidth = 1; g.strokeRect(X(re[0]) - 3, G.mt, X(re[1]) - X(re[0]) + 6, yb - G.mt); }
     const path = (vals, keep = () => true) => { g.beginPath(); let pen = false; for (let k = 0; k < ln.n; k++) { const v = vals[k]; if (v == null || !keep(k)) { pen = false; continue; } pen ? g.lineTo(X(S[k]), Y(v)) : g.moveTo(X(S[k]), Y(v)); pen = true; } g.stroke(); };
     // DEM, and today's game road (origin/main) as a thin green reference
     g.strokeStyle = COL.dem; g.lineWidth = 1; g.setLineDash([4, 3]); path(ln.dem); g.setLineDash([]);
@@ -70,7 +73,7 @@ export class Chart {
       if (ln.g[k] != null && ln.verdict[k] !== 1) { g.fillStyle = COL.ground; g.fillRect(X(S[k]) - 1.5, Y(ln.g[k]) - 1.5, 3, 3); }
       if (ln.h[k] != null && (ln.verdict[k] === 1 || ln.verdict[k] === 2)) {
         const x = X(S[k]), y = Y(ln.h[k]);
-        if (ln.over?.[k] && !this.L.useOver) {   // a reading of what is over the road (units.py flag): struck through, not used
+        if ((ln.over?.[k] && !this.L.useOver) || this.L.rel?.[k]) {   // a reading of what is over the road (units.py flag) or one the owner released: struck through, not used
           g.strokeStyle = 'rgba(255,120,120,0.9)'; g.lineWidth = 1.2; g.beginPath(); g.arc(x, y, 3, 0, 7); g.stroke(); g.beginPath(); g.moveTo(x - 5, y + 5); g.lineTo(x + 5, y - 5); g.stroke();
         } else { g.fillStyle = ln.verdict[k] === 2 ? COL.deck : COL.meas; g.beginPath(); g.arc(x, y, 2.2, 0, 7); g.fill(); }
       }
@@ -112,7 +115,7 @@ export class Chart {
     const key = (col, t, kind) => { g.fillStyle = col; g.strokeStyle = col; if (kind === 'dot') { g.beginPath(); g.arc(kx + 4, G.mt + 6, 2.5, 0, 7); g.fill(); } else if (kind === 'dash') { g.setLineDash([4, 3]); g.beginPath(); g.moveTo(kx, G.mt + 6); g.lineTo(kx + 12, G.mt + 6); g.stroke(); g.setLineDash([]); } else if (kind === 'box') g.fillRect(kx, G.mt + 2, 12, 8); else { g.lineWidth = 2.5; g.beginPath(); g.moveTo(kx, G.mt + 6); g.lineTo(kx + 12, G.mt + 6); g.stroke(); }
       g.fillStyle = '#aab2bc'; g.fillText(t, kx + 16, G.mt + 1); kx += 26 + Math.max(g.measureText(t).width, t.length * 6.2); };
     key(COL.meas, 'scan: road', 'dot'); key(COL.deck, 'scan: deck', 'dot'); key(COL.ground, 'scan: ground under', 'dot'); key(COL.dem, 'DEM', 'dash');
-    key(COL.game, "today's game", 'line'); key('rgba(255,120,120,0.9)', 'over-the-road reading (unused)', 'dot'); key(COL.solved, 'solved', 'line'); if (role && role.includes('rule')) key(COL.rule, "the default's profile", 'line'); key(COL.pin, 'pin', 'dot'); key(COL.warn, 'over the limit', 'line'); key('rgba(240,138,60,0.35)', 'unresolved', 'box');
+    key(COL.game, "today's game", 'line'); key('rgba(255,120,120,0.9)', 'reading not used', 'dot'); key(COL.solved, 'solved', 'line'); if (role && role.includes('rule')) key(COL.rule, "the default's profile", 'line'); key(COL.pin, 'pin', 'dot'); key(COL.warn, 'over the limit', 'line'); key('rgba(240,138,60,0.35)', 'unresolved', 'box');
   }
   _ev(e) { const r = this.c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
   _pinAt(x, y) { if (!this.L) return null; let best = null; for (const p of this.L.pins) { const d = Math.hypot(this.X(p.s) - x, this.Y(p.h) - y); if (d < 10 && (!best || d < best[0])) best = [d, p]; } return best && best[1]; }
@@ -120,13 +123,18 @@ export class Chart {
     if (!this.L) return; const [x, y] = this._ev(e), p = this._pinAt(x, y);
     if (p) { this.drag = { key: p.key, y0: y, h0: p.h }; this.c.setPointerCapture(e.pointerId); this.cb.onPinSelect?.(p.key); return; }
     if (this.addMode) { this.cb.onAdd?.(this.invS(x), this.invY(y)); return; }
+    if (this.relMode) { this.rdown = x; this.rsel = [this.invS(x), this.invS(x)]; this.c.setPointerCapture(e.pointerId); this.draw(); return; }
     this.cb.onPinSelect?.(null);
   }
   _move(e) {
     if (!this.L) return; const [x, y] = this._ev(e);
+    if (this.rsel) { this.rsel[1] = this.invS(x); this.draw(); return; }
     if (this.drag) { const h = Math.round(this.invY(y) * 20) / 20; const p = this.L.pins.find(q => q.key === this.drag.key); if (p) { p.h = h; this.draw(); this.cb.onPinDrag?.(p.key, h, false); } return; }
     const s = this.invS(x), S = this.L.line.s; let k = 0, b = Infinity; for (let i = 0; i < S.length; i++) { const d = Math.abs(S[i] - s); if (d < b) { b = d; k = i; } }
-    this.hover = k; this.c.style.cursor = this._pinAt(x, y) ? 'ns-resize' : this.addMode ? 'crosshair' : 'default'; this.draw(); this.cb.onHover?.(k);
+    this.hover = k; this.c.style.cursor = this._pinAt(x, y) ? 'ns-resize' : this.addMode || this.relMode ? 'crosshair' : 'default'; this.draw(); this.cb.onHover?.(k);
   }
-  _up(e) { if (this.drag) { const p = this.L.pins.find(q => q.key === this.drag.key); this.drag = null; if (p) this.cb.onPinDrag?.(p.key, p.h, true); } }
+  _up(e) {
+    if (this.rsel) { const [a, b] = this.rsel, click = Math.abs(this._ev(e)[0] - this.rdown) < 4; this.rsel = null;
+      if (click) this.cb.onRelClick?.(a); else this.cb.onRelRange?.(Math.min(a, b), Math.max(a, b)); return; }
+    if (this.drag) { const p = this.L.pins.find(q => q.key === this.drag.key); this.drag = null; if (p) this.cb.onPinDrag?.(p.key, p.h, true); } }
 }

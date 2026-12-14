@@ -15,12 +15,12 @@ const stCol = k => { if (k in STATE_COL) return STATE_COL[k]; if (!warned.has(k)
 const stWord = k => STATE_WORD[k] ?? `state ${k} (unknown to this page)`;
 const PTS_COL = { 2: [0.69, 0.54, 0.35], 17: [0.25, 0.76, 0.91], 1: [0.55, 0.58, 0.61] };
 const EFFORT = { S: 'small: a few minutes', M: 'medium: a sitting', L: 'large: a whole structure' };
-const KIND_WORD = { pins: 'Height pins', level: 'Level', 'use-dem': 'Use the DEM', 'defer-to-game': 'Defer to today\'s game', note: 'Note', reopen: 'Reopened as decide (default overturned)' };
+const KIND_WORD = { pins: 'Height pins', level: 'Level', 'use-dem': 'Use the DEM', 'defer-to-game': 'Defer to today\'s game', note: 'Note', reopen: 'Reopened as decide (default overturned)', release: 'Reading is wrong here (not this road)' };
 
 // ------------------------------------------------------------------ state
 let Q = null, FR = null, LIST = [], IDX = 0;
 let UD = null, SOL = null, ANSW = [], SAVED = '[]', UNDO = [];
-let SEL = { li: null, run: null }, SELPIN = null, MODE = null;
+let SEL = { li: null, run: null, k: null }, SELPIN = null, MODE = null, REL = null;
 let CX = 0, CZ = 0, EXAG = 1;
 const hashU = () => new URLSearchParams(location.hash.slice(1)).get('u');
 const hashW = () => new URLSearchParams(location.hash.slice(1)).get('w');
@@ -88,7 +88,7 @@ async function go(k, keepHash) {
   if (hashU() !== id && !(keepHash && hashW())) history.replaceState(null, '', '#u=' + id + (LIST[IDX].ways?.length ? '&w=' + LIST[IDX].ways[0] : ''));
   $('#pos').textContent = `${IDX + 1} of ${LIST.length}`; $('#prog').innerHTML = progLine(); status('loading ' + id + '…');
   UD = await J('/api/unit/' + id + (USE_OVER() ? '?over=1' : '')); SOL = UD.solved; ANSW = UD.answers.map(a => structuredClone(a)); SAVED = JSON.stringify(ANSW); UNDO = [];
-  SEL = { li: null, run: null }; SELPIN = null; setMode(null);
+  SEL = { li: null, run: null, k: null }; SELPIN = null; REL = null; setMode(null);
   const b = UD.box; CX = (b[0] + b[2]) / 2; CZ = (b[1] + b[3]) / 2;
   header(); clearScene(); buildRoads(); buildPins(); buildTies(); fit(); panels(); chartSel();
   status(''); loadEvidence(id); mapFollow();   // (the point count replaces this once the evidence is in)
@@ -163,6 +163,13 @@ $('#gameRef').onchange = () => { if (G.game) G.game.visible = $('#gameRef').chec
 // ------------------------------------------------------------------ roads (ribbons at the road's width, coloured by state)
 const finalOf = li => { const ln = UD.lines[li], s = SOL.lines[ln.id]; return s ? s.final : ln.h.map((v, k) => (ln.verdict[k] === 1 || ln.verdict[k] === 2) && ln.state[k] !== 7 && ln.state[k] !== 8 && !(ln.over?.[k] && !USE_OVER()) ? v : null); };
 const roleOf = li => SOL.lines[UD.lines[li].id]?.role || null;
+// the scene: every unit with unresolved road in view is solved (server serve.solved) and editable here
+const solL = li => SOL.lines[UD.lines[li].id] || null;
+const ownerOf = (li, k) => solL(li)?.uid?.[k] ?? null;          // the unit that solves this sample (any unit in view), or null
+const editable = (li, k) => ownerOf(li, k) != null;
+const lineEditable = li => (solL(li)?.uid || []).some(u => u);
+const relOf = (li, k) => !!solL(li)?.rel?.[k];                   // released: the owner said this reading is not this road
+const unitWord = u => { const q = (SOL.scene || []).find(x => x.id === u); return q?.names?.length ? q.names[0] : 'unnamed road'; };
 // heights to draw: final, with gaps (not this unit's, unmeasured) bridged straight between their measured ends
 function drawH(li) {
   const f = finalOf(li).slice(), ln = UD.lines[li], S = ln.s;
@@ -173,14 +180,15 @@ function drawH(li) {
 }
 function sampleColor(li, k, warnSet) {
   const ln = UD.lines[li], role = roleOf(li);
-  if (ln.unit[k]) { if (role && role[k] === 'deferred') return '#7d8590'; if (role && finalOf(li)[k] == null) return '#3b4047'; if (warnSet.has(k)) return '#ff4d4d';
-    if (role && role[k] === 'rule') return '#7fc79b'; return ln.state[k] === 7 ? '#f06aa8' : ln.state[k] === 6 ? '#b58cf0' : '#f08a3c'; }
+  if (editable(li, k)) { if (role && role[k] === 'deferred') return '#7d8590'; if (role && finalOf(li)[k] == null) return '#3b4047'; if (warnSet.has(k)) return '#ff4d4d';
+    if (role && role[k] === 'rule') return '#7fc79b'; if (relOf(li, k)) return '#f08a3c'; return ln.state[k] === 7 ? '#f06aa8' : ln.state[k] === 6 ? '#b58cf0' : '#f08a3c'; }
+  if (relOf(li, k)) return '#3b4047';
   return stCol(ln.state[k]);
 }
 function warnSamples(li) {
   const ln = UD.lines[li], f = finalOf(li), out = new Set(), gm = UD.limits.grade_max_pct / 100, gmin = UD.limits.gap_min_m;
-  for (let k = 1; k < ln.n; k++) { if (!(ln.unit[k] || ln.unit[k - 1]) || f[k] == null || f[k - 1] == null) continue; if (Math.abs((f[k] - f[k - 1]) / Math.max(0.5, ln.s[k] - ln.s[k - 1])) > gm) { out.add(k); out.add(k - 1); } }
-  for (let k = 0; k < ln.n; k++) { if (!ln.unit[k] || f[k] == null) continue; const lay = coverLayers(ln, k, f[k]); if (lay.length && Math.min(...lay) - f[k] < gmin) out.add(k); }
+  for (let k = 1; k < ln.n; k++) { if (!(editable(li, k) || editable(li, k - 1)) || f[k] == null || f[k - 1] == null) continue; if (Math.abs((f[k] - f[k - 1]) / Math.max(0.5, ln.s[k] - ln.s[k - 1])) > gm) { out.add(k); out.add(k - 1); } }
+  for (let k = 0; k < ln.n; k++) { if (!editable(li, k) || f[k] == null) continue; const lay = coverLayers(ln, k, f[k]); if (lay.length && Math.min(...lay) - f[k] < gmin) out.add(k); }
   return out;
 }
 function ribbon(li, colorFn, lift = 0.15, widen = 1) {
@@ -194,7 +202,7 @@ function ribbon(li, colorFn, lift = 0.15, widen = 1) {
     if (k) I.push((k - 1) * 2, k * 2, (k - 1) * 2 + 1, (k - 1) * 2 + 1, k * 2, k * 2 + 1);
   }
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('color', new THREE.BufferAttribute(C, 3)); geo.setIndex(I);
-  const op = UD.lines[li].in_unit ? 1 : 0.5;
+  const op = lineEditable(li) ? 1 : 0.5;
   return new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: op < 1, opacity: op, depthWrite: op >= 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }));
 }
 function buildRoads() {
@@ -221,7 +229,7 @@ function pinStation(ln, p) { const m = ln.wmap[String(p.way)]; if (!m) return nu
 function atS(ln, s, arr) { const S = ln.s; let k = 1; while (k < ln.n - 1 && S[k] < s) k++; const a = k - 1, f = Math.max(0, Math.min(1, (s - S[a]) / ((S[k] - S[a]) || 1))); const va = arr[a], vb = arr[k]; return va == null ? vb : vb == null ? va : va + (vb - va) * f; }
 function allPins() {   // [{key, a, i, li, s, h, p}]
   const out = [];
-  for (const a of ANSW) (a.pins || []).forEach((p, i) => { for (let li = 0; li < UD.lines.length; li++) { const ln = UD.lines[li]; if (!ln.in_unit) continue; const s = pinStation(ln, p); if (s != null) { out.push({ key: pinKey(a.id, i), a, i, li, s, h: p.h, p }); break; } } });
+  for (const a of ANSW) (a.pins || []).forEach((p, i) => { for (let li = 0; li < UD.lines.length; li++) { const ln = UD.lines[li]; if (!lineEditable(li)) continue; const s = pinStation(ln, p); if (s != null) { out.push({ key: pinKey(a.id, i), a, i, li, s, h: p.h, p }); break; } } });
   return out;
 }
 function buildPins() {
@@ -301,7 +309,7 @@ canvas.addEventListener('pointermove', e => {
   const hit = pick(e, G.roads.children.filter(o => o.isMesh)); const tip = $('#tip');
   if (hit) { const li = hit.object.userData.li, ln = UD.lines[li], pt = hit.point.clone(); pt.y /= EXAG; const k = nearestK(ln, pt.x + CX, pt.z + CZ), f = drawH(li)[k];
     tip.hidden = false; tip.style.left = (e.offsetX + 14) + 'px'; tip.style.top = (e.offsetY + 10) + 'px';
-    tip.innerHTML = `<b>${esc(ln.name || ln.hwy)}</b> · ${esc(ln.unit[k] ? 'unresolved: ' + stWord(ln.state[k]) : stWord(ln.state[k]))} · ${f != null ? f.toFixed(1) + ' m' : ''} · way ${ln.way[k]}`;
+    tip.innerHTML = `<b>${esc(ln.name || ln.hwy)}</b> · ${esc(editable(li, k) ? 'unresolved' + (ownerOf(li, k) !== UD.unit.id ? ` (place ${ownerOf(li, k)})` : '') + ': ' + (relOf(li, k) ? 'reading released by you' : stWord(ln.state[k])) : relOf(li, k) ? 'reading released, not tied to an open place' : stWord(ln.state[k]))} · ${f != null ? f.toFixed(1) + ' m' : ''} · way ${ln.way[k]}`;
     canvas.style.cursor = MODE ? 'crosshair' : 'pointer'; } else { tip.hidden = true; canvas.style.cursor = MODE ? 'crosshair' : ''; }
 });
 canvas.addEventListener('pointerup', e => {
@@ -311,6 +319,7 @@ canvas.addEventListener('pointerup', e => {
   if (!hit) { if (!MODE) { selectLine(null); selectPin(null); } return; }
   const li = hit.object.userData.li, ln = UD.lines[li], pt = hit.point.clone(); pt.y /= EXAG; const k = nearestK(ln, pt.x + CX, pt.z + CZ);
   if (MODE === 'pin') { addPinAt(li, ln.s[k], drawH(li)[k]); return; }
+  if (MODE === 'release') { releaseClick(li, k); return; }
   if (MODE === 'under' || MODE === 'over') { levelRel(MODE, li); return; }
   selectLine(li, k);
 });
@@ -319,7 +328,7 @@ function pinTip(e, h) { const t = $('#pinTip'); t.hidden = false; t.style.left =
 // ------------------------------------------------------------------ selection
 function runAt(li, s) { const id = UD.lines[li].id; return SOL.runs.findIndex(r => r.line === id && s >= r.s0 - 5.5 && s <= r.s1 + 5.5); }
 function selectLine(li, k = null) {
-  SEL.li = li; SEL.run = li == null ? null : (k != null ? runAt(li, UD.lines[li].s[k]) : SOL.runs.findIndex(r => r.line === UD.lines[li].id));
+  SEL.li = li; SEL.k = li == null ? null : k; SEL.run = li == null ? null : (k != null ? runAt(li, UD.lines[li].s[k]) : SOL.runs.findIndex(r => r.line === UD.lines[li].id));
   if (SEL.run < 0) SEL.run = null;
   buildSel(); chartSel(); panels(); links(); req();
 }
@@ -333,14 +342,18 @@ const chart = new Chart($('#chart'), {
   onPinDrag: (key, h, done) => setPinH(key, h, done),
   onPinSelect: key => selectPin(key),
   onAdd: (s, h) => { if (SEL.li != null) addPinAt(SEL.li, s, h); },
+  onRelClick: s => { if (SEL.li != null) releaseClick(SEL.li, nearS(UD.lines[SEL.li], s)); },
+  onRelRange: (a, b) => { if (SEL.li != null) releaseRange(SEL.li, nearS(UD.lines[SEL.li], a), nearS(UD.lines[SEL.li], b)); },
 });
+const nearS = (ln, s) => { let k = 0, b = Infinity; for (let i = 0; i < ln.n; i++) { const d = Math.abs(ln.s[i] - s); if (d < b) { b = d; k = i; } } return k; };
 function chartData() {
   if (SEL.li == null) return null; const li = SEL.li, ln = UD.lines[li], f = finalOf(li);
   const runs = SOL.runs.filter(r => r.line === ln.id), pins = allPins().filter(P => P.li === li).map(P => ({ key: P.key, s: P.s, h: P.h }));
   const cross = []; const ws = new Set(ln.way);
   for (const c of SOL.crossings || []) { const mine = ws.has(c.a) ? 'a' : ws.has(c.b) ? 'b' : null; if (!mine) continue; const k = nearestK(ln, c.x, c.z);
     const hs = mine === 'a' ? c.h_a : c.h_b, ho = mine === 'a' ? c.h_b : c.h_a; cross.push({ s: ln.s[k], h: ho, hself: hs, gap: Math.abs(ho - hs), warn: c.warn.length > 0 }); }
-  return { line: ln, final: f, role: roleOf(li), runs, pins, cross, limits: UD.limits, selPin: SELPIN, useOver: USE_OVER() };
+  const line = { ...ln, unit: ln.unit.map((_, k) => editable(li, k)) };   // (the chart draws every unit's solved stretches in view)
+  return { line, final: f, role: roleOf(li), runs, pins, cross, limits: UD.limits, selPin: SELPIN, useOver: USE_OVER(), rel: solL(li)?.rel || null, relEdit: MODE === 'release' && REL && REL.li === li ? [ln.s[REL.ka], ln.s[REL.kb]] : null };
 }
 function chartSel() {
   const d = chartData(); if (!d) { chart.clear(); $('#roadTitle').textContent = 'Select a road to see its height profile.'; return; }
@@ -365,13 +378,15 @@ function runStretches(run) {   // the run's OSM ways with the distance range alo
   return Object.entries(by).map(([w, d]) => ({ way: +w, from_m: Math.min(...d), to_m: Math.max(...d) }));
 }
 function mergeStretches(a, add) { for (const st of add) { const o = a.stretches.find(q => q.way === st.way); if (o) { o.from_m = Math.min(o.from_m, st.from_m); o.to_m = Math.max(o.to_m, st.to_m); } else a.stretches.push({ ...st }); } }
-function workPins() { let a = ANSW.find(q => q.kind === 'pins' && !locked(q) && q._session); if (!a) a = ANSW.find(q => q.kind === 'pins' && !locked(q)); if (!a) { a = { id: nid(), kind: 'pins', status: 'draft', by: 'owner', reason: '', stretches: [], pins: [], _session: true }; ANSW.push(a); } return a; }
+function workPins(run) {   // the session's pins answer for this run's place, else a draft pins answer already on these roads, else a new one
+  const ws = new Set(runStretches(run).map(q => q.way)), here = q => q.kind === 'pins' && !locked(q) && (q.stretches || []).concat(q.pins || []).some(t => ws.has(t.way));
+  let a = ANSW.find(q => here(q) && q._session); if (!a) a = ANSW.find(here); if (!a) a = ANSW.find(q => q.kind === 'pins' && !locked(q) && q._session && q._uid === (run.uid || UD.unit.id)); if (!a) { a = { id: nid(), kind: 'pins', status: 'draft', by: 'owner', reason: '', stretches: [], pins: [], _session: true, _uid: run.uid || UD.unit.id }; ANSW.push(a); } return a; }
 function addPinAt(li, s, h) {
   const ln = UD.lines[li], ri = runAt(li, s);
-  if (ri < 0) { flash('Pins go on this place\'s unresolved stretches (orange). Click an orange road.'); return; }
+  if (ri < 0) { flash('Pins go on unresolved stretches (orange). Click an orange road, or first mark a wrong reading with "This reading is wrong here".'); return; }
   const k = nearestK(ln, atS(ln, s, ln.x), atS(ln, s, ln.z)), way = ln.way[k], [off, fwd, L] = ln.wmap[String(way)];
   const at = Math.max(0, Math.min(L, fwd ? s - off : L - (s - off)));
-  snap(); const a = workPins(); mergeStretches(a, runStretches(SOL.runs[ri]));
+  snap(); const a = workPins(SOL.runs[ri]); mergeStretches(a, runStretches(SOL.runs[ri]));
   a.pins.push({ way, at_m: +at.toFixed(2), h: +(+h).toFixed(2) }); SELPIN = pinKey(a.id, a.pins.length - 1); SEL.li = li; SEL.run = ri;
   changed();
 }
@@ -403,10 +418,12 @@ async function solveSoon() {
   try { const r = await J(`/api/unit/${UD.unit.id}/solve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ answers: ANSW.map(clean), use_over: USE_OVER() }) }); SOL = r.solved; }
   catch (e) { flash('Solve failed: ' + e.message); }
   INFL = false; buildRoads(); buildTies(); chartUpdate(); if (!DRAGGING) { _solved(); panels(); } status(dirty() ? 'unsaved changes' : '');
+  const lone = ANSW.filter(a => a.kind === 'release' && SOL.scene_answers && !SOL.scene_answers.includes(a.id));
+  if (lone.length) flash('That wrong-reading stretch does not reach an unresolved road here, so it changes nothing yet: make it reach the orange road.');
   if (PEND) { PEND = false; solveSoon(); }
 }
-function chartUpdate() { const d = chartData(); if (!d) return; if (chart.drag) chart.update({ final: d.final, role: d.role, runs: d.runs, cross: d.cross }); else chartSel(); }
-const clean = a => { const o = { ...a }; delete o._session; return o; };
+function chartUpdate() { const d = chartData(); if (!d) return; if (chart.drag) chart.update({ line: d.line, final: d.final, role: d.role, runs: d.runs, cross: d.cross, rel: d.rel, relEdit: d.relEdit }); else chartSel(); }
+const clean = a => { const o = { ...a }; delete o._session; delete o._uid; return o; };
 async function save(accept) {
   if (accept) {
     const todo = ANSW.filter(a => !locked(a));
@@ -425,9 +442,50 @@ async function save(accept) {
   buildRoads(); buildPins(); buildTies(); panels(); chartSel(); status('');
 }
 function undo() { if (!UNDO.length) { flash('Nothing to undo.'); return; } ANSW = JSON.parse(UNDO.pop()); SELPIN = null; changed(); }
-function setMode(m) { MODE = m; $('#aPin').classList.toggle('on', m === 'pin'); chart.addMode = m === 'pin'; const el = $('#mode');
-  el.hidden = !m; el.textContent = m === 'pin' ? 'Click an orange road (here or on the chart) to add a pin · Esc to stop' : m ? `Click the road that is ${m === 'under' ? 'over' : 'under'} the selected one · Esc to cancel` : ''; }
+// ------------------------------------------------------------------ "this reading is wrong here" (a release answer)
+// The owner says the scan's reading on a stretch is not this road (e.g. the street over a tunnel portal): the stretch becomes
+// unresolved (orange) and takes pins; the fixed end moves out to the next reading still trusted. Deleting the answer undoes it.
+const hasReading = (ln, k) => ln.h[k] != null && (ln.verdict[k] === 1 || ln.verdict[k] === 2);
+function lineStretches(li, ka, kb) {   // samples ka..kb of a line as OSM way + distance ranges (node order)
+  const ln = UD.lines[li], by = {}; if (ka > kb) [ka, kb] = [kb, ka];
+  for (let k = ka; k <= kb; k++) (by[ln.way[k]] ||= []).push(ln.wd[k]);
+  return Object.entries(by).map(([w, d]) => ({ way: +w, from_m: Math.min(...d), to_m: Math.max(...d) }));
+}
+function releaseDefault(li, k) {
+  // from the click to the adjoining unresolved road: on this road the nearest orange sample; else the nearest junction with
+  // an orange road; else just the clicked reading
+  const ln = UD.lines[li]; let best = null;
+  for (let j = 0; j < ln.n; j++) if (editable(li, j) && !relOf(li, j) && (best == null || Math.abs(j - k) < Math.abs(best - k))) best = j;
+  if (best != null) return best === k ? [k, k] : best > k ? [k, best - 1] : [best + 1, k];
+  let bj = null;
+  for (const J of UD.joins || []) { const me = J.at.find(([l]) => l === li); if (!me) continue;
+    if (!J.at.some(([l2, s2]) => l2 !== li && UD.lines[l2].s.some((q, j) => Math.abs(q - s2) < 3 && editable(l2, j)))) continue;
+    const kn = nearS(ln, me[1]); if (bj == null || Math.abs(kn - k) < Math.abs(bj - k)) bj = kn; }
+  if (bj != null) return [Math.min(k, bj), Math.max(k, bj)];
+  return [k, k];
+}
+function releaseStart() {
+  if (SEL.li == null || SEL.k == null) { flash('Click the road where the reading is wrong first.'); return; }
+  const li = SEL.li, ln = UD.lines[li], k = SEL.k;
+  if (!hasReading(ln, k)) { flash('There is no scan reading at that point to set aside. Click a measured road (blue, teal, grey or purple).'); return; }
+  const [ka, kb] = releaseDefault(li, k);
+  snap(); const a = { id: nid(), kind: 'release', status: 'draft', by: 'owner', reason: `The scan reading on ${ln.name || ln.hwy} here is not this road.`, stretches: lineStretches(li, ka, kb), pins: [], _session: true };
+  ANSW.push(a); REL = { aid: a.id, li, ka, kb }; setMode('release'); changed();
+}
+function releaseSet(ka, kb) {
+  const a = ANSW.find(q => q.id === REL?.aid); if (!a) { setMode(null); return; }
+  if (ka > kb) [ka, kb] = [kb, ka]; REL.ka = ka; REL.kb = kb; a.stretches = lineStretches(REL.li, ka, kb); changed();
+}
+function releaseClick(li, k) {
+  if (!REL) return; if (li !== REL.li) { flash(`Click ${UD.lines[REL.li].name || UD.lines[REL.li].hwy} to move an end of the wrong stretch, or Esc to finish.`); return; }
+  snap(); if (Math.abs(k - REL.ka) <= Math.abs(k - REL.kb)) releaseSet(k, REL.kb); else releaseSet(REL.ka, k);
+}
+function releaseRange(li, ka, kb) { if (!REL || li !== REL.li) return; snap(); releaseSet(ka, kb); }
+function setMode(m) { if (MODE === 'release' && m !== 'release') REL = null; MODE = m; $('#aPin').classList.toggle('on', m === 'pin'); $('#aRelease').classList.toggle('on', m === 'release'); chart.addMode = m === 'pin'; chart.relMode = m === 'release'; const el = $('#mode');
+  const rn = REL ? (UD.lines[REL.li].name || UD.lines[REL.li].hwy) : '';
+  el.hidden = !m; el.textContent = m === 'pin' ? 'Click an orange road (here or on the chart) to add a pin · Esc to stop' : m === 'release' ? `Wrong reading on ${rn}: click the road (here or on the chart) to move the nearer end, or drag across the chart · Esc when done` : m ? `Click the road that is ${m === 'under' ? 'over' : 'under'} the selected one · Esc to cancel` : ''; if (UD) chartSel(); }
 $('#aPin').onclick = () => setMode(MODE === 'pin' ? null : 'pin');
+$('#aRelease').onclick = () => { if (MODE === 'release') setMode(null); else releaseStart(); };
 $('#aDelPin').onclick = delPin;
 $('#aDem').onclick = () => addAnswer('use-dem', { reason: 'Follows the bare-earth ground here.' });
 $('#aDefer').onclick = () => addAnswer('defer-to-game', { reason: 'Keep today\'s game geometry here for now.' });
@@ -457,6 +515,7 @@ function header() {
   $('#head').innerHTML = `<h1>${esc(nm)}</h1><div class="sub">${esc(U.borough || '')}${U.group_name && U.group_name !== nm ? ' · ' + esc(U.group_name) : ''} · ${U.id}${U.example ? ' · the example for its kind' : ''}</div>
     <span class="pat">${esc(UD.title || U.pattern)}</span>
     <span class="lbl">What is unresolved, and why</span><p>${esc(U.why)}</p>
+    <span class="lbl">How this place was grouped</span><p>${groupWords(U)}</p>
     <span class="lbl">What an answer looks like</span><p>${esc(U.answer)}</p>
     <span class="lbl">Effort</span><p><span class="eff">${esc(EFFORT[U.effort] || U.effort)}</span> (${esc(U.effort_why)})</p>
     ${closedBox(U)}
@@ -465,6 +524,13 @@ function header() {
     <div id="results"></div>`;
   $('#reopenBtn')?.addEventListener('click', reopen);
   links();
+}
+function groupWords(U) {
+  const others = (SOL.scene || []).filter(q => q.id !== U.id), lk = q => `<a href="#u=${q.id}">${q.id}</a> (${esc(q.names?.[0] || 'unnamed road')})`;
+  const inView = new Set(others.map(q => q.id)), sib = (UD.work_item_units || []).filter(q => !inView.has(q.id));
+  return `Unresolved road within ${UD.link_m ?? 25} m of other unresolved road ${U.group_name ? `in the same structure (${esc(U.group_name)})` : 'with no mapped structure over it'} makes one place.`
+    + (others.length ? ` Also in view, and answered from here: ${others.map(lk).join(', ')}.` : ' No other place is in view.')
+    + (sib.length ? ` Work item ${U.work_item} also holds ${sib.map(lk).join(', ')}.` : '');
 }
 function closedBox(U) {
   if (U.status !== 'closed') return '';
@@ -510,11 +576,16 @@ function levelWord(L) { if (!L) return ''; if (L.surface) return `own surface: t
 function panels() {
   const S = SOL, U = UD.unit;
   // results
-  const rows = S.runs.map((r, i) => `<tr data-i="${i}" class="${SEL.run === i ? 'sel' : ''}"><td>${esc(r.name)}${r.deferred ? ' <span class="hint">(deferred)</span>' : ''}${r.pins ? ` · ${r.pins} pin${r.pins > 1 ? 's' : ''}` : ''}</td><td>${r.len_m} m</td>
-    <td class="${Math.abs(r.max_grade_pct) > UD.limits.grade_max_pct && !r.deferred ? 'bad' : ''}">${Math.abs(r.max_grade_pct).toFixed(1)}%</td><td class="${r.min_gap_m != null && r.min_gap_m < UD.limits.gap_min_m && !r.deferred ? 'bad' : ''}">${r.min_gap_m != null ? r.min_gap_m.toFixed(1) + ' m' : '–'}</td></tr>`).join('');
-  const warns = S.warnings.map(w => `<li>${esc(w.where)}: ${esc(w.what)}</li>`).join('');
-  const el = $('#results'); if (el) el.innerHTML = `<span class="lbl">Result now (${S.runs.length} unresolved stretch${S.runs.length === 1 ? '' : 'es'})</span>
+  const row = (r, i) => `<tr data-i="${i}" class="${SEL.run === i ? 'sel' : ''}"><td>${esc(r.name)}${r.deferred ? ' <span class="hint">(deferred)</span>' : ''}${r.pins ? ` · ${r.pins} pin${r.pins > 1 ? 's' : ''}` : ''}</td><td>${r.len_m} m</td>
+    <td class="${Math.abs(r.max_grade_pct) > UD.limits.grade_max_pct && !r.deferred ? 'bad' : ''}">${Math.abs(r.max_grade_pct).toFixed(1)}%</td><td class="${r.min_gap_m != null && r.min_gap_m < UD.limits.gap_min_m && !r.deferred ? 'bad' : ''}">${r.min_gap_m != null ? r.min_gap_m.toFixed(1) + ' m' : '–'}</td></tr>`;
+  // grouped by place: this place first, then the others in view (each solved on its own, all editable here)
+  const order = (S.scene || [{ id: U.id }]).map(q => q.id), groups = order.map(id => [id, S.runs.map((r, i) => [r, i]).filter(([r]) => (r.uid || U.id) === id)]).filter(([, g]) => g.length);
+  const rows = groups.map(([id, g]) => `<tr class="grp"><td colspan="4">${id === U.id ? `<b>${id}</b> this place` : `<a href="#u=${id}" title="Open ${id} on its own">${id}</a> ${esc(unitWord(id))}`}</td></tr>` + g.map(([r, i]) => row(r, i)).join('')).join('');
+  const warns = S.warnings.map(w => `<li>${w.uid && w.uid !== U.id ? `<span class="hint">${w.uid}</span> ` : ''}${esc(w.where)}: ${esc(w.what)}</li>`).join('');
+  const ho = (S.handover || []).filter(h => (h.uid || U.id) === U.id);
+  const el = $('#results'); if (el) el.innerHTML = `<span class="lbl">Result now (${S.runs.length} unresolved stretch${S.runs.length === 1 ? '' : 'es'} in view)</span>
     <table class="res"><tr><th>road</th><th>length</th><th>steepest</th><th>under deck</th></tr>${rows}</table>
+    ${ho.length ? `<div class="hint">Where the road leaves the area we rebuild, it is tied to today's game height: ${ho.map(h => `${esc(h.name)} ${h.h.toFixed(1)} m`).join(', ')}.</div>` : ''}
     ${warns ? `<ul class="warns">${warns}</ul>` : '<div class="good">No grade or clearance warnings.</div>'}
     ${S.open_into?.length ? `<div class="hint">Continues into unresolved road outside this place (not tied): ${[...new Set(S.open_into.map(o => o.road))].map(esc).join(', ')}</div>` : ''}
     ${S.open_cut?.length ? `<div class="hint">Not solved past ${UD.limits.open_hold_m ?? 30} m from the last fixed point (dark grey): a pin at the far end is needed.</div>` : ''}
@@ -522,7 +593,11 @@ function panels() {
   document.querySelectorAll('table.res tr[data-i]').forEach(tr => tr.onclick = () => { const r = SOL.runs[+tr.dataset.i]; const li = UD.lines.findIndex(l => l.id === r.line); SEL.li = li; SEL.run = +tr.dataset.i; buildSel(); chartSel(); panels(); links(); req(); });
   // answers
   const sel = SEL.run != null ? SOL.runs[SEL.run] : null;
-  $('#selHint').innerHTML = sel ? `Selected: <b>${esc(sel.name)}</b>, unresolved ${sel.len_m} m` : SEL.li != null ? `Selected: <b>${esc(UD.lines[SEL.li].name || UD.lines[SEL.li].hwy)}</b> (measured here: nothing to answer)` : 'Click a road to select it. Orange roads are the unresolved ones.';
+  const sk = SEL.li != null && SEL.k != null ? SEL.k : null, sln = SEL.li != null ? UD.lines[SEL.li] : null;
+  const meas = sln && sk != null && hasReading(sln, sk) && !relOf(SEL.li, sk) && (!editable(SEL.li, sk) || sln.state[sk] === 6);
+  $('#selHint').innerHTML = (sel ? `Selected: <b>${esc(sel.name)}</b>${sel.uid && sel.uid !== U.id ? ` (place ${sel.uid})` : ''}, unresolved ${sel.len_m} m` : sln ? `Selected: <b>${esc(sln.name || sln.hwy)}</b>, measured here` : 'Click a road to select it. Orange roads are the unresolved ones; every orange road in view can be answered here.')
+    + (meas ? `<br>Scan reading here: ${sln.h[sk].toFixed(1)} m. If that is not this road (e.g. the street over a tunnel), press <b>This reading is wrong here</b>.` : '');
+  $('#aRelease').disabled = !(meas || MODE === 'release');
   const A = ANSW.map(a => `<div class="ans ${a.status} ${SELPIN && SELPIN.startsWith(a.id + ':') ? 'sel' : ''}" data-id="${a.id}">
       <div class="top"><span class="k">${esc(KIND_WORD[a.kind] || a.kind)}</span><span class="hint">${esc(levelWord(a.level))}</span><span class="st">${a.status}</span></div>
       ${a.pins?.length ? `<div class="pins">${a.pins.map((p, i) => `<span>${pinKey(a.id, i) === SELPIN ? '▶ ' : ''}${p.h.toFixed(2)} m <span class="hint">#${p.way} @${p.at_m.toFixed(0)} m${p.under ? ' under #' + p.under : ''}</span></span>`).join('')}</div>` : ''}
@@ -559,6 +634,6 @@ $('#mapCentre').onclick = () => { const t = controls.target, [lat, lon] = ll(t.x
 try { if (localStorage.getItem('review.map')) MAP = true; } catch (e) {}
 if (MAP) { $('#mapPane').hidden = false; $('#gutter').hidden = false; $('#mapBtn').classList.add('on'); }
 
-window.REVIEW = { get UD() { return UD; }, get SOL() { return SOL; }, get ANSW() { return ANSW; }, selectLine, addPinAt, setPinH, northUp, mapShow, go: id => { const k = LIST.findIndex(u => u.id === id); if (k >= 0) go(k); } };
+window.REVIEW = { chart, get UD() { return UD; }, get SOL() { return SOL; }, get ANSW() { return ANSW; }, selectLine, addPinAt, setPinH, northUp, mapShow, go: id => { const k = LIST.findIndex(u => u.id === id); if (k >= 0) go(k); } };
 addEventListener('hashchange', async () => { let h = hashU(); if (!h && hashW()) h = (await J('/api/way/' + encodeURIComponent(hashW()))).units[0]; if (h && UD && h !== UD.unit.id) { const k = LIST.findIndex(u => u.id === h); if (k >= 0) go(k); else { $('#stSel').value = 'all'; $('#arSel').value = ''; $('#patSel').value = ''; patOptions(); buildList(); go(Math.max(0, LIST.findIndex(u => u.id === h))); } } });
 boot().catch(e => { console.error(e); $('#head').innerHTML = `<p class="bad">Failed to load: ${esc(e.message)}</p>`; });
