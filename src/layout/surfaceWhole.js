@@ -23,7 +23,7 @@ const RB = 0, WALKK = new Set([1, 2]), FILL = 11, RAIL = 12, LOWER = 10;
 const tkW = (k) => (k === FILL ? KIND.ground : k === RAIL ? KIND.ballast : k === LOWER ? KIND.lip : WALKK.has(k) ? KIND.pave : KIND.tarmac);
 
 // the carriageway markings for the triangles with tk tarmac (mesh.js meshChunk's block, verbatim below)
-function markCarriageway(L, R, X, Y, Z, nrm, idx, tk, rib) {
+export function markCarriageway(L, R, X, Y, Z, nrm, idx, tk, rib) {
   const nt = tk.length, fine = true, JN = L.net.junctions;
   const mouths = new Map(), mouthsOf = (ri) => { let M = mouths.get(ri); if (M) return M; M = []; const r = L.net.runs[ri];
     for (let s = 0; s + 1 < r.h.length; s++) { const ax = r.pts[s * 2], az = r.pts[s * 2 + 1], dx = r.pts[s * 2 + 2] - ax, dz = r.pts[s * 2 + 3] - az, l = Math.hypot(dx, dz); if (l < 1e-3) continue; const ux = dx / l, uz = dz / l;

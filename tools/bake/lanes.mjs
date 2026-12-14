@@ -30,10 +30,11 @@ export async function bakeLanes(id, { force = false } = {}) {
   const { groundBytes, decodeLayout } = await import('../../src/layout/format.js'), { gHash } = await import('../../src/layout/meshPack.js'), { groundGrid } = await import('../../src/layout/rules.js');
   const { world: w } = await worldAt(id), Lay = w.layout; if (!Lay) throw new Error(`${id}: no layout`); if (!w.netKey) throw new Error(`${id}: the World has no network key`);
   const tw = performance.now(), S = Lay.size, G = new LaneGraph(w.net, () => 0.5), lanes = G.lanes, n = lanes.length, ck = (x, z) => Math.floor(x / S) + ',' + Math.floor(z / S);
+  const dk = (x, z) => { const e = Lay.index.get(ck(x, z)); return !!(e && e.sf && e.sh); }; /* (stage 6 prototype: a chunk whose surface has measured decks, layout/surfaceDeck.js: its deck lanes baked on them) */
   // ---- the samples: per lane segment off decks and tubes, every SAMPLE m; each on its chunk's mesh, or today's roads
   const segs = []; let nS = 0, nP = 0; const per = new Map(), main = []; /* (per: chunk -> sample count; main: samples outside the layout's chunks) */
   for (const L of lanes) { G.ensure(L); const P = L.pts, B = L.bridge; nP += P.length;
-    for (let k = 0; k + 1 < P.length; k++, nS++) { if ((B[k] && B[k + 1]) || L.piece.rd.tube?.[L.vi[k]] || L.piece.rd.tube?.[L.vi[k + 1]]) continue; const a = P[k], b = P[k + 1], m = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / SAMPLE)); segs.push([L.i, k, nS, m, B[k] ? 0 : B[k + 1] ? m : -1]); } }
+    for (let k = 0; k + 1 < P.length; k++, nS++) { const a = P[k], b = P[k + 1], od = dk((a.x + b.x) / 2, (a.z + b.z) / 2); if ((B[k] && B[k + 1] && !od) || L.piece.rd.tube?.[L.vi[k]] || L.piece.rd.tube?.[L.vi[k + 1]]) continue; const m = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / SAMPLE)); segs.push([L.i, k, nS, m, od ? -1 : B[k] ? 0 : B[k + 1] ? m : -1]); } }
   /* (a segment from a deck's end onto the ground (de: its sample at the deck's end): on the surface it runs onto, from the
      deck's end at the deck's height; before, a straight line, which flew over or dug under a ramp that isn't one) */
   const nodes = lanes.map((L) => { const { rd, a, b } = L.piece; return L.to >= 0 ? rd.pts[L.fwd ? b : a] : null; }), nodeAt = new Map(); /* (a junction's point: sampled once, each lane ending there given its height less its own road's there) */
@@ -50,7 +51,8 @@ export async function bakeLanes(id, { force = false } = {}) {
     const pm = pmOk ? (() => { const b = gunzipSync(readFileSync(dir + e.pm)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); })() : null;
     const xz = new Float32Array(list.length * 2); list.forEach((q, j) => { xz[j * 2] = X[q]; xz[j * 2 + 1] = Z[q]; });
     const sf = e.sf ? (() => { const b = gunzipSync(readFileSync(dir + e.sf)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); })() : null; /* (stage 8b prototype: the chunk's whole-chunk surface, layout/surface.js) */
-    jobs.push({ ix, iz, buf, pm, sf, G: Gl, edgeH, xz, list }); per.set(k, list.length); }
+    const y0 = new Float32Array(list.length); list.forEach((q, j) => { y0[j] = Y0[q]; });
+    jobs.push({ ix, iz, buf, pm, sf, G: Gl, edgeH, xz, list, y0, deck: !!(e.sf && e.sh) }); per.set(k, list.length); }
   const ts = performance.now(), res = await onWorkers(new URL('./lanesWork.mjs', import.meta.url), jobs.map(({ list, ...j }) => j), { grid }, workers(jobs.length)), byK = new Map(jobs.map((j) => [j.ix + ',' + j.iz, j.list]));
   for (const r of res) { const list = byK.get(r.ix + ',' + r.iz); list.forEach((q, j) => { H[q] = r.h[j]; }); }
   // (outside them: a chunk that keeps today's roads; the surface under the road, no deck more than 0.5 m over it)

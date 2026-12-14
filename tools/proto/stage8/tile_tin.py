@@ -34,12 +34,15 @@ from matplotlib.tri import Triangulation
 REPO = Path('/Users/anielsud/Development/sw-lidarproto')
 sys.path.insert(0, str(REPO / 'tools/proto/city'))
 import city  # noqa: E402
+S6 = None  # (stage 6's structures, tools/proto/structures/export6.py: S6_DIR set -> decks, walls and the ground under them from it)
+if __import__('os').environ.get('S6_DIR'):
+    sys.path.insert(0, str(REPO / 'tools/proto/structures')); import export6; S6 = export6.Stage6(__import__('os').environ['S6_DIR'])
 
 TOL, FILL_TOL, XY_TOL, SEG_MAX, STEP_MIN = 0.10, float(__import__('os').environ.get('S8_FILL_TOL', 0.20)), float(__import__('os').environ.get('S8_XY', 0.25)), float(__import__('os').environ.get('S8_SEG', 12.0)), 0.01
 FILL_SIGMA = float(__import__('os').environ.get('S8_FILL_SIGMA', 2.0))  # m: the lots' and terrain's smoothing (the checked ground's 1.25 m pixels). SEG_MAX 12 m: at 4 m the outlines' points made 22-28k triangles a chunk, 190-270 KB
 KERB, TIE, RIM, EDGE_IN, EDGE_STEP, RB_GRID = 0.12, 15.0, 40.0, 0.6, 2.0, 0.0  # (RB_GRID 0: no lattice in the roadbed; today's carriageway triangles are as big)
-SET = (-6000.0, -3000.0, -5000.0, -2000.0); PAD = 60.0; CH = 500
-KINDS = ['roadbed', 'sidewalk', 'median', 'park', 'bike', 'buffer', 'shoulder', 'gore', 'deck', 'deckwalk', 'lower', 'fill', 'rail']
+SET = tuple(float(v) for v in __import__('os').environ.get('S8_SET', '-6000,-3000,-5000,-2000').split(',')); PAD = 60.0; CH = 500  # (S8_SET: the measured set's box, whole chunks)
+KINDS = ['roadbed', 'sidewalk', 'median', 'park', 'bike', 'buffer', 'shoulder', 'gore', 'deck', 'deckwalk', 'lower', 'fill', 'rail', 'wall']  # (wall: a face's kind only, stage 6)
 K = {k: i for i, k in enumerate(KINDS)}
 CLASS = {'roadbed': 'rb', 'sidewalk': 'sw', 'median': 'md', 'fill': 'fill', 'rail': 'fill', 'lower': 'fill'}  # (lower: today's portal lips, kept open)
 b64 = lambda a: base64.b64encode(np.ascontiguousarray(a).tobytes()).decode()
@@ -49,10 +52,10 @@ ss = lambda t: (lambda c: c * c * (3 - 2 * c))(np.clip(t, 0, 1))
 
 # ---------------- sources on a 1 m grid over the set + PAD ----------------
 def grid_sources(GC):
-    gx0, gz0 = SET[0] - PAD, SET[1] - PAD; n = int(SET[2] - SET[0] + 2 * PAD)
-    xs = gx0 + np.arange(n) + 0.5; X, Z = np.meshgrid(xs, gz0 + np.arange(n) + 0.5)
+    gx0, gz0 = SET[0] - PAD, SET[1] - PAD; n = int(SET[2] - SET[0] + 2 * PAD); nz = int(SET[3] - SET[1] + 2 * PAD)
+    xs = gx0 + np.arange(n) + 0.5; X, Z = np.meshgrid(xs, gz0 + np.arange(nz) + 0.5)
     def tiles(sub):
-        RES = 1.25; NT = 1600; bb = (gx0 - 3, gz0 - 3, gx0 + n + 3, gz0 + n + 3)
+        RES = 1.25; NT = 1600; bb = (gx0 - 3, gz0 - 3, gx0 + n + 3, gz0 + nz + 3)
         i0, j0 = math.floor(bb[0] / RES), math.floor(bb[1] / RES); i1, j1 = math.ceil(bb[2] / RES), math.ceil(bb[3] / RES)
         H = np.full((j1 - j0, i1 - i0), np.nan, np.float32); S = np.zeros(H.shape, np.uint8)
         for ti in range(math.floor(bb[0] / 2000), math.floor(bb[2] / 2000) + 1):
@@ -65,7 +68,7 @@ def grid_sources(GC):
         v = H[r0, c0] * (1 - fc) * (1 - fr) + H[r0, c0 + 1] * fc * (1 - fr) + H[r0 + 1, c0] * (1 - fc) * fr + H[r0 + 1, c0 + 1] * fc * fr
         return v, S[np.round(r).astype(int), np.round(c).astype(int)]
     Hc, Sc = tiles('checked'); Hn, _ = tiles('dem')
-    return dict(x0=gx0, z0=gz0, n=n, X=X, Z=Z, Hc=Hc, src=Sc & 7, flags=Sc & ~np.uint8(7), Hn=Hn)
+    return dict(x0=gx0, z0=gz0, n=n, nz=nz, X=X, Z=Z, Hc=Hc, src=Sc & 7, flags=Sc & ~np.uint8(7), Hn=Hn)
 
 def raster(g, G):
     return shapely.contains_xy(g, G['X'], G['Z']) if not g.is_empty else np.zeros(G['X'].shape, bool)
@@ -91,14 +94,14 @@ def smooth_in(H, sel, sigma=1.0):
 class Today:
     """today's fine mesh's physics height on the set's 1 m lattice (integer coords), from prep.mjs's grids"""
     def __init__(self, prep, chunks):
-        n = int(SET[2] - SET[0]) + 1; self.T = np.full((n, n), np.nan, np.float32)
+        n = int(SET[2] - SET[0]) + 1; nz = int(SET[3] - SET[1]) + 1; self.T = np.full((nz, n), np.nan, np.float32)
         for ix, iz in chunks:
             t = np.fromfile(f'{prep}/today_{ix}_{iz}.f32', np.float32).reshape(501, 501); i0 = int(ix * CH - SET[0]); j0 = int(iz * CH - SET[1])
             self.T[j0:j0 + 501, i0:i0 + 501] = t
         bad = ~np.isfinite(self.T)
         if bad.any(): _, (jj, ii) = ndimage.distance_transform_edt(bad, return_indices=True); self.T = self.T[jj, ii]  # (a portal's lip: no surface today)
     def at(self, x, z):
-        T = self.T; n = T.shape[0]; u = np.clip(np.asarray(x, float) - SET[0], 0, n - 1.0001); v = np.clip(np.asarray(z, float) - SET[1], 0, n - 1.0001)
+        T = self.T; nz, n = T.shape; u = np.clip(np.asarray(x, float) - SET[0], 0, n - 1.0001); v = np.clip(np.asarray(z, float) - SET[1], 0, nz - 1.0001)
         i = np.floor(u).astype(int); j = np.floor(v).astype(int); fu = u - i; fv = v - j
         return T[j, i] * (1 - fu) * (1 - fv) + T[j, i + 1] * fu * (1 - fv) + T[j + 1, i] * (1 - fu) * fv + T[j + 1, i + 1] * fu * fv
 
@@ -108,18 +111,20 @@ def rim_w(x, z):
 
 # ---------------- the set's stage 5 ground ----------------
 def build_set(prep, chunks, GC):
-    t0 = time.time(); G = grid_sources(GC); bb = (G['x0'], G['z0'], G['x0'] + G['n'], G['z0'] + G['n']); clipb = sbox(*bb)
+    t0 = time.time(); G = grid_sources(GC); bb = (G['x0'], G['z0'], G['x0'] + G['n'], G['z0'] + G['nz']); clipb = sbox(*bb)
     P = {f'{ix},{iz}': json.load(open(f'{prep}/prep_{ix}_{iz}.json')) for ix, iz in chunks}
     decks, rails = {}, {}
     for p in P.values():
         for d in p['decks']: decks[json.dumps(d['pts'][:2] + d['pts'][-1:])] = d
         for r in p['rails']: rails[json.dumps(r['pts'][:2] + r['pts'][-1:])] = r
     decks, rails = list(decks.values()), list(rails.values())
+    if S6: decks = [d for d in decks if d['off'] == 'deck' and not S6.replaces(d)]  # (stage 6: its decks replace today's; a tube's ground is the seen ground over it)
     under = unary_union([LineString(d['pts']).buffer(d['hw'] + 0.3, cap_style=2) for d in decks if len(d['pts']) >= 2]) if decks else Polygon()
+    if S6: under = unary_union([under, S6.under])
     def U(name): return unary_union([g.buffer(0) for g, _ in city.shapes(name, bb) if g.geom_type.endswith('Polygon')]).intersection(clipb)
     RB0, SW0, MD0 = U('roadbed'), U('sidewalk'), U('median')
     MD = MD0.difference(under); RB = RB0.difference(MD0).difference(under); SW = SW0.difference(RB0).difference(MD0).difference(under)
-    RL = unary_union([LineString(r['pts']).buffer(2.0, cap_style=2) for r in rails if len(r['pts']) >= 2]).intersection(clipb).difference(unary_union([RB0, SW0, MD0])).difference(under) if rails else Polygon()
+    RL = unary_union([LineString(r['pts']).buffer(2.0, cap_style=2) for r in rails if len(r['pts']) >= 2]).intersection(clipb).difference(unary_union([RB0, SW0, MD0])).difference(Polygon() if S6 else under) if rails else Polygon()  # (stage 6: the rail bed stays under a deck)
     LIP = unary_union([Polygon(t).buffer(0.01) for p in P.values() for t in p.get('lips', []) if Polygon(t).area > 1e-4]).buffer(0)
     RB, SW, MD, RL = (g.difference(LIP) for g in (RB, SW, MD, RL))
     # simplified once for the whole set (both sides of a chunk line see the same outlines)
@@ -132,8 +137,14 @@ def build_set(prep, chunks, GC):
     UN = raster(under, G)
     # heights
     Hb = np.where((G['src'] == 2) & ~UN & np.isfinite(G['Hn']), G['Hn'], G['Hc'])
+    if S6 is not None and S6.fix is not None and S6.fix.shape == Hb.shape: Hb = np.where(np.isfinite(S6.fix), S6.fix, Hb)  # (stage 6: under its decks, the cells the scan did not see, filled from the void's floor)
     st = dict(cells_src2_open=int(((G['src'] == 2) & ~UN).sum()), cells_under_today_decks=int(UN.sum()), cells_review=int((G['flags'] & 8).astype(bool).sum()), cells_nodata=int((~np.isfinite(G['Hc'])).sum()))
     A = {'rb': smooth_in(Hb, M == K['roadbed']), 'sw': smooth_in(Hb, M == K['sidewalk']), 'md': smooth_in(Hb, M == K['median']), 'fill': smooth_in(Hb, np.isfinite(Hb), FILL_SIGMA)}
+    if S6:  # (stage 6 walls: the low side's band (the lower ground) and the rest each from their own cells, the wall's blur in neither; the band blends into the ground past it)
+        LOc, SLc, WD = S6.lo_cells(G), S6.slope_cells(G), S6.wall_dist(G)
+        A['fill'] = smooth_in(Hb, np.isfinite(Hb) & ~LOc & ~SLc, FILL_SIGMA); lo = smooth_in(Hb, np.isfinite(Hb) & LOc & ~SLc, 1.0)
+        fl = Field(A['fill'].copy(), G['x0'], G['z0']).F; lo = Field(lo, G['x0'], G['z0']).F; t = ss((WD - (export6.BAND - 1.5)) / 1.5); A['lo'] = lo * (1 - t) + fl * t
+        st['stage6'] = dict(lo_cells=int(LOc.sum()), wall_blur_cells=int(SLc.sum()), decks=len(S6.S), today_decks_kept=len(decks))
     # kerbs: sidewalk / median >= KERB over the nearest roadbed (within 8 m, about level)
     rbv = np.isfinite(A['rb'])
     dist, (jj, ii) = ndimage.distance_transform_edt(~rbv, return_indices=True); rbn = A['rb'][jj, ii]
@@ -152,7 +163,7 @@ def build_set(prep, chunks, GC):
     for k in ('rb', 'sw', 'md'): A[k] = A[k] + corr
     F = {k: Field(v, G['x0'], G['z0']) for k, v in A.items()}
     st['ties'] = ties; st['build_s'] = round(time.time() - t0, 1)
-    return dict(G=G, M=M, kinds=kinds, F=F, P=P, st=st, under=under)
+    return dict(G=G, M=M, kinds=kinds, F=F, P=P, st=st, under=under, rbk={'roadbed': RB0.difference(MD0), 'median': MD0})
 
 # ---------------- one chunk's TIN ----------------
 def pslg(lines):
@@ -174,7 +185,7 @@ def pslg(lines):
 def edge_points(B, ix, iz, kinds, prep):
     """per side of the chunk: its edge points (x, z) in order, and for the outer sides today's heights there (float)"""
     X0, Z0 = ix * CH, iz * CH; sides = {}
-    allb = unary_union([g.boundary for g in kinds.values() if not g.is_empty])
+    allb = unary_union([g.boundary for g in kinds.values() if not g.is_empty] + ([g.boundary for g in (S6.under, S6.lo) if not g.is_empty] if S6 else []))
     for s, (a, b) in {'s': ((X0, Z0), (X0 + CH, Z0)), 'n': ((X0, Z0 + CH), (X0 + CH, Z0 + CH)), 'w': ((X0, Z0), (X0, Z0 + CH)), 'e': ((X0 + CH, Z0), (X0 + CH, Z0 + CH))}.items():
         horiz = a[1] == b[1]; outer = (horiz and a[1] in (SET[1], SET[3])) or (not horiz and a[0] in (SET[0], SET[2]))
         ln = LineString([a, b]); cr = allb.intersection(ln); ts = []
@@ -205,7 +216,7 @@ def chunk_tin(B, ix, iz, today):
     rimline = LineString(np.vstack([ring, ring[:1]]))
     Gk = {k: [p for p in polys_of(P01(g.intersection(dom)).buffer(0)) if p.area > 0.05] for k, g in kinds.items()}
     pieces = [p for ps in Gk.values() for p in ps]
-    V0, S0 = pslg([p.boundary for p in pieces] + [rimline])
+    V0, S0 = pslg([p.boundary for p in pieces] + [rimline] + (S6.outlines(dom) if S6 else []))
     # the chunk's rim is exactly the canonical edge points (today's on an outer side, the shared ones on an inner): the
     # outlines' points within 5 cm of the chunk line snap to the nearest canonical point, their segments along the line
     # are dropped (the rim's own segments stand for them), and nothing else may sit on the line
@@ -254,8 +265,9 @@ def chunk_tin(B, ix, iz, today):
         w = rim_w(x, z); return today.at(x, z) * (1 - w) + F[cl].at(x, z) * w
     sel = (G['X'] > X0 + EDGE_IN) & (G['X'] < X0 + CH - EDGE_IN) & (G['Z'] > Z0 + EDGE_IN) & (G['Z'] < Z0 + CH - EDGE_IN)
     M = B['M']; cells = {}
-    for cl, ks, tol in (('rb', ['roadbed'], TOL), ('sw', ['sidewalk'], TOL), ('md', ['median'], TOL), ('fill', ['fill', 'rail'], FILL_TOL)):
-        m = sel & np.isin(M, [K[k] for k in ks]); x, z = G['X'][m], G['Z'][m]; cells[cl] = (x, z, h_cls(cl, x, z), tol)
+    LOm = S6.lo_cells(G) if S6 else np.zeros(M.shape, bool)
+    for cl, ks, tol in (('rb', ['roadbed'], TOL), ('sw', ['sidewalk'], TOL), ('md', ['median'], TOL), ('fill', ['fill', 'rail'], FILL_TOL)) + ((('lo', ['fill', 'rail'], FILL_TOL),) if S6 else ()):
+        m = sel & np.isin(M, [K[k] for k in ks]) & ((LOm if cl == 'lo' else ~LOm) if cl in ('fill', 'lo') else True); x, z = G['X'][m], G['Z'][m]; cells[cl] = (x, z, h_cls(cl, x, z), tol)
     rbu = unary_union(Gk['roadbed']).buffer(-0.6) if Gk['roadbed'] else Polygon()
     gx, gz = np.meshgrid(np.arange(X0 + 2.5, X0 + CH, max(RB_GRID, 5)), np.arange(Z0 + 2.5, Z0 + CH, max(RB_GRID, 5)))
     lat = np.stack([gx.ravel(), gz.ravel()], 1); lat = lat[shapely.contains_xy(rbu, lat[:, 0], lat[:, 1])] if not rbu.is_empty and RB_GRID > 0 else np.zeros((0, 2))
@@ -286,7 +298,8 @@ def chunk_tin(B, ix, iz, today):
         kind = np.full(len(T), K['fill'], np.uint8)
         for k in ('rail', 'sidewalk', 'roadbed', 'median', 'lower'):
             if k in prepd: kind[shapely.contains_xy(prepd[k], cx, cz)] = K[k]
-        cls = np.array([CLASS[KINDS[k]] for k in kind])
+        cls = np.array([CLASS[KINDS[k]] for k in kind], dtype='<U4')
+        if S6 and not S6.lo.is_empty: cls[np.isin(kind, [K['fill'], K['rail']]) & shapely.contains_xy(S6.lo, cx, cz)] = 'lo'  # (stage 6: a wall's low side)
         H = np.zeros(T.shape)
         for cl in set(cls.tolist()):
             sm = cls == cl; v = T[sm].ravel(); H[sm] = h_cls(cl, X[v, 0], X[v, 1]).reshape(-1, 3)
@@ -329,8 +342,12 @@ def chunk_tin(B, ix, iz, today):
         if max(abs(ha - ha2), abs(hb - hb2)) < STEP_MIN: continue
         steps.append(max(abs(ha - ha2), abs(hb - hb2))); hi1 = ha + hb > ha2 + hb2; tl = t2 if hi1 else t1
         o = [r for r in range(3) if T[tl, r] not in (a0, b0)][0]; kk = kind[t1] if cls[t1] != 'rb' else kind[t2]
+        if 'lo' in (cls[t1], cls[t2]) and steps[-1] > 0.3: kk = K['wall']  # (stage 6: a wall's face)
         faces.append((ua, va, vb, ub, kk, I[tl, o]) if hi1 else (ub, vb, va, ua, kk, I[tl, o]))
     faces = np.asarray(faces, np.int64).reshape(-1, 6)
+    # stage 6: the chunk's deck sheet (its outline on this sheet's vertices), the ground under it that it would touch hidden
+    ds = S6.deck_sheet(ix, iz, X, T, H, cls, kind, h_cls, B['rbk']) if S6 else None
+    if ds: kind = kind.copy(); kind[ds[2]] = K['lower']
     # edge vertices: on each side, the (x, z) set (for the identity check), and anything on a chunk line not canonical
     bx = []
     for s, d in sides.items():
@@ -343,6 +360,7 @@ def chunk_tin(B, ix, iz, today):
     res = {'v': 2, 'whole': 1, 'ix': ix, 'iz': iz, 'kinds': KINDS,
            'g': {'x': b64(U[:, 0].astype('<u2')), 'z': b64(U[:, 1].astype('<u2')), 'y': b64(U[:, 2].astype('<i2')), 'idx': b64(I.ravel().astype('<u4')), 'kind': b64(kind.astype('u1')), 'faces': b64(faces.ravel().astype('<u4'))},
            'rim': {'i': b64(rim_i.astype('<u4')), 'y': b64(rh[rim_i].astype('<f4'))}, 'stats': st, 'sides': {s: v for s, v in bx}}
+    if ds: res['d'], res['sh'], st['deck'] = ds[0], ds[1], ds[3]; st['wall_faces'] = int((faces[:, 4] == K['wall']).sum()) if len(faces) else 0
     return res
 
 if __name__ == '__main__':
@@ -353,5 +371,19 @@ if __name__ == '__main__':
     # the set's stage 5 product for the checks (1 m cells): kind, class heights (measured, before the rim blend), today
     G = B['G']; np.savez_compressed(f'{out}/stage5.npz', x0=G['x0'], z0=G['z0'], M=B['M'], rb=B['F']['rb'].F.astype(np.float32), sw=B['F']['sw'].F.astype(np.float32), md=B['F']['md'].F.astype(np.float32),
                                     fill=B['F']['fill'].F.astype(np.float32), Hc=G['Hc'].astype(np.float32), src=G['src'], flags=G['flags'])
+    BUDGET = float(__import__('os').environ.get('S8_BUDGET', 0))  # (bytes, gzipped, a chunk's file: over it the lots' and terrain's tolerance is eased, 0.05 m a step, to 0.5 m)
+    def est(r):  # (the packed file's gzipped size, near enough: its arrays concatenated as pack.mjs packs them, uint16 indices)
+        import zlib; nv = len(base64.b64decode(r['g']['x'])) // 2; parts = []
+        for blk, keys in (('g', ('x', 'z', 'y', 'idx', 'kind', 'faces')), ('rim', ('i', 'y')), ('d', ('x', 'z', 'y', 'idx', 'kind', 'edges'))):
+            if blk not in r: continue
+            for k in keys:
+                a_ = base64.b64decode(r[blk][k])
+                if k in ('idx', 'faces', 'i', 'edges') and nv < 65536: a_ = np.frombuffer(a_, '<u4').astype('<u2').tobytes()
+                parts.append(a_)
+        return len(zlib.compress(b''.join(parts), 9)) + 400
     for ix, iz in chunks:
-        r = chunk_tin(B, ix, iz, today); json.dump(r, open(f'{out}/tin_{ix}_{iz}.json', 'w')); print(json.dumps(r['stats']), flush=True)
+        r = chunk_tin(B, ix, iz, today); tol0 = FILL_TOL
+        while BUDGET and est(r) > BUDGET and FILL_TOL < 0.5 - 1e-9:
+            FILL_TOL = round(FILL_TOL + 0.05, 2); r = chunk_tin(B, ix, iz, today)
+        r['stats']['fill_tol'] = FILL_TOL; r['stats']['bytes_est'] = est(r); FILL_TOL = tol0
+        json.dump(r, open(f'{out}/tin_{ix}_{iz}.json', 'w')); print(json.dumps(r['stats']), flush=True)

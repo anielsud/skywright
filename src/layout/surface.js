@@ -17,6 +17,7 @@ import { KIND } from './format.js';
 import { MARK, MARK_K } from './mesh.js';
 import { SEG_N } from './walls.js';
 import { applyWhole } from './surfaceWhole.js';
+import { applyDeck, decodeWhole } from './surfaceDeck.js';
 
 export const KINDS = ['roadbed', 'sidewalk', 'median', 'park', 'bike', 'buffer', 'shoulder', 'gore', 'deck', 'deckwalk', 'lower', 'fill'];
 const WALK = new Set([1, 2, 9]), FILL = 11, DEPTH = 2.0, PARAPET = 0.8, PARAPET_T = 0.3;
@@ -49,7 +50,7 @@ const cat = (A, B) => { const o = new A.constructor(A.length + B.length); o.set(
 // m: a fine mesh (mesh.js meshChunk), its ribbons still on it; S: the unpacked surface file. -> { deck: { pos, nrm, idx },
 // paint: { pos, nrm, idx, col } } for draw.js's rails (mergeRails); m changed in place (and m.deckS added)
 export function applySurface(m, S, ctx = null) {
-  if (S.whole) return applyWhole(m, S, ctx); /* (stage 8b prototype: a whole-chunk surface, surfaceWhole.js) */
+  if (S.whole) { decodeWhole(S); return applyDeck(m, S, ctx, applyWhole(m, S, ctx)); } /* (stage 8b prototype: a whole-chunk surface, surfaceWhole.js; stage 6's decks and walls in it, surfaceDeck.js) */
   const X0 = S.ix * 50000, Z0 = S.iz * 50000, hole = holeTest(S.mask), st = { cut: 0, ribCut: 0, wallsCut: 0 };
   // today's surface in the hole: its triangles out (the vertices stay, unused)
   { const cut = cutOf(m.pos, m.idx, hole), nt = m.tk.length; let k = 0; const idx = new Uint32Array(m.idx.length), tk = new Uint8Array(nt), ang = new Float32Array(nt);
