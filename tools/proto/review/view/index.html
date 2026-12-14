@@ -31,15 +31,17 @@
       <div class="btns">
         <button id="aPin" title="Then click an orange road (3D or chart) to put a height pin there (P)">Add pin</button>
         <button id="aDelPin" title="Delete the selected pin (Delete)">Delete pin</button>
-        <button id="aRelease" title="The scan reading on the selected road here is not this road (e.g. the street over a tunnel): set it aside so the stretch can be answered">This reading is wrong here</button>
-        <button id="aDem" title="The selected stretch follows the bare-earth ground">Use the DEM here</button>
+        <button id="aTake" title="Take over the selected stretch of any road (orange, grey, a default's, another place's): it turns orange, is solved between the trusted readings either side and takes pins. Then click or drag on the road to move its ends (T)">Set this stretch myself</button>
+        <button id="aDeck" title="The selected stretch takes the scan's deck surface as its heights (it is taken over first if it is not orange)">Follow the deck here</button>
+        <button id="aDem" title="The selected stretch takes the bare-earth ground (the DEM) as its heights (it is taken over first if it is not orange)">Follow the ground here</button>
+        <button id="aGround" title="The selected stretch takes the ground the scan saw under it as its heights (mixed surfaces)">Follow the scan's ground here</button>
+        <button id="aMatch" title="Hold the selected stretch at the same height as another road beside it (a merge): then click the other road (M)">Match heights with another road…</button>
         <button id="aUnder" title="Then click the road that is over the selected one">Under that road…</button>
         <button id="aOver" title="Then click the road that is under the selected one">Over that road…</button>
-        <button id="aDeck" title="Mixed surfaces: the road's own surface is the deck the scan saw">Its surface is the deck</button>
-        <button id="aGround" title="Mixed surfaces: the road's own surface is the ground the scan saw">Its surface is the ground</button>
         <button id="aDefer" title="Leave the selected stretch as today's game has it">Defer to today's game</button>
         <button id="aNote" title="Write a note on this place">Note</button>
       </div>
+      <div id="suggest"></div>
       <div class="btns save">
         <button id="undo" title="Undo the last change (Ctrl+Z)">Undo</button>
         <button id="saveDraft" class="pri" title="Save the changes as a draft (S)">Save draft</button>

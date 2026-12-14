@@ -3,7 +3,7 @@
 import { niceTicks } from '/stages/view/util.js';
 
 const MUT = '#7c848e', GRID = 'rgba(255,255,255,0.06)', AXIS = 'rgba(255,255,255,0.2)';
-export const COL = { rule: '#7fc79b', game: '#7ee07e', dem: '#8a8f96', ground: '#c9a46a', deck: '#4fc3e8', meas: '#e8edf2', solved: '#f08a3c', pin: '#ffd23f', warn: '#ff5d5d', cross: '#b58cf0', unit: 'rgba(240,138,60,0.09)', defer: '#9aa4b0' };
+export const COL = { other: '#e0a3ff', rule: '#7fc79b', game: '#7ee07e', dem: '#8a8f96', ground: '#c9a46a', deck: '#4fc3e8', meas: '#e8edf2', solved: '#f08a3c', pin: '#ffd23f', warn: '#ff5d5d', cross: '#b58cf0', unit: 'rgba(240,138,60,0.09)', defer: '#9aa4b0' };
 
 // scan deck surfaces over the road (solve_unit.cover_layers): the top one, and the lower one only if it is a separate deck
 export function coverLayers(ln, k, h) { const t = ln.deck_top[k], l = ln.deck_low[k], o = []; if (t != null && t - h >= 2) o.push(t); if (l != null && l - h >= 2 && (t == null || t - l > 3)) o.push(l); return o; }
@@ -93,6 +93,15 @@ export class Chart {
       const steep = Math.abs((b - a) / Math.max(0.5, S[k] - S[k - 1])) > gm;
       g.strokeStyle = steep ? COL.warn : (role[k] === 'rule' || role[k - 1] === 'rule') ? COL.rule : COL.solved; g.lineWidth = steep ? 3.5 : 2.6; g.beginPath(); g.moveTo(X(S[k - 1]), Y(a)); g.lineTo(X(S[k]), Y(b)); g.stroke();
     }
+    // other roads' heights along this one (a match: the road it is matched with; while picking one, the road under the pointer)
+    for (const o of this.L.others || []) {
+      g.strokeStyle = COL.other; g.fillStyle = COL.other; g.lineWidth = 1.6; g.setLineDash([6, 3]); g.beginPath(); let pen = false, ps = null;
+      for (const [s, v] of o.pts) { if (ps != null && s - ps > 12) pen = false; pen ? g.lineTo(X(s), Y(v)) : g.moveTo(X(s), Y(v)); pen = true; ps = s; }
+      g.stroke(); g.setLineDash([]); for (const [s, v] of o.pts) { g.beginPath(); g.arc(X(s), Y(v), 1.8, 0, 7); g.fill(); }
+    }
+    // the ends of the orange stretches: handles to drag along the road (outward takes the road over up to there)
+    if (!this.addMode && !this.relMode) for (const r of runs) for (const sE of [r.s0, r.s1]) { const x = X(sE); g.fillStyle = 'rgba(240,138,60,0.9)'; g.fillRect(x - 2, G.mt, 4, 14); g.fillRect(x - 2, yb - 14, 4, 14); }
+    if (this.edge) { const a = Math.min(this.edge.s, this.edge.s1), b = Math.max(this.edge.s, this.edge.s1); g.fillStyle = 'rgba(240,138,60,0.22)'; g.fillRect(X(a), G.mt, X(b) - X(a), yb - G.mt); }
     // clearance ties to the deck over it, red when short
     const gmin = limits?.gap_min_m ?? 4.3;
     for (let k = 0; k < ln.n; k++) {
@@ -121,7 +130,7 @@ export class Chart {
     const key = (col, t, kind) => { g.fillStyle = col; g.strokeStyle = col; if (kind === 'dot') { g.beginPath(); g.arc(kx + 4, G.mt + 6, 2.5, 0, 7); g.fill(); } else if (kind === 'dash') { g.setLineDash([4, 3]); g.beginPath(); g.moveTo(kx, G.mt + 6); g.lineTo(kx + 12, G.mt + 6); g.stroke(); g.setLineDash([]); } else if (kind === 'box') g.fillRect(kx, G.mt + 2, 12, 8); else { g.lineWidth = 2.5; g.beginPath(); g.moveTo(kx, G.mt + 6); g.lineTo(kx + 12, G.mt + 6); g.stroke(); }
       g.fillStyle = '#aab2bc'; g.fillText(t, kx + 16, G.mt + 1); kx += 26 + Math.max(g.measureText(t).width, t.length * 6.2); };
     key(COL.meas, 'scan: road', 'dot'); key(COL.deck, 'scan: deck', 'dot'); key(COL.ground, 'scan: ground under', 'dot'); key(COL.dem, 'DEM', 'dash');
-    key(COL.game, "today's game", 'line'); key('rgba(255,120,120,0.9)', 'reading not used', 'dot'); if (ln.dropped?.some(v => v != null)) key('rgba(255,170,120,0.9)', 'reading dropped by rule (hover names it)', 'dot'); key(COL.solved, 'solved', 'line'); if (role && role.includes('rule')) key(COL.rule, "the default's profile", 'line'); key(COL.pin, 'pin', 'dot'); key(COL.warn, 'over the limit', 'line'); key('rgba(240,138,60,0.35)', 'unresolved', 'box');
+    key(COL.game, "today's game", 'line'); key('rgba(255,120,120,0.9)', 'reading not used', 'dot'); if (ln.dropped?.some(v => v != null)) key('rgba(255,170,120,0.9)', 'reading dropped by rule (hover names it)', 'dot'); key(COL.solved, 'solved', 'line'); if (role && role.includes('rule')) key(COL.rule, "the default's profile", 'line'); key(COL.pin, 'pin', 'dot'); for (const o of this.L.others || []) key(COL.other, o.label, 'dash'); key(COL.warn, 'over the limit', 'line'); key('rgba(240,138,60,0.35)', 'unresolved', 'box');
   }
   _ev(e) { const r = this.c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
   _pinAt(x, y) { if (!this.L) return null; let best = null; for (const p of this.L.pins) { const d = Math.hypot(this.X(p.s) - x, this.Y(p.h) - y); if (d < 10 && (!best || d < best[0])) best = [d, p]; } return best && best[1]; }
@@ -129,17 +138,26 @@ export class Chart {
     if (!this.L) return; const [x, y] = this._ev(e), p = this._pinAt(x, y);
     if (p) { this.drag = { key: p.key, y0: y, h0: p.h }; this.c.setPointerCapture(e.pointerId); this.cb.onPinSelect?.(p.key); return; }
     if (this.addMode) { this.cb.onAdd?.(this.invS(x), this.invY(y)); return; }
+    const ed = this._edgeAt(x);
+    if (ed && !this.relMode) { this.edge = { r: ed[0], end: ed[1], s: ed[1] ? ed[0].s1 : ed[0].s0, s1: ed[1] ? ed[0].s1 : ed[0].s0, x0: x }; this.c.setPointerCapture(e.pointerId); this.draw(); return; }
     if (this.relMode) { this.rdown = x; this.rsel = [this.invS(x), this.invS(x)]; this.c.setPointerCapture(e.pointerId); this.draw(); return; }
     this.cb.onPinSelect?.(null); this.cb.onPick?.(this.invS(x));
   }
   _move(e) {
     if (!this.L) return; const [x, y] = this._ev(e);
     if (this.rsel) { this.rsel[1] = this.invS(x); this.draw(); return; }
+    if (this.edge) { this.edge.s1 = this.invS(x); this.draw(); return; }
     if (this.drag) { const h = Math.round(this.invY(y) * 20) / 20; const p = this.L.pins.find(q => q.key === this.drag.key); if (p) { p.h = h; this.draw(); this.cb.onPinDrag?.(p.key, h, false); } return; }
     const s = this.invS(x), S = this.L.line.s; let k = 0, b = Infinity; for (let i = 0; i < S.length; i++) { const d = Math.abs(S[i] - s); if (d < b) { b = d; k = i; } }
-    this.hover = k; this.c.style.cursor = this._pinAt(x, y) ? 'ns-resize' : this.addMode || this.relMode ? 'crosshair' : 'default'; this.draw(); this.cb.onHover?.(k);
+    this.hover = k; this.c.style.cursor = this._pinAt(x, y) ? 'ns-resize' : this.addMode || this.relMode ? 'crosshair' : this._edgeAt(x) ? 'ew-resize' : 'default'; this.draw(); this.cb.onHover?.(k);
   }
+  _edgeAt(x) { if (!this.L || this.addMode || this.relMode) return null; let best = null;
+    for (const r of this.L.runs) for (const [sE, end] of [[r.s0, 0], [r.s1, 1]]) { const d = Math.abs(this.X(sE) - x); if (d < 6 && (!best || d < best[2])) best = [r, end, d]; }
+    return best; }
   _up(e) {
+    if (this.edge) { const E = this.edge; this.edge = null; this.draw();
+      if (Math.abs(this._ev(e)[0] - E.x0) < 4) { this.cb.onPick?.(E.s); return; }
+      this.cb.onEdge?.(E.r, E.end, E.s1); return; }
     if (this.rsel) { const [a, b] = this.rsel, click = Math.abs(this._ev(e)[0] - this.rdown) < 4; this.rsel = null;
       if (click) this.cb.onRelClick?.(a); else this.cb.onRelRange?.(Math.min(a, b), Math.max(a, b)); return; }
     if (this.drag) { const p = this.L.pins.find(q => q.key === this.drag.key); this.drag = null; if (p) this.cb.onPinDrag?.(p.key, p.h, true); } }

@@ -10,7 +10,10 @@ $V -I tools/proto/review/serve.py            # http://localhost:8375/   (#u=R008
 $V -I tools/proto/review/test_locality.py    # what a change can and cannot move (groups, parts, pins, meeting points)
 $V -I tools/proto/review/test_groups.py      # places solved together, through the server (scratch answers copy)
 $V -I tools/proto/review/test_release.py     # a release frees the readings, moves the fixed end; deleting it restores the solve exactly
+$V -I tools/proto/review/test_takeover.py    # take-overs of no-reading, ground and default-closed stretches: solvable, pinnable, local, undone exactly
+$V -I tools/proto/review/test_match.py       # a match ties two roads within 2 cm, respects pins, stays local, joins their groups, undone exactly
 REVIEW_ANSWERS=/tmp/scratch.json $V -I tools/proto/review/serve.py 8377     # experiments: another answers file, another port
+                                             # (REVIEW_VIEW=<dir>: serve the page from another copy of view/)
 $V -I tools/proto/review/snapshot.py         # re-snapshot the city products (after the other runs finish), then restart serve.py
 ./tools/proto/review/shots.sh OUTDIR "R0082&w=68325078&sel=46590816&view=north"   # headless screenshots (PORT=8377 for a scratch server;
                                                                                    # the page's console lines land beside each PNG)
@@ -24,7 +27,7 @@ $V -I tools/proto/review/snapshot.py         # re-snapshot the city products (af
 | `solve_unit.py` | the local solve for one unit and its report (grades, clearances, warnings) |
 | `serve.py` | the server (standard library; numpy/scipy for the solve), port 8375 |
 | `view/` | the page (three.js from `/vendor/`, `stages/view/util.js` helpers) |
-| `test_locality.py`, `test_groups.py`, `test_release.py`, `snapshot.py`, `shots.sh` | as above |
+| `test_locality.py`, `test_groups.py`, `test_release.py`, `test_takeover.py`, `test_match.py`, `snapshot.py`, `shots.sh` | as above |
 
 ## Using the page
 
@@ -42,15 +45,36 @@ $V -I tools/proto/review/snapshot.py         # re-snapshot the city products (af
   (tan), the DEM (dashed), deck layers over it (cyan dashes), the solved line (orange; red where steeper than 8%), red ties
   where the gap under a deck is short, other roads crossing (purple, with the gap), pins (drag them; with **Add pin** on, click
   to add one). Edits in either view re-solve and redraw both.
-- Answer buttons act on the selected unresolved stretch: Add pin (P), Delete pin (Del), Use the DEM here, Under / Over that
-  road (then click the other road), Its surface is the deck / the ground (mixed surfaces), Defer to today's game, Note.
-- **This reading is wrong here** (a `release` answer): click a road where the scan has a reading (blue seen, teal eased, grey
-  ground, purple mixed) and press the button. The stretch from the click to the adjoining unresolved road (the nearest orange
-  sample on that road, else the nearest junction with an orange road, else the clicked reading alone) stops counting as this
-  road's height: it turns orange, takes pins, and the fixed end moves out to the next reading still trusted. While the mode is
-  on, a click on that road (3D or chart) moves the nearer end of the stretch and a drag across the chart sets it; Esc ends it.
-  The chart strikes the released readings through. Deleting the answer gives the readings back. A stretch that does not reach
-  any unresolved road changes nothing (the page says so).
+- Answer buttons: Add pin (P), Delete pin (Del), Set this stretch myself (T), Follow the deck here, Follow the ground here,
+  Follow the scan's ground here, Match heights with another road (M), Under / Over that road (then click the other road),
+  Defer to today's game, Note. Pins go on orange road; the follow and match buttons act on the stretch being set, else the
+  selected orange stretch, else the stretch a take-over would start from the click.
+- **Set this stretch myself** (a `release` answer, a TAKE-OVER): **any stretch of any road in view**, whatever its state (a
+  reading or none, ground, out of scope, eased, closed by a default, deferred, another place's): click the road (3D or chart)
+  and press the button (T). The stretch turns orange, joins the solve (with the places it holds, adjoins or meets at a node:
+  they become one group), is solved between the trusted readings either side and takes pins; the fixed ends move out to the
+  next readings still trusted. It starts from the click to the nearest orange sample on that road within 100 m (else the
+  nearest junction with an orange road within 100 m, else the click and its two neighbours, a stretch on its own); clicked on
+  an orange stretch, it starts just past its nearer end. While the mode is on, a click on that road (3D or chart) moves the
+  nearer end and a drag across the chart sets it; Esc ends it. **On the chart, the ends of every orange band are handles**:
+  drag one outward to take the road over up to there (inward shortens a take-over of yours). The chart strikes the readings
+  of a taken stretch through. Deleting the answer gives the stretch back (the previous solve exactly).
+- **Follow the deck here** (`level` `{"surface": "deck"}`) / **Follow the ground here** (`use-dem`, the checked DEM) /
+  **Follow the scan's ground here** (`level` `{"surface": "ground"}`): the stretch takes that surface as its heights (held to
+  3 cm) and is taken over where the surface exists (on grey road too). The deck is, per sample, the one of the road's own deck
+  reading and the scan's deck layers nearest the straight line between the trusted readings either side (stacked decks).
+  Where the scan has no such surface the answer claims as before and the page warns ("the scan has no deck surface along this
+  stretch ..."): e.g. R1153 Cleveland Avenue, tagged a bridge, has no deck in the scan.
+- **Match heights with another road** (a `match` answer, for merges and diverges): select a stretch of road A, press the
+  button (M), then click road B (while hovering, the chart shows the hovered road's height along A, violet dashes). Each
+  sample of A's stretch pairs with the nearest point of B within 15 m in plan; the solve holds each pair at one height (a
+  soft tie, 5 mm: pins win, and where one road is trusted the other simply follows it). The two places become one solve
+  group. Drawn as thin violet links between the paired points (3D) and B's solved height along A on the chart. The extent is
+  set like a take-over (click / drag on road A while the mode is on); deleting the answer removes the tie exactly.
+- **Merge suggestions**: where two roads with open unresolved samples at one OSM layer run within 6 m of each other in plan
+  for 15 m or more from an OSM node they share (`solve_unit.merges`), the Answer panel offers "These two roads merge here:
+  match their heights for N m?" with **Match them** (a draft match answer over the side-by-side stretch, extent adjustable)
+  and **Show me**. Never applied without the click. 85 merges in the open places' views on the 2026-12-13 snapshot.
 - **Every place in view is answered here.** The server solves every unit with unresolved road in the current unit's window
   (each with the places it is solved together with, below) and lays the results onto the page, so every orange road in view takes pins and the other
   answers, and they are saved under that road's way (they then belong to its unit). The result table groups the stretches by
@@ -99,12 +123,13 @@ $V -I tools/proto/review/snapshot.py         # re-snapshot the city products (af
 ```json
 {"format": 1, "answers": [ {
   "id": "a-20261213-3f9c1a",
-  "kind": "pins",                                   // pins | level | use-dem | defer-to-game | note | reopen | release
+  "kind": "pins",                                   // pins | level | use-dem | defer-to-game | note | reopen | release | match
   "status": "draft",                                // draft | accepted (accepted = locked data)
   "stretches": [{"way": 46590816, "from_m": 0, "to_m": 197.9}],
   "pins": [{"way": 46590816, "at_m": 157.3, "h": 58.9, "under": 16586045,
             "x": -8990.2, "z": -3902.1, "lat": 40.8497, "lon": -73.9432}],
   "level": {"under": [44763891], "min_gap_m": 5.2},
+  "match": {"ways": [46590817]},                    // (match answers: the other road's OSM ways)
   "reason": "free text, the owner's words", "by": "owner", "at": "...", "updated": "...", "accepted_at": "...",
   "source": "where it came from, if converted"
 } ] }
@@ -124,12 +149,18 @@ $V -I tools/proto/review/snapshot.py         # re-snapshot the city products (af
   - `use-dem`: the stretch follows the checked ground (`ground/checked`, NOAA 2017 with the cluster fixes).
   - `defer-to-game`: the stretch keeps today's game geometry; not solved, reported as deferred.
   - `note`: text only.
-  - `release`: the scan's readings on the stretches are not this road (e.g. the street over a tunnel portal). In the solve
-    they lose their measured / mixed / eased / ground role and are free like hidden samples; a released measured sample joined
-    to a unit's run (along the road, or at an OSM node inside the run on a road with nothing of another unit) becomes the
-    unit's own, so it is solved with it and takes pins; the fixed end moves out to the next sample still measured. Deleting
-    the answer restores the readings. (Another unit's own hidden or mixed samples stay that unit's: the release reaches them
-    through that unit's solve.)
+  - `release` ("Set this stretch myself"): the owner takes the stretches over. Every sample on them, whatever its state, is
+    free like a hidden sample (no measured / mixed / eased / ground / handover role, no default's profile, not deferred) and
+    takes pins; the fixed ends move out to the next readings still trusted. Ownership (`solve_unit.free_map`, the same on
+    every page): a place's own sample stays that place's; the other samples of a taken segment go to the nearest place sample
+    in it or just beyond either end along the road, else to a place whose run is at an OSM node the segment touches, else to
+    its HOME (the place whose window holds it, nearest by centre). Every place a segment holds, adjoins or meets at a node is
+    solved in one group with it. Deleting the answer restores the previous solve exactly.
+  - `use-dem` and `level` `surface` answers take their stretches over too, where they find their surface.
+  - `match`: the stretches (road A) and `match.ways` (road B): each sample of A pairs with the nearest point of B within
+    15 m in plan; each pair is held at one height (`SIG_MATCH` 5 mm; a trusted side is a constant). The places owning the
+    paired samples are solved as one group. The result reports per match the pairs (global sample indices, solved heights) and
+    the largest difference (warned over 5 cm).
   - `reopen`: the owner overturns the approved default that closed the place (units_all.json `status: closed`): the
     stretches (the place's runs) are solved as an open place and no longer get the default's profile. The units file is never
     edited: the overturn is this answer.
@@ -145,7 +176,7 @@ decide again).
 
 ## The solve (`solve_unit.py`)
 
-**Places that meet are solved together.** Two places TOUCH where one's unresolved road reaches the other's with no trusted
+**Places that meet are solved together.** (Also places a take-over or a match involves together: `tied_units`.) Two places TOUCH where one's unresolved road reaches the other's with no trusted
 reading between: along a road (one's run ends where the other's starts, or only set-aside readings lie between: released
 ones, and ones units.py flags as what is over the road unless "use flagged readings" is on), or at an OSM node inside one's
 run where the other road carries the other's run (`solve_unit.reach` / `touching`, symmetric). A place's **group** is the

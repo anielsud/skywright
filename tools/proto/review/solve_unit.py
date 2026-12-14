@@ -10,6 +10,13 @@ GROUPS (group_of)
   carries the other's run), passing only readings the solve sets aside (released readings; readings units.py flags as what
   is over the road, unless "use flagged readings" is on). A trusted reading between them keeps them apart. The group is the
   closure of that relation; it depends on the release answers and the toggle, never on pins. Most units are alone.
+  A take-over (release / follow answers: frees) or a match also puts the places it involves in one group (tied_units).
+
+TAKE-OVERS AND MATCHES
+  free_map: every sample a take-over frees has one owner, the same on every page (a place's own sample stays its own; the
+  rest go to the nearest place along the road, else at a node, else the HOME place whose window holds them), so any stretch
+  of any road can be taken over and is solved between the trusted readings either side. match_map: each sample of a match's
+  stretch (road A) pairs with the nearest point of road B within MATCH_NEAR m; the solve ties each pair (SIG_MATCH).
 
 METHOD (per group; nothing outside the members' windows is read)
   The system: every line (road piece) with the members' samples (their unresolved samples plus the measured samples their
@@ -103,26 +110,23 @@ def pin_node(lines, p):
     return None
 
 
-def _rel_flags(ln, rels):
-    """per sample: inside a release stretch (the owner says this reading is not this road)"""
-    if not rels: return [False] * ln['n']
-    return [any(_stretch_hit(st, ln['way'][k], ln['wd'][k]) for a in rels for st in a.get('stretches', [])) for k in range(ln['n'])]
+def frees(a):
+    """answers that TAKE OVER their stretches ("Set this stretch myself", "Follow the deck / the ground here"): every sample on
+    them, whatever its state (a reading or none, ground, out of scope, closed by a default, deferred, another place's), is
+    solved as the owner's: it is free like a hidden sample (the follow answers then give it their target), takes pins, and
+    the fixed ends move out to the next readings still trusted"""
+    return a['kind'] == 'release' or a['kind'] == 'use-dem' or (a['kind'] == 'level' and (a.get('level') or {}).get('surface') in ('deck', 'ground'))
 
 
 def touches(E, a):
     """does answer a touch this unit's unresolved samples (or the measured samples joined to them that it may claim)? A pin
-    or a release at an OSM node inside one of this unit's runs touches it too (units that share a node both see it)."""
-    if a['kind'] == 'release':
-        L = _own(E['lines'], [a], E.get('joins', ()))
-        for ln in L:
-            if any(r and u for r, u in zip(ln.get('rel', ()), ln['unit'])): return True
-        on = own_nodes(L)
-        for ln in L:
-            rel = ln.get('rel')
-            if not rel or not any(rel): continue
-            for nid, sr, w, d in ln.get('nodes', ()):
-                if nid in on and any(rel[k] and abs(ln['s'][k] - sr) <= NODE_NEAR for k in range(ln['n'])): return True
-        return False
+    or a release at an OSM node inside one of this unit's runs touches it too (units that share a node both see it). A
+    take-over (frees) or a match touches the units its samples belong to (free_map / match_map: one owner per sample)."""
+    if frees(a) or a['kind'] == 'match':
+        D = E['_D']; ms = set(E['uids'])
+        inv = free_map(D, [a])['involved'] if frees(a) else match_map(D, [a])['involved']
+        if any(ms & s for s in inv): return True
+        if a['kind'] in ('release', 'match'): return False     # (a follow answer also claims as before where it frees nothing)
     for ln in E['lines']:
         if not ln['in_unit']: continue
         adj = _adjacent(ln) if a['kind'] in CLAIM_KINDS else ln['unit']
@@ -198,18 +202,213 @@ _GROUPS = {}      # (use_over, release key) -> {uid: members}
 
 
 def _rels_key(rels):
-    return json.dumps(sorted(json.dumps(a.get('stretches', []), sort_keys=True) for a in rels))
+    return json.dumps(sorted(json.dumps([a['kind'], a.get('stretches', []), a.get('match')], sort_keys=True) for a in rels))
 
 
 def _walk_ok(D, g, rels, use_over):
-    """sample g is a reading the solve sets aside (a release, or a reading units.py flags as what is over the road): an
-    unresolved stretch passes through it. (The states a unit may claim: ground / seen / eased.)"""
+    """sample g is a reading the solve sets aside (a take-over, whatever the sample's state, or a reading units.py flags as
+    what is over the road: ground / seen / eased): an unresolved stretch passes through it"""
+    if rels and g in free_set(D, rels): return True
     if int(D.X['state'][g]) not in (1, 2, 3): return False
-    if not use_over and D.X['over'][g]: return True
-    if rels:
-        w, d = D.wd_at(g)
-        return any(_stretch_hit(st, w, d) for a in rels for st in a.get('stretches', []))
-    return False
+    return not use_over and bool(D.X['over'][g])
+
+
+# ==================================================================== take-overs and matches: one owner per sample, globally
+# A take-over (frees) can lie anywhere on any road. Its samples are owned like this, the same on every page: a place's own
+# sample stays that place's; the other samples of a taken segment (consecutive samples of one road) go to the nearest place
+# sample in it or just beyond either end along the road; else to a place whose run is at an OSM node the segment touches;
+# else (a stretch on its own) to its HOME: the place whose window holds the segment, nearest by centre. Every place a
+# segment holds, adjoins or meets at a node is INVOLVED with it: they are solved as one group.
+MATCH_NEAR = 15.0      # m: a sample of road A pairs with the nearest point of road B this close in plan (a match answer)
+SIG_MATCH = 0.005      # m: a match ties the pair this hard (soft: pins 0.5 mm win, trusted readings 3 cm follow it)
+_WAYS, _FREE, _MATCH = {}, {}, {}
+
+
+def _unit_at(D, g):
+    """the road place that owns sample g, or None"""
+    q = int(D.X['unit'][g])
+    if q < 0: return None
+    u = D.unit_ids[q]
+    return u if u in D.U and not D.U[u]['pattern'].startswith('ground') else None
+
+
+def way_samples(D, wid):
+    """global sample indices of OSM way wid (ascending) and their distance along the way (node order)"""
+    wid = int(wid)
+    if wid in _WAYS: return _WAYS[wid]
+    if wid not in D.widx: r = (np.zeros(0, np.int64), np.zeros(0))
+    else:
+        if not hasattr(D, '_wi_order'): D._wi_order = np.argsort(D.O['wi'], kind='stable'); D._wi_sorted = D.O['wi'][D._wi_order]
+        wi = D.widx[wid]; a, b = np.searchsorted(D._wi_sorted, [wi, wi + 1]); g = np.sort(D._wi_order[a:b])
+        r = (g, np.array([D.wd_at(int(q))[1] for q in g]))
+    _WAYS[wid] = r
+    return r
+
+
+def stretch_samples(D, a):
+    """the global sample indices on answer a's stretches"""
+    out = set()
+    for st in a.get('stretches', []):
+        g, wd = way_samples(D, st['way']); lo, hi = min(st['from_m'], st['to_m']) - 0.5, max(st['from_m'], st['to_m']) + 0.5
+        out.update(int(q) for q in g[(wd >= lo) & (wd <= hi)])
+    return out
+
+
+def free_samples(D, a):
+    """the global samples a take-over frees: all of a release's (or a use-dem's) stretch; a follow-the-surface answer frees
+    only the samples where the scan has that surface (elsewhere it claims as before: CLAIM_KINDS, so a stretch with no deck
+    reading keeps its readings and the page says so)"""
+    gs = stretch_samples(D, a)
+    if a['kind'] != 'level': return gs
+    O = D.O; sf = a['level']['surface']
+    if sf == 'deck': ok = lambda g: O['verdict'][g] == 2 and np.isfinite(O['h'][g]) or any(np.isfinite(O[q][g]) for q in ('dc_top', 'd_top', 'dc_low', 'd_low'))
+    else: ok = lambda g: np.isfinite(O['g_c'][g]) or np.isfinite(O['g_b'][g]) or (O['verdict'][g] == 1 and np.isfinite(O['h'][g]))
+    return {g for g in gs if ok(g)}
+
+
+_FS = {}
+def free_set(D, rels):
+    """the union of free_samples over the take-overs among rels (cached)"""
+    fr = [a for a in rels if frees(a)]; key = _rels_key(fr)
+    if key not in _FS:
+        _FS[key] = set().union(*[free_samples(D, a) for a in fr]) if fr else set()
+        if len(_FS) > 64: _FS.pop(next(iter(_FS)))
+    return _FS[key]
+
+
+def _node_index(D):
+    if not hasattr(D, '_nodes'):
+        nd = {}
+        for wi, w in enumerate(D.ways):
+            for k, n in enumerate(np.asarray(w['nidx']).tolist()): nd.setdefault(n, []).append((wi, k))
+        D._nodes = nd
+    return D._nodes
+
+
+def _node_units(D, seg):
+    """the places with a sample within NODE_NEAR m of an OSM node that the segment (samples of one road) passes, on another
+    road there"""
+    r = int(D.road[seg[0]]); s0, s1 = D.s[seg[0]] - NODE_NEAR, D.s[seg[-1]] + NODE_NEAR; nd = _node_index(D); out = set()
+    mine = {wj for wj, fwd, off in D.road_ways[r]}
+    for wj, fwd, off in D.road_ways[r]:
+        L = D.ways[wj]['len']
+        if off > s1 or off + L < s0: continue
+        c = D.way_cum(wj)
+        for k, n in enumerate(np.asarray(D.ways[wj]['nidx']).tolist()):
+            sr = off + (c[k] if fwd else L - c[k])
+            if not (s0 <= sr <= s1): continue
+            for wi2, k2 in nd.get(n, ()):
+                if wi2 in mine: continue
+                g2, wd2 = way_samples(D, int(D.wid[wi2])); d = D.way_cum(wi2)[k2]
+                for q in g2[np.abs(wd2 - d) <= NODE_NEAR]:
+                    u = _unit_at(D, int(q))
+                    if u: out.add(u)
+    return out
+
+
+def _home(D, seg):
+    """the place a take-over on its own belongs to: the one whose window (box + MARGIN) holds the segment, nearest by centre
+    (else the nearest by centre)"""
+    if not hasattr(D, '_ubox'):
+        us = [u['id'] for u in D.units()]; D._ubox = (us, np.array([D.U[u]['bbox'] for u in us], float))
+    import data
+    us, B = D._ubox; xs, zs = D.x[seg], D.z[seg]; M = data.MARGIN
+    inside = (B[:, 0] - M <= xs.min()) & (B[:, 2] + M >= xs.max()) & (B[:, 1] - M <= zs.min()) & (B[:, 3] + M >= zs.max())
+    d = np.hypot((B[:, 0] + B[:, 2]) / 2 - xs.mean(), (B[:, 1] + B[:, 3]) / 2 - zs.mean()) + np.where(inside, 0, 1e9)
+    return us[int(np.argmin(d))]
+
+
+def free_map(D, answers):
+    """the take-overs among answers, owned: {owner: {g: place}, involved: [set of places per segment], samples: set}"""
+    fr = [a for a in answers if frees(a)]; key = _rels_key(fr)
+    if key in _FREE: return _FREE[key]
+    gs = sorted(free_set(D, fr))
+    owner, involved = {}, []
+    segs = np.split(np.asarray(gs, np.int64), np.flatnonzero((np.diff(gs) != 1) | (D.road[gs[1:]] != D.road[gs[:-1]])) + 1) if gs else []
+    for seg in segs:
+        r = int(D.road[seg[0]]); anchors = []
+        for g in seg.tolist():
+            u = _unit_at(D, g)
+            if u: owner[g] = u; anchors.append((g, u))
+        for g in (int(seg[0]) - 1, int(seg[-1]) + 1):
+            if D.rst[r] <= g < D.ren[r] and _unit_at(D, g): anchors.append((g, _unit_at(D, g)))
+        nu = _node_units(D, seg)
+        rest = [g for g in seg.tolist() if g not in owner]
+        if anchors:
+            for g in rest: owner[g] = min(anchors, key=lambda t: (abs(t[0] - g), t[1]))[1]
+        elif nu:
+            for g in rest: owner[g] = sorted(nu)[0]
+        else:
+            h = _home(D, seg)
+            for g in rest: owner[g] = h
+        involved.append({owner[int(g)] for g in seg} | {u for _, u in anchors} | nu)
+    out = dict(owner=owner, involved=involved, samples=set(gs))
+    _FREE[key] = out
+    if len(_FREE) > 64: _FREE.pop(next(iter(_FREE)))
+    return out
+
+
+def match_pairs(D, a):
+    """a match answer's pairs: each sample gA of its stretch (road A) with the nearest point of road B (a['match']['ways'])
+    within MATCH_NEAR m in plan: [(gA, gB0, gB1, t, distance)], the point gB0 + t (gB1 - gB0)"""
+    from scipy.spatial import cKDTree
+    A = sorted(stretch_samples(D, a)); ws = [int(w) for w in (a.get('match') or {}).get('ways', [])]
+    B = sorted(set().union(*[set(way_samples(D, w)[0].tolist()) for w in ws]) - set(A)) if ws else []
+    if not A or not B: return []
+    B = np.asarray(B); T = cKDTree(np.c_[D.x[B], D.z[B]]); out = []
+    for g in A:
+        px, pz = D.x[g], D.z[g]; _, i = T.query([px, pz]); b = int(B[i]); r = int(D.road[b]); best = None
+        for q0, q1 in ((b - 1, b), (b, b + 1)):
+            if not (D.rst[r] <= q0 and q1 < D.ren[r]): continue
+            ax, az, bx, bz = D.x[q0], D.z[q0], D.x[q1], D.z[q1]; dx, dz = bx - ax, bz - az
+            t = float(np.clip(((px - ax) * dx + (pz - az) * dz) / max(dx * dx + dz * dz, 1e-9), 0, 1))
+            d = math.hypot(ax + t * dx - px, az + t * dz - pz)
+            if best is None or d < best[4]: best = (int(g), int(q0), int(q1), t, d)
+        if best is None: best = (int(g), b, b, 0.0, math.hypot(D.x[b] - px, D.z[b] - pz))
+        if best[4] <= MATCH_NEAR: out.append(best)
+    return out
+
+
+def match_map(D, answers, fm=None):
+    """the matches among answers: {pairs: {answer id: pairs}, involved: [set of places per match], samples: set}. A pair's
+    places are those owning its samples (a place's own, or a take-over's owner)."""
+    ms = [a for a in answers if a['kind'] == 'match']; fm = fm or free_map(D, answers)
+    key = (json.dumps([a['id'] for a in ms]), _rels_key(ms), _rels_key([a for a in answers if frees(a)]))   # (ids too: the result is by answer id)
+    if key in _MATCH: return _MATCH[key]
+    pairs, involved, samples, by = {}, [], set(), {}
+    for a in ms:
+        P = match_pairs(D, a); pairs[a['id']] = P; s = set(); sa = set()
+        for gA, g0, g1, t, d in P:
+            sa.update((gA, g0, g1))
+            for g in (gA, g0, g1):
+                u = _unit_at(D, g) or fm['owner'].get(g)
+                if u: s.add(u)
+        involved.append(s); samples |= sa; by[a['id']] = (s, sa)
+    out = dict(pairs=pairs, involved=involved, samples=samples, by=by)
+    _MATCH[key] = out
+    if len(_MATCH) > 64: _MATCH.pop(next(iter(_MATCH)))
+    return out
+
+
+def tied_units(D, answers):
+    """{place: places it is solved with because of a take-over or a match}"""
+    fm = free_map(D, answers); out = {}
+    for s in fm['involved'] + match_map(D, answers, fm)['involved']:
+        for u in s: out.setdefault(u, set()).update(s - {u})
+    return out
+
+
+def takeover_units_in(D, uid, answers):
+    """places owning take-over or match samples inside uid's window (they are solved and drawn on uid's page too)"""
+    fm = free_map(D, answers); mm = match_map(D, answers, fm); out = set()
+    if not fm['samples'] and not mm['samples']: return out
+    gs = set()
+    for ln in D.extract(uid)['lines']: gs.update(range(ln['i0'], ln['i0'] + ln['n']))
+    out.update(fm['owner'][g] for g in gs & set(fm['owner']))
+    for s, sa in mm['by'].values():
+        if sa & gs: out.update(s)
+    out.discard(uid)
+    return out
 
 
 def _walk(D, g, step, uid, rels, use_over, limit=400):
@@ -287,15 +486,17 @@ def touching(D, uid, rels=(), use_over=False):
 
 
 def group_of(D, uid, answers=(), use_over=False):
-    """the places solved together with uid (uid included), sorted: the closure of `touching` (releases from the answers)"""
+    """the places solved together with uid (uid included), sorted: the closure of `touching` (take-overs from the answers)
+    and of the places a take-over or a match involves together (tied_units)"""
     if D.X is None: return (uid,)
-    rels = [a for a in answers if a['kind'] == 'release']
-    G = _GROUPS.setdefault((bool(use_over), _rels_key(rels)), {})
+    rels = [a for a in answers if frees(a)]; ms = [a for a in answers if a['kind'] == 'match']
+    G = _GROUPS.setdefault((bool(use_over), _rels_key(rels), _rels_key(ms)), {})
     if uid in G: return G[uid]
+    tied = tied_units(D, answers) if rels or ms else {}
     seen, todo = {uid}, [uid]
     while todo:
         X = todo.pop()
-        for Y in touching(D, X, rels, use_over):
+        for Y in touching(D, X, rels, use_over) | tied.get(X, set()):
             if Y not in seen: seen.add(Y); todo.append(Y)
     m = tuple(sorted(seen))
     for X in m: G[X] = m
@@ -321,14 +522,26 @@ def solve_group(D, members, answers, use_over=False):
     """solve the places `members` as one system (see the module doc). Cached on the answers that touch them."""
     CFG['use_over'] = bool(use_over)
     members = tuple(sorted(set(members)))
+    # take-overs first (free_map: one owner per sample, globally): the samples they free that belong to these places become
+    # their own, so a pin on a taken stretch touches them; matches (match_map) tie samples of two roads
+    mset = set(members); fm = free_map(D, answers); mm = match_map(D, answers, fm)
+    fown = {g: u for g, u in fm['owner'].items() if u in mset}
+    frs = [a for a in answers if frees(a) and any(fm['owner'].get(g) in mset for g in free_samples(D, a))]
+    mts = [a for a in answers if a['kind'] == 'match' and mm['by'][a['id']][0] & mset]
     E = D.extract_group(members)
-    # releases first: the samples they free become the units', so a pin on a released stretch touches them
-    rels = [a for a in answers if a['kind'] == 'release' and touches(E, a)]
-    E2 = dict(E, lines=_own(E['lines'], rels, E['joins'])) if rels else E
-    mine = [a for a in answers if a['kind'] == 'release' and a in rels or a['kind'] != 'release' and touches(E2, a)]
+    need = set(fown) | {g for a in mts for g in mm['by'][a['id']][1]}
+    if need:   # (a take-over or a match reaching past the places' windows: the window grows to hold it)
+        have = set()
+        for ln in E['lines']: have.update(range(ln['i0'], ln['i0'] + ln['n']))
+        miss = np.asarray(sorted(need - have), np.int64)
+        if len(miss):
+            import data as _data; M = _data.MARGIN
+            E = D.extract_group(members, extra=((round(float(D.x[miss].min()) - M, 1), round(float(D.z[miss].min()) - M, 1), round(float(D.x[miss].max()) + M, 1), round(float(D.z[miss].max()) + M, 1)),))
+    E2 = dict(E, lines=_own(E['lines'], frs, E['joins'], fown, free_set(D, frs))) if frs else E
+    mine = [a for a in answers if any(a is q for q in frs) or any(a is q for q in mts) or (a['kind'] not in ('release', 'match') and touches(E2, a))]
     ck = (members, CFG['use_over'], json.dumps(mine, sort_keys=True, default=str))
     if ck in _GCACHE: _GCACHE.move_to_end(ck); return _GCACHE[ck]
-    lines = _own(E['lines'], mine, E['joins'])
+    lines = _own(E['lines'], mine, E['joins'], fown, free_set(D, mine))
     reo = {u: [] for u in members}
     for a in mine:
         if a['kind'] != 'reopen': continue
@@ -339,36 +552,44 @@ def solve_group(D, members, answers, use_over=False):
     rule_of = {u: (D.U[u]['pattern'] if D.U[u].get('status') == 'closed' and not reo[u] else None) for u in members}
     # ---------------------------------------------------------------- roles per sample
     # role: 'free' | 'meas' (soft, measured) | 'dem' | 'surface' | 'rule' | 'handover' | 'deferred' | None (not in the system)
-    roles, targets = {}, {}; handover = []
+    roles, targets = {}, {}; handover = []; follow = {}
     for li, ln in enumerate(lines):
         if not ln['in_unit']: continue
         n = ln['n']; role = [None] * n; tgt = [None] * n; ow = ln['owner']
-        gdem = None
+        gdem = None; rel = ln.get('rel') or [False] * n; base = None
         for k in range(n):
             if not ln['unit'][k]: continue
             role[k] = 'free'
             for a in mine:
                 for st in a.get('stretches', []):
                     if not _stretch_hit(st, ln['way'][k], ln['wd'][k]): continue
-                    if a['kind'] == 'defer-to-game': role[k] = 'deferred'
+                    if a['kind'] == 'defer-to-game':
+                        if not rel[k]: role[k] = 'deferred'     # (a stretch the owner took over is solved, not deferred)
                     elif a['kind'] == 'use-dem':
                         if gdem is None: gdem = D.ground_at(ln['x'], ln['z'])
                         v = gdem[k] if np.isfinite(gdem[k]) else (ln['dem'][k] if ln['dem'][k] is not None else None)
-                        if v is not None: role[k], tgt[k] = 'dem', float(v)
+                        follow.setdefault(a['id'], [0, 0, ow[k]])[1] += 1
+                        if v is not None: role[k], tgt[k] = 'dem', float(v); follow[a['id']][0] += 1
                     elif a['kind'] == 'level' and (a.get('level') or {}).get('surface') in ('deck', 'ground'):
                         sf = a['level']['surface']
-                        v = ln['g'][k] if sf == 'ground' else ln['deck_top'][k]
-                        if sf == 'ground' and v is None and ln['verdict'][k] == 1: v = ln['h'][k]
-                        if sf == 'deck' and v is None and ln['verdict'][k] == 2: v = ln['h'][k]
-                        if v is not None: role[k], tgt[k] = 'surface', float(v)
+                        if sf == 'ground':
+                            v = ln['g'][k]
+                            if v is None and ln['verdict'][k] == 1: v = ln['h'][k]
+                        else:   # the scan's deck surface: of the road's own deck reading and the deck layers there, the one
+                                # nearest the straight line between the trusted readings either side (stacked decks)
+                            if base is None: base = _base_line(ln)
+                            cand = [q for q in ((ln['h'][k] if ln['verdict'][k] == 2 else None), ln['deck_top'][k], ln['deck_low'][k]) if q is not None]
+                            v = min(cand, key=lambda q: abs(q - base[k])) if cand and base[k] is not None else (cand[0] if cand else None)
+                        follow.setdefault(a['id'], [0, 0, ow[k]])[1] += 1
+                        if v is not None: role[k], tgt[k] = 'surface', float(v); follow[a['id']][0] += 1
         # a unit an approved default closed (and the owner has not reopened): the default's own profile, as soft targets
         for k in range(n):
-            if role[k] == 'free' and rule_of.get(ow[k]) in RULE_DEM and ln['dem'][k] is not None: role[k], tgt[k] = 'rule', float(ln['dem'][k])
+            if role[k] == 'free' and not rel[k] and rule_of.get(ow[k]) in RULE_DEM and ln['dem'][k] is not None: role[k], tgt[k] = 'rule', float(ln['dem'][k])
         for R in E.get('xruns', []):
             if rule_of.get(R.get('uid')) not in RULE_LINE: continue
             if R['road'] != ln['road'] or R['sa'] is None or R['sb'] is None or R['ha'] is None or R['hb'] is None: continue
             for k in range(n):
-                if role[k] == 'free' and ow[k] == R['uid'] and R['sa'] - 0.01 <= ln['s'][k] <= R['sb'] + 0.01:
+                if role[k] == 'free' and not rel[k] and ow[k] == R['uid'] and R['sa'] - 0.01 <= ln['s'][k] <= R['sb'] + 0.01:
                     role[k], tgt[k] = 'rule', R['ha'] + (ln['s'][k] - R['sa']) / max(R['sb'] - R['sa'], 1.0) * (R['hb'] - R['ha'])
         # the mixed default (default 2) where no answer picked a surface: samples within 1 m of the straight line between the
         # measured ends either side stay measured (also the profile of a mixed unit that default closed: state 8)
@@ -557,6 +778,38 @@ def solve_group(D, members, answers, use_over=False):
                 for li2, sr2 in other:
                     if pinned: overridden.append(dict(node=node, line=lines[li2]['id'], road=lines[li2]['name'] or lines[li2]['hwy']))
                     elif vs: open_into.append(dict(node=node, road=lines[li2]['name'] or lines[li2]['hwy'], line=lines[li2]['id']))
+    # matches: each pair (a sample of road A, the nearest point of road B) is held to one height (SIG_MATCH, soft). A trusted
+    # side is a constant, so the other road simply follows it; a free side is its variable (the pair moves together)
+    inner_var, gl = {}, {}
+    for pi, P in enumerate(pieces):
+        i0 = lines[P['li']]['i0']
+        for k in range(P['a'], P['b'] + 1):
+            if (pi, k) in node_of: inner_var[i0 + k] = node_of[(pi, k)]
+    for li, ln in enumerate(lines):
+        for k in range(ln['n']): gl.setdefault(ln['i0'] + k, (li, k))
+    def side(g):
+        if g in inner_var: return ('v', inner_var[g])
+        if g not in gl: return None
+        li, k = gl[g]; ln = lines[li]; role = roles.get(li)
+        if ln['unit'][k]: return None                    # (one of the places' samples left out of the system: deferred)
+        if role is not None and role[k] in SOFT: return ('c', targets[li][k])
+        return ('c', float(ln['h'][k])) if _measured(ln, k) else None
+    match_used, mlinks = {}, []
+    for a in mine:
+        if a['kind'] != 'match': continue
+        U = match_used.setdefault(a['id'], [])
+        for gA, g0, g1, t, d in mm['pairs'].get(a['id'], ()):
+            sides = [(1.0, side(gA)), (-(1 - t), side(g0)), (-t, side(g1))]; cs, rhs, ok = {}, 0.0, True
+            for c, sd in sides:
+                if abs(c) < 1e-9: continue
+                if sd is None: ok = False; break
+                if sd[0] == 'v': cs[sd[1]] = cs.get(sd[1], 0.0) + c / SIG_MATCH
+                else: rhs -= c * sd[1] / SIG_MATCH
+            if not ok or not cs: continue
+            const = any(sd is not None and sd[0] == 'c' and abs(c) > 1e-9 for c, sd in sides)
+            rows.append((cs, rhs, 'match_c' if const else 'match')); U.append((gA, g0, g1, t, sides))
+            vs = list(cs)
+            if not const: mlinks += [(vs[0], v) for v in vs[1:]]
     # curvature
     for pi, ch in chains.items():
         for c in ch:
@@ -590,7 +843,7 @@ def solve_group(D, members, answers, use_over=False):
     h = h[[rp(v) for v in range(nV)]]; part = [root[rp(v)] for v in range(nV)]
     fixed_any = np.zeros(nV, bool)
     for cs, rhs, kind in rows:
-        if kind in ('meas', 'dem', 'surface', 'rule', 'handover', 'pin', 'join'):
+        if kind in ('meas', 'dem', 'surface', 'rule', 'handover', 'pin', 'join', 'match_c'):
             for v in cs: fixed_any[v] = True
     # a chain tied (same OSM node) to a chain with something fixed is held there too: the tie node counts as fixed for the
     # open-end guard (a released portal reading hands its end to the road it joins)
@@ -599,13 +852,37 @@ def solve_group(D, members, answers, use_over=False):
     for _ in range(8):
         anch = {chain_of[v] for v in range(nV) if fixed_any[v] and v in chain_of}
         grew = False
-        for va, vb in ties:
+        for va, vb in ties + [(rp(x), rp(y)) for x, y in mlinks]:
             for x, y in ((va, vb), (vb, va)):
                 if not fixed_any[x] and chain_of.get(y) in anch: fixed_any[x] = True; grew = True
         if not grew: break
     GR = _report(D, members, dict(E, lines=lines), mine, roles, targets, pieces, chains, V, h, rows, node_of, pins_used, pins_ignored, open_into, fixed_any,
                  [dict(j, vars=None, at=(pieces[V[j['vars'][0]][0]]['li'], V[j['vars'][0]][1])) for j in join_log], overridden, suspect, rule_of=rule_of, reo=reo, part=part)
     GR['handover'] = handover; GR['released'] = [a['id'] for a in mine if a['kind'] == 'release']; GR['meta'] = meta
+    GR['taken'] = sorted(int(g) for g in fown)
+    # follow answers: how many of their samples found the surface they follow
+    for a in mine:
+        if a['id'] not in follow: continue
+        f, n, fu = follow[a['id']]; what = 'the deck' if a['kind'] == 'level' and a['level']['surface'] == 'deck' else 'the ground'
+        GR['level'].append(dict(answer=a['id'], kind='follow', found=f, of=n, uid=fu,
+                                warn=[] if f else [f'the scan has no {what[4:]} surface along this stretch, so following {what} changes nothing here: press Set this stretch myself and pin it, or follow ' + ('the ground' if what == 'the deck' else 'the deck') + ' instead']))
+        for w in GR['level'][-1]['warn']: GR['warnings'].append(dict(where=a['id'], what=w, uid=fu))
+    # matches: the pairs as solved (global sample indices, so every page can draw them)
+    GR['matches'] = []
+    for aid, U in match_used.items():
+        val = lambda sd: float(h[sd[1]]) if sd[0] == 'v' else float(sd[1])
+        P = []
+        for gA, g0, g1, t, sides in U:
+            hA = val(sides[0][1]); hb = [val(sd) if sd is not None else None for _, sd in sides[1:]]
+            hB = (hb[0] if hb[0] is not None else hb[1]) if t <= 1e-9 or t >= 1 - 1e-9 else (1 - t) * hb[0] + t * hb[1]
+            if t >= 1 - 1e-9 and hb[1] is not None: hB = hb[1]
+            P.append([gA, g0, g1, round(t, 3), round(hA, 3), round(hB, 3)])
+        mx = max([abs(p[4] - p[5]) for p in P] or [0.0])
+        own = next((lines[gl[p[0]][0]]['owner'][gl[p[0]][1]] for p in P if p[0] in gl and lines[gl[p[0]][0]]['unit'][gl[p[0]][1]]), None)
+        R = dict(answer=aid, pairs=P, n=len(P), max_diff_m=round(mx, 3), uid=own, warn=[] if not P or mx <= 0.05 else [f'the two roads still differ by {mx:.2f} m somewhere along the match (a pin or a reading holds one of them)'])
+        if not P: R['warn'] = ['no point of the other road is within 15 m of this stretch: nothing is matched']
+        GR['matches'].append(R)
+        for w in R['warn']: GR['warnings'].append(dict(where=aid, what=w, uid=own))
     # pins that land on one height (the same OSM node, on two roads) but ask for different heights: it takes between them
     by_rep = {}
     for v, pl, li in pin_vars: by_rep.setdefault(rp(v), []).append((pl, li))
@@ -621,6 +898,20 @@ def solve_group(D, members, answers, use_over=False):
     _GCACHE[ck] = GR
     if len(_GCACHE) > 256: _GCACHE.popitem(last=False)
     return GR
+
+
+def _base_line(ln):
+    """per sample: the straight line between the trusted readings either side (None where there is none on either side)"""
+    n = ln['n']; S = ln['s']; m = [_measured(ln, k) and not ln['unit'][k] for k in range(n)]; out = [None] * n
+    prev = [None] * n; nxt = [None] * n; p = None
+    for k in range(n): prev[k] = p; p = k if m[k] else p
+    p = None
+    for k in range(n - 1, -1, -1): nxt[k] = p; p = k if m[k] else p
+    for k in range(n):
+        a, b = prev[k], nxt[k]
+        if a is not None and b is not None: out[k] = ln['h'][a] + (S[k] - S[a]) / max(S[b] - S[a], 1e-6) * (ln['h'][b] - ln['h'][a])
+        elif a is not None or b is not None: out[k] = ln['h'][a if a is not None else b]
+    return out
 
 
 def _solve_parts(nV, rows):
@@ -717,6 +1008,10 @@ def project(D, GRs, uid, runs_for=None, offview=()):
         for hh in GR.get('handover', []):
             lid = to_line(gi, hh['line'], hh['s'], hh['s'])
             if hh.get('uid') in runs_for and lid: hov.append(dict(hh, line=lid))
+    mts, haveM = [], set()
+    for GR in GRs:
+        for M_ in GR.get('matches', []):
+            if M_['answer'] not in haveM: haveM.add(M_['answer']); mts.append(M_)
     G0 = GRs[0]; U = D.U[uid]
     mr = [r for r in runs if r['uid'] == uid]; mc = [c for c in cr if uid in c['uids']]
     summ = dict(runs=len(mr), max_grade_pct=max([abs(r['max_grade_pct']) for r in mr if not r['deferred']] or [0]),
@@ -725,7 +1020,7 @@ def project(D, GRs, uid, runs_for=None, offview=()):
     return dict(uid=uid, status=U.get('status', 'open'), resolved_by=U.get('resolved_by'), rule_applied=bool(G0['rule_on'].get(uid)), reopened=list(G0['reopened_by'].get(uid, [])),
                 use_over=G0['use_over'], group=list(G0['members']), open_cut=ocut, lines=out, runs=runs, joins_used=list(G0['joins_used']), joins_overridden=list(G0['joins_overridden']),
                 joins_suspect=list(G0['joins_suspect']), crossings=cr, level=level, answers=list(G0['answers']), pins_used=list(G0['pins_used']), pins_ignored=list(G0['pins_ignored']),
-                open_into=list(G0['open_into']), warnings=warns, summary=summ, handover=hov, released=list(G0['released']))
+                open_into=list(G0['open_into']), warnings=warns, summary=summ, handover=hov, released=list(G0['released']), matches=mts)
 
 
 def finals_by_index(GR):
@@ -750,24 +1045,26 @@ def summary_of(R, uid):
 CLAIM_KINDS = ('level', 'use-dem', 'defer-to-game')
 
 
-def _own(lines, mine, joins=()):
-    """copies of the lines whose `unit` flag also covers the samples this unit's answers claim: measured samples no other unit
-    owns (state ground / seen / eased), inside an answer's stretch and joined to one of this unit's runs through unit or claimed
-    samples. A level answer (under / over) claims only readings of something over the road (a deck reading, or > 2 m over the
-    DEM), or a lone reading (one or two measured samples with unresolved samples on both sides: inside a hidden
-    stretch it reads what is over the road, e.g. the street over a tunnel portal): the answer says the scan's reading there is
-    what is over the road, not the road. `unit0` keeps the original flags."""
-    out = []
-    rels = [a for a in mine if a['kind'] == 'release']
+def _own(lines, mine, joins=(), fown=None, fset=None):
+    """copies of the lines whose `unit` flag also covers the samples this unit's answers claim. A take-over (frees) claims
+    every sample free_map gives to these places (fown: {global sample: place}), whatever its state. The claim kinds
+    (CLAIM_KINDS: defer, level under / over) claim measured samples no other unit owns (state ground / seen / eased), inside
+    the answer's stretch and joined to one of this unit's runs through unit or claimed samples. A level answer (under / over)
+    claims only readings of something over the road (a deck reading, or > 2 m over the DEM), or a lone reading (one or two
+    measured samples with unresolved samples on both sides: inside a hidden stretch it reads what is over the road, e.g. the
+    street over a tunnel portal): the answer says the scan's reading there is what is over the road, not the road. `unit0`
+    keeps the original flags; `rel` marks the taken samples."""
+    out = []; fown = fown or {}; fset = fset or set()
     for ln in lines:
-        rel = _rel_flags(ln, rels)
-        if not ln['in_unit']:
+        n = ln['n']; i0 = ln['i0']; rel = [(i0 + k) in fset for k in range(n)]
+        took = [rel[k] and (i0 + k) in fown for k in range(n)]
+        if not ln['in_unit'] and not any(took):
             out.append(dict(ln, rel=rel, unit0=ln['unit']) if any(rel) else ln); continue
-        own = list(ln['unit']); n = ln['n']
+        base = [u or t for u, t in zip(ln['unit'], took)]
+        own = list(base)
         ok = [False] * n
         for k in range(n):
             if own[k] or ln['state'][k] not in (1, 2, 3): continue
-            if rel[k]: ok[k] = True; continue   # (released: the owner says this reading is not this road; it joins the run)
             if not CFG['use_over'] and ln.get('over') and ln['over'][k]: ok[k] = True; continue   # (a reading of what is over the road)
             for a in mine:
                 if a['kind'] not in CLAIM_KINDS: continue
@@ -782,11 +1079,11 @@ def _own(lines, mine, joins=()):
         for rng in (range(n), range(n - 1, -1, -1)):
             prev = False
             for k in rng:
-                if ln['unit'][k]: prev = True
+                if base[k]: prev = True
                 elif ok[k] and prev: own[k] = True
                 else: prev = False
-        d = dict(ln, unit=own, unit0=ln['unit'], rel=rel); d['owner'] = _fill_owner(d); out.append(d)
-    if rels: _claim_through_joins(out, joins)
+        ow = [fown.get(i0 + k) if took[k] and not ln['unit'][k] else o for k, o in enumerate(ln['owner'])]
+        d = dict(ln, unit=own, unit0=ln['unit'], rel=rel, owner=ow, in_unit=True); d['owner'] = _fill_owner(d); out.append(d)
     return out
 
 
@@ -800,37 +1097,6 @@ def _fill_owner(ln, hint=None):
             if ow[k] is not None: cur = ow[k]
             elif cur is not None: ow[k] = cur
     return [hint if ln['unit'][k] and o is None else (o if ln['unit'][k] else None) for k, o in enumerate(ow)]
-
-
-REL_CLAIM = (1, 2, 3)   # states a release may hand to a unit (another unit's mixed / hidden samples stay that unit's)
-
-
-def _claim_through_joins(lines, joins):
-    """a released stretch that starts at an OSM node inside one of this unit's runs, on a road with nothing of this unit,
-    joins the unit (the fixed end moves out along that road) unless it also touches another unit's unresolved samples
-    along its road (then it is that unit's to solve; here it only stops counting as a measurement)"""
-    for _ in range(4):
-        grew = False
-        for j in joins:
-            ats = [(li, sr) for li, sr in j['at']]
-            if not any(_own_at(lines[li], sr) for li, sr in ats): continue
-            for li, sr in ats:
-                ln = lines[li]; rel = ln.get('rel')
-                if not rel or not any(rel): continue
-                ks = [k for k in range(ln['n']) if abs(ln['s'][k] - sr) <= NODE_NEAR and rel[k] and not ln['unit'][k] and ln['state'][k] in REL_CLAIM]
-                if not ks: continue
-                a = b = ks[0]
-                while a - 1 >= 0 and rel[a - 1] and not ln['unit'][a - 1] and ln['state'][a - 1] in REL_CLAIM: a -= 1
-                while b + 1 < ln['n'] and rel[b + 1] and not ln['unit'][b + 1] and ln['state'][b + 1] in REL_CLAIM: b += 1
-                other = lambda q: 0 <= q < ln['n'] and not ln['unit'][q] and ln['state'][q] in UNIT_STATES_ANY
-                if other(a - 1) or other(b + 1): continue
-                own = list(ln['unit'])
-                for k in range(a, b + 1): own[k] = True
-                hint = next((lines[l2]['owner'][k2] for l2, s2 in ats if _own_at(lines[l2], s2)
-                             for k2 in range(lines[l2]['n']) if lines[l2]['unit'][k2] and abs(lines[l2]['s'][k2] - s2) <= NODE_NEAR and lines[l2].get('owner') and lines[l2]['owner'][k2]), None)
-                d = dict(ln, unit=own, unit0=ln.get('unit0', ln['unit']), in_unit=True); d['owner'] = _fill_owner(d, hint)
-                lines[li] = d; grew = True
-        if not grew: break
 
 
 UNIT_STATES_ANY = (4, 5, 6, 7, 8)
@@ -1060,3 +1326,46 @@ def _near_h(lines, final, way, x, z):
             d = math.hypot(ln['x'][k] - x, ln['z'][k] - z)
             if d <= NEAR and (best is None or d < best[0]): best = (d, final[li][k])
     return None if best is None else best[1]
+
+
+# ==================================================================== merges: where a match is worth offering
+MERGE_NEAR = 6.0       # m: two roads this close in plan run side by side
+MERGE_MIN = 15.0       # m: ... for at least this far from the node they share (a merge or a diverge, not a plain junction)
+
+
+def merges(D, uid):
+    """where two roads with open unresolved samples, at one OSM layer, run within MERGE_NEAR m of each other in plan for at
+    least MERGE_MIN m from an OSM node they share (a merge or a diverge): [{node, a_line, b_line, ka, kb (road A's samples
+    side by side, from the node), len_m, b_ways, a_name, b_name}], one per merge (A the road with more of them unresolved)"""
+    E = D.extract(uid); L = E['lines']; out = {}
+    def unres(ln, k):
+        u = _unit_at(D, ln['i0'] + k); return u is not None and D.U[u].get('status', 'open') == 'open'
+    P = {li: np.c_[ln['x'], ln['z']] for li, ln in enumerate(L)}
+    def near(li_b, x, z):
+        Q = P[li_b]; a, b = Q[:-1], Q[1:]; d = b - a; L2 = np.maximum((d * d).sum(1), 1e-9)
+        t = np.clip(((x - a[:, 0]) * d[:, 0] + (z - a[:, 1]) * d[:, 1]) / L2, 0, 1); px, pz = a[:, 0] + t * d[:, 0], a[:, 1] + t * d[:, 1]
+        e = np.hypot(px - x, pz - z); i = int(np.argmin(e)); return float(e[i]), i + (1 if t[i] > 0.5 else 0)
+    for j in E['joins']:
+        ats = [(li, sr) for li, sr in j['at']]
+        for ia in range(len(ats)):
+            for ib in range(len(ats)):
+                la, sa = ats[ia]; lb, sb = ats[ib]
+                if la == lb or L[la]['road'] == L[lb]['road'] or len(L[lb]['s']) < 2: continue
+                A, B = L[la], L[lb]; S = A['s']; k0 = int(np.argmin([abs(q - sa) for q in S]))
+                for step in (1, -1):
+                    ks, k = [], k0
+                    while 0 <= k < A['n']:
+                        e, jb = near(lb, A['x'][k], A['z'][k])
+                        if e > MERGE_NEAR: break
+                        if abs(S[k] - sa) > 0.5 and A['L'][k] != B['L'][min(jb, B['n'] - 1)]: break
+                        ks.append((k, jb)); k += step
+                    if not ks: continue
+                    ln_ = abs(S[ks[-1][0]] - sa)
+                    if ln_ < MERGE_MIN: continue
+                    ua = sum(unres(A, k) for k, _ in ks); ub = sum(unres(B, q) for _, q in ks if q < B['n'])
+                    if not ua or not ub: continue
+                    key = (j['node'], tuple(sorted((A['road'], B['road']))))
+                    cand = dict(node=j['node'], a_line=A['id'], b_line=B['id'], ka=min(k for k, _ in ks), kb=max(k for k, _ in ks), len_m=round(ln_, 0),
+                                b_ways=sorted({B['way'][q] for _, q in ks if q < B['n']} | set(B['way'])), a_name=A['name'] or A['hwy'], b_name=B['name'] or B['hwy'], ua=ua)
+                    if key not in out or (ua, ln_) > (out[key]['ua'], out[key]['len_m']): out[key] = cand
+    return list(out.values())

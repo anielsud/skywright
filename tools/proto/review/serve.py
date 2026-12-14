@@ -13,6 +13,7 @@ GET  /api/unit/<id>/outlines         city outlines (roadbed, median, transport_s
 POST /api/unit/<id>/solve            {answers: [...]}: solve with these answers in place of the saved ones with the same ids
                                      (nothing saved: for live dragging)
 POST /api/unit/<id>/save             {upsert: [...], delete: [ids]}: write answers.json (atomic, .bak), return the re-solved unit
+The unit's answer file is answers.json beside this script, or REVIEW_ANSWERS=<path> (a scratch copy for experiments).
 """
 import json, os, sys, threading, time, traceback, struct
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -25,6 +26,7 @@ import numpy as np
 import data, solve_unit, answers as ANS
 
 D = None; LOCK = threading.Lock()
+VIEW = Path(os.environ.get('REVIEW_VIEW', HERE / 'view'))     # (the page's files; another copy for experiments)
 MIME = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json',
         '.png': 'image/png', '.svg': 'image/svg+xml'}
 
@@ -53,9 +55,9 @@ def progress():
     return {u: ('draft' if 'draft' in s_ else 'accepted') for u, s_ in per.items()}
 
 
-def scene_units(uid):
-    """the units with unresolved road in uid's window (uid first, then by how many of their samples are in view): every one is
-    solved and drawn, and its roads take answers from this page"""
+def scene_units(uid, answers=()):
+    """the units with unresolved road in uid's window (uid first, then by how many of their samples are in view), and the
+    places that own a take-over or a match in it: every one is solved and drawn, and its roads take answers from this page"""
     if D.X is None: return [uid]
     cnt = {}
     for ln in D.extract(uid)['lines']:
@@ -63,6 +65,7 @@ def scene_units(uid):
         for q, c in zip(*np.unique(us[us >= 0], return_counts=True)):
             u = D.unit_ids[int(q)]
             if u != uid and u in D.U and not D.U[u]['pattern'].startswith('ground'): cnt[u] = cnt.get(u, 0) + int(c)
+    for u in solve_unit.takeover_units_in(D, uid, answers): cnt.setdefault(u, 0)
     return [uid] + sorted(cnt, key=lambda u: (-cnt[u], u))
 
 
@@ -78,7 +81,7 @@ def solved(uid, override=None, use_over=False, keep=()):
     doc = ANS.load(); A0 = doc['answers']; A = A0
     if override is not None:
         ids = {a['id'] for a in override}; A = [a for a in A0 if a['id'] not in ids] + [ANS.validate(dict(a)) for a in override]
-    view = scene_units(uid)
+    view = scene_units(uid, A)
     GRs, gof = [], {}
     for u in view:
         if u in gof: continue
@@ -137,8 +140,8 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         try:
             u = urlparse(self.path); parts = [q for q in u.path.split('/') if q]
-            if not parts or parts[0] in ('index.html',): return self._file(HERE / 'view' / 'index.html')
-            if parts[0] == 'view' and '..' not in parts: return self._file(HERE.joinpath(*parts))
+            if not parts or parts[0] in ('index.html',): return self._file(VIEW / 'index.html')
+            if parts[0] == 'view' and '..' not in parts: return self._file(VIEW.joinpath(*parts[1:]))
             if parts[0] == 'vendor' and '..' not in parts: return self._file(REPO.joinpath(*parts))
             if parts[0] == 'stages' and '..' not in parts: return self._file(HERE.parent.joinpath(*parts))   # (shared helpers: stages/view/util.js)
             if parts[0] != 'api': return self._send(404, {'error': 'not found'})
@@ -169,7 +172,7 @@ class H(BaseHTTPRequestHandler):
                     sib = [dict(id=q['id'], names=q.get('names', [])[:2]) for q in D.all if wi is not None and q.get('work_item') == wi and q['id'] != uid]
                     return self._send(200, dict(unit=unit_head(U), title=D.titles.get(U['pattern']), review=needs_review(U), box=E['box'], work_item_units=sib,
                                                 link_m=25.0,
-                                                lines=lines, joins=E['joins'], crossings=E['crossings'], answers=touching, solved=R,
+                                                lines=lines, joins=E['joins'], crossings=E['crossings'], answers=touching, solved=R, merges=merges(uid),
                                                 limits=dict(grade_max_pct=100 * solve_unit.GRADE_MAX, gap_min_m=solve_unit.GAP_MIN, open_hold_m=solve_unit.OPEN_HOLD),
                                                 rule=D.rules.get(U['pattern']), game=getattr(D, 'game_src', None), warnings=D.warnings))
                 if what == 'points':
@@ -207,6 +210,15 @@ class H(BaseHTTPRequestHandler):
             return self._send(404, {'error': 'not found'})
         except Exception as e:
             traceback.print_exc(); self._send(500, {'error': str(e)})
+
+
+_MERGES = {}
+
+
+def merges(uid):
+    """where two unresolved roads merge or diverge in uid's window (solve_unit.merges): offered as a match, never applied"""
+    if uid not in _MERGES: _MERGES[uid] = solve_unit.merges(D, uid) if D.X is not None else []
+    return _MERGES[uid]
 
 
 def normalise(a):

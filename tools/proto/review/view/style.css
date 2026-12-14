@@ -63,3 +63,5 @@ table.res td:first-child, table.res th:first-child { text-align: left; } table.r
 #drawer header label { flex: none; }
 table.res tr.grp td { color: var(--mut); font-size: 11px; padding-top: 6px; cursor: default; } table.res tr.grp a { color: #9cc7ff; }
 .mv { color: #ffc861; font-size: 12px; } tr.moved td:first-child { box-shadow: inset 3px 0 0 #ffc861; } p.together { border-left: 3px solid #62c4b8; padding-left: 8px; }
+#suggest .sug { margin: 6px 0; padding: 6px 8px; border: 1px solid rgba(224,163,255,0.45); border-radius: 6px; background: rgba(224,163,255,0.07); font-size: 12px; }
+#suggest .sug .row { display: flex; gap: 5px; margin-top: 5px; }

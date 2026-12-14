@@ -207,16 +207,20 @@ class Data:
         """the unit's window (its box + MARGIN)"""
         return self.extract_group((uid,))
 
-    def extract_group(self, uids):
+    def extract_group(self, uids, extra=()):
         """the window of several units solved as one system (solve_unit.group_of): the union of their windows; `unit` marks
-        every member's own samples and `owner` names the member that owns each (None elsewhere). One unit: its own window."""
-        uids = tuple(sorted(set(uids))); key = uids[0] if len(uids) == 1 else uids
+        every member's own samples and `owner` names the member that owns each (None elsewhere). One unit: its own window.
+        extra: more boxes (x0, z0, x1, z1) the window must hold (a take-over or a match reaching past the windows)"""
+        uids = tuple(sorted(set(uids))); extra = tuple(tuple(b) for b in extra)
+        key = (uids[0] if len(uids) == 1 else uids) if not extra else (uids, extra)
         if key in self.cache: return self.cache[key]
         M = MARGIN; boxes = []
         x, z = self.x, self.z; m = np.zeros(len(x), bool)
         for u in uids:
             b = self.U[u]['bbox']; bx = (b[0] - M, b[1] - M, b[2] + M, b[3] + M); boxes.append(bx)
             m |= (x >= bx[0]) & (x <= bx[2]) & (z >= bx[1]) & (z <= bx[3])
+        for bx in extra:
+            boxes.append(bx); m |= (x >= bx[0]) & (x <= bx[2]) & (z >= bx[1]) & (z <= bx[3])
         box = (min(q[0] for q in boxes), min(q[1] for q in boxes), max(q[2] for q in boxes), max(q[3] for q in boxes))
         uid = uids[0]
         ii = np.flatnonzero(m)
@@ -311,7 +315,7 @@ class Data:
             if c['a'] in wins and c['b'] in wins:
                 cr.append(dict(a=int(c['a']), b=int(c['b']), x=round(float(c['x']), 2), z=round(float(c['z']), 2), over=int(c['over']) if c.get('over') is not None else None, flag=c.get('flag')))
         xr = [dict(q, uid=u) for u in uids for q in ((self.XU.get(u) or {}).get('runs', []) if self.X is not None else [])]
-        out = dict(uid=uid, uids=list(uids), box=[round(q, 1) for q in box], boxes=[[round(q, 1) for q in bx] for bx in boxes], lines=lines, joins=joins, crossings=cr,
+        out = dict(_D=self, uid=uid, uids=list(uids), box=[round(q, 1) for q in box], boxes=[[round(q, 1) for q in bx] for bx in boxes], lines=lines, joins=joins, crossings=cr,
                    xruns=xr)
         self.cache[key] = out
         if len(self.cache) > 400: self.cache.pop(next(iter(self.cache)))

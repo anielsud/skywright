@@ -15,12 +15,12 @@ const stCol = k => { if (k in STATE_COL) return STATE_COL[k]; if (!warned.has(k)
 const stWord = k => STATE_WORD[k] ?? `state ${k} (unknown to this page)`;
 const PTS_COL = { 2: [0.69, 0.54, 0.35], 17: [0.25, 0.76, 0.91], 1: [0.55, 0.58, 0.61] };
 const EFFORT = { S: 'small: a few minutes', M: 'medium: a sitting', L: 'large: a whole structure' };
-const KIND_WORD = { pins: 'Height pins', level: 'Level', 'use-dem': 'Use the DEM', 'defer-to-game': 'Defer to today\'s game', note: 'Note', reopen: 'Reopened as decide (default overturned)', release: 'Reading is wrong here (not this road)' };
+const KIND_WORD = { pins: 'Height pins', level: 'Level', 'use-dem': 'Follows the ground (DEM)', 'defer-to-game': 'Defer to today\'s game', note: 'Note', reopen: 'Reopened as decide (default overturned)', release: 'Set by you (taken over)', match: 'Heights matched with another road' };
 
 // ------------------------------------------------------------------ state
 let Q = null, FR = null, LIST = [], IDX = 0;
 let UD = null, SOL = null, ANSW = [], SAVED = '[]', UNDO = [];
-let SEL = { li: null, run: null, k: null }, SELPIN = null, MODE = null, REL = null;
+let SEL = { li: null, run: null, k: null }, SELPIN = null, MODE = null, EDIT = null;   // EDIT: the take-over / match being set {aid, li, ka, kb}
 let CX = 0, CZ = 0, EXAG = 1;
 const hashU = () => new URLSearchParams(location.hash.slice(1)).get('u');
 const hashW = () => new URLSearchParams(location.hash.slice(1)).get('w');
@@ -88,9 +88,9 @@ async function go(k, keepHash) {
   if (hashU() !== id && !(keepHash && hashW())) history.replaceState(null, '', '#u=' + id + (LIST[IDX].ways?.length ? '&w=' + LIST[IDX].ways[0] : ''));
   $('#pos').textContent = `${IDX + 1} of ${LIST.length}`; $('#prog').innerHTML = progLine(); status('loading ' + id + '…');
   UD = await J('/api/unit/' + id + (USE_OVER() ? '?over=1' : '')); SOL = UD.solved; ANSW = UD.answers.map(a => structuredClone(a)); SAVED = JSON.stringify(ANSW); UNDO = [];
-  SEL = { li: null, run: null, k: null }; SELPIN = null; REL = null; setMode(null);
+  SEL = { li: null, run: null, k: null }; SELPIN = null; EDIT = null; MATCHA = null; GIDX = null; setMode(null);
   const b = UD.box; CX = (b[0] + b[2]) / 2; CZ = (b[1] + b[3]) / 2;
-  header(); clearScene(); buildRoads(); buildPins(); buildTies(); fit(); panels(); chartSel();
+  header(); clearScene(); buildRoads(); buildPins(); buildTies(); buildMatches(); fit(); panels(); chartSel();
   status(''); loadEvidence(id); mapFollow();   // (the point count replaces this once the evidence is in)
   const H = new URLSearchParams(location.hash.slice(1)), sw = +H.get('sel');
   if (!sw) { const li = UD.lines.findIndex(l => l.in_unit); if (li >= 0) selectLine(li, UD.lines[li].unit.findIndex(u => u)); }   // (the first unresolved road, so the chart shows something)
@@ -309,8 +309,8 @@ canvas.addEventListener('pointermove', e => {
   const hit = pick(e, G.roads.children.filter(o => o.isMesh)); const tip = $('#tip');
   if (hit) { const li = hit.object.userData.li, ln = UD.lines[li], pt = hit.point.clone(); pt.y /= EXAG; const k = nearestK(ln, pt.x + CX, pt.z + CZ), f = drawH(li)[k];
     tip.hidden = false; tip.style.left = (e.offsetX + 14) + 'px'; tip.style.top = (e.offsetY + 10) + 'px';
-    tip.innerHTML = `<b>${esc(ln.name || ln.hwy)}</b> · ${esc(editable(li, k) ? 'unresolved' + (ownerOf(li, k) !== UD.unit.id ? ` (place ${ownerOf(li, k)})` : '') + ': ' + (relOf(li, k) ? 'reading released by you' : stWord(ln.state[k])) : relOf(li, k) ? 'reading released, not tied to an open place' : stWord(ln.state[k]))} · ${f != null ? f.toFixed(1) + ' m' : ''} · way ${ln.way[k]}`;
-    canvas.style.cursor = MODE ? 'crosshair' : 'pointer'; } else { tip.hidden = true; canvas.style.cursor = MODE ? 'crosshair' : ''; }
+    tip.innerHTML = `<b>${esc(ln.name || ln.hwy)}</b> · ${esc(editable(li, k) ? 'unresolved' + (ownerOf(li, k) !== UD.unit.id ? ` (place ${ownerOf(li, k)})` : '') + ': ' + (relOf(li, k) ? 'set by you' : stWord(ln.state[k])) : relOf(li, k) ? 'set by you (another place in view solves it)' : stWord(ln.state[k]))} · ${f != null ? f.toFixed(1) + ' m' : ''} · way ${ln.way[k]}`;
+    canvas.style.cursor = MODE ? 'crosshair' : 'pointer'; if (MODE === 'matchpick' && PREVIEW !== li) { PREVIEW = li; chartSel(); } } else { tip.hidden = true; canvas.style.cursor = MODE ? 'crosshair' : ''; }
 });
 canvas.addEventListener('pointerup', e => {
   if (DRAG3) { const k = DRAG3.key; DRAG3 = null; controls.enabled = true; $('#pinTip').hidden = true; const P = allPins().find(q => q.key === k); if (P) setPinH(k, P.h, true); return; }
@@ -319,7 +319,8 @@ canvas.addEventListener('pointerup', e => {
   if (!hit) { if (!MODE) { selectLine(null); selectPin(null); } return; }
   const li = hit.object.userData.li, ln = UD.lines[li], pt = hit.point.clone(); pt.y /= EXAG; const k = nearestK(ln, pt.x + CX, pt.z + CZ);
   if (MODE === 'pin') { addPinAt(li, ln.s[k], drawH(li)[k]); return; }
-  if (MODE === 'release') { releaseClick(li, k); return; }
+  if (MODE === 'take' || MODE === 'match') { editClick(li, k); return; }
+  if (MODE === 'matchpick') { matchPick(li); return; }
   if (MODE === 'under' || MODE === 'over') { levelRel(MODE, li); return; }
   selectLine(li, k);
 });
@@ -342,9 +343,10 @@ const chart = new Chart($('#chart'), {
   onPinDrag: (key, h, done) => setPinH(key, h, done),
   onPinSelect: key => selectPin(key),
   onAdd: (s, h) => { if (SEL.li != null) addPinAt(SEL.li, s, h); },
-  onPick: s => { if (SEL.li == null) return; SEL.k = nearS(UD.lines[SEL.li], s); panels(); },   // (a click on the chart picks the point, e.g. a wrong reading)
-  onRelClick: s => { if (SEL.li != null) releaseClick(SEL.li, nearS(UD.lines[SEL.li], s)); },
-  onRelRange: (a, b) => { if (SEL.li != null) releaseRange(SEL.li, nearS(UD.lines[SEL.li], a), nearS(UD.lines[SEL.li], b)); },
+  onPick: s => { if (SEL.li == null) return; const k = nearS(UD.lines[SEL.li], s); SEL.k = k; SEL.run = runAt(SEL.li, UD.lines[SEL.li].s[k]); if (SEL.run < 0) SEL.run = null; buildSel(); panels(); chartSel(); req(); },   // (a click on the chart picks the point and its stretch)
+  onRelClick: s => { if (SEL.li != null) editClick(SEL.li, nearS(UD.lines[SEL.li], s)); },
+  onRelRange: (a, b) => { if (SEL.li != null) editRange(SEL.li, nearS(UD.lines[SEL.li], a), nearS(UD.lines[SEL.li], b)); },
+  onEdge: (r, end, s) => edgeDrag(r, end, s),
 });
 const nearS = (ln, s) => { let k = 0, b = Infinity; for (let i = 0; i < ln.n; i++) { const d = Math.abs(ln.s[i] - s); if (d < b) { b = d; k = i; } } return k; };
 function chartData() {
@@ -354,7 +356,11 @@ function chartData() {
   for (const c of SOL.crossings || []) { const mine = ws.has(c.a) ? 'a' : ws.has(c.b) ? 'b' : null; if (!mine) continue; const k = nearestK(ln, c.x, c.z);
     const hs = mine === 'a' ? c.h_a : c.h_b, ho = mine === 'a' ? c.h_b : c.h_a; cross.push({ s: ln.s[k], h: ho, hself: hs, gap: Math.abs(ho - hs), warn: c.warn.length > 0 }); }
   const line = { ...ln, unit: ln.unit.map((_, k) => editable(li, k)) };   // (the chart draws every unit's solved stretches in view)
-  return { line, final: f, role: roleOf(li), runs, pins, cross, limits: UD.limits, selPin: SELPIN, useOver: USE_OVER(), rel: solL(li)?.rel || null, relEdit: MODE === 'release' && REL && REL.li === li ? [ln.s[REL.ka], ln.s[REL.kb]] : null };
+  // other roads' heights along this one: the roads it is matched with (as solved), and the road under the pointer while picking one
+  const others = [];
+  for (const M of SOL.matches || []) { const pts = M.pairs.map(p => [gAt(p[0]), p[5]]).filter(([a]) => a && a[0] === li).map(([a, h]) => [ln.s[a[1]], h]); if (pts.length) others.push({ pts, label: 'matched road (solved)' }); }
+  if (MODE === 'matchpick' && PREVIEW != null && PREVIEW !== li) { const pts = otherAlong(li, PREVIEW); if (pts.length) others.push({ pts, label: `${lname(PREVIEW)} beside it` }); }
+  return { line, final: f, role: roleOf(li), runs, pins, cross, limits: UD.limits, selPin: SELPIN, useOver: USE_OVER(), rel: solL(li)?.rel || null, others, relEdit: (MODE === 'take' || MODE === 'match') && EDIT && EDIT.li === li ? [ln.s[EDIT.ka], ln.s[EDIT.kb]] : null };
 }
 function chartSel() {
   const d = chartData(); if (!d) { chart.clear(); $('#roadTitle').textContent = 'Select a road to see its height profile.'; return; }
@@ -384,7 +390,7 @@ function workPins(run) {   // the session's pins answer for this run's place, el
   let a = ANSW.find(q => here(q) && q._session); if (!a) a = ANSW.find(here); if (!a) a = ANSW.find(q => q.kind === 'pins' && !locked(q) && q._session && q._uid === (run.uid || UD.unit.id)); if (!a) { a = { id: nid(), kind: 'pins', status: 'draft', by: 'owner', reason: '', stretches: [], pins: [], _session: true, _uid: run.uid || UD.unit.id }; ANSW.push(a); } return a; }
 function addPinAt(li, s, h) {
   const ln = UD.lines[li], ri = runAt(li, s);
-  if (ri < 0) { flash('Pins go on unresolved stretches (orange). Click an orange road, or first mark a wrong reading with "This reading is wrong here".'); return; }
+  if (ri < 0) { flash(`${lname(li)} is not orange here. To pin it, first press Set this stretch myself (T) on it: any road can be taken over.`); return; }
   const k = nearestK(ln, atS(ln, s, ln.x), atS(ln, s, ln.z)), way = ln.way[k], [off, fwd, L] = ln.wmap[String(way)];
   const at = Math.max(0, Math.min(L, fwd ? s - off : L - (s - off)));
   snap(); const a = workPins(SOL.runs[ri]); mergeStretches(a, runStretches(SOL.runs[ri]));
@@ -403,7 +409,7 @@ function delPin() {
   if (locked(P.a)) { flash('That answer is accepted (locked). Unlock it first.'); return; }
   snap(); P.a.pins.splice(P.i, 1); SELPIN = null; if (!P.a.pins.length && P.a._session) ANSW = ANSW.filter(q => q !== P.a); changed();
 }
-function selRun() { if (SEL.run == null) { flash('Select an unresolved (orange) stretch first: click it.'); return null; } return SOL.runs[SEL.run]; }
+function selRun() { if (SEL.run == null) { flash('Select an orange stretch first (click it). A grey road becomes orange with Set this stretch myself (T).'); return null; } return SOL.runs[SEL.run]; }
 function addAnswer(kind, extra = {}) { const r = selRun(); if (!r) return; snap(); ANSW.push({ id: nid(), kind, status: 'draft', by: 'owner', reason: '', stretches: runStretches(r), pins: [], _session: true, ...extra }); changed(); }
 function levelRel(rel, li2) {
   const r = SOL.runs[SEL.run], other = UD.lines[li2]; setMode(null);
@@ -418,12 +424,10 @@ async function solveSoon() {
   if (INFL) { PEND = true; return; } INFL = true; status('solving…');
   try { const r = await J(`/api/unit/${UD.unit.id}/solve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ answers: ANSW.map(clean), use_over: USE_OVER() }) }); SOL = r.solved; }
   catch (e) { flash('Solve failed: ' + e.message); }
-  INFL = false; buildRoads(); buildTies(); chartUpdate(); if (!DRAGGING) { _solved(); panels(); } status(dirty() ? 'unsaved changes' : '');
-  const lone = ANSW.filter(a => a.kind === 'release' && SOL.scene_answers && !SOL.scene_answers.includes(a.id));
-  if (lone.length) flash('That wrong-reading stretch does not reach an unresolved road here, so it changes nothing yet: make it reach the orange road.');
+  INFL = false; buildRoads(); buildTies(); buildMatches(); chartUpdate(); if (!DRAGGING) { _solved(); panels(); } status(dirty() ? 'unsaved changes' : '');
   if (PEND) { PEND = false; solveSoon(); }
 }
-function chartUpdate() { const d = chartData(); if (!d) return; if (chart.drag) chart.update({ line: d.line, final: d.final, role: d.role, runs: d.runs, cross: d.cross, rel: d.rel, relEdit: d.relEdit }); else chartSel(); }
+function chartUpdate() { const d = chartData(); if (!d) return; if (chart.drag) chart.update({ line: d.line, final: d.final, role: d.role, runs: d.runs, cross: d.cross, rel: d.rel, relEdit: d.relEdit, others: d.others }); else chartSel(); }
 const clean = a => { const o = { ...a }; delete o._session; delete o._uid; return o; };
 async function save(accept) {
   if (accept) {
@@ -440,58 +444,160 @@ async function save(accept) {
     const act = ANSW.filter(a => a.kind !== 'note'), me = Q.units.find(u => u.id === UD.unit.id);
     if (me) me.pg = act.some(a => a.status === 'draft') ? 'draft' : act.length ? 'accepted' : null; $('#prog').innerHTML = progLine(); patOptions(); }
   catch (e) { flash('Save failed: ' + e.message); if (accept) for (const a of ANSW) if (!JSON.parse(SAVED).find(q => q.id === a.id && q.status === 'accepted')) a.status = 'draft'; }
-  buildRoads(); buildPins(); buildTies(); panels(); chartSel(); status('');
+  buildRoads(); buildPins(); buildTies(); buildMatches(); panels(); chartSel(); status('');
 }
 function undo() { if (!UNDO.length) { flash('Nothing to undo.'); return; } ANSW = JSON.parse(UNDO.pop()); SELPIN = null; changed(); }
-// ------------------------------------------------------------------ "this reading is wrong here" (a release answer)
-// The owner says the scan's reading on a stretch is not this road (e.g. the street over a tunnel portal): the stretch becomes
-// unresolved (orange) and takes pins; the fixed end moves out to the next reading still trusted. Deleting the answer undoes it.
+// ------------------------------------------------------------------ "Set this stretch myself" (a take-over: kind release)
+// Any stretch of any road in view, whatever its state (a reading or none, ground, out of scope, a default's, deferred,
+// another place's): it turns orange, is solved between the trusted readings either side and takes pins. "Follow the deck /
+// the ground here" take the stretch over too and give it that surface. While the mode is on, a click on the road (3D or
+// chart) moves the nearer end and a drag across the chart sets it; on the chart, the end of an orange stretch can be dragged
+// outward directly. Deleting the answer gives the stretch back.
 const hasReading = (ln, k) => ln.h[k] != null && (ln.verdict[k] === 1 || ln.verdict[k] === 2);
+const lname = li => UD.lines[li].name || UD.lines[li].hwy;
 function lineStretches(li, ka, kb) {   // samples ka..kb of a line as OSM way + distance ranges (node order)
   const ln = UD.lines[li], by = {}; if (ka > kb) [ka, kb] = [kb, ka];
   for (let k = ka; k <= kb; k++) (by[ln.way[k]] ||= []).push(ln.wd[k]);
   return Object.entries(by).map(([w, d]) => ({ way: +w, from_m: Math.min(...d), to_m: Math.max(...d) }));
 }
-function releaseDefault(li, k) {
-  // from the click to the adjoining unresolved road: on this road the nearest orange sample; else the nearest junction with
-  // an orange road; else just the clicked reading
-  const ln = UD.lines[li]; let best = null;
-  for (let j = 0; j < ln.n; j++) if (editable(li, j) && !relOf(li, j) && (best == null || Math.abs(j - k) < Math.abs(best - k))) best = j;
-  if (best != null) return best === k ? [k, k] : best > k ? [k, best - 1] : [best + 1, k];
+function runSamples(r) {   // a result row's own samples on the page: [line, first, last]
+  const li = UD.lines.findIndex(l => l.id === r.line); if (li < 0) return null; const ln = UD.lines[li], ks = [];
+  for (let k = 0; k < ln.n; k++) { const g = ln.i0 + k; if (g >= r.gi[0] && g <= r.gi[1]) ks.push(k); }
+  return ks.length ? [li, ks[0], ks[ks.length - 1]] : null;
+}
+const TAKE_REACH = 100;   // m: a take-over started this close to an orange stretch on the same road runs up to it
+function takeDefault(li, k) {
+  const ln = UD.lines[li];
+  if (editable(li, k)) {   // on an orange stretch: start just past its nearer end (then click further out to extend it)
+    let a = k, b = k; while (a > 0 && editable(li, a - 1)) a--; while (b < ln.n - 1 && editable(li, b + 1)) b++;
+    const l = a > 0 ? a - 1 : null, r = b < ln.n - 1 ? b + 1 : null, j = l == null ? r : r == null ? l : (k - a <= b - k ? l : r);
+    return j == null ? null : [j, j];
+  }
+  let best = null;
+  for (let j = 0; j < ln.n; j++) if (editable(li, j) && Math.abs(ln.s[j] - ln.s[k]) <= TAKE_REACH && (best == null || Math.abs(j - k) < Math.abs(best - k))) best = j;
+  if (best != null) return best > k ? [k, best - 1] : [best + 1, k];
   let bj = null;
   for (const J of UD.joins || []) { const me = J.at.find(([l]) => l === li); if (!me) continue;
     if (!J.at.some(([l2, s2]) => l2 !== li && UD.lines[l2].s.some((q, j) => Math.abs(q - s2) < 3 && editable(l2, j)))) continue;
-    const kn = nearS(ln, me[1]); if (bj == null || Math.abs(kn - k) < Math.abs(bj - k)) bj = kn; }
+    const kn = nearS(ln, me[1]); if (Math.abs(ln.s[kn] - ln.s[k]) <= TAKE_REACH && (bj == null || Math.abs(kn - k) < Math.abs(bj - k))) bj = kn; }
   if (bj != null) return [Math.min(k, bj), Math.max(k, bj)];
-  return [k, k];
+  return [Math.max(0, k - 1), Math.min(ln.n - 1, k + 1)];    // (a stretch on its own: solved between the readings either side)
 }
-function releaseStart() {
-  if (SEL.li == null || SEL.k == null) { flash('Click the road where the reading is wrong first.'); return; }
-  const li = SEL.li, ln = UD.lines[li], k = SEL.k;
-  if (!hasReading(ln, k)) { flash('There is no scan reading at that point to set aside. Click a measured road (blue, teal, grey or purple).'); return; }
-  const [ka, kb] = releaseDefault(li, k);
-  snap(); const a = { id: nid(), kind: 'release', status: 'draft', by: 'owner', reason: `The scan reading on ${ln.name || ln.hwy} here is not this road.`, stretches: lineStretches(li, ka, kb), pins: [], _session: true };
-  ANSW.push(a); REL = { aid: a.id, li, ka, kb }; setMode('release'); changed();
+const clickedK = () => SEL.li != null && SEL.k != null && SEL.k >= 0 ? SEL.k : null;
+function takeStart() {
+  if (clickedK() == null) { flash('Click the road you want to set first (in the 3D view or on the chart), then press Set this stretch myself.'); return; }
+  const li = SEL.li, d = takeDefault(li, SEL.k);
+  if (!d) { flash(`${lname(li)} is orange end to end here already: add pins, or press Follow the deck / Follow the ground.`); return; }
+  snap(); const a = { id: nid(), kind: 'release', status: 'draft', by: 'owner', reason: `I set the heights of ${lname(li)} here myself.`, stretches: lineStretches(li, d[0], d[1]), pins: [], _session: true };
+  ANSW.push(a); EDIT = { aid: a.id, li, ka: d[0], kb: d[1] }; setMode('take'); changed();
 }
-function releaseSet(ka, kb) {
-  const a = ANSW.find(q => q.id === REL?.aid); if (!a) { setMode(null); return; }
-  if (ka > kb) [ka, kb] = [kb, ka]; REL.ka = ka; REL.kb = kb; a.stretches = lineStretches(REL.li, ka, kb); changed();
+function editSet(ka, kb) {
+  const a = ANSW.find(q => q.id === EDIT?.aid); if (!a) { setMode(null); return; }
+  if (locked(a)) { flash('That answer is accepted (locked). Unlock it in the list to change it.'); return; }
+  if (ka > kb) [ka, kb] = [kb, ka]; EDIT.ka = ka; EDIT.kb = kb; a.stretches = lineStretches(EDIT.li, ka, kb); changed();
 }
-function releaseClick(li, k) {
-  if (!REL) return; if (li !== REL.li) { flash(`Click ${UD.lines[REL.li].name || UD.lines[REL.li].hwy} to move an end of the wrong stretch, or Esc to finish.`); return; }
-  snap(); if (Math.abs(k - REL.ka) <= Math.abs(k - REL.kb)) releaseSet(k, REL.kb); else releaseSet(REL.ka, k);
+function editClick(li, k) {
+  if (!EDIT) return; if (li !== EDIT.li) { flash(`Click ${lname(EDIT.li)} to move an end of the stretch, or press Esc when it is right.`); return; }
+  snap(); if (Math.abs(k - EDIT.ka) <= Math.abs(k - EDIT.kb)) editSet(k, EDIT.kb); else editSet(EDIT.ka, k);
 }
-function releaseRange(li, ka, kb) { if (!REL || li !== REL.li) return; snap(); releaseSet(ka, kb); }
-function setMode(m) { if (MODE === 'release' && m !== 'release') REL = null; MODE = m; $('#aPin').classList.toggle('on', m === 'pin'); $('#aRelease').classList.toggle('on', m === 'release'); chart.addMode = m === 'pin'; chart.relMode = m === 'release'; const el = $('#mode');
-  const rn = REL ? (UD.lines[REL.li].name || UD.lines[REL.li].hwy) : '';
-  el.hidden = !m; el.textContent = m === 'pin' ? 'Click an orange road (here or on the chart) to add a pin · Esc to stop' : m === 'release' ? `Wrong reading on ${rn}: click the road (here or on the chart) to move the nearer end, or drag across the chart · Esc when done` : m ? `Click the road that is ${m === 'under' ? 'over' : 'under'} the selected one · Esc to cancel` : ''; if (UD) chartSel(); }
+function editRange(li, ka, kb) { if (!EDIT || li !== EDIT.li) return; snap(); editSet(ka, kb); }
+function selStretch() {   // what the follow and match buttons act on: the stretch being set, else the selected orange stretch, else a take-over from the click
+  if (EDIT && (MODE === 'take' || MODE === 'match')) return [EDIT.li, EDIT.ka, EDIT.kb];
+  const k = clickedK();
+  if (k != null && !editable(SEL.li, k)) { const d = takeDefault(SEL.li, k); if (d) return [SEL.li, ...d]; }   // (a grey road clicked: from there)
+  if (SEL.run != null) { const r = runSamples(SOL.runs[SEL.run]); if (r) return r; }
+  if (k != null) { const d = takeDefault(SEL.li, k); if (d) return [SEL.li, ...d]; }
+  return null;
+}
+const FREEING = a => a.kind === 'release' || a.kind === 'use-dem' || (a.kind === 'level' && a.level?.surface);
+function follow(kind, level, reason) {
+  const st = selStretch(); if (!st) { flash('Click the road first (in the 3D view or on the chart), then press the button.'); return; }
+  const [li, ka, kb] = st; snap();
+  const cur = EDIT && MODE === 'take' ? ANSW.find(q => q.id === EDIT.aid && q._session && FREEING(q)) : null;
+  if (cur) { cur.kind = kind; if (level) cur.level = level; else delete cur.level; cur.reason = reason; }   // (the stretch being set takes it: one answer)
+  else { const a = { id: nid(), kind, status: 'draft', by: 'owner', reason, stretches: lineStretches(li, ka, kb), pins: [], _session: true, ...(level ? { level } : {}) }; ANSW.push(a); EDIT = { aid: a.id, li, ka, kb }; }
+  SEL.li = li; setMode('take'); changed();
+}
+// ------------------------------------------------------------------ "Match heights with another road" (a match answer)
+// The selected stretch of road A and the road clicked next (B) are held at one height where they run side by side: each
+// sample of A's stretch with the nearest point of B within 15 m in plan (the server pairs them). The extent is set like a
+// take-over (click / drag on road A); deleting the answer removes the tie.
+let MATCHA = null, PREVIEW = null;
+const MATCH_NEAR = 15;
+function matchStart() {
+  const st = selStretch(); if (!st) { flash('Select a stretch of the first road (click it), then press Match heights with another road.'); return; }
+  MATCHA = st; SEL.li = st[0]; setMode('matchpick');
+}
+function matchPick(li2) {
+  const [li, ka, kb] = MATCHA;
+  if (li2 === li || UD.lines[li2].road === UD.lines[li].road) { flash(`Click the other road, the one beside ${lname(li)} to match it with (Esc to cancel).`); return; }
+  const ways = [...new Set(UD.lines[li2].way)];
+  snap(); const a = { id: nid(), kind: 'match', status: 'draft', by: 'owner', reason: `${lname(li)} and ${lname(li2)} are at one height where they run side by side.`, stretches: lineStretches(li, ka, kb), pins: [], match: { ways }, _session: true };
+  ANSW.push(a); EDIT = { aid: a.id, li, ka, kb }; PREVIEW = null; SEL.li = li; setMode('match'); changed();
+}
+function matchSuggested(m) {
+  const li = UD.lines.findIndex(l => l.id === m.a_line); if (li < 0) return;
+  snap(); const a = { id: nid(), kind: 'match', status: 'draft', by: 'owner', reason: `${m.a_name} and ${m.b_name} merge here: one height for ${m.len_m} m.`, stretches: lineStretches(li, m.ka, m.kb), pins: [], match: { ways: m.b_ways }, _session: true };
+  ANSW.push(a); EDIT = { aid: a.id, li, ka: m.ka, kb: m.kb }; SEL.li = li; SEL.k = m.ka; SEL.run = runAt(li, UD.lines[li].s[m.ka]); if (SEL.run < 0) SEL.run = null; setMode('match'); buildSel(); changed();
+}
+const matched = m => ANSW.some(a => a.kind === 'match' && (a.match?.ways || []).some(w => m.b_ways.includes(w)) && a.stretches.some(st => (UD.lines.find(l => l.id === m.a_line)?.way || []).includes(st.way)));
+// road B's height along road A (each sample of A with the nearest point of B within MATCH_NEAR m): [[station on A, height]]
+function otherAlong(li, li2) {
+  const A = UD.lines[li], B = UD.lines[li2], HB = drawH(li2), out = [];
+  for (let k = 0; k < A.n; k++) { let best = null;
+    for (let j = 0; j + 1 < B.n; j++) { const ax = B.x[j], az = B.z[j], dx = B.x[j + 1] - ax, dz = B.z[j + 1] - az, t = Math.max(0, Math.min(1, ((A.x[k] - ax) * dx + (A.z[k] - az) * dz) / Math.max(dx * dx + dz * dz, 1e-9)));
+      const d = Math.hypot(ax + t * dx - A.x[k], az + t * dz - A.z[k]); if (!best || d < best[0]) best = [d, HB[j] + t * (HB[j + 1] - HB[j])]; }
+    if (best && best[0] <= MATCH_NEAR) out.push([A.s[k], best[1]]); }
+  return out;
+}
+let GIDX = null;   // global sample index -> [line, k] on this page
+function gAt(g) { if (!GIDX) { GIDX = new Map(); UD.lines.forEach((ln, li) => { for (let k = 0; k < ln.n; k++) if (!GIDX.has(ln.i0 + k)) GIDX.set(ln.i0 + k, [li, k]); }); } return GIDX.get(g); }
+function buildMatches() {   // thin links between the paired points, at their solved heights
+  const P = [];
+  for (const M of SOL.matches || []) for (const [gA, g0, g1, t, hA, hB] of M.pairs) {
+    const a = gAt(gA), b0 = gAt(g0), b1 = gAt(g1); if (!a || !b0 || !b1) continue;
+    const LA = UD.lines[a[0]], L0 = UD.lines[b0[0]], L1 = UD.lines[b1[0]], xb = L0.x[b0[1]] + t * (L1.x[b1[1]] - L0.x[b0[1]]), zb = L0.z[b0[1]] + t * (L1.z[b1[1]] - L0.z[b0[1]]);
+    P.push(LA.x[a[1]] - CX, hA + 0.8, LA.z[a[1]] - CZ, xb - CX, hB + 0.8, zb - CZ);
+  }
+  if (!P.length) return;   // (drawn over the ribbons: the two roads usually overlap in plan where they merge)
+  const ml = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(P, 3)), new THREE.LineBasicMaterial({ color: 0xe0a3ff, depthTest: false, transparent: true }));
+  const mp = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(P, 3)), new THREE.PointsMaterial({ color: 0xe0a3ff, size: 5, sizeAttenuation: false, depthTest: false, transparent: true }));
+  ml.renderOrder = mp.renderOrder = 5; G.ties.add(ml, mp);
+}
+// on the chart: the end of an orange stretch dragged along the road (outward takes the road over up to there; inward
+// shortens a take-over of yours that holds that end)
+function edgeDrag(r, end, s) {
+  const rs = runSamples(r); if (!rs || rs[0] !== SEL.li) return; const [li, ka, kb] = rs, ln = UD.lines[li], k = nearS(ln, s), ke = end === 1 ? kb : ka;
+  if (end === 1 ? k > kb : k < ka) {
+    snap(); const lo = end === 1 ? kb + 1 : k, hi = end === 1 ? k : ka - 1;
+    const a = { id: nid(), kind: 'release', status: 'draft', by: 'owner', reason: `I set the heights of ${lname(li)} here myself.`, stretches: lineStretches(li, lo, hi), pins: [], _session: true };
+    ANSW.push(a); EDIT = { aid: a.id, li, ka: lo, kb: hi }; setMode('take'); changed(); return;
+  }
+  if (k === ke) return;
+  const hit = (a, q) => a.stretches.some(st => st.way === ln.way[q] && ln.wd[q] >= Math.min(st.from_m, st.to_m) - 0.5 && ln.wd[q] <= Math.max(st.from_m, st.to_m) + 0.5);
+  const a = ANSW.find(q => q.kind === 'release' && !locked(q) && hit(q, ke));
+  if (!a) { flash('That end is where the trusted readings start, so it cannot be pulled in. Pin the stretch instead, or press Set this stretch myself on the readings.'); return; }
+  let qa = ke, qb = ke; while (qa > 0 && hit(a, qa - 1)) qa--; while (qb < ln.n - 1 && hit(a, qb + 1)) qb++;
+  snap(); EDIT = { aid: a.id, li, ka: qa, kb: qb };
+  if (end === 1) editSet(qa, Math.max(qa, k)); else editSet(Math.min(qb, k), qb); setMode('take');
+}
+function setMode(m) {
+  if ((MODE === 'take' || MODE === 'match') && m !== MODE) EDIT = null; if (m !== 'matchpick') PREVIEW = null; MODE = m;
+  $('#aPin').classList.toggle('on', m === 'pin'); $('#aTake').classList.toggle('on', m === 'take'); $('#aMatch').classList.toggle('on', m === 'matchpick' || m === 'match');
+  chart.addMode = m === 'pin'; chart.relMode = m === 'take' || m === 'match'; const el = $('#mode'), rn = EDIT ? lname(EDIT.li) : '';
+  el.hidden = !m; el.textContent = m === 'pin' ? 'Click an orange road (here or on the chart) to add a pin · Esc to stop'
+    : m === 'take' ? `Setting ${rn} yourself: click the road (here or on the chart) to move the nearer end, or drag across the chart · Esc when done`
+    : m === 'matchpick' ? `Now click the road to match ${MATCHA ? lname(MATCHA[0]) : 'it'} with (the chart shows its height as you hover) · Esc to cancel`
+    : m === 'match' ? `Matching ${rn}: click it (here or on the chart) to move the nearer end of the match, or drag across the chart · Esc when done`
+    : m ? `Click the road that is ${m === 'under' ? 'over' : 'under'} the selected one · Esc to cancel` : ''; if (UD) chartSel(); }
 $('#aPin').onclick = () => setMode(MODE === 'pin' ? null : 'pin');
-$('#aRelease').onclick = () => { if (MODE === 'release') setMode(null); else releaseStart(); };
+$('#aTake').onclick = () => { if (MODE === 'take') setMode(null); else takeStart(); };
+$('#aMatch').onclick = () => { if (MODE === 'matchpick' || MODE === 'match') setMode(null); else matchStart(); };
 $('#aDelPin').onclick = delPin;
-$('#aDem').onclick = () => addAnswer('use-dem', { reason: 'Follows the bare-earth ground here.' });
+$('#aDem').onclick = () => follow('use-dem', null, 'Follows the bare-earth ground (the DEM) here.');
 $('#aDefer').onclick = () => addAnswer('defer-to-game', { reason: 'Keep today\'s game geometry here for now.' });
-$('#aDeck').onclick = () => addAnswer('level', { level: { surface: 'deck' }, reason: 'The road\'s own surface here is the deck.' });
-$('#aGround').onclick = () => addAnswer('level', { level: { surface: 'ground' }, reason: 'The road\'s own surface here is the ground.' });
+$('#aDeck').onclick = () => follow('level', { surface: 'deck' }, 'Follows the scan\'s deck surface here.');
+$('#aGround').onclick = () => follow('level', { surface: 'ground' }, 'Follows the ground the scan saw here.');
 $('#aUnder').onclick = () => { if (selRun()) setMode('under'); };
 $('#aOver').onclick = () => { if (selRun()) setMode('over'); };
 $('#aNote').onclick = () => { const t = prompt('Note for this place:'); if (!t) return; const r = SEL.run != null ? SOL.runs[SEL.run] : null;
@@ -504,6 +610,8 @@ addEventListener('keydown', e => {
   if (e.key === 'Escape') setMode(null);
   else if (e.key === 'ArrowLeft') go(IDX - 1); else if (e.key === 'ArrowRight') go(IDX + 1);
   else if (e.key === 'p' || e.key === 'P') setMode(MODE === 'pin' ? null : 'pin');
+  else if (e.key === 't' || e.key === 'T') { if (MODE === 'take') setMode(null); else takeStart(); }
+  else if (e.key === 'm' || e.key === 'M') { if (MODE === 'matchpick' || MODE === 'match') setMode(null); else matchStart(); }
   else if (e.key === 'Delete' || e.key === 'Backspace') delPin();
   else if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); undo(); }
   else if (e.key === 's' && !e.ctrlKey && !e.metaKey) save(false);
@@ -573,7 +681,7 @@ function links() {
     ${U.stage_link ? `<a href="${U.stage_link}" target="_blank" rel="noopener noreferrer">Stage browser</a>` : ''}`;
 }
 function fmtStretch(a) { return a.stretches.slice(0, 4).map(s => `#${s.way} ${s.from_m.toFixed(0)}–${s.to_m.toFixed(0)} m`).join(', ') + (a.stretches.length > 4 ? ` +${a.stretches.length - 4}` : ''); }
-function levelWord(L) { if (!L) return ''; if (L.surface) return `own surface: the ${L.surface}`; if (L.one_deck) return 'both directions are one deck'; const r = L.under ? 'under' : 'over'; return `${r} ${(L.under || L.over).slice(0, 4).map(w => '#' + w).join(', ')}${(L.under || L.over).length > 4 ? '…' : ''}${L.min_gap_m ? `, at least ${L.min_gap_m} m apart` : ''}`; }
+function levelWord(L, a) { if (a?.kind === 'match') return `with #${(a.match?.ways || []).slice(0, 3).join(', #')}${(a.match?.ways || []).length > 3 ? '…' : ''}`; if (!L) return ''; if (L.surface) return L.surface === 'deck' ? 'follows the deck' : 'follows the scan\'s ground'; if (L.one_deck) return 'both directions are one deck'; const r = L.under ? 'under' : 'over'; return `${r} ${(L.under || L.over).slice(0, 4).map(w => '#' + w).join(', ')}${(L.under || L.over).length > 4 ? '…' : ''}${L.min_gap_m ? `, at least ${L.min_gap_m} m apart` : ''}`; }
 function panels() {
   const S = SOL, U = UD.unit;
   // results
@@ -587,7 +695,8 @@ function panels() {
   const tag = id => together.has(id) ? ' <span class="hint">· solved together with this place</span>' : '';
   const rows = groups.map(([id, g]) => `<tr class="grp"><td colspan="4">${id === U.id ? `<b>${id}</b> this place` : `<a href="#u=${id}" title="Open ${id} on its own">${id}</a> ${esc(unitWord(id))}${tag(id)}`}</td></tr>` + g.map(([r, i]) => row(r, i)).join('')).join('');
   const knock = S.runs.filter(moved);
-  const warns = S.warnings.map(w => `<li>${w.uid && w.uid !== U.id ? `<span class="hint">${w.uid}</span> ` : ''}${esc(w.where)}: ${esc(w.what)}</li>`).join('');
+  const wg = new Map(); for (const w of S.warnings) { const k = (w.uid || '') + '|' + w.what; if (!wg.has(k)) wg.set(k, { ...w, where: [] }); wg.get(k).where.push(w.where); }   // (one line per warning; the answers or roads it is about listed)
+  const warns = [...wg.values()].map(w => `<li>${w.uid && w.uid !== U.id ? `<span class="hint">${w.uid}</span> ` : ''}${esc([...new Set(w.where)].join(', '))}: ${esc(w.what)}</li>`).join('');
   const ho = (S.handover || []).filter(h => (h.uid || U.id) === U.id);
   const nv = S.runs.filter(r => r.line != null).length, lk = id => `<a href="#u=${id}" title="Open ${id}">${id}</a> (${esc(unitWord(id))})`;
   const tog = (S.together || []).length ? `<p class="together">Solved together with ${S.together.map(lk).join(', ')}: their unresolved road meets this place's with no trusted reading between, so they are solved as one and agree where they meet. A change here moves them as far as the next trusted reading.</p>` : '';
@@ -603,12 +712,18 @@ function panels() {
   // answers
   const sel = SEL.run != null ? SOL.runs[SEL.run] : null;
   const sk = SEL.li != null && SEL.k != null ? SEL.k : null, sln = SEL.li != null ? UD.lines[SEL.li] : null;
-  const meas = sln && sk != null && hasReading(sln, sk) && !relOf(SEL.li, sk) && (!editable(SEL.li, sk) || sln.state[sk] === 6);
-  $('#selHint').innerHTML = (sel ? `Selected: <b>${esc(sel.name)}</b>${sel.uid && sel.uid !== U.id ? ` (place ${sel.uid})` : ''}, unresolved ${sel.len_m} m` : sln ? `Selected: <b>${esc(sln.name || sln.hwy)}</b>, measured here` : 'Click a road to select it. Orange roads are the unresolved ones; every orange road in view can be answered here.')
-    + (meas ? `<br>Scan reading here: ${sln.h[sk].toFixed(1)} m. If that is not this road (e.g. the street over a tunnel), press <b>This reading is wrong here</b>.` : '');
-  $('#aRelease').disabled = !(meas || MODE === 'release');
+  const onK = sln && sk != null && sk >= 0, orange = onK && editable(SEL.li, sk);
+  $('#selHint').innerHTML = (sel ? `Selected: <b>${esc(sel.name)}</b>${sel.uid && sel.uid !== U.id ? ` (place ${sel.uid})` : ''}, unresolved ${sel.len_m} m` : sln ? `Selected: <b>${esc(sln.name || sln.hwy)}</b>${onK ? `, ${esc(stWord(sln.state[sk]))}` : ''}` : 'Click a road to select it. Orange roads are the unresolved ones; every road in view can be answered here.')
+    + (onK && !orange ? `<br>${hasReading(sln, sk) ? `Scan reading here: ${sln.h[sk].toFixed(1)} m. ` : 'No scan reading here. '}To set this road's heights yourself (pins, follow the deck or the ground), press <b>Set this stretch myself</b>.`
+       : sel ? '<br>To extend it, drag an end of the orange band on the chart, or press <b>Set this stretch myself</b> and click further along the road.' : '');
+  $('#aTake').disabled = !(onK || MODE === 'take');
+  const sug = (UD.merges || []).filter(m => !matched(m) && UD.lines.some(l => l.id === m.a_line));
+  $('#suggest').innerHTML = sug.slice(0, 6).map((m, i) => `<div class="sug">These two roads merge here: match their heights for ${m.len_m.toFixed(0)} m? <span class="hint">${esc(m.a_name)} and ${esc(m.b_name)}</span>
+    <div class="row"><button data-sug="${i}" data-act="match">Match them</button><button data-sug="${i}" data-act="show">Show me</button></div></div>`).join('') + (sug.length > 6 ? `<div class="hint">${sug.length - 6} more merges in view.</div>` : '');
+  document.querySelectorAll('#suggest button').forEach(b => b.onclick = () => { const m = sug[+b.dataset.sug], li = UD.lines.findIndex(l => l.id === m.a_line);
+    if (b.dataset.act === 'match') matchSuggested(m); else { selectLine(li, m.ka); flash(`${m.a_name} (white) runs beside ${m.b_name} for ${m.len_m.toFixed(0)} m from the junction.`); } });
   const A = ANSW.map(a => `<div class="ans ${a.status} ${SELPIN && SELPIN.startsWith(a.id + ':') ? 'sel' : ''}" data-id="${a.id}">
-      <div class="top"><span class="k">${esc(KIND_WORD[a.kind] || a.kind)}</span><span class="hint">${esc(levelWord(a.level))}</span><span class="st">${a.status}</span></div>
+      <div class="top"><span class="k">${esc(KIND_WORD[a.kind] || a.kind)}</span><span class="hint">${esc(levelWord(a.level, a))}</span><span class="st">${a.status}</span></div>
       ${a.pins?.length ? `<div class="pins">${a.pins.map((p, i) => `<span>${pinKey(a.id, i) === SELPIN ? '▶ ' : ''}${p.h.toFixed(2)} m <span class="hint">#${p.way} @${p.at_m.toFixed(0)} m${p.under ? ' under #' + p.under : ''}</span></span>`).join('')}</div>` : ''}
       <textarea placeholder="Why (in your words)" ${locked(a) ? 'disabled' : ''}>${esc(a.reason || '')}</textarea>
       <div class="meta">${esc(fmtStretch(a))}${a.by ? ' · ' + esc(a.by) : ''}${a.at ? ' · ' + esc(String(a.at).slice(0, 10)) : ''}${a.source ? ' · from ' + esc(a.source.split(' ').slice(-1)[0]) : ''}</div>
@@ -622,9 +737,9 @@ function panels() {
   });
   $('#dirty').textContent = dirty() ? 'Unsaved changes' : '';
 }
-function flash(t) { const el = $('#status'); el.textContent = t; el.style.color = '#ffd772'; clearTimeout(flash.t); flash.t = setTimeout(() => { el.style.color = ''; el.textContent = dirty() ? 'unsaved changes' : ''; }, 4000); }
+function flash(t) { console.info('review flash:', t); const el = $('#status'); el.textContent = t; el.style.color = '#ffd772'; clearTimeout(flash.t); flash.t = setTimeout(() => { el.style.color = ''; el.textContent = dirty() ? 'unsaved changes' : ''; }, 4000); }
 function status(t) { $('#status').textContent = t || ''; }
-$('#legend3d').innerHTML = [['#f08a3c', 'unresolved (solved)'], ['#7fc79b', 'closed by a default (its profile)'], ['#ff4d4d', 'over a limit'], ['#3b4047', 'not solved: needs a pin'], ['#7d8590', 'deferred (drawn on the ground)'], ['#7ee07e', "today's game"], ['#5b8a72', 'closed (other units)'], ['#4e9be6', 'seen'], ['#62c4b8', 'eased by rule'], ['#b58cf0', 'mixed'], ['#f06aa8', 'post-scan'], ['#6d737b', 'ground']].map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join('')
+$('#legend3d').innerHTML = [['#f08a3c', 'unresolved (solved)'], ['#7fc79b', 'closed by a default (its profile)'], ['#ff4d4d', 'over a limit'], ['#3b4047', 'not solved: needs a pin'], ['#7d8590', 'deferred (drawn on the ground)'], ['#7ee07e', "today's game"], ['#5b8a72', 'closed (other units)'], ['#4e9be6', 'seen'], ['#62c4b8', 'eased by rule'], ['#b58cf0', 'mixed'], ['#f06aa8', 'post-scan'], ['#6d737b', 'ground / out of scope'], ['#e0a3ff', 'heights matched (links)']].map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join('')
   + '<br>' + [['#b08a59', 'scan: ground'], ['#40c2e8', 'scan: deck'], ['#8c949c', 'scan: other']].map(([c, t]) => `<span><i class="pt" style="background:${c}"></i>${t}</span>`).join('') + '<span><i class="pt" style="background:#ffd23f"></i>pin</span>';
 
 // ------------------------------------------------------------------ Google Maps beside (keyless embed, satellite)
@@ -643,6 +758,10 @@ $('#mapCentre').onclick = () => { const t = controls.target, [lat, lon] = ll(t.x
 try { if (localStorage.getItem('review.map')) MAP = true; } catch (e) {}
 if (MAP) { $('#mapPane').hidden = false; $('#gutter').hidden = false; $('#mapBtn').classList.add('on'); }
 
-window.REVIEW = { chart, get UD() { return UD; }, get SOL() { return SOL; }, get ANSW() { return ANSW; }, selectLine, addPinAt, setPinH, northUp, mapShow, go: id => { const k = LIST.findIndex(u => u.id === id); if (k >= 0) go(k); } };
+// (for scripted checks: the client position of sample k of line li in the 3D view, and of station s / height h on the chart)
+function screenOf(li, k) { const ln = UD.lines[li], v = new THREE.Vector3(ln.x[k] - CX, (drawH(li)[k] + 0.15) * EXAG, ln.z[k] - CZ).project(camera), r = canvas.getBoundingClientRect(); return v.z > 1 ? null : [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; }
+function chartXY(s, h) { const r = $('#chart').getBoundingClientRect(); return [r.left + chart.X(s), r.top + (h == null ? chart.G.h / 2 : chart.Y(h))]; }
+function look(x, z, h, d) { controls.target.set(x - CX, h * EXAG, z - CZ); const n = NORTH(); camera.position.set(x - CX - n.x * d * 0.6, h * EXAG + d * 0.8, z - CZ - n.z * d * 0.6); controls.update(); req(); }
+window.REVIEW = { chart, look, get UD() { return UD; }, get SOL() { return SOL; }, get ANSW() { return ANSW; }, get SEL() { return SEL; }, get MODE() { return MODE; }, selectLine, addPinAt, setPinH, northUp, mapShow, screenOf, chartXY, status: () => $('#status').textContent, go: id => { const k = LIST.findIndex(u => u.id === id); if (k >= 0) go(k); } };
 addEventListener('hashchange', async () => { let h = hashU(); if (!h && hashW()) h = (await J('/api/way/' + encodeURIComponent(hashW()))).units[0]; if (h && UD && h !== UD.unit.id) { const k = LIST.findIndex(u => u.id === h); if (k >= 0) go(k); else { $('#stSel').value = 'all'; $('#arSel').value = ''; $('#patSel').value = ''; patOptions(); buildList(); go(Math.max(0, LIST.findIndex(u => u.id === h))); } } });
 boot().catch(e => { console.error(e); $('#head').innerHTML = `<p class="bad">Failed to load: ${esc(e.message)}</p>`; });
