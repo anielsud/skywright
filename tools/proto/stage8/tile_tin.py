@@ -267,7 +267,10 @@ def chunk_tin(B, ix, iz, today):
     M = B['M']; cells = {}
     LOm = S6.lo_cells(G) if S6 else np.zeros(M.shape, bool)
     for cl, ks, tol in (('rb', ['roadbed'], TOL), ('sw', ['sidewalk'], TOL), ('md', ['median'], TOL), ('fill', ['fill', 'rail'], FILL_TOL)) + ((('lo', ['fill', 'rail'], FILL_TOL),) if S6 else ()):
-        m = sel & np.isin(M, [K[k] for k in ks]) & ((LOm if cl == 'lo' else ~LOm) if cl in ('fill', 'lo') else True); x, z = G['X'][m], G['Z'][m]; cells[cl] = (x, z, h_cls(cl, x, z), tol)
+        m = sel & np.isin(M, [K[k] for k in ks]) & ((LOm if cl == 'lo' else ~LOm) if cl in ('fill', 'lo') else True); x, z = G['X'][m], G['Z'][m]
+        if S6 and cl in ('fill', 'lo'):  # (stage 6: the ground under and by a deck (a cut's floor, its rail bed) to 0.15 m: the rails lie on it, the eased lots' tolerance stood them 0.3-0.5 m over it)
+            rb_ = shapely.contains_xy(S6.under.buffer(3.0), x, z); cells[cl + '_rail'] = (cl, x[rb_], z[rb_], h_cls(cl, x[rb_], z[rb_]), min(tol, 0.15)); x, z = x[~rb_], z[~rb_]
+        cells[cl] = (cl, x, z, h_cls(cl, x, z), tol)
     rbu = unary_union(Gk['roadbed']).buffer(-0.6) if Gk['roadbed'] else Polygon()
     gx, gz = np.meshgrid(np.arange(X0 + 2.5, X0 + CH, max(RB_GRID, 5)), np.arange(Z0 + 2.5, Z0 + CH, max(RB_GRID, 5)))
     lat = np.stack([gx.ravel(), gz.ravel()], 1); lat = lat[shapely.contains_xy(rbu, lat[:, 0], lat[:, 1])] if not rbu.is_empty and RB_GRID > 0 else np.zeros((0, 2))
@@ -309,7 +312,7 @@ def chunk_tin(B, ix, iz, today):
             _, hq = rimH(X[vq], want=H[tq, rq], pick=pk); H[tq, rq] = hq
         if rnd == 39: break
         finder = Triangulation(X[:, 0], X[:, 1], T).get_trifinder(); new = []
-        for cl, (px, pz, ph, tol) in cells.items():
+        for cl, px, pz, ph, tol in cells.values():
             if not len(px): continue
             q = finder(px, pz); ok = q >= 0; q2 = q[ok]; same = cls[q2] == cl
             if not same.any(): continue
@@ -371,19 +374,22 @@ if __name__ == '__main__':
     # the set's stage 5 product for the checks (1 m cells): kind, class heights (measured, before the rim blend), today
     G = B['G']; np.savez_compressed(f'{out}/stage5.npz', x0=G['x0'], z0=G['z0'], M=B['M'], rb=B['F']['rb'].F.astype(np.float32), sw=B['F']['sw'].F.astype(np.float32), md=B['F']['md'].F.astype(np.float32),
                                     fill=B['F']['fill'].F.astype(np.float32), Hc=G['Hc'].astype(np.float32), src=G['src'], flags=G['flags'])
-    BUDGET = float(__import__('os').environ.get('S8_BUDGET', 0))  # (bytes, gzipped, a chunk's file: over it the lots' and terrain's tolerance is eased, 0.05 m a step, to 0.5 m)
+    BUDGET = float(__import__('os').environ.get('S8_BUDGET', 0))  # (bytes, gzipped, a chunk's file: over it the lots' and terrain's tolerance is eased, 0.05 m a step, to 0.5 m, then the streets', 0.02 m a step, to 0.2 m)
     def est(r):  # (the packed file's gzipped size, near enough: its arrays concatenated as pack.mjs packs them, uint16 indices)
         import zlib; nv = len(base64.b64decode(r['g']['x'])) // 2; parts = []
-        for blk, keys in (('g', ('x', 'z', 'y', 'idx', 'kind', 'faces')), ('rim', ('i', 'y')), ('d', ('x', 'z', 'y', 'idx', 'kind', 'edges'))):
+        for blk, keys in (('g', ('x', 'z', 'y', 'idx', 'kind', 'faces')), ('rim', ('i', 'y')), ('d', ('x', 'z', 'y', 'idx', 'kind', 'edges', 'faces'))):
             if blk not in r: continue
             for k in keys:
+                if k not in r[blk]: continue
                 a_ = base64.b64decode(r[blk][k])
-                if k in ('idx', 'faces', 'i', 'edges') and nv < 65536: a_ = np.frombuffer(a_, '<u4').astype('<u2').tobytes()
+                if k in ('idx', 'faces', 'i', 'edges') and (nv if blk != 'd' else len(base64.b64decode(r['d']['x'])) // 2) < 65536: a_ = np.frombuffer(a_, '<u4').astype('<u2').tobytes()
                 parts.append(a_)
         return len(zlib.compress(b''.join(parts), 9)) + 400
     for ix, iz in chunks:
-        r = chunk_tin(B, ix, iz, today); tol0 = FILL_TOL
+        r = chunk_tin(B, ix, iz, today); tol0, tol1 = FILL_TOL, TOL
         while BUDGET and est(r) > BUDGET and FILL_TOL < 0.5 - 1e-9:
             FILL_TOL = round(FILL_TOL + 0.05, 2); r = chunk_tin(B, ix, iz, today)
-        r['stats']['fill_tol'] = FILL_TOL; r['stats']['bytes_est'] = est(r); FILL_TOL = tol0
+        while BUDGET and est(r) > BUDGET and TOL < 0.2 - 1e-9:  # (then the streets' and pavements' own, 0.02 m a step, to 0.2 m)
+            TOL = round(TOL + 0.02, 2); r = chunk_tin(B, ix, iz, today)
+        r['stats']['fill_tol'] = FILL_TOL; r['stats']['tol'] = TOL; r['stats']['bytes_est'] = est(r); FILL_TOL, TOL = tol0, tol1
         json.dump(r, open(f'{out}/tin_{ix}_{iz}.json', 'w')); print(json.dumps(r['stats']), flush=True)

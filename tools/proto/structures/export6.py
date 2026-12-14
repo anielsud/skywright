@@ -22,7 +22,7 @@ import triangle as tr
 from matplotlib.tri import Triangulation
 from scipy import ndimage
 
-SLOPE, BAND, TOL, HIDE, TIE_MAX = 2.0, 5.0, 0.05, 0.25, 0.75
+SLOPE, BAND, TOL, HIDE, TIE_MAX, KERB = 2.0, 5.0, 0.05, 0.25, 0.75, 0.12  # (KERB: tile_tin.py's, the walk over the roadbed)
 b64 = lambda a: base64.b64encode(np.ascontiguousarray(a).tobytes()).decode()
 
 
@@ -223,10 +223,49 @@ class Stage6:
                     return dist <= 0 or abs((e_['ho'] - (bh[a1] + bh[b1]) / 2) * min(1.0, 0.05 / dist)) < 0.05
                 tie = bool(across) and all(abs(e_[ga] - bh[a1]) < 0.02 and abs(e_[gb] - bh[b1]) < 0.02 and flat(e_) for e_ in across)
             edges.append((a1, b1, 0 if (line or tie) else 1))
-        used = np.zeros(len(P), bool); used[Tt.ravel()] = True; ni = -np.ones(len(P), int); ni[used] = np.arange(used.sum())
-        Pu, Yu = P[used], Y[used]; Tu = ni[Tt]; Eu = np.asarray([(ni[a], ni[b], f) for a, b, f in edges], np.int64).reshape(-1, 3)
+        # kerbs, as on the ground (tile_tin.py's height classes): a walk triangle's corners lifted to KERB over the deck's roadbed, a corner
+        # where a tie meets the ground the ground's own height of the walk's class there (its sidewalk, already KERB up: no
+        # step); the vertices split by height, and a kerb face (faces: a, b of the higher side, b, a of the lower, kind, a
+        # corner of the lower side's triangle, as g.faces) where a walk triangle meets a roadbed one
+        walk = kd != KI['roadbed']; Hc_ = Y[Tt].copy()
+        tops = self.top_at(P[:, 0], P[:, 1])
+        # (the walk's height: KERB over the deck's roadbed nearest it (within 8 m), and never under the deck's own top there:
+        # the scan's top already carries what it saw of the kerb)
+        rbg = rbkinds.get('roadbed', Polygon()).intersection(self.under) if 'roadbed' in rbkinds else Polygon();  # (the whole set's decks: a chunk line's corner the same either side)
+        wv = np.unique(Tt[walk].ravel()); lift = np.zeros(len(P))
+        if not rbg.is_empty and len(wv):
+            sl = shapely.shortest_line(shapely.points(P[wv]), rbg); Q = np.asarray([np.asarray(l.coords)[-1] for l in sl]); dd = shapely.length(sl)
+            ref = self.top_at(Q[:, 0], Q[:, 1]); lift[wv] = np.where(dd < 8, np.maximum(0.0, ref + KERB - tops[wv]), 0.0)
+        for t_ in np.nonzero(walk)[0]:
+            for r in range(3):
+                v = int(Tt[t_, r])
+                if v < nb and btie[v]:
+                    gvx = gvert.get(v, -1); want = tops[v] + lift[v]
+                    hs = min(gh[gvx], key=lambda h: abs(h - want)) if gvx in gh else None
+                    if hs is not None and abs(hs - want) <= TIE_MAX: Hc_[t_, r] = hs
+                else: Hc_[t_, r] = Y[v] + lift[v]
+        key = np.stack([Tt.ravel(), np.round(Hc_.ravel() * 100).astype(np.int64)], 1); U_, inv = np.unique(key, axis=0, return_inverse=True); inv = inv.ravel()
+        Tu = inv.reshape(-1, 3); Pu = P[U_[:, 0]]; Yu = U_[:, 1] / 100.0
+        cid = {}  # (a triangle's copy of its corner v)
+        for t_ in range(len(Tt)):
+            for r in range(3): cid[(t_, int(Tt[t_, r]))] = int(Tu[t_, r])
+        E2 = {}
+        for t_ in range(len(Tt)):
+            for r in range(3): a0, b0 = int(Tt[t_, r]), int(Tt[t_, (r + 1) % 3]); E2.setdefault((min(a0, b0), max(a0, b0)), []).append(t_)
+        Eu = []
+        for a1, b1, f in edges:
+            t_ = E2[(min(a1, b1), max(a1, b1))][0]; Eu.append((cid[(t_, a1)], cid[(t_, b1)], f))
+        Eu = np.asarray(Eu, np.int64).reshape(-1, 3); faces = []
+        for (a0, b0), ts in E2.items():
+            if len(ts) != 2 or walk[ts[0]] == walk[ts[1]]: continue
+            tw, tr_ = (ts[0], ts[1]) if walk[ts[0]] else (ts[1], ts[0])
+            ha, hb, la, lb = cid[(tw, a0)], cid[(tw, b0)], cid[(tr_, a0)], cid[(tr_, b0)]
+            if max(Yu[ha] - Yu[la], Yu[hb] - Yu[lb]) < 0.01: continue
+            o = [int(v) for v in Tt[tr_] if v not in (a0, b0)][0]
+            faces.append((ha, hb, lb, la, KI['sidewalk'], cid[(tr_, o)]))
+        faces = np.asarray(faces, np.int64).reshape(-1, 6)
         xc = np.round((Pu[:, 0] - X0) * 100).astype(np.int64); zc = np.round((Pu[:, 1] - Z0) * 100).astype(np.int64); yc = np.round(Yu * 100).astype(np.int64)
-        d = {'x': b64(xc.astype('<u2')), 'z': b64(zc.astype('<u2')), 'y': b64(yc.astype('<i2')), 'idx': b64(Tu.ravel().astype('<u4')), 'kind': b64(kd), 'edges': b64(Eu.ravel().astype('<u4'))}
+        d = {'x': b64(xc.astype('<u2')), 'z': b64(zc.astype('<u2')), 'y': b64(yc.astype('<i2')), 'idx': b64(Tu.ravel().astype('<u4')), 'kind': b64(kd), 'edges': b64(Eu.ravel().astype('<u4')), 'faces': b64(faces.ravel().astype('<u4'))}
         # the index mask: today's decks hidden over the footprints (+3 m), 1 m cells, packed low bit first
         mk = unary_union(pieces + [l.buffer(0.1) for l in self.replaced]).buffer(3.0).intersection(dom)
         if mk.is_empty: mk = unary_union(pieces).buffer(3.0).intersection(dom)
@@ -235,5 +274,5 @@ class Stage6:
         sh = {'x0': bx0, 'z0': bz0, 'nx': bx1 - bx0, 'nz': bz1 - bz0, 'bits': base64.b64encode(np.packbits(bits.astype(np.uint8), bitorder='little').tobytes()).decode()}
         hid = inside.copy()
         tops = self.top_at(cx[inside], cz[inside]); hid[inside] = H[inside].max(1) > tops - HIDE
-        st = dict(deck_tris=int(len(Tu)), deck_verts=int(len(Pu)), tie_vertices=int(btie.sum()), outline_vertices=nb, edges_parapet=int((Eu[:, 2] == 1).sum()), rounds=rnd + 1, ground_hidden_under=int(hid.sum()))
+        st = dict(deck_tris=int(len(Tu)), deck_verts=int(len(Pu)), kerb_faces=int(len(faces)), tie_vertices=int(btie.sum()), outline_vertices=nb, edges_parapet=int((Eu[:, 2] == 1).sum()), rounds=rnd + 1, ground_hidden_under=int(hid.sum()))
         return d, sh, hid, st

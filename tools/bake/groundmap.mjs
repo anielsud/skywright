@@ -41,17 +41,22 @@ export async function bakeGroundMap(arg, out) {
   const N = pngSize(dir + 'hi.jpg') ?? meta.hi.n, { x0, z0, size } = meta.hi, ppm = N / size, t0 = performance.now();
   const { world } = await worldAt(id), grid = groundGrid(world), gain = world.real?.gainS ?? 1;
   const R = new Float32Array(N * N), Gc = new Float32Array(N * N), B = new Float32Array(N * N), A = new Uint8Array(N * N), K = new Float32Array(N * N);
-  let n = 0, tris = 0;
+  let n = 0, tris = 0, MASK = null;
   for (const e of idx.chunks) {
     if (!e.file || (bb && (e.ix < bb[0] || e.iz < bb[1] || e.ix > bb[2] || e.iz > bb[3]))) continue;
     const buf = gunzipSync(readFileSync(dir + 'layout/' + e.file)), L = decodeLayout(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
     const pts = e.pm && existsSync(dir + 'layout/' + e.pm) ? pointsFrom(unpackMesh(gunzipSync(readFileSync(dir + 'layout/' + e.pm)))) : undefined;
     const Gl = latticeHeights(world, grid, latticeOf(L, grid)), m = meshChunk(L, grid, Gl, 'fine', null, pts ? { pts } : {});
     if (e.sf) applySurface(m, unpackMesh(gunzipSync(readFileSync(dir + 'layout/' + e.sf))), { L, grid, G: Gl }); /* (stage 8b prototype: a whole-chunk surface, layout/surface.js) */
+    /* (a measured deck's top (surfaceDeck.js m.deckS: the stage 6 prototype) is what is seen from above where it stands: its
+       texels take its colours, not the ground's under it) */
+    const DS = m.deckS, dm = DS ? (MASK ||= new Uint8Array(N * N)) : null;
+    if (DS) for (let q = 0; q < DS.tk.length; q++) { const c = PAINT[DS.tk[q]]; if (!c) continue; tris++; const a = DS.idx[q * 3], b = DS.idx[q * 3 + 1], d = DS.idx[q * 3 + 2], Q = DS.pos;
+      fill(N, ppm, x0, z0, Q[a * 3], Q[a * 3 + 2], Q[b * 3], Q[b * 3 + 2], Q[d * 3], Q[d * 3 + 2], c, R, Gc, B, A, K, dm, 1); }
     const P = m.pos, I = m.idx;
     for (let q = 0; q < m.tk.length; q++) { const c = PAINT[m.tk[q]]; if (!c) continue; tris++;
       const a = I[q * 3], b = I[q * 3 + 1], d = I[q * 3 + 2];
-      fill(N, ppm, x0, z0, P[a * 3], P[a * 3 + 2], P[b * 3], P[b * 3 + 2], P[d * 3], P[d * 3 + 2], c, R, Gc, B, A, K); }
+      fill(N, ppm, x0, z0, P[a * 3], P[a * 3 + 2], P[b * 3], P[b * 3 + 2], P[d * 3], P[d * 3 + 2], c, R, Gc, B, A, K, dm, 0); }
     if (++n % 200 === 0) console.log(`  [groundmap] ${id}: ${n} chunks, ${Math.round((performance.now() - t0) / 1000)} s`);
   }
   // (sRGB out, divided by the gain the shader multiplies the photo by: realworld.js satGain)
@@ -69,7 +74,8 @@ export function groundMapKeyOf(file) {
   return null;
 }
 // a triangle's samples (SUB x SUB a texel) added to the texels it covers
-function fill(N, ppm, x0, z0, ax, az, bx, bz, cx, cz, col, R, G, B, A, K) {
+// (mask, set: a deck's texels marked (set 1), the ground's samples skipped there (set 0); no mask, neither)
+function fill(N, ppm, x0, z0, ax, az, bx, bz, cx, cz, col, R, G, B, A, K, mask = null, set = 0) {
   const s = ppm * SUB; ax = (ax - x0) * s; az = (az - z0) * s; bx = (bx - x0) * s; bz = (bz - z0) * s; cx = (cx - x0) * s; cz = (cz - z0) * s;
   const area = (bx - ax) * (cz - az) - (bz - az) * (cx - ax); if (Math.abs(area) < 1e-9) return;
   const M = N * SUB, i0 = Math.max(0, Math.floor(Math.min(ax, bx, cx))), i1 = Math.min(M - 1, Math.ceil(Math.max(ax, bx, cx))), j0 = Math.max(0, Math.floor(Math.min(az, bz, cz))), j1 = Math.min(M - 1, Math.ceil(Math.max(az, bz, cz)));
@@ -78,7 +84,7 @@ function fill(N, ppm, x0, z0, ax, az, bx, bz, cx, cz, col, R, G, B, A, K) {
     for (let i = i0; i <= i1; i++) { const px = i + 0.5;
       const w0 = ((bx - px) * (cz - pz) - (bz - pz) * (cx - px)) * sg, w1 = ((cx - px) * (az - pz) - (cz - pz) * (ax - px)) * sg, w2 = ((ax - px) * (bz - pz) - (az - pz) * (bx - px)) * sg;
       if (w0 < 0 || w1 < 0 || w2 < 0) continue; /* (a sample on a shared edge counts for both: the sums are averaged by K) */
-      const t = Math.floor(j / SUB) * N + Math.floor(i / SUB); R[t] += col[0] * col[3]; G[t] += col[1] * col[3]; B[t] += col[2] * col[3]; A[t]++; K[t] += col[3]; } }
+      const t = Math.floor(j / SUB) * N + Math.floor(i / SUB); if (mask) { if (set) mask[t] = 1; else if (mask[t]) continue; } R[t] += col[0] * col[3]; G[t] += col[1] * col[3]; B[t] += col[2] * col[3]; A[t]++; K[t] += col[3]; } }
 }
 
 // the size of a JPEG (its SOF marker), or null

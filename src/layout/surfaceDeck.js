@@ -3,11 +3,13 @@
    ground sheet, the file's deck sheet and wall faces are worked in:
      d   the deck sheet: x, z (uint16 cm from the chunk's corner), y (int16 cm), idx (3 a triangle), kind (a triangle: 0
          roadbed, 1 sidewalk, 2 median), edges (3 each: a, b, 1 an edge face and a parapet | 0 a tie to the ground or a
-         chunk line). Its top is ribbons (the roadbed marked as the ground sheet's is, unless the file carries its own
-         markings, p); its physics m.deckS (Layout.deckAt, World.groundAt: before today's decks, which roads.js hides over
-         it by the index mask sh); its underside, edge faces and parapets concrete (the rails' deck material).
-     g.faces of kind WALL (13): retaining and cut walls, concrete; applyWhole drew them as ground: those are made lip (not
-         drawn) here.
+         chunk line), faces (6 each, as g.faces: its kerbs, the walk over the roadbed). Its top is ribbons (the roadbed marked
+         as the ground sheet's is, unless the file carries its own markings, p; the walk and kerbs as the ground's pavement);
+         its physics m.deckS (Layout.deckAt, World.groundAt: before today's decks, which roads.js hides over it by the index
+         mask sh); its underside concrete (the rails' deck material); its edge faces and parapets walls (below).
+     g.faces of kind WALL (13): retaining and cut walls; applyWhole drew them as ground: those are made lip (not drawn) here.
+   The walls and parapets go to m.walls (walls.js segments): runtime.js wallsFor draws them as the layout's retaining walls
+   and the cars and walkers meet them (World.wallBoxes).
    Today's deck ribbons in the chunk (the network's decks: the last block of today's ribbons) are dropped where a deck
    sheet is given; today's tube ribbons stay. Not in MESH_CODE (today's meshing is untouched). */
 import { KIND } from './format.js';
@@ -15,7 +17,10 @@ import { MARK, MARK_K, latticeOf } from './mesh.js';
 import { makeRules, latticeGround } from './rules.js';
 import { markCarriageway } from './surfaceWhole.js';
 
-const WALL = 13, WALKK = new Set([1, 2]), DEPTH = 1.6, PARAPET = 1.0, PARAPET_T = 0.3;
+const WALL = 13, WALKK = new Set([1, 2]), DEPTH = 1.6, PARAPET = 1.0, PARAPET_T = 0.3, WALL_T = 0.5, WALL_CAP = -0.05, WALL_SINK = 0.3; /* (WALL_CAP: its top just under the higher ground: no seam in a street or a deck beside it) */
+/* (a wall as runtime.js wallsFor draws and the cars feel it (walls.js SEG_N: ax az bx bz nx nz aTop aBot bTop bBot o0 o1 kind):
+   a box along a-b between o0 and o1 along n, from its foot to its top) */
+const seg = (W, a, b, nx, nz, aTop, aBot, bTop, bBot, o0, o1) => { W.push(a[0], a[2], b[0], b[2], nx, nz, aTop, aBot, bTop, bBot, o0, o1, 1); };
 
 /* m: the mesh applyWhole made; S: the unpacked file; ctx { L, grid, G }; sx: applyWhole's result (null, or { deck, paint })
    -> the rails' extra arrays { deck, paint } (surface.js mergeRails) */
@@ -24,21 +29,24 @@ export function applyDeck(m, S, ctx, sx) {
   let nWall = 0; for (let f = 4; f < F.length; f += 6) if (F[f] === WALL) nWall++;
   if (!d && !nWall) return sx;
   const C = []; /* (concrete triangles: x y z a corner) */
-  const cq = (A, B, Cc, D) => { C.push(...A, ...B, ...Cc, ...A, ...Cc, ...D); };
-  const face = (P0, P1, P2, P3, wx, wy, wz) => { const ux = P1[0] - P0[0], uy = P1[1] - P0[1], uz = P1[2] - P0[2], vx = P3[0] - P0[0], vy = P3[1] - P0[1], vz = P3[2] - P0[2]; if ((uy * vz - uz * vy) * wx + (uz * vx - ux * vz) * wy + (ux * vy - uy * vx) * wz >= 0) cq(P0, P1, P2, P3); else cq(P3, P2, P1, P0); };
-  /* the walls: the ground sheet's faces of kind WALL, concrete; applyWhole's copies (the gf triangles after the sheet's, two a
-     face of a kind not a walk's, in face order) not drawn */
+  /* the walls: the ground sheet's faces of kind WALL, as the layout's retaining walls (m.walls: drawn and felt as a building's
+     wall, runtime.js wallsFor), WALL_T thick out over the lower ground, its top WALL_CAP from the higher, WALL_SINK into the lower; applyWhole's
+     copies (the gf triangles after the sheet's, two a face of a kind not a walk's, in face order) not drawn */
+  const W = [];
   if (nWall) {
     const g = S.g, nv = g.x.length, Y = new Float64Array(nv); for (let v = 0; v < nv; v++) Y[v] = g.y[v] / 100; if (S.rim) for (let k = 0; k < S.rim.i.length; k++) Y[S.rim.i[k]] = S.rim.y[k];
     const P = (v) => [X0 + g.x[v] / 100, Y[v], Z0 + g.z[v] / 100], nt = g.kind.length; let q = nt;
     for (let f = 0; f < F.length; f += 6) { const k = F[f + 4]; if (WALKK.has(k)) continue; if (k === WALL) { m.tk[q] = KIND.lip; m.tk[q + 1] = KIND.lip;
-        const a = P(F[f]), b = P(F[f + 1]), b2 = P(F[f + 2]), a2 = P(F[f + 3]), o = P(F[f + 5]), ux = b[0] - a[0], uz = b[2] - a[2]; let nx = uz, nz = -ux; if (nx * (o[0] - a[0]) + nz * (o[2] - a[2]) < 0) { nx = -nx; nz = -nz; } face(a, b, b2, a2, nx, 0, nz); }
+        const a = P(F[f]), b = P(F[f + 1]), b2 = P(F[f + 2]), a2 = P(F[f + 3]), o = P(F[f + 5]), ux = b[0] - a[0], uz = b[2] - a[2], l = Math.hypot(ux, uz); if (l < 1e-3) { q += 2; continue; }
+        let nx = uz / l, nz = -ux / l; if (nx * (o[0] - a[0]) + nz * (o[2] - a[2]) < 0) { nx = -nx; nz = -nz; } /* (n: towards the lower side) */
+        seg(W, a, b, nx, nz, Math.max(a[1], a2[1]) + WALL_CAP, Math.min(a[1], a2[1]) - WALL_SINK, Math.max(b[1], b2[1]) + WALL_CAP, Math.min(b[1], b2[1]) - WALL_SINK, 0, WALL_T); } /* (its body on the lower side: under a deck's tie the deck hides its top, and no coping strip lies along the street above) */
       q += 2; }
   }
   let st = { wallFaces: nWall };
   if (d) {
     const nv = d.x.length, nt = d.kind.length, P = new Float32Array(nv * 3), I = Uint32Array.from(d.idx), N = new Float32Array(nv * 3);
-    for (let v = 0; v < nv; v++) { P[v * 3] = X0 + d.x[v] / 100; P[v * 3 + 1] = d.y[v] / 100; P[v * 3 + 2] = Z0 + d.z[v] / 100; }
+    let dbx0 = Infinity, dbx1 = -Infinity, dbz0 = Infinity, dbz1 = -Infinity;
+    for (let v = 0; v < nv; v++) { P[v * 3] = X0 + d.x[v] / 100; P[v * 3 + 1] = d.y[v] / 100; P[v * 3 + 2] = Z0 + d.z[v] / 100; dbx0 = Math.min(dbx0, P[v * 3]); dbx1 = Math.max(dbx1, P[v * 3]); dbz0 = Math.min(dbz0, P[v * 3 + 2]); dbz1 = Math.max(dbz1, P[v * 3 + 2]); }
     for (let t = 0; t < nt; t++) { const a = I[t * 3], b = I[t * 3 + 1], c = I[t * 3 + 2], ux = P[b * 3] - P[a * 3], uy = P[b * 3 + 1] - P[a * 3 + 1], uz = P[b * 3 + 2] - P[a * 3 + 2], vx = P[c * 3] - P[a * 3], vy = P[c * 3 + 1] - P[a * 3 + 1], vz = P[c * 3 + 2] - P[a * 3 + 2];
       let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; if (ny < 0) { I[t * 3 + 1] = c; I[t * 3 + 2] = b; nx = -nx; ny = -ny; nz = -nz; }
       for (const v of [a, b, c]) { N[v * 3] += nx; N[v * 3 + 1] += ny; N[v * 3 + 2] += nz; } }
@@ -53,32 +61,46 @@ export function applyDeck(m, S, ctx, sx) {
     const rib = { pos: [], nrm: [], road: [], lane: [], kind: [], id: [], mark: new Float32Array(nTar * 3 * MARK), mid: new Uint32Array(nTar * 3 * MARK_K).fill(0xffffffff) };
     markCarriageway(L, R, Xd, Yd, Zd, N, I, tk, rib);
     if (S.p) rib.mark.fill(0);
+    /* the walk as pavement and its kerbs (d.faces: tools/proto/structures/export6.py, as the ground sheet's g.faces), the
+       kerbs' granite along them (uv along: as the nearest kerb line, the deck's or the ground's near its ends) */
+    const DF = d.faces || new Uint16Array(0), ksg = [];
+    for (let f = 0; f < DF.length; f += 6) { const a = DF[f], b = DF[f + 1]; ksg.push(P[a * 3], P[a * 3 + 2], P[b * 3], P[b * 3 + 2]); }
+    { const g = S.g; for (let f = 0; f < F.length; f += 6) { if (!WALKK.has(F[f + 4])) continue; const a = F[f], b = F[f + 1], ax = X0 + g.x[a] / 100, az = Z0 + g.z[a] / 100, bx = X0 + g.x[b] / 100, bz = Z0 + g.z[b] / 100;
+        if (Math.min(ax, bx) > dbx1 + 25 || Math.max(ax, bx) < dbx0 - 25 || Math.min(az, bz) > dbz1 + 25 || Math.max(az, bz) < dbz0 - 25) continue; ksg.push(ax, az, bx, bz); } }
+    const uvOf = (x, z) => { let bd = 25, tx = 0, tz = 0; for (let k = 0; k < ksg.length; k += 4) { const ax = ksg[k], az = ksg[k + 1], dx = ksg[k + 2] - ax, dz = ksg[k + 3] - az, l2 = dx * dx + dz * dz || 1e-9, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)), dd = Math.hypot(x - ax - dx * t, z - az - dz * t); if (dd < bd) { bd = dd; const l = Math.sqrt(l2); tx = dx / l; tz = dz / l; } }
+      return bd < 25 ? [bd, x * tx + z * tz] : [10 + (x % 1000), z]; };
     const walk = []; for (let t = 0; t < nt; t++) if (tk[t] === KIND.pave) for (let c = 0; c < 3; c++) { const v = I[t * 3 + c]; walk.push(v); }
     /* today's ribbons: drop the network's road decks' (the last block, as applyWhole counts it: two triangles a segment with its
        middle in the chunk, deck and tube runs not rail, in run order); keep its tubes' */
     const r0 = m.rib, n0 = r0.kind.length, inChunk = (x, z) => x >= L.x0 && x < L.x0 + L.size && z >= L.z0 && z < L.z0 + L.size, blk = [];
     for (const r of L.net.runs) if ((r.off === 'deck' || r.off === 'tube') && r.kind !== 'rail') for (let s = 0; s + 1 < r.h.length; s++) { const l = Math.hypot(r.pts[s * 2 + 2] - r.pts[s * 2], r.pts[s * 2 + 3] - r.pts[s * 2 + 1]); if (l >= 1e-3 && inChunk((r.pts[s * 2] + r.pts[s * 2 + 2]) / 2, (r.pts[s * 2 + 1] + r.pts[s * 2 + 3]) / 2)) blk.push(r.off === 'deck', r.off === 'deck'); }
     const nBlk = blk.length * 3, b0 = Math.max(0, n0 - nBlk), keep = []; for (let v = 0; v < n0; v++) { if (v >= b0 && blk[Math.floor((v - b0) / 3)]) continue; keep.push(v); }
-    const nK = keep.length, nT = rib.kind.length, nW = walk.length, n = nK + nT + nW;
+    const kq = []; /* (a kerb face's two triangles: x y z, normal x z, along; six corners a face) */
+    for (let f = 0; f < DF.length; f += 6) { const a = DF[f], b = DF[f + 1], b2 = DF[f + 2], a2 = DF[f + 3], oo = DF[f + 5], ux = P[b * 3] - P[a * 3], uz = P[b * 3 + 2] - P[a * 3 + 2], l = Math.hypot(ux, uz) || 1; let nx = uz / l, nz = -ux / l;
+      if (nx * (P[oo * 3] - P[a * 3]) + nz * (P[oo * 3 + 2] - P[a * 3 + 2]) < 0) { nx = -nx; nz = -nz; } /* (out towards the roadbed) */
+      const Q = (nx * uz - nz * ux) > 0 ? [a, b, b2, a2] : [b, a, a2, b2]; /* (wound to face n) */ for (const T3 of [[0, 1, 2], [0, 2, 3]]) for (const i of T3) { const v = Q[i]; kq.push(P[v * 3], P[v * 3 + 1], P[v * 3 + 2], nx, nz, uvOf(P[v * 3], P[v * 3 + 2])[1]); } }
+    const nK = keep.length, nT = rib.kind.length, nW = walk.length, nQ = kq.length / 6, n = nK + nT + nW + nQ;
     const pos = new Float32Array(n * 3), nrm = new Float32Array(n * 3), road = new Float32Array(n * 4), lane = new Float32Array(n), kind = new Uint8Array(n), id = new Uint32Array(n), mark = new Float32Array(n * MARK), mid = new Uint32Array(n * MARK_K).fill(0xffffffff);
     let o = 0;
     for (const v of keep) { pos.set(r0.pos.subarray(v * 3, v * 3 + 3), o * 3); nrm.set(r0.nrm.subarray(v * 3, v * 3 + 3), o * 3); road.set(r0.road.subarray(v * 4, v * 4 + 4), o * 4); lane[o] = r0.lane[v]; kind[o] = r0.kind[v]; id[o] = r0.id[v]; mark.set(r0.mark.subarray(v * MARK, v * MARK + MARK), o * MARK); mid.set(r0.mid.subarray(v * MARK_K, v * MARK_K + MARK_K), o * MARK_K); o++; }
     for (let v = 0; v < nT; v++, o++) { for (let e = 0; e < 3; e++) { pos[o * 3 + e] = rib.pos[v * 3 + e]; nrm[o * 3 + e] = rib.nrm[v * 3 + e]; } for (let e = 0; e < 4; e++) road[o * 4 + e] = rib.road[v * 4 + e]; lane[o] = rib.lane[v]; kind[o] = KIND.tarmac; id[o] = rib.id[v]; mark.set(rib.mark.subarray(v * MARK, v * MARK + MARK), o * MARK); mid.set(rib.mid.subarray(v * MARK_K, v * MARK_K + MARK_K), o * MARK_K); }
-    for (const v of walk) { pos[o * 3] = P[v * 3]; pos[o * 3 + 1] = P[v * 3 + 1]; pos[o * 3 + 2] = P[v * 3 + 2]; nrm[o * 3] = N[v * 3]; nrm[o * 3 + 1] = N[v * 3 + 1]; nrm[o * 3 + 2] = N[v * 3 + 2]; road[o * 4] = P[v * 3 + 2]; road[o * 4 + 1] = P[v * 3]; road[o * 4 + 2] = 0; road[o * 4 + 3] = 99; kind[o] = KIND.pave; id[o] = 0xffffffff; o++; }
+    for (const v of walk) { pos[o * 3] = P[v * 3]; pos[o * 3 + 1] = P[v * 3 + 1]; pos[o * 3 + 2] = P[v * 3 + 2]; nrm[o * 3] = N[v * 3]; nrm[o * 3 + 1] = N[v * 3 + 1]; nrm[o * 3 + 2] = N[v * 3 + 2]; 
+      road[o * 4] = P[v * 3 + 2]; road[o * 4 + 1] = P[v * 3]; road[o * 4 + 2] = 0; road[o * 4 + 3] = 99; kind[o] = KIND.pave; id[o] = 0xffffffff; o++; } /* (the walk's slabs on the world's x, z: laid along the nearest kerb, a deck's few large triangles each spanned two kerbs' coordinates and the slabs warped) */
+    for (let k = 0; k < kq.length; k += 6, o++) { pos[o * 3] = kq[k]; pos[o * 3 + 1] = kq[k + 1]; pos[o * 3 + 2] = kq[k + 2]; nrm[o * 3] = kq[k + 3]; nrm[o * 3 + 2] = kq[k + 4]; road[o * 4] = kq[k + 5]; road[o * 4 + 1] = 0; road[o * 4 + 2] = 0; road[o * 4 + 3] = 99; kind[o] = KIND.kerb; id[o] = 0xffffffff; }
     m.rib = { pos, nrm, road, lane, kind, id, mark, mid };
-    /* the underside, the edge faces and the parapets: concrete */
-    const dv = (v, dy = 0) => [P[v * 3], P[v * 3 + 1] + dy, P[v * 3 + 2]];
-    for (let t = 0; t < nt; t++) C.push(...dv(I[t * 3], -DEPTH), ...dv(I[t * 3 + 2], -DEPTH), ...dv(I[t * 3 + 1], -DEPTH));
+    /* the underside: concrete, DEPTH under the lowest of a corner's copies (a kerb's two heights: no slit along it from below);
+       the edge faces and the parapets: walls (m.walls), PARAPET_T thick inside the edge, from DEPTH under the deck to PARAPET over it */
+    const low = new Map(); for (let v = 0; v < nv; v++) { const k = d.x[v] * 65536 + d.z[v], y = P[v * 3 + 1]; if (!(low.get(k) <= y)) low.set(k, y); }
+    const dv = (v, dy = 0) => [P[v * 3], P[v * 3 + 1] + dy, P[v * 3 + 2]], du = (v) => [P[v * 3], low.get(d.x[v] * 65536 + d.z[v]) - DEPTH, P[v * 3 + 2]];
+    for (let t = 0; t < nt; t++) C.push(...du(I[t * 3]), ...du(I[t * 3 + 2]), ...du(I[t * 3 + 1]));
     const E = d.edges, tri = new Map(); for (let t = 0; t < nt; t++) for (let r = 0; r < 3; r++) { const a = I[t * 3 + r], b = I[t * 3 + (r + 1) % 3]; tri.set(Math.min(a, b) * 4294967296 + Math.max(a, b), I[t * 3 + (r + 2) % 3]); }
     let nPar = 0;
     for (let e = 0; e < E.length; e += 3) { if (!E[e + 2]) continue; nPar++; const a = E[e], b = E[e + 1], A = dv(a), B = dv(b), o3 = tri.get(Math.min(a, b) * 4294967296 + Math.max(a, b));
       const dx = B[0] - A[0], dz = B[2] - A[2], l = Math.hypot(dx, dz) || 1; let ox = dz / l, oz = -dx / l; if (o3 != null && (P[o3 * 3] - A[0]) * ox + (P[o3 * 3 + 2] - A[2]) * oz > 0) { ox = -ox; oz = -oz; }
-      const off = (p, w, dy) => [p[0] - ox * w, p[1] + dy, p[2] - oz * w];
-      face(off(A, 0, -DEPTH), off(B, 0, -DEPTH), off(B, 0, PARAPET), off(A, 0, PARAPET), ox, 0, oz);
-      face(off(A, PARAPET_T, 0), off(B, PARAPET_T, 0), off(B, PARAPET_T, PARAPET), off(A, PARAPET_T, PARAPET), -ox, 0, -oz);
-      face(off(A, 0, PARAPET), off(B, 0, PARAPET), off(B, PARAPET_T, PARAPET), off(A, PARAPET_T, PARAPET), 0, 1, 0); }
-    st = { ...st, deckTris: nt, deckMarked: nT / 3, deckWalk: nW / 3, todayDeckRibDropped: (n0 - nK) / 3, parapetEdges: nPar };
+      seg(W, A, B, ox, oz, A[1] + PARAPET, A[1] - DEPTH, B[1] + PARAPET, B[1] - DEPTH, -PARAPET_T, 0); }
+    st = { ...st, deckTris: nt, deckMarked: nT / 3, deckWalk: nW / 3, deckKerbFaces: DF.length / 6, todayDeckRibDropped: (n0 - nK) / 3, parapetEdges: nPar };
   }
+  if (W.length) m.walls = m.walls?.length ? Float32Array.from([...m.walls, ...W]) : Float32Array.from(W); st.wallSegs = W.length / 13;
   const cP = new Float32Array(C), cN = new Float32Array(cP.length);
   for (let t = 0; t < cP.length; t += 9) { const ux = cP[t + 3] - cP[t], uy = cP[t + 4] - cP[t + 1], uz = cP[t + 5] - cP[t + 2], vx = cP[t + 6] - cP[t], vy = cP[t + 7] - cP[t + 1], vz = cP[t + 8] - cP[t + 2]; const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz) || 1; for (let v = 0; v < 9; v += 3) { cN[t + v] = nx / l; cN[t + v + 1] = ny / l; cN[t + v + 2] = nz / l; } }
   const cI = new Uint32Array(cP.length / 3); for (let i = 0; i < cI.length; i++) cI[i] = i;

@@ -7,7 +7,8 @@
         deck's top + 0.5); and at today's deck ends (the network's), 0.3 m onto the deck vs 0.3 m onto the ground
      G3 the ground under the decks (Layout.heightAt: the mesh, not the deck) on the rail runs vs the rail bed
      G4 today's decks hidden over the measured ones: World.roadSurf answering (a deck or tube) at points inside the decks
-     G5 the lanes (vehicles.js bakedLanes, laneGraph.js) over the decks: a lane point's height vs groundAt there */
+     G5 the lanes (vehicles.js bakedLanes, laneGraph.js) over the decks: a lane point's height vs groundAt there
+     G6 drops of more than 1 m round the decks with no wall or parapet box at them (wedges, short walls, bare edges) */
 import { readFileSync, writeFileSync } from 'node:fs';
 export default async function ({ w, src }) {
   const P = JSON.parse(readFileSync(process.env.S6_PROBE, 'utf8')), out = {}, L = w.layout;
@@ -27,6 +28,20 @@ export default async function ({ w, src }) {
   out.G2.today_deck_ends = st(P.deck_ends_today.map(([x, z, dx, dz, y]) => g(x - dx * 0.3, z - dz * 0.3, y + 0.5) - g(x + dx * 0.3, z + dz * 0.3, y + 0.5)));
   out.G2.today_deck_ends.each = P.deck_ends_today.map(([x, z, dx, dz, y]) => [+x.toFixed(1), +z.toFixed(1), +(g(x - dx * 0.3, z - dz * 0.3, y + 0.5) - g(x + dx * 0.3, z + dz * 0.3, y + 0.5)).toFixed(2)]);
   { const d = P.rail_bed_under_decks.map(([x, z, bed]) => L.heightAt(x, z) - bed); const v = d.filter((x) => x === x); out.G3 = { n: v.length, above_30cm: v.filter((x) => x > 0.3).length, max_above: v.length ? +Math.max(...v).toFixed(2) : null, below_30cm: v.filter((x) => x < -0.3).length }; }
+  /* G6: unguarded drops round the decks: World.groundAt from above on a 0.25 m grid over each structure's box + 4 m, a pair
+     of neighbours more than 1 m apart in height with no wall (World.wallBoxes: retaining walls, parapets) within 0.3 m of
+     the pair's middle (a wedge, a corner where a wall stops short of the deck, a deck edge with no parapet) */
+  { out.G6 = {}; const B = [];
+    const walled = (x, z) => { w.wallBoxes(x, z, 1, B); for (const b of B) { const dx = x - b.x, dz = z - b.z, u = dx * b.ux + dz * b.uz, v = dz * b.ux - dx * b.uz; if (Math.abs(u) <= b.hl + 0.3 && Math.abs(v) <= b.hw + 0.3) return true; } return false; };
+    for (const [id, S] of Object.entries(P.structures)) {
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of S.inside) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+      x0 -= 5; z0 -= 5; x1 += 5; z1 += 5; const s = 0.25, nx = Math.ceil((x1 - x0) / s), nz = Math.ceil((z1 - z0) / s), near = (x, z) => S.inside.some(([a, b]) => Math.abs(a - x) <= 5 && Math.abs(b - z) <= 5);
+      let prev = null, n = 0, pairs = 0; const at = [];
+      for (let i = 0; i <= nz; i++) { const z = z0 + i * s, row = new Float64Array(nx + 1); for (let j = 0; j <= nx; j++) { const g = w.groundAt(x0 + j * s, z, 1e4); row[j] = g ? g.h : NaN; }
+        for (let j = 0; j <= nx; j++) for (const [h2, xm, zm] of [[j < nx ? row[j + 1] : NaN, x0 + (j + 0.5) * s, z], [prev ? prev[j] : NaN, x0 + j * s, z - s / 2]]) {
+          if (!(Math.abs(row[j] - h2) > 1)) continue; if (!near(xm, zm)) continue; pairs++; if (walled(xm, zm)) continue; n++; if (at.length < 12) at.push([+xm.toFixed(2), +zm.toFixed(2), +Math.abs(row[j] - h2).toFixed(2)]); }
+        prev = row; }
+      out.G6[id] = { drops_over_1m: pairs, unguarded: n, at }; } }
   /* G5: the baked lanes over the decks */
   try {
     const { bakedLanes } = await src('vehicles.js'), { LaneGraph } = await src('laneGraph.js'), B = await bakedLanes(w), G = new LaneGraph(w.net, () => 0.5); if (B) G.useBaked(B);

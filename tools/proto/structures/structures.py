@@ -50,6 +50,7 @@ import tile_tin as T8  # noqa: E402  (its SET, grid_sources, smooth_in, Field: t
 KEPT, KEPT_SLOPE, RISE, AREA_MIN, BUILT_MIN = 1.5, 0.25, 0.5, 60.0, 1.0
 TIE_TOL, LAM, HUBER, TIE_W = 0.75, 4.0, 0.15, 400.0
 STEP, WALL_MIN, BAND, PIECE = 3.0, 1.0, 5.0, 6.0
+SMOOTH_TOL, SMOOTH_CUT, CITY_SNAP, TIE_D = 2.0, 0.6, 2.0, (1.2, 2.0, 3.0)  # (outlines; the ground a tie is judged on, m out: past the DEM's blur of the cut's edge)
 CITY = city.ROOT
 
 
@@ -67,6 +68,71 @@ def mask_polys(M, x0, z0, res=1.0):
 
 def grid_of(G):
     return G['x0'], G['z0'], G['X'].shape[1], G['X'].shape[0]
+
+
+# ---------------- clean outlines ----------------
+def smooth_line(c, closed, tol=SMOOTH_TOL, cut=SMOOTH_CUT, iters=2, keep=None):
+    """a raster-born line's stairs out: Douglas-Peucker at tol (a 1.25 m pixel's stair is <= 0.9 m off its diagonal: at 2 m
+    the DEM's few-pixel notches along a cut's edge go too), then its corners cut (Chaikin, each cut at most cut m from the
+    corner, so a real corner stays a corner with a short bevel and a long edge stays straight), iters times. keep: a
+    geometry (the city's polygons' outlines) whose vertices on it are kept as they are (a curved city edge is not chorded)"""
+    P = np.asarray(c, float)
+    if closed and len(P) > 1 and np.allclose(P[0], P[-1]): P = P[:-1]
+    if len(P) < (3 if closed else 2): return np.asarray(c, float)
+    on = shapely.dwithin(shapely.points(P), keep, 0.05) if keep is not None and not keep.is_empty else np.zeros(len(P), bool)
+    if not on.any():
+        ln = (shapely.LinearRing(P) if closed else LineString(P)).simplify(tol, preserve_topology=False)
+        Q = np.asarray(ln.coords, float); Q = Q[:-1] if closed else Q
+        P = Q if len(Q) >= (3 if closed else 2) else P
+    else:  # (runs between kept vertices simplified on their own, their ends fixed)
+        if closed: k0 = int(np.argmax(on)); P = np.roll(P, -k0, 0); on = np.roll(on, -k0); P = np.vstack([P, P[:1]]); on = np.r_[on, True]
+        else: on[0] = on[-1] = True
+        ks = np.nonzero(on)[0]; out = [P[0]]
+        for i, j in zip(ks[:-1], ks[1:]):
+            seg = LineString(P[i:j + 1]).simplify(tol, preserve_topology=False) if j - i > 1 else LineString(P[i:j + 1])
+            out += list(np.asarray(seg.coords, float)[1:])
+        P = np.asarray(out); P = P[:-1] if closed else P
+    for _ in range(iters):
+        n = len(P); out = [] if closed else [P[0]]
+        rng = range(n) if closed else range(1, n - 1)
+        for i in rng:
+            a, b, d = P[i - 1], P[i], P[(i + 1) % n]
+            la, lb = np.hypot(*(b - a)), np.hypot(*(d - b))
+            if la < 1e-9 or lb < 1e-9: out.append(b); continue
+            ca, cb = min(0.25 * la, cut), min(0.25 * lb, cut)
+            out += [b + (a - b) * ca / la, b + (d - b) * cb / lb]
+        if not closed: out.append(P[-1])
+        P = np.asarray(out)
+    return np.vstack([P, P[:1]]) if closed else P
+
+
+def smooth_poly(g, keep=None):
+    out = []
+    for p in polys(g):
+        q = Polygon(smooth_line(p.exterior.coords, True, keep=keep), [smooth_line(r.coords, True, keep=keep) for r in p.interiors if Polygon(r).area > 4]).buffer(0)
+        out += [r for r in polys(q) if r.area > 1]
+    return unary_union(out) if out else Polygon()
+
+
+def roughness(g, short=2.0, turn=30.0, zturn=20.0):
+    """an outline's jaggedness: short_turns, its segments shorter than short m with a turn of more than turn degrees at
+    either end (a cut real corner counts: a bevel of a corner sharper than about 120 degrees); zigzags, on the ring walked in
+    1 m chords (a stair rounded into many tiny arcs counts as the stair it is), the joints turning more than zturn degrees
+    with a joint within short m turning more than zturn the other way (a stair; a corner turns one way only)"""
+    n = z = 0; L0 = 0.0; segs = 0
+    for p in polys(g):
+        for ring in [p.exterior] + list(p.interiors):
+            P = np.asarray(ring.coords, float)[:-1]
+            if len(P) >= 3:
+                d = np.roll(P, -1, 0) - P; Ls = np.hypot(d[:, 0], d[:, 1]); a = np.arctan2(d[:, 1], d[:, 0]); tv = np.degrees(np.abs((a - np.roll(a, 1) + np.pi) % (2 * np.pi) - np.pi))
+                n += int(((Ls < short) & ((tv > turn) | (np.roll(tv, -1) > turn))).sum()); segs += len(P)
+            L = ring.length; m = int(L // 1.0)
+            if m < 4: continue
+            Q = np.asarray([ring.interpolate(k * L / m).coords[0] for k in range(m)]); d = np.roll(Q, -1, 0) - Q; a = np.arctan2(d[:, 1], d[:, 0])
+            tv = np.degrees((a - np.roll(a, 1) + np.pi) % (2 * np.pi) - np.pi); sh = np.abs(tv) > zturn; k2 = int(round(short / (L / m)))
+            for i in np.nonzero(sh)[0]: z += any(sh[(i + j) % m] and np.sign(tv[(i + j) % m]) != np.sign(tv[i]) for j in range(-k2, k2 + 1) if j)
+            L0 += L
+    return dict(short_turns=n, zigzags=z, segments=segs, length_m=round(L0, 1))
 
 
 def cell_medians(px, pz, py, x0, z0, nx, nz):
@@ -181,7 +247,18 @@ def build(OUT, PREP, GC):
     for gi, g in enumerate(sorted(groups, key=lambda q: (q.centroid.x, q.centroid.y))):
         fp = g.buffer(1.5, join_style=1).buffer(-1.5, join_style=1).buffer(-0.75, join_style=1).buffer(0.75, join_style=1)  # (closed, opened: the 1.25 m pixels' stairs smoothed)
         fp = max(polys(fp), key=lambda q: q.area) if polys(fp) else g
-        fp = shapely.set_precision(fp.simplify(0.4).buffer(0), 0.01)
+        # (a clean outline: where the city drew the structure its polygon is the outline; the raster pieces (kept NOAA cells,
+        # class 17 cells: 1 m / 1.25 m stairs) only add what reaches more than CITY_SNAP m past it, at least 3 m wide; the
+        # whole then smoothed (smooth_poly: a city edge stays straight, a stair becomes its line))
+        cy = unary_union([q for q, _ in cityp if q.intersects(g) and q.intersection(g).area > 1])
+        if not cy.is_empty:
+            r_ = fp.difference(cy.buffer(CITY_SNAP, join_style=2)).buffer(-1.5, join_style=2).buffer(1.5, join_style=2)
+            r_ = r_.buffer(CITY_SNAP + 0.5, join_style=2).intersection(fp) if not r_.is_empty else Polygon()
+            fp = unary_union([cy, r_]).buffer(1.0, join_style=2).buffer(-1.0, join_style=2)
+            fp = max(polys(fp), key=lambda q: q.area)
+        rough0 = roughness(fp)
+        fp = smooth_poly(fp, cy.boundary if not cy.is_empty else None); fp = max(polys(fp), key=lambda q: q.area)
+        fp = shapely.set_precision(fp.buffer(0), 0.01)
         srcs = sorted({json.dumps(pr) for q, pr in cityp + Kp + Cp if q.intersects(fp) and q.intersection(fp).area > 1})
         cf = sorted({str(json.loads(s_)['fid']).split('.')[0] for s_ in srcs if 'fid' in json.loads(s_)})
         sid = 's6_' + ('+'.join(c[-4:] for c in cf) if cf else f'{int(round(fp.centroid.x, -1))}_{int(round(fp.centroid.y, -1))}')  # (the city polygons' ids, else where it is)
@@ -198,7 +275,8 @@ def build(OUT, PREP, GC):
         dv = np.r_[C17[j0:j1, i0:i1][jj, ii], Hn[j0:j1, i0:i1][jk, ik], obs['h'][inobs]]
         dw = np.r_[np.ones(len(jj)), np.full(len(jk), 0.7), np.full(int(inobs.sum()), 0.5)]
         dsrc = np.r_[np.zeros(len(jj), int), np.ones(len(jk), int), np.full(int(inobs.sum()), 2)]
-        rec = dict(id=sid, footprint_area=round(fp.area, 1), sources=[json.loads(s) for s in srcs], data=dict(class17_cells=int(len(jj)), kept_cells=int(len(jk)), seen_deck_samples=int(inobs.sum())))
+        rec = dict(id=sid, footprint_area=round(fp.area, 1), sources=[json.loads(s) for s in srcs], data=dict(class17_cells=int(len(jj)), kept_cells=int(len(jk)), seen_deck_samples=int(inobs.sum())),
+                   outline=dict(raw=rough0, smoothed=roughness(fp)))
         if len(dv) < 20:
             rec.update(built=False, why='fewer than 20 deck readings (no class 17 points, no kept deck)'); recs.append(rec); continue
         # pass 1: no ties
@@ -214,17 +292,27 @@ def build(OUT, PREP, GC):
                 if fp.contains(Point(p.x + nxv * 0.3, p.y + nzv * 0.3)): nxv, nzv = -nxv, -nzv
                 samp.append((p.x, p.y, nxv, nzv, ring is fp.exterior))
         samp = np.asarray(samp, float)
-        gout = T8.Field(Hall, x0, z0).at(samp[:, 0] + samp[:, 2] * 0.8, samp[:, 1] + samp[:, 3] * 0.8)
+        # (the ground TIE_D m out, not 0.8 m: the DEM's 1.25 m pixels blur the cut's edge a metre into the street beside a deck,
+        # and a street that runs on across the deck's side read as a drop there: parapets across the road)
+        FH = T8.Field(Hall, x0, z0); G3 = np.stack([FH.at(samp[:, 0] + samp[:, 2] * d_, samp[:, 1] + samp[:, 3] * d_) for d_ in TIE_D], 1)
         din = Ft1.at(samp[:, 0] - samp[:, 2] * 0.8, samp[:, 1] - samp[:, 3] * 0.8)
-        tie = np.abs(gout - din) <= TIE_TOL
-        # runs shorter than 2 m (2 samples) are edges
+        gap = np.median(np.abs(G3 - din[:, None]), 1); gout = np.median(G3, 1)
+        tie = gap <= TIE_TOL
+        # runs shorter than 3 samples: a tie run is an edge; an edge run between ties, not far off, a tie (no parapet stubs)
         n = len(tie); t2 = tie.copy()
+        def runs_of(v):
+            k0 = int(np.argmin(v)) if not v[0] or v.all() else int(np.argmax(~v)); order = (np.arange(n) + k0) % n; tv = v[order]; d = np.diff(np.r_[0, tv.astype(int), 0])
+            return order, list(zip(np.nonzero(d == 1)[0], np.nonzero(d == -1)[0]))
         if tie.any() and not tie.all():
-            k0 = int(np.argmin(tie)); order = (np.arange(n) + k0) % n; tv = tie[order]; d = np.diff(np.r_[0, tv.astype(int), 0]); a = np.nonzero(d == 1)[0]; b = np.nonzero(d == -1)[0]
-            for s0, s1 in zip(a, b):
+            order, rr = runs_of(tie)
+            for s0, s1 in rr:
                 if s1 - s0 < 3: t2[order[s0:s1]] = False
+        if t2.any() and not t2.all():
+            order, rr = runs_of(~t2)
+            for s0, s1 in rr:
+                if s1 - s0 < 3 and gap[order[s0:s1]].max() <= 2 * TIE_TOL: t2[order[s0:s1]] = True
         tie = t2
-        gtie = T8.Field(Hall, x0, z0).at(samp[:, 0] + samp[:, 2] * 0.5, samp[:, 1] + samp[:, 3] * 0.5)
+        gtie = gout
         ties = (samp[tie, 0] - x0 - 0.5 - i0, samp[tie, 1] - z0 - 0.5 - j0, gtie[tie], np.ones(int(tie.sum())))
         top, rd = fit_surface(Uk, (fi, fj, dv, dw), ties)
         rise = top[Ufp] - Hc[j0:j1, i0:i1][Ufp]
@@ -282,7 +370,7 @@ def build(OUT, PREP, GC):
         rec['built'] = bool(built)
         if not built: rec['why'] = f'the top stands < {BUILT_MIN} m over the checked ground (p90 rise {rec["top"]["rise_over_checked_p10_p50_p90"][2]} m): the checked ground carries it'
         recs.append(rec)
-        grids[sid] = dict(i0=i0, j0=j0, top=np.where(Uk, top, np.nan).astype(np.float32), fp=fp, tie=samp[tie, :4], edge=samp[~tie, :4],  # (x, z, outward normal)
+        grids[sid] = dict(i0=i0, j0=j0, top=np.where(Uk, top, np.nan).astype(np.float32), fp=fp, tie=samp[tie, :4], edge=samp[~tie, :4], tieh=gtie[tie],  # (x, z, outward normal; the tie's height)
                           dfi=fi, dfj=fj, dv=dv, dsrc=dsrc)
     # ---------------- walls ----------------
     bfp = [grids[r['id']]['fp'] for r in recs if r.get('built')]
@@ -308,7 +396,22 @@ def build(OUT, PREP, GC):
         m = shapely.contains_xy(grids[r['id']]['fp'], X, Z)
         r['under_ground'] = dict(cells=int(m.sum()), unseen=int((m & unseen).sum()), lowered=int((m & fixed).sum()), lowered_max=round(float((Hf0 - fixd)[m & fixed].max()), 2) if (m & fixed).any() else 0.0,
                                  rule='unseen cells under the deck: filled from the low rim (ground_checked.py deck rule), never above the checked ground')
-    walls, W = _walls(G, Hg, bb, runs, bfp)
+    # beside a deck's tie (its end on the street), the street to TIE_D's last m out is the tie's height where the DEM's blur of
+    # the cut's edge (or the deck-edge fix above) dipped it: the street runs on onto the deck with no groove
+    from scipy.spatial import cKDTree
+    dips = 0
+    for r in recs:
+        if not r.get('built'): continue
+        gd = grids[r['id']]; fp_ = gd['fp']
+        if not len(gd['tie']): continue
+        band = shapely.contains_xy(fp_.buffer(TIE_D[-1], join_style=2).difference(fp_), X, Z)
+        allp = np.vstack([gd['tie'][:, :2], gd['edge'][:, :2]]) if len(gd['edge']) else gd['tie'][:, :2]
+        istie = np.r_[np.ones(len(gd['tie']), bool), np.zeros(len(gd['edge']), bool)]
+        jb, ib = np.nonzero(band); dq, kq = cKDTree(allp).query(np.stack([X[jb, ib], Z[jb, ib]], 1))
+        th = np.r_[gd['tieh'], np.full(len(gd['edge']), np.nan)][kq]; ok = istie[kq] & (dq < 1.5) & (Hg[jb, ib] < th - 0.05)
+        Hg[jb[ok], ib[ok]] = th[ok]; fixed[jb[ok], ib[ok]] = True; dips += int(ok.sum())
+    st['tie_dip_cells'] = dips
+    walls, W = _walls(G, Hg, bb, runs, bfp, [grids[r['id']] for r in recs if r.get('built')])
     st['walls'] = W
     st['sec'] = round(time.time() - t0, 1)
     # outputs
@@ -317,7 +420,7 @@ def build(OUT, PREP, GC):
     npz = dict(x0=x0, z0=z0, set=np.asarray(SET), ids=np.asarray(built_ids))
     for sid, gd in grids.items():
         npz[f'{sid}.i0j0'] = np.asarray([gd['i0'], gd['j0']]); npz[f'{sid}.top'] = gd['top']; npz[f'{sid}.fp'] = np.frombuffer(shapely.to_wkb(gd['fp']), np.uint8)
-        npz[f'{sid}.tie'] = gd['tie']; npz[f'{sid}.edge'] = gd['edge']
+        npz[f'{sid}.tie'] = gd['tie']; npz[f'{sid}.edge'] = gd['edge']; npz[f'{sid}.tieh'] = gd['tieh'].astype(np.float32)
         npz[f'{sid}.data'] = np.stack([gd['dfi'] + gd['i0'] + x0 + 0.5, gd['dfj'] + gd['j0'] + z0 + 0.5, gd['dv'], gd['dsrc']], 1).astype(np.float32)
     npz['ground_fix'] = np.where(fixed, Hg, np.nan).astype(np.float32)
     npz['walls'] = np.asarray([[w['x0'], w['z0'], w['x1'], w['z1'], w['side'], w['top'], w['bottom'], w['src']] for w in walls], np.float32).reshape(-1, 8)
@@ -351,9 +454,9 @@ def _junctions(bb):
     return _JN
 
 
-def _walls(G, H, bb, runs, decks):
+def _walls(G, H, bb, runs, decks, dgrids=()):
     """wall pieces: [{x0, z0, x1, z1, side (+1: the low side is the left of x0->x1 (+n = (-dz, dx))), top, bottom, src (0 the
-    city's retaining_wall, 1 the DEM's step), fid}]"""
+    city's retaining_wall, 1 the DEM's step, 2 a deck's tie side over a cut), fid}]"""
     x0, z0, nx, nz = grid_of(G); F = T8.Field(H, x0, z0); out = []; W = dict(city_pieces=0, city_walls=0, city_no_step=0, dem_pieces=0)
     def judge(a, b, srcc, fid=''):
         dx, dz = b[0] - a[0], b[1] - a[1]; l = math.hypot(dx, dz)
@@ -384,17 +487,42 @@ def _walls(G, H, bb, runs, decks):
     import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt
     cs = plt.contour(G['X'][0], G['Z'][:, 0], R, levels=[0.0]); plt.close('all')
     near_city = unary_union([l.buffer(3.0) for l in city_lines]) if city_lines else Polygon()
+    # (a deck's tie sides: the wall under them is the outline itself (below), not the DEM's contour of it)
+    tie_lines = []
+    for gd in dgrids:
+        if not len(gd['tie']): continue
+        near = unary_union(shapely.points(gd['tie'][:, :2]).tolist()).buffer(0.8); bd = gd['fp'].boundary.intersection(near)
+        tie_lines += [l for l in getattr(bd, 'geoms', [bd]) if l.geom_type == 'LineString' and l.length >= 2.0]
+    near_tie = unary_union([l.buffer(3.0, cap_style=2) for l in tie_lines]) if tie_lines else Polygon()
+    TL = unary_union(tie_lines) if tie_lines else LineString()
+    def dup_of_tie(a, b):  # (a DEM contour piece along a tie side, within 3 m of it and within 30 degrees of its direction: the same wall)
+        if TL.is_empty: return False
+        m = Point((a.x + b.x) / 2, (a.y + b.y) / 2)
+        if TL.distance(m) > 3.0: return False
+        s_ = TL.project(m); p0 = TL.interpolate(max(0, s_ - 1.0)); p1 = TL.interpolate(min(TL.length, s_ + 1.0))
+        u = np.array([b.x - a.x, b.y - a.y]); v = np.array([p1.x - p0.x, p1.y - p0.y]); c = abs(u @ v) / (np.hypot(*u) * np.hypot(*v) + 1e-9)
+        return c > math.cos(math.radians(30))
+    W['dem_dup_of_tie'] = 0
+    W['tie_walls'] = 0
+    for ln in tie_lines:
+        L = ln.length; n = max(1, int(math.ceil(L / PIECE)))
+        for k in range(n):
+            a = ln.interpolate(k * L / n); b = ln.interpolate((k + 1) * L / n); w = judge((a.x, a.y), (b.x, b.y), 2)
+            if w is None or w['side'] == 0: continue
+            W['tie_walls'] += 1; out.append(w)
     segs = cs.allsegs[0] if hasattr(cs, 'allsegs') else []
     for s in segs:
         if len(s) < 3: continue
-        ln = LineString(s).simplify(0.5)
+        ln = LineString(smooth_line(s, bool(np.allclose(s[0], s[-1]))))  # (the contour's 1.25 m stairs out, as a deck's outline)
         if ln.length < 4: continue
         rest = ln.difference(near_city) if not near_city.is_empty else ln
         for part in getattr(rest, 'geoms', [rest]):
             if part.is_empty or part.geom_type != 'LineString' or part.length < 4: continue
             L = part.length; n = max(1, int(math.ceil(L / PIECE)))
             for k in range(n):
-                a = part.interpolate(k * L / n); b = part.interpolate((k + 1) * L / n); w = judge((a.x, a.y), (b.x, b.y), 1)
+                a = part.interpolate(k * L / n); b = part.interpolate((k + 1) * L / n)
+                if dup_of_tie(a, b): W['dem_dup_of_tie'] += 1; continue
+                w = judge((a.x, a.y), (b.x, b.y), 1)
                 if w is None or w['side'] == 0: continue
                 W['dem_pieces'] += 1; out.append(w)
     return out, W

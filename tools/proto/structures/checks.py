@@ -15,6 +15,9 @@
      (after: kind wall) whose top edge is within 2.5 m of the piece's middle (before: any face >= 0.5 m high).
   C5 road centre lines on decks vs the deck surface: stage 1's measured deck readings (the roads' own heights), today's
      network deck runs (the game's road lines; traffic follows them), stage 4's deck stations inside a footprint.
+  C6 outline roughness: each footprint's segments under 2 m with a turn over 30 degrees, and its zigzags (stairs).
+  C7 deck and ground the same material where they meet (the class each side of every tie edge), and the deck's kerb step
+     against the ground's.
 """
 import sys, json, math, base64
 from pathlib import Path
@@ -201,6 +204,40 @@ def main():
         res['C5'][nm] = dict(stage1_readings_on_decks=dict(stats(dk - h[inn]), covered=round(float(np.isfinite(dk).mean()), 3) if inn.any() else None),
                              today_network_deck_runs_vs_deck=stats(dr),
                              stage4_deck_stations_inside_built_footprints=round(float(shapely.contains_xy(s6.under.buffer(1.0), St['x'][ms], St['z'][ms]).mean()), 3) if ms.any() else None)
+    # C6 outline roughness (structures.py roughness): per structure, the footprint's short sharp turns and zigzags (a raster's
+    # stairs); before: an earlier state's structures.npz (before_s6=DIR)
+    import structures as S6m
+    res['C6'] = {'after': {s['id']: S6m.roughness(s['fp']) for s in s6.S}}
+    if 'before_s6' in kv:
+        NB = np.load(Path(kv['before_s6']) / 'structures.npz'); res['C6']['before'] = {str(i): S6m.roughness(shapely.from_wkb(NB[f'{i}.fp'].tobytes())) for i in NB['ids']}
+    for k in list(res['C6']): res['C6'][k]['all'] = {q: sum(v[q] for v in res['C6'][k].values()) for q in ('short_turns', 'zigzags')}
+    # C7 deck and ground the same material where they meet: at every tie edge, the deck triangle's class (roadbed, or walk:
+    # sidewalk and median) against the ground triangle's across it; and the deck's walk standing on its roadbed by the
+    # ground's kerb (the kerb faces' height, as the ground's kerb faces)
+    if 'after' in states:
+        A = states['after']; same = diff = 0; bad = []; dk = []; gk = []
+        WALKS = {K['sidewalk'], K['median']}
+        for c, D in A.d.items():
+            for a, b, f in D.edges:
+                if f: continue
+                xa, za, xb, zb = D.X[a], D.Z[a], D.X[b], D.Z[b]
+                if (abs(xa - xb) < 1e-3 and abs(xa % 500) < 1e-3) or (abs(za - zb) < 1e-3 and abs(za % 500) < 1e-3): continue
+                mx, mz = (xa + xb) / 2, (za + zb) / 2; l = math.hypot(xb - xa, zb - za) or 1; nx_, nz_ = (zb - za) / l, -(xb - xa) / l
+                qi = D.find(np.array([mx + nx_ * 0.05]), np.array([mz + nz_ * 0.05]))[0]
+                if qi < 0: nx_, nz_ = -nx_, -nz_; qi = D.find(np.array([mx + nx_ * 0.05]), np.array([mz + nz_ * 0.05]))[0]
+                G_ = A.g.get(c); qo = G_.find(np.array([mx - nx_ * 0.05]), np.array([mz - nz_ * 0.05]), G_.kind != K['lower'])[0] if G_ else -1
+                if qi < 0 or qo < 0: continue
+                kd_ = 'walk' if D.kind[qi] in (1, 2) else 'roadbed'; kg_ = 'walk' if G_.kind[qo] in WALKS else 'roadbed' if G_.kind[qo] == K['roadbed'] else KINDS[G_.kind[qo]]
+                if kd_ == kg_: same += 1
+                else: diff += 1; bad.append([round(mx, 1), round(mz, 1), kd_, kg_])
+            if D.faces is not None and len(D.faces):
+                F = D.faces; dk += list(np.maximum(D.Y[F[:, 0]] - D.Y[F[:, 3]], D.Y[F[:, 1]] - D.Y[F[:, 2]]))
+        for c, G_ in A.g.items():
+            if G_.faces is None: continue
+            F = G_.faces[np.isin(G_.faces[:, 4], [K['sidewalk'], K['median']])]
+            if len(F): gk += list(np.maximum(G_.Y[F[:, 0]] - G_.Y[F[:, 3]], G_.Y[F[:, 1]] - G_.Y[F[:, 2]]))
+        q = lambda v: [round(float(np.percentile(v, p_)), 3) for p_ in (10, 50, 90)] if len(v) else None
+        res['C7'] = dict(tie_edges_same_class=same, tie_edges_other_class=diff, other_at=bad[:20], deck_kerb_faces=len(dk), deck_kerb_step_p10_p50_p90=q(dk), ground_kerb_step_p10_p50_p90=q(gk))
     if 'probe' in kv:  # (the points the in-game probe, checks.mjs, reads the game at: both states the same)
         rng = np.random.default_rng(6); pr = dict(structures={}, set=rec['set'])
         for s in s6.S:
