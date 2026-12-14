@@ -12,6 +12,7 @@ import { mulberry32, clamp } from './noise.js';
 import { glowTexture } from './materials.js';
 import { LaneGraph } from './laneGraph.js';
 import { decodeLanes, lanesHeader } from './laneBake.js';
+import { decodeMeasured, measuredHeader, applyMeasured } from './laneMeasured.js';
 import { Signals } from './signals.js';
 import { trafficModels, trafficModelsNow } from './trafficModels.js';
 
@@ -101,6 +102,17 @@ export async function bakedLanes(w) {
     return decodeLanes(u8);
   } catch { return null; }
 }
+// the place's measured lanes (#638 stage 7 prototype, laneMeasured.js: assets/real/<id>/lanes7.bin.gz), if baked on this
+// World's network; else null (today's lanes everywhere)
+export async function measuredLanes(w) {
+  const dir = w.layout?.dir; if (!dir || !w.netKey || globalThis.SKY_MEASURED_LANES === false) return null; /* (SKY_MEASURED_LANES = false: today's lanes, for a before/after) */
+  try {
+    const r = await fetch(dir.replace(/layout\/$/, '') + 'lanes7.bin.gz'); if (!r.ok) return null;
+    const u8 = new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+    if (measuredHeader(u8).key !== w.netKey) { console.warn('[lanes] measured lanes baked on another network: not used'); return null; }
+    return decodeMeasured(u8);
+  } catch { return null; }
+}
 export class Vehicles {
   constructor(scene, world) {
     this.world = world; this.group = new THREE.Group(); scene.add(this.group);
@@ -115,6 +127,8 @@ export class Vehicles {
     const lay = world.layout; if (lay) this.graph.surf = (x, z) => lay.placeY(x, z); // (the baked layout's surface where it's in, #294)
     this.lanesReady = lay ? bakedLanes(world).then((B) => !!B && !this.disposed && this.graph.useBaked(B)) : Promise.resolve(false); // (the lanes' heights baked, #603 step 5: until they come, and where there are none, the surface as before)
     this.signals = new Signals(this.graph, { city, layout: lay }); this.signals.build(this.group); // (a city's crossroads: traffic lights)
+    /* (the measured lanes, laneMeasured.js: after the baked ones, which are matched to today's lane count) */
+    if (lay) this.lanesReady = this.lanesReady.then(async (ok) => { const M = await measuredLanes(world); if (M && !this.disposed) this.signals.adopt(applyMeasured(this.graph, M)); return ok; });
     this.cars = []; this.loose = []; // (loose: knocked off their lanes, sliding: contacts)
     const want = ({ low: 70, medium: 140, high: 240 }[world.qBase] || 140) * (city ? 3 : 1); // (a city: busy streets; only the cars near the camera are drawn)
     const taken = new Map(); // (lane -> where cars are put down on it: not on top of each other)
@@ -255,7 +269,7 @@ export class Vehicles {
     for (const L of this.active) {
       if (L.loop || !L.list.length) continue;
       if (L.transient) { if (L.mv && (L.jNode ??= G.deg.get(L.node) >= 3)) for (const c of L.list) this.occupy(occ, L.node, c, L.mv); continue; }
-      const line = Math.max(L.total * 0.5, L.total - 10), jEnd = (L.jEnd ??= G.deg.get(L.to) >= 3), jStart = (L.jStart ??= G.deg.get(L.from) >= 3); // (a lane's junctions: looked up once, kept on it)
+      const line = L.stop ?? Math.max(L.total * 0.5, L.total - 10), jEnd = (L.jEnd ??= G.deg.get(L.to) >= 3), jStart = (L.jStart ??= G.deg.get(L.from) >= 3); // (a lane's junctions: looked up once, kept on it)
       for (const c of L.list) {
         const h = this.model(c.type).L * 0.5;
         if (jEnd && c.next && line - c.s - h <= commit(c.v)) this.occupy(occ, L.to, c, G.move(L, c.next)); // (over the line, or too close to stop before it)
@@ -364,8 +378,8 @@ export class Vehicles {
         if (!L.loop) {
           list.sort((a, b) => a.s - b.s);
           // the junction ahead: red (or amber with room to stop) holds the cars at the stop line, ~10 m back from its middle
-          const sig = path.transient ? null : this.signals.state(path, this.t), stopAt = sig && sig !== 'g' ? Math.max(path.total * 0.5, path.total - 10) : Infinity;
-          const line = Math.max(path.total * 0.5, path.total - 10), jn = !path.transient && (path.jEnd ??= G.deg.get(path.to) >= 3); // (the stop line; a junction ahead)
+          const line = path.stop ?? Math.max(path.total * 0.5, path.total - 10), jn = !path.transient && (path.jEnd ??= G.deg.get(path.to) >= 3); // (the stop line (a measured lane's: its painted stop bar, laneMeasured.js); a junction ahead)
+          const sig = path.transient ? null : this.signals.state(path, this.t), stopAt = sig && sig !== 'g' ? line : Infinity;
           for (let i = 0; i < list.length; i++) {
             const c = list[i], ahead = list[i + 1], hc = half(c);
             let gap = ahead ? ahead.s - c.s - half(ahead) - hc : this.beyond(c, path, hc); // (the first car: the cars past the lane's end)

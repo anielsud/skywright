@@ -14,14 +14,16 @@ const G = 18, A = 3, R = 2, CYCLE = 2 * (G + A + R); // seconds: green, amber, a
 // the carriageway of every road piece near (pieces: this junction's and its neighbours' within 35 m, e.g. a divided
 // avenue's other half); the nearest such corner. null if there is none.
 const KERB = 1.2, KIND_TARMAC = KIND.tarmac, KIND_KERB = KIND.kerb;
+// a lane's road piece at node k (a measured lane, laneMeasured.js, runs over several: the first one's where it starts)
+const at = (L, k) => (L.measured && L.to !== k ? { piece: L.piece0, fwd: L.fwd0 } : L);
 function nearby(graph, into, key, c) {
   const pieces = new Set(), seen = new Set([key]); let front = [key];
   for (let d = 0; d < 2 && front.length; d++) {
     const next = [];
     for (const k of front) for (const L of [...(into.get(k) || []), ...(graph.out.get(k) || [])]) {
-      pieces.add(L.piece);
+      const P = at(L, k); pieces.add(P.piece);
       const o = L.to === k ? L.from : L.to; if (seen.has(o)) continue; seen.add(o);
-      const { rd, a, b } = L.piece, q = rd.pts[(L.to === k) === L.fwd ? a : b]; // (the other end)
+      const { rd, a, b } = P.piece, q = rd.pts[(L.to === k) === P.fwd ? a : b]; // (the other end)
       if (Math.hypot(q.x - c.x, q.z - c.z) < 35) next.push(o);
     }
     front = next;
@@ -31,8 +33,8 @@ function nearby(graph, into, key, c) {
 function corner(c, lanes, key, pieces) {
   const legs = [], seen = new Set();
   for (const L of lanes) {
-    const { rd, a, b } = L.piece; if (seen.has(L.piece)) continue; seen.add(L.piece);
-    const P = rd.pts, atA = (L.to === key) !== L.fwd, i0 = atA ? a : b, st = atA ? 1 : -1; // (the piece's end at this node, and the way along it away from the node)
+    const Q = at(L, key), { rd, a, b } = Q.piece; if (seen.has(Q.piece)) continue; seen.add(Q.piece);
+    const P = rd.pts, atA = (L.to === key) !== Q.fwd, i0 = atA ? a : b, st = atA ? 1 : -1; // (the piece's end at this node, and the way along it away from the node)
     let i = i0; while (i + st >= a && i + st <= b && Math.hypot(P[i].x - c.x, P[i].z - c.z) < 6) i += st;
     const dx = P[i].x - c.x, dz = P[i].z - c.z, l = Math.hypot(dx, dz); if (l < 0.5) continue;
     legs.push({ ux: dx / l, uz: dz / l, hw: rd.width / 2, ang: Math.atan2(dz, dx) });
@@ -82,6 +84,8 @@ export class Signals {
       this.nodes.set(key, { key, x: p.x, y: p.y, z: p.z, off: h * CYCLE, lanes, heads: dirs.map((d) => ({ yaw: d.yaw, group: lanes.get(d.L) })) });
     }
   }
+  // measured lanes (laneMeasured.js) arriving at a signalled junction: the group of today's lane each replaces there
+  adopt(lanes) { for (const L of lanes || []) { const n = this.nodes.get(L.to), g = n?.lanes.get(L.base); if (g !== undefined) n.lanes.set(L, g); } }
   // 'g' | 'a' | 'r' for lane L arriving at its junction at time t (null: no signal there)
   state(L, t) {
     const n = this.nodes.get(L.to); if (!n) return null;

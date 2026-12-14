@@ -120,11 +120,11 @@ export class LaneGraph {
   // (a dead end); weighted to straight on. null: nowhere to go (a one-way road's dead end): the car is put elsewhere.
   next(L) {
     this.ensure(L);
-    const out = this.out.get(L.to) || [], cand = out.filter((M) => M !== L.rev);
+    const out = L.nx || this.out.get(L.to) || [], cand = out.filter((M) => M !== L.rev); /* (nx: a measured lane's own ways on, laneMeasured.js) */
     if (!cand.length) return L.rev || null;
     if (cand.length === 1) return cand[0];
     const e = L.pts, ax = e.at(-1).x - e.at(-2).x, az = e.at(-1).z - e.at(-2).z, al = Math.hypot(ax, az) || 1;
-    const w = cand.map((M) => { this.ensure(M); const bx = M.pts[1].x - M.pts[0].x, bz = M.pts[1].z - M.pts[0].z, c = (ax * bx + az * bz) / (al * (Math.hypot(bx, bz) || 1)); return Math.max(0.15, 0.5 + 1.5 * c) * (M.kind === L.kind ? 1.3 : 1) * ((this.out.get(M.to) || []).some((X) => X !== M.rev) ? 1 : 0.15); }); // (rarely into a road that only leads to a dead end)
+    const w = cand.map((M) => { this.ensure(M); const bx = M.pts[1].x - M.pts[0].x, bz = M.pts[1].z - M.pts[0].z, c = (ax * bx + az * bz) / (al * (Math.hypot(bx, bz) || 1)); return Math.max(0.15, 0.5 + 1.5 * c) * (M.kind === L.kind ? 1.3 : 1) * ((M.nx || this.out.get(M.to) || []).some((X) => X !== M.rev) ? 1 : 0.15); }); // (rarely into a road that only leads to a dead end)
     let t = this.r() * w.reduce((s, x) => s + x, 0);
     for (let i = 0; i < cand.length; i++) { t -= w[i]; if (t <= 0) return cand[i]; }
     return cand[cand.length - 1];
@@ -136,7 +136,7 @@ export class LaneGraph {
   move(A, B) {
     let M = (A.moves ??= new Map()).get(B); if (M) return M;
     this.ensure(A); this.ensure(B);
-    const T = this.turn(A, B), a = at(A, A.total - Math.min(10, A.total * 0.5)), b = at(B, Math.min(6, B.total * 0.5));
+    const T = A.tb?.has(B) ? A.tb.get(B) : this.turn(A, B), a = at(A, A.total - Math.min(10, A.total * 0.5)), b = at(B, Math.min(6, B.total * 0.5)); /* (tb: a measured lane's baked paths across, laneMeasured.js) */
     if (T) { T.from = A; T.node = A.to; }
     const e = A.pts.at(-1), f = B.pts[0], m = T ? T.pts[3] : null;
     M = { A, B, T, node: A.to, poly: [a.x, a.z, e.x, e.z, ...(m ? [m.x, m.z] : []), f.x, f.z, b.x, b.z] }; if (T) T.mv = M;
