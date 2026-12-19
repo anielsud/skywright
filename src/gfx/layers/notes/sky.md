@@ -15,6 +15,9 @@ view, `gfx/materials/sky_lut.mat`), its two CPU rows come back by readback, and 
   (coreLoop.js). A bake pass puts its full-screen drawable on such a bit and makes its own view with
   `viewLayers(BITS.offscreen, view)`. Two passes that must not see each other's quads need two bits; all 8 bits are now
   taken (LAYERS.md "Bits"), so a third pass shares one of these with a pass on another frame, or a stats bit is given up.
+- **The dome follows `World.sky.visible`** (hidden in overcast, storm and the like, where the clear colour is the sky),
+  sent every frame with the layer's shown state. It first drew in every weather; parity hid that because it forced a
+  kept Classic owner visible (fixed with the integration of the sky, ground and buildings ports).
 - **`Layers.show` / `only` hide the bake quads too** (they are `ctx.drawable`s): with `world.sky` hidden the table is not
   re-baked on a change of light. parity.py shoots a paused game, after the table has baked, so it is unaffected.
 - **Full-screen and far-plane geometry: device domain.** `vertexDomain : device` with `material.clipSpaceTransform`
