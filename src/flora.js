@@ -800,6 +800,12 @@ function impostorMaterial(F, solid = false, range = null) {
 function upload(m, n) {
   for (const a of [m.instanceMatrix, m.instanceColor]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; }
 }
+// New mode (#642 P4: the render core draws the vegetation, src/gfx/layers/flora.js): the same build side writes its
+// instances into these plain stand-ins (typed arrays, a version bumped as three's needsUpdate would flag an upload)
+// instead of three InstancedMeshes, geometries and materials; the core's layer reads them
+const coreAttr = (array, itemSize) => ({ array, itemSize, count: array.length / itemSize, version: 0, set needsUpdate(v) { if (v) this.version++; }, clearUpdateRanges() {}, addUpdateRange() {}, setUsage() { return this; } });
+const coreMesh = (geometry, extra = {}) => ({ isCoreStandIn: true, geometry, visible: false, renderOrder: FLORA_ORDER, castShadow: false, receiveShadow: false, layers: { mask: 1 }, dispose() {}, ...extra });
+const coreGroup = () => ({ isCoreStandIn: true, visible: false, add() {}, remove() {} });
 let lastFlora = null;
 // the current Flora's near trees cast their plain models' shadows (Flora.shadowSwap): once per renderer
 function hookShadows(R) {
@@ -823,6 +829,7 @@ export class Flora {
     const t0 = performance.now();
     this.w = world; this.group = new THREE.Group(); world.group.add(this.group);
     const W = world, loc = W.loc, r = mulberry32(loc.seed * 3 + 11);
+    this.core = !!W.renderer?.isNullRenderer; // (New mode: the render core draws the trees, src/gfx/layers/flora.js; no three draw objects here)
     this.T = TIER[W.qName] || TIER.medium; this.perfLevel = 0;
     // the far forest canopy (farCanopy.js, #513): past CANOPY_R (Low) or the tier's own reach, from the place's bake; in
     // the page only (the Node worlds keep the trees' reach as it was)
@@ -830,8 +837,8 @@ export class Flora {
     if (typeof process === 'undefined' && W.real && loc.id) {
       loadCanopy(loc.id).then((d) => { if (d && lastFlora === this) this.canopy = new FarCanopy(W, d, W.qName === 'low' ? CANOPY_R : this.T.far); });
       // (its program compiled and first drawn behind the loading screen, not when the first block comes into view: #512)
-      const cw = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(9), 3)).setAttribute('canH', new THREE.Float32BufferAttribute(new Float32Array(3), 1)).setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(9), 3)), canopyMaterial());
-      cw.frustumCulled = false; this.group.add(standIn(cw)); this.canopyWarm = cw;
+      if (!this.core) { const cw = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(9), 3)).setAttribute('canH', new THREE.Float32BufferAttribute(new Float32Array(3), 1)).setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(9), 3)), canopyMaterial());
+      cw.frustumCulled = false; this.group.add(standIn(cw)); this.canopyWarm = cw; }
     }
     this.loCut = { value: this.T.lo }; this.band = { value: Math.min(40, this.T.lo * 0.15) };
     this.atlas = foliageAtlas(this.T.atlas);
@@ -841,8 +848,8 @@ export class Flora {
     TSH = TU ? { tTShadow: TU.shadowTex, uSOrig: TU.sOrig, uSSpan: TU.sSpan, uShadowOn: TU.shadowOn } : null;
     // materials
     const mats = {};
-    const leafMat = (sway, cut) => mats['l' + sway + cut] || (mats['l' + sway + cut] = vegPatch(new THREE.MeshStandardMaterial({ map: atlas, vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.78 }), { cut: cut ? this.loCut : null, band: this.band, sway }));
-    const rockMat = (cut) => mats['r' + cut] || (mats['r' + cut] = vegPatch(new THREE.MeshStandardMaterial({ map: rockD, normalMap: rockN, vertexColors: true, roughness: 0.95 }), { cut: cut ? this.loCut : null, band: this.band, leaf: false }));
+    const leafMat = (sway, cut) => this.core ? null : mats['l' + sway + cut] || (mats['l' + sway + cut] = vegPatch(new THREE.MeshStandardMaterial({ map: atlas, vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.78 }), { cut: cut ? this.loCut : null, band: this.band, sway }));
+    const rockMat = (cut) => this.core ? null : mats['r' + cut] || (mats['r' + cut] = vegPatch(new THREE.MeshStandardMaterial({ map: rockD, normalMap: rockN, vertexColors: true, roughness: 0.95 }), { cut: cut ? this.loCut : null, band: this.band, leaf: false }));
     this.mats = mats;
     // species variants
     this.keep = KEEP_PARTS; this.cid = null; // (floraGen.js: the airport's rectangles; no candidate ids on the page)
@@ -860,7 +867,7 @@ export class Flora {
         // (the far ring's model from Medium up: a ponderosa's lean form, LEAN_SP, as the near detailed one covers the close range)
         const mf = this.q && LEAN_SP.has(gr.sp) ? SPECIES[gr.sp](mulberry32(seed), { ...opts, lean: true }, 0) : m0;
         fitH(gr.sp, m0, m, mf);
-        V.near = this.mkInst(m.geo, m.rock ? rockMat(false) : leafMat(m.sway, false), 64); V.near.castShadow = V.cast && W.q.shadows; V.near.receiveShadow = true; W.nearShadow?.(V.near);
+        V.near = this.mkInst(m.geo, m.rock ? rockMat(false) : leafMat(m.sway, false), 64); V.near.castShadow = V.cast && W.q.shadows; V.near.receiveShadow = true; if (!this.core) W.nearShadow?.(V.near);
         // the near trees' shadows are cast by the plain model (V.geoSh, swapped in for the shadow maps only: shadowSwap),
         // not the detailed one (#574: Ultra's cascades drew 0.9-1.1M tree triangles)
         if (V.near.castShadow && mf.geo !== m.geo) V.geoSh = mf.geo;
@@ -887,29 +894,39 @@ export class Flora {
     let cs = this.T.cs, gx = Math.ceil(Math.sqrt(NV)), gy = Math.ceil(NV / gx);
     while (Math.max(gx, gy) * N * cs > maxT && cs > 32) cs /= 2;
     this.impGX = gx; this.impGY = gy; this.impCell = cs;
-    // (no depth buffer: capture() renders with depth into a temporary target and copies the result here)
-    this.impRT = new THREE.WebGLRenderTarget(gx * N * cs, gy * N * cs, { count: 2, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
-    this.impRT.textures[0].colorSpace = THREE.SRGBColorSpace;
-    this.uVar = { value: this.vars.map((V, i) => { const bs = V.model.geo.boundingSphere; V.bR = bs.radius * 1.02; V.bC = bs.center.clone(); return new THREE.Vector4(i % gx, Math.floor(i / gx), V.bR, bs.center.y); }) };
-    this.captured = false;
-    // Low: each view's star (impostorSupport, filled by capture) and the solid far form (#543)
-    this.impSup = W.qName === 'low' ? new THREE.WebGLRenderTarget(IMP_K, NV * N * N, { depthBuffer: false, generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }) : null;
-    const S = this.T.solid || 1e9;
-    this.impMat = impostorMaterial(this, false, new THREE.Vector2(0, S));
-    this.impSolidMat = this.impSup ? impostorMaterial(this, true, new THREE.Vector2(S, MID_D)) : null; // (Low: the near solid form, 8 spokes)
-    this.impFarMat = this.impSup ? impostorMaterial(this, true, new THREE.Vector2(MID_D, 1e9)) : null; // (Low: the chunks' far form, 4 spokes)
-    // impostors live in spatial chunks: off-screen chunks are culled, and a chunk is rebuilt (and re-uploaded) only when
-    // one of its cells changes, not the whole forest every time
-    this.imp = new THREE.Group(); this.imp.visible = false; this.group.add(this.imp);
-    // an empty stand-in chunk, always there, so the impostor shader compiles behind the loading screen with everything
-    // else (the real chunks only appear as the forest streams in, a second into the flight: a hitch on the tablet)
-    this.impWarm = new THREE.Mesh(this.impBuf(1).g, this.impMat); this.impWarm.frustumCulled = false; this.group.add(standIn(this.impWarm));
-    if (this.impSolidMat) { const w = new THREE.Mesh(this.impWarm.geometry, this.impSolidMat); w.frustumCulled = false; this.group.add(standIn(w)); }
-    this.impCh = new Map(); this.impBig = new Map(); this.impDirtyCh = new Set(); this.impN = 0; this.impTmp = { pos: new Float32Array(0), data: new Float32Array(0) };
-    // Low: the near forms' own instances (updateNearImp), both drawn from one buffer
-    if (this.impSup) { const B = (this.nearImp = { B: this.impBuf(4096), at: null, dirty: true, n: 0 }).B; for (const m of (this.nearImp.meshes = [new THREE.Mesh(B.g, this.impMat), new THREE.Mesh(B.g, this.impSolidMat)])) { m.frustumCulled = false; m.visible = false; m.renderOrder = FLORA_ORDER; this.imp.add(m); } }
-    for (const V of this.vars) V.ext = Math.abs(V.bC.y) + V.bR * 1.42; // reach of a quad from the tree's foot, per unit scale
-    if (this.atlas.ready) this.capture();
+    if (this.core) { /* (New mode: the same chunks, near buffer and flags, as stand-ins the core's layer draws: no target, material or mesh; it makes the atlas, its own capture, and sets captured) */
+      this.impW = gx * N * cs; this.impH = gy * N * cs; this.impRT = null;
+      this.uVar = { value: this.vars.map((V, i) => { const bs = V.model.geo.boundingSphere; V.bR = bs.radius * 1.02; V.bC = bs.center.clone(); return new THREE.Vector4(i % gx, Math.floor(i / gx), V.bR, bs.center.y); }) };
+      this.captured = false;
+      this.impSup = W.qName === 'low' ? { core: true } : null; this.impMat = this.impSolidMat = this.impFarMat = null; this.imp = coreGroup();
+      this.impCh = new Map(); this.impBig = new Map(); this.impDirtyCh = new Set(); this.impN = 0; this.impTmp = { pos: new Float32Array(0), data: new Float32Array(0) };
+      if (this.impSup) { const B = (this.nearImp = { B: this.impBuf(4096), at: null, dirty: true, n: 0 }).B; this.nearImp.meshes = [coreMesh(B.g), coreMesh(B.g)]; }
+      for (const V of this.vars) V.ext = Math.abs(V.bC.y) + V.bR * 1.42;
+    } else { /* (Classic: as before) */
+      // (no depth buffer: capture() renders with depth into a temporary target and copies the result here)
+      this.impRT = new THREE.WebGLRenderTarget(gx * N * cs, gy * N * cs, { count: 2, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
+      this.impRT.textures[0].colorSpace = THREE.SRGBColorSpace;
+      this.uVar = { value: this.vars.map((V, i) => { const bs = V.model.geo.boundingSphere; V.bR = bs.radius * 1.02; V.bC = bs.center.clone(); return new THREE.Vector4(i % gx, Math.floor(i / gx), V.bR, bs.center.y); }) };
+      this.captured = false;
+      // Low: each view's star (impostorSupport, filled by capture) and the solid far form (#543)
+      this.impSup = W.qName === 'low' ? new THREE.WebGLRenderTarget(IMP_K, NV * N * N, { depthBuffer: false, generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }) : null;
+      const S = this.T.solid || 1e9;
+      this.impMat = impostorMaterial(this, false, new THREE.Vector2(0, S));
+      this.impSolidMat = this.impSup ? impostorMaterial(this, true, new THREE.Vector2(S, MID_D)) : null; // (Low: the near solid form, 8 spokes)
+      this.impFarMat = this.impSup ? impostorMaterial(this, true, new THREE.Vector2(MID_D, 1e9)) : null; // (Low: the chunks' far form, 4 spokes)
+      // impostors live in spatial chunks: off-screen chunks are culled, and a chunk is rebuilt (and re-uploaded) only when
+      // one of its cells changes, not the whole forest every time
+      this.imp = new THREE.Group(); this.imp.visible = false; this.group.add(this.imp);
+      // an empty stand-in chunk, always there, so the impostor shader compiles behind the loading screen with everything
+      // else (the real chunks only appear as the forest streams in, a second into the flight: a hitch on the tablet)
+      this.impWarm = new THREE.Mesh(this.impBuf(1).g, this.impMat); this.impWarm.frustumCulled = false; this.group.add(standIn(this.impWarm));
+      if (this.impSolidMat) { const w = new THREE.Mesh(this.impWarm.geometry, this.impSolidMat); w.frustumCulled = false; this.group.add(standIn(w)); }
+      this.impCh = new Map(); this.impBig = new Map(); this.impDirtyCh = new Set(); this.impN = 0; this.impTmp = { pos: new Float32Array(0), data: new Float32Array(0) };
+      // Low: the near forms' own instances (updateNearImp), both drawn from one buffer
+      if (this.impSup) { const B = (this.nearImp = { B: this.impBuf(4096), at: null, dirty: true, n: 0 }).B; for (const m of (this.nearImp.meshes = [new THREE.Mesh(B.g, this.impMat), new THREE.Mesh(B.g, this.impSolidMat)])) { m.frustumCulled = false; m.visible = false; m.renderOrder = FLORA_ORDER; this.imp.add(m); } }
+      for (const V of this.vars) V.ext = Math.abs(V.bC.y) + V.bR * 1.42; // reach of a quad from the tree's foot, per unit scale
+      if (this.atlas.ready) this.capture();
+    }
     // streamed cells
     this.cells = new Map(); this.queue = []; this.wantAt = null; this.nearAt = null; this.impDirty = true; this.nearDirty = true; this.impGen = 0; this.impShown = 0; this.frame = 0; this.lastImp = -99; this.cellMs = 1;
     this.felled = new Map();
@@ -920,6 +937,7 @@ export class Flora {
     this.buildMs = performance.now() - t0;
   }
   mkInst(geo, mat, cap) {
+    if (this.core) return coreMesh(geo, { material: null, count: 0, instanceMatrix: coreAttr(new Float32Array(cap * 16), 16), instanceColor: coreAttr(new Float32Array(cap * 3).fill(1), 3) });
     const m = new THREE.InstancedMesh(geo, mat, cap); m.frustumCulled = false; m.count = 0; m.visible = false; m.renderOrder = FLORA_ORDER;
     m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3).fill(1), 3); m.instanceColor.setUsage(THREE.DynamicDrawUsage);
@@ -932,6 +950,11 @@ export class Flora {
   }
   // an impostor chunk's instance buffers
   impBuf(cap) {
+    if (this.core) { // (New mode: the instance arrays only; the core's layer has the star and diamond meshes)
+      const pos = new Float32Array(cap * 4), data = new Float32Array(cap * 2), at = { iPos: coreAttr(pos, 4), iData: coreAttr(data, 2) }, bs = new THREE.Sphere();
+      const g = { attributes: at, instanceCount: 0, boundingSphere: bs, dispose() {} }, g4 = this.impSup ? { attributes: at, instanceCount: 0, boundingSphere: bs, dispose() {} } : null;
+      return { g, g4, pos, data, cap };
+    }
     const g = new THREE.InstancedBufferGeometry();
     if (this.impSup) { // (Low: the star, a fan of IMP_K triangles round vertex IMP_K, its vertices numbered in position.x; the shader places them)
       const nv = IMP_K + 1, pos = new Float32Array(nv * 3), idx = []; for (let k = 0; k < nv; k++) { pos[k * 3] = k; pos[k * 3 + 1] = 1; } for (let k = 0; k < IMP_K; k++) idx.push(IMP_K, k, (k + 1) % IMP_K);
@@ -1258,11 +1281,11 @@ export class Flora {
   }
   update(cam, budgetMs) {
     this.frame++;
-    if (!this.captured && this.atlas.ready) this.capture();
+    if (!this.captured && this.atlas.ready && !this.core) this.capture(); /* (New mode: the core's layer captures, and sets captured) */
     if (this.canopy) { this.canopy.update(cam, STEP.on ? Infinity : 1); if (this.canopyOn !== this.canopy.on) { this.canopyOn = this.canopy.on; this.wantAt = null; } } // (the switch: the trees' reach again)
     if (!this.wantAt || this.wantAt.distanceToSquared(cam) > 150 * 150 || this.tilesDirty) { this.tilesDirty = false; this.tileTouched = null; this.wantAt = cam.clone(); this.plan(cam); }
     else if (this.tileTouched) { const L = this.tileTouched; this.tileTouched = null; this.replanTiles(L); }
-    if (this.captured && !this.rockCaptured && this.rockTex.image && this.rockTex.image.width) this.capture();
+    if (this.captured && !this.rockCaptured && this.rockTex.image && this.rockTex.image.width && !this.core) this.capture();
     // time-sliced generation
     const t0 = performance.now(), budget = budgetMs ?? (!this.started ? 40 : this.queue.length || this.impJob || this.impDirty ? grant('flora', this.T.budget) : this.T.budget); this.started = true; // (the frame's share of streaming, frameBudget.js; the first frame's 40 ms: behind the loading screen)
     // a cell is only started if it should fit in what's left of the budget (one is always allowed): overrunning the
@@ -1368,7 +1391,7 @@ export class Flora {
       let ch = this.impCh.get(key);
       if (!cnt) { drop(key); if (big) for (let a = 0; a < IMP_BIG; a++) for (let b = 0; b < IMP_BIG; b++) drop((ki * IMP_BIG + a) + ',' + (kj * IMP_BIG + b)); continue; }
       if (!ch) {
-        const B = this.impBuf(Math.ceil(cnt * 1.3)), mesh = new THREE.Mesh(this.impGeo(B), this.impFarMat || this.impMat); mesh.visible = false; /* (placeImpostors shows it once it has a count, #474) */
+        const B = this.impBuf(Math.ceil(cnt * 1.3)), mesh = this.core ? coreMesh(this.impGeo(B)) : new THREE.Mesh(this.impGeo(B), this.impFarMat || this.impMat); mesh.visible = false; /* (placeImpostors shows it once it has a count, #474) */
         mesh.renderOrder = FLORA_ORDER; this.imp.add(mesh); this.impCh.set(key, (ch = { B, mesh, n: 0 }));
       }
       // filled into scratch arrays over several slices, then copied into the chunk's buffers in one go: the chunk keeps
@@ -1426,7 +1449,7 @@ export class Flora {
   stats() {
     let cells = 0, trees = 0; for (const c of this.cells.values()) if (c.data) { cells++; trees += c.dense ? c.n : c.nBase; }
     let models = 0; for (const V of this.vars) models += V.nNear + V.nHi;
-    return { buildMs: Math.round(this.buildMs), captureMs: Math.round(this.captureMs || 0), variants: this.vars.length, cells, trees, models, impostors: this.impN, impChunks: this.impCh.size, grass: this.cover.grass?.count || 0, impAtlas: `${this.impRT.width}x${this.impRT.height}`, oct: this.oct };
+    return { buildMs: Math.round(this.buildMs), captureMs: Math.round(this.captureMs || 0), variants: this.vars.length, cells, trees, models, impostors: this.impN, impChunks: this.impCh.size, grass: this.cover.grass?.count || 0, impAtlas: this.impRT ? `${this.impRT.width}x${this.impRT.height}` : `${this.impW}x${this.impH}`, oct: this.oct };
   }
   hit(p) {
     const c = this.cells.get(this.key(Math.floor(p.x / CELL), Math.floor(p.z / CELL))); if (!c || !c.data) return null;
@@ -1460,8 +1483,8 @@ export class Flora {
     return out;
   }
   dispose() {
-    this.canopy?.dispose(); this.canopyWarm?.geometry.dispose(); this.impRT.dispose(); this.impSup?.dispose(); this.impSolidMat?.dispose(); this.impFarMat?.dispose(); this.nearImp?.B.g.dispose(); for (const ch of this.impCh?.values() || []) { ch.B.g.dispose(); ch.B.g4?.dispose(); } this.impWarm?.geometry.dispose(); this.impMat?.dispose(); this.cover?.dispose();
-    for (const m of Object.values(this.mats || {})) m.dispose();
+    this.canopy?.dispose(); this.canopyWarm?.geometry.dispose(); this.impRT?.dispose(); this.impSup?.dispose?.(); this.impSolidMat?.dispose(); this.impFarMat?.dispose(); this.nearImp?.B.g.dispose(); for (const ch of this.impCh?.values() || []) { ch.B.g.dispose(); ch.B.g4?.dispose(); } this.impWarm?.geometry.dispose(); this.impMat?.dispose(); this.cover?.dispose();
+    for (const m of Object.values(this.mats || {})) m?.dispose();
     for (const V of this.vars || []) { V.model.geo.dispose(); V.geo0?.dispose(); }
   }
 }

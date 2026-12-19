@@ -1,0 +1,197 @@
+// veg_low.mat: the near and mid trees, shrubs, logs and rocks at Low (src/flora.js vegPatch: the game's "veg3c" programs),
+// one instanced draw per variant.
+//
+// Converted once from the final GLSL three.js r170 compiled for the game at Low (MeshStandardMaterial + flora.js vegPatch
+// with its distance cut, shaders.js installFog / envLite, flora.js terrainShadowed), then owned here. At Low every model
+// drawn is in its variant's "hi" InstancedMesh (Flora.T.near is 0), so only the cut programs exist:
+//   veg_low       leaves and bark (veg3c, map + vertex colours + instance colours, alpha-tested 0.5, double-sided with the
+//                 normal never flipped, translucency)
+//   veg_low_rock  rocks (veg3c with the detail rock map and normal map, opaque, front faces), VEG_ROCK
+// Kept from the game: the wind (trunk sway growing with height, branch-tip flutter: WIND_GLSL), the hand-off to the
+// impostors (instances past uLoCut collapsed to a point, a dithered fade over uBand: ign(gl_FragCoord)), the alpha that
+// survives mipmapping (alpha x (1 + 0.28 x mip level)), back faces lit as front faces, light through the leaves
+// (TRANSLUCENCY_GLSL), the terrain's baked sun shadow on the direct light, three's standard lighting with Low's envLite,
+// FOG_LITE per vertex, ACES filmic + sRGB, fog after encoding.
+// The instance matrix is a yaw and a uniform scale (Flora.updateNear writes nothing else), so the record carries the
+// floats of its matrix the shader reads, unchanged.
+//
+// INSTANCE RECORD (3 texels, sgInstances; the game's instanceMatrix e[] and instanceColor c[], as Flora.updateNear wrote them)
+//   t0 = (e12, e13, e14, e5)  position x, y, z; scale
+//   t1 = (e0, e8, c.r, c.g)   cos(yaw) x scale, sin(yaw) x scale; the tree's tint
+//   t2 = (c.b, 0, 0, 0)
+// VERTEX ATTRIBUTES (game attribute -> Filament slot)
+//   position -> POSITION (FLOAT3), uv -> UV0 (FLOAT2), normal -> CUSTOM0 (FLOAT3), color -> CUSTOM1 (FLOAT3),
+//   wind -> CUSTOM2 (FLOAT1)
+// VARIABLES (4 of 5)
+//   vFogA  v0  rgb fog transmittance, w the hand-off fade (vFadeT)
+//   vFogB  v1  rgb fog in-scatter
+//   vN     v2  xyz world normal
+//   vCol   v3  rgb vertex colour x instance colour
+//   uv0 (vMapUv, vNormalMapUv), world position (vViewPosition, vFogWorldPos): built-ins
+// PARAMETERS
+//   wind float4 (uTime, uSway, uLoCut, uBand); transl float (uTransl); map sampler (leaves: the foliage atlas, sRGB,
+//   mipmapped; rocks: the detail rock map); normalMap sampler (rocks); tShadow sampler (the terrain's sun shadow,
+//   R8 in RGBA8) and tsh float4 (uSOrig.xy, uSSpan, uShadowOn); rough float2 (roughness, metalness); gGlobals: the frame-wide
+//   sun, sky light, envLite, fog and exposure (the global slots: SG_GLOBALS 1, CONVENTIONS.md "Global slots")
+// Rock textures are three textures with flipY (the image's bottom row is texel row 0): the core uploads images top row
+// first, so their v is flipped where they are sampled (the derivatives and the tangent frame use the game's uv).
+
+material {
+    name : veg_low,
+    shadingModel : unlit,
+    ${VEG_STATE},
+    depthWrite : true,
+    depthCulling : true,
+    flipUV : false,
+    instanced : true,
+    requires : [ uv0, custom0, custom1, custom2 ],
+    variables : [
+        { name : vFogA, precision : high },
+        { name : vFogB, precision : high },
+        { name : vN, precision : high },
+        { name : vCol, precision : high }
+    ],
+    parameters : [
+        { type : sampler2d, name : sgInstances, format : float, precision : high },
+        { type : sampler2d, name : map, format : float, precision : high },
+        { type : sampler2d, name : normalMap, format : float, precision : high },
+        { type : sampler2d, name : tShadow, format : float, precision : high },
+        { type : float4, name : wind, precision : high },
+        { type : float, name : transl, precision : high },
+        { type : float4, name : tsh, precision : high },
+        { type : float2, name : rough, precision : high },
+        ${SG_GLOBALS_PARAM}
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+#define SG_GLOBALS 1
+    /* this instance's record (3 texels: texel k of record i at ((i % 256) * 3 + k, i / 256)) */
+    highp vec4 sgInstanceTexel(int k) { highp int i = getInstanceIndex(); return texelFetch(materialParams_sgInstances, ivec2((i % 256) * 3 + k, i / 256), 0); }
+#include "include/fog_vertex.glsl"
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec4 t0 = sgInstanceTexel(0), t1 = sgInstanceTexel(1), t2 = sgInstanceTexel(2);
+        highp vec3 position = getPosition().xyz, ip = t0.xyz;
+        highp vec3 cam = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
+        highp vec4 W = materialParams.wind;
+        float wind = getCustom2().x;
+        /* WIND_GLSL */
+        highp vec3 transformed = position;
+        float sway = sin(W.x * 1.1 + ip.x * 0.05 + ip.z * 0.07) + 0.5 * sin(W.x * 2.3 + ip.z * 0.13);
+        float hh = max(0.0, transformed.y - 1.0);
+        transformed.xz += vec2(1.0, 0.6) * sway * W.y * hh * hh * 0.004;
+        float ph = dot(position, vec3(1.7, 2.3, 1.3)) + ip.x * 0.3;
+        transformed += vec3(sin(W.x * 6.3 + ph), sin(W.x * 7.9 + ph * 1.3) * 0.6, cos(W.x * 5.7 + ph)) * wind * 0.06 * W.y * 4.0;
+        /* the hand-off: past uLoCut the impostors draw this tree */
+        highp float iDist = distance(ip, cam);
+        float fadeT = smoothstep(W.z - W.w, W.z, iDist);
+        if (iDist > W.z) transformed = vec3(0.0);
+        /* the instance matrix: yaw x scale (columns (e0, 0, -e8), (0, e5, 0), (e8, 0, e0)) */
+        highp float e0 = t1.x, e8 = t1.y, e5 = t0.w;
+        highp vec3 wp = ip + vec3(e0 * transformed.x + e8 * transformed.z, e5 * transformed.y, -e8 * transformed.x + e0 * transformed.z);
+        vec3 n = getCustom0().xyz;
+        material.vN = vec4(normalize(vec3(e0 * n.x + e8 * n.z, e5 * n.y, -e8 * n.x + e0 * n.z)), 0.0);
+        material.vCol = vec4(getCustom1().xyz * vec3(t1.z, t1.w, t2.x), 0.0);
+        vec3 fT, fI;
+        highp vec3 wpF = wp - getUserWorldFromWorldMatrix()[3].xyz;
+        fogVertex(wp, cam, -(getViewFromWorldMatrix() * vec4(wpF, 1.0)).z, fT, fI);
+        material.vFogA = vec4(fT, fadeT);
+        material.vFogB = vec4(fI, 0.0);
+        material.worldPosition = vec4(wpF, 1.0);
+    }
+}
+
+fragment {
+#define SG_GLOBALS 1
+    precision highp float;
+    precision highp int;
+#include "include/light_lambert.glsl"
+#include "include/light_standard.glsl"
+#include "include/output.glsl"
+
+    float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+
+#if VEG_ROCK
+    /* three's getTangentFrame (normal maps without tangents: the screen derivatives of position and uv), world space */
+    mat3 getTangentFrame(vec3 eye_pos, vec3 surf_norm, vec2 uv) {
+        vec3 q0 = dFdx(eye_pos.xyz), q1 = dFdy(eye_pos.xyz);
+        vec2 st0 = dFdx(uv.st), st1 = dFdy(uv.st);
+        vec3 N = surf_norm, q1perp = cross(q1, N), q0perp = cross(N, q0);
+        vec3 T = q1perp * st0.x + q0perp * st1.x, B = q1perp * st0.y + q0perp * st1.y;
+        float det = max(dot(T, T), dot(B, B)), scale = (det == 0.0) ? 0.0 : inversesqrt(det);
+        return mat3(T * scale, B * scale, N);
+    }
+#endif
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        if (ign(gl_FragCoord.xy) < variable_vFogA.w) discard;
+        highp vec3 wp = getUserWorldPosition();
+        highp vec3 cam = wp + (getWorldCameraPosition() - getWorldPosition());
+        vec3 V = normalize(cam - wp);
+        vec2 uv = getUV0();
+#if VEG_ROCK
+        vec2 tuv = vec2(uv.x, 1.0 - uv.y);
+#else
+        vec2 tuv = uv;
+#endif
+        vec4 diffuseColor = texture(materialParams_map, tuv);
+        diffuseColor.rgb *= variable_vCol.rgb;
+        { vec2 mt = uv * vec2(textureSize(materialParams_map, 0)); vec2 dx = dFdx(mt), dy = dFdy(mt);
+          diffuseColor.a *= 1.0 + max(0.0, 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8))) * 0.28; }
+        vec3 nGeo = normalize(variable_vN.xyz), N = nGeo;
+#if VEG_ROCK
+        { mat3 tbn = getTangentFrame(wp, nGeo, uv);
+          vec3 mapN = texture(materialParams_normalMap, tuv).xyz * 2.0 - 1.0;
+          N = normalize(tbn * mapN); }
+#endif
+        /* the terrain's sun shadow (flora.js terrainShadowed) on the direct light */
+        float floraTS = 1.0;
+        { vec4 S = materialParams.tsh; vec2 st = (wp.xz - S.xy) / S.z;
+          if (st.x > 0.0 && st.y > 0.0 && st.x < 1.0 && st.y < 1.0) floraTS = mix(1.0, texture(materialParams_tShadow, st).r, S.w); }
+        /* three's standard lighting (light_standard.glsl's standardLight) with the sun scaled by floraTS */
+        float roughnessFactor = materialParams.rough.x, metalnessFactor = materialParams.rough.y;
+        vec3 albedo = diffuseColor.rgb, diffuseC = albedo * (1.0 - metalnessFactor);
+        vec3 nView = mat3(getViewFromWorldMatrix()) * nGeo;
+        vec3 dxy = max(abs(dFdx(nView)), abs(dFdy(nView)));
+        float roughness = min(max(roughnessFactor, 0.0525) + max(max(dxy.x, dxy.y), dxy.z), 1.0);
+        vec3 specularColor = mix(vec3(0.04), albedo, metalnessFactor);
+        vec3 L = G_SUNDIR, sunC = G_SUNCOLOR * floraTS;
+        vec3 irrSun = clamp(dot(N, L), 0.0, 1.0) * sunC;
+        vec3 directSpecular = irrSun * BRDF_GGX(L, V, N, specularColor, 1.0, roughness);
+        vec3 directDiffuse = irrSun * (RECIPROCAL_PI * diffuseC);
+        vec3 indirectDiffuse = (G_AMBIENT + hemiIrradiance(N)) * (RECIPROCAL_PI * diffuseC);
+        vec3 iblIrradiance = vec3(0.0), radiance = vec3(0.0);
+        float K = G_ENVLITE.a;
+        if (K > 0.0) {
+            vec3 hz = G_ENVLITE.rgb, zen = G_ENVZEN, gnd = G_ENVGND, eSky = (hz + zen) * 0.5;
+            iblIrradiance += (3.141592653589793 * K) * mix(gnd, eSky, clamp(N.y * 0.5 + 0.5, 0.0, 1.0));
+            vec3 eR = reflect(-V, N);
+            vec3 eC = mix(gnd, mix(hz, zen, sqrt(clamp(eR.y, 0.0, 1.0))), smoothstep(-0.04, 0.04, eR.y));
+            eC = mix(eC, mix(gnd, eSky, clamp(eR.y * 0.5 + 0.5, 0.0, 1.0)), roughness);
+            radiance += K * eC;
+        }
+        vec2 fab = DFGApprox(N, V, roughness);
+        vec3 FssEss = specularColor * fab.x + fab.y;
+        float Ems = 1.0 - (fab.x + fab.y);
+        vec3 Favg = specularColor + (1.0 - specularColor) * 0.047619;
+        vec3 multiScattering = FssEss * Favg / (1.0 - Ems * Favg) * Ems;
+        vec3 totalScattering = FssEss + multiScattering;
+        vec3 cosineWeighted = iblIrradiance * RECIPROCAL_PI;
+        vec3 indirectSpecular = radiance * FssEss + multiScattering * cosineWeighted;
+        indirectDiffuse += diffuseC * (1.0 - max(max(totalScattering.r, totalScattering.g), totalScattering.b)) * cosineWeighted;
+#if !VEG_ROCK
+        /* TRANSLUCENCY_GLSL: light through thin leaves, strongest looking towards the sun */
+        { float back = pow(clamp(dot(V, -L), 0.0, 1.0), 3.0);
+          float wrap = clamp(dot(-N, L), 0.0, 1.0);
+          directDiffuse += albedo * vec3(0.9, 1.0, 0.45) * sunC * (back * 1.2 + wrap * 0.3) * materialParams.transl; }
+#endif
+        vec3 outgoing = directDiffuse + indirectDiffuse + directSpecular + indirectSpecular;
+        material.baseColor = vec4(srgbEncode(acesFilmic(outgoing)) * variable_vFogA.rgb + variable_vFogB.rgb, diffuseColor.a);
+#if VEG_ROCK
+        material.baseColor.a = 1.0;
+#endif
+    }
+}

@@ -1,0 +1,54 @@
+// impsup_low.mat: Low's impostor support table (src/flora.js impostorSupport, #543), a full-screen pass run once after the
+// atlas capture: for each variant, captured view and spoke k (angle k 2pi/IMP_K in the view's cell), how far the tree
+// reaches that way. R: the alpha-tested form's spoke (level 1, any coverage, within a spoke's angle either side, plus a
+// margin, lengthened by 1 / cos(pi / IMP_K)); G: the solid form's, the crown alone (level 2, half covered) in the spoke's
+// own sector; B: as G, the whole tree (level 1, any coverage). Stored / 1.5, rounded up. Classic's loops are kept: this
+// runs once at load (not per frame), over 32 x 32 and 16 x 16 texels a table texel.
+// Target: RGBA8, IMP_K (8) x variants x N x N; a texel's row is GL's (row 0 at the bottom), as three's. The pass draws a quad
+// filling its view (object domain: the layer places it, src/gfx/layers/flora.js CAP_Y); the work is per texel (gl_FragCoord).
+// PARAMETERS: tA sampler (the atlas's albedo, mipmapped: alpha from levels 1 and 2, texelFetch); sup float4 (cs: px per
+//   view, gx: variants per atlas row, N: views per axis, 0)
+
+material {
+    name : impsup_low,
+    shadingModel : unlit,
+    blending : opaque,
+    depthWrite : false,
+    depthCulling : false,
+    culling : none,
+    flipUV : false,
+    parameters : [
+        { type : sampler2d, name : tA, format : float, precision : high },
+        { type : float4, name : sup, precision : high }
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+
+    /* the farthest reach of the texels above thr within angle w of direction a (w1: a second, wider angle, result .y) */
+    vec2 reach(ivec2 c0, int lv, int n, float thr, float a, float w, float w1, float e) {
+        vec2 h = vec2(0.0); float ht = 1.0 / float(n);
+        for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
+            if (texelFetch(materialParams_tA, (c0 >> lv) + ivec2(x, y), lv).a <= thr) continue;
+            vec2 c = (vec2(x, y) + 0.5) * 2.0 * ht - 1.0; float r = length(c), tr = ht * 1.4143;
+            float d = abs(mod(atan(c.y, c.x) - a + 9.424778, 6.283185) - 3.141593), s = r > tr ? asin(tr / r) : 4.0;
+            if (d <= w + s) h.x = max(h.x, r + tr * e);
+            if (d <= w1 + s) h.y = max(h.y, r + tr * e);
+        }
+        return h;
+    }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        int cs = int(materialParams.sup.x + 0.5), gx = int(materialParams.sup.y + 0.5), N = int(materialParams.sup.z + 0.5);
+        int k = int(gl_FragCoord.x), row = int(gl_FragCoord.y), v = row / (N * N), f = row - v * N * N, fi = f / N, fj = f - fi * N;
+        ivec2 c0 = ivec2(((v % gx) * N + fi) * cs, ((v / gx) * N + fj) * cs);
+        float hw = 0.392699, a = float(k) * 0.785398;
+        vec2 h1 = reach(c0, 1, cs >> 1, 0.02, a, hw, 0.785398, 1.0);
+        float hR = (h1.y + 0.06) / 0.923880, hG = reach(c0, 2, cs >> 2, 0.5, a, hw, 0.0, 0.0).x;
+        material.baseColor = vec4(min(ceil(vec3(hR, hG, h1.x) / 1.5 * 255.0) + 1.0, 255.0) / 255.0, 1.0);
+    }
+}
