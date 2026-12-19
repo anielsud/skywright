@@ -370,7 +370,7 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     frame() { return send((p, n) => M._sg_frame(p, n)); },
     stats() {
       M._sg_stats(statsPtr);
-      const u = new Uint32Array(M.HEAPU8.buffer, statsPtr, 67), f = new Float32Array(M.HEAPU8.buffer, statsPtr, 67);
+      const u = new Uint32Array(M.HEAPU8.buffer, statsPtr, 69), f = new Float32Array(M.HEAPU8.buffer, statsPtr, 69);
       return { frame: u[0], rendered: u[1], drawables: u[2], draws: u[3], triangles: u[4], errors: u[5], cpuMs: f[6], gpuMs: f[7],
         layerDraws: Array.from(u.subarray(8, 16)), layerTriangles: Array.from(u.subarray(16, 24)),
         /* C2h */
@@ -379,7 +379,9 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
         gpuDoneFrame: u[46], gpuLatencyMs: f[47], gpuPending: u[48],
         meshBytes: u[49], textureBytes: u[50], skinBytes: u[51], skins: u[52], skinnedDrawables: u[53], bonesUploaded: u[54],
         programs: u[55] === 0xffffffff ? -1 : u[55], compilesPending: u[56], contextLost: u[57] === 1,
-        filament: { vertexBuffers: u[58], indexBuffers: u[59], textures: u[60], materials: u[61], skinningBuffers: u[62], bufferObjects: u[63], renderTargets: u[64], views: u[65] }, skipped: u[66] };
+        filament: { vertexBuffers: u[58], indexBuffers: u[59], textures: u[60], materials: u[61], skinningBuffers: u[62], bufferObjects: u[63], renderTargets: u[64], views: u[65] }, skipped: u[66],
+        /* the global slots' uniform route: instances given new values last frame, the core's CPU ms for it */
+        globalsFanout: u[67], globalsMs: f[68] };
     },
     /* optional stats (C2h): { culled: true } turns on the after-culling counts (visible, visibleTriangles, layerVisible) */
     statsConfig({ culled = false } = {}) { P.begin(OP.STATS_CONFIG).u32(culled ? 1 : 0).end(); },

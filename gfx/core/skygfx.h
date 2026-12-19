@@ -348,11 +348,13 @@ typedef struct SgDrawRange { uint32_t drawable; uint32_t offset; uint32_t count;
 typedef struct SgDrawOrder { uint32_t drawable; uint32_t order; } SgDrawOrder;
 typedef struct SgDrawLayers { uint32_t drawable; uint32_t layers; } SgDrawLayers;
 
-/* Globals (C2, gfx/core/core_globals.inc; INTERFACE.md section 7): 32 float4 slots, no per-material-instance cost.
-   Every slot 0-31 is a texel of the core's globals texture (RGBA32F 32x1), bound automatically to every material
-   instance whose material declares `sampler2d gGlobals` (read: texelFetch(materialParams_gGlobals, ivec2(slot, 0), 0)).
-   Slots 0-3 are ALSO Filament's per-view material globals (View::setMaterialGlobal; read: getMaterialGlobal0..3()),
-   and a GLOBALS record whose flags name a view sets slots 0-3 on that view only.
+/* Globals (C2, gfx/core/core_globals.inc; INTERFACE.md section 7): 32 float4 slots.
+   Slots 0-3 are Filament's per-view material globals (View::setMaterialGlobal; read: getMaterialGlobal0..3()), and a
+   GLOBALS record whose flags name a view sets slots 0-3 on that view only. Slots 4-31 are frame-wide, delivered by the
+   route the material declares: `float4[N] gGlobals` (N <= 28, element i = slot 4 + i; the uniform route, the default:
+   the core gives every live instance the array on a frame where a slot 4-31 changed, and new instances at creation)
+   or `sampler2d gGlobals` (the texture route: the core's RGBA32F 32x1 texture, texel k = slot k, bound at creation;
+   read: texelFetch(materialParams_gGlobals, ivec2(slot, 0), 0)).
    Slot names are PROVISIONAL (S1 sets the final ones): rename here and in INTERFACE.md only. */
 enum SgGlobalId { SG_G_SUN_DIR = 0, SG_G_SUN_COLOR = 1, SG_G_FOG_COLOR = 2, SG_G_VIEW_PARAMS = 3, /* fast, per view */
                   SG_G_FOG_PARAMS = 4, SG_G_AMBIENT_SKY = 5, SG_G_AMBIENT_GROUND = 6, SG_G_TIME = 7, SG_G_WEATHER = 8,
@@ -465,6 +467,11 @@ typedef struct SgStats {
     uint32_t skipped;            /* frames Filament declined since create (beginFrame false: the GPU is 2 frames behind,
                                     FrameSkipper) - the main GPU-overload signal; frames while the context is lost
                                     are not counted */
+    /* --- C2: global slots, uniform route (appended; offsets above unchanged) --- */
+    uint32_t globalsFanout;      /* material instances given the global slots' new values last frame (0: no slot 4-31
+                                    changed, so no instance's uniform buffer was touched) */
+    float globalsMs;             /* the core's CPU time for that fan-out (the uniform-buffer uploads themselves are
+                                    Filament's, inside renderMs / executeMs) */
 } SgStats;
 
 /* ---------------- calls ---------------- */

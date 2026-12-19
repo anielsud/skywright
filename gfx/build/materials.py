@@ -16,6 +16,11 @@ build, i.e. OpenGL ES 3.0 / WebGL 2 shaders for the mobile platform, the flags F
 piece of the material HEADER (the parameter list): shared parameter blocks are matc templates (-T NAME=text,
 `${NAME}` in the header), their text read from gfx/materials/params/*.params by this script.
 
+Global slots (gfx/materials/CONVENTIONS.md "Global slots"): a material that reads them puts the template
+${SG_GLOBALS_PARAM} in its parameter list, never its own gGlobals declaration (refused here). Its text is
+params/globals.params (the uniform array: the default) or, for an output with the define SG_GLOBALS_TEX = 1,
+params/globals_tex.params (the core's globals texture: the old route, kept for comparison).
+
 Defines: every flag a source uses (the union over its outputs in materials.json) is passed explicitly, 0 or 1, so
 `#if FLAG` never sees an undefined name.
 
@@ -55,6 +60,17 @@ def lint(path):
     if bad: sys.exit(f'{os.path.relpath(path, ROOT)}: line(s) {bad}: "/*" inside a // comment hides the #includes after it from matc')
 
 
+GGLOBALS = re.compile(r'name\s*:\s*gGlobals\b')
+GLOBALS_TEX_PARAMS = 'params/globals_tex.params'  # (SG_GLOBALS_PARAM's text where SG_GLOBALS_TEX = 1)
+
+
+def lint_globals(path, text):
+    """the global slots' parameter comes from the template, so that one switch (SG_GLOBALS_TEX) picks the route for
+    the header and the GLSL together"""
+    if GGLOBALS.search(re.sub(r'//[^\n]*', '', text)):
+        sys.exit(f'{os.path.relpath(path, ROOT)}: declares gGlobals itself: put ${{SG_GLOBALS_PARAM}} in the parameter list instead (CONVENTIONS.md "Global slots")')
+
+
 def plan(cfg):
     """per output: the source, its full define set, its templates (name -> text) and the files it depends on"""
     flags_by_source = {}
@@ -66,11 +82,13 @@ def plan(cfg):
         lint(src)
         defines = {f: int(o.get('defines', {}).get(f, 0)) for f in sorted(flags_by_source[o['source']])}
         text = open(src).read()
+        lint_globals(src, text)
         tmpl, files = {}, [src] + includes(src)
         for t in sorted(set(re.findall(r'\$\{(\w+)\}', text))):
             if t in o.get('templates', {}): tmpl[t] = str(o['templates'][t])
             elif t in cfg['templates']:
-                p = os.path.join(SRC, cfg['templates'][t]); files.append(p); tmpl[t] = open(p).read().strip()
+                f = GLOBALS_TEX_PARAMS if t == 'SG_GLOBALS_PARAM' and defines.get('SG_GLOBALS_TEX') else cfg['templates'][t]
+                p = os.path.join(SRC, f); files.append(p); tmpl[t] = open(p).read().strip()
             else: sys.exit(f'{name}: template ${{{t}}} has no value in materials.json')
         out[name] = {'source': src, 'defines': defines, 'templates': tmpl, 'files': files}
     return out

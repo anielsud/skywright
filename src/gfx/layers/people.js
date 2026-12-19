@@ -200,7 +200,8 @@ registerLayer({
         return { m, U, vt, mesh: crowdMesh(ctx, m.geometry) };
       });
     }
-    g.globals({ 7: [C.U.uCrT.value, 0, 0, 0] }); /* (the crowd's clock: crowd.js uCrT, CONVENTIONS.md "Global slots" 7) */
+    /* (the crowd's clock, crowd.js uCrT, is global slot 7 x: it changes every frame, so frameGlobals.js sends it per view,
+       in slot 1's w, and sgGlobal(7) reads it from there: CONVENTIONS.md "Global slots") */
     let bytes = 0;
     if (C.stats.gathers !== ctx.gathers && C.at) { /* crowd.js gathered: the same cells, split into tiles */
       ctx.gathers = C.stats.gathers; const cp = C.at, Lv = C.L, want = new Map();

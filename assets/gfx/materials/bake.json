@@ -8,77 +8,92 @@
  "matc": "v1.82.0",
  "outputs": {
   "building_low": {
-   "bytes": 26415,
+   "bytes": 25701,
    "defines": {
     "BLDG_DAMAGE": 0,
     "BLDG_DATA_TEXTURE": 0,
-    "FACADE_INSTANCED": 0
+    "FACADE_INSTANCED": 0,
+    "SG_GLOBALS_TEX": 0
    },
-   "hash": "d1deef3e414bfc7ad21aad25dedec5175665d8374597324e7d56333bd8020765",
+   "hash": "349bb60e181fe987ff287e85f9762364bfc666eb29bef24657e479093ef710a5",
    "source": "gfx/materials/building_low.mat"
   },
   "building_low_dd": {
-   "bytes": 34917,
+   "bytes": 34206,
    "defines": {
     "BLDG_DAMAGE": 1,
     "BLDG_DATA_TEXTURE": 1,
-    "FACADE_INSTANCED": 0
+    "FACADE_INSTANCED": 0,
+    "SG_GLOBALS_TEX": 0
    },
-   "hash": "3286362deac0233a50ae2baac70c857b2617afdf39297604111e49ddc7695302",
+   "hash": "56515774ed1fff615be9b532b60ffc30105770bcae1d6865bf6b5ad1767fca12",
    "source": "gfx/materials/building_low.mat"
   },
   "building_low_f": {
-   "bytes": 29237,
+   "bytes": 28521,
    "defines": {
     "BLDG_DAMAGE": 0,
     "BLDG_DATA_TEXTURE": 0,
-    "FACADE_INSTANCED": 1
+    "FACADE_INSTANCED": 1,
+    "SG_GLOBALS_TEX": 0
    },
-   "hash": "4bb1213f18662a0560e223484694e34b520103652804b1affc212e10b14bfc00",
+   "hash": "abf28320498a4c257fcd75b4eca49f81cb2b4030445420339465340805eb7c6a",
    "source": "gfx/materials/building_low.mat"
   },
   "building_low_fdd": {
-   "bytes": 37784,
+   "bytes": 37071,
    "defines": {
     "BLDG_DAMAGE": 1,
     "BLDG_DATA_TEXTURE": 1,
-    "FACADE_INSTANCED": 1
+    "FACADE_INSTANCED": 1,
+    "SG_GLOBALS_TEX": 0
    },
-   "hash": "f91cd86d604fcff817ad5141d92b42ad3e65d152e3cf94600053ee51857a566b",
+   "hash": "27a55e50c03d62a871d44cfcc750cd35d08f994edb9c874c5865ebe9b2b3c4ad",
+   "source": "gfx/materials/building_low.mat"
+  },
+  "building_low_gtex": {
+   "bytes": 26600,
+   "defines": {
+    "BLDG_DAMAGE": 0,
+    "BLDG_DATA_TEXTURE": 0,
+    "FACADE_INSTANCED": 0,
+    "SG_GLOBALS_TEX": 1
+   },
+   "hash": "c867a2fe5f1a8aca797a8515344876d2d28eae3b7cb41836c34bcc608baed202",
    "source": "gfx/materials/building_low.mat"
   },
   "cloud_low": {
    "bytes": 15020,
    "defines": {},
-   "hash": "8ec857af3f4aa4e527051e11d87d7205c7e1045901fe3c5ca160a030bfde03db",
+   "hash": "3b195c402155e91e1b042b7497216b18a592a08b579ff426d20393969dadfb7e",
    "source": "gfx/materials/cloud_low.mat"
   },
   "crew_low": {
-   "bytes": 28007,
+   "bytes": 27393,
    "defines": {
     "CREW_GLASS": 0
    },
-   "hash": "b2157f5731d5e6fc076c4802bf7b99086b7b8464ab114e75b7ad5781a5fc9010",
+   "hash": "81a6c297cb6ad6c60bba7416e01a01e7f907a4d17c149b7e146dde7be37047f4",
    "source": "gfx/materials/crew_low.mat"
   },
   "crew_low_glass": {
-   "bytes": 30039,
+   "bytes": 29433,
    "defines": {
     "CREW_GLASS": 1
    },
-   "hash": "2b5f4d00ec47ce993c67accd3378d4ec3e96f34c4a4257c00d5367789bd19aa7",
+   "hash": "7d08cfbfeb59b34201682289ce59b4268ce0bb4e658c5537ac157fe43d55803d",
    "source": "gfx/materials/crew_low.mat"
   },
   "crowd_low": {
-   "bytes": 15587,
+   "bytes": 15011,
    "defines": {},
-   "hash": "14963636721dcc84b99d010ef2a9d825bcdede2e987d33c243c9244c473c7cee",
+   "hash": "12db157abb13bc683949e0d0ccdd21235a95939a564fb6e19ae91716094c61c0",
    "source": "gfx/materials/crowd_low.mat"
   },
   "deck_low": {
    "bytes": 12258,
    "defines": {},
-   "hash": "f46e3f8d7ed61e63e799141411da68f5bfcf8cb331bad926cca9a619ae10c63e",
+   "hash": "6ba4c69c91e2ae343b7701934b58388ffa1a10ad6f351a1e71e032ff796b10c4",
    "source": "gfx/materials/deck_low.mat"
   },
   "fall_low": {
@@ -86,7 +101,7 @@
    "defines": {
     "FALL_MIST": 0
    },
-   "hash": "42e4cf564a914ed701082053b1be677db2480a85fad6bd7a0c828fc8c6508709",
+   "hash": "26be36efb07fe3c27f08aaeee29f2f29a8fb16ae3b1adbf01a7b19a13d3875aa",
    "source": "gfx/materials/fall_low.mat"
   },
   "fall_low_mist": {
@@ -94,57 +109,57 @@
    "defines": {
     "FALL_MIST": 1
    },
-   "hash": "0f1f0436125049ef0a94f0726a82db64a89ed37595a04cd3da886ba34e38e46c",
+   "hash": "ab755cc01f7a7816435664d320c36fae3800232a4c8e03df491e1aeb99585391",
    "source": "gfx/materials/fall_low.mat"
   },
   "far_city_low": {
-   "bytes": 10438,
+   "bytes": 9781,
    "defines": {},
-   "hash": "012351f4c4666ece370092551f5d9fc086f988721aa2db16a62bf41d3611c61b",
+   "hash": "d57b0139b6641a09b3d0f2ce5ee51d4b2fbc804db3ce62854f1a0530adebede6",
    "source": "gfx/materials/far_city_low.mat"
   },
   "farfield_low": {
-   "bytes": 13628,
+   "bytes": 12989,
    "defines": {},
-   "hash": "6559a99db9d445c862ff0e9f061fe7674a0ba3312522bc918c64fbebd3c2a69c",
+   "hash": "0640aabc069263bba4e91ce1ecc2925419ae3c650df6a2b33cdf7edd11f929b5",
    "source": "gfx/materials/farfield_low.mat"
   },
   "inst_std_low": {
-   "bytes": 16403,
+   "bytes": 15776,
    "defines": {
     "IS_BLEND": 0
    },
-   "hash": "842a2a1573929d1f23e8e1b94ee42bdd7dd1a62bdfc23a4462711e042531a8fb",
+   "hash": "d17f6c788a2cf95c0fda24e5265da129831ea938f18ba60c5d2a3065c5e20e12",
    "source": "gfx/materials/inst_std_low.mat"
   },
   "inst_std_low_blend": {
-   "bytes": 16416,
+   "bytes": 15789,
    "defines": {
     "IS_BLEND": 1
    },
-   "hash": "7a0596ae73b8c71f52685103d232984a186965c285cd9ccda47440279d66e834",
+   "hash": "1d773838c3c21f27514066b593ce46f19cdb0ff31a22e96218488160a456885f",
    "source": "gfx/materials/inst_std_low.mat"
   },
   "inst_std_low_mask": {
-   "bytes": 20969,
+   "bytes": 20124,
    "defines": {
     "IS_BLEND": 0
    },
-   "hash": "a45d3c5df6e338b6c10ba1c93ffa02db93942382cc959cb6162a7a84b2e8d786",
+   "hash": "2042a0dc1d24b4fcfb0d346a774e96951d80c2d0f0e31251b83a1ea275f07853",
    "source": "gfx/materials/inst_std_low.mat"
   },
   "lamp_pts_low": {
-   "bytes": 10350,
+   "bytes": 9820,
    "defines": {},
-   "hash": "32cb6eae7db99b7448764a8be104fa151694e6839fbcd19abc652f23202014a3",
+   "hash": "c399ddae73ffb6215105c5a51fb2d762e79f2bec0e6f55b3bf12c2c932b492ff",
    "source": "gfx/materials/lamp_pts_low.mat"
   },
   "path_low_fade": {
-   "bytes": 26682,
+   "bytes": 26277,
    "defines": {
     "GROUND_FADE": 1
    },
-   "hash": "11ff30def1f04bd141318dabc12af59e4cc5868b1b98591d076353988dba8625",
+   "hash": "a367d6a2dbe9564e864ed84f203c17d4e3824f1de2f05148418fb42996a0daa3",
    "source": "gfx/materials/path_low.mat"
   },
   "precip_low_rain": {
@@ -152,7 +167,7 @@
    "defines": {
     "PRECIP_SNOW": 0
    },
-   "hash": "918ed6e9cfc7f8cd11a014a5c737c2cc1b1cc1c4e32f2b04ea4ae3323a6ad4c4",
+   "hash": "dd4d710111575c98b9cab18b854cd3a3d8b9d448ed8f52a23c0c10e85d114fd3",
    "source": "gfx/materials/precip_low.mat"
   },
   "precip_low_snow": {
@@ -160,73 +175,73 @@
    "defines": {
     "PRECIP_SNOW": 1
    },
-   "hash": "9ea817b18f35f5a17f782d863ae06422c495bc0cddecdae9ac929087c735d9e9",
+   "hash": "76f0c2c6682ada1b51af175cfe7211b0445dd48b24f3f6ccc071d9a747160d7d",
    "source": "gfx/materials/precip_low.mat"
   },
   "road_low": {
-   "bytes": 14563,
+   "bytes": 14067,
    "defines": {
     "GROUND_FADE": 0,
     "MARKS_FORM": 0,
     "ROAD_MARKS": 0
    },
-   "hash": "f755d3a30a2ef9ff65670bf310efcc8e495106dcd958137f299154dc8c4b7f10",
+   "hash": "3ee29f8b770964c7573af2a49a7bee87090a75b28d09411c5c36688d5ee0a677",
    "source": "gfx/materials/road_low.mat"
   },
   "road_low_fade": {
-   "bytes": 19398,
+   "bytes": 18908,
    "defines": {
     "GROUND_FADE": 1,
     "MARKS_FORM": 0,
     "ROAD_MARKS": 0
    },
-   "hash": "6eabb3acfd0fa9a0a2d455e0b580480c44d3fb62c5512b8b26a15fb552ec67a7",
+   "hash": "39427b1746d867a486b812151e784a6b7e7f6ca00014be5db5b2258b9780f477",
    "source": "gfx/materials/road_low.mat"
   },
   "road_low_marks": {
-   "bytes": 28845,
+   "bytes": 28372,
    "defines": {
     "GROUND_FADE": 1,
     "MARKS_FORM": 4,
     "ROAD_MARKS": 1
    },
-   "hash": "fd9f1a6032c43afba651baf73544676f1fc5061a3abdb0007538ed5fe0d573e0",
+   "hash": "c22ac3d724dbe92c1f8c3c01d4b5f4bc484fbeb296db429f0b2ff2f967b7678d",
    "source": "gfx/materials/road_low.mat"
   },
   "road_low_marks_cand_a": {
-   "bytes": 25334,
+   "bytes": 24850,
    "defines": {
     "GROUND_FADE": 1,
     "MARKS_FORM": 1,
     "ROAD_MARKS": 1
    },
-   "hash": "fbce2458758be2ed97a2acced05ba45600dec24967a2939182bc9b0b99d738bd",
+   "hash": "e04c78b85cc13124d316e01fbce2437dfc795b5ae07fb95767789fad9c2bf44d",
    "source": "gfx/materials/road_low.mat"
   },
   "road_low_marks_cand_b": {
-   "bytes": 26061,
+   "bytes": 25596,
    "defines": {
     "GROUND_FADE": 1,
     "MARKS_FORM": 2,
     "ROAD_MARKS": 1
    },
-   "hash": "771ce01cbade92f6173f88aa1f052982b7d09fe458a65ee8bf42f5822ccd783c",
+   "hash": "fc7d10c9b11613bc6a9ebad878460bb592597aabf1dc4dd5ea94416193601a33",
    "source": "gfx/materials/road_low.mat"
   },
   "road_low_marks_cand_c": {
-   "bytes": 28064,
+   "bytes": 27599,
    "defines": {
     "GROUND_FADE": 1,
     "MARKS_FORM": 3,
     "ROAD_MARKS": 1
    },
-   "hash": "6b812a72b22514aa0052766ddf01de567eff7caec324ee19dfd07bac11a312cb",
+   "hash": "2c97e46472b03ebd6faafea49e515418d5dd663e0576cb52cdadcc7d0b0d28c2",
    "source": "gfx/materials/road_low.mat"
   },
   "sky_low": {
    "bytes": 12548,
    "defines": {},
-   "hash": "62d7366dfae8444e1797ddc6586e3a4e0d5cfb7eb341ee0e351c9cec6e9cc520",
+   "hash": "6cd6daeaea4f398f8d4844a289217a9f04b545aedb98c2162eb61272f8373bbd",
    "source": "gfx/materials/sky_low.mat"
   },
   "sky_lut": {
@@ -238,127 +253,142 @@
   "stream_low": {
    "bytes": 11303,
    "defines": {},
-   "hash": "1ab58872c314696c64938463ca4da67fc4368fab78aafe6075ec5dab85e41c9e",
+   "hash": "1798f53d6dfb35d275f087b3342e10ee7bc88b160d5eec8581914a71e563c011",
    "source": "gfx/materials/stream_low.mat"
   },
   "street_low_tarmac": {
-   "bytes": 25000,
+   "bytes": 24628,
    "defines": {
     "GROUND_FADE": 0,
     "LAYOUT_CUT": 1,
     "STREET_TARMAC": 1
    },
-   "hash": "0be91e257f6b131c8050de5aebbccd6728fd076a411fc1123e50e392f20ad650",
+   "hash": "a3e8f3a4e89fbf207c763853968e8a2ef2ddd91b71c0c62a652f4b17ea79701d",
    "source": "gfx/materials/street_low.mat"
   },
   "street_low_walk": {
-   "bytes": 19706,
+   "bytes": 19327,
    "defines": {
     "GROUND_FADE": 0,
     "LAYOUT_CUT": 1,
     "STREET_TARMAC": 0
    },
-   "hash": "0cd4118995a70e1ea8cf11869d78e6d695397187bb3ae874ee2429a79f77b3e5",
+   "hash": "58b10bb386455831e0546d8b41593cb733c540bcb7c765b32bf58f0a5144fb01",
    "source": "gfx/materials/street_low.mat"
   },
   "street_low_walkfade": {
-   "bytes": 26111,
+   "bytes": 25731,
    "defines": {
     "GROUND_FADE": 1,
     "LAYOUT_CUT": 0,
     "STREET_TARMAC": 0
    },
-   "hash": "85bcc3ce3b1d5d6bad63f867d237aaaea43d11fc2c7a55e529f965b5e77b33bf",
+   "hash": "6bcdc4b8496478f7a92c0b3d502ca89c1848ea4865393679a539c7bafc0ebfe7",
    "source": "gfx/materials/street_low.mat"
   },
   "terrain_low": {
-   "bytes": 28446,
+   "bytes": 28080,
    "defines": {
     "LAYOUT_CUT": 0,
+    "SG_GLOBALS_TEX": 0,
     "TERRAIN_LAYOUT": 0,
     "TERRAIN_ROT": 0
    },
-   "hash": "758417abcdf6a49080a570f1b74dde92639f342637c7c582aa7c2301e429746a",
+   "hash": "f74cede9e5327b556a6e8a5e99df7181b1d6d5582ed0f2ab426c750923894778",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_detail": {
-   "bytes": 29857,
+   "bytes": 29491,
    "defines": {
     "LAYOUT_CUT": 1,
+    "SG_GLOBALS_TEX": 0,
     "TERRAIN_LAYOUT": 0,
     "TERRAIN_ROT": 0
    },
-   "hash": "0a038ad81941024cfb81741d5bd5cf8e27101f6a1e16a6f725569c6c807b068b",
+   "hash": "f8812288b9c148a8408db5c74c9449051dccfb3d7d2a13e650efc9a9ee1379c0",
+   "source": "gfx/materials/terrain_low.mat"
+  },
+  "terrain_low_gtex": {
+   "bytes": 28626,
+   "defines": {
+    "LAYOUT_CUT": 0,
+    "SG_GLOBALS_TEX": 1,
+    "TERRAIN_LAYOUT": 0,
+    "TERRAIN_ROT": 0
+   },
+   "hash": "a838aa97c84a1870ebcea5a202c01240961bda6ca9e7c08ec003c72b36e93834",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_layout": {
-   "bytes": 30321,
+   "bytes": 29955,
    "defines": {
     "LAYOUT_CUT": 0,
+    "SG_GLOBALS_TEX": 0,
     "TERRAIN_LAYOUT": 1,
     "TERRAIN_ROT": 0
    },
-   "hash": "0071b8bdb99fdcbf02fcddfcf47c7caac38230e3b7e0dccbaa5376d02f9ec5a4",
+   "hash": "cc4cdd3cdccae802112aac6d3046adef355b615fc9288eefe8d208d067a4ed10",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_rot": {
-   "bytes": 28621,
+   "bytes": 28256,
    "defines": {
     "LAYOUT_CUT": 0,
+    "SG_GLOBALS_TEX": 0,
     "TERRAIN_LAYOUT": 0,
     "TERRAIN_ROT": 1
    },
-   "hash": "bf8c9078116f798ad2233079564819d65418668a56d5e8f382acbf4f117aaa42",
+   "hash": "04d575e48de3823ae1545308ab4b59b705b1f139570e5a08ceb94c2b67c9233c",
    "source": "gfx/materials/terrain_low.mat"
   },
   "vehicle_lamp_low": {
-   "bytes": 10790,
+   "bytes": 10854,
    "defines": {},
-   "hash": "114eb5c5e695f77726bee64e913f127e5510b80727dbfaf28be2b1d1fc5f2e2c",
+   "hash": "4b5c0561e59cfc9e6d49045b18b8dbcf5451818ca7745c9cdc7aee7218a4213b",
    "source": "gfx/materials/vehicle_lamp_low.mat"
   },
   "vehicle_low": {
-   "bytes": 41654,
+   "bytes": 41089,
    "defines": {
     "VEH_BLEND": 0,
     "VEH_CLIP": 0,
     "VEH_DOUBLE": 1,
     "VEH_PARTS": 1
    },
-   "hash": "4d31196e4109786498ce779defe11c77a25f574e267899b68272d063fe9ac534",
+   "hash": "9650d21da520c0c7e47cfaf23539980563102e0f7c1aaf969588f564c9a9b2d2",
    "source": "gfx/materials/vehicle_low.mat"
   },
   "vehicle_low_a": {
-   "bytes": 41195,
+   "bytes": 40630,
    "defines": {
     "VEH_BLEND": 0,
     "VEH_CLIP": 0,
     "VEH_DOUBLE": 1,
     "VEH_PARTS": 0
    },
-   "hash": "3ebf17fc2c67ae1b9028ce93b8588b4a35701a25ebbd42b1385488e219e1fa23",
+   "hash": "79cb0b7aae8f37c567a12b62daa04dac86259bbee3393c84a6d9923c36e3685e",
    "source": "gfx/materials/vehicle_low.mat"
   },
   "vehicle_low_blend": {
-   "bytes": 42584,
+   "bytes": 42019,
    "defines": {
     "VEH_BLEND": 1,
     "VEH_CLIP": 0,
     "VEH_DOUBLE": 1,
     "VEH_PARTS": 1
    },
-   "hash": "7ca0d2b3fb72184394aa65b0bd6e16c54b4ef5f97732b20e6107b3a8594e956a",
+   "hash": "20bedc67abf873f0680dd05f8e1d5b5c7ea7b2c4e77f0bb27c8a8025fa528638",
    "source": "gfx/materials/vehicle_low.mat"
   },
   "vehicle_low_clip": {
-   "bytes": 82060,
+   "bytes": 81276,
    "defines": {
     "VEH_BLEND": 0,
     "VEH_CLIP": 1,
     "VEH_DOUBLE": 1,
     "VEH_PARTS": 0
    },
-   "hash": "990898c77d7d5ea9b31b0399b7a8fc9168f0c0a32d0d1e4a489cd8cb056e9b35",
+   "hash": "6bd0072b07931974f5a28ac49b4114519b54e58b01fb727cad826c3766b50afe",
    "source": "gfx/materials/vehicle_low.mat"
   },
   "water_low": {
@@ -369,7 +399,7 @@
     "WATER_SHORE": 0,
     "WATER_VDEPTH": 0
    },
-   "hash": "3d09b6006dec09177c965dd261f6bcbdedb380d5f0135b34ee37bfc50e7759ff",
+   "hash": "1e4391332c8dbddf252bc37ff406bbc5639be5ea59823cf3631b7cceecec4f5a",
    "source": "gfx/materials/water_low.mat"
   },
   "water_low_reef": {
@@ -380,7 +410,7 @@
     "WATER_SHORE": 0,
     "WATER_VDEPTH": 0
    },
-   "hash": "038c87373b2297e7dfab61b16e80352b410a624a9a7413ed70576e25d97c4c1d",
+   "hash": "93a0aa9ba8a43541270e90a56207a29d15bebf8bbb6a6faf3e8c51d47088a760",
    "source": "gfx/materials/water_low.mat"
   },
   "water_low_shore": {
@@ -391,7 +421,7 @@
     "WATER_SHORE": 1,
     "WATER_VDEPTH": 0
    },
-   "hash": "1bad0038ab8120175c5707f90971e0505ec3eaf371a8bdbb29154541de822669",
+   "hash": "67734001ac079498572dae25f372902db7ed4d1ce3f1f732e576bed6883daca2",
    "source": "gfx/materials/water_low.mat"
   },
   "water_low_shore_reef": {
@@ -402,7 +432,7 @@
     "WATER_SHORE": 1,
     "WATER_VDEPTH": 0
    },
-   "hash": "fe6519312248bc711e4b16e2fb7932ffb28199369150c753780de8b5ab54823c",
+   "hash": "f33c8018693739435ee464d65b24a93175171b170bdfe945d15271511a3492f2",
    "source": "gfx/materials/water_low.mat"
   },
   "water_low_vdepth": {
@@ -413,7 +443,7 @@
     "WATER_SHORE": 1,
     "WATER_VDEPTH": 1
    },
-   "hash": "87754cda85773fdf3c5ffa560094f1224a7dea7b8207150311ea8e7f84f28981",
+   "hash": "e7841f952bcfd2deb97b4d890c6fa4df05c0e21f7dc61420334a903250284133",
    "source": "gfx/materials/water_low.mat"
   },
   "water_low_vdepth_reef": {
@@ -424,7 +454,7 @@
     "WATER_SHORE": 1,
     "WATER_VDEPTH": 1
    },
-   "hash": "9f2292de9390e271fc2ed1900d8f9c9ba9e7b1f00f76e3e7f00905ee70870b3d",
+   "hash": "1e0f5286827941d15793e78a6c3e2511d751e75a6e3d85e048b73162dff370ba",
    "source": "gfx/materials/water_low.mat"
   }
  }

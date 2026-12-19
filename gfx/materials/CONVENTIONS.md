@@ -122,35 +122,67 @@ Uniform arrays and per-object or per-instance constants become **RGBA32F (or RGB
 ## Global slots (frame-wide values)
 
 Fog, sun, sky light, exposure, envLite and the lean sky fill are the same for every material in a frame, so they are the
-core's **global slots** (INTERFACE.md section 7), written once per frame by the game (`src/gfx/layers/frameGlobals.js`),
-not per-instance parameters. The shared includes read them through `include/globals.glsl`, chosen at compile time:
+core's **global slots** (INTERFACE.md section 7), written by the game (`src/gfx/layers/frameGlobals.js`, only the slots
+that changed), not per-instance parameters. The shared includes read them through `include/globals.glsl`, chosen at
+compile time:
 
 - `#define SG_GLOBALS 1` at the top of **both** blocks, before the first `#include`: the global slots. The material then
-  declares `{ type : sampler2d, name : gGlobals, format : float, precision : high }` (the core binds it at `MI_CREATE`;
-  never bind it yourself) and none of the per-instance fog, light or env parameters. terrain_low, street_low,
-  farfield_low, building_low (all four variants; its lean-sky values `leanK` / `leanSky` are slots 25-26 too), road_low* and path_low (#642 P3) and
-  far_city_low (#642 P2b), vehicle_low (all its outputs) and vehicle_lamp_low (#642 P6b) do this.
+  puts **`${SG_GLOBALS_PARAM}`** in its parameter list (never its own `gGlobals` declaration: `gfx/build/materials.py`
+  refuses one) and none of the per-instance fog, light or env parameters. The core delivers `gGlobals`; never set or
+  bind it. terrain_low, street_low, farfield_low, building_low (all variants; its lean-sky values `leanK` / `leanSky`
+  are slots 25-26 too), road_low* and path_low (#642 P3), far_city_low (#642 P2b), vehicle_low (all its outputs) and
+  vehicle_lamp_low (#642 P6b), crew_low and crowd_low (#642 P7), inst_std_low and lamp_pts_low (#642 P8) do this.
 - no define (`SG_GLOBALS` 0): the per-instance parameters of `params/fog.params`, `light.params`, `standard.params`, as
   S1's first materials declared them. P5b's water, cloud, deck, precipitation, stream and fall
   materials (fed by `src/gfx/layers/liteFog.js`; moving them is a follow-up).
 
-Slots 0-3 are Filament's per-view material globals (`getMaterialGlobal0..3()`: no sampler, no fetch); the rest are
-texels of the 32x1 RGBA32F globals texture (`texelFetch`). Values are written as given (no colour conversion). They are
-the same values, from the same game state, that Classic's programs take as uniforms.
+Where the values come from in the shader:
+
+- **Slots 0-3** are Filament's per-view material globals (`getMaterialGlobal0..3()`: no sampler, no fetch, nothing per
+  instance). What changes every frame belongs here: the camera's height-fog term `fogLE0` is slot 2's w.
+- **Slots 4-31**, `sgGlobal(k)`, by one of two routes, picked per output by the define `SG_GLOBALS_TEX` (materials.json;
+  `materials.py` gives `SG_GLOBALS_PARAM` the matching text, so header and GLSL always agree):
+  - `SG_GLOBALS_TEX` 0, **the default**: a uniform array, `float4[28] gGlobals` (`params/globals.params`), element i = slot
+    4 + i. **No texture read.** The core gives every instance new values only on a frame where a slot 4-31 changed (about
+    every 1.4 s in play, every frame while the time of day runs) and new instances at creation.
+  - `SG_GLOBALS_TEX` 1: the core's 32x1 RGBA32F globals texture (`params/globals_tex.params`), one `texelFetch` per read:
+    the old route, kept for comparison (`terrain_low_gtex` and `building_low_gtex`, for the globals bench only).
+
+What the texture route cost, and what the uniform route removed (`gfx/test/materials/tools/shader_size.py --owned
+--vertex`: SPIR-V instructions after spirv-opt and texture operations, static counts, colour-pass shaders):
+
+| Output | Fragment instructions | Fragment texture reads | Vertex instructions | Vertex texture reads |
+|---|---|---|---|---|
+| building_low (and _dd) | 1554 -> 1542 (1844 -> 1832) | 14 -> 5 (17 -> 8) | 386 -> 348 | 24 -> 2 |
+| building_low_f (and _fdd) | 1554 -> 1542 (1844 -> 1832) | 14 -> 5 (17 -> 8) | 627 -> 589 | 31 -> 9 |
+| far_city_low | 107 -> 101 | 5 -> 0 | 279 -> 241 | 22 -> 0 |
+| terrain_low (rot, detail, layout) | 972 -> 966 | 16 -> 11 (layout 18 -> 13, detail 17 -> 12) | 310 -> 272 | 22 -> 0 |
+| farfield_low | 267 -> 259 | 7 -> 0 | 346 -> 308 | 23 -> 1 |
+| street_low_tarmac / walk / walkfade | 1174 -> 1166 / 544 -> 536 / 710 -> 702 | 10 -> 3 / 9 -> 2 / 12 -> 5 | 301 -> 263 | 22 -> 0 |
+| road_low / _fade / _marks | 301 -> 293 / 557 -> 549 / 1805 -> 1797 | 8 -> 1 / 12 -> 5 / 28 -> 21 | 289 -> 251 (marks 576 -> 538) | 22 -> 0 (marks 34 -> 12) |
+| path_low_fade | 756 -> 748 | 13 -> 6 | 301 -> 263 | 22 -> 0 |
+| vehicle_low (blend, clip, a) | 17103 -> 17095 | 183 -> 176 | 500 -> 462 | 26 -> 4 |
+| crew_low (and _glass) | 1410 -> 1402 (1574 -> 1566) | 10 -> 3 | 1008 -> 970 | 25 -> 3 |
+| crowd_low | 251 -> 243 | 7 -> 0 | 489 -> 449 | 31 -> 8 |
+| inst_std_low (mask, blend) | 406 -> 398 (423 -> 415, 407 -> 399) | 10 -> 3 | 391 -> 353 | 26 -> 4 |
+| lamp_pts_low | 57 -> 57 | 1 -> 1 | 329 -> 291 | 22 -> 0 |
+
+`sgGlobal(k)` is for slots 4-31 (slots 0-3: `getMaterialGlobalN()` or the `G_*` macros). Values are written as given (no
+colour conversion). They are the same values, from the same game state, that Classic's programs take as uniforms.
 
 | Slot | Content | Game source (three's uniform) |
 |---|---|---|
 | 0 | xyz sun direction (world, towards the sun), w exposure | World.sun: light position - target position (`directionalLights[0].direction`); `renderer.toneMappingExposure` |
-| 1 | rgb sun colour x intensity | World.sun.color x intensity (`directionalLights[0].color`), 0 when the light is hidden |
-| 2 | rgb ambient | the scene's AmbientLights, colour x intensity (`ambientLightColor`; none today) |
+| 1 | rgb sun colour x intensity, w the crowd's clock (per view: slot 7 x travels here, every frame) | World.sun.color x intensity (`directionalLights[0].color`), 0 when the light is hidden; crowd.js `U.uCrT` (frameGlobals.js) |
+| 2 | rgb ambient, w fogLE0 (per view: the camera's height term, every frame in flight) | the scene's AmbientLights, colour x intensity (`ambientLightColor`; none today); shaders.js FOG.fogLE0 |
 | 3 | per view: x pass index (the core's: impostor capture), yzw spare | not written by the ground |
 | 4 | xyz hemisphere direction (world) | World.hemi position, normalized (`hemisphereLights[0].direction`) |
 | 5 | rgb hemisphere sky colour x intensity | World.hemi.color (`hemisphereLights[0].skyColor`) |
 | 6 | rgb hemisphere ground colour x intensity | World.hemi.groundColor (`hemisphereLights[0].groundColor`) |
-| 7 | x the crowd's clock (crowd.js `uCrT`: the World's time mod 4096), written by `src/gfx/layers/people.js` | crowd.js `U.uCrT` |
+| 7 | x the crowd's clock (crowd.js `uCrT`: the World's time mod 4096). It changes every frame, so nothing writes slot 7 itself: it travels in slot 1's w and `sgGlobal(7)` reads it there | crowd.js `U.uCrT`, sent by `frameGlobals.js` |
 | 8, 9 | reserved (weather, camera origin: INTERFACE.md section 7) | |
 | 10 | fogLin: rgb fog colour, a fogNear (< 0: the lite fog) | scene.fog color / near (`fogColor`, `fogNear`) |
-| 11 | fogMode: x fogFar, y fogLite, z fogLE0 | scene.fog far; shaders.js FOG.fogLite, fogLE0 |
+| 11 | fogMode: x fogFar, y fogLite, z 0 (fogLE0 is slot 2 w; `G_FOGMODE` puts it back in z) | scene.fog far; shaders.js FOG.fogLite |
 | 12 | fogSun: xyz sun direction (world) | FOG.fogSunDir |
 | 13-19 | fogLA, fogLB, fogLC, fogLP, fogLZ, fogLExt, fogLGlow (xyz) | FOG.* (setLiteFog's per-frame sums) |
 | 20 | fogLSF: xy fogLSunH, zw fogLF | FOG.fogLSunH, FOG.fogLF |
@@ -161,7 +193,8 @@ the same values, from the same game state, that Classic's programs take as unifo
 | 26 | leanK | LEAN_U.uLeanK |
 | 27-31 | free | |
 
-Renaming or moving a slot touches `include/globals.glsl`, this table and `frameGlobals.js` only.
+Renaming or moving a slot touches `include/globals.glsl`, this table and `frameGlobals.js` only. A new value that
+changes every frame should go in a per-view slot's spare component, not in 4-31 (each change of 4-31 is a fan-out).
 
 ## Shared code (`include/`)
 
@@ -170,7 +203,7 @@ matc 1.82 resolves `#include "path"` inside `vertex` / `fragment` blocks itself,
 
 | File | Contents |
 |---|---|
-| `globals.glsl` | where the frame-wide values come from (`G_*` accessors: global slots with `SG_GLOBALS`, else parameters) |
+| `globals.glsl` | where the frame-wide values come from (`G_*` accessors, `sgGlobal(k)`: global slots with `SG_GLOBALS`, by the uniform array or, with `SG_GLOBALS_TEX`, the globals texture; else parameters) |
 | `fog_vertex.glsl` | the game's FOG_LITE (`fogLiteV`) and linear fog, per vertex |
 | `output.glsl` | ACES filmic, sRGB encode, fog apply: `finishColor()` |
 | `light_lambert.glsl` | three's Lambert at Low (sun, hemisphere, ambient), world space |

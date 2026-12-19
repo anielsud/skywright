@@ -35,9 +35,11 @@ struct C2State {
     uint32_t frameIndex = 0;          /* sg_frame calls so far (readback latency is counted in these) */
     /* globals (core_globals.inc) */
     Texture* globalsTex = nullptr;
-    float globals[SG_G_COUNT][4] = {};
-    bool globalsDirty = true;
+    alignas(16) float globals[SG_G_COUNT][4] = {};
+    bool globalsDirty = true;         /* the texture's copy is behind (texture route) */
+    bool globalsFanDirty = false;     /* a slot 4-31 changed since the last fan-out (uniform route) */
     uint32_t globalsUploads = 0;
+    uint32_t globalsFanouts = 0;      /* fan-outs since create (frames on which a slot 4-31 changed) */
 };
 
 } /* namespace (the platform hooks below are extern "C") */

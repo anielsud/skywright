@@ -1,0 +1,29 @@
+material {
+    name : sg_c2_globals_u,
+    shadingModel : unlit,
+    culling : none,
+    vertexDomain : device,
+    depthWrite : false,
+    depthCulling : false,
+    requires : [ uv0 ],
+    parameters : [
+        { type : float4[28], name : gGlobals, precision : high },
+        { type : float4, name : tint },
+        { type : float, name : which }
+    ]
+}
+
+fragment {
+    /* C2 test of the globals' uniform route (gfx/INTERFACE.md section 7) through the game's own include: slots 0-3 are
+       Filament's per-view material globals, slots 4-31 the gGlobals array the core fans out (element i = slot 4 + i;
+       the same declaration as gfx/materials/params/globals.params). */
+    #define SG_GLOBALS 1
+    #include "../../materials/include/globals.glsl"
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec4 g = materialParams.which < 0.5 ? getMaterialGlobal0()
+               : materialParams.which < 1.5 ? getMaterialGlobal3()
+               : sgGlobal(int(materialParams.which));
+        material.baseColor = vec4(g.rgb * materialParams.tint.rgb, 1.0);
+    }
+}

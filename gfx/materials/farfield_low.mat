@@ -39,7 +39,7 @@ material {
         { type : float2, name : rough, precision : high },
         { type : float4, name : farMaskO, precision : high },
         { type : sampler2d, name : farMask, format : float, precision : high },
-        { type : sampler2d, name : gGlobals, format : float, precision : high }
+        ${SG_GLOBALS_PARAM}
     ],
     variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
 }

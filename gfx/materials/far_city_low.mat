@@ -46,7 +46,7 @@ material {
     ],
     parameters : [
         { type : float3, name : diffuse, precision : high },
-        { type : sampler2d, name : gGlobals, format : float, precision : high }
+        ${SG_GLOBALS_PARAM}
     ],
     variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
 }

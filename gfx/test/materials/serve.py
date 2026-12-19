@@ -3,6 +3,9 @@
 
   python3 gfx/test/materials/serve.py                       (127.0.0.1:8920, this machine only)
   python3 gfx/test/materials/serve.py --bind 0.0.0.0        (the LAN: open http://<this Mac's IP>:8920/gfx/test/materials/ on the tablet)
+  python3 gfx/test/materials/serve.py --bench globals       (the globals bench, gfx/test/bench_globals.html, for a tablet: the
+                                                            LAN, port 8080 (else 9000), and the bench at the root URL, so
+                                                            the address to type is just http://<this Mac's IP>:8080)
 
 GET: static files from the repo root (no caching, so a rerun loads what is on disk). POST ./result (the page's
 gfx/test/materials/result): the JSON body is saved as gfx/test/materials/results/<time>_<device>.json and each screenshot
@@ -15,7 +18,17 @@ ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 OUT = os.path.join(HERE, 'results')
 
 
+BENCHES = {'globals': '/gfx/test/bench_globals.html'}
+
+
 class H(http.server.SimpleHTTPRequestHandler):
+    root = None  # (--bench: GET / redirects here)
+
+    def do_GET(self):
+        if self.root and self.path in ('/', ''):
+            self.send_response(302); self.send_header('Location', self.root); self.send_header('Content-Length', '0'); self.end_headers(); return
+        super().do_GET()
+
     extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, '.wasm': 'application/wasm', '.js': 'text/javascript', '.mjs': 'text/javascript', '.filamat': 'application/octet-stream', '.gz': 'application/octet-stream'}
 
     def log_message(self, fmt, *a):
@@ -50,16 +63,27 @@ class H(http.server.SimpleHTTPRequestHandler):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--bind', default='127.0.0.1'); ap.add_argument('--port', type=int, default=8920)
+    ap.add_argument('--bind', default=None); ap.add_argument('--port', type=int, default=None)
+    ap.add_argument('--bench', choices=sorted(BENCHES), default=None, help='serve that bench at the root URL, on the LAN, port 8080 (else 9000)')
     a = ap.parse_args()
-    http.server.ThreadingHTTPServer.allow_reuse_address = True
-    srv = http.server.ThreadingHTTPServer((a.bind, a.port), functools.partial(H, directory=ROOT))
+    if a.bench: H.root = BENCHES[a.bench]
+    bind = a.bind or ('0.0.0.0' if a.bench else '127.0.0.1')
+    http.server.ThreadingHTTPServer.allow_reuse_address = not a.bench  # (--bench: a port another server holds is skipped, not shared)
+    srv = None
+    for port in ([a.port] if a.port else [8080, 9000] if a.bench else [8920]):
+        try:
+            srv = http.server.ThreadingHTTPServer((bind, port), functools.partial(H, directory=ROOT)); a.port = port; break
+        except OSError as e:
+            print(f'port {port}: {e.strerror}', flush=True)
+    if not srv: raise SystemExit('no free port')
+    a.bind = bind
     host = a.bind
     if a.bind == '0.0.0.0':
         try:
             s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.connect(('10.255.255.255', 1)); host = s.getsockname()[0]; s.close()
         except Exception: host = '<this machine>'
-    print(f'serving {ROOT} on {a.bind}:{a.port}: open http://{host}:{a.port}/gfx/test/materials/', flush=True)
+    if a.bench: print(f'serving the {a.bench} bench on {a.bind}:{a.port}: on the tablet type  http://{host}:{a.port}  (results: gfx/test/materials/results/)', flush=True)
+    else: print(f'serving {ROOT} on {a.bind}:{a.port}: open http://{host}:{a.port}/gfx/test/materials/', flush=True)
     srv.serve_forever()
 
 

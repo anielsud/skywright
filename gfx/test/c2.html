@@ -101,7 +101,7 @@ async function main() {
   const expected = new Set(); /* errors provoked on purpose; any other error fails the last check */
   const errorsSince = (n) => { const a = gfx.errors.slice(n); a.forEach((e) => expected.add(e)); return a; };
 
-  const [mSample, mArray, mCapture, mGlobals] = await Promise.all(['c2_sample', 'c2_sample_array', 'c2_capture', 'c2_globals']
+  const [mSample, mArray, mCapture, mGlobals, mGlobalsU] = await Promise.all(['c2_sample', 'c2_sample_array', 'c2_capture', 'c2_globals', 'c2_globals_u']
     .map((n) => fetchBytes(`materials/${n}.filamat`).then((b) => gfx.createMaterial(b))));
   const quadFull = quadMesh(gfx, -1, -1, 1, 1), cube = cubeMesh(gfx);
   const nearestS = SAMPLER.make({ min: 'nearest', mag: 'nearest' });
@@ -413,6 +413,79 @@ async function main() {
   gfx.viewLayers(L.screen); for (const v of [vAlb, vNrm, vMip]) gfx.renderView(v, 'every');
   gfx.globals({ viewParams: [1, 0, 0, 0] }, vNrm); /* (the all-views globals above reset the normals pass's slot 3) */
 
+  /* ---------- 6b. globals, uniform route (the default for the game's materials): `float4[28] gGlobals`, slots 4-31,
+     fanned out by the core only on a frame where one of them changed; counted with the GL buffer uploads ---------- */
+  { const LU = 32, LUC = 64, up = { n: 0 };
+    for (const k of ['bufferSubData', 'bufferData']) { const f = WebGL2RenderingContext.prototype[k]; WebGL2RenderingContext.prototype[k] = function () { up.n++; return f.apply(this, arguments); }; }
+    const tU = mkTarget(4, 4, 'rgba32f'), tU2 = mkTarget(4, 4, 'rgba32f'), tU3 = mkTarget(4, 4, 'rgba32f');
+    const vU = gfx.createView({ target: tU.id }), vU2 = gfx.createView({ target: tU2.id }), vU3 = gfx.createView({ target: tU3.id });
+    for (const v of [vU, vU2]) { gfx.viewLayers(LU, v); gfx.camera(camAt(3), proj1, 0.5, 20, v); }
+    gfx.viewLayers(LUC, vU3); gfx.camera(camAt(3), proj1, 0.5, 20, vU3);
+    const uQuad = (x0, x1, which, layers) => { const mi = gfx.createInstance(mGlobalsU); gfx.setParam(mi, 'tint', 'float4', [1, 1, 1, 1]); gfx.setParam(mi, 'which', 'float', which);
+      return { mi, d: gfx.createDrawable({ mesh: quadMesh(gfx, x0, -1, x1, 1), mi, layers, culling: false }) }; };
+    const probes = [[-1, -0.5, 0], [-0.5, 0, 1], [0, 0.5, 5], [0.5, 1, 31]].map(([x0, x1, w]) => uQuad(x0, x1, w, LU));
+    gfx.globals({ sunDir: [0.11, 0.22, 0.33, 1], viewParams: [0.44, 0.55, 0.66, 1], 5: [0.7, 0.8, 0.9, 1], 31: [0.25, 0.5, 0.75, 1] });
+    gfx.globals({ sunDir: [0.9, 0.1, 0.2, 1] }, vU); /* per-view override of slot 0 on one view only */
+    gfx.renderView(vU); gfx.renderView(vU2);
+    const a = await read(tU.id, 0, 0, 4, 4), b = await read(tU2.id, 0, 0, 4, 4), F = (v) => v.map(Math.fround);
+    check('globals, uniform route: slot 0 per-view override, slot 3 (material global), slots 5 and 31 (the gGlobals array) reach the shader',
+      a && b && eq3(g(a, 0), F([0.9, 0.1, 0.2])) && eq3(g(a, 1), F([0.44, 0.55, 0.66])) && eq3(g(a, 2), F([0.7, 0.8, 0.9])) && eq3(g(a, 3), F([0.25, 0.5, 0.75])) &&
+      eq3(g(b, 0), F([0.11, 0.22, 0.33])) && eq3(g(b, 2), F([0.7, 0.8, 0.9])),
+      `view A ${JSON.stringify([0, 1, 2, 3].map((c) => g(a, c)))} view B ${JSON.stringify([g(b, 0), g(b, 2)])}`);
+    /* change-only fan-out: K instances on screen; the GL buffer uploads of a frame, by what changed */
+    const K = 200, many = [];
+    for (let i = 0; i < K; i++) { const x = -1 + (i % 20) * 0.1, y = -1 + ((i / 20) | 0) * 0.2;
+      const mi = gfx.createInstance(mGlobalsU); gfx.setParam(mi, 'tint', 'float4', [1, 1, 1, 1]); gfx.setParam(mi, 'which', 'float', 5);
+      many.push({ mi, d: gfx.createDrawable({ mesh: quadMesh(gfx, x, y, x + 0.08, y + 0.15), mi, layers: LUC, culling: false }) }); }
+    gfx.viewLayers(L.screen | LUC); await frames(4);
+    const live = 4 + K;
+    const uploads = async (fill) => { const out = []; for (let k = 0; k < 6; k++) await new Promise((r) => requestAnimationFrame(() => {
+      if (fill) fill(k); const u0 = up.n; gfx.frame(); frameNo++; const s = gfx.stats(); out.push({ up: up.n - u0, fan: s.globalsFanout }); r(); })); return out; };
+    const idle = await uploads(null);
+    const same = await uploads(() => gfx.globals({ 5: [0.7, 0.8, 0.9, 1], 31: [0.25, 0.5, 0.75, 1], 2: [0, 0, 0, 0.5] })); /* re-sent, unchanged */
+    const perView = await uploads((k) => gfx.globals({ 2: [0, 0, 0, 0.5 + 0.01 * (k + 1)], sunDir: [0.11, 0.22, 0.33 + 0.01 * k, 1] })); /* per-view slots only, every frame */
+    const changed = await uploads((k) => gfx.globals({ 5: [0.7, 0.8, 0.9 - 0.01 * (k + 1), 1] })); /* a frame-wide slot, every frame */
+    const base = idle[idle.length - 1].up, flat = (r) => r.every((x) => x.fan === 0 && x.up === base);
+    R.globalsUploads = { idle, same, perView, changed, liveUniformInstances: live };
+    check(`globals, uniform route: no instance given values and no extra GL buffer upload on frames with nothing new (${base} uploads per idle frame)`,
+      flat(idle.slice(2)) && flat(same), JSON.stringify({ idle: idle.map((x) => x.up), same: same.map((x) => x.up + '/' + x.fan) }));
+    check('globals, uniform route: per-view slots (0-3) changing every frame: no fan-out, no extra upload', flat(perView), JSON.stringify(perView.map((x) => x.up + '/' + x.fan)));
+    check(`globals, uniform route: a frame-wide slot changing: every live instance given it once (${live}) and one buffer upload each`,
+      changed.every((x) => x.fan === live && x.up === base + live), JSON.stringify(changed.map((x) => x.up + '/' + x.fan)));
+    /* an instance made after a change sees the current values */
+    gfx.globals({ 31: [0.125, 0.375, 0.625, 1] }); await frames(2);
+    gfx.viewLayers(LU, vU3); const late = uQuad(-1, 1, 31, LU); gfx.renderView(vU3);
+    const c = await read(tU3.id, 0, 0, 4, 4);
+    check('globals, uniform route: an instance created after a change has the current values', c && eq3(g(c, 1), F([0.125, 0.375, 0.625])), JSON.stringify(c && g(c, 1)));
+    gfx.destroyDrawable(late.d); gfx.destroyInstance(late.mi);
+    for (const x of [...many, ...probes]) { gfx.destroyDrawable(x.d); gfx.destroyInstance(x.mi); }
+    gfx.viewLayers(L.screen); await frames(2);
+    /* fan-out cost: N instances on screen (quads, the uniform material); per frame: gfx.frame() wall time, the core's own
+       CPU time, and the core's fan-out time (globalsMs), median over 40 frames each */
+    R.fanoutCost = {};
+    const lighting = (k) => { const o = {}; for (let s = 4; s <= 26; s++) o[s] = [0.3 + 0.001 * k, 0.4, 0.5, s]; return o; }; /* every lighting slot (4-26) changed */
+    const med = (a) => pct(a, 0.5);
+    for (const N of [100, 500, 2000]) {
+      const set = [];
+      for (let i = 0; i < N; i++) { const x = -1 + (i % 50) * 0.04, y = -1 + ((i / 50) | 0) * (2 / Math.ceil(N / 50));
+        const mi = gfx.createInstance(mGlobalsU); gfx.setParam(mi, 'tint', 'float4', [1, 1, 1, 1]); gfx.setParam(mi, 'which', 'float', 5 + (i % 3));
+        set.push({ mi, d: gfx.createDrawable({ mesh: quadMesh(gfx, x, y, x + 0.035, y + 0.02), mi, layers: LUC, culling: false }) }); }
+      gfx.viewLayers(L.screen | LUC); await frames(5);
+      const run = async (fill) => { const w = [], c2 = [], gm = [], fan = []; for (let k = 0; k < 40; k++) await new Promise((r) => requestAnimationFrame(() => {
+        const t0 = performance.now(); if (fill) fill(k); gfx.frame(); w.push(performance.now() - t0); const s = gfx.stats(); c2.push(s.cpuMs); gm.push(s.globalsMs); fan.push(s.globalsFanout); frameNo++; r(); }));
+        return { wallMs: med(w), coreCpuMs: med(c2), fanoutMs: med(gm), fanout: med(fan) }; };
+      const none = await run(null);
+      const lightingChange = await run((k) => gfx.globals(lighting(k)));
+      const perFrameOnly = await run((k) => gfx.globals({ 2: [0, 0, 0, 0.5 + 0.001 * k], sunDir: [0.1, 0.9, 0.1 + 0.0001 * k, 1] }));
+      R.fanoutCost[N] = { none, lightingChange, perFrameOnly, changeCostWallMs: +(lightingChange.wallMs - none.wallMs).toFixed(3) };
+      for (const x of set) { gfx.destroyDrawable(x.d); gfx.destroyInstance(x.mi); }
+      gfx.viewLayers(L.screen); await frames(2);
+    }
+    check('globals fan-out cost measured for 100, 500 and 2,000 instances (each change frame gave every instance its values; idle frames none)',
+      [100, 500, 2000].every((N) => R.fanoutCost[N].lightingChange.fanout === N && R.fanoutCost[N].none.fanout === 0 && R.fanoutCost[N].perFrameOnly.fanout === 0),
+      JSON.stringify(R.fanoutCost));
+  }
+
   /* ---------- 7. canvas: resize, resolution scale ---------- */
   { const s = gfx.resize(1280, 720, { dpr: 1, scale: 0.75 }); await frames(2);
     const e0 = errs(); const r = await read(0, 0, 0, s.width, s.height); gfx.readback(0, 0, 0, s.width + 1, 1); gfx.flush();
@@ -441,7 +514,7 @@ async function main() {
   const failed = checks.filter((c) => !c.pass);
   out.textContent = `${failed.length ? 'FAILED' : 'DONE'}  ${checks.length - failed.length}/${checks.length} checks  on ${R.renderer}  (canvas antialias ${R.contextAntialias})\n` +
     checks.map((c) => `${c.pass ? 'ok  ' : 'FAIL'} ${c.name}${c.detail ? '  [' + c.detail + ']' : ''}`).join('\n') +
-    `\nupload ms ${JSON.stringify(R.uploadMs)}\nglobals ${JSON.stringify(R.globalsCost)}\nreadback ${JSON.stringify(R.readbackLatency)}`;
+    `\nupload ms ${JSON.stringify(R.uploadMs)}\nglobals ${JSON.stringify(R.globalsCost)}\nfan-out ${JSON.stringify(R.fanoutCost)}\nreadback ${JSON.stringify(R.readbackLatency)}`;
   document.title = failed.length ? 'FAILED' : 'DONE';
 }
 main().catch((e) => { out.textContent = 'FAILED ' + (e.stack || e); document.title = 'FAILED'; console.error(e); });

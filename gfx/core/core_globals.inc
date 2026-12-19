@@ -1,18 +1,32 @@
-/* C2 globals: values every material reads each frame (sun, fog, time, camera origin...). Included by core.cpp inside
-   its anonymous namespace, after core_views.inc.
+/* C2 globals: values every material reads each frame (sun, fog, sky light, exposure...). Included by core.cpp inside
+   its anonymous namespace, after core_views.inc. gfx/INTERFACE.md section 7 is the contract.
 
    Filament has no user-defined global uniform block for custom materials. What stock 1.82 offers:
    - View::setMaterialGlobal(0..3, float4): four float4s per view, in Filament's per-view uniform block, which Filament
      uploads every frame anyway; materials read them with getMaterialGlobal0..3() (shaders/src/common_getters.glsl).
      Cost: nothing per material instance, nothing per frame beyond 64 bytes in a buffer already uploaded.
-   - Per-instance parameters: setting the same value in every material instance re-uploads each instance's uniform
-     buffer (one buffer update per instance per frame): the cost grows with the instance count (measured, see the test).
-   So the core keeps 32 float4 slots:
-   - slots 0-3 go to every view's material globals (or one view's, with GLOBALS flags = view id): the fast, per-view
-     slots for what most shaders read per vertex;
-   - all 32 slots also live in one RGBA32F 32x1 texture owned by the core, uploaded once per frame when a slot changed
-     (512 bytes), and bound by the core at MI_CREATE to every instance whose material declares `sampler2d gGlobals`.
-     Shaders read it with texelFetch (exact, no filtering). Cost: one sampler slot per material, one tiny upload. */
+   - Per-instance parameters, arrays included (MaterialInstance::setParameter(name, const T*, count): matc accepts
+     `float4[N]`, std140, a 16-byte stride). Each instance has its own uniform buffer (FMaterialInstance mUniforms);
+     UniformBuffer::setUniformArrayUntyped compares every element and marks the buffer dirty only for a real change,
+     and FEngine::prepare commits every instance each frame, which uploads the WHOLE buffer (one updateBufferObject,
+     glBufferSubData on WebGL) only if it is dirty. At draw time the buffer is bound as before (bindBufferRange per
+     draw, whatever its size), so a bigger buffer costs bytes, not calls.
+   So the core keeps 32 float4 slots and delivers them two ways:
+   - slots 0-3 go to every view's material globals (or one view's, with GLOBALS flags = view id): the per-view slots,
+     for what changes every frame or per view (the camera's height-fog term, the impostor pass index);
+   - slots 4-31 are frame-wide, delivered by ROUTE, chosen per material by how it declares `gGlobals`:
+       uniform route (the default, include/globals.glsl): `float4[N] gGlobals` (N <= 28), element i = slot 4 + i. The
+         core FANS OUT: on a frame where a slot 4-31 changed (its f32 value, not merely re-sent), every live instance
+         of such a material is given the array once (one setParameter; Filament then uploads that instance's buffer
+         once). New instances get the current values at MI_CREATE. A frame with no change costs nothing; a change
+         costs one buffer upload per instance (measured: gfx/test/c2.html, INTERFACE.md section 7). No texture read.
+       texture route (SG_GLOBALS_TEX, kept for comparison and the bench): `sampler2d gGlobals`, the core's RGBA32F
+         32x1 texture (all 32 slots; texel k = slot k), uploaded once per frame when a slot changed (512 bytes), read
+         with texelFetch. Cost: one sampler and one fetch per use. */
+
+enum SgGlobalsRoute : int8_t { SG_GR_NONE = 0, SG_GR_TEXTURE = 1, SG_GR_UNIFORM = 2 };
+constexpr uint32_t SG_G_VIEW = 4;                       /* slots 0-3: per view */
+constexpr uint32_t SG_G_ARRAY = SG_G_COUNT - SG_G_VIEW; /* uniform route: at most 28 elements, slots 4-31 */
 
 void c2GlobalsCreate() {
     auto* s = C->c2;
@@ -32,6 +46,25 @@ void c2GlobalsUpload() {
     s->globalsUploads++;
 }
 
+/* uniform route: this instance gets slots 4 .. 4 + n - 1 (Filament compares element by element: unchanged ones are
+   not even marked dirty) */
+inline void c2GlobalsGive(Mi& mi) {
+    mi.mi->setParameter<float4>("gGlobals", 8, reinterpret_cast<const float4*>(C->c2->globals[SG_G_VIEW]), mi.globalsCount);
+}
+
+/* before each frame (c2BeforeFrame): the fan-out, only on a frame where a slot 4-31 changed */
+void c2GlobalsFanOut() {
+    auto* s = C->c2;
+    C->stats.globalsFanout = 0; C->stats.globalsMs = 0;
+    if (!s->globalsFanDirty) return;
+    auto t0 = std::chrono::steady_clock::now();
+    uint32_t n = 0;
+    for (auto& mi : C->mis.v) if (mi.live && mi.globalsCount) { c2GlobalsGive(mi); n++; }
+    s->globalsFanDirty = false; s->globalsFanouts++;
+    C->stats.globalsFanout = n;
+    C->stats.globalsMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
+}
+
 void c2GlobalsDestroy() {
     if (C->c2->globalsTex) C->engine->destroy(C->c2->globalsTex);
     C->c2->globalsTex = nullptr;
@@ -39,7 +72,7 @@ void c2GlobalsDestroy() {
 
 /* new views start with the current slots 0-3 */
 void c2ViewGlobals(View* v) {
-    for (uint32_t k = 0; k < 4; k++) { auto const& g = C->c2->globals[k]; v->setMaterialGlobal(k, float4(g[0], g[1], g[2], g[3])); }
+    for (uint32_t k = 0; k < SG_G_VIEW; k++) { auto const& g = C->c2->globals[k]; v->setMaterialGlobal(k, float4(g[0], g[1], g[2], g[3])); }
 }
 
 int opGlobals(const uint8_t* p, uint32_t size, uint16_t view) {
@@ -52,33 +85,51 @@ int opGlobals(const uint8_t* p, uint32_t size, uint16_t view) {
         if (g.id >= SG_G_COUNT) { bad = fail(SG_E_VALUE, g.id, "GLOBALS[%u]: slot %u (0..%u)", i, g.id, SG_G_COUNT - 1); continue; }
         float4 v(g.v[0], g.v[1], g.v[2], g.v[3]);
         if (view) {
-            if (g.id >= 4) { bad = fail(SG_E_VALUE, g.id, "GLOBALS[%u]: slot %u is frame-wide (per-view slots are 0-3)", i, g.id); continue; }
+            if (g.id >= SG_G_VIEW) { bad = fail(SG_E_VALUE, g.id, "GLOBALS[%u]: slot %u is frame-wide (per-view slots are 0-3)", i, g.id); continue; }
             only.v->setMaterialGlobal(g.id, v);
             continue;
         }
-        memcpy(C->c2->globals[g.id], g.v, 16);
-        C->c2->globalsDirty = true;
-        if (g.id < 4) {
+        if (g.id < SG_G_VIEW) { /* per view: Filament's per-view block, uploaded every frame anyway (set even if unchanged: a
+                                   per-view override is undone by an all-views record with the same value) */
             C->view->setMaterialGlobal(g.id, v);
             for (auto& x : C->c2->views.v) if (x.live) x.v->setMaterialGlobal(g.id, v);
         }
+        if (!memcmp(C->c2->globals[g.id], g.v, 16)) continue; /* re-sent, not changed (the f32 value) */
+        memcpy(C->c2->globals[g.id], g.v, 16);
+        C->c2->globalsDirty = true;
+        if (g.id >= SG_G_VIEW) C->c2->globalsFanDirty = true;
     }
     return bad;
 }
 
-/* MI_CREATE hook: bind the globals texture where the material declares it */
-void c2MiCreated(uint32_t miId) {
-    Mi* mi = C->mis.get(miId);
-    Mat* m = mi ? C->materials.get(mi->material) : nullptr;
-    if (!m || !C->c2->globalsTex || !m->m->hasParameter("gGlobals")) return;
+/* the route a material declares (looked up once per material) */
+int8_t c2GlobalsRoute(Mat* m, uint32_t matId) {
+    if (m->globals >= 0) return m->globals;
+    m->globals = SG_GR_NONE;
+    if (!m->m->hasParameter("gGlobals")) return m->globals;
     size_t n = m->m->getParameterCount();
     std::vector<Material::ParameterInfo> info(n); m->m->getParameters(info.data(), n);
     for (auto const& pi : info) {
         if (strcmp(pi.name, "gGlobals")) continue;
-        if (!pi.isSampler || pi.samplerType != backend::SamplerType::SAMPLER_2D) {
-            fail(SG_E_VALUE, miId, "MI_CREATE: material %u declares gGlobals, but not as sampler2d: not bound", mi->material);
-            return;
-        }
-        mi->mi->setParameter("gGlobals", C->c2->globalsTex, TextureSampler(TextureSampler::MinFilter::NEAREST, TextureSampler::MagFilter::NEAREST));
+        if (pi.isSampler && pi.samplerType == backend::SamplerType::SAMPLER_2D) m->globals = SG_GR_TEXTURE;
+        else if (!pi.isSampler && pi.type == backend::UniformType::FLOAT4 && pi.count >= 1 && pi.count <= SG_G_ARRAY) {
+            m->globals = SG_GR_UNIFORM; m->globalsCount = (uint8_t)pi.count;
+        } else fail(SG_E_VALUE, matId, "material %u declares gGlobals, but not as sampler2d or float4[1..%u]: not delivered", matId, SG_G_ARRAY);
+    }
+    return m->globals;
+}
+
+/* MI_CREATE hook: bind the globals texture, or give the current slots, where the material declares gGlobals */
+void c2MiCreated(uint32_t miId) {
+    Mi* mi = C->mis.get(miId);
+    Mat* m = mi ? C->materials.get(mi->material) : nullptr;
+    if (!m) return;
+    switch (c2GlobalsRoute(m, mi->material)) {
+        case SG_GR_TEXTURE:
+            if (C->c2->globalsTex)
+                mi->mi->setParameter("gGlobals", C->c2->globalsTex, TextureSampler(TextureSampler::MinFilter::NEAREST, TextureSampler::MagFilter::NEAREST));
+            break;
+        case SG_GR_UNIFORM: mi->globalsCount = m->globalsCount; c2GlobalsGive(*mi); break;
+        default: break;
     }
 }

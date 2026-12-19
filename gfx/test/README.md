@@ -64,8 +64,11 @@ then `--query 'mode=sync&dir=../../.cache/gfx/s1'`. The committed set (`material
 `c2.html` checks, by reading pixels back and comparing numbers: every texture format with partial uploads, 2D
 arrays, GPU mipmaps, samplers and the anisotropy cap; the web fast upload path (canvas / ImageBitmap straight into
 the GL texture) against the bytes path, with timings; offscreen views (two-pass albedo + normals capture, MSAA,
-half-float, mipmapped and one-shot targets, same-frame use); readback latency; globals and their cost with 1,000
-material instances; canvas resize. It prints one line per check and the timings. `?aa=0` creates the canvas
+half-float, mipmapped and one-shot targets, same-frame use); readback latency; globals: both routes reach the shader
+(the texture route, `materials/c2_globals.mat`, and the uniform route through the game's own include,
+`materials/c2_globals_u.mat`), the per-view override, change-only fan-out (GL buffer uploads counted: none on a frame
+with nothing new or with only per-view slots changing, one per instance on a change), an instance made after a change,
+and the fan-out's cost with 100, 500 and 2,000 instances; canvas resize. It prints one line per check and the timings. `?aa=0` creates the canvas
 without MSAA, `?iter=N` sets the upload sample count.
 
 ```sh
@@ -80,8 +83,8 @@ The page runs the owned materials on stock Filament's web build, not on the core
 
 - **Global slots.** `terrain_low*`, `street_low*`, `farfield_low` and `building_low*` read the frame-wide fog, sun,
   sky light, exposure, envLite and lean-sky values from the core's global slots (`SG_GLOBALS 1`,
-  `gfx/materials/CONVENTIONS.md` "Global slots"): Filament's per-view material globals 0-2 plus the `gGlobals`
-  texture, which the core binds. `bind.js` still sets them as per-instance parameters (`fogParams`, `lightParams`,
+  `gfx/materials/CONVENTIONS.md` "Global slots"): Filament's per-view material globals 0-2 plus the `gGlobals` array
+  (slots 4-31), which the core sets. `bind.js` still sets them as per-instance parameters (`fogParams`, `lightParams`,
   `leanK` / `leanSky`), which these materials no longer declare, and binds no `gGlobals`.
 - **Float halves for integer tables.** `layBits` (terrain, street) and `tFacU` (buildings) are now RGBA32F tables of
   16-bit halves (the core binds no RGBA32UI texture). `bind.js` still uploads them as RGBA32UI from the snapshot.
@@ -109,3 +112,21 @@ Page switches: `?roads=a|b|c|d` adds the road draws (B: owned, markings in that 
 copy is the slope between K and 2K). On the tablet the bench is one link,
 `http://<this Mac's IP>:8990/gfx/test/materials/?bench=roads`; it shows DONE and POSTs its results to serve.py
 (`gfx/test/materials/results/`).
+
+## Globals bench (`bench_globals.html`, #642): what the texture route cost per pixel
+
+A full-screen ground surface (`terrain_low`) and a full-screen building facade (`building_low`) drawn K times a frame,
+depth test and write off, with (a) the texture route (`*_gtex`: slots 4-31 by `texelFetch`) and (b) the uniform route
+(the game's outputs), the same source otherwise. K doubles until a frame takes 4 display periods (or `?kmax=`); each
+measurement is N frames at K and N at 2K, N chosen for about `?secs=4` seconds; `?rounds=6` rounds alternate a and b.
+Reported: ms per extra copy (median and min-max over rounds) per route and surface, the pictures of the two routes
+compared (they should be identical). Hands-off: DONE screen, results POSTed to the server
+(`gfx/test/materials/results/`).
+
+```sh
+python3 gfx/test/materials/serve.py --bench globals      # LAN, port 8080 (else 9000); prints the address to type
+```
+
+On the tablet type only `http://<this Mac's IP>:8080` (the root URL redirects to the bench). On this Mac:
+`python3 gfx/test/materials/serve.py --bench globals --bind 127.0.0.1`, then open `http://127.0.0.1:8080`.
+

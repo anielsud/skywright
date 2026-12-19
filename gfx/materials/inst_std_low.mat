@@ -69,7 +69,7 @@ material {
         { type : float4, name : pbr, precision : high },
         { type : float4, name : fl, precision : high },
         { type : float4, name : fl2, precision : high },
-        { type : sampler2d, name : gGlobals, format : float, precision : high }
+        ${SG_GLOBALS_PARAM}
     ],
     variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
 }
