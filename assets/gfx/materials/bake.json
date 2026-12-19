@@ -245,6 +245,42 @@
    "hash": "bf8c9078116f798ad2233079564819d65418668a56d5e8f382acbf4f117aaa42",
    "source": "gfx/materials/terrain_low.mat"
   },
+  "vehicle_lamp_low": {
+   "bytes": 9483,
+   "defines": {},
+   "hash": "a2a5cb69784f1deac24de6992c2778260d8d06ffe654d67dde954c06c9e59f01",
+   "source": "gfx/materials/vehicle_lamp_low.mat"
+  },
+  "vehicle_low": {
+   "bytes": 40492,
+   "defines": {
+    "VEH_BLEND": 0,
+    "VEH_DOUBLE": 1,
+    "VEH_PARTS": 1
+   },
+   "hash": "b874ab0c4cea81315f0d5b0e1aba26ff8add9699ef871eaa45a9957499ea5bb7",
+   "source": "gfx/materials/vehicle_low.mat"
+  },
+  "vehicle_low_a": {
+   "bytes": 40033,
+   "defines": {
+    "VEH_BLEND": 0,
+    "VEH_DOUBLE": 1,
+    "VEH_PARTS": 0
+   },
+   "hash": "e7cc7c3fb16dcc88bf14e270d81abda8fa9b787905a15b8db5fd29165b0c7a18",
+   "source": "gfx/materials/vehicle_low.mat"
+  },
+  "vehicle_low_blend": {
+   "bytes": 41416,
+   "defines": {
+    "VEH_BLEND": 1,
+    "VEH_DOUBLE": 1,
+    "VEH_PARTS": 1
+   },
+   "hash": "9fc894cd3b7bbf4d82e74c7a07a08c4f814574a5ba682ef821abc196789cf2b3",
+   "source": "gfx/materials/vehicle_low.mat"
+  },
   "water_low": {
    "bytes": 20418,
    "defines": {
