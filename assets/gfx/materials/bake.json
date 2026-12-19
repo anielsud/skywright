@@ -75,19 +75,43 @@
    "source": "gfx/materials/cloud_low.mat"
   },
   "crew_low": {
-   "bytes": 27393,
+   "bytes": 27465,
    "defines": {
-    "CREW_GLASS": 0
+    "CREW_CLEAR": 0,
+    "CREW_GLASS": 0,
+    "CREW_GOLD": 0
    },
-   "hash": "81a6c297cb6ad6c60bba7416e01a01e7f907a4d17c149b7e146dde7be37047f4",
+   "hash": "d4fcf30b0dbbd7d942f737e1e4d1296f74030435f9af943f82be3763e48f50f2",
+   "source": "gfx/materials/crew_low.mat"
+  },
+  "crew_low_clear": {
+   "bytes": 24875,
+   "defines": {
+    "CREW_CLEAR": 1,
+    "CREW_GLASS": 0,
+    "CREW_GOLD": 0
+   },
+   "hash": "cfe7ef806283d4594158bbebef4d5f3f4c179d13cb0315334e0b375706f70c1d",
    "source": "gfx/materials/crew_low.mat"
   },
   "crew_low_glass": {
-   "bytes": 29433,
+   "bytes": 26678,
    "defines": {
-    "CREW_GLASS": 1
+    "CREW_CLEAR": 0,
+    "CREW_GLASS": 1,
+    "CREW_GOLD": 0
    },
-   "hash": "7d08cfbfeb59b34201682289ce59b4268ce0bb4e658c5537ac157fe43d55803d",
+   "hash": "44f95e8fe9e03a4949242adf723a01552f9ffc81fd9d55a339d07677148e718e",
+   "source": "gfx/materials/crew_low.mat"
+  },
+  "crew_low_gold": {
+   "bytes": 17056,
+   "defines": {
+    "CREW_CLEAR": 0,
+    "CREW_GLASS": 0,
+    "CREW_GOLD": 1
+   },
+   "hash": "621f57bfd8e3897220c6acca390f22b0c2433cb0cfdbdf6080650aea91dc6643",
    "source": "gfx/materials/crew_low.mat"
   },
   "crowd_low": {

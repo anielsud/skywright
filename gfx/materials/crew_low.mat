@@ -46,18 +46,24 @@
 //   emissive    float3
 //   cabinSun    float4 (xyz uCabinSunDir world, w uCabinSunBake)
 //   heatA, heatB, heatC  float4 (uHeatFwd + uHeatLen, uHeatAxis + uHeatC, uHeatNose + uHeatAmb; uHeatC <= 150: off)
-//   irid        float4 (iridescence, iridescenceIOR, iridescenceThicknessRange[1], -): CREW_GLASS only
+//   irid        float4 (iridescence, iridescenceIOR, iridescenceThicknessRange[1], opacity): xyz CREW_GLASS only, w
+//               CREW_CLEAR only (the material's opacity)
 // OUTPUTS: crew_low (every opaque slot), crew_low_glass (CREW_GLASS 1: crew_glass, the visors and lenses: three's
-//   thin-film iridescence in the Fresnel of the direct and the indirect specular, as three r170 computes it)
+//   thin-film iridescence in the Fresnel of the direct and the indirect specular, as three r170 computes it),
+//   crew_low_clear (CREW_CLEAR 1: crew_clear and crew_tint, the astronaut's bubble and gold sun visor: crew.js
+//   clearMaterial, premultiplied glass whose alpha rises to 0.85 at grazing angles, its reflections added on top;
+//   blended ONE, ONE_MINUS_SRC_ALPHA, no depth write), crew_low_gold (CREW_GOLD 1: crew_gold, the visor's gold film:
+//   crew.js goldFilmMaterial, a MeshBasicMaterial multiplying what is behind it by its colour, unfogged, not tone
+//   mapped; blended ZERO, SRC_COLOR). The header's blending and depth write by template: CREW_BLEND, CREW_DEPTHW.
 //   gGlobals: the core's globals texture (bound by the core): fog, sun, hemisphere, ambient, envLite, exposure
 
 material {
     name : crew_low,
     shadingModel : unlit,
     culling : back,
-    depthWrite : true,
+    depthWrite : ${CREW_DEPTHW},
     depthCulling : true,
-    blending : opaque,
+    blending : ${CREW_BLEND},
     vertexDomain : object,
     flipUV : false,
     requires : [ uv0, uv1, custom0, custom1, custom2, custom3 ],
@@ -227,13 +233,24 @@ fragment {
 
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
+#if CREW_GOLD
+        /* crew.js goldFilmMaterial: MeshBasicMaterial, vertex colours, no lights, no fog, no tone mapping (three still
+           encodes to sRGB); the multiply blend does the rest */
+        material.baseColor = vec4(srgbEncode(materialParams.matA.rgb * variable_vCol.rgb), 1.0);
+#else
         highp vec3 vRest = vec3(getUV0(), getUV1().x);
         float slot = floor(variable_vFogB.w + 0.5);
         int si = int(slot);
         vec4 kA = texelFetch(materialParams_kinds, ivec2(0, si), 0);
         vec4 kS = texelFetch(materialParams_kinds, ivec2(1, si), 0);
         vec4 kC = texelFetch(materialParams_kinds, ivec2(2, si), 0);
+#if CREW_GLASS || CREW_CLEAR
+        /* (glass and the helmet: no bump and no sheen, as three's programs for them have none: kindOf gives these slots
+           no bump kind and their sheen is 0; constants here, so the compiler drops those paths and the sheen fetch) */
+        float kind = 99.0;
+#else
         float kind = kC.z;
+#endif
         highp mat4 vfw = getViewFromWorldMatrix();
         highp vec3 viewPos = (vfw * vec4(getWorldPosition(), 1.0)).xyz;
         vec3 diffuseColor = materialParams.matA.rgb * variable_vCol.rgb;
@@ -275,7 +292,11 @@ fragment {
         vec3 specularColor = mix(vec3(min(pow2((ior - 1.0) / (ior + 1.0)), 1.0) * kA.z), diffuseColor, metalnessFactor);
         float clearcoat = kC.x * (1.0 - heatHot);
         float ccRough = min(max(kC.y, 0.0525) + geometryRoughness, 1.0);
+#if CREW_GLASS || CREW_CLEAR
+        vec3 sheenColor = vec3(0.0);
+#else
         vec3 sheenColor = kS.rgb;
+#endif
         float sheenRough = clamp(kS.a, 0.07, 1.0);
 #if CREW_GLASS
         vec4 ir = materialParams.irid; /* (iridescence, its IOR, the thickness range's maximum, -) */
@@ -333,6 +354,17 @@ fragment {
         outgoing = outgoing * (1.0 - 0.157 * max3(sheenColor)) + sheenSpecularDirect + sheenSpecularIndirect;
         vec3 Fcc = F_Schlick(vec3(0.04), 1.0, clamp(dot(Ncc, V), 0.0, 1.0));
         outgoing = outgoing * (1.0 - clearcoat * Fcc) + (clearcoatSpecularDirect + clearcoatSpecularIndirect) * clearcoat;
+#if CREW_CLEAR
+        /* crew.js clearMaterial's opaque_fragment: the diffuse share faded by the alpha, the reflections added whole
+           (premultiplied), then three's tone mapping and encoding, and the fog mixed in by the alpha */
+        vec3 totalDiffuse = directDiffuse + indirectDiffuse;
+        float fres = pow(1.0 - clamp(abs(dot(normalize(viewPos), normal)), 0.0, 1.0), 4.0);
+        float ga = mix(materialParams.irid.w, 0.85, fres);
+        vec3 enc = srgbEncode(acesFilmic(totalDiffuse * ga + max(outgoing - totalDiffuse, 0.0)));
+        material.baseColor = vec4(mix(enc, enc * variable_vFogA.rgb + variable_vFogB.rgb, ga), ga);
+#else
         material.baseColor = finishColor(outgoing, variable_vFogA.rgb, variable_vFogB.rgb);
+#endif
+#endif
     }
 }
