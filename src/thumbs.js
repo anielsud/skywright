@@ -137,6 +137,7 @@ class Studio {
 
 // ---------- the queue ----------
 let renderer = null, studio = null, queue = [], busy = false;
+// (r: the game's renderer, or, in New mode (#642, gfx/mode.js), a function that makes the thumbnails' own, called for the first one drawn)
 export function initThumbs(r) { renderer = r; }
 // A picture of the design, as a data URL (null if it couldn't be drawn). Drawn after whatever was asked for before
 // it, one per frame. alive(): false once nobody wants it any more (its menu was closed): then it is skipped (null).
@@ -152,7 +153,7 @@ function pump() {
     const job = queue.shift();
     let url = null;
     if (job && (!job.alive || job.alive())) {
-      try { studio ??= new Studio(renderer); url = await studio.draw(job.design, job.size, job.quality); } catch (e) { console.warn('thumbnail', e); }
+      try { if (typeof renderer === 'function') renderer = renderer(); studio ??= new Studio(renderer); url = await studio.draw(job.design, job.size, job.quality); } catch (e) { console.warn('thumbnail', e); }
     }
     job?.resolve(url);
     busy = false; pump();
