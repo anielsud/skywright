@@ -46,22 +46,24 @@ export function stdLayout(g, nv = g.attributes.position.count) {
   ];
   return { attributes, buffers: [f32(A.position, 3), f32(A.normal, 3), f32(A.uv, 2), col], vertexCount: nv };
 }
-function indexOf(g) {
+export function indexOf(g) {
   const n = g.attributes.position.count;
   if (g.index) { const a = g.index.array; return n > 65535 || a instanceof Uint32Array ? Uint32Array.from(a) : Uint16Array.from(a); }
   return n > 65535 ? Uint32Array.from({ length: n }, (_, i) => i) : Uint16Array.from({ length: n }, (_, i) => i);
 }
-function boxOf(g) { g.boundingBox || g.computeBoundingBox(); const b = g.boundingBox, c = b.getCenter(new THREE.Vector3()), h = b.getSize(new THREE.Vector3()).multiplyScalar(0.5); return { center: [c.x, c.y, c.z], half: [h.x + 1e-3, h.y + 1e-3, h.z + 1e-3] }; }
+export function boxOf(g) { g.boundingBox || g.computeBoundingBox(); const b = g.boundingBox, c = b.getCenter(new THREE.Vector3()), h = b.getSize(new THREE.Vector3()).multiplyScalar(0.5); return { center: [c.x, c.y, c.z], half: [h.x + 1e-3, h.y + 1e-3, h.z + 1e-3] }; }
 
 // a three material's values as inst_std_low's parameters and render state (one material instance)
-function stdParams(kit, mi, m, white, { paint = false, instColor = false, vertexColors = !!m.vertexColors } = {}) {
+export function stdParams(kit, mi, m, white, { paint = false, instColor = false, vertexColors = !!m.vertexColors } = {}) {
   const g = kit.gfx, lit = !!m.isMeshStandardMaterial, c = m.color || new THREE.Color(1, 1, 1), e = m.emissive ? m.emissive.clone().multiplyScalar(m.emissiveIntensity ?? 1) : new THREE.Color(0, 0, 0);
-  const map = m.map || null, rm = m.roughnessMap || m.metalnessMap || null;
+  const map = m.map || null, rm = m.roughnessMap || m.metalnessMap || null, em = m.emissiveMap || null;
   const sent = kit.sentOf(mi);
   if ((!map || !kit.bind(mi, 'map', map)) && sent.get('map') !== 'w') { g.setTexture(mi, 'map', white, SAMPLER.make()); sent.set('map', 'w'); }
   if ((!rm || !kit.bind(mi, 'rmMap', rm)) && sent.get('rmMap') !== 'w') { g.setTexture(mi, 'rmMap', white, SAMPLER.make()); sent.set('rmMap', 'w'); }
+  if ((!em || !kit.bind(mi, 'emMap', em)) && sent.get('emMap') !== 'w') { g.setTexture(mi, 'emMap', white, SAMPLER.make()); sent.set('emMap', 'w'); }
+  let uvT = [1, 1, 0, 0]; if (map) { if (map.matrixAutoUpdate) map.updateMatrix(); const e = map.matrix.elements; uvT = [e[0], e[4], e[6], e[7]]; } /* (three's mapTransform; no rotation here) */
   kit.set(mi, [['diffuse', [c.r, c.g, c.b, m.opacity ?? 1]], ['emissive', [e.r, e.g, e.b]], ['pbr', [lit ? m.roughness ?? 1 : 1, lit ? m.metalness ?? 0 : 0, 0, 0]],
-    ['fl', [lit ? 1 : 0, map ? 1 : 0, rm && lit ? 1 : 0, paint ? 1 : 0]], ['fl2', [m.toneMapped === false ? 0 : 1, m.fog === false ? 0 : 1, vertexColors ? 1 : 0, instColor ? 1 : 0]]]);
+    ['uvT', uvT], ['fl3', [em ? 1 : 0, 0, 0, 0]], ['fl', [lit ? 1 : 0, map ? 1 : 0, rm && lit ? 1 : 0, paint ? 1 : 0]], ['fl2', [m.toneMapped === false ? 0 : 1, m.fog === false ? 0 : 1, vertexColors ? 1 : 0, instColor ? 1 : 0]]]);
   const dbl = m.side === THREE.DoubleSide;
   const st = [m.side, m.depthWrite, m.depthTest, m.polygonOffset, m.polygonOffsetFactor, m.polygonOffsetUnits, m.alphaTest].join();
   if (sent.get('state') === st) return; sent.set('state', st);
@@ -69,7 +71,7 @@ function stdParams(kit, mi, m, white, { paint = false, instColor = false, vertex
     polygonOffset: m.polygonOffset ? [m.polygonOffsetFactor, m.polygonOffsetUnits] : [0, 0], ...(m.alphaTest > 0 ? { maskThreshold: m.alphaTest } : {}) });
 }
 // a white 1x1 for samplers with nothing to read (the core binds no dummy: LAYERS.md); the layer's own
-function whiteOf(ctx) { const t = ctx.texture({ width: 1, height: 1, format: 'rgba8' }); ctx.gfx.textureData(t, new Uint8Array([255, 255, 255, 255]), { width: 1, height: 1 }); return t; }
+export function whiteOf(ctx) { const t = ctx.texture({ width: 1, height: 1, format: 'rgba8' }); ctx.gfx.textureData(t, new Uint8Array([255, 255, 255, 255]), { width: 1, height: 1 }); return t; }
 
 // an instance matrix (16 floats, column-major, at o) and colour into a record at r
 function rec(R, r, m, o, cr, cg, cb) {
@@ -79,7 +81,7 @@ function rec(R, r, m, o, cr, cg, cb) {
   R[r + 12] = cr; R[r + 13] = cg; R[r + 14] = cb; R[r + 15] = 1;
 }
 // one instanced drawable that grows: its records, count and box sent each frame it is given (absolute state)
-class Inst {
+export class Inst {
   constructor(ctx, mesh, mi, { offset = 0, count = 0xffffffff, order, blendOrder = null, r = 0, tris = 0 } = {}) {
     this.ctx = ctx; this.mesh = mesh; this.mi = mi; this.r = r; this.tris = tris; this.cap = 0; this.ins = 0; this.n = 0; this.sent = -1;
     this.d = ctx.drawable({ mesh, mi, offset, count, ...(order !== undefined ? { order } : {}) });
@@ -110,7 +112,7 @@ class Inst {
 
 // a layer's core objects destroyed before their owner is (users first: instance sets, drawables, material instances,
 // meshes), the ctx's lists kept in step (the vehicles were made again: a new World, tools/test/parity_layers/traffic.py)
-function kill(ctx, insts, meshes) {
+export function kill(ctx, insts, meshes) {
   const g = ctx.gfx, o = ctx.own, rm = (l, id) => { const k = l.indexOf(id); if (k >= 0) l.splice(k, 1); };
   for (const I of insts) if (I?.ins) { g.destroyInstances(I.ins); rm(o.instances, I.ins); }
   for (const I of insts) if (I) { g.destroyDrawable(I.d); rm(o.drawable, I.d); }
@@ -167,7 +169,7 @@ function lightsBuild(ctx, pts) {
   ctx.kit.bind(mi, 'map', pts.material.map);
   T.lights = { o: pts, mesh, mi, d, n: -1 };
 }
-function lampParams(kit, mi, m, extra = {}) {
+export function lampParams(kit, mi, m, extra = {}) {
   const c = globalThis.document?.getElementById('c'), pr = c && c.clientWidth ? c.width / c.clientWidth : 1, col = m.color;
   kit.set(mi, [['pts', [m.size, m.sizeAttenuation === false ? 0 : 1, m.opacity ?? 1, m.fog === false ? 0 : 1]], ['pts2', [(c?.height || 2) / 2, pr, extra.dim ? 1 : 0, 0]], ['color', [col.r, col.g, col.b]]]);
 }

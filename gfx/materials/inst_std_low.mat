@@ -29,7 +29,9 @@
 //              roughness, B metalness, as three's roughnessMap / metalnessMap on one texture); w paint mask: the colours
 //              tint only where rmMap's R says (trafficModels.js), else they multiply)
 //   fl2 float4 (x tone mapped (three's toneMapped); y fog (three's fog); z vertex colours; w instance colours)
-//   map, rmMap samplers (a 1x1 white where unused); inst (the instance table, bound by the core); gGlobals (the core's
+//   fl3 float4 (x emissive map (emMap, at the raw uv: an identity transform), -, -, -)
+//   uvT float4 (the map's and rmMap's uv transform: x, y scale (three's repeat), z, w offset; no rotation)
+//   map, rmMap, emMap samplers (a 1x1 white where unused); inst (the instance table, bound by the core); gGlobals (the core's
 //   globals texture: the frame-wide fog, sun, sky light, exposure and envLite values, SG_GLOBALS 1)
 //   Render state from the three material, per instance by the layer: side (cull / double-sided), polygon offset,
 //   depth write.
@@ -58,6 +60,9 @@ material {
         { type : sampler2d, name : inst, format : float, precision : high },
         { type : sampler2d, name : map, format : float, precision : high },
         { type : sampler2d, name : rmMap, format : float, precision : high },
+        { type : sampler2d, name : emMap, format : float, precision : high },
+        { type : float4, name : uvT, precision : high },
+        { type : float4, name : fl3, precision : high },
         { type : float4, name : diffuse, precision : high },
         { type : float3, name : emissive, precision : high },
         { type : float4, name : pbr, precision : high },
@@ -111,10 +116,12 @@ fragment {
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
         vec4 fl = materialParams.fl, fl2 = materialParams.fl2;
-        vec2 uv = getUV0();
+        vec2 uv0 = getUV0(), uv = uv0 * materialParams.uvT.xy + materialParams.uvT.zw; /* (the map's transform: three's mapTransform without rotation) */
         vec4 dc = materialParams.diffuse;
         vec4 rm = fl.z > 0.5 ? texture(materialParams_rmMap, uv) : vec4(1.0);
         if (fl.y > 0.5) dc *= texture(materialParams_map, uv);
+        vec3 emissive = materialParams.emissive;
+        if (materialParams.fl3.x > 0.5) emissive *= texture(materialParams_emMap, uv0).rgb;
         if (fl.w > 0.5) dc.rgb *= mix(vec3(1.0), variable_vCol.rgb, rm.r); /* (trafficModels.js: paint only where the mask says) */
         else dc.rgb *= variable_vCol.rgb;
         vec3 c;
@@ -122,7 +129,7 @@ fragment {
             vec3 N = normalize(variable_vN.xyz);
             if (!gl_FrontFacing) N = -N;
             vec3 V = normalize(getWorldCameraPosition() - getWorldPosition());
-            c = standardLight(dc.rgb, materialParams.pbr.x * rm.g, materialParams.pbr.y * rm.b, N, N, V, materialParams.emissive);
+            c = standardLight(dc.rgb, materialParams.pbr.x * rm.g, materialParams.pbr.y * rm.b, N, N, V, emissive);
         } else c = dc.rgb;
         /* three at Low: tone mapping (unless toneMapped is off), sRGB encoding, then the game's fog (c * T + I) */
         vec3 e = fl2.x > 0.5 ? srgbEncode(acesFilmic(c)) : srgbEncode(max(c, vec3(0.0)));
