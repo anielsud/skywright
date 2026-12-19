@@ -40,7 +40,7 @@ class H(http.server.SimpleHTTPRequestHandler):
         for run in r.get('runs', []):
             u = run.pop('screenshot', None)
             if u and u.startswith('data:image/png;base64,'):
-                p = f"{stem}_{run.get('pose')}_{run.get('label')}.png"
+                p = re.sub(r'[^A-Za-z0-9_.-]+', '-', f"{stem}_{run.get('pose')}_{run.get('label')}") + '.png'
                 open(os.path.join(OUT, p), 'wb').write(base64.b64decode(u.split(',', 1)[1])); run['screenshotFile'] = p; shots.append(p)
         open(os.path.join(OUT, stem + '.json'), 'w').write(json.dumps(r, indent=1))
         print(f'saved results/{stem}.json and {len(shots)} screenshots', flush=True)
