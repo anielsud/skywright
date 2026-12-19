@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>skygfx points lines</title>
+<style>
+  body { margin: 0; background: #111; color: #ddd; font: 13px/1.4 ui-monospace, Menlo, monospace; }
+  canvas { display: block; width: 1280px; height: 720px; }
+  #out { padding: 8px 12px; white-space: pre; }
+</style>
+</head>
+<body>
+<canvas id="view" width="1280" height="720"></canvas>
+<div id="out">loading…</div>
+<script type="module">
+/* C2e points and lines on WebGL 2 through stock Filament (primitive POINTS / LINES / LINE_STRIP).
+   Points: additive round sprites with a per-point size written to gl_PointSize from the material (custom0.x)
+   and colour; lamps of 2..48 px. Probes: a 48 px lamp lit at its centre and at radius 15 px, dark at 30 px
+   (size honoured) and dark in the corner of its square (round through gl_PointCoord). Lines: rain as 20,000
+   LINES segments, a 1 px line and a line strip probed; the GL line width range is reported (WebGL: only 1).
+   Timing: 20,000 lamps + 20,000 rain segments, rain moved every frame with a whole-buffer MESH_DATA. */
+import { Q, canvas, ortho, lookAtModel, start, materials, pixel, near, check, draw, loop, finish, failed } from './lib.js';
+
+const NP = +Q.get('points') || 20000, NL = +Q.get('lines') || 20000;
+
+async function main() {
+  const { gfx, initMs } = await start();
+  const M = await materials(gfx, ['test_points', 'test_color']);
+  const g = canvas.getContext('webgl2');
+  const caps = { pointSize: Array.from(g.getParameter(g.ALIASED_POINT_SIZE_RANGE)), lineWidth: Array.from(g.getParameter(g.ALIASED_LINE_WIDTH_RANGE)) };
+  gfx.clear([0, 0, 0, 1]);
+  /* pixel-exact ortho: 1 unit = 1 px, origin top-left, y down */
+  const W = canvas.width, H = canvas.height;
+  gfx.camera(lookAtModel([0, 0, 10], [0, 0, 0]), ortho(0, W, -H, 0, 1, 100), 1, 100);
+  const P = (x, y) => [x + 0.5, -(y + 0.5)]; /* pixel centre -> world */
+
+  /* ---- points: interleaved position f32x3 | colour u8x4 | size f32 (custom0 as f32x1) = 20 bytes ---- */
+  const pts = [{ x: 200, y: 200, s: 48, c: [255, 220, 120] }, { x: 300, y: 200, s: 8, c: [120, 200, 255] }];
+  for (let i = 0; i < NP; i++) pts.push({ x: 400 + (i * 37) % 860, y: 40 + ((i * 7919) % 300), s: 2 + (i % 12), c: [255, 180 + (i % 60), 80] });
+  const pb = new ArrayBuffer(pts.length * 20), pdv = new DataView(pb);
+  pts.forEach((p, i) => { const [x, y] = P(p.x, p.y), o = i * 20; pdv.setFloat32(o, x, true); pdv.setFloat32(o + 4, y, true); pdv.setFloat32(o + 8, 0, true);
+    p.c.forEach((v, k) => pdv.setUint8(o + 12 + k, v)); pdv.setUint8(o + 15, 255); pdv.setFloat32(o + 16, p.s, true); });
+  const pidx = new Uint32Array(pts.length).map((_, i) => i);
+  const pmesh = gfx.createMesh({ vertexCount: pts.length, indexCount: pts.length, indexType: 'u32', primitive: 'points', attributes: [
+      { slot: 'position', buffer: 0, type: 'f32x3', offset: 0, stride: 20 }, { slot: 'color', buffer: 0, type: 'u8x4', normalized: true, offset: 12, stride: 20 },
+      { slot: 'custom0', buffer: 0, type: 'f32x1', offset: 16, stride: 20 }],
+    buffers: [new Uint8Array(pb)], indices: pidx, aabb: { center: [W / 2, -H / 2, 0], half: [W, H, 1] } });
+  const pmi = gfx.createInstance(M.test_points); gfx.setParam(pmi, 'sizeScale', 'float', 1);
+  gfx.createDrawable({ mesh: pmesh, mi: pmi, order: 7 * 8 });
+
+  /* ---- lines: a probe line (y = 500, x 100..600), a strip (a zig-zag), then NL rain segments ---- */
+  const lv = [], lc = [], li = [];
+  const vtx = (x, y, c) => { const [wx, wy] = P(x, y); lv.push(wx, wy, 0); lc.push(...c, 255); return lv.length / 3 - 1; };
+  li.push(vtx(100, 500, [0, 255, 0]), vtx(600, 500, [0, 255, 0]));
+  for (let i = 0; i < NL; i++) { const x = 650 + (i * 53) % 600, y = 400 + (i * 31) % 280; li.push(vtx(x, y, [140, 160, 255]), vtx(x - 3, y + 14, [140, 160, 255])); }
+  const lmesh = gfx.createMesh({ vertexCount: lv.length / 3, indexCount: li.length, indexType: 'u32', primitive: 'lines', attributes: [
+      { slot: 'position', buffer: 0, type: 'f32x3' }, { slot: 'color', buffer: 1, type: 'u8x4', normalized: true }],
+    buffers: [new Float32Array(lv), new Uint8Array(lc)], indices: new Uint32Array(li), aabb: { center: [W / 2, -H / 2, 0], half: [W, H, 1] } });
+  const cmi = gfx.createInstance(M.test_color); gfx.setParam(cmi, 'tint', 'float4', [1, 1, 1, 1]);
+  gfx.setState(cmi, { cull: 'none' });
+  gfx.createDrawable({ mesh: lmesh, mi: cmi });
+  const sv = [], sc = [];
+  for (let k = 0; k <= 6; k++) { const [x, y] = P(100 + k * 60, k & 1 ? 560 : 620); sv.push(x, y, 0); sc.push(255, 80, 80, 255); }
+  const smesh = gfx.createMesh({ vertexCount: 7, indexCount: 7, primitive: 'lineStrip', attributes: [{ slot: 'position', buffer: 0, type: 'f32x3' }, { slot: 'color', buffer: 1, type: 'u8x4', normalized: true }],
+    buffers: [new Float32Array(sv), new Uint8Array(sc)], indices: new Uint16Array([0, 1, 2, 3, 4, 5, 6]), aabb: { center: [W / 2, -H / 2, 0], half: [W, H, 1] } });
+  gfx.createDrawable({ mesh: smesh, mi: cmi });
+  const setupErr = gfx.flush();
+  await draw(gfx);
+
+  const c48 = pixel(200, 200), r15 = pixel(215, 200), r30 = pixel(230, 200), corner = pixel(200 + 20, 200 + 20), small = pixel(300, 200), smallOut = pixel(306, 200);
+  check('point: per-point size honoured (48 px lamp lit at r 0 and r 15, dark at r 30)', c48[0] > 200 && r15[0] > 60 && r30[0] === 0, { c48, r15, r30 });
+  check('point: round sprite through gl_PointCoord (corner of the 48 px square is dark)', corner[0] === 0, corner);
+  check('point: an 8 px lamp is lit at its centre and dark 6 px away', small[2] > 200 && smallOut[2] === 0, { small, smallOut });
+  const on = pixel(350, 500), above = pixel(350, 498), below = pixel(350, 502);
+  check('line: drawn, 1 px wide (2 px above and below are dark)', near(on, [0, 255, 0], 3) && above[1] === 0 && below[1] === 0, { on, above, below });
+  /* the strip's first segment runs (100,620) -> (160,560): its midpoint */
+  const mid = pixel(130, 590);
+  check('line strip: drawn', mid[0] > 200, mid);
+  check('GL limits reported (WebGL 2: lines are 1 px; point sizes up to the range max)', caps.lineWidth[1] >= 1 && caps.pointSize[1] >= 48, caps);
+  check('no errors', setupErr === 0 && gfx.errors.length === 0, gfx.errors.slice(0, 4));
+
+  /* timing: rain falls (whole position buffer rewritten each frame) */
+  const pos = new Float32Array(lv);
+  const timing = await loop(gfx, { frames: 120, build: (f) => {
+    for (let i = 2 * 3; i < pos.length; i += 3) { pos[i + 1] -= 4; if (pos[i + 1] < -H) pos[i + 1] += 300; }
+    gfx.meshData(lmesh, 0, pos);
+  } });
+  await draw(gfx);
+  finish(gfx, 'points and lines', { points: pts.length, lineSegments: NL + 1, caps, initMs: +initMs.toFixed(1), timing: { rainWholeBufferPerFrame: timing } });
+}
+main().catch(failed);
+</script>
+</body>
+</html>

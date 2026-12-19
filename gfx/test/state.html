@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>skygfx state</title>
+<style>
+  body { margin: 0; background: #111; color: #ddd; font: 13px/1.4 ui-monospace, Menlo, monospace; }
+  canvas { display: block; width: 1280px; height: 720px; }
+  #out { padding: 8px 12px; white-space: pre; }
+</style>
+</head>
+<body>
+<canvas id="view" width="1280" height="720"></canvas>
+<div id="out">loading…</div>
+<script type="module">
+/* C2d material instance state (MI_STATE) and material swaps (DRAWABLE_SET_MI), checked by pixel probes on an
+   orthographic view (40 px per unit, camera on +Z looking down -Z). One cell per case, each a few unit quads.
+   Row 1 blending (by material): opaque, masked (threshold default / MI 0.2), transparent (premultiplied), add,
+   custom (three.js NormalBlending) over a grey quad. Row 2 culling: front/back-facing quads with cull back,
+   front (back faces only), none, both; doubleSided material. Row 3 depth: test off, write off, func GREATER,
+   colour write off (depth-only occluder), polygon offset (decal behind its base, pulled forward).
+   Row 4 DRAWABLE_SET_MI swap and refcounts. Then the error path. */
+import { canvas, ortho, lookAtModel, translate, rotY, quadMesh, start, materials, pixel, near, check, draw, loop, finish, failed } from './lib.js';
+import { OP } from '../../src/gfx/gfx.js';
+
+async function main() {
+  const { gfx, initMs } = await start();
+  const M = await materials(gfx, ['test_flat_opaque', 'test_flat_masked', 'test_flat_transparent', 'test_flat_add', 'test_flat_custom', 'test_flat_double']);
+  const quad = quadMesh(gfx, 1.6, 1.6);
+  const mk = (mat, tint, state) => { const mi = gfx.createInstance(M['test_flat_' + mat]); gfx.setParam(mi, 'tint', 'float4', tint); if (state) gfx.setState(mi, state); return mi; };
+  const put = (mi, x, y, z = 0, order = 8, extra = {}) => gfx.createDrawable({ mesh: quad, mi, order, transform: extra.back ? rotY(Math.PI, x, y, z) : translate(x, y, z), ...extra });
+  const toPx = (x, y) => [Math.round((x + 16) / 32 * canvas.width), Math.round((9 - y) / 18 * canvas.height)];
+  const at = (x, y) => pixel(...toPx(x, y));
+  const C255 = (c) => c.map((v) => v * 255);
+  gfx.clear([0, 0, 0, 1]);
+  gfx.camera(lookAtModel([0, 0, 20], [0, 0, 0]), ortho(-16, 16, -9, 9, 1, 100), 1, 100);
+  const grey = mk('opaque', [0.5, 0.5, 0.5, 1]);
+
+  /* ---- row 1: blending, y = 6 ---- */
+  const Y1 = 6, xs1 = [-12, -9, -6, -3, 0, 3];
+  for (const x of xs1) put(grey, x, Y1, -1, 8);
+  put(mk('opaque', [1, 0, 0, 0.5]), xs1[0], Y1, 0, 16);
+  put(mk('masked', [0, 1, 0, 0.3]), xs1[1], Y1, 0, 16);                          /* 0.3 < default 0.4: discarded */
+  put(mk('masked', [0, 1, 0, 0.3], { maskThreshold: 0.2 }), xs1[2], Y1, 0, 16); /* MI threshold 0.2: drawn */
+  put(mk('transparent', [1, 0, 0, 0.5]), xs1[3], Y1, 0, 16);
+  put(mk('add', [0.25, 0.25, 0, 1]), xs1[4], Y1, 0, 16);
+  put(mk('custom', [0, 0, 1, 0.25]), xs1[5], Y1, 0, 16);
+
+  /* ---- row 2: culling, y = 2 ---- */
+  const Y2 = 2, red = [1, 0, 0, 1];
+  put(mk('opaque', red, { cull: 'back' }), -12, Y2);                      /* front-facing, cull back: drawn */
+  put(mk('opaque', red, { cull: 'back' }), -9, Y2, 0, 8, { back: true });  /* back-facing, cull back: culled */
+  put(mk('opaque', red, { cull: 'front' }), -6, Y2, 0, 8, { back: true }); /* back faces only: drawn */
+  put(mk('opaque', red, { cull: 'front' }), -3, Y2);                       /* back faces only, front-facing: culled */
+  put(mk('opaque', red, { cull: 'none' }), 0, Y2, 0, 8, { back: true });   /* none: drawn */
+  put(mk('opaque', red, { cull: 'both' }), 3, Y2);                         /* both: nothing */
+  const dbl = gfx.createInstance(M.test_flat_double); gfx.setParam(dbl, 'tint', 'float4', [0, 1, 0, 1]); gfx.setParam(dbl, 'backTint', 'float4', [0, 0, 1, 1]);
+  gfx.setState(dbl, { doubleSided: true });
+  put(dbl, 6, Y2, 0, 8, { back: true });                                     /* double-sided: back face shows backTint */
+  put(dbl, 9, Y2);                                                           /* and the front face tint */
+
+  /* ---- row 3: depth, y = -2 ---- */
+  const Y3 = -2;
+  /* test off: red in front (z 1, channel 1), blue behind (z -1, channel 2, drawn later) with depth test off wins */
+  put(mk('opaque', [1, 0, 0, 1]), -12, Y3, 1, 8);
+  put(mk('opaque', [0, 0, 1, 1], { depthTest: false }), -12, Y3, -1, 16);
+  /* control: same with the test on: red stays */
+  put(mk('opaque', [1, 0, 0, 1]), -9, Y3, 1, 8);
+  put(mk('opaque', [0, 0, 1, 1]), -9, Y3, -1, 16);
+  /* write off: green in front written first without depth, yellow behind drawn later shows */
+  put(mk('opaque', [0, 1, 0, 1], { depthWrite: false }), -6, Y3, 1, 8);
+  put(mk('opaque', [1, 1, 0, 1]), -6, Y3, -1, 16);
+  /* func GREATER (GL convention): magenta behind red passes only because it is farther */
+  put(mk('opaque', [1, 0, 0, 1]), -3, Y3, 1, 8);
+  put(mk('opaque', [1, 0, 1, 1], { depthFunc: 'greater' }), -3, Y3, -1, 16);
+  /* colour write off: an invisible depth-only occluder in front hides a later quad behind it */
+  put(mk('opaque', [1, 1, 1, 1], { colorWrite: false }), 0, Y3, 1, 8);
+  put(mk('opaque', [0, 1, 1, 1]), 0, Y3, -1, 16);
+  /* polygon offset: a decal 0.002 behind its base (as a road marking lies on the road) is hidden without an
+     offset and drawn with one (slope -1, constant -400, three.js signs) */
+  const base = mk('opaque', [1, 1, 1, 1]);
+  put(base, 3, Y3, 0, 8); put(base, 6, Y3, 0, 8);
+  put(mk('opaque', [0, 0, 0, 1]), 3, Y3, -0.002, 16);
+  put(mk('opaque', [0, 0, 0, 1], { polygonOffset: [-1, -400] }), 6, Y3, -0.002, 16);
+
+  /* ---- row 4: DRAWABLE_SET_MI, y = -6 ---- */
+  const miA = mk('opaque', [1, 0.5, 0, 1]), miB = mk('transparent', [0, 0, 1, 0.5]);
+  const sw = put(miA, -12, -6, 0, 8);
+  gfx.flush();
+  const errSetup = gfx.errors.length;
+  await draw(gfx);
+
+  const r1 = xs1.map((x) => at(x, Y1));
+  const want1 = [[255, 0, 0], [128, 128, 128], [0, 255, 0], [191, 64, 64], [191, 191, 128], [96, 96, 159]];
+  const names1 = ['opaque', 'masked 0.3 < 0.4 discarded', 'masked MI threshold 0.2 drawn', 'transparent (premultiplied)', 'add', 'custom srcAlpha/oneMinusSrcAlpha'];
+  names1.forEach((n, i) => check(`blend ${n}`, near(r1[i], want1[i], 3), { got: r1[i], want: want1[i] }));
+  const r2 = [-12, -9, -6, -3, 0, 3, 6, 9].map((x) => at(x, Y2));
+  const want2 = [[255, 0, 0], [0, 0, 0], [255, 0, 0], [0, 0, 0], [255, 0, 0], [0, 0, 0], [0, 0, 255], [0, 255, 0]];
+  ['cull back, front-facing: drawn', 'cull back, back-facing: culled', 'cull front (back faces only), back-facing: drawn', 'cull front, front-facing: culled',
+   'cull none, back-facing: drawn', 'cull both: nothing', 'double-sided: back face (gl_FrontFacing false)', 'double-sided: front face']
+    .forEach((n, i) => check(n, near(r2[i], want2[i], 3), { got: r2[i], want: want2[i] }));
+  const r3 = [-12, -9, -6, -3, 0, 3, 6].map((x) => at(x, Y3));
+  const want3 = [[0, 0, 255], [255, 0, 0], [255, 255, 0], [255, 0, 255], [0, 0, 0], [255, 255, 255], [0, 0, 0]];
+  ['depth test off: later quad behind wins', 'depth test on (control): front quad stays', 'depth write off: later quad behind shows', 'depth func GREATER (GL sense): farther passes',
+   'colour write off: depth-only occluder hides what is behind', 'decal behind base, no offset: hidden', 'decal behind base, polygon offset: drawn']
+    .forEach((n, i) => check(n, near(r3[i], want3[i], 3), { got: r3[i], want: want3[i] }));
+
+  /* swap the material instance (opaque orange -> transparent blue over black) and back; refcounts follow */
+  gfx.setMaterial(sw, miB); await draw(gfx);
+  const swapped = at(-12, -6);
+  gfx.destroyInstance(miA); const destroyOldOk = gfx.flush() === 0;   /* no longer used: allowed */
+  const e1 = gfx.errors.length; gfx.packet.begin(OP.MI_DESTROY).u32(miB).end(); const refusedNew = gfx.flush() === 1 && gfx.errors[e1].code === 'IN_USE';
+  check('DRAWABLE_SET_MI swaps the instance (now transparent blue over black) and moves the reference', near(swapped, [0, 0, 128], 3) && destroyOldOk && refusedNew, { swapped, destroyOldOk, refusedNew });
+
+  /* timing: 200 material swaps per frame (damage swaps / LOD materials at scale) */
+  const swaps = [], miC = mk('opaque', [0.2, 0.8, 0.2, 1]), miD = mk('opaque', [0.8, 0.2, 0.2, 1]);
+  for (let i = 0; i < 200; i++) swaps.push(gfx.createDrawable({ mesh: quad, mi: miC, transform: translate(-1 + (i % 20) * 0.6, -6 - ((i / 20) | 0) * 0.25, 0, 0.3) }));
+  gfx.flush();
+  const timing = await loop(gfx, { frames: 120, build: (f) => { const mi = f & 1 ? miD : miC; for (const d of swaps) gfx.setMaterial(d, mi); } });
+
+  /* ---- errors ---- */
+  const e2 = gfx.errors.length;
+  const raw = (mi, mask, bytes = [0, 0, 0, 0, 0, 0, 0, 0], f = [0, 0, 0]) => { const P = gfx.packet.begin(OP.MI_STATE).u32(mi).u32(mask); bytes.forEach((b) => P.u8v(b)); P.f32(f[0]).f32(f[1]).f32(f[2]).end(); };
+  raw(grey, 1, [7, 0, 0, 0, 0, 0, 0, 0]);          /* cull 7 */
+  raw(grey, 256, undefined, [0, 0, 0.5]);           /* mask threshold on an opaque material */
+  raw(grey, 128, [0, 0, 0, 0, 0, 0, 1, 0]);         /* double-sided on a material without the capability */
+  raw(grey, 0x1000);                                /* unknown mask bit */
+  gfx.packet.begin(OP.MI_STATE).u32(grey).u32(1).end(); /* short record */
+  const nFail = gfx.flush(), codes = gfx.errors.slice(e2).map((e) => e.code);
+  check('MI_STATE errors reported: cull value, threshold on non-masked, double-sided without capability, unknown bit, short record',
+    nFail === 5 && codes.join() === 'VALUE,VALUE,VALUE,VALUE,RECORD', gfx.errors.slice(e2).map((e) => e.code + ': ' + e.message));
+  check('no errors during setup', errSetup === 0, gfx.errors.slice(0, errSetup));
+  await draw(gfx);
+  finish(gfx, 'state', { initMs: +initMs.toFixed(1), timing: { setMi200PerFrame: timing } });
+}
+main().catch(failed);
+</script>
+</body>
+</html>

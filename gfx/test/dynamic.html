@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>skygfx dynamic meshes</title>
+<style>
+  body { margin: 0; background: #111; color: #ddd; font: 13px/1.4 ui-monospace, Menlo, monospace; }
+  canvas { display: block; width: 1280px; height: 720px; }
+  #out { padding: 8px 12px; white-space: pre; }
+</style>
+</head>
+<body>
+<canvas id="view" width="1280" height="720"></canvas>
+<div id="out">loading…</div>
+<script type="module">
+/* C2b dynamic meshes: byte-range MESH_DATA on vertices and indices, DRAW_RANGE at scale.
+   One mesh of 200,000 vertices (50,000 quads, 250 x 200 cells of 5 x 3 px; position f32x3 | colour u8x4 =
+   16 B per vertex, 3.2 MB; 300,000 u32 indices), drawn by 500 drawables of 100 quads each.
+   Checks: a 4,096-vertex slice rewritten at a byte offset changes exactly its 1,024 quads; a 6-index range
+   rewritten (degenerate) removes one quad; DRAW_RANGE trims one drawable; range errors are refused.
+   Timing: every frame one 4,096-vertex slice (64 KB) and 500 DRAW_RANGE changes. */
+import { canvas, ortho, lookAtModel, start, materials, pixel, near, check, draw, loop, finish, failed } from './lib.js';
+
+const COLS = 250, ROWS = 200, Q = COLS * ROWS, V = 4 * Q, SLICE = 4096, ND = 500, PER = Q / ND;
+
+async function main() {
+  const { gfx, initMs } = await start();
+  const M = await materials(gfx, ['test_color']);
+  const W = canvas.width, H = canvas.height;
+  gfx.clear([0, 0, 0, 1]);
+  gfx.camera(lookAtModel([0, 0, 10], [0, 0, 0]), ortho(0, W, -H, 0, 1, 100), 1, 100);
+  const vb = new ArrayBuffer(V * 16), f = new Float32Array(vb), u8 = new Uint8Array(vb);
+  const colour = (q, c) => { for (let k = 0; k < 4; k++) u8.set(c, (4 * q + k) * 16 + 12); };
+  const base = (q) => [40 + (q % 7) * 20, 60 + ((q / COLS | 0) % 5) * 30, 120, 255];
+  for (let q = 0; q < Q; q++) {
+    const cx = 5 * (q % COLS) + 15, cy = 3 * ((q / COLS) | 0) + 60;
+    [[0.5, 0.5], [4.5, 0.5], [4.5, 2.5], [0.5, 2.5]].forEach(([dx, dy], k) => { const o = (4 * q + k) * 4; f[o] = cx + dx; f[o + 1] = -(cy + dy); f[o + 2] = 0; });
+    colour(q, base(q));
+  }
+  const idx = new Uint32Array(6 * Q);
+  for (let q = 0; q < Q; q++) idx.set([4 * q, 4 * q + 2, 4 * q + 1, 4 * q, 4 * q + 3, 4 * q + 2], 6 * q);
+  const mesh = gfx.createMesh({ vertexCount: V, indexCount: 6 * Q, indexType: 'u32', attributes: [
+      { slot: 'position', buffer: 0, type: 'f32x3', offset: 0, stride: 16 }, { slot: 'color', buffer: 0, type: 'u8x4', normalized: true, offset: 12, stride: 16 }],
+    buffers: [u8], indices: idx, aabb: { center: [W / 2, -H / 2, 0], half: [W, H, 1] } });
+  const mi = gfx.createInstance(M.test_color); gfx.setParam(mi, 'tint', 'float4', [1, 1, 1, 1]); gfx.setState(mi, { cull: 'none' });
+  const ds = [];
+  for (let j = 0; j < ND; j++) ds.push(gfx.createDrawable({ mesh, mi, offset: 6 * PER * j, count: 6 * PER }));
+  const setupErr = gfx.flush();
+  await draw(gfx);
+  const px = (q) => pixel(5 * (q % COLS) + 15 + 2, 3 * ((q / COLS) | 0) + 60 + 1);
+  check('200k-vertex mesh drawn by 500 drawables (core: 500 draws, 100k triangles)', setupErr === 0 && gfx.stats().draws === ND && gfx.stats().triangles === 2 * Q && near(px(12345), base(12345), 3), gfx.stats());
+
+  /* a 4,096-vertex slice at vertex 7 * 4096 (byte offset 458,752): quads 7168 .. 8191 turn white */
+  const s = 7;
+  for (let q = s * 1024; q < (s + 1) * 1024; q++) colour(q, [255, 255, 255, 255]);
+  gfx.meshData(mesh, 0, new Uint8Array(vb, s * SLICE * 16, SLICE * 16), s * SLICE * 16);
+  await draw(gfx);
+  const inS = [s * 1024, s * 1024 + 500, (s + 1) * 1024 - 1].map(px), outS = [s * 1024 - 1, (s + 1) * 1024].map(px);
+  check('vertex byte-range update: the 4,096-vertex slice changes exactly its 1,024 quads', inS.every((p) => near(p, [255, 255, 255], 3)) && outS.every((p, i) => near(p, base([s * 1024 - 1, (s + 1) * 1024][i]), 3)), { inS, outS });
+  /* index range: quad 20000's six indices become degenerate (all vertex 0) */
+  gfx.meshData(mesh, 'index', new Uint32Array(6), 6 * 20000 * 4);
+  await draw(gfx);
+  check('index byte-range update: one quad removed, its neighbours kept', near(px(20000), [0, 0, 0], 3) && near(px(19999), base(19999), 3) && near(px(20001), base(20001), 3), [px(19999), px(20000), px(20001)]);
+  /* DRAW_RANGE: drawable 3 (quads 300..399) keeps its first 50 */
+  gfx.drawRange(ds[3], 6 * PER * 3, 6 * 50);
+  await draw(gfx);
+  check('DRAW_RANGE trims a drawable (quad 310 kept, 360 gone) and the core counts it', near(px(310), base(310), 3) && near(px(360), [0, 0, 0], 3) && gfx.stats().triangles === 2 * Q - 100 - 2 * 0, { kept: px(310), gone: px(360), tris: gfx.stats().triangles });
+
+  const e0 = gfx.errors.length;
+  gfx.meshData(mesh, 0, new Uint8Array(32), V * 16 - 16);                          /* past the end */
+  gfx.meshData(mesh, 0, new Uint8Array(16), 6);                                    /* misaligned offset */
+  gfx.meshData(mesh, 'index', new Uint32Array([V]), 0);                             /* index out of range */
+  gfx.drawRange(ds[0], 6 * Q - 3, 6);                                               /* range past the indices */
+  const nf = gfx.flush(), codes = gfx.errors.slice(e0).map((e) => e.code);
+  check('range errors refused: past the end, misaligned, index >= vertexCount, draw range past the indices', nf === 4 && codes.every((c) => c === 'VALUE'), gfx.errors.slice(e0).map((e) => e.message));
+
+  /* timing: one 4,096-vertex slice + 500 DRAW_RANGE changes per frame */
+  const timing = await loop(gfx, { frames: 120, build: (fr) => {
+    const sl = (fr * 13) % (V / SLICE | 0), b = sl * SLICE * 16;
+    for (let q = sl * 1024; q < (sl + 1) * 1024; q++) colour(q, [(fr * 5) & 255, 128, 255 - ((fr * 5) & 255), 255]);
+    gfx.meshData(mesh, 0, new Uint8Array(vb, b, SLICE * 16), b);
+    for (let j = 0; j < ND; j++) gfx.drawRange(ds[j], 6 * PER * j, 6 * (1 + ((j + fr) % PER)));
+  } });
+  for (let j = 0; j < ND; j++) gfx.drawRange(ds[j], 6 * PER * j, 6 * PER);
+  await draw(gfx);
+  check('no errors in the timed frames', gfx.errors.length === e0 + 4, gfx.errors.slice(e0 + 4, e0 + 8));
+  finish(gfx, 'dynamic meshes', { vertices: V, bytes: V * 16, initMs: +initMs.toFixed(1), timing: { slice4096And500DrawRangesPerFrame: timing } });
+}
+main().catch(failed);
+</script>
+</body>
+</html>

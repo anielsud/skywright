@@ -28,6 +28,7 @@
 #include <math/mat4.h>
 
 #include <chrono>
+#include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -50,7 +51,9 @@ static_assert(sizeof(SgTextureData) == 36, "texture data");
 static_assert(sizeof(SgParamBind) == 12, "param bind");
 static_assert(sizeof(SgMiParam) == 12, "mi param");
 static_assert(sizeof(SgMiTexture) == 16, "mi texture");
-static_assert(sizeof(SgMiState) == 24, "mi state");
+static_assert(sizeof(SgMiState) == 28, "mi state");
+static_assert(sizeof(SgInstancesCreate) == 52, "instances create");
+static_assert(sizeof(SgInstancesBounds) == 28, "instances bounds");
 static_assert(sizeof(SgDrawableCreate) == 92, "drawable create");
 static_assert(sizeof(SgCamera) == 280, "camera");
 static_assert(sizeof(SgClear) == 24, "clear");
@@ -97,6 +100,8 @@ struct Mi {
     uint32_t material = 0;
     std::vector<uint32_t> textures; /* by param id: bound texture id (for refcounts) */
     uint32_t refs = 0;
+    uint32_t instanceSet = 0;       /* C2: instance set whose row texture is bound here (then used by one drawable only) */
+    int instanceParam = -1;         /* C2: ... under this sampler param id */
 };
 struct Drawable {
     bool live = false;
@@ -106,6 +111,7 @@ struct Drawable {
     uint8_t layers = 1, order = 0;
     bool visible = true;
     uint32_t denseIndex = 0;
+    uint32_t instances = 0;         /* C2: instance set id, 0 = drawn once */
 };
 
 template<typename T>
@@ -513,6 +519,8 @@ int opMiTexture(const uint8_t* p, uint32_t size) {
     Param* q = boundParam(mi, h.param);
     if (!q || !q->sampler) return fail(SG_E_VALUE, h.mi, "MI_TEXTURE: param id %u is not a bound sampler", h.param);
     Tex* t = C->textures.get(h.texture);
+    if (mi->instanceSet && int(h.param) == mi->instanceParam) /* C2 */
+        return fail(SG_E_IN_USE, h.mi, "MI_TEXTURE: param %u of instance %u holds the rows of instances %u", h.param, h.mi, mi->instanceSet);
     if (!t) return fail(SG_E_DEAD, h.mi, "MI_TEXTURE: texture %u not live", h.texture);
     mi->mi->setParameter(q->name.c_str(), q->name.size(), t->t, samplerFrom(h.sampler));
     if (h.param >= mi->textures.size()) mi->textures.resize(h.param + 1, 0);
@@ -548,6 +556,7 @@ int opDrawableCreate(const uint8_t* p, uint32_t size) {
     if (!m) return fail(SG_E_DEAD, h.id, "DRAWABLE_CREATE: mesh %u not live", h.mesh);
     Mi* mi = C->mis.get(h.mi);
     if (!mi) return fail(SG_E_DEAD, h.id, "DRAWABLE_CREATE: instance %u not live", h.mi);
+    if (mi->instanceSet) return fail(SG_E_IN_USE, h.id, "DRAWABLE_CREATE: instance %u holds the rows of instances %u", h.mi, mi->instanceSet); /* C2 */
     if (h.scene > 1) return fail(SG_E_UNSUPPORTED, h.id, "DRAWABLE_CREATE: scene %u (only the main scene)", h.scene);
     if (h.order > 63) return fail(SG_E_VALUE, h.id, "DRAWABLE_CREATE: order %u > 63", h.order);
     uint32_t count = h.count == SG_WHOLE ? (h.offset <= m->indexCount ? m->indexCount - h.offset : 0) : h.count;
@@ -593,6 +602,7 @@ int opDrawableDestroy(const uint8_t* p, uint32_t size) {
     SgId h; if (size != sizeof h) return fail(SG_E_RECORD, 0, "DRAWABLE_DESTROY: size"); memcpy(&h, p, 4);
     Drawable* d = C->drawables.get(h.id);
     if (!d) return fail(SG_E_DEAD, h.id, "DRAWABLE_DESTROY: drawable %u not live", h.id);
+    if (d->instances) return fail(SG_E_IN_USE, h.id, "DRAWABLE_DESTROY: drawable %u has instances %u (destroy them first)", h.id, d->instances); /* C2 */
     destroyDrawable(h.id, d);
     return SG_OK;
 }
@@ -689,14 +699,19 @@ int opDrawRange(const uint8_t* p, uint32_t size) {
     return SG_OK;
 }
 
-int opDrawOrder(const uint8_t* p, uint32_t size) {
+int opDrawOrder(const uint8_t* p, uint32_t size, uint16_t flags) {
     SgDrawOrder h; if (size != sizeof h) return fail(SG_E_RECORD, 0, "DRAW_ORDER: size"); memcpy(&h, p, sizeof h);
     Drawable* d = C->drawables.get(h.drawable);
     if (!d) return fail(SG_E_DEAD, h.drawable, "DRAW_ORDER: drawable %u not live", h.drawable);
-    if (h.order > 63) return fail(SG_E_VALUE, h.drawable, "DRAW_ORDER: %u > 63", h.order);
+    /* bits 0-5 channel/priority, 16-30 blend order (C2); record flags SG_ORDER_GLOBAL_BLEND */
+    if (h.order & 0x8000FFC0u) return fail(SG_E_VALUE, h.drawable, "DRAW_ORDER: 0x%08x has bits outside 0-5 and 16-30", h.order);
+    if (flags & ~SG_ORDER_GLOBAL_BLEND) return fail(SG_E_VALUE, h.drawable, "DRAW_ORDER: flags 0x%x", flags);
     auto& rm = C->engine->getRenderableManager(); auto ri = rm.getInstance(d->e);
-    rm.setChannel(ri, uint8_t(h.order >> 3)); rm.setPriority(ri, uint8_t(h.order & 7));
-    d->order = uint8_t(h.order);
+    uint32_t order = h.order & 63;
+    rm.setChannel(ri, uint8_t(order >> 3)); rm.setPriority(ri, uint8_t(order & 7));
+    rm.setBlendOrderAt(ri, 0, uint16_t(h.order >> 16));
+    rm.setGlobalBlendOrderEnabledAt(ri, 0, (flags & SG_ORDER_GLOBAL_BLEND) != 0);
+    d->order = uint8_t(order);
     return SG_OK;
 }
 
@@ -708,6 +723,10 @@ int opDrawLayers(const uint8_t* p, uint32_t size) {
     applyLayerMask(*d);
     return SG_OK;
 }
+
+/* ---- C2 drawing features (separate files, same translation unit) ---- */
+#include "instancing.inl"
+#include "drawstate.inl"
 
 int dispatch(uint16_t op, uint16_t flags, const uint8_t* p, uint32_t size) {
     switch (op) {
@@ -734,10 +753,17 @@ int dispatch(uint16_t op, uint16_t flags, const uint8_t* p, uint32_t size) {
         case SG_OP_XFORM_RANGE: return opXformRange(p, size);
         case SG_OP_VISIBILITY: return opVisibility(p, size);
         case SG_OP_DRAW_RANGE: return opDrawRange(p, size);
-        case SG_OP_DRAW_ORDER: return opDrawOrder(p, size);
+        case SG_OP_DRAW_ORDER: return opDrawOrder(p, size, flags);
         case SG_OP_DRAW_LAYERS: return opDrawLayers(p, size);
-        case SG_OP_TEXTURE_MIPMAPS: case SG_OP_MATERIAL_COMPILE: case SG_OP_MI_STATE: case SG_OP_DRAWABLE_SET_MI:
-        case SG_OP_INSTANCES_CREATE: case SG_OP_INSTANCES_XFORMS: case SG_OP_INSTANCES_COUNT: case SG_OP_INSTANCES_DESTROY:
+        /* C2 drawing features */
+        case SG_OP_MI_STATE: return opMiState(p, size);
+        case SG_OP_DRAWABLE_SET_MI: return opDrawableSetMi(p, size);
+        case SG_OP_INSTANCES_CREATE: return opInstancesCreate(p, size);
+        case SG_OP_INSTANCES_DATA: return opInstancesData(p, size);
+        case SG_OP_INSTANCES_COUNT: return opInstancesCount(p, size);
+        case SG_OP_INSTANCES_DESTROY: return opInstancesDestroy(p, size);
+        case SG_OP_INSTANCES_BOUNDS: return opInstancesBounds(p, size);
+        case SG_OP_TEXTURE_MIPMAPS: case SG_OP_MATERIAL_COMPILE:
         case SG_OP_SKIN_CREATE: case SG_OP_SKIN_BONES: case SG_OP_SKIN_DESTROY:
         case SG_OP_TARGET_CREATE: case SG_OP_TARGET_DESTROY: case SG_OP_READBACK:
         case SG_OP_VIEW_CREATE: case SG_OP_VIEW_DESTROY: case SG_OP_TILE_BEGIN: case SG_OP_TILE_END: case SG_OP_TILE_DESTROY:
@@ -785,9 +811,11 @@ void countStats() {
     for (uint32_t id : C->liveDrawables) {
         Drawable const& d = C->drawables.v[id];
         uint8_t on = d.visible ? (d.layers & C->viewLayers) : 0;
-        if (!on || !d.count) continue;
+        uint32_t copies = instancesDrawn(d); /* C2: one draw call for all instances; 0 instances = no draw */
+        if (!on || !d.count || !copies) continue;
         Mesh const& m = C->meshes.v[d.mesh];
         uint32_t tris = m.primitive == SG_TRIANGLES ? d.count / 3 : m.primitive == SG_TRIANGLE_STRIP ? (d.count >= 3 ? d.count - 2 : 0) : 0;
+        tris *= copies;
         s.draws++; s.triangles += tris;
         for (int b = 0; b < 8; b++) if (on & (1 << b)) { s.layerDraws[b]++; s.layerTriangles[b] += tris; }
     }
@@ -824,6 +852,9 @@ int32_t sg_create(void* nativeWindow, uint32_t width, uint32_t height, uint32_t 
     C->view->setShadowingEnabled(false);
     C->view->setAntiAliasing(View::AntiAliasing::NONE);
     C->view->setDithering(View::Dithering::NONE);
+    /* Filament's View draws only layer 1 by default (View.h: visibleLayers 0x1); the interface's default is all 8,
+       which is what viewLayers (and the stats) already assumed (C2, found by gfx/test/order.html) */
+    C->view->setVisibleLayers(0xFF, C->viewLayers);
     Renderer::ClearOptions o; o.clearColor = float4(0, 0, 0, 1); o.clear = true; o.discard = true;
     C->renderer->setClearOptions(o);
     C->stats = SgStats{};
@@ -833,7 +864,9 @@ int32_t sg_create(void* nativeWindow, uint32_t width, uint32_t height, uint32_t 
 int32_t sg_destroy(void) {
     if (!C) return SG_OK;
     Engine* e = C->engine;
-    /* dependency order: drawables, instances, materials, textures, meshes, then the frame objects */
+    /* dependency order: instances (C2, they use drawables), drawables, material instances, materials, textures,
+       meshes, then the frame objects */
+    destroyAllInstances();
     for (size_t i = C->liveDrawables.size(); i-- > 0;) {
         uint32_t id = C->liveDrawables[i]; destroyDrawable(id, &C->drawables.v[id]);
     }

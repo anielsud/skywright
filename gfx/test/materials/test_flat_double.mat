@@ -1,0 +1,17 @@
+material {
+    name : sg_test_flat_double,
+    shadingModel : unlit,
+    doubleSided : true,
+    parameters : [
+        { type : float4, name : tint },
+        { type : float4, name : backTint }
+    ]
+}
+
+fragment {
+    /* C2d test material: doubleSided capability (MI_STATE double-sided); back faces show backTint. */
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = gl_FrontFacing ? materialParams.tint : materialParams.backTint;
+    }
+}

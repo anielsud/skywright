@@ -1,0 +1,32 @@
+material {
+    name : sg_test_inst,
+    shadingModel : unlit,
+    instanced : true,
+    culling : back,
+    requires : [ custom0 ],
+    parameters : [
+        { type : sampler2d, name : sgInstances, format : float, precision : high }
+    ],
+    variables : [ tint ]
+}
+
+vertex {
+    /* Instanced test material (C2a). Record layout, 4 texels: 0-2 the rows of an affine 3x4 instance transform,
+       3 = rgb colour, a unused. custom0 = normal (i8x4 normalized). */
+    #define SG_INSTANCE_TEXELS 4
+    #include "../../materials/include/sg_instances.glsl"
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp mat4 local = sgInstanceAffine(0);
+        material.worldPosition = sgInstanceWorldPosition(local);
+        vec3 n = normalize(sgInstanceWorldDirection(local, getCustom0().xyz));
+        float l = 0.35 + 0.65 * max(dot(n, normalize(vec3(0.4, 0.8, 0.45))), 0.0);
+        material.tint = vec4(sgInstanceTexel(3).rgb * l, 1.0);
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = vec4(variable_tint.rgb, 1.0);
+    }
+}
