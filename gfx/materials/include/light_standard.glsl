@@ -10,6 +10,7 @@
 
    Parameters: params/light.params, plus params/standard.params: envLite float4 (rgb horizon, a strength K),
    envZen float3, envGnd float3, rough float2 (x roughness, y metalness). */
+#include "globals.glsl"
 
 float pow2(const in float x) { return x * x; }
 
@@ -53,18 +54,18 @@ vec3 standardLight(vec3 albedo, float roughnessFactor, float metalnessFactor, ve
     vec3 specularColor = mix(vec3(0.04), albedo, metalnessFactor);
     const float specularF90 = 1.0;
     /* sun */
-    vec3 L = materialParams.sunDir;
-    vec3 irrSun = clamp(dot(N, L), 0.0, 1.0) * materialParams.sunColor;
+    vec3 L = G_SUNDIR;
+    vec3 irrSun = clamp(dot(N, L), 0.0, 1.0) * G_SUNCOLOR;
     vec3 directSpecular = irrSun * BRDF_GGX(L, V, N, specularColor, specularF90, roughness);
     vec3 directDiffuse = irrSun * (RECIPROCAL_PI * diffuseColor);
     /* ambient + hemisphere */
-    vec3 irradiance = materialParams.ambient + hemiIrradiance(N);
+    vec3 irradiance = G_AMBIENT + hemiIrradiance(N);
     vec3 indirectDiffuse = irradiance * (RECIPROCAL_PI * diffuseColor);
     /* envLite: the sky stand-in for image-based light */
     vec3 iblIrradiance = vec3(0.0), radiance = vec3(0.0);
-    float K = materialParams.envLite.a;
+    float K = G_ENVLITE.a;
     if (K > 0.0) {
-        vec3 hz = materialParams.envLite.rgb, zen = materialParams.envZen, gnd = materialParams.envGnd;
+        vec3 hz = G_ENVLITE.rgb, zen = G_ENVZEN, gnd = G_ENVGND;
         vec3 eSky = (hz + zen) * 0.5;
         iblIrradiance += (3.141592653589793 * K) * mix(gnd, eSky, clamp(N.y * 0.5 + 0.5, 0.0, 1.0));
         vec3 eR = reflect(-V, N);

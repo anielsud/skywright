@@ -10,6 +10,7 @@ import { grant, spent } from './frameBudget.js';
 import { terrainMaterial } from './shaders.js';
 import { FarField } from './farfield.js';
 import { placeLook } from './placeLook.js';
+import { CLASSIC } from './gfx/mode.js';
 
 const RADIUS = 4.3; // tiles (centre distance) kept around the camera
 
@@ -110,9 +111,6 @@ export class TerrainTiles {
     }
     const maps = { alb: new Uint8Array(TW * TW * 4), nor: new Uint8Array(TW * TW * 4) };
     yield* W.bakeMaps(Hp, R, pad, x0, z0, st, maps);
-    const albedo = W.dataTex(maps.alb, TW, true), normal = W.dataTex(maps.nor, TW);
-    const mat = terrainMaterial({ detailU: W.detailU, albedo, normal, shadow: this.white, shadowOn: 0, orig: new THREE.Vector2(x0 - st / 2, z0 - st / 2), span: T + st }, true);
-    W.layout?.clip(mat); // (a baked layout chunk across the core's edge draws its own ground there, #294)
     // mesh (normals and colour come from the baked maps)
     const pos = new Float32Array(n * n * 3);
     for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) { const k = b * n + a; pos[k * 3] = x0 + a * 2 * st; pos[k * 3 + 1] = H[k]; pos[k * 3 + 2] = z0 + b * 2 * st; }
@@ -126,6 +124,12 @@ export class TerrainTiles {
     const skirt = (list) => { const base = n * n + extra.length / 3; list.forEach((k) => extra.push(pos[k * 3], pos[k * 3 + 1] - 60, pos[k * 3 + 2])); for (let m = 0; m < list.length - 1; m++) { const t0 = list[m], t1 = list[m + 1], s0 = base + m, s1 = base + m + 1; idx.push(t0, s0, t1, t1, s0, s1, t0, t1, s0, t1, s1, s0); } };
     skirt(edge((m) => m)); skirt(edge((m) => (n - 1) * n + m)); skirt(edge((m) => m * n)); skirt(edge((m) => m * n + n - 1));
     const all = new Float32Array(pos.length + extra.length); all.set(pos); all.set(extra, pos.length);
+    // (New mode, #642 P1: no three objects for drawing; the arrays as they are for its draw side, src/gfx/layers/tiles.js,
+    // which hands them to the render core and lets them go)
+    if (!CLASSIC) { tile.draw = { pos: all, idx: all.length / 3 > 65535 ? Uint32Array.from(idx) : Uint16Array.from(idx), alb: maps.alb, nor: maps.nor, TW, orig: [x0 - st / 2, z0 - st / 2], span: T + st }; if (lod === 1) yield* this.scatter(tile); return tile; }
+    const albedo = W.dataTex(maps.alb, TW, true), normal = W.dataTex(maps.nor, TW);
+    const mat = terrainMaterial({ detailU: W.detailU, albedo, normal, shadow: this.white, shadowOn: 0, orig: new THREE.Vector2(x0 - st / 2, z0 - st / 2), span: T + st }, true);
+    W.layout?.clip(mat); // (a baked layout chunk across the core's edge draws its own ground there, #294)
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(all, 3));
     const nrm = new Float32Array(all.length); for (let q = 1; q < nrm.length; q += 3) nrm[q] = 1; // unused (the shader takes the baked normal) but must be finite

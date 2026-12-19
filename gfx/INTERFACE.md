@@ -354,7 +354,11 @@ keeping every upload in wasm memory, about doubling memory use, so it is not rec
     every frame 0.8 / 0.9 ms (no measurable cost); the per-instance alternative (one `MI_PARAM` to each of the
     1,000 instances every frame) 1.4 / 1.5 ms, so +0.6 ms per frame, which this design avoids.
   - **Slot names are PROVISIONAL.** S1's shared fog and lighting code sets the final ones: rename them here, in
-    `skygfx.h` (`SgGlobalId`) and in `gfx.js` (`GLOBAL`) only.
+    `skygfx.h` (`SgGlobalId`) and in `gfx.js` (`GLOBAL`) only. **#642 P1 assigned the slots the owned materials read:
+    the table in `gfx/materials/CONVENTIONS.md` "Global slots" is the authority** (written by
+    `src/gfx/layers/frameGlobals.js`); it differs from the provisional names below at slots 2 (ambient), 4 (hemisphere
+    direction) and 10-26 (fog, envLite, lean sky). `skygfx.h` and `gfx.js` still carry the provisional names (the core does
+    not interpret slots; `gfx/test/c2.html` uses them).
 
     | Slot | Name | Read with | Content (provisional) |
     |---|---|---|---|
@@ -369,6 +373,8 @@ keeping every upload in wasm memory, about doubling memory use, so it is not rec
     | 9 | `gCameraOrigin` | texel 9 | xyz camera-relative origin |
     | 10-31 | free | texels | room for S1's frame-wide fog and light blocks (see below) |
 
+  - **Done for terrain_low, street_low, farfield_low (#642 P1) and building_low (all variants)**: `include/globals.glsl`,
+    `SG_GLOBALS`. The road, water, cloud, deck, precipitation, stream and fall materials still take per-instance parameters. The text below is the history.
   - **S1's first materials (#645) take fog and light as per-instance parameters** (`params/fog.params`: 12 values,
     `light.params`, ...). Those values are frame-wide (from the sky table), so keeping them per instance means the
     core or the game rewrites every instance's uniform buffer each frame (the +0.6 ms per 1,000 instances per

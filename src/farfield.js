@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { now, slice } from './stepClock.js';
 import { grant, spent } from './frameBudget.js';
 import { FOG } from './shaders.js';
+import { CLASSIC } from './gfx/mode.js';
 
 const SEA_DROP = 100; // drowned vertices sit at least this far under the sea, so coasts can't z-fight from far away
 const SECTORS = 64; // the merged cells are ordered by bearing from the field's centre, in this many sectors (see cull)
@@ -26,6 +27,13 @@ export class FarField {
     const wU = world.waterMat.userData.U;
     this.U = { farMask: wU.farMask, farMaskOrigin: wU.farMaskOrigin, farMaskSize: wU.farMaskSize, farCell: wU.farCell };
     this.U.farMask.value = this.mask; this.U.farMaskSize.value = this.M; this.U.farCell.value = this.T;
+    this.sec = null; this.vis = new Uint8Array(SECTORS);
+    this.center = null; this.job = null; this.maskDirty = true; this.dirty = 0;
+    this.templates = new Map(); this.built = false; /* (the first build done: it's part of loading, all at once) */
+    this.mesh = this.mesh2 = null; this.draw = null;
+    // (New mode, #642 P1: no three mesh or material; each build's arrays for its draw side, src/gfx/layers/farfield.js,
+    // which draws the same two index ranges from the same cull)
+    if (!CLASSIC) { this.applyRadius(); return; }
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93, metalness: 0 });
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, FOG, this.U);
@@ -42,13 +50,10 @@ export class FarField {
     const g0 = new THREE.BufferGeometry();
     this.mesh = new THREE.Mesh(g0, mat); this.mesh2 = new THREE.Mesh(g0, mat);
     for (const [m, part] of [[this.mesh, 0], [this.mesh2, 1]]) {
-      m.frustumCulled = false; m.visible = false;
+      m.frustumCulled = false; m.visible = false; m.name = 'farfield'; /* (its owner name: parity.py, the core's layer of the same name) */
       m.onBeforeRender = (r, sc, cam, geo) => { const d = this.cull(cam, part); geo.setDrawRange(d[0], d[1]); m.userData.drawn = d[1] / 3; };
       world.group.add(m);
     }
-    this.sec = null; this.vis = new Uint8Array(SECTORS);
-    this.center = null; this.job = null; this.maskDirty = true; this.dirty = 0;
-    this.templates = new Map();
     this.applyRadius();
   }
   // Auto quality: a smaller far field when the tablet is struggling (cached cells are reused, nothing is regenerated)
@@ -84,7 +89,7 @@ export class FarField {
     if (!this.center || this.center.i !== ci || this.center.j !== cj) {
       this.center = { i: ci, j: cj };
       this.job = this.rebuild(cam.x / T, cam.z / T, ci, cj);
-      if (!this.mesh.visible) while (!this.job.next().done); // first build: all at once (it's part of loading)
+      if (!this.built) while (!this.job.next().done); // first build: all at once (it's part of loading)
     }
     // cells dropped by invalidate(): one rebuild for them all, at most every 1.5 s, never cutting into one in progress
     // (stepClock.js: under the test stepper, 1.5 s of game time and 4 cells a step per ms of budget)
@@ -120,7 +125,8 @@ export class FarField {
     const sec = { start: new Int32Array(SECTORS), count: new Int32Array(SECTORS), box: [...Array(SECTORS)].map(() => new THREE.Box3()), total: 0 };
     for (const c of list) { nv += c.pos.length / 3; ni += this.template(c.segs).length; }
     // compact attributes (8-bit normals and colours, 16-bit cell index): less to upload each time the field moves
-    const pos = new Float32Array(nv * 3), nrm = new Int8Array(nv * 3), col = new Uint8Array(nv * 3), cell = new Int16Array(nv * 2), idx = new Uint32Array(ni);
+    const VS = CLASSIC ? 3 : 4; /* (New mode: normal and colour padded to 4 bytes a vertex for the core, INTERFACE.md section 4) */
+    const pos = new Float32Array(nv * 3), nrm = new Int8Array(nv * VS), col = new Uint8Array(nv * VS), cell = new Int16Array(nv * 2), idx = new Uint32Array(ni);
     let v = 0, q = 0;
     for (let m = 0; m < list.length; m++) {
       const c = list[m], n = c.pos.length / 3, tpl = this.template(c.segs);
@@ -128,12 +134,14 @@ export class FarField {
       sec.count[c.sec] += tpl.length; const bx = sec.box[c.sec];
       for (let a = 0; a < n; a++) { const y = c.pos[a * 3 + 1]; if (y < bx.min.y) bx.min.y = y; if (y > bx.max.y) bx.max.y = y; }
       bx.min.x = Math.min(bx.min.x, c.i * this.T); bx.max.x = Math.max(bx.max.x, (c.i + 1) * this.T); bx.min.z = Math.min(bx.min.z, c.j * this.T); bx.max.z = Math.max(bx.max.z, (c.j + 1) * this.T);
-      pos.set(c.pos, v * 3); nrm.set(c.nrm, v * 3); col.set(c.col, v * 3);
+      pos.set(c.pos, v * 3); if (VS === 3) { nrm.set(c.nrm, v * 3); col.set(c.col, v * 3); } else for (let a = 0; a < n; a++) for (let e = 0; e < 3; e++) { nrm[(v + a) * 4 + e] = c.nrm[a * 3 + e]; col[(v + a) * 4 + e] = c.col[a * 3 + e]; }
       for (let a = 0; a < n; a++) { cell[(v + a) * 2] = c.i; cell[(v + a) * 2 + 1] = c.j; }
       for (let a = 0; a < tpl.length; a++) idx[q + a] = tpl[a] + v;
       v += n; q += tpl.length;
       if (m % 200 === 199) yield;
     }
+    sec.total = idx.length;
+    if (!CLASSIC) { this.draw = { pos, nrm, col, cell, idx }; this.built = true; this.sec = sec; const h = (this.M - 1) / 2; this.origin = { i: Math.floor(cx) - h, j: Math.floor(cz) - h }; this.shown = shown; this.writeMask(); return; }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3, true));
@@ -141,7 +149,7 @@ export class FarField {
     g.setAttribute('cell', new THREE.BufferAttribute(cell, 2));
     g.setIndex(new THREE.BufferAttribute(idx, 1));
     sec.total = idx.length;
-    this.mesh.geometry.dispose(); this.mesh.geometry = this.mesh2.geometry = g; this.mesh.visible = this.mesh2.visible = true; this.sec = sec;
+    this.mesh.geometry.dispose(); this.mesh.geometry = this.mesh2.geometry = g; this.mesh.visible = this.mesh2.visible = true; this.sec = sec; this.built = true;
     const h = (this.M - 1) / 2;
     this.origin = { i: Math.floor(cx) - h, j: Math.floor(cz) - h }; this.shown = shown;
     this.writeMask();
@@ -212,6 +220,6 @@ export class FarField {
     if (RD) RD.zMax = 10;
     return { i, j, segs, pos, nrm, col, land };
   }
-  info() { return `${this.cells.size} cells, ${this.mesh.geometry.attributes.position?.count ?? 0} verts, R=${this.R}`; }
-  dispose() { FOG.fogEnd.value = 1e9; this.w.group.remove(this.mesh, this.mesh2); this.mesh.geometry.dispose(); this.mesh.material.dispose(); this.mask.dispose(); }
+  info() { return `${this.cells.size} cells, ${this.mesh?.geometry.attributes.position?.count ?? this.drawn ?? 0} verts, R=${this.R}`; }
+  dispose() { FOG.fogEnd.value = 1e9; if (this.mesh) { this.w.group.remove(this.mesh, this.mesh2); this.mesh.geometry.dispose(); this.mesh.material.dispose(); } this.mask.dispose(); this.draw = null; }
 }

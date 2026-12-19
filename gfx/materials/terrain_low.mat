@@ -7,6 +7,8 @@
 //                   owns (layout_cut.glsl) and inside skipRect; surface normal from the tile's normal texture
 //                   (no per-vertex normal needed)
 //   TERRAIN_ROT     the baked layout ground (layoutGround): city paving pattern in the piece's own rotation (vAng)
+//   LAYOUT_CUT      the near detail terrain inside the layout window (World.detail, clipped by Layout.clip): the
+//                   layout cut with the mesh's normal, no skipRect (not with TERRAIN_LAYOUT, which has the cut too)
 //   neither         the near detail terrain (terrain3-detail): normal from the mesh
 // Snapshot programs -> outputs: terrain3-real-lean|layout3 = TERRAIN_LAYOUT (terrain_low_layout),
 // terrain3-detail-real-lean = none (terrain_low), layoutGround = TERRAIN_ROT (terrain_low_rot).
@@ -29,10 +31,13 @@
 //
 // PARAMETERS
 //   emissive float3 (the game's diffuse is overwritten by the ground colour, so not a parameter); tTile float4 (tOrig.xy, tSpan, shadowOn); sTile float4 (sOrig.xy, sSpan, tubeN);
-//   skipRect, tubeBox, satFarR, layWin float4; tubeY float2; coverR float3; leanSky float3; leanK float4
-//   albedoTex (sRGB), normTex, shadowTex, satFar (sRGB), coverTex (R8) samplers; layBits (uint, TERRAIN_LAYOUT)
+//   skipRect, tubeBox, satFarR, layWin float4; tubeY float2; coverR float3
+//   albedoTex (sRGB), normTex, shadowTex, satFar (sRGB), coverTex (R8) samplers; layBits (float halves, TERRAIN_LAYOUT / LAYOUT_CUT)
 //   gTables  RGBA32F 24x3: row 0 tubeA[0..23], row 1 tubeB[0..23], row 2 rockBand[0..9] (the game's uniform arrays)
-//   ground_real, fog and light parameters: params/ground_real.params, params/fog.params, params/light.params
+//   ground_real parameters: params/ground_real.params
+//   gGlobals: the core's globals texture (bound by the core). The FRAME-WIDE values (fog, sun, sky light, exposure,
+//   the lean sky fill leanSky / leanK) are global slots (SG_GLOBALS 1: include/globals.glsl; CONVENTIONS.md "Global slots"),
+//   not parameters
 
 material {
     name : terrain_low,
@@ -59,22 +64,20 @@ material {
         { type : float4, name : satFarR, precision : high },
         { type : float3, name : coverR, precision : high },
         { type : float4, name : layWin, precision : high },
-        { type : float3, name : leanSky, precision : high },
-        { type : float4, name : leanK, precision : high },
         { type : sampler2d, name : albedoTex, format : float, precision : high },
         { type : sampler2d, name : normTex, format : float, precision : high },
         { type : sampler2d, name : shadowTex, format : float, precision : high },
         { type : sampler2d, name : satFar, format : float, precision : high },
         { type : sampler2d, name : coverTex, format : float, precision : high },
-        { type : sampler2d, name : layBits, format : uint, precision : high },
+        { type : sampler2d, name : layBits, format : float, precision : high },
         ${GROUND_PARAMS},
-        ${FOG_PARAMS},
-        ${LIGHT_PARAMS}
+        { type : sampler2d, name : gGlobals, format : float, precision : high }
     ],
     variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
 }
 
 vertex {
+#define SG_GLOBALS 1
 #include "include/fog_vertex.glsl"
 
     void materialVertex(inout MaterialVertexInputs material) {
@@ -98,10 +101,11 @@ vertex {
 fragment {
     precision highp float;
     precision highp int;
+#define SG_GLOBALS 1
 #include "include/light_lambert.glsl"
 #include "include/output.glsl"
 #include "include/ground_real.glsl"
-#if TERRAIN_LAYOUT
+#if TERRAIN_LAYOUT || LAYOUT_CUT
 #include "include/layout_cut.glsl"
 #endif
 
@@ -135,7 +139,7 @@ fragment {
         highp vec3 vTW = getUserWorldPosition();
         highp vec3 cam = vTW + (getWorldCameraPosition() - getWorldPosition());
         float dist = length(getWorldCameraPosition() - getWorldPosition());
-#if TERRAIN_LAYOUT
+#if TERRAIN_LAYOUT || LAYOUT_CUT
         if (layoutCut(vTW.xz)) discard;
 #endif
         vec4 tubeBox = materialParams.tubeBox; vec2 tubeY = materialParams.tubeY;
@@ -181,7 +185,7 @@ fragment {
 
         /* Lambert with the terrain shadow on the sun, plus the game's small lift from direct and sky light */
         vec3 direct = lambertDirect(diffuse, normal, terrainShadow);
-        vec3 irradiance = lambertIrradiance(normal, materialParams.leanK.w * materialParams.leanSky);
+        vec3 irradiance = lambertIrradiance(normal, G_LEANK.w * G_LEANSKY);
         vec3 emissive = materialParams.emissive + 0.012 * direct / max(diffuse, vec3(1e-3)) + 0.008 * RECIPROCAL_PI * vec3(dot(irradiance, vec3(0.2126, 0.7152, 0.0722)));
         vec3 lit = direct + irradiance * (RECIPROCAL_PI * diffuse) + emissive;
         material.baseColor = finishColor(lit, variable_vFogA.rgb, variable_vFogB.rgb);

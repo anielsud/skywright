@@ -20,7 +20,7 @@ export const CLASSIC = RENDERER === 'classic';
 export function makeRenderer(canvas, opts) {
   if (CLASSIC) return new THREE.WebGLRenderer({ canvas, ...opts });
   core.init(canvas, opts);
-  return nullRenderer(canvas);
+  return (core.renderer = nullRenderer(canvas)); // (kept: what the game set on it, e.g. toneMappingExposure, layers/frameGlobals.js)
 }
 
 // ======== RENDER CORE HOOK (New mode only) ========
@@ -39,7 +39,7 @@ export function makeRenderer(canvas, opts) {
 // fences (gfx/INTERFACE.md section 7, SPEC); main.js's Diag and Pacer read them from here then.
 export const CORE_CONTEXT = (antialias) => ({ alpha: false, antialias: !!antialias, depth: true, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
 export const core = {
-  gl: null, loop: null, ready: null, failed: null, stats: null, gpuMs: null, fence: null,
+  gl: null, renderer: null, loop: null, ready: null, failed: null, stats: null, gpuMs: null, fence: null,
   init(canvas, opts = {}) {
     try { this.gl = canvas.getContext('webgl2', CORE_CONTEXT(opts.antialias)); } catch { this.gl = null; }
     if (!this.gl) { this.failed = 'no WebGL 2 context'; this.ready = Promise.resolve(null); return; }

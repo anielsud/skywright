@@ -119,6 +119,49 @@ Uniform arrays and per-object or per-instance constants become **RGBA32F (or RGB
 - Every variant of a source declares the same parameter list. The core binds a 1x1 dummy to the samplers a variant
   does not read.
 
+## Global slots (frame-wide values)
+
+Fog, sun, sky light, exposure, envLite and the lean sky fill are the same for every material in a frame, so they are the
+core's **global slots** (INTERFACE.md section 7), written once per frame by the game (`src/gfx/layers/frameGlobals.js`),
+not per-instance parameters. The shared includes read them through `include/globals.glsl`, chosen at compile time:
+
+- `#define SG_GLOBALS 1` at the top of **both** blocks, before the first `#include`: the global slots. The material then
+  declares `{ type : sampler2d, name : gGlobals, format : float, precision : high }` (the core binds it at `MI_CREATE`;
+  never bind it yourself) and none of the per-instance fog, light or env parameters. terrain_low, street_low,
+  farfield_low and building_low (all four variants; its lean-sky values `leanK` / `leanSky` are slots 25-26 too) do this.
+- no define (`SG_GLOBALS` 0): the per-instance parameters of `params/fog.params`, `light.params`, `standard.params`, as
+  S1's first materials declared them. The `road_low*` materials still do (no layer draws them yet, and their test page,
+  `gfx/test/materials/`, feeds them per instance), and so do P5b's water, cloud, deck, precipitation, stream and fall
+  materials (fed by `src/gfx/layers/liteFog.js`; moving them is a follow-up).
+
+Slots 0-3 are Filament's per-view material globals (`getMaterialGlobal0..3()`: no sampler, no fetch); the rest are
+texels of the 32x1 RGBA32F globals texture (`texelFetch`). Values are written as given (no colour conversion). They are
+the same values, from the same game state, that Classic's programs take as uniforms.
+
+| Slot | Content | Game source (three's uniform) |
+|---|---|---|
+| 0 | xyz sun direction (world, towards the sun), w exposure | World.sun: light position - target position (`directionalLights[0].direction`); `renderer.toneMappingExposure` |
+| 1 | rgb sun colour x intensity | World.sun.color x intensity (`directionalLights[0].color`), 0 when the light is hidden |
+| 2 | rgb ambient | the scene's AmbientLights, colour x intensity (`ambientLightColor`; none today) |
+| 3 | per view: x pass index (the core's: impostor capture), yzw spare | not written by the ground |
+| 4 | xyz hemisphere direction (world) | World.hemi position, normalized (`hemisphereLights[0].direction`) |
+| 5 | rgb hemisphere sky colour x intensity | World.hemi.color (`hemisphereLights[0].skyColor`) |
+| 6 | rgb hemisphere ground colour x intensity | World.hemi.groundColor (`hemisphereLights[0].groundColor`) |
+| 7, 8, 9 | reserved (game time, weather, camera origin: INTERFACE.md section 7) | |
+| 10 | fogLin: rgb fog colour, a fogNear (< 0: the lite fog) | scene.fog color / near (`fogColor`, `fogNear`) |
+| 11 | fogMode: x fogFar, y fogLite, z fogLE0 | scene.fog far; shaders.js FOG.fogLite, fogLE0 |
+| 12 | fogSun: xyz sun direction (world) | FOG.fogSunDir |
+| 13-19 | fogLA, fogLB, fogLC, fogLP, fogLZ, fogLExt, fogLGlow (xyz) | FOG.* (setLiteFog's per-frame sums) |
+| 20 | fogLSF: xy fogLSunH, zw fogLF | FOG.fogLSunH, FOG.fogLF |
+| 21 | fogLH | FOG.fogLH |
+| 22 | envLite: rgb horizon, a strength K | FOG.envLiteHz, envLiteK (World.updateEnv) |
+| 23, 24 | envZen, envGnd (rgb) | FOG.envLiteZen, envLiteGnd |
+| 25 | leanSky (rgb) | shaders.js LEAN_U.uLeanSky |
+| 26 | leanK | LEAN_U.uLeanK |
+| 27-31 | free | |
+
+Renaming or moving a slot touches `include/globals.glsl`, this table and `frameGlobals.js` only.
+
 ## Shared code (`include/`)
 
 matc 1.82 resolves `#include "path"` inside `vertex` / `fragment` blocks itself, relative to the .mat file, with
@@ -126,15 +169,18 @@ matc 1.82 resolves `#include "path"` inside `vertex` / `fragment` blocks itself,
 
 | File | Contents |
 |---|---|
+| `globals.glsl` | where the frame-wide values come from (`G_*` accessors: global slots with `SG_GLOBALS`, else parameters) |
 | `fog_vertex.glsl` | the game's FOG_LITE (`fogLiteV`) and linear fog, per vertex |
 | `output.glsl` | ACES filmic, sRGB encode, fog apply: `finishColor()` |
 | `light_lambert.glsl` | three's Lambert at Low (sun, hemisphere, ambient), world space |
 | `light_standard.glsl` | three's standard (GGX + multi-scattering) with the game's **envLite** sky stand-in |
 | `datatex.glsl` | record tables, 16-bit packing |
-| `layout_cut.glsl` | the layout window discard (`layBits`) |
+| `layout_cut.glsl` | the layout window discard (`layBits`: the 16 words as 16-bit halves in an 8x1 RGBA32F texture; the core cannot bind integer textures yet) |
 | `ground_real.glsl` | the "real ground" satellite colouring (`realGround`, `rockBands`) |
 
-**matc traps found here:** a `/*` inside a `//` comment makes matc's include scanner treat the rest of the file as a
+**matc traps found here:** a template reference (dollar, brace, name, brace) anywhere in a source or an INCLUDED file,
+comments too, that the output was not given makes matc substitute no template at all, and the header then fails to
+parse ("unable to parse pair"). Includes name templates in words only. Also:  a `/*` inside a `//` comment makes matc's include scanner treat the rest of the file as a
 comment, and every later `#include` stays unresolved. The bake script refuses such lines. A `/* */` comment
 **before** `material {` is a parse error, so file headers are `//` lines. A material name like `t` parses as the
 boolean `true`.
@@ -200,7 +246,8 @@ Custom values in vec4 slots at Low / Medium+ (survey for #642). Problem notes ar
 | Family | Low / Med+ | Status / known problem |
 |---|---|---|
 | buildings (Low, 3 programs) | 4 / 5 | **done** (`building_low`): 5 variables + uv1; flat `vFU` as 16-bit halves; `uRect`/`uCP` -> `codes` |
-| terrain + layout ground (3) | 4 / 5 | **done** (`terrain_low`): 2-3 variables; `tubeA/B`, `rockBand` -> `gTables`, `layBits` -> RGBA32UI |
+| terrain + layout ground (3) | 4 / 5 | **done** (`terrain_low`): 2-3 variables; `tubeA/B`, `rockBand` -> `gTables`, `layBits` -> float halves; `terrain_low_detail` (LAYOUT_CUT: the close-up detail mesh, clipped) added in #642 P1 |
+| far terrain (1) | 3 | **done** (`farfield_low`, #642 P1): 3 variables (fog, normal, vertex colour in the `.w`s), the cell mask in the vertex stage |
 | tarmac (1) | 5 / 6 | **done at Low** (`street_low_tarmac`): 4 variables. Medium+ needs 6: check before porting |
 | sidewalk / path (2 sidewalk programs) | 3-4 | **done** (`street_low_walk`, `_walkfade`); path programs not in the snapshot |
 | layoutRoad (roads, 3) | 12 / 13 | **done at Low** (`road_low`, `_fade`, `_marks`): 2 / 2 / 5 variables + uv0/uv1 (normal, record id). The markings read a record table; the road layer's build side must emit it (next section). Candidates `_marks_cand_a/b/c` kept for the tablet run |

@@ -134,6 +134,9 @@ registerLayer({
     for (const k of ['fogLA', 'fogLB', 'fogLC', 'fogLP', 'fogLZ', 'fogLGlow']) g.setParam(mi, k, 'float3', v3(FOG[k].value));
     const img = M.moonTex.value?.image;
     if (img !== S.moonSrc && img?.complete && img.naturalWidth === 256 && img.naturalHeight === 256) { S.moonSrc = img; g.uploadImage(S.moonTex, img); g.generateMipmaps(S.moonTex); }
+    /* (the dome drawn when the World draws its own: World.sky is hidden in overcast, storm and the like, where the clear
+       colour is the sky; and the layer shown. Absolute state every frame, so a Layers.show is never hidden behind it) */
+    g.visibility([S.dome], [ctx.on && S.world.sky.visible !== false && S.world.sky.parent?.visible !== false]);
     S.ms += performance.now() - t0; S.frames++;
   },
 

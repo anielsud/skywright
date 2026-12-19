@@ -75,8 +75,21 @@ registerLayer({
   | `overlay` | 63 | |
 
   `orderOf3(renderOrder)` converts a three `renderOrder`.
-- **Bits.** `BITS` (world, cockpit, hud, debug) are coarse classes for the view's layer mask. They are not used for
-  visibility. `Layers.show(id, on)` hides or shows all of a layer's drawables, using the core's visibility.
+- **Bits.** `BITS` are the drawable's layer bits (8 in Filament: the view draws `drawable.layers & view.layers`). They
+  are not used for visibility: `Layers.show(id, on)` hides or shows all of a layer's drawables, using the core's
+  visibility. All 8 are taken:
+
+  | Bit | Name | Use |
+  |---|---|---|
+  | 1, 2, 4, 8 | `world`, `cockpit`, `hud`, `debug` | coarse classes |
+  | 16 | `ground` | stats class: the ground's layers (terrain, patch, detail, tiles, far field) |
+  | 32 | `city` | stats class: the buildings |
+  | 64, 128 | `offscreenHigh`, `offscreen` | offscreen bake passes only; view 1 (the screen) never draws them (coreLoop.js) |
+
+  A stats class sits on top of `world`: the core counts draws and triangles per bit (`stats.layerDraws` /
+  `layerTriangles`; `gfx.statsConfig({ culled: true })` adds the after-culling counts), so a port's figures can be
+  read per family. A later port shares a stats bit, or takes one over for a measurement; it never reuses an
+  offscreen bit (view 1 would not draw it).
 
 ## Names
 
@@ -119,10 +132,11 @@ PR #643 has the full inventory. What a port is likely to meet:
 - **`onBeforeRender` hooks and `LOD.update`.** three ran these during a draw, and in New mode nothing runs them.
   Examples: nav lights, plane FX, bridge detail, cloud camera, far-field cull, `farLod`, `DetailLOD`. The port calls
   that work from its `update` instead.
-- **The sky.** Ported (P5a, `world.sky`, below): the fog, clear and envLite colours are the real ones. Up high
-  (space.js, from 5 km) the planet below the horizon is not drawn yet (the sky above it is).
-- **Globals** (sun, fog, time: the `GLOBALS` record) are SPEC in the core. Until they land, a layer passes what it
-  needs as material parameters itself, read from `globals.fog` / the World.
+- **The sky.** Ported (P5a, `world.sky`, [notes](layers/notes/sky.md)): the fog, clear and envLite colours are the
+  real ones. Up high (space.js, from 5 km) the planet below the horizon is not drawn yet (the sky above it is).
+- **Globals** (sun, fog, sky light, exposure, envLite) are global slots, written once per frame by
+  [`layers/frameGlobals.js`](layers/frameGlobals.js) (`frame.globals`, a layer with no drawables). A material reads them
+  with `SG_GLOBALS` (`gfx/materials/CONVENTIONS.md` "Global slots"); do not pass frame-wide values per instance.
 - **Shader warm-up, the program pool, `compileAsync`.** These are skipped. Material pre-warm (`MATERIAL_COMPILE`)
   is SPEC (D1).
 - **GPU time and pacing fences.** These are not reported yet. `core.gpuMs` and `core.fence` in `mode.js` are the
@@ -139,15 +153,18 @@ python3 tools/test/parity.py poses.json --layers world.terrain --out /tmp/parity
 - **Poses** use `goto.py`'s format (default tier here: Low).
 - **The two shots.** Each pose is shot twice, once in Classic and once in New, with only the named layers shown,
   at the same canvas size, time and weather.
-- **The sky** is pinned to one colour in both modes (`--sky`) by default, so a layer's port is compared without the
-  sky's colours in the way. `--sky none` turns the pin off (each side's own sky: the sky layer's own test).
-  `--js` runs page JS on both sides before each shot (`__sky` in scope), e.g. to pin an animation.
+- **The sky's colours are real on both sides** by default: New mode bakes the sky table and sets the same fog, clear,
+  lite-fog ring and envLite colours as Classic. `--sky <sRGB hex>` pins all of them to one colour in both modes
+  instead, to isolate a layer from the sky. `--js` runs page JS on both sides before each shot (`__sky` in scope),
+  e.g. to pin an animation.
 - **Output:** both pictures, a difference picture, the mean absolute difference and the share of pixels more than
   8/255 apart. It passes or fails against `--max-mad` / `--max-over`.
 - **Noise floor.** Run `--b classic` to compare Classic against Classic. Streaming and moving objects make some
   layers noisy, so set the thresholds above that floor.
-- **New-only layer** (a development aid). Export `classic(THREE, F)` from its module and list it in `parity.py`'s
-  `CLASSIC_SIDES`, as `dev.grid` does. Its Classic stand-in is then added for the comparison.
+- **What a layer needs beyond its name** (a New-only layer's Classic stand-in, a port of part of a Classic owner,
+  per-pose preparation, something pinned for the shot) goes in a file of its own under
+  [`tools/test/parity_layers/`](../../tools/test/parity_layers/) (its README lists the keys). A port adds a file
+  there; it does not edit `parity.py`.
 
 The hangar browser job (`tools/test/jobs.py hangar`) ends with a short New-mode run. It boots, waits for the core,
 flies 3 s and fails on any uncaught error, console error or core error event. Run it after touching anything here.
@@ -158,87 +175,32 @@ flies 3 s and fails on any uncaught error, console error or core error event. Ru
 the core's test material. It is a development aid: New mode draws it in every flight, and Classic only inside
 `parity.py`. It is the smallest example of all of the above.
 
-## The sky (P5a): what the next ports should know
+## Port notes: one file per layer
 
-[`layers/sky.js`](layers/sky.js) (`world.sky`). What it does: the sky-view table is baked by the core (an offscreen
-view, `gfx/materials/sky_lut.mat`), its two CPU rows come back by readback, and the dome is `sky_low.mat`.
+What each port learned, and what it left undone, is in [`layers/notes/`](layers/notes/), one file per port:
 
-- **The atmosphere colours are the game's own objects, now correct in New mode.** `World.atmo.horizon` / `zenith`,
-  `FOG_RING`, `scene.fog.color` (so the clear colour), `FOG.envLite*`, the water's, clouds' and deck's sky colours: all
-  set by `World.applyLighting` exactly as in Classic, which the sky layer calls again when its readback lands. Read them
-  from there (or from the globals the ground port feeds from them): never recompute sky colours in a layer.
-- **Latency.** A new light (sun, haze) bakes the table that frame; its colours arrive two frames later (the readback's
-  frame plus the promise). While the light keeps changing (a fast clock) the World's next `applyLighting` takes them, so
-  there is no extra call; once it settles, one more `applyLighting` runs. For a test: wait at least 3 frames after
-  `setTime` / `setWeather` before reading colours. `skyStats(Layers)` (layers/sky.js) counts bakes, reads and applies.
-- **Offscreen passes: `BITS.offscreen` (128).** View 1 draws every bit but this one (coreLoop.js). A bake pass puts its
-  full-screen drawable on that bit and makes its own view with `viewLayers(BITS.offscreen, view)`. Two passes that
-  must not see each other's quads need two bits: take one from 16 / 32 / 64 and add it to BITS.
-- **Full-screen and far-plane geometry: device domain.** `vertexDomain : device` with `material.clipSpaceTransform`
-  (a mat4 parameter) gives any clip position. Filament then maps clip z as `z * -0.5 + 0.5` *without* w, so a clip z of
-  exactly 1 lands on the far plane (reversed-Z 0) whatever w is: the dome's transform is the projection times the view
-  rotation with its z row set to (0, 0, 0, 1). Use culling off on such drawables (`culling: false`): Filament would test
-  the mesh's box against the frustum in world space.
-- **Draw order: blended draws go in channel 5 (`ORDER.transparent`, 40..46).** `ORDER.sky` is now 47 (it was 56,
-  channel 7, which would have painted over every blended draw). `orderOf3` still maps a renderOrder of 1..9999 to
-  channel 4 (`ORDER.ordered`): right for opaque things with an order of their own, wrong for blended ones (the cloud
-  deck has renderOrder 1 and is blended): a blended port must put itself in channel 5 and carry the three order as
-  the blend order (`drawOrder(id, ORDER.transparent, { blendOrder, globalBlend: true })`).
-- **Render-target texels are GL rows** (row 0 = the target's bottom = uv.y 0), as three's are, so a table baked by the
-  core samples with the game's own lookups unchanged, and `readback(target, x, y, ...)` counts y from the bottom as
-  three's `readRenderTargetPixels` does. Uploaded images are the other way up: the core's row 0 is the image's top, where
-  three's `flipY` puts it at v = 1. A material that samples an uploaded image at a computed coordinate (not a mesh uv,
-  which Filament flips) flips v itself (the moon's face in `sky_low.mat`).
-- **The Classic material as the source of per-frame values.** The World keeps the Classic `skyMaterial`'s uniforms up to
-  date in New mode too (it is built either way), so the layer copies them each frame (about 25 small records). That is
-  the cheapest exact way for a port whose Classic material is fed by many places; it is not a scene-graph mirror.
-- **Stars twinkle by game time** (`uTime`): to compare night shots, pin it with
-  `--js "__sky.F.world.sky.material.uniforms.uTime.value = 0"`.
-- **Up high** (space.js): the table is re-baked from the camera's height into a second target (`BITS.offscreenHigh`,
-  its own view) whenever the World bakes one there, and Low's haze from high up (`LITE_SPACE`) is read from it as
-  Classic's `readGround` does (one row looking down, per bake from 4 km, and once from 20 km after each change of
-  light). The sky above the horizon, the stars by daylight and the glare round the sun match Classic at 20 km.
-- **Not ported:** the planet below the horizon from high up (the dome's `space` branch: `skyLookFull`, the Earth
-  imagery, the cloud sea, the table's ground-map rows, which `sky_lut.mat` writes black), the cirrus layer (none at Low), the dome at
-  Medium and above (there the game's dome reads the table per pixel and fades below the horizon into `fogTarget`; New
-  mode draws the Low dome at every tier, so below the horizon it takes Low's fog ring, which only Low keeps up to date).
-  The table and the CPU colours are right at every tier. The reflection environment
-  (`envSky`, Medium and above) is not drawn in New mode.
+- [`sky.md`](layers/notes/sky.md): `world.sky` (P5a): offscreen bake passes, device-domain geometry, draw order of
+  blended draws, render-target rows, the atmosphere colours in New mode.
+- [`ground.md`](layers/notes/ground.md): `world.terrain`, `world.patch`, `world.detail`, `world.tiles.group`,
+  `farfield` (P1): uniform values from Classic's own objects, build-side state mutated in place, streamed records,
+  textures, the global slots.
+- [`buildings.md`](layers/notes/buildings.md): `world.towns.city` (P2, part): records instead of three objects, part
+  of a Classic owner, shared vertices, vertex layout on the build side.
 
-## Water, clouds and weather (P5b): what the next ports should know
+- [`water-clouds.md`](layers/notes/water-clouds.md): `world.water`, `world.clouds.mesh`, `world.deck`, `world.rain`,
+  `world.snow`, `world.streams.group`, `world.falls.group` (P5b): blend order of blended layers, streamed layout water,
+  a second copy of the sky table, testing animated layers.
 
-Layers: [`water.js`](layers/water.js) (`world.water`: the sea plane, the core's shore, the layout's water, the lakes),
-[`clouds.js`](layers/clouds.js) (`world.clouds.mesh`: the puffs; `world.deck`: both overcast decks),
-[`precip.js`](layers/precip.js) (`world.rain`, `world.snow`), [`falls.js`](layers/falls.js) (`world.streams.group`,
-`world.falls.group`). Frame-wide fog values go per material instance for now ([`liteFog.js`](layers/liteFog.js), from
-`shaders.js` `FOG` and the scene's fog, as Classic's programs read them), until the global slots land.
+A new port adds its own notes file and one line here. A lesson every port needs goes in this guide instead.
 
-- **Blended draws and the blend order.** All blended layers here are in `ORDER.transparent` with a global blend order of
-  `renderOrder x 2 (+ 1)`: three sorts blended objects by renderOrder, then by the projected depth of the object's
-  origin, then by creation order. With a global blend order Filament ignores distance, so ties three would break are
-  broken by hand: the two decks (one renderOrder) by their projected depth each frame, the puffs after the waterfall
-  ribbons (both renderOrder 2; the falls are made first), the rain before the snow. A blended port with a renderOrder of
-  its own should take a value in this scheme.
-- **One object, many game materials.** The game's water shares one uniform set (`waterMat.userData.U`) between several
-  ShaderMaterials (plane, shore, layout water, a city's ponds with their own colours): the layer makes one material
-  instance per (program, uniform set) and picks the owned output from the material's `defines`.
-- **Meshes that stream.** The layout's water meshes come and go with its chunks; `water.js` scans the layout's group
-  every 10 frames for them (by name, `layout water*`) and makes or drops their core meshes. A hook in `layout/runtime.js`
-  (`show`, `blockWater`) would be cleaner; that file is the layout port's.
-- **onBeforeRender work** moved into `update`: the clouds' camera axes and back-to-front sort (`CloudField.updateCamera`).
-  The instance table is rewritten only when the sort rewrote the arrays (their `version`).
-- **A second copy of the sky table without sharing a texture.** The decks' fog reads the sky-view table (`FOG.skyLUT`).
-  Binding the sky layer's texture would make the sky layer's release fail (its texture still bound here). Instead
-  `world.deck` has its own target and a view whose layer mask is the sky's bake bit (`BITS.offscreen`, or `offscreenHigh`
-  up high), rendered once whenever the sky bakes: the sky's own bake quad draws into both.
-- **Rain is 1 px lines** in Classic too (three's `LineSegments` are GL lines, 1 px in WebGL): the core's lines match. Snow
-  is points with three's size attenuation (size x drawing-buffer height / 2 / depth).
-- **Testing animated layers** with `parity.py`: pin game time with `--js` (`FOG.uTime` is the water's
-  `__sky.F.world.waterMat.userData.U.uTime`), reset the decks' noise offset (`world.deck.material.uniforms.off`), reseed
-  the rain's drops (`world.rainDrops`, then `world.updatePrecip(0, cam, zero)`). To move the camera after the pose (into a
-  cloud, above the deck) call `world.update(0, cam, zero, [])` afterwards, so renderOrder and the fog follow it with no
-  time passing.
-- **Not ported:** from high up (`FOG.fogSpace > 0`, about 6 km and up) Classic's puffs and decks take the full height fog
-  with the from-space sums; here they keep the near-ground forms. The planet below the horizon (space.js) is still not
-  drawn. `include/sg_instances.glsl`'s usage comment names an `#include`, which `gfx/build/materials.py`'s include scanner
-  then tries to resolve, so the owned materials here read their instance record with their own two-line `texelFetch`.
+Rules the ports found that apply to every layer:
+
+- **Frame-wide values are global slots**, written once per frame by `layers/frameGlobals.js`; a material reads them
+  with `SG_GLOBALS 1` (`gfx/materials/CONVENTIONS.md` "Global slots"). Never feed fog, sun, sky light, exposure,
+  envLite or the lean sky fill per material instance. A layer's own per-instance values go only when they change.
+- **The core binds no integer texture** (`MI_TEXTURE` refuses RGBA32UI): integer tables go as 16-bit halves in RGBA32F
+  (`layBits`, `tFacU`). **It binds no dummy** to a sampler never set: bind every sampler a material declares.
+- **Per-frame records are absolute state**; a layer that sets visibility itself sends it every frame or tracks what it
+  sent, so `Layers.show` is not hidden behind a cached "unchanged".
+- **Blended draws go in channel 5** (`ORDER.transparent`), never with `orderOf3`'s channel 4: the sky (`ORDER.sky`,
+  47) is the last opaque draw of channel 5 and paints over a blended draw in an earlier channel.

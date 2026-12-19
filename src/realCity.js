@@ -11,7 +11,8 @@
 // the roofs. Collisions: an oriented box per building.
 import * as THREE from 'three';
 import { STEP, slice } from './stepClock.js';
-import { buildingMaterial, buildingDepthMaterial, furnMaterial, furnDepthMaterial, dmgAttr, cutCells } from './buildings.js';
+import { buildingMaterial, buildingDepthMaterial, furnMaterial, furnDepthMaterial, dmgAttr, cutCells, buildingAtlas, packAtlas } from './buildings.js';
+import { CORE_CITY, CoreCity, cityMatrix, posBox, boxOf, boxToWorld } from './cityDraw.js';
 import { C, NCELL, facadeSync, facadeTable } from './facades.js';
 import { Lanes } from './pool.js';
 import { isShared } from './ground.js';
@@ -94,7 +95,17 @@ export function sphereOf(P, n) {
 }
 // a cell's mesh from its writer's arrays: one draw call, positions int16 about (cx, cz) (PQ a metre)
 export class MeshW extends MeshWriter {
-  geometry() {
+  // New mode (#642 P2): the writer's arrays as the render core takes them (cityDraw.js; src/gfx/layers/buildings.js),
+  // its index list finished as geometry() finishes it, no three objects; the writer's own arrays dropped as geometry() does
+  coreArrays() {
+    const I = this.indexList(), n = this.n;
+    const a = { position: this.pos.slice(0, n * 3), normal: this.nor.slice(0, n * 3), uv: this.uv.slice(0, n * 2), color: this.col.slice(0, n * 3), atl: this.atl.slice(0, n * 4), dmg: dmgAttr(n, this.dmgW).array };
+    const cut = cutCells(a.atl, n) || !!this.dmgW?.some((r) => r[2]);
+    this.pos = this.nor = this.uv = this.col = this.atl = null; this.idx = null;
+    return { a, I: n > 65535 ? I.slice() : Uint16Array.from(I), cut };
+  }
+  // (the late and relief indices after the others: geometry() and coreArrays())
+  indexList() {
     this.setLate(false);
     this.main = this.ni; // (the late indices follow the others: a draw range up to main leaves them out)
     if (this.lni) { this.growI(this.lni); this.idx.set(this.lidx.subarray(0, this.lni), this.ni); this.ni += this.lni; this.lni = 0; }
@@ -105,7 +116,10 @@ export class MeshW extends MeshWriter {
     this.re = [this.ni];
     for (let k = 0; k < 3; k++) { const n = this.rn?.[k] || 0; if (n) { this.growI(n); this.idx.set(this.rx[k].subarray(0, n), this.ni); this.ni += n; } this.re.push(this.ni); }
     this.rx = null;
-    const g = new THREE.BufferGeometry(), n = this.n;
+    return this.idx.subarray(0, this.ni);
+  }
+  geometry() {
+    const I = this.indexList(), g = new THREE.BufferGeometry(), n = this.n;
     g.setAttribute('position', new THREE.BufferAttribute(this.pos.slice(0, n * 3), 3));
     g.setAttribute('normal', new THREE.BufferAttribute(this.nor.slice(0, n * 3), 3, true));
     g.setAttribute('uv', new THREE.Float16BufferAttribute(this.uv.slice(0, n * 2), 2));
@@ -113,7 +127,6 @@ export class MeshW extends MeshWriter {
     g.setAttribute('atl', new THREE.BufferAttribute(this.atl.slice(0, n * 4), 4, false));
     g.setAttribute('dmg', dmgAttr(n, this.dmgW)); // (destruction.js)
     if (cutCells(g.attributes.atl.array, n) || this.dmgW?.some((r) => r[2])) g.attributes.dmg.cut = true; // (buildings.js useSolid)
-    const I = this.idx.subarray(0, this.ni);
     g.setIndex(new THREE.BufferAttribute(n > 65535 ? I.slice() : Uint16Array.from(I), 1));
     g.boundingSphere = sphereOf(g.attributes.position.array, n); // (computeBoundingSphere's, without a Vector3 per vertex twice: ~3x faster)
     this.pos = this.nor = this.uv = this.col = this.atl = null; this.idx = null;
@@ -320,7 +333,11 @@ export class CityScenery extends CityBuilder {
     this.furnMade = { box: 0, tank: 0 }; // (roof furniture instances made, tall and low, every low tile build: roofStats' counts)
     this.levelD = LEVEL_D[W.qName] ?? LEVEL_D.medium;
     const mo = { cellPx: { low: 128, medium: 192, ultra: 384 }[W.qName] ?? 256, interiors: W.qName !== 'low', glass: true, lean: W.qName === 'low' };
-    this.mat = buildingMaterial(mo); this.fmat = furnMaterial(mo, TANK.steel); // (fmat: the roof furniture's instances, FurnK)
+    // New mode (#642 P2): no three materials or meshes; the records the render core draws (cityDraw.js, drawn by
+    // src/gfx/layers/buildings.js) and the facade atlas as data (its packed Low form, buildings.js packAtlas)
+    this.core = CORE_CITY && !CityScenery.bake ? new CoreCity() : null;
+    if (this.core) { this.mat = this.fmat = null; this.atlas = buildingAtlas(mo.cellPx); if (!this.atlas.packTex) packAtlas(this.atlas); }
+    else { this.mat = buildingMaterial(mo); this.fmat = furnMaterial(mo, TANK.steel); } // (fmat: the roof furniture's instances, FurnK)
     // (lit windows: set in update, dimmer than a village's; thousands of them in view)
     const t0 = performance.now(), w0 = { ...WORK };
     this.stats = { tall: 0, low: 0, tris: 0 };
@@ -340,14 +357,14 @@ export class CityScenery extends CityBuilder {
     this.farStats = { tris: 0, groupTris: 0, verts: 0, nearVerts: 0, room: 0, over: 0, ms: 0, maxMs: 0, steps: 0, built: 0, done: 0, kept: 0, keptI: 0, hash: 0, groupNear: 0 }; // (the far copies, made after load: farStep)
     this.farQ = null; // (their jobs, nearest their switch first: farPlan)
     // the far skyline (skyline.js, #474): the far tall groups a mesh per block (blocks: by key; skyOf: each group's; skyDmg: the damage it has)
-    this.skyOn = SKY.on && W.qName === 'low' && !CityScenery.bake && !!W.renderer?.getContext; this.sky = new Map(); this.skyOf = new Map(); this.skyDmg = -1; this.skyStats = { blocks: 0, jobs: 0, ms: 0, maxMs: 0, max: {} }; // (max: the longest step of each kind, ms)
+    this.skyOn = SKY.on && W.qName === 'low' && !CityScenery.bake && !!W.renderer?.getContext && !this.core; /* (New mode: not ported yet, each far group draws its own mesh) */ this.sky = new Map(); this.skyOf = new Map(); this.skyDmg = -1; this.skyStats = { blocks: 0, jobs: 0, ms: 0, maxMs: 0, max: {} }; // (max: the longest step of each kind, ms)
     this.tallStats = { worker: 0, page: 0, ms: 0, maxMs: 0 }; this.tallTurn = true; // (the tall groups built after the start in the city worker: tallStep)
     if (!this.ov) this.density();
     this.buildTall();
     // the far city (farCity.js, #493): every building past the reach of these, from its bake, once fetched (in the page only;
     // a bake for another city.bin: none). tallFrom: each tall group's lowest height class it draws (update), what the far city leaves to it
     this.tallFrom = new Map(); this.far = null; this.farVer = 0; // (farVer: bumped when a low tile or a tall group's level changes)
-    if (typeof window !== 'undefined' && !CityScenery.bake && W.loc?.id) loadFarCity(W.loc.id).then((d) => { if (d && d.hdr.city === H.tiles.reduce((n, t) => n + t[3] + t[4], 0)) this.far = new FarCity(this, d, W.qName); });
+    if (typeof window !== 'undefined' && !CityScenery.bake && W.loc?.id && !this.core) loadFarCity( /* (New mode: the far city not ported yet) */W.loc.id).then((d) => { if (d && d.hdr.city === H.tiles.reduce((n, t) => n + t[3] + t[4], 0)) this.far = new FarCity(this, d, W.qName); });
     this.msTall = performance.now() - t0; this.loadWork = { ...workSince(w0), irr: this.footStats.irr, n: this.footStats.n }; // (setback.js WORK at load: tools/test/setbacks.js)
     this.queue = []; this.lastPlan = null; this.shadows = W_SHADOW(W);
   }
@@ -422,6 +439,7 @@ export class CityScenery extends CityBuilder {
   tallMesh(...a) { const g = this.tallMeshGen(...a); while (!g.next().done); }
   // (a generator: a group back from the city worker is made a few ms a frame, tallStep; the biggest, all at once, ~100 ms at 4x throttle)
   *tallMeshGen(k, M, lv, cells, occ, fws, ckOf, pk) {
+    if (this.core) { yield* this.tallMeshCore(k, M, lv, cells, occ, ckOf, pk); return; }
     const H = this.city.hdr, [gi, gj] = k.split(',').map(Number), gcx = H.x0 + (gi + 0.5) * GROUP * H.tile, gcz = H.z0 + (gj + 0.5) * GROUP * H.tile;
     {
       if (!M.n) return;
@@ -477,6 +495,54 @@ export class CityScenery extends CityBuilder {
       this.stats.tris += M.ni / 3; this.farStats.nearVerts += nearN; this.farStats.room += room;
       this.tallGroups.push(g); this.farNew = true; this.relNew = true; // (its far jobs queued at the next farPlan, not after 100 m of camera movement)
     }
+  }
+  // New mode (#642 P2): a tall group as tallMeshGen makes it, as render core records (cityDraw.js): one core mesh of the
+  // group's vertices (and the far copies' room) whose index list is the group mesh's (the levels down to the lowest a far
+  // group draws, tallest first) followed by each cell's; the group and each cell a drawable over its part of it. No roof
+  // furniture, far cells, skyline or relief yet (src/gfx/LAYERS.md "Buildings"): a cell past FAR.d draws its near mesh.
+  *tallMeshCore(k, M, lv, cells, occ, ckOf, pk) {
+    if (!M.n) return;
+    const nearN = M.n, room = Math.ceil(nearN * FAR_ROOM) + 64;
+    M.grow(nearN + room); for (let i = nearN; i < nearN + room; i++) M.pos.copyWithin(i * 3, 0, 3);
+    M.n += room;
+    const H = this.city.hdr, [gi, gj] = k.split(',').map(Number), gx = H.x0 + (gi + 0.5) * GROUP * H.tile, gz = H.z0 + (gj + 0.5) * GROUP * H.tile;
+    const { a, I, cut } = M.coreArrays(), all = M.ni, main = M.main, P = a.position, lvN = lv[LEVELS.length - 2]; // (all, main: once the late indices are in, coreArrays)
+    yield;
+    // the cells' index lists (tallMeshGen's, cell by cell), then the one list: the group's first
+    const cl = []; let tot = lvN, tq = performance.now();
+    for (const [ck, c] of cells) {
+      let n = 0; for (let q = 0; q < c.length; q += 5) n += c[q + 1] - c[q] + c[q + 3] - c[q + 2];
+      if (!n) continue;
+      const J = new (I.constructor)(n), clv = []; let o = 0, cli = 0;
+      for (let q = 0; q < c.length; q += 5) {
+        while (cli < LEVELS.length - 1 && c[q + 4] < LEVELS[cli]) { clv.push(o); cli++; }
+        J.set(I.subarray(c[q], c[q + 1]), o); o += c[q + 1] - c[q];
+      }
+      while (clv.length < LEVELS.length - 1) clv.push(o);
+      const cm = o;
+      for (let q = 0; q < c.length; q += 5) { J.set(I.subarray(main + c[q + 2], main + c[q + 3]), o); o += c[q + 3] - c[q + 2]; }
+      cl.push({ ck, J, clv, main: cm, n, base: tot }); tot += n;
+      if (performance.now() - tq > 4) { yield; tq = performance.now(); }
+    }
+    const X = new (I.constructor)(tot); X.set(I.subarray(0, lvN), 0); for (const c of cl) X.set(c.J, c.base);
+    const mx = cityMatrix(M.cx, M.cz, 1 / PQ), geo = this.core.geo(M.n, a, X, mx, posBox(P, M.n));
+    geo.attributes.dmg.cut = cut; M.geo = geo; // (destruction.js and the far copies, farFinish: the group's vertices through the writer)
+    const far = this.core.draw(geo, 0, lvN, boxToWorld(boxOf(P, X, 0, lvN), mx)); far.kind = 'group';
+    binBounds(far, P, X, lvN, 8); // (its bounds in columns: occlude())
+    const g = { k, m: far, x: gx, z: gz, lv, all, main, nearN, cells: [], furn: [], lvN };
+    g.far = { M, I, pk: farDone(pk), room, used: 0, cells: [], jobs: 0 };
+    this.farStats.kept += farBytes(g.far.pk); this.farStats.keptI += I.byteLength;
+    yield; tq = performance.now();
+    const cellM = new Map();
+    for (const c of cl) {
+      const b = boxOf(P, c.J, 0, c.n), m = this.core.draw(geo, c.base, c.n, boxToWorld(b, mx)); m.kind = 'cell'; binBounds(m, P, c.J, c.n, 4);
+      const [x, z] = this.cellCentre(c.ck, TALL_CELL), cell = { m, x, z, lv: c.clv, all: c.n, main: c.main, fm: null, rd: null, rm: null, box: m.box };
+      g.cells.push(cell); cellM.set(c.ck, m); g.far.cells[ckOf.get(c.ck)] = cell;
+      if (performance.now() - tq > 4) { yield; tq = performance.now(); }
+    }
+    for (const ob of occ) ob.m = cellM.get(ob.ck); // (an occluder counts only while its cell mesh is drawn)
+    this.stats.tris += all / 3; this.farStats.nearVerts += nearN; this.farStats.room += room;
+    this.tallGroups.push(g); this.farNew = true;
   }
 
   // A cell's far mesh (c: the cell), over its group's vertices (G: the group mesh's geometry), from its far copies'
@@ -554,7 +620,7 @@ export class CityScenery extends CityBuilder {
       for (const g of this.tallGroups) {
         const gf = g.far; if (!gf || g.farQueued) continue; g.farQueued = true; // (a group built after load: its jobs added then)
         const per = gf.cells.map(() => []); for (let r = 0; r < gf.pk.n; r++) per[gf.pk.prm[r * FAR_NP + 1]].push(r);
-        const js = []; per.forEach((recs, ci) => { if (recs.length && gf.cells[ci]) js.push({ g, ci, recs, k: 0 }); });
+        const js = []; if (!this.core) per.forEach((recs, ci) => { if (recs.length && gf.cells[ci]) js.push({ g, ci, recs, k: 0 }); }); // (New mode: no far cells yet, the group mesh's copies only)
         const recs = []; for (let r = 0; r < gf.pk.n && gf.pk.prm[r * FAR_NP] >= LEVELS[LEVELS.length - 2]; r++) recs.push(r);
         if (recs.length) js.push({ g, ci: -1, recs, k: 0 }); else g.sky = null; // (sky null: nothing drawn far)
         farSlots(gf, js); this.farQ.push(...js); gf.jobs = js.length;
@@ -660,8 +726,8 @@ export class CityScenery extends CityBuilder {
     if (j.ci >= 0) { const c = gf.cells[j.ci]; c.fm = this.farCell(o.K, o.off, o.oE, G, c, g.m); FS.tris += o.nL / 3; this.visAt = null; // (visAt: its detail worked out next frame, update)
       c.fk = o.K.subarray(0, o.oE); } // (kept: the group's far mesh is made from it, farSet)
     else { // (the group mesh's index, written over: never longer than the near one it replaces, level for level)
-      const ix = g.m.geometry.index;
-      if (o.nL <= ix.count) { farPut(ix, o.J, 0, o.nL); g.lvF = o.lv; FS.groupTris += o.nL / 3; FS.groupNear += g.lv[LEVELS.length - 2] / 3; }
+      const ix = g.m.isCoreDraw ? g.m.geo.index : g.m.geometry.index; // (New mode: the group's list is the first lvN of its geo's)
+      if (o.nL <= (g.m.isCoreDraw ? g.lvN : ix.count)) { farPut(ix, o.J, 0, o.nL); g.lvF = o.lv; FS.groupTris += o.nL / 3; FS.groupNear += g.lv[LEVELS.length - 2] / 3; }
       if (this.skyOn && G.attributes.position.array.length) { const f = g.lvF === o.lv, J = f ? o.J : gf.I; g.skyGen = skyCompact(G.attributes, J, f ? o.nL : g.lv[LEVELS.length - 2], f ? o.lv : g.lv); (this.skyCQ ||= []).push(g); } // (made a few ms a frame: skyStep) // (what its group mesh draws, a copy of its own: skyline.js)
     }
     j.F = j.L = j.S = j.out = j.runs = null;
@@ -836,12 +902,17 @@ export class CityScenery extends CityBuilder {
     const cellM = new Map();
     for (const [ck, M] of cells) {
       if (!M.n) continue;
+      if (this.core) { // (New mode: a core record, cityDraw.js)
+        const { a, I, cut } = M.coreArrays(), mx = cityMatrix(M.cx, M.cz, 1 / PQ), b = posBox(a.position, M.n), geo = this.core.geo(M.n, a, I, mx, b), m = this.core.draw(geo, 0, I.length, boxToWorld(b, mx));
+        geo.attributes.dmg.cut = cut; M.geo = geo; m.visible = true; m.kind = 'low'; binBounds(m, a.position, I, I.length, 4);
+        t.tris += M.ni / 3; t.meshes.push(m); cellM.set(ck, m); M.rd = null; continue;
+      }
       const m = M.mesh(this.mat); m.castShadow = W_SHADOW(this.w); m.receiveShadow = true; binBounds(m, m.geometry.attributes.position.array, m.geometry.index.array, m.geometry.index.count, 4); // (its bounds in columns: occlude())
       t.tris += M.ni / 3; t.meshes.push(m); this.group.add(m); cellM.set(ck, m);
       if (M.rd?.length) { const S = m.geometry.boundingSphere; (t.rel ??= []).push({ rd: M.rd, x: M.cx, z: M.cz, sph: [M.cx + S.center.x / PQ, S.center.y / PQ, M.cz + S.center.z / PQ, S.radius / PQ], rm: null }); M.rd = null; this.relNew = true; } // (its buildings' relief, made near the camera: relStream)
     }
     t.occL = (occ || []).filter((ob) => (ob.m = cellM.get(ob.ck)));
-    t.furn = []; this.furnMeshes(fw, t.furn, true, W_SHADOW(this.w));
+    t.furn = []; if (!this.core) this.furnMeshes(fw, t.furn, true, W_SHADOW(this.w)); // (New mode: no roof furniture yet)
   }
   // ---- low tiles in the city worker (cityWorker.js: what it's sent and sends back)
   // the worker, made the first time a low tile wants it; null: none (no Worker, no building lines (the worker's
@@ -1107,7 +1178,7 @@ export class CityScenery extends CityBuilder {
   dropLow(t) {
     if (t.arr) this.lowArrNow(t); // (one still arriving: finished first, then dropped as a built one)
     this.lowCancel(t);
-    for (const m of t.meshes || []) { this.group.remove(m); m.geometry.dispose(); }
+    for (const m of t.meshes || []) { if (m.isCoreDraw) { this.core.drop(m.geo, [m]); continue; } this.group.remove(m); m.geometry.dispose(); }
     for (const c of t.rel || []) this.relForget(c); t.rel = null; // (one queued: left out, relStream)
     for (const f of t.furn || []) { this.group.remove(f); for (const x of f.userData.lods || [f.geometry]) x.dispose(); f.dispose(); }
     t.furn = null;
@@ -1288,12 +1359,12 @@ export class CityScenery extends CityBuilder {
         const far = c.far;
         c.m.visible = !far; if (f) f.visible = far && !one;
         if (far) { if (!one) { f.castShadow = sh; this.farRange(f, cam, sh); } continue; }
-        c.m.geometry.setDrawRange(0, d > this.furnD ? c.main : c.all); c.m.castShadow = sh;
+        (c.m.isCoreDraw ? c.m : c.m.geometry).setDrawRange(0, d > this.furnD ? c.main : c.all); c.m.castShadow = sh;
       }
       for (const f of g.furn) { f.visible = near && d <= this.furnD; f.castShadow = sh; if (f.visible) furnLod(f, cam); } // (its roof furniture's instances, FurnK)
       const ff = near ? 1 : d > this.levelD[0] ? 4 : d > this.levelD[1] ? 3 : 2; if (this.tallFrom.get(g.k) !== ff) { this.tallFrom.set(g.k, ff); this.farVer++; } // (the far city's boxes draw the classes below: farCity.js)
       const lv = g.lvF || g.lv; let n = 0; if (!near) for (let k = 0; k < nl; k++) if (d > this.levelD[nl - 1 - k]) n = lv[nl - 1 - k]; // (lvF: its far copies, once made)
-      g.m.geometry.setDrawRange(0, n); g.m.visible = n > 0; g.m.castShadow = sh; g.skyN = n;
+      (g.m.isCoreDraw ? g.m : g.m.geometry).setDrawRange(0, n); g.m.visible = n > 0; g.m.castShadow = sh; g.skyN = n;
     }
     if (moved) for (const t of this.tiles.values()) if (t.furn) for (const f of t.furn) furnLod(f, cam); // (a low tile's roof furniture: its far level too)
     if (this.relD) this.relStream(cam, moved, STEP.on ? Infinity : Math.min(2, left())); // (the buildings' relief near the camera)
@@ -1339,7 +1410,7 @@ export class CityScenery extends CityBuilder {
     if (this.farBusy) this.farArrive(); // (far copies back from the worker: finished a few a frame, after the low tiles)
     if (!this.queue.length || (this.cwL && !this.cwL.inline)) { this.farDrain(STEP.on ? fixed : left()); if (!this.farQ || this.farMoved || this.farNew) { this.farPlan(cam); this.farMoved = this.farNew = false; } this.farStep(STEP.on ? fixed : left()); } // (each with what's left of the share) // (farNew: a group built since, its jobs queued now, #403) // (then the far copies: farStep)
     if (work) spent('city');
-    const k = this.w.lightsK ?? (this.w.night ? 1 : 0); this.mat.emissiveIntensity = this.fmat.emissiveIntensity = 1.6 * Math.min(1, k / 0.12); // (buildings.js updateBuildingLights: which windows, by hour)
+    const k = this.w.lightsK ?? (this.w.night ? 1 : 0), ek = 1.6 * Math.min(1, k / 0.12); if (this.mat) this.mat.emissiveIntensity = this.fmat.emissiveIntensity = ek; else this.core.emissiveK = ek; // (buildings.js updateBuildingLights: which windows, by hour; New mode: the layer's parameter)
   }
   // Occlusion culling near the ground (occlusion.js): the building meshes behind the nearest buildings taken off the
   // camera's layers for this frame (still in the shadow maps). With the frame's final camera, right before it's drawn
@@ -1347,7 +1418,7 @@ export class CityScenery extends CityBuilder {
   occlude(cam, renderer) {
     if (renderer) shadowsSeeOccluded(renderer);
     const hid = this.occHidden || (this.occHidden = []), W = this.w;
-    for (const m of hid) m.layers.set(0); // (a cell mesh and its roof furniture each tested and hidden on its own)
+    for (const m of hid) if (m.isCoreDraw) m.occ = false; else m.layers.set(0); // (a cell mesh and its roof furniture each tested and hidden on its own; New mode: a record's occ, the layer's visibility)
     hid.length = 0;
     const S = this.occStats || (this.occStats = { on: false, cands: 0, occluders: 0, corners: 0, pixels: 0, tested: 0, hidden: 0, tris: 0, ms: 0 });
     cam.updateMatrixWorld();
@@ -1376,6 +1447,7 @@ export class CityScenery extends CityBuilder {
     let tris = 0;
     const test = (m) => {
       if (!m.visible || !B.hidden(worldBounds(m))) return;
+      if (m.isCoreDraw) { m.occ = true; hid.push(m); tris += Math.min(m.cap, m.drawRange.count) / 3; return; }
       m.layers.set(OCC_LAYER); hid.push(m);
       const g = m.geometry; tris += (Math.min(g.index ? g.index.count : g.attributes.position.count, g.drawRange.count) / 3) * (m.isInstancedMesh ? m.count : 1);
     };
