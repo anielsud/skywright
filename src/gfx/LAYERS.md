@@ -194,6 +194,9 @@ What each port learned, and what it left undone, is in [`layers/notes/`](layers/
 
 - [`layout.md`](layers/notes/layout.md): `world.layout.group` (P3): a build side that streams and merges by itself (the
   sink), uniforms set in an `onBeforeCompile` hook, fades by instance swap, the road records in the worker.
+- [`vehicle.md`](layers/notes/vehicle.md): `F.ac.root` (P6, P6b): a batch per material with a part table, materials
+  read from three's own hook chain, draw-time hooks called from `update`, clipped parts, live cockpit panels and screens,
+  pinning a vehicle's clocks for a comparison.
 
 A new port adds its own notes file and one line here. A lesson every port needs goes in this guide instead.
 

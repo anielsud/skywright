@@ -7,7 +7,8 @@
 // VERTEX ATTRIBUTES: position -> POSITION (FLOAT3, the vehicle root's frame); CUSTOM0 colour (FLOAT4: rgb, on),
 //   CUSTOM1 lamp (FLOAT4: mode, size, power, phase), CUSTOM2 dir (FLOAT4: xyz)
 // VARIABLES (2 of 5): vLamp (rgb colour x intensity factors, w intensity), vCore (x core width)
-// PARAMETERS: lampU float4 (time, night, drawing-buffer height, pixel ratio), lampF float4 (fogK, -, -, -), exposure
+// PARAMETERS: lampU float4 (time, night, drawing-buffer height, pixel ratio), lampF float4 (fogK, -, -, -); exposure
+//   from the core's global slot 0 (SG_GLOBALS 1, include/globals.glsl; gGlobals is bound by the core)
 
 material {
     name : vehicle_lamp_low,
@@ -26,12 +27,13 @@ material {
     parameters : [
         { type : float4, name : lampU, precision : high },
         { type : float4, name : lampF, precision : high },
-        { type : float, name : exposure, precision : high }
+        { type : sampler2d, name : gGlobals, format : float, precision : high }
     ],
     variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
 }
 
 vertex {
+#define SG_GLOBALS 1
     void materialVertex(inout MaterialVertexInputs material) {
         vec4 c0 = getCustom0(), lamp = getCustom1();
         vec3 dirO = getCustom2().xyz;
@@ -73,6 +75,7 @@ vertex {
 }
 
 fragment {
+#define SG_GLOBALS 1
     precision highp float;
     precision highp int;
 #include "include/output.glsl"
