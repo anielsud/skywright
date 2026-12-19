@@ -53,6 +53,28 @@
    "hash": "8ec857af3f4aa4e527051e11d87d7205c7e1045901fe3c5ca160a030bfde03db",
    "source": "gfx/materials/cloud_low.mat"
   },
+  "crew_low": {
+   "bytes": 28007,
+   "defines": {
+    "CREW_GLASS": 0
+   },
+   "hash": "b2157f5731d5e6fc076c4802bf7b99086b7b8464ab114e75b7ad5781a5fc9010",
+   "source": "gfx/materials/crew_low.mat"
+  },
+  "crew_low_glass": {
+   "bytes": 30039,
+   "defines": {
+    "CREW_GLASS": 1
+   },
+   "hash": "2b5f4d00ec47ce993c67accd3378d4ec3e96f34c4a4257c00d5367789bd19aa7",
+   "source": "gfx/materials/crew_low.mat"
+  },
+  "crowd_low": {
+   "bytes": 15587,
+   "defines": {},
+   "hash": "14963636721dcc84b99d010ef2a9d825bcdede2e987d33c243c9244c473c7cee",
+   "source": "gfx/materials/crowd_low.mat"
+  },
   "deck_low": {
    "bytes": 12258,
    "defines": {},

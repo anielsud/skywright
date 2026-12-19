@@ -40,6 +40,9 @@
     "vehicle_low_blend":     { "source": "vehicle_low.mat", "defines": { "VEH_PARTS": 1, "VEH_BLEND": 1, "VEH_DOUBLE": 1 }, "templates": { "VEH_DEPTHWRITE": "false", "VEH_DOUBLE": "true", "VEH_BLENDING": "transparent" }, "programs": ["acBatch.js batches at Low (blended): canopy glass in one pass, decals, alpha maps, nav lights (navLights.js planeLight)"] },
     "vehicle_lamp_low":      { "source": "vehicle_lamp_low.mat", "defines": {}, "programs": ["navLights.js lampMaterial (points, additive)"] },
     "vehicle_low_a":        { "source": "vehicle_low.mat", "candidate": "batching option a: one drawable per part, no part table (the batching measurement only)", "defines": { "VEH_DOUBLE": 1 }, "templates": { "VEH_DEPTHWRITE": "true", "VEH_DOUBLE": "true", "VEH_BLENDING": "opaque" }, "programs": [] },
-    "path_low_fade":  { "source": "path_low.mat", "defines": { "GROUND_FADE": 1 }, "programs": ["path3-us-lean|groundFade", "path3-ch-lean|groundFade", "path3-fr-lean|groundFade"] }
+    "path_low_fade":  { "source": "path_low.mat", "defines": { "GROUND_FADE": 1 }, "programs": ["path3-us-lean|groundFade", "path3-ch-lean|groundFade", "path3-fr-lean|groundFade"] },
+    "crew_low":              { "source": "crew_low.mat", "defines": {}, "programs": ["crew.js crew_merged (crewMerge.js) and crew_fabric/skin/paint/rubber/hair/metal (MeshPhysicalMaterial at Low)"] },
+    "crew_low_glass":        { "source": "crew_low.mat", "defines": { "CREW_GLASS": 1 }, "programs": ["crew.js crew_glass (visors, goggle and sunglass lenses: MeshPhysicalMaterial with iridescence, at Low)"] },
+    "crowd_low":             { "source": "crowd_low.mat", "defines": {}, "programs": ["crowd.js crowdMaterial (crowd: near and far pedestrians, MeshStandardMaterial at Low)"] }
   }
 }

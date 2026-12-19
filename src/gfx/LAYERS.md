@@ -191,6 +191,8 @@ What each port learned, and what it left undone, is in [`layers/notes/`](layers/
 - [`water-clouds.md`](layers/notes/water-clouds.md): `world.water`, `world.clouds.mesh`, `world.deck`, `world.rain`,
   `world.snow`, `world.streams.group`, `world.falls.group` (P5b): blend order of blended layers, streamed layout water,
   a second copy of the sky table, testing animated layers.
+- [`people.md`](layers/notes/people.md): `F.ac.crew`, `walker`, `world.crowd.group` (P7): skinned figures and their
+  levels, flat values as a slot table, a tiled instanced crowd posed from a half-float texture.
 
 - [`layout.md`](layers/notes/layout.md): `world.layout.group` (P3): a build side that streams and merges by itself (the
   sink), uniforms set in an `onBeforeCompile` hook, fades by instance swap, the road records in the worker.

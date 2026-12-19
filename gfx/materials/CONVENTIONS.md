@@ -147,7 +147,8 @@ the same values, from the same game state, that Classic's programs take as unifo
 | 4 | xyz hemisphere direction (world) | World.hemi position, normalized (`hemisphereLights[0].direction`) |
 | 5 | rgb hemisphere sky colour x intensity | World.hemi.color (`hemisphereLights[0].skyColor`) |
 | 6 | rgb hemisphere ground colour x intensity | World.hemi.groundColor (`hemisphereLights[0].groundColor`) |
-| 7, 8, 9 | reserved (game time, weather, camera origin: INTERFACE.md section 7) | |
+| 7 | x the crowd's clock (crowd.js `uCrT`: the World's time mod 4096), written by `src/gfx/layers/people.js` | crowd.js `U.uCrT` |
+| 8, 9 | reserved (weather, camera origin: INTERFACE.md section 7) | |
 | 10 | fogLin: rgb fog colour, a fogNear (< 0: the lite fog) | scene.fog color / near (`fogColor`, `fogNear`) |
 | 11 | fogMode: x fogFar, y fogLite, z fogLE0 | scene.fog far; shaders.js FOG.fogLite, fogLE0 |
 | 12 | fogSun: xyz sun direction (world) | FOG.fogSunDir |
@@ -253,7 +254,7 @@ Custom values in vec4 slots at Low / Medium+ (survey for #642). Problem notes ar
 | layoutRoad (roads, 3) | 12 / 13 | **done at Low** (`road_low`, `_fade`, `_marks`): 2 / 2 / 5 variables + uv0/uv1 (normal, record id). The markings read a record table; the road layer's build side must emit it (next section). Candidates `_marks_cand_a/b/c` kept for the tablet run |
 | tree impostors | lean 4 / full 7 | lean fits; full needs per-instance values in an instance table |
 | vegetation | 3 / 4 | fits |
-| crew | 6 / 7, 3 flat vec4 | the flat values are per-instance constants: instance table, then about 3 vec4 left |
+| crew | 6 / 7, 3 flat vec4 | **done at Low** (`crew_low`, `crew_low_glass`, #642 P7): 4 variables + uv0/uv1 (the rest position); the 3 flat vec4 are a per-slot table (`kinds`) read by a smooth slot index: 3 fetches a pixel. Crowd (`crowd_low`): 4 |
 | burnt cavities | 5 / 6 | at the limit with fog at Low; count before porting |
 | clouds | 6 | **done at Low** (`cloud_low`, #642 P5b): 4 variables + uv0 / uv1 (vUv, vRot) + world position (vWP), vNear in vFT.w: no per-pixel cost. Decks (`deck_low`): none (per-pixel fog, as the game) |
 | particles | 3 | fits |

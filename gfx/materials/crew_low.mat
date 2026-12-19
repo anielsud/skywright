@@ -1,0 +1,338 @@
+// crew_low.mat: the people at Low drawn as skinned figures: the crew in and on the player's vehicle (crewMerge.js's
+// merged figure, "crew_merged") and the walker on foot (crew.js's per-slot meshes: crew_fabric, crew_skin, crew_paint,
+// crew_rubber, crew_hair, crew_metal). #642 P7.
+//
+// Converted once from the final GLSL three.js r170 compiled for the game at Low (MeshPhysicalMaterial with crew.js's
+// crewPatch and crewMerge.js's per-vertex numbers, the plane's cabin light wrapper (cabinLight.js) and heat wrapper
+// (sonic.js), USE_FOG with the game's FogLite per vertex, no environment map: shaders.js's envLite stand-in), then owned
+// here. One program for every opaque slot: the merged figure's per-vertex material numbers and the per-slot meshes'
+// material uniforms are the same numbers, here one record per slot in a small table (`kinds`).
+// Dropped at Low: everything under USE_ENVMAP (envMapIntensity, A.w), the cabin's night lamps (CABIN_LAMP: not on the
+// crew in the vehicles checked), cabinLight's back-face terms (the crew are single-sided, culled back: gl_FrontFacing
+// is always true), uCabinDebug (a tool), shadows (none at Low).
+//
+// THE BUDGET. Classic passes vViewPosition 3, vHeatW 3, vNormal 3, vColor 3, vRest 3, vRestN 3 (unused), vCabin 4,
+// vCabinSun 1, fog 6, and three FLAT vec4 (vCrewA, vCrewS, vCrewC: the slot's roughness, metalness, specular, sheen
+// colour and roughness, clearcoat and its roughness, bump kind) = 44 floats. Here:
+//   vViewPosition, vHeatW  -> Filament's world position (built in; view space by getViewFromWorldMatrix)
+//   vRest                  -> uv0.xy, uv1.x (built in, highp): the REST position, Filament's unskinned mesh_position
+//   vCabin                 -> only .xy (front face): vN.w, vCol.w
+//   vCabinSun              -> vFogA.w
+//   the 3 flat vec4        -> ONE smooth float, the slot index (vFogB.w; equal at a triangle's three corners, since every
+//                             triangle belongs to one slot: rounded with floor(x + 0.5)), and the 12 numbers fetched per
+//                             pixel from the `kinds` table: 3 texelFetch of a tiny NEAREST RGBA32F texture per pixel
+//                             (Classic: 3 flat vec4 varyings, no fetch). No loop.
+// so 4 of 5 variables, no flat or integer variables.
+//
+// VERTEX ATTRIBUTES (game attribute -> slot)
+//   position             -> POSITION      FLOAT3 (the bind pose; Filament skins it in the SKN variant)
+//   skinIndex, skinWeight -> BONE_INDICES (USHORT4), BONE_WEIGHTS (FLOAT4)
+//   normal + slot index  -> CUSTOM0       FLOAT4 (xyz the bind-pose normal, w the slot's row in `kinds`)
+//   color                -> CUSTOM1       FLOAT3 (linear vertex colour)
+//   cabinLight.xy        -> CUSTOM2       FLOAT2 (sky visibility, display glow; (1, 0) where the mesh has none)
+//   cabinSun             -> CUSTOM3       FLOAT4 ((1, 0, 0, 0) where the mesh has none: never gates the sun)
+//
+// VARIABLES (4 of 5)
+//   vFogA  v0  rgb fog transmittance, w vCabinSun
+//   vFogB  v1  rgb fog in-scatter, w the slot index
+//   vN     v2  xyz world normal (skinned here: Filament skins only its own tangent frame), w cabin sky visibility
+//   vCol   v3  rgb vertex colour, w cabin display glow
+//   uv0.xy, uv1.x: the rest position (crew.js's vRest: the bump's field stays on the body); uv1.y spare
+//
+// PARAMETERS
+//   kinds       RGBA32F, 3 texels per slot (row = slot): (roughness, metalness, specular intensity, -),
+//               (sheen colour x sheen rgb, sheen roughness), (clearcoat, clearcoat roughness, bump kind, -)
+//   matA        float4 (diffuse rgb, ior)
+//   emissive    float3
+//   cabinSun    float4 (xyz uCabinSunDir world, w uCabinSunBake)
+//   heatA, heatB, heatC  float4 (uHeatFwd + uHeatLen, uHeatAxis + uHeatC, uHeatNose + uHeatAmb; uHeatC <= 150: off)
+//   irid        float4 (iridescence, iridescenceIOR, iridescenceThicknessRange[1], -): CREW_GLASS only
+// OUTPUTS: crew_low (every opaque slot), crew_low_glass (CREW_GLASS 1: crew_glass, the visors and lenses: three's
+//   thin-film iridescence in the Fresnel of the direct and the indirect specular, as three r170 computes it)
+//   gGlobals: the core's globals texture (bound by the core): fog, sun, hemisphere, ambient, envLite, exposure
+
+material {
+    name : crew_low,
+    shadingModel : unlit,
+    culling : back,
+    depthWrite : true,
+    depthCulling : true,
+    blending : opaque,
+    vertexDomain : object,
+    flipUV : false,
+    requires : [ uv0, uv1, custom0, custom1, custom2, custom3 ],
+    variables : [
+        { name : vFogA, precision : high },
+        { name : vFogB, precision : high },
+        { name : vN, precision : high },
+        { name : vCol, precision : high }
+    ],
+    parameters : [
+        { type : sampler2d, name : kinds, format : float, precision : high },
+        { type : float4, name : matA, precision : high },
+        { type : float3, name : emissive, precision : high },
+        { type : float4, name : cabinSun, precision : high },
+        { type : float4, name : heatA, precision : high },
+        { type : float4, name : heatB, precision : high },
+        { type : float4, name : heatC, precision : high },
+        { type : float4, name : irid, precision : high },
+        { type : sampler2d, name : gGlobals, format : float, precision : high }
+    ],
+    variantFilter : [ shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+#define SG_GLOBALS 1
+#include "include/fog_vertex.glsl"
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
+        highp vec3 camU = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
+        highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
+        vec3 fogT, fogI;
+        fogVertex(wpU, camU, viewZ, fogT, fogI);
+        highp vec4 c0 = getCustom0();
+        vec3 n = c0.xyz;
+#if defined(VARIANT_HAS_SKINNING_OR_MORPHING)
+        if ((object_uniforms_flagsChannels & FILAMENT_OBJECT_SKINNING_ENABLED_BIT) != 0) {
+            skinNormal(n, mesh_bone_indices, mesh_bone_weights);
+        }
+#endif
+        /* (cabinLight.js: the baked sun fit, read along the sun's direction in the mesh's own frame) */
+        highp mat3 wm = mat3(getWorldFromModelMatrix());
+        vec3 sd = normalize(transpose(wm) * materialParams.cabinSun.xyz);
+        vec4 cs = getCustom3();
+        float cabSun = clamp(cs.x + 2.0 * dot(cs.yzw, sd), 0.0, 1.0);
+        vec2 cab = getCustom2().xy;
+        material.vFogA = vec4(fogT, cabSun);
+        material.vFogB = vec4(fogI, c0.w);
+        material.vN = vec4(getWorldFromModelNormalMatrix() * n, cab.x);
+        material.vCol = vec4(getCustom1().xyz, cab.y);
+        material.uv0 = mesh_position.xy;
+        material.uv1 = vec2(mesh_position.z, 0.0);
+    }
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+#define SG_GLOBALS 1
+#include "include/output.glsl"
+
+    float pow2(const in float x) { return x * x; }
+    vec3 F_Schlick(const in vec3 f0, const in float f90, const in float dotVH) {
+        float fresnel = exp2((-5.55473 * dotVH - 6.98316) * dotVH);
+        return f0 * (1.0 - fresnel) + (f90 * fresnel);
+    }
+    float V_GGX_SmithCorrelated(const in float alpha, const in float dotNL, const in float dotNV) {
+        float a2 = pow2(alpha);
+        float gv = dotNL * sqrt(a2 + (1.0 - a2) * pow2(dotNV));
+        float gl = dotNV * sqrt(a2 + (1.0 - a2) * pow2(dotNL));
+        return 0.5 / max(gv + gl, 1e-6);
+    }
+    float D_GGX(const in float alpha, const in float dotNH) {
+        float a2 = pow2(alpha);
+        float denom = pow2(dotNH) * (a2 - 1.0) + 1.0;
+        return 0.3183098861837907 * a2 / pow2(denom);
+    }
+    vec3 BRDF_GGX(vec3 L, vec3 V, vec3 N, vec3 f0, float f90, float roughness) {
+        float alpha = pow2(roughness);
+        vec3 H = normalize(L + V);
+        float dotNL = clamp(dot(N, L), 0.0, 1.0), dotNV = clamp(dot(N, V), 0.0, 1.0), dotNH = clamp(dot(N, H), 0.0, 1.0), dotVH = clamp(dot(V, H), 0.0, 1.0);
+        return F_Schlick(f0, f90, dotVH) * (V_GGX_SmithCorrelated(alpha, dotNL, dotNV) * D_GGX(alpha, dotNH));
+    }
+#if CREW_GLASS
+    vec3 BRDF_GGXi(vec3 L, vec3 V, vec3 N, vec3 f0, float f90, float roughness, vec3 iridF, float irid) {
+        float alpha = pow2(roughness);
+        vec3 H = normalize(L + V);
+        float dotNL = clamp(dot(N, L), 0.0, 1.0), dotNV = clamp(dot(N, V), 0.0, 1.0), dotNH = clamp(dot(N, H), 0.0, 1.0), dotVH = clamp(dot(V, H), 0.0, 1.0);
+        return mix(F_Schlick(f0, f90, dotVH), iridF, irid) * (V_GGX_SmithCorrelated(alpha, dotNL, dotNV) * D_GGX(alpha, dotNH));
+    }
+    /* three r170's thin-film iridescence (iridescence_fragment), its m = 1, 2 loop written out */
+    const mat3 XYZ_TO_REC709 = mat3(3.2404542, -0.9692660, 0.0556434, -1.5371385, 1.8760108, -0.2040259, -0.4985314, 0.0415560, 1.0572252);
+    vec3 Fresnel0ToIor(vec3 f0) { vec3 s = sqrt(f0); return (vec3(1.0) + s) / (vec3(1.0) - s); }
+    vec3 IorToFresnel0v(vec3 t, float i) { vec3 r = (t - vec3(i)) / (t + vec3(i)); return r * r; }
+    float IorToFresnel0(float t, float i) { return pow2((t - i) / (t + i)); }
+    vec3 evalSensitivity(float OPD, vec3 shift) {
+        float phase = 2.0 * 3.141592653589793 * OPD * 1.0e-9;
+        vec3 val = vec3(5.4856e-13, 4.4201e-13, 5.2481e-13), pos = vec3(1.6810e+06, 1.7953e+06, 2.2084e+06), var = vec3(4.3278e+09, 9.3046e+09, 6.6121e+09);
+        vec3 xyz = val * sqrt(2.0 * 3.141592653589793 * var) * cos(pos * phase + shift) * exp(-pow2(phase) * var);
+        xyz.x += 9.7470e-14 * sqrt(2.0 * 3.141592653589793 * 4.5282e+09) * cos(2.2399e+06 * phase + shift[0]) * exp(-4.5282e+09 * pow2(phase));
+        xyz /= 1.0685e-7;
+        return XYZ_TO_REC709 * xyz;
+    }
+    vec3 evalIridescence(float outsideIOR, float eta2, float cosTheta1, float thinFilmThickness, vec3 baseF0) {
+        float iridescenceIOR = mix(outsideIOR, eta2, smoothstep(0.0, 0.03, thinFilmThickness));
+        float sinTheta2Sq = pow2(outsideIOR / iridescenceIOR) * (1.0 - pow2(cosTheta1));
+        float cosTheta2Sq = 1.0 - sinTheta2Sq;
+        if (cosTheta2Sq < 0.0) return vec3(1.0);
+        float cosTheta2 = sqrt(cosTheta2Sq);
+        float R0 = IorToFresnel0(iridescenceIOR, outsideIOR);
+        float fr = exp2((-5.55473 * cosTheta1 - 6.98316) * cosTheta1), R12 = R0 * (1.0 - fr) + fr;
+        float T121 = 1.0 - R12;
+        float phi12 = iridescenceIOR < outsideIOR ? 3.141592653589793 : 0.0, phi21 = 3.141592653589793 - phi12;
+        vec3 baseIOR = Fresnel0ToIor(clamp(baseF0, 0.0, 0.9999)), R1 = IorToFresnel0v(baseIOR, iridescenceIOR);
+        vec3 R23 = F_Schlick(R1, 1.0, cosTheta2);
+        vec3 phi23 = vec3(baseIOR.x < iridescenceIOR ? 3.141592653589793 : 0.0, baseIOR.y < iridescenceIOR ? 3.141592653589793 : 0.0, baseIOR.z < iridescenceIOR ? 3.141592653589793 : 0.0);
+        float OPD = 2.0 * iridescenceIOR * thinFilmThickness * cosTheta2;
+        vec3 phi = vec3(phi21) + phi23;
+        vec3 R123 = clamp(R12 * R23, 1e-5, 0.9999), r123 = sqrt(R123);
+        vec3 Rs = pow2(T121) * R23 / (vec3(1.0) - R123);
+        vec3 I = R12 + Rs, Cm = Rs - T121;
+        Cm *= r123; I += Cm * (2.0 * evalSensitivity(OPD, phi));
+        Cm *= r123; I += Cm * (2.0 * evalSensitivity(2.0 * OPD, 2.0 * phi));
+        return max(I, vec3(0.0));
+    }
+#endif
+    float D_Charlie(float roughness, float dotNH) {
+        float alpha = pow2(roughness), invAlpha = 1.0 / alpha, cos2h = dotNH * dotNH, sin2h = max(1.0 - cos2h, 0.0078125);
+        return (2.0 + invAlpha) * pow(sin2h, invAlpha * 0.5) / (2.0 * 3.141592653589793);
+    }
+    float V_Neubelt(float dotNV, float dotNL) { return clamp(1.0 / (4.0 * (dotNL + dotNV - dotNL * dotNV)), 0.0, 1.0); }
+    vec3 BRDF_Sheen(vec3 L, vec3 V, vec3 N, vec3 sheenColor, float sheenRoughness) {
+        vec3 H = normalize(L + V);
+        float dotNL = clamp(dot(N, L), 0.0, 1.0), dotNV = clamp(dot(N, V), 0.0, 1.0), dotNH = clamp(dot(N, H), 0.0, 1.0);
+        return sheenColor * (D_Charlie(sheenRoughness, dotNH) * V_Neubelt(dotNV, dotNL));
+    }
+    float IBLSheenBRDF(vec3 N, vec3 V, float roughness) {
+        float dotNV = clamp(dot(N, V), 0.0, 1.0), r2 = roughness * roughness;
+        float a = roughness < 0.25 ? -339.2 * r2 + 161.4 * roughness - 25.9 : -8.48 * r2 + 14.3 * roughness - 9.95;
+        float b = roughness < 0.25 ? 44.0 * r2 - 23.7 * roughness + 3.26 : 1.97 * r2 - 3.27 * roughness + 0.72;
+        float DG = exp(a * dotNV + b) + (roughness < 0.25 ? 0.0 : 0.1 * (roughness - 0.25));
+        return clamp(DG * 0.3183098861837907, 0.0, 1.0);
+    }
+    vec2 DFGApprox(vec3 N, vec3 V, float roughness) {
+        float dotNV = clamp(dot(N, V), 0.0, 1.0);
+        const vec4 c0 = vec4(-1, -0.0275, -0.572, 0.022);
+        const vec4 c1 = vec4(1, 0.0425, 1.04, -0.04);
+        vec4 r = roughness * c0 + c1;
+        float a004 = min(r.x * r.x, exp2(-9.28 * dotNV)) * r.x + r.y;
+        return vec2(-1.04, 1.04) * a004 + r.zw;
+    }
+    /* crew.js BUMP_GLSL */
+    float h3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+    float vn(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
+                   mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); }
+    vec3 crewBump(vec3 n, vec3 viewPos, float h, float k) {
+        vec3 dpx = dFdx(viewPos), dpy = dFdy(viewPos); float dhx = dFdx(h), dhy = dFdy(h);
+        vec3 r1 = cross(dpy, n), r2 = cross(n, dpx); float det = dot(dpx, r1);
+        vec3 g = sign(det) * (dhx * r1 + dhy * r2); return normalize(abs(det) * n - k * g);
+    }
+    vec3 heatRadiance(float T) {
+        float k = smoothstep(350.0, 1250.0, T), t = clamp((T - 450.0) / 1000.0, 0.0, 1.0);
+        vec3 c = vec3(1.0, 0.06 + 0.8 * pow(t, 1.35), 0.015 + 0.65 * pow(max(t - 0.45, 0.0) * 1.8, 1.6));
+        return c * (pow(k, 1.5) * 8.5 + k * 0.3);
+    }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec3 vRest = vec3(getUV0(), getUV1().x);
+        float slot = floor(variable_vFogB.w + 0.5);
+        int si = int(slot);
+        vec4 kA = texelFetch(materialParams_kinds, ivec2(0, si), 0);
+        vec4 kS = texelFetch(materialParams_kinds, ivec2(1, si), 0);
+        vec4 kC = texelFetch(materialParams_kinds, ivec2(2, si), 0);
+        float kind = kC.z;
+        highp mat4 vfw = getViewFromWorldMatrix();
+        highp vec3 viewPos = (vfw * vec4(getWorldPosition(), 1.0)).xyz;
+        vec3 diffuseColor = materialParams.matA.rgb * variable_vCol.rgb;
+        vec3 totalEmissiveRadiance = materialParams.emissive;
+        if (abs(kind - 1.0) < 0.5) diffuseColor *= vec3(1.0) + (vn(vRest * 28.0) - 0.5) * vec3(0.1, 0.16, 0.16) - (vn(vRest * 7.0) - 0.5) * vec3(-0.04, 0.05, 0.06);
+        float roughnessFactor = kA.x, metalnessFactor = kA.y;
+        /* three works in view space here: the bump's derivatives and the geometric roughness's per-component maximum */
+        vec3 normal = normalize(mat3(vfw) * variable_vN.xyz);
+        vec3 nonPerturbedNormal = normal;
+        if (kind < 0.5) { float fw = length(fwidth(vRest)) * 700.0; float rib = sin(vRest.y * 1400.0 + sin(vRest.x * 900.0) * 1.2) * sin(vRest.x * 1300.0 + vRest.z * 1300.0); float h = mix(rib * 0.3, 0.0, clamp(fw, 0.0, 1.0)) + (vn(vRest * 38.0) - 0.5) * 1.2 + (vn(vRest * 9.0) - 0.5) * 1.6; normal = crewBump(normal, viewPos, h, 0.0008); }
+        else if (kind < 1.5) { float h = (vn(vRest * 520.0) - 0.5) * 0.25 + (vn(vRest * 90.0) - 0.5) * 0.25; normal = crewBump(normal, viewPos, h, 0.00028); }
+        else if (kind < 2.5) { float h = (vn(vRest * 300.0) - 0.5) * 1.0 + (vn(vRest * 30.0) - 0.5) * 1.2; normal = crewBump(normal, viewPos, h, 0.0007); }
+        else if (kind < 3.5) { float fwh = clamp(length(fwidth(vRest)) * 1500.0, 0.0, 1.0); float h = mix(sin(vRest.x * 2600.0 + vn(vRest * 70.0) * 8.0) * 0.35, 0.0, fwh) + (vn(vRest * vec3(18.0, 30.0, 12.0)) - 0.5) * 1.6; normal = crewBump(normal, viewPos, h, 0.0009); }
+        else if (kind < 4.5) { float h = (vn(vRest * 900.0) - 0.5) * 0.15; normal = crewBump(normal, viewPos, h, 0.0004); }
+        vec3 dxy = max(abs(dFdx(nonPerturbedNormal)), abs(dFdy(nonPerturbedNormal)));
+        float geometryRoughness = max(max(dxy.x, dxy.y), dxy.z);
+        /* back to world space for the lights (directions are world space in the global slots) */
+        vec3 N = normalize(normal * mat3(vfw)), Ncc = normalize(nonPerturbedNormal * mat3(vfw));
+        vec3 V = normalize(getWorldCameraPosition() - getWorldPosition());
+        /* the heat wrapper (sonic.js): only above 150 K of skin heat */
+        float heatHot = 0.0;
+        vec4 hA = materialParams.heatA, hB = materialParams.heatB, hC = materialParams.heatC;
+        if (hB.w > 150.0) {
+            highp vec3 wpU = getUserWorldPosition();
+            float stag = smoothstep(-0.15, 0.8, dot(N, hA.xyz));
+            float a = clamp(dot(wpU - hC.xyz, -hB.xyz) / hA.w, 0.0, 1.0);
+            float nose = exp(-a * 4.0);
+            float e = max(stag * (1.0 - 0.35 * a), nose) + 0.3 * (1.0 - a) * (1.0 - a);
+            float T = hC.w + (hB.w - hC.w) * clamp(0.4 + 0.6 * e, 0.0, 1.0);
+            heatHot = 0.96 * smoothstep(250.0, 700.0, T);
+            diffuseColor *= 1.0 - heatHot;
+            roughnessFactor = mix(roughnessFactor, 0.85, heatHot); metalnessFactor *= 1.0 - heatHot;
+            totalEmissiveRadiance += heatRadiance(T);
+        }
+        vec3 mDiffuse = diffuseColor * (1.0 - metalnessFactor);
+        float roughness = min(max(roughnessFactor, 0.0525) + geometryRoughness, 1.0);
+        float ior = materialParams.matA.w;
+        float specularF90 = mix(kA.z, 1.0, metalnessFactor);
+        vec3 specularColor = mix(vec3(min(pow2((ior - 1.0) / (ior + 1.0)), 1.0) * kA.z), diffuseColor, metalnessFactor);
+        float clearcoat = kC.x * (1.0 - heatHot);
+        float ccRough = min(max(kC.y, 0.0525) + geometryRoughness, 1.0);
+        vec3 sheenColor = kS.rgb;
+        float sheenRough = clamp(kS.a, 0.07, 1.0);
+#if CREW_GLASS
+        vec4 ir = materialParams.irid; /* (iridescence, its IOR, the thickness range's maximum, -) */
+        float iridescence = ir.z == 0.0 ? 0.0 : clamp(ir.x, 0.0, 1.0);
+        vec3 iridF = iridescence > 0.0 ? evalIridescence(1.0, ir.y, clamp(dot(N, V), 0.0, 1.0), ir.z, specularColor) : vec3(0.0);
+        vec3 Fr = mix(specularColor, iridF, iridescence); /* (three passes the Fresnel, not its F0, here) */
+#else
+        vec3 Fr = specularColor;
+#endif
+        /* the sun */
+        vec3 L = G_SUNDIR;
+        vec3 irr = clamp(dot(N, L), 0.0, 1.0) * G_SUNCOLOR;
+        vec3 ccIrr = clamp(dot(Ncc, L), 0.0, 1.0) * G_SUNCOLOR;
+        vec3 clearcoatSpecularDirect = ccIrr * BRDF_GGX(L, V, Ncc, vec3(0.04), 1.0, ccRough);
+        vec3 sheenSpecularDirect = irr * BRDF_Sheen(L, V, N, sheenColor, sheenRough);
+#if CREW_GLASS
+        vec3 directSpecular = irr * BRDF_GGXi(L, V, N, specularColor, specularF90, roughness, iridF, iridescence);
+#else
+        vec3 directSpecular = irr * BRDF_GGX(L, V, N, specularColor, specularF90, roughness);
+#endif
+        vec3 directDiffuse = irr * (0.3183098861837907 * mDiffuse);
+        /* ambient + hemisphere */
+        vec3 irradiance = G_AMBIENT + mix(G_HEMIGROUND, G_HEMISKY, 0.5 * dot(N, G_HEMIDIR) + 0.5);
+        vec3 indirectDiffuse = irradiance * (0.3183098861837907 * mDiffuse);
+        /* envLite (shaders.js): the sky stand-in for the reflection environment */
+        vec3 iblIrradiance = vec3(0.0), radiance = vec3(0.0), clearcoatRadiance = vec3(0.0);
+        float K = G_ENVLITE.a;
+        if (K > 0.0) {
+            vec3 hz = G_ENVLITE.rgb, zen = G_ENVZEN, gnd = G_ENVGND, eSky = (hz + zen) * 0.5;
+            iblIrradiance += (3.141592653589793 * K) * mix(gnd, eSky, clamp(N.y * 0.5 + 0.5, 0.0, 1.0));
+            vec3 eR = reflect(-V, N);
+            vec3 eC = mix(gnd, mix(hz, zen, sqrt(clamp(eR.y, 0.0, 1.0))), smoothstep(-0.04, 0.04, eR.y));
+            eC = mix(eC, mix(gnd, eSky, clamp(eR.y * 0.5 + 0.5, 0.0, 1.0)), roughness);
+            radiance += K * eC; clearcoatRadiance += K * eC;
+        }
+        /* three's RE_IndirectSpecular_Physical (multi-scattering, clearcoat, sheen) */
+        vec2 fcc = DFGApprox(Ncc, V, ccRough);
+        vec3 clearcoatSpecularIndirect = clearcoatRadiance * (vec3(0.04) * fcc.x + fcc.y);
+        vec3 sheenSpecularIndirect = iblIrradiance * sheenColor * IBLSheenBRDF(N, V, sheenRough);
+        vec2 fab = DFGApprox(N, V, roughness);
+        vec3 FssEss = Fr * fab.x + specularF90 * fab.y;
+        float Ems = 1.0 - (fab.x + fab.y);
+        vec3 Favg = Fr + (1.0 - Fr) * 0.047619;
+        vec3 multiScattering = FssEss * Favg / (1.0 - Ems * Favg) * Ems;
+        vec3 totalScattering = FssEss + multiScattering;
+        vec3 cosineWeighted = iblIrradiance * 0.3183098861837907;
+        vec3 indirectSpecular = radiance * FssEss + multiScattering * cosineWeighted;
+        indirectDiffuse += mDiffuse * (1.0 - max(max(totalScattering.r, totalScattering.g), totalScattering.b)) * cosineWeighted;
+        /* the cabin's light (cabinLight.js, front faces) */
+        float ca = variable_vN.w, cg = variable_vCol.w * 4.0;
+        indirectDiffuse *= ca; indirectSpecular *= ca; clearcoatSpecularIndirect *= ca; sheenSpecularIndirect *= ca;
+        indirectDiffuse += diffuseColor * cg * vec3(0.85, 0.95, 1.0);
+        if (materialParams.cabinSun.w > 0.5) { float s = smoothstep(0.15, 0.6, variable_vFogA.w); directDiffuse *= s; directSpecular *= s; }
+        vec3 outgoing = directDiffuse + indirectDiffuse + directSpecular + indirectSpecular + totalEmissiveRadiance;
+        outgoing = outgoing * (1.0 - 0.157 * max3(sheenColor)) + sheenSpecularDirect + sheenSpecularIndirect;
+        vec3 Fcc = F_Schlick(vec3(0.04), 1.0, clamp(dot(Ncc, V), 0.0, 1.0));
+        outgoing = outgoing * (1.0 - clearcoat * Fcc) + (clearcoatSpecularDirect + clearcoatSpecularIndirect) * clearcoat;
+        material.baseColor = finishColor(outgoing, variable_vFogA.rgb, variable_vFogB.rgb);
+    }
+}
