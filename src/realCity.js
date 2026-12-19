@@ -93,6 +93,40 @@ export function sphereOf(P, n) {
   let m = 0; for (let i = 0; i < n * 3; i += 3) { const dx = c.x - P[i], dy = c.y - P[i + 1], dz = c.z - P[i + 2]; m = Math.max(m, dx * dx + dy * dy + dz * dz); }
   return new THREE.Sphere(c, Math.sqrt(m));
 }
+// New mode (#642): a tall group's buildings stacked on one another, ranked for the depth test. Records that share most
+// of a footprint (a tower's building:parts, an outline and its part) can each be built down to the street (base(): a
+// part with a gap under it is grounded), so their walls and roofs lie in the same planes, one over another. Classic
+// draws them with three's LEQUAL test and its depth values tie there: the later building in the index list (the
+// group's order) wins. Filament's reversed Z keeps finer depth at that range, so the same walls don't tie and the
+// rounding picks the winner, pixel by pixel (#642 P2b's Midtown tower). Each building gets a rank, 1 + the highest rank
+// of the earlier ones whose box overlaps at least half of its own or theirs (0: none; at most 15), on its vertices;
+// building_low.mat moves a vertex towards the camera by that many steps of 4e-6 of its distance, so the later one
+// wins as in Classic. (cells: tallRecords's runs; I: the group's index list, main its late indices' start; P: positions)
+const RANK_G = 32 * PQ; // (the grid of earlier buildings' boxes, 32 m)
+function stackRanks(cells, I, main, P, n) {
+  const B = [];
+  for (const c of cells.values()) for (let q = 0; q < c.length; q += 5) {
+    let v0 = Infinity, v1 = -1;
+    for (const [s, e] of [[c[q], c[q + 1]], [main + c[q + 2], main + c[q + 3]]]) for (let i = s; i < e; i++) { const v = I[i]; if (v < v0) v0 = v; if (v > v1) v1 = v; }
+    if (v1 < 0) continue;
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (let v = v0; v <= v1; v++) { const x = P[v * 3], z = P[v * 3 + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+    B.push({ a: c[q], v0, v1, x0, z0, x1, z1, A: (x1 - x0) * (z1 - z0), r: 0 });
+  }
+  B.sort((p, q) => p.a - q.a); // (the group's order: tallRecords's, tallest first)
+  const R = new Uint8Array(n), grid = new Map(), cellsOf = (b, f) => { for (let i = Math.floor(b.x0 / RANK_G); i <= Math.floor(b.x1 / RANK_G); i++) for (let j = Math.floor(b.z0 / RANK_G); j <= Math.floor(b.z1 / RANK_G); j++) f(i * 4096 + j); };
+  let any = false;
+  for (const b of B) {
+    let r = 0; const seen = new Set();
+    cellsOf(b, (k) => { for (const o of grid.get(k) || []) { if (seen.has(o)) continue; seen.add(o);
+      const w = Math.min(b.x1, o.x1) - Math.max(b.x0, o.x0), d = Math.min(b.z1, o.z1) - Math.max(b.z0, o.z0);
+      if (w > 0 && d > 0 && w * d >= 0.5 * Math.min(b.A, o.A) && o.r + 1 > r) r = o.r + 1; } });
+    b.r = Math.min(r, 15); if (b.r) { R.fill(b.r, b.v0, b.v1 + 1); any = true; }
+    cellsOf(b, (k) => { let L = grid.get(k); if (!L) grid.set(k, (L = [])); L.push(b); });
+  }
+  return any ? R : null;
+}
+
 // a cell's mesh from its writer's arrays: one draw call, positions int16 about (cx, cz) (PQ a metre)
 export class MeshW extends MeshWriter {
   // New mode (#642 P2): the writer's arrays as the render core takes them (cityDraw.js; src/gfx/layers/buildings.js),
@@ -576,6 +610,7 @@ export class CityScenery extends CityBuilder {
     let cap = tot + (tot & 1); for (const c of cl) { c.fb = cap; c.fs = 2 * c.main; cap += c.fs; } const faBase = cap; for (const c of cl) cap += c.main; /* (the far cells' room, then the far set's; even starts: a 16-bit run's byte offset a multiple of 4, MESH_DATA) */
     const mx = cityMatrix(M.cx, M.cz, 1 / PQ), geo = this.core.geo(M.n, a, X, mx, posBox(P, M.n), true);
     geo.idxCap = cap; geo.attributes.dmg.cut = cut; geo.attributes.dmg.keep = true; M.geo = geo; // (destruction.js and the far copies, farFinish: the group's vertices through the writer)
+    geo.attributes.dmg.rank = stackRanks(cells, I, main, P, M.n); // (which of two coplanar walls wins: stackRanks)
     const far = this.core.draw(geo, 0, lvN, boxToWorld(boxOf(P, X, 0, lvN), mx)); far.kind = 'group';
     binBounds(far, P, X, lvN, 8); // (its bounds in columns: occlude())
     const g = { k, m: far, x: gx, z: gz, lv, all, main, nearN, cells: [], furn: [], lvN, faBase, faRoom: cap - faBase };

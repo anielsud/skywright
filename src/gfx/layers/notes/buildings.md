@@ -92,6 +92,24 @@ Same layer and records; what the second buildings port added and the traps it me
   drawing: the far city's `group` is a stub `{ visible, position }` for `highHide`; `furnGeo`'s three geometry is made
   only in Classic (the unit shapes are arrays, `furnShape`); `occlusion.js` reads the records' `userData`,
   `matrixWorld` and `visible`, as before.
-- **Known near-cell difference (from the first port, not the far forms).** At a 150 m cruise over Midtown (33rd St
-  looking north) one glass tower's floor lines and a nearby roof differ (mean 0.87 / 255, 2.3% of pixels over
-  8/255), the same on the first port's branch with the far forms off: not investigated here.
+- **Stacked buildings in the same planes (the Midtown tower).** At the 150 m cruise over Midtown (33rd St looking
+  north) one glass tower's facade and a nearby roof differed (0.87 / 255, 2.3% over 8/255). Not the test: the cause is
+  duplicate coplanar geometry from the build side, which Classic has too. The tower is four `building:part` records on one
+  footprint (0-162 m, 178-222, 222-238, 262) with gaps between their heights, so `base()` grounds three of them and each
+  is built from the street up: three walls in every facade plane, different facade programs on each (a roof pair two
+  blocks south is an outline and its part, both 18.5 m). Classic's LEQUAL depths tie there (three's depth near 1 is
+  coarse in the float depth buffer), so the later building in the group's index list wins; Filament's reversed Z keeps
+  4x finer depth at that range, the walls stop tying and the rounding picks a winner pixel by pixel. Moving the near
+  plane flips regions in both modes; LESS instead of LEQUAL changes 2.8% of Classic's pixels and 0.9% of New's.
+  Fix (New only): `realCity.js stackRanks` ranks each tall group's buildings, 1 + the highest rank of the earlier ones
+  whose box overlaps half of its or theirs (at most 15), into the `dmg` attribute's spare byte (`custom2.y`), and
+  `building_low.mat` moves a ranked vertex towards the camera along its view ray by 4e-6 of its distance a rank (0.6 mm
+  at 140 m a rank, nothing moves on screen; a few vertex ALU ops, no per-pixel cost), so the later building wins, as in
+  Classic. Near cells at that pose: 0.89 / 2.39% before, 0.35 / 0.69% after (far cells 0.038 / 0.156% to 0.022 / 0.131%);
+  still over the 0.5% bar. What still differs is Classic's own fighting (its moire on the tower, the roof pair where its
+  depths don't tie and rounding keeps the earlier one), which moves with Classic's near plane. Poses:
+  `tools/test/parity_layers/buildings_poses.json` (the four of P2b and `tower`, 70 m from that facade, where Classic
+  fights over most of it and New draws one facade: 0.38 / 0.86% before, 0.44 / 0.91% after). The real fix is the build
+  side's (not grounding a part over another part's footprint, or not building an outline its parts repeat): it changes
+  Classic's picture and the setbacks tapes (`base` is taped), so it is its own change. Low tiles
+  (the city worker's cells) and skyline blocks carry no ranks.
