@@ -19,5 +19,6 @@ import './people.js'; // (#642 P7: F.ac.crew, walker, world.crowd.group: the peo
 import './precip.js'; // (#642 P5b: world.rain, world.snow)
 import './terrain.js'; // (#642 P1: world.terrain, world.patch, world.detail)
 import './tiles.js'; // (#642 P1: world.tiles.group, the streamed terrain tiles)
+import './traffic.js'; // (#642 P8: traffic.cars, traffic.signals: the road traffic, its blobs and lights, the signals)
 import './vehicle.js'; // (#642 P6: F.ac.root, the player's vehicle)
 import './water.js'; // (#642 P5b: world.water)

@@ -44,6 +44,10 @@
     "path_low_fade":  { "source": "path_low.mat", "defines": { "GROUND_FADE": 1 }, "programs": ["path3-us-lean|groundFade", "path3-ch-lean|groundFade", "path3-fr-lean|groundFade"] },
     "crew_low":              { "source": "crew_low.mat", "defines": {}, "programs": ["crew.js crew_merged (crewMerge.js) and crew_fabric/skin/paint/rubber/hair/metal (MeshPhysicalMaterial at Low)"] },
     "crew_low_glass":        { "source": "crew_low.mat", "defines": { "CREW_GLASS": 1 }, "programs": ["crew.js crew_glass (visors, goggle and sunglass lenses: MeshPhysicalMaterial with iridescence, at Low)"] },
-    "crowd_low":             { "source": "crowd_low.mat", "defines": {}, "programs": ["crowd.js crowdMaterial (crowd: near and far pedestrians, MeshStandardMaterial at Low)"] }
+    "crowd_low":             { "source": "crowd_low.mat", "defines": {}, "programs": ["crowd.js crowdMaterial (crowd: near and far pedestrians, MeshStandardMaterial at Low)"] },
+    "inst_std_low":       { "source": "inst_std_low.mat", "defines": {}, "templates": { "IS_DEPTHWRITE": "true", "IS_BLENDING": "opaque" }, "programs": ["signals.js poles, arms, heads (MeshStandardMaterial, instanced) and lamps (MeshBasicMaterial, instanceColor, toneMapped false)"] },
+    "inst_std_low_mask":  { "source": "inst_std_low.mat", "defines": {}, "templates": { "IS_DEPTHWRITE": "true", "IS_BLENDING": "masked" }, "programs": ["vehicles.js traffic BatchedMesh (trafficModels.js traffic-paint: MeshStandardMaterial, map + roughness/metalness map, paint mask, alphaTest 0.5)"] },
+    "inst_std_low_blend": { "source": "inst_std_low.mat", "defines": { "IS_BLEND": 1 }, "templates": { "IS_DEPTHWRITE": "false", "IS_BLENDING": "transparent" }, "programs": ["vehicles.js blobs (MeshBasicMaterial, alpha map, transparent, polygon offset, renderOrder -1)"] },
+    "lamp_pts_low":       { "source": "lamp_pts_low.mat", "defines": {}, "programs": ["vehicles.js lights; world.js runway, taxiway and approach lights, rabbit, PAPI, floodlights (PointsMaterial, glow map, additive)"] }
   }
 }
