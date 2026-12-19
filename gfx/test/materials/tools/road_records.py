@@ -247,9 +247,6 @@ def pack(records, compact):
             T[y, x0 + i] = (hw, lane, lo, hi); T[y, x0 + 4 + i] = (cu, cv, dx, dz)
             flat = [c for m in mouths for c in m]
             for q in range(3): T[y, x0 + 8 + 3 * i + q] = flat[4 * q:4 * q + 4]
-        if not compact:
-            for i, l in enumerate(lines):           # (an empty slot: its mouths' constant 0, as the game's zeros)
-                pass
     return T
 
 
