@@ -1,0 +1,702 @@
+{
+ "env": {
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+  "device": "Linux x86_64",
+  "dpr": 1.3312500715255737,
+  "screen": [
+   1443,
+   902
+  ],
+  "canvas": [
+   1280,
+   800
+  ],
+  "refreshMs": 11.1,
+  "when": "2026-12-19T17:58:39.589Z",
+  "bench": "roads",
+  "views": [
+   {
+    "name": "junction",
+    "h": 12,
+    "dx": 10.3,
+    "dy": -5
+   },
+   {
+    "name": "avenue",
+    "h": 6,
+    "dx": 12,
+    "dy": -20
+   }
+  ],
+  "forms": [
+   "A",
+   "n",
+   "d",
+   "c",
+   "b",
+   "a"
+  ],
+  "kmax": 1024,
+  "rounds": 3,
+  "n": 5,
+  "hardwareConcurrency": 8
+ },
+ "runs": [
+  {
+   "pose": "junction",
+   "view": "junction",
+   "form": "A",
+   "label": "junction-A",
+   "renderer": "three r170 (game programs)",
+   "K": 2,
+   "frameMsAtK": 25.1,
+   "frameMsAt2K": 40.7,
+   "msPerRep": 7.8,
+   "cpuMsPerRep": -0.3,
+   "rounds": [
+    [
+     25.1,
+     43.1,
+     1.9,
+     2.6
+    ],
+    [
+     25.8,
+     40.6,
+     3.3,
+     1.2
+    ],
+    [
+     23.2,
+     40.7,
+     1,
+     1.3
+    ]
+   ],
+   "search": [
+    [
+     1,
+     17.9
+    ],
+    [
+     2,
+     25.6
+    ]
+   ],
+   "glDrawsAtK1": 5,
+   "glDrawsAtK": 10,
+   "glDrawsAt2K": 20,
+   "skippedFrames": 0,
+   "webgl": {
+    "renderer": "ANGLE (Qualcomm, Adreno (TM) 619, OpenGL ES 3.2)",
+    "vendor": "Google Inc. (Qualcomm)",
+    "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)"
+   },
+   "coverage": 0.58,
+   "screenshotFile": "20261219-125915_Linux-x86-64_junction_junction-A.png"
+  },
+  {
+   "pose": "junction",
+   "view": "junction",
+   "form": "n",
+   "label": "junction-n",
+   "renderer": "Filament 1.82.0, road_low_fade (form n)",
+   "K": 4,
+   "frameMsAtK": 26,
+   "frameMsAt2K": 43.7,
+   "msPerRep": 4.425,
+   "cpuMsPerRep": 0.05,
+   "rounds": [
+    [
+     26,
+     45.6,
+     0.6,
+     1.5
+    ],
+    [
+     26.1,
+     43.7,
+     1.4,
+     1.3
+    ],
+    [
+     20.6,
+     36.9,
+     1.1,
+     1.3
+    ]
+   ],
+   "search": [
+    [
+     1,
+     16.2
+    ],
+    [
+     2,
+     17.3
+    ],
+    [
+     4,
+     28.5
+    ]
+   ],
+   "glDrawsAtK1": 5,
+   "glDrawsAtK": 20,
+   "glDrawsAt2K": 40,
+   "skippedFrames": 0,
+   "webgl": {
+    "renderer": "ANGLE (Qualcomm, Adreno (TM) 619, OpenGL ES 3.2)",
+    "vendor": "Google Inc. (Qualcomm)",
+    "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)"
+   },
+   "coverage": 0.58,
+   "vsA": {
+    "meanAbs": 7.21,
+    "pctOver8": 8.85
+   },
+   "screenshotFile": "20261219-125915_Linux-x86-64_junction_junction-n.png"
+  },
+  {
+   "pose": "junction",
+   "view": "junction",
+   "form": "d",
+   "label": "junction-d",
+   "renderer": "Filament 1.82.0, road_low_marks (form d)",
+   "K": 1,
+   "frameMsAtK": 23.1,
+   "frameMsAt2K": 33,
+   "msPerRep": 9.9,
+   "cpuMsPerRep": -0.1,
+   "rounds": [
+    [
+     26.4,
+     44.9,
+     2.9,
+     1.4
+    ],
+    [
+     23.1,
+     32.2,
+     1.2,
+     1.2
+    ],
+    [
+     20.2,
+     33,
+     1.3,
+     1.1
+    ]
+   ],
+   "search": [
+    [
+     1,
+     26.3
+    ]
+   ],
+   "glDrawsAtK1": 5,
+   "glDrawsAtK": 5,
+   "glDrawsAt2K": 10,
+   "skippedFrames": 1,
+   "webgl": {
+    "renderer": "ANGLE (Qualcomm, Adreno (TM) 619, OpenGL ES 3.2)",
+    "vendor": "Google Inc. (Qualcomm)",
+    "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)"
+   },
+   "coverage": 0.58,
+   "vsA": {
+    "meanAbs": 3.61,
+    "pctOver8": 5.88
+   },
+   "screenshotFile": "20261219-125915_Linux-x86-64_junction_junction-d.png"
+  },
+  {
+   "pose": "junction",
+   "view": "junction",
+   "form": "c",
+   "label": "junction-c",
+   "renderer": "Filament 1.82.0, road_low_marks_cand_c (form c)",
+   "K": 1,
+   "frameMsAtK": 22.9,
+   "frameMsAt2K": 36.2,
+   "msPerRep": 13.3,
+   "cpuMsPerRep": -0.7,
+   "rounds": [
+    [
+     22.9,
+     36.2,
+     2.6,
+     1.1
+    ],
+    [
+     21.8,
+     36.8,
+     1.8,
+     2.2
+    ],
+    [
+     23.2,
+     35.8,
+     1.4,
+     1.1
+    ]
+   ],
+   "search": [
+    [
+     1,
+     24
+    ]
+   ],
+   "glDrawsAtK1": 5,
+   "glDrawsAtK": 5,
+   "glDrawsAt2K": 10,
+   "skippedFrames": 0,
+   "webgl": {
+    "renderer": "ANGLE (Qualcomm, Adreno (TM) 619, OpenGL ES 3.2)",
+    "vendor": "Google Inc. (Qualcomm)",
+    "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)"
+   },
+   "coverage": 0.58,
+   "vsA": {
+    "meanAbs": 3.61,
+    "pctOver8": 5.88
+   },
+   "screenshotFile": "20261219-125915_Linux-x86-64_junction_junction-c.png"
+  },
+  {
+   "pose": "junction",
+   "view": "junction",
+   "form": "b",
+   "label": "junction-b",
+   "renderer": "Filament 1.82.0, road_low_marks_cand_b (form b)",
+   "K": 1,
+   "frameMsAtK": 25.5,
+   "frameMsAt2K": 41.9,
+   "msPerRep": 16.4,
+   "cpuMsPerRep": 0.2,
+   "rounds": [
+    [
+     25.5,
+     46.5,
+     2.5,
+     1.3
+    ],
+    [
+     26.1,
+     41.9,
+     1.1,
+     1.3
+    ],
+    [
+     24,
+     40.7,
+     1.1,
+     1.1
+    ]
+   ],
+   "search": [
+    [
+     1,
+     26.7
+    ]
+   ],
+   "glDrawsAtK1": 5,
+   "glDrawsAtK": 5,
+   "glDrawsAt2K": 10,
+   "skippedFrames": 0,
+   "webgl": {
+    "renderer": "ANGLE (Qualcomm, Adreno (TM) 619, OpenGL ES 3.2)",
+    "vendor": "Google Inc. (Qualcomm)",
+    "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)"
+   },
+   "coverage": 0.58,
+   "vsA": {
+    "meanAbs": 3.61,
+    "pctOver8": 5.88
+   },
+   "screenshotFile": "20261219-125915_Linux-x86-64_junction_junction-b.png"
+  },
+  {
+   "pose": "junction",
+   "view": "junction",
+   "form": "a",
+   "label": "junction-a",
+   "renderer": "Filament 1.82.0, road_low_marks_cand_a (form a)",
+   "K": 1,
+   "frameMsAtK": 18.5,
+   "frameMsAt2K": 31.8,
+   "msPerRep": 13.3,
+   "cpuMsPerRep": -0.1,
+   "rounds": [
+    [
+     34.8,
+     30.3,
+     1.2,
+     1.3
+    ],
+    [
+     17.9,
+     31.8,
+     1.7,
+     1.1
+    ],
+    [
+     18.5,
+     31.9,
+     0.9,
+     1.1
+    ]
+   ],
+   "search": [
+    [
+     1,
+     35.3
+    ]
+   ],
+   "glDrawsAtK1": 5,
+   "glDrawsAtK": 5,
+   "glDrawsAt2K": 10,
+   "skippedFrames": 0,
+   "webgl": {
+    "renderer": "ANGLE (Qualcomm, Adreno (TM) 619, OpenGL ES 3.2)",
+    "vendor": "Google Inc. (Qualcomm)",
+    "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)"
+   },
+   "coverage": 0.58,
+   "vsA": {
+    "meanAbs": 3.61,
+    "pctOver8": 5.88
+   },
+   "screenshotFile": "20261219-125915_Linux-x86-64_junction_junction-a.png"
+  },
+  {
+   "pose": "junction",
+   "view": "avenue",
+   "form": "A",
+   "label": "avenue-A",
+   "renderer": "three r170 (game programs)",
+   "K": 2,
+   "frameMsAtK": 27.7,
+   "frameMsAt2K": 47.7,
+   "msPerRep": 10,
+   "cpuMsPerRep": 0.5,
+   "rounds": [
+    [
+     28.3,
+     47.7,
+     2,
+     2.8
+    ],
+    [
+     25.3,
+     48.4,
+     0.9,
+     1.9
+    ],
+    [
+     27.7,
+     46.6,
+     0.7,
+     0.7
+    ]
+   ],
+   "search": [
+    [
+     1,
+     19.9
+    ],
+    [
+     2,
+     30.7
+    ]
+   ],
+   "glDrawsAtK1": 5,
+   "glDrawsAtK": 10,
+   "glDrawsAt2K": 20,
+   "skippedFrames": 0,
+   "webgl": {
+    "renderer": "ANGLE (Qualcomm, Adreno (TM) 619, OpenGL ES 3.2)",
+    "vendor": "Google Inc. (Qualcomm)",
+    "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)"
+   },
+   "coverage": 0.66,
+   "screenshotFile": "20261219-125915_Linux-x86-64_junction_avenue-A.png"
+  },
+  {
+   "pose": "junction",
+   "view": "avenue",
+   "form": "n",
+   "label": "avenue-n",
+   "renderer": "Filament 1.82.0, road_low_fade (form n)",
+   "K": 4,
+   "frameMsAtK": 25.2,
+   "frameMsAt2K": 42.8,
+   "msPerRep": 4.4,
+   "cpuMsPerRep": 0,
+   "rounds": [
+    [
+     30.7,
+     52.2,
+     1.4,
+     1.4
+    ],
+    [
+     25.2,
+     42.8,
+     1.3,
+     1.3
+    ],
+    [
+     23.8,
+     40.9,
+     1.1,
+     1.3
+    ]
+   ],
+   "search": [
+    [
+     1,
+     13.4
+    ],
+    [
+     2,
+     19.9
+    ],
+    [
+     4,
+     32.6
+    ]
+   ],
+   "glDrawsAtK1": 5,
+   "glDrawsAtK": 20,
+   "glDrawsAt2K": 40,
+   "skippedFrames": 0,
+   "webgl": {
+    "renderer": "ANGLE (Qualcomm, Adreno (TM) 619, OpenGL ES 3.2)",
+    "vendor": "Google Inc. (Qualcomm)",
+    "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)"
+   },
+   "coverage": 0.66,
+   "vsA": {
+    "meanAbs": 5.49,
+    "pctOver8": 3.67
+   },
+   "screenshotFile": "20261219-125915_Linux-x86-64_junction_avenue-n.png"
+  },
+  {
+   "pose": "junction",
+   "view": "avenue",
+   "form": "d",
+   "label": "avenue-d",
+   "renderer": "Filament 1.82.0, road_low_marks (form d)",
+   "K": 1,
+   "frameMsAtK": 22.9,
+   "frameMsAt2K": 38.5,
+   "msPerRep": 15.6,
+   "cpuMsPerRep": 0.2,
+   "rounds": [
+    [
+     29.8,
+     38.3,
+     2.5,
+     2.3
+    ],
+    [
+     21.6,
+     39,
+     1,
+     1.1
+    ],
+    [
+     22.9,
+     38.5,
+     0.9,
+     1.2
+    ]
+   ],
+   "search": [
+    [
+     1,
+     28.7
+    ]
+   ],
+   "glDrawsAtK1": 5,
+   "glDrawsAtK": 5,
+   "glDrawsAt2K": 10,
+   "skippedFrames": 0,
+   "webgl": {
+    "renderer": "ANGLE (Qualcomm, Adreno (TM) 619, OpenGL ES 3.2)",
+    "vendor": "Google Inc. (Qualcomm)",
+    "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)"
+   },
+   "coverage": 0.66,
+   "vsA": {
+    "meanAbs": 4.2,
+    "pctOver8": 2.53
+   },
+   "screenshotFile": "20261219-125915_Linux-x86-64_junction_avenue-d.png"
+  },
+  {
+   "pose": "junction",
+   "view": "avenue",
+   "form": "c",
+   "label": "avenue-c",
+   "renderer": "Filament 1.82.0, road_low_marks_cand_c (form c)",
+   "K": 2,
+   "frameMsAtK": 28.8,
+   "frameMsAt2K": 52.5,
+   "msPerRep": 11.85,
+   "cpuMsPerRep": 0.05,
+   "rounds": [
+    [
+     28.7,
+     52.5,
+     1,
+     1.1
+    ],
+    [
+     28.8,
+     51.3,
+     1,
+     1
+    ],
+    [
+     31,
+     53.3,
+     1.4,
+     1.1
+    ]
+   ],
+   "search": [
+    [
+     1,
+     16
+    ],
+    [
+     2,
+     26.8
+    ]
+   ],
+   "glDrawsAtK1": 5,
+   "glDrawsAtK": 10,
+   "glDrawsAt2K": 20,
+   "skippedFrames": 0,
+   "webgl": {
+    "renderer": "ANGLE (Qualcomm, Adreno (TM) 619, OpenGL ES 3.2)",
+    "vendor": "Google Inc. (Qualcomm)",
+    "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)"
+   },
+   "coverage": 0.66,
+   "vsA": {
+    "meanAbs": 4.2,
+    "pctOver8": 2.57
+   },
+   "screenshotFile": "20261219-125915_Linux-x86-64_junction_avenue-c.png"
+  },
+  {
+   "pose": "junction",
+   "view": "avenue",
+   "form": "b",
+   "label": "avenue-b",
+   "renderer": "Filament 1.82.0, road_low_marks_cand_b (form b)",
+   "K": 1,
+   "frameMsAtK": 29.3,
+   "frameMsAt2K": 50.3,
+   "msPerRep": 21,
+   "cpuMsPerRep": -0.1,
+   "rounds": [
+    [
+     29.3,
+     50.1,
+     1.3,
+     1.2
+    ],
+    [
+     29.1,
+     52.1,
+     1.3,
+     1.2
+    ],
+    [
+     29.4,
+     50.3,
+     1.3,
+     1.2
+    ]
+   ],
+   "search": [
+    [
+     1,
+     30
+    ]
+   ],
+   "glDrawsAtK1": 5,
+   "glDrawsAtK": 5,
+   "glDrawsAt2K": 10,
+   "skippedFrames": 0,
+   "webgl": {
+    "renderer": "ANGLE (Qualcomm, Adreno (TM) 619, OpenGL ES 3.2)",
+    "vendor": "Google Inc. (Qualcomm)",
+    "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)"
+   },
+   "coverage": 0.66,
+   "vsA": {
+    "meanAbs": 4.2,
+    "pctOver8": 2.57
+   },
+   "screenshotFile": "20261219-125915_Linux-x86-64_junction_avenue-b.png"
+  },
+  {
+   "pose": "junction",
+   "view": "avenue",
+   "form": "a",
+   "label": "avenue-a",
+   "renderer": "Filament 1.82.0, road_low_marks_cand_a (form a)",
+   "K": 1,
+   "frameMsAtK": 29,
+   "frameMsAt2K": 52,
+   "msPerRep": 23,
+   "cpuMsPerRep": -0.3,
+   "rounds": [
+    [
+     29,
+     52,
+     1.7,
+     1
+    ],
+    [
+     28.8,
+     52.4,
+     1,
+     1.1
+    ],
+    [
+     29.4,
+     50.8,
+     1.3,
+     1
+    ]
+   ],
+   "search": [
+    [
+     1,
+     30
+    ]
+   ],
+   "glDrawsAtK1": 5,
+   "glDrawsAtK": 5,
+   "glDrawsAt2K": 10,
+   "skippedFrames": 0,
+   "webgl": {
+    "renderer": "ANGLE (Qualcomm, Adreno (TM) 619, OpenGL ES 3.2)",
+    "vendor": "Google Inc. (Qualcomm)",
+    "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)"
+   },
+   "coverage": 0.66,
+   "vsA": {
+    "meanAbs": 4.2,
+    "pctOver8": 2.57
+   },
+   "screenshotFile": "20261219-125915_Linux-x86-64_junction_avenue-a.png"
+  }
+ ]
+}
