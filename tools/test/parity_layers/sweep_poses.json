@@ -1,0 +1,26 @@
+{
+ "_doc": "Poses for tools/test/parity_all.py (the whole-renderer sweep, #642). Per map, goto.py's pose format, plus 'rel': [dx, dz] from the first runway's threshold (World.runway), or 'at_js': page JS (__S: the game's debug handle) returning { at: [x, z], heading? }. Every pose is shot at each of the sweep's times. Explicit cam/look where the ground height under a spot would move the camera between launches (flora.md).",
+ "nyc": [
+  {"name": "cruise", "cam": [-5899.9, 162.2, 8052.9], "look": [-0.0748, -0.0064, -0.9972], "pos": [-5899.9, -137.8, 8052.9]},
+  {"name": "street", "cam": [-5885.0, 40.0, 7980.0], "look": [-0.0748, -0.18, -0.981], "pos": [-5885.0, -260, 7980.0]},
+  {"name": "harbour", "cam": [-7180.9, 300, 15933.8], "look": [0.3082, -0.0276, -0.9509], "pos": [-7180.9, 0, 15933.8]},
+  {"name": "high", "cam": [441.7, 1420, 9859.5], "look": [-0.8926, -0.1794, -0.4136], "pos": [441.7, 1120, 9859.5]},
+  {"name": "park", "cam": [-6300, 450, 6200], "look": [-0.12, -0.42, -0.9], "pos": [-6300, 150, 6200]},
+  {"name": "airfield", "rel": [0, 0], "dist": 220, "elev": 22, "heading": 20}
+ ],
+ "canyon": [
+  {"name": "airfield", "rel": [0, 0], "dist": 220, "elev": 22, "heading": 20},
+  {"name": "low_out", "rel": [0, -700], "dist": 450, "elev": 9, "heading": 0},
+  {"name": "high_far", "rel": [0, -3000], "dist": 2600, "elev": 14, "heading": 180}
+ ],
+ "lauterbrunnen": [
+  {"name": "airfield", "rel": [0, 0], "dist": 220, "elev": 22, "heading": 20},
+  {"name": "falls", "at_js": "(() => { const f = __S.F.world.falls?.falls?.[0]; return f ? { at: [f.foot[0], f.foot[2]], heading: Math.atan2(-f.dir[0], f.dir[1]) * 180 / Math.PI } : null; })()", "dist": 600, "elev": 12},
+  {"name": "high_far", "rel": [0, -3000], "dist": 2600, "elev": 14, "heading": 180}
+ ],
+ "islands": [
+  {"name": "airfield", "rel": [0, 0], "dist": 220, "elev": 22, "heading": 20},
+  {"name": "lagoon", "rel": [0, 0], "dist": 1600, "elev": 11, "heading": 180},
+  {"name": "high_far", "rel": [0, -3000], "dist": 2600, "elev": 14, "heading": 0}
+ ]
+}

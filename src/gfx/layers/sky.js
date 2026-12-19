@@ -21,6 +21,7 @@ import { SAMPLER } from '../gfx.js';
 import { SKY_LUT, READ_ROWS } from '../../sky.js';
 import { MOON_U } from '../../moon.js';
 import { FOG, FOG_RING, LITE_SPACE } from '../../shaders.js';
+import { cachedParams } from './liteFog.js';
 
 export const ID = 'world.sky';
 const W_LUT = SKY_LUT.width, H_LUT = SKY_LUT.height;
@@ -55,7 +56,10 @@ registerLayer({
       const T = { tex: ctx.texture({ width: W_LUT, height: H_LUT, format: 'rgba16f', target: true }), mi: ctx.instance(lutMat) };
       T.target = g.createTarget({ color: T.tex }); T.view = g.createView({ target: T.target });
       g.viewLayers(bit, T.view); g.clear([0, 0, 0, 0], T.view);
-      ctx.drawable({ mesh: quad, mi: T.mi, layers: bit, culling: false });
+      /* (not a ctx.drawable: Layers.show / only must not hide the bake quads, or with world.sky hidden a change of light
+         bakes an empty table and every colour read from it goes dark (the fog, the clear colour, the water's and clouds'
+         sky). Only the bake views draw their bits, so a shown quad never reaches the screen. Destroyed in dispose) */
+      T.quad = g.createDrawable({ mesh: quad, mi: T.mi, layers: bit, culling: false, order: ORDER.sky });
       return T;
     };
     S.ground = table(BITS.offscreen); S.high = table(BITS.offscreenHigh);
@@ -122,16 +126,16 @@ registerLayer({
     const lut = highUp ? S.high : S.ground;
     if (S.domeLut !== lut) { S.domeLut = lut; g.setTexture(S.mi, 'skyLUT', lut.tex, SAMPLER.make({ wrapS: 'repeat' })); }
     // the dome: the Classic sky material's values, as the World left them this frame
-    const U = S.world.sky.material.uniforms, M = MOON_U, mi = S.mi;
-    g.setParam(mi, 'clipFromDir', 'mat4', clipFromDir(camera, S.clip));
-    g.setParam(mi, 'sunDir', 'float3', v3(U.sunDir.value)); g.setParam(mi, 'sunDisc', 'float3', c3(U.sunDisc.value));
-    g.setParam(mi, 'stars', 'float', U.stars.value); g.setParam(mi, 'grey', 'float', U.grey.value); g.setParam(mi, 'greyCol', 'float3', c3(U.greyCol.value));
-    g.setParam(mi, 'uTime', 'float', U.uTime.value); g.setParam(mi, 'space', 'float', U.space.value);
-    g.setParam(mi, 'moonDir', 'float3', v3(M.moonDir.value)); g.setParam(mi, 'moonLit', 'float3', v3(M.moonLit.value)); g.setParam(mi, 'moonCol', 'float3', c3(M.moonCol.value));
-    g.setParam(mi, 'moonGlow', 'float3', c3(M.moonGlow.value)); g.setParam(mi, 'moonSky', 'float3', c3(M.moonSky.value)); g.setParam(mi, 'moonR', 'float', M.moonR.value);
+    const U = S.world.sky.material.uniforms, M = MOON_U, mi = S.mi, P = (S.P ||= cachedParams(g)); /* (only what changed) */
+    P(mi, 'clipFromDir', 'mat4', clipFromDir(camera, S.clip));
+    P(mi, 'sunDir', 'float3', v3(U.sunDir.value)); P(mi, 'sunDisc', 'float3', c3(U.sunDisc.value));
+    P(mi, 'stars', 'float', U.stars.value); P(mi, 'grey', 'float', U.grey.value); P(mi, 'greyCol', 'float3', c3(U.greyCol.value));
+    P(mi, 'uTime', 'float', U.uTime.value); P(mi, 'space', 'float', U.space.value);
+    P(mi, 'moonDir', 'float3', v3(M.moonDir.value)); P(mi, 'moonLit', 'float3', v3(M.moonLit.value)); P(mi, 'moonCol', 'float3', c3(M.moonCol.value));
+    P(mi, 'moonGlow', 'float3', c3(M.moonGlow.value)); P(mi, 'moonSky', 'float3', c3(M.moonSky.value)); P(mi, 'moonR', 'float', M.moonR.value);
     const sd = FOG.fogSunDir.value, sh = FOG.fogLSunH.value;
-    g.setParam(mi, 'fogSun', 'float4', [sd.x, sd.y, sd.z, 0]); g.setParam(mi, 'fogLSF', 'float4', [sh.x, sh.y, 0, 0]);
-    for (const k of ['fogLA', 'fogLB', 'fogLC', 'fogLP', 'fogLZ', 'fogLGlow']) g.setParam(mi, k, 'float3', v3(FOG[k].value));
+    P(mi, 'fogSun', 'float4', [sd.x, sd.y, sd.z, 0]); P(mi, 'fogLSF', 'float4', [sh.x, sh.y, 0, 0]);
+    for (const k of ['fogLA', 'fogLB', 'fogLC', 'fogLP', 'fogLZ', 'fogLGlow']) P(mi, k, 'float3', v3(FOG[k].value));
     const img = M.moonTex.value?.image;
     if (img !== S.moonSrc && img?.complete && img.naturalWidth === 256 && img.naturalHeight === 256) { S.moonSrc = img; g.uploadImage(S.moonTex, img); g.generateMipmaps(S.moonTex); }
     /* (the dome drawn when the World draws its own: World.sky is hidden in overcast, storm and the like, where the clear
@@ -143,7 +147,7 @@ registerLayer({
   dispose(ctx) {
     const S = ctx.sky; if (!S) return;
     S.disposed = true;
-    for (const T of [S.ground, S.high]) if (T) { ctx.gfx.destroyView(T.view); ctx.gfx.destroyTarget(T.target); }
+    for (const T of [S.ground, S.high]) if (T) { if (T.quad) ctx.gfx.destroyDrawable(T.quad); ctx.gfx.destroyView(T.view); ctx.gfx.destroyTarget(T.target); }
   },
 });
 

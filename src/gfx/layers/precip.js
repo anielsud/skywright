@@ -13,7 +13,7 @@
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
 import { Vector2 } from 'three';
-import { setLiteFogParams } from './liteFog.js';
+import { setLiteFogParams, cachedParams } from './liteFog.js';
 
 const V2 = new Vector2();
 
@@ -40,17 +40,17 @@ function precipLayer(id, key, output, prim, tie) {
       g.drawOrder(S.d, ORDER.transparent, { blendOrder: o.renderOrder * 2 + tie, globalBlend: true });
     },
     update(ctx) {
-      const S = ctx.precip, g = ctx.gfx, o = S.o, m = o.material;
+      const S = ctx.precip, g = ctx.gfx, o = S.o, m = o.material, P = (S.P ||= cachedParams(g)); /* (only what changed) */
       const v = ctx.on && shown(o);
       if (ctx.on && (v !== S.vis || !S.wasOn)) { S.vis = v; g.visibility([S.d], v); }
       S.wasOn = ctx.on;
       if (!v) return;
       const at = o.geometry.attributes.position;
       if (at.version !== S.ver) { g.meshData(S.mesh, 0, at.array); S.ver = at.version; S.uploads++; }
-      g.setParam(S.mi, 'color', 'float4', [m.color.r, m.color.g, m.color.b, m.opacity]);
+      P(S.mi, 'color', 'float4', [m.color.r, m.color.g, m.color.b, m.opacity]);
       if (m.isPointsMaterial) { /* (three: size x pixel ratio x (CSS height / 2) / depth = size x (drawing-buffer height / 2) / depth; precip_low.mat attenuates always, as the snow's material does) */
-        const h = S.world.renderer.getDrawingBufferSize(V2).y; g.setParam(S.mi, 'pointSize', 'float2', [m.size, h * 0.5]); }
-      setLiteFogParams(g, S.mi, ctx.scene);
+        const h = S.world.renderer.getDrawingBufferSize(V2).y; P(S.mi, 'pointSize', 'float2', [m.size, h * 0.5]); }
+      setLiteFogParams(g, S.mi, ctx.scene, P);
     },
   });
 }

@@ -346,7 +346,7 @@ fragment {
                 diffuseColor.rgb = mix(vec3(0.015), diffuseColor.rgb, pf * (1.0 - winM));
             }
         }
-#if !defined(BLDG_NO_GLASS)
+#if !BLDG_NO_GLASS /* (not defined(): materials.py defines every flag of a source, 0 or 1, so defined() is always true) */
         if (winM > 0.5 && cp.z > 3.5) {
             vec3 tintN = vColor / max(max(vColor.r, vColor.g), max(vColor.b, 1e-3));
             float fres = 1.0 - abs(dot(Ng, V));

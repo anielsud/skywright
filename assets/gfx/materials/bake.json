@@ -8,7 +8,7 @@
  "matc": "v1.82.0",
  "outputs": {
   "building_low": {
-   "bytes": 25151,
+   "bytes": 25720,
    "defines": {
     "BLDG_DAMAGE": 0,
     "BLDG_DATA_TEXTURE": 0,
@@ -16,11 +16,11 @@
     "FACADE_INSTANCED": 0,
     "SG_GLOBALS_TEX": 0
    },
-   "hash": "375ee26d784da1896f82b3751bd48549d00d237e0a06416b97fad9d175515248",
+   "hash": "1681ec5c9870c8fe22f0f1d9ef47580542e71bca998c7b744cf4d2646ee8a213",
    "source": "gfx/materials/building_low.mat"
   },
   "building_low_dd": {
-   "bytes": 33655,
+   "bytes": 34225,
    "defines": {
     "BLDG_DAMAGE": 1,
     "BLDG_DATA_TEXTURE": 1,
@@ -28,7 +28,7 @@
     "FACADE_INSTANCED": 0,
     "SG_GLOBALS_TEX": 0
    },
-   "hash": "eaf58509c8b65ac4d65fbdc81b6f3edb4d40be8f14b407ba080dd8be245c5f3d",
+   "hash": "b07bd00bff9f058b31009715452e4d983e4e75f626e4e080539c47e440ae23d9",
    "source": "gfx/materials/building_low.mat"
   },
   "building_low_ddn": {
@@ -40,11 +40,11 @@
     "FACADE_INSTANCED": 0,
     "SG_GLOBALS_TEX": 0
    },
-   "hash": "e44229f3d67872e48e41a8db865d168b566e5561f0d5e01a1238d4bed0a7d244",
+   "hash": "3171ca8efd89d5b220277487af087613eed42f06a0691ffd116d0e488e47be9b",
    "source": "gfx/materials/building_low.mat"
   },
   "building_low_f": {
-   "bytes": 27959,
+   "bytes": 28540,
    "defines": {
     "BLDG_DAMAGE": 0,
     "BLDG_DATA_TEXTURE": 0,
@@ -52,11 +52,11 @@
     "FACADE_INSTANCED": 1,
     "SG_GLOBALS_TEX": 0
    },
-   "hash": "09510fc27c9d65614a016a971a15582cc3ad499f927a297fc49ae7fab5db63bf",
+   "hash": "5be2e9ebb85e8d981e20a181a637a0bab092d12049fcb3670e469b1d3bdaa708",
    "source": "gfx/materials/building_low.mat"
   },
   "building_low_fdd": {
-   "bytes": 36511,
+   "bytes": 37090,
    "defines": {
     "BLDG_DAMAGE": 1,
     "BLDG_DATA_TEXTURE": 1,
@@ -64,11 +64,11 @@
     "FACADE_INSTANCED": 1,
     "SG_GLOBALS_TEX": 0
    },
-   "hash": "b557b7ff1b008e1c9b1fa5f28898ac071e23d6508f7988cd4262beb881e13729",
+   "hash": "27c0265a5e68bc4297afbcfb7815021384b364055a93828e21752742128cfb01",
    "source": "gfx/materials/building_low.mat"
   },
   "building_low_gtex": {
-   "bytes": 25992,
+   "bytes": 26619,
    "defines": {
     "BLDG_DAMAGE": 0,
     "BLDG_DATA_TEXTURE": 0,
@@ -76,7 +76,7 @@
     "FACADE_INSTANCED": 0,
     "SG_GLOBALS_TEX": 1
    },
-   "hash": "7c633e073da89842f506c42d46e189a3f01051e7cb6928ced1247086bf347b4f",
+   "hash": "8ff8cd706850f09e3b875b737bbf5648d7789b33e9ed82bd106dbecfdd5d2670",
    "source": "gfx/materials/building_low.mat"
   },
   "canopy_low": {

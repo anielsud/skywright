@@ -10,6 +10,7 @@ Keys (all optional). Page JS strings may use `__S` for the game's debug handle (
 | Key | Side | When | What |
 |---|---|---|---|
 | `classic_side` | Classic | flight start | a module path whose `classic(THREE, F)` returns a stand-in object for a New-only layer (`dev.grid`) |
+| `objects` | Classic | each shot | a JS function `(F) => [objects]`: the layer also draws these objects of other owners (`world.water`: the shore, the layout's water, the lakes). Wanted: they are drawn, and an owner not otherwise shown is shown with only them. Not wanted: taken off the camera's layers where their owner is shown (layer 30, whole subtree). `src/gfxCompare.js` does not read this key yet |
 | `owner` + `keep` | Classic | each shot | the layer is part of a Classic owner: `owner` is shown, and its direct children for which the JS predicate `keep(o, F)` is false are taken off the camera's layers (layer 30, whole subtree) |
 | `before` | Classic | flight start | an expression (awaited) that switches Classic to what the port draws so far |
 | `prep` | both | after each pose's streaming | an expression (awaited), run, then one more streaming round, then run again (e.g. flush queued builds, wait for uploads) |

@@ -17,7 +17,7 @@ import { SAMPLER } from '../gfx.js';
 import { TUBES } from '../../shaders.js';
 import { LOW_ANISO } from '../../aniso.js';
 
-const KITS = new WeakMap();
+const KITS = new WeakMap(), NONE = {};
 export function kitFor(ctx) {
   const key = ctx.flight || ctx.scene; let k = KITS.get(key);
   if (!k || k.gfx !== ctx.gfx || k.dead) { k = new Kit(ctx.gfx, ctx.flight?.world); KITS.set(key, k); }
@@ -48,9 +48,10 @@ class Kit {
     /* (the anisotropy cap: Low's aniso.js LOW_ANISO, as main.js caps three's (setAnisoCap); else the GPU's) */
     this.aniso = Math.min(world?.qName === 'low' ? LOW_ANISO : 16, gfx.caps?.maxAnisotropy || 16);
     this.gfx = gfx; this.w = world; this.texs = new Map(); /* three texture -> { id, version, w, h } */ this.users = 0; this.dead = false;
-    this.sent = new Map(); /* mi -> Map(param -> key of the values last sent) */
+    this.sent = new Map(); /* mi -> Map(sampler / state name -> key of what was last sent) */
+    this.vals = new Map(); /* mi -> Map(param -> the floats last sent: compared value by value, no string made) */
     this.uploads = { n: 0, bytes: 0 }; /* (mesh and texture uploads, for the flight's figures: tools read and reset it) */
-    this.gT = null; this.gTd = new Float32Array(24 * 3 * 4); this.gTkey = '';
+    this.gT = new Map(); /* (rock bands -> { id, d, up, at }: one table per source of rock bands; the street materials have none) */
     this.lB = null; this.lBd = new Float32Array(8 * 4); this.lBkey = '';
   }
   acquire() { this.users++; return this; }
@@ -58,8 +59,8 @@ class Kit {
   // INTERFACE.md section 3; Layers.release destroys an instance after the layer's dispose, so the destroys wait a task)
   release() {
     if (--this.users > 0) return; this.dead = true;
-    const ids = [...this.texs.values()].map((r) => r.id).concat([this.gT, this.lB].filter(Boolean));
-    this.texs.clear(); this.sent.clear();
+    const ids = [...this.texs.values()].map((r) => r.id).concat([...this.gT.values()].map((t) => t.id), [this.lB].filter(Boolean));
+    this.texs.clear(); this.sent.clear(); this.vals.clear();
     Promise.resolve().then(() => { for (const id of ids) try { this.gfx.destroyTexture(id); } catch { /* (the core already gone) */ } });
   }
   note(bytes) { this.uploads.n++; this.uploads.bytes += bytes; }
@@ -103,33 +104,47 @@ class Kit {
     this.gfx.setTexture(mi, name, id, samplerOf(t, this.aniso)); m.set(name, key); return true;
   }
   sentOf(mi) { let m = this.sent.get(mi); if (!m) this.sent.set(mi, (m = new Map())); return m; }
-  forget(mi) { this.sent.delete(mi); }
+  forget(mi) { this.sent.delete(mi); this.vals.delete(mi); }
+  /* (the data tables are the same for every instance in a frame: worked out once per task (the frame's layer updates
+     run in one), not once per tile and material instance with a string of all their values as before (#642 sweep: most
+     of the tiles' and the layout's update time)) */
+  fresh() { if (this.tick) return; this.tick = true; this.frame = (this.frame || 0) + 1; queueMicrotask(() => { this.tick = false; this.lBdone = false; }); }
 
   // ---- parameters ----
   // list: [[name, floats]] (1-4 floats: float .. float4); sent where they differ from what this instance has
   set(mi, list) {
-    const m = this.sentOf(mi), g = this.gfx;
-    for (const [name, v] of list) { const key = v.join(','); if (m.get(name) === key) continue; g.setParam(mi, name, TYPE[v.length], v); m.set(name, key); }
+    let m = this.vals.get(mi); if (!m) this.vals.set(mi, (m = new Map()));
+    const g = this.gfx;
+    for (const [name, v] of list) {
+      const o = m.get(name); let same = !!o && o.length === v.length; if (same) for (let i = 0; i < v.length; i++) if (o[i] !== v[i] && (o[i] === o[i] || v[i] === v[i])) { same = false; break; } /* (NaN as itself: the string key did so) */
+      if (same) continue; g.setParam(mi, name, TYPE[v.length], v); m.set(name, v.slice());
+    }
   }
 
   // ---- data tables ----
   // gTables (24 x 3 RGBA32F): row 0 tubeA[0..23], row 1 tubeB[0..23], row 2 rockBand[0..9] (terrain_low.mat)
   gTables(U) {
-    const d = this.gTd, put = (row, arr) => { for (let i = 0; i < 24; i++) { const v = arr?.[i]; d.set(v ? [v.x, v.y, v.z, v.w] : [0, 0, 0, 0], (row * 24 + i) * 4); } };
-    put(0, TUBES.tubeA.value); put(1, TUBES.tubeB.value); put(2, U?.rockBand?.value);
-    const key = d.join(',');
-    if (!this.gT) this.gT = this.gfx.createTexture({ width: 24, height: 3, format: 'rgba32f' });
-    if (key !== this.gTkey) { this.gfx.textureData(this.gT, d, { width: 24, height: 3 }); this.gTkey = key; }
-    return this.gT;
+    /* (one table per source of rock bands: the terrain's and the layout ground's share the place's; the street materials,
+       which read no rock bands, have none. One shared table written from both flipped between them several times a
+       frame, 1.2 KB each, the last writer's left for every instance: #642 sweep) */
+    const rb = U?.rockBand?.value ?? NONE; this.fresh();
+    let T = this.gT.get(rb); if (!T) this.gT.set(rb, (T = { id: this.gfx.createTexture({ width: 24, height: 3, format: 'rgba32f' }), d: new Float32Array(24 * 3 * 4), up: false, at: -1 }));
+    if (T.at === this.frame) return T.id; /* (this frame's) */
+    const d = T.d, rbv = rb === NONE ? null : rb; let ch = !T.up;
+    const put = (row, arr) => { for (let i = 0; i < 24; i++) { const v = arr?.[i], o = (row * 24 + i) * 4, x = v ? v.x : 0, y = v ? v.y : 0, z = v ? v.z : 0, w = v ? v.w : 0;
+      if (d[o] !== x || d[o + 1] !== y || d[o + 2] !== z || d[o + 3] !== w) { d[o] = x; d[o + 1] = y; d[o + 2] = z; d[o + 3] = w; ch = true; } } };
+    put(0, TUBES.tubeA.value); put(1, TUBES.tubeB.value); put(2, rbv);
+    if (ch) { this.gfx.textureData(T.id, d, { width: 24, height: 3 }); T.up = true; }
+    T.at = this.frame; return T.id;
   }
   // layBits (8 x 1 RGBA32F): the layout window's 16 words as 16-bit halves (layout_cut.glsl); no layout: all clear
   layBits() {
-    const B = this.w?.layout?.U?.layBits?.value, d = this.lBd;
-    for (let w = 0; w < 16; w++) { const x = B ? B[w] >>> 0 : 0; d[2 * w] = x & 0xffff; d[2 * w + 1] = x >>> 16; }
-    const key = d.join(',');
-    if (!this.lB) this.lB = this.gfx.createTexture({ width: 8, height: 1, format: 'rgba32f' });
-    if (key !== this.lBkey) { this.gfx.textureData(this.lB, d, { width: 8, height: 1 }); this.lBkey = key; }
-    return this.lB;
+    if (!this.lB) { this.lB = this.gfx.createTexture({ width: 8, height: 1, format: 'rgba32f' }); this.lBup = false; this.lBdone = false; }
+    this.fresh(); if (this.lBdone) return this.lB; /* (this frame's) */
+    const B = this.w?.layout?.U?.layBits?.value, d = this.lBd; let ch = !this.lBup;
+    for (let w = 0; w < 16; w++) { const x = B ? B[w] >>> 0 : 0, lo = x & 0xffff, hi = x >>> 16; if (d[2 * w] !== lo || d[2 * w + 1] !== hi) { d[2 * w] = lo; d[2 * w + 1] = hi; ch = true; } }
+    if (ch) { this.gfx.textureData(this.lB, d, { width: 8, height: 1 }); this.lBup = true; }
+    this.lBdone = true; return this.lB;
   }
   // the tables bound to an instance that reads them
   bindTables(mi, U) {
