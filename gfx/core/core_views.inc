@@ -259,6 +259,7 @@ void c2RenderViews() {
 
 void c2GlobalsCreate();
 void c2GlobalsUpload();
+void c2GlobalsFanOut();
 void c2GlobalsDestroy();
 
 void c2Create() {
@@ -286,5 +287,5 @@ void c2Release() {
     delete C->c2; C->c2 = nullptr;
 }
 
-void c2BeforeFrame() { C->c2->frameIndex++; c2GlobalsUpload(); }
+void c2BeforeFrame() { C->c2->frameIndex++; c2GlobalsUpload(); c2GlobalsFanOut(); }
 void c2AfterExecute() { c2FreeGlNames(); }

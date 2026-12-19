@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>globals bench</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #111; color: #ddd; font: 13px/1.4 ui-monospace, Menlo, monospace; }
+  canvas#view { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+  #log { position: fixed; left: 8px; bottom: 8px; right: 8px; white-space: pre-wrap; text-shadow: 0 0 3px #000; pointer-events: none; }
+  #done { display: none; position: fixed; inset: 0; background: #111; overflow: auto; padding: 16px; }
+  #done h1 { font-size: 40px; margin: 0 0 12px; color: #7f7; }
+  table { border-collapse: collapse; margin: 8px 0; } td, th { border: 1px solid #444; padding: 3px 8px; text-align: right; } th { background: #222; }
+  .note { max-width: 900px; color: #aaa; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="log">loading…</div>
+<div id="done"></div>
+<script type="module">
+/* Globals bench (#642): the per-pixel cost of the global slots' two routes on the render core, hands-off.
+   A full-screen ground surface (terrain_low) and a full-screen building facade (building_low) are drawn K times a frame
+   with depth test and depth write off (every copy shades every pixel), each with (a) the texture route (the
+   *_gtex outputs: slots 4-31 by texelFetch from the core's globals texture) and (b) the uniform route (the game's
+   outputs: the gGlobals float4 array), the same material source otherwise. Unpaced: a frame is gfx.frame() then a
+   1-pixel readPixels (waits for the GPU), one macrotask apart. K doubles from 1 until a frame at K takes 4 display
+   periods (or K = kmax); each measurement is N frames at K and N at 2K, N chosen so that it takes about `secs` seconds
+   (default 4); ms per copy = (median frame at 2K - median frame at K) / K. ROUNDS rounds (default 6) alternate a, b,
+   a, b... (and swap which goes first every round); the report is the median and the spread (min-max) over rounds.
+   Then DONE, and the results are POSTed to the page's server (gfx/test/materials/serve.py --bench globals, which
+   serves this page at its root URL and saves them under gfx/test/materials/results/).
+   ?rounds=N ?secs=S ?kmax=K ?only=ground|facade */
+import { createGfx } from '../../src/gfx/gfx.js';
+
+const Q = new URLSearchParams(location.search);
+const ROUNDS = +Q.get('rounds') || 6, SECS = +Q.get('secs') || 4, KMAX = +Q.get('kmax') || 1024;
+const SURFACES = (Q.get('only') || 'ground,facade').split(',');
+const logEl = document.getElementById('log'), lines = [];
+const log = (s) => { lines.push(s); if (lines.length > 14) lines.shift(); logEl.textContent = lines.join('\n'); console.log(s); };
+const r2 = (v) => Math.round(v * 100) / 100, r4 = (v) => Math.round(v * 1e4) / 1e4;
+const pct = (a, p) => { const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))]; };
+const raf = () => new Promise((r) => requestAnimationFrame(r));
+const fetchBytes = async (u) => new Uint8Array(await (await fetch(u)).arrayBuffer());
+
+async function main() {
+  const canvas = document.getElementById('view'), W = innerWidth, H = innerHeight;
+  canvas.width = W; canvas.height = H;
+  const gfx = await createGfx(canvas, { antialias: false, onError: () => {} });
+  gfx.resize(W, H, { dpr: 1 });
+  const gl = canvas.getContext('webgl2'), px = new Uint8Array(4);
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info'), renderer = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+  const mat = async (n) => gfx.createMaterial(await fetchBytes(`../../assets/gfx/materials/${n}.filamat`));
+  const M = { ground: { a: await mat('terrain_low_gtex'), b: await mat('terrain_low') }, facade: { a: await mat('building_low_gtex'), b: await mat('building_low') } };
+
+  /* frame-wide values as the game writes them (CONVENTIONS.md "Global slots"), noon-ish, the lite fog on */
+  gfx.globals({ 0: [0.3, 0.8, 0.5, 1], 1: [2.2, 2.1, 1.9, 0], 2: [0, 0, 0, 0.98], 4: [0, 1, 0, 0], 5: [0.55, 0.65, 0.85, 0], 6: [0.3, 0.28, 0.22, 0],
+    10: [0.62, 0.7, 0.8, -1], 11: [6000, 1, 0, 0], 12: [0.3, 0.8, 0.5, 0], 13: [0.6, 0.68, 0.8, 0], 14: [0.02, 0.02, 0.03, 0], 15: [0.01, 0.01, 0.01, 0],
+    16: [0.2, 0.15, 0.1, 0], 17: [0.3, 0.45, 0.75, 0], 18: [1.4, 1.44, 1.5, 0], 19: [0.4, 0.35, 0.3, 0], 20: [0.5, 0.8, 1 / 3300, 0.818],
+    21: [1 / 900, 0, 0.00008, 0.3], 22: [0.6, 0.7, 0.85, 0.5], 23: [0.3, 0.45, 0.75, 0], 24: [0.3, 0.28, 0.22, 0], 25: [0.55, 0.65, 0.85, 0], 26: [2, 0.12, 0.3, 3.5] });
+  gfx.clear([0.1, 0.1, 0.12, 1]);
+  /* camera straight down from 10 m (camera -z = world -y, camera +y = world -z), 60 degree fov */
+  const h = 10, n = 0.5, f = 200, fy = 1 / Math.tan(Math.PI / 6), nf = 1 / (n - f);
+  gfx.camera([1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, h, 0, 1], [fy * H / W, 0, 0, 0, 0, fy, 0, 0, 0, 0, (f + n) * nf, -1, 0, 0, 2 * f * n * nf, 0], n, f);
+
+  /* the two surfaces: one horizontal quad 120 m across under the camera (fills the screen) */
+  const S = 60, P = [-S, 0, -S, S, 0, -S, S, 0, S, -S, 0, S], idx = new Uint16Array([0, 1, 2, 0, 2, 3]), aabb = { center: [0, 0, 0], half: [S, 1, S] };
+  const ground = gfx.createMesh({ vertexCount: 4, indexCount: 6, attributes: [
+      { slot: 'position', buffer: 0, type: 'f32x3', offset: 0, stride: 12 }, { slot: 'custom0', buffer: 1, type: 'f32x3', offset: 0, stride: 12 }, { slot: 'custom1', buffer: 2, type: 'f32x1', offset: 0, stride: 4 }],
+    buffers: [new Float32Array(P), new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]), new Float32Array(4)].map((a) => new Uint8Array(a.buffer)), indices: idx, aabb });
+  const q = Math.round(0.70710678 * 32767), tan = new Int16Array([-q, 0, 0, q, -q, 0, 0, q, -q, 0, 0, q, -q, 0, 0, q]); /* (+z to +y: the facade's normal up) */
+  const facade = gfx.createMesh({ vertexCount: 4, indexCount: 6, attributes: [
+      { slot: 'position', buffer: 0, type: 'f32x3', offset: 0, stride: 12 }, { slot: 'tangents', buffer: 1, type: 'i16x4', normalized: true, offset: 0, stride: 8 },
+      { slot: 'uv0', buffer: 2, type: 'f32x2', offset: 0, stride: 8 }, { slot: 'uv1', buffer: 2, type: 'f32x2', offset: 0, stride: 8 }, { slot: 'custom0', buffer: 3, type: 'u8x4', normalized: true, offset: 0, stride: 4 },
+      { slot: 'custom1', buffer: 4, type: 'u8x4', offset: 0, stride: 4 }, { slot: 'custom2', buffer: 5, type: 'u8x4', offset: 0, stride: 4 }],
+    buffers: [new Uint8Array(new Float32Array(P).buffer), new Uint8Array(tan.buffer), new Uint8Array(new Float32Array([0, 0, 12, 0, 12, 30, 0, 30]).buffer),
+      new Uint8Array([200, 190, 170, 255, 200, 190, 170, 255, 200, 190, 170, 255, 200, 190, 170, 255]), new Uint8Array([3, 77, 136, 20, 3, 77, 136, 20, 3, 77, 136, 20, 3, 77, 136, 20]), new Uint8Array(16)],
+    indices: idx, aabb });
+  const mesh = { ground, facade };
+
+  /* one material instance per surface and route, K drawables sharing it (hidden until used) */
+  const mis = {}, pools = {};
+  for (const s of SURFACES) for (const r of ['a', 'b']) {
+    const mi = gfx.createInstance(M[s][r]); gfx.setState(mi, { cull: 'none', depthWrite: false, depthTest: false });
+    if (s === 'facade') { gfx.setParam(mi, 'diffuse', 'float3', [1, 1, 1]); gfx.setParam(mi, 'bld', 'float4', [1, 0, 0, 1]); gfx.setParam(mi, 'uLit', 'float4', [0.3, 0.5, 0.2, 1]);
+      gfx.setParam(mi, 'mapTransform', 'mat3', [1, 0, 0, 0, 1, 0, 0, 0, 1]); }
+    else { gfx.setParam(mi, 'tTile', 'float4', [-S, -S, 2 * S, 0]); gfx.setParam(mi, 'sTile', 'float4', [-S, -S, 2 * S, 0]); }
+    mis[s + r] = mi; pools[s + r] = [];
+  }
+  let shown = [];
+  const setReps = (key, K) => {
+    const pool = pools[key];
+    while (pool.length < K) pool.push(gfx.createDrawable({ mesh: mesh[key.slice(0, -1)], mi: mis[key], culling: false, hidden: true }));
+    const want = pool.slice(0, K), off = shown.filter((d) => !want.includes(d)), on = want.filter((d) => !shown.includes(d));
+    if (off.length) gfx.visibility(off, false); if (on.length) gfx.visibility(on, true); shown = want;
+  };
+
+  const chan = new MessageChannel(), tick = () => new Promise((r) => { chan.port1.onmessage = r; chan.port2.postMessage(0); });
+  const sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  let skipped = 0;
+  const one = async () => { for (let k = 0; k < 20; k++) { await tick(); const a = performance.now(); gfx.frame(); const b = performance.now(); sync(); const e = performance.now();
+    if (gfx.stats().rendered) return [e - a, b - a]; skipped++; } throw new Error('every frame skipped'); };
+  const time = async (key, K, nf) => { setReps(key, K); await one(); await one(); const t = [], c = []; for (let i = 0; i < nf; i++) { const [x, y] = await one(); t.push(x); c.push(y); } return [pct(t, 50), pct(c, 50)]; };
+  const refresh = await (async () => { const t = []; let p = null; for (let i = 0; i < 40; i++) { const x = await raf(); if (p != null) t.push(x - p); p = x; } return pct(t.slice(5), 50); })();
+  const shots = {};
+  const env = { ua: navigator.userAgent, device: (navigator.userAgent.match(/\(([^)]+)\)/)?.[1] || 'device').split(';').slice(-1)[0].trim(), renderer, dpr: devicePixelRatio,
+    canvas: [W, H], refreshMs: r2(refresh), when: new Date().toISOString(), bench: 'globals', rounds: ROUNDS, secs: SECS, kmax: KMAX, hardwareConcurrency: navigator.hardwareConcurrency };
+  log(`${W}x${H} on ${renderer}, refresh ${r2(refresh)} ms`);
+  const runs = [];
+  for (const s of SURFACES) {
+    /* first pictures (K = 1) for both routes: the same picture is expected */
+    for (const r of ['a', 'b']) { setReps(s + r, 1); await one(); await one(); await tick(); gfx.frame(); shots[s + r] = canvas.toDataURL('image/png'); sync(); }
+    /* K: doubled until a frame at K (texture route) takes 4 refresh periods */
+    let K = 1, t1 = 0; const search = [];
+    for (;;) { [t1] = await time(s + 'a', K, 3); search.push([K, r2(t1)]); log(`${s}: K ${K}: ${r2(t1)} ms`); if (t1 > 4 * refresh || K >= KMAX) break; K *= 2; }
+    const [t2] = await time(s + 'a', 2 * K, 3), nf = Math.max(10, Math.ceil((SECS * 1000) / ((t1 + t2) / 2)));
+    const rounds = { a: [], b: [] };
+    for (let q = 0; q < ROUNDS; q++) for (const r of q % 2 ? ['b', 'a'] : ['a', 'b']) {
+      const x = await time(s + r, K, nf), y = await time(s + r, 2 * K, nf);
+      rounds[r].push({ msK: r2(x[0]), ms2K: r2(y[0]), msPerCopy: r4((y[0] - x[0]) / K), cpuMsPerCopy: r4((y[1] - x[1]) / K) });
+      log(`${s} ${r === 'a' ? 'texture' : 'uniform'} round ${q + 1}/${ROUNDS}: K ${K}: ${r2(x[0])} ms, 2K: ${r2(y[0])} ms, ${r4((y[0] - x[0]) / K)} ms per copy`);
+    }
+    setReps(s + 'a', 0);
+    const sum = (r) => { const v = rounds[r].map((x) => x.msPerCopy), c = rounds[r].map((x) => x.cpuMsPerCopy);
+      return { msPerCopy: r4(pct(v, 50)), min: r4(Math.min(...v)), max: r4(Math.max(...v)), cpuMsPerCopy: r4(pct(c, 50)), rounds: rounds[r] }; };
+    const a = sum('a'), b = sum('b');
+    runs.push({ surface: s, material: s === 'ground' ? 'terrain_low' : 'building_low', K, framesPerMeasurement: nf, search, texture: a, uniform: b,
+      savedMsPerCopy: r4(a.msPerCopy - b.msPerCopy), ratio: r4(b.msPerCopy / a.msPerCopy) });
+  }
+  /* the pictures of the two routes compared (mean absolute difference, 0-255) */
+  const pixels = async (u) => { const im = new Image(); im.src = u; await im.decode(); const c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
+    const x = c.getContext('2d'); x.drawImage(im, 0, 0); return x.getImageData(0, 0, c.width, c.height).data; };
+  for (const x of runs) { const A = await pixels(shots[x.surface + 'a']), B = await pixels(shots[x.surface + 'b']); let d = 0, over = 0;
+    for (let i = 0; i < A.length; i += 4) { const e = Math.abs(A[i] - B[i]) + Math.abs(A[i + 1] - B[i + 1]) + Math.abs(A[i + 2] - B[i + 2]); d += e; if (e > 3) over++; }
+    x.pictureMad = r4(d / (3 * A.length / 4)); x.pictureOver1 = r4(over / (A.length / 4)); }
+  const result = { env, runs, skippedFrames: skipped, coreErrors: gfx.errors.map((e) => `${e.code} ${e.message}`) };
+  let html = `<h1>DONE</h1><table><tr><th>surface</th><th>K</th><th>frames per measurement</th><th>texture route ms/copy (min-max)</th><th>uniform route ms/copy (min-max)</th><th>saved ms/copy</th><th>uniform / texture</th><th>CPU ms/copy tex / uni</th><th>pictures differ</th></tr>`;
+  for (const x of runs) html += `<tr><td>${x.surface}</td><td>${x.K}</td><td>${x.framesPerMeasurement}</td><td>${x.texture.msPerCopy} (${x.texture.min}-${x.texture.max})</td><td>${x.uniform.msPerCopy} (${x.uniform.min}-${x.uniform.max})</td><td>${x.savedMsPerCopy}</td><td>${x.ratio}</td><td>${x.texture.cpuMsPerCopy} / ${x.uniform.cpuMsPerCopy}</td><td>${x.pictureMad}</td></tr>`;
+  html += `</table><p class="note">${W}x${H}, ${renderer}, refresh ${r2(refresh)} ms, ${ROUNDS} rounds alternating texture / uniform. ms per copy: the cost of drawing the full-screen surface once more, unpaced (frame + 1-pixel readPixels), slope between K and 2K; median over rounds (min-max). Skipped frames ${skipped}. Core errors ${result.coreErrors.length}.</p><p id="saved">saving…</p>`;
+  document.getElementById('done').innerHTML = html; document.getElementById('done').style.display = 'block';
+  try { const resp = await fetch('result', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(result) }); result.saved = resp.ok ? (await resp.json()).file : `POST ${resp.status}`; }
+  catch (e) { result.saved = 'POST failed: ' + e.message; }
+  document.getElementById('saved').textContent = /fail|POST/.test(result.saved) ? `results NOT saved (${result.saved})` : `results saved on the server: ${result.saved}`;
+  window.__result = result; document.title = 'DONE'; log('done');
+}
+main().catch((e) => { logEl.textContent = 'FAILED ' + (e.stack || e); document.title = 'FAILED'; console.error(e); });
+</script>
+</body>
+</html>

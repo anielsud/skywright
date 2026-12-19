@@ -35,7 +35,7 @@ Parity: [`tools/test/parity_layers/people.py`](../../../../tools/test/parity_lay
   `at`) per chunk: one instanced drawable per (chunk, near/far), its records crowd.js's own 16 floats, its box from the
   people's stretches. Remade only when crowd.js gathers (`stats.gathers`). The pose textures are half-float data
   textures read with `texelFetch` by `gl_VertexID` in the vertex stage, as Classic.
-- **The crowd's clock is global slot 7** (`uCrT`), written by the crowd layer each frame; the camera is Filament's.
+- **The crowd's clock is global slot 7** (`uCrT`): it changes every frame, so `frameGlobals.js` sends it per view in slot 1's w and `sgGlobal(7)` reads it there (no fan-out to every instance each frame, #642 globals uniforms); the camera is Filament's.
 - **Traps found:** the slot table first held one array object for every slot (all slots the last vertex's numbers):
   the shading came out wrong only on some slots (sheen on the boots), so compare per slot, not the whole figure; a
   per-slot mesh's numbers must come from `mesh.material`; Chrome kept serving the old `people.js` from its cache in the

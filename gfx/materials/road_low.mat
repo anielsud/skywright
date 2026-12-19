@@ -69,7 +69,7 @@ material {
         { type : sampler2d, name : roadRec, format : float, precision : high },
         { type : float2, name : rough, precision : high },
         ${GROUND_PARAMS},
-        { type : sampler2d, name : gGlobals, format : float, precision : high }
+        ${SG_GLOBALS_PARAM}
     ],
     variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
 }

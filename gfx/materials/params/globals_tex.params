@@ -1,0 +1,1 @@
+{ type : sampler2d, name : gGlobals, format : float, precision : high }

@@ -1,6 +1,9 @@
 // The frame-wide values every owned material reads (#642 P1): fog, sun, sky light, exposure, envLite and the lean sky
 // fill, written once per frame into the core's global slots (gfx/INTERFACE.md section 7) instead of into every
-// material instance. The slot table is gfx/materials/CONVENTIONS.md "Global slots"; the materials read them through
+// material instance. Only what changed is sent; the camera's height-fog term (fogLE0), the one value that changes every
+// frame in flight, is in per-view slot 2 (w), and the crowd's clock (slot 7 x) in slot 1 (w), so that a frame where only
+// they change costs no material instance anything.
+// The slot table is gfx/materials/CONVENTIONS.md "Global slots"; the materials read them through
 // gfx/materials/include/globals.glsl (SG_GLOBALS 1). Not drawn: a layer only for its update.
 //
 // Read from the very state Classic's programs read, after World.update has set it this frame (main.js calls
@@ -37,9 +40,11 @@ export function frameGlobals(F, scene, renderer) {
   if (sun) { sun.updateWorldMatrix?.(true, false); sun.target?.updateWorldMatrix?.(true, false); _a.setFromMatrixPosition(sun.matrixWorld).sub(_b.setFromMatrixPosition(sun.target.matrixWorld)).normalize(); } else _a.set(0, 1, 0);
   const exposure = renderer?.toneMappingExposure ?? 1;
   put('sunDir', [_a.x, _a.y, _a.z, exposure]);
-  put('sunColor', sunOn ? [sun.color.r * sun.intensity, sun.color.g * sun.intensity, sun.color.b * sun.intensity, 0] : [0, 0, 0, 0]);
+  // (w: the crowd's clock, crowd.js uCrT, slot 7 x: it changes every frame, so it travels per view; sgGlobal(7) reads it)
+  const crT = W?.crowd?.on ? W.crowd.U?.uCrT?.value ?? 0 : 0;
+  put('sunColor', sunOn ? [sun.color.r * sun.intensity, sun.color.g * sun.intensity, sun.color.b * sun.intensity, crT] : [0, 0, 0, crT]);
   let ar = 0, ag = 0, ab = 0; for (const o of scene?.children || []) if (o.isAmbientLight && lit(o)) { ar += o.color.r * o.intensity; ag += o.color.g * o.intensity; ab += o.color.b * o.intensity; }
-  put('ambient', [ar, ag, ab, 0]);
+  put('ambient', [ar, ag, ab, FOG.fogLE0.value]); // (w: fogLE0, the camera's height term: per view, CONVENTIONS.md)
   const hemi = W?.hemi, hemiOn = lit(hemi);
   if (hemi) { hemi.updateWorldMatrix?.(true, false); _a.setFromMatrixPosition(hemi.matrixWorld).normalize(); } else _a.set(0, 1, 0);
   put('hemiDir', [_a.x, _a.y, _a.z, 0]);
@@ -48,7 +53,7 @@ export function frameGlobals(F, scene, renderer) {
   // fog: three's uniforms (fogColor, fogNear, fogFar) from the scene's fog; none: no fog (lite off, near < 0)
   const fog = scene?.fog;
   if (fog) put('fogLin', [fog.color.r, fog.color.g, fog.color.b, fog.near ?? 0]); else put('fogLin', [0, 0, 0, -1]);
-  put('fogMode', [fog?.far ?? 1, fog ? FOG.fogLite.value : 0, FOG.fogLE0.value, 0]);
+  put('fogMode', [fog?.far ?? 1, fog ? FOG.fogLite.value : 0, 0, 0]); // (z: in slot 2's w)
   put('fogSun', v3(FOG.fogSunDir.value));
   for (const k of ['fogLA', 'fogLB', 'fogLC', 'fogLP', 'fogLZ', 'fogLExt', 'fogLGlow']) put(k, v3(FOG[k].value));
   const SH = FOG.fogLSunH.value, LF = FOG.fogLF.value; put('fogLSF', [SH.x, SH.y, LF.x, LF.y]);
@@ -62,8 +67,8 @@ export function frameGlobals(F, scene, renderer) {
 registerLayer({
   id: ID, views: ['flight'],
   async create() {},
-  // every frame: absolute state (INTERFACE.md section 11), the slots that changed only (the core uploads its texture only
-  // when one did)
+  // every frame: absolute state (INTERFACE.md section 11), the slots that changed only (the core gives the material
+  // instances new values only when a slot 4-31 really did)
   update(ctx) {
     const F = ctx.flight, vals = frameGlobals(F, ctx.scene || F?.scene, core.renderer), prev = (ctx.prev ||= {}), changed = {};
     let n = 0; for (const k in vals) { const v = vals[k], p = prev[k]; if (!p || p[0] !== v[0] || p[1] !== v[1] || p[2] !== v[2] || p[3] !== v[3]) { changed[k] = v; prev[k] = v; n++; } }

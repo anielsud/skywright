@@ -339,26 +339,47 @@ keeping every upload in wasm memory, about doubling memory use, so it is not rec
 - **Globals** (C2, IMPL; `gfx/core/core_globals.inc`). Stock Filament 1.82 has no user-defined global uniform
   block for custom materials. It has four float4 **material globals per view** (`View::setMaterialGlobal`, read in
   a material with `getMaterialGlobal0..3()`, `shaders/src/common_getters.glsl`), carried in the per-view uniform
-  block Filament uploads every frame anyway. Writing the same value into every material instance instead re-uploads
-  each instance's uniform buffer every frame, a cost that grows with the instance count. So the core keeps
-  **32 float4 slots** and no per-instance copies:
-  - **slots 0-3** go to every view's material globals: free per frame and per instance. A `GLOBALS` record whose
-    flags name a view sets slots 0-3 on that view only (the impostor capture's per-pass switch, a thumbnail's own
-    sun); a later all-views record overwrites that view's value too;
-  - **all 32 slots** are also texels of one RGBA32F 32x1 texture the core owns, uploaded once per frame and only if
-    a slot changed (512 bytes). The core binds it at `MI_CREATE` to every instance whose material declares
-    `sampler2d gGlobals` (precision high). Shaders read slot k with `texelFetch(materialParams_gGlobals, ivec2(k, 0), 0)`.
-    Cost: one sampler of the material's budget and a fetch per use. These slots are frame-wide, not per view.
-  - **Measured** (`gfx/test/c2.html`, M1 Pro, 1,000 material instances of a globals-reading material on screen,
-    `gfx.frame()` wall time p50 / p90 over 120 frames): no globals change 0.8 / 0.9 ms; all ten named slots changed
-    every frame 0.8 / 0.9 ms (no measurable cost); the per-instance alternative (one `MI_PARAM` to each of the
-    1,000 instances every frame) 1.4 / 1.5 ms, so +0.6 ms per frame, which this design avoids.
+  block Filament uploads every frame anyway. So the core keeps **32 float4 slots**, set by `GLOBALS` records, and
+  delivers them two ways:
+  - **slots 0-3: per view.** They go to every view's material globals: free per frame and per instance. A `GLOBALS`
+    record whose flags name a view sets slots 0-3 on that view only (the impostor capture's per-pass switch, a
+    thumbnail's own sun); a later all-views record overwrites that view's value too. What changes every frame or
+    depends on the camera belongs here (the camera's height-fog term `fogLE0` is slot 2's w, the crowd's clock, slot 7 x, travels
+    in slot 1's w: `include/globals.glsl` reads both back where the materials expect them).
+  - **slots 4-31: frame-wide**, by the route the material declares (`gfx/materials/CONVENTIONS.md` "Global slots"):
+    - **uniform route (the default)**: a material parameter `float4[N] gGlobals` (N <= 28, precision high), element
+      i = slot 4 + i; shaders read `materialParams.gGlobals[k - 4]` (`sgGlobal(k)` in `include/globals.glsl`). No
+      texture read. Filament keeps each material instance's parameters in its own uniform buffer; setting an array
+      compares element by element and marks the buffer dirty only for a real change, and `FEngine::prepare` uploads
+      a dirty buffer once (one `glBufferSubData` of the whole buffer) when it commits the instance. So the core
+      **fans out only on a frame where a slot 4-31 changed** (its f32 value: a slot re-sent with the same bits is
+      no change): every live instance of such a material is given the array once (`MaterialInstance::setParameter`
+      with a count). An instance created later gets the current values at `MI_CREATE`. A frame with no change, or
+      where only slots 0-3 change, touches no instance. The array costs each instance 16 N bytes of uniform buffer
+      (448 for 28) and nothing at draw time (the buffer is bound per draw anyway).
+    - **texture route** (kept for comparison: the globals bench): `sampler2d gGlobals`; the core's RGBA32F 32x1
+      texture (texel k = slot k, all 32), uploaded once per frame and only if a slot changed (512 bytes), bound at
+      `MI_CREATE`. Shaders read slot k with `texelFetch(materialParams_gGlobals, ivec2(k, 0), 0)`: a texture read per
+      use, per pixel when used in the fragment stage.
+    - `SgStats.globalsFanout` is the number of instances given new values last frame and `globalsMs` the core's CPU
+      time for it (the uploads are Filament's, inside `renderMs` / `executeMs`).
+  - **Measured.** Fan-out (`gfx/test/c2.html`, M1 Pro, load about 15, median over 40 frames, `gfx.frame()` wall time
+    with every lighting slot 4-26 changed against none): 100 instances +0.1 ms, 500 +0.4 ms, 2,000 +1.6 ms per
+    change (the core's own loop 0.0, 0.1, 0.2 ms; the rest is Filament's commits and buffer uploads). Frames with no
+    change and frames where only the per-view slots change: no instance given values, no extra GL buffer upload, the
+    same frame time as nothing at all (counted with the page's GL call counter). In New-mode flight at NYC the game
+    changes no slot 4-31 for 20 s of normal play (fogLE0, the only per-frame value, is per view); with the time of day
+    running at 0.6 h a second, every frame fans out to about 350 instances at 0.09 ms of core CPU. Per pixel: the
+    texture route cost the owned materials 5-9 fragment and up to 22 vertex texture reads (`gfx/materials/CONVENTIONS.md`
+    "Global slots"); the tablet bench (`gfx/test/bench_globals.html`) measures what that was worth on the GPU.
+    History: the per-instance alternative measured before (one `MI_PARAM` to each of 1,000 instances every frame)
+    cost +0.6 ms per frame per value; the uniform route pays that order of cost only on a change, once for all values.
   - **Slot names are PROVISIONAL.** S1's shared fog and lighting code sets the final ones: rename them here, in
     `skygfx.h` (`SgGlobalId`) and in `gfx.js` (`GLOBAL`) only. **#642 P1 assigned the slots the owned materials read:
     the table in `gfx/materials/CONVENTIONS.md` "Global slots" is the authority** (written by
-    `src/gfx/layers/frameGlobals.js`); it differs from the provisional names below at slots 2 (ambient), 4 (hemisphere
-    direction) and 10-26 (fog, envLite, lean sky). `skygfx.h` and `gfx.js` still carry the provisional names (the core does
-    not interpret slots; `gfx/test/c2.html` uses them).
+    `src/gfx/layers/frameGlobals.js`); it differs from the provisional names below at slots 2 (ambient, w fogLE0), 4
+    (hemisphere direction) and 10-26 (fog, envLite, lean sky). `skygfx.h` and `gfx.js` still carry the provisional
+    names (the core does not interpret slots; `gfx/test/c2.html` uses them).
 
     | Slot | Name | Read with | Content (provisional) |
     |---|---|---|---|
@@ -366,25 +387,18 @@ keeping every upload in wasm memory, about doubling memory use, so it is not rec
     | 1 | `gSunColor` | `getMaterialGlobal1()` | rgb sun colour x intensity |
     | 2 | `gFogColor` | `getMaterialGlobal2()` | rgb fog colour, a density |
     | 3 | `gViewParams` | `getMaterialGlobal3()` | per view: x pass index (0 colour, 1 normals, ...), yzw spare |
-    | 4 | `gFogParams` | texel 4 | fog start, height falloff, ... |
-    | 5, 6 | `gAmbientSky`, `gAmbientGround` | texels 5, 6 | rgb ambient from above / below |
-    | 7 | `gTime` | texel 7 | x seconds of game time |
-    | 8 | `gWeather` | texel 8 | rain, snow, wetness, wind |
-    | 9 | `gCameraOrigin` | texel 9 | xyz camera-relative origin |
-    | 10-31 | free | texels | room for S1's frame-wide fog and light blocks (see below) |
+    | 4 | `gFogParams` | `sgGlobal(4)` | fog start, height falloff, ... |
+    | 5, 6 | `gAmbientSky`, `gAmbientGround` | `sgGlobal(5)`, `sgGlobal(6)` | rgb ambient from above / below |
+    | 7 | `gTime` | `sgGlobal(7)` | x seconds of game time |
+    | 8 | `gWeather` | `sgGlobal(8)` | rain, snow, wetness, wind |
+    | 9 | `gCameraOrigin` | `sgGlobal(9)` | xyz camera-relative origin |
+    | 10-31 | free | `sgGlobal(k)` | room for S1's frame-wide fog and light blocks |
 
-  - **Done for terrain_low, street_low, farfield_low (#642 P1) and building_low (all variants)**: `include/globals.glsl`,
-    `SG_GLOBALS`. The road, water, cloud, deck, precipitation, stream and fall materials still take per-instance parameters. The text below is the history.
-  - **S1's first materials (#645) take fog and light as per-instance parameters** (`params/fog.params`: 12 values,
-    `light.params`, ...). Those values are frame-wide (from the sky table), so keeping them per instance means the
-    core or the game rewrites every instance's uniform buffer each frame (the +0.6 ms per 1,000 instances per
-    value above, times a dozen values). Recommended follow-up for S1: read the fog / light blocks from `gGlobals`
-    texels 10-31 (about 12 + 6 float4s fit) in `fog_vertex.glsl` / `light_*.glsl`, and drop them from the header.
-    Not done here (S1's files).
-  - **Convention for material authors:** read slots 0-3 with `getMaterialGlobalN()`. Declare `sampler2d gGlobals`
-    (precision high) only if the material reads a slot above 3, and never bind it yourself (the core does). Wrap
-    the slots as named accessors in S1's shared GLSL so a rename touches one place. Slots are written as given
-    (no colour conversion).
+  - **Convention for material authors:** read slots 0-3 with `getMaterialGlobalN()` (or the `G_*` macros), slots
+    4-31 with `sgGlobal(k)` (`include/globals.glsl`). A material that reads a slot above 3 puts `${SG_GLOBALS_PARAM}`
+    in its parameter list (`gfx/build/materials.py` fills it; a material declaring `gGlobals` itself is refused by
+    the bake) and never sets or binds it (the core does). Slots are written as given (no colour conversion). A value
+    that changes every frame goes in a per-view slot, not in 4-31, or it makes every frame a fan-out.
 - **Stats** (`SgStats`; `gfx/core/frame_stats.inl`; proven by `gfx/test/frame.html`):
   - `draws` and `triangles` are the core's own count of what it submitted (visible drawables whose layers the
     view draws, using each drawable's current draw range), before Filament's frustum culling, with counts per

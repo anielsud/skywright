@@ -101,6 +101,8 @@ struct Mat {
     Material* m = nullptr;
     std::vector<Param> params; /* by caller param id */
     uint32_t refs = 0;
+    int8_t globals = -1;       /* C2: how it takes the global slots (core_globals.inc SgGlobalsRoute), -1 not looked up yet */
+    uint8_t globalsCount = 0;  /* C2: uniform route: elements of its gGlobals array (slots 4 .. 4 + count - 1) */
 };
 struct Mi {
     bool live = false;
@@ -111,6 +113,7 @@ struct Mi {
     uint32_t refs = 0;
     uint32_t instanceSet = 0;       /* C2: instance set whose row texture is bound here (then used by one drawable only) */
     int instanceParam = -1;         /* C2: ... under this sampler param id */
+    uint8_t globalsCount = 0;       /* C2: >0: its material takes the global slots as a uniform array of this many float4 */
 };
 struct Drawable {
     bool live = false;

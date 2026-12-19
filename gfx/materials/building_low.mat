@@ -87,7 +87,7 @@ material {
         { type : sampler2d, name : tData, format : float, precision : high },
         { type : sampler2d, name : tDmg, format : float, precision : high },
         { type : sampler2d, name : inst, format : float, precision : high },
-        { type : sampler2d, name : gGlobals, format : float, precision : high }
+        ${SG_GLOBALS_PARAM}
     ],
     variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
 }

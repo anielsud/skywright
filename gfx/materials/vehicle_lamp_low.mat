@@ -27,7 +27,7 @@ material {
     parameters : [
         { type : float4, name : lampU, precision : high },
         { type : float4, name : lampF, precision : high },
-        { type : sampler2d, name : gGlobals, format : float, precision : high }
+        ${SG_GLOBALS_PARAM}
     ],
     variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
 }
