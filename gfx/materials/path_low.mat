@@ -1,0 +1,148 @@
+// path_low.mat: Low-tier ways off the street network: the game's "path3" program (src/roadSurface.js pathMaterial), as
+// the baked layout draws its gravel tracks (src/layout/runtime.js mats.track, with its groundFade: path3-<region>-lean|
+// groundFade). #642 P3.
+//
+// Converted from the game's program text (roadSurface.js pathMaterial with ROAD_LEAN: fbm() is the constant 0.5 at
+// Low, three's MeshStandardMaterial lighting at Low as street_low.mat has it), then owned here. One look a draw, picked
+// per vertex by rinfo.y: 1 paving (pavers in running bond, a flush granite band at a ribbon's edge), 2 gravel (two wheel
+// ruts, a grassy crown, ragged edges into the grass). The layout's tracks are all gravel; the paving branch is kept so
+// the program is the game's whole. Variants (matc -D, materials.json):
+//   GROUND_FADE  fade to the satellite "real ground" colour by uGF (the layout's fine chunks fading in, #521)
+// Outputs: path_low_fade = GROUND_FADE (path3-<region>-lean|groundFade). The region's look is parameters, not code.
+//
+// VERTEX ATTRIBUTES (game attribute -> Filament slot), as street_low.mat
+//   position -> POSITION   (FLOAT3)
+//   normal   -> CUSTOM0    (FLOAT3) world normal passed highp in a variable
+//   uv       -> UV0        (FLOAT2) x across the way from its centre line (m), y along it (m)
+//   rinfo    -> CUSTOM1    (FLOAT3) x half width, y look (1 paving, 2 gravel), z seed
+//   rjunc    -> CUSTOM2    (FLOAT4) distances to the two ends, junction codes (where it meets a street)
+//
+// VARIABLES (4 of 5), as street_low.mat
+//   vFogA  v0  rgb fog transmittance T, w rinfo.x
+//   vFogB  v1  rgb fog in-scatter I, w rinfo.y
+//   vJ     v2  rjunc
+//   vN     v3  xyz world normal, w rinfo.z
+//
+// PARAMETERS
+//   emissive float3; pTint float3 (pavers' tint); gTint float3 (gravel's tint); pShape float4 (pSize.xy, pVary, pJoint);
+//   rLamp float (the street lamps, ROAD_U.rLamp); uGF float (GROUND_FADE); pD, gD samplers (pavers' and gravel's
+//   grain: sRGB, repeat); ground_real (GROUND_FADE): params/ground_real.params. gGlobals: the core's globals texture;
+//   the frame-wide fog, sun, sky light, exposure and envLite values are global slots (SG_GLOBALS 1, CONVENTIONS.md
+//   "Global slots"). Render state from the game's material: polygon offset (-1, -2), set per instance by the layer.
+
+material {
+    name : path_low,
+    shadingModel : unlit,
+    culling : back,
+    depthWrite : true,
+    depthCulling : true,
+    blending : opaque,
+    vertexDomain : object,
+    flipUV : false,
+    requires : [ uv0, custom0, custom1, custom2 ],
+    variables : [
+        { name : vFogA, precision : high },
+        { name : vFogB, precision : high },
+        { name : vJ, precision : high },
+        { name : vN, precision : high }
+    ],
+    parameters : [
+        { type : float3, name : emissive, precision : high },
+        { type : float3, name : pTint, precision : high },
+        { type : float3, name : gTint, precision : high },
+        { type : float4, name : pShape, precision : high },
+        { type : float, name : rLamp, precision : high },
+        { type : float, name : uGF, precision : high },
+        { type : sampler2d, name : pD, format : float, precision : high },
+        { type : sampler2d, name : gD, format : float, precision : high },
+        ${GROUND_PARAMS},
+        { type : sampler2d, name : gGlobals, format : float, precision : high }
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+#define SG_GLOBALS 1
+#include "include/fog_vertex.glsl"
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
+        highp vec3 camU = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
+        highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
+        vec3 fogT, fogI;
+        fogVertex(wpU, camU, viewZ, fogT, fogI);
+        vec3 rinfo = getCustom1().xyz;
+        material.vFogA = vec4(fogT, rinfo.x);
+        material.vFogB = vec4(fogI, rinfo.y);
+        material.vJ = getCustom2();
+        material.vN = vec4(normalize(getWorldFromModelNormalMatrix() * getCustom0().xyz), rinfo.z);
+    }
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+#define SG_GLOBALS 1
+#include "include/light_lambert.glsl"
+#include "include/light_standard.glsl"
+#include "include/output.glsl"
+#if GROUND_FADE
+#include "include/ground_real.glsl"
+#endif
+
+    float rh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float fbm(vec2 p) { return 0.5; }
+    float lampPool(float v, float x, float hw, float seed, float fv) {
+        float sp = 28.0, s = v + seed * 13.0, d = abs(mod(s, sp) - sp * 0.5), side = mod(floor(s / sp), 2.0) * 2.0 - 1.0;
+        float pool = exp(-d * d / 50.0) * (0.6 + 0.4 * smoothstep(-hw - 2.0, hw + 2.0, x * side));
+        return mix(pool, 0.33, smoothstep(0.15, 0.6, fv / sp));
+    }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec3 vWP = getUserWorldPosition();
+        highp vec2 vR = getUV0();
+        vec3 vI = vec3(variable_vFogA.w, variable_vFogB.w, variable_vN.w);
+        vec4 vJ = variable_vJ;
+        vec3 nGeo = normalize(variable_vN.xyz);
+        vec3 V = normalize(getWorldCameraPosition() - getWorldPosition());
+        vec2 pSize = materialParams.pShape.xy; float pVary = materialParams.pShape.z, pJoint = materialParams.pShape.w;
+        /* ---- the game's path pattern (roadSurface.js pathMaterial, ROAD_LEAN) ---- */
+        float hw = vI.x, x = vR.x, v = vR.y, ax = abs(x), seed = vI.z, gravel = step(1.5, vI.y);
+        float gFx = fwidth(x), gFv = fwidth(v), gF = max(gFx, gFv);
+        { float dj = min(vJ.x, vJ.y), jc = vJ.y < vJ.x ? vJ.w : vJ.z; if (jc > 0.5 && mod(floor(jc / 16.0), 2.0) > 0.5 && dj < floor(jc / 32.0) / 16.0 + 0.6) discard; }
+        vec3 col;
+        if (gravel > 0.5) {
+            float n = fbm(vec2(v * 0.5, seed + x * 0.3));
+            if (ax > hw - 0.45 * n) discard;
+            col = materialParams.gTint * vec3(0.92, 0.86, 0.74) * texture(materialParams_gD, vec2(x, v) / 1.8).rgb * 2.0 * (0.8 + 0.32 * fbm(vec2(x * 0.4, v * 0.15 + seed)));
+            float rut = smoothstep(0.35, 0.1, abs(ax - min(0.8, hw * 0.45)));
+            col *= 1.0 - 0.24 * rut;
+            float crown = (1.0 - smoothstep(0.25, 0.5, ax)) * step(hw, 2.2) * smoothstep(0.35, 0.7, fbm(vec2(x * 2.0, v * 0.8) + seed));
+            col = mix(col, vec3(0.16, 0.2, 0.08) * (0.8 + 0.4 * n), crown * 0.75);
+            float edge = smoothstep(hw - 0.9, hw - 0.2, ax) * smoothstep(0.3, 0.6, fbm(vec2(x * 1.7, v * 1.3) + seed * 2.0));
+            col = mix(col, vec3(0.17, 0.2, 0.09), edge * 0.6);
+        } else {
+            vec2 q = vec2(v, x) / pSize; float row = floor(q.y); q.x += 0.5 * mod(row, 2.0);
+            vec2 id = floor(q), f = fract(q), e = min(f, 1.0 - f) * pSize;
+            float fade = 1.0 - smoothstep(0.03, 0.12, gF);
+            float joint = (1.0 - smoothstep(0.006, 0.006 + gF, min(e.x, e.y))) * fade;
+            col = materialParams.pTint * texture(materialParams_pD, vec2(x, v) / 2.4).rgb * 2.0;
+            col *= 1.0 + pVary * (rh(id + seed) - 0.5) * 2.0 * fade;
+            col *= 0.86 + 0.14 * fbm(vec2(x, v) * 0.3 + seed);
+            col *= 1.0 - joint * pJoint;
+            float band = step(hw - 0.22, ax) * step(hw, 9000.0);
+            col = mix(col, vec3(0.36, 0.355, 0.35) * (0.85 + 0.3 * rh(vec2(floor(v / 0.8), seed))), band);
+        }
+        vec3 diffuse = col;
+#if GROUND_FADE
+        float uGF = materialParams.uGF;
+        if (uGF < 1.0) { vec2 su = clamp((vWP.xz - materialParams.satHiR.xy) * materialParams.satHiR.z, 0.0, 1.0);
+            diffuse = mix(realGround(texture(materialParams_satHi, su).rgb, vec3(0.0, 1.0, 0.0), vec3(0.0), vec3(0.0)), diffuse, uGF); }
+#endif
+        float roughnessFactor = mix(0.86, 1.0, gravel);
+        vec3 emissive = materialParams.emissive + diffuse * vec3(1.0, 0.74, 0.44) * (0.3 + 1.6 * lampPool(v, x, min(hw, 6.0), seed, gFv)) * materialParams.rLamp * 0.8 * (1.0 - gravel);
+        vec3 lit = standardLight(diffuse, roughnessFactor, 0.0, nGeo, nGeo, V, emissive);
+        material.baseColor = finishColor(lit, variable_vFogA.rgb, variable_vFogB.rgb);
+    }
+}

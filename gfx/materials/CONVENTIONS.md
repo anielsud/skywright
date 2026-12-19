@@ -128,10 +128,9 @@ not per-instance parameters. The shared includes read them through `include/glob
 - `#define SG_GLOBALS 1` at the top of **both** blocks, before the first `#include`: the global slots. The material then
   declares `{ type : sampler2d, name : gGlobals, format : float, precision : high }` (the core binds it at `MI_CREATE`;
   never bind it yourself) and none of the per-instance fog, light or env parameters. terrain_low, street_low,
-  farfield_low and building_low (all four variants; its lean-sky values `leanK` / `leanSky` are slots 25-26 too) do this.
+  farfield_low, building_low (all four variants; its lean-sky values `leanK` / `leanSky` are slots 25-26 too), road_low* and path_low (#642 P3) do this.
 - no define (`SG_GLOBALS` 0): the per-instance parameters of `params/fog.params`, `light.params`, `standard.params`, as
-  S1's first materials declared them. The `road_low*` materials still do (no layer draws them yet, and their test page,
-  `gfx/test/materials/`, feeds them per instance), and so do P5b's water, cloud, deck, precipitation, stream and fall
+  S1's first materials declared them. P5b's water, cloud, deck, precipitation, stream and fall
   materials (fed by `src/gfx/layers/liteFog.js`; moving them is a follow-up).
 
 Slots 0-3 are Filament's per-view material globals (`getMaterialGlobal0..3()`: no sampler, no fetch); the rest are
@@ -299,3 +298,13 @@ With these the vertex stage computes u, v of the 4 lines and dj of every one-mou
 with at most 2 live lines, all one-mouth, also carries their constants in spare components (form d in `road_low.mat`):
 its pixels read no texel. On the snapshot that is 64-81% of the carriageway's area; the rest read one texel per live
 line plus three per line whose nearest mouth changes (3-8, at most 16).
+
+## Roads in the game (#642 P3)
+
+- `road_low*` read the global slots (`SG_GLOBALS 1`, as terrain and street), with `rough` (float2) and `gGlobals` in place of
+  the per-instance fog, light and standard blocks; re-baked. `gfx/test/materials/bind.js` still feeds them per instance (not run).
+- The record conversion lives in the worker, after draw.js: `src/layout/roadRecords.js` (called from `layoutWork.js` when the
+  job asks for it, New mode only), so no MESH_CODE file changes. It fits each line and mouth from the corners, shares fits
+  between triangles by prediction, refits them by least squares, then applies the exact reductions above. Record 0 is
+  the empty record (the alleys runtime.js adds to the tarmac read it).
+- `path_low` (new): the game's `path3` program (gravel tracks and paving), as the layout draws its tracks (`path_low_fade`).

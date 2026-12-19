@@ -1,0 +1,233 @@
+// The baked layout's draw side for the render core (#642 P3): world.layout.group, the streets and ground of the baked
+// layout (src/layout/runtime.js), drawn with the owned materials:
+//   the ground (layoutGround)                         terrain_low_rot   (a chunk with cliff detail: the same, its uniforms)
+//   alleys, gravel, pavers (layoutRoad|false|groundFade) road_low_fade   (the surface's groups 1-3)
+//   ballast (layoutRoad|false)                        road_low          (group 4)
+//   the carriageway and its markings                  ROAD_FORM         (layoutRoad|true|groundFade; form d by default)
+//   pavements and kerbs (sidewalk3-lean|groundFade)   street_low_walkfade
+//   gravel tracks (path3-<region>-lean|groundFade)    path_low_fade
+//   the skirts (terrain3-detail-real-lean)            terrain_low       (both sides)
+// Build side (shared): the workers mesh each chunk and work out what it is drawn with (layout/layoutWork.js, draw.js); in
+// New mode they also turn the carriageway's markings coordinates (aM0..aM9) into a record id per vertex and a record
+// table (layout/roadRecords.js). runtime.js keeps a chunk's arrays (c.d: it draws a chunk again from them when it
+// changes level, and merges a block's coarse chunks from them), as Classic does; in New mode it makes no three geometry,
+// mesh or material for them and tells this side instead (Layout.sink): chunk(c, level) when a chunk is drawn at a level,
+// block(B) when a block of coarse chunks is merged again (or emptied), skirts() when the skirts are, drop(c) when a chunk
+// is dropped. Each call runs inside runtime.js's own budgeted stage (lay.show, lay.merge), so the uploads are counted
+// in the frame's streaming budget as Classic's mesh making was. The core keeps the only copy of the merged arrays.
+// Per frame (update), what three's renderer did with these meshes: a fine chunk fading in or out (#521) drawn with its
+// fade step's material instance (runtime.js fadeStep's materials: L.fadeSet), the parameters from the game's material
+// objects when they change, and every drawable's visibility (one record: the layer shown, its textures in).
+// Not ported here (still three objects in New mode, drawn by nobody): the layout's water, retaining walls, railways and
+// tunnel portals (their own ports).
+import { registerLayer, ORDER, BITS } from '../layers.js';
+import { kitFor, terrainParams, groundParams, vals } from './groundKit.js';
+import { SAMPLER } from '../gfx.js';
+
+// the carriageway's material: road_low_marks is form d (road_low.mat MARKS_FORM 4); road_low_marks_cand_c is form c,
+// the other candidate kept for the tablet (both read the reduced records roadRecords.js makes)
+export const ROAD_FORM = 'road_low_marks';
+const FADE_N = 12; // (runtime.js FADE_N: a fading chunk's steps; c.gfStep >= FADE_N is its own look)
+const ID = 'world.layout.group', LAY = BITS.world | BITS.layout;
+const NEAR = SAMPLER.make({ min: 'nearest', mag: 'nearest' });
+const SURF_KIND = ['ground', 'alley', 'gravel', 'pavers', 'ballast']; // (runtime.js matList, the surface's groups)
+const OUTPUT = { ground: 'terrain_low_rot', cliff: 'terrain_low_rot', skirt: 'terrain_low', alley: 'road_low_fade', gravel: 'road_low_fade', pavers: 'road_low_fade', ballast: 'road_low', tarmac: ROAD_FORM, walk: 'street_low_walkfade', track: 'path_low_fade' };
+const FADES = new Set(['alley', 'gravel', 'pavers', 'tarmac', 'walk', 'track']); // (fadeStep's: the ground and ballast keep theirs)
+
+// the uniforms a three material's program takes: its userData.U and what its onBeforeCompile hooks add (roadMat's tDet and
+// uYellow, groundFade's imagery and uGF, the fog): the same live { value } objects Classic's program reads
+const UNI = new WeakMap();
+function uniOf(m) {
+  let U = UNI.get(m); if (U) return U;
+  const sh = { uniforms: {}, vertexShader: '', fragmentShader: '', defines: {} };
+  try { m.onBeforeCompile?.(sh, null); } catch { /* (a hook that needs a renderer: its userData.U only) */ }
+  U = { ...(m.userData?.U || {}), ...sh.uniforms }; UNI.set(m, U); return U;
+}
+const col3 = (c, k = 1) => [c.r * k, c.g * k, c.b * k];
+const u = (U, k, d) => U[k]?.value ?? d;
+
+// a box over positions (once per array)
+const BOX = new WeakMap();
+function boxOf(P) {
+  let b = BOX.get(P); if (b) return b; b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+  for (let i = 0; i + 2 < P.length; i += 3) { const x = P[i], y = P[i + 1], z = P[i + 2]; if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (z < b[2]) b[2] = z; if (x > b[3]) b[3] = x; if (y > b[4]) b[4] = y; if (z > b[5]) b[5] = z; }
+  BOX.set(P, b); return b;
+}
+const aabbOf = (arrays) => { const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; for (const P of arrays) { const q = boxOf(P); for (let k = 0; k < 3; k++) { b[k] = Math.min(b[k], q[k]); b[k + 3] = Math.max(b[k + 3], q[k + 3]); } }
+  if (!(b[3] >= b[0])) return { center: [0, -1e4, 0], half: [1, 1, 1] };
+  return { center: [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2], half: [(b[3] - b[0]) / 2 + 1, (b[4] - b[1]) / 2 + 1, (b[5] - b[2]) / 2 + 1] }; };
+
+class Sink {
+  constructor(ctx, L) {
+    this.ctx = ctx; this.g = ctx.gfx; this.kit = ctx.kit; this.L = L;
+    this.fine = new Map(); /* chunk -> { meshes, draws: [{ id, kind }], tmi, tex, step } */ this.blocks = new Map(); /* block -> the same */ this.skirt = null;
+    this.shared = new Map(); /* kind:step -> { mi, mat, ok } */ this.recSt = []; this.seen = new WeakSet();
+  }
+  // ---- material instances ----
+  // the three material Classic draws a kind with at a fade step (FADE_N: its own)
+  matOf(kind, step) {
+    const L = this.L; if (kind === 'skirt') return L.mats.skirt; if (kind === 'cliff') return L.matCliff;
+    if (step < FADE_N && FADES.has(kind)) return L.fadeSet(step)[kind];
+    return L.mats[kind];
+  }
+  // the shared instance of a kind at a step (made once)
+  inst(kind, step = FADE_N) {
+    if (!FADES.has(kind)) step = FADE_N; const k = kind + ':' + step; let r = this.shared.get(k); if (r) return r;
+    const mat = this.matOf(kind, step), mi = this.ctx.instance(this.ctx.M[OUTPUT[kind]]); r = { mi, mat, kind, ok: false }; this.shared.set(k, r);
+    this.state(mi, mat, kind); r.ok = this.params(mi, mat, kind); return r;
+  }
+  state(mi, mat, kind) {
+    if (kind === 'skirt') this.g.setState(mi, { cull: 'none' });
+    else if (mat.polygonOffset) this.g.setState(mi, { polygonOffset: [mat.polygonOffsetFactor, mat.polygonOffsetUnits] });
+  }
+  // every parameter and sampler of a kind's owned material from its three material; false while a texture is not in
+  params(mi, mat, kind, rec = null) {
+    const kit = this.kit;
+    if (kind === 'ground' || kind === 'cliff' || kind === 'skirt') return terrainParams(kit, mi, kind === 'cliff' ? { ...mat, userData: { U: { ...mat.userData.U, ...uniOf(mat) } } } : mat);
+    const U = uniOf(mat), gp = groundParams(U), gt = kit.gTables(U), sm = kit.sentOf(mi);
+    if (sm.get('gTables') !== 't' + gt) { this.g.setTexture(mi, 'gTables', gt, NEAR); sm.set('gTables', 't' + gt); }
+    let ok = kit.bind(mi, 'satHi', u(U, 'satHi', null) || this.ctx.white);
+    const em = col3(mat.emissive || { r: 0, g: 0, b: 0 }, mat.emissiveIntensity ?? 1), uGF = [u(U, 'uGF', 1)];
+    if (kind === 'walk') {
+      kit.set(mi, [['emissive', em], ['rA', [u(U, 'rRegion', 0), u(U, 'rWear', 0), u(U, 'rLay', 0), u(U, 'rLW', 0)]], ['rB', [u(U, 'rYellow', 0), u(U, 'rLit', 0), u(U, 'rCity', 0), u(U, 'rLamp', 0)]],
+        ['rDash', vals(u(U, 'rDash', null), 4)], ['rTint', u(U, 'rTint', null) ? vals(U.rTint.value, 3) : [1, 1, 1]], ['uGF', uGF], ['layWin', kit.layWin()], ['rough', [mat.roughness, mat.metalness]], ...gp]);
+      const lb = kit.layBits(); if (sm.get('layBits') !== 't' + lb) { this.g.setTexture(mi, 'layBits', lb, NEAR); sm.set('layBits', 't' + lb); }
+      return kit.bind(mi, 'surfTex', u(U, 'sD', null)) && ok;
+    }
+    if (kind === 'track') {
+      const ps = u(U, 'pSize', { x: 1, y: 1 });
+      kit.set(mi, [['emissive', em], ['pTint', vals(u(U, 'pTint', null), 3)], ['gTint', vals(u(U, 'gTint', null), 3)], ['pShape', [ps.x, ps.y, u(U, 'pVary', 0), u(U, 'pJoint', 0)]], ['rLamp', [u(U, 'rLamp', 0)]], ['uGF', uGF], ...gp]);
+      ok = kit.bind(mi, 'pD', u(U, 'pD', null)) && ok; return kit.bind(mi, 'gD', u(U, 'gD', null)) && ok;
+    }
+    // (the roads: road_low*)
+    kit.set(mi, [['diffuse', col3(mat.color)], ['emissive', em], ['uYellow', [u(U, 'uYellow', 0)]], ['uGF', uGF], ['rough', [mat.roughness, mat.metalness]], ...gp]);
+    const rt = rec || this.ctx.zero; if (sm.get('roadRec') !== 't' + rt) { this.g.setTexture(mi, 'roadRec', rt, NEAR); sm.set('roadRec', 't' + rt); }
+    return kit.bind(mi, 'tDet', u(U, 'tDet', null)) && ok;
+  }
+  // ---- meshes ----
+  // a core mesh from arrays: attrs [[slot, type, array]], idx; its bytes counted as an upload
+  mesh(attrs, idx, box) {
+    let bytes = idx.byteLength; for (const [, , A] of attrs) bytes += A.byteLength;
+    const n = attrs[0][2].length / 3, id = this.g.createMesh({ vertexCount: n, indexCount: idx.length, indexType: idx instanceof Uint32Array ? 'u32' : 'u16',
+      attributes: attrs.map(([slot, type], i) => ({ slot, type, buffer: i, offset: 0, stride: 0 })), buffers: attrs.map((a) => a[2]), indices: idx, aabb: box });
+    this.kit.note(bytes); return id;
+  }
+  draw(R, mesh, kind, mi, offset = 0, count = 0xffffffff) {
+    const id = this.g.createDrawable({ mesh, mi, offset, count, order: ORDER.ground, layers: LAY, hidden: true }); R.draws.push({ id, kind }); return id;
+  }
+  // a part (tarmac, walk, track) of one or more chunks, laid end to end
+  part(R, name, list, step) {
+    if (!list.length) return; let nv = 0, ni = 0; for (const p of list) { nv += p.pos.length / 3; ni += p.idx.length; }
+    const one = list.length === 1, pos = one ? list[0].pos : new Float32Array(nv * 3), nrm = one ? list[0].nrm : new Float32Array(nv * 3), idx = one ? list[0].idx : new (nv > 65535 ? Uint32Array : Uint16Array)(ni);
+    const keys = Object.keys(list[0].attrs), A = {}; for (const k of keys) { const [X, size] = list[0].attrs[k]; A[k] = one ? X : new Float32Array(nv * size); }
+    let tab = null, rowBase = 0;
+    if (name === 'tarmac') { /* (the record tables stacked row by row; each chunk's ids moved past the rows before it) */
+      let rows = 0; for (const p of list) rows += p.rec ? p.rec.h : 1; tab = one && list[0].rec ? list[0].rec : { table: new Float32Array(2040 * rows * 4), w: 2040, h: rows };
+    }
+    if (!one) { let o = 0, oi = 0;
+      for (const p of list) { const n = p.pos.length / 3; pos.set(p.pos, o * 3); nrm.set(p.nrm, o * 3);
+        for (const k of keys) { const [X, size] = p.attrs[k]; if (k === 'rid') { const base = rowBase * 102, D = A.rid; for (let i = 0; i < n; i++) D[o + i] = X[i] + base; } else A[k].set(X, o * size); }
+        for (let i = 0; i < p.idx.length; i++) idx[oi + i] = p.idx[i] + o;
+        if (tab && p.rec) { const r = p.rec; for (let y = 0; y < r.h; y++) tab.table.set(r.table.subarray(y * r.w * 4, (y + 1) * r.w * 4), (rowBase + y) * 2040 * 4); rowBase += r.h; } else if (tab) rowBase++;
+        o += n; oi += p.idx.length; } }
+    for (const p of list) if (p.rec?.table && p.st && !this.seen.has(p.rec.table)) { this.seen.add(p.rec.table); this.recSt.push(p.st); if (this.recSt.length > 2000) this.recSt.shift(); }
+    const attrs = [['position', 'f32x3', pos], ['custom0', 'f32x3', nrm]];
+    if (name === 'tarmac') attrs.push(['custom1', 'f32x1', A.rid || new Float32Array(nv)]);
+    else attrs.push(['uv0', 'f32x2', A.uv], ['custom1', 'f32x3', A.rinfo], ['custom2', 'f32x4', A.rjunc]);
+    const m = this.mesh(attrs, idx, aabbOf(list.map((p) => p.pos))); R.meshes.push(m);
+    if (name === 'tarmac') {
+      const g = this.g, t = g.createTexture({ width: tab.w || 1, height: tab.h || 1, format: 'rgba32f' }); g.textureData(t, tab.table.length ? tab.table : new Float32Array(4), { width: tab.w || 1, height: tab.h || 1 }); this.kit.note(tab.table.byteLength); R.tex = t;
+      const mat = this.matOf('tarmac', step); R.tmi = g.createInstance(this.ctx.M[ROAD_FORM]); R.tmat = mat; R.tok = this.params(R.tmi, mat, 'tarmac', t);
+      this.draw(R, m, 'tarmac', R.tmi);
+    } else this.draw(R, m, name, this.inst(name, step).mi);
+  }
+  // a surface (ground, alleys, gravel, pavers, ballast) of one or more chunks: one mesh, a drawable per material group
+  surf(R, list, cliff, step) {
+    let nv = 0, ni = 0; for (const s of list) { nv += s.ang.length; for (let q = 0; q < s.groups.length; q += 3) ni += s.groups[q + 1]; } if (!ni) return;
+    const one = list.length === 1, pos = one ? list[0].pos : new Float32Array(nv * 3), nrm = one ? list[0].nrm : new Float32Array(nv * 3), ang = one ? list[0].ang : new Float32Array(nv);
+    let idx, groups;
+    if (one) { idx = list[0].idx; groups = list[0].groups; }
+    else { /* (blockMesh's merge: the chunks' triangles by material, a group per material for all of them) */
+      idx = new Uint32Array(ni); groups = []; const base = []; let o = 0, oi = 0; for (const s of list) { base.push(o); pos.set(s.pos, o * 3); nrm.set(s.nrm, o * 3); ang.set(s.ang, o); o += s.ang.length; }
+      for (let mi = 0; mi < SURF_KIND.length; mi++) { const st = oi;
+        list.forEach((s, k) => { for (let q = 0; q < s.groups.length; q += 3) if (s.groups[q + 2] === mi) { const b = base[k], e = s.groups[q] + s.groups[q + 1]; for (let x = s.groups[q]; x < e; x++) idx[oi++] = s.idx[x] + b; } });
+        if (oi > st) groups.push(st, oi - st, mi); } }
+    const m = this.mesh([['position', 'f32x3', pos], ['custom0', 'f32x3', nrm], ['custom1', 'f32x1', ang]], idx, aabbOf(list.map((s) => s.pos))); R.meshes.push(m);
+    for (let q = 0; q < groups.length; q += 3) { let kind = SURF_KIND[groups[q + 2]]; if (kind === 'ground' && cliff) kind = 'cliff';
+      this.draw(R, m, kind, this.inst(kind, step).mi, groups[q], groups[q + 1]); }
+  }
+  free(R) {
+    if (!R) return; const g = this.g; for (const d of R.draws) g.destroyDrawable(d.id); if (R.tmi) { g.destroyInstance(R.tmi); this.kit.forget(R.tmi); } if (R.tex) g.destroyTexture(R.tex); for (const m of R.meshes) g.destroyMesh(m);
+  }
+  // ---- runtime.js's notes ----
+  chunk(c, level) {
+    this.free(this.fine.get(c)); this.fine.delete(c);
+    if (level !== 'fine') return; /* (a coarse chunk is drawn with its block: block) */
+    const d = c.d?.fine; if (!d) return;
+    const step = Math.min(FADE_N, c.gfStep ?? FADE_N), R = { meshes: [], draws: [], step: step < 0 ? 0 : step };
+    this.surf(R, [d.surf], !!(c.cliff && this.L.matCliff), R.step);
+    for (const name of ['tarmac', 'walk', 'track']) if (d.parts[name]) this.part(R, name, [d.parts[name]], R.step);
+    this.fine.set(c, R);
+  }
+  block(B) {
+    this.free(this.blocks.get(B)); this.blocks.delete(B);
+    const cs = [...B.cs].filter((c) => c.d?.coarse); if (!cs.length || this.L.blocks.get(B.k) !== B) return;
+    const R = { meshes: [], draws: [], step: FADE_N };
+    this.surf(R, cs.map((c) => c.d.coarse.surf), false, FADE_N);
+    for (const name of ['tarmac', 'walk', 'track']) this.part(R, name, cs.map((c) => c.d.coarse.parts?.[name]).filter(Boolean), FADE_N);
+    this.blocks.set(B, R);
+  }
+  skirts() {
+    this.free(this.skirt); this.skirt = null; const S = [...this.L.skirts.values()]; if (!S.length) return;
+    let n = 0; for (const s of S) n += s.pos.length; const P = new Float32Array(n), N = new Float32Array(n), I = new Uint32Array(S.reduce((a, s) => a + s.idx.length, 0)); let o = 0, oi = 0;
+    for (const s of S) { P.set(s.pos, o); N.set(s.nrm, o); for (let i = 0; i < s.idx.length; i++) I[oi + i] = s.idx[i] + o / 3; o += s.pos.length; oi += s.idx.length; }
+    const R = { meshes: [], draws: [], step: FADE_N }, m = this.mesh([['position', 'f32x3', P], ['custom0', 'f32x3', N]], I, aabbOf([P])); R.meshes.push(m);
+    this.draw(R, m, 'skirt', this.inst('skirt').mi); this.skirt = R;
+  }
+  drop(c) { this.free(this.fine.get(c)); this.fine.delete(c); }
+  // everything already drawn when the layer starts (behind the loading screen, before the first core frame)
+  catchUp() { for (const c of this.L.chunks.values()) if (c.shown === 'fine') this.chunk(c, 'fine'); for (const B of this.L.blocks.values()) this.block(B); this.skirts(); }
+  // ---- per frame ----
+  update(on) {
+    const g = this.g, L = this.L;
+    for (const r of this.shared.values()) r.ok = this.params(r.mi, r.mat, r.kind);
+    const ids = this.ids || (this.ids = []), vis = this.vis || (this.vis = []); ids.length = vis.length = 0;
+    const okOf = (d, R) => (d.kind === 'tarmac' ? R.tok : this.inst(d.kind, R.step).ok);
+    const each = (R, c) => {
+      if (c) { /* (a fine chunk fading: its step's materials, runtime.js fadeStep) */
+        let s = c.gfStep ?? FADE_N; s = s < 0 ? 0 : Math.min(FADE_N, s);
+        if (s !== R.step) { R.step = s; for (const d of R.draws) if (FADES.has(d.kind) && d.kind !== 'tarmac') g.setMaterial(d.id, this.inst(d.kind, s).mi); if (R.tmi) { R.tmat = this.matOf('tarmac', s); R.tok = false; } }
+      }
+      if (R.tmi && !R.tok) R.tok = this.params(R.tmi, R.tmat, 'tarmac', R.tex);
+      else if (R.tmi && (this.n & 31) === 0) this.params(R.tmi, R.tmat, 'tarmac', R.tex); /* (now and then: a uniform the game changed) */
+      for (const d of R.draws) { ids.push(d.id); vis.push(on && okOf(d, R)); }
+    };
+    this.n = (this.n || 0) + 1;
+    for (const [c, R] of this.fine) { if (L.chunks.get(c.k) !== c || c.shown !== 'fine') { this.drop(c); continue; } each(R, c); }
+    for (const R of this.blocks.values()) each(R, null);
+    if (this.skirt) each(this.skirt, null);
+    if (ids.length) g.visibility(ids, vis);
+  }
+  destroyAll() { for (const R of this.fine.values()) this.free(R); for (const R of this.blocks.values()) this.free(R); this.free(this.skirt); this.fine.clear(); this.blocks.clear(); this.skirt = null; }
+  // what's drawn, for tools: drawables, meshes, the record conversions' figures
+  report() {
+    let draws = 0, meshes = 0; for (const R of [...this.fine.values(), ...this.blocks.values(), this.skirt].filter(Boolean)) { draws += R.draws.length; meshes += R.meshes.length; }
+    return { fine: this.fine.size, blocks: this.blocks.size, draws, meshes, records: this.recSt.slice() };
+  }
+}
+
+registerLayer({
+  id: ID, views: ['flight'], order: ORDER.ground, bits: LAY,
+  async create(ctx) {
+    const L = ctx.flight?.world?.layout; if (!L?.mats) return;
+    ctx.kit = kitFor(ctx).acquire();
+    const names = [...new Set(Object.values(OUTPUT))], ids = await Promise.all(names.map((n) => ctx.material(n)));
+    ctx.M = Object.fromEntries(names.map((n, i) => [n, ids[i]]));
+    ctx.white = ctx.texture({ width: 1, height: 1, format: 'rgba8' }); ctx.gfx.textureData(ctx.white, new Uint8Array([255, 255, 255, 255]), { width: 1, height: 1 });
+    ctx.white = { coreId: ctx.white };
+    ctx.zero = ctx.texture({ width: 1, height: 1, format: 'rgba32f' }); ctx.gfx.textureData(ctx.zero, new Float32Array(4), { width: 1, height: 1 });
+    ctx.L = L; ctx.S = new Sink(ctx, L); L.sink = ctx.S; ctx.S.catchUp();
+  },
+  update(ctx) { ctx.S?.update(ctx.on); },
+  dispose(ctx) { if (ctx.L?.sink === ctx.S) ctx.L.sink = null; ctx.S?.destroyAll(); ctx.kit?.release(); },
+});
