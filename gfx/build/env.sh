@@ -8,14 +8,16 @@ FIL_ROOT=$SKY_CACHE/filament-1.82.0
 FIL_SRC=$FIL_ROOT/src                 # stock checkout, never modified
 FIL_HOST=$FIL_ROOT/out/host           # native host tools (matc, resgen, ...) the wasm build needs
 FIL_BUILD_TYPE=${FIL_BUILD_TYPE:-Release}   # Debug: a separate tree, for Filament's own checks and leak report
+GFX_DIR=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)
+REPO=$(cd "$GFX_DIR/.." && pwd)
+# The core's own build tree is per checkout (worktree), under the repo's ignored .cache/: parallel worktrees
+# must not share it, since each one builds its own core into it. The Filament tree above is shared, read-only.
 if [ "$FIL_BUILD_TYPE" = Debug ]; then
-  FIL_WASM=$FIL_ROOT/out/wasm-debug; CORE_OUT=$FIL_ROOT/out/core-debug
+  FIL_WASM=$FIL_ROOT/out/wasm-debug; CORE_OUT=${CORE_OUT:-$REPO/.cache/gfx/core-debug}
 else
   FIL_WASM=$FIL_ROOT/out/wasm         # Filament built for WebAssembly (static libs)
-  CORE_OUT=$FIL_ROOT/out/core         # our core's build tree
+  CORE_OUT=${CORE_OUT:-$REPO/.cache/gfx/core}   # our core's build tree
 fi
 JOBS=${JOBS:-6}                       # shared machine: keep it at 6
 NICE=${NICE:-nice -n 10}
-GFX_DIR=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)
-REPO=$(cd "$GFX_DIR/.." && pwd)
 export EMSDK

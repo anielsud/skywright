@@ -1,0 +1,21 @@
+material {
+    name : sg_test_sky,
+    shadingModel : unlit,
+    vertexDomain : device,
+    depthWrite : false,
+    culling : none,
+    requires : [ uv0 ],
+    parameters : [
+        { type : float4, name : top },
+        { type : float4, name : bottom }
+    ]
+}
+
+fragment {
+    /* C2d test material: a full-screen sky at the far plane (device domain, clip z = 1), drawn last with the depth
+       test on, so it only fills pixels nothing else covered. */
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = mix(materialParams.bottom, materialParams.top, getUV0().y);
+    }
+}

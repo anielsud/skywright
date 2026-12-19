@@ -15,7 +15,7 @@ from smoke import find_chrome, free_port, CDP  # noqa: E402
 
 
 async def main(a):
-    port, profile = free_port(), tempfile.mkdtemp(prefix='skygfx-chrome-')
+    port, profile = free_port(), (a.profile or tempfile.mkdtemp(prefix='skygfx-chrome-'))
     args = [find_chrome(), f'--remote-debugging-port={port}', f'--user-data-dir={profile}', '--no-first-run', '--no-default-browser-check',
             '--window-size=1300,900', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
             '--disable-backgrounding-occluded-windows', 'about:blank']
@@ -34,7 +34,7 @@ async def main(a):
                 elif m == 'Runtime.exceptionThrown': logs.append('exception: ' + p.get('exceptionDetails', {}).get('exception', {}).get('description', '')[:800])
             cdp.handlers.append(on)
             await cdp.send('Runtime.enable')
-            await cdp.send('Page.navigate', url=f'http://127.0.0.1:{a.port}/gfx/test/' + (('?' + a.query) if a.query else ''))
+            await cdp.send('Page.navigate', url=f'http://127.0.0.1:{a.port}/gfx/test/' + a.page + (('?' + a.query) if a.query else ''))
             t0 = time.time()
             while True:
                 await asyncio.sleep(1)
@@ -55,11 +55,13 @@ async def main(a):
             for line in logs[:60]: print('console', line)
     finally:
         proc.kill(); proc.wait()
-        shutil.rmtree(profile, ignore_errors=True)
+        if not a.profile: shutil.rmtree(profile, ignore_errors=True)  # (a --profile dir is the caller's to delete)
 
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--query', default=''); ap.add_argument('--headed', action='store_true'); ap.add_argument('--port', type=int, default=8910)
     ap.add_argument('--timeout', type=float, default=120); ap.add_argument('--shot', default='')
+    ap.add_argument('--profile', default='', help='reuse this Chrome profile dir across runs (not deleted)')
+    ap.add_argument('--page', default='', help='page under gfx/test/ (default index.html), e.g. instancing.html')
     asyncio.run(main(ap.parse_args()))

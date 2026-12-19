@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>skygfx order</title>
+<style>
+  body { margin: 0; background: #111; color: #ddd; font: 13px/1.4 ui-monospace, Menlo, monospace; }
+  canvas { display: block; width: 1280px; height: 720px; }
+  #out { padding: 8px 12px; white-space: pre; }
+</style>
+</head>
+<body>
+<canvas id="view" width="1280" height="720"></canvas>
+<div id="out">loading…</div>
+<script type="module">
+/* C2d draw order, layers, visibility, sky, transparency order. Orthographic, 40 px per unit, camera on +Z.
+   1. opaque fixed order: the game's sort (buildings 1, water 2, ground 3, trees 4) as channels; five quads drawn
+      over one spot with the depth test off, so the last drawn shows; then DRAW_ORDER reverses them; then eight
+      quads in ONE channel ordered by priority 0..7 (created shuffled).
+   2. the sky: a full-screen far-plane quad (device domain, clip z = 1), created FIRST, channel 7, depth test on,
+      no depth write: it fills only the pixels the opaque world left.
+   3. blended order: three 50% quads (red, green, blue) on one spot at different depths. Filament's default is
+      back to front by distance; DRAW_ORDER with a blend order and SG_ORDER_GLOBAL_BLEND makes the order fixed
+      (renderOrder), reproduced in both directions. And channels beat blending: a blended quad in channel 2 is
+      overwritten by an opaque quad in channel 3, and blends over it when the opaque one moves to channel 1.
+   4. DRAW_LAYERS / VIEW_LAYERS / VISIBILITY, with the core's per-layer stats. */
+import { canvas, ortho, lookAtModel, translate, quadMesh, start, materials, pixel, near, check, draw, loop, finish, failed } from './lib.js';
+
+async function main() {
+  const { gfx, initMs } = await start();
+  const M = await materials(gfx, ['test_flat_opaque', 'test_flat_transparent', 'test_sky']);
+  const quad = quadMesh(gfx, 1.6, 1.6);
+  const toPx = (x, y) => [Math.round((x + 16) / 32 * canvas.width), Math.round((9 - y) / 18 * canvas.height)];
+  const at = (x, y) => pixel(...toPx(x, y));
+  const mk = (mat, tint, state) => { const mi = gfx.createInstance(M['test_flat_' + mat]); gfx.setParam(mi, 'tint', 'float4', tint); if (state) gfx.setState(mi, state); return mi; };
+  gfx.clear([0, 0, 0, 1]);
+  gfx.camera(lookAtModel([0, 0, 20], [0, 0, 0]), ortho(-16, 16, -9, 9, 1, 100), 1, 100);
+
+  /* 2. the sky first (creation order must not matter): a clip-space quad at z = 1 */
+  const skyPos = new Float32Array([-1, -1, 1, 1, -1, 1, 1, 1, 1, -1, 1, 1]), skyUv = new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]);
+  const skyMesh = gfx.createMesh({ vertexCount: 4, indexCount: 6, attributes: [{ slot: 'position', buffer: 0, type: 'f32x3' }, { slot: 'uv0', buffer: 1, type: 'f32x2' }],
+    buffers: [skyPos, skyUv], indices: new Uint16Array([0, 1, 2, 0, 2, 3]), aabb: { center: [0, 0, 0], half: [1e5, 1e5, 1e5] } });
+  const skyMi = gfx.createInstance(M.test_sky); gfx.setParam(skyMi, 'top', 'float4', [0.2, 0.4, 0.8, 1]); gfx.setParam(skyMi, 'bottom', 'float4', [0.2, 0.4, 0.8, 1]);
+  const sky = gfx.createDrawable({ mesh: skyMesh, mi: skyMi, order: 7 * 8, culling: false });
+
+  /* 1. opaque order: buildings 1, water 2, ground 3, trees 4 (depth test off so the last drawn shows) */
+  const cls = [['buildings', 1, [0.8, 0.8, 0.8]], ['water', 2, [0, 0.3, 0.8]], ['ground', 3, [0.4, 0.3, 0.1]], ['trees', 4, [0, 0.6, 0]]];
+  const P1 = [-12, 5];
+  const opaque = cls.map(([, ch, c], k) => gfx.createDrawable({ mesh: quad, mi: mk('opaque', [...c, 1], { depthTest: false }), order: ch * 8,
+    transform: translate(P1[0] + k * 0.3, P1[1] - k * 0.3, k * 0.5) })); /* (each also pokes out, so all are on screen) */
+  /* eight priorities in one channel, created shuffled; each quad a little lower right so the stack shows */
+  const shuffled = [5, 2, 7, 0, 3, 6, 1, 4], P2 = [-6, 5];
+  const prio = shuffled.map((p) => gfx.createDrawable({ mesh: quad, mi: mk('opaque', [p / 7, 0.2, 1 - p / 7, 1], { depthTest: false }), order: 5 * 8 + p,
+    transform: translate(P2[0], P2[1], 0) }));
+
+  /* 3. blended: red z 0, green z 1, blue z 2 (blue nearest the camera) */
+  const P3 = [0, 5], T = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  /* in channel 7 with the sky: within a channel opaque (the sky) draws before blended. In a lower channel the sky
+     (later channel, depth test against a depth buffer blended quads did not write) would paint over them: the
+     `trap` quad below shows exactly that */
+  const BL = 7 * 8;
+  const blended = T.map((c, k) => gfx.createDrawable({ mesh: quad, mi: mk('transparent', [...c, 0.5]), order: BL, transform: translate(P3[0], P3[1], k) }));
+  const trap = gfx.createDrawable({ mesh: quad, mi: mk('transparent', [1, 1, 1, 0.5]), order: 2 * 8, transform: translate(12, 5, 0) });
+  /* channels beat blending */
+  const P4 = [6, 5];
+  const glass = gfx.createDrawable({ mesh: quad, mi: mk('transparent', [1, 0, 0, 0.5]), order: 2 * 8, transform: translate(P4[0], P4[1], 1) });
+  const wall = gfx.createDrawable({ mesh: quad, mi: mk('opaque', [0, 0, 1, 1], { depthTest: false }), order: 3 * 8, transform: translate(P4[0], P4[1], 0) });
+
+  /* 4. layers and visibility */
+  const lay = [[-12, -3, 1], [-9, -3, 2], [-6, -3, 4], [-3, -3, 8]].map(([x, y, l]) => gfx.createDrawable({ mesh: quad, mi: mk('opaque', [1, 1, 0, 1]), layers: l, transform: translate(x, y, 0) }));
+  /* geometry the sky must not overwrite: a quad at z = -50 (far, but in front of the far plane) */
+  const farQuad = gfx.createDrawable({ mesh: quad, mi: mk('opaque', [1, 0.5, 0, 1]), order: 8, transform: translate(12, -6, -50) });
+  const setupErr = gfx.flush();
+  await draw(gfx);
+
+  /* blend composite helper over the sky (the blended trio shares channel 7 with it): c = a*src + (1-a)*dst, in draw order */
+  const comp = (order) => order.reduce((d, k) => d.map((v, i) => 0.5 * T[k][i] + 0.5 * v), [0.2, 0.4, 0.8]).map((v) => v * 255);
+
+  check('opaque channels: buildings 1 < water 2 < ground 3 < trees 4 (the last drawn, trees, shows on the shared spot)',
+    near(at(P1[0] + 0.5, P1[1] - 0.5), [0, 0.6 * 255, 0], 3), at(P1[0] + 0.5, P1[1] - 0.5));
+  const p7 = at(P2[0], P2[1]);
+  check('eight priorities in one channel (created shuffled) draw 0..7: priority 7 shows', near(p7, [255, 0.2 * 255, 0], 3), p7);
+  check('sky (created first, channel 7, depth test on, far plane) fills the empty pixels', near(at(14, 8), [0.2 * 255, 0.4 * 255, 0.8 * 255], 3), at(14, 8));
+  check('sky does not overwrite far geometry (z -50) or depth-test-off quads', near(at(12, -6), [255, 128, 0], 3) && near(p7, [255, 51, 0], 3), at(12, -6));
+  const bDefault = at(P3[0], P3[1]);
+  check('blended default: back to front by distance (red, green, blue)', near(bDefault, comp([0, 1, 2]), 3), { got: bDefault, want: comp([0, 1, 2]) });
+  check('channels beat blending: opaque in channel 3 overwrites the blended quad of channel 2', near(at(P4[0], P4[1]), [0, 0, 255], 3), at(P4[0], P4[1]));
+  check('trap, by design: a blended quad in channel 2 is painted over by the sky of channel 7 (blended writes no depth)', near(at(12, 5), [51, 102, 204], 3), at(12, 5));
+
+  /* reverse the opaque channels and the blend order (global: ignores distance), move the wall to channel 1 */
+  cls.forEach(([, ch], k) => gfx.drawOrder(opaque[k], (5 - ch) * 8)); /* buildings 4 ... trees 1 */
+  blended.forEach((d, k) => gfx.drawOrder(d, BL, { blendOrder: k === 2 ? 0 : k === 1 ? 1 : 2, globalBlend: true })); /* blue, green, red */
+  gfx.drawOrder(wall, 1 * 8);
+  await draw(gfx);
+  const shared = at(P1[0] + 0.5, P1[1] - 0.5);
+  check('DRAW_ORDER reverses the opaque channels: buildings (now 4) shows on the shared spot', near(shared, [0.8 * 255, 0.8 * 255, 0.8 * 255], 3), shared);
+  const bGlobal = at(P3[0], P3[1]);
+  check('blend order, global (renderOrder): blue, green, red regardless of distance', near(bGlobal, comp([2, 1, 0]), 3), { got: bGlobal, want: comp([2, 1, 0]) });
+  check('opaque moved to channel 1: the blended quad of channel 2 now blends over it', near(at(P4[0], P4[1]), [128, 0, 128], 3), at(P4[0], P4[1]));
+  /* blend order without global: equal distance breaks ties only; at different distances, distance still wins */
+  blended.forEach((d, k) => gfx.drawOrder(d, BL, { blendOrder: 2 - k }));
+  await draw(gfx);
+  check('blend order without the global flag: distance still decides (back to front again)', near(at(P3[0], P3[1]), comp([0, 1, 2]), 3), at(P3[0], P3[1]));
+  /* priority beats distance for blended: blue (nearest) at priority 0, red (farthest) at priority 2 -> blue first */
+  blended.forEach((d, k) => gfx.drawOrder(d, BL + (2 - k)));
+  await draw(gfx);
+  check('priority beats distance for blended (blue p0, green p1, red p2: blue, green, red)', near(at(P3[0], P3[1]), comp([2, 1, 0]), 3), at(P3[0], P3[1]));
+
+  /* 4. layers */
+  const Y = [255, 255, 0];
+  const vis = () => [-12, -9, -6, -3].map((x) => near(at(x, -3), Y, 3));
+  const s0 = gfx.stats(); const v0 = vis();
+  gfx.viewLayers(0x01 | 0x04); await draw(gfx);
+  const v1 = vis(), s1 = gfx.stats();
+  gfx.drawLayers(lay[1], 0x04); await draw(gfx);
+  const v2 = vis();
+  gfx.viewLayers(0xff); gfx.visibility([lay[0], lay[3]], false); await draw(gfx);
+  const v3 = vis(), s3 = gfx.stats();
+  gfx.visibility([lay[0], lay[3]], true); await draw(gfx);
+  const v4 = vis();
+  check('VIEW_LAYERS 0x05 draws layers 1 and 4 only', v0.join() === 'true,true,true,true' && v1.join() === 'true,false,true,false', { v0, v1 });
+  check('per-layer stats follow (layer bit 1: 1 draw before and after; bit 2: 1 then 0)', s0.layerDraws[1] === 1 && s1.layerDraws[1] === 0 && s1.layerDraws[2] >= 1, { before: s0.layerDraws, after: s1.layerDraws });
+  check('DRAW_LAYERS moves a drawable to layer 4: drawn again under view 0x05', v2.join() === 'true,true,true,false', v2);
+  check('VISIBILITY hides two and shows them again, separate from layers', v3.join() === 'false,true,true,false' && v4.join() === 'true,true,true,true' && s3.draws === s0.draws - 2, { v3, v4, draws: [s0.draws, s3.draws] });
+  check('no errors', setupErr === 0 && gfx.errors.length === 0, gfx.errors.slice(0, 4));
+
+  /* timing: 500 DRAW_ORDER changes + 500 visibility flips per frame */
+  const many = [];
+  for (let i = 0; i < 500; i++) many.push(gfx.createDrawable({ mesh: quad, mi: mk('opaque', [0.3, 0.3, 0.3, 1]), order: 8 + (i & 7), transform: translate(-15 + (i % 50) * 0.6, -8.5 + ((i / 50) | 0) * 0.15, -5, 0.2) }));
+  gfx.flush();
+  const timing = await loop(gfx, { frames: 120, build: (f) => { for (let i = 0; i < 500; i++) gfx.drawOrder(many[i], 8 + ((i + f) & 7)); gfx.visibility(many, f & 1 ? true : many.map((_, i) => i & 1)); } });
+  gfx.visibility(many, true); await draw(gfx);
+  finish(gfx, 'order', { initMs: +initMs.toFixed(1), timing: { order500AndVisibility500PerFrame: timing } });
+  void sky; void farQuad; void glass; void trap;
+}
+main().catch(failed);
+</script>
+</body>
+</html>

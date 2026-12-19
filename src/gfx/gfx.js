@@ -10,6 +10,7 @@ export const OP = {
   MATERIAL_CREATE: 0x0120, MATERIAL_PARAM: 0x0121, MATERIAL_COMPILE: 0x0122, MATERIAL_DESTROY: 0x0123,
   MI_CREATE: 0x0130, MI_PARAM: 0x0131, MI_TEXTURE: 0x0132, MI_STATE: 0x0133, MI_DESTROY: 0x0134,
   DRAWABLE_CREATE: 0x0140, DRAWABLE_DESTROY: 0x0141, DRAWABLE_SET_MI: 0x0142,
+  INSTANCES_CREATE: 0x0150, INSTANCES_DATA: 0x0151, INSTANCES_COUNT: 0x0152, INSTANCES_DESTROY: 0x0153, INSTANCES_BOUNDS: 0x0154,
   CAMERA: 0x0201, CLEAR: 0x0202, VIEW_LAYERS: 0x0203, VIEWPORT: 0x0204,
   XFORM_LIST: 0x0210, XFORM_RANGE: 0x0211, VISIBILITY: 0x0212, DRAW_RANGE: 0x0213, DRAW_ORDER: 0x0214, DRAW_LAYERS: 0x0215,
   GLOBALS: 0x0220,
@@ -30,6 +31,10 @@ export const SAMPLER = { /* min (bits 0-2), mag (3), wrap s (4-5), t (6-7), r (8
     return MIN[min] | ((mag === 'linear' ? 1 : 0) << 3) | (W[wrapS] << 4) | (W[wrapT] << 6) | (W[wrapR] << 8) | (Math.min(7, Math.log2(anisotropy) | 0) << 10);
   },
 };
+/* MI_STATE (C2d): cull / depthFunc names; the mask is built from the fields given */
+const CULL = { none: 0, back: 1, front: 2, both: 3 };
+const DEPTH_FUNC = { lequal: 0, less: 1, gequal: 2, greater: 3, equal: 4, notequal: 5, always: 6, never: 7 };
+const TRANSPARENCY = { default: 0, twoPassesTwoSides: 1, twoPassesOneSide: 2 };
 const ERR = { '-1': 'PACKET', '-2': 'RECORD', '-3': 'UNKNOWN_OP', '-4': 'UNSUPPORTED', '-5': 'ID', '-6': 'LIVE', '-7': 'DEAD', '-8': 'IN_USE', '-9': 'VALUE', '-10': 'FILAMENT', '-11': 'STATE' };
 
 /* ---------------- packet writer (portable bytes: what would cross a native bridge) ---------------- */
@@ -67,18 +72,18 @@ class Ids {
   release(id) { this.free.push(id); }
 }
 
-export async function createGfx(canvas, { antialias = true, alpha = false, moduleUrl = new URL('../../vendor/gfx/skygfx.js', import.meta.url).href, onError = null } = {}) {
+export async function createGfx(canvas, { antialias = true, alpha = false, preserveDrawingBuffer = false, moduleUrl = new URL('../../vendor/gfx/skygfx.js', import.meta.url).href, onError = null } = {}) {
   const factory = (await import(moduleUrl)).default;
   const M = await factory({ locateFile: (f) => new URL(f, moduleUrl).href });
   if (!canvas.id) canvas.id = 'skygfx-' + Math.random().toString(36).slice(2, 10);
   const sel = '#' + canvas.id, selPtr = M._malloc(M.lengthBytesUTF8(sel) + 1); M.stringToUTF8(sel, selPtr, M.lengthBytesUTF8(sel) + 1);
-  const rc = M._sg_web_create(selPtr, canvas.width, canvas.height, (antialias ? 1 : 0) | (alpha ? 2 : 0));
+  const rc = M._sg_web_create(selPtr, canvas.width, canvas.height, (antialias ? 1 : 0) | (alpha ? 2 : 0) | (preserveDrawingBuffer ? 4 : 0));
   M._free(selPtr);
   if (rc !== 0) throw new Error(`gfx: sg_web_create ${ERR[rc] || rc}: ${M.UTF8ToString(M._sg_last_error())}`);
 
   let stage = 0, stageCap = 0;
   const statsPtr = M._malloc(256), evCap = 1 << 16, evPtr = M._malloc(evCap);
-  const ids = { mesh: new Ids(), texture: new Ids(), material: new Ids(), mi: new Ids(), drawable: new Ids() };
+  const ids = { mesh: new Ids(), texture: new Ids(), material: new Ids(), mi: new Ids(), drawable: new Ids(), instances: new Ids() };
   const params = new Map(); /* material id -> Map(name -> param id) */
   const miMaterial = new Map(); /* mi id -> material id (to resolve parameter names) */
   const P = new Packet(1 << 20);
@@ -179,6 +184,39 @@ export async function createGfx(canvas, { antialias = true, alpha = false, modul
       return id;
     },
     destroyDrawable(id) { P.begin(OP.DRAWABLE_DESTROY).u32(id).end(); ids.drawable.release(id); },
+    /* swap a drawable's material instance (damage swaps, LOD materials) */
+    setMaterial(drawable, mi) { P.begin(OP.DRAWABLE_SET_MI).u32(drawable).u32(mi).end(); },
+    /* render state of a material instance; only the fields given are applied. Blending belongs to the material.
+       { cull: 'none'|'back'|'front'|'both', depthWrite, depthTest, depthFunc: 'lequal'|..., colorWrite,
+         transparency: 'default'|'twoPassesTwoSides'|'twoPassesOneSide', doubleSided, polygonOffset: [slope, constant],
+         maskThreshold } */
+    setState(mi, st) {
+      let mask = 0; const has = (k) => st[k] !== undefined;
+      if (has('cull')) mask |= 1; if (has('depthWrite')) mask |= 2; if (has('depthTest')) mask |= 4; if (has('colorWrite')) mask |= 8;
+      if (has('polygonOffset')) mask |= 16; if (has('transparency')) mask |= 32; if (has('depthFunc')) mask |= 64;
+      if (has('doubleSided')) mask |= 128; if (has('maskThreshold')) mask |= 256;
+      const po = st.polygonOffset || [0, 0];
+      P.begin(OP.MI_STATE).u32(mi).u32(mask).u8v(CULL[st.cull] ?? 0).u8v(st.depthWrite ? 1 : 0).u8v(st.depthTest ? 1 : 0).u8v(st.colorWrite ? 1 : 0)
+        .u8v(TRANSPARENCY[st.transparency] ?? 0).u8v(DEPTH_FUNC[st.depthFunc] ?? 0).u8v(st.doubleSided ? 1 : 0).u8v(0)
+        .f32(po[0]).f32(po[1]).f32(st.maskThreshold ?? 0).end();
+    },
+    /* ---- instancing (C2a): a record of `texels` float4 per instance in a record table (recordsPerRow 0 = 256),
+       read by the material (gfx/materials/include/sg_instances.glsl). mi is the drawable's own material instance
+       (gfx.js keeps no drawable -> mi map); sampler names the material's table sampler. ---- */
+    createInstances({ drawable, mi, capacity, texels, recordsPerRow = 0, count = capacity, aabb = { center: [0, 0, 0], half: [1, 1, 1] }, sampler = 'sgInstances' }) {
+      const id = ids.instances.alloc();
+      const pid = paramId(miMaterial.get(mi), sampler);
+      P.begin(OP.INSTANCES_CREATE).u32(id).u32(drawable).u32(capacity).u32(texels).u32(recordsPerRow).u32(pid).u32(count).f32s(aabb.center, 3).f32s(aabb.half, 3).end();
+      return id;
+    },
+    /* records first .. first+count-1: 4 * texels * count floats of a Float32Array from `offset` */
+    instanceData(instances, first, count, texels, rows, offset = 0) {
+      const n = 4 * texels * count;
+      P.begin(OP.INSTANCES_DATA, 0, 12 + 4 * n).u32(instances).u32(first).u32(count).f32block(rows, offset, n).end();
+    },
+    instanceCount(instances, count) { P.begin(OP.INSTANCES_COUNT).u32(instances).u32(count).end(); },
+    instanceBounds(instances, aabb) { P.begin(OP.INSTANCES_BOUNDS).u32(instances).f32s(aabb.center, 3).f32s(aabb.half, 3).end(); },
+    destroyInstances(id) { P.begin(OP.INSTANCES_DESTROY).u32(id).end(); ids.instances.release(id); },
     /* ---- per-frame records ---- */
     camera(worldFromCamera, projection, near, far) { P.begin(OP.CAMERA, 0, 280).u32(1).u32(0).f64s(worldFromCamera, 16).f64s(projection, 16).f64(near).f64(far).end(); },
     clear(rgba) { P.begin(OP.CLEAR).u32(1).u32(1).f32s(rgba, 4).end(); },
@@ -193,7 +231,8 @@ export async function createGfx(canvas, { antialias = true, alpha = false, modul
     },
     visibility(drawables, visible) { P.begin(OP.VISIBILITY, 0, 4 + 4 * drawables.length).u32(drawables.length); for (let i = 0; i < drawables.length; i++) P.u32((drawables[i] | ((Array.isArray(visible) ? visible[i] : visible) ? 0x80000000 : 0)) >>> 0); P.end(); },
     drawRange(drawable, offset, count) { P.begin(OP.DRAW_RANGE).u32(drawable).u32(offset).u32(count).end(); },
-    drawOrder(drawable, order) { P.begin(OP.DRAW_ORDER).u32(drawable).u32(order).end(); },
+    /* order 0..63 = channel * 8 + priority; blendOrder 0..32767 for blended materials (globalBlend: ignore distance) */
+    drawOrder(drawable, order, { blendOrder = 0, globalBlend = false } = {}) { P.begin(OP.DRAW_ORDER, globalBlend ? 1 : 0).u32(drawable).u32((order & 63) | ((blendOrder & 0x7fff) << 16)).end(); },
     drawLayers(drawable, layers) { P.begin(OP.DRAW_LAYERS).u32(drawable).u32(layers).end(); },
     /* ---- submission ---- */
     flush() { return send((p, n) => M._sg_submit(p, n)); },

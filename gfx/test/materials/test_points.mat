@@ -1,0 +1,28 @@
+material {
+    name : sg_test_points,
+    shadingModel : unlit,
+    blending : add,
+    depthWrite : false,
+    culling : none,
+    requires : [ color, custom0 ],
+    parameters : [
+        { type : float, name : sizeScale }
+    ]
+}
+
+vertex {
+    /* C2e test material: point sprites with a per-point size in pixels (custom0.x, f32) and colour, additive,
+       round through gl_PointCoord. WebGL 2 clamps gl_PointSize to ALIASED_POINT_SIZE_RANGE. */
+    void materialVertex(inout MaterialVertexInputs material) {
+        gl_PointSize = getCustom0().x * materialParams.sizeScale;
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec2 d = gl_PointCoord * 2.0 - 1.0;
+        float a = clamp(1.0 - dot(d, d), 0.0, 1.0);
+        material.baseColor = vec4(getColor().rgb * a, a);
+    }
+}

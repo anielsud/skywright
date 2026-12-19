@@ -1,0 +1,18 @@
+material {
+    name : sg_test_flat_add,
+    shadingModel : unlit,
+    blending : add,
+    culling : back,
+    parameters : [
+        { type : float4, name : tint }
+    ]
+}
+
+fragment {
+    /* C2d test material: flat colour, blending add (transparent: the shader premultiplies; custom: three.js
+       NormalBlending, src alpha / one minus src alpha, straight colour). */
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = materialParams.tint;
+    }
+}

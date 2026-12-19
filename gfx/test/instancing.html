@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>skygfx instancing</title>
+<style>
+  body { margin: 0; background: #111; color: #ddd; font: 13px/1.4 ui-monospace, Menlo, monospace; }
+  canvas { display: block; width: 1280px; height: 720px; }
+  #out { padding: 8px 12px; white-space: pre; }
+</style>
+</head>
+<body>
+<canvas id="view" width="1280" height="720"></canvas>
+<div id="out">loading…</div>
+<script type="module">
+/* C2a instancing: one draw of N cube instances from the core's instance texture (INSTANCES_*), per-instance
+   transform (affine 3x4) and colour, read by getInstanceIndex() in test_inst.mat.
+   A. probes: 9 instances at known places, uploaded in ONE INSTANCES_DATA whose records cross a texture row
+      (record 256: 256 records of 4 texels per row), then one record rewritten alone; pixel checks of position and colour.
+   B. N instances (default 20000) in one draw; every frame a 4096-row slice is rewritten (partial updates); timing.
+   C. the same with all N rows rewritten every frame (particles, worst case); timing.
+   D. live count changes (N/2, 0, N), bounds culling (box moved off screen: Filament drops the draw), errors.
+   ?n=20000&frames=120 */
+import { Q, canvas, ortho, perspective, lookAtModel, cubeMesh, start, materials, pixel, near, check, loop, draw, finish, failed } from './lib.js';
+import { OP } from '../../src/gfx/gfx.js';
+
+const N = +Q.get('n') || 20000, FRAMES = +Q.get('frames') || 120, SLICE = 4096, TEX = 4;
+
+/* real GL draws: count calls and instances */
+const gld = { draws: 0, instanced: 0, instances: [] };
+const GP = WebGL2RenderingContext.prototype;
+for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced', 'drawRangeElements']) {
+  const f = GP[k];
+  GP[k] = function (...a) { gld.draws++; if (k.endsWith('Instanced')) { gld.instanced++; gld.instances.push(k === 'drawArraysInstanced' ? a[3] : a[4]); } return f.apply(this, a); };
+}
+const resetGl = () => { gld.draws = 0; gld.instanced = 0; gld.instances = []; };
+
+/* row writer: affine rows of rotY(angle) * scale + translation, then colour */
+function row(rows, i, x, y, z, s, ang, r, g, b) {
+  const o = i * 4 * TEX, c = Math.cos(ang) * s, si = Math.sin(ang) * s;
+  rows.set([c, 0, si, x, 0, s, 0, y, -si, 0, c, z, r, g, b, 1], o);
+}
+const L = 0.35 + 0.65 * (0.45 / Math.hypot(0.4, 0.8, 0.45)); /* the material's light on a face toward +Z */
+
+async function main() {
+  const { gfx, initMs } = await start();
+  const M = await materials(gfx, ['test_inst']);
+  const cube = cubeMesh(gfx);
+  gfx.clear([0.05, 0.05, 0.07, 1]);
+
+  /* ---- A. probes ---- */
+  const camOrtho = () => gfx.camera(lookAtModel([0, 0, 20], [0, 0, 0]), ortho(-16, 16, -9, 9, 1, 100), 1, 100);
+  const miP = gfx.createInstance(M.test_inst);
+  const dP = gfx.createDrawable({ mesh: cube, mi: miP });
+  const PCAP = 600; /* record table of 256 records x 4 texels per row: 1024 x 3; records 250..258 cross into row 2 at 256 */
+  const setP = gfx.createInstances({ drawable: dP, mi: miP, capacity: PCAP, texels: TEX, count: 259, aabb: { center: [0, 0, 0], half: [16, 9, 2] } });
+  const probe = new Float32Array(9 * 4 * TEX), colours = [];
+  for (let k = 0; k < 9; k++) {
+    const col = [[1, 0.1, 0.1], [0.1, 1, 0.1], [0.1, 0.2, 1], [1, 1, 0.1], [0.1, 1, 1], [1, 0.1, 1], [0.9, 0.5, 0.2], [0.5, 0.9, 0.5], [0.6, 0.6, 0.9]][k];
+    colours.push(col); row(probe, k, -12 + 3 * k, (k % 3) * 3 - 3, 0, 1.5, 0, ...col);
+  }
+  gfx.instanceData(setP, 250, 9, TEX, probe);
+  camOrtho();
+  const errA = gfx.flush(); await draw(gfx);
+  const toPx = (x, y) => [Math.round((x + 16) / 32 * canvas.width), Math.round((9 - y) / 18 * canvas.height)];
+  const probeOk = colours.map((c, k) => { const [px, py] = toPx(-12 + 3 * k, (k % 3) * 3 - 3); const got = pixel(px, py); return { k, got, want: c.map((v) => Math.round(v * L * 255)), ok: near(got, c.map((v) => v * L * 255), 3) }; });
+  check('A probes: 9 records uploaded in one INSTANCES_DATA across a texture row boundary land at their positions and colours', errA === 0 && probeOk.every((p) => p.ok), probeOk.filter((p) => !p.ok));
+  const bg = pixel(toPx(-12 + 1.5, 3)[0], toPx(0, 7)[1]);
+  check('A background stays clear between probes (unwritten rows are zero, degenerate)', near(bg, [0.05 * 255, 0.05 * 255, 0.07 * 255], 3), bg);
+  /* one record alone: instance 256 (the first record of the second texture row) turns white and moves up 1 */
+  const one = new Float32Array(4 * TEX); row(one, 0, -12 + 3 * 6, (6 % 3) * 3 - 3 + 1, 0, 1.5, 0, 1, 1, 1);
+  gfx.instanceData(setP, 256, 1, TEX, one); await draw(gfx);
+  const [qx, qy] = toPx(-12 + 18, -1.5), moved = pixel(qx, qy); /* inside the moved box, above the old one */
+  check('A single-row partial update (row 256) moves and recolours only that instance', near(moved, [L * 255, L * 255, L * 255], 3) && near(pixel(...toPx(-12 + 15, 3 * 2 - 3)), colours[5].map((v) => v * L * 255), 3), moved);
+  /* rotation check: a 45 degree instance covers a point that the axis-aligned one does not */
+  const rot = new Float32Array(4 * TEX); row(rot, 0, -12, -3, 0, 1.5, Math.PI / 4, 1, 0.1, 0.1);
+  gfx.instanceData(setP, 250, 1, TEX, rot); await draw(gfx);
+  /* rotY turns the +Z face away: the visible face is lit less but the silhouette widens to 1.5*sqrt2 */
+  const edge = pixel(...toPx(-12 + 0.95, -3));
+  check('A per-instance rotation (rotY 45°: the box silhouette is wider than the unrotated 1.5)', edge[0] > 60 && edge[1] < 60, edge);
+  gfx.destroyInstances(setP); gfx.destroyDrawable(dP); gfx.destroyInstance(miP);
+
+  /* ---- B. N instances, 4096-row slices per frame ---- */
+  const mi = gfx.createInstance(M.test_inst);
+  const d = gfx.createDrawable({ mesh: cube, mi });
+  const W = Math.ceil(Math.sqrt(N * 2)), SP = 1.6, rows = new Float32Array(N * 4 * TEX), ph = new Float32Array(N);
+  const place = (i, t) => { const gx = i % W, gz = (i / W) | 0; row(rows, i, (gx - W / 2) * SP, Math.sin(t * 1.5 + ph[i]) * 0.3, (gz - N / W / 2) * SP, 1, t * (0.5 + (i % 5) * 0.3) + ph[i], 0.4 + 0.6 * ((gx * 7) % 11) / 10, 0.4 + 0.6 * ((gz * 3) % 7) / 6, 0.5 + 0.5 * (i % 3) / 2); };
+  for (let i = 0; i < N; i++) { ph[i] = i * 0.37; place(i, 0); }
+  const half = [W * SP / 2 + 1, 1.5, N / W * SP / 2 + 1];
+  const set = gfx.createInstances({ drawable: d, mi, capacity: N, texels: TEX, count: N, aabb: { center: [0, 0, 0], half } });
+  gfx.instanceData(set, 0, N, TEX, rows);
+  const proj = perspective(55 * Math.PI / 180, canvas.width / canvas.height, 0.5, 2000);
+  const camPersp = (t) => gfx.camera(lookAtModel([Math.sin(t * 0.2) * 30, W * SP * 0.45, W * SP * 0.55], [0, 0, 0]), proj, 0.5, 2000);
+  const setupErrors = gfx.flush();
+  camPersp(0); await draw(gfx, resetGl);
+  const st = gfx.stats();
+  check(`B one draw for ${N} instances (core counts 1 draw and 12·N triangles; GL saw one instanced draw of N)`,
+    setupErrors === 0 && st.draws === 1 && st.triangles === 12 * N && gld.instanced === 1 && gld.instances[0] === N, { core: [st.draws, st.triangles], gl: gld });
+  const timingSlices = await loop(gfx, { frames: FRAMES, build: (f, t) => {
+    const first = (f * SLICE) % N, n = Math.min(SLICE, N - first);
+    for (let i = first; i < first + n; i++) place(i, t);
+    gfx.instanceData(set, first, n, TEX, rows, first * 4 * TEX);
+    camPersp(t);
+  } });
+  const errorsB = gfx.errors.length;
+
+  /* ---- C. all N rows per frame ---- */
+  const timingAll = await loop(gfx, { frames: FRAMES, build: (f, t) => {
+    for (let i = 0; i < N; i++) place(i, t);
+    gfx.instanceData(set, 0, N, TEX, rows);
+    camPersp(t);
+  } });
+  check('B/C per-frame partial and full updates raised no errors', gfx.errors.length === 0 && errorsB === 0, gfx.errors.slice(0, 3));
+
+  /* ---- D. live count, bounds culling, errors ---- */
+  gfx.instanceCount(set, N >> 1); camPersp(0); await draw(gfx, resetGl);
+  const sHalf = gfx.stats(), glHalf = { ...gld };
+  gfx.instanceCount(set, 0); await draw(gfx, resetGl);
+  const sZero = gfx.stats(), glZero = { ...gld };
+  gfx.instanceCount(set, N); await draw(gfx, resetGl);
+  const glFull = { ...gld };
+  check('D live count N/2 -> 0 -> N: core and GL follow (0 = no draw at all)',
+    sHalf.triangles === 12 * (N >> 1) && glHalf.instances[0] === (N >> 1) && sZero.draws === 0 && glZero.instanced === 0 && glFull.instances[0] === N,
+    { half: [sHalf.triangles, glHalf.instances], zero: [sZero.draws, glZero.instanced], full: glFull.instances });
+  gfx.instanceBounds(set, { center: [0, 5000, 0], half: [1, 1, 1] }); await draw(gfx, resetGl);
+  const culled = gld.instanced;
+  gfx.instanceBounds(set, { center: [0, 0, 0], half }); await draw(gfx, resetGl);
+  check('D culling uses the instance box: moved off screen, Filament drops the draw; restored, it is back', culled === 0 && gld.instanced === 1, { culled, restored: gld.instanced });
+
+  const e0 = gfx.errors.length;
+  const miShared = gfx.createInstance(M.test_inst);
+  const dA = gfx.createDrawable({ mesh: cube, mi: miShared }), dB = gfx.createDrawable({ mesh: cube, mi: miShared });
+  gfx.createInstances({ drawable: dA, mi: miShared, capacity: 10, texels: TEX });             /* shared MI: IN_USE */
+  gfx.createInstances({ drawable: dA, mi: miShared, capacity: 40000, texels: TEX });          /* capacity: VALUE */
+  gfx.createInstances({ drawable: dA, mi: miShared, capacity: 10, texels: TEX, recordsPerRow: 1024 }); /* 4096 texels wide: VALUE */
+  gfx.instanceData(set, N - 2, 4, TEX, new Float32Array(4 * 4 * TEX));                         /* rows past capacity: VALUE */
+  gfx.createDrawable({ mesh: cube, mi });                                                    /* mi holds rows: IN_USE */
+  gfx.packet.begin(OP.DRAWABLE_DESTROY).u32(d).end();                                         /* instanced drawable: IN_USE */
+  gfx.packet.begin(OP.MI_TEXTURE).u32(mi).u32(0).u32(1).u32(0).end();                          /* rows sampler rebinding: refused */
+  const nFailed = gfx.flush();
+  const codes = gfx.errors.slice(e0).map((e) => e.code);
+  check('D errors are reported, not aborts: shared MI, capacity, table too wide, records outside, MI reuse, destroy order, sampler rebind',
+    nFailed === 7 && codes.join() === 'IN_USE,VALUE,VALUE,VALUE,IN_USE,IN_USE,IN_USE', gfx.errors.slice(e0).map((e) => e.code + ': ' + e.message));
+  gfx.destroyDrawable(dA); gfx.destroyDrawable(dB);
+  camPersp(0); await draw(gfx, resetGl);
+  const shot = { draws: gld.draws, instanced: gld.instanced };
+
+  const caps = (() => { const g = canvas.getContext('webgl2'); return { maxTexture: g.getParameter(g.MAX_TEXTURE_SIZE), maxVertexTextureUnits: g.getParameter(g.MAX_VERTEX_TEXTURE_IMAGE_UNITS) }; })();
+  finish(gfx, 'instancing', { n: N, slice: SLICE, texelsPerRow: TEX, initMs: +initMs.toFixed(1), caps, shot,
+    timing: { slices4096: timingSlices, allRows: timingAll } });
+}
+main().catch(failed);
+</script>
+</body>
+</html>

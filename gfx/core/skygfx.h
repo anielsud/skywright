@@ -66,15 +66,17 @@ enum SgOp {
     SG_OP_MI_CREATE          = 0x0130, /* [IMPL]   SgMiCreate */
     SG_OP_MI_PARAM           = 0x0131, /* [IMPL]   SgMiParam + values (frame packets too) */
     SG_OP_MI_TEXTURE         = 0x0132, /* [IMPL]   SgMiTexture */
-    SG_OP_MI_STATE           = 0x0133, /* [SPEC]   SgMiState: culling, depth write/test, colour write, polygon offset, transparency */
+    SG_OP_MI_STATE           = 0x0133, /* [IMPL]   SgMiState: culling, depth write/test/func, colour write, polygon offset, transparency, double-sided, mask threshold (C2) */
     SG_OP_MI_DESTROY         = 0x0134, /* [IMPL-U] SgId */
     SG_OP_DRAWABLE_CREATE    = 0x0140, /* [IMPL]   SgDrawableCreate */
     SG_OP_DRAWABLE_DESTROY   = 0x0141, /* [IMPL-U] SgId */
-    SG_OP_DRAWABLE_SET_MI    = 0x0142, /* [SPEC]   SgDrawableSetMi: swap material instance (damage swaps, LOD materials) */
-    SG_OP_INSTANCES_CREATE   = 0x0150, /* [SPEC]   SgInstancesCreate: instanced drawable (Filament InstanceBuffer) */
-    SG_OP_INSTANCES_XFORMS   = 0x0151, /* [SPEC]   SgInstancesXforms + f32[16*count]: per-instance local transforms */
-    SG_OP_INSTANCES_COUNT    = 0x0152, /* [SPEC]   SgInstancesCount: instances drawn (<= capacity) */
-    SG_OP_INSTANCES_DESTROY  = 0x0153, /* [SPEC]   SgId */
+    SG_OP_DRAWABLE_SET_MI    = 0x0142, /* [IMPL]   SgDrawableSetMi: swap material instance (damage swaps, LOD materials) (C2) */
+    /* --- instancing (C2): rows of float4 texels in a core-owned RGBA32F data texture, read by getInstanceIndex() --- */
+    SG_OP_INSTANCES_CREATE   = 0x0150, /* [IMPL]   SgInstancesCreate: make a drawable instanced (capacity, texels per row, bounds) */
+    SG_OP_INSTANCES_DATA     = 0x0151, /* [IMPL]   SgInstancesData + f32[4*texels*count]: rows first..first+count-1 (frame packets too) */
+    SG_OP_INSTANCES_COUNT    = 0x0152, /* [IMPL]   SgInstancesCount: instances drawn (<= capacity, 0 = none) */
+    SG_OP_INSTANCES_DESTROY  = 0x0153, /* [IMPL]   SgId */
+    SG_OP_INSTANCES_BOUNDS   = 0x0154, /* [IMPL]   SgInstancesBounds: culling box covering all instances (drawable object space) */
     SG_OP_SKIN_CREATE        = 0x0160, /* [SPEC]   SgSkinCreate: bone palette (Filament SkinningBuffer) */
     SG_OP_SKIN_BONES         = 0x0161, /* [SPEC]   SgSkinBones + f32[16*count] (frame packets too) */
     SG_OP_SKIN_DESTROY       = 0x0162, /* [SPEC]   SgId */
@@ -90,14 +92,14 @@ enum SgOp {
     /* --- per-frame state (the frame packet) --- */
     SG_OP_CAMERA             = 0x0201, /* [IMPL]   SgCamera */
     SG_OP_CLEAR              = 0x0202, /* [IMPL]   SgClear */
-    SG_OP_VIEW_LAYERS        = 0x0203, /* [IMPL-U] SgViewLayers: which of the 8 layers a view draws */
+    SG_OP_VIEW_LAYERS        = 0x0203, /* [IMPL]   SgViewLayers: which of the 8 layers a view draws */
     SG_OP_VIEWPORT           = 0x0204, /* [IMPL-U] SgViewport */
     SG_OP_XFORM_LIST         = 0x0210, /* [IMPL]   u32 count + SgXform[count] */
     SG_OP_XFORM_RANGE        = 0x0211, /* [IMPL]   SgXformRange + f32[16*count]: drawables first..first+count-1 */
     SG_OP_VISIBILITY         = 0x0212, /* [IMPL]   u32 count + u32[count] (drawable id | SG_VISIBLE) */
     SG_OP_DRAW_RANGE         = 0x0213, /* [IMPL]   SgDrawRange */
-    SG_OP_DRAW_ORDER         = 0x0214, /* [IMPL-U] SgDrawOrder */
-    SG_OP_DRAW_LAYERS        = 0x0215, /* [IMPL-U] SgDrawLayers */
+    SG_OP_DRAW_ORDER         = 0x0214, /* [IMPL]   SgDrawOrder (+ blend order; record flags SG_ORDER_*) */
+    SG_OP_DRAW_LAYERS        = 0x0215, /* [IMPL]   SgDrawLayers */
     SG_OP_GLOBALS            = 0x0220, /* [SPEC]   u32 count + SgGlobal[count]: sun, fog, time, weather... */
 };
 
@@ -206,17 +208,29 @@ typedef struct SgMiTexture {
     uint32_t sampler;        /* sampler bits */
 } SgMiTexture;               /* 16 bytes */
 
-enum SgCull { SG_CULL_NONE = 0, SG_CULL_BACK = 1, SG_CULL_FRONT = 2 };
+/* Render state of a material instance (C2). Blending is NOT here: it is fixed by the material (`blending:` in the
+   .mat), so each blend mode the game uses is its own material. Fields apply only where their mask bit is set. */
+enum SgCull { SG_CULL_NONE = 0, SG_CULL_BACK = 1, SG_CULL_FRONT = 2, SG_CULL_BOTH = 3 };  /* FRONT = back faces only */
 enum SgMiStateMask { SG_MS_CULL = 1, SG_MS_DEPTH_WRITE = 2, SG_MS_DEPTH_TEST = 4, SG_MS_COLOR_WRITE = 8,
-                     SG_MS_POLY_OFFSET = 16, SG_MS_TRANSPARENCY = 32 };
+                     SG_MS_POLY_OFFSET = 16, SG_MS_TRANSPARENCY = 32, SG_MS_DEPTH_FUNC = 64, SG_MS_DOUBLE_SIDED = 128,
+                     SG_MS_MASK_THRESHOLD = 256 };
+/* Depth functions in the game's (GL / three.js) convention; the core maps them to Filament's reversed Z. */
+enum SgDepthFunc { SG_DEPTH_LEQUAL = 0, SG_DEPTH_LESS = 1, SG_DEPTH_GEQUAL = 2, SG_DEPTH_GREATER = 3,
+                   SG_DEPTH_EQUAL = 4, SG_DEPTH_NOTEQUAL = 5, SG_DEPTH_ALWAYS = 6, SG_DEPTH_NEVER = 7 };
 typedef struct SgMiState {
     uint32_t mi;
-    uint32_t mask;           /* which fields apply */
-    uint8_t cull, depthWrite, depthTest, colorWrite;
-    uint8_t transparency;    /* 0 default, 1 two passes back faces first, 2 two passes, one side */
-    uint8_t reserved[3];
-    float polyOffset[2];     /* scale, constant */
-} SgMiState;                 /* 24 bytes */
+    uint32_t mask;           /* SgMiStateMask: which fields apply */
+    uint8_t cull;            /* SgCull */
+    uint8_t depthWrite;      /* 0 / 1 */
+    uint8_t depthTest;       /* 0 = always pass (setDepthCulling(false)), 1 = test (LEQUAL unless depthFunc is given) */
+    uint8_t colorWrite;      /* 0 / 1 */
+    uint8_t transparency;    /* 0 default, 1 two passes back faces first, 2 two passes one side (depth prepass) */
+    uint8_t depthFunc;       /* SgDepthFunc */
+    uint8_t doubleSided;     /* 0 / 1: only for materials declared `doubleSided : true` (else SG_E_VALUE) */
+    uint8_t reserved;
+    float polyOffset[2];     /* slope scale, constant: GL / three.js signs (negative pulls toward the camera) */
+    float maskThreshold;     /* MASKED materials only: alpha below it is discarded */
+} SgMiState;                 /* 28 bytes */
 
 enum SgDrawableFlags { SG_D_CULLING = 1, SG_D_CAST_SHADOWS = 2, SG_D_RECEIVE_SHADOWS = 4, SG_D_HIDDEN = 8 };
 #define SG_WHOLE 0xFFFFFFFFu
@@ -236,9 +250,28 @@ typedef struct SgDrawableCreate {
 
 typedef struct SgDrawableSetMi { uint32_t drawable; uint32_t mi; } SgDrawableSetMi;
 
-typedef struct SgInstancesCreate { uint32_t id; uint32_t drawable; uint32_t capacity; } SgInstancesCreate;
-typedef struct SgInstancesXforms { uint32_t id; uint32_t first; uint32_t count; } SgInstancesXforms;
+/* Instancing (C2, gfx/INTERFACE.md section 8). An instance set turns one drawable into `count` copies drawn by one
+   draw call. Each instance owns a RECORD of `texels` float4 texels in a core-owned RGBA32F texture laid out as
+   gfx/materials' record tables (CONVENTIONS.md, include/datatex.glsl): texel c of record i at
+   ((i % recordsPerRow) * texels + c, i / recordsPerRow). What the texels mean (a 3x4 or 4x4 transform, colour,
+   size, atlas cell, wind phase...) belongs to the material family, which reads them in its vertex stage with
+   getInstanceIndex() (include/sg_instances.glsl or recordFetch). The core binds the texture to the drawable's
+   material instance under `samplerParam`, so that material instance must be used by this drawable alone.
+   Culling uses the instance set's box, never the mesh's. */
+typedef struct SgInstancesCreate {
+    uint32_t id;
+    uint32_t drawable;       /* live, not instanced yet, its material instance used by no other drawable */
+    uint32_t capacity;       /* 1..32767 (Filament's per-renderable instance limit) */
+    uint32_t texels;         /* float4 texels per record, 1..64 */
+    uint32_t recordsPerRow;  /* the material's RECORDS_PER_ROW; 0 = 256 (datatex.glsl's default). records * texels <= 2048 */
+    uint32_t samplerParam;   /* bound param id of a sampler2d (format float, precision high) on the drawable's material */
+    uint32_t count;          /* instances drawn at first (<= capacity) */
+    float aabbCenter[3];     /* box covering every instance, drawable object space */
+    float aabbHalf[3];
+} SgInstancesCreate;         /* 52 bytes */
+typedef struct SgInstancesData { uint32_t id; uint32_t first; uint32_t count; } SgInstancesData; /* + f32[4*texels*count] */
 typedef struct SgInstancesCount { uint32_t id; uint32_t count; } SgInstancesCount;
+typedef struct SgInstancesBounds { uint32_t id; float aabbCenter[3]; float aabbHalf[3]; } SgInstancesBounds; /* 28 bytes */
 typedef struct SgSkinCreate { uint32_t id; uint32_t boneCount; } SgSkinCreate;
 typedef struct SgSkinBones { uint32_t id; uint32_t first; uint32_t count; } SgSkinBones;
 typedef struct SgTargetCreate { uint32_t id; uint32_t colorTexture; uint32_t depthTexture; uint32_t samples; } SgTargetCreate;
@@ -267,6 +300,10 @@ typedef struct SgXform { uint32_t drawable; float m[16]; } SgXform;           /*
 typedef struct SgXformRange { uint32_t first; uint32_t count; } SgXformRange; /* + f32[16*count] */
 #define SG_VISIBLE 0x80000000u
 typedef struct SgDrawRange { uint32_t drawable; uint32_t offset; uint32_t count; } SgDrawRange;
+/* order bits 0-5: channel << 3 | priority (as in DRAWABLE_CREATE). Bits 16-30: blend order 0..32767 (blended
+   materials only: within a channel and priority, lower draws first among equal distances, or always when the
+   record flags have SG_ORDER_GLOBAL_BLEND, which ignores distance). Other bits must be 0. */
+#define SG_ORDER_GLOBAL_BLEND 1u
 typedef struct SgDrawOrder { uint32_t drawable; uint32_t order; } SgDrawOrder;
 typedef struct SgDrawLayers { uint32_t drawable; uint32_t layers; } SgDrawLayers;
 
