@@ -1,0 +1,84 @@
+// stream_low.mat: rivers and streams (src/streams.js Streams: a place's OSM waterways as ribbons on the ground, one mesh).
+//
+// Converted once from the game's program (three's MeshBasicMaterial with streams.js's onBeforeCompile, its fog FogLite's per
+// vertex at Low: installFog), then owned here. The ribbon is widened per vertex to at least ~2 pixels (uPx) and drawn a
+// little toward the camera, its screen position unchanged; its water (scrolling noise, white water, a river's banks, a
+// darker wet edge) is all arithmetic. Unlit (MeshBasicMaterial: the colour as given, times uK, the light it's in), both
+// sides, opaque. Tone mapped and sRGB-encoded, then the fog (c * T + I), as three's chunks.
+//
+// VERTEX ATTRIBUTES: position -> POSITION (FLOAT3, world); aSt -> CUSTOM0 (FLOAT4: side, along, slope, half width);
+//   aDir -> CUSTOM1 (FLOAT2: across, xz)
+// VARIABLES (3 of 5)
+//   vFogA  v0  rgb fog transmittance T          vFogB  v1  rgb fog in-scatter I
+//   vSt    v2  the game's vSt (side, along, slope, + river / - stream x share of its real width)
+// PARAMETERS
+//   st float4 (uPx, uK, uTime, 0); uWater, uBank float3; exposure float; fog parameters (params/fog.params)
+
+material {
+    name : stream_low,
+    shadingModel : unlit,
+    blending : opaque,
+    culling : none,
+    flipUV : false,
+    requires : [ custom0, custom1 ],
+    variables : [
+        { name : vFogA, precision : high },
+        { name : vFogB, precision : high },
+        { name : vSt, precision : high }
+    ],
+    parameters : [
+        { type : float4, name : st, precision : high },
+        { type : float3, name : uWater, precision : high },
+        { type : float3, name : uBank, precision : high },
+        { type : float, name : exposure, precision : high },
+        ${FOG_PARAMS}
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+#include "include/fog_vertex.glsl"
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec4 aSt = getCustom0();
+        highp vec2 aDir = getCustom1().xy;
+        highp vec3 cam = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
+        highp vec3 c0 = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
+        highp float dC = distance(c0, cam);
+        highp float hw = max(aSt.w, dC * materialParams.st.x);
+        highp vec3 p = c0 + vec3(aDir.x, 0.0, aDir.y) * aSt.x * hw;
+        p += (cam - p) * min(0.006, 25.0 / max(dC, 1.0));
+        material.vSt = vec4(aSt.x, aSt.y, aSt.z, (aSt.w >= 4.0 ? 1.0 : -1.0) * aSt.w / hw);
+        material.worldPosition = vec4((inverse(getUserWorldFromWorldMatrix()) * vec4(p, 1.0)).xyz, 1.0);
+        highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
+        vec3 fogT, fogI;
+        fogVertex(p, cam, viewZ, fogT, fogI);
+        material.vFogA = vec4(fogT, 0.0);
+        material.vFogB = vec4(fogI, 0.0);
+    }
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+#include "include/output.glsl"
+
+    float stH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float stN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(stH(i), stH(i + vec2(1.0, 0.0)), f.x), mix(stH(i + vec2(0.0, 1.0)), stH(i + 1.0), f.x), f.y); }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec4 vSt = variable_vSt;
+        float uTime = materialParams.st.z, uK = materialParams.st.y;
+        float x = abs(vSt.x), y = vSt.y, s = vSt.z, full = abs(vSt.w), river = step(0.0, vSt.w);
+        float sp = 1.5 + 6.0 * min(s, 0.5);
+        float n = 0.6 * stN(vec2(vSt.x * 2.5 + 3.0, (y - uTime * sp) / 4.0)) + 0.4 * stN(vec2(vSt.x * 5.0, (y - uTime * sp * 1.3) / 1.6));
+        float rough = clamp(0.12 + s * 0.8, 0.12, 0.5);
+        float foam = smoothstep(1.0 - rough, 1.0 - rough * 0.4, n) * smoothstep(0.95, 0.5, x) * smoothstep(0.2, 0.7, full);
+        vec3 col = mix(materialParams.uWater * (0.85 + 0.25 * n), vec3(1.0), foam * 0.85);
+        float b = smoothstep(0.72, 0.8, x) * smoothstep(0.5, 0.9, full) * river;
+        col = mix(col, materialParams.uBank, b);
+        col *= mix(0.8, 1.0, smoothstep(1.0, 0.85, x));
+        material.baseColor = finishColor(col * uK, variable_vFogA.rgb, variable_vFogB.rgb);
+    }
+}

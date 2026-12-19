@@ -1,0 +1,128 @@
+// cloud_low.mat: the cumulus puffs at Low (src/clouds.js CloudField with lite: FOG_LITE), one instanced draw.
+//
+// Converted once from src/clouds.js vert / frag (a three ShaderMaterial on an InstancedBufferGeometry of a 1 x 1 quad),
+// then owned here. Each instance is a camera-facing sprite from a 2 x 2 atlas of puff shapes (RG normal, B thickness,
+// A density), lit as a lumpy ball blended with its whole cloud's shape, with a per-puff transmittance towards the sun
+// (CloudField.light, on the CPU), a flat cut at the condensation level and forward scattering. Fog: FogLite's per vertex
+// (fogLiteV), as the game's Low program. Blended as three's NormalBlending (straight alpha), back to front: the instance
+// order is the draw order, and the layer writes the records in CloudField.sort's order.
+// Dropped: from high up (FOG.fogSpace > 0, space.js, from about 6 km) Classic's puffs take the full height fog
+// (applyHeightFog with the sky table) per corner; here they keep FogLite's (not ported: the view from space).
+//
+// THE BUDGET. Classic passes 19 floats from vertex to pixel (vUv 2, vLight 4, vWP 3, vRot 2, vNear 1, vCloud 4, vFT 3,
+// vFI 3): five vec4 if packed, against Filament's 5 (and per-vertex fog is two of them). Here, at no per-pixel cost:
+//   vWP   -> Filament's world position (built in)
+//   vUv   -> uv0 (built in: written in materialVertex), vRot -> uv1 (built in)
+//   vNear -> vFT.w
+// so 4 of 5 variables are used, with no extra fetch or ALU per pixel.
+//
+// INSTANCE RECORD (4 texels, sgInstances): t0 iPos.xyz, size (iSRV.x); t1 rotation (iSRV.y), atlas cell (iSRV.z), 0, 0;
+//   t2 iLight (sun transmittance, height fraction, alpha, cloud base); t3 iCloud (cloud centre xyz, r / ry)
+// VERTEX ATTRIBUTES: position -> POSITION (FLOAT3, the quad's corner, xy in -0.5..0.5), uv -> UV0 (FLOAT2)
+// VARIABLES (4 of 5)
+//   vLight  v0  iLight
+//   vCloud  v1  iCloud
+//   vFT     v2  rgb fog transmittance, w vNear (the near fade)
+//   vFI     v3  rgb fog in-scatter
+// PARAMETERS
+//   camRight, camUp float3 (the camera's axes: CloudField.updateCamera's); sunDir, sunCol, ambTop, ambBottom float3;
+//   opacity float; map sampler (the atlas, RGBA8, mipmapped); exposure float; fog parameters (params/fog.params)
+
+material {
+    name : cloud_low,
+    shadingModel : unlit,
+    blending : custom,
+    blendFunction : { srcRGB : srcAlpha, srcA : one, dstRGB : oneMinusSrcAlpha, dstA : oneMinusSrcAlpha },
+    depthWrite : false,
+    depthCulling : true,
+    culling : none,
+    flipUV : false,
+    instanced : true,
+    requires : [ uv0, uv1 ],
+    variables : [
+        { name : vLight, precision : high },
+        { name : vCloud, precision : high },
+        { name : vFT, precision : high },
+        { name : vFI, precision : high }
+    ],
+    parameters : [
+        { type : sampler2d, name : sgInstances, format : float, precision : high },
+        { type : sampler2d, name : map, format : float, precision : high },
+        { type : float3, name : camRight, precision : high },
+        { type : float3, name : camUp, precision : high },
+        { type : float3, name : sunDir, precision : high },
+        { type : float3, name : sunCol, precision : high },
+        { type : float3, name : ambTop, precision : high },
+        { type : float3, name : ambBottom, precision : high },
+        { type : float, name : opacity, precision : high },
+        { type : float, name : exposure, precision : high },
+        ${FOG_PARAMS}
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+    /* this puff's record (INSTANCES_* records: texel k of record i at ((i % 256) * 4 + k, i / 256), as
+       include/sg_instances.glsl reads it; written out here because that file's usage comment names an include the bake
+       script's include scanner then tries to resolve) */
+    highp vec4 sgInstanceTexel(int k) { highp int i = getInstanceIndex(); return texelFetch(materialParams_sgInstances, ivec2((i % 256) * 4 + k, i / 256), 0); }
+#include "include/fog_vertex.glsl"
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec4 t0 = sgInstanceTexel(0), t1 = sgInstanceTexel(1);
+        highp vec3 position = getPosition().xyz;
+        float c = cos(t1.x), s = sin(t1.x);
+        highp vec2 p = vec2(position.x * c - position.y * s, position.x * s + position.y * c) * t0.w;
+        highp vec3 wp = t0.xyz + materialParams.camRight * p.x + materialParams.camUp * p.y;
+        highp vec3 cam = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
+        vec3 fT, fI;
+        fogLiteV(wp, cam, fT, fI);
+        float d = length(wp - cam);
+        material.vLight = sgInstanceTexel(2);
+        material.vCloud = sgInstanceTexel(3);
+        material.vFT = vec4(fT, smoothstep(t0.w * 0.12, t0.w * 0.75, d));
+        material.vFI = vec4(fI, 0.0);
+        material.uv0 = material.uv0 * 0.5 + vec2(mod(t1.y, 2.0), floor(t1.y * 0.5)) * 0.5;
+        material.uv1 = vec2(c, s);
+        material.worldPosition = vec4((inverse(getUserWorldFromWorldMatrix()) * vec4(wp, 1.0)).xyz, 1.0);
+    }
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+#include "include/output.glsl"
+
+    float hg(float c, float g) { float g2 = g * g; return (1.0 - g2) / pow(1.0 + g2 - 2.0 * g * c, 1.5) * 0.0795775; }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec4 vLight = variable_vLight, vCloud = variable_vCloud;
+        highp vec3 vWP = getUserWorldPosition();
+        highp vec3 cam = vWP + (getWorldCameraPosition() - getWorldPosition());
+        vec2 vRot = getUV1();
+        vec4 t = texture(materialParams_map, getUV0());
+        float a = t.a * 0.9 * vLight.z * variable_vFT.w * materialParams.opacity;
+        a *= smoothstep(vLight.w - 10.0, vLight.w + 45.0, vWP.y);
+        if (a < 0.004) discard;
+        vec3 camRight = materialParams.camRight, camUp = materialParams.camUp, sunDir = materialParams.sunDir;
+        vec2 nxy = t.rg * 2.0 - 1.0;
+        nxy = vec2(nxy.x * vRot.x - nxy.y * vRot.y, nxy.x * vRot.y + nxy.y * vRot.x);
+        float nz = sqrt(max(0.0, 1.0 - dot(nxy, nxy)));
+        vec3 vd = normalize(vWP - cam);
+        vec3 np = camRight * nxy.x + camUp * nxy.y - vd * nz;
+        vec3 nc = normalize((vWP - vCloud.xyz) * vec3(1.0, vCloud.w, 1.0));
+        vec3 n = normalize(nc * 0.85 + np * 0.3);
+        float thick = t.b;
+        float ndl = dot(n, sunDir);
+        float cv = dot(vd, sunDir);
+        float local = clamp(ndl * 0.6 + 0.45, 0.12, 1.0);
+        float fwd = hg(cv, 0.6) * 4.0 * (1.0 - thick) + hg(cv, 0.2) * 1.5;
+        float tr = vLight.x;
+        vec3 direct = materialParams.sunCol * tr * (local + fwd * mix(0.35, 1.0, tr));
+        vec3 amb = mix(materialParams.ambBottom, materialParams.ambTop, clamp(n.y * 0.5 + 0.5, 0.0, 1.0)) * mix(0.4, 1.0, vLight.y) * 0.85;
+        vec3 col = direct + amb;
+        col = col * variable_vFT.rgb + variable_vFI.rgb;
+        material.baseColor = vec4(srgbEncode(acesFilmic(col)), a);
+    }
+}
