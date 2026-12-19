@@ -1,0 +1,6 @@
+vendor/
+.bin/
+.dl/
+snapshot/
+build/
+results/

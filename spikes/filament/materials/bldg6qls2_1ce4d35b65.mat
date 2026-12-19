@@ -1,0 +1,778 @@
+// bldg6qls2_1ce4d35b65: the game's program "bldg6qls2" (three.js r170, Low), translated by build_materials.py
+// Where the material model forced a change:
+//   - uniform arrays ['uCP', 'uRect'] (no array parameters in the JS API) read from data textures with texelFetch instead of a uniform buffer
+//   - vViewPosition (view-space position) not a variable: computed per pixel from Filament's interpolated world position (same value, 1 mat4 x vec4 per pixel)
+//   - fog (vLFogT/vLFogI, 6 floats) not variables: the same fog code (shaders.js FOG_LITE) run per pixel instead of per vertex (more ALU per pixel; on large ground triangles the result also differs slightly from the per-vertex interpolation)
+//   - vFU (flat uvec4: facade data fetched per vertex) and vSK (flat hash) not variables (no flat/integer variables): re-fetched/re-hashed per pixel from vAtl, rounded (1 texelFetch + 1 hash per pixel)
+//   - vDmgS: flat float varying passed as an interpolated float variable (no flat variables): exact only where all three vertices agree
+material {
+    name : bldg6qls2_1ce4d35b65,
+    shadingModel : unlit,
+    culling : none,
+    depthCulling : true,
+    depthWrite : true,
+    blending : opaque,
+    vertexDomain : object,
+    instanced : false,
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ],
+    requires : [ custom0, custom1, custom2, custom3, custom4 ],
+    variables : [ { name: v0, precision: high }, { name: v1, precision: high }, { name: v2, precision: high }, { name: v3, precision: high } ],
+    parameters : [
+        { type: mat3, name: mapTransform, precision: high },
+        { type: float3, name: fogColor, precision: high },
+        { type: float, name: fogNear, precision: high },
+        { type: float, name: fogFar, precision: high },
+        { type: float, name: fogLite, precision: high },
+        { type: float3, name: fogSunDir, precision: high },
+        { type: float3, name: fogSunColor, precision: high },
+        { type: float, name: fogBase, precision: high },
+        { type: float, name: fogFalloff, precision: high },
+        { type: float, name: fogLin, precision: high },
+        { type: float3, name: fogLA, precision: high },
+        { type: float3, name: fogLB, precision: high },
+        { type: float3, name: fogLC, precision: high },
+        { type: float3, name: fogLP, precision: high },
+        { type: float3, name: fogLZ, precision: high },
+        { type: float3, name: fogLExt, precision: high },
+        { type: float3, name: fogLGlow, precision: high },
+        { type: float2, name: fogLSunH, precision: high },
+        { type: float, name: fogLE0, precision: high },
+        { type: float2, name: fogLF, precision: high },
+        { type: float4, name: fogLH, precision: high },
+        { type: float, name: toneMappingExposure, precision: high },
+        { type: float3, name: diffuse, precision: high },
+        { type: float3, name: emissive, precision: high },
+        { type: float, name: opacity, precision: high },
+        { type: float, name: uDay, precision: high },
+        { type: float4, name: uLit, precision: high },
+        { type: float, name: uDark, precision: high },
+        { type: float4, name: uProf, precision: high },
+        { type: float, name: uTime, precision: high },
+        { type: float3, name: uLeanSky, precision: high },
+        { type: float4, name: uLeanK, precision: high },
+        { type: bool, name: receiveShadow, precision: high },
+        { type: float3, name: ambientLightColor, precision: high },
+        { type: float3, name: directionalLights_0_direction, precision: high },
+        { type: float3, name: directionalLights_0_color, precision: high },
+        { type: float3, name: hemisphereLights_0_direction, precision: high },
+        { type: float3, name: hemisphereLights_0_skyColor, precision: high },
+        { type: float3, name: hemisphereLights_0_groundColor, precision: high },
+        { type: mat4, name: projectionMatrix, precision: high },
+        { type: mat4, name: projectionMatrixInverse, precision: high },
+        { type: sampler2d, name: tFacU, format: uint, precision: high },
+        { type: sampler2d, name: tData, format: float, precision: high },
+        { type: sampler2d, name: tAvg, format: float, precision: high },
+        { type: sampler2d, name: tFac, format: float, precision: high },
+        { type: sampler2d, name: tDmg, format: float, precision: high },
+        { type: sampler2d, name: map, format: float, precision: high },
+        { type: sampler2d, name: arrF, format: float, precision: high }
+    ]
+}
+
+vertex {
+precision highp float;
+precision highp int;
+struct t3_IncidentLight {
+ vec3 color;
+ vec3 direction;
+ bool visible;
+};
+struct t3_ReflectedLight {
+ vec3 directDiffuse;
+ vec3 directSpecular;
+ vec3 indirectDiffuse;
+ vec3 indirectSpecular;
+};
+vec3 t3_position;
+vec3 t3_normal;
+vec2 t3_uv;
+vec3 t3_color;
+vec4 t3_atl;
+float t3_dmg;
+vec3 t3_vViewPosition;
+uvec4 t3_vFU;
+float t3_vSK;
+vec4 t3_vAtl;
+float t3_vDmgS;
+vec2 t3_vMapUv;
+vec3 t3_vColor;
+vec3 t3_vLFogT;
+vec3 t3_vLFogI;
+vec3 t3_vNormal;
+vec4 t3_glPosition;
+mat4 t3_modelMatrix; mat4 t3_modelViewMatrix; mat4 t3_viewMatrix; mat3 t3_normalMatrix; vec3 t3_cameraPosition; bool t3_isOrthographic;
+vec4 t3_arr_uRect(int i) { return vec4(texelFetch(materialParams_arrF, ivec2(i, 0), 0).xyzw); }
+vec4 t3_arr_uCP(int i) { return vec4(texelFetch(materialParams_arrF, ivec2(i, 1), 0).xyzw); }
+vec3 t3_vWP;
+float t3_pow2( const in float x ) { return x*x; }
+vec3 t3_pow2( const in vec3 x ) { return x*x; }
+float t3_pow3( const in float x ) { return x*x*x; }
+float t3_pow4( const in float x ) { float x2 = x*x; return x2*x2; }
+float t3_max3( const in vec3 v ) { return max( max( v.x, v.y ), v.z ); }
+float t3_average( const in vec3 v ) { return dot( v, vec3( 0.3333333 ) ); }
+highp float t3_rand( const in vec2 uv ) {
+ const highp float a = 12.9898, b = 78.233, c = 43758.5453;
+ highp float dt = dot( uv.xy, vec2( a,b ) ), sn = mod( dt, 3.141592653589793 );
+ return fract( sin( sn ) * c );
+}
+float t3_precisionSafeLength( vec3 v ) { return length( v ); }
+vec3 t3_transformDirection( in vec3 dir, in mat4 matrix ) {
+ return normalize( ( matrix * vec4( dir, 0.0 ) ).xyz );
+}
+vec3 t3_inverseTransformDirection( in vec3 dir, in mat4 matrix ) {
+ return normalize( ( vec4( dir, 0.0 ) * matrix ).xyz );
+}
+mat3 t3_transposeMat3( const in mat3 m ) {
+ mat3 tmp;
+ tmp[ 0 ] = vec3( m[ 0 ].x, m[ 1 ].x, m[ 2 ].x );
+ tmp[ 1 ] = vec3( m[ 0 ].y, m[ 1 ].y, m[ 2 ].y );
+ tmp[ 2 ] = vec3( m[ 0 ].z, m[ 1 ].z, m[ 2 ].z );
+ return tmp;
+}
+bool t3_isPerspectiveMatrix( mat4 m ) {
+ return m[ 2 ][ 3 ] == - 1.0;
+}
+vec2 t3_equirectUv( in vec3 dir ) {
+ float u = atan( dir.z, dir.x ) * 0.15915494309189535 + 0.5;
+ float v = asin( clamp( dir.y, - 1.0, 1.0 ) ) * 0.3183098861837907 + 0.5;
+ return vec2( u, v );
+}
+vec3 t3_BRDF_Lambert( const in vec3 diffuseColor ) {
+ return 0.3183098861837907 * diffuseColor;
+}
+vec3 t3_F_Schlick( const in vec3 f0, const in float f90, const in float dotVH ) {
+ float fresnel = exp2( ( - 5.55473 * dotVH - 6.98316 ) * dotVH );
+ return f0 * ( 1.0 - fresnel ) + ( f90 * fresnel );
+}
+float t3_F_Schlick( const in float f0, const in float f90, const in float dotVH ) {
+ float fresnel = exp2( ( - 5.55473 * dotVH - 6.98316 ) * dotVH );
+ return f0 * ( 1.0 - fresnel ) + ( f90 * fresnel );
+}
+vec3 t3_fogLiteColor(vec3 vd, float glow) {
+    float c = dot(vd.xz, materialParams.fogLSunH) * inversesqrt(max(dot(vd.xz, vd.xz), 1e-6)), p = max(c, 0.0), p2 = p * p, p4 = p2 * p2;
+    return mix(materialParams.fogLA + c * (materialParams.fogLB + c * materialParams.fogLC) + p4 * p4 * materialParams.fogLP, materialParams.fogLZ, sqrt(clamp(vd.y - 0.03, 0.0, 1.0))) + materialParams.fogLGlow * glow;
+  }
+void t3_fogLiteV(highp vec3 wp, bool black, out vec3 T, out vec3 I) {
+    highp vec3 rd = wp - t3_cameraPosition;
+    highp float d2 = max(dot(rd, rd), 1e-6), ir = inversesqrt(d2), dist = d2 * ir;
+    highp float k = max(materialParams.fogLH.x, 1e-7), dh = rd.y;
+    highp float integ = abs(dh) > 1.0 ? (materialParams.fogLE0 - exp(-k * max(wp.y - materialParams.fogLH.y, -200.0))) / (k * dh) : materialParams.fogLE0;
+    highp float od = materialParams.fogLH.z * dist * clamp(integ, materialParams.fogLH.w, 4.0);
+    highp float fe = clamp(dist * materialParams.fogLF.x - materialParams.fogLF.y, 0.0, 1.0);
+    od += fe * fe * 8.0;
+    vec3 vd = rd * ir;
+    float s = max(dot(vd, materialParams.fogSunDir), 0.0), s2 = s * s, s4 = s2 * s2, s8 = s4 * s4, s16 = s8 * s8, s48 = s16 * s16 * s16;
+    vec3 fc = black ? materialParams.fogSunColor * (s8 * 0.55 + s48 * 0.6) : t3_fogLiteColor(vd, s8 * 0.55 + s48 * 0.6);
+    T = exp2(-od * (black ? vec3(1.442695) : materialParams.fogLExt));
+    I = fc * (1.0 - T);
+  }
+void t3_main() {
+ t3_vMapUv = ( materialParams.mapTransform * vec3( t3_uv, 1 ) ).xy;
+t3_vAtl = t3_atl; t3_vWP = (t3_modelMatrix * vec4(t3_position, 1.0)).xyz; t3_vDmgS = t3_dmg;
+ t3_vColor = vec3( 1.0 );
+ t3_vColor *= t3_color;
+vec3 objectNormal = vec3( t3_normal );
+vec3 transformedNormal = objectNormal;
+transformedNormal = t3_normalMatrix * transformedNormal;
+ t3_vNormal = normalize( transformedNormal );
+vec3 transformed = vec3( t3_position );
+vec4 mvPosition = vec4( transformed, 1.0 );
+mvPosition = t3_modelViewMatrix * mvPosition;
+t3_glPosition = materialParams.projectionMatrix * mvPosition;
+ t3_vViewPosition = - mvPosition.xyz;
+    vec4 fogWP = vec4( transformed, 1.0 );
+      highp vec3 fogP = ( t3_modelMatrix * fogWP ).xyz;
+      vec3 fogT = vec3( 1.0 ), fogI = vec3( 0.0 );
+      if ( materialParams.fogNear < 0.0 ) {
+        if ( materialParams.fogLite > 0.5 ) {
+          t3_fogLiteV( fogP, false, fogT, fogI );
+        }
+      } else {
+        fogT = vec3( 1.0 - smoothstep( materialParams.fogNear, materialParams.fogFar, - mvPosition.z ) ); fogI = materialParams.fogColor * ( 1.0 - fogT );
+      }
+      t3_vLFogT = fogT; t3_vLFogI = fogI;
+if (t3_dmg > 254.5) t3_glPosition = vec4(0.0, 0.0, 2.0, 1.0);
+  { float fci = floor(t3_vAtl.x + 0.5); t3_vSK = fract(sin(dot(vec2(t3_vAtl.y, 3.7), vec2(12.9898, 78.233))) * 43758.5453); t3_vFU = uvec4(0u);
+    if (fci > 63.5) t3_vFU = texelFetch(materialParams_tFacU, ivec2(0, int(fci)), 0); }
+}
+void materialVertex(inout MaterialVertexInputs material) {
+  t3_modelMatrix = getUserWorldFromWorldMatrix() * getWorldFromModelMatrix();
+  t3_modelViewMatrix = getViewFromWorldMatrix() * getWorldFromModelMatrix();
+  t3_viewMatrix = getViewFromWorldMatrix() * mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(-getUserWorldFromWorldMatrix()[3].xyz, 1.0));
+  t3_normalMatrix = mat3(getViewFromWorldMatrix()) * getWorldFromModelNormalMatrix();
+  t3_cameraPosition = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
+  t3_isOrthographic = false;
+  t3_position = getPosition().xyz;
+  t3_normal = getCustom0().xyz;
+  t3_uv = getCustom1().xy;
+  t3_color = getCustom2().xyz;
+  t3_atl = getCustom3();
+  t3_dmg = getCustom4().x;
+  t3_main();
+  /* three's clip position back to view space (its own projection), then to Filament's world: any vertex change the program made is kept */
+  vec4 t3_vp = materialParams.projectionMatrixInverse * t3_glPosition; t3_vp /= t3_vp.w;
+  material.worldPosition = getWorldFromViewMatrix() * vec4(t3_vp.xyz, 1.0);
+  material.v0.xyzw = t3_vAtl;
+  material.v1.xyz = t3_vColor; material.v1.w = t3_vDmgS;
+  material.v2.xyz = t3_vNormal;
+  material.v3.xy = t3_vMapUv;
+}
+}
+
+fragment {
+precision highp float;
+precision highp int;
+struct t3_IncidentLight {
+ vec3 color;
+ vec3 direction;
+ bool visible;
+};
+struct t3_ReflectedLight {
+ vec3 directDiffuse;
+ vec3 directSpecular;
+ vec3 indirectDiffuse;
+ vec3 indirectSpecular;
+};
+struct t3_DirectionalLight {
+  vec3 direction;
+  vec3 color;
+ };
+struct t3_HemisphereLight {
+  vec3 direction;
+  vec3 skyColor;
+  vec3 groundColor;
+ };
+struct t3_LambertMaterial {
+ vec3 diffuseColor;
+ float specularStrength;
+};
+vec4 t3_vAtl;
+float t3_vDmgS;
+uvec4 t3_vFU;
+float t3_vSK;
+vec3 t3_vColor;
+vec2 t3_vMapUv;
+vec3 t3_vLFogT;
+vec3 t3_vLFogI;
+vec3 t3_vNormal;
+vec3 t3_vViewPosition;
+vec4 t3_pc_fragColor;
+mat4 t3_modelMatrix; mat4 t3_modelViewMatrix; mat4 t3_viewMatrix; mat3 t3_normalMatrix; vec3 t3_cameraPosition; bool t3_isOrthographic;
+vec4 t3_arr_uRect(int i) { return vec4(texelFetch(materialParams_arrF, ivec2(i, 0), 0).xyzw); }
+vec4 t3_arr_uCP(int i) { return vec4(texelFetch(materialParams_arrF, ivec2(i, 1), 0).xyzw); }
+const mat3 t3_LINEAR_REC2020_TO_LINEAR_SRGB = mat3(
+ vec3( 1.6605, - 0.1246, - 0.0182 ),
+ vec3( - 0.5876, 1.1329, - 0.1006 ),
+ vec3( - 0.0728, - 0.0083, 1.1187 )
+);
+const mat3 t3_LINEAR_SRGB_TO_LINEAR_REC2020 = mat3(
+ vec3( 0.6274, 0.0691, 0.0164 ),
+ vec3( 0.3293, 0.9195, 0.0880 ),
+ vec3( 0.0433, 0.0113, 0.8956 )
+);
+vec3 t3_vWP;
+float t3_dmgChar = 0.0, dmgDark = 0.0;
+float t3_bGlass = 0.0, bPan = 1.0;
+vec3 t3_bJambN = vec3(0.0);
+float t3_bJamb = 0.0;
+const float t3_PackUpscale = 256. / 255.;
+const float t3_UnpackDownscale = 255. / 256.;
+const float t3_ShiftRight8 = 1. / 256.;
+const float t3_Inv255 = 1. / 255.;
+const vec4 t3_PackFactors = vec4( 1.0, 256.0, 256.0 * 256.0, 256.0 * 256.0 * 256.0 );
+const vec2 t3_UnpackFactors2 = vec2( t3_UnpackDownscale, 1.0 / t3_PackFactors.g );
+const vec3 t3_UnpackFactors3 = vec3( t3_UnpackDownscale / t3_PackFactors.rg, 1.0 / t3_PackFactors.b );
+const vec4 t3_UnpackFactors4 = vec4( t3_UnpackDownscale / t3_PackFactors.rgb, 1.0 / t3_PackFactors.a );
+vec3 t3_fogLiteColor(vec3 vd, float glow) {
+    float c = dot(vd.xz, materialParams.fogLSunH) * inversesqrt(max(dot(vd.xz, vd.xz), 1e-6)), p = max(c, 0.0), p2 = p * p, p4 = p2 * p2;
+    return mix(materialParams.fogLA + c * (materialParams.fogLB + c * materialParams.fogLC) + p4 * p4 * materialParams.fogLP, materialParams.fogLZ, sqrt(clamp(vd.y - 0.03, 0.0, 1.0))) + materialParams.fogLGlow * glow;
+  }
+void t3_fogLiteV(highp vec3 wp, bool black, out vec3 T, out vec3 I) {
+    highp vec3 rd = wp - t3_cameraPosition;
+    highp float d2 = max(dot(rd, rd), 1e-6), ir = inversesqrt(d2), dist = d2 * ir;
+    highp float k = max(materialParams.fogLH.x, 1e-7), dh = rd.y;
+    highp float integ = abs(dh) > 1.0 ? (materialParams.fogLE0 - exp(-k * max(wp.y - materialParams.fogLH.y, -200.0))) / (k * dh) : materialParams.fogLE0;
+    highp float od = materialParams.fogLH.z * dist * clamp(integ, materialParams.fogLH.w, 4.0);
+    highp float fe = clamp(dist * materialParams.fogLF.x - materialParams.fogLF.y, 0.0, 1.0);
+    od += fe * fe * 8.0;
+    vec3 vd = rd * ir;
+    float s = max(dot(vd, materialParams.fogSunDir), 0.0), s2 = s * s, s4 = s2 * s2, s8 = s4 * s4, s16 = s8 * s8, s48 = s16 * s16 * s16;
+    vec3 fc = black ? materialParams.fogSunColor * (s8 * 0.55 + s48 * 0.6) : t3_fogLiteColor(vd, s8 * 0.55 + s48 * 0.6);
+    T = exp2(-od * (black ? vec3(1.442695) : materialParams.fogLExt));
+    I = fc * (1.0 - T);
+  }
+vec3 t3_LinearToneMapping( vec3 color ) {
+ return clamp( materialParams.toneMappingExposure * color, 0.0, 1.0 );
+}
+vec3 t3_ReinhardToneMapping( vec3 color ) {
+ color *= materialParams.toneMappingExposure;
+ return clamp( color / ( vec3( 1.0 ) + color ), 0.0, 1.0 );
+}
+vec3 t3_CineonToneMapping( vec3 color ) {
+ color *= materialParams.toneMappingExposure;
+ color = max( vec3( 0.0 ), color - 0.004 );
+ return pow( ( color * ( 6.2 * color + 0.5 ) ) / ( color * ( 6.2 * color + 1.7 ) + 0.06 ), vec3( 2.2 ) );
+}
+vec3 t3_RRTAndODTFit( vec3 v ) {
+ vec3 a = v * ( v + 0.0245786 ) - 0.000090537;
+ vec3 b = v * ( 0.983729 * v + 0.4329510 ) + 0.238081;
+ return a / b;
+}
+vec3 t3_ACESFilmicToneMapping( vec3 color ) {
+ const mat3 ACESInputMat = mat3(
+  vec3( 0.59719, 0.07600, 0.02840 ), vec3( 0.35458, 0.90834, 0.13383 ),
+  vec3( 0.04823, 0.01566, 0.83777 )
+ );
+ const mat3 ACESOutputMat = mat3(
+  vec3( 1.60475, -0.10208, -0.00327 ), vec3( -0.53108, 1.10813, -0.07276 ),
+  vec3( -0.07367, -0.00605, 1.07602 )
+ );
+ color *= materialParams.toneMappingExposure / 0.6;
+ color = ACESInputMat * color;
+ color = t3_RRTAndODTFit( color );
+ color = ACESOutputMat * color;
+ return clamp( color, 0.0, 1.0 );
+}
+vec3 t3_agxDefaultContrastApprox( vec3 x ) {
+ vec3 x2 = x * x;
+ vec3 x4 = x2 * x2;
+ return + 15.5 * x4 * x2
+  - 40.14 * x4 * x
+  + 31.96 * x4
+  - 6.868 * x2 * x
+  + 0.4298 * x2
+  + 0.1191 * x
+  - 0.00232;
+}
+vec3 t3_AgXToneMapping( vec3 color ) {
+ const mat3 AgXInsetMatrix = mat3(
+  vec3( 0.856627153315983, 0.137318972929847, 0.11189821299995 ),
+  vec3( 0.0951212405381588, 0.761241990602591, 0.0767994186031903 ),
+  vec3( 0.0482516061458583, 0.101439036467562, 0.811302368396859 )
+ );
+ const mat3 AgXOutsetMatrix = mat3(
+  vec3( 1.1271005818144368, - 0.1413297634984383, - 0.14132976349843826 ),
+  vec3( - 0.11060664309660323, 1.157823702216272, - 0.11060664309660294 ),
+  vec3( - 0.016493938717834573, - 0.016493938717834257, 1.2519364065950405 )
+ );
+ const float AgxMinEv = - 12.47393; const float AgxMaxEv = 4.026069;
+ color *= materialParams.toneMappingExposure;
+ color = t3_LINEAR_SRGB_TO_LINEAR_REC2020 * color;
+ color = AgXInsetMatrix * color;
+ color = max( color, 1e-10 ); color = log2( color );
+ color = ( color - AgxMinEv ) / ( AgxMaxEv - AgxMinEv );
+ color = clamp( color, 0.0, 1.0 );
+ color = t3_agxDefaultContrastApprox( color );
+ color = AgXOutsetMatrix * color;
+ color = pow( max( vec3( 0.0 ), color ), vec3( 2.2 ) );
+ color = t3_LINEAR_REC2020_TO_LINEAR_SRGB * color;
+ color = clamp( color, 0.0, 1.0 );
+ return color;
+}
+vec3 t3_NeutralToneMapping( vec3 color ) {
+ const float StartCompression = 0.8 - 0.04;
+ const float Desaturation = 0.15;
+ color *= materialParams.toneMappingExposure;
+ float x = min( color.r, min( color.g, color.b ) );
+ float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
+ color -= offset;
+ float peak = max( color.r, max( color.g, color.b ) );
+ if ( peak < StartCompression ) return color;
+ float d = 1. - StartCompression;
+ float newPeak = 1. - d * d / ( peak + d - StartCompression );
+ color *= newPeak / peak;
+ float g = 1. - 1. / ( Desaturation * ( peak - newPeak ) + 1. );
+ return mix( color, vec3( newPeak ), g );
+}
+vec3 t3_CustomToneMapping( vec3 color ) { return color; }
+vec3 t3_toneMapping( vec3 color ) { return t3_ACESFilmicToneMapping( color ); }
+vec4 t3_LinearTransferOETF( in vec4 value ) {
+ return value;
+}
+vec4 t3_sRGBTransferEOTF( in vec4 value ) {
+ return vec4( mix( pow( value.rgb * 0.9478672986 + vec3( 0.0521327014 ), vec3( 2.4 ) ), value.rgb * 0.0773993808, vec3( lessThanEqual( value.rgb, vec3( 0.04045 ) ) ) ), value.a );
+}
+vec4 t3_sRGBTransferOETF( in vec4 value ) {
+ return vec4( mix( pow( value.rgb, vec3( 0.41666 ) ) * 1.055 - vec3( 0.055 ), value.rgb * 12.92, vec3( lessThanEqual( value.rgb, vec3( 0.0031308 ) ) ) ), value.a );
+}
+vec4 t3_linearToOutputTexel( vec4 value ) {
+ return t3_sRGBTransferOETF( vec4( value.rgb * mat3( 1.0000,-0.0000,-0.0000,-0.0000,1.0000,0.0000,0.0000,0.0000,1.0000 ), value.a ) );
+}
+float t3_luminance( const in vec3 rgb ) {
+ const vec3 weights = vec3( 0.2126, 0.7152, 0.0722 );
+ return dot( weights, rgb );
+}
+float t3_pow2( const in float x ) { return x*x; }
+vec3 t3_pow2( const in vec3 x ) { return x*x; }
+float t3_pow3( const in float x ) { return x*x*x; }
+float t3_pow4( const in float x ) { float x2 = x*x; return x2*x2; }
+float t3_max3( const in vec3 v ) { return max( max( v.x, v.y ), v.z ); }
+float t3_average( const in vec3 v ) { return dot( v, vec3( 0.3333333 ) ); }
+highp float t3_rand( const in vec2 uv ) {
+ const highp float a = 12.9898, b = 78.233, c = 43758.5453;
+ highp float dt = dot( uv.xy, vec2( a,b ) ), sn = mod( dt, 3.141592653589793 );
+ return fract( sin( sn ) * c );
+}
+float t3_precisionSafeLength( vec3 v ) { return length( v ); }
+vec3 t3_transformDirection( in vec3 dir, in mat4 matrix ) {
+ return normalize( ( matrix * vec4( dir, 0.0 ) ).xyz );
+}
+vec3 t3_inverseTransformDirection( in vec3 dir, in mat4 matrix ) {
+ return normalize( ( vec4( dir, 0.0 ) * matrix ).xyz );
+}
+mat3 t3_transposeMat3( const in mat3 m ) {
+ mat3 tmp;
+ tmp[ 0 ] = vec3( m[ 0 ].x, m[ 1 ].x, m[ 2 ].x );
+ tmp[ 1 ] = vec3( m[ 0 ].y, m[ 1 ].y, m[ 2 ].y );
+ tmp[ 2 ] = vec3( m[ 0 ].z, m[ 1 ].z, m[ 2 ].z );
+ return tmp;
+}
+bool t3_isPerspectiveMatrix( mat4 m ) {
+ return m[ 2 ][ 3 ] == - 1.0;
+}
+vec2 t3_equirectUv( in vec3 dir ) {
+ float u = atan( dir.z, dir.x ) * 0.15915494309189535 + 0.5;
+ float v = asin( clamp( dir.y, - 1.0, 1.0 ) ) * 0.3183098861837907 + 0.5;
+ return vec2( u, v );
+}
+vec3 t3_BRDF_Lambert( const in vec3 diffuseColor ) {
+ return 0.3183098861837907 * diffuseColor;
+}
+vec3 t3_F_Schlick( const in vec3 f0, const in float f90, const in float dotVH ) {
+ float fresnel = exp2( ( - 5.55473 * dotVH - 6.98316 ) * dotVH );
+ return f0 * ( 1.0 - fresnel ) + ( f90 * fresnel );
+}
+float t3_F_Schlick( const in float f0, const in float f90, const in float dotVH ) {
+ float fresnel = exp2( ( - 5.55473 * dotVH - 6.98316 ) * dotVH );
+ return f0 * ( 1.0 - fresnel ) + ( f90 * fresnel );
+}
+float t3_dmgH(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+float t3_dmgN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(t3_dmgH(i), t3_dmgH(i + vec3(1, 0, 0)), f.x), mix(t3_dmgH(i + vec3(0, 1, 0)), t3_dmgH(i + vec3(1, 1, 0)), f.x), f.y),
+               mix(mix(t3_dmgH(i + vec3(0, 0, 1)), t3_dmgH(i + vec3(1, 0, 1)), f.x), mix(t3_dmgH(i + vec3(0, 1, 1)), t3_dmgH(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
+vec4 t3_facB(highp uint u) { return vec4(uvec4(u, u >> 8u, u >> 16u, u >> 24u) & 255u); }
+float t3_bh1(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float t3_sqw(float x, float d, float fw) { return mix(step(d, fract(x)), 1.0 - d, smoothstep(0.25, 0.5, fw)); }
+float t3_vn3(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); vec2 o = vec2(1.0, 0.0);
+        float a = mix(mix(t3_bh1(i.xy + i.z * 7.1), t3_bh1(i.xy + o.xy + i.z * 7.1), f.x), mix(t3_bh1(i.xy + o.yx + i.z * 7.1), t3_bh1(i.xy + o.xx + i.z * 7.1), f.x), f.y);
+        float b = mix(mix(t3_bh1(i.xy + (i.z + 1.0) * 7.1), t3_bh1(i.xy + o.xy + (i.z + 1.0) * 7.1), f.x), mix(t3_bh1(i.xy + o.yx + (i.z + 1.0) * 7.1), t3_bh1(i.xy + o.xx + (i.z + 1.0) * 7.1), f.x), f.y);
+        return mix(a, b, f.z); }
+vec3 t3_roomPal(float h) { return h < 0.25 ? vec3(0.86, 0.82, 0.74) : h < 0.45 ? vec3(0.92, 0.9, 0.86) : h < 0.6 ? vec3(0.72, 0.78, 0.8) : h < 0.75 ? vec3(0.8, 0.84, 0.72) : h < 0.88 ? vec3(0.88, 0.76, 0.7) : vec3(0.6, 0.64, 0.7); }
+vec3 t3_fabric(float h) { return h < 0.3 ? vec3(0.9, 0.88, 0.8) : h < 0.5 ? vec3(0.62, 0.18, 0.16) : h < 0.65 ? vec3(0.2, 0.3, 0.5) : h < 0.8 ? vec3(0.85, 0.75, 0.5) : vec3(0.35, 0.45, 0.3); }
+vec3 t3_shopPal(float h) { return h < 0.2 ? vec3(0.03) : h < 0.34 ? vec3(0.03, 0.09, 0.05) : h < 0.46 ? vec3(0.2, 0.02, 0.025) : h < 0.58 ? vec3(0.02, 0.04, 0.12)
+        : h < 0.7 ? vec3(0.75, 0.68, 0.52) : h < 0.82 ? vec3(0.12, 0.13, 0.14) : h < 0.91 ? vec3(0.02, 0.14, 0.13) : vec3(0.45, 0.04, 0.03); }
+vec3 t3_packNormalToRGB( const in vec3 normal ) {
+ return normalize( normal ) * 0.5 + 0.5;
+}
+vec3 t3_unpackRGBToNormal( const in vec3 rgb ) {
+ return 2.0 * rgb.xyz - 1.0;
+}
+vec4 t3_packDepthToRGBA( const in float v ) {
+ if( v <= 0.0 )
+  return vec4( 0., 0., 0., 0. );
+ if( v >= 1.0 )
+  return vec4( 1., 1., 1., 1. );
+ float vuf;
+ float af = modf( v * t3_PackFactors.a, vuf );
+ float bf = modf( vuf * t3_ShiftRight8, vuf );
+ float gf = modf( vuf * t3_ShiftRight8, vuf );
+ return vec4( vuf * t3_Inv255, gf * t3_PackUpscale, bf * t3_PackUpscale, af );
+}
+vec3 t3_packDepthToRGB( const in float v ) {
+ if( v <= 0.0 )
+  return vec3( 0., 0., 0. );
+ if( v >= 1.0 )
+  return vec3( 1., 1., 1. );
+ float vuf;
+ float bf = modf( v * t3_PackFactors.b, vuf );
+ float gf = modf( vuf * t3_ShiftRight8, vuf );
+ return vec3( vuf * t3_Inv255, gf * t3_PackUpscale, bf );
+}
+vec2 t3_packDepthToRG( const in float v ) {
+ if( v <= 0.0 )
+  return vec2( 0., 0. );
+ if( v >= 1.0 )
+  return vec2( 1., 1. );
+ float vuf;
+ float gf = modf( v * 256., vuf );
+ return vec2( vuf * t3_Inv255, gf );
+}
+float t3_unpackRGBAToDepth( const in vec4 v ) {
+ return dot( v, t3_UnpackFactors4 );
+}
+float t3_unpackRGBToDepth( const in vec3 v ) {
+ return dot( v, t3_UnpackFactors3 );
+}
+float t3_unpackRGToDepth( const in vec2 v ) {
+ return v.r * t3_UnpackFactors2.r + v.g * t3_UnpackFactors2.g;
+}
+vec4 t3_pack2HalfToRGBA( const in vec2 v ) {
+ vec4 r = vec4( v.x, fract( v.x * 255.0 ), v.y, fract( v.y * 255.0 ) );
+ return vec4( r.x - r.y / 255.0, r.y, r.z - r.w / 255.0, r.w );
+}
+vec2 t3_unpackRGBATo2Half( const in vec4 v ) {
+ return vec2( v.x + ( v.y / 255.0 ), v.z + ( v.w / 255.0 ) );
+}
+float t3_viewZToOrthographicDepth( const in float viewZ, const in float near, const in float far ) {
+ return ( viewZ + near ) / ( near - far );
+}
+float t3_orthographicDepthToViewZ( const in float depth, const in float near, const in float far ) {
+ return depth * ( near - far ) - near;
+}
+float t3_viewZToPerspectiveDepth( const in float viewZ, const in float near, const in float far ) {
+ return ( ( near + viewZ ) * far ) / ( ( far - near ) * viewZ );
+}
+float t3_perspectiveDepthToViewZ( const in float depth, const in float near, const in float far ) {
+ return ( near * far ) / ( ( far - near ) * depth - far );
+}
+float t3_G_BlinnPhong_Implicit( ) {
+ return 0.25;
+}
+float t3_D_BlinnPhong( const in float shininess, const in float dotNH ) {
+ return 0.3183098861837907 * ( shininess * 0.5 + 1.0 ) * pow( dotNH, shininess );
+}
+vec3 t3_BRDF_BlinnPhong( const in vec3 lightDir, const in vec3 viewDir, const in vec3 normal, const in vec3 specularColor, const in float shininess ) {
+ vec3 halfDir = normalize( lightDir + viewDir );
+ float dotNH = clamp( dot( normal, halfDir ), 0.0, 1.0 );
+ float dotVH = clamp( dot( viewDir, halfDir ), 0.0, 1.0 );
+ vec3 F = t3_F_Schlick( specularColor, 1.0, dotVH );
+ float G = t3_G_BlinnPhong_Implicit( );
+ float D = t3_D_BlinnPhong( shininess, dotNH );
+ return F * ( G * D );
+}
+vec3 t3_shGetIrradianceAt( in vec3 normal, in vec3 shCoefficients[ 9 ] ) {
+ float x = normal.x, y = normal.y, z = normal.z;
+ vec3 result = shCoefficients[ 0 ] * 0.886227;
+ result += shCoefficients[ 1 ] * 2.0 * 0.511664 * y;
+ result += shCoefficients[ 2 ] * 2.0 * 0.511664 * z;
+ result += shCoefficients[ 3 ] * 2.0 * 0.511664 * x;
+ result += shCoefficients[ 4 ] * 2.0 * 0.429043 * x * y;
+ result += shCoefficients[ 5 ] * 2.0 * 0.429043 * y * z;
+ result += shCoefficients[ 6 ] * ( 0.743125 * z * z - 0.247708 );
+ result += shCoefficients[ 7 ] * 2.0 * 0.429043 * x * z;
+ result += shCoefficients[ 8 ] * 0.429043 * ( x * x - y * y );
+ return result;
+}
+vec3 t3_getLightProbeIrradiance( const in vec3 lightProbe[ 9 ], const in vec3 normal ) {
+ vec3 worldNormal = t3_inverseTransformDirection( normal, t3_viewMatrix );
+ vec3 irradiance = t3_shGetIrradianceAt( worldNormal, lightProbe );
+ return irradiance;
+}
+vec3 t3_getAmbientLightIrradiance( const in vec3 ambientLightColor ) {
+ vec3 irradiance = ambientLightColor;
+ return irradiance;
+}
+float t3_getDistanceAttenuation( const in float lightDistance, const in float cutoffDistance, const in float decayExponent ) {
+ float distanceFalloff = 1.0 / max( pow( lightDistance, decayExponent ), 0.01 );
+ if ( cutoffDistance > 0.0 ) {
+  distanceFalloff *= t3_pow2( clamp( 1.0 - t3_pow4( lightDistance / cutoffDistance ), 0.0, 1.0 ) );
+ }
+ return distanceFalloff;
+}
+float t3_getSpotAttenuation( const in float coneCosine, const in float penumbraCosine, const in float angleCosine ) {
+ return smoothstep( coneCosine, penumbraCosine, angleCosine );
+}
+void t3_getDirectionalLightInfo( const in t3_DirectionalLight directionalLight, out t3_IncidentLight light ) {
+  light.color = directionalLight.color;
+  light.direction = directionalLight.direction;
+  light.visible = true;
+ }
+vec3 t3_getHemisphereLightIrradiance( const in t3_HemisphereLight hemiLight, const in vec3 normal ) {
+  float dotNL = dot( normal, hemiLight.direction );
+  float hemiDiffuseWeight = 0.5 * dotNL + 0.5;
+  vec3 irradiance = mix( hemiLight.groundColor, hemiLight.skyColor, hemiDiffuseWeight );
+  return irradiance;
+ }
+void t3_RE_Direct_Lambert( const in t3_IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in t3_LambertMaterial material, inout t3_ReflectedLight reflectedLight ) {
+ float dotNL = clamp( dot( geometryNormal, directLight.direction ), 0.0, 1.0 );
+ vec3 irradiance = dotNL * directLight.color;
+ reflectedLight.directDiffuse += irradiance * t3_BRDF_Lambert( material.diffuseColor );
+}
+void t3_RE_IndirectDiffuse_Lambert( const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in t3_LambertMaterial material, inout t3_ReflectedLight reflectedLight ) {
+ reflectedLight.indirectDiffuse += irradiance * t3_BRDF_Lambert( material.diffuseColor );
+}
+void t3_main() {
+ vec4 diffuseColor = vec4( materialParams.diffuse, materialParams.opacity );
+ t3_ReflectedLight reflectedLight = t3_ReflectedLight( vec3( 0.0 ), vec3( 0.0 ), vec3( 0.0 ), vec3( 0.0 ) );
+ vec3 totalEmissiveRadiance = materialParams.emissive;
+        t3_vWP = t3_cameraPosition - t3_vViewPosition * mat3(t3_viewMatrix);
+        float ci = floor(t3_vAtl.x + 0.5), ly = t3_vAtl.z / 4.0 - 4.0;
+        vec2 muv = t3_vMapUv; vec3 bTint = t3_vColor;
+        vec2 dUx = dFdx(t3_vMapUv), dUy = dFdy(t3_vMapUv), dLx = vec2(dUx.x, dFdx(ly)), dLy = vec2(dUy.x, dFdy(ly));
+        float fBand = -1.0, fTop = -1.0, fShade = 1.0, fCorn = 0.0, fAwn = 0.0, fFlood = 0.0; vec3 awnC = vec3(0.0);
+        float fpB = max(max(length(dUx), length(dUy)), 1e-4);
+        if (ci > 63.5) {
+          int pid = int(ci);
+          vec4 f0 = t3_facB(t3_vFU.x), f1 = t3_facB(t3_vFU.y), f2 = t3_facB(t3_vFU.z) / 255.0, f3 = t3_facB(t3_vFU.w) / 255.0;
+          float gH = f1.x / 20.0, bH = f1.y / 80.0, b0 = floor(t3_vMapUv.x); int fl = int(f1.w + 0.5);
+          float shopH = t3_vAtl.y * 0.37 + ci;
+          ci = f0.x; fFlood = float((fl & 64) != 0);
+          bool door0 = b0 == 0.0 && f0.z < 254.5, door2 = f1.z > 0.5 && f0.w < 254.5 && mod(b0, f1.z) < 0.5;
+          if ((fl & 32) != 0 && door0 && t3_vMapUv.y < 1.0) ci = f0.z;
+          else if (ly < gH && gH > 0.0) {
+            float gs = (fl & 1) != 0 ? 1.0 / 3.0 : 1.0 / gH;
+            muv = vec2(t3_vMapUv.x, max(ly, 0.0) * gs); dUx = dLx * vec2(1.0, gs); dUy = dLy * vec2(1.0, gs);
+            ci = f0.y;
+            if (door0) ci = f0.z; else if (door2) ci = f0.w;
+            if ((fl & 2) != 0) {
+              bTint = t3_shopPal(t3_bh1(vec2(shopH, floor((b0 + 1.0) / 3.0)))); float sk = floor((b0 + 1.0) / 3.0);
+              if (t3_bh1(vec2(sk + 0.5, t3_vAtl.y * 1.37 + 11.0)) < 0.45 && dot(t3_vViewPosition, t3_vViewPosition) > materialParams.uProf.w) { fAwn = 1.0;
+                awnC = t3_shopPal(t3_bh1(vec2(sk, t3_vAtl.y + 3.1))); }
+            } else if ((fl & 4) != 0) bTint = f3.rgb;
+            if (bH > 0.0) fShade = 1.0 - 0.4 * smoothstep(gH - 0.35, gH, ly);
+          }
+          if (bH > 0.0 && ly >= gH && ly < gH + bH) { fBand = (ly - gH) / bH; ci = floor(f2.w * 255.0 + 0.5); bTint = (fl & 8) != 0 ? f2.rgb : t3_vColor; }
+          float tv = t3_vMapUv.y - t3_vAtl.w;
+          if (t3_vAtl.w > 0.5 && tv > -0.12) {
+            if (tv < 0.0) { if ((fl & 16) != 0) fShade *= 1.0 - 0.45 * smoothstep(-0.12, 0.0, tv); }
+            else { ci = floor(f3.w * 255.0 + 0.5); fTop = tv; fCorn = float((fl & 16) != 0); if ((fl & 8) != 0) bTint = f2.rgb; }
+          }
+        }
+        int ii = int(ci);
+        vec2 cxy = vec2(mod(ci, 8.0), floor(ci / 8.0 + 0.01));
+        vec2 fu = fract(muv), bay = floor(muv);
+        const float CCF = 0.87500, PADF = 0.06250;
+        vec2 gdx = dUx * vec2(CCF / 8.0, CCF / 8.0), gdy = dUy * vec2(CCF / 8.0, CCF / 8.0);
+        {
+          vec2 ts = vec2(1024.0, 1024.0); float gm = max(length(gdx * ts), length(gdy * ts)), lim = ts.x / 8.0 / 16.0;
+          if (gm > lim) { gdx *= lim / gm; gdy *= lim / gm; } }
+        vec4 rc = t3_arr_uRect(int(ii)), cp = t3_arr_uCP(int(ii));
+        vec2 suv = fu; float inWin = 0.0; vec3 rdT = vec3(0.0, 0.0, -1.0);
+        vec3 Ng = normalize(t3_vNormal);
+        vec3 Tt = vec3(1.0, 0.0, 0.0), Bt = vec3(0.0, 1.0, 0.0);
+        vec2 fuc = clamp(suv, 0.0, 1.0) * CCF + PADF;
+        vec2 auv = vec2((cxy.x + fuc.x) / 8.0, 1.0 - (cxy.y + 1.0 - fuc.y) / 8.0);
+        vec4 bTex = textureGrad(materialParams_map, auv, gdx, gdy);
+        vec4 bDat = vec4(clamp(1.0 - 2.0 * bTex.a, 0.0, 1.0), clamp(2.0 * bTex.a - 1.0, 0.0, 1.0), 1.0, 1.0); bTex.a = 1.0;
+        float pf = smoothstep(0.3, 0.6, fpB), fpF = max(abs(dUx.y), abs(dUy.y)) + 1e-4, fh = clamp(rc.w - rc.y, 0.0, 1.0);
+        vec2 fy = muv.y - rc.y + vec2(0.5, -0.5) * fpF, fF = floor(fy) * fh + clamp(fract(fy), 0.0, fh);
+        float fb = mix((fF.x - fF.y) / fpF, fh, smoothstep(0.5, 1.0, fpF));
+        vec4 bAs = texelFetch(materialParams_tAvg, ivec2(ii, 0), 0), bAb = texelFetch(materialParams_tAvg, ivec2(ii, 2), 0);
+        vec2 bAv = floor(vec2(bAs.a, bAb.a) * 255.0 + 0.5), bAw = floor(bAv / 16.0), bAt = bAv - 16.0 * bAw;
+        bTex.rgb = mix(bTex.rgb, mix(bAs.rgb, bAb.rgb, fb), pf); bDat.rg = mix(bDat.rg, mix(vec2(bAw.x, bAt.x), vec2(bAw.y, bAt.y), fb) / 15.0, pf);
+        float winM = bDat.r * (1.0 - step(0.5, t3_bJamb));
+        float seed = t3_vAtl.y;
+        diffuseColor.rgb *= bTex.rgb; diffuseColor.a *= bTex.a;
+        float wn = 0.5;
+        diffuseColor.rgb *= mix(vec3(1.0), bTint, bDat.g);
+        diffuseColor.rgb *= fShade;
+        float awnB = 0.0;
+        if (fAwn > 0.5) { if (fu.y > 0.656 && fu.y < 0.82) { awnB = 1.0; winM = 0.0; diffuseColor.rgb = mix(awnC, vec3(0.8, 0.78, 0.72), t3_sqw(muv.x * 7.0, 0.5, fpB * 7.0)) * (0.85 + 0.15 * smoothstep(0.656, 0.7, fu.y)); } else if (fu.y > 0.5 && fu.y <= 0.656) diffuseColor.rgb *= 0.55 + 0.45 * smoothstep(0.5, 0.656, 0.5 + 0.656 - fu.y); }
+        if (fTop >= 0.0 && fCorn > 0.5) {
+          if (fTop < 0.06) diffuseColor.rgb *= 0.72 + 0.28 * t3_sqw(t3_vMapUv.x * 12.0, 0.5, fpB * 12.0);
+          else if (fTop < 0.2) diffuseColor.rgb *= 1.0 - 0.35 * (1.0 - t3_sqw(t3_vMapUv.x * 4.0, 0.14, fpB * 4.0));
+          else if (fTop < 0.23) diffuseColor.rgb *= 0.55;
+        }
+        vec3 wN = normalize((vec4(Ng, 0.0) * t3_viewMatrix).xyz);
+        float wall = 1.0 - smoothstep(0.35, 0.7, abs(wN.y));
+        float ground = smoothstep(0.85, 0.95, wN.y) * step(ly, 0.6);
+        float seedK = t3_vSK;
+        diffuseColor.rgb *= 0.92 + 0.16 * seedK - 0.08 * wn * (1.0 - winM);
+        diffuseColor.rgb *= 1.0 - wall * (1.0 - smoothstep(0.0, 0.8, ly)) * 0.35 * (1.0 - winM);
+        float roof = smoothstep(0.3, 0.6, wN.y) * (1.0 - ground) * step(0.6, ly);
+        if (t3_bJamb > 0.0) diffuseColor.rgb *= t3_bJamb;
+        diffuseColor.rgb *= 1.0 - 0.7 * cp.w * (1.0 - winM);
+        diffuseColor.rgb *= 1.0 - 0.82 * t3_dmgChar;
+float specularStrength;
+ specularStrength = 1.0;
+float faceDirection = gl_FrontFacing ? 1.0 : - 1.0;
+ vec3 normal = normalize( t3_vNormal );
+vec3 nonPerturbedNormal = normal;
+        float nightK = materialParams.emissive.r * (1.0 - dmgDark);
+        vec2 wid = bay + vec2(seed * 0.618, ci * 0.37);
+        float wh = 0.0, wh2 = 0.0, wh3 = 0.0, bS = 0.0, far = 0.0;
+        vec3 rad = vec3(0.0);
+        if (winM > 0.01) {
+          if (cp.z > 1.5 && cp.z < 3.5) {
+            rad = (cp.z > 2.5 ? bTex.rgb * 3.0 : bTex.rgb * vec3(1.0, 0.7, 0.42) * 0.45) * nightK * smoothstep(0.2, 0.5, materialParams.uDark)
+               + (cp.z > 2.5 ? bTex.rgb * 0.4 * materialParams.uDay : vec3(0.0));
+          } else {
+            float shop = step(0.5, cp.z) * step(cp.z, 1.5), office = step(3.5, cp.z);
+            wh = mix(t3_bh1(wid), 0.5, pf);
+            float fres = 1.0 - abs(dot(Ng, normalize(t3_vViewPosition)));
+            vec3 skyG = materialParams.uLeanK.z * materialParams.uLeanSky * materialParams.uDay * (0.1 + 0.35 * fres * fres) * (0.85 + 0.3 * wh);
+            rad = skyG;
+            if (materialParams.uDark > 0.08) {
+            wh2 = t3_bh1(wid + 17.3); wh3 = t3_bh1(wid + 41.9); bS = t3_bh1(vec2(seed, 5.3)); far = smoothstep(1.2, 4.0, fpB);
+            float isOff = office;
+            if (ii == 11 || ii == 39) isOff = max(isOff, materialParams.uProf.x * step(0.5, t3_bh1(vec2(seed, 8.1))));
+            float occ = shop > 0.5 ? mix(materialParams.uLit.z, 0.95, float(ii == 58)) : mix(materialParams.uLit.x, materialParams.uLit.y, isOff);
+            occ = clamp(occ * (0.55 + 0.9 * bS), 0.0, 1.0);
+            float uw = shop > 0.5 ? 3.0 : isOff > 0.5 ? 3.0 + floor(t3_bh1(vec2(seed, bay.y)) * 6.0) : 2.0 + floor(bS * 2.0);
+            vec2 unit = vec2(floor((bay.x + floor(t3_bh1(vec2(bay.y, seed + 2.0)) * uw)) / uw), bay.y);
+            float uh = t3_bh1(unit + vec2(seed * 1.37, 3.1));
+            float on = max(step(uh, occ), isOff * step(t3_bh1(vec2(bay.y + 0.5, seed + 9.0)), occ * 0.3));
+            on *= step(isOff > 0.5 || shop > 0.5 ? 0.06 : 0.3, wh3);
+            on *= step(t3_bh1(unit + 7.7) * 0.85 + 0.08, materialParams.uDark);
+            float ct = t3_bh1(unit + 2.3);
+            vec3 lampC = ct < 0.55 ? vec3(1.0, 0.62, 0.34) : ct < 0.85 ? vec3(1.0, 0.74, 0.5) : vec3(1.0, 0.88, 0.74);
+            if (isOff > 0.5) lampC = ct < 0.55 ? vec3(1.0, 0.84, 0.62) : ct < 0.85 ? vec3(1.0, 0.92, 0.8) : vec3(0.88, 0.94, 1.0);
+            if (shop > 0.5) lampC = vec3(1.0, 0.88, 0.72);
+            lampC = mix(lampC, vec3(1.0, 0.64, 0.36), materialParams.uProf.y * (1.0 - shop));
+            vec3 alb = t3_roomPal(wh2);
+            rad = skyG + alb * lampC * on * nightK * (isOff > 0.5 ? 0.3 : 0.22) * (0.6 + 0.4 * shop);
+            vec3 lampM = isOff > 0.5 ? vec3(1.0, 0.87, 0.7) : shop > 0.5 ? vec3(1.0, 0.88, 0.72) : vec3(1.0, 0.68, 0.42);
+            float onM = occ * (isOff > 0.5 || shop > 0.5 ? 0.94 : 0.7) * clamp((materialParams.uDark - 0.08) / 0.85, 0.0, 1.0);
+            rad = mix(rad, skyG + lampM * onM * nightK * 0.45 * (0.6 + 0.4 * shop), far);
+            }
+            diffuseColor.rgb = mix(vec3(0.015), diffuseColor.rgb, pf * (1.0 - winM));
+          }
+        }
+        if (winM > 0.5 && cp.z > 3.5) {
+          vec3 tintN = t3_vColor / max(max(t3_vColor.r, t3_vColor.g), max(t3_vColor.b, 1e-3));
+          float fres = 1.0 - abs(dot(Ng, normalize(t3_vViewPosition)));
+          diffuseColor.rgb = t3_vColor * 0.09 * bPan;
+          rad = rad * mix(0.6, 0.12, materialParams.uDay) + materialParams.uLeanK.y * materialParams.uLeanSky * materialParams.uDay * mix(tintN * 0.35, vec3(0.9), fres * fres * fres) * (0.9 + 0.2 * mix(t3_bh1(vec2(bay.y, seed)), 0.5, pf));
+        }
+        vec3 bLit = vec3(0.0);
+        if (fFlood > 0.5) {
+          float tvF = t3_vAtl.w > 0.5 ? t3_vMapUv.y - t3_vAtl.w : -3.0, fg = tvF > 0.0 ? 0.8 : mix(1.0, 0.45, smoothstep(-5.0, 0.0, tvF));
+          vec3 flc = t3_bh1(vec2(seed, 21.0)) < 0.7 ? vec3(1.0, 0.84, 0.62) : vec3(0.86, 0.93, 1.0);
+          bLit += flc * fg * 1.1 * materialParams.uLit.w * smoothstep(0.3, 0.65, materialParams.uDark);
+        }
+        bLit += vec3(1.0, 0.78, 0.52) * materialParams.uProf.x * wall * exp(-max(ly, 0.0) * 0.6) * 0.1 * smoothstep(0.3, 0.6, materialParams.uDark);
+        totalEmissiveRadiance = rad * winM + diffuseColor.rgb * bLit * nightK * (1.0 - winM);
+t3_LambertMaterial material;
+material.diffuseColor = diffuseColor.rgb;
+material.specularStrength = specularStrength;
+vec3 geometryPosition = - t3_vViewPosition;
+vec3 geometryNormal = normal;
+vec3 geometryViewDir = ( t3_isOrthographic ) ? vec3( 0, 0, 1 ) : normalize( t3_vViewPosition );
+vec3 geometryClearcoatNormal = vec3( 0.0 );
+t3_IncidentLight directLight;
+ t3_DirectionalLight directionalLight;
+  directionalLight = t3_DirectionalLight(materialParams.directionalLights_0_direction, materialParams.directionalLights_0_color);
+  t3_getDirectionalLightInfo( directionalLight, directLight );
+  t3_RE_Direct_Lambert( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+ vec3 iblIrradiance = vec3( 0.0 );
+ vec3 irradiance = t3_getAmbientLightIrradiance( materialParams.ambientLightColor );
+   irradiance += t3_getHemisphereLightIrradiance( t3_HemisphereLight(materialParams.hemisphereLights_0_direction, materialParams.hemisphereLights_0_skyColor, materialParams.hemisphereLights_0_groundColor), geometryNormal );
+        irradiance += materialParams.uLeanK.x * materialParams.uLeanSky;
+ t3_RE_IndirectDiffuse_Lambert( irradiance, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+ vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance;
+diffuseColor.a = 1.0;
+t3_pc_fragColor = vec4( outgoingLight, diffuseColor.a );
+ t3_pc_fragColor.rgb = t3_toneMapping( t3_pc_fragColor.rgb );
+t3_pc_fragColor = t3_linearToOutputTexel( t3_pc_fragColor );
+      t3_pc_fragColor.rgb = t3_pc_fragColor.rgb * t3_vLFogT + t3_vLFogI;
+}
+void material(inout MaterialInputs material) {
+  prepareMaterial(material);
+  t3_viewMatrix = getViewFromWorldMatrix() * mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(-getUserWorldFromWorldMatrix()[3].xyz, 1.0));
+  t3_cameraPosition = getUserWorldFromWorldMatrix()[3].xyz;
+  t3_isOrthographic = false;
+  t3_modelMatrix = getUserWorldFromWorldMatrix();
+  t3_normalMatrix = mat3(getViewFromWorldMatrix());
+  t3_modelViewMatrix = getViewFromWorldMatrix();
+  t3_vAtl = vec4(variable_v0.xyzw);
+  t3_vColor = vec3(variable_v1.xyz);
+  t3_vDmgS = variable_v1.w;
+  t3_vNormal = vec3(variable_v2.xyz);
+  t3_vMapUv = vec2(variable_v3.xy);
+  t3_vViewPosition = -(getViewFromWorldMatrix() * vec4(getWorldPosition(), 1.0)).xyz;
+  { float fci = floor(t3_vAtl.x + 0.5); t3_vSK = fract(sin(dot(vec2(floor(t3_vAtl.y + 0.5), 3.7), vec2(12.9898, 78.233))) * 43758.5453); t3_vFU = uvec4(0u); if (fci > 63.5) t3_vFU = texelFetch(materialParams_tFacU, ivec2(0, int(fci)), 0); }
+  { highp vec3 fogP = getUserWorldPosition(); vec3 fogT = vec3(1.0), fogI = vec3(0.0); if (materialParams.fogNear < 0.0) { if (materialParams.fogLite > 0.5) t3_fogLiteV(fogP, false, fogT, fogI); } else { fogT = vec3(1.0 - smoothstep(materialParams.fogNear, materialParams.fogFar, t3_vViewPosition.z)); fogI = materialParams.fogColor * (1.0 - fogT); } t3_vLFogT = fogT; t3_vLFogI = fogI; }
+  t3_main();
+  material.baseColor = vec4(t3_pc_fragColor.rgb, 1.0);
+}
+}
