@@ -48,7 +48,7 @@ const HELD = { city: null, gfx: null }; // (the city whose meshes are in the cor
 const SUB_CTX = {}; // (the sub-layers' contexts: shown or not)
 
 // the quaternion of the shortest arc from +Z to n (xyz, int8 or float): Filament's TANGENTS, i16x4 normalized
-function quats(N, first, n, out) {
+export function quats(N, first, n, out) {
   for (let v = 0; v < n; v++) {
     const i = (first + v) * 3; let x = N[i], y = N[i + 1], z = N[i + 2]; const l = Math.hypot(x, y, z) || 1; x /= l; y /= l; z /= l;
     const o = v * 4;
@@ -103,7 +103,7 @@ function canvasRows(cv) {
   return out;
 }
 // the facade programs' words (FAC_UTEX, RGBA32UI 1 x NFAC) as building_low's float table: texel 0 the low halves, 1 the high
-function facHalves() {
+export function facHalves() {
   const U = FAC_UTEX.image.data, out = new Float32Array(NFAC * 2 * 4);
   for (let r = 0; r < NFAC; r++) for (let c = 0; c < 4; c++) { const w = U[r * 4 + c]; out[r * 8 + c] = w & 0xffff; out[r * 8 + 4 + c] = w >>> 16; }
   return out;

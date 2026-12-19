@@ -80,7 +80,7 @@ function texMatrix(t) {
 // a three geometry range -> the material's vertex layout (attributes: vehicle_low.mat's header). parts: per vertex
 // part row (or a constant). Returns { buffers, attributes, n }
 const _q = new THREE.Quaternion(), _z = new THREE.Vector3(0, 0, 1), _n = new THREE.Vector3();
-function layout(g, ranges, opts) {
+export function layout(g, ranges, opts) {
   const A = g.attributes, n = ranges.reduce((s, r) => s + r.vc, 0);
   const pos = new Float32Array(n * 3), tan = new Int16Array(n * 4), uv0 = new Float32Array(n * 2), uv1 = new Float32Array(n * 2), cu = new Float32Array(n * 20);
   const get = (a, i, k, d) => (a ? (k < a.itemSize ? a.getComponent(i, k) : d) : d);
@@ -115,7 +115,7 @@ function layout(g, ranges, opts) {
   ];
   return { buffers: [pos, tan, uv0, uv1, cu], attributes, n };
 }
-function indicesOf(g, ranges, n) {
+export function indicesOf(g, ranges, n) {
   const ix = g.index, total = ranges.reduce((s, r) => s + (ix ? r.ic : r.vc), 0), I = n > 65535 ? new Uint32Array(total) : new Uint16Array(total);
   let o = 0, base = 0;
   for (const r of ranges) {
@@ -129,7 +129,7 @@ function indicesOf(g, ranges, n) {
 // ---------------- the layer's state ----------------
 function S0(ctx) { return ctx.veh; }
 
-async function setup(ctx) {
+export async function setup(ctx) {
   const g = ctx.gfx;
   const V = (ctx.veh = { mats: {}, tex: new Map(), built: null, ms: 0, frames: 0, uploads: 0, bytes: 0, builds: 0, live: { ms: 0, updates: 0, meshUploads: 0, bytes: 0, texMs: 0, texUpdates: 0, texUploads: 0, texBytes: 0 } });
   V.mats.opaque = await ctx.material('vehicle_low');
@@ -166,7 +166,7 @@ function coreTexture(ctx, t, own) {
 }
 
 // the material instance for a three material (a batch's, or an evicted mesh's)
-function makeInstance(ctx, m, own, mode) {
+export function makeInstance(ctx, m, own, mode) {
   const V = S0(ctx), g = ctx.gfx, { U, f, src } = harvest(m);
   const blend = !!m.transparent || f.nav;
   const mi = ctx.instance(blend ? V.mats.blend : mode === 'clip' ? V.mats.clip : mode === 'a' ? V.mats.a : V.mats.opaque);
@@ -211,7 +211,7 @@ function put(ctx, I, name, type, v) {
   const p = I.sent.get(name); if (p && p.length === v.length && p.every((x, i) => x === v[i])) return;
   I.sent.set(name, v); ctx.gfx.setParam(I.mi, name, type, v);
 }
-function frameParams(ctx, I) {
+export function frameParams(ctx, I) {
   const U = I.U, f = I.f, m = I.m, c = m.color;
   if (c) put(ctx, I, 'diffuse', 'float4', [c.r, c.g, c.b, m.opacity ?? 1]); /* (animated: a rotor disc's opacity) */
   put(ctx, I, 'fC', 'float4', [f.grime ? U.uGrime.value : 0, f.cabin ? 1 : 0, f.relief ? 1 : 0, f.heat ? 1 : 0]);
