@@ -1,0 +1,27 @@
+material {
+    name : sg_c2_globals,
+    shadingModel : unlit,
+    culling : none,
+    vertexDomain : device,
+    depthWrite : false,
+    depthCulling : false,
+    requires : [ uv0 ],
+    parameters : [
+        { type : sampler2d, name : gGlobals, precision : high },
+        { type : float4, name : tint },
+        { type : float, name : which }
+    ]
+}
+
+fragment {
+    /* C2 test of the globals convention (gfx/INTERFACE.md section 7): slots 0-3 are Filament's per-view material
+       globals; every slot 0-15 is also a texel of the core's globals texture `gGlobals` (bound by the core). */
+    vec4 sgGlobal(int k) { return texelFetch(materialParams_gGlobals, ivec2(k, 0), 0); }
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec4 g = materialParams.which < 0.5 ? getMaterialGlobal0()
+               : materialParams.which < 1.5 ? getMaterialGlobal3()
+               : sgGlobal(int(materialParams.which));
+        material.baseColor = vec4(g.rgb * materialParams.tint.rgb, 1.0);
+    }
+}

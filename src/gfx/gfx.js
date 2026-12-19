@@ -15,7 +15,15 @@ export const OP = {
   CAMERA: 0x0201, CLEAR: 0x0202, VIEW_LAYERS: 0x0203, VIEWPORT: 0x0204,
   XFORM_LIST: 0x0210, XFORM_RANGE: 0x0211, VISIBILITY: 0x0212, DRAW_RANGE: 0x0213, DRAW_ORDER: 0x0214, DRAW_LAYERS: 0x0215,
   GLOBALS: 0x0220, STATS_CONFIG: 0x0230,
+  /* C2: textures, targets, views, readback */
+  SAMPLER_LIMITS: 0x0114, TARGET_CREATE: 0x0170, TARGET_DESTROY: 0x0171, READBACK: 0x0172,
+  VIEW_CREATE: 0x0180, VIEW_DESTROY: 0x0181, VIEW_RENDER: 0x0182,
 };
+/* C2: global slots (skygfx.h SgGlobalId). PROVISIONAL names: S1 sets the final ones; rename here, in skygfx.h and in
+   gfx/INTERFACE.md section 7 only. Slots 0-3 are also Filament's per-view material globals (getMaterialGlobal0..3). */
+export const GLOBAL = { sunDir: 0, sunColor: 1, fogColor: 2, viewParams: 3, fogParams: 4, ambientSky: 5, ambientGround: 6,
+  time: 7, weather: 8, cameraOrigin: 9 };
+export const CAP = { floatLinear: 1, colorFloat: 2, webUpload: 4, anisotropy: 8 };
 export const SLOT = { position: 0, tangents: 1, color: 2, uv0: 3, uv1: 4, boneIndices: 5, boneWeights: 6,
   custom0: 8, custom1: 9, custom2: 10, custom3: 11, custom4: 12, custom5: 13, custom6: 14, custom7: 15 };
 const KIND = { f32: 0, f16: 1, i8: 2, u8: 3, i16: 4, u16: 5, i32: 6, u32: 7 };
@@ -25,7 +33,8 @@ const PRIM = { points: 0, lines: 1, lineStrip: 3, triangles: 4, triangleStrip: 5
 export const PARAM = { float: 1, float2: 2, float3: 3, float4: 4, int: 5, int2: 6, int3: 7, int4: 8,
   uint: 9, uint2: 10, uint3: 11, uint4: 12, bool: 13, mat3: 14, mat4: 15 };
 const PARAM_WORDS = [0, 1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4, 1, 9, 16];
-const TEXFMT = { rgba8: 1, srgba8: 2 };
+export const TEXFMT = { rgba8: 1, srgba8: 2, rgba16f: 3, rgba32f: 4, r8: 5, rg8: 6, r32f: 7, rgba32ui: 8, depth24: 9, r16f: 10, rg16f: 11, depth32f: 12 };
+const TEX_BPP = [0, 4, 4, 8, 16, 1, 2, 4, 16, 4, 2, 4, 4];
 export const SAMPLER = { /* min (bits 0-2), mag (3), wrap s (4-5), t (6-7), r (8-9), anisotropy log2 (10-12) */
   make({ min = 'linear', mag = 'linear', wrapS = 'clamp', wrapT = 'clamp', wrapR = 'clamp', anisotropy = 1 } = {}) {
     const MIN = { nearest: 0, linear: 1, nearestMipNearest: 2, linearMipNearest: 3, nearestMipLinear: 4, linearMipLinear: 5 }, W = { clamp: 0, repeat: 1, mirror: 2 };
@@ -38,7 +47,7 @@ const DEPTH_FUNC = { lequal: 0, less: 1, gequal: 2, greater: 3, equal: 4, notequ
 const TRANSPARENCY = { default: 0, twoPassesTwoSides: 1, twoPassesOneSide: 2 };
 /* C2h: Material::compile variant bits (Filament's UserVariantFilterBit); 0 = all */
 export const VARIANT = { directionalLighting: 0x01, dynamicLighting: 0x02, shadowReceiver: 0x04, skinning: 0x08, fog: 0x10, vsm: 0x20, ssr: 0x40, stereo: 0x80, motionVectors: 0x100 };
-export const EV = { ERROR: 0x0901, READBACK: 0x0902, COMPILED: 0x0903, FRAME_DONE: 0x0904, CONTEXT: 0x0905 };
+export const EV = { ERROR: 0x0901, READBACK: 0x0902, COMPILED: 0x0903, FRAME_DONE: 0x0904, CONTEXT: 0x0905, CAPS: 0x0906 };
 const ERR = { '-1': 'PACKET', '-2': 'RECORD', '-3': 'UNKNOWN_OP', '-4': 'UNSUPPORTED', '-5': 'ID', '-6': 'LIVE', '-7': 'DEAD', '-8': 'IN_USE', '-9': 'VALUE', '-10': 'FILAMENT', '-11': 'STATE' };
 
 /* ---------------- packet writer (portable bytes: what would cross a native bridge) ---------------- */
@@ -76,12 +85,19 @@ class Ids {
   release(id) { if (id > 0 && id < this.next && !this.freed.has(id)) { this.free.push(id); this.freed.add(id); } }
   /* a destroy the core refused: the id is still live there, so it must not be handed out again */
   reclaim(id) { if (this.freed.delete(id)) this.free.splice(this.free.lastIndexOf(id), 1); }
+  /* a contiguous block [first, first + count) never handed out before (tile blobs, INTERFACE.md section 9). Ids of
+     the block are given back one by one with release() as the objects are destroyed. */
+  reserve(count) { const first = this.next; this.next += count; return first; }
 }
 
-/* onEvent(e): every non-error event ({ type: 'compiled' | 'frameDone' | 'context', ... }); the last 1000 are in gfx.events */
-export async function createGfx(canvas, { antialias = true, alpha = false, preserveDrawingBuffer = false, moduleUrl = new URL('../../vendor/gfx/skygfx.js', import.meta.url).href, onError = null, onEvent = null } = {}) {
+/* onEvent(e): every non-error event ({ type: 'compiled' | 'frameDone' | 'context', ... }); the last 1000 are in gfx.events.
+   wasm: the core's WebAssembly, supplied by the caller so it can fetch and cache the file itself: an ArrayBuffer or
+   typed array of the bytes, or a URL string (default: skygfx.wasm next to moduleUrl). */
+export async function createGfx(canvas, { antialias = true, alpha = false, preserveDrawingBuffer = false, moduleUrl = new URL('../../vendor/gfx/skygfx.js', import.meta.url).href, wasm = null, onError = null, onEvent = null } = {}) {
   const factory = (await import(moduleUrl)).default;
-  const M = await factory({ locateFile: (f) => new URL(f, moduleUrl).href });
+  const opts = { locateFile: (f) => (typeof wasm === 'string' && f.endsWith('.wasm') ? new URL(wasm, location.href).href : new URL(f, moduleUrl).href) };
+  if (wasm && typeof wasm !== 'string') opts.wasmBinary = wasm instanceof ArrayBuffer ? wasm : wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength);
+  const M = await factory(opts);
   if (!canvas.id) canvas.id = 'skygfx-' + Math.random().toString(36).slice(2, 10);
   const sel = '#' + canvas.id, selPtr = M._malloc(M.lengthBytesUTF8(sel) + 1); M.stringToUTF8(sel, selPtr, M.lengthBytesUTF8(sel) + 1);
   const rc = M._sg_web_create(selPtr, canvas.width, canvas.height, (antialias ? 1 : 0) | (alpha ? 2 : 0) | (preserveDrawingBuffer ? 4 : 0));
@@ -89,9 +105,12 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
   if (rc !== 0) throw new Error(`gfx: sg_web_create ${ERR[rc] || rc}: ${M.UTF8ToString(M._sg_last_error())}`);
 
   let stage = 0, stageCap = 0;
-  const statsPtr = M._malloc(512), evCap = 1 << 16, evPtr = M._malloc(evCap);
-  const ids = { mesh: new Ids(), texture: new Ids(), material: new Ids(), mi: new Ids(), drawable: new Ids(), instances: new Ids(), skin: new Ids() };
-  const DESTROY_POOL = { [OP.MESH_DESTROY]: 'mesh', [OP.TEXTURE_DESTROY]: 'texture', [OP.MATERIAL_DESTROY]: 'material', [OP.MI_DESTROY]: 'mi', [OP.DRAWABLE_DESTROY]: 'drawable', [OP.SKIN_DESTROY]: 'skin', [OP.INSTANCES_DESTROY]: 'instances' };
+  const statsPtr = M._malloc(512); let evCap = 1 << 16, evPtr = M._malloc(evCap);
+  const ids = { mesh: new Ids(), texture: new Ids(), material: new Ids(), mi: new Ids(), drawable: new Ids(), instances: new Ids(), skin: new Ids(), target: new Ids(), view: new Ids() };
+  ids.view.next = 2; /* view 1 is the screen */
+  const DESTROY_POOL = { [OP.MESH_DESTROY]: 'mesh', [OP.TEXTURE_DESTROY]: 'texture', [OP.MATERIAL_DESTROY]: 'material', [OP.MI_DESTROY]: 'mi', [OP.DRAWABLE_DESTROY]: 'drawable', [OP.SKIN_DESTROY]: 'skin', [OP.INSTANCES_DESTROY]: 'instances', [OP.TARGET_DESTROY]: 'target', [OP.VIEW_DESTROY]: 'view' };
+  /* C2: readbacks in flight (request id -> resolver), and the device caps from SG_EV_CAPS */
+  const reads = new Map(); let nextRead = 1; const caps = {};
   const params = new Map(); /* material id -> Map(name -> param id) */
   const miMaterial = new Map(); /* mi id -> material id (to resolve parameter names) */
   const P = new Packet(1 << 20);
@@ -105,7 +124,8 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
   };
   const drain = () => {
     for (;;) {
-      const n = M._sg_events(evPtr, evCap); if (!n) break;
+      const n = M._sg_events(evPtr, evCap) >>> 0; if (!n) break;
+      if (n & 0x80000000) { M._free(evPtr); evCap = Math.max(n & 0x7fffffff, evCap * 2); evPtr = M._malloc(evCap); continue; } /* C2: a big readback */
       const dv = new DataView(M.HEAPU8.buffer, evPtr, n);
       for (let at = 0; at < n;) {
         const op = dv.getUint16(at, true), size = dv.getUint32(at + 4, true);
@@ -122,6 +142,16 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
           pushEvent({ type: 'frameDone', frame: dv.getUint32(at + 8, true), latencyMs: dv.getFloat32(at + 12, true) });
         } else if (op === EV.CONTEXT) {
           pushEvent({ type: 'context', lost: dv.getUint32(at + 8, true) === 1, frame: dv.getUint32(at + 12, true) });
+        } else if (op === EV.READBACK) { /* C2 */
+          const b = evPtr + at + 8, u = (k) => dv.getUint32(at + 8 + 4 * k, true);
+          const r = { requestId: u(0), width: u(1), height: u(2), format: u(3) === 4 ? 'rgba32f' : 'rgba8', frameRequested: u(4), frameDelivered: u(5) };
+          const bytes = M.HEAPU8.slice(b + 28, b + 28 + u(6));
+          r.data = r.format === 'rgba32f' ? new Float32Array(bytes.buffer) : bytes;
+          const res = reads.get(r.requestId); reads.delete(r.requestId); if (res) res(r);
+        } else if (op === EV.CAPS) { /* C2 */
+          const u = (k) => dv.getUint32(at + 8 + 4 * k, true), fl = u(0);
+          Object.assign(caps, { flags: fl, floatLinear: !!(fl & 1), colorFloat: !!(fl & 2), webUpload: !!(fl & 4), anisotropy: !!(fl & 8),
+            maxTextureSize: u(1), maxArrayLayers: u(2), maxSamples: u(3), maxDrawBuffers: u(4), maxAnisotropy: dv.getFloat32(at + 28, true) });
         }
         at += 8 + size;
       }
@@ -165,14 +195,89 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     },
     destroyMesh(id) { P.begin(OP.MESH_DESTROY).u32(id).end(); ids.mesh.release(id); },
     /* ---- textures ---- */
-    createTexture({ width, height, format = 'rgba8', levels = 1 }) {
+    /* C2: format: a TEXFMT name; layers > 1 or array: true makes a 2D array; target: render-target attachment;
+       webUpload: web only, fillable from canvases / ImageBitmaps with uploadImage (RGBA8 / sRGB 2D, see caps.webUpload) */
+    createTexture({ width, height, format = 'rgba8', levels = 1, layers = 1, array = layers > 1, target = false, webUpload = false }) {
       const id = ids.texture.alloc();
-      P.begin(OP.TEXTURE_CREATE).u32(id).u32(width).u32(height).u32(1).u8v(TEXFMT[format]).u8v(0).u8v(levels).u8v(0).end();
+      if (TEXFMT[format] === undefined) throw new Error(`gfx: texture format ${format}`);
+      P.begin(OP.TEXTURE_CREATE).u32(id).u32(width).u32(height).u32(layers).u8v(TEXFMT[format]).u8v(array ? 1 : 0).u8v(levels).u8v((target ? 1 : 0) | (webUpload ? 2 : 0)).end();
       return id;
     },
-    textureData(tex, data, { level = 0, x = 0, y = 0, width, height }) {
-      P.begin(OP.TEXTURE_DATA, 0, 36 + data.byteLength + 4).u32(tex).u32(level).u32(x).u32(y).u32(0).u32(width).u32(height).u32(1).u32(data.byteLength).bytes(data).end();
+    /* a region of one level (sub-rectangle = partial update); data: typed array of the format's texels, rows top first */
+    textureData(tex, data, { level = 0, x = 0, y = 0, z = 0, width, height, depth = 1 }) {
+      P.begin(OP.TEXTURE_DATA, 0, 36 + data.byteLength + 4).u32(tex).u32(level).u32(x).u32(y).u32(z).u32(width).u32(height).u32(depth).u32(data.byteLength).bytes(data).end();
     },
+    generateMipmaps(tex) { P.begin(OP.TEXTURE_MIPMAPS).u32(tex).end(); },
+    /* quality setting: every sampler's anisotropy capped (the game's Low uses 2) */
+    samplerLimits(maxAnisotropy) { P.begin(OP.SAMPLER_LIMITS).u32(maxAnisotropy).end(); },
+    /* C2 web only: fill a texture from a canvas / OffscreenCanvas / ImageBitmap / image. Rectangle (sx, sy, width, height)
+       of the source goes to (x, y) of the level. path 'auto': straight into the GL texture with texSubImage2D when the
+       texture was made with webUpload (no copy through wasm memory; immediate, ordered before the next frame), else
+       the portable bytes path (getImageData -> TEXTURE_DATA, applied with the next packet). Returns 'gl' or 'bytes'.
+       A native bridge build has no GL texture here: the same call takes the bytes path. */
+    uploadImage(tex, src, { x = 0, y = 0, sx = 0, sy = 0, width = src.width, height = src.height, level = 0, path = 'auto' } = {}) {
+      const name = path === 'bytes' ? 0 : M._sg_web_texture_gl(tex);
+      if (name && M.sgGL) {
+        const GL = M.sgGL, gl = GL.currentContext.GLctx;
+        if (gl.isContextLost()) return 'lost'; /* (nothing to upload into; the game replays after recovery) */
+        /* Filament caches GL state: the texture bound on the active unit and the pixel-store values it sets
+           (UNPACK_ROW_LENGTH, UNPACK_ALIGNMENT). Those are saved and restored exactly. Filament 1.82 never sets
+           UNPACK_SKIP_* (it offsets the pointer instead) and never binds PIXEL_UNPACK_BUFFER (OpenGLDriver.cpp
+           setTextureData / readPixels), so those are left at 0 / null afterwards. */
+        const prevTex = gl.getParameter(gl.TEXTURE_BINDING_2D), rl = gl.getParameter(gl.UNPACK_ROW_LENGTH);
+        gl.bindTexture(gl.TEXTURE_2D, GL.textures[name]);
+        if (rl) gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+        if (sx) gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, sx);
+        if (sy) gl.pixelStorei(gl.UNPACK_SKIP_ROWS, sy);
+        gl.texSubImage2D(gl.TEXTURE_2D, level, x, y, width, height, gl.RGBA, gl.UNSIGNED_BYTE, src);
+        if (rl) gl.pixelStorei(gl.UNPACK_ROW_LENGTH, rl);
+        if (sx) gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+        if (sy) gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+        gl.bindTexture(gl.TEXTURE_2D, prevTex);
+        return 'gl';
+      }
+      let ctx = typeof src.getContext === 'function' ? src.getContext('2d') : null;
+      if (!ctx) { /* ImageBitmap / image: one draw into a scratch canvas */
+        const c = new OffscreenCanvas(width, height); ctx = c.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(src, sx, sy, width, height, 0, 0, width, height); sx = 0; sy = 0;
+      }
+      const img = ctx.getImageData(sx, sy, width, height);
+      api.textureData(tex, new Uint8Array(img.data.buffer, img.data.byteOffset, img.data.byteLength), { level, x, y, width, height });
+      return 'bytes';
+    },
+    /* ---- C2: offscreen targets, views, readback, globals ---- */
+    createTarget({ color, depth = 0, samples = 1, level = 0, layer = 0 }) {
+      const id = ids.target.alloc(); P.begin(OP.TARGET_CREATE).u32(id).u32(color).u32(depth).u32(samples).u32(level).u32(layer).end(); return id;
+    },
+    destroyTarget(id) { P.begin(OP.TARGET_DESTROY).u32(id).end(); ids.target.release(id); },
+    /* target 0 = an overlay on the screen; continuous: render every frame, else on renderView(id); mipmaps: regenerate
+       the target texture's mip chain after each render. Choose what it draws with viewLayers(mask, id). */
+    createView({ target = 0, continuous = false, mipmaps = false } = {}) {
+      const id = ids.view.alloc(); P.begin(OP.VIEW_CREATE).u32(id).u32(1).u32(target).u32((continuous ? 1 : 0) | (mipmaps ? 2 : 0)).end(); return id;
+    },
+    destroyView(id) { P.begin(OP.VIEW_DESTROY).u32(id).end(); ids.view.release(id); },
+    renderView(id, mode = 'once') { P.begin(OP.VIEW_RENDER).u32(id).u32({ once: 0, every: 1, stop: 2 }[mode]).end(); },
+    /* asynchronous: resolves with { width, height, format: 'rgba8' | 'rgba32f', data (rows top first), frameRequested,
+       frameDelivered } some frames later. target 0 = the screen; x, y from the bottom-left. */
+    readback(target, x, y, width, height) {
+      const req = nextRead++; P.begin(OP.READBACK).u32(req).u32(target).u32(x).u32(y).u32(width).u32(height).end();
+      return new Promise((res) => reads.set(req, res));
+    },
+    /* globals: { slot (number or GLOBAL name): [x, y, z, w] }; view: 0 = all views (slots 0-31), or one view (slots 0-3) */
+    globals(values, view = 0) {
+      const ent = Object.entries(values);
+      P.begin(OP.GLOBALS, view, 4 + 20 * ent.length).u32(ent.length);
+      for (const [k, v] of ent) P.u32(GLOBAL[k] ?? +k).f32s(v, 4);
+      P.end();
+    },
+    /* canvas size: CSS size x device pixel ratio x resolution scale, then view 1's viewport. Returns the pixel size. */
+    resize(cssWidth, cssHeight, { dpr = globalThis.devicePixelRatio || 1, scale = 1 } = {}) {
+      const w = Math.max(1, Math.round(cssWidth * dpr * scale)), h = Math.max(1, Math.round(cssHeight * dpr * scale));
+      canvas.width = w; canvas.height = h; api.viewport(w, h); return { width: w, height: h };
+    },
+    caps,
+    /* C2: a contiguous block of `count` ids of one type ('mesh', 'texture', 'mi', 'drawable', 'instances', ...), for tile blobs */
+    reserveIds(type, count) { if (!ids[type]) throw new Error(`gfx: id type ${type}`); return ids[type].reserve(count); },
     destroyTexture(id) { P.begin(OP.TEXTURE_DESTROY).u32(id).end(); ids.texture.release(id); },
     /* ---- materials ---- */
     createMaterial(filamat) {
@@ -243,10 +348,11 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     attachSkin(drawable, skin) { P.begin(OP.SKIN_ATTACH).u32(drawable).u32(skin || 0).end(); },
     destroySkin(id) { P.begin(OP.SKIN_DESTROY).u32(id).end(); ids.skin.release(id); },
     /* ---- per-frame records ---- */
-    camera(worldFromCamera, projection, near, far) { P.begin(OP.CAMERA, 0, 280).u32(1).u32(0).f64s(worldFromCamera, 16).f64s(projection, 16).f64(near).f64(far).end(); },
-    clear(rgba) { P.begin(OP.CLEAR).u32(1).u32(1).f32s(rgba, 4).end(); },
-    viewport(width, height, x = 0, y = 0) { P.begin(OP.VIEWPORT).u32(1).i32(x).i32(y).u32(width).u32(height).end(); },
-    viewLayers(mask) { P.begin(OP.VIEW_LAYERS).u32(1).u32(mask).end(); },
+    /* (view: C2, default 1 = the screen) */
+    camera(worldFromCamera, projection, near, far, view = 1) { P.begin(OP.CAMERA, 0, 280).u32(view).u32(0).f64s(worldFromCamera, 16).f64s(projection, 16).f64(near).f64(far).end(); },
+    clear(rgba, view = 1, enabled = true) { P.begin(OP.CLEAR).u32(view).u32(enabled ? 1 : 0).f32s(rgba, 4).end(); },
+    viewport(width, height, x = 0, y = 0, view = 1) { P.begin(OP.VIEWPORT).u32(view).i32(x).i32(y).u32(width).u32(height).end(); },
+    viewLayers(mask, view = 1) { P.begin(OP.VIEW_LAYERS).u32(view).u32(mask).end(); },
     /* matrices: Float32Array of 16 * count, column-major, for drawables first .. first + count - 1 */
     xformRange(first, count, matrices, offset = 0) { P.begin(OP.XFORM_RANGE, 0, 8 + 64 * count).u32(first).u32(count).f32block(matrices, offset, 16 * count).end(); },
     xformList(drawables, matrices) {
@@ -285,5 +391,6 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
       return r;
     },
   };
+  drain(); /* C2: SG_EV_CAPS from sg_create */
   return api;
 }

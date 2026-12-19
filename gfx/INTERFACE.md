@@ -24,11 +24,12 @@ Nothing in the interface or in `core.cpp` assumes a browser. The browser-only co
 | `sg_submit(packet, bytes)` | Applies a packet. Returns the number of failed records, or a negative `SgError` if the packet was rejected whole | IMPL |
 | `sg_frame(packet, bytes)` | Applies the frame's packet (may be null), then renders one frame | IMPL |
 | `sg_stats(out)` | Copies `SgStats` for the last frame (section 7, "Stats") | IMPL (per-layer GPU time SPEC) |
-| `sg_events(out, cap)` | Drains pending events (errors, compiles, frame done, context; readbacks later) as a record stream | IMPL |
+| `sg_events(out, cap)` | Drains pending events (errors, compiles, frame done, context, readbacks, caps) as a record stream. If the first pending event alone is larger than `cap` (a big readback) it copies nothing and returns `0x80000000 \| size`; call again with a buffer that large (`gfx.js` does) | IMPL |
 | `sg_last_error()` | Message of the most recent error | IMPL |
 | `sg_destroy()` / `sg_web_destroy()` | Full teardown in dependency order, then `Engine::destroy`; the web form also releases the context | IMPL |
 | (internal) `sg_platform_*` | `sg_platform.h`: the platform layer tells the core about context loss and gives it a program counter and a GPU timer. Not exported to JS, not part of the game's interface | IMPL (web) |
 | `sg_version()` | `SG_VERSION` (1) | IMPL |
+| `sg_web_texture_gl(texture)` | Web only (C2): GL name of an `SG_TU_WEB_UPLOAD` texture, for `gfx.uploadImage` | IMPL |
 
 The core has one entry point for data. Creation calls are records too, so a creation stream and a
 frame packet are the same kind of bytes and can be recorded, replayed, baked or sent across a bridge.
@@ -62,17 +63,18 @@ Sizes are payload bytes. `+data` means the bytes follow, padded to 4.
 | 0x0101 | MESH_CREATE | `SgMeshCreate` (40) + `SgAttrib`[n] (12 each): id, vertexCount, indexCount, indexType, primitive, bufferCount, attribCount, object AABB | IMPL |
 | 0x0102 | MESH_DATA | `SgMeshData` (16) +data: mesh, buffer index or 0xFF = indices, byteOffset, byteLength. A byte range of a buffer is the in-place update | IMPL (whole buffers, and byte ranges of vertices and indices: `dynamic.html`) |
 | 0x0103 | MESH_DESTROY | id | IMPL (`lifecycle.html`: refusal, destroy, 10,000-cycle churn) |
-| 0x0110 | TEXTURE_CREATE | `SgTextureCreate` (20): id, w, h, depth, format, kind, levels, usage | IMPL for RGBA8 / SRGB8_A8 2D; other formats and kinds SPEC |
-| 0x0111 | TEXTURE_DATA | `SgTextureData` (36) +data: a region of one level. A sub-rectangle is the partial update | IMPL (full level); sub-rect IMPL-U |
+| 0x0110 | TEXTURE_CREATE | `SgTextureCreate` (20): id, w, h, depth (layers), format, kind, levels, usage (1 target, 2 web upload) | IMPL: all `SgTexFormat`, 2D and 2D array (C2); cube / 3D SPEC |
+| 0x0111 | TEXTURE_DATA | `SgTextureData` (36) +data: a region of one level (and layers z..z+depth-1). A sub-rectangle is the partial update | IMPL (sub-rectangles and layer ranges exercised) |
 | 0x0112 | TEXTURE_DESTROY | id | IMPL (`lifecycle.html`) |
-| 0x0113 | TEXTURE_MIPMAPS | id: generate the chain on the GPU (`Texture::generateMipmaps`) | SPEC |
+| 0x0113 | TEXTURE_MIPMAPS | id: generate the chain on the GPU (`Texture::generateMipmaps`) | IMPL |
+| 0x0114 | SAMPLER_LIMITS | u32 maxAnisotropy (1/2/4/8/16): caps every sampler, re-applied to bound ones | IMPL |
 | 0x0120 | MATERIAL_CREATE | id + `.filamat` bytes; record flags = number of pad bytes | IMPL |
 | 0x0121 | MATERIAL_PARAM | `SgParamBind` (12) + name: binds a caller param id (< 256) to a declared parameter | IMPL |
 | 0x0122 | MATERIAL_COMPILE | `SgMaterialCompile` (8): material, variant bits to include (0 = all); flags bit 0 = high priority. Pre-warm (`Material::compile`), event `SG_EV_COMPILED` (section 6) | IMPL |
 | 0x0123 | MATERIAL_DESTROY | id | IMPL (`lifecycle.html`) |
 | 0x0130 | MI_CREATE | id, material | IMPL |
 | 0x0131 | MI_PARAM | `SgMiParam` (12) + values: mi, param id, type, count | IMPL (float3/float4 exercised; the other types IMPL-U) |
-| 0x0132 | MI_TEXTURE | mi, sampler param id, texture, sampler bits | IMPL |
+| 0x0132 | MI_TEXTURE | mi, sampler param id, texture, sampler bits | IMPL (C2: checks 2D vs array sampler, filterability) |
 | 0x0133 | MI_STATE | `SgMiState` (28): mask + culling, depth write/test/func, colour write, polygon offset, transparency mode, double-sided, mask threshold (section 6) | IMPL (`state.html`) |
 | 0x0134 | MI_DESTROY | id | IMPL (`lifecycle.html`) |
 | 0x0140 | DRAWABLE_CREATE | `SgDrawableCreate` (92): id, mesh, mi, scene, index offset/count, layers, order, flags, transform | IMPL |
@@ -87,20 +89,24 @@ Sizes are payload bytes. `+data` means the bytes follow, padded to 4.
 | 0x0161 | SKIN_BONES | `SgSkinBones` (12) + f32[16·count]: skin, first, count; object-from-bind matrices (frame packets) | IMPL |
 | 0x0162 | SKIN_DESTROY | id (refused while drawables use it) | IMPL |
 | 0x0163 | SKIN_ATTACH | `SgSkinAttach` (8): drawable, skin (0 = unskin) | IMPL |
-| 0x0170-0x0172 | TARGET_CREATE / _DESTROY, READBACK | offscreen targets; asynchronous readback, event `SG_EV_READBACK` | SPEC |
-| 0x0180-0x0181 | VIEW_CREATE / _DESTROY | extra views (impostor atlas, thumbnails, cockpit screens). View 1 and scene 1 are implicit | SPEC |
+| 0x0170 | TARGET_CREATE | `SgTargetCreate` (24): id, colour texture, depth texture (0 = none), samples, level, layer | IMPL |
+| 0x0171 | TARGET_DESTROY | id | IMPL |
+| 0x0172 | READBACK | `SgReadback` (24): request id, target (0 = screen), x, y, w, h; answered by `SG_EV_READBACK` | IMPL |
+| 0x0180 | VIEW_CREATE | `SgViewCreate` (16): id (2..), scene (1), target (0 = screen overlay), flags (1 every frame, 2 regenerate mips) | IMPL (overlay views IMPL-U) |
+| 0x0181 | VIEW_DESTROY | id | IMPL-U (teardown destroys views) |
+| 0x0182 | VIEW_RENDER | view, mode (0 once next frame, 1 every frame, 2 stop) | IMPL |
 | 0x0190-0x0192 | TILE_BEGIN / _END / _DESTROY | tile blobs (section 9) | SPEC |
-| 0x0201 | CAMERA | `SgCamera` (280): view, f64 worldFromCamera[16], f64 projection[16], f64 near, far | IMPL |
-| 0x0202 | CLEAR | view, flags (1 = clear), f32 rgba written as given | IMPL |
+| 0x0201 | CAMERA | `SgCamera` (280): view, f64 worldFromCamera[16], f64 projection[16], f64 near, far | IMPL (any live view, C2) |
+| 0x0202 | CLEAR | view, flags (1 = clear), f32 rgba written as given | IMPL (per view, C2) |
 | 0x0203 | VIEW_LAYERS | view, layer mask the view draws (default all 8) | IMPL (`order.html`, `frame.html`) |
-| 0x0204 | VIEWPORT | view, x, y, w, h (resize) | IMPL-U |
+| 0x0204 | VIEWPORT | view, x, y, w, h (resize) | IMPL |
 | 0x0210 | XFORM_LIST | u32 n + n × {u32 drawable, f32 m[16]} (68 B each) | IMPL |
 | 0x0211 | XFORM_RANGE | u32 first, u32 n + f32 m[16·n]: drawables first … first+n-1 | IMPL |
 | 0x0212 | VISIBILITY | u32 n + n × u32 (drawable \| 0x80000000 if visible) | IMPL (also `order.html`) |
 | 0x0213 | DRAW_RANGE | drawable, index offset, count (0xFFFFFFFF = to the end) | IMPL (500 per frame: `dynamic.html`) |
 | 0x0214 | DRAW_ORDER | drawable, order: bits 0-5 channel·8+priority, bits 16-30 blend order; record flags bit 0 = global blend order (section 7) | IMPL (`order.html`) |
 | 0x0215 | DRAW_LAYERS | drawable, layer bits | IMPL (`order.html`) |
-| 0x0220 | GLOBALS | u32 n + n × {u32 id, f32 v[4]} (section 7) | SPEC |
+| 0x0220 | GLOBALS | u32 n + n × {u32 slot, f32 v[4]}; record flags = view (0 = all views) (section 7) | IMPL |
 | 0x0230 | STATS_CONFIG | `SgStatsConfig` (4): optional stats; bit 0 = after-culling counts (off by default) | IMPL |
 
 Matrices are column-major (three.js's `elements` order). Transforms are world-from-object `f32`. The
@@ -114,6 +120,10 @@ OpenGL clip conventions, as three builds it, and goes to `Camera::setCustomProje
   core indexes tables by id, up to 2^20 per type. `gfx.js` allocates them with a free list.
   Caller-chosen ids mean creation never needs a reply, so a creation stream crosses a bridge with no
   round trips. This is the main reason for the design.
+- **Id blocks** (C2, for tile blobs, section 9): `gfx.reserveIds(type, count)` returns the first id of `count`
+  contiguous ids of one type that `gfx.js` will never hand out otherwise; give them back one by one with the
+  matching destroy as usual. (`createGfx(canvas, { wasm })` takes the core's WebAssembly as bytes or a URL, so the
+  game can fetch and cache the file itself.)
 - An id is **live** from its CREATE record to its DESTROY record. The same packet may destroy an id
   and create it again, since records apply in order.
 - Creating a live id fails with `SG_E_LIVE`. Using a dead id fails with `SG_E_DEAD`.
@@ -186,10 +196,13 @@ Rules:
   `console.warn`. The core caps the queue at 4 MB if nobody drains it.
 - Other events: `SG_EV_COMPILED` 0x0903 `{material, variants, frame, ms}` (section 6), `SG_EV_FRAME_DONE`
   0x0904 `{frame, latencyMs}` and `SG_EV_CONTEXT` 0x0905 `{state: 1 lost, 0 restored; frame}` (section 7).
-  `gfx.js` passes them to `onEvent` and keeps the last 1000 in `gfx.events`. `SG_EV_READBACK` (request id, w, h,
-  bytes) is SPEC.
+  `gfx.js` passes them to `onEvent` and keeps the last 1000 in `gfx.events`. `SG_EV_READBACK` and `SG_EV_CAPS` (C2) are below.
 - **A refused destroy keeps its id.** `gfx.js` frees an id when it writes a destroy record; if the core answers
   that record with an error, `gfx.js` takes the id back, so it is never handed out while still live in the core.
+- `SG_EV_READBACK` 0x0902 (C2): `SgEvReadback` {request id, w, h, format (RGBA8 or RGBA32F), frameRequested,
+  frameDelivered, byteLength} + the pixels, top row first. `SG_EV_CAPS` 0x0906 (C2): `SgEvCaps`, queued once by
+  `sg_create` (flags: float-linear, float colour targets, web upload, anisotropy; max texture size, array layers,
+  samples, draw buffers, anisotropy), so limits are known without a query (section 10). `gfx.caps` holds it. A readback resolves the promise of `gfx.readback`; neither goes to `onEvent`.
 
 ### Context loss (web)
 
@@ -204,6 +217,12 @@ textures, materials, instances, drawables, skins), then continue with frame pack
 of uploaded data; the game's build side still has its arrays (or the tile blobs) and replays them. Proven on this
 Mac (after recovery the frame matches the one before the loss). Having the core replay by itself would mean
 keeping every upload in wasm memory, about doubling memory use, so it is not recommended.
+- **C2 objects on a lost context.** Views, targets and readbacks are rendered only inside a begun frame, so
+  while lost nothing renders and queued readbacks wait (a readback in flight at the loss never arrives; after
+  recovery the new core answers new requests). `gfx.uploadImage` does nothing on a lost context and returns
+  `'lost'`. A web-upload `TEXTURE_CREATE` on a lost context fails with `SG_E_FILAMENT` (no GL name). The globals
+  texture, views and targets are part of the creation stream the game replays after `createGfx()`, like the rest.
+  Not exercised by a test.
 
 ## 6. Materials and parameters
 
@@ -317,13 +336,49 @@ keeping every upload in wasm memory, about doubling memory use, so it is not rec
 - **Visibility** is separate from layers. A hidden drawable gets layer mask 0, which is cheap: no
   scene change, and Filament culls it before frustum tests. Showing it restores its layers. Checked in
   `order.html` (500 order changes and 500 visibility flips per frame: `frame()` CPU p50 0.5 ms).
-- **Globals** (SPEC): `SG_G_SUN_DIR`, `SUN_COLOR`, `AMBIENT`, `FOG_COLOR`, `FOG_PARAMS`, `TIME`,
-  `WEATHER` and `CAMERA_ORIGIN`, each a float4. When a global changes, the core writes it into every
-  live material instance whose material declares the matching parameter. Provisional names:
-  `gSunDir`, `gSunColor`, `gAmbient`, `gFogColor`, `gFogParams`, `gTime`, `gWeather`,
-  `gCameraOrigin`. **S1's shared fog and lighting code sets the final names. Rename these here when
-  S1 lands, not there.** Globals are applied only on change, per material instance, never per
-  drawable.
+- **Globals** (C2, IMPL; `gfx/core/core_globals.inc`). Stock Filament 1.82 has no user-defined global uniform
+  block for custom materials. It has four float4 **material globals per view** (`View::setMaterialGlobal`, read in
+  a material with `getMaterialGlobal0..3()`, `shaders/src/common_getters.glsl`), carried in the per-view uniform
+  block Filament uploads every frame anyway. Writing the same value into every material instance instead re-uploads
+  each instance's uniform buffer every frame, a cost that grows with the instance count. So the core keeps
+  **32 float4 slots** and no per-instance copies:
+  - **slots 0-3** go to every view's material globals: free per frame and per instance. A `GLOBALS` record whose
+    flags name a view sets slots 0-3 on that view only (the impostor capture's per-pass switch, a thumbnail's own
+    sun); a later all-views record overwrites that view's value too;
+  - **all 32 slots** are also texels of one RGBA32F 32x1 texture the core owns, uploaded once per frame and only if
+    a slot changed (512 bytes). The core binds it at `MI_CREATE` to every instance whose material declares
+    `sampler2d gGlobals` (precision high). Shaders read slot k with `texelFetch(materialParams_gGlobals, ivec2(k, 0), 0)`.
+    Cost: one sampler of the material's budget and a fetch per use. These slots are frame-wide, not per view.
+  - **Measured** (`gfx/test/c2.html`, M1 Pro, 1,000 material instances of a globals-reading material on screen,
+    `gfx.frame()` wall time p50 / p90 over 120 frames): no globals change 0.8 / 0.9 ms; all ten named slots changed
+    every frame 0.8 / 0.9 ms (no measurable cost); the per-instance alternative (one `MI_PARAM` to each of the
+    1,000 instances every frame) 1.4 / 1.5 ms, so +0.6 ms per frame, which this design avoids.
+  - **Slot names are PROVISIONAL.** S1's shared fog and lighting code sets the final ones: rename them here, in
+    `skygfx.h` (`SgGlobalId`) and in `gfx.js` (`GLOBAL`) only.
+
+    | Slot | Name | Read with | Content (provisional) |
+    |---|---|---|---|
+    | 0 | `gSunDir` | `getMaterialGlobal0()` | xyz towards the sun (world), w spare |
+    | 1 | `gSunColor` | `getMaterialGlobal1()` | rgb sun colour x intensity |
+    | 2 | `gFogColor` | `getMaterialGlobal2()` | rgb fog colour, a density |
+    | 3 | `gViewParams` | `getMaterialGlobal3()` | per view: x pass index (0 colour, 1 normals, ...), yzw spare |
+    | 4 | `gFogParams` | texel 4 | fog start, height falloff, ... |
+    | 5, 6 | `gAmbientSky`, `gAmbientGround` | texels 5, 6 | rgb ambient from above / below |
+    | 7 | `gTime` | texel 7 | x seconds of game time |
+    | 8 | `gWeather` | texel 8 | rain, snow, wetness, wind |
+    | 9 | `gCameraOrigin` | texel 9 | xyz camera-relative origin |
+    | 10-31 | free | texels | room for S1's frame-wide fog and light blocks (see below) |
+
+  - **S1's first materials (#645) take fog and light as per-instance parameters** (`params/fog.params`: 12 values,
+    `light.params`, ...). Those values are frame-wide (from the sky table), so keeping them per instance means the
+    core or the game rewrites every instance's uniform buffer each frame (the +0.6 ms per 1,000 instances per
+    value above, times a dozen values). Recommended follow-up for S1: read the fog / light blocks from `gGlobals`
+    texels 10-31 (about 12 + 6 float4s fit) in `fog_vertex.glsl` / `light_*.glsl`, and drop them from the header.
+    Not done here (S1's files).
+  - **Convention for material authors:** read slots 0-3 with `getMaterialGlobalN()`. Declare `sampler2d gGlobals`
+    (precision high) only if the material reads a slot above 3, and never bind it yourself (the core does). Wrap
+    the slots as named accessors in S1's shared GLSL so a rename touches one place. Slots are written as given
+    (no colour conversion).
 - **Stats** (`SgStats`; `gfx/core/frame_stats.inl`; proven by `gfx/test/frame.html`):
   - `draws` and `triangles` are the core's own count of what it submitted (visible drawables whose layers the
     view draws, using each drawable's current draw range), before Filament's frustum culling, with counts per
@@ -397,17 +452,91 @@ keeping every upload in wasm memory, about doubling memory use, so it is not rec
   - Measured on the M1 Pro (Chrome, ANGLE Metal): 20,000 cubes in one draw; a 4,096-record slice
     (256 KB packet) or all 20,000 records (1.28 MB) rewritten every frame, `frame()` CPU p50 0.2 / 0.3 ms;
     32,767 instances likewise. Upload cost on the tablet's GPU is not measured here.
-- **Textures.** Formats in `SgTexFormat` cover RGBA8, sRGB, half-float and float data, and single
-  and dual channels. 2D arrays, cubes and 3D are SPEC. Data always arrives as bytes in
-  `TEXTURE_DATA`. On the web, images go through `createImageBitmap` → `OffscreenCanvas` →
-  `getImageData` (the spike's path, one CPU copy), and canvases are read the same way per update with
-  a sub-rectangle. A later web-only fast path (`usage` bit 1) imports a GL texture that JS owns
-  (`Texture::Builder::import`, stock), so canvases can be uploaded with `texSubImage2D` directly. It
-  is invisible to the packet format. Half-float data is sent as raw `u16`.
-- **Offscreen targets and readback.** `TARGET_CREATE` pairs colour and depth textures (usage bit 0)
-  into a `RenderTarget`. `VIEW_CREATE` renders a scene into it. `READBACK` maps to
-  `Renderer::readPixels` and answers with `SG_EV_READBACK` frames later. The caller matches the
-  request id and never blocks.
+- **Textures** (C2, IMPL; `gfx/core/core_textures.inc`).
+  - Formats: RGBA8, SRGB8_A8, R8, RG8, R16F, RG16F, RGBA16F, R32F, RGBA32F, RGBA32UI, and DEPTH24 / DEPTH32F for
+    render-target depth. Kinds: 2D and **2D array** (`depth` = layers; `TEXTURE_DATA` z / depth pick layers).
+    Cube and 3D are SPEC. Rows are tightly packed (alignment 1); half floats are sent as raw `u16`. The test page
+    uploads every format in three pieces (one 4x2 and two 2x2 sub-rectangles) and reads each back exactly.
+  - **Orientation.** `TEXTURE_DATA` row 0 is the image's top. Filament materials flip v by default (matc
+    `flipUV: true`), so a mesh with three.js UVs (v = 1 at the top) shows uploaded images upright with no flip on
+    upload. **Render-target textures come out the other way up**: their row 0 is the bottom of the render (GL), so
+    a material sampling a target with three.js UVs uses `1 - v` (the test page checks both). Readback rows are top
+    first (Filament flips them).
+  - **What WebGL 2 through Filament does not allow, and how the core reports it** (checked before Filament is
+    called; `SG_EV_ERROR`):
+    - linear filtering of 32F textures needs `OES_texture_float_linear` (`SG_CAP_FLOAT_LINEAR`). Without it,
+      Filament silently falls back to nearest (`GLDescriptorSet.cpp`, `fp32TextureNotFilterable`). The core refuses
+      the `MI_TEXTURE` with `SG_E_UNSUPPORTED` instead, so the game picks nearest knowingly. 16F always filters;
+    - 16F / 32F render targets and **mipmap generation of float formats** need `EXT_color_buffer_float`
+      (`SG_CAP_COLOR_FLOAT`). GenerateMipmap also needs a filterable format. Filament's own check
+      (`OpenGLDriver::isTextureFormatMipmappable`) tests only renderability and would let a 32F chain fail inside GL,
+      so the core also requires float-linear for 32F mipmaps. Refused with `SG_E_UNSUPPORTED`;
+    - integer textures (RGBA32UI) need a `usampler`. Binding is refused (`SG_E_UNSUPPORTED`) until a material
+      uses one: the public `Material::ParameterInfo` does not give a sampler's format, so the core cannot check it;
+    - depth textures are attachment-only (not sampleable). A 2D-array texture on a 2D sampler, or the reverse, is
+      `SG_E_VALUE` (Filament asserts on it). Texture swizzle does not exist on WebGL (a Filament precondition).
+  - **Mipmaps**: `levels > 1` and a mipmappable format make the texture `GEN_MIPMAPPABLE`; `TEXTURE_MIPMAPS`
+    generates the chain on the GPU (tested: a 1-texel checker averages to 0.5 at level 6, RGBA8 and RGBA16F).
+  - **Samplers**: min / mag filter, wrap s/t/r and log2 anisotropy in the sampler bits (section 6).
+    `SAMPLER_LIMITS` caps every sampler's anisotropy (the game's Low: 2) and re-applies the cap to every bound
+    sampler. The test watches the GL calls go from 16 to 2. Filament clamps to the device maximum itself.
+  - **Fast upload from canvases and images (web only, `SG_TU_WEB_UPLOAD`).** The core makes the GL texture itself
+    (`sg_platform_texture_make` in `core_web.cpp`: `glTexStorage2D`, the binding restored) and imports it into
+    Filament (`Texture::Builder::import`, stock). `gfx.uploadImage(tex, source, rect)` then calls `texSubImage2D`
+    with the canvas / ImageBitmap / image straight on the core's context through Emscripten's GL table
+    (`Module.sgGL`), with `UNPACK_SKIP_PIXELS/ROWS` for a sub-rectangle. Filament's GL state cache stays true
+    because the wrapper restores the texture bound on the active unit and `UNPACK_ROW_LENGTH`, and Filament never
+    sets the skip values or binds an unpack buffer (`OpenGLDriver.cpp`). Tested: uploads exact on both paths, no GL
+    error, Filament draws exactly afterwards. Filament never deletes an imported name, so the core frees it after
+    the next `execute()`. A JS upload is immediate, while `TEXTURE_DATA` applies with the next packet, so do not
+    mix both on the same region between two frames.
+  - **How game code chooses**: always call `gfx.uploadImage`. It takes the GL path when the texture was created
+    with `webUpload` and the core runs in the page (`gfx.caps.webUpload`). Otherwise it takes the portable bytes
+    path (`getImageData` -> `TEXTURE_DATA`), which is also what a native bridge build uses: the page has no GL
+    texture there. Data textures always use `textureData`.
+  - **Measured** (M1 Pro, Chrome, main-thread ms p50 / p90 over 60 uploads, the canvas repainted before each, load
+    11-22): 1024x1024 canvas, upload call: GL 1.6 / 1.7, bytes 1.6 / 1.8; upload + frame + GPU sync (1-pixel
+    read): GL 4.2 / 4.8, bytes 4.4 / 4.8 (the frame alone with sync: 2.1 / 2.3). 256x128 sub-rectangle: GL
+    0.3 / 0.4, bytes 0.1 / 0.2; with frame and sync 2.3 / 2.5 vs 2.3 / 2.4. 1024x1024 ImageBitmap: GL 1.4 / 1.7,
+    bytes 2.5 / 2.7. **On this desktop the fast path is a small win for full canvases and images, and none for
+    small rectangles** (Chrome rasterises the canvas's pending drawing on both paths). The tablet, where
+    `getImageData` reads back from the GPU, is not measured yet.
+- **Offscreen targets and extra views** (C2, IMPL; `gfx/core/core_views.inc`).
+  - `TARGET_CREATE` pairs one colour texture (`SG_TU_TARGET`; RGBA8 / sRGB / R8 / RG8 / 16F / 32F where
+    renderable) at a mip level / array layer with an optional DEPTH24 texture, and optional MSAA (2/4/8 samples,
+    resolved into the colour texture at the end of the pass; `RenderTarget::Builder::samples`). Tested: a 4x
+    target has 204 blended edge pixels, a 1x target none.
+  - **No multiple colour attachments.** Stock Filament 1.82 surface materials can declare only one custom output
+    (`libs/filamat/src/MaterialBuilder.cpp`: "surface materials only support a maximum of 1 custom output"). Only
+    post-process materials write several, and they cannot draw the scene's drawables. So the tree impostor
+    capture's albedo + normals is **two views into two targets in the same frame**, with the same camera and
+    drawables, and the material switching on the per-view global slot 3 (tested: albedo (255,128,64), normal
+    (128,128,255)). The cost is drawing the capture twice. It is a bake-once pass, so that is acceptable. If it
+    ever matters: pack both into one RGBA16F / RGBA32UI output.
+  - `VIEW_CREATE` makes a view of the main scene (layers pick what it draws) into a target, with its own camera,
+    clear, viewport (the target's size by default) and per-view globals. `VIEW_RENDER` renders it once next
+    frame, every frame, or stops it. `SG_VIEW_CONTINUOUS` starts it every frame. `SG_VIEW_MIPMAPS` regenerates the
+    colour texture's chain after each render (tested: level 7 = the mean of level 0). Tested: a one-shot view keeps
+    its image while the scene changes, until asked again.
+  - **Frame order**: offscreen views in ascending id, then view 1, then screen overlay views (target 0), then the
+    frame's readbacks. A target rendered by view k can be sampled in the same frame by view 1 or any later view
+    (tested: a colour change shows on screen in the same frame). A view must not sample its own target.
+  - Filament's clear colour belongs to the renderer, so the core sets each view's `CLEAR` before rendering it. The
+    first view into a target clears it; overlay views keep view 1's colour.
+- **Readback** (C2, IMPL). `READBACK` queues `Renderer::readPixels` after the frame's views (target 0 = the
+  screen). 8-bit targets come back as RGBA8 and float targets as RGBA32F (HDR kept: 3.5, -2, 100 from an RGBA16F
+  target), top row first, in `SG_EV_READBACK`. **Latency** (41 readbacks in the test): the pixels are read in the
+  frame that applies the request and arrive during the next `sg_frame` (`frameDelivered - frameRequested` = 1 every
+  time); `gfx.readback` resolves after the second `gfx.frame()` counted from the request. On WebGL Filament reads
+  into a pixel-pack buffer and fetches it with `getBufferSubData` after a fence (`OpenGLDriver::readPixels`), so
+  the main thread does not wait on the GPU. MSAA targets read their resolved image.
+- **Canvas** (C2). `gfx.resize(cssW, cssH, { dpr, scale })` sets the canvas to CSS size x device pixel ratio x
+  resolution scale and sends view 1's `VIEWPORT`. Filament's WebGL swap chain follows the canvas (tested at scale
+  0.75: 960x540, readback limits follow). The screen's MSAA is chosen at creation (`antialias`; Low's 4x); the
+  test page runs with it on and off (`?aa=0`). **Dynamic resolution** (`View::setDynamicResolutionOptions`) works
+  only with post-processing on: Filament renders into an intermediate buffer and upscales. With post-processing
+  off, `FRenderer` forces the scale to 1 (`Renderer.cpp`, "disable all effects that are part of
+  post-processing"), so it does not apply to the Low view. Not implemented.
 - **Skinning** (`gfx/core/skin.inl`; proven by `gfx/test/skin.html`). A skin is one bone palette, a Filament
   `SkinningBuffer` of 1..256 bones, shared by every drawable of one skeleton. The game's crew are an 18-bone rig
   per person (`crew.js`, `NB = 18`), merged into one opaque draw plus glass per person (`crewMerge.js`), 58k

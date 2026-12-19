@@ -12,6 +12,7 @@
 #include <filament/MaterialInstance.h>
 #include <filament/RenderableManager.h>
 #include <filament/Renderer.h>
+#include <filament/RenderTarget.h> /* C2 */
 #include <filament/Scene.h>
 #include <filament/SwapChain.h>
 #include <filament/Texture.h>
@@ -85,6 +86,9 @@ struct Tex {
     uint32_t w = 0, h = 0, d = 1, levels = 1;
     uint8_t format = 0;
     uint32_t refs = 0;
+    uint8_t kind = 0, usage = 0; /* C2: SgTexKind, SgTexUsage */
+    bool mipmappable = false;    /* C2: built with GEN_MIPMAPPABLE */
+    uint32_t glName = 0;         /* C2: GL name of an SG_TU_WEB_UPLOAD texture (the core made it) */
 };
 struct Param {
     std::string name;         /* empty = unbound */
@@ -103,6 +107,7 @@ struct Mi {
     MaterialInstance* mi = nullptr;
     uint32_t material = 0;
     std::vector<uint32_t> textures; /* by param id: bound texture id (for refcounts) */
+    std::vector<uint32_t> samplers; /* C2: by param id: the sampler bits as sent (re-applied when SAMPLER_LIMITS changes) */
     uint32_t refs = 0;
     uint32_t instanceSet = 0;       /* C2: instance set whose row texture is bound here (then used by one drawable only) */
     int instanceParam = -1;         /* C2: ... under this sampler param id */
@@ -152,8 +157,13 @@ struct Core {
     std::string lastError;
     uint32_t recordIndex = 0;
     uint16_t recordOp = 0;
+
+    struct C2State* c2 = nullptr; /* C2: textures, targets, views, readback, globals (core_views.inc) */
 };
 Core* C = nullptr;
+/* C2 hooks (core_textures.inc, core_views.inc, core_globals.inc) */
+void c2MiCreated(uint32_t miId);
+void c2TextureDestroyed(Tex& t);
 std::string gNoCoreError = "core not created";
 
 /* ---------------- errors ---------------- */
@@ -351,49 +361,13 @@ int opMeshDestroy(const uint8_t* p, uint32_t size) {
     return SG_OK;
 }
 
-int opTextureCreate(const uint8_t* p, uint32_t size) {
-    SgTextureCreate h;
-    if (size != sizeof h) return fail(SG_E_RECORD, 0, "TEXTURE_CREATE: size"); memcpy(&h, p, sizeof h);
-    Tex* t = C->textures.slotFor(h.id);
-    if (!t) return fail(SG_E_ID, h.id, "TEXTURE_CREATE: bad id");
-    if (t->live) return fail(SG_E_LIVE, h.id, "TEXTURE_CREATE: texture %u is live", h.id);
-    if (h.kind != SG_TEX_2D || h.usage) return fail(SG_E_UNSUPPORTED, h.id, "TEXTURE_CREATE: kind %u usage %u not implemented", h.kind, h.usage);
-    if (h.format != SG_TEX_RGBA8 && h.format != SG_TEX_SRGB8_A8) return fail(SG_E_UNSUPPORTED, h.id, "TEXTURE_CREATE: format %u not implemented", h.format);
-    if (!h.width || !h.height || h.width > 8192 || h.height > 8192 || h.depth > 1) return fail(SG_E_VALUE, h.id, "TEXTURE_CREATE: size %ux%ux%u", h.width, h.height, h.depth);
-    uint32_t maxLevels = 1; for (uint32_t s = std::max(h.width, h.height); s > 1; s >>= 1) maxLevels++;
-    if (!h.levels || h.levels > maxLevels) return fail(SG_E_VALUE, h.id, "TEXTURE_CREATE: levels %u (max %u)", h.levels, maxLevels);
-    t->t = Texture::Builder().width(h.width).height(h.height).levels(h.levels)
-        .format(h.format == SG_TEX_SRGB8_A8 ? Texture::InternalFormat::SRGB8_A8 : Texture::InternalFormat::RGBA8)
-        .sampler(Texture::Sampler::SAMPLER_2D).build(*C->engine);
-    if (!t->t) return fail(SG_E_FILAMENT, h.id, "TEXTURE_CREATE: Filament refused");
-    t->live = true; t->w = h.width; t->h = h.height; t->d = 1; t->levels = h.levels; t->format = h.format; t->refs = 0;
-    return SG_OK;
-}
-
-int opTextureData(const uint8_t* p, uint32_t size) {
-    SgTextureData h;
-    if (!readAt(p, size, h)) return fail(SG_E_RECORD, 0, "TEXTURE_DATA: short record");
-    if (size != sizeof h + ((h.byteLength + 3) & ~3u)) return fail(SG_E_RECORD, h.texture, "TEXTURE_DATA: size");
-    Tex* t = C->textures.get(h.texture);
-    if (!t) return fail(SG_E_DEAD, h.texture, "TEXTURE_DATA: texture %u not live", h.texture);
-    if (h.level >= t->levels) return fail(SG_E_VALUE, h.texture, "TEXTURE_DATA: level %u", h.level);
-    uint32_t lw = std::max(1u, t->w >> h.level), lh = std::max(1u, t->h >> h.level);
-    if (h.z || h.depth != 1 || !h.width || !h.height || h.x + h.width > lw || h.y + h.height > lh)
-        return fail(SG_E_VALUE, h.texture, "TEXTURE_DATA: region %u,%u %ux%u outside %ux%u", h.x, h.y, h.width, h.height, lw, lh);
-    uint64_t need = uint64_t(h.width) * h.height * 4;
-    if (h.byteLength != need) return fail(SG_E_VALUE, h.texture, "TEXTURE_DATA: %u bytes, need %llu", h.byteLength, (unsigned long long)need);
-    t->t->setImage(*C->engine, h.level, h.x, h.y, 0, h.width, h.height, 1,
-        Texture::PixelBufferDescriptor(copyBytes(p + sizeof h, h.byteLength), h.byteLength,
-            Texture::Format::RGBA, Texture::Type::UBYTE, freeCb));
-    return SG_OK;
-}
-
 int opTextureDestroy(const uint8_t* p, uint32_t size) {
     SgId h; if (size != sizeof h) return fail(SG_E_RECORD, 0, "TEXTURE_DESTROY: size"); memcpy(&h, p, 4);
     Tex* t = C->textures.get(h.id);
     if (!t) return fail(SG_E_DEAD, h.id, "TEXTURE_DESTROY: texture %u not live", h.id);
     if (t->refs) return fail(SG_E_IN_USE, h.id, "TEXTURE_DESTROY: texture %u bound in %u places", h.id, t->refs);
     C->engine->destroy(t->t);
+    c2TextureDestroyed(*t);
     *t = Tex{};
     return SG_OK;
 }
@@ -473,8 +447,9 @@ int opMiCreate(const uint8_t* p, uint32_t size) {
     if (!m) return fail(SG_E_DEAD, h.id, "MI_CREATE: material %u not live", h.material);
     mi->mi = m->m->createInstance();
     if (!mi->mi) return fail(SG_E_FILAMENT, h.id, "MI_CREATE: Filament refused");
-    mi->live = true; mi->material = h.material; mi->textures.clear(); mi->refs = 0;
+    mi->live = true; mi->material = h.material; mi->textures.clear(); mi->samplers.clear(); mi->refs = 0;
     m->refs++;
+    c2MiCreated(h.id);
     return SG_OK;
 }
 
@@ -520,23 +495,6 @@ int opMiParam(const uint8_t* p, uint32_t size) {
         default: return fail(SG_E_UNSUPPORTED, h.mi, "MI_PARAM: type");
     }
 #undef SG_SET
-    return SG_OK;
-}
-
-int opMiTexture(const uint8_t* p, uint32_t size) {
-    SgMiTexture h; if (size != sizeof h) return fail(SG_E_RECORD, 0, "MI_TEXTURE: size"); memcpy(&h, p, sizeof h);
-    Mi* mi = C->mis.get(h.mi);
-    if (!mi) return fail(SG_E_DEAD, h.mi, "MI_TEXTURE: instance %u not live", h.mi);
-    Param* q = boundParam(mi, h.param);
-    if (!q || !q->sampler) return fail(SG_E_VALUE, h.mi, "MI_TEXTURE: param id %u is not a bound sampler", h.param);
-    Tex* t = C->textures.get(h.texture);
-    if (mi->instanceSet && int(h.param) == mi->instanceParam) /* C2 */
-        return fail(SG_E_IN_USE, h.mi, "MI_TEXTURE: param %u of instance %u holds the rows of instances %u", h.param, h.mi, mi->instanceSet);
-    if (!t) return fail(SG_E_DEAD, h.mi, "MI_TEXTURE: texture %u not live", h.texture);
-    mi->mi->setParameter(q->name.c_str(), q->name.size(), t->t, samplerFrom(h.sampler));
-    if (h.param >= mi->textures.size()) mi->textures.resize(h.param + 1, 0);
-    if (Tex* old = C->textures.get(mi->textures[h.param])) old->refs--;
-    mi->textures[h.param] = h.texture; t->refs++;
     return SG_OK;
 }
 
@@ -616,45 +574,6 @@ int opDrawableDestroy(const uint8_t* p, uint32_t size) {
     if (!d) return fail(SG_E_DEAD, h.id, "DRAWABLE_DESTROY: drawable %u not live", h.id);
     if (d->instances) return fail(SG_E_IN_USE, h.id, "DRAWABLE_DESTROY: drawable %u has instances %u (destroy them first)", h.id, d->instances); /* C2 */
     destroyDrawable(h.id, d);
-    return SG_OK;
-}
-
-int opCamera(const uint8_t* p, uint32_t size) {
-    SgCamera h; if (size != sizeof h) return fail(SG_E_RECORD, 0, "CAMERA: size"); memcpy(&h, p, sizeof h);
-    if (h.view > 1) return fail(SG_E_UNSUPPORTED, h.view, "CAMERA: view %u (only the main view)", h.view);
-    if (!(h.nearFar[0] > 0) || !(h.nearFar[1] > h.nearFar[0])) return fail(SG_E_VALUE, 0, "CAMERA: near %g far %g", h.nearFar[0], h.nearFar[1]);
-    mat4 model, proj;
-    memcpy(&model, h.worldFromCamera, 128); memcpy(&proj, h.projection, 128);
-    C->camera->setCustomProjection(proj, h.nearFar[0], h.nearFar[1]);
-    C->camera->setModelMatrix(model);
-    return SG_OK;
-}
-
-int opClear(const uint8_t* p, uint32_t size) {
-    SgClear h; if (size != sizeof h) return fail(SG_E_RECORD, 0, "CLEAR: size"); memcpy(&h, p, sizeof h);
-    if (h.view > 1) return fail(SG_E_UNSUPPORTED, h.view, "CLEAR: view %u", h.view);
-    Renderer::ClearOptions o;
-    o.clearColor = float4(h.rgba[0], h.rgba[1], h.rgba[2], h.rgba[3]);
-    o.clear = (h.flags & 1) != 0;
-    o.discard = true; /* (nothing is kept between frames) */
-    C->renderer->setClearOptions(o);
-    return SG_OK;
-}
-
-int opViewLayers(const uint8_t* p, uint32_t size) {
-    SgViewLayers h; if (size != sizeof h) return fail(SG_E_RECORD, 0, "VIEW_LAYERS: size"); memcpy(&h, p, sizeof h);
-    if (h.view > 1) return fail(SG_E_UNSUPPORTED, h.view, "VIEW_LAYERS: view %u", h.view);
-    C->viewLayers = uint8_t(h.layers);
-    C->view->setVisibleLayers(0xFF, C->viewLayers);
-    return SG_OK;
-}
-
-int opViewport(const uint8_t* p, uint32_t size) {
-    SgViewport h; if (size != sizeof h) return fail(SG_E_RECORD, 0, "VIEWPORT: size"); memcpy(&h, p, sizeof h);
-    if (h.view > 1) return fail(SG_E_UNSUPPORTED, h.view, "VIEWPORT: view %u", h.view);
-    if (!h.width || !h.height || h.width > 16384 || h.height > 16384) return fail(SG_E_VALUE, 0, "VIEWPORT: %ux%u", h.width, h.height);
-    C->view->setViewport({ h.x, h.y, h.width, h.height });
-    C->width = h.width; C->height = h.height;
     return SG_OK;
 }
 
@@ -743,6 +662,10 @@ int opDrawLayers(const uint8_t* p, uint32_t size) {
 #include "skin.inl"
 #include "prewarm.inl"
 #include "frame_stats.inl"
+/* ---- C2: textures, offscreen targets, extra views, readback, globals. Separate files, one compilation unit. ---- */
+#include "core_textures.inc"
+#include "core_views.inc"
+#include "core_globals.inc"
 
 int dispatch(uint16_t op, uint16_t flags, const uint8_t* p, uint32_t size) {
     switch (op) {
@@ -786,10 +709,18 @@ int dispatch(uint16_t op, uint16_t flags, const uint8_t* p, uint32_t size) {
         case SG_OP_SKIN_ATTACH: return opSkinAttach(p, size);
         case SG_OP_MATERIAL_COMPILE: return opMaterialCompile(p, size, flags);
         case SG_OP_STATS_CONFIG: return opStatsConfig(p, size);
-        case SG_OP_TEXTURE_MIPMAPS:
-        case SG_OP_TARGET_CREATE: case SG_OP_TARGET_DESTROY: case SG_OP_READBACK:
-        case SG_OP_VIEW_CREATE: case SG_OP_VIEW_DESTROY: case SG_OP_TILE_BEGIN: case SG_OP_TILE_END: case SG_OP_TILE_DESTROY:
-        case SG_OP_GLOBALS:
+        /* C2 */
+        case SG_OP_TEXTURE_MIPMAPS: return opTextureMipmaps(p, size);
+        case SG_OP_SAMPLER_LIMITS: return opSamplerLimits(p, size);
+        case SG_OP_TARGET_CREATE: return opTargetCreate(p, size);
+        case SG_OP_TARGET_DESTROY: return opTargetDestroy(p, size);
+        case SG_OP_READBACK: return opReadback(p, size);
+        case SG_OP_VIEW_CREATE: return opViewCreate(p, size);
+        case SG_OP_VIEW_DESTROY: return opViewDestroy(p, size);
+        case SG_OP_VIEW_RENDER: return opViewRender(p, size);
+        case SG_OP_GLOBALS: return opGlobals(p, size, flags);
+        /* specified, not implemented */
+        case SG_OP_TILE_BEGIN: case SG_OP_TILE_END: case SG_OP_TILE_DESTROY:
             return fail(SG_E_UNSUPPORTED, 0, "op 0x%04x is specified but not implemented", op);
         default:
             return fail(SG_E_UNKNOWN_OP, 0, "unknown op 0x%04x", op);
@@ -888,6 +819,7 @@ int32_t sg_create(void* nativeWindow, uint32_t width, uint32_t height, uint32_t 
     Renderer::ClearOptions o; o.clearColor = float4(0, 0, 0, 1); o.clear = true; o.discard = true;
     C->renderer->setClearOptions(o);
     C->stats = SgStats{};
+    c2Create(); /* C2: views, globals texture, caps event */
     return SG_OK;
 }
 
@@ -902,10 +834,11 @@ int32_t sg_destroy(void) {
     }
     skinTeardown(e);        /* C2g: after the drawables */
     frameStatsTeardown(e);  /* C2h: outstanding frame fences */
+    c2DestroyViews(); /* C2: extra views, targets (they reference textures) */
     for (auto& mi : C->mis.v) if (mi.live) { e->destroy(mi.mi); mi = Mi{}; }
     for (auto& m : C->materials.v) if (m.live) { e->destroy(m.m); m = Mat{}; }
 #ifndef SG_TEST_LEAK
-    for (auto& t : C->textures.v) if (t.live) { e->destroy(t.t); t = Tex{}; }
+    for (auto& t : C->textures.v) if (t.live) { e->destroy(t.t); c2TextureDestroyed(t); t = Tex{}; }
 #else /* test-only negative check of Filament's debug leak report: leave the textures to Engine::destroy */
     for (auto& t : C->textures.v) t = Tex{};
 #endif
@@ -916,7 +849,9 @@ int32_t sg_destroy(void) {
     e->destroy(C->scene);
     e->destroy(C->renderer);
     e->destroy(C->swapChain);
+    c2DestroyEngineObjects(); /* C2: the globals texture (before Engine::destroy) */
     Engine::destroy(&e);
+    c2Release(); /* C2: GL names of web-upload textures, pending readbacks */
     delete C; C = nullptr;
     return SG_OK;
 }
@@ -931,8 +866,9 @@ int32_t sg_frame(const uint8_t* packet, uint32_t bytes) {
     countStats();
     frameStatsCull(); /* C2h */
     C->stats.rendered = 0;
+    c2BeforeFrame(); /* C2: globals texture upload */
     if (frameStatsCanRender() && C->renderer->beginFrame(C->swapChain)) { /* C2h: not while the context is lost */
-        C->renderer->render(C->view);
+        c2RenderViews(); /* C2: offscreen views, view 1, screen overlays, readbacks (was: render(C->view)) */
         C->renderer->endFrame();
         C->stats.rendered = 1;
         C->stats.frame++;
@@ -941,6 +877,7 @@ int32_t sg_frame(const uint8_t* packet, uint32_t bytes) {
 #if !UTILS_HAS_THREADING
     C->engine->execute();
 #endif
+    c2AfterExecute(); /* C2: GL names freed after the commands that used them ran */
     auto t3 = std::chrono::steady_clock::now(); /* C2h */
     frameStatsEnd(t0, t1, t2, t3, C->stats.rendered != 0); /* C2h: fences, GPU time, split timings */
     C->stats.cpuMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -955,7 +892,10 @@ uint32_t sg_events(uint8_t* out, uint32_t cap) {
     while (at + sizeof(SgRecordHeader) <= C->events.size()) {
         SgRecordHeader h; memcpy(&h, &C->events[at], sizeof h);
         uint32_t n = sizeof h + h.size;
-        if (at + n > cap) break;
+        if (at + n > cap) {
+            if (!at) return SG_EVENTS_TOO_BIG | n; /* C2: the first event (a readback) needs a bigger buffer */
+            break;
+        }
         at += n;
     }
     memcpy(out, C->events.data(), at);

@@ -58,3 +58,16 @@ so a reused profile never serves a stale page or core. `--chrome-arg=...` passes
 Cold shader compiles: Apple's Metal shader cache outlives Chrome profiles, so `prewarm.html` measures cold costs
 only with materials no cache has seen: `SALT=$RANDOM OUT_DIR=$PWD/.cache/gfx/s1 gfx/build/05_prewarm_materials.sh`,
 then `--query 'mode=sync&dir=../../.cache/gfx/s1'`. The committed set (`materials/prewarm/`) is unsalted.
+
+## C2: textures, targets, views, readback, globals (`c2.html`)
+
+`c2.html` checks, by reading pixels back and comparing numbers: every texture format with partial uploads, 2D
+arrays, GPU mipmaps, samplers and the anisotropy cap; the web fast upload path (canvas / ImageBitmap straight into
+the GL texture) against the bytes path, with timings; offscreen views (two-pass albedo + normals capture, MSAA,
+half-float, mipmapped and one-shot targets, same-frame use); readback latency; globals and their cost with 1,000
+material instances; canvas resize. It prints one line per check and the timings. `?aa=0` creates the canvas
+without MSAA, `?iter=N` sets the upload sample count.
+
+```sh
+python3 gfx/test/run.py --page c2.html --shot /tmp/c2.png       # (--port, --profile <dir> to reuse a Chrome profile)
+```

@@ -1,0 +1,29 @@
+material {
+    name : sg_c2_capture,
+    shadingModel : unlit,
+    culling : back,
+    requires : [ custom0 ],
+    parameters : [
+        { type : float4, name : albedo }
+    ],
+    variables : [ normalWS ]
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        material.normalWS = vec4(getWorldFromModelNormalMatrix() * getCustom0().xyz, 0.0);
+    }
+}
+
+fragment {
+    /* C2 test: the tree impostor capture's albedo + normals. Stock Filament 1.82 allows ONE custom output on a
+       surface material (libs/filamat/src/MaterialBuilder.cpp: "surface materials only support a maximum of 1
+       custom output"), so there is no multiple-render-target pass. Instead two views render the same drawables
+       into two targets in the same frame, and the per-view material global 3 (gViewParams.x) picks the output:
+       0 = albedo, 1 = world normal encoded 0..1. */
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec3 n = normalize(variable_normalWS.xyz);
+        material.baseColor = getMaterialGlobal3().x < 0.5 ? materialParams.albedo : vec4(n * 0.5 + 0.5, 1.0);
+    }
+}
