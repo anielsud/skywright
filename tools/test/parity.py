@@ -47,6 +47,23 @@ except ImportError:
 
 # layers drawn in New only: the module whose classic(THREE, F) makes their Classic stand-in
 CLASSIC_SIDES = {'dev.grid': 'src/gfx/layers/devGrid.js'}
+# layers that are some of a Classic owner's objects (a port of part of it): the owner shown, its other objects taken off
+# the camera's layers (layer 30, their whole subtree, so their own visibility changes don't bring them back), and page JS
+# run as the flight starts to switch Classic to what the port draws so far (src/gfx/LAYERS.md "Buildings")
+CLASSIC_PARTS = {
+    'world.towns.city': {
+        'owner': 'world.towns.group',
+        # (the city's wall meshes: its material or its twins; not its roof furniture (instanced), skyline blocks or far city)
+        'keep': "((o, F) => { const C = F.world.towns?.city, m = C?.mat; if (!m || o.isInstancedMesh || (o.material !== m && o.material !== m.solidTwin && o.material !== m.cutTwin)) return false;"
+                " for (const B of C.sky?.values() || []) if (B.mesh === o) return false; return true; })",
+        # (far cells drawn near, FAR.d; the far skyline off, SKY.on: each far group its own mesh)
+        'before': "(async () => { (await import(new URL('src/realCity.js', location.href).href)).FAR.d = Infinity; (await import(new URL('src/skyline.js', location.href).href)).SKY.on = false; return 1; })()",
+        # (both modes, after a pose's streaming: the tall groups still queued built now (realCity.js tallFlush, as the tests
+        # do), then, in New, the frames until the layer has every record in the core: its uploads are a few MB a frame)
+        'prep': "(async () => { const C = __S.F.world.towns?.city; C?.tallFlush?.(); for (let n = 0; n < 900 && C?.core?.made.length; n++) await new Promise((r) => requestAnimationFrame(r)); return C?.core?.made.length ?? 0; })()",
+    },
+}
+PARTS_JS = '{' + ', '.join(f"{json.dumps(k)}: {{ owner: {json.dumps(v['owner'])}, keep: {v['keep']} }}" for k, v in CLASSIC_PARTS.items()) + '}'
 
 # page side: show only the named layers (Classic: by owner name; New: the core's registry); pin the sky; hide the HTML
 SHOW_ONLY = """(async (want, sky) => {
@@ -67,6 +84,18 @@ SHOW_ONLY = """(async (want, sky) => {
     const key = (o) => (lab.get(o) || o.name || 'misc_' + o.type).replace(/\\s+/g, '_').slice(0, 40);
     const owners = [...F.scene.children.filter((o) => o !== F.world.group), ...F.world.group.children];
     for (const o of owners) { if (o.isLight || o.isCamera) continue; const k = key(o); out.owners.push(k); if (!keep.has(k)) o.visible = false; else out.shown.push(k); } /* (a kept owner keeps the game's own visibility: the detail patch hidden from high up stays hidden) */
+  /* (Low's lite fog: its in-scattered colour is the sky ring fitted from the sky table, sky.js, and its glow the sun's
+     colour from it; New mode has no sky table yet. Pinned too: no sky mix (the ring is the pinned colour), a fixed glow,
+     the per-frame sums made again for the camera, as World.update makes them) */
+  { const { FOG, setLiteFog } = await import(new URL('src/shaders.js', location.href).href); FOG.fogSkyMix.value = 0; FOG.fogSunColor.value.setRGB(1, 0.9, 0.7);
+    const cam = __S.rig?.cam; cam?.updateMatrixWorld?.(); setLiteFog(col, cam ? cam.matrixWorld.elements[13] : 0); }
+  if (__S.gfx.renderer === 'classic') {
+    const { ownerLabels } = await import(new URL('src/gpuBench.js', location.href).href), lab = ownerLabels([[F.world, 'world.'], [F, 'F.']]);
+    const key = (o) => (lab.get(o) || o.name || 'misc_' + o.type).replace(/\\s+/g, '_').slice(0, 40);
+    const owners = [...F.scene.children.filter((o) => o !== F.world.group), ...F.world.group.children], parts = __PARTS;
+    for (const [id, p] of Object.entries(parts)) if (keep.has(id)) keep.add(p.owner);
+    for (const o of owners) { if (o.isLight || o.isCamera) continue; const k = key(o); out.owners.push(k); o.visible = keep.has(k); if (o.visible && want.includes(k)) out.shown.push(k);
+      for (const [id, p] of Object.entries(parts)) if (p.owner === k) { out.owners.push(id); if (want.includes(id)) { out.shown.push(id); if (!want.includes(k)) for (const c of o.children) if (!p.keep(c, F)) c.traverse((x) => x.layers.set(30)); } } }
   } else {
     const L = __S.gfx.core.layers; if (!L) throw new Error('the render core is not running: ' + __S.gfx.core.failed);
     L.only(want); const rep = L.report(); out.owners = Object.keys(rep); out.shown = out.owners.filter((k) => keep.has(k));
@@ -77,14 +106,15 @@ SHOW_ONLY = """(async (want, sky) => {
   if (!document.getElementById('parity-css')) { const st = document.createElement('style'); st.id = 'parity-css'; st.textContent = '* { visibility: hidden !important; transition: none !important } canvas#c { visibility: visible !important }'; /* (transition: none: a HUD message mid-transition, style.css #h-center, kept its visibility for the shot) */ document.head.appendChild(st); }
   await new Promise((r) => { let n = 0; const f = () => (++n >= 6 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }); /* (a few frames drawn with it all in place) */
   return out;
-})""".replace('__S', S)
+})""".replace('__S', S).replace('__PARTS', PARTS_JS)
 
 
 def classic_sides(layers):
     js = [f"(await import(new URL({json.dumps(CLASSIC_SIDES[l])}, location.href).href)).classic({S}.THREE, {S}.F)" for l in layers if l in CLASSIC_SIDES]
-    if not js:
+    pre = ' '.join(f"await {CLASSIC_PARTS[l]['before']};" for l in layers if CLASSIC_PARTS.get(l, {}).get('before'))
+    if not js and not pre:
         return ''
-    return f"(async () => {{ for (const o of [{', '.join(js)}]) {S}.F.scene.add(o); return 1; }})()"
+    return f"(async () => {{ {pre} for (const o of [{', '.join(js)}]) {S}.F.scene.add(o); return 1; }})()"
 
 
 async def launch(cdp, origin, renderer, tier):
@@ -139,7 +169,10 @@ async def main(a):
                         await place_pose(cdp, r)
                         here = r.get('at') or (r.get('pos') or [0, 0, 0])[::2]
                         near = prev is not None and ((here[0] - prev[0]) ** 2 + (here[1] - prev[1]) ** 2) ** 0.5 < 150; prev = here
-                        await stream_round(cdp, r, near, a.wait, False)
+                        await stream_round(cdp, r, near, a.wait, a.later)
+                        for prep in [CLASSIC_PARTS[l]['prep'] for l in want if CLASSIC_PARTS.get(l, {}).get('prep')]:
+                            await cdp.js(prep.replace('__S', S), timeout=120); await stream_round(cdp, r, True, 1, a.later)
+                            await cdp.js(prep.replace('__S', S), timeout=120)
                         await lift_view(cdp, r)
                         if a.js:
                             await cdp.js(f'(() => {{ const __sky = {S}; {a.js}; return 1; }})()', timeout=60)
@@ -184,4 +217,5 @@ if __name__ == '__main__':
     ap.add_argument('--js', default='', help="page JS run on both sides before each shot (window.__sky is in scope as __sky), e.g. to pin an animation: '__sky.F.world.sky.material.uniforms.uTime.value = 0' (the stars' twinkle)")
     ap.add_argument('--size', default='1280x720'); ap.add_argument('--wait', type=float, default=4, help='streaming rounds per pose (goto.py --wait)')
     ap.add_argument('--port', type=int, default=0, help='static server port (default: a free one)')
+    ap.add_argument('--later', action='store_true', help="run the World's deferred builds (World.later: tall groups far from the start) while streaming, as goto.py --later")
     sys.exit(asyncio.run(main(ap.parse_args())))

@@ -548,6 +548,9 @@ function twin(mat, s) {
 }
 const rectArr = () => { const a = []; for (let i = 0; i < NCELL; i++) { const w = WIN[i]; a.push(w ? new THREE.Vector4(...w.r) : new THREE.Vector4(2, 2, -1, -1)); } return a; };
 const parArr = () => { const a = []; for (let i = 0; i < NCELL; i++) { const w = WIN[i]; a.push(new THREE.Vector4(w ? w.rec : 0, w ? w.room : 0, w ? w.kind : -1, i === C.METAL || i === C.SEAM || i === C.HANGAR_DOOR || i === C.LOUVRE ? 0.6 : i === C.FRAME ? 0.4 : 0)); } return a; };
+// the uniform arrays uRect and uCP as the render core's per-code table (#642: gfx/materials/building_low.mat `codes`,
+// NCELL x 2 RGBA32F: row 0 uRect, row 1 uCP)
+export function codeTable() { const out = new Float32Array(NCELL * 2 * 4); [rectArr(), parArr()].forEach((A, row) => A.forEach((v, i) => v.toArray(out, (row * NCELL + i) * 4))); return out; }
 
 // One material for every building. opts.interiors (default true): reveal + interior mapping; opts.ground: polygon
 // offset for lots / paving laid on the terrain; opts.cellPx: atlas resolution; opts.glass: office glass (GLASS cells)

@@ -6,3 +6,4 @@ import './frameGlobals.js'; // (#642 P1: the frame-wide fog, sun and sky values,
 import './terrain.js'; // (#642 P1: world.terrain, world.patch, world.detail)
 import './tiles.js'; // (#642 P1: world.tiles.group, the streamed terrain tiles)
 import './farfield.js'; // (#642 P1: farfield, the far terrain)
+import './buildings.js';
