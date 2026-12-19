@@ -1,7 +1,13 @@
 # world.layout.group (#642 P3, src/gfx/layers/layout.js): the baked layout's ground, streets and pavements
 # (src/gfx/layers/notes/layout.md)
+# (a chunk with cliff detail is drawn by the layer too, but Classic keeps those chunks in another owner, the layout's cliff
+# group (world.layout.cliffGroup): named here (parity.py 'objects'), less what other ports draw (its water: water.py) or
+# nobody draws yet (walls, rails). Without it Classic drew a hole where New drew the cliff chunks: 76-80 of 255 at the
+# Lauterbrunnen falls, found by tools/test/parity_all.py)
+CLIFF = "((F) => (F.world.layout?.cliffGroup?.children || []).filter((o) => !/^layout (water|walls|rails|block \\S+ walls|wall warm)/.test(o.name || '')))"
 LAYERS = {
     'world.layout.group': {
+        'objects': CLIFF,
         # (both modes, after a pose's streaming:
         #  - the fine chunks' fades ended: they run on the page's clock (runtime.js fadeOn, 2 s), which the paused, stepped
         #    flight barely advances, so each side was shot at another point of the fade (the roads' and pavements' shading

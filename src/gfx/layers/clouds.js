@@ -21,7 +21,7 @@
 // blend order = renderOrder x 2, + 1 for the nearer deck (the puffs: 2 x 2 + 1, after the waterfalls, made before them).
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
-import { setLiteFogParams } from './liteFog.js';
+import { setLiteFogParams, cachedParams } from './liteFog.js';
 import { SKY_LUT } from '../../sky.js';
 
 export const ID = 'world.clouds.mesh';
@@ -72,12 +72,12 @@ registerLayer({
     if (ctx.on) { if (!S.wasOn) S.vis = true; const v = shown(cf.mesh); if (v !== S.vis) { S.vis = v; g.visibility([S.d], v); } }
     S.wasOn = ctx.on;
     g.drawOrder(S.d, ORDER.transparent, { blendOrder: cf.mesh.renderOrder * 2 + 1, globalBlend: true });
-    const m = S.mi;
-    g.setParam(m, 'camRight', 'float3', v3(U.camRight.value)); g.setParam(m, 'camUp', 'float3', v3(U.camUp.value));
-    g.setParam(m, 'sunDir', 'float3', v3(U.sunDir.value)); g.setParam(m, 'sunCol', 'float3', c3(U.sunCol.value));
-    g.setParam(m, 'ambTop', 'float3', c3(U.ambTop.value)); g.setParam(m, 'ambBottom', 'float3', c3(U.ambBottom.value));
-    g.setParam(m, 'opacity', 'float', U.opacity.value);
-    setLiteFogParams(g, m, ctx.scene);
+    const m = S.mi, P = (S.P ||= cachedParams(g)); /* (only what changed) */
+    P(m, 'camRight', 'float3', v3(U.camRight.value)); P(m, 'camUp', 'float3', v3(U.camUp.value));
+    P(m, 'sunDir', 'float3', v3(U.sunDir.value)); P(m, 'sunCol', 'float3', c3(U.sunCol.value));
+    P(m, 'ambTop', 'float3', c3(U.ambTop.value)); P(m, 'ambBottom', 'float3', c3(U.ambBottom.value));
+    P(m, 'opacity', 'float', U.opacity.value);
+    setLiteFogParams(g, m, ctx.scene, P);
     S.ms += performance.now() - t0; S.frames++;
   },
 });
@@ -129,14 +129,15 @@ registerLayer({
        depth after the camera's projection, as WebGLRenderer's projectObject) */
     const z = D.list.map((e) => (camera ? ndcZ(camera, e.o.matrixWorld.elements) : 0)), near = z[0] <= z[1] ? 0 : 1;
     D.list.forEach((e, i) => g.drawOrder(e.d, ORDER.transparent, { blendOrder: e.o.renderOrder * 2 + (i === near ? 1 : 0), globalBlend: true }));
+    const P = (D.P ||= cachedParams(g)); /* (only what changed) */
     for (const { o, mi } of D.list) {
       const u = o.material.uniforms;
-      g.setParam(mi, 'deck', 'float4', [u.off.value.x, u.off.value.y, u.opacity.value, u.upper.value]);
-      g.setParam(mi, 'below', 'float3', c3(u.below.value)); g.setParam(mi, 'lit', 'float3', c3(u.lit.value)); g.setParam(mi, 'amb', 'float3', c3(u.amb.value));
-      g.setParam(mi, 'sunDir', 'float3', v3(u.sunDir.value));
-      g.setParam(mi, 'hfog', 'float4', [u.fogBase.value, u.fogFalloff.value, u.fogLin.value, u.fogEnd.value]);
-      g.setParam(mi, 'fogSunDir', 'float3', v3(u.fogSunDir.value)); g.setParam(mi, 'fogSunColor', 'float3', c3(u.fogSunColor.value)); g.setParam(mi, 'fogColor', 'float3', c3(u.fogColor.value));
-      g.setParam(mi, 'fogExtMix', 'float4', [u.fogExt.value.x, u.fogExt.value.y, u.fogExt.value.z, u.fogSkyMix.value]);
+      P(mi, 'deck', 'float4', [u.off.value.x, u.off.value.y, u.opacity.value, u.upper.value]);
+      P(mi, 'below', 'float3', c3(u.below.value)); P(mi, 'lit', 'float3', c3(u.lit.value)); P(mi, 'amb', 'float3', c3(u.amb.value));
+      P(mi, 'sunDir', 'float3', v3(u.sunDir.value));
+      P(mi, 'hfog', 'float4', [u.fogBase.value, u.fogFalloff.value, u.fogLin.value, u.fogEnd.value]);
+      P(mi, 'fogSunDir', 'float3', v3(u.fogSunDir.value)); P(mi, 'fogSunColor', 'float3', c3(u.fogSunColor.value)); P(mi, 'fogColor', 'float3', c3(u.fogColor.value));
+      P(mi, 'fogExtMix', 'float4', [u.fogExt.value.x, u.fogExt.value.y, u.fogExt.value.z, u.fogSkyMix.value]);
     }
   },
   dispose(ctx) { const L = ctx.lutGfx; if (L) { ctx.gfx.destroyView(L.lutView); ctx.gfx.destroyTarget(L.lutTarget); } },

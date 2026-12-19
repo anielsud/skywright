@@ -77,12 +77,15 @@ registerLayer({
   `orderOf3(renderOrder)` converts a three `renderOrder`.
 - **Bits.** `BITS` are the drawable's layer bits (8 in Filament: the view draws `drawable.layers & view.layers`). They
   are not used for visibility: `Layers.show(id, on)` hides or shows all of a layer's drawables, using the core's
-  visibility. All 8 are taken:
+  visibility. Who uses which (checked by the #642 sweep, `src/gfx/STATUS.md`): 2 and 4 have no drawable today; no two
+  uses collide:
 
   | Bit | Name | Use |
   |---|---|---|
-  | 1, 2, 4, 8 | `world`, `cockpit`, `hud`, `debug` | coarse classes |
-  | 16 | `ground` | stats class: the ground's layers (terrain, patch, detail, tiles, far field) |
+  | 1 | `world` | every drawn layer |
+  | 2, 4 | `cockpit`, `hud` | free: no layer uses them (the HUD port's when it comes) |
+  | 8 | `debug` | `dev.grid` only |
+  | 16 | `ground` | stats class: the ground's layers (terrain, patch, detail, tiles, far field, the layout) |
   | 32 | `city` | stats class: the buildings; also the tree impostor capture's offscreen views at load, 5 km down (layers/notes/flora.md) |
   | 64, 128 | `offscreenHigh`, `offscreen` | offscreen bake passes only; view 1 (the screen) never draws them (coreLoop.js) |
 
@@ -175,6 +178,9 @@ flies 3 s and fails on any uncaught error, console error or core error event. Ru
 the core's test material. It is a development aid: New mode draws it in every flight, and Classic only inside
 `parity.py`. It is the smallest example of all of the above.
 
+Where New mode stands as a whole (every layer against Classic, the open faults, per-frame costs) and the one command that
+re-runs it: [`STATUS.md`](STATUS.md) (`tools/test/parity_all.py`).
+
 ## Port notes: one file per layer
 
 What each port learned, and what it left undone, is in [`layers/notes/`](layers/notes/), one file per port:
@@ -222,6 +228,8 @@ Rules the ports found that apply to every layer:
 - **The core binds no integer texture** (`MI_TEXTURE` refuses RGBA32UI): integer tables go as 16-bit halves in RGBA32F
   (`layBits`, `tFacU`). **It binds no dummy** to a sampler never set: bind every sampler a material declares.
 - **Per-frame records are absolute state**; a layer that sets visibility itself sends it every frame or tracks what it
-  sent, so `Layers.show` is not hidden behind a cached "unchanged".
+  sent. `Layers.show` acts only on a change of a layer's shown state (#642 sweep: before, every `Layers.only` showed all of
+  a layer's drawables again, and a layer that tracks what it sent never hid them again: the decks in clear weather, the
+  rain); a layer that tracks must still send everything again when it goes from hidden to shown (its `wasOn`).
 - **Blended draws go in channel 5** (`ORDER.transparent`), never with `orderOf3`'s channel 4: the sky (`ORDER.sky`,
   47) is the last opaque draw of channel 5 and paints over a blended draw in an earlier channel.

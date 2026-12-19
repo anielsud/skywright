@@ -21,7 +21,7 @@
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
 import { FOG } from '../../shaders.js';
-import { setLiteFogParams } from './liteFog.js';
+import { setLiteFogParams, cachedParams } from './liteFog.js';
 
 export const ID = 'world.water';
 const SCAN = 10;
@@ -146,19 +146,19 @@ registerLayer({
       if (sig !== S.laySig) { S.laySig = sig; for (let k = 0; k < S.layBytes.length; k++) S.layBytes[k] = (b[k >> 5] >>> (k & 31)) & 1 ? 255 : 0; g.textureData(S.lay, S.layBytes, { width: S.WIN, height: S.WIN }); }
     }
     // the uniforms, as World.applyLighting / update / tiles / farfield left them this frame
-    const lw = LU?.layWin.value;
+    const lw = LU?.layWin.value, P = (S.P ||= cachedParams(g)); /* (only what changed) */
     for (const { mi: m, U: u } of S.mis.values()) {
       const fg = u.fineGrid.value, ow = u.outerOrigin.value, fo = u.farMaskOrigin.value;
-      g.setParam(m, 'fineGrid', 'float4', [fg.x, fg.y, fg.z, fg.w]);
-      g.setParam(m, 'outer', 'float4', [ow.x, ow.y, S.outerSrc ? u.outerSize.value : 0, 0]);
-      g.setParam(m, 'farM', 'float4', [fo.x, fo.y, S.maskSrc ? u.farMaskSize.value : 0, u.farCell.value]);
-      g.setParam(m, 'layWin', 'float4', lw ? [lw.x, lw.y, lw.z, lw.w] : [0, 0, 1, 0]);
-      g.setParam(m, 'sunDir', 'float3', v3(u.sunDir.value)); g.setParam(m, 'sunCol', 'float3', c3(u.sunCol.value));
-      g.setParam(m, 'skyZen', 'float3', c3(u.skyZen.value)); g.setParam(m, 'skyHor', 'float3', c3(u.skyHor.value));
-      g.setParam(m, 'deepCol', 'float3', c3(u.deepCol.value)); g.setParam(m, 'shallowCol', 'float3', c3(u.shallowCol.value)); g.setParam(m, 'sandCol', 'float3', c3(u.sandCol.value));
-      g.setParam(m, 'wat', 'float4', [u.amb.value, u.rough.value, u.foamAmt.value, u.reef.value]);
-      g.setParam(m, 'uTime', 'float', FOG.uTime.value);
-      setLiteFogParams(g, m, ctx.scene);
+      P(m, 'fineGrid', 'float4', [fg.x, fg.y, fg.z, fg.w]);
+      P(m, 'outer', 'float4', [ow.x, ow.y, S.outerSrc ? u.outerSize.value : 0, 0]);
+      P(m, 'farM', 'float4', [fo.x, fo.y, S.maskSrc ? u.farMaskSize.value : 0, u.farCell.value]);
+      P(m, 'layWin', 'float4', lw ? [lw.x, lw.y, lw.z, lw.w] : [0, 0, 1, 0]);
+      P(m, 'sunDir', 'float3', v3(u.sunDir.value)); P(m, 'sunCol', 'float3', c3(u.sunCol.value));
+      P(m, 'skyZen', 'float3', c3(u.skyZen.value)); P(m, 'skyHor', 'float3', c3(u.skyHor.value));
+      P(m, 'deepCol', 'float3', c3(u.deepCol.value)); P(m, 'shallowCol', 'float3', c3(u.shallowCol.value)); P(m, 'sandCol', 'float3', c3(u.sandCol.value));
+      P(m, 'wat', 'float4', [u.amb.value, u.rough.value, u.foamAmt.value, u.reef.value]);
+      P(m, 'uTime', 'float', FOG.uTime.value);
+      setLiteFogParams(g, m, ctx.scene, P);
     }
     S.ms += performance.now() - t0; S.frames++;
   },

@@ -64,6 +64,7 @@ def layer_specs():
 
 SPECS = layer_specs()
 PARTS_JS = '{' + ', '.join(f"{json.dumps(k)}: {{ owner: {json.dumps(v['owner'])}, keep: {v['keep']} }}" for k, v in SPECS.items() if v.get('owner')) + '}'
+OBJS_JS = '{' + ', '.join(f"{json.dumps(k)}: {v['objects']}" for k, v in SPECS.items() if v.get('objects')) + '}'
 
 # page side: show only the named layers (Classic: by owner name; New: the core's registry); pin the sky; hide the HTML
 SHOW_ONLY = """(async (want, sky) => {
@@ -86,6 +87,18 @@ SHOW_ONLY = """(async (want, sky) => {
       const ps = Object.entries(parts).filter(([, p]) => p.owner === k), wp = ps.filter(([id]) => want.includes(id)).map(([, p]) => p); /* (several parts of one owner shown: a child kept if any of them keeps it) */
       for (const [id] of ps) { out.owners.push(id); if (want.includes(id)) out.shown.push(id); }
       if (wp.length && !want.includes(k)) for (const c of o.children) if (!wp.some((p) => p.keep(c, F))) c.traverse((x) => x.layers.set(30)); }
+    /* (a layer drawn from objects of several owners (parity_layers 'objects': world.water also draws the shore, the layout's
+       water and the lakes): wanted, its objects are drawn whatever their owner (an owner not shown otherwise is shown with
+       only them); not wanted, they are taken off the camera's layers where their owner is shown) */
+    const top = (o) => { let p = o; while (p.parent && p.parent !== F.scene && p.parent !== F.world.group) p = p.parent; return p; }, only = new Map();
+    for (const [id, fn] of Object.entries(__OBJS)) {
+      let list = []; try { list = (fn(F) || []).filter(Boolean); } catch (e) { console.warn('parity objects ' + id, e.message); }
+      out.owners.push(id); if (want.includes(id)) out.shown.push(id);
+      for (const x of list) { const k = top(x);
+        if (!want.includes(id)) { if (k.visible) x.traverse((y) => y.layers.set(30)); continue; }
+        x.traverse((y) => y.layers.enable(0)); /* (a prep may have taken it off: layout.py) */ if (!k.visible) { let s = only.get(k); if (!s) only.set(k, (s = new Set())); x.traverse((y) => s.add(y)); } }
+    }
+    for (const [k, s] of only) { k.visible = true; k.traverse((y) => { if (!s.has(y)) y.layers.set(30); }); }
   } else {
     const L = __S.gfx.core.layers; if (!L) throw new Error('the render core is not running: ' + __S.gfx.core.failed);
     L.only(want); const rep = L.report(); out.owners = Object.keys(rep); out.shown = out.owners.filter((k) => keep.has(k));
@@ -95,8 +108,9 @@ SHOW_ONLY = """(async (want, sky) => {
   out.owners = [...new Set(out.owners)]; out.shown = [...new Set(out.shown)]; /* ('misc_<type>': an unnamed owner; several share the name) */
   if (!document.getElementById('parity-css')) { const st = document.createElement('style'); st.id = 'parity-css'; st.textContent = '* { visibility: hidden !important; transition: none !important } canvas#c { visibility: visible !important }'; /* (transition: none: a HUD message mid-transition, style.css #h-center, kept its visibility for the shot) */ document.head.appendChild(st); }
   await new Promise((r) => { let n = 0; const f = () => (++n >= 6 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }); /* (a few frames drawn with it all in place) */
+  if (__S.gfx.renderer === 'new') { const C = __S.gfx.core, f0 = C.stats?.frame ?? 0; for (let i = 0; i < 120 && (C.stats?.frame ?? 0) < f0 + 2; i++) await new Promise((r) => requestAnimationFrame(r)); } /* (and two the core really drew: Filament skips frames when the GPU is behind, and the screen keeps the last one drawn) */
   return out;
-})""".replace('__S', S).replace('__PARTS', PARTS_JS)
+})""".replace('__S', S).replace('__PARTS', PARTS_JS).replace('__OBJS', OBJS_JS)
 
 
 def classic_sides(layers):

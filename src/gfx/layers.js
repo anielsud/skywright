@@ -111,11 +111,17 @@ export class Layers {
   }
 
   isShown(id) { return this.shown.has(id) ? this.shown.get(id) : (DEFS.get(id)?.on ?? true); }
-  // show or hide a layer (now and in later flights): every drawable it made through ctx.drawable
+  // show or hide a layer (now and in later flights): every drawable it made through ctx.drawable. Only a change does
+  // anything: a layer that sets its drawables' visibility itself (the game's own hiding: the decks in clear weather, the
+  // rain, culled far-canopy blocks) and sends only changes keeps them right as long as a show that changes nothing is
+  // not sent (parity.py's Layers.only shows every wanted layer again before each shot). Hidden to shown: every drawable
+  // shown here, and the layer's next update hides again what it hides (its wasOn / per-frame visibility).
   show(id, on) {
-    this.shown.set(id, !!on);
+    on = !!on; const was = this.isShown(id);
+    this.shown.set(id, on);
+    if (was === on) return;
     const L = this.live.get(id);
-    if (L?.ctx.drawables.length) this.gfx.visibility(L.ctx.drawables, !!on);
+    if (L?.ctx.drawables.length) this.gfx.visibility(L.ctx.drawables, on);
   }
   // only these layers shown (tools/test/parity.py); the rest hidden
   only(ids) { const want = new Set(ids); for (const id of DEFS.keys()) this.show(id, want.has(id)); }

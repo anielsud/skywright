@@ -28,7 +28,7 @@ import { SAMPLER } from '../gfx.js';
 // the other candidate kept for the tablet (both read the reduced records roadRecords.js makes)
 export const ROAD_FORM = 'road_low_marks';
 const FADE_N = 12; // (runtime.js FADE_N: a fading chunk's steps; c.gfStep >= FADE_N is its own look)
-const ID = 'world.layout.group', LAY = BITS.world | BITS.layout;
+const ID = 'world.layout.group', LAY = BITS.world | BITS.ground; /* (the ground's stats class, as terrain and tiles: there is no BITS.layout) */
 const NEAR = SAMPLER.make({ min: 'nearest', mag: 'nearest' });
 const SURF_KIND = ['ground', 'alley', 'gravel', 'pavers', 'ballast']; // (runtime.js matList, the surface's groups)
 const OUTPUT = { ground: 'terrain_low_rot', cliff: 'terrain_low_rot', skirt: 'terrain_low', alley: 'road_low_fade', gravel: 'road_low_fade', pavers: 'road_low_fade', ballast: 'road_low', tarmac: ROAD_FORM, walk: 'street_low_walkfade', track: 'path_low_fade' };
@@ -113,7 +113,8 @@ class Sink {
     this.kit.note(bytes); return id;
   }
   draw(R, mesh, kind, mi, offset = 0, count = 0xffffffff) {
-    const id = this.g.createDrawable({ mesh, mi, offset, count, order: ORDER.ground, layers: LAY, hidden: true }); R.draws.push({ id, kind }); return id;
+    const id = this.g.createDrawable({ mesh, mi, offset, count, order: ORDER.ground, layers: LAY, hidden: true });
+    R.draws.push({ id, kind, r: kind === 'tarmac' ? null : this.inst(kind, R.step ?? FADE_N), sent: false }); return id; /* (r: its shared instance's record, for its ok) */
   }
   // a part (tarmac, walk, track) of one or more chunks, laid end to end
   part(R, name, list, step) {
@@ -192,15 +193,17 @@ class Sink {
     const g = this.g, L = this.L;
     for (const r of this.shared.values()) r.ok = this.params(r.mi, r.mat, r.kind);
     const ids = this.ids || (this.ids = []), vis = this.vis || (this.vis = []); ids.length = vis.length = 0;
-    const okOf = (d, R) => (d.kind === 'tarmac' ? R.tok : this.inst(d.kind, R.step).ok);
+    /* (visibility sent only where it changed (all of it again when the layer is shown or hidden): its drawables are not
+       ctx.drawables, so Layers.show never touches them; it was ~700 drawables, 2.7 KB, every frame) */
+    const okOf = (d, R) => (d.kind === 'tarmac' ? R.tok : d.r.ok), all = on !== this.lastOn; this.lastOn = on;
     const each = (R, c) => {
       if (c) { /* (a fine chunk fading: its step's materials, runtime.js fadeStep) */
         let s = c.gfStep ?? FADE_N; s = s < 0 ? 0 : Math.min(FADE_N, s);
-        if (s !== R.step) { R.step = s; for (const d of R.draws) if (FADES.has(d.kind) && d.kind !== 'tarmac') g.setMaterial(d.id, this.inst(d.kind, s).mi); if (R.tmi) { R.tmat = this.matOf('tarmac', s); R.tok = false; } }
+        if (s !== R.step) { R.step = s; for (const d of R.draws) if (FADES.has(d.kind) && d.kind !== 'tarmac') { d.r = this.inst(d.kind, s); g.setMaterial(d.id, d.r.mi); } if (R.tmi) { R.tmat = this.matOf('tarmac', s); R.tok = false; } }
       }
       if (R.tmi && !R.tok) R.tok = this.params(R.tmi, R.tmat, 'tarmac', R.tex);
       else if (R.tmi && (this.n & 31) === 0) this.params(R.tmi, R.tmat, 'tarmac', R.tex); /* (now and then: a uniform the game changed) */
-      for (const d of R.draws) { ids.push(d.id); vis.push(on && okOf(d, R)); }
+      for (const d of R.draws) { const v = !!(on && okOf(d, R)); if (all || v !== d.sent) { ids.push(d.id); vis.push(v); d.sent = v; } }
     };
     this.n = (this.n || 0) + 1;
     for (const [c, R] of this.fine) { if (L.chunks.get(c.k) !== c || c.shown !== 'fine') { this.drop(c); continue; } each(R, c); }

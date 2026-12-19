@@ -11,7 +11,7 @@
 // Names: world.streams.group, world.falls.group (the Classic owners).
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { FOG } from '../../shaders.js';
-import { setLiteFogParams } from './liteFog.js';
+import { setLiteFogParams, cachedParams } from './liteFog.js';
 
 const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 const f32 = (a) => (a instanceof Float32Array ? a : new Float32Array(a));
@@ -37,13 +37,13 @@ registerLayer({
     ctx.wasOn = true;
   },
   update(ctx) {
-    const S = ctx.st; if (!S) return; const g = ctx.gfx, st = S.st;
+    const S = ctx.st; if (!S) return; const g = ctx.gfx, st = S.st, P = (S.P ||= cachedParams(g)); /* (only what changed) */
     syncVis(ctx, S.list);
     const c = st.mesh.geometry.drawRange.count, n = Number.isFinite(c) ? c : 0xffffffff;
     if (n !== S.range) { S.range = n; g.drawRange(S.list[0].d, 0, n); }
-    g.setParam(S.mi, 'st', 'float4', [st.uPx.value, st.uK.value, FOG.uTime.value, 0]);
-    g.setParam(S.mi, 'uWater', 'float3', S.water ??= colorsOf(st, 'uWater')); g.setParam(S.mi, 'uBank', 'float3', S.bank ??= colorsOf(st, 'uBank'));
-    setLiteFogParams(g, S.mi, ctx.scene);
+    P(S.mi, 'st', 'float4', [st.uPx.value, st.uK.value, FOG.uTime.value, 0]);
+    P(S.mi, 'uWater', 'float3', S.water ??= colorsOf(st, 'uWater')); P(S.mi, 'uBank', 'float3', S.bank ??= colorsOf(st, 'uBank'));
+    setLiteFogParams(g, S.mi, ctx.scene, P);
   },
 });
 // Streams keeps its two colours only inside its onBeforeCompile closure: run that hook on a stand-in shader to read them
@@ -73,12 +73,12 @@ registerLayer({
     ctx.wasOn = true;
   },
   update(ctx) {
-    const S = ctx.wf; if (!S) return; const g = ctx.gfx;
+    const S = ctx.wf; if (!S) return; const g = ctx.gfx, P = (S.P ||= cachedParams(g)); /* (only what changed) */
     syncVis(ctx, S.list);
     for (const e of S.list) {
-      const c = e.o.material.color; g.setParam(e.m, 'color', 'float3', [c.r, c.g, c.b]);
-      g.setParam(e.m, 'uTime', 'float', FOG.uTime.value);
-      setLiteFogParams(g, e.m, ctx.scene);
+      const c = e.o.material.color; P(e.m, 'color', 'float3', [c.r, c.g, c.b]);
+      P(e.m, 'uTime', 'float', FOG.uTime.value);
+      setLiteFogParams(g, e.m, ctx.scene, P);
     }
   },
 });

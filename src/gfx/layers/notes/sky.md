@@ -18,8 +18,10 @@ view, `gfx/materials/sky_lut.mat`), its two CPU rows come back by readback, and 
 - **The dome follows `World.sky.visible`** (hidden in overcast, storm and the like, where the clear colour is the sky),
   sent every frame with the layer's shown state. It first drew in every weather; parity hid that because it forced a
   kept Classic owner visible (fixed with the integration of the sky, ground and buildings ports).
-- **`Layers.show` / `only` hide the bake quads too** (they are `ctx.drawable`s): with `world.sky` hidden the table is not
-  re-baked on a change of light. parity.py shoots a paused game, after the table has baked, so it is unaffected.
+- **The bake quads are not `ctx.drawable`s** (#642 sweep), so `Layers.show` / `only` never hide them: they did, and with
+  `world.sky` hidden a change of light baked an empty table, so every colour read from it went dark (the clear colour,
+  the fog: about 110 of 255 on every sunset shot of a sweep that set the time after hiding the sky). They are on the
+  offscreen bits, which only the bake views draw, and the layer's `dispose` destroys them.
 - **Full-screen and far-plane geometry: device domain.** `vertexDomain : device` with `material.clipSpaceTransform`
   (a mat4 parameter) gives any clip position. Filament then maps clip z as `z * -0.5 + 0.5` *without* w, so a clip z of
   exactly 1 lands on the far plane (reversed-Z 0) whatever w is: the dome's transform is the projection times the view
