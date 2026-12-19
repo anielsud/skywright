@@ -1,0 +1,460 @@
+// vehicle_low.mat: the player's vehicle at Low (#642 P6): every batch src/acBatch.js makes of a vehicle's parts.
+//
+// Converted once from the final GLSL three.js r170 compiled for the batched vehicle at Low (Kestrel, Viper, Dragonfly,
+// Dune Buggy, Dirt Bike, Speedboat, Centipede: MeshStandardMaterial / MeshPhysicalMaterial with the game's patches,
+// and the nav lights' MeshBasicMaterial), then owned here. three compiles one program per combination of maps and
+// patches; here one program per blend mode, with the combination picked by parameters (feature flags read once per
+// pixel from uniforms: coherent branches, and a missing map is a 1x1 neutral texture as acBatch.js's unifiedMaps does).
+// Outputs (materials.json):
+//   vehicle_low          opaque parts, part table (one draw per batch, the parts' poses in a data texture)
+//   vehicle_low_blend    blended parts (canopy glass, decals, alpha-mapped parts, nav lights): straight alpha, as
+//                        three's NormalBlending (premultiplied here: Filament's transparent mode)
+//   vehicle_low_add      (none: the nav lights are NormalBlending in Classic too; kept out)
+//   vehicle_low_a        opaque, NO part table: one drawable per part (the batching measurement's option a)
+//
+// THE PATCH CHAIN AT LOW and where each value went (Classic: up to 25 floats from vertex to pixel):
+//   three's vViewPosition                    -> Filament's world position (built in)
+//   vNormal                                  -> Filament's world normal (TANGENTS quaternion, the part's rotation
+//                                               applied in materialVertex): mediump, as building_low's
+//   vHeatW (sonic.js), vGrimeW (planeMaterials.js skin)  -> the user world position (built in): no cost
+//   vAoMapUv / vBumpMapUv / vRoughnessMapUv / vMapUv / vEmissiveMapUv / vAlphaMapUv -> uv0 / uv1 (the raw channels,
+//                                               built in, highp); each map's own transform per pixel (a mat3 x vec3:
+//                                               2 MAD per map read)
+//   uv1M (the skin's uv1 scaled by the part's size) -> uv1, scaled in the vertex stage from the part's matrix
+//   vLFogT, vLFogI (FOG_LITE per vertex)     -> vFogA.rgb, vFogA.w + vFogB.xy
+//   vLivMask (liveries.js, materialMerge.js livery-pv) or vRelK (bubbleCockpit.js relief-pv): per part -> vFogB.z
+//   vCabinSun (cabinLight.js)                -> vFogB.w
+//   vLivPos (liveries.js) or vRelP (relief): one at a time (a batch is one material) -> vPos.xyz
+//   vPvRM (materialMerge.js pbr/relief-pv)   -> vPos.w (roughness), vCol.w (metalness)
+//   vColor (vertex colours)                  -> vCol.rgb
+//   vCabin (cabinLight.js)                   -> vCab
+//   nav lights' vSide, vMode (navLights.js)  -> vCol.x, vCol.y (they have no vertex colours)
+// So 5 of 5 variables, uv0 + uv1, world position and normal built in; no per-pixel cost beyond the map transforms.
+// Not ported (Medium and above only, or not on the player's vehicle at Low): shadows (no shadow maps at Low), the
+// reflection environment (envMap: Low has envLite), the cabin's night lamps (cabinLight.js CABIN_LAMP: 2 more values,
+// 'cabin2' programs), sheen, transmission, iridescence, normal maps (none on vehicle parts at Low).
+//
+// VERTEX ATTRIBUTES (the layer's build of each batch: src/gfx/layers/vehicle.js)
+//   position -> POSITION (FLOAT3)      normal -> TANGENTS (SHORT4 normalised quaternion)
+//   uv -> UV0, uv1 -> UV1 (FLOAT2)
+//   CUSTOM0 FLOAT4  vertex colour rgb (1 without), part index (row of the part table)
+//   CUSTOM1 FLOAT4  pvRM (roughness, metalness; x < 0: none, the uniform's), part value (livery mask or relief kind), 0
+//   CUSTOM2 FLOAT4  cabinLight (default 1, 0, 1, 0)      CUSTOM3 FLOAT4  cabinSun (default 1, 0, 0, 0)
+//   CUSTOM4 FLOAT4  livPos (livery) or position (relief): the pattern's frame
+// PART TABLE (sampler `parts`, RGBA32F, 4 texels per part, 256 parts a row): the part's matrix relative to the vehicle
+//   root (three's BatchedMesh matrix: acBatch.js syncBatch), columns; a hidden part is all zeros
+// PARAMETERS: three's material values (diffuse, opacity, emissive, roughness, metalness, ior, specularIntensity,
+//   specularColor, clearcoat, clearcoatRoughness, aoMapIntensity, bumpScale), map transforms (mat3, v flipped where
+//   the image was uploaded top row first and three flips it), feature flags fA..fD (below), the patches' uniforms
+//   (heat, cabin, grime, livery, nav lights), light (params/light.params), envLite, fog (params/fog.params).
+//   fA (map, aoMap, bumpMap, roughnessMap) fB (emissiveMap, alphaMap, metalnessMap, livery layers)
+//   fC (grime k, cabin light, relief, heat) fD (nav light, skin uv1 scaling, clearcoat, 1 canopy glass / 2 decal)
+//   liv (layers, art flipped, premultiplied blending (One / OneMinusSrcAlpha), -)
+//   ch (map channels: map, ao, bump, rough as 0 = uv, 1 = uv1) ch2 (emissive, alpha, metalness, -)
+
+material {
+    name : vehicle_low,
+    shadingModel : unlit,
+    culling : back,
+    depthWrite : ${VEH_DEPTHWRITE},
+    depthCulling : true,
+    doubleSided : ${VEH_DOUBLE},
+    blending : ${VEH_BLENDING},
+    postLightingBlending : opaque,
+    vertexDomain : object,
+    flipUV : false,
+    requires : [ tangents, uv0, uv1, custom0, custom1, custom2, custom3, custom4 ],
+    variables : [
+        { name : vFogA, precision : high },
+        { name : vFogB, precision : high },
+        { name : vPos, precision : high },
+        { name : vCab, precision : high },
+        { name : vCol, precision : high }
+    ],
+    parameters : [
+        { type : sampler2d, name : parts, format : float, precision : high },
+        { type : sampler2d, name : map, format : float, precision : high },
+        { type : sampler2d, name : aoMap, format : float, precision : high },
+        { type : sampler2d, name : bumpMap, format : float, precision : high },
+        { type : sampler2d, name : roughnessMap, format : float, precision : high },
+        { type : sampler2d, name : emissiveMap, format : float, precision : high },
+        { type : sampler2d, name : alphaMap, format : float, precision : high },
+        { type : sampler2d, name : metalnessMap, format : float, precision : high },
+        { type : sampler2d, name : livData, format : float, precision : high },
+        { type : sampler2d, name : livArt, format : float, precision : high },
+        { type : float4, name : fA, precision : high },
+        { type : float4, name : fB, precision : high },
+        { type : float4, name : fC, precision : high },
+        { type : float4, name : fD, precision : high },
+        { type : float4, name : ch, precision : high },
+        { type : float4, name : ch2, precision : high },
+        { type : mat3, name : mapT, precision : high },
+        { type : mat3, name : aoT, precision : high },
+        { type : mat3, name : bumpT, precision : high },
+        { type : mat3, name : roughT, precision : high },
+        { type : mat3, name : emisT, precision : high },
+        { type : mat3, name : alphaT, precision : high },
+        { type : mat3, name : metalT, precision : high },
+        { type : float4, name : diffuse, precision : high },
+        { type : float3, name : emissive, precision : high },
+        { type : float4, name : pbr, precision : high },
+        { type : float4, name : spec, precision : high },
+        { type : float4, name : coat, precision : high },
+        { type : float4, name : heatA, precision : high },
+        { type : float4, name : heatB, precision : high },
+        { type : float4, name : heatC, precision : high },
+        { type : float4, name : cabin, precision : high },
+        { type : float4, name : liv, precision : high },
+        { type : float4, name : nav, precision : high },
+        { type : float4, name : envLite, precision : high },
+        { type : float3, name : envZen, precision : high },
+        { type : float3, name : envGnd, precision : high },
+        ${FOG_PARAMS},
+        ${LIGHT_PARAMS}
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+#include "include/datatex.glsl"
+#include "include/fog_vertex.glsl"
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec3 transformed = getPosition().xyz;
+        vec4 c0 = getCustom0(), c1 = getCustom1(), cs = getCustom3();
+        vec3 objectNormal;
+        toTangentFrame(mesh_tangents, objectNormal);
+#if VEH_PARTS
+        int pi = int(c0.w + 0.5);
+        highp mat4 pm = mat4(recordFetch(materialParams_parts, pi, 4, 0), recordFetch(materialParams_parts, pi, 4, 1),
+                             recordFetch(materialParams_parts, pi, 4, 2), recordFetch(materialParams_parts, pi, 4, 3));
+#else
+        highp mat4 pm = mat4(1.0);
+#endif
+        /* three's batched normal: the batch matrix's inverse-transpose for scale (/ squared column lengths), then the model's */
+        mat3 bm = mat3(pm);
+        vec3 n = bm * (objectNormal / max(vec3(dot(bm[0], bm[0]), dot(bm[1], bm[1]), dot(bm[2], bm[2])), vec3(1e-12)));
+        material.worldNormal = normalize(getWorldFromModelNormalMatrix() * n);
+        highp vec3 pr = (pm * vec4(transformed, 1.0)).xyz;
+        material.worldPosition = mulMat4x4Float3(getWorldFromModelMatrix(), pr);
+        mat3 skinM = mat3(getWorldFromModelMatrix()) * bm;
+        /* the skin's uv1, scaled by the part's size (planeMaterials.js skinCompile: uv1M) */
+        vec2 uv1 = material.uv1;
+        if (materialParams.fD.y > 0.5) uv1 *= vec2(length(skinM[2]), length(skinM[0]));
+        material.uv1 = uv1;
+        /* cabin sun: the world sun direction in the mesh's own frame (cabinLight.js) */
+        float cabSun = 1.0;
+        if (materialParams.fC.y > 0.5) { vec3 sd = normalize(materialParams.cabin.xyz * skinM); cabSun = clamp(cs.x + 2.0 * dot(cs.yzw, sd), 0.0, 1.0); }
+        /* nav lights (navLights.js): the side from the mirror sign, the mode from uv.x */
+        vec3 col = c0.rgb; float metal = c1.y;
+        /* decals (planeMaterials.js DECAL_VS): the map's uv, mirrored on the right-hand side so text reads nose to tail */
+        if (materialParams.fD.w > 1.5) {
+            vec2 mu = (materialParams.mapT * vec3(material.uv0, 1.0)).xy;
+            if (sign(determinant(mat3(getWorldFromModelMatrix()))) * objectNormal.x > 0.0) mu.x = 1.0 - mu.x;
+            material.uv0 = mu;
+        }
+        if (materialParams.fD.x > 0.5) { col = vec3(sign(determinant(skinM)) * sign(transformed.x), material.uv0.x, 0.0); }
+        /* fog per vertex, in the game's world */
+        highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
+        highp vec3 camU = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
+        highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
+        vec3 fogT, fogI;
+        fogVertex(wpU, camU, viewZ, fogT, fogI);
+        material.vFogA = vec4(fogT, fogI.r);
+        material.vFogB = vec4(fogI.gb, c1.z, cabSun);
+        material.vPos = vec4(getCustom4().xyz, c1.x);
+        material.vCab = getCustom2();
+        material.vCol = vec4(col, metal);
+    }
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+#include "include/output.glsl"
+
+    const float RECIPROCAL_PI = 0.3183098861837907;
+    float pow2(const in float x) { return x * x; }
+    vec3 F_Schlick(const in vec3 f0, const in float f90, const in float dotVH) {
+        float fresnel = exp2((-5.55473 * dotVH - 6.98316) * dotVH);
+        return f0 * (1.0 - fresnel) + (f90 * fresnel);
+    }
+    float V_GGX_SmithCorrelated(const in float alpha, const in float dotNL, const in float dotNV) {
+        float a2 = pow2(alpha);
+        float gv = dotNL * sqrt(a2 + (1.0 - a2) * pow2(dotNV));
+        float gl = dotNV * sqrt(a2 + (1.0 - a2) * pow2(dotNL));
+        return 0.5 / max(gv + gl, 1e-6);
+    }
+    float D_GGX(const in float alpha, const in float dotNH) {
+        float a2 = pow2(alpha);
+        float denom = pow2(dotNH) * (a2 - 1.0) + 1.0;
+        return RECIPROCAL_PI * a2 / pow2(denom);
+    }
+    vec3 BRDF_GGX(vec3 L, vec3 V, vec3 N, vec3 f0, float f90, float roughness) {
+        float alpha = pow2(roughness);
+        vec3 H = normalize(L + V);
+        float dotNL = clamp(dot(N, L), 0.0, 1.0), dotNV = clamp(dot(N, V), 0.0, 1.0), dotNH = clamp(dot(N, H), 0.0, 1.0), dotVH = clamp(dot(V, H), 0.0, 1.0);
+        return F_Schlick(f0, f90, dotVH) * (V_GGX_SmithCorrelated(alpha, dotNL, dotNV) * D_GGX(alpha, dotNH));
+    }
+    vec2 DFGApprox(vec3 N, vec3 V, float roughness) {
+        float dotNV = clamp(dot(N, V), 0.0, 1.0);
+        const vec4 c0 = vec4(-1, -0.0275, -0.572, 0.022);
+        const vec4 c1 = vec4(1, 0.0425, 1.04, -0.04);
+        vec4 r = roughness * c0 + c1;
+        float a004 = min(r.x * r.x, exp2(-9.28 * dotNV)) * r.x + r.y;
+        return vec2(-1.04, 1.04) * a004 + r.zw;
+    }
+    vec3 heatRadiance(float T) {
+        float k = smoothstep(350.0, 1250.0, T), t = clamp((T - 450.0) / 1000.0, 0.0, 1.0);
+        vec3 c = vec3(1.0, 0.06 + 0.8 * pow(t, 1.35), 0.015 + 0.65 * pow(max(t - 0.45, 0.0) * 1.8, 1.6));
+        return c * (pow(k, 1.5) * 8.5 + k * 0.3);
+    }
+    /* grime noise (planeMaterials.js GRIME_GLSL) and relief noise (bubbleCockpit.js): the same value noise */
+    float gH(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+    float gN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(gH(i), gH(i + vec3(1,0,0)), f.x), mix(gH(i + vec3(0,1,0)), gH(i + vec3(1,1,0)), f.x), f.y),
+                   mix(mix(gH(i + vec3(0,0,1)), gH(i + vec3(1,0,1)), f.x), mix(gH(i + vec3(0,1,1)), gH(i + vec3(1,1,1)), f.x), f.y), f.z); }
+    vec3 rBump(vec3 n, vec3 vp, float h, float k) { vec3 dpx = dFdx(vp), dpy = dFdy(vp); float dhx = dFdx(h), dhy = dFdy(h);
+        vec3 r1 = cross(dpy, n), r2 = cross(n, dpx); float det = dot(dpx, r1); return normalize(abs(det) * n - k * sign(det) * (dhx * r1 + dhy * r2)); }
+    vec2 tuv(mat3 T, float c, vec2 a, vec2 b) { return (T * vec3(c > 0.5 ? b : a, 1.0)).xy; }
+
+    /* ---- liveries.js: one layer of the livery (its loop over livN layers, written out below) ---- */
+    float livHash(float n) { return fract(sin(n * 91.345 + 7.13) * 43758.5453); }
+    vec2 artUv(vec2 t) { return materialParams.liv.y > 0.5 ? vec2(t.x, 1.0 - t.y) : t; }
+    void livLayer(int i, int mask, vec3 P, vec3 dpx, vec3 dpy, vec3 N, float px, inout vec3 col, inout vec3 glow) {
+        if ((mask & (1 << i)) == 0) return;
+        vec4 t0 = texelFetch(materialParams_livData, ivec2(0, i), 0), t1 = texelFetch(materialParams_livData, ivec2(1, i), 0), A = texelFetch(materialParams_livData, ivec2(2, i), 0), B = texelFetch(materialParams_livData, ivec2(3, i), 0);
+        vec3 bmin = texelFetch(materialParams_livData, ivec2(4, i), 0).xyz, bmax = texelFetch(materialParams_livData, ivec2(5, i), 0).xyz;
+        int type = int(t0.x + 0.5), fl = int(t0.y + 0.5), proj = int(t0.z + 0.5);
+        vec3 Q = (fl & 1) != 0 ? vec3(abs(P.x), P.y, P.z) : P;
+        if (any(lessThan(Q, bmin)) || any(greaterThan(Q, bmax))) return;
+        vec3 c = t1.rgb; float a = 0.0;
+        vec2 uv = proj == 0 ? Q.zy : proj == 1 ? Q.xz : Q.xy;
+        if (type == 1) {
+            float g = length(A.xyz), v = dot(Q, A.xyz) + A.w + t0.w * sin(Q.z * t0.z), w = px * g + B.w;
+            if (B.z > 0.0) v = mod(v, B.z);
+            a = smoothstep(B.x - w, B.x + w, v) * (1.0 - smoothstep(B.y - w, B.y + w, v));
+        } else if (type == 2) {
+            if (proj == 3) uv = vec2(Q.z, atan(Q.x, Q.y - B.w) * A.w);
+            vec2 cell = floor((uv - A.yz) / A.x);
+            c = mod(cell.x + cell.y, 2.0) < 0.5 ? t1.rgb : B.rgb; a = 1.0;
+        } else if (type == 3) {
+            float u = (Q.z - A.x) / A.y, v = proj == 0 ? (Q.y - A.z) / A.w : Q.x / A.w;
+            if (u > -0.02 && u < 1.0 && abs(v) < 1.15) {
+                float n = B.x, f = (v * 0.5 + 0.5) * n + 0.18 * sin(u * 7.0 + v * 2.0) * u, k = floor(f), fr = fract(f) - 0.5;
+                float L = 0.45 + 0.55 * livHash(k + B.y), t = u / L;
+                float wdt = 0.55 * pow(max(0.0, 1.0 - t), 0.65) * (0.8 + 0.4 * smoothstep(0.0, 0.25, u)) + 0.25 * (1.0 - smoothstep(0.0, 0.18, u));
+                float tongueW = 2.0 * A.w / n, e = px / tongueW, d = wdt - abs(fr);
+                float rim = 0.045 / tongueW;
+                a = smoothstep(-e, e, d) * smoothstep(1.15, 1.0, abs(v));
+                vec3 hot = mix(vec3(1.0, 0.86, 0.12), vec3(1.0, 0.42, 0.02), smoothstep(0.05, 0.55, t));
+                hot = mix(hot, vec3(0.86, 0.06, 0.02), smoothstep(0.5, 0.95, t));
+                c = mix(c, hot, smoothstep(rim - e, rim + e, d));
+            }
+        } else if (type == 4) {
+            float face = abs(proj == 0 ? N.x : proj == 1 ? N.y : N.z);
+            vec2 p = proj == 1 ? vec2(Q.x, -Q.z) : proj == 2 ? vec2(-Q.x, Q.y) : uv;
+            vec2 ctr = proj == 1 ? vec2(A.x, -A.y) : proj == 2 ? vec2(-A.x, A.y) : A.xy;
+            vec2 d = (p - ctr) / A.zw + 0.5;
+            if (face > 0.15 && all(greaterThan(d, vec2(0.0))) && all(lessThan(d, vec2(1.0)))) {
+                bool flip = (fl & 2) != 0 && (proj == 0 ? N.x > 0.0 : P.x > 0.0);
+                if (flip) d.x = 1.0 - d.x;
+                vec2 sz = B.zw - B.xy, tu = B.xy + d * sz;
+                vec2 gx = (proj == 0 ? dpx.zy : proj == 1 ? vec2(dpx.x, -dpx.z) : vec2(-dpx.x, dpx.y)) / A.zw * sz;
+                vec2 gy = (proj == 0 ? dpy.zy : proj == 1 ? vec2(dpy.x, -dpy.z) : vec2(-dpy.x, dpy.y)) / A.zw * sz;
+                if (flip) { gx.x = -gx.x; gy.x = -gy.x; }
+                if (materialParams.liv.y > 0.5) { gx.y = -gx.y; gy.y = -gy.y; }
+                vec4 tx = textureGrad(materialParams_livArt, artUv(tu), gx, gy);
+                c = tx.rgb; a = tx.a * smoothstep(0.15, 0.35, face);
+                glow += c * a * t0.w;
+            }
+        }
+        col = mix(col, c, clamp(a * t1.a, 0.0, 1.0));
+    }
+#define LIV(i) if (i < n) livLayer(i, mask, P, dpx, dpy, N, px, col, glow);
+    vec3 livery(vec3 base, float maskF, inout vec3 glow) {
+        vec3 P = variable_vPos.xyz, dpx = dFdx(P), dpy = dFdy(P);
+        vec3 N = normalize(cross(dpx, dpy));
+        float px = max(length(dpx), length(dpy)) + 1e-5;
+        vec3 col = base; int n = int(materialParams.liv.x + 0.5), mask = int(maskF + 0.5);
+        LIV(0) LIV(1) LIV(2) LIV(3) LIV(4) LIV(5) LIV(6) LIV(7) LIV(8) LIV(9) LIV(10) LIV(11)
+        LIV(12) LIV(13) LIV(14) LIV(15) LIV(16) LIV(17) LIV(18) LIV(19) LIV(20) LIV(21) LIV(22) LIV(23)
+        return col;
+    }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec4 fA = materialParams.fA, fB = materialParams.fB, fC = materialParams.fC, fD = materialParams.fD, ch = materialParams.ch, ch2 = materialParams.ch2;
+        vec2 u0 = getUV0(), u1 = getUV1();
+        highp vec3 wpU = getUserWorldPosition();
+        highp vec3 wp = getWorldPosition();
+        vec3 V = normalize(getWorldCameraPosition() - wp);
+        vec3 normal = normalize(vertex_worldNormal);
+#if VEH_DOUBLE
+        if (!gl_FrontFacing) normal = -normal;
+#endif
+        vec3 fogT = variable_vFogA.rgb, fogI = vec3(variable_vFogA.w, variable_vFogB.xy);
+
+        /* ---- the nav lights (navLights.js planeLight): unlit, their own colour ---- */
+        if (fD.x > 0.5) {
+            float vSide = variable_vCol.x, vMode = variable_vCol.y, navTime = materialParams.nav.x, navNight = materialParams.nav.y;
+            vec3 col;
+            if (vMode < 0.5) {
+                col = vSide > 0.0 ? vec3(0.0, 1.0, 0.1) * mix(0.9, 1.3, navNight) : vec3(1.0, 0.02, 0.01) * mix(1.3, 1.9, navNight);
+                col = mix(col, vec3(1.0, 0.97, 0.92) * mix(4.5, 8.0, navNight), step(fract(navTime / 1.3), 0.045));
+            } else if (vMode < 1.5) {
+                col = vec3(1.0, 0.03, 0.015) * (0.5 + pow(max(0.0, sin(navTime * 5.6)), 12.0) * mix(2.0, 3.0, navNight));
+            } else {
+                col = vec3(1.0, 0.96, 0.87) * mix(1.0, 7.0, navNight);
+            }
+            vec4 o = finishColor(col, fogT, fogI);
+            material.baseColor = vec4(o.rgb * materialParams.diffuse.a, materialParams.diffuse.a);
+            return;
+        }
+
+        vec4 diffuseColor = vec4(materialParams.diffuse.rgb, materialParams.diffuse.a);
+        vec3 totalEmissiveRadiance = materialParams.emissive;
+        vec3 livGlow = vec3(0.0);
+        if (fB.w > 0.5) diffuseColor.rgb = livery(diffuseColor.rgb, variable_vFogB.z, livGlow);
+        if (fA.x > 0.5) diffuseColor *= texture(materialParams_map, fD.w > 1.5 ? u0 : tuv(materialParams.mapT, ch.x, u0, u1));
+        diffuseColor.rgb *= variable_vCol.rgb;
+        if (fB.y > 0.5) diffuseColor.a *= texture(materialParams_alphaMap, tuv(materialParams.alphaT, ch2.y, u0, u1)).g;
+        vec2 aoUv = tuv(materialParams.aoT, ch.y, u0, u1);
+        vec3 skinT = fA.y > 0.5 ? texture(materialParams_aoMap, aoUv).rgb : vec3(1.0);
+        float grime = 0.0;
+        if (fC.x > 0.0) { /* planeMaterials.js skinCompile */
+            diffuseColor.rgb *= mix(1.0, skinT.r, 0.4);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.58, 0.6, 0.62), skinT.b * 0.55);
+            vec3 gWN = normal;
+            highp vec3 G = wpU;
+            float streak = gN(vec3(G.x * 26.0, G.y * 1.1, G.z * 26.0)) * (0.6 + 0.4 * gN(G * 7.0));
+            grime = clamp(smoothstep(0.1, -0.8, gWN.y) * 0.65 + smoothstep(0.55, 0.9, streak) * 0.3 * (1.0 - abs(gWN.y)) + (1.0 - skinT.r) * 1.6, 0.0, 1.0) * fC.x;
+            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.62, 0.55, 0.46) + vec3(0.035, 0.028, 0.02), grime);
+            float dust = smoothstep(0.45, 0.95, gWN.y) * (0.35 + 0.65 * smoothstep(0.35, 0.8, gN(G * 45.0))) * fC.x * 0.32;
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.54, 0.45), dust); grime = max(grime, dust);
+        }
+        float relK = variable_vFogB.z; vec3 relP = variable_vPos.xyz;
+        if (fC.z > 0.5) { /* bubbleCockpit.js relief: colour */
+            if (relK < 0.5) { float s = fract(relP.y * 26.0), fw = clamp(fwidth(relP.y) * 120.0, 0.0, 1.0);
+                float dash = step(0.45, fract((relP.x + relP.z) * 260.0)), row = (smoothstep(0.07, 0.085, s) - smoothstep(0.1, 0.115, s)) + (smoothstep(0.885, 0.9, s) - smoothstep(0.915, 0.93, s));
+                diffuseColor.rgb *= (0.86 + 0.26 * gN(relP * 7.0)) * mix(0.66 + 0.34 * smoothstep(0.0, 0.1, s) * smoothstep(1.0, 0.9, s), 0.92, fw);
+                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.72, 0.6, 0.44), row * dash * 0.55 * (1.0 - fw)); }
+            else if (relK < 1.5) { diffuseColor.rgb *= (0.84 + 0.3 * (gN(relP * 9.0) * 0.6 + gN(relP * 41.0) * 0.4)) * mix(0.45, 1.0, smoothstep(-0.72, -0.28, relP.y)); }
+            else if (relK < 2.5) { diffuseColor.rgb *= 0.8 + 0.35 * gN(relP * 22.0); }
+            else if (relK < 3.5) { diffuseColor.rgb *= (0.82 + 0.3 * gN(relP * 30.0)) * mix(1.0, 0.62, smoothstep(0.12, 0.3, abs(relP.x))) * mix(0.7, 1.0, smoothstep(-0.68, -0.45, relP.y)); }
+        }
+        float roughnessFactor = variable_vPos.w >= 0.0 ? variable_vPos.w : materialParams.pbr.x;
+        float metalnessFactor = variable_vPos.w >= 0.0 ? variable_vCol.w : materialParams.pbr.y;
+        if (fA.w > 0.5) roughnessFactor *= texture(materialParams_roughnessMap, tuv(materialParams.roughT, ch.w, u0, u1)).g;
+        if (fB.z > 0.5) metalnessFactor *= texture(materialParams_metalnessMap, tuv(materialParams.metalT, ch2.z, u0, u1)).b;
+        roughnessFactor = mix(roughnessFactor, 0.82, grime);
+        if (fC.z > 0.5) {
+            if (relK < 0.5) { roughnessFactor = clamp(roughnessFactor * (0.7 + 0.6 * gN(relP * 18.0)), 0.25, 1.0); }
+            else if (relK < 1.5) { roughnessFactor = clamp(roughnessFactor * (0.75 + 0.5 * gN(relP * 15.0)), 0.3, 1.0); }
+        }
+        vec3 nonPerturbedNormal = normal;
+        if (fA.z > 0.5) { /* three's bump map (perturbNormalArb), in world space */
+            vec2 bu = tuv(materialParams.bumpT, ch.z, u0, u1), dSTdx = dFdx(bu), dSTdy = dFdy(bu);
+            float bs = materialParams.pbr.w;
+            float Hll = bs * texture(materialParams_bumpMap, bu).x;
+            vec2 dHdxy = vec2(bs * texture(materialParams_bumpMap, bu + dSTdx).x - Hll, bs * texture(materialParams_bumpMap, bu + dSTdy).x - Hll);
+            vec3 vSigmaX = normalize(dFdx(wp)), vSigmaY = normalize(dFdy(wp));
+            vec3 R1 = cross(vSigmaY, normal), R2 = cross(normal, vSigmaX);
+            float fDet = dot(vSigmaX, R1) * (gl_FrontFacing ? 1.0 : -1.0);
+            vec3 vGrad = sign(fDet) * (dHdxy.x * R1 + dHdxy.y * R2);
+            normal = normalize(abs(fDet) * normal - vGrad);
+        }
+        if (fC.z > 0.5) { /* relief: bump */
+            if (relK < 0.5) { float g = (gN(relP * 360.0) - 0.5) * 0.5 + (gN(relP * 1000.0) - 0.5) * 0.2; float s = fract(relP.y * 26.0); float fw = clamp(fwidth(relP.y) * 120.0, 0.0, 1.0); float h = g + mix(sqrt(sin(3.14159 * s)) * 1.4, 0.9, fw); normal = rBump(normal, wp, h, 0.0013); }
+            else if (relK < 1.5) { float h = (gN(relP * 900.0) - 0.5) * 0.6 + (gN(relP * 2600.0) - 0.5) * 0.3; normal = rBump(normal, wp, h, 0.0002); }
+            else if (relK < 2.5) { float fd = 1.0 - clamp(length(fwidth(relP)) * 700.0, 0.0, 1.0); float h = sin(relP.x * 2200.0) * sin(relP.z * 2200.0) * 0.5 * fd + (gN(relP * 700.0) - 0.5) * 0.5; normal = rBump(normal, wp, h, 0.00016); }
+            else if (relK < 3.5) { float h = (gN(relP * 700.0) - 0.5) * 0.8 + (gN(relP * 90.0) - 0.5) * 0.3; normal = rBump(normal, wp, h, 0.0007); }
+        }
+        float heatHot = 0.0;
+        if (fC.w > 0.5 && materialParams.heatB.w > 150.0) { /* sonic.js heat glow */
+            float stag = smoothstep(-0.15, 0.8, dot(normal, materialParams.heatA.xyz));
+            float a = clamp(dot(wpU - materialParams.heatC.xyz, -materialParams.heatB.xyz) / materialParams.heatA.w, 0.0, 1.0);
+            float nose = exp(-a * 4.0);
+            float e = max(stag * (1.0 - 0.35 * a), nose) + 0.3 * (1.0 - a) * (1.0 - a);
+            float T = materialParams.heatC.w + (materialParams.heatB.w - materialParams.heatC.w) * clamp(0.4 + 0.6 * e, 0.0, 1.0);
+            heatHot = 0.96 * smoothstep(250.0, 700.0, T);
+            diffuseColor.rgb *= 1.0 - heatHot;
+            roughnessFactor = mix(roughnessFactor, 0.85, heatHot); metalnessFactor *= 1.0 - heatHot;
+            totalEmissiveRadiance += heatRadiance(T);
+        }
+        if (fB.x > 0.5) totalEmissiveRadiance *= texture(materialParams_emissiveMap, tuv(materialParams.emisT, ch2.x, u0, u1)).rgb;
+        totalEmissiveRadiance += livGlow;
+
+        /* ---- three's physical material (standard = physical with ior 1.5, specular 1, no clearcoat) ---- */
+        vec3 diffuseC = diffuseColor.rgb * (1.0 - metalnessFactor);
+        vec3 nView = mat3(getViewFromWorldMatrix()) * nonPerturbedNormal;
+        vec3 dxy = max(abs(dFdx(nView)), abs(dFdy(nView)));
+        float geometryRoughness = max(max(dxy.x, dxy.y), dxy.z);
+        float roughness = min(max(roughnessFactor, 0.0525) + geometryRoughness, 1.0);
+        float ior = materialParams.spec.w, sI = materialParams.coat.z;
+        float specularF90 = mix(sI, 1.0, metalnessFactor);
+        vec3 specularColor = mix(min(pow2((ior - 1.0) / (ior + 1.0)) * materialParams.spec.rgb, vec3(1.0)) * sI, diffuseColor.rgb, metalnessFactor);
+        float clearcoat = clamp(materialParams.coat.x, 0.0, 1.0) * (1.0 - heatHot) * (1.0 - grime * 0.85);
+        float ccRough = min(max(materialParams.coat.y, 0.0525) + geometryRoughness, 1.0);
+        vec3 ccN = nonPerturbedNormal;
+        /* sun */
+        vec3 L = materialParams.sunDir;
+        vec3 irrSun = clamp(dot(normal, L), 0.0, 1.0) * materialParams.sunColor;
+        vec3 directSpecular = irrSun * BRDF_GGX(L, V, normal, specularColor, specularF90, roughness);
+        vec3 directDiffuse = irrSun * (RECIPROCAL_PI * diffuseC);
+        vec3 ccDirect = clamp(dot(ccN, L), 0.0, 1.0) * materialParams.sunColor * BRDF_GGX(L, V, ccN, vec3(0.04), 1.0, ccRough);
+        /* ambient + hemisphere */
+        vec3 irradiance = materialParams.ambient + mix(materialParams.hemiGround, materialParams.hemiSky, 0.5 * dot(normal, materialParams.hemiDir) + 0.5);
+        /* envLite */
+        vec3 iblIrradiance = vec3(0.0), radiance = vec3(0.0), ccRadiance = vec3(0.0);
+        float K = materialParams.envLite.a;
+        if (K > 0.0) {
+            vec3 hz = materialParams.envLite.rgb, zen = materialParams.envZen, gnd = materialParams.envGnd;
+            vec3 eSky = (hz + zen) * 0.5;
+            iblIrradiance += (3.141592653589793 * K) * mix(gnd, eSky, clamp(normal.y * 0.5 + 0.5, 0.0, 1.0));
+            vec3 eR = reflect(-V, normal);
+            vec3 eC = mix(gnd, mix(hz, zen, sqrt(clamp(eR.y, 0.0, 1.0))), smoothstep(-0.04, 0.04, eR.y));
+            eC = mix(eC, mix(gnd, eSky, clamp(eR.y * 0.5 + 0.5, 0.0, 1.0)), roughness);
+            radiance += K * eC; ccRadiance += K * eC;
+        }
+        vec3 indirectDiffuse = irradiance * (RECIPROCAL_PI * diffuseC);
+        vec2 ccfab = DFGApprox(ccN, V, ccRough);
+        vec3 ccIndirect = ccRadiance * (vec3(0.04) * ccfab.x + ccfab.y);
+        vec2 fab = DFGApprox(normal, V, roughness);
+        vec3 FssEss = specularColor * fab.x + specularF90 * fab.y;
+        float Ems = 1.0 - (fab.x + fab.y);
+        vec3 Favg = specularColor + (1.0 - specularColor) * 0.047619;
+        vec3 multiScattering = FssEss * Favg / (1.0 - Ems * Favg) * Ems;
+        vec3 totalScattering = FssEss + multiScattering;
+        vec3 cosineWeighted = iblIrradiance * RECIPROCAL_PI;
+        vec3 indirectSpecular = radiance * FssEss + multiScattering * cosineWeighted;
+        indirectDiffuse += diffuseC * (1.0 - max(max(totalScattering.r, totalScattering.g), totalScattering.b)) * cosineWeighted;
+        if (fA.y > 0.5) { float ao = (skinT.r - 1.0) * materialParams.pbr.z + 1.0; indirectDiffuse *= ao; ccIndirect *= ao; }
+        if (fC.y > 0.5) { /* cabinLight.js */
+            vec4 vCabin = variable_vCab;
+            float ca = gl_FrontFacing ? vCabin.x : vCabin.z, cg = (gl_FrontFacing ? vCabin.y : vCabin.w) * 4.0;
+            indirectDiffuse *= ca; indirectSpecular *= ca; ccIndirect *= ca;
+            indirectDiffuse += diffuseColor.rgb * cg * vec3(0.85, 0.95, 1.0);
+            if (materialParams.cabin.w > 0.5) { float s = smoothstep(0.15, 0.6, variable_vFogB.w); directDiffuse *= s; directSpecular *= s; }
+        }
+        vec3 outgoingLight = directDiffuse + indirectDiffuse + directSpecular + indirectSpecular + totalEmissiveRadiance;
+        if (fD.z > 0.5) {
+            float dotNVcc = clamp(dot(ccN, V), 0.0, 1.0);
+            vec3 Fcc = F_Schlick(vec3(0.04), 1.0, dotNVcc);
+            outgoingLight = outgoingLight * (1.0 - clearcoat * Fcc) + (ccDirect + ccIndirect) * clearcoat;
+        }
+        vec4 o = finishColor(outgoingLight, fogT, fogI);
+#if VEH_BLEND
+        if (fD.w > 0.5 && fD.w < 1.5) { /* canopy glass (planeMaterials.js canopy): Fresnel alpha, premultiplied by the shader, haze as strong as the glass */
+            vec3 totalDiffuse = directDiffuse + indirectDiffuse;
+            float fres = pow(1.0 - clamp(abs(dot(V, normal)), 0.0, 1.0), 4.0);
+            float ga = mix(diffuseColor.a, 0.9, fres);
+            vec3 pre = srgbEncode(acesFilmic(totalDiffuse * ga + max(outgoingLight - totalDiffuse, 0.0)));
+            material.baseColor = vec4(mix(pre, pre * fogT + fogI, ga), ga);
+        } else if (materialParams.liv.z > 0.5) material.baseColor = vec4(o.rgb, diffuseColor.a); /* (blending One / OneMinusSrcAlpha: as given) */
+        else material.baseColor = vec4(o.rgb * diffuseColor.a, diffuseColor.a);
+#else
+        material.baseColor = o;
+#endif
+    }
+}

@@ -1,0 +1,391 @@
+// The player's vehicle in New mode (#642 P6): its exterior and cockpit shell, drawn from the batches src/acBatch.js
+// already makes, with gfx/materials/vehicle_low.mat. Notes: src/gfx/layers/notes/vehicle.md.
+//
+//   build side   unchanged and shared: the part tree (aircraft.js, parts.js, partDetail.js, ...), three's geometry
+//                classes, and acBatch.js, which gathers the plain meshes into one BatchedMesh per shared material and
+//                keeps each part's pose (root-relative matrix) and visibility in that batch every frame (syncBatch)
+//   Classic      unchanged: those BatchedMeshes
+//   New          this layer, at the acBatch.js choke point. Per batch: ONE mesh (the batch's vertices, each part's copy
+//                tagged with its row in a part table), ONE material instance, ONE drawable whose transform is the
+//                vehicle root's. The part table (RGBA32F, 4 texels a part: the batch's own instance matrices, zero for a
+//                hidden part) is one texture for the whole vehicle, rewritten when a pose changed. So a 100-part vehicle
+//                is about 10 draws and one small texture upload a frame (the measurement: notes/vehicle.md).
+// How each kind of change reaches the core:
+//   pose every frame      syncBatch writes three's batch matrices; update() copies them into the part table and sends
+//                         one TEXTURE_DATA when any changed, plus the root's transform (XFORM_LIST)
+//   a part damaged        syncBatch evicts it (hidden in its batch: a zero row here) and the mesh draws itself again:
+//                         update() finds the evicted meshes (their layers back on) and gives each a drawable of its own
+//                         (its geometry, its material through the same harvest), posed by its matrixWorld every frame
+//   a part swapped        the same path (a new material or geometry is an eviction in acBatch.js)
+//   a livery repainted    applyLivery makes new materials, so the vehicle is rebuilt and batched again: a new batch set
+//   a vehicle rebuilt     F.ac or ac.batch is a new object: every core object of the old one is destroyed, then made again
+// Materials: a batch's three material is read once: its fields, its maps, and its shader hooks' uniforms (the hook chain
+// run once on three's own physical shader text, harvest() below: the uniform objects are the live ones, shared with the
+// game). Which patches it has decides the material's feature flags; a hook this layer doesn't know is reported once.
+// Name: F.ac.root, the Classic owner.
+import * as THREE from 'three';
+import { registerLayer, ORDER, BITS } from '../layers.js';
+import { SAMPLER } from '../gfx.js';
+import { setLiteFogParams } from './liteFog.js';
+import { FOG } from '../../shaders.js';
+
+export const ID = 'F.ac.root';
+export const VEH = { mode: 'b' }; // 'b': part table, one draw per batch; 'a': one drawable per part (the measurement)
+const REC = 4, PER_ROW = 256;
+const IDENT = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+const FLIPV = [1, 0, 0, 0, -1, 0, 0, 1, 1]; // (u, 1 - v), column-major mat3
+const _f32 = new Float32Array(16), F32 = (e) => { _f32.set(e); return _f32; };
+const inCrew = (o, root) => { for (; o && o !== root; o = o.parent) if (o.name === 'crew') return true; return false; };
+const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
+const KNOWN = new Set(['fogColor', 'fogNear', 'fogFar', 'fogLite', 'fogSunDir', 'fogSunColor', 'fogBase', 'fogFalloff', 'fogLin', 'fogLA', 'fogLB', 'fogLC', 'fogLP',
+  'fogLZ', 'fogLExt', 'fogLGlow', 'fogLSunH', 'fogLE0', 'fogLF', 'fogLH', 'envLiteK', 'envLiteHz', 'envLiteZen', 'envLiteGnd', 'fogSpace', 'skyLUT', 'fogExt', 'fogSkyMix',
+  'uHeatFwd', 'uHeatAxis', 'uHeatNose', 'uHeatLen', 'uHeatC', 'uHeatAmb', 'uCabinSunDir', 'uCabinSunBake', 'uCabinDebug', 'uCabinNight', 'uCabinLampCol',
+  'uGrime', 'livData', 'livArt', 'livN', 'livMask', 'uRelK', 'navTime', 'navNight']);
+const warned = new Set();
+const warnOnce = (k, msg) => { if (!warned.has(k)) { warned.add(k); console.warn('vehicle layer: ' + msg); } };
+
+// the material's hook chain run on three's physical (standard) or basic shader text: its uniforms and patched source
+function harvest(m) {
+  const lib = m.isMeshStandardMaterial ? THREE.ShaderLib.physical : m.isMeshBasicMaterial ? THREE.ShaderLib.basic : null;
+  const sh = { uniforms: {}, vertexShader: lib?.vertexShader || '', fragmentShader: lib?.fragmentShader || '', defines: { ...(m.defines || {}) } };
+  try { m.onBeforeCompile.call(m, sh, null); } catch (e) { warnOnce('hook' + m.uuid, `hook of ${m.name || m.type} failed: ${e.message}`); }
+  const U = sh.uniforms, src = sh.vertexShader + sh.fragmentShader;
+  const f = { heat: !!U.uHeatC, cabin: /vCabinSun/.test(src), lamp: /#define CABIN_LAMP/.test(src), grime: !!U.uGrime, skinUv: /uv1M/.test(src), livery: !!U.livData,
+    relief: /vRelK|uRelK/.test(src) && /rBump/.test(src), nav: !!U.navTime, pv: /vPvRM/.test(src) };
+  const unknown = Object.keys(U).filter((k) => !KNOWN.has(k));
+  if (unknown.length) warnOnce('u' + unknown.join(), `unported uniforms ${unknown.join(', ')} (${m.name || m.type}): drawn without them`);
+  if (f.lamp) warnOnce('lamp', 'the cabin night lamps (CABIN_LAMP) are not ported: drawn without them');
+  return { U, f, src };
+}
+
+const MAPS = { map: 'mapT', aoMap: 'aoT', bumpMap: 'bumpT', roughnessMap: 'roughT', emissiveMap: 'emisT', alphaMap: 'alphaT', metalnessMap: 'metalT' };
+const wrap = (w) => (w === THREE.RepeatWrapping ? 'repeat' : w === THREE.MirroredRepeatWrapping ? 'mirror' : 'clamp');
+const MINF = { [THREE.NearestFilter]: 'nearest', [THREE.LinearFilter]: 'linear', [THREE.NearestMipmapNearestFilter]: 'nearestMipNearest', [THREE.LinearMipmapNearestFilter]: 'linearMipNearest',
+  [THREE.NearestMipmapLinearFilter]: 'nearestMipLinear', [THREE.LinearMipmapLinearFilter]: 'linearMipLinear' };
+const isData = (t) => t.isDataTexture || !!t.image?.data;
+const mipped = (t) => t.generateMipmaps && t.minFilter !== THREE.NearestFilter && t.minFilter !== THREE.LinearFilter;
+function samplerOf(t) {
+  return SAMPLER.make({ min: mipped(t) || isData(t) ? MINF[t.minFilter] || 'linear' : t.minFilter === THREE.NearestFilter ? 'nearest' : 'linear', mag: t.magFilter === THREE.NearestFilter ? 'nearest' : 'linear',
+    wrapS: wrap(t.wrapS), wrapT: wrap(t.wrapT), anisotropy: Math.min(2, t.anisotropy || 1) });
+}
+// a three texture's transform as the material reads it (mat3, column-major), v flipped where three flips the image
+function texMatrix(t) {
+  if (t.matrixAutoUpdate) t.updateMatrix();
+  const m = new THREE.Matrix3().fromArray(t.matrix.elements);
+  if (t.flipY && !isData(t)) m.premultiply(new THREE.Matrix3().fromArray(FLIPV));
+  return Array.from(m.elements);
+}
+
+// a three geometry range -> the material's vertex layout (attributes: vehicle_low.mat's header). parts: per vertex
+// part row (or a constant). Returns { buffers, attributes, n }
+const _q = new THREE.Quaternion(), _z = new THREE.Vector3(0, 0, 1), _n = new THREE.Vector3();
+function layout(g, ranges, opts) {
+  const A = g.attributes, n = ranges.reduce((s, r) => s + r.vc, 0);
+  const pos = new Float32Array(n * 3), tan = new Int16Array(n * 4), uv0 = new Float32Array(n * 2), uv1 = new Float32Array(n * 2), cu = new Float32Array(n * 20);
+  const get = (a, i, k, d) => (a ? (k < a.itemSize ? a.getComponent(i, k) : d) : d);
+  let o = 0;
+  for (const r of ranges) {
+    for (let j = 0; j < r.vc; j++, o++) {
+      const i = r.vs + j;
+      pos[o * 3] = A.position.getX(i); pos[o * 3 + 1] = A.position.getY(i); pos[o * 3 + 2] = A.position.getZ(i);
+      if (A.normal) _n.fromBufferAttribute(A.normal, i).normalize(); else _n.set(0, 0, 1);
+      if (_n.z < -0.99999) _q.set(1, 0, 0, 0); else _q.setFromUnitVectors(_z, _n); // (the shortest arc from +Z: CONVENTIONS.md)
+      if (_q.w < 0) _q.set(-_q.x, -_q.y, -_q.z, -_q.w);
+      tan[o * 4] = Math.round(_q.x * 32767); tan[o * 4 + 1] = Math.round(_q.y * 32767); tan[o * 4 + 2] = Math.round(_q.z * 32767); tan[o * 4 + 3] = Math.round(_q.w * 32767);
+      if (A.uv) { uv0[o * 2] = A.uv.getX(i); uv0[o * 2 + 1] = A.uv.getY(i); }
+      const u1 = A.uv1 || A.uv; if (u1) { uv1[o * 2] = u1.getX(i); uv1[o * 2 + 1] = u1.getY(i); }
+      const c = o * 20;
+      cu[c] = get(A.color, i, 0, 1); cu[c + 1] = get(A.color, i, 1, 1); cu[c + 2] = get(A.color, i, 2, 1); cu[c + 3] = r.part;
+      cu[c + 4] = A.pvRM ? A.pvRM.getX(i) : -1; cu[c + 5] = A.pvRM ? A.pvRM.getY(i) : 0;
+      cu[c + 6] = A.livMaskA ? A.livMaskA.getX(i) : A.relK ? A.relK.getX(i) : opts.partK; cu[c + 7] = 0;
+      cu[c + 8] = get(A.cabinLight, i, 0, 1); cu[c + 9] = get(A.cabinLight, i, 1, 0); cu[c + 10] = get(A.cabinLight, i, 2, 1); cu[c + 11] = get(A.cabinLight, i, 3, 0);
+      cu[c + 12] = get(A.cabinSun, i, 0, 1); cu[c + 13] = get(A.cabinSun, i, 1, 0); cu[c + 14] = get(A.cabinSun, i, 2, 0); cu[c + 15] = get(A.cabinSun, i, 3, 0);
+      /* (a livery's frame is its livPos; a geometry without one reads GL's default (0, 0, 0), as Classic's batch does
+         where acBatch.js merged parts that never had it; the relief's frame is the position) */
+      const F = opts.liv ? A.livPos : A.position; if (F) { cu[c + 16] = F.getX(i); cu[c + 17] = F.getY(i); cu[c + 18] = F.getZ(i); } cu[c + 19] = 0;
+    }
+  }
+  const attributes = [
+    { slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 },
+    { slot: 'tangents', type: 'i16x4', normalized: true, buffer: 1, offset: 0, stride: 8 },
+    { slot: 'uv0', type: 'f32x2', buffer: 2, offset: 0, stride: 8 },
+    { slot: 'uv1', type: 'f32x2', buffer: 3, offset: 0, stride: 8 },
+    ...[0, 1, 2, 3, 4].map((k) => ({ slot: 'custom' + k, type: 'f32x4', buffer: 4, offset: 16 * k, stride: 80 })),
+  ];
+  return { buffers: [pos, tan, uv0, uv1, cu], attributes, n };
+}
+function indicesOf(g, ranges, n) {
+  const ix = g.index, total = ranges.reduce((s, r) => s + (ix ? r.ic : r.vc), 0), I = n > 65535 ? new Uint32Array(total) : new Uint16Array(total);
+  let o = 0, base = 0;
+  for (const r of ranges) {
+    if (ix) { let lo = Infinity; for (let k = 0; k < r.ic; k++) lo = Math.min(lo, ix.getX(r.is + k)); const off = lo >= r.vs ? r.vs : 0; for (let k = 0; k < r.ic; k++) I[o++] = ix.getX(r.is + k) - off + base; }
+    else for (let k = 0; k < r.vc; k++) I[o++] = base + k;
+    base += r.vc;
+  }
+  return I;
+}
+
+// ---------------- the layer's state ----------------
+function S0(ctx) { return ctx.veh; }
+
+async function setup(ctx) {
+  const g = ctx.gfx;
+  const V = (ctx.veh = { mats: {}, tex: new Map(), built: null, ms: 0, frames: 0, uploads: 0, bytes: 0, builds: 0 });
+  V.mats.opaque = await ctx.material('vehicle_low');
+  V.mats.blend = await ctx.material('vehicle_low_blend');
+  V.mats.a = await ctx.material('vehicle_low_a');
+  V.mats.lamp = await ctx.material('vehicle_lamp_low');
+  // neutral textures: white (a map that changes nothing), and a 1x1 float table
+  V.white = ctx.texture({ width: 1, height: 1, format: 'rgba8' }); g.textureData(V.white, new Uint8Array([255, 255, 255, 255]), { width: 1, height: 1 });
+  V.zero = ctx.texture({ width: 1, height: 1, format: 'rgba32f' }); g.textureData(V.zero, new Float32Array(4), { width: 1, height: 1 });
+}
+
+// a three texture in the core (once per texture; ref-counted by the build that uses it)
+function coreTexture(ctx, t, own) {
+  const V = S0(ctx), g = ctx.gfx; let e = V.tex.get(t);
+  if (e && e.version === t.version) { own.add(t); return e.id; }
+  const im = t.image; if (!im || !(im.width > 0)) return t.isDataTexture ? V.zero : V.white;
+  const srgb = t.colorSpace === THREE.SRGBColorSpace, data = im.data;
+  const levels = mipped(t) ? Math.floor(Math.log2(Math.max(im.width, im.height))) + 1 : 1;
+  let id;
+  if (data) {
+    const float = data instanceof Float32Array, fmt = float ? 'rgba32f' : srgb ? 'srgba8' : 'rgba8';
+    if (t.format !== THREE.RGBAFormat || !(float || data instanceof Uint8Array || data instanceof Uint8ClampedArray)) { warnOnce('fmt' + t.format, `texture format ${t.format} not ported`); return V.white; }
+    id = ctx.texture({ width: im.width, height: im.height, format: fmt, levels: float ? 1 : levels });
+    g.textureData(id, float ? data : new Uint8Array(data.buffer, data.byteOffset, data.byteLength), { width: im.width, height: im.height });
+  } else {
+    id = ctx.texture({ width: im.width, height: im.height, format: srgb ? 'srgba8' : 'rgba8', levels, webUpload: true });
+    g.uploadImage(id, im);
+  }
+  if (levels > 1) g.generateMipmaps(id);
+  if (e) { /* (a changed texture: the old copy is released with the build that held it) */ }
+  V.tex.set(t, (e = { id, version: t.version }));
+  own.add(t); return id;
+}
+
+// the material instance for a three material (a batch's, or an evicted mesh's)
+function makeInstance(ctx, m, own, mode) {
+  const V = S0(ctx), g = ctx.gfx, { U, f, src } = harvest(m);
+  const blend = !!m.transparent || f.nav;
+  const mi = ctx.instance(mode === 'a' && !blend ? V.mats.a : blend ? V.mats.blend : V.mats.opaque);
+  const tex = (name, t) => { if (t) { g.setTexture(mi, name, coreTexture(ctx, t, own), samplerOf(t)); g.setParam(mi, MAPS[name], 'mat3', texMatrix(t)); } else { g.setTexture(mi, name, V.white, SAMPLER.make()); g.setParam(mi, MAPS[name], 'mat3', IDENT); } };
+  const real = (t) => (t && !t.userData?.neutral ? t : null);
+  for (const k of Object.keys(MAPS)) tex(k, m[k] || null);
+  const chOf = (t) => (t && t.channel === 1 ? 1 : 0);
+  g.setParam(mi, 'fA', 'float4', [+!!m.map, +!!m.aoMap, +!!m.bumpMap, +!!m.roughnessMap]);
+  g.setParam(mi, 'fB', 'float4', [+!!m.emissiveMap, +!!m.alphaMap, +!!m.metalnessMap, f.livery ? 1 : 0]);
+  g.setParam(mi, 'ch', 'float4', [chOf(m.map), chOf(m.aoMap), chOf(m.bumpMap), chOf(m.roughnessMap)]);
+  g.setParam(mi, 'ch2', 'float4', [chOf(m.emissiveMap), chOf(m.alphaMap), chOf(m.metalnessMap), 0]);
+  const c = m.color || new THREE.Color(1, 1, 1);
+  g.setParam(mi, 'diffuse', 'float4', [c.r, c.g, c.b, m.opacity ?? 1]);
+  const e = m.emissive ? m.emissive.clone().multiplyScalar(m.emissiveIntensity ?? 1) : new THREE.Color(0, 0, 0);
+  g.setParam(mi, 'emissive', 'float3', [e.r, e.g, e.b]);
+  g.setParam(mi, 'pbr', 'float4', [m.roughness ?? 1, m.metalness ?? 0, m.aoMapIntensity ?? 1, m.bumpScale ?? 1]);
+  const phys = !!m.isMeshPhysicalMaterial, sc = phys && m.specularColor ? m.specularColor : new THREE.Color(1, 1, 1);
+  g.setParam(mi, 'spec', 'float4', [sc.r, sc.g, sc.b, phys ? m.ior ?? 1.5 : 1.5]);
+  g.setParam(mi, 'coat', 'float4', [phys ? m.clearcoat || 0 : 0, phys ? m.clearcoatRoughness || 0 : 0, phys ? m.specularIntensity ?? 1 : 1, 0]);
+  const canopy = /float ga = mix\(diffuseColor\.a, 0\.9, fres\)/.test(src), decal = /vMapUv\.x = 1\.0 - vMapUv\.x/.test(src);
+  g.setParam(mi, 'fD', 'float4', [f.nav ? 1 : 0, f.skinUv ? 1 : 0, phys && m.clearcoat > 0 ? 1 : 0, canopy ? 1 : decal ? 2 : 0]);
+  const pre = m.blending === THREE.CustomBlending && m.blendSrc === THREE.OneFactor ? 1 : 0;
+  if (f.livery) {
+    g.setTexture(mi, 'livData', coreTexture(ctx, U.livData.value, own), SAMPLER.make({ min: 'nearest', mag: 'nearest' }));
+    const art = U.livArt?.value;
+    if (art) g.setTexture(mi, 'livArt', coreTexture(ctx, art, own), samplerOf(art)); else g.setTexture(mi, 'livArt', V.white, SAMPLER.make());
+    g.setParam(mi, 'liv', 'float4', [U.livN?.value ?? 0, art && art.flipY && !isData(art) ? 1 : 0, pre, 0]);
+  } else { g.setTexture(mi, 'livData', V.zero, SAMPLER.make({ min: 'nearest', mag: 'nearest' })); g.setTexture(mi, 'livArt', V.white, SAMPLER.make()); g.setParam(mi, 'liv', 'float4', [0, 0, pre, 0]); }
+  g.setTexture(mi, 'parts', V.table?.id || V.zero, SAMPLER.make({ min: 'nearest', mag: 'nearest' }));
+  g.setParam(mi, 'exposure', 'float', 1); /* (main.js: renderer.toneMappingExposure 1) */
+  const side = m.side, dbl = side === THREE.DoubleSide;
+  g.setState(mi, { cull: dbl ? 'none' : side === THREE.BackSide ? 'front' : 'back', doubleSided: dbl, depthWrite: m.depthWrite !== false, depthTest: m.depthTest !== false });
+  return { mi, m, U, f, blend, partK: U.livMask?.value ?? U.uRelK?.value ?? 0 };
+}
+
+// per frame: the frame-wide values and the patches' live uniforms
+function frameParams(ctx, I, L) {
+  const g = ctx.gfx, mi = I.mi, U = I.U, f = I.f, m = I.m, c = m.color;
+  if (c) g.setParam(mi, 'diffuse', 'float4', [c.r, c.g, c.b, m.opacity ?? 1]); /* (animated: a rotor disc's opacity) */
+  g.setParam(mi, 'sunDir', 'float3', L.sunDir); g.setParam(mi, 'sunColor', 'float3', L.sunColor);
+  g.setParam(mi, 'hemiDir', 'float3', L.hemiDir); g.setParam(mi, 'hemiSky', 'float3', L.hemiSky); g.setParam(mi, 'hemiGround', 'float3', L.hemiGround);
+  g.setParam(mi, 'ambient', 'float3', L.ambient);
+  const hz = FOG.envLiteHz.value, zn = FOG.envLiteZen.value, gd = FOG.envLiteGnd.value;
+  g.setParam(mi, 'envLite', 'float4', [hz.r, hz.g, hz.b, FOG.envLiteK.value]); g.setParam(mi, 'envZen', 'float3', [zn.r, zn.g, zn.b]); g.setParam(mi, 'envGnd', 'float3', [gd.r, gd.g, gd.b]);
+  setLiteFogParams(g, mi, ctx.scene);
+  g.setParam(mi, 'fC', 'float4', [f.grime ? U.uGrime.value : 0, f.cabin ? 1 : 0, f.relief ? 1 : 0, f.heat ? 1 : 0]);
+  if (f.heat) {
+    const fw = U.uHeatFwd.value, ax = U.uHeatAxis.value, no = U.uHeatNose.value;
+    g.setParam(mi, 'heatA', 'float4', [fw.x, fw.y, fw.z, U.uHeatLen.value]); g.setParam(mi, 'heatB', 'float4', [ax.x, ax.y, ax.z, U.uHeatC.value]); g.setParam(mi, 'heatC', 'float4', [no.x, no.y, no.z, U.uHeatAmb.value]);
+  }
+  if (f.cabin) { const d = U.uCabinSunDir.value; g.setParam(mi, 'cabin', 'float4', [d.x, d.y, d.z, U.uCabinSunBake.value]); }
+  if (f.nav) g.setParam(mi, 'nav', 'float4', [U.navTime.value, U.navNight.value, 0, 0]);
+}
+
+// the scene's lights as three's lit programs read them (world space here)
+const _a = new THREE.Vector3(), _b = new THREE.Vector3();
+function lights(scene) {
+  const L = { sunDir: [0, 1, 0], sunColor: [0, 0, 0], hemiDir: [0, 1, 0], hemiSky: [0, 0, 0], hemiGround: [0, 0, 0], ambient: [0, 0, 0] };
+  let sun = false, hemi = false;
+  scene?.traverseVisible((o) => {
+    if (!o.isLight) return;
+    if (o.isDirectionalLight && !sun) { sun = true; _a.setFromMatrixPosition(o.matrixWorld); _b.setFromMatrixPosition(o.target.matrixWorld); _a.sub(_b).normalize(); L.sunDir = [_a.x, _a.y, _a.z]; L.sunColor = [o.color.r * o.intensity, o.color.g * o.intensity, o.color.b * o.intensity]; }
+    else if (o.isHemisphereLight && !hemi) { hemi = true; _a.setFromMatrixPosition(o.matrixWorld).normalize(); L.hemiDir = [_a.x, _a.y, _a.z]; L.hemiSky = [o.color.r * o.intensity, o.color.g * o.intensity, o.color.b * o.intensity]; L.hemiGround = [o.groundColor.r * o.intensity, o.groundColor.g * o.intensity, o.groundColor.b * o.intensity]; }
+    else if (o.isAmbientLight) { L.ambient[0] += o.color.r * o.intensity; L.ambient[1] += o.color.g * o.intensity; L.ambient[2] += o.color.b * o.intensity; }
+  });
+  return L;
+}
+
+// what three's draw-time hooks read from the renderer (navLights.js tick, planeMaterials.js tickFx)
+function rendererStub() {
+  const c = globalThis.document?.getElementById('c');
+  return { getDrawingBufferSize: (v) => v.set(c?.width || 1, c?.height || 1), getPixelRatio: () => (c && c.clientWidth ? c.width / c.clientWidth : 1) };
+}
+
+// ---------------- build / drop one vehicle's batches ----------------
+function build(ctx, ac) {
+  const V = S0(ctx), g = ctx.gfx, B = ac.batch, mode = VEH.mode;
+  const own = new Set(), out = { ac, B, mode, items: [], solo: new Map(), own, meshes: [], mis: [], drawables: [], rows: 0, verts: 0, tris: 0 };
+  let row = 0;
+  for (const batch of B.batches) {
+    const info = batch._instanceInfo, ginfo = batch._geometryInfo, ranges = [];
+    for (let id = 0; id < info.length; id++) {
+      const ii = info[id]; if (!ii?.active) continue; const gi = ginfo[ii.geometryIndex];
+      ranges.push({ id, part: row + id, vs: gi.vertexStart, vc: gi.vertexCount, is: gi.indexStart, ic: gi.indexCount });
+    }
+    if (!ranges.length) continue;
+    const I = makeInstance(ctx, batch.material, own, mode);
+    const lay = layout(batch.geometry, ranges, { partK: I.partK, liv: I.f.livery }), ix = indicesOf(batch.geometry, ranges, lay.n);
+    const mesh = ctx.mesh({ vertexCount: lay.n, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', attributes: lay.attributes, buffers: lay.buffers, indices: ix });
+    const item = { batch, base: row, ranges, I, mesh, ds: [], order: I.blend ? ORDER.transparent : ORDER.world };
+    if (mode === 'a' && !I.blend) { // (one drawable per part: its own index range and pose)
+      let off = 0; for (const r of ranges) { const n = batch.geometry.index ? r.ic : r.vc; item.ds.push(ctx.drawable({ mesh, mi: I.mi, culling: false, offset: off, count: n })); off += n; }
+    } else item.ds.push(ctx.drawable({ mesh, mi: I.mi, culling: false }));
+    for (const d of item.ds) if (I.blend) g.drawOrder(d, ORDER.transparent, { blendOrder: 0, globalBlend: true });
+    out.items.push(item); out.verts += lay.n; out.tris += ix.length / 3;
+    row += info.length;
+  }
+  out.rows = row;
+  out.evictable = new Set(B.entries.map((e) => e.o)); /* (what the batches drew: one of these back on its own is an eviction) */
+  // the part table: one for the vehicle (rows of PER_ROW records of REC texels)
+  const h = Math.max(1, Math.ceil(row / PER_ROW)), w = Math.min(row, PER_ROW) * REC || REC;
+  out.tw = w; out.th = h; out.table = new Float32Array(w * h * 4); out.last = new Float32Array(w * h * 4).fill(NaN);
+  out.tableId = ctx.texture({ width: w, height: h, format: 'rgba32f' });
+  for (const it of out.items) ctx.gfx.setTexture(it.I.mi, 'parts', out.tableId, SAMPLER.make({ min: 'nearest', mag: 'nearest' }));
+  out.m16 = new Float32Array(16 * out.items.reduce((s, it) => s + it.ds.length, 0));
+  // the lamps (navLights.js NavLights.points: one point sprite per lamp, in the root's frame)
+  const pts = ctx.flight?.nav?.root === ac.root ? ctx.flight.nav.points : null;
+  if (pts) {
+    const A = pts.geometry.attributes, n = A.position.count, lam = new Float32Array(n * 8), col = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) { for (let k = 0; k < 4; k++) lam[i * 8 + k] = A.lamp.getComponent(i, k); for (let k = 0; k < 3; k++) { lam[i * 8 + 4 + k] = A.dir.getComponent(i, k); col[i * 4 + k] = A.color.getComponent(i, k); } col[i * 4 + 3] = A.on.getX(i); }
+    const mesh = ctx.mesh({ vertexCount: n, indexCount: n, primitive: 'points', attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }, { slot: 'custom0', type: 'f32x4', buffer: 1, offset: 0, stride: 16 },
+      { slot: 'custom1', type: 'f32x4', buffer: 2, offset: 0, stride: 32 }, { slot: 'custom2', type: 'f32x4', buffer: 2, offset: 16, stride: 32 }],
+      buffers: [new Float32Array(A.position.array), col, lam], indices: Uint16Array.from({ length: n }, (_, i) => i) });
+    const mi = ctx.instance(V.mats.lamp); g.setParam(mi, 'exposure', 'float', 1);
+    const d = ctx.drawable({ mesh, mi, culling: false });
+    g.drawOrder(d, ORDER.transparent, { blendOrder: pts.renderOrder * 2, globalBlend: true }); /* (renderOrder 5: after the clouds' 2 x 2 + 1) */
+    out.lamps = { pts, mesh, mi, d, col, ver: A.on.version };
+  }
+  V.builds++;
+  return out;
+}
+
+// release a build's objects (users first; the layer's ctx lists are kept in step)
+function drop(ctx, b) {
+  const g = ctx.gfx, o = ctx.own, rm = (list, id) => { const k = list.indexOf(id); if (k >= 0) list.splice(k, 1); };
+  for (const it of b.items) for (const d of it.ds) { g.destroyDrawable(d); rm(o.drawable, d); }
+  for (const s of b.solo.values()) { g.destroyDrawable(s.d); rm(o.drawable, s.d); g.destroyInstance(s.I.mi); rm(o.mi, s.I.mi); g.destroyMesh(s.mesh); rm(o.mesh, s.mesh); }
+  for (const it of b.items) { g.destroyInstance(it.I.mi); rm(o.mi, it.I.mi); g.destroyMesh(it.mesh); rm(o.mesh, it.mesh); }
+  if (b.lamps) { g.destroyDrawable(b.lamps.d); rm(o.drawable, b.lamps.d); g.destroyInstance(b.lamps.mi); rm(o.mi, b.lamps.mi); g.destroyMesh(b.lamps.mesh); rm(o.mesh, b.lamps.mesh); }
+  if (b.soloTable) { g.destroyTexture(b.soloTable); rm(o.texture, b.soloTable); }
+  g.destroyTexture(b.tableId); rm(o.texture, b.tableId);
+  const V = S0(ctx), still = new Set(); /* (textures no other live build holds) */
+  for (const t of b.own) if (!still.has(t)) { const e = V.tex.get(t); if (e) { g.destroyTexture(e.id); rm(o.texture, e.id); V.tex.delete(t); } }
+}
+
+// an evicted mesh (damaged, swapped, scorched: acBatch.js gave it back its layers) drawn by itself
+function solo(ctx, b, o) {
+  const g = o.geometry, n = g.attributes.position.count;
+  const I = makeInstance(ctx, o.material, b.own, 'a');
+  const lay = layout(g, [{ part: 0, vs: 0, vc: n, is: 0, ic: g.index ? g.index.count : n }], { partK: I.partK, liv: I.f.livery }), ix = indicesOf(g, [{ part: 0, vs: 0, vc: n, is: 0, ic: g.index ? g.index.count : n }], n);
+  const mesh = ctx.mesh({ vertexCount: n, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', attributes: lay.attributes, buffers: lay.buffers, indices: ix });
+  const id1 = b.soloTable ??= (() => { const t = ctx.texture({ width: REC, height: 1, format: 'rgba32f' }); ctx.gfx.textureData(t, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), { width: REC, height: 1 }); return t; })();
+  ctx.gfx.setTexture(I.mi, 'parts', id1, SAMPLER.make({ min: 'nearest', mag: 'nearest' }));
+  const d = ctx.drawable({ mesh, mi: I.mi, culling: false, transform: o.matrixWorld.elements });
+  if (I.blend) ctx.gfx.drawOrder(d, ORDER.transparent, { blendOrder: 0, globalBlend: true });
+  return { o, I, mesh, d, geo: g, mat: o.material, vis: true };
+}
+
+registerLayer({
+  id: ID, views: ['flight'], order: ORDER.world, bits: BITS.world,
+  async create(ctx) { if (!ctx.flight) throw new Error('no flight'); await setup(ctx); },
+  update(ctx, { camera }) {
+    const V = S0(ctx), g = ctx.gfx, F = ctx.flight, ac = F?.ac, t0 = performance.now();
+    let b = V.built;
+    if (b && (b.ac !== ac || b.B !== ac?.batch || b.nb !== ac?.batch?.batches.length || b.mode !== VEH.mode)) { drop(ctx, b); V.built = b = null; }
+    if (!b && ac?.batch) { b = V.built = build(ctx, ac); b.nb = ac.batch.batches.length; }
+    if (!b) return;
+    const root = ac.root, on = ctx.on && shown(root), camMask = camera?.layers?.mask ?? 1;
+    // the part table from three's batch matrices (syncBatch's), zero for a hidden or evicted part
+    const T = b.table; let changed = false;
+    for (const it of b.items) {
+      const md = it.batch._matricesTexture.image.data, info = it.batch._instanceInfo;
+      for (const r of it.ranges) {
+        const o = ((r.part % PER_ROW) * REC + Math.floor(r.part / PER_ROW) * b.tw) * 4, vis = info[r.id]?.visible && info[r.id]?.active;
+        for (let k = 0; k < 16; k++) { const v = vis ? md[r.id * 16 + k] : 0; T[o + k] = v; if (!(b.last[o + k] === v)) changed = true; }
+      }
+    }
+    if (changed) { g.textureData(b.tableId, T, { width: b.tw, height: b.th }); b.last.set(T); V.uploads++; V.bytes += T.byteLength; }
+    // drawables: the root's pose (option a: root x part), visibility by the batch's own visibility and the camera's layers
+    root.updateMatrixWorld(); const rm = root.matrixWorld, M = new THREE.Matrix4(), P = new THREE.Matrix4();
+    const ds = [], vis = []; let k = 0;
+    for (const it of b.items) {
+      const bv = on && it.batch.visible && (it.batch.layers.mask & camMask) !== 0;
+      it.ds.forEach((d, j) => {
+        if (it.ds.length > 1) { const r = it.ranges[j]; P.fromArray(it.batch._matricesTexture.image.data, r.id * 16); M.multiplyMatrices(rm, P); b.m16.set(M.elements, k * 16); }
+        else b.m16.set(rm.elements, k * 16);
+        ds.push(d); vis.push(bv && (it.ds.length === 1 || !!it.batch._instanceInfo[it.ranges[j].id]?.visible)); k++;
+      });
+      frameParams(ctx, it.I, V.L ??= lights(ctx.scene));
+    }
+    g.xformList(ds, b.m16.subarray(0, k * 16));
+    g.visibility(ds, vis);
+    // evicted meshes: acBatch.js gave them back their layers; each draws itself (its own pose and visibility)
+    const live = new Set(b.B.entries.map((e) => e.o));
+    if ((V.frames & 7) === 0) {
+      root.traverse((o) => {
+        /* (an evicted mesh, or one acBatch.js never takes: clipped gear struts, the rotor and prop discs; not the crew, a
+           separate port, nor three ShaderMaterials: the landing-light beams, night only) */
+        if (!o.isMesh || o.isBatchedMesh || o.isInstancedMesh || o.isSkinnedMesh || Array.isArray(o.material) || live.has(o) || b.solo.has(o) || o.layers.mask === 0) return;
+        if (!(o.material.isMeshStandardMaterial || o.material.isMeshBasicMaterial) || inCrew(o, root)) return;
+        if (o.material.clippingPlanes?.length) warnOnce('clip', 'clipping planes (retracting gear struts) are not ported: drawn unclipped');
+        b.solo.set(o, solo(ctx, b, o));
+      });
+    }
+    for (const [o, s] of b.solo) {
+      if (o.material !== s.mat || o.geometry !== s.geo) { ctx.gfx.destroyDrawable(s.d); ctx.gfx.destroyInstance(s.I.mi); ctx.gfx.destroyMesh(s.mesh); b.solo.set(o, solo(ctx, b, o)); }
+      const sv = b.solo.get(o), v = on && shown(o) && (o.layers.mask & camMask) !== 0;
+      g.xformList([sv.d], F32(o.matrixWorld.elements)); if (v !== sv.vis) { sv.vis = v; g.visibility([sv.d], v); }
+      frameParams(ctx, sv.I, V.L);
+    }
+    // what three ran at draw time (onBeforeRender hooks: the lights' clock and night factor), and the lamps
+    const rs = rendererStub(), sc = ctx.scene;
+    for (const it of b.items) { const m = it.batch.material; if (m.onBeforeRender !== THREE.Material.prototype.onBeforeRender) m.onBeforeRender(rs, sc, camera, it.batch.geometry, it.batch, null); }
+    if (b.lamps) {
+      const Lp = b.lamps, pts = Lp.pts, A = pts.geometry.attributes;
+      if (pts.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) pts.onBeforeRender(rs, sc, camera, pts.geometry, pts.material, null);
+      if (A.on.version !== Lp.ver) { for (let i = 0; i < A.on.count; i++) Lp.col[i * 4 + 3] = A.on.getX(i); g.meshData(Lp.mesh, 1, Lp.col); Lp.ver = A.on.version; }
+      const U = pts.material.uniforms;
+      g.setParam(Lp.mi, 'lampU', 'float4', [U.time.value, U.night.value, U.vpH.value, U.pr.value]); g.setParam(Lp.mi, 'lampF', 'float4', [U.fogK.value, 0, 0, 0]);
+      g.xformList([Lp.d], F32(pts.matrixWorld.elements)); g.visibility([Lp.d], on && shown(pts) && (pts.layers.mask & camMask) !== 0);
+    }
+    V.L = null;
+    V.ms += performance.now() - t0; V.frames++;
+  },
+  dispose(ctx) { const V = S0(ctx); if (V?.built) { /* (everything it made went through ctx: destroyed for it, users first) */ V.built = null; } },
+});
+
+// what the layer holds and costs (tools, the measurements in notes/vehicle.md)
+export const vehicleStats = (layers) => {
+  const L = layers?.live?.get(ID), V = L?.ctx.veh, b = V?.built; if (!V) return null;
+  return { mode: b?.mode, msPerFrame: V.frames ? V.ms / V.frames : 0, frames: V.frames, uploads: V.uploads, bytesPerFrame: V.frames ? V.bytes / V.frames : 0, builds: V.builds,
+    batches: b?.items.length, drawables: b ? b.items.reduce((s, it) => s + it.ds.length, 0) + b.solo.size : 0, parts: b?.rows, verts: b?.verts, tris: b?.tris, solo: b?.solo.size,
+    harvested: b?.items.map((it) => Object.entries(it.I.f).filter(([, v]) => v).map(([k]) => k).join('+') + (it.I.blend ? ' (blend)' : '')) };
+};
