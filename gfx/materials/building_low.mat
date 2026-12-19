@@ -41,7 +41,7 @@
 // PARAMETERS
 //   diffuse, emissive    float3   the material colour; emissive.r is the night-light factor (nightK)
 //   bld        float4   x uDay, y uDark, z alphaTest, w opacity
-//   uLit, uProf, leanK float4, leanSky float3     the game's window-light, profile and lean-sky values
+//   uLit, uProf float4   the game's window-light and profile values
 //   mapTransform mat3   atlas transform (vertex)
 //   map   sampler  colour atlas (sRGB, mips)          tAvg   sampler  per-code average colours (64x3, nearest)
 //   tFacU sampler  facade words (vertex only), RGBA32F 2 x NFAC: row = facade program id, texel 0 the four 32-bit words'
@@ -50,7 +50,9 @@
 //   codes  sampler  per-code constants: row 0 uRect, row 1 uCP
 //   tData sampler  window/tint atlas (BLDG_DATA_TEXTURE)  tDmg sampler damage slots (BLDG_DAMAGE)
 //   inst  sampler  instance table (FACADE_INSTANCED)
-//   fog and light parameters: params/fog.params, params/light.params
+//   gGlobals: the core's globals texture (bound by the core). The FRAME-WIDE values (fog, sun, sky light, exposure,
+//   the lean sky fill leanSky / leanK) are global slots (SG_GLOBALS 1: include/globals.glsl; CONVENTIONS.md "Global slots"),
+//   not parameters
 
 material {
     name : building_low,
@@ -77,8 +79,6 @@ material {
         { type : float4, name : bld, precision : high },
         { type : float4, name : uLit, precision : high },
         { type : float4, name : uProf, precision : high },
-        { type : float4, name : leanK, precision : high },
-        { type : float3, name : leanSky, precision : high },
         { type : mat3, name : mapTransform, precision : high },
         { type : sampler2d, name : map, format : float, precision : high },
         { type : sampler2d, name : tAvg, format : float, precision : high },
@@ -87,13 +87,13 @@ material {
         { type : sampler2d, name : tData, format : float, precision : high },
         { type : sampler2d, name : tDmg, format : float, precision : high },
         { type : sampler2d, name : inst, format : float, precision : high },
-        ${FOG_PARAMS},
-        ${LIGHT_PARAMS}
+        { type : sampler2d, name : gGlobals, format : float, precision : high }
     ],
     variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
 }
 
 vertex {
+#define SG_GLOBALS 1
 #include "include/datatex.glsl"
 #include "include/fog_vertex.glsl"
 
@@ -172,6 +172,7 @@ vertex {
 fragment {
     precision highp float;
     precision highp int;
+#define SG_GLOBALS 1
 #include "include/datatex.glsl"
 #include "include/light_lambert.glsl"
 #include "include/output.glsl"
@@ -308,7 +309,7 @@ fragment {
                 float shop = step(0.5, cp.z) * step(cp.z, 1.5), office = step(3.5, cp.z);
                 float wh = mix(bh1(wid), 0.5, pf);
                 float fres = 1.0 - abs(dot(Ng, V));
-                vec3 skyG = materialParams.leanK.z * materialParams.leanSky * uDay * (0.1 + 0.35 * fres * fres) * (0.85 + 0.3 * wh);
+                vec3 skyG = G_LEANK.z * G_LEANSKY * uDay * (0.1 + 0.35 * fres * fres) * (0.85 + 0.3 * wh);
                 rad = skyG;
                 if (uDark > 0.08) {
                     float wh2 = bh1(wid + 17.3), wh3 = bh1(wid + 41.9), bS = bh1(vec2(seed, 5.3)), far = smoothstep(1.2, 4.0, fpB);
@@ -340,7 +341,7 @@ fragment {
             vec3 tintN = vColor / max(max(vColor.r, vColor.g), max(vColor.b, 1e-3));
             float fres = 1.0 - abs(dot(Ng, V));
             diffuseColor.rgb = vColor * 0.09;
-            rad = rad * mix(0.6, 0.12, uDay) + materialParams.leanK.y * materialParams.leanSky * uDay * mix(tintN * 0.35, vec3(0.9), fres * fres * fres) * (0.9 + 0.2 * mix(bh1(vec2(bay.y, seed)), 0.5, pf));
+            rad = rad * mix(0.6, 0.12, uDay) + G_LEANK.y * G_LEANSKY * uDay * mix(tintN * 0.35, vec3(0.9), fres * fres * fres) * (0.9 + 0.2 * mix(bh1(vec2(bay.y, seed)), 0.5, pf));
         }
         vec3 bLit = vec3(0.0);
         if (fFlood > 0.5) {
@@ -353,7 +354,7 @@ fragment {
 
         /* ---- Lambert (sun + ambient + hemisphere + lean sky fill), then the Low output ---- */
         vec3 lit = lambertDirect(diffuseColor.rgb, Ng, 1.0)
-                 + lambertIrradiance(Ng, materialParams.leanK.x * materialParams.leanSky) * (RECIPROCAL_PI * diffuseColor.rgb)
+                 + lambertIrradiance(Ng, G_LEANK.x * G_LEANSKY) * (RECIPROCAL_PI * diffuseColor.rgb)
                  + emissiveRad;
         material.baseColor = finishColor(lit, variable_vFogA.rgb, vec3(variable_vFogA.w, variable_vFogB.xy));
     }

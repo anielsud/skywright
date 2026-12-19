@@ -72,6 +72,24 @@ without MSAA, `?iter=N` sets the upload sample count.
 python3 gfx/test/run.py --page c2.html --shot /tmp/c2.png       # (--port, --profile <dir> to reuse a Chrome profile)
 ```
 
+## Owned materials page (`materials/`): what is stale
+
+The page runs the owned materials on stock Filament's web build, not on the core, and its bindings
+(`materials/bind.js`) date from S1. Since then the materials changed under it, so **only the road materials
+(`road_low*`) are still bound correctly**. Stale, not yet updated (#642):
+
+- **Global slots.** `terrain_low*`, `street_low*`, `farfield_low` and `building_low*` read the frame-wide fog, sun,
+  sky light, exposure, envLite and lean-sky values from the core's global slots (`SG_GLOBALS 1`,
+  `gfx/materials/CONVENTIONS.md` "Global slots"): Filament's per-view material globals 0-2 plus the `gGlobals`
+  texture, which the core binds. `bind.js` still sets them as per-instance parameters (`fogParams`, `lightParams`,
+  `leanK` / `leanSky`), which these materials no longer declare, and binds no `gGlobals`.
+- **Float halves for integer tables.** `layBits` (terrain, street) and `tFacU` (buildings) are now RGBA32F tables of
+  16-bit halves (the core binds no RGBA32UI texture). `bind.js` still uploads them as RGBA32UI from the snapshot.
+- **Not covered at all:** `building_low_dd`, `terrain_low_detail`, `farfield_low`, `sky_low`, `sky_lut`.
+
+For those materials the check that counts is the game's own: `tools/test/parity.py` (src/gfx/LAYERS.md
+"Testing a port").
+
 ## Owned materials check: roads (`materials/`, #642)
 
 The street shader's markings (`layoutRoad|true`) are drawn by `road_low_marks` from a record table instead of the

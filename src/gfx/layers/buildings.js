@@ -15,19 +15,17 @@
 //              goes as in-place MESH_DATA byte ranges, converted the same way
 //   per frame  each drawable's visibility (realCity's choice, its occlusion, the layer shown, the towns' group, and a
 //              frustum test against its own box: the core culls only by the mesh's box, a whole tall group's for a cell)
-//              and draw range (the height levels), only when changed; the frame-wide fog, light and window values as
-//              parameters of the one material instance (few instances: global slots are a follow-up, LAYERS.md)
+//              and draw range (the height levels), only when changed; the window values as parameters of the two
+//              material instances, when changed (fog, sun, sky light: the core's global slots, frameGlobals.js)
 // Materials: building_low (Low's lean solid walls, no discard) and its cut-out twin building_low_dd (alpha test, tData,
-// damage carving) for a geo with cut-out cells or damage, as Classic's useSolid. Not ported yet: roof furniture, far cells, the far skyline, the far city, relief (src/gfx/LAYERS.md "Buildings").
+// damage carving) for a geo with cut-out cells or damage, as Classic's useSolid. Not ported yet: roof furniture, far cells, the far skyline, the far city, relief (src/gfx/layers/notes/buildings.md).
 import * as THREE from 'three';
 import { registerLayer, ORDER, BITS } from '../layers.js';
-import { FOG } from '../../shaders.js';
 import { BLD_U, FAC_UTEX, codeTable, DMG, DMG_SLOTS, DMG_HOLES } from '../../buildings.js';
 import { NCELL, NFAC } from '../../facades.js';
 import { SAMPLER } from '../gfx.js';
 
 export const ID = 'world.towns.city';
-export const SUB = { group: 16, cell: 32, low: 64 }; // (layer bits besides BITS.world: the core's stats per bit, per kind of drawable)
 const UPLOAD = 6 << 20; // (bytes of mesh data a frame at most, at least one buffer)
 const HELD = { city: null, gfx: null }; // (the city whose meshes are in the core)
 
@@ -60,31 +58,19 @@ const ATTRS = [
   { slot: 'custom1', type: 'u8x4', buffer: 4, offset: 0, stride: 4 }, { slot: 'custom2', type: 'u8x4', buffer: 5, offset: 0, stride: 4 },
 ];
 
-// the frame-wide values building_low reads (per material instance for now): params/fog.params, params/light.params, and
-// the window lights (buildings.js BLD_U, updateBuildingLights), as three's uniforms carry them in Classic
-const v3 = (v) => [v.x, v.y, v.z], c3 = (c, k = 1) => [c.r * k, c.g * k, c.b * k];
-function frameParams(F, emissiveK) {
-  const w = F.world, fog = F.scene.fog, P = {}, sun = w.sun, hemi = w.hemi, e = new THREE.Vector3(), t = new THREE.Vector3();
-  P.fogLin = ['float4', [...(fog ? c3(fog.color) : [0, 0, 0]), fog ? fog.near : 0]];
-  P.fogMode = ['float4', [fog ? fog.far : 1, FOG.fogLite.value, FOG.fogLE0.value, 0]];
-  P.fogSun = ['float4', [...v3(FOG.fogSunDir.value), 0]];
-  for (const k of ['fogLA', 'fogLB', 'fogLC', 'fogLP', 'fogLZ', 'fogLExt', 'fogLGlow']) P[k] = ['float3', v3(FOG[k].value)];
-  P.fogLSF = ['float4', [FOG.fogLSunH.value.x, FOG.fogLSunH.value.y, FOG.fogLF.value.x, FOG.fogLF.value.y]];
-  P.fogLH = ['float4', FOG.fogLH.value.toArray()];
-  // (three's lights in world space: a directional light's direction its position less its target's, a hemisphere's its
-  // position; colours times intensity, as three's light uniforms; no light: none)
-  if (sun?.visible) { e.setFromMatrixPosition(sun.matrixWorld); t.setFromMatrixPosition(sun.target.matrixWorld); P.sunDir = ['float3', v3(e.sub(t).normalize())]; P.sunColor = ['float3', c3(sun.color, sun.intensity)]; }
-  else { P.sunDir = ['float3', [0, 1, 0]]; P.sunColor = ['float3', [0, 0, 0]]; }
-  if (hemi?.visible) { P.hemiDir = ['float3', v3(e.setFromMatrixPosition(hemi.matrixWorld).normalize())]; P.hemiSky = ['float3', c3(hemi.color, hemi.intensity)]; P.hemiGround = ['float3', c3(hemi.groundColor, hemi.intensity)]; }
-  else { P.hemiDir = ['float3', [0, 1, 0]]; P.hemiSky = P.hemiGround = ['float3', [0, 0, 0]]; }
-  const amb = [0, 0, 0]; for (const o of F.scene.children) if (o.isAmbientLight && o.visible) { amb[0] += o.color.r * o.intensity; amb[1] += o.color.g * o.intensity; amb[2] += o.color.b * o.intensity; }
-  P.ambient = ['float3', amb];
-  P.exposure = ['float', 1]; // (main.js: renderer.toneMappingExposure is 1, never changed)
-  P.diffuse = ['float3', [1, 1, 1]]; P.emissive = ['float3', [emissiveK, emissiveK, emissiveK]];
-  P.bld = ['float4', [BLD_U.uDay.value, BLD_U.uDark.value, 0, 1]]; // (alphaTest 0: the solid twin)
-  P.uLit = ['float4', BLD_U.uLit.value.toArray()]; P.uProf = ['float4', BLD_U.uProf.value.toArray()];
-  P.leanK = ['float4', BLD_U.uLeanK.value.toArray()]; P.leanSky = ['float3', c3(BLD_U.uLeanSky.value)];
-  return P;
+// the values building_low still takes per material instance: its colours and the window lights (buildings.js BLD_U,
+// updateBuildingLights), as three's uniforms carry them in Classic. The frame-wide fog, sun, sky light, exposure and
+// lean-sky values are the core's global slots (frameGlobals.js; building_low.mat is SG_GLOBALS 1)
+function instanceParams(emissiveK, alphaTest) {
+  return {
+    diffuse: ['float3', [1, 1, 1]], emissive: ['float3', [emissiveK, emissiveK, emissiveK]],
+    bld: ['float4', [BLD_U.uDay.value, BLD_U.uDark.value, alphaTest, 1]],
+    uLit: ['float4', BLD_U.uLit.value.toArray()], uProf: ['float4', BLD_U.uProf.value.toArray()],
+  };
+}
+// a parameter sent only when its value changed (seen: the instance's last values, by name)
+function setChanged(g, mi, seen, P) {
+  for (const k in P) { const [type, v] = P[k], o = seen[k]; if (o && o.length === v.length && o.every((x, i) => x === v[i])) continue; g.setParam(mi, k, type, v); seen[k] = v; }
 }
 
 // a canvas's pixels as three uploads a CanvasTexture (flipY: the bottom row first)
@@ -101,7 +87,7 @@ function facHalves() {
 }
 
 registerLayer({
-  id: ID, views: ['flight'], order: ORDER.world, bits: BITS.world,
+  id: ID, views: ['flight'], order: ORDER.world, bits: BITS.world | BITS.city,
   async create(ctx) {
     const city = ctx.flight?.world?.towns?.city, R = city?.core; if (!R) return; // (no city, or Classic's: nothing to draw)
     // (the meshes outlive a flight while its World does: a next flight on the same World makes only its drawables again.
@@ -139,9 +125,8 @@ registerLayer({
   update(ctx, { camera }) {
     const R = ctx.R; if (!R || !camera) return;
     const t0 = performance.now(), g = ctx.gfx, S = ctx.stats, city = ctx.city, F = ctx.flight;
-    const FP = frameParams(F, R.emissiveK);
-    for (const [k, [type, v]] of Object.entries(FP)) g.setParam(ctx.mi, k, type, v);
-    FP.bld[1][2] = 0.5; for (const [k, [type, v]] of Object.entries(FP)) g.setParam(ctx.mc, k, type, v); /* (the cut twin: alphaTest 0.5) */
+    setChanged(g, ctx.mi, (ctx.seenI ||= {}), instanceParams(R.emissiveK, 0)); /* (the solid twin: alphaTest 0) */
+    setChanged(g, ctx.mc, (ctx.seenC ||= {}), instanceParams(R.emissiveK, 0.5)); /* (the cut twin: alphaTest 0.5) */
     // the atlas repainted (the photos in), a cell's averages, facade programs made since: uploaded again
     const A = city.atlas;
     if (A.packTex.version !== ctx.mapVer) { const p = A.packTex.image; g.textureData(ctx.tMap, p.data, { width: p.width, height: p.height }); g.generateMipmaps(ctx.tMap); ctx.mapVer = A.packTex.version; }
@@ -158,7 +143,7 @@ registerLayer({
     if (R.made.length) {
       const keep = [];
       for (const d of R.made) { if (d.dead) continue; if (!d.geo.ready) { keep.push(d); continue; }
-        d.mi = d.geo.attributes.dmg.cut ? ctx.mc : ctx.mi; d.id = g.createDrawable({ mesh: d.geo.id, mi: d.mi, transform: d.geo.m, order: ORDER.world, layers: BITS.world | (SUB[d.kind] || 0), hidden: true, offset: d.base, count: d.cap });
+        d.mi = d.geo.attributes.dmg.cut ? ctx.mc : ctx.mi; d.id = g.createDrawable({ mesh: d.geo.id, mi: d.mi, transform: d.geo.m, order: ORDER.world, layers: BITS.world | BITS.city, hidden: true, offset: d.base, count: d.cap });
         d.sent = 0; d.sentS = 0; d.sentN = d.cap; ctx.live.add(d); S.drawables++; }
       R.made = keep;
     }

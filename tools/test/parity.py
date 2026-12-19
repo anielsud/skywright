@@ -15,16 +15,19 @@ Layers are owner names, the same in both modes:
            (gpuBench.js ownerLabels: 'world.<key>', 'F.<key>', else the object's .name). Every other owner is hidden;
            lights stay. The names a Classic shot had are listed in the summary (owners), to choose from.
   New      the core's layers (src/gfx/layers.js: registerLayer ids); Layers.only(names) shows just those.
-A layer that exists in New only (a development aid like dev.grid) is added to the Classic flight from its module's
-classic(THREE, F) draw side (CLASSIC_SIDES below), so it can be compared too.
+What a particular layer needs beyond that (a New-only layer's Classic stand-in, a port of part of a Classic owner,
+per-pose preparation, something pinned for the shot) is in tools/test/parity_layers/, one file per port (its README):
+a port adds a file there, not code here.
 
 What is held equal: one Chrome and one window size; each side's settings written before its launch (renderer, the
 pose's tier, resolution 1x so the canvas is the window's size, Smooth edges on, analytics off); the same time of day,
-weather and vehicle; the game paused at the pose. Sky and fog: both sides get the same pinned colour (--sky, sRGB hex;
-'none' for no pin: each side's own sky colours, which New mode bakes in the core since #642 P5a) after the world
-has streamed in: the scene's background (what both renderers clear to) and its fog colour (what three's fog mixes
-toward; the core's layers read it from the scene too). The sky dome is an owner like any other: hidden unless named.
-HTML over the canvas (HUD, minimap) is hidden for the shot.
+weather and vehicle; the game paused at the pose. Sky and fog: by default each side's own, real colours (New mode
+bakes the sky table in the core and sets the same colours as Classic since #642 P5a). --sky <sRGB hex> pins them
+instead, to isolate a layer from the sky: after the world has streamed in, both sides get that colour as the scene's
+background (what both renderers clear to), its fog colour, Low's lite-fog horizon ring (shaders.js FOG_RING) with no
+sky mix and a fixed glow, envLite's horizon and zenith and World.atmo's, and the lite fog's per-frame sums made again
+with it. The sky dome is an owner like any other: hidden unless named. HTML over the canvas (HUD, minimap) is hidden
+for the shot.
 
 Launches: settings are per origin and read once at load, so each side is its own launch: two game starts per group of
 poses (place, tier, time, weather, vehicle), however many poses share it.
@@ -33,7 +36,7 @@ Out (DIR): per pose <name>.a.png (side a), <name>.b.png, <name>.diff.png (|a-b| 
 mean absolute difference (0-255, all pixels and channels) and the share of pixels with any channel over 8/255 apart,
 pass/fail against --max-mad / --max-over. Exits 1 if any pose fails. Needs numpy and Pillow (pip install numpy pillow).
 """
-import argparse, asyncio, base64, io, json, os, shutil, sys, tempfile, time
+import argparse, asyncio, base64, importlib.util, io, json, os, shutil, sys, tempfile, time
 import websockets
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from smoke import free_port, start_server, launch_chrome, CDP  # noqa: E402
@@ -45,56 +48,41 @@ try:
 except ImportError:
     sys.exit('parity.py needs numpy and Pillow: pip install numpy pillow')
 
-# layers drawn in New only: the module whose classic(THREE, F) makes their Classic stand-in
-CLASSIC_SIDES = {'dev.grid': 'src/gfx/layers/devGrid.js'}
-# layers that are some of a Classic owner's objects (a port of part of it): the owner shown, its other objects taken off
-# the camera's layers (layer 30, their whole subtree, so their own visibility changes don't bring them back), and page JS
-# run as the flight starts to switch Classic to what the port draws so far (src/gfx/LAYERS.md "Buildings")
-CLASSIC_PARTS = {
-    'world.towns.city': {
-        'owner': 'world.towns.group',
-        # (the city's wall meshes: its material or its twins; not its roof furniture (instanced), skyline blocks or far city)
-        'keep': "((o, F) => { const C = F.world.towns?.city, m = C?.mat; if (!m || o.isInstancedMesh || (o.material !== m && o.material !== m.solidTwin && o.material !== m.cutTwin)) return false;"
-                " for (const B of C.sky?.values() || []) if (B.mesh === o) return false; return true; })",
-        # (far cells drawn near, FAR.d; the far skyline off, SKY.on: each far group its own mesh)
-        'before': "(async () => { (await import(new URL('src/realCity.js', location.href).href)).FAR.d = Infinity; (await import(new URL('src/skyline.js', location.href).href)).SKY.on = false; return 1; })()",
-        # (both modes, after a pose's streaming: the tall groups still queued built now (realCity.js tallFlush, as the tests
-        # do), then, in New, the frames until the layer has every record in the core: its uploads are a few MB a frame)
-        'prep': "(async () => { const C = __S.F.world.towns?.city; C?.tallFlush?.(); for (let n = 0; n < 900 && C?.core?.made.length; n++) await new Promise((r) => requestAnimationFrame(r)); return C?.core?.made.length ?? 0; })()",
-    },
-}
-PARTS_JS = '{' + ', '.join(f"{json.dumps(k)}: {{ owner: {json.dumps(v['owner'])}, keep: {v['keep']} }}" for k, v in CLASSIC_PARTS.items()) + '}'
+# what particular layers need (tools/test/parity_layers/*.py, one file per port: its README)
+def layer_specs():
+    d, out = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'parity_layers'), {}
+    for f in sorted(os.listdir(d)):
+        if not f.endswith('.py') or f.startswith('_'):
+            continue
+        spec = importlib.util.spec_from_file_location('parity_layer_' + f[:-3], os.path.join(d, f)); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+        for k, v in getattr(m, 'LAYERS', {}).items():
+            if k in out:
+                raise SystemExit(f'parity_layers: {k} defined twice ({f})')
+            out[k] = v
+    return out
+
+
+SPECS = layer_specs()
+PARTS_JS = '{' + ', '.join(f"{json.dumps(k)}: {{ owner: {json.dumps(v['owner'])}, keep: {v['keep']} }}" for k, v in SPECS.items() if v.get('owner')) + '}'
 
 # page side: show only the named layers (Classic: by owner name; New: the core's registry); pin the sky; hide the HTML
 SHOW_ONLY = """(async (want, sky) => {
   const F = __S.F, T3 = __S.THREE, keep = new Set(want), out = { owners: [], shown: [] };
-  if (sky) { const col = new T3.Color().setStyle(sky, T3.SRGBColorSpace); F.scene.background = col.clone(); if (F.scene.fog) F.scene.fog.color.copy(col); } /* (--sky none: the real sky) */
-  const col = new T3.Color().setStyle(sky, T3.SRGBColorSpace);
-  F.scene.background = col.clone(); if (F.scene.fog) F.scene.fog.color.copy(col);
-  /* (and what else of the sky table reaches the ground's fog and light (#642 P1): Low's lite fog's horizon ring and zenith
-     (shaders.js FOG_RING, fitted to the table) and envLite's horizon and zenith (World.updateEnv, from World.atmo): the
-     pinned colour in both modes, the lite fog's per-frame sums done again with it. New mode's stand-in sky has no table) */
-  const SH = await import(new URL('src/shaders.js', location.href).href), R = SH.FOG_RING;
-  R.a.copy(col); R.z.copy(col); R.b.setRGB(0, 0, 0); R.k.setRGB(0, 0, 0); R.p.setRGB(0, 0, 0);
-  for (const k of ['horizon', 'zenith']) F.world.atmo?.[k]?.copy?.(col);
-  SH.FOG.envLiteHz.value.copy(col); SH.FOG.envLiteZen.value.copy(col);
-  if (F.scene.fog?.isFogLite) SH.setLiteFog(F.scene.fog.color, __S.rig.cam.position.y);
-  if (__S.gfx.renderer === 'classic') {
-    const { ownerLabels } = await import(new URL('src/gpuBench.js', location.href).href), lab = ownerLabels([[F.world, 'world.'], [F, 'F.']]);
-    const key = (o) => (lab.get(o) || o.name || 'misc_' + o.type).replace(/\\s+/g, '_').slice(0, 40);
-    const owners = [...F.scene.children.filter((o) => o !== F.world.group), ...F.world.group.children];
-    for (const o of owners) { if (o.isLight || o.isCamera) continue; const k = key(o); out.owners.push(k); if (!keep.has(k)) o.visible = false; else out.shown.push(k); } /* (a kept owner keeps the game's own visibility: the detail patch hidden from high up stays hidden) */
-  /* (Low's lite fog: its in-scattered colour is the sky ring fitted from the sky table, sky.js, and its glow the sun's
-     colour from it; New mode has no sky table yet. Pinned too: no sky mix (the ring is the pinned colour), a fixed glow,
-     the per-frame sums made again for the camera, as World.update makes them) */
-  { const { FOG, setLiteFog } = await import(new URL('src/shaders.js', location.href).href); FOG.fogSkyMix.value = 0; FOG.fogSunColor.value.setRGB(1, 0.9, 0.7);
-    const cam = __S.rig?.cam; cam?.updateMatrixWorld?.(); setLiteFog(col, cam ? cam.matrixWorld.elements[13] : 0); }
+  if (sky) { /* (--sky: one colour for everything the sky table feeds, both modes; see the docstring) */
+    const col = new T3.Color().setStyle(sky, T3.SRGBColorSpace); F.scene.background = col.clone(); if (F.scene.fog) F.scene.fog.color.copy(col);
+    const SH = await import(new URL('src/shaders.js', location.href).href), R = SH.FOG_RING;
+    R.a.copy(col); R.z.copy(col); R.b.setRGB(0, 0, 0); R.k.setRGB(0, 0, 0); R.p.setRGB(0, 0, 0);
+    for (const k of ['horizon', 'zenith']) F.world.atmo?.[k]?.copy?.(col);
+    SH.FOG.envLiteHz.value.copy(col); SH.FOG.envLiteZen.value.copy(col); SH.FOG.fogSkyMix.value = 0; SH.FOG.fogSunColor.value.setRGB(1, 0.9, 0.7);
+    if (F.scene.fog?.isFogLite) { const cam = __S.rig?.cam; cam?.updateMatrixWorld?.(); SH.setLiteFog(col, cam ? cam.matrixWorld.elements[13] : 0); }
+  }
   if (__S.gfx.renderer === 'classic') {
     const { ownerLabels } = await import(new URL('src/gpuBench.js', location.href).href), lab = ownerLabels([[F.world, 'world.'], [F, 'F.']]);
     const key = (o) => (lab.get(o) || o.name || 'misc_' + o.type).replace(/\\s+/g, '_').slice(0, 40);
     const owners = [...F.scene.children.filter((o) => o !== F.world.group), ...F.world.group.children], parts = __PARTS;
     for (const [id, p] of Object.entries(parts)) if (keep.has(id)) keep.add(p.owner);
-    for (const o of owners) { if (o.isLight || o.isCamera) continue; const k = key(o); out.owners.push(k); o.visible = keep.has(k); if (o.visible && want.includes(k)) out.shown.push(k);
+    /* (a kept owner keeps the game's own visibility: the detail patch hidden from high up stays hidden) */
+    for (const o of owners) { if (o.isLight || o.isCamera) continue; const k = key(o); out.owners.push(k); if (!keep.has(k)) o.visible = false; else if (want.includes(k)) out.shown.push(k);
       for (const [id, p] of Object.entries(parts)) if (p.owner === k) { out.owners.push(id); if (want.includes(id)) { out.shown.push(id); if (!want.includes(k)) for (const c of o.children) if (!p.keep(c, F)) c.traverse((x) => x.layers.set(30)); } } }
   } else {
     const L = __S.gfx.core.layers; if (!L) throw new Error('the render core is not running: ' + __S.gfx.core.failed);
@@ -110,8 +98,8 @@ SHOW_ONLY = """(async (want, sky) => {
 
 
 def classic_sides(layers):
-    js = [f"(await import(new URL({json.dumps(CLASSIC_SIDES[l])}, location.href).href)).classic({S}.THREE, {S}.F)" for l in layers if l in CLASSIC_SIDES]
-    pre = ' '.join(f"await {CLASSIC_PARTS[l]['before']};" for l in layers if CLASSIC_PARTS.get(l, {}).get('before'))
+    js = [f"(await import(new URL({json.dumps(SPECS[l]['classic_side'])}, location.href).href)).classic({S}.THREE, {S}.F)" for l in layers if SPECS.get(l, {}).get('classic_side')]
+    pre = ' '.join(f"await {SPECS[l]['before'].replace('__S', S)};" for l in layers if SPECS.get(l, {}).get('before'))
     if not js and not pre:
         return ''
     return f"(async () => {{ {pre} for (const o of [{', '.join(js)}]) {S}.F.scene.add(o); return 1; }})()"
@@ -150,7 +138,7 @@ async def main(a):
         groups.setdefault((r['location'], r.get('tier') or 'low', r.get('time_of_day'), r.get('weather'), r.get('vehicle'), r.get('start')), []).append(r)
     os.makedirs(a.out, exist_ok=True)
     port = a.port or free_port(); srv = start_server(port); origin = f'http://127.0.0.1:{port}'
-    profile = tempfile.mkdtemp(prefix='skyparity-'); proc, ws_url = launch_chrome(free_port(), profile, a.size.replace('x', ','))
+    profile = a.profile or tempfile.mkdtemp(prefix='skyparity-'); proc, ws_url = launch_chrome(free_port(), profile, a.size.replace('x', ','))
     shots, info, t0 = {}, {}, time.time()
     try:
         async with websockets.connect(ws_url, max_size=None, ping_interval=None) as ws:
@@ -170,12 +158,12 @@ async def main(a):
                         here = r.get('at') or (r.get('pos') or [0, 0, 0])[::2]
                         near = prev is not None and ((here[0] - prev[0]) ** 2 + (here[1] - prev[1]) ** 2) ** 0.5 < 150; prev = here
                         await stream_round(cdp, r, near, a.wait, a.later)
-                        for prep in [CLASSIC_PARTS[l]['prep'] for l in want if CLASSIC_PARTS.get(l, {}).get('prep')]:
+                        for prep in [SPECS[l]['prep'] for l in want if SPECS.get(l, {}).get('prep')]:
                             await cdp.js(prep.replace('__S', S), timeout=120); await stream_round(cdp, r, True, 1, a.later)
                             await cdp.js(prep.replace('__S', S), timeout=120)
                         await lift_view(cdp, r)
-                        if a.js:
-                            await cdp.js(f'(() => {{ const __sky = {S}; {a.js}; return 1; }})()', timeout=60)
+                        for js in [SPECS[l]['shot'].replace('__S', S) for l in want if SPECS.get(l, {}).get('shot')] + ([a.js] if a.js else []):
+                            await cdp.js(f'(() => {{ const __sky = {S}; {js}; return 1; }})()', timeout=60)
                         inf = await cdp.js(f'{SHOW_ONLY}({json.dumps(want)}, {json.dumps(None if a.sky == "none" else a.sky)})', timeout=60)
                         shot = await cdp.send('Page.captureScreenshot', format='png')
                         png = base64.b64decode(shot['data'])
@@ -186,7 +174,9 @@ async def main(a):
                         if missing:
                             print(f"  {r['name']} {side}: no layer named {', '.join(missing)} in {renderer} (has: {', '.join(inf['owners'])})", flush=True)
     finally:
-        proc.kill(); srv.shutdown(); shutil.rmtree(profile, ignore_errors=True)
+        proc.kill(); srv.shutdown()
+        if not a.profile:
+            shutil.rmtree(profile, ignore_errors=True)
     results, ok_all = [], True
     for r in poses:
         n = r['name']
@@ -213,9 +203,10 @@ if __name__ == '__main__':
     ap.add_argument('--b-layers', default=None, help="side b's layers instead of --layers ('none': no layer; a negative check)")
     ap.add_argument('--max-mad', type=float, default=1.0, help='pass: mean absolute difference at most this (0-255; default 1.0)')
     ap.add_argument('--max-over', type=float, default=0.005, help='pass: share of pixels over 8/255 apart at most this (default 0.005)')
-    ap.add_argument('--sky', default='#9fb8d0', help="the sky and fog colour both sides get (sRGB hex); 'none': no pin, each side's own sky and fog colours (the sky layer's port, #642 P5a)")
+    ap.add_argument('--sky', default='none', help="'none' (default): each side's own, real sky and fog colours; an sRGB hex (e.g. '#9fb8d0'): that colour pinned on both sides for everything the sky table feeds, to isolate a layer from the sky")
     ap.add_argument('--js', default='', help="page JS run on both sides before each shot (window.__sky is in scope as __sky), e.g. to pin an animation: '__sky.F.world.sky.material.uniforms.uTime.value = 0' (the stars' twinkle)")
     ap.add_argument('--size', default='1280x720'); ap.add_argument('--wait', type=float, default=4, help='streaming rounds per pose (goto.py --wait)')
     ap.add_argument('--port', type=int, default=0, help='static server port (default: a free one)')
+    ap.add_argument('--profile', default='', help='a Chrome profile directory to use and keep (default: a temporary one, deleted)')
     ap.add_argument('--later', action='store_true', help="run the World's deferred builds (World.later: tall groups far from the start) while streaming, as goto.py --later")
     sys.exit(asyncio.run(main(ap.parse_args())))

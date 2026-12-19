@@ -127,11 +127,11 @@ not per-instance parameters. The shared includes read them through `include/glob
 
 - `#define SG_GLOBALS 1` at the top of **both** blocks, before the first `#include`: the global slots. The material then
   declares `{ type : sampler2d, name : gGlobals, format : float, precision : high }` (the core binds it at `MI_CREATE`;
-  never bind it yourself) and none of the per-instance fog, light or env parameters. terrain_low, street_low and
-  farfield_low do this.
+  never bind it yourself) and none of the per-instance fog, light or env parameters. terrain_low, street_low,
+  farfield_low and building_low (all four variants; its lean-sky values `leanK` / `leanSky` are slots 25-26 too) do this.
 - no define (`SG_GLOBALS` 0): the per-instance parameters of `params/fog.params`, `light.params`, `standard.params`, as
-  S1's first materials declared them. building_low still does (its source and parameters are unchanged; it bakes to the
-  same bytes).
+  S1's first materials declared them. The `road_low*` materials still do (no layer draws them yet, and their test page,
+  `gfx/test/materials/`, feeds them per instance).
 
 Slots 0-3 are Filament's per-view material globals (`getMaterialGlobal0..3()`: no sampler, no fetch); the rest are
 texels of the 32x1 RGBA32F globals texture (`texelFetch`). Values are written as given (no colour conversion). They are
