@@ -114,7 +114,7 @@
    "defines": {
     "IS_BLEND": 0
    },
-   "hash": "b18ec670a0c1898725fb8aedb1f4d69af20f4282ba2fd90fd35d0d10e392ec7a",
+   "hash": "842a2a1573929d1f23e8e1b94ee42bdd7dd1a62bdfc23a4462711e042531a8fb",
    "source": "gfx/materials/inst_std_low.mat"
   },
   "inst_std_low_blend": {
@@ -122,7 +122,7 @@
    "defines": {
     "IS_BLEND": 1
    },
-   "hash": "805b94c61cc1cde799196d2247fde221711cd955c9bb6c85db9b540697fbcffc",
+   "hash": "7a0596ae73b8c71f52685103d232984a186965c285cd9ccda47440279d66e834",
    "source": "gfx/materials/inst_std_low.mat"
   },
   "inst_std_low_mask": {
@@ -130,7 +130,7 @@
    "defines": {
     "IS_BLEND": 0
    },
-   "hash": "20e7d454b168c5b08c95273ec6743bd6f0f549f15cb2b88266ed957b839eb8f1",
+   "hash": "a45d3c5df6e338b6c10ba1c93ffa02db93942382cc959cb6162a7a84b2e8d786",
    "source": "gfx/materials/inst_std_low.mat"
   },
   "lamp_pts_low": {

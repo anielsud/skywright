@@ -1,6 +1,7 @@
 // inst_std_low.mat: instanced copies of plain three materials at Low (#642 P8): the road traffic (src/vehicles.js's
 // BatchedMesh, trafficModels.js's material: one instanced drawable per model geometry), the cars' contact shadows
-// (vehicles.js blobs), the traffic signals (src/signals.js: poles, arms, heads, lamps). Layer: src/gfx/layers/traffic.js.
+// (vehicles.js blobs), the traffic signals (src/signals.js: poles, arms, heads, lamps); one instance each: the airfield's
+// painted surfaces (world.js buildRunway, airportGround.js). Layers: src/gfx/layers/traffic.js, airport.js.
 //
 // Converted once from the final GLSL three.js r170 compiled for these at Low (MeshStandardMaterial with the game's fog
 // (shaders.js installFog), the traffic's paint-mask patch (trafficModels.js 'traffic-paint'), and MeshBasicMaterial),

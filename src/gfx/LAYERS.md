@@ -200,6 +200,10 @@ What each port learned, and what it left undone, is in [`layers/notes/`](layers/
   read from three's own hook chain, draw-time hooks called from `update`, clipped parts, live cockpit panels and screens,
   pinning a vehicle's clocks for a comparison.
 
+- [`traffic-airports.md`](layers/notes/traffic-airports.md): `traffic.cars`, `traffic.signals`, `airport.ground`,
+  `airport.lights`, `world.papi`, `world.rabbit` (P8): a BatchedMesh as one instanced drawable per geometry, moving
+  things pinned for a shot, unnamed Classic owners named by the parity prep, textures painted with `Math.random`.
+
 A new port adds its own notes file and one line here. A lesson every port needs goes in this guide instead.
 
 Rules the ports found that apply to every layer:
