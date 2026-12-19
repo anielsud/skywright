@@ -55,7 +55,7 @@ async def start_flight(cdp, loc, tier, tod, weather, vehicle, start=None, before
 async def place_pose(cdp, r):
     """Pause the flight and put the vehicle and the camera where a pose says (a report's pos/quat/cam/look, or a simple
     {at, dist, elev, heading}); window.__gotoT is what the shot is of."""
-    await cdp.js(f"""(() => {{ const F = {S}.F, ac = F.ac, cam = {S}.rig.cam, r = {json.dumps(r)}; F.paused = true;
+    await cdp.js(f"""(() => {{ const F = {S}.F, ac = F.ac, cam = {S}.rig.cam, r = {json.dumps(r)}; F.paused = true; window.__gotoPose = r; /* (the pose itself: a parity_layers shot can read its own fields) */
         let p = r.pos, q = r.quat || [0, 0, 0, 1], c = r.cam, l = r.look;
         if (!c) {{ // a simple pose: {{at: [x, z], dist, elev (deg), heading (deg)}} looks at that spot on the ground
           const [x, z] = r.at, y = F.world.groundAt(x, z, 1e4)?.h ?? F.world.heightAt(x, z);

@@ -1,5 +1,5 @@
-// The people in New mode (#642 P7): the crew in and on the player's vehicle, the walker on foot, and the pedestrian
-// crowd, drawn by the render core at Low. Notes: src/gfx/layers/notes/people.md.
+// The people in New mode (#642 P7): the crew in and on the player's vehicle, the walker on foot, the pedestrian crowd
+// and the pedestrians knocked over, drawn by the render core at Low. Notes: src/gfx/layers/notes/people.md.
 //   build side   unchanged and shared: crew.js (the rig, outfits, poses), crewMerge.js (one skinned mesh per person),
 //                crewLod.js + planeDetail.js DetailLOD (the levels and when each shows), walker.js, crowd.js (the
 //                people's records per 50 m cell, the near / far split, the baked pose texture). Their three objects stay:
@@ -19,9 +19,15 @@ import { SAMPLER } from '../gfx.js';
 import { crewLodAll } from '../../crewLod.js';
 
 export const CREW = 'F.ac.crew', WALKER = 'walker', CROWD = 'world.crowd.group';
-export const PEOPLE_STATS = { crew: null, walker: null, crowd: null }; // (each layer's last frame: tools, the cost run)
+export const PEOPLE_STATS = { crew: null, walker: null, crowd: null, fallers: null }; // (each layer's last frame: tools, the cost run)
 const NEAREST = SAMPLER.make({ min: 'nearest', mag: 'nearest' });
 const OPAQUE = new Set(['crew_merged', 'crew_fabric', 'crew_skin', 'crew_paint', 'crew_rubber', 'crew_hair', 'crew_metal', 'crew_glass']); /* (crew_glass: crew_low_glass) */
+/* the astronaut's blended slots (crew.js clearMaterial, tintMaterial: crew_low_clear; goldFilmMaterial: crew_low_gold),
+   drawn after the opaque world in the blended channel, in three's renderOrder (bubble 0, gold film 1, its mirror 2) as
+   the priority: three sorts blended draws by renderOrder before distance, Filament by priority before distance */
+const BLENDED = new Set(['crew_clear', 'crew_tint', 'crew_gold']);
+const crewMats = async (ctx) => { const [opaque, glass, clear, gold] = await Promise.all(['crew_low', 'crew_low_glass', 'crew_low_clear', 'crew_low_gold'].map((n) => ctx.material(n))); ctx.mats = { opaque, glass, clear, gold }; };
+const matOf = (ctx, m) => { const n = m.material.name; return n === 'crew_glass' ? ctx.mats.glass : n === 'crew_gold' ? ctx.mats.gold : BLENDED.has(n) ? ctx.mats.clear : ctx.mats.opaque; };
 const NONE = 99; // (crewMerge.js: the bump kind no branch takes: metal)
 
 // ---------------- the material numbers of a slot (crewMerge.js fields / kindOf, read the same way) ----------------
@@ -80,17 +86,17 @@ function figureData(m) {
 class Figures {
   constructor(ctx) { this.ctx = ctx; this.items = []; this.skins = new Map(); this.bytes = { bones: 0, xform: 0 }; }
   add(m, mat) {
-    const ctx = this.ctx, g = ctx.gfx, d = figureData(m);
+    const ctx = this.ctx, g = ctx.gfx, d = figureData(m), blend = BLENDED.has(m.material.name);
     const mesh = ctx.mesh({ vertexCount: d.n, indexCount: d.indices.length, indexType: d.n > 65535 ? 'u32' : 'u16', attributes: ATTRS, buffers: d.buffers, indices: d.indices, aabb: { center: [0, 0, 0], half: [4, 4, 4] } });
     const mi = ctx.instance(mat), tex = ctx.texture({ width: 3, height: Math.max(1, d.slots), format: 'rgba32f' });
     g.textureData(tex, d.table, { width: 3, height: Math.max(1, d.slots) }); g.setTexture(mi, 'kinds', tex, NEAREST);
     const M = m.material, col = M.color || new THREE.Color(1, 1, 1), em = M.emissive || new THREE.Color(0, 0, 0);
     g.setParam(mi, 'matA', 'float4', [col.r, col.g, col.b, M.ior ?? 1.5]);
     g.setParam(mi, 'emissive', 'float3', [em.r * (M.emissiveIntensity ?? 1), em.g * (M.emissiveIntensity ?? 1), em.b * (M.emissiveIntensity ?? 1)]);
-    const ir = M.iridescenceThicknessRange; g.setParam(mi, 'irid', 'float4', [M.iridescence || 0, M.iridescenceIOR ?? 1.3, ir ? ir[1] : 0, 0]);
+    const ir = M.iridescenceThicknessRange; g.setParam(mi, 'irid', 'float4', [M.iridescence || 0, M.iridescenceIOR ?? 1.3, ir ? ir[1] : 0, M.opacity ?? 1]);
     if (M.side === THREE.DoubleSide) g.setState(mi, { cull: 'none' }); else if (M.side === THREE.BackSide) g.setState(mi, { cull: 'front' });
     const U = hookUniforms(M);
-    const dr = ctx.drawable({ mesh, mi, culling: false, transform: m.matrixWorld.elements });
+    const dr = ctx.drawable({ mesh, mi, culling: false, transform: m.matrixWorld.elements, ...(blend ? { order: ORDER.transparent + Math.min(7, m.renderOrder | 0) } : null) });
     const sk = this.skinOf(m); g.attachSkin(dr, sk.id);
     const it = { m, mesh, mi, tex, dr, d, U, sk, geo: m.geometry, pos: m.geometry.attributes.position, lv: -1, par: {} };
     this.items.push(it); return it;
@@ -143,10 +149,10 @@ class Figures {
   }
 }
 
-// the figure meshes under a root this module draws (opaque crew slots), and what it leaves (glass, the astronaut's bubble)
+// the figure meshes under a root this module draws (opaque crew slots, glass, the astronaut's helmet), and what it leaves
 function figureMeshes(root, inCrew) {
   const out = [], left = [];
-  root?.traverse((o) => { if (!o.isSkinnedMesh || !(inCrew ? inCrew(o) : true)) return; if (!Array.isArray(o.material) && OPAQUE.has(o.material.name) && !o.material.transparent) out.push(o); else left.push(o); });
+  root?.traverse((o) => { if (!o.isSkinnedMesh || !(inCrew ? inCrew(o) : true)) return; if (!Array.isArray(o.material) && ((OPAQUE.has(o.material.name) && !o.material.transparent) || BLENDED.has(o.material.name))) out.push(o); else left.push(o); });
   return { out, left };
 }
 const inCrewOf = (root) => (o) => { for (let p = o.parent; p && p !== root.parent; p = p.parent) if (p.name === 'crew' || p.userData?.crewRig) return true; return !!o.userData?.crew; };
@@ -154,14 +160,14 @@ const inCrewOf = (root) => (o) => { for (let p = o.parent; p && p !== root.paren
 function figureLayer(id, rootOf, { lod = null } = {}) {
   registerLayer({
     id, views: ['flight'], order: ORDER.world, bits: BITS.world,
-    async create(ctx) { [ctx.mat, ctx.glass] = await Promise.all([ctx.material('crew_low'), ctx.material('crew_low_glass')]); ctx.set = null; ctx.root = null; ctx.n = 0; },
+    async create(ctx) { await crewMats(ctx); ctx.set = null; ctx.root = null; ctx.n = 0; },
     update(ctx, { camera }) {
       const t0 = performance.now(), F = ctx.flight, root = rootOf(F);
       lod?.(F, camera); /* (three ran this while drawing: isLOD objects' update(camera)) */
       if (PEOPLE_STATS.rebuild?.[id]) { PEOPLE_STATS.rebuild[id] = false; ctx.root = undefined; } /* (tools: make the figures again from their geometry now) */
       if (root !== ctx.root || (ctx.set && (ctx.n++ % 15 === 0) && (ctx.set.stale() || ctx.count !== figureMeshes(root, inCrewOf(root)).out.length))) {
         ctx.set?.drop(); ctx.set = null; ctx.root = root;
-        if (root) { const fs = new Figures(ctx), M = figureMeshes(root, inCrewOf(root)); for (const m of M.out) fs.add(m, m.material.name === 'crew_glass' ? ctx.glass : ctx.mat); ctx.set = fs; ctx.count = M.out.length; ctx.left = M.left.map((m) => m.material.name); }
+        if (root) { const fs = new Figures(ctx), M = figureMeshes(root, inCrewOf(root)); for (const m of M.out) fs.add(m, matOf(ctx, m)); ctx.set = fs; ctx.count = M.out.length; ctx.left = M.left.map((m) => m.material.name); }
       }
       ctx.set?.frame(camera, ctx.on);
       PEOPLE_STATS[id === CREW ? 'crew' : 'walker'] = { ms: performance.now() - t0, figures: ctx.set?.items.length || 0, skins: ctx.set?.skins.size || 0, bytes: ctx.set?.bytes, left: ctx.left || [], set: ctx.set };
@@ -174,6 +180,27 @@ function figureLayer(id, rootOf, { lod = null } = {}) {
 figureLayer(CREW, (F) => F?.ac?.root || null, { lod: (F, camera) => { const L = F?.ac?.root?.userData.detail?.lod; if (L && camera) L.update(camera); } });
 // the walker on foot (walker.js: crew.js's figure per slot, standing)
 figureLayer(WALKER, (F) => F?.walker?.root || null);
+
+// knocked-over pedestrians (crowd.js knock: a Walker each, in the World's group, its figure posed by ragdoll.js while they
+// tumble, lie and get up; crowd.js fallers lists them): one figure set per person down, made when they go down (their own
+// recoloured figure: built once ahead, crowd.js warmFallers), dropped when they're back in the instanced crowd
+export const FALLERS = 'world.crowd.fallers';
+registerLayer({
+  id: FALLERS, views: ['flight'], order: ORDER.world, bits: BITS.world,
+  async create(ctx) { await crewMats(ctx); ctx.sets = new Map(); },
+  update(ctx, { camera }) {
+    const t0 = performance.now(), down = ctx.flight?.world?.crowd?.fallers || [], now = new Set(down.map((f) => f.w.root));
+    for (const [r, fs] of ctx.sets) if (!now.has(r)) { fs.drop(); ctx.sets.delete(r); }
+    const S = { ms: 0, figures: 0, skins: 0, bytes: { bones: 0, xform: 0 }, people: now.size };
+    for (const r of now) {
+      let fs = ctx.sets.get(r);
+      if (!fs) { fs = new Figures(ctx); for (const m of figureMeshes(r).out) fs.add(m, matOf(ctx, m)); ctx.sets.set(r, fs); }
+      fs.frame(camera, ctx.on); S.figures += fs.items.length; S.skins += fs.skins.size; S.bytes.bones += fs.bytes.bones; S.bytes.xform += fs.bytes.xform;
+    }
+    S.ms = performance.now() - t0; PEOPLE_STATS.fallers = S;
+  },
+  dispose(ctx) { for (const fs of ctx.sets.values()) fs.drop(); ctx.sets.clear(); },
+});
 
 // ---------------- the crowd (crowd.js) ----------------
 // Tiles: per layout chunk, its near cells and its far cells (crowd.js gather's own split, by the same camera position),

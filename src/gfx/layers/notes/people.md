@@ -28,8 +28,15 @@ Parity: [`tools/test/parity_layers/people.py`](../../../../tools/test/parity_lay
 - **Custom normal skinned explicitly** (`skinNormal`, as `gfx/test/materials/test_skin.mat`); the rest position is
   Filament's unskinned `mesh_position` (an internal name, like the skinning ones: re-check on an upgrade).
 - **Glass** (`crew_glass`: visors, goggles, sunglasses) is its own output with three r170's thin-film iridescence (its
-  2-step loop written out). The astronaut's transparent bubble, gold film and sun visor (`clear`, `gold`, `tint`) are
-  NOT ported (none on the vehicles checked; the layer lists what it left in `PEOPLE_STATS.crew.left`).
+  2-step loop written out).
+- **The astronaut's helmet** (Rocket, Stardust: crew.js `clear` bubble, `gold` film, `tint` sun visor; per-slot meshes,
+  never merged) is two more outputs of the same source, the header's blending and depth write by template:
+  `crew_low_clear` (bubble and visor mirror: crew.js clearMaterial's premultiplied glass, alpha from the opacity in
+  `irid.w` rising to 0.85 at grazing angles, the reflections added whole, then tone mapping, encoding and the fog mixed in
+  by the alpha; Filament's `transparent` is three's ONE, ONE_MINUS_SRC_ALPHA) and `crew_low_gold` (the film: unlit vertex
+  colour, encoded, no fog; Filament's `multiply` is three's ZERO, SRC_COLOR). three draws blended objects by renderOrder
+  before distance (bubble 0, film 1, mirror 2); Filament by priority before distance, so the three go in the blended
+  channel at priorities 0, 1, 2 (`ORDER.transparent + renderOrder`). What the layer still leaves: `PEOPLE_STATS.*.left`.
 - **The crowd: tiles by layout chunk.** crowd.js gathers 50 m cells into one near and one far mesh; the core culls an
   instanced drawable by one box, so the layer splits the same gather (same cells, same near/far test, from crowd.js's
   `at`) per chunk: one instanced drawable per (chunk, near/far), its records crowd.js's own 16 floats, its box from the
@@ -40,13 +47,32 @@ Parity: [`tools/test/parity_layers/people.py`](../../../../tools/test/parity_lay
   the shading came out wrong only on some slots (sheen on the boots), so compare per slot, not the whole figure; a
   per-slot mesh's numbers must come from `mesh.material`; Chrome kept serving the old `people.js` from its cache in the
   reused profile (`Network.setCacheDisabled` in a dev driver, or clear the profile's caches before `parity.py`).
-- **Open (first PR):** the crowd draws and animates, but its parity poses (`tools/test/parity_layers/people.py`'s prep and
-  pinned clock) did not match: New showed a different set of people than Classic at the 3 m and 40 m poses (150 m
-  passed). In a dev page with the same pin the near person matched what Classic draws, so the suspect is the parity
-  set-up (which chunks are worked out and when crowd.js gathers on each side), not the material; not yet traced.
-- **Not ported:** knocked-over pedestrians (crowd.js fallers: Walkers added to the World's group, ragdoll.js poses
-  them; the same figure code would draw them: a layer keyed on `crowd.fallers` is the follow-up), street furniture
-  (Medium up), the astronaut's transparent slots, the cabin's night lamps on crew (`CABIN_LAMP`), Medium and above.
+- **Parity set-ups (second PR: what made the first comparisons wrong).** In `tools/test/parity_layers/people.py`; each
+  checked Classic against Classic (0.0) and New with the layer off (fails) before it was trusted.
+  - *Walker:* Classic's owner list (gpuBench.js ownerLabels) names the walker's group `F.walker.root`, after its F path,
+    not `walker`: the Classic side showed nothing at all (the "empty sky" front view). Then the walker and the camera
+    were wherever the real-time exit left them (main.js getOut runs with the flight going: the exit spot, the walk
+    camera's chase and fov depend on how long that took). Now the pose's `walker` field pins the place, heading, speed
+    and gait phase (Walker.place, Walker.sync(0)) and the camera relative to the walker; `window.__gotoPose` (goto.py)
+    gives a shot its pose.
+  - *Crowd:* crowd.js works a chunk's people out once, as the chunk arrives, from the layout's kinds and heights (its
+    neighbours' too near the chunk's edges): the two sides worked them out at different points of the streaming and got
+    different people. The prep now settles the layout (as layout.py), works every chunk out again from scratch, then
+    gathers; the clock (`uCrT`, read by frameGlobals.js into slot 1's w) and the fade's camera are pinned for the shot. A frame-wide threshold
+    cannot catch a wrong crowd from 40 m or 150 m (the people are 0.4% / 0.08% of the frame: even New with the layer
+    off passes): judge those by the pixels of the people (their box, or over-8 within them).
+  - *Crew:* the paused flight left the crew mid-sway (springs, the bike's lean and reach) at a point that depended on
+    real time, and DetailLOD's level has a margin either way (depends on earlier views): the shot settles the rest pose
+    (160 visual steps, stopped, no input) and chooses the level again from the full figure.
+  - *Knocked over:* the prep knocks the walking person nearest the pose's `faller` spot (the crowd's clock pinned first:
+    crowd.js around() places people by it) and steps the ragdoll a fixed number of 1/60 s frames.
+- **Knocked-over pedestrians** (`world.crowd.fallers`): crowd.js knock makes a Walker (its own recoloured figure) in the
+  World's group, posed by ragdoll.js until they get up and go back into the instanced crowd. They were not drawn in New
+  (neither the crowd layer nor the walker layer, which follows `F.walker` only, saw them): now one figure set per person
+  down (the same `Figures` as the walker), made when they go down, dropped when they are back. Classic names each such
+  group `walker` (its .name) in the owner list.
+- **Not ported:** street furniture
+  (Medium up), the cabin's night lamps on crew (`CABIN_LAMP`), Medium and above.
 - **Who reads the crew's three objects, and New mode:** they all still exist, built and posed exactly as in Classic, so
   every reader works unchanged: the cabin light bake (`cabinLight.js`, bones' world positions and the crew attributes
   it writes, which the layer reads when it builds the figure), hangar picking (CPU raycasts on the part tree), tests

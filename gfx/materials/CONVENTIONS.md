@@ -287,7 +287,7 @@ Custom values in vec4 slots at Low / Medium+ (survey for #642). Problem notes ar
 | layoutRoad (roads, 3) | 12 / 13 | **done at Low** (`road_low`, `_fade`, `_marks`): 2 / 2 / 5 variables + uv0/uv1 (normal, record id). The markings read a record table; the road layer's build side must emit it (next section). Candidates `_marks_cand_a/b/c` kept for the tablet run |
 | tree impostors | lean 4 / full 7 | lean fits; full needs per-instance values in an instance table |
 | vegetation | 3 / 4 | fits |
-| crew | 6 / 7, 3 flat vec4 | **done at Low** (`crew_low`, `crew_low_glass`, #642 P7): 4 variables + uv0/uv1 (the rest position); the 3 flat vec4 are a per-slot table (`kinds`) read by a smooth slot index: 3 fetches a pixel. Crowd (`crowd_low`): 4 |
+| crew | 6 / 7, 3 flat vec4 | **done at Low** (`crew_low`, `crew_low_glass`, `crew_low_clear`, `crew_low_gold`, #642 P7): 4 variables + uv0/uv1 (the rest position); the 3 flat vec4 are a per-slot table (`kinds`) read by a smooth slot index: 3 fetches a pixel (2 for glass and the helmet: no sheen). Not in the vertex stage: the table's 10 used numbers need 10 floats, and only 6 are free (the fifth variable, uv1.y, the slot index's own vFogB.w); packing two per float would quantise them. Crowd (`crowd_low`): 4 |
 | burnt cavities | 5 / 6 | at the limit with fog at Low; count before porting |
 | clouds | 6 | **done at Low** (`cloud_low`, #642 P5b): 4 variables + uv0 / uv1 (vUv, vRot) + world position (vWP), vNear in vFT.w: no per-pixel cost. Decks (`deck_low`): none (per-pixel fog, as the game) |
 | particles | 3 | fits |
