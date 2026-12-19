@@ -41,9 +41,11 @@
 //
 // PARAMETERS
 //   diffuse float3 (base colour), emissive float3, rough float2 (roughness, metalness), uYellow float (1: New
-//   York's double yellow), uGF float (GROUND_FADE), envLite/envZen/envGnd (params/standard.params), tDet sampler
-//   (the surface grain, world xz / 3, repeat), roadRec sampler (the records), ground_real, fog and light blocks.
-//   Every variant declares the same list; the core binds its 1x1 dummy to samplers a variant does not read.
+//   York's double yellow), uGF float (GROUND_FADE), tDet sampler (the surface grain, world xz / 3, repeat), roadRec
+//   sampler (the records), ground_real (params/ground_real.params). gGlobals: the core's globals texture; the
+//   frame-wide fog, sun, sky light, exposure and envLite values are global slots (SG_GLOBALS 1, CONVENTIONS.md
+//   "Global slots"; #642 P3), not parameters. Every variant declares the same list; the core binds its 1x1 dummy to
+//   samplers a variant does not read.
 
 material {
     name : road_low,
@@ -65,15 +67,15 @@ material {
         { type : float, name : uGF, precision : high },
         { type : sampler2d, name : tDet, format : float, precision : high },
         { type : sampler2d, name : roadRec, format : float, precision : high },
-        ${STD_PARAMS},
+        { type : float2, name : rough, precision : high },
         ${GROUND_PARAMS},
-        ${FOG_PARAMS},
-        ${LIGHT_PARAMS}
+        { type : sampler2d, name : gGlobals, format : float, precision : high }
     ],
     variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
 }
 
 vertex {
+#define SG_GLOBALS 1
 #include "include/fog_vertex.glsl"
 #define RECORDS_PER_ROW 102
 #include "include/datatex.glsl"
@@ -124,6 +126,7 @@ vertex {
 fragment {
     precision highp float;
     precision highp int;
+#define SG_GLOBALS 1
 #include "include/light_lambert.glsl"
 #include "include/light_standard.glsl"
 #include "include/output.glsl"

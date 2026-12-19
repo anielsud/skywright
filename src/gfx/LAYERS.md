@@ -191,6 +191,9 @@ What each port learned, and what it left undone, is in [`layers/notes/`](layers/
   `world.snow`, `world.streams.group`, `world.falls.group` (P5b): blend order of blended layers, streamed layout water,
   a second copy of the sky table, testing animated layers.
 
+- [`layout.md`](layers/notes/layout.md): `world.layout.group` (P3): a build side that streams and merges by itself (the
+  sink), uniforms set in an `onBeforeCompile` hook, fades by instance swap, the road records in the worker.
+
 A new port adds its own notes file and one line here. A lesson every port needs goes in this guide instead.
 
 Rules the ports found that apply to every layer:
