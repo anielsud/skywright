@@ -1,0 +1,189 @@
+// terrain_low.mat: Low-tier terrain and baked layout ground (the game's "terrain3" and "layoutGround" programs).
+//
+// Converted once from the final GLSL three.js r170 compiled for the game at Low (trial snapshot programs
+// terrain3-real-lean|layout3, terrain3-detail-real-lean, layoutGround, #640), then owned here. One source,
+// compile-time variants (matc -D, listed in materials.json):
+//   TERRAIN_LAYOUT  streamed terrain tiles inside the layout window: discard the cells the baked layout ground
+//                   owns (layout_cut.glsl) and inside skipRect; surface normal from the tile's normal texture
+//                   (no per-vertex normal needed)
+//   TERRAIN_ROT     the baked layout ground (layoutGround): city paving pattern in the piece's own rotation (vAng)
+//   neither         the near detail terrain (terrain3-detail): normal from the mesh
+// Snapshot programs -> outputs: terrain3-real-lean|layout3 = TERRAIN_LAYOUT (terrain_low_layout),
+// terrain3-detail-real-lean = none (terrain_low), layoutGround = TERRAIN_ROT (terrain_low_rot).
+// Dead code at Low dropped in the conversion: terrainDetail() (never called), cityPave()'s unreachable joint
+// pattern, fieldShade() (identity at Low), the roughness terms (Lambert), the tWater/tDetail/tHex/tVarnish/tSnow
+// uniforms and the gD/gN/rD/rN samplers they fed.
+//
+// VERTEX ATTRIBUTES (game attribute -> Filament slot)
+//   position -> POSITION      (FLOAT3)
+//   normal   -> CUSTOM0       (FLOAT3; not TERRAIN_LAYOUT) the world normal goes highp in a variable: it feeds
+//                             floor() and hash thresholds in realGround(), where Filament's mediump built-in normal
+//                             could flip cells
+//   aAng     -> CUSTOM1       (FLOAT; TERRAIN_ROT) paving rotation of the layout piece
+//
+// VARIABLES (2 of 5, 3 with a mesh normal)
+//   vFogA   v0  rgb fog transmittance T, w vAng (TERRAIN_ROT)                  (per-vertex fog: 6 floats, v0 + v1)
+//   vFogB   v1  rgb fog in-scatter I
+//   vWN     v2  xyz world normal (not TERRAIN_LAYOUT)
+//   world position: Filament built-in (the game's vTW, vLayXZ, vViewPosition)
+//
+// PARAMETERS
+//   emissive float3 (the game's diffuse is overwritten by the ground colour, so not a parameter); tTile float4 (tOrig.xy, tSpan, shadowOn); sTile float4 (sOrig.xy, sSpan, tubeN);
+//   skipRect, tubeBox, satFarR, layWin float4; tubeY float2; coverR float3; leanSky float3; leanK float4
+//   albedoTex (sRGB), normTex, shadowTex, satFar (sRGB), coverTex (R8) samplers; layBits (uint, TERRAIN_LAYOUT)
+//   gTables  RGBA32F 24x3: row 0 tubeA[0..23], row 1 tubeB[0..23], row 2 rockBand[0..9] (the game's uniform arrays)
+//   ground_real, fog and light parameters: params/ground_real.params, params/fog.params, params/light.params
+
+material {
+    name : terrain_low,
+    shadingModel : unlit,
+    culling : back,
+    depthWrite : true,
+    depthCulling : true,
+    blending : opaque,
+    vertexDomain : object,
+    flipUV : false,
+    requires : [ custom0, custom1 ],
+    variables : [
+        { name : vFogA, precision : high },
+        { name : vFogB, precision : high },
+        { name : vWN, precision : high }
+    ],
+    parameters : [
+        { type : float3, name : emissive, precision : high },
+        { type : float4, name : tTile, precision : high },
+        { type : float4, name : sTile, precision : high },
+        { type : float4, name : skipRect, precision : high },
+        { type : float4, name : tubeBox, precision : high },
+        { type : float2, name : tubeY, precision : high },
+        { type : float4, name : satFarR, precision : high },
+        { type : float3, name : coverR, precision : high },
+        { type : float4, name : layWin, precision : high },
+        { type : float3, name : leanSky, precision : high },
+        { type : float4, name : leanK, precision : high },
+        { type : sampler2d, name : albedoTex, format : float, precision : high },
+        { type : sampler2d, name : normTex, format : float, precision : high },
+        { type : sampler2d, name : shadowTex, format : float, precision : high },
+        { type : sampler2d, name : satFar, format : float, precision : high },
+        { type : sampler2d, name : coverTex, format : float, precision : high },
+        { type : sampler2d, name : layBits, format : uint, precision : high },
+        ${GROUND_PARAMS},
+        ${FOG_PARAMS},
+        ${LIGHT_PARAMS}
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+#include "include/fog_vertex.glsl"
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
+        highp vec3 camU = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
+        highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
+        vec3 fogT, fogI;
+        fogVertex(wpU, camU, viewZ, fogT, fogI);
+#if TERRAIN_ROT
+        material.vFogA = vec4(fogT, getCustom1().x);
+#else
+        material.vFogA = vec4(fogT, 0.0);
+#endif
+        material.vFogB = vec4(fogI, 0.0);
+#if !TERRAIN_LAYOUT
+        material.vWN = vec4(normalize(mat3(getWorldFromModelMatrix()) * getCustom0().xyz), 0.0);
+#endif
+    }
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+#include "include/light_lambert.glsl"
+#include "include/output.glsl"
+#include "include/ground_real.glsl"
+#if TERRAIN_LAYOUT
+#include "include/layout_cut.glsl"
+#endif
+
+    float tvh(vec2 p) { return fract(sin(dot(p, vec2(41.37, 289.13))) * 23421.631); }
+    vec3 snrm(vec3 v) { float l = length(v); return l > 1e-5 ? v / l : vec3(0.0, 1.0, 0.0); }
+    vec4 tubeA(int i) { return texelFetch(materialParams_gTables, ivec2(i, 0), 0); }
+    vec4 tubeB(int i) { return texelFetch(materialParams_gTables, ivec2(i, 1), 0); }
+
+    vec3 satColor(highp vec2 p, vec3 baked) {
+        vec4 satHiR = materialParams.satHiR, satFarR = materialParams.satFarR;
+        highp vec2 u = (p - satHiR.xy) * satHiR.z, v0 = (p - satFarR.xy) * satFarR.z, v = clamp(v0, 0.0, 1.0);
+        float e = min(min(u.x, 1.0 - u.x), min(u.y, 1.0 - u.y)), ef = min(min(v0.x, 1.0 - v0.x), min(v0.y, 1.0 - v0.y));
+        vec3 hi = texture(materialParams_satHi, clamp(u, 0.0, 1.0)).rgb;
+        vec2 vdx = dFdx(v), vdy = dFdy(v);
+        if (e >= 0.01) return hi;
+        vec3 far = textureGrad(materialParams_satFar, v, vdx, vdy).rgb;
+        far = mix(baked / materialParams.sat.x, far, smoothstep(0.0, satFarR.w, ef));
+        return mix(far, hi, smoothstep(0.0, 0.01, e));
+    }
+    float cityPaved(highp vec2 p, vec3 photo, float dist) {
+        highp vec2 u = (p - materialParams.coverR.xy) * materialParams.coverR.z;
+        float bare = 1.0 - smoothstep(0.0012, 0.0028, texture(materialParams_coverTex, u).r);
+        if (u.x <= 0.0 || u.y <= 0.0 || u.x >= 1.0 || u.y >= 1.0) return 0.0;
+        float gc = photo.g / max(photo.r + photo.g + photo.b, 0.03), veg = smoothstep(0.36, 0.39, gc);
+        return bare * (1.0 - veg) * (1.0 - smoothstep(500.0, 900.0, dist));
+    }
+    vec3 cityPave(highp vec2 p) { return vec3(0.175, 0.172, 0.165) * (0.92 + 0.16 * tvh(floor(p / 3.0))); }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec3 vTW = getUserWorldPosition();
+        highp vec3 cam = vTW + (getWorldCameraPosition() - getWorldPosition());
+        float dist = length(getWorldCameraPosition() - getWorldPosition());
+#if TERRAIN_LAYOUT
+        if (layoutCut(vTW.xz)) discard;
+#endif
+        vec4 tubeBox = materialParams.tubeBox; vec2 tubeY = materialParams.tubeY;
+        if (vTW.x > tubeBox.x && vTW.x < tubeBox.z && vTW.z > tubeBox.y && vTW.z < tubeBox.w && vTW.y > tubeY.x && vTW.y < tubeY.y) {
+            int tubeN = int(materialParams.sTile.w + 0.5);
+            for (int i = 0; i < 24; i++) {
+                if (i >= tubeN) break;
+                vec4 A = tubeA(i); vec3 a = A.xyz, b = tubeB(i).xyz; vec2 ab = b.xz - a.xz;
+                float tt = clamp(dot(vTW.xz - a.xz, ab) / max(dot(ab, ab), 1e-3), 0.0, 1.0); float fy = mix(a.y, b.y, tt);
+                if (length(vTW.xz - a.xz - ab * tt) < A.w && vTW.y > fy - 0.6 && vTW.y < fy + 5.9) discard;
+            }
+        }
+#if TERRAIN_LAYOUT
+        vec4 skipRect = materialParams.skipRect;
+        if (vTW.x > skipRect.x && vTW.x < skipRect.z && vTW.z > skipRect.y && vTW.z < skipRect.w) discard;
+#endif
+        highp vec2 tuv = (vTW.xz - materialParams.tTile.xy) / materialParams.tTile.z;
+        vec4 alb = texture(materialParams_albedoTex, tuv);
+#if TERRAIN_LAYOUT
+        vec3 wn = normalize(texture(materialParams_normTex, tuv).xyz * 2.0 - 1.0);
+#else
+        vec3 wn = normalize(variable_vWN.xyz);
+#endif
+        alb.rgb = realGround(satColor(vTW.xz, alb.rgb), wn, vTW, cam); alb.a = mix(1.0, alb.a, 0.5);
+        float pv = 0.0;
+        if (materialParams.coverR.z > 0.0) {
+            pv = cityPaved(vTW.xz, alb.rgb, dist);
+#if TERRAIN_ROT
+            float c = cos(variable_vFogA.w), s = sin(variable_vFogA.w);
+            alb.rgb = mix(alb.rgb, cityPave(vec2(c * vTW.x + s * vTW.z, -s * vTW.x + c * vTW.z)), pv);
+#else
+            alb.rgb = mix(alb.rgb, cityPave(vTW.xz), pv);
+#endif
+        }
+        float shadowOn = materialParams.tTile.w;
+        float terrainShadow = shadowOn > 0.0 ? mix(1.0, texture(materialParams_shadowTex, (vTW.xz - materialParams.sTile.xy) / materialParams.sTile.z).r, shadowOn) : 1.0;
+        vec3 dn = snrm(wn);
+        float snowy = smoothstep(0.55, 0.72, min(alb.r, min(alb.g, alb.b)));
+        vec3 mul = mix(vec3(1.0), vec3(0.92 + 0.08 * dot(vec3(1.0), vec3(0.333))), snowy);
+        mul = mix(mul, vec3(1.0), pv); wn = pv > 0.0 ? normalize(mix(dn, mix(wn, vec3(0.0, 1.0, 0.0), 0.8), pv)) : dn;
+        vec3 diffuse = alb.rgb * mul * (0.6 + 0.4 * alb.a) * 1.12;
+        vec3 normal = snrm(wn);
+
+        /* Lambert with the terrain shadow on the sun, plus the game's small lift from direct and sky light */
+        vec3 direct = lambertDirect(diffuse, normal, terrainShadow);
+        vec3 irradiance = lambertIrradiance(normal, materialParams.leanK.w * materialParams.leanSky);
+        vec3 emissive = materialParams.emissive + 0.012 * direct / max(diffuse, vec3(1e-3)) + 0.008 * RECIPROCAL_PI * vec3(dot(irradiance, vec3(0.2126, 0.7152, 0.0722)));
+        vec3 lit = direct + irradiance * (RECIPROCAL_PI * diffuse) + emissive;
+        material.baseColor = finishColor(lit, variable_vFogA.rgb, variable_vFogB.rgb);
+    }
+}

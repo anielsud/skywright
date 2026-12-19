@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Export one NYC Low slice from the running game (the trial's exporter, #640, copied for the owned-material check, #642).
+
+Starts the game once in headless system Chrome (tools/test/smoke.py helpers), NYC, quality low, puts the camera at
+each pose (goto.py's way: paused flight, world stepped from the camera until streaming settles), then the in-page
+module gfx/test/materials/tools/capture.js dumps the visible building + ground meshes within a radius: geometry, world
+matrices, the per-draw uniform values and final GLSL of each program, textures, camera, fog, light, canvas.
+
+  python3 gfx/test/materials/export_slice.py                 (both poses -> gfx/test/materials/snapshot/)
+  python3 gfx/test/materials/export_slice.py --probe         (only print what is drawn around each pose)
+
+Nothing under src/ is changed: the game is driven through window.__sky from outside. Port 8920, one reused Chrome
+profile (--profile; delete it when done).
+"""
+import argparse, asyncio, base64, gzip, json, os, sys, time
+import websockets
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
+sys.path.insert(0, os.path.join(ROOT, 'tools', 'test'))
+from smoke import start_server, launch_chrome, free_port, CDP  # noqa: E402
+
+S = 'window.__sky'
+# camera on Sixth Avenue (Avenue of the Americas) at W 42nd St, looking up the avenue to W 50th St
+POSES = [
+    {'name': 'street', 'cam': [40.7546, -73.98414], 'look': [40.7600, -73.98024], 'up': 45, 'lookUp': 25, 'radius': 700},
+    {'name': 'cruise', 'cam': [40.7520, -73.9864], 'look': [40.7620, -73.9790], 'up': 150, 'lookUp': 0, 'radius': 1500},
+]
+
+
+async def stream(cdp, steps):
+    for _ in range(steps):
+        # (goto.py --later's way: stepped as __sky.advance steps it, and the World's deferred builds run, so the far
+        # tall groups are their real buildings, not their stand-ins)
+        await cdp.js(f"""(async () => {{ const F = {S}.F, cam = {S}.rig.cam, SC = await import(new URL('src/stepClock.js', location.href).href);
+            SC.stepping(() => {{ for (let i = 0; i < 20; i++) {{ SC.stepTick(1 / 60); F.world.update(1 / 60, cam, cam.position.clone().set(0, 0, 0), []); F.world.towns?.update(1 / 60, F.world.t, null, cam.position); F.world.flora?.update?.(cam.position); }} }});
+            const t0 = performance.now(), L = F.world.later; while (L?.length && performance.now() - t0 < 400) L.shift()();
+            F.world.roadGroup?.userData.update?.(cam.position, 1e5, 3000); return F.world.later?.length || 0; }})()""", timeout=300)
+        await asyncio.sleep(1)
+
+
+async def main(a):
+    srv = start_server(a.port); origin = f'http://127.0.0.1:{a.port}'
+    os.makedirs(a.profile, exist_ok=True)
+    proc, ws_url = launch_chrome(free_port(), a.profile, '1280,800')
+    out = os.path.join(HERE, 'snapshot'); os.makedirs(out, exist_ok=True)
+    try:
+        async with websockets.connect(ws_url, max_size=None, ping_interval=None) as ws:
+            cdp = CDP(ws); await cdp.send('Runtime.enable')
+            t0 = time.time()
+            await cdp.send('Page.navigate', url=origin + '/')
+            await cdp.wait_for(f'{S} && {S}.hangar && {S}.presets.length', 90, 'boot')
+            await cdp.wait_for("!document.getElementById('splash')", 60, 'splash')
+            await cdp.js(f"""(() => {{ Object.assign({S}.flightCfg, {{location: 'nyc', online: false, mode: 'free', start: 'runway'}}); {S}.settings.quality = 'low';
+                {S}.hangar.load({S}.presets[0]); {S}.startFlight(); return 1; }})()""")
+            await cdp.wait_for(f'{S}.F && {S}.F.t > 0.5 && !{S}.F.warm', 300, 'flight')
+            print(f'game started in {time.time() - t0:.1f} s', flush=True)
+            await cdp.js(f"import(new URL('gfx/test/materials/tools/capture.js', location.href).href).then((m) => (window.__cap = m, 1))")
+            done = []
+            for p in POSES:
+                t1 = time.time()
+                await cdp.js(f"""(async () => {{ const F = {S}.F, cam = {S}.rig.cam, p = {json.dumps(p)}; F.paused = true;
+                    const {{ toLocal }} = await import(new URL('src/realworld.js', location.href).href);
+                    const [cx, cz] = toLocal(F.world.real.meta, ...p.cam), [lx, lz] = toLocal(F.world.real.meta, ...p.look);
+                    const gy = (x, z) => F.world.heightAt(x, z); /* (the terrain, not a roof) */
+                    window.__pose = {{ c: [cx, gy(cx, cz) + p.up, cz], l: [lx, gy(lx, lz) + p.lookUp, lz] }};
+                    cam.position.set(...window.__pose.c); cam.up.set(0, 1, 0); cam.lookAt(...window.__pose.l); cam.updateProjectionMatrix();
+                    F.ac.x.set(cx, gy(cx, cz) - 50, cz); F.ac.syncVisual?.(); /* (the player's plane out of the shot: under the street) */
+                    document.querySelectorAll('#modal-root').forEach((e) => (e.style.display = 'none')); return 1; }})()""", timeout=60)
+                await stream(cdp, a.wait)
+                # re-aim (stepping may not move the camera, but be sure) and re-measure the ground under it once streamed
+                await cdp.js(f"""(() => {{ const F = {S}.F, cam = {S}.rig.cam, P = window.__pose; cam.position.set(...P.c); cam.lookAt(...P.l); cam.updateMatrixWorld(); return 1; }})()""")
+                await asyncio.sleep(1.5)  # (a few drawn frames: programs current, culling and LOD at this pose)
+                print(f"{p['name']}: streamed in {time.time() - t1:.1f} s", flush=True)
+                if a.probe:
+                    shot = await cdp.send('Page.captureScreenshot', format='png')
+                    open(os.path.join(out, f"probe_{p['name']}.png"), 'wb').write(base64.b64decode(shot['data']))
+                    print(json.dumps(json.loads(await cdp.js(f"JSON.stringify(window.__cap.summary({p['radius']}))", timeout=60)), indent=1), flush=True)
+                    continue
+                r = json.loads(await cdp.js(f"window.__cap.exportSlice({json.dumps(p)}).then(JSON.stringify)", timeout=600))
+                for f in r.pop('files'):  # (binary data gzipped: the page inflates it with DecompressionStream)
+                    b = base64.b64decode(f['b64']); gz = f['name'].endswith(('.bin', '.raw'))
+                    open(os.path.join(out, f['name'] + ('.gz' if gz else '')), 'wb').write(gzip.compress(b, 6) if gz else b)
+                json.dump(r, open(os.path.join(out, p['name'] + '.json'), 'w'), separators=(',', ':'))
+                print(f"{p['name']}: {r['stats']}", flush=True)
+                done.append(p['name'])
+            if not a.probe:
+                json.dump({'poses': done, 'made': time.strftime('%Y-%m-%d %H:%M:%S')}, open(os.path.join(out, 'index.json'), 'w'))
+    finally:
+        proc.kill(); srv.shutdown()
+
+
+if __name__ == '__main__':
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--probe', action='store_true'); ap.add_argument('--port', type=int, default=8920)
+    ap.add_argument('--wait', type=int, default=10, help='streaming steps per pose (each 20 world updates + 1 s)')
+    ap.add_argument('--profile', default=os.environ.get('SPIKE_PROFILE') or os.path.join(ROOT, '.cache', 'gfx-chrome-profile'))
+    asyncio.run(main(ap.parse_args()))

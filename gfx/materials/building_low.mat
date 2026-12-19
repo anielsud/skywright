@@ -1,0 +1,358 @@
+// building_low.mat: Low-tier city buildings (the game's "bldg6" family: lean facade atlas shading).
+//
+// Converted once from the final GLSL three.js r170 compiled for the game at Low (programs bldg6ql2f, bldg6qls2,
+// bldg6qls2f of the trial snapshot, #640), then owned here. One source, compile-time variants (matc -D, listed in
+// materials.json); no run-time branch replaces a compile-time one:
+//   FACADE_INSTANCED   instanced facade pieces (the game's InstancedMesh "f" programs): per-instance matrix and
+//                      facade values from the instance table; facade-mode UV scaling, rotation and height shift
+//   BLDG_DAMAGE        damaged buildings: carve (discard) above the damage line and inside hit spheres, char and
+//                      dark; plus the alpha test of the ql2 program
+//   BLDG_DATA_TEXTURE  window mask / tint weight from the separate tData atlas (ql2); without it they come from
+//                      the colour atlas' alpha (qls2, "small": 1 - 2a and 2a - 1)
+// Snapshot programs -> outputs: bldg6ql2f = FACADE_INSTANCED + BLDG_DAMAGE + BLDG_DATA_TEXTURE (building_low_fdd),
+// bldg6qls2 = none (building_low), bldg6qls2f = FACADE_INSTANCED (building_low_f).
+//
+// VERTEX ATTRIBUTES (game attribute -> Filament slot)
+//   position -> POSITION      (the game's quantised SHORT3 or FLOAT3; dequantisation is in the model matrix)
+//   normal   -> TANGENTS      quaternion (the core converts the game's normal; world normal is then free)
+//   uv       -> UV0           facade atlas coordinates (HALF2 or FLOAT2)
+//   color    -> CUSTOM0       building tint (UBYTE3 normalised)                       [not FACADE_INSTANCED]
+//   atl      -> CUSTOM1       x facade/code index, y seed, z height*4+16, w top line (UBYTE4) [not FACADE_INSTANCED]
+//   dmg      -> CUSTOM2       damage slot, 255 = hidden (UBYTE)                       [not FACADE_INSTANCED]
+//   fv       -> CUSTOM0       x code (254/255 = from fi), y tint pick, z uv mode, w rotate (UBYTE4)  [FACADE_INSTANCED]
+//   fe       -> CUSTOM1       x height shift, y height shift per floor (FLOAT2)       [FACADE_INSTANCED]
+// Per-instance (FACADE_INSTANCED; the instance table `inst`, 7 texels per record, datatex.glsl):
+//   0-3 instanceMatrix columns, 4 fi (code A, code B, seed, top line, as 0..255), 5 (fcA.rgb, fl), 6 (fcB.rgb, dmg)
+//
+// VARIABLES (5 of 5) and Filament built-ins
+//   vAtl    v0      x code index, y seed, z height*4+16 (truly varies), w top line
+//   vTintSk v1      rgb tint (the game's vColor); w = vSK (per-building hash), or with BLDG_DAMAGE
+//                   slot + 0.005 + 0.99 * vSK (damage slot integer and hash in one float, see below)
+//   vFogA   v2      rgb fog transmittance T, w fog in-scatter I.r              (per-vertex fog, 6 floats over v2 + v3)
+//   vFogB   v3      xy fog in-scatter I.gb, zw facade words 0 (16-bit halves: vFU.x lo, hi)
+//   vFac    v4      facade words 1 and 2 as 16-bit halves (vFU.y lo, hi, vFU.z lo, hi)
+//   uv1     built-in  facade word 3 as 16-bit halves (vFU.w lo, hi): the game's flat uvec4 vFU in 8 exact floats
+//   uv0     built-in  vMapUv (atlas uv after the facade-mode scaling and mapTransform)
+//   world position, world normal (TANGENTS)  built-ins: replace vWP, vViewPosition and vNormal
+// With BLDG_DAMAGE the damage slot (flat 0..254) shares v1.w with vSK: floor() gives the slot exactly (interpolation
+// error ~1e-4 against the 0.005 margin), fract() the hash to ~1e-4 (it only scales brightness by 0.16).
+//
+// PARAMETERS
+//   diffuse, emissive    float3   the material colour; emissive.r is the night-light factor (nightK)
+//   bld        float4   x uDay, y uDark, z alphaTest, w opacity
+//   uLit, uProf, leanK float4, leanSky float3     the game's window-light, profile and lean-sky values
+//   mapTransform mat3   atlas transform (vertex)
+//   map   sampler  colour atlas (sRGB, mips)          tAvg   sampler  per-code average colours (64x3, nearest)
+//   tFacU sampler  facade words (uint, vertex only)   codes  sampler  per-code constants: row 0 uRect, row 1 uCP
+//   tData sampler  window/tint atlas (BLDG_DATA_TEXTURE)  tDmg sampler damage slots (BLDG_DAMAGE)
+//   inst  sampler  instance table (FACADE_INSTANCED)
+//   fog and light parameters: params/fog.params, params/light.params
+
+material {
+    name : building_low,
+    shadingModel : unlit,
+    culling : back,
+    depthWrite : true,
+    depthCulling : true,
+    blending : opaque,
+    postLightingBlending : opaque,
+    vertexDomain : object,
+    flipUV : false,
+    instanced : ${INSTANCED},
+    requires : [ tangents, uv0, uv1, custom0, custom1, custom2 ],
+    variables : [
+        { name : vAtl, precision : high },
+        { name : vTintSk, precision : high },
+        { name : vFogA, precision : high },
+        { name : vFogB, precision : high },
+        { name : vFac, precision : high }
+    ],
+    parameters : [
+        { type : float3, name : diffuse, precision : high },
+        { type : float3, name : emissive, precision : high },
+        { type : float4, name : bld, precision : high },
+        { type : float4, name : uLit, precision : high },
+        { type : float4, name : uProf, precision : high },
+        { type : float4, name : leanK, precision : high },
+        { type : float3, name : leanSky, precision : high },
+        { type : mat3, name : mapTransform, precision : high },
+        { type : sampler2d, name : map, format : float, precision : high },
+        { type : sampler2d, name : tAvg, format : float, precision : high },
+        { type : sampler2d, name : tFacU, format : uint, precision : high },
+        { type : sampler2d, name : codes, format : float, precision : high },
+        { type : sampler2d, name : tData, format : float, precision : high },
+        { type : sampler2d, name : tDmg, format : float, precision : high },
+        { type : sampler2d, name : inst, format : float, precision : high },
+        ${FOG_PARAMS},
+        ${LIGHT_PARAMS}
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+#include "include/datatex.glsl"
+#include "include/fog_vertex.glsl"
+
+    float bh1(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+#if FACADE_INSTANCED
+    vec2 fRot(vec2 w, mat4 m) { return vec2(dot(w, normalize(m[0].xz)), dot(w, normalize(m[2].xz))); }
+    float fNb(float L) { return max(1.0, floor(L / 3.0 + 0.5)); }
+#endif
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec3 transformed = getPosition().xyz;
+        vec2 uv = material.uv0;
+        vec3 objectNormal;
+        toTangentFrame(mesh_tangents, objectNormal);
+#if FACADE_INSTANCED
+        int ii = getInstanceIndex();
+        highp mat4 im = mat4(recordFetch(materialParams_inst, ii, 7, 0), recordFetch(materialParams_inst, ii, 7, 1),
+                             recordFetch(materialParams_inst, ii, 7, 2), recordFetch(materialParams_inst, ii, 7, 3));
+        vec4 fi = recordFetch(materialParams_inst, ii, 7, 4), cA = recordFetch(materialParams_inst, ii, 7, 5), cB = recordFetch(materialParams_inst, ii, 7, 6);
+        float fl = cA.w, dmg = cB.w;
+        vec4 fv = getCustom0();
+        vec2 fe = getCustom1().xy;
+        vec3 tint = fv.y < 0.5 ? cA.rgb : fv.y < 1.5 ? cB.rgb : vec3(0.03529, 0.03529, 0.03529);
+        vec4 atl = vec4(fv.x > 254.5 ? fi.x : fv.x > 253.5 ? fi.y : fv.x, fi.z, fi.w, 0.0);
+        /* facade-mode UV scaling by the instance's scale (the game's fm modes) */
+        vec3 fS = vec3(length(im[0].xyz), length(im[1].xyz), length(im[2].xyz));
+        vec2 fu = uv; float fm = fv.z;
+        if (fm > 5.5) fu = uv * fS.x;
+        else if (fm > 4.5) fu = vec2(uv.x * max(1.0, floor(3.141592653589793 * fS.x / 3.0 + 0.5)), uv.y);
+        else if (fm > 3.5) fu = vec2(uv.x * fNb(1.02 * fS.x), uv.y * (0.4 / 3.0));
+        else if (fm > 2.5) fu = uv * fS.xz / fl;
+        else if (fm > 1.5) fu = vec2(uv.x * fNb(fS.z), uv.y * fS.y / 3.0);
+        else if (fm > 0.5) fu = vec2(uv.x * fNb(fS.x), uv.y * fS.y / 3.0);
+        material.uv0 = (materialParams.mapTransform * vec3(fu, 1.0)).xy;
+        /* normal: rotated like the piece, then the instance's inverse-transpose (scale only) and the model's */
+        if (fv.w > 0.5) objectNormal.xz = fRot(objectNormal.xz, im);
+        mat3 im3 = mat3(im);
+        vec3 n = im3 * (objectNormal / vec3(dot(im3[0], im3[0]), dot(im3[1], im3[1]), dot(im3[2], im3[2])));
+        material.worldNormal = normalize(getWorldFromModelNormalMatrix() * n);
+        transformed.y += (fe.x + fe.y * fl) / fS.y;
+        if (fv.w > 0.5) transformed.xz = fRot(transformed.xz, im);
+        material.worldPosition = getWorldFromModelMatrix() * (im * vec4(transformed, 1.0));
+#else
+        vec3 tint = getCustom0().rgb;
+        vec4 atl = getCustom1();
+        float dmg = getCustom2().x;
+        material.uv0 = (materialParams.mapTransform * vec3(uv, 1.0)).xy;
+        material.worldNormal = normalize(material.worldNormal);
+#endif
+        /* fog per vertex, in the game's world space */
+        highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
+        highp vec3 camU = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
+        highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
+        vec3 fogT, fogI;
+        fogVertex(wpU, camU, viewZ, fogT, fogI);
+        /* per-building hash and the facade's four 32-bit words (the game's flat vSK, vFU) */
+        float sk = fract(sin(dot(vec2(atl.y, 3.7), vec2(12.9898, 78.233))) * 43758.5453);
+        float fci = floor(atl.x + 0.5);
+        highp uvec4 fu4 = uvec4(0u);
+        if (fci > 63.5) fu4 = texelFetch(materialParams_tFacU, ivec2(0, int(fci)), 0);
+        highp vec4 lo, hi;
+        u16pack(fu4, lo, hi);
+        material.vAtl = atl;
+#if BLDG_DAMAGE
+        material.vTintSk = vec4(tint, floor(dmg + 0.5) + 0.005 + 0.99 * sk);
+#else
+        material.vTintSk = vec4(tint, sk);
+#endif
+        material.vFogA = vec4(fogT, fogI.r);
+        material.vFogB = vec4(fogI.gb, lo.x, hi.x);
+        material.vFac = vec4(lo.y, hi.y, lo.z, hi.z);
+        material.uv1 = vec2(lo.w, hi.w);
+        /* the game's hidden slot (dmg 255): move the vertex behind the camera, so the triangle is clipped */
+        if (dmg > 254.5) material.worldPosition = vec4(getWorldCameraPosition() + (getWorldFromViewMatrix() * vec4(0.0, 0.0, 10.0, 0.0)).xyz, 1.0);
+    }
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+#include "include/datatex.glsl"
+#include "include/light_lambert.glsl"
+#include "include/output.glsl"
+
+    float bh1(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    float sqw(float x, float d, float fw) { return mix(step(d, fract(x)), 1.0 - d, smoothstep(0.25, 0.5, fw)); }
+    vec3 roomPal(float h) { return h < 0.25 ? vec3(0.86, 0.82, 0.74) : h < 0.45 ? vec3(0.92, 0.9, 0.86) : h < 0.6 ? vec3(0.72, 0.78, 0.8) : h < 0.75 ? vec3(0.8, 0.84, 0.72) : h < 0.88 ? vec3(0.88, 0.76, 0.7) : vec3(0.6, 0.64, 0.7); }
+    vec3 shopPal(float h) { return h < 0.2 ? vec3(0.03) : h < 0.34 ? vec3(0.03, 0.09, 0.05) : h < 0.46 ? vec3(0.2, 0.02, 0.025) : h < 0.58 ? vec3(0.02, 0.04, 0.12)
+        : h < 0.7 ? vec3(0.75, 0.68, 0.52) : h < 0.82 ? vec3(0.12, 0.13, 0.14) : h < 0.91 ? vec3(0.02, 0.14, 0.13) : vec3(0.45, 0.04, 0.03); }
+#if BLDG_DAMAGE
+    float dmgH(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+    float dmgN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(dmgH(i), dmgH(i + vec3(1, 0, 0)), f.x), mix(dmgH(i + vec3(0, 1, 0)), dmgH(i + vec3(1, 1, 0)), f.x), f.y),
+                   mix(mix(dmgH(i + vec3(0, 0, 1)), dmgH(i + vec3(1, 0, 1)), f.x), mix(dmgH(i + vec3(0, 1, 1)), dmgH(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
+#endif
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec4 vAtl = variable_vAtl;
+        vec3 vColor = variable_vTintSk.rgb;
+        vec2 vMapUv = getUV0();
+        highp vec3 vWP = getUserWorldPosition();
+        highp vec3 toCam = getWorldCameraPosition() - getWorldPosition();   /* the game's vViewPosition, in world axes */
+        vec3 Ng = normalize(vertex_worldNormal);                              /* world normal (three: view normal) */
+        vec3 V = normalize(toCam);
+        float dmgChar = 0.0, dmgDark = 0.0;
+#if BLDG_DAMAGE
+        float vSK = (fract(variable_vTintSk.w) - 0.005) / 0.99;
+        int dS = int(floor(variable_vTintSk.w));
+        if (dS > 0) {
+            vec4 d0 = texelFetch(materialParams_tDmg, ivec2(0, dS), 0);
+            float above = vWP.y - d0.x - (dmgN(vec3(vWP.xz * 0.35, 0.5)) * 0.7 + dmgN(vec3(vWP.xz * 1.3, 2.5)) * 0.3 - 0.5) * d0.y;
+            if (above > 0.0) discard;
+            dmgChar = 1.0 - smoothstep(0.0, 2.5 + d0.y, -above); dmgDark = d0.z;
+            for (int k = 1; k <= 3; k++) {
+                vec4 h = texelFetch(materialParams_tDmg, ivec2(k, dS), 0);
+                if (h.w > 0.0) { float dd = length(vWP - h.xyz) + (dmgN(vWP * (2.2 / h.w)) - 0.5) * h.w * 0.6; if (dd < h.w) discard; dmgChar = max(dmgChar, 1.0 - smoothstep(h.w, h.w * 1.7, dd)); }
+            }
+        }
+#else
+        float vSK = variable_vTintSk.w;
+#endif
+        float uDay = materialParams.bld.x, uDark = materialParams.bld.y;
+        vec4 uLit = materialParams.uLit, uProf = materialParams.uProf;
+        vec4 diffuseColor = vec4(materialParams.diffuse, materialParams.bld.w);
+
+        /* ---- facade atlas: the game's code as captured, with vFU from the 16-bit halves ---- */
+        float ci = floor(vAtl.x + 0.5), ly = vAtl.z / 4.0 - 4.0;
+        vec2 muv = vMapUv; vec3 bTint = vColor;
+        vec2 dUx = dFdx(vMapUv), dUy = dFdy(vMapUv), dLx = vec2(dUx.x, dFdx(ly)), dLy = vec2(dUy.x, dFdy(ly));
+        float fBand = -1.0, fTop = -1.0, fShade = 1.0, fCorn = 0.0, fAwn = 0.0, fFlood = 0.0; vec3 awnC = vec3(0.0);
+        float fpB = max(max(length(dUx), length(dUy)), 1e-4);
+        if (ci > 63.5) {
+            vec4 f0 = u16bytes(variable_vFogB.z, variable_vFogB.w), f1 = u16bytes(variable_vFac.x, variable_vFac.y);
+            vec4 f2 = u16bytes(variable_vFac.z, variable_vFac.w) / 255.0, f3 = u16bytes(getUV1().x, getUV1().y) / 255.0;
+            float gH = f1.x / 20.0, bH = f1.y / 80.0, b0 = floor(vMapUv.x); int fl = int(f1.w + 0.5);
+            float shopH = vAtl.y * 0.37 + ci;
+            ci = f0.x; fFlood = float((fl & 64) != 0);
+            bool door0 = b0 == 0.0 && f0.z < 254.5, door2 = f1.z > 0.5 && f0.w < 254.5 && mod(b0, f1.z) < 0.5;
+            if ((fl & 32) != 0 && door0 && vMapUv.y < 1.0) ci = f0.z;
+            else if (ly < gH && gH > 0.0) {
+                float gs = (fl & 1) != 0 ? 1.0 / 3.0 : 1.0 / gH;
+                muv = vec2(vMapUv.x, max(ly, 0.0) * gs); dUx = dLx * vec2(1.0, gs); dUy = dLy * vec2(1.0, gs);
+                ci = f0.y;
+                if (door0) ci = f0.z; else if (door2) ci = f0.w;
+                if ((fl & 2) != 0) {
+                    bTint = shopPal(bh1(vec2(shopH, floor((b0 + 1.0) / 3.0)))); float sk = floor((b0 + 1.0) / 3.0);
+                    if (bh1(vec2(sk + 0.5, vAtl.y * 1.37 + 11.0)) < 0.45 && dot(toCam, toCam) > uProf.w) { fAwn = 1.0;
+                        awnC = shopPal(bh1(vec2(sk, vAtl.y + 3.1))); }
+                } else if ((fl & 4) != 0) bTint = f3.rgb;
+                if (bH > 0.0) fShade = 1.0 - 0.4 * smoothstep(gH - 0.35, gH, ly);
+            }
+            if (bH > 0.0 && ly >= gH && ly < gH + bH) { fBand = (ly - gH) / bH; ci = floor(f2.w * 255.0 + 0.5); bTint = (fl & 8) != 0 ? f2.rgb : vColor; }
+            float tv = vMapUv.y - vAtl.w;
+            if (vAtl.w > 0.5 && tv > -0.12) {
+                if (tv < 0.0) { if ((fl & 16) != 0) fShade *= 1.0 - 0.45 * smoothstep(-0.12, 0.0, tv); }
+                else { ci = floor(f3.w * 255.0 + 0.5); fTop = tv; fCorn = float((fl & 16) != 0); if ((fl & 8) != 0) bTint = f2.rgb; }
+            }
+        }
+        int ii = int(ci);
+        vec2 cxy = vec2(mod(ci, 8.0), floor(ci / 8.0 + 0.01));
+        vec2 fu = fract(muv), bay = floor(muv);
+        const float CCF = 0.87500, PADF = 0.06250;
+        vec2 gdx = dUx * vec2(CCF / 8.0, CCF / 8.0), gdy = dUy * vec2(CCF / 8.0, CCF / 8.0);
+        {
+            vec2 ts = vec2(1024.0, 1024.0); float gm = max(length(gdx * ts), length(gdy * ts)), lim = ts.x / 8.0 / 16.0;
+            if (gm > lim) { gdx *= lim / gm; gdy *= lim / gm; }
+        }
+        /* per-code constants: the game's uniform arrays uRect[64], uCP[64], now rows 0 and 1 of `codes` */
+        vec4 rc = texelFetch(materialParams_codes, ivec2(ii, 0), 0), cp = texelFetch(materialParams_codes, ivec2(ii, 1), 0);
+        vec2 fuc = clamp(fu, 0.0, 1.0) * CCF + PADF;
+        vec2 auv = vec2((cxy.x + fuc.x) / 8.0, 1.0 - (cxy.y + 1.0 - fuc.y) / 8.0);
+        vec4 bTex = textureGrad(materialParams_map, auv, gdx, gdy);
+#if BLDG_DATA_TEXTURE
+        vec4 bDat = textureGrad(materialParams_tData, auv, gdx, gdy);
+#else
+        vec4 bDat = vec4(clamp(1.0 - 2.0 * bTex.a, 0.0, 1.0), clamp(2.0 * bTex.a - 1.0, 0.0, 1.0), 1.0, 1.0); bTex.a = 1.0;
+#endif
+        float pf = smoothstep(0.3, 0.6, fpB), fpF = max(abs(dUx.y), abs(dUy.y)) + 1e-4, fh = clamp(rc.w - rc.y, 0.0, 1.0);
+        vec2 fy = muv.y - rc.y + vec2(0.5, -0.5) * fpF, fF = floor(fy) * fh + clamp(fract(fy), 0.0, fh);
+        float fb = mix((fF.x - fF.y) / fpF, fh, smoothstep(0.5, 1.0, fpF));
+        vec4 bAs = texelFetch(materialParams_tAvg, ivec2(ii, 0), 0), bAb = texelFetch(materialParams_tAvg, ivec2(ii, 2), 0);
+        vec2 bAv = floor(vec2(bAs.a, bAb.a) * 255.0 + 0.5), bAw = floor(bAv / 16.0), bAt = bAv - 16.0 * bAw;
+        bTex.rgb = mix(bTex.rgb, mix(bAs.rgb, bAb.rgb, fb), pf); bDat.rg = mix(bDat.rg, mix(vec2(bAw.x, bAt.x), vec2(bAw.y, bAt.y), fb) / 15.0, pf);
+        float winM = bDat.r;                 /* (the game's bJamb is 0 at Low: no jamb term) */
+        float seed = vAtl.y;
+        diffuseColor.rgb *= bTex.rgb; diffuseColor.a *= bTex.a;
+        const float wn = 0.5;
+        diffuseColor.rgb *= mix(vec3(1.0), bTint, bDat.g);
+        diffuseColor.rgb *= fShade;
+        if (fAwn > 0.5) { if (fu.y > 0.656 && fu.y < 0.82) { winM = 0.0; diffuseColor.rgb = mix(awnC, vec3(0.8, 0.78, 0.72), sqw(muv.x * 7.0, 0.5, fpB * 7.0)) * (0.85 + 0.15 * smoothstep(0.656, 0.7, fu.y)); } else if (fu.y > 0.5 && fu.y <= 0.656) diffuseColor.rgb *= 0.55 + 0.45 * smoothstep(0.5, 0.656, 0.5 + 0.656 - fu.y); }
+        if (fTop >= 0.0 && fCorn > 0.5) {
+            if (fTop < 0.06) diffuseColor.rgb *= 0.72 + 0.28 * sqw(vMapUv.x * 12.0, 0.5, fpB * 12.0);
+            else if (fTop < 0.2) diffuseColor.rgb *= 1.0 - 0.35 * (1.0 - sqw(vMapUv.x * 4.0, 0.14, fpB * 4.0));
+            else if (fTop < 0.23) diffuseColor.rgb *= 0.55;
+        }
+        float wall = 1.0 - smoothstep(0.35, 0.7, abs(Ng.y));
+        diffuseColor.rgb *= 0.92 + 0.16 * vSK - 0.08 * wn * (1.0 - winM);
+        diffuseColor.rgb *= 1.0 - wall * (1.0 - smoothstep(0.0, 0.8, ly)) * 0.35 * (1.0 - winM);
+        diffuseColor.rgb *= 1.0 - 0.7 * cp.w * (1.0 - winM);
+        diffuseColor.rgb *= 1.0 - 0.82 * dmgChar;
+#if BLDG_DAMAGE
+        if (diffuseColor.a < materialParams.bld.z) discard;
+#endif
+        /* ---- windows: sky reflection by day, lit rooms by night ---- */
+        float nightK = materialParams.emissive.r * (1.0 - dmgDark);
+        vec2 wid = bay + vec2(seed * 0.618, ci * 0.37);
+        vec3 rad = vec3(0.0);
+        if (winM > 0.01) {
+            if (cp.z > 1.5 && cp.z < 3.5) {
+                rad = (cp.z > 2.5 ? bTex.rgb * 3.0 : bTex.rgb * vec3(1.0, 0.7, 0.42) * 0.45) * nightK * smoothstep(0.2, 0.5, uDark)
+                    + (cp.z > 2.5 ? bTex.rgb * 0.4 * uDay : vec3(0.0));
+            } else {
+                float shop = step(0.5, cp.z) * step(cp.z, 1.5), office = step(3.5, cp.z);
+                float wh = mix(bh1(wid), 0.5, pf);
+                float fres = 1.0 - abs(dot(Ng, V));
+                vec3 skyG = materialParams.leanK.z * materialParams.leanSky * uDay * (0.1 + 0.35 * fres * fres) * (0.85 + 0.3 * wh);
+                rad = skyG;
+                if (uDark > 0.08) {
+                    float wh2 = bh1(wid + 17.3), wh3 = bh1(wid + 41.9), bS = bh1(vec2(seed, 5.3)), far = smoothstep(1.2, 4.0, fpB);
+                    float isOff = office;
+                    if (ii == 11 || ii == 39) isOff = max(isOff, uProf.x * step(0.5, bh1(vec2(seed, 8.1))));
+                    float occ = shop > 0.5 ? mix(uLit.z, 0.95, float(ii == 58)) : mix(uLit.x, uLit.y, isOff);
+                    occ = clamp(occ * (0.55 + 0.9 * bS), 0.0, 1.0);
+                    float uw = shop > 0.5 ? 3.0 : isOff > 0.5 ? 3.0 + floor(bh1(vec2(seed, bay.y)) * 6.0) : 2.0 + floor(bS * 2.0);
+                    vec2 unit = vec2(floor((bay.x + floor(bh1(vec2(bay.y, seed + 2.0)) * uw)) / uw), bay.y);
+                    float uh = bh1(unit + vec2(seed * 1.37, 3.1));
+                    float on = max(step(uh, occ), isOff * step(bh1(vec2(bay.y + 0.5, seed + 9.0)), occ * 0.3));
+                    on *= step(isOff > 0.5 || shop > 0.5 ? 0.06 : 0.3, wh3);
+                    on *= step(bh1(unit + 7.7) * 0.85 + 0.08, uDark);
+                    float ct = bh1(unit + 2.3);
+                    vec3 lampC = ct < 0.55 ? vec3(1.0, 0.62, 0.34) : ct < 0.85 ? vec3(1.0, 0.74, 0.5) : vec3(1.0, 0.88, 0.74);
+                    if (isOff > 0.5) lampC = ct < 0.55 ? vec3(1.0, 0.84, 0.62) : ct < 0.85 ? vec3(1.0, 0.92, 0.8) : vec3(0.88, 0.94, 1.0);
+                    if (shop > 0.5) lampC = vec3(1.0, 0.88, 0.72);
+                    lampC = mix(lampC, vec3(1.0, 0.64, 0.36), uProf.y * (1.0 - shop));
+                    vec3 alb = roomPal(wh2);
+                    rad = skyG + alb * lampC * on * nightK * (isOff > 0.5 ? 0.3 : 0.22) * (0.6 + 0.4 * shop);
+                    vec3 lampM = isOff > 0.5 ? vec3(1.0, 0.87, 0.7) : shop > 0.5 ? vec3(1.0, 0.88, 0.72) : vec3(1.0, 0.68, 0.42);
+                    float onM = occ * (isOff > 0.5 || shop > 0.5 ? 0.94 : 0.7) * clamp((uDark - 0.08) / 0.85, 0.0, 1.0);
+                    rad = mix(rad, skyG + lampM * onM * nightK * 0.45 * (0.6 + 0.4 * shop), far);
+                }
+                diffuseColor.rgb = mix(vec3(0.015), diffuseColor.rgb, pf * (1.0 - winM));
+            }
+        }
+        if (winM > 0.5 && cp.z > 3.5) {
+            vec3 tintN = vColor / max(max(vColor.r, vColor.g), max(vColor.b, 1e-3));
+            float fres = 1.0 - abs(dot(Ng, V));
+            diffuseColor.rgb = vColor * 0.09;
+            rad = rad * mix(0.6, 0.12, uDay) + materialParams.leanK.y * materialParams.leanSky * uDay * mix(tintN * 0.35, vec3(0.9), fres * fres * fres) * (0.9 + 0.2 * mix(bh1(vec2(bay.y, seed)), 0.5, pf));
+        }
+        vec3 bLit = vec3(0.0);
+        if (fFlood > 0.5) {
+            float tvF = vAtl.w > 0.5 ? vMapUv.y - vAtl.w : -3.0, fg = tvF > 0.0 ? 0.8 : mix(1.0, 0.45, smoothstep(-5.0, 0.0, tvF));
+            vec3 flc = bh1(vec2(seed, 21.0)) < 0.7 ? vec3(1.0, 0.84, 0.62) : vec3(0.86, 0.93, 1.0);
+            bLit += flc * fg * 1.1 * uLit.w * smoothstep(0.3, 0.65, uDark);
+        }
+        bLit += vec3(1.0, 0.78, 0.52) * uProf.x * wall * exp(-max(ly, 0.0) * 0.6) * 0.1 * smoothstep(0.3, 0.6, uDark);
+        vec3 emissiveRad = rad * winM + diffuseColor.rgb * bLit * nightK * (1.0 - winM);
+
+        /* ---- Lambert (sun + ambient + hemisphere + lean sky fill), then the Low output ---- */
+        vec3 lit = lambertDirect(diffuseColor.rgb, Ng, 1.0)
+                 + lambertIrradiance(Ng, materialParams.leanK.x * materialParams.leanSky) * (RECIPROCAL_PI * diffuseColor.rgb)
+                 + emissiveRad;
+        material.baseColor = finishColor(lit, variable_vFogA.rgb, vec3(variable_vFogA.w, variable_vFogB.xy));
+    }
+}
