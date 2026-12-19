@@ -16,3 +16,10 @@ Keys (all optional). Page JS strings may use `__S` for the game's debug handle (
 | `shot` | both | just before each shot | a statement (not awaited) that pins something for both sides (e.g. an animation's time) |
 
 Example: [`buildings.py`](buildings.py).
+
+The game's renderer comparison (Settings > Developer, `src/gfxCompare.js`, #642 G1) reads these files too, as JSON
+(`tools/test/parity_specs.py` writes `specs.json`; the deploy makes it, it is not committed), to restrict Classic to
+what New draws during a flight: `owner` + `keep` and the owner hiding re-applied every 0.5 s, `before` and
+`classic_side` at the flight's start, `prep` once in the warm-up before the measured route (both modes; what it takes
+off the camera's layers in Classic is then applied by name to what streams in later). `shot` is not used there. Keep
+`before` and `prep` safe to run in a flying game, not only a paused one.

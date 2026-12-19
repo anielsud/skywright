@@ -722,6 +722,7 @@ function settingsModal(onClose = null) {
     <details class="dev"${RENDERER !== 'classic' ? ' open' : ''}><summary class="lbl">Developer</summary>
       <label class="lbl">Renderer</label><div class="chips">${[['classic', 'Classic'], ['new', 'New (in development)']].map(([v, n]) => `<button data-gfx="${v}" class="${rendererOf(settings.renderer) === v ? 'on' : ''}">${n}</button>`).join('')}</div>
       <p class="version" style="margin:6px 0 4px;text-align:left">For testing the new graphics engine on real devices. New draws nothing yet (#642). The game restarts to change it.${RENDERER !== 'classic' ? ' <b>New is on.</b>' : ''}</p>
+      <div class="update-row"><button id="gfxcmp"${state === 'hangar' ? '' : ' disabled'}>Renderer comparison (about ${GFX_COMPARE_MIN} minutes)</button><span class="version" style="text-align:left">For the developers (#642): flies one route over New York three times, Classic, New, Classic, restarting the game in between, then shows the numbers and sends them. Your settings are put back after.${state === 'hangar' ? '' : ' From the hangar only.'}</span></div>
     </details>
     <p class="version">${buildInfo()} · device ${analytics.id}</p>
     <div class="update-row"><button id="upd">Check for updates</button><button id="wn">What’s new</button><span id="upd-status"></span></div>
@@ -739,6 +740,7 @@ function settingsModal(onClose = null) {
     applyQuality(); restartForSettings('smooth edges'); });
   pick('th', 'threads', () => restartForSettings('background threads'));
   pick('gfx', 'renderer', () => restartForSettings('the renderer')); // (Settings > Developer, #642: gfx/mode.js reads it at load)
+  el.querySelector('#gfxcmp')?.addEventListener('click', () => { if (state !== 'hangar') return; m.close(); import('./gfxCompare.js').then((x) => x.begin(compareApi())).catch((e) => ui.hint('Renderer comparison: ' + e.message)); }); /* (#642 G1: loaded only now, src/gfxCompare.js) */
   pick('res', 'resolution', () => { perf.scale = 1; applyQuality(); });
   pick('pace', 'pacing', () => { pacer.mode = paceMode(); });
   pick('rr', 'rockRelief', () => { ROCK_RELIEF.level = settings.rockRelief; // (the ground's materials re-made with the new level now: their programs compile once, here in the menu)
@@ -2376,7 +2378,13 @@ async function boot() {
     addEventListener('focus', autoCheckUpdate);
   }
   exposeSky();
+  // the renderer comparison (#642 G1, Settings > Developer): its module loaded only while a run is on (its record in
+  // localStorage), to run the next pass, put the settings back after a run that stopped, or show the results
+  window.__sky.compare = { begin: (o) => import('./gfxCompare.js').then((x) => x.begin(compareApi(), o)), result: () => import('./gfxCompare.js').then((x) => { try { const st = JSON.parse(localStorage.getItem('skywright.gfxCompare') || 'null'); return st && x.result(st); } catch { return null; } }) };
+  try { if (localStorage.getItem('skywright.gfxCompare')) import('./gfxCompare.js').then((x) => x.resume(compareApi())).catch((e) => console.error('renderer comparison', e)); } catch { /* (no storage) */ }
 }
+const GFX_COMPARE_MIN = 8; // (src/gfxCompare.js MINUTES: the button's label without loading the module)
+const compareApi = () => ({ state: () => state, hint: (t) => ui.hint(t, 4000), paceMode });
 // The hangar under the splash, as its first frame will draw it: its textures and props in (up to 3 s: a slow first
 // download shows it without them, as before), the lighting baked from them, and every shader compiled on the GPU's
 // own threads (compileAsync). Drawn straight away it compiled its shaders one by one twice over, bare and then lit

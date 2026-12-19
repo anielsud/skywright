@@ -9,3 +9,4 @@ reports/
 .viewer/
 assets/manifest.json
 assets/packs/
+tools/test/parity_layers/specs.json
