@@ -10,7 +10,8 @@
 //   BLDG_DATA_TEXTURE  window mask / tint weight from the separate tData atlas (ql2); without it they come from
 //                      the colour atlas' alpha (qls2, "small": 1 - 2a and 2a - 1)
 // Snapshot programs -> outputs: bldg6ql2f = FACADE_INSTANCED + BLDG_DAMAGE + BLDG_DATA_TEXTURE (building_low_fdd),
-// bldg6qls2 = none (building_low), bldg6qls2f = FACADE_INSTANCED (building_low_f).
+// bldg6qls2 = none (building_low), bldg6qls2f = FACADE_INSTANCED (building_low_f); and (#642 P2: the merged walls' cut-out twin,
+// not in the snapshot) bldg6ql2 = BLDG_DAMAGE + BLDG_DATA_TEXTURE (building_low_dd).
 //
 // VERTEX ATTRIBUTES (game attribute -> Filament slot)
 //   position -> POSITION      (the game's quantised SHORT3 or FLOAT3; dequantisation is in the model matrix)
@@ -43,7 +44,10 @@
 //   uLit, uProf, leanK float4, leanSky float3     the game's window-light, profile and lean-sky values
 //   mapTransform mat3   atlas transform (vertex)
 //   map   sampler  colour atlas (sRGB, mips)          tAvg   sampler  per-code average colours (64x3, nearest)
-//   tFacU sampler  facade words (uint, vertex only)   codes  sampler  per-code constants: row 0 uRect, row 1 uCP
+//   tFacU sampler  facade words (vertex only), RGBA32F 2 x NFAC: row = facade program id, texel 0 the four 32-bit words'
+//                  low 16-bit halves, texel 1 their high halves (exact as floats; the core binds no RGBA32UI texture yet:
+//                  gfx/INTERFACE.md section 8, so the game's RGBA32UI FAC_UTEX is split on upload, src/gfx/layers/buildings.js)
+//   codes  sampler  per-code constants: row 0 uRect, row 1 uCP
 //   tData sampler  window/tint atlas (BLDG_DATA_TEXTURE)  tDmg sampler damage slots (BLDG_DAMAGE)
 //   inst  sampler  instance table (FACADE_INSTANCED)
 //   fog and light parameters: params/fog.params, params/light.params
@@ -78,7 +82,7 @@ material {
         { type : mat3, name : mapTransform, precision : high },
         { type : sampler2d, name : map, format : float, precision : high },
         { type : sampler2d, name : tAvg, format : float, precision : high },
-        { type : sampler2d, name : tFacU, format : uint, precision : high },
+        { type : sampler2d, name : tFacU, format : float, precision : high },
         { type : sampler2d, name : codes, format : float, precision : high },
         { type : sampler2d, name : tData, format : float, precision : high },
         { type : sampler2d, name : tDmg, format : float, precision : high },
@@ -148,10 +152,8 @@ vertex {
         /* per-building hash and the facade's four 32-bit words (the game's flat vSK, vFU) */
         float sk = fract(sin(dot(vec2(atl.y, 3.7), vec2(12.9898, 78.233))) * 43758.5453);
         float fci = floor(atl.x + 0.5);
-        highp uvec4 fu4 = uvec4(0u);
-        if (fci > 63.5) fu4 = texelFetch(materialParams_tFacU, ivec2(0, int(fci)), 0);
-        highp vec4 lo, hi;
-        u16pack(fu4, lo, hi);
+        highp vec4 lo = vec4(0.0), hi = vec4(0.0);   /* the words' 16-bit halves, as tFacU holds them (2 texels a row) */
+        if (fci > 63.5) { lo = texelFetch(materialParams_tFacU, ivec2(0, int(fci)), 0); hi = texelFetch(materialParams_tFacU, ivec2(1, int(fci)), 0); }
         material.vAtl = atl;
 #if BLDG_DAMAGE
         material.vTintSk = vec4(tint, floor(dmg + 0.5) + 0.005 + 0.99 * sk);

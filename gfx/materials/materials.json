@@ -3,6 +3,7 @@
   "templates": { "FOG_PARAMS": "params/fog.params", "LIGHT_PARAMS": "params/light.params", "STD_PARAMS": "params/standard.params", "GROUND_PARAMS": "params/ground_real.params" },
   "outputs": {
     "building_low":     { "source": "building_low.mat", "defines": {}, "templates": { "INSTANCED": "false" }, "programs": ["bldg6qls2"] },
+    "building_low_dd":  { "source": "building_low.mat", "defines": { "BLDG_DAMAGE": 1, "BLDG_DATA_TEXTURE": 1 }, "templates": { "INSTANCED": "false" }, "programs": ["bldg6ql2"] },
     "building_low_f":   { "source": "building_low.mat", "defines": { "FACADE_INSTANCED": 1 }, "templates": { "INSTANCED": "true" }, "programs": ["bldg6qls2f"] },
     "building_low_fdd": { "source": "building_low.mat", "defines": { "FACADE_INSTANCED": 1, "BLDG_DAMAGE": 1, "BLDG_DATA_TEXTURE": 1 }, "templates": { "INSTANCED": "true" }, "programs": ["bldg6ql2f"] },
     "terrain_low":        { "source": "terrain_low.mat", "defines": {}, "programs": ["terrain3-detail-real-lean"] },
