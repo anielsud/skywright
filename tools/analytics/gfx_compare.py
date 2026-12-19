@@ -119,8 +119,19 @@ def report(R, longest=False):
                 print(f'### {t} {k}: the 8 longest frame intervals')
                 for x in L:
                     print('  ', json.dumps(x))
+    for t in ('C1', 'N', 'C2'):
+        w = (P.get(t) or {}).get('warm') or {}
+        if w.get('preps') is not None:
+            print(f"{t} preps (ms): {w.get('preps')}  over the limit (went on): {w.get('prep_long') or '-'}  not run: {w.get('prep_skipped') or '-'}  pauses undone: {(P.get(t) or {}).get('pauses')}  dialogs closed: {(P.get(t) or {}).get('dialogs')}")
+    D = R.get('diag')
+    if D:
+        print('\nDIAGNOSIS (what the flight was doing when the run stopped):')
+        for k, v in D.items():
+            print(f'  {k}: {json.dumps(v) if isinstance(v, (list, dict)) else v}')
+    if R.get('beat'):
+        print('\nheartbeat (every 5 s: pass, phase, wall s since the start, route s / total, game time, position, speed m/s, paused, frames and steps in the last second):', *R['beat'], sep='\n  ')
     if R.get('log'):
-        print('log:', *R['log'][-12:], sep='\n  ')
+        print('\nlog:', *R['log'][-20:], sep='\n  ')
 
 
 def main():

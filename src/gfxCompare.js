@@ -20,6 +20,15 @@
 //   watchdog  a start that finds a pass marked as flying (the page died, the app was closed, the tablet slept), a
 //             record left more than 3 minutes, or the wrong renderer, puts the player's settings back at once and
 //             shows what was measured. The run never leaves the game in New mode unless the player had chosen it.
+//   stopped   (Stop, the Android back button, a watchdog, a failure) the settings back, then always a restart: the
+//             results come up in the hangar, in the player's own settings and vehicle, never over the run's flight.
+//   the pass's own flight (Guard, Watch): the run owns its pause state (a pause the page being hidden did not cause
+//             is undone at once, a game dialog closed, the back button means Stop); a watchdog aborts with a diagnosis
+//             if the game's clock stops for STALL_S s or a segment takes OVER times its length; a heartbeat every
+//             BEAT_S s in the record (st.beat, sent with an aborted run's event: tools/analytics/gfx_compare.py).
+//             (G1's first run on the tablet sat 4 minutes in a paused flight: the walker's parity prep as #663 wrote
+//             it left the flight it prepared paused, as parity.py wanted. #668 made it a no-op without its pose; it
+//             is not run here in any case, SKIP_PREP.)
 //
 // The route (path below): a pure function of the flight's game time from the segment's start, so every pass flies
 // the same positions whatever its frame rate. Its avenues are snapped to the place's road data: Sixth Avenue north
@@ -46,6 +55,12 @@ const KEY = 'skywright.gfxCompare', SETTINGS = 'skywright.settings', SAVED = ['s
 const PLAN = [{ tag: 'C1', renderer: 'classic' }, { tag: 'N', renderer: 'new' }, { tag: 'C2', renderer: 'classic' }];
 const STALE_MS = 3 * 60e3, PASS_MS = 7 * 60e3, WARM_S = 8, REHOLD_S = 4, MARK_S = 5, LONG_MS = 50, MIN_BATTERY = 0.2;
 const CFG = { location: 'nyc', online: false, mode: 'free', start: 'air', time: 12, weather: 'clear', moon: 'real' };
+/* (the watchdogs: STALL_S s with the game's clock still (not hidden); a segment over OVER x the route's length; the
+   hangar and the loading screen given HANGAR_MS / LOAD_MS; each prep PREP_MS, about 8x its time on an M1 Pro) */
+const STALL_S = 5, OVER = 1.5, HANGAR_MS = 120e3, LOAD_MS = 240e3, PREP_MS = 20e3, BEAT_S = 5, BEATS = 40, LOG_MAX = 80, PAUSES_MAX = 20;
+/* (parity preps that change the player's state for a pose: not for a flight. walker: gets out of the vehicle (and,
+   as #663 wrote it, left the flight paused), tools/test/parity_layers/people.py) */
+const SKIP_PREP = { walker: 'gets the player out and pauses the flight (a parity pose)' };
 export const MINUTES = 8; // (about: three starts and 2 x 63 s of flying each, at the tablet's start times)
 
 const ls = {
@@ -59,6 +74,7 @@ const r2 = (v) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 100)
 const pct = (a, p) => { if (!a.length) return null; const b = Float64Array.from(a).sort(); return b[Math.min(b.length - 1, Math.floor(p * b.length))]; };
 const frames = (n = 1) => new Promise((r) => { const f = () => (--n <= 0 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
 const smooth = (x) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 
 // ---------- the record ----------
@@ -72,12 +88,15 @@ function writePass(st) {
   s.renderer = P.renderer; s.quality = 'low'; s.v = Math.max(3, s.v || 0); /* (main.js moves a record without v onto Auto) */
   ls.set(SETTINGS, JSON.stringify(s));
 }
-const origRenderer = (st) => { try { return JSON.parse(st.orig[SETTINGS] || '{}')?.renderer === 'new' ? 'new' : 'classic'; } catch { return 'classic'; } };
-// stop: the player's settings back now; restart only if this load runs another renderer than theirs
-function abort(st, why, S) {
+const note = (st, line) => { st.log.push(String(line).slice(0, 400)); if (st.log.length > LOG_MAX) st.log.splice(1, st.log.length - LOG_MAX); };
+// stop: the player's settings back now, then a restart (always: this load's settings, vehicle and flight are the run's;
+// the results come up on the next start, in the hangar)
+let live = null; /* (this load's pass: its Guard and Watch, stopped by an abort) */
+function abort(st, why) {
   st.done = true; st.aborted = why; st.phase = 'done'; restore(st); save(st);
-  if (S.gfx.renderer !== origRenderer(st)) { setTimeout(() => location.reload(), 300); return true; }
-  return false;
+  if (live) live.dead = true;
+  if (banner) banner.querySelector('#gfxcmp-t').textContent = `Renderer comparison stopped: ${why}. Back to the hangar…`;
+  setTimeout(() => location.reload(), 900);
 }
 
 // ---------- the screen ----------
@@ -134,26 +153,31 @@ export async function resume(api) {
   if (st.done) return finished(api, st);
   const P = PLAN[st.i];
   const why = st.phase === 'fly' ? `the game stopped during pass ${P?.tag} (closed, crashed or put to sleep)` : Date.now() - (st.updated || 0) > STALE_MS ? 'the run was left unfinished' : !P ? 'no pass to run' : S.gfx.renderer !== P.renderer ? `pass ${P.tag} wanted ${P.renderer}, the game started ${S.gfx.renderer}` : null;
-  if (why) { if (!abort(st, why, S)) return finished(api, st); return null; }
-  st.phase = 'fly'; st.log.push(`${P.tag} start ${new Date().toISOString()}`); save(st);
-  const stop = () => { const s = load(); if (s && !s.done) { s.log.push(`${P.tag} stopped by hand`); if (!abort(s, 'stopped from the Stop button', S)) finished(api, s); } };
-  showBanner(`Renderer comparison: pass ${st.i + 1} of ${PLAN.length} (${P.renderer === 'new' ? 'New' : 'Classic'}): starting`, stop);
+  if (why) { abort(st, why); return null; }
+  st.phase = 'fly'; note(st, `${P.tag} start ${new Date().toISOString()}`); save(st);
+  const ctx = (live = new Guard(api, P));
+  const stop = (how = 'the Stop button') => { const s = load(); if (s && !s.done) { note(s, `${P.tag} stopped by hand (${how})`); if (ctx.watch) s.diag = ctx.watch.diagnose(`stopped from ${how}`); abort(s, `stopped from ${how}`); } };
+  ctx.stop = stop; ctx.install();
+  showBanner(`Renderer comparison: pass ${st.i + 1} of ${PLAN.length} (${P.renderer === 'new' ? 'New' : 'Classic'}): starting`, () => stop());
   /* (in the background: the numbers are spoilt and the app may be killed. The settings go back at once; back in front,
-     a restart if this load runs another renderer than the player's, else the results) */
+     a restart: the results in the hangar) */
   const hide = () => { const s = load(); if (!s || s.id !== st.id) return;
-    if (document.hidden) { if (!s.done && s.phase === 'fly') { s.log.push(`${P.tag} hidden`); restore(s); s.done = true; s.aborted = 'the game went into the background'; s.phase = 'done'; save(s); } }
-    else if (s.done && s.aborted) { document.removeEventListener('visibilitychange', hide); if (S.gfx.renderer !== origRenderer(s)) location.reload(); else finished(api, s); } };
+    if (document.hidden) { if (!s.done && s.phase === 'fly') { note(s, `${P.tag} hidden`); if (ctx.watch) s.diag = ctx.watch.diagnose('the game went into the background'); restore(s); s.done = true; s.aborted = 'the game went into the background'; s.phase = 'done'; save(s); ctx.dead = true; } }
+    else if (s.done && s.aborted) { document.removeEventListener('visibilitychange', hide); location.reload(); } };
   document.addEventListener('visibilitychange', hide);
   let res;
   try {
-    res = await Promise.race([runPass(api, st, P), sleep(PASS_MS).then(() => { throw new Error(`pass ${P.tag} took over ${PASS_MS / 60e3} minutes`); })]);
+    res = await Promise.race([runPass(api, st, P, ctx), ctx.failed, sleep(PASS_MS).then(() => { throw new Error(`pass ${P.tag} took over ${PASS_MS / 60e3} minutes`); })]);
   } catch (e) {
-    const s = load(); if (!s || s.done) return null; s.passes[P.tag] = { renderer: P.renderer, error: String(e?.message || e) }; s.log.push(`${P.tag} failed: ${e?.stack || e}`.slice(0, 400));
-    console.error('renderer comparison:', e); if (!abort(s, `pass ${P.tag} failed: ${String(e?.message || e)}`, S)) finished(api, s); return null;
+    const s = load(); if (!s || s.done) return null; const msg = String(e?.message || e);
+    s.passes[P.tag] = { renderer: P.renderer, error: msg }; note(s, `${P.tag} failed: ${e?.diag ? msg : e?.stack || e}`);
+    s.diag = e?.diag || ctx.watch?.diagnose(msg) || { why: msg, errors: ctx.errs.slice() };
+    console.error('renderer comparison:', e); abort(s, `pass ${P.tag} failed: ${msg}`); return null;
   }
+  ctx.uninstall();
   document.removeEventListener('visibilitychange', hide);
   const s = load(); if (!s || s.done || s.id !== st.id) return null; /* (stopped meanwhile) */
-  s.passes[P.tag] = res; s.log.push(`${P.tag} done`);
+  s.passes[P.tag] = res; note(s, `${P.tag} done`);
   if (s.i + 1 < PLAN.length) { s.i++; s.phase = 'load'; writePass(s); save(s); }
   else { s.phase = 'done'; s.done = true; s.finished = new Date().toISOString(); s.summary = summarise(s); restore(s); save(s); }
   showBanner('Renderer comparison: restarting…', stop);
@@ -162,10 +186,11 @@ export async function resume(api) {
 }
 
 // ---------- one pass ----------
-async function runPass(api, st, P) {
+async function runPass(api, st, P, ctx) {
   const S = window.__sky, t00 = performance.now(), isNew = S.gfx.renderer === 'new', out = { renderer: S.gfx.renderer, tag: P.tag };
-  const setText = (t) => banner && (banner.querySelector('#gfxcmp-t').textContent = `Renderer comparison: pass ${st.i + 1} of ${PLAN.length} (${isNew ? 'New' : 'Classic'}): ${t}`);
-  while (!(S.hangar && S.presets?.length && !document.getElementById('splash') && api.state() === 'hangar')) await sleep(100);
+  const setText = (t) => { if (banner && !ctx.dead) banner.querySelector('#gfxcmp-t').textContent = `Renderer comparison: pass ${st.i + 1} of ${PLAN.length} (${isNew ? 'New' : 'Classic'}): ${t}`; };
+  const alive = () => { if (ctx.dead) throw new Error('stopped'); };
+  while (!(S.hangar && S.presets?.length && !document.getElementById('splash') && api.state() === 'hangar')) { alive(); if (performance.now() - t00 > HANGAR_MS) throw new Error(`the hangar did not come up in ${HANGAR_MS / 1000} s`); await sleep(100); }
   const specs = await fetchSpecs(); if (!specs) throw new Error('no parity layer specs (tools/test/parity_specs.py)');
   // the New layers' ids: the registry (Classic loads it only here, to read the ids)
   let ids = [];
@@ -176,57 +201,173 @@ async function runPass(api, st, P) {
   // a stock plane (the first preset that is a plane), the player's vehicle saved in st.orig
   const plane = S.presets.find((d) => { try { const a = S.analyze(d); return !a.car && !a.boat && !a.heli && !a.rocket && !a.bike; } catch { return false; } }) || S.presets[0];
   S.hangar.load(plane); out.vehicle = plane.name;
+  ctx.closeDialogs(); /* (what's new, or any other: none over the run's flight) */
   setText('loading New York');
   const tGo = performance.now(); S.startFlight(CFG);
-  let F = null; while (!(F = S.F)) await frames();
+  let F = null; while (!(F = S.F)) { alive(); if (performance.now() - tGo > LOAD_MS) throw new Error(`no flight ${LOAD_MS / 1000} s after its start`); await frames(); }
   const route = makeRoute(F.world); out.route = route.info;
-  const fly = { mode: 'hold', t0: 0, T: route.T };
+  const fly = { mode: 'hold', t0: 0, T: route.T, seg: null, pace: null };
   const ac = F.ac, step0 = ac.step;
+  const W = (ctx.watch = new Watch(S, api, ctx, st, P, F, ac, route, fly, setText, out));
   ac.damage = () => {}; /* (the run's flights only: this aircraft) */
-  ac.step = function (dt, env) { step0.call(this, dt, env); pose(ac, route, fly.mode === 'run' ? Math.min(route.T, F.t - fly.t0) : 0, fly.mode !== 'run'); };
+  ac.step = function (dt, env) { W.steps++; step0.call(this, dt, env); pose(ac, route, fly.mode === 'run' ? Math.min(route.T, F.t - fly.t0) : 0, fly.mode !== 'run'); };
+  W.wrapped = ac.step; W.start(tGo);
   pose(ac, route, 0, true);
-  const R = isNew ? null : await restrictClassic(F, ids, specs);
-  // wait for the loading screen to go
-  while (S.F === F && F.warm) await frames();
-  if (S.F !== F) throw new Error('the flight ended while loading');
-  const tReady = performance.now(); F.perfRec = null; F.steadyAt = null; /* (no flight_perf windows: the run's own windows use the Diag and the Pacer) */
-  out.start = { start_to_flying_ms: Math.round(tReady - tGo), load_to_flying_ms: Math.round(tReady), boot_to_start_ms: Math.round(tGo - t00) };
-  // the hooks: every drawn frame's numbers (main.js frame() calls these round its frame)
-  const M = new Meter(S, isNew, up); M.install();
+  let M = null, R = null;
   try {
+    R = isNew ? null : await restrictClassic(F, ids, specs);
+    // wait for the loading screen to go
+    while (S.F === F && F.warm) { alive(); await frames(); }
+    if (S.F !== F) throw new Error('the flight ended while loading');
+    const tReady = performance.now(); F.perfRec = null; F.steadyAt = null; /* (no flight_perf windows: the run's own windows use the Diag and the Pacer) */
+    out.start = { start_to_flying_ms: Math.round(tReady - tGo), load_to_flying_ms: Math.round(tReady), boot_to_start_ms: Math.round(tGo - t00) };
+    // the hooks: every drawn frame's numbers (main.js frame() calls these round its frame)
+    M = new Meter(S, isNew, up); M.install();
     // warm-up: held at the route's start; the parity layers' per-pose preparation (both modes, as parity.py)
-    setText('warming up'); M.warm = new Warm(S, isNew);
-    const prep = runPreps(specs, ids); const t0 = performance.now();
-    const prepMs = await prep; while (performance.now() - t0 < WARM_S * 1000) await frames();
-    out.warm = M.warm.take(); out.warm.prep_ms = prepMs; M.warm = null;
+    W.phase = 'warm'; setText('warming up'); M.warm = new Warm(S, isNew);
+    /* (the preps on a paused flight, as parity.py runs them: the city's settles only once nothing moves; the Watch
+       leaves this pause alone, PREP_MS bounds each prep) */
+    W.prepPause = true; F.paused = true;
+    let prep; try { prep = await runPreps(specs, ids, (id, i, n) => { W.prep = id; setText(`warming up: preparing ${i} of ${n}`); }); } finally { W.prep = null; F.paused = false; W.prepPause = false; }
+    alive();
+    if (prep.long.length) note(st, `${P.tag} preps let go after ${PREP_MS / 1000} s: ${prep.long.join(', ')}`);
+    setText('warming up'); const t0 = performance.now(); while (performance.now() - t0 < WARM_S * 1000) { alive(); await frames(); }
+    out.warm = M.warm.take(); out.warm.prep_ms = prep.ms; out.warm.preps = prep.by; out.warm.prep_long = prep.long; out.warm.prep_skipped = prep.skipped; M.warm = null;
     if (R) { R.learn(); out.restrict = R.info; }
     const player = api.paceMode(), segs = player === 'off' ? [['P', 'off']] : [['P', player], ['O', 'off']];
     out.seg = {};
     for (const [k, mode] of segs) {
-      if (k !== 'P') { fly.mode = 'hold'; setText('back to the start'); const t1 = performance.now(); while (performance.now() - t1 < REHOLD_S * 1000) await frames(); }
-      S.pacer.mode = mode; setText(`flying the route (pacing ${mode})`);
-      await frames(); fly.t0 = F.t; fly.mode = 'run';
+      if (k !== 'P') { fly.mode = 'hold'; W.phase = 'hold'; setText('back to the start'); const t1 = performance.now(); while (performance.now() - t1 < REHOLD_S * 1000) { alive(); await frames(); } }
+      S.pacer.mode = mode; fly.seg = k; fly.pace = mode; setText(`flying the route 0 of ${Math.round(route.T)} s (pacing ${mode})`);
+      await frames(); alive(); fly.t0 = F.t; fly.mode = 'run'; W.segin();
       M.begin(k, mode, route, () => Math.min(route.T, F.t - fly.t0));
-      while (S.F === F && F.t - fly.t0 < route.T) await frames();
+      while (S.F === F && F.t - fly.t0 < route.T) { alive(); await frames(); }
       if (S.F !== F) throw new Error('the flight ended mid-route');
-      out.seg[k] = M.end(); fly.mode = 'hold';
+      out.seg[k] = M.end(); fly.mode = 'hold'; W.segout();
     }
     S.pacer.mode = player;
-  } finally { M.uninstall(); R?.stop(); }
+  } finally { M?.uninstall(); R?.stop(); W.stop(); }
   if (R) out.restrict = R.info;
+  out.pauses = W.pauses; out.dialogs = W.dialogs;
   out.device = device(S, isNew); out.battery = await battery(); out.ms = Math.round(performance.now() - t00);
   return out;
 }
 
-// the parity layers' prep (both modes), each awaited in turn, 20 s at most each: ms in all
-async function runPreps(specs, ids) {
-  const t0 = performance.now();
-  for (const id of ids) {
-    const p = specs.layers?.[id]?.prep; if (!p) continue;
-    try { await Promise.race([(0, eval)(p.replace(/__S/g, 'window.__sky')), sleep(20000)]); } catch (e) { console.warn('renderer comparison: prep', id, e); }
+// the parity layers' prep (both modes), each awaited in turn, PREP_MS at most each (one that runs long is let go on
+// in the background, and named), SKIP_PREP's not run: ms in all and each one's
+async function runPreps(specs, ids, onPrep) {
+  const t0 = performance.now(), by = {}, long = [], skipped = [], todo = ids.filter((id) => specs.layers?.[id]?.prep);
+  for (const [i, id] of todo.entries()) {
+    if (SKIP_PREP[id]) { skipped.push(id); continue; }
+    onPrep?.(id, i + 1, todo.length);
+    const t = performance.now(); let late = false, off = false;
+    /* (its frames and timers its own: let go at the limit, none of it runs on into the route) */
+    const raf = (f) => (off ? 0 : requestAnimationFrame((x) => { if (!off) f(x); })), later = (f, ms, ...a) => (off ? 0 : setTimeout(() => { if (!off) f(...a); }, ms));
+    try { await Promise.race([(0, eval)(`(requestAnimationFrame, setTimeout) => ${specs.layers[id].prep.replace(/__S/g, 'window.__sky')}`)(raf, later), sleep(PREP_MS).then(() => { late = true; })]); } catch (e) { console.warn('renderer comparison: prep', id, e); }
+    off = true; by[id] = Math.round(performance.now() - t); if (late) long.push(id);
+    if (live?.dead) break;
   }
-  return Math.round(performance.now() - t0);
+  return { ms: Math.round(performance.now() - t0), by, long, skipped };
 }
+
+// ---------- the pass's own flight ----------
+// Guard (from this load's start to the pass's end): the back button and Escape are Stop, the game's pause keys (P, F8:
+// a bug report) do nothing, dialogs are closed, the page's console errors kept (the last few, for a diagnosis);
+// failed: a promise a watchdog rejects (resume races the pass with it)
+class Guard {
+  constructor(api, P) {
+    this.api = api; this.P = P; this.dead = false; this.errs = []; this.watch = null; this.stop = () => {};
+    this.failed = new Promise((_, rej) => { this.fail = (why, diag) => { if (this.dead) return; const e = new Error(why); e.diag = diag; rej(e); }; });
+    this.failed.catch(() => {});
+  }
+  err(t) { this.errs.push(String(t).slice(0, 240)); if (this.errs.length > 6) this.errs.shift(); }
+  install() {
+    const me = this, ce = console.error;
+    console.error = function (...a) { me.err(a.map((x) => (x?.message ? x.message : String(x))).join(' ')); return ce.apply(this, a); };
+    const onErr = (e) => this.err('error: ' + (e.message || e.error?.message || e.type)), onRej = (e) => this.err('rejection: ' + (e.reason?.message || e.reason));
+    addEventListener('error', onErr); addEventListener('unhandledrejection', onRej);
+    const back0 = window.skywrightBack; window.skywrightBack = () => this.stop('the back button');
+    const keys = (e) => { if (!window.__sky?.F) return;
+      if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); this.stop('the Escape key'); }
+      else if (e.key === 'p' || e.key === 'P' || e.key === 'F8') { e.preventDefault(); e.stopImmediatePropagation(); } };
+    addEventListener('keydown', keys, true);
+    this.undo = () => { console.error = ce; removeEventListener('error', onErr); removeEventListener('unhandledrejection', onRej); window.skywrightBack = back0; removeEventListener('keydown', keys, true); };
+  }
+  uninstall() { this.undo?.(); this.undo = null; }
+  modals() { return [...document.querySelectorAll('#modal-root .modal')].map((m) => (m.querySelector('h2,h3')?.textContent || m.textContent || '').trim().slice(0, 40)); }
+  // the game's dialogs closed (the pause menu, Settings, Help, a bug report, what's new): their titles
+  closeDialogs() {
+    const r = document.getElementById('modal-root'); if (!r || !r.children.length) return null;
+    const t = this.modals(); r.innerHTML = ''; r.style.display = 'none'; return t;
+  }
+}
+// Watch (the pass's flight, from its start): counts the wrapped step's calls, the drawn frames and the rAFs; every
+// 250 ms (a timer: nothing in the game's frames) undoes a pause the page being hidden did not cause, closes a dialog,
+// moves the banner on, writes the heartbeat, and fails the pass when the game's clock has stopped for STALL_S s, a
+// segment has taken OVER x the route's length, the loading screen LOAD_MS, or the flight or its aircraft was replaced
+class Watch {
+  constructor(S, api, ctx, st, P, F, ac, route, fly, setText, out) {
+    Object.assign(this, { S, api, ctx, st, P, F, ac, route, fly, setText, out });
+    this.steps = 0; this.frames = 0; this.raf = 0; this.pauses = 0; this.dialogs = []; this.phase = 'load'; this.prep = null; this.wrapped = null;
+    this.sec = { steps: 0, frames: 0, raf: 0 }; this.secAt = null; this.s0 = this.f0 = this.r0 = 0;
+  }
+  start(tGo) {
+    const D = this.S.diag, fd0 = D.frameDone, me = this; this.tGo = tGo;
+    D.frameDone = function (fs) { me.frames++; return fd0.call(this, fs); }; this.undoD = () => { if (D.frameDone !== fd0) D.frameDone = fd0; };
+    this.on = true; const tick = () => { if (!this.on) return; this.raf++; requestAnimationFrame(tick); }; requestAnimationFrame(tick);
+    const now = performance.now(); this.secAt = this.beatAt = this.progAt = this.prevTick = this.stepAt = now; this.lastT = null; this.lastSteps = 0;
+    this.timer = setInterval(() => { try { this.tick(); } catch (e) { console.warn('renderer comparison: watch', e); } }, 250);
+  }
+  stop() { this.on = false; clearInterval(this.timer); this.undoD?.(); }
+  segin() { this.phase = 'route ' + this.fly.seg; this.segAt = performance.now(); }
+  segout() { this.phase = 'hold'; this.segAt = null; }
+  routeT() { const F = this.F, f = this.fly; return f.mode === 'run' ? Math.max(0, Math.min(this.route.T, (F.t || 0) - f.t0)) : null; }
+  tick() {
+    const S = this.S, F = this.F, ctx = this.ctx, now = performance.now();
+    if (ctx.dead) { this.stop(); return; }
+    if (now - this.secAt >= 1000) { this.sec = { steps: this.steps - this.s0, frames: this.frames - this.f0, raf: this.raf - this.r0, ms: Math.round(now - this.secAt) }; this.s0 = this.steps; this.f0 = this.frames; this.r0 = this.raf; this.secAt = now; }
+    const blocked = now - this.prevTick > 1000; this.prevTick = now; /* (the main thread held (a prep's long loop): not a stall of the clock) */
+    if (document.hidden) { this.progAt = now; return; } /* (hidden: resume's handler stops the run) */
+    if (S.F !== F || F.ac !== this.ac) return ctx.fail(S.F !== F ? 'the flight ended or was replaced' : "the flight's aircraft was replaced", this.diagnose('replaced'));
+    if (this.prepPause) { this.progAt = this.stepAt = now; this.lastSteps = this.steps; ctx.closeDialogs(); }
+    else if (!F.warm) {
+      if (F.paused) { this.pauses++; const m = ctx.closeDialogs(); F.paused = false; F.reporting = false;
+        note2(this.st, `${this.P.tag} ${this.where()}: the flight was paused${m?.length ? ` (${m.join(', ')} open)` : ''}: resumed`);
+        if (this.pauses > PAUSES_MAX) return ctx.fail(`something kept pausing the flight (${this.pauses} times)`, this.diagnose('pauses')); }
+      else { const m = ctx.closeDialogs(); if (m) { this.dialogs.push(...m); note2(this.st, `${this.P.tag} ${this.where()}: closed a dialog: ${m.join(', ')}`); } }
+    }
+    // progress: the game's clock (the route's time is the clock since the segment began)
+    if (F.warm) { this.progAt = now; if (now - this.tGo > LOAD_MS) return ctx.fail(`the loading screen was still up after ${LOAD_MS / 1000} s`, this.diagnose('load')); }
+    else if (F.t !== this.lastT || blocked) { this.lastT = F.t; this.progAt = now; }
+    else if (now - this.progAt > STALL_S * 1000) return ctx.fail(`the flight stood still: its clock did not move for ${STALL_S} s (${this.where()})`, this.diagnose('stall'));
+    /* (the route is the wrapped step's: it must be the one called, every frame the clock moves) */
+    if (this.steps !== this.lastSteps || F.warm || blocked) { this.lastSteps = this.steps; this.stepAt = now; }
+    else if (this.ac.step !== this.wrapped) return ctx.fail("the aircraft's step was replaced: the route no longer flies it", this.diagnose('step'));
+    else if (now - this.stepAt > STALL_S * 1000) return ctx.fail(`the route's step was not called for ${STALL_S} s (${this.where()})`, this.diagnose('step'));
+    if (this.segAt != null && now - this.segAt > OVER * this.route.T * 1000) return ctx.fail(`route ${this.fly.seg} took over ${OVER}x its ${Math.round(this.route.T)} s`, this.diagnose('slow'));
+    const rt = this.routeT();
+    if (rt != null) this.setText(`flying the route ${Math.floor(rt)} of ${Math.round(this.route.T)} s (pacing ${this.fly.pace})`);
+    else if (F.warm) this.setText(`loading New York (${Math.round((now - this.tGo) / 1000)} s)`);
+    if (now - this.beatAt >= BEAT_S * 1000) { this.beatAt = now; this.beat(); }
+  }
+  where() { const rt = this.routeT(); return rt != null ? `route ${this.fly.seg} at ${r1(rt)} s` : this.phase + (this.prep ? ` (prep ${this.prep})` : ''); }
+  beat() {
+    const F = this.F, a = F.ac, rt = this.routeT(), s = load(); if (!s || s.id !== this.st.id || s.done) return;
+    const line = `${this.P.tag} ${this.phase}${this.prep ? ':' + this.prep : ''} ${Math.round((performance.now() - this.tGo) / 1000)}s r${rt == null ? '-' : r1(rt)}/${r1(this.route.T)} t${r1(F.t || 0)} x${Math.round(a.x.x)},${Math.round(a.x.y)},${Math.round(a.x.z)} v${Math.round(a.v.length())} p${F.paused ? 1 : 0}${F.warm ? ' w' : ''} ${this.sec.frames}fps ${this.sec.steps}st`;
+    (s.beat ||= []).push(line); if (s.beat.length > BEATS) s.beat.splice(0, s.beat.length - BEATS); save(s);
+  }
+  // what the flight was doing: the pass's diagnosis (in the record, the event and the results screen)
+  diagnose(why) {
+    const S = this.S, F = this.F, sf = S.F, c = this.sec;
+    const r = { why, at: this.where(), wall_s: r1((performance.now() - this.tGo) / 1000), state: this.api.state(), paused: !!F.paused, warm: !!F.warm, warm_pending: !!F.warm?.pending, hidden: document.hidden,
+      on_foot: !!F.onFoot, kind: F.kind, vehicle: this.out.vehicle, same_flight: sf === F, same_aircraft: (sf || F).ac === this.ac, step_wrapped: this.ac.step === this.wrapped,
+      steps_1s: c.steps, frames_1s: c.frames, raf_1s: c.raf, steps: this.steps, frames: this.frames, game_t: r2(F.t || 0), route_t: r2(this.routeT()), time_scale: r2(F.timeScale), slowmo: r2(F.slowmo),
+      fly_mode: this.fly.mode, pacing: S.pacer?.mode, pauses: this.pauses, modals: this.ctx.modals(), loading: !!document.getElementById('loading')?.classList.contains('show'),
+      pos: [Math.round(this.ac.x.x), Math.round(this.ac.x.y), Math.round(this.ac.x.z)], speed: r1(this.ac.v.length()), errors: this.ctx.errs.slice() };
+    return r;
+  }
+}
+const note2 = (st, line) => { const s = load(); if (!s || s.id !== st.id || s.done) return; note(s, line); save(s); };
 
 // ---------- Classic restricted to New's layers (see the top) ----------
 async function restrictClassic(F, ids, specs) {
@@ -464,7 +605,8 @@ function summarise(st) {
 // the event and the record a local run saves: everything but the warm-up's raw arrays (there are none) and the log
 export function result(st) {
   const P = {}; for (const [k, p] of Object.entries(st.passes || {})) P[k] = p;
-  return { v: 1, id: st.id, started: st.started, finished: st.finished || null, aborted: st.aborted || null, restored: !!st.restored, order: PLAN.map((p) => p.tag), pace_player: st.pace, battery_start: st.battery0, summary: st.summary || summarise(st), passes: P, log: st.log };
+  return { v: 1, id: st.id, started: st.started, finished: st.finished || null, aborted: st.aborted || null, restored: !!st.restored, order: PLAN.map((p) => p.tag), pace_player: st.pace, battery_start: st.battery0, summary: st.summary || summarise(st), passes: P, log: st.log,
+    diag: st.diag || null, beat: st.aborted ? st.beat || [] : null };
 }
 function finished(api, st) {
   const S = window.__sky, R = result(st);
@@ -483,6 +625,7 @@ function finished(api, st) {
   const d = panel(`<h2 style="margin:0 0 6px">${st.aborted ? 'Renderer comparison: STOPPED' : 'Renderer comparison: DONE'}</h2>
     ${st.aborted ? `<p style="color:#f9b">${st.aborted}. Your settings are back as they were${st.restored ? '' : ' (not yet: restart the game)'}.</p>` : '<p>Your settings and vehicle are back as they were.</p>'}
     <p style="opacity:.8;font-size:12px">${f(dev.gpu)} · canvas ${dev.canvas ? dev.canvas.join('×') : '–'} · refresh ${passes.C1?.seg?.P?.vsync_ms ? r1(1000 / passes.C1.seg.P.vsync_ms) + ' Hz' : '–'} · battery ${st.battery0 ? st.battery0.pct + '%' + (st.battery0.charging ? ' charging' : '') : '–'} → ${passes.C2?.battery ? Math.round(passes.C2.battery.level * 100) + '%' : '–'} · route ${passes.C1?.route?.seconds ?? '–'} s, same in every pass to ${R.summary.path_dev_m ?? '–'} m · results ${st.sent}</p>
+    ${st.diag ? `<h3 style="margin:14px 0 4px">What the flight was doing</h3><pre style="white-space:pre-wrap;font-size:12px;opacity:.9">${esc(Object.entries(st.diag).map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join('\n'))}${st.beat?.length ? '\n\nlast heartbeats:\n' + esc(st.beat.slice(-6).join('\n')) : ''}</pre>` : ''}
     ${segs.map(table).join('')}${warm}
     <p style="opacity:.7;font-size:12px">Run ${st.id} · ${VERSION} ${COMMIT}</p>${btn('gfxcmp-close', 'Close', true)}`);
   d.querySelector('#gfxcmp-close').onclick = () => { d.remove(); ls.set(KEY, null); };
