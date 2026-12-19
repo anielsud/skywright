@@ -187,6 +187,10 @@ What each port learned, and what it left undone, is in [`layers/notes/`](layers/
 - [`buildings.md`](layers/notes/buildings.md): `world.towns.city` (P2, part): records instead of three objects, part
   of a Classic owner, shared vertices, vertex layout on the build side.
 
+- [`water-clouds.md`](layers/notes/water-clouds.md): `world.water`, `world.clouds.mesh`, `world.deck`, `world.rain`,
+  `world.snow`, `world.streams.group`, `world.falls.group` (P5b): blend order of blended layers, streamed layout water,
+  a second copy of the sky table, testing animated layers.
+
 A new port adds its own notes file and one line here. A lesson every port needs goes in this guide instead.
 
 Rules the ports found that apply to every layer:

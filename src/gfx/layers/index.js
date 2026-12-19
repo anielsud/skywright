@@ -1,12 +1,20 @@
 // The layers drawn by the render core in New mode (#642; the convention: src/gfx/layers.js, src/gfx/LAYERS.md). Each
 // import registers one layer's draw side; a port adds its line here. Loaded by coreLoop.js only (New mode).
-// One line per module, in alphabetical order, so parallel ports each add a line and do not collide. Layers update in
-// this order; none depends on another's update in the same frame (frameGlobals reads World state set before
-// core.frame; the sky's colours land asynchronously). A layer that ever must run after another says so here.
-import './buildings.js'; // (#642 P2: world.towns.city, the city's buildings at Low)
-import './devGrid.js'; // (dev.grid, the demonstration layer)
-import './farfield.js'; // (#642 P1: farfield, the far terrain)
-import './frameGlobals.js'; // (#642 P1: frame.globals, the frame-wide fog, sun and sky values: the global slots every owned material reads)
+// One line per module so parallel ports each add a line and do not collide. Layers are created and updated in this
+// order. Two groups:
+//   1. the layers others read from in the same frame, in this order: the sky (its table bakes in its update; the decks'
+//      copy, clouds.js, draws the sky's bake quad after it), then the frame-wide values (frameGlobals reads World state
+//      set before core.frame);
+//   2. every other layer, in alphabetical order of file name. A port adds its line here.
 import './sky.js'; // (#642 P5a: world.sky, the sky table and the Low dome)
+import './frameGlobals.js'; // (#642 P1: frame.globals, the frame-wide fog, sun and sky values: the global slots)
+
+import './buildings.js'; // (#642 P2: world.towns.city, the city's buildings at Low)
+import './clouds.js'; // (#642 P5b: world.clouds.mesh, world.deck)
+import './devGrid.js'; // (dev.grid, the demonstration layer)
+import './falls.js'; // (#642 P5b: world.streams.group, world.falls.group)
+import './farfield.js'; // (#642 P1: farfield, the far terrain)
+import './precip.js'; // (#642 P5b: world.rain, world.snow)
 import './terrain.js'; // (#642 P1: world.terrain, world.patch, world.detail)
 import './tiles.js'; // (#642 P1: world.tiles.group, the streamed terrain tiles)
+import './water.js'; // (#642 P5b: world.water)

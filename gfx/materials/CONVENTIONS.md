@@ -254,10 +254,10 @@ Custom values in vec4 slots at Low / Medium+ (survey for #642). Problem notes ar
 | vegetation | 3 / 4 | fits |
 | crew | 6 / 7, 3 flat vec4 | the flat values are per-instance constants: instance table, then about 3 vec4 left |
 | burnt cavities | 5 / 6 | at the limit with fog at Low; count before porting |
-| clouds | 6 | over by one: needs a recompute or pack |
+| clouds | 6 | **done at Low** (`cloud_low`, #642 P5b): 4 variables + uv0 / uv1 (vUv, vRot) + world position (vWP), vNear in vFT.w: no per-pixel cost. Decks (`deck_low`): none (per-pixel fog, as the game) |
 | particles | 3 | fits |
 | plane skin chain | up to about 8 | grime, livery, heat glow and cabin light stack up: needs restructuring (per-part table, recompute from uv/world position) |
-| water | 1 | fits |
+| water | 1 | **done at Low** (`water_low` and its shore / vdepth / reef outputs, #642 P5b): 1 variable (the unlifted world position + depth); fog per pixel, as the game's Low water. Rain, snow (`precip_low`), streams (`stream_low`), waterfalls (`fall_low`): 2-3 |
 | sky (Low dome, table bake) | 2 / - | **done at Low** (`sky_low`: 2 variables; `sky_lut`: none). Medium+ dome and the view from space not ported |
 
 ## Roads: what a road layer's build side emits (`road_low`)

@@ -21,6 +21,19 @@
     "road_low_marks_cand_b": { "source": "road_low.mat", "candidate": "form b: u, v from the vertex stage (tablet cost run only)", "defines": { "ROAD_MARKS": 1, "GROUND_FADE": 1, "MARKS_FORM": 2 }, "templates": { "ROAD_VARS": "{ name : vFogA, precision : high }, { name : vFogB, precision : high }, { name : vU, precision : high }, { name : vV, precision : high }" }, "programs": [] },
     "road_low_marks_cand_c": { "source": "road_low.mat", "candidate": "form c: reduced records, u, v, dj from the vertex stage (tablet cost run only)", "defines": { "ROAD_MARKS": 1, "GROUND_FADE": 1, "MARKS_FORM": 3 }, "templates": { "ROAD_VARS": "{ name : vFogA, precision : high }, { name : vFogB, precision : high }, { name : vU, precision : high }, { name : vV, precision : high }, { name : vJ, precision : high }" }, "programs": [] },
     "sky_lut":             { "source": "sky_lut.mat", "defines": {}, "programs": ["sky.js Atmosphere LUT_FRAG"] },
-    "sky_low":             { "source": "sky_low.mat", "defines": {}, "programs": ["sky.js skyMaterial lean (Low)"] }
+    "sky_low":             { "source": "sky_low.mat", "defines": {}, "programs": ["sky.js skyMaterial lean (Low)"] },
+    "water_low":             { "source": "water_low.mat", "defines": { "WATER_CLIP": 1 }, "programs": ["shaders.js waterMaterial lite|layoutWater2"] },
+    "water_low_reef":        { "source": "water_low.mat", "defines": { "WATER_CLIP": 1, "WATER_REEF": 1 }, "programs": ["shaders.js waterMaterial lite reef|layoutWater2"] },
+    "water_low_shore":       { "source": "water_low.mat", "defines": { "WATER_SHORE": 1, "WATER_CLIP": 1 }, "programs": ["shaders.js waterMaterial lite shore|layoutWater2"] },
+    "water_low_shore_reef":  { "source": "water_low.mat", "defines": { "WATER_SHORE": 1, "WATER_CLIP": 1, "WATER_REEF": 1 }, "programs": ["shaders.js waterMaterial lite shore reef|layoutWater2"] },
+    "water_low_vdepth":      { "source": "water_low.mat", "defines": { "WATER_SHORE": 1, "WATER_VDEPTH": 1 }, "programs": ["shaders.js waterMaterial lite shore vdepth"] },
+    "water_low_vdepth_reef": { "source": "water_low.mat", "defines": { "WATER_SHORE": 1, "WATER_VDEPTH": 1, "WATER_REEF": 1 }, "programs": ["shaders.js waterMaterial lite shore vdepth reef"] },
+    "cloud_low":             { "source": "cloud_low.mat", "defines": {}, "programs": ["clouds.js CloudField lite (FOG_LITE)"] },
+    "deck_low":              { "source": "deck_low.mat", "defines": {}, "programs": ["clouds.js deckMaterial"] },
+    "precip_low_rain":       { "source": "precip_low.mat", "defines": {}, "programs": ["world.js rain: LineBasicMaterial (FogLite)"] },
+    "precip_low_snow":       { "source": "precip_low.mat", "defines": { "PRECIP_SNOW": 1 }, "programs": ["world.js snow: PointsMaterial (FogLite)"] },
+    "stream_low":            { "source": "stream_low.mat", "defines": {}, "programs": ["streams.js streams1"] },
+    "fall_low":              { "source": "fall_low.mat", "defines": {}, "templates": { "INSTANCED": "false" }, "programs": ["waterfalls.js waterfall1"] },
+    "fall_low_mist":         { "source": "fall_low.mat", "defines": { "FALL_MIST": 1 }, "templates": { "INSTANCED": "true" }, "programs": ["waterfalls.js waterfallMist1"] }
   }
 }

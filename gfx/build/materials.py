@@ -37,7 +37,9 @@ INCLUDE = re.compile(r'^\s*#include\s+"([^"]+)"', re.M)
 def includes(path, seen=None):
     """every file `path` includes, recursively (paths relative to the including file, as matc resolves them)"""
     seen = seen if seen is not None else []
-    for inc in INCLUDE.findall(open(path).read()):
+    text = re.sub(r'/\*.*?\*/', '', open(path).read(), flags=re.S)  # (an #include named in a comment is not one: sg_instances.glsl's usage note)
+    text = re.sub(r'//[^\n]*', '', text)
+    for inc in INCLUDE.findall(text):
         p = os.path.normpath(os.path.join(os.path.dirname(path), inc))
         if not os.path.exists(p): sys.exit(f'{os.path.relpath(path, ROOT)}: #include "{inc}" not found')
         if p not in seen:
