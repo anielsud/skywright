@@ -1,0 +1,28 @@
+material {
+    name : sg_test_skin_rawnormal,
+    shadingModel : unlit,
+    culling : back,
+    requires : [ color, custom0 ],
+    parameters : [
+        { type : float4, name : tint },
+        { type : float3, name : sunDir }
+    ],
+    variables : [ normalWS ]
+}
+
+vertex {
+    /* Negative control for skin.html: test_skin.mat without skinning its custom0 normal (positions are still
+       skinned by Filament), so the page can show its normal check would catch a material that forgets it. */
+    void materialVertex(inout MaterialVertexInputs material) {
+        material.normalWS = vec4(getWorldFromModelNormalMatrix() * getCustom0().xyz, 0.0);
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec3 n = normalize(variable_normalWS.xyz);
+        float l = 0.25 + 0.75 * max(dot(n, normalize(materialParams.sunDir)), 0.0);
+        material.baseColor = vec4(materialParams.tint.rgb * getColor().rgb * l, 1.0);
+    }
+}

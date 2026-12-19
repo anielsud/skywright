@@ -11,9 +11,10 @@ export const OP = {
   MI_CREATE: 0x0130, MI_PARAM: 0x0131, MI_TEXTURE: 0x0132, MI_STATE: 0x0133, MI_DESTROY: 0x0134,
   DRAWABLE_CREATE: 0x0140, DRAWABLE_DESTROY: 0x0141, DRAWABLE_SET_MI: 0x0142,
   INSTANCES_CREATE: 0x0150, INSTANCES_DATA: 0x0151, INSTANCES_COUNT: 0x0152, INSTANCES_DESTROY: 0x0153, INSTANCES_BOUNDS: 0x0154,
+  SKIN_CREATE: 0x0160, SKIN_BONES: 0x0161, SKIN_DESTROY: 0x0162, SKIN_ATTACH: 0x0163, /* C2g */
   CAMERA: 0x0201, CLEAR: 0x0202, VIEW_LAYERS: 0x0203, VIEWPORT: 0x0204,
   XFORM_LIST: 0x0210, XFORM_RANGE: 0x0211, VISIBILITY: 0x0212, DRAW_RANGE: 0x0213, DRAW_ORDER: 0x0214, DRAW_LAYERS: 0x0215,
-  GLOBALS: 0x0220,
+  GLOBALS: 0x0220, STATS_CONFIG: 0x0230,
 };
 export const SLOT = { position: 0, tangents: 1, color: 2, uv0: 3, uv1: 4, boneIndices: 5, boneWeights: 6,
   custom0: 8, custom1: 9, custom2: 10, custom3: 11, custom4: 12, custom5: 13, custom6: 14, custom7: 15 };
@@ -35,6 +36,9 @@ export const SAMPLER = { /* min (bits 0-2), mag (3), wrap s (4-5), t (6-7), r (8
 const CULL = { none: 0, back: 1, front: 2, both: 3 };
 const DEPTH_FUNC = { lequal: 0, less: 1, gequal: 2, greater: 3, equal: 4, notequal: 5, always: 6, never: 7 };
 const TRANSPARENCY = { default: 0, twoPassesTwoSides: 1, twoPassesOneSide: 2 };
+/* C2h: Material::compile variant bits (Filament's UserVariantFilterBit); 0 = all */
+export const VARIANT = { directionalLighting: 0x01, dynamicLighting: 0x02, shadowReceiver: 0x04, skinning: 0x08, fog: 0x10, vsm: 0x20, ssr: 0x40, stereo: 0x80, motionVectors: 0x100 };
+export const EV = { ERROR: 0x0901, READBACK: 0x0902, COMPILED: 0x0903, FRAME_DONE: 0x0904, CONTEXT: 0x0905 };
 const ERR = { '-1': 'PACKET', '-2': 'RECORD', '-3': 'UNKNOWN_OP', '-4': 'UNSUPPORTED', '-5': 'ID', '-6': 'LIVE', '-7': 'DEAD', '-8': 'IN_USE', '-9': 'VALUE', '-10': 'FILAMENT', '-11': 'STATE' };
 
 /* ---------------- packet writer (portable bytes: what would cross a native bridge) ---------------- */
@@ -67,12 +71,15 @@ export class Packet {
 
 /* ---------------- handle bookkeeping ---------------- */
 class Ids {
-  constructor() { this.next = 1; this.free = []; }
-  alloc() { return this.free.length ? this.free.pop() : this.next++; }
-  release(id) { this.free.push(id); }
+  constructor() { this.next = 1; this.free = []; this.freed = new Set(); }
+  alloc() { if (!this.free.length) return this.next++; const id = this.free.pop(); this.freed.delete(id); return id; }
+  release(id) { if (id > 0 && id < this.next && !this.freed.has(id)) { this.free.push(id); this.freed.add(id); } }
+  /* a destroy the core refused: the id is still live there, so it must not be handed out again */
+  reclaim(id) { if (this.freed.delete(id)) this.free.splice(this.free.lastIndexOf(id), 1); }
 }
 
-export async function createGfx(canvas, { antialias = true, alpha = false, preserveDrawingBuffer = false, moduleUrl = new URL('../../vendor/gfx/skygfx.js', import.meta.url).href, onError = null } = {}) {
+/* onEvent(e): every non-error event ({ type: 'compiled' | 'frameDone' | 'context', ... }); the last 1000 are in gfx.events */
+export async function createGfx(canvas, { antialias = true, alpha = false, preserveDrawingBuffer = false, moduleUrl = new URL('../../vendor/gfx/skygfx.js', import.meta.url).href, onError = null, onEvent = null } = {}) {
   const factory = (await import(moduleUrl)).default;
   const M = await factory({ locateFile: (f) => new URL(f, moduleUrl).href });
   if (!canvas.id) canvas.id = 'skygfx-' + Math.random().toString(36).slice(2, 10);
@@ -82,12 +89,14 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
   if (rc !== 0) throw new Error(`gfx: sg_web_create ${ERR[rc] || rc}: ${M.UTF8ToString(M._sg_last_error())}`);
 
   let stage = 0, stageCap = 0;
-  const statsPtr = M._malloc(256), evCap = 1 << 16, evPtr = M._malloc(evCap);
-  const ids = { mesh: new Ids(), texture: new Ids(), material: new Ids(), mi: new Ids(), drawable: new Ids(), instances: new Ids() };
+  const statsPtr = M._malloc(512), evCap = 1 << 16, evPtr = M._malloc(evCap);
+  const ids = { mesh: new Ids(), texture: new Ids(), material: new Ids(), mi: new Ids(), drawable: new Ids(), instances: new Ids(), skin: new Ids() };
+  const DESTROY_POOL = { [OP.MESH_DESTROY]: 'mesh', [OP.TEXTURE_DESTROY]: 'texture', [OP.MATERIAL_DESTROY]: 'material', [OP.MI_DESTROY]: 'mi', [OP.DRAWABLE_DESTROY]: 'drawable', [OP.SKIN_DESTROY]: 'skin', [OP.INSTANCES_DESTROY]: 'instances' };
   const params = new Map(); /* material id -> Map(name -> param id) */
   const miMaterial = new Map(); /* mi id -> material id (to resolve parameter names) */
   const P = new Packet(1 << 20);
-  const errors = [];
+  const errors = [], events = [];
+  const pushEvent = (e) => { events.push(e); if (events.length > 1000) events.shift(); if (onEvent) onEvent(e); };
   let destroyed = false;
 
   const toHeap = (u8) => {
@@ -105,7 +114,14 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
           const msg = new TextDecoder().decode(M.HEAPU8.slice(evPtr + at + 28, evPtr + at + 28 + len));
           const e = { code: ERR[code] || code, op: rop, record: rec, id, message: msg };
           errors.push(e); if (errors.length > 1000) errors.shift();
+          const pool = DESTROY_POOL[rop]; if (pool) ids[pool].reclaim(id); /* (refused destroy: keep the id allocated) */
           if (onError) onError(e); else console.warn(`gfx: ${e.code} op 0x${rop.toString(16)} #${rec}: ${msg}`);
+        } else if (op === EV.COMPILED) {
+          pushEvent({ type: 'compiled', material: dv.getUint32(at + 8, true), variants: dv.getUint32(at + 12, true), frame: dv.getUint32(at + 16, true), ms: dv.getFloat32(at + 20, true) });
+        } else if (op === EV.FRAME_DONE) {
+          pushEvent({ type: 'frameDone', frame: dv.getUint32(at + 8, true), latencyMs: dv.getFloat32(at + 12, true) });
+        } else if (op === EV.CONTEXT) {
+          pushEvent({ type: 'context', lost: dv.getUint32(at + 8, true) === 1, frame: dv.getUint32(at + 12, true) });
         }
         at += 8 + size;
       }
@@ -130,7 +146,7 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
   };
 
   const api = {
-    module: M, packet: P, errors,
+    module: M, packet: P, errors, events,
     /* ---- meshes ---- */
     createMesh({ vertexCount, indexCount, indexType = 'u16', primitive = 'triangles', attributes, buffers, indices, aabb = { center: [0, 0, 0], half: [1, 1, 1] } }) {
       const id = ids.mesh.alloc();
@@ -164,6 +180,9 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
       P.begin(OP.MATERIAL_CREATE, (4 - (b.byteLength & 3)) & 3, 4 + b.byteLength + 4).u32(id).bytes(b).end();
       return id;
     },
+    /* pre-warm (C2h): compile the material's programs ahead of its first draw; answered by a 'compiled' event.
+       variants: VARIANT bits to include (0 = all); high: Filament's HIGH priority queue */
+    compileMaterial(material, { variants = 0, high = false } = {}) { P.begin(OP.MATERIAL_COMPILE, high ? 1 : 0).u32(material).u32(variants).end(); },
     destroyMaterial(id) { P.begin(OP.MATERIAL_DESTROY).u32(id).end(); params.delete(id); ids.material.release(id); },
     createInstance(material) { const id = ids.mi.alloc(); P.begin(OP.MI_CREATE).u32(id).u32(material).end(); miMaterial.set(id, material); return id; },
     /* values: number | array | typed array; type: a PARAM name ('float4', 'mat4', ...) */
@@ -217,6 +236,12 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     instanceCount(instances, count) { P.begin(OP.INSTANCES_COUNT).u32(instances).u32(count).end(); },
     instanceBounds(instances, aabb) { P.begin(OP.INSTANCES_BOUNDS).u32(instances).f32s(aabb.center, 3).f32s(aabb.half, 3).end(); },
     destroyInstances(id) { P.begin(OP.INSTANCES_DESTROY).u32(id).end(); ids.instances.release(id); },
+    /* ---- skinning (C2g): one skin per skeleton, shared by its drawables ---- */
+    createSkin(boneCount) { const id = ids.skin.alloc(); P.begin(OP.SKIN_CREATE).u32(id).u32(boneCount).end(); return id; },
+    /* matrices: Float32Array, 16 per bone, column-major object-from-bind, for bones first .. first + count - 1 */
+    skinBones(skin, matrices, first = 0, count = (matrices.length / 16) | 0, offset = 0) { P.begin(OP.SKIN_BONES, 0, 12 + 64 * count).u32(skin).u32(first).u32(count).f32block(matrices, offset, 16 * count).end(); },
+    attachSkin(drawable, skin) { P.begin(OP.SKIN_ATTACH).u32(drawable).u32(skin || 0).end(); },
+    destroySkin(id) { P.begin(OP.SKIN_DESTROY).u32(id).end(); ids.skin.release(id); },
     /* ---- per-frame records ---- */
     camera(worldFromCamera, projection, near, far) { P.begin(OP.CAMERA, 0, 280).u32(1).u32(0).f64s(worldFromCamera, 16).f64s(projection, 16).f64(near).f64(far).end(); },
     clear(rgba) { P.begin(OP.CLEAR).u32(1).u32(1).f32s(rgba, 4).end(); },
@@ -239,10 +264,19 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     frame() { return send((p, n) => M._sg_frame(p, n)); },
     stats() {
       M._sg_stats(statsPtr);
-      const u = new Uint32Array(M.HEAPU8.buffer, statsPtr, 32), f = new Float32Array(M.HEAPU8.buffer, statsPtr, 32);
+      const u = new Uint32Array(M.HEAPU8.buffer, statsPtr, 67), f = new Float32Array(M.HEAPU8.buffer, statsPtr, 67);
       return { frame: u[0], rendered: u[1], drawables: u[2], draws: u[3], triangles: u[4], errors: u[5], cpuMs: f[6], gpuMs: f[7],
-        layerDraws: Array.from(u.subarray(8, 16)), layerTriangles: Array.from(u.subarray(16, 24)) };
+        layerDraws: Array.from(u.subarray(8, 16)), layerTriangles: Array.from(u.subarray(16, 24)),
+        /* C2h */
+        visible: u[32] === 0xffffffff ? -1 : u[32], visibleTriangles: u[33] === 0xffffffff ? -1 : u[33], layerVisible: u[34] === 0xffffffff ? null : Array.from(u.subarray(34, 42)),
+        applyMs: f[42], renderMs: f[43], executeMs: f[44], statsMs: f[45],
+        gpuDoneFrame: u[46], gpuLatencyMs: f[47], gpuPending: u[48],
+        meshBytes: u[49], textureBytes: u[50], skinBytes: u[51], skins: u[52], skinnedDrawables: u[53], bonesUploaded: u[54],
+        programs: u[55] === 0xffffffff ? -1 : u[55], compilesPending: u[56], contextLost: u[57] === 1,
+        filament: { vertexBuffers: u[58], indexBuffers: u[59], textures: u[60], materials: u[61], skinningBuffers: u[62], bufferObjects: u[63], renderTargets: u[64], views: u[65] }, skipped: u[66] };
     },
+    /* optional stats (C2h): { culled: true } turns on the after-culling counts (visible, visibleTriangles, layerVisible) */
+    statsConfig({ culled = false } = {}) { P.begin(OP.STATS_CONFIG).u32(culled ? 1 : 0).end(); },
     lastError() { return M.UTF8ToString(M._sg_last_error()); },
     destroy() {
       if (destroyed) return 0;

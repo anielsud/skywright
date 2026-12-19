@@ -40,3 +40,21 @@ python3 gfx/test/run.py --port 8950 --page instancing.html --profile /tmp/one-pr
 
 `--profile` reuses one Chrome profile directory across runs (the caller deletes it); without it each run
 makes and deletes its own.
+## C2 pages (skinning, pre-warm, stats, lifecycle)
+
+Each prints PASS/FAIL checks and its numbers, sets `window.__result`, and is run the same way with `--page`:
+
+```sh
+python3 gfx/test/run.py --port 8970 --page skin.html      --shot /tmp/skin.png       # SKIN_*: 15 checks, ?n=32 figures x 18 bones
+python3 gfx/test/run.py --port 8970 --page prewarm.html   --query mode=sync          # MATERIAL_COMPILE: ?mode=async|sync, ?wait=N, ?dir=
+python3 gfx/test/run.py --port 8970 --page frame.html                                 # SgStats, fences, GPU time: ?n=1200, ?work=1500
+python3 gfx/test/run.py --port 8970 --page lifecycle.html                             # destroys, ?cycles=10000 churn, context loss
+```
+
+`run.py --profile DIR` reuses one Chrome profile (delete it yourself afterwards); the runner disables the HTTP cache
+so a reused profile never serves a stale page or core. `--chrome-arg=...` passes extra Chrome switches.
+`common.js` holds the shared helpers (WebGL call counter, pixel reads through a 2D canvas, the report).
+
+Cold shader compiles: Apple's Metal shader cache outlives Chrome profiles, so `prewarm.html` measures cold costs
+only with materials no cache has seen: `SALT=$RANDOM OUT_DIR=$PWD/.cache/gfx/s1 gfx/build/05_prewarm_materials.sh`,
+then `--query 'mode=sync&dir=../../.cache/gfx/s1'`. The committed set (`materials/prewarm/`) is unsalted.

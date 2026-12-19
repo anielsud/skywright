@@ -61,7 +61,7 @@ enum SgOp {
     SG_OP_TEXTURE_MIPMAPS    = 0x0113, /* [SPEC]   SgId: generate the mip chain on the GPU */
     SG_OP_MATERIAL_CREATE    = 0x0120, /* [IMPL]   SgId + .filamat bytes (padded to 4; flags = pad byte count) */
     SG_OP_MATERIAL_PARAM     = 0x0121, /* [IMPL]   SgParamBind + name bytes: bind a caller param id to a parameter name */
-    SG_OP_MATERIAL_COMPILE   = 0x0122, /* [SPEC]   SgMaterialCompile: pre-warm (Material::compile), event SG_EV_COMPILED */
+    SG_OP_MATERIAL_COMPILE   = 0x0122, /* [IMPL]   SgMaterialCompile: pre-warm (Material::compile), event SG_EV_COMPILED; flags bit 0 = high priority */
     SG_OP_MATERIAL_DESTROY   = 0x0123, /* [IMPL-U] SgId */
     SG_OP_MI_CREATE          = 0x0130, /* [IMPL]   SgMiCreate */
     SG_OP_MI_PARAM           = 0x0131, /* [IMPL]   SgMiParam + values (frame packets too) */
@@ -77,9 +77,10 @@ enum SgOp {
     SG_OP_INSTANCES_COUNT    = 0x0152, /* [IMPL]   SgInstancesCount: instances drawn (<= capacity, 0 = none) */
     SG_OP_INSTANCES_DESTROY  = 0x0153, /* [IMPL]   SgId */
     SG_OP_INSTANCES_BOUNDS   = 0x0154, /* [IMPL]   SgInstancesBounds: culling box covering all instances (drawable object space) */
-    SG_OP_SKIN_CREATE        = 0x0160, /* [SPEC]   SgSkinCreate: bone palette (Filament SkinningBuffer) */
-    SG_OP_SKIN_BONES         = 0x0161, /* [SPEC]   SgSkinBones + f32[16*count] (frame packets too) */
-    SG_OP_SKIN_DESTROY       = 0x0162, /* [SPEC]   SgId */
+    SG_OP_SKIN_CREATE        = 0x0160, /* [IMPL]   SgSkinCreate: bone palette (Filament SkinningBuffer), 1..256 bones */
+    SG_OP_SKIN_BONES         = 0x0161, /* [IMPL]   SgSkinBones + f32[16*count] (frame packets too) */
+    SG_OP_SKIN_DESTROY       = 0x0162, /* [IMPL]   SgId (refused while drawables use it) */
+    SG_OP_SKIN_ATTACH        = 0x0163, /* [IMPL]   SgSkinAttach: skin a drawable (0 = unskin); rebuilds its renderable */
     SG_OP_TARGET_CREATE      = 0x0170, /* [SPEC]   SgTargetCreate: offscreen colour (+depth) target */
     SG_OP_TARGET_DESTROY     = 0x0171, /* [SPEC]   SgId */
     SG_OP_READBACK           = 0x0172, /* [SPEC]   SgReadback: async pixel read, event SG_EV_READBACK */
@@ -101,6 +102,7 @@ enum SgOp {
     SG_OP_DRAW_ORDER         = 0x0214, /* [IMPL]   SgDrawOrder (+ blend order; record flags SG_ORDER_*) */
     SG_OP_DRAW_LAYERS        = 0x0215, /* [IMPL]   SgDrawLayers */
     SG_OP_GLOBALS            = 0x0220, /* [SPEC]   u32 count + SgGlobal[count]: sun, fog, time, weather... */
+    SG_OP_STATS_CONFIG       = 0x0230, /* [IMPL]   SgStatsConfig: optional stats (C2h); off by default */
 };
 
 /* ---------------- payload structs (all fields 4-byte aligned; sizes fixed by static_assert in core) ---------------- */
@@ -272,8 +274,13 @@ typedef struct SgInstancesCreate {
 typedef struct SgInstancesData { uint32_t id; uint32_t first; uint32_t count; } SgInstancesData; /* + f32[4*texels*count] */
 typedef struct SgInstancesCount { uint32_t id; uint32_t count; } SgInstancesCount;
 typedef struct SgInstancesBounds { uint32_t id; float aabbCenter[3]; float aabbHalf[3]; } SgInstancesBounds; /* 28 bytes */
-typedef struct SgSkinCreate { uint32_t id; uint32_t boneCount; } SgSkinCreate;
-typedef struct SgSkinBones { uint32_t id; uint32_t first; uint32_t count; } SgSkinBones;
+/* Skinning (C2g, gfx/INTERFACE.md section 8). A skin is one bone palette, shared by every drawable of one skeleton.
+   Bone matrices are f32 column-major OBJECT-FROM-BIND transforms in the drawable's object space (three.js:
+   bindMatrixInverse * boneMatrixWorld * boneInverse). The mesh must have BONE_INDICES (slot 5: u8x4 or u16x4, not
+   normalized: read as integers) and BONE_WEIGHTS (slot 6: f32x4, f16x4, or u8x4 / u16x4 normalized, summing to 1). */
+typedef struct SgSkinCreate { uint32_t id; uint32_t boneCount; } SgSkinCreate;            /* boneCount 1..256 */
+typedef struct SgSkinBones { uint32_t id; uint32_t first; uint32_t count; } SgSkinBones;  /* + f32[16*count] */
+typedef struct SgSkinAttach { uint32_t drawable; uint32_t skin; } SgSkinAttach;          /* skin 0 = unskin */
 typedef struct SgTargetCreate { uint32_t id; uint32_t colorTexture; uint32_t depthTexture; uint32_t samples; } SgTargetCreate;
 typedef struct SgReadback { uint32_t requestId; uint32_t target; uint32_t x, y, width, height; } SgReadback;
 typedef struct SgViewCreate { uint32_t id; uint32_t scene; uint32_t target; uint32_t flags; } SgViewCreate;
@@ -335,7 +342,8 @@ enum SgError {
 };
 
 /* Events: a byte stream of SgRecordHeader + payload, core -> caller, drained by sg_events. */
-enum SgEvent { SG_EV_ERROR = 0x0901, SG_EV_READBACK = 0x0902 /* SPEC */, SG_EV_COMPILED = 0x0903 /* SPEC */ };
+enum SgEvent { SG_EV_ERROR = 0x0901, SG_EV_READBACK = 0x0902 /* SPEC */, SG_EV_COMPILED = 0x0903,
+               SG_EV_FRAME_DONE = 0x0904, SG_EV_CONTEXT = 0x0905 };
 typedef struct SgEvError {
     int32_t code;            /* SgError */
     uint32_t op;             /* failing record's op */
@@ -343,6 +351,17 @@ typedef struct SgEvError {
     uint32_t id;             /* first u32 of its payload (usually the id), 0 if none */
     uint32_t messageLength;  /* followed by UTF-8, padded to 4 */
 } SgEvError;
+
+/* C2h events. COMPILED: a MATERIAL_COMPILE request finished (Filament's callback); ms = wall time from the record.
+   FRAME_DONE: the GPU finished frame `frame` (a Filament fence per rendered frame, polled each sg_frame; frames
+   complete in order); latencyMs = from the end of that sg_frame to the sg_frame that saw the fence signalled, so
+   it is quantised to the caller's frame interval. CONTEXT: the GL context was lost (state 1) or restored (0). */
+enum SgStatsFlags { SG_STATS_CULLED = 1 /* visible / visibleTriangles / layerVisible: the core's own frustum test,
+                                            about 0.1 us per drawn drawable on an M1 (frame.html) */ };
+typedef struct SgStatsConfig { uint32_t flags; } SgStatsConfig;
+typedef struct SgEvCompiled { uint32_t material; uint32_t variants; uint32_t frame; float ms; } SgEvCompiled;
+typedef struct SgEvFrameDone { uint32_t frame; float latencyMs; } SgEvFrameDone;
+typedef struct SgEvContext { uint32_t state; uint32_t frame; } SgEvContext;
 
 /* Stats of the last sg_frame. Counts are the core's own bookkeeping of what it submitted to Filament
    (visible drawables whose layers the view draws), before Filament's frustum culling. */
@@ -358,6 +377,32 @@ typedef struct SgStats {
     uint32_t layerDraws[8];  /* draws per layer bit (a drawable on several layers counts in each) */
     uint32_t layerTriangles[8];
     float layerGpuMs[8];     /* [SPEC] -1 */
+    /* --- C2h: culling, timing, GPU progress, memory (appended; offsets above unchanged) --- */
+    uint32_t visible;            /* drawn drawables after the core's own frustum test (as Filament culls: world AABB);
+                                    only with STATS_CONFIG SG_STATS_CULLED, else 0xFFFFFFFF */
+    uint32_t visibleTriangles;
+    uint32_t layerVisible[8];    /* visible draws per layer bit, after the frustum test */
+    float applyMs;               /* sg_frame: applying the packet */
+    float renderMs;              /* sg_frame: Renderer beginFrame/render/endFrame (Filament's CPU side) */
+    float executeMs;             /* sg_frame: Engine::execute (the GL calls, single-threaded builds) */
+    float statsMs;               /* sg_frame: collecting these stats (counts, frustum test if on, fence poll, GPU timer) */
+    uint32_t gpuDoneFrame;       /* highest `frame` the GPU has finished (fence); frame - gpuDoneFrame = backlog */
+    float gpuLatencyMs;          /* that frame's submit-to-seen latency (see SG_EV_FRAME_DONE), -1 none yet */
+    uint32_t gpuPending;         /* fences not yet signalled */
+    uint32_t meshBytes;          /* vertex + index bytes of live meshes (the core's bookkeeping) */
+    uint32_t textureBytes;       /* texel bytes of live textures, mip chains included */
+    uint32_t skinBytes;          /* GPU bytes of live skins (Filament: 16 KiB per skin, whatever its bone count) */
+    uint32_t skins;              /* live skins */
+    uint32_t skinnedDrawables;   /* live drawables with a skin */
+    uint32_t bonesUploaded;      /* bone matrices sent to the GPU last frame */
+    uint32_t programs;           /* GL programs linked since create (platform count; 0xFFFFFFFF = unknown) */
+    uint32_t compilesPending;    /* MATERIAL_COMPILE requests not yet answered */
+    uint32_t contextLost;        /* 1 while the GL context is lost (frames are not rendered) */
+    uint32_t filament[8];        /* Filament's live objects: vertex buffers, index buffers, textures, materials,
+                                    skinning buffers, buffer objects, render targets, views */
+    uint32_t skipped;            /* frames Filament declined since create (beginFrame false: the GPU is 2 frames behind,
+                                    FrameSkipper) - the main GPU-overload signal; frames while the context is lost
+                                    are not counted */
 } SgStats;
 
 /* ---------------- calls ---------------- */

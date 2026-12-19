@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>skygfx lifecycle</title>
+<style>
+  body { margin: 0; background: #111; color: #ddd; font: 13px/1.4 ui-monospace, Menlo, monospace; }
+  canvas { display: block; width: 960px; height: 540px; }
+  #out { padding: 8px 12px; white-space: pre; }
+</style>
+</head>
+<body>
+<canvas id="view" width="960" height="540"></canvas>
+<div id="out">loading…</div>
+<script type="module">
+/* Object lifetime and context loss (C2h).
+   1. The destroy records through packets: MESH / TEXTURE / MATERIAL / MI / DRAWABLE_DESTROY, first refused in the
+      wrong order (IN_USE, nothing destroyed), then applied in the right order (Filament's objects and the GL
+      objects go away), then again (DEAD).
+   2. Churn: ?cycles (default 10,000) create/destroy cycles of all five types (a mesh, a texture, a material from
+      its .filamat, an instance with the texture bound, a drawable), 100 per frame, each batch destroyed the frame
+      after it was drawn (one drawable of each batch visible). Memory is sampled at 1,000 cycles and at the end.
+   3. Context loss: WEBGL_lose_context.loseContext() mid-run: the core reports SG_EV_CONTEXT, keeps applying
+      packets, renders nothing, does not throw. After restoreContext(): the restored event, then the full recovery
+      (destroy the core, create it again on the same canvas, replay the creation stream) draws again. */
+import { createGfx } from '../../src/gfx/gfx.js';
+import { perspective, lookAtModel, r3, fetchBytes, nextFrame, GLC, wrapGL, draws, grab, coverage, report } from './common.js';
+
+const Q = new URLSearchParams(location.search);
+const CYCLES = +Q.get('cycles') || 10000, BATCH = 100;
+const canvas = document.getElementById('view');
+const R = report('lifecycle.html');
+wrapGL();
+
+const octa = () => {
+  const P = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]], F = [[0, 2, 4], [4, 2, 1], [1, 2, 5], [5, 2, 0], [4, 3, 0], [1, 3, 4], [5, 3, 1], [0, 3, 5]];
+  const pos = new Float32Array(72), col = new Uint8Array(96), idx = new Uint16Array(24);
+  F.forEach((f, k) => f.forEach((pi, j) => { const v = k * 3 + j; pos.set(P[pi], v * 3); col.set([200, 120 + 15 * k, 80, 255], v * 4); idx[v] = v; }));
+  return { pos, col, idx };
+};
+const O = octa();
+const bg = [0.05, 0.06, 0.08, 1], bg255 = bg.map((c) => Math.round(c * 255));
+const proj = perspective(45 * Math.PI / 180, 960 / 540, 0.1, 100);
+
+/* the creation stream for one visible object (replayed after a context loss) */
+function scene(gfx, colBytes) {
+  const mesh = gfx.createMesh({ vertexCount: 24, indexCount: 24, attributes: [{ slot: 'position', buffer: 0, type: 'f32x3' }, { slot: 'color', buffer: 1, type: 'u8x4', normalized: true }],
+    buffers: [O.pos, O.col], indices: O.idx, aabb: { center: [0, 0, 0], half: [1, 1, 1] } });
+  const mat = gfx.createMaterial(colBytes), mi = gfx.createInstance(mat); gfx.setParam(mi, 'tint', 'float4', [1, 1, 1, 1]);
+  const d = gfx.createDrawable({ mesh, mi, transform: [2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1] });
+  return { mesh, mat, mi, d };
+}
+const frame = async (gfx, before) => {
+  await nextFrame(); gfx.camera(lookAtModel([0, 1.5, 6], [0, 0, 0]), proj, 0.1, 100); gfx.clear(bg); if (before) before();
+  const d0 = draws(); const r = gfx.frame(); return { r, rendered: gfx.stats().rendered, glDraws: draws() - d0 };
+};
+/* the next frame Filament actually renders (it skips while the GPU is 2 frames behind) */
+const renderedFrame = async (gfx) => { for (let i = 0; i < 10; i++) { const f = await frame(gfx); if (f.rendered) return f; } return { rendered: 0, glDraws: -1 }; };
+const net = (a, b) => (GLC.n[a] || 0) - (GLC.n[b] || 0);
+const glNet = () => ({ buffers: net('createBuffer', 'deleteBuffer'), textures: net('createTexture', 'deleteTexture'), programs: net('createProgram', 'deleteProgram') });
+
+async function main() {
+  let gfx = await createGfx(canvas, { antialias: false });
+  const [colBytes, litBytes] = await Promise.all([fetchBytes('materials/test_color.filamat'), fetchBytes('materials/test_lit.filamat')]);
+  for (let i = 0; i < 3; i++) await frame(gfx);
+  const base = gfx.stats().filament, glBase = glNet();
+
+  /* ---- 1. destroy records ---- */
+  const mesh = gfx.createMesh({ vertexCount: 24, indexCount: 24, attributes: [{ slot: 'position', buffer: 0, type: 'f32x3' }, { slot: 'color', buffer: 1, type: 'u8x4', normalized: true }],
+    buffers: [O.pos, O.col], indices: O.idx, aabb: { center: [0, 0, 0], half: [1, 1, 1] } });
+  const tex = gfx.createTexture({ width: 32, height: 32 }); gfx.textureData(tex, new Uint8Array(32 * 32 * 4).fill(255), { width: 32, height: 32 });
+  const mat = gfx.createMaterial(litBytes), mi = gfx.createInstance(mat);
+  gfx.setParam(mi, 'tint', 'float4', [1, 1, 1, 1]); gfx.setParam(mi, 'sunDir', 'float3', [0, 1, 0]); gfx.setTexture(mi, 'albedo', tex);
+  const matC = gfx.createMaterial(colBytes), miC = gfx.createInstance(matC); gfx.setParam(miC, 'tint', 'float4', [1, 1, 1, 1]);
+  const d = gfx.createDrawable({ mesh, mi: miC, transform: [2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1] });
+  const d2 = gfx.createDrawable({ mesh, mi, transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3, 0, 0, 1] });
+  R.check('create', gfx.flush() === 0);
+  const f1 = await renderedFrame(gfx); await frame(gfx);
+  const live = gfx.stats().filament;
+  let k = gfx.errors.length;
+  gfx.destroyMesh(mesh); gfx.destroyInstance(mi); gfx.destroyMaterial(mat); gfx.destroyTexture(tex);
+  const refused = gfx.flush(), codes = gfx.errors.slice(k).map((e) => e.code);
+  const f2 = await renderedFrame(gfx);
+  R.check('wrong order: MESH, MI, MATERIAL, TEXTURE_DESTROY refused (IN_USE), still drawn', refused === 4 && codes.every((c) => c === 'IN_USE') && f2.glDraws === f1.glDraws && f1.glDraws === 2,
+    `${codes.join(' ')}; GL draws ${f1.glDraws} -> ${f2.glDraws}`);
+  R.data.refusals = gfx.errors.slice(k).map((e) => e.message);
+  gfx.destroyDrawable(d); gfx.destroyDrawable(d2); gfx.destroyInstance(mi); gfx.destroyInstance(miC); gfx.destroyMaterial(mat); gfx.destroyMaterial(matC); gfx.destroyTexture(tex); gfx.destroyMesh(mesh);
+  const applied = gfx.flush();
+  const f3 = await renderedFrame(gfx); await frame(gfx); await frame(gfx);
+  const after = gfx.stats().filament, glAfter = glNet();
+  R.check('right order: all 8 destroys apply, nothing drawn', applied === 0 && f3.glDraws === 0, `failed ${applied}`);
+  R.check('Filament objects back to the baseline', after.vertexBuffers === base.vertexBuffers && after.indexBuffers === base.indexBuffers && after.textures === base.textures && after.materials === base.materials,
+    `live ${JSON.stringify(live)} -> ${JSON.stringify(after)} (baseline ${JSON.stringify(base)})`);
+  R.check('GL objects released (textures and programs back to the baseline; buffers within 1: one Filament creates lazily on the first draw)', glAfter.buffers - glBase.buffers <= 1 && glAfter.textures === glBase.textures && glAfter.programs === glBase.programs,
+    `GL net now ${JSON.stringify(glAfter)}, baseline ${JSON.stringify(glBase)}`);
+  k = gfx.errors.length;
+  gfx.packet.begin(0x0141).u32(d).end(); gfx.packet.begin(0x0103).u32(mesh).end(); /* (raw records: gfx.js already released these ids) */
+  gfx.flush();
+  R.check('destroying again: DEAD', gfx.errors.slice(k).map((e) => e.code).join() === 'DEAD,DEAD');
+
+  /* ---- 2. churn ---- */
+  const sample = () => ({ heapMB: r3(gfx.module.HEAPU8.length / 1048576), jsHeapMB: performance.memory ? r3(performance.memory.usedJSHeapSize / 1048576) : null, filament: gfx.stats().filament, gl: glNet(), core: (({ meshBytes, textureBytes, drawables }) => ({ meshBytes, textureBytes, drawables }))(gfx.stats()) });
+  const texData = new Uint8Array(16 * 16 * 4).fill(180);
+  let prev = [], cycles = 0, s1000 = null, churnFailed = 0, maxFrameMs = 0; const t0 = performance.now();
+  while (cycles < CYCLES) {
+    const a = performance.now();
+    const res = await frame(gfx, () => {
+      for (const o of prev) { gfx.destroyDrawable(o.d); gfx.destroyInstance(o.mi); gfx.destroyMaterial(o.mat); gfx.destroyTexture(o.tex); gfx.destroyMesh(o.mesh); }
+      prev = [];
+      for (let i = 0; i < BATCH && cycles < CYCLES; i++, cycles++) {
+        const m = gfx.createMesh({ vertexCount: 24, indexCount: 24, attributes: [{ slot: 'position', buffer: 0, type: 'f32x3' }, { slot: 'color', buffer: 1, type: 'u8x4', normalized: true }],
+          buffers: [O.pos, O.col], indices: O.idx, aabb: { center: [0, 0, 0], half: [1, 1, 1] } });
+        const t = gfx.createTexture({ width: 16, height: 16 }); gfx.textureData(t, texData, { width: 16, height: 16 });
+        const ma = gfx.createMaterial(litBytes), ins = gfx.createInstance(ma);
+        gfx.setParam(ins, 'tint', 'float4', [1, 0.8, 0.6, 1]); gfx.setParam(ins, 'sunDir', 'float3', [0, 1, 0]); gfx.setTexture(ins, 'albedo', t);
+        const dr = gfx.createDrawable({ mesh: m, mi: ins, hidden: i !== 0, transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, (cycles % 7) - 3, 0, 0, 1] });
+        prev.push({ mesh: m, tex: t, mat: ma, mi: ins, d: dr });
+      }
+    });
+    churnFailed += res.r; maxFrameMs = Math.max(maxFrameMs, performance.now() - a);
+    if (cycles === 1000) s1000 = sample();
+  }
+  const end = await frame(gfx, () => { for (const o of prev) { gfx.destroyDrawable(o.d); gfx.destroyInstance(o.mi); gfx.destroyMaterial(o.mat); gfx.destroyTexture(o.tex); gfx.destroyMesh(o.mesh); } prev = []; });
+  for (let i = 0; i < 3; i++) await frame(gfx);
+  const sEnd = sample(), churnMs = performance.now() - t0;
+  R.data.churn = { cycles, batch: BATCH, ms: r3(churnMs), maxFrameMs: r3(maxFrameMs), at1000: s1000, atEnd: sEnd, failed: churnFailed + end.r };
+  R.check(`${cycles} create/destroy cycles of 5 object types: no record failed`, churnFailed + end.r === 0, `failed ${churnFailed + end.r}`);
+  R.check('wasm heap stable from 1,000 to all cycles', sEnd.heapMB === s1000.heapMB, `${s1000.heapMB} MB -> ${sEnd.heapMB} MB`);
+  R.check('Filament objects back to the baseline after the churn', JSON.stringify(sEnd.filament) === JSON.stringify(after), JSON.stringify(sEnd.filament));
+  R.check('GL objects back to the baseline after the churn', JSON.stringify(sEnd.gl) === JSON.stringify(glAfter), `GL net ${JSON.stringify(sEnd.gl)}`);
+  R.check('core bookkeeping back to 0 bytes, 0 drawables', sEnd.core.meshBytes === 0 && sEnd.core.textureBytes === 0 && sEnd.core.drawables === 0, JSON.stringify(sEnd.core));
+
+  /* ---- 3. context loss ---- */
+  let S = scene(gfx, colBytes); gfx.flush();
+  for (let i = 0; i < 3; i++) await frame(gfx);
+  const before = grab(canvas), covBefore = coverage(before, 300, 660, bg255);
+  const ext = canvas.getContext('webgl2').getExtension('WEBGL_lose_context');
+  let threw = null;
+  ext.loseContext();
+  const lostRows = [];
+  try {
+    for (let i = 0; i < 10; i++) {
+      lostRows.push(await frame(gfx, () => { if (i === 3) { const m = gfx.createMesh({ vertexCount: 24, indexCount: 24, attributes: [{ slot: 'position', buffer: 0, type: 'f32x3' }], buffers: [O.pos], indices: O.idx }); gfx.createDrawable({ mesh: m, mi: S.mi }); } }));
+    }
+  } catch (e) { threw = String(e); }
+  const ev = gfx.events.filter((e) => e.type === 'context');
+  const sl = gfx.stats();
+  R.check('context lost: SG_EV_CONTEXT (lost) and stats.contextLost', ev.length >= 1 && ev[0].lost && sl.contextLost, JSON.stringify(ev));
+  R.check('while lost: sg_frame does not throw, records still apply, no frame begun', !threw && lostRows.every((r) => r.r === 0 && !r.rendered), threw || `returns ${lostRows.map((r) => r.r).join('')}, rendered ${lostRows.map((r) => r.rendered).join('')}`);
+  ext.restoreContext();
+  let waited = 0; while (!gfx.events.some((e) => e.type === 'context' && !e.lost) && waited < 120) { await frame(gfx); waited++; }
+  R.check('context restored: SG_EV_CONTEXT (restored)', gfx.events.some((e) => e.type === 'context' && !e.lost), `after ${waited} frames`);
+  for (let i = 0; i < 3; i++) await frame(gfx);
+  const stale = grab(canvas), covStale = coverage(stale, 300, 660, bg255);
+  let renderedAfterRestore = 0; for (let i = 0; i < 30; i++) renderedAfterRestore += (await frame(gfx)).rendered;
+  R.data.afterRestoreWithoutRecovery = { coverage: r3(covStale), renderedOf30: renderedAfterRestore, skipped: gfx.stats().skipped };
+  R.check('without recovery the old core renders nothing after the restore (its GL objects and fences died with the context)', renderedAfterRestore === 0, `rendered ${renderedAfterRestore}/30`);
+  /* full recovery: a new core on the same canvas, then replay the creation stream */
+  let recovered = null;
+  try {
+    const rc = gfx.destroy();
+    gfx = await createGfx(canvas, { antialias: false });
+    S = scene(gfx, colBytes); const f = gfx.flush();
+    for (let i = 0; i < 3; i++) await frame(gfx);
+    const img = grab(canvas);
+    recovered = { destroyRc: rc, failed: f, coverage: r3(coverage(img, 300, 660, bg255)), before: r3(covBefore) };
+  } catch (e) { recovered = { error: String(e.stack || e) }; }
+  R.data.recovery = recovered;
+  R.check('full recovery (destroy, create on the same canvas, replay) draws the scene again', recovered && !recovered.error && recovered.failed === 0 && Math.abs(recovered.coverage - covBefore) < 0.01 && covBefore > 0.05,
+    JSON.stringify(recovered));
+
+  const c = R.data.churn;
+  R.line(`churn: ${c.cycles} cycles in ${c.ms} ms (max frame ${c.maxFrameMs} ms); at 1,000: heap ${c.at1000.heapMB} MB, JS heap ${c.at1000.jsHeapMB} MB; at end: heap ${c.atEnd.heapMB} MB, JS heap ${c.atEnd.jsHeapMB} MB`);
+  R.line(`after restore, before recovery: canvas coverage ${R.data.afterRestoreWithoutRecovery.coverage} (scene ${r3(covBefore)}), frames rendered ${R.data.afterRestoreWithoutRecovery.renderedOf30}/30`);
+  window.__teardown = () => { try { return { rc: gfx.destroy(), threw: false }; } catch (e) { return { threw: true, error: String(e) }; } };
+  R.done();
+}
+main().catch((e) => R.fail(e));
+</script>
+</body>
+</html>

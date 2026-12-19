@@ -1,0 +1,23 @@
+material {
+    name : sg_test_heavy,
+    shadingModel : unlit,
+    culling : none,
+    requires : [ uv0 ],
+    parameters : [
+        { type : float, name : work }
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, ssr, stereo ]
+}
+
+fragment {
+    /* GPU load for frame.html's backlog test: `work` iterations of transcendental maths per pixel (a tile-based GPU
+       removes opaque overdraw, so stacked layers alone do not load it). */
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec2 uv = getUV0();
+        float a = uv.x, b = uv.y;
+        int n = int(materialParams.work);
+        for (int i = 0; i < n; i++) { a = sin(a * 1.7 + b); b = cos(b * 1.3 - a); }
+        material.baseColor = vec4(0.2 + 0.1 * a, 0.25 + 0.1 * b, 0.35, 1.0);
+    }
+}

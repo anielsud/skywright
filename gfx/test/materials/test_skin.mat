@@ -1,0 +1,37 @@
+material {
+    name : sg_test_skin,
+    shadingModel : unlit,
+    culling : back,
+    requires : [ color, custom0 ],
+    parameters : [
+        { type : float4, name : tint },
+        { type : float3, name : sunDir }
+    ],
+    variables : [ normalWS ]
+}
+
+vertex {
+    /* Skinned test material (C2g). Filament skins the position itself (getPosition() in the SKN variant). Our Low
+       materials carry their normal in custom0, which Filament does not skin, so the material does it with the same
+       bone palette: skinNormal() and the mesh_bone_* inputs exist only in the SKN variant (Filament's
+       surface_getters.vs; internal names, re-check them on a Filament upgrade). Nothing else is declared: matc
+       compiles the SKN variant for every material unless variantFilter lists skinning. */
+    void materialVertex(inout MaterialVertexInputs material) {
+        vec3 n = getCustom0().xyz;
+#if defined(VARIANT_HAS_SKINNING_OR_MORPHING)
+        if ((object_uniforms_flagsChannels & FILAMENT_OBJECT_SKINNING_ENABLED_BIT) != 0) {
+            skinNormal(n, mesh_bone_indices, mesh_bone_weights);
+        }
+#endif
+        material.normalWS = vec4(getWorldFromModelNormalMatrix() * n, 0.0);
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec3 n = normalize(variable_normalWS.xyz);
+        float l = 0.25 + 0.75 * max(dot(n, normalize(materialParams.sunDir)), 0.0);
+        material.baseColor = vec4(materialParams.tint.rgb * getColor().rgb * l, 1.0);
+    }
+}

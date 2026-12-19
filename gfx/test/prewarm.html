@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>skygfx pre-warm</title>
+<style>
+  body { margin: 0; background: #111; color: #ddd; font: 13px/1.4 ui-monospace, Menlo, monospace; }
+  canvas { display: block; width: 960px; height: 540px; }
+  #out { padding: 8px 12px; white-space: pre; }
+</style>
+</head>
+<body>
+<canvas id="view" width="960" height="540"></canvas>
+<div id="out">loading…</div>
+<script type="module">
+/* Material pre-warm (C2h): what MATERIAL_COMPILE (Material::compile) and a first draw really do in Chrome.
+   24 distinct unlit materials (gfx/build/05_prewarm_materials.sh), one quad each, all hidden at first. The page
+   wraps WebGL2 to count linkProgram / compileShader per frame and the time spent inside the calls that can block
+   (getProgramParameter, getShaderParameter), and times every frame.
+     A. cold: 8 materials are shown with no pre-warm, all in one frame.
+     B. pre-warm: MATERIAL_COMPILE for the other 16, frames run (nothing new drawn) until 16 COMPILED events have
+        arrived; then all 16 are shown in one frame.
+   ?mode=async (default): Chrome as it is (KHR_parallel_shader_compile present, so Filament compiles ASYNCHRONOUSLY).
+   ?mode=sync: the page hides KHR_parallel_shader_compile from the core before it starts, as on the tablet's Adreno
+   619, so Filament falls back to SYNCHRONOUS amortized compilation (one program per 17 ticks). */
+import { createGfx } from '../../src/gfx/gfx.js';
+import { perspective, lookAtModel, pct, r3, fetchBytes, nextFrame, GLC, wrapGL, draws, grab, px, report } from './common.js';
+
+const Q = new URLSearchParams(location.search);
+const MODE = Q.get('mode') || 'async', NMAT = 24, COLD = 8, MAXF = +Q.get('maxFrames') || 1500;
+const canvas = document.getElementById('view');
+const R = report(`prewarm.html (${MODE})`);
+
+const P = WebGL2RenderingContext.prototype, HIDE = 'KHR_parallel_shader_compile';
+if (MODE === 'sync') {
+  const se = P.getSupportedExtensions, ge = P.getExtension;
+  P.getSupportedExtensions = function () { return se.call(this).filter((e) => e !== HIDE); };
+  P.getExtension = function (n) { return n === HIDE ? null : ge.call(this, n); };
+}
+wrapGL();
+const linkStat = () => ({ links: GLC.n.linkProgram || 0, shaders: GLC.n.compileShader || 0,
+  glMs: (GLC.ms.linkProgram || 0) + (GLC.ms.compileShader || 0) + (GLC.ms.getProgramParameter || 0) + (GLC.ms.getShaderParameter || 0) + (GLC.ms.useProgram || 0) });
+
+async function main() {
+  const compiled = [];
+  /* ?core=<url of a skygfx.js>: another build (e.g. SG_DEFS=-DSG_FILAMENT_DEFAULT_COMPILE); ?dir=: another material set */
+  const gfx = await createGfx(canvas, { antialias: false, ...(Q.get('core') ? { moduleUrl: new URL(Q.get('core'), location.href).href } : {}), onEvent:(e) => { if (e.type === 'compiled') compiled.push({ ...e, at: performance.now() }); } });
+  const gl = canvas.getContext('webgl2');
+  const exts = gl.getSupportedExtensions();
+  R.data.extensions = { parallelCompile: exts.includes(HIDE), timerQuery: exts.includes('EXT_disjoint_timer_query_webgl2') };
+  R.check(`mode ${MODE}: KHR_parallel_shader_compile ${MODE === 'sync' ? 'hidden' : 'visible'} to the core`, R.data.extensions.parallelCompile === (MODE !== 'sync'));
+
+  const bytes = await Promise.all(Array.from({ length: NMAT }, (_, i) => fetchBytes(`${Q.get('dir') || 'materials/prewarm'}/pw_${String(i).padStart(2, '0')}.filamat`)));
+  /* a unit quad, uv0 f32x2 */
+  const pos = new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]), uv = new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]);
+  const quad = gfx.createMesh({ vertexCount: 4, indexCount: 6, attributes: [{ slot: 'position', buffer: 0, type: 'f32x3' }, { slot: 'uv0', buffer: 1, type: 'f32x2' }],
+    buffers: [pos, uv], indices: new Uint16Array([0, 1, 2, 0, 2, 3]), aabb: { center: [0, 0, 0], half: [0.5, 0.5, 0.01] } });
+  GLC.reset();
+  const mats = bytes.map((b) => gfx.createMaterial(b));
+  const tiles = mats.map((m, i) => {
+    const mi = gfx.createInstance(m); gfx.setParam(mi, 'tint', 'float4', [0.4 + 0.6 * ((i * 7) % 5) / 4, 0.4 + 0.6 * ((i * 3) % 4) / 3, 0.9, 1]);
+    const x = (i % 6) - 2.5, y = 1.5 - ((i / 6) | 0);
+    return { mi, d: gfx.createDrawable({ mesh: quad, mi, hidden: true, transform: [1.1, 0, 0, 0, 0, 1.1, 0, 0, 0, 0, 1, 0, x * 1.25, y * 1.25, 0, 1] }), x, y };
+  });
+  const tCreate0 = performance.now(); const createFailed = gfx.flush(); const createMs = performance.now() - tCreate0;
+  const atCreate = linkStat();
+  R.check(`${NMAT} materials, instances, drawables created`, createFailed === 0, `failed ${createFailed}`);
+  R.data.create = { ms: r3(createMs), ...atCreate, glMs: r3(atCreate.glMs) };
+
+  const proj = perspective(45 * Math.PI / 180, canvas.width / canvas.height, 0.1, 100), bg = [0.05, 0.05, 0.07, 1];
+  const W = canvas.width, H = canvas.height;
+  /* tile i's centre on screen (camera at z 9 looking at the origin, fov 45) */
+  const screen = (t) => { const f = 1 / Math.tan(22.5 * Math.PI / 180), z = 9; return [Math.round(W / 2 + (t.x * 1.25 * f / (W / H)) / z * W / 2), Math.round(H / 2 - (t.y * 1.25 * f) / z * H / 2)]; };
+  const shown = (img, t) => { const p = px(img, ...screen(t)); return Math.abs(p[0] - 13) + Math.abs(p[1] - 13) + Math.abs(p[2] - 18) > 40; };
+  let last = performance.now();
+  const frame = async (before) => {
+    await nextFrame(); const t0 = performance.now(); const interval = t0 - last; last = t0;
+    gfx.camera(lookAtModel([0, 0, 9], [0, 0, 0]), proj, 0.1, 100); gfx.clear(bg);
+    if (before) before();
+    GLC.reset(); const a = performance.now(); gfx.frame(); const ms = performance.now() - a;
+    const s = gfx.stats(), l = linkStat();
+    const top = Object.entries(GLC.ms).sort((x, y) => y[1] - x[1]).slice(0, 3).map(([k, v]) => `${k} ${r3(v)}`).join(', ');
+    return { ms, interval, rendered: s.rendered, draws: draws(), ...l, programs: s.programs, top };
+  };
+  const summary = (rows) => ({ frames: rows.length, links: rows.reduce((s, r) => s + r.links, 0), maxLinksInAFrame: Math.max(0, ...rows.map((r) => r.links)),
+    framesWithLinks: rows.filter((r) => r.links).length, frameMsMax: r3(Math.max(...rows.map((r) => r.ms))), frameMsP50: r3(pct(rows.map((r) => r.ms), 0.5)),
+    intervalMax: r3(Math.max(...rows.map((r) => r.interval))), glMsMax: r3(Math.max(...rows.map((r) => r.glMs))), skipped: rows.filter((r) => !r.rendered).length });
+
+  /* baseline: nothing visible */
+  const base = []; for (let i = 0; i < 20; i++) base.push(await frame());
+  R.data.baseline = summary(base.slice(5));
+
+  /* ---- A. cold: show 8 never-drawn materials in one frame ---- */
+  const cold = [];
+  const showCold = () => gfx.visibility(tiles.slice(0, COLD).map((t) => t.d), true);
+  const a0 = await frame(showCold); const imgA = grab(canvas); cold.push(a0);
+  const coldDrawnFirst = tiles.slice(0, COLD).filter((t) => shown(imgA, t)).length;
+  for (let i = 0; i < 60; i++) cold.push(await frame());
+  const imgA2 = grab(canvas), coldDrawnLater = tiles.slice(0, COLD).filter((t) => shown(imgA2, t)).length;
+  R.data.cold = { firstFrame: { ms: r3(a0.ms), interval: r3(a0.interval), links: a0.links, shaders: a0.shaders, glMs: r3(a0.glMs), draws: a0.draws, tilesOnScreen: coldDrawnFirst },
+    after60: { tilesOnScreen: coldDrawnLater }, ...summary(cold), perFrameLinks: cold.map((r) => r.links).join('') };
+  R.check('cold: all 8 first-drawn materials reach the screen within 60 frames', coldDrawnLater === COLD, `${coldDrawnFirst} on the first frame, ${coldDrawnLater} after 60`);
+
+  /* ---- B. pre-warm 16, then draw them ---- */
+  const warmSet = tiles.slice(COLD);
+  const tReq = performance.now();
+  for (const t of warmSet) gfx.compileMaterial(mats[tiles.indexOf(t)]);
+  GLC.reset(); const reqFailed = gfx.flush(); const atReq = linkStat();
+  R.check('MATERIAL_COMPILE records apply', reqFailed === 0, `failed ${reqFailed}`);
+  const warm = [];
+  while (compiled.length < warmSet.length && warm.length < MAXF) warm.push(await frame());
+  const WAIT = +Q.get('wait') || 0; /* extra frames after the last COMPILED event before drawing */
+  for (let i = 0; i < WAIT; i++) warm.push(await frame());
+  const allIn = compiled.length === warmSet.length, tAll = performance.now() - tReq, framesToCompiled = warm.length;
+  R.check('a COMPILED event arrives for every request', allIn, `${compiled.length}/${warmSet.length} after ${warm.length} frames`);
+  const evFrames = compiled.map((e) => e.frame);
+  const linksDuringWarm = warm.reduce((s, r) => s + r.links, 0) + atReq.links;
+  /* then show them all in one frame */
+  const b0 = await frame(() => gfx.visibility(warmSet.map((t) => t.d), true)); const imgB = grab(canvas);
+  const warmDrawnFirst = warmSet.filter((t) => shown(imgB, t)).length;
+  const after = []; for (let i = 0; i < 20; i++) after.push(await frame());
+  R.data.prewarm = { requestFlush: { links: atReq.links, glMs: r3(atReq.glMs) }, framesUntilAllCompiled: framesToCompiled, msUntilAllCompiled: r3(tAll),
+    eventMs: compiled.map((e) => r3(e.ms)), eventCoreFrames: evFrames, linksWhileWarming: linksDuringWarm, ...summary(warm.length ? warm : [b0]),
+    perFrameLinks: warm.map((r) => r.links).join('').replace(/0{20,}/g, (z) => `[${z.length}x0]`),
+    firstDrawFrame: { ms: r3(b0.ms), interval: r3(b0.interval), links: b0.links, glMs: r3(b0.glMs), top: b0.top, draws: b0.draws, tilesOnScreen: warmDrawnFirst }, after: summary(after) };
+  R.check('pre-warmed: all 16 drawn on their first frame', warmDrawnFirst === warmSet.length, `${warmDrawnFirst}/16`);
+  R.check('pre-warmed: their first frame links no program', b0.links === 0 && after.every((r) => r.links === 0), `links ${b0.links} then ${after.reduce((s, r) => s + r.links, 0)}`);
+  const st = gfx.stats();
+  R.check('stats.programs counts the links the page saw', st.programs >= linksDuringWarm + R.data.cold.links, `core ${st.programs}, page: create ${atCreate.links} + cold ${R.data.cold.links} + warm ${linksDuringWarm}`);
+  R.data.programsTotal = st.programs;
+
+  const c = R.data.cold, w = R.data.prewarm;
+  R.line(`create ${NMAT} materials: ${R.data.create.ms} ms, ${R.data.create.links} links   baseline frame ${R.data.baseline.frameMsP50} ms`);
+  R.line(`A cold 8 in one frame: that frame ${c.firstFrame.ms} ms (rAF interval ${c.firstFrame.interval}), links ${c.firstFrame.links}, GL ${c.firstFrame.glMs} ms (${cold[0].top}), tiles on screen ${c.firstFrame.tilesOnScreen}/8; links per frame ${c.perFrameLinks.slice(0, 61)}; max frame ${c.frameMsMax} ms`);
+  R.line(`B pre-warm 16: request ${w.requestFlush.links} links; ${w.framesUntilAllCompiled} frames / ${w.msUntilAllCompiled} ms until all COMPILED; links while warming ${w.linksWhileWarming}, max/frame ${w.maxLinksInAFrame}, max frame ${w.frameMsMax} ms, max interval ${w.intervalMax}`);
+  R.line(`  per-frame links ${w.perFrameLinks.slice(0, 200)}`);
+  R.line(`  then (after ${WAIT} more frames) all 16 in one frame: ${w.firstDrawFrame.ms} ms, links ${w.firstDrawFrame.links}, tiles ${w.firstDrawFrame.tilesOnScreen}/16; slowest GL calls: ${w.firstDrawFrame.top}`);
+  R.line(`  frames while warming (ms): ${warm.slice(0, 40).map((r) => r3(r.ms)).join(' ')}`);
+  window.__teardown = () => { try { return { rc: gfx.destroy(), threw: false }; } catch (e) { return { threw: true, error: String(e) }; } };
+  R.done();
+}
+main().catch((e) => R.fail(e));
+</script>
+</body>
+</html>

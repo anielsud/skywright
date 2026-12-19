@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>skygfx frame stats</title>
+<style>
+  body { margin: 0; background: #111; color: #ddd; font: 13px/1.4 ui-monospace, Menlo, monospace; }
+  canvas { display: block; width: 1280px; height: 720px; }
+  #out { padding: 8px 12px; white-space: pre; }
+</style>
+</head>
+<body>
+<canvas id="view" width="1280" height="720"></canvas>
+<div id="out">loading…</div>
+<script type="module">
+/* Stats, timing and GPU progress (C2h). N cubes on 4 layers (buildings 1, ground 2, trees 4, props 8), a camera
+   that leaves part of the grid off screen, then a GPU-heavy overdraw mesh to make the GPU fall behind.
+   Checks: the core's after-culling counts equal the draws and triangles WebGL received; per-layer counts; turning a
+   layer off removes exactly its draws; the CPU split adds up; memory bookkeeping matches what was created; the
+   frame fence: FRAME_DONE events in order, gpuDoneFrame trailing frame by about 2 at light load and the backlog
+   and Filament's frame skipping when the GPU is behind; GPU time from the platform timer when the context has one.
+   Also measures what collecting stats costs at ?n (default 1200) and at 5,000 drawables.   ?n=1200&frames=240 */
+import { createGfx } from '../../src/gfx/gfx.js';
+import { perspective, lookAtModel, norm, pct, r3, fetchBytes, nextFrame, GLC, wrapGL, draws, report } from './common.js';
+
+const Q = new URLSearchParams(location.search);
+const N = +Q.get('n') || 1200, FRAMES = +Q.get('frames') || 240;
+const canvas = document.getElementById('view');
+const R = report('frame.html');
+wrapGL();
+
+function cubeMesh() { /* position f32x3 + normal i8x4 + uv f16x2 interleaved: as index.html, uv left 0 */
+  const faces = [[[1, 0, 0], [0, 1, 0], [0, 0, 1]], [[-1, 0, 0], [0, 1, 0], [0, 0, -1]], [[0, 1, 0], [0, 0, 1], [1, 0, 0]],
+                 [[0, -1, 0], [0, 0, -1], [1, 0, 0]], [[0, 0, 1], [0, 1, 0], [-1, 0, 0]], [[0, 0, -1], [0, 1, 0], [1, 0, 0]]];
+  const vb = new ArrayBuffer(24 * 20), dv = new DataView(vb), idx = new Uint16Array(36); let v = 0, i = 0;
+  for (const [n, u, w] of faces) {
+    const base = v;
+    for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const o = v * 20; dv.setFloat32(o, (n[0] + a * w[0] + b * u[0]) * 0.5, true); dv.setFloat32(o + 4, (n[1] + a * w[1] + b * u[1]) * 0.5, true); dv.setFloat32(o + 8, (n[2] + a * w[2] + b * u[2]) * 0.5, true);
+      dv.setInt8(o + 12, n[0] * 127); dv.setInt8(o + 13, n[1] * 127); dv.setInt8(o + 14, n[2] * 127); v++;
+    }
+    idx.set([base, base + 2, base + 1, base, base + 3, base + 2], i); i += 6;
+  }
+  return { vb: new Uint8Array(vb), idx };
+}
+/* GPU load: one big quad in front of the camera with test_heavy.mat (`work` iterations per pixel) */
+function heavyQuad() {
+  const s = 60, z = 0;
+  return { pos: new Float32Array([-s, -s, z, s, -s, z, s, s, z, -s, s, z]), uv: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), idx: new Uint32Array([0, 1, 2, 0, 2, 3]) };
+}
+
+async function main() {
+  const gfx = await createGfx(canvas, { antialias: false });
+  const [litBytes, colBytes] = await Promise.all([fetchBytes('materials/test_lit.filamat'), fetchBytes('materials/test_heavy.filamat')]);
+  const c = cubeMesh();
+  const cube = gfx.createMesh({ vertexCount: 24, indexCount: 36, attributes: [
+    { slot: 'position', type: 'f32x3', offset: 0, stride: 20 }, { slot: 'custom0', type: 'i8x4', normalized: true, offset: 12, stride: 20 },
+    { slot: 'uv0', type: 'f16x2', offset: 16, stride: 20 }], buffers: [c.vb], indices: c.idx, aabb: { center: [0, 0, 0], half: [0.5, 0.5, 0.5] } });
+  const tex = gfx.createTexture({ width: 64, height: 64 }); gfx.textureData(tex, new Uint8Array(64 * 64 * 4).fill(200), { width: 64, height: 64 });
+  const tex2 = gfx.createTexture({ width: 256, height: 128, levels: 9 }); gfx.textureData(tex2, new Uint8Array(256 * 128 * 4).fill(90), { width: 256, height: 128 });
+  const lit = gfx.createMaterial(litBytes), colm = gfx.createMaterial(colBytes);
+  const sun = norm([0.4, 0.8, 0.45]);
+  const mis = [[1, 1, 1, 1], [0.6, 0.9, 0.5, 1], [0.5, 0.8, 0.3, 1], [1, 0.6, 0.4, 1]].map((t) => { const mi = gfx.createInstance(lit); gfx.setParam(mi, 'tint', 'float4', t); gfx.setParam(mi, 'sunDir', 'float3', sun); gfx.setTexture(mi, 'albedo', tex); return mi; });
+  const W = Math.ceil(Math.sqrt(N * 16 / 9)), items = [];
+  const mkGrid = (n, base = 0) => { for (let i = base; i < base + n; i++) {
+    const gx = i % W, gz = (i / W) | 0, layer = i % 4;
+    items.push(gfx.createDrawable({ mesh: cube, mi: mis[layer], layers: 1 << layer, transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, (gx - W / 2) * 2.2, 0, (gz - N / W / 2) * 2.2, 1] }));
+  } };
+  mkGrid(N);
+  const ov = heavyQuad(), WORK = +Q.get('work') || 1500;
+  const miOv = gfx.createInstance(colm); gfx.setParam(miOv, 'work', 'float', WORK);
+  const meshOv = gfx.createMesh({ vertexCount: 4, indexCount: 6, indexType: 'u32', attributes: [{ slot: 'position', buffer: 0, type: 'f32x3' }, { slot: 'uv0', buffer: 1, type: 'f32x2' }],
+    buffers: [ov.pos, ov.uv], indices: ov.idx, aabb: { center: [0, 0, 0], half: [60, 60, 0.1] } });
+  gfx.statsConfig({ culled: true });
+  const setupFailed = gfx.flush();
+  R.check('setup applies', setupFailed === 0, `failed ${setupFailed}`);
+
+  /* memory bookkeeping vs what was created */
+  const s0 = gfx.stats();
+  const wantMesh = 24 * 20 + 36 * 2 + ov.pos.byteLength + ov.uv.byteLength + ov.idx.byteLength;
+  let wantTex = 64 * 64 * 4; for (let l = 0; l < 9; l++) wantTex += Math.max(1, 256 >> l) * Math.max(1, 128 >> l) * 4;
+  R.check('meshBytes / textureBytes match what was created', s0.meshBytes === wantMesh && s0.textureBytes === wantTex, `mesh ${s0.meshBytes} (want ${wantMesh}), texture ${s0.textureBytes} (want ${wantTex})`);
+  R.check('Filament object counts are reported', s0.filament.vertexBuffers >= 2 && s0.filament.textures >= 2 && s0.filament.materials >= 2, JSON.stringify(s0.filament));
+
+  const proj = perspective(50 * Math.PI / 180, canvas.width / canvas.height, 0.5, 500);
+  const camModel = (t) => lookAtModel([Math.sin(t * 0.3) * 20 + 25, 16, 30], [10, 0, -5]);
+  const camera = (t) => gfx.camera(camModel(t), proj, 0.5, 500); /* off-centre: part of the grid is culled */
+  const doneEv = [];
+  const run = async (frames, { before = null, ov = false } = {}) => {
+    const rows = []; let last = performance.now();
+    for (let f = 0; f < frames; f++) {
+      await nextFrame(); const now = performance.now(), interval = now - last; last = now;
+      camera(now / 1000); gfx.clear([0.06, 0.07, 0.09, 1]); if (before) before(f);
+      gfx.xformList([ovD], new Float32Array(camModel(now / 1000).map((v, i) => i === 12 || i === 13 || i === 14 ? v - camModel(now / 1000)[8 + (i - 12)] * 2 : v)));
+      GLC.reset(); const a = performance.now(); gfx.frame(); const ms = performance.now() - a;
+      const s = gfx.stats();
+      for (const e of gfx.events.splice(0)) if (e.type === 'frameDone') doneEv.push(e);
+      rows.push({ ms, interval, s, gl: { draws: draws(), tris: Math.round(GLC.tris) } });
+    }
+    return rows;
+  };
+  /* in front of the camera: placed each frame (the camera moves) */
+  const ovD = gfx.createDrawable({ mesh: meshOv, mi: miOv, hidden: true, order: 0, culling: false });
+  gfx.flush();
+  const light = await run(FRAMES);
+  const okRows = light.filter((r) => r.s.rendered);
+  const matchDraws = okRows.filter((r) => r.s.visible === r.gl.draws && r.s.visibleTriangles === r.gl.tris).length;
+  const last = light[light.length - 1];
+  R.check('after-culling counts = what WebGL drew, every rendered frame', matchDraws === okRows.length && last.s.visible < last.s.draws,
+    `${matchDraws}/${okRows.length} frames; last: visible ${last.s.visible} of ${last.s.draws} submitted, GL draws ${last.gl.draws}, triangles ${last.s.visibleTriangles} vs GL ${last.gl.tris}`);
+  const lv = last.s.layerVisible;
+  R.check('per-layer visible counts add up', lv.slice(0, 4).reduce((a, b) => a + b, 0) === last.s.visible && lv[0] > 0 && lv[3] > 0, `layers ${lv.slice(0, 4).join(' / ')}`);
+  /* turn off layer 2 (ground): exactly its draws go */
+  const off = await run(3, { before: (f) => { if (f === 0) gfx.viewLayers(0xff & ~2); } });
+  const o = off[2];
+  R.check('VIEW_LAYERS without layer 2 removes exactly its draws', o.gl.draws === o.s.visible && o.s.layerVisible[1] === 0 && Math.abs(o.s.visible - (last.s.visible - lv[1])) <= lv[1] * 0.1 + 2,
+    `visible ${o.s.visible}, GL ${o.gl.draws}, layer-2 visible ${o.s.layerVisible[1]}`);
+  gfx.viewLayers(0xff);
+  /* CPU split */
+  const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+  const sum = okRows.map((r) => r.s.applyMs + r.s.renderMs + r.s.executeMs + r.s.statsMs), cpu = okRows.map((r) => r.s.cpuMs);
+  R.check('apply + render + execute + stats = cpuMs (within 0.15 ms mean)', Math.abs(mean(sum) - mean(cpu)) < 0.15, `means: split ${r3(mean(sum))} vs cpuMs ${r3(mean(cpu))}`);
+  const statsMean = mean(okRows.map((r) => r.s.statsMs));
+  R.data.light = { n: N, frameCpuMs: { p50: r3(pct(okRows.map((r) => r.ms), 0.5)), p90: r3(pct(okRows.map((r) => r.ms), 0.9)) },
+    meansMs: { apply: r3(mean(okRows.map((r) => r.s.applyMs))), render: r3(mean(okRows.map((r) => r.s.renderMs))), execute: r3(mean(okRows.map((r) => r.s.executeMs))), stats: r3(statsMean), cpu: r3(mean(cpu)) },
+    gpuMs: okRows.map((r) => r.s.gpuMs).filter((g) => g > 0).length ? r3(pct(okRows.map((r) => r.s.gpuMs).filter((g) => g > 0), 0.5)) : -1,
+    backlog: { p50: pct(light.map((r) => r.s.frame - r.s.gpuDoneFrame), 0.5), max: Math.max(...light.map((r) => r.s.frame - r.s.gpuDoneFrame)) },
+    latencyMs: { p50: r3(pct(light.map((r) => r.s.gpuLatencyMs).filter((x) => x >= 0), 0.5)), max: r3(Math.max(...light.map((r) => r.s.gpuLatencyMs))) },
+    skipped: light.filter((r) => !r.s.rendered).length };
+  /* fences: one FRAME_DONE per rendered frame, in order, gpuDoneFrame trails a little */
+  const inOrder = doneEv.every((e, i) => i === 0 || e.frame === doneEv[i - 1].frame + 1);
+  R.check('FRAME_DONE events: in order, one per rendered frame', inOrder && doneEv.length >= okRows.length - 4, `${doneEv.length} events for ${okRows.length} rendered frames, latency p50 ${R.data.light.latencyMs.p50} ms`);
+  R.check('light load: GPU backlog (frame - gpuDoneFrame) small', R.data.light.backlog.max <= 3, `p50 ${R.data.light.backlog.p50}, max ${R.data.light.backlog.max}`);
+  R.check('GPU time reported (platform timer: EXT_disjoint_timer_query_webgl2)', R.data.light.gpuMs > 0, `gpuMs p50 ${R.data.light.gpuMs}`);
+
+  /* heavy GPU load: the overdraw mesh on */
+  const heavyRows = await run(FRAMES >> 1, { before: (f) => { if (f === 0) gfx.visibility([ovD], true); } });
+  const H = heavyRows.slice(20);
+  R.data.heavy = { work: WORK, backlog: { p50: pct(H.map((r) => r.s.frame - r.s.gpuDoneFrame), 0.5), max: Math.max(...H.map((r) => r.s.frame - r.s.gpuDoneFrame)) },
+    latencyMs: { p50: r3(pct(H.map((r) => r.s.gpuLatencyMs), 0.5)) }, gpuMs: r3(pct(H.map((r) => r.s.gpuMs).filter((g) => g > 0), 0.5)),
+    skipped: H.filter((r) => !r.s.rendered).length, frames: H.length, intervalP50: r3(pct(H.map((r) => r.interval), 0.5)), pending: Math.max(...H.map((r) => r.s.gpuPending)) };
+  R.data.heavy.skippedStat = heavyRows[heavyRows.length - 1].s.skipped - heavyRows[19].s.skipped;
+  R.check('GPU-bound: gpuMs rises past the frame interval, Filament skips frames (stats.skipped) instead of queueing', R.data.heavy.gpuMs > 16.7 && R.data.heavy.skippedStat > 0 && R.data.heavy.skippedStat === R.data.heavy.skipped && R.data.heavy.backlog.max <= 2,
+    `gpuMs ${R.data.light.gpuMs} -> ${R.data.heavy.gpuMs}, latency ${R.data.light.latencyMs.p50} -> ${R.data.heavy.latencyMs.p50} ms, backlog p50 ${R.data.heavy.backlog.p50}, skipped ${R.data.heavy.skipped}/${H.length}`);
+  gfx.visibility([ovD], false);
+  await run(10);
+
+  /* stats cost at 5,000 drawables, with and without the frustum test */
+  mkGrid(5000 - N, N); gfx.flush();
+  const big = (await run(120)).filter((r) => r.s.rendered);
+  gfx.statsConfig({ culled: false });
+  const bigOff = (await run(120)).filter((r) => r.s.rendered);
+  R.data.stats5000 = { statsMsMean: r3(mean(big.map((r) => r.s.statsMs))), cpuMsMean: r3(mean(big.map((r) => r.s.cpuMs))), visible: big[big.length - 1].s.visible, submitted: big[big.length - 1].s.draws,
+    offStatsMsMean: r3(mean(bigOff.map((r) => r.s.statsMs))), offCpuMsMean: r3(mean(bigOff.map((r) => r.s.cpuMs))), offVisible: bigOff[bigOff.length - 1].s.visible };
+  const tRead = performance.now(); for (let i = 0; i < 1000; i++) gfx.stats(); const readUs = (performance.now() - tRead);
+  R.data.statsReadUs = r3(readUs); /* 1000 sg_stats calls, ms total = us each */
+  R.check('default stats (frustum test off) cost under 2% of the frame at 5,000 drawables', R.data.stats5000.offStatsMsMean < 0.02 * R.data.stats5000.offCpuMsMean + 0.005 && R.data.stats5000.offVisible === -1,
+    `stats ${R.data.stats5000.offStatsMsMean} ms of ${R.data.stats5000.offCpuMsMean} ms; with the frustum test ${R.data.stats5000.statsMsMean} of ${R.data.stats5000.cpuMsMean}; sg_stats read ${r3(readUs)} us each`);
+
+  const L = R.data.light, Hh = R.data.heavy;
+  R.line(`light (${N}): frame CPU p50 ${L.frameCpuMs.p50} ms; means apply ${L.meansMs.apply} render ${L.meansMs.render} execute ${L.meansMs.execute} stats ${L.meansMs.stats} (cpuMs ${L.meansMs.cpu}); gpuMs ${L.gpuMs}; backlog p50 ${L.backlog.p50}; fence latency p50 ${L.latencyMs.p50} ms; skipped ${L.skipped}`);
+  R.line(`heavy (full-screen quad, ${Hh.work} iterations per pixel): gpuMs ${Hh.gpuMs}; backlog p50 ${Hh.backlog.p50} max ${Hh.backlog.max}; latency p50 ${Hh.latencyMs.p50} ms; rAF interval p50 ${Hh.intervalP50}; Filament skipped ${Hh.skipped}/${Hh.frames}; fences pending max ${Hh.pending}`);
+  R.line(`5,000 drawables: frustum test on: stats ${R.data.stats5000.statsMsMean} ms of cpuMs ${R.data.stats5000.cpuMsMean} (visible ${R.data.stats5000.visible} of ${R.data.stats5000.submitted}); off: stats ${R.data.stats5000.offStatsMsMean} of ${R.data.stats5000.offCpuMsMean}; sg_stats read ${R.data.statsReadUs} us`);
+  window.__teardown = () => { try { return { rc: gfx.destroy(), threw: false }; } catch (e) { return { threw: true, error: String(e) }; } };
+  R.done();
+}
+main().catch((e) => R.fail(e));
+</script>
+</body>
+</html>
