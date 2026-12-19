@@ -1,0 +1,144 @@
+// inst_std_low.mat: instanced copies of plain three materials at Low (#642 P8): the road traffic (src/vehicles.js's
+// BatchedMesh, trafficModels.js's material: one instanced drawable per model geometry), the cars' contact shadows
+// (vehicles.js blobs), the traffic signals (src/signals.js: poles, arms, heads, lamps); one instance each: the airfield's
+// painted surfaces (world.js buildRunway, airportGround.js). Layers: src/gfx/layers/traffic.js, airport.js.
+//
+// Converted once from the final GLSL three.js r170 compiled for these at Low (MeshStandardMaterial with the game's fog
+// (shaders.js installFog), the traffic's paint-mask patch (trafficModels.js 'traffic-paint'), and MeshBasicMaterial),
+// then owned here. One program per blend mode; what three compiled as separate programs (a map or not, lit or not,
+// tone mapped or not, vertex / instance colours or not) is picked by parameters, read once per pixel (coherent
+// branches). The lighting is three's standard at Low with the game's envLite (include/light_standard.glsl), as
+// street_low.mat and path_low.mat have it.
+// Outputs (materials.json):
+//   inst_std_low        opaque (signals; plain standard / basic parts)
+//   inst_std_low_mask   masked: three's alphaTest (the traffic's alphaTest 0.5: maskThreshold, per instance too)
+//   inst_std_low_blend  transparent: three's NormalBlending (straight alpha), premultiplied here (Filament's transparent)
+//
+// INSTANCE RECORD (sampler `inst`, RGBA32F, 4 texels a record, 256 a row: the core's instance table)
+//   texels 0-2  the instance's matrix as three affine ROWS (three's instanceMatrix / BatchedMesh matrix)
+//   texel 3     rgb the instance's colour (three's instanceColor / BatchedMesh setColorAt), w unused
+// VERTEX ATTRIBUTES (the layer's build: src/gfx/layers/traffic.js)
+//   position -> POSITION (FLOAT3)    uv -> UV0 (FLOAT2; zeros where the geometry has none)
+//   normal   -> CUSTOM0 (FLOAT3, object space; passed highp in a variable)
+//   color    -> CUSTOM1 (UBYTE4 normalized or FLOAT4: vertex colour, linear; white where the geometry has none)
+// VARIABLES (4 of 5): vFogA (rgb fog transmittance T), vFogB (rgb fog in-scatter I), vN (xyz world normal),
+//   vCol (rgb: vertex colour x instance colour, as fl2 picks)
+// PARAMETERS
+//   diffuse float4 (three's color rgb, opacity); emissive float3 (emissive x intensity); pbr float4 (roughness,
+//   metalness, -, -)
+//   fl  float4 (x lit: 1 MeshStandardMaterial, 0 MeshBasicMaterial; y map; z roughness/metalness map (rmMap: G
+//              roughness, B metalness, as three's roughnessMap / metalnessMap on one texture); w paint mask: the colours
+//              tint only where rmMap's R says (trafficModels.js), else they multiply)
+//   fl2 float4 (x tone mapped (three's toneMapped); y fog (three's fog); z vertex colours; w instance colours)
+//   fl3 float4 (x emissive map (emMap, at the raw uv: an identity transform), -, -, -)
+//   uvT float4 (the map's and rmMap's uv transform: x, y scale (three's repeat), z, w offset; no rotation)
+//   map, rmMap, emMap samplers (a 1x1 white where unused); inst (the instance table, bound by the core); gGlobals (the core's
+//   globals texture: the frame-wide fog, sun, sky light, exposure and envLite values, SG_GLOBALS 1)
+//   Render state from the three material, per instance by the layer: side (cull / double-sided), polygon offset,
+//   depth write.
+// Not ported (none on these at Low): shadows, the reflection environment (Medium up), normal / bump / AO maps.
+
+material {
+    name : inst_std_low,
+    shadingModel : unlit,
+    culling : back,
+    depthWrite : ${IS_DEPTHWRITE},
+    depthCulling : true,
+    doubleSided : true,
+    blending : ${IS_BLENDING},
+    maskThreshold : 0.5,
+    instanced : true,
+    vertexDomain : object,
+    flipUV : false,
+    requires : [ uv0, custom0, custom1 ],
+    variables : [
+        { name : vFogA, precision : high },
+        { name : vFogB, precision : high },
+        { name : vN, precision : high },
+        { name : vCol, precision : high }
+    ],
+    parameters : [
+        { type : sampler2d, name : inst, format : float, precision : high },
+        { type : sampler2d, name : map, format : float, precision : high },
+        { type : sampler2d, name : rmMap, format : float, precision : high },
+        { type : sampler2d, name : emMap, format : float, precision : high },
+        { type : float4, name : uvT, precision : high },
+        { type : float4, name : fl3, precision : high },
+        { type : float4, name : diffuse, precision : high },
+        { type : float3, name : emissive, precision : high },
+        { type : float4, name : pbr, precision : high },
+        { type : float4, name : fl, precision : high },
+        { type : float4, name : fl2, precision : high },
+        { type : sampler2d, name : gGlobals, format : float, precision : high }
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+#define SG_GLOBALS 1
+#define SG_INSTANCE_TEXELS 4
+#define SG_INSTANCES materialParams_inst
+#include "include/sg_instances.glsl"
+#include "include/fog_vertex.glsl"
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp mat4 im = sgInstanceAffine(0);
+        vec4 ic = sgInstanceTexel(3);
+        material.worldPosition = sgInstanceWorldPosition(im);
+        /* three's instanced normal: the instance matrix's rotation with its scale divided out twice (defaultnormal_vertex) */
+        mat3 bm = mat3(im);
+        vec3 n = bm * (getCustom0().xyz / max(vec3(dot(bm[0], bm[0]), dot(bm[1], bm[1]), dot(bm[2], bm[2])), vec3(1e-12)));
+        vec4 fl2 = materialParams.fl2;
+        vec3 col = vec3(1.0);
+        if (fl2.z > 0.5) col *= getCustom1().rgb;
+        if (fl2.w > 0.5) col *= ic.rgb;
+        vec3 fogT = vec3(1.0), fogI = vec3(0.0);
+        if (fl2.y > 0.5) {
+            highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
+            highp vec3 camU = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
+            highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
+            fogVertex(wpU, camU, viewZ, fogT, fogI);
+        }
+        material.vFogA = vec4(fogT, 0.0);
+        material.vFogB = vec4(fogI, 0.0);
+        material.vN = vec4(normalize(getWorldFromModelNormalMatrix() * n), 0.0);
+        material.vCol = vec4(col, 0.0);
+    }
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+#define SG_GLOBALS 1
+#include "include/light_lambert.glsl"
+#include "include/light_standard.glsl"
+#include "include/output.glsl"
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec4 fl = materialParams.fl, fl2 = materialParams.fl2;
+        vec2 uv0 = getUV0(), uv = uv0 * materialParams.uvT.xy + materialParams.uvT.zw; /* (the map's transform: three's mapTransform without rotation) */
+        vec4 dc = materialParams.diffuse;
+        vec4 rm = fl.z > 0.5 ? texture(materialParams_rmMap, uv) : vec4(1.0);
+        if (fl.y > 0.5) dc *= texture(materialParams_map, uv);
+        vec3 emissive = materialParams.emissive;
+        if (materialParams.fl3.x > 0.5) emissive *= texture(materialParams_emMap, uv0).rgb;
+        if (fl.w > 0.5) dc.rgb *= mix(vec3(1.0), variable_vCol.rgb, rm.r); /* (trafficModels.js: paint only where the mask says) */
+        else dc.rgb *= variable_vCol.rgb;
+        vec3 c;
+        if (fl.x > 0.5) {
+            vec3 N = normalize(variable_vN.xyz);
+            if (!gl_FrontFacing) N = -N;
+            vec3 V = normalize(getWorldCameraPosition() - getWorldPosition());
+            c = standardLight(dc.rgb, materialParams.pbr.x * rm.g, materialParams.pbr.y * rm.b, N, N, V, emissive);
+        } else c = dc.rgb;
+        /* three at Low: tone mapping (unless toneMapped is off), sRGB encoding, then the game's fog (c * T + I) */
+        vec3 e = fl2.x > 0.5 ? srgbEncode(acesFilmic(c)) : srgbEncode(max(c, vec3(0.0)));
+        vec3 o = e * variable_vFogA.rgb + variable_vFogB.rgb;
+#if IS_BLEND
+        material.baseColor = vec4(o * dc.a, dc.a);
+#else
+        material.baseColor = vec4(o, dc.a);
+#endif
+    }
+}

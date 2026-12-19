@@ -9,6 +9,7 @@
 import './sky.js'; // (#642 P5a: world.sky, the sky table and the Low dome)
 import './frameGlobals.js'; // (#642 P1: frame.globals, the frame-wide fog, sun and sky values: the global slots)
 
+import './airport.js'; // (#642 P8: airport.ground, airport.lights: the airfield's paint and point lights)
 import './buildings.js'; // (#642 P2: world.towns.city, the city's buildings at Low)
 import './clouds.js'; // (#642 P5b: world.clouds.mesh, world.deck)
 import './devGrid.js'; // (dev.grid, the demonstration layer)
@@ -19,5 +20,6 @@ import './people.js'; // (#642 P7: F.ac.crew, walker, world.crowd.group: the peo
 import './precip.js'; // (#642 P5b: world.rain, world.snow)
 import './terrain.js'; // (#642 P1: world.terrain, world.patch, world.detail)
 import './tiles.js'; // (#642 P1: world.tiles.group, the streamed terrain tiles)
+import './traffic.js'; // (#642 P8: traffic.cars, traffic.signals: the road traffic, its blobs and lights, the signals)
 import './vehicle.js'; // (#642 P6: F.ac.root, the player's vehicle)
 import './water.js'; // (#642 P5b: world.water)

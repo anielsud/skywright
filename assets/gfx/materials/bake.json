@@ -109,6 +109,36 @@
    "hash": "6559a99db9d445c862ff0e9f061fe7674a0ba3312522bc918c64fbebd3c2a69c",
    "source": "gfx/materials/farfield_low.mat"
   },
+  "inst_std_low": {
+   "bytes": 16403,
+   "defines": {
+    "IS_BLEND": 0
+   },
+   "hash": "842a2a1573929d1f23e8e1b94ee42bdd7dd1a62bdfc23a4462711e042531a8fb",
+   "source": "gfx/materials/inst_std_low.mat"
+  },
+  "inst_std_low_blend": {
+   "bytes": 16416,
+   "defines": {
+    "IS_BLEND": 1
+   },
+   "hash": "7a0596ae73b8c71f52685103d232984a186965c285cd9ccda47440279d66e834",
+   "source": "gfx/materials/inst_std_low.mat"
+  },
+  "inst_std_low_mask": {
+   "bytes": 20969,
+   "defines": {
+    "IS_BLEND": 0
+   },
+   "hash": "a45d3c5df6e338b6c10ba1c93ffa02db93942382cc959cb6162a7a84b2e8d786",
+   "source": "gfx/materials/inst_std_low.mat"
+  },
+  "lamp_pts_low": {
+   "bytes": 10350,
+   "defines": {},
+   "hash": "32cb6eae7db99b7448764a8be104fa151694e6839fbcd19abc652f23202014a3",
+   "source": "gfx/materials/lamp_pts_low.mat"
+  },
   "path_low_fade": {
    "bytes": 26682,
    "defines": {
