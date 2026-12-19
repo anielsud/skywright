@@ -1,0 +1,899 @@
+/* The Skywright render core: decodes packets (skygfx.h) into stock Filament 1.82.0 C++ calls.
+   Platform-neutral: no browser, no GL context creation here (core_web.cpp does that on the web).
+   Single-threaded: on a build without threads (wasm today) Filament runs its driver on this thread and
+   sg_frame calls Engine::execute(); on native threaded builds execute() is not called. */
+#include "skygfx.h"
+
+#include <filament/Camera.h>
+#include <filament/Engine.h>
+#include <filament/IndexBuffer.h>
+#include <filament/Material.h>
+#include <filament/MaterialInstance.h>
+#include <filament/RenderableManager.h>
+#include <filament/Renderer.h>
+#include <filament/Scene.h>
+#include <filament/SwapChain.h>
+#include <filament/Texture.h>
+#include <filament/TextureSampler.h>
+#include <filament/TransformManager.h>
+#include <filament/VertexBuffer.h>
+#include <filament/View.h>
+#include <filament/Viewport.h>
+#include <filament/Box.h>
+#include <filament/MaterialEnums.h>
+
+#include <utils/EntityManager.h>
+#include <utils/compiler.h>
+#include <math/mat3.h>
+#include <math/mat4.h>
+
+#include <chrono>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+using namespace filament;
+using namespace filament::math;
+using utils::Entity;
+using utils::EntityManager;
+
+static_assert(sizeof(SgPacketHeader) == 16, "packet header");
+static_assert(sizeof(SgRecordHeader) == 8, "record header");
+static_assert(sizeof(SgAttrib) == 12, "attrib");
+static_assert(sizeof(SgMeshCreate) == 40, "mesh create");
+static_assert(sizeof(SgMeshData) == 16, "mesh data");
+static_assert(sizeof(SgTextureCreate) == 20, "texture create");
+static_assert(sizeof(SgTextureData) == 36, "texture data");
+static_assert(sizeof(SgParamBind) == 12, "param bind");
+static_assert(sizeof(SgMiParam) == 12, "mi param");
+static_assert(sizeof(SgMiTexture) == 16, "mi texture");
+static_assert(sizeof(SgMiState) == 24, "mi state");
+static_assert(sizeof(SgDrawableCreate) == 92, "drawable create");
+static_assert(sizeof(SgCamera) == 280, "camera");
+static_assert(sizeof(SgClear) == 24, "clear");
+static_assert(sizeof(SgViewport) == 20, "viewport");
+static_assert(sizeof(SgXform) == 68, "xform");
+static_assert(sizeof(SgGlobal) == 20, "global");
+static_assert(sizeof(SgEvError) == 20, "ev error");
+
+namespace {
+
+/* ---------------- object tables ---------------- */
+struct Mesh {
+    bool live = false;
+    VertexBuffer* vb = nullptr;
+    IndexBuffer* ib = nullptr;
+    uint32_t vertexCount = 0, indexCount = 0;
+    uint8_t indexSize = 2, primitive = SG_TRIANGLES, bufferCount = 0;
+    std::vector<uint32_t> bufferBytes; /* size of each vertex buffer (from the layout) */
+    Box aabb;
+    uint32_t refs = 0;
+};
+struct Tex {
+    bool live = false;
+    Texture* t = nullptr;
+    uint32_t w = 0, h = 0, d = 1, levels = 1;
+    uint8_t format = 0;
+    uint32_t refs = 0;
+};
+struct Param {
+    std::string name;         /* empty = unbound */
+    bool sampler = false;
+    backend::UniformType type = backend::UniformType::FLOAT;
+    uint32_t count = 1;
+};
+struct Mat {
+    bool live = false;
+    Material* m = nullptr;
+    std::vector<Param> params; /* by caller param id */
+    uint32_t refs = 0;
+};
+struct Mi {
+    bool live = false;
+    MaterialInstance* mi = nullptr;
+    uint32_t material = 0;
+    std::vector<uint32_t> textures; /* by param id: bound texture id (for refcounts) */
+    uint32_t refs = 0;
+};
+struct Drawable {
+    bool live = false;
+    Entity e;
+    uint32_t mesh = 0, mi = 0;
+    uint32_t offset = 0, count = 0;
+    uint8_t layers = 1, order = 0;
+    bool visible = true;
+    uint32_t denseIndex = 0;
+};
+
+template<typename T>
+struct Table {
+    std::vector<T> v;
+    T* get(uint32_t id) { return id && id < v.size() && v[id].live ? &v[id] : nullptr; }
+    T* slotFor(uint32_t id) {
+        if (!id || id >= SG_MAX_ID) return nullptr;
+        if (id >= v.size()) v.resize(std::max<size_t>(id + 1, v.size() * 2));
+        return &v[id];
+    }
+};
+
+struct Core {
+    Engine* engine = nullptr;
+    SwapChain* swapChain = nullptr;
+    Renderer* renderer = nullptr;
+    Scene* scene = nullptr;
+    View* view = nullptr;
+    Camera* camera = nullptr;
+    Entity cameraEntity;
+    uint32_t width = 0, height = 0;
+    uint8_t viewLayers = 0xFF;
+
+    Table<Mesh> meshes;
+    Table<Tex> textures;
+    Table<Mat> materials;
+    Table<Mi> mis;
+    Table<Drawable> drawables;
+    std::vector<uint32_t> liveDrawables; /* dense list for stats */
+
+    SgStats stats{};
+    std::vector<uint8_t> events;
+    std::string lastError;
+    uint32_t recordIndex = 0;
+    uint16_t recordOp = 0;
+};
+Core* C = nullptr;
+std::string gNoCoreError = "core not created";
+
+/* ---------------- errors ---------------- */
+int fail(int code, uint32_t id, const char* fmt, ...) __attribute__((format(printf, 3, 4)));
+int fail(int code, uint32_t id, const char* fmt, ...) {
+    char buf[256];
+    va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof buf, fmt, ap); va_end(ap);
+    if (!C) { gNoCoreError = buf; return code; }
+    C->lastError = buf;
+    C->stats.errors++;
+    uint32_t len = (uint32_t)strlen(buf), padded = (len + 3) & ~3u;
+    SgRecordHeader h{ (uint16_t)SG_EV_ERROR, 0, (uint32_t)(sizeof(SgEvError) + padded) };
+    SgEvError e{ code, C->recordOp, C->recordIndex, id, len };
+    if (C->events.size() < (4u << 20)) { /* cap the queue if nobody drains it */
+        size_t at = C->events.size();
+        C->events.resize(at + sizeof h + sizeof e + padded, 0);
+        memcpy(&C->events[at], &h, sizeof h);
+        memcpy(&C->events[at + sizeof h], &e, sizeof e);
+        memcpy(&C->events[at + sizeof h + sizeof e], buf, len);
+    }
+    return code;
+}
+
+/* ---------------- helpers ---------------- */
+template<typename T> bool readAt(const uint8_t* p, uint32_t size, T& out) {
+    if (size < sizeof(T)) return false;
+    memcpy(&out, p, sizeof(T));
+    return true;
+}
+void* copyBytes(const uint8_t* src, size_t n) { void* p = malloc(n ? n : 1); memcpy(p, src, n); return p; }
+void freeCb(void* buffer, size_t, void*) { free(buffer); }
+
+bool attribType(uint8_t t, VertexBuffer::AttributeType& out, uint32_t& bytes) {
+    using A = VertexBuffer::AttributeType;
+    uint32_t kind = t >> 2, n = (t & 3) + 1;
+    static const A table[8][4] = {
+        { A::FLOAT, A::FLOAT2, A::FLOAT3, A::FLOAT4 },
+        { A::HALF, A::HALF2, A::HALF3, A::HALF4 },
+        { A::BYTE, A::BYTE2, A::BYTE3, A::BYTE4 },
+        { A::UBYTE, A::UBYTE2, A::UBYTE3, A::UBYTE4 },
+        { A::SHORT, A::SHORT2, A::SHORT3, A::SHORT4 },
+        { A::USHORT, A::USHORT2, A::USHORT3, A::USHORT4 },
+        { A::INT, A::INT, A::INT, A::INT },   /* (Filament has scalar INT/UINT only) */
+        { A::UINT, A::UINT, A::UINT, A::UINT },
+    };
+    static const uint32_t size[8] = { 4, 2, 1, 1, 2, 2, 4, 4 };
+    if (kind > 7 || (kind >= 6 && n != 1)) return false;
+    out = table[kind][n - 1];
+    bytes = size[kind] * n;
+    return true;
+}
+
+backend::UniformType uniformOf(uint8_t t, bool& ok) {
+    using U = backend::UniformType;
+    ok = true;
+    switch (t) {
+        case SG_P_FLOAT: return U::FLOAT; case SG_P_FLOAT2: return U::FLOAT2;
+        case SG_P_FLOAT3: return U::FLOAT3; case SG_P_FLOAT4: return U::FLOAT4;
+        case SG_P_INT: return U::INT; case SG_P_INT2: return U::INT2; case SG_P_INT3: return U::INT3; case SG_P_INT4: return U::INT4;
+        case SG_P_UINT: return U::UINT; case SG_P_UINT2: return U::UINT2; case SG_P_UINT3: return U::UINT3; case SG_P_UINT4: return U::UINT4;
+        case SG_P_BOOL: return U::BOOL; case SG_P_MAT3: return U::MAT3; case SG_P_MAT4: return U::MAT4;
+        default: ok = false; return U::FLOAT;
+    }
+}
+uint32_t uniformWords(backend::UniformType u) {
+    using U = backend::UniformType;
+    switch (u) {
+        case U::FLOAT2: case U::INT2: case U::UINT2: return 2;
+        case U::FLOAT3: case U::INT3: case U::UINT3: return 3;
+        case U::FLOAT4: case U::INT4: case U::UINT4: return 4;
+        case U::MAT3: return 9; case U::MAT4: return 16;
+        default: return 1;
+    }
+}
+
+mat4f mat4fFrom(const float* m) { mat4f r; memcpy(&r, m, 64); return r; }
+
+void applyLayerMask(Drawable& d) {
+    auto& rm = C->engine->getRenderableManager();
+    rm.setLayerMask(rm.getInstance(d.e), 0xFF, d.visible ? d.layers : 0);
+}
+
+TextureSampler samplerFrom(uint32_t bits) {
+    using Min = TextureSampler::MinFilter; using Mag = TextureSampler::MagFilter; using W = TextureSampler::WrapMode;
+    static const Min mins[6] = { Min::NEAREST, Min::LINEAR, Min::NEAREST_MIPMAP_NEAREST, Min::LINEAR_MIPMAP_NEAREST,
+                                 Min::NEAREST_MIPMAP_LINEAR, Min::LINEAR_MIPMAP_LINEAR };
+    static const W wraps[3] = { W::CLAMP_TO_EDGE, W::REPEAT, W::MIRRORED_REPEAT };
+    uint32_t mi = bits & 7, ws = (bits >> 4) & 3, wt = (bits >> 6) & 3, wr = (bits >> 8) & 3, an = (bits >> 10) & 7;
+    TextureSampler s(mins[mi < 6 ? mi : 1], (bits >> 3) & 1 ? Mag::LINEAR : Mag::NEAREST,
+                     wraps[ws < 3 ? ws : 0], wraps[wt < 3 ? wt : 0], wraps[wr < 3 ? wr : 0]);
+    if (an) s.setAnisotropy(float(1u << an));
+    return s;
+}
+
+/* ---------------- record handlers ---------------- */
+int opMeshCreate(const uint8_t* p, uint32_t size) {
+    SgMeshCreate h;
+    if (!readAt(p, size, h)) return fail(SG_E_RECORD, 0, "MESH_CREATE: short record");
+    if (size != sizeof h + 12u * h.attribCount) return fail(SG_E_RECORD, h.id, "MESH_CREATE: size %u for %u attribs", size, h.attribCount);
+    Mesh* m = C->meshes.slotFor(h.id);
+    if (!m) return fail(SG_E_ID, h.id, "MESH_CREATE: bad id %u", h.id);
+    if (m->live) return fail(SG_E_LIVE, h.id, "MESH_CREATE: mesh %u is live", h.id);
+    if (!h.vertexCount || !h.indexCount) return fail(SG_E_VALUE, h.id, "MESH_CREATE: empty mesh");
+    if (h.indexType != SG_INDEX_U16 && h.indexType != SG_INDEX_U32) return fail(SG_E_VALUE, h.id, "MESH_CREATE: index type %u", h.indexType);
+    if (h.bufferCount < 1 || h.bufferCount > 8 || h.attribCount < 1 || h.attribCount > 16)
+        return fail(SG_E_VALUE, h.id, "MESH_CREATE: %u buffers, %u attribs", h.bufferCount, h.attribCount);
+    switch (h.primitive) { case SG_POINTS: case SG_LINES: case SG_LINE_STRIP: case SG_TRIANGLES: case SG_TRIANGLE_STRIP: break;
+        default: return fail(SG_E_VALUE, h.id, "MESH_CREATE: primitive %u", h.primitive); }
+
+    VertexBuffer::Builder vb;
+    vb.vertexCount(h.vertexCount).bufferCount(h.bufferCount);
+    std::vector<uint32_t> bytes(h.bufferCount, 0);
+    uint32_t seen = 0;
+    for (uint32_t i = 0; i < h.attribCount; i++) {
+        SgAttrib a; memcpy(&a, p + sizeof h + 12 * i, 12);
+        VertexBuffer::AttributeType at; uint32_t eb;
+        if (a.slot > 15 || a.slot == 7) return fail(SG_E_VALUE, h.id, "attrib %u: slot %u", i, a.slot);
+        if (seen & (1u << a.slot)) return fail(SG_E_VALUE, h.id, "attrib %u: slot %u twice", i, a.slot);
+        if (a.buffer >= h.bufferCount) return fail(SG_E_VALUE, h.id, "attrib %u: buffer %u", i, a.buffer);
+        if (!attribType(a.type, at, eb)) return fail(SG_E_VALUE, h.id, "attrib %u: type %u", i, a.type);
+        if (a.flags & SG_ATTR_INTEGER) return fail(SG_E_UNSUPPORTED, h.id, "attrib %u: integer attributes not implemented", i);
+        uint32_t stride = a.stride ? a.stride : eb;
+        /* Filament: 4-byte alignment for every attribute and stride; strides fit in a byte */
+        if ((a.offset & 3) || (stride & 3) || (eb & 3 && !a.stride))
+            return fail(SG_E_VALUE, h.id, "attrib %u: offset %u / stride %u / size %u not 4-byte aligned (pad on the build side)", i, a.offset, stride, eb);
+        if (stride > 255 || stride < eb) return fail(SG_E_VALUE, h.id, "attrib %u: stride %u", i, stride);
+        seen |= 1u << a.slot;
+        vb.attribute(VertexAttribute(a.slot), a.buffer, at, a.offset, uint8_t(stride));
+        if (a.flags & SG_ATTR_NORMALIZED) vb.normalized(VertexAttribute(a.slot), true);
+        uint64_t need = uint64_t(a.offset) + uint64_t(stride) * (h.vertexCount - 1) + eb;
+        if (need > 0xFFFFFFFFull) return fail(SG_E_VALUE, h.id, "attrib %u: buffer too large", i);
+        if (need > bytes[a.buffer]) bytes[a.buffer] = uint32_t(need);
+    }
+    for (uint32_t b = 0; b < h.bufferCount; b++)
+        if (!bytes[b]) return fail(SG_E_VALUE, h.id, "buffer %u has no attributes", b);
+
+    m->vb = vb.build(*C->engine);
+    m->ib = IndexBuffer::Builder().indexCount(h.indexCount)
+        .bufferType(h.indexType == SG_INDEX_U32 ? IndexBuffer::IndexType::UINT : IndexBuffer::IndexType::USHORT)
+        .build(*C->engine);
+    if (!m->vb || !m->ib) return fail(SG_E_FILAMENT, h.id, "MESH_CREATE: Filament refused the buffers");
+    m->live = true;
+    m->vertexCount = h.vertexCount; m->indexCount = h.indexCount;
+    m->indexSize = h.indexType == SG_INDEX_U32 ? 4 : 2;
+    m->primitive = h.primitive; m->bufferCount = h.bufferCount;
+    m->bufferBytes = std::move(bytes);
+    m->aabb = Box{ float3(h.aabbCenter[0], h.aabbCenter[1], h.aabbCenter[2]), float3(h.aabbHalf[0], h.aabbHalf[1], h.aabbHalf[2]) };
+    m->refs = 0;
+    return SG_OK;
+}
+
+int opMeshData(const uint8_t* p, uint32_t size) {
+    SgMeshData h;
+    if (!readAt(p, size, h)) return fail(SG_E_RECORD, 0, "MESH_DATA: short record");
+    if (size != sizeof h + ((h.byteLength + 3) & ~3u)) return fail(SG_E_RECORD, h.mesh, "MESH_DATA: size %u for %u bytes", size, h.byteLength);
+    Mesh* m = C->meshes.get(h.mesh);
+    if (!m) return fail(SG_E_DEAD, h.mesh, "MESH_DATA: mesh %u not live", h.mesh);
+    if ((h.byteOffset & 3) || !h.byteLength) return fail(SG_E_VALUE, h.mesh, "MESH_DATA: offset %u / length %u", h.byteOffset, h.byteLength);
+    const uint8_t* src = p + sizeof h;
+    if (h.buffer == SG_MESH_INDEX_BUFFER) {
+        uint64_t cap = uint64_t(m->indexCount) * m->indexSize;
+        if (uint64_t(h.byteOffset) + h.byteLength > cap || (h.byteLength % m->indexSize))
+            return fail(SG_E_VALUE, h.mesh, "MESH_DATA: index bytes [%u, +%u) outside %llu", h.byteOffset, h.byteLength, (unsigned long long)cap);
+        /* every index must address a vertex: Filament/GL would read out of bounds otherwise */
+        uint32_t n = h.byteLength / m->indexSize;
+        for (uint32_t i = 0; i < n; i++) {
+            uint32_t v = 0;
+            if (m->indexSize == 4) memcpy(&v, src + 4 * i, 4); else { uint16_t s; memcpy(&s, src + 2 * i, 2); v = s; }
+            if (v >= m->vertexCount) return fail(SG_E_VALUE, h.mesh, "MESH_DATA: index %u = %u >= vertexCount %u", i, v, m->vertexCount);
+        }
+        m->ib->setBuffer(*C->engine, IndexBuffer::BufferDescriptor(copyBytes(src, h.byteLength), h.byteLength, freeCb), h.byteOffset);
+        return SG_OK;
+    }
+    if (h.buffer >= m->bufferCount) return fail(SG_E_VALUE, h.mesh, "MESH_DATA: buffer %u of %u", h.buffer, m->bufferCount);
+    if (uint64_t(h.byteOffset) + h.byteLength > m->bufferBytes[h.buffer])
+        return fail(SG_E_VALUE, h.mesh, "MESH_DATA: bytes [%u, +%u) outside buffer %u (%u bytes)", h.byteOffset, h.byteLength, h.buffer, m->bufferBytes[h.buffer]);
+    m->vb->setBufferAt(*C->engine, uint8_t(h.buffer), VertexBuffer::BufferDescriptor(copyBytes(src, h.byteLength), h.byteLength, freeCb), h.byteOffset);
+    return SG_OK;
+}
+
+int opMeshDestroy(const uint8_t* p, uint32_t size) {
+    SgId h; if (size != sizeof h) return fail(SG_E_RECORD, 0, "MESH_DESTROY: size"); memcpy(&h, p, 4);
+    Mesh* m = C->meshes.get(h.id);
+    if (!m) return fail(SG_E_DEAD, h.id, "MESH_DESTROY: mesh %u not live", h.id);
+    if (m->refs) return fail(SG_E_IN_USE, h.id, "MESH_DESTROY: mesh %u used by %u drawables", h.id, m->refs);
+    C->engine->destroy(m->vb); C->engine->destroy(m->ib);
+    *m = Mesh{};
+    return SG_OK;
+}
+
+int opTextureCreate(const uint8_t* p, uint32_t size) {
+    SgTextureCreate h;
+    if (size != sizeof h) return fail(SG_E_RECORD, 0, "TEXTURE_CREATE: size"); memcpy(&h, p, sizeof h);
+    Tex* t = C->textures.slotFor(h.id);
+    if (!t) return fail(SG_E_ID, h.id, "TEXTURE_CREATE: bad id");
+    if (t->live) return fail(SG_E_LIVE, h.id, "TEXTURE_CREATE: texture %u is live", h.id);
+    if (h.kind != SG_TEX_2D || h.usage) return fail(SG_E_UNSUPPORTED, h.id, "TEXTURE_CREATE: kind %u usage %u not implemented", h.kind, h.usage);
+    if (h.format != SG_TEX_RGBA8 && h.format != SG_TEX_SRGB8_A8) return fail(SG_E_UNSUPPORTED, h.id, "TEXTURE_CREATE: format %u not implemented", h.format);
+    if (!h.width || !h.height || h.width > 8192 || h.height > 8192 || h.depth > 1) return fail(SG_E_VALUE, h.id, "TEXTURE_CREATE: size %ux%ux%u", h.width, h.height, h.depth);
+    uint32_t maxLevels = 1; for (uint32_t s = std::max(h.width, h.height); s > 1; s >>= 1) maxLevels++;
+    if (!h.levels || h.levels > maxLevels) return fail(SG_E_VALUE, h.id, "TEXTURE_CREATE: levels %u (max %u)", h.levels, maxLevels);
+    t->t = Texture::Builder().width(h.width).height(h.height).levels(h.levels)
+        .format(h.format == SG_TEX_SRGB8_A8 ? Texture::InternalFormat::SRGB8_A8 : Texture::InternalFormat::RGBA8)
+        .sampler(Texture::Sampler::SAMPLER_2D).build(*C->engine);
+    if (!t->t) return fail(SG_E_FILAMENT, h.id, "TEXTURE_CREATE: Filament refused");
+    t->live = true; t->w = h.width; t->h = h.height; t->d = 1; t->levels = h.levels; t->format = h.format; t->refs = 0;
+    return SG_OK;
+}
+
+int opTextureData(const uint8_t* p, uint32_t size) {
+    SgTextureData h;
+    if (!readAt(p, size, h)) return fail(SG_E_RECORD, 0, "TEXTURE_DATA: short record");
+    if (size != sizeof h + ((h.byteLength + 3) & ~3u)) return fail(SG_E_RECORD, h.texture, "TEXTURE_DATA: size");
+    Tex* t = C->textures.get(h.texture);
+    if (!t) return fail(SG_E_DEAD, h.texture, "TEXTURE_DATA: texture %u not live", h.texture);
+    if (h.level >= t->levels) return fail(SG_E_VALUE, h.texture, "TEXTURE_DATA: level %u", h.level);
+    uint32_t lw = std::max(1u, t->w >> h.level), lh = std::max(1u, t->h >> h.level);
+    if (h.z || h.depth != 1 || !h.width || !h.height || h.x + h.width > lw || h.y + h.height > lh)
+        return fail(SG_E_VALUE, h.texture, "TEXTURE_DATA: region %u,%u %ux%u outside %ux%u", h.x, h.y, h.width, h.height, lw, lh);
+    uint64_t need = uint64_t(h.width) * h.height * 4;
+    if (h.byteLength != need) return fail(SG_E_VALUE, h.texture, "TEXTURE_DATA: %u bytes, need %llu", h.byteLength, (unsigned long long)need);
+    t->t->setImage(*C->engine, h.level, h.x, h.y, 0, h.width, h.height, 1,
+        Texture::PixelBufferDescriptor(copyBytes(p + sizeof h, h.byteLength), h.byteLength,
+            Texture::Format::RGBA, Texture::Type::UBYTE, freeCb));
+    return SG_OK;
+}
+
+int opTextureDestroy(const uint8_t* p, uint32_t size) {
+    SgId h; if (size != sizeof h) return fail(SG_E_RECORD, 0, "TEXTURE_DESTROY: size"); memcpy(&h, p, 4);
+    Tex* t = C->textures.get(h.id);
+    if (!t) return fail(SG_E_DEAD, h.id, "TEXTURE_DESTROY: texture %u not live", h.id);
+    if (t->refs) return fail(SG_E_IN_USE, h.id, "TEXTURE_DESTROY: texture %u bound in %u places", h.id, t->refs);
+    C->engine->destroy(t->t);
+    *t = Tex{};
+    return SG_OK;
+}
+
+int opMaterialCreate(const uint8_t* p, uint32_t size, uint16_t pad) {
+    SgId h;
+    if (size < 8 || pad > 3) return fail(SG_E_RECORD, 0, "MATERIAL_CREATE: size");
+    memcpy(&h, p, 4);
+    Mat* m = C->materials.slotFor(h.id);
+    if (!m) return fail(SG_E_ID, h.id, "MATERIAL_CREATE: bad id");
+    if (m->live) return fail(SG_E_LIVE, h.id, "MATERIAL_CREATE: material %u is live", h.id);
+    const uint8_t* pkg = p + 4; uint32_t n = size - 4 - pad;
+    /* Filament aborts (a failed postcondition, no exceptions) on a package it cannot use: check what it checks
+       first. The container is chunks of {u64 tag, u32 size, bytes}; we need the version chunk to match this
+       Filament and a shader chunk for the OpenGL backend. (A package corrupted inside a chunk can still abort.) */
+    bool glsl = false; uint32_t version = 0;
+    for (uint32_t at = 0; at < n;) {
+        if (n - at < 12) return fail(SG_E_VALUE, h.id, "MATERIAL_CREATE: not a .filamat (torn chunk at %u)", at);
+        uint32_t cs; memcpy(&cs, pkg + at + 8, 4);
+        if (cs > n - at - 12) return fail(SG_E_VALUE, h.id, "MATERIAL_CREATE: not a .filamat (chunk size %u at %u)", cs, at);
+        if (!memcmp(pkg + at, "SREV_TAM", 8) && cs == 4) memcpy(&version, pkg + at + 12, 4);
+        if (!memcmp(pkg + at, "LSLG_TAM", 8) || !memcmp(pkg + at, "1SSE_TAM", 8)) glsl = true;
+        at += 12 + cs;
+    }
+    if (version != MATERIAL_VERSION)
+        return fail(SG_E_VALUE, h.id, "MATERIAL_CREATE: material version %u, this Filament needs %u (recompile with its matc)", version, (unsigned)MATERIAL_VERSION);
+    if (!glsl) return fail(SG_E_VALUE, h.id, "MATERIAL_CREATE: no OpenGL shaders in the package (matc -a opengl)");
+    m->m = Material::Builder().package(pkg, n).build(*C->engine);
+    if (!m->m) return fail(SG_E_FILAMENT, h.id, "MATERIAL_CREATE: Filament refused the package (wrong matc version or backend?)");
+    m->live = true; m->params.clear(); m->refs = 0;
+    return SG_OK;
+}
+
+int opMaterialParam(const uint8_t* p, uint32_t size) {
+    SgParamBind h;
+    if (!readAt(p, size, h)) return fail(SG_E_RECORD, 0, "MATERIAL_PARAM: short record");
+    if (size != sizeof h + ((h.nameLength + 3) & ~3u) || !h.nameLength || h.nameLength > 128) return fail(SG_E_RECORD, h.material, "MATERIAL_PARAM: size");
+    Mat* m = C->materials.get(h.material);
+    if (!m) return fail(SG_E_DEAD, h.material, "MATERIAL_PARAM: material %u not live", h.material);
+    if (h.param >= 256) return fail(SG_E_VALUE, h.material, "MATERIAL_PARAM: param id %u >= 256", h.param);
+    std::string name((const char*)p + sizeof h, h.nameLength);
+    size_t n = m->m->getParameterCount();
+    std::vector<Material::ParameterInfo> info(n);
+    m->m->getParameters(info.data(), n);
+    for (auto const& pi : info) {
+        if (name != pi.name) continue;
+        if (pi.isSubpass) return fail(SG_E_UNSUPPORTED, h.material, "MATERIAL_PARAM: %s is a subpass input", name.c_str());
+        if (h.param >= m->params.size()) m->params.resize(h.param + 1);
+        Param& q = m->params[h.param];
+        q.name = name; q.sampler = pi.isSampler; q.count = pi.count ? pi.count : 1;
+        if (!pi.isSampler) {
+            q.type = pi.type;
+            if (pi.type == backend::UniformType::STRUCT || (pi.type >= backend::UniformType::BOOL2 && pi.type <= backend::UniformType::BOOL4))
+                return fail(SG_E_UNSUPPORTED, h.material, "MATERIAL_PARAM: %s has an unsupported type", name.c_str());
+        }
+        return SG_OK;
+    }
+    return fail(SG_E_VALUE, h.material, "MATERIAL_PARAM: material %u has no parameter '%s'", h.material, name.c_str());
+}
+
+int opMaterialDestroy(const uint8_t* p, uint32_t size) {
+    SgId h; if (size != sizeof h) return fail(SG_E_RECORD, 0, "MATERIAL_DESTROY: size"); memcpy(&h, p, 4);
+    Mat* m = C->materials.get(h.id);
+    if (!m) return fail(SG_E_DEAD, h.id, "MATERIAL_DESTROY: material %u not live", h.id);
+    if (m->refs) return fail(SG_E_IN_USE, h.id, "MATERIAL_DESTROY: material %u has %u instances", h.id, m->refs);
+    C->engine->destroy(m->m);
+    *m = Mat{};
+    return SG_OK;
+}
+
+int opMiCreate(const uint8_t* p, uint32_t size) {
+    SgMiCreate h; if (size != sizeof h) return fail(SG_E_RECORD, 0, "MI_CREATE: size"); memcpy(&h, p, sizeof h);
+    Mi* mi = C->mis.slotFor(h.id);
+    if (!mi) return fail(SG_E_ID, h.id, "MI_CREATE: bad id");
+    if (mi->live) return fail(SG_E_LIVE, h.id, "MI_CREATE: instance %u is live", h.id);
+    Mat* m = C->materials.get(h.material);
+    if (!m) return fail(SG_E_DEAD, h.id, "MI_CREATE: material %u not live", h.material);
+    mi->mi = m->m->createInstance();
+    if (!mi->mi) return fail(SG_E_FILAMENT, h.id, "MI_CREATE: Filament refused");
+    mi->live = true; mi->material = h.material; mi->textures.clear(); mi->refs = 0;
+    m->refs++;
+    return SG_OK;
+}
+
+Param* boundParam(Mi* mi, uint32_t param) {
+    Mat* m = C->materials.get(mi->material);
+    if (!m || param >= m->params.size() || m->params[param].name.empty()) return nullptr;
+    return &m->params[param];
+}
+
+int opMiParam(const uint8_t* p, uint32_t size) {
+    SgMiParam h;
+    if (!readAt(p, size, h)) return fail(SG_E_RECORD, 0, "MI_PARAM: short record");
+    Mi* mi = C->mis.get(h.mi);
+    if (!mi) return fail(SG_E_DEAD, h.mi, "MI_PARAM: instance %u not live", h.mi);
+    Param* q = boundParam(mi, h.param);
+    if (!q) return fail(SG_E_VALUE, h.mi, "MI_PARAM: param id %u not bound on material %u", h.param, mi->material);
+    bool ok; backend::UniformType u = uniformOf(h.type, ok);
+    if (!ok || q->sampler || u != q->type) return fail(SG_E_VALUE, h.mi, "MI_PARAM: '%s': type %u does not match the material", q->name.c_str(), h.type);
+    if (!h.count || h.count > q->count) return fail(SG_E_VALUE, h.mi, "MI_PARAM: '%s': count %u (declared %u)", q->name.c_str(), h.count, q->count);
+    uint32_t words = uniformWords(u) * h.count;
+    if (size != sizeof h + 4 * words) return fail(SG_E_RECORD, h.mi, "MI_PARAM: '%s': size %u for %u values", q->name.c_str(), size, words);
+    const uint8_t* v = p + sizeof h;
+    MaterialInstance* M = mi->mi;
+    const char* nm = q->name.c_str(); size_t nl = q->name.size();
+    /* values are copied into aligned storage first (the packet is only 4-byte aligned) */
+    std::vector<uint32_t> buf(words); memcpy(buf.data(), v, 4 * words);
+    const void* d = buf.data();
+    using U = backend::UniformType;
+#define SG_SET(T) do { if (h.count == 1) M->setParameter<T>(nm, nl, *(const T*)d); else M->setParameter<T>(nm, nl, (const T*)d, h.count); } while (0)
+    switch (u) {
+        case U::FLOAT: SG_SET(float); break; case U::FLOAT2: SG_SET(float2); break;
+        case U::FLOAT3: SG_SET(float3); break; case U::FLOAT4: SG_SET(float4); break;
+        case U::INT: SG_SET(int32_t); break; case U::INT2: SG_SET(int2); break;
+        case U::INT3: SG_SET(int3); break; case U::INT4: SG_SET(int4); break;
+        case U::UINT: SG_SET(uint32_t); break; case U::UINT2: SG_SET(uint2); break;
+        case U::UINT3: SG_SET(uint3); break; case U::UINT4: SG_SET(uint4); break;
+        case U::MAT4: SG_SET(mat4f); break;
+        case U::MAT3: { std::vector<mat3f> ms(h.count); memcpy(ms.data(), d, 36 * h.count);
+                        if (h.count == 1) M->setParameter<mat3f>(nm, nl, ms[0]); else M->setParameter<mat3f>(nm, nl, ms.data(), h.count); break; }
+        case U::BOOL: { bool* bs = new bool[h.count]; for (uint32_t i = 0; i < h.count; i++) bs[i] = buf[i] != 0;
+                        if (h.count == 1) M->setParameter<bool>(nm, nl, bs[0]); else M->setParameter<bool>(nm, nl, bs, h.count);
+                        delete[] bs; break; }
+        default: return fail(SG_E_UNSUPPORTED, h.mi, "MI_PARAM: type");
+    }
+#undef SG_SET
+    return SG_OK;
+}
+
+int opMiTexture(const uint8_t* p, uint32_t size) {
+    SgMiTexture h; if (size != sizeof h) return fail(SG_E_RECORD, 0, "MI_TEXTURE: size"); memcpy(&h, p, sizeof h);
+    Mi* mi = C->mis.get(h.mi);
+    if (!mi) return fail(SG_E_DEAD, h.mi, "MI_TEXTURE: instance %u not live", h.mi);
+    Param* q = boundParam(mi, h.param);
+    if (!q || !q->sampler) return fail(SG_E_VALUE, h.mi, "MI_TEXTURE: param id %u is not a bound sampler", h.param);
+    Tex* t = C->textures.get(h.texture);
+    if (!t) return fail(SG_E_DEAD, h.mi, "MI_TEXTURE: texture %u not live", h.texture);
+    mi->mi->setParameter(q->name.c_str(), q->name.size(), t->t, samplerFrom(h.sampler));
+    if (h.param >= mi->textures.size()) mi->textures.resize(h.param + 1, 0);
+    if (Tex* old = C->textures.get(mi->textures[h.param])) old->refs--;
+    mi->textures[h.param] = h.texture; t->refs++;
+    return SG_OK;
+}
+
+int opMiDestroy(const uint8_t* p, uint32_t size) {
+    SgId h; if (size != sizeof h) return fail(SG_E_RECORD, 0, "MI_DESTROY: size"); memcpy(&h, p, 4);
+    Mi* mi = C->mis.get(h.id);
+    if (!mi) return fail(SG_E_DEAD, h.id, "MI_DESTROY: instance %u not live", h.id);
+    if (mi->refs) return fail(SG_E_IN_USE, h.id, "MI_DESTROY: instance %u used by %u drawables", h.id, mi->refs);
+    for (uint32_t tid : mi->textures) if (Tex* t = C->textures.get(tid)) t->refs--;
+    if (Mat* m = C->materials.get(mi->material)) m->refs--;
+    C->engine->destroy(mi->mi);
+    *mi = Mi{};
+    return SG_OK;
+}
+
+RenderableManager::PrimitiveType primOf(uint8_t p) {
+    using P = RenderableManager::PrimitiveType;
+    switch (p) { case SG_POINTS: return P::POINTS; case SG_LINES: return P::LINES; case SG_LINE_STRIP: return P::LINE_STRIP;
+                 case SG_TRIANGLE_STRIP: return P::TRIANGLE_STRIP; default: return P::TRIANGLES; }
+}
+
+int opDrawableCreate(const uint8_t* p, uint32_t size) {
+    SgDrawableCreate h; if (size != sizeof h) return fail(SG_E_RECORD, 0, "DRAWABLE_CREATE: size"); memcpy(&h, p, sizeof h);
+    Drawable* d = C->drawables.slotFor(h.id);
+    if (!d) return fail(SG_E_ID, h.id, "DRAWABLE_CREATE: bad id");
+    if (d->live) return fail(SG_E_LIVE, h.id, "DRAWABLE_CREATE: drawable %u is live", h.id);
+    Mesh* m = C->meshes.get(h.mesh);
+    if (!m) return fail(SG_E_DEAD, h.id, "DRAWABLE_CREATE: mesh %u not live", h.mesh);
+    Mi* mi = C->mis.get(h.mi);
+    if (!mi) return fail(SG_E_DEAD, h.id, "DRAWABLE_CREATE: instance %u not live", h.mi);
+    if (h.scene > 1) return fail(SG_E_UNSUPPORTED, h.id, "DRAWABLE_CREATE: scene %u (only the main scene)", h.scene);
+    if (h.order > 63) return fail(SG_E_VALUE, h.id, "DRAWABLE_CREATE: order %u > 63", h.order);
+    uint32_t count = h.count == SG_WHOLE ? (h.offset <= m->indexCount ? m->indexCount - h.offset : 0) : h.count;
+    if (uint64_t(h.offset) + count > m->indexCount) return fail(SG_E_VALUE, h.id, "DRAWABLE_CREATE: range %u+%u > %u", h.offset, count, m->indexCount);
+
+    Entity e = EntityManager::get().create();
+    C->engine->getTransformManager().create(e, {}, mat4fFrom(h.xform));
+    RenderableManager::Builder(1)
+        .boundingBox(m->aabb)
+        .material(0, mi->mi)
+        .geometry(0, primOf(m->primitive), m->vb, m->ib, h.offset, count)
+        .layerMask(0xFF, (h.flags & SG_D_HIDDEN) ? 0 : (h.layers ? h.layers : 1))
+        .channel(h.order >> 3)
+        .priority(h.order & 7)
+        .culling((h.flags & SG_D_CULLING) != 0)
+        .castShadows((h.flags & SG_D_CAST_SHADOWS) != 0)
+        .receiveShadows((h.flags & SG_D_RECEIVE_SHADOWS) != 0)
+        .build(*C->engine, e);
+    C->scene->addEntity(e);
+    d->live = true; d->e = e; d->mesh = h.mesh; d->mi = h.mi; d->offset = h.offset; d->count = count;
+    d->layers = h.layers ? h.layers : 1; d->order = h.order; d->visible = !(h.flags & SG_D_HIDDEN);
+    d->denseIndex = (uint32_t)C->liveDrawables.size(); C->liveDrawables.push_back(h.id);
+    m->refs++; mi->refs++;
+    return SG_OK;
+}
+
+void destroyDrawable(uint32_t id, Drawable* d) {
+    C->scene->remove(d->e);
+    C->engine->getRenderableManager().destroy(d->e);
+    C->engine->getTransformManager().destroy(d->e);
+    EntityManager::get().destroy(d->e);
+    if (Mesh* m = C->meshes.get(d->mesh)) m->refs--;
+    if (Mi* mi = C->mis.get(d->mi)) mi->refs--;
+    uint32_t last = C->liveDrawables.back();
+    C->liveDrawables[d->denseIndex] = last;
+    C->drawables.v[last].denseIndex = d->denseIndex;
+    C->liveDrawables.pop_back();
+    (void)id;
+    *d = Drawable{};
+}
+
+int opDrawableDestroy(const uint8_t* p, uint32_t size) {
+    SgId h; if (size != sizeof h) return fail(SG_E_RECORD, 0, "DRAWABLE_DESTROY: size"); memcpy(&h, p, 4);
+    Drawable* d = C->drawables.get(h.id);
+    if (!d) return fail(SG_E_DEAD, h.id, "DRAWABLE_DESTROY: drawable %u not live", h.id);
+    destroyDrawable(h.id, d);
+    return SG_OK;
+}
+
+int opCamera(const uint8_t* p, uint32_t size) {
+    SgCamera h; if (size != sizeof h) return fail(SG_E_RECORD, 0, "CAMERA: size"); memcpy(&h, p, sizeof h);
+    if (h.view > 1) return fail(SG_E_UNSUPPORTED, h.view, "CAMERA: view %u (only the main view)", h.view);
+    if (!(h.nearFar[0] > 0) || !(h.nearFar[1] > h.nearFar[0])) return fail(SG_E_VALUE, 0, "CAMERA: near %g far %g", h.nearFar[0], h.nearFar[1]);
+    mat4 model, proj;
+    memcpy(&model, h.worldFromCamera, 128); memcpy(&proj, h.projection, 128);
+    C->camera->setCustomProjection(proj, h.nearFar[0], h.nearFar[1]);
+    C->camera->setModelMatrix(model);
+    return SG_OK;
+}
+
+int opClear(const uint8_t* p, uint32_t size) {
+    SgClear h; if (size != sizeof h) return fail(SG_E_RECORD, 0, "CLEAR: size"); memcpy(&h, p, sizeof h);
+    if (h.view > 1) return fail(SG_E_UNSUPPORTED, h.view, "CLEAR: view %u", h.view);
+    Renderer::ClearOptions o;
+    o.clearColor = float4(h.rgba[0], h.rgba[1], h.rgba[2], h.rgba[3]);
+    o.clear = (h.flags & 1) != 0;
+    o.discard = true; /* (nothing is kept between frames) */
+    C->renderer->setClearOptions(o);
+    return SG_OK;
+}
+
+int opViewLayers(const uint8_t* p, uint32_t size) {
+    SgViewLayers h; if (size != sizeof h) return fail(SG_E_RECORD, 0, "VIEW_LAYERS: size"); memcpy(&h, p, sizeof h);
+    if (h.view > 1) return fail(SG_E_UNSUPPORTED, h.view, "VIEW_LAYERS: view %u", h.view);
+    C->viewLayers = uint8_t(h.layers);
+    C->view->setVisibleLayers(0xFF, C->viewLayers);
+    return SG_OK;
+}
+
+int opViewport(const uint8_t* p, uint32_t size) {
+    SgViewport h; if (size != sizeof h) return fail(SG_E_RECORD, 0, "VIEWPORT: size"); memcpy(&h, p, sizeof h);
+    if (h.view > 1) return fail(SG_E_UNSUPPORTED, h.view, "VIEWPORT: view %u", h.view);
+    if (!h.width || !h.height || h.width > 16384 || h.height > 16384) return fail(SG_E_VALUE, 0, "VIEWPORT: %ux%u", h.width, h.height);
+    C->view->setViewport({ h.x, h.y, h.width, h.height });
+    C->width = h.width; C->height = h.height;
+    return SG_OK;
+}
+
+int opXformList(const uint8_t* p, uint32_t size) {
+    uint32_t n; if (!readAt(p, size, n) || size != 4 + 68ull * n) return fail(SG_E_RECORD, 0, "XFORM_LIST: size");
+    auto& tm = C->engine->getTransformManager();
+    int bad = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        SgXform x; memcpy(&x, p + 4 + 68 * i, 68);
+        Drawable* d = C->drawables.get(x.drawable);
+        if (!d) { bad = fail(SG_E_DEAD, x.drawable, "XFORM_LIST[%u]: drawable %u not live", i, x.drawable); continue; }
+        tm.setTransform(tm.getInstance(d->e), mat4fFrom(x.m));
+    }
+    return bad;
+}
+
+int opXformRange(const uint8_t* p, uint32_t size) {
+    SgXformRange h; if (!readAt(p, size, h) || size != 8 + 64ull * h.count) return fail(SG_E_RECORD, 0, "XFORM_RANGE: size");
+    auto& tm = C->engine->getTransformManager();
+    int bad = 0;
+    for (uint32_t i = 0; i < h.count; i++) {
+        Drawable* d = C->drawables.get(h.first + i);
+        if (!d) { bad = fail(SG_E_DEAD, h.first + i, "XFORM_RANGE: drawable %u not live", h.first + i); continue; }
+        float m[16]; memcpy(m, p + 8 + 64 * i, 64);
+        tm.setTransform(tm.getInstance(d->e), mat4fFrom(m));
+    }
+    return bad;
+}
+
+int opVisibility(const uint8_t* p, uint32_t size) {
+    uint32_t n; if (!readAt(p, size, n) || size != 4 + 4ull * n) return fail(SG_E_RECORD, 0, "VISIBILITY: size");
+    int bad = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t v; memcpy(&v, p + 4 + 4 * i, 4);
+        uint32_t id = v & ~SG_VISIBLE;
+        Drawable* d = C->drawables.get(id);
+        if (!d) { bad = fail(SG_E_DEAD, id, "VISIBILITY[%u]: drawable %u not live", i, id); continue; }
+        bool vis = (v & SG_VISIBLE) != 0;
+        if (vis != d->visible) { d->visible = vis; applyLayerMask(*d); }
+    }
+    return bad;
+}
+
+int opDrawRange(const uint8_t* p, uint32_t size) {
+    SgDrawRange h; if (size != sizeof h) return fail(SG_E_RECORD, 0, "DRAW_RANGE: size"); memcpy(&h, p, sizeof h);
+    Drawable* d = C->drawables.get(h.drawable);
+    if (!d) return fail(SG_E_DEAD, h.drawable, "DRAW_RANGE: drawable %u not live", h.drawable);
+    Mesh* m = C->meshes.get(d->mesh);
+    uint32_t count = h.count == SG_WHOLE ? (h.offset <= m->indexCount ? m->indexCount - h.offset : 0) : h.count;
+    if (uint64_t(h.offset) + count > m->indexCount) return fail(SG_E_VALUE, h.drawable, "DRAW_RANGE: %u+%u > %u", h.offset, count, m->indexCount);
+    auto& rm = C->engine->getRenderableManager();
+    rm.setGeometryAt(rm.getInstance(d->e), 0, primOf(m->primitive), m->vb, m->ib, h.offset, count);
+    d->offset = h.offset; d->count = count;
+    return SG_OK;
+}
+
+int opDrawOrder(const uint8_t* p, uint32_t size) {
+    SgDrawOrder h; if (size != sizeof h) return fail(SG_E_RECORD, 0, "DRAW_ORDER: size"); memcpy(&h, p, sizeof h);
+    Drawable* d = C->drawables.get(h.drawable);
+    if (!d) return fail(SG_E_DEAD, h.drawable, "DRAW_ORDER: drawable %u not live", h.drawable);
+    if (h.order > 63) return fail(SG_E_VALUE, h.drawable, "DRAW_ORDER: %u > 63", h.order);
+    auto& rm = C->engine->getRenderableManager(); auto ri = rm.getInstance(d->e);
+    rm.setChannel(ri, uint8_t(h.order >> 3)); rm.setPriority(ri, uint8_t(h.order & 7));
+    d->order = uint8_t(h.order);
+    return SG_OK;
+}
+
+int opDrawLayers(const uint8_t* p, uint32_t size) {
+    SgDrawLayers h; if (size != sizeof h) return fail(SG_E_RECORD, 0, "DRAW_LAYERS: size"); memcpy(&h, p, sizeof h);
+    Drawable* d = C->drawables.get(h.drawable);
+    if (!d) return fail(SG_E_DEAD, h.drawable, "DRAW_LAYERS: drawable %u not live", h.drawable);
+    d->layers = uint8_t(h.layers ? h.layers : 1);
+    applyLayerMask(*d);
+    return SG_OK;
+}
+
+int dispatch(uint16_t op, uint16_t flags, const uint8_t* p, uint32_t size) {
+    switch (op) {
+        case SG_OP_MESH_CREATE: return opMeshCreate(p, size);
+        case SG_OP_MESH_DATA: return opMeshData(p, size);
+        case SG_OP_MESH_DESTROY: return opMeshDestroy(p, size);
+        case SG_OP_TEXTURE_CREATE: return opTextureCreate(p, size);
+        case SG_OP_TEXTURE_DATA: return opTextureData(p, size);
+        case SG_OP_TEXTURE_DESTROY: return opTextureDestroy(p, size);
+        case SG_OP_MATERIAL_CREATE: return opMaterialCreate(p, size, flags);
+        case SG_OP_MATERIAL_PARAM: return opMaterialParam(p, size);
+        case SG_OP_MATERIAL_DESTROY: return opMaterialDestroy(p, size);
+        case SG_OP_MI_CREATE: return opMiCreate(p, size);
+        case SG_OP_MI_PARAM: return opMiParam(p, size);
+        case SG_OP_MI_TEXTURE: return opMiTexture(p, size);
+        case SG_OP_MI_DESTROY: return opMiDestroy(p, size);
+        case SG_OP_DRAWABLE_CREATE: return opDrawableCreate(p, size);
+        case SG_OP_DRAWABLE_DESTROY: return opDrawableDestroy(p, size);
+        case SG_OP_CAMERA: return opCamera(p, size);
+        case SG_OP_CLEAR: return opClear(p, size);
+        case SG_OP_VIEW_LAYERS: return opViewLayers(p, size);
+        case SG_OP_VIEWPORT: return opViewport(p, size);
+        case SG_OP_XFORM_LIST: return opXformList(p, size);
+        case SG_OP_XFORM_RANGE: return opXformRange(p, size);
+        case SG_OP_VISIBILITY: return opVisibility(p, size);
+        case SG_OP_DRAW_RANGE: return opDrawRange(p, size);
+        case SG_OP_DRAW_ORDER: return opDrawOrder(p, size);
+        case SG_OP_DRAW_LAYERS: return opDrawLayers(p, size);
+        case SG_OP_TEXTURE_MIPMAPS: case SG_OP_MATERIAL_COMPILE: case SG_OP_MI_STATE: case SG_OP_DRAWABLE_SET_MI:
+        case SG_OP_INSTANCES_CREATE: case SG_OP_INSTANCES_XFORMS: case SG_OP_INSTANCES_COUNT: case SG_OP_INSTANCES_DESTROY:
+        case SG_OP_SKIN_CREATE: case SG_OP_SKIN_BONES: case SG_OP_SKIN_DESTROY:
+        case SG_OP_TARGET_CREATE: case SG_OP_TARGET_DESTROY: case SG_OP_READBACK:
+        case SG_OP_VIEW_CREATE: case SG_OP_VIEW_DESTROY: case SG_OP_TILE_BEGIN: case SG_OP_TILE_END: case SG_OP_TILE_DESTROY:
+        case SG_OP_GLOBALS:
+            return fail(SG_E_UNSUPPORTED, 0, "op 0x%04x is specified but not implemented", op);
+        default:
+            return fail(SG_E_UNKNOWN_OP, 0, "unknown op 0x%04x", op);
+    }
+}
+
+int32_t submit(const uint8_t* bytes, uint32_t n) {
+    if (!C) return fail(SG_E_STATE, 0, "core not created");
+    if (!bytes || !n) return 0;
+    SgPacketHeader ph;
+    if (n < sizeof ph) return fail(SG_E_PACKET, 0, "packet: %u bytes", n);
+    memcpy(&ph, bytes, sizeof ph);
+    if (ph.magic != SG_MAGIC || ph.version != SG_VERSION || ph.bytes != n || (n & 3))
+        return fail(SG_E_PACKET, 0, "packet: magic %08x version %u bytes %u/%u", ph.magic, ph.version, ph.bytes, n);
+    /* walk once to check framing, so a truncated packet applies nothing */
+    uint32_t at = sizeof ph, count = 0;
+    while (at < n) {
+        SgRecordHeader rh;
+        if (n - at < sizeof rh) return fail(SG_E_PACKET, 0, "packet: torn record header at %u", at);
+        memcpy(&rh, bytes + at, sizeof rh);
+        if ((rh.size & 3) || rh.size > n - at - sizeof rh) return fail(SG_E_PACKET, 0, "packet: record %u size %u at %u", count, rh.size, at);
+        at += sizeof rh + rh.size; count++;
+    }
+    if (count != ph.records) return fail(SG_E_PACKET, 0, "packet: %u records, header says %u", count, ph.records);
+    int failed = 0;
+    at = sizeof ph;
+    for (uint32_t i = 0; i < count; i++) {
+        SgRecordHeader rh; memcpy(&rh, bytes + at, sizeof rh);
+        C->recordIndex = i; C->recordOp = rh.op;
+        if (dispatch(rh.op, rh.flags, bytes + at + sizeof rh, rh.size) < 0) failed++;
+        at += sizeof rh + rh.size;
+    }
+    return failed;
+}
+
+void countStats() {
+    auto& s = C->stats;
+    s.drawables = (uint32_t)C->liveDrawables.size();
+    s.draws = 0; s.triangles = 0;
+    for (int i = 0; i < 8; i++) { s.layerDraws[i] = 0; s.layerTriangles[i] = 0; s.layerGpuMs[i] = -1; }
+    for (uint32_t id : C->liveDrawables) {
+        Drawable const& d = C->drawables.v[id];
+        uint8_t on = d.visible ? (d.layers & C->viewLayers) : 0;
+        if (!on || !d.count) continue;
+        Mesh const& m = C->meshes.v[d.mesh];
+        uint32_t tris = m.primitive == SG_TRIANGLES ? d.count / 3 : m.primitive == SG_TRIANGLE_STRIP ? (d.count >= 3 ? d.count - 2 : 0) : 0;
+        s.draws++; s.triangles += tris;
+        for (int b = 0; b < 8; b++) if (on & (1 << b)) { s.layerDraws[b]++; s.layerTriangles[b] += tris; }
+    }
+}
+
+} /* namespace */
+
+/* ---------------- C ABI ---------------- */
+extern "C" {
+
+uint32_t sg_version(void) { return SG_VERSION; }
+
+int32_t sg_create(void* nativeWindow, uint32_t width, uint32_t height, uint32_t flags) {
+    (void)flags;
+    if (C) return fail(SG_E_STATE, 0, "sg_create: already created");
+    if (!width || !height) return fail(SG_E_VALUE, 0, "sg_create: size %ux%u", width, height);
+    Engine* engine = Engine::create(Engine::Backend::OPENGL);
+    if (!engine) { gNoCoreError = "Engine::create failed (no GL context current?)"; return SG_E_FILAMENT; }
+    C = new Core();
+    C->engine = engine;
+    C->swapChain = engine->createSwapChain(nativeWindow);
+    C->renderer = engine->createRenderer();
+    C->scene = engine->createScene();
+    C->view = engine->createView();
+    C->cameraEntity = EntityManager::get().create();
+    C->camera = engine->createCamera(C->cameraEntity);
+    C->view->setCamera(C->camera);
+    C->view->setScene(C->scene);
+    C->view->setViewport({ 0, 0, width, height });
+    C->width = width; C->height = height;
+    /* Low tier: nothing the game's Low frame doesn't have. Post-processing off means materials write the
+       final colour (no tone mapping, grading, dithering, FXAA); MSAA, if any, is the default framebuffer's. */
+    C->view->setPostProcessingEnabled(false);
+    C->view->setShadowingEnabled(false);
+    C->view->setAntiAliasing(View::AntiAliasing::NONE);
+    C->view->setDithering(View::Dithering::NONE);
+    Renderer::ClearOptions o; o.clearColor = float4(0, 0, 0, 1); o.clear = true; o.discard = true;
+    C->renderer->setClearOptions(o);
+    C->stats = SgStats{};
+    return SG_OK;
+}
+
+int32_t sg_destroy(void) {
+    if (!C) return SG_OK;
+    Engine* e = C->engine;
+    /* dependency order: drawables, instances, materials, textures, meshes, then the frame objects */
+    for (size_t i = C->liveDrawables.size(); i-- > 0;) {
+        uint32_t id = C->liveDrawables[i]; destroyDrawable(id, &C->drawables.v[id]);
+    }
+    for (auto& mi : C->mis.v) if (mi.live) { e->destroy(mi.mi); mi = Mi{}; }
+    for (auto& m : C->materials.v) if (m.live) { e->destroy(m.m); m = Mat{}; }
+#ifndef SG_TEST_LEAK
+    for (auto& t : C->textures.v) if (t.live) { e->destroy(t.t); t = Tex{}; }
+#else /* test-only negative check of Filament's debug leak report: leave the textures to Engine::destroy */
+    for (auto& t : C->textures.v) t = Tex{};
+#endif
+    for (auto& m : C->meshes.v) if (m.live) { e->destroy(m.vb); e->destroy(m.ib); m = Mesh{}; }
+    e->destroyCameraComponent(C->cameraEntity);
+    EntityManager::get().destroy(C->cameraEntity);
+    e->destroy(C->view);
+    e->destroy(C->scene);
+    e->destroy(C->renderer);
+    e->destroy(C->swapChain);
+    Engine::destroy(&e);
+    delete C; C = nullptr;
+    return SG_OK;
+}
+
+int32_t sg_submit(const uint8_t* packet, uint32_t bytes) { return submit(packet, bytes); }
+
+int32_t sg_frame(const uint8_t* packet, uint32_t bytes) {
+    if (!C) return fail(SG_E_STATE, 0, "sg_frame: core not created");
+    auto t0 = std::chrono::steady_clock::now();
+    int32_t r = packet ? submit(packet, bytes) : 0;
+    countStats();
+    C->stats.rendered = 0;
+    if (C->renderer->beginFrame(C->swapChain)) {
+        C->renderer->render(C->view);
+        C->renderer->endFrame();
+        C->stats.rendered = 1;
+        C->stats.frame++;
+    }
+#if !UTILS_HAS_THREADING
+    C->engine->execute();
+#endif
+    C->stats.cpuMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    C->stats.gpuMs = -1;
+    return r;
+}
+
+void sg_stats(SgStats* out) { if (out) { if (C) *out = C->stats; else *out = SgStats{}; } }
+
+uint32_t sg_events(uint8_t* out, uint32_t cap) {
+    if (!C || !out) return 0;
+    uint32_t at = 0;
+    while (at + sizeof(SgRecordHeader) <= C->events.size()) {
+        SgRecordHeader h; memcpy(&h, &C->events[at], sizeof h);
+        uint32_t n = sizeof h + h.size;
+        if (at + n > cap) break;
+        at += n;
+    }
+    memcpy(out, C->events.data(), at);
+    C->events.erase(C->events.begin(), C->events.begin() + at);
+    return at;
+}
+
+const char* sg_last_error(void) { return C ? C->lastError.c_str() : gNoCoreError.c_str(); }
+
+} /* extern "C" */

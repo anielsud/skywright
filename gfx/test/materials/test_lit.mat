@@ -1,0 +1,29 @@
+material {
+    name : sg_test_lit,
+    shadingModel : unlit,
+    culling : back,
+    requires : [ uv0, custom0 ],
+    parameters : [
+        { type : float4, name : tint },
+        { type : float3, name : sunDir },
+        { type : sampler2d, name : albedo }
+    ],
+    variables : [ normalWS ]
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        material.normalWS = vec4(getWorldFromModelNormalMatrix() * getCustom0().xyz, 0.0);
+    }
+}
+
+fragment {
+    /* Test page material: unlit, textured, with a hand-made sun term from a normal passed in custom0 (normalized bytes) and a half-float uv0. One variable (of Filament's 5). */
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec3 n = normalize(variable_normalWS.xyz);
+        float l = 0.3 + 0.7 * max(dot(n, normalize(materialParams.sunDir)), 0.0);
+        vec3 t = texture(materialParams_albedo, getUV0()).rgb;
+        material.baseColor = vec4(materialParams.tint.rgb * t * l, 1.0);
+    }
+}
