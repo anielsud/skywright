@@ -9,7 +9,7 @@
    those programs. Default: one pose after the other, A, B, T, 3 frames each (parity, not timing); screenshots and
    B-vs-A / T-vs-A differences POSTed to ./result (serve.py). ?pose=street&runs=A,B&frames=480 for timing. */
 import * as THREE from '../../../vendor/three.module.min.js';
-import { OWNED } from './bind.js';
+import { OWNED, ROAD_FORMS, ROAD_RECORDS } from './bind.js';
 
 const Q = new URLSearchParams(location.search);
 const W = 1280, H = 800, FRAMES = +Q.get('frames') || 3, WARM = Math.min(30, FRAMES - 1), SHOT_FRAME = 0;
@@ -19,8 +19,26 @@ const FAMILIES = new RegExp(Q.get('families') || '.');
    closer than the depth buffer resolves z-fight, and the two renderers then pick different winners) */
 const projOf = (r) => { if (!Q.get('near')) return r.camera.projection; const c = r.camera, n = +Q.get('near'), f = c.far, t = n * Math.tan(c.fov * Math.PI / 360), m = new THREE.Matrix4();
   m.makePerspective(-t * c.aspect, t * c.aspect, t, -t, n, f); return m.elements; };
-/* the draws every run draws: no roads; optionally only some families */
-const drawsOf = (r) => r.draws.filter((d) => !/^layoutRoad/.test(d.family) && FAMILIES.test(d.family));
+/* roads (#642): ?roads=<form> draws the layoutRoad programs too, B with the owned road_low materials, the markings in
+   form a|b|c|d (road_low.mat MARKS_FORM; d is the chosen one, a-c candidates) on records made from the snapshot's own
+   aM0..aM9 (tools/road_records.py -> snapshot/roads_<pose>.*). ?layer=roads: only the road draws (both renderers).
+   ?bench=roads: the cost mode (benchRoads below): road layer only, top-down so it fills most of the canvas, K copies a
+   frame, unpaced; ?forms=A,n,d,c,b,a (A: the game's programs; n: no markings, the floor; x:<path> any .filamat under
+   assets/gfx/materials/ relative), ?views=name:h:dx:dy,..., ?kmax, ?rounds, ?n. One link on the tablet:
+   http://<this Mac>:8990/gfx/test/materials/?bench=roads (serve.py --bind 0.0.0.0 --port 8990): DONE + results POSTed. */
+const BENCH = Q.get('bench') === 'roads';
+let FORM = Q.get('roads') || 'd';
+const ROADS = !!Q.get('roads') || BENCH, ONLY_ROADS = Q.get('layer') === 'roads' || BENCH;
+const isRoad = (d) => /^layoutRoad/.test(d.family);
+/* the draws every run draws: roads only with ?roads; optionally only some families */
+const drawsOf = (r) => r.draws.filter((d) => (ROADS || !isRoad(d)) && (!ONLY_ROADS || isRoad(d)) && FAMILIES.test(d.family) && (!BENCH || benchVisible(r, d)));
+/* (bench: only the draws whose bounding sphere is in the bench camera's view, the same set for both renderers: three
+   culls by that sphere, Filament by a looser box) */
+function benchVisible(r, d) {
+  const bs = r.meshes[d.mesh].bsphere; if (!bs) return true;
+  const cam = benchCam(r), proj = new THREE.Matrix4().fromArray(r.camera.projection), f = new THREE.Frustum().setFromProjectionMatrix(proj.multiply(cam.clone().invert()));
+  return f.intersectsSphere(new THREE.Sphere(new THREE.Vector3(bs[0], bs[1], bs[2]), bs[3]).applyMatrix4(new THREE.Matrix4().fromArray(r.meshes[d.mesh].matrixWorld)));
+}
 const $ = (s) => document.querySelector(s), stage = $('#stage');
 const log = (s) => { $('#status').textContent = s; console.log(s); };
 const raf = () => new Promise((r) => requestAnimationFrame(r));
@@ -40,6 +58,8 @@ async function loadSnapshot() {
     bins[r.bin] = await gunzip(`snapshot/${r.bin}.gz`);
     for (const t of r.textures) texs[t.id] = t;
     for (const b of r.buffers) bufs[b.id] = b;
+    if (ROADS) { try { r.roads = await (await fetch(`snapshot/roads_${name}.json`)).json(); r.roads.bin = await gunzip(`snapshot/roads_${name}.bin.gz`); }
+      catch (e) { throw new Error(`snapshot/roads_${name}.*: run python3 gfx/test/materials/tools/road_records.py (${e.message})`); } }
   }
   /* GPU buffers as the game had them (read back at export): bytes, 4-byte aligned in the bin */
   for (const b of Object.values(bufs)) b.data = new Uint8Array(bins[b.bin].buffer, bins[b.bin].byteOffset + b.off, b.bytes);
@@ -83,9 +103,78 @@ const indexArray = (S, d) => { const T = d.indexType === 5125 ? Uint32Array : d.
 
 /* ---------------- the camera path ---------------- */
 function camAt(r, f) {
+  if (BENCH) return benchCam(r);
   const c = r.camera, q = new THREE.Quaternion().fromArray(c.quaternion), fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(q); fwd.y = 0; fwd.normalize();
   const p = new THREE.Vector3().fromArray(c.position).addScaledVector(fwd, (SPEED[r.pose.name] ?? 0.3) * f);
   return new THREE.Matrix4().compose(p, q, new THREE.Vector3(1, 1, 1));
+}
+
+/* the bench's views (?views=name:h:dx:dy,...): straight down from h metres over the pose's look point moved dx metres
+   right and dy up the screen, the view's level heading up the screen. Defaults, for the junction pose: "junction" (the
+   middle of Sixth Avenue / W 43rd St: mostly inside the junction's circle, where nothing is painted) and "avenue" (the
+   avenue south of it: lane lines, the zebra, the junction's edge; the carriageway fills the canvas) */
+const VIEWS = (Q.get('views') || 'junction:12:10.3:-5,avenue:6:12:-20').split(',').map((v) => { const [name, h, dx, dy] = v.split(':'); return { name, h: +h, dx: +dx, dy: +dy }; });
+let VIEW = VIEWS[0];
+function benchCam(r) {
+  const c = r.camera, q = new THREE.Quaternion().fromArray(c.quaternion), fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(q); fwd.y = 0; fwd.normalize();
+  const t = new THREE.Vector3().fromArray(c.lookAtWorld || c.position), p = t.clone().add(new THREE.Vector3(0, VIEW.h, 0));
+  const m = new THREE.Matrix4().lookAt(p, t, fwd), dx = VIEW.dx, dy = VIEW.dy;
+  p.add(new THREE.Vector3().setFromMatrixColumn(m, 0).multiplyScalar(dx)).add(new THREE.Vector3().setFromMatrixColumn(m, 1).multiplyScalar(dy));
+  return m.setPosition(p);
+}
+
+/* ---------------- the cost bench (?bench=roads) ----------------
+   Unpaced: no requestAnimationFrame. A frame = render() then a 1-pixel readPixels, which waits for the GPU. K copies of
+   the road layer are drawn with depth test and depth write off, so every copy shades every pixel it covers. K starts at
+   1 and doubles until a frame takes more than 2 display refresh periods (or K = KMAX); then ROUNDS rounds alternate K and
+   2K, N frames each, and the cost of one more copy is (median frame at 2K - median frame at K) / K: the fixed costs (the
+   readback, the frame's own overhead, the clear) cancel. cpuMsPerRep is the same slope of the time inside render() alone
+   (the JS + GL submission): when it is near msPerRep the run is CPU-bound and says little about the GPU. */
+let REFRESH = 16.7;
+const KMAX = +Q.get('kmax') || 1024, ROUNDS = +Q.get('rounds') || 3, NB = +Q.get('n') || 5;
+async function benchLoop(label, render, setReps, gl, canvas) {
+  const px = new Uint8Array(4), sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  /* (between frames a macrotask: WebGL sync objects only change state between tasks, and Filament skips a frame while
+     its last frame's fence looks unsignalled. A frame that issued no draw call was skipped: not counted, drawn again) */
+  const I = gl.__ins, chan = new MessageChannel(), tick = () => new Promise((q) => { chan.port1.onmessage = q; chan.port2.postMessage(0); });
+  let skipped = 0;
+  const one = async () => { for (let k = 0; k < 20; k++) { await tick(); I.draws = 0; const a = performance.now(); render(); const b = performance.now(); sync(); const e = performance.now(); if (I.draws > 0) return [e - a, b - a, I.draws]; skipped++; } throw new Error(`${label}: every frame skipped`); };
+  const time = async (K, n) => { setReps(K); await one(); await one(); const t = [], c = []; let dr = 0; for (let i = 0; i < n; i++) { const [x, y, z] = await one(); t.push(x); c.push(y); dr = z; } return [pct(t, 50), pct(c, 50), dr]; };
+  setReps(1); await one(); await tick(); I.draws = 0; render(); const shot = canvas.toDataURL('image/png'), draws1 = I.draws; sync();
+  let K = 1, t1 = 0; const search = [];
+  for (;;) { [t1] = await time(K, 3); search.push([K, r2(t1)]); log(`bench ${label}: K ${K}: ${r2(t1)} ms`); if (t1 > 2 * REFRESH || K >= KMAX) break; K *= 2; }
+  const rounds = [];
+  let drK = 0, dr2K = 0;
+  for (let q = 0; q < ROUNDS; q++) { const a = await time(K, NB), b = await time(2 * K, NB); drK = a[2]; dr2K = b[2]; rounds.push([r2(a[0]), r2(b[0]), r2(a[1]), r2(b[1])]); log(`bench ${label}: round ${q + 1}/${ROUNDS}: K ${K} ${r2(a[0])} ms, 2K ${r2(b[0])} ms`); }
+  const m = (i) => pct(rounds.map((x) => x[i]), 50);
+  return { K, frameMsAtK: r2(m(0)), frameMsAt2K: r2(m(1)), msPerRep: Math.round(((m(1) - m(0)) / K) * 1e4) / 1e4, cpuMsPerRep: Math.round(((m(3) - m(2)) / K) * 1e4) / 1e4, rounds, search, glDrawsAtK1: draws1, glDrawsAtK: drK, glDrawsAt2K: dr2K, skippedFrames: skipped, screenshot: shot };
+}
+async function refreshPeriod() { const t = []; let p = null; for (let i = 0; i < 40; i++) { const x = await raf(); if (p != null) t.push(x - p); p = x; } return pct(t.slice(5), 50); }
+async function benchRoads(S) {
+  const pose = Q.get('pose') || 'junction', r = S.poses[pose], forms = (Q.get('forms') || 'A,n,d,c,b,a').split(','), runs = [];
+  REFRESH = await refreshPeriod();
+  const env = { ua: navigator.userAgent, device: (navigator.userAgent.match(/\(([^)]+)\)/)?.[1] || 'device').split(';').slice(-1)[0].trim(), dpr: devicePixelRatio, screen: [screen.width, screen.height], canvas: [W, H],
+    refreshMs: r2(REFRESH), when: new Date().toISOString(), bench: 'roads', views: VIEWS, forms, kmax: KMAX, rounds: ROUNDS, n: NB, hardwareConcurrency: navigator.hardwareConcurrency };
+  for (const v of VIEWS) for (const f of forms) {
+    VIEW = v; log(`bench ${v.name} ${f}: setting up…`); await raf(); await raf();
+    const res = f === 'A' ? await runThree(S, r, 'A') : (FORM = f, await runFilament(S, r, 'B'));
+    runs.push({ pose, view: v.name, form: f, label: v.name + '-' + f.replace(/.*\//, 'x_'), renderer: f === 'A' ? 'three r170 (game programs)' : `Filament 1.82.0, ${ROAD_FORMS[f] || f} (form ${f})`, ...res });
+    await new Promise((t) => setTimeout(t, 300));
+  }
+  /* how much of the canvas the road layer covers (pixels not the clear colour), per run */
+  const cc = r.clear.color.map((c) => Math.round(255 * srgbOETF(c)));
+  for (const x of runs) { const p = await pixels(x.screenshot); let n = 0; for (let i = 0; i < p.length; i += 4) if (Math.abs(p[i] - cc[0]) + Math.abs(p[i + 1] - cc[1]) + Math.abs(p[i + 2] - cc[2]) > 6) n++; x.coverage = r2(n / (p.length / 4)); }
+  for (const x of runs) { const A = runs.find((y) => y.view === x.view && y.form === 'A'); if (A && x !== A) x.vsA = await diff(x.screenshot, A.screenshot); }
+  const result = { env, runs };
+  let h = `<table><tr><th>view-form</th><th>renderer</th><th>K</th><th>frame at K</th><th>frame at 2K</th><th>ms per copy</th><th>CPU ms per copy</th><th>coverage</th><th>vs A (K=1, top-down)</th></tr>`;
+  for (const x of runs) h += `<tr><td>${x.label}</td><td>${x.renderer}</td><td>${x.K}</td><td>${x.frameMsAtK}</td><td>${x.frameMsAt2K}</td><td>${x.msPerRep}</td><td>${x.cpuMsPerRep}</td><td>${x.coverage}</td><td>${JSON.stringify(x.vsA || '')}</td></tr>`;
+  h += `</table><p class="note">${W}x${H}, refresh ${r2(REFRESH)} ms, ${runs[0]?.webgl?.renderer}. ms per copy: GPU+CPU cost of drawing the road layer once more, unpaced (render + 1-pixel readPixels), slope between K and 2K.</p><div class="shots">` +
+    runs.map((x) => `<figure><img src="${x.screenshot}"><figcaption>${x.label}: ${x.renderer}</figcaption></figure>`).join('') + '</div>';
+  $('#out').innerHTML = h;
+  try { const resp = await fetch('result', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(result) }); result.saved = resp.ok ? (await resp.json()).file : `POST ${resp.status}`; }
+  catch (e) { result.saved = 'POST failed: ' + e.message; }
+  $('#stage').style.display = 'none'; $('#done').textContent = `DONE${result.saved && !/fail|POST/.test(result.saved) ? '' : ' (results not saved: ' + result.saved + ')'}`; $('#done').style.display = 'block';
+  window.__result = result; document.title = 'DONE'; log('done');
 }
 
 /* ---------------- A: three.js, the game's programs ---------------- */
@@ -152,7 +241,7 @@ async function runThree(S, r, label) {
       /* (the captured text minus what RawShaderMaterial adds itself: #version, SHADER_TYPE, SHADER_NAME) */
       const raw = (s) => s.replace(/^#version[^\n]*\n/, '').replace(/^#define SHADER_(TYPE|NAME)[^\n]*\n/gm, '');
       mat = new THREE.RawShaderMaterial({ vertexShader: raw(P.vs), fragmentShader: raw(P.fs), glslVersion: THREE.GLSL3,
-        uniforms: threeUniforms(d, texOf), side: d.material.side, depthWrite: d.material.depthWrite, depthTest: d.material.depthTest });
+        uniforms: threeUniforms(d, texOf), side: d.material.side, depthWrite: BENCH ? false : d.material.depthWrite, depthTest: BENCH ? false : d.material.depthTest }); /* (bench: every copy shades every pixel it covers) */
       if (d.material.polygonOffset) Object.assign(mat, { polygonOffset: true, polygonOffsetFactor: d.material.polygonOffset[0], polygonOffsetUnits: d.material.polygonOffset[1] });
       matCache.set(key, mat);
     }
@@ -176,6 +265,12 @@ async function runThree(S, r, label) {
   place(0);
   const tSetup = performance.now();
   const tc = performance.now(); renderer.compile(scene, cam); const compileCall = performance.now() - tc;
+  if (BENCH) { /* K copies of every road mesh (sharing geometry and material), shown K at a time */
+    const orig = [...scene.children], copies = orig.map((o) => [o]);
+    const setReps = (K) => { for (const c of copies) { while (c.length < K) { const o = c[0], x = new THREE.Mesh(o.geometry, o.material); x.matrixAutoUpdate = false; x.matrix.copy(o.matrix); x.matrixWorld.copy(o.matrixWorld); x.renderOrder = o.renderOrder; scene.add(x); c.push(x); } c.forEach((x, i) => (x.visible = i < K)); } };
+    const res = await benchLoop(label, () => renderer.render(scene, cam), setReps, gl, canvas);
+    res.webgl = glInfo(gl); renderer.dispose(); renderer.forceContextLoss(); canvas.remove(); return res;
+  }
   const res = await frameLoop(label, r, () => renderer.render(scene, cam), place, canvas, () => ({ draws: renderer.info.render.calls, triangles: renderer.info.render.triangles }), t0);
   res.compileMs = compileCall + res.firstRenderMs; res.compileNote = 'renderer.compile() + the first render() (which waits for the links)';
   res.setupMs = tSetup - t0; res.programs = renderer.info.programs.length; res.programsLinked = gl.__ins.links; res.materials = new Set(drawsOf(r).map((d) => d.prog)).size; res.materialInstances = matCache.size; res.submittedTriangles = Math.round(tris);
@@ -211,7 +306,7 @@ async function runFilament(S, r, label) {
   const rm = engine.getRenderableManager(), tm = engine.getTransformManager();
   /* materials */
   STEP = 'materials'; const tm0 = performance.now(), mats = {};
-  const matName = (d) => (OWN ? OWNED[d.family]?.output : S.report.poses[r.pose.name][String(d.prog)]);
+  const matName = (d) => (OWN ? (OWNED[d.family]?.roads ? (FORM.startsWith("x:") ? FORM.slice(2) : ROAD_FORMS[FORM]) : OWNED[d.family]?.output) : S.report.poses[r.pose.name][String(d.prog)]);
   for (const d of drawsOf(r)) if (!matName(d)) throw new Error(`no ${OWN ? 'owned' : 'trial'} material for ${d.family}`);
   const names = new Set(drawsOf(r).map(matName));
   for (const n of names) mats[n] = engine.createMaterial(new Uint8Array(await (await fetch(OWN ? `../../../assets/gfx/materials/${n}.filamat` : `trial/${n}.filamat`)).arrayBuffer()));
@@ -339,7 +434,26 @@ async function runFilament(S, r, label) {
     }
     return ibs.get(k);
   };
+  /* the road markings' converted geometry (tools/road_records.py): position, normal, record id per vertex, uint32
+     indices, and the record table; full records for forms a, b, reduced for c, d */
+  const roadOf = (d) => { const R = r.roads, e = R.draws[String(r.draws.indexOf(d))]; if (!e) throw new Error(`no road records for draw ${r.draws.indexOf(d)}`); return e[ROAD_RECORDS[FORM] || "reduced"]; };
+  const roadArr = (T, at, n) => new T(r.roads.bin.buffer, r.roads.bin.byteOffset + at, n).slice(); /* (a copy: the bindings take whole arrays) */
+  const vbRoad = (d) => {
+    const key = 'road|' + FORM + '|' + r.draws.indexOf(d); let x = vbs.get(key);
+    if (!x) {
+      const e = roadOf(d), n = e.verts, b = F.VertexBuffer.Builder().vertexCount(n).bufferCount(3);
+      b.attribute(F.VertexAttribute.POSITION, 0, F.VertexBuffer$AttributeType.FLOAT3, 0, 12);
+      b.attribute(F.VertexAttribute.CUSTOM0, 1, F.VertexBuffer$AttributeType.FLOAT3, 0, 12);
+      b.attribute(F.VertexAttribute.CUSTOM1, 2, F.VertexBuffer$AttributeType.FLOAT, 0, 4);
+      const vb = b.build(engine); vb.setBufferAt(engine, 0, roadArr(Uint8Array, e.position, n * 12)); vb.setBufferAt(engine, 1, roadArr(Uint8Array, e.normal, n * 12)); vb.setBufferAt(engine, 2, roadArr(Uint8Array, e.rid, n * 4));
+      const ib = F.IndexBuffer.Builder().indexCount(e.indexCount).bufferType(F.IndexBuffer$IndexType.UINT).build(engine); ib.setBuffer(engine, roadArr(Uint8Array, e.index, e.indexCount * 4));
+      const [w, h] = e.tex, rec = mkTex(w, h, 'RGBA32F', 'RGBA', 'FLOAT', roadArr(Float32Array, e.table, w * h * 4), false);
+      x = { vb, ib, rec, count: e.indexCount }; vbs.set(key, x);
+    }
+    return x;
+  };
   const vbOwned = (d, B) => {
+    if (B.roads) return vbRoad(d);
     const key = 'own|' + B.attrs.map(([slot, src]) => slot + '=' + JSON.stringify(d.vao[src.a] || null)).join(',');
     let vb = vbs.get(key);
     if (!vb) {
@@ -366,7 +480,7 @@ async function runFilament(S, r, label) {
   };
   const SET = { 1: 'setFloatParameter', 2: 'setFloat2Parameter', 3: 'setFloat3Parameter', 4: 'setFloat4Parameter', 9: 'setMat3Parameter', 16: 'setMat4Parameter' };
   const miOwned = (d, name, B, mesh) => {
-    const key = name + '|' + JSON.stringify(d.uniforms) + JSON.stringify(d.textures) + d.material.side + (mesh.instanced ? '|i' + mesh.id : '');
+    const key = name + '|' + JSON.stringify(d.uniforms) + JSON.stringify(d.textures) + d.material.side + (mesh.instanced ? '|i' + mesh.id : '') + (B.roads ? '|r' + r.draws.indexOf(d) : '');
     if (mis.has(key)) return mis.get(key);
     const mi = mats[name].createInstance(), U = d.uniforms;
     for (const [nm, v] of Object.entries(B.params(U))) {
@@ -387,28 +501,44 @@ async function runFilament(S, r, label) {
       const [nm, src] = [].concat(sm), id = d.textures[src || nm], e = id != null && S.texs[id]?.data ? texOf(id) : nm === 'tFacU' ? dummyU : dummyF;
       mi.setTextureParameter(nm, e.tx, e.smp);
     }
+    if (B.roads) mi.setTextureParameter('roadRec', vbRoad(d).rec, dummyF.smp);
+    if (BENCH) { mi.setDepthCulling(false); mi.setDepthWrite(false); } /* (bench: every copy shades every pixel it covers) */
     mi.setCullingMode(d.material.side === 0 ? F.CullingMode.BACK : d.material.side === 1 ? F.CullingMode.FRONT : F.CullingMode.NONE);
     if (d.material.polygonOffset) mi.setPolygonOffset(d.material.polygonOffset[0], d.material.polygonOffset[1]);
     mis.set(key, mi); return mi;
   };
-  let tris = 0; const ents = [];
+  let tris = 0; const ents = [], made = [];
   for (const d of drawsOf(r)) {
     const name = matName(d), mesh = r.meshes[d.mesh], meta = OWN ? null : S.report.programs[name].meta;
     STEP = `draw ${d.prog} vb`; const { vb, ib } = OWN ? vbOwned(d, OWNED[d.family]) : vbFor(d, meta); STEP = `draw ${d.prog} mi`; const mi = OWN ? miOwned(d, name, OWNED[d.family], mesh) : miFor(d, name, meta, mesh); STEP = `draw ${d.prog} renderable (offset ${d.offset} count ${d.count} type ${d.indexType} elem ${d.elem} bsphere ${JSON.stringify(mesh.bsphere)})`;
     const bs = mesh.bsphere || [0, 0, 0, 1e6];
     const per = d.indexType === 5125 ? 4 : d.indexType === 5123 ? 2 : 1;
     const e = F.EntityManager.get().create();
-    let B = F.RenderableManager.Builder(1).material(0, mi); STEP += ' geometry'; B = B.geometryOffset(0, F.RenderableManager$PrimitiveType.TRIANGLES, vb, ib, d.offset / per, d.count); STEP += ' box';
+    const roadG = OWN && OWNED[d.family]?.roads ? vbRoad(d) : null;
+    let B = F.RenderableManager.Builder(1).material(0, mi); STEP += ' geometry'; B = roadG ? B.geometryOffset(0, F.RenderableManager$PrimitiveType.TRIANGLES, vb, ib, 0, roadG.count) : B.geometryOffset(0, F.RenderableManager$PrimitiveType.TRIANGLES, vb, ib, d.offset / per, d.count); STEP += ' box';
     B = B.boundingBox({ center: bs.slice(0, 3), halfExtent: [bs[3], bs[3], bs[3]] }).castShadows(false).receiveShadows(false).culling(!mesh.instanced);
     if (mesh.instanced) B = B.instances(d.inst); /* (culling off for these: the box would have to hold every instance) */
     STEP += " build"; B.build(engine, e);
     if (!tm.hasComponent(e)) tm.create(e);
     tm.setTransform(tm.getInstance(e), Array.from(mesh.matrixWorld));
     scene.addEntity(e); ents.push(e); tris += d.count / 3 * Math.max(1, d.inst);
+    made.push({ mi, vb, ib, roadG, d, per, bs, mesh });
   }
   STEP = 'frames'; const place = (f) => camera.setModelMatrix(Array.from(camAt(r, f).elements));
   place(0);
   const tSetup = performance.now();
+  if (BENCH) { /* K renderables per road draw (same buffers and material instance), K in the scene at a time */
+    const copies = made.map((m, i) => Object.assign([ents[i]], { shown: 1 }));
+    const setReps = (K) => copies.forEach((c, i) => {
+      const m = made[i];
+      while (c.length < K) { const e = F.EntityManager.get().create();
+        let B = F.RenderableManager.Builder(1).material(0, m.mi); B = m.roadG ? B.geometryOffset(0, F.RenderableManager$PrimitiveType.TRIANGLES, m.vb, m.ib, 0, m.roadG.count) : B.geometryOffset(0, F.RenderableManager$PrimitiveType.TRIANGLES, m.vb, m.ib, m.d.offset / m.per, m.d.count);
+        B.boundingBox({ center: m.bs.slice(0, 3), halfExtent: [m.bs[3], m.bs[3], m.bs[3]] }).castShadows(false).receiveShadows(false).culling(true).build(engine, e);
+        if (!tm.hasComponent(e)) tm.create(e); tm.setTransform(tm.getInstance(e), Array.from(m.mesh.matrixWorld)); c.push(e); }
+      const shown = c.shown; for (let k = shown; k < K; k++) scene.addEntity(c[k]); for (let k = K; k < shown; k++) scene.remove(c[k]); c.shown = K; });
+    const res = await benchLoop(label, () => renderer.render(swap, view), setReps, gl, canvas);
+    res.webgl = glInfo(gl); try { F.Engine.destroy(engine); } catch { /* (teardown only) */ } gl.getExtension('WEBGL_lose_context')?.loseContext(); canvas.remove(); return res;
+  }
   const res = await frameLoop(label, r, () => renderer.render(swap, view), place, canvas, () => ({ draws: null, triangles: null }), t0);
   res.compileMs = materialLoadMs + res.firstRenderMs; res.compileNote = 'engine.createMaterial() for each .filamat (incl. fetch) + the first render() (Filament compiles each program the first time it is drawn; the JS API has no Material.compile())';
   res.materialLoadMs = materialLoadMs; res.setupMs = tSetup - t0; res.filamentInitMs = filInitMs; res.materials = names.size; res.materialInstances = mis.size; res.arrayTextures = nTexArrays;
@@ -462,7 +592,8 @@ async function diff(u1, u2) {
 
 /* ---------------- the run ---------------- */
 async function main() {
-  const S = await loadSnapshot(), runs = [], env = {
+  const S = await loadSnapshot(); if (BENCH) return benchRoads(S);
+  const runs = [], env = {
     ua: navigator.userAgent, device: (navigator.userAgent.match(/\(([^)]+)\)/)?.[1] || 'device').split(';').slice(-1)[0].trim(), dpr: devicePixelRatio,
     screen: [screen.width, screen.height], canvas: [W, H], frames: FRAMES, warmup: WARM, plan: RUNS, when: new Date().toISOString(), hardwareConcurrency: navigator.hardwareConcurrency, deviceMemory: navigator.deviceMemory ?? null };
   const poses = (Q.get('pose') || S.idx.poses.join(',')).split(',');

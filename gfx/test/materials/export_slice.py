@@ -24,6 +24,8 @@ S = 'window.__sky'
 POSES = [
     {'name': 'street', 'cam': [40.7546, -73.98414], 'look': [40.7600, -73.98024], 'up': 45, 'lookUp': 25, 'radius': 700},
     {'name': 'cruise', 'cam': [40.7520, -73.9864], 'look': [40.7620, -73.9790], 'up': 150, 'lookUp': 0, 'radius': 1500},
+    # low over the Sixth Avenue / W 43rd St junction, looking down at it: lane lines, crossings, junction mouths (#642 roads)
+    {'name': 'junction', 'cam': [40.75505, -73.98420], 'look': [40.75560, -73.98370], 'up': 18, 'lookUp': 0, 'radius': 400},
 ]
 
 

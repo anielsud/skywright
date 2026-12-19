@@ -37,6 +37,66 @@
    "hash": "db843774f28163395925943b937e57e02ac5fe7a6480f70394422c605b5c65bc",
    "source": "gfx/materials/building_low.mat"
   },
+  "road_low": {
+   "bytes": 16053,
+   "defines": {
+    "GROUND_FADE": 0,
+    "MARKS_FORM": 0,
+    "ROAD_MARKS": 0
+   },
+   "hash": "2f3d1bd689a1081601f0b39d20687ed5315173f23072dd823904a3facb86b0f3",
+   "source": "gfx/materials/road_low.mat"
+  },
+  "road_low_fade": {
+   "bytes": 20894,
+   "defines": {
+    "GROUND_FADE": 1,
+    "MARKS_FORM": 0,
+    "ROAD_MARKS": 0
+   },
+   "hash": "5b3307c95169a10ee381d6ec6ee27f90346123117fa899d8094e2ffccce1b81a",
+   "source": "gfx/materials/road_low.mat"
+  },
+  "road_low_marks": {
+   "bytes": 30366,
+   "defines": {
+    "GROUND_FADE": 1,
+    "MARKS_FORM": 4,
+    "ROAD_MARKS": 1
+   },
+   "hash": "c9013b0624d22083c90146f46f7f8c9bb0154512eedb2e5ed536567d70e0b2cd",
+   "source": "gfx/materials/road_low.mat"
+  },
+  "road_low_marks_cand_a": {
+   "bytes": 26836,
+   "defines": {
+    "GROUND_FADE": 1,
+    "MARKS_FORM": 1,
+    "ROAD_MARKS": 1
+   },
+   "hash": "70db1e27211851bc83b9e8ebd5cd950ba6a0b3942e7214d323062264437a82b1",
+   "source": "gfx/materials/road_low.mat"
+  },
+  "road_low_marks_cand_b": {
+   "bytes": 27582,
+   "defines": {
+    "GROUND_FADE": 1,
+    "MARKS_FORM": 2,
+    "ROAD_MARKS": 1
+   },
+   "hash": "e0ba423aa8eee51f6be0d910b7fd14ffe3a12d5aa63b9e22284696dfda88e98c",
+   "source": "gfx/materials/road_low.mat"
+  },
+  "road_low_marks_cand_c": {
+   "bytes": 29585,
+   "defines": {
+    "GROUND_FADE": 1,
+    "MARKS_FORM": 3,
+    "ROAD_MARKS": 1
+   },
+   "hash": "e0d9b8190e5626f6a0375991a0e6681c6f9bb8983837a24a3cc92a1206afb6e5",
+   "source": "gfx/materials/road_low.mat"
+  },
   "street_low_tarmac": {
    "bytes": 26993,
    "defines": {

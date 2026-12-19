@@ -1,0 +1,247 @@
+// road_low.mat: Low-tier streets of the baked layout: the game's "layoutRoad" programs (src/layout/runtime.js roadMat).
+//
+// Converted once from the final GLSL three.js r170 compiled for the game at Low (snapshot programs layoutRoad|false,
+// layoutRoad|false|groundFade, layoutRoad|true|groundFade), then owned here (#642 roads). One source, compile-time
+// variants (matc -D, listed in materials.json):
+//   ROAD_MARKS   the carriageway's markings (lane lines, the centre line, a junction mouth's zebra, a gore's chevrons)
+//   GROUND_FADE  fade to the satellite "real ground" colour by uGF
+//   MARKS_FORM   how the markings' per-line values reach the pixel (ROAD_MARKS only; the picture is the same):
+//                1 = a: everything rebuilt per pixel from the record (20 texel reads)                  [candidate]
+//                2 = b: along/across from the vertex stage, constants and mouths per pixel (16 reads)  [candidate]
+//                3 = c: reduced records, along/across/nearest mouth from the vertex stage, per pixel one
+//                       texel per live line (+3 for a line whose nearest mouth changes in the triangle)  [candidate]
+//                4 = d: as c, and a triangle with at most 2 lines and one mouth each carries its lines'
+//                       constants in variables too: no texel read                                    [the chosen form]
+// Snapshot programs -> outputs: layoutRoad|false = none (road_low), layoutRoad|false|groundFade = GROUND_FADE
+// (road_low_fade), layoutRoad|true|groundFade = ROAD_MARKS + GROUND_FADE + MARKS_FORM 4 (road_low_marks); the
+// candidates road_low_marks_cand_a/_b/_c are the same program in forms 1-3, kept for the tablet cost run.
+//
+// THE GAME'S DATA AND THE RECORD (gfx/test/materials/tools/road_records.py makes records from today's aM0..aM9)
+//   The game passes 10 per-vertex vec4 (aM0..aM9, src/layout/mesh.js rib.mark): per line i of 4, u along, v across,
+//   dj past each of 4 junction mouths (all straight-line functions of world x, z), hw, lane bits, stretch lo, hi
+//   (constant per triangle). Here one record id per vertex (constant per triangle) indexes `roadRec`, RGBA32F,
+//   20 texels a record, RECORDS_PER_ROW = 102 records a row (2040 texels wide):
+//     t[i]        K_i = (hw, lane, lo, hi)   hw 0: no line. lane + 512: "one mouth" (reduced records only)
+//     t[4 + i]    L_i = (cu, cv, dx, dz)     u = cu + dx x + dz z, v = cv - dz x + dx z (world x, z)
+//     t[8 + 3i..] line i's 4 mouths (gx, gz, c): dj = c + gx x + gz z, packed 12 floats in 3 texels
+//   Reduced records (forms c, d): live lines packed to the front; a line whose nearest mouth is one mouth over the
+//   whole triangle keeps only it, in slot 0, with lane + 512; a stretch the triangle lies inside is (-1e9, 1e9).
+//
+// VERTEX ATTRIBUTES (game attribute -> Filament slot)
+//   position -> POSITION   (FLOAT3)
+//   normal   -> CUSTOM0    (FLOAT3) passed highp in uv0.xy, uv1.x
+//   rid      -> CUSTOM1    (FLOAT)  record id (ROAD_MARKS; built by the road layer, not a game attribute today)
+//
+// VARIABLES (per output, the ROAD_VARS template; uv0/uv1 carry the normal and the record id for free)
+//   none / a  vFogA, vFogB                       2 of 5   rgb fog T / I, w unused
+//   b         vFogA, vFogB, vU, vV               4 of 5   vU, vV: u, v of lines 0-3
+//   c, d      vFogA, vFogB, vU, vV, vJ           5 of 5   vJ: dj of lines 0-3 (one-mouth lines); vFogA.w live
+//             line count (+ 8: constants in variables, form d), vFogB.w (d) line 1's lo. Form d with the flag:
+//             vU = (u0, u1, hw0, lane0), vV = (v0, v1, hw1, lane1), vJ = (dj0, dj1, lo0, hi0), uv1.y = hi1
+//
+// PARAMETERS
+//   diffuse float3 (base colour), emissive float3, rough float2 (roughness, metalness), uYellow float (1: New
+//   York's double yellow), uGF float (GROUND_FADE), envLite/envZen/envGnd (params/standard.params), tDet sampler
+//   (the surface grain, world xz / 3, repeat), roadRec sampler (the records), ground_real, fog and light blocks.
+//   Every variant declares the same list; the core binds its 1x1 dummy to samplers a variant does not read.
+
+material {
+    name : road_low,
+    shadingModel : unlit,
+    culling : back,
+    depthWrite : true,
+    depthCulling : true,
+    blending : opaque,
+    vertexDomain : object,
+    flipUV : false,
+    requires : [ uv0, uv1, custom0, custom1 ],
+    variables : [
+        ${ROAD_VARS}
+    ],
+    parameters : [
+        { type : float3, name : diffuse, precision : high },
+        { type : float3, name : emissive, precision : high },
+        { type : float, name : uYellow, precision : high },
+        { type : float, name : uGF, precision : high },
+        { type : sampler2d, name : tDet, format : float, precision : high },
+        { type : sampler2d, name : roadRec, format : float, precision : high },
+        ${STD_PARAMS},
+        ${GROUND_PARAMS},
+        ${FOG_PARAMS},
+        ${LIGHT_PARAMS}
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+#include "include/fog_vertex.glsl"
+#define RECORDS_PER_ROW 102
+#include "include/datatex.glsl"
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
+        highp vec3 camU = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
+        highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
+        vec3 fogT, fogI;
+        fogVertex(wpU, camU, viewZ, fogT, fogI);
+        highp vec3 n = normalize(getWorldFromModelNormalMatrix() * getCustom0().xyz);
+        highp float rid = getCustom1().x;
+        material.uv0 = n.xy;
+        material.uv1 = vec2(n.z, rid);
+        highp float fogAw = 0.0, fogBw = 0.0;
+#if ROAD_MARKS && MARKS_FORM >= 2
+        int r = int(floor(rid + 0.5));
+        highp vec2 p = wpU.xz;
+        highp vec4 U = vec4(0.0), V = vec4(0.0), J = vec4(0.0);
+#define ROAD_VFRAME(I, C) { highp vec4 L = recordFetch(materialParams_roadRec, r, 20, 4 + I); U.C = L.x + L.z * p.x + L.w * p.y; V.C = L.y - L.w * p.x + L.z * p.y; }
+        ROAD_VFRAME(0, x) ROAD_VFRAME(1, y) ROAD_VFRAME(2, z) ROAD_VFRAME(3, w)
+        material.vU = U; material.vV = V;
+#if MARKS_FORM >= 3
+        /* live lines (packed to the front), the one-mouth lines' distance past their mouth */
+        int nl = 0; bool allOne = true;
+        highp vec4 K0 = recordFetch(materialParams_roadRec, r, 20, 0), K1 = recordFetch(materialParams_roadRec, r, 20, 1), K2 = recordFetch(materialParams_roadRec, r, 20, 2), K3 = recordFetch(materialParams_roadRec, r, 20, 3);
+#define ROAD_VMOUTH(I, C, K) if (K.x > 0.0 && nl == I) { nl++; \
+            if (K.y >= 512.0) { highp vec4 M = recordFetch(materialParams_roadRec, r, 20, 8 + 3 * I); J.C = M.z + M.x * p.x + M.y * p.y; } else allOne = false; }
+        ROAD_VMOUTH(0, x, K0) ROAD_VMOUTH(1, y, K1) ROAD_VMOUTH(2, z, K2) ROAD_VMOUTH(3, w, K3)
+        fogAw = float(nl);
+#if MARKS_FORM == 4
+        if (nl <= 2 && allOne && nl > 0) { /* (every value the pixel needs in variables: no texel read there) */
+            fogAw += 8.0;
+            material.vU = vec4(U.x, U.y, K0.x, K0.y - 512.0);
+            material.vV = vec4(V.x, V.y, K1.x, K1.y - 512.0);
+            J = vec4(J.x, J.y, K0.z, K0.w);
+            fogBw = K1.z; material.uv1.y = K1.w;
+        }
+#endif
+        material.vJ = J;
+#endif
+#endif
+        material.vFogA = vec4(fogT, fogAw);
+        material.vFogB = vec4(fogI, fogBw);
+    }
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+#include "include/light_lambert.glsl"
+#include "include/light_standard.glsl"
+#include "include/output.glsl"
+#if GROUND_FADE
+#include "include/ground_real.glsl"
+#endif
+#if ROAD_MARKS
+#define RECORDS_PER_ROW 102
+#include "include/datatex.glsl"
+#define ZEBRA_IN 0.5
+#define ZEBRA_OUT 3.5
+    /* the game's MARK_GLSL (runtime.js), with mDj taken out of mScore: a line's values are (u, v, dj, hw, lane, lo, hi) */
+    float mLine(float d, float w, float h) { return clamp((min(d + h, w) - max(d - h, -w)) / (2.0 * h), 0.0, 1.0); }
+    float mDj4(float a, float b, float c, float d) { float dj = abs(b) < abs(a) ? b : a; dj = abs(c) < abs(dj) ? c : dj; return abs(d) < abs(dj) ? d : dj; }
+    float mScore(float u, float v, float dj, float hw, float lane, float lo, float hi) {
+        if (hw <= 0.0) return 1e9;
+        if (lane >= 256.0) { float g = abs(v) - hw * u; return u >= 0.0 && u <= hi && g < 0.0 ? g - 2e4 : 1e9; } /* (a gore's wedge: inside it, it wins) */
+        float ex = max(0.0, max(lo - u, u - hi)), d = sqrt(v * v + ex * ex) - hw;
+        return d < 0.0 && lane >= 128.0 && mod(floor(lane / 64.0), 2.0) > 0.5 && dj > ZEBRA_IN && dj < ZEBRA_OUT ? d - 1e4 : d;
+    }
+    /* a line's distance past the nearest of its 4 mouths, from its 3 mouth texels at p */
+    float mouthDj(int r, int i, highp vec2 p) {
+        highp vec4 m0 = recordFetch(materialParams_roadRec, r, 20, 8 + 3 * i), m1 = recordFetch(materialParams_roadRec, r, 20, 9 + 3 * i), m2 = recordFetch(materialParams_roadRec, r, 20, 10 + 3 * i);
+        return mDj4(m0.z + m0.x * p.x + m0.y * p.y, m1.y + m0.w * p.x + m1.x * p.y, m2.x + m1.z * p.x + m1.w * p.y, m2.w + m2.y * p.x + m2.z * p.y);
+    }
+    /* the paint of the winning line (the game's roadMat body after the selection) */
+    vec3 roadPaint(vec3 base, float u, float v, float dj, float hw, float vLane, float fv, float fu) {
+        float h = 0.5 * fv + 0.005;
+        float lanes = max(1.0, mod(vLane, 16.0)), oneway = mod(floor(vLane / 16.0), 2.0), painted = mod(floor(vLane / 32.0), 2.0), zebra = mod(floor(vLane / 64.0), 2.0);
+        float paint = 0.0; vec3 col = vec3(0.92);
+        if (vLane >= 256.0) {
+            float e = hw * u - abs(v); paint = mLine(e - 0.12, 0.08, h);
+            if (e > 0.35) paint = max(paint, mix(step(fract((u + abs(v) * 1.5) / 3.0), 0.3), 0.3, smoothstep(2.0, 6.0, fu)));
+        } else if (hw > 0.5 && dj > 0.5) {
+            float dash = mix(step(fract(u / 9.0), 0.45), 0.45, smoothstep(2.0, 6.0, fu)) * painted;
+            if (oneway < 0.5) {
+                float c = materialParams.uYellow > 0.5 ? min(1.0, mLine(v - 0.12, 0.05, h) + mLine(v + 0.12, 0.05, h)) : mLine(v, 0.06, h) * dash;
+                if (c > 0.0) { paint = c; col = materialParams.uYellow > 0.5 ? vec3(0.85, 0.66, 0.12) : vec3(0.92); }
+                float per = max(1.0, floor(lanes / 2.0)), lw = hw / per;
+                /* (the game's loops `for k in 1..3 while k < per`, written out: with the loops in it this program cost 7x the
+                   game's on the Mac even where no pixel reached them, measured; see CONVENTIONS.md "Loops") */
+                if (1.0 < per) paint = max(paint, mLine(abs(v) - lw, 0.06, h) * dash);
+                if (2.0 < per) paint = max(paint, mLine(abs(v) - lw * 2.0, 0.06, h) * dash);
+                if (3.0 < per) paint = max(paint, mLine(abs(v) - lw * 3.0, 0.06, h) * dash);
+            } else { float lw = 2.0 * hw / lanes;
+                if (1.0 < lanes) paint = max(paint, mLine(v + hw - lw, 0.06, h) * dash);
+                if (2.0 < lanes) paint = max(paint, mLine(v + hw - lw * 2.0, 0.06, h) * dash);
+                if (3.0 < lanes) paint = max(paint, mLine(v + hw - lw * 3.0, 0.06, h) * dash);
+                if (4.0 < lanes) paint = max(paint, mLine(v + hw - lw * 4.0, 0.06, h) * dash);
+                if (5.0 < lanes) paint = max(paint, mLine(v + hw - lw * 5.0, 0.06, h) * dash); }
+            if (zebra > 0.5 && dj > ZEBRA_IN && dj < ZEBRA_OUT && abs(v) < hw - 0.3) { paint = max(paint, mix(step(0.5, fract(v / 1.2)), 0.5, smoothstep(0.3, 1.2, fv))); col = vec3(0.92); }
+        }
+        return mix(base, col, paint * 0.9);
+    }
+#endif
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec3 wp = getUserWorldPosition();
+        highp vec4 uv01 = vec4(getUV0(), getUV1());
+        vec3 nGeo = normalize(uv01.xyz);
+        vec3 V = normalize(getWorldCameraPosition() - getWorldPosition());
+        vec3 diffuseColor = materialParams.diffuse;
+        vec3 det = texture(materialParams_tDet, wp.xz / 3.0).rgb; diffuseColor *= 0.55 + 0.9 * dot(det, vec3(0.333));
+#if ROAD_MARKS
+        {
+        highp vec2 p = wp.xz;
+        /* each line's (u, v, dj, hw, lane, lo, hi), its derivatives in uniform control flow; then the game's selection.
+           Every line is written out with constant components (ROAD_FILL, ROAD_PICK): a vector indexed by a loop variable
+           is kept in scratch memory by some GPUs, and cost 10x the game's program on the Mac (measured) */
+        highp vec4 U, Vv, J = vec4(0.0), HW = vec4(0.0), LN = vec4(0.0), LO = vec4(0.0), HI = vec4(0.0);
+        int nl = 4;
+#if MARKS_FORM <= 2
+        int r = int(floor(uv01.w + 0.5));
+#endif
+#if MARKS_FORM == 1
+#define ROAD_FRAME(I, C) { highp vec4 L = recordFetch(materialParams_roadRec, r, 20, 4 + I); U.C = L.x + L.z * p.x + L.w * p.y; Vv.C = L.y - L.w * p.x + L.z * p.y; }
+        ROAD_FRAME(0, x) ROAD_FRAME(1, y) ROAD_FRAME(2, z) ROAD_FRAME(3, w)
+#else
+        U = variable_vU; Vv = variable_vV;
+#endif
+        highp vec4 FU = fwidth(U), FV = fwidth(Vv);
+#define ROAD_FILL(I, C) { highp vec4 K = recordFetch(materialParams_roadRec, r, 20, I); HW.C = K.x; LN.C = K.y; LO.C = K.z; HI.C = K.w; \
+            if (LN.C >= 512.0) LN.C -= 512.0; else J.C = mouthDj(r, I, p); }
+#if MARKS_FORM <= 2
+        ROAD_FILL(0, x) ROAD_FILL(1, y) ROAD_FILL(2, z) ROAD_FILL(3, w)
+#else
+        float code = floor(variable_vFogA.w + 0.5);
+        nl = int(mod(code, 8.0));
+        J = variable_vJ;
+#if MARKS_FORM == 4
+        if (code >= 8.0) { /* (constants in variables) */
+            HW = vec4(variable_vU.z, variable_vV.z, 0.0, 0.0); LN = vec4(floor(variable_vU.w + 0.5), floor(variable_vV.w + 0.5), 0.0, 0.0);
+            LO = vec4(J.z, variable_vFogB.w, 0.0, 0.0); HI = vec4(J.w, uv01.w, 0.0, 0.0);
+        } else
+#endif
+        {
+            int r = int(floor(uv01.w + 0.5));
+            if (nl > 0) ROAD_FILL(0, x)
+            if (nl > 1) ROAD_FILL(1, y)
+            if (nl > 2) ROAD_FILL(2, z)
+            if (nl > 3) ROAD_FILL(3, w)
+        }
+#endif
+        float bd = mScore(U.x, Vv.x, J.x, HW.x, LN.x, LO.x, HI.x), bu = U.x, bv = Vv.x, bj = J.x, bh = HW.x, bl = LN.x, bfv = FV.x, bfu = FU.x;
+#define ROAD_PICK(C) { float s = mScore(U.C, Vv.C, J.C, HW.C, LN.C, LO.C, HI.C); if (s < bd) { bd = s; bu = U.C; bv = Vv.C; bj = J.C; bh = HW.C; bl = LN.C; bfv = FV.C; bfu = FU.C; } }
+        if (nl > 1) ROAD_PICK(y)
+        if (nl > 2) ROAD_PICK(z)
+        if (nl > 3) ROAD_PICK(w)
+        if (nl > 0) diffuseColor = roadPaint(diffuseColor, bu, bv, bj, bh, bl, bfv, bfu);
+        }
+#endif
+#if GROUND_FADE
+        float uGF = materialParams.uGF;
+        if (uGF < 1.0) { vec2 su = clamp((wp.xz - materialParams.satHiR.xy) * materialParams.satHiR.z, 0.0, 1.0);
+            diffuseColor = mix(realGround(texture(materialParams_satHi, su).rgb, vec3(0.0, 1.0, 0.0), vec3(0.0), vec3(0.0)), diffuseColor, uGF); }
+#endif
+        vec3 lit = standardLight(diffuseColor, materialParams.rough.x, materialParams.rough.y, nGeo, nGeo, V, materialParams.emissive);
+        material.baseColor = finishColor(lit, variable_vFogA.rgb, variable_vFogB.rgb);
+    }
+}
