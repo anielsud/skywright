@@ -72,6 +72,7 @@ body.hide-right .inspector { transform: translateX(310px); }
 .swatches button.on { border-color: #fff; box-shadow: 0 0 0 2px var(--accent2); }
 .wide { width: 100%; margin-top: 12px; }
 .lbl.grp { color: var(--text, #fff); margin-top: 14px; }
+details.dev > summary.lbl { display: list-item; cursor: pointer; margin-top: 14px; } /* Settings > Developer (main.js settingsModal, #642): closed unless something in it is on */
 /* move / turn pads: 3x3 grid of big arrow buttons, placed the way the part goes (move has Front/Back in a 4th column) */
 .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; max-width: 220px; margin: 0 auto; }
 .pad-move { grid-template-columns: repeat(3, 1fr) 1.1fr; max-width: 250px; column-gap: 5px; }

@@ -68,6 +68,8 @@ import { FAR_ON } from './farCity.js';
 import { CANOPY_ON } from './farCanopy.js';
 import { LoadBar, expected as startExpected } from './loadBar.js';
 import * as programPool from './programPool.js';
+import { RENDERER, CLASSIC, rendererOf, makeRenderer, core as gfxCore } from './gfx/mode.js';
+import { MISSES as gfxMisses } from './gfx/nullRenderer.js';
 import { initThumbs, renderThumb, designKey, presetSlug, savedThumbs, storeThumb, stockThumbs, STOCK_SIZE } from './thumbs.js';
 await globalThis.__coi; // (index.html: once cross-origin isolation is settled; never, when the page reloads into it)
 installFog();
@@ -106,7 +108,9 @@ const canvas = document.getElementById('c');
 // context is made, so a change applies after a restart. flight_ready/flight_perf carry msaa (#463: its cost on the tablet)
 try { localStorage.removeItem('skywright.aaOff'); } catch { /* (1.294's ?aa=0 flag, gone) */ }
 const smoothEdges = () => settings.smoothEdges !== false;
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: smoothEdges(), powerPreference: 'high-performance' });
+// (Settings > Developer > Renderer, #642: three's WebGLRenderer, or in New mode a stand-in that draws nothing, the render
+// core drawing on this canvas instead: gfx/mode.js)
+const renderer = makeRenderer(canvas, { antialias: smoothEdges(), powerPreference: 'high-performance' });
 // Opaque draws grouped by shader program, then by material (three's own order is by material id only, which brought the
 // same program back again and again between others). Switching program costs ~60 µs a draw at 4x CPU throttle, against
 // ~7-20 µs for a draw that keeps it: ~70 programs drawn in ~95 runs a NYC Low frame before this (#474)
@@ -115,9 +119,11 @@ const progOf = (m) => renderer.properties.get(m).currentProgram?.id ?? 0;
 renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || orderOf(a) - orderOf(b) || progOf(a.material) - progOf(b.material) || a.material.id - b.material.id || a.z - b.z || a.id - b.id);
 // the edge smoothing in use (flight_ready, flight_perf, gpu_bench): Low the canvas's MSAA, Medium FXAA-lite, High/Ultra SMAA
 const aaMode = () => (!smoothEdges() ? 'off' : qualityTier() === 'low' ? (MSAA ? 'msaa' : 'off') : qualityTier() === 'medium' ? 'fxaa' : perf.level < 2 ? 'smaa' : 'off');
-const MSAA = (() => { try { return !!renderer.getContext().getContextAttributes()?.antialias; } catch { return null; } })(); // (what the browser granted)
-const diag = new Diag(renderer.getContext()); // (flight_perf's GPU time, long animation frames, CPU probe, worker busy time: diag.js, #463)
-const pacer = new Pacer(renderer.getContext()); const paceMode = () => (PACE_MODES.includes(settings.pacing) ? settings.pacing : isTouch ? 'steady' : 'off'); // Auto: Steady 30 on touch devices, Off elsewhere
+// (the context the GPU's name and the canvas's MSAA are read from: three's, or in New mode the core's, gfx/mode.js)
+const gpuGL = () => (CLASSIC ? renderer.getContext() : gfxCore.gl);
+const MSAA = (() => { try { return !!gpuGL().getContextAttributes()?.antialias; } catch { return null; } })(); // (what the browser granted)
+const diag = new Diag(CLASSIC ? renderer.getContext() : null); // (flight_perf's GPU time, long animation frames, CPU probe, worker busy time: diag.js, #463)
+const pacer = new Pacer(CLASSIC ? renderer.getContext() : null); const paceMode = () => (PACE_MODES.includes(settings.pacing) ? settings.pacing : isTouch ? 'steady' : 'off'); // Auto: Steady 30 on touch devices, Off elsewhere
 pacer.mode = paceMode(); // (Settings > Frame pacing: pacer.js)
 let battery = null; try { navigator.getBattery?.().then((b) => { battery = b; }).catch(() => {}); } catch { /* (no Battery API) */ }
 const batteryInfo = () => (battery ? { battery_pct: Math.round(battery.level * 100), charging: battery.charging } : {});
@@ -129,7 +135,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.localClippingEnabled = true; // retracting gear is clipped at the skin so it tucks into its bay
 // A dedicated desktop GPU (or Apple silicon) gets Ultra on Auto; integrated / software / mobile GPUs stay on High.
-const gpuStr = (() => { try { const gl = renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info'); return String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); } catch { return ''; } })();
+const gpuStr = (() => { try { const gl = gpuGL(), ext = gl.getExtension('WEBGL_debug_renderer_info'); return String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); } catch { return ''; } })();
 if (!isTouch && /nvidia|geforce|rtx|radeon|apple m\d|arc\(tm\)|intel.*arc/i.test(gpuStr) && !/swiftshader|llvmpipe|software|mali|adreno|powervr/i.test(gpuStr)) autoTier = 'high'; // Ultra stays opt-in (Settings > Graphics) until frame pacing is verified on real laptops (#63)
 // Ultra also supersamples a little on 1x screens (1.5x internal resolution) and renders at 2x on high-DPI ones
 // Render resolution: richness over pixels. High/Ultra render at most 1.25x (not the full 2x of a Retina screen: 2x
@@ -182,13 +188,13 @@ const hangar = VIEWER ? { design: { name: 'My Vehicle', parts: [] }, stats: null
 const hperf = new HangarPerf({ diag, capture: (n, p) => analytics.capture(n, p), ctx: () => {
   const c = renderer.domElement;
   return { quality: settings.quality, quality_tier: qualityTier(), res_setting: String(settings.resolution), res_scale: +perf.scale.toFixed(2), perf_level: perf.level, canvas_w: Math.round(c.width * pixelRatio() / renderer.getPixelRatio()), canvas_h: Math.round(c.height * pixelRatio() / renderer.getPixelRatio()), // (full size: hangarFrame)
-    dpr: +devicePixelRatio.toFixed(2), msaa: MSAA, aa: aaMode(), touch: isTouch, gpu: (gpuFam ??= gpuFamily(renderer.getContext())), cpu_cores: navigator.hardwareConcurrency || null, programs: renderer.info.programs.length,
+    dpr: +devicePixelRatio.toFixed(2), msaa: MSAA, aa: aaMode(), touch: isTouch, gpu: (gpuFam ??= gpuFamily(gpuGL())), cpu_cores: navigator.hardwareConcurrency || null, programs: renderer.info.programs.length,
     parts: hangar.design.parts.length, batched: !!hangar.batch, batch_draws: hangar.batch?.draws ?? null, batch_meshes: hangar.batch?.meshes ?? null, ...batteryInfo() };
 } });
 hangar.onRebuilt = (ms, kind, info) => hperf.rebuild(ms, kind, info); hperf.editing = () => !!hangar.holding;
 for (const ev of ['pointerdown', 'keydown', 'wheel']) addEventListener(ev, (e) => { if (state === 'hangar') hperf.poke(e.type); }, { capture: true, passive: true });
 let hangarDrew = false, prevState = null; // (whether the last frame drew the hangar; the state the last frame was in)
-initThumbs(renderer);
+initThumbs(CLASSIC ? renderer : () => new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' })); // (New mode: the thumbnails' own three renderer, made for the first one drawn, #642)
 // Part pictures for the palette: drawn by the deploy (tools/bake/boot.py -> assets/boot/parts.json, for this build
 // only, as a new build may have changed how parts look). Any it lacks are drawn here after the hangar is up
 // (drawPartThumbs) and kept per build in localStorage.
@@ -601,7 +607,7 @@ function buildInfo() {
 let updatePending = false, lastInput = 0, settingsRestart = false; // (settingsRestart: Smooth edges or Background threads changed in flight: reload when it ends)
 // Smooth edges (the canvas's MSAA) and Background threads (the stream pool) are fixed for the session: a change reloads,
 // at once in the hangar, when the flight ends from the pause menu
-const restartWanted = () => (settings.smoothEdges !== false) !== (MSAA ?? settings.smoothEdges !== false) || poolSize(settings.threads) !== POOL;
+const restartWanted = () => (settings.smoothEdges !== false) !== (MSAA ?? settings.smoothEdges !== false) || poolSize(settings.threads) !== POOL || rendererOf(settings.renderer) !== RENDERER;
 function restartForSettings(what) {
   settingsRestart = restartWanted(); if (!settingsRestart) return;
   if (state === 'hangar') { ui.hint(`Restarting to change ${what}…`); setTimeout(() => location.reload(), 800); } else ui.hint(`${what[0].toUpperCase() + what.slice(1)} changes when this flight ends`);
@@ -712,7 +718,11 @@ function settingsModal(onClose = null) {
       `<label>${n}</label><input type="range" min="0" max="1" step="0.02" value="${settings.mix[k]}" data-mix="${k}"><b data-mixv="${k}">${Math.round(settings.mix[k] * 100)}</b>`).join('')}</div>
     <label class="lbl">Privacy</label>
     <label class="check"><input type="checkbox" id="stats" ${settings.analytics !== false ? 'checked' : ''}> Share anonymous usage stats (which vehicles and places get used, frame rate, errors). No names or locations.</label>
-    ${F || state === 'hangar' ? '<div class="update-row"><button id="gbench">Measure graphics speed</button><span class="version" style="text-align:left">Times what each part of this view costs the graphics chip (about a minute; the picture may flicker).</span></div>' : ''}
+    ${CLASSIC && (F || state === 'hangar') ? '<div class="update-row"><button id="gbench">Measure graphics speed</button><span class="version" style="text-align:left">Times what each part of this view costs the graphics chip (about a minute; the picture may flicker).</span></div>' : ''}
+    <details class="dev"${RENDERER !== 'classic' ? ' open' : ''}><summary class="lbl">Developer</summary>
+      <label class="lbl">Renderer</label><div class="chips">${[['classic', 'Classic'], ['new', 'New (in development)']].map(([v, n]) => `<button data-gfx="${v}" class="${rendererOf(settings.renderer) === v ? 'on' : ''}">${n}</button>`).join('')}</div>
+      <p class="version" style="margin:6px 0 4px;text-align:left">For testing the new graphics engine on real devices. New draws nothing yet (#642). The game restarts to change it.${RENDERER !== 'classic' ? ' <b>New is on.</b>' : ''}</p>
+    </details>
     <p class="version">${buildInfo()} · device ${analytics.id}</p>
     <div class="update-row"><button id="upd">Check for updates</button><button id="wn">What’s new</button><span id="upd-status"></span></div>
     ${/Android/.test(navigator.userAgent) && !/SkywrightApp\//.test(navigator.userAgent) ? '<p class="version" style="text-align:left"><a href="https://github.com/anielsud/skywright/releases/download/android/Skywright.apk">Get the Skywright app for Android</a> (full screen, works offline, updates itself)</p>' : ''}
@@ -728,6 +738,7 @@ function settingsModal(onClose = null) {
   el.querySelector('#aa').addEventListener('change', (e) => { settings.smoothEdges = e.target.checked; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'smoothEdges', value: settings.smoothEdges });
     applyQuality(); restartForSettings('smooth edges'); });
   pick('th', 'threads', () => restartForSettings('background threads'));
+  pick('gfx', 'renderer', () => restartForSettings('the renderer')); // (Settings > Developer, #642: gfx/mode.js reads it at load)
   pick('res', 'resolution', () => { perf.scale = 1; applyQuality(); });
   pick('pace', 'pacing', () => { pacer.mode = paceMode(); });
   pick('rr', 'rockRelief', () => { ROCK_RELIEF.level = settings.rockRelief; // (the ground's materials re-made with the new level now: their programs compile once, here in the menu)
@@ -753,13 +764,13 @@ async function gpuBench(onProgress) {
     const b = await runGpuBench({ renderer, scene: hangar.scene, camera: hangar.camera, target: hp ? post.composer.readBuffer : null, roots: [hangar.env.root], labels: ownerLabels([[hangar, 'hangar.'], [hangar.env, 'env.']]), onProgress,
       // the sun's shadow (PCF: 17 shadow-map reads a pixel on every lit surface), cast and received: off (recompiles)
       extra: [['no_sun_shadow', () => { hangar.env.sun.castShadow = false; }, () => { hangar.env.sun.castShadow = true; }]] });
-    Object.assign(b, { tier: qualityTier(), location: 'hangar', res_setting: String(settings.resolution), msaa: MSAA, aa: aaMode(), far_city: null, gpu: (gpuFam ??= gpuFamily(renderer.getContext())) });
+    Object.assign(b, { tier: qualityTier(), location: 'hangar', res_setting: String(settings.resolution), msaa: MSAA, aa: aaMode(), far_city: null, gpu: (gpuFam ??= gpuFamily(gpuGL())) });
     analytics.capture('gpu_bench', { ...benchEvent(b), scene: 'hangar', parts: hangar.design.parts.length, tier: b.tier, location: b.location, res_setting: b.res_setting, msaa: MSAA, aa: b.aa, gpu: b.gpu });
     hangar.needsRender = true; return b;
   }
   const target = post.enabled ? post.composer.readBuffer : null;
   const b = await runGpuBench({ renderer, scene: F.scene, camera: flightCam, target, roots: [F.world.group], labels: ownerLabels([[F.world, 'world.'], [F, 'F.']]), onProgress });
-  b.tier = qualityTier(); b.location = F.cfg?.location ?? flightCfg.location; b.res_setting = String(settings.resolution); b.msaa = MSAA; b.aa = aaMode(); b.far_city = FAR_ON.on; b.gpu = (gpuFam ??= gpuFamily(renderer.getContext()));
+  b.tier = qualityTier(); b.location = F.cfg?.location ?? flightCfg.location; b.res_setting = String(settings.resolution); b.msaa = MSAA; b.aa = aaMode(); b.far_city = FAR_ON.on; b.gpu = (gpuFam ??= gpuFamily(gpuGL()));
   // (and the rest of a bug_report's pose, so goto.py can take the same view: #543)
   { const ac = F.ac, r2 = (v) => Math.round(v * 100) / 100; b.where = { pos: [r2(ac.x.x), r2(ac.x.y), r2(ac.x.z)], quat: [ac.q.x, ac.q.y, ac.q.z, ac.q.w].map((v) => Math.round(v * 1e4) / 1e4), vehicle: F.track?.plane, time_of_day: F.world?.time ?? F.cfg?.time, weather: F.cfg?.weather, cam_mode: rig.mode }; }
   analytics.capture('gpu_bench', { ...benchEvent(b), tier: b.tier, location: b.location, res_setting: b.res_setting, msaa: MSAA, aa: b.aa, far_city: FAR_ON.on, rock_relief: String(settings.rockRelief), cliff_detail: String(settings.cliffDetail), gpu: b.gpu });
@@ -814,7 +825,7 @@ controls.invert = settings.invert; controls.setMode(settings.controlMode);
 shaderTiming.watch(renderer); // (each program's first-use wait, for flight_ready: shaderTiming.js)
 // (the programs this device's last start at a place used, compiled ahead: in the hangar when nothing happens there, then
 // while a start loads, #501; programPool.js)
-programPool.install(renderer, () => state === 'hangar' && performance.now() - lastInput > 2000 && !hangar.placing && $('#modal-root').style.display !== 'block');
+if (CLASSIC) programPool.install(renderer, () => state === 'hangar' && performance.now() - lastInput > 2000 && !hangar.placing && $('#modal-root').style.display !== 'block');
 const poolKey = (location) => `${location}|${qualityTier()}`; // (a place's programs differ by tier)
 addEventListener('visibilitychange', () => { if (document.hidden) { if (F && state === 'flight') programPool.note(poolKey(F.cfg.location)); programPool.save(); } });
 const flightCam = new THREE.PerspectiveCamera(60, 1, 0.2, 60000);
@@ -1109,10 +1120,11 @@ function flightReady(f, frames, loaded) {
       compile_via: r.via.compile || null, effects_via: r.via.effects || null, ready_via: loaded ? 'loaded' : 'giveup',
       programs_new: renderer.info.programs.length - r.p0, programs_total: renderer.info.programs.length, frames_hidden: frames,
       quality: settings.quality, quality_tier: qualityTier(), mediump: lowPrecision(), perf_level: perf.level, res_scale: +perf.scale.toFixed(2),
-      touch: isTouch, dpr: +devicePixelRatio.toFixed(2), msaa: MSAA, aa: aaMode(), far_city: FAR_ON.on, rock_relief: String(settings.rockRelief), cliff_detail: String(settings.cliffDetail), threads: POOL, threads_setting: String(settings.threads), res_setting: String(settings.resolution), cpu_cores: navigator.hardwareConcurrency || null, gpu_timer: !!diag.ext, loaf_api: diag.loaf, ...batteryInfo(), canvas_w: c.width, canvas_h: c.height, parallel_compile: PARALLEL(), gpu: (gpuFam ??= gpuFamily(renderer.getContext())),
+      touch: isTouch, dpr: +devicePixelRatio.toFixed(2), msaa: MSAA, aa: aaMode(), far_city: FAR_ON.on, rock_relief: String(settings.rockRelief), cliff_detail: String(settings.cliffDetail), threads: POOL, threads_setting: String(settings.threads), res_setting: String(settings.resolution), cpu_cores: navigator.hardwareConcurrency || null, gpu_timer: !!diag.ext, loaf_api: diag.loaf, ...batteryInfo(), canvas_w: c.width, canvas_h: c.height, parallel_compile: PARALLEL(), gpu: (gpuFam ??= gpuFamily(gpuGL())),
       ...shaderTiming.take(), ...programPool.take(), ...loadInfo(r), ...settleInfo(r),
     };
     programPool.note(poolKey(f.cfg.location)); // (what this start used: compiled ahead next session)
+    lastStart.renderer = RENDERER; // (#642: Settings > Developer > Renderer)
     analytics.capture('flight_ready', lastStart);
     { const ms = { load: lastStart.load_ms, world: lastStart.world_ms, setup: lastStart.setup_ms, compile: lastStart.compile_ms, frame: lastStart.first_frame_ms, effects: lastStart.effects_ms, settle: lastStart.settle_ms };
       if (Object.values(ms).every(Number.isFinite)) { const all = LS.get('startMs', {}); all[`${lastStart.location}|${r.world}`] = ms; LS.set('startMs', all); } } // (the next start's loading bar, loadBar.js)
@@ -1172,7 +1184,7 @@ function flightPerf(f, complete) {
       alt_m: P.alt.length ? Math.round(med(P.alt)) : null, agl_m: P.agl.length ? Math.round(med(P.agl)) : null, speed_kmh: P.spd.length ? Math.round(med(P.spd) * 3.6) : null, x: P.x != null ? Math.round(P.x) : null, z: P.z != null ? Math.round(P.z) : null, cockpit_share: r1(P.ck / P.ms.length), gap_p50: P.gap.length ? r1(med(P.gap)) : null,
       late_n: P.late.n, city_late_pct: P.late.n ? Math.round(100 * P.late.city / P.late.n) : null, city_backlog_avg: P.late.n ? r1(P.late.cityN / P.late.n) : null, city_backlog_max: P.late.cityMax, layout_bare_pct: P.late.n ? Math.round(100 * P.late.bare / P.late.n) : null, layout_coarse_pct: P.late.n ? Math.round(100 * P.late.coarse / P.late.n) : null, flora_late_pct: P.late.n ? Math.round(100 * P.late.flora / P.late.n) : null, flora_backlog_avg: P.late.n ? r1(P.late.floraN / P.late.n) : null, flora_backlog_max: P.late.floraMax, flora_thin_avg: P.late.n ? r1(P.late.thinN / P.late.n) : null, flora_q_avg: P.late.n ? r1(P.late.floraQ / P.late.n) : null, ...skyFields(f), ...D, ...batteryInfo() }; // (medians over the window; x/z where it ended)
     if (P.window === 'start') R.perf = stats; lastPerf = stats;
-    analytics.capture('flight_perf', { location: R.location, kind: R.kind, world: R.world, quality_tier: R.quality_tier, gpu: R.gpu, cliff_detail: String(settings.cliffDetail), ...stats });
+    analytics.capture('flight_perf', { renderer: RENDERER, location: R.location, kind: R.kind, world: R.world, quality_tier: R.quality_tier, gpu: R.gpu, cliff_detail: String(settings.cliffDetail), ...stats });
   } catch (err) { console.warn('flight_perf', err); }
 }
 // One flight_end per flight: outcome is how it ended (crash, mission result) or why it was left (hangar, restart, closed the app)
@@ -1181,7 +1193,7 @@ function trackFlightEnd(f, exit) {
   if (!f || f.tracked || !f.track) return; f.tracked = true;
   const s = f.ac.stats, secs = (performance.now() - f.t0) / 1000;
   analytics.capture('flight_end', {
-    ...f.track, outcome: f.outcome || exit, exit, seconds: Math.round(secs), air_seconds: Math.round(s.airTime),
+    ...f.track, renderer: RENDERER, outcome: f.outcome || exit, exit, seconds: Math.round(secs), air_seconds: Math.round(s.airTime),
     max_speed_kmh: Math.round(s.maxSpeed * 3.6), max_alt_m: Math.round(s.maxAlt), max_mach: +(s.maxMach || 0).toFixed(2), max_g: +s.maxG.toFixed(1),
     distance_km: +(s.distance / 1000).toFixed(1), landings: s.landings, best_landing_ms: s.bestLanding == null ? null : +s.bestLanding.toFixed(2), parts_lost: s.partsLost,
     fps_avg: f.activeT > 1 ? Math.round(f.frames / f.activeT) : null, fps_low: Number.isFinite(f.fpsLow) ? Math.round(f.fpsLow) : null,
@@ -1293,6 +1305,7 @@ function openTunnel() {
   state = 'tunnel'; hangar.activate(false); $('#hangar-ui').style.display = 'none'; audio.music(false);
   tunnel = new WindTunnel({ renderer, tier: qualityTier(), audio, settings, analytics, collectGpu, keepGpu: () => collectGpu(hangar.scene), onExit: closeTunnel,
     render: (scene, cam, dt) => {
+      if (!CLASSIC) { gfxCore.frame(cam, { scene, background: scene.background, fog: scene.fog, view: 'tunnel' }); return; } // (#642: the render core)
       if (!usePost) { renderer.render(scene, cam); return; }
       post.look({ bloom: 0.35, threshold: 2.4, vignette: 0.35, warmth: 0 }); post.ambientOcclusion({ radiusK: 0.03, rMin: 0.12, rMax: 1.2, maxDist: 250, strength: 1.1 }); post.shafts(post.atmos.sunUV, 0);
       post.render(scene, cam, dt);
@@ -2003,7 +2016,8 @@ function hangarFrame(dt) {
     post.ambientOcclusion({ radiusK: 0.03, rMin: 0.12, rMax: 1.2, maxDist: 250, strength: 1.1 }); post.shafts(post.atmos.sunUV, 0); // Ultra: contact shadows under the plane
     setCrewView(renderer.domElement.height, qualityTier()); // (the crew's detail by size on screen: hangar.crewLod)
     const rd0 = performance.now();
-    if (post0) post.render(hangar.scene, hangar.camera, dt); else renderer.render(hangar.scene, hangar.camera);
+    if (!CLASSIC) gfxCore.frame(hangar.camera, { scene: hangar.scene, background: hangar.scene.background, fog: hangar.scene.fog, view: 'hangar' }); // (#642: the render core)
+    else if (post0) post.render(hangar.scene, hangar.camera, dt); else renderer.render(hangar.scene, hangar.camera);
     fstat.rd = performance.now() - rd0; fstat.lo = hangarLo; diag.afterRender(); hangarDrew = true;
   }
   hangarDrewLast = draw;
@@ -2034,7 +2048,7 @@ function frameBody(dt) {
       F.world.towns?.city?.occlude(flightCam, renderer); // (with the frame's final camera: realCity.js occlude)
       const progs = renderer.info.programs, n0 = progs.length;
       const unforce = warm && (warm.n === 1 || warm.joined?.length) ? forceDraw([...(warm.n === 1 ? firstDraws(F.scene) : []), ...(warm.joined?.splice(0) ?? [])]) : null; // (the first frame: every stand-in and far-switched near detail too)
-      diag.poll(); const rd0 = performance.now(); sub('f.prep', rd0 - tPr); diag.gpuBegin(); post.render(F.scene, flightCam, dt); diag.gpuEnd(); fstat.rd = performance.now() - rd0; diag.afterRender(); pacer.submit();
+      diag.poll(); const rd0 = performance.now(); sub('f.prep', rd0 - tPr); diag.gpuBegin(); if (CLASSIC) post.render(F.scene, flightCam, dt); else gfxCore.frame(flightCam, { scene: F.scene, background: F.scene.background, fog: F.scene.fog, view: 'flight' }); /* (#642: the render core) */ diag.gpuEnd(); fstat.rd = performance.now() - rd0; diag.afterRender(); pacer.submit();
       unforce?.();
       if (warm?.n === 1) mark(warm.rec, 'frame');
       if (F.wantShot) { F.wantShot = false; report(grabShot()); } // (🐞: a WebGL canvas can only be read straight after it's drawn)
@@ -2059,6 +2073,7 @@ function frameBody(dt) {
 // renderer.compileAsync, but a material freed while it waits (the flight ended or restarted mid-warm-up: its program is
 // gone) counts as done instead of throwing from three's polling timer ('reading isReady' of undefined)
 function compileAsync(scene, cam, progs = null) {
+  if (!CLASSIC) return Promise.resolve(scene); // (New mode, #642: no programs; the core pre-warms its own materials)
   const mats = renderer.compile(scene, cam);
   if (!renderer.extensions.has('KHR_parallel_shader_compile')) return Promise.resolve(scene);
   // (and while the GPU compiles, the textures uploaded: the main thread waits idle then, and the first frame did all of it, #371)
@@ -2082,7 +2097,7 @@ if (!('colorTexture' in THREE.BatchedMesh.prototype)) Object.defineProperty(THRE
 const _add = THREE.Object3D.prototype.add, fresh = [];
 THREE.Object3D.prototype.add = function (...objs) {
   const r = _add.apply(this, objs);
-  if (F?.live) { let p = this; while (p.parent) p = p.parent; if (p === F.scene) for (const o of objs) if (o?.parent === this) fresh.push(o); }
+  if (F?.live && CLASSIC) { let p = this; while (p.parent) p = p.parent; if (p === F.scene) for (const o of objs) if (o?.parent === this) fresh.push(o); }
   return r;
 };
 const PARALLEL = () => renderer.extensions.has('KHR_parallel_shader_compile');
@@ -2095,6 +2110,7 @@ const compiledKeys = new Set();
 const progKey = (x) => { const g = x.geometry, a = g?.attributes || {}, v = (x.isInstancedMesh ? 'i' + (x.instanceColor ? 'c' : '') : '') + (x.isBatchedMesh ? 'b' + (x._colorsTexture ? 'c' : '') : '') + (x.isSkinnedMesh ? 's' : '') + (x.isPoints ? 'p' : x.isLine ? 'l' : x.isSprite ? 'S' : '') + (a.color ? 'v' + a.color.itemSize : '') + (a.tangent ? 't' : '') + (g?.morphAttributes?.position ? 'm' + g.morphAttributes.position.length : ''); return [].concat(x.material).map((m) => m.uuid + '|' + m.version + '|' + v); };
 function flushNew() {
   if (!fresh.length) return;
+  if (!CLASSIC) { fresh.length = 0; return; } // (New mode, #642: nothing to compile)
   const objs = fresh.filter((o) => { let p = o; while (p.parent) p = p.parent; return p === F.scene; }); fresh.length = 0;
   if (!objs.length) return;
   // (only meshes with a material drawn a way not compiled yet: streaming adds meshes all the time, nearly all with a
@@ -2291,7 +2307,7 @@ async function drawPartThumbs() {
 }
 
 // ---------- boot ----------
-function gpuName() { try { const gl = renderer.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'); return x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : null; } catch { return null; } }
+function gpuName() { try { const gl = gpuGL(), x = gl.getExtension('WEBGL_debug_renderer_info'); return x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : null; } catch { return null; } }
 // The splash's progress bar: index.html fills the first part while the code downloads; each step here sets where the
 // bar will be when it's done and lets it glide there (a compositor animation, so it keeps moving while a step blocks
 // the page), sized from how long that step took last time on this device.
@@ -2389,7 +2405,7 @@ async function bootViewer() {
   $('#splash').remove();
 }
 function exposeSky() {
-  window.__sky = { applyQuality, THREE, PARTS, Aircraft, REALISM, analyze, audio, post, renderer, get perf() { return perf; }, hangar, get F() { return F; }, startFlight, endFlight, restartFlight, get kept() { return kept; }, get lastStart() { return lastStart; }, get lastPerf() { return lastPerf; }, hperf, diag, pacer,
+  window.__sky = { applyQuality, THREE, PARTS, Aircraft, REALISM, analyze, audio, post, renderer, gfx: { renderer: RENDERER, misses: gfxMisses, core: gfxCore }, get perf() { return perf; }, hangar, get F() { return F; }, startFlight, endFlight, restartFlight, get kept() { return kept; }, get lastStart() { return lastStart; }, get lastPerf() { return lastPerf; }, hperf, diag, pacer,
     // tests (tools/test): advance(s) steps the flight s seconds at a fixed dt with no rendering (physics, world, effects,
     // traffic, missions: everything stepFlight does), ~50x faster than waiting for frames. Streaming that works to a
     // time budget per frame in play (terrain tiles, far field, flora, roads, city blocks, map tiles, geodata) gets a
