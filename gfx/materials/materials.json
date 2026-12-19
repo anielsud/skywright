@@ -8,6 +8,8 @@
     "terrain_low":        { "source": "terrain_low.mat", "defines": {}, "programs": ["terrain3-detail-real-lean"] },
     "terrain_low_layout": { "source": "terrain_low.mat", "defines": { "TERRAIN_LAYOUT": 1 }, "programs": ["terrain3-real-lean|layout3"] },
     "terrain_low_rot":    { "source": "terrain_low.mat", "defines": { "TERRAIN_ROT": 1 }, "programs": ["layoutGround"] },
+    "terrain_low_detail": { "source": "terrain_low.mat", "defines": { "LAYOUT_CUT": 1 }, "programs": ["terrain3-detail-real-lean|layout3"] },
+    "farfield_low":       { "source": "farfield_low.mat", "defines": {}, "programs": ["farfield"] },
     "street_low_tarmac":   { "source": "street_low.mat", "defines": { "STREET_TARMAC": 1, "LAYOUT_CUT": 1 }, "programs": ["tarmac4-us-lean|layout3"] },
     "street_low_walk":     { "source": "street_low.mat", "defines": { "LAYOUT_CUT": 1 }, "programs": ["sidewalk3-lean|layout3"] },
     "street_low_walkfade": { "source": "street_low.mat", "defines": { "GROUND_FADE": 1 }, "programs": ["sidewalk3-lean|groundFade"] },
