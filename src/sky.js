@@ -56,6 +56,10 @@ export const PLANET_LIGHT_GLSL = /* glsl */`
 // below the horizon, which matters from high up: the glowing limb, and (alpha) how much light gets through to the ground.
 // The rows above hold a coarse map of the planet's lit ground around the camera (groundMap, for flying high: space.js).
 const LUT_W = 192, SKY_ROWS = 192, GMAP = 128, LUT_H = SKY_ROWS + GMAP;
+export const SKY_LUT = { width: LUT_W, height: LUT_H, skyRows: SKY_ROWS, exposure: SKY_EXPOSURE }; // (the table's size, for New mode's bake: src/gfx/layers/sky.js)
+// the rows the CPU side reads (Atmosphere.takeRows): the sky at 2 degrees up (horizon) and at 74.5 (zenith), counted from the bottom
+const rowFor = (el) => Math.min(SKY_ROWS - 1, SKY_ROWS / 2 + Math.round(Math.sqrt(Math.sin(el)) * SKY_ROWS / 2 - 0.5));
+export const READ_ROWS = { horizon: rowFor(0.035), zenith: rowFor(1.3) };
 export const SKY_LOOKUP_GLSL = /* glsl */`
   const float SKY_V = ${(SKY_ROWS / LUT_H).toFixed(6)}, SKY_VMAX = ${((SKY_ROWS - 0.5) / LUT_H).toFixed(6)}, SKY_VMIN = ${(0.5 / LUT_H).toFixed(6)};
   vec3 skyLook(sampler2D lut, vec3 d) {
@@ -168,24 +172,29 @@ export class Atmosphere {
       const buf = new Uint16Array(w * h * 4);
       this.renderer.readRenderTargetPixels(this.rt, 0, 0, w, h, buf);
       const f = THREE.DataUtils.fromHalfFloat;
-      const avg = (row, out) => { let r = 0, g = 0, b = 0; for (let x = 0; x < w; x++) { const i = (row * w + x) * 4; r += f(buf[i]); g += f(buf[i + 1]); b += f(buf[i + 2]); } return out.setRGB(r / w, g / w, b / w); };
-      const half = h / 2, rowFor = (el) => Math.min(h - 1, half + Math.round(Math.sqrt(Math.sin(el)) * half - 0.5));
-      const hz = avg(rowFor(0.035), new THREE.Color()), zn = avg(rowFor(1.3), new THREE.Color());
-      if ([hz.r, hz.g, hz.b, zn.r, zn.g, zn.b].every(Number.isFinite)) { this.horizon.copy(hz); this.zenith.copy(zn); this.readOk = true; this.fitRing(buf, w, rowFor(0.035), rowFor(1.3)); }
+      this.takeRows((i) => f(buf[i]), w);
     } catch { this.readOk = false; /* half-float readback unsupported: keep the previous estimate */ }
+  }
+  // the CPU side's colours from the table's two rows (READ_ROWS: the horizon's and the zenith's, texel rows from the
+  // bottom). px(i): texel channel i of the sky rows, i = (row * w + x) * 4 + channel, as a float. Classic reads them back
+  // from three's target (readBack); New mode from the render core's (src/gfx/layers/sky.js), which bakes the same table.
+  takeRows(px, w) {
+    const avg = (row, out) => { let r = 0, g = 0, b = 0; for (let x = 0; x < w; x++) { const i = (row * w + x) * 4; r += px(i); g += px(i + 1); b += px(i + 2); } return out.setRGB(r / w, g / w, b / w); };
+    const hz = avg(READ_ROWS.horizon, new THREE.Color()), zn = avg(READ_ROWS.zenith, new THREE.Color());
+    if ([hz.r, hz.g, hz.b, zn.r, zn.g, zn.b].every(Number.isFinite)) { this.horizon.copy(hz); this.zenith.copy(zn); this.readOk = true; this.fitRing(px, w, READ_ROWS.horizon, READ_ROWS.zenith); }
   }
   // Low's fog (shaders.js fogLiteV) has no table: the sky's colour just above the horizon all round, as fogTarget sees it
   // (squashed out of bloom range), fitted by least squares to a + b c + k c^2 + p max(c, 0)^8 (c: the cosine of the angle
   // from the sun's azimuth, the sky being symmetric about it; p the low sun's glow), and the zenith row's average.
   // ring: { a, b, k, p, z } (Colors)
-  fitRing(buf, w, row, zrow) {
-    const f = THREE.DataUtils.fromHalfFloat, sd = this.mat.uniforms.sunDir.value, sa = Math.atan2(sd.z, sd.x), N = 4;
+  fitRing(px, w, row, zrow) {
+    const sd = this.mat.uniforms.sunDir.value, sa = Math.atan2(sd.z, sd.x), N = 4;
     const M = new Array(N * N).fill(0), V = [...Array(N)].map(() => [0, 0, 0]), z = [0, 0, 0];
     const sq = (r, g, b) => { const k = 1 / (1 + Math.max(r, g, b) * 0.25); return [r * k, g * k, b * k]; };
     for (let x = 0; x < w; x++) {
-      const i = (row * w + x) * 4, c = Math.cos(((x + 0.5) / w - 0.5) * Math.PI * 2 - sa), p = [1, c, c * c, Math.max(c, 0) ** 8], col = sq(f(buf[i]), f(buf[i + 1]), f(buf[i + 2]));
+      const i = (row * w + x) * 4, c = Math.cos(((x + 0.5) / w - 0.5) * Math.PI * 2 - sa), p = [1, c, c * c, Math.max(c, 0) ** 8], col = sq(px(i), px(i + 1), px(i + 2));
       for (let a = 0; a < N; a++) { for (let b = 0; b < N; b++) M[a * N + b] += p[a] * p[b]; for (let ch = 0; ch < 3; ch++) V[a][ch] += p[a] * col[ch]; }
-      const j = (zrow * w + x) * 4, zc = sq(f(buf[j]), f(buf[j + 1]), f(buf[j + 2])); for (let ch = 0; ch < 3; ch++) z[ch] += zc[ch] / w;
+      const j = (zrow * w + x) * 4, zc = sq(px(j), px(j + 1), px(j + 2)); for (let ch = 0; ch < 3; ch++) z[ch] += zc[ch] / w;
     }
     const inv = new THREE.Matrix4().fromArray(M).invert().elements; // (symmetric: the layout doesn't matter)
     const co = [...Array(N)].map((_, a) => [0, 1, 2].map((ch) => V.reduce((t, v, b) => t + inv[b * N + a] * v[ch], 0)));

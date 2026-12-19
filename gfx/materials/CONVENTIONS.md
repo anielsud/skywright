@@ -212,7 +212,7 @@ Custom values in vec4 slots at Low / Medium+ (survey for #642). Problem notes ar
 | particles | 3 | fits |
 | plane skin chain | up to about 8 | grime, livery, heat glow and cabin light stack up: needs restructuring (per-part table, recompute from uv/world position) |
 | water | 1 | fits |
-| sky | 1-2 | fits |
+| sky (Low dome, table bake) | 2 / - | **done at Low** (`sky_low`: 2 variables; `sky_lut`: none). Medium+ dome and the view from space not ported |
 
 ## Roads: what a road layer's build side emits (`road_low`)
 

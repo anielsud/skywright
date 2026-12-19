@@ -1,0 +1,121 @@
+// The sky in New mode (#642 P5a): the sky-view table, the dome at Low, and the atmosphere colours the rest of the game
+// reads (the fog, the clear colour, Low's fog ring and envLite stand-in), with no three renderer.
+//
+//   build side   unchanged and shared: World.buildSky / applyLighting (src/world.js: sun and moon, weather, the
+//                Atmosphere's parameters, the Classic sky material's uniforms, FOG), src/sky.js Atmosphere
+//   Classic      unchanged: three bakes the table (Atmosphere.bake) and reads two rows back (Atmosphere.readBack)
+//   New          this layer. The table is baked by the core: a full-screen triangle (gfx/materials/sky_lut.mat, the
+//                same sums as sky.js LUT_FRAG) on the offscreen layer bit, drawn by a view of its own into a 192x320
+//                RGBA16F target, once each time the light changes (Atmosphere.gGen: a new sun or haze). The two rows the
+//                CPU side needs (sky.js READ_ROWS) come back through the core's readback (a frame later); they go
+//                through the same sums as Classic's (Atmosphere.takeRows: horizon, zenith, the fog ring), and the
+//                World's lighting is applied again with them (World.applyLighting: the fog colour, so the clear colour,
+//                envLite, the water's, clouds' and deck's sky colours). The dome (gfx/materials/sky_low.mat) samples
+//                the table per vertex, as Low's lean sky does, and takes the Classic sky material's uniforms each frame.
+// Name: world.sky, the Classic owner (the World's sky property), so parity.py shows and hides the same thing.
+import { registerLayer, ORDER, BITS } from '../layers.js';
+import { SAMPLER } from '../gfx.js';
+import { SKY_LUT, READ_ROWS } from '../../sky.js';
+import { MOON_U } from '../../moon.js';
+import { FOG, FOG_RING } from '../../shaders.js';
+
+export const ID = 'world.sky';
+const W_LUT = SKY_LUT.width, H_LUT = SKY_LUT.height;
+const v3 = (v) => [v.x, v.y, v.z], c3 = (c) => [c.r, c.g, c.b];
+
+// clip position of a dome vertex: the camera's projection times its view rotation (the dome rides with the camera), the
+// z row (0, 0, 0, 1) so Filament's device domain puts it on the far plane (sky_low.mat's header)
+export function clipFromDir(camera, out = new Array(16)) {
+  const P = camera.projectionMatrix.elements, V = camera.matrixWorldInverse.elements;
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+    let s = 0; for (let k = 0; k < 3; k++) s += P[k * 4 + r] * (c < 3 ? V[c * 4 + k] : 0);
+    out[c * 4 + r] = s + P[12 + r] * (c === 3 ? 1 : 0);
+  }
+  out[2] = 0; out[6] = 0; out[10] = 0; out[14] = 1;
+  return out;
+}
+
+registerLayer({
+  id: ID, views: ['flight'], order: ORDER.sky, bits: BITS.world,
+  async create(ctx) {
+    const world = ctx.flight?.world, g = ctx.gfx;
+    if (!world?.atmo || !world.sky) throw new Error('no World sky');
+    const S = (ctx.sky = { world, gen: -1, taken: -1, reads: 0, applied: 0, bakes: 0, clip: new Array(16), moonSrc: null, ms: 0, frames: 0, disposed: false });
+    const [lutMat, domeMat] = await Promise.all([ctx.material('sky_lut'), ctx.material('sky_low')]);
+    // the table: a target of its own, drawn by a view that sees only the offscreen bit
+    S.lutTex = ctx.texture({ width: W_LUT, height: H_LUT, format: 'rgba16f', target: true });
+    S.target = g.createTarget({ color: S.lutTex });
+    S.view = g.createView({ target: S.target });
+    g.viewLayers(BITS.offscreen, S.view);
+    g.clear([0, 0, 0, 0], S.view);
+    S.lutMi = ctx.instance(lutMat);
+    const quad = ctx.mesh({ vertexCount: 3, indexCount: 3,
+      attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }, { slot: 'uv0', type: 'f32x2', buffer: 1, offset: 0, stride: 8 }],
+      buffers: [new Float32Array([-1, 3, 0, -1, -1, 0, 3, -1, 0]), new Float32Array([0, 2, 0, 0, 2, 0])], indices: new Uint16Array([0, 1, 2]) });
+    ctx.drawable({ mesh: quad, mi: S.lutMi, layers: BITS.offscreen, culling: false });
+    // the dome: the World's own sphere (its arrays), drawn from inside at the far plane
+    const geo = world.sky.geometry, pos = geo.attributes.position.array, idx = geo.index.array;
+    const dome = ctx.mesh({ vertexCount: pos.length / 3, indexCount: idx.length, indexType: idx instanceof Uint32Array ? 'u32' : 'u16',
+      attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }], buffers: [new Float32Array(pos)], indices: idx instanceof Uint32Array ? new Uint32Array(idx) : new Uint16Array(idx),
+      aabb: { center: [0, 0, 0], half: [1000, 1000, 1000] } });
+    S.mi = ctx.instance(domeMat);
+    g.setTexture(S.mi, 'skyLUT', S.lutTex, SAMPLER.make({ wrapS: 'repeat' }));
+    // the moon's face: a grey texel until the game's image has loaded (MOON_U.moonTex), then that image
+    S.moonTex = ctx.texture({ width: 256, height: 256, format: 'srgba8', levels: 9, webUpload: true });
+    g.textureData(S.moonTex, new Uint8Array(256 * 256 * 4).fill(150), { width: 256, height: 256 });
+    g.generateMipmaps(S.moonTex);
+    g.setTexture(S.mi, 'moonTex', S.moonTex, SAMPLER.make({ min: 'linearMipLinear', anisotropy: 4 }));
+    g.setParam(S.mi, 'exposure', 'float', 1); /* (three's toneMappingExposure, main.js: 1) */
+    for (const k of ['fogLin', 'fogMode', 'fogLH']) g.setParam(S.mi, k, 'float4', [0, 0, 0, 0]); /* (declared by fog.params, unread here) */
+    g.setParam(S.mi, 'fogLExt', 'float3', [1, 1, 1]);
+    S.dome = ctx.drawable({ mesh: dome, mi: S.mi, culling: false });
+  },
+
+  update(ctx, { camera }) {
+    const S = ctx.sky, g = ctx.gfx, A = S.world.atmo, t0 = performance.now();
+    // the table, again when the light changed: baked this frame, its two rows read back (they arrive a frame later)
+    if (A.gGen !== S.gen) {
+      S.gen = A.gGen; const gen = S.gen, u = A.mat.uniforms;
+      g.setParam(S.lutMi, 'sunHaze', 'float4', [u.sunDir.value.x, u.sunDir.value.y, u.sunDir.value.z, u.haze.value]);
+      g.setParam(S.lutMi, 'expAlt', 'float4', [u.exposure.value, 0.6, 0, 0]); /* (the CPU side's colours are the sky seen from the ground: Atmosphere.update) */
+      g.renderView(S.view, 'once'); S.bakes++;
+      const rows = [READ_ROWS.horizon, READ_ROWS.zenith];
+      Promise.all(rows.map((y) => g.readback(S.target, 0, y, W_LUT, 1))).then((got) => {
+        if (S.disposed || gen <= S.taken) return; /* (an older one arriving late) */
+        S.taken = gen; S.reads++;
+        const at = new Map(rows.map((y, k) => [y, got[k].data])), rowLen = W_LUT * 4;
+        A.takeRows((i) => { const r = (i / rowLen) | 0; return at.get(r)[i - r * rowLen]; }, W_LUT);
+        if (A.ring) for (const k in FOG_RING) FOG_RING[k].copy(A.ring[k]);
+        /* the colours made from the table (the fog, so the clear colour, envLite, the water's, clouds' and deck's sky):
+           the World's lighting again, with the key unchanged (no bake again). Only when the light has settled on this
+           bake: while it keeps changing (a newer bake already out) the World's next applyLighting takes these, so a
+           fast-running clock costs no extra applyLighting and the colours trail by the readback's two frames. */
+        if (gen === S.gen) { S.world.applyLighting(); S.applied++; }
+      });
+    }
+    // the dome: the Classic sky material's values, as the World left them this frame
+    const U = S.world.sky.material.uniforms, M = MOON_U, mi = S.mi;
+    g.setParam(mi, 'clipFromDir', 'mat4', clipFromDir(camera, S.clip));
+    g.setParam(mi, 'sunDir', 'float3', v3(U.sunDir.value)); g.setParam(mi, 'sunDisc', 'float3', c3(U.sunDisc.value));
+    g.setParam(mi, 'stars', 'float', U.stars.value); g.setParam(mi, 'grey', 'float', U.grey.value); g.setParam(mi, 'greyCol', 'float3', c3(U.greyCol.value));
+    g.setParam(mi, 'uTime', 'float', U.uTime.value); g.setParam(mi, 'space', 'float', U.space.value);
+    g.setParam(mi, 'moonDir', 'float3', v3(M.moonDir.value)); g.setParam(mi, 'moonLit', 'float3', v3(M.moonLit.value)); g.setParam(mi, 'moonCol', 'float3', c3(M.moonCol.value));
+    g.setParam(mi, 'moonGlow', 'float3', c3(M.moonGlow.value)); g.setParam(mi, 'moonSky', 'float3', c3(M.moonSky.value)); g.setParam(mi, 'moonR', 'float', M.moonR.value);
+    const sd = FOG.fogSunDir.value, sh = FOG.fogLSunH.value;
+    g.setParam(mi, 'fogSun', 'float4', [sd.x, sd.y, sd.z, 0]); g.setParam(mi, 'fogLSF', 'float4', [sh.x, sh.y, 0, 0]);
+    for (const k of ['fogLA', 'fogLB', 'fogLC', 'fogLP', 'fogLZ', 'fogLGlow']) g.setParam(mi, k, 'float3', v3(FOG[k].value));
+    const img = M.moonTex.value?.image;
+    if (img !== S.moonSrc && img?.complete && img.naturalWidth === 256 && img.naturalHeight === 256) { S.moonSrc = img; g.uploadImage(S.moonTex, img); g.generateMipmaps(S.moonTex); }
+    S.ms += performance.now() - t0; S.frames++;
+  },
+
+  dispose(ctx) {
+    const S = ctx.sky; if (!S) return;
+    S.disposed = true;
+    if (S.view) ctx.gfx.destroyView(S.view);
+    if (S.target) ctx.gfx.destroyTarget(S.target);
+  },
+});
+
+// what it has done (tools: bakes of the table, readbacks applied, update ms per frame)
+export const skyStats = (layers) => { const L = layers?.live?.get(ID); const S = L?.ctx.sky; return S ? { bakes: S.bakes, reads: S.reads, applied: S.applied, msPerFrame: S.frames ? S.ms / S.frames : 0, frames: S.frames } : null; };

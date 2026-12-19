@@ -1,0 +1,85 @@
+// sky_lut.mat: the sky-view table's bake (src/sky.js Atmosphere, LUT_FRAG), drawn by the render core into an
+// offscreen RGBA16F target (src/gfx/layers/sky.js) whenever the sun or the haze changes.
+//
+// Converted once from src/sky.js LUT_FRAG (a three ShaderMaterial on a FullScreenQuad into a 192x320 half-float target),
+// then owned here. The single-scattering march (Rayleigh + Mie + ozone, 32 steps along the view ray, 8 towards the
+// sun), the multiple-scattering and airglow stand-ins are the game's sums unchanged, so the table is the same texel
+// for texel. Dropped (for now): the rows above SKY_V (the coarse ground map for flights high up: earthDay,
+// earthLights, the cloud sea), which only space.js reads; they are written black here.
+//
+// GEOMETRY: one device-domain triangle covering the target, as three's FullScreenQuad: positions (-1,3) (-1,-1) (3,-1),
+// uv0 (0,2) (0,0) (2,0), so uv0 at a texel centre is ((x + 0.5) / 192, (y + 0.5) / 320), row 0 the target's bottom (GL).
+//
+// VERTEX ATTRIBUTES: position -> POSITION (FLOAT3, clip space), uv -> UV0 (FLOAT2)
+// VARIABLES: none (uv0 is the built-in)
+// PARAMETERS
+//   sunHaze   float4  xyz direction towards the sun (world), w haze (the Mie density scale: WEATHER haze)
+//   expAlt    float4  x exposure (SKY_EXPOSURE), y camera height above the ground (km), zw unused
+
+material {
+    name : sky_lut,
+    shadingModel : unlit,
+    vertexDomain : device,
+    blending : opaque,
+    depthWrite : false,
+    depthCulling : false,
+    culling : none,
+    flipUV : false,
+    requires : [ uv0 ],
+    parameters : [
+        { type : float4, name : sunHaze, precision : high },
+        { type : float4, name : expAlt, precision : high }
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+
+    const float R0 = 6360.0;
+    const float RT = 6460.0;
+    const float SKY_V = 0.600000;
+    const vec3 BR = vec3(0.005802, 0.013558, 0.0331);
+    const float BM = 3.996e-3;
+    const float BME = 0.0044;
+    const vec3 OZ = vec3(0.00065, 0.001881, 0.000085);
+
+    vec2 rs(vec3 o, vec3 d, float r) { float b = dot(o, d); float c = dot(o, o) - r * r; float h = b * b - c; if (h < 0.0) return vec2(-1.0); h = sqrt(h); return vec2(-b - h, -b + h); }
+    vec3 dens(float h, float haze) { return vec3(exp(-h / 8.0), exp(-h / 1.2) * haze, max(0.0, 1.0 - abs(h - 25.0) / 15.0)); }
+    vec3 ext(vec3 od) { return exp(-(BR * od.x + BME * od.y + OZ * od.z)); }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec2 vUv = getUV0();
+        vec3 sunDir = materialParams.sunHaze.xyz;
+        float haze = materialParams.sunHaze.w, exposure = materialParams.expAlt.x, alt = materialParams.expAlt.y;
+        if (vUv.y > SKY_V) { material.baseColor = vec4(0.0); return; } /* (the ground map's rows: not baked here) */
+        float sv = vUv.y / SKY_V * 2.0 - 1.0, y = sign(sv) * sv * sv, c = sqrt(max(0.0, 1.0 - y * y)), az = (vUv.x - 0.5) * 6.2831853;
+        vec3 d = vec3(c * cos(az), y, c * sin(az));
+        vec3 o = vec3(0.0, R0 + alt, 0.0);
+        vec2 ta = rs(o, d, RT);
+        if (ta.y <= 0.0) { material.baseColor = vec4(0.0); return; }
+        float t0 = max(ta.x, 0.0), L = ta.y; vec2 g = rs(o, d, R0); bool ground = g.x > 0.0; if (ground) L = g.x;
+        float mu = dot(d, sunDir);
+        float pR = 0.0596831 * (1.0 + mu * mu);
+        const float gg = 0.8;
+        float pM = 0.1193662 * ((1.0 - gg * gg) * (1.0 + mu * mu)) / ((2.0 + gg * gg) * pow(1.0 + gg * gg - 2.0 * gg * mu, 1.5));
+        vec3 col = vec3(0.0), od = vec3(0.0); float tp = t0;
+        for (int i = 0; i < 32; i++) {
+            float f = float(i + 1) / 32.0, t1 = t0 + (L - t0) * f * f, t = 0.5 * (tp + t1), ds = t1 - tp; tp = t1;
+            vec3 p = o + d * t; float h = length(p) - R0; vec3 q = dens(h, haze);
+            od += q * ds;
+            if (rs(p, sunDir, R0).x > 0.0) continue;
+            float sl = rs(p, sunDir, RT).y / 8.0; vec3 ods = vec3(0.0);
+            for (int j = 0; j < 8; j++) { vec3 ps = p + sunDir * (float(j) + 0.5) * sl; ods += dens(length(ps) - R0, haze) * sl; }
+            col += ext(od + ods) * (BR * q.x * pR + BM * q.y * pM) * ds;
+        }
+        col *= exposure * (ground ? 0.75 : 1.0);
+        float air = min(1.0, od.x / 7.0) * (ground ? 0.5 : 1.0);
+        float sy = sunDir.y;
+        col += vec3(0.22, 0.42, 1.0) * (0.035 * smoothstep(-0.22, 0.0, sy) + 0.07 * smoothstep(0.0, 0.5, sy)) * (0.6 + 0.4 * (1.0 - y)) * (1.0 + haze * 0.15) * air;
+        col += vec3(0.0022, 0.0036, 0.0085) * (1.0 + 1.6 * (1.0 - y)) * air;
+        material.baseColor = vec4(col, ground ? ext(od).g : 0.0);
+    }
+}
