@@ -1,0 +1,39 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Bridge test</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; color: #e8eef5;
+    font: 14px/1.35 system-ui, sans-serif; overflow: hidden; }
+  #bar { position: absolute; left: 0; top: 2%; width: 2%; height: 45%; background: #39c0ff; will-change: transform; }
+  #status { position: absolute; left: 12px; top: 8px; right: 12px; padding: 8px 10px; background: rgba(0,0,0,.55);
+    border-radius: 6px; font-weight: 600; }
+  #hint { font-weight: 400; font-size: 12px; opacity: .85; }
+  #hud { position: absolute; right: 16px; top: 80px; width: 260px; display: none; background: rgba(0,0,0,.4);
+    padding: 8px; border-radius: 6px; font: 12px/1.3 ui-monospace, monospace; }
+  #spin { position: absolute; left: 40%; top: 40%; width: 120px; height: 120px; display: none;
+    background: linear-gradient(45deg, rgba(255,255,255,.5), rgba(255,80,80,.5)); border-radius: 10px; }
+  #done { position: absolute; inset: 0; display: none; overflow: auto; background: #0d1520; padding: 12px; }
+  table { border-collapse: collapse; margin: 6px 0 14px; font: 12px/1.3 ui-monospace, monospace; }
+  td, th { border: 1px solid #34465c; padding: 2px 6px; text-align: right; }
+  th { background: #1b2a3c; } td:first-child, th:first-child { text-align: left; }
+  input, button { font-size: 16px; padding: 6px 10px; }
+  h2 { font-size: 16px; margin: 14px 0 2px; }
+</style>
+</head>
+<body>
+<div id="bar"></div>
+<div id="status">Starting… <div id="hint">Leave the tablet alone; the test runs by itself (about 3 minutes).
+  The orange bar in the lower half is drawn by the native layer beneath this page; the blue bar above it by the page.</div></div>
+<div id="hud"></div>
+<div id="spin"></div>
+<div id="done">
+  <h1 style="font-size:20px;margin:0">DONE</h1>
+  <div>Results server (Mac): <input id="host" size="16"> <button id="send">Send results</button> <span id="up">…</span></div>
+  <div id="tables"></div>
+</div>
+<script src="test.js"></script>
+</body>
+</html>

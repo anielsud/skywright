@@ -1,0 +1,30 @@
+plugins {
+    id 'com.android.application'
+}
+
+/* Mac LAN address baked in at build time: -PmacHost=1.2.3.4, else `ipconfig getifaddr en0`. */
+def macHost = project.findProperty('macHost') ?: {
+    try { return ['ipconfig', 'getifaddr', 'en0'].execute().text.trim() } catch (e) { return '' }
+}()
+
+android {
+    namespace 'com.skywright.bridgetest'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'com.skywright.bridgetest'
+        minSdk 24
+        targetSdk 36
+        versionCode 1
+        versionName '0.1'
+        buildConfigField 'String', 'MAC_HOST', "\"${macHost}\""
+    }
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.19.0-alpha04'
+}
