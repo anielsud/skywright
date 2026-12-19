@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>skygfx skinning</title>
+<style>
+  body { margin: 0; background: #111; color: #ddd; font: 13px/1.4 ui-monospace, Menlo, monospace; }
+  canvas { display: block; width: 960px; height: 540px; }
+  #out { padding: 8px 12px; white-space: pre; }
+</style>
+</head>
+<body>
+<canvas id="view" width="960" height="540"></canvas>
+<div id="out">loading…</div>
+<script type="module">
+/* Skinning (C2g): SKIN_CREATE / SKIN_BONES / SKIN_ATTACH / SKIN_DESTROY through packets.
+   Sized to the game's crew (src/crew.js: an 18-bone rig per person, NB = 18; crewMerge.js merges each person into
+   one opaque skinned draw over that skeleton, plus glass; crewLod.js: a Kestrel pilot is 58k triangles at full
+   detail and 17k / 9k / 3.8k / 1.7k at its LODs; crowd.js lets up to 6 fallers be skinned at once).
+   Each test figure here: 18 bones in a chain, 9,360 triangles (the 9k LOD), plus a "visor" on the same skin.
+   Checks (pixels read through a 2D canvas): bones move the figure; a second drawable on the same skin moves with
+   it; normals in custom0 are skinned by the material (a 180-degree turn about the figure's axis leaves the image
+   unchanged, and the negative-control material without normal skinning does change); unskinning restores the
+   bind pose; bad records are refused with the right codes. Then ?n figures (default 32) walk, each with its own
+   skin, and the page times the frame with and without bone updates.   ?n=32&frames=300&warm=30 */
+import { createGfx } from '../../src/gfx/gfx.js';
+import { perspective, lookAtModel, identity, mul, translate, rotZ, rotX, rotY, norm, pct, r3, fetchBytes, nextFrame, GLC, wrapGL, draws, grab, diff, coverage, report } from './common.js';
+
+const Q = new URLSearchParams(location.search);
+const N = +Q.get('n') || 32, FRAMES = +Q.get('frames') || 300, WARM = +Q.get('warm') || 30;
+const canvas = document.getElementById('view');
+const R = report('skin.html');
+wrapGL();
+
+const BONES = 18, SEG = 0.1, RINGS_PER_BONE = 10, AROUND = 26, STRIDE = 28;
+/* a tube person: 181 rings x 26 around; each ring weighted between the two nearest bones (u8 normalized, sums 255) */
+function figure() {
+  const rings = BONES * RINGS_PER_BONE + 1, nv = rings * AROUND, H = BONES * SEG;
+  const vb = new ArrayBuffer(nv * STRIDE), dv = new DataView(vb);
+  for (let r = 0; r < rings; r++) {
+    const y = (r / (rings - 1)) * H, rad = 0.17 + 0.05 * Math.sin(y * 3.3) + 0.03 * Math.cos(y * 9);
+    const t = Math.min(BONES - 1, Math.max(0, y / SEG - 0.5)), b0 = Math.min(BONES - 2, Math.floor(t)), w1 = Math.min(1, Math.max(0, t - b0));
+    const band = (r >> 3) & 1, col = band ? [235, 120, 70] : [80, 140, 220];
+    for (let a = 0; a < AROUND; a++) {
+      const th = (a / AROUND) * Math.PI * 2, o = (r * AROUND + a) * STRIDE, c = Math.cos(th), s = Math.sin(th);
+      dv.setFloat32(o, c * rad, true); dv.setFloat32(o + 4, y, true); dv.setFloat32(o + 8, s * rad, true);
+      dv.setInt8(o + 12, Math.round(c * 127)); dv.setInt8(o + 13, 0); dv.setInt8(o + 14, Math.round(s * 127)); dv.setInt8(o + 15, 0);
+      dv.setUint8(o + 16, col[0]); dv.setUint8(o + 17, col[1]); dv.setUint8(o + 18, col[2]); dv.setUint8(o + 19, 255);
+      dv.setUint8(o + 20, b0); dv.setUint8(o + 21, b0 + 1); dv.setUint8(o + 22, 0); dv.setUint8(o + 23, 0);
+      const w = Math.round(255 * w1); dv.setUint8(o + 24, 255 - w); dv.setUint8(o + 25, w); dv.setUint8(o + 26, 0); dv.setUint8(o + 27, 0);
+    }
+  }
+  const idx = new Uint16Array((rings - 1) * AROUND * 6); let i = 0;
+  for (let r = 0; r < rings - 1; r++) for (let a = 0; a < AROUND; a++) {
+    const p = r * AROUND + a, q = r * AROUND + (a + 1) % AROUND, p2 = p + AROUND, q2 = q + AROUND;
+    idx.set([p, p2, q, q, p2, q2], i); i += 6; /* counter-clockwise from outside */
+  }
+  return { vb: new Uint8Array(vb), idx, nv, ni: idx.length, H };
+}
+/* a visor: a small box in front of the top, all on the last bone */
+function visor(H) {
+  const faces = [[[1, 0, 0], [0, 1, 0], [0, 0, 1]], [[-1, 0, 0], [0, 1, 0], [0, 0, -1]], [[0, 1, 0], [0, 0, 1], [1, 0, 0]],
+                 [[0, -1, 0], [0, 0, -1], [1, 0, 0]], [[0, 0, 1], [0, 1, 0], [-1, 0, 0]], [[0, 0, -1], [0, 1, 0], [1, 0, 0]]];
+  const vb = new ArrayBuffer(24 * STRIDE), dv = new DataView(vb), idx = new Uint16Array(36); let v = 0, i = 0;
+  for (const [n, u, w] of faces) {
+    const base = v;
+    for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const o = v * STRIDE, p = [n[0] + a * w[0] + b * u[0], n[1] + a * w[1] + b * u[1], n[2] + a * w[2] + b * u[2]];
+      dv.setFloat32(o, p[0] * 0.12, true); dv.setFloat32(o + 4, H - 0.12 + p[1] * 0.05, true); dv.setFloat32(o + 8, 0.2 + p[2] * 0.05, true);
+      dv.setInt8(o + 12, n[0] * 127); dv.setInt8(o + 13, n[1] * 127); dv.setInt8(o + 14, n[2] * 127);
+      dv.setUint8(o + 16, 40); dv.setUint8(o + 17, 255); dv.setUint8(o + 18, 230); dv.setUint8(o + 19, 255);
+      dv.setUint8(o + 20, BONES - 1); dv.setUint8(o + 24, 255);
+      v++;
+    }
+    idx.set([base, base + 2, base + 1, base, base + 3, base + 2], i); i += 6;
+  }
+  return { vb: new Uint8Array(vb), idx };
+}
+const attribs = (boneIdxNormalized = false) => [
+  { slot: 'position', type: 'f32x3', offset: 0, stride: STRIDE },
+  { slot: 'custom0', type: 'i8x4', normalized: true, offset: 12, stride: STRIDE },
+  { slot: 'color', type: 'u8x4', normalized: true, offset: 16, stride: STRIDE },
+  { slot: 'boneIndices', type: 'u8x4', normalized: boneIdxNormalized, offset: 20, stride: STRIDE },
+  { slot: 'boneWeights', type: 'u8x4', normalized: true, offset: 24, stride: STRIDE }];
+
+/* poses: 18 object-from-bind matrices. Bind: bone i at y = i * SEG, no rotation, so inverse bind = translate(0, -i SEG, 0) */
+const out = new Float32Array(BONES * 16);
+function poseAll(m) { for (let i = 0; i < BONES; i++) out.set(m, i * 16); return out; }
+function poseWalk(t, ph, dst = out, at = 0) { /* a chain swaying: each joint bends a little about z and x */
+  let world = identity();
+  for (let i = 0; i < BONES; i++) {
+    const a = 0.09 * Math.sin(t * 2.1 + ph + i * 0.45), b = 0.05 * Math.cos(t * 1.7 + ph + i * 0.3);
+    world = i === 0 ? mul(translate(0, 0, 0), mul(rotZ(a), rotX(b))) : mul(world, mul(translate(0, SEG, 0), mul(rotZ(a), rotX(b))));
+    dst.set(mul(world, translate(0, -i * SEG, 0)), at + i * 16);
+  }
+  return dst;
+}
+
+async function main() {
+  const gfx = await createGfx(canvas, { antialias: false });
+  const [skinBytes, rawBytes] = await Promise.all([fetchBytes('materials/test_skin.filamat'), fetchBytes('materials/test_skin_rawnormal.filamat')]);
+  const sun = norm([1, 0.3, 0.6]), F = figure(), V = visor(F.H);
+  const matSkin = gfx.createMaterial(skinBytes), matRaw = gfx.createMaterial(rawBytes);
+  const mi = gfx.createInstance(matSkin); gfx.setParam(mi, 'tint', 'float4', [1, 1, 1, 1]); gfx.setParam(mi, 'sunDir', 'float3', sun);
+  const miRaw = gfx.createInstance(matRaw); gfx.setParam(miRaw, 'tint', 'float4', [1, 1, 1, 1]); gfx.setParam(miRaw, 'sunDir', 'float3', sun);
+  const aabb = { center: [0, F.H / 2, 0], half: [1.0, F.H / 2 + 0.5, 1.0] }; /* (covers the poses used: bounds are the caller's job) */
+  const meshBody = gfx.createMesh({ vertexCount: F.nv, indexCount: F.ni, attributes: attribs(), buffers: [F.vb], indices: F.idx, aabb });
+  const meshVisor = gfx.createMesh({ vertexCount: 24, indexCount: 36, attributes: attribs(), buffers: [V.vb], indices: V.idx, aabb });
+  const proj = perspective(40 * Math.PI / 180, canvas.width / canvas.height, 0.1, 200);
+  const bg = [0.05, 0.06, 0.08, 1], bg255 = bg.map((c) => Math.round(c * 255));
+  const camNear = () => gfx.camera(lookAtModel([0, 0.9, 4.2], [0, 0.9, 0]), proj, 0.1, 200);
+  /* one frame per animation frame: Filament skips beginFrame while the frame two back is unfinished on the GPU
+     (FrameSkipper, latency 2), and on WebGL a fence can only signal between tasks */
+  let skipped = 0;
+  const shot = async () => { await nextFrame(); camNear(); gfx.clear(bg); gfx.frame(); if (!gfx.stats().rendered) skipped++; return grab(canvas); };
+  const errAt = () => gfx.errors.length;
+  const codesSince = (k) => gfx.errors.slice(k).map((e) => e.code);
+
+  /* ---- 1. one figure: bones move it, a second drawable on the same skin follows ---- */
+  const skin = gfx.createSkin(BONES);
+  const body = gfx.createDrawable({ mesh: meshBody, mi }), vis = gfx.createDrawable({ mesh: meshVisor, mi });
+  gfx.attachSkin(body, skin); gfx.attachSkin(vis, skin);
+  gfx.skinBones(skin, poseAll(identity()));
+  const setupFailed = gfx.flush();
+  R.check('setup records apply (mesh with bone slots, skin, two drawables attached)', setupFailed === 0, `failed ${setupFailed}`);
+  const W = canvas.width, mid = [W * 0.42 | 0, W * 0.58 | 0], right = [W * 0.70 | 0, W * 0.86 | 0];
+  const img0 = await shot();
+  const s0 = gfx.stats();
+  R.check('stats count the skin and both skinned drawables', s0.skins === 1 && s0.skinnedDrawables === 2 && s0.skinBytes === 16384, `skins ${s0.skins} skinned ${s0.skinnedDrawables} skinBytes ${s0.skinBytes}`);
+  const covMid0 = coverage(img0, mid[0], mid[1], bg255), covRight0 = coverage(img0, right[0], right[1], bg255);
+  gfx.skinBones(skin, poseAll(translate(1.2, 0, 0)));
+  const img1 = await shot();
+  const covMid1 = coverage(img1, mid[0], mid[1], bg255), covRight1 = coverage(img1, right[0], right[1], bg255);
+  R.check('SKIN_BONES moves the figure (translate +1.2 m)', covMid0 > 0.15 && covMid1 < 0.02 && covRight0 < 0.02 && covRight1 > 0.15,
+    `centre coverage ${r3(covMid0)} -> ${r3(covMid1)}, right ${r3(covRight0)} -> ${r3(covRight1)}`);
+  const cyan = (img, x0, x1) => { let n = 0; for (let y = 0; y < img.height; y += 2) for (let x = x0; x < x1; x += 2) { const o = (y * img.width + x) * 4, d = img.data; if (d[o] < 90 && d[o + 1] > 150 && d[o + 2] > 140) n++; } return n; };
+  R.check('the visor (a second drawable on the same skin) moves with it', cyan(img0, mid[0], mid[1]) > 20 && cyan(img1, mid[0], mid[1]) === 0 && cyan(img1, right[0], right[1]) > 20,
+    `cyan px centre ${cyan(img0, mid[0], mid[1])} -> ${cyan(img1, mid[0], mid[1])}, right -> ${cyan(img1, right[0], right[1])}`);
+  /* partial update: only the last 4 bones */
+  gfx.skinBones(skin, poseAll(identity()));
+  const lift = new Float32Array(4 * 16); for (let i = 0; i < 4; i++) lift.set(translate(0, 0.6, 0), i * 16);
+  gfx.skinBones(skin, lift, BONES - 4, 4);
+  const imgP = await shot();
+  const topRows = (img) => { let top = img.height; for (let y = 0; y < img.height && top === img.height; y++) for (let x = mid[0]; x < mid[1]; x++) { const o = (y * img.width + x) * 4; if (Math.abs(img.data[o] - bg255[0]) + Math.abs(img.data[o + 1] - bg255[1]) + Math.abs(img.data[o + 2] - bg255[2]) > 20) { top = y; break; } } return top; };
+  R.check('a partial SKIN_BONES (bones 14-17) moves only the top', topRows(imgP) < topRows(img0) - 20, `top row ${topRows(img0)} -> ${topRows(imgP)}`);
+
+  /* ---- 2. normals: a half turn about the figure's own axis leaves a symmetric tube looking the same only if the
+     normal is skinned too; the negative control (custom0 normal not skinned) must change ---- */
+  gfx.skinBones(skin, poseAll(identity()));
+  const imgA = await shot();
+  gfx.skinBones(skin, poseAll(rotY(Math.PI)));
+  const imgB = await shot();
+  const dSkin = diff(imgA, imgB);
+  gfx.destroyDrawable(vis); gfx.destroyDrawable(body);
+  const bodyRaw = gfx.createDrawable({ mesh: meshBody, mi: miRaw }); gfx.attachSkin(bodyRaw, skin);
+  gfx.skinBones(skin, poseAll(identity()));
+  const imgC = await shot();
+  gfx.skinBones(skin, poseAll(rotY(Math.PI)));
+  const imgD = await shot();
+  const dRaw = diff(imgC, imgD);
+  R.check('custom0 normals are skinned by test_skin.mat (half turn: image unchanged)', dSkin.frac < 0.005, `pixels changed ${r3(dSkin.frac * 100)} %, mean ${r3(dSkin.mean)}`);
+  R.check('negative control: without normal skinning the same turn changes the shading', dRaw.frac > 0.02, `pixels changed ${r3(dRaw.frac * 100)} %, mean ${r3(dRaw.mean)}`);
+
+  /* ---- 3. unskin restores the bind pose; re-skin applies the palette again ---- */
+  gfx.skinBones(skin, poseAll(translate(1.2, 0, 0)));
+  gfx.attachSkin(bodyRaw, 0);
+  const imgU = await shot();
+  const sU = gfx.stats();
+  R.check('SKIN_ATTACH skin 0 unskins (bind pose drawn, skin refcount released)', coverage(imgU, mid[0], mid[1], bg255) > 0.15 && sU.skinnedDrawables === 0,
+    `centre coverage ${r3(coverage(imgU, mid[0], mid[1], bg255))}, skinned ${sU.skinnedDrawables}`);
+  gfx.attachSkin(bodyRaw, skin);
+  const imgS = await shot();
+  R.check('re-attaching applies the current palette', coverage(imgS, mid[0], mid[1], bg255) < 0.02 && coverage(imgS, right[0], right[1], bg255) > 0.15);
+
+  /* ---- 4. errors ---- */
+  let k = errAt();
+  const plainMesh = gfx.createMesh({ vertexCount: F.nv, indexCount: F.ni, attributes: attribs().filter((a) => a.slot !== 'boneIndices'), buffers: [F.vb], indices: F.idx, aabb });
+  const plain = gfx.createDrawable({ mesh: plainMesh, mi });
+  gfx.attachSkin(plain, skin);                                  /* VALUE: no bone slots */
+  gfx.createSkin(300);                                          /* VALUE: > 256 bones */
+  gfx.skinBones(skin, new Float32Array(19 * 16));               /* VALUE: 19 bones on an 18-bone skin */
+  const nan = poseAll(identity()).slice(); nan[5 * 16 + 3] = NaN;
+  gfx.skinBones(skin, nan);                                     /* VALUE: not finite */
+  gfx.destroySkin(skin);                                        /* IN_USE: bodyRaw uses it */
+  gfx.createMesh({ vertexCount: F.nv, indexCount: F.ni, attributes: attribs(true), buffers: [F.vb], indices: F.idx, aabb }); /* VALUE: normalized indices (+ its 2 MESH_DATA: DEAD) */
+  gfx.skinBones(999, poseAll(identity()));                      /* DEAD */
+  const nErr = gfx.flush(), codes = codesSince(k);
+  const want = ['VALUE', 'VALUE', 'VALUE', 'VALUE', 'IN_USE', 'VALUE', 'DEAD', 'DEAD', 'DEAD'];
+  R.check('bad skin records are refused with the right codes, the rest apply', nErr === want.length && JSON.stringify(codes) === JSON.stringify(want), codes.join(' '));
+  R.data.errorMessages = gfx.errors.slice(k).map((e) => e.message);
+  /* destroy in order: drawable, then the skin is free */
+  k = errAt();
+  gfx.destroyDrawable(plain); gfx.destroyDrawable(bodyRaw); gfx.destroySkin(skin);
+  const nOk = gfx.flush(); const sD = gfx.stats();
+  R.check('SKIN_DESTROY after its drawables: applies, Filament skinning buffers back to 0', nOk === 0 && sD.skins === 0 && sD.filament.skinningBuffers === 0, `failed ${nOk}, skins ${sD.skins}, Filament SkinningBuffers ${sD.filament.skinningBuffers}`);
+
+  /* ---- 5. the crowd: N figures, each its own 18-bone skin, walking ---- */
+  const cols = Math.ceil(Math.sqrt(N * 2)), people = [];
+  for (let i = 0; i < N; i++) {
+    const s = gfx.createSkin(BONES), d = gfx.createDrawable({ mesh: meshBody, mi, transform: translate((i % cols - (cols - 1) / 2) * 0.9, 0, -((i / cols) | 0) * 1.1) });
+    const v = gfx.createDrawable({ mesh: meshVisor, mi, transform: translate((i % cols - (cols - 1) / 2) * 0.9, 0, -((i / cols) | 0) * 1.1) });
+    gfx.attachSkin(d, s); gfx.attachSkin(v, s); people.push({ s, ph: i * 0.7 });
+  }
+  gfx.statsConfig({ culled: true }); /* (after-culling counts, for the GL comparison below) */
+  const crowdFailed = gfx.flush();
+  const rows = Math.ceil(N / cols), camFar = () => gfx.camera(lookAtModel([0, 2.6, 3.2 + rows * 0.6], [0, 0.8, -rows * 0.45]), proj, 0.1, 200);
+  const all = new Float32Array(N * BONES * 16);
+  const run = async (frames, animate) => {
+    const cpu = [], js = [], apply = [], render = [], exec = [], subs = [], gpu = [];
+    const t0 = performance.now();
+    for (let f = 0; f < frames + WARM; f++) {
+      await nextFrame();
+      const a = performance.now(), t = (a - t0) / 1000;
+      if (animate) for (let i = 0; i < N; i++) { poseWalk(t, people[i].ph, all, i * BONES * 16); gfx.skinBones(people[i].s, all, 0, BONES, i * BONES * 16); }
+      camFar(); gfx.clear(bg);
+      const b = performance.now(); GLC.reset();
+      gfx.frame();
+      const e = performance.now(), st = gfx.stats();
+      if (f >= WARM) { cpu.push(e - b); js.push(b - a); apply.push(st.applyMs); render.push(st.renderMs); exec.push(st.executeMs); subs.push(GLC.n.bufferSubData || 0); if (st.gpuMs > 0) gpu.push(st.gpuMs); }
+    }
+    const q = (a) => ({ p50: r3(pct(a, 0.5)), p90: r3(pct(a, 0.9)), mean: r3(a.reduce((x, y) => x + y, 0) / a.length) });
+    return { frameCpuMs: q(cpu), jsPoseAndPacketMs: q(js), applyMs: q(apply), renderMs: q(render), executeMs: q(exec), bufferSubDataPerFrame: pct(subs, 0.5), gpuMs: gpu.length ? q(gpu) : null };
+  };
+  const animated = await run(FRAMES, true);
+  const st = gfx.stats();
+  const still = await run(FRAMES >> 1, false);
+  /* the screenshot frame: animated pose */
+  for (let i = 0; i < N; i++) { poseWalk(1.3, people[i].ph, all, i * BONES * 16); gfx.skinBones(people[i].s, all, 0, BONES, i * BONES * 16); }
+  await nextFrame(); camFar(); gfx.clear(bg); GLC.reset(); gfx.frame();
+  R.check('every test frame was rendered (none skipped by Filament)', skipped === 0 && gfx.stats().rendered === 1, `skipped ${skipped}`);
+  const glDraws = draws(), glTris = Math.round(GLC.tris);
+  R.check(`${N} skinned figures (${N * 2} drawables, ${N} skins) created`, crowdFailed === 0 && st.skins === N && st.skinnedDrawables === 2 * N, `failed ${crowdFailed}`);
+  R.check('bones uploaded per frame = figures x 18', st.bonesUploaded === N * BONES, `${st.bonesUploaded}`);
+  R.check('GL draws = visible drawables (one draw per skinned drawable)', glDraws === st.visible, `GL ${glDraws}, core visible ${st.visible}, GL triangles ${glTris}`);
+  R.data.crowd = { n: N, bones: BONES, trianglesPerFigure: F.ni / 3, animated, still, glDraws, glTris, visible: st.visible, skinBytes: st.skinBytes };
+  R.line(`crowd ${N} x ${BONES} bones, ${F.ni / 3} tris each: animated frame CPU p50 ${animated.frameCpuMs.p50} p90 ${animated.frameCpuMs.p90} ms (means: apply ${animated.applyMs.mean}, render ${animated.renderMs.mean}, execute ${animated.executeMs.mean}; JS poses+packet ${animated.jsPoseAndPacketMs.p50}; bufferSubData/frame ${animated.bufferSubDataPerFrame})`);
+  R.line(`                       still    frame CPU p50 ${still.frameCpuMs.p50} p90 ${still.frameCpuMs.p90} ms (means: apply ${still.applyMs.mean}, render ${still.renderMs.mean}, execute ${still.executeMs.mean}; bufferSubData/frame ${still.bufferSubDataPerFrame})   gpuMs ${JSON.stringify(animated.gpuMs)}`);
+  R.data.renderer = (() => { const gl = canvas.getContext('webgl2'), d = gl.getExtension('WEBGL_debug_renderer_info'); return d ? gl.getParameter(d.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER); })();
+  window.__teardown = () => { try { return { rc: gfx.destroy(), threw: false }; } catch (e) { return { threw: true, error: String(e) }; } };
+  R.done();
+}
+main().catch((e) => R.fail(e));
+</script>
+</body>
+</html>

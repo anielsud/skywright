@@ -3,6 +3,7 @@
    Single-threaded: on a build without threads (wasm today) Filament runs its driver on this thread and
    sg_frame calls Engine::execute(); on native threaded builds execute() is not called. */
 #include "skygfx.h"
+#include "sg_platform.h" /* C2h: platform glue (context loss, program counter) */
 
 #include <filament/Camera.h>
 #include <filament/Engine.h>
@@ -21,6 +22,9 @@
 #include <filament/Viewport.h>
 #include <filament/Box.h>
 #include <filament/MaterialEnums.h>
+#include <filament/SkinningBuffer.h> /* C2g, C2h */
+#include <filament/Fence.h>
+#include <filament/Frustum.h>
 
 #include <utils/EntityManager.h>
 #include <utils/compiler.h>
@@ -244,6 +248,11 @@ TextureSampler samplerFrom(uint32_t bits) {
     return s;
 }
 
+/* C2g hooks, defined in skin.inl (included below) */
+int skinCheckAttrib(uint32_t mesh, uint32_t i, SgAttrib const& a);
+void skinNoteMesh(uint32_t mesh, uint32_t seenSlots);
+void skinOnDrawableDestroy(uint32_t drawable);
+
 /* ---------------- record handlers ---------------- */
 int opMeshCreate(const uint8_t* p, uint32_t size) {
     SgMeshCreate h;
@@ -271,6 +280,7 @@ int opMeshCreate(const uint8_t* p, uint32_t size) {
         if (a.buffer >= h.bufferCount) return fail(SG_E_VALUE, h.id, "attrib %u: buffer %u", i, a.buffer);
         if (!attribType(a.type, at, eb)) return fail(SG_E_VALUE, h.id, "attrib %u: type %u", i, a.type);
         if (a.flags & SG_ATTR_INTEGER) return fail(SG_E_UNSUPPORTED, h.id, "attrib %u: integer attributes not implemented", i);
+        if (int e = skinCheckAttrib(h.id, i, a)) return e; /* C2g */
         uint32_t stride = a.stride ? a.stride : eb;
         /* Filament: 4-byte alignment for every attribute and stride; strides fit in a byte */
         if ((a.offset & 3) || (stride & 3) || (eb & 3 && !a.stride))
@@ -298,6 +308,7 @@ int opMeshCreate(const uint8_t* p, uint32_t size) {
     m->bufferBytes = std::move(bytes);
     m->aabb = Box{ float3(h.aabbCenter[0], h.aabbCenter[1], h.aabbCenter[2]), float3(h.aabbHalf[0], h.aabbHalf[1], h.aabbHalf[2]) };
     m->refs = 0;
+    skinNoteMesh(h.id, seen); /* C2g */
     return SG_OK;
 }
 
@@ -584,6 +595,7 @@ int opDrawableCreate(const uint8_t* p, uint32_t size) {
 }
 
 void destroyDrawable(uint32_t id, Drawable* d) {
+    skinOnDrawableDestroy(id); /* C2g */
     C->scene->remove(d->e);
     C->engine->getRenderableManager().destroy(d->e);
     C->engine->getTransformManager().destroy(d->e);
@@ -727,6 +739,10 @@ int opDrawLayers(const uint8_t* p, uint32_t size) {
 /* ---- C2 drawing features (separate files, same translation unit) ---- */
 #include "instancing.inl"
 #include "drawstate.inl"
+/* ---- C2g skinning, C2h pre-warm and frame stats (own files; after the drawing features: they use instancesDrawn) ---- */
+#include "skin.inl"
+#include "prewarm.inl"
+#include "frame_stats.inl"
 
 int dispatch(uint16_t op, uint16_t flags, const uint8_t* p, uint32_t size) {
     switch (op) {
@@ -763,8 +779,14 @@ int dispatch(uint16_t op, uint16_t flags, const uint8_t* p, uint32_t size) {
         case SG_OP_INSTANCES_COUNT: return opInstancesCount(p, size);
         case SG_OP_INSTANCES_DESTROY: return opInstancesDestroy(p, size);
         case SG_OP_INSTANCES_BOUNDS: return opInstancesBounds(p, size);
-        case SG_OP_TEXTURE_MIPMAPS: case SG_OP_MATERIAL_COMPILE:
-        case SG_OP_SKIN_CREATE: case SG_OP_SKIN_BONES: case SG_OP_SKIN_DESTROY:
+        /* C2g skinning, C2h pre-warm */
+        case SG_OP_SKIN_CREATE: return opSkinCreate(p, size);
+        case SG_OP_SKIN_BONES: return opSkinBones(p, size);
+        case SG_OP_SKIN_DESTROY: return opSkinDestroy(p, size);
+        case SG_OP_SKIN_ATTACH: return opSkinAttach(p, size);
+        case SG_OP_MATERIAL_COMPILE: return opMaterialCompile(p, size, flags);
+        case SG_OP_STATS_CONFIG: return opStatsConfig(p, size);
+        case SG_OP_TEXTURE_MIPMAPS:
         case SG_OP_TARGET_CREATE: case SG_OP_TARGET_DESTROY: case SG_OP_READBACK:
         case SG_OP_VIEW_CREATE: case SG_OP_VIEW_DESTROY: case SG_OP_TILE_BEGIN: case SG_OP_TILE_END: case SG_OP_TILE_DESTROY:
         case SG_OP_GLOBALS:
@@ -832,7 +854,15 @@ int32_t sg_create(void* nativeWindow, uint32_t width, uint32_t height, uint32_t 
     (void)flags;
     if (C) return fail(SG_E_STATE, 0, "sg_create: already created");
     if (!width || !height) return fail(SG_E_VALUE, 0, "sg_create: size %ux%u", width, height);
-    Engine* engine = Engine::create(Engine::Backend::OPENGL);
+    /* C2h: amortized shader compilation on. Without a parallel-compile path (WebGL without
+       KHR_parallel_shader_compile: the tablet) Filament's default makes Material::compile a no-op and every program
+       compiles at its first draw; with it, MATERIAL_COMPILE queues programs and links one per 17 ticks
+       (gfx/core/prewarm.inl). With the extension (desktop Chrome) the flag changes nothing. */
+    Engine* engine = Engine::Builder().backend(Engine::Backend::OPENGL)
+#ifndef SG_FILAMENT_DEFAULT_COMPILE /* (test-only: Filament's default, to measure it) */
+        .feature("backend.disable_amortized_shader_compile", false)
+#endif
+        .build();
     if (!engine) { gNoCoreError = "Engine::create failed (no GL context current?)"; return SG_E_FILAMENT; }
     C = new Core();
     C->engine = engine;
@@ -870,6 +900,8 @@ int32_t sg_destroy(void) {
     for (size_t i = C->liveDrawables.size(); i-- > 0;) {
         uint32_t id = C->liveDrawables[i]; destroyDrawable(id, &C->drawables.v[id]);
     }
+    skinTeardown(e);        /* C2g: after the drawables */
+    frameStatsTeardown(e);  /* C2h: outstanding frame fences */
     for (auto& mi : C->mis.v) if (mi.live) { e->destroy(mi.mi); mi = Mi{}; }
     for (auto& m : C->materials.v) if (m.live) { e->destroy(m.m); m = Mat{}; }
 #ifndef SG_TEST_LEAK
@@ -895,23 +927,27 @@ int32_t sg_frame(const uint8_t* packet, uint32_t bytes) {
     if (!C) return fail(SG_E_STATE, 0, "sg_frame: core not created");
     auto t0 = std::chrono::steady_clock::now();
     int32_t r = packet ? submit(packet, bytes) : 0;
+    auto t1 = std::chrono::steady_clock::now(); /* C2h */
     countStats();
+    frameStatsCull(); /* C2h */
     C->stats.rendered = 0;
-    if (C->renderer->beginFrame(C->swapChain)) {
+    if (frameStatsCanRender() && C->renderer->beginFrame(C->swapChain)) { /* C2h: not while the context is lost */
         C->renderer->render(C->view);
         C->renderer->endFrame();
         C->stats.rendered = 1;
         C->stats.frame++;
     }
+    auto t2 = std::chrono::steady_clock::now(); /* C2h */
 #if !UTILS_HAS_THREADING
     C->engine->execute();
 #endif
+    auto t3 = std::chrono::steady_clock::now(); /* C2h */
+    frameStatsEnd(t0, t1, t2, t3, C->stats.rendered != 0); /* C2h: fences, GPU time, split timings */
     C->stats.cpuMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    C->stats.gpuMs = -1;
     return r;
 }
 
-void sg_stats(SgStats* out) { if (out) { if (C) *out = C->stats; else *out = SgStats{}; } }
+void sg_stats(SgStats* out) { if (out) { if (C) { statsOnRead(); /* C2h */ *out = C->stats; } else *out = SgStats{}; } }
 
 uint32_t sg_events(uint8_t* out, uint32_t cap) {
     if (!C || !out) return 0;
@@ -926,6 +962,11 @@ uint32_t sg_events(uint8_t* out, uint32_t cap) {
     C->events.erase(C->events.begin(), C->events.begin() + at);
     return at;
 }
+
+/* C2h: platform glue (sg_platform.h) */
+void sg_platform_context(int lost) { frameStatsContext(lost); }
+void sg_platform_program_counter(uint32_t (*fn)(void)) { gFrame.programs = fn; }
+void sg_platform_gpu_timer(int (*begin)(void), void (*end)(void), float (*lastMs)(void)) { gFrame.timerBegin = begin; gFrame.timerEnd = end; gFrame.timerLast = lastMs; }
 
 const char* sg_last_error(void) { return C ? C->lastError.c_str() : gNoCoreError.c_str(); }
 

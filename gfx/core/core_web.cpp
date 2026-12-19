@@ -2,9 +2,51 @@
    Filament's PlatformWebGL draws into whatever context is current; its swap chain is the canvas. */
 #include "skygfx.h"
 
+#include "sg_platform.h"
+
+#include <emscripten/em_js.h>
 #include <emscripten/html5.h>
 
 static EMSCRIPTEN_WEBGL_CONTEXT_HANDLE gContext = 0;
+
+/* ---- C2h: program counter and context loss (the core cannot see either without the platform) ---- */
+/* Count linkProgram on this context's WebGL object (emscripten's GL layer calls GLctx.linkProgram by name, so an
+   instance property sees every link Filament makes). Installed once per context. */
+EM_JS(void, sg_web_hook_context, (int handle), {
+  var gl = GL.getContext(handle).GLctx;
+  if (gl.__sgLinks !== undefined) return;
+  gl.__sgLinks = 0;
+  var link = gl.linkProgram;
+  gl.linkProgram = function(p) { gl.__sgLinks++; return link.call(gl, p); };
+});
+EM_JS(uint32_t, sg_web_links, (void), {
+  var c = GL.currentContext; return c && c.GLctx.__sgLinks !== undefined ? c.GLctx.__sgLinks >>> 0 : 0xFFFFFFFF;
+});
+static uint32_t programCount(void) { return sg_web_links(); }
+/* GPU time per frame from EXT_disjoint_timer_query_webgl2 (results arrive a frame or more later: WebGL only makes
+   query results available after control returns to the browser). Queries are recycled; a disjoint result is dropped. */
+EM_JS(int, sg_web_timer_begin, (void), {
+  var c = GL.currentContext; if (!c) return 0; var gl = c.GLctx, t = gl.__sgTimer;
+  if (t === undefined) { var x = gl.getExtension('EXT_disjoint_timer_query_webgl2'); t = gl.__sgTimer = x ? { x: x, free: [], pending: [], last: -1, active: null } : null; }
+  if (!t || gl.isContextLost()) return 0;
+  if (!t.active) { t.active = t.free.pop() || gl.createQuery(); gl.beginQuery(t.x.TIME_ELAPSED_EXT, t.active); }
+  return 1;
+});
+EM_JS(void, sg_web_timer_end, (void), {
+  var c = GL.currentContext; if (!c) return; var gl = c.GLctx, t = gl.__sgTimer; if (!t || !t.active) return;
+  gl.endQuery(t.x.TIME_ELAPSED_EXT); t.pending.push(t.active); t.active = null;
+  var disjoint = gl.getParameter(t.x.GPU_DISJOINT_EXT);
+  while (t.pending.length && gl.getQueryParameter(t.pending[0], gl.QUERY_RESULT_AVAILABLE)) {
+    var q = t.pending.shift(); if (!disjoint) t.last = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6; t.free.push(q);
+  }
+  if (t.pending.length > 32) t.free.push(t.pending.shift()); /* (a stalled GPU must not grow this) */
+});
+EM_JS(float, sg_web_timer_last, (void), { var c = GL.currentContext, t = c && c.GLctx.__sgTimer; return t ? t.last : -1; });
+static int timerBegin(void) { return sg_web_timer_begin(); }
+static void timerEnd(void) { sg_web_timer_end(); }
+static float timerLast(void) { return sg_web_timer_last(); }
+static bool onContextLost(int, const void*, void*) { sg_platform_context(1); return true; /* (preventDefault: allows a restore) */ }
+static bool onContextRestored(int, const void*, void*) { sg_platform_context(0); return true; }
 
 extern "C" {
 
@@ -25,6 +67,11 @@ int32_t sg_web_create(const char* canvasSelector, uint32_t width, uint32_t heigh
     gContext = emscripten_webgl_create_context(canvasSelector, &a);
     if (gContext <= 0) { gContext = 0; return SG_E_FILAMENT; }
     emscripten_webgl_make_context_current(gContext);
+    sg_web_hook_context((int)gContext);                                       /* C2h */
+    sg_platform_program_counter(programCount);
+    sg_platform_gpu_timer(timerBegin, timerEnd, timerLast);
+    emscripten_set_webglcontextlost_callback(canvasSelector, nullptr, false, onContextLost);
+    emscripten_set_webglcontextrestored_callback(canvasSelector, nullptr, false, onContextRestored);
     /* the compressed formats Filament can use, as filament.js enables them */
     emscripten_webgl_enable_extension(gContext, "WEBGL_compressed_texture_s3tc");
     emscripten_webgl_enable_extension(gContext, "WEBGL_compressed_texture_s3tc_srgb");

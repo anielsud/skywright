@@ -23,10 +23,11 @@ Nothing in the interface or in `core.cpp` assumes a browser. The browser-only co
 | `sg_create(nativeWindow, w, h, flags)` | Creates the engine, swap chain, renderer, scene 1 and view 1 on the current GL context or native window | IMPL (through `sg_web_create`) |
 | `sg_submit(packet, bytes)` | Applies a packet. Returns the number of failed records, or a negative `SgError` if the packet was rejected whole | IMPL |
 | `sg_frame(packet, bytes)` | Applies the frame's packet (may be null), then renders one frame | IMPL |
-| `sg_stats(out)` | Copies `SgStats` for the last frame | IMPL (counts and `cpuMs`; GPU times SPEC) |
-| `sg_events(out, cap)` | Drains pending events (errors now; readbacks and compiles later) as a record stream | IMPL |
+| `sg_stats(out)` | Copies `SgStats` for the last frame (section 7, "Stats") | IMPL (per-layer GPU time SPEC) |
+| `sg_events(out, cap)` | Drains pending events (errors, compiles, frame done, context; readbacks later) as a record stream | IMPL |
 | `sg_last_error()` | Message of the most recent error | IMPL |
 | `sg_destroy()` / `sg_web_destroy()` | Full teardown in dependency order, then `Engine::destroy`; the web form also releases the context | IMPL |
+| (internal) `sg_platform_*` | `sg_platform.h`: the platform layer tells the core about context loss and gives it a program counter and a GPU timer. Not exported to JS, not part of the game's interface | IMPL (web) |
 | `sg_version()` | `SG_VERSION` (1) | IMPL |
 
 The core has one entry point for data. Creation calls are records too, so a creation stream and a
@@ -60,35 +61,38 @@ Sizes are payload bytes. `+data` means the bytes follow, padded to 4.
 |---|---|---|---|
 | 0x0101 | MESH_CREATE | `SgMeshCreate` (40) + `SgAttrib`[n] (12 each): id, vertexCount, indexCount, indexType, primitive, bufferCount, attribCount, object AABB | IMPL |
 | 0x0102 | MESH_DATA | `SgMeshData` (16) +data: mesh, buffer index or 0xFF = indices, byteOffset, byteLength. A byte range of a buffer is the in-place update | IMPL (whole buffers, and byte ranges of vertices and indices: `dynamic.html`) |
-| 0x0103 | MESH_DESTROY | id | IMPL-U (the refusal while drawables use it is exercised) |
+| 0x0103 | MESH_DESTROY | id | IMPL (`lifecycle.html`: refusal, destroy, 10,000-cycle churn) |
 | 0x0110 | TEXTURE_CREATE | `SgTextureCreate` (20): id, w, h, depth, format, kind, levels, usage | IMPL for RGBA8 / SRGB8_A8 2D; other formats and kinds SPEC |
 | 0x0111 | TEXTURE_DATA | `SgTextureData` (36) +data: a region of one level. A sub-rectangle is the partial update | IMPL (full level); sub-rect IMPL-U |
-| 0x0112 | TEXTURE_DESTROY | id | IMPL-U |
+| 0x0112 | TEXTURE_DESTROY | id | IMPL (`lifecycle.html`) |
 | 0x0113 | TEXTURE_MIPMAPS | id: generate the chain on the GPU (`Texture::generateMipmaps`) | SPEC |
 | 0x0120 | MATERIAL_CREATE | id + `.filamat` bytes; record flags = number of pad bytes | IMPL |
 | 0x0121 | MATERIAL_PARAM | `SgParamBind` (12) + name: binds a caller param id (< 256) to a declared parameter | IMPL |
-| 0x0122 | MATERIAL_COMPILE | material, variant mask: pre-warm (`Material::compile`), event `SG_EV_COMPILED` | SPEC |
-| 0x0123 | MATERIAL_DESTROY | id | IMPL-U |
+| 0x0122 | MATERIAL_COMPILE | `SgMaterialCompile` (8): material, variant bits to include (0 = all); flags bit 0 = high priority. Pre-warm (`Material::compile`), event `SG_EV_COMPILED` (section 6) | IMPL |
+| 0x0123 | MATERIAL_DESTROY | id | IMPL (`lifecycle.html`) |
 | 0x0130 | MI_CREATE | id, material | IMPL |
 | 0x0131 | MI_PARAM | `SgMiParam` (12) + values: mi, param id, type, count | IMPL (float3/float4 exercised; the other types IMPL-U) |
 | 0x0132 | MI_TEXTURE | mi, sampler param id, texture, sampler bits | IMPL |
 | 0x0133 | MI_STATE | `SgMiState` (28): mask + culling, depth write/test/func, colour write, polygon offset, transparency mode, double-sided, mask threshold (section 6) | IMPL (`state.html`) |
-| 0x0134 | MI_DESTROY | id | IMPL-U |
+| 0x0134 | MI_DESTROY | id | IMPL (`lifecycle.html`) |
 | 0x0140 | DRAWABLE_CREATE | `SgDrawableCreate` (92): id, mesh, mi, scene, index offset/count, layers, order, flags, transform | IMPL |
-| 0x0141 | DRAWABLE_DESTROY | id | IMPL-U (teardown runs the same code path directly) |
+| 0x0141 | DRAWABLE_DESTROY | id | IMPL (`lifecycle.html`) |
 | 0x0142 | DRAWABLE_SET_MI | drawable, mi (damage swaps, LOD materials) | IMPL (`state.html`) |
 | 0x0150 | INSTANCES_CREATE | `SgInstancesCreate` (52): id, drawable, capacity, texels per record, recordsPerRow, sampler param id, count, bounds (section 8) | IMPL (`instancing.html`) |
 | 0x0151 | INSTANCES_DATA | `SgInstancesData` (12) + f32[4·texels·count]: records first … first+count-1 | IMPL |
 | 0x0152 | INSTANCES_COUNT | id, count drawn (0 … capacity; 0 = no draw) | IMPL |
 | 0x0153 | INSTANCES_DESTROY | id | IMPL |
 | 0x0154 | INSTANCES_BOUNDS | `SgInstancesBounds` (28): id, box covering every instance (drawable object space) | IMPL |
-| 0x0160-0x0162 | SKIN_CREATE / _BONES / _DESTROY | bone palettes (`SkinningBuffer`, at most 256 bones per renderable) | SPEC |
+| 0x0160 | SKIN_CREATE | `SgSkinCreate` (8): id, boneCount 1..256 (a Filament `SkinningBuffer`) | IMPL |
+| 0x0161 | SKIN_BONES | `SgSkinBones` (12) + f32[16·count]: skin, first, count; object-from-bind matrices (frame packets) | IMPL |
+| 0x0162 | SKIN_DESTROY | id (refused while drawables use it) | IMPL |
+| 0x0163 | SKIN_ATTACH | `SgSkinAttach` (8): drawable, skin (0 = unskin) | IMPL |
 | 0x0170-0x0172 | TARGET_CREATE / _DESTROY, READBACK | offscreen targets; asynchronous readback, event `SG_EV_READBACK` | SPEC |
 | 0x0180-0x0181 | VIEW_CREATE / _DESTROY | extra views (impostor atlas, thumbnails, cockpit screens). View 1 and scene 1 are implicit | SPEC |
 | 0x0190-0x0192 | TILE_BEGIN / _END / _DESTROY | tile blobs (section 9) | SPEC |
 | 0x0201 | CAMERA | `SgCamera` (280): view, f64 worldFromCamera[16], f64 projection[16], f64 near, far | IMPL |
 | 0x0202 | CLEAR | view, flags (1 = clear), f32 rgba written as given | IMPL |
-| 0x0203 | VIEW_LAYERS | view, layer mask the view draws (default all 8) | IMPL (`order.html`) |
+| 0x0203 | VIEW_LAYERS | view, layer mask the view draws (default all 8) | IMPL (`order.html`, `frame.html`) |
 | 0x0204 | VIEWPORT | view, x, y, w, h (resize) | IMPL-U |
 | 0x0210 | XFORM_LIST | u32 n + n × {u32 drawable, f32 m[16]} (68 B each) | IMPL |
 | 0x0211 | XFORM_RANGE | u32 first, u32 n + f32 m[16·n]: drawables first … first+n-1 | IMPL |
@@ -97,6 +101,7 @@ Sizes are payload bytes. `+data` means the bytes follow, padded to 4.
 | 0x0214 | DRAW_ORDER | drawable, order: bits 0-5 channel·8+priority, bits 16-30 blend order; record flags bit 0 = global blend order (section 7) | IMPL (`order.html`) |
 | 0x0215 | DRAW_LAYERS | drawable, layer bits | IMPL (`order.html`) |
 | 0x0220 | GLOBALS | u32 n + n × {u32 id, f32 v[4]} (section 7) | SPEC |
+| 0x0230 | STATS_CONFIG | `SgStatsConfig` (4): optional stats; bit 0 = after-culling counts (off by default) | IMPL |
 
 Matrices are column-major (three.js's `elements` order). Transforms are world-from-object `f32`. The
 camera is `f64` because Filament takes `f64` camera matrices and the worlds are large. Projection uses
@@ -179,8 +184,26 @@ Rules:
 - Events are a record stream from the core to the caller, the same framing as packets. `gfx.js`
   drains them after every submit, keeps the last 1000 in `gfx.errors`, and calls `onError` or
   `console.warn`. The core caps the queue at 4 MB if nobody drains it.
-- Later events, already specified: `SG_EV_READBACK` (request id, w, h, bytes) and `SG_EV_COMPILED`
-  (material).
+- Other events: `SG_EV_COMPILED` 0x0903 `{material, variants, frame, ms}` (section 6), `SG_EV_FRAME_DONE`
+  0x0904 `{frame, latencyMs}` and `SG_EV_CONTEXT` 0x0905 `{state: 1 lost, 0 restored; frame}` (section 7).
+  `gfx.js` passes them to `onEvent` and keeps the last 1000 in `gfx.events`. `SG_EV_READBACK` (request id, w, h,
+  bytes) is SPEC.
+- **A refused destroy keeps its id.** `gfx.js` frees an id when it writes a destroy record; if the core answers
+  that record with an error, `gfx.js` takes the id back, so it is never handed out while still live in the core.
+
+### Context loss (web)
+
+The platform layer (`core_web.cpp`) listens for `webglcontextlost` / `webglcontextrestored` on the canvas and tells
+the core (`sg_platform.h`). While lost, `sg_frame` still applies packets and runs Filament's command stream (GL
+calls on a lost context do nothing) but begins no frame; nothing throws and the page is unaffected. The core
+reports `SG_EV_CONTEXT` and `stats.contextLost`. **After a restore the old core never renders again**: every GL
+object, program and fence it had died with the context, and Filament cannot rebuild them (its frame skipper waits
+on a fence that will never signal: `gfx/test/lifecycle.html`, 0 of 30 frames rendered). **Full recovery**: on the
+restored event, `destroy()` the core, `createGfx()` on the same canvas, and replay the creation stream (meshes,
+textures, materials, instances, drawables, skins), then continue with frame packets. The core keeps no CPU copies
+of uploaded data; the game's build side still has its arrays (or the tile blobs) and replays them. Proven on this
+Mac (after recovery the frame matches the one before the loss). Having the core replay by itself would mean
+keeping every upload in wasm memory, about doubling memory use, so it is not recommended.
 
 ## 6. Materials and parameters
 
@@ -202,8 +225,34 @@ Rules:
   declared size. The type must match the declaration exactly, otherwise `SG_E_VALUE`. `bool` is sent
   as u32, `mat3` as 9 floats. bool2-4 and struct parameters are refused. Samplers take a texture and
   sampler bits: min filter (bits 0-2), mag (3), wrap s/t/r (4-9), log2 anisotropy (10-12).
-- **Pre-warm** (`MATERIAL_COMPILE`, SPEC) maps to `Material::compile(priority, variants, callback)`
-  and reports `SG_EV_COMPILED`. Start-up (D1) issues it for every material before the first frame.
+- **Pre-warm** (`MATERIAL_COMPILE`, `gfx/core/prewarm.inl`) maps to `Material::compile(priority, variants,
+  callback)` and reports `SG_EV_COMPILED {material, variants, frame, ms}` from Filament's callback. `variants` are
+  Filament's `UserVariantFilterBit`s to include (`gfx.js` `VARIANT`), 0 = all. Depth variants cannot be excluded
+  this way, so pre-warming an unlit Low material links 2 programs (colour and depth), where drawing it links 1.
+  What it does depends on the GL compile mode Filament picks (`ShaderCompilerService.cpp`). Measured in Chrome on
+  an M1 Pro by `gfx/test/prewarm.html` (24 distinct materials, shader sources salted so no cache has seen them):
+  - *With `KHR_parallel_shader_compile`* (desktop Chrome): ASYNCHRONOUS. All programs are issued at once (one
+    frame of 11-13 ms for 32 links) and `SG_EV_COMPILED` arrives 2-3 frames later, **but that does not mean
+    Chrome has finished**: drawing all 16 right after the events took from 0.2 ms to 1,139 ms (blocked in
+    `getProgramParameter`) across runs. Waiting 120 frames first gave 1.4 ms. A cold first draw without
+    pre-warm costs 15-22 ms per program here.
+  - *Without it* (the tablet's Adreno 619 in Chrome): SYNCHRONOUS. Filament's default then makes
+    `Material::compile` a no-op (feature flag `backend.disable_amortized_shader_compile` defaults to true, so
+    `isParallelShaderCompileSupported()` is false), so the core turns amortized compilation on at create: one
+    program is linked every 5-6 frames (`NUM_TICKS_BETWEEN_PROGRAMS`; the driver ticks more than once per
+    `sg_frame`), 32 programs in about 3 s at 60 Hz. **Chrome defers the real link work until the program is
+    first used**, so the first draw of the 16 pre-warmed materials still blocked 96-131 ms (8 cold ones:
+    121-146 ms), even 120 frames later. In this mode only drawing a material pays its full cost.
+  - **Recommendation (D1).** Behind the loading screen: (1) `MATERIAL_COMPILE` every material at once (free
+    background work on desktop, harmless elsewhere); (2) then *warm-draw* each material once: a tiny drawable
+    per material with that material's real vertex layout (ANGLE builds a pipeline per program, layout and
+    target), visible for one frame where the loading screen covers it, a few per frame within the loading
+    screen's own frame budget, then hidden or destroyed; (3) start the flight once `stats.gpuDoneFrame` has passed
+    the last warm frame. On the tablet that is about 75-130 ms per program, serial: 40 programs is about 3-5 s.
+    Mid-flight there is no hitch-free compile on the tablet: every program the game can show (damage swaps, LOD
+    materials, effects, the skinned variant of skinned materials) belongs in the loading-screen set; anything
+    else costs one 75-130 ms hitch, best taken at a menu or transition by warm-drawing it there. The tablet
+    itself was not measured.
 - **Render state** (`MI_STATE`, C2) maps to `MaterialInstance::setCullingMode / setDepthWrite /
   setDepthCulling / setDepthFunc / setColorWrite / setPolygonOffset / setTransparencyMode / setDoubleSided /
   setMaskThreshold`. Only the fields whose `mask` bit is set apply; the record is validated whole first, so a
@@ -275,12 +324,40 @@ Rules:
   `gCameraOrigin`. **S1's shared fog and lighting code sets the final names. Rename these here when
   S1 lands, not there.** Globals are applied only on change, per material instance, never per
   drawable.
-- **Stats** (`SgStats`): `draws` and `triangles` are the core's own count of what it submitted
-  (visible drawables whose layers the view draws, using each drawable's current draw range), before
-  Filament's frustum culling. Counts per layer bit are included. `cpuMs` is the time inside
-  `sg_frame`. GPU time (`Renderer::getFrameInfoHistory`, when the timer-query extension exists) and
-  time per layer are SPEC. Per-layer GPU time needs a view per layer or timer queries, which stock
-  Filament does not expose per renderable. The plan (T1) is to measure it by toggling layers.
+- **Stats** (`SgStats`; `gfx/core/frame_stats.inl`; proven by `gfx/test/frame.html`):
+  - `draws` and `triangles` are the core's own count of what it submitted (visible drawables whose layers the
+    view draws, using each drawable's current draw range), before Filament's frustum culling, with counts per
+    layer bit. Filament does not report what it culled, so with `STATS_CONFIG` bit 0 the core repeats the test
+    (world AABB against the camera frustum) and fills `visible`, `visibleTriangles` and `layerVisible[8]`. They
+    equalled the draws and triangles WebGL received on every frame tested. The test costs about 0.1 µs per
+    submitted drawable on an M1 Pro (0.46 ms at 5,000), so it is off by default (the fields then read
+    0xFFFFFFFF). Everything else costs 0.005-0.01 ms per frame, and `sg_stats` about 1 µs.
+  - Time: `cpuMs` (all of `sg_frame`) = `applyMs` (the packet) + `renderMs` (Filament's beginFrame, render and
+    endFrame; on single-threaded wasm the GL calls happen here) + `executeMs` (`Engine::execute`, about 0 on
+    wasm) + `statsMs`. Browser timers are coarsened to 0.1 ms without cross-origin isolation: use means over
+    frames, not single values.
+  - GPU time: Filament's GL backend looks for `GL_EXT_disjoint_timer_query`, which WebGL 2 calls
+    `EXT_disjoint_timer_query_webgl2`, so `Renderer::getFrameInfoHistory` never has GPU times on the web. The web
+    layer brackets each frame's GL work with that extension itself (`gpuMs`, a frame or more old). The tablet has
+    no timer query: there `gpuMs` is -1 and the signals are `skipped` and the frame fence below.
+  - Memory: `meshBytes` and `textureBytes` (the core's bookkeeping of what it asked Filament for, mip chains
+    included), `skinBytes`, and `filament[8]`: Filament's live vertex buffers, index buffers, textures,
+    materials, skinning buffers, buffer objects, render targets and views. WebGL does not expose GPU memory.
+    `programs` counts GL programs linked (the web layer counts `linkProgram` on the core's context).
+  - Per-layer GPU time stays SPEC: stock Filament has no per-renderable timer queries. T1 measures it by toggling
+    layers (`VIEW_LAYERS`), which `frame.html` shows removes exactly that layer's draws. Filament's view draws
+    only layer 1 by default; the core now sets all 8 at create, as `viewLayers` always said.
+- **Frame pacing and GPU progress.** The context belongs to the core, so the core provides what the game's own
+  `fenceSync` per frame gave it. After every rendered frame it creates a Filament `Fence` (on WebGL a `fenceSync`
+  that Filament's driver polls), and each `sg_frame` polls the outstanding ones with a zero timeout (a non-zero
+  timeout aborts without threads, `Fence.cpp`). Finished frames are reported in order as `SG_EV_FRAME_DONE
+  {frame, latencyMs}` and in `stats.gpuDoneFrame` (frame N is finished on the GPU when `gpuDoneFrame >= N`),
+  `gpuPending` and `gpuLatencyMs`. WebGL signals a fence only between tasks, so the latency is quantised to the
+  frame interval (16.7 ms here at light load). **Filament also paces by itself**: `beginFrame` returns false while
+  the frame two back is unfinished (`FrameSkipper`, latency 2), so the backlog never exceeds 2. A GPU-bound frame
+  shows as `stats.rendered == 0` and in the running count `stats.skipped` (at an 18.7 ms GPU frame, 33 of 100
+  frames were skipped, backlog 1). For the game: one `sg_frame` per animation frame (a second call in the same
+  task is usually skipped), and `skipped` rising is the GPU-overload signal.
 
 ## 8. Instancing, textures, targets, skinning, points and lines (C2)
 
@@ -331,9 +408,36 @@ Rules:
   into a `RenderTarget`. `VIEW_CREATE` renders a scene into it. `READBACK` maps to
   `Renderer::readPixels` and answers with `SG_EV_READBACK` frames later. The caller matches the
   request id and never blocks.
-- **Skinning.** `SKIN_CREATE` makes a `SkinningBuffer` (at most 256 bones per renderable).
-  `SKIN_BONES` updates its matrices in the frame packet. Drawables reference a skin at creation
-  through a later `DRAWABLE_CREATE` flag and field (version bump), or through a separate attach record.
+- **Skinning** (`gfx/core/skin.inl`; proven by `gfx/test/skin.html`). A skin is one bone palette, a Filament
+  `SkinningBuffer` of 1..256 bones, shared by every drawable of one skeleton. The game's crew are an 18-bone rig
+  per person (`crew.js`, `NB = 18`), merged into one opaque draw plus glass per person (`crewMerge.js`), 58k
+  triangles at full detail and 17k / 9k / 3.8k / 1.7k at their LODs (`crewLod.js`). `SKIN_BONES` writes a range
+  of the palette in the frame packet: f32 column-major **object-from-bind** transforms in the drawable's object
+  space (three.js: `bindMatrixInverse · boneMatrixWorld · boneInverse`). `SKIN_ATTACH {drawable, skin}` skins a
+  drawable (skin 0 unskins). It rebuilds the drawable's renderable, because Filament turns skinning on only when
+  a renderable is built; the rebuild reads back and keeps all the renderable's state, so it can come before or
+  after the other per-drawable records. Skinned drawables are single, not instanced. Rules:
+  - The mesh needs `BONE_INDICES` (slot 5: `u8x4` or `u16x4`, not normalized: Filament reads it as integers) and
+    `BONE_WEIGHTS` (slot 6: `f32x4`, `f16x4`, or `u8x4` / `u16x4` normalized), up to 4 bones per vertex, weights
+    summing to 1. Bounds stay the caller's: send an AABB that covers the poses (Filament does not recompute it).
+  - A material needs nothing to be skinnable: matc compiles the skinning variant (SKN) for every material unless
+    its `variantFilter` lists `skinning` (materials that are never skinned should list it, to halve their
+    variants). Filament skins the position and its own tangent frame. A Low material that carries its normal in a
+    custom attribute must skin it itself in `materialVertex`, with `skinNormal(n, mesh_bone_indices,
+    mesh_bone_weights)` under `#if defined(VARIANT_HAS_SKINNING_OR_MORPHING)` and the
+    `FILAMENT_OBJECT_SKINNING_ENABLED_BIT` test (`gfx/test/materials/test_skin.mat`). Those are Filament's internal
+    names (`surface_getters.vs`): re-check them on an upgrade. The test's negative control catches a material
+    that forgets.
+  - Filament limits (1.82.0): 256 bones per renderable (`CONFIG_MAX_BONE_COUNT`, `EngineEnums.h`; more is a failed
+    precondition, so the core refuses it). On GL / WebGL 2 the bones are a **uniform buffer**
+    (`PerRenderableBoneUib`, `UibStructs.h`: per bone a 3×4 transform and a normal cofactor, 64 bytes) bound per
+    draw. Every skin is a **16 KiB** buffer whatever its bone count (`SkinningBuffer.cpp` rounds to 256 bones: a GL
+    uniform block must be fully backed). `SKIN_BONES` costs a CPU transpose and cofactor per bone
+    (`FSkinningBuffer::makeBone`) and one `bufferSubData` of 64 bytes per bone. A skinned drawable is one draw like
+    any other, with no extra pass.
+  - Measured (`skin.html`, M1 Pro, Chrome): 32 figures × 18 bones × 9,360 triangles (64 drawables, 32 skins):
+    applying the bone records takes about 0.02 ms per frame, with 33 `bufferSubData` per frame; `sg_frame` CPU is
+    within 0.05 ms of the same scene with still figures (0.4 ms p50). Not measured on the tablet.
 
 - **Points and lines** (C2, `prims.html`). Stock Filament draws `POINTS`, `LINES` and `LINE_STRIP` (indexed,
   like everything else) on WebGL 2. A material may write `gl_PointSize` in `materialVertex()` (matc treats it
@@ -406,6 +510,9 @@ changes:
    the core.
 5. Parameters are bound by name once (`MATERIAL_PARAM`), then set by id.
 6. Draw order is `channel·8 + priority`. Visibility uses mask 0, separate from layers.
+   One `sg_frame` per animation frame: Filament skips frames when the GPU is 2 behind. `stats.skipped` is the
+   overload signal; `SG_EV_FRAME_DONE` and `gpuDoneFrame` are the per-frame GPU completion (C2h).
+   A skin belongs to one skeleton and is shared by its drawables; bone matrices are object-from-bind (C2g).
 7. Instancing is the data-texture path (InstanceBuffer allows only 8 instances on WebGL): records in a
    record table read by `getInstanceIndex()`, one unshared material instance per instanced drawable, one
    caller-given box per instanced drawable, at most 32767 instances per drawable.

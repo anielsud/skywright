@@ -20,6 +20,7 @@ async def main(a):
             '--window-size=1300,900', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
             '--disable-backgrounding-occluded-windows', 'about:blank']
     if not a.headed: args.insert(1, '--headless=new')
+    for x in a.chrome_arg: args.insert(1, x)
     proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         for _ in range(100):
@@ -34,6 +35,8 @@ async def main(a):
                 elif m == 'Runtime.exceptionThrown': logs.append('exception: ' + p.get('exceptionDetails', {}).get('exception', {}).get('description', '')[:800])
             cdp.handlers.append(on)
             await cdp.send('Runtime.enable')
+            await cdp.send('Network.enable')  # (a reused profile must not serve a stale page, gfx.js or core from its cache)
+            await cdp.send('Network.setCacheDisabled', cacheDisabled=True)
             await cdp.send('Page.navigate', url=f'http://127.0.0.1:{a.port}/gfx/test/' + a.page + (('?' + a.query) if a.query else ''))
             t0 = time.time()
             while True:
@@ -64,4 +67,5 @@ if __name__ == '__main__':
     ap.add_argument('--timeout', type=float, default=120); ap.add_argument('--shot', default='')
     ap.add_argument('--profile', default='', help='reuse this Chrome profile dir across runs (not deleted)')
     ap.add_argument('--page', default='', help='page under gfx/test/ (default index.html), e.g. instancing.html')
+    ap.add_argument('--chrome-arg', action='append', default=[], help='extra Chrome switch, e.g. --disable-gpu-program-cache (repeatable)')
     asyncio.run(main(ap.parse_args()))
