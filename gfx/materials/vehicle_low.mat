@@ -11,6 +11,9 @@
 //                        three's NormalBlending (premultiplied here: Filament's transparent mode)
 //   vehicle_low_add      (none: the nav lights are NormalBlending in Classic too; kept out)
 //   vehicle_low_a        opaque, NO part table: one drawable per part (the batching measurement's option a)
+//   vehicle_low_clip     opaque, NO part table, with a clip plane (VEH_CLIP: clipP, a discard): only the gear struts
+//                        aircraft.js animateRetract clips (three's clippingPlanes), so every other part keeps early
+//                        depth rejection (#642 P6b)
 //
 // THE PATCH CHAIN AT LOW and where each value went (Classic: up to 25 floats from vertex to pixel):
 //   three's vViewPosition                    -> Filament's world position (built in)
@@ -22,7 +25,8 @@
 //                                               2 MAD per map read)
 //   uv1M (the skin's uv1 scaled by the part's size) -> uv1, scaled in the vertex stage from the part's matrix
 //   vLFogT, vLFogI (FOG_LITE per vertex)     -> vFogA.rgb, vFogA.w + vFogB.xy
-//   vLivMask (liveries.js, materialMerge.js livery-pv) or vRelK (bubbleCockpit.js relief-pv): per part -> vFogB.z
+//   vLivMask (liveries.js, materialMerge.js livery-pv) or vRelK (bubbleCockpit.js relief-pv: kinds 0-3; boatParts.js's
+//     relief, one kind per material: 4 deck, 5 vinyl, 6 carpet, bump only): per part -> vFogB.z
 //   vCabinSun (cabinLight.js)                -> vFogB.w
 //   vLivPos (liveries.js) or vRelP (relief): one at a time (a batch is one material) -> vPos.xyz
 //   vPvRM (materialMerge.js pbr/relief-pv)   -> vPos.w (roughness), vCol.w (metalness)
@@ -32,7 +36,7 @@
 // So 5 of 5 variables, uv0 + uv1, world position and normal built in; no per-pixel cost beyond the map transforms.
 // Not ported (Medium and above only, or not on the player's vehicle at Low): shadows (no shadow maps at Low), the
 // reflection environment (envMap: Low has envLite), the cabin's night lamps (cabinLight.js CABIN_LAMP: 2 more values,
-// 'cabin2' programs), sheen, transmission, iridescence, normal maps (none on vehicle parts at Low).
+// 'cabin2' programs), transmission, iridescence, normal maps (none on vehicle parts at Low).
 //
 // VERTEX ATTRIBUTES (the layer's build of each batch: src/gfx/layers/vehicle.js)
 //   position -> POSITION (FLOAT3)      normal -> TANGENTS (SHORT4 normalised quaternion)
@@ -44,13 +48,16 @@
 // PART TABLE (sampler `parts`, RGBA32F, 4 texels per part, 256 parts a row): the part's matrix relative to the vehicle
 //   root (three's BatchedMesh matrix: acBatch.js syncBatch), columns; a hidden part is all zeros
 // PARAMETERS: three's material values (diffuse, opacity, emissive, roughness, metalness, ior, specularIntensity,
-//   specularColor, clearcoat, clearcoatRoughness, aoMapIntensity, bumpScale), map transforms (mat3, v flipped where
+//   specularColor, clearcoat, clearcoatRoughness, aoMapIntensity, bumpScale; sheen = (sheenColor x sheen, sheenRoughness clamped 0.07..1: three's, #642 P6b)), map transforms (mat3, v flipped where
 //   the image was uploaded top row first and three flips it), feature flags fA..fD (below), the patches' uniforms
-//   (heat, cabin, grime, livery, nav lights), light (params/light.params), envLite, fog (params/fog.params).
+//   (heat, cabin, grime, livery, nav lights), clipP (VEH_CLIP only: the plane in the game's world, xyz normal, w
+//   constant; kept where dot(n, p) + w >= 0, three's clipping). The FRAME-WIDE values (fog, sun, hemisphere, ambient,
+//   exposure, envLite) are the core's global slots (SG_GLOBALS 1, include/globals.glsl; gGlobals is bound by the core).
 //   fA (map, aoMap, bumpMap, roughnessMap) fB (emissiveMap, alphaMap, metalnessMap, livery layers)
 //   fC (grime k, cabin light, relief, heat) fD (nav light, skin uv1 scaling, clearcoat, 1 canopy glass / 2 decal)
 //   liv (layers, art flipped, premultiplied blending (One / OneMinusSrcAlpha), -)
-//   ch (map channels: map, ao, bump, rough as 0 = uv, 1 = uv1) ch2 (emissive, alpha, metalness, -)
+//   ch (map channels: map, ao, bump, rough as 0 = uv, 1 = uv1) ch2 (emissive, alpha, metalness channels; w 1: the
+//   emissive tinted by the vertex colour, liveDisplays.js tint)
 
 material {
     name : vehicle_low,
@@ -100,22 +107,21 @@ material {
         { type : float4, name : pbr, precision : high },
         { type : float4, name : spec, precision : high },
         { type : float4, name : coat, precision : high },
+        { type : float4, name : sheen, precision : high },
         { type : float4, name : heatA, precision : high },
         { type : float4, name : heatB, precision : high },
         { type : float4, name : heatC, precision : high },
         { type : float4, name : cabin, precision : high },
         { type : float4, name : liv, precision : high },
         { type : float4, name : nav, precision : high },
-        { type : float4, name : envLite, precision : high },
-        { type : float3, name : envZen, precision : high },
-        { type : float3, name : envGnd, precision : high },
-        ${FOG_PARAMS},
-        ${LIGHT_PARAMS}
+        { type : float4, name : clipP, precision : high },
+        { type : sampler2d, name : gGlobals, format : float, precision : high }
     ],
     variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
 }
 
 vertex {
+#define SG_GLOBALS 1
 #include "include/datatex.glsl"
 #include "include/fog_vertex.glsl"
 
@@ -169,6 +175,7 @@ vertex {
 }
 
 fragment {
+#define SG_GLOBALS 1
     precision highp float;
     precision highp int;
 #include "include/output.glsl"
@@ -284,6 +291,10 @@ fragment {
 
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
+#if VEH_CLIP
+        /* aircraft.js animateRetract: three's clipping plane, the gear strut kept below its attachment point */
+        if (dot(getUserWorldPosition(), materialParams.clipP.xyz) + materialParams.clipP.w < 0.0) discard;
+#endif
         vec4 fA = materialParams.fA, fB = materialParams.fB, fC = materialParams.fC, fD = materialParams.fD, ch = materialParams.ch, ch2 = materialParams.ch2;
         vec2 u0 = getUV0(), u1 = getUV1();
         highp vec3 wpU = getUserWorldPosition();
@@ -369,6 +380,11 @@ fragment {
             else if (relK < 1.5) { float h = (gN(relP * 900.0) - 0.5) * 0.6 + (gN(relP * 2600.0) - 0.5) * 0.3; normal = rBump(normal, wp, h, 0.0002); }
             else if (relK < 2.5) { float fd = 1.0 - clamp(length(fwidth(relP)) * 700.0, 0.0, 1.0); float h = sin(relP.x * 2200.0) * sin(relP.z * 2200.0) * 0.5 * fd + (gN(relP * 700.0) - 0.5) * 0.5; normal = rBump(normal, wp, h, 0.00016); }
             else if (relK < 3.5) { float h = (gN(relP * 700.0) - 0.5) * 0.8 + (gN(relP * 90.0) - 0.5) * 0.3; normal = rBump(normal, wp, h, 0.0007); }
+            /* boatParts.js relief (bump only, one kind per material): 4 non-skid deck, 5 marine vinyl, 6 carpet */
+            else if (relK < 4.5) { vec2 q = relP.xz * 55.0; vec2 dq = abs(fract(vec2(q.x + q.y, q.x - q.y) * 0.5) - 0.5); float fw = clamp(length(fwidth(relP)) * 60.0, 0.0, 1.0);
+                float h = mix(smoothstep(0.32, 0.18, max(dq.x, dq.y)), 0.0, fw) * 0.8 + (gN(relP * 140.0) - 0.5) * 0.3; normal = rBump(normal, wp, h, 0.0009); }
+            else if (relK < 5.5) { float h = (gN(relP * 320.0) - 0.5) * 0.6 + (gN(relP * 900.0) - 0.5) * 0.25; normal = rBump(normal, wp, h, 0.00035); }
+            else if (relK < 6.5) { float h = (gN(relP * 700.0) - 0.5) * 0.8 + (gN(relP * 90.0) - 0.5) * 0.3; normal = rBump(normal, wp, h, 0.0007); }
         }
         float heatHot = 0.0;
         if (fC.w > 0.5 && materialParams.heatB.w > 150.0) { /* sonic.js heat glow */
@@ -383,6 +399,7 @@ fragment {
             totalEmissiveRadiance += heatRadiance(T);
         }
         if (fB.x > 0.5) totalEmissiveRadiance *= texture(materialParams_emissiveMap, tuv(materialParams.emisT, ch2.x, u0, u1)).rgb;
+        if (ch2.w > 0.5) totalEmissiveRadiance *= variable_vCol.rgb; /* (liveDisplays.js tint: a live panel's emissive by its vertex colour) */
         totalEmissiveRadiance += livGlow;
 
         /* ---- three's physical material (standard = physical with ior 1.5, specular 1, no clearcoat) ---- */
@@ -398,18 +415,18 @@ fragment {
         float ccRough = min(max(materialParams.coat.y, 0.0525) + geometryRoughness, 1.0);
         vec3 ccN = nonPerturbedNormal;
         /* sun */
-        vec3 L = materialParams.sunDir;
-        vec3 irrSun = clamp(dot(normal, L), 0.0, 1.0) * materialParams.sunColor;
+        vec3 L = G_SUNDIR;
+        vec3 irrSun = clamp(dot(normal, L), 0.0, 1.0) * G_SUNCOLOR;
         vec3 directSpecular = irrSun * BRDF_GGX(L, V, normal, specularColor, specularF90, roughness);
         vec3 directDiffuse = irrSun * (RECIPROCAL_PI * diffuseC);
-        vec3 ccDirect = clamp(dot(ccN, L), 0.0, 1.0) * materialParams.sunColor * BRDF_GGX(L, V, ccN, vec3(0.04), 1.0, ccRough);
+        vec3 ccDirect = clamp(dot(ccN, L), 0.0, 1.0) * G_SUNCOLOR * BRDF_GGX(L, V, ccN, vec3(0.04), 1.0, ccRough);
         /* ambient + hemisphere */
-        vec3 irradiance = materialParams.ambient + mix(materialParams.hemiGround, materialParams.hemiSky, 0.5 * dot(normal, materialParams.hemiDir) + 0.5);
+        vec3 irradiance = G_AMBIENT + mix(G_HEMIGROUND, G_HEMISKY, 0.5 * dot(normal, G_HEMIDIR) + 0.5);
         /* envLite */
         vec3 iblIrradiance = vec3(0.0), radiance = vec3(0.0), ccRadiance = vec3(0.0);
-        float K = materialParams.envLite.a;
+        float K = G_ENVLITE.a;
         if (K > 0.0) {
-            vec3 hz = materialParams.envLite.rgb, zen = materialParams.envZen, gnd = materialParams.envGnd;
+            vec3 hz = G_ENVLITE.rgb, zen = G_ENVZEN, gnd = G_ENVGND;
             vec3 eSky = (hz + zen) * 0.5;
             iblIrradiance += (3.141592653589793 * K) * mix(gnd, eSky, clamp(normal.y * 0.5 + 0.5, 0.0, 1.0));
             vec3 eR = reflect(-V, normal);
@@ -438,6 +455,19 @@ fragment {
             if (materialParams.cabin.w > 0.5) { float s = smoothstep(0.15, 0.6, variable_vFogB.w); directDiffuse *= s; directSpecular *= s; }
         }
         vec3 outgoingLight = directDiffuse + indirectDiffuse + directSpecular + indirectSpecular + totalEmissiveRadiance;
+        vec3 shC = materialParams.sheen.rgb;
+        if (max(max(shC.r, shC.g), shC.b) > 0.0) { /* three's sheen (MeshPhysicalMaterial: upholstery): Charlie D, Neubelt V, the IBL fit, energy compensation */
+            float shR = materialParams.sheen.w, shA = shR * shR, shI = 1.0 / shA;
+            vec3 Hs = normalize(L + V);
+            float sNL = clamp(dot(normal, L), 0.0, 1.0), sNV = clamp(dot(normal, V), 0.0, 1.0), sNH = clamp(dot(normal, Hs), 0.0, 1.0);
+            float shD = (2.0 + shI) * pow(max(1.0 - sNH * sNH, 0.0078125), shI * 0.5) / (2.0 * 3.141592653589793);
+            float shV = clamp(1.0 / (4.0 * (sNL + sNV - sNL * sNV)), 0.0, 1.0);
+            float r2 = shR * shR;
+            float sa = shR < 0.25 ? -339.2 * r2 + 161.4 * shR - 25.9 : -8.48 * r2 + 14.3 * shR - 9.95;
+            float sb = shR < 0.25 ? 44.0 * r2 - 23.7 * shR + 3.26 : 1.97 * r2 - 3.27 * shR + 0.72;
+            float shDG = clamp((exp(sa * sNV + sb) + (shR < 0.25 ? 0.0 : 0.1 * (shR - 0.25))) * RECIPROCAL_PI, 0.0, 1.0);
+            outgoingLight = outgoingLight * (1.0 - 0.157 * max(max(shC.r, shC.g), shC.b)) + irrSun * shC * (shD * shV) + iblIrradiance * shC * shDG;
+        }
         if (fD.z > 0.5) {
             float dotNVcc = clamp(dot(ccN, V), 0.0, 1.0);
             vec3 Fcc = F_Schlick(vec3(0.04), 1.0, dotNVcc);

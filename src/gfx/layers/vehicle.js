@@ -26,8 +26,6 @@
 import * as THREE from 'three';
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
-import { setLiteFogParams } from './liteFog.js';
-import { FOG } from '../../shaders.js';
 
 export const ID = 'F.ac.root';
 export const VEH = { mode: 'b' }; // 'b': part table, one draw per batch; 'a': one drawable per part (the measurement)
@@ -50,8 +48,11 @@ function harvest(m) {
   const sh = { uniforms: {}, vertexShader: lib?.vertexShader || '', fragmentShader: lib?.fragmentShader || '', defines: { ...(m.defines || {}) } };
   try { m.onBeforeCompile.call(m, sh, null); } catch (e) { warnOnce('hook' + m.uuid, `hook of ${m.name || m.type} failed: ${e.message}`); }
   const U = sh.uniforms, src = sh.vertexShader + sh.fragmentShader;
+  /* (boatParts.js relief: one kind per material, no uniform; told apart by its bump's code: vehicle_low.mat kinds 4-6) */
+  const boatK = /rBump/.test(src) && !/vRelK|uRelK/.test(src) ? (/vRelP\.xz \* 55\.0/.test(src) ? 4 : /rN\(vRelP \* 320\.0\)/.test(src) ? 5 : /rN\(vRelP \* 700\.0\)/.test(src) ? 6 : -1) : -1;
+  if (/rBump/.test(src) && !/vRelK|uRelK/.test(src) && boatK < 0) warnOnce('relief' + m.uuid, `an unported relief (${m.name || m.customProgramCacheKey?.() || m.type}): drawn without it`);
   const f = { heat: !!U.uHeatC, cabin: /vCabinSun/.test(src), lamp: /#define CABIN_LAMP/.test(src), grime: !!U.uGrime, skinUv: /uv1M/.test(src), livery: !!U.livData,
-    relief: /vRelK|uRelK/.test(src) && /rBump/.test(src), nav: !!U.navTime, pv: /vPvRM/.test(src) };
+    relief: (/vRelK|uRelK/.test(src) && /rBump/.test(src)) || boatK >= 0, boatK, nav: !!U.navTime, pv: /vPvRM/.test(src) };
   const unknown = Object.keys(U).filter((k) => !KNOWN.has(k));
   if (unknown.length) warnOnce('u' + unknown.join(), `unported uniforms ${unknown.join(', ')} (${m.name || m.type}): drawn without them`);
   if (f.lamp) warnOnce('lamp', 'the cabin night lamps (CABIN_LAMP) are not ported: drawn without them');
@@ -130,10 +131,11 @@ function S0(ctx) { return ctx.veh; }
 
 async function setup(ctx) {
   const g = ctx.gfx;
-  const V = (ctx.veh = { mats: {}, tex: new Map(), built: null, ms: 0, frames: 0, uploads: 0, bytes: 0, builds: 0 });
+  const V = (ctx.veh = { mats: {}, tex: new Map(), built: null, ms: 0, frames: 0, uploads: 0, bytes: 0, builds: 0, live: { ms: 0, updates: 0, meshUploads: 0, bytes: 0, texMs: 0, texUpdates: 0, texUploads: 0, texBytes: 0 } });
   V.mats.opaque = await ctx.material('vehicle_low');
   V.mats.blend = await ctx.material('vehicle_low_blend');
   V.mats.a = await ctx.material('vehicle_low_a');
+  V.mats.clip = await ctx.material('vehicle_low_clip');
   V.mats.lamp = await ctx.material('vehicle_lamp_low');
   // neutral textures: white (a map that changes nothing), and a 1x1 float table
   V.white = ctx.texture({ width: 1, height: 1, format: 'rgba8' }); g.textureData(V.white, new Uint8Array([255, 255, 255, 255]), { width: 1, height: 1 });
@@ -167,15 +169,16 @@ function coreTexture(ctx, t, own) {
 function makeInstance(ctx, m, own, mode) {
   const V = S0(ctx), g = ctx.gfx, { U, f, src } = harvest(m);
   const blend = !!m.transparent || f.nav;
-  const mi = ctx.instance(mode === 'a' && !blend ? V.mats.a : blend ? V.mats.blend : V.mats.opaque);
-  const tex = (name, t) => { if (t) { g.setTexture(mi, name, coreTexture(ctx, t, own), samplerOf(t)); g.setParam(mi, MAPS[name], 'mat3', texMatrix(t)); } else { g.setTexture(mi, name, V.white, SAMPLER.make()); g.setParam(mi, MAPS[name], 'mat3', IDENT); } };
+  const mi = ctx.instance(blend ? V.mats.blend : mode === 'clip' ? V.mats.clip : mode === 'a' ? V.mats.a : V.mats.opaque);
+  const canv = [];
+  const tex = (name, t) => { if (t) { g.setTexture(mi, name, coreTexture(ctx, t, own), samplerOf(t)); g.setParam(mi, MAPS[name], 'mat3', texMatrix(t)); if (t.isCanvasTexture || t.image?.getContext) canv.push({ t, ver: t.version }); } else { g.setTexture(mi, name, V.white, SAMPLER.make()); g.setParam(mi, MAPS[name], 'mat3', IDENT); } };
   const real = (t) => (t && !t.userData?.neutral ? t : null);
   for (const k of Object.keys(MAPS)) tex(k, m[k] || null);
   const chOf = (t) => (t && t.channel === 1 ? 1 : 0);
   g.setParam(mi, 'fA', 'float4', [+!!m.map, +!!m.aoMap, +!!m.bumpMap, +!!m.roughnessMap]);
   g.setParam(mi, 'fB', 'float4', [+!!m.emissiveMap, +!!m.alphaMap, +!!m.metalnessMap, f.livery ? 1 : 0]);
   g.setParam(mi, 'ch', 'float4', [chOf(m.map), chOf(m.aoMap), chOf(m.bumpMap), chOf(m.roughnessMap)]);
-  g.setParam(mi, 'ch2', 'float4', [chOf(m.emissiveMap), chOf(m.alphaMap), chOf(m.metalnessMap), 0]);
+  g.setParam(mi, 'ch2', 'float4', [chOf(m.emissiveMap), chOf(m.alphaMap), chOf(m.metalnessMap), /totalEmissiveRadiance \*= vColor\.rgb/.test(src) ? 1 : 0]); /* (w: liveDisplays.js tint) */
   const c = m.color || new THREE.Color(1, 1, 1);
   g.setParam(mi, 'diffuse', 'float4', [c.r, c.g, c.b, m.opacity ?? 1]);
   const e = m.emissive ? m.emissive.clone().multiplyScalar(m.emissiveIntensity ?? 1) : new THREE.Color(0, 0, 0);
@@ -184,6 +187,9 @@ function makeInstance(ctx, m, own, mode) {
   const phys = !!m.isMeshPhysicalMaterial, sc = phys && m.specularColor ? m.specularColor : new THREE.Color(1, 1, 1);
   g.setParam(mi, 'spec', 'float4', [sc.r, sc.g, sc.b, phys ? m.ior ?? 1.5 : 1.5]);
   g.setParam(mi, 'coat', 'float4', [phys ? m.clearcoat || 0 : 0, phys ? m.clearcoatRoughness || 0 : 0, phys ? m.specularIntensity ?? 1 : 1, 0]);
+  const sh = phys ? m.sheen || 0 : 0, shc = m.sheenColor; /* (three: sheenColor x sheen; the roughness clamped 0.07..1) */
+  g.setParam(mi, 'sheen', 'float4', sh > 0 && shc ? [shc.r * sh, shc.g * sh, shc.b * sh, Math.min(1, Math.max(0.07, m.sheenRoughness ?? 1))] : [0, 0, 0, 1]);
+  g.setParam(mi, 'clipP', 'float4', [0, 0, 0, 1e6]);
   const canopy = /float ga = mix\(diffuseColor\.a, 0\.9, fres\)/.test(src), decal = /vMapUv\.x = 1\.0 - vMapUv\.x/.test(src);
   g.setParam(mi, 'fD', 'float4', [f.nav ? 1 : 0, f.skinUv ? 1 : 0, phys && m.clearcoat > 0 ? 1 : 0, canopy ? 1 : decal ? 2 : 0]);
   const pre = m.blending === THREE.CustomBlending && m.blendSrc === THREE.OneFactor ? 1 : 0;
@@ -194,43 +200,27 @@ function makeInstance(ctx, m, own, mode) {
     g.setParam(mi, 'liv', 'float4', [U.livN?.value ?? 0, art && art.flipY && !isData(art) ? 1 : 0, pre, 0]);
   } else { g.setTexture(mi, 'livData', V.zero, SAMPLER.make({ min: 'nearest', mag: 'nearest' })); g.setTexture(mi, 'livArt', V.white, SAMPLER.make()); g.setParam(mi, 'liv', 'float4', [0, 0, pre, 0]); }
   g.setTexture(mi, 'parts', V.table?.id || V.zero, SAMPLER.make({ min: 'nearest', mag: 'nearest' }));
-  g.setParam(mi, 'exposure', 'float', 1); /* (main.js: renderer.toneMappingExposure 1) */
   const side = m.side, dbl = side === THREE.DoubleSide;
   g.setState(mi, { cull: dbl ? 'none' : side === THREE.BackSide ? 'front' : 'back', doubleSided: dbl, depthWrite: m.depthWrite !== false, depthTest: m.depthTest !== false });
-  return { mi, m, U, f, blend, partK: U.livMask?.value ?? U.uRelK?.value ?? 0 };
+  return { mi, m, U, f, blend, partK: U.livMask?.value ?? U.uRelK?.value ?? (f.boatK >= 0 ? f.boatK : 0), sent: new Map(), canv: canv.length ? canv : null };
 }
 
-// per frame: the frame-wide values and the patches' live uniforms
-function frameParams(ctx, I, L) {
-  const g = ctx.gfx, mi = I.mi, U = I.U, f = I.f, m = I.m, c = m.color;
-  if (c) g.setParam(mi, 'diffuse', 'float4', [c.r, c.g, c.b, m.opacity ?? 1]); /* (animated: a rotor disc's opacity) */
-  g.setParam(mi, 'sunDir', 'float3', L.sunDir); g.setParam(mi, 'sunColor', 'float3', L.sunColor);
-  g.setParam(mi, 'hemiDir', 'float3', L.hemiDir); g.setParam(mi, 'hemiSky', 'float3', L.hemiSky); g.setParam(mi, 'hemiGround', 'float3', L.hemiGround);
-  g.setParam(mi, 'ambient', 'float3', L.ambient);
-  const hz = FOG.envLiteHz.value, zn = FOG.envLiteZen.value, gd = FOG.envLiteGnd.value;
-  g.setParam(mi, 'envLite', 'float4', [hz.r, hz.g, hz.b, FOG.envLiteK.value]); g.setParam(mi, 'envZen', 'float3', [zn.r, zn.g, zn.b]); g.setParam(mi, 'envGnd', 'float3', [gd.r, gd.g, gd.b]);
-  setLiteFogParams(g, mi, ctx.scene);
-  g.setParam(mi, 'fC', 'float4', [f.grime ? U.uGrime.value : 0, f.cabin ? 1 : 0, f.relief ? 1 : 0, f.heat ? 1 : 0]);
+// per frame: the patches' live uniforms, each sent only when its value changed (the frame-wide fog, sun, sky light,
+// exposure and envLite are the core's global slots: layers/frameGlobals.js, vehicle_low.mat SG_GLOBALS 1)
+function put(ctx, I, name, type, v) {
+  const p = I.sent.get(name); if (p && p.length === v.length && p.every((x, i) => x === v[i])) return;
+  I.sent.set(name, v); ctx.gfx.setParam(I.mi, name, type, v);
+}
+function frameParams(ctx, I) {
+  const U = I.U, f = I.f, m = I.m, c = m.color;
+  if (c) put(ctx, I, 'diffuse', 'float4', [c.r, c.g, c.b, m.opacity ?? 1]); /* (animated: a rotor disc's opacity) */
+  put(ctx, I, 'fC', 'float4', [f.grime ? U.uGrime.value : 0, f.cabin ? 1 : 0, f.relief ? 1 : 0, f.heat ? 1 : 0]);
   if (f.heat) {
     const fw = U.uHeatFwd.value, ax = U.uHeatAxis.value, no = U.uHeatNose.value;
-    g.setParam(mi, 'heatA', 'float4', [fw.x, fw.y, fw.z, U.uHeatLen.value]); g.setParam(mi, 'heatB', 'float4', [ax.x, ax.y, ax.z, U.uHeatC.value]); g.setParam(mi, 'heatC', 'float4', [no.x, no.y, no.z, U.uHeatAmb.value]);
+    put(ctx, I, 'heatA', 'float4', [fw.x, fw.y, fw.z, U.uHeatLen.value]); put(ctx, I, 'heatB', 'float4', [ax.x, ax.y, ax.z, U.uHeatC.value]); put(ctx, I, 'heatC', 'float4', [no.x, no.y, no.z, U.uHeatAmb.value]);
   }
-  if (f.cabin) { const d = U.uCabinSunDir.value; g.setParam(mi, 'cabin', 'float4', [d.x, d.y, d.z, U.uCabinSunBake.value]); }
-  if (f.nav) g.setParam(mi, 'nav', 'float4', [U.navTime.value, U.navNight.value, 0, 0]);
-}
-
-// the scene's lights as three's lit programs read them (world space here)
-const _a = new THREE.Vector3(), _b = new THREE.Vector3();
-function lights(scene) {
-  const L = { sunDir: [0, 1, 0], sunColor: [0, 0, 0], hemiDir: [0, 1, 0], hemiSky: [0, 0, 0], hemiGround: [0, 0, 0], ambient: [0, 0, 0] };
-  let sun = false, hemi = false;
-  scene?.traverseVisible((o) => {
-    if (!o.isLight) return;
-    if (o.isDirectionalLight && !sun) { sun = true; _a.setFromMatrixPosition(o.matrixWorld); _b.setFromMatrixPosition(o.target.matrixWorld); _a.sub(_b).normalize(); L.sunDir = [_a.x, _a.y, _a.z]; L.sunColor = [o.color.r * o.intensity, o.color.g * o.intensity, o.color.b * o.intensity]; }
-    else if (o.isHemisphereLight && !hemi) { hemi = true; _a.setFromMatrixPosition(o.matrixWorld).normalize(); L.hemiDir = [_a.x, _a.y, _a.z]; L.hemiSky = [o.color.r * o.intensity, o.color.g * o.intensity, o.color.b * o.intensity]; L.hemiGround = [o.groundColor.r * o.intensity, o.groundColor.g * o.intensity, o.groundColor.b * o.intensity]; }
-    else if (o.isAmbientLight) { L.ambient[0] += o.color.r * o.intensity; L.ambient[1] += o.color.g * o.intensity; L.ambient[2] += o.color.b * o.intensity; }
-  });
-  return L;
+  if (f.cabin) { const d = U.uCabinSunDir.value; put(ctx, I, 'cabin', 'float4', [d.x, d.y, d.z, U.uCabinSunBake.value]); }
+  if (f.nav) put(ctx, I, 'nav', 'float4', [U.navTime.value, U.navNight.value, 0, 0]);
 }
 
 // what three's draw-time hooks read from the renderer (navLights.js tick, planeMaterials.js tickFx)
@@ -263,6 +253,7 @@ function build(ctx, ac) {
     row += info.length;
   }
   out.rows = row;
+  V.screens = new Map(); ac.root.traverse((o) => { const lp = o.userData.live; if (lp?.screenTex && lp.screens?.length) { V.screens.set(lp.screenTex, lp); watchScreens(lp); } });
   out.evictable = new Set(B.entries.map((e) => e.o)); /* (what the batches drew: one of these back on its own is an eviction) */
   // the part table: one for the vehicle (rows of PER_ROW records of REC texels)
   const h = Math.max(1, Math.ceil(row / PER_ROW)), w = Math.min(row, PER_ROW) * REC || REC;
@@ -278,10 +269,10 @@ function build(ctx, ac) {
     const mesh = ctx.mesh({ vertexCount: n, indexCount: n, primitive: 'points', attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }, { slot: 'custom0', type: 'f32x4', buffer: 1, offset: 0, stride: 16 },
       { slot: 'custom1', type: 'f32x4', buffer: 2, offset: 0, stride: 32 }, { slot: 'custom2', type: 'f32x4', buffer: 2, offset: 16, stride: 32 }],
       buffers: [new Float32Array(A.position.array), col, lam], indices: Uint16Array.from({ length: n }, (_, i) => i) });
-    const mi = ctx.instance(V.mats.lamp); g.setParam(mi, 'exposure', 'float', 1);
+    const mi = ctx.instance(V.mats.lamp);
     const d = ctx.drawable({ mesh, mi, culling: false });
     g.drawOrder(d, ORDER.transparent, { blendOrder: pts.renderOrder * 2, globalBlend: true }); /* (renderOrder 5: after the clouds' 2 x 2 + 1) */
-    out.lamps = { pts, mesh, mi, d, col, ver: A.on.version };
+    out.lamps = { pts, mesh, mi, d, col, ver: A.on.version, sent: new Map() };
   }
   V.builds++;
   return out;
@@ -300,17 +291,63 @@ function drop(ctx, b) {
   for (const t of b.own) if (!still.has(t)) { const e = V.tex.get(t); if (e) { g.destroyTexture(e.id); rm(o.texture, e.id); V.tex.delete(t); } }
 }
 
+const attrVers = (g) => Object.values(g.attributes).map((a) => a.version).join() + '|' + (g.index?.version ?? '');
+// a live cockpit panel (liveDisplays.js): its needles, cards and lamps rewrite the mesh's positions every frame it is
+// seen (acBatch.js evicted it on the first rewrite: it draws by itself here), and its screens redraw rows of their canvas
+// a few times a second. The positions go again when their version moved (one MESH_DATA of buffer 0: the item writer
+// rewrites positions only; any other attribute moving re-sends the whole layout); a screen's rows through
+// gfx.uploadImage, the rectangle each redrawn screen covers (recorded by watching the panel's drawScreen: liveDisplays.js
+// is not edited), then the mip levels made again once
+const _scr = globalThis.document?.createElement('canvas'), _scrG = _scr?.getContext('2d');
+function watchScreens(lp) {
+  if (!lp || lp.__vehRects) return; lp.__vehRects = [];
+  const draw = lp.drawScreen; lp.drawScreen = function (s, S) { lp.__vehRects.push([0, s.y, s.px[0], s.px[1]]); return draw.call(this, s, S); };
+}
+function liveSolo(ctx, sv) {
+  const V = S0(ctx), g = sv.geo, A = g.attributes;
+  const vers = attrVers(g); if (vers === sv.vers || A.position.count !== sv.n) return;
+  const t0 = performance.now(), pv = A.position.version, only = sv.posVer !== undefined && vers.replace(/^\d+/, '') === sv.vers.replace(/^\d+/, '') && Object.keys(A)[0] === 'position';
+  if (only && A.position.array instanceof Float32Array && A.position.itemSize === 3 && !A.position.isInterleavedBufferAttribute) {
+    ctx.gfx.meshData(sv.mesh, 0, A.position.array); V.live.bytes += A.position.array.byteLength;
+  } else {
+    const lay = layout(g, [{ part: 0, vs: 0, vc: sv.n, is: 0, ic: g.index ? g.index.count : sv.n }], { partK: sv.I.partK, liv: sv.I.f.livery });
+    lay.buffers.forEach((buf, i) => { ctx.gfx.meshData(sv.mesh, i, buf); V.live.bytes += buf.byteLength; });
+  }
+  sv.vers = vers; sv.posVer = pv; V.live.meshUploads++; V.live.ms += performance.now() - t0; V.live.updates++;
+}
+// a canvas texture an instance samples (a live panel's screens, batched or by itself): its redrawn rows again when its
+// version moved (the screens' panel: V.screens, found when the vehicle was built)
+function texWatch(ctx, I) {
+  if (!I.canv) return;
+  const V = S0(ctx);
+  for (const c of I.canv) {
+    const t = c.t; if (t.version === c.ver) continue;
+    const e = V.tex.get(t), id = e?.id; c.ver = t.version; if (id == null) continue;
+    const t0 = performance.now(), lp = V.screens?.get(t), W = t.image.width, H = t.image.height;
+    const rects = lp?.__vehRects?.length ? lp.__vehRects.splice(0) : [[0, 0, W, H]];
+    for (const [x, y, w, h] of rects) {
+      if (x === 0 && y === 0 && w === W && h === H) ctx.gfx.uploadImage(id, t.image);
+      else { if (_scr.width !== w || _scr.height !== h) { _scr.width = w; _scr.height = h; } else _scrG.clearRect(0, 0, w, h); /* (a scratch canvas of just the rectangle, as liveDisplays.js uploadRegion: a canvas source with unpack-skip came out wrong in some browsers) */
+        _scrG.drawImage(t.image, x, y, w, h, 0, 0, w, h); ctx.gfx.uploadImage(id, _scr, { x, y, width: w, height: h }); }
+      V.live.texBytes += w * h * 4; V.live.texUploads++;
+    }
+    if (mipped(t)) ctx.gfx.generateMipmaps(id);
+    e.version = t.version; V.live.texMs += performance.now() - t0; V.live.texUpdates++;
+  }
+}
 // an evicted mesh (damaged, swapped, scorched: acBatch.js gave it back its layers) drawn by itself
 function solo(ctx, b, o) {
   const g = o.geometry, n = g.attributes.position.count;
-  const I = makeInstance(ctx, o.material, b.own, 'a');
+  const clip = o.material.clippingPlanes?.length ? o.material.clippingPlanes[0] : null; /* (aircraft.js animateRetract: one plane, world space) */
+  if (o.material.clippingPlanes?.length > 1) warnOnce('clip2', 'more than one clipping plane: only the first is drawn');
+  const I = makeInstance(ctx, o.material, b.own, clip ? 'clip' : 'a');
   const lay = layout(g, [{ part: 0, vs: 0, vc: n, is: 0, ic: g.index ? g.index.count : n }], { partK: I.partK, liv: I.f.livery }), ix = indicesOf(g, [{ part: 0, vs: 0, vc: n, is: 0, ic: g.index ? g.index.count : n }], n);
   const mesh = ctx.mesh({ vertexCount: n, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', attributes: lay.attributes, buffers: lay.buffers, indices: ix });
   const id1 = b.soloTable ??= (() => { const t = ctx.texture({ width: REC, height: 1, format: 'rgba32f' }); ctx.gfx.textureData(t, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), { width: REC, height: 1 }); return t; })();
   ctx.gfx.setTexture(I.mi, 'parts', id1, SAMPLER.make({ min: 'nearest', mag: 'nearest' }));
   const d = ctx.drawable({ mesh, mi: I.mi, culling: false, transform: o.matrixWorld.elements });
   if (I.blend) ctx.gfx.drawOrder(d, ORDER.transparent, { blendOrder: 0, globalBlend: true });
-  return { o, I, mesh, d, geo: g, mat: o.material, vis: true };
+  return { o, I, mesh, d, geo: g, mat: o.material, vis: true, clip, n, vers: attrVers(g) };
 }
 
 registerLayer({
@@ -343,7 +380,7 @@ registerLayer({
         else b.m16.set(rm.elements, k * 16);
         ds.push(d); vis.push(bv && (it.ds.length === 1 || !!it.batch._instanceInfo[it.ranges[j].id]?.visible)); k++;
       });
-      frameParams(ctx, it.I, V.L ??= lights(ctx.scene));
+      frameParams(ctx, it.I); texWatch(ctx, it.I);
     }
     g.xformList(ds, b.m16.subarray(0, k * 16));
     g.visibility(ds, vis);
@@ -355,7 +392,6 @@ registerLayer({
            separate port, nor three ShaderMaterials: the landing-light beams, night only) */
         if (!o.isMesh || o.isBatchedMesh || o.isInstancedMesh || o.isSkinnedMesh || Array.isArray(o.material) || live.has(o) || b.solo.has(o) || o.layers.mask === 0) return;
         if (!(o.material.isMeshStandardMaterial || o.material.isMeshBasicMaterial) || !o.geometry?.attributes?.position?.count || inCrew(o, root)) return;
-        if (o.material.clippingPlanes?.length) warnOnce('clip', 'clipping planes (retracting gear struts) are not ported: drawn unclipped');
         b.solo.set(o, solo(ctx, b, o));
       });
     }
@@ -363,7 +399,9 @@ registerLayer({
       if (o.material !== s.mat || o.geometry !== s.geo) { ctx.gfx.destroyDrawable(s.d); ctx.gfx.destroyInstance(s.I.mi); ctx.gfx.destroyMesh(s.mesh); b.solo.set(o, solo(ctx, b, o)); }
       const sv = b.solo.get(o), v = on && shown(o) && (o.layers.mask & camMask) !== 0;
       g.xformList([sv.d], F32(o.matrixWorld.elements)); if (v !== sv.vis) { sv.vis = v; g.visibility([sv.d], v); }
-      frameParams(ctx, sv.I, V.L);
+      frameParams(ctx, sv.I);
+      if (sv.clip) { const P = sv.clip; put(ctx, sv.I, 'clipP', 'float4', [P.normal.x, P.normal.y, P.normal.z, P.constant]); }
+      liveSolo(ctx, sv); texWatch(ctx, sv.I);
     }
     // what three ran at draw time (onBeforeRender hooks: the lights' clock and night factor), and the lamps
     const rs = rendererStub(), sc = ctx.scene;
@@ -373,10 +411,9 @@ registerLayer({
       if (pts.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) pts.onBeforeRender(rs, sc, camera, pts.geometry, pts.material, null);
       if (A.on.version !== Lp.ver) { for (let i = 0; i < A.on.count; i++) Lp.col[i * 4 + 3] = A.on.getX(i); g.meshData(Lp.mesh, 1, Lp.col); Lp.ver = A.on.version; }
       const U = pts.material.uniforms;
-      g.setParam(Lp.mi, 'lampU', 'float4', [U.time.value, U.night.value, U.vpH.value, U.pr.value]); g.setParam(Lp.mi, 'lampF', 'float4', [U.fogK.value, 0, 0, 0]);
+      put(ctx, Lp, 'lampU', 'float4', [U.time.value, U.night.value, U.vpH.value, U.pr.value]); put(ctx, Lp, 'lampF', 'float4', [U.fogK.value, 0, 0, 0]);
       g.xformList([Lp.d], F32(pts.matrixWorld.elements)); g.visibility([Lp.d], on && shown(pts) && (pts.layers.mask & camMask) !== 0);
     }
-    V.L = null;
     V.ms += performance.now() - t0; V.frames++;
   },
   dispose(ctx) { const V = S0(ctx); if (V?.built) { /* (everything it made went through ctx: destroyed for it, users first) */ V.built = null; } },
@@ -387,5 +424,5 @@ export const vehicleStats = (layers) => {
   const L = layers?.live?.get(ID), V = L?.ctx.veh, b = V?.built; if (!V) return null;
   return { mode: b?.mode, msPerFrame: V.frames ? V.ms / V.frames : 0, frames: V.frames, uploads: V.uploads, bytesPerFrame: V.frames ? V.bytes / V.frames : 0, builds: V.builds,
     batches: b?.items.length, drawables: b ? b.items.reduce((s, it) => s + it.ds.length, 0) + b.solo.size : 0, parts: b?.rows, verts: b?.verts, tris: b?.tris, solo: b?.solo.size,
-    harvested: b?.items.map((it) => Object.entries(it.I.f).filter(([, v]) => v).map(([k]) => k).join('+') + (it.I.blend ? ' (blend)' : '')) };
+    live: { ...V.live }, harvested: b?.items.map((it) => Object.entries(it.I.f).filter(([, v]) => v).map(([k]) => k).join('+') + (it.I.blend ? ' (blend)' : '')) };
 };

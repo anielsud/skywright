@@ -1,8 +1,8 @@
-# The player's vehicle (P6): what the next ports should know
+# The player's vehicle (P6, P6b): what the next ports should know
 
 Layer [`vehicle.js`](../vehicle.js) (`F.ac.root`), materials `gfx/materials/vehicle_low.mat` (outputs `vehicle_low`,
-`vehicle_low_blend`, and `vehicle_low_a`, the measurement's option a) and `vehicle_lamp_low.mat`. Parity pins:
-[`tools/test/parity_layers/vehicle.py`](../../../../tools/test/parity_layers/vehicle.py).
+`vehicle_low_blend`, `vehicle_low_clip`, and `vehicle_low_a`, the measurement's option a) and `vehicle_lamp_low.mat`.
+Parity pins: [`tools/test/parity_layers/vehicle.py`](../../../../tools/test/parity_layers/vehicle.py).
 
 - **The choke point is acBatch.js.** The part tree, its metadata, picking and physics stay three objects. The layer reads
   each `BatchedMesh` acBatch.js made (its geometry, its per-instance matrices, its instance visibility) and nothing else
@@ -17,18 +17,64 @@ Layer [`vehicle.js`](../vehicle.js) (`F.ac.root`), materials `gfx/materials/vehi
 - **Materials from the three material, once.** `harvest()` runs the material's `onBeforeCompile` chain on three's own
   physical (or basic) shader text: the uniform objects it attaches are the live ones (FOG, the heat uniforms, CABIN, the
   livery's tables), and the patched text says which patches are present. One program per blend mode; the combination is
-  feature flags in parameters. A hook with uniforms the layer doesn't know is reported once (console.warn).
+  feature flags in parameters. A hook with uniforms the layer doesn't know, or a relief it doesn't know, is reported once
+  (console.warn). Patches recognised by their text: liveDisplays.js `tint` (a live panel's emissive times its vertex
+  colour: `ch2.w`), boatParts.js's relief (deck, vinyl, carpet: one kind per material, no uniform; relief kinds 4-6).
+  three's sheen (the boats' vinyl seats) is in the material (P6b: it was the speedboat's seat colour difference).
+- **Frame-wide values are the core's global slots** (P6b): both materials are `SG_GLOBALS 1`, and the layer sends a
+  material instance's own values (colour, grime, heat, cabin sun, nav clock, clip plane, the lamps' clock) only when they
+  change. The vehicle layer's packet bytes a frame (`P.at` around its update, 12 s from the runway, New, vehicle and
+  sky only): Kestrel 25.9 KB before, 9.3 KB after; Centipede 65.0 KB before, 21.6 KB after. What is left is mostly the
+  part table (64 bytes a part, uploaded whenever any part moved: a spinning propeller moves every frame); sending only
+  the moved rows (a sub-rectangle per run of rows) is the next saving if it matters.
 - **Draw-time hooks.** three ran `material.onBeforeRender` (planeMaterials.js `tickFx`: the lights' clock and night)
   and the lamps' `onBeforeRender` (navLights.js `tick`) while drawing; the layer calls them in its update, with a stub
   renderer (canvas size, pixel ratio).
-- **Meshes acBatch.js leaves out are drawn one by one** (their own matrixWorld): clipped gear struts (clipping planes are
-  NOT ported: drawn unclipped), rotor and propeller discs, and every mesh a damage or swap evicts. Crew are out (their
-  own port), as are three ShaderMaterials (the landing-light beams, night only) and debris (`Debris` takes broken parts
-  out of the root: another owner).
-- **A Classic quirk matched on purpose:** acBatch.js merges livery parts whose geometry has no `livPos`; three then
-  reads GL's default (0, 0, 0) for it and those parts show no livery (the Kestrel's fuselage stripe is missing in
-  Classic). The port reads zeros there too; drawing `position` instead shows the stripe. Worth a look in Classic.
-- **Frame-wide values** are still per material instance (`liteFog.js` and the light / envLite parameters), about 20 KB of
-  the layer's ~26 KB packet a frame. Moving to the global slots (`include/globals.glsl`, `SG_GLOBALS 1`) is the next step.
-- **Not ported:** the cabin's night lamps (`CABIN_LAMP`), clipping planes, the beams, sheen / transmission / normal maps
-  (none on vehicle parts at Low), Medium and above (shadows, the reflection environment: Filament's own, #642 decision 1).
+- **Meshes acBatch.js leaves out are drawn one by one** (their own matrixWorld): clipped gear struts, rotor and propeller
+  discs, live cockpit panels once they move, and every mesh a damage or swap evicts. Crew are out (their own port), as
+  are three ShaderMaterials (the landing-light beams and the fighter's HUD glass: below) and debris (`Debris` takes
+  broken parts out of the root: another owner).
+- **Clipped gear struts** (aircraft.js `animateRetract`: one world-space plane per retracting leg) draw with
+  `vehicle_low_clip`: the plane as a parameter (`clipP`, sent when it changes; 1e6 when the gear is down) and a discard,
+  in a variant only those struts use, so every other part keeps early depth rejection. Against Classic mid-retraction
+  (Centipede, gear at 0.45 and 0.2, four views): within the noise of the unclipped pair. On the Centipede the clipped
+  part sits inside the skin, so unclipped and clipped differ by a few hundred pixels at most; designs whose gear folds
+  into a thin wing show more (not shot).
+- **Live cockpit panels** (liveDisplays.js): needles, cards and lamps rewrite the panel mesh's positions every frame in
+  the cockpit view; acBatch.js evicts the mesh on the first rewrite, and the layer re-sends its positions (buffer 0
+  only) when their version moves. The screens' canvas textures are uploaded again when their version moves, through
+  `gfx.uploadImage` of the rectangle each redrawn screen covers: the layer wraps the panel's `drawScreen` (an instance
+  property, New mode only) to record them, copies each rectangle into a scratch canvas as liveDisplays.js' `uploadRegion`
+  does, and rebuilds the mip chain once. Measured (cockpit view, 10 s, engine running, load 12-17): Kestrel, 1 screen:
+  29 uploads, 213 KB and 0.37 ms each; positions 6.3 KB a frame, 0.007 ms. Viper, 6 screens: 65 updates of 139
+  rectangles (2.1 a time, 127 KB each), 2.9 ms per update (about 0.3 ms a frame averaged); its scratch-canvas copy and
+  the mip rebuild are most of that. Classic sends the same rectangles.
+- **The fighter's HUD (liveHud.js) is not drawn in New mode.** At Low there is no post-processing, so the overlay reduces
+  to one more draw of the combiner quad straight after the scene (`post.js`: `renderer.render(scene)` then
+  `renderHudOverlay`): depth test off, blending One / OneMinusSrcAlpha, the green written as is (no tone mapping, sRGB
+  encoding or fog), from the cockpit only; elsewhere the quad is drawn in the scene like glass. A port is one owned
+  material in the HUD channel (order 56..63, blending transparent, depth culling off, unlit, no `acesFilmic`), the
+  ladder and tape R8 textures, the canvas texture (`uDyn`, the same sub-rectangle path as the screens) and the ~15
+  uniforms the mesh's `onBeforeRender` computes (called from `update`, as the lamps' hook is).
+- **Pinning a vehicle for a comparison** (vehicle.py): the lamps' clock is `performance.now()` read inside the draw-time
+  hooks, so the pin wraps each hook and gives it a fixed time (`window.__vehT`, default strobes off); never freeze the
+  page's clock (the game's time-budgeted loops would stall). A fast rotor hides blades with `Math.random()`, so the
+  pin's `updateVisuals` runs with `Math.random` fixed; rotor angles, wheel spin and suspension compression (the paused
+  car's settle differs launch to launch, Classic against Classic too) and the bulbs' strobe (`ac.time`) are set.
+- **The lamps were never larger or whiter in New**: the first port's "larger and whiter in daylight" was the clock
+  (Classic shot mid-strobe, New between flashes, and the beacon the other way round). Pinned, the Kestrel chase view
+  matches at a flash-off moment (0.0016 / 255) and mid-flash (0.006 / 255).
+- **Merged livery parts with no `livPos`:** the port reads zeros for it, as GL's default does in Classic's batch. P6 took
+  the missing Kestrel fuselage stripe for a batching bug; P6b's check (Classic, the q34 view, batched against
+  `unbatchAircraft`) shows no stripe either way, so it is not acBatch.js's doing at that view.
+- **Residual, not found:** in the Dragonfly's cockpit view the cabin-lit interior (seats, floor, the canopy frame inside)
+  is 4-7 / 255 brighter in New (2.5% of pixels over 8 / 255). Hiding every blended part on both sides leaves it as it
+  is, so it is not the glass; the panel's emissive screens match, so it is the lighting of cabin-lit parts (cabin light
+  `ca` / `cg`, the cabin sun, or the AO order). The other vehicles' cockpit views pass.
+- **Residual, not found:** the Centipede's three-quarter view: a 1-2 px band along the wing's lower trailing surfaces
+  sits at a different place in New (0.65% of pixels over 8 / 255; Classic against Classic: 0.005%). It is an edge
+  between near-coplanar faces, not shading; depth resolution of those faces (Filament's reversed depth) is the likely
+  cause, not confirmed.
+- **Not ported:** the cabin's night lamps (`CABIN_LAMP`), the landing-light beams, the HUD (above), transmission /
+  iridescence / normal maps (none on vehicle parts at Low), Medium and above (shadows, the reflection environment:
+  Filament's own, #642 decision 1).

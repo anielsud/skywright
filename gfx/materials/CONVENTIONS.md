@@ -129,7 +129,7 @@ not per-instance parameters. The shared includes read them through `include/glob
   declares `{ type : sampler2d, name : gGlobals, format : float, precision : high }` (the core binds it at `MI_CREATE`;
   never bind it yourself) and none of the per-instance fog, light or env parameters. terrain_low, street_low,
   farfield_low, building_low (all four variants; its lean-sky values `leanK` / `leanSky` are slots 25-26 too), road_low* and path_low (#642 P3) and
-  far_city_low (#642 P2b) do this.
+  far_city_low (#642 P2b), vehicle_low (all its outputs) and vehicle_lamp_low (#642 P6b) do this.
 - no define (`SG_GLOBALS` 0): the per-instance parameters of `params/fog.params`, `light.params`, `standard.params`, as
   S1's first materials declared them. P5b's water, cloud, deck, precipitation, stream and fall
   materials (fed by `src/gfx/layers/liteFog.js`; moving them is a follow-up).
@@ -257,7 +257,7 @@ Custom values in vec4 slots at Low / Medium+ (survey for #642). Problem notes ar
 | burnt cavities | 5 / 6 | at the limit with fog at Low; count before porting |
 | clouds | 6 | **done at Low** (`cloud_low`, #642 P5b): 4 variables + uv0 / uv1 (vUv, vRot) + world position (vWP), vNear in vFT.w: no per-pixel cost. Decks (`deck_low`): none (per-pixel fog, as the game) |
 | particles | 3 | fits |
-| plane skin chain | up to about 8 | grime, livery, heat glow and cabin light stack up: needs restructuring (per-part table, recompute from uv/world position) |
+| plane skin chain | up to about 8 | **done at Low** (`vehicle_low`, #642 P6 / P6b): 5 variables + uv0 / uv1, the parts' poses in a part table; sheen, the boats' relief and the gear struts' clip plane (`vehicle_low_clip`, only the clipped struts) in P6b |
 | water | 1 | **done at Low** (`water_low` and its shore / vdepth / reef outputs, #642 P5b): 1 variable (the unlifted world position + depth); fog per pixel, as the game's Low water. Rain, snow (`precip_low`), streams (`stream_low`), waterfalls (`fall_low`): 2-3 |
 | sky (Low dome, table bake) | 2 / - | **done at Low** (`sky_low`: 2 variables; `sky_lut`: none). Medium+ dome and the view from space not ported |
 
