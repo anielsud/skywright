@@ -1,0 +1,21 @@
+material {
+    name : sg_c2_sample_array,
+    shadingModel : unlit,
+    culling : none,
+    vertexDomain : device,
+    depthWrite : false,
+    depthCulling : false,
+    requires : [ uv0 ],
+    parameters : [
+        { type : sampler2dArray, name : tex, precision : high },
+        { type : float, name : layer }
+    ]
+}
+
+fragment {
+    /* C2 test: one layer of a 2D array texture on a quad given in clip space. */
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = texture(materialParams_tex, vec3(getUV0(), materialParams.layer));
+    }
+}

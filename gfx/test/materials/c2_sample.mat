@@ -1,0 +1,23 @@
+material {
+    name : sg_c2_sample,
+    shadingModel : unlit,
+    culling : none,
+    vertexDomain : device,
+    depthWrite : false,
+    depthCulling : false,
+    requires : [ uv0 ],
+    parameters : [
+        { type : sampler2d, name : tex, precision : high },
+        { type : float, name : lod },
+        { type : float4, name : scale }
+    ]
+}
+
+fragment {
+    /* C2 test: draws a texture (level of detail `lod`, times `scale`) on a quad given in clip space. Used to
+       copy textures of every format into an RGBA32F / RGBA8 target that is then read back. */
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = textureLod(materialParams_tex, getUV0(), materialParams.lod) * materialParams.scale;
+    }
+}

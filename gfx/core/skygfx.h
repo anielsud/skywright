@@ -55,10 +55,11 @@ enum SgOp {
     SG_OP_MESH_CREATE        = 0x0101, /* [IMPL]   SgMeshCreate + SgAttrib[attribCount] */
     SG_OP_MESH_DATA          = 0x0102, /* [IMPL]   SgMeshData + bytes: vertex buffer or index data, at a byte offset (range updates: same op) */
     SG_OP_MESH_DESTROY       = 0x0103, /* [IMPL-U] SgId (the refusal path is exercised) */
-    SG_OP_TEXTURE_CREATE     = 0x0110, /* [IMPL]   SgTextureCreate (RGBA8 / SRGB8_A8 2D implemented; other formats/kinds SPEC) */
+    SG_OP_TEXTURE_CREATE     = 0x0110, /* [IMPL]   SgTextureCreate (C2: every SgTexFormat, 2D and 2D array; cube/3D SPEC) */
     SG_OP_TEXTURE_DATA       = 0x0111, /* [IMPL]   SgTextureData + bytes: a region of one level (partial updates: same op) */
-    SG_OP_TEXTURE_DESTROY    = 0x0112, /* [IMPL-U] SgId */
-    SG_OP_TEXTURE_MIPMAPS    = 0x0113, /* [SPEC]   SgId: generate the mip chain on the GPU */
+    SG_OP_TEXTURE_DESTROY    = 0x0112, /* [IMPL]   SgId */
+    SG_OP_TEXTURE_MIPMAPS    = 0x0113, /* [IMPL]   SgId: generate the mip chain on the GPU */
+    SG_OP_SAMPLER_LIMITS     = 0x0114, /* [IMPL]   SgSamplerLimits: anisotropy cap (quality setting), re-applied to bound samplers */
     SG_OP_MATERIAL_CREATE    = 0x0120, /* [IMPL]   SgId + .filamat bytes (padded to 4; flags = pad byte count) */
     SG_OP_MATERIAL_PARAM     = 0x0121, /* [IMPL]   SgParamBind + name bytes: bind a caller param id to a parameter name */
     SG_OP_MATERIAL_COMPILE   = 0x0122, /* [IMPL]   SgMaterialCompile: pre-warm (Material::compile), event SG_EV_COMPILED; flags bit 0 = high priority */
@@ -81,27 +82,28 @@ enum SgOp {
     SG_OP_SKIN_BONES         = 0x0161, /* [IMPL]   SgSkinBones + f32[16*count] (frame packets too) */
     SG_OP_SKIN_DESTROY       = 0x0162, /* [IMPL]   SgId (refused while drawables use it) */
     SG_OP_SKIN_ATTACH        = 0x0163, /* [IMPL]   SgSkinAttach: skin a drawable (0 = unskin); rebuilds its renderable */
-    SG_OP_TARGET_CREATE      = 0x0170, /* [SPEC]   SgTargetCreate: offscreen colour (+depth) target */
-    SG_OP_TARGET_DESTROY     = 0x0171, /* [SPEC]   SgId */
-    SG_OP_READBACK           = 0x0172, /* [SPEC]   SgReadback: async pixel read, event SG_EV_READBACK */
-    SG_OP_VIEW_CREATE        = 0x0180, /* [SPEC]   SgViewCreate: extra view (target, scene). View 1 / scene 1 = the screen, implicit */
-    SG_OP_VIEW_DESTROY       = 0x0181, /* [SPEC]   SgId */
+    SG_OP_TARGET_CREATE      = 0x0170, /* [IMPL]   SgTargetCreate: offscreen colour (+depth) target, optional MSAA */
+    SG_OP_TARGET_DESTROY     = 0x0171, /* [IMPL]   SgId */
+    SG_OP_READBACK           = 0x0172, /* [IMPL]   SgReadback: async pixel read, event SG_EV_READBACK */
+    SG_OP_VIEW_CREATE        = 0x0180, /* [IMPL]   SgViewCreate: extra view (target, scene). View 1 / scene 1 = the screen, implicit */
+    SG_OP_VIEW_DESTROY       = 0x0181, /* [IMPL]   SgId */
+    SG_OP_VIEW_RENDER        = 0x0182, /* [IMPL]   SgViewRender: render once next frame / every frame / stop */
     SG_OP_TILE_BEGIN         = 0x0190, /* [SPEC]   SgTileBegin: following creations belong to tile id; ids offset by bases */
     SG_OP_TILE_END           = 0x0191, /* [SPEC]   SgId */
     SG_OP_TILE_DESTROY       = 0x0192, /* [SPEC]   SgId: destroy everything the tile created */
 
     /* --- per-frame state (the frame packet) --- */
-    SG_OP_CAMERA             = 0x0201, /* [IMPL]   SgCamera */
-    SG_OP_CLEAR              = 0x0202, /* [IMPL]   SgClear */
+    SG_OP_CAMERA             = 0x0201, /* [IMPL]   SgCamera (any live view) */
+    SG_OP_CLEAR              = 0x0202, /* [IMPL]   SgClear (per view) */
     SG_OP_VIEW_LAYERS        = 0x0203, /* [IMPL]   SgViewLayers: which of the 8 layers a view draws */
-    SG_OP_VIEWPORT           = 0x0204, /* [IMPL-U] SgViewport */
+    SG_OP_VIEWPORT           = 0x0204, /* [IMPL]   SgViewport (resize; any live view) */
     SG_OP_XFORM_LIST         = 0x0210, /* [IMPL]   u32 count + SgXform[count] */
     SG_OP_XFORM_RANGE        = 0x0211, /* [IMPL]   SgXformRange + f32[16*count]: drawables first..first+count-1 */
     SG_OP_VISIBILITY         = 0x0212, /* [IMPL]   u32 count + u32[count] (drawable id | SG_VISIBLE) */
     SG_OP_DRAW_RANGE         = 0x0213, /* [IMPL]   SgDrawRange */
     SG_OP_DRAW_ORDER         = 0x0214, /* [IMPL]   SgDrawOrder (+ blend order; record flags SG_ORDER_*) */
     SG_OP_DRAW_LAYERS        = 0x0215, /* [IMPL]   SgDrawLayers */
-    SG_OP_GLOBALS            = 0x0220, /* [SPEC]   u32 count + SgGlobal[count]: sun, fog, time, weather... */
+    SG_OP_GLOBALS            = 0x0220, /* [IMPL]   u32 count + SgGlobal[count]; record flags = view (0 = all): sun, fog, time... */
     SG_OP_STATS_CONFIG       = 0x0230, /* [IMPL]   SgStatsConfig: optional stats (C2h); off by default */
 };
 
@@ -150,21 +152,31 @@ typedef struct SgMeshData {
     uint32_t byteLength;     /* followed by the bytes, padded to 4 */
 } SgMeshData;                /* 16 bytes + data */
 
-enum SgTexFormat { SG_TEX_RGBA8 = 1, SG_TEX_SRGB8_A8 = 2, SG_TEX_RGBA16F = 3 /* SPEC */, SG_TEX_RGBA32F = 4 /* SPEC */,
-                   SG_TEX_R8 = 5 /* SPEC */, SG_TEX_RG8 = 6 /* SPEC */, SG_TEX_R32F = 7 /* SPEC */, SG_TEX_RGBA32UI = 8 /* SPEC */,
-                   SG_TEX_DEPTH24 = 9 /* SPEC, targets */ };
-enum SgTexKind { SG_TEX_2D = 0, SG_TEX_2D_ARRAY = 1 /* SPEC */, SG_TEX_CUBE = 2 /* SPEC */, SG_TEX_3D = 3 /* SPEC */ };
+/* Texture formats (C2). Bytes per texel in TEXTURE_DATA: RGBA8/SRGB8_A8 4, R8 1, RG8 2, R16F 2, RG16F 4, RGBA16F 8
+   (half floats as raw u16), R32F 4, RGBA32F 16, RGBA32UI 16. DEPTH24 / DEPTH32F are render-target depth only (no data,
+   not sampleable). 32F formats filter linearly only where SG_CAP_FLOAT_LINEAR is set; integer formats never. */
+enum SgTexFormat { SG_TEX_RGBA8 = 1, SG_TEX_SRGB8_A8 = 2, SG_TEX_RGBA16F = 3, SG_TEX_RGBA32F = 4,
+                   SG_TEX_R8 = 5, SG_TEX_RG8 = 6, SG_TEX_R32F = 7, SG_TEX_RGBA32UI = 8 /* IMPL-U */,
+                   SG_TEX_DEPTH24 = 9, SG_TEX_R16F = 10, SG_TEX_RG16F = 11, SG_TEX_DEPTH32F = 12 /* IMPL-U */ };
+enum SgTexKind { SG_TEX_2D = 0, SG_TEX_2D_ARRAY = 1, SG_TEX_CUBE = 2 /* SPEC */, SG_TEX_3D = 3 /* SPEC */ };
+enum SgTexUsage {
+    SG_TU_TARGET = 1,     /* render-target attachment (colour, or depth for the DEPTH formats) */
+    SG_TU_WEB_UPLOAD = 2, /* web only: the core makes the GL texture itself and imports it into Filament
+                             (Texture::Builder::import), so gfx.js can fill it from a canvas / ImageBitmap with
+                             texSubImage2D. RGBA8 / SRGB8_A8 2D only; SG_E_UNSUPPORTED where SG_CAP_WEB_UPLOAD is off */
+};
 typedef struct SgTextureCreate {
     uint32_t id;
     uint32_t width, height, depth;  /* depth = layers for arrays, 1 otherwise */
     uint8_t format;                 /* SgTexFormat */
     uint8_t kind;                   /* SgTexKind */
-    uint8_t levels;                 /* mip levels, >= 1 */
-    uint8_t usage;                  /* bit 0: render target colour [SPEC], bit 1: imported GL texture [SPEC, web] */
+    uint8_t levels;                 /* mip levels, >= 1 (levels > 1 also allows TEXTURE_MIPMAPS where the format can) */
+    uint8_t usage;                  /* SgTexUsage bits */
 } SgTextureCreate;                  /* 20 bytes */
 
-/* pixel data layout of TEXTURE_DATA: implied by the texture's format (RGBA8/SRGB8_A8: 4 bytes per texel,
-   rows tightly packed, first row = top of the image as given; no flip). */
+/* pixel data layout of TEXTURE_DATA: implied by the texture's format (bytes per texel above), rows tightly
+   packed (no row alignment), first row = top of the image as given (texture row 0, sampled at v = 0); no flip.
+   For 2D arrays, z / depth select layers. */
 typedef struct SgTextureData {
     uint32_t texture;
     uint32_t level;
@@ -281,9 +293,31 @@ typedef struct SgInstancesBounds { uint32_t id; float aabbCenter[3]; float aabbH
 typedef struct SgSkinCreate { uint32_t id; uint32_t boneCount; } SgSkinCreate;            /* boneCount 1..256 */
 typedef struct SgSkinBones { uint32_t id; uint32_t first; uint32_t count; } SgSkinBones;  /* + f32[16*count] */
 typedef struct SgSkinAttach { uint32_t drawable; uint32_t skin; } SgSkinAttach;          /* skin 0 = unskin */
-typedef struct SgTargetCreate { uint32_t id; uint32_t colorTexture; uint32_t depthTexture; uint32_t samples; } SgTargetCreate;
+/* ---- C2: offscreen targets, extra views, readback, sampler limits (gfx/core/core_views.inc, core_textures.inc) ---- */
+/* A target is ONE colour texture (+ optional depth) at one mip level / array layer. Stock Filament 1.82 surface
+   materials write at most one colour output, so there are no multiple colour attachments (INTERFACE.md section 8). */
+typedef struct SgTargetCreate {
+    uint32_t id;
+    uint32_t colorTexture;   /* texture with SG_TU_TARGET and a colour format */
+    uint32_t depthTexture;   /* 0 = no depth, else a DEPTH24/DEPTH32F texture with SG_TU_TARGET, same size */
+    uint32_t samples;        /* 0/1 = none, 2/4/8 = MSAA, resolved into the colour texture at the end of each pass */
+    uint32_t level;          /* colour mip level rendered into */
+    uint32_t layer;          /* array layer (2D array colour textures) */
+} SgTargetCreate;            /* 24 bytes */
+/* Readback: target 0 = the screen (view 1's swap chain). Answered with SG_EV_READBACK frames later. The pixels come
+   back as RGBA8 for 8-bit targets and RGBA32F for float targets, top row first; x, y count from the bottom-left. */
 typedef struct SgReadback { uint32_t requestId; uint32_t target; uint32_t x, y, width, height; } SgReadback;
-typedef struct SgViewCreate { uint32_t id; uint32_t scene; uint32_t target; uint32_t flags; } SgViewCreate;
+enum SgViewFlags { SG_VIEW_CONTINUOUS = 1, /* render every frame from creation (else only on VIEW_RENDER) */
+                   SG_VIEW_MIPMAPS = 2     /* regenerate the target colour texture's mip chain after each render */ };
+typedef struct SgViewCreate {
+    uint32_t id;             /* 2.. (1 is the screen view) */
+    uint32_t scene;          /* 0/1 = the main scene (others SPEC); a view picks what it draws with VIEW_LAYERS */
+    uint32_t target;         /* offscreen target id; 0 = the screen, drawn over view 1 */
+    uint32_t flags;          /* SgViewFlags */
+} SgViewCreate;
+enum SgViewRenderMode { SG_VIEW_ONCE = 0, SG_VIEW_EVERY_FRAME = 1, SG_VIEW_STOP = 2 };
+typedef struct SgViewRender { uint32_t view; uint32_t mode; } SgViewRender;
+typedef struct SgSamplerLimits { uint32_t maxAnisotropy; /* 1, 2, 4, 8 or 16: every sampler's anisotropy is capped to this */ } SgSamplerLimits;
 typedef struct SgTileBegin { uint32_t tile; uint32_t meshBase, textureBase, miBase, drawableBase, instancesBase; } SgTileBegin;
 
 typedef struct SgCamera {
@@ -314,10 +348,15 @@ typedef struct SgDrawRange { uint32_t drawable; uint32_t offset; uint32_t count;
 typedef struct SgDrawOrder { uint32_t drawable; uint32_t order; } SgDrawOrder;
 typedef struct SgDrawLayers { uint32_t drawable; uint32_t layers; } SgDrawLayers;
 
-/* Globals: fixed ids, each a float4. The core writes a changed global into every live material instance whose
-   material declares the matching parameter name (gfx/INTERFACE.md, "Globals"). */
-enum SgGlobalId { SG_G_SUN_DIR = 1, SG_G_SUN_COLOR = 2, SG_G_AMBIENT = 3, SG_G_FOG_COLOR = 4, SG_G_FOG_PARAMS = 5,
-                  SG_G_TIME = 6, SG_G_WEATHER = 7, SG_G_CAMERA_ORIGIN = 8 };
+/* Globals (C2, gfx/core/core_globals.inc; INTERFACE.md section 7): 32 float4 slots, no per-material-instance cost.
+   Every slot 0-31 is a texel of the core's globals texture (RGBA32F 32x1), bound automatically to every material
+   instance whose material declares `sampler2d gGlobals` (read: texelFetch(materialParams_gGlobals, ivec2(slot, 0), 0)).
+   Slots 0-3 are ALSO Filament's per-view material globals (View::setMaterialGlobal; read: getMaterialGlobal0..3()),
+   and a GLOBALS record whose flags name a view sets slots 0-3 on that view only.
+   Slot names are PROVISIONAL (S1 sets the final ones): rename here and in INTERFACE.md only. */
+enum SgGlobalId { SG_G_SUN_DIR = 0, SG_G_SUN_COLOR = 1, SG_G_FOG_COLOR = 2, SG_G_VIEW_PARAMS = 3, /* fast, per view */
+                  SG_G_FOG_PARAMS = 4, SG_G_AMBIENT_SKY = 5, SG_G_AMBIENT_GROUND = 6, SG_G_TIME = 7, SG_G_WEATHER = 8,
+                  SG_G_CAMERA_ORIGIN = 9, SG_G_COUNT = 32 };
 typedef struct SgGlobal { uint32_t id; float v[4]; } SgGlobal;  /* 20 bytes */
 
 /* ------------------------------------------------------------------------------------------------
@@ -342,8 +381,8 @@ enum SgError {
 };
 
 /* Events: a byte stream of SgRecordHeader + payload, core -> caller, drained by sg_events. */
-enum SgEvent { SG_EV_ERROR = 0x0901, SG_EV_READBACK = 0x0902 /* SPEC */, SG_EV_COMPILED = 0x0903,
-               SG_EV_FRAME_DONE = 0x0904, SG_EV_CONTEXT = 0x0905 };
+enum SgEvent { SG_EV_ERROR = 0x0901, SG_EV_READBACK = 0x0902, SG_EV_COMPILED = 0x0903,
+               SG_EV_FRAME_DONE = 0x0904, SG_EV_CONTEXT = 0x0905, SG_EV_CAPS = 0x0906 /* C2 */ };
 typedef struct SgEvError {
     int32_t code;            /* SgError */
     uint32_t op;             /* failing record's op */
@@ -362,6 +401,29 @@ typedef struct SgStatsConfig { uint32_t flags; } SgStatsConfig;
 typedef struct SgEvCompiled { uint32_t material; uint32_t variants; uint32_t frame; float ms; } SgEvCompiled;
 typedef struct SgEvFrameDone { uint32_t frame; float latencyMs; } SgEvFrameDone;
 typedef struct SgEvContext { uint32_t state; uint32_t frame; } SgEvContext;
+/* SG_EV_READBACK payload (C2): followed by byteLength bytes (RGBA8 or RGBA32F rows, top row first), padded to 4. */
+typedef struct SgEvReadback {
+    uint32_t requestId;
+    uint32_t width, height;
+    uint32_t format;         /* SG_TEX_RGBA8 or SG_TEX_RGBA32F: what the bytes are */
+    uint32_t frameRequested; /* number of the sg_frame call that read the pixels (calls counted from 1) */
+    uint32_t frameDelivered; /* number of the sg_frame call during which the bytes reached the core */
+    uint32_t byteLength;
+} SgEvReadback;              /* 28 bytes + data */
+
+/* SG_EV_CAPS (C2): queued once by sg_create, so the caller learns limits without a query call (section 10). */
+enum SgCapFlags { SG_CAP_FLOAT_LINEAR = 1,   /* 32F textures may filter linearly (OES_texture_float_linear) */
+                  SG_CAP_COLOR_FLOAT = 2,    /* 16F / 32F colour targets and their mipmaps (EXT_color_buffer_float) */
+                  SG_CAP_WEB_UPLOAD = 4,     /* SG_TU_WEB_UPLOAD textures available (web build) */
+                  SG_CAP_ANISOTROPY = 8 };   /* EXT_texture_filter_anisotropic */
+typedef struct SgEvCaps {
+    uint32_t flags;          /* SgCapFlags */
+    uint32_t maxTextureSize;
+    uint32_t maxArrayLayers;
+    uint32_t maxSamples;     /* MSAA samples for targets */
+    uint32_t maxDrawBuffers; /* informational: a target has one colour attachment */
+    float maxAnisotropy;     /* device limit (the SAMPLER_LIMITS cap applies below it) */
+} SgEvCaps;                  /* 24 bytes */
 
 /* Stats of the last sg_frame. Counts are the core's own bookkeeping of what it submitted to Filament
    (visible drawables whose layers the view draws), before Filament's frustum culling. */
@@ -418,6 +480,9 @@ int32_t sg_frame(const uint8_t* packet, uint32_t bytes);
 void sg_stats(SgStats* out);
 /* Move up to cap bytes of pending events into out (whole events only). Returns bytes written. */
 uint32_t sg_events(uint8_t* out, uint32_t cap);
+/* (C2) If the first pending event alone is larger than cap (a big readback), sg_events copies nothing and returns
+   SG_EVENTS_TOO_BIG | its size: call again with a buffer at least that large. */
+#define SG_EVENTS_TOO_BIG 0x80000000u
 /* Message of the most recent error (UTF-8, NUL-terminated, valid until the next call). */
 const char* sg_last_error(void);
 uint32_t sg_version(void);
@@ -426,8 +491,22 @@ uint32_t sg_version(void);
 /* Web only: make a WebGL 2 context on the canvas matching the CSS selector, then sg_create.
    flags bit 0 antialias (MSAA on the default framebuffer), bit 1 alpha, bit 2 preserveDrawingBuffer. */
 int32_t sg_web_create(const char* canvasSelector, uint32_t width, uint32_t height, uint32_t flags);
+#endif
+
+/* Platform hooks (C2), implemented by the platform glue (core_web.cpp on the web); the core has weak defaults that
+   report "not available", so a native build links without them until its glue provides them. Not for callers. */
+typedef struct SgPlatformCaps { uint32_t flags; uint32_t maxSamples; uint32_t maxDrawBuffers; float maxAnisotropy; } SgPlatformCaps;
+void sg_platform_caps(SgPlatformCaps* out);
+/* make a GL texture (2D, immutable storage) for SG_TU_WEB_UPLOAD; returns its GL name or 0 */
+uint32_t sg_platform_texture_make(uint32_t width, uint32_t height, uint32_t levels, uint32_t srgb);
+void sg_platform_texture_free(uint32_t glName);
+
+#if defined(__EMSCRIPTEN__)
 /* Web only: sg_destroy, then release the WebGL context. */
 int32_t sg_web_destroy(void);
+/* Web only (C2): the GL texture name (Emscripten GL table index) of a live SG_TU_WEB_UPLOAD texture, else 0. gfx.js
+   uploads canvases / ImageBitmaps into it with texSubImage2D, restoring the GL state Filament caches. */
+uint32_t sg_web_texture_gl(uint32_t texture);
 #endif
 
 #ifdef __cplusplus

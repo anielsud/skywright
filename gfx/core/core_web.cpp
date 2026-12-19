@@ -6,6 +6,7 @@
 
 #include <emscripten/em_js.h>
 #include <emscripten/html5.h>
+#include <GLES3/gl3.h>
 
 static EMSCRIPTEN_WEBGL_CONTEXT_HANDLE gContext = 0;
 
@@ -47,6 +48,9 @@ static void timerEnd(void) { sg_web_timer_end(); }
 static float timerLast(void) { return sg_web_timer_last(); }
 static bool onContextLost(int, const void*, void*) { sg_platform_context(1); return true; /* (preventDefault: allows a restore) */ }
 static bool onContextRestored(int, const void*, void*) { sg_platform_context(0); return true; }
+/* C2, web only: gfx.js uploads canvases / ImageBitmaps straight into SG_TU_WEB_UPLOAD textures. It needs Emscripten's
+   GL object table (GL.textures[name] is the WebGLTexture) and the context, so the module exposes them. */
+EM_JS(void, sg_web_expose_gl, (), { Module["sgGL"] = GL; });
 
 extern "C" {
 
@@ -77,6 +81,7 @@ int32_t sg_web_create(const char* canvasSelector, uint32_t width, uint32_t heigh
     emscripten_webgl_enable_extension(gContext, "WEBGL_compressed_texture_s3tc_srgb");
     emscripten_webgl_enable_extension(gContext, "WEBGL_compressed_texture_astc");
     emscripten_webgl_enable_extension(gContext, "WEBGL_compressed_texture_etc");
+    sg_web_expose_gl();
     int32_t r = sg_create(nullptr, width, height, flags);
     if (r != SG_OK) { emscripten_webgl_destroy_context(gContext); gContext = 0; }
     return r;
@@ -87,6 +92,36 @@ int32_t sg_web_destroy(void) {
     int32_t r = sg_destroy();
     if (gContext) { emscripten_webgl_destroy_context(gContext); gContext = 0; }
     return r;
+}
+
+/* ---- C2 platform hooks (skygfx.h): capabilities and GL textures for SG_TU_WEB_UPLOAD ---- */
+void sg_platform_caps(SgPlatformCaps* out) {
+    *out = SgPlatformCaps{ SG_CAP_WEB_UPLOAD, 1, 1, 1.0f };
+    if (emscripten_webgl_enable_extension(gContext, "OES_texture_float_linear")) out->flags |= SG_CAP_FLOAT_LINEAR;
+    if (emscripten_webgl_enable_extension(gContext, "EXT_color_buffer_float")) out->flags |= SG_CAP_COLOR_FLOAT;
+    if (emscripten_webgl_enable_extension(gContext, "EXT_texture_filter_anisotropic")) {
+        out->flags |= SG_CAP_ANISOTROPY;
+        glGetFloatv(0x84FF /* GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT */, &out->maxAnisotropy);
+    }
+    GLint v = 1;
+    glGetIntegerv(GL_MAX_SAMPLES, &v); out->maxSamples = uint32_t(v);
+    glGetIntegerv(GL_MAX_DRAW_BUFFERS, &v); out->maxDrawBuffers = uint32_t(v);
+}
+
+/* Immutable 2D storage, made with the texture binding restored afterwards so Filament's GL state cache stays true. */
+uint32_t sg_platform_texture_make(uint32_t width, uint32_t height, uint32_t levels, uint32_t srgb) {
+    if (!gContext) return 0;
+    GLint prev = 0; glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev);
+    GLuint t = 0; glGenTextures(1, &t);
+    glBindTexture(GL_TEXTURE_2D, t);
+    glTexStorage2D(GL_TEXTURE_2D, GLsizei(levels), srgb ? GL_SRGB8_ALPHA8 : GL_RGBA8, GLsizei(width), GLsizei(height));
+    glBindTexture(GL_TEXTURE_2D, GLuint(prev));
+    return t;
+}
+
+void sg_platform_texture_free(uint32_t glName) {
+    if (!gContext || !glName) return;
+    GLuint t = glName; glDeleteTextures(1, &t);
 }
 
 }

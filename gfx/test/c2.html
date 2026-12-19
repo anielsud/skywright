@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>skygfx C2 test</title>
+<style>
+  body { margin: 0; background: #111; color: #ddd; font: 12px/1.35 ui-monospace, Menlo, monospace; }
+  canvas#view { display: block; width: 1280px; height: 720px; }
+  #out { padding: 6px 10px; white-space: pre; }
+</style>
+</head>
+<body>
+<canvas id="view" width="1280" height="720"></canvas>
+<div id="out">loading…</div>
+<script type="module">
+/* C2 test page (gfx/test/c2.html): textures of every format with partial updates, mipmaps and samplers; the web
+   fast upload path against the bytes path (timed); offscreen targets and extra views (two-pass capture, MSAA, half
+   float, mipmapped, one-shot vs every frame); asynchronous readback latency; globals and their per-frame cost with
+   1,000 material instances; canvas resize. Every check reads pixels back and compares numbers. ?aa=0 creates the
+   canvas without MSAA. window.__result holds the numbers; window.__teardown() destroys the core. */
+import { createGfx, SAMPLER, GLOBAL, OP } from '../../src/gfx/gfx.js';
+
+const Q = new URLSearchParams(location.search);
+const AA = Q.get('aa') !== '0', ITER = +Q.get('iter') || 60;
+const out = document.getElementById('out'), canvas = document.getElementById('view');
+const checks = [], R = {};
+const check = (name, pass, detail = '') => { checks.push({ name, pass: !!pass, detail }); };
+const pct = (a, p) => { const s = [...a].sort((x, y) => x - y); return +s[Math.min(s.length - 1, Math.floor(p * s.length))].toFixed(3); };
+const stat = (a) => ({ p50: pct(a, 0.5), p90: pct(a, 0.9), n: a.length });
+const fetchBytes = async (u) => new Uint8Array(await (await fetch(u)).arrayBuffer());
+const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
+function half(v) { f32[0] = v; const x = u32[0], s = (x >>> 16) & 0x8000, e = ((x >>> 23) & 0xff) - 127 + 15, m = x & 0x7fffff;
+  if (e <= 0) return s; if (e >= 31) return s | 0x7c00; return s | (e << 10) | ((m + 0x1000) >>> 13); }
+const srgbToLinear = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+const near = (a, b, tol) => Math.abs(a - b) <= tol;
+
+/* count anisotropy values Filament gives GL samplers (proves the SAMPLER_LIMITS cap reaches GL) */
+const anisoSet = [], samplerCalls = { n: 0 };
+{ const f = WebGL2RenderingContext.prototype.samplerParameteri; WebGL2RenderingContext.prototype.samplerParameteri = function () { samplerCalls.n++; return f.apply(this, arguments); }; }
+for (const k of ['samplerParameterf', 'texParameterf']) {
+  const f = WebGL2RenderingContext.prototype[k];
+  WebGL2RenderingContext.prototype[k] = function (a, pname, v) { samplerCalls[k] = (samplerCalls[k] || 0) + 1; if (pname === 0x84FE) anisoSet.push(v); return f.apply(this, arguments); };
+}
+
+function perspective(fovy, aspect, n, f) { const t = 1 / Math.tan(fovy / 2), nf = 1 / (n - f); return [t / aspect, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) * nf, -1, 0, 0, 2 * f * n * nf, 0]; }
+const camAt = (z) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, z, 1];
+/* clip-space quad with three.js UVs (v = 1 at the TOP). Filament materials flip v by default (matc flipUV: true), so
+   texture data row 0 (the image's top) shows at the top, and a target's top row is readback row 0 */
+function quadMesh(gfx, x0, y0, x1, y1) {
+  const v = new Float32Array([x0, y0, 0, 0, 0, x1, y0, 0, 1, 0, x1, y1, 0, 1, 1, x0, y1, 0, 0, 1]);
+  return gfx.createMesh({ vertexCount: 4, indexCount: 6, attributes: [
+    { slot: 'position', buffer: 0, type: 'f32x3', offset: 0, stride: 20 }, { slot: 'uv0', buffer: 0, type: 'f32x2', offset: 12, stride: 20 }],
+    buffers: [new Uint8Array(v.buffer)], indices: new Uint16Array([0, 1, 2, 0, 2, 3]), aabb: { center: [0, 0, 0], half: [1, 1, 1] } });
+}
+function cubeMesh(gfx) {
+  const faces = [[[1, 0, 0], [0, 1, 0], [0, 0, 1]], [[-1, 0, 0], [0, 1, 0], [0, 0, -1]], [[0, 1, 0], [0, 0, 1], [1, 0, 0]],
+                 [[0, -1, 0], [0, 0, -1], [1, 0, 0]], [[0, 0, 1], [0, 1, 0], [-1, 0, 0]], [[0, 0, -1], [0, 1, 0], [1, 0, 0]]];
+  const vb = new ArrayBuffer(24 * 16), dv = new DataView(vb), idx = new Uint16Array(36); let v = 0, i = 0;
+  for (const [n, u, w] of faces) {
+    const base = v;
+    for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const o = v * 16; for (let k = 0; k < 3; k++) dv.setFloat32(o + 4 * k, (n[k] + a * w[k] + b * u[k]) * 0.5, true);
+      for (let k = 0; k < 3; k++) dv.setInt8(o + 12 + k, n[k] * 127); dv.setInt8(o + 15, 0); v++;
+    }
+    idx.set([base, base + 2, base + 1, base, base + 3, base + 2], i); i += 6;
+  }
+  return gfx.createMesh({ vertexCount: 24, indexCount: 36, attributes: [
+    { slot: 'position', buffer: 0, type: 'f32x3', offset: 0, stride: 16 }, { slot: 'custom0', buffer: 0, type: 'i8x4', normalized: true, offset: 12, stride: 16 }],
+    buffers: [new Uint8Array(vb)], indices: idx, aabb: { center: [0, 0, 0], half: [0.5, 0.5, 0.5] } });
+}
+const rotZ = (a, s = 1) => [Math.cos(a) * s, Math.sin(a) * s, 0, 0, -Math.sin(a) * s, Math.cos(a) * s, 0, 0, 0, 0, s, 0, 0, 0, 0, 1];
+
+async function main() {
+  /* the page fetches the core's wasm itself and hands over the bytes (createGfx's `wasm` option) */
+  const wasmBytes = await (await fetch('../../vendor/gfx/skygfx.wasm')).arrayBuffer();
+  const gfx = await createGfx(canvas, { antialias: AA, onError: () => {}, wasm: wasmBytes });
+  const caps = { ...gfx.caps };
+  R.caps = caps; R.contextAntialias = canvas.getContext('webgl2').getContextAttributes().antialias;
+  check('caps event received at create (core started from caller-supplied wasm bytes)', caps.maxTextureSize > 0, JSON.stringify(caps));
+  { /* reserveIds: a contiguous block the game fills with raw records (tile blobs) */
+    const first = gfx.reserveIds('texture', 3), after = gfx.createTexture({ width: 1, height: 1 }), e0 = gfx.errors.length;
+    for (let k = 0; k < 3; k++) gfx.packet.begin(OP.TEXTURE_CREATE).u32(first + k).u32(1).u32(1).u32(1).u8v(1).u8v(0).u8v(1).u8v(0).end();
+    const failed = gfx.flush();
+    check('reserveIds: block of 3 is contiguous, skipped by later allocations, usable for raw creates', after === first + 3 && failed === 0 && gfx.errors.length === e0, `first ${first} next ${after}`);
+    for (let k = 0; k < 3; k++) gfx.destroyTexture(first + k); gfx.destroyTexture(after); gfx.flush(); }
+
+  /* frame pump: one gfx.frame() per animation frame; extra() adds records before each frame */
+  let frameNo = 0, extra = null;
+  const frame = () => new Promise((r) => requestAnimationFrame(() => { if (extra) extra(); gfx.frame(); frameNo++; r(); }));
+  const frames = async (n) => { for (let i = 0; i < n; i++) await frame(); };
+  const latency = [];
+  /* readback: request now (applied with the next frame), pump frames until delivered */
+  const read = async (target, x, y, w, h) => {
+    let got = null; const f0 = frameNo; gfx.readback(target, x, y, w, h).then((r) => { got = r; });
+    for (let i = 0; i < 20 && !got; i++) await frame();
+    if (got) latency.push({ framesWaited: frameNo - f0, core: got.frameDelivered - got.frameRequested });
+    return got;
+  };
+  const errs = () => gfx.errors.length;
+  const expected = new Set(); /* errors provoked on purpose; any other error fails the last check */
+  const errorsSince = (n) => { const a = gfx.errors.slice(n); a.forEach((e) => expected.add(e)); return a; };
+
+  const [mSample, mArray, mCapture, mGlobals] = await Promise.all(['c2_sample', 'c2_sample_array', 'c2_capture', 'c2_globals']
+    .map((n) => fetchBytes(`materials/${n}.filamat`).then((b) => gfx.createMaterial(b))));
+  const quadFull = quadMesh(gfx, -1, -1, 1, 1), cube = cubeMesh(gfx);
+  const nearestS = SAMPLER.make({ min: 'nearest', mag: 'nearest' });
+
+  /* ---------- views and targets (ids in render order: capture, thumbnails, mip, half, globals, probe last) ---------- */
+  const proj1 = perspective(40 * Math.PI / 180, 1, 0.5, 20);
+  const mkTarget = (w, h, format, { depth = false, samples = 1, levels = 1 } = {}) => {
+    const color = gfx.createTexture({ width: w, height: h, format, target: true, levels });
+    const d = depth ? gfx.createTexture({ width: w, height: h, format: 'depth24', target: true }) : 0;
+    return { color, depth: d, id: gfx.createTarget({ color, depth: d, samples }) };
+  };
+  const tAlb = mkTarget(256, 256, 'rgba8', { depth: true }), tNrm = mkTarget(256, 256, 'rgba8', { depth: true });
+  const tThumb4 = mkTarget(128, 128, 'rgba8', { depth: true, samples: 4 }), tThumb1 = mkTarget(128, 128, 'rgba8', { depth: true });
+  const tMip = mkTarget(128, 128, 'rgba8', { depth: true, levels: 8 });
+  const tHalf = mkTarget(4, 4, 'rgba16f'), tGlob = mkTarget(4, 4, 'rgba32f'), tGlob2 = mkTarget(4, 4, 'rgba32f');
+  const tProbe = mkTarget(4, 4, 'rgba32f');
+  const vAlb = gfx.createView({ target: tAlb.id, continuous: true }), vNrm = gfx.createView({ target: tNrm.id, continuous: true });
+  const vThumb4 = gfx.createView({ target: tThumb4.id }), vThumb1 = gfx.createView({ target: tThumb1.id });
+  const vMip = gfx.createView({ target: tMip.id, mipmaps: true, continuous: true });
+  const vHalf = gfx.createView({ target: tHalf.id }), vGlob = gfx.createView({ target: tGlob.id }), vGlob2 = gfx.createView({ target: tGlob2.id });
+  const vProbe = gfx.createView({ target: tProbe.id });
+  const L = { screen: 1, probe: 2, capture: 4, globals: 8, cost: 16 };
+  for (const v of [vAlb, vNrm, vThumb4, vThumb1, vMip]) { gfx.viewLayers(L.capture, v); gfx.camera(camAt(3), proj1, 0.5, 20, v); gfx.clear([0, 0, 0, 1], v); }
+  for (const v of [vHalf, vProbe]) { gfx.viewLayers(L.probe, v); gfx.camera(camAt(3), proj1, 0.5, 20, v); }
+  for (const v of [vGlob, vGlob2]) { gfx.viewLayers(L.globals, v); gfx.camera(camAt(3), proj1, 0.5, 20, v); }
+  gfx.viewLayers(L.screen); gfx.camera(camAt(3), perspective(0.8, 16 / 9, 0.5, 20), 0.5, 20); gfx.clear([0.06, 0.07, 0.09, 1]);
+  gfx.globals({ [GLOBAL.viewParams]: [1, 0, 0, 0] }, vNrm); /* the normals pass of the two-pass capture */
+
+  /* capture scene: a cube rotated about z (diagonal edges for the MSAA check), albedo from a parameter */
+  const miCap = gfx.createInstance(mCapture); gfx.setParam(miCap, 'albedo', 'float4', [1, 0.5, 0.25, 1]);
+  const dCube = gfx.createDrawable({ mesh: cube, mi: miCap, layers: L.capture, transform: rotZ(0.5, 1.2) });
+
+  /* probe: copies a texture into the 4x4 RGBA32F target, read back exactly */
+  const miProbe = gfx.createInstance(mSample); gfx.setParam(miProbe, 'lod', 'float', 0); gfx.setParam(miProbe, 'scale', 'float4', [1, 1, 1, 1]);
+  const miProbeA = gfx.createInstance(mArray); gfx.setParam(miProbeA, 'layer', 'float', 0);
+  const dProbe = gfx.createDrawable({ mesh: quadFull, mi: miProbe, layers: L.probe, culling: false });
+  const dProbeA = gfx.createDrawable({ mesh: quadFull, mi: miProbeA, layers: L.probe, culling: false, hidden: true });
+  const dummy = gfx.createTexture({ width: 1, height: 1 }); gfx.textureData(dummy, new Uint8Array([0, 0, 0, 255]), { width: 1, height: 1 });
+  const dummyA = gfx.createTexture({ width: 1, height: 1, layers: 2 }); gfx.textureData(dummyA, new Uint8Array(8), { width: 1, height: 1, depth: 2 });
+  gfx.setTexture(miProbe, 'tex', dummy, nearestS); gfx.setTexture(miProbeA, 'tex', dummyA, nearestS);
+  const probe = async (tex, { sampler = nearestS, lod = 0, array = false, layer = 0 } = {}) => {
+    if (array) { gfx.setTexture(miProbeA, 'tex', tex, sampler); gfx.setParam(miProbeA, 'layer', 'float', layer); }
+    else { gfx.setTexture(miProbe, 'tex', tex, sampler); gfx.setParam(miProbe, 'lod', 'float', lod); }
+    gfx.visibility([dProbe], !array); gfx.visibility([dProbeA], array);
+    gfx.renderView(vProbe);
+    const r = await read(tProbe.id, 0, 0, 4, 4);
+    gfx.setTexture(miProbe, 'tex', dummy, nearestS); gfx.setTexture(miProbeA, 'tex', dummyA, nearestS); /* (unbind, so the texture can be destroyed) */
+    return r;
+  };
+  const cmp = (r, expect, tol) => { /* expect(i) -> [r,g,b,a] for texel i (row-major, top first) */
+    if (!r) return { ok: false, worst: 'no readback' };
+    let worst = 0, at = -1;
+    for (let i = 0; i < 16; i++) { const e = expect(i); for (let c = 0; c < 4; c++) { const d = Math.abs(r.data[4 * i + c] - e[c]); if (!(d <= worst)) { worst = d; at = i * 4 + c; } } }
+    return { ok: worst <= tol, worst: +worst.toExponential(2), at };
+  };
+  const setupErr = gfx.flush();
+  check('setup: views, targets, materials', setupErr === 0, `failed records ${setupErr} ${JSON.stringify(gfx.errors.slice(0, 3))}`);
+  await frames(2);
+
+  /* ---------- 0. conventions: which readback row is the top of the image, which texture row is v = 0 ---------- */
+  { const white = gfx.createTexture({ width: 1, height: 1 }); gfx.textureData(white, new Uint8Array([255, 255, 255, 255]), { width: 1, height: 1 });
+    const miTop = gfx.createInstance(mSample); gfx.setParam(miTop, 'lod', 'float', 0); gfx.setParam(miTop, 'scale', 'float4', [1, 1, 1, 1]); gfx.setTexture(miTop, 'tex', white, nearestS);
+    const dTop = gfx.createDrawable({ mesh: quadMesh(gfx, -1, 0, 1, 1), mi: miTop, layers: L.probe, culling: false, order: 8 });
+    gfx.visibility([dProbe], false); gfx.renderView(vProbe);
+    const r = await read(tProbe.id, 0, 0, 4, 4);
+    R.orientation = { readbackRow0: Array.from(r.data.slice(0, 4)), readbackRow3: Array.from(r.data.slice(48, 52)) };
+    check('orientation: clip y > 0 (top half) is readback rows 0-1 (top row first)', r.data[0] === 1 && r.data[48] === 0, JSON.stringify(R.orientation));
+    gfx.destroyDrawable(dTop); gfx.visibility([dProbe], true);
+    /* sample that target (top half white) through a three-UV quad into another target: is a target texture upright? */
+    gfx.setTexture(miProbe, 'tex', tProbe.color, nearestS); gfx.renderView(vHalf);
+    const r2 = await read(tHalf.id, 0, 0, 4, 4); gfx.setTexture(miProbe, 'tex', dummy, nearestS);
+    R.orientation.targetSampledRow0 = Array.from(r2.data.slice(0, 4));
+    check('orientation: a target texture sampled with three.js UVs comes out upside down (row 0 = bottom of the render)', r2.data[0] === 0 && r2.data[48] === 1,
+      JSON.stringify(R.orientation.targetSampledRow0)); }
+  /* ---------- 1. formats, sub-rectangle updates ---------- */
+  const fmtTests = [
+    ['rgba8', 'u8', 4, (i) => [i * 16, 255 - i * 16, (i * 37) % 256, 200], (i, d) => [d[0] / 255, d[1] / 255, d[2] / 255, d[3] / 255], 1e-6],
+    ['srgba8', 'u8', 4, (i) => [i * 16, 255 - i * 16, (i * 37) % 256, 255], (i, d) => [srgbToLinear(d[0] / 255), srgbToLinear(d[1] / 255), srgbToLinear(d[2] / 255), 1], 2e-3],
+    ['r8', 'u8', 1, (i) => [i * 16], (i, d) => [d[0] / 255, 0, 0, 1], 1e-6],
+    ['rg8', 'u8', 2, (i) => [i * 16, 255 - i * 16], (i, d) => [d[0] / 255, d[1] / 255, 0, 1], 1e-6],
+    ['r16f', 'f16', 1, (i) => [i * 0.25 - 1], (i, d) => [d[0], 0, 0, 1], 1e-6],
+    ['rg16f', 'f16', 2, (i) => [i * 0.5, -i], (i, d) => [d[0], d[1], 0, 1], 1e-6],
+    ['rgba16f', 'f16', 4, (i) => [i, i * 0.5, -i * 0.25, 1000 + i], (i, d) => d, 1e-6],
+    ['r32f', 'f32', 1, (i) => [i * 1.5e5 + 0.125], (i, d) => [Math.fround(d[0]), 0, 0, 1], 0],
+    ['rgba32f', 'f32', 4, (i) => [i + 0.1, -i * 3.3, 1e6 + i, 7], (i, d) => d.map(Math.fround), 0],
+  ];
+  const fmtResults = {};
+  for (const [fmt, kind, nc, gen, expectOf, tol] of fmtTests) {
+    const tex = gfx.createTexture({ width: 4, height: 4, format: fmt });
+    const pack = (texels) => { const n = texels.length * nc;
+      const a = kind === 'u8' ? new Uint8Array(n) : kind === 'f16' ? new Uint16Array(n) : new Float32Array(n);
+      texels.forEach((t, k) => t.forEach((v, c) => { a[k * nc + c] = kind === 'f16' ? half(v) : v; })); return a; };
+    const all = [...Array(16).keys()].map(gen);
+    /* rows 0-1 as one update, rows 2-3 as two 2x2 pieces: the sub-rectangle path */
+    gfx.textureData(tex, pack(all.slice(0, 8)), { width: 4, height: 2 });
+    gfx.textureData(tex, pack([all[8], all[9], all[12], all[13]]), { x: 0, y: 2, width: 2, height: 2 });
+    gfx.textureData(tex, pack([all[10], all[11], all[14], all[15]]), { x: 2, y: 2, width: 2, height: 2 });
+    const r = await probe(tex);
+    const c = cmp(r, (i) => expectOf(i, gen(i)), tol);
+    fmtResults[fmt] = c; check(`format ${fmt}: 3 partial uploads, sampled exactly`, c.ok, `max error ${c.worst}`);
+    gfx.destroyTexture(tex);
+  }
+  R.formats = fmtResults;
+  { /* 2D array: 3 layers, layer 1 replaced by a partial update of the layer range */
+    const tex = gfx.createTexture({ width: 4, height: 4, format: 'rgba8', layers: 3 });
+    const layer = (k) => { const a = new Uint8Array(64); for (let i = 0; i < 16; i++) a.set([k * 80, i * 16, 255 - k * 80, 255], i * 4); return a; };
+    const all = new Uint8Array(192); [0, 1, 2].forEach((k) => all.set(layer(k), k * 64));
+    gfx.textureData(tex, all, { width: 4, height: 4, depth: 3 });
+    gfx.textureData(tex, layer(3), { z: 1, width: 4, height: 4, depth: 1 });
+    const r2 = await probe(tex, { array: true, layer: 2 }), r1 = await probe(tex, { array: true, layer: 1 });
+    const c2 = cmp(r2, (i) => [160 / 255, i * 16 / 255, 95 / 255, 1], 1e-6), c1 = cmp(r1, (i) => [240 / 255, i * 16 / 255, 15 / 255, 1], 1e-6);
+    check('2D array: 3 layers, layer 1 updated in place, layers sampled', c1.ok && c2.ok, `layer1 ${c1.worst} layer2 ${c2.worst}`);
+    const e0 = errs(); gfx.setTexture(miProbe, 'tex', tex, nearestS); gfx.flush();
+    check('array texture on a 2D sampler is refused (VALUE)', errorsSince(e0).some((e) => e.code === 'VALUE'), errorsSince(e0)[0]?.message);
+    gfx.destroyTexture(tex);
+  }
+
+  /* ---------- 2. samplers: linear vs nearest, float filtering, integer refusal, anisotropy cap ---------- */
+  {
+    const t8 = gfx.createTexture({ width: 2, height: 1 }); gfx.textureData(t8, new Uint8Array([0, 0, 0, 255, 255, 255, 255, 255]), { width: 2, height: 1 });
+    const lin = SAMPLER.make({ min: 'linear', mag: 'linear' });
+    const rl = await probe(t8, { sampler: lin }), rn = await probe(t8);
+    const expL = [0, 0.25, 0.75, 1], expN = [0, 0, 1, 1];
+    const cl = cmp(rl, (i) => [expL[i % 4], expL[i % 4], expL[i % 4], 1], 2e-3), cn = cmp(rn, (i) => [expN[i % 4], expN[i % 4], expN[i % 4], 1], 1e-6);
+    check('sampler: linear filters (0, .25, .75, 1), nearest does not', cl.ok && cn.ok, `linear ${cl.worst} nearest ${cn.worst} row0 linear ${rl && Array.from(rl.data.slice(0, 16)).map((v) => v.toFixed(2))}`);
+    const t32 = gfx.createTexture({ width: 2, height: 1, format: 'r32f' }); gfx.textureData(t32, new Float32Array([0, 1]), { width: 2, height: 1 });
+    const e0 = errs(); const rf = await probe(t32, { sampler: lin }); const refused = errorsSince(e0).find((e) => e.code === 'UNSUPPORTED');
+    if (caps.floatLinear) { const c = cmp(rf, (i) => [expL[i % 4], 0, 0, 1], 2e-3); check('R32F linear filtering (device has OES_texture_float_linear)', c.ok && !refused, `max error ${c.worst}`); }
+    else check('R32F linear filtering refused without OES_texture_float_linear (UNSUPPORTED)', !!refused, refused?.message);
+    R.floatLinear = caps.floatLinear;
+    const tu = gfx.createTexture({ width: 1, height: 1, format: 'rgba32ui' }); gfx.textureData(tu, new Uint32Array([1, 2, 3, 4]), { width: 1, height: 1 });
+    const e1 = errs(); gfx.setTexture(miProbe, 'tex', tu, nearestS); gfx.flush();
+    const eu = errorsSince(e1);
+    check('RGBA32UI: created and filled; binding refused (UNSUPPORTED, no usampler path yet)', eu.length === 1 && eu[0].code === 'UNSUPPORTED', eu[0]?.message);
+    /* anisotropy: 16x asked; cap 16 then cap 2 (the game's Low) */
+    const a16 = SAMPLER.make({ min: 'linearMipLinear', mag: 'linear', anisotropy: 16 });
+    anisoSet.length = 0; await probe(t8, { sampler: a16 }); const before = [...anisoSet];
+    gfx.samplerLimits(2); anisoSet.length = 0; await probe(t8, { sampler: a16 }); const after = [...anisoSet];
+    check('anisotropy cap: 16x reaches GL, SAMPLER_LIMITS 2 caps it at 2', before.some((v) => v >= 8) && after.length > 0 && Math.max(...after) === 2,
+      `GL anisotropy values set: before ${JSON.stringify([...new Set(before)])} after ${JSON.stringify([...new Set(after)])} (device max ${caps.maxAnisotropy}; GL sampler calls since start ${JSON.stringify(samplerCalls)})`);
+    gfx.samplerLimits(16);
+    [t8, t32, tu].forEach((t) => gfx.destroyTexture(t));
+  }
+
+  /* ---------- 3. mipmaps on the GPU ---------- */
+  for (const fmt of ['rgba8', 'rgba16f']) {
+    const t = gfx.createTexture({ width: 64, height: 64, format: fmt, levels: 7 });
+    const n = 64 * 64, a = fmt === 'rgba8' ? new Uint8Array(n * 4) : new Uint16Array(n * 4);
+    for (let i = 0; i < n; i++) { const on = ((i & 63) + (i >> 6)) & 1, v = fmt === 'rgba8' ? (on ? 255 : 0) : half(on ? 1 : 0); a.set([v, v, v, fmt === 'rgba8' ? 255 : half(1)], i * 4); }
+    gfx.textureData(t, a, { width: 64, height: 64 }); gfx.generateMipmaps(t);
+    const mipS = SAMPLER.make({ min: 'linearMipLinear', mag: 'linear' });
+    const r6 = await probe(t, { sampler: mipS, lod: 6 }), r0 = await probe(t, { lod: 0 });
+    const avg = r6 ? r6.data[0] : NaN;
+    check(`mipmaps ${fmt}: 1-texel checker averages to 0.5 at level 6, level 0 untouched`, near(avg, 0.5, 0.02) && r0 && (r0.data[0] === 0 || r0.data[0] === 1), `level 6 = ${avg?.toFixed?.(4)}`);
+    gfx.destroyTexture(t);
+  }
+  { const t = gfx.createTexture({ width: 4, height: 4 }); const e0 = errs(); gfx.generateMipmaps(t); gfx.flush();
+    check('mipmaps on a one-level texture refused (VALUE)', errorsSince(e0)[0]?.code === 'VALUE', errorsSince(e0)[0]?.message); gfx.destroyTexture(t); }
+
+  /* ---------- 4. fast upload (web) vs bytes path ---------- */
+  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 1024;
+  const cx = cv.getContext('2d');
+  const paint = (k) => { cx.fillStyle = `hsl(${(k * 47) % 360} 70% 50%)`; cx.fillRect(0, 0, 1024, 1024);
+    for (let i = 0; i < 40; i++) { cx.fillStyle = `hsl(${(k * 13 + i * 31) % 360} 80% ${30 + (i % 5) * 10}%)`; cx.fillRect((i * 97) % 900, (i * 53) % 900, 120, 60); }
+    cx.fillStyle = '#fff'; cx.font = '64px sans-serif'; cx.fillText(`livery ${k}`, 80, 980); };
+  paint(1);
+  const texGl = gfx.createTexture({ width: 1024, height: 1024, webUpload: true }), texB = gfx.createTexture({ width: 1024, height: 1024 });
+  gfx.flush();
+  const pathG = gfx.uploadImage(texGl, cv), pathB = gfx.uploadImage(texB, cv);
+  const samplePts = [128, 384, 640, 896];
+  const expectCanvas = (i) => { const p = cx.getImageData(samplePts[i % 4], samplePts[i >> 2], 1, 1).data; return [p[0] / 255, p[1] / 255, p[2] / 255, p[3] / 255]; };
+  const rg = await probe(texGl), rb = await probe(texB);
+  const cg = cmp(rg, expectCanvas, 1e-6), cb = cmp(rb, expectCanvas, 1e-6);
+  check(`canvas upload, fast path (${pathG}) and bytes path (${pathB}) both exact`, pathG === 'gl' && pathB === 'bytes' && cg.ok && cb.ok, `gl ${cg.worst} bytes ${cb.worst}`);
+  /* sub-rectangle: (512, 320) 256x128 repainted; only probe sample (col 2, row 1) changes */
+  cx.fillStyle = '#20e040'; cx.fillRect(512, 320, 256, 128);
+  gfx.uploadImage(texGl, cv, { sx: 512, sy: 320, x: 512, y: 320, width: 256, height: 128 });
+  gfx.uploadImage(texB, cv, { sx: 512, sy: 320, x: 512, y: 320, width: 256, height: 128 });
+  const sg = cmp(await probe(texGl), expectCanvas, 1e-6), sb = cmp(await probe(texB), expectCanvas, 1e-6);
+  check('canvas 256x128 sub-rectangle update, both paths exact', sg.ok && sb.ok, `gl ${sg.worst} bytes ${sb.worst}`);
+  { paint(5); const bm = await createImageBitmap(cv, { colorSpaceConversion: 'none' });
+    const pg = gfx.uploadImage(texGl, bm), pb = gfx.uploadImage(texB, bm);
+    const c1 = cmp(await probe(texGl), expectCanvas, 1e-6), c2 = cmp(await probe(texB), expectCanvas, 1e-6);
+    check(`ImageBitmap upload, fast path (${pg}) and bytes path (${pb}) exact`, c1.ok && c2.ok, `gl ${c1.worst} bytes ${c2.worst}`); bm.close(); }
+  const glCtx = canvas.getContext('webgl2');
+  check('no GL error after fast-path uploads', glCtx.getError() === 0);
+  /* timings: ITER uploads per case; the canvas is repainted (untimed) before each so nothing is cached */
+  const timeUploads = async (tex, path, rect) => {
+    const up = [], upFrame = [], synced = [], px1 = new Uint8Array(4);
+    for (let k = 0; k < ITER; k++) {
+      if (rect) { cx.fillStyle = `hsl(${k * 29 % 360} 70% 50%)`; cx.fillRect(rect.sx, rect.sy, rect.width, rect.height); } else paint(k);
+      await new Promise((r) => requestAnimationFrame(() => {
+        const t0 = performance.now();
+        gfx.uploadImage(tex, cv, rect ? { ...rect, x: rect.sx, y: rect.sy, path } : { path });
+        if (path === 'bytes') gfx.flush();
+        const t1 = performance.now(); gfx.frame(); const t2 = performance.now();
+        /* a 1-pixel read of the screen waits for the GPU: upload + frame including the GPU-process work */
+        glCtx.readPixels(0, 0, 1, 1, glCtx.RGBA, glCtx.UNSIGNED_BYTE, px1); const t3 = performance.now(); frameNo++;
+        up.push(t1 - t0); upFrame.push(t2 - t0); synced.push(t3 - t0); r();
+      }));
+    }
+    return { upload: stat(up), uploadPlusFrame: stat(upFrame), uploadFrameGpuSync: stat(synced) };
+  };
+  const baseFrame = [], baseSync = [], px0 = new Uint8Array(4);
+  for (let k = 0; k < ITER; k++) await new Promise((r) => requestAnimationFrame(() => { const t0 = performance.now(); gfx.frame(); baseFrame.push(performance.now() - t0);
+    glCtx.readPixels(0, 0, 1, 1, glCtx.RGBA, glCtx.UNSIGNED_BYTE, px0); baseSync.push(performance.now() - t0); frameNo++; r(); }));
+  const sub = { sx: 512, sy: 320, width: 256, height: 128 };
+  R.uploadMs = {
+    frameOnly: stat(baseFrame), frameGpuSync: stat(baseSync),
+    full1024: { gl: await timeUploads(texGl, 'auto', null), bytes: await timeUploads(texB, 'bytes', null) },
+    sub256x128: { gl: await timeUploads(texGl, 'auto', sub), bytes: await timeUploads(texB, 'bytes', sub) },
+  };
+  { const bmT = { gl: [], bytes: [] };
+    for (let k = 0; k < 20; k++) { paint(k); const bm = await createImageBitmap(cv);
+      for (const [tex, path] of [[texGl, 'gl'], [texB, 'bytes']]) { const t0 = performance.now(); gfx.uploadImage(tex, bm, { path: path === 'gl' ? 'auto' : 'bytes' }); if (path === 'bytes') gfx.flush(); bmT[path].push(performance.now() - t0); }
+      bm.close(); await frame(); }
+    R.uploadMs.imageBitmap1024 = { gl: stat(bmT.gl), bytes: stat(bmT.bytes) }; }
+  /* after all that direct GL traffic Filament must still draw correctly: re-check one format */
+  paint(9); gfx.uploadImage(texGl, cv);
+  const post = cmp(await probe(texGl), expectCanvas, 1e-6);
+  check('Filament state intact after fast-path uploads (probe exact again)', post.ok && glCtx.getError() === 0, `max error ${post.worst}`);
+  { const name = gfx.module._sg_web_texture_gl(texGl), GL = gfx.module.sgGL, obj = GL.textures[name];
+    gfx.destroyTexture(texGl); gfx.destroyTexture(texB); await frames(2);
+    check('web-upload texture destroyed: core frees its GL name after the frame', name > 0 && !glCtx.isTexture(obj), `gl name ${name}`); }
+
+  /* ---------- 5. offscreen views: two-pass capture, same-frame use, MSAA, half float, mipmapped, one-shot ---------- */
+  const miShowA = gfx.createInstance(mSample), miShowN = gfx.createInstance(mSample), miShowT = gfx.createInstance(mSample), miShowM = gfx.createInstance(mSample);
+  const linS = SAMPLER.make({ min: 'linear', mag: 'linear' });
+  for (const [mi, t] of [[miShowA, tAlb.color], [miShowN, tNrm.color], [miShowT, tThumb4.color], [miShowM, tMip.color]]) {
+    gfx.setParam(mi, 'lod', 'float', 0); gfx.setParam(mi, 'scale', 'float4', [1, 1, 1, 1]); gfx.setTexture(mi, 'tex', t, linS); }
+  /* screen layout (clip space): albedo | normals | MSAA thumbnail | mip target */
+  const showQ = [[-0.98, 0.0, -0.52, 0.8], [-0.48, 0.0, -0.02, 0.8], [0.02, 0.0, 0.48, 0.8], [0.52, 0.0, 0.98, 0.8]];
+  [miShowA, miShowN, miShowT, miShowM].forEach((mi, k) => gfx.createDrawable({ mesh: quadMesh(gfx, ...showQ[k]), mi, layers: L.screen, culling: false }));
+  gfx.renderView(vThumb4); gfx.renderView(vThumb1);
+  await frames(2);
+  const ra = await read(tAlb.id, 0, 0, 256, 256), rn = await read(tNrm.id, 0, 0, 256, 256);
+  const px = (r, x, y) => Array.from(r.data.slice(4 * (y * r.width + x), 4 * (y * r.width + x) + 4));
+  const cA = px(ra, 128, 128), cN = px(rn, 128, 128), corner = px(ra, 2, 2);
+  check('capture pass 1 (albedo) centre = (255,128,64), corner = clear', near(cA[0], 255, 1) && near(cA[1], 128, 1) && near(cA[2], 64, 1) && corner[0] === 0, `centre ${cA} corner ${corner}`);
+  check('capture pass 2 (normals, per-view global 3) centre = front normal (128,128,255)', near(cN[0], 128, 1) && near(cN[1], 128, 1) && near(cN[2], 255, 1), `centre ${cN}`);
+  /* same frame: change the albedo, and read the SCREEN where it shows the albedo target, in that same frame */
+  gfx.setParam(miCap, 'albedo', 'float4', [0, 0.8, 1, 1]);
+  const sx = Math.round((((showQ[0][0] + showQ[0][2]) / 2) + 1) / 2 * canvas.width), sy = Math.round((((showQ[0][1] + showQ[0][3]) / 2) + 1) / 2 * canvas.height);
+  const rs = await read(0, sx, sy, 1, 1);
+  check('target rendered and sampled by view 1 in the same frame (new albedo on screen at once)', rs && near(rs.data[0], 0, 3) && near(rs.data[1], 204, 3) && near(rs.data[2], 255, 3),
+    `screen ${rs && Array.from(rs.data)} (frames requested->delivered ${rs && rs.frameRequested}->${rs && rs.frameDelivered})`);
+  /* one-shot: the thumbnails were rendered once with the old albedo; they must not follow until asked */
+  await frames(3);
+  const t4a = await read(tThumb4.id, 64, 64, 1, 1);
+  check('one-shot view keeps its image (old albedo) while the continuous view follows', t4a && near(t4a.data[0], 255, 1) && near(t4a.data[2], 64, 1), `thumb ${t4a && Array.from(t4a.data)}`);
+  gfx.renderView(vThumb4); gfx.renderView(vThumb1); await frames(1);
+  const t4 = await read(tThumb4.id, 0, 0, 128, 128), t1 = await read(tThumb1.id, 0, 0, 128, 128);
+  check('one-shot view re-rendered on request (new albedo)', t4 && near(px(t4, 64, 64)[1], 204, 2), `thumb ${t4 && px(t4, 64, 64)}`);
+  const partial = (r) => { let n = 0; for (let i = 0; i < r.width * r.height; i++) { const g = r.data[4 * i + 1]; if (g > 8 && g < 196) n++; } return n; };
+  const p4 = partial(t4), p1 = partial(t1);
+  R.msaa = { partialPixels4x: p4, partialPixels1x: p1 };
+  check('MSAA 4x target: edge pixels blend (resolved), 1x target has none', p4 > 100 && p1 < 10, `partial pixels 4x ${p4}, 1x ${p1}`);
+  /* mipmapped target: level 7 (1x1) = mean of level 0 */
+  const rm0 = await read(tMip.id, 0, 0, 128, 128);
+  let mean = [0, 0, 0]; for (let i = 0; i < 128 * 128; i++) for (let c = 0; c < 3; c++) mean[c] += rm0.data[4 * i + c] / 255 / (128 * 128);
+  const rm7 = await probe(tMip.color, { sampler: SAMPLER.make({ min: 'linearMipLinear', mag: 'linear' }), lod: 7 });
+  check('mipmapped target: chain regenerated after each render (level 7 = mean of level 0)', rm7 && near(rm7.data[1], mean[1], 0.02) && near(rm7.data[2], mean[2], 0.02),
+    `level 7 ${rm7 && Array.from(rm7.data.slice(0, 3)).map((v) => v.toFixed(3))} mean ${mean.map((v) => v.toFixed(3))}`);
+  /* half-float target: values outside 0..1 survive (the sky table) */
+  { const t = gfx.createTexture({ width: 1, height: 1, format: 'rgba32f' }); gfx.textureData(t, new Float32Array([3.5, -2, 100, 0.25]), { width: 1, height: 1 });
+    gfx.setTexture(miProbe, 'tex', t, nearestS); gfx.renderView(vHalf);
+    const r = await read(tHalf.id, 0, 0, 4, 4); gfx.setTexture(miProbe, 'tex', dummy, nearestS);
+    check('RGBA16F target keeps HDR values (3.5, -2, 100) and reads back as float', r && r.format === 'rgba32f' && r.data[0] === 3.5 && r.data[1] === -2 && r.data[2] === 100, r && Array.from(r.data.slice(0, 4)).join(','));
+    gfx.destroyTexture(t); }
+  { /* raw records for the refused destroys: gfx.js would put the ids back on its free list */
+    const e0 = errs(); const plain = gfx.createTexture({ width: 4, height: 4 }); gfx.createTarget({ color: plain });
+    gfx.packet.begin(OP.TEXTURE_DESTROY).u32(tAlb.color).end(); gfx.packet.begin(OP.TARGET_DESTROY).u32(tAlb.id).end(); gfx.flush();
+    const codes = errorsSince(e0).map((e) => e.code);
+    check('refusals: non-target texture (VALUE), attached texture (IN_USE), target under a view (IN_USE)', codes.join() === 'VALUE,IN_USE,IN_USE', codes.join()); }
+
+  /* ---------- 6. globals ---------- */
+  const qG = [[-1, -1, -0.5, 1], [-0.5, -1, 0, 1], [0, -1, 0.5, 1]], whichG = [0, 1, GLOBAL.ambientSky];
+  qG.forEach((q, k) => { const mi = gfx.createInstance(mGlobals); gfx.setParam(mi, 'tint', 'float4', [1, 1, 1, 1]); gfx.setParam(mi, 'which', 'float', whichG[k]);
+    gfx.createDrawable({ mesh: quadMesh(gfx, ...q), mi, layers: L.globals, culling: false }); });
+  gfx.globals({ sunDir: [0.1, 0.2, 0.3, 1], viewParams: [0.4, 0.5, 0.6, 1], ambientSky: [0.7, 0.8, 0.9, 1] });
+  gfx.globals({ sunDir: [0.9, 0.1, 0.2, 1] }, vGlob); /* per-view override of slot 0 on one view only */
+  gfx.renderView(vGlob); gfx.renderView(vGlob2);
+  const rG = await read(tGlob.id, 0, 0, 4, 4), rG2 = await read(tGlob2.id, 0, 0, 4, 4);
+  const g = (r, col) => Array.from(r.data.slice(4 * col, 4 * col + 3)).map((v) => +v.toFixed(4));
+  const eq3 = (a, b) => a.every((v, i) => near(v, b[i], 1e-6));
+  check('globals: slot 0 per-view override, slot 3 (material global), slot 5 (globals texture) reach the shader',
+    rG && eq3(g(rG, 0), [0.9, 0.1, 0.2].map(Math.fround)) && eq3(g(rG, 1), [0.4, 0.5, 0.6].map(Math.fround)) && eq3(g(rG, 2), [0.7, 0.8, 0.9].map(Math.fround)) &&
+    eq3(g(rG2, 0), [0.1, 0.2, 0.3].map(Math.fround)), `view A ${JSON.stringify([g(rG, 0), g(rG, 1), g(rG, 2)])} view B slot0 ${g(rG2, 0)}`);
+  { const e0 = errs(); gfx.globals({ fogParams: [1, 1, 1, 1] }, vGlob); gfx.globals({ 32: [0, 0, 0, 0] }); gfx.flush();
+    check('globals refusals: frame-wide slot per view, slot 32 (VALUE)', errorsSince(e0).length === 2 && errorsSince(e0).every((e) => e.code === 'VALUE')); }
+  /* cost with 1,000 material instances on screen (layer 16), each its own instance of the globals material */
+  const costMis = [];
+  for (let i = 0; i < 1000; i++) {
+    const x = -1 + (i % 50) * 0.04, y = -1 + ((i / 50) | 0) * 0.025;
+    const mi = gfx.createInstance(mGlobals); gfx.setParam(mi, 'tint', 'float4', [1, 1, 1, 1]); gfx.setParam(mi, 'which', 'float', 5 + (i % 3));
+    gfx.createDrawable({ mesh: quadMesh(gfx, x, y, x + 0.035, y + 0.02), mi, layers: L.cost, culling: false }); costMis.push(mi);
+  }
+  gfx.viewLayers(L.screen | L.cost); gfx.flush(); await frames(5);
+  for (const v of [vAlb, vNrm, vMip]) gfx.renderView(v, 'stop'); /* (only the 1,000 instances' cost) */
+  const timeFrames = async (fill) => { const t = [], c = []; for (let k = 0; k < 120; k++) await new Promise((r) => requestAnimationFrame(() => {
+    const t0 = performance.now(); if (fill) fill(k); gfx.frame(); t.push(performance.now() - t0); c.push(gfx.stats().cpuMs); frameNo++; r(); })); return { wallMs: stat(t), coreCpuMs: stat(c) }; };
+  const gvals = (k) => ({ sunDir: [Math.sin(k), 0.5, Math.cos(k), 1], sunColor: [1, 0.9, 0.8, 1], fogColor: [0.5, 0.6, 0.7, 0.001], viewParams: [0, 0, 0, 0],
+    fogParams: [k, 2, 3, 4], ambientSky: [0.3, 0.4, 0.5, 1], ambientGround: [0.2, 0.2, 0.1, 1], time: [k / 60, 0, 0, 0], weather: [0, 0, 0, 0], cameraOrigin: [k, 0, k, 0] });
+  R.globalsCost = {
+    none: await timeFrames(null),
+    globals10SlotsEveryFrame: await timeFrames((k) => gfx.globals(gvals(k))),
+    perInstanceParamEveryFrame: await timeFrames((k) => { for (const mi of costMis) gfx.setParam(mi, 'tint', 'float4', [1, 1 - (k & 1) * 0.01, 1, 1]); }),
+  };
+  gfx.viewLayers(L.screen); for (const v of [vAlb, vNrm, vMip]) gfx.renderView(v, 'every');
+  gfx.globals({ viewParams: [1, 0, 0, 0] }, vNrm); /* (the all-views globals above reset the normals pass's slot 3) */
+
+  /* ---------- 7. canvas: resize, resolution scale ---------- */
+  { const s = gfx.resize(1280, 720, { dpr: 1, scale: 0.75 }); await frames(2);
+    const e0 = errs(); const r = await read(0, 0, 0, s.width, s.height); gfx.readback(0, 0, 0, s.width + 1, 1); gfx.flush();
+    check(`resize to ${s.width}x${s.height} (scale 0.75): full-size readback accepted, larger refused`, r && r.width === 960 && r.height === 540 && errorsSince(e0)[0]?.code === 'VALUE', errorsSince(e0)[0]?.message);
+    gfx.resize(1280, 720, { dpr: 1 }); await frames(3); }
+
+  /* ---------- 8. context loss with C2 objects live (views every frame, targets, globals texture, a web-upload
+     texture): nothing throws, nothing renders, uploads report 'lost', the page stays responsive ---------- */
+  R.renderer = (() => { const d = glCtx.getExtension('WEBGL_debug_renderer_info'); return d ? glCtx.getParameter(d.UNMASKED_RENDERER_WEBGL) : ''; })(); /* (before the loss) */
+  { const lose = glCtx.getExtension('WEBGL_lose_context'), wt = gfx.createTexture({ width: 64, height: 64, webUpload: true }); gfx.flush();
+    lose.loseContext(); await frames(1);
+    let threw = null, path = null, renderedWhileLost = 0;
+    try { path = gfx.uploadImage(wt, cv, { width: 64, height: 64 }); gfx.globals(gvals(1)); gfx.renderView(vThumb4); gfx.readback(tAlb.id, 0, 0, 4, 4);
+      for (let k = 0; k < 5; k++) { await frame(); renderedWhileLost += gfx.stats().rendered; } } catch (e) { threw = String(e); }
+    const lostErrs = errorsSince(gfx.errors.length);
+    check("context lost with C2 views/targets/globals/web textures live: no throw, no frames, uploadImage 'lost'",
+      !threw && path === 'lost' && renderedWhileLost === 0, `threw ${threw} path ${path} rendered ${renderedWhileLost} ${JSON.stringify(lostErrs)}`);
+    R.contextLoss = { path, renderedWhileLost }; }
+  const unexpected = gfx.errors.filter((e) => !expected.has(e));
+  check('no errors other than the provoked ones', unexpected.length === 0, JSON.stringify(unexpected.slice(0, 3)));
+  /* readback latency over every read above */
+  R.readbackLatency = { framesWaited: stat(latency.map((l) => l.framesWaited)), coreFrames: stat(latency.map((l) => l.core)), n: latency.length };
+  R.checks = checks;
+  window.__result = R;
+  window.__teardown = () => { try { return { rc: gfx.destroy(), threw: false }; } catch (e) { return { threw: true, error: String(e.stack || e) }; } };
+  const failed = checks.filter((c) => !c.pass);
+  out.textContent = `${failed.length ? 'FAILED' : 'DONE'}  ${checks.length - failed.length}/${checks.length} checks  on ${R.renderer}  (canvas antialias ${R.contextAntialias})\n` +
+    checks.map((c) => `${c.pass ? 'ok  ' : 'FAIL'} ${c.name}${c.detail ? '  [' + c.detail + ']' : ''}`).join('\n') +
+    `\nupload ms ${JSON.stringify(R.uploadMs)}\nglobals ${JSON.stringify(R.globalsCost)}\nreadback ${JSON.stringify(R.readbackLatency)}`;
+  document.title = failed.length ? 'FAILED' : 'DONE';
+}
+main().catch((e) => { out.textContent = 'FAILED ' + (e.stack || e); document.title = 'FAILED'; console.error(e); });
+</script>
+</body>
+</html>
