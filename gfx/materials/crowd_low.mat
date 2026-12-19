@@ -1,0 +1,110 @@
+// crowd_low.mat: the pedestrians at Low (src/crowd.js crowdMaterial: "crowd", near and far figures), #642 P7.
+//
+// Converted once from the final GLSL three.js r170 compiled for the game at Low (MeshStandardMaterial, roughness 0.85,
+// metalness 0, with crowd.js's GLSL_HEAD / GLSL_BODY: every person walked back and forth along a straight stretch, or
+// stood / sat, worked out in the vertex stage from the time; posed from the baked motion-capture pose texture by
+// gl_VertexID), then owned here. One instanced draw per tile (the layer's tiles: layout chunks, near and far apart).
+// Lighting: three's standard at Low with envLite (include/light_standard.glsl); fog: FogLite per vertex.
+//
+// INSTANCE RECORD (4 texels: crowd.js's 16 floats a person, as its cells hold them)
+//   t0 iA (start x, y, z, length)  t1 iB (direction x, z, rise, speed)  t2 iC (along at t = 0, sitting, height, yaw)
+//   t3 iD (shirt, trousers, skin, hair: sRGB 0xRRGGBB, exact in a float)
+// VERTEX ATTRIBUTES
+//   aMat -> CUSTOM0 FLOAT (0 skin, 1 shirt, 2 trousers, 3 shoes, 4 hair). The position attribute is the mesh's standing pose
+//   (bounds only); the shader reads the pose texture by gl_VertexID.
+// VARIABLES (4 of 5)
+//   vFogA v0 rgb fog transmittance; vFogB v1 rgb fog in-scatter; vN v2 world normal; vCol v3 the clothing colour (vCrC)
+// PARAMETERS
+//   vat sampler (RGBA16F: per pose a row, per vertex 2 texels: position, normal; NEAREST); vatK float4 (stride, walk
+//   frames, standing frame, sitting frame); reach float (m: crowd.js uCrReach); sgInstances (the instance table)
+//   time: global slot 7 x (crowd.js uCrT: the World's time mod 4096, written by src/gfx/layers/people.js); the camera:
+//   Filament's own (crowd.js uCrCam is the camera position)
+//   gGlobals: the core's globals texture (fog, sun, hemisphere, envLite, exposure)
+
+material {
+    name : crowd_low,
+    shadingModel : unlit,
+    culling : back,
+    depthWrite : true,
+    depthCulling : true,
+    blending : opaque,
+    vertexDomain : object,
+    flipUV : false,
+    instanced : true,
+    requires : [ custom0 ],
+    variables : [
+        { name : vFogA, precision : high },
+        { name : vFogB, precision : high },
+        { name : vN, precision : high },
+        { name : vCol, precision : high }
+    ],
+    parameters : [
+        { type : sampler2d, name : sgInstances, format : float, precision : high },
+        { type : sampler2d, name : vat, format : float, precision : high },
+        { type : float4, name : vatK, precision : high },
+        { type : float, name : reach, precision : high },
+        { type : sampler2d, name : gGlobals, format : float, precision : high }
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+#define SG_GLOBALS 1
+#include "include/fog_vertex.glsl"
+    highp vec4 crRec(int k) { highp int i = getInstanceIndex(); return texelFetch(materialParams_sgInstances, ivec2((i % 256) * 4 + k, i / 256), 0); }
+    vec3 crRGB(float f) { vec3 c = vec3(floor(f / 65536.0), mod(floor(f / 256.0), 256.0), mod(f, 256.0)) / 255.0; return c * c; }
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec4 iA = crRec(0), iB = crRec(1), iC = crRec(2), iD = crRec(3);
+        float aMat = getCustom0().x;
+        highp float uCrT = sgGlobal(7).x;
+        highp vec3 camU = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
+        highp vec4 K = materialParams.vatK;
+        /* crowd.js GLSL_BODY */
+        highp float crLen = max(iA.w, 0.001), crSp = iB.w, crWalk = step(0.001, crSp);
+        highp float crU = mod(uCrT * crSp + iC.x, 2.0 * crLen), crS = crLen - abs(crU - crLen), crBack = step(crLen, crU) * crWalk;
+        highp vec3 crBase = vec3(iA.x + iB.x * crS, iA.y + iB.z * crS / crLen, iA.z + iB.y * crS);
+        float crYaw = mix(iC.w, atan(iB.x, iB.y) + crBack * 3.14159265, crWalk);
+        float crSit = iC.y;
+        highp float crF = crWalk > 0.5 ? fract((uCrT * crSp + iC.x) / (max(iC.z, 0.5) * K.x)) * K.y : mix(K.z, K.w, crSit);
+        float crF0 = floor(crF), crFu = crF - crF0, crF1 = crWalk > 0.5 ? mod(crF0 + 1.0, K.y) : crF0;
+        ivec2 crT0 = ivec2(gl_VertexID * 2, int(crF0)), crT1 = ivec2(gl_VertexID * 2, int(crF1));
+        highp vec3 crP = mix(texelFetch(materialParams_vat, crT0, 0).xyz, texelFetch(materialParams_vat, crT1, 0).xyz, crFu);
+        vec3 crN = normalize(mix(texelFetch(materialParams_vat, crT0 + ivec2(1, 0), 0).xyz, texelFetch(materialParams_vat, crT1 + ivec2(1, 0), 0).xyz, crFu));
+        crP.z -= crSit * 0.06;
+        float crFade = 1.0 - smoothstep(materialParams.reach * 0.85, materialParams.reach, distance(crBase, camU));
+        crP *= iC.z * crFade;
+        float c = cos(crYaw), s = sin(crYaw);
+        crP.xz = vec2(c * crP.x + s * crP.z, -s * crP.x + c * crP.z); crN.xz = vec2(c * crN.x + s * crN.z, -s * crN.x + c * crN.z);
+        crP += crBase;
+        vec3 crM = vec3(step(0.5, aMat), step(1.5, aMat), step(2.5, aMat));
+        vec3 vCrC = mix(mix(mix(crRGB(iD.z), crRGB(iD.x), crM.x), crRGB(iD.y), crM.y), vec3(0.03), crM.z);
+        vCrC = mix(vCrC, crRGB(iD.w), step(3.5, aMat));
+        /* the person's world position (the drawable's transform is the identity: crowd.js's meshes are at the origin) */
+        material.worldPosition = vec4((inverse(getUserWorldFromWorldMatrix()) * vec4(crP, 1.0)).xyz, 1.0);
+        highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
+        vec3 fogT, fogI;
+        fogVertex(crP, camU, viewZ, fogT, fogI);
+        material.vFogA = vec4(fogT, 0.0);
+        material.vFogB = vec4(fogI, 0.0);
+        material.vN = vec4(crN, 0.0);
+        material.vCol = vec4(vCrC, 0.0);
+    }
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+#define SG_GLOBALS 1
+#include "include/light_lambert.glsl"
+#include "include/light_standard.glsl"
+#include "include/output.glsl"
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec3 n = normalize(variable_vN.xyz);
+        vec3 V = normalize(getWorldCameraPosition() - getWorldPosition());
+        vec3 col = standardLight(variable_vCol.rgb, 0.85, 0.0, n, n, V, vec3(0.0));
+        material.baseColor = finishColor(col, variable_vFogA.rgb, variable_vFogB.rgb);
+    }
+}
