@@ -12,6 +12,14 @@ owner's one tap in Settings > Developer does on the tablet, started through wind
      flight set-up are checked to be back byte for byte, and the results screen to say DONE;
   4. --kill: a second run is started and Chrome is killed in the middle of its New pass; Chrome is started again on
      the same profile and the game must have put the player's settings back by itself (the watchdog) and say STOPPED.
+  --tablet: the page as the tablet's (touch emulation, 1280x800 at dpr 1.5, mobile, CPU throttled --throttle x), the
+     player's settings as the tablet's (Low, everything else Auto: Steady 30 pacing, touch controls, threads), a car as
+     the saved vehicle, and the run started by touch taps through Settings > Developer as the owner does.
+  --faults: then runs that go wrong on purpose (each from a fresh start): a pause mid-route (undone within 5 s, the run
+     goes on) then the clock frozen (aborted with a diagnosis); the aircraft's step bypassed (aborted with a
+     diagnosis); the Android back button mid-route (Stop); the Stop button tapped in the warm-up. After each the game
+     must be back in the hangar, in Classic, with the player's settings restored byte for byte, the results STOPPED.
+  --only-faults: the fault runs without the full run first.
 Exits 1 if any check fails. A local or automated page sends no analytics (src/analytics.js sendable): nothing is sent.
 Same requirements as smoke.py. Chrome's profile is a temporary directory (or --profile), deleted at the end.
 """
@@ -22,6 +30,40 @@ from smoke import ROOT, free_port, start_server, launch_chrome, CDP  # noqa: E40
 
 KEYS = ['skywright.settings', 'skywright.current', 'skywright.flight']
 PLAYER = {'renderer': 'classic', 'quality': 'medium', 'pacing': 'steady', 'resolution': '1', 'smoothEdges': True, 'analytics': True, 'v': 3}
+TABLET = {'quality': 'low', 'analytics': True, 'v': 3}  # (the tablet's: Low, the rest Auto (pacing: Steady 30 on touch))
+CAR = "(() => { const S = window.__sky, c = S.presets.find((d) => { try { return S.analyze(d).car; } catch { return false; } }); S.hangar.load(c); return c && c.name; })()"
+PROBE = r"""(() => { const S = window.__sky, F = S && S.F, b = document.getElementById('gfxcmp-t'), m = b && /flying the route (\d+) of/.exec(b.textContent);
+  return { route: m ? +m[1] : null, banner: b ? b.textContent : null, paused: F ? !!F.paused : null, t: F ? F.t : null, warm: F ? !!F.warm : null, hangar: !F && document.getElementById('hangar-ui').style.display !== 'none' }; })()"""
+
+
+async def emulate(cdp, a):
+    """--tablet: touch (pointer coarse, ontouchstart, maxTouchPoints), the tablet's viewport, CPU throttled."""
+    if not a.tablet:
+        return
+    await cdp.send('Emulation.setTouchEmulationEnabled', enabled=True, maxTouchPoints=5)
+    await cdp.send('Emulation.setDeviceMetricsOverride', width=1280, height=800, deviceScaleFactor=1.5, mobile=True)
+    await cdp.send('Emulation.setEmitTouchEventsForMouse', enabled=True, configuration='mobile')
+    if a.throttle > 1:
+        await cdp.send('Emulation.setCPUThrottlingRate', rate=a.throttle)
+
+
+async def tap(cdp, sel):
+    """A finger's tap on an element (touch events, as on the tablet)."""
+    r = await cdp.js(f"(() => {{ const e = document.querySelector({json.dumps(sel)}); if (!e) return null; e.scrollIntoView({{ block: 'center' }}); const b = e.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; }})()")
+    if not r:
+        raise AssertionError('nothing to tap: ' + sel)
+    await cdp.send('Input.dispatchTouchEvent', type='touchStart', touchPoints=[{'x': r[0], 'y': r[1]}])
+    await asyncio.sleep(0.1)
+    await cdp.send('Input.dispatchTouchEvent', type='touchEnd', touchPoints=[])
+
+
+async def start_by_touch(cdp):
+    """The owner's way in: the hangar's Settings, Developer, the comparison's button, Start."""
+    await tap(cdp, '#btn-settings'); await cdp.wait_for("!!document.querySelector('details.dev > summary')", 20, 'Settings')
+    await tap(cdp, 'details.dev > summary'); await cdp.wait_for("document.querySelector('details.dev').open", 10, 'Developer opened')
+    await tap(cdp, '#gfxcmp'); await cdp.wait_for("!!document.getElementById('gfxcmp-go')", 60, 'the confirmation')
+    await tap(cdp, '#gfxcmp-go')
+    return 'started by touch'
 
 
 async def page_js(cdp, expr, timeout=60):
@@ -58,12 +100,33 @@ async def run(a, ws_url, origin, out_dir, checks):
         cdp.handlers.append(lambda m, p: logs.append(' '.join(str(x.get('value', x.get('description', ''))) for x in p.get('args', []))[:300]) if m == 'Runtime.consoleAPICalled' and p.get('type') in ('error', 'warning') else None)
         # the "player's" settings
         await cdp.send('Page.navigate', url=origin + '/icon.svg'); await cdp.wait_for("document.readyState === 'complete'", 30, 'origin page')
-        await cdp.js(f"localStorage.setItem('skywright.settings', {json.dumps(json.dumps(PLAYER))}); localStorage.removeItem('skywright.gfxCompare'); 1")
+        await cdp.js(f"localStorage.setItem('skywright.settings', {json.dumps(json.dumps(TABLET if a.tablet else PLAYER))}); localStorage.removeItem('skywright.gfxCompare'); 1")
+        await emulate(cdp, a)
         await boot(cdp, origin)
+        if a.tablet:
+            print('touch:', await cdp.js("matchMedia('(pointer: coarse)').matches && 'ontouchstart' in window && navigator.maxTouchPoints"), ' saved vehicle:', await cdp.js(CAR), flush=True)
+            await asyncio.sleep(2)  # (the hangar saves the vehicle)
         orig = await stored(cdp)
         print('player settings:', json.loads(orig)['skywright.settings'], flush=True)
+        if not (a.only_faults or a.only_kill):
+            await full_run(a, cdp, orig, out_dir, checks, logs)
+        if a.faults or a.only_faults:
+            await fault_runs(a, cdp, orig, out_dir, checks)
+        # (Chrome writes localStorage to disk a while later, and a killed Chrome loses it: closed properly, so the kill
+        # test's next start does not find the closed record still there)
+        await asyncio.sleep(2)
+        try:
+            await cdp.send('Browser.close')
+        except Exception:
+            pass
+        await asyncio.sleep(3)
+        return orig
+
+
+async def full_run(a, cdp, orig, out_dir, checks, logs):
         t0 = time.time()
-        print('begin:', await cdp.js('window.__sky.compare.begin({ yes: true })', timeout=60), flush=True)
+        print('begin:', await (start_by_touch(cdp) if a.tablet else cdp.js('window.__sky.compare.begin({ yes: true })', timeout=60)), flush=True)
+        last_beat = None
         seen = None
         while time.time() - t0 < a.timeout:
             await asyncio.sleep(2)
@@ -73,6 +136,8 @@ async def run(a, ws_url, origin, out_dir, checks):
             k = (st.get('i'), st.get('phase'), st.get('done'))
             if k != seen:
                 seen = k; print(f"  {time.time() - t0:6.1f} s  pass {st.get('i')} {st.get('phase')}{' DONE' if st.get('done') else ''}{' aborted: ' + st['aborted'] if st.get('aborted') else ''}", flush=True)
+            if st.get('beat') and st['beat'][-1] != last_beat:
+                last_beat = st['beat'][-1]; print('          ', last_beat, flush=True)
             if st.get('done'):
                 break
         await cdp.wait_for("!!document.getElementById('gfxcmp-panel')", 120, 'the results screen')
@@ -87,28 +152,114 @@ async def run(a, ws_url, origin, out_dir, checks):
         checks.append(('three passes', all(t in res['passes'] and 'seg' in res['passes'][t] for t in ('C1', 'N', 'C2')), ', '.join(res['passes'])))
         checks.append(('renderers C1/N/C2', [res['passes'][t].get('renderer') for t in ('C1', 'N', 'C2')] == ['classic', 'new', 'classic'], str([res['passes'].get(t, {}).get('renderer') for t in ('C1', 'N', 'C2')])))
         checks.append(('settings, vehicle and flight set-up restored byte for byte', now == orig, 'same' if now == orig else f'{orig} -> {now}'))
+        for t in ('C1', 'N', 'C2'):
+            p = res['passes'].get(t, {}); w = p.get('warm') or {}
+            print(f"  {t}: start to flying {(p.get('start') or {}).get('start_to_flying_ms')} ms; preps (ms) {w.get('preps')}, over the limit {w.get('prep_long')}, skipped {w.get('prep_skipped')}; pauses undone {p.get('pauses')}, dialogs closed {p.get('dialogs')}", flush=True)
+        checks.append(('no pause had to be undone, no dialog closed', all(not res['passes'].get(t, {}).get('pauses') and not res['passes'].get(t, {}).get('dialogs') for t in ('C1', 'N', 'C2')), str([(res['passes'].get(t, {}).get('pauses'), res['passes'].get(t, {}).get('dialogs')) for t in ('C1', 'N', 'C2')])))
         checks.append(('results screen says DONE', 'DONE' in txt, txt[:80].replace('\n', ' ')))
         checks.append(('route the same in every pass (marks within 0.05 m)', (res['summary'].get('path_dev_m') or 0) <= 0.05 and res['summary'].get('path_marks', 0) > 20, f"{res['summary'].get('path_dev_m')} m over {res['summary'].get('path_marks')} mark pairs"))
+        if res.get('diag'):
+            print('diagnosis:', json.dumps(res['diag']), *(res.get('beat') or [])[-8:], sep='\n  ', flush=True)
         for t in ('C1', 'N', 'C2'):
-            for k, sg in res['passes'][t]['seg'].items():
+            for k, sg in (res['passes'].get(t, {}).get('seg') or {}).items():
                 checks.append((f'{t} {k}: on the route (largest distance from it)', (sg.get('route_dev_m') or 0) <= 0.05, f"{sg.get('route_dev_m')} m, {sg.get('frames')} frames"))
         if logs:
             print('page errors/warnings (first 8):', *logs[:8], sep='\n  ', flush=True)
         # close the results (the record goes)
         await cdp.js("document.getElementById('gfxcmp-close').click(); 1")
         await cdp.wait_for("!localStorage.getItem('skywright.gfxCompare')", 10, 'the record to go')
-        await asyncio.sleep(3)  # (Chrome writes localStorage to disk a moment later: the Chrome kill after this must not lose it)
-        return orig
+
+
+async def wait_route(cdp, at, what, timeout=600):
+    """Until the banner says the route is at `at` s or more (pass C1's first segment)."""
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        p = await page_js(cdp, PROBE, 10)
+        if p and p.get('route') is not None and p['route'] >= at:
+            return p
+        await asyncio.sleep(0.5)
+    raise AssertionError(f'timed out waiting for {what}')
+
+
+async def after_stop(cdp, orig, name, checks, want_aborted, want_why=None):
+    """A run that was stopped or aborted: back in the hangar, Classic, the settings restored, STOPPED (and why)."""
+    t0 = time.time()
+    while time.time() - t0 < 60:
+        st = await state(cdp)
+        if st and st.get('done'):
+            break
+        await asyncio.sleep(0.25)
+    took = time.time() - t0
+    await cdp.wait_for("!!document.getElementById('gfxcmp-panel') && window.__sky && !window.__sky.F", 120, f'{name}: the results in the hangar')
+    await asyncio.sleep(1)
+    st = await state(cdp) or {}; now = await stored(cdp)
+    txt = await cdp.js("document.getElementById('gfxcmp-panel').innerText")
+    g = await cdp.js("({ r: window.__sky.gfx.renderer, hangar: document.getElementById('hangar-ui').style.display !== 'none', flight: !!window.__sky.F, paused: null })")
+    d = st.get('diag') or {}
+    checks.append((f'{name}: aborted as expected', want_aborted in (st.get('aborted') or ''), f"{st.get('aborted')} ({took:.1f} s after the fault)"))
+    if want_why:
+        checks.append((f'{name}: diagnosis', d.get('why') == want_why, json.dumps(d)[:700]))
+        checks.append((f'{name}: heartbeat kept', len(st.get('beat') or []) > 0, (st.get('beat') or ['none'])[-1]))
+        checks.append((f'{name}: the results show the diagnosis', 'What the flight was doing' in txt, txt[:60].replace('\n', ' ')))
+    checks.append((f'{name}: back in the hangar, no flight, Classic', g['hangar'] and not g['flight'] and g['r'] == 'classic', str(g)))
+    checks.append((f'{name}: settings restored byte for byte', now == orig, 'same' if now == orig else f'{orig} -> {now}'))
+    checks.append((f'{name}: results say STOPPED', 'STOPPED' in txt, txt[:100].replace('\n', ' ')))
+    print(f'  {name}: {st.get("aborted")}; diag {json.dumps(d)[:400]}', flush=True)
+    await cdp.js("document.getElementById('gfxcmp-close').click(); 1")
+    await cdp.wait_for("!localStorage.getItem('skywright.gfxCompare')", 10, 'the record to go')
+
+
+async def fault_runs(a, cdp, orig, out_dir, checks):
+    """--faults: each run started through the hook (the touch start is the full run's), then made to go wrong."""
+    begin = "window.__sky.compare.begin({ yes: true })"
+    # 1. a pause mid-route (the game's pause menu, as the Escape key or the pause button opens it): undone within
+    #    5 s and the route goes on; then the game's clock frozen: aborted with the diagnosis 'stall'
+    print('fault 1: pause mid-route, then the clock frozen', flush=True)
+    await cdp.js(begin, timeout=60)
+    await wait_route(cdp, 6, 'the route (fault 1)')
+    await cdp.js("window.__sky.onAction('pause'); 1"); t0 = time.time()
+    ok = False
+    while time.time() - t0 < 8:
+        p = await page_js(cdp, PROBE, 10)
+        if p and p['paused'] is False:
+            ok = True; break
+        await asyncio.sleep(0.1)
+    took = time.time() - t0
+    t1 = (await page_js(cdp, PROBE, 10) or {}).get('route'); await asyncio.sleep(3); t2 = (await page_js(cdp, PROBE, 10) or {}).get('route')
+    st = await state(cdp) or {}
+    checks.append(('fault 1: the pause undone within 5 s', ok and took <= 5, f'{took:.2f} s'))
+    checks.append(('fault 1: the route goes on after it', t1 is not None and t2 is not None and t2 > t1, f'route {t1} s -> {t2} s'))
+    checks.append(('fault 1: the pause in the log', any('was paused' in l for l in st.get('log') or []), [l for l in st.get('log') or [] if 'paused' in l][:2]))
+    await cdp.js("(() => { const F = window.__sky.F, t = F.t; Object.defineProperty(F, 't', { get: () => t, set() {}, configurable: true }); return t; })()")
+    await after_stop(cdp, orig, 'fault 1 (clock frozen)', checks, 'stood still', 'stall')
+    # 2. the aircraft's step bypassed (the route's pose no longer applied): the diagnosis 'step'
+    print("fault 2: the aircraft's step bypassed", flush=True)
+    await cdp.js(begin, timeout=60)
+    await wait_route(cdp, 4, 'the route (fault 2)')
+    await cdp.js("(() => { const ac = window.__sky.F.ac, s = ac.step; ac.step = function () {}; return 1; })()")
+    await after_stop(cdp, orig, 'fault 2 (step bypassed)', checks, 'step', 'step')
+    # 3. the Android back button mid-route: Stop
+    print('fault 3: the back button mid-route', flush=True)
+    await cdp.js(begin, timeout=60)
+    await wait_route(cdp, 4, 'the route (fault 3)')
+    await cdp.js("window.skywrightBack(); 1")
+    await after_stop(cdp, orig, 'fault 3 (back button)', checks, 'stopped from the back button', 'stopped from the back button')
+    # 4. the Stop button tapped in the warm-up
+    print('fault 4: Stop tapped in the warm-up', flush=True)
+    await cdp.js(begin, timeout=60)
+    await cdp.wait_for("/warming up/.test(document.getElementById('gfxcmp-t')?.textContent || '')", 600, 'the warm-up (fault 4)')
+    await tap(cdp, '#gfxcmp-stop') if a.tablet else await cdp.js("document.getElementById('gfxcmp-stop').click(); 1")
+    await after_stop(cdp, orig, 'fault 4 (Stop button)', checks, 'stopped from the Stop button', 'stopped from the Stop button')
 
 
 async def kill_test(a, chrome_port, profile, origin, out_dir, checks, size):
     proc, ws_url = launch_chrome(chrome_port, profile, size)
     try:
         async with websockets.connect(ws_url, max_size=None, ping_interval=None) as ws:
-            cdp = CDP(ws); await cdp.send('Runtime.enable')
+            cdp = CDP(ws); await cdp.send('Runtime.enable'); await emulate(cdp, a)
             await boot(cdp, origin)
             if await state(cdp):
-                checks.append(('kill test: no record left from the first run', False, 'a record was still there')); return
+                checks.append(('kill test: no record left from the first run', False, f"a record was still there: {json.dumps({k: v for k, v in (await state(cdp) or {}).items() if k in ('id', 'i', 'phase', 'done', 'aborted')})}")); return
             orig = await stored(cdp)
             print('kill test: begin:', await cdp.js('window.__sky.compare.begin({ yes: true })', timeout=60), flush=True)
             t0 = time.time()
@@ -129,9 +280,9 @@ async def kill_test(a, chrome_port, profile, origin, out_dir, checks, size):
     proc, ws_url = launch_chrome(free_port(), profile, size)
     try:
         async with websockets.connect(ws_url, max_size=None, ping_interval=None) as ws:
-            cdp = CDP(ws); await cdp.send('Runtime.enable')
+            cdp = CDP(ws); await cdp.send('Runtime.enable'); await emulate(cdp, a)
             await boot(cdp, origin)
-            await cdp.wait_for("!!document.getElementById('gfxcmp-panel')", 60, 'the results screen after the restart')
+            await cdp.wait_for("!!document.getElementById('gfxcmp-panel') && window.__sky && !window.__sky.F", 180, 'the results screen (in the hangar) after the restart')
             await asyncio.sleep(1)
             st = await state(cdp); now = await stored(cdp); txt = await cdp.js("document.getElementById('gfxcmp-panel').innerText")
             r = await cdp.js('window.__sky.gfx.renderer')
@@ -176,4 +327,9 @@ if __name__ == '__main__':
     ap.add_argument('--size', default='1280x800')
     ap.add_argument('--kill', action='store_true', help='then the watchdog test: Chrome killed mid-pass, restarted')
     ap.add_argument('--timeout', type=float, default=1500, help='seconds the run may take')
+    ap.add_argument('--tablet', action='store_true', help="the tablet's page, settings and saved vehicle; the run started by touch taps")
+    ap.add_argument('--throttle', type=float, default=4, help='--tablet: CPU throttling (x slower)')
+    ap.add_argument('--faults', action='store_true', help='then the fault runs (a pause, a frozen clock, a bypassed step, back, Stop)')
+    ap.add_argument('--only-faults', action='store_true', help='the fault runs only')
+    ap.add_argument('--only-kill', action='store_true', help='with --kill: the kill test only')
     sys.exit(asyncio.run(main(ap.parse_args())))
