@@ -185,7 +185,8 @@ What each port learned, and what it left undone, is in [`layers/notes/`](layers/
   `farfield` (P1): uniform values from Classic's own objects, build-side state mutated in place, streamed records,
   textures, the global slots.
 - [`buildings.md`](layers/notes/buildings.md): `world.towns.city` (P2, part): records instead of three objects, part
-  of a Classic owner, shared vertices, vertex layout on the build side.
+  of a Classic owner, shared vertices, vertex layout on the build side; and (P2b) `world.towns.city.far`, `.sky`,
+  `.furn` and `farCity`: far cells in reserved index room, puts, the skyline, instanced roof furniture, the far city.
 
 - [`water-clouds.md`](layers/notes/water-clouds.md): `world.water`, `world.clouds.mesh`, `world.deck`, `world.rain`,
   `world.snow`, `world.streams.group`, `world.falls.group` (P5b): blend order of blended layers, streamed layout water,
