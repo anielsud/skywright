@@ -188,7 +188,10 @@ async function runAlign(name) {
   B.endRun();
   const hist = {}, histPresent = {}, vsDelta = [];
   let repeats = 0, skips = 0, prev = null, counted = 0, beforeNative = 0;
+  const lastRaf = rafTs.get(base + WARM + n - 1);
   for (const [vs, exp, ds, se, c] of log.frames) {
+    /* Skip warm-up and the native frames after the page stopped sending (they repeat the last counter). */
+    if (vs - off > lastRaf + 1.5 * period) break;
     if (c < base + WARM || c >= base + WARM + n) { prev = c; continue; }
     const t = rafTs.get(c);
     if (t === undefined) continue;
@@ -211,12 +214,13 @@ async function runAlign(name) {
 
 /* ---- compositing / pacing ---- */
 let hudOn = false;
-function hudLoop() {
+function hudLoop(send) {
   const hud = $('hud'), spin = $('spin');
   let k = 0;
   function f(ts) {
     if (!hudOn) return;
     k++;
+    if (send) send(k);
     let s = '';
     for (let i = 0; i < 18; i++) s += 'ALT ' + ((ts * 0.37 + i * 911) % 40000).toFixed(0).padStart(5, ' ') + '  SPD ' + ((k * 3 + i) % 500) + '\n';
     hud.textContent = s;
@@ -259,6 +263,21 @@ async function runPacing(container) {
   out.hud.pageRafIntervalMs = st(iv);
   out.hud.pageLongFrames = iv.filter((x) => x > period * 1.5).length;
   hudOn = false;
+  await sleep(100);
+  /* Same HUD plus a 64 KB packet per frame over the best available transport, as the game would. */
+  const tn = T.sab.ok() ? 'sab' : T.wmp_ab.ok() ? 'wmp_ab' : 'jsi_b64';
+  const u8 = makePacket(65536), dv = new DataView(u8.buffer), base = gseq; gseq += 100000;
+  status('Compositing: ' + container + ', HUD + 64 KB packets over ' + tn + ' (5 s)');
+  B.beginRun(tn, 65536);
+  hudOn = true; hudLoop((k2) => { curSeq = base + k2; stamp(u8, dv, curSeq); T[tn].send(u8); });
+  B.beginFrames();
+  const iv2 = await rafProbe(5000);
+  out.hudPackets = pacingStats(JSON.parse(B.endFrames()));
+  out.hudPackets.transport = tn;
+  out.hudPackets.pageRafIntervalMs = st(iv2);
+  out.hudPackets.pageLongFrames = iv2.filter((x) => x > period * 1.5).length;
+  hudOn = false;
+  B.endRun();
   $('hud').style.display = 'none'; $('spin').style.display = 'none';
   return out;
 }
@@ -327,8 +346,9 @@ function renderTables() {
   }
   h += '</table><h2>Compositing: native frame pacing (ms p50/p90/max, missed vsyncs) and window frames</h2><table><tr><th>container / page</th><th>native interval</th><th>missed</th><th>draw+swap</th><th>window frame</th><th>page rAF</th></tr>';
   for (const p of R.pacing) {
-    for (const k of ['idle', 'hud']) {
+    for (const k of ['idle', 'hud', 'hudPackets']) {
       const x = p[k];
+      if (!x) continue;
       h += '<tr><td>' + p.container + ' / ' + k + '</td><td>' + fmt(x.nativeVsyncIntervalMs, 'p50') + '/' + fmt(x.nativeVsyncIntervalMs, 'p90') + '/' + fmt(x.nativeVsyncIntervalMs, 'max') +
         '</td><td>' + x.nativeMissed + '/' + x.nativeFrames + '</td><td>' + fmt(x.nativeDrawPlusSwapMs, 'p50') + '/' + fmt(x.nativeDrawPlusSwapMs, 'p90') +
         '</td><td>' + x.windowFrames + ' fr, ' + fmt(x.windowFrameTotalMs, 'p50') + '/' + fmt(x.windowFrameTotalMs, 'p90') + '</td><td>' +

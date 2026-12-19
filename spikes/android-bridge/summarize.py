@@ -53,8 +53,10 @@ def main(path):
     print('| container / page | native interval | native missed | draw+swap | window frames, p50 / p90 | page rAF p50 / max (long) |')
     print('|---|---|---|---|---|---|')
     for p in d.get('pacing', []):
-        for k in ('idle', 'hud'):
-            x = p[k]
+        for k in ('idle', 'hud', 'hudPackets'):
+            x = p.get(k)
+            if not x:
+                continue
             pr = x.get('pageRafIntervalMs')
             print('| %s / %s | %s | %d/%d | %s | %d, %s / %s | %s |' % (
                 p['container'], k, trio(x['nativeVsyncIntervalMs']), x['nativeMissed'], x['nativeFrames'], trio(x['nativeDrawPlusSwapMs']),

@@ -22,7 +22,7 @@ MAX_BODY = 50 * 1024 * 1024
 
 
 def safe_name(s, limit=60):
-    s = re.sub(r'[^A-Za-z0-9._-]+', '_', str(s or 'unknown')).strip('._-')
+    s = re.sub(r'\.{2,}', '_', re.sub(r'[^A-Za-z0-9._-]+', '_', str(s or 'unknown'))).strip('._-')
     return (s or 'unknown')[:limit]
 
 

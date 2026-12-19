@@ -22,7 +22,11 @@ or edit the field on the DONE screen, if it changes.
 
 With a cable: `adb install -r app/build/outputs/apk/debug/app-debug.apk`,
 `adb shell am start -n com.skywright.bridgetest/.MainActivity`, and `adb logcat -s BridgeTest`.
-The results file path is logged as `RESULTS_FILE`.
+The results file path is logged as `RESULTS_FILE`. To run only some of the tests, pass
+`--es only sab,wmp_ab,align`. The names are transport ids, reply channel ids, `replies`, `align` and
+`pacing`.
+
+`python3 summarize.py results/<file>.json` prints the Markdown tables.
 
 ## Build
 
@@ -107,7 +111,8 @@ between them in pixels / (width / 120) = the offset in frames.
 
 **3. Compositing.** For `SurfaceView` and then `TextureView`, the test runs 5 s with the page idle
 (a static HUD), then 5 s with the page animating a HUD: 18 lines of changing text, a CSS-rotated and
-scaled element, and the moving bar. It records:
+scaled element, and the moving bar. A third 5 s phase adds a 64 KB packet per frame over the best
+available transport (`sab`, else `wmp_ab`), as the game would. Each phase records:
 - the native vsync intervals and missed vsyncs,
 - the native draw + `eglSwapBuffers` time,
 - the window's `FrameMetrics` `TOTAL_DURATION` (the UI thread and RenderThread work that composites the web view, and the `TextureView`),
@@ -119,6 +124,22 @@ both bars must be visible.
 **4. Touch.** The test injects a tap at the centre of the window through the normal view dispatch
 path (`root.dispatchTouchEvent`). It counts pointer-downs that the page saw and touches that the
 native view saw.
+
+## Results so far (emulator only: these show that things work, not how fast they are on the tablet)
+
+The runs below are on the arm64 Android 15 emulator on an M1 Pro Mac (60 Hz, host GPU). Its
+timings say nothing about the Adreno 619 tablet: the CPU is much faster and the GPU is translated.
+
+- `measured/emulator-webview124-full.*` is the full sequence on the stock WebView 124. `sab` is
+  unsupported there, and the page is not cross-origin isolated, so the timer resolution is 0.1 ms.
+- `measured/emulator-webview124-align.*` reruns the alignment test after a fix to its analysis. The
+  full run's alignment histogram counted, by mistake, the native frames drawn after the page stopped
+  sending; they make the 1-frame tail entries up to 17 vsyncs.
+- `measured/emulator-webview162-subset.*` uses a Chromium tip-of-tree `SystemWebView` (162) put
+  into the emulator. There, `WEB_MESSAGE_SHARED_ARRAY_BUFFER` and the cross-origin isolation
+  allowlist work, so the page is `crossOriginIsolated` and `sab` runs end to end. The page only
+  reached about 5 fps under that WebView in the emulator, so its other numbers (for example
+  `wmp_ab` at about 110 ms) are not meaningful.
 
 ## Files
 
