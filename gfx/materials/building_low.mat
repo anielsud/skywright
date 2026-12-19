@@ -7,6 +7,8 @@
 //                      facade values from the instance table; facade-mode UV scaling, rotation and height shift
 //   BLDG_DAMAGE        damaged buildings: carve (discard) above the damage line and inside hit spheres, char and
 //                      dark; plus the alpha test of the ql2 program
+//   BLDG_NO_GLASS      no coated curtain-wall glass (the game's buildingMaterial without glass: the airport's, P8b,
+//                      program bldg6l2; the city's walls are glass: true)
 //   BLDG_DATA_TEXTURE  window mask / tint weight from the separate tData atlas (ql2); without it they come from
 //                      the colour atlas' alpha (qls2, "small": 1 - 2a and 2a - 1)
 // Snapshot programs -> outputs: bldg6ql2f = FACADE_INSTANCED + BLDG_DAMAGE + BLDG_DATA_TEXTURE (building_low_fdd),
@@ -344,12 +346,14 @@ fragment {
                 diffuseColor.rgb = mix(vec3(0.015), diffuseColor.rgb, pf * (1.0 - winM));
             }
         }
+#if !defined(BLDG_NO_GLASS)
         if (winM > 0.5 && cp.z > 3.5) {
             vec3 tintN = vColor / max(max(vColor.r, vColor.g), max(vColor.b, 1e-3));
             float fres = 1.0 - abs(dot(Ng, V));
             diffuseColor.rgb = vColor * 0.09;
             rad = rad * mix(0.6, 0.12, uDay) + G_LEANK.y * G_LEANSKY * uDay * mix(tintN * 0.35, vec3(0.9), fres * fres * fres) * (0.9 + 0.2 * mix(bh1(vec2(bay.y, seed)), 0.5, pf));
         }
+#endif
         vec3 bLit = vec3(0.0);
         if (fFlood > 0.5) {
             float tvF = vAtl.w > 0.5 ? vMapUv.y - vAtl.w : -3.0, fg = tvF > 0.0 ? 0.8 : mix(1.0, 0.45, smoothstep(-5.0, 0.0, tvF));

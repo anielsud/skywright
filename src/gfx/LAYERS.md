@@ -203,6 +203,10 @@ What each port learned, and what it left undone, is in [`layers/notes/`](layers/
 - [`traffic-airports.md`](layers/notes/traffic-airports.md): `traffic.cars`, `traffic.signals`, `airport.ground`,
   `airport.lights`, `world.papi`, `world.rabbit` (P8): a BatchedMesh as one instanced drawable per geometry, moving
   things pinned for a shot, unnamed Classic owners named by the parity prep, textures painted with `Math.random`.
+- [`airport-area.md`](layers/notes/airport-area.md): `world.airportLOD`, `world.radar`, `world.beacon`, `world.sock`,
+  `world.airfield.signs`, `airport.nameBoard`, `airport.fence`, `traffic.birds`, `traffic.boats`, `traffic.balloons`,
+  `traffic.pattern`, `traffic.heli` (P8b): FarLOD switches made in `update`, static batches with a part table written
+  once, visibility after `Layers.show`.
 
 - [`flora.md`](layers/notes/flora.md): `world.flora.group`, `canopy` (P4): a build side writing into plain stand-ins,
   an offscreen capture (two views, the per-view global slot 3), `uploadImage` after a flush, testing streamed layers.

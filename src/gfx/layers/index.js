@@ -10,6 +10,8 @@ import './sky.js'; // (#642 P5a: world.sky, the sky table and the Low dome)
 import './frameGlobals.js'; // (#642 P1: frame.globals, the frame-wide fog, sun and sky values: the global slots)
 
 import './airport.js'; // (#642 P8: airport.ground, airport.lights: the airfield's paint and point lights)
+import './airportArea.js'; // (#642 P8b: world.airportLOD, world.radar, world.beacon, world.sock, world.airfield.signs, airport.nameBoard, airport.fence: the rest of the airport)
+import './airWater.js'; // (#642 P8b: traffic.birds, traffic.boats, traffic.balloons, traffic.pattern, traffic.heli: air and water traffic)
 import './buildings.js'; // (#642 P2: world.towns.city, the city's buildings at Low)
 import './clouds.js'; // (#642 P5b: world.clouds.mesh, world.deck)
 import './devGrid.js'; // (dev.grid, the demonstration layer)

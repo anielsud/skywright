@@ -64,10 +64,9 @@ needs: [`tools/test/parity_layers/traffic.py`](../../../../tools/test/parity_lay
 - **From high up** World.highHide hides the traffic inside three's scene.onBeforeRender, which New mode never runs: the
   traffic layers read `World.high` themselves.
 
-## Not ported (Classic unchanged; New mode draws nothing for these yet)
+## Not ported here
 
-The terminal area (the shell in the town building material, its far form and the FarLOD switch, `airportLOD`), the
-ground equipment and signs (in the shell's Builder and airportKit.js's sign mesh), the name board, beacon, radar,
-windsock, fence and landside road, the parked planes (parkedBatch.js), the train (none in NYC), birds, boats, balloons,
-the pattern plane and helicopter (farLod.js). Nothing needed editing in the NET_CODE files (airportGround.js,
-airportKit.js): the layers read their objects only.
+Ported since by P8b ([`airport-area.md`](airport-area.md)): the terminal area and its far form, the ground equipment,
+signs, name board, beacon, radar, windsock, fence, the parked planes, birds, boats, balloons, the pattern plane and the
+helicopter. Still not ported: the landside road, the landing-light beams, the train (none in NYC). Nothing needed
+editing in the NET_CODE files (airportGround.js, airportKit.js): the layers read their objects only.
