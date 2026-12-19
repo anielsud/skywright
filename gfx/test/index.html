@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>skygfx test</title>
+<style>
+  body { margin: 0; background: #111; color: #ddd; font: 13px/1.4 ui-monospace, Menlo, monospace; }
+  canvas { display: block; width: 1280px; height: 720px; }
+  #out { padding: 8px 12px; white-space: pre; }
+</style>
+</head>
+<body>
+<canvas id="view" width="1280" height="720"></canvas>
+<div id="out">loading…</div>
+<script type="module">
+/* Render-core test page (gfx/test): N separately transformed meshes (two meshes, two materials, five material
+   instances), animated through one packet per frame; prints the core's draw and triangle counts, the real GL
+   draw calls (counted by wrapping the WebGL context), and the CPU time of gfx.frame() (p50/p90 over FRAMES).
+   ?n=1200&frames=300&warm=30. window.__result holds the numbers; window.__teardown() destroys the core. */
+import { createGfx, SAMPLER, OP } from '../../src/gfx/gfx.js';
+
+const Q = new URLSearchParams(location.search);
+const N = +Q.get('n') || 1200, FRAMES = +Q.get('frames') || 300, WARM = +Q.get('warm') || 30;
+const out = document.getElementById('out'), canvas = document.getElementById('view');
+const say = (s) => { out.textContent = s; };
+
+/* count real GL draw calls (the core's own counts are its bookkeeping; this is what reached WebGL) */
+let glDraws = 0, glTris = 0;
+const P = WebGL2RenderingContext.prototype;
+for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced', 'drawRangeElements']) {
+  const f = P[k];
+  P[k] = function (mode, a, b, c, d, e) {
+    glDraws++;
+    const count = k === 'drawRangeElements' ? c : k.startsWith('drawArrays') ? b : a;
+    const inst = k.endsWith('Instanced') ? (k === 'drawArraysInstanced' ? c : d) : 1;
+    if (mode === 4) glTris += (count / 3) * inst;
+    return f.apply(this, arguments);
+  };
+}
+
+/* ---------------- small maths (column-major) ---------------- */
+function perspective(fovy, aspect, near, far) {
+  const f = 1 / Math.tan(fovy / 2), nf = 1 / (near - far);
+  return [f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) * nf, -1, 0, 0, 2 * far * near * nf, 0];
+}
+function lookAtModel(eye, target, up) { /* camera-to-world */
+  const z = norm(sub(eye, target)), x = norm(cross(up, z)), y = cross(z, x);
+  return [x[0], x[1], x[2], 0, y[0], y[1], y[2], 0, z[0], z[1], z[2], 0, eye[0], eye[1], eye[2], 1];
+}
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const norm = (a) => { const l = Math.hypot(a[0], a[1], a[2]); return [a[0] / l, a[1] / l, a[2] / l]; };
+/* rotation about a unit axis by angle, uniform scale s, translation t, into out[o..o+15] */
+function compose(out, o, axis, ang, s, tx, ty, tz) {
+  const [x, y, z] = axis, c = Math.cos(ang), si = Math.sin(ang), k = 1 - c;
+  out[o] = (c + x * x * k) * s; out[o + 1] = (y * x * k + z * si) * s; out[o + 2] = (z * x * k - y * si) * s; out[o + 3] = 0;
+  out[o + 4] = (x * y * k - z * si) * s; out[o + 5] = (c + y * y * k) * s; out[o + 6] = (z * y * k + x * si) * s; out[o + 7] = 0;
+  out[o + 8] = (x * z * k + y * si) * s; out[o + 9] = (y * z * k - x * si) * s; out[o + 10] = (c + z * z * k) * s; out[o + 11] = 0;
+  out[o + 12] = tx; out[o + 13] = ty; out[o + 14] = tz; out[o + 15] = 1;
+}
+const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
+function half(v) { /* float -> IEEE half (round to nearest, no denormal care needed for UVs) */
+  f32[0] = v; const x = u32[0], s = (x >>> 16) & 0x8000, e = ((x >>> 23) & 0xff) - 127 + 15, m = x & 0x7fffff;
+  if (e <= 0) return s; if (e >= 31) return s | 0x7c00; return s | (e << 10) | ((m + 0x1000) >>> 13);
+}
+
+/* ---------------- meshes ---------------- */
+/* cube, ONE interleaved buffer: position f32x3 (12) | normal i8x4 normalized (4) | uv f16x2 (4) = 20 bytes */
+function cube() {
+  const faces = [[[1, 0, 0], [0, 1, 0], [0, 0, 1]], [[-1, 0, 0], [0, 1, 0], [0, 0, -1]], [[0, 1, 0], [0, 0, 1], [1, 0, 0]],
+                 [[0, -1, 0], [0, 0, -1], [1, 0, 0]], [[0, 0, 1], [0, 1, 0], [-1, 0, 0]], [[0, 0, -1], [0, 1, 0], [1, 0, 0]]];
+  const vb = new ArrayBuffer(24 * 20), dv = new DataView(vb), idx = new Uint16Array(36);
+  let v = 0, i = 0;
+  for (const [n, u, w] of faces) {
+    const base = v;
+    for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const p = [n[0] + a * w[0] + b * u[0], n[1] + a * w[1] + b * u[1], n[2] + a * w[2] + b * u[2]], o = v * 20;
+      dv.setFloat32(o, p[0] * 0.5, true); dv.setFloat32(o + 4, p[1] * 0.5, true); dv.setFloat32(o + 8, p[2] * 0.5, true);
+      dv.setInt8(o + 12, n[0] * 127); dv.setInt8(o + 13, n[1] * 127); dv.setInt8(o + 14, n[2] * 127); dv.setInt8(o + 15, 0);
+      dv.setUint16(o + 16, half((a + 1) / 2), true); dv.setUint16(o + 18, half((b + 1) / 2), true);
+      v++;
+    }
+    /* (w x u) = -n for every face above, so 0-2-1 / 0-3-2 is counter-clockwise seen from outside */
+    idx.set([base, base + 2, base + 1, base, base + 3, base + 2], i); i += 6;
+  }
+  return { vb: new Uint8Array(vb), idx };
+}
+/* octahedron, SEPARATE buffers: position f32x3 in buffer 0, colour u8x4 normalized in buffer 1 (flat faces) */
+function octa() {
+  const P = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+  const F = [[0, 2, 4], [4, 2, 1], [1, 2, 5], [5, 2, 0], [4, 3, 0], [1, 3, 4], [5, 3, 1], [0, 3, 5]];
+  const pos = new Float32Array(24 * 3), col = new Uint8Array(24 * 4), idx = new Uint16Array(24);
+  F.forEach((f, k) => f.forEach((pi, j) => {
+    const v = k * 3 + j; pos.set(P[pi].map((c) => c * 0.7), v * 3);
+    const shade = 0.55 + 0.45 * (k / 7); col.set([255 * shade, 180 * shade, 90 + 120 * (k & 1), 255], v * 4); idx[v] = v;
+  }));
+  return { pos, col, idx };
+}
+function checker(size, a, b, cells) {
+  const d = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) d.set(((((x * cells) / size) | 0) + (((y * cells) / size) | 0)) & 1 ? a : b, (y * size + x) * 4);
+  return d;
+}
+const fetchBytes = async (u) => new Uint8Array(await (await fetch(u)).arrayBuffer());
+const pct = (a, p) => { const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; };
+
+async function main() {
+  const t0 = performance.now();
+  /* ?core=<url of a skygfx.js> loads another build (e.g. a debug one copied under reports/) */
+  const gfx = await createGfx(canvas, Q.get('core') ? { antialias: true, moduleUrl: new URL(Q.get('core'), location.href).href } : { antialias: true });
+  const tInit = performance.now() - t0;
+  const [litBytes, colBytes] = await Promise.all([fetchBytes('materials/test_lit.filamat'), fetchBytes('materials/test_color.filamat')]);
+
+  const c = cube(), o = octa();
+  const meshCube = gfx.createMesh({ vertexCount: 24, indexCount: 36, attributes: [
+      { slot: 'position', buffer: 0, type: 'f32x3', offset: 0, stride: 20 },
+      { slot: 'custom0', buffer: 0, type: 'i8x4', normalized: true, offset: 12, stride: 20 },
+      { slot: 'uv0', buffer: 0, type: 'f16x2', offset: 16, stride: 20 }],
+    buffers: [c.vb], indices: c.idx, aabb: { center: [0, 0, 0], half: [0.5, 0.5, 0.5] } });
+  const meshOcta = gfx.createMesh({ vertexCount: 24, indexCount: 24, attributes: [
+      { slot: 'position', buffer: 0, type: 'f32x3' },
+      { slot: 'color', buffer: 1, type: 'u8x4', normalized: true }],
+    buffers: [o.pos, o.col], indices: o.idx, aabb: { center: [0, 0, 0], half: [0.7, 0.7, 0.7] } });
+
+  const texA = gfx.createTexture({ width: 64, height: 64 }), texB = gfx.createTexture({ width: 64, height: 64 });
+  gfx.textureData(texA, checker(64, [255, 255, 255, 255], [70, 90, 120, 255], 4), { width: 64, height: 64 });
+  gfx.textureData(texB, checker(64, [250, 230, 160, 255], [120, 60, 40, 255], 8), { width: 64, height: 64 });
+
+  const matLit = gfx.createMaterial(litBytes), matCol = gfx.createMaterial(colBytes);
+  const sun = norm([0.4, 0.8, 0.45]), smp = SAMPLER.make({ min: 'linear', mag: 'nearest', wrapS: 'repeat', wrapT: 'repeat' });
+  const lit = [[1, 1, 1, 1], [1, 0.55, 0.45, 1], [0.5, 0.9, 0.6, 1]].map((tint, k) => {
+    const mi = gfx.createInstance(matLit); gfx.setParam(mi, 'tint', 'float4', tint); gfx.setParam(mi, 'sunDir', 'float3', sun);
+    gfx.setTexture(mi, 'albedo', k === 1 ? texB : texA, smp); return mi;
+  });
+  const col = [[1, 1, 1, 1], [0.6, 0.8, 1.2, 1]].map((tint) => { const mi = gfx.createInstance(matCol); gfx.setParam(mi, 'tint', 'float4', tint); return mi; });
+
+  const W = Math.ceil(Math.sqrt(N * 16 / 9)), SP = 2.2, items = [];
+  for (let i = 0; i < N; i++) {
+    const gx = i % W, gz = (i / W) | 0, isCube = (i % 3) !== 2;
+    const id = gfx.createDrawable({ mesh: isCube ? meshCube : meshOcta, mi: isCube ? lit[i % 3 === 0 ? 0 : (gx + gz) % 2 ? 1 : 2] : col[gz % 2] });
+    const ax = norm([Math.sin(i * 1.7), 1 + Math.cos(i * 0.3), Math.sin(i * 0.9)]);
+    items.push({ id, ax, speed: 0.4 + (i % 7) * 0.15, x: (gx - W / 2) * SP, z: (gz - N / W / 2) * SP, ph: i * 0.37, tris: isCube ? 12 : 8 });
+  }
+  const setupErrors = gfx.flush();
+
+  /* error path: destroying a mesh that drawables use must be refused with an event, and nothing else break */
+  const errBefore = gfx.errors.length;
+  gfx.packet.begin(OP.MESH_DESTROY).u32(meshCube).end();
+  const refused = gfx.flush() === 1 && gfx.errors.length === errBefore + 1 && gfx.errors[errBefore].code === 'IN_USE';
+  const refusedMsg = gfx.errors[errBefore]?.message;
+  /* packages Filament would abort on must be refused by the core: not a .filamat, and a wrong material version */
+  const badVersion = litBytes.slice(); badVersion[12] = 81;
+  const e2 = gfx.errors.length;
+  const matJunk = gfx.createMaterial(new Uint8Array(64).fill(7)), matOld = gfx.createMaterial(badVersion);
+  const badMaterialsRefused = gfx.flush() === 2 && gfx.errors.slice(e2).every((e) => e.code === 'VALUE');
+  const badMaterialMsgs = gfx.errors.slice(e2).map((e) => e.message);
+  void matJunk; void matOld; /* (their ids stay allocated in gfx.js: never live in the core) */
+
+  /* ids are dense from 1 in creation order: first half goes as one XFORM_RANGE, second half as an XFORM_LIST */
+  const ids = items.map((it) => it.id), half1 = N >> 1;
+  const listIds = ids.slice(half1);
+  const mats = new Float32Array(N * 16);
+  const proj = perspective(50 * Math.PI / 180, canvas.width / canvas.height, 0.5, 500);
+  const hideSet = ids.slice(0, Math.min(100, N));
+
+  const cpu = [], js = [], interval = [];
+  let f = 0, last = 0, hidden = false, statsAtEnd = null, glAtEnd = null, hiddenDraws = null;
+  const t0Loop = performance.now();
+  await new Promise((done) => {
+    const tick = (now) => {
+      const t = (now - t0Loop) / 1000;
+      const a = performance.now();
+      for (let i = 0; i < N; i++) { const it = items[i]; compose(mats, i * 16, it.ax, t * it.speed + it.ph, 1, it.x, Math.sin(t * 1.3 + it.ph) * 0.4, it.z); }
+      gfx.camera(lookAtModel([Math.sin(t * 0.1) * 12, 26, 40], [0, 0, 2], [0, 1, 0]), proj, 0.5, 500);
+      gfx.clear([0.06, 0.07, 0.09, 1]);
+      gfx.xformRange(ids[0], half1, mats, 0);
+      if (listIds.length) gfx.xformList(listIds, mats.subarray(half1 * 16));
+      if (f % 60 === 0 && f > 0) { hidden = !hidden; gfx.visibility(hideSet, !hidden); }
+      if (f === 61) hiddenDraws = gfx.stats().draws; /* (stats of frame 60, the first with hideSet hidden) */
+      if (f === 5) gfx.drawRange(ids[0], 0, 18); /* first cube: only 3 faces from frame 5 */
+      const b = performance.now();
+      glDraws = 0; glTris = 0;
+      gfx.frame();
+      const e = performance.now();
+      if (f >= WARM) { cpu.push(e - b); js.push(b - a); if (last) interval.push(now - last); }
+      last = now; f++;
+      if (f >= WARM + FRAMES) {
+        /* the last frame: all shown (re-show for the screenshot) */
+        if (hidden) { gfx.visibility(hideSet, true); hidden = false; }
+        glDraws = 0; glTris = 0; gfx.camera(lookAtModel([0, 26, 40], [0, 0, 2], [0, 1, 0]), proj, 0.5, 500); gfx.frame();
+        statsAtEnd = gfx.stats(); glAtEnd = { draws: glDraws, triangles: glTris };
+        done(); return;
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+
+  const gl = canvas.getContext('webgl2'), dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  const r = {
+    n: N, frames: FRAMES, warm: WARM, initMs: +tInit.toFixed(1), setupErrors, errorPathRefused: refused, errorPathMessage: refusedMsg, badMaterialsRefused, badMaterialMsgs,
+    frameCpuMs: { p50: +pct(cpu, 0.5).toFixed(3), p90: +pct(cpu, 0.9).toFixed(3), max: +Math.max(...cpu).toFixed(3) },
+    packetJsMs: { p50: +pct(js, 0.5).toFixed(3), p90: +pct(js, 0.9).toFixed(3) },
+    intervalMs: { p50: +pct(interval, 0.5).toFixed(2), p90: +pct(interval, 0.9).toFixed(2) },
+    core: { draws: statsAtEnd.draws, triangles: statsAtEnd.triangles, drawables: statsAtEnd.drawables, errors: statsAtEnd.errors, frame: statsAtEnd.frame, cpuMsLast: +statsAtEnd.cpuMs.toFixed(3) },
+    hiddenDraws, hiddenExpected: N - hideSet.length,
+    gl: glAtEnd, expectedTriangles: items.reduce((s, it) => s + it.tris, 0) - 6,
+    packetBytes: 16 + 8 + 280 + 8 + 24 + 8 + 8 + 64 * half1 + 8 + 4 + 68 * listIds.length,
+    renderer: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
+    events: gfx.errors.slice(0, 5),
+  };
+  window.__result = r;
+  window.__teardown = () => {
+    try { const rc = gfx.destroy(); return { rc, threw: false, lostContext: canvas.getContext('webgl2')?.isContextLost?.() ?? null }; }
+    catch (err) { return { threw: true, error: String(err && err.stack || err) }; }
+  };
+  say(`DONE  ${N} drawables, ${FRAMES} frames (after ${WARM} warm-up) on ${r.renderer}\n` +
+      `core:  draws ${r.core.draws}  triangles ${r.core.triangles}   (GL saw: draws ${r.gl.draws}  triangles ${r.gl.triangles}; expected triangles ${r.expectedTriangles})\n` +
+      `gfx.frame() CPU ms  p50 ${r.frameCpuMs.p50}  p90 ${r.frameCpuMs.p90}  max ${r.frameCpuMs.max}   |  JS packet build p50 ${r.packetJsMs.p50}  p90 ${r.packetJsMs.p90}  |  rAF interval p50 ${r.intervalMs.p50}\n` +
+      `while ${hideSet.length} hidden: core draws ${hiddenDraws} (expected ${r.hiddenExpected})\n` +
+      `packet ${r.packetBytes} bytes/frame   init ${r.initMs} ms   setup errors ${setupErrors}   error path refused: ${refused} (${refusedMsg})\n` +
+      `bad packages refused: ${badMaterialsRefused} (${badMaterialMsgs.join(' | ')})`);
+  document.title = 'DONE';
+}
+main().catch((e) => { say('FAILED ' + (e.stack || e)); document.title = 'FAILED'; console.error(e); });
+</script>
+</body>
+</html>

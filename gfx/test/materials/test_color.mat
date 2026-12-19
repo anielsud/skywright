@@ -1,0 +1,17 @@
+material {
+    name : sg_test_color,
+    shadingModel : unlit,
+    culling : back,
+    requires : [ color ],
+    parameters : [
+        { type : float4, name : tint }
+    ]
+}
+
+fragment {
+    /* Test page material: unlit vertex colour (ubyte4 normalized in the color slot) times a tint. */
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = vec4(getColor().rgb * materialParams.tint.rgb, 1.0);
+    }
+}

@@ -1,0 +1,354 @@
+/* skygfx.h: the Skywright render core's interface (C ABI). See gfx/INTERFACE.md for the prose.
+
+   One entry point carries everything: a PACKET of RECORDS (sg_submit, sg_frame). The same bytes are meant to
+   cross a web-view-to-native bridge unchanged, so a packet holds no pointers, only little-endian scalars,
+   caller-chosen integer handles and inline data. Nothing here assumes a browser; the browser-only part is
+   sg_web_create (core_web.cpp).
+
+   Status of each record: [IMPL] implemented and exercised by gfx/test, [IMPL-U] implemented but not exercised
+   by the test page, [SPEC] specified only (decoder returns SG_E_UNSUPPORTED). Changing a record's layout is a
+   version bump (SG_VERSION); adding a new op is not. */
+#ifndef SKYGFX_H
+#define SKYGFX_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define SG_VERSION 1u
+#define SG_MAGIC 0x31504753u /* 'SGP1' little-endian */
+
+/* ------------------------------------------------------------------------------------------------
+   Packet = SgPacketHeader + records. Record = SgRecordHeader + payload; payload size is a multiple of 4
+   and records start 4-byte aligned. Everything little-endian. f64 fields are only 4-byte aligned in the
+   packet: the decoder reads them with memcpy. Records apply in order; a bad record is skipped, reported
+   (event SG_EV_ERROR) and the rest still apply.
+   ------------------------------------------------------------------------------------------------ */
+typedef struct SgPacketHeader {
+    uint32_t magic;    /* SG_MAGIC */
+    uint16_t version;  /* SG_VERSION */
+    uint16_t flags;    /* 0 */
+    uint32_t bytes;    /* total, header included */
+    uint32_t records;  /* record count (checked) */
+} SgPacketHeader;      /* 16 bytes */
+
+typedef struct SgRecordHeader {
+    uint16_t op;       /* SgOp */
+    uint16_t flags;    /* op-specific, 0 unless stated */
+    uint32_t size;     /* payload bytes after this header, multiple of 4 */
+} SgRecordHeader;      /* 8 bytes */
+
+/* ------------------------------------------------------------------------------------------------
+   Handles: caller-chosen uint32 ids, one id space per object type, 0 = none. Ids should be dense (the core
+   indexes tables by id; max SG_MAX_ID). An id is live from its CREATE record to its DESTROY record and may be
+   reused by a later CREATE. Creating a live id or using a dead one is an error. Destroying an object that a
+   live object still uses (a mesh or material instance under a drawable, a material with instances, a texture
+   bound to an instance) is refused (SG_E_IN_USE): destroy users first. Because ids are chosen by the caller,
+   creation never needs a reply, so creation streams across a bridge without round trips.
+   ------------------------------------------------------------------------------------------------ */
+#define SG_MAX_ID (1u << 20)
+
+enum SgOp {
+    /* --- resources (creation stream; may also appear in a frame packet) --- */
+    SG_OP_MESH_CREATE        = 0x0101, /* [IMPL]   SgMeshCreate + SgAttrib[attribCount] */
+    SG_OP_MESH_DATA          = 0x0102, /* [IMPL]   SgMeshData + bytes: vertex buffer or index data, at a byte offset (range updates: same op) */
+    SG_OP_MESH_DESTROY       = 0x0103, /* [IMPL-U] SgId (the refusal path is exercised) */
+    SG_OP_TEXTURE_CREATE     = 0x0110, /* [IMPL]   SgTextureCreate (RGBA8 / SRGB8_A8 2D implemented; other formats/kinds SPEC) */
+    SG_OP_TEXTURE_DATA       = 0x0111, /* [IMPL]   SgTextureData + bytes: a region of one level (partial updates: same op) */
+    SG_OP_TEXTURE_DESTROY    = 0x0112, /* [IMPL-U] SgId */
+    SG_OP_TEXTURE_MIPMAPS    = 0x0113, /* [SPEC]   SgId: generate the mip chain on the GPU */
+    SG_OP_MATERIAL_CREATE    = 0x0120, /* [IMPL]   SgId + .filamat bytes (padded to 4; flags = pad byte count) */
+    SG_OP_MATERIAL_PARAM     = 0x0121, /* [IMPL]   SgParamBind + name bytes: bind a caller param id to a parameter name */
+    SG_OP_MATERIAL_COMPILE   = 0x0122, /* [SPEC]   SgMaterialCompile: pre-warm (Material::compile), event SG_EV_COMPILED */
+    SG_OP_MATERIAL_DESTROY   = 0x0123, /* [IMPL-U] SgId */
+    SG_OP_MI_CREATE          = 0x0130, /* [IMPL]   SgMiCreate */
+    SG_OP_MI_PARAM           = 0x0131, /* [IMPL]   SgMiParam + values (frame packets too) */
+    SG_OP_MI_TEXTURE         = 0x0132, /* [IMPL]   SgMiTexture */
+    SG_OP_MI_STATE           = 0x0133, /* [SPEC]   SgMiState: culling, depth write/test, colour write, polygon offset, transparency */
+    SG_OP_MI_DESTROY         = 0x0134, /* [IMPL-U] SgId */
+    SG_OP_DRAWABLE_CREATE    = 0x0140, /* [IMPL]   SgDrawableCreate */
+    SG_OP_DRAWABLE_DESTROY   = 0x0141, /* [IMPL-U] SgId */
+    SG_OP_DRAWABLE_SET_MI    = 0x0142, /* [SPEC]   SgDrawableSetMi: swap material instance (damage swaps, LOD materials) */
+    SG_OP_INSTANCES_CREATE   = 0x0150, /* [SPEC]   SgInstancesCreate: instanced drawable (Filament InstanceBuffer) */
+    SG_OP_INSTANCES_XFORMS   = 0x0151, /* [SPEC]   SgInstancesXforms + f32[16*count]: per-instance local transforms */
+    SG_OP_INSTANCES_COUNT    = 0x0152, /* [SPEC]   SgInstancesCount: instances drawn (<= capacity) */
+    SG_OP_INSTANCES_DESTROY  = 0x0153, /* [SPEC]   SgId */
+    SG_OP_SKIN_CREATE        = 0x0160, /* [SPEC]   SgSkinCreate: bone palette (Filament SkinningBuffer) */
+    SG_OP_SKIN_BONES         = 0x0161, /* [SPEC]   SgSkinBones + f32[16*count] (frame packets too) */
+    SG_OP_SKIN_DESTROY       = 0x0162, /* [SPEC]   SgId */
+    SG_OP_TARGET_CREATE      = 0x0170, /* [SPEC]   SgTargetCreate: offscreen colour (+depth) target */
+    SG_OP_TARGET_DESTROY     = 0x0171, /* [SPEC]   SgId */
+    SG_OP_READBACK           = 0x0172, /* [SPEC]   SgReadback: async pixel read, event SG_EV_READBACK */
+    SG_OP_VIEW_CREATE        = 0x0180, /* [SPEC]   SgViewCreate: extra view (target, scene). View 1 / scene 1 = the screen, implicit */
+    SG_OP_VIEW_DESTROY       = 0x0181, /* [SPEC]   SgId */
+    SG_OP_TILE_BEGIN         = 0x0190, /* [SPEC]   SgTileBegin: following creations belong to tile id; ids offset by bases */
+    SG_OP_TILE_END           = 0x0191, /* [SPEC]   SgId */
+    SG_OP_TILE_DESTROY       = 0x0192, /* [SPEC]   SgId: destroy everything the tile created */
+
+    /* --- per-frame state (the frame packet) --- */
+    SG_OP_CAMERA             = 0x0201, /* [IMPL]   SgCamera */
+    SG_OP_CLEAR              = 0x0202, /* [IMPL]   SgClear */
+    SG_OP_VIEW_LAYERS        = 0x0203, /* [IMPL-U] SgViewLayers: which of the 8 layers a view draws */
+    SG_OP_VIEWPORT           = 0x0204, /* [IMPL-U] SgViewport */
+    SG_OP_XFORM_LIST         = 0x0210, /* [IMPL]   u32 count + SgXform[count] */
+    SG_OP_XFORM_RANGE        = 0x0211, /* [IMPL]   SgXformRange + f32[16*count]: drawables first..first+count-1 */
+    SG_OP_VISIBILITY         = 0x0212, /* [IMPL]   u32 count + u32[count] (drawable id | SG_VISIBLE) */
+    SG_OP_DRAW_RANGE         = 0x0213, /* [IMPL]   SgDrawRange */
+    SG_OP_DRAW_ORDER         = 0x0214, /* [IMPL-U] SgDrawOrder */
+    SG_OP_DRAW_LAYERS        = 0x0215, /* [IMPL-U] SgDrawLayers */
+    SG_OP_GLOBALS            = 0x0220, /* [SPEC]   u32 count + SgGlobal[count]: sun, fog, time, weather... */
+};
+
+/* ---------------- payload structs (all fields 4-byte aligned; sizes fixed by static_assert in core) ---------------- */
+typedef struct SgId { uint32_t id; } SgId;
+
+/* Attribute types: kind << 2 | (components - 1). Our own numbering, mapped to Filament's in the core. */
+enum SgAttribKind { SG_F32 = 0, SG_F16 = 1, SG_I8 = 2, SG_U8 = 3, SG_I16 = 4, SG_U16 = 5, SG_I32 = 6, SG_U32 = 7 };
+#define SG_ATTRIB_TYPE(kind, n) ((uint8_t)(((kind) << 2) | ((n) - 1)))
+enum SgAttribFlags { SG_ATTR_NORMALIZED = 1, SG_ATTR_INTEGER = 2 /* [SPEC] read as int in the shader */ };
+
+/* Vertex slots = Filament's VertexAttribute numbering (stable: it is the shader location). */
+enum SgSlot {
+    SG_SLOT_POSITION = 0, SG_SLOT_TANGENTS = 1, SG_SLOT_COLOR = 2, SG_SLOT_UV0 = 3, SG_SLOT_UV1 = 4,
+    SG_SLOT_BONE_INDICES = 5, SG_SLOT_BONE_WEIGHTS = 6, SG_SLOT_CUSTOM0 = 8 /* .. SG_SLOT_CUSTOM7 = 15 */
+};
+enum SgPrimitive { SG_POINTS = 0, SG_LINES = 1, SG_LINE_STRIP = 3, SG_TRIANGLES = 4, SG_TRIANGLE_STRIP = 5 };
+enum SgIndexType { SG_INDEX_U16 = 1, SG_INDEX_U32 = 2 };
+
+typedef struct SgAttrib {
+    uint8_t slot;      /* SgSlot */
+    uint8_t buffer;    /* vertex buffer index, < bufferCount */
+    uint8_t type;      /* SG_ATTRIB_TYPE */
+    uint8_t flags;     /* SgAttribFlags */
+    uint32_t offset;   /* byte offset of the first element in its buffer; multiple of 4 */
+    uint32_t stride;   /* bytes between elements; multiple of 4; 0 = tightly packed (element size, must be 4n) */
+} SgAttrib;            /* 12 bytes */
+
+typedef struct SgMeshCreate {
+    uint32_t id;
+    uint32_t vertexCount;
+    uint32_t indexCount;     /* required (Filament draws indexed only): non-indexed geometry sends 0..n-1 */
+    uint8_t indexType;       /* SgIndexType */
+    uint8_t primitive;       /* SgPrimitive */
+    uint8_t bufferCount;     /* 1..8 */
+    uint8_t attribCount;     /* 1..16, followed by SgAttrib[attribCount] */
+    float aabbCenter[3];     /* object-space bounds (frustum culling) */
+    float aabbHalf[3];
+} SgMeshCreate;              /* 40 bytes + 12 * attribCount */
+
+#define SG_MESH_INDEX_BUFFER 0xFFu
+typedef struct SgMeshData {
+    uint32_t mesh;
+    uint32_t buffer;         /* vertex buffer index, or SG_MESH_INDEX_BUFFER */
+    uint32_t byteOffset;     /* into that buffer; multiple of 4 */
+    uint32_t byteLength;     /* followed by the bytes, padded to 4 */
+} SgMeshData;                /* 16 bytes + data */
+
+enum SgTexFormat { SG_TEX_RGBA8 = 1, SG_TEX_SRGB8_A8 = 2, SG_TEX_RGBA16F = 3 /* SPEC */, SG_TEX_RGBA32F = 4 /* SPEC */,
+                   SG_TEX_R8 = 5 /* SPEC */, SG_TEX_RG8 = 6 /* SPEC */, SG_TEX_R32F = 7 /* SPEC */, SG_TEX_RGBA32UI = 8 /* SPEC */,
+                   SG_TEX_DEPTH24 = 9 /* SPEC, targets */ };
+enum SgTexKind { SG_TEX_2D = 0, SG_TEX_2D_ARRAY = 1 /* SPEC */, SG_TEX_CUBE = 2 /* SPEC */, SG_TEX_3D = 3 /* SPEC */ };
+typedef struct SgTextureCreate {
+    uint32_t id;
+    uint32_t width, height, depth;  /* depth = layers for arrays, 1 otherwise */
+    uint8_t format;                 /* SgTexFormat */
+    uint8_t kind;                   /* SgTexKind */
+    uint8_t levels;                 /* mip levels, >= 1 */
+    uint8_t usage;                  /* bit 0: render target colour [SPEC], bit 1: imported GL texture [SPEC, web] */
+} SgTextureCreate;                  /* 20 bytes */
+
+/* pixel data layout of TEXTURE_DATA: implied by the texture's format (RGBA8/SRGB8_A8: 4 bytes per texel,
+   rows tightly packed, first row = top of the image as given; no flip). */
+typedef struct SgTextureData {
+    uint32_t texture;
+    uint32_t level;
+    uint32_t x, y, z;
+    uint32_t width, height, depth;
+    uint32_t byteLength;            /* followed by the bytes, padded to 4 */
+} SgTextureData;                    /* 36 bytes + data */
+
+/* Parameter types: our own numbering. */
+enum SgParamType {
+    SG_P_FLOAT = 1, SG_P_FLOAT2 = 2, SG_P_FLOAT3 = 3, SG_P_FLOAT4 = 4,
+    SG_P_INT = 5, SG_P_INT2 = 6, SG_P_INT3 = 7, SG_P_INT4 = 8,
+    SG_P_UINT = 9, SG_P_UINT2 = 10, SG_P_UINT3 = 11, SG_P_UINT4 = 12,
+    SG_P_BOOL = 13, SG_P_MAT3 = 14, SG_P_MAT4 = 15, SG_P_SAMPLER = 16
+};
+typedef struct SgParamBind {
+    uint32_t material;
+    uint32_t param;          /* caller-chosen param id for this material, < 256 */
+    uint32_t nameLength;     /* followed by the UTF-8 name (no terminator), padded to 4 */
+} SgParamBind;               /* 12 bytes + name */
+
+typedef struct SgMaterialCompile { uint32_t material; uint32_t variants; /* 0 = all */ } SgMaterialCompile;
+
+typedef struct SgMiCreate { uint32_t id; uint32_t material; } SgMiCreate;
+
+typedef struct SgMiParam {
+    uint32_t mi;
+    uint16_t param;          /* bound param id */
+    uint8_t type;            /* SgParamType, must match the material's declaration */
+    uint8_t reserved;
+    uint32_t count;          /* array elements (1 for scalars); followed by count values (bool as u32;
+                                mat3 as 9 floats, column-major; mat4 as 16) */
+} SgMiParam;                 /* 12 bytes + values */
+
+/* Sampler bits: min filter (bits 0-2), mag filter (3), wrap s (4-5), wrap t (6-7), wrap r (8-9), anisotropy log2 (10-12) */
+enum SgFilter { SG_NEAREST = 0, SG_LINEAR = 1, SG_NEAREST_MIP_NEAREST = 2, SG_LINEAR_MIP_NEAREST = 3,
+                SG_NEAREST_MIP_LINEAR = 4, SG_LINEAR_MIP_LINEAR = 5 };
+enum SgWrap { SG_CLAMP = 0, SG_REPEAT = 1, SG_MIRROR = 2 };
+typedef struct SgMiTexture {
+    uint32_t mi;
+    uint32_t param;          /* bound sampler param id */
+    uint32_t texture;
+    uint32_t sampler;        /* sampler bits */
+} SgMiTexture;               /* 16 bytes */
+
+enum SgCull { SG_CULL_NONE = 0, SG_CULL_BACK = 1, SG_CULL_FRONT = 2 };
+enum SgMiStateMask { SG_MS_CULL = 1, SG_MS_DEPTH_WRITE = 2, SG_MS_DEPTH_TEST = 4, SG_MS_COLOR_WRITE = 8,
+                     SG_MS_POLY_OFFSET = 16, SG_MS_TRANSPARENCY = 32 };
+typedef struct SgMiState {
+    uint32_t mi;
+    uint32_t mask;           /* which fields apply */
+    uint8_t cull, depthWrite, depthTest, colorWrite;
+    uint8_t transparency;    /* 0 default, 1 two passes back faces first, 2 two passes, one side */
+    uint8_t reserved[3];
+    float polyOffset[2];     /* scale, constant */
+} SgMiState;                 /* 24 bytes */
+
+enum SgDrawableFlags { SG_D_CULLING = 1, SG_D_CAST_SHADOWS = 2, SG_D_RECEIVE_SHADOWS = 4, SG_D_HIDDEN = 8 };
+#define SG_WHOLE 0xFFFFFFFFu
+typedef struct SgDrawableCreate {
+    uint32_t id;
+    uint32_t mesh;
+    uint32_t mi;
+    uint32_t scene;          /* 0 or 1 = the main scene; others [SPEC] */
+    uint32_t offset;         /* first index drawn */
+    uint32_t count;          /* indices drawn; SG_WHOLE = mesh indexCount - offset */
+    uint8_t layers;          /* layer bits (8 layers); 0 is promoted to 1 */
+    uint8_t order;           /* 0..63: channel = order >> 3, priority = order & 7; lower draws first */
+    uint8_t flags;           /* SgDrawableFlags */
+    uint8_t reserved;
+    float xform[16];         /* world-from-object, column-major */
+} SgDrawableCreate;          /* 92 bytes */
+
+typedef struct SgDrawableSetMi { uint32_t drawable; uint32_t mi; } SgDrawableSetMi;
+
+typedef struct SgInstancesCreate { uint32_t id; uint32_t drawable; uint32_t capacity; } SgInstancesCreate;
+typedef struct SgInstancesXforms { uint32_t id; uint32_t first; uint32_t count; } SgInstancesXforms;
+typedef struct SgInstancesCount { uint32_t id; uint32_t count; } SgInstancesCount;
+typedef struct SgSkinCreate { uint32_t id; uint32_t boneCount; } SgSkinCreate;
+typedef struct SgSkinBones { uint32_t id; uint32_t first; uint32_t count; } SgSkinBones;
+typedef struct SgTargetCreate { uint32_t id; uint32_t colorTexture; uint32_t depthTexture; uint32_t samples; } SgTargetCreate;
+typedef struct SgReadback { uint32_t requestId; uint32_t target; uint32_t x, y, width, height; } SgReadback;
+typedef struct SgViewCreate { uint32_t id; uint32_t scene; uint32_t target; uint32_t flags; } SgViewCreate;
+typedef struct SgTileBegin { uint32_t tile; uint32_t meshBase, textureBase, miBase, drawableBase, instancesBase; } SgTileBegin;
+
+typedef struct SgCamera {
+    uint32_t view;           /* 0 or 1 = main view */
+    uint32_t reserved;
+    double worldFromCamera[16]; /* column-major (the camera's model matrix; f64 for large worlds) */
+    double projection[16];      /* column-major, OpenGL clip conventions (as three.js builds them) */
+    double nearFar[2];          /* used by Filament for culling / depth */
+} SgCamera;                     /* 8 + 256 + 16 = 280 bytes */
+
+typedef struct SgClear {
+    uint32_t view;
+    uint32_t flags;          /* bit 0: clear colour, bit 1: discard (no clear, keep nothing) */
+    float rgba[4];           /* written to the target as given (no colour conversion) */
+} SgClear;                   /* 24 bytes */
+
+typedef struct SgViewLayers { uint32_t view; uint32_t layers; } SgViewLayers;
+typedef struct SgViewport { uint32_t view; int32_t x, y; uint32_t width, height; } SgViewport;
+
+typedef struct SgXform { uint32_t drawable; float m[16]; } SgXform;           /* 68 bytes */
+typedef struct SgXformRange { uint32_t first; uint32_t count; } SgXformRange; /* + f32[16*count] */
+#define SG_VISIBLE 0x80000000u
+typedef struct SgDrawRange { uint32_t drawable; uint32_t offset; uint32_t count; } SgDrawRange;
+typedef struct SgDrawOrder { uint32_t drawable; uint32_t order; } SgDrawOrder;
+typedef struct SgDrawLayers { uint32_t drawable; uint32_t layers; } SgDrawLayers;
+
+/* Globals: fixed ids, each a float4. The core writes a changed global into every live material instance whose
+   material declares the matching parameter name (gfx/INTERFACE.md, "Globals"). */
+enum SgGlobalId { SG_G_SUN_DIR = 1, SG_G_SUN_COLOR = 2, SG_G_AMBIENT = 3, SG_G_FOG_COLOR = 4, SG_G_FOG_PARAMS = 5,
+                  SG_G_TIME = 6, SG_G_WEATHER = 7, SG_G_CAMERA_ORIGIN = 8 };
+typedef struct SgGlobal { uint32_t id; float v[4]; } SgGlobal;  /* 20 bytes */
+
+/* ------------------------------------------------------------------------------------------------
+   Errors and events. Every record that fails is skipped and reported as an SG_EV_ERROR event; sg_submit and
+   sg_frame return the number of failed records (negative = the packet itself was rejected). The core never
+   aborts on caller input: it validates before calling Filament (a failed Filament precondition aborts the
+   module in a no-exceptions build).
+   ------------------------------------------------------------------------------------------------ */
+enum SgError {
+    SG_OK = 0,
+    SG_E_PACKET = -1,        /* bad magic/version/size: whole packet rejected */
+    SG_E_RECORD = -2,        /* record size wrong for its op */
+    SG_E_UNKNOWN_OP = -3,
+    SG_E_UNSUPPORTED = -4,   /* op or value specified but not implemented yet */
+    SG_E_ID = -5,            /* id 0 / out of range */
+    SG_E_LIVE = -6,          /* create on a live id */
+    SG_E_DEAD = -7,          /* use of a dead id */
+    SG_E_IN_USE = -8,        /* destroy refused: still referenced */
+    SG_E_VALUE = -9,         /* bad field value (type, count, alignment, range) */
+    SG_E_FILAMENT = -10,     /* Filament refused (e.g. material package invalid) */
+    SG_E_STATE = -11,        /* core not created / already destroyed */
+};
+
+/* Events: a byte stream of SgRecordHeader + payload, core -> caller, drained by sg_events. */
+enum SgEvent { SG_EV_ERROR = 0x0901, SG_EV_READBACK = 0x0902 /* SPEC */, SG_EV_COMPILED = 0x0903 /* SPEC */ };
+typedef struct SgEvError {
+    int32_t code;            /* SgError */
+    uint32_t op;             /* failing record's op */
+    uint32_t record;         /* its index in the packet */
+    uint32_t id;             /* first u32 of its payload (usually the id), 0 if none */
+    uint32_t messageLength;  /* followed by UTF-8, padded to 4 */
+} SgEvError;
+
+/* Stats of the last sg_frame. Counts are the core's own bookkeeping of what it submitted to Filament
+   (visible drawables whose layers the view draws), before Filament's frustum culling. */
+typedef struct SgStats {
+    uint32_t frame;          /* frames rendered */
+    uint32_t rendered;       /* 1 if the last sg_frame drew (Filament may skip a frame when the GPU is behind) */
+    uint32_t drawables;      /* live drawables */
+    uint32_t draws;          /* draw calls submitted last frame */
+    uint32_t triangles;      /* triangles submitted last frame (points/lines count 0) */
+    uint32_t errors;         /* records failed since sg_create */
+    float cpuMs;             /* wall time inside the last sg_frame (apply + render + execute) */
+    float gpuMs;             /* [SPEC] GPU frame time when the platform reports it, else -1 */
+    uint32_t layerDraws[8];  /* draws per layer bit (a drawable on several layers counts in each) */
+    uint32_t layerTriangles[8];
+    float layerGpuMs[8];     /* [SPEC] -1 */
+} SgStats;
+
+/* ---------------- calls ---------------- */
+/* Create the core on an existing GL context / native window. On the web, use sg_web_create instead. */
+int32_t sg_create(void* nativeWindow, uint32_t width, uint32_t height, uint32_t flags);
+/* Tear everything down in dependency order, then Engine::destroy. Safe to call twice. */
+int32_t sg_destroy(void);
+/* Apply a packet. Returns failed record count, or a negative SgError for a rejected packet. */
+int32_t sg_submit(const uint8_t* packet, uint32_t bytes);
+/* Apply a packet (may be null) and render one frame. Same return convention. */
+int32_t sg_frame(const uint8_t* packet, uint32_t bytes);
+/* Copy the last frame's stats. */
+void sg_stats(SgStats* out);
+/* Move up to cap bytes of pending events into out (whole events only). Returns bytes written. */
+uint32_t sg_events(uint8_t* out, uint32_t cap);
+/* Message of the most recent error (UTF-8, NUL-terminated, valid until the next call). */
+const char* sg_last_error(void);
+uint32_t sg_version(void);
+
+#if defined(__EMSCRIPTEN__)
+/* Web only: make a WebGL 2 context on the canvas matching the CSS selector, then sg_create.
+   flags bit 0 antialias (MSAA on the default framebuffer), bit 1 alpha, bit 2 preserveDrawingBuffer. */
+int32_t sg_web_create(const char* canvasSelector, uint32_t width, uint32_t height, uint32_t flags);
+/* Web only: sg_destroy, then release the WebGL context. */
+int32_t sg_web_destroy(void);
+#endif
+
+#ifdef __cplusplus
+}
+#endif
+#endif

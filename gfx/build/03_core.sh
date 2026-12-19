@@ -1,0 +1,42 @@
+#!/bin/bash
+# Build the render core (gfx/core) against the Filament wasm libraries from 02_filament.sh and copy the
+# artifacts to vendor/gfx/ (skygfx.wasm + skygfx.js, an ES module factory). Seconds, incremental by hand:
+# it recompiles the core's few files every time.
+#   OPT=-O3 (default) | -Oz.  FIL_BUILD_TYPE=Debug: -O0 -g against out/wasm-debug, output left in out/core-debug.
+#   SG_DEFS=-DSG_TEST_LEAK: test-only, skips destroying material instances at teardown (leak-report negative test).
+set -euo pipefail
+source "$(dirname "$0")/env.sh"
+source "$EMSDK/emsdk_env.sh" > /dev/null 2>&1
+OPT=${OPT:--O3}
+COPY=1; NDEF=-DNDEBUG   # (must match how the Filament libraries were built: some headers differ under NDEBUG)
+if [ "$FIL_BUILD_TYPE" = Debug ]; then OPT="-O0 -g"; COPY=0; NDEF=; fi   # (debug: stays in $CORE_OUT, vendor/ untouched)
+mkdir -p "$CORE_OUT"
+
+INC=(-I"$FIL_SRC/filament/include" -I"$FIL_SRC/filament/backend/include" -I"$FIL_SRC/libs/utils/include"
+     -I"$FIL_SRC/libs/math/include" -I"$FIL_SRC/libs/filabridge/include")
+CXXFLAGS=(-std=c++20 $OPT -fno-exceptions -fno-rtti -fno-unwind-tables -fno-asynchronous-unwind-tables
+          -ffunction-sections -fdata-sections -Wall -Wno-unused-function $NDEF ${SG_DEFS:-})
+LIBS=("$FIL_WASM/filament/libfilament.a" "$FIL_WASM/filament/backend/libbackend.a"
+      "$FIL_WASM/libs/filabridge/libfilabridge.a" "$FIL_WASM/libs/filaflat/libfilaflat.a"
+      "$FIL_WASM/libs/utils/libutils.a" "$FIL_WASM/libs/math/libmath.a" "$FIL_WASM/third_party/zstd/tnt/libzstd.a")
+EXPORTS='["_sg_version","_sg_create","_sg_destroy","_sg_submit","_sg_frame","_sg_stats","_sg_events","_sg_last_error","_sg_web_create","_sg_web_destroy","_malloc","_free"]'
+
+for f in core core_web; do
+  em++ "${CXXFLAGS[@]}" "${INC[@]}" -c "$GFX_DIR/core/$f.cpp" -o "$CORE_OUT/$f.o"
+done
+# Link settings follow filament.js's (web/filament-js/CMakeLists.txt): WebGL 2 only, FULL_ES3, growable
+# memory; minus embind and the filesystem; plus an ES-module factory so src/gfx/gfx.js can import it.
+em++ $OPT -fno-rtti -fno-exceptions "$CORE_OUT/core.o" "$CORE_OUT/core_web.o" "${LIBS[@]}" \
+  -sUSE_WEBGL2=1 -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sFULL_ES3=1 \
+  -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB \
+  -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createSkyGfx -sENVIRONMENT=web \
+  -sFILESYSTEM=0 -sEXIT_RUNTIME=0 -sASSERTIONS=0 \
+  -sEXPORTED_FUNCTIONS="$EXPORTS" -sEXPORTED_RUNTIME_METHODS='["HEAPU8","UTF8ToString","stringToUTF8","lengthBytesUTF8"]' \
+  -o "$CORE_OUT/skygfx.js"
+
+if [ "$COPY" = 0 ]; then ls -l "$CORE_OUT"/skygfx.*; exit 0; fi
+mkdir -p "$REPO/vendor/gfx"
+cp "$CORE_OUT/skygfx.js" "$CORE_OUT/skygfx.wasm" "$REPO/vendor/gfx/"
+for f in skygfx.wasm skygfx.js; do
+  printf '%-12s %9d raw %9d gzip -9\n' "$f" "$(wc -c < "$REPO/vendor/gfx/$f")" "$(gzip -9c "$REPO/vendor/gfx/$f" | wc -c)"
+done
