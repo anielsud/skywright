@@ -39,8 +39,10 @@ import { LATE, WATER_ORDER } from '../drawOrder.js';
 export const ORDER = { world: 8, water: 16, ground: 24, ordered: 32, transparent: 40, sky: 56, overlay: 63 };
 export const orderOf3 = (renderOrder = 0) => (!renderOrder ? ORDER.world : renderOrder <= WATER_ORDER ? ORDER.water : renderOrder <= LATE ? ORDER.ground
   : renderOrder >= 1e4 ? ORDER.sky : ORDER.ordered + Math.min(7, Math.round(renderOrder)));
-// Layer bits (8 in Filament; the view draws drawable.layers & view.layers): coarse classes, not visibility
-export const BITS = { world: 1, cockpit: 2, hud: 4, debug: 8 };
+// Layer bits (8 in Filament; the view draws drawable.layers & view.layers): coarse classes, not visibility. The view
+// draws all 8; bits 16.. are stats classes besides world (the core counts draws and triangles per bit: SgStats
+// layerDraws / layerTriangles), so a port's figures can be read per sub-layer (#642 P1: the ground's)
+export const BITS = { world: 1, cockpit: 2, hud: 4, debug: 8, ground: 16, tiles: 32, far: 64, layout: 128 };
 // Compiled materials: the owned ones (gfx/materials/*.mat baked into assets/gfx/materials/, #642 S1), and the core's test
 // materials (gfx/test/materials/: development aids only; gfx/ is not in the Android shell's bundled copy,
 // native/scripts/sync-www.mjs copies src, vendor, tex and assets)

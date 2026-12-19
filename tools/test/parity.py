@@ -53,11 +53,19 @@ SHOW_ONLY = """(async (want, sky) => {
   const F = __S.F, T3 = __S.THREE, keep = new Set(want), out = { owners: [], shown: [] };
   const col = new T3.Color().setStyle(sky, T3.SRGBColorSpace);
   F.scene.background = col.clone(); if (F.scene.fog) F.scene.fog.color.copy(col);
+  /* (and what else of the sky table reaches the ground's fog and light (#642 P1): Low's lite fog's horizon ring and zenith
+     (shaders.js FOG_RING, fitted to the table) and envLite's horizon and zenith (World.updateEnv, from World.atmo): the
+     pinned colour in both modes, the lite fog's per-frame sums done again with it. New mode's stand-in sky has no table) */
+  const SH = await import(new URL('src/shaders.js', location.href).href), R = SH.FOG_RING;
+  R.a.copy(col); R.z.copy(col); R.b.setRGB(0, 0, 0); R.k.setRGB(0, 0, 0); R.p.setRGB(0, 0, 0);
+  for (const k of ['horizon', 'zenith']) F.world.atmo?.[k]?.copy?.(col);
+  SH.FOG.envLiteHz.value.copy(col); SH.FOG.envLiteZen.value.copy(col);
+  if (F.scene.fog?.isFogLite) SH.setLiteFog(F.scene.fog.color, __S.rig.cam.position.y);
   if (__S.gfx.renderer === 'classic') {
     const { ownerLabels } = await import(new URL('src/gpuBench.js', location.href).href), lab = ownerLabels([[F.world, 'world.'], [F, 'F.']]);
     const key = (o) => (lab.get(o) || o.name || 'misc_' + o.type).replace(/\\s+/g, '_').slice(0, 40);
     const owners = [...F.scene.children.filter((o) => o !== F.world.group), ...F.world.group.children];
-    for (const o of owners) { if (o.isLight || o.isCamera) continue; const k = key(o); out.owners.push(k); o.visible = keep.has(k); if (o.visible) out.shown.push(k); }
+    for (const o of owners) { if (o.isLight || o.isCamera) continue; const k = key(o); out.owners.push(k); if (!keep.has(k)) o.visible = false; else out.shown.push(k); } /* (a kept owner keeps the game's own visibility: the detail patch hidden from high up stays hidden) */
   } else {
     const L = __S.gfx.core.layers; if (!L) throw new Error('the render core is not running: ' + __S.gfx.core.failed);
     L.only(want); const rep = L.report(); out.owners = Object.keys(rep); out.shown = out.owners.filter((k) => keep.has(k));

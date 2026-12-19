@@ -1,0 +1,85 @@
+// farfield_low.mat: the far terrain (src/farfield.js, the "farfield" program: a MeshStandardMaterial with vertex colours)
+// at Low. Written for #642 P1 from the game's program as three r170 builds it (MeshStandardMaterial, vertexColors,
+// roughness 0.93, metalness 0, Low's envLite sky stand-in and lite fog per vertex) plus farfield.js's own patch: a cell
+// the core map or a streamed tile already draws collapses in the vertex stage (the farMask lookup).
+//
+// VERTEX ATTRIBUTES (game attribute -> Filament slot; padded to 4 bytes on the build side, farfield.js)
+//   position -> POSITION   (FLOAT3)
+//   normal   -> CUSTOM0    (BYTE4 normalized: the game's BYTE3 + a pad byte)
+//   color    -> CUSTOM1    (UBYTE4 normalized: the game's UBYTE3 + a pad byte; linear, as three reads vertex colours)
+//   cell     -> CUSTOM2    (SHORT2: the cell's tile index i, j)
+//
+// VARIABLES (3 of 5)
+//   vFogA  v0  rgb fog transmittance T, w colour r      (per-vertex fog: 6 floats over v0 + v1)
+//   vFogB  v1  rgb fog in-scatter I, w colour g
+//   vN     v2  xyz world normal, w colour b
+//   world position: Filament built-in
+//
+// PARAMETERS
+//   rough float2 (roughness, metalness); farMask sampler (R8, nearest: > 0.6 = drawn elsewhere), farMaskO float4
+//   (xy origin cell, z size in cells); gGlobals: the frame-wide fog, sun, sky light, exposure and envLite (global slots,
+//   SG_GLOBALS 1, CONVENTIONS.md "Global slots")
+
+material {
+    name : farfield_low,
+    shadingModel : unlit,
+    culling : back,
+    depthWrite : true,
+    depthCulling : true,
+    blending : opaque,
+    vertexDomain : object,
+    flipUV : false,
+    requires : [ custom0, custom1, custom2 ],
+    variables : [
+        { name : vFogA, precision : high },
+        { name : vFogB, precision : high },
+        { name : vN, precision : high }
+    ],
+    parameters : [
+        { type : float2, name : rough, precision : high },
+        { type : float4, name : farMaskO, precision : high },
+        { type : sampler2d, name : farMask, format : float, precision : high },
+        { type : sampler2d, name : gGlobals, format : float, precision : high }
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+#define SG_GLOBALS 1
+#include "include/fog_vertex.glsl"
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        /* (farfield.js: a cell already drawn by the core map or a tile collapses: all its vertices on one point, so its
+           triangles have no area and draw nothing) */
+        vec2 cell = getCustom2().xy;
+        vec4 mo = materialParams.farMaskO;
+        if (texture(materialParams_farMask, (cell - mo.xy + 0.5) / mo.z).r > 0.6) material.worldPosition = vec4(0.0, -1.0e5, 0.0, 1.0);
+        highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
+        highp vec3 camU = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
+        highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
+        vec3 fogT, fogI;
+        fogVertex(wpU, camU, viewZ, fogT, fogI);
+        vec3 col = getCustom1().rgb;
+        material.vFogA = vec4(fogT, col.r);
+        material.vFogB = vec4(fogI, col.g);
+        material.vN = vec4(normalize(getWorldFromModelNormalMatrix() * getCustom0().xyz), col.b);
+    }
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+#define SG_GLOBALS 1
+#include "include/light_lambert.glsl"
+#include "include/light_standard.glsl"
+#include "include/output.glsl"
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec3 albedo = vec3(variable_vFogA.w, variable_vFogB.w, variable_vN.w);
+        vec3 nGeo = normalize(variable_vN.xyz);
+        vec3 V = normalize(getWorldCameraPosition() - getWorldPosition());
+        vec3 lit = standardLight(albedo, materialParams.rough.x, materialParams.rough.y, nGeo, nGeo, V, vec3(0.0));
+        material.baseColor = finishColor(lit, variable_vFogA.rgb, variable_vFogB.rgb);
+    }
+}

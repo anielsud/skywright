@@ -27,11 +27,13 @@
 //   uv0, world position: Filament built-ins (the game's vR, vWP, vLayXZ, vGF, vViewPosition)
 //
 // PARAMETERS
-//   emissive float3; rough float2 (roughness, metalness) and envLite/envZen/envGnd (params/standard.params)
+//   emissive float3; rough float2 (roughness, metalness)
 //   rA float4 (rRegion, rWear, rLay, rLW); rB float4 (rYellow, rLit, rCity, rLamp); rDash float4; rTint float3;
-//   uGF float (GROUND_FADE); layWin float4, layBits sampler (LAYOUT_CUT)
+//   uGF float (GROUND_FADE); layWin float4, layBits sampler (float halves; LAYOUT_CUT)
 //   surfTex sampler: the surface grain (the game's rD for tarmac, sD for sidewalks; sRGB, repeat)
-//   ground_real (GROUND_FADE), fog and light parameters: the files in params/. Every variant declares the same list;
+//   ground_real (GROUND_FADE): params/ground_real.params. gGlobals: the core's globals texture; the frame-wide fog,
+//   sun, sky light, exposure and envLite values are global slots (SG_GLOBALS 1, CONVENTIONS.md "Global slots"). Every
+//   variant declares the same list;
 //   the core binds its 1x1 dummy texture to samplers a variant does not read.
 
 material {
@@ -58,17 +60,17 @@ material {
         { type : float3, name : rTint, precision : high },
         { type : float, name : uGF, precision : high },
         { type : float4, name : layWin, precision : high },
-        { type : sampler2d, name : layBits, format : uint, precision : high },
+        { type : sampler2d, name : layBits, format : float, precision : high },
         { type : sampler2d, name : surfTex, format : float, precision : high },
-        ${STD_PARAMS},
+        { type : float2, name : rough, precision : high },
         ${GROUND_PARAMS},
-        ${FOG_PARAMS},
-        ${LIGHT_PARAMS}
+        { type : sampler2d, name : gGlobals, format : float, precision : high }
     ],
     variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
 }
 
 vertex {
+#define SG_GLOBALS 1
 #include "include/fog_vertex.glsl"
 
     void materialVertex(inout MaterialVertexInputs material) {
@@ -88,6 +90,7 @@ vertex {
 fragment {
     precision highp float;
     precision highp int;
+#define SG_GLOBALS 1
 #include "include/light_lambert.glsl"
 #include "include/light_standard.glsl"
 #include "include/output.glsl"

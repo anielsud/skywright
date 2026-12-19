@@ -1,0 +1,78 @@
+// The streamed terrain tiles' draw side for the render core (#642 P1): world.tiles.group, the endless land round the
+// core terrain (src/tiles.js), with the owned terrain material's layout variant (terrain_low_layout: Classic's
+// terrainMaterial(maps, true) clipped by the layout, terrain3-real-lean|layout3).
+//
+// Build side (shared): TerrainTiles.build meshes a tile and bakes its albedo / normal maps, time-sliced as before. In New
+// mode it makes no three geometry, material or textures: it leaves the arrays on the tile (tile.draw: positions with
+// the skirts, indices, the two RGBA maps), and this file hands them to the core when the tile is built (onTile, and
+// the tiles already built when the flight starts), then drops them (tile.draw = null): nothing keeps a CPU copy of a
+// tile's vertices or maps for drawing (its heights, tile.H, stay: physics and sampling read them). A dropped tile's
+// core objects are destroyed.
+// Per frame, what three's renderer and the layout did with the tiles' meshes:
+//   - the layout's cover (layout/runtime.js cover: a mesh wholly under drawn layout chunks is not drawn): the same test
+//     (Layout.drawnOver over the tile's square) whenever the layout's drawn chunks change (maskVer);
+//   - the shared uniforms (satellite colour balance, layout window, tubes) as parameters when they change (groundKit.js).
+import * as THREE from 'three';
+import { registerLayer, ORDER, BITS } from '../layers.js';
+import { kitFor, terrainParams } from './groundKit.js';
+
+const NO_SKIP = new THREE.Vector4(1e9, 1e9, -1e9, -1e9), NO_COVER = new THREE.Vector3(0, 0, 0);
+
+registerLayer({
+  id: 'world.tiles.group', views: ['flight'], order: ORDER.ground, bits: BITS.world | BITS.tiles,
+  async create(ctx) {
+    const W = ctx.flight?.world, T = W?.tiles; if (!T) return;
+    const kit = (ctx.kit = kitFor(ctx).acquire()); ctx.matId = await ctx.material('terrain_low_layout');
+    ctx.T = T; ctx.W = W; ctx.live = new Map(); /* tile -> { mesh, mi, draw, alb, nor, box, vis } */ ctx.mask = -1;
+    // (the uniforms a tile's three material had: the World's detail uniforms, the tile's own maps' origin and span, no
+    // shadow (white, off), no skip rectangle, no city paving)
+    ctx.U = (d) => ({ ...W.detailU, tOrig: { value: new THREE.Vector2(...d.orig) }, tSpan: { value: d.span }, sOrig: { value: new THREE.Vector2(...d.orig) }, sSpan: { value: d.span },
+      shadowOn: { value: 0 }, skipRect: { value: NO_SKIP }, shadowTex: { value: T.white }, coverTex: { value: T.white }, coverR: { value: NO_COVER } });
+    for (const t of T.tiles.values()) add(ctx, t);
+    ctx.sub = (t, on) => (on ? add(ctx, t) : drop(ctx, t)); T.onTile(ctx.sub);
+  },
+  update(ctx) {
+    if (!ctx.live) return; const kit = ctx.kit, L = ctx.W.layout, g = ctx.gfx;
+    const recover = L && L.maskVer !== ctx.mask; if (recover) ctx.mask = L.maskVer;
+    for (const [t, r] of ctx.live) {
+      if (ctx.T.tiles.get(ctx.T.key(t.i, t.j)) !== t) { drop(ctx, t); continue; } /* (replaced by a rebuild at another detail: TerrainTiles.update drops the old one without a note) */
+      if (t.draw) upload(ctx, t, r); /* (a tile built again in place) */
+      r.ok = terrainParams(kit, r.mi, r.mat);
+      if (recover || r.cov === undefined) r.cov = !!L?.mats && L.drawnOver(t.x0, t.z0, t.x0 + ctx.T.size, t.z0 + ctx.T.size);
+      const vis = ctx.on && r.ok && !r.cov; if (vis !== r.vis) { g.visibility([r.draw], vis); r.vis = vis; }
+    }
+  },
+  dispose(ctx) {
+    const S = ctx.T?.tileSubs, i = S ? S.indexOf(ctx.sub) : -1; if (i >= 0) S.splice(i, 1);
+    if (ctx.live) for (const t of [...ctx.live.keys()]) drop(ctx, t);
+    ctx.kit?.release();
+  },
+});
+
+// a built tile in (open water has nothing to draw: no tile.draw)
+function add(ctx, t) {
+  if (!t.draw || ctx.live.has(t)) return;
+  const r = { mi: ctx.gfx.createInstance(ctx.matId), vis: null, cov: undefined };
+  ctx.live.set(t, r); upload(ctx, t, r);
+}
+// the tile's arrays to the core, then let go
+function upload(ctx, t, r) {
+  const g = ctx.gfx, kit = ctx.kit, d = t.draw; t.draw = null;
+  if (r.draw) { g.destroyDrawable(r.draw); g.destroyMesh(r.mesh); g.destroyTexture(r.alb); g.destroyTexture(r.nor); }
+  const n = d.pos.length / 3; let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+  for (let i = 0; i < d.pos.length; i += 3) { const x = d.pos[i], y = d.pos[i + 1], z = d.pos[i + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+  r.mesh = g.createMesh({ vertexCount: n, indexCount: d.idx.length, indexType: d.idx instanceof Uint32Array ? 'u32' : 'u16', attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }],
+    buffers: [d.pos], indices: d.idx, aabb: { center: [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2], half: [(x1 - x0) / 2 + 1, (y1 - y0) / 2 + 1, (z1 - z0) / 2 + 1] } });
+  // (the maps as World.dataTex makes them: RGBA8, the albedo sRGB, linear mips, anisotropy 8 capped as Low caps it)
+  const levels = Math.floor(Math.log2(d.TW)) + 1, mk = (data, fmt) => { const id = g.createTexture({ width: d.TW, height: d.TW, format: fmt, levels }); g.textureData(id, data, { width: d.TW, height: d.TW }); g.generateMipmaps(id); return id; };
+  r.alb = mk(d.alb, 'srgba8'); r.nor = mk(d.nor, 'rgba8');
+  kit.note(d.pos.byteLength + d.idx.byteLength + d.alb.byteLength + d.nor.byteLength);
+  // a stand-in material: what terrainParams reads (userData.U), with the tile's maps as three textures it binds by id
+  const U = ctx.U(d); U.albedoTex = { value: { coreId: r.alb } }; U.normTex = { value: { coreId: r.nor } };
+  r.mat = { userData: { U }, emissive: null }; kit.forget(r.mi);
+  r.draw = g.createDrawable({ mesh: r.mesh, mi: r.mi, order: ORDER.ground, layers: BITS.world | BITS.tiles, hidden: true }); r.vis = false;
+}
+function drop(ctx, t) {
+  const r = ctx.live.get(t); if (!r) return; ctx.live.delete(t); t.draw = null;
+  const g = ctx.gfx; g.destroyDrawable(r.draw); g.destroyInstance(r.mi); g.destroyMesh(r.mesh); g.destroyTexture(r.alb); g.destroyTexture(r.nor); ctx.kit.forget(r.mi);
+}

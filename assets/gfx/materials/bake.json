@@ -14,7 +14,7 @@
     "BLDG_DATA_TEXTURE": 0,
     "FACADE_INSTANCED": 0
    },
-   "hash": "ff219a1bda7053707805b7291de33efc0da8a60f2762a850369e652b55819018",
+   "hash": "ce2bedeb196341c6674c06ec1c49c3160aa0df7a9fb051fc71295c9bf569bb5b",
    "source": "gfx/materials/building_low.mat"
   },
   "building_low_f": {
@@ -24,7 +24,7 @@
     "BLDG_DATA_TEXTURE": 0,
     "FACADE_INSTANCED": 1
    },
-   "hash": "1fff62af71cb7dc5c7fa6c6325783fed530073578b4c4ef938a35a00114d136c",
+   "hash": "ee222ceb9c195e68d33ec98045585a865776685af0b7af1840c94de2eb09050e",
    "source": "gfx/materials/building_low.mat"
   },
   "building_low_fdd": {
@@ -34,8 +34,14 @@
     "BLDG_DATA_TEXTURE": 1,
     "FACADE_INSTANCED": 1
    },
-   "hash": "db843774f28163395925943b937e57e02ac5fe7a6480f70394422c605b5c65bc",
+   "hash": "f5cf56e04d99dee0a3c4e830650464cab90220ff870b83efa2f6f3c6d82db65d",
    "source": "gfx/materials/building_low.mat"
+  },
+  "farfield_low": {
+   "bytes": 13628,
+   "defines": {},
+   "hash": "6559a99db9d445c862ff0e9f061fe7674a0ba3312522bc918c64fbebd3c2a69c",
+   "source": "gfx/materials/farfield_low.mat"
   },
   "road_low": {
    "bytes": 16053,
@@ -44,7 +50,7 @@
     "MARKS_FORM": 0,
     "ROAD_MARKS": 0
    },
-   "hash": "2f3d1bd689a1081601f0b39d20687ed5315173f23072dd823904a3facb86b0f3",
+   "hash": "e251193d9d0176d0a30dce80b60e16d520bfe7439da03796454111a79f9f06df",
    "source": "gfx/materials/road_low.mat"
   },
   "road_low_fade": {
@@ -54,7 +60,7 @@
     "MARKS_FORM": 0,
     "ROAD_MARKS": 0
    },
-   "hash": "5b3307c95169a10ee381d6ec6ee27f90346123117fa899d8094e2ffccce1b81a",
+   "hash": "58050306b028a9cde8bab80a16e8b6661157f494f10cdbbf70cc3f493b57ef21",
    "source": "gfx/materials/road_low.mat"
   },
   "road_low_marks": {
@@ -64,7 +70,7 @@
     "MARKS_FORM": 4,
     "ROAD_MARKS": 1
    },
-   "hash": "c9013b0624d22083c90146f46f7f8c9bb0154512eedb2e5ed536567d70e0b2cd",
+   "hash": "30d4bb3d3a42c999aebe84951dacdaa6b89ddefb82fc05c0d5dd6d0ba761f99f",
    "source": "gfx/materials/road_low.mat"
   },
   "road_low_marks_cand_a": {
@@ -74,7 +80,7 @@
     "MARKS_FORM": 1,
     "ROAD_MARKS": 1
    },
-   "hash": "70db1e27211851bc83b9e8ebd5cd950ba6a0b3942e7214d323062264437a82b1",
+   "hash": "93ef6268833c0d16ceb8d9a38f3a59281bad4188ac155e567b61764f8c8651eb",
    "source": "gfx/materials/road_low.mat"
   },
   "road_low_marks_cand_b": {
@@ -84,7 +90,7 @@
     "MARKS_FORM": 2,
     "ROAD_MARKS": 1
    },
-   "hash": "e0ba423aa8eee51f6be0d910b7fd14ffe3a12d5aa63b9e22284696dfda88e98c",
+   "hash": "18452ec76db691e2cc1d8f5f04eaa3491a0af0e54d078f44f13ffd57fc1ce139",
    "source": "gfx/materials/road_low.mat"
   },
   "road_low_marks_cand_c": {
@@ -94,64 +100,77 @@
     "MARKS_FORM": 3,
     "ROAD_MARKS": 1
    },
-   "hash": "e0d9b8190e5626f6a0375991a0e6681c6f9bb8983837a24a3cc92a1206afb6e5",
+   "hash": "368cc21c7cd5dfed386d26dafcb3168980b661cebc5ab1153984ab5e29261102",
    "source": "gfx/materials/road_low.mat"
   },
   "street_low_tarmac": {
-   "bytes": 26993,
+   "bytes": 25000,
    "defines": {
     "GROUND_FADE": 0,
     "LAYOUT_CUT": 1,
     "STREET_TARMAC": 1
    },
-   "hash": "d0338df78cf6a5254ca1f08dd8e956f09f2445b22fe6866d70953919d39b31ae",
+   "hash": "0be91e257f6b131c8050de5aebbccd6728fd076a411fc1123e50e392f20ad650",
    "source": "gfx/materials/street_low.mat"
   },
   "street_low_walk": {
-   "bytes": 21662,
+   "bytes": 19706,
    "defines": {
     "GROUND_FADE": 0,
     "LAYOUT_CUT": 1,
     "STREET_TARMAC": 0
    },
-   "hash": "35dc0560d1f9c0dfca140e7c61868b87c5a6155148d13aaa7d8e4d39383fe0a7",
+   "hash": "0cd4118995a70e1ea8cf11869d78e6d695397187bb3ae874ee2429a79f77b3e5",
    "source": "gfx/materials/street_low.mat"
   },
   "street_low_walkfade": {
-   "bytes": 27861,
+   "bytes": 26111,
    "defines": {
     "GROUND_FADE": 1,
     "LAYOUT_CUT": 0,
     "STREET_TARMAC": 0
    },
-   "hash": "f46a67df9591526c6eb5148a1f0cc2ee4cd535bb352318001c80ad29ab6cf630",
+   "hash": "85bcc3ce3b1d5d6bad63f867d237aaaea43d11fc2c7a55e529f965b5e77b33bf",
    "source": "gfx/materials/street_low.mat"
   },
   "terrain_low": {
-   "bytes": 29923,
+   "bytes": 28446,
    "defines": {
+    "LAYOUT_CUT": 0,
     "TERRAIN_LAYOUT": 0,
     "TERRAIN_ROT": 0
    },
-   "hash": "9e8ba16ef7ae1501dab26705cb1dd080461efc649b12e82a8e094cd39eede67a",
+   "hash": "758417abcdf6a49080a570f1b74dde92639f342637c7c582aa7c2301e429746a",
+   "source": "gfx/materials/terrain_low.mat"
+  },
+  "terrain_low_detail": {
+   "bytes": 29857,
+   "defines": {
+    "LAYOUT_CUT": 1,
+    "TERRAIN_LAYOUT": 0,
+    "TERRAIN_ROT": 0
+   },
+   "hash": "0a038ad81941024cfb81741d5bd5cf8e27101f6a1e16a6f725569c6c807b068b",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_layout": {
-   "bytes": 32053,
+   "bytes": 30321,
    "defines": {
+    "LAYOUT_CUT": 0,
     "TERRAIN_LAYOUT": 1,
     "TERRAIN_ROT": 0
    },
-   "hash": "fc4eed441232fc984e5778ba97ab27cc15ec7a67a1b641837fa8694c85f30bd2",
+   "hash": "0071b8bdb99fdcbf02fcddfcf47c7caac38230e3b7e0dccbaa5376d02f9ec5a4",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_rot": {
-   "bytes": 30100,
+   "bytes": 28621,
    "defines": {
+    "LAYOUT_CUT": 0,
     "TERRAIN_LAYOUT": 0,
     "TERRAIN_ROT": 1
    },
-   "hash": "92431adf6c0d90dcc5f714b3cd1f18addbaac1f8a8e67de85b2e74cd5a63bef2",
+   "hash": "bf8c9078116f798ad2233079564819d65418668a56d5e8f382acbf4f117aaa42",
    "source": "gfx/materials/terrain_low.mat"
   }
  }
