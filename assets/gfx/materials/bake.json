@@ -97,6 +97,18 @@
    "hash": "e0d9b8190e5626f6a0375991a0e6681c6f9bb8983837a24a3cc92a1206afb6e5",
    "source": "gfx/materials/road_low.mat"
   },
+  "sky_low": {
+   "bytes": 12548,
+   "defines": {},
+   "hash": "dd32086f121efcb35189d0a26f4cd1fc59ec3b1dda71a2aa39857af6b8165c22",
+   "source": "gfx/materials/sky_low.mat"
+  },
+  "sky_lut": {
+   "bytes": 8206,
+   "defines": {},
+   "hash": "f50279c1f137607dbaf3fea193bca64c480fb93b2591d9b7c461f470ca94bb3c",
+   "source": "gfx/materials/sky_lut.mat"
+  },
   "street_low_tarmac": {
    "bytes": 26993,
    "defines": {

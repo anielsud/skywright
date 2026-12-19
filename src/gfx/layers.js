@@ -36,11 +36,15 @@ import { LATE, WATER_ORDER } from '../drawOrder.js';
 // order (drawOrder.js, main.js setOpaqueSort): the opaque world first (renderOrder 0: buildings, trees, vehicles), then
 // the water (WATER_ORDER), then the ground (LATE: terrain, roads, the layout's surfaces), then anything with an order
 // of its own (renderOrder 1..), the sky last (renderOrder 1e4), overlays (cockpit HUD, debug on top) after it.
-export const ORDER = { world: 8, water: 16, ground: 24, ordered: 32, transparent: 40, sky: 56, overlay: 63 };
+/* (the sky, 47: last of channel 5's opaque draws, so before every blended draw of that channel; blended draws must share
+   channel 5 with it, INTERFACE.md section 7: a blended draw in an earlier channel writes no depth and the sky paints over it) */
+export const ORDER = { world: 8, water: 16, ground: 24, ordered: 32, transparent: 40, sky: 47, overlay: 63 };
 export const orderOf3 = (renderOrder = 0) => (!renderOrder ? ORDER.world : renderOrder <= WATER_ORDER ? ORDER.water : renderOrder <= LATE ? ORDER.ground
   : renderOrder >= 1e4 ? ORDER.sky : ORDER.ordered + Math.min(7, Math.round(renderOrder)));
 // Layer bits (8 in Filament; the view draws drawable.layers & view.layers): coarse classes, not visibility
-export const BITS = { world: 1, cockpit: 2, hud: 4, debug: 8 };
+/* (offscreen, offscreenHigh: drawn only by a layer's own offscreen views, never by the screen's view 1: bake passes'
+   full-screen quads, two so that two passes in one frame don't draw each other's: src/gfx/layers/sky.js) */
+export const BITS = { world: 1, cockpit: 2, hud: 4, debug: 8, offscreenHigh: 64, offscreen: 128 };
 // Compiled materials: the owned ones (gfx/materials/*.mat baked into assets/gfx/materials/, #642 S1), and the core's test
 // materials (gfx/test/materials/: development aids only; gfx/ is not in the Android shell's bundled copy,
 // native/scripts/sync-www.mjs copies src, vendor, tex and assets)

@@ -12,7 +12,7 @@
 //   4. each live layer's per-frame records (layers.js: update hooks);
 // and keeps the core's stats for flight_perf.
 import { createGfx } from './gfx.js';
-import { Layers } from './layers.js';
+import { Layers, BITS } from './layers.js';
 import './layers/index.js'; // (the layers' draw sides register themselves)
 
 export async function startCore(canvas, { antialias = true } = {}) {
@@ -21,7 +21,7 @@ export async function startCore(canvas, { antialias = true } = {}) {
   /* (the view draws every layer bit. The vendored core counts with a view mask of 0xFF but leaves Filament's View at
      its default, bit 1 only, until a VIEW_LAYERS record: without this, a drawable on any other bit is counted in the
      stats and never drawn. Harmless once the core sets the mask at create) */
-  gfx.viewLayers(0xff);
+  gfx.viewLayers(0xff & ~(BITS.offscreen | BITS.offscreenHigh)); /* (every bit but the offscreen passes': layers.js BITS) */
   return new CoreLoop(canvas, gfx);
 }
 

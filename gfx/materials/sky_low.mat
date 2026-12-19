@@ -1,0 +1,149 @@
+// sky_low.mat: the sky dome at Low (src/sky.js skyMaterial with lean and the world's FogLite: SKY_LEAN, fogLite 1).
+//
+// Converted once from src/sky.js skyMaterial (the World's sky, World.buildSky: a 1000 m SphereGeometry 96 x 48 drawn
+// from inside, after the opaque world, at the far plane), then owned here. The sky's colour (the table, the darker
+// haze below the horizon, the moonlit tint, and Low's fog colour below the horizon) is worked out per vertex and
+// interpolated, as the game does at Low; the moon disc and its glow (src/moon.js MOON_GLSL), the stars and the sun
+// disc are per pixel. Tone mapping and sRGB encoding as three's tonemapping_fragment / colorspace_fragment
+// (include/output.glsl). Dropped: the cirrus layer (Low has none: quality low cirrus false), and from the view from
+// space (space > 0, space.js, from 5 km up) the planet below the horizon (skyLookFull, the Earth imagery, the cloud sea,
+// the ground map): not ported yet. Kept from it: the table baked from the camera's height (the layer's), the stars by
+// daylight and the glare round the sun.
+//
+// GEOMETRY: device domain. POSITION is the dome's vertex (the sphere's, radius 1000: its direction is what matters);
+// the clip position is clipFromDir * position, where clipFromDir is the camera's projection times its view rotation
+// (no translation: the dome rides with the camera) with the z row set to (0, 0, 0, 1). Filament's device domain then
+// puts every vertex at the far plane (reversed-Z depth 0, as its full-screen sky test does), so the depth test passes
+// only where nothing was drawn: three's gl_Position.z = w with LessEqual.
+//
+// VERTEX ATTRIBUTES: position -> POSITION (FLOAT3)
+// VARIABLES (2 of 5)
+//   vDir  v0  xyz the dome position (normalised per pixel)
+//   vCol  v1  rgb the sky's colour per vertex (SKY_LEAN's vCol)
+// PARAMETERS
+//   clipFromDir mat4 (above); skyLUT sampler (the table: RGBA16F 192x320, linear, repeat in u)
+//   sunDir float3, sunDisc float3, stars float, grey float, greyCol float3, uTime float, space float (0 here)
+//   moonDir, moonLit, moonCol, moonGlow, moonSky float3; moonR float; moonTex sampler (sRGB)
+//   exposure float (three's toneMappingExposure)
+//   fog parameters (params/fog.params): fogLiteColor() only (fogSun, fogLA, fogLB, fogLC, fogLP, fogLZ, fogLGlow,
+//   fogLSF.xy), as setLiteFog (src/shaders.js) leaves them each frame
+
+material {
+    name : sky_low,
+    shadingModel : unlit,
+    vertexDomain : device,
+    blending : opaque,
+    depthWrite : false,
+    depthCulling : true,
+    culling : none,
+    flipUV : false,
+    variables : [
+        { name : vDir, precision : high },
+        { name : vCol, precision : high }
+    ],
+    parameters : [
+        { type : mat4, name : clipFromDir, precision : high },
+        { type : sampler2d, name : skyLUT, format : float, precision : high },
+        { type : float3, name : sunDir, precision : high },
+        { type : float3, name : sunDisc, precision : high },
+        { type : float, name : stars, precision : high },
+        { type : float, name : grey, precision : high },
+        { type : float3, name : greyCol, precision : high },
+        { type : float, name : uTime, precision : high },
+        { type : float, name : space, precision : high },
+        { type : float3, name : moonDir, precision : high },
+        { type : float3, name : moonLit, precision : high },
+        { type : float3, name : moonCol, precision : high },
+        { type : float3, name : moonGlow, precision : high },
+        { type : float3, name : moonSky, precision : high },
+        { type : float, name : moonR, precision : high },
+        { type : sampler2d, name : moonTex, format : float, precision : high },
+        { type : float, name : exposure, precision : high },
+        ${FOG_PARAMS}
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+#include "include/fog_vertex.glsl"
+
+    const float SKY_V = 0.600000, SKY_VMAX = 0.598437;
+    vec3 skyLook(vec3 d) {
+        float u = atan(d.z, d.x) * 0.1591549 + 0.5;
+        return textureLod(materialParams_skyLUT, vec2(u, min((0.5 + 0.5 * sqrt(clamp(d.y, 0.0, 1.0))) * SKY_V, SKY_VMAX)), 0.0).rgb;
+    }
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec3 position = getPosition().xyz;
+        material.clipSpaceTransform = materialParams.clipFromDir;
+        material.vDir = vec4(position, 0.0);
+        vec3 d = normalize(position);
+        vec3 col = skyLook(d) * (1.0 - clamp(-d.y * 6.0, 0.0, 1.0) * 0.45);
+        col += materialParams.moonSky * (0.6 + 0.8 * (1.0 - abs(d.y))) * (1.0 - materialParams.space);
+        float s = max(dot(d, materialParams.fogSun.xyz), 0.0), s2 = s * s, s4 = s2 * s2, s8 = s4 * s4, s16 = s8 * s8;
+        vec3 ft = fogLiteColor(d, s8 * 0.55 + s16 * s16 * s16 * 0.6);
+        material.vCol = vec4(mix(col, ft, smoothstep(0.0, -0.012, d.y)), 0.0);
+    }
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+#include "include/output.glsl"
+
+    float moonMask = 0.0;
+    vec3 moonDisc(vec3 d) {
+        vec3 moonDir = materialParams.moonDir, moonLit = materialParams.moonLit;
+        float moonR = materialParams.moonR, space = materialParams.space;
+        float cm = dot(d, moonDir);
+        if (cm < 0.9) return vec3(0.0);
+        vec3 rt = normalize(cross(moonDir, abs(moonDir.y) > 0.99 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0))), up = cross(rt, moonDir);
+        vec2 q = vec2(dot(d, rt), dot(d, up)) / moonR;
+        float ang = acos(clamp(cm, -1.0, 1.0)) / moonR;
+        float r = length(q), aa = max(fwidth(r), 0.002);
+        float m = smoothstep(1.0, 1.0 - aa * 1.5, r);
+        vec3 c = materialParams.moonGlow * (exp(-max(ang - 1.0, 0.0) * 1.2) * 0.12 + exp(-ang * 0.2) * 0.3 + exp(-ang * 0.05) * 0.07) * (1.0 - m) * smoothstep(0.9, 0.98, cm) * (1.0 - space);
+        if (m > 0.0) {
+            moonMask = m;
+            vec3 n = q.x * rt + q.y * up - sqrt(max(0.0, 1.0 - r * r)) * moonDir;
+            float mu0 = dot(n, moonLit), mu = sqrt(max(0.0, 1.0 - r * r));
+            float lit = smoothstep(-0.02, 0.05, mu0) * clamp(2.0 * max(mu0, 0.0) / (max(mu0, 0.0) + mu + 1e-3), 0.0, 1.25);
+            float alb = texture(materialParams_moonTex, vec2(q.x * 0.5 + 0.5, 0.5 - q.y * 0.5)).g; /* (v flipped: the core's row 0 is the image's top, three's flipY puts it at v = 1) */
+            c += materialParams.moonCol * m * (alb * (lit * 1.6 + 0.006) + 0.0015);
+        }
+        return c;
+    }
+    float hash3(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec3 d = normalize(variable_vDir.xyz);
+        float space = materialParams.space;
+        float below = clamp(-d.y * 6.0, 0.0, 1.0);
+        float cs = dot(d, materialParams.sunDir);
+        vec3 col = variable_vCol.rgb;
+        float hitP = 0.0;
+        vec3 mc = moonDisc(d) * (1.0 - mix(below, hitP, space));
+        float stars = materialParams.stars;
+        if (stars > 0.002 && moonMask < 0.99 && (d.y > -0.02 || space > 0.0)) {
+            vec3 p = d * 220.0, c = floor(p), f = fract(p);
+            float h = hash3(c);
+            if (h > 0.95) {
+                vec3 o = vec3(hash3(c + 1.7), hash3(c + 3.1), hash3(c + 5.3)) * 0.7 + 0.15;
+                float px = length(fwidth(p)) * 0.9;
+                float r = length(f - o);
+                float b = pow((h - 0.95) / 0.05, 5.0) * 3.0 + 0.2;
+                float tw = 0.75 + 0.25 * sin(materialParams.uTime * (2.0 + h * 9.0) + h * 40.0);
+                col += vec3(0.85 + 0.3 * hash3(c + 7.0), 0.9, 1.0 + 0.3 * hash3(c + 9.0) - 0.15) * b * tw * smoothstep(px * 1.2, px * 0.3, r) * stars * mix(smoothstep(-0.02, 0.15, d.y), 1.0 - hitP, space)
+                    * mix(1.0, 1.0 / (1.0 + 60.0 * dot(col, vec3(0.3, 0.6, 0.1))), space)
+                    * (1.0 - moonMask);
+            }
+        }
+        col += mc;
+        float disc = smoothstep(0.99990, 0.99993, cs);
+        if (disc > 0.0) { float lr = clamp((1.0 - cs) / 0.0001, 0.0, 1.0); col += materialParams.sunDisc * disc * (1.0 - 0.45 * lr) * (1.0 - mix(below, hitP, space)); }
+        if (space > 0.001) col += materialParams.sunDisc * (space * 0.02 / (1.0 + (1.0 - cs) * 2e4)); /* (above the air: the glare round the sun, Low only) */
+        col = mix(col, materialParams.greyCol, materialParams.grey);
+        material.baseColor = vec4(srgbEncode(acesFilmic(col)), 1.0);
+    }
+}

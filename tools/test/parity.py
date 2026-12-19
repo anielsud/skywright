@@ -20,8 +20,8 @@ classic(THREE, F) draw side (CLASSIC_SIDES below), so it can be compared too.
 
 What is held equal: one Chrome and one window size; each side's settings written before its launch (renderer, the
 pose's tier, resolution 1x so the canvas is the window's size, Smooth edges on, analytics off); the same time of day,
-weather and vehicle; the game paused at the pose. Sky and fog: New mode's sky colours are a fixed stand-in (Classic's
-come from the GPU-baked sky table, sky.js), so both sides get the same pinned colour (--sky, sRGB hex) after the world
+weather and vehicle; the game paused at the pose. Sky and fog: both sides get the same pinned colour (--sky, sRGB hex;
+'none' for no pin: each side's own sky colours, which New mode bakes in the core since #642 P5a) after the world
 has streamed in: the scene's background (what both renderers clear to) and its fog colour (what three's fog mixes
 toward; the core's layers read it from the scene too). The sky dome is an owner like any other: hidden unless named.
 HTML over the canvas (HUD, minimap) is hidden for the shot.
@@ -51,8 +51,7 @@ CLASSIC_SIDES = {'dev.grid': 'src/gfx/layers/devGrid.js'}
 # page side: show only the named layers (Classic: by owner name; New: the core's registry); pin the sky; hide the HTML
 SHOW_ONLY = """(async (want, sky) => {
   const F = __S.F, T3 = __S.THREE, keep = new Set(want), out = { owners: [], shown: [] };
-  const col = new T3.Color().setStyle(sky, T3.SRGBColorSpace);
-  F.scene.background = col.clone(); if (F.scene.fog) F.scene.fog.color.copy(col);
+  if (sky) { const col = new T3.Color().setStyle(sky, T3.SRGBColorSpace); F.scene.background = col.clone(); if (F.scene.fog) F.scene.fog.color.copy(col); } /* (--sky none: the real sky) */
   if (__S.gfx.renderer === 'classic') {
     const { ownerLabels } = await import(new URL('src/gpuBench.js', location.href).href), lab = ownerLabels([[F.world, 'world.'], [F, 'F.']]);
     const key = (o) => (lab.get(o) || o.name || 'misc_' + o.type).replace(/\\s+/g, '_').slice(0, 40);
@@ -65,7 +64,7 @@ SHOW_ONLY = """(async (want, sky) => {
     out.coreErrors = __S.gfx.core.errors.length;
   }
   out.owners = [...new Set(out.owners)]; out.shown = [...new Set(out.shown)]; /* ('misc_<type>': an unnamed owner; several share the name) */
-  if (!document.getElementById('parity-css')) { const st = document.createElement('style'); st.id = 'parity-css'; st.textContent = '* { visibility: hidden !important } canvas#c { visibility: visible !important }'; document.head.appendChild(st); }
+  if (!document.getElementById('parity-css')) { const st = document.createElement('style'); st.id = 'parity-css'; st.textContent = '* { visibility: hidden !important; transition: none !important } canvas#c { visibility: visible !important }'; /* (transition: none: a HUD message mid-transition, style.css #h-center, kept its visibility for the shot) */ document.head.appendChild(st); }
   await new Promise((r) => { let n = 0; const f = () => (++n >= 6 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }); /* (a few frames drawn with it all in place) */
   return out;
 })""".replace('__S', S)
@@ -132,7 +131,9 @@ async def main(a):
                         near = prev is not None and ((here[0] - prev[0]) ** 2 + (here[1] - prev[1]) ** 2) ** 0.5 < 150; prev = here
                         await stream_round(cdp, r, near, a.wait, False)
                         await lift_view(cdp, r)
-                        inf = await cdp.js(f'{SHOW_ONLY}({json.dumps(want)}, {json.dumps(a.sky)})', timeout=60)
+                        if a.js:
+                            await cdp.js(f'(() => {{ const __sky = {S}; {a.js}; return 1; }})()', timeout=60)
+                        inf = await cdp.js(f'{SHOW_ONLY}({json.dumps(want)}, {json.dumps(None if a.sky == "none" else a.sky)})', timeout=60)
                         shot = await cdp.send('Page.captureScreenshot', format='png')
                         png = base64.b64decode(shot['data'])
                         path = os.path.join(a.out, f"{r['name']}.{side}.png"); open(path, 'wb').write(png)
@@ -169,7 +170,8 @@ if __name__ == '__main__':
     ap.add_argument('--b-layers', default=None, help="side b's layers instead of --layers ('none': no layer; a negative check)")
     ap.add_argument('--max-mad', type=float, default=1.0, help='pass: mean absolute difference at most this (0-255; default 1.0)')
     ap.add_argument('--max-over', type=float, default=0.005, help='pass: share of pixels over 8/255 apart at most this (default 0.005)')
-    ap.add_argument('--sky', default='#9fb8d0', help='the sky and fog colour both sides get (sRGB hex)')
+    ap.add_argument('--sky', default='#9fb8d0', help="the sky and fog colour both sides get (sRGB hex); 'none': no pin, each side's own sky and fog colours (the sky layer's port, #642 P5a)")
+    ap.add_argument('--js', default='', help="page JS run on both sides before each shot (window.__sky is in scope as __sky), e.g. to pin an animation: '__sky.F.world.sky.material.uniforms.uTime.value = 0' (the stars' twinkle)")
     ap.add_argument('--size', default='1280x720'); ap.add_argument('--wait', type=float, default=4, help='streaming rounds per pose (goto.py --wait)')
     ap.add_argument('--port', type=int, default=0, help='static server port (default: a free one)')
     sys.exit(asyncio.run(main(ap.parse_args())))
