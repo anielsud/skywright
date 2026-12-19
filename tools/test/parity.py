@@ -83,7 +83,9 @@ SHOW_ONLY = """(async (want, sky) => {
     for (const [id, p] of Object.entries(parts)) if (keep.has(id)) keep.add(p.owner);
     /* (a kept owner keeps the game's own visibility: the detail patch hidden from high up stays hidden) */
     for (const o of owners) { if (o.isLight || o.isCamera) continue; const k = key(o); out.owners.push(k); if (!keep.has(k)) o.visible = false; else if (want.includes(k)) out.shown.push(k);
-      for (const [id, p] of Object.entries(parts)) if (p.owner === k) { out.owners.push(id); if (want.includes(id)) { out.shown.push(id); if (!want.includes(k)) for (const c of o.children) if (!p.keep(c, F)) c.traverse((x) => x.layers.set(30)); } } }
+      const ps = Object.entries(parts).filter(([, p]) => p.owner === k), wp = ps.filter(([id]) => want.includes(id)).map(([, p]) => p); /* (several parts of one owner shown: a child kept if any of them keeps it) */
+      for (const [id] of ps) { out.owners.push(id); if (want.includes(id)) out.shown.push(id); }
+      if (wp.length && !want.includes(k)) for (const c of o.children) if (!wp.some((p) => p.keep(c, F))) c.traverse((x) => x.layers.set(30)); }
   } else {
     const L = __S.gfx.core.layers; if (!L) throw new Error('the render core is not running: ' + __S.gfx.core.failed);
     L.only(want); const rep = L.report(); out.owners = Object.keys(rep); out.shown = out.owners.filter((k) => keep.has(k));
@@ -158,7 +160,7 @@ async def main(a):
                         here = r.get('at') or (r.get('pos') or [0, 0, 0])[::2]
                         near = prev is not None and ((here[0] - prev[0]) ** 2 + (here[1] - prev[1]) ** 2) ** 0.5 < 150; prev = here
                         await stream_round(cdp, r, near, a.wait, a.later)
-                        for prep in [SPECS[l]['prep'] for l in want if SPECS.get(l, {}).get('prep')]:
+                        for prep in dict.fromkeys(SPECS[l]['prep'] for l in want if SPECS.get(l, {}).get('prep')):  # (one prep shared by several layers: run once)
                             await cdp.js(prep.replace('__S', S), timeout=120); await stream_round(cdp, r, True, 1, a.later)
                             await cdp.js(prep.replace('__S', S), timeout=120)
                         await lift_view(cdp, r)

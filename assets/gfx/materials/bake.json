@@ -75,6 +75,12 @@
    "hash": "0f1f0436125049ef0a94f0726a82db64a89ed37595a04cd3da886ba34e38e46c",
    "source": "gfx/materials/fall_low.mat"
   },
+  "far_city_low": {
+   "bytes": 10438,
+   "defines": {},
+   "hash": "012351f4c4666ece370092551f5d9fc086f988721aa2db16a62bf41d3611c61b",
+   "source": "gfx/materials/far_city_low.mat"
+  },
   "farfield_low": {
    "bytes": 13628,
    "defines": {},

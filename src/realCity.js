@@ -142,10 +142,21 @@ export class MeshW extends MeshWriter {
     return m;
   }
 }
-// The unit shapes (per tier: a tank's sides, both faces of its stand, its platform)
-const FURN_GEO = new Map();
+// The unit shapes (per tier: a tank's sides, both faces of its stand, its platform): their arrays (furnShape, both
+// modes), three's geometry of them (furnGeo, Classic)
+const FURN_GEO = new Map(), FURN_SHAPE = new Map();
+const furnKey = (kind, F) => kind + (kind !== 'box' ? `${F.seg}${F.both}${F.platform}` : '');
 function furnGeo(kind, F) {
-  const key = kind + (kind !== 'box' ? `${F.seg}${F.both}${F.platform}` : ''); let g = FURN_GEO.get(key); if (g) return g;
+  const key = furnKey(kind, F); let g = FURN_GEO.get(key); if (g) return g;
+  const { P, N, UV, V, E, I } = furnShape(kind, F);
+  g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2)); g.setAttribute('fv', new THREE.BufferAttribute(new Uint8Array(V), 4)); g.setAttribute('fe', new THREE.Float32BufferAttribute(E, 2));
+  g.setIndex(I); FURN_GEO.set(key, g);
+  return g;
+}
+function furnShape(kind, F) {
+  const key = furnKey(kind, F); const got = FURN_SHAPE.get(key); if (got) return got;
   const far = kind === 'tankFar'; // (its far level: the tank and its roof, no stand or platform: FURN_FAR)
   const P = [], N = [], UV = [], V = [], E = [], I = [];
   const vert = (x, y, z, nx, ny, nz, u, v, cell, col, mode, world = 0, a = 0, b = 0) => { P.push(x, y, z); N.push(nx, ny, nz); UV.push(u, v); V.push(cell, col, mode, world); E.push(a, b); return P.length / 3 - 1; };
@@ -175,11 +186,8 @@ function furnGeo(kind, F) {
     lathe([[0.5, 0, 0, 1, 0, 0.4], [0.5, 0.95, 1, 1, 0, 0.4]], C.WTANK, 0, 5, 1); // the staves (bays round it: uv mode 5)
     lathe([[ro, 0.95, 0, k * cn, cn, 0.32], [0, 0.95 + rise, Math.hypot(ro, rise) / 3, k * cn, cn, 0.4]], C.TRIM, 1, 6, (2 * Math.PI * ro) / 3); // its roof
   }
-  g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2)); g.setAttribute('fv', new THREE.BufferAttribute(new Uint8Array(V), 4)); g.setAttribute('fe', new THREE.Float32BufferAttribute(E, 2));
-  g.setIndex(I); FURN_GEO.set(key, g);
-  return g;
+  const out = { P, N, UV, V, E, I }; FURN_SHAPE.set(key, out);
+  return out;
 }
 // A tank's far level (#474): past FURN_FAR metres from its mesh's box (all of a group's or a low tile's tanks of a kind
 // together), the tanks without their stands and platforms, 4 sides at most: 20 vertices and 16 triangles an instance,
@@ -187,6 +195,7 @@ function furnGeo(kind, F) {
 // pixel at the cruise views (the vertex shader runs per vertex per tile bin on the tablet)
 const FURN_FAR = 400;
 function furnLod(f, cam) {
+  if (f.isInst) { const b = f.bbL, x = cam.x - f.cx, z = cam.z - f.cz, dx = Math.max(b[0] - x, 0, x - b[3]), dy = Math.max(b[1] - cam.y, 0, cam.y - b[4]), dz = Math.max(b[2] - z, 0, z - b[5]); f.far = dx * dx + dy * dy + dz * dz > FURN_FAR * FURN_FAR; return; } // (New mode: its unit mesh's far range, cityDraw.js CoreInst)
   const L = f.userData.lods; if (!L) return;
   const b = f.boundingBox, x = cam.x - f.position.x, z = cam.z - f.position.z; // (its box: about its own position, no rotation or scale)
   const dx = Math.max(b.min.x - x, 0, x - b.max.x), dy = Math.max(b.min.y - cam.y, 0, cam.y - b.max.y), dz = Math.max(b.min.z - z, 0, z - b.max.z);
@@ -225,6 +234,42 @@ export class FurnK extends FurnWriter {
     m.userData.occL = L;
     if (this.geoFar) { m.userData.lods = [g, this.geoFar]; this.geoFar = null; }
     this.geo = g; this.dmgW = null; this.mx = this.fi = this.ca = this.cb = this.fl = this.ex = null; // (the JS copies: uploaded and dropped)
+    return m;
+  }
+  // New mode (#642 P2b): the same as a render core record (cityDraw.js CoreInst) at (cx, cz): its instances as
+  // building_low_f's instance table, over its kind's unit shape (one core mesh for every drawable of the kind and tier:
+  // a tank's near and far shapes end to end, its level a draw range), its box and its boxes in 4 x 4 columns as mesh()'s
+  core(R, F, cx, cz) {
+    const n = this.n, key = furnKey(this.kind, F), units = (R.units ||= new Map());
+    let U = units.get(key);
+    if (!U) {
+      const a = furnShape(this.kind, F), b = this.kind === 'tank' ? furnShape('tankFar', F) : null, na = a.P.length / 3, nv = na + (b ? b.P.length / 3 : 0);
+      const cat = (k, T) => { const o = new T(a[k].length + (b ? b[k].length : 0)); o.set(a[k]); if (b) o.set(b[k], a[k].length); return o; };
+      const I = new Uint16Array(a.I.length + (b ? b.I.length : 0)); I.set(a.I); if (b) for (let i = 0; i < b.I.length; i++) I[a.I.length + i] = b.I[i] + na;
+      const P = cat('P', Float32Array), geo = R.geo(nv, { position: P, normal: cat('N', Float32Array), uv: cat('UV', Float32Array), fv: cat('V', Uint8Array), fe: cat('E', Float32Array) }, I, cityMatrix(0, 0, 1), posBox(P, nv), true, 'unit');
+      units.set(key, (U = { geo, lods: [[0, a.I.length], b ? [a.I.length, b.I.length] : [0, a.I.length]] }));
+    }
+    const rec = new Float32Array(n * 28), dm = dmgAttr(n, this.dmgW).array;
+    for (let i = 0; i < n; i++) {
+      const o = i * 28; rec.set(this.mx.subarray(i * 16, i * 16 + 16), o);
+      for (let c = 0; c < 4; c++) rec[o + 16 + c] = this.fi[i * 4 + c];
+      for (let c = 0; c < 3; c++) { rec[o + 20 + c] = this.ca[i * 3 + c] / 255; rec[o + 24 + c] = this.cb[i * 3 + c] / 255; }
+      rec[o + 23] = this.fl[i]; rec[o + 27] = dm[i];
+    }
+    const X = this.ex, bb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < n * 6; i += 6) for (let a = 0; a < 3; a++) { bb[a] = Math.min(bb[a], X[i + a]); bb[a + 3] = Math.max(bb[a + 3], X[i + 3 + a]); }
+    const cut = this.kind !== 'box' || !!this.dmgW?.some((r) => r[2]); // (a tank's stand is cut out: buildings.js useSolid)
+    const m = R.inst(U.geo, rec, n, [bb[0] + cx, bb[1], bb[2] + cz, bb[3] + cx, bb[4], bb[5] + cz], U.lods, cityMatrix(cx, cz, 1), cut);
+    m.kind = 'furn'; m.bbL = bb; m.cx = cx; m.cz = cz; m.count = n;
+    const Bn = 4, cols = new Float64Array(Bn * Bn * 6).fill(Infinity), sx = Bn / Math.max(1e-9, bb[3] - bb[0]), sz = Bn / Math.max(1e-9, bb[5] - bb[2]);
+    for (let q = 0; q < Bn * Bn; q++) cols.fill(-Infinity, q * 6 + 3, q * 6 + 6);
+    for (let i = 0; i < n * 6; i += 6) {
+      const q = (Math.min(Bn - 1, Math.floor(((X[i] + X[i + 3]) / 2 - bb[0]) * sx)) * Bn + Math.min(Bn - 1, Math.floor(((X[i + 2] + X[i + 5]) / 2 - bb[2]) * sz))) * 6;
+      for (let a = 0; a < 3; a++) { cols[q + a] = Math.min(cols[q + a], X[i + a]); cols[q + 3 + a] = Math.max(cols[q + 3 + a], X[i + 3 + a]); }
+    }
+    const L = []; for (let q = 0; q < Bn * Bn; q++) if (cols[q * 6] <= cols[q * 6 + 3]) L.push(...cols.subarray(q * 6, q * 6 + 6));
+    m.userData.occL = L;
+    this.geo = null; this.dmgW = null; this.mx = this.fi = this.ca = this.cb = this.fl = this.ex = null; // (the JS copies: in the record, sent and kept)
     return m;
   }
 }
@@ -357,14 +402,14 @@ export class CityScenery extends CityBuilder {
     this.farStats = { tris: 0, groupTris: 0, verts: 0, nearVerts: 0, room: 0, over: 0, ms: 0, maxMs: 0, steps: 0, built: 0, done: 0, kept: 0, keptI: 0, hash: 0, groupNear: 0 }; // (the far copies, made after load: farStep)
     this.farQ = null; // (their jobs, nearest their switch first: farPlan)
     // the far skyline (skyline.js, #474): the far tall groups a mesh per block (blocks: by key; skyOf: each group's; skyDmg: the damage it has)
-    this.skyOn = SKY.on && W.qName === 'low' && !CityScenery.bake && !!W.renderer?.getContext && !this.core; /* (New mode: not ported yet, each far group draws its own mesh) */ this.sky = new Map(); this.skyOf = new Map(); this.skyDmg = -1; this.skyStats = { blocks: 0, jobs: 0, ms: 0, maxMs: 0, max: {} }; // (max: the longest step of each kind, ms)
+    this.skyOn = SKY.on && W.qName === 'low' && !CityScenery.bake && (!!this.core || !!W.renderer?.getContext); /* (New mode: the blocks as core records, skyMesh) */ this.sky = new Map(); this.skyOf = new Map(); this.skyDmg = -1; this.skyStats = { blocks: 0, jobs: 0, ms: 0, maxMs: 0, max: {} }; // (max: the longest step of each kind, ms)
     this.tallStats = { worker: 0, page: 0, ms: 0, maxMs: 0 }; this.tallTurn = true; // (the tall groups built after the start in the city worker: tallStep)
     if (!this.ov) this.density();
     this.buildTall();
     // the far city (farCity.js, #493): every building past the reach of these, from its bake, once fetched (in the page only;
     // a bake for another city.bin: none). tallFrom: each tall group's lowest height class it draws (update), what the far city leaves to it
     this.tallFrom = new Map(); this.far = null; this.farVer = 0; // (farVer: bumped when a low tile or a tall group's level changes)
-    if (typeof window !== 'undefined' && !CityScenery.bake && W.loc?.id && !this.core) loadFarCity( /* (New mode: the far city not ported yet) */W.loc.id).then((d) => { if (d && d.hdr.city === H.tiles.reduce((n, t) => n + t[3] + t[4], 0)) this.far = new FarCity(this, d, W.qName); });
+    if (typeof window !== 'undefined' && !CityScenery.bake && W.loc?.id) loadFarCity(W.loc.id).then((d) => { if (d && d.hdr.city === H.tiles.reduce((n, t) => n + t[3] + t[4], 0)) this.far = new FarCity(this, d, W.qName); });
     this.msTall = performance.now() - t0; this.loadWork = { ...workSince(w0), irr: this.footStats.irr, n: this.footStats.n }; // (setback.js WORK at load: tools/test/setbacks.js)
     this.queue = []; this.lastPlan = null; this.shadows = W_SHADOW(W);
   }
@@ -439,7 +484,7 @@ export class CityScenery extends CityBuilder {
   tallMesh(...a) { const g = this.tallMeshGen(...a); while (!g.next().done); }
   // (a generator: a group back from the city worker is made a few ms a frame, tallStep; the biggest, all at once, ~100 ms at 4x throttle)
   *tallMeshGen(k, M, lv, cells, occ, fws, ckOf, pk) {
-    if (this.core) { yield* this.tallMeshCore(k, M, lv, cells, occ, ckOf, pk); return; }
+    if (this.core) { yield* this.tallMeshCore(k, M, lv, cells, occ, ckOf, pk, fws); return; }
     const H = this.city.hdr, [gi, gj] = k.split(',').map(Number), gcx = H.x0 + (gi + 0.5) * GROUP * H.tile, gcz = H.z0 + (gj + 0.5) * GROUP * H.tile;
     {
       if (!M.n) return;
@@ -498,9 +543,12 @@ export class CityScenery extends CityBuilder {
   }
   // New mode (#642 P2): a tall group as tallMeshGen makes it, as render core records (cityDraw.js): one core mesh of the
   // group's vertices (and the far copies' room) whose index list is the group mesh's (the levels down to the lowest a far
-  // group draws, tallest first) followed by each cell's; the group and each cell a drawable over its part of it. No roof
-  // furniture, far cells, skyline or relief yet (src/gfx/LAYERS.md "Buildings"): a cell past FAR.d draws its near mesh.
-  *tallMeshCore(k, M, lv, cells, occ, ckOf, pk) {
+  // group draws, tallest first) followed by each cell's; the group and each cell a drawable over its part of it. Then
+  // (#642 P2b: far cells) room for each cell's far copies' index (farCellCore: twice its main indices, its sectors and
+  // their second run, as farOut makes K) and for the group's far set (farSet: the far cells' first runs end to end, at
+  // most every cell's main indices), written in place once made (CoreAttr.put); not uploaded till then (idxCap).
+  // Its vertices kept (as Classic's with the far skyline on) till its far copies are made and copied: farFree.
+  *tallMeshCore(k, M, lv, cells, occ, ckOf, pk, fws) {
     if (!M.n) return;
     const nearN = M.n, room = Math.ceil(nearN * FAR_ROOM) + 64;
     M.grow(nearN + room); for (let i = nearN; i < nearN + room; i++) M.pos.copyWithin(i * 3, 0, 3);
@@ -525,22 +573,24 @@ export class CityScenery extends CityBuilder {
       if (performance.now() - tq > 4) { yield; tq = performance.now(); }
     }
     const X = new (I.constructor)(tot); X.set(I.subarray(0, lvN), 0); for (const c of cl) X.set(c.J, c.base);
-    const mx = cityMatrix(M.cx, M.cz, 1 / PQ), geo = this.core.geo(M.n, a, X, mx, posBox(P, M.n));
-    geo.attributes.dmg.cut = cut; M.geo = geo; // (destruction.js and the far copies, farFinish: the group's vertices through the writer)
+    let cap = tot + (tot & 1); for (const c of cl) { c.fb = cap; c.fs = 2 * c.main; cap += c.fs; } const faBase = cap; for (const c of cl) cap += c.main; /* (the far cells' room, then the far set's; even starts: a 16-bit run's byte offset a multiple of 4, MESH_DATA) */
+    const mx = cityMatrix(M.cx, M.cz, 1 / PQ), geo = this.core.geo(M.n, a, X, mx, posBox(P, M.n), true);
+    geo.idxCap = cap; geo.attributes.dmg.cut = cut; geo.attributes.dmg.keep = true; M.geo = geo; // (destruction.js and the far copies, farFinish: the group's vertices through the writer)
     const far = this.core.draw(geo, 0, lvN, boxToWorld(boxOf(P, X, 0, lvN), mx)); far.kind = 'group';
     binBounds(far, P, X, lvN, 8); // (its bounds in columns: occlude())
-    const g = { k, m: far, x: gx, z: gz, lv, all, main, nearN, cells: [], furn: [], lvN };
+    const g = { k, m: far, x: gx, z: gz, lv, all, main, nearN, cells: [], furn: [], lvN, faBase, faRoom: cap - faBase };
     g.far = { M, I, pk: farDone(pk), room, used: 0, cells: [], jobs: 0 };
     this.farStats.kept += farBytes(g.far.pk); this.farStats.keptI += I.byteLength;
     yield; tq = performance.now();
     const cellM = new Map();
     for (const c of cl) {
       const b = boxOf(P, c.J, 0, c.n), m = this.core.draw(geo, c.base, c.n, boxToWorld(b, mx)); m.kind = 'cell'; binBounds(m, P, c.J, c.n, 4);
-      const [x, z] = this.cellCentre(c.ck, TALL_CELL), cell = { m, x, z, lv: c.clv, all: c.n, main: c.main, fm: null, rd: null, rm: null, box: m.box };
+      const [x, z] = this.cellCentre(c.ck, TALL_CELL), cell = { m, x, z, lv: c.clv, all: c.n, main: c.main, fm: null, rd: null, rm: null, box: m.box, fb: c.fb, fs: c.fs };
       g.cells.push(cell); cellM.set(c.ck, m); g.far.cells[ckOf.get(c.ck)] = cell;
       if (performance.now() - tq > 4) { yield; tq = performance.now(); }
     }
     for (const ob of occ) ob.m = cellM.get(ob.ck); // (an occluder counts only while its cell mesh is drawn)
+    for (const fw of fws?.values() || []) this.furnMeshes(fw, g.furn, false, false); // (its roof furniture's instances, CoreInst)
     this.stats.tris += all / 3; this.farStats.nearVerts += nearN; this.farStats.room += room;
     this.tallGroups.push(g); this.farNew = true;
   }
@@ -563,6 +613,17 @@ export class CityScenery extends CityBuilder {
     const B = c.box; m.userData.far = { off: off.subarray(0, SECT + 1), oE, cx: (B[0] + B[3]) / 2, cz: (B[2] + B[5]) / 2, r: Math.hypot(B[3] - B[0], B[5] - B[2]) / 2 }; // (its middle and its reach round it, level: farRange)
     return m;
   }
+  // New mode (#642 P2b): a cell's far mesh as a drawable over its group's core mesh, its index (K) written into the
+  // cell's room of the group's index list (tallMeshCore); farCell's draw range and fields. None (the cell stays near,
+  // as it would without its copies) if K overflows the room (farStats.coreOver)
+  farCellCore(K, off, oE, g, c) {
+    if (oE > c.main || K.length > c.fs) { this.farStats.coreOver = (this.farStats.coreOver || 0) + 1; return null; }
+    const geo = g.m.geo; geo.index.put(c.fb, K);
+    const m = this.core.draw(geo, c.fb, K.length, c.box); m.kind = 'far'; m.setDrawRange(0, oE);
+    if (c.m.userData.occB) m.userData.occB = c.m.userData.occB; else m.userData.occL = c.m.userData.occL; // (its near mesh's boxes, the same matrix; occlusion.js worldBounds turns occL into occB once: a record has no geometry box to fall back on)
+    const B = c.box; m.userData.far = { off: off.subarray(0, SECT + 1), oE, cx: (B[0] + B[3]) / 2, cz: (B[2] + B[5]) / 2, r: Math.hypot(B[3] - B[0], B[5] - B[2]) / 2 };
+    return m;
+  }
   // The far cells of a group in one mesh (#474: a far cell is a few hundred triangles and its draw is the cost on a
   // tablet, ~40 of them a frame over Manhattan): their far copies' indices end to end over the group's vertices, all
   // their sectors (no farRange: the back faces are culled anyway); made again when the group's far cells change (fs:
@@ -570,6 +631,13 @@ export class CityScenery extends CityBuilder {
   farSet(g, fs, key) {
     const n = fs.reduce((s, c) => s + c.fk.length, 0), K = new (fs.some((c) => c.fk.BYTES_PER_ELEMENT === 4) ? Uint32Array : fs[0].fk.constructor)(n);
     let o = 0; for (const c of fs) { K.set(c.fk, o); o += c.fk.length; }
+    if (this.core) { // (New mode: written into the group's far-set room, tallMeshCore; never longer: each cell's run is at most its main indices, farCellCore)
+      const geo = g.m.geo; geo.index.put(g.faBase, K);
+      const bb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], occL = [];
+      for (const c of fs) { for (let a = 0; a < 3; a++) { bb[a] = Math.min(bb[a], c.box[a]); bb[a + 3] = Math.max(bb[a + 3], c.box[a + 3]); } if (c.m.userData.occL) occL.push(...c.m.userData.occL); }
+      const m = (g.fa ||= this.core.draw(geo, g.faBase, g.faRoom, bb)); m.kind = 'fa'; m.box = bb; m.setDrawRange(0, n); m.userData.occL = occL; delete m.userData.occB; g.faKey = key;
+      return;
+    }
     const G = fs[0].fm.geometry, ga = new THREE.BufferGeometry();
     for (const [k, a] of Object.entries(G.attributes)) ga.setAttribute(k, a); // (shared: uploaded once)
     ga.setIndex(new THREE.BufferAttribute(K, 1)); ga.index.onUpload(function () { this.array = new this.array.constructor(0); });
@@ -586,7 +654,7 @@ export class CityScenery extends CityBuilder {
   // a cell's far mesh's draw range (farCell) for the camera at c: the sectors that face wholly away from it from
   // anywhere in the cell left out (all: everything, for the shadow maps, which draw the faces turned from the sun)
   farRange(m, c, all) {
-    const F = m.userData.far, o = F.off, oE = F.oE, K = SECT, g = m.geometry, dx = c.x - F.cx, dz = c.z - F.cz, D = Math.hypot(dx, dz);
+    const F = m.userData.far, o = F.off, oE = F.oE, K = SECT, g = m.isCoreDraw ? m : m.geometry, dx = c.x - F.cx, dz = c.z - F.cz, D = Math.hypot(dx, dz);
     if (all || D <= F.r * 1.01) { g.setDrawRange(0, oE); return; }
     // sector j faces away from every point of the cell if each normal in it is more than 90 degrees + asin(r / D) from
     // the way to the camera
@@ -620,7 +688,7 @@ export class CityScenery extends CityBuilder {
       for (const g of this.tallGroups) {
         const gf = g.far; if (!gf || g.farQueued) continue; g.farQueued = true; // (a group built after load: its jobs added then)
         const per = gf.cells.map(() => []); for (let r = 0; r < gf.pk.n; r++) per[gf.pk.prm[r * FAR_NP + 1]].push(r);
-        const js = []; if (!this.core) per.forEach((recs, ci) => { if (recs.length && gf.cells[ci]) js.push({ g, ci, recs, k: 0 }); }); // (New mode: no far cells yet, the group mesh's copies only)
+        const js = []; per.forEach((recs, ci) => { if (recs.length && gf.cells[ci]) js.push({ g, ci, recs, k: 0 }); });
         const recs = []; for (let r = 0; r < gf.pk.n && gf.pk.prm[r * FAR_NP] >= LEVELS[LEVELS.length - 2]; r++) recs.push(r);
         if (recs.length) js.push({ g, ci: -1, recs, k: 0 }); else g.sky = null; // (sky null: nothing drawn far)
         farSlots(gf, js); this.farQ.push(...js); gf.jobs = js.length;
@@ -723,11 +791,11 @@ export class CityScenery extends CityBuilder {
       gf.used += F.n; FS.verts += F.n;
     }
     FS.hash = (FS.hash + o.h) >>> 0; // (order-free: a sum)
-    if (j.ci >= 0) { const c = gf.cells[j.ci]; c.fm = this.farCell(o.K, o.off, o.oE, G, c, g.m); FS.tris += o.nL / 3; this.visAt = null; // (visAt: its detail worked out next frame, update)
+    if (j.ci >= 0) { const c = gf.cells[j.ci]; c.fm = this.core ? this.farCellCore(o.K, o.off, o.oE, g, c) : this.farCell(o.K, o.off, o.oE, G, c, g.m); FS.tris += o.nL / 3; this.visAt = null; // (visAt: its detail worked out next frame, update)
       c.fk = o.K.subarray(0, o.oE); } // (kept: the group's far mesh is made from it, farSet)
     else { // (the group mesh's index, written over: never longer than the near one it replaces, level for level)
       const ix = g.m.isCoreDraw ? g.m.geo.index : g.m.geometry.index; // (New mode: the group's list is the first lvN of its geo's)
-      if (o.nL <= (g.m.isCoreDraw ? g.lvN : ix.count)) { farPut(ix, o.J, 0, o.nL); g.lvF = o.lv; FS.groupTris += o.nL / 3; FS.groupNear += g.lv[LEVELS.length - 2] / 3; }
+      if (o.nL <= (g.m.isCoreDraw ? g.lvN : ix.count)) { if (g.m.isCoreDraw) ix.put(0, o.J.subarray(0, o.nL)); else farPut(ix, o.J, 0, o.nL); g.lvF = o.lv; FS.groupTris += o.nL / 3; FS.groupNear += g.lv[LEVELS.length - 2] / 3; }
       if (this.skyOn && G.attributes.position.array.length) { const f = g.lvF === o.lv, J = f ? o.J : gf.I; g.skyGen = skyCompact(G.attributes, J, f ? o.nL : g.lv[LEVELS.length - 2], f ? o.lv : g.lv); (this.skyCQ ||= []).push(g); } // (made a few ms a frame: skyStep) // (what its group mesh draws, a copy of its own: skyline.js)
     }
     j.F = j.L = j.S = j.out = j.runs = null;
@@ -735,6 +803,7 @@ export class CityScenery extends CityBuilder {
   }
   farFree(g) {
     g.far.I = null; g.far.pk = null; // (what they were made from: dropped)
+    if (this.core) { if (this.skyOn && g.sky === undefined && !g.skyGen) g.sky = null; (this.coreFreeQ ||= []).push(g); return; } // (New mode: no copy, nothing drawn far, as below; its geo's kept vertices dropped once its far skyline copy is made and its ranges sent: update, the layer; its dmg bytes kept, skyDmgOf)
     if (this.skyOn) { if (g.sky === undefined && !g.skyGen) g.sky = null; for (const [k, a] of Object.entries(g.m.geometry.attributes)) if (k !== 'dmg') { if (a.sent) (this.skyFreeQ ||= []).push([g, a]); else a.onUpload(freeSent); } } // (the vertices kept for its far copies, freed once their last changes are uploaded: skyFrees; the dmg bytes kept: skyDmgSync)
   }
   // ---- the far skyline (skyline.js): each block's mesh made in the city worker from its groups' far copies (skySend,
@@ -758,11 +827,12 @@ export class CityScenery extends CityBuilder {
       if (sig !== B.sig) {
         const t0 = performance.now(), I = new Uint32Array(tot); let o = 0; B.drawn.clear();
         for (let i = 0; i < B.has.length; i++) { const g = B.has[i], n = g.skyN | 0; if (n > 0) { I.set(B.idx.subarray(B.at[i], B.at[i] + n), o); o += n; B.drawn.set(g, n); } }
+        if (B.mesh.isCoreDraw) { if (tot) B.mesh.geo.index.put(0, I); B.mesh.setDrawRange(0, tot); B.sig = sig; this.skyMs(performance.now() - t0, 'index'); } else { // (New mode: written into its index list's room, skyMesh)
         const old = B.mesh.geometry, ng = new THREE.BufferGeometry();
         for (const [k, a] of Object.entries(old.attributes)) ng.setAttribute(k, a); // (shared: uploaded once)
         ng.setIndex(new THREE.BufferAttribute(I, 1)); ng.index.onUpload(freeOnUpload); ng.boundingBox = old.boundingBox; ng.boundingSphere = old.boundingSphere;
         old.attributes = {}; old.dispose(); B.mesh.geometry = ng; B.sig = sig; // (attributes emptied first: dispose frees only its index)
-        this.skyMs(performance.now() - t0, 'index');
+        this.skyMs(performance.now() - t0, 'index'); }
       }
       B.mesh.visible = B.drawn.size > 0;
       for (const [g, n] of B.drawn) if (g.skyN === n) g.m.visible = false;
@@ -823,15 +893,17 @@ export class CityScenery extends CityBuilder {
     let B = null; for (const b of this.sky.values()) if (b.job?.id === d.id) B = b; if (!B) return;
     const J = B.job; B.job = null; this.cwL?.release(J.L); B.built = J.key; // (failed: not tried again till its groups change)
     if (d.err) { console.warn('[city worker] skyline', d.err); return; }
+    if (this.core) { B.up = { d, J, at: null }; return; } // (New mode: no GL buffers; the layer uploads the block's record a few MB a frame)
     const gl = this.w.renderer.getContext(), at = [['position', d.pos, gl.FLOAT, 3, false], ['normal', d.nor, gl.BYTE, 3, true], ['uv', d.uv, gl.HALF_FLOAT, 2, false], ['color', d.col, gl.UNSIGNED_BYTE, 3, true], ['atl', d.atl, gl.UNSIGNED_BYTE, 4, false]];
     if (B.up) this.skyUnstage(B.up); // (a newer one: the one under way given up)
     B.up = { d, J, at: at.map(([name, arr, type, itemSize, norm]) => { const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, arr.byteLength, gl.STATIC_DRAW); return { name, arr, type, itemSize, norm, buf, off: 0 }; }) };
   }
-  skyUnstage(up) { const gl = this.w.renderer.getContext(); for (const a of up.at) gl.deleteBuffer(a.buf); }
+  skyUnstage(up) { if (!up.at) return; const gl = this.w.renderer.getContext(); for (const a of up.at) gl.deleteBuffer(a.buf); }
   // the blocks' uploads under way, bytes of them this frame (update)
   skyUpload(bytes) {
     for (const B of this.sky.values()) {
       const up = B.up; if (!up) continue;
+      if (!up.at) { B.up = null; this.skyMesh(B, up); continue; } // (New mode)
       const gl = this.w.renderer.getContext(); let busy = false;
       for (const a of up.at) {
         if (a.off >= a.arr.byteLength) continue;
@@ -844,6 +916,18 @@ export class CityScenery extends CityBuilder {
     }
   }
   skyMesh(B, { d, J, at }) {
+    if (!at) { // New mode (#642 P2b): the block as a core record (cityDraw.js; layout sky), its index list room for every group's
+      // far level, what it draws written into it when a group's level changes (skyUpdate); the dmg bytes kept (skyDmgSync)
+      const t0 = performance.now(), nv = d.pos.length / 3, b = d.box;
+      const geo = this.core.geo(nv, { position: d.pos, normal: d.nor, uv: d.uv, color: d.col, atl: d.atl, dmg: d.dmg }, new Uint32Array(0), cityMatrix(B.x, B.z, 1), [b[0], b[1], b[2], b[3], b[4], b[5]], false, 'sky');
+      geo.idxCap = d.idx.length; geo.attributes.dmg.keep = true; geo.attributes.dmg.cut = J.parts.some((p) => p.m.geo.attributes.dmg.cut);
+      if (B.mesh) this.skyDrop(B); else this.skyStats.blocks++; this.skyLastT = performance.now();
+      const m = (B.mesh = this.core.draw(geo, 0, d.idx.length, [b[0] + B.x, b[1], b[2] + B.z, b[3] + B.x, b[4], b[5] + B.z])); m.kind = 'sky'; m.setDrawRange(0, 0);
+      B.has = J.parts; B.at = d.at; B.idx = d.idx; B.sig = ''; B.drawn = new Map();
+      B.vb = new Int32Array(J.parts.length); let v = 0; J.parts.forEach((p, i) => { B.vb[i] = v; v += p.sky.n; });
+      this.visAt = null; this.skyMs(performance.now() - t0, 'mesh');
+      return;
+    }
     const t0 = performance.now(), g = new THREE.BufferGeometry(), nv = d.pos.length / 3;
     for (const a of at) { const A = new THREE.GLBufferAttribute(a.buf, a.type, a.itemSize, a.arr.BYTES_PER_ELEMENT, nv); A.normalized = a.norm; g.setAttribute(a.name, A); }
     g.setAttribute('dmg', new THREE.BufferAttribute(d.dmg, 1)); // (ours: kept, skyDmgSync)
@@ -860,17 +944,19 @@ export class CityScenery extends CityBuilder {
   }
   // a block's mesh gone (a new one made, or the city's): its own GL buffers too (three doesn't free a GLBufferAttribute's)
   skyDrop(B) {
-    const m = B.mesh; if (!m) return; const gl = this.w.renderer.getContext();
+    const m = B.mesh; if (!m) return;
+    if (m.isCoreDraw) { this.core.drop(m.geo, [m]); B.mesh = null; B.drawn = new Map(); B.sig = ''; return; } // (New mode)
+    const gl = this.w.renderer.getContext();
     this.group.remove(m); for (const a of Object.values(m.geometry.attributes)) if (a.isGLBufferAttribute) gl.deleteBuffer(a.buffer);
     m.geometry.dispose(); B.mesh = null; B.drawn = new Map(); B.sig = '';
   }
   skyDispose() { for (const B of this.sky.values()) { this.skyDrop(B); if (B.up) { this.skyUnstage(B.up); B.up = null; } } }
   // a group's dmg bytes as its copy has its vertices (destruction.js writes the group's own: kept, farFree)
-  skyDmgOf(g) { const d = g.m.geometry.attributes.dmg.array, m = g.sky.map, out = new Uint8Array(m.length); if (d.length) for (let i = 0; i < m.length; i++) out[i] = d[m[i]]; return out; }
+  skyDmgOf(g) { const d = (g.m.isCoreDraw ? g.m.geo : g.m.geometry).attributes.dmg.array, m = g.sky.map, out = new Uint8Array(m.length); if (d.length) for (let i = 0; i < m.length; i++) out[i] = d[m[i]]; return out; }
   skyDmgSync(B) {
-    const a = B.mesh.geometry.attributes.dmg;
-    B.has.forEach((g, i) => { a.array.set(this.skyDmgOf(g), B.vb[i]); if (g.m.geometry.attributes.dmg.cut && !a.cut) { a.cut = true; } });
-    a.needsUpdate = true;
+    const core = B.mesh.isCoreDraw, a = (core ? B.mesh.geo : B.mesh.geometry).attributes.dmg;
+    B.has.forEach((g, i) => { a.array.set(this.skyDmgOf(g), B.vb[i]); if ((core ? g.m.geo : g.m.geometry).attributes.dmg.cut && !a.cut) { a.cut = true; } });
+    a.needsUpdate = true; a.whole = true; // (whole: New mode, the layer sends it all)
   }
   skyStep(budget) {
     const t0 = performance.now(), Q = this.skyCQ;
@@ -912,7 +998,7 @@ export class CityScenery extends CityBuilder {
       if (M.rd?.length) { const S = m.geometry.boundingSphere; (t.rel ??= []).push({ rd: M.rd, x: M.cx, z: M.cz, sph: [M.cx + S.center.x / PQ, S.center.y / PQ, M.cz + S.center.z / PQ, S.radius / PQ], rm: null }); M.rd = null; this.relNew = true; } // (its buildings' relief, made near the camera: relStream)
     }
     t.occL = (occ || []).filter((ob) => (ob.m = cellM.get(ob.ck)));
-    t.furn = []; if (!this.core) this.furnMeshes(fw, t.furn, true, W_SHADOW(this.w)); // (New mode: no roof furniture yet)
+    t.furn = []; this.furnMeshes(fw, t.furn, true, W_SHADOW(this.w));
   }
   // ---- low tiles in the city worker (cityWorker.js: what it's sent and sends back)
   // the worker, made the first time a low tile wants it; null: none (no Worker, no building lines (the worker's
@@ -1164,6 +1250,7 @@ export class CityScenery extends CityBuilder {
     for (const K of [fw.box, fw.tank]) {
       if (!K.n) continue;
       this.furnMade[K.kind] += K.n;
+      if (this.core) { const f = K.core(this.core, this.furn, fw.cx, fw.cz); f.userData.kind = K.kind; f.visible = own; L.push(f); continue; } // (New mode: a core record, cityDraw.js CoreInst)
       const f = K.mesh(this.fmat, this.furn, own, fw.cx, fw.cz); f.userData.kind = K.kind; f.castShadow = sh; f.receiveShadow = true; f.visible = own; L.push(f); this.group.add(f);
     }
   }
@@ -1180,7 +1267,7 @@ export class CityScenery extends CityBuilder {
     this.lowCancel(t);
     for (const m of t.meshes || []) { if (m.isCoreDraw) { this.core.drop(m.geo, [m]); continue; } this.group.remove(m); m.geometry.dispose(); }
     for (const c of t.rel || []) this.relForget(c); t.rel = null; // (one queued: left out, relStream)
-    for (const f of t.furn || []) { this.group.remove(f); for (const x of f.userData.lods || [f.geometry]) x.dispose(); f.dispose(); }
+    for (const f of t.furn || []) { if (f.isCoreDraw) { this.core.undraw(f); continue; } this.group.remove(f); for (const x of f.userData.lods || [f.geometry]) x.dispose(); f.dispose(); }
     t.furn = null;
     t.low = null; t.meshes = null; t.st = null; t.tris = 0; t.occL = null; this.farVer++;
     const key = t.i + ',' + t.j;
@@ -1373,6 +1460,7 @@ export class CityScenery extends CityBuilder {
     else if (this.skyOn && (this.skyWant || performance.now() >= (this.skyAt || 0))) this.skySchedule(performance.now()); // (a block's turn to be made (again), when nothing moved: skySchedule)
     if (this.skyOn) this.skyUpload(SKY_SLICE); // (the skyline blocks' uploads, a slice a frame)
     if (this.skyCQ?.length) this.skyStep(STEP.on ? Infinity : SKY_MS); // (the far groups' copies)
+    if (this.coreFreeQ?.length) this.coreFreeQ = this.coreFreeQ.filter((g) => { if (g.skyGen) return true; g.m.geo.free = true; return false; }); // (New mode: farFree's)
     if (this.skyFreeQ?.length) this.skyFreeQ = this.skyFreeQ.filter(([g, a]) => { if (g.skyGen || a.updateRanges.length) return true; a.array = new a.array.constructor(0); return false; }); // (freed once its copy is made and three has uploaded what farPut wrote: its ranges cleared then)
     if (this.far) this.far.update(cam, STEP.on ? Infinity : Math.min(1.5, left()), this.farVer); // (the far city: what each tile draws, its meshes made nearest first)
     if (this.tallQ?.length || this.tallJob || this.tallArr?.length) this.tallStep(STEP.on ? 4 : left()); // (the tall groups left till after the start: first, the skyline)

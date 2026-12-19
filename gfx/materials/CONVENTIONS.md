@@ -128,7 +128,8 @@ not per-instance parameters. The shared includes read them through `include/glob
 - `#define SG_GLOBALS 1` at the top of **both** blocks, before the first `#include`: the global slots. The material then
   declares `{ type : sampler2d, name : gGlobals, format : float, precision : high }` (the core binds it at `MI_CREATE`;
   never bind it yourself) and none of the per-instance fog, light or env parameters. terrain_low, street_low,
-  farfield_low, building_low (all four variants; its lean-sky values `leanK` / `leanSky` are slots 25-26 too), road_low* and path_low (#642 P3) do this.
+  farfield_low, building_low (all four variants; its lean-sky values `leanK` / `leanSky` are slots 25-26 too), road_low* and path_low (#642 P3) and
+  far_city_low (#642 P2b) do this.
 - no define (`SG_GLOBALS` 0): the per-instance parameters of `params/fog.params`, `light.params`, `standard.params`, as
   S1's first materials declared them. P5b's water, cloud, deck, precipitation, stream and fall
   materials (fed by `src/gfx/layers/liteFog.js`; moving them is a follow-up).

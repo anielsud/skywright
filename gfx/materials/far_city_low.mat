@@ -1,0 +1,88 @@
+// far_city_low.mat: the far city (src/farCity.js, #493) at Low: every building past the detailed ones as a box, and the
+// city's 2.5D relief, in one flat-shaded program (#642 P2b).
+//
+// Converted from the game's farCityMaterial (three r170 MeshLambertMaterial, vertexColors, flatShading, with the
+// game's fog per vertex at Low, shaders.js installFog, and its patches: a face looking up takes the roof colour; the
+// lean sky fill added to the irradiance). Program: three's MeshLambertMaterial with customProgramCacheKey 'farCity2'.
+// No variants.
+//
+// FLAT SHADING: three's flatShading takes the face normal from the screen derivatives of the view position. Filament's
+// material-wide `interpolation : flat` would also make the per-vertex fog flat (one corner's fog over a whole quad, and
+// the relief's quads span hundreds of metres), and the meshes carry no normals (a box's corners are shared by its walls
+// and its roof). So the face normal comes from the derivatives here too: normalize(cross(dFdx(p), dFdy(p))) of the
+// world position, the same as three's in view space (a rotation away). Per pixel: two derivatives, a cross product and
+// a normalize (about a dozen ALU ops), as Classic's program pays.
+//
+// VERTEX ATTRIBUTES (game attribute -> Filament slot)
+//   position -> POSITION   the bake's Int16 xyz, Q = 8 units a metre (the scale in the transform), w padded (i16x4)
+//   color    -> CUSTOM0    wall colour (UBYTE3 normalised, padded to u8x4)
+//   farRoof  -> CUSTOM1    roof colour (UBYTE3 normalised, padded; the relief's: its colour again)
+//
+// VARIABLES (3 of 5)
+//   vWall   v0   rgb wall colour (vColor), w fog in-scatter I.r
+//   vRoof   v1   rgb roof colour (vRoof), w fog in-scatter I.g
+//   vFogT   v2   rgb fog transmittance T, w fog in-scatter I.b
+//
+// PARAMETERS
+//   diffuse float3 (three's material colour, 1)
+//   gGlobals: the core's globals texture (bound by the core). The FRAME-WIDE values (fog, sun, sky light, exposure, the
+//   lean sky fill G_LEANSKY / G_LEANK) are global slots (SG_GLOBALS 1: include/globals.glsl; CONVENTIONS.md "Global slots")
+
+material {
+    name : far_city_low,
+    shadingModel : unlit,
+    culling : back,
+    depthWrite : true,
+    depthCulling : true,
+    blending : opaque,
+    postLightingBlending : opaque,
+    vertexDomain : object,
+    flipUV : false,
+    requires : [ custom0, custom1 ],
+    variables : [
+        { name : vWall, precision : high },
+        { name : vRoof, precision : high },
+        { name : vFogT, precision : high }
+    ],
+    parameters : [
+        { type : float3, name : diffuse, precision : high },
+        { type : sampler2d, name : gGlobals, format : float, precision : high }
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+#define SG_GLOBALS 1
+#include "include/fog_vertex.glsl"
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
+        highp vec3 camU = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
+        highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
+        vec3 fogT, fogI;
+        fogVertex(wpU, camU, viewZ, fogT, fogI);
+        material.vWall = vec4(getCustom0().rgb, fogI.r);
+        material.vRoof = vec4(getCustom1().rgb, fogI.g);
+        material.vFogT = vec4(fogT, fogI.b);
+    }
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+#define SG_GLOBALS 1
+#include "include/light_lambert.glsl"
+#include "include/output.glsl"
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        /* the face normal from the screen derivatives (three's flatShading), world space */
+        highp vec3 p = getWorldPosition();
+        vec3 N = normalize(cross(dFdx(p), dFdy(p)));
+        /* a face looking up takes the roof's colour */
+        vec3 diffuse = materialParams.diffuse * (N.y > 0.5 ? variable_vRoof.rgb : variable_vWall.rgb);
+        vec3 lit = lambertDirect(diffuse, N, 1.0)
+                 + lambertIrradiance(N, G_LEANK.x * G_LEANSKY) * (RECIPROCAL_PI * diffuse);
+        material.baseColor = finishColor(lit, variable_vFogT.rgb, vec3(variable_vWall.w, variable_vRoof.w, variable_vFogT.w));
+    }
+}

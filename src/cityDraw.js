@@ -17,19 +17,34 @@ import { CLASSIC } from './gfx/mode.js';
 export const CORE_CITY = !CLASSIC; // (New mode: the city draws through these records, not three)
 
 export class CoreAttr {
-  constructor(array, itemSize) { this.array = array; this.itemSize = itemSize; this.count = array.length / itemSize; this.sent = false; this.updateRanges = []; this.needsUpdate = false; this.cut = false; }
+  constructor(array, itemSize) { this.array = array; this.itemSize = itemSize; this.count = array.length / itemSize; this.sent = false; this.updateRanges = []; this.needsUpdate = false; this.cut = false; this.puts = null; }
   addUpdateRange(start, count) { this.updateRanges.push({ start, count }); }
   clearUpdateRanges() { this.updateRanges.length = 0; }
+  // (#642 P2b) elements start .. start + src.length written from src, sent as they are (no whole-array copy kept: a tall
+  // group's far cells' and far set's indices, the far skyline's draw index)
+  put(start, src) { (this.puts ||= []).push([start, src]); this.needsUpdate = true; }
 }
 
-const ATTRS = [['position', 3], ['normal', 3], ['uv', 2], ['color', 3], ['atl', 4], ['dmg', 1]];
+// the build side's attributes per kind of geo (name, items a vertex), the layer's vertex layout for each (buildings.js):
+//   city  a writer's (MeshW): position Int16 (PQ a metre), normal Int8, uv Uint16 halves, color Uint8, atl Uint8, dmg Uint8
+//   sky   a far skyline block's (skyline.js skyMerge): the same, position Float32 metres about the block's middle
+//   far   the far city's (farCity.js BoxBuild / reliefGen): position Int16 (Q a metre), color Uint8, roof Uint8
+//   unit  a roof furniture unit shape (realCity.js furnGeo): position, normal, uv, fe Float32; fv Uint8
+export const LAYOUT = {
+  city: [['position', 3], ['normal', 3], ['uv', 2], ['color', 3], ['atl', 4], ['dmg', 1]],
+  far: [['position', 3], ['color', 3], ['roof', 3]],
+  unit: [['position', 3], ['normal', 3], ['uv', 2], ['fv', 4], ['fe', 2]],
+};
+LAYOUT.sky = LAYOUT.city;
 export class CoreGeo {
-  // a: { position Int16 n*3, normal Int8 n*3, uv Uint16 (halves) n*2, color Uint8 n*3, atl Uint8 n*4, dmg Uint8 n };
-  // idx: Uint32Array or Uint16Array; m: world-from-object (column-major 16); box: object-space [x0,y0,z0,x1,y1,z1]
-  constructor(n, a, idx, m, box, keep = false) {
-    this.n = n; this.attributes = {}; for (const [k, s] of ATTRS) this.attributes[k] = new CoreAttr(a[k], s);
+  // a: the layout's arrays (LAYOUT; city: { position Int16 n*3, normal Int8 n*3, uv Uint16 (halves) n*2, color Uint8 n*3,
+  // atl Uint8 n*4, dmg Uint8 n }); idx: Uint32Array or Uint16Array; m: world-from-object (column-major 16); box:
+  // object-space [x0,y0,z0,x1,y1,z1]; layout: LAYOUT's key
+  constructor(n, a, idx, m, box, keep = false, layout = 'city') {
+    this.n = n; this.layout = layout; this.attributes = {}; for (const [k, s] of LAYOUT[layout]) this.attributes[k] = new CoreAttr(a[k], s);
     this.index = new CoreAttr(idx, 1); this.m = m; this.box = box; this.keep = keep;
     this.id = 0; this.up = null; this.ready = false; this.dead = false; // (id: the core mesh; up: its upload under way, the layer's)
+    this.free = false; // (#642 P2b: kept arrays to drop once their ranges are sent: a tall group's, farFree)
   }
 }
 
@@ -44,12 +59,26 @@ export class CoreDraw {
   updateWorldMatrix() {}
   setDrawRange(start, count) { this.drawRange.start = start; this.drawRange.count = count; }
 }
+// (#642 P2b) roof furniture: one instanced drawable of a unit shape (geo: shared by every drawable of its kind) per
+// FurnK (a kind per tall group or low tile, as Classic's InstancedMesh, so one culling box each); rec: its instances
+// as building_low_f's instance table (7 texels a record: 4 matrix columns, fi, (fcA, fl), (fcB, dmg)); lods: the unit
+// shape's index ranges, near and far (a tank's far level: FURN_FAR), far: which; cut: its cut-out twin (fdd)
+export class CoreInst extends CoreDraw {
+  constructor(geo, rec, n, box, lods, m, cut) {
+    super(geo, lods[0][0], lods[0][1], box);
+    this.rec = rec; this.n = n; this.lods = lods; this.far = false; this.isInst = true; this.cut = cut;
+    this.matrixWorld = { elements: m }; this.m = m;
+  }
+}
 
 // the city's records, as the layer reads them: every geo and drawable made (made: queued till the layer creates them)
 export class CoreCity {
   constructor() { this.geos = new Set(); this.draws = new Set(); this.made = []; this.gone = []; this.emissiveK = 0; }
-  geo(n, a, idx, m, box, keep) { const g = new CoreGeo(n, a, idx, m, box, keep); this.geos.add(g); return g; }
+  geo(n, a, idx, m, box, keep, layout) { const g = new CoreGeo(n, a, idx, m, box, keep, layout); this.geos.add(g); return g; }
   draw(geo, base, count, box) { const d = new CoreDraw(geo, base, count, box); this.draws.add(d); this.made.push(d); return d; }
+  inst(geo, rec, n, box, lods, m, cut) { const d = new CoreInst(geo, rec, n, box, lods, m, cut); this.draws.add(d); this.made.push(d); return d; }
+  // a drawable gone with its geo staying (a far skyline block's, a far city mesh's, roof furniture's): destroyed by the layer
+  undraw(d) { d.dead = true; d.parent = null; this.draws.delete(d); this.gone.push(d); }
   // a geo and its drawables gone (a low tile dropped): destroyed by the layer, users first
   drop(geo, draws) { for (const d of draws) { d.dead = true; d.parent = null; this.draws.delete(d); } geo.dead = true; this.geos.delete(geo); this.gone.push(geo, ...draws); }
 }

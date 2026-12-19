@@ -5,8 +5,9 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). The layer is [`
 
 - **A part of an owner.** The city's meshes are only some of `world.towns.group`'s children (landmarks, rails and
   lakes are others). Its parity file, `tools/test/parity_layers/buildings.py`, names such a part (`owner`, `keep`): Classic shows the owner, takes the owner's
-  other objects off the camera's layers (layer 30, whole subtree), and runs a `before` hook as the flight starts to
-  switch Classic to what the port draws so far (here `FAR.d = Infinity` and `SKY.on = false`).
+  other objects off the camera's layers (layer 30, whole subtree) unless one of the parts asked for keeps them. The
+  first port also had a `before` hook switching Classic to what it drew (`FAR.d = Infinity`, `SKY.on = false`); with
+  the far forms ported (below) the city's parts need none.
 - **Records, not three.** In New mode the build side fills plain records (`CoreGeo`, `CoreDraw`) where Classic made
   `BufferGeometry` / `Mesh`; its own logic (levels, culling decisions, occlusion) writes the same fields it wrote on
   the meshes (`visible`, the draw range, `userData.occL`). `CoreAttr` keeps the few fields of `BufferAttribute`
@@ -24,9 +25,8 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). The layer is [`
   words (`tFacU`) are an `RGBA32F` table of 16-bit halves (2 texels a facade program), split from `FAC_UTEX`.
 - **Mesh lifetime.** A World can outlive a flight (a restart keeps it): the meshes stay in the core with the
   World's records, only the drawables are made per flight; another World's meshes are destroyed at the next create.
-- **Not ported yet** (New mode draws without them, Classic unchanged): roof furniture (instanced,
-  `building_low_f`), far cells (a cell past `FAR.d` draws its near mesh), the far skyline (`skyline.js`: each far
-  group draws its own mesh), the far city (`farCity.js`: not loaded in New mode), relief and signs (Medium up).
+- **Not ported yet** (New mode draws without them, Classic unchanged): relief and signs (Medium up), destruction
+  effects, interiors. The far forms and roof furniture: next section.
 - **Two twins.** As Classic's `useSolid`, a geo with cut-out cells (frames, railings) or damage draws with
   `building_low_dd` (colour atlas + `tData`, alpha test, damage carving from `DMG.data`), the rest with the solid
   `building_low` (packed atlas, no discard); a drawable is switched (`DRAWABLE_SET_MI`) when its geo's `dmg.cut` turns
@@ -38,3 +38,60 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). The layer is [`
 - **Stats**: every building drawable is on `BITS.city` (32) besides `world`. (The port first had one bit each for tall
   groups, cells and low tiles, 16 / 32 / 64; 64 is the sky's offscreen bit, which view 1 does not draw.) The layer's
   own per-kind counts are in `ctx.stats` (`city.core.stats`: drawn and triangles per kind, culled, occluded).
+
+## Far forms and roof furniture (P2b)
+
+Same layer and records; what the second buildings port added and the traps it met.
+
+- **Sub-layers.** One layer module draws every building record, but each part is its own registered layer id so
+  `parity.py` can show it alone: `world.towns.city` (near cells, the tall groups' own far level, low tiles),
+  `world.towns.city.far` (far cells and far sets), `world.towns.city.sky` (far skyline blocks),
+  `world.towns.city.furn` (roof furniture) and `farCity` (the far city: Classic's owner of that name). The extra ids
+  are stubs that hold only their shown state. Their parity entries (`tools/test/parity_layers/buildings.py`) share
+  one prep that flushes the tall groups and far copies, then steps frames until the skyline, the far city, the low
+  tiles and the layer's uploads have all settled, the same in both modes. A child of an owner is kept if any of the
+  parts asked for keeps it (`parity.py`: several parts of one owner shown together).
+- **Records per layout.** `CoreGeo` has a layout (`cityDraw.js LAYOUT`): `city` (a writer's), `sky` (a skyline block:
+  positions `f32x3` metres), `far` (the far city's `int16` positions and two colours), `unit` (a roof furniture unit
+  shape). The layer has the vertex layout and conversion of each (`LAYOUTS`).
+- **Far cells over the group's mesh.** There are no shared vertex buffers, and a core mesh's index count is fixed at
+  create. So a tall group's index list is made with room after its near ranges (`tallMeshCore`): per cell twice its
+  main indices (a far cell's index is its sectors and their second run, `farOut`), then the far set's (every cell's
+  main indices end to end). A far cell's or far set's index is written into its room when made (`CoreAttr.put`); the
+  room is never uploaded before that (`idxCap`). A copy longer than its room leaves the cell near
+  (`farStats.coreOver`: 0 of 1,514 NYC cells). Starts are even, so a 16-bit run's byte offset is a multiple of 4
+  (`MESH_DATA` refuses others). Cost: room for 3 x the cells' main indices (10.9 M indices over NYC's 149 groups),
+  against roughly 9-10 M that Classic allocates for the same far indices as they are made.
+- **Puts wait for the upload.** A put made before its geo is in (a skyline block's first draw index, the group's
+  far level) is kept until the whole index has gone, then applied in order. Clearing it on upload lost the skyline.
+- **Kept arrays.** A tall group's vertices are kept (as Classic keeps them with the skyline on) until its far copies
+  are made and its skyline copy is taken (`farFree` -> `coreFreeQ` -> `geo.free`). Its dmg bytes and a skyline
+  block's are always kept (`CoreAttr.keep`), because `skyDmgOf` / `skyDmgSync` read them.
+- **The far skyline** is one core mesh per block (`skyMesh`), its index list room for every group's far level. A
+  level change writes the concatenation at its start and sets the draw range, where Classic made a new index.
+  Classic's slice-a-frame GL upload is the layer's job: every geo uploads in vertex-aligned byte ranges within 6 MB
+  a frame.
+- **Roof furniture** is one instanced drawable per `FurnK` (a kind per tall group or low tile), the same split as
+  Classic's `InstancedMesh`, so one culling box each (`CoreInst`: the layer's frustum test and the core's
+  `INSTANCES_CREATE` box). The unit shapes are one core mesh per kind and tier, shared by every drawable; a tank's
+  far level (`FURN_FAR`) is the second half of its unit mesh, chosen by draw range. Each instanced drawable needs
+  its own material instance (the core requires it); with the global slots only its window values go per instance,
+  and only when they change (`stats.furnParams`).
+- **The far city** builds raw arrays in New mode (`BoxBuild.geometry(raw)`, `reliefGen(..., raw)`) and makes core
+  records (`FarCity.mesh`). A record carries a `geometry` shim (`drawRange`, `setDrawRange`, `index.count`,
+  `userData.fo`) so `FarCity.update` and `facing` run unchanged. `far_city_low.mat` is Lambert with the face normal
+  from screen derivatives (as three's `flatShading`); `interpolation: flat` would flatten the per-vertex fog too.
+  It reads the global slots (`SG_GLOBALS 1`).
+- **From high up.** `World.highHide` hides the towns, then sinks and hides the far city, inside three's
+  `scene.onBeforeRender`, which New mode never runs. The layer reads `World.high`, `World.farGone` and the far
+  city's group `position.y` (a stub object in New mode) and applies them itself (visibility, `XFORM_LIST`).
+- **Occlusion boxes.** `occlusion.js worldBounds` turns a record's `userData.occL` into `occB` once and drops
+  `occL`; a record has no geometry box to fall back on, so a far cell takes its near cell's `occB` when there is one
+  (else its `occL`). Missing this threw from `worldBounds` in a flight.
+- **What still reads three objects in New mode.** None of these build a three geometry, mesh or material for
+  drawing: the far city's `group` is a stub `{ visible, position }` for `highHide`; `furnGeo`'s three geometry is made
+  only in Classic (the unit shapes are arrays, `furnShape`); `occlusion.js` reads the records' `userData`,
+  `matrixWorld` and `visible`, as before.
+- **Known near-cell difference (from the first port, not the far forms).** At a 150 m cruise over Midtown (33rd St
+  looking north) one glass tower's floor lines and a nearby roof differ (mean 0.87 / 255, 2.3% of pixels over
+  8/255), the same on the first port's branch with the far forms off: not investigated here.
