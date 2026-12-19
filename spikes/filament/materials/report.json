@@ -1,0 +1,3500 @@
+{
+ "programs": {
+  "bldg6ql2f_76a30a916d": {
+   "family": "bldg6ql2f",
+   "key": "76a30a916d",
+   "meta": {
+    "params": [
+     [
+      "mapTransform",
+      "mat3"
+     ],
+     [
+      "fogColor",
+      "float3"
+     ],
+     [
+      "fogNear",
+      "float"
+     ],
+     [
+      "fogFar",
+      "float"
+     ],
+     [
+      "fogLite",
+      "float"
+     ],
+     [
+      "fogSunDir",
+      "float3"
+     ],
+     [
+      "fogSunColor",
+      "float3"
+     ],
+     [
+      "fogBase",
+      "float"
+     ],
+     [
+      "fogFalloff",
+      "float"
+     ],
+     [
+      "fogLin",
+      "float"
+     ],
+     [
+      "fogLA",
+      "float3"
+     ],
+     [
+      "fogLB",
+      "float3"
+     ],
+     [
+      "fogLC",
+      "float3"
+     ],
+     [
+      "fogLP",
+      "float3"
+     ],
+     [
+      "fogLZ",
+      "float3"
+     ],
+     [
+      "fogLExt",
+      "float3"
+     ],
+     [
+      "fogLGlow",
+      "float3"
+     ],
+     [
+      "fogLSunH",
+      "float2"
+     ],
+     [
+      "fogLE0",
+      "float"
+     ],
+     [
+      "fogLF",
+      "float2"
+     ],
+     [
+      "fogLH",
+      "float4"
+     ],
+     [
+      "toneMappingExposure",
+      "float"
+     ],
+     [
+      "diffuse",
+      "float3"
+     ],
+     [
+      "emissive",
+      "float3"
+     ],
+     [
+      "opacity",
+      "float"
+     ],
+     [
+      "uDay",
+      "float"
+     ],
+     [
+      "uLit",
+      "float4"
+     ],
+     [
+      "uDark",
+      "float"
+     ],
+     [
+      "uProf",
+      "float4"
+     ],
+     [
+      "uTime",
+      "float"
+     ],
+     [
+      "uLeanSky",
+      "float3"
+     ],
+     [
+      "uLeanK",
+      "float4"
+     ],
+     [
+      "alphaTest",
+      "float"
+     ],
+     [
+      "receiveShadow",
+      "bool"
+     ],
+     [
+      "ambientLightColor",
+      "float3"
+     ],
+     [
+      "directionalLights_0_direction",
+      "float3"
+     ],
+     [
+      "directionalLights_0_color",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_direction",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_skyColor",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_groundColor",
+      "float3"
+     ],
+     [
+      "projectionMatrix",
+      "mat4"
+     ],
+     [
+      "projectionMatrixInverse",
+      "mat4"
+     ]
+    ],
+    "arrays": {
+     "uRect": [
+      "vec4",
+      64,
+      0,
+      "arrF"
+     ],
+     "uCP": [
+      "vec4",
+      64,
+      1,
+      "arrF"
+     ]
+    },
+    "structs": {
+     "directionalLights": [
+      "DirectionalLight",
+      1,
+      [
+       "direction",
+       "color"
+      ]
+     ],
+     "hemisphereLights": [
+      "HemisphereLight",
+      1,
+      [
+       "direction",
+       "skyColor",
+       "groundColor"
+      ]
+     ]
+    },
+    "samplers": {
+     "tFacU": "usampler2D",
+     "tData": "sampler2D",
+     "tAvg": "sampler2D",
+     "tFac": "sampler2D",
+     "tDmg": "sampler2D",
+     "map": "sampler2D",
+     "arrF": "sampler2D",
+     "instData": "sampler2D"
+    },
+    "attributes": {
+     "instanceMatrix": "instance",
+     "position": "position",
+     "normal": "custom0",
+     "uv": "custom1",
+     "color": "custom2",
+     "fv": "custom3",
+     "fe": "custom4",
+     "fi": "instance",
+     "fcA": "instance",
+     "fcB": "instance",
+     "fl": "instance",
+     "atl": "custom5",
+     "dmg": "instance"
+    },
+    "instCols": [
+     "instanceMatrix",
+     "dmg",
+     "fcA",
+     "fcB",
+     "fi",
+     "fl"
+    ]
+   },
+   "misfits": [
+    "uniform arrays ['uCP', 'uRect'] (no array parameters in the JS API) read from data textures with texelFetch instead of a uniform buffer",
+    "vViewPosition (view-space position) not a variable: computed per pixel from Filament's interpolated world position (same value, 1 mat4 x vec4 per pixel)",
+    "fog (vLFogT/vLFogI, 6 floats) not variables: the same fog code (shaders.js FOG_LITE) run per pixel instead of per vertex (more ALU per pixel; on large ground triangles the result also differs slightly from the per-vertex interpolation)",
+    "vFU (flat uvec4: facade data fetched per vertex) and vSK (flat hash) not variables (no flat/integer variables): re-fetched/re-hashed per pixel from vAtl, rounded (1 texelFetch + 1 hash per pixel)",
+    "vDmgS: flat float varying passed as an interpolated float variable (no flat variables): exact only where all three vertices agree"
+   ],
+   "variables": 4,
+   "attributes": {
+    "instanceMatrix": "instance",
+    "position": "position",
+    "normal": "custom0",
+    "uv": "custom1",
+    "color": "custom2",
+    "fv": "custom3",
+    "fe": "custom4",
+    "fi": "instance",
+    "fcA": "instance",
+    "fcB": "instance",
+    "fl": "instance",
+    "atl": "custom5",
+    "dmg": "instance"
+   },
+   "instanced": true,
+   "expressible": true
+  },
+  "bldg6qls2_1ce4d35b65": {
+   "family": "bldg6qls2",
+   "key": "1ce4d35b65",
+   "meta": {
+    "params": [
+     [
+      "mapTransform",
+      "mat3"
+     ],
+     [
+      "fogColor",
+      "float3"
+     ],
+     [
+      "fogNear",
+      "float"
+     ],
+     [
+      "fogFar",
+      "float"
+     ],
+     [
+      "fogLite",
+      "float"
+     ],
+     [
+      "fogSunDir",
+      "float3"
+     ],
+     [
+      "fogSunColor",
+      "float3"
+     ],
+     [
+      "fogBase",
+      "float"
+     ],
+     [
+      "fogFalloff",
+      "float"
+     ],
+     [
+      "fogLin",
+      "float"
+     ],
+     [
+      "fogLA",
+      "float3"
+     ],
+     [
+      "fogLB",
+      "float3"
+     ],
+     [
+      "fogLC",
+      "float3"
+     ],
+     [
+      "fogLP",
+      "float3"
+     ],
+     [
+      "fogLZ",
+      "float3"
+     ],
+     [
+      "fogLExt",
+      "float3"
+     ],
+     [
+      "fogLGlow",
+      "float3"
+     ],
+     [
+      "fogLSunH",
+      "float2"
+     ],
+     [
+      "fogLE0",
+      "float"
+     ],
+     [
+      "fogLF",
+      "float2"
+     ],
+     [
+      "fogLH",
+      "float4"
+     ],
+     [
+      "toneMappingExposure",
+      "float"
+     ],
+     [
+      "diffuse",
+      "float3"
+     ],
+     [
+      "emissive",
+      "float3"
+     ],
+     [
+      "opacity",
+      "float"
+     ],
+     [
+      "uDay",
+      "float"
+     ],
+     [
+      "uLit",
+      "float4"
+     ],
+     [
+      "uDark",
+      "float"
+     ],
+     [
+      "uProf",
+      "float4"
+     ],
+     [
+      "uTime",
+      "float"
+     ],
+     [
+      "uLeanSky",
+      "float3"
+     ],
+     [
+      "uLeanK",
+      "float4"
+     ],
+     [
+      "receiveShadow",
+      "bool"
+     ],
+     [
+      "ambientLightColor",
+      "float3"
+     ],
+     [
+      "directionalLights_0_direction",
+      "float3"
+     ],
+     [
+      "directionalLights_0_color",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_direction",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_skyColor",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_groundColor",
+      "float3"
+     ],
+     [
+      "projectionMatrix",
+      "mat4"
+     ],
+     [
+      "projectionMatrixInverse",
+      "mat4"
+     ]
+    ],
+    "arrays": {
+     "uRect": [
+      "vec4",
+      64,
+      0,
+      "arrF"
+     ],
+     "uCP": [
+      "vec4",
+      64,
+      1,
+      "arrF"
+     ]
+    },
+    "structs": {
+     "directionalLights": [
+      "DirectionalLight",
+      1,
+      [
+       "direction",
+       "color"
+      ]
+     ],
+     "hemisphereLights": [
+      "HemisphereLight",
+      1,
+      [
+       "direction",
+       "skyColor",
+       "groundColor"
+      ]
+     ]
+    },
+    "samplers": {
+     "tFacU": "usampler2D",
+     "tData": "sampler2D",
+     "tAvg": "sampler2D",
+     "tFac": "sampler2D",
+     "tDmg": "sampler2D",
+     "map": "sampler2D",
+     "arrF": "sampler2D"
+    },
+    "attributes": {
+     "position": "position",
+     "normal": "custom0",
+     "uv": "custom1",
+     "color": "custom2",
+     "atl": "custom3",
+     "dmg": "custom4"
+    },
+    "instCols": null
+   },
+   "misfits": [
+    "uniform arrays ['uCP', 'uRect'] (no array parameters in the JS API) read from data textures with texelFetch instead of a uniform buffer",
+    "vViewPosition (view-space position) not a variable: computed per pixel from Filament's interpolated world position (same value, 1 mat4 x vec4 per pixel)",
+    "fog (vLFogT/vLFogI, 6 floats) not variables: the same fog code (shaders.js FOG_LITE) run per pixel instead of per vertex (more ALU per pixel; on large ground triangles the result also differs slightly from the per-vertex interpolation)",
+    "vFU (flat uvec4: facade data fetched per vertex) and vSK (flat hash) not variables (no flat/integer variables): re-fetched/re-hashed per pixel from vAtl, rounded (1 texelFetch + 1 hash per pixel)",
+    "vDmgS: flat float varying passed as an interpolated float variable (no flat variables): exact only where all three vertices agree"
+   ],
+   "variables": 4,
+   "attributes": {
+    "position": "position",
+    "normal": "custom0",
+    "uv": "custom1",
+    "color": "custom2",
+    "atl": "custom3",
+    "dmg": "custom4"
+   },
+   "instanced": false,
+   "expressible": true
+  },
+  "bldg6qls2f_d5bbeb438f": {
+   "family": "bldg6qls2f",
+   "key": "d5bbeb438f",
+   "meta": {
+    "params": [
+     [
+      "mapTransform",
+      "mat3"
+     ],
+     [
+      "fogColor",
+      "float3"
+     ],
+     [
+      "fogNear",
+      "float"
+     ],
+     [
+      "fogFar",
+      "float"
+     ],
+     [
+      "fogLite",
+      "float"
+     ],
+     [
+      "fogSunDir",
+      "float3"
+     ],
+     [
+      "fogSunColor",
+      "float3"
+     ],
+     [
+      "fogBase",
+      "float"
+     ],
+     [
+      "fogFalloff",
+      "float"
+     ],
+     [
+      "fogLin",
+      "float"
+     ],
+     [
+      "fogLA",
+      "float3"
+     ],
+     [
+      "fogLB",
+      "float3"
+     ],
+     [
+      "fogLC",
+      "float3"
+     ],
+     [
+      "fogLP",
+      "float3"
+     ],
+     [
+      "fogLZ",
+      "float3"
+     ],
+     [
+      "fogLExt",
+      "float3"
+     ],
+     [
+      "fogLGlow",
+      "float3"
+     ],
+     [
+      "fogLSunH",
+      "float2"
+     ],
+     [
+      "fogLE0",
+      "float"
+     ],
+     [
+      "fogLF",
+      "float2"
+     ],
+     [
+      "fogLH",
+      "float4"
+     ],
+     [
+      "toneMappingExposure",
+      "float"
+     ],
+     [
+      "diffuse",
+      "float3"
+     ],
+     [
+      "emissive",
+      "float3"
+     ],
+     [
+      "opacity",
+      "float"
+     ],
+     [
+      "uDay",
+      "float"
+     ],
+     [
+      "uLit",
+      "float4"
+     ],
+     [
+      "uDark",
+      "float"
+     ],
+     [
+      "uProf",
+      "float4"
+     ],
+     [
+      "uTime",
+      "float"
+     ],
+     [
+      "uLeanSky",
+      "float3"
+     ],
+     [
+      "uLeanK",
+      "float4"
+     ],
+     [
+      "receiveShadow",
+      "bool"
+     ],
+     [
+      "ambientLightColor",
+      "float3"
+     ],
+     [
+      "directionalLights_0_direction",
+      "float3"
+     ],
+     [
+      "directionalLights_0_color",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_direction",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_skyColor",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_groundColor",
+      "float3"
+     ],
+     [
+      "projectionMatrix",
+      "mat4"
+     ],
+     [
+      "projectionMatrixInverse",
+      "mat4"
+     ]
+    ],
+    "arrays": {
+     "uRect": [
+      "vec4",
+      64,
+      0,
+      "arrF"
+     ],
+     "uCP": [
+      "vec4",
+      64,
+      1,
+      "arrF"
+     ]
+    },
+    "structs": {
+     "directionalLights": [
+      "DirectionalLight",
+      1,
+      [
+       "direction",
+       "color"
+      ]
+     ],
+     "hemisphereLights": [
+      "HemisphereLight",
+      1,
+      [
+       "direction",
+       "skyColor",
+       "groundColor"
+      ]
+     ]
+    },
+    "samplers": {
+     "tFacU": "usampler2D",
+     "tData": "sampler2D",
+     "tAvg": "sampler2D",
+     "tFac": "sampler2D",
+     "tDmg": "sampler2D",
+     "map": "sampler2D",
+     "arrF": "sampler2D",
+     "instData": "sampler2D"
+    },
+    "attributes": {
+     "instanceMatrix": "instance",
+     "position": "position",
+     "normal": "custom0",
+     "uv": "custom1",
+     "color": "custom2",
+     "fv": "custom3",
+     "fe": "custom4",
+     "fi": "instance",
+     "fcA": "instance",
+     "fcB": "instance",
+     "fl": "instance",
+     "atl": "custom5",
+     "dmg": "instance"
+    },
+    "instCols": [
+     "instanceMatrix",
+     "dmg",
+     "fcA",
+     "fcB",
+     "fi",
+     "fl"
+    ]
+   },
+   "misfits": [
+    "uniform arrays ['uCP', 'uRect'] (no array parameters in the JS API) read from data textures with texelFetch instead of a uniform buffer",
+    "vViewPosition (view-space position) not a variable: computed per pixel from Filament's interpolated world position (same value, 1 mat4 x vec4 per pixel)",
+    "fog (vLFogT/vLFogI, 6 floats) not variables: the same fog code (shaders.js FOG_LITE) run per pixel instead of per vertex (more ALU per pixel; on large ground triangles the result also differs slightly from the per-vertex interpolation)",
+    "vFU (flat uvec4: facade data fetched per vertex) and vSK (flat hash) not variables (no flat/integer variables): re-fetched/re-hashed per pixel from vAtl, rounded (1 texelFetch + 1 hash per pixel)",
+    "vDmgS: flat float varying passed as an interpolated float variable (no flat variables): exact only where all three vertices agree"
+   ],
+   "variables": 4,
+   "attributes": {
+    "instanceMatrix": "instance",
+    "position": "position",
+    "normal": "custom0",
+    "uv": "custom1",
+    "color": "custom2",
+    "fv": "custom3",
+    "fe": "custom4",
+    "fi": "instance",
+    "fcA": "instance",
+    "fcB": "instance",
+    "fl": "instance",
+    "atl": "custom5",
+    "dmg": "instance"
+   },
+   "instanced": true,
+   "expressible": true
+  },
+  "terrain3_real_lean_layout3_caa3fcc9bb": {
+   "family": "terrain3-real-lean|layout3",
+   "key": "caa3fcc9bb",
+   "meta": {
+    "params": [
+     [
+      "fogColor",
+      "float3"
+     ],
+     [
+      "fogNear",
+      "float"
+     ],
+     [
+      "fogFar",
+      "float"
+     ],
+     [
+      "fogLite",
+      "float"
+     ],
+     [
+      "fogSunDir",
+      "float3"
+     ],
+     [
+      "fogSunColor",
+      "float3"
+     ],
+     [
+      "fogBase",
+      "float"
+     ],
+     [
+      "fogFalloff",
+      "float"
+     ],
+     [
+      "fogLin",
+      "float"
+     ],
+     [
+      "fogLA",
+      "float3"
+     ],
+     [
+      "fogLB",
+      "float3"
+     ],
+     [
+      "fogLC",
+      "float3"
+     ],
+     [
+      "fogLP",
+      "float3"
+     ],
+     [
+      "fogLZ",
+      "float3"
+     ],
+     [
+      "fogLExt",
+      "float3"
+     ],
+     [
+      "fogLGlow",
+      "float3"
+     ],
+     [
+      "fogLSunH",
+      "float2"
+     ],
+     [
+      "fogLE0",
+      "float"
+     ],
+     [
+      "fogLF",
+      "float2"
+     ],
+     [
+      "fogLH",
+      "float4"
+     ],
+     [
+      "toneMappingExposure",
+      "float"
+     ],
+     [
+      "diffuse",
+      "float3"
+     ],
+     [
+      "emissive",
+      "float3"
+     ],
+     [
+      "opacity",
+      "float"
+     ],
+     [
+      "layWin",
+      "float4"
+     ],
+     [
+      "tOrig",
+      "float2"
+     ],
+     [
+      "tSpan",
+      "float"
+     ],
+     [
+      "sOrig",
+      "float2"
+     ],
+     [
+      "sSpan",
+      "float"
+     ],
+     [
+      "shadowOn",
+      "float"
+     ],
+     [
+      "skipRect",
+      "float4"
+     ],
+     [
+      "tubeN",
+      "float"
+     ],
+     [
+      "tubeBox",
+      "float4"
+     ],
+     [
+      "tubeY",
+      "float2"
+     ],
+     [
+      "tWater",
+      "float"
+     ],
+     [
+      "tDetail",
+      "float"
+     ],
+     [
+      "tSnow",
+      "float"
+     ],
+     [
+      "tHex",
+      "float"
+     ],
+     [
+      "tVarnish",
+      "float"
+     ],
+     [
+      "satSun",
+      "float3"
+     ],
+     [
+      "satGain",
+      "float"
+     ],
+     [
+      "satDeshade",
+      "float"
+     ],
+     [
+      "satCliff",
+      "float4"
+     ],
+     [
+      "satWB",
+      "float4"
+     ],
+     [
+      "rockK",
+      "float4"
+     ],
+     [
+      "rockSun",
+      "float4"
+     ],
+     [
+      "rockRim",
+      "float4"
+     ],
+     [
+      "rockCliff",
+      "float4"
+     ],
+     [
+      "rockOpt",
+      "float4"
+     ],
+     [
+      "rockShd",
+      "float4"
+     ],
+     [
+      "rockLit",
+      "float4"
+     ],
+     [
+      "rockVeg",
+      "float4"
+     ],
+     [
+      "rockFace",
+      "float4"
+     ],
+     [
+      "satHiR",
+      "float4"
+     ],
+     [
+      "satFarR",
+      "float4"
+     ],
+     [
+      "satDetail",
+      "float"
+     ],
+     [
+      "coverR",
+      "float3"
+     ],
+     [
+      "uLeanSky",
+      "float3"
+     ],
+     [
+      "uLeanK",
+      "float4"
+     ],
+     [
+      "receiveShadow",
+      "bool"
+     ],
+     [
+      "ambientLightColor",
+      "float3"
+     ],
+     [
+      "directionalLights_0_direction",
+      "float3"
+     ],
+     [
+      "directionalLights_0_color",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_direction",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_skyColor",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_groundColor",
+      "float3"
+     ],
+     [
+      "projectionMatrix",
+      "mat4"
+     ],
+     [
+      "projectionMatrixInverse",
+      "mat4"
+     ]
+    ],
+    "arrays": {
+     "layBits": [
+      "uint",
+      16,
+      0,
+      "arrU"
+     ],
+     "tubeA": [
+      "vec4",
+      24,
+      0,
+      "arrF"
+     ],
+     "tubeB": [
+      "vec4",
+      24,
+      1,
+      "arrF"
+     ],
+     "rockBand": [
+      "vec4",
+      10,
+      2,
+      "arrF"
+     ]
+    },
+    "structs": {
+     "directionalLights": [
+      "DirectionalLight",
+      1,
+      [
+       "direction",
+       "color"
+      ]
+     ],
+     "hemisphereLights": [
+      "HemisphereLight",
+      1,
+      [
+       "direction",
+       "skyColor",
+       "groundColor"
+      ]
+     ]
+    },
+    "samplers": {
+     "albedoTex": "sampler2D",
+     "normTex": "sampler2D",
+     "shadowTex": "sampler2D",
+     "gD": "sampler2D",
+     "gN": "sampler2D",
+     "rD": "sampler2D",
+     "rN": "sampler2D",
+     "satHi": "sampler2D",
+     "satFar": "sampler2D",
+     "coverTex": "sampler2D",
+     "arrU": "usampler2D",
+     "arrF": "sampler2D"
+    },
+    "attributes": {
+     "position": "position",
+     "normal": "custom0",
+     "uv": "custom1"
+    },
+    "instCols": null
+   },
+   "misfits": [
+    "uniform arrays ['layBits', 'rockBand', 'tubeA', 'tubeB'] (no array parameters in the JS API) read from data textures with texelFetch instead of a uniform buffer",
+    "int/uint uniforms ['tubeN'] (no int parameters in the JS API) passed as floats and cast back (exact below 2^24)",
+    "vViewPosition (view-space position) not a variable: computed per pixel from Filament's interpolated world position (same value, 1 mat4 x vec4 per pixel)",
+    "vLayXZ (world xz) not a variable: from Filament's world position per pixel",
+    "fog (vLFogT/vLFogI, 6 floats) not variables: the same fog code (shaders.js FOG_LITE) run per pixel instead of per vertex (more ALU per pixel; on large ground triangles the result also differs slightly from the per-vertex interpolation)"
+   ],
+   "variables": 3,
+   "attributes": {
+    "position": "position",
+    "normal": "custom0",
+    "uv": "custom1"
+   },
+   "instanced": false,
+   "expressible": true
+  },
+  "tarmac4_us_lean_layout3_c0139c52e4": {
+   "family": "tarmac4-us-lean|layout3",
+   "key": "c0139c52e4",
+   "meta": {
+    "params": [
+     [
+      "fogColor",
+      "float3"
+     ],
+     [
+      "fogNear",
+      "float"
+     ],
+     [
+      "fogFar",
+      "float"
+     ],
+     [
+      "fogLite",
+      "float"
+     ],
+     [
+      "fogSunDir",
+      "float3"
+     ],
+     [
+      "fogSunColor",
+      "float3"
+     ],
+     [
+      "fogBase",
+      "float"
+     ],
+     [
+      "fogFalloff",
+      "float"
+     ],
+     [
+      "fogLin",
+      "float"
+     ],
+     [
+      "fogLA",
+      "float3"
+     ],
+     [
+      "fogLB",
+      "float3"
+     ],
+     [
+      "fogLC",
+      "float3"
+     ],
+     [
+      "fogLP",
+      "float3"
+     ],
+     [
+      "fogLZ",
+      "float3"
+     ],
+     [
+      "fogLExt",
+      "float3"
+     ],
+     [
+      "fogLGlow",
+      "float3"
+     ],
+     [
+      "fogLSunH",
+      "float2"
+     ],
+     [
+      "fogLE0",
+      "float"
+     ],
+     [
+      "fogLF",
+      "float2"
+     ],
+     [
+      "fogLH",
+      "float4"
+     ],
+     [
+      "toneMappingExposure",
+      "float"
+     ],
+     [
+      "diffuse",
+      "float3"
+     ],
+     [
+      "emissive",
+      "float3"
+     ],
+     [
+      "roughness",
+      "float"
+     ],
+     [
+      "metalness",
+      "float"
+     ],
+     [
+      "opacity",
+      "float"
+     ],
+     [
+      "layWin",
+      "float4"
+     ],
+     [
+      "rRegion",
+      "float"
+     ],
+     [
+      "rTint",
+      "float3"
+     ],
+     [
+      "rWear",
+      "float"
+     ],
+     [
+      "rLay",
+      "float"
+     ],
+     [
+      "rLW",
+      "float"
+     ],
+     [
+      "rDash",
+      "float4"
+     ],
+     [
+      "rYellow",
+      "float"
+     ],
+     [
+      "rLit",
+      "float"
+     ],
+     [
+      "rCity",
+      "float"
+     ],
+     [
+      "rLamp",
+      "float"
+     ],
+     [
+      "receiveShadow",
+      "bool"
+     ],
+     [
+      "ambientLightColor",
+      "float3"
+     ],
+     [
+      "directionalLights_0_direction",
+      "float3"
+     ],
+     [
+      "directionalLights_0_color",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_direction",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_skyColor",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_groundColor",
+      "float3"
+     ],
+     [
+      "envLiteK",
+      "float"
+     ],
+     [
+      "envLiteHz",
+      "float3"
+     ],
+     [
+      "envLiteZen",
+      "float3"
+     ],
+     [
+      "envLiteGnd",
+      "float3"
+     ],
+     [
+      "projectionMatrix",
+      "mat4"
+     ],
+     [
+      "projectionMatrixInverse",
+      "mat4"
+     ]
+    ],
+    "arrays": {
+     "layBits": [
+      "uint",
+      16,
+      0,
+      "arrU"
+     ]
+    },
+    "structs": {
+     "directionalLights": [
+      "DirectionalLight",
+      1,
+      [
+       "direction",
+       "color"
+      ]
+     ],
+     "hemisphereLights": [
+      "HemisphereLight",
+      1,
+      [
+       "direction",
+       "skyColor",
+       "groundColor"
+      ]
+     ]
+    },
+    "samplers": {
+     "rD": "sampler2D",
+     "rN": "sampler2D",
+     "arrU": "usampler2D"
+    },
+    "attributes": {
+     "position": "position",
+     "normal": "custom0",
+     "uv": "custom1",
+     "rinfo": "custom2",
+     "rjunc": "custom3"
+    },
+    "instCols": null
+   },
+   "misfits": [
+    "uniform arrays ['layBits'] (no array parameters in the JS API) read from data textures with texelFetch instead of a uniform buffer",
+    "vViewPosition (view-space position) not a variable: computed per pixel from Filament's interpolated world position (same value, 1 mat4 x vec4 per pixel)",
+    "vWP (world position) not a variable: Filament's world position (+ its world offset) per pixel",
+    "vLayXZ (world xz) not a variable: from Filament's world position per pixel",
+    "fog (vLFogT/vLFogI, 6 floats) not variables: the same fog code (shaders.js FOG_LITE) run per pixel instead of per vertex (more ALU per pixel; on large ground triangles the result also differs slightly from the per-vertex interpolation)"
+   ],
+   "variables": 4,
+   "attributes": {
+    "position": "position",
+    "normal": "custom0",
+    "uv": "custom1",
+    "rinfo": "custom2",
+    "rjunc": "custom3"
+   },
+   "instanced": false,
+   "expressible": true
+  },
+  "sidewalk3_lean_layout3_5c5f6bde55": {
+   "family": "sidewalk3-lean|layout3",
+   "key": "5c5f6bde55",
+   "meta": {
+    "params": [
+     [
+      "fogColor",
+      "float3"
+     ],
+     [
+      "fogNear",
+      "float"
+     ],
+     [
+      "fogFar",
+      "float"
+     ],
+     [
+      "fogLite",
+      "float"
+     ],
+     [
+      "fogSunDir",
+      "float3"
+     ],
+     [
+      "fogSunColor",
+      "float3"
+     ],
+     [
+      "fogBase",
+      "float"
+     ],
+     [
+      "fogFalloff",
+      "float"
+     ],
+     [
+      "fogLin",
+      "float"
+     ],
+     [
+      "fogLA",
+      "float3"
+     ],
+     [
+      "fogLB",
+      "float3"
+     ],
+     [
+      "fogLC",
+      "float3"
+     ],
+     [
+      "fogLP",
+      "float3"
+     ],
+     [
+      "fogLZ",
+      "float3"
+     ],
+     [
+      "fogLExt",
+      "float3"
+     ],
+     [
+      "fogLGlow",
+      "float3"
+     ],
+     [
+      "fogLSunH",
+      "float2"
+     ],
+     [
+      "fogLE0",
+      "float"
+     ],
+     [
+      "fogLF",
+      "float2"
+     ],
+     [
+      "fogLH",
+      "float4"
+     ],
+     [
+      "toneMappingExposure",
+      "float"
+     ],
+     [
+      "diffuse",
+      "float3"
+     ],
+     [
+      "emissive",
+      "float3"
+     ],
+     [
+      "roughness",
+      "float"
+     ],
+     [
+      "metalness",
+      "float"
+     ],
+     [
+      "opacity",
+      "float"
+     ],
+     [
+      "layWin",
+      "float4"
+     ],
+     [
+      "rLamp",
+      "float"
+     ],
+     [
+      "receiveShadow",
+      "bool"
+     ],
+     [
+      "ambientLightColor",
+      "float3"
+     ],
+     [
+      "directionalLights_0_direction",
+      "float3"
+     ],
+     [
+      "directionalLights_0_color",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_direction",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_skyColor",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_groundColor",
+      "float3"
+     ],
+     [
+      "envLiteK",
+      "float"
+     ],
+     [
+      "envLiteHz",
+      "float3"
+     ],
+     [
+      "envLiteZen",
+      "float3"
+     ],
+     [
+      "envLiteGnd",
+      "float3"
+     ],
+     [
+      "projectionMatrix",
+      "mat4"
+     ],
+     [
+      "projectionMatrixInverse",
+      "mat4"
+     ]
+    ],
+    "arrays": {
+     "layBits": [
+      "uint",
+      16,
+      0,
+      "arrU"
+     ]
+    },
+    "structs": {
+     "directionalLights": [
+      "DirectionalLight",
+      1,
+      [
+       "direction",
+       "color"
+      ]
+     ],
+     "hemisphereLights": [
+      "HemisphereLight",
+      1,
+      [
+       "direction",
+       "skyColor",
+       "groundColor"
+      ]
+     ]
+    },
+    "samplers": {
+     "sD": "sampler2D",
+     "arrU": "usampler2D"
+    },
+    "attributes": {
+     "position": "position",
+     "normal": "custom0",
+     "uv": "custom1",
+     "rinfo": "custom2",
+     "rjunc": "custom3"
+    },
+    "instCols": null
+   },
+   "misfits": [
+    "uniform arrays ['layBits'] (no array parameters in the JS API) read from data textures with texelFetch instead of a uniform buffer",
+    "vViewPosition (view-space position) not a variable: computed per pixel from Filament's interpolated world position (same value, 1 mat4 x vec4 per pixel)",
+    "vLayXZ (world xz) not a variable: from Filament's world position per pixel",
+    "fog (vLFogT/vLFogI, 6 floats) not variables: the same fog code (shaders.js FOG_LITE) run per pixel instead of per vertex (more ALU per pixel; on large ground triangles the result also differs slightly from the per-vertex interpolation)"
+   ],
+   "variables": 4,
+   "attributes": {
+    "position": "position",
+    "normal": "custom0",
+    "uv": "custom1",
+    "rinfo": "custom2",
+    "rjunc": "custom3"
+   },
+   "instanced": false,
+   "expressible": true
+  },
+  "terrain3_detail_real_lean_88a1e96996": {
+   "family": "terrain3-detail-real-lean",
+   "key": "88a1e96996",
+   "meta": {
+    "params": [
+     [
+      "fogColor",
+      "float3"
+     ],
+     [
+      "fogNear",
+      "float"
+     ],
+     [
+      "fogFar",
+      "float"
+     ],
+     [
+      "fogLite",
+      "float"
+     ],
+     [
+      "fogSunDir",
+      "float3"
+     ],
+     [
+      "fogSunColor",
+      "float3"
+     ],
+     [
+      "fogBase",
+      "float"
+     ],
+     [
+      "fogFalloff",
+      "float"
+     ],
+     [
+      "fogLin",
+      "float"
+     ],
+     [
+      "fogLA",
+      "float3"
+     ],
+     [
+      "fogLB",
+      "float3"
+     ],
+     [
+      "fogLC",
+      "float3"
+     ],
+     [
+      "fogLP",
+      "float3"
+     ],
+     [
+      "fogLZ",
+      "float3"
+     ],
+     [
+      "fogLExt",
+      "float3"
+     ],
+     [
+      "fogLGlow",
+      "float3"
+     ],
+     [
+      "fogLSunH",
+      "float2"
+     ],
+     [
+      "fogLE0",
+      "float"
+     ],
+     [
+      "fogLF",
+      "float2"
+     ],
+     [
+      "fogLH",
+      "float4"
+     ],
+     [
+      "toneMappingExposure",
+      "float"
+     ],
+     [
+      "diffuse",
+      "float3"
+     ],
+     [
+      "emissive",
+      "float3"
+     ],
+     [
+      "opacity",
+      "float"
+     ],
+     [
+      "tOrig",
+      "float2"
+     ],
+     [
+      "tSpan",
+      "float"
+     ],
+     [
+      "sOrig",
+      "float2"
+     ],
+     [
+      "sSpan",
+      "float"
+     ],
+     [
+      "shadowOn",
+      "float"
+     ],
+     [
+      "skipRect",
+      "float4"
+     ],
+     [
+      "tubeN",
+      "float"
+     ],
+     [
+      "tubeBox",
+      "float4"
+     ],
+     [
+      "tubeY",
+      "float2"
+     ],
+     [
+      "tWater",
+      "float"
+     ],
+     [
+      "tDetail",
+      "float"
+     ],
+     [
+      "tSnow",
+      "float"
+     ],
+     [
+      "tHex",
+      "float"
+     ],
+     [
+      "tVarnish",
+      "float"
+     ],
+     [
+      "satSun",
+      "float3"
+     ],
+     [
+      "satGain",
+      "float"
+     ],
+     [
+      "satDeshade",
+      "float"
+     ],
+     [
+      "satCliff",
+      "float4"
+     ],
+     [
+      "satWB",
+      "float4"
+     ],
+     [
+      "rockK",
+      "float4"
+     ],
+     [
+      "rockSun",
+      "float4"
+     ],
+     [
+      "rockRim",
+      "float4"
+     ],
+     [
+      "rockCliff",
+      "float4"
+     ],
+     [
+      "rockOpt",
+      "float4"
+     ],
+     [
+      "rockShd",
+      "float4"
+     ],
+     [
+      "rockLit",
+      "float4"
+     ],
+     [
+      "rockVeg",
+      "float4"
+     ],
+     [
+      "rockFace",
+      "float4"
+     ],
+     [
+      "satHiR",
+      "float4"
+     ],
+     [
+      "satFarR",
+      "float4"
+     ],
+     [
+      "satDetail",
+      "float"
+     ],
+     [
+      "coverR",
+      "float3"
+     ],
+     [
+      "uLeanSky",
+      "float3"
+     ],
+     [
+      "uLeanK",
+      "float4"
+     ],
+     [
+      "receiveShadow",
+      "bool"
+     ],
+     [
+      "ambientLightColor",
+      "float3"
+     ],
+     [
+      "directionalLights_0_direction",
+      "float3"
+     ],
+     [
+      "directionalLights_0_color",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_direction",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_skyColor",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_groundColor",
+      "float3"
+     ],
+     [
+      "projectionMatrix",
+      "mat4"
+     ],
+     [
+      "projectionMatrixInverse",
+      "mat4"
+     ]
+    ],
+    "arrays": {
+     "tubeA": [
+      "vec4",
+      24,
+      0,
+      "arrF"
+     ],
+     "tubeB": [
+      "vec4",
+      24,
+      1,
+      "arrF"
+     ],
+     "rockBand": [
+      "vec4",
+      10,
+      2,
+      "arrF"
+     ]
+    },
+    "structs": {
+     "directionalLights": [
+      "DirectionalLight",
+      1,
+      [
+       "direction",
+       "color"
+      ]
+     ],
+     "hemisphereLights": [
+      "HemisphereLight",
+      1,
+      [
+       "direction",
+       "skyColor",
+       "groundColor"
+      ]
+     ]
+    },
+    "samplers": {
+     "albedoTex": "sampler2D",
+     "normTex": "sampler2D",
+     "shadowTex": "sampler2D",
+     "gD": "sampler2D",
+     "gN": "sampler2D",
+     "rD": "sampler2D",
+     "rN": "sampler2D",
+     "satHi": "sampler2D",
+     "satFar": "sampler2D",
+     "coverTex": "sampler2D",
+     "arrF": "sampler2D"
+    },
+    "attributes": {
+     "position": "position",
+     "normal": "custom0",
+     "uv": "custom1"
+    },
+    "instCols": null
+   },
+   "misfits": [
+    "uniform arrays ['rockBand', 'tubeA', 'tubeB'] (no array parameters in the JS API) read from data textures with texelFetch instead of a uniform buffer",
+    "int/uint uniforms ['tubeN'] (no int parameters in the JS API) passed as floats and cast back (exact below 2^24)",
+    "vViewPosition (view-space position) not a variable: computed per pixel from Filament's interpolated world position (same value, 1 mat4 x vec4 per pixel)",
+    "fog (vLFogT/vLFogI, 6 floats) not variables: the same fog code (shaders.js FOG_LITE) run per pixel instead of per vertex (more ALU per pixel; on large ground triangles the result also differs slightly from the per-vertex interpolation)"
+   ],
+   "variables": 3,
+   "attributes": {
+    "position": "position",
+    "normal": "custom0",
+    "uv": "custom1"
+   },
+   "instanced": false,
+   "expressible": true
+  },
+  "layoutGround_6c82ea8cad": {
+   "family": "layoutGround",
+   "key": "6c82ea8cad",
+   "meta": {
+    "params": [
+     [
+      "fogColor",
+      "float3"
+     ],
+     [
+      "fogNear",
+      "float"
+     ],
+     [
+      "fogFar",
+      "float"
+     ],
+     [
+      "fogLite",
+      "float"
+     ],
+     [
+      "fogSunDir",
+      "float3"
+     ],
+     [
+      "fogSunColor",
+      "float3"
+     ],
+     [
+      "fogBase",
+      "float"
+     ],
+     [
+      "fogFalloff",
+      "float"
+     ],
+     [
+      "fogLin",
+      "float"
+     ],
+     [
+      "fogLA",
+      "float3"
+     ],
+     [
+      "fogLB",
+      "float3"
+     ],
+     [
+      "fogLC",
+      "float3"
+     ],
+     [
+      "fogLP",
+      "float3"
+     ],
+     [
+      "fogLZ",
+      "float3"
+     ],
+     [
+      "fogLExt",
+      "float3"
+     ],
+     [
+      "fogLGlow",
+      "float3"
+     ],
+     [
+      "fogLSunH",
+      "float2"
+     ],
+     [
+      "fogLE0",
+      "float"
+     ],
+     [
+      "fogLF",
+      "float2"
+     ],
+     [
+      "fogLH",
+      "float4"
+     ],
+     [
+      "toneMappingExposure",
+      "float"
+     ],
+     [
+      "diffuse",
+      "float3"
+     ],
+     [
+      "emissive",
+      "float3"
+     ],
+     [
+      "opacity",
+      "float"
+     ],
+     [
+      "tOrig",
+      "float2"
+     ],
+     [
+      "tSpan",
+      "float"
+     ],
+     [
+      "sOrig",
+      "float2"
+     ],
+     [
+      "sSpan",
+      "float"
+     ],
+     [
+      "shadowOn",
+      "float"
+     ],
+     [
+      "skipRect",
+      "float4"
+     ],
+     [
+      "tubeN",
+      "float"
+     ],
+     [
+      "tubeBox",
+      "float4"
+     ],
+     [
+      "tubeY",
+      "float2"
+     ],
+     [
+      "tWater",
+      "float"
+     ],
+     [
+      "tDetail",
+      "float"
+     ],
+     [
+      "tSnow",
+      "float"
+     ],
+     [
+      "tHex",
+      "float"
+     ],
+     [
+      "tVarnish",
+      "float"
+     ],
+     [
+      "satSun",
+      "float3"
+     ],
+     [
+      "satGain",
+      "float"
+     ],
+     [
+      "satDeshade",
+      "float"
+     ],
+     [
+      "satCliff",
+      "float4"
+     ],
+     [
+      "satWB",
+      "float4"
+     ],
+     [
+      "rockK",
+      "float4"
+     ],
+     [
+      "rockSun",
+      "float4"
+     ],
+     [
+      "rockRim",
+      "float4"
+     ],
+     [
+      "rockCliff",
+      "float4"
+     ],
+     [
+      "rockOpt",
+      "float4"
+     ],
+     [
+      "rockShd",
+      "float4"
+     ],
+     [
+      "rockLit",
+      "float4"
+     ],
+     [
+      "rockVeg",
+      "float4"
+     ],
+     [
+      "rockFace",
+      "float4"
+     ],
+     [
+      "satHiR",
+      "float4"
+     ],
+     [
+      "satFarR",
+      "float4"
+     ],
+     [
+      "satDetail",
+      "float"
+     ],
+     [
+      "coverR",
+      "float3"
+     ],
+     [
+      "uLeanSky",
+      "float3"
+     ],
+     [
+      "uLeanK",
+      "float4"
+     ],
+     [
+      "receiveShadow",
+      "bool"
+     ],
+     [
+      "ambientLightColor",
+      "float3"
+     ],
+     [
+      "directionalLights_0_direction",
+      "float3"
+     ],
+     [
+      "directionalLights_0_color",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_direction",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_skyColor",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_groundColor",
+      "float3"
+     ],
+     [
+      "projectionMatrix",
+      "mat4"
+     ],
+     [
+      "projectionMatrixInverse",
+      "mat4"
+     ]
+    ],
+    "arrays": {
+     "tubeA": [
+      "vec4",
+      24,
+      0,
+      "arrF"
+     ],
+     "tubeB": [
+      "vec4",
+      24,
+      1,
+      "arrF"
+     ],
+     "rockBand": [
+      "vec4",
+      10,
+      2,
+      "arrF"
+     ]
+    },
+    "structs": {
+     "directionalLights": [
+      "DirectionalLight",
+      1,
+      [
+       "direction",
+       "color"
+      ]
+     ],
+     "hemisphereLights": [
+      "HemisphereLight",
+      1,
+      [
+       "direction",
+       "skyColor",
+       "groundColor"
+      ]
+     ]
+    },
+    "samplers": {
+     "albedoTex": "sampler2D",
+     "normTex": "sampler2D",
+     "shadowTex": "sampler2D",
+     "gD": "sampler2D",
+     "gN": "sampler2D",
+     "rD": "sampler2D",
+     "rN": "sampler2D",
+     "satHi": "sampler2D",
+     "satFar": "sampler2D",
+     "coverTex": "sampler2D",
+     "arrF": "sampler2D"
+    },
+    "attributes": {
+     "position": "position",
+     "normal": "custom0",
+     "uv": "custom1",
+     "aAng": "custom2"
+    },
+    "instCols": null
+   },
+   "misfits": [
+    "uniform arrays ['rockBand', 'tubeA', 'tubeB'] (no array parameters in the JS API) read from data textures with texelFetch instead of a uniform buffer",
+    "int/uint uniforms ['tubeN'] (no int parameters in the JS API) passed as floats and cast back (exact below 2^24)",
+    "vViewPosition (view-space position) not a variable: computed per pixel from Filament's interpolated world position (same value, 1 mat4 x vec4 per pixel)",
+    "fog (vLFogT/vLFogI, 6 floats) not variables: the same fog code (shaders.js FOG_LITE) run per pixel instead of per vertex (more ALU per pixel; on large ground triangles the result also differs slightly from the per-vertex interpolation)"
+   ],
+   "variables": 3,
+   "attributes": {
+    "position": "position",
+    "normal": "custom0",
+    "uv": "custom1",
+    "aAng": "custom2"
+   },
+   "instanced": false,
+   "expressible": true
+  },
+  "layoutRoad_true_groundFade_732ab215ad": {
+   "family": "layoutRoad|true|groundFade",
+   "key": "732ab215ad",
+   "meta": {
+    "params": [
+     [
+      "fogColor",
+      "float3"
+     ],
+     [
+      "fogNear",
+      "float"
+     ],
+     [
+      "fogFar",
+      "float"
+     ],
+     [
+      "fogLite",
+      "float"
+     ],
+     [
+      "fogSunDir",
+      "float3"
+     ],
+     [
+      "fogSunColor",
+      "float3"
+     ],
+     [
+      "fogBase",
+      "float"
+     ],
+     [
+      "fogFalloff",
+      "float"
+     ],
+     [
+      "fogLin",
+      "float"
+     ],
+     [
+      "fogLA",
+      "float3"
+     ],
+     [
+      "fogLB",
+      "float3"
+     ],
+     [
+      "fogLC",
+      "float3"
+     ],
+     [
+      "fogLP",
+      "float3"
+     ],
+     [
+      "fogLZ",
+      "float3"
+     ],
+     [
+      "fogLExt",
+      "float3"
+     ],
+     [
+      "fogLGlow",
+      "float3"
+     ],
+     [
+      "fogLSunH",
+      "float2"
+     ],
+     [
+      "fogLE0",
+      "float"
+     ],
+     [
+      "fogLF",
+      "float2"
+     ],
+     [
+      "fogLH",
+      "float4"
+     ],
+     [
+      "toneMappingExposure",
+      "float"
+     ],
+     [
+      "diffuse",
+      "float3"
+     ],
+     [
+      "emissive",
+      "float3"
+     ],
+     [
+      "roughness",
+      "float"
+     ],
+     [
+      "metalness",
+      "float"
+     ],
+     [
+      "opacity",
+      "float"
+     ],
+     [
+      "satHiR",
+      "float4"
+     ],
+     [
+      "uGF",
+      "float"
+     ],
+     [
+      "satSun",
+      "float3"
+     ],
+     [
+      "satGain",
+      "float"
+     ],
+     [
+      "satDeshade",
+      "float"
+     ],
+     [
+      "satCliff",
+      "float4"
+     ],
+     [
+      "satWB",
+      "float4"
+     ],
+     [
+      "rockK",
+      "float4"
+     ],
+     [
+      "rockSun",
+      "float4"
+     ],
+     [
+      "rockRim",
+      "float4"
+     ],
+     [
+      "rockCliff",
+      "float4"
+     ],
+     [
+      "rockOpt",
+      "float4"
+     ],
+     [
+      "rockShd",
+      "float4"
+     ],
+     [
+      "rockLit",
+      "float4"
+     ],
+     [
+      "rockVeg",
+      "float4"
+     ],
+     [
+      "rockFace",
+      "float4"
+     ],
+     [
+      "uYellow",
+      "float"
+     ],
+     [
+      "receiveShadow",
+      "bool"
+     ],
+     [
+      "ambientLightColor",
+      "float3"
+     ],
+     [
+      "directionalLights_0_direction",
+      "float3"
+     ],
+     [
+      "directionalLights_0_color",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_direction",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_skyColor",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_groundColor",
+      "float3"
+     ],
+     [
+      "envLiteK",
+      "float"
+     ],
+     [
+      "envLiteHz",
+      "float3"
+     ],
+     [
+      "envLiteZen",
+      "float3"
+     ],
+     [
+      "envLiteGnd",
+      "float3"
+     ],
+     [
+      "projectionMatrix",
+      "mat4"
+     ],
+     [
+      "projectionMatrixInverse",
+      "mat4"
+     ]
+    ],
+    "arrays": {
+     "rockBand": [
+      "vec4",
+      10,
+      0,
+      "arrF"
+     ]
+    },
+    "structs": {
+     "directionalLights": [
+      "DirectionalLight",
+      1,
+      [
+       "direction",
+       "color"
+      ]
+     ],
+     "hemisphereLights": [
+      "HemisphereLight",
+      1,
+      [
+       "direction",
+       "skyColor",
+       "groundColor"
+      ]
+     ]
+    },
+    "samplers": {
+     "satHi": "sampler2D",
+     "tDet": "sampler2D",
+     "arrF": "sampler2D"
+    },
+    "attributes": {
+     "position": "position",
+     "normal": "custom0",
+     "uv": "custom1",
+     "aM0": "custom2",
+     "aM1": "custom3",
+     "aM2": "custom4",
+     "aM3": "zero",
+     "aM4": "zero",
+     "aM5": "zero",
+     "aM6": "zero",
+     "aM7": "zero",
+     "aM8": "zero",
+     "aM9": "zero"
+    },
+    "instCols": null
+   },
+   "misfits": [
+    "uniform arrays ['rockBand'] (no array parameters in the JS API) read from data textures with texelFetch instead of a uniform buffer",
+    "vViewPosition (view-space position) not a variable: computed per pixel from Filament's interpolated world position (same value, 1 mat4 x vec4 per pixel)",
+    "vGF (world xz) not a variable: from Filament's world position per pixel",
+    "vLW (world xz) not a variable: from Filament's world position per pixel",
+    "fog (vLFogT/vLFogI, 6 floats) not variables: the same fog code (shaders.js FOG_LITE) run per pixel instead of per vertex (more ALU per pixel; on large ground triangles the result also differs slightly from the per-vertex interpolation)",
+    "NOT EXPRESSIBLE: varyings ['vM3', 'vM4', 'vM5', 'vM6', 'vM7', 'vM8', 'vM9'] (28 floats) do not fit in Filament's 4 custom variables after the substitutions above (43 floats of varyings left for 16): they are set to 0 in the fragment, so this material does NOT draw what the game draws"
+   ],
+   "variables": 4,
+   "attributes": {
+    "position": "position",
+    "normal": "custom0",
+    "uv": "custom1",
+    "aM0": "custom2",
+    "aM1": "custom3",
+    "aM2": "custom4",
+    "aM3": "zero",
+    "aM4": "zero",
+    "aM5": "zero",
+    "aM6": "zero",
+    "aM7": "zero",
+    "aM8": "zero",
+    "aM9": "zero"
+   },
+   "instanced": false,
+   "expressible": false
+  },
+  "layoutRoad_false_groundFade_dd2f24d0fc": {
+   "family": "layoutRoad|false|groundFade",
+   "key": "dd2f24d0fc",
+   "meta": {
+    "params": [
+     [
+      "fogColor",
+      "float3"
+     ],
+     [
+      "fogNear",
+      "float"
+     ],
+     [
+      "fogFar",
+      "float"
+     ],
+     [
+      "fogLite",
+      "float"
+     ],
+     [
+      "fogSunDir",
+      "float3"
+     ],
+     [
+      "fogSunColor",
+      "float3"
+     ],
+     [
+      "fogBase",
+      "float"
+     ],
+     [
+      "fogFalloff",
+      "float"
+     ],
+     [
+      "fogLin",
+      "float"
+     ],
+     [
+      "fogLA",
+      "float3"
+     ],
+     [
+      "fogLB",
+      "float3"
+     ],
+     [
+      "fogLC",
+      "float3"
+     ],
+     [
+      "fogLP",
+      "float3"
+     ],
+     [
+      "fogLZ",
+      "float3"
+     ],
+     [
+      "fogLExt",
+      "float3"
+     ],
+     [
+      "fogLGlow",
+      "float3"
+     ],
+     [
+      "fogLSunH",
+      "float2"
+     ],
+     [
+      "fogLE0",
+      "float"
+     ],
+     [
+      "fogLF",
+      "float2"
+     ],
+     [
+      "fogLH",
+      "float4"
+     ],
+     [
+      "toneMappingExposure",
+      "float"
+     ],
+     [
+      "diffuse",
+      "float3"
+     ],
+     [
+      "emissive",
+      "float3"
+     ],
+     [
+      "roughness",
+      "float"
+     ],
+     [
+      "metalness",
+      "float"
+     ],
+     [
+      "opacity",
+      "float"
+     ],
+     [
+      "satHiR",
+      "float4"
+     ],
+     [
+      "uGF",
+      "float"
+     ],
+     [
+      "satSun",
+      "float3"
+     ],
+     [
+      "satGain",
+      "float"
+     ],
+     [
+      "satDeshade",
+      "float"
+     ],
+     [
+      "satCliff",
+      "float4"
+     ],
+     [
+      "satWB",
+      "float4"
+     ],
+     [
+      "rockK",
+      "float4"
+     ],
+     [
+      "rockSun",
+      "float4"
+     ],
+     [
+      "rockRim",
+      "float4"
+     ],
+     [
+      "rockCliff",
+      "float4"
+     ],
+     [
+      "rockOpt",
+      "float4"
+     ],
+     [
+      "rockShd",
+      "float4"
+     ],
+     [
+      "rockLit",
+      "float4"
+     ],
+     [
+      "rockVeg",
+      "float4"
+     ],
+     [
+      "rockFace",
+      "float4"
+     ],
+     [
+      "uYellow",
+      "float"
+     ],
+     [
+      "receiveShadow",
+      "bool"
+     ],
+     [
+      "ambientLightColor",
+      "float3"
+     ],
+     [
+      "directionalLights_0_direction",
+      "float3"
+     ],
+     [
+      "directionalLights_0_color",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_direction",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_skyColor",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_groundColor",
+      "float3"
+     ],
+     [
+      "envLiteK",
+      "float"
+     ],
+     [
+      "envLiteHz",
+      "float3"
+     ],
+     [
+      "envLiteZen",
+      "float3"
+     ],
+     [
+      "envLiteGnd",
+      "float3"
+     ],
+     [
+      "projectionMatrix",
+      "mat4"
+     ],
+     [
+      "projectionMatrixInverse",
+      "mat4"
+     ]
+    ],
+    "arrays": {
+     "rockBand": [
+      "vec4",
+      10,
+      0,
+      "arrF"
+     ]
+    },
+    "structs": {
+     "directionalLights": [
+      "DirectionalLight",
+      1,
+      [
+       "direction",
+       "color"
+      ]
+     ],
+     "hemisphereLights": [
+      "HemisphereLight",
+      1,
+      [
+       "direction",
+       "skyColor",
+       "groundColor"
+      ]
+     ]
+    },
+    "samplers": {
+     "satHi": "sampler2D",
+     "tDet": "sampler2D",
+     "arrF": "sampler2D"
+    },
+    "attributes": {
+     "position": "position",
+     "normal": "custom0",
+     "uv": "custom1",
+     "aM0": "custom2",
+     "aM1": "custom3",
+     "aM2": "custom4",
+     "aM3": "zero",
+     "aM4": "zero",
+     "aM5": "zero",
+     "aM6": "zero",
+     "aM7": "zero",
+     "aM8": "zero",
+     "aM9": "zero"
+    },
+    "instCols": null
+   },
+   "misfits": [
+    "uniform arrays ['rockBand'] (no array parameters in the JS API) read from data textures with texelFetch instead of a uniform buffer",
+    "vViewPosition (view-space position) not a variable: computed per pixel from Filament's interpolated world position (same value, 1 mat4 x vec4 per pixel)",
+    "vGF (world xz) not a variable: from Filament's world position per pixel",
+    "vLW (world xz) not a variable: from Filament's world position per pixel",
+    "fog (vLFogT/vLFogI, 6 floats) not variables: the same fog code (shaders.js FOG_LITE) run per pixel instead of per vertex (more ALU per pixel; on large ground triangles the result also differs slightly from the per-vertex interpolation)",
+    "NOT EXPRESSIBLE: varyings ['vM3', 'vM4', 'vM5', 'vM6', 'vM7', 'vM8', 'vM9'] (28 floats) do not fit in Filament's 4 custom variables after the substitutions above (43 floats of varyings left for 16): they are set to 0 in the fragment, so this material does NOT draw what the game draws"
+   ],
+   "variables": 4,
+   "attributes": {
+    "position": "position",
+    "normal": "custom0",
+    "uv": "custom1",
+    "aM0": "custom2",
+    "aM1": "custom3",
+    "aM2": "custom4",
+    "aM3": "zero",
+    "aM4": "zero",
+    "aM5": "zero",
+    "aM6": "zero",
+    "aM7": "zero",
+    "aM8": "zero",
+    "aM9": "zero"
+   },
+   "instanced": false,
+   "expressible": false
+  },
+  "sidewalk3_lean_groundFade_2a19051a5c": {
+   "family": "sidewalk3-lean|groundFade",
+   "key": "2a19051a5c",
+   "meta": {
+    "params": [
+     [
+      "fogColor",
+      "float3"
+     ],
+     [
+      "fogNear",
+      "float"
+     ],
+     [
+      "fogFar",
+      "float"
+     ],
+     [
+      "fogLite",
+      "float"
+     ],
+     [
+      "fogSunDir",
+      "float3"
+     ],
+     [
+      "fogSunColor",
+      "float3"
+     ],
+     [
+      "fogBase",
+      "float"
+     ],
+     [
+      "fogFalloff",
+      "float"
+     ],
+     [
+      "fogLin",
+      "float"
+     ],
+     [
+      "fogLA",
+      "float3"
+     ],
+     [
+      "fogLB",
+      "float3"
+     ],
+     [
+      "fogLC",
+      "float3"
+     ],
+     [
+      "fogLP",
+      "float3"
+     ],
+     [
+      "fogLZ",
+      "float3"
+     ],
+     [
+      "fogLExt",
+      "float3"
+     ],
+     [
+      "fogLGlow",
+      "float3"
+     ],
+     [
+      "fogLSunH",
+      "float2"
+     ],
+     [
+      "fogLE0",
+      "float"
+     ],
+     [
+      "fogLF",
+      "float2"
+     ],
+     [
+      "fogLH",
+      "float4"
+     ],
+     [
+      "toneMappingExposure",
+      "float"
+     ],
+     [
+      "diffuse",
+      "float3"
+     ],
+     [
+      "emissive",
+      "float3"
+     ],
+     [
+      "roughness",
+      "float"
+     ],
+     [
+      "metalness",
+      "float"
+     ],
+     [
+      "opacity",
+      "float"
+     ],
+     [
+      "satHiR",
+      "float4"
+     ],
+     [
+      "uGF",
+      "float"
+     ],
+     [
+      "satSun",
+      "float3"
+     ],
+     [
+      "satGain",
+      "float"
+     ],
+     [
+      "satDeshade",
+      "float"
+     ],
+     [
+      "satCliff",
+      "float4"
+     ],
+     [
+      "satWB",
+      "float4"
+     ],
+     [
+      "rockK",
+      "float4"
+     ],
+     [
+      "rockSun",
+      "float4"
+     ],
+     [
+      "rockRim",
+      "float4"
+     ],
+     [
+      "rockCliff",
+      "float4"
+     ],
+     [
+      "rockOpt",
+      "float4"
+     ],
+     [
+      "rockShd",
+      "float4"
+     ],
+     [
+      "rockLit",
+      "float4"
+     ],
+     [
+      "rockVeg",
+      "float4"
+     ],
+     [
+      "rockFace",
+      "float4"
+     ],
+     [
+      "rLamp",
+      "float"
+     ],
+     [
+      "receiveShadow",
+      "bool"
+     ],
+     [
+      "ambientLightColor",
+      "float3"
+     ],
+     [
+      "directionalLights_0_direction",
+      "float3"
+     ],
+     [
+      "directionalLights_0_color",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_direction",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_skyColor",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_groundColor",
+      "float3"
+     ],
+     [
+      "envLiteK",
+      "float"
+     ],
+     [
+      "envLiteHz",
+      "float3"
+     ],
+     [
+      "envLiteZen",
+      "float3"
+     ],
+     [
+      "envLiteGnd",
+      "float3"
+     ],
+     [
+      "projectionMatrix",
+      "mat4"
+     ],
+     [
+      "projectionMatrixInverse",
+      "mat4"
+     ]
+    ],
+    "arrays": {
+     "rockBand": [
+      "vec4",
+      10,
+      0,
+      "arrF"
+     ]
+    },
+    "structs": {
+     "directionalLights": [
+      "DirectionalLight",
+      1,
+      [
+       "direction",
+       "color"
+      ]
+     ],
+     "hemisphereLights": [
+      "HemisphereLight",
+      1,
+      [
+       "direction",
+       "skyColor",
+       "groundColor"
+      ]
+     ]
+    },
+    "samplers": {
+     "satHi": "sampler2D",
+     "sD": "sampler2D",
+     "arrF": "sampler2D"
+    },
+    "attributes": {
+     "position": "position",
+     "normal": "custom0",
+     "uv": "custom1",
+     "rinfo": "custom2",
+     "rjunc": "custom3"
+    },
+    "instCols": null
+   },
+   "misfits": [
+    "uniform arrays ['rockBand'] (no array parameters in the JS API) read from data textures with texelFetch instead of a uniform buffer",
+    "vViewPosition (view-space position) not a variable: computed per pixel from Filament's interpolated world position (same value, 1 mat4 x vec4 per pixel)",
+    "vGF (world xz) not a variable: from Filament's world position per pixel",
+    "fog (vLFogT/vLFogI, 6 floats) not variables: the same fog code (shaders.js FOG_LITE) run per pixel instead of per vertex (more ALU per pixel; on large ground triangles the result also differs slightly from the per-vertex interpolation)"
+   ],
+   "variables": 4,
+   "attributes": {
+    "position": "position",
+    "normal": "custom0",
+    "uv": "custom1",
+    "rinfo": "custom2",
+    "rjunc": "custom3"
+   },
+   "instanced": false,
+   "expressible": true
+  },
+  "layoutRoad_false_2d61a322a0": {
+   "family": "layoutRoad|false",
+   "key": "2d61a322a0",
+   "meta": {
+    "params": [
+     [
+      "fogColor",
+      "float3"
+     ],
+     [
+      "fogNear",
+      "float"
+     ],
+     [
+      "fogFar",
+      "float"
+     ],
+     [
+      "fogLite",
+      "float"
+     ],
+     [
+      "fogSunDir",
+      "float3"
+     ],
+     [
+      "fogSunColor",
+      "float3"
+     ],
+     [
+      "fogBase",
+      "float"
+     ],
+     [
+      "fogFalloff",
+      "float"
+     ],
+     [
+      "fogLin",
+      "float"
+     ],
+     [
+      "fogLA",
+      "float3"
+     ],
+     [
+      "fogLB",
+      "float3"
+     ],
+     [
+      "fogLC",
+      "float3"
+     ],
+     [
+      "fogLP",
+      "float3"
+     ],
+     [
+      "fogLZ",
+      "float3"
+     ],
+     [
+      "fogLExt",
+      "float3"
+     ],
+     [
+      "fogLGlow",
+      "float3"
+     ],
+     [
+      "fogLSunH",
+      "float2"
+     ],
+     [
+      "fogLE0",
+      "float"
+     ],
+     [
+      "fogLF",
+      "float2"
+     ],
+     [
+      "fogLH",
+      "float4"
+     ],
+     [
+      "toneMappingExposure",
+      "float"
+     ],
+     [
+      "diffuse",
+      "float3"
+     ],
+     [
+      "emissive",
+      "float3"
+     ],
+     [
+      "roughness",
+      "float"
+     ],
+     [
+      "metalness",
+      "float"
+     ],
+     [
+      "opacity",
+      "float"
+     ],
+     [
+      "uYellow",
+      "float"
+     ],
+     [
+      "receiveShadow",
+      "bool"
+     ],
+     [
+      "ambientLightColor",
+      "float3"
+     ],
+     [
+      "directionalLights_0_direction",
+      "float3"
+     ],
+     [
+      "directionalLights_0_color",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_direction",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_skyColor",
+      "float3"
+     ],
+     [
+      "hemisphereLights_0_groundColor",
+      "float3"
+     ],
+     [
+      "envLiteK",
+      "float"
+     ],
+     [
+      "envLiteHz",
+      "float3"
+     ],
+     [
+      "envLiteZen",
+      "float3"
+     ],
+     [
+      "envLiteGnd",
+      "float3"
+     ],
+     [
+      "projectionMatrix",
+      "mat4"
+     ],
+     [
+      "projectionMatrixInverse",
+      "mat4"
+     ]
+    ],
+    "arrays": {},
+    "structs": {
+     "directionalLights": [
+      "DirectionalLight",
+      1,
+      [
+       "direction",
+       "color"
+      ]
+     ],
+     "hemisphereLights": [
+      "HemisphereLight",
+      1,
+      [
+       "direction",
+       "skyColor",
+       "groundColor"
+      ]
+     ]
+    },
+    "samplers": {
+     "tDet": "sampler2D"
+    },
+    "attributes": {
+     "position": "position",
+     "normal": "custom0",
+     "uv": "custom1",
+     "aM0": "custom2",
+     "aM1": "custom3",
+     "aM2": "custom4",
+     "aM3": "zero",
+     "aM4": "zero",
+     "aM5": "zero",
+     "aM6": "zero",
+     "aM7": "zero",
+     "aM8": "zero",
+     "aM9": "zero"
+    },
+    "instCols": null
+   },
+   "misfits": [
+    "vViewPosition (view-space position) not a variable: computed per pixel from Filament's interpolated world position (same value, 1 mat4 x vec4 per pixel)",
+    "vLW (world xz) not a variable: from Filament's world position per pixel",
+    "fog (vLFogT/vLFogI, 6 floats) not variables: the same fog code (shaders.js FOG_LITE) run per pixel instead of per vertex (more ALU per pixel; on large ground triangles the result also differs slightly from the per-vertex interpolation)",
+    "NOT EXPRESSIBLE: varyings ['vM3', 'vM4', 'vM5', 'vM6', 'vM7', 'vM8', 'vM9'] (28 floats) do not fit in Filament's 4 custom variables after the substitutions above (43 floats of varyings left for 16): they are set to 0 in the fragment, so this material does NOT draw what the game draws"
+   ],
+   "variables": 4,
+   "attributes": {
+    "position": "position",
+    "normal": "custom0",
+    "uv": "custom1",
+    "aM0": "custom2",
+    "aM1": "custom3",
+    "aM2": "custom4",
+    "aM3": "zero",
+    "aM4": "zero",
+    "aM5": "zero",
+    "aM6": "zero",
+    "aM7": "zero",
+    "aM8": "zero",
+    "aM9": "zero"
+   },
+   "instanced": false,
+   "expressible": false
+  }
+ },
+ "byKey": {
+  "76a30a916d": "bldg6ql2f_76a30a916d",
+  "1ce4d35b65": "bldg6qls2_1ce4d35b65",
+  "d5bbeb438f": "bldg6qls2f_d5bbeb438f",
+  "caa3fcc9bb": "terrain3_real_lean_layout3_caa3fcc9bb",
+  "c0139c52e4": "tarmac4_us_lean_layout3_c0139c52e4",
+  "5c5f6bde55": "sidewalk3_lean_layout3_5c5f6bde55",
+  "88a1e96996": "terrain3_detail_real_lean_88a1e96996",
+  "6c82ea8cad": "layoutGround_6c82ea8cad",
+  "732ab215ad": "layoutRoad_true_groundFade_732ab215ad",
+  "dd2f24d0fc": "layoutRoad_false_groundFade_dd2f24d0fc",
+  "2a19051a5c": "sidewalk3_lean_groundFade_2a19051a5c",
+  "2d61a322a0": "layoutRoad_false_2d61a322a0"
+ },
+ "poses": {
+  "street": {
+   "0": "bldg6ql2f_76a30a916d",
+   "1": "bldg6qls2_1ce4d35b65",
+   "2": "bldg6qls2f_d5bbeb438f",
+   "3": "terrain3_real_lean_layout3_caa3fcc9bb",
+   "4": "tarmac4_us_lean_layout3_c0139c52e4",
+   "5": "sidewalk3_lean_layout3_5c5f6bde55",
+   "6": "terrain3_detail_real_lean_88a1e96996",
+   "7": "layoutGround_6c82ea8cad",
+   "8": "layoutRoad_true_groundFade_732ab215ad",
+   "9": "layoutRoad_false_groundFade_dd2f24d0fc",
+   "10": "sidewalk3_lean_groundFade_2a19051a5c",
+   "11": "layoutRoad_false_2d61a322a0"
+  },
+  "cruise": {
+   "0": "bldg6ql2f_76a30a916d",
+   "1": "bldg6qls2_1ce4d35b65",
+   "2": "bldg6qls2f_d5bbeb438f",
+   "3": "terrain3_real_lean_layout3_caa3fcc9bb",
+   "4": "tarmac4_us_lean_layout3_c0139c52e4",
+   "5": "sidewalk3_lean_layout3_5c5f6bde55",
+   "6": "terrain3_detail_real_lean_88a1e96996",
+   "7": "layoutGround_6c82ea8cad",
+   "8": "layoutRoad_true_groundFade_732ab215ad",
+   "9": "layoutRoad_false_groundFade_dd2f24d0fc",
+   "10": "sidewalk3_lean_groundFade_2a19051a5c",
+   "11": "layoutRoad_false_2d61a322a0"
+  }
+ }
+}
