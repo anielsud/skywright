@@ -272,7 +272,7 @@ function build(ctx, ac) {
   out.m16 = new Float32Array(16 * out.items.reduce((s, it) => s + it.ds.length, 0));
   // the lamps (navLights.js NavLights.points: one point sprite per lamp, in the root's frame)
   const pts = ctx.flight?.nav?.root === ac.root ? ctx.flight.nav.points : null;
-  if (pts) {
+  if (pts && pts.geometry.attributes.position.count) { /* (a vehicle with no lamps has an empty Points: no mesh) */
     const A = pts.geometry.attributes, n = A.position.count, lam = new Float32Array(n * 8), col = new Float32Array(n * 4);
     for (let i = 0; i < n; i++) { for (let k = 0; k < 4; k++) lam[i * 8 + k] = A.lamp.getComponent(i, k); for (let k = 0; k < 3; k++) { lam[i * 8 + 4 + k] = A.dir.getComponent(i, k); col[i * 4 + k] = A.color.getComponent(i, k); } col[i * 4 + 3] = A.on.getX(i); }
     const mesh = ctx.mesh({ vertexCount: n, indexCount: n, primitive: 'points', attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }, { slot: 'custom0', type: 'f32x4', buffer: 1, offset: 0, stride: 16 },
@@ -354,7 +354,7 @@ registerLayer({
         /* (an evicted mesh, or one acBatch.js never takes: clipped gear struts, the rotor and prop discs; not the crew, a
            separate port, nor three ShaderMaterials: the landing-light beams, night only) */
         if (!o.isMesh || o.isBatchedMesh || o.isInstancedMesh || o.isSkinnedMesh || Array.isArray(o.material) || live.has(o) || b.solo.has(o) || o.layers.mask === 0) return;
-        if (!(o.material.isMeshStandardMaterial || o.material.isMeshBasicMaterial) || inCrew(o, root)) return;
+        if (!(o.material.isMeshStandardMaterial || o.material.isMeshBasicMaterial) || !o.geometry?.attributes?.position?.count || inCrew(o, root)) return;
         if (o.material.clippingPlanes?.length) warnOnce('clip', 'clipping planes (retracting gear struts) are not ported: drawn unclipped');
         b.solo.set(o, solo(ctx, b, o));
       });
