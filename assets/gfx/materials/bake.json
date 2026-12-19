@@ -37,6 +37,50 @@
    "hash": "db843774f28163395925943b937e57e02ac5fe7a6480f70394422c605b5c65bc",
    "source": "gfx/materials/building_low.mat"
   },
+  "cloud_low": {
+   "bytes": 15020,
+   "defines": {},
+   "hash": "61a517b45457a672a4af8829ead3b7ad86943b22864f04f3090c2346675286f1",
+   "source": "gfx/materials/cloud_low.mat"
+  },
+  "deck_low": {
+   "bytes": 12258,
+   "defines": {},
+   "hash": "05700d8b21157bafcc95c1043e29915a1f7655bf32779d91cb88e83f579684ee",
+   "source": "gfx/materials/deck_low.mat"
+  },
+  "fall_low": {
+   "bytes": 10135,
+   "defines": {
+    "FALL_MIST": 0
+   },
+   "hash": "7cf7a22c9af3458d9319ce1670fddcf54c0426cda076a0cf2f1117c4a0ce97b1",
+   "source": "gfx/materials/fall_low.mat"
+  },
+  "fall_low_mist": {
+   "bytes": 10796,
+   "defines": {
+    "FALL_MIST": 1
+   },
+   "hash": "d892a00db0df095d4abdd2a66ea15cd78b3f38c2f7fdf75f1a18cac410b46019",
+   "source": "gfx/materials/fall_low.mat"
+  },
+  "precip_low_rain": {
+   "bytes": 8688,
+   "defines": {
+    "PRECIP_SNOW": 0
+   },
+   "hash": "b3f1d400cb35b26bd69c1d58e8f95e96c66c3756cfe5dedbe8100f591aad9d44",
+   "source": "gfx/materials/precip_low.mat"
+  },
+  "precip_low_snow": {
+   "bytes": 10185,
+   "defines": {
+    "PRECIP_SNOW": 1
+   },
+   "hash": "73fc07b9e7255eea4f5b23eebd29108e244b3d402af4e04d3ddb341c036cf1ba",
+   "source": "gfx/materials/precip_low.mat"
+  },
   "road_low": {
    "bytes": 16053,
    "defines": {
@@ -109,6 +153,12 @@
    "hash": "f50279c1f137607dbaf3fea193bca64c480fb93b2591d9b7c461f470ca94bb3c",
    "source": "gfx/materials/sky_lut.mat"
   },
+  "stream_low": {
+   "bytes": 11303,
+   "defines": {},
+   "hash": "3835de30b13aecd172a5a949a26133af1d0f0b92e519526b84838aa82d4ecfe5",
+   "source": "gfx/materials/stream_low.mat"
+  },
   "street_low_tarmac": {
    "bytes": 26993,
    "defines": {
@@ -165,6 +215,72 @@
    },
    "hash": "92431adf6c0d90dcc5f714b3cd1f18addbaac1f8a8e67de85b2e74cd5a63bef2",
    "source": "gfx/materials/terrain_low.mat"
+  },
+  "water_low": {
+   "bytes": 20418,
+   "defines": {
+    "WATER_CLIP": 1,
+    "WATER_REEF": 0,
+    "WATER_SHORE": 0,
+    "WATER_VDEPTH": 0
+   },
+   "hash": "744ffc44c1e27d884ef3f63918b0cd3c75d946f11c51d6ff73be2bebf9eb0752",
+   "source": "gfx/materials/water_low.mat"
+  },
+  "water_low_reef": {
+   "bytes": 21261,
+   "defines": {
+    "WATER_CLIP": 1,
+    "WATER_REEF": 1,
+    "WATER_SHORE": 0,
+    "WATER_VDEPTH": 0
+   },
+   "hash": "fe99076ab46b3b5bfdea1acdc3d4e172329a7e15fe15f1f033d89234219e76e8",
+   "source": "gfx/materials/water_low.mat"
+  },
+  "water_low_shore": {
+   "bytes": 16959,
+   "defines": {
+    "WATER_CLIP": 1,
+    "WATER_REEF": 0,
+    "WATER_SHORE": 1,
+    "WATER_VDEPTH": 0
+   },
+   "hash": "3c36c9b544cff33bd84e8de8b510a9c330944ee874105858f69a3bf6c652244a",
+   "source": "gfx/materials/water_low.mat"
+  },
+  "water_low_shore_reef": {
+   "bytes": 17802,
+   "defines": {
+    "WATER_CLIP": 1,
+    "WATER_REEF": 1,
+    "WATER_SHORE": 1,
+    "WATER_VDEPTH": 0
+   },
+   "hash": "3342335c1aaa6d6aa305d5670a3b1e2ba42ca32ff1f9a5fbc34f8a0a5c6de233",
+   "source": "gfx/materials/water_low.mat"
+  },
+  "water_low_vdepth": {
+   "bytes": 14713,
+   "defines": {
+    "WATER_CLIP": 0,
+    "WATER_REEF": 0,
+    "WATER_SHORE": 1,
+    "WATER_VDEPTH": 1
+   },
+   "hash": "08a668a0d5a0cbe7df698b017ddc28af91c1b85c8275c749125e0d0a8ea62d4e",
+   "source": "gfx/materials/water_low.mat"
+  },
+  "water_low_vdepth_reef": {
+   "bytes": 15556,
+   "defines": {
+    "WATER_CLIP": 0,
+    "WATER_REEF": 1,
+    "WATER_SHORE": 1,
+    "WATER_VDEPTH": 1
+   },
+   "hash": "199b1624b9d9ee423e3dbd0848a76ae5d9b13084e329123b403a33053d09d436",
+   "source": "gfx/materials/water_low.mat"
   }
  }
 }

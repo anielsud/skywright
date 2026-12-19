@@ -1,0 +1,72 @@
+// precip_low.mat: rain and snow at Low (src/world.js buildPrecip: three's LineBasicMaterial on LineSegments for the rain,
+// PointsMaterial on Points for the snow, both taking three's fog, which installFog makes FogLite's per vertex at Low).
+//
+// Converted once from three r170's linebasic / points programs as the game compiles them (installFog's fog chunks), then
+// owned here. Variants (matc -D, materials.json):
+//   PRECIP_SNOW  points: the size three gives a size-attenuated point (size x scale / view depth, scale = half the drawing
+//                buffer's height), the glow sprite (materials.js glowTexture) over gl_PointCoord; no depth write
+//   none         the rain: 1 px line segments (three's and WebGL's lines are 1 px wide too: Classic's rain at Low is
+//                exactly this), colour x opacity; depth written, as three's LineBasicMaterial does
+// Both: straight-alpha blending (three's NormalBlending); colour tone-mapped and sRGB-encoded, then the fog applied
+// (c * T + I), as three's fog_fragment after colorspace_fragment.
+//
+// VERTEX ATTRIBUTES: position -> POSITION (FLOAT3, world)
+// VARIABLES (2 of 5)
+//   vFogA  v0  rgb fog transmittance T          vFogB  v1  rgb fog in-scatter I
+// PARAMETERS
+//   color float4 (rgb diffuse, a opacity); pointSize float2 (size, scale; PRECIP_SNOW); map sampler (PRECIP_SNOW: the
+//   glow canvas); exposure float; fog parameters (params/fog.params)
+
+material {
+    name : precip_low,
+    shadingModel : unlit,
+    blending : custom,
+    blendFunction : { srcRGB : srcAlpha, srcA : one, dstRGB : oneMinusSrcAlpha, dstA : oneMinusSrcAlpha },
+    depthCulling : true,
+    culling : none,
+    flipUV : false,
+    variables : [
+        { name : vFogA, precision : high },
+        { name : vFogB, precision : high }
+    ],
+    parameters : [
+        { type : float4, name : color, precision : high },
+        { type : float2, name : pointSize, precision : high },
+        { type : sampler2d, name : map, format : float, precision : high },
+        { type : float, name : exposure, precision : high },
+        ${FOG_PARAMS}
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+#include "include/fog_vertex.glsl"
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
+        highp vec3 camU = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
+        highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
+        vec3 fogT, fogI;
+        fogVertex(wpU, camU, viewZ, fogT, fogI);
+        material.vFogA = vec4(fogT, 0.0);
+        material.vFogB = vec4(fogI, 0.0);
+#if PRECIP_SNOW
+        gl_PointSize = materialParams.pointSize.x * (materialParams.pointSize.y / viewZ);
+#endif
+    }
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+#include "include/output.glsl"
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec4 c = materialParams.color;
+#if PRECIP_SNOW
+        c *= texture(materialParams_map, gl_PointCoord);
+#endif
+        material.baseColor = vec4(srgbEncode(acesFilmic(c.rgb)) * variable_vFogA.rgb + variable_vFogB.rgb, c.a);
+    }
+}

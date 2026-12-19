@@ -1,0 +1,109 @@
+// deck_low.mat: the overcast cloud decks (src/clouds.js deckMaterial: World.deck and deck2, 60 km planes).
+//
+// Converted once from src/clouds.js deckMaterial (a three ShaderMaterial, the same at every tier), then owned here. From
+// below a lumpy grey ceiling, from above a sunlit sea of cloud with a fake relief towards the sun; the upper deck (upper 1)
+// only where its noise is dense. Blended as three's NormalBlending (straight alpha), both sides, no depth write.
+// FOG: the game's applyHeightFog per pixel (src/shaders.js FOG_GLSL: fogTarget reads the sky-view table), with the deck's
+// own fogColor (deckMaterial's U.fogColor, which the game never sets: white). Left out: the from-space part (fogSpace > 0,
+// from about 6 km: the view from space, not ported).
+//
+// VERTEX ATTRIBUTES: position -> POSITION (FLOAT3)
+// VARIABLES: none (world position built in)
+// PARAMETERS
+//   noiseTex sampler (RGBA8, repeat, mipmapped: sky.js cloudNoiseTexture); deck float4 (off.xy, opacity, upper);
+//   below, lit, amb float3; sunDir float3; hfog float4 (fogBase, fogFalloff, fogLin, fogEnd); fogSunDir, fogSunColor,
+//   fogColor float3; fogExtMix float4 (fogExt.xyz, fogSkyMix); skyLUT sampler (the sky-view table: RGBA16F 192 x 320,
+//   linear, repeat in u: the layer's own copy, drawn by the sky layer's bake quad); exposure float
+
+material {
+    name : deck_low,
+    shadingModel : unlit,
+    blending : custom,
+    blendFunction : { srcRGB : srcAlpha, srcA : one, dstRGB : oneMinusSrcAlpha, dstA : oneMinusSrcAlpha },
+    depthWrite : false,
+    depthCulling : true,
+    culling : none,
+    flipUV : false,
+    parameters : [
+        { type : sampler2d, name : noiseTex, format : float, precision : high },
+        { type : float4, name : deck, precision : high },
+        { type : float3, name : below, precision : high },
+        { type : float3, name : lit, precision : high },
+        { type : float3, name : amb, precision : high },
+        { type : float3, name : sunDir, precision : high },
+        { type : float4, name : hfog, precision : high },
+        { type : float3, name : fogSunDir, precision : high },
+        { type : float3, name : fogSunColor, precision : high },
+        { type : float3, name : fogColor, precision : high },
+        { type : float4, name : fogExtMix, precision : high },
+        { type : sampler2d, name : skyLUT, format : float, precision : high },
+        { type : float, name : exposure, precision : high }
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+#include "include/output.glsl"
+
+    const float SKY_V = 0.600000, SKY_VMAX = 0.598437;
+    vec3 skyLook(vec3 d) {
+        float u = atan(d.z, d.x) * 0.1591549 + 0.5;
+        return texture(materialParams_skyLUT, vec2(u, min((0.5 + 0.5 * sqrt(clamp(d.y, 0.0, 1.0))) * SKY_V, SKY_VMAX))).rgb;
+    }
+    vec3 heightFog(vec3 col, highp vec3 wp, highp vec3 cam) {
+        vec4 hf = materialParams.hfog;
+        highp vec3 rd = wp - cam;
+        highp float dist = length(rd);
+        highp float h0 = cam.y - hf.x, h1 = wp.y - hf.x;
+        highp float k = hf.y, dh = h1 - h0;
+        highp float e0 = exp(-k * max(h0, -200.0));
+        highp float integ = abs(dh) > 1.0 ? (e0 - exp(-k * max(h1, -200.0))) / (k * dh) : e0;
+        highp float od = hf.z * dist * clamp(integ, 0.3, 4.0);
+        highp float fend = max(hf.w, 1.0), fe = clamp((dist - fend * 0.45) / (fend * 0.55), 0.0, 1.0);
+        od += fe * fe * 8.0;
+        highp vec3 vd = rd / max(dist, 1e-3);
+        float s = max(dot(vd, materialParams.fogSunDir), 0.0);
+        vec3 fogCol = materialParams.fogColor;
+        float sm = materialParams.fogExtMix.w * step(1e-4, fogCol.r + fogCol.g + fogCol.b);
+        vec3 base = fogCol, ext = vec3(1.0);
+        if (sm > 0.001) {
+            vec2 hd = vd.xz / max(length(vd.xz), 1e-4);
+            float el = max(vd.y, 0.03);
+            float hc = sqrt(1.0 - el * el);
+            vec3 sky = skyLook(vec3(hd.x * hc, el, hd.y * hc));
+            sky = sky / (1.0 + max(max(sky.r, sky.g), sky.b) * 0.25);
+            base = mix(fogCol, sky, sm);
+            ext = mix(vec3(1.0), materialParams.fogExtMix.xyz, sm);
+        }
+        vec3 fc = base + materialParams.fogSunColor * (pow(s, 8.0) * 0.55 + pow(s, 48.0) * 0.6) * (1.0 - sm * 0.6);
+        vec3 amt = 1.0 - exp(-od * ext);
+        return mix(col, fc, amt);
+    }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec3 vW = getUserWorldPosition();
+        highp vec3 cam = vW + (getWorldCameraPosition() - getWorldPosition());
+        vec2 off = materialParams.deck.xy, p = vW.xz;
+        vec3 sunDir = materialParams.sunDir, lit = materialParams.lit, amb = materialParams.amb;
+        float n = texture(materialParams_noiseTex, p / 9000.0 + off).r * 0.6 + texture(materialParams_noiseTex, p / 2300.0 + off * 1.6).g * 0.3 + texture(materialParams_noiseTex, p / 1100.0 - off).b * 0.25;
+        vec2 q = p + normalize(sunDir.xz + 1e-4) * 260.0;
+        float fromAbove = step(vW.y, cam.y);
+        vec3 col;
+        if (fromAbove > 0.5) {
+            vec3 vd = normalize(vW - cam);
+            float fw = pow(max(dot(vd, sunDir), 0.0), 8.0);
+            float nq = texture(materialParams_noiseTex, q / 2300.0 + off * 1.6).g * 0.3 + texture(materialParams_noiseTex, q / 1100.0 - off).b * 0.25;
+            float nn = texture(materialParams_noiseTex, p / 2300.0 + off * 1.6).g * 0.3 + texture(materialParams_noiseTex, p / 1100.0 - off).b * 0.25;
+            float relief = clamp(1.0 + (nn - nq) * 3.5 * (1.2 - max(sunDir.y, 0.0)), 0.45, 1.35);
+            col = lit * (0.5 + 0.45 * n) * relief * (0.75 + 0.25 * max(sunDir.y, 0.0)) + amb * (0.55 + 0.35 * n) + lit * fw * 0.4;
+        } else col = materialParams.below * (1.35 - 0.75 * n);
+        float a = materialParams.deck.z * mix(1.0, smoothstep(0.38, 0.62, n), materialParams.deck.w);
+        a *= 1.0 - smoothstep(20000.0, 29000.0, length(vW.xz - cam.xz));
+        if (a < 0.004) discard;
+        col = heightFog(col, vW, cam);
+        material.baseColor = vec4(srgbEncode(acesFilmic(col)), a);
+    }
+}
