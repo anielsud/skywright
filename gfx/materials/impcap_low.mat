@@ -1,0 +1,64 @@
+// impcap_low.mat: the tree impostor atlas's capture (src/flora.js Flora.capture's MRT ShaderMaterial), run once at load.
+//
+// Classic photographs every variant from N x N directions in ONE render into a target with two colour outputs (albedo,
+// normals). Stock Filament surface materials have one custom output, so here the same drawables are rendered by two
+// views into two targets in one frame (gfx/INTERFACE.md section 8, gfx/test/c2.html), and the per-view global slot 3
+// (getMaterialGlobal3().x) picks the output: 0 the albedo (linear: the sRGB target encodes on write, as three's), 1 the
+// normal in the tree's own frame encoded 0..1. Each variant is one instanced draw of its model: one instance per view,
+// its matrix the view's rotation, scale and tile (Classic's setMatrixAt values).
+//
+// INSTANCE RECORD (4 texels, sgInstances): the instance matrix's 4 columns (column-major), about the drawable's transform
+// VERTEX ATTRIBUTES: position -> POSITION (FLOAT3), uv -> UV0 (FLOAT2), normal -> CUSTOM0 (FLOAT3), color -> CUSTOM1 (FLOAT3)
+// VARIABLES (2 of 5): vN (the normal as given, object space), vCol (the vertex colour)
+// PARAMETERS: map sampler (the foliage atlas or the rock map); capt float4 (rgb uCol; w: 0 no map, 1 the map, 2 the map
+//   with v flipped: a three texture uploaded with flipY)
+
+material {
+    name : impcap_low,
+    shadingModel : unlit,
+    blending : opaque,
+    culling : none,
+    depthWrite : true,
+    depthCulling : true,
+    flipUV : false,
+    instanced : true,
+    requires : [ uv0, custom0, custom1 ],
+    variables : [
+        { name : vN, precision : high },
+        { name : vCol, precision : high }
+    ],
+    parameters : [
+        { type : sampler2d, name : sgInstances, format : float, precision : high },
+        { type : sampler2d, name : map, format : float, precision : high },
+        { type : float4, name : capt, precision : high }
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+    highp vec4 sgInstanceTexel(int k) { highp int i = getInstanceIndex(); return texelFetch(materialParams_sgInstances, ivec2((i % 256) * 4 + k, i / 256), 0); }
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp mat4 M = mat4(sgInstanceTexel(0), sgInstanceTexel(1), sgInstanceTexel(2), sgInstanceTexel(3));
+        material.vN = vec4(getCustom0().xyz, 0.0);
+        material.vCol = vec4(getCustom1().xyz, 0.0);
+        material.worldPosition = getWorldFromModelMatrix() * vec4((M * vec4(getPosition().xyz, 1.0)).xyz, 1.0); /* (the record is about the drawable's own transform, where the capture is: Filament makes that camera-relative, so the capture's depth costs no precision) */
+    }
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec4 C = materialParams.capt;
+        vec2 vUv = getUV0();
+        vec4 t = vec4(1.0);
+        if (C.w > 0.5) {
+            t = texture(materialParams_map, C.w > 1.5 ? vec2(vUv.x, 1.0 - vUv.y) : vUv);
+            vec2 mt = vUv * vec2(textureSize(materialParams_map, 0)), dx = dFdx(mt), dy = dFdy(mt);
+            t.a *= 1.0 + max(0.0, 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8))) * 0.28; /* (thin leaves kept at this small size) */
+        }
+        if (t.a < 0.5) discard;
+        material.baseColor = getMaterialGlobal3().x < 0.5 ? vec4(t.rgb * variable_vCol.rgb * C.rgb, 1.0) : vec4(normalize(variable_vN.xyz) * 0.5 + 0.5, 1.0);
+    }
+}

@@ -50,6 +50,13 @@
     "inst_std_low":       { "source": "inst_std_low.mat", "defines": {}, "templates": { "IS_DEPTHWRITE": "true", "IS_BLENDING": "opaque" }, "programs": ["signals.js poles, arms, heads (MeshStandardMaterial, instanced) and lamps (MeshBasicMaterial, instanceColor, toneMapped false)"] },
     "inst_std_low_mask":  { "source": "inst_std_low.mat", "defines": {}, "templates": { "IS_DEPTHWRITE": "true", "IS_BLENDING": "masked" }, "programs": ["vehicles.js traffic BatchedMesh (trafficModels.js traffic-paint: MeshStandardMaterial, map + roughness/metalness map, paint mask, alphaTest 0.5)"] },
     "inst_std_low_blend": { "source": "inst_std_low.mat", "defines": { "IS_BLEND": 1 }, "templates": { "IS_DEPTHWRITE": "false", "IS_BLENDING": "transparent" }, "programs": ["vehicles.js blobs (MeshBasicMaterial, alpha map, transparent, polygon offset, renderOrder -1)"] },
-    "lamp_pts_low":       { "source": "lamp_pts_low.mat", "defines": {}, "programs": ["vehicles.js lights; world.js runway, taxiway and approach lights, rabbit, PAPI, floodlights (PointsMaterial, glow map, additive)"] }
+    "lamp_pts_low":       { "source": "lamp_pts_low.mat", "defines": {}, "programs": ["vehicles.js lights; world.js runway, taxiway and approach lights, rabbit, PAPI, floodlights (PointsMaterial, glow map, additive)"] },
+    "veg_low":               { "source": "veg_low.mat", "defines": {}, "templates": { "VEG_STATE": "blending : masked, maskThreshold : 0.5, alphaToCoverage : false, culling : none" }, "programs": ["flora.js vegPatch veg3c (leaves)"] },
+    "veg_low_rock":          { "source": "veg_low.mat", "defines": { "VEG_ROCK": 1 }, "templates": { "VEG_STATE": "blending : opaque, culling : back" }, "programs": ["flora.js vegPatch veg3c (rocks: normal map)"] },
+    "octimp_low":            { "source": "octimp_low.mat", "defines": {}, "templates": { "IMP_STATE": "blending : masked, maskThreshold : 0.5, alphaToCoverage : false" }, "programs": ["flora.js impostorMaterial octimp<nv>x4l2 (IMP_LEAN)"] },
+    "octimp_low_solid":      { "source": "octimp_low.mat", "defines": { "IMP_SOLID": 1 }, "templates": { "IMP_STATE": "blending : opaque" }, "programs": ["flora.js impostorMaterial octimp<nv>x4l2s (IMP_LEAN, IMP_SOLID)"] },
+    "impcap_low":            { "source": "impcap_low.mat", "defines": {}, "programs": ["flora.js Flora.capture MRT (two views here)"] },
+    "impsup_low":            { "source": "impsup_low.mat", "defines": {}, "programs": ["flora.js impostorSupport"] },
+    "canopy_low":            { "source": "canopy_low.mat", "defines": {}, "programs": ["farCanopy.js canopyMaterial farCanopy3"] }
   }
 }

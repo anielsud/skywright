@@ -1,0 +1,78 @@
+// canopy_low.mat: the far forest canopy at Low (src/farCanopy.js canopyMaterial, the game's "farCanopy3" program): a
+// skin over the ground where the forests are, rising out of the ground past the impostors' ring (uCanR), one drawable per
+// quadtree block.
+//
+// Converted once from the final GLSL three.js r170 compiled for the game at Low (MeshLambertMaterial, flat shaded, vertex
+// colours, farCanopy.js's rise and grade, shaders.js LEAN_U / LEAN_SHEEN_GLSL, installFog), then owned here.
+// Flat shading: the normal from the screen derivatives of the world position (three's of the view position: the same
+// direction, rotated). Lambert at Low: the sun, the hemisphere, ambient, the lean ground's sky fill (uLeanK.w x
+// uLeanSky) and its sheen.
+//
+// VERTEX ATTRIBUTES: position -> POSITION (FLOAT3, about the block's corner: the drawable's transform), canH -> CUSTOM0
+//   (FLOAT1, the canopy's height there), color -> CUSTOM1 (FLOAT3, linear)
+// VARIABLES (3 of 5): vFogA (rgb fog transmittance), vFogB (rgb in-scatter), vCol (rgb the vertex colour)
+// PARAMETERS: canR float2 (uCanR: the hand-off radius, the rise); satWB float4 (the ground's white balance, rgb, and
+//   saturation, w); gGlobals (sun, sky light, the lean sky fill leanSky / leanK, fog, exposure: SG_GLOBALS 1)
+
+material {
+    name : canopy_low,
+    shadingModel : unlit,
+    blending : opaque,
+    culling : back,
+    depthWrite : true,
+    depthCulling : true,
+    flipUV : false,
+    requires : [ custom0, custom1 ],
+    variables : [
+        { name : vFogA, precision : high },
+        { name : vFogB, precision : high },
+        { name : vCol, precision : high }
+    ],
+    parameters : [
+        { type : float2, name : canR, precision : high },
+        { type : float4, name : satWB, precision : high },
+        ${SG_GLOBALS_PARAM}
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+#define SG_GLOBALS 1
+#include "include/fog_vertex.glsl"
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp mat4 U = getUserWorldFromWorldMatrix();
+        highp vec3 cam = (U * vec4(getWorldCameraPosition(), 1.0)).xyz;
+        highp vec3 cw = (U * material.worldPosition).xyz; /* (the vertex in the game's world, before the rise) */
+        float k = smoothstep(materialParams.canR.x, materialParams.canR.x + materialParams.canR.y, length(cw.xz - cam.xz));
+        cw.y += mix(-60.0, getCustom0().x - 0.7, k); /* (nearer than the hand-off: well under the ground) */
+        highp vec3 wpF = cw - U[3].xyz;
+        vec3 fT, fI;
+        fogVertex(cw, cam, -(getViewFromWorldMatrix() * vec4(wpF, 1.0)).z, fT, fI);
+        material.vFogA = vec4(fT, 0.0);
+        material.vFogB = vec4(fI, 0.0);
+        material.vCol = vec4(getCustom1().xyz, 0.0);
+        material.worldPosition = vec4(wpF, 1.0);
+    }
+}
+
+fragment {
+#define SG_GLOBALS 1
+    precision highp float;
+    precision highp int;
+#include "include/light_lambert.glsl"
+#include "include/output.glsl"
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec4 WB = materialParams.satWB;
+        vec3 diffuse = variable_vCol.rgb;
+        diffuse = mix(vec3(dot(diffuse, vec3(0.2126, 0.7152, 0.0722))), diffuse, WB.w) * WB.rgb;
+        highp vec3 wp = getUserWorldPosition();
+        vec3 N = normalize(cross(dFdx(wp), dFdy(wp)));
+        vec3 directDiffuse = lambertDirect(diffuse, N, 1.0);
+        vec3 irradiance = lambertIrradiance(N, G_LEANK.w * G_LEANSKY);
+        vec3 emissive = 0.012 * directDiffuse / max(diffuse, vec3(1e-3)) + 0.008 * RECIPROCAL_PI * vec3(dot(irradiance, vec3(0.2126, 0.7152, 0.0722)));
+        vec3 outgoing = directDiffuse + irradiance * (RECIPROCAL_PI * diffuse) + emissive;
+        material.baseColor = vec4(srgbEncode(acesFilmic(outgoing)) * variable_vFogA.rgb + variable_vFogB.rgb, 1.0);
+    }
+}

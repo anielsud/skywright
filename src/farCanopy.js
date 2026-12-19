@@ -102,7 +102,8 @@ export class FarCanopy {
   constructor(world, data, startR) {
     this.gain = world.real?.gain ?? 1; const H = (this.H = data.hdr);
     const t = placeLook(world.loc?.id).canopy; this.tree = t ? [...new THREE.Color(t.tree).toArray(), t.mix] : null;
-    this.mat = canopyMaterial(); if (world.detailU?.satWB) this.mat.userData.WB.value = world.detailU.satWB.value; /* (the same Vector4: World.groundWB keeps it) */ this.body = data.body; this.mat.userData.R.value.x = startR; this.startR = startR;
+    this.core = !!world.renderer?.isNullRenderer; // (New mode: the render core draws the blocks, src/gfx/layers/flora.js; make() keeps their arrays, no three mesh or material)
+    this.mat = this.core ? null : canopyMaterial(); if (this.mat && world.detailU?.satWB) this.mat.userData.WB.value = world.detailU.satWB.value; /* (the same Vector4: World.groundWB keeps it) */ this.body = data.body; if (this.mat) this.mat.userData.R.value.x = startR; this.startR = startR;
     this.group = new THREE.Group(); this.group.name = 'canopy'; world.group.add(this.group); freeze(this.group, true);
     drawLate(this.group, CANOPY_ORDER); // (after the ground: inside the hand-off ring the skin is under it, and the depth test skips it unshaded; #565 item 5)
     this.blocks = new Map(); for (const [lv, bi, bj, off] of H.blocks) this.blocks.set(lv + ',' + bi + ',' + bj, { lv, bi, bj, off, m: undefined, x0: H.x0 + bi * H.block * H.res[lv], z0: H.z0 + bj * H.block * H.res[lv], s: H.block * H.res[lv] });
@@ -126,7 +127,7 @@ export class FarCanopy {
   }
   make(B) {
     const t0 = performance.now(), { g, tris } = blockGeometry(this.body, B.off, this.H.block, this.H.res[B.lv], this.gain, this.tree);
-    const m = new THREE.Mesh(g, this.mat); m.position.set(B.x0, 0, B.z0); m.castShadow = m.receiveShadow = false; m.visible = false; m.userData.tris = tris;
+    const m = this.core ? { isCoreStandIn: true, geometry: g, position: new THREE.Vector3(B.x0, 0, B.z0), visible: false, userData: {} } : new THREE.Mesh(g, this.mat); if (this.core) { B.m = m; m.userData.tris = tris; this.stats.made++; this.stats.ms += performance.now() - t0; return; } m.position.set(B.x0, 0, B.z0); m.castShadow = m.receiveShadow = false; m.visible = false; m.userData.tris = tris;
     this.group.add(m); B.m = m; this.stats.made++; this.stats.ms += performance.now() - t0;
   }
   // cam: the camera's position; budget: ms this frame for making meshes (one always allowed)

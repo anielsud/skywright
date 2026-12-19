@@ -62,6 +62,12 @@
    "hash": "c867a2fe5f1a8aca797a8515344876d2d28eae3b7cb41836c34bcc608baed202",
    "source": "gfx/materials/building_low.mat"
   },
+  "canopy_low": {
+   "bytes": 11169,
+   "defines": {},
+   "hash": "c2c7fbc15736741bb090638c768748c4ab88e1e4b2e1910bf20ee0f0bc9d8496",
+   "source": "gfx/materials/canopy_low.mat"
+  },
   "cloud_low": {
    "bytes": 15020,
    "defines": {},
@@ -124,6 +130,18 @@
    "hash": "0640aabc069263bba4e91ce1ecc2925419ae3c650df6a2b33cdf7edd11f929b5",
    "source": "gfx/materials/farfield_low.mat"
   },
+  "impcap_low": {
+   "bytes": 9963,
+   "defines": {},
+   "hash": "f55097ad22c55a68da3f1fa64bb05c3eb9c94bd039e10d36f7ee9c18d0a574d6",
+   "source": "gfx/materials/impcap_low.mat"
+  },
+  "impsup_low": {
+   "bytes": 7223,
+   "defines": {},
+   "hash": "1acb97cd3cc67173c29d77f3c2afa8379d0f1a195782a15ec5ef55e3be1d5609",
+   "source": "gfx/materials/impsup_low.mat"
+  },
   "inst_std_low": {
    "bytes": 15776,
    "defines": {
@@ -153,6 +171,22 @@
    "defines": {},
    "hash": "c399ddae73ffb6215105c5a51fb2d762e79f2bec0e6f55b3bf12c2c932b492ff",
    "source": "gfx/materials/lamp_pts_low.mat"
+  },
+  "octimp_low": {
+   "bytes": 23035,
+   "defines": {
+    "IMP_SOLID": 0
+   },
+   "hash": "f9200dd4a4c5e0cb815c0cf3fb4f3e3e6838cf2258221adcf48be48fa706e7d0",
+   "source": "gfx/materials/octimp_low.mat"
+  },
+  "octimp_low_solid": {
+   "bytes": 18635,
+   "defines": {
+    "IMP_SOLID": 1
+   },
+   "hash": "e57bd67d70c00aa632998a6d041a99ba141e23ccb44d47d3c136123fca9387e3",
+   "source": "gfx/materials/octimp_low.mat"
   },
   "path_low_fade": {
    "bytes": 26277,
@@ -340,6 +374,22 @@
    },
    "hash": "04d575e48de3823ae1545308ab4b59b705b1f139570e5a08ceb94c2b67c9233c",
    "source": "gfx/materials/terrain_low.mat"
+  },
+  "veg_low": {
+   "bytes": 20527,
+   "defines": {
+    "VEG_ROCK": 0
+   },
+   "hash": "aa7450477e0c202c0d873ca89d2fe9a0eb8f2a73ef4782d21567c4aa9340b38b",
+   "source": "gfx/materials/veg_low.mat"
+  },
+  "veg_low_rock": {
+   "bytes": 17001,
+   "defines": {
+    "VEG_ROCK": 1
+   },
+   "hash": "6c3ed8a4ce78e31f182e93372becbb4c0f8dda024a72dbc5e7a9115c4f003f7d",
+   "source": "gfx/materials/veg_low.mat"
   },
   "vehicle_lamp_low": {
    "bytes": 10854,

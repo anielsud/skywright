@@ -83,7 +83,7 @@ registerLayer({
   |---|---|---|
   | 1, 2, 4, 8 | `world`, `cockpit`, `hud`, `debug` | coarse classes |
   | 16 | `ground` | stats class: the ground's layers (terrain, patch, detail, tiles, far field) |
-  | 32 | `city` | stats class: the buildings |
+  | 32 | `city` | stats class: the buildings; also the tree impostor capture's offscreen views at load, 5 km down (layers/notes/flora.md) |
   | 64, 128 | `offscreenHigh`, `offscreen` | offscreen bake passes only; view 1 (the screen) never draws them (coreLoop.js) |
 
   A stats class sits on top of `world`: the core counts draws and triangles per bit (`stats.layerDraws` /
@@ -203,6 +203,9 @@ What each port learned, and what it left undone, is in [`layers/notes/`](layers/
 - [`traffic-airports.md`](layers/notes/traffic-airports.md): `traffic.cars`, `traffic.signals`, `airport.ground`,
   `airport.lights`, `world.papi`, `world.rabbit` (P8): a BatchedMesh as one instanced drawable per geometry, moving
   things pinned for a shot, unnamed Classic owners named by the parity prep, textures painted with `Math.random`.
+
+- [`flora.md`](layers/notes/flora.md): `world.flora.group`, `canopy` (P4): a build side writing into plain stand-ins,
+  an offscreen capture (two views, the per-view global slot 3), `uploadImage` after a flush, testing streamed layers.
 
 A new port adds its own notes file and one line here. A lesson every port needs goes in this guide instead.
 
