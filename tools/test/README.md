@@ -116,6 +116,16 @@ file of ours fails while it runs. The old suites' modules export the checks the 
 wiring at the place a job is in: call it once per map, while it is up, with every `{ name, location, cfg, start }` the
 job started there.
 
+The hangar job ends with two renderer checks (#642).
+- `renderer Classic: fetched no render core`: no request for `vendor/gfx/`, `src/gfx/gfx.js` or
+  `src/gfx/coreLoop.js` while the job ran in Classic.
+- `renderer New: core boots and flies`: the page reloads with Settings > Developer > Renderer set to New. The core
+  starts, and a flight at Bora Bora flies 3 s. It fails on any uncaught error, console error, core error event or
+  failed layer.
+
+That second check takes about 9 s locally and 12 s under SwiftShader (`SKY_SWIFTSHADER=1`, as on CI). To compare
+one layer in both renderers, see `parity.py` (src/gfx/LAYERS.md).
+
 Geodata (`src/geostream.js`'s tiles from AWS Terrain Tiles and EOX, fetched in its Web Worker) never comes from the
 outside network: jobs.py intercepts both hosts over CDP (`Fetch`) and serves `tools/test/fixtures/geo/<z>/<x>/<y>.png|jpg`,
 answering 404 for a tile not in the set (the game's offline fallback: the next coarser level, then the baked edge
@@ -798,4 +808,20 @@ same machine.
 
 ```sh
 python3 tools/test/bench.py --cpu-throttle 4 --json before.json
+```
+
+## Layer parity: Classic against New (#642)
+
+`parity.py` shoots the same poses in both renderers with only the named layers shown, then compares the pictures.
+Each layer port to the render core is checked this way. The convention is in src/gfx/LAYERS.md.
+
+- **Inputs:** goto.py's poses (default tier: Low), one Chrome, two game starts per group of poses.
+- **Held equal:** the sky and fog colour, pinned to one value in both renderers (`--sky`).
+- **Output:** per pose, both pictures, a difference picture, the mean absolute difference and the share of pixels
+  over 8/255 apart, plus `parity.json` with pass/fail. Needs numpy and Pillow.
+
+```sh
+python3 tools/test/parity.py poses.json --layers dev.grid --out /tmp/parity               # Classic against New
+python3 tools/test/parity.py poses.json --layers dev.grid --b classic --out /tmp/floor    # the noise floor
+python3 tools/test/parity.py poses.json --layers dev.grid --b-layers none --out /tmp/neg  # must fail
 ```
