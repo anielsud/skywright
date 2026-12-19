@@ -146,10 +146,23 @@ Filament's mobile fragment shaders default to **mediump**. The game's programs a
 starts with `precision highp float; precision highp int;`. Trimming to mediump where it is safe is a measured
 per-pixel optimisation for later (Adreno runs mediump at twice the rate). It is not done here.
 
+## Loops
+
+**Write short loops out by hand.** `road_low`'s markings had the game's two lane-line loops (`for (int k = 1; k < 4;
+k++) { if (float(k) >= per) break; ... }`); with them the program cost 7x the game's own on the Mac (0.21 against
+0.023 ms per full-screen copy of the road layer), even with the loop's branch made unreachable, and 0.030 written
+out as `if (1.0 < per) ...; if (2.0 < per) ...`. The game's program has the same loops and does not pay this, so it
+is something in how the Filament-generated shader reaches the driver (not found). Likewise index vectors with
+constant components (`U.x`, a macro per component), not `U[i]` in a loop. `street_low`'s tarmac still has a loop of
+this kind: measure it before G1.
+
 ## Variants
 
 Compile-time only. A source's `#if FLAG` switches are listed per output in `materials.json`. The bake script passes
-every flag a source uses as 0 or 1, so no `#if` sees an undefined name. Do not replace a game program split with a
+every flag a source uses, 0 when an output does not set it, so no `#if` sees an undefined name (`road_low`'s
+`MARKS_FORM` takes 1-4). An output with a `candidate` note is a measured alternative kept for a device run, not a
+program replacement (its `programs` list is empty). Per-output templates may set header text such as the variable
+list (`${ROAD_VARS}`), so each variant declares only the variables it uses. Do not replace a game program split with a
 run-time branch: two programs in the game means two outputs here. Fold near-copies of the same shading into one
 source with flags, and keep genuinely different shading in different sources.
 
@@ -190,7 +203,7 @@ Custom values in vec4 slots at Low / Medium+ (survey for #642). Problem notes ar
 | terrain + layout ground (3) | 4 / 5 | **done** (`terrain_low`): 2-3 variables; `tubeA/B`, `rockBand` -> `gTables`, `layBits` -> RGBA32UI |
 | tarmac (1) | 5 / 6 | **done at Low** (`street_low_tarmac`): 4 variables. Medium+ needs 6: check before porting |
 | sidewalk / path (2 sidewalk programs) | 3-4 | **done** (`street_low_walk`, `_walkfade`); path programs not in the snapshot |
-| layoutRoad (roads) | 12 / 13 | not owned. 10 per-vertex vec4 `aM0-aM9` cannot fit. R0 decides: per-segment table by index, or base surface + markings pass |
+| layoutRoad (roads, 3) | 12 / 13 | **done at Low** (`road_low`, `_fade`, `_marks`): 2 / 2 / 5 variables + uv0/uv1 (normal, record id). The markings read a record table; the road layer's build side must emit it (next section). Candidates `_marks_cand_a/b/c` kept for the tablet run |
 | tree impostors | lean 4 / full 7 | lean fits; full needs per-instance values in an instance table |
 | vegetation | 3 / 4 | fits |
 | crew | 6 / 7, 3 flat vec4 | the flat values are per-instance constants: instance table, then about 3 vec4 left |
@@ -200,3 +213,42 @@ Custom values in vec4 slots at Low / Medium+ (survey for #642). Problem notes ar
 | plane skin chain | up to about 8 | grime, livery, heat glow and cabin light stack up: needs restructuring (per-part table, recompute from uv/world position) |
 | water | 1 | fits |
 | sky | 1-2 | fits |
+
+## Roads: what a road layer's build side emits (`road_low`)
+
+The game's carriageway passes 40 floats per vertex (`aM0..aM9`, `src/layout/mesh.js` rib.mark): for each of up to 4
+street lines u (along), v (across), dj0..dj3 (signed distance past each of 4 junction mouths), hw, lane bits, and the
+line's stretch lo, hi. The first 24 are straight-line functions of world x, z (checked on the snapshot: every corner
+within 1 mm of one shared function per line, `gfx/test/materials/tools/road_records.py`), the other 16 are constant
+per triangle. The owned material takes instead:
+
+- **per vertex**: position, normal (CUSTOM0, FLOAT3), **record id** (CUSTOM1, FLOAT; below 65536 per mesh: it is
+  passed through a smooth float and rounded). The id is constant over a triangle.
+- **welding rule**: weld two corners only if position, normal and record id are all equal. Corners shared by
+  triangles with different records are split (the snapshot's carriageway: +22-43% vertices).
+- **record table** `roadRec`: RGBA32F, 20 texels a record, 102 records a row (2040 texels wide), per mesh. Line
+  slots i = 0..3, live lines first, in the game's order (the shader takes the first of equal scores):
+
+  | texel | contents |
+  |---|---|
+  | `i` | K_i = (hw, lane bits, lo, hi). hw 0: no line (and no later line). lane + 512: "one mouth" |
+  | `4 + i` | L_i = (cu, cv, dx, dz): u = cu + dx x + dz z, v = cv - dz x + dx z (world x, z; (dx, dz) unit) |
+  | `8 + 3i`, `9 + 3i`, `10 + 3i` | line i's 4 mouths (gx, gz, c), dj = c + gx x + gz z, 12 floats packed in order; (0, 0, 99): no mouth |
+
+- **exact reductions the build side applies per triangle** (they change no pixel):
+  - a line whose nearest mouth (smallest |dj|) is the same mouth over the whole triangle keeps only that mouth (slot
+    0) and gets lane + 512. Exact when, for that mouth j and every other k, (dj_k - dj_j) and (dj_k + dj_j) each
+    have one sign at all three corners (both are linear, so then |dj_j| <= |dj_k| everywhere in it). It is not exact,
+    and is not applied, when the nearest mouth changes inside the triangle (a triangle spanning the middle between
+    two junctions, or across a junction's circle): 4-21% of the snapshot's lines (8.5% over all).
+  - a line that can never win anywhere in the triangle is dropped (its score's lower bound over the triangle above
+    the winner's maximum: mScore's distance is convex, so its maximum is at a corner). Rare in practice (5 of
+    8,764 triangles): two lines in one triangle are usually one street's two segments at a bend.
+  - a stretch the whole triangle lies inside (lo <= u <= hi at the corners) becomes (-1e9, 1e9).
+- **records per mesh** on the snapshot: 23-1,311 (the densest NYC chunk: 2,658 triangles, 1,311 records,
+  2040 x 13 texels, 424 KB).
+
+With these the vertex stage computes u, v of the 4 lines and dj of every one-mouth line (3 variables); a triangle
+with at most 2 live lines, all one-mouth, also carries their constants in spare components (form d in `road_low.mat`):
+its pixels read no texel. On the snapshot that is 64-81% of the carriageway's area; the rest read one texel per live
+line plus three per line whose nearest mouth changes (3-8, at most 16).

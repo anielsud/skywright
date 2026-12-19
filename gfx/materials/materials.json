@@ -10,6 +10,12 @@
     "terrain_low_rot":    { "source": "terrain_low.mat", "defines": { "TERRAIN_ROT": 1 }, "programs": ["layoutGround"] },
     "street_low_tarmac":   { "source": "street_low.mat", "defines": { "STREET_TARMAC": 1, "LAYOUT_CUT": 1 }, "programs": ["tarmac4-us-lean|layout3"] },
     "street_low_walk":     { "source": "street_low.mat", "defines": { "LAYOUT_CUT": 1 }, "programs": ["sidewalk3-lean|layout3"] },
-    "street_low_walkfade": { "source": "street_low.mat", "defines": { "GROUND_FADE": 1 }, "programs": ["sidewalk3-lean|groundFade"] }
+    "street_low_walkfade": { "source": "street_low.mat", "defines": { "GROUND_FADE": 1 }, "programs": ["sidewalk3-lean|groundFade"] },
+    "road_low":       { "source": "road_low.mat", "defines": {}, "templates": { "ROAD_VARS": "{ name : vFogA, precision : high }, { name : vFogB, precision : high }" }, "programs": ["layoutRoad|false"] },
+    "road_low_fade":  { "source": "road_low.mat", "defines": { "GROUND_FADE": 1 }, "templates": { "ROAD_VARS": "{ name : vFogA, precision : high }, { name : vFogB, precision : high }" }, "programs": ["layoutRoad|false|groundFade"] },
+    "road_low_marks": { "source": "road_low.mat", "defines": { "ROAD_MARKS": 1, "GROUND_FADE": 1, "MARKS_FORM": 4 }, "templates": { "ROAD_VARS": "{ name : vFogA, precision : high }, { name : vFogB, precision : high }, { name : vU, precision : high }, { name : vV, precision : high }, { name : vJ, precision : high }" }, "programs": ["layoutRoad|true|groundFade"] },
+    "road_low_marks_cand_a": { "source": "road_low.mat", "candidate": "form a: everything per pixel (tablet cost run only)", "defines": { "ROAD_MARKS": 1, "GROUND_FADE": 1, "MARKS_FORM": 1 }, "templates": { "ROAD_VARS": "{ name : vFogA, precision : high }, { name : vFogB, precision : high }" }, "programs": [] },
+    "road_low_marks_cand_b": { "source": "road_low.mat", "candidate": "form b: u, v from the vertex stage (tablet cost run only)", "defines": { "ROAD_MARKS": 1, "GROUND_FADE": 1, "MARKS_FORM": 2 }, "templates": { "ROAD_VARS": "{ name : vFogA, precision : high }, { name : vFogB, precision : high }, { name : vU, precision : high }, { name : vV, precision : high }" }, "programs": [] },
+    "road_low_marks_cand_c": { "source": "road_low.mat", "candidate": "form c: reduced records, u, v, dj from the vertex stage (tablet cost run only)", "defines": { "ROAD_MARKS": 1, "GROUND_FADE": 1, "MARKS_FORM": 3 }, "templates": { "ROAD_VARS": "{ name : vFogA, precision : high }, { name : vFogB, precision : high }, { name : vU, precision : high }, { name : vV, precision : high }, { name : vJ, precision : high }" }, "programs": [] }
   }
 }

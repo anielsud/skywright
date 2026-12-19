@@ -22,12 +22,19 @@ def frag_of(printed):
     return max(frags, key=len) if frags else None
 
 
-def measure(src):
+def vert_of(printed):
+    """the colour-pass vertex shader in matc --print output: the largest one writing gl_Position"""
+    parts = ['#version' + p for p in printed.split('#version')[1:]]
+    verts = [p for p in parts if 'gl_Position' in p]
+    return max(verts, key=len) if verts else None
+
+
+def measure(src, stage='frag'):
     lines = sum(1 for l in src.split('\n') if l.strip() and not l.strip().startswith('#'))
     with tempfile.TemporaryDirectory() as d:
-        f, spv, opt = os.path.join(d, 'x.frag'), os.path.join(d, 'x.spv'), os.path.join(d, 'o.spv')
+        f, spv, opt = os.path.join(d, 'x.' + stage), os.path.join(d, 'x.spv'), os.path.join(d, 'o.spv')
         open(f, 'w').write(src.replace('#version 300 es', '#version 310 es', 1))  # (glslang makes SPIR-V from ES 3.10+ only; the shader is ES 3.00)
-        r = subprocess.run(['glslangValidator', '-G', '--auto-map-bindings', '--auto-map-locations', '-S', 'frag', '-o', spv, f], capture_output=True, text=True)
+        r = subprocess.run(['glslangValidator', '-G', '--auto-map-bindings', '--auto-map-locations', '-S', stage, '-o', spv, f], capture_output=True, text=True)
         if r.returncode: return {'lines': lines, 'error': (r.stdout + r.stderr)[-400:]}
         subprocess.run(['spirv-opt', '-O', spv, '-o', opt], check=True)
         dis = subprocess.run(['spirv-dis', '--no-header', opt], capture_output=True, text=True).stdout
@@ -51,7 +58,18 @@ def main(a):
     if a.owned:
         cfg = json.load(open(os.path.join(M.SRC, 'materials.json'))); P = M.plan(cfg)
         for name, p in P.items():
-            res[name] = measure(frag_of(printed_owned(name, p))); res[name]['programs'] = cfg['outputs'][name]['programs']
+            if a.only and not re.search(a.only, name): continue
+            pr = printed_owned(name, p)
+            res[name] = measure(frag_of(pr)); res[name]['programs'] = cfg['outputs'][name]['programs']
+            if a.vertex: res[name]['vertex'] = measure(vert_of(pr), 'vert')
+    if a.game:  # (the game's own programs as the snapshot captured them, renderer A: three's GLSL ES 3.00)
+        snap = json.load(open(a.game)); fam = {d['prog']: d['family'] for d in snap['draws']}
+        for pg in snap['programs']:
+            f = fam.get(pg['id'], '')
+            if a.only and not re.search(a.only, f): continue
+            ren = lambda t: re.sub(r'\baverage\s*\(', 'average3_(', t)  # (glslang at ES 3.10 knows a built-in average(): three's own is renamed)
+            res['game:' + f] = measure(ren(pg['fs'])); res['game:' + f]['programs'] = [f]
+            if a.vertex: res['game:' + f]['vertex'] = measure(ren(pg['vs']), 'vert')
     if a.trial:
         rep = json.load(open(os.path.join(a.trial, 'report.json')))
         for name, e in rep['programs'].items():
@@ -64,5 +82,7 @@ def main(a):
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--owned', action='store_true'); ap.add_argument('--trial', default=None, help="folder with the trial's .mat files and report.json")
+    ap.add_argument('--owned', action='store_true'); ap.add_argument('--only', default=None, help='regex: outputs (or game families) to measure')
+    ap.add_argument('--vertex', action='store_true', help='the vertex shader too'); ap.add_argument('--game', default=None, help="a snapshot pose's json: measure the game's programs (renderer A)")
+    ap.add_argument('--trial', default=None, help="folder with the trial's .mat files and report.json")
     main(ap.parse_args())

@@ -71,3 +71,23 @@ without MSAA, `?iter=N` sets the upload sample count.
 ```sh
 python3 gfx/test/run.py --page c2.html --shot /tmp/c2.png       # (--port, --profile <dir> to reuse a Chrome profile)
 ```
+
+## Owned materials check: roads (`materials/`, #642)
+
+The street shader's markings (`layoutRoad|true`) are drawn by `road_low_marks` from a record table instead of the
+game's ten per-vertex vec4. The page makes them from the exported snapshot's own data:
+
+```sh
+python3 gfx/test/materials/export_slice.py --port 8990          # snapshot (street, cruise, junction poses), about 60 s
+python3 gfx/test/materials/tools/road_records.py                # records: snapshot/roads_<pose>.json + .bin.gz, 5 s
+python3 gfx/test/materials/serve.py --port 8990                 # (--bind 0.0.0.0 for the tablet)
+python3 gfx/test/materials/tools/road_parity.py                 # forms a-d against the game's programs, roads only and whole scene
+python3 gfx/test/materials/tools/run_page.py --port 8990 --query bench=roads    # the cost bench on this machine
+python3 gfx/test/materials/tools/shader_size.py --owned --only 'road_|layoutRoad' --vertex --game gfx/test/materials/snapshot/junction.json
+```
+
+Page switches: `?roads=a|b|c|d` adds the road draws (B: owned, markings in that form), `?layer=roads` draws only them,
+`?bench=roads` is the cost mode (road layer only, top-down, K copies a frame with depth off, unpaced; the cost of one
+copy is the slope between K and 2K). On the tablet the bench is one link,
+`http://<this Mac's IP>:8990/gfx/test/materials/?bench=roads`; it shows DONE and POSTs its results to serve.py
+(`gfx/test/materials/results/`).

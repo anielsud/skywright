@@ -78,6 +78,21 @@ const STREET = (grain) => ({
   }),
 });
 
+/* streets of the baked layout: road_low (#642 roads). The markings (layoutRoad|true) do not take the game's aM0..aM9:
+   the page feeds the converted geometry instead (tools/road_records.py: position, normal, record id per vertex, the
+   record table `roadRec`), as a road layer's build side will. The form picks the output (road_low.mat MARKS_FORM). */
+export const ROAD_FORMS = { a: 'road_low_marks_cand_a', b: 'road_low_marks_cand_b', c: 'road_low_marks_cand_c', d: 'road_low_marks', n: 'road_low_fade' };
+export const ROAD_RECORDS = { a: 'full', b: 'full', c: 'reduced', d: 'reduced', n: 'reduced' }; /* (n: no markings at all, the bench's floor) */
+const ROAD = (output, marks) => ({
+  output, roads: !!marks, attrs: [['POSITION', { a: 'position' }], ['CUSTOM0', { a: 'normal' }], ['CUSTOM1', { a: 'rid' }]],
+  samplers: ['tDet', 'satHi', 'roadRec'], tables: [GTABLES],
+  params: (U) => ({
+    diffuse: U.diffuse, emissive: U.emissive, uYellow: U.uYellow ?? 0, uGF: U.uGF ?? 1,
+    ...standardParams(U), ...groundParams({ satGain: 1, satDeshade: 0, satSun: [0, 1, 0], satCliff: Z4, satWB: [1, 1, 1, 1], satHiR: Z4, rockK: Z4, rockSun: Z4, rockRim: Z4, rockCliff: [1, 0, 0, 0], rockOpt: Z4, rockShd: Z4, rockLit: Z4, rockVeg: Z4, rockFace: Z4, ...U }),
+    ...fogParams(U), ...lightParams(U),
+  }),
+});
+
 /* snapshot program family -> owned output + binding */
 export const OWNED = {
   bldg6qls2: { output: 'building_low', ...BUILDING_PLAIN },
@@ -88,5 +103,8 @@ export const OWNED = {
   'tarmac4-us-lean|layout3': { output: 'street_low_tarmac', ...STREET('rD') },
   'sidewalk3-lean|layout3': { output: 'street_low_walk', ...STREET('sD') },
   'sidewalk3-lean|groundFade': { output: 'street_low_walkfade', ...STREET('sD') },
+  'layoutRoad|false': ROAD('road_low'),
+  'layoutRoad|false|groundFade': ROAD('road_low_fade'),
+  'layoutRoad|true|groundFade': ROAD('road_low_marks', true),
   layoutGround: { output: 'terrain_low_rot', ...TERRAIN, attrs: [['POSITION', { a: 'position' }], ['CUSTOM0', { a: 'normal' }], ['CUSTOM1', { a: 'aAng' }]] },
 };
