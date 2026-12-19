@@ -6,7 +6,8 @@
 //                city  a tall group's vertices with its room for the far copies, or a low tile's cell (building_low.mat):
 //                      POSITION i16x4 (the writer's int16 xyz, PQ a metre, the scale in the transform, w = 1 padded here),
 //                      TANGENTS i16x4 n (the int8 normal as Filament's tangent-frame quaternion, shortest arc from +Z),
-//                      UV0 f16x2 (as it is), CUSTOM0 u8x4 n (colour, a = 255 padded), CUSTOM1 u8x4 (atl), CUSTOM2 u8x4 (dmg in x)
+//                      UV0 f16x2 (as it is), CUSTOM0 u8x4 n (colour, a = 255 padded), CUSTOM1 u8x4 (atl), CUSTOM2 u8x4 (dmg in x,
+//                      a tall group's stack rank in y: realCity.js stackRanks)
 //                sky   a far skyline block (skyline.js skyMerge): the same, POSITION f32x3 (metres about the block's middle)
 //                far   a far city mesh (far_city_low.mat): POSITION i16x4 (Q = 8 a metre), CUSTOM0 / CUSTOM1 u8x4 n (wall,
 //                      roof colour, padded)
@@ -60,6 +61,8 @@ function quats(N, first, n, out) {
 const pad16 = (a, first, n) => { const o = new Int16Array(n * 4); for (let v = 0; v < n; v++) { const i = (first + v) * 3; o[v * 4] = a[i]; o[v * 4 + 1] = a[i + 1]; o[v * 4 + 2] = a[i + 2]; o[v * 4 + 3] = 1; } return o; };
 const pad8 = (a, first, n) => { const o = new Uint8Array(n * 4); for (let v = 0; v < n; v++) { const i = (first + v) * 3; o[v * 4] = a[i]; o[v * 4 + 1] = a[i + 1]; o[v * 4 + 2] = a[i + 2]; o[v * 4 + 3] = 255; } return o; };
 const wide8 = (a, first, n) => { const o = new Uint8Array(n * 4); for (let v = 0; v < n; v++) o[v * 4] = a[first + v]; return o; };
+// the dmg byte in x, the vertex's stack rank in y (realCity.js stackRanks: rk, from vertex r0; none: 0)
+const dmgRank = (a, first, n, rk, r0 = first) => { const o = wide8(a, first, n); if (rk) for (let v = 0; v < n; v++) o[v * 4 + 1] = rk[r0 + v] || 0; return o; };
 const asIs = (k) => (a, first, n) => a.subarray(first * k, (first + n) * k);
 const tan = (a, first, n) => quats(a, first, n, new Int16Array(n * 4));
 const zero4 = (a, first, n) => new Uint8Array(n * 4);
@@ -67,7 +70,7 @@ const zero4 = (a, first, n) => new Uint8Array(n * 4);
 // type, normalized, stride, conv }
 const B = (name, slot, type, stride, conv, normalized = false) => ({ name, slot, type, stride, conv, normalized });
 const CITY = [B('position', 'position', 'i16x4', 8, pad16), B('normal', 'tangents', 'i16x4', 8, tan, true), B('uv', 'uv0', 'f16x2', 4, asIs(2)),
-  B('color', 'custom0', 'u8x4', 4, pad8, true), B('atl', 'custom1', 'u8x4', 4, asIs(4)), B('dmg', 'custom2', 'u8x4', 4, wide8)];
+  B('color', 'custom0', 'u8x4', 4, pad8, true), B('atl', 'custom1', 'u8x4', 4, asIs(4)), B('dmg', 'custom2', 'u8x4', 4, dmgRank)];
 const LAYOUTS = {
   city: CITY,
   sky: [B('position', 'position', 'f32x3', 12, asIs(3)), ...CITY.slice(1)],
@@ -261,7 +264,7 @@ function upload(ctx, geo, budget) {
   const U = geo.up;
   while (U.k <= L.length && budget > 0) {
     if (U.k === L.length) { const ix = geo.index; if (ix.array.length) { g.meshData(geo.id, 'index', ix.array); budget -= ix.array.byteLength; S.uploadBytes += ix.array.byteLength; } sent(geo, ix); U.k++; continue; }
-    const b = L[U.k], n = Math.min(geo.n - U.v, Math.max(1, Math.floor(budget / b.stride))), bytes = b.conv(b.name ? A[b.name].array : null, U.v, n);
+    const b = L[U.k], n = Math.min(geo.n - U.v, Math.max(1, Math.floor(budget / b.stride))), bytes = b.conv(b.name ? A[b.name].array : null, U.v, n, b.name ? A[b.name].rank : null);
     g.meshData(geo.id, U.k, bytes, U.v * b.stride); budget -= bytes.byteLength; S.uploadBytes += bytes.byteLength; U.v += n;
     if (U.v >= geo.n) { if (b.name) sent(geo, A[b.name]); U.k++; U.v = 0; }
   }
@@ -282,16 +285,16 @@ function ranges(ctx, geo) {
     if (a.puts?.length) {
       for (const [start, src] of a.puts) {
         if (isI) { const v = src.BYTES_PER_ELEMENT === a.array.BYTES_PER_ELEMENT ? src : new a.array.constructor(src); g.meshData(geo.id, 'index', v, start * v.BYTES_PER_ELEMENT); S.rangeBytes += v.byteLength; S.ranges++; }
-        else { const n = src.length / a.itemSize, bytes = b.conv(src, 0, n); g.meshData(geo.id, k, bytes, start * b.stride); S.rangeBytes += bytes.byteLength; S.ranges++; }
+        else { const n = src.length / a.itemSize, bytes = b.conv(src, 0, n, a.rank, start); g.meshData(geo.id, k, bytes, start * b.stride); S.rangeBytes += bytes.byteLength; S.ranges++; }
       }
       a.puts.length = 0;
     }
     if (!isI && a.updateRanges.length) {
       for (const { start, count } of a.updateRanges) {
-        const first = start / a.itemSize, n = count / a.itemSize, bytes = b.conv(a.array, first, n);
+        const first = start / a.itemSize, n = count / a.itemSize, bytes = b.conv(a.array, first, n, a.rank);
         g.meshData(geo.id, k, bytes, first * b.stride); S.rangeBytes += bytes.byteLength; S.ranges++;
       }
-    } else if (!isI && a.array.length === geo.n * a.itemSize && !a.updateRanges.length && a.whole) { const bytes = b.conv(a.array, 0, geo.n); g.meshData(geo.id, k, bytes, 0); S.rangeBytes += bytes.byteLength; S.ranges++; }
+    } else if (!isI && a.array.length === geo.n * a.itemSize && !a.updateRanges.length && a.whole) { const bytes = b.conv(a.array, 0, geo.n, a.rank); g.meshData(geo.id, k, bytes, 0); S.rangeBytes += bytes.byteLength; S.ranges++; }
     a.clearUpdateRanges(); a.whole = false;
     if (!isI && !geo.keep && !a.keep) a.array = new a.array.constructor(0); // (as Classic's onUpload: written again, it's made whole again by whoever writes, farPut / setFlag)
   }

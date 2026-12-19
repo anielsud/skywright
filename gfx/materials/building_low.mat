@@ -19,7 +19,7 @@
 //   uv       -> UV0           facade atlas coordinates (HALF2 or FLOAT2)
 //   color    -> CUSTOM0       building tint (UBYTE3 normalised)                       [not FACADE_INSTANCED]
 //   atl      -> CUSTOM1       x facade/code index, y seed, z height*4+16, w top line (UBYTE4) [not FACADE_INSTANCED]
-//   dmg      -> CUSTOM2       damage slot, 255 = hidden (UBYTE)                       [not FACADE_INSTANCED]
+//   dmg      -> CUSTOM2       x damage slot, 255 = hidden; y stack rank (realCity.js stackRanks) (UBYTE4) [not FACADE_INSTANCED]
 //   fv       -> CUSTOM0       x code (254/255 = from fi), y tint pick, z uv mode, w rotate (UBYTE4)  [FACADE_INSTANCED]
 //   fe       -> CUSTOM1       x height shift, y height shift per floor (FLOAT2)       [FACADE_INSTANCED]
 // Per-instance (FACADE_INSTANCED; the instance table `inst`, 7 texels per record, datatex.glsl):
@@ -164,6 +164,13 @@ vertex {
         material.vFogB = vec4(fogI.gb, lo.x, hi.x);
         material.vFac = vec4(lo.y, hi.y, lo.z, hi.z);
         material.uv1 = vec2(lo.w, hi.w);
+#if !FACADE_INSTANCED
+        /* a tall group's buildings stacked in the same planes (custom2.y, src/realCity.js stackRanks): the later one a
+           little nearer along the view ray (4e-6 of the distance a rank; nothing moves on screen), so it wins the depth
+           test as it does in Classic, where those depths tie and LEQUAL keeps the later. After the fog: it is unchanged */
+        float rk = getCustom2().y;
+        if (rk > 0.5) material.worldPosition.xyz = getWorldCameraPosition() + (material.worldPosition.xyz - getWorldCameraPosition()) * (1.0 - 4e-6 * rk);
+#endif
         /* the game's hidden slot (dmg 255): move the vertex behind the camera, so the triangle is clipped */
         if (dmg > 254.5) material.worldPosition = vec4(getWorldCameraPosition() + (getWorldFromViewMatrix() * vec4(0.0, 0.0, 10.0, 0.0)).xyz, 1.0);
     }
