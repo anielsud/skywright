@@ -59,7 +59,8 @@ const LUT_W = 192, SKY_ROWS = 192, GMAP = 128, LUT_H = SKY_ROWS + GMAP;
 export const SKY_LUT = { width: LUT_W, height: LUT_H, skyRows: SKY_ROWS, exposure: SKY_EXPOSURE }; // (the table's size, for New mode's bake: src/gfx/layers/sky.js)
 // the rows the CPU side reads (Atmosphere.takeRows): the sky at 2 degrees up (horizon) and at 74.5 (zenith), counted from the bottom
 const rowFor = (el) => Math.min(SKY_ROWS - 1, SKY_ROWS / 2 + Math.round(Math.sqrt(Math.sin(el)) * SKY_ROWS / 2 - 0.5));
-export const READ_ROWS = { horizon: rowFor(0.035), zenith: rowFor(1.3) };
+// (ground: readGround's, looking down at vd.y -0.4)
+export const READ_ROWS = { horizon: rowFor(0.035), zenith: rowFor(1.3), ground: SKY_ROWS / 2 - 1 - Math.round(Math.sqrt(0.4) * SKY_ROWS / 2 - 0.5) };
 export const SKY_LOOKUP_GLSL = /* glsl */`
   const float SKY_V = ${(SKY_ROWS / LUT_H).toFixed(6)}, SKY_VMAX = ${((SKY_ROWS - 0.5) / LUT_H).toFixed(6)}, SKY_VMIN = ${(0.5 / LUT_H).toFixed(6)};
   vec3 skyLook(sampler2D lut, vec3 d) {
@@ -218,7 +219,7 @@ export class Atmosphere {
     }
     const prime = (this.gGen || 0) !== (this.gPrimed || 0);
     if (!gl.fenceSync || this.gType === 0 || (!prime && (this.bakedAlt < 4 || this.gN === this.bakeN))) return; // (WebGL 1 or not readable: no space haze; once per bake)
-    const w = this.rt.width, half = SKY_ROWS / 2, row = half - 1 - Math.round(Math.sqrt(0.4) * half - 0.5), prev = R.getRenderTarget();
+    const w = this.rt.width, row = READ_ROWS.ground, prev = R.getRenderTarget();
     // (three's readRenderTargetPixelsAsync leaves its pack buffer bound until it resolves: any readPixels meanwhile, the
     // frame probes' included, would land in it)
     let pbo = null, buf = null, alt = this.bakedAlt;

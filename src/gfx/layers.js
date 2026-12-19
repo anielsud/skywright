@@ -42,9 +42,9 @@ export const ORDER = { world: 8, water: 16, ground: 24, ordered: 32, transparent
 export const orderOf3 = (renderOrder = 0) => (!renderOrder ? ORDER.world : renderOrder <= WATER_ORDER ? ORDER.water : renderOrder <= LATE ? ORDER.ground
   : renderOrder >= 1e4 ? ORDER.sky : ORDER.ordered + Math.min(7, Math.round(renderOrder)));
 // Layer bits (8 in Filament; the view draws drawable.layers & view.layers): coarse classes, not visibility
-/* (offscreen: drawn only by a layer's own offscreen views, never by the screen's view 1: a bake pass's full-screen quad,
-   src/gfx/layers/sky.js) */
-export const BITS = { world: 1, cockpit: 2, hud: 4, debug: 8, offscreen: 128 };
+/* (offscreen, offscreenHigh: drawn only by a layer's own offscreen views, never by the screen's view 1: bake passes'
+   full-screen quads, two so that two passes in one frame don't draw each other's: src/gfx/layers/sky.js) */
+export const BITS = { world: 1, cockpit: 2, hud: 4, debug: 8, offscreenHigh: 64, offscreen: 128 };
 // Compiled materials: the owned ones (gfx/materials/*.mat baked into assets/gfx/materials/, #642 S1), and the core's test
 // materials (gfx/test/materials/: development aids only; gfx/ is not in the Android shell's bundled copy,
 // native/scripts/sync-www.mjs copies src, vendor, tex and assets)

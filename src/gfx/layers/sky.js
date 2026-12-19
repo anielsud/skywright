@@ -12,12 +12,15 @@
 //                World's lighting is applied again with them (World.applyLighting: the fog colour, so the clear colour,
 //                envLite, the water's, clouds' and deck's sky colours). The dome (gfx/materials/sky_low.mat) samples
 //                the table per vertex, as Low's lean sky does, and takes the Classic sky material's uniforms each frame.
+//                Up high (space.js) a second table is baked from the camera's height for the dome, and Low's haze from
+//                high up (shaders.js LITE_SPACE) is read from it (Atmosphere.fitGround). Not drawn yet: the planet below
+//                the horizon from high up (sky_low.mat's header).
 // Name: world.sky, the Classic owner (the World's sky property), so parity.py shows and hides the same thing.
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
 import { SKY_LUT, READ_ROWS } from '../../sky.js';
 import { MOON_U } from '../../moon.js';
-import { FOG, FOG_RING } from '../../shaders.js';
+import { FOG, FOG_RING, LITE_SPACE } from '../../shaders.js';
 
 export const ID = 'world.sky';
 const W_LUT = SKY_LUT.width, H_LUT = SKY_LUT.height;
@@ -40,26 +43,29 @@ registerLayer({
   async create(ctx) {
     const world = ctx.flight?.world, g = ctx.gfx;
     if (!world?.atmo || !world.sky) throw new Error('no World sky');
-    const S = (ctx.sky = { world, gen: -1, taken: -1, reads: 0, applied: 0, bakes: 0, clip: new Array(16), moonSrc: null, ms: 0, frames: 0, disposed: false });
+    const S = (ctx.sky = { world, gen: -1, taken: -1, bakeN: -1, primed: -1, gReads: 0, reads: 0, applied: 0, bakes: 0, clip: new Array(16), moonSrc: null, ms: 0, frames: 0, disposed: false });
     const [lutMat, domeMat] = await Promise.all([ctx.material('sky_lut'), ctx.material('sky_low')]);
-    // the table: a target of its own, drawn by a view that sees only the offscreen bit
-    S.lutTex = ctx.texture({ width: W_LUT, height: H_LUT, format: 'rgba16f', target: true });
-    S.target = g.createTarget({ color: S.lutTex });
-    S.view = g.createView({ target: S.target });
-    g.viewLayers(BITS.offscreen, S.view);
-    g.clear([0, 0, 0, 0], S.view);
-    S.lutMi = ctx.instance(lutMat);
+    // the table: a target of its own, drawn by a view that sees only its quad's offscreen bit. Two: the sky seen from the
+    // ground (0.6 km: the CPU side's colours, and the dome's below 5 km) and from the camera's height when space.js
+    // raises it (Atmosphere.setAlt / rebake: the dome's up high)
     const quad = ctx.mesh({ vertexCount: 3, indexCount: 3,
       attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }, { slot: 'uv0', type: 'f32x2', buffer: 1, offset: 0, stride: 8 }],
       buffers: [new Float32Array([-1, 3, 0, -1, -1, 0, 3, -1, 0]), new Float32Array([0, 2, 0, 0, 2, 0])], indices: new Uint16Array([0, 1, 2]) });
-    ctx.drawable({ mesh: quad, mi: S.lutMi, layers: BITS.offscreen, culling: false });
+    const table = (bit) => {
+      const T = { tex: ctx.texture({ width: W_LUT, height: H_LUT, format: 'rgba16f', target: true }), mi: ctx.instance(lutMat) };
+      T.target = g.createTarget({ color: T.tex }); T.view = g.createView({ target: T.target });
+      g.viewLayers(bit, T.view); g.clear([0, 0, 0, 0], T.view);
+      ctx.drawable({ mesh: quad, mi: T.mi, layers: bit, culling: false });
+      return T;
+    };
+    S.ground = table(BITS.offscreen); S.high = table(BITS.offscreenHigh);
+    S.lutTex = S.ground.tex; S.target = S.ground.target; S.view = S.ground.view; S.lutMi = S.ground.mi;
     // the dome: the World's own sphere (its arrays), drawn from inside at the far plane
     const geo = world.sky.geometry, pos = geo.attributes.position.array, idx = geo.index.array;
     const dome = ctx.mesh({ vertexCount: pos.length / 3, indexCount: idx.length, indexType: idx instanceof Uint32Array ? 'u32' : 'u16',
       attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }], buffers: [new Float32Array(pos)], indices: idx instanceof Uint32Array ? new Uint32Array(idx) : new Uint16Array(idx),
       aabb: { center: [0, 0, 0], half: [1000, 1000, 1000] } });
-    S.mi = ctx.instance(domeMat);
-    g.setTexture(S.mi, 'skyLUT', S.lutTex, SAMPLER.make({ wrapS: 'repeat' }));
+    S.mi = ctx.instance(domeMat); S.domeLut = null;
     // the moon's face: a grey texel until the game's image has loaded (MOON_U.moonTex), then that image
     S.moonTex = ctx.texture({ width: 256, height: 256, format: 'srgba8', levels: 9, webUpload: true });
     g.textureData(S.moonTex, new Uint8Array(256 * 256 * 4).fill(150), { width: 256, height: 256 });
@@ -93,6 +99,28 @@ registerLayer({
         if (gen === S.gen) { S.world.applyLighting(); S.applied++; }
       });
     }
+    // up high: the dome's table again from the camera's height whenever the World bakes one there (space.js). The same
+    // table gives Low's haze from high up (shaders.js LITE_SPACE, Atmosphere.readGround / fitGround): one row looking
+    // down, read back from each bake 4 km up or more, and after each change of light once from 20 km (while the dome
+    // doesn't use this table: on the ground; up high the next bake there reads it)
+    const highUp = A.bakedAlt !== 0.6, u = A.mat.uniforms, sun = u.sunDir.value;
+    const bakeHigh = (alt) => {
+      g.setParam(S.high.mi, 'sunHaze', 'float4', [sun.x, sun.y, sun.z, u.haze.value]);
+      g.setParam(S.high.mi, 'expAlt', 'float4', [u.exposure.value, alt, 0, 0]);
+      g.renderView(S.high.view, 'once'); S.bakes++;
+      if (alt < 4) return;
+      const gen = A.gGen, sa = Math.atan2(sun.z, sun.x);
+      g.readback(S.high.target, 0, READ_ROWS.ground, W_LUT, 1).then((r) => {
+        if (S.disposed || gen !== A.gGen) return; /* (the light has changed since: its own reading follows) */
+        A.fitGround({ buf: r.data, w: W_LUT, alt, sa }, LITE_SPACE); S.gReads++;
+      });
+    };
+    if (highUp && A.bakeN !== S.bakeN) bakeHigh(A.bakedAlt);
+    else if (!highUp && A.gGen !== S.primed) bakeHigh(20);
+    if (!highUp || A.bakeN !== S.bakeN) S.primed = A.gGen;
+    S.bakeN = A.bakeN;
+    const lut = highUp ? S.high : S.ground;
+    if (S.domeLut !== lut) { S.domeLut = lut; g.setTexture(S.mi, 'skyLUT', lut.tex, SAMPLER.make({ wrapS: 'repeat' })); }
     // the dome: the Classic sky material's values, as the World left them this frame
     const U = S.world.sky.material.uniforms, M = MOON_U, mi = S.mi;
     g.setParam(mi, 'clipFromDir', 'mat4', clipFromDir(camera, S.clip));
@@ -112,10 +140,9 @@ registerLayer({
   dispose(ctx) {
     const S = ctx.sky; if (!S) return;
     S.disposed = true;
-    if (S.view) ctx.gfx.destroyView(S.view);
-    if (S.target) ctx.gfx.destroyTarget(S.target);
+    for (const T of [S.ground, S.high]) if (T) { ctx.gfx.destroyView(T.view); ctx.gfx.destroyTarget(T.target); }
   },
 });
 
 // what it has done (tools: bakes of the table, readbacks applied, update ms per frame)
-export const skyStats = (layers) => { const L = layers?.live?.get(ID); const S = L?.ctx.sky; return S ? { bakes: S.bakes, reads: S.reads, applied: S.applied, msPerFrame: S.frames ? S.ms / S.frames : 0, frames: S.frames } : null; };
+export const skyStats = (layers) => { const L = layers?.live?.get(ID); const S = L?.ctx.sky; return S ? { bakes: S.bakes, reads: S.reads, applied: S.applied, groundReads: S.gReads, msPerFrame: S.frames ? S.ms / S.frames : 0, frames: S.frames } : null; };

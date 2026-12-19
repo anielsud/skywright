@@ -98,9 +98,9 @@
    "source": "gfx/materials/road_low.mat"
   },
   "sky_low": {
-   "bytes": 12418,
+   "bytes": 12548,
    "defines": {},
-   "hash": "05e9a70ef6717abbf79eba7ad14419d913aba7f679e3ee6b780046a6cf4a1577",
+   "hash": "dd32086f121efcb35189d0a26f4cd1fc59ec3b1dda71a2aa39857af6b8165c22",
    "source": "gfx/materials/sky_low.mat"
   },
   "sky_lut": {

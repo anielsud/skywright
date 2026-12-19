@@ -5,8 +5,10 @@
 // haze below the horizon, the moonlit tint, and Low's fog colour below the horizon) is worked out per vertex and
 // interpolated, as the game does at Low; the moon disc and its glow (src/moon.js MOON_GLSL), the stars and the sun
 // disc are per pixel. Tone mapping and sRGB encoding as three's tonemapping_fragment / colorspace_fragment
-// (include/output.glsl). Dropped: the cirrus layer (Low has none: quality low cirrus false), the view from space
-// (space > 0: the planet below the horizon, the glare round the sun), which space.js turns on high up: not ported yet.
+// (include/output.glsl). Dropped: the cirrus layer (Low has none: quality low cirrus false), and from the view from
+// space (space > 0, space.js, from 5 km up) the planet below the horizon (skyLookFull, the Earth imagery, the cloud sea,
+// the ground map): not ported yet. Kept from it: the table baked from the camera's height (the layer's), the stars by
+// daylight and the glare round the sun.
 //
 // GEOMETRY: device domain. POSITION is the dome's vertex (the sphere's, radius 1000: its direction is what matters);
 // the clip position is clipFromDir * position, where clipFromDir is the camera's projection times its view rotation
@@ -140,6 +142,7 @@ fragment {
         col += mc;
         float disc = smoothstep(0.99990, 0.99993, cs);
         if (disc > 0.0) { float lr = clamp((1.0 - cs) / 0.0001, 0.0, 1.0); col += materialParams.sunDisc * disc * (1.0 - 0.45 * lr) * (1.0 - mix(below, hitP, space)); }
+        if (space > 0.001) col += materialParams.sunDisc * (space * 0.02 / (1.0 + (1.0 - cs) * 2e4)); /* (above the air: the glare round the sun, Low only) */
         col = mix(col, materialParams.greyCol, materialParams.grey);
         material.baseColor = vec4(srgbEncode(acesFilmic(col)), 1.0);
     }

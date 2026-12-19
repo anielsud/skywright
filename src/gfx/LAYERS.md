@@ -120,7 +120,7 @@ PR #643 has the full inventory. What a port is likely to meet:
   Examples: nav lights, plane FX, bridge detail, cloud camera, far-field cull, `farLod`, `DetailLOD`. The port calls
   that work from its `update` instead.
 - **The sky.** Ported (P5a, `world.sky`, below): the fog, clear and envLite colours are the real ones. Up high
-  (space.js, from 5 km) the dome still shows the sky from the ground: the view from space is not ported.
+  (space.js, from 5 km) the planet below the horizon is not drawn yet (the sky above it is).
 - **Globals** (sun, fog, time: the `GLOBALS` record) are SPEC in the core. Until they land, a layer passes what it
   needs as material parameters itself, read from `globals.fog` / the World.
 - **Shader warm-up, the program pool, `compileAsync`.** These are skipped. Material pre-warm (`MATERIAL_COMPILE`)
@@ -194,8 +194,12 @@ view, `gfx/materials/sky_lut.mat`), its two CPU rows come back by readback, and 
   the cheapest exact way for a port whose Classic material is fed by many places; it is not a scene-graph mirror.
 - **Stars twinkle by game time** (`uTime`): to compare night shots, pin it with
   `--js "__sky.F.world.sky.material.uniforms.uTime.value = 0"`.
-- **Not ported:** the view from space (space.js: the table re-baked from the camera's height, the planet and its ground
-  map, the glare round the sun, Low's haze from high up `LITE_SPACE`), the cirrus layer (none at Low), the dome at
+- **Up high** (space.js): the table is re-baked from the camera's height into a second target (`BITS.offscreenHigh`,
+  its own view) whenever the World bakes one there, and Low's haze from high up (`LITE_SPACE`) is read from it as
+  Classic's `readGround` does (one row looking down, per bake from 4 km, and once from 20 km after each change of
+  light). The sky above the horizon, the stars by daylight and the glare round the sun match Classic at 20 km.
+- **Not ported:** the planet below the horizon from high up (the dome's `space` branch: `skyLookFull`, the Earth
+  imagery, the cloud sea, the table's ground-map rows, which `sky_lut.mat` writes black), the cirrus layer (none at Low), the dome at
   Medium and above (there the game's dome reads the table per pixel and fades below the horizon into `fogTarget`; New
   mode draws the Low dome at every tier, so below the horizon it takes Low's fog ring, which only Low keeps up to date).
   The table and the CPU colours are right at every tier. The reflection environment
