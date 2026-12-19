@@ -7,7 +7,8 @@ page against flights in a shared World (each map built once per job, each vehicl
   python3 tools/test/jobs.py hangar islands --quality low --keep
   python3 tools/test/jobs.py nyc --quality low --ci  # as CI runs it (one matrix entry per job)
 
-Jobs: hangar (boot, audio, modals, hangar shot, wind tunnel), nyc, islands, canyon-lauterbrunnen. The in-page side,
+Jobs: hangar (boot, audio, modals, hangar shot, wind tunnel; then the render core: Classic fetched none of it, and a
+short flight in New mode, #642), nyc, islands, canyon-lauterbrunnen. The in-page side,
 and the API a job uses (T.step, T.check, T.start, T.advance, T.frames, ...), is tools/test/jobs/harness.js.
 
 Each step prints PASS/FAIL with its wall time, the frames drawn and the game seconds stepped in it. A step fails if
@@ -175,6 +176,8 @@ class Job:
             self.probs = probs = Problems(self.url.rstrip('/'))
             cdp.handlers.append(probs.on)
             cdp.handlers.append(self.on_console)
+            self.requested = []
+            cdp.handlers.append(self.on_request)
             for d in ('Page', 'Runtime', 'Log', 'Network'):
                 await cdp.send(f'{d}.enable')
             self.geo = GeoTiles(cdp, self.a.geo)
@@ -199,6 +202,62 @@ class Job:
             opts = {'quality': self.a.quality, 'ci': self.a.ci}
             await cdp.js(f"import('/tools/test/jobs/harness.js').then((h) => {{ h.runJob({json.dumps(self.job)}, {json.dumps(opts)}); return 1; }})", timeout=120)
             await self.events_loop()
+            if self.job == 'hangar':
+                await self.new_renderer()
+
+    def on_request(self, method, p):
+        if method == 'Network.requestWillBeSent':
+            self.requested.append(p.get('request', {}).get('url', ''))
+
+    async def new_renderer(self):
+        """The render core in the game (#642): Classic fetched none of it, then New mode (Settings > Developer > Renderer)
+        boots, makes the core, starts a flight and flies a few seconds with no uncaught error, console error or core
+        error event. One page reload; the rest of the job ran in Classic before it."""
+        cdp, probs, name, t0 = self.cdp, self.probs, 'renderer New: core boots and flies', time.time()
+        core = [u for u in self.requested if '/vendor/gfx/' in u or '/src/gfx/gfx.js' in u or '/src/gfx/coreLoop.js' in u]
+        ok = not core
+        self.results.append(('renderer Classic: fetched no render core', ok, 0))
+        self.line(ok, 'renderer Classic: fetched no render core', 0, detail=f'{len(self.requested)} requests')
+        if core:
+            print(f'      fetched: {", ".join(core[:5])}', flush=True)
+        t = 240 if self.a.ci else 90
+        err, detail = None, ''
+        try:
+            await cdp.js("(() => { const k = 'skywright.settings', s = JSON.parse(localStorage.getItem(k) || '{}'); s.renderer = 'new'; localStorage.setItem(k, JSON.stringify(s)); return 1; })()")
+            await cdp.send('Page.navigate', url=self.url)
+            await cdp.wait_for(f"{S} && {S}.hangar && {S}.presets.length && !document.getElementById('splash')", t, 'the game to boot in New mode')
+            if await cdp.js(f'{S}.gfx.renderer') != 'new':
+                raise AssertionError('the renderer setting did not take: ' + str(await cdp.js(f'{S}.gfx.renderer')))
+            await cdp.wait_for(f'{S}.gfx.core.loop || {S}.gfx.core.failed', t, 'the render core to start')
+            failed = await cdp.js(f'{S}.gfx.core.failed')
+            if failed:
+                raise AssertionError('the render core failed: ' + failed)
+            if self.a.quality:
+                await cdp.js(f'{S}.settings.quality = {json.dumps(self.a.quality)}; {S}.applyQuality(); 1')
+            await cdp.js(f"(() => {{ Object.assign({S}.flightCfg, {{ location: 'islands', online: false, mode: 'free', start: 'runway' }}); {S}.hangar.load({S}.presets[0]); {S}.startFlight(); return 1; }})()")
+            await cdp.wait_for(f'{S}.F && {S}.F.t > 3 && !{S}.F.warm', t * 2, 'the flight to fly 3 s in New mode')
+            r = await cdp.js(f"(() => {{ const c = {S}.gfx.core; return {{ errors: c.errors.map((e) => `${{e.code}} op ${{e.op}}: ${{e.message}}`), frames: c.loop.frames, draws: c.stats?.draws, layers: c.layers.report(), misses: [...{S}.gfx.misses.keys()] }}; }})()")
+            bad = [f'{k}: {v["failed"]}' for k, v in r['layers'].items() if v['failed']]
+            if r['errors'] or bad:
+                raise AssertionError('core errors: ' + '; '.join(r['errors'][:5] + bad))
+            detail = f"{r['frames']} core frames, {r['draws']} draws, layers {', '.join(r['layers']) or 'none'}"
+        except Exception as e:  # noqa: BLE001
+            err = str(e) or type(e).__name__
+        finally:
+            try:
+                await cdp.js("(() => { const k = 'skywright.settings', s = JSON.parse(localStorage.getItem(k) || '{}'); delete s.renderer; localStorage.setItem(k, JSON.stringify(s)); return 1; })()")
+            except Exception:  # noqa: BLE001
+                pass
+        await asyncio.sleep(0.2)
+        p = probs.take()
+        ok = err is None and not p
+        self.results.append((name, ok, time.time() - t0))
+        self.line(ok, name, time.time() - t0, detail=detail)
+        if err:
+            print(f'      error: {err}', flush=True)
+        self.problems_lines(p)
+        if not ok:
+            await self.fail_shot(name)
 
     async def events_loop(self):
         cdp, probs = self.cdp, self.probs

@@ -27,26 +27,34 @@ export function makeRenderer(canvas, opts) {
 // init(canvas, opts): once, before the game makes anything (opts: { antialias }, Settings > Smooth edges).
 // frame(camera, globals): once per drawn frame, where Classic's renderer.render / post.render is (the hangar, a
 //   flight, the wind tunnel); globals: { scene, background (THREE.Color), fog (THREE.Fog or null), view ('hangar',
-//   'flight', 'tunnel') }.
-// Today a placeholder: its own WebGL2 context on the game's canvas, cleared each frame to the scene's background (the
-// sky colour in a flight). The core replaces both bodies (src/gfx/gfx.js); nothing else here changes.
-const _c = new THREE.Color();
+//   'flight', 'tunnel'), flight (main.js's F, in a flight) }.
+// init takes the canvas's one WebGL 2 context at once, with exactly the attributes the core asks for
+// (gfx/core/core_web.cpp sg_web_create), so main.js's synchronous reads (the GPU's name, the MSAA granted) have it.
+// Then it loads the core (coreLoop.js -> gfx.js -> vendor/gfx/skygfx.wasm) by dynamic import: Classic never fetches
+// them. The core's context is that same one (a canvas has one webgl2 context: Emscripten's getContext returns it),
+// and nothing here touches its GL state (Filament tracks that state itself). Until the core is up (it loads
+// while the game boots) frames draw nothing. Each layer's draw side plugs in through layers.js (src/gfx/LAYERS.md).
+// Measurement: stats is the core's SgStats for the last frame (draws, triangles, cpuMs: flight_perf's calls_p50,
+// tris_k_p50). HOOK (T1, pacing and GPU time): gpuMs and fence stay null until the core reports GPU time and frame
+// fences (gfx/INTERFACE.md section 7, SPEC); main.js's Diag and Pacer read them from here then.
+export const CORE_CONTEXT = (antialias) => ({ alpha: false, antialias: !!antialias, depth: true, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
 export const core = {
-  gl: null,
+  gl: null, loop: null, ready: null, failed: null, stats: null, gpuMs: null, fence: null,
   init(canvas, opts = {}) {
-    try { this.gl = canvas.getContext('webgl2', { antialias: !!opts.antialias, alpha: false, depth: true, powerPreference: 'high-performance' }); } catch { this.gl = null; }
+    try { this.gl = canvas.getContext('webgl2', CORE_CONTEXT(opts.antialias)); } catch { this.gl = null; }
+    if (!this.gl) { this.failed = 'no WebGL 2 context'; this.ready = Promise.resolve(null); return; }
+    this.ready = import('./coreLoop.js').then((m) => m.startCore(canvas, { antialias: !!opts.antialias })).then((loop) => (this.loop = loop))
+      .catch((e) => { this.failed = String(e?.message || e); console.error('render core: ' + this.failed); return null; });
   },
   frame(camera, globals) {
     // (as three's render does first: the scene's and camera's world matrices brought up to date. The core needs them,
-    // and game code reads them after a frame: keep this when the body is replaced)
+    // and game code reads them after a frame: keep this)
     const scene = globals?.scene;
     if (scene?.matrixWorldAutoUpdate) scene.updateMatrixWorld();
     if (camera && camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
-    const gl = this.gl; if (!gl) return;
-    const bg = globals?.background?.isColor ? globals.background : globals?.fog?.color ?? null;
-    if (bg) _c.copy(bg).convertLinearToSRGB(); else _c.setRGB(0, 0, 0);
-    gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
-    gl.clearColor(_c.r, _c.g, _c.b, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    if (this.loop) this.stats = this.loop.frame(camera, globals);
   },
+  get errors() { return this.loop ? this.loop.gfx.errors : []; },
+  get layers() { return this.loop ? this.loop.layers : null; },
 };
 // ======== end RENDER CORE HOOK ========

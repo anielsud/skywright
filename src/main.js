@@ -1992,7 +1992,7 @@ function frame(now) {
   if (state === 'flight' && F) { if (F.perfRec) perfFrame(F, raw); else if (F.steadyAt != null && F.t >= F.steadyAt) { F.steadyAt = null; F.perfRec = newPerfRec(lastStart, 'steady'); } }
   const js0 = performance.now(); renderer.info.reset(); // (autoReset off: the frame's passes all counted, flight_perf)
   frameBegin(); // (the frame's one streaming budget, #406: frameBudget.js)
-  try { frameBody(dt); } finally { fstat.js = performance.now() - js0; fstat.calls = renderer.info.render.calls; fstat.tris = renderer.info.render.triangles; frameEnd(fstat.js); fstat.st = FB.frame.used; fstat.share = FB.frame.share; diag.frameDone(fstat); }
+  try { frameBody(dt); } finally { fstat.js = performance.now() - js0; fstat.calls = CLASSIC ? renderer.info.render.calls : gfxCore.stats?.draws ?? 0; fstat.tris = CLASSIC ? renderer.info.render.triangles : gfxCore.stats?.triangles ?? 0; frameEnd(fstat.js); fstat.st = FB.frame.used; fstat.share = FB.frame.share; diag.frameDone(fstat); }
 }
 // The hangar at Low while its view moves (#530: an orbit, a zoom, a part dragged; the tablet at Resolution Full drew it
 // at 1920x1155 in 67-78 ms a frame, GPU-bound): drawn on a canvas of at most HANGAR_MOVE_PX pixels (Auto's size on the
@@ -2048,7 +2048,7 @@ function frameBody(dt) {
       F.world.towns?.city?.occlude(flightCam, renderer); // (with the frame's final camera: realCity.js occlude)
       const progs = renderer.info.programs, n0 = progs.length;
       const unforce = warm && (warm.n === 1 || warm.joined?.length) ? forceDraw([...(warm.n === 1 ? firstDraws(F.scene) : []), ...(warm.joined?.splice(0) ?? [])]) : null; // (the first frame: every stand-in and far-switched near detail too)
-      diag.poll(); const rd0 = performance.now(); sub('f.prep', rd0 - tPr); diag.gpuBegin(); if (CLASSIC) post.render(F.scene, flightCam, dt); else gfxCore.frame(flightCam, { scene: F.scene, background: F.scene.background, fog: F.scene.fog, view: 'flight' }); /* (#642: the render core) */ diag.gpuEnd(); fstat.rd = performance.now() - rd0; diag.afterRender(); pacer.submit();
+      diag.poll(); const rd0 = performance.now(); sub('f.prep', rd0 - tPr); diag.gpuBegin(); if (CLASSIC) post.render(F.scene, flightCam, dt); else gfxCore.frame(flightCam, { scene: F.scene, background: F.scene.background, fog: F.scene.fog, view: 'flight', flight: F }); /* (#642: the render core) */ diag.gpuEnd(); fstat.rd = performance.now() - rd0; diag.afterRender(); pacer.submit();
       unforce?.();
       if (warm?.n === 1) mark(warm.rec, 'frame');
       if (F.wantShot) { F.wantShot = false; report(grabShot()); } // (🐞: a WebGL canvas can only be read straight after it's drawn)

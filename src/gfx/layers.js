@@ -1,0 +1,149 @@
+// Layer plug-in convention for the render core (#642 T1; how to port a layer: src/gfx/LAYERS.md). Each game layer's
+// draw side for the core is one module under src/gfx/layers/ that calls registerLayer({...}) and is listed in
+// layers/index.js. coreLoop.js runs the registry inside core.frame, once per drawn frame, between the frame's camera
+// and clear records and the send, so a layer's records go into the frame's one packet.
+//
+// A layer definition:
+//   id        the layer's name: the owner name Classic's tools use for the same objects (gpuBench.js ownerLabels:
+//             'world.<key>' / 'F.<key>', else the top-level object's .name), so tools/test/parity.py shows and hides
+//             the same thing in both modes by one name
+//   views     where it lives: ['flight'] (default), 'hangar', 'tunnel'
+//   order     default draw order of its drawables: ORDER below (the game's draw order, src/drawOrder.js, as core
+//             channels), or orderOf3(renderOrder) for an object that had a three renderOrder
+//   bits      default layer bits (BITS: world, cockpit, hud, debug)
+//   on        shown when created (default true); Layers.show(id, on) changes it at any time
+//   create(ctx)          once per flight (per scene for the hangar and tunnel), may be async; ctx below
+//   update(ctx, frame)   every drawn frame once create has finished: per-frame records (transforms, visibility,
+//                        draw ranges, parameters) through ctx.gfx; frame: { camera, globals, n }
+//   dispose(ctx)         optional: anything of its own; what it made through ctx is destroyed after, users first
+//
+// ctx (one per live layer):
+//   gfx                  the core's API (src/gfx/gfx.js): every call appends to the frame's packet
+//   flight, scene, view  main.js's F (in a flight), the three scene the game drew, the view name
+//   material(name, dir?) async: the compiled material <dir>/<name>.filamat (dir: Layers' materialDir, the owned
+//                        materials; TEST_MATERIAL_DIR for the core's test ones), loaded once and shared by every layer
+//                        that asks (released when the last user is disposed)
+//   mesh(desc), instance(material), texture(desc), drawable(desc), instances(desc)
+//                        gfx's create* calls (instances: createInstances), owned by the layer (destroyed for it, users
+//                        first); drawable() fills in the layer's order and bits and starts hidden if the layer is
+//   drawables            the ids of its drawables (Layers.show hides and shows them all)
+// Ids: the core wants caller-chosen dense ids, one space per type; gfx.js allocates them (a free list per type) and
+// every layer allocates through it, so ids stay dense across layers. A contiguous block per type (tile blobs,
+// INTERFACE.md section 9) is not in gfx.js yet.
+import { LATE, WATER_ORDER } from '../drawOrder.js';
+
+// Draw order: channel * 8 + priority (INTERFACE.md section 7: channels draw in turn, lower first). The game's opaque
+// order (drawOrder.js, main.js setOpaqueSort): the opaque world first (renderOrder 0: buildings, trees, vehicles), then
+// the water (WATER_ORDER), then the ground (LATE: terrain, roads, the layout's surfaces), then anything with an order
+// of its own (renderOrder 1..), the sky last (renderOrder 1e4), overlays (cockpit HUD, debug on top) after it.
+export const ORDER = { world: 8, water: 16, ground: 24, ordered: 32, transparent: 40, sky: 56, overlay: 63 };
+export const orderOf3 = (renderOrder = 0) => (!renderOrder ? ORDER.world : renderOrder <= WATER_ORDER ? ORDER.water : renderOrder <= LATE ? ORDER.ground
+  : renderOrder >= 1e4 ? ORDER.sky : ORDER.ordered + Math.min(7, Math.round(renderOrder)));
+// Layer bits (8 in Filament; the view draws drawable.layers & view.layers): coarse classes, not visibility
+export const BITS = { world: 1, cockpit: 2, hud: 4, debug: 8 };
+// Compiled materials: the owned ones (gfx/materials/*.mat baked into assets/gfx/materials/, #642 S1), and the core's test
+// materials (gfx/test/materials/: development aids only; gfx/ is not in the Android shell's bundled copy,
+// native/scripts/sync-www.mjs copies src, vendor, tex and assets)
+export const MATERIAL_DIR = new URL('../../assets/gfx/materials/', import.meta.url).href;
+export const TEST_MATERIAL_DIR = new URL('../../gfx/test/materials/', import.meta.url).href;
+
+const DEFS = new Map();
+export function registerLayer(def) {
+  if (!def?.id || typeof def.create !== 'function') throw new Error('registerLayer: needs an id and create()');
+  if (DEFS.has(def.id)) throw new Error(`registerLayer: ${def.id} twice`);
+  DEFS.set(def.id, { views: ['flight'], order: ORDER.world, bits: BITS.world, on: true, ...def });
+}
+export const layerDefs = () => [...DEFS.values()];
+
+export class Layers {
+  constructor(gfx, { materialDir = MATERIAL_DIR } = {}) {
+    this.gfx = gfx; this.materialDir = materialDir;
+    this.live = new Map(); // id -> { def, ctx, ready, failed }
+    this.key = null; // (what the live layers belong to: the flight, else the scene)
+    this.mats = new Map(); // name -> { id: Promise<material id>, users }
+    this.shown = new Map(); // id -> on (Layers.show, kept across flights)
+    this.n = 0;
+  }
+
+  // the frame: (re)make the layers when the flight or scene changed, then each ready layer's update
+  frame(camera, globals = {}) {
+    const key = globals.flight || globals.scene || null;
+    if (key !== this.key) { this.disposeAll(); this.key = key; if (key) this.createAll(globals); }
+    const frame = { camera, globals, n: this.n++ };
+    for (const L of this.live.values()) {
+      if (!L.ready || L.failed || !L.def.update) continue;
+      try { L.def.update(L.ctx, frame); } catch (e) { this.fail(L, e); }
+    }
+  }
+
+  createAll(globals) {
+    for (const def of DEFS.values()) {
+      if (!def.views.includes(globals.view)) continue;
+      const ctx = this.context(def, globals), L = { def, ctx, ready: false, failed: null };
+      this.live.set(def.id, L);
+      Promise.resolve().then(() => def.create(ctx)).then(() => { if (this.live.get(def.id) === L) L.ready = true; else this.release(L); }, (e) => { this.fail(L, e); if (this.live.get(def.id) !== L) this.release(L); });
+    }
+  }
+
+  fail(L, e) { L.failed = String(e?.message || e); console.error(`render core layer ${L.def.id}: ${L.failed}`); }
+
+  context(def, globals) {
+    const g = this.gfx, own = { instances: [], drawable: [], mi: [], texture: [], mesh: [], material: [] }, layers = this;
+    const ctx = {
+      gfx: g, def, flight: globals.flight ?? null, scene: globals.scene ?? null, view: globals.view, own, drawables: own.drawable,
+      get on() { return layers.isShown(def.id); },
+      material: (name, dir = this.materialDir) => this.material(name, dir, own),
+      instances: (d) => { const id = g.createInstances(d); own.instances.push(id); return id; },
+      mesh: (d) => { const id = g.createMesh(d); own.mesh.push(id); return id; },
+      texture: (d) => { const id = g.createTexture(d); own.texture.push(id); return id; },
+      instance: (material) => { const id = g.createInstance(material); own.mi.push(id); return id; },
+      drawable: (d) => { const id = g.createDrawable({ order: def.order, layers: def.bits, ...d, hidden: d.hidden || !layers.isShown(def.id) }); own.drawable.push(id); return id; },
+    };
+    return ctx;
+  }
+
+  isShown(id) { return this.shown.has(id) ? this.shown.get(id) : (DEFS.get(id)?.on ?? true); }
+  // show or hide a layer (now and in later flights): every drawable it made through ctx.drawable
+  show(id, on) {
+    this.shown.set(id, !!on);
+    const L = this.live.get(id);
+    if (L?.ctx.drawables.length) this.gfx.visibility(L.ctx.drawables, !!on);
+  }
+  // only these layers shown (tools/test/parity.py); the rest hidden
+  only(ids) { const want = new Set(ids); for (const id of DEFS.keys()) this.show(id, want.has(id)); }
+
+  material(name, dir, own) {
+    const url = new URL(name + '.filamat', dir).href;
+    let m = this.mats.get(url);
+    if (!m) {
+      m = { users: 0, id: fetch(url).then((r) => { if (!r.ok) throw new Error(`material ${name}: HTTP ${r.status}`); return r.arrayBuffer(); }).then((b) => this.gfx.createMaterial(b)) };
+      this.mats.set(url, m);
+    }
+    m.users++; own.material.push(url);
+    return m.id;
+  }
+
+  release(L) {
+    const g = this.gfx, o = L.ctx.own;
+    try { L.def.dispose?.(L.ctx); } catch (e) { this.fail(L, e); }
+    for (const id of o.instances.splice(0)) g.destroyInstances(id); /* (users first, INTERFACE.md section 3: a drawable with instances is refused) */
+    for (const id of o.drawable.splice(0)) g.destroyDrawable(id);
+    for (const id of o.mi.splice(0)) g.destroyInstance(id);
+    for (const id of o.texture.splice(0)) g.destroyTexture(id);
+    for (const id of o.mesh.splice(0)) g.destroyMesh(id);
+    for (const url of o.material.splice(0)) {
+      const m = this.mats.get(url); if (!m || --m.users > 0) continue;
+      this.mats.delete(url); m.id.then((id) => g.destroyMaterial(id), () => {});
+    }
+  }
+
+  disposeAll() {
+    for (const L of this.live.values()) if (L.ready || L.failed) this.release(L); /* (one still creating is released when it finishes) */
+    this.live.clear();
+  }
+
+  // what each live layer has (tools, LAYERS.md's checks)
+  report() {
+    return Object.fromEntries([...this.live].map(([id, L]) => [id, { ready: L.ready, failed: L.failed, shown: this.isShown(id), drawables: L.ctx.drawables.length, meshes: L.ctx.own.mesh.length }]));
+  }
+}
