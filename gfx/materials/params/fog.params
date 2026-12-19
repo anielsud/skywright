@@ -1,0 +1,12 @@
+{ type : float4, name : fogLin, precision : high },
+        { type : float4, name : fogMode, precision : high },
+        { type : float4, name : fogSun, precision : high },
+        { type : float3, name : fogLA, precision : high },
+        { type : float3, name : fogLB, precision : high },
+        { type : float3, name : fogLC, precision : high },
+        { type : float3, name : fogLP, precision : high },
+        { type : float3, name : fogLZ, precision : high },
+        { type : float3, name : fogLExt, precision : high },
+        { type : float3, name : fogLGlow, precision : high },
+        { type : float4, name : fogLSF, precision : high },
+        { type : float4, name : fogLH, precision : high }

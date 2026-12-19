@@ -1,0 +1,98 @@
+{
+ "flags": [
+  "-a",
+  "opengl",
+  "-p",
+  "mobile"
+ ],
+ "matc": "v1.82.0",
+ "outputs": {
+  "building_low": {
+   "bytes": 27045,
+   "defines": {
+    "BLDG_DAMAGE": 0,
+    "BLDG_DATA_TEXTURE": 0,
+    "FACADE_INSTANCED": 0
+   },
+   "hash": "ff219a1bda7053707805b7291de33efc0da8a60f2762a850369e652b55819018",
+   "source": "gfx/materials/building_low.mat"
+  },
+  "building_low_f": {
+   "bytes": 30148,
+   "defines": {
+    "BLDG_DAMAGE": 0,
+    "BLDG_DATA_TEXTURE": 0,
+    "FACADE_INSTANCED": 1
+   },
+   "hash": "1fff62af71cb7dc5c7fa6c6325783fed530073578b4c4ef938a35a00114d136c",
+   "source": "gfx/materials/building_low.mat"
+  },
+  "building_low_fdd": {
+   "bytes": 38812,
+   "defines": {
+    "BLDG_DAMAGE": 1,
+    "BLDG_DATA_TEXTURE": 1,
+    "FACADE_INSTANCED": 1
+   },
+   "hash": "db843774f28163395925943b937e57e02ac5fe7a6480f70394422c605b5c65bc",
+   "source": "gfx/materials/building_low.mat"
+  },
+  "street_low_tarmac": {
+   "bytes": 26993,
+   "defines": {
+    "GROUND_FADE": 0,
+    "LAYOUT_CUT": 1,
+    "STREET_TARMAC": 1
+   },
+   "hash": "d0338df78cf6a5254ca1f08dd8e956f09f2445b22fe6866d70953919d39b31ae",
+   "source": "gfx/materials/street_low.mat"
+  },
+  "street_low_walk": {
+   "bytes": 21662,
+   "defines": {
+    "GROUND_FADE": 0,
+    "LAYOUT_CUT": 1,
+    "STREET_TARMAC": 0
+   },
+   "hash": "35dc0560d1f9c0dfca140e7c61868b87c5a6155148d13aaa7d8e4d39383fe0a7",
+   "source": "gfx/materials/street_low.mat"
+  },
+  "street_low_walkfade": {
+   "bytes": 27861,
+   "defines": {
+    "GROUND_FADE": 1,
+    "LAYOUT_CUT": 0,
+    "STREET_TARMAC": 0
+   },
+   "hash": "f46a67df9591526c6eb5148a1f0cc2ee4cd535bb352318001c80ad29ab6cf630",
+   "source": "gfx/materials/street_low.mat"
+  },
+  "terrain_low": {
+   "bytes": 29923,
+   "defines": {
+    "TERRAIN_LAYOUT": 0,
+    "TERRAIN_ROT": 0
+   },
+   "hash": "9e8ba16ef7ae1501dab26705cb1dd080461efc649b12e82a8e094cd39eede67a",
+   "source": "gfx/materials/terrain_low.mat"
+  },
+  "terrain_low_layout": {
+   "bytes": 32053,
+   "defines": {
+    "TERRAIN_LAYOUT": 1,
+    "TERRAIN_ROT": 0
+   },
+   "hash": "fc4eed441232fc984e5778ba97ab27cc15ec7a67a1b641837fa8694c85f30bd2",
+   "source": "gfx/materials/terrain_low.mat"
+  },
+  "terrain_low_rot": {
+   "bytes": 30100,
+   "defines": {
+    "TERRAIN_LAYOUT": 0,
+    "TERRAIN_ROT": 1
+   },
+   "hash": "92431adf6c0d90dcc5f714b3cd1f18addbaac1f8a8e67de85b2e74cd5a63bef2",
+   "source": "gfx/materials/terrain_low.mat"
+  }
+ }
+}

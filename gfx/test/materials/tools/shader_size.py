@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Fragment-shader size of baked materials: the colour-pass fragment shader matc generates (matc --print, OpenGL ES
+3.0 for the mobile platform), its source lines, and its instruction count after glslang -> SPIR-V -> spirv-opt -O
+(Homebrew glslang + spirv-tools). Instructions are SPIR-V instructions inside function bodies, a proxy for ALU and
+texture work that is comparable between two materials, not a GPU cycle count.
+
+  python3 gfx/test/materials/tools/shader_size.py NAME=path/to/source.mat[:-Dflag=1,-TNAME=value...] ...
+  (normally driven by --owned and --trial, which take the outputs of gfx/materials/materials.json and the
+   trial's machine-translated .mat files)
+"""
+import argparse, json, os, re, subprocess, sys, tempfile
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..'))
+sys.path.insert(0, os.path.join(ROOT, 'gfx', 'build'))
+import materials as M  # noqa: E402
+
+
+def frag_of(printed):
+    """the colour-pass fragment shader in matc --print output: the largest fragment shader writing fragColor"""
+    parts = ['#version' + p for p in printed.split('#version')[1:]]
+    frags = [p for p in parts if 'gl_Position' not in p and re.search(r'out\s+(highp\s+|mediump\s+)?vec4\s+fragColor', p)]
+    return max(frags, key=len) if frags else None
+
+
+def measure(src):
+    lines = sum(1 for l in src.split('\n') if l.strip() and not l.strip().startswith('#'))
+    with tempfile.TemporaryDirectory() as d:
+        f, spv, opt = os.path.join(d, 'x.frag'), os.path.join(d, 'x.spv'), os.path.join(d, 'o.spv')
+        open(f, 'w').write(src.replace('#version 300 es', '#version 310 es', 1))  # (glslang makes SPIR-V from ES 3.10+ only; the shader is ES 3.00)
+        r = subprocess.run(['glslangValidator', '-G', '--auto-map-bindings', '--auto-map-locations', '-S', 'frag', '-o', spv, f], capture_output=True, text=True)
+        if r.returncode: return {'lines': lines, 'error': (r.stdout + r.stderr)[-400:]}
+        subprocess.run(['spirv-opt', '-O', spv, '-o', opt], check=True)
+        dis = subprocess.run(['spirv-dis', '--no-header', opt], capture_output=True, text=True).stdout
+    body, n, tex = False, 0, 0
+    for l in dis.split('\n'):
+        t = l.strip()
+        if 'OpFunction ' in t or t.endswith('OpFunction'): body = True; continue
+        if t == 'OpFunctionEnd': body = False; continue
+        if body and t and not t.startswith(('OpLabel', 'OpLine', 'OpNoLine')): n += 1; tex += ('OpImageSample' in t or 'OpImageFetch' in t)
+    return {'lines': lines, 'spirvInstr': n, 'texOps': tex}
+
+
+def printed_owned(name, p):
+    out = os.path.join(tempfile.gettempdir(), 'shsz_' + name + '.filamat')
+    r = subprocess.run(M.matc_args(p) + ['--print', '-o', out, p['source']], capture_output=True, text=True, cwd=M.SRC)
+    return r.stdout
+
+
+def main(a):
+    res = {}
+    if a.owned:
+        cfg = json.load(open(os.path.join(M.SRC, 'materials.json'))); P = M.plan(cfg)
+        for name, p in P.items():
+            res[name] = measure(frag_of(printed_owned(name, p))); res[name]['programs'] = cfg['outputs'][name]['programs']
+    if a.trial:
+        rep = json.load(open(os.path.join(a.trial, 'report.json')))
+        for name, e in rep['programs'].items():
+            if e['family'].startswith('layoutRoad'): continue
+            src = os.path.join(a.trial, name + '.mat')
+            r = subprocess.run([M.MATC] + M.FLAGS + ['--print', '-o', os.path.join(tempfile.gettempdir(), 'shsz_t.filamat'), src], capture_output=True, text=True)
+            res['trial:' + name] = measure(frag_of(r.stdout)); res['trial:' + name]['programs'] = [e['family']]
+    print(json.dumps(res, indent=1))
+
+
+if __name__ == '__main__':
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--owned', action='store_true'); ap.add_argument('--trial', default=None, help="folder with the trial's .mat files and report.json")
+    main(ap.parse_args())

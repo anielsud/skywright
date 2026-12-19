@@ -1,0 +1,4 @@
+{ type : float4, name : envLite, precision : high },
+        { type : float3, name : envZen, precision : high },
+        { type : float3, name : envGnd, precision : high },
+        { type : float2, name : rough, precision : high }
