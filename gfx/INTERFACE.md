@@ -373,8 +373,8 @@ keeping every upload in wasm memory, about doubling memory use, so it is not rec
     | 9 | `gCameraOrigin` | texel 9 | xyz camera-relative origin |
     | 10-31 | free | texels | room for S1's frame-wide fog and light blocks (see below) |
 
-  - **Done for terrain_low, street_low and farfield_low (#642 P1)**: `include/globals.glsl`, `SG_GLOBALS`. building_low keeps
-    the parameters until its port. The text below is the history.
+  - **Done for terrain_low, street_low, farfield_low (#642 P1) and building_low (all variants)**: `include/globals.glsl`,
+    `SG_GLOBALS`. The road, water, cloud, deck, precipitation, stream and fall materials still take per-instance parameters. The text below is the history.
   - **S1's first materials (#645) take fog and light as per-instance parameters** (`params/fog.params`: 12 values,
     `light.params`, ...). Those values are frame-wide (from the sky table), so keeping them per instance means the
     core or the game rewrites every instance's uniform buffer each frame (the +0.6 ms per 1,000 instances per

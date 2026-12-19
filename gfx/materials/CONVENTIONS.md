@@ -131,7 +131,8 @@ not per-instance parameters. The shared includes read them through `include/glob
   farfield_low and building_low (all four variants; its lean-sky values `leanK` / `leanSky` are slots 25-26 too) do this.
 - no define (`SG_GLOBALS` 0): the per-instance parameters of `params/fog.params`, `light.params`, `standard.params`, as
   S1's first materials declared them. The `road_low*` materials still do (no layer draws them yet, and their test page,
-  `gfx/test/materials/`, feeds them per instance).
+  `gfx/test/materials/`, feeds them per instance), and so do P5b's water, cloud, deck, precipitation, stream and fall
+  materials (fed by `src/gfx/layers/liteFog.js`; moving them is a follow-up).
 
 Slots 0-3 are Filament's per-view material globals (`getMaterialGlobal0..3()`: no sampler, no fetch); the rest are
 texels of the 32x1 RGBA32F globals texture (`texelFetch`). Values are written as given (no colour conversion). They are
