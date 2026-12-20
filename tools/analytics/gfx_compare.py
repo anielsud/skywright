@@ -22,7 +22,7 @@ ROWS = [
     ('  render call p50', 'render_p50'), ('  render call p90', 'render_p90'), ('  layer updates p50 (New)', 'layers_p50'), ('  layer updates p90 (New)', 'layers_p90'),
     ('  core frame() p50 (New)', 'core_p50'), ('  core packet apply p50 (New)', 'core_apply_p50'), ('  core packet apply p90 (New)', 'core_apply_p90'), ('  Filament render p50 (New)', 'core_render_p50'), ('  Filament render p90 (New)', 'core_render_p90'),
     ('Idle per frame p50', 'idle_p50'), ('Idle per frame p90', 'idle_p90'), ('GPU time p50 (timer query)', 'gpu_p50'), ('GPU backlog p50 (fence ms)', 'gpu_lat_p50'), ('GPU backlog max', 'gpu_lat_max'),
-    ('Core skipped frames (New)', 'skipped'), ('Draws p50', 'draws_p50'), ('Visible draws p50 (New)', 'visible_p50'), ('  ground draws p50 (New)', 'ground_draws_p50'), ('  city draws p50 (New)', 'city_draws_p50'), ('Triangles p50 (k)', 'tris_k_p50'),
+    ('Core skipped frames (New)', 'skipped'), ('Draws p50', 'draws_p50'), ('Visible draws p50 (New)', 'visible_p50'), ('  ground draws p50 (New)', 'ground_draws_p50'), ('  city draws p50 (New)', 'city_draws_p50'), ('Triangles p50 (k; New: shown, before culling)', 'tris_k_p50'), ('Visible triangles p50 (k, New)', 'vis_tris_k_p50'),
     ('Uploads per second', 'up_per_s'), ('Upload MB per second', 'up_mb_per_s'), ('Worker busy (%)', 'worker_util'), ('Resolution scale min', 'res_min'), ('Resolution scale max', 'res_max'), ('Frames', 'frames'), ('Seconds', 'seconds'),
     ('City loaded (share of the route; legs below)', 'city_loaded'),
 ]

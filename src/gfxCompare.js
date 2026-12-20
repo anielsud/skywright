@@ -439,6 +439,10 @@ export async function restrictClassic(F, ids, specs) {
     if (v.before) { try { await (0, eval)(v.before.replace(/__S/g, 'window.__sky')); info.befores.push(id); } catch (e) { console.warn('renderer comparison: before', id, e); } }
     if (v.classic_side) { try { const o = (await import(new URL('../' + v.classic_side, import.meta.url).href)).classic(T3, F); if (o) { F.scene.add(o); info.stand_ins.push(id); } } catch (e) { console.warn('renderer comparison: stand-in', id, e); } }
   }
+  /* (the road traffic's group, Classic's owner of traffic.cars and traffic.signals: unnamed in the game, named
+     'traffic.vehicles' by their prep (tools/test/parity_layers/traffic.py), which the diagnostic does not run: without
+     the name it was 'misc_Group', hidden, and the diagnostic's Classic drew no cars) */
+  const vg = F.traffic?.vehicles?.group; if (vg && !vg.name) vg.name = 'traffic.vehicles';
   const { ownerLabels } = await import('./gpuBench.js');
   const stems = new Map(); /* owner key -> Set of name stems a prep took off the camera's layers */
   const stem = (n) => String(n || '').replace(/\d+/g, '#');
@@ -450,6 +454,8 @@ export async function restrictClassic(F, ids, specs) {
     if (top.some((o) => !names.has(o))) { const lab = ownerLabels([[F.world, 'world.'], [F, 'F.']]); info.labels = (info.labels || 0) + 1; for (const o of top) names.set(o, (lab.get(o) || o.name || 'misc_' + o.type).replace(/\s+/g, '_').slice(0, 40)); }
     return top.map((o) => [o, names.get(o)]); };
   const off = (x) => x.traverse((y) => y.layers.set(30));
+  const OBJS = Object.entries(SP).filter(([id, v]) => v.objects && ids.includes(id)).map(([id, v]) => [id, (0, eval)(v.objects)]);
+  const topOf = (o) => { let p = o; while (p.parent && p.parent !== F.scene && p.parent !== F.world.group) p = p.parent; return p; };
   const apply = () => {
     if (S.F !== F) return; const t0 = performance.now(); const hidden = new Set(), seen = new Set();
     for (const [o, k] of owners()) {
@@ -460,6 +466,19 @@ export async function restrictClassic(F, ids, specs) {
       if (wp.length) for (const c of o.children) if (c.layers.mask !== 1 << 30 && !wp.some((p) => p.keep(c, F))) { if (gone) c.traverse((y) => { if (!offM.has(y)) offM.set(y, y.layers.mask); }); off(c); }
       const sm = stems.get(k); if (sm?.size) o.traverse((x) => { if (x !== o && x.layers.mask !== 1 << 30 && sm.has(stem(x.name))) off(x); });
     }
+    /* (a layer drawn from objects of several owners (parity_layers 'objects', as parity.py: world.water also draws the
+       shore, world.shoreWater, the layout's water and the lakes; world.layout.group the chunks in the layout's cliff
+       group): wanted, its objects are drawn whatever their owner (an owner not shown otherwise is shown with only them);
+       not wanted (a diagnostic's hidden family), taken off the camera's layers where their owner is shown. Before
+       #642's budget count this was missing: New drew the shore's ~90k triangles and its pixels, Classic not) */
+    const only = new Map();
+    for (const [id, fn] of OBJS) {
+      let list = []; try { list = (fn(F) || []).filter(Boolean); } catch (e) { console.warn('renderer comparison: objects', id, e); }
+      for (const x of list) { const k = topOf(x);
+        if (!want.has(id)) { if (k.visible) { if (gone) x.traverse((y) => { if (!offM.has(y)) offM.set(y, y.layers.mask); }); off(x); } continue; }
+        if (!keep.has(names.get(k) ?? '')) { let s = only.get(k); if (!s) only.set(k, (s = new Set())); x.traverse((y) => s.add(y)); } }
+    }
+    for (const [k, s] of only) { k.visible = true; hidden.delete(names.get(k)); k.traverse((y) => { if (y !== k && !s.has(y) && y.layers.mask !== 1 << 30) y.layers.set(30); }); }
     const ms = performance.now() - t0; info.runs++; info.ms += ms; info.max_ms = Math.max(info.max_ms, ms);
     info.owners = [...seen]; info.hidden = [...hidden];
   };
@@ -574,7 +593,7 @@ class Meter {
        frame before it. Classic draws every frame) */
     if (!this.isNew || cs?.rendered !== 0) { if (g.lastDrawn != null && this.curNow - g.lastDrawn < 1000) { g.ddt.push(this.curNow - g.lastDrawn); g.legDrawn(r.t, this.curNow - g.lastDrawn); } g.lastDrawn = this.curNow; }
     // (New: the after-culling counts one frame in 30, the core's own test: off again the next frame, it costs per drawable)
-    if (this.isNew) { const gx = this.S.gfx.core.loop?.gfx; if (this.n % 30 === 0) gx?.statsConfig({ culled: true }); else if (this.n % 30 === 1) { if (cs && cs.visible >= 0) g.vis.push(cs.visible); gx?.statsConfig({ culled: false }); } }
+    if (this.isNew) { const gx = this.S.gfx.core.loop?.gfx; if (this.n % 30 === 0) gx?.statsConfig({ culled: true }); else if (this.n % 30 === 1) { if (cs && cs.visible >= 0) { g.vis.push(cs.visible); g.vtris.push(cs.visibleTriangles); } gx?.statsConfig({ culled: false }); } }
     this.n++;
   }
   begin(k, mode, route, clock) {
@@ -587,7 +606,7 @@ class Seg {
   constructor(k, mode, route, clock, isNew, S, up) {
     Object.assign(this, { k, mode, route, clock, isNew, S, up0: { n: up.n, b: up.b }, up, t0: performance.now() });
     this.dt = []; this.js = []; this.rd = []; this.step = []; this.prep = []; this.st = []; this.calls = []; this.tris = []; this.lay = []; this.cpu = []; this.app = []; this.ren = []; this.lat = []; this.pend = [];
-    this.ddt = []; this.lastDrawn = null; this.vis = []; this.top = []; this.marks = []; this.next = 0; this.res = []; this.notRendered = 0; this.dev = 0; this.ground = []; this.city = [];
+    this.ddt = []; this.lastDrawn = null; this.vis = []; this.vtris = []; this.top = []; this.marks = []; this.next = 0; this.res = []; this.notRendered = 0; this.dev = 0; this.ground = []; this.city = [];
     this.skip0 = isNew ? S.gfx.core.stats?.skipped ?? 0 : null;
     this.legs = (route.legs || []).map(([k, a, b]) => ({ k, a, b, ddt: [], n: 0, loaded: 0, tall_q: 0, low_q: 0, sky_pend: 0, later: 0, first: null, last: null }));
   }
@@ -646,9 +665,9 @@ class Seg {
       gpu_lat_p50: this.isNew ? p(this.lat, 0.5) : D.gpu_lat_p50, gpu_lat_p90: this.isNew ? p(this.lat, 0.9) : null, gpu_lat_max: this.isNew ? r1(this.lat.length ? Math.max(...this.lat) : null) : D.gpu_lat_max, gpu_lat_n: this.isNew ? this.lat.length : D.gpu_lat_n,
       gpu_pending_max: this.isNew ? (this.pend.length ? Math.max(...this.pend) : null) : null, skipped: this.isNew ? (cs?.skipped ?? 0) - this.skip0 : null, not_rendered: this.isNew ? this.notRendered : null,
       gpu_p50: D.gpu_p50 ?? null, ip_p50: D.ip_p50 ?? null, fif: [D.fif_0, D.fif_1, D.fif_2, D.fif_3p], pace_skip_h: D.pace_skip_h, pace_skip_q: D.pace_skip_q,
-      draws_p50: pct(this.calls, 0.5), tris_k_p50: Math.round((pct(this.tris, 0.5) || 0) / 1000), visible_p50: this.vis.length ? pct(this.vis, 0.5) : null, ground_draws_p50: this.ground.length ? pct(this.ground, 0.5) : null, city_draws_p50: this.city.length ? pct(this.city, 0.5) : null,
+      draws_p50: pct(this.calls, 0.5), tris_k_p50: Math.round((pct(this.tris, 0.5) || 0) / 1000), visible_p50: this.vis.length ? pct(this.vis, 0.5) : null, vis_tris_k_p50: this.vtris.length ? Math.round(pct(this.vtris, 0.5) / 1000) : null, ground_draws_p50: this.ground.length ? pct(this.ground, 0.5) : null, city_draws_p50: this.city.length ? pct(this.city, 0.5) : null,
       up_per_s: r1((this.up.n - this.up0.n) / secs), up_mb_per_s: r2((this.up.b - this.up0.b) / 1048576 / secs),
-      worker_util: D.worker_util ?? null, worker_busy_ms: D.worker_busy_ms ?? null, threads: D.threads ?? null, gc_n: D.gc_n ?? null, hitch_n: D.hitch_n ?? null,
+      worker_util: D.worker_util ?? null, worker_busy_ms: D.worker_busy_ms ?? null, worker_ms_by: D.worker_ms_by ?? null, threads: D.threads ?? null, gc_n: D.gc_n ?? null, hitch_n: D.hitch_n ?? null,
       res_min: r2(Math.min(...this.res)), res_max: r2(Math.max(...this.res)),
       longest: this.top, hitches: D.hitches || null, marks: this.marks, route_dev_m: r2(this.dev), diag_err: D.diag_err || null,
     };
@@ -670,7 +689,7 @@ const ROWS = [
   ['Main-thread JS per frame p50', 'js_p50'], ['Main-thread JS per frame p90', 'js_p90'], ['  game step p50', 'step_p50'], ['  streaming p50', 'stream_p50'],
   ['  render call p50', 'render_p50'], ['  render call p90', 'render_p90'], ['  layer updates p50 (New)', 'layers_p50'], ['  core packet p50 (New)', 'core_apply_p50'], ['  Filament render p50 (New)', 'core_render_p50'],
   ['Idle per frame p50', 'idle_p50'], ['GPU backlog p50 (fence ms)', 'gpu_lat_p50'], ['GPU backlog max', 'gpu_lat_max'], ['Core skipped frames', 'skipped'],
-  ['Draws p50', 'draws_p50'], ['Visible draws p50 (New)', 'visible_p50'], ['Triangles p50 (k)', 'tris_k_p50'], ['Uploads per second', 'up_per_s'], ['Upload MB per second', 'up_mb_per_s'],
+  ['Draws p50', 'draws_p50'], ['Visible draws p50 (New)', 'visible_p50'], ['Triangles p50 (k; New: every shown drawable, before culling)', 'tris_k_p50'], ['Visible triangles p50 (k, New; Classic: the row above)', 'vis_tris_k_p50'], ['Uploads per second', 'up_per_s'], ['Upload MB per second', 'up_mb_per_s'],
   ['Worker busy (%)', 'worker_util'], ['Resolution scale (min)', 'res_min'], ['Frames', 'frames'],
   ['City loaded (share of the route)', 'city_loaded'], ['Leg up: ms per drawn frame', 'leg_up_ms'], ['  city loaded (share)', 'leg_up_loaded'], ['Leg turn: ms per drawn frame', 'leg_turn_ms'], ['  city loaded (share)', 'leg_turn_loaded'],
   ['Leg down: ms per drawn frame', 'leg_down_ms'], ['  city loaded (share)', 'leg_down_loaded'],

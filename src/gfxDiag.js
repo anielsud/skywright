@@ -27,9 +27,11 @@
 //     state (analyse(): the results screen; tools/analytics/gfx_diag.py the same); neighbours that disagree by more
 //     than DRIFT: no reading;
 //   - then, loaded: at pose A and at pose B, each family of layers hidden in turn (ground and layout, city, flora,
-//     traffic and people, vehicle and crew, water and sky) and the half-pixel canvas, both renderers; New's A also all
-//     layer updates frozen and the ground's draws first, New's B the buildings in Filament's own order (centre order:
-//     the nearest-first priorities of src/gfx/layers/buildings.js off, NEAR_FIRST); then the route leg.
+//     traffic and people, vehicle and crew, water and sky) and the half-pixel canvas, both renderers; B also the
+//     carriageway alone hidden (B hide roads: New, src/gfx/layers/layout.js ROADS, both its programs; Classic, the
+//     layout's tarmac meshes): what the marked roads cost in all, the bound on the road split's trade (#680, #642's
+//     budget count); then the route leg. ('A freeze all', 'A ground first' and 'B centre order' are settled and gone:
+//     their switches, FREEZE and reorder, stay for a later row.)
 // Dropped to keep the run near 8 minutes (each settled on the tablet already): the quarter canvas, freezing traffic /
 // vehicle / flora alone (uploads cost no GPU time), sky first (+2%), the flush row, the frame-policy rows (filament,
 // always, pending3: New's default policy matches always, dmxvay41e), the repeated end rows. Rows are 1 s settle + 3 s
@@ -62,8 +64,7 @@ const FREEZE = { all: null };
    pixels), hide (a GROUPS key), freeze (a FREEZE key), order ('groundFirst'; 'centre': the buildings in Filament's own
    order), route (s of the route)) */
 const EXPS = (pose, isNew) => [...Object.keys(GROUPS).map((g) => [`${pose} hide ${g}`, { hide: g }]), [`${pose} 1/2 px`, { canvas: 0.5 }],
-  ...(isNew && pose === 'A' ? [['A freeze all', { freeze: 'all' }], ['A ground first', { order: 'groundFirst' }]] : []),
-  ...(isNew && pose === 'B' ? [['B centre order', { order: 'centre' }]] : [])];
+  ...(pose === 'B' ? [['B hide roads', { roads: false }]] : [])];
 function poseRows(pose, isNew) {
   const ex = EXPS(pose, isNew), out = [], b = () => [`${pose} base`, {}, true];
   for (let i = 0; i < ex.length; i += 2) { out.push(b()); out.push(...ex.slice(i, i + 2)); }
@@ -73,6 +74,7 @@ export const PLAN = (isNew) => [...poseRows('A', isNew), ...poseRows('B', isNew)
 export const STEPS = PLAN(true).length + PLAN(false).length; /* (after the warm-up's rows) */
 
 const r1 = (v) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 10) / 10);
+const S0 = (S) => S.gfx.core.loop?.gfx || {}; /* (the core's gfx object, New) */
 const pct = (a, p) => { if (!a.length) return null; const b = Float64Array.from(a).sort(); return b[Math.min(b.length - 1, Math.floor(p * b.length))]; };
 const frames = (n = 1) => new Promise((r) => { const f = () => (--n <= 0 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); });
 
@@ -119,8 +121,9 @@ class Probe {
   flying() { const F = this.S.F; return !!F && !F.warm && !F.paused && !document.hidden; }
   start() {
     const cs = this.isNew ? this.S.gfx.core.stats : null;
-    this.a = { dt: [], ddt: [], js: [], lay: [], core: [], ren: [], bl: [], lat: [], draws: [], tris: [] }; this.prevNow = null; this.lastDrawn = null;
+    this.a = { dt: [], ddt: [], js: [], lay: [], core: [], ren: [], bl: [], lat: [], draws: [], tris: [], vtris: [] }; this.prevNow = null; this.lastDrawn = null;
     this.up0 = { n: this.up.n, b: this.up.b }; this.sk0 = cs?.skipped ?? 0; this.de0 = cs?.declined ?? 0; this.t0 = performance.now(); this.on = true;
+    if (cs) this.S.gfx.core.loop?.gfx?.statsConfig({ culled: true }); /* (New's after-culling counts, visibleTriangles: Classic's renderer.info counts after culling; ~0.1 us a drawable) */
     this.S.diag.start(); /* (Classic's GPU backlog: diag.js's fence every 16th frame; its idle per frame, both) */
   }
   begin(now) {
@@ -134,11 +137,11 @@ class Probe {
     if (!this.on || !this.flying()) { this.lastDrawn = null; return; }
     const A = this.a, cs = this.isNew ? this.S.gfx.core.stats : null;
     A.js.push(fs.js); A.draws.push(fs.calls); A.tris.push(fs.tris);
-    if (cs) { A.lay.push(this.lay || 0); A.core.push(cs.cpuMs); A.ren.push(cs.renderMs); A.bl.push(cs.frame - cs.gpuDoneFrame); if (cs.gpuLatencyMs >= 0) A.lat.push(cs.gpuLatencyMs); }
+    if (cs) { A.lay.push(this.lay || 0); A.core.push(cs.cpuMs); A.ren.push(cs.renderMs); A.bl.push(cs.frame - cs.gpuDoneFrame); if (cs.gpuLatencyMs >= 0) A.lat.push(cs.gpuLatencyMs); if (cs.visibleTriangles >= 0) A.vtris.push(cs.visibleTriangles); }
     if (!cs || cs.rendered !== 0) { if (this.lastDrawn != null && this.cur - this.lastDrawn < 1000) A.ddt.push(this.cur - this.lastDrawn); this.lastDrawn = this.cur; }
   }
   stop() {
-    this.on = false; const A = this.a, S = this.S, cs = this.isNew ? S.gfx.core.stats : null, D = S.diag.finish() || {}, secs = (performance.now() - this.t0) / 1000;
+    this.on = false; if (this.isNew) S0(this.S).statsConfig?.({ culled: false }); const A = this.a, S = this.S, cs = this.isNew ? S.gfx.core.stats : null, D = S.diag.finish() || {}, secs = (performance.now() - this.t0) / 1000;
     const p = (a, q) => r1(pct(a, q)), rate = (a) => r1(a.length / Math.max(1e-3, a.reduce((x, y) => x + y, 0) / 1000)), n = A.js.length || 1, c = document.getElementById('c') || document.querySelector('canvas');
     const dfps = rate(A.ddt);
     return { s: r1(secs), frames: A.js.length, drawn: A.ddt.length, fps: rate(A.dt), drawn_fps: dfps, ms_per_drawn: dfps ? r1(1000 / dfps) : null,
@@ -146,7 +149,7 @@ class Probe {
       js_p50: p(A.js, 0.5), js_p90: p(A.js, 0.9), layers_p50: cs ? p(A.lay, 0.5) : null, core_p50: cs ? p(A.core, 0.5) : null, core_render_p50: cs ? p(A.ren, 0.5) : null, idle_p50: D.idle_p50 ?? null,
       backlog_fr_p50: cs ? p(A.bl, 0.5) : null, backlog_fr_max: cs && A.bl.length ? Math.max(...A.bl) : null, gpu_lat_p50: cs ? p(A.lat, 0.5) : D.gpu_lat_p50 ?? null, gpu_lat_max: cs ? r1(A.lat.length ? Math.max(...A.lat) : null) : D.gpu_lat_max ?? null,
       skipped: cs ? cs.skipped - this.sk0 : null, declined: cs ? (cs.declined ?? 0) - this.de0 : null,
-      up_per_frame: r1((this.up.n - this.up0.n) / n), up_kb_per_frame: r1((this.up.b - this.up0.b) / 1024 / n), draws_p50: pct(A.draws, 0.5), tris_k_p50: Math.round((pct(A.tris, 0.5) || 0) / 1000),
+      up_per_frame: r1((this.up.n - this.up0.n) / n), up_kb_per_frame: r1((this.up.b - this.up0.b) / 1024 / n), draws_p50: pct(A.draws, 0.5), tris_k_p50: Math.round((pct(A.tris, 0.5) || 0) / 1000), vis_tris_k_p50: A.vtris.length ? Math.round(pct(A.vtris, 0.5) / 1000) : null,
       canvas: c ? [c.width, c.height] : null, res: r1(S.perf?.scale) };
   }
 }
@@ -176,6 +179,11 @@ export async function experiments(x) {
         const want = FREEZE[set.freeze], held = [];
         for (const [k, Lv] of L.live) if (Lv.ready && (!want || want.includes(k))) { Lv.ready = false; held.push(Lv); }
         undo.push(() => { for (const Lv of held) if (!Lv.failed) Lv.ready = true; });
+      }
+      if (set.roads === false) { /* (the carriageway alone: New, layout.js ROADS; Classic, the layout's tarmac meshes, a fine chunk's and a block's) */
+        if (isNew) { const Ly = await import('./gfx/layers/layout.js'); Ly.ROADS.on = false; undo.push(() => { Ly.ROADS.on = true; }); }
+        else { const off = [], scan = () => [F.world.layout?.group, F.world.layout?.cliffGroup].forEach((g) => g?.traverse((o) => { if (o.isMesh && o.visible && (o.userData.lay === 'tarmac' || / tarmac$/.test(o.name || ''))) { o.visible = false; off.push(o); } }));
+          scan(); const tm = setInterval(scan, 250); undo.push(() => { clearInterval(tm); for (const o of off) o.visible = true; }); }
       }
       if (set.order === 'centre' && isNew) { const B = await import('./gfx/layers/buildings.js'); B.NEAR_FIRST.on = false; undo.push(() => { B.NEAR_FIRST.on = true; }); }
       else if (set.order && isNew) undo.push(reorder(g, set.order));

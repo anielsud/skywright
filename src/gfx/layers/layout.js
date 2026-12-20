@@ -30,6 +30,8 @@ import { SAMPLER } from '../gfx.js';
 // its index), road_low_marks (form d, with the record path) for the rest. On the Adreno the record path costs 15-19 ms
 // a full screen even where no pixel takes it (#642 "Road markings, tablet bench"): the cheap program wherever it can
 export const ROAD_FORM = 'road_low_marks', ROAD_V = 'road_low_marks_vlp';
+/* (the carriageway's drawables shown: off only for the renderer diagnostics' "B hide roads" row, src/gfxDiag.js) */
+export const ROADS = { on: true };
 const FADE_N = 12; // (runtime.js FADE_N: a fading chunk's steps; c.gfStep >= FADE_N is its own look)
 const ID = 'world.layout.group', LAY = BITS.world | BITS.ground; /* (the ground's stats class, as terrain and tiles: there is no BITS.layout) */
 const NEAR = SAMPLER.make({ min: 'nearest', mag: 'nearest' });
@@ -205,7 +207,7 @@ class Sink {
     const ids = this.ids || (this.ids = []), vis = this.vis || (this.vis = []); ids.length = vis.length = 0;
     /* (visibility sent only where it changed (all of it again when the layer is shown or hidden): its drawables are not
        ctx.drawables, so Layers.show never touches them; it was ~700 drawables, 2.7 KB, every frame) */
-    const okOf = (d, R) => (d.kind === 'tarmac' ? R.tok : d.r.ok), all = on !== this.lastOn; this.lastOn = on;
+    const okOf = (d, R) => (d.kind === 'tarmac' ? R.tok && ROADS.on : d.r.ok), all = on !== this.lastOn || ROADS.on !== this.lastRoads; this.lastOn = on; this.lastRoads = ROADS.on;
     const each = (R, c) => {
       if (c) { /* (a fine chunk fading: its step's materials, runtime.js fadeStep) */
         let s = c.gfStep ?? FADE_N; s = s < 0 ? 0 : Math.min(FADE_N, s);

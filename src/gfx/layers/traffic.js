@@ -179,7 +179,20 @@ export function lampParams(kit, mi, m, extra = {}) {
   kit.set(mi, [['pts', [m.size, m.sizeAttenuation === false ? 0 : 1, m.opacity ?? 1, m.fog === false ? 0 : 1]], ['pts2', [(c?.height || 2) / 2, pr, extra.dim ? 1 : 0, 0]], ['color', [col.r, col.g, col.b]]]);
 }
 
-function carsUpdate(ctx) {
+/* (each car culled against the camera's frustum, its sphere (the geometry's, about the car's origin: Inst r) through its
+   matrix, as three's BatchedMesh culls per object in Classic (perObjectFrustumCulled). Before (#642's budget count) a
+   geometry's instances were all drawn wherever its box, round all of them, met the frustum: 35 m over Sixth Avenue
+   (pose B) New drew 296k car triangles, Classic 47k; at 150 m (pose A) 90k against 20k) */
+const FRU = new THREE.Frustum(), PV = new THREE.Matrix4(), SPH = new THREE.Sphere();
+function frustumOf(cam) {
+  if (!cam?.isCamera) return null;
+  PV.copy(cam.matrixWorld).invert().premultiply(cam.projectionMatrix); return FRU.setFromProjectionMatrix(PV);
+}
+function inView(fr, m, o, r) {
+  const sx = Math.hypot(m[o], m[o + 1], m[o + 2]), sy = Math.hypot(m[o + 4], m[o + 5], m[o + 6]), sz = Math.hypot(m[o + 8], m[o + 9], m[o + 10]);
+  SPH.center.set(m[o + 12], m[o + 13], m[o + 14]); SPH.radius = r * Math.max(sx, sy, sz); return fr.intersectsSphere(SPH);
+}
+function carsUpdate(ctx, frame) {
   const T = ctx.T, g = ctx.gfx, t0 = performance.now(), W = ctx.flight.world, V = ctx.flight.traffic?.vehicles;
   if (V !== T.V) { carsDrop(ctx); T.V = V; }
   if (!V) return;
@@ -189,9 +202,10 @@ function carsUpdate(ctx) {
   if (B) {
     for (const q of T.geos) q?.begin();
     if (on && B.visible) {
-      const info = B._instanceInfo, md = B._matricesTexture.image.data, cd = B._colorsTexture?.image.data;
+      const info = B._instanceInfo, md = B._matricesTexture.image.data, cd = B._colorsTexture?.image.data, fr = B.perObjectFrustumCulled === false ? null : frustumOf(frame?.camera);
       for (let i = 0; i < info.length; i++) {
         const ii = info[i]; if (!ii || !ii.active || !ii.visible) continue; const q = T.geos[ii.geometryIndex]; if (!q) continue;
+        if (fr && !inView(fr, md, i * 16, q.r)) continue;
         if (cd) q.add(md, i * 16, cd[i * 4], cd[i * 4 + 1], cd[i * 4 + 2]); else q.add(md, i * 16);
       }
     }
