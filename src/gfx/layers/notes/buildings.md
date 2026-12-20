@@ -40,7 +40,19 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). The layer is [`
 - **Stats**: every building drawable is on `BITS.city` (32) besides `world`. (The port first had one bit each for tall
   groups, cells and low tiles, 16 / 32 / 64; 64 is the sky's offscreen bit, which view 1 does not draw.) The layer's
   own per-kind counts are in `ctx.stats` (`city.core.stats`: submitted drawables and triangles per kind before the
-  frustum test, `pre` / `preTris`, and occluded); after the frustum test, the core's `layerVisible[5]` (statsConfig culled).
+  frustum test, `pre` / `preTris`; `occluded` is no longer counted: occlusion is the core's, below); after the frustum
+  test and the occlusion, the core's `layerVisible[5]` (statsConfig culled).
+- **Occlusion in the core** (#642, draw-side CPU). Classic runs `realCity.js occlude` (`occlusion.js`) from `main.js`
+  every page frame (~4 ms at 4x CPU throttle in the NYC flight); New mode does not call it: the core runs the same
+  algorithm (`gfx/core/occlusion.inl`, INTERFACE.md `OCC_*`). The layer sends, once each record is made: its
+  occluders (`OCC_BOXES`: realCity.js puts each record's on it as `occs`, with the tile and the place in the tile's
+  lists `occlude()` visits them in, `ti` / `tj` / `ord`; a tall group's cells can be made before its occluders are
+  assigned, so they are queued again, `CoreCity.occAgain`, as is a far set whose bounds are made again) and the boxes
+  it is tested by (`OCC_DRAW`, `occlusion.js worldBounds`, the kinds `occlude()` tests: group, fa, cell, far, low,
+  furn); per drawn frame only what changes: a record's build-side `visible` for its occluders (`OCC_LIVE`), damaged
+  buildings (`OCC_DEAD`, from `destruction.js states`), the switch (below `OCC.h` m over the ground: one `heightAt` a
+  frame) and settings (`OCC_CONFIG`). `tools/test/occlusion_parity.py` runs the JavaScript `occlude()` beside it on
+  every drawn frame (its records' `occ` drawn by nobody) and compares: the same counts and pixels, the same occluded set.
 
 ## Far forms and roof furniture (P2b)
 

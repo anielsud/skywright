@@ -26,7 +26,11 @@
 //              the window values as parameters of the material instances, when changed (fog, sun, sky light, exposure,
 //              lean sky: the core's global slots, frameGlobals.js)
 //   per frame, in the core: the frustum test against each drawable's own box (Filament culls only by the mesh's box) and
-//              the near-first priority (NEAR_FIRST), from the box sent once (DRAW_BOX, again when it changes)
+//              the near-first priority (NEAR_FIRST), from the box sent once (DRAW_BOX, again when it changes); the
+//              occlusion culling (realCity.js occlude and occlusion.js in Classic; gfx/core/occlusion.inl here): each
+//              record's occluders (OCC_BOXES) and bounds (OCC_DRAW, occlusion.js worldBounds) sent once it is made, its
+//              build-side visibility for its occluders (OCC_LIVE) and the damaged buildings (OCC_DEAD) when they change,
+//              the switch (below OCC.h m over the ground) and settings (OCC_CONFIG) when they change
 // Materials: building_low (Low's lean solid walls, no discard) and its cut-out twin building_low_dd (alpha test, tData,
 // damage carving) for a geo with cut-out cells or damage, as Classic's useSolid; the roof furniture's instanced twins
 // building_low_f / building_low_fdd (an instance table each, so a material instance each); far_city_low.
@@ -39,6 +43,8 @@ import { NCELL, NFAC } from '../../facades.js';
 import { LOW_ANISO } from '../../aniso.js';
 import { FAR_ON } from '../../farCity.js';
 import { SAMPLER } from '../gfx.js';
+import { OCC } from '../../cityBuild.js';
+import { worldBounds } from '../../occlusion.js';
 
 export const ID = 'world.towns.city';
 // each kind of drawable: its sub-layer (shown alone by parity.py); every drawable on BITS.world | BITS.city (the layer's
@@ -48,6 +54,7 @@ const KIND = { group: [ID], cell: [ID], low: [ID], far: [SUBS.far], fa: [SUBS.fa
 const UPLOAD = 6 << 20; // (bytes of mesh data a frame at most, at least a vertex)
 const HELD = { city: null, gfx: null }; // (the city whose meshes are in the core)
 const SUB_CTX = {}; // (the sub-layers' contexts: shown or not)
+const OCC_KINDS = new Set(['group', 'fa', 'cell', 'far', 'low', 'furn']); /* (what realCity.js occlude tests: the tall groups' own far level, far sets, cells, far cells, the low tiles' cells, roof furniture) */
 
 // the quaternion of the shortest arc from +Z to n (xyz, int8 or float): Filament's TANGENTS, i16x4 normalized
 export function quats(N, first, n, out) {
@@ -154,6 +161,7 @@ registerLayer({
     // (the samplers the solid variant doesn't read: a texel each)
     g.setTexture(mi, 'tData', ctx.one8, near); g.setTexture(mi, 'tDmg', ctx.one, near);
     ctx.live = new Set(); ctx.vis = []; ctx.visOn = []; ctx.furnMis = new Set(); ctx.nf = NEAR_FIRST.on;
+    ctx.occKey = ''; ctx.dk = new Map(); ctx.dsN = 0; ctx.dsFirst = null; ctx.oLive = []; ctx.oOn = []; /* (the occlusion's: settings sent, damage keys' numbers, damaged buildings seen) */
     const per = () => Object.fromEntries(Object.keys(KIND).map((k) => [k, 0]));
     R.stats = ctx.stats = { meshes: 0, drawables: 0, uploads: 0, uploadBytes: 0, ranges: 0, rangeBytes: 0, pre: per(), preTris: per(), occluded: 0, furnParams: 0, ms: 0 }; /* (after the frustum test: the core's stats, layerVisible[5] with statsConfig culled) */
   },
@@ -186,6 +194,7 @@ registerLayer({
     }
     // ranges written since (the far copies, damage, the far cells', far sets' and skyline blocks' index runs)
     for (const geo of R.geos) if (geo.ready) ranges(ctx, geo);
+    if (R.occAgain.length) { for (const d of R.occAgain) if (d.id && !d.dead) occSend(ctx, d); R.occAgain.length = 0; } /* (a far set's bounds made again, a tall group's cells made before their occluders were assigned: realCity.js) */
     S.ms += performance.now() - t0;
   },
   update(ctx, { camera }) {
@@ -203,7 +212,8 @@ registerLayer({
     const on = {}; for (const [k, [id]] of Object.entries(KIND)) on[k] = (id === ID ? ctx.on : shown(id)) && (k === 'farcity' ? farOn : towns);
     /* (the frustum test and the near-first priority are the core's, per frame from the camera, on each drawable's box
        sent once and again when it changes: DRAW_BOX, gfx/core/drawbox.inl. NEAR_FIRST switched: every box again) */
-    const vis = ctx.vis, vo = ctx.visOn, nf = NEAR_FIRST.on; vis.length = vo.length = 0;
+    occFrame(ctx, camera, W);
+    const vis = ctx.vis, vo = ctx.visOn, nf = NEAR_FIRST.on, oL = ctx.oLive, oO = ctx.oOn; vis.length = vo.length = oL.length = oO.length = 0;
     if (nf !== ctx.nf) { ctx.nf = nf; for (const d of ctx.live) d.sb = null; }
     for (const k in S.pre) { S.pre[k] = 0; S.preTris[k] = 0; } S.occluded = S.furnParams = 0;
     for (const d of ctx.live) {
@@ -213,7 +223,8 @@ registerLayer({
         const want = d.kind === 'farcity' ? ctx.mf : d.geo.attributes.dmg?.cut ? ctx.mc : ctx.mi; if (want !== d.mi) { g.setMaterial(d.id, want); d.mi = want; } /* (cut cells or damage since: the cut twin, as useSolid) */
         s = Math.min(d.drawRange.start, d.cap); n = Math.max(0, Math.min(d.drawRange.count, d.cap - s)); s += d.base;
       }
-      let v = on[d.kind] && d.visible && n > 0; if (v && d.occ) { v = false; S.occluded++; }
+      let v = on[d.kind] && d.visible && n > 0; /* (occluded or not: the core's, OCC_*) */
+      if (d.occs && (d.visible ? 1 : 0) !== d.occLv) { d.occLv = d.visible ? 1 : 0; oL.push(d.id); oO.push(d.visible); } /* (its occluders count while the build side shows it: realCity.js occlude's o.m.visible) */
       if (v) {
         S.pre[d.kind]++; S.preTris[d.kind] += (n / 3) * (d.isInst ? d.n : 1); /* (submitted: before the core's frustum test) */
         if (s !== d.sentS || n !== d.sentN) { g.drawRange(d.id, s, n); d.sentS = s; d.sentN = n; }
@@ -223,6 +234,7 @@ registerLayer({
       if ((v ? 1 : 0) !== d.sent) { vis.push(d.id); vo.push(v); d.sent = v ? 1 : 0; }
     }
     if (vis.length) g.visibility(vis, vo);
+    if (oL.length) g.occLive(oL, oO);
     S.ms += performance.now() - t0;
   },
   dispose(ctx) { /* (the drawables and the roof furniture's instances and material instances; the meshes stay with the World's records: HELD) */
@@ -252,6 +264,28 @@ function make(ctx, d) {
     d.sentS = d.base; d.sentN = d.cap;
   }
   d.sent = 0; d.sb = null; ctx.live.add(d); S.drawables++;
+  occSend(ctx, d);
+}
+/* the occlusion's: the bounds a drawable is tested by, its occluders (their damage keys as numbers) */
+function occSend(ctx, d) {
+  const g = ctx.gfx;
+  if (OCC_KINDS.has(d.kind)) g.occDraw(d.id, worldBounds(d));
+  if (d.occs) { g.occBoxes(d.id, d.occs.map((o) => ({ ...o, dk: dkNum(ctx, o.dk) }))); d.occLv = -1; }
+}
+const dkNum = (ctx, k) => { if (k == null) return 0; let n = ctx.dk.get(k); if (!n) ctx.dk.set(k, (n = ctx.dk.size + 1)); return n; };
+/* the occlusion's per-frame part: on below OCC.h m over the ground (realCity.js occlude's test, once a frame), its
+   settings when they change; buildings damaged since (destruction.js states: a Map, added to in order, cleared on a
+   reset) */
+function occFrame(ctx, camera, W) {
+  const g = ctx.gfx, e = camera.matrixWorld.elements, H = ctx.city.city.hdr;
+  const on = OCC.on && e[13] - W.heightAt(e[12], e[14]) < OCC.h, key = `${on}|${OCC.r}|${OCC.max}|${OCC.corners}|${H.tile}|${H.x0}|${H.z0}`;
+  if (key !== ctx.occKey) { ctx.occKey = key; g.occConfig({ on, r: OCC.r, max: OCC.max, corners: OCC.corners, tile: H.tile, x0: H.x0, z0: H.z0 }); }
+  const ds = W.destruct?.states, n = ds?.size ?? 0, first = n ? ds.keys().next().value : null;
+  if (n !== ctx.dsN || first !== ctx.dsFirst) { /* (fewer, or another first: cleared since) */
+    const reset = n < ctx.dsN || first !== ctx.dsFirst, keys = []; let i = 0;
+    if (n) for (const k of ds.keys()) { if (reset || i >= ctx.dsN) keys.push(dkNum(ctx, k)); i++; }
+    g.occDead(keys, keys.map(() => true), reset); ctx.dsN = n; ctx.dsFirst = first;
+  }
 }
 // a drawable's priority in the world channel (0-7, drawn in that order) from the camera's distance to the nearest point
 // of its box: 0 inside it, then doubling rings from 64 m. Filament sorts opaque draws of one priority by a coarse

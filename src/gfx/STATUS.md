@@ -265,6 +265,43 @@ Where the draw side's CPU is now (route, CPU profile, share of the layers' or th
 | Filament `FMaterialInstance::commit` (every material instance, every frame: ~700, a texture rebind each) | ~0.4 | core | fewer instances: the roof furniture's 276 and the cars' 158 are one per instanced drawable |
 | console: `missing required attributes (0x319), declared=0x301`, logged by Filament (from inside `sg_frame`'s packet) ~3 times a second for each of a few recently made drawables: a material requiring uv0, uv1, custom0, custom1 (road_low's set) on a mesh with position, custom0, custom1 only. Cause not traced (likely the layout's fade swaps, `DRAWABLE_SET_MI`) | small | a layer's meshes | the mesh declaring what its material requires |
 
+### The buildings' occlusion moved into the core (#642, 2026-12-20)
+
+`realCity.js occlude` (occlusion.js) no longer runs in New mode; the core runs the same algorithm
+(`gfx/core/occlusion.inl`, INTERFACE.md `OCC_*`), fed once per record by the buildings layer. **Equivalence**
+(`tools/test/occlusion_parity.py`: the JavaScript `occlude()` run beside it on every drawn frame, same camera, same
+records): poses B (t 0.3 s) and t 5 s held 3 s each and 40 s of the route, 2,762 drawn frames, 1,192 with occlusion on:
+candidates, occluders drawn, corner depths and pixels written identical on every frame; 63,014 tested drawables,
+20,752 occluded, every one the same in both (bit-exact: the same f64 / f32 arithmetic, three's `Matrix4.invert`).
+Pose A (t 20 s) is above `OCC.h`: occlusion off in both.
+
+`tools/test/drawcost.py` (now also the page's whole JS per drawn frame, every rAF callback, and the JS `occlude`),
+4x throttle, two interleaved pairs against main (load 3-6), ms per drawn frame, before / after (ratio of the means):
+
+| | A | B | route |
+|---|---|---|---|
+| page JS per drawn frame (everything, the core's call included) | 10.54 / 10.95 = 1.04 | 16.06 / 13.63 = **0.85** | 16.25 / 13.83 = **0.85** |
+| of which JS `occlude` (per drawn frame; it ran every page frame) | 0.02 / 0 | 4.2 / 0 | 4.1 / 0 |
+| core `sg_frame` p50 | 3.22 / 3.34 | 3.89 / 5.51 (+1.6: the occlusion pass) | 3.74 / 5.24 (+1.5) |
+| `world.towns.city` update mean | 1.14 / 1.40 | 1.10 / 1.47 | 1.10 / 1.46 |
+
+The wrappers' ~15% applies to the layer columns only. The pass costs ~1.5 ms in wasm against ~4.2 ms of JavaScript
+(which also ran on page frames the core did not draw). The city layer's update grew ~0.3 ms (its one `heightAt` a
+frame for the switch and the `occs` check per record: not traced further); its per-record polling (levels, visibility,
+draw ranges, material, boxes) is still there: next step, below.
+
+Left of this item: the layer's loop over ~3,900 records (it should only see records the build side changed, or the
+levels by distance and the far cells' facing sectors should be the core's too: `realCity.js update`'s per-frame LOD
+writes `visible` / `setDrawRange` on every record, farCity.js the same for the far city).
+
+The console warning `missing required attributes (0x319), declared=0x301`: Filament's `setMaterialInstanceAt` check
+(RenderableManager.cpp), printed on each `DRAWABLE_SET_MI` of the layout's ground surface meshes (position, custom0,
+custom1: `layout.js part`) when a fading chunk's alley / gravel / pavers drawables step to their next `road_low_fade`
+instance (`layout.js` fade steps). road_low.mat `requires` uv0 and uv1 only to get them as interpolants (its vertex
+stage writes `material.uv0 / uv1` from custom0 / custom1: the normal and record id "for free"); the mesh never needs
+them as attributes, so nothing drawn is wrong. Harmless; silencing it would take dummy attributes or a variant without
+those requires (layout's and the road material's owners).
+
 ## Draws: New against Classic
 
 From the sweep's shots (each layer alone, NYC, noon): New's draws submitted / after the core's culling test

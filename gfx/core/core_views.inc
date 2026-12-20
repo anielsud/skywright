@@ -40,6 +40,7 @@ int opCamera(const uint8_t* p, uint32_t size) {
     memcpy(&model, h.worldFromCamera, 128); memcpy(&proj, h.projection, 128);
     r.cam->setCustomProjection(proj, h.nearFar[0], h.nearFar[1]);
     r.cam->setModelMatrix(model);
+    if (!r.x) { memcpy(C->camWorld, h.worldFromCamera, 128); memcpy(C->camProj, h.projection, 128); C->camNear = h.nearFar[0]; } /* (view 1's, as sent: occlusion.inl) */
     return SG_OK;
 }
 

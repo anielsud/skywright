@@ -30,6 +30,7 @@ no-op (Filament maps no buffer on Emscripten).
 | `sg_stats(out)` | Copies `SgStats` for the last frame (section 7, "Stats") | IMPL (per-layer GPU time SPEC) |
 | `sg_events(out, cap)` | Drains pending events (errors, compiles, frame done, context, readbacks, caps) as a record stream. If the first pending event alone is larger than `cap` (a big readback) it copies nothing and returns `0x80000000 \| size`; call again with a buffer that large (`gfx.js` does) | IMPL |
 | `sg_last_error()` | Message of the most recent error | IMPL |
+| `sg_occ_info(out, cap)` | The last frame's occlusion pass (#642, `OCC_*`): out[0..7] = on, candidates, occluders drawn, corners, pixels, drawables tested, occluded, n; then n words (drawable id, bit 31 = occluded). Returns n. For checks and diagnostics, not per frame | IMPL (`order.html`) |
 | `sg_destroy()` / `sg_web_destroy()` | Full teardown in dependency order, then `Engine::destroy`; the web form also releases the context | IMPL |
 | (internal) `sg_platform_*` | `sg_platform.h`: the platform layer tells the core about context loss and gives it a program counter and a GPU timer. Not exported to JS, not part of the game's interface | IMPL (web) |
 | `sg_version()` | `SG_VERSION` (1) | IMPL |
@@ -111,6 +112,11 @@ Sizes are payload bytes. `+data` means the bytes follow, padded to 4.
 | 0x0214 | DRAW_ORDER | drawable, order: bits 0-5 channel·8+priority, bits 16-30 blend order; record flags bit 0 = global blend order (section 7) | IMPL (`order.html`) |
 | 0x0215 | DRAW_LAYERS | drawable, layer bits | IMPL (`order.html`) |
 | 0x0216 | DRAW_BOX | `SgDrawBox` (32): drawable, flags (1 cull, 2 near first; 0 = no box), world box min, max. Kept until the next; the core culls by it and sets the priority from the camera's distance to it every frame (section 7) | IMPL (`order.html`) |
+| 0x0217 | OCC_CONFIG | `SgOccConfig` (48): flags (1 on), max occluders, max corners, reserved, f64 r, tile size, tile grid x0, z0. The occlusion pass's switch and settings (section 7) | IMPL (`order.html`) |
+| 0x0218 | OCC_BOXES | u32 drawable, u32 count + `SgOccluder[count]` (152 each: f64 centre, ux, uz, hl, hw, hh, r, a, building box[7]; i32 tile i, j; u32 ord, damage key). The drawable's occluders, replacing any it had; they go when it is destroyed | IMPL (`order.html`) |
+| 0x0219 | OCC_DRAW | u32 drawable, u32 count + f64[6 * count]: the world boxes (min, max) it is tested by, replacing any it had (0 boxes: tested, never occluded) | IMPL (`order.html`) |
+| 0x021A | OCC_LIVE | u32 count + u32[count] (drawable id, bit 31 = its occluders count). Default: they do not | IMPL (`order.html`) |
+| 0x021B | OCC_DEAD | u32 count + u32[count] (damage key, bit 31 = damaged: its occluders do not count); record flags 1: none damaged first | IMPL (`order.html`) |
 | 0x0220 | GLOBALS | u32 n + n × {u32 slot, f32 v[4]}; record flags = view (0 = all views) (section 7) | IMPL |
 | 0x0230 | STATS_CONFIG | `SgStatsConfig` (4): optional stats; bit 0 = after-culling counts (off by default) | IMPL |
 | 0x0231 | FRAME_POLICY | `SgFramePolicy` (16): `mode` 2 (default) draw while fewer than `maxPending` (1..8, default 2) core frame fences are unsignalled or Filament says yes, with a time escape after `escapeMs` (0 = 250; 0..10000) doubling to 4x; 0 Filament's skipper alone; 1 draw every frame; `flags` 1 = test only, no fence seen to signal; kept across destroy/create (G1) | IMPL |
@@ -379,6 +385,21 @@ keeping every upload in wasm memory, about doubling memory use, so it is not rec
   `DRAWABLE_CREATE` / `DRAW_ORDER` gave. This is what the buildings layer did per drawable in JavaScript each frame
   (`src/gfx/layers/buildings.js`, ~3,900 drawables). Flags 0 take the box away. A tighter box than the mesh's helps:
   Filament culls only by the mesh's own box.
+- **Occlusion culling by the core** (`OCC_*`, `gfx/core/occlusion.inl`, #642). `src/occlusion.js`'s conservative CPU
+  occlusion (what `src/realCity.js occlude` runs in Classic, from `main.js`, every page frame), moved into the core for
+  New mode: a layer sends each drawable's occluders (`OCC_BOXES`: boxes inscribed in its buildings, each with its tile,
+  its place in that tile's lists, its building's box and damage key) and the boxes it is tested by (`OCC_DRAW`) once,
+  then only what changes: which drawables' occluders count (`OCC_LIVE`, the build side's visibility), damaged buildings
+  (`OCC_DEAD`), the switch and settings (`OCC_CONFIG`; the caller's test is "below OCC.h m over the ground", once a
+  frame). Every frame after `DRAW_BOX`'s frustum test the core draws the nearest occluders (tiles within r, in front,
+  the camera not inside their building, sorted by a / max(d^2, 1), ties in the tile-by-tile order the JavaScript
+  visits them in; at most 2 max tried, max drawn, `corners` corner depths) into a 128 x 64 depth buffer and occludes
+  every tested drawable shown and inside the frustum whose every box is behind them at every pixel it covers: treated
+  exactly as culled (out of the scene, not counted), its `VISIBILITY` kept. The arithmetic is occlusion.js's in the
+  same precision (f64, with the depth buffer, corner depths and rays in f32 as its Float32Arrays), the view matrix
+  three's `Matrix4.invert` of the `CAMERA` model matrix: the same frames give the same occluded set, counts and
+  pixels (`tools/test/occlusion_parity.py`). `sg_occ_info` (gfx.js `occInfo`) reads the last pass back for checks
+  (counts, each tested drawable and whether it was occluded); nothing reads it per frame.
 - **Globals** (C2, IMPL; `gfx/core/core_globals.inc`). Stock Filament 1.82 has no user-defined global uniform
   block for custom materials. It has four float4 **material globals per view** (`View::setMaterialGlobal`, read in
   a material with `getMaterialGlobal0..3()`, `shaders/src/common_getters.glsl`), carried in the per-view uniform

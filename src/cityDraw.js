@@ -73,7 +73,7 @@ export class CoreInst extends CoreDraw {
 
 // the city's records, as the layer reads them: every geo and drawable made (made: queued till the layer creates them)
 export class CoreCity {
-  constructor() { this.geos = new Set(); this.draws = new Set(); this.made = []; this.gone = []; this.emissiveK = 0; }
+  constructor() { this.geos = new Set(); this.draws = new Set(); this.made = []; this.gone = []; this.emissiveK = 0; this.occAgain = []; } /* (occAgain: drawables whose occlusion bounds or occluders were made since the layer made them, a far set's, a tall group's cells: the layer sends them again) */
   geo(n, a, idx, m, box, keep, layout) { const g = new CoreGeo(n, a, idx, m, box, keep, layout); this.geos.add(g); return g; }
   draw(geo, base, count, box) { const d = new CoreDraw(geo, base, count, box); this.draws.add(d); this.made.push(d); return d; }
   inst(geo, rec, n, box, lods, m, cut) { const d = new CoreInst(geo, rec, n, box, lods, m, cut); this.draws.add(d); this.made.push(d); return d; }
