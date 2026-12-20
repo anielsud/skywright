@@ -3,7 +3,8 @@
 //   the ground (layoutGround)                         terrain_low_rot   (a chunk with cliff detail: the same, its uniforms)
 //   alleys, gravel, pavers (layoutRoad|false|groundFade) road_low_fade   (the surface's groups 1-3)
 //   ballast (layoutRoad|false)                        road_low          (group 4)
-//   the carriageway and its markings                  ROAD_FORM         (layoutRoad|true|groundFade; form d by default)
+//   the carriageway and its markings                  ROAD_V, ROAD_FORM (layoutRoad|true|groundFade: two drawables a mesh,
+//                                                     the triangles that keep every value in variables, then the rest)
 //   pavements and kerbs (sidewalk3-lean|groundFade)   street_low_walkfade
 //   gravel tracks (path3-<region>-lean|groundFade)    path_low_fade
 //   the skirts (terrain3-detail-real-lean)            terrain_low       (both sides)
@@ -24,14 +25,17 @@ import { registerLayer, ORDER, BITS } from '../layers.js';
 import { kitFor, terrainParams, groundParams, vals } from './groundKit.js';
 import { SAMPLER } from '../gfx.js';
 
-// the carriageway's material: road_low_marks is form d (road_low.mat MARKS_FORM 4); road_low_marks_cand_c is form c,
-// the other candidate kept for the tablet (both read the reduced records roadRecords.js makes)
-export const ROAD_FORM = 'road_low_marks';
+// the carriageway's materials (road_low.mat; both read the reduced records roadRecords.js makes): road_low_marks_vlp, the
+// variables-only program, for the triangles whose values all fit in variables (roadRecords.js vq: from part.vAt on in
+// its index), road_low_marks (form d, with the record path) for the rest. On the Adreno the record path costs 15-19 ms
+// a full screen even where no pixel takes it (#642 "Road markings, tablet bench"): the cheap program wherever it can
+export const ROAD_FORM = 'road_low_marks', ROAD_V = 'road_low_marks_vlp';
 const FADE_N = 12; // (runtime.js FADE_N: a fading chunk's steps; c.gfStep >= FADE_N is its own look)
 const ID = 'world.layout.group', LAY = BITS.world | BITS.ground; /* (the ground's stats class, as terrain and tiles: there is no BITS.layout) */
 const NEAR = SAMPLER.make({ min: 'nearest', mag: 'nearest' });
 const SURF_KIND = ['ground', 'alley', 'gravel', 'pavers', 'ballast']; // (runtime.js matList, the surface's groups)
-const OUTPUT = { ground: 'terrain_low_rot', cliff: 'terrain_low_rot', skirt: 'terrain_low', alley: 'road_low_fade', gravel: 'road_low_fade', pavers: 'road_low_fade', ballast: 'road_low', tarmac: ROAD_FORM, walk: 'street_low_walkfade', track: 'path_low_fade' };
+const OUTPUT = { ground: 'terrain_low_rot', cliff: 'terrain_low_rot', skirt: 'terrain_low', alley: 'road_low_fade', gravel: 'road_low_fade', pavers: 'road_low_fade', ballast: 'road_low', tarmac: ROAD_FORM, tarmacV: ROAD_V, walk: 'street_low_walkfade', track: 'path_low_fade' };
+const vAtOf = (p) => p.vAt ?? p.idx.length; /* (where a tarmac part's variables-only triangles start in its index) */
 const FADES = new Set(['alley', 'gravel', 'pavers', 'tarmac', 'walk', 'track']); // (fadeStep's: the ground and ballast keep theirs)
 
 // the uniforms a three material's program takes: its userData.U and what its onBeforeCompile hooks add (roadMat's tDet and
@@ -104,6 +108,8 @@ class Sink {
     const rt = rec || this.ctx.zero; if (sm.get('roadRec') !== 't' + rt) { this.g.setTexture(mi, 'roadRec', rt, NEAR); sm.set('roadRec', 't' + rt); }
     return kit.bind(mi, 'tDet', u(U, 'tDet', null)) && ok;
   }
+  // a tarmac part's two instances (form d, variables only): the same parameters, its record table
+  tparams(R) { const a = this.params(R.tmi, R.tmat, 'tarmac', R.tex); return this.params(R.vmi, R.tmat, 'tarmac', R.tex) && a; }
   // ---- meshes ----
   // a core mesh from arrays: attrs [[slot, type, array]], idx; its bytes counted as an upload
   mesh(attrs, idx, box) {
@@ -121,16 +127,19 @@ class Sink {
     if (!list.length) return; let nv = 0, ni = 0; for (const p of list) { nv += p.pos.length / 3; ni += p.idx.length; }
     const one = list.length === 1, pos = one ? list[0].pos : new Float32Array(nv * 3), nrm = one ? list[0].nrm : new Float32Array(nv * 3), idx = one ? list[0].idx : new (nv > 65535 ? Uint32Array : Uint16Array)(ni);
     const keys = Object.keys(list[0].attrs), A = {}; for (const k of keys) { const [X, size] = list[0].attrs[k]; A[k] = one ? X : new Float32Array(nv * size); }
-    let tab = null, rowBase = 0;
+    let tab = null, rowBase = 0, vAt = one ? vAtOf(list[0]) : 0;
     if (name === 'tarmac') { /* (the record tables stacked row by row; each chunk's ids moved past the rows before it) */
       let rows = 0; for (const p of list) rows += p.rec ? p.rec.h : 1; tab = one && list[0].rec ? list[0].rec : { table: new Float32Array(2040 * rows * 4), w: 2040, h: rows };
     }
     if (!one) { let o = 0, oi = 0;
       for (const p of list) { const n = p.pos.length / 3; pos.set(p.pos, o * 3); nrm.set(p.nrm, o * 3);
         for (const k of keys) { const [X, size] = p.attrs[k]; if (k === 'rid') { const base = rowBase * 102, D = A.rid; for (let i = 0; i < n; i++) D[o + i] = X[i] + base; } else A[k].set(X, o * size); }
-        for (let i = 0; i < p.idx.length; i++) idx[oi + i] = p.idx[i] + o;
+        if (name !== 'tarmac') for (let i = 0; i < p.idx.length; i++) idx[oi + i] = p.idx[i] + o;
         if (tab && p.rec) { const r = p.rec; for (let y = 0; y < r.h; y++) tab.table.set(r.table.subarray(y * r.w * 4, (y + 1) * r.w * 4), (rowBase + y) * 2040 * 4); rowBase += r.h; } else if (tab) rowBase++;
-        o += n; oi += p.idx.length; } }
+        o += n; oi += p.idx.length; }
+      if (name === 'tarmac') { /* (the parts' form d triangles first, then their variables-only ones: one range each) */
+        let q = 0; o = 0; for (const p of list) { const e = vAtOf(p); for (let i = 0; i < e; i++) idx[q++] = p.idx[i] + o; o += p.pos.length / 3; } vAt = q;
+        o = 0; for (const p of list) { for (let i = vAtOf(p); i < p.idx.length; i++) idx[q++] = p.idx[i] + o; o += p.pos.length / 3; } } }
     for (const p of list) if (p.rec?.table && p.st && !this.seen.has(p.rec.table)) { this.seen.add(p.rec.table); this.recSt.push(p.st); if (this.recSt.length > 2000) this.recSt.shift(); }
     const attrs = [['position', 'f32x3', pos], ['custom0', 'f32x3', nrm]];
     if (name === 'tarmac') attrs.push(['custom1', 'f32x1', A.rid || new Float32Array(nv)]);
@@ -138,8 +147,9 @@ class Sink {
     const m = this.mesh(attrs, idx, aabbOf(list.map((p) => p.pos))); R.meshes.push(m);
     if (name === 'tarmac') {
       const g = this.g, t = g.createTexture({ width: tab.w || 1, height: tab.h || 1, format: 'rgba32f' }); g.textureData(t, tab.table.length ? tab.table : new Float32Array(4), { width: tab.w || 1, height: tab.h || 1 }); this.kit.note(tab.table.byteLength); R.tex = t;
-      const mat = this.matOf('tarmac', step); R.tmi = g.createInstance(this.ctx.M[ROAD_FORM]); R.tmat = mat; R.tok = this.params(R.tmi, mat, 'tarmac', t);
-      this.draw(R, m, 'tarmac', R.tmi);
+      R.tmat = this.matOf('tarmac', step); R.tmi = g.createInstance(this.ctx.M[ROAD_FORM]); R.vmi = g.createInstance(this.ctx.M[ROAD_V]); R.tok = this.tparams(R);
+      if (vAt > 0) this.draw(R, m, 'tarmac', R.tmi, 0, vAt);
+      if (ni > vAt) this.draw(R, m, 'tarmac', R.vmi, vAt, ni - vAt);
     } else this.draw(R, m, name, this.inst(name, step).mi);
   }
   // a surface (ground, alleys, gravel, pavers, ballast) of one or more chunks: one mesh, a drawable per material group
@@ -158,7 +168,7 @@ class Sink {
       this.draw(R, m, kind, this.inst(kind, step).mi, groups[q], groups[q + 1]); }
   }
   free(R) {
-    if (!R) return; const g = this.g; for (const d of R.draws) g.destroyDrawable(d.id); if (R.tmi) { g.destroyInstance(R.tmi); this.kit.forget(R.tmi); } if (R.tex) g.destroyTexture(R.tex); for (const m of R.meshes) g.destroyMesh(m);
+    if (!R) return; const g = this.g; for (const d of R.draws) g.destroyDrawable(d.id); for (const mi of [R.tmi, R.vmi]) if (mi) { g.destroyInstance(mi); this.kit.forget(mi); } if (R.tex) g.destroyTexture(R.tex); for (const m of R.meshes) g.destroyMesh(m);
   }
   // ---- runtime.js's notes ----
   chunk(c, level) {
@@ -201,8 +211,8 @@ class Sink {
         let s = c.gfStep ?? FADE_N; s = s < 0 ? 0 : Math.min(FADE_N, s);
         if (s !== R.step) { R.step = s; for (const d of R.draws) if (FADES.has(d.kind) && d.kind !== 'tarmac') { d.r = this.inst(d.kind, s); g.setMaterial(d.id, d.r.mi); } if (R.tmi) { R.tmat = this.matOf('tarmac', s); R.tok = false; } }
       }
-      if (R.tmi && !R.tok) R.tok = this.params(R.tmi, R.tmat, 'tarmac', R.tex);
-      else if (R.tmi && (this.n & 31) === 0) this.params(R.tmi, R.tmat, 'tarmac', R.tex); /* (now and then: a uniform the game changed) */
+      if (R.tmi && !R.tok) R.tok = this.tparams(R);
+      else if (R.tmi && (this.n & 31) === 0) this.tparams(R); /* (now and then: a uniform the game changed) */
       for (const d of R.draws) { const v = !!(on && okOf(d, R)); if (all || v !== d.sent) { ids.push(d.id); vis.push(v); d.sent = v; } }
     };
     this.n = (this.n || 0) + 1;

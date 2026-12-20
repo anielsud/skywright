@@ -15,7 +15,7 @@
    facade program at a fixed K) runs until its frame time is stable (and at least ?warm= seconds, default 120), and the
    baseline is measured again between surfaces; every row reports the baseline next to it and its state ('cool': within
    25% of the first baseline, 'hot': slower than that).
-   ?only=facade,road_d,... ?variants=classic,building_low,... (substring) ?drop=cand_c,... (substring: leave out) ?rounds=3 ?secs=1 ?kmax=256 ?warm=120 ?scale=1 */
+   ?only=facade,road_d,... ?variants=classic,building_low,... (substring) ?drop=cand_a,... (substring: leave out) ?rounds=3 ?secs=1 ?kmax=256 ?warm=120 ?scale=1 */
 import { createGfx, SAMPLER } from '../../src/gfx/gfx.js';
 
 const r2 = (v) => Math.round(v * 100) / 100, r4 = (v) => Math.round(v * 1e4) / 1e4;

@@ -20,10 +20,10 @@ const FAMILIES = new RegExp(Q.get('families') || '.');
 const projOf = (r) => { if (!Q.get('near')) return r.camera.projection; const c = r.camera, n = +Q.get('near'), f = c.far, t = n * Math.tan(c.fov * Math.PI / 360), m = new THREE.Matrix4();
   m.makePerspective(-t * c.aspect, t * c.aspect, t, -t, n, f); return m.elements; };
 /* roads (#642): ?roads=<form> draws the layoutRoad programs too, B with the owned road_low materials, the markings in
-   form a|b|c|d (road_low.mat MARKS_FORM; d is the chosen one, a-c candidates) on records made from the snapshot's own
+   form a|b|d (road_low.mat MARKS_FORM; d is the game's remainder, a and b candidates) on records made from the snapshot's own
    aM0..aM9 (tools/road_records.py -> snapshot/roads_<pose>.*). ?layer=roads: only the road draws (both renderers).
    ?bench=roads: the cost mode (benchRoads below): road layer only, top-down so it fills most of the canvas, K copies a
-   frame, unpaced; ?forms=A,n,d,c,b,a (A: the game's programs; n: no markings, the floor; x:<path> any .filamat under
+   frame, unpaced; ?forms=A,n,d,b,a (A: the game's programs; n: no markings, the floor; x:<path> any .filamat under
    assets/gfx/materials/ relative), ?views=name:h:dx:dy,..., ?kmax, ?rounds, ?n. One link on the tablet:
    http://<this Mac>:8990/gfx/test/materials/?bench=roads (serve.py --bind 0.0.0.0 --port 8990): DONE + results POSTed. */
 const BENCH = Q.get('bench') === 'roads';
@@ -151,7 +151,7 @@ async function benchLoop(label, render, setReps, gl, canvas) {
 }
 async function refreshPeriod() { const t = []; let p = null; for (let i = 0; i < 40; i++) { const x = await raf(); if (p != null) t.push(x - p); p = x; } return pct(t.slice(5), 50); }
 async function benchRoads(S) {
-  const pose = Q.get('pose') || 'junction', r = S.poses[pose], forms = (Q.get('forms') || 'A,n,d,c,b,a').split(','), runs = [];
+  const pose = Q.get('pose') || 'junction', r = S.poses[pose], forms = (Q.get('forms') || 'A,n,d,b,a').split(','), runs = [];
   REFRESH = await refreshPeriod();
   const env = { ua: navigator.userAgent, device: (navigator.userAgent.match(/\(([^)]+)\)/)?.[1] || 'device').split(';').slice(-1)[0].trim(), dpr: devicePixelRatio, screen: [screen.width, screen.height], canvas: [W, H],
     refreshMs: r2(REFRESH), when: new Date().toISOString(), bench: 'roads', views: VIEWS, forms, kmax: KMAX, rounds: ROUNDS, n: NB, hardwareConcurrency: navigator.hardwareConcurrency };

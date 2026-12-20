@@ -544,3 +544,14 @@ test, so shaded on an early-z GPU) per family and per material at poses A and B,
   block pending, World.later empty) ends the warm-up; each row records `loaded` and `tall_q`, its state is
   'loading' / 'loaded' (no cool / hot heuristic); New's B has a 'B centre order' row (NEAR_FIRST off) to measure the
   fix on the tablet; the frame-policy rows are dropped (answered: dmxvay41e).
+
+**Tablet results (#642, the pixel bench and "Road markings, tablet bench"):** per pixel New equals Classic on every
+surface but marked roads, where form d (`road_low_marks`) cost 26.5 / 30.3 ms a full screen against Classic's 17.1 /
+16.6. The variables-only program (`road_low_marks_vlp`: no texel path in its fragment) costs 11.1-11.2: **a texel-fetch
+branch no pixel takes still costs the Adreno 619 15-19 ms a screen.** Keep fragment programs small; a rarely taken path
+goes in another output drawn only where it is needed. Loops are free there (the Mac's 13-15x does not transfer;
+written out they cost 1.6x on the ground). Adopted: the road layer draws every marked-road triangle whose values all fit
+in variables with `_vlp` and the rest with form d (`src/gfx/layers/layout.js`), and the build side splits a junction
+triangle that does not fit until its pieces do (`src/layout/roadRecords.js`): at nine NYC street-level poses `_vlp`
+draws 99.5-99.98% of the marked road on screen (94.3% overall before the split, 63.5% at a junction). The losing
+candidates (`_lp`, `_e`, `_elp`, form c) are gone.

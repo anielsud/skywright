@@ -211,7 +211,8 @@ What each port learned, and what it left undone, is in [`layers/notes/`](layers/
   texture, parity set-ups that pin real-time state (an exit, a crowd worked out mid-stream, crew springs).
 
 - [`layout.md`](layers/notes/layout.md): `world.layout.group` (P3): a build side that streams and merges by itself (the
-  sink), uniforms set in an `onBeforeCompile` hook, fades by instance swap, the road records in the worker.
+  sink), uniforms set in an `onBeforeCompile` hook, fades by instance swap, the road records in the worker, two
+  programs per mesh picked per triangle on the build side (a dormant texel branch costs on the Adreno 619).
 - [`vehicle.md`](layers/notes/vehicle.md): `F.ac.root` (P6, P6b): a batch per material with a part table, materials
   read from three's own hook chain, draw-time hooks called from `update`, clipped parts, live cockpit panels and screens,
   pinning a vehicle's clocks for a comparison.

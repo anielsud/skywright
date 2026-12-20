@@ -9,17 +9,21 @@
 //                1 = a: everything rebuilt per pixel from the record (20 texel reads)                  [candidate]
 //                2 = b: along/across from the vertex stage, constants and mouths per pixel (16 reads)  [candidate]
 //                3 = c: reduced records, along/across/nearest mouth from the vertex stage, per pixel one
-//                       texel per live line (+3 for a line whose nearest mouth changes in the triangle)  [candidate]
+//                       texel per live line (+3 for a line whose nearest mouth changes in the triangle)  [no output]
 //                4 = d: as c, and a triangle with at most 2 lines and one mouth each carries its lines'
-//                       constants in variables too: no texel read                                    [the chosen form]
+//                       constants in variables too: no texel read                     [the game: the remainder]
 //                5 = e: as d, and a triangle with one line whose nearest mouth changes carries that line's 4
-//                       mouths' dj in variables too (the pixel takes the nearest): no texel read      [candidate]
-//   MARKS_VONLY  (forms d, e) the variables-only program: no texel path in the fragment, both lines scored
-//                unconditionally; draws only the triangles that carry everything in variables     [candidate]
-//   ROAD_PAINT_LOOP  the lane lines as the game's loops (default: written out)                     [candidate]
+//                       mouths' dj in variables too (the pixel takes the nearest)    [vertex stage of MARKS_VONLY]
+//   MARKS_VONLY  (form e) the variables-only program: no texel path in the fragment, both lines scored
+//                unconditionally; draws only the triangles that carry everything in variables (roadRecords.js vq)
+//   ROAD_PAINT_LOOP  the lane lines as the game's loops (default: written out)
 // Snapshot programs -> outputs: layoutRoad|false = none (road_low), layoutRoad|false|groundFade = GROUND_FADE
-// (road_low_fade), layoutRoad|true|groundFade = ROAD_MARKS + GROUND_FADE + MARKS_FORM 4 (road_low_marks); the
-// candidates road_low_marks_cand_a/_b/_c are the same program in forms 1-3, kept for the tablet cost run.
+// (road_low_fade), layoutRoad|true|groundFade = ROAD_MARKS + GROUND_FADE, drawn by the road layer as two outputs:
+// MARKS_FORM 5 + MARKS_VONLY + ROAD_PAINT_LOOP (road_low_marks_vlp) for the triangles whose values all fit in
+// variables, MARKS_FORM 4 (road_low_marks) for the rest. On the Adreno 619 a texel-fetch branch no pixel takes still
+// cost 15-19 ms a full screen (#642 "Road markings, tablet bench": d 26.5-30.3, vlp 11.1-11.2, Classic 16.6-17.1):
+// keep fragment programs small. Candidates kept for the tablet: road_low_marks_cand_a/_b (forms 1-2),
+// road_low_marks_v (vlp with the lane lines written out).
 //
 // THE GAME'S DATA AND THE RECORD (gfx/test/materials/tools/road_records.py makes records from today's aM0..aM9)
 //   The game passes 10 per-vertex vec4 (aM0..aM9, src/layout/mesh.js rib.mark): per line i of 4, u along, v across,
@@ -258,9 +262,6 @@ fragment {
         if (code >= 8.0) { /* (constants in variables) */
             HW = vec4(variable_vU.z, variable_vV.z, 0.0, 0.0); LN = vec4(floor(variable_vU.w + 0.5), floor(variable_vV.w + 0.5), 0.0, 0.0);
             LO = vec4(J.z, variable_vFogB.w, 0.0, 0.0); HI = vec4(J.w, uv01.w, 0.0, 0.0);
-#if MARKS_FORM == 5
-            if (code >= 16.0) J.x = mDj4(J.x, J.y, U.y, Vv.y); /* (form e: the nearest of the line's 4 mouths) */
-#endif
         } else
 #endif
         {

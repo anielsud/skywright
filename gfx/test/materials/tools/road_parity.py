@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Road parity (#642 roads): every markings form (road_low.mat MARKS_FORM a-d) against renderer A (the game's
+"""Road parity (#642 roads): every markings form (road_low.mat MARKS_FORM a, b, d) against renderer A (the game's
 programs) at every snapshot pose, road meshes only and the whole scene. Runs the page through run_page.py (serve.py
 must be running on --port), then measures from the saved screenshots:
   meanAbs / pctOver8   the whole canvas (as the page computes them)
   road.meanAbs / road.pctOver8   only road pixels: where A's road-only frame is not the clear colour
 
-  python3 gfx/test/materials/tools/road_parity.py [--forms a,b,c,d] [--port 8990]
+  python3 gfx/test/materials/tools/road_parity.py [--forms a,b,d] [--port 8990]
 """
 import argparse, json, os, re, subprocess, sys
 import numpy as np
@@ -54,5 +54,5 @@ def main(a):
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--forms', default='a,b,c,d'); ap.add_argument('--port', type=int, default=8990)
+    ap.add_argument('--forms', default='a,b,d'); ap.add_argument('--port', type=int, default=8990)
     main(ap.parse_args())

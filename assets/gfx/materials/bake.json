@@ -294,7 +294,7 @@
     "ROAD_MARKS": 0,
     "ROAD_PAINT_LOOP": 0
    },
-   "hash": "99a71a07890f777e88aa39fa8f8a6aa48246139346a68f878c4dc42b83fbe6ca",
+   "hash": "b4b70b3a73a947264db3c6fb9911c631de061ca0e83017fb9fa1f3ddb3ef4b08",
    "source": "gfx/materials/road_low.mat"
   },
   "road_low_fade": {
@@ -306,7 +306,7 @@
     "ROAD_MARKS": 0,
     "ROAD_PAINT_LOOP": 0
    },
-   "hash": "5e4c94f29673d70115a503fbae32a5d4e088ef76350c61aeef510aa470c74377",
+   "hash": "0af155f702d260888f53c058a35dffee105f24c574705c90f241bb2f77224b55",
    "source": "gfx/materials/road_low.mat"
   },
   "road_low_marks": {
@@ -318,7 +318,7 @@
     "ROAD_MARKS": 1,
     "ROAD_PAINT_LOOP": 0
    },
-   "hash": "05bcbdcbdb79c07dc840a0b0a988bae49fa33944f7713ff823ada374b1ee9691",
+   "hash": "22469caafa13e7d831cb92a0d8da0065db38e4ad5677f9ed0d212a126a2865ee",
    "source": "gfx/materials/road_low.mat"
   },
   "road_low_marks_cand_a": {
@@ -330,7 +330,7 @@
     "ROAD_MARKS": 1,
     "ROAD_PAINT_LOOP": 0
    },
-   "hash": "79443a115f2941de862ee81d0d36dfa2a7ae7e425ea58056746f87313d12cadb",
+   "hash": "5d4eebd83f80e5df2d31cf9b413800c922d4066b192e9f39a5149da20aebac07",
    "source": "gfx/materials/road_low.mat"
   },
   "road_low_marks_cand_b": {
@@ -342,55 +342,7 @@
     "ROAD_MARKS": 1,
     "ROAD_PAINT_LOOP": 0
    },
-   "hash": "62a59a5eea66c49829479b289f5069ae1dbe9f9917e84629641ddc016a37718f",
-   "source": "gfx/materials/road_low.mat"
-  },
-  "road_low_marks_cand_c": {
-   "bytes": 27637,
-   "defines": {
-    "GROUND_FADE": 1,
-    "MARKS_FORM": 3,
-    "MARKS_VONLY": 0,
-    "ROAD_MARKS": 1,
-    "ROAD_PAINT_LOOP": 0
-   },
-   "hash": "f3d9466ead9c5ed8d7eade51ca764d522c67315b956ff602138528770f464e29",
-   "source": "gfx/materials/road_low.mat"
-  },
-  "road_low_marks_e": {
-   "bytes": 28949,
-   "defines": {
-    "GROUND_FADE": 1,
-    "MARKS_FORM": 5,
-    "MARKS_VONLY": 0,
-    "ROAD_MARKS": 1,
-    "ROAD_PAINT_LOOP": 0
-   },
-   "hash": "86933188517c724eb7d31c13f3ac746ade1eabda010a223adbd8fac3ce18f47c",
-   "source": "gfx/materials/road_low.mat"
-  },
-  "road_low_marks_elp": {
-   "bytes": 28530,
-   "defines": {
-    "GROUND_FADE": 1,
-    "MARKS_FORM": 5,
-    "MARKS_VONLY": 0,
-    "ROAD_MARKS": 1,
-    "ROAD_PAINT_LOOP": 1
-   },
-   "hash": "74de6a87a61c5c025559f01fb5d16755dfc6dc1f3a2a178a4ffe950d96fb8e3b",
-   "source": "gfx/materials/road_low.mat"
-  },
-  "road_low_marks_lp": {
-   "bytes": 27991,
-   "defines": {
-    "GROUND_FADE": 1,
-    "MARKS_FORM": 4,
-    "MARKS_VONLY": 0,
-    "ROAD_MARKS": 1,
-    "ROAD_PAINT_LOOP": 1
-   },
-   "hash": "bb232a8b548854a6aeb1727e9ab222f756ae564d4ede0155616d9dc2b45500eb",
+   "hash": "4c1ee5e463b9c2cfe864ea04ab75f58e5a4dc22ab1494dc64edf8fca80b0e7d5",
    "source": "gfx/materials/road_low.mat"
   },
   "road_low_marks_v": {
@@ -402,7 +354,7 @@
     "ROAD_MARKS": 1,
     "ROAD_PAINT_LOOP": 0
    },
-   "hash": "be0aa29e72c912136385ea3de9dfc9a37f0b59732ec042e6834460b41bc7c090",
+   "hash": "43f9c8135d46cfd04628aa2c94899c64e26cfcd7141e69d927fa39c2499a95ba",
    "source": "gfx/materials/road_low.mat"
   },
   "road_low_marks_vlp": {
@@ -414,7 +366,7 @@
     "ROAD_MARKS": 1,
     "ROAD_PAINT_LOOP": 1
    },
-   "hash": "9774e6d54b49914ec5ffe0f47a778cdd99774a0cb5020e5e30b23b4845dfc0e7",
+   "hash": "b1316992ff00f1605c4a38f3335b7e984459362429f0d054003b30919314fc7d",
    "source": "gfx/materials/road_low.mat"
   },
   "sky_low": {

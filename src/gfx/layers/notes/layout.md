@@ -16,6 +16,17 @@ skirts, fine chunks and coarse blocks. Its parity needs: [`tools/test/parity_lay
   means a per-mesh instance: its `uGF` is set instead.
 - **The road records are made in the worker** (`src/layout/roadRecords.js`, from `layoutWork.js` when the job carries
   `rec`), after draw.js: no MESH_CODE file changes (`gfx/materials/CONVENTIONS.md` "Roads in the game").
+- **Two programs for the markings, picked per triangle on the build side** (#642 "Road markings, tablet bench"): on the
+  Adreno 619 form d's record-fetch branch cost 15-19 ms a full screen even where no pixel took it, so `roadRecords.js`
+  orders each part's index buffer form d first and the triangles that keep every value in variables from `vAt` on, and
+  the sink draws the two ranges of one mesh with `road_low_marks` and `road_low_marks_vlp` (11.1-11.2 ms against d's
+  26.5-30.3 and Classic's 16.6-17.1). A junction triangle with 3-4 lines, or 2 where a nearest mouth changes, is cut
+  into pieces until they fit (2 rounds, not under 1 m2, neighbours cut at the same midpoints: no T-junctions); at nine
+  NYC street-level poses 99.85% of the marked road on screen is `_vlp` (94.3% without the cut). A block's merge keeps
+  the order (every part's form d triangles, then every part's variables-only ones). Keep fragment programs small on
+  that GPU: a dormant branch is not free (`gfx/materials/CONVENTIONS.md` "Program size on the Adreno 619").
+- **Street-level parity poses**: [`tools/test/parity_layers/layout_poses.json`](../../../../tools/test/parity_layers/layout_poses.json)
+  (`python3 tools/test/parity.py tools/test/parity_layers/layout_poses.json --layers world.layout.group --out DIR --later`).
 - **Trap: wall-clock animation in a paused shot.** The fine chunks' fade-in runs on the page's clock (runtime.js `fadeOn`),
   which a paused, stepped flight barely advances: parity shots caught the two sides at different points of the fade, and
   it read as a shading mismatch on the roads and pavements (brighter under the sun, darker under the sky light, flatter

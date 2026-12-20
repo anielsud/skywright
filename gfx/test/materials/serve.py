@@ -24,7 +24,7 @@ OUT = os.path.join(HERE, 'results')
 
 
 BENCHES = {'pixels': '/gfx/test/bench_globals.html', 'globals': '/gfx/test/bench_globals.html?suite=globals',
-           'marks': '/gfx/test/bench_globals.html?only=road_d,road_x&drop=cand_c&warm=45'}  # (marks: the marked-road candidates only, about 4-5 min on the tablet)
+           'marks': '/gfx/test/bench_globals.html?only=road_d,road_x&warm=45'}  # (marks: the marked-road candidates only, about 4-5 min on the tablet)
 
 
 class H(http.server.SimpleHTTPRequestHandler):
