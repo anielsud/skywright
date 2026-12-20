@@ -15,6 +15,9 @@
 #ifndef GTABLES_U
 #define GTABLES_U 0
 #endif
+#ifndef GROUND_NO_RB
+#define GROUND_NO_RB 0 /* (#642 ground lean: 1 = no rock bands, exact while rockK.w <= 0, as everywhere the place has none) */
+#endif
 #if GTABLES_U
 vec4 rockBand(int i) { return materialParams.gTablesU[48 + i]; } /* (terrain_low's GTABLES_U candidates: the rows as a uniform array) */
 #else
@@ -75,8 +78,24 @@ vec3 realGround(vec3 c, vec3 n, highp vec3 p, highp vec3 cam) {
     c *= vec3(1.0 + 0.05 * veg, 1.0 + 0.02 * veg, 1.0 - 0.2 * veg);
     float cliff = smoothstep(0.42, 0.7, 1.0 - n.y) * (1.0 - smoothstep(0.35, 0.6, dot(c, vec3(0.3, 0.59, 0.11))));
     c = mix(c, materialParams.satCliff.rgb * (0.8 + 0.4 * fract(sin(dot(floor(n.xz * 9.0), vec2(12.9, 78.2))) * 43758.5)), cliff * materialParams.satCliff.a);
+#if !GROUND_NO_RB
     c = rockBands(c, n, p, cam);
+#endif
     c *= vec3(1.0 + 0.06 * sh, 1.0 + 0.03 * sh, 1.0 - 0.3 * sh);
     c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, materialParams.satWB.w);
     return min(c * k * satGain * materialParams.satWB.rgb, vec3(0.92));
+}
+
+/* realGround with its normal-dependent terms from the vertex stage (#642 ground lean candidates): k (the deshade from the
+   normal against satSun), cw (the cliff weight from the normal's slope) and ct (the cliff tint's hash of the normal's
+   cell, 0.8 + 0.4 h), interpolated; no rock bands. The colour-dependent terms stay per pixel, as realGround has them */
+vec3 realGroundV(vec3 c, float k, float cw, float ct) {
+    float sh = smoothstep(1.0, 1.6, k);
+    float veg = 1.0 - smoothstep(0.08, 0.3, dot(c, vec3(0.3, 0.59, 0.11)));
+    c *= vec3(1.0 + 0.05 * veg, 1.0 + 0.02 * veg, 1.0 - 0.2 * veg);
+    float cliff = cw * (1.0 - smoothstep(0.35, 0.6, dot(c, vec3(0.3, 0.59, 0.11))));
+    c = mix(c, materialParams.satCliff.rgb * ct, cliff * materialParams.satCliff.a);
+    c *= vec3(1.0 + 0.06 * sh, 1.0 + 0.03 * sh, 1.0 - 0.3 * sh);
+    c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, materialParams.satWB.w);
+    return min(c * k * materialParams.sat.x * materialParams.satWB.rgb, vec3(0.92));
 }

@@ -355,6 +355,88 @@ with bay 0's door lines; all merged-wall triangles x2.1-2.3. Free and exact on i
 (9% of the walls; codes 75, 76 on screen, not floodlit) written as that plain code by the build side: no cut, no new program,
 those walls move from `_day` to `_pl_day`.
 
+## Cheap ground programs on the Adreno 619 (#642 ground lean)
+
+The five ground surfaces (terrain, layout ground, pavement, plain road, marked road) cost 6.7-11 ms per full tablet
+screen (1920 x 1021) against 0.3 for a constant colour; from the air they are most of the screen, at street level a
+third or more. What they spend it on, by feature (`shader_size.py`, fragment SPIR-V instructions and texture reads, each
+feature taken out alone from the game's output; the switches are in the sources' headers):
+
+| Surface (game's output) | Whole | What one feature costs (instructions / reads) | Dormant on most pixels |
+|---|---|---|---|
+| terrain (`terrain_low`) | 865 / 11, 2 loops | rock bands 365 / 4 (a loop); tube test 100 / 2 (a loop); city paving 88 / 1; far-imagery edge 46 / 1; shadow read 19 / 1; the lighting (Lambert + lift) and realGround's normal terms about 110 (`_x` 334 -> `_lean` 222) | rock bands (none in NYC: rockK.w 0), tubes (outside tubeBox), shadow (shadowOn 0), the far edge (inside satHi) |
+| layout ground (`terrain_low_rot`) | 878 / 11, 2 loops | the same, plus the paving rotation's cos / sin per pixel | the same |
+| pavement (`street_low_walkfade`) | 668 / 5, 1 loop | ground fade 270 / 4, of which 171 / 3 the fade's rock bands (dead code: see below); standard lighting 207 (`_x` 366 -> `_lean` 159); slabs, joints, kerb, junction cut 100; lamp pools 32 | the fade (uGF 1 on every fully faded-in copy), the lamps (rLamp 0 by day) |
+| plain road (`road_low`) | 288 / 1 | standard lighting 212; grain read 31 / 1 | - |
+| marked road (`road_low_marks_vlp`) | 908 / 5, 3 loops | ground fade 242 / 4 (171 / 3 its dead rock bands); lighting 206; the markings (scoring two lines, dashes, zebra, gore) about 385 (`_vlp_nf_vl` 460 against the plain lean road's 76) | the fade |
+
+Rules that follow (the tablet decides each: `serve.py --bench ground`; static counts are a guide, never a ranking):
+
+- **Compile out what the instance's state makes dormant, and let the layer pick the output.** A branch on a uniform
+  still costs where no pixel takes it (the texel path 15-19 ms, the facade's night block 6.5-9 ms by day). The layer
+  knows the state: rock bands (`rockK.w`), tunnels (the tile against `tubeBox`), the terrain shadow (`shadowOn`), the
+  far-imagery edge (the tile inside satHi's rect), the city cover (the tile against `coverR`), the fade (`uGF` per fade
+  copy), the lamps (`rLamp`, day). Each specialisation is exact where it is drawn: `terrain_low_x` (334 / 3, no loop)
+  draws the same picture as `terrain_low` (865 / 11) on every tile without those features.
+- **Look for dead code the compiler keeps.** The ground fade calls `realGround(c, up, 0, 0)`: at height 0 `rockBands`
+  returns at once, yet its 171 instructions and 3 texel fetches stay in the program (spirv-opt does not fold it).
+  `GROUND_NO_RB` removes them with no picture change anywhere (`street_low_walkfade_nrb`, `road_low_marks_vlp_nrb`):
+  check what a fetch-bearing path can ever see before assuming the compiler drops it.
+- **Light in the vertex stage.** With metalness 0 the Low lighting splits exactly into `lit = albedo * A + S`, A and S
+  independent of the albedo (`include/light_vertex.glsl`): about 210 instructions of GGX, the DFG fit and envLite become
+  one multiply-add. Exact for Lambert on a planar triangle (it depends on the normal only); for the standard model the
+  view-dependent terms are interpolated (Gouraud). Costs 6 floats (A, S); where the variables are full, S as s * A with s
+  packed beside a small integer (`road_low_marks_vlp_nf_vl`: S's hue taken as A's, within 9/255 on the bench). Triangles
+  are cheap: tessellate where interpolation shows.
+- **Move normal-only and per-piece terms to the vertex too.** realGround's deshade k and cliff weight (normal against
+  satSun), the cliff tint's hash of the normal's cell (now interpolated between vertices: cells become blends), cos / sin
+  of a per-piece angle (exact: constant over the piece). Drop what folds to a constant: the terrain's snow factor is
+  1 within 1e-4.
+- **Keep per pixel**: the texture reads that carry the detail (satellite colour, grain, the tile's shade in albedo.a),
+  the pattern and paint maths (ALU in a small program), tone mapping, sRGB encoding and fog (nonlinear: fog stays per
+  vertex as before, applied per pixel after encoding).
+- **Split by area when a feature covers few pixels.** The markings are about 385 instructions on every tarmac pixel,
+  though paint covers a small share of the carriageway: a build side that cuts the carriageway into paint strips (each
+  line's width plus its anti-aliasing) and plain tarmac between them draws most of the road with the 76-instruction
+  plain program. Not built here (the roads rebuild owns the build side; the owner's direction is baked markings).
+- **Put a floor row in every ladder** (one texture read, the lighting, fog: 45-85 instructions here; the facade's floor
+  was 3.1 ms a screen): it says how much any candidate can still win.
+
+The ladders (bench rows; static counts fragment instructions / reads, vertex instructions; picture against the game's
+output on the bench, Mac):
+
+| Surface | Row | What it is | Instr / reads | Vertex | Picture against today |
+|---|---|---|---|---|---|
+| terrain | `terrain_low` | today | 865 / 11 | 259 | - |
+| | `terrain_low_x` | EXACT where drawn: no tubes, rock bands, shadow, far edge | 334 / 3 | 249 | identical |
+| | `terrain_low_lean` | LEAN: `_x` + lighting and normal terms per vertex | 222 / 3 | 326 | max 1/255 |
+| | `terrain_low_lean_nc` | LEAN, a tile outside the city cover (exact there) | 147 / 2 | 326 | max 1/255 (the sample has no paving) |
+| | `terrain_low_fl` | FLOOR (satHi colour, gain, vertex light, fog) | 85 / 1 | 326 | no grading, no shade, no paving |
+| layout ground | `terrain_low_rot` | today | 878 / 11 | 261 | - |
+| | `terrain_low_rot_x` | EXACT where drawn | 348 / 3 | 251 | identical |
+| | `terrain_low_rot_lean` | LEAN | 236 / 3 | 331 | MAD 0.07, max 10/255 (the paving's flattened normal dropped) |
+| | `terrain_low_rot_fl` | FLOOR | 85 / 1 | 331 | no paving pattern |
+| pavement | `street_low_walkfade` | today | 668 / 5 | 250 | - |
+| | `street_low_walkfade_nrb` | EXACT EVERYWHERE: the fade's dead rock bands out | 497 / 2 | 250 | identical |
+| | `street_low_walk_x` | EXACT for uGF 1 by day: no fade, no lamps | 366 / 1 | 250 | max 1/255 |
+| | `street_low_walk_lean` | LEAN: `_x` + lighting per vertex | 159 / 1 | 421 | MAD 0.22, max 2/255 |
+| | `street_low_walk_fl` | FLOOR (the grain only) | 59 / 1 | 411 | no slabs, joints or kerb |
+| plain road | `road_low` | today | 288 / 1 | 238 | - |
+| | `road_low_vl` | LEAN: lighting per vertex | 76 / 1 | 414 | MAD 0.60, max 3/255 |
+| | `road_low_vl_nd` | FLOOR: no grain read | 45 / 0 | 414 | no grain |
+| marked road | `road_low_marks_vlp` | today (the variables-only triangles) | 908 / 5 | 549 | - |
+| | `road_low_marks_vlp_nrb` | EXACT EVERYWHERE: the fade's dead rock bands out | 737 / 2 | 549 | identical |
+| | `road_low_marks_vlp_nf` | EXACT for uGF 1: no fade | 666 / 1 | 549 | identical |
+| | `road_low_marks_vlp_nf_vl` | LEAN: `_nf` + lighting per vertex, S = s * A | 460 / 1 | 723 | MAD 1.37, max 9/255 |
+| | (`road_low_vl` on it) | FLOOR: no markings | 76 / 1 | 414 | no markings |
+
+Tablet: pending (`serve.py --bench ground`, about 6 minutes). Adoption, per candidate: the exact ones need the layer to
+pick the output from state it already has (`groundKit.js` / `terrain.js` per tile and place, `layout.js` per fade copy
+and by day, as `buildings.js` swaps `_day`), every output warm-drawn at create; the `_nrb` ones need nothing but the
+define on the game's outputs (`street_low_walkfade`, `road_low_fade`, `road_low_marks`, `road_low_marks_vlp`,
+`path_low_fade`). The lean ones need no new attribute or parameter (the same lists; 5 variables at most), only the
+output swap, and a look at the in-game pictures at Gouraud's worst (long road triangles near the camera, low sun).
+
 ## Variants
 
 Compile-time only. A source's `#if FLAG` switches are listed per output in `materials.json`. The bake script passes

@@ -9,6 +9,11 @@
 //   GROUND_FADE    fade to the satellite "real ground" colour by uGF (outside the layout window)
 //   STREET_LANE_LOOP  the tarmac's lane lines as the game's loop (candidate street_low_tarmac_loop: the before of #642
 //                  pixel cost, for the bench only); without it the loop is written out (the same lines, the default)
+//   ground lean candidates (#642 ground lean, sidewalk only; the tablet bench decides; CONVENTIONS.md "Cheap ground
+//   programs"): STREET_NO_LAMP no lamp pools (exact while rLamp is 0: by day); STREET_VLIGHT the standard lighting in the
+//   vertex stage as lit = albedo * A + S (include/light_vertex.glsl: metalness 0; A in vN.xyz, S in a 5th variable vLs:
+//   the STREET_VARS template, params/street_vars.params for the others); STREET_FLOOR (diagnostic, with STREET_VLIGHT):
+//   the concrete grain only
 // Snapshot programs -> outputs: tarmac4-us-lean|layout3 = STREET_TARMAC + LAYOUT_CUT (street_low_tarmac),
 // sidewalk3-lean|layout3 = LAYOUT_CUT (street_low_walk), sidewalk3-lean|groundFade = GROUND_FADE (street_low_walkfade).
 // Dead code at Low dropped: the tarmac's normal perturbation (its normal map is the constant 0.5, so the tangent
@@ -49,10 +54,7 @@ material {
     flipUV : false,
     requires : [ uv0, custom0, custom1, custom2 ],
     variables : [
-        { name : vFogA, precision : high },
-        { name : vFogB, precision : high },
-        { name : vJ, precision : high },
-        { name : vN, precision : high }
+        ${STREET_VARS}
     ],
     parameters : [
         { type : float3, name : emissive, precision : high },
@@ -74,6 +76,9 @@ material {
 vertex {
 #define SG_GLOBALS 1
 #include "include/fog_vertex.glsl"
+#if STREET_VLIGHT
+#include "include/light_vertex.glsl"
+#endif
 
     void materialVertex(inout MaterialVertexInputs material) {
         highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
@@ -85,7 +90,16 @@ vertex {
         material.vFogA = vec4(fogT, rinfo.x);
         material.vFogB = vec4(fogI, rinfo.y);
         material.vJ = getCustom2();
+#if STREET_VLIGHT
+        {
+        /* (#642 ground lean: the lighting per vertex, A in vN.xyz, S in vLs) */
+        vec3 n = normalize(getWorldFromModelNormalMatrix() * getCustom0().xyz), la, ls;
+        standardFactors(n, normalize(getWorldCameraPosition() - material.worldPosition.xyz), materialParams.rough.x, la, ls);
+        material.vN = vec4(la, rinfo.z); material.vLs = vec4(ls, 0.0);
+        }
+#else
         material.vN = vec4(normalize(getWorldFromModelNormalMatrix() * getCustom0().xyz), rinfo.z);
+#endif
     }
 }
 
@@ -227,6 +241,9 @@ fragment {
         /* ---- the game's sidewalk pattern, as captured ---- */
         float hw = vI.x, x = abs(vR.x) - hw, v = vR.y;
         float gFv = fwidth(v), gFx = fwidth(x);
+#if STREET_FLOOR
+        diffuseColor.rgb = vec3(0.47, 0.465, 0.45) * texture(materialParams_surfTex, vec2(vR.x, v) / 2.4).rgb * 2.0;
+#else
         float dj = min(vJ.x, vJ.y), jc = vJ.y < vJ.x ? vJ.w : vJ.z, jr = floor(jc / 32.0) / 16.0, jBox = mod(floor(jc / 16.0), 2.0);
         float jf = mod(jc, 32.0), jSide = vR.x > 0.0 ? mod(floor(jf / 4.0), 2.0) : mod(floor(jf / 8.0), 2.0);
         if (jc > 0.5 && jSide > 0.5 && dj < jr + 0.3 + 0.3 * jBox) discard;
@@ -244,9 +261,16 @@ fragment {
         if (uGF < 1.0) { vec2 su = clamp((vWP.xz - materialParams.satHiR.xy) * materialParams.satHiR.z, 0.0, 1.0);
             diffuseColor.rgb = mix(realGround(texture(materialParams_satHi, su).rgb, vec3(0.0, 1.0, 0.0), vec3(0.0), vec3(0.0)), diffuseColor.rgb, uGF); }
 #endif
+#endif
+#if !STREET_NO_LAMP && !STREET_FLOOR
         emissive += diffuseColor.rgb * vec3(1.0, 0.74, 0.44) * (0.3 + 2.4 * lampPool(v, vR.x, hw, vI.z, gFv)) * rLamp;
 #endif
+#endif
+#if STREET_VLIGHT
+        vec3 lit = diffuseColor.rgb * variable_vN.xyz + variable_vLs.xyz + emissive;
+#else
         vec3 lit = standardLight(diffuseColor.rgb, roughnessFactor, materialParams.rough.y, nGeo, nGeo, V, emissive);
+#endif
         material.baseColor = finishColor(lit, variable_vFogA.rgb, variable_vFogB.rgb);
     }
 }
