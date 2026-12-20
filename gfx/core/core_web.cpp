@@ -10,6 +10,16 @@
 
 static EMSCRIPTEN_WEBGL_CONTEXT_HANDLE gContext = 0;
 
+/* ---- buffer mapping: none (#642, the link without FULL_ES3, gfx/build/03_core.sh) ----
+   Emscripten defines glMapBufferRange / glUnmapBuffer only with its FULL_ES3 emulation, which the core no longer links
+   (its client-side array emulation cost a getParameter on every glBindVertexArray). Filament's GL backend maps no
+   buffer on Emscripten (OpenGLDriver.cpp HAS_MAPBUFFERS 0; readPixels reads with glGetBufferSubData), but two paths
+   the core never takes still name the functions (updateBufferObjectUnsynchronized's mapped branch, compiled out by
+   that constant at run time, and Engine::readBufferSubData, which the core does not call). Here: no mapping, so a
+   caller falls back (both paths test the pointer). */
+extern "C" void* glMapBufferRange(GLenum, GLintptr, GLsizeiptr, GLbitfield) { return nullptr; }
+extern "C" GLboolean glUnmapBuffer(GLenum) { return GL_TRUE; }
+
 /* ---- C2h: program counter and context loss (the core cannot see either without the platform) ---- */
 /* Count linkProgram on this context's WebGL object (emscripten's GL layer calls GLctx.linkProgram by name, so an
    instance property sees every link Filament makes). Installed once per context. */

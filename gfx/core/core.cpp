@@ -123,6 +123,12 @@ struct Drawable {
     uint32_t offset = 0, count = 0;
     uint8_t layers = 1, order = 0;
     bool visible = true;
+    bool inScene = false;           /* in the Filament scene: exactly while shown (applyLayerMask) */
+    bool culled = false;            /* DRAW_BOX: outside the camera's frustum this frame (drawbox.inl) */
+    uint8_t boxFlags = 0;           /* DRAW_BOX flags, 0 = no box */
+    uint32_t boxIndex = 0;          /* its place in gBoxed while it has a box */
+    float box[6] = {};              /* DRAW_BOX: world min, max */
+    bool shown() const { return visible && !culled; }
     uint32_t denseIndex = 0;
     uint32_t instances = 0;         /* C2: instance set id, 0 = drawn once */
 };
@@ -245,9 +251,15 @@ uint32_t uniformWords(backend::UniformType u) {
 
 mat4f mat4fFrom(const float* m) { mat4f r; memcpy(&r, m, 64); return r; }
 
+/* A hidden drawable is also out of the scene (#642, draw-side CPU): Filament walks every entity of a scene every frame
+   (FScene::prepare copies each one's transform, box and state, then the culler and the partition run over them all),
+   hidden or not, and the NYC flight holds ~4,500 drawables of which ~470 are drawn. Its layer mask stays 0 as well,
+   so nothing else about it changes; showing it puts it back. */
 void applyLayerMask(Drawable& d) {
     auto& rm = C->engine->getRenderableManager();
-    rm.setLayerMask(rm.getInstance(d.e), 0xFF, d.visible ? d.layers : 0);
+    const bool on = d.shown();
+    rm.setLayerMask(rm.getInstance(d.e), 0xFF, on ? d.layers : 0);
+    if (on != d.inScene) { if (on) C->scene->addEntity(d.e); else C->scene->remove(d.e); d.inScene = on; }
 }
 
 TextureSampler samplerFrom(uint32_t bits) {
@@ -553,17 +565,19 @@ int opDrawableCreate(const uint8_t* p, uint32_t size) {
         .castShadows((h.flags & SG_D_CAST_SHADOWS) != 0)
         .receiveShadows((h.flags & SG_D_RECEIVE_SHADOWS) != 0)
         .build(*C->engine, e);
-    C->scene->addEntity(e);
     d->live = true; d->e = e; d->mesh = h.mesh; d->mi = h.mi; d->offset = h.offset; d->count = count;
     d->layers = h.layers ? h.layers : 1; d->order = h.order; d->visible = !(h.flags & SG_D_HIDDEN);
+    d->inScene = d->visible; if (d->visible) C->scene->addEntity(e); /* (hidden: out of the scene, applyLayerMask) */
     d->denseIndex = (uint32_t)C->liveDrawables.size(); C->liveDrawables.push_back(h.id);
     m->refs++; mi->refs++;
     return SG_OK;
 }
 
+void drawBoxDrop(Drawable& d); /* drawbox.inl */
 void destroyDrawable(uint32_t id, Drawable* d) {
     skinOnDrawableDestroy(id); /* C2g */
-    C->scene->remove(d->e);
+    if (d->boxFlags) drawBoxDrop(*d);
+    if (d->inScene) C->scene->remove(d->e);
     C->engine->getRenderableManager().destroy(d->e);
     C->engine->getTransformManager().destroy(d->e);
     EntityManager::get().destroy(d->e);
@@ -621,7 +635,7 @@ int opVisibility(const uint8_t* p, uint32_t size) {
         Drawable* d = C->drawables.get(id);
         if (!d) { bad = fail(SG_E_DEAD, id, "VISIBILITY[%u]: drawable %u not live", i, id); continue; }
         bool vis = (v & SG_VISIBLE) != 0;
-        if (vis != d->visible) { d->visible = vis; applyLayerMask(*d); }
+        if (vis != d->visible) { d->visible = vis; if (!d->culled) applyLayerMask(*d); }
     }
     return bad;
 }
@@ -667,6 +681,7 @@ int opDrawLayers(const uint8_t* p, uint32_t size) {
 /* ---- C2 drawing features (separate files, same translation unit) ---- */
 #include "instancing.inl"
 #include "drawstate.inl"
+#include "drawbox.inl"  /* #642: DRAW_BOX, culling and near-first order by the core */
 /* ---- C2g skinning, C2h pre-warm and frame stats (own files; after the drawing features: they use instancesDrawn) ---- */
 #include "skin.inl"
 #include "prewarm.inl"
@@ -704,6 +719,7 @@ int dispatch(uint16_t op, uint16_t flags, const uint8_t* p, uint32_t size) {
         case SG_OP_DRAW_RANGE: return opDrawRange(p, size);
         case SG_OP_DRAW_ORDER: return opDrawOrder(p, size, flags);
         case SG_OP_DRAW_LAYERS: return opDrawLayers(p, size);
+        case SG_OP_DRAW_BOX: return opDrawBox(p, size);
         /* C2 drawing features */
         case SG_OP_MI_STATE: return opMiState(p, size);
         case SG_OP_DRAWABLE_SET_MI: return opDrawableSetMi(p, size);
@@ -774,7 +790,7 @@ void countStats() {
     for (int i = 0; i < 8; i++) { s.layerDraws[i] = 0; s.layerTriangles[i] = 0; s.layerGpuMs[i] = -1; }
     for (uint32_t id : C->liveDrawables) {
         Drawable const& d = C->drawables.v[id];
-        uint8_t on = d.visible ? (d.layers & C->viewLayers) : 0;
+        uint8_t on = d.shown() ? (d.layers & C->viewLayers) : 0;
         uint32_t copies = instancesDrawn(d); /* C2: one draw call for all instances; 0 instances = no draw */
         if (!on || !d.count || !copies) continue;
         Mesh const& m = C->meshes.v[d.mesh];
@@ -876,6 +892,7 @@ int32_t sg_frame(const uint8_t* packet, uint32_t bytes) {
     auto t0 = std::chrono::steady_clock::now();
     int32_t r = packet ? submit(packet, bytes) : 0;
     auto t1 = std::chrono::steady_clock::now(); /* C2h */
+    drawBoxFrame(); /* #642: DRAW_BOX culling and near-first priorities from this frame's camera */
     countStats();
     frameStatsCull(); /* C2h */
     C->stats.rendered = 0;

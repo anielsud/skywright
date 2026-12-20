@@ -13,7 +13,10 @@ Status marks used below and in the header:
   be written against it now.
 
 Nothing in the interface or in `core.cpp` assumes a browser. The browser-only code is `core_web.cpp`
-(`sg_web_create` / `sg_web_destroy`: making a WebGL 2 context current) and `gfx.js`.
+(`sg_web_create` / `sg_web_destroy`: making a WebGL 2 context current) and `gfx.js`. The web build links without
+Emscripten's `FULL_ES3` emulation (client-side arrays, which Filament never uses; it cost a `getParameter` on every
+`glBindVertexArray`: `gfx/build/03_core.sh`); `core_web.cpp` gives the two buffer-mapping calls Filament still names a
+no-op (Filament maps no buffer on Emscripten).
 
 ## 1. Calls (C ABI)
 
@@ -107,6 +110,7 @@ Sizes are payload bytes. `+data` means the bytes follow, padded to 4.
 | 0x0213 | DRAW_RANGE | drawable, index offset, count (0xFFFFFFFF = to the end) | IMPL (500 per frame: `dynamic.html`) |
 | 0x0214 | DRAW_ORDER | drawable, order: bits 0-5 channel·8+priority, bits 16-30 blend order; record flags bit 0 = global blend order (section 7) | IMPL (`order.html`) |
 | 0x0215 | DRAW_LAYERS | drawable, layer bits | IMPL (`order.html`) |
+| 0x0216 | DRAW_BOX | `SgDrawBox` (32): drawable, flags (1 cull, 2 near first; 0 = no box), world box min, max. Kept until the next; the core culls by it and sets the priority from the camera's distance to it every frame (section 7) | IMPL (`order.html`) |
 | 0x0220 | GLOBALS | u32 n + n × {u32 slot, f32 v[4]}; record flags = view (0 = all views) (section 7) | IMPL |
 | 0x0230 | STATS_CONFIG | `SgStatsConfig` (4): optional stats; bit 0 = after-culling counts (off by default) | IMPL |
 | 0x0231 | FRAME_POLICY | `SgFramePolicy` (16): `mode` 2 (default) draw while fewer than `maxPending` (1..8, default 2) core frame fences are unsignalled or Filament says yes, with a time escape after `escapeMs` (0 = 250; 0..10000) doubling to 4x; 0 Filament's skipper alone; 1 draw every frame; `flags` 1 = test only, no fence seen to signal; kept across destroy/create (G1) | IMPL |
@@ -361,9 +365,20 @@ keeping every upload in wasm memory, about doubling memory use, so it is not rec
   all 8 by default: Filament's own default is layer 1 only (`View::setVisibleLayers`), which the skeleton
   did not change, so layers 2-8 were silently not drawn while the stats counted them; fixed in C2 and
   checked in `order.html` with the per-layer stats.
-- **Visibility** is separate from layers. A hidden drawable gets layer mask 0, which is cheap: no
-  scene change, and Filament culls it before frustum tests. Showing it restores its layers. Checked in
-  `order.html` (500 order changes and 500 visibility flips per frame: `frame()` CPU p50 0.5 ms).
+- **Visibility** is separate from layers. A hidden drawable gets layer mask 0 and **leaves the Filament scene**
+  (#642, draw-side CPU: Filament walks every entity of a scene every frame, hidden or not: `FScene::prepare`, the
+  culler, the partition; NYC Low holds ~4,500 drawables of which ~470 are drawn, and taking the hidden ones out cut
+  `renderMs` by ~20% at 4x CPU throttle). Showing it puts it back with its layers; nothing else about it changes
+  (order, range, material, transform are kept). Checked in `order.html` (500 order changes and 500 visibility flips
+  per frame: `frame()` CPU p50 0.5 ms).
+- **Culling and near-first order by the core** (`DRAW_BOX`, `gfx/core/drawbox.inl`, #642). A layer sends a drawable's
+  world box once (and again when it changes); every frame, after the packet and before the stats, the core tests it
+  against view 1's frustum (`SG_BOX_CULL`: outside, it is treated exactly as hidden, out of the scene and not counted,
+  while its `VISIBILITY` state is kept) and, with `SG_BOX_NEAR_FIRST`, sets its priority from the camera's distance r
+  to the box: 0 inside it (r < 1 m), else min(7, 1 + floor(log2(1 + r / 64))); without the flag the priority
+  `DRAWABLE_CREATE` / `DRAW_ORDER` gave. This is what the buildings layer did per drawable in JavaScript each frame
+  (`src/gfx/layers/buildings.js`, ~3,900 drawables). Flags 0 take the box away. A tighter box than the mesh's helps:
+  Filament culls only by the mesh's own box.
 - **Globals** (C2, IMPL; `gfx/core/core_globals.inc`). Stock Filament 1.82 has no user-defined global uniform
   block for custom materials. It has four float4 **material globals per view** (`View::setMaterialGlobal`, read in
   a material with `getMaterialGlobal0..3()`, `shaders/src/common_getters.glsl`), carried in the per-view uniform

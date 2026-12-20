@@ -21,17 +21,18 @@
 //              flags, destruction.js setFlag) and puts (index runs written whole: a far cell's, a far set's, a skyline
 //              block's draw index) go as in-place MESH_DATA byte ranges, converted the same way
 //   per frame  each drawable's visibility (the build side's choice, its occlusion, its sub-layer shown (SUBS), the towns'
-//              group, and a frustum test against its own box: the core culls only by the mesh's box) and draw range (the
+//              group) and draw range (the
 //              height levels, a far cell's facing sectors, a far city mesh's classes, a tank's level), only when changed;
 //              the window values as parameters of the material instances, when changed (fog, sun, sky light, exposure,
 //              lean sky: the core's global slots, frameGlobals.js)
+//   per frame, in the core: the frustum test against each drawable's own box (Filament culls only by the mesh's box) and
+//              the near-first priority (NEAR_FIRST), from the box sent once (DRAW_BOX, again when it changes)
 // Materials: building_low (Low's lean solid walls, no discard) and its cut-out twin building_low_dd (alpha test, tData,
 // damage carving) for a geo with cut-out cells or damage, as Classic's useSolid; the roof furniture's instanced twins
 // building_low_f / building_low_fdd (an instance table each, so a material instance each); far_city_low.
 // Sub-layers (parity.py names; each a layer of its own here so it can be shown alone): world.towns.city (the near
 // cells, the tall groups' own far level, the low tiles), world.towns.city.far (far cells and far sets),
 // world.towns.city.sky (the far skyline's blocks), world.towns.city.furn (roof furniture), farCity (the far city).
-import * as THREE from 'three';
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { BLD_U, FAC_UTEX, codeTable, DMG, DMG_SLOTS, DMG_HOLES } from '../../buildings.js';
 import { NCELL, NFAC } from '../../facades.js';
@@ -152,9 +153,9 @@ registerLayer({
     for (const m of [mi, mc]) { g.setTexture(m, 'tAvg', ctx.tAvg, near); g.setTexture(m, 'tFacU', ctx.tFac, near); g.setTexture(m, 'codes', ctx.codes, near); g.setTexture(m, 'inst', ctx.one, near); g.setParam(m, 'mapTransform', 'mat3', [1, 0, 0, 0, 1, 0, 0, 0, 1]); }
     // (the samplers the solid variant doesn't read: a texel each)
     g.setTexture(mi, 'tData', ctx.one8, near); g.setTexture(mi, 'tDmg', ctx.one, near);
-    ctx.live = new Set(); ctx.vis = []; ctx.visOn = []; ctx.fr = new THREE.Frustum(); ctx.pm = new THREE.Matrix4(); ctx.furnMis = new Set();
+    ctx.live = new Set(); ctx.vis = []; ctx.visOn = []; ctx.furnMis = new Set(); ctx.nf = NEAR_FIRST.on;
     const per = () => Object.fromEntries(Object.keys(KIND).map((k) => [k, 0]));
-    R.stats = ctx.stats = { meshes: 0, drawables: 0, uploads: 0, uploadBytes: 0, ranges: 0, rangeBytes: 0, drawn: per(), tris: per(), pre: per(), preTris: per(), culled: 0, occluded: 0, furnParams: 0, ms: 0 };
+    R.stats = ctx.stats = { meshes: 0, drawables: 0, uploads: 0, uploadBytes: 0, ranges: 0, rangeBytes: 0, pre: per(), preTris: per(), occluded: 0, furnParams: 0, ms: 0 }; /* (after the frustum test: the core's stats, layerVisible[5] with statsConfig culled) */
   },
   /* (every page frame, drawn or not: the city's streaming, so it keeps its pace while the GPU is behind, layers.js) */
   stream(ctx, { camera }) {
@@ -200,10 +201,11 @@ registerLayer({
     const fy = city.far?.group?.position?.y || 0;
     if (fy !== (ctx.farY || 0)) { ctx.farY = fy; const ids = [], M = []; for (const d of ctx.live) if (d.kind === 'farcity') { ids.push(d.id); M.push(...sunk(d.geo.m, fy)); } if (ids.length) g.xformList(ids, M); }
     const on = {}; for (const [k, [id]] of Object.entries(KIND)) on[k] = (id === ID ? ctx.on : shown(id)) && (k === 'farcity' ? farOn : towns);
-    camera.updateMatrixWorld(); ctx.pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); ctx.fr.setFromProjectionMatrix(ctx.pm);
-    const pl = ctx.fr.planes, vis = ctx.vis, vo = ctx.visOn; vis.length = vo.length = 0;
-    const ce = camera.matrixWorld.elements, cx = ce[12], cy = ce[13], cz = ce[14];
-    for (const k in S.drawn) { S.drawn[k] = 0; S.tris[k] = 0; S.pre[k] = 0; S.preTris[k] = 0; } S.culled = S.occluded = S.furnParams = 0;
+    /* (the frustum test and the near-first priority are the core's, per frame from the camera, on each drawable's box
+       sent once and again when it changes: DRAW_BOX, gfx/core/drawbox.inl. NEAR_FIRST switched: every box again) */
+    const vis = ctx.vis, vo = ctx.visOn, nf = NEAR_FIRST.on; vis.length = vo.length = 0;
+    if (nf !== ctx.nf) { ctx.nf = nf; for (const d of ctx.live) d.sb = null; }
+    for (const k in S.pre) { S.pre[k] = 0; S.preTris[k] = 0; } S.occluded = S.furnParams = 0;
     for (const d of ctx.live) {
       let s, n;
       if (d.isInst) { const L = d.lods[d.far ? 1 : 0]; s = L[0]; n = L[1]; }
@@ -212,12 +214,10 @@ registerLayer({
         s = Math.min(d.drawRange.start, d.cap); n = Math.max(0, Math.min(d.drawRange.count, d.cap - s)); s += d.base;
       }
       let v = on[d.kind] && d.visible && n > 0; if (v && d.occ) { v = false; S.occluded++; }
-      if (v) { S.pre[d.kind]++; S.preTris[d.kind] += (n / 3) * (d.isInst ? d.n : 1); } /* (submitted: before the frustum test) */
-      if (v) { const b = d.box; for (let p = 0; p < 6; p++) { const P = pl[p], nx = P.normal.x, ny = P.normal.y, nz = P.normal.z; if (nx * (nx > 0 ? b[3] : b[0]) + ny * (ny > 0 ? b[4] : b[1]) + nz * (nz > 0 ? b[5] : b[2]) + P.constant < 0) { v = false; S.culled++; break; } } }
       if (v) {
-        const k = d.kind; S.drawn[k]++; S.tris[k] += (n / 3) * (d.isInst ? d.n : 1);
+        S.pre[d.kind]++; S.preTris[d.kind] += (n / 3) * (d.isInst ? d.n : 1); /* (submitted: before the core's frustum test) */
         if (s !== d.sentS || n !== d.sentN) { g.drawRange(d.id, s, n); d.sentS = s; d.sentN = n; }
-        { const b = d.box, pr = nearPri(Math.max(b[0] - cx, 0, cx - b[3]), Math.max(b[1] - cy, 0, cy - b[4]), Math.max(b[2] - cz, 0, cz - b[5])); if (pr !== d.pri) { g.drawOrder(d.id, ORDER.world + pr); d.pri = pr; } }
+        const b = d.box, o = d.sb; if (!o || o[0] !== b[0] || o[1] !== b[1] || o[2] !== b[2] || o[3] !== b[3] || o[4] !== b[4] || o[5] !== b[5]) { g.drawBox(d.id, b, { cull: true, nearFirst: nf }); d.sb = [b[0], b[1], b[2], b[3], b[4], b[5]]; }
         if (d.isInst) S.furnParams += setChanged(g, d.mi, (d.seen ||= {}), d.cut ? IPC : IP); // (its own material instance: the window values when they changed, while it's drawn)
       }
       if ((v ? 1 : 0) !== d.sent) { vis.push(d.id); vo.push(v); d.sent = v ? 1 : 0; }
@@ -251,15 +251,16 @@ function make(ctx, d) {
     d.id = g.createDrawable({ mesh: d.geo.id, mi: d.mi, transform: d.kind === 'farcity' && ctx.farY ? sunk(d.geo.m, ctx.farY) : d.geo.m, order: ORDER.world, layers: bits, hidden: true, offset: d.base, count: d.cap });
     d.sentS = d.base; d.sentN = d.cap;
   }
-  d.sent = 0; d.pri = 0; ctx.live.add(d); S.drawables++;
+  d.sent = 0; d.sb = null; ctx.live.add(d); S.drawables++;
 }
 // a drawable's priority in the world channel (0-7, drawn in that order) from the camera's distance to the nearest point
 // of its box: 0 inside it, then doubling rings from 64 m. Filament sorts opaque draws of one priority by a coarse
 // log2 bucket of the distance to the box's CENTRE, then by material: the big tile the camera stands in (its centre
 // hundreds of metres off) drew after the tiles beyond it, which shaded ~0.9 of the screen's pixels at street level for
 // nothing (tools/gfx/fragcount.py, #642). Classic's sort (three: material, then depth) happened to draw it first.
+/* (the rings: 0 inside, else min(7, 1 + floor(log2(1 + r / 64))), worked out by the core every frame: DRAW_BOX's
+   SG_BOX_NEAR_FIRST, gfx/core/drawbox.inl) */
 export const NEAR_FIRST = { on: true }; /* (off: every drawable at priority 0, Filament's own order: src/gfxDiag.js 'B centre order') */
-const nearPri = (dx, dy, dz) => { if (!NEAR_FIRST.on) return 0; const r = Math.sqrt(dx * dx + dy * dy + dz * dz); return r < 1 ? 0 : Math.min(7, 1 + Math.floor(Math.log2(1 + r / 64))); };
 const sunk = (m, y) => { const o = m.slice(); o[13] += y; return o; }; // (a far city mesh's transform, its group sunk y m: World.highHide)
 function unmake(ctx, d) {
   const g = ctx.gfx;

@@ -67,7 +67,7 @@ void frameStatsCull() {
     for (int i = 0; i < 8; i++) s.layerVisible[i] = 0;
     for (uint32_t id : C->liveDrawables) {
         Drawable const& d = C->drawables.v[id];
-        uint8_t on = d.visible ? (d.layers & C->viewLayers) : 0;
+        uint8_t on = d.shown() ? (d.layers & C->viewLayers) : 0;
         uint32_t copies = instancesDrawn(d); /* (instanced: one draw, its box covers every instance) */
         if (!on || !d.count || !copies) continue;
         auto ri = rm.getInstance(d.e);
