@@ -27,10 +27,14 @@ EXPORTS='["_sg_version","_sg_create","_sg_destroy","_sg_submit","_sg_frame","_sg
 for f in core core_web; do
   em++ "${CXXFLAGS[@]}" "${INC[@]}" -c "$GFX_DIR/core/$f.cpp" -o "$CORE_OUT/$f.o"
 done
-# Link settings follow filament.js's (web/filament-js/CMakeLists.txt): WebGL 2 only, FULL_ES3, growable
-# memory; minus embind and the filesystem; plus an ES-module factory so src/gfx/gfx.js can import it.
+# Link settings follow filament.js's (web/filament-js/CMakeLists.txt): WebGL 2 only, growable memory; minus
+# embind and the filesystem; plus an ES-module factory so src/gfx/gfx.js can import it. Minus FULL_ES3 too (#642,
+# draw-side CPU): it emulates client-side vertex and index arrays, which Filament's GL backend never uses (every draw
+# is from buffer objects; on Emscripten it maps no buffers, HAS_MAPBUFFERS 0), at a price on every call: each
+# glBindVertexArray asked WebGL for the element buffer binding (getParameter) and each draw checked for client arrays.
+# That glue was ~12% of sg_frame's CPU in the NYC flight (tools/test/drawcost.py --profile).
 em++ $OPT -fno-rtti -fno-exceptions "$CORE_OUT/core.o" "$CORE_OUT/core_web.o" "${LIBS[@]}" \
-  -sUSE_WEBGL2=1 -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sFULL_ES3=1 \
+  -sUSE_WEBGL2=1 -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 \
   -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB \
   -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createSkyGfx -sENVIRONMENT=web \
   -sFILESYSTEM=0 -sEXIT_RUNTIME=0 $ASSERT ${LINK_FLAGS:-} \

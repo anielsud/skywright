@@ -15,8 +15,10 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). The layer is [`
   `needsUpdate`), so those keep working unchanged and the layer sends the ranges as `MESH_DATA` byte ranges.
 - **Shared vertices, many index lists.** The core has no mesh that shares another's vertex buffers, and a drawable
   has no box of its own (it is culled by its mesh's box). A tall group's cells share its vertices, so its mesh holds
-  one index list: the group mesh's, then every cell's, each drawable a range of it; and the layer culls each
-  drawable against the camera's frustum itself (its own box), which also keeps the core's stats after culling.
+  one index list: the group mesh's, then every cell's, each drawable a range of it; and each drawable is culled
+  against the camera's frustum by its own box, which also keeps the core's stats after culling. That test was the
+  layer's own, in JavaScript every frame; since #642's glue work the core does it (`DRAW_BOX`, `gfx/core/drawbox.inl`)
+  from the box the layer sends once and again when it changes.
 - **Vertex layout on the build side.** `int16 x3` positions become `i16x4` (w = 1), the `int8` normals Filament
   tangent quaternions (`i16x4` normalized), `u8x3` colours `u8x4`, the `u8` damage byte `u8x4`: 32 bytes a vertex
   (Classic's 21). Converted at upload, a buffer at a time (6 MB a frame at most); the writer's arrays dropped once
@@ -37,7 +39,8 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). The layer is [`
   all of them per instance, about 25 parameter records a frame on each instance.
 - **Stats**: every building drawable is on `BITS.city` (32) besides `world`. (The port first had one bit each for tall
   groups, cells and low tiles, 16 / 32 / 64; 64 is the sky's offscreen bit, which view 1 does not draw.) The layer's
-  own per-kind counts are in `ctx.stats` (`city.core.stats`: drawn and triangles per kind, culled, occluded).
+  own per-kind counts are in `ctx.stats` (`city.core.stats`: submitted drawables and triangles per kind before the
+  frustum test, `pre` / `preTris`, and occluded); after the frustum test, the core's `layerVisible[5]` (statsConfig culled).
 
 ## Far forms and roof furniture (P2b)
 
@@ -117,5 +120,7 @@ Same layer and records; what the second buildings port added and the traps it me
   distance to the drawable's box centre, then by material, so the low tile the camera stands in (centre hundreds of
   metres off) drew after the tiles beyond it: at street level (the diagnostics' pose B) 0.93 of the screen shaded for
   nothing (`tools/gfx/fragcount.py`). Each drawable now gets a priority in the world channel from the camera's distance
-  to the nearest point of its box (0 inside, then doubling rings from 64 m: `nearPri`), sent when it changes;
-  `NEAR_FIRST.on = false` puts Filament's order back (the diagnostics' 'B centre order' row).
+  to the nearest point of its box (0 inside, then doubling rings from 64 m), worked out by the core every frame from
+  the drawable's `DRAW_BOX` (`SG_BOX_NEAR_FIRST`; it was the layer's `nearPri` and a `DRAW_ORDER` on each change);
+  `NEAR_FIRST.on = false` puts Filament's order back (the diagnostics' 'B centre order' row: the layer sends every box
+  again without the flag).

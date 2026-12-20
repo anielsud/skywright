@@ -13,7 +13,7 @@ export const OP = {
   INSTANCES_CREATE: 0x0150, INSTANCES_DATA: 0x0151, INSTANCES_COUNT: 0x0152, INSTANCES_DESTROY: 0x0153, INSTANCES_BOUNDS: 0x0154,
   SKIN_CREATE: 0x0160, SKIN_BONES: 0x0161, SKIN_DESTROY: 0x0162, SKIN_ATTACH: 0x0163, /* C2g */
   CAMERA: 0x0201, CLEAR: 0x0202, VIEW_LAYERS: 0x0203, VIEWPORT: 0x0204,
-  XFORM_LIST: 0x0210, XFORM_RANGE: 0x0211, VISIBILITY: 0x0212, DRAW_RANGE: 0x0213, DRAW_ORDER: 0x0214, DRAW_LAYERS: 0x0215,
+  XFORM_LIST: 0x0210, XFORM_RANGE: 0x0211, VISIBILITY: 0x0212, DRAW_RANGE: 0x0213, DRAW_ORDER: 0x0214, DRAW_LAYERS: 0x0215, DRAW_BOX: 0x0216,
   GLOBALS: 0x0220, STATS_CONFIG: 0x0230, FRAME_POLICY: 0x0231,
   /* C2: textures, targets, views, readback */
   SAMPLER_LIMITS: 0x0114, TARGET_CREATE: 0x0170, TARGET_DESTROY: 0x0171, READBACK: 0x0172,
@@ -411,6 +411,11 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     /* order 0..63 = channel * 8 + priority; blendOrder 0..32767 for blended materials (globalBlend: ignore distance) */
     drawOrder(drawable, order, { blendOrder = 0, globalBlend = false } = {}) { P.begin(OP.DRAW_ORDER, globalBlend ? 1 : 0).u32(drawable).u32((order & 63) | ((blendOrder & 0x7fff) << 16)).end(); },
     drawLayers(drawable, layers) { P.begin(OP.DRAW_LAYERS).u32(drawable).u32(layers).end(); },
+    /* #642: a world box [x0, y0, z0, x1, y1, z1] the core culls the drawable by (cull) and sets its priority from the
+       camera's distance to (nearFirst), every frame; neither: the box taken away. INTERFACE.md DRAW_BOX */
+    drawBox(drawable, box, { cull = true, nearFirst = false } = {}) {
+      P.begin(OP.DRAW_BOX).u32(drawable).u32((cull ? 1 : 0) | (nearFirst ? 2 : 0)).f32(box[0]).f32(box[1]).f32(box[2]).f32(box[3]).f32(box[4]).f32(box[5]).end();
+    },
     /* ---- submission ---- */
     flush() { return send((p, n) => M._sg_submit(p, n)); },
     frame() { return send((p, n) => M._sg_frame(p, n)); },

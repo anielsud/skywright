@@ -24,7 +24,8 @@
       back to front by distance; DRAW_ORDER with a blend order and SG_ORDER_GLOBAL_BLEND makes the order fixed
       (renderOrder), reproduced in both directions. And channels beat blending: a blended quad in channel 2 is
       overwritten by an opaque quad in channel 3, and blends over it when the opaque one moves to channel 1.
-   4. DRAW_LAYERS / VIEW_LAYERS / VISIBILITY, with the core's per-layer stats. */
+   4. DRAW_LAYERS / VIEW_LAYERS / VISIBILITY, with the core's per-layer stats.
+   5. DRAW_BOX: culling by a world box, the near-first priority from the camera's distance, the box taken away. */
 import { canvas, ortho, lookAtModel, translate, quadMesh, start, materials, pixel, near, check, draw, loop, finish, failed } from './lib.js';
 
 async function main() {
@@ -123,6 +124,22 @@ async function main() {
   check('per-layer stats follow (layer bit 1: 1 draw before and after; bit 2: 1 then 0)', s0.layerDraws[1] === 1 && s1.layerDraws[1] === 0 && s1.layerDraws[2] >= 1, { before: s0.layerDraws, after: s1.layerDraws });
   check('DRAW_LAYERS moves a drawable to layer 4: drawn again under view 0x05', v2.join() === 'true,true,true,false', v2);
   check('VISIBILITY hides two and shows them again, separate from layers', v3.join() === 'false,true,true,false' && v4.join() === 'true,true,true,true' && s3.draws === s0.draws - 2, { v3, v4, draws: [s0.draws, s3.draws] });
+  /* 5. DRAW_BOX (#642): the core culls by a world box and sets a near-first priority from the camera's distance to it */
+  gfx.drawBox(lay[0], [99, -4, -1, 101, -2, 1]); await draw(gfx); /* (a box off screen: culled, as hidden) */
+  const b1 = vis(), sb1 = gfx.stats();
+  gfx.drawBox(lay[0], [-13, -4, -1, -11, -2, 1]); await draw(gfx); /* (its own box: drawn) */
+  const b2 = vis();
+  gfx.drawBox(lay[0], [99, -4, -1, 101, -2, 1]); gfx.visibility([lay[0]], false); gfx.drawBox(lay[0], [0, 0, 0, 0, 0, 0], { cull: false }); await draw(gfx);
+  const b3 = vis(); gfx.visibility([lay[0]], true); await draw(gfx); const b4 = vis();
+  check('DRAW_BOX cull: a box outside the frustum is not drawn or counted, its own box is; VISIBILITY still rules once the box goes', b1.join() === 'false,true,true,true' && sb1.draws === s0.draws - 1 && b2.join() === 'true,true,true,true' && b3.join() === 'false,true,true,true' && b4.join() === 'true,true,true,true', { b1, b2, b3, b4, draws: [s0.draws, sb1.draws] });
+  const p7q = prio[shuffled.indexOf(7)];
+  gfx.drawBox(p7q, [-1, -1, 19, 1, 1, 21], { cull: false, nearFirst: true }); await draw(gfx); /* (the camera inside its box: priority 0) */
+  const n1 = at(P2[0], P2[1]);
+  gfx.drawBox(p7q, [4990, -1, -1, 5010, 1, 1], { cull: false, nearFirst: true }); await draw(gfx); /* (5 km off: priority 7 again) */
+  const n2 = at(P2[0], P2[1]);
+  gfx.drawBox(p7q, [-1, -1, 19, 1, 1, 21], { cull: false, nearFirst: true }); gfx.drawBox(p7q, [0, 0, 0, 0, 0, 0], { cull: false }); await draw(gfx); /* (box taken away: its own priority 7) */
+  const n3 = at(P2[0], P2[1]);
+  check('DRAW_BOX near first: the camera inside the box gives priority 0 (priority 6 shows), 5 km off 7, the box taken away its own 7', near(n1, [6 / 7 * 255, 51, 1 / 7 * 255], 3) && near(n2, [255, 51, 0], 3) && near(n3, [255, 51, 0], 3), { n1, n2, n3 });
   check('no errors', setupErr === 0 && gfx.errors.length === 0, gfx.errors.slice(0, 4));
 
   /* timing: 500 DRAW_ORDER changes + 500 visibility flips per frame */

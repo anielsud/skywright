@@ -103,6 +103,7 @@ enum SgOp {
     SG_OP_DRAW_RANGE         = 0x0213, /* [IMPL]   SgDrawRange */
     SG_OP_DRAW_ORDER         = 0x0214, /* [IMPL]   SgDrawOrder (+ blend order; record flags SG_ORDER_*) */
     SG_OP_DRAW_LAYERS        = 0x0215, /* [IMPL]   SgDrawLayers */
+    SG_OP_DRAW_BOX           = 0x0216, /* [IMPL]   SgDrawBox: a world box the core culls by and orders near-first by, every frame (#642) */
     SG_OP_GLOBALS            = 0x0220, /* [IMPL]   u32 count + SgGlobal[count]; record flags = view (0 = all): sun, fog, time... */
     SG_OP_STATS_CONFIG       = 0x0230, /* [IMPL]   SgStatsConfig: optional stats (C2h); off by default */
     SG_OP_FRAME_POLICY       = 0x0231, /* [IMPL]   SgFramePolicy: whether a frame Filament declines is drawn (G1) */
@@ -348,6 +349,16 @@ typedef struct SgDrawRange { uint32_t drawable; uint32_t offset; uint32_t count;
 #define SG_ORDER_GLOBAL_BLEND 1u
 typedef struct SgDrawOrder { uint32_t drawable; uint32_t order; } SgDrawOrder;
 typedef struct SgDrawLayers { uint32_t drawable; uint32_t layers; } SgDrawLayers;
+/* DRAW_BOX (#642, draw-side CPU: what a layer's update did per drawable per frame, done by the core from the camera):
+   a world-space box round what the drawable draws now (its draw range, or all its instances), min then max, kept until
+   the next DRAW_BOX. Every frame, after the packet and before the frame's stats:
+     SG_BOX_CULL        outside view 1's frustum: not drawn and not counted, as if hidden (its VISIBILITY unchanged);
+     SG_BOX_NEAR_FIRST  its priority (order bits 0-2) from the camera's distance r to the box: 0 inside it (r < 1 m), else
+                        min(7, 1 + floor(log2(1 + r / 64))); without it, the priority DRAWABLE_CREATE / DRAW_ORDER gave.
+   flags 0 takes the box away. */
+#define SG_BOX_CULL       1u
+#define SG_BOX_NEAR_FIRST 2u
+typedef struct SgDrawBox { uint32_t drawable; uint32_t flags; float min[3]; float max[3]; } SgDrawBox; /* 32 bytes */
 
 /* Globals (C2, gfx/core/core_globals.inc; INTERFACE.md section 7): 32 float4 slots.
    Slots 0-3 are Filament's per-view material globals (View::setMaterialGlobal; read: getMaterialGlobal0..3()), and a

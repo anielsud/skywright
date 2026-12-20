@@ -12,6 +12,7 @@ python3 tools/test/parity_all.py --out /tmp/sweep                 # 4 maps x noo
 python3 tools/test/parity_all.py --quick --out /tmp/quick                # ~2.5 min: NYC noon, 3 poses, all together + the layers whose files changed
 python3 tools/test/parity_all.py --out /tmp/sweep --maps nyc --times noon --layers world.water,world.deck   # a part
 python3 tools/test/layercost.py --out /tmp/cost.json               # per-layer update ms and packet bytes, NYC Low avenue flight
+python3 tools/test/drawcost.py --out /tmp/draw.json [--profile route] [--root <another copy>]   # the draw side's CPU at the diagnostics' poses A, B and route, CPU throttle 4x
 ```
 
 - **`parity_all.py`** imports `parity.py` (the same launch, settings, owner showing and hiding, and every
@@ -227,6 +228,43 @@ on change; a drawable's shared instance kept on it, not looked up by a string ke
 (`liteFog.js cachedParams`) in `sky.js`, `clouds.js` (puffs and decks), `water.js`, `falls.js`, `precip.js`. About
 0.6 ms a frame on this Mac (32% of the layers' JavaScript), the most in `world.layout.group` and `world.tiles.group`.
 
+## Draw-side CPU at the diagnostics' poses (#642, 2026-12-20)
+
+`tools/test/drawcost.py`: one NYC Low flight kept warm (city loaded: `gfxDiag.js cityLoaded`), Chrome's CPU throttle 4x
+as a rough stand-in for the tablet's CPU, the diagnostics' poses A (route t = 20 s) and B (t = 0.3 s) held 2 s + 6 s each
+and 6 s of the route; every layer hook timed (the wrappers cost ~15% of the layers' time: compare ratios, not ms). Five
+interleaved pairs against main (`--root` a copy of main), machine load 4-9. Before / after, ms p50, ratio = mean of the
+pairs (spread in brackets):
+
+| | A | B | route |
+|---|---|---|---|
+| core `sg_frame` | 3.64 / 3.51 = 0.96 (0.90-1.04) | 4.34 / 4.18 = 0.96 (0.93-1.04) | 4.21 / 3.86 = 0.92 (0.90-0.95) |
+| of which `renderMs` (Filament) | 3.42 / 3.27 = 0.96 | 4.09 / 3.89 = 0.95 | 3.95 / 3.55 = 0.90 |
+| layers' hooks | 4.56 / 4.75 = 1.04 (0.94-1.17) | 4.68 / 4.91 = 1.05 (0.96-1.16) | 4.77 / 4.69 = 0.98 (0.96-1.01) |
+| draws submitted | 470 / 470 | 486 / 486 | 473 / 474 |
+
+The pairs whose two runs saw the same load (1, 4, 5) put the core at 0.90-0.95 and the layers at 0.94-1.02; pairs 2-3
+ran the new side under load 7.6-9.2 against 6.0-6.8. What changed:
+- **Out of Emscripten's `FULL_ES3` emulation** (`gfx/build/03_core.sh`): every `glBindVertexArray` asked WebGL for the
+  element buffer binding (`getParameter`, 1.7% of `sg_frame`'s samples, now 0.3%) and every draw checked for client-side
+  arrays Filament never uses.
+- **Hidden drawables out of the Filament scene** (`applyLayerMask`, INTERFACE.md section 7): ~4,000 of the ~4,470 live
+  drawables are hidden at any time; `FView::partition` 2.9% -> 1.1% of `sg_frame`.
+- **The city's frustum test and near-first priority in the core** (`DRAW_BOX`): it moved, but it was not where the
+  city layer's time goes; that is its loop over ~3,900 records polling the build side's levels, visibility and
+  occlusion (below).
+
+Where the draw side's CPU is now (route, CPU profile, share of the layers' or the core's samples) and what kind it is:
+
+| item | ms (4x) | kind | where it belongs |
+|---|---|---|---|
+| `world.towns.city` update + stream: polling ~3,900 records (level, visibility, `occ`, material) and every geo's dirty ranges | 1.6 | draw-side (camera + records), fed by realCity.js's LOD and occlusion in JS | the core: levels by distance and occlusion per drawable (below), the layer then only streams |
+| CPU occlusion of the buildings (realCity.js `occlude`, occlusion.js; not in the layers: main.js calls it every frame) | ~4 (16% of all page samples, as much as every layer together) | draw-side: camera + static occluder boxes + each mesh's column boxes | the core: occluder records per tile and bounds per drawable uploaded once, the depth buffer and tests in C++, hiding as `DRAW_BOX` culls |
+| `world.layout.group`, `world.tiles.group`, `world.terrain`: ~25 parameters a material instance a frame gathered from three's uniforms and compared (`groundParams`, `kit.set`, `kit.tex`) | 1.2 | game state in JS (the World's lighting, satellite balance, tubes) | with the lighting when it moves to the core; meanwhile (JS) one read of the shared values a frame, not one per tile |
+| `F.ac.root`, `traffic.cars`, `traffic.pattern`, `F.ac.crew`, heli, crowd, boats | 0.9 | simulation in JS (moving things) | left: they already cross in the frame's one packet |
+| Filament `FMaterialInstance::commit` (every material instance, every frame: ~700, a texture rebind each) | ~0.4 | core | fewer instances: the roof furniture's 276 and the cars' 158 are one per instanced drawable |
+| console: `missing required attributes (0x319), declared=0x301`, logged by Filament (from inside `sg_frame`'s packet) ~3 times a second for each of a few recently made drawables: a material requiring uv0, uv1, custom0, custom1 (road_low's set) on a mesh with position, custom0, custom1 only. Cause not traced (likely the layout's fade swaps, `DRAWABLE_SET_MI`) | small | a layer's meshes | the mesh declaring what its material requires |
+
 ## Draws: New against Classic
 
 From the sweep's shots (each layer alone, NYC, noon): New's draws submitted / after the core's culling test
@@ -324,8 +362,9 @@ Open (not fixed here):
    Classic against Classic 0.003. Known since #661; the build side's duplicate coplanar walls are the real fix.
 5. **`traffic.cars` draws ~155 times where Classic draws 0-3**, and **`traffic.balloons` passes culling where Classic
    draws none** (Draws, above).
-6. **Per-frame JavaScript left** (Per-frame cost, above): `world.towns.city`'s own frustum test of every drawable
-   (0.43-0.50 ms on the Mac), `traffic.cars` re-sending every record every frame (19 KB), the vehicle's whole part
+6. **Per-frame JavaScript left** (Per-frame cost, above, and "Draw-side CPU", below): `world.towns.city`'s frustum
+   test and near-first priorities are the core's now (`DRAW_BOX`); its loop over ~3,900 records polling the build side's
+   level, visibility and occlusion is left, `traffic.cars` re-sending every record every frame (19 KB), the vehicle's whole part
    table on any moved part (9 KB), `terrainParams` per tile per frame, the flora wind clock per instance.
 7. **The noise floor itself is fragile across launches when the plan differs**: a Classic launch that shot fewer
    poses before a pose reached another state there (95 of 255 apart at the NYC street pose at sunset: near buildings
