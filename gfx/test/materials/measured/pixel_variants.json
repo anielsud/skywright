@@ -19,5 +19,19 @@
  ],
  "tarmac": [
   { "name": "street_low_tarmac_loop", "output": "street_low_tarmac_loop", "note": "before #642 pixel cost: the lane lines as the game's loop (the default now writes it out)" }
+ ],
+ "road_d": [
+  { "name": "road_low_marks_lp", "output": "road_low_marks_lp", "note": "form d with the lane lines as the game's loops (ROAD_PAINT_LOOP): does the written-out paint cost, as written-out loops did on the ground (1.6x)? 1462 fragment instructions against 1554, reads the same" },
+  { "name": "road_low_marks_e", "output": "road_low_marks_e", "note": "form e: a one-line triangle whose nearest mouth changes (road_x) carries its 4 mouths in variables, so it reads no texel; road_d: the same pixels as d plus one branch. Do road_x's 4 record reads cost?" },
+  { "name": "road_low_marks_elp", "output": "road_low_marks_elp", "note": "form e with the game's loops: both of the above together" },
+  { "name": "road_low_marks_v", "output": "road_low_marks_v", "note": "form e, variables only (MARKS_VONLY): no texel path in the fragment, two lines scored unconditionally as Classic scores its four (the game would draw the triangles that qualify with it and the rest with d). Does the dormant texel path cost? 1000 instructions, 5 reads (1 outside branches)" },
+  { "name": "road_low_marks_vlp", "output": "road_low_marks_vlp", "note": "road_low_marks_v with the game's loops: the smallest marking program, 908 instructions (Classic 1118)" }
+ ],
+ "road_x": [
+  { "name": "road_low_marks_lp", "output": "road_low_marks_lp", "note": "form d with the lane lines as the game's loops (ROAD_PAINT_LOOP): does the written-out paint cost, as written-out loops did on the ground (1.6x)? 1462 fragment instructions against 1554, reads the same" },
+  { "name": "road_low_marks_e", "output": "road_low_marks_e", "note": "form e: a one-line triangle whose nearest mouth changes (road_x) carries its 4 mouths in variables, so it reads no texel; road_d: the same pixels as d plus one branch. Do road_x's 4 record reads cost?" },
+  { "name": "road_low_marks_elp", "output": "road_low_marks_elp", "note": "form e with the game's loops: both of the above together" },
+  { "name": "road_low_marks_v", "output": "road_low_marks_v", "note": "form e, variables only (MARKS_VONLY): no texel path in the fragment, two lines scored unconditionally as Classic scores its four (the game would draw the triangles that qualify with it and the rest with d). Does the dormant texel path cost? 1000 instructions, 5 reads (1 outside branches)" },
+  { "name": "road_low_marks_vlp", "output": "road_low_marks_vlp", "note": "road_low_marks_v with the game's loops: the smallest marking program, 908 instructions (Classic 1118)" }
  ]
 }
