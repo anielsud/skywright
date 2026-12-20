@@ -4,7 +4,7 @@
 // methods (CityBuilder's "the world" hooks), which CityScenery answers from the World and the city worker
 // (cityWorker.js) from what the page sent with the job. So the same code builds a low tile on the page or in a worker.
 import { V2, triangulateShape, toHalfFloat } from './math3.js'; // (pure maths, no three.js: the half floats, a roof's triangles, as three works them out: #401)
-import { C, facade, facadeSpec, floodlit, linHex, LY0, LYS } from './facades.js';
+import { C, facade, facadeSpec, facadeWords, floodlit, linHex, LY0, LYS, NCELL } from './facades.js';
 import { inscribedBox } from './occlusion.js';
 import { SNAP } from './layout/setbacks.js';
 import { onPatch } from './waterSites.js';
@@ -31,6 +31,8 @@ export const FURN = { low: { seg: 6, units: 0, hatch: 0, both: false, platform: 
 // building relief (relief.js) per tier: the levels built (1 the roofline, 2 the street, 3 the close-up; realCity.js RELIEF_D their reach)
 export const RELIEF_LV = { low: 0, medium: 1, high: 2, ultra: 3 };
 export const half = toHalfFloat;
+/* a half float's value (its 16 bits) */
+export function unHalf(h) { const e = (h >> 10) & 31, m = h & 1023, sg = h & 32768 ? -1 : 1; return e === 0 ? sg * m * 2 ** -24 : e === 31 ? (m ? NaN : sg * Infinity) : sg * (1 + m / 1024) * 2 ** (e - 15); }
 export const hash = (a, b) => { let h = (a * 374761393 + b * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 
 // ---------------- palettes (tints over the photo atlas cells) ----------------
@@ -56,7 +58,11 @@ export const TANK = { staves: L([0xf4f0e8, 0xe6ded2, 0xd8cab8, 0xfcfaf4, 0xd0c8b
 
 
 // ---------------- mesh writer: the buildings.js vertex layout, quantised ----------------
+/* New mode's wall cut (MeshW.cutWall): on, the city's writers in New mode cut composed walls (realCity.js, cityWork.js: read when a city
+   is made; off: the walls as Classic's, for a before / after comparison) */
+export const FACADE_CUT = { on: globalThis.__skyFacadeCut !== false }; /* (a page global a tool sets before the game loads: tools/gfx/fragcount.py --cut-off) */
 export class MeshW {
+  static CUT_MIN = 16; /* (position units of upper floor a quad must keep to be cut: 1 m) */
   constructor(cx, cz, cap = 8192) { this.cx = cx; this.cz = cz; this.n = 0; this.ni = 0; this.cap = 0; this.idx = new Uint32Array(cap * 2); this.grow(cap); this.seed = 0; this.yg = 0; this.top = 0; this.late = false; this.lidx = new Uint32Array(1024); this.lni = 0; this.fw = null; }
   // Late triangles (roof furniture): their vertices go with the building's (one run, destruction.js), their indices
   // to a second list drawn after all the others, so a draw range can leave them out far away (CityScenery.update)
@@ -75,8 +81,13 @@ export class MeshW {
   grow(need) {
     if (need <= this.cap) return;
     const cap = Math.max(need, this.cap * 2), cp = (A, T, k) => { const b = new T(cap * k); if (A) b.set(A.subarray(0, this.n * k)); return b; };
-    this.pos = cp(this.pos, Int16Array, 3); this.nor = cp(this.nor, Int8Array, 3); this.uv = cp(this.uv, Uint16Array, 2); this.col = cp(this.col, Uint8Array, 3); this.atl = cp(this.atl, Uint8Array, 4); this.cap = cap;
+    this.pos = cp(this.pos, Int16Array, 3); this.nor = cp(this.nor, Int8Array, 3); this.uv = cp(this.uv, Uint16Array, 2); this.col = cp(this.col, Uint8Array, 3); this.atl = cp(this.atl, Uint8Array, 4);
+    if (this.xs) this.xs = cp(this.xs, Int16Array, 4);
+    this.cap = cap;
   }
+  /* New mode's wall cut (#642 facade cut, FACADE_CUT): composed walls drawn by the plain program where they are plain.
+     The writer then keeps xs (Int16 x4 a vertex, 0 but on the strips: cutWall) */
+  cutOn() { if (!this.xs) { this.xs = new Int16Array(this.cap * 4); this.cutN = { walls: 0, trivial: 0, cut: 0, ground: 0, top: 0, small: 0, flood: 0 }; } return this; }
   growI(k) { if (this.ni + k > this.idx.length) { const b = new Uint32Array(Math.max(this.ni + k, this.idx.length * 2)); b.set(this.idx); this.idx = b; } }
   color(hex) { this.cr = (hex >> 16) & 255; this.cg = (hex >> 8) & 255; this.cb = hex & 255; }
   v(x, y, z, nx, ny, nz, u, w, cell) {
@@ -112,6 +123,57 @@ export class MeshW {
     for (let j = 0; j < 4; j++) { const b = a + j * 4; A[b] = cell; A[b + 1] = sd; A[b + 2] = j < 2 ? l0 : l1; A[b + 3] = tp; }
     this.n = o + 4;
     const I = this.idx, i = this.ni; I[i] = o; I[i + 1] = o + 1; I[i + 2] = o + 2; I[i + 3] = o; I[i + 4] = o + 2; I[i + 5] = o + 3; this.ni += 6;
+    if (this.xs && cell >= NCELL) this.cutWall(o, cell);
+  }
+  /* (New mode, cutOn) the composed wall quad just written at vertex o (corners (x0, y0) (x1, y0) (x1, y1) (x0, y1), triangles
+     012 023) cut into pieces along its height: where the composed path draws something else than its upper code (the
+     ground floor, the band and a doorUp door: ly < gH + band or v < 1; the top line: v >= atl.w, from atl.w - 0.12 with a
+     cornice's shade) a strip with the composed code (4 vertices of its own), ending one position unit (1 / PQ m) past the
+     line, so the composed program decides every pixel near it; the quad itself, between the strips, becomes the upper
+     piece, written with the upper code (the layer's split draws it with building_low_pl*). The pieces share their edges'
+     positions (no overlap, no gap). Every moved or new vertex sits on the quad's upright edges (x, z the corners', y on the
+     int16 grid) and carries in xs the edge (yB, yT, the top's v as half bits, the top's atl.z), with the bottom's v and
+     atl.z as its own: the vertex stage works out the values the quad interpolated there (its v, atl.z and fog: the
+     corners' mixed by t = (y - yB) / (yT - yB); the fog's crease along the quad's diagonal is not kept: a tone of 1-2/255).
+     A program equal to its upper code is just written over. Floodlit programs (lit all over at night) and walls with too
+     little upper floor (< CUT_MIN units) stay composed whole */
+  cutWall(o, cell) {
+    const W = facadeWords(cell), N = this.cutN; N.walls++;
+    if (!W) return;
+    const fl = W[7]; if (fl & 64) { N.flood++; return; }
+    const A = this.atl, P = this.pos, U = this.uv, a = o * 4, up = W[0], gH = W[4] / 20, bH = W[5] / 80, top = A[a + 3];
+    const doorUp = (fl & 32) && W[2] < 255, needG = gH > 0 || bH > 0 || doorUp, needT = top > 0.5 && (W[15] !== up || (fl & 24) !== 0);
+    const yB = P[o * 3 + 1], yT = P[o * 3 + 10], lB = A[a + 2], lT = A[a + 14], vB = unHalf(U[o * 2 + 1]), vT = unHalf(U[o * 2 + 7]);
+    const wr = () => { const Aw = this.atl; for (let j = 0; j < 4; j++) Aw[a + j * 4] = up; }; /* (this.atl: grown since, maybe) */
+    if (!needG && !needT) { wr(); N.trivial++; return; }
+    if (yT <= yB) return;
+    /* (the lines in t along an upright edge; the strips' edges on the position grid, one unit past them) */
+    let tg = 0, tt = 1;
+    if (needG) { const ly = gH + bH; if (lT > lB) tg = Math.max(tg, ((ly + LY0) * LYS - lB) / (lT - lB)); else if ((lB / LYS - LY0) < ly) tg = 1;
+      if (doorUp && vT > vB) tg = Math.max(tg, (1 - vB) / (vT - vB)); }
+    if (needT) { const c = top - ((fl & 16) ? 0.12 : 0); if (vT > vB) tt = Math.min(tt, (c - vB) / (vT - vB)); else if (vB >= c) tt = 0; }
+    const yc = tg > 0 ? Math.ceil(yB + tg * (yT - yB) + 1e-9) + 1 : yB, yd = tt < 1 ? Math.floor(yB + tt * (yT - yB) - 1e-9) - 1 : yT;
+    if (yd - yc < MeshW.CUT_MIN) { N.small++; return; }
+    if (this.n + 8 > this.cap) this.grow(this.n + 8); if (this.ni + 12 > this.idx.length) this.growI(12);
+    const X = this.xs, Pn = this.pos, Nn = this.nor, Un = this.uv, Cl = this.col, An = this.atl, hv = U[o * 2 + 7];
+    /* (a strip vertex: corner c's (0..3) column at height y) */
+    const sv = (c, y) => {
+      const i = this.n++, k = i * 3, s = (o + c) * 3;
+      Pn[k] = Pn[s]; Pn[k + 1] = y; Pn[k + 2] = Pn[s + 2]; Nn[k] = Nn[s]; Nn[k + 1] = Nn[s + 1]; Nn[k + 2] = Nn[s + 2]; Cl[k] = Cl[s]; Cl[k + 1] = Cl[s + 1]; Cl[k + 2] = Cl[s + 2];
+      Un[i * 2] = Un[(o + c) * 2]; Un[i * 2 + 1] = Un[o * 2 + 1];
+      const b = i * 4; An[b] = cell; An[b + 1] = A[a + 1]; An[b + 2] = lB; An[b + 3] = top;
+      X[b] = yB; X[b + 1] = yT; X[b + 2] = hv; X[b + 3] = lT;
+      return i;
+    };
+    const tri = (p, q, r, s2) => { const I = this.idx, i = this.ni; I[i] = p; I[i + 1] = q; I[i + 2] = r; I[i + 3] = p; I[i + 4] = r; I[i + 5] = s2; this.ni += 6; };
+    if (yc > yB) { const p = sv(0, yB), q = sv(1, yB), r = sv(1, yc), t = sv(0, yc); tri(p, q, r, t); N.ground++; }
+    if (yd < yT) { const p = sv(0, yd), q = sv(1, yd), r = sv(1, yT), t = sv(0, yT); tri(p, q, r, t); N.top++; }
+    /* (the quad itself becomes the upper piece: its bottom corners moved up to yc, its top ones down to yd, as a strip's
+       vertices are: the bottom's v and atl.z as their own, the edge in xs) */
+    const mv = (c, y) => { const k = (o + c) * 3, b = (o + c) * 4; Pn[k + 1] = y; Un[(o + c) * 2 + 1] = U[o * 2 + 1]; An[b + 2] = lB; X[b] = yB; X[b + 1] = yT; X[b + 2] = hv; X[b + 3] = lT; };
+    if (yc > yB) { mv(0, yc); mv(1, yc); }
+    if (yd < yT) { mv(2, yd); mv(3, yd); }
+    wr(); N.cut++;
   }
   // any planar polygon (counter-clockwise from its front), uv in metres / s from its first point
   poly(P, cell, s = 3) {
@@ -510,7 +572,7 @@ export class CityBuilder {
   // a low tile's building lines (setback.js's road index for its footprints), its writers (a cell's MeshW, the tile's
   // roof furniture: CityScenery's draw themselves)
   linesOf() { return null; }
-  cellWriter(cx, cz, cap) { return new MeshW(cx, cz, cap); }
+  cellWriter(cx, cz, cap) { const M = new MeshW(cx, cz, cap); return this.coreCut ? M.cutOn() : M; } /* (coreCut: New mode's wall cut, MeshW.cutWall) */
   furnWriter(cx, cz) { return furnW(cx, cz); }
 
   // ---- a low tile: its records into its writers (st: { o, r, cells: ck -> MeshW, fw, occ }, from record st.r on) until

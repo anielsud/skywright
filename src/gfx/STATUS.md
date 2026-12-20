@@ -838,3 +838,47 @@ Fewer triangles: the pieces out of the frustum are not drawn. **Inferred tablet 
 cost low; tablet-pending). `src/gfxDiag.js` 'B no split' and 'C no split' (pose C: 2 s along the route) measure it on
 the tablet; they turn the split off with the piece order kept, so they read the split against pieces drawn whole
 (worse than main at B, above), not against main.
+
+### Composed walls drawn by the plain program (#642 facade cut, 2026-12-20)
+
+Composed facade codes (>= 64) were 82-96% of the walls on screen and 97-99% of their pixels draw their upper code
+(tablet, ms a full-screen layer: `_day` 10.1-11.05 against `_pl_day` 8.0; night 23.3 against `_pl` 12.5 / `_pl_dk` 11.3).
+New mode's writers now cut those walls into pieces (`cityBuild.js MeshW.cutWall`; how and why: `gfx/materials/CONVENTIONS.md`
+"Composed walls by day"; the layer: `layers/notes/buildings.md` "The wall cut"):
+
+- **Strips of the composed code** over the ground floor / band / door and the top line / cornice shade, one position unit
+  past the line; **the upper piece** between them with the upper code (plain range). Moved and new corners carry their edge
+  (CUSTOM3 `xs`) so the vertex stage works out the quad's v, height and fog there. Programs equal to their upper code
+  (75, 76) are only written over. Not cut: floodlit programs, quads with < 1 m of upper floor. The far skyline's copies bake
+  the values in (no `xs`). Far copies are unchanged.
+- **By night** the plain range draws `building_low_pl_dk` past uDark 0.97 and `_pl` again under 0.94 (warm-drawn).
+- **Diagnostics:** `src/gfxDiag.js` 'B cut, composed program' and 'C cut, composed program' (the same triangles through the
+  old program: `buildings.js FACADE.comp`) tell the shader saving from the triangle cost on the tablet.
+
+**Counts** (`tools/gfx/fragcount.py --waste`, New, Mac, 1920x934, NYC Low, city loaded; before = `--cut-off`, the same tree;
+poses A, B and the route's 2 s as C):
+
+| | A | B | C |
+|---|---|---|---|
+| plain share of the facade fragments | 13.4% -> 90.8% | 7.5% -> 89.7% | 19.1% -> 95.1% |
+| screen owned by composed walls | 0.629 -> 0.030 | 0.835 -> 0.010 | 0.689 -> 0.006 |
+| all fragments a pixel | 1.574 -> 1.584 | 1.266 -> 1.273 | 1.212 -> 1.217 |
+| triangles submitted (k, cells / low tiles / far sets / skyline) | 113 / 69 / 199 / 54 -> 172 / 113 / 339 / 86 | 141 / 78 / 176 / 80 -> 209 / 170 / 308 / 120 | 136 / 78 / 180 / 80 -> 202 / 170 / 314 / 120 |
+
+- **Walls** (every writer built by B): 455,956 composed quads; 34,096 (7.5%) written over (programs equal to their upper
+  code), 419,502 (92%) cut (219,855 ground strips, 350,474 top strips), 1,026 too short, 1,331 floodlit. A wall face is one
+  quad (2 triangles) today, and a cut face is 6 (two strips and the upper piece): #690's x3.2-3.5 was the same three
+  strips plus the diagonal. Writers' triangles 1.36M -> 2.50M (x1.84; 913k composed + 447k plain -> 1,354k plain + 1,141k
+  strips + 5k composed), vertices 2.94M -> 5.22M (x1.78).
+- **Waste in the city meshes today** (the same writers, exact positions): 6 degenerate triangles, 98 duplicated faces (the
+  same three corners, the same way), 0 back to back, of 1.36M: a tidy-up would recover nothing to speak of. Interior faces
+  (walls inside a neighbour) are not counted here.
+- **GPU memory** (the meshes live at B): city vertices 89.7 -> 199.6 MB (CUSTOM3 is 40 MB of it), indices 45.0 -> 94.1,
+  skyline 29.2 -> 47.3: 164 -> 341 MB. **Worker:** city.tall 1,161 -> 1,298 ms over 147 jobs (+12%), city.far 210 -> 254.
+- **Pictures** (New against New, cut off / on, 12 poses: day, night, full dark, street and air): no visible change; mostly
+  1/255 (the fog's crease), 21-147 pixels over 32 a pose at far silhouettes. `parity_all.py --quick`: cruise 0.528% over 8
+  (cut off, the same run: 0.482%): the cut's tone, over the 0.5% line by Classic's own noise margin; the rest pass.
+- **Parity tools:** `lod_parity` IDENTICAL (Low full, Medium / High / Ultra short, 0 core errors), `occlusion_parity` IDENTICAL.
+- **Inferred tablet saving** (composed fragments moved to the plain program x the bench's ms a screen; not measured): by day
+  ~2-3 ms at A and B, ~2 at C; at night ~10-11 at A and B, ~9-10 at C. Against it, the triangles: the diagnostics' rows
+  'B / C cut, composed program' read it on the tablet.

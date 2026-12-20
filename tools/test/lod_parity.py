@@ -81,9 +81,10 @@ async def main(a):
                 secs = a.route_secs if mode == 'run' else a.secs_climb if mode == 'climb' else a.secs
                 res[name] = await cdp.js(f"{PHASE.replace('__S', S)}({json.dumps(name)}, {json.dumps(mode)}, {t}, {a.settle}, {secs}, {arg})", timeout=(a.settle + secs) * 4 + 90)
             errs = await cdp.js(f'{S}.gfx.core.loop.gfx.errors?.length ?? null')
+            errs_ex = await cdp.js(f'JSON.stringify(({S}.gfx.core.loop.gfx.errors || []).slice(0, 8))')  # (the first few, to read)
     finally:
         proc.kill(); srv.shutdown(); shutil.rmtree(profile, ignore_errors=True)
-    out = {'phases': res, 'loaded': loaded, 'route_T': info.get('T'), 'quality': a.quality, 'renderer': got, 'core_errors': errs}
+    out = {'phases': res, 'loaded': loaded, 'route_T': info.get('T'), 'quality': a.quality, 'renderer': got, 'core_errors': errs, 'core_errors_first': errs_ex}
     json.dump(out, open(a.out, 'w'), indent=1)
     bad = 0
     for ph, r in res.items():

@@ -19,7 +19,7 @@ import { isShared } from './ground.js';
 import { grant, spent } from './frameBudget.js';
 import { cityWorker } from './cityWork.js';
 import { unpackWriter, unpackFurn } from './cityMsg.js';
-import { CityBuilder, MeshW as MeshWriter, FurnK as FurnWriter, readRec, cityParts, OCC, PQ, FAR_NP, TANK, farDone, farBytes, farPut, farRun, farOut, LEVELS, SECT, TALL_CELL, RELIEF_LV, hash } from './cityBuild.js';
+import { FACADE_CUT, CityBuilder, MeshW as MeshWriter, FurnK as FurnWriter, readRec, cityParts, OCC, PQ, FAR_NP, TANK, farDone, farBytes, farPut, farRun, farOut, LEVELS, SECT, TALL_CELL, RELIEF_LV, hash } from './cityBuild.js';
 import { reliefJob } from './relief.js';
 import { Signs } from './signs.js';
 import { marinaPatch } from './waterSites.js';
@@ -165,6 +165,25 @@ function partsOf(P, J, po, mx, piece) {
   return { n: nb, off: po, box, piece };
 }
 
+/* (a measuring switch, off in the game: tools/gfx/fragcount.py --waste) every New-mode writer's triangles by kind and the
+   ones that draw nothing new: degenerate (two corners at one position), the same three corners twice facing the same
+   way (one hidden: z-fighting) or back to back (a party wall: one face culled, its vertices still run) */
+export const WASTE = { on: globalThis.__skyWaste === true, n: {} }; /* (a page global a tool sets before the game loads: tools/gfx/fragcount.py --waste) */
+function wasteCount(P, A, I, n, X) {
+  const N = WASTE.n, seen = new Map(), k3 = (v) => P[v * 3] + ',' + P[v * 3 + 1] + ',' + P[v * 3 + 2], add = (k, c = 1) => { N[k] = (N[k] || 0) + c; };
+  add('writers'); add('verts', n);
+  for (let t = 0; t + 2 < I.length; t += 3) {
+    const a = I[t], b = I[t + 1], c = I[t + 2], code = A[a * 4], strip = code >= 64 && X && X[a * 4] !== X[a * 4 + 1];
+    add(strip ? 'tris strip' : code >= 64 ? 'tris composed' : 'tris plain');
+    const ka = k3(a), kb = k3(b), kc = k3(c);
+    if (ka === kb || kb === kc || ka === kc) { add('degenerate'); continue; }
+    if (strip) continue;
+    const ks = [ka, kb, kc], r = ks.indexOf([...ks].sort()[0]), key = ks[r] + '|' + ks[(r + 1) % 3] + '|' + ks[(r + 2) % 3], rev = ks[r] + '|' + ks[(r + 2) % 3] + '|' + ks[(r + 1) % 3];
+    if (seen.has(key)) add('duplicate same face'); else if (seen.has(rev)) add('duplicate back to back');
+    seen.set(key, 1);
+  }
+}
+export const CUT_STATS = {}; /* (New mode's wall cut, cityBuild.js MeshW.cutWall: walls seen, written over (trivial), cut, strips (ground, top), kept composed (small, flood)) */
 // a cell's mesh from its writer's arrays: one draw call, positions int16 about (cx, cz) (PQ a metre)
 export class MeshW extends MeshWriter {
   // New mode (#642 P2): the writer's arrays as the render core takes them (cityDraw.js; src/gfx/layers/buildings.js),
@@ -172,6 +191,10 @@ export class MeshW extends MeshWriter {
   coreArrays() {
     const I = this.indexList(), n = this.n;
     const a = { position: this.pos.slice(0, n * 3), normal: this.nor.slice(0, n * 3), uv: this.uv.slice(0, n * 2), color: this.col.slice(0, n * 3), atl: this.atl.slice(0, n * 4), dmg: dmgAttr(n, this.dmgW).array };
+    if (this.cutN) for (const k in this.cutN) CUT_STATS[k] = (CUT_STATS[k] || 0) + this.cutN[k]; /* (the wall cut's counts, every writer's: tools) */
+    if (WASTE.on) wasteCount(this.pos, this.atl, I, n, this.xs);
+    if (this.xs && (this.cutN?.ground || this.cutN?.top)) a.xs = this.xs.slice(0, n * 4); /* (New mode's wall cut's pieces: cityBuild.js MeshW.cutWall) */
+    this.xs = null;
     const cut = cutCells(a.atl, n) || !!this.dmgW?.some((r) => r[2]);
     this.pos = this.nor = this.uv = this.col = this.atl = null; this.idx = null;
     return { a, I: n > 65535 ? I.slice() : Uint16Array.from(I), cut };
@@ -453,6 +476,7 @@ export class CityScenery extends CityBuilder {
     // New mode (#642 P2): no three materials or meshes; the records the render core draws (cityDraw.js, drawn by
     // src/gfx/layers/buildings.js) and the facade atlas as data (its packed Low form, buildings.js packAtlas)
     this.core = CORE_CITY && !CityScenery.bake ? new CoreCity() : null;
+    this.coreCut = !!this.core && FACADE_CUT.on; /* (New mode's wall cut: cityBuild.js MeshW.cutWall, here and in the city worker, cwInit) */
     if (this.core) { this.mat = this.fmat = null; this.atlas = buildingAtlas(mo.cellPx); if (!this.atlas.packTex) packAtlas(this.atlas); }
     else { this.mat = buildingMaterial(mo); this.fmat = furnMaterial(mo, TANK.steel); } // (fmat: the roof furniture's instances, FurnK)
     // (lit windows: set in update, dimmer than a village's; thousands of them in view)
@@ -493,7 +517,7 @@ export class CityScenery extends CityBuilder {
   restore(t) { this.w.destruct?.restore(t); }
   lazyBoxes(t, ...a) { lazyBoxes(this, t, ...a); }
   linesOf(t) { return this.lines?.get(t) || null; }
-  cellWriter(cx, cz, cap) { return new MeshW(cx, cz, cap); }
+  cellWriter(cx, cz, cap) { const M = new MeshW(cx, cz, cap); return this.coreCut ? M.cutOn() : M; }
   furnWriter(cx, cz) { return furnW(cx, cz); }
   // ---------------- tall buildings: all at load, merged per GROUP x GROUP tiles ----------------
   buildTall() {
@@ -546,7 +570,7 @@ export class CityScenery extends CityBuilder {
       //  - far (only the tall ones): the whole group, tallest first, so a draw range by height level is one draw call (its
       //    near buildings till their coarser far copies are written over its index).
       const [gi, gj] = k.split(',').map(Number), gcx = H.x0 + (gi + 0.5) * GROUP * H.tile, gcz = H.z0 + (gj + 0.5) * GROUP * H.tile;
-      const M = new MeshW(gcx, gcz, 16384), { lv, cells, occ, fws, ckOf, pk, n } = this.tallRecords(M, recs); // (the buildings: cityBuild.js, as the city worker builds them)
+      const M = this.cellWriter(gcx, gcz, 16384), { lv, cells, occ, fws, ckOf, pk, n } = this.tallRecords(M, recs); // (the buildings: cityBuild.js, as the city worker builds them)
       for (const ob of occ) { const t = ob.t; delete ob.t; (t.occ || (t.occ = [])).push(ob); if (this.core) { ob.ti = t.i; ob.tj = t.j; ob.ord = t.occ.length - 1; } } // (each tile its occluders; New mode: its tile and place in it, the order occlude() visits them in, for the core's: buildings.js)
       this.stats.tall += n;
       this.tallMesh(k, M, lv, cells, occ, fws, ckOf, pk);
@@ -622,7 +646,7 @@ export class CityScenery extends CityBuilder {
   // Its vertices kept (as Classic's with the far skyline on) till its far copies are made and copied: farFree.
   *tallMeshCore(k, M, lv, cells, occ, ckOf, pk, fws) {
     if (!M.n) return;
-    const nearN = M.n, room = Math.ceil(nearN * FAR_ROOM) + 64;
+    const nearN = M.n, room = Math.ceil((nearN - (M.cutN ? 4 * (M.cutN.ground + M.cutN.top) : 0)) * FAR_ROOM) + 64; /* (the far copies' room as for the walls before the wall cut: its strips have no far copies, cityBuild.js MeshW.cutWall) */
     M.grow(nearN + room); for (let i = nearN; i < nearN + room; i++) M.pos.copyWithin(i * 3, 0, 3);
     M.n += room;
     const H = this.city.hdr, [gi, gj] = k.split(',').map(Number), gx = H.x0 + (gi + 0.5) * GROUP * H.tile, gz = H.z0 + (gj + 0.5) * GROUP * H.tile;
@@ -1119,7 +1143,7 @@ export class CityScenery extends CityBuilder {
   // (each update first: the lanes for the mode the game is in now (a job sent to a thread before the stepper took over
   // is given up and sent again in place, so a test's results never wait on a thread), then an in-place lane's replies)
   cwSync() { const L = this.cwL; if (L && L.inline !== this.cwInline()) this.cwStop(false); this.cwL?.drain(); }
-  cwInit() { return { type: 'init', n: this.city.U.length, hdr: this.city.hdr, qn: this.qn, masts: this.masts, hole: this.hole, helipads: this.helipads, water: this.water, dens: [...this.dens], fac: facadeTable() }; } // (and tools/test/jobs/cityworker.js's own worker)
+  cwInit() { return { type: 'init', n: this.city.U.length, hdr: this.city.hdr, qn: this.qn, masts: this.masts, hole: this.hole, helipads: this.helipads, water: this.water, dens: [...this.dens], fac: facadeTable(), cut: !!this.coreCut }; } // (and tools/test/jobs/cityworker.js's own worker)
   // the lanes gone (dead: for good, the tiles built here from now on; else made again when next wanted) and their jobs
   cwStop(dead) {
     this.cwStopping = true;

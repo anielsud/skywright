@@ -197,3 +197,20 @@ where that is exact (`FACADE` in `buildings.js`; the outputs in `gfx/materials/C
   (`DRAW_PARTS`, `gfx/core/drawbox.inl`). The piece order is bad for a cell drawn whole near the camera (B: 2.3 screens
   wasted against main's 0.6), so the split is what makes it pay; far cells waste little either way. Counts and options:
   STATUS.md "The camera's own cell split near the camera"; `tools/gfx/nearsplit.py`.
+
+- **The wall cut** (#642 facade cut). Composed facade codes (>= 64) were 82-96% of the walls on screen, and 97-99% of their
+  pixels draw what their upper code draws, through the composed program (`_day` 10-11 ms a screen on the tablet, `_pl_day`
+  8.0; at night 23.3 against `_pl` 12.5 / `_pl_dk` 11.3). In New mode the city's writers (`cityBuild.js MeshW.cutWall`,
+  switched on by `cellWriter` when `CityBuilder.coreCut`: the page's `CityScenery` and the city worker, told by `cwInit`;
+  far copies, relief and Classic unchanged) cut each composed quad along its height into strips of the composed code
+  (ground floor, band, door; top line, cornice shade), each one position unit past its line, and the upper piece between,
+  written with the upper code, so the layer's split draws it in the plain range. The moved and new corners carry their edge
+  in a fourth attribute (`xs`, CUSTOM3: layout `cityX` for a geo that has any, `layOf`), from which `building_low.mat`'s
+  vertex stage works out what the quad interpolated there (v, atl.z, fog). The far skyline's copies bake those values in
+  (skyline.js skyCompact: no `xs` there); the far copies' vertex room is sized without the strips (realCity.js
+  tallMeshCore), their index room is not (a far cell keeps some buildings' near triangles, strips and all). By night the
+  plain range draws `building_low_pl_dk` past `FACADE.DARK_ON` (0.97) and `building_low_pl` again under `DARK_OFF` (0.94),
+  as the day's swap does (exact while uDark >= 0.93; warm-drawn at create). `FACADE.comp` (src/gfxDiag.js 'B / C cut,
+  composed program') draws the plain halves with the composed outputs again: the same triangles through the old program.
+  Counts and pictures: STATUS.md "Composed walls drawn by the plain program"; the rule for building walls: CONVENTIONS.md
+  "Composed walls by day".

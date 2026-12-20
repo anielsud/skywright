@@ -49,7 +49,7 @@ export const NFAC = 256, FAC_DATA = new Uint8Array(4 * NFAC * 4);
 // get ids past the mirror's and go back to the page, which gives them its own ids (realCity.js facadesIn: remapped in
 // the vertices). A job given up leaves nothing behind in the mirror, so page and worker never drift apart.
 export class Facades {
-  constructor(page = false) { this.page = page; this.ids = new Map(); this.spec = []; this.opts = []; this.listen = []; }
+  constructor(page = false) { this.page = page; this.ids = new Map(); this.spec = []; this.opts = []; this.listen = []; this.wc = []; }
   get count() { return this.opts.length; } // (programs: ids NCELL .. NCELL + count - 1)
   facade(opts) {
     const { upper, ground = upper, gH = 0, door = -1, door2 = -1, every = 0, band = 0, bandCell = C.LIME, bandCol = null, groundCol = null, shop = false, metric = false, doorUp = false, top = -1, cornice = false, flood = false } = opts;
@@ -58,19 +58,27 @@ export class Facades {
     id = NCELL + this.opts.length; if (id >= NFAC) throw new Error('facade programs: table full');
     this.ids.set(key, id); this.spec.push({ upper, ground, gH, door, door2, every, band, top, cornice, flood }); this.opts.push({ ...opts });
     if (!this.page) return id;
-    const o = id * 16, D = FAC_DATA, lin = (h, k) => { h = h ?? 0xffffff; D[k] = (h >> 16) & 255; D[k + 1] = (h >> 8) & 255; D[k + 2] = h & 255; }; // (colours as stored: linear, like MeshW's)
-    D[o] = upper; D[o + 1] = gH > 0 ? ground : upper; D[o + 2] = door < 0 ? 255 : door; D[o + 3] = door2 < 0 ? 255 : door2;
-    D[o + 4] = Math.round(gH * 20); D[o + 5] = Math.round(band * 80); D[o + 6] = every;
-    D[o + 7] = (metric ? 1 : 0) | (shop ? 2 : 0) | (groundCol != null ? 4 : 0) | (bandCol != null ? 8 : 0) | (cornice ? 16 : 0) | (doorUp ? 32 : 0) | (flood ? 64 : 0);
-    lin(bandCol, o + 8); D[o + 11] = bandCell; lin(groundCol, o + 12); D[o + 15] = top < 0 ? upper : top;
+    FAC_DATA.set(facWords(opts), id * 16);
     for (const f of this.listen) f(id);
     return id;
   }
   specOf(id) { return this.spec[id - NCELL] ?? null; }
+  words(id) { const o = this.opts[id - NCELL]; return o ? (this.wc[id] ||= facWords(o)) : null; } /* (a program's 16 bytes, as FAC_DATA holds them: New's wall cut, cityBuild.js MeshW.wall) */
   optsOf(id) { return this.opts[id - NCELL]; }
   list(from = 0) { return this.opts.slice(from); } // (the programs from the from-th on, in order)
   sync(list) { return list.map((o) => this.facade(o)); } // (register another table's programs in order: their ids here)
-  fork() { const F = new Facades(); F.ids = new Map(this.ids); F.spec = this.spec.slice(); F.opts = this.opts.slice(); return F; } // (a job's: the same programs, its own from here on)
+  fork() { const F = new Facades(); F.wc = this.wc.slice(); F.ids = new Map(this.ids); F.spec = this.spec.slice(); F.opts = this.opts.slice(); return F; } // (a job's: the same programs, its own from here on)
+}
+/* a program's 16 bytes (the shader's four words, FAC_TEX): [upper, ground, door, door2] [gH * 20, band * 80, every, flags]
+   [band colour, band cell] [ground colour, parapet cell] */
+export function facWords(opts) {
+  const { upper, ground = upper, gH = 0, door = -1, door2 = -1, every = 0, band = 0, bandCell = C.LIME, bandCol = null, groundCol = null, shop = false, metric = false, doorUp = false, top = -1, cornice = false, flood = false } = opts;
+  const D = new Uint8Array(16), lin = (h, k) => { h = h ?? 0xffffff; D[k] = (h >> 16) & 255; D[k + 1] = (h >> 8) & 255; D[k + 2] = h & 255; }; // (colours as stored: linear, like MeshW's)
+  D[0] = upper; D[1] = gH > 0 ? ground : upper; D[2] = door < 0 ? 255 : door; D[3] = door2 < 0 ? 255 : door2;
+  D[4] = Math.round(gH * 20); D[5] = Math.round(band * 80); D[6] = every;
+  D[7] = (metric ? 1 : 0) | (shop ? 2 : 0) | (groundCol != null ? 4 : 0) | (bandCol != null ? 8 : 0) | (cornice ? 16 : 0) | (doorUp ? 32 : 0) | (flood ? 64 : 0);
+  lin(bandCol, 8); D[11] = bandCell; lin(groundCol, 12); D[15] = top < 0 ? upper : top;
+  return D;
 }
 export const FACADES = new Facades(true);
 // the table the builders' facade() asks (FACADES but while a worker job runs: withFacades)
@@ -78,6 +86,7 @@ let CUR = FACADES;
 export function withFacades(F, fn) { const was = CUR; CUR = F; try { return fn(); } finally { CUR = was; } }
 export const facade = (opts) => CUR.facade(opts);
 export const facadeSpec = (id) => CUR.specOf(id);
+export const facadeWords = (id) => CUR.words(id);
 // the same wall (an atlas cell or a program), floodlit at night: a landmark tower's crown (realCity.js crown())
 export const floodlit = (id) => facade(id < NCELL ? { upper: id, flood: true } : { ...CUR.optsOf(id), flood: true });
 /* (an sRGB colour as the linear bytes a facade takes, like Builder's vertex colours: three's Color.set and SRGBToLinear, without three) */
