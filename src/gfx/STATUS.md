@@ -649,3 +649,59 @@ in variables with `_vlp` and the rest with form d (`src/gfx/layers/layout.js`), 
 triangle that does not fit until its pieces do (`src/layout/roadRecords.js`): at nine NYC street-level poses `_vlp`
 draws 99.5-99.98% of the marked road on screen (94.3% overall before the split, 63.5% at a junction). The losing
 candidates (`_lp`, `_e`, `_elp`, form c) are gone.
+
+### Triangles, uploads and worker time, New against Classic (2026-12-20, #642 budget count)
+
+`tools/gfx/budget.py` (with `tools/gfx/budget.js`, injected): deterministic counts on the Mac at poses A and B and over
+the whole comparison route (pacing off, New at frame policy 'always'), NYC Low, city loaded, Classic restricted to
+New's layers. What the GPU was given (every draw call's triangles, multi-draw included, per GL program / owner), the
+renderers' own counters, each New layer hidden in turn, uploads per call / target / object with byte-identical
+re-sends, New's gfx calls per layer, and the workers' time per job kind (pool.js JOBS).
+
+**Triangles: the x1.75 was mostly the counters.** New's `stats.triangles` (the comparison's "Triangles p50") counts
+every shown drawable before culling; Classic's `renderer.info` after. Route p50, k triangles:
+
+| | New counter (before culling) | New after culling | Classic (renderer.info = GL) |
+|---|---|---|---|
+| before this change | 1627 | 1102 | 1046 (restriction faulty, below) |
+| after | 1547 | 1037 | 1095 |
+
+The rest of the 700k: (1) **Classic's restriction left out what New draws**: `restrictClassic` did not apply the parity
+specs' `objects` (`world.water` also draws `world.shoreWater`; `world.layout.group` the cliff group's chunks), so
+Classic drew no shore (51k triangles at A and B, and its pixels), and without the traffic prep (the diagnostic and
+these tools skip it) Classic's traffic group was unnamed (`misc_Group`) and hidden: no cars. Both fixed
+(`src/gfxCompare.js restrictClassic`); the comparison's own run (preps on) did draw Classic's cars. (2) **New's cars
+were not culled per car**: one instanced drawable per car geometry with a box round all its instances, so cars behind
+the camera were drawn; A 90k (Classic 22k), B 296k (Classic 47k), pre-culling 299k. Fixed: each car's sphere against
+the frustum in `src/gfx/layers/traffic.js`, as three's BatchedMesh (A 19k; B 249k with a street of cars in view, the
+traffic not pinned; route equal to Classic's). Per family otherwise New equals Classic (aircraft 61 vs 62k; city, far
+city, flora, ground within ~10%; New's water 94k against Classic's 55-66k with the shore).
+
+**Roads (#680's split), Classic's drawn carriageways through `roadRecords` (pose B; A alike):**
+
+| rounds | fine k tris (near / far) | x | k verts | `_vlp` area | `_vlp` share of tris |
+|---|---|---|---|---|---|
+| 0 | 4.4 / 7.3 | 1.0 | 22 | 78% | 79-90% |
+| 1 | 7.5 / 10.3 | 1.5 | 33 | 93% | 69-83% |
+| 2 (now) | 12.2 / 16.1 | 2.4 | 47 | 97% | 65-74% |
+
+Coarse chunks have no split (100% `_vlp`). The whole carriageway is 30-46k of New's 1.0-1.3M visible triangles (GL:
+`_vlp` 41k + form d 5k at B; 9k at A): the split adds ~17k triangles and ~25k vertices near the camera. Its vertex
+stage (up to 15 record texels a vertex) is the open cost; the tablet row "B hide roads" bounds everything the marked
+roads cost. The rounds cannot be switched at run time (the split is the worker's, from markings the main thread no
+longer has in New mode): a rounds test needs a re-mesh (see the PR).
+
+**Uploads: New's 3x is uniform buffers.** Mac, per frame: New 55-69 calls / 170-340 KB, Classic 11-20 / 10-90 KB. Of
+New's: ~45 material-instance uniform buffers orphaned with `bufferData` (0% byte-identical: each holds a value that
+changes every frame, the wind clock, `navTime`; New's `setParam` calls: 0% the same values as the frame before) plus the
+per-object uniform buffer (55-95 KB `bufferSubData`): ~75% of the calls and 70% of the bytes. Classic sends the same
+values as ~380 `uniform*` calls a frame, which the counter does not count. The rest (meshes streaming, instance tables)
+is about Classic's (New ~21 calls / 100 KB a frame on the route, Classic 15 / 63 KB). Re-sent unchanged: New 6-10% of
+calls, 1% of bytes (texture rows of ~1 KB); Classic 66-86% of calls (three's batched-mesh / instance matrices). No New
+waste to fix.
+
+**Workers: equal on the Mac.** Route, ms of worker work per second: New 29-30 (layout fine 20.7, coarse 5.4, flora
+1.5, city foot 1.6), Classic 24-28 (fine 15.5-18.0, coarse 5.3-6.4, ...): the same jobs, counts within one or two. New's
+only extra step is the road records (`w_rec`: 12 ms a fine chunk on the Mac, ~25% of a fine job; coarse 0.1). So the
+tablet's 18.5% against 4% is not more work; likely the same jobs taking longer on a CPU New's main thread keeps busier
+(worker time is wall time in the handler). The comparison now reports `worker_ms_by` (per kind: ms / jobs) to tell.

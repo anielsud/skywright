@@ -27,7 +27,7 @@ from gfx_compare import latest, fmt  # noqa: E402
 STEP, DRIFT = 1.3, 0.15
 COLS = [('t s', 't'), ('drawn fps', 'drawn_fps'), ('ms/drawn', 'ms_per_drawn'), ('page fps', 'fps'), ('drawn p50', 'ddt_p50'), ('drawn p90', 'ddt_p90'), ('drawn max', 'ddt_max'),
         ('JS p50', 'js_p50'), ('layers', 'layers_p50'), ('core', 'core_p50'), ('idle', 'idle_p50'), ('backlog fr', 'backlog_fr_p50'), ('bl max', 'backlog_fr_max'), ('fence ms', 'gpu_lat_p50'),
-        ('skipped', 'skipped'), ('declined', 'declined'), ('drawn', 'drawn'), ('frames', 'frames'), ('up/fr', 'up_per_frame'), ('KB/fr', 'up_kb_per_frame'), ('draws', 'draws_p50'), ('tris k', 'tris_k_p50'), ('canvas', 'canvas')]
+        ('skipped', 'skipped'), ('declined', 'declined'), ('drawn', 'drawn'), ('frames', 'frames'), ('up/fr', 'up_per_frame'), ('KB/fr', 'up_kb_per_frame'), ('draws', 'draws_p50'), ('tris k', 'tris_k_p50'), ('vis tris k', 'vis_tris_k_p50'), ('canvas', 'canvas')]
 LEGACY_BASE = {'N': {'A always', 'A always again', 'B always'}, 'C': {'A', 'A again', 'B'}}
 
 
