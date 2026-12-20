@@ -57,7 +57,7 @@ void drawBoxFrame() {
             const bool out = !frustum.intersects(box);
             if (out != d.culled) { d.culled = out; applyLayerMask(d); }
         }
-        if ((d.boxFlags & SG_BOX_NEAR_FIRST) && d.shown()) {
+        if ((d.boxFlags & SG_BOX_NEAR_FIRST) && d.visible && !d.culled) { /* (occluded or not: the occlusion pass comes after) */
             const double dx = std::max({ double(b[0]) - cam.x, 0.0, cam.x - double(b[3]) });
             const double dy = std::max({ double(b[1]) - cam.y, 0.0, cam.y - double(b[4]) });
             const double dz = std::max({ double(b[2]) - cam.z, 0.0, cam.z - double(b[5]) });

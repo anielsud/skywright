@@ -39,6 +39,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 using namespace filament;
@@ -128,7 +129,10 @@ struct Drawable {
     uint8_t boxFlags = 0;           /* DRAW_BOX flags, 0 = no box */
     uint32_t boxIndex = 0;          /* its place in gBoxed while it has a box */
     float box[6] = {};              /* DRAW_BOX: world min, max */
-    bool shown() const { return visible && !culled; }
+    bool occluded = false;          /* OCC_*: behind the city's occluders this frame (occlusion.inl) */
+    bool occTested = false, occLive = false; /* OCC_DRAW: has bounds; OCC_LIVE: its occluders count */
+    uint32_t occIndex = 0;          /* its place in the occlusion's tested list */
+    bool shown() const { return visible && !culled && !occluded; }
     uint32_t denseIndex = 0;
     uint32_t instances = 0;         /* C2: instance set id, 0 = drawn once */
 };
@@ -154,6 +158,7 @@ struct Core {
     Entity cameraEntity;
     uint32_t width = 0, height = 0;
     uint8_t viewLayers = 0xFF;
+    double camWorld[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 }, camProj[16] = {}, camNear = 0.1; /* view 1's CAMERA as sent (occlusion.inl) */
 
     Table<Mesh> meshes;
     Table<Tex> textures;
@@ -574,9 +579,11 @@ int opDrawableCreate(const uint8_t* p, uint32_t size) {
 }
 
 void drawBoxDrop(Drawable& d); /* drawbox.inl */
+void occOnDestroy(uint32_t id, Drawable& d); /* occlusion.inl */
 void destroyDrawable(uint32_t id, Drawable* d) {
     skinOnDrawableDestroy(id); /* C2g */
     if (d->boxFlags) drawBoxDrop(*d);
+    occOnDestroy(id, *d);
     if (d->inScene) C->scene->remove(d->e);
     C->engine->getRenderableManager().destroy(d->e);
     C->engine->getTransformManager().destroy(d->e);
@@ -635,7 +642,7 @@ int opVisibility(const uint8_t* p, uint32_t size) {
         Drawable* d = C->drawables.get(id);
         if (!d) { bad = fail(SG_E_DEAD, id, "VISIBILITY[%u]: drawable %u not live", i, id); continue; }
         bool vis = (v & SG_VISIBLE) != 0;
-        if (vis != d->visible) { d->visible = vis; if (!d->culled) applyLayerMask(*d); }
+        if (vis != d->visible) { d->visible = vis; if (!d->culled && !d->occluded) applyLayerMask(*d); }
     }
     return bad;
 }
@@ -682,6 +689,7 @@ int opDrawLayers(const uint8_t* p, uint32_t size) {
 #include "instancing.inl"
 #include "drawstate.inl"
 #include "drawbox.inl"  /* #642: DRAW_BOX, culling and near-first order by the core */
+#include "occlusion.inl" /* #642: the city's occlusion culling (OCC_*) */
 /* ---- C2g skinning, C2h pre-warm and frame stats (own files; after the drawing features: they use instancesDrawn) ---- */
 #include "skin.inl"
 #include "prewarm.inl"
@@ -720,6 +728,11 @@ int dispatch(uint16_t op, uint16_t flags, const uint8_t* p, uint32_t size) {
         case SG_OP_DRAW_ORDER: return opDrawOrder(p, size, flags);
         case SG_OP_DRAW_LAYERS: return opDrawLayers(p, size);
         case SG_OP_DRAW_BOX: return opDrawBox(p, size);
+        case SG_OP_OCC_CONFIG: return opOccConfig(p, size);
+        case SG_OP_OCC_BOXES: return opOccBoxes(p, size);
+        case SG_OP_OCC_DRAW: return opOccDraw(p, size);
+        case SG_OP_OCC_LIVE: return opOccLive(p, size);
+        case SG_OP_OCC_DEAD: return opOccDead(p, size, flags);
         /* C2 drawing features */
         case SG_OP_MI_STATE: return opMiState(p, size);
         case SG_OP_DRAWABLE_SET_MI: return opDrawableSetMi(p, size);
@@ -862,6 +875,7 @@ int32_t sg_destroy(void) {
     }
     skinTeardown(e);        /* C2g: after the drawables */
     frameStatsTeardown(e);  /* C2h: outstanding frame fences */
+    occTeardown();          /* #642: the occlusion pass's state (after the drawables) */
     c2DestroyViews(); /* C2: extra views, targets (they reference textures) */
     for (auto& mi : C->mis.v) if (mi.live) { e->destroy(mi.mi); mi = Mi{}; }
     instancesTeardownBlank(e); /* (the blank rows texel: after the material instances that may hold it) */
@@ -893,6 +907,7 @@ int32_t sg_frame(const uint8_t* packet, uint32_t bytes) {
     int32_t r = packet ? submit(packet, bytes) : 0;
     auto t1 = std::chrono::steady_clock::now(); /* C2h */
     drawBoxFrame(); /* #642: DRAW_BOX culling and near-first priorities from this frame's camera */
+    occFrame();     /* #642: the city's occlusion, after the frustum test (occlusion.inl) */
     countStats();
     frameStatsCull(); /* C2h */
     C->stats.rendered = 0;
@@ -914,7 +929,16 @@ int32_t sg_frame(const uint8_t* packet, uint32_t bytes) {
     return r;
 }
 
-int32_t sg_frame_ready(void) { return framePolicyReady(); } /* G1: frame_policy.inl */
+int32_t sg_frame_ready(void) { return framePolicyReady(); }
+
+uint32_t sg_occ_info(uint32_t* out, uint32_t cap) {
+    if (!out || cap < 8) return 0;
+    if (!C || !gOcc) { memset(out, 0, 32); return 0; }
+    const OccState& O = *gOcc; const uint32_t n = (uint32_t)std::min<size_t>(O.last.size(), cap - 8);
+    out[0] = O.on; out[1] = O.sCands; out[2] = O.sOccluders; out[3] = O.sCorners; out[4] = O.sPixels; out[5] = O.sTested; out[6] = O.sHidden; out[7] = n;
+    memcpy(out + 8, O.last.data(), 4ull * n);
+    return n;
+} /* G1: frame_policy.inl */
 
 void sg_stats(SgStats* out) { if (out) { if (C) { statsOnRead(); /* C2h */ *out = C->stats; } else *out = SgStats{}; } }
 

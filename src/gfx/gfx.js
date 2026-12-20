@@ -14,6 +14,7 @@ export const OP = {
   SKIN_CREATE: 0x0160, SKIN_BONES: 0x0161, SKIN_DESTROY: 0x0162, SKIN_ATTACH: 0x0163, /* C2g */
   CAMERA: 0x0201, CLEAR: 0x0202, VIEW_LAYERS: 0x0203, VIEWPORT: 0x0204,
   XFORM_LIST: 0x0210, XFORM_RANGE: 0x0211, VISIBILITY: 0x0212, DRAW_RANGE: 0x0213, DRAW_ORDER: 0x0214, DRAW_LAYERS: 0x0215, DRAW_BOX: 0x0216,
+  OCC_CONFIG: 0x0217, OCC_BOXES: 0x0218, OCC_DRAW: 0x0219, OCC_LIVE: 0x021a, OCC_DEAD: 0x021b, /* #642: occlusion culling (occlusion.inl) */
   GLOBALS: 0x0220, STATS_CONFIG: 0x0230, FRAME_POLICY: 0x0231,
   /* C2: textures, targets, views, readback */
   SAMPLER_LIMITS: 0x0114, TARGET_CREATE: 0x0170, TARGET_DESTROY: 0x0171, READBACK: 0x0172,
@@ -415,6 +416,27 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
        camera's distance to (nearFirst), every frame; neither: the box taken away. INTERFACE.md DRAW_BOX */
     drawBox(drawable, box, { cull = true, nearFirst = false } = {}) {
       P.begin(OP.DRAW_BOX).u32(drawable).u32((cull ? 1 : 0) | (nearFirst ? 2 : 0)).f32(box[0]).f32(box[1]).f32(box[2]).f32(box[3]).f32(box[4]).f32(box[5]).end();
+    },
+    /* #642: the city's occlusion culling in the core (gfx/core/occlusion.inl, INTERFACE.md OCC_*): its switch and
+       settings; a drawable's occluders (each { x, y, z, ux, uz, hl, hw, hh, r, a, b: 7 numbers, ti, tj, ord, dk });
+       the world boxes a drawable is tested by (flat x0 y0 z0 x1 y1 z1, ...); which drawables' occluders count; damaged
+       buildings' keys (reset: none damaged first) */
+    occConfig({ on, r, max, corners, tile, x0, z0 }) { P.begin(OP.OCC_CONFIG, 0, 48).u32(on ? 1 : 0).u32(max).u32(corners).u32(0).f64(r).f64(tile).f64(x0).f64(z0).end(); },
+    occBoxes(drawable, L) {
+      P.begin(OP.OCC_BOXES, 0, 8 + 152 * L.length).u32(drawable).u32(L.length);
+      for (const o of L) { P.f64(o.x).f64(o.y).f64(o.z).f64(o.ux).f64(o.uz).f64(o.hl).f64(o.hw).f64(o.hh).f64(o.r).f64(o.a); for (let k = 0; k < 7; k++) P.f64(o.b[k]); P.i32(o.ti).i32(o.tj).u32(o.ord).u32(o.dk || 0); }
+      P.end();
+    },
+    occDraw(drawable, boxes) { const n = Math.floor(boxes.length / 6); P.begin(OP.OCC_DRAW, 0, 8 + 48 * n).u32(drawable).u32(n); for (let k = 0; k < n * 6; k++) P.f64(boxes[k]); P.end(); },
+    occLive(drawables, live) { P.begin(OP.OCC_LIVE, 0, 4 + 4 * drawables.length).u32(drawables.length); for (let i = 0; i < drawables.length; i++) P.u32((drawables[i] | (live[i] ? 0x80000000 : 0)) >>> 0); P.end(); },
+    occDead(keys, dead, reset = false) { P.begin(OP.OCC_DEAD, reset ? 1 : 0, 4 + 4 * keys.length).u32(keys.length); for (let i = 0; i < keys.length; i++) P.u32((keys[i] | (dead[i] ? 0x80000000 : 0)) >>> 0); P.end(); },
+    /* the last drawn frame's occlusion pass (checks, diagnostics; not per frame): its counts and each tested drawable */
+    occInfo(cap = 8192) {
+      if (dead) return null;
+      const ptr = M._malloc(4 * (cap + 8)); try { const n = call(() => M._sg_occ_info(ptr, cap + 8)) >>> 0, u = new Uint32Array(M.HEAPU8.buffer, ptr, 8 + n);
+        const ids = [], hid = []; for (let i = 0; i < n; i++) { ids.push(u[8 + i] & 0x7fffffff); hid.push(u[8 + i] >>> 31 === 1); }
+        return { on: !!u[0], cands: u[1], occluders: u[2], corners: u[3], pixels: u[4], tested: u[5], hidden: u[6], ids, hid };
+      } finally { M._free(ptr); }
     },
     /* ---- submission ---- */
     flush() { return send((p, n) => M._sg_submit(p, n)); },

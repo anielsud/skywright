@@ -81,6 +81,15 @@ function relShadowOff(r, o, c, sc, g) { g.drawRange.count = this.userData.rc; }
 // (and its instances': the street level's only, n2)
 function relFeShadowOn() { this.userData.nc = this.count; this.count = Math.min(this.count, this.userData.n2); }
 function relFeShadowOff() { this.count = this.userData.nc; }
+/* a far set's bounds in the world (occlusion.js worldBounds' occB): its cells' near meshes', which share its matrix.
+   From each cell's occB (worldBounds turns a mesh's occL into occB the first time it is tested, and drops occL: a far
+   set made again after that lost those cells' bounds, and with them all its occlusion; #642 New made every record's
+   occB when it was made, so every far set made later had none) */
+function farSetBounds(fs) {
+  const L = []; for (const c of fs) if (c.m.userData.occB || c.m.userData.occL) L.push(worldBounds(c.m));
+  const out = new Float64Array(L.reduce((s, b) => s + b.length, 0)); let o = 0; for (const b of L) { out.set(b, o); o += b.length; }
+  return out;
+}
 const boxD = (B, c) => Math.hypot(Math.max(B[0] - c.x, 0, c.x - B[3]), Math.max(B[1] - c.y, 0, c.y - B[4]), Math.max(B[2] - c.z, 0, c.z - B[5]));
 // ---------------- the writers, drawn (cityBuild.js writes the arrays) ----------------
 export { readRec, OCC };
@@ -509,7 +518,7 @@ export class CityScenery extends CityBuilder {
       //    near buildings till their coarser far copies are written over its index).
       const [gi, gj] = k.split(',').map(Number), gcx = H.x0 + (gi + 0.5) * GROUP * H.tile, gcz = H.z0 + (gj + 0.5) * GROUP * H.tile;
       const M = new MeshW(gcx, gcz, 16384), { lv, cells, occ, fws, ckOf, pk, n } = this.tallRecords(M, recs); // (the buildings: cityBuild.js, as the city worker builds them)
-      for (const ob of occ) { const t = ob.t; delete ob.t; (t.occ || (t.occ = [])).push(ob); } // (each tile its occluders)
+      for (const ob of occ) { const t = ob.t; delete ob.t; (t.occ || (t.occ = [])).push(ob); if (this.core) { ob.ti = t.i; ob.tj = t.j; ob.ord = t.occ.length - 1; } } // (each tile its occluders; New mode: its tile and place in it, the order occlude() visits them in, for the core's: buildings.js)
       this.stats.tall += n;
       this.tallMesh(k, M, lv, cells, occ, fws, ckOf, pk);
     }
@@ -625,6 +634,8 @@ export class CityScenery extends CityBuilder {
       if (performance.now() - tq > 4) { yield; tq = performance.now(); }
     }
     for (const ob of occ) ob.m = cellM.get(ob.ck); // (an occluder counts only while its cell mesh is drawn)
+    for (const ob of occ) if (ob.m) (ob.m.occs ||= []).push(ob); /* (each record its occluders: the core's occlusion, buildings.js) */
+    for (const c of cl) this.core.occAgain.push(cellM.get(c.ck)); /* (a cell made by the layer before its occluders were here: sent again) */
     for (const fw of fws?.values() || []) this.furnMeshes(fw, g.furn, false, false); // (its roof furniture's instances, CoreInst)
     this.stats.tris += all / 3; this.farStats.nearVerts += nearN; this.farStats.room += room;
     this.tallGroups.push(g); this.farNew = true;
@@ -668,15 +679,15 @@ export class CityScenery extends CityBuilder {
     let o = 0; for (const c of fs) { K.set(c.fk, o); o += c.fk.length; }
     if (this.core) { // (New mode: written into the group's far-set room, tallMeshCore; never longer: each cell's run is at most its main indices, farCellCore)
       const geo = g.m.geo; geo.index.put(g.faBase, K);
-      const bb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], occL = [];
-      for (const c of fs) { for (let a = 0; a < 3; a++) { bb[a] = Math.min(bb[a], c.box[a]); bb[a + 3] = Math.max(bb[a + 3], c.box[a + 3]); } if (c.m.userData.occL) occL.push(...c.m.userData.occL); }
-      const m = (g.fa ||= this.core.draw(geo, g.faBase, g.faRoom, bb)); m.kind = 'fa'; m.box = bb; m.setDrawRange(0, n); m.userData.occL = occL; delete m.userData.occB; g.faKey = key;
+      const bb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+      for (const c of fs) for (let a = 0; a < 3; a++) { bb[a] = Math.min(bb[a], c.box[a]); bb[a + 3] = Math.max(bb[a + 3], c.box[a + 3]); }
+      const m = (g.fa ||= this.core.draw(geo, g.faBase, g.faRoom, bb)); m.kind = 'fa'; m.box = bb; m.setDrawRange(0, n); m.userData.occB = farSetBounds(fs); delete m.userData.occL; this.core.occAgain.push(m); g.faKey = key;
       return;
     }
     const G = fs[0].fm.geometry, ga = new THREE.BufferGeometry();
     for (const [k, a] of Object.entries(G.attributes)) ga.setAttribute(k, a); // (shared: uploaded once)
     ga.setIndex(new THREE.BufferAttribute(K, 1)); ga.index.onUpload(function () { this.array = new this.array.constructor(0); });
-    const bb = new THREE.Box3(), occL = []; for (const c of fs) { bb.union(c.m.geometry.boundingBox); if (c.m.userData.occL) occL.push(...c.m.userData.occL); }
+    const bb = new THREE.Box3(); for (const c of fs) bb.union(c.m.geometry.boundingBox);
     ga.boundingBox = bb; ga.boundingSphere = bb.getBoundingSphere(new THREE.Sphere());
     let m = g.fa;
     if (m) { const old = m.geometry; old.attributes = {}; old.dispose(); m.geometry = ga; } // (attributes emptied first: dispose frees only its index)
@@ -684,7 +695,7 @@ export class CityScenery extends CityBuilder {
       const gm = g.m; m = g.fa = new THREE.Mesh(ga, this.mat); m.customDepthMaterial = gm.customDepthMaterial;
       m.position.copy(gm.position); m.scale.copy(gm.scale); m.matrixAutoUpdate = false; m.updateMatrix(); m.receiveShadow = true; this.group.add(m);
     }
-    m.userData.occL = occL; delete m.userData.occB; g.faKey = key; // (occB: its bounds in the world, worked out again: occlusion.js worldBounds)
+    m.userData.occB = farSetBounds(fs); delete m.userData.occL; g.faKey = key; /* (its bounds in the world: its cells', farSetBounds) */
   }
   // a cell's far mesh's draw range (farCell) for the camera at c: the sectors that face wholly away from it from
   // anywhere in the cell left out (all: everything, for the shadow maps, which draw the faces turned from the sun)
@@ -1033,6 +1044,7 @@ export class CityScenery extends CityBuilder {
       if (M.rd?.length) { const S = m.geometry.boundingSphere; (t.rel ??= []).push({ rd: M.rd, x: M.cx, z: M.cz, sph: [M.cx + S.center.x / PQ, S.center.y / PQ, M.cz + S.center.z / PQ, S.radius / PQ], rm: null }); M.rd = null; this.relNew = true; } // (its buildings' relief, made near the camera: relStream)
     }
     t.occL = (occ || []).filter((ob) => (ob.m = cellM.get(ob.ck)));
+    if (this.core) t.occL.forEach((ob, k) => { ob.ti = t.i; ob.tj = t.j; ob.ord = (1 << 20) + k; (ob.m.occs ||= []).push(ob); }); /* (New mode: each record its occluders, after the tile's tall ones in occlude()'s order: buildings.js) */
     t.furn = []; this.furnMeshes(fw, t.furn, true, W_SHADOW(this.w));
   }
   // ---- low tiles in the city worker (cityWorker.js: what it's sent and sends back)
@@ -1266,7 +1278,7 @@ export class CityScenery extends CityBuilder {
     for (let a = 0; a < r.ops.length; a += 256) { E.push(...this.opsIn(r.ops.slice(a, a + 256), wr, null)); if (STEP.on || performance.now() - tq > 4) { yield; tq = performance.now(); } } // (the collision boxes, a few hundred at a time)
     const pk = { ...r.pk, t: r.tIdx.map((i) => (i >= 0 ? E[i] : null)) };
     if (remap) for (let o = 0; o < pk.n * FAR_NP; o += FAR_NP) for (const q of [3, 4, 7, 10]) { const id = remap.get(pk.prm[o + q]); if (id != null) pk.prm[o + q] = id; } // (its facade programs: front, rear, walls, roof look)
-    for (const ob of r.occ) { const t = this.tiles.get(ob.tk); delete ob.tk; (t.occ || (t.occ = [])).push(ob); }
+    for (const ob of r.occ) { const t = this.tiles.get(ob.tk); delete ob.tk; (t.occ || (t.occ = [])).push(ob); if (this.core) { ob.ti = t.i; ob.tj = t.j; ob.ord = t.occ.length - 1; } } /* (New mode: as buildTall's) */
     this.statsIn(r.stats); this.stats.tall += r.n;
     yield* this.tallMeshGen(j[0], M, r.lv, new Map(r.cells), r.occ, fws, new Map(r.ckOf), pk);
     this.tallMeshes = this.tallGroups.flatMap((g) => g.cells);

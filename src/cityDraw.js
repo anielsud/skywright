@@ -54,6 +54,7 @@ export class CoreDraw {
     this.geo = geo; this.base = base; this.cap = count; this.drawRange = { start: 0, count }; this.box = box; // (box: world [x0,y0,z0,x1,y1,z1])
     this.visible = false; this.occ = false; this.id = 0; this.sent = -1; this.sentS = -1; this.sentN = -1; this.dead = false;
     this.userData = {}; this.parent = true; this.isCoreDraw = true; // (occlusion.js: userData.occL / occB; parent: drawn while live)
+    this.occs = null; this.occLv = -1; /* (its occluders and the build-side visibility last sent for them: buildings.js; made here so every record has one shape for the layer's per-frame loop) */
     this.matrixWorld = { elements: geo.m }; // (occlusion.js worldBounds: its boxes through this)
   }
   updateWorldMatrix() {}
@@ -73,7 +74,7 @@ export class CoreInst extends CoreDraw {
 
 // the city's records, as the layer reads them: every geo and drawable made (made: queued till the layer creates them)
 export class CoreCity {
-  constructor() { this.geos = new Set(); this.draws = new Set(); this.made = []; this.gone = []; this.emissiveK = 0; }
+  constructor() { this.geos = new Set(); this.draws = new Set(); this.made = []; this.gone = []; this.emissiveK = 0; this.occAgain = []; } /* (occAgain: drawables whose occlusion bounds or occluders were made since the layer made them, a far set's, a tall group's cells: the layer sends them again) */
   geo(n, a, idx, m, box, keep, layout) { const g = new CoreGeo(n, a, idx, m, box, keep, layout); this.geos.add(g); return g; }
   draw(geo, base, count, box) { const d = new CoreDraw(geo, base, count, box); this.draws.add(d); this.made.push(d); return d; }
   inst(geo, rec, n, box, lods, m, cut) { const d = new CoreInst(geo, rec, n, box, lods, m, cut); this.draws.add(d); this.made.push(d); return d; }

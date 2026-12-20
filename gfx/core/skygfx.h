@@ -104,6 +104,11 @@ enum SgOp {
     SG_OP_DRAW_ORDER         = 0x0214, /* [IMPL]   SgDrawOrder (+ blend order; record flags SG_ORDER_*) */
     SG_OP_DRAW_LAYERS        = 0x0215, /* [IMPL]   SgDrawLayers */
     SG_OP_DRAW_BOX           = 0x0216, /* [IMPL]   SgDrawBox: a world box the core culls by and orders near-first by, every frame (#642) */
+    SG_OP_OCC_CONFIG         = 0x0217, /* [IMPL]   SgOccConfig: the occlusion pass's switch and settings (#642, occlusion.inl) */
+    SG_OP_OCC_BOXES          = 0x0218, /* [IMPL]   u32 drawable, u32 count + SgOccluder[count]: the drawable's occluders (replaced) */
+    SG_OP_OCC_DRAW           = 0x0219, /* [IMPL]   u32 drawable, u32 count + f64[6 * count]: world boxes it is tested by */
+    SG_OP_OCC_LIVE           = 0x021A, /* [IMPL]   u32 count + u32[count] (drawable id | SG_VISIBLE): its occluders count */
+    SG_OP_OCC_DEAD           = 0x021B, /* [IMPL]   u32 count + u32[count] (damage key | SG_VISIBLE = damaged); flags SG_OCC_DEAD_RESET */
     SG_OP_GLOBALS            = 0x0220, /* [IMPL]   u32 count + SgGlobal[count]; record flags = view (0 = all): sun, fog, time... */
     SG_OP_STATS_CONFIG       = 0x0230, /* [IMPL]   SgStatsConfig: optional stats (C2h); off by default */
     SG_OP_FRAME_POLICY       = 0x0231, /* [IMPL]   SgFramePolicy: whether a frame Filament declines is drawn (G1) */
@@ -359,6 +364,23 @@ typedef struct SgDrawLayers { uint32_t drawable; uint32_t layers; } SgDrawLayers
 #define SG_BOX_CULL       1u
 #define SG_BOX_NEAR_FIRST 2u
 typedef struct SgDrawBox { uint32_t drawable; uint32_t flags; float min[3]; float max[3]; } SgDrawBox; /* 32 bytes */
+/* Occlusion culling of the city's buildings (#642, draw-side CPU; gfx/core/occlusion.inl, INTERFACE.md section 7):
+   src/occlusion.js's algorithm, every drawn frame from view 1's camera, after DRAW_BOX's frustum test. Each frame
+   with SG_OCC_ON: the occluders (OCC_BOXES) of the tiles within r of the camera whose drawable is live (OCC_LIVE)
+   and whose damage key is not damaged (OCC_DEAD), in front of the camera and the camera not inside their building,
+   sorted by a / max(d^2, 1) (ties: tile i, tile j, ord), up to 2 max of them drawn into a 128 x 64 depth buffer
+   until max are drawn or corners corner depths are worked out; then every drawable with bounds (OCC_DRAW), shown and
+   inside the frustum, is occluded (as if hidden, its VISIBILITY kept) when every box of its bounds is behind them at
+   every pixel it covers (all of them off screen: not occluded). Without SG_OCC_ON nothing is occluded. */
+#define SG_OCC_ON 1u
+#define SG_OCC_DEAD_RESET 1u
+typedef struct SgOccConfig { uint32_t flags; uint32_t max; uint32_t corners; uint32_t reserved; double r; double tile; double x0; double z0; } SgOccConfig; /* 48 bytes */
+/* an occluder: a box centre c, horizontal axis (ux, uz), half sizes hl (along), hw (across), hh (up); r its reach (in
+   front of the camera: its centre at most r behind the camera's plane), a its weight (footprint area); b its
+   building's box (centre x, z, axis x, z, half sizes along and across, top y: the camera inside it skips it); its
+   tile (ti, tj) and ord (its place in that tile's lists: the visiting order ties are broken by); dk its damage key
+   (0 = none) */
+typedef struct SgOccluder { double c[3]; double ux, uz, hl, hw, hh, r, a; double b[7]; int32_t ti, tj; uint32_t ord, dk; } SgOccluder; /* 152 bytes */
 
 /* Globals (C2, gfx/core/core_globals.inc; INTERFACE.md section 7): 32 float4 slots.
    Slots 0-3 are Filament's per-view material globals (View::setMaterialGlobal; read: getMaterialGlobal0..3()), and a
@@ -527,6 +549,10 @@ uint32_t sg_events(uint8_t* out, uint32_t cap);
 /* Message of the most recent error (UTF-8, NUL-terminated, valid until the next call). */
 const char* sg_last_error(void);
 uint32_t sg_version(void);
+/* (#642) The last drawn frame's occlusion pass, for checks and diagnostics: out[0..7] = on, candidates, occluders drawn,
+   corners, pixels written, drawables tested, hidden, n; then n words (drawable id | SG_VISIBLE when it was occluded),
+   at most cap - 8 of them. Returns n. */
+uint32_t sg_occ_info(uint32_t* out, uint32_t cap);
 
 #if defined(__EMSCRIPTEN__)
 /* Web only: make a WebGL 2 context on the canvas matching the CSS selector, then sg_create.

@@ -2058,7 +2058,7 @@ function frameBody(dt) {
       setCrewView(renderer.domElement.height, qualityTier()); // (the crews' detail by size on screen: planeDetail DetailLOD)
       const warm = F.warm, restore = warm && !warm.n++ ? warmShaders(F.scene, warm.skip) : null;
       flushNew();
-      F.world.towns?.city?.occlude(flightCam, renderer); // (with the frame's final camera: realCity.js occlude)
+      if (CLASSIC) F.world.towns?.city?.occlude(flightCam, renderer); // (with the frame's final camera: realCity.js occlude; New mode: the render core's, gfx/core/occlusion.inl, fed by src/gfx/layers/buildings.js)
       const progs = renderer.info.programs, n0 = progs.length;
       const unforce = warm && (warm.n === 1 || warm.joined?.length) ? forceDraw([...(warm.n === 1 ? firstDraws(F.scene) : []), ...(warm.joined?.splice(0) ?? [])]) : null; // (the first frame: every stand-in and far-switched near detail too)
       diag.poll(); const rd0 = performance.now(); sub('f.prep', rd0 - tPr); diag.gpuBegin(); if (CLASSIC) post.render(F.scene, flightCam, dt); else gfxCore.frame(flightCam, { scene: F.scene, background: F.scene.background, fog: F.scene.fog, view: 'flight', flight: F }); /* (#642: the render core) */ diag.gpuEnd(); fstat.rd = performance.now() - rd0; diag.afterRender(); pacer.submit();
