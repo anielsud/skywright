@@ -20,8 +20,8 @@
 // Per frame (update), what three's renderer did with these meshes: a fine chunk fading in or out (#521) drawn with its
 // fade step's material instance (runtime.js fadeStep's materials: L.fadeSet), the parameters from the game's material
 // objects when they change, and every drawable's visibility (one record: the layer shown, its textures in).
-// Not ported here (still three objects in New mode, drawn by nobody): the layout's water, retaining walls, railways and
-// tunnel portals (their own ports).
+// Not here (still three objects in New mode, drawn by their own layers): the layout's water (water.js), retaining walls,
+// railways and tunnel portals (layoutStructures.js).
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { kitFor, terrainParams, groundParams, vals, GROUND, groundOutputs, groundPick, terrainNeed, warmUp, warmStep } from './groundKit.js';
 import { SAMPLER } from '../gfx.js';

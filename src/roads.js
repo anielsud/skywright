@@ -676,6 +676,9 @@ export function buildRoadMeshes(w, net) {
     return !all.some((t) => !t.built && near(t, cam) < within);
   };
   group.userData.tiles = all;
+  /* (New mode's draw side, src/gfx/layers/roadStructures.js: which tile meshes are the structures, by material, and the
+     distances update() shows a tile's meshes and its lamp posts within) */
+  group.userData.structs = { concrete, tubeMat, tubeLight, poleMat, lampMat, poleGeo, TILE, D, POLE_D };
   group.userData.dispose = rwStop; // (World.dispose: the road worker with the flight)
   // (tools/test/jobs/roadworker.js: the worker (made if it isn't yet); roads ks' ribbons built here, each material's merged
   // (mergeGeometries, as buildTile merges them); the worker's message for them, for a worker of the check's own)

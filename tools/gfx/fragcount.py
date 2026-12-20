@@ -25,6 +25,7 @@ from smoke import ROOT, free_port, start_server, launch_chrome, CDP  # noqa: E40
 S = 'window.__sky'
 CFG = {'location': 'nyc', 'online': False, 'mode': 'free', 'start': 'air', 'time': 12, 'weather': 'clear', 'moon': 'real'}
 POSES = {'A': 20, 'B': 0.3}
+ATS = {}  # (--at: poses off the route, NAME -> [x, y, z, heading])
 
 SETUP = r"""(async () => {
   const S = window.__sky, F = S.F, isNew = S.gfx.renderer === 'new', M = await import(new URL('src/gfxCompare.js', location.href).href);
@@ -32,7 +33,9 @@ SETUP = r"""(async () => {
   const ids = Lm.layerDefs().filter((d) => d.views.includes('flight')).map((d) => d.id);
   const route = M.makeRoute(F.world), ac = F.ac, step0 = ac.step; ac.damage = () => {};
   const st = (window.__fcPose = { t: 20 });
-  ac.step = function (dt, env) { step0.call(this, dt, env); M.pose(ac, route, st.t, true); }; M.pose(ac, route, st.t, true);
+  /* (st.at: a pose off the route, --at: the vehicle held there, level, heading h degrees from north (-z), at speed; the chase camera follows) */
+  const T3 = S.THREE, up = new T3.Vector3(0, 1, 0), hold = () => { const [x, y, z, h] = st.at, r = h * Math.PI / 180; ac.x.set(x, y, z); ac.q.setFromAxisAngle(up, -r); ac.v?.set(Math.sin(r) * 55, 0, -Math.cos(r) * 55); ac.w?.set?.(0, 0, 0); };
+  ac.step = function (dt, env) { step0.call(this, dt, env); if (st.at) hold(); else M.pose(ac, route, st.t, true); }; M.pose(ac, route, st.t, true);
   if (!isNew) { const specs = await (await fetch(new URL('tools/test/parity_layers/specs.json', location.href).href, { cache: 'no-store' })).json(); window.__fcR = await M.restrictClassic(F, ids, specs); }
   if (S.pacer) S.pacer.mode = 'off';
   if (isNew) S.gfx.core.loop.gfx.framePolicy('always');
@@ -118,7 +121,10 @@ MEM = """(async () => { const S = window.__sky, c = S.F.world.towns.city, R = c?
 
 
 async def count_pose(cdp, pose, label):
-    await cdp.js(f'window.__fcPose.t = {POSES[pose]}, 1')
+    if pose in ATS:  # (--at: a pose off the route; the world streams in round it first)
+        await cdp.js(f'window.__fcPose.at = {json.dumps(ATS[pose])}, 1'); await asyncio.sleep(ARGS.at_settle)
+    else:
+        await cdp.js(f'window.__fcPose.at = null, window.__fcPose.t = {POSES[pose]}, 1')
     await asyncio.sleep(4)
     t = time.time(); m = await cdp.js(f'{COUNT}({json.dumps({'split': ARGS.split})})', timeout=600); m['pose'] = pose; m['label'] = label; m['tall'] = await cdp.js(TALL)
     m['split'] = await cdp.js("(() => { const S = window.__sky, c = S.F.world.towns.city.core; return S.gfx.renderer === 'new' ? { split: c?.stats?.split ?? null, twins: c?.stats?.twins ?? null, errors: S.gfx.core.loop.gfx.stats().errors } : null; })()")  # (New: the buildings layer's plain / composed split, src/gfx/layers/buildings.js FACADE; the core's errors)
@@ -216,6 +222,8 @@ if __name__ == '__main__':
     ap.add_argument('--waste', action='store_true', help="New: count the city writers' triangles by kind and the wasted ones (src/realCity.js WASTE)")
     ap.add_argument('--cut-off', action='store_true', help="New: the walls as before New's wall cut (src/cityBuild.js FACADE_CUT off)")
     ap.add_argument('--poses', default='A,B')
+    ap.add_argument('--at', default='', help='poses off the route: NAME=x:y:z:heading (the vehicle held there, level, heading in degrees from north, -z), comma separated; name them in --poses (e.g. --at BR=-4330:120:12500:330 --poses A,B,BR)')
+    ap.add_argument('--at-settle', type=float, default=15, help='s the world streams in round an --at pose before it is counted')
     ap.add_argument('--route-times', default='', help='more poses: NAME=SECONDS along the comparison route, comma separated (e.g. C=3,D=60: lower down than A)')
     ap.add_argument('--centre', action='store_true', help="New: each pose counted again with the buildings in Filament's own order (NEAR_FIRST off)")
     ap.add_argument('--split', help='keys matching this regex counted per draw (their place in the frame)')
@@ -223,6 +231,7 @@ if __name__ == '__main__':
     ap.add_argument('--report', help='print the tables of DIR/<mode>.json files already written, no run')
     a = ARGS = ap.parse_args()
     for kv in filter(None, a.route_times.split(',')): k, v = kv.split('='); POSES[k] = float(v)
+    for kv in filter(None, a.at.split(',')): k, v = kv.split('='); ATS[k] = [float(x) for x in v.split(':')]
     if a.report:
         for mode in a.modes.split(','): report(json.load(open(os.path.join(a.report, mode + '.json'))))
     else:

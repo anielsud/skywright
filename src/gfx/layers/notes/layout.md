@@ -31,8 +31,10 @@ skirts, fine chunks and coarse blocks. Its parity needs: [`tools/test/parity_lay
   which a paused, stepped flight barely advances: parity shots caught the two sides at different points of the fade, and
   it read as a shading mismatch on the roads and pavements (brighter under the sun, darker under the sky light, flatter
   slabs: the satellite colour mixed in by `uGF`). Settle such state on both sides before a shot (`prep` in the parity file).
-- **Not ported**: the layout's water, retaining walls, railways and portals (still three objects in New mode, drawn by
-  nobody); the parity file takes them off Classic's camera so the comparison is like with like.
+- **Not here**: the layout's water (`world.water`), retaining walls and railways (`world.layout.structures`,
+  [road-structures.md](road-structures.md): still three objects in New mode, drawn by that layer from them); the parity
+  file takes them off Classic's camera for this layer's own shots so the comparison is like with like. Tunnel portals
+  inside the baked chunks are part of the railway arrays (draw.js railBuffers: the `tube` meshes).
 - **The lean programs (#642 ground adopt)**: the sink picks each drawable's output by kind, fade step and state
   (`layout.js outOf`): ground / cliffs / skirts by `groundKit.js groundPick` over the mesh's box; pavements
   `street_low_walk_lean` (day), `_lean_lamp` (rLamp > 0), `_lean_fade` (a fading chunk's steps); alleys, gravel, pavers

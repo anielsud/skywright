@@ -226,6 +226,10 @@ What each port learned, and what it left undone, is in [`layers/notes/`](layers/
   `traffic.pattern`, `traffic.heli` (P8b): FarLOD switches made in `update`, static batches with a part table written
   once, visibility after `Layers.show`.
 
+- [`road-structures.md`](layers/notes/road-structures.md): `world.roadGroup.structures`, `world.towns.bridges`,
+  `world.layout.structures` (P3, road structures): a streamed build side's pieces uploaded once, draw distances by the
+  core (`DRAW_BOX` far), instanced posts with 1-texel records, lamps as points, the layout's meshes by three's
+  `childadded` events, programs worked out per vertex.
 - [`flora.md`](layers/notes/flora.md): `world.flora.group`, `canopy` (P4): a build side writing into plain stand-ins,
   an offscreen capture (two views, the per-view global slot 3), `uploadImage` after a flush, testing streamed layers.
 

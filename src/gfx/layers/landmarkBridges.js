@@ -1,0 +1,62 @@
+// New York's landmark bridges at Low in New mode (#642 P3, road structures): src/realLandmarks.js Landmarks' Low bridges,
+// children of world.towns.group (realBuildings.js), beside the road network's decks and piers (roadStructures.js).
+// Notes: src/gfx/layers/notes/road-structures.md.
+//
+//   world.towns.bridges  'bridgeLow:<name>' (8 in New York: the towers, the main cables as rods, the truss sides; one
+//                        MeshW mesh each, int16 positions, the town building material, lean) -> building_low_ddn, as the
+//                        airport's shell (airportArea.js bldMesh / bldInstance: one material instance, the atlas through
+//                        the flight's kit); 'bridgeHangers' (every bridge's suspenders, one LineSegments, LineBasicMaterial
+//                        0x3a3c40 at 0.7) -> struct_low_line, 1-px lines as three's
+// Built once at the flight's start (Landmarks is made with the city); per frame only the building material's values
+// (night, the atlas: bldParams, only changes go) and visibility when the group's or the layer's changes. The core culls
+// each by its box (DRAW_BOX).
+import { registerLayer, ORDER, BITS } from '../layers.js';
+import { kitFor } from './groundKit.js';
+import { bldMesh, bldInstance, bldParams, bldFrame } from './airportArea.js';
+
+export const ID = 'world.towns.bridges';
+const isBridge = (o) => /^bridgeLow:/.test(o.name || '') && o.isMesh;
+const boxW = (o) => { const g = o.geometry; g.boundingBox || g.computeBoundingBox(); const b = g.boundingBox.clone().applyMatrix4(o.matrixWorld); return [b.min.x - 1, b.min.y - 1, b.min.z - 1, b.max.x + 1, b.max.y + 1, b.max.z + 1]; };
+
+registerLayer({
+  id: ID, views: ['flight'], order: ORDER.world, bits: BITS.world,
+  async create(ctx) {
+    const W = ctx.flight?.world, T = W?.towns, LM = T?.landmarks; if (!LM || !T.group) throw new Error('no landmarks');
+    ctx.kit = kitFor(ctx).acquire();
+    const g = ctx.gfx, objs = T.group.children.filter(isBridge), hang = T.group.children.find((o) => o.name === 'bridgeHangers' && o.isLineSegments);
+    const [mB, mL] = await Promise.all([objs.length ? ctx.material('building_low_ddn') : null, hang ? ctx.material('struct_low_line') : null]);
+    const B = ctx.B = { T, items: [], vis: null, tris: 0, lines: 0 };
+    T.group.updateMatrixWorld(true);
+    if (objs.length) {
+      /* (one material instance per three material: the landmarks' building material, and the variants the city gives some
+         of its meshes (the Brooklyn and Queensboro bridges': the same atlas); the three material first, then the core one) */
+      B.bld = new Map();
+      for (const o of objs) {
+        if (!o.material?._A) continue;
+        let I = B.bld.get(o.material); if (!I) B.bld.set(o.material, (I = bldInstance(ctx, o.material, mB)));
+        const { mesh, tris } = bldMesh(ctx, o.geometry), d = ctx.drawable({ mesh, mi: I.mi, transform: o.matrixWorld.elements });
+        g.drawBox(d, boxW(o), { cull: true }); B.items.push({ o, d }); B.tris += tris;
+      }
+    }
+    if (hang) {
+      const P = hang.geometry.attributes.position, n = P.count, pos = P.array instanceof Float32Array ? P.array.subarray(0, n * 3) : Float32Array.from(P.array), ix = n > 65535 ? Uint32Array.from({ length: n }, (_, i) => i) : Uint16Array.from({ length: n }, (_, i) => i);
+      const lb = boxW(hang), mesh = ctx.mesh({ vertexCount: n, indexCount: n, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', primitive: 'lines', indices: ix,
+        attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }, { slot: 'custom0', type: 'f32x3', buffer: 1, offset: 0, stride: 12 }], buffers: [pos, new Float32Array(n * 3)],
+        aabb: { center: [(lb[0] + lb[3]) / 2, (lb[1] + lb[4]) / 2, (lb[2] + lb[5]) / 2], half: [(lb[3] - lb[0]) / 2, (lb[4] - lb[1]) / 2, (lb[5] - lb[2]) / 2] } });
+      const mi = ctx.instance(mL), m = hang.material, c = m.color;
+      ctx.kit.set(mi, [['albedo', [1, 1, 1, m.opacity ?? 1]], ['emis', [c.r, c.g, c.b, 1]]]);
+      const d = ctx.drawable({ mesh, mi, order: ORDER.transparent, transform: hang.matrixWorld.elements });
+      g.drawOrder(d, ORDER.transparent, { blendOrder: 0, globalBlend: true }); g.drawBox(d, lb, { cull: true });
+      B.items.push({ o: hang, d }); B.lines = n / 2;
+    }
+  },
+  update(ctx) {
+    const B = ctx.B, g = ctx.gfx;
+    if (B.bld?.size) { for (const I of B.bld.values()) bldParams(ctx, I); bldFrame(ctx); }
+    const on = ctx.on && B.T.group.visible !== false; /* (absolute every frame: a few drawables; Layers.show sets them all at once) */
+    const ds = B.items.map((it) => it.d); if (ds.length) g.visibility(ds, on);
+  },
+  dispose(ctx) { ctx.kit?.release(); },
+});
+
+export function landmarkStats(layers) { const B = layers?.live?.get(ID)?.ctx.B; return B ? { drawables: B.items.length, tris: B.tris, lines: B.lines } : null; }

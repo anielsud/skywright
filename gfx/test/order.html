@@ -138,6 +138,13 @@ async function main() {
   gfx.drawBox(lay[0], [99, -4, -1, 101, -2, 1]); gfx.visibility([lay[0]], false); gfx.drawBox(lay[0], [0, 0, 0, 0, 0, 0], { cull: false }); await draw(gfx);
   const b3 = vis(); gfx.visibility([lay[0]], true); await draw(gfx); const b4 = vis();
   check('DRAW_BOX cull: a box outside the frustum is not drawn or counted, its own box is; VISIBILITY still rules once the box goes', b1.join() === 'false,true,true,true' && sb1.draws === s0.draws - 1 && b2.join() === 'true,true,true,true' && b3.join() === 'false,true,true,true' && b4.join() === 'true,true,true,true', { b1, b2, b3, b4, draws: [s0.draws, sb1.draws] });
+  /* SG_BOX_FAR (#642 road structures): also culled past `far` m of the box, horizontally (camera at (0, 0, 20), the box
+     about 21.9 m off in x, z) */
+  gfx.drawBox(lay[0], [-13, -4, -1, -11, -2, 1], { far: 30 }); await draw(gfx); const f1 = vis();
+  gfx.drawBox(lay[0], [-13, -4, -1, -11, -2, 1], { far: 15 }); await draw(gfx); const f2 = vis(), sf2 = gfx.stats();
+  gfx.drawBox(lay[0], [-13, -4, -1, -11, -2, 1]); await draw(gfx); const f3 = vis();
+  gfx.drawBox(lay[0], [0, 0, 0, 0, 0, 0], { cull: false }); await draw(gfx);
+  check('DRAW_BOX far: drawn within far m of its box (30), culled and not counted past it (15), drawn again when the far goes', f1.join() === 'true,true,true,true' && f2.join() === 'false,true,true,true' && sf2.draws === s0.draws - 1 && f3.join() === 'true,true,true,true', { f1, f2, f3, draws: [s0.draws, sf2.draws] });
   const p7q = prio[shuffled.indexOf(7)];
   gfx.drawBox(p7q, [-1, -1, 19, 1, 1, 21], { cull: false, nearFirst: true }); await draw(gfx); /* (the camera inside its box: priority 0) */
   const n1 = at(P2[0], P2[1]);
