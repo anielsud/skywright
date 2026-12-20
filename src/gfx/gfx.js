@@ -14,7 +14,7 @@ export const OP = {
   SKIN_CREATE: 0x0160, SKIN_BONES: 0x0161, SKIN_DESTROY: 0x0162, SKIN_ATTACH: 0x0163, /* C2g */
   CAMERA: 0x0201, CLEAR: 0x0202, VIEW_LAYERS: 0x0203, VIEWPORT: 0x0204,
   XFORM_LIST: 0x0210, XFORM_RANGE: 0x0211, VISIBILITY: 0x0212, DRAW_RANGE: 0x0213, DRAW_ORDER: 0x0214, DRAW_LAYERS: 0x0215,
-  GLOBALS: 0x0220, STATS_CONFIG: 0x0230,
+  GLOBALS: 0x0220, STATS_CONFIG: 0x0230, FRAME_POLICY: 0x0231,
   /* C2: textures, targets, views, readback */
   SAMPLER_LIMITS: 0x0114, TARGET_CREATE: 0x0170, TARGET_DESTROY: 0x0171, READBACK: 0x0172,
   VIEW_CREATE: 0x0180, VIEW_DESTROY: 0x0181, VIEW_RENDER: 0x0182,
@@ -416,7 +416,7 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     frame() { return send((p, n) => M._sg_frame(p, n)); },
     stats() {
       if (dead || call(() => M._sg_stats(statsPtr)) === -1) return { ...(lastStats || {}), dead: true };
-      const u = new Uint32Array(M.HEAPU8.buffer, statsPtr, 69), f = new Float32Array(M.HEAPU8.buffer, statsPtr, 69);
+      const u = new Uint32Array(M.HEAPU8.buffer, statsPtr, 71), f = new Float32Array(M.HEAPU8.buffer, statsPtr, 71);
       const s = { frame: u[0], rendered: u[1], drawables: u[2], draws: u[3], triangles: u[4], errors: u[5], cpuMs: f[6], gpuMs: f[7],
         layerDraws: Array.from(u.subarray(8, 16)), layerTriangles: Array.from(u.subarray(16, 24)),
         /* C2h */
@@ -427,11 +427,16 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
         programs: u[55] === 0xffffffff ? -1 : u[55], compilesPending: u[56], contextLost: u[57] === 1,
         filament: { vertexBuffers: u[58], indexBuffers: u[59], textures: u[60], materials: u[61], skinningBuffers: u[62], bufferObjects: u[63], renderTargets: u[64], views: u[65] }, skipped: u[66],
         /* the global slots' uniform route: instances given new values last frame, the core's CPU ms for it */
-        globalsFanout: u[67], globalsMs: f[68], dead: false };
+        globalsFanout: u[67], globalsMs: f[68],
+        /* G1: frames Filament's beginFrame declined since create (drawn or not, framePolicy), the policy in force */
+        declined: u[69], framePolicy: u[70], dead: false };
       return (lastStats = s);
     },
     /* optional stats (C2h): { culled: true } turns on the after-culling counts (visible, visibleTriangles, layerVisible) */
     statsConfig({ culled = false } = {}) { P.begin(OP.STATS_CONFIG).u32(culled ? 1 : 0).end(); },
+    /* G1: whether a frame Filament declines is drawn: 'filament' (default), 'always', or 'pending' (drawn while fewer
+       than maxPending of the core's frame fences are unsignalled), INTERFACE.md FRAME_POLICY */
+    framePolicy(mode = 'filament', maxPending = 2) { P.begin(OP.FRAME_POLICY).u32({ filament: 0, always: 1, pending: 2 }[mode] ?? 0).u32(maxPending).end(); },
     lastError() { const p = call(() => M._sg_last_error()); return p === -1 ? (dead?.message ?? '') : M.UTF8ToString(p); },
     destroy() {
       if (destroyed) return 0;

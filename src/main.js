@@ -723,6 +723,7 @@ function settingsModal(onClose = null) {
       <label class="lbl">Renderer</label><div class="chips">${[['classic', 'Classic'], ['new', 'New (in development)']].map(([v, n]) => `<button data-gfx="${v}" class="${rendererOf(settings.renderer) === v ? 'on' : ''}">${n}</button>`).join('')}</div>
       <p class="version" style="margin:6px 0 4px;text-align:left">For testing the new graphics engine on real devices. New draws nothing yet (#642). The game restarts to change it.${RENDERER !== 'classic' ? ' <b>New is on.</b>' : ''}</p>
       <div class="update-row"><button id="gfxcmp"${state === 'hangar' ? '' : ' disabled'}>Renderer comparison (about ${GFX_COMPARE_MIN} minutes)</button><span class="version" style="text-align:left">For the developers (#642): flies one route over New York three times, Classic, New, Classic, restarting the game in between, then shows the numbers and sends them. Your settings are put back after.${state === 'hangar' ? '' : ' From the hangar only.'}</span></div>
+      <div class="update-row"><button id="gfxdiag"${state === 'hangar' ? '' : ' disabled'}>Renderer diagnostics (about ${GFX_DIAG_MIN} minutes)</button><span class="version" style="text-align:left">For the developers (#642): holds a plane over New York in New, then Classic, and times short experiments (smaller canvases, parts of the world hidden, every frame drawn), then shows the numbers and sends them. Your settings are put back after.${state === 'hangar' ? '' : ' From the hangar only.'}</span></div>
     </details>
     <p class="version">${buildInfo()} · device ${analytics.id}</p>
     <div class="update-row"><button id="upd">Check for updates</button><button id="wn">What’s new</button><span id="upd-status"></span></div>
@@ -741,6 +742,7 @@ function settingsModal(onClose = null) {
   pick('th', 'threads', () => restartForSettings('background threads'));
   pick('gfx', 'renderer', () => restartForSettings('the renderer')); // (Settings > Developer, #642: gfx/mode.js reads it at load)
   el.querySelector('#gfxcmp')?.addEventListener('click', () => { if (state !== 'hangar') return; m.close(); import('./gfxCompare.js').then((x) => x.begin(compareApi())).catch((e) => ui.hint('Renderer comparison: ' + e.message)); }); /* (#642 G1: loaded only now, src/gfxCompare.js) */
+  el.querySelector('#gfxdiag')?.addEventListener('click', () => { if (state !== 'hangar') return; m.close(); import('./gfxCompare.js').then((x) => x.begin(compareApi(), { kind: 'diag' })).catch((e) => ui.hint('Renderer diagnostics: ' + e.message)); }); /* (#642 G1: src/gfxDiag.js, through gfxCompare.js's run) */
   pick('res', 'resolution', () => { perf.scale = 1; applyQuality(); });
   pick('pace', 'pacing', () => { pacer.mode = paceMode(); });
   pick('rr', 'rockRelief', () => { ROCK_RELIEF.level = settings.rockRelief; // (the ground's materials re-made with the new level now: their programs compile once, here in the menu)
@@ -1138,7 +1140,7 @@ function flightReady(f, frames, loaded) {
 // triangles (#388: where a device's frame goes). 'start': the first 10 s; 'steady': 10 s once STEADY_AT s in, past
 // the start's one-off building (streaming as you fly stays in)
 const STEADY_AT = 60;
-const newPerfRec = (rec, window) => { diag.start(); pacer.start(); return { ms: [], js: [], gap: [], rd: [], st: [], share: [], calls: [], tris: [], alt: [], agl: [], spd: [], ck: 0, sum: 0, gaps: 0, late: { n: 0, at: 0, city: 0, cityN: 0, cityMax: 0, bare: 0, coarse: 0, flora: 0, floraN: 0, floraMax: 0, thinN: 0, floraQ: 0 }, rec, window }; };
+const newPerfRec = (rec, window) => { diag.start(); pacer.start(); return { undrawn: 0, ms: [], js: [], gap: [], rd: [], st: [], share: [], calls: [], tris: [], alt: [], agl: [], spd: [], ck: 0, sum: 0, gaps: 0, late: { n: 0, at: 0, city: 0, cityN: 0, cityMax: 0, bare: 0, coarse: 0, flora: 0, floraN: 0, floraMax: 0, thinN: 0, floraQ: 0 }, rec, window }; };
 const fstat = { js: 0, rd: 0, st: 0, share: 0, calls: 0, tris: 0 }; // (the last drawn frame's: frame() fills it)
 function perfFrame(f, ms) {
   const P = f.perfRec; if (f.paused || document.hidden) return; // (paused or in the background: not the device's frame rate)
@@ -1185,6 +1187,7 @@ function flightPerf(f, complete) {
       js_p50: r1(med(P.js)), render_p50: r1(med(P.rd)), stream_p50: r1(med(P.st)), stream_max: r1(Math.max(0, ...P.st)), share_p50: r1(med(P.share)), calls_p50: med(P.calls), tris_k_p50: Math.round(med(P.tris) / 1000), canvas_w: renderer.domElement.width, canvas_h: renderer.domElement.height, msaa: MSAA, far_city: FAR_ON.on,
       alt_m: P.alt.length ? Math.round(med(P.alt)) : null, agl_m: P.agl.length ? Math.round(med(P.agl)) : null, speed_kmh: P.spd.length ? Math.round(med(P.spd) * 3.6) : null, x: P.x != null ? Math.round(P.x) : null, z: P.z != null ? Math.round(P.z) : null, cockpit_share: r1(P.ck / P.ms.length), gap_p50: P.gap.length ? r1(med(P.gap)) : null,
       late_n: P.late.n, city_late_pct: P.late.n ? Math.round(100 * P.late.city / P.late.n) : null, city_backlog_avg: P.late.n ? r1(P.late.cityN / P.late.n) : null, city_backlog_max: P.late.cityMax, layout_bare_pct: P.late.n ? Math.round(100 * P.late.bare / P.late.n) : null, layout_coarse_pct: P.late.n ? Math.round(100 * P.late.coarse / P.late.n) : null, flora_late_pct: P.late.n ? Math.round(100 * P.late.flora / P.late.n) : null, flora_backlog_avg: P.late.n ? r1(P.late.floraN / P.late.n) : null, flora_backlog_max: P.late.floraMax, flora_thin_avg: P.late.n ? r1(P.late.thinN / P.late.n) : null, flora_q_avg: P.late.n ? r1(P.late.floraQ / P.late.n) : null, ...skyFields(f), ...D, ...batteryInfo() }; // (medians over the window; x/z where it ended)
+    if (!CLASSIC) { stats.drawn_frames = P.ms.length; stats.undrawn_frames = P.undrawn; } /* (New, G1: ms are drawn frames' intervals; undrawn: page frames the core skipped) */
     if (P.window === 'start') R.perf = stats; lastPerf = stats;
     analytics.capture('flight_perf', { renderer: RENDERER, location: R.location, kind: R.kind, world: R.world, quality_tier: R.quality_tier, gpu: R.gpu, cliff_detail: String(settings.cliffDetail), ...stats });
   } catch (err) { console.warn('flight_perf', err); }
@@ -1905,6 +1908,13 @@ function planAirStart(world, rwy, above) {
 }
 // ---------- main loop ----------
 let last = performance.now();
+/* New mode (#642 G1): the frames the core actually drew. Filament skips a frame while the GPU is behind
+   (gfx/INTERFACE.md section 7: the tablet skipped 1336 of 2050), so a page frame is not a picture there: the fps
+   readout, the resolution governor, flight_perf's frame times and the pacer's steady hold go by drawn frames, a
+   drawn frame's interval being the time from the drawn frame before it. Classic draws every frame: unchanged.
+   last: whether the frame before drew; at: the rAF time of the last drawn frame */
+const drew = { last: true, at: null };
+function drawnInterval(prev) { if (!drew.last) return null; const ms = drew.at == null ? null : prev - drew.at; drew.at = prev; return ms; }
 function applyQuality() {
   const tier = qualityTier();
   renderer.setPixelRatio(pixelRatio());
@@ -1931,7 +1941,8 @@ function applyQuality() {
 }
 // Adaptive quality: keep the frame rate up by lowering the render resolution, then
 // switching off the most expensive effects (MSAA -> bloom/post -> shadows) if needed.
-function governPerf(dt) {
+function governPerf(dt, drawnMs) {
+  if (!CLASSIC) { if (drawnMs == null) return; dt = Math.min(0.1, drawnMs / 1000); } /* (New: per drawn frame, G1 above) */
   const ms = dt * 1000; perf.ema += (ms - perf.ema) * 0.05; perf.fps = 1000 / perf.ema;
   if (state === 'flight' && F?.t0) { if (ms < 1000) { F.frames++; F.activeT += dt; } if (!F.paused && performance.now() - F.t0 > 8000 && ms < 1000) F.fpsLow = Math.min(F.fpsLow, perf.fps); F.maxLevel = Math.max(F.maxLevel, perf.level); if (net.count > F.playersMax) F.playersMax = net.count; }
   const fpsEl = document.getElementById('fps-meter');
@@ -1986,15 +1997,15 @@ function frame(now) {
   const flying = state === 'flight' && !!F && !F.warm && !F.paused, t = performance.now();
   if (!pacer.tick(now, t, flying)) return;
   diag.frameBegin(now); // (the frame timeline, before the frame's JS: diag.js, #469)
-  const raw = now - last, dt = Math.min(0.1, raw / 1000); last = now;
+  const raw = now - last, dt = Math.min(0.1, raw / 1000), drawnMs = CLASSIC ? raw : drawnInterval(last); last = now;
   if (flying) pacer.begin(now, t, raw); else pacer.reset();
-  governPerf(dt);
+  governPerf(dt, drawnMs);
   if (state !== prevState) { if (state === 'hangar') { hperf.arm(); programPool.idle(poolKey(flightCfg.location)); } else { hperf.stop(false); hangarRes(false); hangarDrewLast = false; } prevState = state; } // (a hangar visit: its own windows; the canvas back to its size)
-  if (state === 'hangar') hperf.frame(raw, hangarDrew, fstat); hangarDrew = false;
-  if (state === 'flight' && F) { if (F.perfRec) perfFrame(F, raw); else if (F.steadyAt != null && F.t >= F.steadyAt) { F.steadyAt = null; F.perfRec = newPerfRec(lastStart, 'steady'); } }
+  if (state === 'hangar') hperf.frame(raw, hangarDrew && (CLASSIC || drew.last), fstat); hangarDrew = false; /* (New, G1: a frame the core skipped drew nothing) */
+  if (state === 'flight' && F) { if (F.perfRec) { if (drawnMs != null) perfFrame(F, drawnMs); else if (!F.paused && !document.hidden) F.perfRec.undrawn++; } else if (F.steadyAt != null && F.t >= F.steadyAt) { F.steadyAt = null; F.perfRec = newPerfRec(lastStart, 'steady'); } }
   const js0 = performance.now(); renderer.info.reset(); // (autoReset off: the frame's passes all counted, flight_perf)
   frameBegin(); // (the frame's one streaming budget, #406: frameBudget.js)
-  try { frameBody(dt); } finally { fstat.js = performance.now() - js0; fstat.calls = CLASSIC ? renderer.info.render.calls : gfxCore.stats?.draws ?? 0; fstat.tris = CLASSIC ? renderer.info.render.triangles : gfxCore.stats?.triangles ?? 0; frameEnd(fstat.js); fstat.st = FB.frame.used; fstat.share = FB.frame.share; diag.frameDone(fstat); }
+  try { frameBody(dt); } finally { fstat.js = performance.now() - js0; fstat.calls = CLASSIC ? renderer.info.render.calls : gfxCore.stats?.draws ?? 0; fstat.tris = CLASSIC ? renderer.info.render.triangles : gfxCore.stats?.triangles ?? 0; frameEnd(fstat.js); fstat.st = FB.frame.used; fstat.share = FB.frame.share; diag.frameDone(fstat); if (!CLASSIC) { drew.last = !gfxCore.stats || gfxCore.stats.rendered !== 0; if (!drew.last) pacer.undrawn(); } }
 }
 // The hangar at Low while its view moves (#530: an orbit, a zoom, a part dragged; the tablet at Resolution Full drew it
 // at 1920x1155 in 67-78 ms a frame, GPU-bound): drawn on a canvas of at most HANGAR_MOVE_PX pixels (Auto's size on the
@@ -2395,6 +2406,7 @@ async function boot() {
   window.__sky.compare = { begin: (o) => import('./gfxCompare.js').then((x) => x.begin(compareApi(), o)), result: () => import('./gfxCompare.js').then((x) => { try { const st = JSON.parse(localStorage.getItem('skywright.gfxCompare') || 'null'); return st && x.result(st); } catch { return null; } }) };
   try { if (localStorage.getItem('skywright.gfxCompare')) import('./gfxCompare.js').then((x) => x.resume(compareApi())).catch((e) => console.error('renderer comparison', e)); } catch { /* (no storage) */ }
 }
+const GFX_DIAG_MIN = 7; /* (src/gfxCompare.js DIAG_MINUTES) */
 const GFX_COMPARE_MIN = 8; // (src/gfxCompare.js MINUTES: the button's label without loading the module)
 const compareApi = () => ({ state: () => state, hint: (t) => ui.hint(t, 4000), paceMode });
 // The hangar under the splash, as its first frame will draw it: its textures and props in (up to 3 s: a slow first

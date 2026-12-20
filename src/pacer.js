@@ -54,7 +54,7 @@ export class Pacer {
   }
   // a frame starts (drawn): how many earlier ones are still on the GPU
   begin(now, t, raw) {
-    const n = this.q.length; this.lastDraw = now; this.t0 = t; this.armed = true;
+    const n = this.q.length; this.prevDraw = this.lastDraw; this.lastDraw = now; this.t0 = t; this.armed = true;
     for (const W of [this.win, this.fl, ...this.extra]) if (W) { W.fif[Math.min(3, n)]++; if (raw != null && raw < 1000) { W.real += raw; W.game += Math.min(raw, 50); } }
   }
   // straight after the frame's drawing: its fence (only a frame begin() opened: a flight's, not paused)
@@ -63,6 +63,9 @@ export class Pacer {
     try { const s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); if (s) this.q.push({ s, t0: this.t0 }); } catch { /* none */ }
     while (this.q.length > MAX_Q) { const f = this.q.shift(); try { this.gl.deleteSync(f.s); } catch { /* lost */ } }
   }
+  // New mode (#642 G1): the frame begin() opened was not drawn (the core skipped it): the steady hold runs from the
+  // last frame that was
+  undrawn() { this.lastDraw = this.prevDraw ?? null; }
   // a flight ended or the context went: nothing outstanding
   reset() { for (const f of this.q) { try { this.gl.deleteSync(f.s); } catch { /* lost */ } } this.q.length = 0; this.lastDraw = null; this.armed = false; this.waitT0 = null; }
   count(k) { for (const W of [this.win, this.fl, ...this.extra]) if (W) W[k]++; }

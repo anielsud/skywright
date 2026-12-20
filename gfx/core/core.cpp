@@ -66,6 +66,7 @@ static_assert(sizeof(SgViewport) == 20, "viewport");
 static_assert(sizeof(SgXform) == 68, "xform");
 static_assert(sizeof(SgGlobal) == 20, "global");
 static_assert(sizeof(SgEvError) == 20, "ev error");
+static_assert(sizeof(SgFramePolicy) == 8, "frame policy"); /* G1 */
 
 namespace {
 
@@ -670,6 +671,7 @@ int opDrawLayers(const uint8_t* p, uint32_t size) {
 #include "skin.inl"
 #include "prewarm.inl"
 #include "frame_stats.inl"
+#include "frame_policy.inl" /* G1 */
 /* ---- C2: textures, offscreen targets, extra views, readback, globals. Separate files, one compilation unit. ---- */
 #include "core_textures.inc"
 #include "core_views.inc"
@@ -717,6 +719,7 @@ int dispatch(uint16_t op, uint16_t flags, const uint8_t* p, uint32_t size) {
         case SG_OP_SKIN_ATTACH: return opSkinAttach(p, size);
         case SG_OP_MATERIAL_COMPILE: return opMaterialCompile(p, size, flags);
         case SG_OP_STATS_CONFIG: return opStatsConfig(p, size);
+        case SG_OP_FRAME_POLICY: return opFramePolicy(p, size); /* G1 */
         /* C2 */
         case SG_OP_TEXTURE_MIPMAPS: return opTextureMipmaps(p, size);
         case SG_OP_SAMPLER_LIMITS: return opSamplerLimits(p, size);
@@ -876,7 +879,7 @@ int32_t sg_frame(const uint8_t* packet, uint32_t bytes) {
     frameStatsCull(); /* C2h */
     C->stats.rendered = 0;
     c2BeforeFrame(); /* C2: globals texture upload */
-    if (frameStatsCanRender() && C->renderer->beginFrame(C->swapChain)) { /* C2h: not while the context is lost */
+    if (frameStatsCanRender() && framePolicyBegin()) { /* C2h: not while the context is lost; G1: beginFrame, frame_policy.inl */
         c2RenderViews(); /* C2: offscreen views, view 1, screen overlays, readbacks (was: render(C->view)) */
         C->renderer->endFrame();
         C->stats.rendered = 1;

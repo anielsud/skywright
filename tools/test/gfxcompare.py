@@ -20,6 +20,9 @@ owner's one tap in Settings > Developer does on the tablet, started through wind
      diagnosis); the Android back button mid-route (Stop); the Stop button tapped in the warm-up. After each the game
      must be back in the hangar, in Classic, with the player's settings restored byte for byte, the results STOPPED.
   --only-faults: the fault runs without the full run first.
+  --diag: the renderer diagnostics instead (#642 G1, src/gfxDiag.js: two passes, New then Classic, each a list of short
+     experiments; its own button, #gfxdiag): the checks of a finished run (each pass's experiments all measured, none
+     failed, every experiment drawing frames; the settings restored, DONE), and --kill stops Chrome in its New pass.
 Exits 1 if any check fails. A local or automated page sends no analytics (src/analytics.js sendable): nothing is sent.
 Same requirements as smoke.py. Chrome's profile is a temporary directory (or --profile), deleted at the end.
 """
@@ -57,11 +60,15 @@ async def tap(cdp, sel):
     await cdp.send('Input.dispatchTouchEvent', type='touchEnd', touchPoints=[])
 
 
-async def start_by_touch(cdp):
+def begin_js(a):
+    return "window.__sky.compare.begin({ yes: true" + (", kind: 'diag'" if a.diag else '') + " })"
+
+
+async def start_by_touch(cdp, button='#gfxcmp'):
     """The owner's way in: the hangar's Settings, Developer, the comparison's button, Start."""
     await tap(cdp, '#btn-settings'); await cdp.wait_for("!!document.querySelector('details.dev > summary')", 20, 'Settings')
     await tap(cdp, 'details.dev > summary'); await cdp.wait_for("document.querySelector('details.dev').open", 10, 'Developer opened')
-    await tap(cdp, '#gfxcmp'); await cdp.wait_for("!!document.getElementById('gfxcmp-go')", 60, 'the confirmation')
+    await tap(cdp, button); await cdp.wait_for("!!document.getElementById('gfxcmp-go')", 60, 'the confirmation')
     await tap(cdp, '#gfxcmp-go')
     return 'started by touch'
 
@@ -125,7 +132,7 @@ async def run(a, ws_url, origin, out_dir, checks):
 
 async def full_run(a, cdp, orig, out_dir, checks, logs):
         t0 = time.time()
-        print('begin:', await (start_by_touch(cdp) if a.tablet else cdp.js('window.__sky.compare.begin({ yes: true })', timeout=60)), flush=True)
+        print('begin:', await (start_by_touch(cdp, '#gfxdiag' if a.diag else '#gfxcmp') if a.tablet else cdp.js(begin_js(a), timeout=60)), flush=True)
         last_beat = None
         seen = None
         while time.time() - t0 < a.timeout:
@@ -149,6 +156,8 @@ async def full_run(a, cdp, orig, out_dir, checks, logs):
         txt = await cdp.js("document.getElementById('gfxcmp-panel').innerText")
         now = await stored(cdp)
         checks.append(('run finished, not stopped', not res.get('aborted'), res.get('aborted') or 'done'))
+        if a.diag:
+            return await diag_checks(a, cdp, res, orig, now, txt, checks, logs)
         checks.append(('three passes', all(t in res['passes'] and 'seg' in res['passes'][t] for t in ('C1', 'N', 'C2')), ', '.join(res['passes'])))
         checks.append(('renderers C1/N/C2', [res['passes'][t].get('renderer') for t in ('C1', 'N', 'C2')] == ['classic', 'new', 'classic'], str([res['passes'].get(t, {}).get('renderer') for t in ('C1', 'N', 'C2')])))
         checks.append(('settings, vehicle and flight set-up restored byte for byte', now == orig, 'same' if now == orig else f'{orig} -> {now}'))
@@ -168,6 +177,33 @@ async def full_run(a, cdp, orig, out_dir, checks, logs):
         # close the results (the record goes)
         await cdp.js("document.getElementById('gfxcmp-close').click(); 1")
         await cdp.wait_for("!localStorage.getItem('skywright.gfxCompare')", 10, 'the record to go')
+
+
+async def diag_checks(a, cdp, res, orig, now, txt, checks, logs):
+    P = res.get('passes') or {}
+    checks.append(('diagnostics: two passes, New then Classic', [P.get(t, {}).get('renderer') for t in ('N', 'C')] == ['new', 'classic'], str({t: P[t].get('renderer') for t in P})))
+    for t in ('N', 'C'):
+        D = (P.get(t) or {}).get('diag') or {}
+        runs = D.get('runs') or []
+        checks.append((f'diagnostics {t}: every experiment measured', len(runs) == len(D.get('plan') or [None]) and not D.get('errors'), f"{len(runs)} of {len(D.get('plan') or [])}; errors {D.get('errors')}"))
+        thin = [r['id'] for r in runs if (r.get('drawn') or 0) < 5]
+        checks.append((f'diagnostics {t}: every experiment drew frames', not thin, f'under 5 drawn: {thin}' if thin else f"drawn {min((r.get('drawn') or 0) for r in runs) if runs else 0}+ each"))
+        for r in runs:
+            print(f"  {t} {r['id']:<28} drawn {r.get('drawn_fps')} fps ({r.get('ms_per_drawn')} ms), page {r.get('fps')}, JS {r.get('js_p50')}, skipped {r.get('skipped')}, declined {r.get('declined')}, up/fr {r.get('up_per_frame')}, canvas {r.get('canvas')}", flush=True)
+    N = {r['id']: r for r in ((P.get('N') or {}).get('diag') or {}).get('runs') or []}
+    if N.get('A always') and N.get('A always 1/4 px'):
+        c0, c1 = N['A always'].get('canvas') or [0, 0], N['A always 1/4 px'].get('canvas') or [0, 0]
+        q = (c1[0] * c1[1]) / max(1, c0[0] * c0[1])
+        checks.append(('diagnostics: the quarter canvas had about a quarter of the pixels', 0.2 < q < 0.3, f'{c0} -> {c1} ({q:.2f})'))
+    if N.get('A always'):
+        checks.append(("diagnostics: 'always' drew every frame (skipped 0)", N['A always'].get('skipped') == 0, f"skipped {N['A always'].get('skipped')}, declined {N['A always'].get('declined')}"))
+    checks.append(('settings, vehicle and flight set-up restored byte for byte', now == orig, 'same' if now == orig else f'{orig} -> {now}'))
+    checks.append(('results screen says DONE', 'DONE' in txt, txt[:80].replace('\n', ' ')))
+    checks.append(('game back in Classic after the run', await cdp.js('window.__sky.gfx.renderer') == 'classic', ''))
+    if logs:
+        print('page errors/warnings (first 8):', *logs[:8], sep='\n  ', flush=True)
+    await cdp.js("document.getElementById('gfxcmp-close').click(); 1")
+    await cdp.wait_for("!localStorage.getItem('skywright.gfxCompare')", 10, 'the record to go')
 
 
 async def wait_route(cdp, at, what, timeout=600):
@@ -261,13 +297,13 @@ async def kill_test(a, chrome_port, profile, origin, out_dir, checks, size):
             if await state(cdp):
                 checks.append(('kill test: no record left from the first run', False, f"a record was still there: {json.dumps({k: v for k, v in (await state(cdp) or {}).items() if k in ('id', 'i', 'phase', 'done', 'aborted')})}")); return
             orig = await stored(cdp)
-            print('kill test: begin:', await cdp.js('window.__sky.compare.begin({ yes: true })', timeout=60), flush=True)
+            print('kill test: begin:', await cdp.js(begin_js(a), timeout=60), flush=True)
             t0 = time.time()
             while time.time() - t0 < 600:
                 await asyncio.sleep(1)
                 st = await state(cdp)
                 fl = await page_js(cdp, "!!(window.__sky?.F && !window.__sky.F.warm && window.__sky.F.t > 12)", 10)
-                if st and st.get('i') == 1 and st.get('phase') == 'fly' and fl:
+                if st and st.get('i') == (0 if a.diag else 1) and st.get('phase') == 'fly' and fl:
                     mid = await stored(cdp)
                     print('  in pass N, flying; settings now:', json.loads(mid)['skywright.settings'], flush=True)
                     break
@@ -282,15 +318,24 @@ async def kill_test(a, chrome_port, profile, origin, out_dir, checks, size):
         async with websockets.connect(ws_url, max_size=None, ping_interval=None) as ws:
             cdp = CDP(ws); await cdp.send('Runtime.enable'); await emulate(cdp, a)
             await boot(cdp, origin)
-            await cdp.wait_for("!!document.getElementById('gfxcmp-panel') && window.__sky && !window.__sky.F", 180, 'the results screen (in the hangar) after the restart')
+            try:
+                # (Chrome keeps localStorage writes in memory a while: a killed Chrome can lose the record's last ones, the
+                # pass's start included. Then the next start finds the pass still loading and runs it again, to the end:
+                # also right (the banner and Stop are up, the settings go back at the end). Time for that)
+                await cdp.wait_for("!!document.getElementById('gfxcmp-panel') && window.__sky && !window.__sky.F", 900, 'the results screen (in the hangar) after the restart')
+            except AssertionError:  # (what the page was doing instead)
+                print('  after the restart:', await page_js(cdp, "JSON.stringify({ rec: (() => { const s = JSON.parse(localStorage.getItem('skywright.gfxCompare') || 'null'); return s && { i: s.i, phase: s.phase, done: s.done, aborted: s.aborted, updated: s.updated, now: Date.now(), log: s.log } })(), banner: document.getElementById('gfxcmp-t')?.textContent, F: !!window.__sky?.F, r: window.__sky?.gfx?.renderer, splash: !!document.getElementById('splash') })", 20), flush=True)
+                raise
             await asyncio.sleep(1)
             st = await state(cdp); now = await stored(cdp); txt = await cdp.js("document.getElementById('gfxcmp-panel').innerText")
             r = await cdp.js('window.__sky.gfx.renderer')
             await shot(cdp, os.path.join(out_dir, 'gfxcompare-watchdog.png'))
             checks.append(('watchdog: settings restored on the next start', now == orig, 'same' if now == orig else f'{orig} -> {now}'))
             checks.append(('watchdog: the game runs Classic', r == 'classic', r))
-            checks.append(('watchdog: record says stopped', bool(st and st.get('done') and st.get('aborted')), (st or {}).get('aborted')))
-            checks.append(('watchdog: results screen says STOPPED', 'STOPPED' in txt, txt[:120].replace('\n', ' ')))
+            again = bool(st and st.get('done') and not st.get('aborted') and sum('start' in l for l in st.get('log') or []) >= 1)
+            print('  after the restart:', 'the run went on (the killed Chrome lost the record\'s last writes) and finished' if again else 'the watchdog stopped the run', flush=True)
+            checks.append(('watchdog: record says stopped (or the pass ran again and finished)', bool(st and st.get('done') and (st.get('aborted') or again)), (st or {}).get('aborted') or ('finished, log: ' + ' / '.join((st or {}).get('log') or []))[:300]))
+            checks.append(('watchdog: results screen says STOPPED (or DONE)', 'STOPPED' in txt or (again and 'DONE' in txt), txt[:120].replace('\n', ' ')))
             await cdp.js("document.getElementById('gfxcmp-close').click(); 1")
     finally:
         proc.kill(); proc.wait()
@@ -332,4 +377,5 @@ if __name__ == '__main__':
     ap.add_argument('--faults', action='store_true', help='then the fault runs (a pause, a frozen clock, a bypassed step, back, Stop)')
     ap.add_argument('--only-faults', action='store_true', help='the fault runs only')
     ap.add_argument('--only-kill', action='store_true', help='with --kill: the kill test only')
+    ap.add_argument('--diag', action='store_true', help='the renderer diagnostics (src/gfxDiag.js) instead of the comparison')
     sys.exit(asyncio.run(main(ap.parse_args())))

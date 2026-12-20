@@ -30,6 +30,10 @@
 //             it left the flight it prepared paused, as parity.py wanted. #668 made it a no-op without its pose; it
 //             is not run here in any case, SKIP_PREP.)
 //
+// The diagnostic (G1, #642: src/gfxDiag.js, its own button): the same machinery with st.kind 'diag': two passes (New,
+// then Classic), no parity preps, and in place of the route segments gfxDiag.js's short experiments at fixed poses;
+// its own event (gfx_diag) and results table (tools/analytics/gfx_diag.py).
+//
 // The route (path below): a pure function of the flight's game time from the segment's start, so every pass flies
 // the same positions whatever its frame rate. Its avenues are snapped to the place's road data: Sixth Avenue north
 // from 42nd Street, climbing from 35 m to 150 m above the ground, a half turn over the south end of Central Park,
@@ -52,7 +56,9 @@ import { LIVE as SHADERS } from './shaderTiming.js';
 import { VERSION, COMMIT } from './version.js';
 
 const KEY = 'skywright.gfxCompare', SETTINGS = 'skywright.settings', SAVED = ['skywright.settings', 'skywright.current', 'skywright.flight'];
-const PLAN = [{ tag: 'C1', renderer: 'classic' }, { tag: 'N', renderer: 'new' }, { tag: 'C2', renderer: 'classic' }];
+const PLANS = { compare: [{ tag: 'C1', renderer: 'classic' }, { tag: 'N', renderer: 'new' }, { tag: 'C2', renderer: 'classic' }], diag: [{ tag: 'N', renderer: 'new' }, { tag: 'C', renderer: 'classic' }] };
+const planOf = (st) => PLANS[st?.kind === 'diag' ? 'diag' : 'compare'];
+const NAME = (st) => (st?.kind === 'diag' ? 'Renderer diagnostics' : 'Renderer comparison');
 const STALE_MS = 3 * 60e3, PASS_MS = 7 * 60e3, WARM_S = 8, REHOLD_S = 4, MARK_S = 5, LONG_MS = 50, MIN_BATTERY = 0.2;
 const CFG = { location: 'nyc', online: false, mode: 'free', start: 'air', time: 12, weather: 'clear', moon: 'real' };
 /* (the watchdogs: STALL_S s with the game's clock still (not hidden); a segment over OVER x the route's length; the
@@ -61,6 +67,7 @@ const STALL_S = 5, OVER = 1.5, HANGAR_MS = 120e3, LOAD_MS = 240e3, PREP_MS = 20e
 /* (parity preps that change the player's state for a pose: not for a flight. walker: gets out of the vehicle (and,
    as #663 wrote it, left the flight paused), tools/test/parity_layers/people.py) */
 const SKIP_PREP = { walker: 'gets the player out and pauses the flight (a parity pose)' };
+export const DIAG_MINUTES = 7; /* (gfxDiag.js's run: about, at the tablet's start times; main.js GFX_DIAG_MIN labels its button with the same) */
 export const MINUTES = 8; // (about: three starts and 2 x 63 s of flying each, at the tablet's start times)
 
 const ls = {
@@ -84,7 +91,7 @@ function restore(st) {
   st.restored = true;
 }
 function writePass(st) {
-  const P = PLAN[st.i]; let s = {}; try { s = JSON.parse(st.orig[SETTINGS] || '{}') || {}; } catch { s = {}; }
+  const P = planOf(st)[st.i]; let s = {}; try { s = JSON.parse(st.orig[SETTINGS] || '{}') || {}; } catch { s = {}; }
   s.renderer = P.renderer; s.quality = 'low'; s.v = Math.max(3, s.v || 0); /* (main.js moves a record without v onto Auto) */
   ls.set(SETTINGS, JSON.stringify(s));
 }
@@ -95,7 +102,7 @@ let live = null; /* (this load's pass: its Guard and Watch, stopped by an abort)
 function abort(st, why) {
   st.done = true; st.aborted = why; st.phase = 'done'; restore(st); save(st);
   if (live) live.dead = true;
-  if (banner) banner.querySelector('#gfxcmp-t').textContent = `Renderer comparison stopped: ${why}. Back to the hangar…`;
+  if (banner) banner.querySelector('#gfxcmp-t').textContent = `${NAME(st)} stopped: ${why}. Back to the hangar…`;
   setTimeout(() => location.reload(), 900);
 }
 
@@ -125,20 +132,24 @@ function showBanner(text, onStop) {
 export async function begin(api, opts = {}) {
   const S = window.__sky, st0 = load();
   if (st0) return resume(api);
-  if (api.state() !== 'hangar') { api.hint('Start the renderer comparison from the hangar'); return 'not in the hangar'; }
+  const kind = opts.kind === 'diag' ? 'diag' : 'compare', name = NAME({ kind });
+  if (api.state() !== 'hangar') { api.hint(`Start the ${name.toLowerCase()} from the hangar`); return 'not in the hangar'; }
   const specs = await fetchSpecs();
   if (!specs) { info('The comparison needs tools/test/parity_layers/specs.json (the deploy makes it; locally: python3 tools/test/parity_specs.py).'); return 'no specs'; }
   const bat = await battery();
   if (bat && bat.level < MIN_BATTERY && !bat.charging) { info(`The battery is at ${Math.round(bat.level * 100)}%. A nearly flat battery slows the tablet down and spoils the numbers: plug in the charger (or charge it above ${MIN_BATTERY * 100}%) and try again.`); return 'battery'; }
+  const steps = kind === 'diag' ? (await import('./gfxDiag.js')).STEPS : 0;
   const go = opts.yes || await new Promise((res) => {
-    const d = panel(`<h2 style="margin:0 0 8px">Renderer comparison</h2><p>Flies the same one-minute route over Midtown New York at Low quality, three times: Classic, New, Classic. The game restarts before each one. It takes about ${MINUTES} minutes; please don't touch the screen while it runs.</p><p>Your settings, vehicle and flight choices are put back at the end, even if it is stopped or the app is closed.</p><p style="opacity:.8">Battery: ${bat ? Math.round(bat.level * 100) + '%' + (bat.charging ? ', charging' : '') : 'unknown'}.</p>${btn('gfxcmp-go', 'Start', true)}${btn('gfxcmp-no', 'Cancel')}`);
+    const what = kind === 'diag' ? `<p>Holds a plane over Midtown New York at Low quality, first in New, then in Classic, and runs ${steps} short experiments (each a few seconds: drawing every frame, smaller canvases, parts of the world hidden or frozen, another draw order), plus a short flight. The game restarts before each renderer. It takes about ${DIAG_MINUTES} minutes; please don't touch the screen while it runs.</p>`
+      : `<p>Flies the same one-minute route over Midtown New York at Low quality, three times: Classic, New, Classic. The game restarts before each one. It takes about ${MINUTES} minutes; please don't touch the screen while it runs.</p>`;
+    const d = panel(`<h2 style="margin:0 0 8px">${name}</h2>${what}<p>Your settings, vehicle and flight choices are put back at the end, even if it is stopped or the app is closed.</p><p style="opacity:.8">Battery: ${bat ? Math.round(bat.level * 100) + '%' + (bat.charging ? ', charging' : '') : 'unknown'}.</p>${btn('gfxcmp-go', 'Start', true)}${btn('gfxcmp-no', 'Cancel')}`);
     d.querySelector('#gfxcmp-go').onclick = () => { d.remove(); res(true); }; d.querySelector('#gfxcmp-no').onclick = () => { d.remove(); res(false); };
   });
   if (!go) return 'cancelled';
-  const st = { v: 1, id: 'g' + Date.now().toString(36), started: new Date().toISOString(), orig: Object.fromEntries(SAVED.map((k) => [k, ls.get(k)])), i: 0, phase: 'load', passes: {}, log: [],
+  const st = { v: 1, kind, id: (kind === 'diag' ? 'd' : 'g') + Date.now().toString(36), started: new Date().toISOString(), orig: Object.fromEntries(SAVED.map((k) => [k, ls.get(k)])), i: 0, phase: 'load', passes: {}, log: [],
     pace: api.paceMode(), battery0: bat ? { pct: Math.round(bat.level * 100), charging: bat.charging } : null, auto: !!opts.yes };
   writePass(st); save(st);
-  api.hint('Restarting for the renderer comparison…'); setTimeout(() => location.reload(), 600);
+  api.hint(`Restarting for the ${name.toLowerCase()}…`); setTimeout(() => location.reload(), 600);
   return 'started';
 }
 function info(text) { const d = panel(`<p>${text}</p>${btn('gfxcmp-ok', 'OK', true)}`); d.querySelector('#gfxcmp-ok').onclick = () => d.remove(); }
@@ -151,14 +162,16 @@ async function fetchSpecs() {
 export async function resume(api) {
   const S = window.__sky, st = load(); if (!st) return null;
   if (st.done) return finished(api, st);
-  const P = PLAN[st.i];
-  const why = st.phase === 'fly' ? `the game stopped during pass ${P?.tag} (closed, crashed or put to sleep)` : Date.now() - (st.updated || 0) > STALE_MS ? 'the run was left unfinished' : !P ? 'no pass to run' : S.gfx.renderer !== P.renderer ? `pass ${P.tag} wanted ${P.renderer}, the game started ${S.gfx.renderer}` : null;
-  if (why) { abort(st, why); return null; }
+  const PLAN = planOf(st), P = PLAN[st.i];
+  const fell = S.gfx?.fellBack; /* (#672: the render core died on the last start and the game fell back to Classic) */
+  const why = fell && P?.renderer === 'new' ? `the render core died during pass ${P.tag}: ${String(fell.message || '').slice(0, 160)}${fell.layer ? ` (layer ${fell.layer})` : ''}`
+    : st.phase === 'fly' ? `the game stopped during pass ${P?.tag} (closed, crashed or put to sleep)` : Date.now() - (st.updated || 0) > STALE_MS ? 'the run was left unfinished' : !P ? 'no pass to run' : S.gfx.renderer !== P.renderer ? `pass ${P.tag} wanted ${P.renderer}, the game started ${S.gfx.renderer}` : null;
+  if (why) { if (P && !st.passes[P.tag]) st.passes[P.tag] = { renderer: P.renderer, error: why }; abort(st, why); return null; }
   st.phase = 'fly'; note(st, `${P.tag} start ${new Date().toISOString()}`); save(st);
   const ctx = (live = new Guard(api, P));
   const stop = (how = 'the Stop button') => { const s = load(); if (s && !s.done) { note(s, `${P.tag} stopped by hand (${how})`); if (ctx.watch) s.diag = ctx.watch.diagnose(`stopped from ${how}`); abort(s, `stopped from ${how}`); } };
   ctx.stop = stop; ctx.install();
-  showBanner(`Renderer comparison: pass ${st.i + 1} of ${PLAN.length} (${P.renderer === 'new' ? 'New' : 'Classic'}): starting`, () => stop());
+  showBanner(`${NAME(st)}: pass ${st.i + 1} of ${PLAN.length} (${P.renderer === 'new' ? 'New' : 'Classic'}): starting`, () => stop());
   /* (in the background: the numbers are spoilt and the app may be killed. The settings go back at once; back in front,
      a restart: the results in the hangar) */
   const hide = () => { const s = load(); if (!s || s.id !== st.id) return;
@@ -179,8 +192,8 @@ export async function resume(api) {
   const s = load(); if (!s || s.done || s.id !== st.id) return null; /* (stopped meanwhile) */
   s.passes[P.tag] = res; note(s, `${P.tag} done`);
   if (s.i + 1 < PLAN.length) { s.i++; s.phase = 'load'; writePass(s); save(s); }
-  else { s.phase = 'done'; s.done = true; s.finished = new Date().toISOString(); s.summary = summarise(s); restore(s); save(s); }
-  showBanner('Renderer comparison: restarting…', stop);
+  else { s.phase = 'done'; s.done = true; s.finished = new Date().toISOString(); s.summary = s.kind === 'diag' ? null : summarise(s); restore(s); save(s); }
+  showBanner(`${NAME(s)}: restarting…`, stop);
   setTimeout(() => location.reload(), 400);
   return res;
 }
@@ -188,7 +201,8 @@ export async function resume(api) {
 // ---------- one pass ----------
 async function runPass(api, st, P, ctx) {
   const S = window.__sky, t00 = performance.now(), isNew = S.gfx.renderer === 'new', out = { renderer: S.gfx.renderer, tag: P.tag };
-  const setText = (t) => { if (banner && !ctx.dead) banner.querySelector('#gfxcmp-t').textContent = `Renderer comparison: pass ${st.i + 1} of ${PLAN.length} (${isNew ? 'New' : 'Classic'}): ${t}`; };
+  const PLAN = planOf(st), diagRun = st.kind === 'diag', DG = diagRun ? await import('./gfxDiag.js') : null;
+  const setText = (t) => { if (banner && !ctx.dead) banner.querySelector('#gfxcmp-t').textContent = `${NAME(st)}: pass ${st.i + 1} of ${PLAN.length} (${isNew ? 'New' : 'Classic'}): ${t}`; };
   const alive = () => { if (ctx.dead) throw new Error('stopped'); };
   while (!(S.hangar && S.presets?.length && !document.getElementById('splash') && api.state() === 'hangar')) { alive(); if (performance.now() - t00 > HANGAR_MS) throw new Error(`the hangar did not come up in ${HANGAR_MS / 1000} s`); await sleep(100); }
   const specs = await fetchSpecs(); if (!specs) throw new Error('no parity layer specs (tools/test/parity_specs.py)');
@@ -197,6 +211,7 @@ async function runPass(api, st, P, ctx) {
   if (isNew) { await S.gfx.core.ready; if (!S.gfx.core.loop) throw new Error('the render core did not start: ' + S.gfx.core.failed); }
   { const L = await import('./gfx/layers.js'); await import('./gfx/layers/index.js'); ids = L.layerDefs().filter((d) => d.views.includes('flight')).map((d) => d.id); }
   out.layers = ids;
+  if (DG && isNew) DG.trackOrders(S.gfx.core.loop.gfx); /* (the diagnostic's draw-order experiments: every drawable's order from now on, before the flight's layers are made) */
   const up = isNew ? new S.diag.constructor(S.gfx.core.gl).up : S.diag.up; /* (uploads: the Diag counts the game's context; in New the core's, counted the same way by a Diag made on it) */
   // a stock plane (the first preset that is a plane), the player's vehicle saved in st.orig
   const plane = S.presets.find((d) => { try { const a = S.analyze(d); return !a.car && !a.boat && !a.heli && !a.rocket && !a.bike; } catch { return false; } }) || S.presets[0];
@@ -206,13 +221,13 @@ async function runPass(api, st, P, ctx) {
   const tGo = performance.now(); S.startFlight(CFG);
   let F = null; while (!(F = S.F)) { alive(); if (performance.now() - tGo > LOAD_MS) throw new Error(`no flight ${LOAD_MS / 1000} s after its start`); await frames(); }
   const route = makeRoute(F.world); out.route = route.info;
-  const fly = { mode: 'hold', t0: 0, T: route.T, seg: null, pace: null };
+  const fly = { mode: 'hold', t0: 0, T: route.T, seg: null, pace: null, holdT: DG ? DG.A_T : 0 }; /* (the diagnostic: held at its first pose from the start) */
   const ac = F.ac, step0 = ac.step;
   const W = (ctx.watch = new Watch(S, api, ctx, st, P, F, ac, route, fly, setText, out));
   ac.damage = () => {}; /* (the run's flights only: this aircraft) */
-  ac.step = function (dt, env) { W.steps++; step0.call(this, dt, env); pose(ac, route, fly.mode === 'run' ? Math.min(route.T, F.t - fly.t0) : 0, fly.mode !== 'run'); };
+  ac.step = function (dt, env) { W.steps++; step0.call(this, dt, env); pose(ac, route, fly.mode === 'run' ? Math.min(route.T, F.t - fly.t0) : fly.holdT || 0, fly.mode !== 'run'); }; /* (holdT: the diagnostic's poses) */
   W.wrapped = ac.step; W.start(tGo);
-  pose(ac, route, 0, true);
+  pose(ac, route, fly.holdT, true);
   let M = null, R = null;
   try {
     R = isNew ? null : await restrictClassic(F, ids, specs);
@@ -228,14 +243,15 @@ async function runPass(api, st, P, ctx) {
     /* (the preps on a paused flight, as parity.py runs them: the city's settles only once nothing moves; the Watch
        leaves this pause alone, PREP_MS bounds each prep) */
     W.prepPause = true; F.paused = true;
-    let prep; try { prep = await runPreps(specs, ids, (id, i, n) => { W.prep = id; setText(`warming up: preparing ${i} of ${n}`); }); } finally { W.prep = null; F.paused = false; W.prepPause = false; }
+    let prep; try { prep = diagRun ? { ms: 0, by: {}, long: [], skipped: ['all: the diagnostic'] } : await runPreps(specs, ids, (id, i, n) => { W.prep = id; setText(`warming up: preparing ${i} of ${n}`); }); } finally { W.prep = null; F.paused = false; W.prepPause = false; }
     alive();
     if (prep.long.length) note(st, `${P.tag} preps let go after ${PREP_MS / 1000} s: ${prep.long.join(', ')}`);
     setText('warming up'); const t0 = performance.now(); while (performance.now() - t0 < WARM_S * 1000) { alive(); await frames(); }
     out.warm = M.warm.take(); out.warm.prep_ms = prep.ms; out.warm.preps = prep.by; out.warm.prep_long = prep.long; out.warm.prep_skipped = prep.skipped; M.warm = null;
     if (R) { R.learn(); out.restrict = R.info; }
-    const player = api.paceMode(), segs = player === 'off' ? [['P', 'off']] : [['P', player], ['O', 'off']];
+    const player = api.paceMode(), segs = diagRun ? [] : player === 'off' ? [['P', 'off']] : [['P', player], ['O', 'off']];
     out.seg = {};
+    if (DG) { S.pacer.mode = 'off'; try { out.diag = await DG.experiments({ S, F, route, fly, W, ctx, R, isNew, up, setText, alive, ids }); } finally { S.pacer.mode = player; } }
     for (const [k, mode] of segs) {
       if (k !== 'P') { fly.mode = 'hold'; W.phase = 'hold'; setText('back to the start'); const t1 = performance.now(); while (performance.now() - t1 < REHOLD_S * 1000) { alive(); await frames(); } }
       S.pacer.mode = mode; fly.seg = k; fly.pace = mode; setText(`flying the route 0 of ${Math.round(route.T)} s (pacing ${mode})`);
@@ -328,6 +344,9 @@ class Watch {
     if (now - this.secAt >= 1000) { this.sec = { steps: this.steps - this.s0, frames: this.frames - this.f0, raf: this.raf - this.r0, ms: Math.round(now - this.secAt) }; this.s0 = this.steps; this.f0 = this.frames; this.r0 = this.raf; this.secAt = now; }
     const blocked = now - this.prevTick > 1000; this.prevTick = now; /* (the main thread held (a prep's long loop): not a stall of the clock) */
     if (document.hidden) { this.progAt = now; return; } /* (hidden: resume's handler stops the run) */
+    /* (New: the render core died (gfx/mode.js core.dead, #672: the game then restarts into Classic): a failed pass, its
+       reason, never a restart taken for progress) */
+    const dead = S.gfx?.core?.dead; if (dead) return ctx.fail(`the render core died: ${String(dead.message || dead).slice(0, 160)}${dead.tag ? ` (layer ${dead.tag})` : ''}`, this.diagnose('core dead'));
     if (S.F !== F || F.ac !== this.ac) return ctx.fail(S.F !== F ? 'the flight ended or was replaced' : "the flight's aircraft was replaced", this.diagnose('replaced'));
     if (this.prepPause) { this.progAt = this.stepAt = now; this.lastSteps = this.steps; ctx.closeDialogs(); }
     else if (!F.warm) {
@@ -372,8 +391,13 @@ const note2 = (st, line) => { const s = load(); if (!s || s.id !== st.id || s.do
 // ---------- Classic restricted to New's layers (see the top) ----------
 async function restrictClassic(F, ids, specs) {
   const S = window.__sky, T3 = S.THREE, SP = specs.layers || {}, want = new Set(ids), keep = new Set(ids);
-  const parts = Object.entries(SP).filter(([id, v]) => v.owner && want.has(id)).map(([id, v]) => ({ id, owner: v.owner, keep: (0, eval)(v.keep) }));
+  const allParts = Object.entries(SP).filter(([id, v]) => v.owner && want.has(id)).map(([id, v]) => ({ id, owner: v.owner, keep: (0, eval)(v.keep) }));
+  let parts = allParts;
   for (const p of parts) keep.add(p.owner);
+  /* (the diagnostic: layers hidden for one experiment, hide(set), and back, hide(null): the owners this hid shown again,
+     the children it took off the camera's layers given their masks back) */
+  let gone = null; const hidO = new Set(), offM = new Map();
+  const regroup = () => { want.clear(); keep.clear(); for (const id of ids) if (!gone?.has(id)) { want.add(id); keep.add(id); } parts = allParts.filter((p) => want.has(p.id)); for (const p of parts) keep.add(p.owner); };
   const info = { owners: [], hidden: [], parts: parts.map((p) => p.id), stand_ins: [], befores: [], learnt: 0, runs: 0, ms: 0, max_ms: 0 };
   for (const id of ids) {
     const v = SP[id]; if (!v) continue;
@@ -395,10 +419,10 @@ async function restrictClassic(F, ids, specs) {
     if (S.F !== F) return; const t0 = performance.now(); const hidden = new Set(), seen = new Set();
     for (const [o, k] of owners()) {
       seen.add(k);
-      if (!keep.has(k)) { if (o.visible) o.visible = false; hidden.add(k); continue; }
+      if (!keep.has(k)) { if (o.visible) { o.visible = false; if (gone) hidO.add(o); } hidden.add(k); continue; }
       /* (several parts of one owner shown: a child kept if any of them keeps it, as parity.py) */
       const wp = want.has(k) ? [] : parts.filter((p) => p.owner === k);
-      if (wp.length) for (const c of o.children) if (c.layers.mask !== 1 << 30 && !wp.some((p) => p.keep(c, F))) off(c);
+      if (wp.length) for (const c of o.children) if (c.layers.mask !== 1 << 30 && !wp.some((p) => p.keep(c, F))) { if (gone) c.traverse((y) => { if (!offM.has(y)) offM.set(y, y.layers.mask); }); off(c); }
       const sm = stems.get(k); if (sm?.size) o.traverse((x) => { if (x !== o && x.layers.mask !== 1 << 30 && sm.has(stem(x.name))) off(x); });
     }
     const ms = performance.now() - t0; info.runs++; info.ms += ms; info.max_ms = Math.max(info.max_ms, ms);
@@ -410,6 +434,7 @@ async function restrictClassic(F, ids, specs) {
   const before = new Set(); for (const [o, k] of owners()) if (keep.has(k)) o.traverse((x) => { if (x.layers.mask === 1 << 30) before.add(x); });
   return {
     info,
+    hide(set) { gone = set?.size ? new Set(set) : null; if (!gone) { for (const o of hidO) o.visible = true; for (const [y, m] of offM) y.layers.mask = m; hidO.clear(); offM.clear(); } regroup(); apply(); },
     learn() { for (const [o, k] of owners()) { if (!keep.has(k)) continue; o.traverse((x) => { if (x !== o && x.layers.mask === 1 << 30 && !before.has(x) && x.name) { let s = stems.get(k); if (!s) stems.set(k, (s = new Set())); s.add(stem(x.name)); } }); }
       info.learnt = [...stems.values()].reduce((n, s) => n + s.size, 0); info.stems = Object.fromEntries([...stems].map(([k, s]) => [k, [...s].slice(0, 12)])); apply(); },
     stop() { clearInterval(timer); info.ms = Math.round(info.ms); info.max_ms = r1(info.max_ms); },
@@ -493,8 +518,8 @@ class Meter {
   uninstall() { for (const u of this.undo || []) u(); this.undo = []; }
   flying() { const F = this.S.F; return !!F && !F.warm && !F.paused && !document.hidden; }
   onBegin(now) {
-    const dt = this.prevNow == null ? null : now - this.prevNow; this.prevNow = now;
-    if (dt == null || dt > 1000 || !this.flying()) { this.prev = null; return; }
+    const dt = this.prevNow == null ? null : now - this.prevNow; this.prevNow = now; this.curNow = now;
+    if (dt == null || dt > 1000 || !this.flying()) { this.prev = null; if (this.seg) this.seg.lastDrawn = null; return; }
     if (this.warm) this.warm.add(dt);
     const g = this.seg; if (g && this.prev) g.interval(dt, this.prev);
   }
@@ -507,6 +532,9 @@ class Meter {
       fb: FB.frame?.by, sub: sb, t: g.clock() };
     this.upB = upB; this.upN = upN; this.shN = SHADERS.n; this.progN = cs?.programs ?? 0;
     g.frame(r, this.S); this.prev = r;
+    /* (drawn frames, G1: New's page frames the core skipped are no picture; a drawn frame's interval runs from the drawn
+       frame before it. Classic draws every frame) */
+    if (!this.isNew || cs?.rendered !== 0) { if (g.lastDrawn != null && this.curNow - g.lastDrawn < 1000) g.ddt.push(this.curNow - g.lastDrawn); g.lastDrawn = this.curNow; }
     // (New: the after-culling counts one frame in 30, the core's own test: off again the next frame, it costs per drawable)
     if (this.isNew) { const gx = this.S.gfx.core.loop?.gfx; if (this.n % 30 === 0) gx?.statsConfig({ culled: true }); else if (this.n % 30 === 1) { if (cs && cs.visible >= 0) g.vis.push(cs.visible); gx?.statsConfig({ culled: false }); } }
     this.n++;
@@ -521,7 +549,7 @@ class Seg {
   constructor(k, mode, route, clock, isNew, S, up) {
     Object.assign(this, { k, mode, route, clock, isNew, S, up0: { n: up.n, b: up.b }, up, t0: performance.now() });
     this.dt = []; this.js = []; this.rd = []; this.step = []; this.prep = []; this.st = []; this.calls = []; this.tris = []; this.lay = []; this.cpu = []; this.app = []; this.ren = []; this.lat = []; this.pend = [];
-    this.vis = []; this.top = []; this.marks = []; this.next = 0; this.res = []; this.notRendered = 0; this.dev = 0; this.ground = []; this.city = [];
+    this.ddt = []; this.lastDrawn = null; this.vis = []; this.top = []; this.marks = []; this.next = 0; this.res = []; this.notRendered = 0; this.dev = 0; this.ground = []; this.city = [];
     this.skip0 = isNew ? S.gfx.core.stats?.skipped ?? 0 : null;
   }
   frame(r, S) {
@@ -552,6 +580,7 @@ class Seg {
     return {
       pace: this.mode, seconds: r1(secs), frames: this.dt.length, route_s: r1(this.route.T),
       dt_p50: p(this.dt, 0.5), dt_p90: p(this.dt, 0.9), dt_p99: p(this.dt, 0.99), dt_max: r1(this.dt.length ? Math.max(...this.dt) : null), fps: r1(this.dt.length / Math.max(1e-3, this.dt.reduce((a, b) => a + b, 0) / 1000)),
+      drawn_fps: r1(this.ddt.length / Math.max(1e-3, this.ddt.reduce((a, b) => a + b, 0) / 1000)), drawn: this.ddt.length, ddt_p50: p(this.ddt, 0.5), ddt_p90: p(this.ddt, 0.9), ddt_max: r1(this.ddt.length ? Math.max(...this.ddt) : null),
       vsync_ms: Tv, over2: over(2), over3: over(3), over5: over(5), vs: [D.vs_1, D.vs_2, D.vs_3, D.vs_4, D.vs_5p],
       js_p50: p(this.js, 0.5), js_p90: p(this.js, 0.9), step_p50: p(this.step, 0.5), step_p90: p(this.step, 0.9), prep_p50: p(this.prep, 0.5), stream_p50: p(this.st, 0.5),
       render_p50: p(this.rd, 0.5), render_p90: p(this.rd, 0.9),
@@ -579,7 +608,8 @@ function device(S, isNew) {
 // ---------- the results ----------
 // the rows of the table: [label, field, how to read N against the Classics]
 const ROWS = [
-  ['Frame interval p50 (ms)', 'dt_p50'], ['Frame interval p90', 'dt_p90'], ['Frame interval p99', 'dt_p99'], ['Frame interval max', 'dt_max'],
+  ['Drawn frames per second', 'drawn_fps'], ['Drawn-frame interval p50 (ms)', 'ddt_p50'], ['Drawn-frame interval p90', 'ddt_p90'], ['Drawn-frame interval max', 'ddt_max'],
+  ['Page frames per second', 'fps'], ['Page-frame interval p50 (ms)', 'dt_p50'], ['Page-frame interval p90', 'dt_p90'], ['Page-frame interval p99', 'dt_p99'], ['Page-frame interval max', 'dt_max'],
   ['Intervals over 2 refreshes', 'over2'], ['Intervals over 3 refreshes', 'over3'], ['Intervals over 5 refreshes', 'over5'],
   ['Main-thread JS per frame p50', 'js_p50'], ['Main-thread JS per frame p90', 'js_p90'], ['  game step p50', 'step_p50'], ['  streaming p50', 'stream_p50'],
   ['  render call p50', 'render_p50'], ['  render call p90', 'render_p90'], ['  layer updates p50 (New)', 'layers_p50'], ['  core packet p50 (New)', 'core_apply_p50'], ['  Filament render p50 (New)', 'core_render_p50'],
@@ -605,17 +635,27 @@ function summarise(st) {
 // the event and the record a local run saves: everything but the warm-up's raw arrays (there are none) and the log
 export function result(st) {
   const P = {}; for (const [k, p] of Object.entries(st.passes || {})) P[k] = p;
-  return { v: 1, id: st.id, started: st.started, finished: st.finished || null, aborted: st.aborted || null, restored: !!st.restored, order: PLAN.map((p) => p.tag), pace_player: st.pace, battery_start: st.battery0, summary: st.summary || summarise(st), passes: P, log: st.log,
+  return { v: 1, kind: st.kind || 'compare', id: st.id, started: st.started, finished: st.finished || null, aborted: st.aborted || null, restored: !!st.restored, order: planOf(st).map((p) => p.tag), pace_player: st.pace, battery_start: st.battery0, summary: st.kind === 'diag' ? null : st.summary || summarise(st), passes: P, log: st.log,
     diag: st.diag || null, beat: st.aborted ? st.beat || [] : null };
 }
-function finished(api, st) {
+async function finished(api, st) {
   const S = window.__sky, R = result(st);
   if (!st.sent) {
     st.sent = S.analytics?.on ? 'sent' : 'not sent (analytics off here: a local or automated page, or Settings > Privacy)';
-    if (S.analytics?.on) { try { S.analytics.capture('gfx_compare', R); S.analytics.flush(); } catch (e) { st.sent = 'failed: ' + e.message; } }
+    if (S.analytics?.on) { try { S.analytics.capture(st.kind === 'diag' ? 'gfx_diag' : 'gfx_compare', R); S.analytics.flush(); } catch (e) { st.sent = 'failed: ' + e.message; } }
     save(st);
   }
   banner?.remove(); banner = null; shield?.remove(); shield = null;
+  if (st.kind === 'diag') {
+    let html; try { html = (await import('./gfxDiag.js')).resultsHtml(R, esc); } catch (e) { html = `<p>results: ${esc(e.message)}</p>`; }
+    const d = panel(`<h2 style="margin:0 0 6px">${st.aborted ? 'Renderer diagnostics: STOPPED' : 'Renderer diagnostics: DONE'}</h2>
+      ${st.aborted ? `<p style="color:#f9b">${esc(st.aborted)}. Your settings are back as they were${st.restored ? '' : ' (not yet: restart the game)'}.</p>` : '<p>Your settings and vehicle are back as they were.</p>'}
+      <p style="opacity:.8;font-size:12px">results ${st.sent} · run ${st.id} · ${VERSION} ${COMMIT}</p>
+      ${st.diag ? `<pre style="white-space:pre-wrap;font-size:12px;opacity:.9">${esc(Object.entries(st.diag).map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join('\n'))}</pre>` : ''}
+      ${html}${btn('gfxcmp-close', 'Close', true)}`);
+    d.querySelector('#gfxcmp-close').onclick = () => { d.remove(); ls.set(KEY, null); };
+    return R;
+  }
   const segs = Object.keys(R.summary.compare || {}), f = (v) => (v == null ? '–' : typeof v === 'number' ? String(v) : String(v));
   const passes = R.passes, cell = 'style="padding:3px 8px;text-align:right;border-bottom:1px solid #334"', head = 'style="padding:3px 8px;text-align:right;border-bottom:1px solid #667"';
   const table = (k) => `<h3 style="margin:14px 0 4px">${k === 'P' ? `With your frame pacing (${passes.C1?.seg?.P?.pace ?? st.pace})` : 'Frame pacing Off'}</h3><table style="border-collapse:collapse;width:100%;font-size:13px"><tr><th style="text-align:left">${''}</th><th ${head}>C1</th><th ${head}>N</th><th ${head}>C2</th><th ${head}>N / mean C</th></tr>` +

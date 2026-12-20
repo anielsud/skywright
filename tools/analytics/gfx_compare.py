@@ -15,7 +15,8 @@ import argparse, json, os, sys, urllib.request
 
 ENV = os.path.expanduser('~/.config/skywright/posthog.env')
 ROWS = [
-    ('Frame interval p50 (ms)', 'dt_p50'), ('Frame interval p90', 'dt_p90'), ('Frame interval p99', 'dt_p99'), ('Frame interval max', 'dt_max'), ('Frames per second', 'fps'),
+    ('DRAWN frames per second', 'drawn_fps'), ('Drawn-frame interval p50 (ms)', 'ddt_p50'), ('Drawn-frame interval p90', 'ddt_p90'), ('Drawn-frame interval max', 'ddt_max'),
+    ('Page frames per second', 'fps'), ('Page-frame interval p50 (ms)', 'dt_p50'), ('Page-frame interval p90', 'dt_p90'), ('Page-frame interval p99', 'dt_p99'), ('Page-frame interval max', 'dt_max'),
     ('Intervals over 2 refreshes', 'over2'), ('Intervals over 3 refreshes', 'over3'), ('Intervals over 5 refreshes', 'over5'),
     ('Main-thread JS per frame p50', 'js_p50'), ('Main-thread JS per frame p90', 'js_p90'), ('  game step p50', 'step_p50'), ('  game step p90', 'step_p90'), ('  between step and draw p50', 'prep_p50'), ('  streaming p50', 'stream_p50'),
     ('  render call p50', 'render_p50'), ('  render call p90', 'render_p90'), ('  layer updates p50 (New)', 'layers_p50'), ('  layer updates p90 (New)', 'layers_p90'),
@@ -45,19 +46,19 @@ def creds():
     return key, proj, os.environ.get('POSTHOG_HOST', 'https://eu.posthog.com')
 
 
-def latest(device):
+def latest(device, event='gfx_compare'):
     key, proj, host = creds()
     who = f"AND distinct_id = '{device.replace(chr(39), '')}'" if device else ''
-    q = f"SELECT distinct_id, timestamp, properties FROM events WHERE event = 'gfx_compare' {who} ORDER BY timestamp DESC LIMIT 1"
+    q = f"SELECT distinct_id, timestamp, properties FROM events WHERE event = '{event}' {who} ORDER BY timestamp DESC LIMIT 1"
     req = urllib.request.Request(f'{host}/api/projects/{proj}/query/', method='POST', data=json.dumps({'query': {'kind': 'HogQLQuery', 'query': q}}).encode(),
                                  headers={'Authorization': f'Bearer {key}', 'Content-Type': 'application/json'})
     with urllib.request.urlopen(req, timeout=60) as r:
         rows = json.load(r).get('results', [])
     if not rows:
-        sys.exit('no gfx_compare event' + (f' from {device}' if device else ''))
+        sys.exit(f'no {event} event' + (f' from {device}' if device else ''))
     did, ts, props = rows[0]
     p = json.loads(props) if isinstance(props, str) else props
-    print(f'# gfx_compare from {did} at {ts}\n')
+    print(f'# {event} from {did} at {ts}\n')
     return p
 
 
@@ -106,6 +107,13 @@ def report(R, longest=False):
         print('New layers:', ', '.join(P['N'].get('layers') or []))
     print()
     segs = sorted({k for p in P.values() for k in (p.get('seg') or {})})
+    for p in P.values():  # (events before G1's drawn-frame rows: drawn frames per second worked out from the skipped count; intervals unknown)
+        for g in (p.get('seg') or {}).values():
+            if g.get('drawn_fps') is None and g.get('fps') is not None:
+                g['drawn_fps'] = round(g['fps'] * (1 - (g.get('skipped') or 0) / max(1, g.get('frames') or 1)), 1)
+                g['drawn_derived'] = True
+    if any(g.get('drawn_derived') for p in P.values() for g in (p.get('seg') or {}).values()):
+        print('(this event predates the drawn-frame rows: DRAWN frames per second is page fps x (1 - skipped / frames); the drawn-frame intervals are not known)\n')
     for k in segs:
         g = {t: ((P.get(t) or {}).get('seg') or {}).get(k) or {} for t in ('C1', 'N', 'C2')}
         title = f"Route with the player's pacing ({g['C1'].get('pace')})" if k == 'P' else 'Route with pacing Off'

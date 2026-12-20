@@ -330,3 +330,151 @@ Open (not fixed here):
 7. **The noise floor itself is fragile across launches when the plan differs**: a Classic launch that shot fewer
    poses before a pose reached another state there (95 of 255 apart at the NYC street pose at sunset: near buildings
    not built). `parity_all.py`'s noise launch now repeats side a's full plan for every pose with a failure.
+
+## G1: why New is not faster on the tablet (2026-12-19)
+
+The first complete tablet comparison (run gmxv23hj2, SM-X210, Adreno 619, 1919x1159, Low, NYC route, pacing Off; read
+with `python3 tools/analytics/gfx_compare.py --device d-091c33845a491baa`):
+
+| | Classic C1 / C2 | New |
+|---|---|---|
+| Page frames per second | 18.5 / 18.4 | 30.6 |
+| Frames the core skipped | - | 1331 of 2032 |
+| **Frames drawn per second** | 18.5 / 18.4 | **10.6** |
+| Main-thread JS per frame p50 | 16.8 / 16.5 ms | 14.2 ms (layer updates 6.5, core 0.8) |
+| GPU backlog p50 | 248 / 245 ms (fence) | 14 ms |
+| Start to flying | 26.8 / 28.5 s | 23.9 s |
+
+New drew about 0.57x Classic's pictures. The owner saw it as choppier while the on-screen readout showed more fps: the
+readout counted page frames. **Fixed here:** every frame-rate consumer in New mode now counts frames the core drew
+(below).
+
+### What is known
+
+**The frame skipper (suspect a).** Filament's `Renderer::beginFrame` (latency 2, `FrameSkipper`) skips a frame when
+the fence of the frame before last has not signalled. On WebGL the fence state it reads is what its last driver tick
+saw, and that tick runs inside `Engine::execute` at the end of the previous `sg_frame` (single-threaded build), so the
+question it asks at frame N+1 is "had the GPU finished frame N-1 by the end of page frame N?". On the Mac (glprobe,
+below) a fence reads signalled one rAF after it is made, 60 of 60 times, and the skipper skipped 0 frames in 5 s at
+both poses. When the GPU is the limit and its frame time G is longer than the page interval T, latency 2 keeps one
+frame queued behind the one the GPU is drawing, so the GPU should not idle and drawn fps is about 1000 / G. Read that
+way the tablet's 10.6 drawn fps means **about 94 ms of GPU per drawn frame in New against about 54 ms in Classic**
+(Classic GPU-bound with a 245 ms queue): 1.7x. That reading holds only if the tablet's fence status is not much later
+than the Mac's; if it is (Chrome's GPU process on Android), the skipper idles the GPU and New's GPU frame is cheaper
+than 94 ms. The diagnostic's `A filament` / `A always` / `A pending2` / `A pending3` / `A flush` rows decide it.
+
+**But on the Mac the skipper is over-cautious under GPU load** (`gfx/test/frame.html`, its new FRAME_POLICY checks;
+a full-screen quad of 1,500 shader iterations per pixel, two runs agreeing): with Filament's skipper 39 frames drawn
+per second (13 of 40 skipped); drawing every frame Filament declined (39 of 40 declined, all drawn) 57-59 per second,
+`pending` 3 53-54, and in every mode the core's own fences never had more than one frame pending (backlog 1). So the
+GPU had room for about 50% more pictures than Filament let it draw, with no added queue. Why Filament's fence reads
+unfinished while the core's (polled at the end of the same `sg_frame`) reads finished is not traced; Filament's
+second skip rule (`engine.skip_frame_when_cpu_ahead_of_display`, on by default) needs display-present times WebGL
+does not give, so it should not fire. (The core's `gpuMs`, a timer query round render and execute, doubles when
+every frame is drawn: it includes waiting behind the previous frame, so it is not a per-frame cost.) Whether the
+tablet behaves the same is what `A always` / `A pending2` against `A filament` show; if it does, FRAME_POLICY
+`pending` 2 (Filament's own depth, on the core's fences) is the default to adopt.
+
+Skipped page frames are not free: each runs the game step and every layer's update (6.5 ms) and sends a packet that
+draws nothing. If the skipper is right, a candidate fix is to ask before the layers' updates whether the core will
+draw (the core can answer from its own fences, as FRAME_POLICY's `pending` mode does) and skip the updates on frames it
+will not draw.
+
+**GL command stream (suspect e), Mac, one steady frame** (`tools/gfx/glprobe.py`): Filament draws one pass straight
+into the default framebuffer: no render target, blit, resolve, MSAA renderbuffer, depth pre-pass, structure pass or
+read-back. One `clearBufferfv` colour + depth, and `invalidateFramebuffer(DEPTH)` at the end (good on a tiled GPU;
+Classic has none). 203 GL draws (Filament culls the 446 submitted to the visible ones), 27 programs; Classic 242 draws,
+37 programs. Two `fenceSync` per frame (the skipper's and the core's stats fence), four zero-timeout polls, one timer
+query begun (the tablet has no timer extension). **Nothing unrequested: no fix.**
+
+**Uploads (suspect b), Mac, per frame:** New about 76 calls and 207 KB against Classic's 16 and 66 KB. Of New's:
+Filament's per-object uniform buffer (106 KB orphaned with `bufferData`, then 51 KB `bufferSubData`), about 42
+material-instance uniform buffers of 0.4-1.1 KB (18 from `world.flora.group`: the wind's clock `FOG.uTime` in the
+`wind` parameter, per variant; 13 from `F.ac.root`: `navTime` in `nav`; water 4, crew 2, decks 2, sky 1, pattern and
+helicopter traffic 1 each), and 20-28 float-texture instance tables from `traffic.cars` (13 KB), of which 8-10 were
+byte-identical to the frame before (parked and waiting cars). `frame.globals` fans out nothing (the uniform route only
+sends changes). Classic's uploads are three's per-draw `uniform*` calls (about 380), which are not counted as uploads.
+Note: `src/diag.js` counts a `texSubImage2D` as width x height x 4 bytes whatever the format, so float-texture uploads
+(New's instance tables, Classic's batched-mesh matrices) are under-counted 4x in both modes' MB/s; not changed here
+(it would change the meaning of an existing analytics field).
+
+**Triangles and vertex cost (suspect c), Mac, after culling** (`start35`, New after the core's frustum test against
+Classic's `renderer.info`, Classic not restricted): New 1.09M triangles in 203 draws against Classic's 1.60M in 262.
+Per family New draws about Classic's or fewer, except **`traffic.cars`: 94.5k against 26k** (New's car tiles have one
+box each, no per-car culling; Classic's batched mesh culls per car) with an alpha-tested (`discard`) material, and
+the canopy (20k against 0.1k, unexplained: Classic may draw it under another owner). Bytes per vertex: buildings 26.8
+average (16 or 32) against 20.9; the vehicle and the airport's models 116 (five float4 custom values, all float32)
+against 80 and 43; terrain 12 against 32; the rest about equal. Vertex-stage texture reads: `building_low` 7 (the
+instance record), `vehicle_low` 4 (the part matrix), `inst_std_low` 4, `veg_low` 3, `crowd_low` 4 + 4 (pose texture),
+`road_low` 3 plus up to about 20 per-line record reads, terrain and water 0. On this GPU the vertex stage re-runs per
+screen tile, so the building record reads (7 per vertex) and the car tiles' unculled triangles are the vertex-side
+suspects.
+
+**Draw order (suspect d).** The channels are Classic's order: the opaque world (8), water (16), ground (24), the sky
+last of the opaque draws (47), then blended. Within a channel Filament sorts by priority, then coarse depth front to
+back, then material. Not confirmed from the GL stream that the sky draws last (draws were not mapped to layers).
+
+### What the diagnostic decides
+
+Settings > Developer > **Renderer diagnostics** (src/gfxDiag.js through gfxCompare.js's run; result:
+`python3 tools/analytics/gfx_diag.py --device <id>`). New, then Classic restricted to New's layers; each experiment
+toggles one thing, settles 1.5 s and measures 5 s (pose A: 20 s along the route, 150 m over Sixth Avenue; pose B:
+35 m at its start; route: its first 10 s):
+
+| Experiment | Decides |
+|---|---|
+| A filament / always / pending2 / pending3 / flush (New) | Whether the skipper is right. Equal drawn fps: it is, and ms per drawn frame is New's GPU frame. `always` or `pending2` clearly higher: over-cautious; then `pending2` (same depth, the core's fences), `pending3` (latency 3) or flush is the fix to adopt, weighed against the backlog (input latency) it adds |
+| 1/2 and 1/4 of the pixels (both) | Fragment-bound (ms per drawn frame falls in proportion) or vertex / upload / per-draw bound (barely moves): splits c from d, in each renderer |
+| hide ground, city, flora, traffic, vehicle, water and sky (both) | Each family's share of the GPU frame, New against Classic: where New's extra ~40 ms is |
+| freeze all / traffic / vehicle / flora updates (New) | What the per-frame uploads (uniform buffers, instance tables) cost the GPU and the CPU |
+| ground first, sky first (New) | What draw order is worth on this GPU (Classic's tuning: ground late cut fragments by about 25%) |
+| A always again, A filament again, A again | Drift over the run (thermal, streaming); the hide, freeze and order rows are read against the mean of the two baselines |
+| B, B always, B 1/2 px; route filament / always | The same at street level and moving |
+
+The whole run takes about 7 minutes on the tablet's start times (two starts, 39 experiments, the restart back). Run
+locally end to end: `python3 tools/test/gfxcompare.py --diag --tablet --kill` (touch-started, settings restored byte
+for byte, a Chrome killed mid-pass recovered by the watchdog). Its Mac numbers say nothing about the tablet's GPU (the
+emulated tablet's CPU is throttled 4x, so every experiment there is CPU-bound); the run holds the resolution governor
+still and starts at pose A so the canvas and the streaming do not move under the experiments.
+
+The attribution rows run with every frame drawn (`always`), so the browser paces the page to the GPU and the deltas
+read as GPU ms; each row also reports page fps, drawn-frame intervals, backlog in frames and the fence's latency, JS,
+the core's time and uploads per frame, so a row that turns out CPU-bound shows as such.
+
+### Candidate fixes and expected effect
+
+- **Traffic cars:** per-car culling (or smaller tiles) in `traffic.js`: about 65-70k fewer triangles per frame at the
+  street pose, more with masked `discard` fragments off-screen; worth it if `hide traffic` shows a large share.
+- **Building instance record in the vertex stage** (7 reads per vertex, 26.8 B per vertex): pass the record's
+  per-instance values as attributes or pack them into fewer texels, if `1/4 px` barely moves the frame and `hide city`
+  is large.
+- **Per-frame uniform-buffer uploads** (flora's wind clock, the vehicle's nav clock: 31 instance uniform buffers a
+  frame): move the clocks to a per-view slot (as the crowd's is, `globals.glsl`) so instances are touched only on
+  change; needs the materials re-baked and parity re-checked; worth it if `freeze flora` / `freeze vehicle` move the
+  GPU frame, not only the CPU.
+- **Skipped frames' JavaScript:** skip the layers' updates on page frames the core will not draw (6.5 ms each), if the
+  skipper is right.
+- **The skipper:** FRAME_POLICY `pending` 3 (or `always`) by default, if `always` draws clearly more.
+- **Draw order:** adopt the better of the order rows if one wins by more than the drift.
+
+### Fixed here
+
+- **Frames drawn, not page frames, in New mode** (`src/main.js`, `src/pacer.js`): the on-screen fps readout and
+  `perf.fps` (also in `flight_end` and the analytics events that carry `fps`), the resolution governor (`governPerf`:
+  its EMA, slow/fast timers and hitch test run per drawn frame on drawn intervals), the flight's frame counts
+  (`F.frames`, `F.fpsLow`), `flight_perf`'s frame times (`ms`: drawn-frame intervals; new fields `drawn_frames`,
+  `undrawn_frames` in New), the hangar's `hangar_perf` (a skipped frame is not a drawn one) and the pacer's Steady
+  hold (timed from the last drawn frame, `Pacer.undrawn`). Classic is unchanged (every frame drawn). Not changed:
+  diag.js's timeline fields in `flight_perf` (`vs_*`, `tail`, `idle`, hitches) still describe page rAF intervals; the
+  pacer's Smooth mode still has no GPU queue to look at in New (its fence is the game's context's; New's context is the
+  core's).
+- **The comparison and the diagnostic report drawn frames first**: drawn frames per second and drawn-frame interval
+  p50/p90/max are rows of `gfx_compare` (and `tools/analytics/gfx_compare.py`, which works the drawn rate out from
+  the skipped count for older events), and columns of every `gfx_diag` experiment.
+- **`traffic.cars` and every user of `traffic.js`'s `Inst` no longer re-send instance records identical to the last
+  ones sent** (8-10 of about 20 float-texture uploads a frame on the Mac).
+- **A dead core** (#672's `core.dead`) fails the comparison's or the diagnostic's pass with the reason, instead of the
+  restart into Classic being taken for the next pass.
+- **Core: FRAME_POLICY** (`gfx/core/frame_policy.inl`, INTERFACE.md): draw a frame Filament declined (`always`), or
+  draw while fewer than K of the core's frame fences are pending (`pending`); `stats.declined` counts Filament's
+  refusals apart from `stats.skipped` (frames not drawn). Default unchanged (Filament's).
