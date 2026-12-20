@@ -38,11 +38,14 @@
 // the end of each experiment; the canvas, the layers' visibility, the frame policy and draw orders are put back.
 const SETTLE_MS = 1000, MEASURE_MS = 3000, ROUTE_S = 10, B_T = 0.3, FIRST_SETTLE_MS = 8000, POSE_SETTLE_MS = 2500;
 const WARM_MAX_S = 120, DRIFT = 0.15;
-// the scene loaded (see the top): the city's tall groups all in, its skyline blocks made, World.later's jobs done
+// the scene loaded (see the top): the city's tall groups all in, its skyline blocks made, World.later's jobs done. Also
+// low_q (reported, not part of loaded): the low tiles queued or arriving, which stream with the camera. Shared with
+// gfxCompare.js's city hold and its per-leg route state
 export function cityLoaded(F) {
   const W = F?.world, c = W?.towns?.city; if (!W) return { loaded: false, tall_q: null };
   const q = (c?.tallQ?.length || 0) + (c?.tallJob ? 1 : 0) + (c?.tallArr?.length || 0), pend = c?.skyInfo?.()?.pend || 0, later = W.later?.length || 0;
-  return { loaded: q === 0 && !pend && !later, tall_q: q, sky_pend: pend, later };
+  const low = (c?.queue?.length || 0) + (c?.lowArr?.length || 0);
+  return { loaded: q === 0 && !pend && !later, tall_q: q, sky_pend: pend, later, low_q: low };
 }
 export const A_T = 20; /* (pose A, s along the route: gfxCompare.js holds the plane there from the flight's start, so the loading screen and the warm-up settle it) */
 const GROUPS = {
