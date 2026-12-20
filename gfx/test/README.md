@@ -162,7 +162,8 @@ the whole canvas and drawn K times a frame, depth and culling off, with (i) Clas
 GLSL from the street-level snapshot, its captured uniform values and real textures, raw WebGL 2 on a second canvas as
 three binds it, anisotropy capped at Low's 2) and (ii) each owned variant on the render core, rounds alternating.
 Reported per row: ms per extra full-screen copy (median, min-max), against Classic, the picture against Classic (mean
-absolute difference, share over 8/255), coverage (pixels not discarded), the static counts
+absolute difference, share over 8/255), against the surface's own game output (`vsRef`: mean absolute difference,
+largest, pixels differing: a candidate's exactness), coverage (pixels not discarded), the static counts
 (`materials/measured/pixel_static.json`) and bytes per vertex (the bench's own layout: plain floats). Device state:
 a fixed load (Classic's facade at a fixed K) runs first until its frame time is stable and at least `?warm=` seconds
 (default 120: the tablet halves its speed after 90-120 s of load) have passed; it is measured again before and after
@@ -177,6 +178,9 @@ python3 gfx/test/materials/tools/bench_surfaces.py                     # snapsho
 python3 gfx/test/materials/serve.py --bench pixels                     # LAN, port 8080 (else 9000): type http://<this Mac's IP>:8080/
 python3 gfx/test/materials/serve.py --bench marks                      # the same, the two marked-road surfaces and their candidates only (about 4-5 min)
 python3 gfx/test/materials/serve.py --bench facade                     # the facade and its cut-out twin with their candidates, plus the same wall with a plain code (facade_p) and at night (facade_n) (about 5 min)
+python3 gfx/test/materials/serve.py --bench night                      # the facade at night: composed (facade_n), plain code (facade_pn), cut-out twin (facade_ddn); Classic, the game's outputs, the night candidates (about 4-5 min)
+python3 gfx/test/materials/export_slice.py --port 9261 --poses eye --hour 22 --out snapshot_night   # (the night uniforms, then:)
+python3 gfx/test/materials/tools/night_uniforms.py                     # materials/measured/night_22h.json: the game's facade uniforms at 22 h, laid over the day sample by the night samples
 python3 gfx/test/materials/tools/run_page.py --port 9250 --path gfx/test/bench_globals.html --query warm=10   # on this Mac (serve.py --port 9250)
 python3 gfx/test/materials/tools/shader_size.py --owned --vertex --bench gfx/test/materials/snapshot/bench_eye.json   # the static counts
 ```

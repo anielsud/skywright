@@ -8,6 +8,9 @@ matrices, the per-draw uniform values and final GLSL of each program, textures, 
 
   python3 gfx/test/materials/export_slice.py                 (both poses -> gfx/test/materials/snapshot/)
   python3 gfx/test/materials/export_slice.py --probe         (only print what is drawn around each pose)
+  python3 gfx/test/materials/export_slice.py --poses eye --hour 22 --out snapshot_night
+                                                             (the time of day set first: the night bench's uniforms,
+                                                             tools/night_uniforms.py; #642 facade night)
 
 Nothing under src/ is changed: the game is driven through window.__sky from outside. Port 8920, one reused Chrome
 profile (--profile; delete it when done).
@@ -47,7 +50,7 @@ async def main(a):
     srv = start_server(a.port); origin = f'http://127.0.0.1:{a.port}'
     os.makedirs(a.profile, exist_ok=True)
     proc, ws_url = launch_chrome(free_port(), a.profile, '1280,800')
-    out = os.path.join(HERE, 'snapshot'); os.makedirs(out, exist_ok=True)
+    out = os.path.join(HERE, a.out); os.makedirs(out, exist_ok=True)
     try:
         async with websockets.connect(ws_url, max_size=None, ping_interval=None) as ws:
             cdp = CDP(ws); await cdp.send('Runtime.enable')
@@ -59,6 +62,10 @@ async def main(a):
                 {S}.hangar.load({S}.presets[0]); {S}.startFlight(); return 1; }})()""")
             await cdp.wait_for(f'{S}.F && {S}.F.t > 0.5 && !{S}.F.warm', 300, 'flight')
             print(f'game started in {time.time() - t0:.1f} s', flush=True)
+            if a.hour is not None:  # (parity_all.py settle_time's way: the World's lighting applied for that hour and drawn)
+                h = await cdp.js(f"""(async () => {{ const F = {S}.F, raf = () => new Promise((r) => requestAnimationFrame(r)); F.world.setTime({a.hour});
+                    for (let i = 0; i < 6; i++) await raf(); F.world.applyLighting(); for (let i = 0; i < 6; i++) await raf(); return F.world.time; }})()""", timeout=120)
+                print(f'time of day {h}', flush=True)
             await cdp.js(f"import(new URL('gfx/test/materials/tools/capture.js', location.href).href).then((m) => (window.__cap = m, 1))")
             done = []
             for p in [p for p in POSES if not a.poses or p['name'] in a.poses.split(',')]:
@@ -74,6 +81,8 @@ async def main(a):
                 await stream(cdp, a.wait)
                 # re-aim (stepping may not move the camera, but be sure) and re-measure the ground under it once streamed
                 await cdp.js(f"""(() => {{ const F = {S}.F, cam = {S}.rig.cam, P = window.__pose; cam.position.set(...P.c); cam.lookAt(...P.l); cam.updateMatrixWorld(); return 1; }})()""")
+                if a.hour is not None:  # (again after streaming: the stepped world keeps its time, but be sure)
+                    await cdp.js(f"(async () => {{ const F = {S}.F; F.world.setTime({a.hour}); F.world.applyLighting(); return 1; }})()", timeout=60)
                 await asyncio.sleep(1.5)  # (a few drawn frames: programs current, culling and LOD at this pose)
                 print(f"{p['name']}: streamed in {time.time() - t1:.1f} s", flush=True)
                 if a.probe:
@@ -98,6 +107,8 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--probe', action='store_true'); ap.add_argument('--port', type=int, default=8920)
     ap.add_argument('--poses', default='', help='comma-separated pose names (default: all)')
+    ap.add_argument('--hour', type=float, default=None, help='the time of day to set before the poses (default: the flight\'s own)')
+    ap.add_argument('--out', default='snapshot', help='the folder under gfx/test/materials/ to write to')
     ap.add_argument('--wait', type=int, default=10, help='streaming steps per pose (each 20 world updates + 1 s)')
     ap.add_argument('--profile', default=os.environ.get('SPIKE_PROFILE') or os.path.join(ROOT, '.cache', 'gfx-chrome-profile'))
     asyncio.run(main(ap.parse_args()))

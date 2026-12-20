@@ -258,6 +258,8 @@ function coreKit(gfx, T) {
     },
   };
   kit.one8 = data(1, 1, 'rgba8', new Uint8Array(4)); kit.one = data(1, 1, 'rgba32f', new Float32Array(4));
+  /* a 256 x 256 RGBA8 noise table (BLDG_NIGHT_TEX), the same bytes every run (xorshift32 from a fixed seed) */
+  let nz = null; kit.noise = () => { if (!nz) { const d = new Uint8Array(256 * 256 * 4); let x = 2463534242; for (let i = 0; i < d.length; i++) { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; d[i] = x & 255; } nz = data(256, 256, 'rgba8', d); } return nz; };
   return kit;
 }
 /* gTables (24 x 3: tubeA, tubeB, rockBand) and layBits (8 x 1 float halves) from a draw's uniforms (groundKit.js) */
@@ -290,6 +292,7 @@ const OWNED = {
     gfx.setTexture(mi, 'codes', kit.data(64, 2, 'rgba32f', cd), kit.near);
     if (o.codesU) gfx.setParam(mi, 'codesU', 'float4', cd); /* (BLDG_CODES_U candidates: the same 128 values as a uniform array) */
     gfx.setTexture(mi, 'inst', kit.one, kit.near);
+    if (o.nTex) gfx.setTexture(mi, 'nTex', kit.noise(), kit.near); /* (BLDG_NIGHT_TEX candidates: the lit rooms' noise table) */
     let rec = null;
     if (inst) { const I = S.instance, im = [0, 1, 2, 3].map((c) => I[`instanceMatrix#${c}`]); rec = [...im[0], ...im[1], ...im[2], ...im[3], ...fit(I.fi, 4), ...fit(I.fcA, 3), I.fl[0], ...fit(I.fcB, 3), I.dmg[0]]; }
     return { attrs, transform: inst ? S.matrixWorld : null, instRec: rec, instTexels: 7, instSampler: 'inst' };
@@ -360,16 +363,22 @@ export async function runPixels(Q, { log, done }) {
   const T = await loadTextures(B, log);
   /* second samples of the facade (#642 facade cost), only when asked for by name in ?only=: facade_p, the same wall with a
      plain code (the composed facade's own base code, word 0's low byte: code 13 in the eye snapshot, a glass curtain wall),
-     for the plain-code candidates; facade_n, the same wall at night (uDark 1, uDay 0, the window lights' emissive 1.6 as
-     realCity.js sets it at night), both renderers fed the same values */
+     for the plain-code candidates; at night (#642 facade night) facade_n (the composed wall), facade_pn (the plain code)
+     and facade_ddn (the cut-out twin): the game's own facade uniforms at 22 h laid over the day's (fog, sun / moon, sky,
+     ambient, uDay, uDark, uLit, uProf, emissive; materials/measured/night_22h.json, tools/night_uniforms.py), or without
+     that file the old stand-in (uDark 1, uDay 0, emissive 1.6, the day's fog and light). Both renderers get the same values */
   if (fac && ONLY) {
-    if (ONLY.includes('facade_p')) {
-      const F = T[fac.textures.tFacU], c0 = Math.round(fac.attrs.atl.values[0][0]), base = F.data[c0 * F.w * 4] & 255;
-      const atl = { ...fac.attrs.atl, values: fac.attrs.atl.values.map((v) => [base, ...v.slice(1)]) };
-      surfaces.push({ ...fac, name: 'facade_p', label: `facade, a plain code (${base}: the composed code ${c0}'s base)`, attrs: { ...fac.attrs, atl } });
-    }
-    if (ONLY.includes('facade_n')) surfaces.push({ ...fac, name: 'facade_n', label: 'facade at night (uDark 1, uDay 0, emissive 1.6)', uniforms: { ...fac.uniforms, uDark: 1, uDay: 0, emissive: [1.6, 1.6, 1.6] } });
-    const order = ['floor', 'facade', 'facade_p', 'facade_n'];
+    let night = null; try { night = (await (await fetch('materials/measured/night_22h.json')).json()).uniforms; } catch { /* (the stand-in) */ }
+    const nightU = (U) => (night ? { ...U, ...night } : { ...U, uDark: 1, uDay: 0, emissive: [1.6, 1.6, 1.6] });
+    const nightL = night ? `the game's 22 h uniforms: uDark ${r2(night.uDark)}, uDay ${r2(night.uDay)}, emissive ${r2(night.emissive?.[0] ?? 0)}` : 'stand-in: uDark 1, uDay 0, emissive 1.6, day fog and light';
+    const F = T[fac.textures.tFacU], c0 = Math.round(fac.attrs.atl.values[0][0]), base = F.data[c0 * F.w * 4] & 255;
+    const plain = { ...fac.attrs, atl: { ...fac.attrs.atl, values: fac.attrs.atl.values.map((v) => [base, ...v.slice(1)]) } };
+    if (ONLY.includes('facade_p')) surfaces.push({ ...fac, name: 'facade_p', label: `facade, a plain code (${base}: the composed code ${c0}'s base)`, attrs: plain });
+    if (ONLY.includes('facade_n')) surfaces.push({ ...fac, name: 'facade_n', label: `facade at night (${nightL})`, uniforms: nightU(fac.uniforms) });
+    if (ONLY.includes('facade_pn')) surfaces.push({ ...fac, name: 'facade_pn', label: `facade, a plain code (${base}), at night (${nightL})`, attrs: plain, uniforms: nightU(fac.uniforms) });
+    const dd = B.surfaces.find((x) => x.name === 'facade_dd');
+    if (dd && ONLY.includes('facade_ddn')) surfaces.push({ ...dd, name: 'facade_ddn', label: `facade, cut-out twin, at night (${nightL})`, uniforms: nightU(dd.uniforms) });
+    const order = ['floor', 'facade', 'facade_p', 'facade_n', 'facade_pn', 'facade_dd', 'facade_ddn'];
     surfaces.sort((a, b) => (order.includes(a.name) ? order.indexOf(a.name) : 9) - (order.includes(b.name) ? order.indexOf(b.name) : 9));
   }
   const CL = classicGL(cvA), glA = CL.gl;
@@ -482,19 +491,28 @@ export async function runPixels(Q, { log, done }) {
   /* ---- pictures: each owned variant against Classic at K = 1 (mean absolute difference 0-255, share of pixels over 8/255); coverage ---- */
   const pixels = async (u) => { const im = new Image(); im.src = u; await im.decode(); const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d'); x.drawImage(im, 0, 0); return x.getImageData(0, 0, c.width, c.height).data; };
   const cc = clear.map((c) => Math.round(c * 255));
-  const half = async (u) => { const im = new Image(); im.src = u; await im.decode(); const c = document.createElement('canvas'); c.width = im.width >> 1; c.height = im.height >> 1; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); return c.toDataURL('image/png'); };
+  /* (willReadFrequently: a software canvas for every picture, so two equal shots halve to equal PNGs; an accelerated one filters differently) */
+  const half = async (u) => { const im = new Image(); im.src = u; await im.decode(); const c = document.createElement('canvas'); c.width = im.width >> 1; c.height = im.height >> 1; c.getContext('2d', { willReadFrequently: true }).drawImage(im, 0, 0, c.width, c.height); return c.toDataURL('image/png'); };
   for (const x of out) {
     const P = await pixels(shots[x.surface + ':' + x.variant]), C = await pixels(shots[x.surface + ':classic']); let d = 0, over = 0, cov = 0; const n = P.length / 4;
     for (let i = 0; i < P.length; i += 4) { const e = Math.max(Math.abs(P[i] - C[i]), Math.abs(P[i + 1] - C[i + 1]), Math.abs(P[i + 2] - C[i + 2])); d += Math.abs(P[i] - C[i]) + Math.abs(P[i + 1] - C[i + 1]) + Math.abs(P[i + 2] - C[i + 2]); if (e > 8) over++;
       if (Math.abs(P[i] - cc[0]) + Math.abs(P[i + 1] - cc[1]) + Math.abs(P[i + 2] - cc[2]) > 3) cov++; }
     x.pictureMad = r4(d / (3 * n)); x.pictureOver8 = r4(over / n); x.coverage = r4(cov / n);
+    /* against the surface's reference output (its first owned variant, the game's program: building_low, building_low_dd): the
+       candidates' exactness (#642 facade night): mean absolute difference, the largest, the pixels that differ at all */
+    const refV = rows.find((r) => r.S.name === x.surface)?.S.owned?.[0];
+    if (x.renderer !== 'Classic (three r170 program)' && refV && shots[x.surface + ':' + refV]) {
+      const R = await pixels(shots[x.surface + ':' + refV]); let e = 0, mx = 0, nd = 0;
+      for (let i = 0; i < P.length; i += 4) { const m = Math.max(Math.abs(P[i] - R[i]), Math.abs(P[i + 1] - R[i + 1]), Math.abs(P[i + 2] - R[i + 2])); e += Math.abs(P[i] - R[i]) + Math.abs(P[i + 1] - R[i + 1]) + Math.abs(P[i + 2] - R[i + 2]); if (m > mx) mx = m; if (m > 0) nd++; }
+      x.vsRef = { output: refV, mad: r4(e / (3 * n)), max: mx, pixelsDiffer: nd };
+    }
     x.screenshot = await half(shots[x.surface + ':' + x.variant]);
   }
   const env = { ua: navigator.userAgent, device: (navigator.userAgent.match(/\(([^)]+)\)/)?.[1] || 'device').split(';').slice(-1)[0].trim(), renderer, dpr: devicePixelRatio, canvas: [W, H],
     refreshMs: r2(refresh), when: new Date().toISOString(), bench: 'pixels', pose: POSE, rounds: ROUNDS, secs: SECS, kmax: KMAX, warmSecs: WARM, baselineK: KB, firstBaselineMs: firstB, warmBaselineMs: warmMs, totalSecs: el(), hardwareConcurrency: navigator.hardwareConcurrency };
   const result = { env, runs: out, baselines: bl, skippedFrames: skipped, coreErrors: gfx.errors.map((e) => `${e.code} ${e.message}`) };
-  let html = `<h1>DONE</h1><table><tr><th>surface</th><th>variant</th><th>K</th><th>ms/copy (min-max)</th><th>vs Classic</th><th>state (baseline before/after)</th><th>picture vs Classic: MAD, &gt;8/255</th><th>coverage</th><th>frag instr / tex reads</th><th>B/vertex</th></tr>`;
-  for (const x of out) html += `<tr><td>${x.surface}</td><td>${x.variant}${x.candidate ? ' (candidate)' : ''}</td><td>${x.K}</td><td>${x.msPerCopy} (${x.min}-${x.max})</td><td>${x.vsClassic}</td><td>${x.state} (${x.baselineBefore}/${x.baselineAfter})</td><td>${x.pictureMad}, ${r2(100 * x.pictureOver8)}%</td><td>${x.coverage}</td><td>${x.static ? x.static.spirvInstr + ' / ' + x.static.texOps : ''}</td><td>${x.bytesPerVertex}</td></tr>`;
+  let html = `<h1>DONE</h1><table><tr><th>surface</th><th>variant</th><th>K</th><th>ms/copy (min-max)</th><th>vs Classic</th><th>state (baseline before/after)</th><th>picture vs Classic: MAD, &gt;8/255</th><th>vs the game's output: MAD, max, pixels differing</th><th>coverage</th><th>frag instr / tex reads</th><th>B/vertex</th></tr>`;
+  for (const x of out) html += `<tr><td>${x.surface}</td><td>${x.variant}${x.candidate ? ' (candidate)' : ''}</td><td>${x.K}</td><td>${x.msPerCopy} (${x.min}-${x.max})</td><td>${x.vsClassic}</td><td>${x.state} (${x.baselineBefore}/${x.baselineAfter})</td><td>${x.pictureMad}, ${r2(100 * x.pictureOver8)}%</td><td>${x.vsRef ? `${x.vsRef.mad}, ${x.vsRef.max}, ${x.vsRef.pixelsDiffer}` : ''}</td><td>${x.coverage}</td><td>${x.static ? x.static.spirvInstr + ' / ' + x.static.texOps : ''}</td><td>${x.bytesPerVertex}</td></tr>`;
   html += `</table><p class="note">${W}x${H}, ${renderer}, refresh ${r2(refresh)} ms, ${ROUNDS} rounds, ${SECS} s a measurement; baseline K ${KB}: first ${firstB} ms, after warming ${warmMs} ms; ${el()} s in all. ms per copy: one more full-screen copy of the surface, unpaced, slope between K and 2K. Skipped frames ${skipped}. Core errors ${result.coreErrors.length}.</p><p id="saved">saving…</p>`;
   await done(result, html);
 }
