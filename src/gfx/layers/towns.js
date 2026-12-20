@@ -32,7 +32,7 @@ import { NCELL, NFAC } from '../../facades.js';
 import { LOW_ANISO } from '../../aniso.js';
 import { SAMPLER } from '../gfx.js';
 import { CITY, ATTRS, quats, leanParams, instanceParams, setChanged, leanBake, canvasRows, facHalves, NEAR_FIRST } from './buildings.js';
-import { LEAN_N, LEAN_CELLS, LEAN_LEVELS, LEAN_CUT } from './leanAtlas.js';
+import { LEAN_N, LEAN_CELLS, LEAN_LAYERS, LEAN_LEVELS, LEAN_CUT } from './leanAtlas.js';
 import { toHalfFloat } from '../../math3.js';
 
 export const ID = 'world.towns.chunks', RAILS = 'world.towns.rails', RIVER = 'world.towns.river';
@@ -48,11 +48,13 @@ const HELD = { T: null, gfx: null, chunks: null }; /* (the towns whose chunk mes
 const pad8 = (a, first, n) => { const o = new Uint8Array(n * 4); for (let v = 0; v < n; v++) { const i = (first + v) * 3; o[v * 4] = a[i]; o[v * 4 + 1] = a[i + 1]; o[v * 4 + 2] = a[i + 2]; o[v * 4 + 3] = 255; } return o; };
 /* one vertex buffer of the city's layout (CITY order: position, tangents, uv, colour, atl, dmg) for vertices first .. first + n - 1 of a
    chunk's three geometry, the piece's middle c */
-function conv(k, A, first, n, c) {
+function conv(k, A, first, n, c, shR = null) {
   if (k === 0) { const P = A.position.array, o = new Int16Array(n * 4); for (let v = 0; v < n; v++) { const i = (first + v) * 3; o[v * 4] = Math.round((P[i] - c[0]) * PQ); o[v * 4 + 1] = Math.round((P[i + 1] - c[1]) * PQ); o[v * 4 + 2] = Math.round((P[i + 2] - c[2]) * PQ); o[v * 4 + 3] = 1; } return o; }
   if (k === 1) return quats(A.normal.array, first, n, new Int8Array(n * 4));
   if (k === 2) { const U = A.uv.array, o = new Uint16Array(n * 2); for (let v = 0; v < n * 2; v++) o[v] = toHalfFloat(U[first * 2 + v]); return o; }
-  if (k === 3) return pad8(A.color.array, first, n);
+  if (k === 3) { /* (the colour, w the piece byte: Builder.cutWall's runs, 255 elsewhere; facade_lean.mat CUSTOM0) */
+    const o = pad8(A.color.array, first, n); if (shR) for (const [a, m, b] of shR) for (let v = Math.max(a, first), e = Math.min(a + m, first + n); v < e; v++) o[(v - first) * 4 + 3] = b;
+    return o; }
   if (k === 4) return A.atl.array.slice(first * 4, (first + n) * 4);
   const D = A.dmg.array, o = new Uint8Array(n * 4); for (let v = 0; v < n; v++) o[v * 4] = D[first + v]; return o;
 }
@@ -104,7 +106,7 @@ registerLayer({
     const tex = (w, h, format, data, levels = 1) => { const id = ctx.texture({ width: w, height: h, format, levels }); g.textureData(id, data, { width: w, height: h }); return id; };
     const near = SAMPLER.make({ min: 'nearest', mag: 'nearest' }), lvOf = (w, h) => Math.floor(Math.log2(Math.max(w, h))) + 1;
     /* the lean atlas (the city layer's pass, leanAtlas.js, over the same packed atlas) and the facade words */
-    ctx.tLean = ctx.texture({ width: LEAN_N, height: LEAN_N, layers: LEAN_CELLS, format: 'srgba8', levels: LEAN_LEVELS }); ctx.tLc = tex(LEAN_CELLS, 2, 'rgba32f', new Float32Array(LEAN_CELLS * 8));
+    ctx.tLean = ctx.texture({ width: LEAN_N, height: LEAN_N, layers: LEAN_LAYERS, format: 'srgba8', levels: LEAN_LEVELS }); ctx.tLc = tex(LEAN_CELLS, 2, 'rgba32f', new Float32Array(LEAN_CELLS * 8));
     leanBake(ctx, A); S.leanVer = A.packTex.version;
     ctx.tFac = tex(2, NFAC, 'rgba32f', facHalves()); S.facVer = FAC_UTEX.version; ctx.one8 = tex(1, 1, 'rgba8', new Uint8Array(4)); ctx.one = tex(1, 1, 'rgba32f', new Float32Array(4));
     const sLean = SAMPLER.make({ min: 'linearMipLinear', mag: 'linear', wrapS: 'repeat', wrapT: 'repeat', anisotropy: 2 });
@@ -175,7 +177,7 @@ function upload(ctx, ch) {
   const S = ctx.S, g = ctx.gfx, geo = ch.c.m.geometry, A = geo.attributes; let bytes = 0;
   ch.subs = piecesOf(geo);
   for (const s of ch.subs) {
-    const n = s.ve - s.vs, b = s.box, bufs = CITY.map((_, k) => conv(k, A, s.vs, n, s.c));
+    const n = s.ve - s.vs, b = s.box, bufs = CITY.map((_, k) => conv(k, A, s.vs, n, s.c, geo.userData.shR));
     const mesh = g.createMesh({ vertexCount: n, indexCount: s.ix.length, indexType: 'u16', attributes: ATTRS.city, buffers: bufs, indices: s.ix,
       aabb: { center: [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2], half: [(b[3] - b[0]) / 2, (b[4] - b[1]) / 2, (b[5] - b[2]) / 2] } });
     const vb = bufs.reduce((t, x) => t + x.byteLength, 0); bytes += vb + s.ix.byteLength; s.vb = vb; s.ib = s.ix.byteLength; s.nv = n; s.nt = s.ix.length / 3;

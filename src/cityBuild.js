@@ -4,7 +4,7 @@
 // methods (CityBuilder's "the world" hooks), which CityScenery answers from the World and the city worker
 // (cityWorker.js) from what the page sent with the job. So the same code builds a low tile on the page or in a worker.
 import { V2, triangulateShape, toHalfFloat } from './math3.js'; // (pure maths, no three.js: the half floats, a roof's triangles, as three works them out: #401)
-import { C, facade, facadeSpec, facadeWords, floodlit, linHex, LY0, LYS, NCELL } from './facades.js';
+import { C, facade, facadeSpec, facadeWords, floodlit, linHex, LY0, LYS, NCELL, leanVar } from './facades.js';
 import { inscribedBox } from './occlusion.js';
 import { SNAP } from './layout/setbacks.js';
 import { onPatch } from './waterSites.js';
@@ -88,7 +88,7 @@ export class MeshW {
   /* New mode's wall cut (#642 facade cut, facade lean adopt; FACADE_CUT): every composed wall in pieces of their own code, drawn by
      facade_lean (src/gfx/layers/buildings.js FACADE). The writer then keeps sh (a byte a vertex: the shade and flood byte,
      gfx/materials/facade_lean.mat CUSTOM0 w; 255 none) and writes any other composed code (v(): roofs, crowns) as its upper code */
-  cutOn() { if (!this.sh) { this.sh = new Uint8Array(this.cap).fill(255); this.cutN = { walls: 0, trivial: 0, cut: 0, ground: 0, band: 0, upper: 0, top: 0, topPx: 0, corn: 0, flood: 0, mapped: 0 }; } return this; }
+  cutOn() { if (!this.sh) { this.sh = new Uint8Array(this.cap).fill(255); this.cutN = { walls: 0, trivial: 0, cut: 0, ground: 0, band: 0, upper: 0, top: 0, topPx: 0, corn: 0, flood: 0, mapped: 0, bandMould: 0, cornMould: 0, cornMiss: 0 }; } return this; }
   growI(k) { if (this.ni + k > this.idx.length) { const b = new Uint32Array(Math.max(this.ni + k, this.idx.length * 2)); b.set(this.idx); this.idx = b; } }
   color(hex) { this.cr = (hex >> 16) & 255; this.cg = (hex >> 8) & 255; this.cb = hex & 255; }
   v(x, y, z, nx, ny, nz, u, w, cell) {
@@ -146,8 +146,10 @@ export class MeshW {
     const fl = W[7], flood = (fl & 64) !== 0, SH = this.sh;
     const A = this.atl, P = this.pos, U = this.uv, a = o * 4, up = W[0], gH = W[4] / 20, bH = W[5] / 80, top = A[a + 3];
     const doorUp = (fl & 32) && W[2] < 255, needG = gH > 0 || bH > 0 || doorUp, needT = top > 0.5 && (W[15] !== up || (fl & 24) !== 0), corn = top > 0.5 && (fl & 16) !== 0;
-    /* (the piece byte, facade_lean.mat CUSTOM0 w: the flood bit and the top line drawn per pixel: its code + 1, + 64 with a cornice) */
-    const sb = (tc = -1, cn = false) => (flood ? 0 : 128) + (tc < 0 ? 0 : 1 + tc + (cn && tc < 62 ? 64 : 0));
+    /* (the piece byte, facade_lean.mat CUSTOM0 w: the flood bit and the top line drawn per pixel: its layer + 1, a moulded cornice's
+       detail layer with a cornice (facades.js LEAN_VAR, #642 facade detail; none for the code: the plain code, no shade)) */
+    const cnL = (tc) => { const L = leanVar('corn', tc); if (L < 0) N.cornMiss++; return L < 0 ? tc : L; };
+    const sb = (tc = -1, cn = false) => (flood ? 0 : 128) + (tc < 0 ? 0 : 1 + (cn ? cnL(tc) : tc));
     if (flood) N.flood++;
     if (!needG && !needT) { for (let j = 0; j < 4; j++) { A[a + j * 4] = up; SH[o + j] = sb(); } N.trivial++; return; }
     const yB = P[o * 3 + 1], yT = P[o * 3 + 10], lB = A[a + 2], lT = A[a + 14], vB = unHalf(U[o * 2 + 1]), vT = unHalf(U[o * 2 + 7]);
@@ -162,30 +164,34 @@ export class MeshW {
     const bandC = fl & 8 ? [W[8], W[9], W[10]] : null, topPiece = needT && !!bandC;
     const gE = cl(gH > 0 ? tL(gH) : doorUp ? tV(1) : 0), bE = bH > 0 ? Math.max(gE, cl(tL(gH + bH))) : gE, tT = topPiece ? Math.max(bE, cl(tV(top))) : 1;
     const tS = gH > 0 && bH > 0 ? Math.min(gE, cl(tL(gH - 0.35))) : -1;
-    const upB = !needT ? sb() : topPiece ? sb(corn ? up : -1, corn) : sb(W[15], corn);
+    const upB = !needT ? sb() : topPiece ? sb(corn ? W[15] : -1, corn) : sb(W[15], corn); /* (with a top piece the layer over the line is never drawn here: the cornice's, for its shade under the line) */
     /* pieces: [rows (t), code, colour (null: the building's), kind, piece byte] */
     const pieces = [];
     if (gE > 0) pieces.push([[0, ...(tS > 0 && tS < gE ? [tS] : []), gE], cell, null, 'ground', sb()]);
-    if (bE > gE) pieces.push([[gE, bE], W[11], bandC, 'band', sb()]);
+    /* (#642 facade detail: a band drawn all in its moulded layer (LEAN_VAR band: v 0..1 over the band, no top line), a parapet
+       piece with a cornice in the cornice's) */
+    const bandL = flood ? -1 : leanVar('band', W[11]);
+    if (bE > gE) pieces.push([[gE, bE], W[11], bandC, 'band', bandL < 0 ? sb() : 129 + bandL, bandL < 0 ? null : [gE, bE]]);
     if (tT > bE) pieces.push([[bE, tT], up, null, 'upper', upB]);
-    if (tT < 1) pieces.push([[tT, 1], W[15], bandC, 'top', sb()]);
+    if (tT < 1) pieces.push([[tT, 1], W[15], bandC, 'top', corn ? sb(W[15], true) : sb()]);
+    if (bandL >= 0 && bE > gE) N.bandMould++; if (corn) N.cornMould++;
     if (needT && !topPiece) N.topPx++; if (corn) N.corn++;
     this.n = o; this.ni -= 6; /* (the quad's own vertices and triangles: written again as pieces) */
     this.room(24, 48);
     const Pn = this.pos, Nn = this.nor, Un = this.uv, Cl = this.col, An = this.atl, Sh = this.sh;
-    const vx = (c, y, t, code, cc, pb) => {
+    const vx = (c, y, t, code, cc, pb, vb) => {
       const i = this.n++, k = i * 3, b = i * 4, q = col[c];
       Pn[k] = q.x; Pn[k + 1] = y; Pn[k + 2] = q.z; Nn[k] = q.nx; Nn[k + 1] = q.ny; Nn[k + 2] = q.nz;
       if (cc) { Cl[k] = cc[0]; Cl[k + 1] = cc[1]; Cl[k + 2] = cc[2]; } else { Cl[k] = q.cr; Cl[k + 1] = q.cg; Cl[k + 2] = q.cb; }
-      Un[i * 2] = q.u; Un[i * 2 + 1] = half(vB + t * (vT - vB));
-      An[b] = code; An[b + 1] = seed; An[b + 2] = Math.round(lB + t * (lT - lB)); An[b + 3] = top; Sh[i] = pb;
+      Un[i * 2] = q.u; Un[i * 2 + 1] = half(vb ? Math.min(0.995, Math.max(0, (t - vb[0]) / (vb[1] - vb[0]))) : vB + t * (vT - vB));
+      An[b] = code; An[b + 1] = seed; An[b + 2] = Math.round(lB + t * (lT - lB)); An[b + 3] = vb ? 0 : top; Sh[i] = pb;
       return i;
     };
-    for (const [rows, code, cc, kind, pb] of pieces) {
+    for (const [rows, code, cc, kind, pb, vb] of pieces) {
       let prev = -1, pl = 0, pr = 0, any = false;
       for (const t of rows) {
         const y = Math.round(yB + t * (yT - yB)); if (any && y === prev) continue;
-        const tt = (y - yB) / (yT - yB), l = vx(0, y, tt, code, cc, pb), r = vx(1, y, tt, code, cc, pb);
+        const tt = (y - yB) / (yT - yB), l = vx(0, y, tt, code, cc, pb, vb), r = vx(1, y, tt, code, cc, pb, vb);
         if (any) { const I = this.idx, j = this.ni; I[j] = pl; I[j + 1] = pr; I[j + 2] = r; I[j + 3] = pl; I[j + 4] = r; I[j + 5] = l; this.ni += 6; }
         prev = y; pl = l; pr = r; any = true;
       }
