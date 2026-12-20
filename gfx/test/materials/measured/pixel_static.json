@@ -1231,5 +1231,105 @@
    "highpQualifiers": 1,
    "mediumpQualifiers": 49
   }
+ },
+ "building_low_day_ns": {
+  "lines": 639,
+  "spirvInstr": 773,
+  "texOps": 5,
+  "texUnconditional": 5,
+  "texDependent": 0,
+  "branches": 29,
+  "loops": 0,
+  "defaultPrecision": "mediump",
+  "highpQualifiers": 209,
+  "mediumpQualifiers": 0,
+  "programs": [],
+  "vertex": {
+   "lines": 280,
+   "spirvInstr": 349,
+   "texOps": 2,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 6,
+   "loops": 0,
+   "defaultPrecision": "none",
+   "highpQualifiers": 1,
+   "mediumpQualifiers": 49
+  }
+ },
+ "building_low_day_ns_nc": {
+  "lines": 556,
+  "spirvInstr": 685,
+  "texOps": 5,
+  "texUnconditional": 5,
+  "texDependent": 0,
+  "branches": 24,
+  "loops": 0,
+  "defaultPrecision": "mediump",
+  "highpQualifiers": 190,
+  "mediumpQualifiers": 0,
+  "programs": [],
+  "vertex": {
+   "lines": 280,
+   "spirvInstr": 349,
+   "texOps": 2,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 6,
+   "loops": 0,
+   "defaultPrecision": "none",
+   "highpQualifiers": 1,
+   "mediumpQualifiers": 49
+  }
+ },
+ "building_low_day_top": {
+  "lines": 363,
+  "spirvInstr": 539,
+  "texOps": 5,
+  "texUnconditional": 5,
+  "texDependent": 0,
+  "branches": 11,
+  "loops": 0,
+  "defaultPrecision": "mediump",
+  "highpQualifiers": 148,
+  "mediumpQualifiers": 0,
+  "programs": [],
+  "vertex": {
+   "lines": 280,
+   "spirvInstr": 349,
+   "texOps": 2,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 6,
+   "loops": 0,
+   "defaultPrecision": "none",
+   "highpQualifiers": 1,
+   "mediumpQualifiers": 49
+  }
+ },
+ "building_low_pc_day": {
+  "lines": 361,
+  "spirvInstr": 522,
+  "texOps": 1,
+  "texUnconditional": 1,
+  "texDependent": 0,
+  "branches": 12,
+  "loops": 0,
+  "defaultPrecision": "mediump",
+  "highpQualifiers": 143,
+  "mediumpQualifiers": 0,
+  "programs": [],
+  "vertex": {
+   "lines": 275,
+   "spirvInstr": 370,
+   "texOps": 4,
+   "texUnconditional": 4,
+   "texDependent": 0,
+   "branches": 5,
+   "loops": 0,
+   "defaultPrecision": "none",
+   "highpQualifiers": 2,
+   "mediumpQualifiers": 49
+  }
  }
 }

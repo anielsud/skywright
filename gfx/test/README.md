@@ -179,6 +179,8 @@ python3 gfx/test/materials/serve.py --bench pixels                     # LAN, po
 python3 gfx/test/materials/serve.py --bench marks                      # the same, the two marked-road surfaces and their candidates only (about 4-5 min)
 python3 gfx/test/materials/serve.py --bench facade                     # the facade and its cut-out twin with their candidates, plus the same wall with a plain code (facade_p) and at night (facade_n) (about 5 min)
 python3 gfx/test/materials/serve.py --bench night                      # the facade at night: composed (facade_n), plain code (facade_pn), cut-out twin (facade_ddn); Classic, the game's outputs, the night candidates (about 4-5 min)
+python3 gfx/test/materials/serve.py --bench composed                   # composed walls by day: code 85's upper floors (facade_u), code 72's base (facade_g72), code 69's parapet line (facade_t69), a plain code (facade_p); per-class outputs and the build-side cut into pieces (about 5 min)
+python3 tools/gfx/facade_codes.py --out DIR                            # which facade codes the merged walls show at the diagnostics' poses, the composed path's classes, the cut's triangle growth (Classic, deterministic)
 python3 gfx/test/materials/export_slice.py --port 9261 --poses eye --hour 22 --out snapshot_night   # (the night uniforms, then:)
 python3 gfx/test/materials/tools/night_uniforms.py                     # materials/measured/night_22h.json: the game's facade uniforms at 22 h, laid over the day sample by the night samples
 python3 gfx/test/materials/tools/run_page.py --port 9250 --path gfx/test/bench_globals.html --query warm=10   # on this Mac (serve.py --port 9250)

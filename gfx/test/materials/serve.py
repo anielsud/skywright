@@ -16,6 +16,10 @@
   python3 gfx/test/materials/serve.py --bench night         (the facade at night, the game's 22 h uniforms (measured/night_22h.json): the
                                                             composed wall (facade_n), a plain code (facade_pn) and the cut-out twin
                                                             (facade_ddn), Classic, the game's outputs and the night candidates; about 4-5 min)
+  python3 gfx/test/materials/serve.py --bench composed      (the composed walls by day (#642 facade composed): composed code 85's upper floors
+                                                            (facade_u), code 72's rusticated base (facade_g72), code 69's parapet line
+                                                            (facade_t69) and a plain code (facade_p); Classic, the game's outputs, the per-class
+                                                            outputs and the build-side cut into pieces; about 5 min)
 
 GET: static files from the repo root (no caching, so a rerun loads what is on disk). POST ./result (the page's
 gfx/test/materials/result): the JSON body is saved as gfx/test/materials/results/<time>_<device>.json and each screenshot
@@ -31,7 +35,8 @@ OUT = os.path.join(HERE, 'results')
 BENCHES = {'pixels': '/gfx/test/bench_globals.html', 'globals': '/gfx/test/bench_globals.html?suite=globals',
            'marks': '/gfx/test/bench_globals.html?only=road_d,road_x&warm=45',  # (marks: the marked-road candidates only, about 4-5 min on the tablet)
            'facade': '/gfx/test/bench_globals.html?only=facade,facade_p,facade_n,facade_dd&drop=_cu,aniso8&warm=45',  # (facade: the facade candidates, #642 facade cost; about 5 min)
-           'night': '/gfx/test/bench_globals.html?only=facade_n,facade_pn,facade_ddn&warm=45'}  # (night: the facade's night candidates, #642 facade night; about 4-5 min)
+           'night': '/gfx/test/bench_globals.html?only=facade_n,facade_pn,facade_ddn&warm=45',  # (night: the facade's night candidates, #642 facade night; about 4-5 min)
+           'composed': '/gfx/test/bench_globals.html?only=facade_u,facade_g72,facade_t69,facade_p&xdrop=building_low_pl&warm=45'}  # (composed: the composed walls' day candidates, #642 facade composed; about 5 min)
 
 
 class H(http.server.SimpleHTTPRequestHandler):
@@ -80,7 +85,7 @@ def main():
     ap.add_argument('--bench', choices=sorted(BENCHES), default=None, help='serve that bench at the root URL, on the LAN, port 8080 (else 9000)')
     a = ap.parse_args()
     if a.bench: H.root = BENCHES[a.bench]
-    if a.bench in ('pixels', 'marks', 'facade', 'night') and not os.path.exists(os.path.join(HERE, 'snapshot', 'bench_eye.json')):
+    if a.bench in ('pixels', 'marks', 'facade', 'night', 'composed') and not os.path.exists(os.path.join(HERE, 'snapshot', 'bench_eye.json')):
         raise SystemExit('snapshot/bench_eye.json missing: python3 gfx/test/materials/export_slice.py --poses eye, then tools/road_records.py and tools/bench_surfaces.py')
     bind = a.bind or ('0.0.0.0' if a.bench else '127.0.0.1')
     http.server.ThreadingHTTPServer.allow_reuse_address = not a.bench  # (--bench: a port another server holds is skipped, not shared)
