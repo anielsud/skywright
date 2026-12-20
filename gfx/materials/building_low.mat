@@ -26,6 +26,17 @@
 //                      range of their own
 //   BLDG_NO_CARVE      with BLDG_DAMAGE: the alpha test only, no damage carving (an undamaged cut-out wall)
 //   BLDG_FLOOR         diagnostic, not a program: the base atlas read and the lighting only
+//   From the facade night bench (#642 facade night, `serve.py --bench night`), candidates only:
+//   BLDG_DARK          full dark: every uDark term folded to 1 (the lamps' switch-on darkness, the warm rooms', the flood
+//                      and base lights' fades, the far blend's ramp): exact while uDark >= 0.93. The day terms stay (uDay
+//                      never falls under 0.05: src/buildings.js updateBuildingLights)
+//   BLDG_NIGHT_BR      the lit-rooms model's near part only where the far blend keeps some of it, the far part only
+//                      where it is used (two branches; exact)
+//   BLDG_NIGHT_PAL     the lit-rooms model's colour palettes as constant tables indexed by the same thresholds (near-exact:
+//                      matc writes the tables mediump)
+//   BLDG_NIGHT_HASH    a VISUAL TRADE: the lit-rooms model's hashes without sin (a different pattern of lit windows)
+//   BLDG_NIGHT_TEX     a VISUAL TRADE: the lit-rooms model's ten hashes from four texels of a noise table (nTex, declared
+//                      by the BLDG_INST_PARAMS template of those outputs only)
 // Snapshot programs -> outputs: bldg6ql2f = FACADE_INSTANCED + BLDG_DAMAGE + BLDG_DATA_TEXTURE (building_low_fdd),
 // bldg6qls2 = none (building_low), bldg6qls2f = FACADE_INSTANCED (building_low_f); and (#642 P2: the merged walls' cut-out twin,
 // not in the snapshot) bldg6ql2 = BLDG_DAMAGE + BLDG_DATA_TEXTURE (building_low_dd).
@@ -217,6 +228,34 @@ fragment {
 #include "include/output.glsl"
 
     float bh1(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+#if BLDG_DARK
+#define DK(e) 1.0
+#define DK_ON true
+#else
+#define DK(e) (e)
+#define DK_ON (uDark > 0.08)
+#endif
+#if BLDG_NIGHT_HASH
+    /* candidate, a VISUAL TRADE (#642 facade night): the lit-rooms model's per-window hashes without sin (Hoskins' hash12:
+       multiply-adds and fract only): meant to keep the shares lit, a different pattern of lit windows */
+    float nh1(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+#else
+#define nh1 bh1
+#endif
+#if BLDG_NIGHT_PAL
+    /* candidate (#642 facade night): the lit-rooms model's colour palettes (rooms, lamps by kind, the far blend's lamps) as
+       constant tables indexed by the same thresholds in place of chains of selects (the same values, but matc writes the
+       tables at the default mediump, highp written or not: 1/255 on a few pixels of the bench) */
+    const highp vec3 ROOM[6] = vec3[6](vec3(0.86, 0.82, 0.74), vec3(0.92, 0.9, 0.86), vec3(0.72, 0.78, 0.8), vec3(0.8, 0.84, 0.72), vec3(0.88, 0.76, 0.7), vec3(0.6, 0.64, 0.7));
+    const highp vec3 LAMP[9] = vec3[9](vec3(1.0, 0.62, 0.34), vec3(1.0, 0.74, 0.5), vec3(1.0, 0.88, 0.74), vec3(1.0, 0.84, 0.62), vec3(1.0, 0.92, 0.8), vec3(0.88, 0.94, 1.0),
+                                 vec3(1.0, 0.88, 0.72), vec3(1.0, 0.88, 0.72), vec3(1.0, 0.88, 0.72));
+    const highp vec3 LAMPM[3] = vec3[3](vec3(1.0, 0.68, 0.42), vec3(1.0, 0.87, 0.7), vec3(1.0, 0.88, 0.72));
+#endif
+#if BLDG_NIGHT_TEX
+    /* candidate, a VISUAL TRADE (#642 facade night): the lit-rooms model's ten hashes from four texels of a 256 x 256 RGBA8
+       noise table (nTex, nearest): one a window, one a building, one a floor of it, one a unit */
+    vec4 nT(vec2 p) { return texelFetch(materialParams_nTex, ivec2(mod(floor(p), 256.0)), 0); }
+#endif
     float sqw(float x, float d, float fw) { return mix(step(d, fract(x)), 1.0 - d, smoothstep(0.25, 0.5, fw)); }
     vec3 roomPal(float h) { return h < 0.25 ? vec3(0.86, 0.82, 0.74) : h < 0.45 ? vec3(0.92, 0.9, 0.86) : h < 0.6 ? vec3(0.72, 0.78, 0.8) : h < 0.75 ? vec3(0.8, 0.84, 0.72) : h < 0.88 ? vec3(0.88, 0.76, 0.7) : vec3(0.6, 0.64, 0.7); }
     vec3 shopPal(float h) { return h < 0.2 ? vec3(0.03) : h < 0.34 ? vec3(0.03, 0.09, 0.05) : h < 0.46 ? vec3(0.2, 0.02, 0.025) : h < 0.58 ? vec3(0.02, 0.04, 0.12)
@@ -370,7 +409,7 @@ fragment {
 #if BLDG_DAY
                 rad = cp.z > 2.5 ? bTex.rgb * 0.4 * uDay : vec3(0.0);
 #else
-                rad = (cp.z > 2.5 ? bTex.rgb * 3.0 : bTex.rgb * vec3(1.0, 0.7, 0.42) * 0.45) * nightK * smoothstep(0.2, 0.5, uDark)
+                rad = (cp.z > 2.5 ? bTex.rgb * 3.0 : bTex.rgb * vec3(1.0, 0.7, 0.42) * 0.45) * nightK * DK(smoothstep(0.2, 0.5, uDark))
                     + (cp.z > 2.5 ? bTex.rgb * 0.4 * uDay : vec3(0.0));
 #endif
             } else {
@@ -380,28 +419,81 @@ fragment {
                 vec3 skyG = G_LEANK.z * G_LEANSKY * uDay * (0.1 + 0.35 * fres * fres) * (0.85 + 0.3 * wh);
                 rad = skyG;
 #if !BLDG_DAY
-                if (uDark > 0.08) {
-                    float wh2 = bh1(wid + 17.3), wh3 = bh1(wid + 41.9), bS = bh1(vec2(seed, 5.3)), far = smoothstep(1.2, 4.0, fpB);
+                if (DK_ON) {   /* (BLDG_DARK: always; every uDark term below is then 1) */
+#if BLDG_NIGHT_TEX
+                    vec4 nW = nT(bay + vec2(seed * 37.0, ci * 11.0)), nB = nT(vec2(seed, 211.0)), nR = nT(vec2(seed * 5.0 + 3.0, bay.y));
+#define H_WH2 nW.r
+#define H_WH3 nW.g
+#define H_BS nB.r
+#define H_OFF nB.g
+#define H_UW nR.r
+#define H_UO nR.g
+#define H_ROW nR.b
+#define H_UH nU.r
+#define H_SW nU.g
+#define H_CT nU.b
+#else
+#define H_WH2 nh1(wid + 17.3)
+#define H_WH3 nh1(wid + 41.9)
+#define H_BS nh1(vec2(seed, 5.3))
+#define H_OFF nh1(vec2(seed, 8.1))
+#define H_UW nh1(vec2(seed, bay.y))
+#define H_UO nh1(vec2(bay.y, seed + 2.0))
+#define H_ROW nh1(vec2(bay.y + 0.5, seed + 9.0))
+#define H_UH nh1(unit + vec2(seed * 1.37, 3.1))
+#define H_SW nh1(unit + 7.7)
+#define H_CT nh1(unit + 2.3)
+#endif
+                    float wh2 = H_WH2, wh3 = H_WH3, bS = H_BS, far = smoothstep(1.2, 4.0, fpB);
                     float isOff = office;
-                    if (ii == 11 || ii == 39) isOff = max(isOff, uProf.x * step(0.5, bh1(vec2(seed, 8.1))));
+                    if (ii == 11 || ii == 39) isOff = max(isOff, uProf.x * step(0.5, H_OFF));
                     float occ = shop > 0.5 ? mix(uLit.z, 0.95, float(ii == 58)) : mix(uLit.x, uLit.y, isOff);
                     occ = clamp(occ * (0.55 + 0.9 * bS), 0.0, 1.0);
-                    float uw = shop > 0.5 ? 3.0 : isOff > 0.5 ? 3.0 + floor(bh1(vec2(seed, bay.y)) * 6.0) : 2.0 + floor(bS * 2.0);
-                    vec2 unit = vec2(floor((bay.x + floor(bh1(vec2(bay.y, seed + 2.0)) * uw)) / uw), bay.y);
-                    float uh = bh1(unit + vec2(seed * 1.37, 3.1));
-                    float on = max(step(uh, occ), isOff * step(bh1(vec2(bay.y + 0.5, seed + 9.0)), occ * 0.3));
+#if BLDG_NIGHT_BR
+                    /* candidate (#642 facade night): the near lit-rooms model only where the far blend leaves some of it, the
+                       far term only where it is used (exact: mix(a, b, 1) is b, mix(a, b, 0) is a) */
+                    if (far < 1.0) {
+#endif
+                    float uw = shop > 0.5 ? 3.0 : isOff > 0.5 ? 3.0 + floor(H_UW * 6.0) : 2.0 + floor(bS * 2.0);
+                    vec2 unit = vec2(floor((bay.x + floor(H_UO * uw)) / uw), bay.y);
+#if BLDG_NIGHT_TEX
+                    vec4 nU = nT(unit + vec2(seed * 29.0, 57.0));
+#endif
+                    float uh = H_UH;
+                    float on = max(step(uh, occ), isOff * step(H_ROW, occ * 0.3));
                     on *= step(isOff > 0.5 || shop > 0.5 ? 0.06 : 0.3, wh3);
-                    on *= step(bh1(unit + 7.7) * 0.85 + 0.08, uDark);
-                    float ct = bh1(unit + 2.3);
+#if !BLDG_DARK
+                    on *= step(H_SW * 0.85 + 0.08, uDark);
+#endif
+                    float ct = H_CT;
+#if BLDG_NIGHT_PAL
+                    vec3 lampC = LAMP[3 * (shop > 0.5 ? 2 : isOff > 0.5 ? 1 : 0) + int(ct >= 0.55) + int(ct >= 0.85)];
+#else
                     vec3 lampC = ct < 0.55 ? vec3(1.0, 0.62, 0.34) : ct < 0.85 ? vec3(1.0, 0.74, 0.5) : vec3(1.0, 0.88, 0.74);
                     if (isOff > 0.5) lampC = ct < 0.55 ? vec3(1.0, 0.84, 0.62) : ct < 0.85 ? vec3(1.0, 0.92, 0.8) : vec3(0.88, 0.94, 1.0);
                     if (shop > 0.5) lampC = vec3(1.0, 0.88, 0.72);
+#endif
                     lampC = mix(lampC, vec3(1.0, 0.64, 0.36), uProf.y * (1.0 - shop));
+#if BLDG_NIGHT_PAL
+                    vec3 alb = ROOM[int(wh2 >= 0.25) + int(wh2 >= 0.45) + int(wh2 >= 0.6) + int(wh2 >= 0.75) + int(wh2 >= 0.88)];
+#else
                     vec3 alb = roomPal(wh2);
+#endif
                     rad = skyG + alb * lampC * on * nightK * (isOff > 0.5 ? 0.3 : 0.22) * (0.6 + 0.4 * shop);
+#if BLDG_NIGHT_BR
+                    }
+                    if (far > 0.0) {
+#endif
+#if BLDG_NIGHT_PAL
+                    vec3 lampM = LAMPM[isOff > 0.5 ? 1 : shop > 0.5 ? 2 : 0];
+#else
                     vec3 lampM = isOff > 0.5 ? vec3(1.0, 0.87, 0.7) : shop > 0.5 ? vec3(1.0, 0.88, 0.72) : vec3(1.0, 0.68, 0.42);
-                    float onM = occ * (isOff > 0.5 || shop > 0.5 ? 0.94 : 0.7) * clamp((uDark - 0.08) / 0.85, 0.0, 1.0);
+#endif
+                    float onM = occ * (isOff > 0.5 || shop > 0.5 ? 0.94 : 0.7) * DK(clamp((uDark - 0.08) / 0.85, 0.0, 1.0));
                     rad = mix(rad, skyG + lampM * onM * nightK * 0.45 * (0.6 + 0.4 * shop), far);
+#if BLDG_NIGHT_BR
+                    }
+#endif
                 }
 #endif
                 diffuseColor.rgb = mix(vec3(0.015), diffuseColor.rgb, pf * (1.0 - winM));
@@ -424,9 +516,9 @@ fragment {
         if (fFlood > 0.5) {
             float tvF = vAtl.w > 0.5 ? vMapUv.y - vAtl.w : -3.0, fg = tvF > 0.0 ? 0.8 : mix(1.0, 0.45, smoothstep(-5.0, 0.0, tvF));
             vec3 flc = bh1(vec2(seed, 21.0)) < 0.7 ? vec3(1.0, 0.84, 0.62) : vec3(0.86, 0.93, 1.0);
-            bLit += flc * fg * 1.1 * uLit.w * smoothstep(0.3, 0.65, uDark);
+            bLit += flc * fg * 1.1 * uLit.w * DK(smoothstep(0.3, 0.65, uDark));
         }
-        bLit += vec3(1.0, 0.78, 0.52) * uProf.x * wall * exp(-max(ly, 0.0) * 0.6) * 0.1 * smoothstep(0.3, 0.6, uDark);
+        bLit += vec3(1.0, 0.78, 0.52) * uProf.x * wall * exp(-max(ly, 0.0) * 0.6) * 0.1 * DK(smoothstep(0.3, 0.6, uDark));
         vec3 emissiveRad = rad * winM + diffuseColor.rgb * bLit * nightK * (1.0 - winM);
 #endif
 

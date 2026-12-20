@@ -1,5 +1,5 @@
 {
- "_doc": "Candidate variants of the pixel-cost bench (gfx/test/bench_pixels.js): per surface, extra rows drawn with an owned output and binding options. Not the game's programs: each is a measured alternative for the tablet run (kept to what one run under about 8 minutes holds; other baked candidates, terrain_low_rb, terrain_low_rot_rb, terrain_low_gu, terrain_low_rot_gu, terrain_low_rot_gl, run on the Mac showed nothing over their row's: add them here to time them). name: the row; output: the baked material; opts: binding options (aniso: the atlas sampler's anisotropy; codesU / gtablesU: set the uniform array that output reads); note: what it tries. facade_p / facade_n: second samples of the facade (bench_pixels.js; only with ?only= naming them, serve.py --bench facade): a plain code, night.",
+ "_doc": "Candidate variants of the pixel-cost bench (gfx/test/bench_pixels.js): per surface, extra rows drawn with an owned output and binding options. Not the game's programs: each is a measured alternative for the tablet run (kept to what one run under about 8 minutes holds; other baked candidates, terrain_low_rb, terrain_low_rot_rb, terrain_low_gu, terrain_low_rot_gu, terrain_low_rot_gl, run on the Mac showed nothing over their row's: add them here to time them). name: the row; output: the baked material; opts: binding options (aniso: the atlas sampler's anisotropy; codesU / gtablesU: set the uniform array that output reads); note: what it tries. facade_p / facade_n / facade_pn / facade_ddn: second samples of the facade (bench_pixels.js; only with ?only= naming them: serve.py --bench facade, --bench night): a plain code; at night (the game's 22 h uniforms, night_22h.json) the composed wall, the plain code and the cut-out twin.",
  "facade": [
   { "name": "building_low_cu", "output": "building_low_cu", "opts": { "codesU": true }, "note": "the per-code constants (uRect, uCP) from a uniform array as Classic reads them: 2 texelFetch a pixel fewer" },
   { "name": "building_low_day", "output": "building_low_day", "note": "the night terms compiled out (BLDG_DAY), exact while uDark <= 0.08. Does the dormant night block cost by day?" }
@@ -34,5 +34,20 @@
   { "name": "building_low_pl_day", "output": "building_low_pl_day", "note": "BLDG_PLAIN + BLDG_DAY: the shortest real candidate (473 instructions)" },
   { "name": "building_low_floor", "output": "building_low_floor", "note": "diagnostic, NOT a program (BLDG_FLOOR): the base atlas read and the lighting only. The headroom: the cheapest conceivable facade" }
  ],
- "facade_n": []
+ "facade_n": [
+  {"name": "building_low_dk", "output": "building_low_dk", "note": "full dark (BLDG_DARK): every uDark term folded to 1, exact while uDark >= 0.93 (22 h: 1). The mirror of _day: 1236 instructions against 1265"},
+  {"name": "building_low_dk_pt", "output": "building_low_dk_pt", "note": "BLDG_DARK + BLDG_NIGHT_PAL: the lit rooms' colour palettes as constant tables in place of select chains (exact). Do the selects cost?"},
+  {"name": "building_low_dk_br", "output": "building_low_dk_br", "note": "BLDG_DARK + BLDG_NIGHT_BR: the near lit-rooms model behind far < 1, the far term behind far > 0 (exact). A taken-branch saving or a dormant-branch cost?"},
+  {"name": "building_low_dk_nt", "output": "building_low_dk_nt", "opts": {"nTex": true}, "note": "VISUAL TRADE (another pattern of lit windows): BLDG_DARK + BLDG_NIGHT_TEX, the lit rooms' ten sin hashes from four texels of a 256 x 256 noise table. Is it the hashes?"},
+  {"name": "building_low_dk_hh", "output": "building_low_dk_hh", "note": "VISUAL TRADE (another pattern of lit windows): BLDG_DARK + BLDG_NIGHT_HASH, the lit rooms' hashes without sin (multiply-adds and fract). Is it the sin?"}
+ ],
+ "facade_pn": [
+  {"name": "building_low_pl", "output": "building_low_pl", "note": "the game's output for a plain code at night (BLDG_PLAIN)"},
+  {"name": "building_low_pl_dk", "output": "building_low_pl_dk", "note": "BLDG_PLAIN + BLDG_DARK"},
+  {"name": "building_low_pl_dk_pt", "output": "building_low_pl_dk_pt", "note": "BLDG_PLAIN + BLDG_DARK + BLDG_NIGHT_PAL"}
+ ],
+ "facade_ddn": [
+  {"name": "building_low_dd_nc", "output": "building_low_dd_nc", "note": "the game's output for an undamaged cut-out wall at night (BLDG_NO_CARVE)"},
+  {"name": "building_low_dd_nc_dk", "output": "building_low_dd_nc_dk", "note": "BLDG_NO_CARVE + BLDG_DARK"}
+ ]
 }

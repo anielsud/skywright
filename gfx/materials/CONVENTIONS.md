@@ -296,7 +296,29 @@ output warm-drawn at create; an undamaged cut-out geo with `_dd_nc` / `_dd_nc_da
 At night the plain walls' `_pl` (737 instructions against 1265) is the only exact saving there is; what the night block
 itself spends (the ~310 instructions `_day` removes): the lit-rooms model of a window (four hashes for the room, its unit
 width and its switch-on darkness, the occupancy mix by kind and the profile, three lamp-colour palettes, the room
-albedo palette, the far blend), the church glow, the flood and base lights of the wall; no candidate for it yet.
+albedo palette, the far blend), the church glow, the flood and base lights of the wall.
+
+**Night candidates** (#642 facade night, tablet-pending: `serve.py --bench night`, the game's own facade uniforms at 22 h,
+`gfx/test/materials/measured/night_22h.json`: uDark 1, uDay 0.05, emissive 1.6). There is no night mirror of `_day`:
+uDay never falls under 0.05 (`src/buildings.js` updateBuildingLights), so the day terms (the sky in the glass) stay at
+night; what folds is uDark. Exact = no pixel differs from the game's output on the bench (Mac); "near" = 1/255 on a few:
+
+| Output | What it tests | Instr | Reads | Branches | Picture |
+|---|---|---|---|---|---|
+| `_dk` | full dark (BLDG_DARK): every uDark term 1, exact while uDark >= 0.93 | 1236 | 5 | 68 | exact |
+| `_dk_pt` | and the palettes as constant tables, not select chains (BLDG_NIGHT_PAL) | 1210 | 5 | 59 | near (8 px at 1/255: matc writes the tables mediump) |
+| `_dk_br` | and the near / far lit-rooms parts behind branches on the far blend (BLDG_NIGHT_BR) | 1250 | 5 | 70 | exact |
+| `_dk_nt` | VISUAL TRADE: the lit rooms' ten sin hashes from four texels of a noise table (BLDG_NIGHT_TEX) | 1233 | 9 | 68 | another window pattern |
+| `_dk_hh` | VISUAL TRADE: the lit rooms' hashes without sin, multiply-adds only (BLDG_NIGHT_HASH) | 1326 | 5 | 68 | another window pattern |
+| `_pl_dk` | a plain code at full dark | 711 | 1 | 23 | exact |
+| `_pl_dk_pt` | and the palette tables | 685 | 1 | 14 | near |
+| `_dd_nc_dk` | an undamaged cut-out wall at full dark | 1241 | 6 | 69 | exact |
+
+The static counts move little (SPIR-V counts a `sin` as one instruction, whatever the GPU spends on it at highp):
+the bench decides whether `sin` (the `_nt` / `_hh` rows) or the selects (`_pt`) are what the Adreno pays for. Not tried:
+the per-building hashes in the vertex stage (no free variable, and packing them into another one is not exact); a
+per-triangle split of lit windows from dark wall (windows are texels of the atlas, not triangles); `mediump` locals
+(matc drops a `mediump` written on a local: none reach the driver).
 
 ## Variants
 
