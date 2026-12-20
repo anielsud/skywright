@@ -990,3 +990,30 @@ cheaply, the vertex layout); the layer: `layers/notes/buildings.md` "The lean fa
   sent state without being marked, so its build-side visibility for them waited for its next change; it is now marked
   (`R.dirty`). `occlusion_parity` IDENTICAL. Fragments a pixel at A / B / C against main in the same run: 1.554 / 1.259 /
   1.212 -> 1.554 / 1.259 / 1.211. A damaged building still switches to `building_low_dd` (MAD 0.24 against the old New).
+
+### City memory: each triangle's indices once, 16-bit, no skyline copy (#642 city memory, 2026-12-20)
+
+- **GPU memory of the city meshes, NYC Low** (the scratch shots tool's `MEM`, main and this branch in the same session;
+  main counts 185 geos here, #698's table 181): main 271.3 MB (vertices 145.7: 5.20 M at 28 B; indices 82.7; skyline
+  34.8 + 8.0) -> **154.2 MB** (vertices 133.4: 4.76 M; indices 20.9; no skyline). Steps: no index room for far cells or
+  far sets, the far cells and far sets drawn from the cells' own ranges, no cell far copies (their vertex room 565 k ->
+  124 k), no skyline in New mode: 167.2; tall groups past 65,535 vertices as 16-bit chunks: 154.2. Triangles the same
+  (3.48 M).
+- **The floor and why.** Vertices are 86% of it: 4.76 M at 28 B (position 8, normal 4, uv 4, colour + piece byte 4,
+  atl 4, dmg + stack rank 4); 4.34 M of them the near buildings, most of them the wall cut's pieces. Under that needs
+  fewer piece vertices (the band and top drawn per pixel, ~-25 and -11 MB by #698's estimate; not done: a program change
+  with a tablet bench) or a smaller layout (CUSTOM2 would fold into another slot only if damage could rewrite that slot,
+  and the other slots' data are not kept). Indices: 10.4 M at 2 B, each near triangle once in its cell's list plus the
+  levels list of the buildings a far group draws (2.5 M: their far copies are written over it).
+- **JS kept** after the city is in: 87.7 -> 10.7 MB (geo arrays 18.9 -> 9.2: the shade bytes and plain bits dropped after
+  the far copies; far-set copies 21.9 -> 0; skyline copies 37.5 -> 0 and its draw index 7.9 -> 0; the near split's part
+  boxes 1.5).
+- **Workers:** `city.far` 113 jobs 525 ms -> 91-98 jobs 154-204 ms (the groups' own far copies only), `city.sky` 29 jobs
+  -> none, `city.tall` unchanged (147 jobs, 2.5 s; 5.1 s in a run at load 30). Per-worker peaks (V8 heap plus array
+  buffers, polled every 150 ms through load) 92-192 MB on main, 71-265 MB here: lane- and GC-timing noise, not
+  attributable to the city's jobs (every pool job shares the lanes).
+- **Draws:** far groups draw their own levels (37 at pose A where main drew 4 skyline blocks), each one draw:
+  `facade_lean` takes a composed code in its vertex stage (pixel program unchanged). The far sets draw 1-3 ranges a half
+  (`DRAW_PARTS`); a chunked group's far set is one per chunk. Core draws at A 545 -> 563, B and the route within one.
+  `drawcost.py` (throttle 4, interleaved with main, two pairs, load 9-25): coreLoop frame ratio A 0.97 / 1.03, B 1.02 /
+  1.09, route 0.94 / 1.04.

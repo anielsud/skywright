@@ -393,6 +393,7 @@ function want(ctx, d, on, w) {
       /* (lean: one output a half, day and night; a geo with cut-out cells: its plain half with the alpha test; damaged: the
          carving program for both halves; FACADE.old / comp: the programs before) */
       if (old || geo.dmgd) { mi = cut ? (geo.dmgd ? M.d : M.k)[ph] : M.c[ph]; if (tw) w.twMi = cut || FACADE.comp ? mi : M.p[ph]; }
+      else if (!tw && d.kind === 'group' && geo.unsplit) mi = cut ? M.lk : M.l; /* (a tall group's own levels, whole: facade_lean takes their ground-floor pieces' composed codes in its vertex stage) */
       else { mi = M.g; if (tw) w.twMi = cut ? M.lk : M.l; }
     }
     w.mi = mi;
@@ -465,7 +466,7 @@ function make(ctx, d) {
     d.late = d.kind === 'farcity'; /* (the far city's boxes: last in the world channel, not ranked: NEAR_FIRST) */
     d.id = g.createDrawable({ mesh: d.geo.id, mi: d.mi, transform: d.kind === 'farcity' && ctx.farY ? sunk(d.geo.m, ctx.farY) : d.geo.m, order: d.late ? ORDER.world + 7 : ORDER.world, layers: bits, hidden: true, offset: d.base, count: d.cap });
     d.sentS = d.base; d.sentN = d.cap;
-    if (SPLIT.has(d.geo.layout)) { /* (its plain half: FACADE; its material, range and box set by update) */
+    if (SPLIT.has(d.geo.layout) && !(d.kind === 'group' && d.geo.unsplit)) { /* (its plain half: FACADE; its material, range and box set by update. A tall group's own levels: one drawable, facade_lean, #642 city memory) */
       d.tw = { id: g.createDrawable({ mesh: d.geo.id, mi: d.mi, transform: d.geo.m, order: ORDER.world, layers: bits, hidden: true, offset: d.base, count: d.cap }),
         mi: d.mi, sent: 0, sentS: d.base, sentN: d.cap, sb: null, r: [0, 0, 0, 0], ks: -1, kn: -1, kv: -1 };
       S.twins++;
@@ -525,14 +526,23 @@ export const NEAR_FIRST = { on: true }; /* (off: every drawable at priority 0, F
 /* the near split (header): on, and within d m of a cell's box (nearest point) the core draws its pieces on their own
    (src/gfxDiag.js 'B no split' / 'route no split' turn it off; tools/gfx/nearsplit.py) */
 export const NEAR_SPLIT = { on: true, d: 250 };
-const partsKey = (d) => `${d.geo.segVer || 0}|${NEAR_SPLIT.on ? NEAR_SPLIT.d : 0}`;
+const partsKey = (d) => (d.fruns ? `${d.geo.segVer || 0}|fa|${d.faKey}` : `${d.geo.segVer || 0}|${NEAR_SPLIT.on ? NEAR_SPLIT.d : 0}`);
+/* (#642 city memory) a far set's parts: its far cells' main ranges in the group's cells' list (realCity.js farSet, farRuns), each as
+   one range of each half (the cells are one run of the facade split), drawn by the core whenever the record is shown (FA_NEAR) */
+const FA_NEAR = 1e9;
 /* a cell record's pieces as each half's index ranges (consecutive buildings of one piece: one range of its main runs and
    one of its late runs, mapped through the facade split) with the piece's box; sent when the geo's split or the switch
    changed (both halves, the composed one's d.id and the plain one's d.tw) */
 function partsSend(ctx, d) {
   const key = partsKey(d); if (d.partsK === key) return;
   d.partsK = key;
-  const g = ctx.gfx, P = d.parts, nb = P.n, tw = d.tw, rg = [0, 0, 0, 0], cL = [], pL = [], near = NEAR_SPLIT.on ? NEAR_SPLIT.d : 0;
+  const g = ctx.gfx, P = d.parts, nb = P.n, tw = d.tw, rg = [0, 0, 0, 0], cL = [], pL = [];
+  if (d.fruns) {
+    for (const r of d.fruns) { mapRange(ctx, d.geo, r.a, r.n, rg); if (rg[1] > 0) pL.push({ offset: rg[0], count: rg[1], box: r.box }); if (rg[3] > 0) cL.push({ offset: rg[2], count: rg[3], box: r.box }); }
+    g.drawParts(d.id, cL, FA_NEAR); if (tw) g.drawParts(tw.id, pL, FA_NEAR); ctx.stats.parts = (ctx.stats.parts || 0) + 1; ctx.stats.faRuns = (ctx.stats.faRuns || 0) + d.fruns.length;
+    return;
+  }
+  const near = NEAR_SPLIT.on ? NEAR_SPLIT.d : 0;
   if (near > 0) for (let b0 = 0; b0 < nb;) {
     let b1 = b0 + 1; while (b1 < nb && P.piece[b1] === P.piece[b0]) b1++;
     const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
@@ -585,7 +595,7 @@ function upload(ctx, geo, budget) {
 function seen(geo, b, bytes, v0, n) { if (b.name === 'atl' && SPLIT.has(geo.layout)) plainBits(geo, bytes, v0, n); else if (b.name === 'dmg') dmgSeen(geo, bytes, n); }
 // an attribute sent whole: its ranges written so far are in it; its array dropped unless the geo or it keeps it (the
 // index list never kept: what's written into it later goes as puts, kept till the geo is in: ranges)
-function sent(geo, a) { a.sent = true; a.clearUpdateRanges(); a.needsUpdate = !!a.puts?.length; if (a === geo.index || (!geo.keep && !a.keep)) a.array = new a.array.constructor(0); }
+function sent(geo, a) { a.sent = true; a.clearUpdateRanges(); a.needsUpdate = !!a.puts?.length; if (a === geo.index || (!geo.keep && !a.keep)) { a.array = new a.array.constructor(0); if (a === geo.attributes.color) a.rank = null; } } /* (the shade bytes go with the colours: nothing writes them again, #642 city memory) */
 
 // what's written into a geo's attributes and index since they were sent, as MESH_DATA: element ranges (cityBuild.js
 // farPut, destruction.js setFlag), puts (CoreAttr.put), or the whole array (a write with no range: skyDmgSync)
@@ -598,7 +608,7 @@ function ranges(ctx, geo) {
       for (const [start, src] of a.puts) {
         if (isI) {
           let v = src.BYTES_PER_ELEMENT === a.array.BYTES_PER_ELEMENT ? src : new a.array.constructor(src);
-          if (geo.plain && SPLIT.has(geo.layout)) { const r = split(geo, v, start); addSeg(geo, r.seg); v = r.out; } /* (a run written whole: plain triangles first, FACADE) */
+          if (geo.plain && SPLIT.has(geo.layout) && !(start < (geo.unsplit || 0))) { const r = split(geo, v, start); addSeg(geo, r.seg); v = r.out; } /* (a run written whole: plain triangles first, FACADE; not a tall group's own levels, geo.unsplit: drawn whole) */
           g.meshData(geo.id, 'index', v, start * v.BYTES_PER_ELEMENT); S.rangeBytes += v.byteLength; S.ranges++;
         } else { const n = src.length / a.itemSize, bytes = b.conv(src, 0, n, a.rank, start); seen(geo, b, bytes, start, n); g.meshData(geo.id, k, bytes, start * b.stride); S.rangeBytes += bytes.byteLength; S.ranges++; }
       }
@@ -614,5 +624,5 @@ function ranges(ctx, geo) {
     if (!isI && !geo.keep && !a.keep) a.array = new a.array.constructor(0); // (as Classic's onUpload: written again, it's made whole again by whoever writes, farPut / setFlag)
   }
   if (touched) for (const d of geo.users) ctx.R.dirty.add(d); /* (its split or damage carving may have changed: its drawables looked at again) */
-  if (geo.free && geo.keep) { geo.keep = false; for (const [k, a] of Object.entries(A)) if (k !== 'dmg' && !a.keep) a.array = new a.array.constructor(0); } // (a tall group's, its far copies made and copied: farFree)
+  if (geo.free && geo.keep) { geo.keep = false; for (const [k, a] of Object.entries(A)) if (k !== 'dmg' && !a.keep) a.array = new a.array.constructor(0); A.color.rank = null; geo.plain = null; } // (a tall group's, its far copies made and copied: farFree) (#642 city memory: and the shade bytes and the plain bits, which only its far copies' vertices and index runs were sent through; the stack ranks stay with the dmg bytes, for damage)
 }

@@ -35,7 +35,8 @@
 //                alpha 0.25 is discarded, any other pixel is drawn as facade_lean draws it
 //   In the game (#642 facade lean adopt, src/gfx/layers/buildings.js FACADE): facade_lean draws every undamaged solid wall piece
 //   (New's wall cut, src/cityBuild.js MeshW.cutWall: plain pieces with their own sub-code, tint, shade and v), roofs and the
-//   other plain-coded triangles, day and night; facade_lean_gf the ground-floor pieces. The game's vertex layout (CITY,
+//   other plain-coded triangles, day and night; facade_lean_gf the ground-floor pieces; a far tall group's own levels whole
+//   (#642 city memory: one draw, its ground-floor pieces' composed codes read in the vertex stage, see there). The game's vertex layout (CITY,
 //   buildings.js): custom0 is u8x4 normalised (w: the shade, see below), custom1 u8x4 (atl), custom2 u8x4 (dmg: x the slot,
 //   255 hidden; y the stack rank)
 //
@@ -118,6 +119,21 @@ vertex {
         /* the shade and flood byte (header) */
         float sb = floor(c0.w * 255.0 + 0.5), flood = 1.0 - step(127.5, sb), tinf = sb - 128.0 * (1.0 - flood), shade = 1.0;
         tinf = tinf > 126.5 ? 0.0 : tinf;   /* (the top line's code and cornice flag, header) */
+#if !LEAN_GF
+        /* (#642 city memory) a composed code (>= 64) here: a far group's list, drawn whole in one draw (src/gfx/layers/buildings.js:
+           a 'group' record is not split by facade), its ground-floor pieces among the rest. As facade_lean_gf's vertex stage: the
+           program's ground code, ground colour, the storey's v and the shade under a band; no doors, no shop colours (a few
+           pixels from 1.8 km on). The vertex stage only: the pixel program is unchanged */
+        if (code > 63.5) {
+            highp vec4 cwl = texelFetch(materialParams_tFacU, ivec2(0, int(code)), 0), cwh = texelFetch(materialParams_tFacU, ivec2(1, int(code)), 0);
+            vec4 c0w = u16bytes(cwl.x, cwh.x), c1w = u16bytes(cwl.y, cwh.y), c3w = u16bytes(cwl.w, cwh.w);
+            float cgH = c1w.x / 20.0, cbH = c1w.y / 80.0, cfl = c1w.w;
+            if (cgH > 0.0) { material.uv0.y = max(ly, 0.0) * (mod(cfl, 2.0) > 0.5 ? 1.0 / 3.0 : 1.0 / cgH); if (cbH > 0.0) shade *= 1.0 - 0.4 * smoothstep(cgH - 0.35, cgH, ly); }
+            if (mod(floor(cfl / 4.0), 2.0) > 0.5) tint = c3w.rgb / 255.0;
+            flood = max(flood, mod(floor(cfl / 64.0), 2.0));
+            code = c0w.y;
+        }
+#endif
 #if LEAN_GF
         /* a ground-floor piece: its program's words (bytes 0..255): f0 (upper, ground, door, door2), f1 (gH * 20, band * 80,
            every, flags), f3 (ground colour, parapet) */
