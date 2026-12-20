@@ -1,0 +1,36 @@
+{
+ "_doc": "The ground lean bench (#642 ground lean; serve.py --bench ground; gfx/test/bench_pixels.js ?set=lean): per surface the exact rows to draw after Classic (_replace: they replace the surface's own list and pixel_variants.json). The first row is the game's output today (the reference of vsRef: exactness); the rest are the ladder, cheapest first. Kinds: EXACT = the same picture where the layer would draw it (a specialisation by state the layer knows: no tunnels in the tile, no rock bands in the place, uGF 1, by day...); LEAN = the full-feature candidate (small visual change); FLOOR = a diagnostic, not a program (features missing). CONVENTIONS.md 'Cheap ground programs'.",
+ "_replace": true,
+ "terrain": [
+  { "name": "terrain_low", "output": "terrain_low", "note": "the game's (865 instructions, 11 reads, 2 loops)" },
+  { "name": "terrain_low_fl", "output": "terrain_low_fl", "note": "FLOOR: satHi's colour times the grading's gain, the vertex lighting and fog (85)" },
+  { "name": "terrain_low_lean_nc", "output": "terrain_low_lean_nc", "note": "LEAN for a tile outside the city cover (147): exact there; the bench sample takes no paving (pv 0), so it draws the same as _lean here" },
+  { "name": "terrain_low_lean", "output": "terrain_low_lean", "note": "LEAN, full feature (222): the lighting and realGround's normal terms per vertex" },
+  { "name": "terrain_low_x", "output": "terrain_low_x", "note": "EXACT for a tile with no tunnel, rock band, shadow or far-imagery edge (334)" }
+ ],
+ "ground": [
+  { "name": "terrain_low_rot", "output": "terrain_low_rot", "note": "the game's (878)" },
+  { "name": "terrain_low_rot_fl", "output": "terrain_low_rot_fl", "note": "FLOOR (85)" },
+  { "name": "terrain_low_rot_lean", "output": "terrain_low_rot_lean", "note": "LEAN, full feature (236)" },
+  { "name": "terrain_low_rot_x", "output": "terrain_low_rot_x", "note": "EXACT, as terrain_low_x (348)" }
+ ],
+ "walk": [
+  { "name": "street_low_walkfade", "output": "street_low_walkfade", "note": "the game's (668, 5 reads, 1 loop)" },
+  { "name": "street_low_walk_fl", "output": "street_low_walk_fl", "note": "FLOOR: the concrete grain, the vertex lighting and fog (59)" },
+  { "name": "street_low_walk_lean", "output": "street_low_walk_lean", "note": "LEAN, full feature (159): street_low_walk_x with the lighting per vertex" },
+  { "name": "street_low_walk_x", "output": "street_low_walk_x", "note": "EXACT for uGF 1 by day: no ground fade, no lamp pools (366)" },
+  { "name": "street_low_walkfade_nrb", "output": "street_low_walkfade_nrb", "note": "EXACT EVERYWHERE: the fade's dead rock bands compiled out (497)" }
+ ],
+ "road": [
+  { "name": "road_low", "output": "road_low", "note": "the game's (288)" },
+  { "name": "road_low_vl_nd", "output": "road_low_vl_nd", "note": "FLOOR: no grain read (45)" },
+  { "name": "road_low_vl", "output": "road_low_vl", "note": "LEAN, full feature (76): the lighting per vertex" }
+ ],
+ "road_d": [
+  { "name": "road_low_marks_vlp", "output": "road_low_marks_vlp", "note": "the game's for these triangles (908, 5 reads)" },
+  { "name": "road_low_vl", "output": "road_low_vl", "note": "FLOOR: plain tarmac's lean program, no markings (76)" },
+  { "name": "road_low_marks_vlp_nf_vl", "output": "road_low_marks_vlp_nf_vl", "note": "LEAN, full feature (460): no fade (uGF 1), the lighting per vertex" },
+  { "name": "road_low_marks_vlp_nf", "output": "road_low_marks_vlp_nf", "note": "EXACT for uGF 1: no ground fade (666)" },
+  { "name": "road_low_marks_vlp_nrb", "output": "road_low_marks_vlp_nrb", "note": "EXACT EVERYWHERE: the fade's dead rock bands compiled out (737)" }
+ ]
+}

@@ -17,6 +17,12 @@
 //   MARKS_VONLY  (form e) the variables-only program: no texel path in the fragment, both lines scored
 //                unconditionally; draws only the triangles that carry everything in variables (roadRecords.js vq)
 //   ROAD_PAINT_LOOP  the lane lines as the game's loops (default: written out)
+//   ground lean candidates (#642 ground lean; the tablet bench decides; CONVENTIONS.md "Cheap ground programs"):
+//   ROAD_VLIGHT  the standard lighting in the vertex stage, lit = albedo * A + S (include/light_vertex.glsl, metalness
+//                0). Without the markings: A, S in two more variables vLa, vLs (ROAD_VARS). With them (MARKS_VONLY, every
+//                variable used): A in uv0.xy, uv1.x (the normal's slots: no normal per pixel) and S as s * A, s packed in
+//                vFogA.w beside the line count (count + 0.02 + 0.96 * s / 2, s < 2: S's hue taken as A's)
+//   ROAD_NO_DET  diagnostic: no grain texture (what the one texture read costs)
 // Snapshot programs -> outputs: layoutRoad|false = none (road_low), layoutRoad|false|groundFade = GROUND_FADE
 // (road_low_fade), layoutRoad|true|groundFade = ROAD_MARKS + GROUND_FADE, drawn by the road layer as two outputs:
 // MARKS_FORM 5 + MARKS_VONLY + ROAD_PAINT_LOOP (road_low_marks_vlp) for the triangles whose values all fit in
@@ -90,6 +96,9 @@ vertex {
 #include "include/fog_vertex.glsl"
 #define RECORDS_PER_ROW 102
 #include "include/datatex.glsl"
+#if ROAD_VLIGHT
+#include "include/light_vertex.glsl"
+#endif
 
     void materialVertex(inout MaterialVertexInputs material) {
         highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
@@ -139,6 +148,18 @@ vertex {
 #endif
         material.vJ = J;
 #endif
+#endif
+#if ROAD_VLIGHT
+        {
+        vec3 la, ls; standardFactors(n, normalize(getWorldCameraPosition() - material.worldPosition.xyz), materialParams.rough.x, la, ls);
+#if ROAD_MARKS
+        float sr = dot(ls, vec3(0.2126, 0.7152, 0.0722)) / max(dot(la, vec3(0.2126, 0.7152, 0.0722)), 1e-4);
+        fogAw += 0.02 + 0.96 * clamp(0.5 * sr, 0.0, 1.0);
+        material.uv0 = la.xy; material.uv1.x = la.z;
+#else
+        material.vLa = vec4(la, 0.0); material.vLs = vec4(ls, 0.0);
+#endif
+        }
 #endif
         material.vFogA = vec4(fogT, fogAw);
         material.vFogB = vec4(fogI, fogBw);
@@ -223,7 +244,9 @@ fragment {
         vec3 nGeo = normalize(uv01.xyz);
         vec3 V = normalize(getWorldCameraPosition() - getWorldPosition());
         vec3 diffuseColor = materialParams.diffuse;
+#if !ROAD_NO_DET
         vec3 det = texture(materialParams_tDet, wp.xz / 3.0).rgb; diffuseColor *= 0.55 + 0.9 * dot(det, vec3(0.333));
+#endif
 #if ROAD_MARKS
         {
         highp vec2 p = wp.xz;
@@ -247,7 +270,11 @@ fragment {
 #if MARKS_FORM <= 2
         ROAD_FILL(0, x) ROAD_FILL(1, y) ROAD_FILL(2, z) ROAD_FILL(3, w)
 #else
+#if ROAD_VLIGHT
+        float code = floor(variable_vFogA.w); /* (the line count, s packed in its fraction) */
+#else
         float code = floor(variable_vFogA.w + 0.5);
+#endif
         nl = int(mod(code, 8.0));
         J = variable_vJ;
 #if MARKS_FORM >= 4 && MARKS_VONLY
@@ -286,7 +313,13 @@ fragment {
         if (uGF < 1.0) { vec2 su = clamp((wp.xz - materialParams.satHiR.xy) * materialParams.satHiR.z, 0.0, 1.0);
             diffuseColor = mix(realGround(texture(materialParams_satHi, su).rgb, vec3(0.0, 1.0, 0.0), vec3(0.0), vec3(0.0)), diffuseColor, uGF); }
 #endif
+#if ROAD_VLIGHT && ROAD_MARKS
+        vec3 lit = (diffuseColor + 2.0 * (fract(variable_vFogA.w) - 0.02) / 0.96) * uv01.xyz + materialParams.emissive;
+#elif ROAD_VLIGHT
+        vec3 lit = diffuseColor * variable_vLa.xyz + variable_vLs.xyz + materialParams.emissive;
+#else
         vec3 lit = standardLight(diffuseColor, materialParams.rough.x, materialParams.rough.y, nGeo, nGeo, V, materialParams.emissive);
+#endif
         material.baseColor = finishColor(lit, variable_vFogA.rgb, variable_vFogB.rgb);
     }
 }

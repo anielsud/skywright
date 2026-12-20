@@ -15,6 +15,8 @@
    facade program at a fixed K) runs until its frame time is stable (and at least ?warm= seconds, default 120), and the
    baseline is measured again between surfaces; every row reports the baseline next to it and its state ('cool': within
    25% of the first baseline, 'hot': slower than that).
+   ?set=lean: the rows from materials/measured/pixel_<set>.json (with _replace: exactly its rows after Classic, the first the
+   reference of vsRef; #642 ground lean) instead of pixel_variants.json; ?base=<surface>: the baseline load's surface (default facade).
    ?only=facade,road_d,... ?variants=classic,building_low,... (substring) ?drop=cand_a,... (substring: leave out) ?rounds=3 ?secs=1 ?kmax=256 ?warm=120 ?scale=1 */
 import { createGfx, SAMPLER } from '../../src/gfx/gfx.js';
 
@@ -384,7 +386,8 @@ export async function runPixels(Q, { log, done }) {
   const POSE = Q.get('pose') || 'eye', ONLY = Q.get('only') ? Q.get('only').split(',') : null, VSEL = Q.get('variants') ? Q.get('variants').split(',') : null, DROP = Q.get('drop') ? Q.get('drop').split(',') : [], XDROP = Q.get('xdrop') ? Q.get('xdrop').split(',') : [];
   const t0 = performance.now(), el = () => r2((performance.now() - t0) / 1000);
   const B = await (await fetch(SNAP + `bench_${POSE}.json`)).json().catch(() => { throw new Error(`gfx/test/materials/snapshot/bench_${POSE}.json missing: run gfx/test/materials/tools/bench_surfaces.py (and export_slice.py first)`); });
-  let cfg = {}; try { cfg = await (await fetch('materials/measured/pixel_variants.json')).json(); } catch { /* (no candidates) */ }
+  const SET = Q.get('set'), BASE = Q.get('base') || 'facade';
+  let cfg = {}; try { cfg = await (await fetch(`materials/measured/pixel_${SET || 'variants'}.json`)).json(); } catch { /* (no candidates) */ }
   let stat = {}; try { stat = await (await fetch('materials/measured/pixel_static.json')).json(); } catch { /* (no static counts) */ }
   /* the pipeline floor (#642): a constant colour over the same screen, a minimal GLSL program against a minimal unlit owned
      material (gfx/test/materials/test_flat_opaque.mat): what a full-screen copy costs in each renderer before any shading */
@@ -449,7 +452,8 @@ export async function runPixels(Q, { log, done }) {
     const VW = viewOf(S, B, W, H), A = {}; for (const [k, a] of Object.entries(S.attrs)) A[k] = a.constant ? [a.values[0], a.values[0], a.values[0], a.values[0]] : extra(a.values, VW.bary);
     if (!S.instanced) A.position = VW.corners;
     const variants = [{ name: 'classic', label: `Classic (${S.family})`, renderer: 'A' }];
-    const owned = [...S.owned.map((o) => ({ name: o, output: o })), ...((cfg[S.name] || []).map((v) => ({ ...v, candidate: true })))];
+    const repl = cfg._replace && cfg[S.name]; if (repl) S.owned = [cfg[S.name][0].name]; /* (?set= with _replace: the set's rows only, its first the reference) */
+    const owned = repl ? cfg[S.name].map((v, i) => ({ ...v, candidate: i > 0 })) : [...S.owned.map((o) => ({ name: o, output: o })), ...((cfg[S.name] || []).map((v) => ({ ...v, candidate: true })))];
     for (const o of owned) variants.push({ ...o, label: o.name, renderer: 'B' });
     const sel = variants.filter((v) => v.renderer === 'A' || ((!VSEL || VSEL.some((x) => v.name.includes(x))) && !DROP.some((x) => v.name.includes(x)) && !XDROP.includes(v.name)));
     const row = { S, VW, variants: sel };
@@ -516,7 +520,7 @@ export async function runPixels(Q, { log, done }) {
   const refresh = await (async () => { const t = []; let p = null; for (let i = 0; i < 40; i++) { const x = await raf(); if (p != null) t.push(x - p); p = x; } return pct(t.slice(5), 50); })();
 
   /* ---- the baseline: Classic's program of the first surface at a fixed K (frame time, ms) ---- */
-  const base = rows.find((r) => r.S.name === 'facade') || rows[0], bv = base.variants[0]; use(base, bv);
+  const base = rows.find((r) => r.S.name === BASE) || rows[0], bv = base.variants[0]; use(base, bv);
   let KB = 1; for (;;) { const [t] = await timeAt(bv, KB, 3); if (t > 3 * refresh || KB >= KMAX) break; KB *= 2; }
   const baseline = async () => { use(base, bv); const [t] = await timeAt(bv, KB, 3); const nf = Math.max(8, Math.ceil(2000 / t)); const [m] = await timeAt(bv, KB, nf); return r2(m); };
   const bl = []; const firstB = await baseline(); bl.push({ at: el(), ms: firstB, phase: 'warm' }); log(`baseline (K ${KB}): ${firstB} ms`);
@@ -577,7 +581,7 @@ export async function runPixels(Q, { log, done }) {
     x.screenshot = await half(shots[x.surface + ':' + x.variant]);
   }
   const env = { ua: navigator.userAgent, device: (navigator.userAgent.match(/\(([^)]+)\)/)?.[1] || 'device').split(';').slice(-1)[0].trim(), renderer, dpr: devicePixelRatio, canvas: [W, H],
-    refreshMs: r2(refresh), when: new Date().toISOString(), bench: 'pixels', pose: POSE, rounds: ROUNDS, secs: SECS, kmax: KMAX, warmSecs: WARM, baselineK: KB, firstBaselineMs: firstB, warmBaselineMs: warmMs, totalSecs: el(), hardwareConcurrency: navigator.hardwareConcurrency };
+    refreshMs: r2(refresh), when: new Date().toISOString(), bench: 'pixels', set: SET || null, base: base.S.name, pose: POSE, rounds: ROUNDS, secs: SECS, kmax: KMAX, warmSecs: WARM, baselineK: KB, firstBaselineMs: firstB, warmBaselineMs: warmMs, totalSecs: el(), hardwareConcurrency: navigator.hardwareConcurrency };
   const result = { env, runs: out, baselines: bl, skippedFrames: skipped, coreErrors: gfx.errors.map((e) => `${e.code} ${e.message}`) };
   let html = `<h1>DONE</h1><table><tr><th>surface</th><th>variant</th><th>K</th><th>ms/copy (min-max)</th><th>vs Classic</th><th>state (baseline before/after)</th><th>picture vs Classic: MAD, &gt;8/255</th><th>vs the game's output: MAD, max, pixels differing</th><th>coverage</th><th>frag instr / tex reads</th><th>B/vertex</th></tr>`;
   for (const x of out) html += `<tr><td>${x.surface}</td><td>${x.variant}${x.candidate ? ' (candidate)' : ''}</td><td>${x.K}</td><td>${x.msPerCopy} (${x.min}-${x.max})</td><td>${x.vsClassic}</td><td>${x.state} (${x.baselineBefore}/${x.baselineAfter})</td><td>${x.pictureMad}, ${r2(100 * x.pictureOver8)}%</td><td>${x.vsRef ? `${x.vsRef.mad}, ${x.vsRef.max}, ${x.vsRef.pixelsDiffer}` : ''}</td><td>${x.coverage}</td><td>${x.static ? x.static.spirvInstr + ' / ' + x.static.texOps : ''}</td><td>${x.bytesPerVertex}</td></tr>`;

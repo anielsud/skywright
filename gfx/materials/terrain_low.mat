@@ -17,6 +17,18 @@
 //                       0-2 end to end, as the game's program reads its uniform arrays) instead of texelFetch from
 //                       gTables; the header template TERRAIN_LAYWIN_PARAMS declares layWin (every output) and gTablesU
 //                       (these candidates only: the other outputs' header text, and so their programs, stay as they were)
+//   ground lean candidates (#642 ground lean, the tablet bench decides; CONVENTIONS.md "Cheap ground programs"):
+//     exact for the tiles or places they are drawn on (the layer would pick the output):
+//     TERRAIN_NO_TUBES  no tube test (a tile outside tubeBox); GROUND_NO_RB no rock bands (rockK.w <= 0);
+//     TERRAIN_NO_SHADOW shadowOn 0; TERRAIN_SAT_IN satellite colour from satHi only (a tile inside satHi's inner
+//     rect: no far-imagery edge blend); TERRAIN_NO_CITY no city paving (a tile outside coverR, or coverR.z 0)
+//     TERRAIN_LEAN   the lean program: the lighting (Lambert with the lift) and realGround's normal terms (deshade k,
+//                    the cliff weight and tint) in the vertex stage (include/light_vertex.glsl), the paving rotation's
+//                    cos / sin per vertex; implies no tubes, rock bands, shadow, far imagery; the city paving's normal
+//                    flattening dropped (flat ground: no change), the snow factor dropped (it is 1 within 1e-4)
+//     TERRAIN_FLOOR  diagnostic: satHi's colour (times the grading's constant gain), the vertex lighting and fog only
+//   The variables: the TERRAIN_VARS template (params/terrain_vars.params: the 3 above; the lean outputs give 5:
+//   vWN = (k, cliff weight, cliff tint, cos vAng), vFogB.w = sin vAng, vLa = lighting factor a, vLe = lift e)
 // Snapshot programs -> outputs: terrain3-real-lean|layout3 = TERRAIN_LAYOUT (terrain_low_layout),
 // terrain3-detail-real-lean = none (terrain_low), layoutGround = TERRAIN_ROT (terrain_low_rot).
 // Dead code at Low dropped in the conversion: terrainDetail() (never called), cityPave()'s unreachable joint
@@ -57,9 +69,7 @@ material {
     flipUV : false,
     requires : [ custom0, custom1 ],
     variables : [
-        { name : vFogA, precision : high },
-        { name : vFogB, precision : high },
-        { name : vWN, precision : high }
+        ${TERRAIN_VARS}
     ],
     parameters : [
         { type : float3, name : emissive, precision : high },
@@ -86,6 +96,9 @@ material {
 vertex {
 #define SG_GLOBALS 1
 #include "include/fog_vertex.glsl"
+#if TERRAIN_LEAN || TERRAIN_FLOOR
+#include "include/light_vertex.glsl"
+#endif
 
     void materialVertex(inout MaterialVertexInputs material) {
         highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
@@ -99,7 +112,23 @@ vertex {
         material.vFogA = vec4(fogT, 0.0);
 #endif
         material.vFogB = vec4(fogI, 0.0);
-#if !TERRAIN_LAYOUT
+#if TERRAIN_LEAN || TERRAIN_FLOOR
+        {
+        /* (#642 ground lean: what depends on the normal only, per vertex) */
+        vec3 n = normalize(mat3(getWorldFromModelMatrix()) * getCustom0().xyz);
+        vec3 la, le; lambertFactors(n, 1.0, la, le);
+        vec3 satSun = materialParams.satSun; float lit = max(dot(n, satSun), 0.0) * 0.75 + 0.25, ref = max(satSun.y, 0.2) * 0.75 + 0.25;
+        float k = mix(1.0, clamp(ref / lit, 0.65, 2.0), materialParams.sat.y);
+        float cw = smoothstep(0.42, 0.7, 1.0 - n.y), ct = 0.8 + 0.4 * fract(sin(dot(floor(n.xz * 9.0), vec2(12.9, 78.2))) * 43758.5);
+#if TERRAIN_ROT
+        float ang = getCustom1().x;
+        material.vWN = vec4(k, cw, ct, cos(ang)); material.vFogB.w = sin(ang);
+#else
+        material.vWN = vec4(k, cw, ct, 1.0);
+#endif
+        material.vLa = vec4(la, 0.0); material.vLe = vec4(le, 0.0);
+        }
+#elif !TERRAIN_LAYOUT
         material.vWN = vec4(normalize(mat3(getWorldFromModelMatrix()) * getCustom0().xyz), 0.0);
 #endif
     }
@@ -132,6 +161,9 @@ fragment {
         float e = min(min(u.x, 1.0 - u.x), min(u.y, 1.0 - u.y)), ef = min(min(v0.x, 1.0 - v0.x), min(v0.y, 1.0 - v0.y));
         vec3 hi = texture(materialParams_satHi, clamp(u, 0.0, 1.0)).rgb;
         vec2 vdx = dFdx(v), vdy = dFdy(v);
+#if TERRAIN_SAT_IN
+        return hi; /* (a tile inside satHi's inner rect: e >= 0.01 at every pixel) */
+#endif
         if (e >= 0.01) return hi;
         vec3 far = textureGrad(materialParams_satFar, v, vdx, vdy).rgb;
         far = mix(baked / materialParams.sat.x, far, smoothstep(0.0, satFarR.w, ef));
@@ -146,6 +178,41 @@ fragment {
     }
     vec3 cityPave(highp vec2 p) { return vec3(0.175, 0.172, 0.165) * (0.92 + 0.16 * tvh(floor(p / 3.0))); }
 
+#if TERRAIN_LEAN || TERRAIN_FLOOR
+    /* (#642 ground lean) the lean program: satHi's colour graded by realGround's per-pixel terms, the city paving, the
+       tile's shade (albedo alpha), then the vertex lighting: diffuse * a + e */
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec3 vTW = getUserWorldPosition();
+#if TERRAIN_LAYOUT || LAYOUT_CUT
+        if (layoutCut(vTW.xz)) discard;
+#endif
+        highp vec2 su = clamp((vTW.xz - materialParams.satHiR.xy) * materialParams.satHiR.z, 0.0, 1.0);
+        vec3 c = texture(materialParams_satHi, su).rgb;
+#if TERRAIN_FLOOR
+        vec3 diffuse = c * materialParams.sat.x * materialParams.satWB.rgb * 1.12; /* (the grading's constant gain only) */
+#else
+        vec4 G = variable_vWN;
+        c = realGroundV(c, G.x, G.y, G.z);
+#if !TERRAIN_NO_CITY
+        if (materialParams.coverR.z > 0.0) {
+            float pv = cityPaved(vTW.xz, c, length(getWorldCameraPosition() - getWorldPosition()));
+#if TERRAIN_ROT
+            float cs = G.w, sn = variable_vFogB.w;
+            c = mix(c, cityPave(vec2(cs * vTW.x + sn * vTW.z, -sn * vTW.x + cs * vTW.z)), pv);
+#else
+            c = mix(c, cityPave(vTW.xz), pv);
+#endif
+        }
+#endif
+        highp vec2 tuv = (vTW.xz - materialParams.tTile.xy) / materialParams.tTile.z;
+        float aa = mix(1.0, texture(materialParams_albedoTex, tuv).a, 0.5);
+        vec3 diffuse = c * (0.6 + 0.4 * aa) * 1.12;
+#endif
+        vec3 lit = diffuse * variable_vLa.rgb + variable_vLe.rgb + materialParams.emissive;
+        material.baseColor = finishColor(lit, variable_vFogA.rgb, variable_vFogB.rgb);
+    }
+#else
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
         highp vec3 vTW = getUserWorldPosition();
@@ -189,6 +256,7 @@ fragment {
 #endif
         alb.rgb = realGround(satColor(vTW.xz, alb.rgb), wn, vTW, cam); alb.a = mix(1.0, alb.a, 0.5);
         float pv = 0.0;
+#if !TERRAIN_NO_CITY
         if (materialParams.coverR.z > 0.0) {
             pv = cityPaved(vTW.xz, alb.rgb, dist);
 #if TERRAIN_ROT
@@ -198,8 +266,13 @@ fragment {
             alb.rgb = mix(alb.rgb, cityPave(vTW.xz), pv);
 #endif
         }
+#endif
         float shadowOn = materialParams.tTile.w;
+#if TERRAIN_NO_SHADOW
+        float terrainShadow = 1.0;
+#else
         float terrainShadow = shadowOn > 0.0 ? mix(1.0, texture(materialParams_shadowTex, (vTW.xz - materialParams.sTile.xy) / materialParams.sTile.z).r, shadowOn) : 1.0;
+#endif
         vec3 dn = snrm(wn);
         float snowy = smoothstep(0.55, 0.72, min(alb.r, min(alb.g, alb.b)));
         vec3 mul = mix(vec3(1.0), vec3(0.92 + 0.08 * dot(vec3(1.0), vec3(0.333))), snowy);
@@ -214,4 +287,5 @@ fragment {
         vec3 lit = direct + irradiance * (RECIPROCAL_PI * diffuse) + emissive;
         material.baseColor = finishColor(lit, variable_vFogA.rgb, variable_vFogB.rgb);
     }
+#endif
 }
