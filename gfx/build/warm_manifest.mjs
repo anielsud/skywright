@@ -58,7 +58,7 @@ export function buildManifest() {
   const baked = bakedOutputs(), layers = {}, problems = [], files = readdirSync(REPO + LAYER_DIR).filter((f) => f.endsWith('.js')).sort(), undeclared = [];
   for (const f of files) {
     const text = readFileSync(REPO + LAYER_DIR + f, 'utf8'), lit = outputsLiteral(text);
-    if (!lit) { if (/ctx\.material\(/.test(text)) undeclared.push(f); continue; }
+    if (!lit) { if (/ctx\.material\(|vehSetup\(ctx\)|crewMats\(ctx\)/.test(text)) undeclared.push(f); continue; } /* (a module that obtains outputs, itself or through vehicle.js's setup) */
     let decl; try { decl = Function(`"use strict"; return (${lit});`)(); } catch (e) { problems.push(`${f}: OUTPUTS is not plain data: ${e.message}`); continue; }
     for (const [id, list] of Object.entries(decl)) {
       if (layers[id]) { problems.push(`${f}: layer ${id} declared twice (also in ${layers[id].file})`); continue; }

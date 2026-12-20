@@ -89,7 +89,7 @@ export class Layers {
     this.n = 0;
     /* (the warm-up: the manifest (coreLoop.js loads it), outputs warmed or being warmed (url -> variant bits), the outputs
        held for the page's life, what each layer obtained, refusals; strict: an undeclared output throws) */
-    this.manifest = null; this.warmed = new Map(); this.pin = { material: [] }; this.obtained = new Map(); this.refused = []; this.pending = 0;
+    this.manifest = null; this.warmed = new Map(); this.pin = { material: [] }; this.obtained = new Map(); this.refused = []; this.compat = new Set(); this.pending = 0;
     this.strict = /^(localhost|127\.0\.0\.1)$/.test(globalThis.location?.hostname || '');
     /* (instanced drawables: per layer the largest set made (capacity) and count sent, since the page loaded, and each
        drawable's owner; gfx.js createInstances reports a set over MAX_INSTANCES loudly. instanceReport() lists them) */
@@ -176,7 +176,7 @@ export class Layers {
     this.globals = globals; if (!this.manifest) return;
     const want = new Map();
     for (const def of DEFS.values()) {
-      if (!def.views.includes(globals.view)) continue;
+      if (!def.views.includes(globals.view) && !(globals.view === 'hangar' && def.views.includes('tunnel'))) continue; /* (the tunnel opens from the hangar with no loading screen: warmed with it) */
       for (const o of this.outputsOf(def.id, globals) || []) if (o.warm !== false) want.set(o.output, (want.get(o.output) || 0) | (o.variants || ['plain']).reduce((b, v) => b | WARM[v], 0));
     }
     for (const [name, bits] of want) this.warmOne(name, this.materialDir, bits);
@@ -192,6 +192,7 @@ export class Layers {
   declared(id, name, dir) {
     let o = this.obtained.get(id); if (!o) this.obtained.set(id, (o = new Set())); o.add(name);
     const outs = this.outputsOf(id);
+    if (!outs && dir === this.materialDir && this.manifest) this.compat.add(id); /* (a layer with no OUTPUTS obtaining a game output: the jobs list it) */
     if (outs && dir === this.materialDir && !outs.some((x) => x.output === name)) {
       const msg = `render core layer ${id}: output ${name} is not in its OUTPUTS (src/gfx/LAYERS.md "Warm-up")`;
       this.refused.push({ id, name });
@@ -212,7 +213,7 @@ export class Layers {
     const mk = this.gfx.warmMarks() || [], never = [];
     for (const [url, bits] of this.warmed) { const id = this.mats.get(url)?.idNow, m = mk[id] || 0, name = url.replace(/^.*\//, '').replace(/\.filamat$/, '');
       for (const [b, v] of [[WARM.plain, 'plain'], [WARM.skinned, 'skinned']]) if (bits & b && !(m & (b << 4))) never.push(v === 'plain' ? name : name + ':skinned'); }
-    return { outputs: this.warmed.size, pending: this.pending, ...w, list: w.list.map((e) => ({ ...e, output: byId(e.material) })), refused: this.refused.slice(), neverDrawn: never };
+    return { outputs: this.warmed.size, pending: this.pending, ...w, list: w.list.map((e) => ({ ...e, output: byId(e.material) })), refused: this.refused.slice(), compat: [...this.compat], neverDrawn: never };
   }
 
   material(name, dir, own) {

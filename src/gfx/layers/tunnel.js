@@ -30,6 +30,14 @@ import { setup as vehSetup, drawVehicle } from './vehicle.js';
 import { envLayout } from './hangar.js';
 import { SLOT } from './frameGlobals.js';
 import { core } from '../mode.js';
+/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other). The
+   tunnel opens from the hangar with no loading screen: the hangar's warm-up warms the tunnel's outputs too (layers.js) */
+export const OUTPUTS = {
+  'tunnel-set': ['hangar_low', 'hangar_low_blend', 'hangar_flat_low'],
+  'tunnel.model': ['vehicle_low', 'vehicle_low_blend', 'vehicle_low_a', 'vehicle_low_clip', 'vehicle_lamp_low', 'vehicle_low_l0', 'vehicle_low_l8', 'vehicle_low_blend_l0', 'vehicle_low_clip_l0', 'vehicle_low_add_l0'],
+  'tunnel-flow': ['tunnel_flow_low', 'tunnel_cone_low'],
+};
 
 export const GLOBALS = 'tunnel.globals', SET = 'tunnel-set', MODEL = 'tunnel.model', FLOW = 'tunnel-flow';
 const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
@@ -231,10 +239,9 @@ registerLayer({
       g.setParam(ctx.flowMi, 'u0', 'float4', [U.uTime.value, U.uFlow.value, U.uWidth.value, U.uMode.value]);
       g.setParam(ctx.flowMi, 'u1', 'float4', [U.uTurbAmp.value, U.uSpacing.value, U.uOpacity.value, 0]);
     }
-    let any = false; const warm = (ctx.warm = (ctx.warm || 0) + 1) <= 2; /* (the cones' program drawn on the first two frames, at no size: its
-      first draw links it, a stall under Chrome, better taken while the tunnel opens than when the wind first passes Mach 1) */
+    let any = false; /* (the cones' program is in OUTPUTS: warm-drawn at the hangar's boot, never first linked when the wind passes Mach 1) */
     for (const c of ctx.cones) {
-      const v = ctx.on && (shown(c.c) || warm); if (v) { any = true; g.xformList([c.d], shown(c.c) ? new Float32Array(c.c.matrixWorld.elements) : new Float32Array(16)); }
+      const v = ctx.on && shown(c.c); if (v) { any = true; g.xformList([c.d], new Float32Array(c.c.matrixWorld.elements)); }
       if (v !== c.vis) { c.vis = v; g.visibility([c.d], v); }
     }
     if (any) { const cu = F.coneU; g.setParam(ctx.coneMi, 'u0', 'float4', [cu.uTime.value, cu.uStrength.value, 0, 0]); g.setParam(ctx.coneMi, 'u1', 'float4', [cu.uColor.value.r, cu.uColor.value.g, cu.uColor.value.b, 0]); }

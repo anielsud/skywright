@@ -23,6 +23,7 @@ export const OUTPUTS = {
   'F.ac.crew': [{ output: 'crew_low', variants: ['plain', 'skinned'] }, { output: 'crew_low_glass', variants: ['plain', 'skinned'] }, { output: 'crew_low_clear', variants: ['plain', 'skinned'] }, { output: 'crew_low_gold', variants: ['plain', 'skinned'] }],
   'hangar.crew': [{ output: 'crew_low', variants: ['plain', 'skinned'] }, { output: 'crew_low_glass', variants: ['plain', 'skinned'] }, { output: 'crew_low_clear', variants: ['plain', 'skinned'] }, { output: 'crew_low_gold', variants: ['plain', 'skinned'] }],
   'walker': [{ output: 'crew_low', variants: ['plain', 'skinned'] }, { output: 'crew_low_glass', variants: ['plain', 'skinned'] }, { output: 'crew_low_clear', variants: ['plain', 'skinned'] }, { output: 'crew_low_gold', variants: ['plain', 'skinned'] }],
+  'tunnel.crew': [{ output: 'crew_low', variants: ['plain', 'skinned'] }, { output: 'crew_low_glass', variants: ['plain', 'skinned'] }, { output: 'crew_low_clear', variants: ['plain', 'skinned'] }, { output: 'crew_low_gold', variants: ['plain', 'skinned'] }],
   'world.crowd.fallers': [{ output: 'crew_low', variants: ['plain', 'skinned'] }, { output: 'crew_low_glass', variants: ['plain', 'skinned'] }, { output: 'crew_low_clear', variants: ['plain', 'skinned'] }, { output: 'crew_low_gold', variants: ['plain', 'skinned'] }],
   'world.crowd.group': ['crowd_low'],
 };

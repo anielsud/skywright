@@ -139,9 +139,12 @@ then runs `node gfx/build/warm_manifest.mjs` and commits `assets/gfx/materials/w
 - **Checked.** The core keeps a first-draw ledger: every (material, variant) a shown drawable is first drawn with is
   recorded once; first drawn while the loading phase is on (`gfxCore.loading`) it counts as warmed, after it with no
   warm draw before it is counted (`gfx.warmInfo().unwarmed`, named by `Layers.warmReport()`). The hangar job's New
-  step fails unless that count is 0 after the hangar, a flight with its effects and the hangar again.
+  step fails unless that count is 0 after the hangar, a flight with its effects and the hangar again, and no layer
+  took the compatibility path below.
 - **Compatibility.** A layer module with no `OUTPUTS` still works: whatever it obtains is warm-drawn (unskinned) as it
-  arrives. Obtained during loading, nothing stalls; obtained later, the ledger shows it. Convert it when you can.
+  arrives. Obtained during loading, nothing stalls; obtained later, the ledger shows it. The hangar job lists it and
+  fails until it declares. A view with no loading screen of its own is warmed with the one that opens it: the tunnel's
+  outputs with the hangar's.
 - Do not warm-draw in a layer (degenerate triangles, drawables shown for a few frames): the warm-up does it once.
 
 ## Names
