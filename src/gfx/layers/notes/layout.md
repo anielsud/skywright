@@ -33,3 +33,13 @@ skirts, fine chunks and coarse blocks. Its parity needs: [`tools/test/parity_lay
   slabs: the satellite colour mixed in by `uGF`). Settle such state on both sides before a shot (`prep` in the parity file).
 - **Not ported**: the layout's water, retaining walls, railways and portals (still three objects in New mode, drawn by
   nobody); the parity file takes them off Classic's camera so the comparison is like with like.
+- **The lean programs (#642 ground adopt)**: the sink picks each drawable's output by kind, fade step and state
+  (`layout.js outOf`): ground / cliffs / skirts by `groundKit.js groundPick` over the mesh's box; pavements
+  `street_low_walk_lean` (day), `_lean_lamp` (rLamp > 0), `_lean_fade` (a fading chunk's steps); alleys, gravel, pavers
+  `road_low_vl` / `road_low_vl_fade`; ballast `road_low_vl`; tracks `path_low_fade` (now without its dead rock bands);
+  the carriageway `road_low_marks_vl` (form d's remainder) and `road_low_marks_vlp_vl` (the variables-only range), both
+  lit per vertex with the fade kept (one output for every step: the tarmac mesh lacks uv0 / uv1, so a swap would log
+  0x319). `road_low_vl*` require no uv0 / uv1, so the alleys' fade-step swaps no longer log 0x319 either. A fine
+  chunk's pavements and carriageway are cut to edges of at most 6 m on the draw side (`SPLIT`, longest-edge bisection,
+  midpoint attributes: the picture is otherwise unchanged) so the per-vertex sheen of a low sun holds near the camera
+  (NYC street at dawn against the per-pixel programs: MAD 1.71, 7% of pixels over 8/255, the pavement 10-26/255 darker; 1.54 with the sheen in the sun's hue; 0.21 and none over 8/255 cut).

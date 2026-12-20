@@ -67,7 +67,7 @@ material {
     blending : opaque,
     vertexDomain : object,
     flipUV : false,
-    requires : [ custom0, custom1 ],
+    ${TERRAIN_REQ}
     variables : [
         ${TERRAIN_VARS}
     ],
@@ -96,7 +96,12 @@ material {
 vertex {
 #define SG_GLOBALS 1
 #include "include/fog_vertex.glsl"
-#if TERRAIN_LEAN || TERRAIN_FLOOR
+#if TERRAIN_LEAN && (TERRAIN_LAYOUT || !GROUND_NO_RB || !TERRAIN_NO_SHADOW)
+#define TERRAIN_LEAN_PX 1
+#else
+#define TERRAIN_LEAN_PX 0
+#endif
+#if (TERRAIN_LEAN || TERRAIN_FLOOR) && !TERRAIN_LEAN_PX
 #include "include/light_vertex.glsl"
 #endif
 
@@ -112,7 +117,20 @@ vertex {
         material.vFogA = vec4(fogT, 0.0);
 #endif
         material.vFogB = vec4(fogI, 0.0);
-#if TERRAIN_LEAN || TERRAIN_FLOOR
+#if TERRAIN_LEAN_PX
+#if !TERRAIN_LAYOUT
+        {
+        /* (#642 ground adopt: the normal per pixel, for the rock bands and the shadow; the paving angle's cos / sin) */
+        vec3 n = normalize(mat3(getWorldFromModelMatrix()) * getCustom0().xyz);
+#if TERRAIN_ROT
+        float ang = getCustom1().x;
+        material.vWN = vec4(n, cos(ang)); material.vFogB.w = sin(ang);
+#else
+        material.vWN = vec4(n, 1.0);
+#endif
+        }
+#endif
+#elif TERRAIN_LEAN || TERRAIN_FLOOR
         {
         /* (#642 ground lean: what depends on the normal only, per vertex) */
         vec3 n = normalize(mat3(getWorldFromModelMatrix()) * getCustom0().xyz);
@@ -145,6 +163,26 @@ fragment {
 #include "include/layout_cut.glsl"
 #endif
 
+#if TERRAIN_LEAN && (TERRAIN_LAYOUT || !GROUND_NO_RB || !TERRAIN_NO_SHADOW)
+#define TERRAIN_LEAN_PX 1
+#else
+#define TERRAIN_LEAN_PX 0
+#endif
+#if TERRAIN_LEAN_PX && !GROUND_NO_RB
+    /* realGroundV with the rock bands where realGround has them (after the cliff tint): the lean outputs for a place
+       with rock bands (#642 ground adopt) */
+    vec3 realGroundVR(vec3 c, float k, float cw, float ct, vec3 n, highp vec3 p, highp vec3 cam) {
+        float sh = smoothstep(1.0, 1.6, k);
+        float veg = 1.0 - smoothstep(0.08, 0.3, dot(c, vec3(0.3, 0.59, 0.11)));
+        c *= vec3(1.0 + 0.05 * veg, 1.0 + 0.02 * veg, 1.0 - 0.2 * veg);
+        float cliff = cw * (1.0 - smoothstep(0.35, 0.6, dot(c, vec3(0.3, 0.59, 0.11))));
+        c = mix(c, materialParams.satCliff.rgb * ct, cliff * materialParams.satCliff.a);
+        c = rockBands(c, n, p, cam);
+        c *= vec3(1.0 + 0.06 * sh, 1.0 + 0.03 * sh, 1.0 - 0.3 * sh);
+        c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, materialParams.satWB.w);
+        return min(c * k * materialParams.sat.x * materialParams.satWB.rgb, vec3(0.92));
+    }
+#endif
     float tvh(vec2 p) { return fract(sin(dot(p, vec2(41.37, 289.13))) * 23421.631); }
     vec3 snrm(vec3 v) { float l = length(v); return l > 1e-5 ? v / l : vec3(0.0, 1.0, 0.0); }
 #if GTABLES_U
@@ -187,13 +225,63 @@ fragment {
 #if TERRAIN_LAYOUT || LAYOUT_CUT
         if (layoutCut(vTW.xz)) discard;
 #endif
+#if TERRAIN_LEAN && !TERRAIN_NO_TUBES
+        /* (#642 ground adopt: the tunnel mouths, for a tile or piece that meets the tubes' box: as below) */
+        {
+        vec4 tubeBox = materialParams.tubeBox; vec2 tubeY = materialParams.tubeY;
+        if (vTW.x > tubeBox.x && vTW.x < tubeBox.z && vTW.z > tubeBox.y && vTW.z < tubeBox.w && vTW.y > tubeY.x && vTW.y < tubeY.y) {
+            int tubeN = int(materialParams.sTile.w + 0.5);
+            for (int i = 0; i < 24; i++) {
+                if (i >= tubeN) break;
+                vec4 A = tubeA(i); vec3 a = A.xyz, b = tubeB(i).xyz; vec2 ab = b.xz - a.xz;
+                float tt = clamp(dot(vTW.xz - a.xz, ab) / max(dot(ab, ab), 1e-3), 0.0, 1.0); float fy = mix(a.y, b.y, tt);
+                if (length(vTW.xz - a.xz - ab * tt) < A.w && vTW.y > fy - 0.6 && vTW.y < fy + 5.9) discard;
+            }
+        }
+        }
+#endif
+#if TERRAIN_LAYOUT
+        {
+        vec4 skipRect = materialParams.skipRect;
+        if (vTW.x > skipRect.x && vTW.x < skipRect.z && vTW.z > skipRect.y && vTW.z < skipRect.w) discard;
+        }
+#endif
+        highp vec2 tuv = (vTW.xz - materialParams.tTile.xy) / materialParams.tTile.z;
+#if TERRAIN_SAT_IN || TERRAIN_FLOOR
         highp vec2 su = clamp((vTW.xz - materialParams.satHiR.xy) * materialParams.satHiR.z, 0.0, 1.0);
         vec3 c = texture(materialParams_satHi, su).rgb;
+#endif
 #if TERRAIN_FLOOR
         vec3 diffuse = c * materialParams.sat.x * materialParams.satWB.rgb * 1.12; /* (the grading's constant gain only) */
 #else
+#if TERRAIN_SAT_IN
+        float aa = mix(1.0, texture(materialParams_albedoTex, tuv).a, 0.5);
+#else
+        /* (#642 ground adopt: a tile reaching past satHi's inner rect: the far imagery and its edge blend, as below) */
+        vec4 alb = texture(materialParams_albedoTex, tuv);
+        vec3 c = satColor(vTW.xz, alb.rgb); float aa = mix(1.0, alb.a, 0.5);
+#endif
+#if TERRAIN_LEAN_PX
+        /* (#642 ground adopt: the normal per pixel (the tile's map, or the mesh's normal interpolated), realGround's normal
+           terms and the Lambert per pixel: for the rock bands and the terrain shadow, and for the tiles' normal maps, which
+           carry relief at twice the mesh's spacing) */
+#if TERRAIN_LAYOUT
+        vec3 n = normalize(texture(materialParams_normTex, tuv).xyz * 2.0 - 1.0);
+#else
+        vec3 n = normalize(variable_vWN.xyz);
+#endif
+        vec3 satSun = materialParams.satSun; float glit = max(dot(n, satSun), 0.0) * 0.75 + 0.25, gref = max(satSun.y, 0.2) * 0.75 + 0.25;
+        vec4 G = vec4(mix(1.0, clamp(gref / glit, 0.65, 2.0), materialParams.sat.y), smoothstep(0.42, 0.7, 1.0 - n.y),
+            0.8 + 0.4 * fract(sin(dot(floor(n.xz * 9.0), vec2(12.9, 78.2))) * 43758.5), variable_vWN.w);
+#if GROUND_NO_RB
+        c = realGroundV(c, G.x, G.y, G.z);
+#else
+        c = realGroundVR(c, G.x, G.y, G.z, n, vTW, vTW + (getWorldCameraPosition() - getWorldPosition()));
+#endif
+#else
         vec4 G = variable_vWN;
         c = realGroundV(c, G.x, G.y, G.z);
+#endif
 #if !TERRAIN_NO_CITY
         if (materialParams.coverR.z > 0.0) {
             float pv = cityPaved(vTW.xz, c, length(getWorldCameraPosition() - getWorldPosition()));
@@ -205,11 +293,20 @@ fragment {
 #endif
         }
 #endif
-        highp vec2 tuv = (vTW.xz - materialParams.tTile.xy) / materialParams.tTile.z;
-        float aa = mix(1.0, texture(materialParams_albedoTex, tuv).a, 0.5);
         vec3 diffuse = c * (0.6 + 0.4 * aa) * 1.12;
 #endif
+#if TERRAIN_LEAN_PX
+#if TERRAIN_NO_SHADOW
+        float terrainShadow = 1.0;
+#else
+        float shadowOn = materialParams.tTile.w;
+        float terrainShadow = shadowOn > 0.0 ? mix(1.0, texture(materialParams_shadowTex, (vTW.xz - materialParams.sTile.xy) / materialParams.sTile.z).r, shadowOn) : 1.0;
+#endif
+        vec3 sunL = clamp(dot(n, G_SUNDIR), 0.0, 1.0) * G_SUNCOLOR * terrainShadow, irr = lambertIrradiance(n, G_LEANK.w * G_LEANSKY);
+        vec3 lit = diffuse * ((sunL + irr) * RECIPROCAL_PI) + 0.012 * RECIPROCAL_PI * sunL + 0.008 * RECIPROCAL_PI * vec3(dot(irr, vec3(0.2126, 0.7152, 0.0722))) + materialParams.emissive;
+#else
         vec3 lit = diffuse * variable_vLa.rgb + variable_vLe.rgb + materialParams.emissive;
+#endif
         material.baseColor = finishColor(lit, variable_vFogA.rgb, variable_vFogB.rgb);
     }
 #else

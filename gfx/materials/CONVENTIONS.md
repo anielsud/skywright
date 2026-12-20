@@ -480,6 +480,20 @@ define on the game's outputs (`street_low_walkfade`, `road_low_fade`, `road_low_
 `path_low_fade`). The lean ones need no new attribute or parameter (the same lists; 5 variables at most), only the
 output swap, and a look at the in-game pictures at Gouraud's worst (long road triangles near the camera, low sun).
 
+Adopted (#642 ground adopt): New's ground layers draw the lean set, picked per drawable from state they have
+(`src/gfx/layers/groundKit.js` LADDER / groundPick; `layout.js` outOf; `src/gfx/layers/notes/ground.md`). The features
+the bench's lean outputs dropped came back as lean variants, never the old program: per family `_nc` / `_lean` / `_m`
+(far-imagery edge, tunnel mouths) / `_s` (+ terrain shadow) / `_f` (+ rock bands: canyon, Lauterbrunnen, islands),
+the normal and lighting per pixel where shadow or rock bands need it, and always for `terrain_low_layout` (the tile
+normal maps are twice the mesh's resolution); `street_low_walk_lean_lamp` (night) and `_lean_fade`; `road_low_vl_fade`;
+`road_low_marks_vl` (form d, vertex-lit, so the split has no seam) and `road_low_marks_vlp_vl` (fade kept: no swap on
+the tarmac). `GROUND_NO_RB` on `path_low_fade`. Looked at: per-vertex light on the long pavement triangles at a low sun
+lost the sheen near the camera (NYC street at dawn: the pavement 10-26/255 darker): the fine chunks' pavements and
+carriageway are cut to 6 m edges on the draw side (`layout.js` SPLIT). The marked road's S = s * A took the diffuse
+light's hue, cooler than the sun's glint at dawn (3-8/255): with a low sun it takes the sun's hue now (all `_vl` marks
+outputs, the bench candidate too). Not benched on the tablet: the `_m`, `_s`, `_f`, `_lamp`, `_fade` variants and the
+layout family's per-pixel-normal lean (the diagnostics' "A / B old ground" rows measure the whole set against before).
+
 ## Building a cheap surface program on the Adreno 619 (#642 facade lean)
 
 What the facade benches taught (rows above; the lean ladder below), as rules for writing a new Low program rather than

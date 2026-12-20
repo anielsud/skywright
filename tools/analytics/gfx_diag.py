@@ -18,6 +18,8 @@ is 'hot' when the pass before ended hot within 2 minutes (the run says so), else
 more than 15%: 'drift', no reading. Runs from before the drift-proof plan (no baseline rows: dmxv6fhl2) are read with
 their repeated rows as the baselines (New: 'A always', 'A always again', 'B always'; Classic: 'A', 'A again', 'B'),
 as far as that allows. Credentials as tools/analytics/gfx_compare.py.
+New's 'A old ground' / 'B old ground' (#642 ground adopt) draw the ground on the programs before the lean ones: the row's
+ms/drawn over its baselines' is what the lean ground programs save at that pose (a positive delta: lean is faster).
 """
 import argparse, json, os, sys
 

@@ -349,7 +349,10 @@ custom1: `layout.js part`) when a fading chunk's alley / gravel / pavers drawabl
 instance (`layout.js` fade steps). road_low.mat `requires` uv0 and uv1 only to get them as interpolants (its vertex
 stage writes `material.uv0 / uv1` from custom0 / custom1: the normal and record id "for free"); the mesh never needs
 them as attributes, so nothing drawn is wrong. Harmless; silencing it would take dummy attributes or a variant without
-those requires (layout's and the road material's owners).
+those requires (layout's and the road material's owners). Since #642 ground adopt the alleys' / gravel's / pavers' outputs (`road_low_vl`, `_vl_fade`) require
+no uv0 / uv1 (their swaps no longer log it) and the tarmac keeps one output for every fade step (no swap); the
+lean terrain outputs require only what their meshes have (`TERRAIN_REQ`, `ROAD_REQ` templates). Left: the diagnostics'
+"old ground" rows swap the tarmac and tiles back to outputs that require more.
 
 ## Draws: New against Classic
 

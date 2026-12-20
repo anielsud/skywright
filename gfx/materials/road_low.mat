@@ -73,7 +73,7 @@ material {
     blending : opaque,
     vertexDomain : object,
     flipUV : false,
-    requires : [ uv0, uv1, custom0, custom1 ],
+    ${ROAD_REQ}
     variables : [
         ${ROAD_VARS}
     ],
@@ -108,8 +108,10 @@ vertex {
         fogVertex(wpU, camU, viewZ, fogT, fogI);
         highp vec3 n = normalize(getWorldFromModelNormalMatrix() * getCustom0().xyz);
         highp float rid = getCustom1().x;
+#if ROAD_MARKS || !ROAD_VLIGHT
         material.uv0 = n.xy;
         material.uv1 = vec2(n.z, rid);
+#endif
         highp float fogAw = 0.0, fogBw = 0.0;
 #if ROAD_MARKS && MARKS_FORM >= 2
         int r = int(floor(rid + 0.5));
@@ -240,9 +242,11 @@ fragment {
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
         highp vec3 wp = getUserWorldPosition();
+#if ROAD_MARKS || !ROAD_VLIGHT
         highp vec4 uv01 = vec4(getUV0(), getUV1());
         vec3 nGeo = normalize(uv01.xyz);
         vec3 V = normalize(getWorldCameraPosition() - getWorldPosition());
+#endif
         vec3 diffuseColor = materialParams.diffuse;
 #if !ROAD_NO_DET
         vec3 det = texture(materialParams_tDet, wp.xz / 3.0).rgb; diffuseColor *= 0.55 + 0.9 * dot(det, vec3(0.333));
@@ -314,7 +318,11 @@ fragment {
             diffuseColor = mix(realGround(texture(materialParams_satHi, su).rgb, vec3(0.0, 1.0, 0.0), vec3(0.0), vec3(0.0)), diffuseColor, uGF); }
 #endif
 #if ROAD_VLIGHT && ROAD_MARKS
-        vec3 lit = (diffuseColor + 2.0 * (fract(variable_vFogA.w) - 0.02) / 0.96) * uv01.xyz + materialParams.emissive;
+        /* (S = s * A takes the diffuse light's hue; with a low sun the sheen is mostly the sun's own glint, warmer than A:
+           there its hue goes to the sun's, at A's luminance (#642 ground adopt: the dawn street read cooler without it)) */
+        vec3 lA = uv01.xyz; const vec3 LW = vec3(0.2126, 0.7152, 0.0722);
+        vec3 sh = mix(lA, G_SUNCOLOR * (dot(lA, LW) / max(dot(G_SUNCOLOR, LW), 1e-4)), 1.0 - smoothstep(0.1, 0.45, G_SUNDIR.y));
+        vec3 lit = diffuseColor * lA + 2.0 * (fract(variable_vFogA.w) - 0.02) / 0.96 * sh + materialParams.emissive;
 #elif ROAD_VLIGHT
         vec3 lit = diffuseColor * variable_vLa.xyz + variable_vLs.xyz + materialParams.emissive;
 #else

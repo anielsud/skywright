@@ -45,3 +45,17 @@ Traps:
   force a kept owner visible (the game hides the detail patch from high up).
 - **NYC's ground at Low is mostly the layout's**: inside drawn layout chunks the core terrain, patch and detail are cut or
   hidden, so poses in Manhattan show little of them; a pose high and far shows the core, the tiles and the far field.
+- **The lean ground programs, picked per drawable** (#642 ground adopt; `gfx/materials/CONVENTIONS.md` "Cheap ground
+  programs"). Each family (`terrain_low_layout` for the core terrain, patch and tiles; `terrain_low_detail`;
+  `terrain_low_rot` and `terrain_low` in the layout) has a ladder of lean outputs, cheapest first, each with the
+  features it keeps: `_nc` none, `_lean` the city paving, `_m` + the far-imagery edge and the tunnel mouths, `_s` + the
+  terrain shadow (normal and lighting per pixel), `_f` + the rock bands (every feature). `groundKit.js terrainNeed`
+  takes each feature's own fragment condition over the drawable's box (tubeBox / tubeY with tubeN, rockK.w, shadowOn,
+  satHi's inner rect, coverR) and `groundPick` the first output that has them all, every frame (the tubes follow the
+  camera, a low sun turns the terrain shadow on): a change is a `DRAWABLE_SET_MI` (terrain, layout: one instance per
+  output; tiles: a new instance per tile). The layout_lean outputs require no custom attribute (the tiles' and core
+  chunks' meshes have only positions: no 0x319 on their swaps). Every lean output is warm-drawn at create (a degenerate
+  triangle per instance, `warmUp`, as buildings.js); `GROUND.old` draws the programs before (the diagnostics' "old
+  ground" rows only). The layout family's lean outputs keep the normal per pixel (the tiles' normal maps carry relief at
+  twice the mesh's spacing: per-vertex lighting would blur it); the others light per vertex unless shadow or rock bands
+  need the normal per pixel.

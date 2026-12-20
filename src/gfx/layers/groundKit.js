@@ -164,11 +164,61 @@ function flipRows(data, w, h, fmt) {
 }
 function flipped(img) { const c = new OffscreenCanvas(img.width, img.height), x = c.getContext('2d'); x.translate(0, img.height); x.scale(1, -1); x.drawImage(img, 0, 0); return c; }
 
+// ---- the lean ground programs (#642 ground adopt; gfx/materials/CONVENTIONS.md "Cheap ground programs") ----
+// A ground drawable is drawn with the cheapest output that has every feature its tile, piece or place needs, picked from
+// state the layers already have, again whenever it changes (the tubes follow the camera, the terrain shadow turns on
+// where a hill shades something, the night): the features (NEED bits) a terrain drawable needs (terrainNeed), the
+// outputs of a family cheapest first with what each has (LADDER), the pick (groundPick). The street and road outputs
+// are picked by layout.js (fade step, lamps). GROUND.old: the game's programs before this (the renderer diagnostics'
+// "A old ground" / "B old ground" rows only, src/gfxDiag.js); the layers pick every frame, so a flip of it takes the next frame.
+export const GROUND = { old: false };
+export const NEED = { T: 1, R: 2, S: 4, E: 8, C: 16 }; /* tunnel mouths, rock bands, terrain shadow, far-imagery edge, city paving */
+const NT = NEED.T, NE = NEED.E, NC = NEED.C, NS = NEED.S, ALL = 31;
+const LADDER = {
+  terrain_low: [['terrain_low_lean_nc', 0], ['terrain_low_lean', NC], ['terrain_low_lean_m', NC | NE | NT], ['terrain_low_lean_s', NC | NE | NT | NS], ['terrain_low_lean_f', ALL]],
+  terrain_low_rot: [['terrain_low_rot_lean', NC], ['terrain_low_rot_lean_m', NC | NE | NT], ['terrain_low_rot_lean_s', NC | NE | NT | NS], ['terrain_low_rot_lean_f', ALL]],
+  terrain_low_detail: [['terrain_low_detail_lean', NC], ['terrain_low_detail_lean_m', NC | NE | NT], ['terrain_low_detail_lean_s', NC | NE | NT | NS], ['terrain_low_detail_lean_f', ALL]],
+  terrain_low_layout: [['terrain_low_layout_lean_nc', 0], ['terrain_low_layout_lean', NC], ['terrain_low_layout_lean_m', NC | NE | NT], ['terrain_low_layout_lean_s', NC | NE | NT | NS], ['terrain_low_layout_lean_f', ALL]],
+};
+// every output a family's drawables can be drawn with: the lean ones (warm-drawn), then the family's old one (GROUND.old)
+export const groundOutputs = (fam) => [...LADDER[fam].map(([o]) => o), fam];
+export const leanOutputs = (fam) => LADDER[fam].map(([o]) => o);
+export function groundPick(fam, need) { if (GROUND.old) return fam; for (const [o, has] of LADDER[fam]) if ((need & ~has) === 0) return o; return fam; }
+// the features a terrain drawable needs: U, its material's uniforms (a three material's userData.U, or a tile's stand-in);
+// b, its world box [x0, y0, z0, x1, y1, z1]. Each test is the fragment program's own condition taken over the box
+export function terrainNeed(U, b) {
+  let n = 0; const tb = TUBES.tubeBox.value, ty = TUBES.tubeY.value;
+  if (TUBES.tubeN.value > 0 && b[0] < tb.z && b[3] > tb.x && b[2] < tb.w && b[5] > tb.y && b[1] < ty.y && b[4] > ty.x) n |= NT;
+  if ((U.rockK?.value?.w ?? 0) > 0) n |= NEED.R;
+  if ((U.shadowOn?.value ?? 0) > 0) n |= NEED.S;
+  const s = U.satHiR?.value; /* (satColor: satHi alone where e >= 0.01, its uv 1% inside every edge) */
+  if (!s || !(s.z > 0) || b[0] < s.x + 0.01 / s.z || b[3] > s.x + 0.99 / s.z || b[2] < s.y + 0.01 / s.z || b[5] > s.y + 0.99 / s.z) n |= NE;
+  const c = U.coverR?.value; if (c && c.z > 0 && b[0] < c.x + 1 / c.z && b[3] > c.x && b[2] < c.y + 1 / c.z && b[5] > c.y) n |= NC;
+  return n;
+}
+// a three geometry's box as terrainNeed takes it
+export function boxOfGeo(g) { if (!g.boundingBox) g.computeBoundingBox(); const b = g.boundingBox; return [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z]; }
+// the warm draws: one degenerate triangle (no pixel) per instance, unculled, for WARM drawn frames from create, so every
+// output a layer can switch to has its program compiled and linked before a switch needs it (as buildings.js warmUp:
+// a first draw's compile stalls Chrome). The mesh carries every attribute a ground output reads
+const WARM = 4;
+export function warmUp(g, mis, order, layers) {
+  const z = (n) => new Float32Array(3 * n), at = [['position', 'f32x3', z(3)], ['custom0', 'f32x3', z(3)], ['custom1', 'f32x3', z(3)], ['custom2', 'f32x4', z(4)], ['uv0', 'f32x2', z(2)], ['uv1', 'f32x2', z(2)]];
+  const m = g.createMesh({ vertexCount: 3, indexCount: 3, indexType: 'u16', attributes: at.map(([slot, type], i) => ({ slot, type, buffer: i, offset: 0, stride: 0 })), buffers: at.map((a) => a[2]), indices: new Uint16Array([0, 1, 2]), aabb: { center: [0, 0, 0], half: [1, 1, 1] } });
+  return { mesh: m, left: WARM, ids: mis.map((mi) => g.createDrawable({ mesh: m, mi, order, layers, culling: false, offset: 0, count: 3 })) };
+}
+// a frame on: false once the warm draws are gone (end: now)
+export function warmStep(g, w, end = false) {
+  if (!w) return false;
+  if (!end) { if (!g.stats().rendered) return true; if (--w.left > 0) return true; }
+  for (const id of w.ids) g.destroyDrawable(id); g.destroyMesh(w.mesh); return false;
+}
+
 // ---- the terrain material family (gfx/materials/terrain_low.mat) ----
-const GROUND = [['satSun', 3], ['satCliff', 4], ['satWB', 4], ['satHiR', 4], ['rockK', 4], ['rockSun', 4], ['rockRim', 4], ['rockCliff', 4], ['rockOpt', 4], ['rockShd', 4], ['rockLit', 4], ['rockVeg', 4], ['rockFace', 4]];
+const GROUND_U = [['satSun', 3], ['satCliff', 4], ['satWB', 4], ['satHiR', 4], ['rockK', 4], ['rockSun', 4], ['rockRim', 4], ['rockCliff', 4], ['rockOpt', 4], ['rockShd', 4], ['rockLit', 4], ['rockVeg', 4], ['rockFace', 4]];
 const v = (U, k, n) => vals(U[k]?.value, n);
 // the ground_real parameters (params/ground_real.params) from a material's uniforms
-export const groundParams = (U) => [...GROUND.map(([k, n]) => [k, v(U, k, n)]), ['sat', [U.satGain?.value ?? 1, U.satDeshade?.value ?? 0, U.satDetail?.value ?? 0, 0]]];
+export const groundParams = (U) => [...GROUND_U.map(([k, n]) => [k, v(U, k, n)]), ['sat', [U.satGain?.value ?? 1, U.satDeshade?.value ?? 0, U.satDetail?.value ?? 0, 0]]];
 // every parameter and sampler of terrain_low for a three terrain material (shaders.js terrainMaterial: its userData.U;
 // its emissive), the shared TUBES and the layout window. Samplers: ok false if an image is not in yet (draw nothing).
 export function terrainParams(kit, mi, mat) {

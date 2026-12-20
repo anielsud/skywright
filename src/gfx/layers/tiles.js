@@ -1,6 +1,7 @@
 // The streamed terrain tiles' draw side for the render core (#642 P1): world.tiles.group, the endless land round the
 // core terrain (src/tiles.js), with the owned terrain material's layout variant (terrain_low_layout: Classic's
-// terrainMaterial(maps, true) clipped by the layout, terrain3-real-lean|layout3).
+// terrainMaterial(maps, true) clipped by the layout, terrain3-real-lean|layout3), drawn since #642 ground adopt with its
+// lean outputs, per tile (groundKit.js groundPick).
 //
 // Build side (shared): TerrainTiles.build meshes a tile and bakes its albedo / normal maps, time-sliced as before. In New
 // mode it makes no three geometry, material or textures: it leaves the arrays on the tile (tile.draw: positions with
@@ -14,7 +15,7 @@
 //   - the shared uniforms (satellite colour balance, layout window, tubes) as parameters when they change (groundKit.js).
 import * as THREE from 'three';
 import { registerLayer, ORDER, BITS } from '../layers.js';
-import { kitFor, terrainParams } from './groundKit.js';
+import { kitFor, terrainParams, groundOutputs, leanOutputs, groundPick, terrainNeed, warmUp, warmStep } from './groundKit.js';
 
 const NO_SKIP = new THREE.Vector4(1e9, 1e9, -1e9, -1e9), NO_COVER = new THREE.Vector3(0, 0, 0);
 
@@ -22,21 +23,33 @@ registerLayer({
   id: 'world.tiles.group', views: ['flight'], order: ORDER.ground, bits: BITS.world | BITS.ground,
   async create(ctx) {
     const W = ctx.flight?.world, T = W?.tiles; if (!T) return;
-    const kit = (ctx.kit = kitFor(ctx).acquire()); ctx.matId = await ctx.material('terrain_low_layout');
+    /* (#642 ground adopt: each tile drawn with terrain_low_layout's cheapest lean output for its box, groundKit.js groundPick) */
+    const kit = (ctx.kit = kitFor(ctx).acquire()), outs = groundOutputs('terrain_low_layout'), mats = await Promise.all(outs.map((o) => ctx.material(o)));
+    ctx.M = Object.fromEntries(outs.map((o, i) => [o, mats[i]]));
     ctx.T = T; ctx.W = W; ctx.live = new Map(); /* tile -> { mesh, mi, draw, alb, nor, box, vis } */ ctx.mask = -1;
     // (the uniforms a tile's three material had: the World's detail uniforms, the tile's own maps' origin and span, no
     // shadow (white, off), no skip rectangle, no city paving)
     ctx.U = (d) => ({ ...W.detailU, tOrig: { value: new THREE.Vector2(...d.orig) }, tSpan: { value: d.span }, sOrig: { value: new THREE.Vector2(...d.orig) }, sSpan: { value: d.span },
       shadowOn: { value: 0 }, skipRect: { value: NO_SKIP }, shadowTex: { value: T.white }, coverTex: { value: T.white }, coverR: { value: NO_COVER } });
+    /* (the warm draws: an instance of each lean output with a stand-in tile's parameters, plain white maps) */
+    const wU = ctx.U({ orig: [0, 0], span: 1 }); wU.albedoTex = { value: T.white }; wU.normTex = { value: T.white };
+    ctx.wmat = { userData: { U: wU }, emissive: null }; ctx.wmis = leanOutputs('terrain_low_layout').map((o) => { const mi = ctx.instance(ctx.M[o]); terrainParams(kit, mi, ctx.wmat); return mi; });
+    ctx.warm = warmUp(ctx.gfx, ctx.wmis, ORDER.ground, BITS.world | BITS.ground);
     for (const t of T.tiles.values()) add(ctx, t);
     ctx.sub = (t, on) => (on ? add(ctx, t) : drop(ctx, t)); T.onTile(ctx.sub);
   },
   update(ctx) {
     if (!ctx.live) return; const kit = ctx.kit, L = ctx.W.layout, g = ctx.gfx;
+    if (ctx.warm && !warmStep(g, ctx.warm)) { ctx.warm = null; for (const mi of ctx.wmis) kit.forget(mi); } else if (ctx.warm) for (const mi of ctx.wmis) terrainParams(kit, mi, ctx.wmat);
     const recover = L && L.maskVer !== ctx.mask; if (recover) ctx.mask = L.maskVer;
     for (const [t, r] of ctx.live) {
       if (ctx.T.tiles.get(ctx.T.key(t.i, t.j)) !== t) { drop(ctx, t); continue; } /* (replaced by a rebuild at another detail: TerrainTiles.update drops the old one without a note) */
       if (t.draw) upload(ctx, t, r); /* (a tile built again in place) */
+      const out = groundPick('terrain_low_layout', terrainNeed(r.mat.userData.U, r.box));
+      if (out !== r.out) { /* (a new instance of the output the tile needs now, its parameters, then the old one let go) */
+        const old = r.mi; r.mi = g.createInstance(ctx.M[out]); r.out = out; terrainParams(kit, r.mi, r.mat); g.setMaterial(r.draw, r.mi);
+        kit.forget(old); Promise.resolve().then(() => g.destroyInstance(old));
+      }
       r.ok = terrainParams(kit, r.mi, r.mat);
       if (recover || r.cov === undefined) r.cov = !!L?.mats && L.drawnOver(t.x0, t.z0, t.x0 + ctx.T.size, t.z0 + ctx.T.size);
       const vis = ctx.on && r.ok && !r.cov; if (vis !== r.vis) { g.visibility([r.draw], vis); r.vis = vis; }
@@ -45,6 +58,7 @@ registerLayer({
   dispose(ctx) {
     const S = ctx.T?.tileSubs, i = S ? S.indexOf(ctx.sub) : -1; if (i >= 0) S.splice(i, 1);
     if (ctx.live) for (const t of [...ctx.live.keys()]) drop(ctx, t);
+    warmStep(ctx.gfx, ctx.warm, true); ctx.warm = null;
     ctx.kit?.release();
   },
 });
@@ -52,7 +66,7 @@ registerLayer({
 // a built tile in (open water has nothing to draw: no tile.draw)
 function add(ctx, t) {
   if (!t.draw || ctx.live.has(t)) return;
-  const r = { mi: ctx.gfx.createInstance(ctx.matId), vis: null, cov: undefined };
+  const r = { mi: 0, out: null, vis: null, cov: undefined };
   ctx.live.set(t, r); upload(ctx, t, r);
 }
 // the tile's arrays to the core, then let go
@@ -69,7 +83,8 @@ function upload(ctx, t, r) {
   kit.note(d.pos.byteLength + d.idx.byteLength + d.alb.byteLength + d.nor.byteLength);
   // a stand-in material: what terrainParams reads (userData.U), with the tile's maps as three textures it binds by id
   const U = ctx.U(d); U.albedoTex = { value: { coreId: r.alb } }; U.normTex = { value: { coreId: r.nor } };
-  r.mat = { userData: { U }, emissive: null }; kit.forget(r.mi);
+  r.mat = { userData: { U }, emissive: null }; r.box = [x0, y0, z0, x1, y1, z1];
+  const out = groundPick('terrain_low_layout', terrainNeed(U, r.box)); if (out !== r.out || !r.mi) { if (r.mi) { const old = r.mi; kit.forget(old); Promise.resolve().then(() => g.destroyInstance(old)); } r.mi = g.createInstance(ctx.M[out]); r.out = out; } else kit.forget(r.mi);
   r.draw = g.createDrawable({ mesh: r.mesh, mi: r.mi, order: ORDER.ground, layers: BITS.world | BITS.ground, hidden: true }); r.vis = false;
 }
 function drop(ctx, t) {
