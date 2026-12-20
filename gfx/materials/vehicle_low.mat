@@ -284,8 +284,19 @@ fragment {
         vec3 N = normalize(cross(dpx, dpy));
         float px = max(length(dpx), length(dpy)) + 1e-5;
         vec3 col = base; int n = int(materialParams.liv.x + 0.5), mask = int(maskF + 0.5);
-        LIV(0) LIV(1) LIV(2) LIV(3) LIV(4) LIV(5) LIV(6) LIV(7) LIV(8) LIV(9) LIV(10) LIV(11)
+        /* (VEH_LIVN: the most layers this output's program holds, the bucket vehicle.js picks per batch from the
+           livery's layer count: 0 none (no livery code at all), 8 (every stock livery: 4-8 layers), 24 (liveries.js
+           MAXL). Each written-out layer is ~690 SPIR-V instructions and 7 texture reads of program, taken or not) */
+#if VEH_LIVN > 0
+        LIV(0) LIV(1) LIV(2) LIV(3)
+#endif
+#if VEH_LIVN > 4
+        LIV(4) LIV(5) LIV(6) LIV(7)
+#endif
+#if VEH_LIVN > 8
+        LIV(8) LIV(9) LIV(10) LIV(11)
         LIV(12) LIV(13) LIV(14) LIV(15) LIV(16) LIV(17) LIV(18) LIV(19) LIV(20) LIV(21) LIV(22) LIV(23)
+#endif
         return col;
     }
 
@@ -326,7 +337,9 @@ fragment {
         vec4 diffuseColor = vec4(materialParams.diffuse.rgb, materialParams.diffuse.a);
         vec3 totalEmissiveRadiance = materialParams.emissive;
         vec3 livGlow = vec3(0.0);
+#if VEH_LIVN > 0
         if (fB.w > 0.5) diffuseColor.rgb = livery(diffuseColor.rgb, variable_vFogB.z, livGlow);
+#endif
         if (fA.x > 0.5) diffuseColor *= texture(materialParams_map, fD.w > 1.5 ? u0 : tuv(materialParams.mapT, ch.x, u0, u1));
         diffuseColor.rgb *= variable_vCol.rgb;
         if (fB.y > 0.5) diffuseColor.a *= texture(materialParams_alphaMap, tuv(materialParams.alphaT, ch2.y, u0, u1)).g;

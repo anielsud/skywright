@@ -31,6 +31,7 @@
 // every layer allocates through it, so ids stay dense across layers. A contiguous block per type (tile blobs,
 // INTERFACE.md section 9) is not in gfx.js yet.
 import { LATE, WATER_ORDER } from '../drawOrder.js';
+import { MAX_INSTANCES } from './gfx.js';
 
 // Draw order: channel * 8 + priority (INTERFACE.md section 7: channels draw in turn, lower first). The game's opaque
 // order (drawOrder.js, main.js setOpaqueSort): the opaque world first (renderOrder 0: buildings, trees, vehicles), then
@@ -71,7 +72,19 @@ export class Layers {
     this.mats = new Map(); // name -> { id: Promise<material id>, users }
     this.shown = new Map(); // id -> on (Layers.show, kept across flights)
     this.n = 0;
+    /* (instanced drawables: per layer the largest set made (capacity) and count sent, since the page loaded, and each
+       drawable's owner; gfx.js createInstances reports a set over MAX_INSTANCES loudly. instanceReport() lists them) */
+    this.drawOwner = new Map(); this.instHW = new Map();
+    gfx.onInstances = (d, cap, count) => {
+      const id = this.drawOwner.get(d) || this.cur || '(no layer)'; let h = this.instHW.get(id); /* (a drawable made with gfx directly: the layer whose update or create is running) */
+      if (!h) this.instHW.set(id, (h = { capacity: 0, count: 0, sets: 0 }));
+      if (cap) { h.sets++; if (cap > h.capacity) h.capacity = cap; }
+      if (count > h.count) h.count = count;
+    };
   }
+  // per layer: the largest instance set made (capacity) and drawn (count) on one drawable, sets made; and the sets the
+  // core refused for their size (gfx.instanceLimit)
+  instanceReport() { return { limit: MAX_INSTANCES, layers: Object.fromEntries(this.instHW), refused: this.gfx.instanceLimit?.over.slice() || [] }; }
 
   // the frame: (re)make the layers when the flight or scene changed, then each ready layer's update
   frame(camera, globals = {}) {
@@ -82,7 +95,9 @@ export class Layers {
     for (const L of this.live.values()) {
       if (!L.ready || L.failed || !L.def.update) continue;
       if (P) P.tag = L.def.id; /* (each record is tagged with the layer that wrote it: gfx.js's trail, for a dead core's report) */
+      this.cur = L.def.id;
       try { L.def.update(L.ctx, frame); } catch (e) { this.fail(L, e); }
+      this.cur = null;
     }
     if (P) P.tag = '';
   }
@@ -108,7 +123,7 @@ export class Layers {
       mesh: (d) => { const id = g.createMesh(d); own.mesh.push(id); return id; },
       texture: (d) => { const id = g.createTexture(d); own.texture.push(id); return id; },
       instance: (material) => { const id = g.createInstance(material); own.mi.push(id); return id; },
-      drawable: (d) => { const id = g.createDrawable({ order: def.order, layers: def.bits, ...d, hidden: d.hidden || !layers.isShown(def.id) }); own.drawable.push(id); return id; },
+      drawable: (d) => { const id = g.createDrawable({ order: def.order, layers: def.bits, ...d, hidden: d.hidden || !layers.isShown(def.id) }); own.drawable.push(id); layers.drawOwner.set(id, def.id); return id; },
     };
     return ctx;
   }

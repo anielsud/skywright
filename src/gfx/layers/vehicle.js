@@ -137,6 +137,12 @@ export async function setup(ctx) {
   V.mats.a = await ctx.material('vehicle_low_a');
   V.mats.clip = await ctx.material('vehicle_low_clip');
   V.mats.lamp = await ctx.material('vehicle_lamp_low');
+  /* (the livery buckets, #642: a vehicle's opaque program holds only as many written-out livery layers as its livery uses. Each
+     layer is ~590 SPIR-V instructions and 7 texture reads of program whether taken or not (vehicle_low.mat VEH_LIVN):
+     per vehicle (makeInstance's livMax; blended and clipped parts per part): no livery -> the _l0 outputs (2,970 instructions, 8 reads, against 17,095 and 176), 1-8 layers (every stock livery)
+     -> vehicle_low_l8 (7,703, 64), more -> vehicle_low (24 layers, liveries.js MAXL)) */
+  V.mats.l0 = await ctx.material('vehicle_low_l0'); V.mats.l8 = await ctx.material('vehicle_low_l8');
+  V.mats.blendL0 = await ctx.material('vehicle_low_blend_l0'); V.mats.clipL0 = await ctx.material('vehicle_low_clip_l0');
   // neutral textures: white (a map that changes nothing), and a 1x1 float table
   V.white = ctx.texture({ width: 1, height: 1, format: 'rgba8' }); g.textureData(V.white, new Uint8Array([255, 255, 255, 255]), { width: 1, height: 1 });
   V.zero = ctx.texture({ width: 1, height: 1, format: 'rgba32f' }); g.textureData(V.zero, new Float32Array(4), { width: 1, height: 1 });
@@ -165,11 +171,21 @@ function coreTexture(ctx, t, own) {
   own.add(t); return id;
 }
 
+const liveryN = (U) => U.livN?.value ?? 24;
+// the vehicle's livery bucket: the most layers any of its batches' liveries has (0: no livery)
+export function liveryMax(materials) { let n = 0; for (const m of materials) { const { U, f } = harvest(m); if (f.livery && !m.transparent) n = Math.max(n, liveryN(U)); } return n; }
 // the material instance for a three material (a batch's, or an evicted mesh's)
-export function makeInstance(ctx, m, own, mode) {
+// livMax: the most livery layers of any batch of the vehicle (liveryMax): every opaque batch of one vehicle shares ONE
+// program, the bucket for that (setup). Not per batch: Filament breaks ties between coplanar surfaces of a vehicle (the
+// Dragonfly's body is two) by material, so two opaque programs in one vehicle changed which surface showed. Left out
+// (the parked aircraft, the boats): the 24-layer program as before.
+export function makeInstance(ctx, m, own, mode, livMax) {
   const V = S0(ctx), g = ctx.gfx, { U, f, src } = harvest(m);
   const blend = !!m.transparent || f.nav;
-  const mi = ctx.instance(blend ? V.mats.blend : mode === 'clip' ? V.mats.clip : mode === 'a' ? V.mats.a : V.mats.opaque);
+  const livN = f.livery ? liveryN(U) : 0;
+  const opaque = livMax === undefined ? V.mats.opaque : !livMax ? V.mats.l0 : livMax <= 8 ? V.mats.l8 : V.mats.opaque;
+  const mi = ctx.instance(blend ? (livN ? V.mats.blend : V.mats.blendL0) : mode === 'clip' ? (livN ? V.mats.clip : V.mats.clipL0) : mode === 'a' ? V.mats.a
+    : livN > (livMax ?? 24) ? V.mats.opaque : opaque);
   const canv = [];
   const tex = (name, t) => { if (t) { g.setTexture(mi, name, coreTexture(ctx, t, own), samplerOf(t)); g.setParam(mi, MAPS[name], 'mat3', texMatrix(t)); if (t.isCanvasTexture || t.image?.getContext) canv.push({ t, ver: t.version }); } else { g.setTexture(mi, name, V.white, SAMPLER.make()); g.setParam(mi, MAPS[name], 'mat3', IDENT); } };
   const real = (t) => (t && !t.userData?.neutral ? t : null);
@@ -234,6 +250,7 @@ function build(ctx, ac) {
   const V = S0(ctx), g = ctx.gfx, B = ac.batch, mode = VEH.mode;
   const own = new Set(), out = { ac, B, mode, items: [], solo: new Map(), own, meshes: [], mis: [], drawables: [], rows: 0, verts: 0, tris: 0 };
   let row = 0;
+  const livMax = mode === 'a' ? undefined : liveryMax(B.batches.map((b) => b.material));
   for (const batch of B.batches) {
     const info = batch._instanceInfo, ginfo = batch._geometryInfo, ranges = [];
     for (let id = 0; id < info.length; id++) {
@@ -241,7 +258,7 @@ function build(ctx, ac) {
       ranges.push({ id, part: row + id, vs: gi.vertexStart, vc: gi.vertexCount, is: gi.indexStart, ic: gi.indexCount });
     }
     if (!ranges.length) continue;
-    const I = makeInstance(ctx, batch.material, own, mode);
+    const I = makeInstance(ctx, batch.material, own, mode, livMax);
     const lay = layout(batch.geometry, ranges, { partK: I.partK, liv: I.f.livery }), ix = indicesOf(batch.geometry, ranges, lay.n);
     const mesh = ctx.mesh({ vertexCount: lay.n, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', attributes: lay.attributes, buffers: lay.buffers, indices: ix });
     const item = { batch, base: row, ranges, I, mesh, ds: [], order: I.blend ? ORDER.transparent : ORDER.world };

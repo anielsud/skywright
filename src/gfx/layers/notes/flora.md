@@ -18,10 +18,26 @@ Low only (Medium and above have near detailed models, shadow-casting near trees 
   arrays, not three objects: unchanged in both modes. `World.waitingOn` waits on `flora.captured` / `rockCaptured`: the
   layer sets them when its capture is done. `flora.group.visible` (World's high-altitude hiding, goto.py's `noTrees`)
   and `canopy.group.visible` are still three groups (empty in New mode) and the layer follows them.
-- **Draw grain.** As Classic: one instanced drawable per variant for the near models (its box over its instances, which
-  Classic does not cull at all), two for Low's near impostor forms (the star to 400 m alpha-tested, to 700 m solid; not
-  culled, as Classic), one per impostor chunk (the 4-spoke diamond, its box the chunk's bounding sphere's), one per
-  canopy block. Each instanced drawable has its own material instance (an instance table needs one).
+- **Draw grain.** One instanced drawable per variant for the near models (its box over its instances, which Classic
+  does not cull at all), one per impostor chunk (the 4-spoke diamond, its box the chunk's bounding sphere's), one per
+  canopy block, as Classic. Each instanced drawable has its own material instance (an instance table needs one).
+- **Low's near impostor forms are split by place** (#642 fault 1): Classic draws Flora's one near buffer (to 850 m:
+  40,720 trees at Lauterbrunnen, 36,248 at the canyon) as two unculled draws (the alpha-tested star to 400 m, the solid
+  one to 700 m), but the core refuses an instance set over 32,767 (Filament's `MAX_INSTANCE_COUNT`) and the drawable then
+  drew nothing: the whole near band was missing. The layer now buckets the buffer into 550 m tiles of the world grid (2 x
+  2 flora cells; stable, so Flora's front-to-back ring order holds within a tile), each tile a drawable per form with a
+  box over its own crowns (impVar's radius and centre height times the scale), a tile over 32,767 split again by count.
+  A tile is shown for a form only when its box reaches that form's distance band from the camera (the shaders test
+  each crown against the band anyway), and the core frustum-culls the rest, which Classic's two draws never were. Tiles
+  that empty go to a pool (hidden) and are reused. An impostor chunk over 32,767 (a far block in dense forest: 31,323
+  trees, capacity 40,720 with Flora's 1.3 headroom, at Lauterbrunnen `high_far`) is split by count over drawables with the
+  chunk's sphere. Draws, flora alone (New submitted / after culling, Classic): Lauterbrunnen falls 48 / 33 against 29,
+  airfield 32 / 14 against 10, `high_far` 10 / 10 against 8; canyon airfield 36 / 17 against 14, `low_out` 27 / 14
+  against 6, `high_far` 12 / 8 against 6.
+- **Every instance set is checked against the limit** (`gfx.js createInstances`: a set outside 1..32,767 is a
+  `console.error` naming the drawable and is listed in `gfx.instanceLimit`), and `Layers.instanceReport()` gives each
+  layer's largest set (capacity) and count on one drawable since the page loaded (`parity_all.py` records it per map in
+  `sweep.json`, `per_map.<map>.instances`).
 - **The impostor capture: two views, one material.** `impcap_low` writes the albedo or the normal by the per-view global
   slot 3 (`getMaterialGlobal3().x`: 0 / 1), two views of the same drawables into an sRGB and an RGBA8 target with one
   depth texture, mipmaps regenerated after each view. The next frame Low's support table (`impsup_low`, Classic's loops,

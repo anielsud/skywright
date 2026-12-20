@@ -47,7 +47,9 @@ const DEPTH_FUNC = { lequal: 0, less: 1, gequal: 2, greater: 3, equal: 4, notequ
 const TRANSPARENCY = { default: 0, twoPassesTwoSides: 1, twoPassesOneSide: 2 };
 /* C2h: Material::compile variant bits (Filament's UserVariantFilterBit); 0 = all */
 export const VARIANT = { directionalLighting: 0x01, dynamicLighting: 0x02, shadowReceiver: 0x04, skinning: 0x08, fog: 0x10, vsm: 0x20, ssr: 0x40, stereo: 0x80, motionVectors: 0x100 };
-/* the most instances one instanced drawable takes (INSTANCES_CREATE capacity; Filament's MAX_INSTANCE_COUNT) */
+/* Filament's limit on manual instancing (RenderableManager MAX_INSTANCE_COUNT; INTERFACE.md section 8): the core refuses an
+   instance set of more, and that drawable then draws nothing. A layer that can pass it splits its set over several drawables
+   (flora.js impNear); createInstances reports any set over it loudly (console.error + gfx.instanceLimit). */
 export const MAX_INSTANCES = 32767;
 export const EV = { ERROR: 0x0901, READBACK: 0x0902, COMPILED: 0x0903, FRAME_DONE: 0x0904, CONTEXT: 0x0905, CAPS: 0x0906 };
 const OP_NAME = {}; for (const [k, v] of Object.entries(OP)) OP_NAME[v] = k;
@@ -127,6 +129,7 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
   const reads = new Map(); let nextRead = 1; const caps = {};
   const params = new Map(); /* material id -> Map(name -> param id) */
   const miMaterial = new Map(); /* mi id -> material id (to resolve parameter names) */
+  const instSet = new Map(), instanceLimit = { over: [] }; /* instance set id -> its drawable; sets refused for their size */
   const P = new Packet(1 << 20);
   const errors = [], events = [];
   const pushEvent = (e) => { events.push(e); if (events.length > 1000) events.shift(); if (onEvent) onEvent(e); };
@@ -364,6 +367,11 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
        (gfx.js keeps no drawable -> mi map); sampler names the material's table sampler. ---- */
     createInstances({ drawable, mi, capacity, texels, recordsPerRow = 0, count = capacity, aabb = { center: [0, 0, 0], half: [1, 1, 1] }, sampler = 'sgInstances' }) {
       const id = ids.instances.alloc();
+      instSet.set(id, drawable); api.onInstances?.(drawable, capacity, count);
+      if (!(capacity >= 1 && capacity <= MAX_INSTANCES)) { /* (the core refuses it: that drawable would draw nothing, silently) */
+        instanceLimit.over.push({ drawable, capacity }); if (instanceLimit.over.length > 100) instanceLimit.over.shift();
+        console.error(`render core: an instance set of ${capacity} (drawable ${drawable}) is outside the core's 1..${MAX_INSTANCES}: the core refuses it and the drawable draws nothing. Split the set over several drawables (src/gfx/layers/flora.js impNear)`);
+      }
       const pid = paramId(miMaterial.get(mi), sampler);
       P.begin(OP.INSTANCES_CREATE).u32(id).u32(drawable).u32(capacity).u32(texels).u32(recordsPerRow).u32(pid).u32(count).f32s(aabb.center, 3).f32s(aabb.half, 3).end();
       return id;
@@ -373,9 +381,12 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
       const n = 4 * texels * count;
       P.begin(OP.INSTANCES_DATA, 0, 12 + 4 * n).u32(instances).u32(first).u32(count).f32block(rows, offset, n).end();
     },
-    instanceCount(instances, count) { P.begin(OP.INSTANCES_COUNT).u32(instances).u32(count).end(); },
+    instanceCount(instances, count) { api.onInstances?.(instSet.get(instances), 0, count); P.begin(OP.INSTANCES_COUNT).u32(instances).u32(count).end(); },
     instanceBounds(instances, aabb) { P.begin(OP.INSTANCES_BOUNDS).u32(instances).f32s(aabb.center, 3).f32s(aabb.half, 3).end(); },
-    destroyInstances(id) { P.begin(OP.INSTANCES_DESTROY).u32(id).end(); ids.instances.release(id); },
+    destroyInstances(id) { instSet.delete(id); P.begin(OP.INSTANCES_DESTROY).u32(id).end(); ids.instances.release(id); },
+    /* (sets refused for their size: { over: [{ drawable, capacity }] }; onInstances(drawable, capacity, count), if set, sees
+       every set made (capacity) and count sent (capacity 0): Layers' per-layer high-water marks, Layers.instanceReport) */
+    instanceLimit, onInstances: null,
     /* ---- skinning (C2g): one skin per skeleton, shared by its drawables ---- */
     createSkin(boneCount) { const id = ids.skin.alloc(); P.begin(OP.SKIN_CREATE).u32(id).u32(boneCount).end(); return id; },
     /* matrices: Float32Array, 16 per bone, column-major object-from-bind, for bones first .. first + count - 1 */

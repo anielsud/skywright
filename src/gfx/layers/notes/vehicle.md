@@ -21,6 +21,30 @@ Parity pins: [`tools/test/parity_layers/vehicle.py`](../../../../tools/test/pari
   (console.warn). Patches recognised by their text: liveDisplays.js `tint` (a live panel's emissive times its vertex
   colour: `ch2.w`), boatParts.js's relief (deck, vinyl, carpet: one kind per material, no uniform; relief kinds 4-6).
   three's sheen (the boats' vinyl seats) is in the material (P6b: it was the speedboat's seat colour difference).
+- **The livery's program size follows the livery** (#642 fault 2). `vehicle_low.mat` writes the livery's layer loop out
+  by hand (the loops note in `CONVENTIONS.md`), so every program held all 24 layers (liveries.js `MAXL`): 17,095 SPIR-V
+  fragment instructions and 176 texture reads of program (shader_size.py, static). What executes was never that: a part
+  with no livery skips it on a coherent uniform branch (`fB.w`), and a liveried one tests `i < livN` and its mask bit
+  before each layer's 6 `texelFetch`es (plus one `textureGrad` where a decal covers the pixel), as Classic's loop does.
+  But Adreno pays for untaken code (registers, instruction cache), so `VEH_LIVN` now compiles 0, 8 or 24 layers in and
+  the layer picks the bucket per vehicle from its livery's layer count (`liveryMax`): no livery -> `vehicle_low_l0`
+  (2,970 instructions, 8 reads), 1-8 layers (every stock livery: 4-8) -> `vehicle_low_l8` (7,703, 64), more -> the
+  24-layer `vehicle_low`, kept. Blended and clipped parts go by their own material: no livery -> `_blend_l0` / `_clip_l0`
+  (3,098 / 2,983), else the 24-layer outputs (no stock part). **Per vehicle, not per batch:** with one program per batch
+  the Dragonfly's body (two coplanar surfaces in two batches, a plain dark one and the liveried red one) showed the red
+  one: Filament breaks the tie by material, three by material id (`painterSortStable`), and with one program for all of
+  a vehicle's opaque batches the order is the one it was (the comparison set's Dragonfly views failed 3 of 4 per batch,
+  pass as before per vehicle). A 4-layer bucket measured 5,355 / 36 (two stock liveries): not kept. Programs a vehicle
+  uses: 2 (an opaque bucket and `_blend_l0`), as before; 4 new outputs in all to pre-warm (D1). The parked aircraft and
+  the boats (airportArea.js, airWater.js: `makeInstance` with no `livMax`) keep the 24-layer opaque program and get the
+  `_l0` blended one. Baking the livery into a texture
+  once per paint was rejected: the layers are evaluated in vehicle space from `livPos` (no unique surface UVs to bake
+  into) and their edges are anti-aliased by the pixel's footprint (`px` from `dFdx(livPos)`, decals' `textureGrad`),
+  which changes with the view, so a bake would not match Classic at every distance. Classic's own vehicle programs at Low (three's GLSL read back
+  from the page with a Tempest and a Speedboat flown, measured the same way): one per combination, 356-2,495
+  instructions and 0-29 reads without a livery, 1,240-2,820 and 13-36 with one (its loop's body once, ~7 reads). So
+  `_l0` is about one of Classic's larger plain programs (it holds every combination), and `_l8` is still ~3x Classic's
+  liveried ones: the price of the written-out loop, which a measured loop on the tablet could remove.
 - **Frame-wide values are the core's global slots** (P6b): both materials are `SG_GLOBALS 1`, and the layer sends a
   material instance's own values (colour, grime, heat, cabin sun, nav clock, clip plane, the lamps' clock) only when they
   change. The vehicle layer's packet bytes a frame (`P.at` around its update, 12 s from the runway, New, vehicle and
