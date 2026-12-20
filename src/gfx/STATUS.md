@@ -705,3 +705,15 @@ waste to fix.
 only extra step is the road records (`w_rec`: 12 ms a fine chunk on the Mac, ~25% of a fine job; coarse 0.1). So the
 tablet's 18.5% against 4% is not more work; likely the same jobs taking longer on a CPU New's main thread keeps busier
 (worker time is wall time in the handler). The comparison now reports `worker_ms_by` (per kind: ms / jobs) to tell.
+
+**Facades (#642 facade adopt).** The tablet's facade bench: a dormant block costs 6-9 ms a screen (ms a full screen: composed
+facade by day `building_low` 18.3 / `_day` 11.8; a plain code 15.6 / `_pl` 8.6 / `_pl_day` 8.3; night 23.0; cut-out by day
+21.9 / `_dd_nc_day` 11.9). Adopted in `src/gfx/layers/buildings.js` (`FACADE`, notes: `layers/notes/buildings.md`): the
+`_day` outputs while uDark stays under 0.06 (hysteresis to 0.03; every output warm-drawn at create), plain-coded
+triangles in a range of their own with `_pl` / `_pl_day` (the layer reorders each index run as it sends it: a record is
+two drawables), undamaged cut-out geos with `_dd_nc` / `_dd_nc_day`. `_pk` removed. Share of the city's shaded facade
+fragments that are plain (`tools/gfx/fragcount.py`, Mac, 1920x934): A 20% (0.26 of 1.31 screens), B 18% (0.27 / 1.52),
+route 2 s 29% (0.47 / 1.59); city fragments -0.7% / +5.5% / +1.8% of before (Filament sorts a distance bucket by
+material, so a record's halves no longer draw together). Inferred tablet saving by day (bench ms x screens): A ~10 ms,
+B ~9, route 2 s ~11; at night only `_pl` on the plain share (unmeasured, the bench's by-day plain gap is ~7 ms a screen).
+Tablet-pending.

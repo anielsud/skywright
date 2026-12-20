@@ -8,7 +8,7 @@
  "matc": "v1.82.0",
  "outputs": {
   "building_low": {
-   "bytes": 25907,
+   "bytes": 25892,
    "defines": {
     "BLDG_CODES_U": 0,
     "BLDG_DAMAGE": 0,
@@ -17,16 +17,15 @@
     "BLDG_FLOOR": 0,
     "BLDG_NO_CARVE": 0,
     "BLDG_NO_GLASS": 0,
-    "BLDG_PACK": 0,
     "BLDG_PLAIN": 0,
     "FACADE_INSTANCED": 0,
     "SG_GLOBALS_TEX": 0
    },
-   "hash": "d8c62f92bf457679f967ab14930d6765261759efa80f80e57657f5ab69c40a4f",
+   "hash": "6dd625b62466063793fc55af8606449c765ef989345ec6207a2a15ba3dd09d87",
    "source": "gfx/materials/building_low.mat"
   },
   "building_low_cu": {
-   "bytes": 25983,
+   "bytes": 25968,
    "defines": {
     "BLDG_CODES_U": 1,
     "BLDG_DAMAGE": 0,
@@ -35,16 +34,15 @@
     "BLDG_FLOOR": 0,
     "BLDG_NO_CARVE": 0,
     "BLDG_NO_GLASS": 0,
-    "BLDG_PACK": 0,
     "BLDG_PLAIN": 0,
     "FACADE_INSTANCED": 0,
     "SG_GLOBALS_TEX": 0
    },
-   "hash": "aef6700780ff646780550e34ffcb847898c8f09a8db25e1b22fab034ac57b09b",
+   "hash": "8b144b95135d9dec4c698117610e89ff2ce8962d68d5a0c211312311414e9654",
    "source": "gfx/materials/building_low.mat"
   },
   "building_low_day": {
-   "bytes": 21978,
+   "bytes": 21963,
    "defines": {
     "BLDG_CODES_U": 0,
     "BLDG_DAMAGE": 0,
@@ -53,16 +51,15 @@
     "BLDG_FLOOR": 0,
     "BLDG_NO_CARVE": 0,
     "BLDG_NO_GLASS": 0,
-    "BLDG_PACK": 0,
     "BLDG_PLAIN": 0,
     "FACADE_INSTANCED": 0,
     "SG_GLOBALS_TEX": 0
    },
-   "hash": "a587cf436284d73be8013b1d9332b149efa1111ca8968125594583a6d0bd7650",
+   "hash": "0d17686ae9a92907b0be0491cee77c88ef00774c1d41cafedbdb847c7d2e4de5",
    "source": "gfx/materials/building_low.mat"
   },
   "building_low_dd": {
-   "bytes": 34412,
+   "bytes": 34397,
    "defines": {
     "BLDG_CODES_U": 0,
     "BLDG_DAMAGE": 1,
@@ -71,16 +68,15 @@
     "BLDG_FLOOR": 0,
     "BLDG_NO_CARVE": 0,
     "BLDG_NO_GLASS": 0,
-    "BLDG_PACK": 0,
     "BLDG_PLAIN": 0,
     "FACADE_INSTANCED": 0,
     "SG_GLOBALS_TEX": 0
    },
-   "hash": "27197776d6bdbb3b1feaa1fa280a4b94652aa2d302f2d17ff825be58f42e03c3",
+   "hash": "0a3693c0771c020ed35595b99000b7c29bf8a403f700fff010b0a5520a254f9a",
    "source": "gfx/materials/building_low.mat"
   },
   "building_low_dd_cu": {
-   "bytes": 34500,
+   "bytes": 34485,
    "defines": {
     "BLDG_CODES_U": 1,
     "BLDG_DAMAGE": 1,
@@ -89,16 +85,15 @@
     "BLDG_FLOOR": 0,
     "BLDG_NO_CARVE": 0,
     "BLDG_NO_GLASS": 0,
-    "BLDG_PACK": 0,
     "BLDG_PLAIN": 0,
     "FACADE_INSTANCED": 0,
     "SG_GLOBALS_TEX": 0
    },
-   "hash": "c3d9a7b4ee2f9d59e6d40bf60378b1d875ffebedb865b46f2331b06c5e4c8ccf",
+   "hash": "80f2e9b672528ba9a0ce6aa0fac0f05f20a87e7d8b17d9e57dea83054813279d",
    "source": "gfx/materials/building_low.mat"
   },
   "building_low_dd_nc": {
-   "bytes": 30429,
+   "bytes": 30414,
    "defines": {
     "BLDG_CODES_U": 0,
     "BLDG_DAMAGE": 1,
@@ -107,16 +102,15 @@
     "BLDG_FLOOR": 0,
     "BLDG_NO_CARVE": 1,
     "BLDG_NO_GLASS": 0,
-    "BLDG_PACK": 0,
     "BLDG_PLAIN": 0,
     "FACADE_INSTANCED": 0,
     "SG_GLOBALS_TEX": 0
    },
-   "hash": "659527d46657ea39a1fa90e58611e6e445dab0429c23a3f6b8bd7398615ab83e",
+   "hash": "3d5976e309a41e0b01f8c3cefe42cc9922bf3ea26aa440efe7752239eb3b7c28",
    "source": "gfx/materials/building_low.mat"
   },
   "building_low_dd_nc_day": {
-   "bytes": 26500,
+   "bytes": 26485,
    "defines": {
     "BLDG_CODES_U": 0,
     "BLDG_DAMAGE": 1,
@@ -125,34 +119,15 @@
     "BLDG_FLOOR": 0,
     "BLDG_NO_CARVE": 1,
     "BLDG_NO_GLASS": 0,
-    "BLDG_PACK": 0,
     "BLDG_PLAIN": 0,
     "FACADE_INSTANCED": 0,
     "SG_GLOBALS_TEX": 0
    },
-   "hash": "94a82ee67656ddc2aa8846fc18a592d7771f474d527412a246a6d0c8bdef8524",
-   "source": "gfx/materials/building_low.mat"
-  },
-  "building_low_dd_nc_pk_day": {
-   "bytes": 26553,
-   "defines": {
-    "BLDG_CODES_U": 0,
-    "BLDG_DAMAGE": 1,
-    "BLDG_DATA_TEXTURE": 1,
-    "BLDG_DAY": 1,
-    "BLDG_FLOOR": 0,
-    "BLDG_NO_CARVE": 1,
-    "BLDG_NO_GLASS": 0,
-    "BLDG_PACK": 1,
-    "BLDG_PLAIN": 0,
-    "FACADE_INSTANCED": 0,
-    "SG_GLOBALS_TEX": 0
-   },
-   "hash": "db5dce340f26f28d315b324946ca552ef32255205d74967bb68c566491ece572",
+   "hash": "e4840fcda834e74b1d14d476f2278a15de36a496ad0b41b6e47c45a1eeba2ecb",
    "source": "gfx/materials/building_low.mat"
   },
   "building_low_ddn": {
-   "bytes": 33842,
+   "bytes": 33827,
    "defines": {
     "BLDG_CODES_U": 0,
     "BLDG_DAMAGE": 1,
@@ -161,16 +136,15 @@
     "BLDG_FLOOR": 0,
     "BLDG_NO_CARVE": 0,
     "BLDG_NO_GLASS": 1,
-    "BLDG_PACK": 0,
     "BLDG_PLAIN": 0,
     "FACADE_INSTANCED": 0,
     "SG_GLOBALS_TEX": 0
    },
-   "hash": "a097ce1533907dee8337f31583e152e438d1c3c40b07649a8c046369119dd7e4",
+   "hash": "3e01e948d584ed2e72df6c6dc4cd7911781b7040b5a245793f8d05be00f523ce",
    "source": "gfx/materials/building_low.mat"
   },
   "building_low_f": {
-   "bytes": 28727,
+   "bytes": 28712,
    "defines": {
     "BLDG_CODES_U": 0,
     "BLDG_DAMAGE": 0,
@@ -179,16 +153,15 @@
     "BLDG_FLOOR": 0,
     "BLDG_NO_CARVE": 0,
     "BLDG_NO_GLASS": 0,
-    "BLDG_PACK": 0,
     "BLDG_PLAIN": 0,
     "FACADE_INSTANCED": 1,
     "SG_GLOBALS_TEX": 0
    },
-   "hash": "74929a69bbdace024f8b18a77f65101c721cd06270778ceb80135e6430e02c02",
+   "hash": "58b0d54ecc93eaa89f8f3d5b9c53e744bc0f074db0e1975378aa2d2ffae84674",
    "source": "gfx/materials/building_low.mat"
   },
   "building_low_fdd": {
-   "bytes": 37277,
+   "bytes": 37262,
    "defines": {
     "BLDG_CODES_U": 0,
     "BLDG_DAMAGE": 1,
@@ -197,16 +170,15 @@
     "BLDG_FLOOR": 0,
     "BLDG_NO_CARVE": 0,
     "BLDG_NO_GLASS": 0,
-    "BLDG_PACK": 0,
     "BLDG_PLAIN": 0,
     "FACADE_INSTANCED": 1,
     "SG_GLOBALS_TEX": 0
    },
-   "hash": "8f0d989e7a80461639c98b15c475e628c9b4c6eae0ba2af8edf3364d5a617ab5",
+   "hash": "151a6dcf221854adfa4e7212e6edb693f761a9e78dd1d864d037a05b6bb12342",
    "source": "gfx/materials/building_low.mat"
   },
   "building_low_floor": {
-   "bytes": 14091,
+   "bytes": 14076,
    "defines": {
     "BLDG_CODES_U": 0,
     "BLDG_DAMAGE": 0,
@@ -215,16 +187,15 @@
     "BLDG_FLOOR": 1,
     "BLDG_NO_CARVE": 0,
     "BLDG_NO_GLASS": 0,
-    "BLDG_PACK": 0,
     "BLDG_PLAIN": 0,
     "FACADE_INSTANCED": 0,
     "SG_GLOBALS_TEX": 0
    },
-   "hash": "72a85d8f24490a37e63411ccd741172e34054c6910d92b8816bb78c559b29ae6",
+   "hash": "a6572115f48944e6ceed14d97baafd4aab5f04f63beb1e571bd7e418fbdee4c4",
    "source": "gfx/materials/building_low.mat"
   },
   "building_low_gtex": {
-   "bytes": 26806,
+   "bytes": 26791,
    "defines": {
     "BLDG_CODES_U": 0,
     "BLDG_DAMAGE": 0,
@@ -233,52 +204,15 @@
     "BLDG_FLOOR": 0,
     "BLDG_NO_CARVE": 0,
     "BLDG_NO_GLASS": 0,
-    "BLDG_PACK": 0,
     "BLDG_PLAIN": 0,
     "FACADE_INSTANCED": 0,
     "SG_GLOBALS_TEX": 1
    },
-   "hash": "ee011a3a2504772dfa2921768e43fb7435864920fd2c62cc62a71fc37588e261",
-   "source": "gfx/materials/building_low.mat"
-  },
-  "building_low_pk": {
-   "bytes": 25960,
-   "defines": {
-    "BLDG_CODES_U": 0,
-    "BLDG_DAMAGE": 0,
-    "BLDG_DATA_TEXTURE": 0,
-    "BLDG_DAY": 0,
-    "BLDG_FLOOR": 0,
-    "BLDG_NO_CARVE": 0,
-    "BLDG_NO_GLASS": 0,
-    "BLDG_PACK": 1,
-    "BLDG_PLAIN": 0,
-    "FACADE_INSTANCED": 0,
-    "SG_GLOBALS_TEX": 0
-   },
-   "hash": "841c2d07b16503e8e229af305711637579cc21f103fc5785c5167fad6e8acbfc",
-   "source": "gfx/materials/building_low.mat"
-  },
-  "building_low_pk_day": {
-   "bytes": 22031,
-   "defines": {
-    "BLDG_CODES_U": 0,
-    "BLDG_DAMAGE": 0,
-    "BLDG_DATA_TEXTURE": 0,
-    "BLDG_DAY": 1,
-    "BLDG_FLOOR": 0,
-    "BLDG_NO_CARVE": 0,
-    "BLDG_NO_GLASS": 0,
-    "BLDG_PACK": 1,
-    "BLDG_PLAIN": 0,
-    "FACADE_INSTANCED": 0,
-    "SG_GLOBALS_TEX": 0
-   },
-   "hash": "aaa738684577fa2195145a14809d2d085419bcb9527c4418251df0e47ef941e2",
+   "hash": "9f9431aef3190ba96b3fae3e7fcaf1e205ff73e5186335997184811780e0fe66",
    "source": "gfx/materials/building_low.mat"
   },
   "building_low_pl": {
-   "bytes": 21156,
+   "bytes": 21141,
    "defines": {
     "BLDG_CODES_U": 0,
     "BLDG_DAMAGE": 0,
@@ -287,16 +221,15 @@
     "BLDG_FLOOR": 0,
     "BLDG_NO_CARVE": 0,
     "BLDG_NO_GLASS": 0,
-    "BLDG_PACK": 0,
     "BLDG_PLAIN": 1,
     "FACADE_INSTANCED": 0,
     "SG_GLOBALS_TEX": 0
    },
-   "hash": "09781bbf48527d9ecdf24bc0d98798adc12e0c39d2983bfb871e7afc01f3b218",
+   "hash": "294e782eb7491a9dfcecd4173a04190f9c873c63fa4afa2ab75c428877474752",
    "source": "gfx/materials/building_low.mat"
   },
   "building_low_pl_day": {
-   "bytes": 17660,
+   "bytes": 17645,
    "defines": {
     "BLDG_CODES_U": 0,
     "BLDG_DAMAGE": 0,
@@ -305,12 +238,11 @@
     "BLDG_FLOOR": 0,
     "BLDG_NO_CARVE": 0,
     "BLDG_NO_GLASS": 0,
-    "BLDG_PACK": 0,
     "BLDG_PLAIN": 1,
     "FACADE_INSTANCED": 0,
     "SG_GLOBALS_TEX": 0
    },
-   "hash": "26c4b08037973d55e56f979bbf269f26cb3c27acb520eba5e66e78d96780b38d",
+   "hash": "21bdeac8bc4e73a6d9455eed35b206f2f33f0c4821dee4a5de7462ef26e41719",
    "source": "gfx/materials/building_low.mat"
   },
   "canopy_low": {

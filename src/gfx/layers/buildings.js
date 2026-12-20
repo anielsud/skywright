@@ -34,6 +34,20 @@
 // Materials: building_low (Low's lean solid walls, no discard) and its cut-out twin building_low_dd (alpha test, tData,
 // damage carving) for a geo with cut-out cells or damage, as Classic's useSolid; the roof furniture's instanced twins
 // building_low_f / building_low_fdd (an instance table each, so a material instance each); far_city_low.
+// The cheapest output that is exact (#642 facade adopt; the tablet's facade bench: a dormant block costs 6-9 ms a screen
+// though no pixel takes it), chosen per drawable every frame (FACADE):
+//   by day       (uDark <= 0.08: every night term is 0) the _day outputs, swapped for the full ones past DAY_OFF and back
+//                below DAY_ON (hysteresis: dusk doesn't flap); every output warm-drawn once at create (a degenerate
+//                triangle each: the first draw compiles its program, Material::compile does not prevent that stall
+//                under Chrome), so a swap never compiles
+//   plain codes  (atl.x < 64 at all three corners) building_low_pl(_day): no composed-facade path. Each record's index
+//                runs are reordered as they are sent, plain triangles first, each kind in its own order (split), so
+//                any range of the build side's list is one range of each kind (mapRange); a record is two drawables,
+//                its composed half (d.id) and its plain half (d.tw), with the same box, occlusion bounds and priority
+//   cut-out      building_low_dd_nc(_day) (no damage carving) until a vertex of the geo carries a damage slot
+//                (1..254 in its dmg byte, seen as it is sent: geo.dmgd), then building_low_dd. Both halves of a cut
+//                geo draw with the cut output
+// The roof furniture (building_low_f / fdd) and the far city (no night terms) keep their programs.
 // Sub-layers (parity.py names; each a layer of its own here so it can be shown alone): world.towns.city (the near
 // cells, the tall groups' own far level, the low tiles), world.towns.city.far (far cells and far sets),
 // world.towns.city.sky (the far skyline's blocks), world.towns.city.furn (roof furniture), farCity (the far city).
@@ -88,6 +102,65 @@ const LAYOUTS = {
     B('fv', 'custom0', 'u8x4', 4, asIs(4)), B('fe', 'custom1', 'f32x2', 8, asIs(2)), B(null, 'custom2', 'u8x4', 4, zero4)],
 };
 const ATTRS = Object.fromEntries(Object.entries(LAYOUTS).map(([k, L]) => [k, L.map((b, i) => ({ slot: b.slot, type: b.type, normalized: b.normalized, buffer: i, offset: 0, stride: b.stride }))]));
+const SPLIT = new Set(['city', 'sky']); /* (the layouts drawn by building_low: their records split plain / composed) */
+
+/* ---- the facade outputs (#642 facade adopt: the header) ---- */
+export const FACADE = { DAY_OFF: 0.06, DAY_ON: 0.03, WARM: 4, PLAIN: 64 }; /* (uDark past DAY_OFF: the full outputs; below DAY_ON: the day's again. Both under 0.08, where _day stops being exact. WARM: drawn frames the warm drawables stay) */
+const OUT = { c: ['building_low', 'building_low_day'], p: ['building_low_pl', 'building_low_pl_day'], k: ['building_low_dd_nc', 'building_low_dd_nc_day'], d: ['building_low_dd', 'building_low_dd'] };
+const pop = (x) => { x -= (x >>> 1) & 0x55555555; x = (x & 0x33333333) + ((x >>> 2) & 0x33333333); return (((x + (x >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24; };
+const isP = (P, i) => (P[i >>> 5] >>> (i & 31)) & 1;
+/* the plain bit of vertices v0 .. v0 + n - 1 from their atl bytes as sent (u8x4: x the code) */
+function plainBits(geo, b, v0, n) {
+  const P = (geo.plain ||= new Uint32Array((geo.n + 31) >>> 5));
+  for (let v = 0; v < n; v++) { const i = v0 + v, m = 1 << (i & 31); if (b[v * 4] < FACADE.PLAIN) P[i >>> 5] |= m; else P[i >>> 5] &= ~m; }
+}
+/* a damage slot among the dmg bytes as sent (u8x4: x the byte; 0 intact, 255 hidden): the geo needs the carving twin */
+function dmgSeen(geo, b, n) { if (!geo.dmgd) for (let v = 0; v < n; v++) { const x = b[v * 4]; if (x > 0 && x < 255) { geo.dmgd = true; return; } } }
+/* a run I of the geo's index list (at index a): its triangles reordered, the plain ones (all three corners plain) first,
+   each kind in its own order. The run's record: a, n, np (plain indices), and per triangle its kind (bits) with the
+   count before every 32 (cum), so a range of the run maps to one range of each kind (mapRange) */
+function split(geo, I, a) {
+  const P = geo.plain, nt = (I.length / 3) | 0, seg = { a, n: I.length, np: 0, bits: null, cum: null };
+  if (!P || !nt) return { seg, out: I };
+  const W = (nt + 31) >>> 5, bits = new Uint32Array(W); let np = 0;
+  for (let t = 0; t < nt; t++) { const q = t * 3; if (isP(P, I[q]) & isP(P, I[q + 1]) & isP(P, I[q + 2])) { bits[t >>> 5] |= 1 << (t & 31); np++; } }
+  seg.np = np * 3;
+  if (np === 0 || np === nt) return { seg, out: I }; /* (one kind: as it is) */
+  const out = new I.constructor(I.length); let p = 0, c = np * 3;
+  for (let t = 0; t < nt; t++) { const q = t * 3, o = (bits[t >>> 5] >>> (t & 31)) & 1 ? (p += 3) - 3 : (c += 3) - 3; out[o] = I[q]; out[o + 1] = I[q + 1]; out[o + 2] = I[q + 2]; }
+  for (let q = nt * 3; q < I.length; q++) out[q] = I[q];
+  const cum = new Uint32Array(W + 1); for (let w = 0; w < W; w++) cum[w + 1] = cum[w] + pop(bits[w]);
+  seg.bits = bits; seg.cum = cum;
+  return { seg, out };
+}
+/* a run sent: the runs it overlaps are gone (written over) */
+function addSeg(geo, seg) { if (!seg.n) return; const L = (geo.segs ||= []), e = seg.a + seg.n; geo.segs = L.filter((s) => s.a + s.n <= seg.a || s.a >= e); geo.segs.push(seg); geo.segVer = (geo.segVer || 0) + 1; }
+/* the whole index list as first sent: split by the build side's runs (geo.runs: where each record's part starts, a tall
+   group's: its own levels, then each cell's), else one run */
+function splitAll(geo, I) {
+  if (!geo.plain || !SPLIT.has(geo.layout)) return I;
+  const R = geo.runs || [0]; let out = I;
+  for (let i = 0; i < R.length; i++) {
+    const a = R[i], b = i + 1 < R.length ? R[i + 1] : I.length; if (b <= a) continue;
+    const r = split(geo, I.subarray(a, b), a); addSeg(geo, r.seg);
+    if (r.seg.bits) { if (out === I) out = I.slice(); out.set(r.out, a); }
+  }
+  return out;
+}
+const rankP = (s, t) => (s.bits ? s.cum[t >>> 5] + pop(s.bits[t >>> 5] & ((1 << (t & 31)) - 1)) : s.np ? t : 0);
+/* the build side's range [A, A + N) of the geo's list (absolute) as the plain and the composed range of the list as sent:
+   [ps, pn, cs, cn]. A range outside every run (none should be: S.split.miss) is drawn as it is, composed; one past its
+   run's end is cut at it (S.split.clamp: a run written over before the build side's range follows it, one frame) */
+function mapRange(ctx, geo, A, N, out) {
+  const L = geo.segs;
+  if (!L) { out[0] = A; out[1] = 0; out[2] = A; out[3] = N; return out; }
+  let s = null; for (const x of L) if (x.a <= A && A < x.a + x.n) { s = x; break; }
+  if (!s || (A - s.a) % 3) { ctx.stats.split.miss++; out[0] = A; out[1] = 0; out[2] = A; out[3] = N; return out; }
+  let E = A + N; if (E > s.a + s.n) { ctx.stats.split.clamp++; E = s.a + s.n; }
+  const t0 = (A - s.a) / 3, t1 = Math.floor((E - s.a) / 3), p0 = rankP(s, t0), p1 = rankP(s, t1);
+  out[0] = s.a + 3 * p0; out[1] = 3 * (p1 - p0); out[2] = s.a + s.np + 3 * (t0 - p0); out[3] = 3 * (t1 - p1 - (t0 - p0));
+  return out;
+}
 
 // the values building_low still takes per material instance: its colours and the window lights (buildings.js BLD_U,
 // updateBuildingLights), as three's uniforms carry them in Classic. The frame-wide fog, sun, sky light, exposure and
@@ -135,9 +208,14 @@ registerLayer({
     // two material instances, as Classic's twins (buildings.js useSolid): building_low (the solid walls: the packed atlas,
     // no discard) and building_low_dd (a geo with cut-out cells or damage: the colour atlas and tData, alpha test, damage);
     // the roof furniture's (an instance each, furnMi) and the far city's
-    const [mSolid, mCut, mFs, mFc, mFar] = await Promise.all(['building_low', 'building_low_dd', 'building_low_f', 'building_low_fdd', 'far_city_low'].map((n) => ctx.material(n))), g = ctx.gfx, A = city.atlas;
+    /* (and the facade outputs, FACADE: an instance each of the solid kinds c, p and the cut ones k, d; d's two the same) */
+    const names = [...new Set(Object.values(OUT).flat())];
+    const [mFs, mFc, mFar, ...mO] = await Promise.all(['building_low_f', 'building_low_fdd', 'far_city_low', ...names].map((n) => ctx.material(n))), g = ctx.gfx, A = city.atlas;
     ctx.mFurn = [mFs, mFc];
-    const mi = (ctx.mi = ctx.instance(mSolid)), mc = (ctx.mc = ctx.instance(mCut)), mf = (ctx.mf = ctx.instance(mFar));
+    const byName = new Map(), MI = (ctx.MI = {});
+    for (const [k, L] of Object.entries(OUT)) MI[k] = L.map((n) => { if (!byName.has(n)) byName.set(n, ctx.instance(mO[names.indexOf(n)])); return byName.get(n); });
+    ctx.solidMis = [...new Set([...MI.c, ...MI.p])]; ctx.cutMis = [...new Set([...MI.k, ...MI.d])];
+    const mi = (ctx.mi = MI.c[0]), mc = (ctx.mc = MI.d[0]), mf = (ctx.mf = ctx.instance(mFar));
     const tex = (w, h, format, data, levels = 1) => { const id = ctx.texture({ width: w, height: h, format, levels }); g.textureData(id, data, { width: w, height: h }); return id; };
     const near = (ctx.near = SAMPLER.make({ min: 'nearest', mag: 'nearest' })), lvOf = (w, h) => Math.floor(Math.log2(Math.max(w, h))) + 1;
     // solid: the packed atlas (colour + window/tint masks in alpha, buildings.js packAtlas: rows already bottom up as three
@@ -145,25 +223,27 @@ registerLayer({
     const pt = A.packTex, W = pt.image.width, H = pt.image.height;
     ctx.tMap = tex(W, H, 'srgba8', pt.image.data, lvOf(W, H)); g.generateMipmaps(ctx.tMap); ctx.mapVer = pt.version;
     ctx.aniso2 = SAMPLER.make({ min: 'linearMipLinear', mag: 'linear', anisotropy: 2 });
-    g.setTexture(mi, 'map', ctx.tMap, ctx.aniso2);
+    for (const m of ctx.solidMis) g.setTexture(m, 'map', ctx.tMap, ctx.aniso2);
     // cut: the colour atlas (sRGB) and the data atlas (linear) as three uploads their canvases (flipped: rows bottom up),
     // mips, anisotropy 8 (buildingAtlas) capped at Low's LOW_ANISO, as three caps it in Classic (aniso.js: the cut walls drew at 8x
     // in New, up to 4x the texture lookups of Classic's at a slant; #642 pixel cost). (ctx.aniso8 keeps its name: the cut twins' sampler)
     ctx.tCol = tex(W, H, 'srgba8', canvasRows(A.map.image), lvOf(W, H)); ctx.tDat = tex(W, H, 'rgba8', canvasRows(A.data.image), lvOf(W, H));
     g.generateMipmaps(ctx.tCol); g.generateMipmaps(ctx.tDat); ctx.colVer = A.map.version; ctx.datVer = A.data.version;
     const aniso8 = (ctx.aniso8 = SAMPLER.make({ min: 'linearMipLinear', mag: 'linear', anisotropy: ctx.flight?.world?.qName === 'low' ? LOW_ANISO : 8 }));
-    g.setTexture(mc, 'map', ctx.tCol, aniso8); g.setTexture(mc, 'tData', ctx.tDat, aniso8);
-    ctx.tDmg = tex(1 + DMG_HOLES, DMG_SLOTS, 'rgba32f', DMG.data); ctx.dmgVer = DMG.tex.version; g.setTexture(mc, 'tDmg', ctx.tDmg, near);
+    for (const m of ctx.cutMis) { g.setTexture(m, 'map', ctx.tCol, aniso8); g.setTexture(m, 'tData', ctx.tDat, aniso8); }
+    ctx.tDmg = tex(1 + DMG_HOLES, DMG_SLOTS, 'rgba32f', DMG.data); ctx.dmgVer = DMG.tex.version; for (const m of ctx.cutMis) g.setTexture(m, 'tDmg', ctx.tDmg, near);
     ctx.tAvg = tex(NCELL, A.avg.image.height, 'rgba8', A.avg.image.data); ctx.avgVer = A.avg.version;
     ctx.tFac = tex(2, NFAC, 'rgba32f', facHalves()); ctx.facVer = FAC_UTEX.version;
     ctx.codes = tex(NCELL, 2, 'rgba32f', codeTable()); ctx.one = tex(1, 1, 'rgba32f', new Float32Array(4)); ctx.one8 = tex(1, 1, 'rgba8', new Uint8Array(4));
-    for (const m of [mi, mc]) { g.setTexture(m, 'tAvg', ctx.tAvg, near); g.setTexture(m, 'tFacU', ctx.tFac, near); g.setTexture(m, 'codes', ctx.codes, near); g.setTexture(m, 'inst', ctx.one, near); g.setParam(m, 'mapTransform', 'mat3', [1, 0, 0, 0, 1, 0, 0, 0, 1]); }
+    for (const m of [...ctx.solidMis, ...ctx.cutMis]) { g.setTexture(m, 'tAvg', ctx.tAvg, near); g.setTexture(m, 'tFacU', ctx.tFac, near); g.setTexture(m, 'codes', ctx.codes, near); g.setTexture(m, 'inst', ctx.one, near); g.setParam(m, 'mapTransform', 'mat3', [1, 0, 0, 0, 1, 0, 0, 0, 1]); }
     // (the samplers the solid variant doesn't read: a texel each)
-    g.setTexture(mi, 'tData', ctx.one8, near); g.setTexture(mi, 'tDmg', ctx.one, near);
+    for (const m of ctx.solidMis) { g.setTexture(m, 'tData', ctx.one8, near); g.setTexture(m, 'tDmg', ctx.one, near); }
+    ctx.day = BLD_U.uDark.value <= FACADE.DAY_OFF; ctx.seenMi = new Map(); ctx.rg = [0, 0, 0, 0];
+    warmUp(ctx, [...ctx.solidMis, ...ctx.cutMis]);
     ctx.live = new Set(); ctx.vis = []; ctx.visOn = []; ctx.furnMis = new Set(); ctx.nf = NEAR_FIRST.on;
     ctx.occKey = ''; ctx.dk = new Map(); ctx.dsN = 0; ctx.dsFirst = null; ctx.oLive = []; ctx.oOn = []; /* (the occlusion's: settings sent, damage keys' numbers, damaged buildings seen) */
     const per = () => Object.fromEntries(Object.keys(KIND).map((k) => [k, 0]));
-    R.stats = ctx.stats = { meshes: 0, drawables: 0, uploads: 0, uploadBytes: 0, ranges: 0, rangeBytes: 0, pre: per(), preTris: per(), occluded: 0, furnParams: 0, ms: 0 }; /* (after the frustum test: the core's stats, layerVisible[5] with statsConfig culled) */
+    R.stats = ctx.stats = { meshes: 0, drawables: 0, uploads: 0, uploadBytes: 0, ranges: 0, rangeBytes: 0, pre: per(), preTris: per(), occluded: 0, furnParams: 0, ms: 0, twins: 0, split: { miss: 0, clamp: 0, swaps: 0 } }; /* (after the frustum test: the core's stats, layerVisible[5] with statsConfig culled) */
   },
   /* (every page frame, drawn or not: the city's streaming, so it keeps its pace while the GPU is behind, layers.js) */
   stream(ctx, { camera }) {
@@ -201,7 +281,10 @@ registerLayer({
     const R = ctx.R; if (!R || !camera) return;
     const t0 = performance.now(), g = ctx.gfx, S = ctx.stats, city = ctx.city, F = ctx.flight;
     const IP = instanceParams(R.emissiveK, 0), IPC = instanceParams(R.emissiveK, 0.5); // (the solid twins: alphaTest 0; the cut twins: 0.5)
-    setChanged(g, ctx.mi, (ctx.seenI ||= {}), IP); setChanged(g, ctx.mc, (ctx.seenC ||= {}), IPC);
+    const sm = ctx.seenMi; for (const m of ctx.solidMis) setChanged(g, m, sm.get(m) || sm.set(m, {}).get(m), IP); for (const m of ctx.cutMis) setChanged(g, m, sm.get(m) || sm.set(m, {}).get(m), IPC);
+    /* (the day's outputs while uDark stays under DAY_OFF; again once under DAY_ON: FACADE) */
+    { const k = BLD_U.uDark.value, was = ctx.day; if (ctx.day && k > FACADE.DAY_OFF) ctx.day = false; else if (!ctx.day && k < FACADE.DAY_ON) ctx.day = true; if (was !== ctx.day) S.split.swaps++; }
+    warmStep(ctx);
     if (!ctx.farSet) { g.setParam(ctx.mf, 'diffuse', 'float3', [1, 1, 1]); ctx.farSet = true; } // (far_city_low: only its colour per instance; the rest global slots)
     // visibility and draw ranges, changed ones only
     // (World.highHide: from high up the towns aren't drawn (three's scene.onBeforeRender, not run in New mode), the far
@@ -214,24 +297,38 @@ registerLayer({
        sent once and again when it changes: DRAW_BOX, gfx/core/drawbox.inl. NEAR_FIRST switched: every box again) */
     occFrame(ctx, camera, W);
     const vis = ctx.vis, vo = ctx.visOn, nf = NEAR_FIRST.on, oL = ctx.oLive, oO = ctx.oOn; vis.length = vo.length = oL.length = oO.length = 0;
-    if (nf !== ctx.nf) { ctx.nf = nf; for (const d of ctx.live) d.sb = null; }
+    if (nf !== ctx.nf) { ctx.nf = nf; for (const d of ctx.live) { d.sb = null; if (d.tw) d.tw.sb = null; } }
     for (const k in S.pre) { S.pre[k] = 0; S.preTris[k] = 0; } S.occluded = S.furnParams = 0;
     for (const d of ctx.live) {
-      let s, n;
+      let s, n; const tw = d.tw;
       if (d.isInst) { const L = d.lods[d.far ? 1 : 0]; s = L[0]; n = L[1]; }
       else {
-        const want = d.kind === 'farcity' ? ctx.mf : d.geo.attributes.dmg?.cut ? ctx.mc : ctx.mi; if (want !== d.mi) { g.setMaterial(d.id, want); d.mi = want; } /* (cut cells or damage since: the cut twin, as useSolid) */
+        let want = ctx.mf;
+        if (d.kind !== 'farcity') { /* (cut cells or damage since: the cut twin, as useSolid; its carving once damaged; the day's outputs by day: FACADE) */
+          const geo = d.geo, day = ctx.day ? 1 : 0, M = ctx.MI, cut = geo.attributes.dmg?.cut;
+          want = cut ? (geo.dmgd ? M.d : M.k)[day] : M.c[day];
+          if (tw) { const wp = cut ? want : M.p[day]; if (wp !== tw.mi) { g.setMaterial(tw.id, wp); tw.mi = wp; } }
+        }
+        if (want !== d.mi) { g.setMaterial(d.id, want); d.mi = want; }
         s = Math.min(d.drawRange.start, d.cap); n = Math.max(0, Math.min(d.drawRange.count, d.cap - s)); s += d.base;
       }
       let v = on[d.kind] && d.visible && n > 0; /* (occluded or not: the core's, OCC_*) */
       if (d.occs && (d.visible ? 1 : 0) !== d.occLv) { d.occLv = d.visible ? 1 : 0; oL.push(d.id); oO.push(d.visible); } /* (its occluders count while the build side shows it: realCity.js occlude's o.m.visible) */
+      /* (a split record: its range as the plain and the composed range of the list as sent, worked out when either changed) */
+      let cs = s, cn = n, vp = false;
+      if (tw) {
+        const r = tw.r, ver = d.geo.segVer || 0; if (s !== tw.ks || n !== tw.kn || ver !== tw.kv) { mapRange(ctx, d.geo, s, n, r); tw.ks = s; tw.kn = n; tw.kv = ver; }
+        cs = r[2]; cn = r[3]; vp = v && r[1] > 0;
+      }
+      const vc = v && cn > 0;
       if (v) {
         S.pre[d.kind]++; S.preTris[d.kind] += (n / 3) * (d.isInst ? d.n : 1); /* (submitted: before the core's frustum test) */
-        if (s !== d.sentS || n !== d.sentN) { g.drawRange(d.id, s, n); d.sentS = s; d.sentN = n; }
-        const b = d.box, o = d.sb; if (!o || o[0] !== b[0] || o[1] !== b[1] || o[2] !== b[2] || o[3] !== b[3] || o[4] !== b[4] || o[5] !== b[5]) { g.drawBox(d.id, b, { cull: true, nearFirst: nf }); d.sb = [b[0], b[1], b[2], b[3], b[4], b[5]]; }
+        if (vc) { if (cs !== d.sentS || cn !== d.sentN) { g.drawRange(d.id, cs, cn); d.sentS = cs; d.sentN = cn; } boxSend(g, d, d.box, nf); }
+        if (vp) { const r = tw.r; if (r[0] !== tw.sentS || r[1] !== tw.sentN) { g.drawRange(tw.id, r[0], r[1]); tw.sentS = r[0]; tw.sentN = r[1]; } boxSend(g, tw, d.box, nf); } /* (the record's box: the same frustum test and near-first priority as its composed half) */
         if (d.isInst) S.furnParams += setChanged(g, d.mi, (d.seen ||= {}), d.cut ? IPC : IP); // (its own material instance: the window values when they changed, while it's drawn)
       }
-      if ((v ? 1 : 0) !== d.sent) { vis.push(d.id); vo.push(v); d.sent = v ? 1 : 0; }
+      if ((vc ? 1 : 0) !== d.sent) { vis.push(d.id); vo.push(vc); d.sent = vc ? 1 : 0; }
+      if (tw && (vp ? 1 : 0) !== tw.sent) { vis.push(tw.id); vo.push(vp); tw.sent = vp ? 1 : 0; }
     }
     if (vis.length) g.visibility(vis, vo);
     if (oL.length) g.occLive(oL, oO);
@@ -239,6 +336,7 @@ registerLayer({
   },
   dispose(ctx) { /* (the drawables and the roof furniture's instances and material instances; the meshes stay with the World's records: HELD) */
     if (!ctx.live) return;
+    warmStep(ctx, true);
     for (const d of ctx.live) if (d.id) unmake(ctx, d);
     for (const d of ctx.R.draws) { d.id = 0; d.sent = -1; d.sentS = d.sentN = -1; } ctx.R.made = [...ctx.R.draws]; /* (a next flight on the same World: made again) */
   },
@@ -262,6 +360,11 @@ function make(ctx, d) {
     d.mi = d.kind === 'farcity' ? ctx.mf : d.geo.attributes.dmg?.cut ? ctx.mc : ctx.mi;
     d.id = g.createDrawable({ mesh: d.geo.id, mi: d.mi, transform: d.kind === 'farcity' && ctx.farY ? sunk(d.geo.m, ctx.farY) : d.geo.m, order: ORDER.world, layers: bits, hidden: true, offset: d.base, count: d.cap });
     d.sentS = d.base; d.sentN = d.cap;
+    if (SPLIT.has(d.geo.layout)) { /* (its plain half: FACADE; its material, range and box set by update) */
+      d.tw = { id: g.createDrawable({ mesh: d.geo.id, mi: d.mi, transform: d.geo.m, order: ORDER.world, layers: bits, hidden: true, offset: d.base, count: d.cap }),
+        mi: d.mi, sent: 0, sentS: d.base, sentN: d.cap, sb: null, r: [0, 0, 0, 0], ks: -1, kn: -1, kv: -1 };
+      S.twins++;
+    }
   }
   d.sent = 0; d.sb = null; ctx.live.add(d); S.drawables++;
   occSend(ctx, d);
@@ -269,7 +372,7 @@ function make(ctx, d) {
 /* the occlusion's: the bounds a drawable is tested by, its occluders (their damage keys as numbers) */
 function occSend(ctx, d) {
   const g = ctx.gfx;
-  if (OCC_KINDS.has(d.kind)) g.occDraw(d.id, worldBounds(d));
+  if (OCC_KINDS.has(d.kind)) { const B = worldBounds(d); g.occDraw(d.id, B); if (d.tw) g.occDraw(d.tw.id, B); } /* (its plain half tested by the same bounds: the same answer; its occluders are the record's, d.id) */
   if (d.occs) { g.occBoxes(d.id, d.occs.map((o) => ({ ...o, dk: dkNum(ctx, o.dk) }))); d.occLv = -1; }
 }
 const dkNum = (ctx, k) => { if (k == null) return 0; let n = ctx.dk.get(k); if (!n) ctx.dk.set(k, (n = ctx.dk.size + 1)); return n; };
@@ -294,11 +397,27 @@ function occFrame(ctx, camera, W) {
 // nothing (tools/gfx/fragcount.py, #642). Classic's sort (three: material, then depth) happened to draw it first.
 /* (the rings: 0 inside, else min(7, 1 + floor(log2(1 + r / 64))), worked out by the core every frame: DRAW_BOX's
    SG_BOX_NEAR_FIRST, gfx/core/drawbox.inl) */
+/* the warm draws (FACADE): one degenerate triangle (no pixel) per facade output's instance, unculled, for FACADE.WARM
+   drawn frames from create, so each output's program is compiled and linked before a record or a day swap needs it */
+function warmUp(ctx, mis) {
+  const g = ctx.gfx, L = LAYOUTS.city, m = g.createMesh({ vertexCount: 3, indexCount: 3, indexType: 'u32', attributes: ATTRS.city, aabb: { center: [0, 0, 0], half: [1, 1, 1] } });
+  L.forEach((b, k) => g.meshData(m, k, new Uint8Array(3 * b.stride))); g.meshData(m, 'index', new Uint32Array([0, 1, 2]));
+  const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  ctx.warm = { mesh: m, left: FACADE.WARM, ids: mis.map((mi) => g.createDrawable({ mesh: m, mi, transform: I, order: ORDER.world, layers: BITS.world | BITS.city, culling: false, offset: 0, count: 3 })) };
+}
+function warmStep(ctx, end = false) {
+  const w = ctx.warm; if (!w) return;
+  if (!end) { if (!ctx.gfx.stats().rendered) return; if (--w.left > 0) return; } /* (the last frame drawn by the core, with them in it) */
+  const g = ctx.gfx; for (const id of w.ids) g.destroyDrawable(id); g.destroyMesh(w.mesh); ctx.warm = null;
+}
+/* a drawable's box (x: the record or its plain half, d.tw) sent when it changed since its last */
+function boxSend(g, x, b, nf) { const o = x.sb; if (!o || o[0] !== b[0] || o[1] !== b[1] || o[2] !== b[2] || o[3] !== b[3] || o[4] !== b[4] || o[5] !== b[5]) { g.drawBox(x.id, b, { cull: true, nearFirst: nf }); x.sb = [b[0], b[1], b[2], b[3], b[4], b[5]]; } }
 export const NEAR_FIRST = { on: true }; /* (off: every drawable at priority 0, Filament's own order: src/gfxDiag.js 'B centre order') */
 const sunk = (m, y) => { const o = m.slice(); o[13] += y; return o; }; // (a far city mesh's transform, its group sunk y m: World.highHide)
 function unmake(ctx, d) {
   const g = ctx.gfx;
   if (d.ins) { g.destroyInstances(d.ins); d.ins = 0; }
+  if (d.tw) { g.destroyDrawable(d.tw.id); d.tw = null; ctx.stats.twins--; }
   g.destroyDrawable(d.id); d.id = 0;
   if (d.isInst && d.mi) { g.destroyInstance(d.mi); ctx.furnMis.delete(d.mi); d.mi = 0; }
 }
@@ -315,14 +434,16 @@ function upload(ctx, geo, budget) {
   }
   const U = geo.up;
   while (U.k <= L.length && budget > 0) {
-    if (U.k === L.length) { const ix = geo.index; if (ix.array.length) { g.meshData(geo.id, 'index', ix.array); budget -= ix.array.byteLength; S.uploadBytes += ix.array.byteLength; } sent(geo, ix); U.k++; continue; }
+    if (U.k === L.length) { const ix = geo.index; if (ix.array.length) { g.meshData(geo.id, 'index', splitAll(geo, ix.array)); budget -= ix.array.byteLength; S.uploadBytes += ix.array.byteLength; } sent(geo, ix); U.k++; continue; } /* (its records' runs, plain triangles first: FACADE) */
     const b = L[U.k], n = Math.min(geo.n - U.v, Math.max(1, Math.floor(budget / b.stride))), bytes = b.conv(b.name ? A[b.name].array : null, U.v, n, b.name ? A[b.name].rank : null);
-    g.meshData(geo.id, U.k, bytes, U.v * b.stride); budget -= bytes.byteLength; S.uploadBytes += bytes.byteLength; U.v += n;
+    seen(geo, b, bytes, U.v, n); g.meshData(geo.id, U.k, bytes, U.v * b.stride); budget -= bytes.byteLength; S.uploadBytes += bytes.byteLength; U.v += n;
     if (U.v >= geo.n) { if (b.name) sent(geo, A[b.name]); U.k++; U.v = 0; }
   }
   if (U.k > L.length) { geo.ready = true; S.uploads++; }
   return budget;
 }
+/* what the facade outputs need from the vertices as they are sent (FACADE): the plain bit from atl, a damage slot from dmg */
+function seen(geo, b, bytes, v0, n) { if (b.name === 'atl' && SPLIT.has(geo.layout)) plainBits(geo, bytes, v0, n); else if (b.name === 'dmg') dmgSeen(geo, bytes, n); }
 // an attribute sent whole: its ranges written so far are in it; its array dropped unless the geo or it keeps it (the
 // index list never kept: what's written into it later goes as puts, kept till the geo is in: ranges)
 function sent(geo, a) { a.sent = true; a.clearUpdateRanges(); a.needsUpdate = !!a.puts?.length; if (a === geo.index || (!geo.keep && !a.keep)) a.array = new a.array.constructor(0); }
@@ -336,17 +457,20 @@ function ranges(ctx, geo) {
     a.needsUpdate = false;
     if (a.puts?.length) {
       for (const [start, src] of a.puts) {
-        if (isI) { const v = src.BYTES_PER_ELEMENT === a.array.BYTES_PER_ELEMENT ? src : new a.array.constructor(src); g.meshData(geo.id, 'index', v, start * v.BYTES_PER_ELEMENT); S.rangeBytes += v.byteLength; S.ranges++; }
-        else { const n = src.length / a.itemSize, bytes = b.conv(src, 0, n, a.rank, start); g.meshData(geo.id, k, bytes, start * b.stride); S.rangeBytes += bytes.byteLength; S.ranges++; }
+        if (isI) {
+          let v = src.BYTES_PER_ELEMENT === a.array.BYTES_PER_ELEMENT ? src : new a.array.constructor(src);
+          if (geo.plain && SPLIT.has(geo.layout)) { const r = split(geo, v, start); addSeg(geo, r.seg); v = r.out; } /* (a run written whole: plain triangles first, FACADE) */
+          g.meshData(geo.id, 'index', v, start * v.BYTES_PER_ELEMENT); S.rangeBytes += v.byteLength; S.ranges++;
+        } else { const n = src.length / a.itemSize, bytes = b.conv(src, 0, n, a.rank, start); seen(geo, b, bytes, start, n); g.meshData(geo.id, k, bytes, start * b.stride); S.rangeBytes += bytes.byteLength; S.ranges++; }
       }
       a.puts.length = 0;
     }
     if (!isI && a.updateRanges.length) {
       for (const { start, count } of a.updateRanges) {
         const first = start / a.itemSize, n = count / a.itemSize, bytes = b.conv(a.array, first, n, a.rank);
-        g.meshData(geo.id, k, bytes, first * b.stride); S.rangeBytes += bytes.byteLength; S.ranges++;
+        seen(geo, b, bytes, first, n); g.meshData(geo.id, k, bytes, first * b.stride); S.rangeBytes += bytes.byteLength; S.ranges++;
       }
-    } else if (!isI && a.array.length === geo.n * a.itemSize && !a.updateRanges.length && a.whole) { const bytes = b.conv(a.array, 0, geo.n, a.rank); g.meshData(geo.id, k, bytes, 0); S.rangeBytes += bytes.byteLength; S.ranges++; }
+    } else if (!isI && a.array.length === geo.n * a.itemSize && !a.updateRanges.length && a.whole) { const bytes = b.conv(a.array, 0, geo.n, a.rank); seen(geo, b, bytes, 0, geo.n); g.meshData(geo.id, k, bytes, 0); S.rangeBytes += bytes.byteLength; S.ranges++; }
     a.clearUpdateRanges(); a.whole = false;
     if (!isI && !geo.keep && !a.keep) a.array = new a.array.constructor(0); // (as Classic's onUpload: written again, it's made whole again by whoever writes, farPut / setFlag)
   }

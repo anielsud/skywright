@@ -40,7 +40,7 @@ INSTALL = r"""(async () => {
     const J = city.occStats; r.frames++; if (J.on) r.on++;
     const a = [J.on, J.cands, J.occluders, J.corners, J.pixels], b = [I.on, I.cands, I.occluders, I.corners, I.pixels];
     if (a.every((v, i) => (i === 0 ? !!v === !!b[i] : v === b[i]))) r.statsSame++; else if (r.statsDiff.length < 8) r.statsDiff.push({ js: a, core: b, t: F.t });
-    const byId = new Map(); for (const d of city.core.draws) if (d.id) byId.set(d.id, d);
+    const byId = new Map(); for (const d of city.core.draws) if (d.id) { byId.set(d.id, d); if (d.tw) byId.set(d.tw.id, d); } /* (a record's plain half, src/gfx/layers/buildings.js FACADE: tested by the record's bounds) */
     const tested = new Set();
     I.ids.forEach((id, k) => { const d = byId.get(id); tested.add(id); r.tested++; if (I.hid[k]) r.hidden++;
       if (!!d?.occ === I.hid[k]) r.agree++; else if (r.disagree.length < 16) r.disagree.push({ id, kind: d?.kind, js: !!d?.occ, core: I.hid[k], t: F.t }); });

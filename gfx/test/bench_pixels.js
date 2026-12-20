@@ -287,15 +287,7 @@ const OWNED = {
     for (let r = 0; r < n; r++) for (let c = 0; c < 4; c++) { const x = F.data[r * F.w * 4 + c] >>> 0; fh[(r * 2) * 4 + c] = x & 0xffff; fh[(r * 2 + 1) * 4 + c] = x >>> 16; }
     gfx.setTexture(mi, 'tFacU', kit.data(2, n, 'rgba32f', fh), kit.near);
     const cd = new Float32Array(64 * 2 * 4); ['uRect[0]', 'uCP[0]'].forEach((k, row) => (U[k] || []).forEach((v, i) => cd.set(fit(v, 4), (row * 64 + i) * 4)));
-    if (o.codesPack) { /* (BLDG_PACK candidates, #642 facade cost: row 0 (rect y, rect height, cp.z, cp.w), row 1 the two tAvg texels' bytes as 16-bit halves) */
-      const pk = new Float32Array(64 * 2 * 4), av = kit.T[S.textures.tAvg].data, b = (r, i, c) => av[(r * 64 + i) * 4 + c];
-      for (let i = 0; i < 64; i++) {
-        const R = cd.subarray(i * 4, i * 4 + 4), C = cd.subarray((64 + i) * 4, (64 + i) * 4 + 4);
-        pk.set([R[1], Math.min(1, Math.max(0, R[3] - R[1])), C[2], C[3]], i * 4);
-        pk.set([b(0, i, 0) + 256 * b(0, i, 1), b(0, i, 2) + 256 * b(0, i, 3), b(2, i, 0) + 256 * b(2, i, 1), b(2, i, 2) + 256 * b(2, i, 3)], (64 + i) * 4);
-      }
-      gfx.setTexture(mi, 'codes', kit.data(64, 2, 'rgba32f', pk), kit.near);
-    } else gfx.setTexture(mi, 'codes', kit.data(64, 2, 'rgba32f', cd), kit.near);
+    gfx.setTexture(mi, 'codes', kit.data(64, 2, 'rgba32f', cd), kit.near);
     if (o.codesU) gfx.setParam(mi, 'codesU', 'float4', cd); /* (BLDG_CODES_U candidates: the same 128 values as a uniform array) */
     gfx.setTexture(mi, 'inst', kit.one, kit.near);
     let rec = null;

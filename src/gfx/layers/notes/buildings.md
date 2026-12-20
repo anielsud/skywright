@@ -136,3 +136,36 @@ Same layer and records; what the second buildings port added and the traps it me
   the drawable's `DRAW_BOX` (`SG_BOX_NEAR_FIRST`; it was the layer's `nearPri` and a `DRAW_ORDER` on each change);
   `NEAR_FIRST.on = false` puts Filament's order back (the diagnostics' 'B centre order' row: the layer sends every box
   again without the flag).
+
+## The cheapest exact facade output (#642 facade adopt)
+
+The tablet's facade bench (#642 "Facade bench and comparison run, tablet") found that a dormant block costs the Adreno 619
+6-9 ms a screen though no pixel takes it: the night terms by day, the composed-facade path on a plain-coded wall, the
+damage carving on an undamaged cut-out wall. The layer now draws each part with an output that leaves the block out
+where that is exact (`FACADE` in `buildings.js`; the outputs in `gfx/materials/CONVENTIONS.md` "Program size"):
+
+- **Day and night.** `uDark` at most 0.08 makes every night term 0, so by day the `_day` outputs draw. The layer swaps
+  every drawable's material when `uDark` passes `DAY_OFF` (0.06) and back below `DAY_ON` (0.03), so dusk does not flap
+  and the day's output never draws past 0.06. Roof furniture (`building_low_f` / `fdd`) keeps the full programs; the
+  far city has no night terms. Every facade output is drawn once at create (a degenerate triangle each, unculled, for
+  a few drawn frames: `warmUp`), because `Material::compile` does not prevent the first-draw stall under Chrome.
+- **Plain and composed.** A triangle whose three corners have a plain code (`atl.x` < 64) draws with `_pl` / `_pl_day`
+  (no composed path, the code's constants from the vertex stage), the rest with `building_low` / `_day`. The layer
+  does the split as it sends the index lists (the build side is unchanged but for `geo.runs` below): each run of the
+  list it sends (the first upload, cut at the build side's record starts, `geo.runs`, and each put) is reordered,
+  plain triangles first, each kind in its own order, with a bit per triangle and a count per 32. Any range of the
+  build side's list (levels, a far cell's sectors, a skyline block's concatenation) is then one range of each kind
+  (`mapRange`), so a record is two drawables, its composed half (`d.id`) and its plain half (`d.tw`), with the same
+  box (frustum test, near-first priority), the same occlusion bounds (`OCC_DRAW`, so the same answer; the occluders
+  stay the record's) and the record's visibility. The plain bits per vertex come from the `atl` bytes as they are sent
+  (`geo.plain`, a bit a vertex). `stats.split`: ranges outside every run (`miss`, 0 expected) and ranges cut at
+  their run's end (`clamp`: a run written over a frame before the build side's range follows it).
+- **Draw order.** Filament sorts the opaque draws of one priority and distance bucket by material, in the order the
+  materials were made: a bucket's halves draw kind by kind, which shades fragments the one-draw record did not
+  (overdraw within a bucket). The plain outputs are made first (they are the cheaper ones to overdraw): at the
+  diagnostics' poses the shaded fragments of the city were -0.7% (A), +5.5% (B) and +1.8% (route 2 s) of before,
+  composed first +0.6%, +4.2%, +28%.
+- **Cut-out walls.** An undamaged cut-out geo draws with `building_low_dd_nc` / `_dd_nc_day` (the alpha test, no
+  carving); once a vertex of it carries a damage slot (a dmg byte 1..254 as it is sent, `geo.dmgd`, kept from then
+  on) with `building_low_dd`, which has no day output (damage is rare). Both halves of a cut geo draw with the cut
+  output.

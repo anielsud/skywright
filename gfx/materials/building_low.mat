@@ -16,14 +16,14 @@
 //                      program reads its uniform arrays, in place of two texelFetch a pixel from `codes`. The header
 //                      template BLDG_INST_PARAMS declares `inst` (every output) and codesU (these candidates only: the
 //                      other outputs' header text, and so their programs, stay as they were)
-//   Candidates of the facade cost bench (#642, `serve.py --bench facade`; none is a game program yet):
+//   From the facade cost bench (#642, `serve.py --bench facade`), the game's since #642 facade adopt
+//   (src/gfx/layers/buildings.js picks the output per drawable):
 //   BLDG_DAY           the day's program: the night terms (lit rooms, warm rooms, flood and base lights) compiled out;
-//                      exact while uDark <= 0.08 (the game would swap outputs at that line)
+//                      exact while uDark <= 0.08 (the layer swaps outputs at that line, with hysteresis)
 //   BLDG_PLAIN         plain codes only (code < 64: no composed-facade path); the code's constants (uRect y / height,
 //                      uCP z / w, the two tAvg texels) fetched in the vertex stage into the variables the facade words
-//                      use: one texture read a pixel (the atlas). The layer would draw plain-coded triangles with it
-//   BLDG_PACK          the four per-code reads a pixel packed into two texels of `codes` (row 0 rect y, rect height,
-//                      cp.z, cp.w; row 1 the tAvg bytes as 16-bit halves): 3 reads a pixel, the same values
+//                      use: one texture read a pixel (the atlas). The layer draws plain-coded triangles with it, in a
+//                      range of their own
 //   BLDG_NO_CARVE      with BLDG_DAMAGE: the alpha test only, no damage carving (an undamaged cut-out wall)
 //   BLDG_FLOOR         diagnostic, not a program: the base atlas read and the lighting only
 // Snapshot programs -> outputs: bldg6ql2f = FACADE_INSTANCED + BLDG_DAMAGE + BLDG_DATA_TEXTURE (building_low_fdd),
@@ -320,12 +320,6 @@ fragment {
         /* (from the vertex stage: see there) */
         vec4 rc = vec4(0.0, variable_vFogB.z, 0.0, variable_vFogB.z + variable_vFogB.w), cp = vec4(0.0, 0.0, variable_vFac.x, variable_vFac.z);
         vec4 bAs = u16bytes(variable_vFac.y, getUV1().x) / 255.0, bAb = u16bytes(variable_vFac.w, getUV1().y) / 255.0;
-#elif BLDG_PACK
-        /* candidate (#642 facade cost): the four per-code reads packed into two texels of `codes` (64 x 2): row 0 (rect y,
-           rect height, cp.z, cp.w), row 1 the two tAvg texels' bytes as 16-bit halves (row 0 rg, ba, row 2 rg, ba) */
-        vec4 rq = texelFetch(materialParams_codes, ivec2(ii, 0), 0), aq = texelFetch(materialParams_codes, ivec2(ii, 1), 0);
-        vec4 rc = vec4(0.0, rq.x, 0.0, rq.x + rq.y), cp = vec4(0.0, 0.0, rq.z, rq.w);
-        vec4 bAs = u16bytes(aq.x, aq.y) / 255.0, bAb = u16bytes(aq.z, aq.w) / 255.0;
 #elif BLDG_CODES_U
         vec4 rc = materialParams.codesU[ii], cp = materialParams.codesU[64 + ii];
 #else
@@ -342,7 +336,7 @@ fragment {
         float pf = smoothstep(0.3, 0.6, fpB), fpF = max(abs(dUx.y), abs(dUy.y)) + 1e-4, fh = clamp(rc.w - rc.y, 0.0, 1.0);
         vec2 fy = muv.y - rc.y + vec2(0.5, -0.5) * fpF, fF = floor(fy) * fh + clamp(fract(fy), 0.0, fh);
         float fb = mix((fF.x - fF.y) / fpF, fh, smoothstep(0.5, 1.0, fpF));
-#if !BLDG_PLAIN && !BLDG_PACK
+#if !BLDG_PLAIN
         vec4 bAs = texelFetch(materialParams_tAvg, ivec2(ii, 0), 0), bAb = texelFetch(materialParams_tAvg, ivec2(ii, 2), 0);
 #endif
         vec2 bAv = floor(vec2(bAs.a, bAb.a) * 255.0 + 0.5), bAw = floor(bAv / 16.0), bAt = bAv - 16.0 * bAw;
