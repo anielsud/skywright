@@ -162,6 +162,7 @@ What the texture route cost, and what the uniform route removed (`gfx/test/mater
 | road_low / _fade / _marks | 301 -> 293 / 557 -> 549 / 1805 -> 1797 | 8 -> 1 / 12 -> 5 / 28 -> 21 | 289 -> 251 (marks 576 -> 538) | 22 -> 0 (marks 34 -> 12) |
 | path_low_fade | 756 -> 748 | 13 -> 6 | 301 -> 263 | 22 -> 0 |
 | vehicle_low (blend, clip, a) | 17103 -> 17095 | 183 -> 176 | 500 -> 462 | 26 -> 4 |
+| vehicle_low_l0 / _l8 / _blend_l0 / _clip_l0 (livery buckets, #642: no livery / 1-8 layers) | 2970 / 7703 / 3098 / 2983 | 8 / 64 / 9 / 8 | 462 | 4 |
 | crew_low (and _glass) | 1410 -> 1402 (1574 -> 1566) | 10 -> 3 | 1008 -> 970 | 25 -> 3 |
 | crowd_low | 251 -> 243 | 7 -> 0 | 489 -> 449 | 31 -> 8 |
 | inst_std_low (mask, blend) | 406 -> 398 (423 -> 415, 407 -> 399) | 10 -> 3 | 391 -> 353 | 26 -> 4 |
