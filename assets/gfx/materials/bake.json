@@ -2526,6 +2526,22 @@
    "hash": "c67fd03efff6167cc5df7bf2a66b81d5a0dcbfcf53f1011ab4a8c18ba703724a",
    "source": "gfx/materials/trail_low.mat"
   },
+  "tunnel_cone_low": {
+   "bytes": 6086,
+   "defines": {
+    "TN_CONE": 1
+   },
+   "hash": "ef45271b5dc7bc565ae32ecbf22ca9875489489e3afc589723e9b3bd1f208958",
+   "source": "gfx/materials/tunnel_low.mat"
+  },
+  "tunnel_flow_low": {
+   "bytes": 8720,
+   "defines": {
+    "TN_CONE": 0
+   },
+   "hash": "020f92ff4a910045d9e96856224af9b3b12ae5e5b8f9f22ed14588ad1d60a619",
+   "source": "gfx/materials/tunnel_low.mat"
+  },
   "veg_low": {
    "bytes": 20527,
    "defines": {

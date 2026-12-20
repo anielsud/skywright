@@ -3,8 +3,8 @@
 // Renderer; read once as this module loads, before main.js makes anything (as pool.js reads Background threads), so a
 // change applies after a restart.
 //
-// In New mode no three WebGLRenderer exists for the game (the hangar's thumbnails still make their own: thumbs.js,
-// hangar.js thumbnailDrawer). Everything that reaches for the renderer gets nullRenderer.js's stand-in, which draws
+// In New mode no three WebGLRenderer exists (the hangar's pictures are the core's too: thumbs.js, hangar.js
+// thumbnailDrawer, layers/pictures.js; the hangar job checks none is made). Everything that reaches for the renderer gets nullRenderer.js's stand-in, which draws
 // nothing and answers as a renderer with no GPU behind it; what each reach does then is listed in the PR for #642 G1s.
 // Each layer's port to the core adds its drawing behind core.frame below.
 import * as THREE from 'three';
@@ -57,6 +57,10 @@ export const core = {
     if (camera && camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
     if (this.loop) this.stats = this.loop.frame(camera, globals);
   },
+  // a picture of a three object drawn by the core, offscreen (layers/pictures.js: thumbs.js, hangar.js thumbnailDrawer);
+  // null if the core is not up. picturesBusy: one is waiting (main.js draws the hangar's frame meanwhile: they are drawn in it)
+  picture(job) { return this.loop ? this.loop.picture(job) : Promise.resolve(null); },
+  picturesBusy() { return !!this.loop?.picturesBusy(); },
   died(d) { if (this.dead) return; this.dead = d; try { this.onDead?.(d); } catch (e) { console.error('render core onDead', e); } },
   get errors() { return this.loop ? this.loop.gfx.errors : []; },
   get layers() { return this.loop ? this.loop.layers : null; },

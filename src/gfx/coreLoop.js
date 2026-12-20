@@ -19,6 +19,7 @@
 import { createGfx } from './gfx.js';
 import { Layers, BITS } from './layers.js';
 import './layers/index.js'; // (the layers' draw sides register themselves)
+import { requestPicture, picturesBusy } from './layers/pictures.js';
 
 export async function startCore(canvas, { antialias = true, onDead = null } = {}) {
   const errors = [];
@@ -39,6 +40,10 @@ export class CoreLoop {
     this.layers = new Layers(gfx);
     this.skipUndrawn = true; this.undrawn = 0; /* (page frames the core was not going to draw, since the page loaded) */
   }
+
+  // a picture drawn by the core (layers/pictures.js: the Vehicles window's and the part palette's, #642 H1)
+  picture(job) { return requestPicture(job); }
+  picturesBusy() { return picturesBusy(); }
 
   frame(camera, globals = {}) {
     const g = this.gfx, c = this.canvas;

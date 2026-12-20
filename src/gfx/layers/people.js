@@ -170,7 +170,7 @@ function figureLayer(id, rootOf, { lod = null, views = ['flight'] } = {}) {
         if (root) { const fs = new Figures(ctx), M = figureMeshes(root, inCrewOf(root)); for (const m of M.out) fs.add(m, matOf(ctx, m)); ctx.set = fs; ctx.count = M.out.length; ctx.left = M.left.map((m) => m.material.name); }
       }
       ctx.set?.frame(camera, ctx.on);
-      PEOPLE_STATS[id === CREW ? 'crew' : id === HANGAR_CREW ? 'hangarCrew' : 'walker'] = { ms: performance.now() - t0, figures: ctx.set?.items.length || 0, skins: ctx.set?.skins.size || 0, bytes: ctx.set?.bytes, left: ctx.left || [], set: ctx.set };
+      PEOPLE_STATS[id === CREW ? 'crew' : id === HANGAR_CREW ? 'hangarCrew' : id === TUNNEL_CREW ? 'tunnelCrew' : 'walker'] = { ms: performance.now() - t0, figures: ctx.set?.items.length || 0, skins: ctx.set?.skins.size || 0, bytes: ctx.set?.bytes, left: ctx.left || [], set: ctx.set };
     },
     dispose(ctx) { ctx.set?.drop(); ctx.set = null; },
   });
@@ -182,6 +182,9 @@ figureLayer(CREW, (F) => F?.ac?.root || null, { lod: (F, camera) => { const L = 
 // levels as three switched them while drawing: the LOD objects' update(camera), hangar.js crewLod)
 export const HANGAR_CREW = 'hangar.crew';
 figureLayer(HANGAR_CREW, (F, ctx) => ctx.hangar?.designGroup || null, { views: ['hangar'], lod: (F, camera, ctx) => { if (camera) ctx.hangar?.designGroup.traverse((o) => { if (o.isLOD && o.autoUpdate) o.update(camera); }); } });
+// the crew of the vehicle in the wind tunnel (#642 H1: the tunnel's Aircraft, windTunnel.js; its detail levels as the hangar's)
+export const TUNNEL_CREW = 'tunnel.crew';
+figureLayer(TUNNEL_CREW, (F, ctx) => ctx.tunnel?.ac?.root || null, { views: ['tunnel'], lod: (F, camera, ctx) => { if (camera) ctx.tunnel?.ac?.root.traverse((o) => { if (o.isLOD && o.autoUpdate) o.update(camera); }); } });
 // the walker on foot (walker.js: crew.js's figure per slot, standing)
 figureLayer(WALKER, (F) => F?.walker?.root || null);
 

@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from '../vendor/addons/RoomEnvironment.js';
 import { OutputPass } from '../vendor/addons/postprocessing/OutputPass.js';
-import { buildDesign, uprightStage } from './hangar.js';
+import { buildDesign, uprightStage, unpremultiply } from './hangar.js';
 
 const STYLE = 4; // bump when the look of the pictures changes: every picture is redrawn (3: land vehicles, 4: nothing floating)
 export const SAVED_SIZE = [320, 240], STOCK_SIZE = [400, 300];
@@ -117,16 +117,7 @@ class Studio {
     const img = new ImageData(W, H), row = W * 4;
     for (let y = 0; y < H; y++) img.data.set(this.px.subarray((H - 1 - y) * row, (H - y) * row), y * row);
     big.getContext('2d').putImageData(img, 0, 0);
-    const off = typeof OffscreenCanvas !== 'undefined', out = off ? new OffscreenCanvas(w, h) : document.createElement('canvas');
-    if (!off) { out.width = w; out.height = h; }
-    const g = out.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(big, 0, 0, w, h);
-    if (off) { // encodes off the main thread
-      let blob = await out.convertToBlob({ type: 'image/webp', quality });
-      if (blob.type !== 'image/webp') blob = await out.convertToBlob({ type: 'image/jpeg', quality }); // no WebP encoder (Safari)
-      return new Promise((resolve, reject) => { const fr = new FileReader(); fr.onload = () => resolve(fr.result); fr.onerror = reject; fr.readAsDataURL(blob); });
-    }
-    const url = out.toDataURL('image/webp', quality);
-    return url.startsWith('data:image/webp') ? url : out.toDataURL('image/jpeg', quality);
+    return encode(big, w, h, quality);
   }
   dispose() {
     this.hdr?.dispose(); this.ldr?.dispose(); this.out.dispose(); this.env.dispose(); this.bg.dispose();
@@ -135,9 +126,94 @@ class Studio {
   }
 }
 
+// ---------- the studio in New mode (#642 H1): the render core draws the vehicle (layers/pictures.js), this page the rest ----------
+// The same camera, framing and key light as Studio. The vehicle comes back from the core over a clear of nothing; the
+// backdrop (the same gradient, tone mapped as Studio's OutputPass maps it) and the contact shadow (the vehicle's
+// triangles projected along the key light onto the floor, blurred as the shadow map's PCF) are drawn here in 2D, under it.
+const CORE_LOOK = { ambient: 0.35, shadow: 0.27, blur: 3 };
+const ACES_IN = [0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777], ACES_OUT = [1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602];
+const m3 = (m, v) => [m[0] * v[0] + m[3] * v[1] + m[6] * v[2], m[1] * v[0] + m[4] * v[1] + m[7] * v[2], m[2] * v[0] + m[5] * v[1] + m[8] * v[2]];
+function toneMapped(hex, ex) { // (an sRGB colour as OutputPass shows it: decoded, ACES filmic, encoded)
+  const c = new THREE.Color(hex), v = m3(ACES_IN, [c.r, c.g, c.b].map((x) => (x * ex) / 0.6)).map((x) => (x * (x + 0.0245786) - 0.000090537) / (x * (0.983729 * x + 0.432951) + 0.238081));
+  const o = new THREE.Color(...m3(ACES_OUT, v).map((x) => Math.min(1, Math.max(0, x)))); return '#' + o.getHexString(THREE.SRGBColorSpace);
+}
+class CoreStudio {
+  constructor(core) { this.core = core; this.cam = new THREE.PerspectiveCamera(28, 4 / 3, 0.1, 1000); }
+  frame(root, box) { return Studio.prototype.frame.call(this, root, box); }
+  async draw(design, [w, h], quality) {
+    const W = w * SS, H = h * SS, cam = this.cam, ex = this.core.renderer?.toneMappingExposure ?? 1;
+    cam.aspect = w / h;
+    const all = new THREE.Group(), root = new THREE.Group(); all.add(root); let px = null, shadow = null; const tm = (lastTiming = { t0: performance.now() });
+    try {
+      buildDesign(design, root, { near: false });
+      const up = uprightStage(design, root);
+      if (up) { all.add(up.stand); root.position.y = up.y; }
+      root.updateMatrixWorld(true);
+      let box = new THREE.Box3().setFromObject(root);
+      if (box.isEmpty()) box = new THREE.Box3(V().set(-1, 0, -1), V().set(1, 1, 1));
+      if (!up) { root.position.y = -box.min.y; root.updateMatrixWorld(true); box.translate(V().set(0, -box.min.y, 0)); }
+      all.updateMatrixWorld(true);
+      this.frame(root, box); cam.updateMatrixWorld(); tm.built = performance.now();
+      const kd = V().set(-0.45, 1, -0.3).normalize(), kc = new THREE.Color(0xfff4e6).multiplyScalar(2.4);
+      px = await this.core.picture({ root: all, camera: cam, width: W, height: H, samples: 4, sun: { dir: [kd.x, kd.y, kd.z], color: [kc.r, kc.g, kc.b] }, ambient: CORE_LOOK.ambient, exposure: ex });
+      tm.core = performance.now(); shadow = contactShadow(all, cam, kd, W, H); tm.shadow = performance.now();
+    } finally { all.traverse((o) => o.geometry?.dispose()); }
+    if (!px) return null;
+    const big = document.createElement('canvas'); big.width = W; big.height = H;
+    const g = big.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, H);
+    gr.addColorStop(0, toneMapped(0x6f9cc4, ex)); gr.addColorStop(0.58, toneMapped(0xd9e3eb, ex)); gr.addColorStop(1, toneMapped(0xbcc6ce, ex));
+    g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    if (shadow) { g.globalAlpha = CORE_LOOK.shadow; g.filter = `blur(${CORE_LOOK.blur * SS}px)`; g.imageSmoothingEnabled = true; g.drawImage(shadow, 0, 0, W, H); g.filter = 'none'; g.globalAlpha = 1; }
+    const v = document.createElement('canvas'); v.width = W; v.height = H; const vg = v.getContext('2d'), img = vg.createImageData(W, H);
+    unpremultiply(px.data, img.data); vg.putImageData(img, 0, 0); g.drawImage(v, 0, 0); tm.composite = performance.now();
+    const url = await encode(big, w, h, quality); tm.encoded = performance.now(); return url;
+  }
+  dispose() {}
+}
+// the vehicle's shadow on the floor (y = 0) from the key light kd: its triangles (a stride over big vehicles: at most ~40k)
+// projected along kd, then into the picture, filled into a mask at a quarter of its size (by hand: a canvas path of tens
+// of thousands of triangles cost ~0.8 s), drawn scaled up and blurred in the shadow's colour
+const SHADOW_Q = 4;
+function contactShadow(root, cam, kd, W, H) {
+  const w = Math.ceil(W / SHADOW_Q), h = Math.ceil(H / SHADOW_Q), mask = new Uint8Array(w * h), p = V();
+  let tris = 0; root.traverseVisible((o) => { if (o.isMesh) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
+  const stride = Math.max(1, Math.ceil(tris / 40000)), sx = w / 2, sy = h / 2, X = [0, 0, 0], Y = [0, 0, 0];
+  const at = (P, i, m, k) => { p.fromBufferAttribute(P, i).applyMatrix4(m); const t = p.y / kd.y; p.x -= kd.x * t; p.z -= kd.z * t; p.y = 0; p.project(cam); X[k] = (p.x + 1) * sx; Y[k] = (1 - p.y) * sy; };
+  root.traverseVisible((o) => {
+    if (!o.isMesh || o.material?.transparent) return;
+    const P = o.geometry.attributes.position, I = o.geometry.index, n = I ? I.count : P.count, m = o.matrixWorld;
+    for (let k = 0; k + 2 < n; k += 3 * stride) {
+      at(P, I ? I.getX(k) : k, m, 0); at(P, I ? I.getX(k + 1) : k + 1, m, 1); at(P, I ? I.getX(k + 2) : k + 2, m, 2);
+      const x0 = Math.max(0, Math.floor(Math.min(X[0], X[1], X[2]))), x1 = Math.min(w - 1, Math.ceil(Math.max(X[0], X[1], X[2]))), y0 = Math.max(0, Math.floor(Math.min(Y[0], Y[1], Y[2]))), y1 = Math.min(h - 1, Math.ceil(Math.max(Y[0], Y[1], Y[2])));
+      const A = (X[1] - X[0]) * (Y[2] - Y[0]) - (X[2] - X[0]) * (Y[1] - Y[0]); if (!(Math.abs(A) > 1e-9)) continue;
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const px = x + 0.5, py = y + 0.5;
+        const e0 = ((X[1] - X[0]) * (py - Y[0]) - (Y[1] - Y[0]) * (px - X[0])) * A, e1 = ((X[2] - X[1]) * (py - Y[1]) - (Y[2] - Y[1]) * (px - X[1])) * A, e2 = ((X[0] - X[2]) * (py - Y[2]) - (Y[0] - Y[2]) * (px - X[2])) * A;
+        if (e0 >= 0 && e1 >= 0 && e2 >= 0) mask[y * w + x] = 255;
+      }
+    }
+  });
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'), img = g.createImageData(w, h);
+  for (let i = 0; i < mask.length; i++) { img.data[i * 4] = 0x1c; img.data[i * 4 + 1] = 0x26; img.data[i * 4 + 2] = 0x30; img.data[i * 4 + 3] = mask[i]; }
+  g.putImageData(img, 0, 0); return c;
+}
+// the picture at its size (drawn at SS x and scaled down), as a data URL
+async function encode(big, w, h, quality) {
+  const off = typeof OffscreenCanvas !== 'undefined', out = off ? new OffscreenCanvas(w, h) : document.createElement('canvas');
+  if (!off) { out.width = w; out.height = h; }
+  const g = out.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(big, 0, 0, w, h);
+  if (off) { // encodes off the main thread
+    let blob = await out.convertToBlob({ type: 'image/webp', quality });
+    if (blob.type !== 'image/webp') blob = await out.convertToBlob({ type: 'image/jpeg', quality }); // no WebP encoder (Safari)
+    return new Promise((resolve, reject) => { const fr = new FileReader(); fr.onload = () => resolve(fr.result); fr.onerror = reject; fr.readAsDataURL(blob); });
+  }
+  const url = out.toDataURL('image/webp', quality);
+  return url.startsWith('data:image/webp') ? url : out.toDataURL('image/jpeg', quality);
+}
+
 // ---------- the queue ----------
 let renderer = null, studio = null, queue = [], busy = false;
-// (r: the game's renderer, or, in New mode (#642, gfx/mode.js), a function that makes the thumbnails' own, called for the first one drawn)
+// (r: the game's renderer, or, in New mode (#642, gfx/mode.js), { core }: the render core draws them, CoreStudio)
 export function initThumbs(r) { renderer = r; }
 // A picture of the design, as a data URL (null if it couldn't be drawn). Drawn after whatever was asked for before
 // it, one per frame. alive(): false once nobody wants it any more (its menu was closed): then it is skipped (null).
@@ -153,12 +229,16 @@ function pump() {
     const job = queue.shift();
     let url = null;
     if (job && (!job.alive || job.alive())) {
-      try { if (typeof renderer === 'function') renderer = renderer(); studio ??= new Studio(renderer); url = await studio.draw(job.design, job.size, job.quality); } catch (e) { console.warn('thumbnail', e); }
+      try { studio ??= renderer?.core ? new CoreStudio(renderer.core) : new Studio(renderer); url = await studio.draw(job.design, job.size, job.quality); } catch (e) { console.warn('thumbnail', e); }
     }
     job?.resolve(url);
     busy = false; pump();
   });
 }
+
+// what the last picture cost, by stage (tools: tools/gfx/hangar_shots.py pictures; New mode's studio only)
+let lastTiming = null;
+export const thumbTiming = () => lastTiming;
 
 // ---------- saved pictures ----------
 const KEY = 'skywright.thumbs';

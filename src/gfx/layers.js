@@ -25,6 +25,7 @@
 //   gfx                  the core's API (src/gfx/gfx.js): every call appends to the frame's packet
 //   flight, scene, view  main.js's F (in a flight), the three scene the game drew, the view name
 //   hangar               main.js's Hangar (in the hangar: its design group, environment, overlays; src/gfx/layers/hangar.js)
+//   tunnel               main.js's WindTunnel (in the wind tunnel: its set, model, smoke, arrows; src/gfx/layers/tunnel.js)
 //   material(name, dir?) async: the compiled material <dir>/<name>.filamat (dir: Layers' materialDir, the owned
 //                        materials; TEST_MATERIAL_DIR for the core's test ones), loaded once and shared by every layer
 //                        that asks (released when the last user is disposed)
@@ -122,7 +123,7 @@ export class Layers {
   context(def, globals) {
     const g = this.gfx, own = { instances: [], drawable: [], mi: [], texture: [], mesh: [], material: [] }, layers = this;
     const ctx = {
-      gfx: g, def, flight: globals.flight ?? null, hangar: globals.hangar ?? null, scene: globals.scene ?? null, view: globals.view, own, drawables: own.drawable,
+      gfx: g, def, flight: globals.flight ?? null, hangar: globals.hangar ?? null, tunnel: globals.tunnel ?? null, scene: globals.scene ?? null, view: globals.view, own, drawables: own.drawable,
       get on() { return layers.isShown(def.id); },
       material: (name, dir = this.materialDir) => this.material(name, dir, own),
       instances: (d) => { const id = g.createInstances(d); own.instances.push(id); return id; },
