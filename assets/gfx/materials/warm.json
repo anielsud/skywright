@@ -3171,6 +3171,51 @@
     }
    ]
   },
+  "world.towns.chunks": {
+   "file": "src/gfx/layers/towns.js",
+   "outputs": [
+    {
+     "output": "facade_lean",
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "facade_lean_cut",
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "building_low_dd",
+     "variants": [
+      "plain"
+     ]
+    }
+   ]
+  },
+  "world.towns.rails": {
+   "file": "src/gfx/layers/towns.js",
+   "outputs": [
+    {
+     "output": "struct_low",
+     "variants": [
+      "plain"
+     ]
+    }
+   ]
+  },
+  "world.towns.river": {
+   "file": "src/gfx/layers/towns.js",
+   "outputs": [
+    {
+     "output": "struct_low",
+     "variants": [
+      "plain"
+     ]
+    }
+   ]
+  },
   "traffic.cars": {
    "file": "src/gfx/layers/traffic.js",
    "outputs": [

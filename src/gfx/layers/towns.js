@@ -35,8 +35,12 @@ import { LEAN_N, LEAN_CELLS, LEAN_LEVELS, LEAN_CUT } from './leanAtlas.js';
 import { toHalfFloat } from '../../math3.js';
 
 export const ID = 'world.towns.chunks', RAILS = 'world.towns.rails', RIVER = 'world.towns.river';
-/* the outputs these layers draw (warm-drawn at create) */
-export const OUTPUTS = { [ID]: ['facade_lean', 'facade_lean_cut', 'building_low_dd'], [RAILS]: ['struct_low'], [RIVER]: ['struct_low'] };
+/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data */
+export const OUTPUTS = {
+  'world.towns.chunks': ['facade_lean', 'facade_lean_cut', 'building_low_dd'],
+  'world.towns.rails': ['struct_low'],
+  'world.towns.river': ['struct_low'],
+};
 const PQ = 16, PIECE = 125, NEAR = 250, REACH = 1000, UPLOAD = 6 << 20, MAXV = 65536, LIFT = 32; /* (PQ: position units a metre, as the city's; PIECE: a tile's size; NEAR: the core draws the tiles on their own within it (the city's NEAR_SPLIT.d); REACH: a chunk is uploaded within view + REACH; UPLOAD: bytes a frame; LIFT: a box's room up and down for relayout's moves, at most 30 m) */
 const BITS_T = BITS.world | BITS.city;
 const HELD = { T: null, gfx: null, chunks: null }; /* (the towns whose chunk meshes are in the core: they outlive a flight while its World does, as the city's; only the drawables are made per flight) */
@@ -112,7 +116,6 @@ registerLayer({
     ctx.tAvg = tex(NCELL, A.avg.image.height, 'rgba8', A.avg.image.data); S.avgVer = A.avg.version; ctx.codes = tex(NCELL, 2, 'rgba32f', codeTable());
     g.setTexture(m, 'map', ctx.tCol, an); g.setTexture(m, 'tData', ctx.tDat, an); g.setTexture(m, 'tDmg', ctx.tDmg, near); g.setTexture(m, 'tAvg', ctx.tAvg, near); g.setTexture(m, 'tFacU', ctx.tFac, near);
     g.setTexture(m, 'codes', ctx.codes, near); g.setTexture(m, 'inst', ctx.one, near); g.setParam(m, 'mapTransform', 'mat3', [1, 0, 0, 0, 1, 0, 0, 0, 1]);
-    warmUp(ctx, Object.values(ctx.MI));
     S.up = []; for (const ch of S.chunks.values()) if (ch.subs) { S.up.push(ch); for (const s of ch.subs) makeDraw(ctx, s); } /* (a next flight on the same World: its meshes are in) */
   },
   /* (every page frame: the atlas repainted, the chunks to upload on a budget, what the build side wrote since) */
@@ -145,13 +148,12 @@ registerLayer({
     const nk = S.T.mat?.emissiveIntensity ?? 0, LP = leanParams(nk), IP = instanceParams(nk, 0.5), sm = S.seen;
     for (const mi of [MI.l, MI.k]) setChanged(g, mi, sm.get(mi) || sm.set(mi, {}).get(mi), LP);
     setChanged(g, MI.d, sm.get(MI.d) || sm.set(MI.d, {}).get(MI.d), IP);
-    warmStep(ctx);
     /* (World.highHide: the towns not drawn from high up, three's scene.onBeforeRender in Classic) */
     const on = ctx.on && S.T.group.visible !== false && W.group?.visible !== false && !W.high, nf = NEAR_FIRST.on;
     if (on !== S.shown || nf !== S.nf) { S.shown = on; S.nf = nf; const ids = []; for (const s of S.live) { ids.push(s.d); if (s.dc) ids.push(s.dc); if (nf !== s.nf) boxes(ctx, s); } if (ids.length) g.visibility(ids, on); }
     S.ms += performance.now() - t0;
   },
-  dispose(ctx) { warmStep(ctx, true); for (const s of ctx.S?.live || []) { s.d = 0; s.dc = 0; } }, /* (the drawables are ctx's, destroyed for it; the meshes stay: HELD) */
+  dispose(ctx) { for (const s of ctx.S?.live || []) { s.d = 0; s.dc = 0; } }, /* (the drawables are ctx's, destroyed for it; the meshes stay: HELD) */
 });
 
 /* a piece's draw boxes (the core's frustum test, Classic's view as far, near-first rank) and its tiles (DRAW_PARTS) */
@@ -206,18 +208,6 @@ function send(ctx, ch, k, v0, n) {
     if (k === 5 && !s.dmgd) for (let v = 0; v < b - a; v++) { const x = bytes[v * 4]; if (x > 0 && x < 255) { s.dmgd = true; if (s.d) g.setMaterial(s.d, ctx.MI.d); if (s.dc) g.setMaterial(s.dc, ctx.MI.d); break; } } /* (a damage slot: the carving program for both, as the city's geo.dmgd) */
   }
 }
-/* the warm draws: a degenerate triangle per output, unculled, for a few drawn frames (the city layer's warmUp) */
-function warmUp(ctx, mis, attrs = ATTRS.city, bufs = CITY.map((b) => new Uint8Array(3 * b.stride)), bits = BITS_T) {
-  const g = ctx.gfx, m = g.createMesh({ vertexCount: 3, indexCount: 3, indexType: 'u16', attributes: attrs, buffers: bufs, indices: new Uint16Array([0, 1, 2]), aabb: { center: [0, 0, 0], half: [1, 1, 1] } });
-  const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-  ctx.warm = { mesh: m, left: 4, ids: mis.map((mi) => g.createDrawable({ mesh: m, mi, transform: I, order: ORDER.world, layers: bits, culling: false, offset: 0, count: 3 })) };
-}
-function warmStep(ctx, end = false) {
-  const w = ctx.warm; if (!w) return;
-  if (!end) { if (!ctx.gfx.stats().rendered) return; if (--w.left > 0) return; }
-  const g = ctx.gfx; for (const id of w.ids) g.destroyDrawable(id); g.destroyMesh(w.mesh); ctx.warm = null;
-}
-
 // ---------------- the railways ----------------
 const colOf = (c) => [c.r, c.g, c.b];
 registerLayer({
@@ -231,7 +221,6 @@ registerLayer({
       const mi = ctx.instance(mS); g.setParam(mi, 'albedo', 'float4', [...colOf(m.color), m.metalness ?? 0]); g.setParam(mi, 'emis', 'float4', [0, 0, 0, m.roughness ?? 1]);
       g.setState(mi, { polygonOffset: po }); R.mi.set(m, mi);
     }
-    warmUp(ctx, [...R.mi.values()], RATTR, [new Float32Array(9), new Float32Array(9)], BITS.world);
   },
   stream(ctx, { camera }) {
     const R = ctx.R; if (!R || !camera) return;
@@ -246,7 +235,6 @@ registerLayer({
   update(ctx, { camera }) {
     const R = ctx.R; if (!R || !camera) return;
     const t0 = performance.now(), g = ctx.gfx, T = R.T, W = R.W, e = camera.matrixWorld.elements, cx = e[12], cz = e[14];
-    warmStep(ctx);
     const on = ctx.on && T.group.visible !== false && W.group?.visible !== false && !W.high;
     const moved = !R.at || (cx - R.at[0]) ** 2 + (cz - R.at[1]) ** 2 >= 400, all = on !== R.shown;
     if (moved || all || R.fresh) {
@@ -261,7 +249,6 @@ registerLayer({
     }
     R.ms += performance.now() - t0;
   },
-  dispose(ctx) { warmStep(ctx, true); },
 });
 const RAIL_COARSE_D = 1500; /* (realBuildings.js: the coarse ballast past it, the fine one within) */
 const RATTR = [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }, { slot: 'custom0', type: 'f32x3', buffer: 1, offset: 0, stride: 12 }];
