@@ -24,8 +24,11 @@ ROWS = [
     ('Idle per frame p50', 'idle_p50'), ('Idle per frame p90', 'idle_p90'), ('GPU time p50 (timer query)', 'gpu_p50'), ('GPU backlog p50 (fence ms)', 'gpu_lat_p50'), ('GPU backlog max', 'gpu_lat_max'),
     ('Core skipped frames (New)', 'skipped'), ('Draws p50', 'draws_p50'), ('Visible draws p50 (New)', 'visible_p50'), ('  ground draws p50 (New)', 'ground_draws_p50'), ('  city draws p50 (New)', 'city_draws_p50'), ('Triangles p50 (k)', 'tris_k_p50'),
     ('Uploads per second', 'up_per_s'), ('Upload MB per second', 'up_mb_per_s'), ('Worker busy (%)', 'worker_util'), ('Resolution scale min', 'res_min'), ('Resolution scale max', 'res_max'), ('Frames', 'frames'), ('Seconds', 'seconds'),
+    ('City loaded (share of the route; legs below)', 'city_loaded'),
 ]
-WARM = [('Hot hold: state, s (G1: ? = time limit)', lambda p: (lambda h: f"{h.get('state')}{'?' if h.get('timed_out') else ''} {h.get('s')}" if h else None)(p.get('hot'))), ('Hot hold windows (ms per drawn frame)', lambda p: ' '.join(str(x) for x in (p.get('hot') or {}).get('windows') or []) or None),
+WARM = [('City hold: state, s (G1: ! = time limit)', lambda p: (lambda h: f"{h.get('state')}{'!' if h.get('timed_out') else ''} {h.get('s')}" if h else None)(p.get('hold'))),
+        ('City hold: loaded at (s)', lambda p: (p.get('hold') or {}).get('loaded_at_s')),
+        ('City hold: tall groups queued at its start', lambda p: ((p.get('hold') or {}).get('at_start') or {}).get('tall_q')),
         ('Start to flying (s)', lambda p: (p.get('start') or {}).get('start_to_flying_ms', 0) / 1000), ('Warm-up stalls (>50 ms)', lambda p: (p.get('warm') or {}).get('stalls')),
         ('Warm-up stall total (ms)', lambda p: (p.get('warm') or {}).get('stall_ms')), ('Warm-up longest (ms)', lambda p: (p.get('warm') or {}).get('max_ms')),
         ('Shader first uses (C) / programs linked (N)', lambda p: (p.get('warm') or {}).get('shader_uses') if p.get('renderer') == 'classic' else (p.get('warm') or {}).get('programs_linked')),
@@ -86,6 +89,30 @@ def table(title, rows):
     return '\n'.join(out) + '\n'
 
 
+def legs(P, segs):
+    """Per leg of the route (up Sixth Avenue, the turn, down Seventh): ms per drawn frame in each pass and whether the
+    city was loaded through the leg (gfxDiag.js cityLoaded, sampled once a second; low tiles queued shown too). N / mean C
+    only where every pass flew that leg with the city loaded throughout: legs compared like for like."""
+    for k in segs:
+        g = {t: ((P.get(t) or {}).get('seg') or {}).get(k) or {} for t in ('C1', 'N', 'C2')}
+        names = next((list(x['legs']) for x in g.values() if x.get('legs')), None)
+        if not names:
+            continue
+        print(f"## Legs, route {k} (pacing {g['C1'].get('pace')}): ms per drawn frame [city loaded share, most tall groups / low tiles queued]\n")
+        print(f"| leg | {'C1':>22} | {'N':>22} | {'C2':>22} | N / mean C |\n|---|{'-' * 24}|{'-' * 24}|{'-' * 24}|---|")
+        for n in names:
+            L = {t: (g[t].get('legs') or {}).get(n) or {} for t in g}
+            def cell(l):
+                return f"{fmt(l.get('ms_per_drawn'))} [{fmt(l.get('loaded_frac'))}, {l.get('tall_q_max', '–')}/{l.get('low_q_max', '–')}]" if l else '–'
+            like = all(L[t].get('state') == 'loaded' for t in L if g[t])
+            c = mean_c(L['C1'].get('ms_per_drawn'), L['C2'].get('ms_per_drawn'))
+            nn = L['N'].get('ms_per_drawn')
+            ratio = (f'x{nn / c:.2f}' if like else 'loading: not like for like') if isinstance(nn, (int, float)) and c else '–'
+            span = next((L[t].get('s') for t in L if L[t].get('s')), [None, None])
+            print(f"| {n} {fmt(span[0])}-{fmt(span[1])} s | {cell(L['C1']):>22} | {cell(L['N']):>22} | {cell(L['C2']):>22} | {ratio} |")
+        print()
+
+
 def report(R, longest=False):
     P = R.get('passes') or {}
     dev = next((P[t].get('device') for t in ('N', 'C1', 'C2') if P.get(t, {}).get('device')), {}) or {}
@@ -120,7 +147,12 @@ def report(R, longest=False):
         title = f"Route with the player's pacing ({g['C1'].get('pace')})" if k == 'P' else 'Route with pacing Off'
         rows = [(l, g['C1'].get(f), g['N'].get(f), g['C2'].get(f)) for l, f in ROWS if any(g[t].get(f) is not None for t in g)]
         print(table(title + f"  (refresh {g['C1'].get('vsync_ms')} ms)", rows))
+    legs(P, segs)
     print(table('Start (left out of the route tables)', [(l, *(f(P[t]) if P.get(t) else None for t in ('C1', 'N', 'C2'))) for l, f in WARM]))
+    for t in ('C1', 'N', 'C2'):
+        w = ((P.get(t) or {}).get('hold') or {}).get('windows')
+        if w:
+            print(f"{t} city hold windows [s, ms per drawn frame, loaded, tall groups queued]: {' '.join(str(x) for x in w)}")
     if longest:
         for k in segs:
             for t in ('C1', 'N', 'C2'):

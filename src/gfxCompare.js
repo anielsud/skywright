@@ -12,9 +12,9 @@
 //             set-up saved, the first pass's renderer and Low written, restart.
 //   a pass    (resume, at each start) the hangar loads a stock plane and a free flight starts at New York at noon.
 //             The plane is put at the route's start before the first frame (the loading screen settles Midtown),
-//             then held there 8 s once the loading screen has gone, and on until the device is in its hot state (the comparison:
-//             HOT below): the warm-up, reported apart (start-to-flying,
-//             stalls, first shader uses; the per-pose preparation of the parity layers runs in it, both modes).
+//             then held there 8 s once the loading screen has gone, and on until the city has finished loading (the
+//             comparison: HOLD below, gfxDiag.js cityLoaded): the warm-up, reported apart (start-to-flying, stalls,
+//             first shader uses, the hold; the per-pose preparation of the parity layers runs in it, both modes).
 //             Then the route is flown twice: with the player's frame pacing (P) and, unless that is Off already,
 //             with pacing Off (O), so the frame time is not hidden behind the 30 fps pacer. Then the next pass's
 //             renderer, restart. After the last: the player's settings back, restart, results.
@@ -55,6 +55,7 @@ import { toLocal } from './realworld.js';
 import { FB } from './frameBudget.js';
 import { LIVE as SHADERS } from './shaderTiming.js';
 import { VERSION, COMMIT } from './version.js';
+import { cityLoaded } from './gfxDiag.js';
 
 const KEY = 'skywright.gfxCompare', SETTINGS = 'skywright.settings', SAVED = ['skywright.settings', 'skywright.current', 'skywright.flight'];
 const PLANS = { compare: [{ tag: 'C1', renderer: 'classic' }, { tag: 'N', renderer: 'new' }, { tag: 'C2', renderer: 'classic' }], diag: [{ tag: 'N', renderer: 'new' }, { tag: 'C', renderer: 'classic' }] };
@@ -69,7 +70,7 @@ const STALL_S = 5, OVER = 1.5, HANGAR_MS = 120e3, LOAD_MS = 240e3, PREP_MS = 20e
    as #663 wrote it, left the flight paused), tools/test/parity_layers/people.py) */
 const SKIP_PREP = { walker: 'gets the player out and pauses the flight (a parity pose)' };
 export const DIAG_MINUTES = 8; /* (gfxDiag.js's run: about, at the tablet's start times; main.js GFX_DIAG_MIN labels its button with the same) */
-export const MINUTES = 10; // (about: three starts, the first pass's hold to the hot state (up to 90 s), and 2 x 63 s of flying each, at the tablet's start times)
+export const MINUTES = 10; /* (about: three starts, each pass's hold until the city is loaded (up to HOLD.max s), and 2 x 63 s of flying each. Measured: 591 s, tools/test/gfxcompare.py --tablet on an M1 Pro at 4x CPU throttle, the city in at each hold's start; on the tablet, where it loads later, the hold adds what it waits, up to HOLD.max s a pass) */
 
 const ls = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -141,8 +142,8 @@ export async function begin(api, opts = {}) {
   if (bat && bat.level < MIN_BATTERY && !bat.charging) { info(`The battery is at ${Math.round(bat.level * 100)}%. A nearly flat battery slows the tablet down and spoils the numbers: plug in the charger (or charge it above ${MIN_BATTERY * 100}%) and try again.`); return 'battery'; }
   const steps = kind === 'diag' ? (await import('./gfxDiag.js')).STEPS : 0;
   const go = opts.yes || await new Promise((res) => {
-    const what = kind === 'diag' ? `<p>Holds a plane over Midtown New York at Low quality, first in New, then in Classic, and warms the tablet up to the state real play is in, then runs ${steps} short experiments with the plain view measured between them (each a few seconds: other frame policies, a smaller canvas, parts of the world hidden or frozen, another draw order), plus a short flight. The game restarts before each renderer. It takes about ${DIAG_MINUTES} minutes; please don't touch the screen while it runs.</p>`
-      : `<p>Flies the same one-minute route over Midtown New York at Low quality, three times: Classic, New, Classic, each after holding the plane until the tablet has warmed up to the state real play is in. The game restarts before each one. It takes about ${MINUTES} minutes; please don't touch the screen while it runs.</p>`;
+    const what = kind === 'diag' ? `<p>Holds a plane over Midtown New York at Low quality, first in New, then in Classic, and waits there for the city to finish loading, then runs ${steps} short experiments with the plain view measured between them (each a few seconds: other frame policies, a smaller canvas, parts of the world hidden or frozen, another draw order), plus a short flight. The game restarts before each renderer. It takes about ${DIAG_MINUTES} minutes; please don't touch the screen while it runs.</p>`
+      : `<p>Flies the same one-minute route over Midtown New York at Low quality, three times: Classic, New, Classic, each after holding the plane at the start until the city has finished loading. The game restarts before each one. It takes about ${MINUTES} minutes; please don't touch the screen while it runs.</p>`;
     const d = panel(`<h2 style="margin:0 0 8px">${name}</h2>${what}<p>Your settings, vehicle and flight choices are put back at the end, even if it is stopped or the app is closed.</p><p style="opacity:.8">Battery: ${bat ? Math.round(bat.level * 100) + '%' + (bat.charging ? ', charging' : '') : 'unknown'}.</p>${btn('gfxcmp-go', 'Start', true)}${btn('gfxcmp-no', 'Cancel')}`);
     d.querySelector('#gfxcmp-go').onclick = () => { d.remove(); res(true); }; d.querySelector('#gfxcmp-no').onclick = () => { d.remove(); res(false); };
   });
@@ -238,7 +239,7 @@ async function runPass(api, st, P, ctx) {
     const tReady = performance.now(); F.perfRec = null; F.steadyAt = null; /* (no flight_perf windows: the run's own windows use the Diag and the Pacer) */
     out.start = { start_to_flying_ms: Math.round(tReady - tGo), load_to_flying_ms: Math.round(tReady), boot_to_start_ms: Math.round(tGo - t00) };
     // the hooks: every drawn frame's numbers (main.js frame() calls these round its frame)
-    M = new Meter(S, isNew, up); M.install();
+    M = new Meter(S, isNew, up); M.install(); W.meter = M;
     // warm-up: held at the route's start; the parity layers' per-pose preparation (both modes, as parity.py)
     W.phase = 'warm'; setText('warming up'); M.warm = new Warm(S, isNew);
     /* (the preps on a paused flight, as parity.py runs them: the city's settles only once nothing moves; the Watch
@@ -250,9 +251,9 @@ async function runPass(api, st, P, ctx) {
     setText('warming up'); const t0 = performance.now(); while (performance.now() - t0 < WARM_S * 1000) { alive(); await frames(); }
     out.warm = M.warm.take(); out.warm.prep_ms = prep.ms; out.warm.preps = prep.by; out.warm.prep_long = prep.long; out.warm.prep_skipped = prep.skipped; M.warm = null;
     if (R) { R.learn(); out.restrict = R.info; }
-    /* (the comparison: held at the route's start until the device is in its hot state, the state real play is in,
-       so the three passes are measured in one state: HOT below) */
-    if (!diagRun) { W.phase = 'hot'; out.hot = await hotHold(S, isNew, prevHot(st), alive, setText); note(st, `${P.tag} hot hold: ${out.hot.state} after ${out.hot.s} s`); }
+    /* (the comparison: held at the route's start until the city has finished loading, so every pass flies the loaded
+       city: HOLD below) */
+    if (!diagRun) { W.phase = 'city'; out.hold = await cityHold(S, F, alive, setText); note(st, `${P.tag} city hold: ${out.hold.state} after ${out.hold.s} s`); }
     const player = api.paceMode(), segs = diagRun ? [] : player === 'off' ? [['P', 'off']] : [['P', player], ['O', 'off']];
     out.seg = {};
     if (DG) { S.pacer.mode = 'off'; try { out.diag = await DG.experiments({ S, F, route, fly, W, ctx, R, isNew, up, setText, alive, ids }); } finally { S.pacer.mode = player; } }
@@ -273,34 +274,32 @@ async function runPass(api, st, P, ctx) {
   return out;
 }
 
-// ---------- the comparison's hot hold (G1, #642) ----------
-// The tablet roughly halves its speed after about 90-120 s of sustained load, in both renderers (the diagnostic's run
-// dmxv6fhl2), so passes taken in different states do not compare. Each pass is held at the route's start (as the
-// warm-up) in windows of HOT.win s, ms per drawn frame each (New: frames the core drew; Classic: every frame), until a
-// step up of HOT.step x over the lowest window was seen and the last HOT.n windows agree within HOT.tol; a pass started
-// within 2 minutes of one that ended hot needs no step of its own, only HOT.n agreeing windows after HOT.min s; at the
-// time limit (HOT.max s for the first pass, HOT.next after a hot one) it goes on, labelled. Order kept C, N, C (C2 is
-// still the drift check): a fourth pass would cost a restart, a load and two routes, about 3 minutes; the hold costs the
-// first pass up to HOT.max s and the later ones about HOT.min s.
-const HOT = { win: 3, step: 1.3, tol: 0.1, n: 3, max: 90, next: 40, min: 12 };
-function prevHot(st) {
-  const p = Object.values(st.passes || {}).filter((q) => q?.ended).pop();
-  return !!p && Date.now() - p.ended < 120e3 && p.hot?.state === 'hot';
-}
-async function hotHold(S, isNew, carried, alive, setText) {
-  const t0 = performance.now(), limit = carried ? HOT.next : HOT.max, wins = [], out = { state: 'cool', carried, step_at_s: null, limit_s: limit, windows: wins, s: 0 };
-  let stepAt = -1;
+// ---------- the comparison's city hold (G1, #642) ----------
+// The frame-time step ~45-75 s into a flight is the city finishing loading, not the device (src/gfx/STATUS.md, "Shaded
+// fragments at the diagnostics' poses, and the step"): the tall groups beyond 2 km of the start are built after the
+// flight starts and their area is drawn by the far city's flat boxes until then. Each pass is held at the route's start
+// until gfxDiag.js cityLoaded says the city is in and stays so for HOLD.confirm s, or HOLD.max s (then it goes on,
+// state 'loading', timed_out). The hold's own frames: ms per drawn frame in windows of HOLD.win s (New: frames the core
+// drew, stats.rendered; Classic: every frame), each with the state it was in, so the step is seen in every pass. The
+// route then records, per leg, whether the city was loaded through it and what was still queued (Seg below: the route
+// moves away from the start, and the low tiles and skyline blocks stream with the camera).
+const HOLD = { max: 150, confirm: 2, win: 3 };
+async function cityHold(S, F, alive, setText) {
+  const isNew = S.gfx.renderer === 'new', t0 = performance.now(), wins = [];
+  const out = { state: 'loading', loaded_at_s: null, limit_s: HOLD.max, s: 0, at_start: cityLoaded(F), windows: wins };
+  let since = null, w0 = t0, drawn = 0, chk = 0;
   for (;;) {
-    const w0 = performance.now(); let drawn = 0;
-    while (performance.now() - w0 < HOT.win * 1000) { alive(); await frames(); if (!isNew || S.gfx.core.stats?.rendered !== 0) drawn++; }
-    const m = drawn ? r1((performance.now() - w0) / drawn) : null; if (m) wins.push(m);
-    const el = (performance.now() - t0) / 1000; setText(`warming up to the hot state (${Math.round(el)} s, ${m ?? '–'} ms a frame)`);
-    if (m && stepAt < 0 && wins.length >= 2 && m >= HOT.step * Math.min(...wins.slice(0, -1))) { stepAt = wins.length - 1; out.step_at_s = r1(el); }
-    const tail = wins.slice(-HOT.n), mean = tail.reduce((a, c) => a + c, 0) / (tail.length || 1), steady = tail.length === HOT.n && tail.every((v) => Math.abs(v - mean) <= HOT.tol * mean);
-    if (steady && ((stepAt >= 0 && wins.length - stepAt >= HOT.n) || (carried && stepAt < 0 && el >= HOT.min))) { out.state = 'hot'; break; }
-    if (el >= limit) { out.state = stepAt >= 0 || carried ? 'hot' : 'cool'; out.timed_out = true; break; }
+    alive(); if (S.F !== F) throw new Error('the flight ended in the city hold');
+    await frames(); if (!isNew || S.gfx.core.stats?.rendered !== 0) drawn++;
+    const now = performance.now(), el = (now - t0) / 1000;
+    if (now - chk < 250) continue; /* (the city's state 4 times a second: cityLoaded walks the skyline's blocks) */
+    chk = now; const c = cityLoaded(F);
+    if (now - w0 >= HOLD.win * 1000) { wins.push([r1(el), drawn ? r1((now - w0) / drawn) : null, c.loaded ? 1 : 0, c.tall_q]); w0 = now; drawn = 0; }
+    setText(`warming up: the city ${c.loaded ? 'loaded' : 'loading'} (${Math.round(el)} s, ${c.tall_q ?? '–'} tall groups to go)`);
+    if (!c.loaded) since = null; else if (since == null) since = el; else if (el - since >= HOLD.confirm) { out.state = 'loaded'; break; }
+    if (el >= HOLD.max) { out.timed_out = true; break; }
   }
-  out.s = Math.round((performance.now() - t0) / 1000);
+  out.loaded_at_s = since == null ? null : r1(since); out.at_end = cityLoaded(F); out.s = Math.round((performance.now() - t0) / 1000);
   return out;
 }
 
@@ -376,7 +375,8 @@ class Watch {
   tick() {
     const S = this.S, F = this.F, ctx = this.ctx, now = performance.now();
     if (ctx.dead) { this.stop(); return; }
-    if (now - this.secAt >= 1000) { this.sec = { steps: this.steps - this.s0, frames: this.frames - this.f0, raf: this.raf - this.r0, ms: Math.round(now - this.secAt) }; this.s0 = this.steps; this.f0 = this.frames; this.r0 = this.raf; this.secAt = now; }
+    if (now - this.secAt >= 1000) { this.sec = { steps: this.steps - this.s0, frames: this.frames - this.f0, raf: this.raf - this.r0, ms: Math.round(now - this.secAt) }; this.s0 = this.steps; this.f0 = this.frames; this.r0 = this.raf; this.secAt = now;
+      const sg = this.meter?.seg; if (sg && this.fly.mode === 'run' && !F.warm) sg.citySample(cityLoaded(F), this.routeT()); } /* (the city's state on the route, once a second: per leg, Seg) */
     const blocked = now - this.prevTick > 1000; this.prevTick = now; /* (the main thread held (a prep's long loop): not a stall of the clock) */
     if (document.hidden) { this.progAt = now; return; } /* (hidden: resume's handler stops the run) */
     /* (New: the render core died (gfx/mode.js core.dead, #672: the game then restarts into Classic): a failed pass, its
@@ -520,7 +520,10 @@ export function makeRoute(w) {
   let dy = yaw(qb) - yaw(qa); dy -= Math.round(dy / (2 * Math.PI)) * 2 * Math.PI; const rollSign = dy > 0 ? 1 : -1;
   const info = { start: [Math.round(p1[0]), Math.round(p1[1])], dir: [r2(e[0]), r2(e[1])], spacing_m: Math.round(s), into_park_m: INTO_PARK, leg_m: Math.round(U), turn_r_m: Math.round(Rr), length_m: Math.round(Ltot), seconds: r1(T),
     snapped: [!!s1, !!s2], snap_m: [s1 ? r1(s1.dist) : null, s2 ? r1(s2.dist) : null], speed_ms: V, low_m: LOW, high_m: HIGH };
-  return { T, where, yaw, rollSign, info };
+  /* (the legs, route s: up Sixth Avenue, the turn over the park, down Seventh) */
+  const legs = [['up', 0, U / V], ['turn', U / V, (U + Lturn) / V], ['down', (U + Lturn) / V, T]];
+  info.legs = legs.map(([k, a, b]) => [k, r1(a), r1(b)]);
+  return { T, where, yaw, rollSign, info, legs };
 }
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 export function pose(ac, route, t, still) {
@@ -569,7 +572,7 @@ class Meter {
     g.frame(r, this.S); this.prev = r;
     /* (drawn frames, G1: New's page frames the core skipped are no picture; a drawn frame's interval runs from the drawn
        frame before it. Classic draws every frame) */
-    if (!this.isNew || cs?.rendered !== 0) { if (g.lastDrawn != null && this.curNow - g.lastDrawn < 1000) g.ddt.push(this.curNow - g.lastDrawn); g.lastDrawn = this.curNow; }
+    if (!this.isNew || cs?.rendered !== 0) { if (g.lastDrawn != null && this.curNow - g.lastDrawn < 1000) { g.ddt.push(this.curNow - g.lastDrawn); g.legDrawn(r.t, this.curNow - g.lastDrawn); } g.lastDrawn = this.curNow; }
     // (New: the after-culling counts one frame in 30, the core's own test: off again the next frame, it costs per drawable)
     if (this.isNew) { const gx = this.S.gfx.core.loop?.gfx; if (this.n % 30 === 0) gx?.statsConfig({ culled: true }); else if (this.n % 30 === 1) { if (cs && cs.visible >= 0) g.vis.push(cs.visible); gx?.statsConfig({ culled: false }); } }
     this.n++;
@@ -586,6 +589,22 @@ class Seg {
     this.dt = []; this.js = []; this.rd = []; this.step = []; this.prep = []; this.st = []; this.calls = []; this.tris = []; this.lay = []; this.cpu = []; this.app = []; this.ren = []; this.lat = []; this.pend = [];
     this.ddt = []; this.lastDrawn = null; this.vis = []; this.top = []; this.marks = []; this.next = 0; this.res = []; this.notRendered = 0; this.dev = 0; this.ground = []; this.city = [];
     this.skip0 = isNew ? S.gfx.core.stats?.skipped ?? 0 : null;
+    this.legs = (route.legs || []).map(([k, a, b]) => ({ k, a, b, ddt: [], n: 0, loaded: 0, tall_q: 0, low_q: 0, sky_pend: 0, later: 0, first: null, last: null }));
+  }
+  leg(t) { const L = this.legs; for (let i = L.length - 1; i >= 0; i--) if (t >= L[i].a) return L[i]; return L[0] || null; }
+  legDrawn(t, d) { this.leg(t)?.ddt.push(d); }
+  /* (the city's state at route time t: gfxDiag.js cityLoaded, sampled once a second by the Watch's timer, outside the frames) */
+  citySample(c, t) {
+    const L = t == null ? null : this.leg(t); if (!L) return;
+    L.n++; if (c.loaded) L.loaded++; L.tall_q = Math.max(L.tall_q, c.tall_q || 0); L.low_q = Math.max(L.low_q, c.low_q || 0); L.sky_pend = Math.max(L.sky_pend, c.sky_pend || 0); L.later = Math.max(L.later, c.later || 0);
+    const s = { t: r1(t), loaded: c.loaded ? 1 : 0, tall_q: c.tall_q, low_q: c.low_q, sky_pend: c.sky_pend }; if (!L.first) L.first = s; L.last = s;
+  }
+  legsOut() {
+    const o = {};
+    for (const L of this.legs) { const sum = L.ddt.reduce((a, b) => a + b, 0);
+      o[L.k] = { s: [r1(L.a), r1(L.b)], drawn: L.ddt.length, ms_per_drawn: L.ddt.length ? r1(sum / L.ddt.length) : null, ddt_p50: r1(pct(L.ddt, 0.5)), ddt_p90: r1(pct(L.ddt, 0.9)),
+        samples: L.n, loaded_frac: L.n ? r2(L.loaded / L.n) : null, state: !L.n ? null : L.loaded === L.n ? 'loaded' : 'loading', tall_q_max: L.tall_q, low_q_max: L.low_q, sky_pend_max: L.sky_pend, later_max: L.later, first: L.first, last: L.last }; }
+    return o;
   }
   frame(r, S) {
     this.js.push(r.js); this.rd.push(r.rd); this.step.push(r.step); this.prep.push(r.prep); this.st.push(r.st); this.calls.push(r.calls); this.tris.push(r.tris); this.res.push(S.perf.scale);
@@ -611,8 +630,10 @@ class Seg {
   take(D) {
     const p = (a, q) => r1(pct(a, q)), secs = (performance.now() - this.t0) / 1000, Tv = D.vsync_ms || null;
     const over = (k) => (Tv ? this.dt.filter((d) => d > (k + 0.5) * Tv).length : null);
-    const cs = this.S.gfx.core.stats;
+    const cs = this.S.gfx.core.stats, legs = this.legsOut(), ls = Object.values(legs), n = ls.reduce((a, l) => a + l.samples, 0);
+    const flat = Object.fromEntries(Object.entries(legs).flatMap(([k, l]) => [[`leg_${k}_ms`, l.ms_per_drawn], [`leg_${k}_loaded`, l.loaded_frac]]));
     return {
+      legs, ...flat, city_loaded: n ? r2(ls.reduce((a, l) => a + (l.loaded_frac || 0) * l.samples, 0) / n) : null, city_state: !n ? null : ls.every((l) => !l.samples || l.state === 'loaded') ? 'loaded' : 'loading',
       pace: this.mode, seconds: r1(secs), frames: this.dt.length, route_s: r1(this.route.T),
       dt_p50: p(this.dt, 0.5), dt_p90: p(this.dt, 0.9), dt_p99: p(this.dt, 0.99), dt_max: r1(this.dt.length ? Math.max(...this.dt) : null), fps: r1(this.dt.length / Math.max(1e-3, this.dt.reduce((a, b) => a + b, 0) / 1000)),
       drawn_fps: r1(this.ddt.length / Math.max(1e-3, this.ddt.reduce((a, b) => a + b, 0) / 1000)), drawn: this.ddt.length, ddt_p50: p(this.ddt, 0.5), ddt_p90: p(this.ddt, 0.9), ddt_max: r1(this.ddt.length ? Math.max(...this.ddt) : null),
@@ -651,8 +672,10 @@ const ROWS = [
   ['Idle per frame p50', 'idle_p50'], ['GPU backlog p50 (fence ms)', 'gpu_lat_p50'], ['GPU backlog max', 'gpu_lat_max'], ['Core skipped frames', 'skipped'],
   ['Draws p50', 'draws_p50'], ['Visible draws p50 (New)', 'visible_p50'], ['Triangles p50 (k)', 'tris_k_p50'], ['Uploads per second', 'up_per_s'], ['Upload MB per second', 'up_mb_per_s'],
   ['Worker busy (%)', 'worker_util'], ['Resolution scale (min)', 'res_min'], ['Frames', 'frames'],
+  ['City loaded (share of the route)', 'city_loaded'], ['Leg up: ms per drawn frame', 'leg_up_ms'], ['  city loaded (share)', 'leg_up_loaded'], ['Leg turn: ms per drawn frame', 'leg_turn_ms'], ['  city loaded (share)', 'leg_turn_loaded'],
+  ['Leg down: ms per drawn frame', 'leg_down_ms'], ['  city loaded (share)', 'leg_down_loaded'],
 ];
-const WARM_ROWS = [['Hot hold: state (s)', (p) => (p.hot ? `${p.hot.state}${p.hot.timed_out ? '?' : ''} (${p.hot.s})` : null)], ['Start to flying (s)', (p) => r1(p.start?.start_to_flying_ms / 1000)], ['Warm-up stalls (>50 ms)', (p) => p.warm?.stalls], ['Warm-up stall total (ms)', (p) => p.warm?.stall_ms], ['Warm-up longest (ms)', (p) => p.warm?.max_ms],
+const WARM_ROWS = [['City hold: state (s)', (p) => (p.hold ? `${p.hold.state}${p.hold.timed_out ? ' (time limit)' : ''} (${p.hold.s})` : null)], ['Start to flying (s)', (p) => r1(p.start?.start_to_flying_ms / 1000)], ['Warm-up stalls (>50 ms)', (p) => p.warm?.stalls], ['Warm-up stall total (ms)', (p) => p.warm?.stall_ms], ['Warm-up longest (ms)', (p) => p.warm?.max_ms],
   ['Shader first uses / programs', (p) => p.warm?.shader_uses ?? p.warm?.programs_linked]];
 function summarise(st) {
   const P = st.passes, segs = [...new Set(Object.values(P).flatMap((p) => Object.keys(p.seg || {})))], cmp = {};

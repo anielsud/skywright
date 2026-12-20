@@ -544,6 +544,12 @@ test, so shaded on an early-z GPU) per family and per material at poses A and B,
   block pending, World.later empty) ends the warm-up; each row records `loaded` and `tall_q`, its state is
   'loading' / 'loaded' (no cool / hot heuristic); New's B has a 'B centre order' row (NEAR_FIRST off) to measure the
   fix on the tablet; the frame-policy rows are dropped (answered: dmxvay41e).
+- **The comparison waits for it too**: `gfxCompare.js` holds each pass (C1, N, C2) at the route's start until
+  `cityLoaded` (shared, from `gfxDiag.js`) holds for 2 s, at most 150 s (`out.hold`: state, loaded at, the hold's
+  ms-per-drawn-frame windows with their state); the 1.3x-step "hot hold" is gone. On the route it samples the city's
+  state once a second per leg (up Sixth Avenue, the turn, down Seventh: `seg.legs`, with the tall groups, low tiles
+  and skyline blocks queued), and `tools/analytics/gfx_compare.py` gives N / mean C per leg only where every pass flew
+  that leg loaded.
 
 **Tablet results (#642, the pixel bench and "Road markings, tablet bench"):** per pixel New equals Classic on every
 surface but marked roads, where form d (`road_low_marks`) cost 26.5 / 30.3 ms a full screen against Classic's 17.1 /

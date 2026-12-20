@@ -164,6 +164,14 @@ async def full_run(a, cdp, orig, out_dir, checks, logs):
         for t in ('C1', 'N', 'C2'):
             p = res['passes'].get(t, {}); w = p.get('warm') or {}
             print(f"  {t}: start to flying {(p.get('start') or {}).get('start_to_flying_ms')} ms; preps (ms) {w.get('preps')}, over the limit {w.get('prep_long')}, skipped {w.get('prep_skipped')}; pauses undone {p.get('pauses')}, dialogs closed {p.get('dialogs')}", flush=True)
+        for t in ('C1', 'N', 'C2'):  # (G1: each pass held at the start until the city is loaded, gfxDiag.js cityLoaded; the route's state per leg)
+            p = res['passes'].get(t, {}); h = p.get('hold') or {}
+            print(f"  {t} city hold: {h.get('state')} after {h.get('s')} s (loaded at {h.get('loaded_at_s')} s, timed out {h.get('timed_out')}), tall groups at its start {(h.get('at_start') or {}).get('tall_q')}; windows {h.get('windows')}", flush=True)
+            checks.append((f'{t}: a city hold with a state', h.get('state') in ('loaded', 'loading') and h.get('s') is not None, json.dumps({k: h.get(k) for k in ('state', 's', 'loaded_at_s', 'timed_out')})))
+            for k, sg in (p.get('seg') or {}).items():
+                L = sg.get('legs') or {}
+                print(f"  {t} {k} legs: " + '; '.join(f"{n} {l.get('ms_per_drawn')} ms/drawn, {l.get('state')} ({l.get('loaded_frac')}), tall q {l.get('tall_q_max')}, low q {l.get('low_q_max')}, sky pend {l.get('sky_pend_max')}" for n, l in L.items()), flush=True)
+                checks.append((f'{t} {k}: every leg drawn and its city state sampled', len(L) == 3 and all(l.get('drawn', 0) > 0 and l.get('samples', 0) > 0 for l in L.values()), str({n: (l.get('drawn'), l.get('samples')) for n, l in L.items()})))
         checks.append(('no pause had to be undone, no dialog closed', all(not res['passes'].get(t, {}).get('pauses') and not res['passes'].get(t, {}).get('dialogs') for t in ('C1', 'N', 'C2')), str([(res['passes'].get(t, {}).get('pauses'), res['passes'].get(t, {}).get('dialogs')) for t in ('C1', 'N', 'C2')])))
         checks.append(('results screen says DONE', 'DONE' in txt, txt[:80].replace('\n', ' ')))
         checks.append(('route the same in every pass (marks within 0.05 m)', (res['summary'].get('path_dev_m') or 0) <= 0.05 and res['summary'].get('path_marks', 0) > 20, f"{res['summary'].get('path_dev_m')} m over {res['summary'].get('path_marks')} mark pairs"))
