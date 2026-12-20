@@ -1,6 +1,4 @@
-// Renderer diagnostics (#642 G1, the tablet's GPU question): Settings > Developer > "Renderer diagnostics". The renderer
-// comparison (src/gfxCompare.js) found New drawing about 10.6 pictures a second on the tablet against Classic's 18.5,
-// with the core skipping two page frames in three (Filament's frame skipper). This run splits that cost: one pass in
+// Renderer diagnostics (#642 G1, the tablet's GPU question): Settings > Developer > "Renderer diagnostics". One pass in
 // New, one in Classic (restricted to New's layers), each a list of short experiments at two fixed poses plus a short
 // route leg, each toggling ONE thing, measured over a few seconds after a settle. The run's machinery (restarts,
 // watchdogs, settings restored, the banner and Stop, the results screen, one analytics event: gfx_diag) is
@@ -11,28 +9,32 @@
 // last submitted and the last the core's fences saw done, and that fence's latency; Classic: diag.js's fence), main-
 // thread JS, the layers' updates and the core's frame (New), uploads per frame (count, KB as diag.js counts them), draws
 // and triangles. ms per drawn frame (1000 / drawn fps) is the GPU's time per frame when the GPU is the limit (JS well
-// under the interval, idle > 0): the attribution experiments run with the frame policy 'always' (every page frame drawn,
-// so the browser's own back-pressure paces the page to the GPU) so their deltas read as GPU ms.
+// under the interval, idle > 0).
 //
-// The experiments (what each decides: src/gfx/STATUS.md "G1"):
-//   policy    filament (Filament's skipper, the default) / always (draw every frame) / pending2, pending3 (draw while
-//             fewer than 2 or 3 of the core's own frame fences are unsignalled: Filament's rule on the core's fences, and
-//             latency 3; on the Mac's frame.html under GPU load Filament declined 39 of 40 frames that the core's fences
-//             showed the GPU had room for: 39 drawn per second against 57) / flush (filament, gl.flush after each frame: do
-//             fences resolve sooner?). Equal drawn fps in all: the skipper is right and drawn fps is the GPU's rate.
-//   canvas    the drawing buffer at 1/2 and 1/4 of its pixels: ms per drawn frame falling in proportion means
-//             fragment-bound; barely moving means vertex-, upload- or per-draw-bound.
-//   hide      one family of layers hidden (ground and layout, city, flora, traffic and people, vehicle and crew, water,
-//             sky and clouds): its share of the frame, in both renderers.
-//   freeze    (New) layers' per-frame updates not run (everything still drawn as last sent): all, traffic, vehicle,
-//             flora: what the per-frame uploads (instance tables, part tables, uniform buffers) cost the GPU and the CPU.
-//   order     (New) the ground's opaque draws moved first (Classic draws the ground after the opaque world: drawing it
-//             late cut fragments by about 25%), the sky first instead of last: what the draw order is worth.
-//   pose B    street level (35 m over Sixth Avenue): base, always, half canvas.
-//   route     the first 10 s of the comparison's route, filament and always.
+// Drift (G1's first tablet run, dmxv6fhl2): the tablet roughly halves its speed after about 90-120 s of sustained load,
+// in both renderers (New's baseline 29.3 then 59.2 ms per drawn frame, Classic's 37.7 then 60.2), so a row is only
+// comparable with rows taken in the same state. So:
+//   - a BASELINE row (the pose as it is: New at its default frame policy, Classic as it is) between every two
+//     experiment rows, and each experiment read only against the mean of the baselines either side of it (analyse():
+//     the results screen; tools/analytics/gfx_diag.py the same); neighbours that disagree by more than DRIFT mark the
+//     experiment as straddling a change of state;
+//   - a WARM-UP at pose A that holds the load until the device is in its hot state, the state real play is in:
+//     baselines alternating with the frame-policy rows (filament, always, pending3 in New; baselines only in Classic),
+//     until a step up of STEP x over the lowest baseline was seen and the last STABLE_N baselines agree within TOL, or
+//     the time limit (WARM_MAX_S; the second pass, the device already hot from the first, WARM_NEXT_S, and it needs no
+//     step: STABLE_N agreeing baselines after WARM_MIN_S). The policy rows are thus taken cool and hot, labelled;
+//   - every row's state (cool / hot / step) from the baselines' own trend (analyse), the step marked where it happened.
+//   - then, hot: at pose A and at pose B, each family of layers hidden in turn (ground and layout, city, flora, traffic
+//     and people, vehicle and crew, water and sky) and the half-pixel canvas, both renderers; New's A also all layer
+//     updates frozen and the ground's draws first; then the route leg.
+// Dropped from the first plan to keep the run near 8 minutes (each settled on the tablet already): the quarter canvas,
+// freezing traffic / vehicle / flora alone (uploads cost no GPU time), sky first (+2%), the flush row, the policy rows at
+// pose B and on the route (the warm-up's rows at A answer the policy question, cool and hot), the repeated end rows.
+// Rows are 1 s settle + 3 s measured (were 1.5 + 5).
 // Nothing here is in the game's normal frame path: the hooks are installed on the run's own objects and taken off at
 // the end of each experiment; the canvas, the layers' visibility, the frame policy and draw orders are put back.
-const SETTLE_MS = 1500, MEASURE_MS = 5000, ROUTE_S = 10, B_T = 0.3, FIRST_SETTLE_MS = 8000;
+const SETTLE_MS = 1000, MEASURE_MS = 3000, ROUTE_S = 10, B_T = 0.3, FIRST_SETTLE_MS = 8000, POSE_SETTLE_MS = 2500;
+const STEP = 1.3, TOL = 0.1, STABLE_N = 3, WARM_MAX_S = 100, WARM_NEXT_S = 45, WARM_MIN_S = 15, DRIFT = 0.15;
 export const A_T = 20; /* (pose A, s along the route: gfxCompare.js holds the plane there from the flight's start, so the loading screen and the warm-up settle it) */
 const GROUPS = {
   ground: ['world.terrain', 'world.patch', 'world.detail', 'world.tiles.group', 'farfield', 'world.layout.group', 'airport.ground', 'dev.grid'],
@@ -42,25 +44,20 @@ const GROUPS = {
   vehicle: ['F.ac.root', 'F.ac.crew'],
   water_sky: ['world.water', 'world.sky', 'world.clouds.mesh', 'world.deck', 'world.rain', 'world.snow', 'world.streams.group', 'world.falls.group'],
 };
-const FREEZE = { all: null, traffic: GROUPS.traffic, vehicle: GROUPS.vehicle, flora: GROUPS.flora };
-/* (the plan: [id, pose, set-up]; set-up keys: policy ('filament' | 'always' | 'pending3'), flush, canvas (fraction of
-   the pixels), hide (a GROUPS key), freeze (a FREEZE key), order ('groundFirst' | 'skyFirst'), route (s of the route)) */
-const NEW_PLAN = [
-  ['A filament', 'A', { policy: 'filament' }], ['A always', 'A', { policy: 'always' }], ['A pending2', 'A', { policy: 'pending2' }], ['A pending3', 'A', { policy: 'pending3' }], ['A flush', 'A', { policy: 'filament', flush: true }],
-  ['A always 1/2 px', 'A', { policy: 'always', canvas: 0.5 }], ['A always 1/4 px', 'A', { policy: 'always', canvas: 0.25 }],
-  ...Object.keys(GROUPS).map((g) => [`A always hide ${g}`, 'A', { policy: 'always', hide: g }]),
-  ...Object.keys(FREEZE).map((g) => [`A always freeze ${g}`, 'A', { policy: 'always', freeze: g }]),
-  ['A always ground first', 'A', { policy: 'always', order: 'groundFirst' }], ['A always sky first', 'A', { policy: 'always', order: 'skyFirst' }],
-  ['A always again', 'A', { policy: 'always' }], ['A filament again', 'A', { policy: 'filament' }],
-  ['B filament', 'B', { policy: 'filament' }], ['B always', 'B', { policy: 'always' }], ['B always 1/2 px', 'B', { policy: 'always', canvas: 0.5 }],
-  ['route filament', 'route', { policy: 'filament', route: ROUTE_S }], ['route always', 'route', { policy: 'always', route: ROUTE_S }],
-];
-const CLASSIC_PLAN = [
-  ['A', 'A', {}], ['A 1/2 px', 'A', { canvas: 0.5 }], ['A 1/4 px', 'A', { canvas: 0.25 }],
-  ...Object.keys(GROUPS).map((g) => [`A hide ${g}`, 'A', { hide: g }]),
-  ['A again', 'A', {}], ['B', 'B', {}], ['B 1/2 px', 'B', { canvas: 0.5 }], ['route', 'route', { route: ROUTE_S }],
-];
-export const STEPS = NEW_PLAN.length + CLASSIC_PLAN.length;
+const FREEZE = { all: null };
+const POLICY_ROWS = [{ policy: 'filament' }, { policy: 'always' }, { policy: 'pending3' }];
+/* (a pose's rows after the warm-up: [id, set] with a baseline before, between every two and after; set keys: policy
+   ('filament' | 'always' | 'pending3'; none: the core's default, its own fences at depth 2), canvas (fraction of the
+   pixels), hide (a GROUPS key), freeze (a FREEZE key), order ('groundFirst'), route (s of the route)) */
+const EXPS = (pose, isNew) => [...Object.keys(GROUPS).map((g) => [`${pose} hide ${g}`, { hide: g }]), [`${pose} 1/2 px`, { canvas: 0.5 }],
+  ...(isNew && pose === 'A' ? [['A freeze all', { freeze: 'all' }], ['A ground first', { order: 'groundFirst' }]] : [])];
+function poseRows(pose, isNew) {
+  const ex = EXPS(pose, isNew), out = [], b = () => [`${pose} base`, {}, true];
+  for (let i = 0; i < ex.length; i += 2) { out.push(b()); out.push(...ex.slice(i, i + 2)); }
+  out.push(b()); return out;
+}
+export const PLAN = (isNew) => [...poseRows('A', isNew), ...poseRows('B', isNew), ['route', { route: ROUTE_S }]];
+export const STEPS = PLAN(true).length + PLAN(false).length; /* (after the warm-up's rows) */
 
 const r1 = (v) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 10) / 10);
 const pct = (a, p) => { if (!a.length) return null; const b = Float64Array.from(a).sort(); return b[Math.min(b.length - 1, Math.floor(p * b.length))]; };
@@ -98,7 +95,7 @@ function canvasAt(S, frac) {
 // one experiment's measuring: the frame hooks gfxCompare's Meter uses (Diag.frameBegin / frameDone, the core's
 // Layers.frame), its own arrays
 class Probe {
-  constructor(S, isNew, up) { this.S = S; this.isNew = isNew; this.up = up; this.on = false; this.flush = false; }
+  constructor(S, isNew, up) { this.S = S; this.isNew = isNew; this.up = up; this.on = false; }
   install() {
     const S = this.S, D = S.diag, me = this, fb0 = D.frameBegin, fd0 = D.frameDone; this.undo = [];
     D.frameBegin = function (now) { me.begin(now); return fb0.call(this, now); }; this.undo.push(() => { D.frameBegin = fb0; });
@@ -123,7 +120,6 @@ class Probe {
   done(fs) {
     if (!this.on || !this.flying()) { this.lastDrawn = null; return; }
     const A = this.a, cs = this.isNew ? this.S.gfx.core.stats : null;
-    if (this.flush && this.isNew) { try { this.S.gfx.core.gl.flush(); } catch { /* lost */ } }
     A.js.push(fs.js); A.draws.push(fs.calls); A.tris.push(fs.tris);
     if (cs) { A.lay.push(this.lay || 0); A.core.push(cs.cpuMs); A.ren.push(cs.renderMs); A.bl.push(cs.frame - cs.gpuDoneFrame); if (cs.gpuLatencyMs >= 0) A.lat.push(cs.gpuLatencyMs); }
     if (!cs || cs.rendered !== 0) { if (this.lastDrawn != null && this.cur - this.lastDrawn < 1000) A.ddt.push(this.cur - this.lastDrawn); this.lastDrawn = this.cur; }
@@ -143,58 +139,114 @@ class Probe {
 }
 
 // a pass's experiments (gfxCompare.js runPass, after the warm-up): x { S, F, route, fly, W, ctx, R (Classic's
-// restriction), isNew, up, setText, alive, ids }
+// restriction), isNew, up, setText, alive, ids, prev (the run's earlier pass's warm-up result, if any) }
 export async function experiments(x) {
-  const { S, F, route, fly, isNew, up, setText, alive, ids } = x, plan = isNew ? NEW_PLAN : CLASSIC_PLAN, g = isNew ? S.gfx.core.loop.gfx : null, L = isNew ? S.gfx.core.layers : null;
-  const have = new Set(ids), out = { plan: plan.map((p) => p[0]), runs: [], errors: [] };
+  const { S, F, fly, isNew, up, setText, alive, ids } = x, g = isNew ? S.gfx.core.loop.gfx : null, L = isNew ? S.gfx.core.layers : null;
+  const have = new Set(ids), plan = PLAN(isNew), out = { plan: [], runs: [], errors: [], warm: null };
   const P = new Probe(S, isNew, up); P.install();
+  const t0 = performance.now(), secs = () => (performance.now() - t0) / 1000;
   const wait = async (ms) => { const t = performance.now(); while (performance.now() - t < ms) { alive(); if (S.F !== F) throw new Error('the flight ended during the diagnostics'); await frames(); } };
   const poseT = { A: A_T, B: B_T, route: 0 }; let at = null;
-  try {
-    for (const [i, [id, pose, set]] of plan.entries()) {
-      alive(); setText(`experiment ${i + 1} of ${plan.length}: ${id}`); if (x.W) x.W.phase = `diag ${id}`; /* (the heartbeat says which) */
-      if (pose !== at) { fly.mode = 'hold'; fly.holdT = poseT[pose]; await wait(at == null ? FIRST_SETTLE_MS : 2500); at = pose; } /* (a new pose: streaming settles there first) */
-      const undo = [];
-      try {
-        if (isNew) { const pol = set.policy || 'filament', k = { pending2: 2, pending3: 3 }[pol]; g.framePolicy(k ? 'pending' : pol, k || 2); undo.push(() => g.framePolicy('filament')); }
-        P.flush = !!set.flush; undo.push(() => { P.flush = false; });
-        if (set.canvas) undo.push(canvasAt(S, set.canvas));
-        if (set.hide) {
-          const gone = GROUPS[set.hide].filter((k) => have.has(k));
-          if (isNew) { const was = gone.map((k) => [k, L.isShown(k)]); for (const k of gone) L.show(k, false); undo.push(() => { for (const [k, on] of was) L.show(k, on); }); }
-          else if (x.R) { x.R.hide(new Set(gone)); undo.push(() => x.R.hide(null)); }
-        }
-        if (set.freeze && isNew) {
-          const want = FREEZE[set.freeze], held = [];
-          for (const [k, Lv] of L.live) if (Lv.ready && (!want || want.includes(k))) { Lv.ready = false; held.push(Lv); }
-          undo.push(() => { for (const Lv of held) if (!Lv.failed) Lv.ready = true; });
-        }
-        if (set.order && isNew) undo.push(reorder(g, set.order));
-        if (set.route) { fly.t0 = F.t; fly.mode = 'run'; }
-        await wait(set.route ? 500 : SETTLE_MS);
-        P.start();
-        if (set.route) { while (F.t - fly.t0 < set.route) { alive(); if (S.F !== F) throw new Error('the flight ended mid-route'); await frames(); } }
-        else await wait(MEASURE_MS);
-        const r = P.stop(); r.id = id; r.pose = pose; r.set = set; out.runs.push(r);
-      } catch (e) { if (P.on) P.stop(); if (String(e?.message) === 'stopped') throw e; out.errors.push(`${id}: ${String(e?.message || e).slice(0, 200)}`); if (S.F !== F) throw e; }
-      finally {
-        for (const u of undo.reverse()) { try { u(); } catch (e) { out.errors.push(`${id} undo: ${String(e?.message || e).slice(0, 120)}`); } }
-        if (set.route) { fly.mode = 'hold'; at = null; }
+  const row = async (id, pose, set, base, phase) => {
+    out.plan.push(id); alive(); setText(`${phase === 'warm' ? 'warming up' : `row ${out.runs.length + 1}`}: ${id}`); if (x.W) x.W.phase = `diag ${id}`; /* (the heartbeat says which) */
+    if (pose !== at) { fly.mode = 'hold'; fly.holdT = poseT[pose]; await wait(at == null ? FIRST_SETTLE_MS : POSE_SETTLE_MS); at = pose; } /* (a new pose: streaming settles there first) */
+    const undo = [];
+    try {
+      if (isNew) { const pol = set.policy, k = { pending2: 2, pending3: 3 }[pol]; if (pol) { g.framePolicy(k ? 'pending' : pol, k || 2); undo.push(() => g.framePolicy()); } }
+      if (set.canvas) undo.push(canvasAt(S, set.canvas));
+      if (set.hide) {
+        const gone = GROUPS[set.hide].filter((k) => have.has(k));
+        if (isNew) { const was = gone.map((k) => [k, L.isShown(k)]); for (const k of gone) L.show(k, false); undo.push(() => { for (const [k, on] of was) L.show(k, on); }); }
+        else if (x.R) { x.R.hide(new Set(gone)); undo.push(() => x.R.hide(null)); }
       }
+      if (set.freeze && isNew) {
+        const want = FREEZE[set.freeze], held = [];
+        for (const [k, Lv] of L.live) if (Lv.ready && (!want || want.includes(k))) { Lv.ready = false; held.push(Lv); }
+        undo.push(() => { for (const Lv of held) if (!Lv.failed) Lv.ready = true; });
+      }
+      if (set.order && isNew) undo.push(reorder(g, set.order));
+      if (set.route) { fly.t0 = F.t; fly.mode = 'run'; }
+      await wait(set.route ? 500 : SETTLE_MS);
+      const t = secs(); P.start();
+      if (set.route) { while (F.t - fly.t0 < set.route) { alive(); if (S.F !== F) throw new Error('the flight ended mid-route'); await frames(); } }
+      else await wait(MEASURE_MS);
+      const r = P.stop(); r.id = id; r.pose = pose; r.set = set; r.t = Math.round(t * 10) / 10; r.phase = phase; if (base) r.base = true; out.runs.push(r);
+      return r;
+    } catch (e) { if (P.on) P.stop(); if (String(e?.message) === 'stopped') throw e; out.errors.push(`${id}: ${String(e?.message || e).slice(0, 200)}`); if (S.F !== F) throw e; return null; }
+    finally {
+      for (const u of undo.reverse()) { try { u(); } catch (e) { out.errors.push(`${id} undo: ${String(e?.message || e).slice(0, 120)}`); } }
+      if (set.route) { fly.mode = 'hold'; at = null; }
     }
-  } finally { P.uninstall(); fly.mode = 'hold'; fly.holdT = 0; if (isNew) { try { g.framePolicy('filament'); } catch { /* core gone */ } } }
+  };
+  try {
+    if (isNew) g.framePolicy(); /* (the core's default, its own fences at depth 2: what the baselines measure) */
+    // the warm-up: baselines at A, New's policy rows between them, until hot and steady (or the time limit)
+    const prevHot = x.prev?.state === 'hot', limit = prevHot ? WARM_NEXT_S : WARM_MAX_S, bs = [];
+    const W = (out.warm = { state: 'cool', step_at_s: null, limit_s: limit, carried: prevHot, rows: 0, s: null, baselines: bs });
+    let stepAt = -1; /* (index in bs of the first baseline STEP x over the lowest before it) */
+    for (let k = 0; ; k++) {
+      const b = await row('A base', 'A', {}, true, 'warm'); const m = b?.ms_per_drawn;
+      if (m) { bs.push(m); if (stepAt < 0 && bs.length >= 2 && m >= STEP * Math.min(...bs.slice(0, -1))) { stepAt = bs.length - 1; W.step_at_s = b.t; } }
+      const tail = bs.slice(-STABLE_N), mean = tail.reduce((a, c) => a + c, 0) / (tail.length || 1), steady = tail.length === STABLE_N && tail.every((v) => Math.abs(v - mean) <= TOL * mean);
+      const stepped = stepAt >= 0 && bs.length - stepAt >= STABLE_N; /* (STABLE_N baselines from the step on, all agreeing) */
+      if (steady && (stepped || (prevHot && stepAt < 0 && secs() >= WARM_MIN_S))) { W.state = 'hot'; break; }
+      if (secs() >= limit) { W.state = W.step_at_s != null ? 'hot' : prevHot ? 'hot' : 'cool'; W.timed_out = true; break; }
+      if (isNew) { const [id, set] = [`A ${POLICY_ROWS[k % POLICY_ROWS.length].policy}`, POLICY_ROWS[k % POLICY_ROWS.length]]; await row(id, 'A', set, false, 'warm'); }
+    }
+    W.rows = out.runs.length; W.s = Math.round(secs());
+    for (const [id, set, base] of plan) await row(id, id.startsWith('route') ? 'route' : id[0], set, !!base, 'main');
+  } finally { P.uninstall(); fly.mode = 'hold'; fly.holdT = 0; if (isNew) { try { g.framePolicy(); } catch { /* core gone */ } } }
+  out.ended = Date.now(); out.s = Math.round(secs());
+  out.analysis = analyse(out.runs, x.prev);
   return out;
 }
 
-// the results screen's tables (gfxCompare.js finished): one per pass, one row per experiment
-const COLS = [['drawn fps', 'drawn_fps'], ['ms / drawn', 'ms_per_drawn'], ['page fps', 'fps'], ['drawn p50', 'ddt_p50'], ['drawn p90', 'ddt_p90'], ['JS p50', 'js_p50'], ['core p50', 'core_p50'],
-  ['backlog fr', 'backlog_fr_p50'], ['fence ms', 'gpu_lat_p50'], ['skipped', 'skipped'], ['uploads/fr', 'up_per_frame'], ['canvas', 'canvas']];
+// ---------- reading the rows (the results screen; tools/analytics/gfx_diag.py does the same) ----------
+// state per row from the baselines' own trend: a baseline STEP x or more over the cool baselines before it at its pose
+// is 'hot' (a pose's first takes the state of the baseline before it; the pass's first is 'hot' when the earlier pass
+// ended hot, carried, else 'cool'); an experiment takes its neighbouring baselines' state, 'step' when they differ;
+// every change of state is marked (steps). Each experiment against the mean of the baselines either side at
+// the same pose (one side only: that one, marked); sides that disagree by more than DRIFT: 'drift', no reading.
+export function analyse(runs, prev) {
+  const ms = (r) => r?.ms_per_drawn ?? null, bi = runs.map((r, i) => (r.base && ms(r) ? i : -1)).filter((i) => i >= 0);
+  const carried = prev?.state === 'hot', bs = new Map(); let last = carried ? 'hot' : 'cool';
+  /* (each baseline against the earlier ones at its pose: STEP x over their cool level is hot (only hot ones known: 1 /
+     STEP under them is cool); a pose's first inherits the baseline before it) */
+  for (const i of bi) {
+    const same = bi.filter((j) => j < i && runs[j].pose === runs[i].pose), cool = same.filter((j) => bs.get(j) === 'cool').map((j) => ms(runs[j])), hot = same.filter((j) => bs.get(j) === 'hot').map((j) => ms(runs[j])), m = ms(runs[i]);
+    bs.set(i, (last = !same.length ? last : cool.length ? (m >= STEP * Math.min(...cool) ? 'hot' : 'cool') : m <= Math.min(...hot) / STEP ? 'cool' : 'hot'));
+  }
+  const steps = bi.filter((k, n) => n && bs.get(k) !== bs.get(bi[n - 1])), step = steps.length ? steps[0] : -1, before = step >= 0 ? Math.max(-1, ...bi.filter((j) => j < step)) : -1;
+  const state = (i) => { if (bs.has(i)) return bs.get(i); const a = bs.get([...bi].reverse().find((j) => j < i)), b = bs.get(bi.find((j) => j > i)); return a && b && a !== b ? 'step' : a || b || (carried ? 'hot' : 'cool'); };
+  const rows = runs.map((r, i) => {
+    const o = { i, id: r.id, pose: r.pose, base: !!r.base, ms: ms(r), state: state(i) };
+    if (r.base || r.pose === 'route') return o;
+    let a = null, b = null;
+    for (let j = i - 1; j >= 0; j--) if (runs[j].base && runs[j].pose === r.pose && ms(runs[j])) { a = runs[j]; break; }
+    for (let j = i + 1; j < runs.length; j++) if (runs[j].base && runs[j].pose === r.pose && ms(runs[j])) { b = runs[j]; break; }
+    const sides = [a, b].filter(Boolean).map(ms); if (!sides.length || o.ms == null) return o;
+    const ref = sides.reduce((x, y) => x + y, 0) / sides.length;
+    o.ref = Math.round(ref * 10) / 10; o.delta = Math.round((o.ms - ref) * 10) / 10; o.ratio = Math.round((o.ms / ref) * 100) / 100;
+    o.sides = sides.length; if (sides.length === 2 && Math.abs(sides[0] - sides[1]) > DRIFT * ref) o.flag = 'drift';
+    else if (sides.length === 1) o.flag = 'one side';
+    return o;
+  });
+  return { steps, step_row: step >= 0 ? step : null, step_after: before >= 0 ? runs[before]?.id : null, step_t: step >= 0 ? runs[step].t ?? null : null, carried, rows };
+}
+
+// the results screen's tables (gfxCompare.js finished): one per pass, one row per experiment, read against its
+// neighbouring baselines (analyse), the state of each row and where the step was
+const COLS = [['drawn fps', 'drawn_fps'], ['ms / drawn', 'ms_per_drawn'], ['page fps', 'fps'], ['drawn p90', 'ddt_p90'], ['JS p50', 'js_p50'], ['core p50', 'core_p50'],
+  ['backlog fr', 'backlog_fr_p50'], ['skipped', 'skipped'], ['uploads/fr', 'up_per_frame'], ['canvas', 'canvas']];
 export function resultsHtml(R, esc) {
   const cell = 'style="padding:2px 6px;text-align:right;border-bottom:1px solid #334;white-space:nowrap"';
   const f = (v) => (v == null ? '–' : Array.isArray(v) ? v.join('×') : String(v));
   return Object.entries(R.passes || {}).map(([tag, p]) => {
     const D = p.diag; if (!D) return `<h3>${esc(tag)}: ${esc(p.error || 'no experiments')}</h3>`;
-    return `<h3 style="margin:14px 0 4px">${tag === 'N' ? 'New' : 'Classic (restricted to New\'s layers)'}</h3>${D.errors?.length ? `<p style="color:#f9b;font-size:12px">${esc(D.errors.join('; '))}</p>` : ''}<div style="overflow-x:auto"><table style="border-collapse:collapse;font-size:12px"><tr><th style="text-align:left">experiment</th>${COLS.map(([l]) => `<th ${cell}>${l}</th>`).join('')}</tr>` +
-      D.runs.map((r) => `<tr><td style="padding:2px 6px;border-bottom:1px solid #334;white-space:nowrap">${esc(r.id)}</td>${COLS.map(([, k]) => `<td ${cell}>${f(r[k])}</td>`).join('')}</tr>`).join('') + '</table></div>';
+    const A = D.analysis || analyse(D.runs || [], null), Wm = D.warm;
+    const warm = Wm ? `<p style="font-size:12px;opacity:.85">warm-up ${f(Wm.s)} s, ${f(Wm.rows)} rows: ${esc(Wm.state)}${Wm.step_at_s != null ? `, step at ${Wm.step_at_s} s` : ', no step seen'}${Wm.carried ? ' (hot from the pass before)' : ''}${Wm.timed_out ? ` (time limit ${Wm.limit_s} s)` : ''}</p>` : '';
+    return `<h3 style="margin:14px 0 4px">${tag === 'N' ? 'New' : 'Classic (restricted to New\'s layers)'}</h3>${warm}${D.errors?.length ? `<p style="color:#f9b;font-size:12px">${esc(D.errors.join('; '))}</p>` : ''}<div style="overflow-x:auto"><table style="border-collapse:collapse;font-size:12px"><tr><th style="text-align:left">row</th><th ${cell}>t s</th><th ${cell}>state</th><th ${cell}>vs base</th>${COLS.map(([l]) => `<th ${cell}>${l}</th>`).join('')}</tr>` +
+      (D.runs || []).map((r, i) => { const a = A.rows[i] || {}, vs = a.ref != null ? `${a.delta > 0 ? '+' : ''}${a.delta} ms (×${a.ratio})${a.flag ? ' ' + a.flag : ''}` : r.base ? 'base' : '–';
+        return `${(A.steps || []).includes(i) ? `<tr><td colspan="${COLS.length + 4}" style="color:#fc6;padding:2px 6px">— state change: ${esc(a.state)} from here —</td></tr>` : ''}<tr style="${r.base ? 'opacity:.75' : ''}"><td style="padding:2px 6px;border-bottom:1px solid #334;white-space:nowrap">${esc(r.id)}</td><td ${cell}>${f(r.t)}</td><td ${cell}>${f(a.state)}</td><td ${cell}>${esc(vs)}</td>${COLS.map(([, k]) => `<td ${cell}>${f(r[k])}</td>`).join('')}</tr>`; }).join('') + '</table></div>';
   }).join('') + '<p style="opacity:.7;font-size:12px">On the Mac: python3 tools/analytics/gfx_diag.py --device &lt;this device&gt;</p>';
 }

@@ -47,7 +47,7 @@ Each prints PASS/FAIL checks and its numbers, sets `window.__result`, and is run
 ```sh
 python3 gfx/test/run.py --port 8970 --page skin.html      --shot /tmp/skin.png       # SKIN_*: 15 checks, ?n=32 figures x 18 bones
 python3 gfx/test/run.py --port 8970 --page prewarm.html   --query mode=sync          # MATERIAL_COMPILE: ?mode=async|sync, ?wait=N, ?dir=
-python3 gfx/test/run.py --port 8970 --page frame.html                                 # SgStats, fences, GPU time: ?n=1200, ?work=1500
+python3 gfx/test/run.py --port 8970 --page frame.html                                 # SgStats, fences, GPU time, frame policy + escape (G1): ?n=1200, ?work=1500
 python3 gfx/test/run.py --port 8970 --page lifecycle.html                             # destroys, ?cycles=10000 churn, context loss
 ```
 

@@ -19,7 +19,10 @@
    Checks: the core's after-culling counts equal the draws and triangles WebGL received; per-layer counts; turning a
    layer off removes exactly its draws; the CPU split adds up; memory bookkeeping matches what was created; the
    frame fence: FRAME_DONE events in order, gpuDoneFrame trailing frame by about 2 at light load and the backlog
-   and Filament's frame skipping when the GPU is behind; GPU time from the platform timer when the context has one.
+   and the frame policy when the GPU is behind (G1: the default, the core's own fences at depth 2; Filament's skipper,
+   'always', depth 3; sg_frame_ready's answer kept by the frame after it; the time escape with fences that never
+   signal, under a GPU slower than the escape, and after a pause as a hidden page makes); GPU time from the platform
+   timer when the context has one.
    Also measures what collecting stats costs at ?n (default 1200) and at 5,000 drawables.   ?n=1200&frames=240 */
 import { createGfx } from '../../src/gfx/gfx.js';
 import { perspective, lookAtModel, norm, pct, r3, fetchBytes, nextFrame, GLC, wrapGL, draws, report } from './common.js';
@@ -87,16 +90,17 @@ async function main() {
   const camModel = (t) => lookAtModel([Math.sin(t * 0.3) * 20 + 25, 16, 30], [10, 0, -5]);
   const camera = (t) => gfx.camera(camModel(t), proj, 0.5, 500); /* off-centre: part of the grid is culled */
   const doneEv = [];
-  const run = async (frames, { before = null, ov = false } = {}) => {
+  const run = async (frames, { before = null, ov = false, ask = false } = {}) => {
     const rows = []; let last = performance.now();
     for (let f = 0; f < frames; f++) {
       await nextFrame(); const now = performance.now(), interval = now - last; last = now;
+      const ready = ask ? gfx.ready() : null; /* (G1: asked before the frame is prepared, as coreLoop.js does) */
       camera(now / 1000); gfx.clear([0.06, 0.07, 0.09, 1]); if (before) before(f);
       gfx.xformList([ovD], new Float32Array(camModel(now / 1000).map((v, i) => i === 12 || i === 13 || i === 14 ? v - camModel(now / 1000)[8 + (i - 12)] * 2 : v)));
       GLC.reset(); const a = performance.now(); gfx.frame(); const ms = performance.now() - a;
       const s = gfx.stats();
       for (const e of gfx.events.splice(0)) if (e.type === 'frameDone') doneEv.push(e);
-      rows.push({ ms, interval, s, gl: { draws: draws(), tris: Math.round(GLC.tris) } });
+      rows.push({ ms, interval, now, ready, s, gl: { draws: draws(), tris: Math.round(GLC.tris) } });
     }
     return rows;
   };
@@ -133,6 +137,7 @@ async function main() {
   R.check('FRAME_DONE events: in order, one per rendered frame', inOrder && doneEv.length >= okRows.length - 4, `${doneEv.length} events for ${okRows.length} rendered frames, latency p50 ${R.data.light.latencyMs.p50} ms`);
   R.check('light load: GPU backlog (frame - gpuDoneFrame) small', R.data.light.backlog.max <= 3, `p50 ${R.data.light.backlog.p50}, max ${R.data.light.backlog.max}`);
   R.check('GPU time reported (platform timer: EXT_disjoint_timer_query_webgl2)', R.data.light.gpuMs > 0, `gpuMs p50 ${R.data.light.gpuMs}`);
+  R.check('FRAME_POLICY default: pending (mode 2), nothing escaped at light load', last.s.framePolicy === 2 && last.s.escaped === 0, `framePolicy ${last.s.framePolicy}, escaped ${last.s.escaped}`);
 
   /* heavy GPU load: the overdraw mesh on */
   const heavyRows = await run(FRAMES >> 1, { before: (f) => { if (f === 0) gfx.visibility([ovD], true); } });
@@ -141,8 +146,9 @@ async function main() {
     latencyMs: { p50: r3(pct(H.map((r) => r.s.gpuLatencyMs), 0.5)) }, gpuMs: r3(pct(H.map((r) => r.s.gpuMs).filter((g) => g > 0), 0.5)),
     skipped: H.filter((r) => !r.s.rendered).length, frames: H.length, intervalP50: r3(pct(H.map((r) => r.interval), 0.5)), pending: Math.max(...H.map((r) => r.s.gpuPending)) };
   R.data.heavy.skippedStat = heavyRows[heavyRows.length - 1].s.skipped - heavyRows[19].s.skipped;
-  R.check('GPU-bound: gpuMs rises past the frame interval, Filament skips frames (stats.skipped) instead of queueing', R.data.heavy.gpuMs > 16.7 && R.data.heavy.skippedStat > 0 && R.data.heavy.skippedStat === R.data.heavy.skipped && R.data.heavy.backlog.max <= 2,
-    `gpuMs ${R.data.light.gpuMs} -> ${R.data.heavy.gpuMs}, latency ${R.data.light.latencyMs.p50} -> ${R.data.heavy.latencyMs.p50} ms, backlog p50 ${R.data.heavy.backlog.p50}, skipped ${R.data.heavy.skipped}/${H.length}`);
+  R.data.heavy.declined = heavyRows[heavyRows.length - 1].s.declined - heavyRows[19].s.declined; R.data.heavy.escaped = heavyRows[heavyRows.length - 1].s.escaped - heavyRows[19].s.escaped;
+  R.check('GPU-bound, default policy (pending 2): gpuMs past the frame interval, the queue bounded (fences pending <= 3, backlog <= 3), skipped counted, no escape', R.data.heavy.gpuMs > 16.7 && R.data.heavy.skippedStat === R.data.heavy.skipped && R.data.heavy.pending <= 3 && R.data.heavy.backlog.max <= 3 && R.data.heavy.escaped === 0,
+    `gpuMs ${R.data.light.gpuMs} -> ${R.data.heavy.gpuMs}, latency ${R.data.light.latencyMs.p50} -> ${R.data.heavy.latencyMs.p50} ms, backlog p50 ${R.data.heavy.backlog.p50} max ${R.data.heavy.backlog.max}, skipped ${R.data.heavy.skipped}/${H.length}, Filament declined ${R.data.heavy.declined}, pending max ${R.data.heavy.pending}`);
   /* G1: FRAME_POLICY under the same load: 'always' draws every frame Filament declines (declined counts them, skipped
      does not grow); 'pending' 3 lets a third frame queue; back to Filament's, it skips again */
   const pol = async (mode, k) => { gfx.framePolicy(mode, k); const rows = (await run(50)).slice(10); const a = rows[0].s, b = rows[rows.length - 1].s;
@@ -150,9 +156,38 @@ async function main() {
   const pa = await pol('always'), pp = await pol('pending', 3), pf = await pol('filament');
   R.data.policy = { always: pa, pending3: pp, filament: pf };
   R.check('FRAME_POLICY always: every frame drawn under GPU load, Filament\'s refusals counted in declined', pa.skipped === 0 && pa.declined > 0 && pa.policy === 1, JSON.stringify(pa));
-  R.check('FRAME_POLICY pending 3: at most 3 frame fences pending; filament again: skips again', pp.policy === 2 && pp.pendingMax <= 4 && pf.policy === 0 && pf.skipped > 0 && pf.skipped === pf.declined, `${JSON.stringify(pp)} ${JSON.stringify(pf)}`);
+  R.check('FRAME_POLICY pending 3: at most 3 frame fences pending; filament: skips, only what Filament declined', pp.policy === 2 && pp.pendingMax <= 4 && pf.policy === 0 && pf.skipped > 0 && pf.skipped === pf.declined, `${JSON.stringify(pp)} ${JSON.stringify(pf)}`);
+  /* G1: sg_frame_ready, asked before each frame (pending 1 under the load: a mix of drawn and not), is what the frame did */
+  gfx.framePolicy('pending', 1); await run(5);
+  const rr = (await run(60, { ask: true })).slice(5), agree = rr.filter((r) => r.ready === (r.s.rendered === 1)).length, nDrawn = rr.filter((r) => r.s.rendered).length;
+  R.data.policy.ready = { frames: rr.length, agree, drawn: nDrawn };
+  R.check('gfx.ready() before a frame = whether that frame drew, every frame (pending 1, GPU-bound: drawn and undrawn both seen)', agree === rr.length && nDrawn > 0 && nDrawn < rr.length, JSON.stringify(R.data.policy.ready));
+  /* G1: the escape. A GPU slower than the escape interval (escapeMs 10, the heavy quad's frames well over it; depth 1,
+     since Chrome itself keeps this GPU at most one frame behind at depth 2): the escapes come, the interval doubles to
+     4x, and the queue stays bounded */
+  gfx.framePolicy('pending', 1, { escapeMs: 10 }); await run(5);
+  const st = (await run(90, { ask: true })).slice(10), st0 = st[0].s, st1 = st[st.length - 1].s;
+  R.data.policy.stall = { escaped: st1.escaped - st0.escaped, drawn: st.filter((r) => r.s.rendered).length, frames: st.length, pendingMax: Math.max(...st.map((r) => r.s.gpuPending)), backlogMax: Math.max(...st.map((r) => r.s.frame - r.s.gpuDoneFrame)), gpuMs: r3(pct(st.map((r) => r.s.gpuMs).filter((g) => g > 0), 0.5)) };
+  R.check('escape under a GPU slower than it (pending 1, escapeMs 10): escapes happen, the queue stays bounded (fences pending <= 4, backlog <= 5)', R.data.policy.stall.escaped > 0 && R.data.policy.stall.pendingMax <= 4 && R.data.policy.stall.backlogMax <= 5, JSON.stringify(R.data.policy.stall));
+  /* a hidden page: no frame for 600 ms under the load, then one: it draws (the default policy, escape 250 ms) */
+  gfx.framePolicy(); await run(20);
+  const e0 = gfx.stats().escaped; await new Promise((r) => setTimeout(r, 600)); const back = await run(3, { ask: true });
+  R.data.policy.hidden = { first: back[0].s.rendered, ready: back[0].ready, escapedBy: back[0].s.escaped - e0, next: back.slice(1).map((r) => r.s.rendered) };
+  R.check('after a 600 ms pause (a hidden page) the first frame draws', back[0].s.rendered === 1 && back[0].ready === true, JSON.stringify(R.data.policy.hidden));
   gfx.visibility([ovD], false);
   await run(10);
+  /* fences that never signal (test flag; escapeMs 50, so 50, 100, 200, 200 ms): the picture never stops, only escapes
+     draw once the two fences in flight are stuck, and the gaps reach the 4x cap and no further; then real fences again:
+     ordinary drawing comes back */
+  gfx.framePolicy('pending', 2, { escapeMs: 50, deadFences: true });
+  const dd = await run(120, { ask: true }), dd0 = dd[0].s, dd1 = dd[dd.length - 1].s, dDrawn = dd.filter((r) => r.s.rendered);
+  const gaps = dDrawn.slice(1).map((r, i) => r.now - dDrawn[i].now), ddSecs = (dd[dd.length - 1].now - dd[0].now) / 1000;
+  R.data.policy.dead = { secs: r3(ddSecs), drawn: dDrawn.length, escaped: dd1.escaped - dd0.escaped, gapMax: r3(Math.max(...gaps)), gapsLast: gaps.slice(-4).map(r3), agree: dd.filter((r) => r.ready === (r.s.rendered === 1)).length, frames: dd.length, pending: dd1.gpuPending, errors: dd1.errors - dd0.errors };
+  const D = R.data.policy.dead;
+  R.check('dead fences: never stops (gaps <= 4x escape + 2 frames), draws only by the escape after the first, gaps reach the cap, ready() agrees', D.escaped >= 4 && D.drawn <= D.escaped + 3 && D.gapMax <= 200 + 40 && Math.max(...D.gapsLast) >= 190 && D.agree === D.frames && D.errors === 0, JSON.stringify(D));
+  gfx.framePolicy(); const al = (await run(40)).slice(10), alE = al[al.length - 1].s.escaped - al[0].s.escaped;
+  R.data.policy.alive = { drawn: al.filter((r) => r.s.rendered).length, frames: al.length, escaped: alE, pending: al[al.length - 1].s.gpuPending };
+  R.check('fences signalling again, default policy: ordinary drawing back (every frame drawn at light load, no escape)', R.data.policy.alive.drawn === al.length && alE === 0, JSON.stringify(R.data.policy.alive));
 
   /* stats cost at 5,000 drawables, with and without the frustum test */
   mkGrid(5000 - N, N); gfx.flush();

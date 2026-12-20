@@ -14,7 +14,11 @@
 //   on        shown when created (default true); Layers.show(id, on) changes it at any time
 //   create(ctx)          once per flight (per scene for the hangar and tunnel), may be async; ctx below
 //   update(ctx, frame)   every drawn frame once create has finished: per-frame records (transforms, visibility,
-//                        draw ranges, parameters) through ctx.gfx; frame: { camera, globals, n }
+//                        draw ranges, parameters) through ctx.gfx; frame: { camera, globals, n, draw }. Not run on a
+//                        page frame the core will not draw (coreLoop.js, G1): an update must catch up from the game's
+//                        state, never rely on seeing every page frame
+//   stream(ctx, frame)   optional: every page frame, drawn or not, before update: work that is not drawing (uploads
+//                        on a byte budget a frame: buildings.js), so it keeps its pace while the GPU is behind
 //   dispose(ctx)         optional: anything of its own; what it made through ctx is destroyed after, users first
 //
 // ctx (one per live layer):
@@ -87,16 +91,17 @@ export class Layers {
   instanceReport() { return { limit: MAX_INSTANCES, layers: Object.fromEntries(this.instHW), refused: this.gfx.instanceLimit?.over.slice() || [] }; }
 
   // the frame: (re)make the layers when the flight or scene changed, then each ready layer's update
-  frame(camera, globals = {}) {
+  // (draw false: the core will not draw this frame, coreLoop.js: only the stream hooks run)
+  frame(camera, globals = {}, draw = true) {
     const key = globals.flight || globals.scene || null;
     if (key !== this.key) { this.disposeAll(); this.key = key; if (key) this.createAll(globals); }
-    const frame = { camera, globals, n: this.n++ };
+    const frame = { camera, globals, n: this.n++, draw };
     const P = this.gfx.packet;
     for (const L of this.live.values()) {
-      if (!L.ready || L.failed || !L.def.update) continue;
+      if (!L.ready || L.failed || !(L.def.update && draw) && !L.def.stream) continue;
       if (P) P.tag = L.def.id; /* (each record is tagged with the layer that wrote it: gfx.js's trail, for a dead core's report) */
       this.cur = L.def.id;
-      try { L.def.update(L.ctx, frame); } catch (e) { this.fail(L, e); }
+      try { if (L.def.stream) L.def.stream(L.ctx, frame); if (draw && L.def.update) L.def.update(L.ctx, frame); } catch (e) { this.fail(L, e); }
       this.cur = null;
     }
     if (P) P.tag = '';

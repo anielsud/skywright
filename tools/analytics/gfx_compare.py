@@ -25,7 +25,8 @@ ROWS = [
     ('Core skipped frames (New)', 'skipped'), ('Draws p50', 'draws_p50'), ('Visible draws p50 (New)', 'visible_p50'), ('  ground draws p50 (New)', 'ground_draws_p50'), ('  city draws p50 (New)', 'city_draws_p50'), ('Triangles p50 (k)', 'tris_k_p50'),
     ('Uploads per second', 'up_per_s'), ('Upload MB per second', 'up_mb_per_s'), ('Worker busy (%)', 'worker_util'), ('Resolution scale min', 'res_min'), ('Resolution scale max', 'res_max'), ('Frames', 'frames'), ('Seconds', 'seconds'),
 ]
-WARM = [('Start to flying (s)', lambda p: (p.get('start') or {}).get('start_to_flying_ms', 0) / 1000), ('Warm-up stalls (>50 ms)', lambda p: (p.get('warm') or {}).get('stalls')),
+WARM = [('Hot hold: state, s (G1: ? = time limit)', lambda p: (lambda h: f"{h.get('state')}{'?' if h.get('timed_out') else ''} {h.get('s')}" if h else None)(p.get('hot'))), ('Hot hold windows (ms per drawn frame)', lambda p: ' '.join(str(x) for x in (p.get('hot') or {}).get('windows') or []) or None),
+        ('Start to flying (s)', lambda p: (p.get('start') or {}).get('start_to_flying_ms', 0) / 1000), ('Warm-up stalls (>50 ms)', lambda p: (p.get('warm') or {}).get('stalls')),
         ('Warm-up stall total (ms)', lambda p: (p.get('warm') or {}).get('stall_ms')), ('Warm-up longest (ms)', lambda p: (p.get('warm') or {}).get('max_ms')),
         ('Shader first uses (C) / programs linked (N)', lambda p: (p.get('warm') or {}).get('shader_uses') if p.get('renderer') == 'classic' else (p.get('warm') or {}).get('programs_linked')),
         ('Layer preps (ms)', lambda p: (p.get('warm') or {}).get('prep_ms'))]

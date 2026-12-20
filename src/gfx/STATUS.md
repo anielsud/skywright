@@ -478,3 +478,25 @@ the core's time and uploads per frame, so a row that turns out CPU-bound shows a
 - **Core: FRAME_POLICY** (`gfx/core/frame_policy.inl`, INTERFACE.md): draw a frame Filament declined (`always`), or
   draw while fewer than K of the core's frame fences are pending (`pending`); `stats.declined` counts Filament's
   refusals apart from `stats.skipped` (frames not drawn). Default unchanged (Filament's).
+
+### After the diagnostic's tablet run (dmxv6fhl2; frame-policy branch)
+
+- **Default frame policy: the core's own fences at depth 2** (`gfx/core/frame_policy.inl`). Tablet, adjacent rows at
+  pose A: 14.5 drawn fps with Filament's skipper, 34.1 drawing every frame, 33.1 at depth 2 (24.4 at depth 3), the
+  backlog never above 1 frame; hot, pose B 8.5 -> 12.1 and the route 10.1 -> 14.2 leaving Filament's skipper. Depth 2
+  over `always`: the same frames drawn within the run's noise, and a bound (`always` has none: Classic's backlog once
+  reached 4 s). A **time escape** keeps the bound from becoming a deadlock: with no frame drawn for 250 ms one is drawn
+  anyway, the interval doubling per escape in a row to 1 s (a context whose fences stop signalling still shows 1-4
+  pictures a second; a GPU slower than the interval cannot build a queue). `frame.html` checks the default, the
+  escape under fences that never signal, under a GPU slower than the escape, and after a pause. A context restored
+  under a live core now draws nothing explicitly (lifecycle.html; it used to be Filament's skipper waiting forever).
+- **Undrawn frames skip the layers' updates** (`sg_frame_ready`, `coreLoop.js`): the decision is known before the
+  layers run (it uses the fence state of the last frame's end, the same the frame will see), and the frame after it
+  keeps to it. Only `stream` hooks run on such frames (`buildings.js`: its upload queue, so the city keeps streaming
+  while the GPU is behind). Mac, NYC Low, CPU throttled 4x, undrawn frames forced: `CoreLoop.frame` 1.55 ms against
+  5.35 ms with every update run, the page's frame JS 5.9 against 9.5 ms.
+- **The diagnostic is drift-proof** (`src/gfxDiag.js`, `tools/analytics/gfx_diag.py`): a baseline between every two
+  rows, each row read only against the baselines either side; a state per row (cool / step / hot) from the baselines'
+  trend; a warm-up that holds the load until the step was seen and the baselines settled (or a time limit), with the
+  frame-policy rows between its baselines; the family rows and the half canvas at both poses, in both renderers.
+- **The comparison holds each pass until the device is hot** (`src/gfxCompare.js` HOT), order kept C, N, C.

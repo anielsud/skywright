@@ -414,9 +414,13 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     /* ---- submission ---- */
     flush() { return send((p, n) => M._sg_submit(p, n)); },
     frame() { return send((p, n) => M._sg_frame(p, n)); },
+    /* G1: whether the next frame() will draw (FRAME_POLICY), decided now and kept for it: a caller may ask before
+       preparing the frame and leave out what only feeds the drawing when the answer is false (coreLoop.js). false
+       for a dead core or a lost context. INTERFACE.md FRAME_POLICY */
+    ready() { return !dead && call(() => M._sg_frame_ready()) === 1; },
     stats() {
       if (dead || call(() => M._sg_stats(statsPtr)) === -1) return { ...(lastStats || {}), dead: true };
-      const u = new Uint32Array(M.HEAPU8.buffer, statsPtr, 71), f = new Float32Array(M.HEAPU8.buffer, statsPtr, 71);
+      const u = new Uint32Array(M.HEAPU8.buffer, statsPtr, 72), f = new Float32Array(M.HEAPU8.buffer, statsPtr, 72);
       const s = { frame: u[0], rendered: u[1], drawables: u[2], draws: u[3], triangles: u[4], errors: u[5], cpuMs: f[6], gpuMs: f[7],
         layerDraws: Array.from(u.subarray(8, 16)), layerTriangles: Array.from(u.subarray(16, 24)),
         /* C2h */
@@ -429,14 +433,18 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
         /* the global slots' uniform route: instances given new values last frame, the core's CPU ms for it */
         globalsFanout: u[67], globalsMs: f[68],
         /* G1: frames Filament's beginFrame declined since create (drawn or not, framePolicy), the policy in force */
-        declined: u[69], framePolicy: u[70], dead: false };
+        declined: u[69], framePolicy: u[70],
+        /* frames drawn by the policy's time escape (a fence that did not signal for escapeMs or more) */
+        escaped: u[71], dead: false };
       return (lastStats = s);
     },
     /* optional stats (C2h): { culled: true } turns on the after-culling counts (visible, visibleTriangles, layerVisible) */
     statsConfig({ culled = false } = {}) { P.begin(OP.STATS_CONFIG).u32(culled ? 1 : 0).end(); },
-    /* G1: whether a frame Filament declines is drawn: 'filament' (default), 'always', or 'pending' (drawn while fewer
-       than maxPending of the core's frame fences are unsignalled), INTERFACE.md FRAME_POLICY */
-    framePolicy(mode = 'filament', maxPending = 2) { P.begin(OP.FRAME_POLICY).u32({ filament: 0, always: 1, pending: 2 }[mode] ?? 0).u32(maxPending).end(); },
+    /* G1: whether a frame is drawn: 'pending' (the core's default: drawn while fewer than maxPending of the core's frame
+       fences are unsignalled, or Filament says yes, with a time escape after escapeMs, 0 = 250), 'filament'
+       (Filament's skipper alone) or 'always'; deadFences: tests only (no fence is seen to signal). framePolicy() puts
+       the default back. INTERFACE.md FRAME_POLICY */
+    framePolicy(mode = 'pending', maxPending = 2, { escapeMs = 0, deadFences = false } = {}) { P.begin(OP.FRAME_POLICY).u32({ filament: 0, always: 1, pending: 2 }[mode] ?? 2).u32(maxPending).u32(escapeMs).u32(deadFences ? 1 : 0).end(); },
     lastError() { const p = call(() => M._sg_last_error()); return p === -1 ? (dead?.message ?? '') : M.UTF8ToString(p); },
     destroy() {
       if (destroyed) return 0;

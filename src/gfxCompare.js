@@ -12,7 +12,8 @@
 //             set-up saved, the first pass's renderer and Low written, restart.
 //   a pass    (resume, at each start) the hangar loads a stock plane and a free flight starts at New York at noon.
 //             The plane is put at the route's start before the first frame (the loading screen settles Midtown),
-//             then held there 8 s once the loading screen has gone: the warm-up, reported apart (start-to-flying,
+//             then held there 8 s once the loading screen has gone, and on until the device is in its hot state (the comparison:
+//             HOT below): the warm-up, reported apart (start-to-flying,
 //             stalls, first shader uses; the per-pose preparation of the parity layers runs in it, both modes).
 //             Then the route is flown twice: with the player's frame pacing (P) and, unless that is Off already,
 //             with pacing Off (O), so the frame time is not hidden behind the 30 fps pacer. Then the next pass's
@@ -67,8 +68,8 @@ const STALL_S = 5, OVER = 1.5, HANGAR_MS = 120e3, LOAD_MS = 240e3, PREP_MS = 20e
 /* (parity preps that change the player's state for a pose: not for a flight. walker: gets out of the vehicle (and,
    as #663 wrote it, left the flight paused), tools/test/parity_layers/people.py) */
 const SKIP_PREP = { walker: 'gets the player out and pauses the flight (a parity pose)' };
-export const DIAG_MINUTES = 7; /* (gfxDiag.js's run: about, at the tablet's start times; main.js GFX_DIAG_MIN labels its button with the same) */
-export const MINUTES = 8; // (about: three starts and 2 x 63 s of flying each, at the tablet's start times)
+export const DIAG_MINUTES = 8; /* (gfxDiag.js's run: about, at the tablet's start times; main.js GFX_DIAG_MIN labels its button with the same) */
+export const MINUTES = 10; // (about: three starts, the first pass's hold to the hot state (up to 90 s), and 2 x 63 s of flying each, at the tablet's start times)
 
 const ls = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -140,8 +141,8 @@ export async function begin(api, opts = {}) {
   if (bat && bat.level < MIN_BATTERY && !bat.charging) { info(`The battery is at ${Math.round(bat.level * 100)}%. A nearly flat battery slows the tablet down and spoils the numbers: plug in the charger (or charge it above ${MIN_BATTERY * 100}%) and try again.`); return 'battery'; }
   const steps = kind === 'diag' ? (await import('./gfxDiag.js')).STEPS : 0;
   const go = opts.yes || await new Promise((res) => {
-    const what = kind === 'diag' ? `<p>Holds a plane over Midtown New York at Low quality, first in New, then in Classic, and runs ${steps} short experiments (each a few seconds: drawing every frame, smaller canvases, parts of the world hidden or frozen, another draw order), plus a short flight. The game restarts before each renderer. It takes about ${DIAG_MINUTES} minutes; please don't touch the screen while it runs.</p>`
-      : `<p>Flies the same one-minute route over Midtown New York at Low quality, three times: Classic, New, Classic. The game restarts before each one. It takes about ${MINUTES} minutes; please don't touch the screen while it runs.</p>`;
+    const what = kind === 'diag' ? `<p>Holds a plane over Midtown New York at Low quality, first in New, then in Classic, and warms the tablet up to the state real play is in, then runs ${steps} short experiments with the plain view measured between them (each a few seconds: other frame policies, a smaller canvas, parts of the world hidden or frozen, another draw order), plus a short flight. The game restarts before each renderer. It takes about ${DIAG_MINUTES} minutes; please don't touch the screen while it runs.</p>`
+      : `<p>Flies the same one-minute route over Midtown New York at Low quality, three times: Classic, New, Classic, each after holding the plane until the tablet has warmed up to the state real play is in. The game restarts before each one. It takes about ${MINUTES} minutes; please don't touch the screen while it runs.</p>`;
     const d = panel(`<h2 style="margin:0 0 8px">${name}</h2>${what}<p>Your settings, vehicle and flight choices are put back at the end, even if it is stopped or the app is closed.</p><p style="opacity:.8">Battery: ${bat ? Math.round(bat.level * 100) + '%' + (bat.charging ? ', charging' : '') : 'unknown'}.</p>${btn('gfxcmp-go', 'Start', true)}${btn('gfxcmp-no', 'Cancel')}`);
     d.querySelector('#gfxcmp-go').onclick = () => { d.remove(); res(true); }; d.querySelector('#gfxcmp-no').onclick = () => { d.remove(); res(false); };
   });
@@ -208,7 +209,7 @@ async function runPass(api, st, P, ctx) {
   const specs = await fetchSpecs(); if (!specs) throw new Error('no parity layer specs (tools/test/parity_specs.py)');
   // the New layers' ids: the registry (Classic loads it only here, to read the ids)
   let ids = [];
-  if (isNew) { await S.gfx.core.ready; if (!S.gfx.core.loop) throw new Error('the render core did not start: ' + S.gfx.core.failed); }
+  if (isNew) { await S.gfx.core.ready; if (!S.gfx.core.loop) throw new Error('the render core did not start: ' + S.gfx.core.failed); S.gfx.core.loop.gfx.framePolicy(); /* (G1: the core's default policy, its own fences at depth 2) */ }
   { const L = await import('./gfx/layers.js'); await import('./gfx/layers/index.js'); ids = L.layerDefs().filter((d) => d.views.includes('flight')).map((d) => d.id); }
   out.layers = ids;
   if (DG && isNew) DG.trackOrders(S.gfx.core.loop.gfx); /* (the diagnostic's draw-order experiments: every drawable's order from now on, before the flight's layers are made) */
@@ -249,9 +250,12 @@ async function runPass(api, st, P, ctx) {
     setText('warming up'); const t0 = performance.now(); while (performance.now() - t0 < WARM_S * 1000) { alive(); await frames(); }
     out.warm = M.warm.take(); out.warm.prep_ms = prep.ms; out.warm.preps = prep.by; out.warm.prep_long = prep.long; out.warm.prep_skipped = prep.skipped; M.warm = null;
     if (R) { R.learn(); out.restrict = R.info; }
+    /* (the comparison: held at the route's start until the device is in its hot state, the state real play is in,
+       so the three passes are measured in one state: HOT below) */
+    if (!diagRun) { W.phase = 'hot'; out.hot = await hotHold(S, isNew, prevHot(st), alive, setText); note(st, `${P.tag} hot hold: ${out.hot.state} after ${out.hot.s} s`); }
     const player = api.paceMode(), segs = diagRun ? [] : player === 'off' ? [['P', 'off']] : [['P', player], ['O', 'off']];
     out.seg = {};
-    if (DG) { S.pacer.mode = 'off'; try { out.diag = await DG.experiments({ S, F, route, fly, W, ctx, R, isNew, up, setText, alive, ids }); } finally { S.pacer.mode = player; } }
+    if (DG) { S.pacer.mode = 'off'; try { out.diag = await DG.experiments({ S, F, route, fly, W, ctx, R, isNew, up, setText, alive, ids, prev: prevState(st) }); } finally { S.pacer.mode = player; } }
     for (const [k, mode] of segs) {
       if (k !== 'P') { fly.mode = 'hold'; W.phase = 'hold'; setText('back to the start'); const t1 = performance.now(); while (performance.now() - t1 < REHOLD_S * 1000) { alive(); await frames(); } }
       S.pacer.mode = mode; fly.seg = k; fly.pace = mode; setText(`flying the route 0 of ${Math.round(route.T)} s (pacing ${mode})`);
@@ -265,8 +269,47 @@ async function runPass(api, st, P, ctx) {
   } finally { M?.uninstall(); R?.stop(); W.stop(); }
   if (R) out.restrict = R.info;
   out.pauses = W.pauses; out.dialogs = W.dialogs;
-  out.device = device(S, isNew); out.battery = await battery(); out.ms = Math.round(performance.now() - t00);
+  out.device = device(S, isNew); out.battery = await battery(); out.ms = Math.round(performance.now() - t00); out.ended = Date.now();
   return out;
+}
+
+// ---------- the comparison's hot hold (G1, #642) ----------
+// The tablet roughly halves its speed after about 90-120 s of sustained load, in both renderers (the diagnostic's run
+// dmxv6fhl2), so passes taken in different states do not compare. Each pass is held at the route's start (as the
+// warm-up) in windows of HOT.win s, ms per drawn frame each (New: frames the core drew; Classic: every frame), until a
+// step up of HOT.step x over the lowest window was seen and the last HOT.n windows agree within HOT.tol; a pass started
+// within 2 minutes of one that ended hot needs no step of its own, only HOT.n agreeing windows after HOT.min s; at the
+// time limit (HOT.max s for the first pass, HOT.next after a hot one) it goes on, labelled. Order kept C, N, C (C2 is
+// still the drift check): a fourth pass would cost a restart, a load and two routes, about 3 minutes; the hold costs the
+// first pass up to HOT.max s and the later ones about HOT.min s.
+const HOT = { win: 3, step: 1.3, tol: 0.1, n: 3, max: 90, next: 40, min: 12 };
+function prevHot(st) {
+  const p = Object.values(st.passes || {}).filter((q) => q?.ended).pop();
+  return !!p && Date.now() - p.ended < 120e3 && p.hot?.state === 'hot';
+}
+async function hotHold(S, isNew, carried, alive, setText) {
+  const t0 = performance.now(), limit = carried ? HOT.next : HOT.max, wins = [], out = { state: 'cool', carried, step_at_s: null, limit_s: limit, windows: wins, s: 0 };
+  let stepAt = -1;
+  for (;;) {
+    const w0 = performance.now(); let drawn = 0;
+    while (performance.now() - w0 < HOT.win * 1000) { alive(); await frames(); if (!isNew || S.gfx.core.stats?.rendered !== 0) drawn++; }
+    const m = drawn ? r1((performance.now() - w0) / drawn) : null; if (m) wins.push(m);
+    const el = (performance.now() - t0) / 1000; setText(`warming up to the hot state (${Math.round(el)} s, ${m ?? '–'} ms a frame)`);
+    if (m && stepAt < 0 && wins.length >= 2 && m >= HOT.step * Math.min(...wins.slice(0, -1))) { stepAt = wins.length - 1; out.step_at_s = r1(el); }
+    const tail = wins.slice(-HOT.n), mean = tail.reduce((a, c) => a + c, 0) / (tail.length || 1), steady = tail.length === HOT.n && tail.every((v) => Math.abs(v - mean) <= HOT.tol * mean);
+    if (steady && ((stepAt >= 0 && wins.length - stepAt >= HOT.n) || (carried && stepAt < 0 && el >= HOT.min))) { out.state = 'hot'; break; }
+    if (el >= limit) { out.state = stepAt >= 0 || carried ? 'hot' : 'cool'; out.timed_out = true; break; }
+  }
+  out.s = Math.round((performance.now() - t0) / 1000);
+  return out;
+}
+
+// the diagnostic's earlier pass (the run's last finished one): the state its last row was in, if it ended under 2
+// minutes ago (the device still hot from it: gfxDiag.js's warm-up then needs no step of its own)
+function prevState(st) {
+  const p = Object.values(st.passes || {}).filter((q) => q?.diag?.ended).pop(); if (!p) return null;
+  const rows = p.diag.analysis?.rows || [], last = rows[rows.length - 1];
+  return Date.now() - p.diag.ended < 120e3 && last ? { state: last.state, ended: p.diag.ended } : null;
 }
 
 // the parity layers' prep (both modes), each awaited in turn, PREP_MS at most each (one that runs long is let go on
@@ -617,7 +660,7 @@ const ROWS = [
   ['Draws p50', 'draws_p50'], ['Visible draws p50 (New)', 'visible_p50'], ['Triangles p50 (k)', 'tris_k_p50'], ['Uploads per second', 'up_per_s'], ['Upload MB per second', 'up_mb_per_s'],
   ['Worker busy (%)', 'worker_util'], ['Resolution scale (min)', 'res_min'], ['Frames', 'frames'],
 ];
-const WARM_ROWS = [['Start to flying (s)', (p) => r1(p.start?.start_to_flying_ms / 1000)], ['Warm-up stalls (>50 ms)', (p) => p.warm?.stalls], ['Warm-up stall total (ms)', (p) => p.warm?.stall_ms], ['Warm-up longest (ms)', (p) => p.warm?.max_ms],
+const WARM_ROWS = [['Hot hold: state (s)', (p) => (p.hot ? `${p.hot.state}${p.hot.timed_out ? '?' : ''} (${p.hot.s})` : null)], ['Start to flying (s)', (p) => r1(p.start?.start_to_flying_ms / 1000)], ['Warm-up stalls (>50 ms)', (p) => p.warm?.stalls], ['Warm-up stall total (ms)', (p) => p.warm?.stall_ms], ['Warm-up longest (ms)', (p) => p.warm?.max_ms],
   ['Shader first uses / programs', (p) => p.warm?.shader_uses ?? p.warm?.programs_linked]];
 function summarise(st) {
   const P = st.passes, segs = [...new Set(Object.values(P).flatMap((p) => Object.keys(p.seg || {})))], cmp = {};

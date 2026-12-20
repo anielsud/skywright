@@ -66,7 +66,7 @@ static_assert(sizeof(SgViewport) == 20, "viewport");
 static_assert(sizeof(SgXform) == 68, "xform");
 static_assert(sizeof(SgGlobal) == 20, "global");
 static_assert(sizeof(SgEvError) == 20, "ev error");
-static_assert(sizeof(SgFramePolicy) == 8, "frame policy"); /* G1 */
+static_assert(sizeof(SgFramePolicy) == 16, "frame policy"); /* G1 */
 
 namespace {
 
@@ -830,6 +830,7 @@ int32_t sg_create(void* nativeWindow, uint32_t width, uint32_t height, uint32_t 
     Renderer::ClearOptions o; o.clearColor = float4(0, 0, 0, 1); o.clear = true; o.discard = true;
     C->renderer->setClearOptions(o);
     C->stats = SgStats{};
+    framePolicyReset(); /* G1 */
     c2Create(); /* C2: views, globals texture, caps event */
     return SG_OK;
 }
@@ -895,6 +896,8 @@ int32_t sg_frame(const uint8_t* packet, uint32_t bytes) {
     C->stats.cpuMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
     return r;
 }
+
+int32_t sg_frame_ready(void) { return framePolicyReady(); } /* G1: frame_policy.inl */
 
 void sg_stats(SgStats* out) { if (out) { if (C) { statsOnRead(); /* C2h */ *out = C->stats; } else *out = SgStats{}; } }
 

@@ -723,7 +723,7 @@ function settingsModal(onClose = null) {
       <label class="lbl">Renderer</label><div class="chips">${[['classic', 'Classic'], ['new', 'New (in development)']].map(([v, n]) => `<button data-gfx="${v}" class="${rendererOf(settings.renderer) === v ? 'on' : ''}">${n}</button>`).join('')}</div>
       <p class="version" style="margin:6px 0 4px;text-align:left">For testing the new graphics engine on real devices. New draws nothing yet (#642). The game restarts to change it.${RENDERER !== 'classic' ? ' <b>New is on.</b>' : ''}</p>
       <div class="update-row"><button id="gfxcmp"${state === 'hangar' ? '' : ' disabled'}>Renderer comparison (about ${GFX_COMPARE_MIN} minutes)</button><span class="version" style="text-align:left">For the developers (#642): flies one route over New York three times, Classic, New, Classic, restarting the game in between, then shows the numbers and sends them. Your settings are put back after.${state === 'hangar' ? '' : ' From the hangar only.'}</span></div>
-      <div class="update-row"><button id="gfxdiag"${state === 'hangar' ? '' : ' disabled'}>Renderer diagnostics (about ${GFX_DIAG_MIN} minutes)</button><span class="version" style="text-align:left">For the developers (#642): holds a plane over New York in New, then Classic, and times short experiments (smaller canvases, parts of the world hidden, every frame drawn), then shows the numbers and sends them. Your settings are put back after.${state === 'hangar' ? '' : ' From the hangar only.'}</span></div>
+      <div class="update-row"><button id="gfxdiag"${state === 'hangar' ? '' : ' disabled'}>Renderer diagnostics (about ${GFX_DIAG_MIN} minutes)</button><span class="version" style="text-align:left">For the developers (#642): holds a plane over New York in New, then Classic, warms the tablet up, and times short experiments against the plain view between them (a smaller canvas, parts of the world hidden, other frame policies), then shows the numbers and sends them. Your settings are put back after.${state === 'hangar' ? '' : ' From the hangar only.'}</span></div>
     </details>
     <p class="version">${buildInfo()} · device ${analytics.id}</p>
     <div class="update-row"><button id="upd">Check for updates</button><button id="wn">What’s new</button><span id="upd-status"></span></div>
@@ -2406,8 +2406,8 @@ async function boot() {
   window.__sky.compare = { begin: (o) => import('./gfxCompare.js').then((x) => x.begin(compareApi(), o)), result: () => import('./gfxCompare.js').then((x) => { try { const st = JSON.parse(localStorage.getItem('skywright.gfxCompare') || 'null'); return st && x.result(st); } catch { return null; } }) };
   try { if (localStorage.getItem('skywright.gfxCompare')) import('./gfxCompare.js').then((x) => x.resume(compareApi())).catch((e) => console.error('renderer comparison', e)); } catch { /* (no storage) */ }
 }
-const GFX_DIAG_MIN = 7; /* (src/gfxCompare.js DIAG_MINUTES) */
-const GFX_COMPARE_MIN = 8; // (src/gfxCompare.js MINUTES: the button's label without loading the module)
+const GFX_DIAG_MIN = 8; /* (src/gfxCompare.js DIAG_MINUTES) */
+const GFX_COMPARE_MIN = 10; // (src/gfxCompare.js MINUTES: the button's label without loading the module)
 const compareApi = () => ({ state: () => state, hint: (t) => ui.hint(t, 4000), paceMode });
 // The hangar under the splash, as its first frame will draw it: its textures and props in (up to 3 s: a slow first
 // download shows it without them, as before), the lighting baked from them, and every shader compiled on the GPU's
