@@ -287,7 +287,15 @@ const OWNED = {
     for (let r = 0; r < n; r++) for (let c = 0; c < 4; c++) { const x = F.data[r * F.w * 4 + c] >>> 0; fh[(r * 2) * 4 + c] = x & 0xffff; fh[(r * 2 + 1) * 4 + c] = x >>> 16; }
     gfx.setTexture(mi, 'tFacU', kit.data(2, n, 'rgba32f', fh), kit.near);
     const cd = new Float32Array(64 * 2 * 4); ['uRect[0]', 'uCP[0]'].forEach((k, row) => (U[k] || []).forEach((v, i) => cd.set(fit(v, 4), (row * 64 + i) * 4)));
-    gfx.setTexture(mi, 'codes', kit.data(64, 2, 'rgba32f', cd), kit.near);
+    if (o.codesPack) { /* (BLDG_PACK candidates, #642 facade cost: row 0 (rect y, rect height, cp.z, cp.w), row 1 the two tAvg texels' bytes as 16-bit halves) */
+      const pk = new Float32Array(64 * 2 * 4), av = kit.T[S.textures.tAvg].data, b = (r, i, c) => av[(r * 64 + i) * 4 + c];
+      for (let i = 0; i < 64; i++) {
+        const R = cd.subarray(i * 4, i * 4 + 4), C = cd.subarray((64 + i) * 4, (64 + i) * 4 + 4);
+        pk.set([R[1], Math.min(1, Math.max(0, R[3] - R[1])), C[2], C[3]], i * 4);
+        pk.set([b(0, i, 0) + 256 * b(0, i, 1), b(0, i, 2) + 256 * b(0, i, 3), b(2, i, 0) + 256 * b(2, i, 1), b(2, i, 2) + 256 * b(2, i, 3)], (64 + i) * 4);
+      }
+      gfx.setTexture(mi, 'codes', kit.data(64, 2, 'rgba32f', pk), kit.near);
+    } else gfx.setTexture(mi, 'codes', kit.data(64, 2, 'rgba32f', cd), kit.near);
     if (o.codesU) gfx.setParam(mi, 'codesU', 'float4', cd); /* (BLDG_CODES_U candidates: the same 128 values as a uniform array) */
     gfx.setTexture(mi, 'inst', kit.one, kit.near);
     let rec = null;
@@ -358,6 +366,20 @@ export async function runPixels(Q, { log, done }) {
   const show = (c) => { cvA.style.display = c === cvA ? 'block' : 'none'; cvB.style.display = c === cvB ? 'block' : 'none'; };
   log(`${W}x${H} (dpr ${devicePixelRatio}), pose ${POSE}: loading textures`);
   const T = await loadTextures(B, log);
+  /* second samples of the facade (#642 facade cost), only when asked for by name in ?only=: facade_p, the same wall with a
+     plain code (the composed facade's own base code, word 0's low byte: code 13 in the eye snapshot, a glass curtain wall),
+     for the plain-code candidates; facade_n, the same wall at night (uDark 1, uDay 0, the window lights' emissive 1.6 as
+     realCity.js sets it at night), both renderers fed the same values */
+  if (fac && ONLY) {
+    if (ONLY.includes('facade_p')) {
+      const F = T[fac.textures.tFacU], c0 = Math.round(fac.attrs.atl.values[0][0]), base = F.data[c0 * F.w * 4] & 255;
+      const atl = { ...fac.attrs.atl, values: fac.attrs.atl.values.map((v) => [base, ...v.slice(1)]) };
+      surfaces.push({ ...fac, name: 'facade_p', label: `facade, a plain code (${base}: the composed code ${c0}'s base)`, attrs: { ...fac.attrs, atl } });
+    }
+    if (ONLY.includes('facade_n')) surfaces.push({ ...fac, name: 'facade_n', label: 'facade at night (uDark 1, uDay 0, emissive 1.6)', uniforms: { ...fac.uniforms, uDark: 1, uDay: 0, emissive: [1.6, 1.6, 1.6] } });
+    const order = ['floor', 'facade', 'facade_p', 'facade_n'];
+    surfaces.sort((a, b) => (order.includes(a.name) ? order.indexOf(a.name) : 9) - (order.includes(b.name) ? order.indexOf(b.name) : 9));
+  }
   const CL = classicGL(cvA), glA = CL.gl;
   const gfx = await createGfx(cvB, { antialias: false, onError: () => {} });
   gfx.resize(W / devicePixelRatio, H / devicePixelRatio, { dpr: devicePixelRatio }); gfx.viewport(W, H);
