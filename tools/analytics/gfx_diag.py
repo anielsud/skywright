@@ -47,13 +47,23 @@ def key(tag, r, legacy):
 def analyse(tag, runs, carried=False):
     legacy = not any(r.get('base') for r in runs)
     bi = [i for i, r in enumerate(runs) if is_base(tag, r, legacy) and ms(r)]
-    step = before = -1
-    for k in range(1, len(bi)):
-        lo = min(ms(runs[i]) for i in bi[:k] if runs[i].get('pose') == runs[bi[k]].get('pose')) if any(runs[i].get('pose') == runs[bi[k]].get('pose') for i in bi[:k]) else None
-        if lo and ms(runs[bi[k]]) >= STEP * lo:
-            step, before = bi[k], bi[k - 1]
-            break
-    state = lambda i: ('hot' if carried else 'cool') if step < 0 else 'cool' if i <= before else 'step' if i < step else 'hot'
+    bstate, last = {}, ('hot' if carried else 'cool')
+    for i in bi:  # (each baseline against the earlier ones at its pose: STEP x over their cool level is hot; a pose's first inherits)
+        m, pose = ms(runs[i]), runs[i].get('pose')
+        same = [(ms(runs[j]), bstate[j]) for j in bi if j < i and runs[j].get('pose') == pose]
+        cool, hot = [v for v, st in same if st == 'cool'], [v for v, st in same if st == 'hot']
+        bstate[i] = last if not same else ('hot' if m >= STEP * min(cool) else 'cool') if cool else ('cool' if m <= min(hot) / STEP else 'hot')
+        last = bstate[i]
+    steps = [k for n, k in enumerate(bi) if n and bstate[k] != bstate[bi[n - 1]]]
+    def state(i):
+        if i in bstate:
+            return bstate[i]
+        a = next((bstate[j] for j in reversed(bi) if j < i), None); b = next((bstate[j] for j in bi if j > i), None)
+        if a is not None and b is not None and a != b:
+            return 'step'
+        return a or b or ('hot' if carried else 'cool')
+    step = steps[0] if steps else -1
+    before = max([j for j in bi if j < step], default=-1) if step >= 0 else -1
     rows = []
     for i, r in enumerate(runs):
         o = {'i': i, 'id': r.get('id'), 'key': key(tag, r, legacy), 'pose': r.get('pose'), 'base': is_base(tag, r, legacy), 'ms': ms(r), 'state': state(i), 'r': r}
@@ -71,7 +81,7 @@ def analyse(tag, runs, carried=False):
             o['flag'] = f'drift ({fmt(sides[0])} / {fmt(sides[1])}: no reading)'
         elif len(sides) == 1:
             o['flag'] = 'one side'
-    return {'legacy': legacy, 'step_row': step if step >= 0 else None, 'step_after': runs[before].get('id') if before >= 0 else None, 'rows': rows}
+    return {'legacy': legacy, 'steps': steps, 'step_row': step if step >= 0 else None, 'step_after': runs[before].get('id') if before >= 0 else None, 'rows': rows}
 
 
 def table(rows, A):
@@ -79,8 +89,8 @@ def table(rows, A):
     body = []
     for o in A['rows']:
         r = o['r']
-        if A['step_row'] == o['i']:
-            body.append(['--- step ---', '', ''] + [''] * len(COLS))
+        if o['i'] in A['steps']:
+            body.append([f"--- state change: {o['state']} from here ---", '', ''] + [''] * len(COLS))
         vs = 'base' if o['base'] else (f"{'+' if o['delta'] > 0 else ''}{fmt(o['delta'])} ms (x{fmt(o['ratio'])})" + (f" {o['flag']}" if o.get('flag') else '')) if 'ref' in o else '–'
         body.append([r.get('id', '?'), o['state'], vs] + [('x'.join(map(str, r[k])) if isinstance(r.get(k), list) else fmt(r.get(k))) for _, k in COLS])
     w = [max(len(str(x[i])) for x in [head] + body) for i in range(len(head))]
@@ -152,11 +162,12 @@ def report(R):
         runs = D.get('runs') or []
         if not runs:
             continue
-        c = W.get('carried') if W else carried
+        c = W.get('carried') if W else False  # (the run's own record: an old run has none, and its passes are a restart apart)
         A = AN[tag] = analyse(tag, runs, bool(c))
         if A['legacy']:
             print('(a run from before the drift-proof plan: its repeated rows taken as the baselines)')
-        print(f"step: {'after ' + A['step_after'] + ', at row ' + str(A['step_row']) + ' (' + str(runs[A['step_row']].get('id')) + ')' if A['step_row'] is not None else 'none seen'}")
+        changes = ', '.join(f"row {i} ({runs[i].get('id')}, {runs[i].get('t')} s): {A['rows'][i]['state']}" for i in A['steps'])
+        print(f"state changes: {changes or 'none seen'}")
         print()
         print(table(runs, A))
         print()

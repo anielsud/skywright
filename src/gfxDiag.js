@@ -202,16 +202,22 @@ export async function experiments(x) {
 }
 
 // ---------- reading the rows (the results screen; tools/analytics/gfx_diag.py does the same) ----------
-// state per row from the baselines' own trend: the first baseline at STEP x or more over the lowest before it marks
-// the step (rows from the baseline before it on are 'step' up to it, 'hot' after); a pass with no step is 'hot' when
-// the earlier pass ended hot (carried), else 'cool'. Each experiment against the mean of the baselines either side at
+// state per row from the baselines' own trend: a baseline STEP x or more over the cool baselines before it at its pose
+// is 'hot' (a pose's first takes the state of the baseline before it; the pass's first is 'hot' when the earlier pass
+// ended hot, carried, else 'cool'); an experiment takes its neighbouring baselines' state, 'step' when they differ;
+// every change of state is marked (steps). Each experiment against the mean of the baselines either side at
 // the same pose (one side only: that one, marked); sides that disagree by more than DRIFT: 'drift', no reading.
 export function analyse(runs, prev) {
   const ms = (r) => r?.ms_per_drawn ?? null, bi = runs.map((r, i) => (r.base && ms(r) ? i : -1)).filter((i) => i >= 0);
-  let step = -1, before = -1;
-  for (let k = 1; k < bi.length && step < 0; k++) { const lo = Math.min(...bi.slice(0, k).map((i) => ms(runs[i]))); if (ms(runs[bi[k]]) >= STEP * lo) { step = bi[k]; before = bi[k - 1]; } }
-  const carried = prev?.state === 'hot';
-  const state = (i) => (step < 0 ? (carried ? 'hot' : 'cool') : i <= before ? 'cool' : i < step ? 'step' : 'hot');
+  const carried = prev?.state === 'hot', bs = new Map(); let last = carried ? 'hot' : 'cool';
+  /* (each baseline against the earlier ones at its pose: STEP x over their cool level is hot (only hot ones known: 1 /
+     STEP under them is cool); a pose's first inherits the baseline before it) */
+  for (const i of bi) {
+    const same = bi.filter((j) => j < i && runs[j].pose === runs[i].pose), cool = same.filter((j) => bs.get(j) === 'cool').map((j) => ms(runs[j])), hot = same.filter((j) => bs.get(j) === 'hot').map((j) => ms(runs[j])), m = ms(runs[i]);
+    bs.set(i, (last = !same.length ? last : cool.length ? (m >= STEP * Math.min(...cool) ? 'hot' : 'cool') : m <= Math.min(...hot) / STEP ? 'cool' : 'hot'));
+  }
+  const steps = bi.filter((k, n) => n && bs.get(k) !== bs.get(bi[n - 1])), step = steps.length ? steps[0] : -1, before = step >= 0 ? Math.max(-1, ...bi.filter((j) => j < step)) : -1;
+  const state = (i) => { if (bs.has(i)) return bs.get(i); const a = bs.get([...bi].reverse().find((j) => j < i)), b = bs.get(bi.find((j) => j > i)); return a && b && a !== b ? 'step' : a || b || (carried ? 'hot' : 'cool'); };
   const rows = runs.map((r, i) => {
     const o = { i, id: r.id, pose: r.pose, base: !!r.base, ms: ms(r), state: state(i) };
     if (r.base || r.pose === 'route') return o;
@@ -225,7 +231,7 @@ export function analyse(runs, prev) {
     else if (sides.length === 1) o.flag = 'one side';
     return o;
   });
-  return { step_row: step >= 0 ? step : null, step_after: before >= 0 ? runs[before]?.id : null, step_t: step >= 0 ? runs[step].t ?? null : null, carried, rows };
+  return { steps, step_row: step >= 0 ? step : null, step_after: before >= 0 ? runs[before]?.id : null, step_t: step >= 0 ? runs[step].t ?? null : null, carried, rows };
 }
 
 // the results screen's tables (gfxCompare.js finished): one per pass, one row per experiment, read against its
@@ -241,6 +247,6 @@ export function resultsHtml(R, esc) {
     const warm = Wm ? `<p style="font-size:12px;opacity:.85">warm-up ${f(Wm.s)} s, ${f(Wm.rows)} rows: ${esc(Wm.state)}${Wm.step_at_s != null ? `, step at ${Wm.step_at_s} s` : ', no step seen'}${Wm.carried ? ' (hot from the pass before)' : ''}${Wm.timed_out ? ` (time limit ${Wm.limit_s} s)` : ''}</p>` : '';
     return `<h3 style="margin:14px 0 4px">${tag === 'N' ? 'New' : 'Classic (restricted to New\'s layers)'}</h3>${warm}${D.errors?.length ? `<p style="color:#f9b;font-size:12px">${esc(D.errors.join('; '))}</p>` : ''}<div style="overflow-x:auto"><table style="border-collapse:collapse;font-size:12px"><tr><th style="text-align:left">row</th><th ${cell}>t s</th><th ${cell}>state</th><th ${cell}>vs base</th>${COLS.map(([l]) => `<th ${cell}>${l}</th>`).join('')}</tr>` +
       (D.runs || []).map((r, i) => { const a = A.rows[i] || {}, vs = a.ref != null ? `${a.delta > 0 ? '+' : ''}${a.delta} ms (×${a.ratio})${a.flag ? ' ' + a.flag : ''}` : r.base ? 'base' : '–';
-        return `${A.step_row === i ? `<tr><td colspan="${COLS.length + 4}" style="color:#fc6;padding:2px 6px">— the step (slower state) from here —</td></tr>` : ''}<tr style="${r.base ? 'opacity:.75' : ''}"><td style="padding:2px 6px;border-bottom:1px solid #334;white-space:nowrap">${esc(r.id)}</td><td ${cell}>${f(r.t)}</td><td ${cell}>${f(a.state)}</td><td ${cell}>${esc(vs)}</td>${COLS.map(([, k]) => `<td ${cell}>${f(r[k])}</td>`).join('')}</tr>`; }).join('') + '</table></div>';
+        return `${(A.steps || []).includes(i) ? `<tr><td colspan="${COLS.length + 4}" style="color:#fc6;padding:2px 6px">— state change: ${esc(a.state)} from here —</td></tr>` : ''}<tr style="${r.base ? 'opacity:.75' : ''}"><td style="padding:2px 6px;border-bottom:1px solid #334;white-space:nowrap">${esc(r.id)}</td><td ${cell}>${f(r.t)}</td><td ${cell}>${f(a.state)}</td><td ${cell}>${esc(vs)}</td>${COLS.map(([, k]) => `<td ${cell}>${f(r[k])}</td>`).join('')}</tr>`; }).join('') + '</table></div>';
   }).join('') + '<p style="opacity:.7;font-size:12px">On the Mac: python3 tools/analytics/gfx_diag.py --device &lt;this device&gt;</p>';
 }
