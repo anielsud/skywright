@@ -94,7 +94,7 @@ Sizes are payload bytes. `+data` means the bytes follow, padded to 4.
 | 0x0142 | DRAWABLE_SET_MI | drawable, mi (damage swaps, LOD materials) | IMPL (`state.html`) |
 | 0x0150 | INSTANCES_CREATE | `SgInstancesCreate` (52): id, drawable, capacity, texels per record, recordsPerRow, sampler param id, count, bounds (section 8) | IMPL (`instancing.html`) |
 | 0x0151 | INSTANCES_DATA | `SgInstancesData` (12) + f32[4·texels·count]: records first … first+count-1 | IMPL |
-| 0x0152 | INSTANCES_COUNT | id, count drawn (0 … capacity; 0 = no draw) | IMPL |
+| 0x0152 | INSTANCES_COUNT | id, count drawn (0 … capacity; 0 = no draw, out of the scene: section 8) | IMPL |
 | 0x0153 | INSTANCES_DESTROY | id | IMPL |
 | 0x0154 | INSTANCES_BOUNDS | `SgInstancesBounds` (28): id, box covering every instance (drawable object space) | IMPL |
 | 0x0160 | SKIN_CREATE | `SgSkinCreate` (8): id, boneCount 1..256 (a Filament `SkinningBuffer`) | IMPL |
@@ -606,7 +606,10 @@ keeping every upload in wasm memory, about doubling memory use, so it is not rec
   instance**: `INSTANCES_CREATE` refuses one used by another drawable, and while it holds the table no other
   drawable may use it and that sampler cannot be rebound (`SG_E_IN_USE`). `INSTANCES_DATA` writes records
   `first … first+count-1` (a contiguous run: at most three sub-rectangle uploads). `INSTANCES_COUNT` sets the
-  instances drawn (0 = no draw call) without recreating anything. `INSTANCES_DESTROY` returns the drawable to
+  instances drawn (0 = no draw call; since #642 vertex cost the drawable is also out of the scene while it has none, as a hidden
+  one, `INSTANCES_CREATE` with count 0 likewise) without recreating anything. A drawable with an instanced material
+  and no set at all is drawn once, from the blank record: give it its set at once, count 0 (`src/gfx/layers/traffic.js
+  Inst`: every car model never in view was drawn so, 143 draws and 205k degenerate triangles a frame at street level). `INSTANCES_DESTROY` returns the drawable to
   one copy with the mesh's bounds; `DRAWABLE_DESTROY` is refused while it has instances. The material instance a
   set leaves (destroyed, or moved by `DRAWABLE_SET_MI`) gets a core-owned blank texel in that sampler, never the
   destroyed table: Filament resolves every sampler of an instance it draws with, and a freed texture there is a

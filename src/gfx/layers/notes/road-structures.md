@@ -88,6 +88,18 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). Three layers, o
   structures 52 MB as first written, of which the near rails 47 MB: now their colour and metalness in 4 bytes a vertex
   (about 30% less for them); the same arrays Classic uploads.
 
+## Draw distances (#642 vertex cost)
+
+- **The rails** (`layoutStructures.js RAILS`): a fine chunk's rails and sleepers are culled past 400 m (horizontally, to
+  the mesh's box: `DRAW_BOX` far). From the street pose B the rail yard west of Penn Station (one mesh, 247k triangles,
+  529k vertices, ~700 m off) was a fifth of the frame's vertex work and drew no pixel: behind the towers, and every one
+  of its triangles in the frustum under a pixel's area (`tools/gfx/vertcount.py`). Pictures with the rails hidden at A,
+  B and the route's 2 s changed no pixel past the frames' own noise. Classic still draws them: New against Classic at a
+  pose with the yard far off in view differs by those sub-pixel specks.
+- **Not done, the lamp posts** (`struct_low_inst`, one instanced draw a tile within 1 km): at A 108k triangles, 10% of
+  the vertex work; 37.6k of the biggest tile's 41.4k outside the frustum, and every one on screen under a pixel. A
+  per-block cull of the posts, or a shorter distance from high up, is the next step there.
+
 ## Traps
 
 - **An instance table belongs to one material instance.** `INSTANCES_CREATE` on a second drawable with the same material

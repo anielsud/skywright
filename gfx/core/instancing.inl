@@ -107,6 +107,7 @@ int opInstancesCreate(const uint8_t* p, uint32_t size) {
     auto& rm = C->engine->getRenderableManager(); auto ri = rm.getInstance(d->e);
     rm.setAxisAlignedBoundingBox(ri, s->bounds);
     rm.setInstanceCount(ri, h.count);
+    d->empty = h.count == 0; applyLayerMask(*d);
     return SG_OK;
 }
 
@@ -139,8 +140,10 @@ int opInstancesCount(const uint8_t* p, uint32_t size) {
     if (h.count > s->capacity) return fail(SG_E_VALUE, h.id, "INSTANCES_COUNT: %u > capacity %u", h.count, s->capacity);
     if (h.count != s->count) {
         auto& rm = C->engine->getRenderableManager();
-        rm.setInstanceCount(rm.getInstance(C->drawables.v[s->drawable].e), h.count);
+        Drawable& d = C->drawables.v[s->drawable];
+        rm.setInstanceCount(rm.getInstance(d.e), h.count);
         s->count = h.count;
+        if ((h.count == 0) != d.empty) { d.empty = h.count == 0; applyLayerMask(d); } /* (none: out of the scene, Drawable::empty) */
     }
     return SG_OK;
 }
@@ -166,6 +169,7 @@ void destroyInstances(uint32_t id, Instances* s) {
     rm.setInstanceCount(ri, 1);
     if (Mesh* m = C->meshes.get(d.mesh)) rm.setAxisAlignedBoundingBox(ri, m->aabb);
     d.instances = 0;
+    if (d.empty) { d.empty = false; applyLayerMask(d); }
     if (Mi* mi = C->mis.get(d.mi)) if (mi->instanceSet == id) releaseInstanceSampler(mi, s->samplerName); /* (before the texture goes) */
     C->engine->destroy(s->tex);
     *s = Instances{};

@@ -129,3 +129,14 @@ Parity pins: [`tools/test/parity_layers/vehicle.py`](../../../../tools/test/pari
 - **Not ported:** the cabin's night lamps (`CABIN_LAMP`) (the landing-light beams and the HUD: #642 P9, notes/effects.md), transmission /
   iridescence / normal maps (none on vehicle parts at Low), Medium and above (shadows, the reflection environment:
   Filament's own, #642 decision 1).
+- **The chase view's level** (#642 vertex cost, `vehicle.js VEH_LOD`). From the chase camera (~20 m, pose A) the Kestrel's
+  60.5k triangles were 26k of its 32k on screen under a pixel's area (`tools/gfx/vertcount.py`): each shades whole 2 x 2
+  quads of a 3,000-7,700-instruction fragment program, and hiding the vehicle saved 6-8 ms on the tablet in both renderers
+  (Classic draws the same meshes). Each batch's mesh now carries a second index after its own (`lodIndicesOf`: every
+  part's triangles simplified to within 6 mm with meshoptimizer, across attribute seams with the normal and uv weighed in;
+  the vertices kept), 33.8k triangles in all, 60 ms at build; the drawable draws it while 6 mm is under half a pixel from
+  the camera (drawing-buffer height and fov, 10% hysteresis), never in the hangar, option a, or for an evicted or
+  broken-off part. On screen at A: 31.8k -> 17.3k triangles, 25.9k -> 11.4k of them under a pixel; 49.6k -> 24.8k
+  vertices. Chosen by pictures (New against New, zoomed): 1 cm with a low normal weight (9.6k triangles) smudged the tail
+  stripe and lost the wing's panel lines; 6 mm with 0.05 shows nothing past the strobes' noise. The diagnostics' 'A / B
+  vehicle full detail' rows time it on the tablet.

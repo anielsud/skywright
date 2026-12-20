@@ -43,7 +43,9 @@ export const ROAD_FORM = 'road_low_marks_vl', ROAD_V = 'road_low_marks_vlp_vl';
 const ROAD_OLD = { [ROAD_FORM]: 'road_low_marks', [ROAD_V]: 'road_low_marks_vlp' }; /* (GROUND.old's: the game's before) */
 const tarmacOut = (v) => (GROUND.old ? ROAD_OLD[v ? ROAD_V : ROAD_FORM] : v ? ROAD_V : ROAD_FORM);
 /* (the carriageway's drawables shown: off only for the renderer diagnostics' "B hide roads" row, src/gfxDiag.js) */
-export const ROADS = { on: true };
+/* (plain: the carriageway's triangles drawn with the alleys' instance (road_low_vl: the same triangles, no record reads in
+   its vertex stage, no markings): the renderer diagnostics' 'roads plain' rows, #642 vertex cost) */
+export const ROADS = { on: true, plain: false };
 const FADE_N = 12; // (runtime.js FADE_N: a fading chunk's steps; c.gfStep >= FADE_N is its own look)
 const ID = 'world.layout.group', LAY = BITS.world | BITS.ground; /* (the ground's stats class, as terrain and tiles: there is no BITS.layout) */
 const NEAR = SAMPLER.make({ min: 'nearest', mag: 'nearest' });
@@ -281,6 +283,9 @@ class Sink {
         const old = [R.tmi, R.vmi]; R.told = GROUND.old; R.tmi = g.createInstance(this.ctx.M[tarmacOut(false)]); R.vmi = g.createInstance(this.ctx.M[tarmacOut(true)]); R.tok = this.tparams(R);
         if (R.tdraw) g.setMaterial(R.tdraw, R.tmi); if (R.vdraw) g.setMaterial(R.vdraw, R.vmi);
         for (const mi of old) { this.kit.forget(mi); Promise.resolve().then(() => g.destroyInstance(mi)); } }
+      if (R.tmi && !!R.tplain !== ROADS.plain) { /* (ROADS.plain: the diagnostics' plain program on the carriageway, and back) */
+        R.tplain = ROADS.plain; const pm = ROADS.plain ? this.inst('alley', R.step, this.outOf('alley', R.step, null)).mi : null;
+        if (R.tdraw) g.setMaterial(R.tdraw, pm || R.tmi); if (R.vdraw) g.setMaterial(R.vdraw, pm || R.vmi); }
       if (R.tmi && !R.tok) R.tok = this.tparams(R);
       else if (R.tmi && (this.n & 31) === 0) this.tparams(R); /* (now and then: a uniform the game changed) */
       for (const d of R.draws) { const v = !!(on && okOf(d, R)); if (all || v !== d.sent) { ids.push(d.id); vis.push(v); d.sent = v; } }
