@@ -113,3 +113,9 @@ Same layer and records; what the second buildings port added and the traps it me
   side's (not grounding a part over another part's footprint, or not building an outline its parts repeat): it changes
   Classic's picture and the setbacks tapes (`base` is taped), so it is its own change. Low tiles
   (the city worker's cells) and skyline blocks carry no ranks.
+- **Draw order: nearest box first** (#642). Filament sorts opaque draws of one priority by a coarse log2 bucket of the
+  distance to the drawable's box centre, then by material, so the low tile the camera stands in (centre hundreds of
+  metres off) drew after the tiles beyond it: at street level (the diagnostics' pose B) 0.93 of the screen shaded for
+  nothing (`tools/gfx/fragcount.py`). Each drawable now gets a priority in the world channel from the camera's distance
+  to the nearest point of its box (0 inside, then doubling rings from 64 m: `nearPri`), sent when it changes;
+  `NEAR_FIRST.on = false` puts Filament's order back (the diagnostics' 'B centre order' row).

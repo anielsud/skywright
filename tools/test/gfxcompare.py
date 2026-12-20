@@ -190,11 +190,11 @@ async def diag_checks(a, cdp, res, orig, now, txt, checks, logs):
         checks.append((f'diagnostics {t}: every experiment drew frames', not thin, f'under 5 drawn: {thin}' if thin else f"drawn {min((r.get('drawn') or 0) for r in runs) if runs else 0}+ each"))
         for r in runs:
             print(f"  {t} {r['id']:<28} drawn {r.get('drawn_fps')} fps ({r.get('ms_per_drawn')} ms), page {r.get('fps')}, JS {r.get('js_p50')}, skipped {r.get('skipped')}, declined {r.get('declined')}, up/fr {r.get('up_per_frame')}, canvas {r.get('canvas')}", flush=True)
-    for t in ('N', 'C'):  # (G1: the drift-proof plan: a warm-up, baselines between the rows, every row read against them)
+    for t in ('N', 'C'):  # (G1: a warm-up till the city is loaded, baselines between the rows, every row read against them)
         D = (P.get(t) or {}).get('diag') or {}
         W, A = D.get('warm') or {}, D.get('analysis') or {}
-        print(f"  {t} warm-up: {W.get('s')} s, {W.get('rows')} rows, {W.get('state')}, step at {W.get('step_at_s')}, timed out {W.get('timed_out')}, carried {W.get('carried')}; baselines {W.get('baselines')}", flush=True)
-        checks.append((f'diagnostics {t}: a warm-up with a state', W.get('state') in ('cool', 'hot') and (W.get('rows') or 0) >= 1, json.dumps({k: W.get(k) for k in ('state', 's', 'rows', 'step_at_s', 'timed_out', 'carried')})))
+        print(f"  {t} warm-up: {W.get('s')} s, {W.get('rows')} rows, {W.get('state')}, loaded at {W.get('loaded_at_s')} s, timed out {W.get('timed_out')}; baselines {W.get('baselines')}", flush=True)
+        checks.append((f'diagnostics {t}: a warm-up with a state', W.get('state') in ('loading', 'loaded') and (W.get('rows') or 0) >= 1, json.dumps({k: W.get(k) for k in ('state', 's', 'rows', 'loaded_at_s', 'timed_out')})))
         rows = [o for o in A.get('rows') or [] if not o.get('base') and o.get('pose') != 'route']
         noref = [o['id'] for o in rows if o.get('ref') is None]
         checks.append((f'diagnostics {t}: every experiment read against a neighbouring baseline', bool(rows) and not noref, f'no baseline beside: {noref}' if noref else f"{len(rows)} rows, {sum(1 for o in rows if o.get('sides') == 2)} with both sides"))

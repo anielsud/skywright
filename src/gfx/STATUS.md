@@ -512,3 +512,35 @@ runs; both loops written out: 2.7), town tarmac 13 -> 1.6 with its lane loop wri
 draws it yet). Fixed here: the cut-out walls' atlases at 2x anisotropy at Low, as Classic (were 8x). **Tablet-pending:**
 everything else (`python3 gfx/test/materials/serve.py --bench pixels`, then `http://<this Mac's IP>:8080/` on the
 tablet, hands-off).
+
+### Shaded fragments at the diagnostics' poses, and the step (2026-12-19, #642)
+
+`tools/gfx/fragcount.py` counts, deterministically on the Mac, the fragments each renderer shades (passed the depth
+test, so shaded on an early-z GPU) per family and per material at poses A and B, Classic restricted to New's layers
+(1920x934, NYC Low, scene loaded). Fragments per screen pixel:
+
+| | A Classic | A New before | A New now | B Classic | B New before | B New now |
+|---|---|---|---|---|---|---|
+| all | 2.03 | 2.06 | 1.75 | 1.69 | 1.75-2.48 | 1.57 |
+| city | 1.62 | 1.66 | 1.33 | 1.50 | 1.61-2.06 | 1.43 |
+| ground | 0.10 | 0.06 | 0.06 | 0.15 | 0.10 | 0.10 |
+
+- **Street-level cause:** Filament sorts opaque draws of one channel and priority by a 10-bit bucket of the distance to
+  each drawable's box CENTRE (log2, two steps per octave), then by material. The big low tile the camera stands in
+  has its centre hundreds of metres off, so it fell in a bucket with the tiles beyond it and drew after them: at B,
+  eight farther tiles shaded 0.93 of the screen that the near tile then covered. Classic (three: material, then depth)
+  draws it first. The city pixels are facade pixels (18.5 ms a screen on the tablet), so New's ~0.15-0.55 extra
+  screens are ~3-10 ms of the 12 ms city gap at B. Fixed: `buildings.js` gives every city drawable a priority (world
+  channel, 0-7) from the camera's distance to the nearest point of its box (0 inside, doubling rings from 64 m), sent
+  only when it changes (`NEAR_FIRST`). New now shades fewer fragments than Classic at both poses.
+- **The step** (~45-60 s into each pass on the tablet, both renderers): the tall building groups beyond 2 km of the
+  start are built after the flight starts (`realCity.js` tallLater, one at a time on the one city-worker lane), and
+  until each is in, its area is drawn by the far city's flat-colour boxes (`far_city_low`, no texture). At pose A
+  before (53 groups queued): 1.58 fragments per pixel of far boxes, 0.73 of the screen; after: the same pixels shaded
+  by `building_low` (1.33). A constant-colour screen costs 0.3 ms on the tablet, a facade screen 18.5: ~+24 ms, the
+  30 -> 60 ms step. Not the facade photos: they load at boot, and the repaint changes no size, format, mips or
+  program. Not a load-order bug either: the loaded city is what play costs; the early frames are the cheap picture.
+- **The diagnostic waits for it**: `gfxDiag.js` `cityLoaded` (no tall group queued, building or arriving, no skyline
+  block pending, World.later empty) ends the warm-up; each row records `loaded` and `tall_q`, its state is
+  'loading' / 'loaded' (no cool / hot heuristic); New's B has a 'B centre order' row (NEAR_FIRST off) to measure the
+  fix on the tablet; the frame-policy rows are dropped (answered: dmxvay41e).

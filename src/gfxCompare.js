@@ -255,7 +255,7 @@ async function runPass(api, st, P, ctx) {
     if (!diagRun) { W.phase = 'hot'; out.hot = await hotHold(S, isNew, prevHot(st), alive, setText); note(st, `${P.tag} hot hold: ${out.hot.state} after ${out.hot.s} s`); }
     const player = api.paceMode(), segs = diagRun ? [] : player === 'off' ? [['P', 'off']] : [['P', player], ['O', 'off']];
     out.seg = {};
-    if (DG) { S.pacer.mode = 'off'; try { out.diag = await DG.experiments({ S, F, route, fly, W, ctx, R, isNew, up, setText, alive, ids, prev: prevState(st) }); } finally { S.pacer.mode = player; } }
+    if (DG) { S.pacer.mode = 'off'; try { out.diag = await DG.experiments({ S, F, route, fly, W, ctx, R, isNew, up, setText, alive, ids }); } finally { S.pacer.mode = player; } }
     for (const [k, mode] of segs) {
       if (k !== 'P') { fly.mode = 'hold'; W.phase = 'hold'; setText('back to the start'); const t1 = performance.now(); while (performance.now() - t1 < REHOLD_S * 1000) { alive(); await frames(); } }
       S.pacer.mode = mode; fly.seg = k; fly.pace = mode; setText(`flying the route 0 of ${Math.round(route.T)} s (pacing ${mode})`);
@@ -302,14 +302,6 @@ async function hotHold(S, isNew, carried, alive, setText) {
   }
   out.s = Math.round((performance.now() - t0) / 1000);
   return out;
-}
-
-// the diagnostic's earlier pass (the run's last finished one): the state its last row was in, if it ended under 2
-// minutes ago (the device still hot from it: gfxDiag.js's warm-up then needs no step of its own)
-function prevState(st) {
-  const p = Object.values(st.passes || {}).filter((q) => q?.diag?.ended).pop(); if (!p) return null;
-  const rows = p.diag.analysis?.rows || [], last = rows[rows.length - 1];
-  return Date.now() - p.diag.ended < 120e3 && last ? { state: last.state, ended: p.diag.ended } : null;
 }
 
 // the parity layers' prep (both modes), each awaited in turn, PREP_MS at most each (one that runs long is let go on
@@ -432,7 +424,7 @@ class Watch {
 const note2 = (st, line) => { const s = load(); if (!s || s.id !== st.id || s.done) return; note(s, line); save(s); };
 
 // ---------- Classic restricted to New's layers (see the top) ----------
-async function restrictClassic(F, ids, specs) {
+export async function restrictClassic(F, ids, specs) {
   const S = window.__sky, T3 = S.THREE, SP = specs.layers || {}, want = new Set(ids), keep = new Set(ids);
   const allParts = Object.entries(SP).filter(([id, v]) => v.owner && want.has(id)).map(([id, v]) => ({ id, owner: v.owner, keep: (0, eval)(v.keep) }));
   let parts = allParts;
@@ -489,7 +481,7 @@ async function restrictClassic(F, ids, specs) {
 // Seventh Avenue at 42nd
 const LL = { a1: [40.7549, -73.9840], b1: [40.7654, -73.9764], a2: [40.7563, -73.9868] };
 const V = 55, LOW = 35, HIGH = 150, INTO_PARK = 150, G = 9.81;
-function makeRoute(w) {
+export function makeRoute(w) {
   const meta = w.real?.meta; if (!meta) throw new Error('no real-world data for the route');
   const P = (k) => toLocal(meta, LL[k][0], LL[k][1]);
   const a1 = P('a1'), b1 = P('b1'), a2 = P('a2'); let d = [b1[0] - a1[0], b1[1] - a1[1]]; { const l = Math.hypot(...d); d = [d[0] / l, d[1] / l]; }
@@ -531,7 +523,7 @@ function makeRoute(w) {
   return { T, where, yaw, rollSign, info };
 }
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');
-function pose(ac, route, t, still) {
+export function pose(ac, route, t, still) {
   const q = route.where(t);
   _e.set(Math.atan(q.climb), route.yaw(q), q.bank * route.rollSign, 'YXZ');
   ac.x.set(q.x, q.y, q.z); ac.q.setFromEuler(_e);
