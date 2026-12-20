@@ -374,7 +374,7 @@ OWNED.hangar = function (S, A, kit, gfx, mi) {
   return { attrs };
 };
 const KIND = { test_flat_opaque: 'flat', hangar_low: 'hangar', hangar_low_floor: 'hangar', building_low: 'building', building_low_fdd: 'building', building_low_dd: 'building', building_low_cu: 'building', building_low_dd_cu: 'building', terrain_low: 'ground', terrain_low_rot: 'ground', terrain_low_layout: 'ground',
-  street_low_walk: 'street', street_low_walkfade: 'street', street_low_tarmac: 'street', street_low_tarmac_loop: 'street' };
+  street_low_walkfade: 'street', street_low_tarmac: 'street', street_low_tarmac_loop: 'street' };
 const kindOf = (name) => KIND[name] || [['facade_lean', 'lean'], ['road_low', 'road'], ['terrain_low', 'ground'], ['street_low', 'street'], ['building_low', 'building']].find(([p]) => name.startsWith(p))?.[1] || null;
 /* the build side's cut of a composed wall (#642 facade composed, candidate BLDG_PIECE): the screen quad cut at the
    boundaries the composed path tests (ly = gH, gH + band; tv = -0.12, 0 with a top line; the bay lines in the ground floor

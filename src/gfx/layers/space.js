@@ -13,7 +13,7 @@ import { FOG } from '../../shaders.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'world.space.sheet': ['cloudsea_low'],
+  'world.space.sheet': [{ output: 'cloudsea_low', needs: ['air'] }],
 };
 
 export const ID = 'world.space.sheet';

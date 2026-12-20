@@ -30,8 +30,8 @@ import { ROAD_U } from '../../roadSurface.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'world.roadGroup.ribbons': ['street_low_tarmac_vl', 'street_low_tarmac_vl_lamp', 'street_low_walk_lean_cut', 'street_low_walk_lean_lamp_cut', 'street_low_shoulder_vl', 'path_low_vl', 'terrain_low_layout_lean_nc', 'terrain_low_layout_lean', 'terrain_low_layout_lean_m', 'terrain_low_layout_lean_s', 'terrain_low_layout_lean_f', { output: 'terrain_low_layout', warm: false }],
-  'airport.road': ['street_low_tarmac_vl', 'street_low_tarmac_vl_lamp'],
+  'world.roadGroup.ribbons': [{ output: 'street_low_tarmac_vl', needs: ['unlit'] }, { output: 'street_low_tarmac_vl_lamp', needs: ['lamps'] }, { output: 'street_low_walk_lean_cut', needs: ['city', 'unlit'] }, { output: 'street_low_walk_lean_lamp_cut', needs: ['city', 'lamps'] }, 'street_low_shoulder_vl', 'path_low_vl', { output: 'terrain_low_layout_lean_nc', needs: ['!city', '!rock'] }, { output: 'terrain_low_layout_lean', needs: ['!city', '!rock'] }, { output: 'terrain_low_layout_lean_m', needs: ['!city', '!rock'] }, { output: 'terrain_low_layout_lean_s', needs: ['!city', '!rock'] }, { output: 'terrain_low_layout_lean_f', needs: ['!city', 'rock'] }, { output: 'terrain_low_layout', warm: false }],
+  'airport.road': [{ output: 'street_low_tarmac_vl', needs: ['unlit'] }, { output: 'street_low_tarmac_vl_lamp', needs: ['lamps'] }],
 };
 
 export const ID = 'world.roadGroup.ribbons';

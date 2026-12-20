@@ -263,8 +263,13 @@ from space (the planet below the horizon in `world.sky`, `world.space.sheet`). N
   skirts); the sites as Classic uploads them (stunt park 25k triangles, water park 18k, pad 4k, marina up to 159k with its
   boats, the statue 91k, the cables 3.3k lines).
 - **Every tier**: New made at Low, Medium, High and Ultra at all four maps: the new layers made at every one; Medium and
-  up log three layer failures that main logs too (`world.airportLOD`, `world.radar`: `map` of undefined;
-  `world.flora.group`: `instanceCount` of null).
+  up logged three layer failures (`world.airportLOD`, `world.radar`: `map` of undefined; `world.flora.group`:
+  `instanceCount` of null), none at Low on any map. They now fail soft with one console warning each (warm trim,
+  2026-12-20): above Low the trees draw their Low far form for the impostor chunks (no near star impostors: Flora
+  makes `nearImp` and the 4-spoke `g4` form at Low only), and the airport's buildings (the terminal shell, its far
+  form, the parked planes' mid and far stand-ins, the radar) are left out, since their lean atlas (`m._A`) exists only
+  at Low; the parked planes, beacon, sock, signs, board and fence still draw. The Medium port has to give those
+  meshes a non-lean building material.
 
 ## Per-frame cost of the JavaScript round the core
 
@@ -481,20 +486,43 @@ Every layer declares the outputs it can ever draw (`OUTPUTS`, static data; LAYER
 `gfx/core/warm.inl`). The core's first-draw ledger counts any (material, variant) first drawn after loading with no
 warm draw: exact, no timing. The hangar job's New step fails unless it is 0.
 
-- **Declared:** 73 layers, 124 programs (output x variant; 4 crew outputs skinned too). 2 baked outputs no layer
-  declares: `street_low_tarmac`, `street_low_walk`. GROUND.old's programs before are declared `warm: false`.
+- **Declared:** 73 layers, 115 programs (output x variant; the 4 crew outputs skinned only: every figure is skinned).
+  No baked output is undeclared: `street_low_walk` is gone, `street_low_tarmac` is a bench candidate (the tarmac row's
+  reference). GROUND.old's programs before, the facades' diagnostics and what a layer obtains but can never draw are
+  declared `warm: false`.
+- **Trimmed (warm trim, 2026-12-20):** each entry says when it can be drawn (`maps`, `tiers`, `needs`: LAYERS.md
+  "Warm-up"), decided from the code that picks it, and only those are warmed. Programs warmed at Low, before -> after:
+  the hangar's boot 27 -> 19 (the tunnel's outputs now warm behind its own opening screen: 17, 2 of them new); a
+  flight 117 on every map -> NYC 78-80, Islands 52 (boat) to 65 (plane), Canyon 50 (car) to 64, Lauterbrunnen 60 (car)
+  to 64. The first-draw count stays 0 (the extended session: every map by day and night, a crash, rain, storm and
+  snow, a plane, a boat and a car, a vehicle switch, the walker, the edge of space, the tunnel; and one flight each
+  at Medium, High and Ultra). Programs linked (`loadtime.py`, NYC noon, the Kestrel): the hangar 31 -> 23, flying
+  127-129 -> 90-91. Mac, throttle 4x, interleaved runs, load average 13-35: start to hangar 9.1-9.6 -> 8.6-9.3 s,
+  start of the flight to flying 21.4-29.6 -> 20.8-25.8 s: within the noise (Chrome on the Mac links in parallel).
+  Tablet, estimated at 75-130 ms a program serial: about 0.6-1 s off the boot and 3-5 s off an NYC flight's loading,
+  more on the other maps (50-65 programs wanted where 117 were); not measured.
 - **Before** (the per-layer warm draws, the ledger on; one session: the hangar, NYC noon with a Viper crash and a boom,
   dusk, night with the lights, Islands in a Speedboat and at night, Canyon, Lauterbrunnen at dusk, the hangar and the
   tunnel): 110 first draws in play, 57 distinct outputs, 9 to 19 each flight: the hangar's own 11 (all of them: the
   splash went before its materials had loaded), the vehicle's outputs every flight, damaged buildings' and the
   far city's, the detail ground's lean outputs, water, the trees' impostors and canopy, smoke, decks, clouds, lamps.
 - **After:** 0 in the same session, at every tier (Low to Ultra, NYC). Warmed and never drawn by the end of it: 43
-  (mostly damage, night and vehicle-kind outputs this session did not reach; `maps` / `tiers` in `OUTPUTS` can trim them).
+  (mostly damage, night and vehicle-kind outputs this session did not reach). Note: that session's settings had no
+  `v: 2`, so main.js reset its tier to auto (High on the Mac): its "Low" figures were High's. After the trim, at Low:
+  19 warmed and never drawn over the extended session, each reachable (the PR lists why).
 - **Load time** (M1 Pro, CPU throttle 4x, New at Low, NYC noon, 2 runs each; load average 7-16): start to hangar
   6.3-6.5 s before, 8.8-9.3 s after (programs linked by then: 4 before, 29 after); start of the flight to flying
   19.4-25.9 s before, 25.7-30.8 s after (programs linked: 74-88, 123). A second launch with the same profile is no
   cheaper in either (ANGLE's cache on Metal: no measurable help). Tablet, estimated: 75-130 ms a program serial, so
   the hangar boot about +2-3 s and the flight's start about +4-8 s (from ~21 s); not measured.
+- **The pace** (warm draws a frame; `window.__skyWarmPerFrame` sets it for a measurement, not a player switch). Mac,
+  headless Chrome (it exposes `KHR_parallel_shader_compile`, so Filament compiles asynchronously), throttle 4x, NYC,
+  2 runs each, load average 14-200: the warm phase took 8.7-9.9 s at 1 a frame, 6.4-7.7 s at 4, 3.0-3.2 s at 16, with
+  the page's frames 220-460 ms apart through it at every pace and the longest 0.7-1.1 s at every pace; start of the
+  flight to flying 21-26, 20.6-21.2 and 19.8-20.8 s. On the Mac the phase is bound by frames, not by compiles. On the
+  tablet each program is 75-130 ms on the driver's thread whatever the pace, so 16 a frame would hold one frame for
+  1.2-2 s; the default stays 4 until the tablet's own numbers (try 4, 8 and 16: the paint step's time and its longest
+  frame).
 - **Unverified:** the tablet (no run). The ledger tracks GL programs; a driver that builds more per program (ANGLE's
   Metal pipeline per vertex layout and blend, an Adreno recompile on state) is below it. On the Mac a warm draw on the
   core's own vertex layout left the real first draw at 0.3 ms (`prewarm.html?warm=1`).

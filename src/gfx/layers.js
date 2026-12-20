@@ -79,6 +79,33 @@ export function registerLayer(def) {
 }
 export const layerDefs = () => [...DEFS.values()];
 
+/* What an entry's needs are read against (src/gfx/LAYERS.md "Warm-up"): facts of the flight, known when its layers are
+   made (time of day and weather are fixed per World; the World and the vehicle are built). The world's facts are here; a
+   layer module adds its own with registerFacts((globals, add) => ...), add(name, true or false). A need is a fact's
+   name, '!name' its negation. A fact nobody stated holds: a need nothing answers is warmed, never skipped. */
+const FACTS = [];
+export function registerFacts(fn) { FACTS.push(fn); }
+export function warmFacts(globals) {
+  const f = new Map(), add = (k, v) => f.set(k, !!v), F = globals.flight, W = F?.world;
+  if (W) {
+    const lk = W.lightsK ?? 0, wx = W.W || {}, storm = (wx.dark || 0) > 0 || (wx.storm || 0) > 0; /* (lightning lights a stormy World again: both sides of every switch) */
+    add('city', W.loc?.city); add('rock', W.detailU?.rockK?.value?.w > 0); add('reef', W.loc?.waterReef);
+    add('shore', W.shoreWater?.children?.some((o) => o.isMesh)); add('falls', W.falls?.falls?.length > 0); add('streams', W.streams);
+    add('rockveg', (W.flora?.groups || []).some((g) => g?.rock)); add('crowd', W.crowd?.on);
+    add('lamps', lk > 0.29 || storm); add('unlit', lk < 0.31 || storm); /* (street lamps: ROAD_U.rLamp = smoothstep(0.3, 0.55, lightsK), world.js applyLighting) */
+    add('lights', W.night || (wx.dark || 0) > 0.5 || storm); /* (the night lights: W.lightsMat, the cars' lamps) */
+    add('bday', lk < 0.1 || storm); add('bnight', (lk > 0.02 && lk < 0.99) || storm); add('bdark', lk > 0.9 || storm); add('bnotday', lk > 0.02 || storm); /* (buildings.js day / night / dark: 0.06 and 0.97, with hysteresis) */
+    add('navnight', (W.scene?.userData?.nightK ?? 1) > 0.001); add('cover', (wx.cover || 0) > 0.01 || (W.cover || 0) > 0.01);
+    add('rain', (wx.rain || 0) > 0); add('snow', (wx.snow || 0) > 0);
+  }
+  for (const fn of FACTS) { try { fn(globals, add); } catch (e) { console.warn('warm-up facts: ' + (e?.message || e)); } }
+  return f;
+}
+const holds = (facts, n) => { const neg = n[0] === '!', k = neg ? n.slice(1) : n; return !facts.has(k) ? true : facts.get(k) !== neg; };
+const variantBits = (o) => (o.variants || ['plain']).reduce((b, v) => b | WARM[v], 0);
+/* the warm-up's pace: warm draws a drawn frame (0: the core's own, 4). A measurement sets window.__skyWarmPerFrame (tools); not a player switch */
+export const WARM_PACE = { perFrame: 0 };
+
 export class Layers {
   constructor(gfx, { materialDir = MATERIAL_DIR } = {}) {
     this.gfx = gfx; this.materialDir = materialDir;
@@ -165,20 +192,30 @@ export class Layers {
   // only these layers shown (tools/test/parity.py); the rest hidden
   only(ids) { const want = new Set(ids); for (const id of DEFS.keys()) this.show(id, want.has(id)); }
 
-  /* the declared outputs of a layer for this map and tier (the manifest's entry), or null: not converted */
+  /* a layer's declared outputs (its manifest entry, every one: what ctx.material allows), or null: not converted */
+  declOf(id) { return this.manifest?.layers?.[id]?.outputs || null; }
+  /* the declared outputs of a layer that this map, tier and flight can draw (its entries whose maps, tiers and needs
+     hold), or null: not converted */
   outputsOf(id, globals = this.globals) {
-    const L = this.manifest?.layers?.[id]; if (!L) return null;
-    const map = globals?.flight?.cfg?.location ?? null, tier = globals?.tier ?? null;
-    return L.outputs.filter((o) => (!o.maps || !map || o.maps.includes(map)) && (!o.tiers || !tier || o.tiers.includes(tier)));
+    const L = this.declOf(id); if (!L) return null;
+    const map = globals?.flight?.cfg?.location ?? null, tier = globals?.tier ?? globals?.flight?.world?.qName ?? null, facts = this.factsOf(globals);
+    return L.filter((o) => (!o.maps || !map || o.maps.includes(map)) && (!o.tiers || !tier || o.tiers.includes(tier)) && (!o.needs || o.needs.every((n) => holds(facts, n))));
   }
-  /* a view's layers are being made: load every output they declare and warm-draw each (material, variant) once */
+  /* the facts an entry's needs are read against (warmFacts), made once per flight or scene */
+  factsOf(globals) {
+    const key = globals?.flight || globals?.scene || null;
+    if (this.factKey !== key || !this.facts) { this.factKey = key; this.facts = warmFacts(globals || {}); }
+    return this.facts;
+  }
+  /* a view's layers are being made: load every output they can draw here and warm-draw each (material, variant) once */
   warmView(globals) {
-    this.globals = globals; if (!this.manifest) return;
+    this.globals = globals; this.facts = null; if (!this.manifest) return;
     const want = new Map();
     for (const def of DEFS.values()) {
-      if (!def.views.includes(globals.view) && !(globals.view === 'hangar' && def.views.includes('tunnel'))) continue; /* (the tunnel opens from the hangar with no loading screen: warmed with it) */
-      for (const o of this.outputsOf(def.id, globals) || []) if (o.warm !== false) want.set(o.output, (want.get(o.output) || 0) | (o.variants || ['plain']).reduce((b, v) => b | WARM[v], 0));
+      if (!def.views.includes(globals.view)) continue;
+      for (const o of this.outputsOf(def.id, globals) || []) if (o.warm !== false) want.set(o.output, (want.get(o.output) || 0) | variantBits(o));
     }
+    this.lastWarm = { view: globals.view, map: globals.flight?.cfg?.location ?? null, outputs: want.size, programs: [...want.values()].reduce((n, b) => n + (b & WARM.plain ? 1 : 0) + (b & WARM.skinned ? 1 : 0), 0), facts: Object.fromEntries(this.facts || []) };
     for (const [name, bits] of want) this.warmOne(name, this.materialDir, bits);
   }
   warmOne(name, dir, bits) {
@@ -186,21 +223,25 @@ export class Layers {
     const url = new URL(name + '.filamat', dir).href, had = this.warmed.get(url) || 0, add = bits & ~had;
     if (!add) return;
     this.warmed.set(url, had | add); this.pending++;
-    this.material(name, dir, this.pin).then((material) => { this.gfx.warmMaterials([{ material, variants: add }]); }, () => {}).finally(() => this.pending--);
+    this.material(name, dir, this.pin).then((material) => { this.gfx.warmMaterials([{ material, variants: add }], globalThis.__skyWarmPerFrame ?? WARM_PACE.perFrame); }, () => {}).finally(() => this.pending--);
   }
-  /* ctx.material's check: a declared layer may obtain only what it declared; every output obtained is warmed */
+  /* ctx.material's check: a declared layer may obtain only what it declared (all of it, whatever this flight can draw);
+     what it obtains is warmed only if this flight can draw it (its entry's maps, tiers and needs) */
   declared(id, name, dir) {
     let o = this.obtained.get(id); if (!o) this.obtained.set(id, (o = new Set())); o.add(name);
-    const outs = this.outputsOf(id);
-    if (!outs && dir === this.materialDir && this.manifest) this.compat.add(id); /* (a layer with no OUTPUTS obtaining a game output: the jobs list it) */
-    if (outs && dir === this.materialDir && !outs.some((x) => x.output === name)) {
+    const all = this.declOf(id);
+    if (!all && dir === this.materialDir && this.manifest) this.compat.add(id); /* (a layer with no OUTPUTS obtaining a game output: the jobs list it) */
+    if (!all) { this.warmOne(name, dir, WARM.plain); return; } /* (the compatibility path) */
+    if (dir !== this.materialDir) return;
+    if (!all.some((x) => x.output === name)) {
       const msg = `render core layer ${id}: output ${name} is not in its OUTPUTS (src/gfx/LAYERS.md "Warm-up")`;
       this.refused.push({ id, name });
       if (this.strict) throw new Error(msg);
-      console.error(msg);
+      console.error(msg); this.warmOne(name, dir, WARM.plain); return;
     }
-    if (outs?.find((x) => x.output === name)?.warm === false) return; /* (declared, not warmed: a diagnostic's output) */
-    this.warmOne(name, dir, WARM.plain);
+    const e = this.outputsOf(id)?.find((x) => x.output === name);
+    if (!e || e.warm === false) return; /* (declared, but not drawable on this flight (its needs) or a diagnostic's only: not warmed) */
+    this.warmOne(name, dir, variantBits(e));
   }
   /* true while the loading screen should wait: outputs still loading, or warm draws still queued in the core */
   get warming() { if (this.pending > 0) return true; const w = this.gfx.warmInfo(); return !!w && w.queued > 0; }

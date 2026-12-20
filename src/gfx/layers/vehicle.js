@@ -24,14 +24,41 @@
 // game). Which patches it has decides the material's feature flags; a hook this layer doesn't know is reported once.
 // Name: F.ac.root, the Classic owner.
 import * as THREE from 'three';
-import { registerLayer, ORDER, BITS } from '../layers.js';
+import { registerLayer, registerFacts, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
 import { MeshoptSimplifier as MS } from '../../../vendor/addons/meshopt_simplifier.module.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'F.ac.root': ['vehicle_low', 'vehicle_low_blend', 'vehicle_low_a', 'vehicle_low_clip', 'vehicle_lamp_low', 'vehicle_low_l0', 'vehicle_low_l8', 'vehicle_low_blend_l0', 'vehicle_low_clip_l0', 'vehicle_low_add_l0'],
+  'F.ac.root': [{ output: 'vehicle_low', needs: ['veh:vehicle_low'] }, { output: 'vehicle_low_blend', needs: ['veh:vehicle_low_blend'] }, { output: 'vehicle_low_a', needs: ['veh:vehicle_low_a'] }, { output: 'vehicle_low_clip', needs: ['veh:vehicle_low_clip'] }, { output: 'vehicle_lamp_low', needs: ['veh:vehicle_lamp_low'] }, { output: 'vehicle_low_l0', needs: ['veh:vehicle_low_l0'] }, { output: 'vehicle_low_l8', needs: ['veh:vehicle_low_l8'] }, { output: 'vehicle_low_blend_l0', needs: ['veh:vehicle_low_blend_l0'] }, { output: 'vehicle_low_clip_l0', needs: ['veh:vehicle_low_clip_l0'] }, { output: 'vehicle_low_add_l0', needs: ['veh:vehicle_low_add_l0'] }],
 };
+
+/* #642 D1: the flight's vehicle facts for the warm-up (layers.js warmFacts): veh:<output> for every output this vehicle can
+   be drawn with, read from its own materials by makeInstance's choice (pickMat): its batches (mode b, the vehicle's
+   livery bucket), every mesh under its root drawn by itself (mode a, or clip; hidden ones too: flames, discs, debris), the
+   copies a flight makes (a scorched or retracted part is a clone that keeps no livery hook: blended and clipped _l0, and
+   vehicle_low_a for any dented or broken part). No batch yet: no facts (every output warmed). Also its kind: air (wings,
+   a rotor, jets or rockets: it can climb to space and dive past Mach 0.86), hud, streaks, boatfx, beams, spot */
+registerFacts((G, add) => {
+  const F = G.flight, ac = F?.ac; if (!ac?.root) return;
+  const parts = ac.parts || [], eng = (k) => parts.some((p) => p.d?.engine?.type === k);
+  add('air', ac.isHeli || ac.isRocket || eng('jet') || eng('rocket') || parts.some((p) => p.d?.cat === 'wing') || !(ac.isCar || ac.isBoat || ac.isBike));
+  let hud = false; ac.root.traverse((o) => { if (o.isMesh && o.material?.isShaderMaterial && o.material.uniforms?.uLad) hud = true; }); add('hud', hud);
+  add('streaks', F.streaks); add('boatfx', F.boatFx); add('beams', F.nav?.beams?.length > 0); add('spot', F.nav?.spot);
+  const B = ac.batch; if (!B?.batches) return;
+  const out = new Set(['vehicle_low_a', 'vehicle_lamp_low']), lm = liveryMax(B.batches.map((b) => b.material));
+  for (const b of B.batches) out.add(MAT_OUTPUT[pickMat(b.material, 'b', lm)]);
+  ac.root.traverse((o) => {
+    if (!o.isMesh && !o.isPoints && !o.isLine) return;
+    for (const m of [].concat(o.material || [])) {
+      if (!m) continue;
+      for (const k of [pickMat(m, 'a'), pickMat(m, 'b', lm), m.clippingPlanes?.length ? pickMat(m, 'clip') : null]) if (k) out.add(MAT_OUTPUT[k]);
+      if (m.transparent) out.add(m.blending === THREE.AdditiveBlending ? 'vehicle_low_add_l0' : 'vehicle_low_blend_l0');
+    }
+  });
+  if (ac.hasRetract) { out.add('vehicle_low_clip_l0'); out.add('vehicle_low_clip'); }
+  for (const k of Object.values(MAT_OUTPUT)) add('veh:' + k, out.has(k));
+});
 
 export const ID = 'F.ac.root';
 export const VEH = { mode: 'b' }; // 'b': part table, one draw per batch; 'a': one drawable per part (the measurement)
@@ -243,14 +270,20 @@ export function liveryMax(materials) { let n = 0; for (const m of materials) { c
 // program, the bucket for that (setup). Not per batch: Filament breaks ties between coplanar surfaces of a vehicle (the
 // Dragonfly's body is two) by material, so two opaque programs in one vehicle changed which surface showed. Left out
 // (the parked aircraft, the boats): the 24-layer program as before.
+// which of setup's materials a three material is drawn with (V.mats' key), by mode and livMax as makeInstance
+export function pickMat(m, mode, livMax) {
+  const { U, f } = harvest(m), blend = !!m.transparent || f.nav, livN = f.livery ? liveryN(U) : 0;
+  const opaque = livMax === undefined ? 'opaque' : !livMax ? 'l0' : livMax <= 8 ? 'l8' : 'opaque';
+  const add = blend && m.blending === THREE.AdditiveBlending && !livN;
+  return add ? 'addL0' : blend ? (livN ? 'blend' : 'blendL0') : mode === 'clip' ? (livN ? 'clip' : 'clipL0') : mode === 'a' ? 'a' : livN > (livMax ?? 24) ? 'opaque' : opaque;
+}
+export const MAT_OUTPUT = { opaque: 'vehicle_low', blend: 'vehicle_low_blend', a: 'vehicle_low_a', clip: 'vehicle_low_clip', lamp: 'vehicle_lamp_low', l0: 'vehicle_low_l0', l8: 'vehicle_low_l8',
+  blendL0: 'vehicle_low_blend_l0', clipL0: 'vehicle_low_clip_l0', addL0: 'vehicle_low_add_l0' };
 export function makeInstance(ctx, m, own, mode, livMax) {
   const V = S0(ctx), g = ctx.gfx, { U, f, src } = harvest(m);
   const blend = !!m.transparent || f.nav;
   const livN = f.livery ? liveryN(U) : 0;
-  const opaque = livMax === undefined ? V.mats.opaque : !livMax ? V.mats.l0 : livMax <= 8 ? V.mats.l8 : V.mats.opaque;
-  const add = blend && m.blending === THREE.AdditiveBlending && !livN;
-  const mi = ctx.instance(add ? V.mats.addL0 : blend ? (livN ? V.mats.blend : V.mats.blendL0) : mode === 'clip' ? (livN ? V.mats.clip : V.mats.clipL0) : mode === 'a' ? V.mats.a
-    : livN > (livMax ?? 24) ? V.mats.opaque : opaque);
+  const mi = ctx.instance(V.mats[pickMat(m, mode, livMax)]);
   const canv = [];
   const tex = (name, t) => { if (t) { g.setTexture(mi, name, coreTexture(ctx, t, own), samplerOf(t)); g.setParam(mi, MAPS[name], 'mat3', texMatrix(t)); if (t.isCanvasTexture || t.image?.getContext) canv.push({ t, ver: t.version }); } else { g.setTexture(mi, name, V.white, SAMPLER.make()); g.setParam(mi, MAPS[name], 'mat3', IDENT); } };
   const real = (t) => (t && !t.userData?.neutral ? t : null);

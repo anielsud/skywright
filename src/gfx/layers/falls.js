@@ -15,8 +15,8 @@ import { setLiteFogParams, cachedParams } from './liteFog.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'world.streams.group': ['stream_low'],
-  'world.falls.group': ['fall_low', 'fall_low_mist'],
+  'world.streams.group': [{ output: 'stream_low', needs: ['streams'] }],
+  'world.falls.group': [{ output: 'fall_low', needs: ['falls'] }, { output: 'fall_low_mist', needs: ['falls'] }],
 };
 
 const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };

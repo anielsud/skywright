@@ -34,7 +34,7 @@ import { RISE } from '../../farCanopy.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'world.flora.group': ['veg_low', 'veg_low_rock', 'octimp_low', 'octimp_low_solid', 'impcap_low', 'impsup_low'],
+  'world.flora.group': ['veg_low', { output: 'veg_low_rock', needs: ['rockveg'] }, { output: 'octimp_low', tiers: ['low'] }, 'octimp_low_solid', 'impcap_low', 'impsup_low'],
   'canopy': ['canopy_low'],
 };
 
@@ -271,7 +271,8 @@ function impChunks(S, ctx, on) {
     let st = S.chunks.get(key);
     if (st && st.ch !== ch) { dropChunk(S, ctx, st); st = null; }
     if (!st) { st = { ch, mat: S.mats.octimp_low_solid, mesh: S.diamond, subs: [] }; S.chunks.set(key, st); }
-    const B = ch.B, n = B.g4.instanceCount;
+    const B = ch.B, n = (B.g4 || B.g).instanceCount; /* (no g4 above Low: the Low look's far form from the chunk's own count; ported for Low only, #642) */
+    if (!B.g4 && !S.warnedTier) { S.warnedTier = true; console.warn('render core: the trees are ported for Low only: their Low look at this tier (#642)'); }
     impSet(S, ctx, st, B, n, B.g.attributes.iPos.version, B.g.boundingSphere);
     const lo = fl.loCut.value, band = fl.band.value;
     for (const u of st.subs) {

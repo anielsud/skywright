@@ -87,7 +87,7 @@ export class Packet {
   /* raw bytes (any typed array / ArrayBuffer view), padded to 4; little-endian hosts only, as is the wasm heap */
   bytes(view) { const b = view instanceof Uint8Array ? view : new Uint8Array(view.buffer, view.byteOffset, view.byteLength); const n = b.byteLength, p = (n + 3) & ~3; this.ensure(p); this.u8.set(b, this.at); this.u8.fill(0, this.at + n, this.at + p); this.at += p; return this; }
   /* f32 matrices straight from a Float32Array (fast path for transforms) */
-  f32block(fa, offset, count) { this.ensure(4 * count); new Float32Array(this.buf, this.at, count).set(fa.subarray(offset, offset + count)); this.at += 4 * count; return this; }
+  f32block(fa, offset, count) { this.ensure(4 * count); new Float32Array(this.buf, this.at, count).set(fa.subarray ? fa.subarray(offset, offset + count) : fa.slice(offset, offset + count)); this.at += 4 * count; return this; } /* (a plain array too: a throw here leaves the record open) */
   /* the trail, oldest first: [{ op: 'MESH_DATA', tag }] */
   trail() { const out = [], n = Math.min(this.nrec, TRAIL); for (let i = this.nrec - n; i < this.nrec; i++) { const k = i % TRAIL; out.push({ op: OP_NAME[this.trailOp[k]] || '0x' + this.trailOp[k].toString(16), tag: this.trailTag[k] }); } return out; }
   finish() { this.dv.setUint32(0, MAGIC, true); this.dv.setUint16(4, VERSION, true); this.dv.setUint16(6, 0, true); this.dv.setUint32(8, this.at, true); this.dv.setUint32(12, this.records, true); return this.u8.subarray(0, this.at); }

@@ -35,7 +35,7 @@ import { core } from '../mode.js';
    tunnel opens from the hangar with no loading screen: the hangar's warm-up warms the tunnel's outputs too (layers.js) */
 export const OUTPUTS = {
   'tunnel-set': ['hangar_low', 'hangar_low_blend', 'hangar_flat_low'],
-  'tunnel.model': ['vehicle_low', 'vehicle_low_blend', 'vehicle_low_a', 'vehicle_low_clip', 'vehicle_lamp_low', 'vehicle_low_l0', 'vehicle_low_l8', 'vehicle_low_blend_l0', 'vehicle_low_clip_l0', 'vehicle_low_add_l0'],
+  'tunnel.model': ['vehicle_low', 'vehicle_low_blend', { output: 'vehicle_low_a', warm: false }, 'vehicle_low_clip', { output: 'vehicle_lamp_low', warm: false }, 'vehicle_low_l0', 'vehicle_low_l8', 'vehicle_low_blend_l0', 'vehicle_low_clip_l0', 'vehicle_low_add_l0'],
   'tunnel-flow': ['tunnel_flow_low', 'tunnel_cone_low'],
 };
 

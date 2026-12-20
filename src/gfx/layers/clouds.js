@@ -27,7 +27,7 @@ import { SKY_LUT } from '../../sky.js';
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
   'world.clouds.mesh': ['cloud_low'],
-  'world.deck': ['deck_low'],
+  'world.deck': [{ output: 'deck_low', needs: ['cover'] }],
 };
 
 export const ID = 'world.clouds.mesh';

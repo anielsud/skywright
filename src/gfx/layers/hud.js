@@ -18,7 +18,7 @@ import { hudOverlayOn, HUD_GREEN_OUT } from '../../liveHud.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'F.hud': ['hud_low'],
+  'F.hud': [{ output: 'hud_low', needs: ['hud'] }],
 };
 
 export const ID = 'F.hud';

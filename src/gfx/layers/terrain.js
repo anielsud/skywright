@@ -28,9 +28,9 @@ import { kitFor, terrainParams, groundOutputs, groundPick, terrainNeed, boxOfGeo
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other). warm: false: GROUND.old's
    outputs, the programs before, drawn only by that diagnostic switch: declared, not warmed */
 export const OUTPUTS = {
-  'world.terrain': ['terrain_low_layout_lean_nc', 'terrain_low_layout_lean', 'terrain_low_layout_lean_m', 'terrain_low_layout_lean_s', 'terrain_low_layout_lean_f', { output: 'terrain_low_layout', warm: false }],
-  'world.patch': ['terrain_low_layout_lean_nc', 'terrain_low_layout_lean', 'terrain_low_layout_lean_m', 'terrain_low_layout_lean_s', 'terrain_low_layout_lean_f', { output: 'terrain_low_layout', warm: false }],
-  'world.detail': ['terrain_low_detail_lean', 'terrain_low_detail_lean_m', 'terrain_low_detail_lean_s', 'terrain_low_detail_lean_f', { output: 'terrain_low_detail', warm: false }],
+  'world.terrain': [{ output: 'terrain_low_layout_lean_nc', needs: ['!city', '!rock'] }, { output: 'terrain_low_layout_lean', needs: ['!rock'] }, { output: 'terrain_low_layout_lean_m', needs: ['!rock'] }, { output: 'terrain_low_layout_lean_s', needs: ['!rock'] }, { output: 'terrain_low_layout_lean_f', needs: ['rock'] }, { output: 'terrain_low_layout', warm: false }],
+  'world.patch': [{ output: 'terrain_low_layout_lean_nc', needs: ['!city', '!rock'] }, { output: 'terrain_low_layout_lean', needs: ['!rock'] }, { output: 'terrain_low_layout_lean_m', needs: ['!rock'] }, { output: 'terrain_low_layout_lean_s', needs: ['!rock'] }, { output: 'terrain_low_layout_lean_f', needs: ['rock'] }, { output: 'terrain_low_layout', warm: false }],
+  'world.detail': [{ output: 'terrain_low_detail_lean', needs: ['!rock'] }, { output: 'terrain_low_detail_lean_m', needs: ['!rock'] }, { output: 'terrain_low_detail_lean_s', needs: ['!rock'] }, { output: 'terrain_low_detail_lean_f', needs: ['rock'] }, { output: 'terrain_low_detail', warm: false }],
 };
 
 const F32 = (slot, off = 0, stride = 12) => ({ slot, type: 'f32x3', buffer: slot === 'position' ? 0 : 1, offset: off, stride });

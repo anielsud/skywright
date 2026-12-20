@@ -25,7 +25,7 @@ import { setLiteFogParams, cachedParams } from './liteFog.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'world.water': ['water_low', 'water_low_reef', 'water_low_shore', 'water_low_shore_reef', 'water_low_vdepth', 'water_low_vdepth_reef'],
+  'world.water': [{ output: 'water_low', needs: ['!reef'] }, { output: 'water_low_reef', needs: ['reef'] }, { output: 'water_low_shore', needs: ['!reef', 'shore'] }, { output: 'water_low_shore_reef', needs: ['reef', 'shore'] }, { output: 'water_low_vdepth', needs: ['!reef'] }, { output: 'water_low_vdepth_reef', needs: ['reef'] }],
 };
 
 export const ID = 'world.water';

@@ -29,7 +29,7 @@ import { kitFor } from './groundKit.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'world.sky': ['sky_lut', 'sky_low', 'sky_low_space'],
+  'world.sky': ['sky_lut', 'sky_low', { output: 'sky_low_space', needs: ['air'] }],
 };
 
 export const ID = 'world.sky';
