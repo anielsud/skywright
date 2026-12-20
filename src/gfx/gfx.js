@@ -7,7 +7,7 @@ const MAGIC = 0x31504753, VERSION = 1;
 export const OP = {
   MESH_CREATE: 0x0101, MESH_DATA: 0x0102, MESH_DESTROY: 0x0103,
   TEXTURE_CREATE: 0x0110, TEXTURE_DATA: 0x0111, TEXTURE_DESTROY: 0x0112, TEXTURE_MIPMAPS: 0x0113,
-  MATERIAL_CREATE: 0x0120, MATERIAL_PARAM: 0x0121, MATERIAL_COMPILE: 0x0122, MATERIAL_DESTROY: 0x0123,
+  MATERIAL_CREATE: 0x0120, MATERIAL_PARAM: 0x0121, MATERIAL_COMPILE: 0x0122, MATERIAL_DESTROY: 0x0123, MATERIAL_WARM: 0x0124, LOAD_PHASE: 0x0125, /* #642 D1 */
   MI_CREATE: 0x0130, MI_PARAM: 0x0131, MI_TEXTURE: 0x0132, MI_STATE: 0x0133, MI_DESTROY: 0x0134,
   DRAWABLE_CREATE: 0x0140, DRAWABLE_DESTROY: 0x0141, DRAWABLE_SET_MI: 0x0142,
   INSTANCES_CREATE: 0x0150, INSTANCES_DATA: 0x0151, INSTANCES_COUNT: 0x0152, INSTANCES_DESTROY: 0x0153, INSTANCES_BOUNDS: 0x0154,
@@ -49,6 +49,8 @@ const CULL = { none: 0, back: 1, front: 2, both: 3 };
 const DEPTH_FUNC = { lequal: 0, less: 1, gequal: 2, greater: 3, equal: 4, notequal: 5, always: 6, never: 7 };
 const TRANSPARENCY = { default: 0, twoPassesTwoSides: 1, twoPassesOneSide: 2 };
 /* C2h: Material::compile variant bits (Filament's UserVariantFilterBit); 0 = all */
+/* #642 D1: a program variant key (gfx/core/warm.inl): what makes a distinct GL program for one material here */
+export const WARM = { plain: 1, skinned: 2 };
 export const VARIANT = { directionalLighting: 0x01, dynamicLighting: 0x02, shadowReceiver: 0x04, skinning: 0x08, fog: 0x10, vsm: 0x20, ssr: 0x40, stereo: 0x80, motionVectors: 0x100 };
 /* Filament's limit on manual instancing (RenderableManager MAX_INSTANCE_COUNT; INTERFACE.md section 8): the core refuses an
    instance set of more, and that drawable then draws nothing. A layer that can pass it splits its set over several drawables
@@ -329,6 +331,31 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     /* pre-warm (C2h): compile the material's programs ahead of its first draw; answered by a 'compiled' event.
        variants: VARIANT bits to include (0 = all); high: Filament's HIGH priority queue */
     compileMaterial(material, { variants = 0, high = false } = {}) { P.begin(OP.MATERIAL_COMPILE, high ? 1 : 0).u32(material).u32(variants).end(); },
+    /* #642 D1 warm-up (gfx/core/warm.inl): one warm draw per (material, variant) on the next drawn frames, perFrame a
+       frame (0: the core's 4). items: [{ material, variants: WARM bits }] */
+    warmMaterials(items, perFrame = 0) {
+      P.begin(OP.MATERIAL_WARM, 0, 8 + 8 * items.length).u32(items.length).u32(perFrame);
+      for (const it of items) P.u32(it.material).u32(it.variants);
+      P.end();
+    },
+    /* the loading phase (on from create): a (material, variant) first drawn while it is on counts as warmed */
+    loadPhase(on) { P.begin(OP.LOAD_PHASE).u32(on ? 1 : 0).end(); },
+    /* the warm-up's state and the first-draw ledger: { loading, queued, drawn, pairs, inLoading, unwarmed, skipped,
+       list: [{ material, variant, frame }] } (unwarmed: first draws after loading with no warm draw: must stay 0) */
+    warmInfo(cap = 1024) {
+      if (dead) return null;
+      const ptr = M._malloc(4 * (8 + 3 * cap));
+      try {
+        const n = call(() => M._sg_warm_info(ptr, 8 + 3 * cap)) >>> 0, u = new Uint32Array(M.HEAPU8.buffer, ptr, 8 + 3 * n), list = [];
+        for (let i = 0; i < n; i++) list.push({ material: u[8 + 3 * i], variant: u[9 + 3 * i] === 2 ? 'skinned' : 'plain', frame: u[10 + 3 * i] });
+        return { loading: !!u[0], queued: u[1], drawn: u[2], pairs: u[3], inLoading: u[4], unwarmed: u[5], skipped: u[7], list };
+      } finally { M._free(ptr); }
+    },
+    /* the ledger's marks by material id (bits 0-1 warmed plain / skinned, 4-5 drawn plain / skinned): what was warmed and never drawn */
+    warmMarks(cap = 4096) {
+      if (dead) return null;
+      const ptr = M._malloc(cap); try { const n = call(() => M._sg_warm_marks(ptr, cap)) >>> 0; return M.HEAPU8.slice(ptr, ptr + n); } finally { M._free(ptr); }
+    },
     destroyMaterial(id) { P.begin(OP.MATERIAL_DESTROY).u32(id).end(); params.delete(id); ids.material.release(id); },
     createInstance(material) { const id = ids.mi.alloc(); P.begin(OP.MI_CREATE).u32(id).u32(material).end(); miMaterial.set(id, material); return id; },
     /* values: number | array | typed array; type: a PARAM name ('float4', 'mat4', ...) */

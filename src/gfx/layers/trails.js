@@ -7,12 +7,16 @@
 //   New          this module: one drawable each over a mesh of the same size (trail_blend_low, trail_add_low: 1 px lines
 //                as Classic's), the vertices the build side wrote sent while it shows (the used range only: the wake's
 //                draw range), the opacity when it changes
-// Warm draw: each drawable shown for WARM drawn frames from create with nothing drawn (an empty range is no draw: a
-// degenerate triangle / line of the first vertex), so its program is linked at load.
+// Its programs are in OUTPUTS: linked at the loading screen by the warm-up (src/gfx/LAYERS.md).
 import { registerLayer, ORDER, BITS } from '../layers.js';
+/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
+export const OUTPUTS = {
+  'F.boatFx.mesh': ['trail_blend_low'],
+  'F.streaks.lines': ['trail_add_low'],
+};
 
 export const WAKE = 'F.boatFx.mesh', STREAKS = 'F.streaks.lines';
-const WARM = 4;
 const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 
 // the object's vertices in trail_low's layout: position, colour as rgba (rgb + 1)
@@ -26,7 +30,7 @@ function make(ctx, o, mat, lines) {
   ctx.gfx.drawOrder(d, ORDER.transparent, { blendOrder: o.renderOrder * 2, globalBlend: true });
   if (m.polygonOffset) ctx.gfx.setState(mi, { polygonOffset: [m.polygonOffsetFactor, m.polygonOffsetUnits] });
   ctx.gfx.setParam(mi, 'trail', 'float4', [m.opacity ?? 1, m.fog === false ? 0 : 1, 0, 0]);
-  return { o, mesh, mi, d, col, ci, n, lines, vis: true, cnt: -1, op: m.opacity, warm: WARM };
+  return { o, mesh, mi, d, col, ci, n, lines, vis: true, cnt: -1, op: m.opacity };
 }
 const layer = (id, find, mat, lines) => registerLayer({
   id, views: ['flight'], order: ORDER.transparent, bits: BITS.world,
@@ -43,8 +47,7 @@ const layer = (id, find, mat, lines) => registerLayer({
       if (count !== T.cnt) { g.drawRange(T.d, 0, count); T.cnt = count; }
       if (o.material.opacity !== T.op) { T.op = o.material.opacity; g.setParam(T.mi, 'trail', 'float4', [T.op, o.material.fog === false ? 0 : 1, 0, 0]); }
     }
-    const warm = T.warm > 0; if (warm) T.warm--;
-    const v = on || warm; if (v !== T.vis) { g.visibility([T.d], v); T.vis = v; }
+    const v = on; if (v !== T.vis) { g.visibility([T.d], v); T.vis = v; }
   },
 });
 layer(WAKE, (F) => F?.boatFx?.mesh, 'trail_blend_low', false);

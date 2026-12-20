@@ -9,15 +9,19 @@
 //                onBeforeRender called (as three would) and its values sent when they changed; the ladder and tape
 //                textures once, the canvas again when its version moved. From the cockpit (liveHud.js hudOverlayOn) it
 //                draws last (the overlay channel) with the depth test off and the overlay's values, as renderHudOverlay
-// Warm draw: shown for WARM drawn frames from create at zero size. Name: F.hud (the glass is part of Classic's
+// Its program is in OUTPUTS (the warm-up, src/gfx/LAYERS.md). Name: F.hud (the glass is part of Classic's
 // F.ac.root; the vehicle layer leaves ShaderMaterials out).
 import * as THREE from 'three';
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
 import { hudOverlayOn, HUD_GREEN_OUT } from '../../liveHud.js';
+/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
+export const OUTPUTS = {
+  'F.hud': ['hud_low'],
+};
 
 export const ID = 'F.hud';
-const WARM = 4;
 const ZERO = new Float32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
 const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 const isHud = (o) => o.isMesh && o.material?.isShaderMaterial && !!o.material.uniforms?.uLad;
@@ -49,13 +53,12 @@ registerLayer({
     const ac = ctx.flight?.ac; if (!ac) throw new Error('no vehicle');
     ctx.mat = await ctx.material('hud_low');
     const shared = new Map(); ctx.texOf = (t) => { let id = shared.get(t); if (!id) shared.set(t, (id = tex(ctx, t))); return id; };
-    ctx.H = { ac, items: new Map(), warm: WARM, frames: 0, ms: 0, uploads: 0 };
+    ctx.H = { ac, items: new Map(), frames: 0, ms: 0, uploads: 0 };
   },
   update(ctx, { camera }) {
     const H = ctx.H, g = ctx.gfx, ac = ctx.flight?.ac, t0 = performance.now();
     if (ac !== H.ac) return; /* (a new vehicle: a new flight, the layer made again) */
     if ((H.frames & 15) === 0) ac.root.traverse((o) => { if (isHud(o) && !H.items.has(o)) H.items.set(o, item(ctx, o)); });
-    const warm = H.warm > 0; if (warm) H.warm--;
     const rs = rendererStub(), ds = [], vs = [], xs = [], M = [];
     for (const [o, it] of H.items) {
       const on = ctx.on && !!o.parent && shown(o);
@@ -70,7 +73,7 @@ registerLayer({
         const t = U.uDyn.value; if (t.version !== it.ver) { it.ver = t.version; g.uploadImage(it.dyn, t.image); g.generateMipmaps(it.dyn); H.uploads++; }
         o.updateMatrixWorld(); xs.push(it.d); M.push(...o.matrixWorld.elements);
       }
-      const v = on || warm; if (v !== it.vis) { ds.push(it.d); vs.push(v); it.vis = v; }
+      const v = on; if (v !== it.vis) { ds.push(it.d); vs.push(v); it.vis = v; }
     }
     if (xs.length) g.xformList(xs, new Float32Array(M));
     if (ds.length) g.visibility(ds, vs);

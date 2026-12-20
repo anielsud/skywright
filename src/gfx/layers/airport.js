@@ -18,6 +18,14 @@ import * as THREE from 'three';
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { kitFor } from './groundKit.js';
 import { stdLayout, stdParams, whiteOf, indexOf, boxOf, Inst, lampParams } from './traffic.js';
+/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
+export const OUTPUTS = {
+  'airport.ground': ['inst_std_low'],
+  'airport.lights': ['lamp_pts_low'],
+  'world.papi': ['lamp_pts_low'],
+  'world.rabbit': ['lamp_pts_low'],
+};
 
 export const GROUND = 'airport.ground', LIGHTS = 'airport.lights', PAPI = 'world.papi', RABBIT = 'world.rabbit';
 const IDENT = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);

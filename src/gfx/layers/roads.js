@@ -24,9 +24,15 @@
 // triangles at Lauterbrunnen) -> terrain_low_layout's lean outputs, picked per mesh by its box (groundKit.js groundPick).
 // Also here: airport.road (below), the airport's landside road. Not here: the rail line (no place has one today).
 import { registerLayer, ORDER, BITS } from '../layers.js';
-import { kitFor, groundParams, vals, warmUp, warmStep, terrainParams, groundOutputs, groundPick, terrainNeed } from './groundKit.js';
+import { kitFor, groundParams, vals, terrainParams, groundOutputs, groundPick, terrainNeed } from './groundKit.js';
 import { SAMPLER } from '../gfx.js';
 import { ROAD_U } from '../../roadSurface.js';
+/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
+export const OUTPUTS = {
+  'world.roadGroup.ribbons': ['street_low_tarmac_vl', 'street_low_tarmac_vl_lamp', 'street_low_walk_lean_cut', 'street_low_walk_lean_lamp_cut', 'street_low_shoulder_vl', 'path_low_vl', 'terrain_low_layout_lean_nc', 'terrain_low_layout_lean', 'terrain_low_layout_lean_m', 'terrain_low_layout_lean_s', 'terrain_low_layout_lean_f', { output: 'terrain_low_layout', warm: false }],
+  'airport.road': ['street_low_tarmac_vl', 'street_low_tarmac_vl_lamp'],
+};
 
 export const ID = 'world.roadGroup.ribbons';
 const LAY = BITS.world | BITS.ground, NEAR = SAMPLER.make({ min: 'nearest', mag: 'nearest' });
@@ -67,11 +73,9 @@ registerLayer({
        its box as the patch's own (groundKit.js groundPick); meshed only off a city) */
     if (RB.skirt && !W.loc.city) { const outs = groundOutputs(SKIRT), sm = await Promise.all(outs.map((o) => ctx.material(o)));
       ctx.R.SK = { mis: new Map(outs.map((o, i) => { const mi = g.createInstance(sm[i]); g.setState(mi, { polygonOffset: [RB.skirt.polygonOffsetFactor ?? -1, RB.skirt.polygonOffsetUnits ?? -1] }); terrainParams(ctx.kit, mi, RB.skirt); return [o, mi]; })), used: new Set() }; }
-    ctx.R.warm = warmUp(g, kinds.flatMap((k) => M[k].mis), ORDER.ground, BITS.world);
   },
   update(ctx) {
     const R = ctx.R, g = ctx.gfx;
-    if (R.warm && !warmStep(g, R.warm)) R.warm = null;
     for (const t of R.G.userData.tiles) {
       if (!t.built) continue;
       let r = R.tiles.get(t);
@@ -99,7 +103,7 @@ registerLayer({
   },
   dispose(ctx) {
     const R = ctx.R; if (!R) { ctx.kit?.release(); return; }
-    const g = ctx.gfx; if (R.warm) warmStep(g, R.warm, true);
+    const g = ctx.gfx;
     for (const r of R.tiles.values()) for (const it of r.items.values()) drop(ctx, it);
     for (const k in R.M) for (const mi of R.M[k].mis) { ctx.kit.forget(mi); g.destroyInstance(mi); }
     if (R.SK) for (const mi of R.SK.mis.values()) { ctx.kit.forget(mi); g.destroyInstance(mi); }

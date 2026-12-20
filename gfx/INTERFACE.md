@@ -33,6 +33,8 @@ no-op (Filament maps no buffer on Emscripten).
 | `sg_occ_info(out, cap)` | The last frame's occlusion pass (#642, `OCC_*`): out[0..7] = on, candidates, occluders drawn, corners, pixels, drawables tested, occluded, n; then n words (drawable id, bit 31 = occluded). Returns n. For checks and diagnostics, not per frame | IMPL (`order.html`) |
 | `sg_rank_info(out, cap)` | The last drawn frame's ranked near-first order (#642 city order, `DRAW_BOX` cull + near first): out[0..3] = ranked, slots used, ranked past the last slot, n; then n pairs (drawable id, slot), nearest first. Returns n. For checks and diagnostics, not per frame | IMPL (`order.html`) |
 | `sg_split_info(out)` | The last drawn frame's near split (#642 near split, `DRAW_PARTS`): out[0..3] = drawables split, parts drawn, their triangles, part renderables made. Returns the drawables split. For checks and diagnostics | IMPL (`order.html`) |
+| `sg_warm_info(out, cap)` | The warm-up and the first-draw ledger (#642 D1): out[0..7] = loading phase on, warm draws queued, warm draws drawn, (material, variant) pairs drawn for real, of them first drawn while loading, first drawn after loading with no warm draw (must stay 0), n, warm draws skipped (already drawn); then n triples (material, variant, frame) of those un-warmed first draws. Returns n | IMPL (`prewarm.html?warm=1`) |
+| `sg_warm_marks(out, cap)` | The ledger's marks (#642 D1), one byte per material id from 0: bits 0-1 warmed plain / skinned, bits 4-5 drawn plain / skinned. Returns how many were written. For the report of what was warmed and never drawn | IMPL |
 | `sg_city_lod(x, y, z, groups, shadows, force)`, `sg_city_lod_out()` | The city's distance levels for the camera at (x, y, z) (#642, `LOD_*`, section 7), now: the caller's group count and shadow switch (the gate's inputs), force 1 to work them out whatever the gate says. Returns the answer's length in int32 words, the answer at `sg_city_lod_out()` until the next call. Synchronous because the game reads the answer back at once; flush the packet first (gfx.js `cityLod` does) | IMPL (`order.html`) |
 | `sg_destroy()` / `sg_web_destroy()` | Full teardown in dependency order, then `Engine::destroy`; the web form also releases the context | IMPL |
 | (internal) `sg_platform_*` | `sg_platform.h`: the platform layer tells the core about context loss and gives it a program counter and a GPU timer. Not exported to JS, not part of the game's interface | IMPL (web) |
@@ -80,6 +82,8 @@ Sizes are payload bytes. `+data` means the bytes follow, padded to 4.
 | 0x0121 | MATERIAL_PARAM | `SgParamBind` (12) + name: binds a caller param id (< 256) to a declared parameter | IMPL |
 | 0x0122 | MATERIAL_COMPILE | `SgMaterialCompile` (8): material, variant bits to include (0 = all); flags bit 0 = high priority. Pre-warm (`Material::compile`), event `SG_EV_COMPILED` (section 6) | IMPL |
 | 0x0123 | MATERIAL_DESTROY | id | IMPL (`lifecycle.html`) |
+| 0x0124 | MATERIAL_WARM | `SgMaterialWarm` (8) + `SgWarmItem` (8) x count: count, warm draws a drawn frame (0 = 4); per item material, variant bits (`SG_WARM_PLAIN` 1, `SG_WARM_SKINNED` 2). The warm-up (#642 D1): section 6 "Warm-up" | IMPL (`prewarm.html?warm=1`) |
+| 0x0125 | LOAD_PHASE | `SgLoadPhase` (4): loading phase on (1) or off (0); on from create. The first-draw ledger: section 6 "Warm-up" | IMPL (`prewarm.html?warm=1`) |
 | 0x0130 | MI_CREATE | id, material | IMPL |
 | 0x0131 | MI_PARAM | `SgMiParam` (12) + values: mi, param id, type, count | IMPL (float3/float4 exercised; the other types IMPL-U) |
 | 0x0132 | MI_TEXTURE | mi, sampler param id, texture, sampler bits | IMPL (C2: checks 2D vs array sampler, filterability) |
@@ -319,6 +323,23 @@ keeping every upload in wasm memory, about doubling memory use, so it is not rec
     materials, effects, the skinned variant of skinned materials) belongs in the loading-screen set; anything
     else costs one 75-130 ms hitch, best taken at a menu or transition by warm-drawing it there. The tablet
     itself was not measured.
+- **Warm-up** (`MATERIAL_WARM`, `LOAD_PHASE`, `sg_warm_info`; `gfx/core/warm.inl`, #642 D1). What the Recommendation
+  above asks, done by the core in one record. A program is one (material, variant): every owned material is unlit and
+  the views have no shadows, fog, post-processing or depth prepass, so the only variant bit our draws set is
+  skinning (`SG_WARM_PLAIN`, `SG_WARM_SKINNED`); render state, instancing and the vertex layout do not make a new GL
+  program. Each item queues one warm draw per variant: on the next drawn frames, `perFrame` at a time, a renderable of
+  3 vertices at the origin (no area, no fragment) with every vertex slot declared, on a material instance of the
+  core's own with a 1x1 texture in every sampler (2D or 2D array), unculled, layer 1, one identity bone for
+  `SG_WARM_SKINNED`; gone after the frame is drawn. A pair already drawn is skipped. `SG_WARM_SKINNED` of a material
+  built with `variantFilter: [ skinning ]` is refused (`SG_E_VALUE`): drawing it would be a Filament abort. **The
+  ledger:** on every drawn frame each shown drawable whose (material instance, skinned) is new to it is looked at once,
+  and its pair's first draw recorded: while `LOAD_PHASE` is on it counts as warmed (behind the loading screen); after,
+  a pair with no warm draw before it is counted and listed (`sg_warm_info`). It counts a shown drawable whether or not
+  Filament's culling then drops it, so the count does not depend on where the camera looked. A material destroyed and
+  made again is new programs: its ledger starts again. Measured by `prewarm.html?warm=1` (salted set, M1 Pro,
+  extension hidden as on the tablet): 16 warm draws, 4 a frame, linked 16 programs in 4 frames of 10-13 ms; then the
+  16 materials' first real frame (a quad of another vertex layout) took 0.3 ms and linked nothing, against 128-133 ms
+  for 8 cold ones.
 - **Render state** (`MI_STATE`, C2) maps to `MaterialInstance::setCullingMode / setDepthWrite /
   setDepthCulling / setDepthFunc / setColorWrite / setPolygonOffset / setTransparencyMode / setDoubleSided /
   setMaskThreshold`. Only the fields whose `mask` bit is set apply; the record is validated whole first, so a

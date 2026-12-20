@@ -61,6 +61,16 @@ export const core = {
   // null if the core is not up. picturesBusy: one is waiting (main.js draws the hangar's frame meanwhile: they are drawn in it)
   picture(job) { return this.loop ? this.loop.picture(job) : Promise.resolve(null); },
   picturesBusy() { return !!this.loop?.picturesBusy(); },
+  /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): warming, while the loading screen should wait (outputs loading or
+     warm draws queued); loading(on), the loading phase (a first draw outside it with no warm draw is counted by the core,
+     gfx.warmInfo); settle(), a promise: the core up and the current view's warm-up done (at most limitMs) */
+  get warming() { return !!this.loop?.layers.warming; },
+  get warmLine() { const w = this.loop?.gfx.warmInfo(); return w ? `(${w.drawn + w.skipped} of ${w.drawn + w.skipped + w.queued})` : ''; },
+  loading(on) { this.loop?.gfx.loadPhase(on); },
+  async settle(limitMs = 60000) {
+    await this.ready; const t0 = performance.now();
+    while (this.loop && !this.dead && (!this.loop.layers.key || this.warming) && performance.now() - t0 < limitMs) await new Promise((r) => requestAnimationFrame(r));
+  },
   died(d) { if (this.dead) return; this.dead = d; try { this.onDead?.(d); } catch (e) { console.error('render core onDead', e); } },
   get errors() { return this.loop ? this.loop.gfx.errors : []; },
   get layers() { return this.loop ? this.loop.layers : null; },

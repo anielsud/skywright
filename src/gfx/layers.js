@@ -37,7 +37,7 @@
 // every layer allocates through it, so ids stay dense across layers. A contiguous block per type (tile blobs,
 // INTERFACE.md section 9) is not in gfx.js yet.
 import { LATE, WATER_ORDER } from '../drawOrder.js';
-import { MAX_INSTANCES } from './gfx.js';
+import { MAX_INSTANCES, WARM } from './gfx.js';
 
 // Draw order: channel * 8 + priority (INTERFACE.md section 7: channels draw in turn, lower first). The game's opaque
 // order (drawOrder.js, main.js setOpaqueSort): the opaque world first (renderOrder 0: buildings, trees, vehicles), then
@@ -62,6 +62,15 @@ export const BITS = { world: 1, cockpit: 2, hud: 4, debug: 8, ground: 16, city: 
 export const MATERIAL_DIR = new URL('../../assets/gfx/materials/', import.meta.url).href;
 export const TEST_MATERIAL_DIR = new URL('../../gfx/test/materials/', import.meta.url).href;
 
+/* The warm-up (#642 D1, src/gfx/LAYERS.md "Warm-up"): every output a layer can ever draw is declared as static data next
+   to it (OUTPUTS in its module, read by tools/gfx/warm_manifest.mjs into assets/gfx/materials/warm.json). When a view's
+   layers are made, Layers loads every output the manifest lists for them (this map, this tier), keeps it for the page's
+   life and has the core warm-draw each (material, variant) once (gfx.warmMaterials): the loading screen waits on
+   warming. ctx.material refuses an output its layer did not declare (strict: throws; else a console error and a warm
+   draw of it on the spot). A layer with no entry in the manifest (not converted yet) goes by the compatibility path:
+   whatever it obtains is warm-drawn when it arrives, unskinned. The core's first-draw ledger (gfx.warmInfo) counts any
+   (material, variant) first drawn after loading without a warm draw: Layers.warmReport() names them. */
+export const WARM_MANIFEST = new URL('../../assets/gfx/materials/warm.json', import.meta.url).href;
 const DEFS = new Map();
 export function registerLayer(def) {
   if (!def?.id || typeof def.create !== 'function') throw new Error('registerLayer: needs an id and create()');
@@ -78,6 +87,10 @@ export class Layers {
     this.mats = new Map(); // name -> { id: Promise<material id>, users }
     this.shown = new Map(); // id -> on (Layers.show, kept across flights)
     this.n = 0;
+    /* (the warm-up: the manifest (coreLoop.js loads it), outputs warmed or being warmed (url -> variant bits), the outputs
+       held for the page's life, what each layer obtained, refusals; strict: an undeclared output throws) */
+    this.manifest = null; this.warmed = new Map(); this.pin = { material: [] }; this.obtained = new Map(); this.refused = []; this.compat = new Set(); this.pending = 0;
+    this.strict = /^(localhost|127\.0\.0\.1)$/.test(globalThis.location?.hostname || '');
     /* (instanced drawables: per layer the largest set made (capacity) and count sent, since the page loaded, and each
        drawable's owner; gfx.js createInstances reports a set over MAX_INSTANCES loudly. instanceReport() lists them) */
     this.drawOwner = new Map(); this.instHW = new Map();
@@ -110,6 +123,7 @@ export class Layers {
   }
 
   createAll(globals) {
+    this.warmView(globals);
     for (const def of DEFS.values()) {
       if (!def.views.includes(globals.view)) continue;
       const ctx = this.context(def, globals), L = { def, ctx, ready: false, failed: null };
@@ -118,14 +132,14 @@ export class Layers {
     }
   }
 
-  fail(L, e) { L.failed = String(e?.message || e); console.error(`render core layer ${L.def.id}: ${L.failed}`); }
+  fail(L, e) { L.failed = String(e?.message || e); console.error(`render core layer ${L.def.id}: ${L.failed}`); if (globalThis.__skyStack) console.error(String(e?.stack).slice(0, 600)); }
 
   context(def, globals) {
     const g = this.gfx, own = { instances: [], drawable: [], mi: [], texture: [], mesh: [], material: [] }, layers = this;
     const ctx = {
       gfx: g, def, flight: globals.flight ?? null, hangar: globals.hangar ?? null, tunnel: globals.tunnel ?? null, scene: globals.scene ?? null, view: globals.view, own, drawables: own.drawable,
       get on() { return layers.isShown(def.id); },
-      material: (name, dir = this.materialDir) => this.material(name, dir, own),
+      material: (name, dir = this.materialDir) => { layers.declared(def.id, name, dir); return this.material(name, dir, own); },
       instances: (d) => { const id = g.createInstances(d); own.instances.push(id); return id; },
       mesh: (d) => { const id = g.createMesh(d); own.mesh.push(id); return id; },
       texture: (d) => { const id = g.createTexture(d); own.texture.push(id); return id; },
@@ -151,11 +165,62 @@ export class Layers {
   // only these layers shown (tools/test/parity.py); the rest hidden
   only(ids) { const want = new Set(ids); for (const id of DEFS.keys()) this.show(id, want.has(id)); }
 
+  /* the declared outputs of a layer for this map and tier (the manifest's entry), or null: not converted */
+  outputsOf(id, globals = this.globals) {
+    const L = this.manifest?.layers?.[id]; if (!L) return null;
+    const map = globals?.flight?.cfg?.location ?? null, tier = globals?.tier ?? null;
+    return L.outputs.filter((o) => (!o.maps || !map || o.maps.includes(map)) && (!o.tiers || !tier || o.tiers.includes(tier)));
+  }
+  /* a view's layers are being made: load every output they declare and warm-draw each (material, variant) once */
+  warmView(globals) {
+    this.globals = globals; if (!this.manifest) return;
+    const want = new Map();
+    for (const def of DEFS.values()) {
+      if (!def.views.includes(globals.view) && !(globals.view === 'hangar' && def.views.includes('tunnel'))) continue; /* (the tunnel opens from the hangar with no loading screen: warmed with it) */
+      for (const o of this.outputsOf(def.id, globals) || []) if (o.warm !== false) want.set(o.output, (want.get(o.output) || 0) | (o.variants || ['plain']).reduce((b, v) => b | WARM[v], 0));
+    }
+    for (const [name, bits] of want) this.warmOne(name, this.materialDir, bits);
+  }
+  warmOne(name, dir, bits) {
+    if (globalThis.__skyNoWarm) return; /* (a measurement: the warm-up off, the ledger on: what a build without it draws first in play) */
+    const url = new URL(name + '.filamat', dir).href, had = this.warmed.get(url) || 0, add = bits & ~had;
+    if (!add) return;
+    this.warmed.set(url, had | add); this.pending++;
+    this.material(name, dir, this.pin).then((material) => { this.gfx.warmMaterials([{ material, variants: add }]); }, () => {}).finally(() => this.pending--);
+  }
+  /* ctx.material's check: a declared layer may obtain only what it declared; every output obtained is warmed */
+  declared(id, name, dir) {
+    let o = this.obtained.get(id); if (!o) this.obtained.set(id, (o = new Set())); o.add(name);
+    const outs = this.outputsOf(id);
+    if (!outs && dir === this.materialDir && this.manifest) this.compat.add(id); /* (a layer with no OUTPUTS obtaining a game output: the jobs list it) */
+    if (outs && dir === this.materialDir && !outs.some((x) => x.output === name)) {
+      const msg = `render core layer ${id}: output ${name} is not in its OUTPUTS (src/gfx/LAYERS.md "Warm-up")`;
+      this.refused.push({ id, name });
+      if (this.strict) throw new Error(msg);
+      console.error(msg);
+    }
+    if (outs?.find((x) => x.output === name)?.warm === false) return; /* (declared, not warmed: a diagnostic's output) */
+    this.warmOne(name, dir, WARM.plain);
+  }
+  /* true while the loading screen should wait: outputs still loading, or warm draws still queued in the core */
+  get warming() { if (this.pending > 0) return true; const w = this.gfx.warmInfo(); return !!w && w.queued > 0; }
+  /* the warm-up's progress (the loading screen's line) and the ledger with names: { outputs, queued, drawn, unwarmed,
+     list: [{ output, variant, frame }] } */
+  warmReport() {
+    const w = this.gfx.warmInfo() || { list: [] };
+    const byId = (id) => { for (const [url, m] of this.mats) if (m.idNow === id) return url.replace(/^.*\//, '').replace(/\.filamat$/, ''); return '#' + id; };
+    /* (warmed and not drawn since: load time and memory this session did not need) */
+    const mk = this.gfx.warmMarks() || [], never = [];
+    for (const [url, bits] of this.warmed) { const id = this.mats.get(url)?.idNow, m = mk[id] || 0, name = url.replace(/^.*\//, '').replace(/\.filamat$/, '');
+      for (const [b, v] of [[WARM.plain, 'plain'], [WARM.skinned, 'skinned']]) if (bits & b && !(m & (b << 4))) never.push(v === 'plain' ? name : name + ':skinned'); }
+    return { outputs: this.warmed.size, pending: this.pending, ...w, list: w.list.map((e) => ({ ...e, output: byId(e.material) })), refused: this.refused.slice(), compat: [...this.compat], neverDrawn: never };
+  }
+
   material(name, dir, own) {
     const url = new URL(name + '.filamat', dir).href;
     let m = this.mats.get(url);
     if (!m) {
-      m = { users: 0, id: fetch(url).then((r) => { if (!r.ok) throw new Error(`material ${name}: HTTP ${r.status}`); return r.arrayBuffer(); }).then((b) => this.gfx.createMaterial(b)) };
+      m = { users: 0, idNow: 0, id: fetch(url).then((r) => { if (!r.ok) throw new Error(`material ${name}: HTTP ${r.status}`); return r.arrayBuffer(); }).then((b) => (m.idNow = this.gfx.createMaterial(b))) };
       this.mats.set(url, m);
     }
     m.users++; own.material.push(url);

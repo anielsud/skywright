@@ -10,14 +10,18 @@
 //                shows; the pool ONE decal quad lying on the ground under the spot's cone (landing_pool_low, added: a
 //                VISUAL TRADE, landing_low.mat's header), placed every frame the spot is lit (two rays, the axis and the
 //                cone's lower edge, World.heightAt)
-// Per frame with the lights off (every day flight): nothing but one visibility check. Warm draw: every drawable shown
-// for WARM drawn frames from create at zero size (no fragment), so both programs are linked at load, not on approach.
+// Per frame with the lights off (every day flight): nothing but one visibility check. Both programs are in OUTPUTS:
+// linked at the loading screen by the warm-up (src/gfx/LAYERS.md), not on approach.
 // Name: F.nav (a flight property, not an Object3D: the beams are part of Classic's F.ac.root, the spot is a light).
 import * as THREE from 'three';
 import { registerLayer, ORDER, BITS } from '../layers.js';
+/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
+export const OUTPUTS = {
+  'F.nav': ['landing_beam_low', 'landing_pool_low'],
+};
 
 export const ID = 'F.nav';
-const WARM = 4;
 const ZERO = new Float32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
 const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 const _p = new THREE.Vector3(), _t = new THREE.Vector3(), _d = new THREE.Vector3(), _u = new THREE.Vector3(), _lo = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _m = new THREE.Matrix4();
@@ -58,17 +62,16 @@ registerLayer({
     for (const [n, v] of [['spotP', [0, 0, 0, 0]], ['spotD', [0, -1, 0, 1]], ['spotC', [0.9, 0.95, 1.6, 0]]]) g.setParam(pmi, n, 'float4', v);
     g.setParam(pmi, 'spotCol', 'float3', [1, 1, 1]);
     for (const it of beams) { g.setParam(it.mi, 'beam', 'float4', [0, 0, 0, 0]); for (const n of ['spotP', 'spotD', 'spotC']) g.setParam(it.mi, n, 'float4', [0, 0, 0, 1]); g.setParam(it.mi, 'spotCol', 'float3', [0, 0, 0]); }
-    ctx.L = { N, beams, pool: { mi: pmi, d: pd, vis: true }, warm: WARM, frames: 0, ms: 0, live: 0 };
+    ctx.L = { N, beams, pool: { mi: pmi, d: pd, vis: true }, frames: 0, ms: 0, live: 0 };
   },
   update(ctx) {
     const L = ctx.L, N = L.N, g = ctx.gfx, W = ctx.flight?.world, t0 = performance.now();
     if (ctx.flight?.nav !== N) return;
-    const warm = L.warm > 0; if (warm) L.warm--;
     const ds = [], vs = [], xs = [], M = [];
     for (const it of L.beams) {
       const b = it.b, on = ctx.on && shown(b);
       if (on) { const u = b.material.uniforms, c = u.col.value, v = [c.r, c.g, c.b, u.k.value]; const k = v.join(); if (k !== it.k) { it.k = k; g.setParam(it.mi, 'beam', 'float4', v); } b.updateMatrixWorld(); xs.push(it.d); M.push(...b.matrixWorld.elements); }
-      const v = on || warm; if (v !== it.vis) { ds.push(it.d); vs.push(v); it.vis = v; }
+      const v = on; if (v !== it.vis) { ds.push(it.d); vs.push(v); it.vis = v; }
     }
     const sp = N.spot, P = L.pool; let pv = false;
     if (sp && sp.intensity > 0 && ctx.on && W && shown(N.root)) {
@@ -89,7 +92,7 @@ registerLayer({
         pv = true;
       }
     }
-    const v = pv || warm; if (v !== P.vis) { ds.push(P.d); vs.push(v); P.vis = v; }
+    const v = pv; if (v !== P.vis) { ds.push(P.d); vs.push(v); P.vis = v; }
     if (xs.length) g.xformList(xs, new Float32Array(M));
     if (ds.length) g.visibility(ds, vs);
     if (pv || xs.length) L.live++;

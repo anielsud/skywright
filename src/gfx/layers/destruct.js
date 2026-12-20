@@ -14,17 +14,21 @@
 // Differences from Classic, by choice (lean programs, judged by looking: notes/effects.md): a chunk and a mound are
 // drawn in one colour, lit: their facade cell's average wall colour (buildings.js cellAverages, darkened by its windows) times the
 // building's colour, without the cell's texture (a metre-sized chunk shows a bay's worth of wall). Programs: inst_std_low and _blend are the traffic's (linked at load); cavity_low (the burnt hollows) and
-// building_low_ddn are warm-drawn at create (each pool's drawable shown for WARM frames with its parked instance), so a
-// crash links nothing.
+// building_low_ddn are in OUTPUTS: warm-drawn at the loading screen by the warm-up (src/gfx/LAYERS.md), so a crash links
+// nothing.
 // Name: world.destruct.group (the Classic owner).
 import * as THREE from 'three';
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { kitFor } from './groundKit.js';
 import { stdLayout, stdParams, whiteOf, indexOf, boxOf, Inst } from './traffic.js';
 import { bldInstance, bldMesh, bldParams, bldFrame } from './airportArea.js';
+/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
+export const OUTPUTS = {
+  'world.destruct.group': ['inst_std_low', 'inst_std_low_blend', 'building_low_ddn', 'cavity_low'],
+};
 
 export const ID = 'world.destruct.group';
-const WARM = 4; // (drawn frames each pool's drawable is shown with its parked instance from create: the warm draw)
 const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 const ROCK = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 }); // (a chunk's or a mound's surface: the building's colour, matte)
 
@@ -38,8 +42,8 @@ function poolItem(ctx, o, look, blend = false) {
   const mi = ctx.instance(blend ? ctx.M.blend : ctx.M.std), m = look === 'bld' ? ROCK : o.material;
   stdParams(ctx.kit, mi, m, ctx.white, { instColor: !!look, vertexColors: false });
   const I = new Inst(ctx, mesh, mi, { ...(blend ? { order: ORDER.transparent, blendOrder: 2 } : {}), r: 8, tris: ix.length / 3 });
-  I.begin(); I.add(o.instanceMatrix.array, 0); I.send(); /* (the pool's parked instance, far below and tiny: the set exists from the start, and its warm draws) */
-  return { o, I, m, look, col: look === 'bld' ? A.color : null, atl: look === 'bld' ? A.atl : null, mv: -1, cv: -1, sent: true, warm: WARM };
+  I.begin(); I.add(o.instanceMatrix.array, 0); I.send(); /* (the pool's parked instance, far below and tiny: the set exists from the start) */
+  return { o, I, m, look, col: look === 'bld' ? A.color : null, atl: look === 'bld' ? A.atl : null, mv: -1, cv: -1, sent: true };
 }
 function poolUpdate(ctx, it, on) {
   const o = it.o, I = it.I, n = o.count, v = on && shown(o) && (o.layers.mask & 1) !== 0 && n > 1;
@@ -57,7 +61,7 @@ function poolUpdate(ctx, it, on) {
   }
   let bytes = 0;
   if (v) bytes = I.send(dirty);
-  const show = (v && I.n > 0) || it.warm > 0; if (it.warm > 0) it.warm--;
+  const show = v && I.n > 0;
   if (show !== it.sent) { ctx.gfx.visibility([I.d], show); it.sent = show; }
   return bytes;
 }
@@ -76,7 +80,7 @@ function cavItem(ctx, R) {
   const ins = ctx.instances({ drawable: d, mi, capacity: R.n, texels: CAV_T, count: 1, sampler: 'inst' });
   const rec = new Float32Array(R.n * CAV_T * 4);
   ctx.gfx.instanceData(ins, 0, 1, CAV_T, rec); /* (the parked record: zero, a sphere of no size) */
-  return { R, o, d, mi, ins, rec, ver: '', count: 1, sent: true, warm: WARM };
+  return { R, o, d, mi, ins, rec, ver: '', count: 1, sent: true };
 }
 function cavUpdate(ctx, it, on) {
   const o = it.o, R = it.R, n = o.count, v = on && shown(o) && (o.layers.mask & 1) !== 0 && n > 1;
@@ -90,7 +94,7 @@ function cavUpdate(ctx, it, on) {
     ctx.gfx.instanceData(it.ins, 0, n, CAV_T, r); bytes = n * CAV_T * 16; it.ver = ver;
     if (n !== it.count) { ctx.gfx.instanceCount(it.ins, n); it.count = n; }
   }
-  const show = v || it.warm > 0; if (it.warm > 0) it.warm--;
+  const show = v;
   if (show !== it.sent) { ctx.gfx.visibility([it.d], show); it.sent = show; }
   return bytes;
 }

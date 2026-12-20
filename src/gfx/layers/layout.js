@@ -23,8 +23,14 @@
 // Not here (still three objects in New mode, drawn by their own layers): the layout's water (water.js), retaining walls,
 // railways and tunnel portals (layoutStructures.js).
 import { registerLayer, ORDER, BITS } from '../layers.js';
-import { kitFor, terrainParams, groundParams, vals, GROUND, groundOutputs, groundPick, terrainNeed, warmUp, warmStep } from './groundKit.js';
+import { kitFor, terrainParams, groundParams, vals, GROUND, groundOutputs, groundPick, terrainNeed } from './groundKit.js';
 import { SAMPLER } from '../gfx.js';
+/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other). warm: false: GROUND.old's
+   outputs, the programs before, drawn only by that diagnostic switch: declared, not warmed */
+export const OUTPUTS = {
+  'world.layout.group': ['terrain_low_rot_lean', 'terrain_low_rot_lean_m', 'terrain_low_rot_lean_s', 'terrain_low_rot_lean_f', { output: 'terrain_low_rot', warm: false }, 'terrain_low_lean_nc', 'terrain_low_lean', 'terrain_low_lean_m', 'terrain_low_lean_s', 'terrain_low_lean_f', { output: 'terrain_low', warm: false }, 'path_low_fade', 'road_low', 'road_low_fade', { output: 'road_low_marks', warm: false }, 'road_low_marks_vl', { output: 'road_low_marks_vlp', warm: false }, 'road_low_marks_vlp_vl', 'road_low_vl', 'road_low_vl_fade', 'street_low_walk_lean', 'street_low_walk_lean_fade', 'street_low_walk_lean_lamp', 'street_low_walkfade'],
+};
 
 // the carriageway's materials (road_low.mat; both read the reduced records roadRecords.js makes): road_low_marks_vlp, the
 // variables-only program, for the triangles whose values all fit in variables (roadRecords.js vq: from part.vAt on in
@@ -253,23 +259,11 @@ class Sink {
     this.draw(R, m, 'skirt', boxArr(bx)); this.skirt = R;
   }
   drop(c) { this.free(this.fine.get(c)); this.fine.delete(c); }
-  // the warm draws (groundKit.js warmUp): an instance of every lean output a kind can switch to (the shared ones, at its
-  // own look and at a fade step), the tarmac's two with an empty record table
-  warmAll() {
-    const mis = [], g = this.g;
-    for (const kind of Object.keys(OUTS)) {
-      if (kind === 'tarmac' || !this.matOf(kind, FADE_N)) continue; const lean = OUTS[kind].length > 1 ? OUTS[kind].slice(0, -1) : OUTS[kind];
-      for (const out of lean) { const f = /_fade$/.test(out) && FADES.has(kind); if (f && !this.L.fadeMake) continue; mis.push(this.inst(kind, f ? 0 : FADE_N, out).mi); }
-    }
-    const tm = this.matOf('tarmac', FADE_N); this.wmis = [ROAD_FORM, ROAD_V].map((o) => { const mi = g.createInstance(this.ctx.M[o]); this.params(mi, tm, 'tarmac', null); return mi; });
-    this.warm = warmUp(g, [...new Set(mis)].concat(this.wmis), ORDER.ground, LAY);
-  }
   // everything already drawn when the layer starts (behind the loading screen, before the first core frame)
   catchUp() { for (const c of this.L.chunks.values()) if (c.shown === 'fine') this.chunk(c, 'fine'); for (const B of this.L.blocks.values()) this.block(B); this.skirts(); }
   // ---- per frame ----
   update(on) {
     const g = this.g, L = this.L;
-    this.warm = warmStep(g, this.warm) ? this.warm : null;
     for (const r of this.shared.values()) r.ok = this.params(r.mi, r.mat, r.kind);
     const ids = this.ids || (this.ids = []), vis = this.vis || (this.vis = []); ids.length = vis.length = 0;
     /* (visibility sent only where it changed (all of it again when the layer is shown or hidden): its drawables are not
@@ -315,8 +309,8 @@ registerLayer({
     ctx.white = ctx.texture({ width: 1, height: 1, format: 'rgba8' }); ctx.gfx.textureData(ctx.white, new Uint8Array([255, 255, 255, 255]), { width: 1, height: 1 });
     ctx.white = { coreId: ctx.white };
     ctx.zero = ctx.texture({ width: 1, height: 1, format: 'rgba32f' }); ctx.gfx.textureData(ctx.zero, new Float32Array(4), { width: 1, height: 1 });
-    ctx.L = L; ctx.S = new Sink(ctx, L); L.sink = ctx.S; ctx.S.catchUp(); ctx.S.warmAll();
+    ctx.L = L; ctx.S = new Sink(ctx, L); L.sink = ctx.S; ctx.S.catchUp();
   },
   update(ctx) { ctx.S?.update(ctx.on); },
-  dispose(ctx) { if (ctx.L?.sink === ctx.S) ctx.L.sink = null; if (ctx.S) { warmStep(ctx.gfx, ctx.S.warm, true); ctx.S.warm = null; for (const mi of ctx.S.wmis || []) ctx.gfx.destroyInstance(mi); } ctx.S?.destroyAll(); ctx.kit?.release(); },
+  dispose(ctx) { if (ctx.L?.sink === ctx.S) ctx.L.sink = null; ctx.S?.destroyAll(); ctx.kit?.release(); },
 });

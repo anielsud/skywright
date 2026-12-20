@@ -31,6 +31,14 @@ import { setup as vehSetup, drawVehicle } from './vehicle.js';
 import { SLOT } from './frameGlobals.js';
 import { core } from '../mode.js';
 import { HW, HD, EAVE, RIDGE } from '../../hangarEnv.js';
+/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
+export const OUTPUTS = {
+  'env.root': ['hangar_low', 'hangar_low_floor', 'hangar_low_blend', 'hangar_sky_low', 'inst_std_low', 'inst_std_low_blend'],
+  'hangar.designGroup': ['vehicle_low', 'vehicle_low_blend', 'vehicle_low_a', 'vehicle_low_clip', 'vehicle_lamp_low', 'vehicle_low_l0', 'vehicle_low_l8', 'vehicle_low_blend_l0', 'vehicle_low_clip_l0', 'vehicle_low_add_l0'],
+  'hangar.stand': ['vehicle_low', 'vehicle_low_blend', 'vehicle_low_a', 'vehicle_low_clip', 'vehicle_lamp_low', 'vehicle_low_l0', 'vehicle_low_l8', 'vehicle_low_blend_l0', 'vehicle_low_clip_l0', 'vehicle_low_add_l0'],
+  'hangar.overlay': ['hangar_flat_low'],
+};
 
 export const GLOBALS = 'hangar.globals', ENV = 'env.root', VEHICLE = 'hangar.designGroup', STAND = 'hangar.stand', OVERLAY = 'hangar.overlay';
 const DOOR = { x0: -20, x1: 28, h: 15 }; // (hangarEnv.js DOOR: the open part of the door wall, z = -HD)

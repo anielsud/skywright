@@ -23,7 +23,15 @@
 // Since #642 ground adopt drawn with those families' lean outputs, per part (groundKit.js groundPick: the features its box
 // and the place need), the old ones only for the diagnostics' "old ground" rows (GROUND.old).
 import { registerLayer, ORDER, BITS } from '../layers.js';
-import { kitFor, terrainParams, groundOutputs, leanOutputs, groundPick, terrainNeed, boxOfGeo, warmUp, warmStep } from './groundKit.js';
+import { kitFor, terrainParams, groundOutputs, groundPick, terrainNeed, boxOfGeo } from './groundKit.js';
+/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other). warm: false: GROUND.old's
+   outputs, the programs before, drawn only by that diagnostic switch: declared, not warmed */
+export const OUTPUTS = {
+  'world.terrain': ['terrain_low_layout_lean_nc', 'terrain_low_layout_lean', 'terrain_low_layout_lean_m', 'terrain_low_layout_lean_s', 'terrain_low_layout_lean_f', { output: 'terrain_low_layout', warm: false }],
+  'world.patch': ['terrain_low_layout_lean_nc', 'terrain_low_layout_lean', 'terrain_low_layout_lean_m', 'terrain_low_layout_lean_s', 'terrain_low_layout_lean_f', { output: 'terrain_low_layout', warm: false }],
+  'world.detail': ['terrain_low_detail_lean', 'terrain_low_detail_lean_m', 'terrain_low_detail_lean_s', 'terrain_low_detail_lean_f', { output: 'terrain_low_detail', warm: false }],
+};
 
 const F32 = (slot, off = 0, stride = 12) => ({ slot, type: 'f32x3', buffer: slot === 'position' ? 0 : 1, offset: off, stride });
 
@@ -64,13 +72,11 @@ function terrainLayer(id, pick, family, withNormal, culling = true) {
       const U = ctx.mat.userData.U;
       ctx.parts = objs.map((o) => { const d = meshOf(ctx, kit, o.geometry, withNormal); d.box = boxOfGeo(o.geometry); d.out = groundPick(family, terrainNeed(U, d.box));
         d.draw = ctx.drawable({ mesh: d.mesh, mi: ctx.mis.get(d.out), culling }); d.obj = o; return d; });
-      ctx.warm = warmUp(ctx.gfx, leanOutputs(family).map((o) => ctx.mis.get(o)), ORDER.ground, BITS.world | BITS.ground);
     },
     update(ctx) {
       if (!ctx.parts) return; const kit = ctx.kit, U = ctx.mat.userData.U, g = ctx.gfx;
-      ctx.warm = warmStep(g, ctx.warm) ? ctx.warm : null;
-      /* (the outputs in use, and all of them while the warm draws are up: their parameters) */
-      const used = ctx.used ||= new Set(); used.clear(); for (const d of ctx.parts) used.add(d.out); if (ctx.warm) for (const o of ctx.mis.keys()) used.add(o);
+      /* (the outputs in use: their parameters) */
+      const used = ctx.used ||= new Set(); used.clear(); for (const d of ctx.parts) used.add(d.out);
       let ok = true; for (const o of used) ok = terrainParams(kit, ctx.mis.get(o), ctx.mat) && ok;
       ctx.ok = ok; /* (until every image is in: hidden, as three skips a texture with no image... and draws black) */
       const on = ctx.on && ctx.ok;
@@ -83,7 +89,7 @@ function terrainLayer(id, pick, family, withNormal, culling = true) {
       }
       g.visibility(ids, vis);
     },
-    dispose(ctx) { warmStep(ctx.gfx, ctx.warm, true); ctx.warm = null; if (ctx.mis) for (const mi of ctx.mis.values()) ctx.kit?.forget(mi); ctx.kit?.release(); },
+    dispose(ctx) { if (ctx.mis) for (const mi of ctx.mis.values()) ctx.kit?.forget(mi); ctx.kit?.release(); },
   });
 }
 

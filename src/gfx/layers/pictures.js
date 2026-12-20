@@ -13,6 +13,11 @@
 // while one is pending (busy()).
 import { registerLayer, BITS } from '../layers.js';
 import { setup as vehSetup, drawVehicle } from './vehicle.js';
+/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
+export const OUTPUTS = {
+  'pictures': ['vehicle_low', 'vehicle_low_blend', 'vehicle_low_a', 'vehicle_low_clip', 'vehicle_lamp_low', 'vehicle_low_l0', 'vehicle_low_l8', 'vehicle_low_blend_l0', 'vehicle_low_clip_l0', 'vehicle_low_add_l0'],
+};
 
 export const PICTURES = 'pictures';
 const queue = [];

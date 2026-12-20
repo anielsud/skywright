@@ -20,9 +20,13 @@
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { kitFor } from './groundKit.js';
 import { lampParams } from './traffic.js';
+/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
+export const OUTPUTS = {
+  'world.roadGroup.structures': ['struct_low', 'struct_low_inst', 'struct_low_unlit', 'lamp_pts_low'],
+};
 
 export const ID = 'world.roadGroup.structures';
-const WARM = 3; // (frames the warm draws stay: each output drawn once before it is needed, Chrome's first-draw stall)
 /* (a drawable's draw distance from its own box, horizontally: roads.js shows a tile while the camera is within D of the
    tile's circle (its centre less 0.71 x TILE); its box's nearest point is at most about 0.21 x TILE nearer than that) */
 const reach = (S, d) => d + 0.21 * S.TILE;
@@ -58,11 +62,9 @@ registerLayer({
     /* (the posts' one shape, shared by every tile's set: 88 vertices, roads.js poleGeo) */
     const pg = meshPN(g, S.poleGeo);
     ctx.R = { W, G, S, M, mI, poleMi: () => { const id = mi(mI); std(id, S.poleMat); return id; }, pole: pg, tiles: new Map(), byMat: new Map([[S.concrete, 'concrete'], [S.tubeMat, 'tube'], [S.tubeLight, 'light']]), vis: null, lampOn: null, stats: { meshes: 0, tris: 0, posts: 0, lamps: 0, bytes: 0, sets: 0 } };
-    ctx.R.warm = warm(ctx);
   },
   update(ctx) {
     const R = ctx.R, g = ctx.gfx, S = R.S;
-    if (R.warm && !warmEnd(ctx)) R.warm = null;
     /* (each built tile: its structure meshes and lamps in once, again when roads.js swapped them: relamp, restGen) */
     for (const t of R.G.userData.tiles) {
       if (!t.built) continue;
@@ -83,7 +85,6 @@ registerLayer({
   },
   dispose(ctx) {
     const R = ctx.R; if (!R) { ctx.kit?.release(); return; }
-    if (R.warm) warmEnd(ctx, true);
     for (const r of R.tiles.values()) { for (const it of r.items.values()) drop(ctx, it); lampsDrop(ctx, r); }
     const g = ctx.gfx; g.destroyMesh(R.pole.id);
     for (const id of Object.values(R.M)) { ctx.kit.forget(id); g.destroyInstance(id); }
@@ -138,25 +139,6 @@ function lampsDrop(ctx, r) {
   const L = r.lamps; if (!L) return; const g = ctx.gfx, R = ctx.R;
   g.destroyInstances(L.ins); g.destroyDrawable(L.pd); ctx.kit.forget(L.mi); g.destroyInstance(L.mi); if (L.gd) { g.destroyDrawable(L.gd); g.destroyMesh(L.gm); R.stats.lamps -= L.m; }
   R.stats.posts -= L.n; R.stats.sets--; R.stats.bytes -= L.bytes; r.lamps = null;
-}
-
-// the warm draws: each output drawn once, off screen, before a tile or the night needs it
-function warm(ctx) {
-  const R = ctx.R, g = ctx.gfx, z = new Float32Array(9).fill(0), P = new Float32Array([0, -1e5, 0, 1, -1e5, 0, 0, -1e5, 1]);
-  const mesh = g.createMesh({ vertexCount: 3, indexCount: 3, indexType: 'u16', attributes: LAY_PN, buffers: [P, z], indices: new Uint16Array([0, 1, 2]), aabb: { center: [0, -1e5, 0], half: [2, 2, 2] } });
-  const pmesh = g.createMesh({ vertexCount: 3, indexCount: 3, indexType: 'u16', primitive: 'points', indices: new Uint16Array([0, 1, 2]),
-    attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }, { slot: 'custom0', type: 'f32x3', buffer: 1, offset: 0, stride: 12 }], buffers: [P, z], aabb: { center: [0, -1e5, 0], half: [2, 2, 2] } });
-  const ds = [R.M.concrete, R.M.light].map((mi) => g.createDrawable({ mesh, mi, order: ORDER.world, layers: BITS.world, culling: false }));
-  const pmi = R.poleMi(), pd = g.createDrawable({ mesh: R.pole.id, mi: pmi, order: ORDER.world, layers: BITS.world, culling: false });
-  const ins = g.createInstances({ drawable: pd, mi: pmi, capacity: 1, texels: 1, sampler: 'inst', count: 1, aabb: { center: [0, -1e5, 0], half: [2, 9, 2] } });
-  g.instanceData(ins, 0, 1, 1, new Float32Array([0, -1e5, 0, 0]));
-  const gd = g.createDrawable({ mesh: pmesh, mi: R.M.lamp, order: ORDER.transparent, layers: BITS.world, culling: false });
-  return { left: WARM, mesh, pmesh, ds: [...ds, pd, gd], ins, pmi };
-}
-function warmEnd(ctx, now = false) {
-  const w = ctx.R.warm, g = ctx.gfx; if (!w) return false;
-  if (!now) { if (!g.stats().rendered) return true; if (--w.left > 0) return true; }
-  g.destroyInstances(w.ins); for (const d of w.ds) g.destroyDrawable(d); g.destroyMesh(w.mesh); g.destroyMesh(w.pmesh); ctx.kit.forget(w.pmi); g.destroyInstance(w.pmi); return false;
 }
 
 // what the layer draws (tools)

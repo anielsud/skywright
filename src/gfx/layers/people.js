@@ -17,6 +17,16 @@ import * as THREE from 'three';
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
 import { crewLodAll } from '../../crewLod.js';
+/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
+export const OUTPUTS = {
+  'F.ac.crew': [{ output: 'crew_low', variants: ['plain', 'skinned'] }, { output: 'crew_low_glass', variants: ['plain', 'skinned'] }, { output: 'crew_low_clear', variants: ['plain', 'skinned'] }, { output: 'crew_low_gold', variants: ['plain', 'skinned'] }],
+  'hangar.crew': [{ output: 'crew_low', variants: ['plain', 'skinned'] }, { output: 'crew_low_glass', variants: ['plain', 'skinned'] }, { output: 'crew_low_clear', variants: ['plain', 'skinned'] }, { output: 'crew_low_gold', variants: ['plain', 'skinned'] }],
+  'walker': [{ output: 'crew_low', variants: ['plain', 'skinned'] }, { output: 'crew_low_glass', variants: ['plain', 'skinned'] }, { output: 'crew_low_clear', variants: ['plain', 'skinned'] }, { output: 'crew_low_gold', variants: ['plain', 'skinned'] }],
+  'tunnel.crew': [{ output: 'crew_low', variants: ['plain', 'skinned'] }, { output: 'crew_low_glass', variants: ['plain', 'skinned'] }, { output: 'crew_low_clear', variants: ['plain', 'skinned'] }, { output: 'crew_low_gold', variants: ['plain', 'skinned'] }],
+  'world.crowd.fallers': [{ output: 'crew_low', variants: ['plain', 'skinned'] }, { output: 'crew_low_glass', variants: ['plain', 'skinned'] }, { output: 'crew_low_clear', variants: ['plain', 'skinned'] }, { output: 'crew_low_gold', variants: ['plain', 'skinned'] }],
+  'world.crowd.group': ['crowd_low'],
+};
 
 export const CREW = 'F.ac.crew', WALKER = 'walker', CROWD = 'world.crowd.group';
 export const PEOPLE_STATS = { crew: null, walker: null, crowd: null, fallers: null }; // (each layer's last frame: tools, the cost run)

@@ -13,6 +13,11 @@
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { kitFor } from './groundKit.js';
 import { bldMesh, bldInstance, bldParams, bldFrame } from './airportArea.js';
+/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
+export const OUTPUTS = {
+  'world.towns.bridges': ['building_low_ddn', 'struct_low_line'],
+};
 
 export const ID = 'world.towns.bridges';
 const isBridge = (o) => /^bridgeLow:/.test(o.name || '') && o.isMesh;

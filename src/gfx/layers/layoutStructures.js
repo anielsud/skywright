@@ -18,6 +18,11 @@
 // Not here: the layout's water (water.js), the cliff chunks' ground (layout.js).
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { kitFor } from './groundKit.js';
+/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
+export const OUTPUTS = {
+  'world.layout.structures': ['struct_low', 'struct_low_tex', 'struct_low_vcol', 'struct_low_det'],
+};
 
 export const ID = 'world.layout.structures';
 const KIND = [[/^layout (walls \S+|block \S+ walls)$/, 'wall'], [/^layout rails \S+ near$/, 'rails'], [/^layout rails \S+ ballast$/, 'ballast'], [/^layout rails \S+ deck$/, 'deck'], [/^layout rails \S+ tube$/, 'tube']];
@@ -47,15 +52,10 @@ registerLayer({
     const S = ctx.S = { LY, M, items: new Map(), wasOn: null, stats: { meshes: 0, tris: 0, bytes: 0, by: {} } };
     S.add = (e) => { const o = e.child; if (kindOf(o)) S.pend.add(o); }; S.rem = (e) => { S.pend.delete(e.child); S.gone.add(e.child); };
     S.pend = new Set(LY.group.children.filter(kindOf)); S.gone = new Set();
-    /* (the warm draws: each output drawn once off screen before a chunk brings its first wall or rail in flight) */
-    { const z = (k) => new Float32Array(3 * k), Pw = new Float32Array([0, -1e5, 0, 1, -1e5, 0, 0, -1e5, 1]);
-      const wm = g.createMesh({ vertexCount: 3, indexCount: 3, indexType: 'u16', attributes: [P('position', 'f32x3', 0, 12), P('custom0', 'f32x3', 1, 12), P('uv0', 'f32x2', 2, 8), P('custom1', 'f32x4', 3, 16)], buffers: [Pw, z(3), z(2), z(4)], indices: new Uint16Array([0, 1, 2]), aabb: { center: [0, -1e5, 0], half: [2, 2, 2] } });
-      S.warm = { mesh: wm, left: 3, ds: ['wall', 'rails', 'ballast', 'deck'].map((k) => g.createDrawable({ mesh: wm, mi: M[k].mi, order: ORDER.world, layers: BITS.world, culling: false })) }; }
     LY.group.addEventListener('childadded', S.add); LY.group.addEventListener('childremoved', S.rem);
   },
   update(ctx) {
     const S = ctx.S, g = ctx.gfx;
-    if (S.warm && g.stats().rendered && --S.warm.left <= 0) warmEnd(g, S);
     for (const k of ['wall', 'ballast']) { const m = S.M[k]; if (m.tex && !m.bound) m.bound = ctx.kit.bind(m.mi, 'map', m.tex); } /* (the texture once its image is in) */
     for (const o of S.gone) { const it = S.items.get(o); if (it) { g.destroyDrawable(it.d); g.destroyMesh(it.mesh); S.items.delete(o); S.stats.meshes--; S.stats.tris -= it.tris; S.stats.bytes -= it.bytes; const B = S.stats.by[it.kind]; B.n--; B.tris -= it.tris; B.bytes -= it.bytes; } }
     S.gone.clear();
@@ -67,12 +67,11 @@ registerLayer({
     S.wasOn = ctx.on;
   },
   dispose(ctx) {
-    const S = ctx.S; if (S?.warm) warmEnd(ctx.gfx, S); if (S) { S.LY.group.removeEventListener('childadded', S.add); S.LY.group.removeEventListener('childremoved', S.rem); const g = ctx.gfx; for (const it of S.items.values()) { g.destroyDrawable(it.d); g.destroyMesh(it.mesh); } S.items.clear(); }
+    const S = ctx.S; if (S) { S.LY.group.removeEventListener('childadded', S.add); S.LY.group.removeEventListener('childremoved', S.rem); const g = ctx.gfx; for (const it of S.items.values()) { g.destroyDrawable(it.d); g.destroyMesh(it.mesh); } S.items.clear(); }
     ctx.kit?.release();
   },
 });
 
-function warmEnd(g, S) { for (const d of S.warm.ds) g.destroyDrawable(d); g.destroyMesh(S.warm.mesh); S.warm = null; }
 
 // one structure mesh to the core: positions, normals and what its kind's output reads
 function add(ctx, o) {

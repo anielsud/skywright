@@ -180,7 +180,8 @@ where that is exact (`FACADE` in `buildings.js`; the outputs in `gfx/materials/C
   every drawable's material when `uDark` passes `DAY_OFF` (0.06) and back below `DAY_ON` (0.03), so dusk does not flap
   and the day's output never draws past 0.06. Roof furniture (`building_low_f` / `fdd`) keeps the full programs; the
   far city has no night terms. Every facade output is drawn once at create (a degenerate triangle each, unculled, for
-  a few drawn frames: `warmUp`), because `Material::compile` does not prevent the first-draw stall under Chrome.
+  a few drawn frames: `warmUp`; since #642 D1 the core's warm-up does it at the loading screen from `OUTPUTS`, LAYERS.md
+  "Warm-up"), because `Material::compile` does not prevent the first-draw stall under Chrome.
 - **Plain and composed.** A triangle whose three corners have a plain code (`atl.x` < 64) draws with `_pl` / `_pl_day`
   (no composed path, the code's constants from the vertex stage), the rest with `building_low` / `_day`. The layer
   does the split as it sends the index lists (the build side is unchanged but for `geo.runs` below): each run of the

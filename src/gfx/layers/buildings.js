@@ -45,9 +45,8 @@
 // The cheapest output that is exact (#642 facade adopt; the tablet's facade bench: a dormant block costs 6-9 ms a screen
 // though no pixel takes it), chosen per drawable every frame (FACADE.old):
 //   by day       (uDark <= 0.08: every night term is 0) the _day outputs, swapped for the full ones past DAY_OFF and back
-//                below DAY_ON (hysteresis: dusk doesn't flap); every output warm-drawn once at create (a degenerate
-//                triangle each: the first draw compiles its program, Material::compile does not prevent that stall
-//                under Chrome), so a swap never compiles
+//                below DAY_ON (hysteresis: dusk doesn't flap); every output in OUTPUTS below, warm-drawn at the
+//                loading screen (the warm-up, src/gfx/LAYERS.md), so a swap never compiles
 //   plain codes  (atl.x < 64 at all three corners) building_low_pl(_day): no composed-facade path. Each record's index
 //                runs are reordered as they are sent, plain triangles first, each kind in its own order (split), so
 //                any range of the build side's list is one range of each kind (mapRange); a record is two drawables,
@@ -74,6 +73,11 @@ import { SAMPLER } from '../gfx.js';
 import { OCC } from '../../cityBuild.js';
 import { worldBounds } from '../../occlusion.js';
 import { leanAtlas, LEAN_N, LEAN_CELLS, LEAN_LEVELS } from './leanAtlas.js';
+/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
+export const OUTPUTS = {
+  'world.towns.city': ['building_low_f', 'building_low_fdd', 'far_city_low', 'facade_lean', 'facade_lean_gf', 'facade_lean_cut', 'building_low', 'building_low_day', 'building_low_pl', 'building_low_pl_day', 'building_low_pl_dk', 'building_low_dd_nc', 'building_low_dd_nc_day', 'building_low_dd'],
+};
 
 export const ID = 'world.towns.city';
 // each kind of drawable: its sub-layer (shown alone by parity.py); every drawable on BITS.world | BITS.city (the layer's
@@ -127,7 +131,7 @@ const SPLIT = new Set(['city', 'sky']); /* (the layouts drawn by building_low: t
 const layOf = (geo) => geo.layout; /* (its vertex layout: LAYOUTS) */
 
 /* ---- the facade outputs (#642 facade adopt: the header) ---- */
-export const FACADE = { DAY_OFF: 0.06, DAY_ON: 0.03, DARK_ON: 0.97, DARK_OFF: 0.94, WARM: 4, PLAIN: 64, comp: false, old: false }; /* (uDark past DAY_OFF: the full outputs; below DAY_ON: the day's again. Both under 0.08, where _day stops being exact. Past DARK_ON the plain walls' full-dark output (_pl_dk), back under DARK_OFF: both over 0.93, where _dk stops being exact. WARM: drawn frames the warm drawables stay. comp: a diagnostic (src/gfxDiag.js 'cut, composed program'): the plain halves drawn with the composed outputs, the same triangles and picture through the old program) */
+export const FACADE = { DAY_OFF: 0.06, DAY_ON: 0.03, DARK_ON: 0.97, DARK_OFF: 0.94, PLAIN: 64, comp: false, old: false }; /* (uDark past DAY_OFF: the full outputs; below DAY_ON: the day's again. Both under 0.08, where _day stops being exact. Past DARK_ON the plain walls' full-dark output (_pl_dk), back under DARK_OFF: both over 0.93, where _dk stops being exact. comp: a diagnostic (src/gfxDiag.js 'cut, composed program'): the plain halves drawn with the composed outputs, the same triangles and picture through the old program) */
 const OUT = { c: ['building_low', 'building_low_day', 'building_low'], p: ['building_low_pl', 'building_low_pl_day', 'building_low_pl_dk'], k: ['building_low_dd_nc', 'building_low_dd_nc_day', 'building_low_dd_nc'], d: ['building_low_dd', 'building_low_dd', 'building_low_dd'] }; /* (each kind's outputs by phase: 0 night, 1 day, 2 full dark) */
 /* (#642 facade lean adopt) an undamaged solid geo: its plain half (every plain-coded triangle: the wall cut's pieces, roofs) with
    facade_lean, its composed half (the cut's ground-floor pieces) with facade_lean_gf, day and night alike. FACADE.old (a
@@ -285,7 +289,6 @@ registerLayer({
     // (the samplers the solid variant doesn't read: a texel each)
     for (const m of ctx.solidMis) { g.setTexture(m, 'tData', ctx.one8, near); g.setTexture(m, 'tDmg', ctx.one, near); }
     ctx.day = BLD_U.uDark.value <= FACADE.DAY_OFF; ctx.dark = BLD_U.uDark.value >= FACADE.DARK_ON; ctx.seenMi = new Map(); ctx.rg = [0, 0, 0, 0];
-    warmUp(ctx, [...ctx.leanMis, ...ctx.solidMis, ...ctx.cutMis]);
     ctx.live = new Set(); ctx.furn = new Set(); ctx.onK = {}; ctx.fullKey = null; ctx.w = { mi: 0, twMi: 0, v: false, vc: false, vp: false, cs: 0, cn: 0, n: 0 }; ctx.vis = []; ctx.visOn = []; ctx.furnMis = new Set(); ctx.nf = NEAR_FIRST.on;
     ctx.occKey = ''; ctx.dk = new Map(); ctx.dsN = 0; ctx.dsFirst = null; ctx.oLive = []; ctx.oOn = []; /* (the occlusion's: settings sent, damage keys' numbers, damaged buildings seen) */
     const per = () => Object.fromEntries(Object.keys(KIND).map((k) => [k, 0]));
@@ -335,7 +338,6 @@ registerLayer({
     /* (the day's outputs while uDark stays under DAY_OFF; again once under DAY_ON: FACADE) */
     { const k = BLD_U.uDark.value, was = ctx.day, wd = ctx.dark; if (ctx.day && k > FACADE.DAY_OFF) ctx.day = false; else if (!ctx.day && k < FACADE.DAY_ON) ctx.day = true; if (was !== ctx.day) S.split.swaps++;
       if (ctx.dark && k < FACADE.DARK_OFF) ctx.dark = false; else if (!ctx.dark && k > FACADE.DARK_ON) ctx.dark = true; if (wd !== ctx.dark) S.split.darkSwaps = (S.split.darkSwaps || 0) + 1; } /* (and the full dark's past DARK_ON: FACADE) */
-    warmStep(ctx);
     if (!ctx.farSet) { g.setParam(ctx.mf, 'diffuse', 'float3', [1, 1, 1]); ctx.farSet = true; } // (far_city_low: only its colour per instance; the rest global slots)
     // visibility and draw ranges, changed ones only
     // (World.highHide: from high up the towns aren't drawn (three's scene.onBeforeRender, not run in New mode), the far
@@ -374,7 +376,6 @@ registerLayer({
   dispose(ctx) { /* (the drawables and the roof furniture's instances and material instances; the meshes stay with the World's records: HELD) */
     if (!ctx.live) return;
     if (ctx.R.lod?.gfx === ctx.gfx) ctx.R.lod = null; /* (realCity.js levels again till a next create) */
-    warmStep(ctx, true);
     for (const d of ctx.live) if (d.id) unmake(ctx, d);
     for (const d of ctx.R.draws) { d.id = 0; d.sent = -1; d.sentS = d.sentN = -1; } ctx.R.made = [...ctx.R.draws]; /* (a next flight on the same World: made again) */
   },
@@ -507,19 +508,6 @@ function occFrame(ctx, camera, W) {
    The far city's boxes (flat colour, 0.3 ms a screen on the tablet, beyond the city) are not ranked: priority 7, last,
    so they are drawn only where no building is (#642 city order: ranked, its box holding the camera drew it first and
    0.05 of the screen of it was covered)) */
-/* the warm draws (FACADE): one degenerate triangle (no pixel) per facade output's instance, unculled, for FACADE.WARM
-   drawn frames from create, so each output's program is compiled and linked before a record or a day swap needs it */
-function warmUp(ctx, mis) {
-  const g = ctx.gfx, L = LAYOUTS.city, m = g.createMesh({ vertexCount: 3, indexCount: 3, indexType: 'u32', attributes: ATTRS.city, aabb: { center: [0, 0, 0], half: [1, 1, 1] } });
-  L.forEach((b, k) => g.meshData(m, k, new Uint8Array(3 * b.stride))); g.meshData(m, 'index', new Uint32Array([0, 1, 2]));
-  const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-  ctx.warm = { mesh: m, left: FACADE.WARM, ids: mis.map((mi) => g.createDrawable({ mesh: m, mi, transform: I, order: ORDER.world, layers: BITS.world | BITS.city, culling: false, offset: 0, count: 3 })) };
-}
-function warmStep(ctx, end = false) {
-  const w = ctx.warm; if (!w) return;
-  if (!end) { if (!ctx.gfx.stats().rendered) return; if (--w.left > 0) return; } /* (the last frame drawn by the core, with them in it) */
-  const g = ctx.gfx; for (const id of w.ids) g.destroyDrawable(id); g.destroyMesh(w.mesh); ctx.warm = null;
-}
 /* a drawable's box (x: the record or its plain half, d.tw) sent when it changed since its last */
 function boxSend(g, x, b, nf) { const o = x.sb; if (!o || o[0] !== b[0] || o[1] !== b[1] || o[2] !== b[2] || o[3] !== b[3] || o[4] !== b[4] || o[5] !== b[5]) { g.drawBox(x.id, b, { cull: true, nearFirst: nf && !x.late }); x.sb = [b[0], b[1], b[2], b[3], b[4], b[5]]; } }
 export const NEAR_FIRST = { on: true }; /* (off: every drawable at priority 0, Filament's own order: src/gfxDiag.js 'B centre order') */

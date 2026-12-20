@@ -47,6 +47,7 @@ Each prints PASS/FAIL checks and its numbers, sets `window.__result`, and is run
 ```sh
 python3 gfx/test/run.py --port 8970 --page skin.html      --shot /tmp/skin.png       # SKIN_*: 15 checks, ?n=32 figures x 18 bones
 python3 gfx/test/run.py --port 8970 --page prewarm.html   --query mode=sync          # MATERIAL_COMPILE: ?mode=async|sync, ?wait=N, ?dir=
+python3 gfx/test/run.py --port 8970 --page prewarm.html   --query warm=1             # MATERIAL_WARM + the first-draw ledger (#642 D1): 12 checks
 python3 gfx/test/run.py --port 8970 --page frame.html                                 # SgStats, fences, GPU time, frame policy + escape (G1): ?n=1200, ?work=1500
 python3 gfx/test/run.py --port 8970 --page lifecycle.html                             # destroys, ?cycles=10000 churn, context loss
 ```
@@ -58,6 +59,10 @@ so a reused profile never serves a stale page or core. `--chrome-arg=...` passes
 Cold shader compiles: Apple's Metal shader cache outlives Chrome profiles, so `prewarm.html` measures cold costs
 only with materials no cache has seen: `SALT=$RANDOM OUT_DIR=$PWD/.cache/gfx/s1 gfx/build/05_prewarm_materials.sh`,
 then `--query 'mode=sync&dir=../../.cache/gfx/s1'`. The committed set (`materials/prewarm/`) is unsalted.
+`?warm=1` (#642 D1) warms B's 16 with `MATERIAL_WARM` (the core's warm draws) instead, with the extension hidden as on
+the tablet, and checks the first-draw ledger (A's 8 cold first draws counted as un-warmed after `LOAD_PHASE` off, B's
+16 not; a drawn pair skipped; a skinned warm of a material with no skinning variant refused, the core alive). It
+prints the warmed and cold first frames' times; they are not checked (a cache may have seen the set).
 
 ## C2: textures, targets, views, readback, globals (`c2.html`)
 
