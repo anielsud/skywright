@@ -293,7 +293,7 @@ reference on the bench (the same MAD against Classic; `_pl` 1 pixel off by 1/255
 triangles (code < 64 at all three corners) in a range of their own with `_pl` / `_pl_day` and the composed ones with
 `building_low` / `_day`; the day's outputs while uDark stays under 0.06 (back from the full ones under 0.03), every
 output warm-drawn at create; an undamaged cut-out geo with `_dd_nc` / `_dd_nc_day`, a damaged one with `building_low_dd`.
-At night the plain walls' `_pl` (737 instructions against 1265) is the only exact saving there is; what the night block
+At night the plain walls' `_pl` (737 instructions against 1265) is the only exact saving there is (and past uDark 0.97 `_pl_dk`, 711, back to `_pl` under 0.94: #642 facade cut); what the night block
 itself spends (the ~310 instructions `_day` removes): the lit-rooms model of a window (four hashes for the room, its unit
 width and its switch-on darkness, the occupancy mix by kind and the profile, three lamp-colour palettes, the room
 albedo palette, the far blend), the church glow, the flood and base lights of the wall.
@@ -354,6 +354,49 @@ arrays the page still holds: 10-42 of 86-99 at the four poses): composed triangl
 with bay 0's door lines; all merged-wall triangles x2.1-2.3. Free and exact on its own: a program equal to its upper code
 (9% of the walls; codes 75, 76 on screen, not floodlit) written as that plain code by the build side: no cut, no new program,
 those walls move from `_day` to `_pl_day`.
+
+**Adopted (#642 facade cut): the walls cut into pieces in the game.** Why the bench's cut moved pixels: (1) the cut line sat
+exactly on the composed path's own line (`ly = gH + band`, `v = atl.w`), so the pixels next to it took the other side's
+sub-code (the 163-200/255 ones); (2) the new corners got new values: the vertex stage evaluated the fog afresh there (per-vertex
+fog is not linear in position: its height integral, the sky colour by direction), and the build side rounded v (a half
+float), the height (a byte) and the position (int16): the third of pixels at 1-2/255. What New mode's writers do now
+(`src/cityBuild.js MeshW.cutWall`; Classic's walls unchanged):
+
+- each composed quad is cut along its height: a **strip** with the composed code (4 vertices of its own: its code differs, so
+  it cannot share the neighbour's) over the ground floor, band and a doorUp door, another over the top line and a cornice's
+  shade, each ending **one position unit (6 cm) past the line**, so the composed program itself decides every pixel near
+  it (cause 1 gone); the quad between them is the **upper piece**, written with the upper code: drawn by `_pl*`;
+- every new or moved corner sits on the quad's upright edges (x, z the corners', y on the int16 grid: in the plane, and
+  the pieces share their edges' positions: no gap, no overlap) and carries the edge in CUSTOM3 `xs` (yB, yT, the top's v as
+  half bits, the top's height byte; its own v and height the bottom's): the vertex stage mixes the corners' v, height
+  **and fog** at t = (y - yB) / (yT - yB), what the quad interpolated there (cause 2 gone, but for the fog's crease along
+  the quad's diagonal: a tone of 1-2/255 on a few pixels);
+- not cut: floodlit programs (lit all over at night) and quads with under 1 m of upper floor; a program equal to its upper
+  code (75, 76) is written over and not cut. The far skyline's copies take the pieces with their values baked in (rounded:
+  no `xs` there), the far copies (`farRun`) are not cut.
+- Tried and dropped: **laying the strips over the whole quad** (the quad unchanged, so the upper floors exact to the bit):
+  two triangle sets in one plane need a depth margin. A fixed half stack rank (2e-6 of the distance) lost on slanted walls
+  at street level (the brick showed through the shopfront band in a dither); a polygon offset on the composed outputs
+  won everywhere but, slope-scaled, pulled every composed wall over its neighbours' silhouettes; a slant-aware nudge in the
+  vertex stage worked but shaded the strips' pixels twice (+0.7% of the screen's fragments) and needs the nudge against
+  its own quad in every program that draws the pieces.
+
+**How to build a wall so a cheap program can draw it (the rule):**
+1. One pixel, one path: the program a triangle draws with should hold only the paths its pixels take. A per-pixel branch
+   that a whole region never takes still costs on the Adreno ("Program size" above); split such regions into their own
+   triangles, index range and output instead of branching.
+2. Boundaries that split a surface into regions of different programs (upper floors / ground floor, band, parapet) go into
+   geometry, a little **past** the line on the expensive side, so the program that knows the line decides the pixels near it.
+3. New corners on a quantised layout go on the grid along existing edges and carry the edge's ends of every interpolated
+   value the program needs (here v, the height byte, the fog); the vertex stage mixes them. Otherwise the new corner
+   rounds them and re-evaluates per-vertex terms.
+4. A per-triangle constant that selects the program (the code) must be equal at all three corners of a triangle:
+   duplicate vertices rather than share them across a code change.
+5. Cost, not a goal: on NYC Low the cut's walls hold 1.9x the triangles and vertices (counts: src/gfx/STATUS.md "Composed
+   walls drawn by the plain program"); triangles are cheap on the tablet against the pixels.
+6. For `facade_lean` ("Adopting `facade_lean`" below) the strips must be cut further, into plain pieces: the ground floor at its bay lines (door bays,
+   three-bay shop groups: their colour into the tint), at the band's shade line and the cornice's, each piece with its
+   sub-code, tint + shade and its own uv (the ground floor's rescaled), all of it vertex data.
 
 ## Cheap ground programs on the Adreno 619 (#642 ground lean)
 
@@ -492,7 +535,7 @@ kind of building with a per-flat shade in place of the room-colour palette, so o
 windows fade to the building's share earlier (a bay under about 2 pixels, against about 4). The mullions are a little softer
 (no gradient clamp). Damage carving is not in it: a damaged wall keeps `building_low_dd`.
 
-**Adopting `facade_lean`** (not done; the walls are being cut in another branch): (1) the layer's own atlas pass, New-side:
+**Adopting `facade_lean`** (not done; the walls are cut since #642 facade cut, above, but not yet at bay lines): (1) the layer's own atlas pass, New-side:
 read Classic's painted atlas canvas once (or after a repaint), bake it per code as `leanAtlas` in `gfx/test/bench_pixels.js`
 does (the cp w darkening, 0.015 behind a window, 0.09 on glass, the glass's hard edge) into a 112 x 112 x 64 sRGB array with
 mips and the 64 x 2 `lcodes` table; Classic's painter is not touched. (2) Vertex data: `custom0` = tint + shade (u8x4: the

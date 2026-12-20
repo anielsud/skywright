@@ -9,6 +9,9 @@
 //    copied end to end into a new index (memcpy runs, no loop per index), when a group's level changes.
 // Its dmg bytes (destruction.js) gathered from the groups' own (kept: a byte a vertex) when the city's damage changes.
 
+import { toHalfFloat } from './math3.js';
+import { unHalf } from './cityBuild.js';
+
 // (groups a block a side)
 export const SKY = { on: true, B: 4 };
 
@@ -24,6 +27,15 @@ export function* skyCompact(at, J, nL, lv, SLICE = 16384) {
   for (const [k, a] of [['pos', at.position], ['nor', at.normal], ['uv', at.uv], ['col', at.color], ['atl', at.atl]]) {
     const s = a.itemSize, src = a.array, o = (out[k] = new src.constructor(n * s));
     for (let i = 0; i < n; i++) { const w = map[i] * s; for (let c = 0; c < s; c++) o[i * s + c] = src[w + c]; if (i % SLICE === SLICE - 1) yield; }
+  }
+  /* (New mode's wall cut, cityBuild.js MeshW.cutWall: a piece's corner carries its edge in xs and the edge's bottom v and
+     height as its own; the copy has no xs, so it gets the values the edge interpolates there, rounded as the writer rounds
+     them: this far off a piece's few 1/255 of tone do not show) */
+  const X = at.xs?.array?.length ? at.xs.array : null;
+  if (X) for (let i = 0; i < n; i++) {
+    const w = map[i] * 4; if (X[w] === X[w + 1]) continue;
+    const t = (out.pos[i * 3 + 1] - X[w]) / (X[w + 1] - X[w]), vB = unHalf(out.uv[i * 2 + 1]), vT = unHalf(X[w + 2] & 65535);
+    out.uv[i * 2 + 1] = toHalfFloat(vB + t * (vT - vB)); out.atl[i * 4 + 2] = Math.round(out.atl[i * 4 + 2] + t * (X[w + 3] - out.atl[i * 4 + 2]));
   }
   return out;
 }

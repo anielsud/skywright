@@ -32,7 +32,9 @@
 //     layout's tarmac meshes): what the marked roads cost in all, the bound on the road split's trade (#680, #642's
 //     budget count); New: B with the near split off (B no split: src/gfx/layers/buildings.js NEAR_SPLIT, the core's
 //     DRAW_PARTS; #642 near split) and pose C (2 s along the route, where the camera's own cell wasted the most: 1.1
-//     screens of facade) as it is and with the split off (C no split); then the route leg. ('A freeze all', 'A ground first' and 'B centre order' are settled and gone:
+//     screens of facade) as it is and with the split off (C no split); New, at B and C: the wall cut's plain pieces drawn with
+//     the composed program again (B / C cut, composed program: buildings.js FACADE.comp; the same triangles, the old shader:
+//     the cut's shader saving apart from its triangle cost, #642 facade cut); then the route leg. ('A freeze all', 'A ground first' and 'B centre order' are settled and gone:
 //     their switches, FREEZE and reorder, stay for a later row.)
 // Dropped to keep the run near 8 minutes (each settled on the tablet already): the quarter canvas, freezing traffic /
 // vehicle / flora alone (uploads cost no GPU time), sky first (+2%), the flush row, the frame-policy rows (filament,
@@ -66,13 +68,13 @@ const FREEZE = { all: null };
    pixels), hide (a GROUPS key), freeze (a FREEZE key), order ('groundFirst'; 'centre': the buildings in Filament's own
    order), route (s of the route), split (false: the near split off, buildings.js NEAR_SPLIT)) */
 const EXPS = (pose, isNew) => [...Object.keys(GROUPS).map((g) => [`${pose} hide ${g}`, { hide: g }]), [`${pose} 1/2 px`, { canvas: 0.5 }],
-  ...(pose === 'B' ? [['B hide roads', { roads: false }], ...(isNew ? [['B no split', { split: false }]] : [])] : [])];
+  ...(pose === 'B' ? [['B hide roads', { roads: false }], ...(isNew ? [['B no split', { split: false }], ['B cut, composed program', { comp: true }]] : [])] : [])];
 function poseRows(pose, isNew) {
   const ex = EXPS(pose, isNew), out = [], b = () => [`${pose} base`, {}, true];
   for (let i = 0; i < ex.length; i += 2) { out.push(b()); out.push(...ex.slice(i, i + 2)); }
   out.push(b()); return out;
 }
-const C_ROWS = [['C base', {}, true], ['C no split', { split: false }], ['C base', {}, true]]; /* (New: the near split at the route's 2 s pose) */
+const C_ROWS = [['C base', {}, true], ['C no split', { split: false }], ['C base', {}, true], ['C cut, composed program', { comp: true }], ['C base', {}, true]]; /* (New: the near split at the route's 2 s pose; the wall cut's pieces drawn with the composed program again) */
 export const PLAN = (isNew) => [...poseRows('A', isNew), ...poseRows('B', isNew), ...(isNew ? C_ROWS : []), ['route', { route: ROUTE_S }]];
 export const STEPS = PLAN(true).length + PLAN(false).length; /* (after the warm-up's rows) */
 
@@ -189,6 +191,7 @@ export async function experiments(x) {
           scan(); const tm = setInterval(scan, 250); undo.push(() => { clearInterval(tm); for (const o of off) o.visible = true; }); }
       }
       if (set.split === false && isNew) { const B = await import('./gfx/layers/buildings.js'); B.NEAR_SPLIT.on = false; undo.push(() => { B.NEAR_SPLIT.on = true; }); }
+      if (set.comp && isNew) { const B = await import('./gfx/layers/buildings.js'); B.FACADE.comp = true; undo.push(() => { B.FACADE.comp = false; }); } /* (the wall cut's plain pieces with the composed program: the same triangles through the old shader, buildings.js FACADE.comp) */
       if (set.order === 'centre' && isNew) { const B = await import('./gfx/layers/buildings.js'); B.NEAR_FIRST.on = false; undo.push(() => { B.NEAR_FIRST.on = true; }); }
       else if (set.order && isNew) undo.push(reorder(g, set.order));
       if (set.route) { fly.t0 = F.t; fly.mode = 'run'; }
