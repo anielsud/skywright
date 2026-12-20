@@ -13,8 +13,10 @@
 //                envLite, the water's, clouds' and deck's sky colours). The dome (gfx/materials/sky_low.mat) samples
 //                the table per vertex, as Low's lean sky does, and takes the Classic sky material's uniforms each frame.
 //                Up high (space.js) a second table is baked from the camera's height for the dome, and Low's haze from
-//                high up (shaders.js LITE_SPACE) is read from it (Atmosphere.fitGround). Not drawn yet: the planet below
-//                the horizon from high up (sky_low.mat's header).
+//                high up (shaders.js LITE_SPACE) is read from it (Atmosphere.fitGround). From high up (space > 0) the dome
+//                is drawn with sky_low_space instead (#642 world rest: the planet below the horizon, the Earth imagery and
+//                the cloud sea on it; its program warm-drawn at create), with PLANET's values (sky.js) and the imagery
+//                through the flight's kit; below 5 km with sky_low, which carries none of it.
 // Name: world.sky, the Classic owner (the World's sky property), so parity.py shows and hides the same thing.
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
@@ -22,8 +24,13 @@ import { SKY_LUT, READ_ROWS } from '../../sky.js';
 import { MOON_U } from '../../moon.js';
 import { FOG, FOG_RING, LITE_SPACE } from '../../shaders.js';
 import { cachedParams } from './liteFog.js';
+import { PLANET, cloudNoiseTexture } from '../../sky.js';
+import { kitFor } from './groundKit.js';
 
 export const ID = 'world.sky';
+/* (the table the dome reads now: from the ground, or from the camera's height up high; the sea of cloud reads it too,
+   space.js; onDrop: what it does before the tables go, the sky layer disposed first: its binding moved off them) */
+export const SKY_TABLE = { tex: 0, onDrop: null };
 const W_LUT = SKY_LUT.width, H_LUT = SKY_LUT.height;
 const v3 = (v) => [v.x, v.y, v.z], c3 = (c) => [c.r, c.g, c.b];
 
@@ -45,7 +52,7 @@ registerLayer({
     const world = ctx.flight?.world, g = ctx.gfx;
     if (!world?.atmo || !world.sky) throw new Error('no World sky');
     const S = (ctx.sky = { world, gen: -1, taken: -1, bakeN: -1, primed: -1, gReads: 0, reads: 0, applied: 0, bakes: 0, clip: new Array(16), moonSrc: null, ms: 0, frames: 0, disposed: false });
-    const [lutMat, domeMat] = await Promise.all([ctx.material('sky_lut'), ctx.material('sky_low')]);
+    const [lutMat, domeMat, spaceMat] = await Promise.all([ctx.material('sky_lut'), ctx.material('sky_low'), ctx.material('sky_low_space')]);
     // the table: a target of its own, drawn by a view that sees only its quad's offscreen bit. Two: the sky seen from the
     // ground (0.6 km: the CPU side's colours, and the dome's below 5 km) and from the camera's height when space.js
     // raises it (Atmosphere.setAlt / rebake: the dome's up high)
@@ -69,16 +76,22 @@ registerLayer({
     const dome = ctx.mesh({ vertexCount: pos.length / 3, indexCount: idx.length, indexType: idx instanceof Uint32Array ? 'u32' : 'u16',
       attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }], buffers: [new Float32Array(pos)], indices: idx instanceof Uint32Array ? new Uint32Array(idx) : new Uint16Array(idx),
       aabb: { center: [0, 0, 0], half: [1000, 1000, 1000] } });
-    S.mi = ctx.instance(domeMat); S.domeLut = null;
+    S.mi = ctx.instance(domeMat); S.domeLut = null; S.miSpace = ctx.instance(spaceMat); S.kit = kitFor(ctx).acquire(); S.noise = cloudNoiseTexture();
     // the moon's face: a grey texel until the game's image has loaded (MOON_U.moonTex), then that image
     S.moonTex = ctx.texture({ width: 256, height: 256, format: 'srgba8', levels: 9, webUpload: true });
     g.textureData(S.moonTex, new Uint8Array(256 * 256 * 4).fill(150), { width: 256, height: 256 });
     g.generateMipmaps(S.moonTex);
-    g.setTexture(S.mi, 'moonTex', S.moonTex, SAMPLER.make({ min: 'linearMipLinear', anisotropy: 4 }));
-    g.setParam(S.mi, 'exposure', 'float', 1); /* (three's toneMappingExposure, main.js: 1) */
-    for (const k of ['fogLin', 'fogMode', 'fogLH']) g.setParam(S.mi, k, 'float4', [0, 0, 0, 0]); /* (declared by fog.params, unread here) */
-    g.setParam(S.mi, 'fogLExt', 'float3', [1, 1, 1]);
-    S.dome = ctx.drawable({ mesh: dome, mi: S.mi, culling: false });
+    for (const mi of [S.mi, S.miSpace]) {
+      g.setTexture(mi, 'moonTex', S.moonTex, SAMPLER.make({ min: 'linearMipLinear', anisotropy: 4 }));
+      g.setParam(mi, 'exposure', 'float', 1); /* (three's toneMappingExposure, main.js: 1) */
+      for (const k of ['fogLin', 'fogMode', 'fogLH']) g.setParam(mi, k, 'float4', [0, 0, 0, 0]); /* (declared by fog.params, unread here) */
+      g.setParam(mi, 'fogLExt', 'float3', [1, 1, 1]);
+    }
+    spaceParams(S, g, true);
+    S.dome = ctx.drawable({ mesh: dome, mi: S.mi, culling: false }); S.domeMi = S.mi;
+    /* (the space program drawn once off screen at the start, so the first climb past 5 km does not stall on its compile:
+       its dome's clip transform all zeros, every vertex at one point, no pixel) */
+    S.warm = { d: g.createDrawable({ mesh: dome, mi: S.miSpace, culling: false, layers: BITS.world }), left: 3 };
   },
 
   update(ctx, { camera }) {
@@ -124,9 +137,13 @@ registerLayer({
     if (!highUp || A.bakeN !== S.bakeN) S.primed = A.gGen;
     S.bakeN = A.bakeN;
     const lut = highUp ? S.high : S.ground;
-    if (S.domeLut !== lut) { S.domeLut = lut; g.setTexture(S.mi, 'skyLUT', lut.tex, SAMPLER.make({ wrapS: 'repeat' })); }
-    // the dome: the Classic sky material's values, as the World left them this frame
-    const U = S.world.sky.material.uniforms, M = MOON_U, mi = S.mi, P = (S.P ||= cachedParams(g)); /* (only what changed) */
+    if (S.domeLut !== lut) { S.domeLut = lut; SKY_TABLE.tex = lut.tex; for (const m of [S.mi, S.miSpace]) g.setTexture(m, 'skyLUT', lut.tex, SAMPLER.make({ wrapS: 'repeat' })); }
+    if (S.warm && g.stats().rendered && --S.warm.left <= 0) { g.destroyDrawable(S.warm.d); S.warm = null; }
+    // the dome: the Classic sky material's values, as the World left them this frame; from high up the space program
+    const U = S.world.sky.material.uniforms, M = MOON_U, P = (S.P ||= cachedParams(g)); /* (only what changed) */
+    const space = U.space.value > 0.001, mi = space ? S.miSpace : S.mi;
+    if (mi !== S.domeMi) { g.setMaterial(S.dome, mi); S.domeMi = mi; }
+    if (space) spaceParams(S, g);
     P(mi, 'clipFromDir', 'mat4', clipFromDir(camera, S.clip));
     P(mi, 'sunDir', 'float3', v3(U.sunDir.value)); P(mi, 'sunDisc', 'float3', c3(U.sunDisc.value));
     P(mi, 'stars', 'float', U.stars.value); P(mi, 'grey', 'float', U.grey.value); P(mi, 'greyCol', 'float3', c3(U.greyCol.value));
@@ -146,10 +163,23 @@ registerLayer({
 
   dispose(ctx) {
     const S = ctx.sky; if (!S) return;
-    S.disposed = true;
+    S.disposed = true; SKY_TABLE.onDrop?.(); SKY_TABLE.onDrop = null; SKY_TABLE.tex = 0;
+    if (S.warm) ctx.gfx.destroyDrawable(S.warm.d); S.kit?.forget(S.miSpace); S.kit?.release();
     for (const T of [S.ground, S.high]) if (T) { if (T.quad) ctx.gfx.destroyDrawable(T.quad); ctx.gfx.destroyView(T.view); ctx.gfx.destroyTarget(T.target); }
   },
 });
+
+// sky_low_space's values: PLANET's (space.js writes them each frame up high), the Earth imagery (once loaded: a grey
+// texel before, as Classic's placeholder) and the cloud noise through the flight's kit (uploaded once)
+function spaceParams(S, g, first = false) {
+  const mi = S.miSpace, kit = S.kit, P = (S.PS ||= cachedParams(g)), v = (x) => x.value;
+  if (!kit.bind(mi, 'earthDay', v(PLANET.earthDay)) && first) g.setTexture(mi, 'earthDay', S.moonTex);
+  if (!kit.bind(mi, 'earthLights', v(PLANET.earthLights)) && first) g.setTexture(mi, 'earthLights', S.moonTex);
+  kit.bind(mi, 'noiseTex', S.noise);
+  P(mi, 'planetCam', 'float3', v3(v(PLANET.planetCam))); P(mi, 'planetC', 'float', v(PLANET.planetC));
+  P(mi, 'toEcef', 'mat3', Array.from(v(PLANET.toEcef).elements)); P(mi, 'cloudCov', 'float', v(PLANET.cloudCov));
+  const o = v(PLANET.cloudOff); P(mi, 'cloudOff', 'float2', [o.x, o.y]); P(mi, 'sunLight', 'float3', c3(v(PLANET.sunLight))); P(mi, 'planetAmb', 'float3', c3(v(PLANET.planetAmb))); P(mi, 'fogEnd', 'float', FOG.fogEnd.value);
+}
 
 // what it has done (tools: bakes of the table, readbacks applied, update ms per frame)
 export const skyStats = (layers) => { const L = layers?.live?.get(ID); const S = L?.ctx.sky; return S ? { bakes: S.bakes, reads: S.reads, applied: S.applied, groundReads: S.gReads, msPerFrame: S.frames ? S.ms / S.frames : 0, frames: S.frames } : null; };

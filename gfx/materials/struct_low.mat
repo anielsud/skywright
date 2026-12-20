@@ -21,6 +21,9 @@
 //   struct_low_inst   lit and instanced (STRUCT_INST): the lamp posts, one 1-texel record each
 //   struct_low_vcol   lit, the albedo times a vertex colour and the metalness per vertex (STRUCT_VCOL): the layout's
 //                     rails and sleepers in one mesh (runtime.js railPair: colour, metalness per vertex)
+//   struct_low_vcol_em  _vcol with the emissive times the vertex colour and albedo (STRUCT_VCOL + STRUCT_EMIS_ALB): the
+//                     Statue of Liberty's scan, floodlit at night in its own colours (realLandmarks.js liberty-flood;
+//                     src/gfx/layers/sites.js, #642 world rest)
 //   struct_low_tex    lit, the albedo times a map at uv0 x uvT (STRUCT_TEX): the layout's retaining walls (sidewalk_d)
 //   struct_low_det    lit, the albedo times (0.55 + 0.9 x the map's luminance) at world (x, z) / 3 (STRUCT_DET): the
 //                     railway's ballast (runtime.js roadMat's detail, no markings)
@@ -119,7 +122,12 @@ vertex {
 #else
         vec3 alb = al.rgb * (1.0 - al.a);
 #endif
-        material.vOut = vec4(srgbEncode(acesFilmic(alb * la + ls + em.rgb)) * fogT + fogI, 1.0);
+#if STRUCT_EMIS_ALB
+        vec3 emc = em.rgb * al.rgb * vc.rgb; /* (_vcol_em: the emissive times the colour, realLandmarks.js liberty-flood) */
+#else
+        vec3 emc = em.rgb;
+#endif
+        material.vOut = vec4(srgbEncode(acesFilmic(alb * la + ls + emc)) * fogT + fogI, 1.0);
 #endif
 #endif
     }

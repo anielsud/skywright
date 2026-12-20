@@ -661,7 +661,7 @@ export class RealScenery {
     }
     if (!pts.length) return;
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    this.group.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x1a1a1a, transparent: true, opacity: 0.8 })));
+    const ls = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x1a1a1a, transparent: true, opacity: 0.8 })); ls.name = 'cableCars'; /* (named: New mode's draw side, src/gfx/layers/sites.js) */ this.group.add(ls);
   }
 
   // ---------------- lakes above the World's water level: flat water at their own level ----------------

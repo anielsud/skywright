@@ -27,8 +27,8 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). Three layers, o
 - **The ribbons in the same tiles** (tarmac, shoulders, pavements and kerbs, the decks' and tubes' carriageway, paths,
   plazas, skirts; `road_low`-family three materials with `rinfo` / `rjunc`): at NYC Low only the roads outside the baked
   layout's chunks are meshed (`mapped`: wholly-baked roads never are), a few thousand triangles at the start; on islands
-  (no baked roads) they are most of the place's roads. **Not ported here** (the next step; `road_low_vl` and the
-  `street_low` lean family are the outputs to map them to).
+  (no baked roads) they are most of the place's roads. Ported since in their own layer (`world.roadGroup.ribbons`,
+  [world-rest.md](world-rest.md): the `street_low` lean family and `path_low_vl`).
 - **world.towns.group's landmark bridges**: built once with the city (Landmarks): 8 meshes, 10.7k triangles, 546
   suspender lines. Two of them (the Brooklyn and Queensboro bridges) carry another three material than the landmarks'
   own (the same atlas): one material instance per three material.
@@ -37,8 +37,8 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). Three layers, o
   (runtime.js). NYC start: 15 + 2 wall meshes (37k triangles), rails 1 near (0.7k), 2 decks (10k), 1 tube;
   Lauterbrunnen: 27 + 5 walls (24k), 6 near rails (138k), 5 decks (8.8k), 7 tubes (1.8k).
 - **Not in any of these** and still unported: the landmark bridges' Medium-and-up detail (bridgeDetail.js: New is Low
-  first), the Statue of Liberty and the rest of `world.towns.group`'s landmarks, the road ribbons above, the rail line
-  (`net.rail`: no place has one today).
+  first), the rail line (`net.rail`: no place has one today). The Statue of Liberty and the road ribbons: ported since
+  ([world-rest.md](world-rest.md)).
 
 ## How they are drawn
 

@@ -68,5 +68,5 @@ needs: [`tools/test/parity_layers/traffic.py`](../../../../tools/test/parity_lay
 
 Ported since by P8b ([`airport-area.md`](airport-area.md)): the terminal area and its far form, the ground equipment,
 signs, name board, beacon, radar, windsock, fence, the parked planes, birds, boats, balloons, the pattern plane and the
-helicopter. Still not ported: the landside road, the landing-light beams, the train (none in NYC). Nothing needed
+helicopter. Still not ported: the landing-light beams (the landside road since: world-rest.md), the train (none in NYC). Nothing needed
 editing in the NET_CODE files (airportGround.js, airportKit.js): the layers read their objects only.

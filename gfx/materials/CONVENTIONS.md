@@ -663,8 +663,8 @@ Custom values in vec4 slots at Low / Medium+ (survey for #642). Problem notes ar
 | buildings (Low, 3 programs) | 4 / 5 | **done** (`building_low`): 5 variables + uv1; flat `vFU` as 16-bit halves; `uRect`/`uCP` -> `codes` |
 | terrain + layout ground (3) | 4 / 5 | **done** (`terrain_low`): 2-3 variables; `tubeA/B`, `rockBand` -> `gTables`, `layBits` -> float halves; `terrain_low_detail` (LAYOUT_CUT: the close-up detail mesh, clipped) added in #642 P1 |
 | far terrain (1) | 3 | **done** (`farfield_low`, #642 P1): 3 variables (fog, normal, vertex colour in the `.w`s), the cell mask in the vertex stage |
-| tarmac (1) | 5 / 6 | **done at Low** (`street_low_tarmac`): 4 variables. Medium+ needs 6: check before porting |
-| sidewalk / path (2 sidewalk programs) | 3-4 | **done** (`street_low_walk`, `_walkfade`); path programs not in the snapshot |
+| tarmac (1) | 5 / 6 | **done at Low** (`street_low_tarmac`): 4 variables. Medium+ needs 6: check before porting. The road tiles' ribbons (#642 world rest) draw the lean `street_low_tarmac_vl` (day: STREET_NO_LAMP) / `_vl_lamp` (night): the light per vertex in a 5th variable, the markings per pixel; the shoulders `street_low_shoulder_vl` (STREET_SHOULDER) |
+| sidewalk / path (2 sidewalk programs) | 3-4 | **done** (`street_low_walk`, `_walkfade`); the road tiles' pavements `street_low_walk_lean_cut` / `_lamp_cut`, their paths and plazas `path_low_vl` (LAYOUT_CUT + PATH_VLIGHT, #642 world rest) |
 | layoutRoad (roads, 3) | 12 / 13 | **done at Low** (`road_low`, `_fade`, `_marks` with `_marks_vlp`): 2 / 2 / 5 variables + uv0/uv1 (normal, record id). The markings read a record table; the road layer's build side must emit it ("Roads" below). Candidates `_marks_cand_a/b`, `_marks_v` kept for the tablet bench |
 | road structures (bridges, tubes, lamp posts, the layout's walls and railways) | 1 / - | **done at Low, written lean** (`struct_low` and its `_inst`, `_vcol`, `_tex`, `_det`, `_unlit`, `_line` outputs, #642 road structures): Classic's plain standard / basic / line materials, the whole colour per vertex (1 variable, no read, no branch: the bench's constant-colour floor); the walls and ballast one read with the light per vertex (4 variables: the ground lean ladders' floor rows) |
 | tree impostors | lean 4 / full 7 | lean fits; full needs per-instance values in an instance table |
@@ -675,7 +675,7 @@ Custom values in vec4 slots at Low / Medium+ (survey for #642). Problem notes ar
 | particles | 3 | fits |
 | plane skin chain | up to about 8 | **done at Low** (`vehicle_low`, #642 P6 / P6b): 5 variables + uv0 / uv1, the parts' poses in a part table; sheen, the boats' relief and the gear struts' clip plane (`vehicle_low_clip`, only the clipped struts) in P6b |
 | water | 1 | **done at Low** (`water_low` and its shore / vdepth / reef outputs, #642 P5b): 1 variable (the unlifted world position + depth); fog per pixel, as the game's Low water. Rain, snow (`precip_low`), streams (`stream_low`), waterfalls (`fall_low`): 2-3 |
-| sky (Low dome, table bake) | 2 / - | **done at Low** (`sky_low`: 2 variables; `sky_lut`: none). Medium+ dome and the view from space not ported |
+| sky (Low dome, table bake) | 2 / - | **done at Low** (`sky_low`: 2 variables; `sky_lut`: none); the view from space (#642 world rest): `sky_low_space` (SKY_SPACE: the planet below the horizon, 6 reads, swapped in above 5 km only) and the sea of cloud `cloudsea_low` (4 reads, the light and fog per vertex). Medium+ dome not ported; the table's ground-map rows not baked |
 
 ## Pixel cost at street level (#642): what is cheap and what is not
 

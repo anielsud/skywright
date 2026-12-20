@@ -1,0 +1,107 @@
+// cloudsea_low.mat: the sea of cloud seen from above, flying high (src/space.js SpaceView's sheet: a ShaderMaterial on a
+// unit plane scaled to the fog's reach round the camera, from 7 km up when there is cloud; #642 world rest).
+//
+// Converted from space.js's sheet program (sky.js CLOUD_SEA_GLSL, PLANET_LIGHT_GLSL; shaders.js FOG_GLSL), then owned
+// here. What changed for the core and the Adreno 619: the light on the cloud tops (planetIrr of the sun's height: one
+// value for the whole sheet) is worked out in the vertex stage; the fog is the game's Low fog per vertex
+// (fog_vertex.glsl, as every Low program: the plane is a 48 x 48 grid, the layer's, so the fog follows the distance),
+// blended by fogSpace into applyHeightFog's from-space part, also per vertex: the share of the air column between the
+// cloud tops and the camera from the sky table (skyLookFull's in-scattered light and transmittance), and past 0.7 of
+// fogEnd by ground distance the sheet fading out (Classic melts it into the planet's coarse ground map there; here the
+// dome's planet, sky_low_space, with its own cloud sea, shows through);
+// the cloud pattern (four reads of the noise texture, octaves too fine for the pixel swapped for their average, the
+// threshold by the cover) stays per pixel: it is the picture. Blended (three's NormalBlending, premultiplied here).
+//
+// VERTEX ATTRIBUTES: position -> POSITION (FLOAT3, the unit plane in the drawable's frame: three's sheet matrix)
+// VARIABLES (5 of 5): vFT (rgb Low fog transmittance, w world x), vFI (rgb Low fog in-scatter, w world z), vLit (rgb the
+//   cloud tops' light, w the fade at the far edge), vTf (rgb the air column's transmittance), vA (rgb its in-scatter)
+// PARAMETERS: noiseTex sampler (sky.js cloudNoiseTexture: RGBA8, repeat, mipmapped); off float2 (PLANET.cloudOff);
+//   cov float (PLANET.cloudCov); alpha float (the sheet's fade-in by height); sunDir float3; sunLight float3;
+//   planetAmb float3; skyLUT sampler (the sky layer's table from the camera's height); fogSpace float, fogEnd float
+//   (shaders.js FOG); gGlobals (SG_GLOBALS 1: the fog)
+
+material {
+    name : cloudsea_low,
+    shadingModel : unlit,
+    blending : transparent,
+    depthWrite : false,
+    depthCulling : true,
+    culling : none,
+    flipUV : false,
+    variables : [
+        { name : vFT, precision : high },
+        { name : vFI, precision : high },
+        { name : vLit, precision : high },
+        { name : vTf, precision : high },
+        { name : vA, precision : high }
+    ],
+    parameters : [
+        { type : sampler2d, name : noiseTex, format : float, precision : high },
+        { type : float2, name : off, precision : high },
+        { type : float, name : cov, precision : high },
+        { type : float, name : alpha, precision : high },
+        { type : float3, name : sunDir, precision : high },
+        { type : float3, name : sunLight, precision : high },
+        { type : float3, name : planetAmb, precision : high },
+        { type : sampler2d, name : skyLUT, format : float, precision : high },
+        { type : float, name : fogSpace, precision : high },
+        { type : float, name : fogEnd, precision : high },
+        ${SG_GLOBALS_PARAM}
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+#define SG_GLOBALS 1
+#include "include/fog_vertex.glsl"
+
+    vec3 planetIrr(float mu, vec3 sunLight, vec3 amb) {
+        float am = 1.0 / (max(mu, 0.0) + 0.50572 * pow(max(96.07995 - degrees(acos(clamp(mu, -1.0, 1.0))), 0.01), -1.6364));
+        vec3 Ts = exp(-(vec3(5.802e-3, 13.558e-3, 33.1e-3) * 8.0 + 0.0075) * min(am, 40.0));
+        return sunLight * Ts * max(mu, 0.0) + amb * smoothstep(-0.15, 0.25, mu);
+    }
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
+        highp vec3 camU = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
+        highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
+        vec3 fogT, fogI;
+        fogVertex(wpU, camU, viewZ, fogT, fogI);
+        /* (applyHeightFog's from-space part, shaders.js: looking down, the share of the air column between here and us) */
+        highp vec3 rd = wpU - camU; highp float dist = max(length(rd), 1e-3); vec3 vd = rd / dist;
+        float u = atan(vd.z, vd.x) * 0.1591549 + 0.5;
+        vec4 L = textureLod(materialParams_skyLUT, vec2(u, clamp((0.5 + 0.5 * sign(vd.y) * sqrt(min(abs(vd.y), 1.0))) * 0.6, 0.0015625, 0.598437)), 0.0);
+        highp float m0 = exp(-max(camU.y, 0.0) / 8000.0), mp = exp(-max(wpU.y, 0.0) / 8000.0);
+        float fr = clamp((mp - m0) / max(1.0 - m0, 1e-4), 0.0, 1.0);
+        vec3 T = pow(vec3(max(L.a, 1e-3)), vec3(0.4279, 1.0, 2.4414)), Tf = pow(T, vec3(fr));
+        float k = vd.y < 0.0 ? materialParams.fogSpace * smoothstep(0.0, 0.03, L.a) : 0.0;
+        float fend = max(materialParams.fogEnd, 1.0), feh = clamp((length(rd.xz) - fend * 0.7) / (fend * 0.3), 0.0, 1.0);
+        material.vFT = vec4(mix(fogT, vec3(1.0), k), wpU.x);
+        material.vFI = vec4(fogI * (1.0 - k), wpU.z);
+        material.vLit = vec4(vec3(0.8) * planetIrr(materialParams.sunDir.y, materialParams.sunLight, materialParams.planetAmb), 1.0 - feh * feh * k);
+        material.vTf = vec4(mix(vec3(1.0), Tf, k), 0.0);
+        material.vA = vec4(L.rgb * (1.0 - Tf) / max(vec3(1.0) - T, vec3(1e-3)) * k, 0.0);
+    }
+}
+
+fragment {
+    precision highp float;
+#define SG_GLOBALS 1
+#include "include/output.glsl"
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec2 p = vec2(variable_vFT.w, variable_vFI.w);
+        vec2 off = materialParams.off;
+        float fw = length(fwidth(p));
+        float n = texture(materialParams_noiseTex, p / 400000.0 + off * 0.05).r * 0.45 + texture(materialParams_noiseTex, p / 90000.0 + off * 0.2).r * 0.35
+            + mix(texture(materialParams_noiseTex, p / 20000.0 + off).r, 0.5, smoothstep(250.0, 900.0, fw)) * 0.35
+            + mix(texture(materialParams_noiseTex, p / 30000.0 + off * 1.6).g, 0.5, smoothstep(80.0, 300.0, fw)) * 0.25;
+        float thr = mix(1.02, 0.42, materialParams.cov);
+        float c = smoothstep(thr, thr + 0.25, n);
+        float a = c * materialParams.alpha * variable_vLit.w;
+        if (a < 0.004) discard;
+        vec4 o = finishColor(variable_vLit.rgb * (0.8 + 0.25 * c) * variable_vTf.rgb + variable_vA.rgb, variable_vFT.rgb, variable_vFI.rgb);
+        material.baseColor = vec4(o.rgb * a, a); /* (three's NormalBlending, premultiplied: Filament's transparent) */
+    }
+}

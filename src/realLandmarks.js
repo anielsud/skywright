@@ -172,7 +172,7 @@ export class Landmarks {
     const ped = [[g + 9, g + 20, 16], [g + 20, g + 44, 11], [g + 44, g + 47, 12.5], [g + 47, g + 50, 9]];
     for (const [y0, y1, h] of ped) S.box(x, z, fx, fz, h, h, y0, y1, C.CONCRETE);
     this.boxes.push(this.obox(x, z, fx, fz, 16, 16, g, g + 50));
-    const sm = S.mesh(this.mat); sm.castShadow = W.qBase === 'high'; sm.receiveShadow = true; this.group.add(sm);
+    const sm = S.mesh(this.mat); sm.name = 'liberty pedestal'; /* (named: New mode's draw side, src/gfx/layers/sites.js) */ sm.castShadow = W.qBase === 'high'; sm.receiveShadow = true; this.group.add(sm);
     // the copper statue (46 m to the torch)
     const y0 = g + 50, M = new MeshW(x, z, 4096); M.color(0xffffff); M.yg = y0;
     const robe = [[0, 5.9], [6, 5.5], [14, 4.9], [22, 4.4], [26, 4.0], [29, 3.6]];
@@ -199,12 +199,12 @@ export class Landmarks {
     rod(M, at(3.3, y0 + 28.3, 0), at(3.9, y0 + 22.5, 1.0), 1.15, 0.9, 8, C.PLAIN);
     const tc = at(3.4, 0, 1.6); M.box(tc[0], tc[2], fx, fz, 2.1, 0.45, y0 + 19.5, y0 + 27.5, C.PLAIN);
     const copper = new THREE.MeshStandardMaterial({ color: 0x6aa892, roughness: 0.62, metalness: 0.12 });
-    const cm = M.mesh(copper); cm.castShadow = W.qBase === 'high'; cm.receiveShadow = true; this.group.add(cm);
+    const cm = M.mesh(copper); cm.name = 'liberty copper'; cm.castShadow = W.qBase === 'high'; cm.receiveShadow = true; this.group.add(cm);
     // the gold flame
     const F = new MeshW(x, z, 256); F.color(0xffffff); F.yg = y0;
     rod(F, at(-4.25, y0 + 43.8, 0.72), at(-4.25, y0 + 46.3, 0.8), 1.15, 0.0, 10, C.PLAIN);
     this.flame = new THREE.MeshStandardMaterial({ color: 0xd8a640, metalness: 0.85, roughness: 0.28, emissive: 0xffb040, emissiveIntensity: 0 });
-    this.group.add(F.mesh(this.flame));
+    { const fm = F.mesh(this.flame); fm.name = 'liberty flame'; this.group.add(fm); }
     this.boxes.push(this.obox(x, z, fx, fz, 6, 5.5, y0, y0 + 47));
     this.statuePos = new THREE.Vector3(x, y0 + 46, z);
   }
@@ -223,7 +223,7 @@ export class Landmarks {
     S.color(0xd2c4ae); // the pedestal's granite, up to the scan
     const h = cut.half + 0.35; S.box(x, z, fx, fz, h + 0.8, h + 0.8, g + 19.8, g + 21.2, C.CONCRETE); S.box(x, z, fx, fz, h, h, g + 21.2, y0 + cut.y + 0.4, C.CONCRETE);
     this.boxes.push(this.obox(x, z, fx, fz, 17, 17, g, g + 19.8), this.obox(x, z, fx, fz, h, h, g + 19.8, y0 - 1));
-    const sm = S.mesh(this.mat); sm.castShadow = W.qBase === 'high'; sm.receiveShadow = true; this.group.add(sm);
+    const sm = S.mesh(this.mat); sm.name = 'liberty pedestal'; /* (named: New mode's draw side, src/gfx/layers/sites.js) */ sm.castShadow = W.qBase === 'high'; sm.receiveShadow = true; this.group.add(sm);
     // the scan, nearest level of detail first; facing -Z in the model
     // (at night floodlit: an emissive glow in the scan's own colours, so the copper stays green and the granite pale)
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.66, metalness: 0.06, emissive: 0xffffff, emissiveIntensity: 0 }), lod = new THREE.LOD();

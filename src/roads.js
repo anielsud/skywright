@@ -679,6 +679,9 @@ export function buildRoadMeshes(w, net) {
   /* (New mode's draw side, src/gfx/layers/roadStructures.js: which tile meshes are the structures, by material, and the
      distances update() shows a tile's meshes and its lamp posts within) */
   group.userData.structs = { concrete, tubeMat, tubeLight, poleMat, lampMat, poleGeo, TILE, D, POLE_D };
+  /* (and src/gfx/layers/roads.js: the ribbons' materials by kind (null: none at this place), the kerbs' and pavements'
+     distances (update: t.walks)) */
+  group.userData.ribbonMats = { tarmac, deck: deckTarmac, shoulder, walk: sidewalk, path: paths, skirt: skirtMat, KERB_D, WALK_D };
   group.userData.dispose = rwStop; // (World.dispose: the road worker with the flight)
   // (tools/test/jobs/roadworker.js: the worker (made if it isn't yet); roads ks' ribbons built here, each material's merged
   // (mergeGeometries, as buildTile merges them); the worker's message for them, for a worker of the check's own)
