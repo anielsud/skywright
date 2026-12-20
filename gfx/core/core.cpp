@@ -52,6 +52,7 @@ static_assert(sizeof(SgRecordHeader) == 8, "record header");
 static_assert(sizeof(SgAttrib) == 12, "attrib");
 static_assert(sizeof(SgMeshCreate) == 40, "mesh create");
 static_assert(sizeof(SgMeshData) == 16, "mesh data");
+static_assert(sizeof(SgLodConfig) == 88 && sizeof(SgLodGroup) == 48 && sizeof(SgLodCell) == 168 && sizeof(SgLodFurn) == 72, "LOD_* records");
 static_assert(sizeof(SgTextureCreate) == 20, "texture create");
 static_assert(sizeof(SgTextureData) == 36, "texture data");
 static_assert(sizeof(SgParamBind) == 12, "param bind");
@@ -691,6 +692,7 @@ int opDrawLayers(const uint8_t* p, uint32_t size) {
 #include "drawstate.inl"
 #include "drawbox.inl"  /* #642: DRAW_BOX, culling and near-first order by the core */
 #include "occlusion.inl" /* #642: the city's occlusion culling (OCC_*) */
+#include "citylod.inl"   /* #642: the city's distance levels (LOD_*) */
 /* ---- C2g skinning, C2h pre-warm and frame stats (own files; after the drawing features: they use instancesDrawn) ---- */
 #include "skin.inl"
 #include "prewarm.inl"
@@ -733,6 +735,11 @@ int dispatch(uint16_t op, uint16_t flags, const uint8_t* p, uint32_t size) {
         case SG_OP_OCC_BOXES: return opOccBoxes(p, size);
         case SG_OP_OCC_DRAW: return opOccDraw(p, size);
         case SG_OP_OCC_LIVE: return opOccLive(p, size);
+        case SG_OP_LOD_CONFIG: return opLodConfig(p, size);
+        case SG_OP_LOD_GROUP: return opLodGroup(p, size);
+        case SG_OP_LOD_CELL: return opLodCell(p, size);
+        case SG_OP_LOD_FURN: return opLodFurn(p, size);
+        case SG_OP_LOD_DROP: return opLodDrop(p, size);
         case SG_OP_OCC_DEAD: return opOccDead(p, size, flags);
         /* C2 drawing features */
         case SG_OP_MI_STATE: return opMiState(p, size);
@@ -877,6 +884,7 @@ int32_t sg_destroy(void) {
     skinTeardown(e);        /* C2g: after the drawables */
     frameStatsTeardown(e);  /* C2h: outstanding frame fences */
     occTeardown();          /* #642: the occlusion pass's state (after the drawables) */
+    lodTeardown();          /* #642: the distance levels (citylod.inl) */
     c2DestroyViews(); /* C2: extra views, targets (they reference textures) */
     for (auto& mi : C->mis.v) if (mi.live) { e->destroy(mi.mi); mi = Mi{}; }
     instancesTeardownBlank(e); /* (the blank rows texel: after the material instances that may hold it) */
@@ -950,6 +958,8 @@ uint32_t sg_rank_info(uint32_t* out, uint32_t cap) {
     memcpy(out + 4, gRankLast.data(), 8ull * n);
     return n;
 }
+int32_t sg_city_lod(double x, double y, double z, uint32_t groups, uint32_t shadows, uint32_t force) { if (!C) return 0; return cityLod(x, y, z, groups, shadows, force); }
+const int32_t* sg_city_lod_out(void) { return gLod ? gLod->out.data() : nullptr; }
 
 void sg_stats(SgStats* out) { if (out) { if (C) { statsOnRead(); /* C2h */ *out = C->stats; } else *out = SgStats{}; } }
 

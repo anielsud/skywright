@@ -54,6 +54,23 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). The layer is [`
   frame) and settings (`OCC_CONFIG`). `tools/test/occlusion_parity.py` runs the JavaScript `occlude()` beside it on
   every drawn frame (its records' `occ` drawn by nobody) and compares: the same counts and pixels, the same occluded set.
 
+- **Distance levels in the core, and only changed records** (#642, draw-side CPU). Classic runs `realCity.js levels`
+  (once the camera has moved 20 m: each tall group's height level, its cells near / far / in its far set, a far
+  cell's facing sectors, the roof furniture's visibility and far level, the far city's classes). New mode runs
+  `levelsCore`: the groups, cells and furniture are sent to the core once (`LOD_GROUP`, `LOD_CELL`, `LOD_FURN`;
+  `realCity.js lodSync`, again for a group when its far copies arrive, `lodQ`; a low tile's furniture as it is made
+  and dropped, `lodTile`), and each page frame one synchronous call (`gfx.cityLod`, `sg_city_lod`) answers with the
+  same decision (`gfx/core/citylod.inl`): one word when the gate is shut, else every group's answer and the cells and
+  furniture whose answer changed, which `levelsCore` writes into the records exactly as `levels` would (the far sets,
+  `tallFrom` / `farVer` and `skyN` follow from the group answers as before). A record's `visible`, `setDrawRange` and
+  a furniture kind's `far` mark it in `CoreCity.dirty` when they change (cityDraw.js accessors), so the layer's update
+  looks only at those, the drawables made since and the users of a geo whose ranges it sent (`geo.users`: the facade
+  split, the damage carving), and at every record only when something they all share changed (a sub-layer shown,
+  the towns hidden from high up, the day's outputs swapped, `NEAR_FIRST`, `DMG.ver`); the roof furniture's window
+  values go to the drawn ones when the shared instances' did. The submitted counts (`stats.pre` / `preTris`) are kept
+  per record (`d.pc`, `d.pt`). Proof: `tools/test/lod_parity.py` (the JavaScript `levels` beside the core's on every
+  frame, every field compared; the layer's sent state against a full look at every record, every frame).
+
 ## Far forms and roof furniture (P2b)
 
 Same layer and records; what the second buildings port added and the traps it met.

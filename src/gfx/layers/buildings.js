@@ -24,7 +24,9 @@
 //              group) and draw range (the
 //              height levels, a far cell's facing sectors, a far city mesh's classes, a tank's level), only when changed;
 //              the window values as parameters of the material instances, when changed (fog, sun, sky light, exposure,
-//              lean sky: the core's global slots, frameGlobals.js)
+//              lean sky: the core's global slots, frameGlobals.js). Only the records that changed are looked at
+//              (CoreCity.dirty, geo.users; every record when a switch they share changes: update); the levels by
+//              distance that change them are the core's (realCity.js levelsCore, gfx/core/citylod.inl)
 //   per frame, in the core: the frustum test against each drawable's own box (Filament culls only by the mesh's box) and
 //              the near-first priority (NEAR_FIRST), from the box sent once (DRAW_BOX, again when it changes); the
 //              occlusion culling (realCity.js occlude and occlusion.js in Classic; gfx/core/occlusion.inl here): each
@@ -240,10 +242,12 @@ registerLayer({
     for (const m of ctx.solidMis) { g.setTexture(m, 'tData', ctx.one8, near); g.setTexture(m, 'tDmg', ctx.one, near); }
     ctx.day = BLD_U.uDark.value <= FACADE.DAY_OFF; ctx.seenMi = new Map(); ctx.rg = [0, 0, 0, 0];
     warmUp(ctx, [...ctx.solidMis, ...ctx.cutMis]);
-    ctx.live = new Set(); ctx.vis = []; ctx.visOn = []; ctx.furnMis = new Set(); ctx.nf = NEAR_FIRST.on;
+    ctx.live = new Set(); ctx.furn = new Set(); ctx.onK = {}; ctx.fullKey = null; ctx.w = { mi: 0, twMi: 0, v: false, vc: false, vp: false, cs: 0, cn: 0, n: 0 }; ctx.vis = []; ctx.visOn = []; ctx.furnMis = new Set(); ctx.nf = NEAR_FIRST.on;
     ctx.occKey = ''; ctx.dk = new Map(); ctx.dsN = 0; ctx.dsFirst = null; ctx.oLive = []; ctx.oOn = []; /* (the occlusion's: settings sent, damage keys' numbers, damaged buildings seen) */
     const per = () => Object.fromEntries(Object.keys(KIND).map((k) => [k, 0]));
-    R.stats = ctx.stats = { meshes: 0, drawables: 0, uploads: 0, uploadBytes: 0, ranges: 0, rangeBytes: 0, pre: per(), preTris: per(), occluded: 0, furnParams: 0, ms: 0, twins: 0, split: { miss: 0, clamp: 0, swaps: 0 } }; /* (after the frustum test: the core's stats, layerVisible[5] with statsConfig culled) */
+    R.lod = { gfx: g, fresh: true }; /* (the city's distance levels decided by the core while the layer is up: realCity.js levelsCore; fresh: everything sent again) */
+    R.dirty.clear();
+    R.stats = ctx.stats = { meshes: 0, drawables: 0, uploads: 0, uploadBytes: 0, ranges: 0, rangeBytes: 0, pre: per(), preTris: per(), occluded: 0, furnParams: 0, ms: 0, twins: 0, split: { miss: 0, clamp: 0, swaps: 0 }, full: 0, dirty: 0 }; /* (full: frames every record was looked at; dirty: records looked at on the others) */ /* (after the frustum test: the core's stats, layerVisible[5] with statsConfig culled) */
   },
   /* (every page frame, drawn or not: the city's streaming, so it keeps its pace while the GPU is behind, layers.js) */
   stream(ctx, { camera }) {
@@ -281,7 +285,7 @@ registerLayer({
     const R = ctx.R; if (!R || !camera) return;
     const t0 = performance.now(), g = ctx.gfx, S = ctx.stats, city = ctx.city, F = ctx.flight;
     const IP = instanceParams(R.emissiveK, 0), IPC = instanceParams(R.emissiveK, 0.5); // (the solid twins: alphaTest 0; the cut twins: 0.5)
-    const sm = ctx.seenMi; for (const m of ctx.solidMis) setChanged(g, m, sm.get(m) || sm.set(m, {}).get(m), IP); for (const m of ctx.cutMis) setChanged(g, m, sm.get(m) || sm.set(m, {}).get(m), IPC);
+    const sm = ctx.seenMi; let ipN = 0; for (const m of ctx.solidMis) ipN += setChanged(g, m, sm.get(m) || sm.set(m, {}).get(m), IP); for (const m of ctx.cutMis) ipN += setChanged(g, m, sm.get(m) || sm.set(m, {}).get(m), IPC);
     /* (the day's outputs while uDark stays under DAY_OFF; again once under DAY_ON: FACADE) */
     { const k = BLD_U.uDark.value, was = ctx.day; if (ctx.day && k > FACADE.DAY_OFF) ctx.day = false; else if (!ctx.day && k < FACADE.DAY_ON) ctx.day = true; if (was !== ctx.day) S.split.swaps++; }
     warmStep(ctx);
@@ -292,55 +296,104 @@ registerLayer({
     const W = F.world, towns = city.group?.visible !== false && W.towns?.group?.visible !== false && !W.high, farOn = FAR_ON.on && W.group?.visible !== false && !(W.high && W.farGone);
     const fy = city.far?.group?.position?.y || 0;
     if (fy !== (ctx.farY || 0)) { ctx.farY = fy; const ids = [], M = []; for (const d of ctx.live) if (d.kind === 'farcity') { ids.push(d.id); M.push(...sunk(d.geo.m, fy)); } if (ids.length) g.xformList(ids, M); }
-    const on = {}; for (const [k, [id]] of Object.entries(KIND)) on[k] = (id === ID ? ctx.on : shown(id)) && (k === 'farcity' ? farOn : towns);
+    const on = ctx.onK; let key = ''; for (const [k, [id]] of Object.entries(KIND)) { on[k] = (id === ID ? ctx.on : shown(id)) && (k === 'farcity' ? farOn : towns); key += on[k] ? 1 : 0; }
     /* (the frustum test and the near-first priority are the core's, per frame from the camera, on each drawable's box
        sent once and again when it changes: DRAW_BOX, gfx/core/drawbox.inl. NEAR_FIRST switched: every box again) */
     occFrame(ctx, camera, W);
     const vis = ctx.vis, vo = ctx.visOn, nf = NEAR_FIRST.on, oL = ctx.oLive, oO = ctx.oOn; vis.length = vo.length = oL.length = oO.length = 0;
     if (nf !== ctx.nf) { ctx.nf = nf; for (const d of ctx.live) { d.sb = null; if (d.tw) d.tw.sb = null; } }
-    for (const k in S.pre) { S.pre[k] = 0; S.preTris[k] = 0; } S.occluded = S.furnParams = 0;
-    for (const d of ctx.live) {
-      let s, n; const tw = d.tw;
-      if (d.isInst) { const L = d.lods[d.far ? 1 : 0]; s = L[0]; n = L[1]; }
-      else {
-        let want = ctx.mf;
-        if (d.kind !== 'farcity') { /* (cut cells or damage since: the cut twin, as useSolid; its carving once damaged; the day's outputs by day: FACADE) */
-          const geo = d.geo, day = ctx.day ? 1 : 0, M = ctx.MI, cut = geo.attributes.dmg?.cut;
-          want = cut ? (geo.dmgd ? M.d : M.k)[day] : M.c[day];
-          if (tw) { const wp = cut ? want : M.p[day]; if (wp !== tw.mi) { g.setMaterial(tw.id, wp); tw.mi = wp; } }
-        }
-        if (want !== d.mi) { g.setMaterial(d.id, want); d.mi = want; }
-        s = Math.min(d.drawRange.start, d.cap); n = Math.max(0, Math.min(d.drawRange.count, d.cap - s)); s += d.base;
-      }
-      let v = on[d.kind] && d.visible && n > 0; /* (occluded or not: the core's, OCC_*) */
-      if (d.occs && (d.visible ? 1 : 0) !== d.occLv) { d.occLv = d.visible ? 1 : 0; oL.push(d.id); oO.push(d.visible); } /* (its occluders count while the build side shows it: realCity.js occlude's o.m.visible) */
-      /* (a split record: its range as the plain and the composed range of the list as sent, worked out when either changed) */
-      let cs = s, cn = n, vp = false;
-      if (tw) {
-        const r = tw.r, ver = d.geo.segVer || 0; if (s !== tw.ks || n !== tw.kn || ver !== tw.kv) { mapRange(ctx, d.geo, s, n, r); tw.ks = s; tw.kn = n; tw.kv = ver; }
-        cs = r[2]; cn = r[3]; vp = v && r[1] > 0;
-      }
-      const vc = v && cn > 0;
-      if (v) {
-        S.pre[d.kind]++; S.preTris[d.kind] += (n / 3) * (d.isInst ? d.n : 1); /* (submitted: before the core's frustum test) */
-        if (vc) { if (cs !== d.sentS || cn !== d.sentN) { g.drawRange(d.id, cs, cn); d.sentS = cs; d.sentN = cn; } boxSend(g, d, d.box, nf); }
-        if (vp) { const r = tw.r; if (r[0] !== tw.sentS || r[1] !== tw.sentN) { g.drawRange(tw.id, r[0], r[1]); tw.sentS = r[0]; tw.sentN = r[1]; } boxSend(g, tw, d.box, nf); } /* (the record's box: the same frustum test and near-first priority as its composed half) */
-        if (d.isInst) S.furnParams += setChanged(g, d.mi, (d.seen ||= {}), d.cut ? IPC : IP); // (its own material instance: the window values when they changed, while it's drawn)
-      }
-      if ((vc ? 1 : 0) !== d.sent) { vis.push(d.id); vo.push(vc); d.sent = vc ? 1 : 0; }
-      if (tw && (vp ? 1 : 0) !== tw.sent) { vis.push(tw.id); vo.push(vp); tw.sent = vp ? 1 : 0; }
+    /* (#642, draw-side CPU: only the records whose state changed: what the build side changed (CoreCity.dirty: their
+       visibility, draw range, a roof furniture kind's level), the drawables made since and the geos whose ranges were
+       sent (geo.users: their facade split or damage carving); every record when something they all depend on changed:
+       a sub-layer shown, the towns hidden from high up, the day's outputs swapped, NEAR_FIRST, damage made a geo cut) */
+    key += `|${ctx.day}|${nf}|${DMG.ver}`;
+    ctx.ip = IP; ctx.ipc = IPC; S.occluded = S.furnParams = 0;
+    if (key !== ctx.fullKey) {
+      ctx.fullKey = key; S.full++;
+      for (const k in S.pre) { S.pre[k] = 0; S.preTris[k] = 0; }
+      for (const d of ctx.live) { d.pc = null; apply(ctx, d, on, nf); }
+    } else {
+      for (const d of R.dirty) if (d.id && ctx.live.has(d)) apply(ctx, d, on, nf);
+      S.dirty += R.dirty.size;
+      /* (the window values changed: the roof furniture drawn sends them, as apply does) */
+      if (ipN) for (const d of ctx.furn) if (d.sent === 1) S.furnParams += setChanged(g, d.mi, d.seen, d.cut ? IPC : IP);
     }
+    R.dirty.clear();
     if (vis.length) g.visibility(vis, vo);
     if (oL.length) g.occLive(oL, oO);
+    if (R.check) check(ctx, on, R.check);
     S.ms += performance.now() - t0;
   },
   dispose(ctx) { /* (the drawables and the roof furniture's instances and material instances; the meshes stay with the World's records: HELD) */
     if (!ctx.live) return;
+    if (ctx.R.lod?.gfx === ctx.gfx) ctx.R.lod = null; /* (realCity.js levels again till a next create) */
     warmStep(ctx, true);
     for (const d of ctx.live) if (d.id) unmake(ctx, d);
     for (const d of ctx.R.draws) { d.id = 0; d.sent = -1; d.sentS = d.sentN = -1; } ctx.R.made = [...ctx.R.draws]; /* (a next flight on the same World: made again) */
   },
 });
+
+/* what a record should draw now (FACADE's output, its range and its plain half's, shown or not) from the build side's
+   choice and the frame's switches (on: per kind) */
+function want(ctx, d, on, w) {
+  const tw = d.tw; let s, n;
+  w.mi = d.mi; w.twMi = tw ? tw.mi : 0;
+  if (d.isInst) { const L = d.lods[d.far ? 1 : 0]; s = L[0]; n = L[1]; }
+  else {
+    let mi = ctx.mf;
+    if (d.kind !== 'farcity') { /* (cut cells or damage since: the cut twin, as useSolid; its carving once damaged; the day's outputs by day: FACADE) */
+      const geo = d.geo, day = ctx.day ? 1 : 0, M = ctx.MI, cut = geo.attributes.dmg?.cut;
+      mi = cut ? (geo.dmgd ? M.d : M.k)[day] : M.c[day];
+      if (tw) w.twMi = cut ? mi : M.p[day];
+    }
+    w.mi = mi;
+    s = Math.min(d.drawRange.start, d.cap); n = Math.max(0, Math.min(d.drawRange.count, d.cap - s)); s += d.base;
+  }
+  const v = on[d.kind] && d.visible && n > 0; /* (occluded or not: the core's, OCC_*) */
+  /* (a split record: its range as the plain and the composed range of the list as sent, worked out when either changed) */
+  let cs = s, cn = n, vp = false;
+  if (tw) {
+    const r = tw.r, ver = d.geo.segVer || 0; if (s !== tw.ks || n !== tw.kn || ver !== tw.kv) { mapRange(ctx, d.geo, s, n, r); tw.ks = s; tw.kn = n; tw.kv = ver; }
+    cs = r[2]; cn = r[3]; vp = v && r[1] > 0;
+  }
+  w.v = v; w.vc = v && cn > 0; w.vp = vp; w.cs = cs; w.cn = cn; w.n = n;
+  return w;
+}
+/* a record's changes sent (want) */
+function apply(ctx, d, on, nf) {
+  const g = ctx.gfx, S = ctx.stats, w = want(ctx, d, on, ctx.w), tw = d.tw;
+  if (!d.isInst) { if (tw && w.twMi !== tw.mi) { g.setMaterial(tw.id, w.twMi); tw.mi = w.twMi; } if (w.mi !== d.mi) { g.setMaterial(d.id, w.mi); d.mi = w.mi; } }
+  if (d.occs && (d.visible ? 1 : 0) !== d.occLv) { d.occLv = d.visible ? 1 : 0; ctx.oLive.push(d.id); ctx.oOn.push(d.visible); } /* (its occluders count while the build side shows it: realCity.js occlude's o.m.visible) */
+  if (d.pc) { S.pre[d.pc]--; S.preTris[d.pc] -= d.pt; d.pc = null; }
+  if (w.v) {
+    d.pc = d.kind; d.pt = (w.n / 3) * (d.isInst ? d.n : 1); S.pre[d.pc]++; S.preTris[d.pc] += d.pt; /* (submitted: before the core's frustum test) */
+    if (w.vc) { if (w.cs !== d.sentS || w.cn !== d.sentN) { g.drawRange(d.id, w.cs, w.cn); d.sentS = w.cs; d.sentN = w.cn; } boxSend(g, d, d.box, ctx.nf); }
+    if (w.vp) { const r = tw.r; if (r[0] !== tw.sentS || r[1] !== tw.sentN) { g.drawRange(tw.id, r[0], r[1]); tw.sentS = r[0]; tw.sentN = r[1]; } boxSend(g, tw, d.box, ctx.nf); } /* (the record's box: the same frustum test and near-first priority as its composed half) */
+    if (d.isInst) S.furnParams += setChanged(g, d.mi, d.seen, d.cut ? ctx.ipc : ctx.ip); /* (its own material instance: the window values when they changed, while it's drawn) */
+  }
+  if ((w.vc ? 1 : 0) !== d.sent) { ctx.vis.push(d.id); ctx.visOn.push(w.vc); d.sent = w.vc ? 1 : 0; }
+  if (tw && (w.vp ? 1 : 0) !== tw.sent) { ctx.vis.push(tw.id); ctx.visOn.push(w.vp); tw.sent = w.vp ? 1 : 0; }
+}
+/* (tools/test/lod_parity.py: every live record's state as sent against what looking at it now would send, every frame:
+   the changed-records-only update must leave nothing behind) */
+const sameBox = (o, b) => !!o && o[0] === b[0] && o[1] === b[1] && o[2] === b[2] && o[3] === b[3] && o[4] === b[4] && o[5] === b[5];
+function check(ctx, on, C) {
+  const w = { mi: 0, twMi: 0, v: false, vc: false, vp: false, cs: 0, cn: 0, n: 0 }; let bad = 0, shownN = 0; C.layerFrames++;
+  for (const d of ctx.live) {
+    want(ctx, d, on, w); const tw = d.tw, why = []; C.layerRecords++;
+    if (!d.isInst && w.mi !== d.mi) why.push('mi');
+    if (tw && w.twMi !== tw.mi) why.push('twMi');
+    if ((w.vc ? 1 : 0) !== d.sent) why.push('shown');
+    if (w.vc && (w.cs !== d.sentS || w.cn !== d.sentN)) why.push('range');
+    if (w.vc && !sameBox(d.sb, d.box)) why.push('box');
+    if (tw && (w.vp ? 1 : 0) !== tw.sent) why.push('twShown');
+    if (tw && w.vp && (tw.r[0] !== tw.sentS || tw.r[1] !== tw.sentN)) why.push('twRange');
+    if (d.occs && (d.visible ? 1 : 0) !== d.occLv) why.push('occLive');
+    if (d.sent === 1) shownN++; if (tw?.sent === 1) shownN++;
+    if (why.length) { bad++; if (C.layerEx.length < 12) C.layerEx.push({ kind: d.kind, id: d.id, why: why.join(',') }); }
+  }
+  C.layerDiff += bad; C.layerShown += shownN;
+}
 
 // a record's drawable (and an instanced one's instances and material instance: building_low_f, or its cut twin fdd for
 // a tank (its stand is cut out) or damage, as Classic's useSolid; the textures as the walls' twin of the same kind)
@@ -367,7 +420,7 @@ function make(ctx, d) {
       S.twins++;
     }
   }
-  d.sent = 0; d.sb = null; ctx.live.add(d); S.drawables++;
+  d.sent = 0; d.sb = null; d.pc = null; ctx.live.add(d); if (d.isInst) ctx.furn.add(d); ctx.R.dirty.add(d); S.drawables++; /* (looked at by the next update) */
   occSend(ctx, d);
 }
 /* the occlusion's: the bounds a drawable is tested by, its occluders (their damage keys as numbers) */
@@ -420,7 +473,9 @@ function boxSend(g, x, b, nf) { const o = x.sb; if (!o || o[0] !== b[0] || o[1] 
 export const NEAR_FIRST = { on: true }; /* (off: every drawable at priority 0, Filament's own order: src/gfxDiag.js 'B centre order') */
 const sunk = (m, y) => { const o = m.slice(); o[13] += y; return o; }; // (a far city mesh's transform, its group sunk y m: World.highHide)
 function unmake(ctx, d) {
-  const g = ctx.gfx;
+  const g = ctx.gfx, S = ctx.stats;
+  if (d.pc) { S.pre[d.pc]--; S.preTris[d.pc] -= d.pt; d.pc = null; } /* (its share of the submitted counts) */
+  ctx.furn.delete(d);
   if (d.ins) { g.destroyInstances(d.ins); d.ins = 0; }
   if (d.tw) { g.destroyDrawable(d.tw.id); d.tw = null; ctx.stats.twins--; }
   g.destroyDrawable(d.id); d.id = 0;
@@ -456,10 +511,10 @@ function sent(geo, a) { a.sent = true; a.clearUpdateRanges(); a.needsUpdate = !!
 // what's written into a geo's attributes and index since they were sent, as MESH_DATA: element ranges (cityBuild.js
 // farPut, destruction.js setFlag), puts (CoreAttr.put), or the whole array (a write with no range: skyDmgSync)
 function ranges(ctx, geo) {
-  const g = ctx.gfx, S = ctx.stats, A = geo.attributes, L = LAYOUTS[geo.layout];
+  const g = ctx.gfx, S = ctx.stats, A = geo.attributes, L = LAYOUTS[geo.layout]; let touched = false;
   for (let k = 0; k <= L.length; k++) {
     const isI = k === L.length, b = L[k], a = isI ? geo.index : b.name ? A[b.name] : null; if (!a?.needsUpdate) continue;
-    a.needsUpdate = false;
+    a.needsUpdate = false; touched = true;
     if (a.puts?.length) {
       for (const [start, src] of a.puts) {
         if (isI) {
@@ -479,5 +534,6 @@ function ranges(ctx, geo) {
     a.clearUpdateRanges(); a.whole = false;
     if (!isI && !geo.keep && !a.keep) a.array = new a.array.constructor(0); // (as Classic's onUpload: written again, it's made whole again by whoever writes, farPut / setFlag)
   }
+  if (touched) for (const d of geo.users) ctx.R.dirty.add(d); /* (its split or damage carving may have changed: its drawables looked at again) */
   if (geo.free && geo.keep) { geo.keep = false; for (const [k, a] of Object.entries(A)) if (k !== 'dmg' && !a.keep) a.array = new a.array.constructor(0); } // (a tall group's, its far copies made and copied: farFree)
 }
