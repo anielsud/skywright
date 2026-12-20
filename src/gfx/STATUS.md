@@ -440,7 +440,7 @@ Every layer declares the outputs it can ever draw (`OUTPUTS`, static data; LAYER
 `gfx/core/warm.inl`). The core's first-draw ledger counts any (material, variant) first drawn after loading with no
 warm draw: exact, no timing. The hangar job's New step fails unless it is 0.
 
-- **Declared:** 68 layers, 122 programs (output x variant; 4 crew outputs skinned too). 2 baked outputs no layer
+- **Declared:** 73 layers, 124 programs (output x variant; 4 crew outputs skinned too). 2 baked outputs no layer
   declares: `street_low_tarmac`, `street_low_walk`. GROUND.old's programs before are declared `warm: false`.
 - **Before** (the per-layer warm draws, the ledger on; one session: the hangar, NYC noon with a Viper crash and a boom,
   dusk, night with the lights, Islands in a Speedboat and at night, Canyon, Lauterbrunnen at dusk, the hangar and the
