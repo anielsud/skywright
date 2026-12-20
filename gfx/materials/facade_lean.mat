@@ -43,8 +43,10 @@
 // VERTEX ATTRIBUTES
 //   position -> POSITION, normal -> TANGENTS (quaternion), uv -> UV0 (bays, floors: the piece's own, ground floors rescaled)
 //   CUSTOM0  rgb tint (the building's or the piece's), w the piece byte b (normalised: w = b / 255): b < 128 a floodlit piece;
-//            t = b mod 128: 1 .. 126 the wall's top line drawn per pixel (v >= atl.w: the parapet code t - 1, or t - 65 with
-//            a cornice's shade under the line, 1 - 0.45 smoothstep(-0.12, 0, v - atl.w)); 0 or 127 none
+//            t = b mod 128: 1 .. 126 the wall's top line drawn per pixel (v >= atl.w: the array layer t - 1: a parapet code, or
+//            from 64 a detail layer, src/facades.js LEAN_VAR, #642 facade detail: a moulded cornice, with a cornice's shade under
+//            the line, 1 - 0.45 smoothstep(-0.12, 0, v - atl.w)); 0 or 127 none. A piece drawn all in a detail layer (a band's
+//            mouldings, a town shop's awning) has atl.w 0 (its v >= 0)
 //   CUSTOM1  x code (< 64: the piece's sub-code; LEAN_GF: the composed code), y seed, z height * 4 + 16 (as the game's atl.z),
 //            w the top line's v (a floodlit piece's glow follows it)
 //   CUSTOM2  x damage slot (255: hidden, the vertex moved behind the camera), y stack rank (src/realCity.js stackRanks)
@@ -60,12 +62,14 @@
 //   uLit, uProf float4  the game's window-light and profile values
 //   atlasA  sampler2dArray  the baked atlas, one layer per code (sRGB, mips, repeat)
 //   atlas2  sampler2d       the same texels in the old 8 x 8 layout (LEAN_GRAD only; a dummy otherwise)
-//   lcodes  sampler2d       64 x 2 RGBA32F: row 0 (uCP z, uCP w, tint share, window share), row 1 (average colour, linear)
+//   lcodes  sampler2d       64 x 2 RGBA32F: row 0 (uCP z, uCP w, tint share, window share), row 1 (average colour, linear; w the
+//                           code's awning layer, 0 none)
 //   tFacU   sampler2d       the facade programs' words as 16-bit halves (2 x NFAC RGBA32F, buildings.js facHalves; LEAN_GF only,
 //                           a dummy otherwise)
 // LEAN_GF packs the ground floor's codes into the variables' integer parts (exact below 2^16): vFogB.w = ground + 64 (door0 + 1,
 // 0 none) + the tint share; vTint.w = glass + 2 (door2 + 1, 0 none) + 256 every + the window share; a shop: vTint.r = -1, vTint.g
-// its hash base (the game's shopH)
+// its hash base (the game's shopH), vTint.b the ground code's awning layer (lcodes row 1 w; none: the ground code), drawn on some
+// three-bay groups (a hash of the group's colour hash)
 
 material {
     name : facade_lean,
@@ -170,10 +174,13 @@ vertex {
 #if LEAN_NIGHT
         float dk = smoothstep(0.2, 0.5, uDark);
         selfC += (cz > 2.5 ? k1.rgb * 3.0 : k1.rgb * vec3(1.0, 0.7, 0.42) * 0.45) * nightK * dk;
-        occ = shop > 0.5 ? materialParams.uLit.z : mix(materialParams.uLit.x, materialParams.uLit.y, glass);
-        occ = clamp(occ * (0.55 + 0.9 * bS), 0.0, 1.0) * (glass + shop > 0.5 ? 0.94 : 0.7) * smoothstep(0.08, 1.0, uDark) * (1.0 - selfLit);
-        amp = nightK * (glass > 0.5 ? 0.24 : 0.22) * (0.6 + 0.4 * shop);
-        cool = (glass > 0.5 ? 0.85 : shop > 0.5 ? 0.6 : 0.0) * (1.0 - materialParams.uProf.y);   /* (offices whiter: the game's office lights, #642 facade lean adopt pictures) */
+        /* (#642 facade detail: the lit share per kind as the game's: an apartment or tall-window tower is an office half the time in a
+           city (uProf.x), and the lamps go on unit by unit through the dusk, linearly in uDark from 0.08 to 0.93) */
+        float isOff = max(glass, materialParams.uProf.x * step(0.5, bh1(vec2(atl.y, 8.1))) * (abs(code - 11.0) < 0.5 || abs(code - 39.0) < 0.5 ? 1.0 : 0.0));
+        occ = shop > 0.5 ? materialParams.uLit.z : mix(materialParams.uLit.x, materialParams.uLit.y, isOff);
+        occ = clamp(occ * (0.55 + 0.9 * bS), 0.0, 1.0) * (isOff + shop > 0.5 ? 0.94 : 0.7) * clamp((uDark - 0.08) / 0.85, 0.0, 1.0) * (1.0 - selfLit);
+        amp = nightK * (isOff > 0.5 ? 0.24 : 0.22) * (0.6 + 0.4 * shop);
+        cool = (isOff > 0.5 ? 0.85 : shop > 0.5 ? 0.6 : 0.25) * (1.0 - materialParams.uProf.y);   /* (homes 0.25: a city's flats from 2700 K to about 4000 K, as the game's lamp mix; a village's warm, uProf.y) */   /* (offices whiter: the game's office lights, #642 facade lean adopt pictures) */
 #endif
         float uw = glass + shop > 0.5 ? 3.0 : 2.0 + floor(bS * 2.0);   /* a flat's width in bays (offices: + 0..5 by floor, per pixel) */
         G = mix(G, selfC, selfLit);
@@ -189,7 +196,7 @@ vertex {
         material.vFogA = vec4(fogT, fogI.r);
 #if LEAN_GF
         material.vFogB = vec4(fogI.gb, ly, code + 64.0 * d0p + 0.005 + 0.99 * clamp(k0.z, 0.0, 1.0));
-        material.vTint = vec4(fShop > 0.5 ? vec3(-1.0, hb, 0.0) : tint, glass + 2.0 * d2p + 256.0 * every + 0.005 + 0.99 * clamp(k0.w, 0.0, 1.0));
+        material.vTint = vec4(fShop > 0.5 ? vec3(-1.0, hb, k1.w > 0.5 ? k1.w : code) : tint, glass + 2.0 * d2p + 256.0 * every + 0.005 + 0.99 * clamp(k0.w, 0.0, 1.0));
 #else
         material.vFogB = vec4(fogI.gb, ly, code + 64.0 * tinf + 0.005 + 0.99 * clamp(k0.z, 0.0, 1.0));
         float cutC = 0.0;
@@ -229,7 +236,7 @@ fragment {
 #if !LEAN_GF
         /* the wall's top line per pixel (CUSTOM0 w, header): over it the parapet's layer; under it a cornice's shade */
         {
-            float ti = floor(layer / 64.0), hasT = step(0.5, ti), corn = step(64.5, ti), tc = ti - 1.0 - 64.0 * corn;
+            float ti = floor(layer / 64.0), hasT = step(0.5, ti), corn = step(64.5, ti), tc = ti - 1.0;
             float tv = muv.y - floor(floor(getUV1().y) / 8.0), isT = hasT * step(0.0, tv);
             layer = mix(layer - 64.0 * ti, tc, isT);
             shF = 1.0 - 0.45 * corn * smoothstep(-0.12, 0.0, tv) * (1.0 - isT);
@@ -240,6 +247,10 @@ fragment {
         float d0p = floor(layer / 64.0), gwi = floor(variable_vTint.w), ev = floor(gwi / 256.0), d2p = floor((gwi - 256.0 * ev) / 2.0);
         float b0 = floor(muv.x), isD0 = step(0.5, d0p) * (1.0 - step(0.5, abs(b0))), isD2 = step(0.5, d2p) * (1.0 - step(0.5, mod(b0, max(ev, 1.0))));
         float gC = layer - 64.0 * d0p;
+        /* a shop's three-bay group: its colour's hash (the game's shopH per vertex), and some groups an awning (the code's awning
+           layer, vTint.b: #642 facade detail) */
+        float hs = fract(sin(dot(vec2(variable_vTint.g, floor((b0 + 1.0) / 3.0)), vec2(12.9898, 78.233))) * 43758.5453);
+        gC = mix(gC, variable_vTint.b, step(variable_vTint.r, -0.5) * step(fract(hs * 7.31), 0.45));
         layer = mix(mix(gC, d2p - 1.0, isD2), d0p - 1.0, isD0);
 #endif
 #if LEAN_GRAD
@@ -247,13 +258,14 @@ fragment {
         vec2 dUx = dFdx(muv), dUy = dFdy(muv), cxy = vec2(mod(layer, 8.0), floor(layer / 8.0 + 0.01)), fuc = fract(muv) * 0.875 + 0.0625;
         vec4 t = textureGrad(materialParams_atlas2, vec2((cxy.x + fuc.x) / 8.0, 1.0 - (cxy.y + 1.0 - fuc.y) / 8.0), dUx * (0.875 / 8.0), dUy * (0.875 / 8.0));
 #else
-        vec4 t = texture(materialParams_atlasA, vec3(muv, layer));
+        /* (#642 facade detail: a LOD bias of -0.5, half a level finer: mid-distance windows keep their rectangles and mullions, as
+           Classic's capped gradients did, instead of the next level's rounder dots; the far blend's pf is from the derivatives) */
+        vec4 t = texture(materialParams_atlasA, vec3(muv, layer), -0.5);
 #endif
         vec3 tint = variable_vTint.rgb;
 #if LEAN_GF
         /* a shop's colour by three-bay group: the game's shopPal of its hash (bh1(shopH, group), shopH per vertex) */
         {
-            float hs = fract(sin(dot(vec2(tint.g, floor((b0 + 1.0) / 3.0)), vec2(12.9898, 78.233))) * 43758.5453);
             vec3 sp = vec3(0.03);
             sp = mix(sp, vec3(0.03, 0.09, 0.05), step(0.2, hs)); sp = mix(sp, vec3(0.2, 0.02, 0.025), step(0.34, hs));
             sp = mix(sp, vec3(0.02, 0.04, 0.12), step(0.46, hs)); sp = mix(sp, vec3(0.75, 0.68, 0.52), step(0.58, hs));

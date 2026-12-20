@@ -73,9 +73,13 @@ poses [`towns_poses.json`](../../../../tools/test/parity_layers/towns_poses.json
 
 ## What differs from Classic (by design or not done)
 
-- The lean facade's look, as the city's: windows' glass and lit rooms by flats, no mullion highlights, no interior mapping
-  (Low has none anyway), shop colours another pick of the same palette where the GPU's `sin` differs from JavaScript's
-  single-precision one, no awning stripes, no band moulding profile.
-- Below a building's floor datum (its downhill foot) the ground code's v runs linearly from the wall's foot instead of
-  holding at 0: the plinth's texture is a little stretched there.
+- The lean facade's look, as the city's: windows' glass and lit rooms by flats, no interior mapping (Low has none anyway),
+  shop colours another pick of the same palette where the GPU's `sin` differs from JavaScript's single-precision one. Since
+  #642 facade detail the windows' mullions and frames are back (the atlas's dark edge spares them: `leanAtlas.js bar`), and
+  `Builder.cutWall` writes the detail layers (`src/facades.js LEAN_VAR`) through the piece byte (CUSTOM0 w, runs kept in the
+  geometry's `userData.shR`, put in by this layer's `conv`): a shop group's striped awning where Classic's hash gives one (the
+  shop's colour, not Classic's second pick), a band's mouldings (its v 0..1 over the band). The mouldings are a fixed shading.
+- Below a building's floor datum (its downhill foot) a plinth (metric: 3 m tiles) runs on at its own scale, v linear in ly and
+  negative there (#642 facade detail: before, v ran from 0 at the wall's foot and the plinth's texture was stretched); another
+  ground code still runs linearly from the foot (Classic holds v at 0 below the datum: a row there would cost +10% vertices).
 - A rail triangle across a layout chunk's edge is kept or dropped whole (Classic clips per pixel).

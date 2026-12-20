@@ -239,8 +239,13 @@ where that is exact (`FACADE` in `buildings.js`; the outputs in `gfx/materials/C
   the colour as its side array `color.rank`: CUSTOM0 w, `padSh`) with the flood bit and the top line's code for the
   per-pixel parapet select; skyline.js compacts and merges it with the rest. `v()` writes any other composed code as its
   upper code; the far copies' writers (`farRun`) likewise (`FACADE_CUT.lean`, set by `CityScenery` and the city worker's
-  init). The layer's own atlas pass (`leanAtlas.js`: the packed atlas per code into a 112 x 112 x 64 array + `lcodes`, the
+  init). The layer's own atlas pass (`leanAtlas.js`: the packed atlas per code into a 112 x 112 x 69 array + `lcodes`, the
   cut-out cells' alpha from the colour atlas) runs at create and when the packed atlas repaints (`ctx.leanMs`, `leanN`).
+  Its layers past the 64 codes are the detail layers (#642 facade detail, `src/facades.js LEAN_VAR`: a moulded cornice, the
+  bands' mouldings, a shop's awning), named by a piece's byte (1 + the layer): the cut writes a cornice's layer in the upper
+  piece's byte (and a band-coloured top piece's), a band piece's own (its v 0..1 over the band, atl.w 0, not floodlit), and
+  `facade_lean_gf` finds a ground code's awning layer in `lcodes` (row 1 w) and draws it on some three-bay groups. The room's
+  dark edge spares a window's mullions and transom (`bar`): Classic's light crosses are back. 4.6 MB (decimal) an atlas.
   Its mips are the pass's own (`leanAtlas.js`, #642 facade lean finish: decided per texel so the windows keep their contrast
   far off; never `generateMipmaps`). The lean outputs are warm-drawn with the rest. An undamaged geo with cut-out cells draws its plain half with
   `facade_lean_cut` (none at NYC Low); a damaged geo both halves with `building_low_dd`. Counts, memory and pictures:

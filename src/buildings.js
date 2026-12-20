@@ -7,7 +7,7 @@
 // rain streaks, splash dirt at the base of walls and moss/soot on roofs.
 import * as THREE from 'three';
 import { FOG, LEAN_U } from './shaders.js';
-import { C, NCELL, NFAC, FAC_DATA, facade, facadeSpec, facadeWords, floodlit, linHex, tierCells, TIER, LY0, LYS, onFacade } from './facades.js';
+import { C, NCELL, NFAC, FAC_DATA, facade, facadeSpec, facadeWords, floodlit, linHex, tierCells, TIER, LY0, LYS, onFacade, leanVar } from './facades.js';
 export { C, facade, facadeSpec, floodlit, linHex, tierCells, TIER, LY0, LYS };
 
 // ---------------- atlas layout ----------------
@@ -1107,7 +1107,10 @@ export class Builder {
     _c.set(col); const base = [Math.round(Math.min(1, _c.r) * 255), Math.round(Math.min(1, _c.g) * 255), Math.round(Math.min(1, _c.b) * 255)];
     const lo = this.lyOff, ly = (y) => Math.max(-LY0, Math.min(255 / LYS - LY0, y - lo)), vOf = (y) => (y - yf) / fl;
     const rows = [y0, y1];
-    if (gH > 0) { rows.push(lo + gH); if (bH > 0) rows.push(lo + gH - 0.35, lo + gH + bH); } /* (no row at the floor datum: the ground's v goes linearly from the wall's foot, where Classic's max(ly, 0) holds it at 0 below the datum) */
+    /* (no row at the floor datum: the ground's v goes linearly from the wall's foot. A plinth (metric: its 3 m tiles, #642 facade
+       detail) has v linear in ly, negative below the datum: its stone runs on at its own scale, not stretched; another ground code
+       holds Classic's max(ly, 0) at the foot, a little stretched there. A row at the datum would cost +10% of the towns' vertices) */
+    if (gH > 0) { rows.push(lo + gH); if (bH > 0) rows.push(lo + gH - 0.35, lo + gH + bH); }
     if (doorUp) rows.push(yf + fl);
     const R = [...new Set(rows.filter((y) => y >= y0 && y <= y1).map((y) => Math.round(y * 1000) / 1000))].sort((a, b) => a - b).filter((y, i, A) => i === 0 || y - A[i - 1] > 0.01);
     const ua = u0, ub = u0 + nb, cols = [ua, ub];
@@ -1119,28 +1122,34 @@ export class Builder {
     const pal = (h) => (h < 0.2 ? [0.03, 0.03, 0.03] : h < 0.34 ? [0.03, 0.09, 0.05] : h < 0.46 ? [0.2, 0.02, 0.025] : h < 0.58 ? [0.02, 0.04, 0.12] : h < 0.7 ? [0.75, 0.68, 0.52] : h < 0.82 ? [0.12, 0.13, 0.14] : h < 0.91 ? [0.02, 0.14, 0.13] : [0.45, 0.04, 0.03]).map((x) => Math.round(x * 255));
     const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
     /* what a cell (rows ya..yb, bays from u) draws: [code, v of a height, colour, shade of a height] */
-    const gvF = (y) => Math.max(ly(y), 0) * gs, shF = bH > 0 ? (y) => 1 - 0.4 * sm(gH - 0.35, gH, ly(y)) : null, PAL = new Map();
+    const gvF = f & 1 ? (y) => ly(y) * gs : (y) => Math.max(ly(y), 0) * gs, shF = bH > 0 ? (y) => 1 - 0.4 * sm(gH - 0.35, gH, ly(y)) : null, PAL = new Map();
+    /* (#642 facade detail: the detail layers, facades.js LEAN_VAR, read through the piece byte (1 + the layer, + 128 not floodlit; atl.w
+       0: all of the piece): a shop group's awning (Classic's pick: its hash of the group and the seed under 0.45), the band's mouldings
+       (v 0..1 over the band)) */
+    const awnL = shop ? leanVar('awn', gr) : -1, bandL = bH > 0 ? leanVar('band', W[11]) : -1, sd = this.seed & 255;
+    const bvF = (y) => Math.min(0.995, Math.max(0, (ly(y) - gH) / bH));
     const pick = (ym, um) => {
       const l = ly(ym), b0 = Math.floor(um);
-      if (doorUp && b0 === 0 && vOf(ym) < 1) return [door, vOf, base, null];
+      if (doorUp && b0 === 0 && vOf(ym) < 1) return [door, vOf, base, null, 255];
       if (gH > 0 && l < gH) {
         const c = door >= 0 && b0 === 0 ? door : door2 >= 0 && ((b0 % every) + every) % every === 0 ? door2 : gr, gp = Math.floor((b0 + 1) / 3);
         const tint = shop ? PAL.get(gp) || PAL.set(gp, pal(bh1(shopH, gp))).get(gp) : gCol || base;
-        return [c, gvF, tint, shF];
+        return [c, gvF, tint, shF, c === gr && awnL >= 0 && bh1(fr(gp + 0.5), fr(fr(sd * fr(1.37)) + 11)) < 0.45 ? 129 + awnL : 255];
       }
-      if (bH > 0 && l < gH + bH) return [W[11], vOf, bCol || base, null];
-      return [up, vOf, base, null];
+      if (bH > 0 && l < gH + bH) return bandL >= 0 ? [W[11], bvF, bCol || base, null, 129 + bandL] : [W[11], vOf, bCol || base, null, 255];
+      return [up, vOf, base, null, 255];
     };
     const at = (u) => { const t = (u - u0) / nb; return [ax + (bx - ax) * t, az + (bz - az) * t]; };
     for (let r = 0; r + 1 < R.length; r++) {
       const ya = R[r], yb = R[r + 1], ym = (ya + yb) / 2;
       for (let k = 0; k + 1 < U.length;) {
         const P = pick(ym, (U[k] + U[k + 1]) / 2); let e = k + 1;
-        while (e + 1 < U.length) { const Q = pick(ym, (U[e] + U[e + 1]) / 2); if (Q[0] !== P[0] || Q[1] !== P[1] || Q[2] !== P[2] || Q[3] !== P[3]) break; e++; }
+        while (e + 1 < U.length) { const Q = pick(ym, (U[e] + U[e + 1]) / 2); if (Q[0] !== P[0] || Q[1] !== P[1] || Q[2] !== P[2] || Q[3] !== P[3] || Q[4] !== P[4]) break; e++; }
         const [sx, sz] = at(U[k]), [ex, ez] = at(U[e]), va = P[1](ya), vb = P[1](yb);
         this.quad([sx, ya, sz], [ex, ya, ez], [ex, yb, ez], [sx, yb, sz], [U[k], va, U[e], va, U[e], vb, U[k], vb], P[0], 0);
         const o = this.n - 4, Cl = this.col;
         for (let j = 0; j < 4; j++) { const s = P[3] ? P[3](j < 2 ? ya : yb) : 1; for (let q = 0; q < 3; q++) Cl[(o + j) * 3 + q] = Math.round(P[2][q] * s); }
+        if (P[4] !== 255) { const R = (this.shR ||= []), l = R[R.length - 1]; if (l && l[0] + l[1] === o && l[2] === P[4]) l[1] += 4; else R.push([o, 4, P[4]]); } /* (the piece byte's runs: [first vertex, count, byte]) */
         k = e;
       }
     }
@@ -1295,6 +1304,7 @@ export class Builder {
     g.setAttribute('color', new THREE.BufferAttribute(this.col.slice(0, n * 3), 3, true));
     g.setAttribute('atl', new THREE.BufferAttribute(this.atl.slice(0, n * 4), 4, false));
     g.setAttribute('dmg', dmgAttr(n, this.dmgW));
+    if (this.shR) { g.userData.shR = this.shR; this.shR = null; } /* (New mode's towns: the piece byte's runs, Builder.cutWall; src/gfx/layers/towns.js puts them in CUSTOM0 w) */
     if (cutCells(g.attributes.atl.array, n) || this.dmgW?.some((r) => r[2])) g.attributes.dmg.cut = true; // (useSolid)
     const I = this.idx.subarray(0, this.ni);
     g.setIndex(new THREE.BufferAttribute(n > 65535 ? I.slice() : Uint16Array.from(I), 1));

@@ -25,6 +25,14 @@ export const C = {
   // ROOF_MEMBRANE a flat roof's light sheet membrane (seams, patches, a drain)
 };
 export const NCELL = 64; /* (8 x 8 atlas cells: buildings.js COLS x ROWS) */
+/* New's lean facade (gfx/materials/facade_lean.mat, src/gfx/layers/leanAtlas.js, #642 facade detail): the array's layers past the
+   64 codes, each a code's texels with a sub-texture of Classic's composed path baked in: corn a moulded cornice (dentils, brackets,
+   the corona's shadow: the first 0.23 of a floor over the top line), band a moulded string course (its bed mould and wash, over
+   a piece whose v runs 0..1 across the band), awn a shop's striped awning over the transom (the stripes take the shop's colour).
+   A piece reads one through its piece byte (CUSTOM0 w: 1 + the layer, at v >= its top line atl.w; a band or a town's piece: atl.w
+   0, so all of it); the city's ground floors find their awning layer in lcodes (row 1 w). Layer NCELL + i is LEAN_VAR[i] */
+export const LEAN_VAR = [['corn', C.LIME], ['band', C.LIME], ['band', C.METAL], ['band', C.PLAIN], ['awn', C.SHOPFRONT]];
+export const leanVar = (kind, code) => { for (let i = 0; i < LEAN_VAR.length; i++) if (LEAN_VAR[i][0] === kind && LEAN_VAR[i][1] === code) return NCELL + i; return -1; };
 export const LY0 = 4, LYS = 4; // atl.z holds the height above a building's floor, (h + LY0) * LYS: from LY0 m below it (walls go on down into the ground) to 60 m up
 
 // ---------------- facade programs ----------------

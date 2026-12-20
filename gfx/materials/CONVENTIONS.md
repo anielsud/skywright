@@ -558,36 +558,61 @@ bench's first version; the game's outputs since (fragment instructions / reads /
 
 | Output | What | Frag instr | Reads | Branches |
 |---|---|---|---|---|
-| `facade_lean` | every undamaged solid wall piece, roof and other plain-coded triangle, day and night; + the top line per pixel, the window's Fresnel per pixel | 273 | 1 | 0 |
-| `facade_lean_gf` | the cut's ground-floor pieces (their composed code): doors by bay and a shop's colours by three-bay group per pixel (selects) | 311 | 1 | 0 |
-| `facade_lean_cut` | the plain half of an undamaged geo with cut-out cells (frames, railings): `facade_lean` + the alpha test | 286 | 1 | 2 |
+| `facade_lean` | every undamaged solid wall piece, roof and other plain-coded triangle, day and night; + the top line per pixel, the window's Fresnel per pixel | 272 (273 before #642 facade detail) | 1 | 0 |
+| `facade_lean_gf` | the cut's ground-floor pieces (their composed code): doors by bay, a shop's colours and its awning by three-bay group per pixel (selects) | 319 (311) | 1 | 0 |
+| `facade_lean_cut` | the plain half of an undamaged geo with cut-out cells (frames, railings): `facade_lean` + the alpha test | 285 (286) | 1 | 2 |
 | `facade_lean_vf` (bench candidate) | `facade_lean` with the Fresnel per vertex, as the bench's: what the per-pixel Fresnel costs | 217 | 1 | 0 |
 | `facade_lean_floor` (ladder) | now with the top-line select | 89 | 1 | 0 |
 
 How it is built, and what moved where (the rule below):
 
 - **The atlas pass** (`src/gfx/layers/leanAtlas.js`, called by the buildings layer at create and whenever the packed atlas
-  repaints): Classic's packed atlas baked per code into the 112 x 112 x 64 sRGB array with mips and `lcodes`, the bench's
-  `leanAtlas` (the reference) byte for byte but for the sRGB tables' rounding; the cut-out cells (40, 46, 47) carry the colour
-  atlas's cut-out in alpha (0 cut away, >= 128 kept). Classic's painter is untouched.
+  repaints): Classic's packed atlas baked per code into the 112 x 112 sRGB array (64 code layers, then the detail layers:
+  69) with mips and `lcodes`, the bench's `leanAtlas` (the reference) byte for byte but for the sRGB tables' rounding and
+  the mips; the cut-out cells (40, 46, 47) carry the colour atlas's cut-out in alpha (0 cut away, >= 128 kept). Classic's
+  painter is untouched.
+- **The detail layers** (#642 facade detail, `src/facades.js LEAN_VAR`): what Classic's composed path drew per pixel and the
+  first lean program had no place for, baked as layers past the 64 codes (a code's texels with the sub-texture in them):
+  `corn` a moulded cornice (LIME: dentils, the brackets' shadowed sides, the corona's shadow, over the first 0.23 of a floor
+  past the top line), `band` a moulded string course (LIME, METAL, PLAIN: the bed mould dark, the wash light, over a band
+  piece whose v runs 0..1 across the band; the code's texels read over 0.15 of a floor), `awn` a shop's striped awning
+  (SHOPFRONT: seven stripes a bay over the transom, the shop's colour (tinted white) and cream, the shade on the window
+  under it). **The code numbering:** the 8-bit code (CUSTOM1 x, < 64 plain, >= 64 a facade program) is unchanged; a piece
+  names a detail layer by its piece byte (CUSTOM0 w: 1 + the layer, read at v >= atl.w; a band piece or a town piece writes
+  atl.w 0, so all of it), the 7 bits giving layers up to 125; the city's ground floors find their code's awning layer in
+  `lcodes` (row 1 w), and `facade_lean_gf` puts it on some three-bay groups (`fract(7.31 x` the group's colour hash`) <
+  0.45`, as Classic's 45%). The program reads one layer as before: the parapet select `tc = ti - 1` (one subtraction fewer:
+  the cornice's shade is now "a layer from 64"); the awning select costs `_gf` 7. Memory: 4.3 -> 4.6 MB (decimal) an atlas; the bake about 107 ms on the Mac
+  (95 before).
+- **Mullions** (#642 facade detail): the dark edge round a room (`LEAN_RIM0`, 2 -> 1 texel at level 0; glass keeps 2) is
+  never drawn on a bar between window texels (a wall texel with a window 3 texels or fewer on both sides across or both up
+  and down; 2 at the mips): Classic's light window crosses and frames are back at every level a bar survives the mips'
+  window test (to about a bay of 28 texels). The read has a LOD bias of -0.5 (half a level finer: +1 instruction): mid-distance
+  windows keep their rectangles and mullions instead of the next level's rounder dots; the far blend's `pf` is unchanged.
+- **The lit share** (#642 facade detail, vertex stage only): as the game's per kind: an APT / WIN_TALL tower is an office half
+  the time in a city (`uProf.x`), and the dusk ramp is linear in uDark (0.08 .. 0.93) as the game's per-unit switch-on, not a
+  smoothstep (a Monte Carlo of both programs' rules: the same share per kind within 1-2 points at dusk, 22 h and 1.5 h in every
+  light profile, where the apartment towers had been 9 points under at dusk and 9 over at 22 h).
 - **The cut** (`src/cityBuild.js MeshW.cutWall`, New mode's writers): each composed quad is replaced by pieces from the foot
   up, each with its own code and the values the quad interpolated at its rows (v, the height byte; rounded as the writer
   rounds them: no CUSTOM3 any more): the **ground floor** (ly < gH, or a doorUp door's v < 1) keeps its composed code and is
   drawn by `facade_lean_gf`, whose vertex stage reads that program's words (a `tFacU` fetch a vertex: free on screen) for
   the ground code, the doors, the shop flag, the ground colour, the storey's v and the shade under the band (per vertex: a
   row at gH - 0.35); the **band** with its code and colour; the **upper floors** with the upper code; the **top line** is not
-  cut but drawn per pixel by the upper piece (a 6-bit code and a cornice bit in the piece byte, CUSTOM0 w; the line's v is
-  atl.w: `v >= atl.w` picks the parapet's layer, the cornice's shade under it is a smoothstep), but for a parapet with the
+  cut but drawn per pixel by the upper piece (the parapet's layer + 1 in the piece byte, CUSTOM0 w, a moulded cornice's detail
+  layer with one; the line's v is atl.w: `v >= atl.w` picks the parapet's layer, a layer from 64 casts the cornice's shade
+  under the line, a smoothstep), but for a parapet with the
   band's colour (flag 8), which keeps a top piece of its own. Floodlit programs are cut too (their pieces carry the flood
   bit: the glow per vertex from the top line). Any other composed code a writer meets (v(): roofs, crowns) is written as its
   upper code; the far copies' writers (`farRun`, `FACADE_CUT.lean`) write their composed walls as the upper code.
 - **Cut-out walls**: `facade_lean_cut`; at NYC Low no city geo has a cut-out cell today (0 of 575 geos in the run), so it is
   built, warm-drawn and benched but draws nothing there. A damaged geo (a dmg slot on
   any vertex) draws both halves with `building_low_dd`, the pieces as plain codes (the gf pieces through its composed path).
-- **What it does not have** (owner's call, before / after pictures in the PR): awning stripes and cornice mouldings (both
-  would be atlas layers on their own pieces: a `facade_lean_gf` layer for the awning row, a cornice layer for the top line;
-  not built); a shop's colour is the game's own pick (the same hash, `shopPal`); the red / coloured shop frames come from the
-  shop's tint over the shopfront cell's tinted texels, as the game's do.
+- **What differs** (before / after pictures in the PRs): the awning's colour is the shop's (Classic picks another colour of
+  the same palette) and which groups have one is another hash; the mouldings are a fixed shading baked for a sun from above
+  (Classic's follow the light through the normal); a damaged building (`building_low_dd`) shows its band squeezed (its v runs
+  0..1) and no awning; a shop's colour is the game's own pick (the same hash, `shopPal`); the red / coloured shop frames come
+  from the shop's tint over the shopfront cell's tinted texels, as the game's do.
 
 **How to build a wall cheaply (the rule, #642 facade lean adopt):**
 
@@ -602,7 +627,7 @@ How it is built, and what moved where (the rule below):
 Pieces cost triangles and, more, index-list copies (a tall group's levels and cells list every triangle about 2.5 times):
 prefer a per-pixel select over a piece wherever the class constants do not change. **The vertex layout of a city geo**
 (CITY, `src/gfx/layers/buildings.js`): POSITION i16x4 (8 B), TANGENTS i8x4 normalised (4: the int8 normal's quaternion),
-UV0 f16x2 (4), CUSTOM0 u8x4 normalised (4: the tint, w the piece byte: flood bit + the top line's code and cornice), CUSTOM1
+UV0 f16x2 (4), CUSTOM0 u8x4 normalised (4: the tint, w the piece byte: flood bit + the top line's layer), CUSTOM1
 u8x4 (4: code, seed, height, the top line's v), CUSTOM2 u8x4 (4: the damage slot, the stack rank): 28 B a vertex, the
 skyline's too (its positions int16 about the block's middle, the scale in its matrix: #642 facade lean finish). A far cell's
 index holds its sectors once (no second run: a range round past S15 draws all of it). Next for memory, not done: the band

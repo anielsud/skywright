@@ -1128,6 +1128,32 @@ cheaply, the vertex layout); the layer: `layers/notes/buildings.md` "The lean fa
   (`R.dirty`). `occlusion_parity` IDENTICAL. Fragments a pixel at A / B / C against main in the same run: 1.554 / 1.259 /
   1.212 -> 1.554 / 1.259 / 1.211. A damaged building still switches to `building_low_dd` (MAD 0.24 against the old New).
 
+### The lean facade's details back (#642 facade detail, 2026-12-20)
+
+What the lean walls had lost against Classic (pictures, Classic | New before | New after at noon, dusk and night, in the PR),
+brought back without a new per-pixel path (`facade_lean` one unconditional read, no branch):
+- **Mullions and frames:** the atlas's dark edge round a room (`leanAtlas.js`, 2 texels at level 0) had eaten every bar under
+  about 5 texels: the light window crosses of the town houses and the city's stone and brick towers, the transoms of the
+  shopfronts. The edge is 1 texel now (glass panes keep 2) and never on a bar between window texels (`bar`); a LOD bias of -0.5
+  in the read keeps them, and the windows' rectangles, half a level further (the "rounder dots" of mid-distance towers).
+- **Awnings and mouldings:** detail layers past the 64 codes (`src/facades.js LEAN_VAR`: a LIME cornice, the LIME / METAL /
+  PLAIN bands, the SHOPFRONT awning), named by the piece byte (CUSTOM0 w, 1 + the layer) rather than by the 8-bit code: the
+  composed-code range stays as it is. City: `MeshW.cutWall` writes them (cornices 118,772, bands 197,456 at NYC Low, no
+  cornice without its layer); `facade_lean_gf` finds a code's awning layer in `lcodes` and draws it on some three-bay groups.
+  Towns: `Builder.cutWall` (Classic's own awning hash per group), the bytes as runs in `userData.shR`.
+- **Lit share:** a Monte Carlo of Classic's and the lean program's rules per kind and light profile matched within 1-2 points
+  everywhere but the city's apartment and tall-window towers (an office half the time in Classic: 9 points under at dusk, 9 over
+  at 22 h): now the same rule, and the dusk ramp linear in uDark as Classic's per-unit switch-on. Vertex stage only.
+- **The towns' plinth:** a metric plinth's v is linear in the height, negative below the floor datum: its stone runs on at its own scale (it had been stretched from the wall's foot). Other ground codes keep the old stretch: a row at the datum (Classic's v held at 0) cost +405 k vertices (+10%) at Lauterbrunnen, dropped.
+- **Cost:** fragment instructions `facade_lean` 273 -> 272, `_gf` 311 -> 319 (the awning select), `_cut` 286 -> 285; reads 1,
+  branches 0 / 0 / 2; vertex +27-30 (`shader_size.py`). Tablet-pending: `serve.py --bench lean` (its rows are these outputs).
+  The atlas 69 layers, 4.3 -> 4.6 MB (decimal) each; its bake about 107 ms on this Mac (95). City meshes unchanged (the same
+  vertices: band pieces only get another v), towns too (only the piece bytes' runs, about 1,000 a place).
+- **Tests:** fragments a pixel at A / B / route 2 s against main in the same run 1.517 / 1.233 / 1.204 -> 1.516 / 1.240 /
+  1.204 (the lean facades' own 1.060 / 1.029 / 1.045 both); city meshes 154.25 MB (4.764 M vertices), Lauterbrunnen's towns
+  3,872,892 vertices (main's exactly); `occlusion_parity` and `lod_parity` IDENTICAL (Low full; Medium / High / Ultra short,
+  no core errors); a damaged building still draws (`building_low_dd`); no new output.
+
 ### City memory: each triangle's indices once, 16-bit, no skyline copy (#642 city memory, 2026-12-20)
 
 - **GPU memory of the city meshes, NYC Low** (the scratch shots tool's `MEM`, main and this branch in the same session;
