@@ -34,9 +34,9 @@ import { CITY, ATTRS, quats, leanParams, instanceParams, setChanged, leanBake, c
 import { LEAN_N, LEAN_CELLS, LEAN_LEVELS, LEAN_CUT } from './leanAtlas.js';
 import { toHalfFloat } from '../../math3.js';
 
-export const ID = 'world.towns.chunks', RAILS = 'world.towns.rails';
+export const ID = 'world.towns.chunks', RAILS = 'world.towns.rails', RIVER = 'world.towns.river';
 /* the outputs these layers draw (warm-drawn at create) */
-export const OUTPUTS = { [ID]: ['facade_lean', 'facade_lean_cut', 'building_low_dd'], [RAILS]: ['struct_low'] };
+export const OUTPUTS = { [ID]: ['facade_lean', 'facade_lean_cut', 'building_low_dd'], [RAILS]: ['struct_low'], [RIVER]: ['struct_low'] };
 const PQ = 16, PIECE = 125, NEAR = 250, REACH = 1000, UPLOAD = 6 << 20, MAXV = 65536, LIFT = 32; /* (PQ: position units a metre, as the city's; PIECE: a tile's size; NEAR: the core draws the tiles on their own within it (the city's NEAR_SPLIT.d); REACH: a chunk is uploaded within view + REACH; UPLOAD: bytes a frame; LIFT: a box's room up and down for relayout's moves, at most 30 m) */
 const BITS_T = BITS.world | BITS.city;
 const HELD = { T: null, gfx: null, chunks: null }; /* (the towns whose chunk meshes are in the core: they outlive a flight while its World does, as the city's; only the drawables are made per flight) */
@@ -295,6 +295,30 @@ function clip(ctx) {
     g.meshData(it.mesh, 'index', out.subarray(0, Math.max(n, 3)), 0); g.drawRange(it.d, 0, n); it.n = n; R.fresh = true;
   }
 }
+
+// ---------------- the river ----------------
+/* the Colorado's ribbon (realBuildings.js buildRivers: a place's rivers above the World's water level; MeshStandardMaterial,
+   its colour, roughness 0.3, a drifting normal map of ripples) -> struct_low: lit per vertex with Classic's colour and roughness,
+   no ripples (a per-pixel normal map is the path struct_low leaves out: by look, the canyon's river from the air) */
+registerLayer({
+  id: RIVER, views: ['flight'], order: ORDER.world, bits: BITS.world,
+  async create(ctx) {
+    const W = ctx.flight?.world, T = W?.towns, o = T?.river; if (!o?.geometry) return;
+    const g = ctx.gfx, [mS] = await Promise.all(OUTPUTS[RIVER].map((n) => ctx.material(n))), geo = o.geometry, m = o.material;
+    const P = geo.attributes.position.array, N = geo.attributes.normal.array, I0 = geo.index.array, I = I0.length > 0 && P.length / 3 <= 65535 ? Uint16Array.from(I0) : Uint32Array.from(I0);
+    geo.boundingBox || geo.computeBoundingBox(); const bb = geo.boundingBox, b = [bb.min.x - 1, bb.min.y - 1, bb.min.z - 1, bb.max.x + 1, bb.max.y + 1, bb.max.z + 1];
+    const mesh = ctx.mesh({ vertexCount: P.length / 3, indexCount: I.length, indexType: I.BYTES_PER_ELEMENT === 4 ? 'u32' : 'u16', attributes: RATTR, buffers: [Float32Array.from(P), Float32Array.from(N)], indices: I,
+      aabb: { center: [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2], half: [(b[3] - b[0]) / 2, (b[4] - b[1]) / 2, (b[5] - b[2]) / 2] } });
+    const mi = ctx.instance(mS); g.setParam(mi, 'albedo', 'float4', [...colOf(m.color), m.metalness ?? 0]); g.setParam(mi, 'emis', 'float4', [0, 0, 0, m.roughness ?? 1]);
+    o.updateMatrixWorld(); ctx.V = { W, T, o, d: ctx.drawable({ mesh, mi, transform: o.matrixWorld.elements, order: ORDER.world, layers: BITS.world, hidden: true }), shown: null, tris: I.length / 3 };
+    g.drawBox(ctx.V.d, b, { cull: true });
+  },
+  update(ctx) {
+    const V = ctx.V; if (!V) return;
+    const on = ctx.on && V.o.visible !== false && V.T.group.visible !== false && V.W.group?.visible !== false && !V.W.high;
+    if (on !== V.shown) { V.shown = on; ctx.gfx.visibility([V.d], on); }
+  },
+});
 
 /* what the towns' meshes hold in the core (tools: the PR's memory figures) */
 export function townsStats() {
