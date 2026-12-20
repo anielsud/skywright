@@ -1,0 +1,479 @@
+/* Per-surface pixel cost, Classic against New (#642): the "pixels" suite of bench_globals.html (its default).
+   For each surface that fills the screen at street level (gfx/test/materials/tools/bench_surfaces.py: one real triangle
+   of the game's vertex data per surface, from the street-level snapshot), the page draws the triangle's plane over the
+   whole canvas K times a frame, depth test and write off, culling off, with
+     (i)  Classic's real program: the game's final GLSL (three r170's, captured by export_slice.py), its captured
+          uniform values and textures, on its own WebGL 2 canvas (raw GL, as three binds it: the same texture
+          formats, filters, mips and Low's anisotropy cap of 2);
+     (ii) each owned variant on the render core (gfx.js, its own canvas), fed as the game's New-mode layer feeds it.
+   The corners: the view's four corner rays meet the triangle's plane; every attribute there is extrapolated linearly
+   from the triangle's three corners (both renderers get the same numbers). Method as the globals suite: unpaced, a frame
+   is the draw + a 1-pixel readPixels, one macrotask apart; K doubles (on Classic) until a frame at K takes 4 display
+   periods; a measurement is N frames at K and N at 2K (N for about `secs` seconds each); ms per extra copy = (median at
+   2K - median at K) / K; ROUNDS rounds, the variants alternating (order rotated every round); median and min-max.
+   Device state: the tablet halves its speed after 90-120 s of load. Before the rows a fixed load (the baseline: Classic's
+   facade program at a fixed K) runs until its frame time is stable (and at least ?warm= seconds, default 120), and the
+   baseline is measured again between surfaces; every row reports the baseline next to it and its state ('cool': within
+   25% of the first baseline, 'hot': slower than that).
+   ?only=facade,road_d,... ?variants=classic,building_low,... (substring) ?rounds=3 ?secs=1 ?kmax=256 ?warm=120 ?scale=1 */
+import { createGfx, SAMPLER } from '../../src/gfx/gfx.js';
+
+const r2 = (v) => Math.round(v * 100) / 100, r4 = (v) => Math.round(v * 1e4) / 1e4;
+const pct = (a, p) => { const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))]; };
+const raf = () => new Promise((r) => requestAnimationFrame(r));
+const SNAP = 'materials/snapshot/', MATS = '../../assets/gfx/materials/';
+const gunzip = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`); return new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()); };
+const TA = { Float32: Float32Array, Uint32: Uint32Array, Int32: Int32Array, Uint16: Uint16Array, Int16: Int16Array, Uint8: Uint8Array, Int8: Int8Array };
+
+/* ---------------- small linear algebra (column-major 4x4 as three) ---------------- */
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], mul = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const norm = (a) => mul(a, 1 / (Math.hypot(...a) || 1));
+function mm(a, b) { const o = new Array(16).fill(0); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k]; return o; }
+function inv(m) { /* (general 4x4 inverse) */
+  const a = m, o = new Array(16);
+  o[0] = a[5] * a[10] * a[15] - a[5] * a[11] * a[14] - a[9] * a[6] * a[15] + a[9] * a[7] * a[14] + a[13] * a[6] * a[11] - a[13] * a[7] * a[10];
+  o[4] = -a[4] * a[10] * a[15] + a[4] * a[11] * a[14] + a[8] * a[6] * a[15] - a[8] * a[7] * a[14] - a[12] * a[6] * a[11] + a[12] * a[7] * a[10];
+  o[8] = a[4] * a[9] * a[15] - a[4] * a[11] * a[13] - a[8] * a[5] * a[15] + a[8] * a[7] * a[13] + a[12] * a[5] * a[11] - a[12] * a[7] * a[9];
+  o[12] = -a[4] * a[9] * a[14] + a[4] * a[10] * a[13] + a[8] * a[5] * a[14] - a[8] * a[6] * a[13] - a[12] * a[5] * a[10] + a[12] * a[6] * a[9];
+  o[1] = -a[1] * a[10] * a[15] + a[1] * a[11] * a[14] + a[9] * a[2] * a[15] - a[9] * a[3] * a[14] - a[13] * a[2] * a[11] + a[13] * a[3] * a[10];
+  o[5] = a[0] * a[10] * a[15] - a[0] * a[11] * a[14] - a[8] * a[2] * a[15] + a[8] * a[3] * a[14] + a[12] * a[2] * a[11] - a[12] * a[3] * a[10];
+  o[9] = -a[0] * a[9] * a[15] + a[0] * a[11] * a[13] + a[8] * a[1] * a[15] - a[8] * a[3] * a[13] - a[12] * a[1] * a[11] + a[12] * a[3] * a[9];
+  o[13] = a[0] * a[9] * a[14] - a[0] * a[10] * a[13] - a[8] * a[1] * a[14] + a[8] * a[2] * a[13] + a[12] * a[1] * a[10] - a[12] * a[2] * a[9];
+  o[2] = a[1] * a[6] * a[15] - a[1] * a[7] * a[14] - a[5] * a[2] * a[15] + a[5] * a[3] * a[14] + a[13] * a[2] * a[7] - a[13] * a[3] * a[6];
+  o[6] = -a[0] * a[6] * a[15] + a[0] * a[7] * a[14] + a[4] * a[2] * a[15] - a[4] * a[3] * a[14] - a[12] * a[2] * a[7] + a[12] * a[3] * a[6];
+  o[10] = a[0] * a[5] * a[15] - a[0] * a[7] * a[13] - a[4] * a[1] * a[15] + a[4] * a[3] * a[13] + a[12] * a[1] * a[7] - a[12] * a[3] * a[5];
+  o[14] = -a[0] * a[5] * a[14] + a[0] * a[6] * a[13] + a[4] * a[1] * a[14] - a[4] * a[2] * a[13] - a[12] * a[1] * a[6] + a[12] * a[2] * a[5];
+  o[3] = -a[1] * a[6] * a[11] + a[1] * a[7] * a[10] + a[5] * a[2] * a[11] - a[5] * a[3] * a[10] - a[9] * a[2] * a[7] + a[9] * a[3] * a[6];
+  o[7] = a[0] * a[6] * a[11] - a[0] * a[7] * a[10] - a[4] * a[2] * a[11] + a[4] * a[3] * a[10] + a[8] * a[2] * a[7] - a[8] * a[3] * a[6];
+  o[11] = -a[0] * a[5] * a[11] + a[0] * a[7] * a[9] + a[4] * a[1] * a[11] - a[4] * a[3] * a[9] - a[8] * a[1] * a[7] + a[8] * a[3] * a[5];
+  o[15] = a[0] * a[5] * a[10] - a[0] * a[6] * a[9] - a[4] * a[1] * a[10] + a[4] * a[2] * a[9] + a[8] * a[1] * a[6] - a[8] * a[2] * a[5];
+  const det = a[0] * o[0] + a[1] * o[4] + a[2] * o[8] + a[3] * o[12]; return o.map((x) => x / det);
+}
+const xf = (m, p, w = 1) => [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12] * w, m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13] * w, m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14] * w, m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15] * w];
+const m3of = (m) => [m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]];
+function m3invT(m) { /* inverse transpose of a mat3 (column-major) */
+  const [a, b, c, d, e, f, g, h, i] = m, A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g, det = a * A + b * B + c * C;
+  const inv3 = [A, -(b * i - c * h), b * f - c * e, B, a * i - c * g, -(a * f - c * d), C, -(a * h - b * g), a * e - b * d].map((x) => x / det);
+  return [inv3[0], inv3[3], inv3[6], inv3[1], inv3[4], inv3[7], inv3[2], inv3[5], inv3[8]];
+}
+const m3x = (m, v) => [m[0] * v[0] + m[3] * v[1] + m[6] * v[2], m[1] * v[0] + m[4] * v[1] + m[7] * v[2], m[2] * v[0] + m[5] * v[1] + m[8] * v[2]];
+function lookAt(eye, fwd, up) { /* camera world matrix (camera looks down its -z) */
+  const z = norm(mul(fwd, -1)), x = norm(cross(up, z)), y = cross(z, x);
+  return [...x, 0, ...y, 0, ...z, 0, ...eye, 1];
+}
+function perspective(fovY, aspect, n, f) { const t = 1 / Math.tan((fovY * Math.PI) / 360), nf = 1 / (n - f); return [t / aspect, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) * nf, -1, 0, 0, 2 * f * n * nf, 0]; }
+
+/* ---------------- the view and the screen-filling quad ---------------- */
+/* camera for a surface's view; corners: the view's corner rays on the triangle's plane; bary: their (s, t) on the triangle */
+function viewOf(S, B, W, H) {
+  const [A0, A1, A2] = S.world, c = mul(add(add(A0, A1), A2), 1 / 3);
+  let n = norm(cross(sub(A1, A0), sub(A2, A0)));
+  const camP = B.camera.position, fov = B.camera.fov, aspect = W / H, V = S.view;
+  if (dot(n, sub(camP, c)) < 0 && S.side !== 0) n = mul(n, -1); /* (double-sided: the side the game's camera saw) */
+  const thf = Math.tan((fov * Math.PI) / 360), hh = Math.atan(thf * aspect);
+  let eye, fwd, up = [0, 1, 0];
+  const gameFwd = (() => { const m = inv(B.camera.matrixWorldInverse); return norm([-m[8], -m[9], -m[10]]); })();
+  if (V.kind === 'wall') {
+    const nh = norm([n[0], 0, n[2]]), yaw = (V.yaw * Math.PI) / 180, p = (V.pitch * Math.PI) / 180;
+    eye = add(c, mul(nh, V.dist)); eye[1] = c[1];
+    const back = mul(nh, -1), side = norm(cross([0, 1, 0], back)), h0 = add(mul(back, Math.cos(yaw)), mul(side, Math.sin(yaw)));
+    fwd = norm(add(mul(h0, Math.cos(p)), [0, Math.sin(p), 0]));
+  } else if (V.kind === 'ground') {
+    let along = sub(gameFwd, mul(n, dot(gameFwd, n)));
+    if (V.along === 'line' && S.rec_reduced) { const L = S.rec_reduced[4]; along = [L[2], 0, L[3]]; along = sub(along, mul(n, dot(along, n))); }
+    along = norm(along);
+    eye = add(c, mul(n, V.eye));
+    const pitch = Math.atan(V.eye / V.far) + Math.atan(thf); /* (the top edge's ray meets the ground `far` metres ahead) */
+    fwd = norm(add(mul(along, Math.cos(pitch)), mul(n, -Math.sin(pitch)))); up = n;
+  } else { /* 'down': straight down on the street's centre line, the street across the screen's width (tarmac: discards past hw) */
+    const ux = S.attrs.uv.values.map((v) => v[0]), g = planeGrad(S.world, ux, n), gl = Math.hypot(...g) || 1, gx = mul(g, 1 / gl);
+    const uc = (ux[0] + ux[1] + ux[2]) / 3, centre = sub(c, mul(gx, uc / gl)), hw = S.attrs.rinfo.values[0][0];
+    const hgt = Math.min(12, Math.max(1.5, (hw - V.margin) / Math.tan(hh))); /* (a square's tarmac has hw 10000: 12 m up) */
+    eye = add(centre, mul(n, hgt)); fwd = mul(n, -1); up = cross(n, gx);
+  }
+  const cam = lookAt(eye, fwd, up), proj = perspective(fov, aspect, 0.1, 4000), vp = mm(proj, inv(cam)), ivp = inv(vp);
+  const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => {
+    const a = xf(ivp, [x, y, -1]), b = xf(ivp, [x, y, 1]), o = mul(a.slice(0, 3), 1 / a[3]), e = mul(b.slice(0, 3), 1 / b[3]), d = norm(sub(e, o));
+    const den = dot(d, n); const t = dot(sub(A0, o), n) / den;
+    if (!(t > 0) || !isFinite(t)) throw new Error(`${S.name}: a corner ray misses the plane`);
+    return add(o, mul(d, t));
+  });
+  /* (s, t): X = A0 + s (A1 - A0) + t (A2 - A0), least squares in the plane */
+  const e1 = sub(A1, A0), e2 = sub(A2, A0), a11 = dot(e1, e1), a12 = dot(e1, e2), a22 = dot(e2, e2), det = a11 * a22 - a12 * a12;
+  const bary = corners.map((X) => { const r = sub(X, A0), b1 = dot(r, e1), b2 = dot(r, e2); return [(a22 * b1 - a12 * b2) / det, (a11 * b2 - a12 * b1) / det]; });
+  return { cam, proj, view: inv(cam), eye, corners, bary, n };
+}
+function planeGrad(P, f, n) { /* gradient of a linear function f over a triangle P, in its plane */
+  const e1 = sub(P[1], P[0]), e2 = sub(P[2], P[0]), a11 = dot(e1, e1), a12 = dot(e1, e2), a22 = dot(e2, e2), det = a11 * a22 - a12 * a12;
+  const d1 = f[1] - f[0], d2 = f[2] - f[0], s = (a22 * d1 - a12 * d2) / det, t = (a11 * d2 - a12 * d1) / det; return add(mul(e1, s), mul(e2, t));
+}
+/* an attribute's values at the 4 corners (linear from the triangle's 3) */
+const extra = (vals, bary) => bary.map(([s, t]) => vals[0].map((v0, i) => v0 + s * (vals[1][i] - v0) + t * (vals[2][i] - v0)));
+
+/* ---------------- textures: decoded once, the same bytes for both renderers ---------------- */
+async function loadTextures(B, log) {
+  const T = {};
+  for (const t of B.textures) {
+    if (t.skipped) continue; log(`texture ${t.id} (${t.w}x${t.h})`);
+    if (t.file.endsWith('.raw')) { const b = await gunzip(SNAP + t.file + '.gz'); t.data = new TA[t.dataType](b.buffer, b.byteOffset, b.byteLength / TA[t.dataType].BYTES_PER_ELEMENT); }
+    else { const bmp = await createImageBitmap(await (await fetch(SNAP + t.file)).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+      const c = new OffscreenCanvas(bmp.width, bmp.height), g = c.getContext('2d'); g.drawImage(bmp, 0, 0); t.data = new Uint8Array(g.getImageData(0, 0, bmp.width, bmp.height).data.buffer); bmp.close(); t.dataType = 'Uint8'; }
+    const comps = t.format === 1028 ? 1 : 4;
+    if (t.flipY && t.h > 1) { const row = t.w * comps, a = t.data, o = new a.constructor(a.length); for (let y = 0; y < t.h; y++) o.set(a.subarray(y * row, (y + 1) * row), (t.h - 1 - y) * row); t.data = o; }
+    t.comps = comps; t.mips = !!t.mipmaps && [1004, 1005, 1007, 1008].includes(t.minFilter);
+    T[t.id] = t;
+  }
+  return T;
+}
+const ANISO_LOW = 2; /* (src/aniso.js LOW_ANISO: three clamps every texture's anisotropy to it at Low) */
+
+/* ---------------- Classic: the game's program in raw WebGL 2, as three r170 binds it ---------------- */
+function classicGL(canvas) {
+  const gl = canvas.getContext('webgl2', { antialias: false, depth: true, alpha: false, premultipliedAlpha: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
+  const aniso = gl.getExtension('EXT_texture_filter_anisotropic'); gl.getExtension('OES_texture_float_linear');
+  const texs = new Map();
+  const tex = (t) => {
+    if (texs.has(t.id)) return texs.get(t.id);
+    const x = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, x); gl.pixelStorei(gl.UNPACK_ALIGNMENT, t.comps === 1 ? 1 : 4);
+    let fmt;
+    if (t.format === 1033) fmt = [gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT];
+    else if (t.dataType === 'Float32') fmt = [gl.RGBA32F, gl.RGBA, gl.FLOAT];
+    else if (t.format === 1028) fmt = [gl.R8, gl.RED, gl.UNSIGNED_BYTE];
+    else fmt = [t.colorSpace === 'srgb' ? gl.SRGB8_ALPHA8 : gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE];
+    gl.texImage2D(gl.TEXTURE_2D, 0, fmt[0], t.w, t.h, 0, fmt[1], fmt[2], t.data);
+    const integer = t.format === 1033, F = { 1003: gl.NEAREST, 1004: gl.NEAREST_MIPMAP_NEAREST, 1005: gl.NEAREST_MIPMAP_LINEAR, 1006: gl.LINEAR, 1007: gl.LINEAR_MIPMAP_NEAREST, 1008: gl.LINEAR_MIPMAP_LINEAR };
+    const WR = { 1000: gl.REPEAT, 1001: gl.CLAMP_TO_EDGE, 1002: gl.MIRRORED_REPEAT };
+    if (t.mips && !integer) gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, integer ? gl.NEAREST : t.mips ? F[t.minFilter] : (t.minFilter === 1003 ? gl.NEAREST : gl.LINEAR));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, integer || t.magFilter === 1003 ? gl.NEAREST : gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, WR[t.wrapS] || gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, WR[t.wrapT] || gl.CLAMP_TO_EDGE);
+    if (aniso && (t.anisotropy || 1) > 1 && !integer) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(t.anisotropy, ANISO_LOW));
+    texs.set(t.id, x); return x;
+  };
+  const shader = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('Classic shader: ' + gl.getShaderInfoLog(s)); return s; };
+  /* one surface: its program, uniforms, the quad; draw(K) draws K copies */
+  function surface(B, S, T, VW) {
+    const P = B.programs[S.prog], pr = gl.createProgram();
+    gl.attachShader(pr, shader(gl.VERTEX_SHADER, P.vs)); gl.attachShader(pr, shader(gl.FRAGMENT_SHADER, P.fs)); gl.linkProgram(pr);
+    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error('Classic link: ' + gl.getProgramInfoLog(pr));
+    gl.useProgram(pr);
+    const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+    const U = S.uniforms, M = S.instanced ? S.matrixWorld : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    const M3it = m3invT(m3of(S.matrixWorld));
+    /* attributes at the 4 corners; non-instanced: positions and normals in world space (model matrix identity) */
+    const na = gl.getProgramParameter(pr, gl.ACTIVE_ATTRIBUTES);
+    for (let i = 0; i < na; i++) {
+      const a = gl.getActiveAttrib(pr, i), loc = gl.getAttribLocation(pr, a.name);
+      if (a.name === 'instanceMatrix') { const im = [0, 1, 2, 3].map((c) => S.instance[`instanceMatrix#${c}`]); for (let c = 0; c < 4; c++) { gl.disableVertexAttribArray(loc + c); gl.vertexAttrib4fv(loc + c, im[c]); } continue; }
+      if (S.instanced && S.instance[a.name]) { gl.disableVertexAttribArray(loc); const v = S.instance[a.name]; gl.vertexAttrib4fv(loc, [v[0] ?? 0, v[1] ?? 0, v[2] ?? 0, v.length > 3 ? v[3] : 1]); continue; }
+      const A = S.attrs[a.name];
+      if (!A || A.constant) { gl.disableVertexAttribArray(loc); gl.vertexAttrib4fv(loc, A ? A.values[0] : [0, 0, 0, 1]); continue; }
+      let vals = extra(A.values, VW.bary);
+      if (a.name === 'position' && !S.instanced) vals = VW.corners;
+      if (a.name === 'normal' && !S.instanced) vals = vals.map((v) => norm(m3x(M3it, v)));
+      const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vals.flat()), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, vals[0].length, gl.FLOAT, false, 0, 0);
+    }
+    const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array([0, 1, 2, 0, 2, 3]), gl.STATIC_DRAW);
+    /* uniforms: as captured, with the camera's own (built-ins, view-space light directions turned to this view) */
+    const gameV = U.viewMatrix, gameVi = inv(gameV), MV = mm(VW.view, M), turn = (d) => { const w = xf(gameVi, d, 0); const v = xf(VW.view, w, 0); return norm(v.slice(0, 3)); };
+    const over = { modelMatrix: M, viewMatrix: VW.view, modelViewMatrix: MV, projectionMatrix: VW.proj, normalMatrix: m3invT(m3of(MV)), cameraPosition: VW.eye, isOrthographic: false };
+    const nu = gl.getProgramParameter(pr, gl.ACTIVE_UNIFORMS); let unit = 0; const binds = [];
+    for (let i = 0; i < nu; i++) {
+      const u = gl.getActiveUniform(pr, i), loc = gl.getUniformLocation(pr, u.name), base = u.name.replace(/\[0\]$/, '');
+      if (u.type === gl.SAMPLER_2D || u.type === gl.UNSIGNED_INT_SAMPLER_2D || u.type === gl.INT_SAMPLER_2D) {
+        const id = S.textures[base]; const tx = id != null && T[id] ? tex(T[id]) : null;
+        gl.uniform1i(loc, unit); binds.push([unit, tx]); unit++; continue;
+      }
+      let v = over[base] ?? U[u.name];
+      if (/Lights\[\d+\]\.direction$/.test(u.name) && v) v = turn(v);
+      if (v == null) continue;
+      const f = [].concat(v).flat(Infinity).map((x) => (typeof x === 'boolean' ? +x : x));
+      switch (u.type) {
+        case gl.FLOAT: gl.uniform1fv(loc, f); break; case gl.FLOAT_VEC2: gl.uniform2fv(loc, f); break; case gl.FLOAT_VEC3: gl.uniform3fv(loc, f); break; case gl.FLOAT_VEC4: gl.uniform4fv(loc, f); break;
+        case gl.INT: case gl.BOOL: gl.uniform1iv(loc, f); break; case gl.INT_VEC2: gl.uniform2iv(loc, f); break; case gl.INT_VEC3: gl.uniform3iv(loc, f); break; case gl.INT_VEC4: gl.uniform4iv(loc, f); break;
+        case gl.UNSIGNED_INT: gl.uniform1uiv(loc, f); break; case gl.UNSIGNED_INT_VEC4: gl.uniform4uiv(loc, f); break;
+        case gl.FLOAT_MAT3: gl.uniformMatrix3fv(loc, false, f); break; case gl.FLOAT_MAT4: gl.uniformMatrix4fv(loc, false, f); break;
+        default: throw new Error(`Classic uniform ${u.name}: type 0x${u.type.toString(16)}`);
+      }
+    }
+    gl.bindVertexArray(null);
+    return {
+      draw(K) {
+        gl.useProgram(pr); gl.bindVertexArray(vao);
+        for (const [un, tx] of binds) { gl.activeTexture(gl.TEXTURE0 + un); gl.bindTexture(gl.TEXTURE_2D, tx); }
+        if (S.instanced) gl.drawElementsInstanced(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0, K); else for (let k = 0; k < K; k++) gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0);
+        gl.bindVertexArray(null);
+      },
+    };
+  }
+  return { gl, surface, clear(c) { gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND); gl.depthMask(false); gl.clearColor(...c); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); } };
+}
+
+/* ---------------- New: the owned materials on the render core, fed as the game's layers feed them ---------------- */
+/* the global slots from a draw's captured uniforms (src/gfx/layers/frameGlobals.js; CONVENTIONS.md "Global slots") */
+function globalsOf(U) {
+  const Vi = inv(U.viewMatrix), w = (d) => { const x = xf(Vi, d, 0); return norm(x.slice(0, 3)); }, v3 = (a, ww = 0) => [a?.[0] ?? 0, a?.[1] ?? 0, a?.[2] ?? 0, ww], g = (k, d) => U[k] ?? d;
+  const SH = g('fogLSunH', [0, 1]), LF = g('fogLF', [0, 0]), LH = g('fogLH', [0, 0, 0, 0]), K = g('uLeanK', [0, 0, 0, 0]);
+  return { 0: [...w(U['directionalLights[0].direction'] || [0, 1, 0]), g('toneMappingExposure', 1)], 1: v3(U['directionalLights[0].color']), 2: v3(U.ambientLightColor, g('fogLE0', 1)),
+    4: [...w(U['hemisphereLights[0].direction'] || [0, 1, 0]), 0], 5: v3(U['hemisphereLights[0].skyColor']), 6: v3(U['hemisphereLights[0].groundColor']),
+    10: [...v3(U.fogColor).slice(0, 3), g('fogNear', -1)], 11: [g('fogFar', 1), g('fogLite', 0), 0, 0], 12: v3(U.fogSunDir),
+    13: v3(U.fogLA), 14: v3(U.fogLB), 15: v3(U.fogLC), 16: v3(U.fogLP), 17: v3(U.fogLZ), 18: v3(U.fogLExt), 19: v3(U.fogLGlow),
+    20: [SH[0], SH[1], LF[0], LF[1]], 21: [LH[0], LH[1], LH[2], LH[3]], 22: [...v3(U.envLiteHz).slice(0, 3), g('envLiteK', 0)], 23: v3(U.envLiteZen), 24: v3(U.envLiteGnd),
+    25: v3(U.uLeanSky), 26: [K[0], K[1], K[2], K[3]] };
+}
+const Z4 = [0, 0, 0, 0];
+const GROUND = [['satSun', 3], ['satCliff', 4], ['satWB', 4], ['satHiR', 4], ['rockK', 4], ['rockSun', 4], ['rockRim', 4], ['rockCliff', 4], ['rockOpt', 4], ['rockShd', 4], ['rockLit', 4], ['rockVeg', 4], ['rockFace', 4]];
+const fit = (v, n, d = 0) => { const a = v == null ? [] : [].concat(v); return Array.from({ length: n }, (_, i) => +(a[i] ?? d)); };
+const groundParams = (U) => [...GROUND.map(([k, n]) => [k, fit(U[k] ?? (k === 'satWB' ? [1, 1, 1, 1] : k === 'rockCliff' ? [1, 0, 0, 0] : k === 'satSun' ? [0, 1, 0] : null), n)]), ['sat', [U.satGain ?? 1, U.satDeshade ?? 0, U.satDetail ?? 0, 0]]];
+const TYPE = { 1: 'float', 2: 'float2', 3: 'float3', 4: 'float4', 9: 'mat3' };
+/* the tangent-frame quaternion of a normal (src/gfx/layers/buildings.js quats), i16x4 normalised */
+const quat = (n) => { let [x, y, z] = norm(n); if (z < -0.99999) return [32767, 0, 0, 0]; const s = Math.sqrt(2 + 2 * z); return [Math.round((-y / s) * 32767), Math.round((x / s) * 32767), 0, Math.round(((1 + z) / s) * 32767)]; };
+
+function coreKit(gfx, T) {
+  const ids = new Map(), near = SAMPLER.make({ min: 'nearest', mag: 'nearest' });
+  const MIN = { 1003: 'nearest', 1004: 'nearestMipNearest', 1005: 'nearestMipLinear', 1006: 'linear', 1007: 'linearMipNearest', 1008: 'linearMipLinear' }, WR = { 1000: 'repeat', 1001: 'clamp', 1002: 'mirror' };
+  const data = (w, h, format, d) => { const id = gfx.createTexture({ width: w, height: h, format }); gfx.textureData(id, d, { width: w, height: h }); return id; };
+  const kit = {
+    near, data,
+    /* a snapshot texture as the ground kit uploads it (groundKit.js tex / samplerOf), anisotropy capped at Low's 2 */
+    tex(id, { aniso = null } = {}) {
+      const t = T[id]; if (!t) return [kit.one8, near];
+      let r = ids.get(id);
+      if (!r) {
+        const fmt = t.dataType === 'Float32' ? 'rgba32f' : t.format === 1028 ? 'r8' : t.colorSpace === 'srgb' ? 'srgba8' : 'rgba8', levels = t.mips ? Math.floor(Math.log2(Math.max(t.w, t.h))) + 1 : 1;
+        const x = gfx.createTexture({ width: t.w, height: t.h, format: fmt, levels }); gfx.textureData(x, t.data, { width: t.w, height: t.h }); if (levels > 1) gfx.generateMipmaps(x);
+        r = x; ids.set(id, r);
+      }
+      const smp = SAMPLER.make({ min: t.mips ? MIN[t.minFilter] : (t.minFilter === 1003 ? 'nearest' : 'linear'), mag: t.magFilter === 1003 ? 'nearest' : 'linear', wrapS: WR[t.wrapS] || 'clamp', wrapT: WR[t.wrapT] || 'clamp', anisotropy: aniso ?? Math.min(ANISO_LOW, t.anisotropy || 1) });
+      return [r, smp];
+    },
+  };
+  kit.one8 = data(1, 1, 'rgba8', new Uint8Array(4)); kit.one = data(1, 1, 'rgba32f', new Float32Array(4));
+  return kit;
+}
+/* gTables (24 x 3: tubeA, tubeB, rockBand) and layBits (8 x 1 float halves) from a draw's uniforms (groundKit.js) */
+function gTables(kit, U) { const d = new Float32Array(24 * 3 * 4); ['tubeA[0]', 'tubeB[0]', 'rockBand[0]'].forEach((k, row) => (U[k] || []).forEach((v, i) => d.set(fit(v, 4), (row * 24 + i) * 4))); return kit.data(24, 3, 'rgba32f', d); }
+function layBits(kit, U) { const d = new Float32Array(32), B = U['layBits[0]'] || []; for (let w = 0; w < 16; w++) { const x = (B[w] ?? 0) >>> 0; d[2 * w] = x & 0xffff; d[2 * w + 1] = x >>> 16; } return kit.data(8, 1, 'rgba32f', d); }
+
+/* per surface: the owned material's vertex layout (from the corner values) and its instance's parameters and samplers */
+const OWNED = {
+  building(S, A, kit, gfx, mi, o) {
+    const U = S.uniforms, inst = S.instanced, M3it = m3invT(m3of(S.matrixWorld));
+    const nrm = A.normal.map((v) => (inst ? norm(v) : norm(m3x(M3it, v))));
+    const attrs = inst
+      ? [['position', 'f32x3', A.position.flat()], ['tangents', 'i16x4', nrm.map(quat).flat()], ['uv0', 'f32x2', A.uv.flat()], ['custom0', 'f32x4', A.fv.flat()], ['custom1', 'f32x2', A.fe.flat()], ['custom2', 'f32x4', new Array(16).fill(0)]]
+      : [['position', 'f32x3', A.position.flat()], ['tangents', 'i16x4', nrm.map(quat).flat()], ['uv0', 'f32x2', A.uv.flat()], ['custom0', 'f32x4', A.color.map((c) => [c[0], c[1], c[2], 1]).flat()],
+        ['custom1', 'f32x4', A.atl.flat()], ['custom2', 'f32x4', A.dmg.map((d) => [d[0], 0, 0, 0]).flat()]];
+    const set = (k, v) => gfx.setParam(mi, k, TYPE[v.length], v);
+    set('diffuse', fit(U.diffuse, 3)); set('emissive', fit(U.emissive, 3)); set('bld', [U.uDay ?? 1, U.uDark ?? 0, U.alphaTest ?? 0, U.opacity ?? 1]);
+    set('uLit', fit(U.uLit, 4)); set('uProf', fit(U.uProf, 4)); set('mapTransform', fit(U.mapTransform, 9));
+    /* anisotropy 2 (Low's cap, as buildings.js since #642 pixel cost; the cut twins had 8 before); option o.aniso: another */
+    const dd = !!S.textures.tData, an = o.aniso ?? ANISO_LOW;
+    gfx.setTexture(mi, 'map', ...kit.tex(S.textures.map, { aniso: an }));
+    gfx.setTexture(mi, 'tData', ...(dd ? kit.tex(S.textures.tData, { aniso: an }) : [kit.one8, kit.near]));
+    gfx.setTexture(mi, 'tDmg', ...(S.textures.tDmg != null ? kit.tex(S.textures.tDmg) : [kit.one, kit.near]));
+    gfx.setTexture(mi, 'tAvg', kit.tex(S.textures.tAvg)[0], kit.near);
+    /* tFacU: the game's RGBA32UI facade words as 16-bit halves (2 texels a row, buildings.js facHalves) */
+    const F = kit.T[S.textures.tFacU], n = F.h, fh = new Float32Array(2 * n * 4);
+    for (let r = 0; r < n; r++) for (let c = 0; c < 4; c++) { const x = F.data[r * F.w * 4 + c] >>> 0; fh[(r * 2) * 4 + c] = x & 0xffff; fh[(r * 2 + 1) * 4 + c] = x >>> 16; }
+    gfx.setTexture(mi, 'tFacU', kit.data(2, n, 'rgba32f', fh), kit.near);
+    const cd = new Float32Array(64 * 2 * 4); ['uRect[0]', 'uCP[0]'].forEach((k, row) => (U[k] || []).forEach((v, i) => cd.set(fit(v, 4), (row * 64 + i) * 4)));
+    gfx.setTexture(mi, 'codes', kit.data(64, 2, 'rgba32f', cd), kit.near);
+    if (o.codesU) gfx.setParam(mi, 'codesU', 'float4', cd); /* (BLDG_CODES_U candidates: the same 128 values as a uniform array) */
+    gfx.setTexture(mi, 'inst', kit.one, kit.near);
+    let rec = null;
+    if (inst) { const I = S.instance, im = [0, 1, 2, 3].map((c) => I[`instanceMatrix#${c}`]); rec = [...im[0], ...im[1], ...im[2], ...im[3], ...fit(I.fi, 4), ...fit(I.fcA, 3), I.fl[0], ...fit(I.fcB, 3), I.dmg[0]]; }
+    return { attrs, transform: inst ? S.matrixWorld : null, instRec: rec, instTexels: 7, instSampler: 'inst' };
+  },
+  ground(S, A, kit, gfx, mi, o) { /* terrain_low (detail), terrain_low_rot (layout ground): groundKit.js terrainParams */
+    if (o.gtablesU) { const d = new Float32Array(72 * 4); ['tubeA[0]', 'tubeB[0]', 'rockBand[0]'].forEach((k, row) => (S.uniforms[k] || []).forEach((v, i) => d.set(fit(v, 4), (row * 24 + i) * 4))); gfx.setParam(mi, 'gTablesU', 'float4', d); }
+    const U = S.uniforms, M3it = m3invT(m3of(S.matrixWorld)), nrm = A.normal.map((v) => norm(m3x(M3it, v)));
+    const attrs = [['position', 'f32x3', A.position.flat()], ['custom0', 'f32x3', nrm.flat()], ['custom1', 'f32x1', (A.aAng || [[0], [0], [0], [0]]).map((x) => x[0])]];
+    const list = [['emissive', fit(U.emissive, 3)], ['tTile', [...fit(U.tOrig, 2), U.tSpan, U.shadowOn]], ['sTile', [...fit(U.sOrig, 2), U.sSpan, U.tubeN ?? 0]], ['skipRect', fit(U.skipRect, 4)],
+      ['tubeBox', fit(U.tubeBox, 4)], ['tubeY', fit(U.tubeY, 2)], ['satFarR', fit(U.satFarR, 4)], ['coverR', fit(U.coverR, 3)], ['layWin', U.layWin ? fit(U.layWin, 4) : [0, 0, 1, 0]], ...groundParams(U)];
+    for (const [k, v] of list) gfx.setParam(mi, k, TYPE[v.length], v);
+    for (const s of ['albedoTex', 'normTex', 'shadowTex', 'satFar', 'coverTex', 'satHi']) gfx.setTexture(mi, s, ...kit.tex(S.textures[s]));
+    gfx.setTexture(mi, 'gTables', gTables(kit, U), kit.near); gfx.setTexture(mi, 'layBits', layBits(kit, U), kit.near);
+    return { attrs };
+  },
+  street(S, A, kit, gfx, mi) { /* street_low_walk*, street_low_tarmac: layout.js Sink.params 'walk' */
+    const U = S.uniforms, M3it = m3invT(m3of(S.matrixWorld)), nrm = A.normal.map((v) => norm(m3x(M3it, v)));
+    const attrs = [['position', 'f32x3', A.position.flat()], ['custom0', 'f32x3', nrm.flat()], ['uv0', 'f32x2', A.uv.flat()], ['custom1', 'f32x3', A.rinfo.flat()], ['custom2', 'f32x4', A.rjunc.flat()]];
+    const list = [['emissive', fit(U.emissive, 3)], ['rA', [U.rRegion ?? 0, U.rWear ?? 0, U.rLay ?? 0, U.rLW ?? 0]], ['rB', [U.rYellow ?? 0, U.rLit ?? 0, U.rCity ?? 0, U.rLamp ?? 0]],
+      ['rDash', fit(U.rDash, 4)], ['rTint', U.rTint ? fit(U.rTint, 3) : [1, 1, 1]], ['uGF', [U.uGF ?? 1]], ['layWin', U.layWin ? fit(U.layWin, 4) : [0, 0, 1, 0]], ['rough', [U.roughness ?? 1, U.metalness ?? 0]], ...groundParams(U)];
+    for (const [k, v] of list) gfx.setParam(mi, k, TYPE[v.length], v);
+    gfx.setTexture(mi, 'surfTex', ...kit.tex(S.textures.sD ?? S.textures.rD)); gfx.setTexture(mi, 'satHi', ...(S.textures.satHi != null ? kit.tex(S.textures.satHi) : [kit.one8, kit.near]));
+    gfx.setTexture(mi, 'gTables', gTables(kit, U), kit.near); gfx.setTexture(mi, 'layBits', layBits(kit, U), kit.near);
+    return { attrs };
+  },
+  flat(S, A, kit, gfx, mi) { gfx.setParam(mi, 'tint', 'float4', [0.5, 0.4, 0.3, 1]); return { attrs: [['position', 'f32x3', A.position.flat()]] }; },
+  road(S, A, kit, gfx, mi, o) { /* road_low*: layout.js Sink.params roads; the record table: the triangle's record (form c / d: reduced) as record 0 */
+    const U = S.uniforms, M3it = m3invT(m3of(S.matrixWorld)), nrm = A.normal.map((v) => norm(m3x(M3it, v)));
+    const attrs = [['position', 'f32x3', A.position.flat()], ['custom0', 'f32x3', nrm.flat()], ['custom1', 'f32x1', [0, 0, 0, 0]]];
+    const list = [['diffuse', fit(U.diffuse, 3)], ['emissive', fit(U.emissive, 3)], ['uYellow', [U.uYellow ?? 0]], ['uGF', [U.uGF ?? 1]], ['rough', [U.roughness ?? 1, U.metalness ?? 0]], ...groundParams(U)];
+    for (const [k, v] of list) gfx.setParam(mi, k, TYPE[v.length], v);
+    const rec = S[o.records === 'full' ? 'rec_full' : 'rec_reduced'];
+    gfx.setTexture(mi, 'roadRec', rec ? kit.data(20, 1, 'rgba32f', new Float32Array(rec.flat())) : kit.one, kit.near);
+    gfx.setTexture(mi, 'tDet', ...kit.tex(S.textures.tDet)); gfx.setTexture(mi, 'satHi', ...(S.textures.satHi != null ? kit.tex(S.textures.satHi) : [kit.one8, kit.near]));
+    gfx.setTexture(mi, 'gTables', gTables(kit, U), kit.near);
+    return { attrs };
+  },
+};
+const KIND = { test_flat_opaque: 'flat', building_low: 'building', building_low_fdd: 'building', building_low_dd: 'building', building_low_cu: 'building', building_low_dd_cu: 'building', terrain_low: 'ground', terrain_low_rot: 'ground', terrain_low_layout: 'ground',
+  street_low_walk: 'street', street_low_walkfade: 'street', street_low_tarmac: 'street', street_low_tarmac_loop: 'street' };
+const kindOf = (name) => KIND[name] || [['road_low', 'road'], ['terrain_low', 'ground'], ['street_low', 'street'], ['building_low', 'building']].find(([p]) => name.startsWith(p))?.[1] || null;
+/* bytes per vertex of an owned layout */
+const BPV = { f32x1: 4, f32x2: 8, f32x3: 12, f32x4: 16, i16x4: 8, u8x4: 4 };
+
+/* the variants of a surface: Classic, then each owned output (the surface's list, then the candidates of
+   materials/measured/pixel_variants.json: surface name -> [{ name, output, opts, note }]) */
+
+export async function runPixels(Q, { log, done }) {
+  const ROUNDS = +Q.get('rounds') || 3, SECS = +Q.get('secs') || 1, KMAX = +Q.get('kmax') || 256, WARM = Q.get('warm') != null ? +Q.get('warm') : 120, SCALE = +Q.get('scale') || 1;
+  const POSE = Q.get('pose') || 'eye', ONLY = Q.get('only') ? Q.get('only').split(',') : null, VSEL = Q.get('variants') ? Q.get('variants').split(',') : null;
+  const t0 = performance.now(), el = () => r2((performance.now() - t0) / 1000);
+  const B = await (await fetch(SNAP + `bench_${POSE}.json`)).json().catch(() => { throw new Error(`gfx/test/materials/snapshot/bench_${POSE}.json missing: run gfx/test/materials/tools/bench_surfaces.py (and export_slice.py first)`); });
+  let cfg = {}; try { cfg = await (await fetch('materials/measured/pixel_variants.json')).json(); } catch { /* (no candidates) */ }
+  let stat = {}; try { stat = await (await fetch('materials/measured/pixel_static.json')).json(); } catch { /* (no static counts) */ }
+  /* the pipeline floor (#642): a constant colour over the same screen, a minimal GLSL program against a minimal unlit owned
+     material (gfx/test/materials/test_flat_opaque.mat): what a full-screen copy costs in each renderer before any shading */
+  const fac = B.surfaces.find((s) => s.name === 'facade');
+  if (fac) { B.programs.floor = { vs: '#version 300 es\nprecision highp float;\nin vec3 position;\nuniform mat4 projectionMatrix, modelViewMatrix;\nvoid main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }\n',
+      fs: '#version 300 es\nprecision highp float;\nout vec4 c;\nvoid main() { c = vec4(0.5, 0.4, 0.3, 1.0); }\n' };
+    B.surfaces.unshift({ ...fac, name: 'floor', label: 'pipeline floor: a constant colour, full screen', family: 'floor (a minimal GLSL program)', prog: 'floor', owned: [], textures: {} });
+    cfg.floor = [{ name: 'test_flat_opaque', output: 'test_flat_opaque', path: 'materials/test_flat_opaque.filamat', note: 'a minimal unlit owned material (tint only)' }, ...(cfg.floor || [])]; }
+  const surfaces = B.surfaces.filter((s) => !ONLY || ONLY.includes(s.name));
+  const W = Math.round(innerWidth * devicePixelRatio * SCALE), H = Math.round(innerHeight * devicePixelRatio * SCALE);
+  const cvA = document.getElementById('viewA'), cvB = document.getElementById('view');
+  for (const c of [cvA, cvB]) { c.width = W; c.height = H; }
+  const show = (c) => { cvA.style.display = c === cvA ? 'block' : 'none'; cvB.style.display = c === cvB ? 'block' : 'none'; };
+  log(`${W}x${H} (dpr ${devicePixelRatio}), pose ${POSE}: loading textures`);
+  const T = await loadTextures(B, log);
+  const CL = classicGL(cvA), glA = CL.gl;
+  const gfx = await createGfx(cvB, { antialias: false, onError: () => {} });
+  gfx.resize(W / devicePixelRatio, H / devicePixelRatio, { dpr: devicePixelRatio }); gfx.viewport(W, H);
+  try { gfx.framePolicy('always'); } catch { /* (an older core) */ }
+  const glB = cvB.getContext('webgl2'), kit = coreKit(gfx, T); kit.T = T;
+  const dbg = glA.getExtension('WEBGL_debug_renderer_info'), renderer = dbg ? glA.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : glA.getParameter(glA.RENDERER);
+  const clear = [0.1, 0.1, 0.12, 1]; gfx.clear(clear);
+  const mats = {}, mat = async (n, path) => (mats[n] ||= gfx.createMaterial(new Uint8Array(await (await fetch(path || MATS + n + '.filamat')).arrayBuffer())));
+
+  /* ---- set up every row before any timing (compiles, uploads) ---- */
+  const rows = [];
+  for (const S of surfaces) {
+    log(`set up ${S.name}`);
+    const VW = viewOf(S, B, W, H), A = {}; for (const [k, a] of Object.entries(S.attrs)) A[k] = a.constant ? [a.values[0], a.values[0], a.values[0], a.values[0]] : extra(a.values, VW.bary);
+    if (!S.instanced) A.position = VW.corners;
+    const variants = [{ name: 'classic', label: `Classic (${S.family})`, renderer: 'A' }];
+    const owned = [...S.owned.map((o) => ({ name: o, output: o })), ...((cfg[S.name] || []).map((v) => ({ ...v, candidate: true })))];
+    for (const o of owned) variants.push({ ...o, label: o.name, renderer: 'B' });
+    const sel = variants.filter((v) => v.renderer === 'A' || !VSEL || VSEL.some((x) => v.name.includes(x)));
+    const row = { S, VW, variants: sel };
+    for (const v of sel) {
+      if (v.renderer === 'A') { v.draw = CL.surface(B, S, T, VW); v.bytesPerVertex = S.classicBytesPerVertex; continue; }
+      const m = await mat(v.output, v.path), mi = gfx.createInstance(m); gfx.setState(mi, { cull: 'none', depthWrite: false, depthTest: false });
+      const k = kindOf(v.output); if (!k) throw new Error(`${v.output}: no binding`);
+      const L = OWNED[k](S, A, kit, gfx, mi, v.opts || {});
+      v.bytesPerVertex = L.attrs.reduce((s, a) => s + BPV[a[1]], 0);
+      const mesh = gfx.createMesh({ vertexCount: 4, indexCount: 6, attributes: L.attrs.map(([slot, type], i) => ({ slot, type, buffer: i, offset: 0, stride: 0, normalized: type === 'i16x4' })),
+        buffers: L.attrs.map(([, type, vals]) => new Uint8Array((type === 'i16x4' ? new Int16Array(vals) : new Float32Array(vals)).buffer)), indices: new Uint16Array([0, 1, 2, 0, 2, 3]), aabb: { center: [0, 0, 0], half: [1e4, 1e4, 1e4] } });
+      if (L.instRec) { /* (instanced: one drawable, K identical records) */
+        const d = gfx.createDrawable({ mesh, mi, culling: false, hidden: true, transform: L.transform });
+        const set = gfx.createInstances({ drawable: d, mi, capacity: 2 * KMAX, texels: L.instTexels, count: 1, sampler: L.instSampler, aabb: { center: [0, 0, 0], half: [1e4, 1e4, 1e4] } });
+        const recs = new Float32Array(2 * KMAX * 4 * L.instTexels); for (let i = 0; i < 2 * KMAX; i++) recs.set(L.instRec, i * 4 * L.instTexels);
+        gfx.instanceData(set, 0, 2 * KMAX, L.instTexels, recs);
+        v.setK = (K) => { gfx.visibility([d], K > 0); if (K > 0) gfx.instanceCount(set, K); };
+      } else {
+        const pool = [];
+        v.setK = (K) => { while (pool.length < K) pool.push(gfx.createDrawable({ mesh, mi, culling: false, hidden: true, transform: L.transform || undefined })); const on = pool.slice(0, K), off = pool.slice(K); if (off.length) gfx.visibility(off, false); if (on.length) gfx.visibility(on, true); };
+      }
+    }
+    rows.push(row);
+  }
+  gfx.globals(globalsOf(surfaces[0].uniforms));
+
+  /* ---- the frame loops ---- */
+  const chan = new MessageChannel(), tick = () => new Promise((r) => { chan.port1.onmessage = r; chan.port2.postMessage(0); });
+  const pxA = new Uint8Array(4), pxB = new Uint8Array(4);
+  let skipped = 0, cur = null;
+  const use = (row, v) => {
+    if (cur && cur.v !== v && cur.v.renderer === 'B') cur.v.setK(0);
+    cur = { row, v };
+    if (v.renderer === 'A') show(cvA); else { show(cvB); gfx.globals(globalsOf(row.S.uniforms)); gfx.camera(row.VW.cam, row.VW.proj, 0.1, 4000); }
+  };
+  const frame = async (v, K) => {
+    for (let k = 0; k < 20; k++) {
+      await tick();
+      if (v.renderer === 'A') { const a = performance.now(); CL.clear([...clear]); v.draw.draw(K); const b = performance.now(); glA.readPixels(0, 0, 1, 1, glA.RGBA, glA.UNSIGNED_BYTE, pxA); return [performance.now() - a, b - a]; }
+      const a = performance.now(); gfx.frame(); const b = performance.now(); glB.readPixels(0, 0, 1, 1, glB.RGBA, glB.UNSIGNED_BYTE, pxB); const e = performance.now();
+      if (gfx.stats().rendered) return [e - a, b - a]; skipped++;
+    }
+    throw new Error('every frame skipped');
+  };
+  const timeAt = async (v, K, nf) => { if (v.renderer === 'B') v.setK(K); await frame(v, K); await frame(v, K); const t = [], c = []; for (let i = 0; i < nf; i++) { const [x, y] = await frame(v, K); t.push(x); c.push(y); } return [pct(t, 50), pct(c, 50)]; };
+  const shot = async (row, v) => { use(row, v); if (v.renderer === 'B') v.setK(1); await frame(v, 1); await frame(v, 1); await tick();
+    let url; if (v.renderer === 'A') { CL.clear([...clear]); v.draw.draw(1); url = cvA.toDataURL('image/png'); } else { gfx.frame(); url = cvB.toDataURL('image/png'); } return url; };
+  const refresh = await (async () => { const t = []; let p = null; for (let i = 0; i < 40; i++) { const x = await raf(); if (p != null) t.push(x - p); p = x; } return pct(t.slice(5), 50); })();
+
+  /* ---- the baseline: Classic's program of the first surface at a fixed K (frame time, ms) ---- */
+  const base = rows.find((r) => r.S.name === 'facade') || rows[0], bv = base.variants[0]; use(base, bv);
+  let KB = 1; for (;;) { const [t] = await timeAt(bv, KB, 3); if (t > 3 * refresh || KB >= KMAX) break; KB *= 2; }
+  const baseline = async () => { use(base, bv); const [t] = await timeAt(bv, KB, 3); const nf = Math.max(8, Math.ceil(2000 / t)); const [m] = await timeAt(bv, KB, nf); return r2(m); };
+  const bl = []; const firstB = await baseline(); bl.push({ at: el(), ms: firstB, phase: 'warm' }); log(`baseline (K ${KB}): ${firstB} ms`);
+  for (;;) { /* warm: a fixed load until the baseline is stable over 3 readings and WARM seconds have passed (or 200 s) */
+    const m = await baseline(); bl.push({ at: el(), ms: m, phase: 'warm' }); log(`warm ${el()} s: baseline ${m} ms`);
+    const l3 = bl.slice(-3).map((x) => x.ms), mean = l3.reduce((s, x) => s + x, 0) / l3.length, stable = l3.length === 3 && l3.every((x) => Math.abs(x - mean) / mean < 0.05);
+    if ((stable && el() >= WARM) || el() > Math.max(200, WARM + 60)) break;
+  }
+  const warmMs = bl[bl.length - 1].ms, stateOf = (ms) => (ms > 1.25 * firstB ? 'hot' : 'cool');
+
+  /* ---- the rows ---- */
+  const out = [], shots = {}; let lastB = warmMs;
+  for (const row of rows) {
+    const S = row.S, V = row.variants;
+    for (const v of V) shots[S.name + ':' + v.name] = await shot(row, v);
+    const b0 = lastB ?? (await baseline()); if (lastB == null) bl.push({ at: el(), ms: b0, phase: 'before ' + S.name }); /* (one baseline between two surfaces: the one after the last) */
+    /* K: doubled (on Classic) until a frame at K takes 4 refresh periods */
+    use(row, V[0]); let K = 1, t1 = 0; const search = [];
+    for (;;) { [t1] = await timeAt(V[0], K, 3); search.push([K, r2(t1)]); if (t1 > 4 * refresh || K >= KMAX) break; K *= 2; }
+    const res = Object.fromEntries(V.map((v) => [v.name, []]));
+    for (let q = 0; q < ROUNDS; q++) {
+      const order = V.map((_, i) => V[(i + q) % V.length]);
+      for (const v of order) { use(row, v);
+        if (!v.nf) { const [t] = await timeAt(v, K, 2); v.nf = Math.max(3, Math.ceil((SECS * 1000) / t)); } /* (frames for about SECS at K, per variant: a variant 10x dearer than Classic takes no longer) */
+        const x = await timeAt(v, K, v.nf), y = await timeAt(v, 2 * K, Math.max(3, Math.ceil(v.nf / 2)));
+        res[v.name].push({ msK: r2(x[0]), ms2K: r2(y[0]), msPerCopy: r4((y[0] - x[0]) / K), cpuMsPerCopy: r4((y[1] - x[1]) / K) });
+        log(`${el()} s ${S.name} ${v.name} round ${q + 1}/${ROUNDS}: K ${K} ${r2(x[0])} ms, 2K ${r2(y[0])} ms: ${r4((y[0] - x[0]) / K)} ms/copy`); }
+    }
+    if (cur?.v.renderer === 'B') cur.v.setK(0);
+    const b1 = await baseline(); bl.push({ at: el(), ms: b1, phase: 'after ' + S.name }); lastB = b1;
+    const sum = (r) => { const v = r.map((x) => x.msPerCopy); return { msPerCopy: r4(pct(v, 50)), min: r4(Math.min(...v)), max: r4(Math.max(...v)), cpuMsPerCopy: r4(pct(r.map((x) => x.cpuMsPerCopy), 50)), rounds: r }; };
+    const cl = sum(res.classic);
+    for (const v of V) {
+      const s = sum(res[v.name]);
+      out.push({ pose: POSE, label: S.name + '_' + v.name, surface: S.name, surfaceLabel: S.label, family: S.family, variant: v.name, renderer: v.renderer === 'A' ? 'Classic (three r170 program)' : 'New (render core)', output: v.output || null,
+        candidate: !!v.candidate, note: v.note || null, K, framesPerMeasurement: v.nf, search, ...s, vsClassic: r4(s.msPerCopy / cl.msPerCopy), baselineBefore: b0, baselineAfter: b1,
+        state: stateOf(Math.max(b0, b1)), stateNote: Math.abs(b1 - b0) / b0 > 0.1 ? 'baseline moved over the row' : '', bytesPerVertex: v.bytesPerVertex, static: stat[v.output || ('game:' + S.family)] || null });
+    }
+  }
+  /* ---- pictures: each owned variant against Classic at K = 1 (mean absolute difference 0-255, share of pixels over 8/255); coverage ---- */
+  const pixels = async (u) => { const im = new Image(); im.src = u; await im.decode(); const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d'); x.drawImage(im, 0, 0); return x.getImageData(0, 0, c.width, c.height).data; };
+  const cc = clear.map((c) => Math.round(c * 255));
+  const half = async (u) => { const im = new Image(); im.src = u; await im.decode(); const c = document.createElement('canvas'); c.width = im.width >> 1; c.height = im.height >> 1; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); return c.toDataURL('image/png'); };
+  for (const x of out) {
+    const P = await pixels(shots[x.surface + ':' + x.variant]), C = await pixels(shots[x.surface + ':classic']); let d = 0, over = 0, cov = 0; const n = P.length / 4;
+    for (let i = 0; i < P.length; i += 4) { const e = Math.max(Math.abs(P[i] - C[i]), Math.abs(P[i + 1] - C[i + 1]), Math.abs(P[i + 2] - C[i + 2])); d += Math.abs(P[i] - C[i]) + Math.abs(P[i + 1] - C[i + 1]) + Math.abs(P[i + 2] - C[i + 2]); if (e > 8) over++;
+      if (Math.abs(P[i] - cc[0]) + Math.abs(P[i + 1] - cc[1]) + Math.abs(P[i + 2] - cc[2]) > 3) cov++; }
+    x.pictureMad = r4(d / (3 * n)); x.pictureOver8 = r4(over / n); x.coverage = r4(cov / n);
+    x.screenshot = await half(shots[x.surface + ':' + x.variant]);
+  }
+  const env = { ua: navigator.userAgent, device: (navigator.userAgent.match(/\(([^)]+)\)/)?.[1] || 'device').split(';').slice(-1)[0].trim(), renderer, dpr: devicePixelRatio, canvas: [W, H],
+    refreshMs: r2(refresh), when: new Date().toISOString(), bench: 'pixels', pose: POSE, rounds: ROUNDS, secs: SECS, kmax: KMAX, warmSecs: WARM, baselineK: KB, firstBaselineMs: firstB, warmBaselineMs: warmMs, totalSecs: el(), hardwareConcurrency: navigator.hardwareConcurrency };
+  const result = { env, runs: out, baselines: bl, skippedFrames: skipped, coreErrors: gfx.errors.map((e) => `${e.code} ${e.message}`) };
+  let html = `<h1>DONE</h1><table><tr><th>surface</th><th>variant</th><th>K</th><th>ms/copy (min-max)</th><th>vs Classic</th><th>state (baseline before/after)</th><th>picture vs Classic: MAD, &gt;8/255</th><th>coverage</th><th>frag instr / tex reads</th><th>B/vertex</th></tr>`;
+  for (const x of out) html += `<tr><td>${x.surface}</td><td>${x.variant}${x.candidate ? ' (candidate)' : ''}</td><td>${x.K}</td><td>${x.msPerCopy} (${x.min}-${x.max})</td><td>${x.vsClassic}</td><td>${x.state} (${x.baselineBefore}/${x.baselineAfter})</td><td>${x.pictureMad}, ${r2(100 * x.pictureOver8)}%</td><td>${x.coverage}</td><td>${x.static ? x.static.spirvInstr + ' / ' + x.static.texOps : ''}</td><td>${x.bytesPerVertex}</td></tr>`;
+  html += `</table><p class="note">${W}x${H}, ${renderer}, refresh ${r2(refresh)} ms, ${ROUNDS} rounds, ${SECS} s a measurement; baseline K ${KB}: first ${firstB} ms, after warming ${warmMs} ms; ${el()} s in all. ms per copy: one more full-screen copy of the surface, unpaced, slope between K and 2K. Skipped frames ${skipped}. Core errors ${result.coreErrors.length}.</p><p id="saved">saving…</p>`;
+  await done(result, html);
+}

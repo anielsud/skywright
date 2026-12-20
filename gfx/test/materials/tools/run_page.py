@@ -3,6 +3,7 @@
 console's errors and the renderer string. The page POSTs its own results to serve.py, which must be running.
 
   python3 gfx/test/materials/tools/run_page.py [--query 'pose=street&runs=A,B&frames=60'] [--headed] [--port 8920]
+  python3 gfx/test/materials/tools/run_page.py --path gfx/test/bench_globals.html --query warm=10   (the pixel-cost bench)
 """
 import argparse, asyncio, json, os, subprocess, sys, time, urllib.request
 import websockets
@@ -27,7 +28,7 @@ async def main(a):
             cdp.handlers.append(lambda m, p: errs.append(' '.join(str(x.get('value', x.get('description', ''))) for x in p.get('args', []))[:400]) if m == 'Runtime.consoleAPICalled' and (p.get('type') in ('error', 'warning') or a.verbose) else
                                 errs.append(p.get('exceptionDetails', {}).get('exception', {}).get('description', '')[:600]) if m == 'Runtime.exceptionThrown' else None)
             await cdp.send('Runtime.enable')
-            await cdp.send('Page.navigate', url=f'http://127.0.0.1:{a.port}/gfx/test/materials/' + (('?' + a.query) if a.query else ''))
+            await cdp.send('Page.navigate', url=f'http://127.0.0.1:{a.port}/{a.path}' + (('?' + a.query) if a.query else ''))
             t0 = time.time()
             while True:
                 await asyncio.sleep(2)
@@ -45,5 +46,6 @@ async def main(a):
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--query', default=''); ap.add_argument('--headed', action='store_true'); ap.add_argument('--port', type=int, default=8920); ap.add_argument('--timeout', type=float, default=900); ap.add_argument('--verbose', action='store_true')
+    ap.add_argument('--path', default='gfx/test/materials/', help='the page, from the repo root (the benches: gfx/test/bench_globals.html)')
     ap.add_argument('--profile', default=os.environ.get('SPIKE_PROFILE') or os.path.join(HERE, '..', '..', '..', '..', '.cache', 'gfx-chrome-profile'))
     asyncio.run(main(ap.parse_args()))

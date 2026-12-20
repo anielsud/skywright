@@ -26,6 +26,9 @@ POSES = [
     {'name': 'cruise', 'cam': [40.7520, -73.9864], 'look': [40.7620, -73.9790], 'up': 150, 'lookUp': 0, 'radius': 1500},
     # low over the Sixth Avenue / W 43rd St junction, looking down at it: lane lines, crossings, junction mouths (#642 roads)
     {'name': 'junction', 'cam': [40.75505, -73.98420], 'look': [40.75560, -73.98370], 'up': 18, 'lookUp': 0, 'radius': 400},
+    # street level (#642 pixel cost): a driver's eye 2 m over Sixth Avenue at W 42nd St, looking up the avenue (facades, tarmac
+    # with markings, pavements, layout ground fill the screen: the surfaces the per-surface bench draws, bench_globals.html)
+    {'name': 'eye', 'cam': [40.7546, -73.98414], 'look': [40.7600, -73.98024], 'up': 2, 'lookUp': 8, 'radius': 400},
 ]
 
 
@@ -58,7 +61,7 @@ async def main(a):
             print(f'game started in {time.time() - t0:.1f} s', flush=True)
             await cdp.js(f"import(new URL('gfx/test/materials/tools/capture.js', location.href).href).then((m) => (window.__cap = m, 1))")
             done = []
-            for p in POSES:
+            for p in [p for p in POSES if not a.poses or p['name'] in a.poses.split(',')]:
                 t1 = time.time()
                 await cdp.js(f"""(async () => {{ const F = {S}.F, cam = {S}.rig.cam, p = {json.dumps(p)}; F.paused = true;
                     const {{ toLocal }} = await import(new URL('src/realworld.js', location.href).href);
@@ -94,6 +97,7 @@ async def main(a):
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--probe', action='store_true'); ap.add_argument('--port', type=int, default=8920)
+    ap.add_argument('--poses', default='', help='comma-separated pose names (default: all)')
     ap.add_argument('--wait', type=int, default=10, help='streaming steps per pose (each 20 world updates + 1 s)')
     ap.add_argument('--profile', default=os.environ.get('SPIKE_PROFILE') or os.path.join(ROOT, '.cache', 'gfx-chrome-profile'))
     asyncio.run(main(ap.parse_args()))
