@@ -30,7 +30,9 @@
 //     traffic and people, vehicle and crew, water and sky) and the half-pixel canvas, both renderers; B also the
 //     carriageway alone hidden (B hide roads: New, src/gfx/layers/layout.js ROADS, both its programs; Classic, the
 //     layout's tarmac meshes): what the marked roads cost in all, the bound on the road split's trade (#680, #642's
-//     budget count); then the route leg. ('A freeze all', 'A ground first' and 'B centre order' are settled and gone:
+//     budget count); New: B with the near split off (B no split: src/gfx/layers/buildings.js NEAR_SPLIT, the core's
+//     DRAW_PARTS; #642 near split) and pose C (2 s along the route, where the camera's own cell wasted the most: 1.1
+//     screens of facade) as it is and with the split off (C no split); then the route leg. ('A freeze all', 'A ground first' and 'B centre order' are settled and gone:
 //     their switches, FREEZE and reorder, stay for a later row.)
 // Dropped to keep the run near 8 minutes (each settled on the tablet already): the quarter canvas, freezing traffic /
 // vehicle / flora alone (uploads cost no GPU time), sky first (+2%), the flush row, the frame-policy rows (filament,
@@ -38,7 +40,7 @@
 // measured.
 // Nothing here is in the game's normal frame path: the hooks are installed on the run's own objects and taken off at
 // the end of each experiment; the canvas, the layers' visibility, the frame policy and draw orders are put back.
-const SETTLE_MS = 1000, MEASURE_MS = 3000, ROUTE_S = 10, B_T = 0.3, FIRST_SETTLE_MS = 8000, POSE_SETTLE_MS = 2500;
+const SETTLE_MS = 1000, MEASURE_MS = 3000, ROUTE_S = 10, B_T = 0.3, C_T = 2, FIRST_SETTLE_MS = 8000, POSE_SETTLE_MS = 2500;
 const WARM_MAX_S = 120, DRIFT = 0.15;
 // the scene loaded (see the top): the city's tall groups all in, its skyline blocks made, World.later's jobs done. Also
 // low_q (reported, not part of loaded): the low tiles queued or arriving, which stream with the camera. Shared with
@@ -62,15 +64,16 @@ const FREEZE = { all: null };
 /* (a pose's rows after the warm-up: [id, set] with a baseline before, between every two and after; set keys: policy
    ('filament' | 'always' | 'pending3'; none: the core's default, its own fences at depth 2), canvas (fraction of the
    pixels), hide (a GROUPS key), freeze (a FREEZE key), order ('groundFirst'; 'centre': the buildings in Filament's own
-   order), route (s of the route)) */
+   order), route (s of the route), split (false: the near split off, buildings.js NEAR_SPLIT)) */
 const EXPS = (pose, isNew) => [...Object.keys(GROUPS).map((g) => [`${pose} hide ${g}`, { hide: g }]), [`${pose} 1/2 px`, { canvas: 0.5 }],
-  ...(pose === 'B' ? [['B hide roads', { roads: false }]] : [])];
+  ...(pose === 'B' ? [['B hide roads', { roads: false }], ...(isNew ? [['B no split', { split: false }]] : [])] : [])];
 function poseRows(pose, isNew) {
   const ex = EXPS(pose, isNew), out = [], b = () => [`${pose} base`, {}, true];
   for (let i = 0; i < ex.length; i += 2) { out.push(b()); out.push(...ex.slice(i, i + 2)); }
   out.push(b()); return out;
 }
-export const PLAN = (isNew) => [...poseRows('A', isNew), ...poseRows('B', isNew), ['route', { route: ROUTE_S }]];
+const C_ROWS = [['C base', {}, true], ['C no split', { split: false }], ['C base', {}, true]]; /* (New: the near split at the route's 2 s pose) */
+export const PLAN = (isNew) => [...poseRows('A', isNew), ...poseRows('B', isNew), ...(isNew ? C_ROWS : []), ['route', { route: ROUTE_S }]];
 export const STEPS = PLAN(true).length + PLAN(false).length; /* (after the warm-up's rows) */
 
 const r1 = (v) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 10) / 10);
@@ -162,7 +165,7 @@ export async function experiments(x) {
   const P = new Probe(S, isNew, up); P.install();
   const t0 = performance.now(), secs = () => (performance.now() - t0) / 1000;
   const wait = async (ms) => { const t = performance.now(); while (performance.now() - t < ms) { alive(); if (S.F !== F) throw new Error('the flight ended during the diagnostics'); await frames(); } };
-  const poseT = { A: A_T, B: B_T, route: 0 }; let at = null;
+  const poseT = { A: A_T, B: B_T, C: C_T, route: 0 }; let at = null;
   const row = async (id, pose, set, base, phase) => {
     out.plan.push(id); alive(); setText(`${phase === 'warm' ? 'warming up' : `row ${out.runs.length + 1}`}: ${id}`); if (x.W) x.W.phase = `diag ${id}`; /* (the heartbeat says which) */
     if (pose !== at) { fly.mode = 'hold'; fly.holdT = poseT[pose]; await wait(at == null ? FIRST_SETTLE_MS : POSE_SETTLE_MS); at = pose; } /* (a new pose: streaming settles there first) */
@@ -185,6 +188,7 @@ export async function experiments(x) {
         else { const off = [], scan = () => [F.world.layout?.group, F.world.layout?.cliffGroup].forEach((g) => g?.traverse((o) => { if (o.isMesh && o.visible && (o.userData.lay === 'tarmac' || / tarmac$/.test(o.name || ''))) { o.visible = false; off.push(o); } }));
           scan(); const tm = setInterval(scan, 250); undo.push(() => { clearInterval(tm); for (const o of off) o.visible = true; }); }
       }
+      if (set.split === false && isNew) { const B = await import('./gfx/layers/buildings.js'); B.NEAR_SPLIT.on = false; undo.push(() => { B.NEAR_SPLIT.on = true; }); }
       if (set.order === 'centre' && isNew) { const B = await import('./gfx/layers/buildings.js'); B.NEAR_FIRST.on = false; undo.push(() => { B.NEAR_FIRST.on = true; }); }
       else if (set.order && isNew) undo.push(reorder(g, set.order));
       if (set.route) { fly.t0 = F.t; fly.mode = 'run'; }

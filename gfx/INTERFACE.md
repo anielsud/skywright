@@ -32,6 +32,7 @@ no-op (Filament maps no buffer on Emscripten).
 | `sg_last_error()` | Message of the most recent error | IMPL |
 | `sg_occ_info(out, cap)` | The last frame's occlusion pass (#642, `OCC_*`): out[0..7] = on, candidates, occluders drawn, corners, pixels, drawables tested, occluded, n; then n words (drawable id, bit 31 = occluded). Returns n. For checks and diagnostics, not per frame | IMPL (`order.html`) |
 | `sg_rank_info(out, cap)` | The last drawn frame's ranked near-first order (#642 city order, `DRAW_BOX` cull + near first): out[0..3] = ranked, slots used, ranked past the last slot, n; then n pairs (drawable id, slot), nearest first. Returns n. For checks and diagnostics, not per frame | IMPL (`order.html`) |
+| `sg_split_info(out)` | The last drawn frame's near split (#642 near split, `DRAW_PARTS`): out[0..3] = drawables split, parts drawn, their triangles, part renderables made. Returns the drawables split. For checks and diagnostics | IMPL (`order.html`) |
 | `sg_city_lod(x, y, z, groups, shadows, force)`, `sg_city_lod_out()` | The city's distance levels for the camera at (x, y, z) (#642, `LOD_*`, section 7), now: the caller's group count and shadow switch (the gate's inputs), force 1 to work them out whatever the gate says. Returns the answer's length in int32 words, the answer at `sg_city_lod_out()` until the next call. Synchronous because the game reads the answer back at once; flush the packet first (gfx.js `cityLod` does) | IMPL (`order.html`) |
 | `sg_destroy()` / `sg_web_destroy()` | Full teardown in dependency order, then `Engine::destroy`; the web form also releases the context | IMPL |
 | (internal) `sg_platform_*` | `sg_platform.h`: the platform layer tells the core about context loss and gives it a program counter and a GPU timer. Not exported to JS, not part of the game's interface | IMPL (web) |
@@ -114,6 +115,7 @@ Sizes are payload bytes. `+data` means the bytes follow, padded to 4.
 | 0x0214 | DRAW_ORDER | drawable, order: bits 0-5 channel·8+priority, bits 16-30 blend order; record flags bit 0 = global blend order (section 7) | IMPL (`order.html`) |
 | 0x0215 | DRAW_LAYERS | drawable, layer bits | IMPL (`order.html`) |
 | 0x0216 | DRAW_BOX | `SgDrawBox` (32): drawable, flags (1 cull, 2 near first; 0 = no box), world box min, max. Kept until the next; the core culls by it and sets the priority from the camera's distance to it every frame (section 7) | IMPL (`order.html`) |
+| 0x021C | DRAW_PARTS | `SgDrawParts` (16): drawable, count, f32 near, reserved; then count x `SgDrawPart` (32): index offset, count, world box min, max. A ranked drawable's parts (replaced; count 0: none), drawn on their own instead of it while the camera is within `near` m of its box (section 7) | IMPL (`order.html`) |
 | 0x0217 | OCC_CONFIG | `SgOccConfig` (48): flags (1 on), max occluders, max corners, reserved, f64 r, tile size, tile grid x0, z0. The occlusion pass's switch and settings (section 7) | IMPL (`order.html`) |
 | 0x0218 | OCC_BOXES | u32 drawable, u32 count + `SgOccluder[count]` (152 each: f64 centre, ux, uz, hl, hw, hh, r, a, building box[7]; i32 tile i, j; u32 ord, damage key). The drawable's occluders, replacing any it had; they go when it is destroyed | IMPL (`order.html`) |
 | 0x0219 | OCC_DRAW | u32 drawable, u32 count + f64[6 * count]: the world boxes (min, max) it is tested by, replacing any it had (0 boxes: tested, never occluded) | IMPL (`order.html`) |
@@ -398,6 +400,19 @@ keeping every upload in wasm memory, about doubling memory use, so it is not rec
   `DRAWABLE_CREATE` / `DRAW_ORDER` gave. This is what the buildings layer did per drawable in JavaScript each frame
   (`src/gfx/layers/buildings.js`, ~3,900 drawables). Flags 0 take the box away. A tighter box than the mesh's helps:
   Filament culls only by the mesh's own box.
+- **Near split** (`DRAW_PARTS`, `gfx/core/drawbox.inl`, #642 near split). A ranked drawable may carry parts: index
+  ranges of its mesh (absolute offset, count), each with a world box. While the camera is within `near` m of the
+  drawable's box (nearest point) and the drawable is shown (visible, in the frustum, not occluded), the core draws its
+  parts instead of it: the drawable out of the scene, each part clipped to the drawable's current draw range, culled
+  by its own box and ranked by it like any ranked drawable (equal boxes share a slot: a building record's two halves
+  send the same boxes). A part is a Filament renderable of its own over the drawable's buffers with its material
+  instance, transform, layers, channel and shadow flags, made the first frame it is drawn and dropped once the camera
+  is past 2 x near; a `DRAWABLE_SET_MI` or transform reaches the parts at once, a draw range or layers the next frame.
+  Stats count the parts drawn (draws, triangles). `sg_rank_info` names a part as drawable id | (part + 1) << 20;
+  `sg_split_info` reads the last frame's split. Refused: an instanced drawable, a part past the mesh's indices, a box
+  not finite or min > max, more than 4,094 parts. Why: a tall group's cell is one drawable ~500 m across drawn in its
+  list's order, far before near; with the camera in it, 0.4-1.1 screens of facade were shaded and covered
+  (`tools/gfx/nearsplit.py`).
 - **Occlusion culling by the core** (`OCC_*`, `gfx/core/occlusion.inl`, #642). `src/occlusion.js`'s conservative CPU
   occlusion (what `src/realCity.js occlude` runs in Classic, from `main.js`, every page frame), moved into the core for
   New mode: a layer sends each drawable's occluders (`OCC_BOXES`: boxes inscribed in its buildings, each with its tile,

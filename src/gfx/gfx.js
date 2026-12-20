@@ -15,6 +15,7 @@ export const OP = {
   CAMERA: 0x0201, CLEAR: 0x0202, VIEW_LAYERS: 0x0203, VIEWPORT: 0x0204,
   XFORM_LIST: 0x0210, XFORM_RANGE: 0x0211, VISIBILITY: 0x0212, DRAW_RANGE: 0x0213, DRAW_ORDER: 0x0214, DRAW_LAYERS: 0x0215, DRAW_BOX: 0x0216,
   OCC_CONFIG: 0x0217, OCC_BOXES: 0x0218, OCC_DRAW: 0x0219, OCC_LIVE: 0x021a, OCC_DEAD: 0x021b, /* #642: occlusion culling (occlusion.inl) */
+  DRAW_PARTS: 0x021c, /* #642 near split: a ranked drawable's parts (drawbox.inl) */
   LOD_CONFIG: 0x0240, LOD_GROUP: 0x0241, LOD_CELL: 0x0242, LOD_FURN: 0x0243, LOD_DROP: 0x0244, /* #642: the city's distance levels (citylod.inl) */
   GLOBALS: 0x0220, STATS_CONFIG: 0x0230, FRAME_POLICY: 0x0231,
   /* C2: textures, targets, views, readback */
@@ -418,6 +419,14 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     drawBox(drawable, box, { cull = true, nearFirst = false } = {}) {
       P.begin(OP.DRAW_BOX).u32(drawable).u32((cull ? 1 : 0) | (nearFirst ? 2 : 0)).f32(box[0]).f32(box[1]).f32(box[2]).f32(box[3]).f32(box[4]).f32(box[5]).end();
     },
+    /* #642 near split: a ranked drawable's parts (each { offset, count, box: [x0, y0, z0, x1, y1, z1] }: an index range
+       of its mesh and a world box), drawn on their own instead of it while the camera is within near m of its box
+       (INTERFACE.md DRAW_PARTS); none ([]): drawn whole always */
+    drawParts(drawable, parts, near) {
+      P.begin(OP.DRAW_PARTS, 0, 16 + 32 * parts.length).u32(drawable).u32(parts.length).f32(near).u32(0);
+      for (const q of parts) { const b = q.box; P.u32(q.offset).u32(q.count).f32(b[0]).f32(b[1]).f32(b[2]).f32(b[3]).f32(b[4]).f32(b[5]); }
+      P.end();
+    },
     /* #642: the city's occlusion culling in the core (gfx/core/occlusion.inl, INTERFACE.md OCC_*): its switch and
        settings; a drawable's occluders (each { x, y, z, ux, uz, hl, hw, hh, r, a, b: 7 numbers, ti, tj, ord, dk });
        the world boxes a drawable is tested by (flat x0 y0 z0 x1 y1 z1, ...); which drawables' occluders count; damaged
@@ -441,6 +450,12 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     },
     /* the last drawn frame's ranked near-first order (DRAW_BOX cull + near first; checks, diagnostics; not per frame):
        { ranked, slots, overflow, ids, slot } nearest first */
+    /* the last drawn frame's near split (DRAW_PARTS; checks, diagnostics): drawables split, parts drawn, their
+       triangles, part renderables made */
+    splitInfo() {
+      if (dead) return null;
+      const ptr = M._malloc(16); try { call(() => M._sg_split_info(ptr)); const u = new Uint32Array(M.HEAPU8.buffer, ptr, 4); return { split: u[0], parts: u[1], tris: u[2], made: u[3] }; } finally { M._free(ptr); }
+    },
     rankInfo(cap = 8192) {
       if (dead) return null;
       const ptr = M._malloc(4 * (2 * cap + 4)); try { const n = call(() => M._sg_rank_info(ptr, 2 * cap + 4)) >>> 0, u = new Uint32Array(M.HEAPU8.buffer, ptr, 4 + 2 * n);

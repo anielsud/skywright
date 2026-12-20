@@ -169,6 +169,45 @@ async function main() {
   check('DRAW_BOX ranked: drawn by the distance to the nearest point of the box (blue last, then red when it moves farthest; a shared box keeps its two in one slot, after a nearer one; the box taken away, unranked)',
     ri3.ranked === 3 && ri3.slots === 2 && ri3.ids[0] === rGreen && sl(rRed) === sl(rBlue) && sl(rGreen) === 0 && near(k0, [0, 0, 255], 3) && near(k1, [0, 0, 255], 3) && near(k2, [255, 0, 0], 3) && (near(k3, [255, 0, 0], 3) || near(k3, [0, 0, 255], 3)) && ri4.ranked === 1 && ri4.ids[0] === rRed && near(k5, [255, 255, 255], 3), { k0, k1, k2, k3, k5, ri3, ri4 });
   for (const d of [...rk, rPlain]) gfx.destroyDrawable(d);
+  /* 5b. DRAW_PARTS (#642 near split): one drawable over three quads of one mesh (index ranges 0-5, 6-11, 12-17, side by
+     side at x = -12, -10, -8, y = -6; depth test off), ranked, its parts' boxes at z -30 (left), -10 (middle), 0 (right).
+     Near (camera at z 20, near 1000 m): drawn as its parts, ranked by their boxes (right, middle, left); its draw range
+     clips them (the first 12 indices: the right quad gone); a material swap reaches them at once; hidden, none drawn;
+     far (near 1 m), whole again; parts taken away (count 0), whole; a part past the mesh's indices refused */
+  const PX = [-12, -10, -8], PY = -6, pp = [];
+  for (const x of PX) for (const [dx, dy] of [[-0.8, -0.8], [0.8, -0.8], [0.8, 0.8], [-0.8, 0.8]]) pp.push(x + dx, PY + dy, 0);
+  const pI = new Uint16Array(18); for (let q = 0; q < 3; q++) [0, 1, 2, 0, 2, 3].forEach((v, k) => { pI[q * 6 + k] = q * 4 + v; });
+  const pMesh = gfx.createMesh({ vertexCount: 12, indexCount: 18, attributes: [{ slot: 'position', buffer: 0, type: 'f32x3' }], buffers: [new Float32Array(pp)], indices: pI, aabb: { center: [-10, PY, 0], half: [3, 1, 0.01] } });
+  const pMi = mk('opaque', [1, 0.5, 0, 1], { depthTest: false }), pMi2 = mk('opaque', [0, 1, 1, 1], { depthTest: false });
+  const pd = gfx.createDrawable({ mesh: pMesh, mi: pMi, order: 8 });
+  const pBox = (x, z) => [x - 0.8, PY - 0.8, z, x + 0.8, PY + 0.8, z + 0.5];
+  gfx.drawBox(pd, [-12.8, PY - 0.8, -30, -7.2, PY + 0.8, 0.5], { nearFirst: true });
+  const parts = [{ offset: 0, count: 6, box: pBox(PX[0], -30) }, { offset: 6, count: 6, box: pBox(PX[1], -10) }, { offset: 12, count: 6, box: pBox(PX[2], 0) }];
+  gfx.drawParts(pd, parts, 1000); await draw(gfx);
+  const q0 = PX.map((x) => at(x, PY)), r0 = gfx.rankInfo(), sp0 = gfx.splitInfo(), st0 = gfx.stats();
+  gfx.drawRange(pd, 0, 12); await draw(gfx);
+  const q1 = PX.map((x) => at(x, PY)), sp1 = gfx.splitInfo();
+  gfx.setMaterial(pd, pMi2); await draw(gfx);
+  const q2 = PX.map((x) => at(x, PY));
+  gfx.visibility([pd], false); await draw(gfx);
+  const sp3 = gfx.splitInfo(), q3 = PX.map((x) => at(x, PY));
+  gfx.visibility([pd], true); gfx.drawRange(pd, 0, 18); gfx.drawParts(pd, parts, 1); await draw(gfx);
+  const sp4 = gfx.splitInfo(), r4 = gfx.rankInfo(), q4 = PX.map((x) => at(x, PY)), st4 = gfx.stats();
+  gfx.drawParts(pd, parts, 1000); await draw(gfx); const sp5 = gfx.splitInfo();
+  gfx.drawParts(pd, [], 1000); await draw(gfx); const sp6 = gfx.splitInfo(), q6 = PX.map((x) => at(x, PY));
+  const lit = (q, c) => q.map((p) => near(p, c, 3));
+  const orange = [255, 128, 0], cyan = [0, 255, 255];
+  check('DRAW_PARTS: near, a ranked drawable is drawn as its parts, ranked by their boxes (right, middle, left), counted as three draws',
+    sp0.split === 1 && sp0.parts === 3 && sp0.made === 3 && r0.ids.join() === [pd | (3 << 20), pd | (2 << 20), pd | (1 << 20)].join() && r0.slots === 3 && lit(q0, orange).join() === 'true,true,true', { sp0, r0, q0 });
+  check('DRAW_PARTS: the draw range clips its parts, a material swap reaches them, hidden none is drawn; far (near 1 m) whole again; parts taken away, whole',
+    sp1.parts === 2 && lit(q1, orange).join() === 'true,true,false' && lit(q2, cyan).join() === 'true,true,false' && sp3.split === 0 && lit(q3, cyan).join() === 'false,false,false'
+    && sp4.split === 0 && r4.ids.includes(pd) && st0.draws === st4.draws + 2 && lit(q4, cyan).join() === 'true,true,true' && sp5.split === 1 && sp6.split === 0 && sp6.made === 0 && lit(q6, cyan).join() === 'true,true,true', { sp1, q1, q2, sp3, q3, sp4, q4, draws: [st0.draws, st4.draws], sp5, sp6, q6 });
+  const ePd = gfx.errors.length; gfx.drawParts(pd, [{ offset: 12, count: 12, box: pBox(PX[2], 0) }], 1000); await draw(gfx);
+  check('DRAW_PARTS past the mesh\'s indices is refused (SG_E_VALUE), one error', gfx.errors.length === ePd + 1, gfx.errors.slice(ePd));
+  gfx.errors.length = ePd;
+  gfx.drawParts(pd, parts, 1000); await draw(gfx); gfx.destroyDrawable(pd); await draw(gfx); const sp7 = gfx.splitInfo();
+  check('DRAW_PARTS: a split drawable destroyed takes its parts with it', sp7.split === 0 && sp7.made === 0 && gfx.errors.length === ePd, { sp7, errors: gfx.errors.slice(ePd) });
+  gfx.destroyMesh(pMesh);
   /* 6. OCC_* (#642): occlusion culling by the core. A perspective camera at z = 20 looking down -Z; the target quad at
      z = -10, an occluder box (6 x 2 x 6 m) round the origin owned by drawable `wallO` (in front of it) */
   const P6 = perspective(Math.PI / 3, canvas.width / canvas.height, 1, 100);

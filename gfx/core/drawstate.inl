@@ -76,5 +76,6 @@ int opDrawableSetMi(const uint8_t* p, uint32_t size) {
     if (old) old->refs--;
     mi->refs++;
     d->mi = h.mi;
+    partsSetMi(*d); /* (the near split's parts, at once: drawbox.inl) */
     return SG_OK;
 }

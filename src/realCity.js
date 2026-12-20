@@ -136,6 +136,35 @@ function stackRanks(cells, I, main, P, n) {
   return any ? R : null;
 }
 
+// New mode (#642 near split): a near cell's buildings as parts the core can draw on their own, nearest first, while the
+// camera is near the cell (src/gfx/layers/buildings.js NEAR_SPLIT, gfx/core/drawbox.inl DRAW_PARTS): per building its main and
+// late runs in the cell's list J (po: [main start, count, late start, count] each) and its world box (both runs')
+export const NEAR_PIECES = { k: 6 }; /* (the cell cut k x k by its buildings' footprint centres: its buildings in that order, a piece's together, tallest first in each; tools/gfx/nearsplit.py) */
+function piecesOrder(c, I, main, P) {
+  const K = NEAR_PIECES.k, nb = c.length / 5; if (K <= 1 || nb < 2) return { c, piece: new Uint16Array(nb) };
+  const cx = new Float64Array(nb), cz = new Float64Array(nb); let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+  for (let b = 0; b < nb; b++) {
+    let a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity; const q = b * 5;
+    for (const [s, e] of [[c[q], c[q + 1]], [main + c[q + 2], main + c[q + 3]]]) for (let i = s; i < e; i++) { const v = I[i] * 3, x = P[v], z = P[v + 2]; if (x < a0) a0 = x; if (x > a1) a1 = x; if (z < b0) b0 = z; if (z > b1) b1 = z; }
+    if (a1 < a0) { a0 = a1 = b0 = b1 = 0; }
+    cx[b] = (a0 + a1) / 2; cz[b] = (b0 + b1) / 2; x0 = Math.min(x0, cx[b]); x1 = Math.max(x1, cx[b]); z0 = Math.min(z0, cz[b]); z1 = Math.max(z1, cz[b]);
+  }
+  const pc = (v, a, e) => Math.min(K - 1, Math.max(0, Math.floor(((v - a) / Math.max(1e-6, e - a)) * K)));
+  const ord = [...Array(nb).keys()], pk = ord.map((b) => pc(cx[b], x0, x1) * K + pc(cz[b], z0, z1));
+  ord.sort((a, b) => pk[a] - pk[b] || a - b);
+  const out = new c.constructor(c.length), piece = new Uint16Array(nb); ord.forEach((b, i) => { piece[i] = pk[b]; for (let k = 0; k < 5; k++) out[i * 5 + k] = c[b * 5 + k]; });
+  return { c: out, piece };
+}
+function partsOf(P, J, po, mx, piece) {
+  const nb = po.length / 4, box = new Float32Array(nb * 6);
+  for (let b = 0; b < nb; b++) {
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+    for (const [s, n] of [[po[b * 4], po[b * 4 + 1]], [po[b * 4 + 2], po[b * 4 + 3]]]) for (let q = s; q < s + n; q++) { const v = J[q] * 3, x = P[v], y = P[v + 1], z = P[v + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+    const w = x1 < x0 ? [0, 0, 0, 0, 0, 0] : boxToWorld([x0, y0, z0, x1, y1, z1], mx); box.set(w, b * 6);
+  }
+  return { n: nb, off: po, box, piece };
+}
+
 // a cell's mesh from its writer's arrays: one draw call, positions int16 about (cx, cz) (PQ a metre)
 export class MeshW extends MeshWriter {
   // New mode (#642 P2): the writer's arrays as the render core takes them (cityDraw.js; src/gfx/layers/buildings.js),
@@ -601,18 +630,19 @@ export class CityScenery extends CityBuilder {
     yield;
     // the cells' index lists (tallMeshGen's, cell by cell), then the one list: the group's first
     const cl = []; let tot = lvN, tq = performance.now();
-    for (const [ck, c] of cells) {
-      let n = 0; for (let q = 0; q < c.length; q += 5) n += c[q + 1] - c[q] + c[q + 3] - c[q + 2];
+    for (const [ck, c0] of cells) {
+      let n = 0; for (let q = 0; q < c0.length; q += 5) n += c0[q + 1] - c0[q] + c0[q + 3] - c0[q + 2];
       if (!n) continue;
-      const J = new (I.constructor)(n), clv = []; let o = 0, cli = 0;
+      const { c, piece } = piecesOrder(c0, I, main, P), J = new (I.constructor)(n), clv = []; let o = 0, cli = 0;
       for (let q = 0; q < c.length; q += 5) {
         while (cli < LEVELS.length - 1 && c[q + 4] < LEVELS[cli]) { clv.push(o); cli++; }
         J.set(I.subarray(c[q], c[q + 1]), o); o += c[q + 1] - c[q];
       }
       while (clv.length < LEVELS.length - 1) clv.push(o);
-      const cm = o;
-      for (let q = 0; q < c.length; q += 5) { J.set(I.subarray(main + c[q + 2], main + c[q + 3]), o); o += c[q + 3] - c[q + 2]; }
-      cl.push({ ck, J, clv, main: cm, n, base: tot }); tot += n;
+      const cm = o, nb = c.length / 5, po = new Uint32Array(nb * 4); /* (each building's main and late runs in the cell's list: the near split's parts, partsOf) */
+      for (let q = 0, o2 = 0; q < c.length; q += 5) { po[(q / 5) * 4] = o2; po[(q / 5) * 4 + 1] = c[q + 1] - c[q]; o2 += c[q + 1] - c[q]; }
+      for (let q = 0; q < c.length; q += 5) { po[(q / 5) * 4 + 2] = o; po[(q / 5) * 4 + 3] = c[q + 3] - c[q + 2]; J.set(I.subarray(main + c[q + 2], main + c[q + 3]), o); o += c[q + 3] - c[q + 2]; }
+      cl.push({ ck, J, clv, main: cm, n, base: tot, po, piece }); tot += n;
       if (performance.now() - tq > 4) { yield; tq = performance.now(); }
     }
     const X = new (I.constructor)(tot); X.set(I.subarray(0, lvN), 0); for (const c of cl) X.set(c.J, c.base);
@@ -630,6 +660,7 @@ export class CityScenery extends CityBuilder {
     const cellM = new Map();
     for (const c of cl) {
       const b = boxOf(P, c.J, 0, c.n), m = this.core.draw(geo, c.base, c.n, boxToWorld(b, mx)); m.kind = 'cell'; binBounds(m, P, c.J, c.n, 4);
+      m.parts = partsOf(P, c.J, c.po, mx, c.piece);
       const [x, z] = this.cellCentre(c.ck, TALL_CELL), cell = { m, x, z, lv: c.clv, all: c.n, main: c.main, fm: null, rd: null, rm: null, box: m.box, fb: c.fb, fs: c.fs };
       g.cells.push(cell); cellM.set(c.ck, m); g.far.cells[ckOf.get(c.ck)] = cell;
       if (performance.now() - tq > 4) { yield; tq = performance.now(); }

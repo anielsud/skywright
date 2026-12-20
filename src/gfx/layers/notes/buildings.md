@@ -186,3 +186,14 @@ where that is exact (`FACADE` in `buildings.js`; the outputs in `gfx/materials/C
   carving); once a vertex of it carries a damage slot (a dmg byte 1..254 as it is sent, `geo.dmgd`, kept from then
   on) with `building_low_dd`, which has no day output (damage is rare). Both halves of a cut geo draw with the cut
   output.
+
+- **The near split** (#642 near split). A tall group's cell is one drawable ~500 m across whose triangles draw in their
+  list's order, far before near: with the camera in it, 0.4-1.1 screens of facade were shaded and covered. The build
+  side orders a cell's buildings by piece (`realCity.js NEAR_PIECES`: the cell cut 6 x 6 by footprint centre, tallest
+  first in each piece) and keeps each building's runs and box (`partsOf`: `cell.m.parts`); the layer sends each half's
+  pieces as index ranges of the list as sent (a piece's main run and its late run, mapped through the facade split,
+  `mapRange`) with the piece's box, once and again when the geo's split changes (`partsSend`, `NEAR_SPLIT`); the core
+  draws the pieces on their own, ranked by box, while the camera is within `NEAR_SPLIT.d` (250 m) of the cell
+  (`DRAW_PARTS`, `gfx/core/drawbox.inl`). The piece order is bad for a cell drawn whole near the camera (B: 2.3 screens
+  wasted against main's 0.6), so the split is what makes it pay; far cells waste little either way. Counts and options:
+  STATUS.md "The camera's own cell split near the camera"; `tools/gfx/nearsplit.py`.

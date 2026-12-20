@@ -50,6 +50,12 @@
 //                (1..254 in its dmg byte, seen as it is sent: geo.dmgd), then building_low_dd. Both halves of a cut
 //                geo draw with the cut output
 // The roof furniture (building_low_f / fdd) and the far city (no night terms) keep their programs.
+// Near split (#642 near split, NEAR_SPLIT): a tall group's cell is one drawable ~500 m across whose triangles draw far
+// before near, 0.4-1.1 of the screen's facade shaded then covered with the camera in it. Its buildings are in pieces
+// (realCity.js NEAR_PIECES: the cell cut k x k, a piece's buildings together in its list, cell.parts); each half of the
+// record sends the pieces' index ranges (as sent: through the facade split, mapRange) with their boxes once
+// (DRAW_PARTS, again when the geo's split changes), and the core draws them on their own, ranked by box, while the
+// camera is within NEAR_SPLIT.d m of the cell (gfx/core/drawbox.inl).
 // Sub-layers (parity.py names; each a layer of its own here so it can be shown alone): world.towns.city (the near
 // cells, the tall groups' own far level, the low tiles), world.towns.city.far (far cells and far sets),
 // world.towns.city.sky (the far skyline's blocks), world.towns.city.furn (roof furniture), farCity (the far city).
@@ -153,7 +159,7 @@ const rankP = (s, t) => (s.bits ? s.cum[t >>> 5] + pop(s.bits[t >>> 5] & ((1 << 
 /* the build side's range [A, A + N) of the geo's list (absolute) as the plain and the composed range of the list as sent:
    [ps, pn, cs, cn]. A range outside every run (none should be: S.split.miss) is drawn as it is, composed; one past its
    run's end is cut at it (S.split.clamp: a run written over before the build side's range follows it, one frame) */
-function mapRange(ctx, geo, A, N, out) {
+export function mapRange(ctx, geo, A, N, out) {
   const L = geo.segs;
   if (!L) { out[0] = A; out[1] = 0; out[2] = A; out[3] = N; return out; }
   let s = null; for (const x of L) if (x.a <= A && A < x.a + x.n) { s = x; break; }
@@ -306,7 +312,7 @@ registerLayer({
        visibility, draw range, a roof furniture kind's level), the drawables made since and the geos whose ranges were
        sent (geo.users: their facade split or damage carving); every record when something they all depend on changed:
        a sub-layer shown, the towns hidden from high up, the day's outputs swapped, NEAR_FIRST, damage made a geo cut) */
-    key += `|${ctx.day}|${nf}|${DMG.ver}`;
+    key += `|${ctx.day}|${nf}|${DMG.ver}|${NEAR_SPLIT.on}|${NEAR_SPLIT.d}`;
     ctx.ip = IP; ctx.ipc = IPC; S.occluded = S.furnParams = 0;
     if (key !== ctx.fullKey) {
       ctx.fullKey = key; S.full++;
@@ -369,6 +375,7 @@ function apply(ctx, d, on, nf) {
     d.pc = d.kind; d.pt = (w.n / 3) * (d.isInst ? d.n : 1); S.pre[d.pc]++; S.preTris[d.pc] += d.pt; /* (submitted: before the core's frustum test) */
     if (w.vc) { if (w.cs !== d.sentS || w.cn !== d.sentN) { g.drawRange(d.id, w.cs, w.cn); d.sentS = w.cs; d.sentN = w.cn; } boxSend(g, d, d.box, ctx.nf); }
     if (w.vp) { const r = tw.r; if (r[0] !== tw.sentS || r[1] !== tw.sentN) { g.drawRange(tw.id, r[0], r[1]); tw.sentS = r[0]; tw.sentN = r[1]; } boxSend(g, tw, d.box, ctx.nf); } /* (the record's box: the same frustum test and near-first priority as its composed half) */
+    if (d.parts && (w.vc || w.vp)) partsSend(ctx, d); /* (its pieces, for the core's near split: NEAR_SPLIT) */
     if (d.isInst) S.furnParams += setChanged(g, d.mi, d.seen, d.cut ? ctx.ipc : ctx.ip); /* (its own material instance: the window values when they changed, while it's drawn) */
   }
   if ((w.vc ? 1 : 0) !== d.sent) { ctx.vis.push(d.id); ctx.visOn.push(w.vc); d.sent = w.vc ? 1 : 0; }
@@ -389,6 +396,7 @@ function check(ctx, on, C) {
     if (tw && (w.vp ? 1 : 0) !== tw.sent) why.push('twShown');
     if (tw && w.vp && (tw.r[0] !== tw.sentS || tw.r[1] !== tw.sentN)) why.push('twRange');
     if (d.occs && (d.visible ? 1 : 0) !== d.occLv) why.push('occLive');
+    if (d.parts && (w.vc || w.vp) && d.partsK !== partsKey(d)) why.push('parts');
     if (d.sent === 1) shownN++; if (tw?.sent === 1) shownN++;
     if (why.length) { bad++; if (C.layerEx.length < 12) C.layerEx.push({ kind: d.kind, id: d.id, why: why.join(',') }); }
   }
@@ -420,7 +428,7 @@ function make(ctx, d) {
       S.twins++;
     }
   }
-  d.sent = 0; d.sb = null; d.pc = null; ctx.live.add(d); if (d.isInst) ctx.furn.add(d); ctx.R.dirty.add(d); S.drawables++; /* (looked at by the next update) */
+  d.sent = 0; d.sb = null; d.pc = null; d.partsK = null; ctx.live.add(d); if (d.isInst) ctx.furn.add(d); ctx.R.dirty.add(d); S.drawables++; /* (looked at by the next update) */
   occSend(ctx, d);
 }
 /* the occlusion's: the bounds a drawable is tested by, its occluders (their damage keys as numbers) */
@@ -471,6 +479,33 @@ function warmStep(ctx, end = false) {
 /* a drawable's box (x: the record or its plain half, d.tw) sent when it changed since its last */
 function boxSend(g, x, b, nf) { const o = x.sb; if (!o || o[0] !== b[0] || o[1] !== b[1] || o[2] !== b[2] || o[3] !== b[3] || o[4] !== b[4] || o[5] !== b[5]) { g.drawBox(x.id, b, { cull: true, nearFirst: nf && !x.late }); x.sb = [b[0], b[1], b[2], b[3], b[4], b[5]]; } }
 export const NEAR_FIRST = { on: true }; /* (off: every drawable at priority 0, Filament's own order: src/gfxDiag.js 'B centre order') */
+/* the near split (header): on, and within d m of a cell's box (nearest point) the core draws its pieces on their own
+   (src/gfxDiag.js 'B no split' / 'route no split' turn it off; tools/gfx/nearsplit.py) */
+export const NEAR_SPLIT = { on: true, d: 250 };
+const partsKey = (d) => `${d.geo.segVer || 0}|${NEAR_SPLIT.on ? NEAR_SPLIT.d : 0}`;
+/* a cell record's pieces as each half's index ranges (consecutive buildings of one piece: one range of its main runs and
+   one of its late runs, mapped through the facade split) with the piece's box; sent when the geo's split or the switch
+   changed (both halves, the composed one's d.id and the plain one's d.tw) */
+function partsSend(ctx, d) {
+  const key = partsKey(d); if (d.partsK === key) return;
+  d.partsK = key;
+  const g = ctx.gfx, P = d.parts, nb = P.n, tw = d.tw, rg = [0, 0, 0, 0], cL = [], pL = [], near = NEAR_SPLIT.on ? NEAR_SPLIT.d : 0;
+  if (near > 0) for (let b0 = 0; b0 < nb;) {
+    let b1 = b0 + 1; while (b1 < nb && P.piece[b1] === P.piece[b0]) b1++;
+    const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    for (let b = b0; b < b1; b++) for (let k = 0; k < 3; k++) { box[k] = Math.min(box[k], P.box[b * 6 + k]); box[k + 3] = Math.max(box[k + 3], P.box[b * 6 + k + 3]); }
+    for (const sec of [0, 1]) {
+      const s = P.off[b0 * 4 + sec * 2], e = P.off[(b1 - 1) * 4 + sec * 2] + P.off[(b1 - 1) * 4 + sec * 2 + 1];
+      if (e <= s) continue;
+      mapRange(ctx, d.geo, d.base + s, e - s, rg);
+      if (rg[1] > 0) pL.push({ offset: rg[0], count: rg[1], box });
+      if (rg[3] > 0) cL.push({ offset: rg[2], count: rg[3], box });
+    }
+    b0 = b1;
+  }
+  g.drawParts(d.id, cL, near); if (tw) g.drawParts(tw.id, pL, near);
+  ctx.stats.parts = (ctx.stats.parts || 0) + 1;
+}
 const sunk = (m, y) => { const o = m.slice(); o[13] += y; return o; }; // (a far city mesh's transform, its group sunk y m: World.highHide)
 function unmake(ctx, d) {
   const g = ctx.gfx, S = ctx.stats;

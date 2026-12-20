@@ -109,6 +109,7 @@ enum SgOp {
     SG_OP_OCC_DRAW           = 0x0219, /* [IMPL]   u32 drawable, u32 count + f64[6 * count]: world boxes it is tested by */
     SG_OP_OCC_LIVE           = 0x021A, /* [IMPL]   u32 count + u32[count] (drawable id | SG_VISIBLE): its occluders count */
     SG_OP_OCC_DEAD           = 0x021B, /* [IMPL]   u32 count + u32[count] (damage key | SG_VISIBLE = damaged); flags SG_OCC_DEAD_RESET */
+    SG_OP_DRAW_PARTS         = 0x021C, /* [IMPL]   SgDrawParts + SgDrawPart[count]: index ranges of a ranked drawable drawn on their own near the camera (#642 near split, drawbox.inl) */
     SG_OP_LOD_CONFIG         = 0x0240, /* [IMPL]   SgLodConfig: the city's distance levels' settings (#642, citylod.inl); flags SG_LOD_RESET forgets every group */
     SG_OP_LOD_GROUP          = 0x0241, /* [IMPL]   SgLodGroup + u32 cells[nCells] + u32 furn[nFurn]: a tall group (replaced) */
     SG_OP_LOD_CELL           = 0x0242, /* [IMPL]   SgLodCell: a cell of a group, its far copies' sectors (replaced: answered again) */
@@ -374,6 +375,15 @@ typedef struct SgDrawLayers { uint32_t drawable; uint32_t layers; } SgDrawLayers
 #define SG_BOX_CULL       1u
 #define SG_BOX_NEAR_FIRST 2u
 typedef struct SgDrawBox { uint32_t drawable; uint32_t flags; float min[3]; float max[3]; } SgDrawBox; /* 32 bytes */
+/* DRAW_PARTS (#642 near split): a ranked drawable's (DRAW_BOX cull + near first) parts, replacing any it had (count 0:
+   none). Each part is an index range of the drawable's mesh (absolute offset, count) with a world box. While the
+   camera is within `near` m of the drawable's box (nearest point) and the drawable is shown (visible, in the frustum,
+   not occluded), the core draws its parts instead of it: each part clipped to the drawable's current draw range, its
+   own frustum test on its box, ranked by its box like any ranked drawable (equal boxes share a slot), with the
+   drawable's material instance, transform, layers and channel. Farther, the drawable draws whole again. The parts'
+   Filament renderables are made the first frame it splits and dropped once the camera is past 2 x near. */
+typedef struct SgDrawParts { uint32_t drawable; uint32_t count; float near; uint32_t reserved; } SgDrawParts; /* 16 bytes, then count x SgDrawPart */
+typedef struct SgDrawPart { uint32_t offset; uint32_t count; float min[3]; float max[3]; } SgDrawPart; /* 32 bytes */
 /* Occlusion culling of the city's buildings (#642, draw-side CPU; gfx/core/occlusion.inl, INTERFACE.md section 7):
    src/occlusion.js's algorithm, every drawn frame from view 1's camera, after DRAW_BOX's frustum test. Each frame
    with SG_OCC_ON: the occluders (OCC_BOXES) of the tiles within r of the camera whose drawable is live (OCC_LIVE)
@@ -597,8 +607,12 @@ uint32_t sg_version(void);
 uint32_t sg_occ_info(uint32_t* out, uint32_t cap);
 /* (#642 city order) The last drawn frame's ranked near-first order (DRAW_BOX with SG_BOX_CULL | SG_BOX_NEAR_FIRST), for
    checks and diagnostics: out[0..3] = drawables ranked, slots used, ranked past the last slot, n; then n pairs (drawable
-   id, slot) nearest first, at most (cap - 4) / 2 of them. Returns n. */
+   id, slot) nearest first, at most (cap - 4) / 2 of them; a part of a split drawable (DRAW_PARTS) as (drawable id |
+   (part + 1) << 20, slot). Returns n. */
 uint32_t sg_rank_info(uint32_t* out, uint32_t cap);
+/* (#642 near split) The last drawn frame's split drawables (DRAW_PARTS), for checks and diagnostics: out[0..3] =
+   drawables split, parts drawn, their triangles, part renderables made (now). Returns the drawables split. */
+uint32_t sg_split_info(uint32_t* out);
 /* (#642) The city's distance levels for the camera at (x, y, z) (LOD_*): groups the caller's group count, shadows its
    shadow switch, force 1 to work them out whatever the gate says. Returns the answer's length in int32 words; the
    answer is at sg_city_lod_out() until the next call: [moved, nGroups, nCells, nFurn], then nGroups x [group, flags
