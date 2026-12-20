@@ -163,6 +163,8 @@ function coreTexture(ctx, t, own) {
     g.textureData(id, float ? data : new Uint8Array(data.buffer, data.byteOffset, data.byteLength), { width: im.width, height: im.height });
   } else {
     id = ctx.texture({ width: im.width, height: im.height, format: srgb ? 'srgba8' : 'rgba8', levels, webUpload: true });
+    g.flush(); /* (the texture made in the core before its GL name is asked for: else the upload found no texture and was lost, the
+                  liveries' decal art with it: the Kestrel's name and number, #642 H1) */
     g.uploadImage(id, im);
   }
   if (levels > 1) g.generateMipmaps(id);
@@ -246,8 +248,9 @@ function rendererStub() {
 }
 
 // ---------------- build / drop one vehicle's batches ----------------
+const NO_BATCH = { batches: [], entries: [] }; // (the hangar while its vehicle is unbatched: every mesh drawn by itself)
 function build(ctx, ac) {
-  const V = S0(ctx), g = ctx.gfx, B = ac.batch, mode = VEH.mode;
+  const V = S0(ctx), g = ctx.gfx, B = ac.batch || NO_BATCH, mode = VEH.mode;
   const own = new Set(), out = { ac, B, mode, items: [], solo: new Map(), own, meshes: [], mis: [], drawables: [], rows: 0, verts: 0, tris: 0 };
   let row = 0;
   const livMax = mode === 'a' ? undefined : liveryMax(B.batches.map((b) => b.material));
@@ -353,11 +356,13 @@ function texWatch(ctx, I) {
   }
 }
 // an evicted mesh (damaged, swapped, scorched: acBatch.js gave it back its layers) drawn by itself
-function solo(ctx, b, o) {
+// (livMax: the hangar's, where every mesh of an unbatched vehicle draws by itself: the vehicle's livery bucket with the
+// part table's identity row, as its batches would; else option a's program, as before)
+function solo(ctx, b, o, livMax) {
   const g = o.geometry, n = g.attributes.position.count;
   const clip = o.material.clippingPlanes?.length ? o.material.clippingPlanes[0] : null; /* (aircraft.js animateRetract: one plane, world space) */
   if (o.material.clippingPlanes?.length > 1) warnOnce('clip2', 'more than one clipping plane: only the first is drawn');
-  const I = makeInstance(ctx, o.material, b.own, clip ? 'clip' : 'a');
+  const I = makeInstance(ctx, o.material, b.own, clip ? 'clip' : livMax !== undefined ? 'b' : 'a', livMax);
   const lay = layout(g, [{ part: 0, vs: 0, vc: n, is: 0, ic: g.index ? g.index.count : n }], { partK: I.partK, liv: I.f.livery }), ix = indicesOf(g, [{ part: 0, vs: 0, vc: n, is: 0, ic: g.index ? g.index.count : n }], n);
   const mesh = ctx.mesh({ vertexCount: n, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', attributes: lay.attributes, buffers: lay.buffers, indices: ix });
   const id1 = b.soloTable ??= (() => { const t = ctx.texture({ width: REC, height: 1, format: 'rgba32f' }); ctx.gfx.textureData(t, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), { width: REC, height: 1 }); return t; })();
@@ -367,72 +372,92 @@ function solo(ctx, b, o) {
   return { o, I, mesh, d, geo: g, mat: o.material, vis: true, clip, n, vers: attrVers(g) };
 }
 
+// one vehicle's records for this frame: ac { root, batch } (the flight's F.ac, or the hangar's vehicle); hangar: the
+// hangar's options ({ on, sig }): every mesh not in a batch is drawn by itself, looked for at once when sig (what the
+// hangar built last) changes, and dropped when an edit takes it away (the flight's way would leave a stale one: there a
+// vehicle is only ever made again whole)
+export function drawVehicle(ctx, ac, camera, hangar = null) {
+  const V = S0(ctx), g = ctx.gfx, F = ctx.flight;
+  let b = V.built;
+  if (b && (b.ac !== ac || b.B !== (ac?.batch || NO_BATCH) || b.nb !== ac?.batch?.batches.length || b.mode !== VEH.mode)) { drop(ctx, b); V.built = b = null; }
+  if (!b && (ac?.batch || (hangar && ac?.root))) { b = V.built = build(ctx, ac); b.nb = ac.batch?.batches.length; b.sig = b; /* (a new build looks for its loose meshes at once) */ }
+  if (!b) return;
+  const root = ac.root, on = ctx.on && shown(root) && (!hangar || hangar.on !== false), camMask = camera?.layers?.mask ?? 1;
+  // the part table from three's batch matrices (syncBatch's), zero for a hidden or evicted part
+  const T = b.table; let changed = false;
+  for (const it of b.items) {
+    const md = it.batch._matricesTexture.image.data, info = it.batch._instanceInfo;
+    for (const r of it.ranges) {
+      const o = ((r.part % PER_ROW) * REC + Math.floor(r.part / PER_ROW) * b.tw) * 4, vis = info[r.id]?.visible && info[r.id]?.active;
+      for (let k = 0; k < 16; k++) { const v = vis ? md[r.id * 16 + k] : 0; T[o + k] = v; if (!(b.last[o + k] === v)) changed = true; }
+    }
+  }
+  if (changed) { g.textureData(b.tableId, T, { width: b.tw, height: b.th }); b.last.set(T); V.uploads++; V.bytes += T.byteLength; }
+  // drawables: the root's pose (option a: root x part), visibility by the batch's own visibility and the camera's layers
+  root.updateMatrixWorld(); const rm = root.matrixWorld, M = new THREE.Matrix4(), P = new THREE.Matrix4();
+  const ds = [], vis = []; let k = 0;
+  for (const it of b.items) {
+    const bv = on && it.batch.visible && (it.batch.layers.mask & camMask) !== 0;
+    it.ds.forEach((d, j) => {
+      if (it.ds.length > 1) { const r = it.ranges[j]; P.fromArray(it.batch._matricesTexture.image.data, r.id * 16); M.multiplyMatrices(rm, P); b.m16.set(M.elements, k * 16); }
+      else b.m16.set(rm.elements, k * 16);
+      ds.push(d); vis.push(bv && (it.ds.length === 1 || !!it.batch._instanceInfo[it.ranges[j].id]?.visible)); k++;
+    });
+    frameParams(ctx, it.I); texWatch(ctx, it.I);
+  }
+  g.xformList(ds, b.m16.subarray(0, k * 16));
+  g.visibility(ds, vis);
+  // evicted meshes: acBatch.js gave them back their layers; each draws itself (its own pose and visibility)
+  const live = new Set(b.B.entries.map((e) => e.o));
+  if ((V.frames & 7) === 0 || (hangar && b.sig !== hangar.sig)) { /* (the hangar: also at once when its meshes changed, hangar.sig: an edit made them again) */
+    const lm = hangar ? hangarLivMax(b, root, live, hangar.sig) : undefined; if (hangar) b.sig = hangar.sig;
+    root.traverse((o) => {
+      /* (an evicted mesh, or one acBatch.js never takes: clipped gear struts, the rotor and prop discs; not the crew, a
+         separate port, nor three ShaderMaterials: the landing-light beams, night only) */
+      if (!o.isMesh || o.isBatchedMesh || o.isInstancedMesh || o.isSkinnedMesh || Array.isArray(o.material) || live.has(o) || b.solo.has(o) || o.layers.mask === 0) return;
+      if (!(o.material.isMeshStandardMaterial || o.material.isMeshBasicMaterial) || !o.geometry?.attributes?.position?.count || o.geometry.index?.count === 0 || inCrew(o, root)) return; /* (an empty index: the core refuses an empty mesh) */
+      b.solo.set(o, solo(ctx, b, o, lm));
+    });
+  }
+  for (const [o, s] of b.solo) {
+    if (hangar && !under(o, root)) { dropSolo(ctx, b, o, s); continue; } /* (the hangar: a mesh an edit took away) */
+    if (o.material !== s.mat || o.geometry !== s.geo) { dropSolo(ctx, b, o, s); b.solo.set(o, solo(ctx, b, o, hangar ? b.lm : undefined)); }
+    const sv = b.solo.get(o), v = on && shown(o) && (o.layers.mask & camMask) !== 0;
+    g.xformList([sv.d], F32(o.matrixWorld.elements)); if (v !== sv.vis) { sv.vis = v; g.visibility([sv.d], v); }
+    frameParams(ctx, sv.I);
+    if (sv.clip) { const P = sv.clip; put(ctx, sv.I, 'clipP', 'float4', [P.normal.x, P.normal.y, P.normal.z, P.constant]); }
+    liveSolo(ctx, sv); texWatch(ctx, sv.I);
+  }
+  // what three ran at draw time (onBeforeRender hooks: the lights' clock and night factor), and the lamps
+  const rs = rendererStub(), sc = ctx.scene;
+  for (const it of b.items) { const m = it.batch.material; if (m.onBeforeRender !== THREE.Material.prototype.onBeforeRender) m.onBeforeRender(rs, sc, camera, it.batch.geometry, it.batch, null); }
+  if (b.lamps) {
+    const Lp = b.lamps, pts = Lp.pts, A = pts.geometry.attributes;
+    if (pts.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) pts.onBeforeRender(rs, sc, camera, pts.geometry, pts.material, null);
+    if (A.on.version !== Lp.ver) { for (let i = 0; i < A.on.count; i++) Lp.col[i * 4 + 3] = A.on.getX(i); g.meshData(Lp.mesh, 1, Lp.col); Lp.ver = A.on.version; }
+    const U = pts.material.uniforms;
+    put(ctx, Lp, 'lampU', 'float4', [U.time.value, U.night.value, U.vpH.value, U.pr.value]); put(ctx, Lp, 'lampF', 'float4', [U.fogK.value, 0, 0, 0]);
+    g.xformList([Lp.d], F32(pts.matrixWorld.elements)); g.visibility([Lp.d], on && shown(pts) && (pts.layers.mask & camMask) !== 0);
+  }
+}
+const under = (o, root) => { for (; o; o = o.parent) if (o === root) return true; return false; };
+function dropSolo(ctx, b, o, s) {
+  const g = ctx.gfx, own = ctx.own, rm = (list, id) => { const k = list.indexOf(id); if (k >= 0) list.splice(k, 1); };
+  g.destroyDrawable(s.d); rm(own.drawable, s.d); g.destroyInstance(s.I.mi); rm(own.mi, s.I.mi); g.destroyMesh(s.mesh); rm(own.mesh, s.mesh); b.solo.delete(o);
+}
+// the hangar's livery bucket for meshes drawn by themselves: its batches' (one program per vehicle: liveryMax), else the
+// most layers of any loose mesh's livery
+function hangarLivMax(b, root, live, sig) {
+  if (b.lm !== undefined && b.lmSig === sig) return b.lm; b.lmSig = sig; /* (harvest runs each material's hook chain: once per set of meshes) */
+  if (b.items.length) return (b.lm = liveryMax(b.items.map((it) => it.batch.material)));
+  const ms = []; root.traverse((o) => { if (o.isMesh && !o.isBatchedMesh && !live.has(o) && !Array.isArray(o.material) && o.material?.isMeshStandardMaterial) ms.push(o.material); });
+  return (b.lm = liveryMax([...new Set(ms)]));
+}
+
 registerLayer({
   id: ID, views: ['flight'], order: ORDER.world, bits: BITS.world,
   async create(ctx) { if (!ctx.flight) throw new Error('no flight'); await setup(ctx); },
-  update(ctx, { camera }) {
-    const V = S0(ctx), g = ctx.gfx, F = ctx.flight, ac = F?.ac, t0 = performance.now();
-    let b = V.built;
-    if (b && (b.ac !== ac || b.B !== ac?.batch || b.nb !== ac?.batch?.batches.length || b.mode !== VEH.mode)) { drop(ctx, b); V.built = b = null; }
-    if (!b && ac?.batch) { b = V.built = build(ctx, ac); b.nb = ac.batch.batches.length; }
-    if (!b) return;
-    const root = ac.root, on = ctx.on && shown(root), camMask = camera?.layers?.mask ?? 1;
-    // the part table from three's batch matrices (syncBatch's), zero for a hidden or evicted part
-    const T = b.table; let changed = false;
-    for (const it of b.items) {
-      const md = it.batch._matricesTexture.image.data, info = it.batch._instanceInfo;
-      for (const r of it.ranges) {
-        const o = ((r.part % PER_ROW) * REC + Math.floor(r.part / PER_ROW) * b.tw) * 4, vis = info[r.id]?.visible && info[r.id]?.active;
-        for (let k = 0; k < 16; k++) { const v = vis ? md[r.id * 16 + k] : 0; T[o + k] = v; if (!(b.last[o + k] === v)) changed = true; }
-      }
-    }
-    if (changed) { g.textureData(b.tableId, T, { width: b.tw, height: b.th }); b.last.set(T); V.uploads++; V.bytes += T.byteLength; }
-    // drawables: the root's pose (option a: root x part), visibility by the batch's own visibility and the camera's layers
-    root.updateMatrixWorld(); const rm = root.matrixWorld, M = new THREE.Matrix4(), P = new THREE.Matrix4();
-    const ds = [], vis = []; let k = 0;
-    for (const it of b.items) {
-      const bv = on && it.batch.visible && (it.batch.layers.mask & camMask) !== 0;
-      it.ds.forEach((d, j) => {
-        if (it.ds.length > 1) { const r = it.ranges[j]; P.fromArray(it.batch._matricesTexture.image.data, r.id * 16); M.multiplyMatrices(rm, P); b.m16.set(M.elements, k * 16); }
-        else b.m16.set(rm.elements, k * 16);
-        ds.push(d); vis.push(bv && (it.ds.length === 1 || !!it.batch._instanceInfo[it.ranges[j].id]?.visible)); k++;
-      });
-      frameParams(ctx, it.I); texWatch(ctx, it.I);
-    }
-    g.xformList(ds, b.m16.subarray(0, k * 16));
-    g.visibility(ds, vis);
-    // evicted meshes: acBatch.js gave them back their layers; each draws itself (its own pose and visibility)
-    const live = new Set(b.B.entries.map((e) => e.o));
-    if ((V.frames & 7) === 0) {
-      root.traverse((o) => {
-        /* (an evicted mesh, or one acBatch.js never takes: clipped gear struts, the rotor and prop discs; not the crew, a
-           separate port, nor three ShaderMaterials: the landing-light beams, night only) */
-        if (!o.isMesh || o.isBatchedMesh || o.isInstancedMesh || o.isSkinnedMesh || Array.isArray(o.material) || live.has(o) || b.solo.has(o) || o.layers.mask === 0) return;
-        if (!(o.material.isMeshStandardMaterial || o.material.isMeshBasicMaterial) || !o.geometry?.attributes?.position?.count || inCrew(o, root)) return;
-        b.solo.set(o, solo(ctx, b, o));
-      });
-    }
-    for (const [o, s] of b.solo) {
-      if (o.material !== s.mat || o.geometry !== s.geo) { ctx.gfx.destroyDrawable(s.d); ctx.gfx.destroyInstance(s.I.mi); ctx.gfx.destroyMesh(s.mesh); b.solo.set(o, solo(ctx, b, o)); }
-      const sv = b.solo.get(o), v = on && shown(o) && (o.layers.mask & camMask) !== 0;
-      g.xformList([sv.d], F32(o.matrixWorld.elements)); if (v !== sv.vis) { sv.vis = v; g.visibility([sv.d], v); }
-      frameParams(ctx, sv.I);
-      if (sv.clip) { const P = sv.clip; put(ctx, sv.I, 'clipP', 'float4', [P.normal.x, P.normal.y, P.normal.z, P.constant]); }
-      liveSolo(ctx, sv); texWatch(ctx, sv.I);
-    }
-    // what three ran at draw time (onBeforeRender hooks: the lights' clock and night factor), and the lamps
-    const rs = rendererStub(), sc = ctx.scene;
-    for (const it of b.items) { const m = it.batch.material; if (m.onBeforeRender !== THREE.Material.prototype.onBeforeRender) m.onBeforeRender(rs, sc, camera, it.batch.geometry, it.batch, null); }
-    if (b.lamps) {
-      const Lp = b.lamps, pts = Lp.pts, A = pts.geometry.attributes;
-      if (pts.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) pts.onBeforeRender(rs, sc, camera, pts.geometry, pts.material, null);
-      if (A.on.version !== Lp.ver) { for (let i = 0; i < A.on.count; i++) Lp.col[i * 4 + 3] = A.on.getX(i); g.meshData(Lp.mesh, 1, Lp.col); Lp.ver = A.on.version; }
-      const U = pts.material.uniforms;
-      put(ctx, Lp, 'lampU', 'float4', [U.time.value, U.night.value, U.vpH.value, U.pr.value]); put(ctx, Lp, 'lampF', 'float4', [U.fogK.value, 0, 0, 0]);
-      g.xformList([Lp.d], F32(pts.matrixWorld.elements)); g.visibility([Lp.d], on && shown(pts) && (pts.layers.mask & camMask) !== 0);
-    }
-    V.ms += performance.now() - t0; V.frames++;
-  },
+  update(ctx, { camera }) { const t0 = performance.now(), V = S0(ctx); drawVehicle(ctx, ctx.flight?.ac, camera); V.ms += performance.now() - t0; V.frames++; },
   dispose(ctx) { const V = S0(ctx); if (V?.built) { /* (everything it made went through ctx: destroyed for it, users first) */ V.built = null; } },
 });
 

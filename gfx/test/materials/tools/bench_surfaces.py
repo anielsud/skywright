@@ -16,6 +16,11 @@ A triangle is the largest on screen in the snapshot's own camera among the draw'
 one whose vertex stage is affine without the piece rotation and height shift, so the converter's world corners are
 exact); roads pick by their record (one-mouth lines: form d reads no texel; a line whose nearest mouth changes: the
 reads). Each surface lists its owned outputs (the bench's variants) and its view (how the page places the camera).
+
+The hangar (#642 hangar pixel cost): its own snapshot (export_slice.py --hangar), surfaces picked by mesh name:
+
+  python3 gfx/test/materials/export_slice.py --hangar --port 9260        (snapshot/hangar.json, about 30 s)
+  python3 gfx/test/materials/tools/bench_surfaces.py --pose hangar       (-> snapshot/bench_hangar.json)
 """
 import argparse, gzip, json, math, os, struct
 import numpy as np
@@ -39,6 +44,16 @@ SURFACES = [
     {'name': 'tarmac', 'label': 'town street tarmac (tarmac4: lane loop)', 'family': 'tarmac4-us-lean|layout3', 'owned': ['street_low_tarmac'], 'view': {'kind': 'down', 'margin': 0.6},
      'set': {'layWin': [0, 0, 1, 0]}},  # (no layout cut: inside the layout window every tarmac4 cell is the layout's, so the town street itself)
 ]
+# the hangar's screen-filling surfaces at Low (snapshot/hangar.json): by mesh (hangarEnv.js names), the label as the family
+# (three's cache key names neither; the static counts' 'game:' key). The cladding: a wall triangle (normal within 20
+# degrees of level) of the shell itself (inside: all corners within the shell's half extents + 1 m, hangarEnv.js HW, HD;
+# not the buildings outside), the largest in world area (the shell's big triangles reach behind the snapshot's camera)
+SURFACES_HANGAR = [
+    {'name': 'hangar_floor', 'label': 'hangar floor (MeshStandardMaterial + patchFloor, SUN_BAKE)', 'mesh': 'env_floor', 'family': 'hangar floor (Low)', 'owned': ['hangar_low_floor'],
+     'view': {'kind': 'ground', 'eye': 5, 'far': 40}},
+    {'name': 'hangar_wall', 'label': 'hangar wall cladding (env_clad: MeshStandardMaterial, vertex colours, map + normalMap + roughnessMap)', 'mesh': 'env_clad', 'family': 'hangar cladding (Low)', 'owned': ['hangar_low'],
+     'view': {'kind': 'wall', 'dist': 12, 'yaw': 40, 'pitch': 12, 'eye': 2}, 'vertical': True, 'inside': [49, 41]},
+]
 
 
 def load(pose):
@@ -60,6 +75,7 @@ def elem(bufs, b, i):
 
 
 def tris(bufs, d):
+    if d['kind'] == 'arrays': return np.arange(d['offset'], d['offset'] + d['count'], dtype=np.int64).reshape(-1, 3)  # (non-indexed: the hangar's merged batches)
     it = {5125: np.uint32, 5123: np.uint16, 5121: np.uint8}[d['indexType']]
     return np.frombuffer(bufs[d['elem']], it)[d['offset'] // np.dtype(it).itemsize:][:d['count']].astype(np.int64).reshape(-1, 3)
 
@@ -112,12 +128,18 @@ def pick(r, bufs, d, ok=lambda t, vs, k: True, onscreen=True):
 
 def surface(r, bufs, roads, S):
     fam = S['family']
-    draws = [(i, d) for i, d in enumerate(r['draws']) if d['family'] == fam]
+    draws = [(i, d) for i, d in enumerate(r['draws']) if (r['meshes'][d['mesh']]['name'] == S['mesh'] if S.get('mesh') else d['family'] == fam)]
     if not draws: return None
     rd = None
     best = None
     for di, d in draws:
         ok = lambda t, vs, k: True
+        if S.get('vertical'):
+            P = np.array([elem(bufs, d['vao']['position'], v)[:3] for v in range(int(tris(bufs, d).max()) + 1)]); M3 = mat(r['meshes'][d['mesh']]['matrixWorld'])[:3, :3]
+            def ok(t, vs, k, P=P, M3=M3, inside=S.get('inside')):
+                n = np.cross(M3 @ (P[vs[1]] - P[vs[0]]), M3 @ (P[vs[2]] - P[vs[0]]))
+                if inside and not all(abs(P[v][0]) <= inside[0] and abs(P[v][2]) <= inside[1] for v in vs): return False
+                return abs(n[1]) < math.sin(math.radians(20)) * np.linalg.norm(n)
         if S.get('road'):
             e = roads['draws'].get(str(di))
             if not e: continue
@@ -131,7 +153,7 @@ def surface(r, bufs, roads, S):
         if fam.startswith('bldg6') and r['meshes'][d['mesh']]['instanced']:
             def ok(t, vs, k, d=d):  # (fv, fe the same at the 3 corners: the piece's vertex stage is affine over the triangle)
                 return all(elem(bufs, d['vao']['fv'], v) == elem(bufs, d['vao']['fv'], vs[0]) and elem(bufs, d['vao']['fe'], v) == elem(bufs, d['vao']['fe'], vs[0]) for v in vs)
-        b = pick(r, bufs, d, ok)
+        b = pick(r, bufs, d, ok, onscreen=not S.get('inside'))
         if b and (best is None or b[0] > best[0][0]): best = (b, di, d)
     if not best and not S.get('road'):
         for di, d in draws:
@@ -187,10 +209,11 @@ def main(a):
         roads['_bin_ix'] = lambda e: np.frombuffer(rb, np.uint32, e['indexCount'], e['index']).reshape(-1, 3)
         roads['_bin_tab'] = lambda e: np.frombuffer(rb, np.float32, e['tex'][0] * e['tex'][1] * 4, e['table']).reshape(e['tex'][1], e['tex'][0], 4)
     out = []
-    for S in SURFACES:
+    for S in (SURFACES_HANGAR if a.pose == 'hangar' else SURFACES):
         if S.get('road') and not roads: print(f"{S['name']}: no road records (run tools/road_records.py)"); continue
         s = surface(r, bufs, roads, S)
-        if not s: print(f"{S['name']}: {S['family']} not in the snapshot"); continue
+        if not s: print(f"{S['name']}: {S.get('mesh') or S['family']} not in the snapshot"); continue
+        if S.get('mesh'): s['gameFamily'] = r['draws'][s['draw']]['family']
         print(f"{S['name']}: draw {s['draw']} prog {s['prog']} tri {s['tri']} screen area {s['screenArea']} (NDC units), Classic {s['classicBytesPerVertex']} B/vertex")
         out.append(s)
     extra_progs = {}

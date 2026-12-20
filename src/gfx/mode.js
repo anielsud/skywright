@@ -27,7 +27,7 @@ export function makeRenderer(canvas, opts) {
 // init(canvas, opts): once, before the game makes anything (opts: { antialias }, Settings > Smooth edges).
 // frame(camera, globals): once per drawn frame, where Classic's renderer.render / post.render is (the hangar, a
 //   flight, the wind tunnel); globals: { scene, background (THREE.Color), fog (THREE.Fog or null), view ('hangar',
-//   'flight', 'tunnel'), flight (main.js's F, in a flight) }.
+//   'flight', 'tunnel'), flight (main.js's F, in a flight), hangar (main.js's Hangar, in the hangar) }.
 // init takes the canvas's one WebGL 2 context at once, with exactly the attributes the core asks for
 // (gfx/core/core_web.cpp sg_web_create), so main.js's synchronous reads (the GPU's name, the MSAA granted) have it.
 // Then it loads the core (coreLoop.js -> gfx.js -> vendor/gfx/skygfx.wasm) by dynamic import: Classic never fetches

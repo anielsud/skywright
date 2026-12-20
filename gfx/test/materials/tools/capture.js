@@ -1,7 +1,9 @@
 /* In-page half of the exporter (export_slice.py imports this module into the running game through CDP).
    Read-only: it looks at window.__sky (src/main.js exposeSky) and the GL context, never changes game code.
    summary(): what is drawn around the camera, grouped by layer, to pick the slice.
-   exportSlice(opts): the selected meshes' geometry, matrices, per-draw uniform values, textures and final GLSL. */
+   exportSlice(opts): the selected meshes' geometry, matrices, per-draw uniform values, textures and final GLSL.
+   The hangar (export_slice.py --hangar; pose.hangar): the hangar's scene and camera, the meshes named in pose.meshes
+   (and nothing else) drawn; pose.texPrefix names its texture files apart from a street pose's (same folder). */
 const S = () => window.__sky;
 
 /* the material's program family, as src/shaderTiming.js names it: the custom cache key's last field, else three's shader id */
@@ -59,12 +61,23 @@ const GLT = { 0x1406: 'float', 0x8B50: 'vec2', 0x8B51: 'vec3', 0x8B52: 'vec4', 0
 const arrName = (a) => a.constructor.name.replace('Array', '');
 
 /* what a texture is, and its pixels: an image (or canvas / bitmap) as PNG, data as raw bytes */
-async function texOut(t, files, id) {
+async function texOut(t, files, id, pre = '', gl = null, renderer = null) {
   const img = t.image, d = { id, w: img?.width, h: img?.height, format: t.format, type: t.type, colorSpace: t.colorSpace, wrapS: t.wrapS, wrapT: t.wrapT,
     minFilter: t.minFilter, magFilter: t.magFilter, mipmaps: t.generateMipmaps, nMips: t.mipmaps?.length || 0, flipY: t.flipY, premultiplyAlpha: t.premultiplyAlpha,
     anisotropy: t.anisotropy, unpackAlignment: t.unpackAlignment, isData: !!t.isDataTexture, isArray: !!t.isDataArrayTexture, isCube: !!t.isCubeTexture, depth: img?.depth };
   if (t.isCubeTexture || t.isCompressedTexture) { d.skipped = 'cube/compressed'; return d; }
-  if (img?.data) { const u8 = new Uint8Array(img.data.buffer, img.data.byteOffset, img.data.byteLength); d.dataType = arrName(img.data); d.file = `tex_${id}.raw`; files.push({ name: d.file, b64: b64(u8) }); return d; }
+  if (t.isRenderTargetTexture && gl && renderer) { /* (a render target's colour (the hangar's PMREM reflection map, the floor's sun bake, a shadow map):
+       read back from the GPU as it is now; half floats as floats (the bench uploads them as RGBA16F again)) */
+    const glt = renderer.properties.get(t)?.__webglTexture; if (!glt || t.isDepthTexture) { d.skipped = 'render target: no colour texture'; return d; }
+    const fb = gl.createFramebuffer(), prev = gl.getParameter(gl.FRAMEBUFFER_BINDING); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, glt, 0);
+    const fl = t.type === 1015 || t.type === 1016, px = fl ? new Float32Array(img.width * img.height * 4) : new Uint8Array(img.width * img.height * 4);
+    gl.readPixels(0, 0, img.width, img.height, gl.RGBA, fl ? gl.FLOAT : gl.UNSIGNED_BYTE, px);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, prev); gl.deleteFramebuffer(fb);
+    d.format = 1023; d.flipY = false; d.readBack = true; d.dataType = arrName(px); d.file = `tex_${pre}${id}.raw`;
+    files.push({ name: d.file, b64: b64(new Uint8Array(px.buffer)) }); return d;
+  }
+  if (img?.data) { const u8 = new Uint8Array(img.data.buffer, img.data.byteOffset, img.data.byteLength); d.dataType = arrName(img.data); d.file = `tex_${pre}${id}.raw`; files.push({ name: d.file, b64: b64(u8) }); return d; }
   if (img && img.width) {
     const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
     const g = c.getContext('2d'); g.drawImage(img, 0, 0);
@@ -72,19 +85,20 @@ async function texOut(t, files, id) {
     let opaque = false;
     if (img.width * img.height >= 2048 * 2048) { const px = g.getImageData(0, 0, img.width, img.height).data; opaque = true; for (let i = 3; i < px.length; i += 4) if (px[i] !== 255) { opaque = false; break; } }
     const kind = opaque ? 'jpeg' : 'png', blob = await new Promise((r) => c.toBlob(r, 'image/' + kind, 0.92));
-    d.lossy = opaque; d.file = `tex_${id}.${kind === 'jpeg' ? 'jpg' : 'png'}`; files.push({ name: d.file, b64: b64(new Uint8Array(await blob.arrayBuffer())) }); return d;
+    d.lossy = opaque; d.file = `tex_${pre}${id}.${kind === 'jpeg' ? 'jpg' : 'png'}`; files.push({ name: d.file, b64: b64(new Uint8Array(await blob.arrayBuffer())) }); return d;
   }
   d.skipped = 'no image'; return d;
 }
 
 export async function exportSlice(pose) {
-  const sky = S(), { THREE, F, rig, renderer } = sky, cam = rig.cam, scene = F.world.scene, gl = renderer.getContext();
+  const sky = S(), { THREE, F, rig, renderer } = sky, HG = pose.hangar ? sky.hangar : null, cam = HG ? HG.camera : rig.cam, scene = HG ? HG.scene : F.world.scene, gl = renderer.getContext();
+  const named = HG ? new Set(pose.meshes) : null; /* (the hangar: these meshes only, whatever their program) */
   const W = 1280, H = 800, radius = pose.radius;
   scene.updateMatrixWorld(true);
   /* 1. which meshes: visible chain, of the two layers, within the radius; everything else hidden for the one frame */
   const sph = new THREE.Sphere(), keep = new Set(), hidMats = new Map(), hidObjs = new Map();
   scene.traverse((o) => {
-    if (o.material) for (const m of [].concat(o.material)) {
+    if (o.material && !named) for (const m of [].concat(o.material)) {
       const L = layerOf(familyOf(renderer, m));
       if (!L && m.visible) { hidMats.set(m, true); m.visible = false; }
     }
@@ -92,8 +106,8 @@ export async function exportSlice(pose) {
     const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere();
     sph.copy(g.boundingSphere).applyMatrix4(o.matrixWorld);
     const far = sph.center.distanceTo(cam.position) - sph.radius > radius && !o.isInstancedMesh;
-    const any = [].concat(o.material).some((m) => layerOf(familyOf(renderer, m)));
-    if (any && !far && o.visible) keep.add(o); else if (o.visible) { hidObjs.set(o, true); o.visible = false; }
+    const any = named ? named.has(o.name) : [].concat(o.material).some((m) => layerOf(familyOf(renderer, m)));
+    if (any && (named || !far) && o.visible) keep.add(o); else if (o.visible) { hidObjs.set(o, true); o.visible = false; }
   });
   /* 2. one frame drawn as the game draws it, at 1280x800, every draw call recorded with its program's uniform values */
   const was = { pr: renderer.getPixelRatio(), size: renderer.getSize(new THREE.Vector2()), aspect: cam.aspect };
@@ -181,8 +195,10 @@ export async function exportSlice(pose) {
     const mp = renderer.properties.get(m), tu = {};
     for (const [name, v] of Object.entries(d.u)) {
       if (!v || typeof v !== 'object' || Array.isArray(v) || !('unit' in v)) continue;
-      const t = mp.uniforms?.[name]?.value ?? m[name] ?? null;
-      if (t && t.isTexture) { if (!texs.has(t)) { const x = await texOut(t, files, texs.size); texs.set(t, x); newTexs.push(x); } tu[name] = texs.get(t).id; } else tu[name] = null;
+      /* (the hangar: an array of samplers too, directionalShadowMap[0], and render targets read back (texOut); a street pose as before) */
+      const ai = HG && /^(\w+)\[(\d+)\]$/.exec(name), uv = ai ? mp.uniforms?.[ai[1]]?.value?.[+ai[2]] : mp.uniforms?.[name]?.value;
+      const t = uv ?? m[name] ?? null;
+      if (t && t.isTexture) { if (!texs.has(t)) { const x = await texOut(t, files, texs.size, pose.texPrefix || '', HG && gl, HG && renderer); texs.set(t, x); newTexs.push(x); } tu[name] = texs.get(t).id; } else tu[name] = null;
     }
     const fam = familyOf(renderer, m);
     outDraws.push({ mesh: meshes.get(o).id, prog: d.prog, layer: layerOf(fam), family: fam, material: { type: m.type, name: m.name, side: m.side, transparent: m.transparent, depthWrite: m.depthWrite, depthTest: m.depthTest, alphaTest: m.alphaTest, polygonOffset: m.polygonOffset ? [m.polygonOffsetFactor, m.polygonOffsetUnits] : null, vertexColors: m.vertexColors },
@@ -193,10 +209,10 @@ export async function exportSlice(pose) {
   const bin = new Uint8Array(off); { let p = 0; for (const c of chunks) { bin.set(c, p); p += c.byteLength; } }
   files.push({ name: `${pose.name}.bin`, b64: b64(bin) });
   files.push({ name: `${pose.name}_game.png`, b64: shot.split(',')[1] });
-  const sun = F.world.sun, hemi = F.world.hemi;
+  const sun = HG ? HG.env.sun : F.world.sun, hemi = HG ? HG.env.hemi : F.world.hemi;
   const tris = outDraws.reduce((s, d) => s + d.count / 3 * Math.max(1, d.inst), 0);
   return {
-    pose, bin: `${pose.name}.bin`, gameShot: `${pose.name}_game.png`,
+    pose, bin: `${pose.name}.bin`, meshNames: HG ? [...keep].map((o) => o.name) : undefined, gameShot: `${pose.name}_game.png`,
     camera: { position: cam.position.toArray(), quaternion: cam.quaternion.toArray(), matrixWorld: cam.matrixWorld.toArray(), matrixWorldInverse: cam.matrixWorldInverse.toArray(), projection, fov: cam.fov, near: cam.near, far: cam.far, aspect: W / H, lookAtWorld: window.__pose?.l },
     canvas: { width: W, height: H, pixelRatio: 1, gamePixelRatio: was.pr, gameSize: was.size.toArray(), antialias: !!gl.getContextAttributes().antialias, samples: gl.getParameter(gl.SAMPLES),
       outputColorSpace: renderer.outputColorSpace, toneMapping: renderer.toneMapping, toneMappingExposure: renderer.toneMappingExposure, sortObjects: renderer.sortObjects,

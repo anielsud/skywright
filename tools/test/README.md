@@ -122,8 +122,12 @@ The hangar job ends with two renderer checks (#642).
 - `renderer New: core boots and flies`: the page reloads with Settings > Developer > Renderer set to New. The core
   starts, and a flight at Bora Bora flies 3 s. It fails on any uncaught error, console error, core error event or
   failed layer.
+- Inside it, `renderer New: the hangar builds and draws` (before the flight; `jobs/hangar_new.js`, #642 H1): the hangar's
+  layers are made and drawn; on the Kestrel a held Move step only rewrites the vehicle's part table (no new records), the
+  release's rebuild, a paint and a part placed and removed each draw, with no core error. `renderer New: back in the
+  hangar` (after the flight): the hangar's layers made and drawn again.
 
-That second check takes about 9 s locally and 12 s under SwiftShader (`SKY_SWIFTSHADER=1`, as on CI). To compare
+That second check takes about 16 s locally and 12 s under SwiftShader (`SKY_SWIFTSHADER=1`, as on CI). To compare
 one layer in both renderers, see `parity.py` (src/gfx/LAYERS.md).
 
 Geodata (`src/geostream.js`'s tiles from AWS Terrain Tiles and EOX, fetched in its Web Worker) never comes from the

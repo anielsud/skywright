@@ -1,5 +1,5 @@
 {
- "_doc": "Static counts of the pixel-cost bench programs (gfx/test/materials/tools/shader_size.py --owned --bench snapshot/bench_eye.json --vertex): SPIR-V instructions after spirv-opt -O, texture reads (all / outside every if and loop / with coordinates from an earlier read), conditional branches, loops, precision (the default statement and the explicit qualifiers); \"game:\" = the Classic programs as the street-level snapshot captured them. The bench page shows them beside its rows.",
+ "_doc": "Static counts of the pixel-cost bench programs (gfx/test/materials/tools/shader_size.py --owned --bench snapshot/bench_eye.json --vertex): SPIR-V instructions after spirv-opt -O, texture reads (all / outside every if and loop / with coordinates from an earlier read), conditional branches, loops, precision (the default statement and the explicit qualifiers); \"game:\" = the Classic programs as the street-level snapshot captured them. The bench page shows them beside its rows. The hangar (#642 hangar pixel cost): hangar_low, hangar_low_floor and the game:hangar ... rows from --bench snapshot/bench_hangar.json (export_slice.py --hangar).",
  "game:bldg6qls2": {
   "lines": 1254,
   "spirvInstr": 1184,
@@ -1880,6 +1880,114 @@
    "defaultPrecision": "none",
    "highpQualifiers": 1,
    "mediumpQualifiers": 49
+  }
+ },
+ "hangar_low": {
+  "lines": 120,
+  "spirvInstr": 44,
+  "texOps": 1,
+  "texUnconditional": 1,
+  "texDependent": 0,
+  "branches": 0,
+  "loops": 0,
+  "defaultPrecision": "mediump",
+  "highpQualifiers": 51,
+  "mediumpQualifiers": 0,
+  "programs": [
+   "hangarEnv.js batches at Low (MeshStandardMaterial / MeshBasicMaterial, vertex colours, a colour map): vertex-lit, one read (#642 H1)"
+  ],
+  "vertex": {
+   "lines": 247,
+   "spirvInstr": 332,
+   "texOps": 0,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 4,
+   "loops": 0,
+   "defaultPrecision": "none",
+   "highpQualifiers": 0,
+   "mediumpQualifiers": 48
+  }
+ },
+ "hangar_low_floor": {
+  "lines": 136,
+  "spirvInstr": 52,
+  "texOps": 2,
+  "texUnconditional": 2,
+  "texDependent": 0,
+  "branches": 0,
+  "loops": 0,
+  "defaultPrecision": "mediump",
+  "highpQualifiers": 64,
+  "mediumpQualifiers": 0,
+  "programs": [
+   "hangarEnv.js the floor at Low (patchFloor, SUN_BAKE): the tile and the CPU composite of its paint and light, two reads (#642 H1)"
+  ],
+  "vertex": {
+   "lines": 244,
+   "spirvInstr": 255,
+   "texOps": 0,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 4,
+   "loops": 0,
+   "defaultPrecision": "none",
+   "highpQualifiers": 0,
+   "mediumpQualifiers": 48
+  }
+ },
+ "game:hangar floor (Low)": {
+  "lines": 1618,
+  "spirvInstr": 1038,
+  "texOps": 11,
+  "texUnconditional": 6,
+  "texDependent": 3,
+  "branches": 47,
+  "loops": 1,
+  "defaultPrecision": "highp",
+  "highpQualifiers": 61,
+  "mediumpQualifiers": 2,
+  "programs": [
+   "hangar floor (Low)"
+  ],
+  "vertex": {
+   "lines": 681,
+   "spirvInstr": 194,
+   "texOps": 0,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 3,
+   "loops": 0,
+   "defaultPrecision": "highp",
+   "highpQualifiers": 105,
+   "mediumpQualifiers": 2
+  }
+ },
+ "game:hangar cladding (Low)": {
+  "lines": 1604,
+  "spirvInstr": 1183,
+  "texOps": 24,
+  "texUnconditional": 3,
+  "texDependent": 4,
+  "branches": 52,
+  "loops": 0,
+  "defaultPrecision": "highp",
+  "highpQualifiers": 61,
+  "mediumpQualifiers": 2,
+  "programs": [
+   "hangar cladding (Low)"
+  ],
+  "vertex": {
+   "lines": 678,
+   "spirvInstr": 186,
+   "texOps": 0,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 3,
+   "loops": 0,
+   "defaultPrecision": "highp",
+   "highpQualifiers": 105,
+   "mediumpQualifiers": 2
   }
  }
 }
