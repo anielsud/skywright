@@ -1,0 +1,191 @@
+// facade_lean.mat: a purpose-built Low facade program for the Adreno 619 (#642 facade lean). NOT a conversion: the
+// same picture as building_low in kind (atlas walls, the building's colour, windows with the sky in them by day, lit rooms
+// by night, glass towers), not pixel for pixel.
+//
+// Design (gfx/materials/CONVENTIONS.md "Building a cheap surface program on the Adreno 619"):
+//   - ONE unconditional texture read a pixel, with the hardware's own derivatives: the atlas is a 2D ARRAY, one layer per
+//     facade code, REPEAT wrap, mips (no fract() cell mapping, no padding, no textureGrad, no per-code reads). Its texels are
+//     baked per code: the wall's darkening (uCP w), the dark room behind a window (0.015) or the glass (0.09), so the
+//     program does not rebuild them. Alpha keeps the game's packing (a < 0.5: window 1 - 2a; a > 0.5: tint weight 2a - 1).
+//   - everything constant over a face goes in the vertex stage: the code's constants (a 64 x 2 table, `lcodes`), the
+//     lighting (Lambert of a flat wall is one colour: E), the window's day radiance (the sky and the Fresnel term: G), the
+//     lit-room share and lamp strength at night, the far averages of the masks, the building hash, the fog.
+//   - per pixel: the read, the masks, the tint, a per-window hash, the night windows, the foot of the wall; no branch.
+//   - composed walls are drawn as pieces (the build side's cut: ground floor, band, door bays, shop groups as their own
+//     triangles with their sub-code, tint and v as vertex data), so the program has no composed path at all.
+// Ladder (compile-time flags, materials.json): facade_lean_floor (none: the read, the tint, E), _win (LEAN_WIN), _day
+// (LEAN_WIN + LEAN_DETAIL), facade_lean (+ LEAN_NIGHT: day and night in one program), _grad (facade_lean on the old 2D atlas
+// layout: fract cell mapping + textureGrad, LEAN_GRAD), _px (facade_lean with the lighting per pixel, LEAN_PXLIGHT).
+//   LEAN_WIN     windows: the window / tint masks, glass tint, the window radiance G, the far blend to the code's averages
+//   LEAN_DETAIL  a per-window hash (brightness of the sky in each pane), the per-building brightness, the grime at the foot
+//   LEAN_NIGHT   lit rooms (per-window hash against the building's share), lamp colours, their far fade, the street-lamp
+//                glow at the foot of the wall
+//   LEAN_GRAD    diagnostic of the atlas layout: the same baked texels in the old 8 x 8 2D atlas, read with textureGrad
+//   LEAN_PXLIGHT diagnostic: the Lambert term per pixel (as building_low) instead of per vertex
+//
+// VERTEX ATTRIBUTES
+//   position -> POSITION, normal -> TANGENTS (quaternion), uv -> UV0 (bays, floors: the piece's own, ground floors rescaled)
+//   CUSTOM0  rgb tint (the building's or the piece's), w shade (the band's or cornice's shade over the piece, 1 none)
+//   CUSTOM1  x code (< 64: the piece's sub-code), y seed, z height * 4 + 16 (as the game's atl.z), w unused
+// VARIABLES (5 of 5)
+//   vFogA   rgb fog T, w fog I.r
+//   vFogB   xy fog I.gb, z height over the ground (ly), w atlas layer + 0.005 + 0.99 * tint weight average (far blend)
+//   vLight  rgb E (sun + sky + lean fill, times shade and the building's brightness), w building hash
+//   vTint   rgb tint, w glass flag (0 / 1) + 0.005 + 0.99 * window share average (far blend)
+//   vWin    rgb G (a window's radiance: the sky by day, a self-lit code's glow), w lit-room share (0 by day)
+//   uv1     x lamp strength (night, by kind), y a flat's width in bays + 0.005 + 0.99 * lamp coolness (0 warm homes .. 1)
+// PARAMETERS
+//   lean    float4  x uDay, y uDark, z night factor (emissive.r), w street-lamp glow strength (uProf.x * 0.1 * its fade)
+//   uLit, uProf float4  the game's window-light and profile values
+//   atlasA  sampler2dArray  the baked atlas, one layer per code (sRGB, mips, repeat)
+//   atlas2  sampler2d       the same texels in the old 8 x 8 layout (LEAN_GRAD only; a dummy otherwise)
+//   lcodes  sampler2d       64 x 2 RGBA32F: row 0 (uCP z, uCP w, tint share, window share), row 1 (average colour, linear)
+
+material {
+    name : facade_lean,
+    shadingModel : unlit,
+    culling : back,
+    depthWrite : true,
+    depthCulling : true,
+    blending : opaque,
+    postLightingBlending : opaque,
+    vertexDomain : object,
+    flipUV : false,
+    requires : [ tangents, uv0, uv1, custom0, custom1 ],
+    variables : [
+        { name : vFogA, precision : high },
+        { name : vFogB, precision : high },
+        { name : vLight, precision : high },
+        { name : vTint, precision : high },
+        { name : vWin, precision : high }
+    ],
+    parameters : [
+        { type : float4, name : lean, precision : high },
+        { type : float4, name : uLit, precision : high },
+        { type : float4, name : uProf, precision : high },
+        { type : sampler2dArray, name : atlasA, format : float, precision : high },
+        { type : sampler2d, name : atlas2, format : float, precision : high },
+        { type : sampler2d, name : lcodes, format : float, precision : high },
+        ${SG_GLOBALS_PARAM}
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+#define SG_GLOBALS 1
+#include "include/fog_vertex.glsl"
+#include "include/light_lambert.glsl"
+
+    float bh1(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        vec4 c0 = getCustom0(), atl = getCustom1();
+        vec3 tint = c0.rgb;
+        vec3 n = normalize(material.worldNormal);
+        highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
+        highp vec3 camU = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
+        highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
+        vec3 fogT, fogI;
+        fogVertex(wpU, camU, viewZ, fogT, fogI);
+        float code = floor(atl.x + 0.5), ly = atl.z / 4.0 - 4.0;
+        vec4 k0 = texelFetch(materialParams_lcodes, ivec2(int(code), 0), 0), k1 = texelFetch(materialParams_lcodes, ivec2(int(code), 1), 0);
+        float uDay = materialParams.lean.x, uDark = materialParams.lean.y, nightK = materialParams.lean.z;
+        float sk = bh1(vec2(atl.y, 3.7)), bS = bh1(vec2(atl.y, 5.3));
+        vec3 V = normalize(getWorldCameraPosition() - material.worldPosition.xyz);
+        float fres = 1.0 - abs(dot(n, V));
+        /* E: a flat wall's Lambert (sun, hemisphere, ambient, the lean sky fill), the piece's shade, the building's brightness */
+        vec3 E = lambertDirect(vec3(1.0), n, 1.0) + lambertIrradiance(n, G_LEANK.x * G_LEANSKY) * RECIPROCAL_PI;
+        E *= c0.w;
+#if LEAN_DETAIL
+        E *= 0.92 + 0.16 * sk;
+#endif
+        /* G: what a window gives off. Rooms: the sky in the pane by day. Glass (uCP z > 3.5): the coated glass. Self-lit codes
+           (1.5 < z < 3.5, the church): their own colour, by day (z > 2.5) and at night */
+        float cz = k0.x, glass = step(3.5, cz), selfLit = step(1.5, cz) * step(cz, 3.5), shop = step(0.5, cz) * step(cz, 1.5);
+        vec3 sky = G_LEANK.z * G_LEANSKY * uDay * (0.1 + 0.35 * fres * fres);
+        vec3 tintN = tint / max(max(tint.r, tint.g), max(tint.b, 1e-3));
+        vec3 G = mix(sky, sky * mix(0.6, 0.12, uDay) + G_LEANK.y * G_LEANSKY * uDay * mix(tintN * 0.35, vec3(0.9), fres * fres * fres), glass);
+        vec3 selfC = (cz > 2.5 ? k1.rgb * 0.4 * uDay : vec3(0.0));
+        float occ = 0.0, amp = 0.0, cool = 0.0;
+#if LEAN_NIGHT
+        float dk = smoothstep(0.2, 0.5, uDark);
+        selfC += (cz > 2.5 ? k1.rgb * 3.0 : k1.rgb * vec3(1.0, 0.7, 0.42) * 0.45) * nightK * dk;
+        occ = shop > 0.5 ? materialParams.uLit.z : mix(materialParams.uLit.x, materialParams.uLit.y, glass);
+        occ = clamp(occ * (0.55 + 0.9 * bS), 0.0, 1.0) * (glass + shop > 0.5 ? 0.94 : 0.7) * smoothstep(0.08, 0.6, uDark) * (1.0 - selfLit);
+        amp = nightK * (glass > 0.5 ? 0.3 : 0.22) * (0.6 + 0.4 * shop);
+        cool = (glass > 0.5 ? 0.5 : shop > 0.5 ? 0.6 : 0.0) * (1.0 - materialParams.uProf.y);
+#endif
+        float uw = glass + shop > 0.5 ? 3.0 : 2.0 + floor(bS * 2.0);   /* a flat's width in bays (offices: + 0..5 by floor, per pixel) */
+        G = mix(G, selfC, selfLit);
+        material.vFogA = vec4(fogT, fogI.r);
+        material.vFogB = vec4(fogI.gb, ly, code + 0.005 + 0.99 * clamp(k0.z, 0.0, 1.0));
+        material.vLight = vec4(E, sk);
+        material.vTint = vec4(tint, glass + 0.005 + 0.99 * clamp(k0.w, 0.0, 1.0));
+        material.vWin = vec4(G, occ);
+        material.uv1 = vec2(amp, uw + 0.005 + 0.99 * cool);
+    }
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+#define SG_GLOBALS 1
+#include "include/light_lambert.glsl"
+#include "include/output.glsl"
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec2 muv = getUV0();
+        float lw = variable_vFogB.w, layer = floor(lw);
+#if LEAN_GRAD
+        /* the old layout: an 8 x 8 atlas of padded cells, the cell by fract(), the gradients by hand */
+        vec2 dUx = dFdx(muv), dUy = dFdy(muv), cxy = vec2(mod(layer, 8.0), floor(layer / 8.0 + 0.01)), fuc = fract(muv) * 0.875 + 0.0625;
+        vec4 t = textureGrad(materialParams_atlas2, vec2((cxy.x + fuc.x) / 8.0, 1.0 - (cxy.y + 1.0 - fuc.y) / 8.0), dUx * (0.875 / 8.0), dUy * (0.875 / 8.0));
+#else
+        vec4 t = texture(materialParams_atlasA, vec3(muv, layer));
+#endif
+        vec3 tint = variable_vTint.rgb;
+#if LEAN_PXLIGHT
+        vec3 Ng = normalize(vertex_worldNormal);
+        /* (diagnostic: the piece's shade and the building's brightness are left out) */
+        vec3 E = lambertDirect(vec3(1.0), Ng, 1.0) + lambertIrradiance(Ng, G_LEANK.x * G_LEANSKY) * RECIPROCAL_PI;
+#else
+        vec3 E = variable_vLight.rgb;
+#endif
+#if LEAN_WIN
+        /* the masks, blended to the code's averages where a bay is under about 2 pixels (the mips cancel window against tint) */
+        vec2 dx = dFdx(muv), dy = dFdy(muv);
+        float pf = smoothstep(0.3, 0.6, max(length(dx), length(dy)));
+        float gw = variable_vTint.w, glass = floor(gw);
+        float wm = mix(clamp(1.0 - 2.0 * t.a, 0.0, 1.0), (fract(gw) - 0.005) / 0.99, pf);
+        float tw = mix(clamp(2.0 * t.a - 1.0, 0.0, 1.0), (fract(lw) - 0.005) / 0.99, pf) + glass * wm;
+        vec3 alb = t.rgb * mix(vec3(1.0), tint, min(tw, 1.0));
+        float var = 1.0;
+#if LEAN_DETAIL
+        vec2 cell = floor(muv);
+        float h = fract(sin(dot(cell + vec2(variable_vLight.w * 61.8, layer * 0.37), vec2(12.9898, 78.233))) * 43758.5453);
+        var = 0.85 + 0.3 * mix(h, 0.5, pf);
+        alb *= 1.0 - 0.35 * (1.0 - wm) * (1.0 - clamp(variable_vFogB.z * 1.25, 0.0, 1.0));
+#endif
+        vec3 emis = wm * variable_vWin.rgb * var;
+#if LEAN_NIGHT
+        /* lit rooms: a window is on when its hash is under the building's share; far off, the share itself */
+        /* rooms span a flat (uw bays; an office floor's units 3-8 bays, by a hash of the floor), lit together; an office floor
+           is sometimes lit end to end */
+        float occ = variable_vWin.w, lu = getUV1().y, cool = (fract(lu) - 0.005) / 0.99;
+        float hr = fract(sin(dot(vec2(cell.y, variable_vLight.w * 17.0 + layer), vec2(12.9898, 78.233))) * 43758.5453);
+        float uw = floor(lu) + glass * floor(hr * 6.0);
+        vec2 unit = vec2(floor((cell.x + floor(hr * 7.0)) / uw), cell.y);
+        float hu = fract(sin(dot(unit + vec2(variable_vLight.w * 29.0, layer * 0.71 + 5.0), vec2(12.9898, 78.233))) * 43758.5453), h3 = fract(hu * 13.7);
+        float on = mix(max(step(hu, occ), glass * step(fract(hr * 11.0), occ * 0.3)), occ, pf);
+        vec3 lamp = mix(vec3(1.0, 0.64, 0.38), vec3(1.0, 0.9, 0.8), clamp(cool + 0.5 * h3 - 0.25, 0.0, 1.0));
+        emis += wm * lamp * (on * getUV1().x * (0.55 + 0.45 * fract(h * 7.13)));
+        E += vec3(1.0, 0.78, 0.52) * (materialParams.lean.w * (1.0 - wm) * exp2(-0.866 * max(variable_vFogB.z, 0.0)));
+#endif
+        vec3 lit = alb * E + emis;
+#else
+        vec3 lit = t.rgb * mix(vec3(1.0), tint, clamp(2.0 * t.a - 1.0, 0.0, 1.0)) * E;
+#endif
+        material.baseColor = finishColor(lit, variable_vFogA.rgb, vec3(variable_vFogA.w, variable_vFogB.xy));
+    }
+}

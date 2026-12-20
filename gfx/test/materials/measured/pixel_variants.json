@@ -68,5 +68,18 @@
   {"name": "building_low_day_top", "output": "building_low_day_top", "note": "PER-CLASS OUTPUT: a top line only (BLDG_COMP_TOP + BLDG_COMP_NOCORN, 539 instructions): exact for a rear wall's parapet code (no ground floor, band, door or cornice)"},
   {"name": "building_low_pc_day", "output": "building_low_pc_day", "opts": {"pieces": true, "rest": "building_low_day"}, "note": "BUILD-SIDE CUT: the wall cut at the composed path's boundaries, every piece written with the sub-code and tint it draws and drawn with the piece program (BLDG_PLAIN + BLDG_PIECE + BLDG_DAY, 522 instructions, 1 read); pieces it cannot draw exactly (shop colours, awning, cornice) with building_low_day. Here two pieces: the floors and the parapet over the top line, both plain codes"},
   {"name": "building_low_pl_day_cut", "output": "building_low_pl_day", "opts": {"pieces": true, "plainOnly": true, "rest": "building_low_day"}, "note": "BUILD-SIDE CUT, plain only: the wall cut at the composed path's boundaries; the pieces a plain code draws exactly (the floors over the band, the parapet over a plain top line, a band) written with that code and drawn with the game's plain program building_low_pl_day; the ground floor, shops and cornices with building_low_day. No new program"}
+ ],
+ "lean_day": [
+  {"name": "facade_lean_floor", "output": "facade_lean_floor", "opts": {"lean": true}, "note": "LEAN LADDER 1, the floor: the baked array atlas read (one texture(), hardware derivatives), the tint, the lighting from the vertex stage; no windows"},
+  {"name": "facade_lean_win", "output": "facade_lean_win", "opts": {"lean": true}, "note": "LEAN LADDER 2: + windows (masks, glass tint, the sky in the panes from the vertex stage, the far blend to the code averages)"},
+  {"name": "facade_lean_day", "output": "facade_lean_day", "opts": {"lean": true}, "note": "LEAN LADDER 3: + detail (a per-window hash, the building brightness, the grime at the foot): every day feature"},
+  {"name": "facade_lean", "output": "facade_lean", "opts": {"lean": true}, "note": "LEAN LADDER 4: + night (lit rooms, lamp colours, the street-lamp glow): day and night in one program, no branch, 1 read"},
+  {"name": "facade_lean_grad", "output": "facade_lean_grad", "opts": {"lean": true}, "note": "LEAN DIAGNOSTIC: facade_lean on the old 8 x 8 atlas layout (fract cells, textureGrad): what the array layout buys"},
+  {"name": "facade_lean_px", "output": "facade_lean_px", "opts": {"lean": true}, "note": "LEAN DIAGNOSTIC: facade_lean with the Lambert term per pixel: what the per-vertex lighting buys"}
+ ],
+ "lean_night": [
+  {"name": "facade_lean", "output": "facade_lean", "opts": {"lean": true}, "note": "LEAN LADDER 4: + night (lit rooms, lamp colours, the street-lamp glow): day and night in one program, no branch, 1 read"},
+  {"name": "facade_lean_grad", "output": "facade_lean_grad", "opts": {"lean": true}, "note": "LEAN DIAGNOSTIC: facade_lean on the old 8 x 8 atlas layout (fract cells, textureGrad): what the array layout buys"},
+  {"name": "facade_lean_px", "output": "facade_lean_px", "opts": {"lean": true}, "note": "LEAN DIAGNOSTIC: facade_lean with the Lambert term per pixel: what the per-vertex lighting buys"}
  ]
 }
