@@ -1,0 +1,149 @@
+// struct_low.mat: the road network's and the layout's structures at Low (#642 P3, road structures): src/roads.js
+// buildRoadMeshes' bridges (decks, parapets, piers, pier caps, abutments: the `concrete` material), tunnels (tube walls,
+// vault, walkways, portals' headwalls: `tubeMat`, lit from within), the tubes' light strips (`tubeLight`) and the street
+// lamps' posts (`poleMat`, an InstancedMesh a tile); realLandmarks.js's bridge suspenders (lines); src/layout/runtime.js's
+// retaining walls, railways (rails and sleepers, ballast, rail bridges' decks and piers, rail tunnels' tubes).
+// Layers: src/gfx/layers/roadStructures.js, landmarkBridges.js, layoutStructures.js.
+//
+// Written lean for the Adreno 619 (gfx/materials/CONVENTIONS.md "Building a cheap surface program"), not converted:
+// Classic's are plain MeshStandardMaterial / MeshBasicMaterial / LineBasicMaterial, so every value but the light (and,
+// for the walls and the ballast, one texture) is constant over a face. The untextured outputs work the whole colour out
+// per vertex (lighting, tone mapping, sRGB encode and fog) and the fragment writes the one variable: no texture read, no
+// branch. The textured ones (_tex, _det) take the light per vertex as albedo factors (include/light_vertex.glsl: lit =
+// albedo * A + S) and do one unconditional read, one multiply-add, the tone map, the encode and the fog per pixel.
+// Lambert on a planar face is exact per vertex (tone mapping of a constant is a constant); the specular and the fog are
+// interpolated (Gouraud), which the matte concrete (roughness 0.8-0.92) and the short faces do not show.
+// Double-sided (Classic's concrete and tube are DoubleSide): the normal is turned towards the camera in the vertex stage,
+// so a tube seen from inside is lit on its inner face.
+//
+// Outputs (materials.json):
+//   struct_low        lit: albedo, emissive, roughness, metalness (the bridges' concrete, the tubes' lining, rail decks)
+//   struct_low_inst   lit and instanced (STRUCT_INST): the lamp posts, one 1-texel record each
+//   struct_low_vcol   lit, the albedo times a vertex colour and the metalness per vertex (STRUCT_VCOL): the layout's
+//                     rails and sleepers in one mesh (runtime.js railPair: colour, metalness per vertex)
+//   struct_low_tex    lit, the albedo times a map at uv0 x uvT (STRUCT_TEX): the layout's retaining walls (sidewalk_d)
+//   struct_low_det    lit, the albedo times (0.55 + 0.9 x the map's luminance) at world (x, z) / 3 (STRUCT_DET): the
+//                     railway's ballast (runtime.js roadMat's detail, no markings)
+//   struct_low_unlit  unlit, not tone mapped (STRUCT_UNLIT): the tubes' light strips (three's toneMapped false)
+//   struct_low_line   unlit, tone mapped, blended (STRUCT_LINE): 1-px lines, the landmark bridges' suspenders
+//                     (realLandmarks.js bridgeHangers: LineBasicMaterial, opacity 0.7): emis rgb the colour, albedo.a the opacity
+//
+// INSTANCE RECORD (struct_low_inst; sampler `inst`, RGBA32F, 1 texel a record, 256 a row): (x, y, z, yaw) in the
+//   drawable's frame: the mesh turned by yaw about +y (three's setFromAxisAngle(up, yaw)), then moved to (x, y, z)
+// VERTEX ATTRIBUTES: position -> POSITION (FLOAT3); normal -> CUSTOM0 (FLOAT3, object space; not read by _unlit, _line);
+//   _vcol: CUSTOM1 (UBYTE4 normalized, or FLOAT4: rgb colour linear, a metalness); _tex: uv -> UV0 (FLOAT2)
+// VARIABLES: vOut (1 of 5: rgb the final display colour, fog applied); _tex / _det: vFogA (rgb T, w u), vFogB (rgb I,
+//   w v), vLa (rgb A), vLs (rgb S): 4 of 5
+// PARAMETERS: albedo float4 (rgb three's color, linear; a metalness), emis float4 (rgb three's emissive x intensity,
+//   a roughness; _unlit / _line: rgb the colour); _tex / _det: map sampler, uvT float4 (_tex: uv scale xy, offset zw:
+//   three's repeat / offset); gGlobals (SG_GLOBALS 1: sun, sky light, envLite, exposure, fog)
+// Metalness (the posts' 0.6, the rails' 0.8): the diffuse scaled by (1 - metalness) and the specular left at a
+//   dielectric's: no environment map at Low, judged by look against Classic.
+
+material {
+    name : struct_low,
+    shadingModel : unlit,
+    culling : none,
+    doubleSided : true,
+    depthWrite : ${STRUCT_DEPTHWRITE},
+    depthCulling : true,
+    blending : ${STRUCT_BLENDING},
+    vertexDomain : object,
+    flipUV : false,
+    instanced : ${STRUCT_INSTANCED},
+    requires : [ ${STRUCT_REQ} ],
+    variables : [
+        ${STRUCT_VARS}
+    ],
+    parameters : [
+        ${STRUCT_PARAMS}
+        { type : float4, name : emis, precision : high },
+        ${SG_GLOBALS_PARAM}
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+#define SG_GLOBALS 1
+#if STRUCT_INST
+#define SG_INSTANCE_TEXELS 1
+#define SG_INSTANCES materialParams_inst
+#include "include/sg_instances.glsl"
+#endif
+#include "include/fog_vertex.glsl"
+#include "include/light_vertex.glsl"
+#include "include/output.glsl"
+
+    void materialVertex(inout MaterialVertexInputs material) {
+#if STRUCT_INST
+        highp vec4 r = sgInstanceTexel(0);
+        float c = cos(r.w), s = sin(r.w);
+        highp vec3 p0 = getPosition().xyz;
+        highp vec3 p = vec3(p0.x * c + p0.z * s, p0.y, -p0.x * s + p0.z * c) + r.xyz;
+        material.worldPosition = mulMat4x4Float3(getWorldFromModelMatrix(), p);
+        vec3 n0 = getCustom0().xyz;
+        vec3 n = normalize(getWorldFromModelNormalMatrix() * vec3(n0.x * c + n0.z * s, n0.y, -n0.x * s + n0.z * c));
+#elif STRUCT_UNLIT || STRUCT_LINE
+        vec3 n = vec3(0.0, 1.0, 0.0);
+#else
+        vec3 n = normalize(getWorldFromModelNormalMatrix() * getCustom0().xyz);
+#endif
+        highp vec3 V = normalize(getWorldCameraPosition() - material.worldPosition.xyz);
+        highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
+        highp vec3 camU = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
+        highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
+        vec3 fogT, fogI;
+        fogVertex(wpU, camU, viewZ, fogT, fogI);
+        vec4 al = materialParams.albedo, em = materialParams.emis;
+#if STRUCT_UNLIT
+        material.vOut = vec4(srgbEncode(clamp(em.rgb, 0.0, 1.0)) * fogT + fogI, 1.0);
+#elif STRUCT_LINE
+        material.vOut = vec4(srgbEncode(acesFilmic(em.rgb)) * fogT + fogI, 1.0);
+#else
+        if (dot(n, V) < 0.0) n = -n; /* (double-sided: the face the camera sees) */
+        vec3 la, ls; standardFactors(n, V, em.a, la, ls);
+#if STRUCT_TEX || STRUCT_DET
+#if STRUCT_TEX
+        vec2 uv = material.uv0 * materialParams.uvT.xy + materialParams.uvT.zw;
+#else
+        vec2 uv = wpU.xz / 3.0;
+#endif
+        material.vFogA = vec4(fogT, uv.x);
+        material.vFogB = vec4(fogI, uv.y);
+        material.vLa = vec4(al.rgb * (1.0 - al.a) * la, 0.0);
+        material.vLs = vec4(ls + em.rgb, 0.0);
+#else
+#if STRUCT_VCOL
+        vec4 vc = getCustom1();
+        vec3 alb = al.rgb * vc.rgb * (1.0 - vc.a);
+#else
+        vec3 alb = al.rgb * (1.0 - al.a);
+#endif
+        material.vOut = vec4(srgbEncode(acesFilmic(alb * la + ls + em.rgb)) * fogT + fogI, 1.0);
+#endif
+#endif
+    }
+}
+
+fragment {
+    precision highp float;
+#if STRUCT_TEX || STRUCT_DET
+#define SG_GLOBALS 1
+#include "include/output.glsl"
+#endif
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+#if STRUCT_TEX || STRUCT_DET
+        vec3 t = texture(materialParams_map, vec2(variable_vFogA.w, variable_vFogB.w)).rgb;
+#if STRUCT_DET
+        t = vec3(0.55 + 0.9 * dot(t, vec3(0.333)));
+#endif
+        material.baseColor = vec4(srgbEncode(acesFilmic(t * variable_vLa.rgb + variable_vLs.rgb)) * variable_vFogA.rgb + variable_vFogB.rgb, 1.0);
+#elif STRUCT_LINE
+        float a = materialParams.albedo.a;
+        material.baseColor = vec4(variable_vOut.rgb * a, a); /* (three's NormalBlending, premultiplied: Filament's transparent) */
+#else
+        material.baseColor = vec4(variable_vOut.rgb, 1.0);
+#endif
+    }
+}

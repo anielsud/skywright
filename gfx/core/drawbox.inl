@@ -185,10 +185,12 @@ void drawBoxDrop(Drawable& d) {
 }
 
 int opDrawBox(const uint8_t* p, uint32_t size) {
-    SgDrawBox h; if (size != sizeof h) return fail(SG_E_RECORD, 0, "DRAW_BOX: size %u (want %u)", size, (unsigned)sizeof h); memcpy(&h, p, sizeof h);
+    SgDrawBox h; if (size != sizeof h && size != sizeof h + 4) return fail(SG_E_RECORD, 0, "DRAW_BOX: size %u (want %u, or %u with SG_BOX_FAR)", size, (unsigned)sizeof h, (unsigned)sizeof h + 4); memcpy(&h, p, sizeof h);
     Drawable* d = C->drawables.get(h.drawable);
     if (!d) return fail(SG_E_DEAD, h.drawable, "DRAW_BOX: drawable %u not live", h.drawable);
-    if (h.flags & ~(SG_BOX_CULL | SG_BOX_NEAR_FIRST)) return fail(SG_E_VALUE, h.drawable, "DRAW_BOX: flags 0x%x", h.flags);
+    if (h.flags & ~(SG_BOX_CULL | SG_BOX_NEAR_FIRST | SG_BOX_FAR)) return fail(SG_E_VALUE, h.drawable, "DRAW_BOX: flags 0x%x", h.flags);
+    if (((h.flags & SG_BOX_FAR) != 0) != (size == sizeof h + 4)) return fail(SG_E_RECORD, h.drawable, "DRAW_BOX: size %u with flags 0x%x (SG_BOX_FAR: 36 bytes, else 32)", size, h.flags);
+    float far = 0; if (h.flags & SG_BOX_FAR) { memcpy(&far, p + sizeof h, 4); if (!(h.flags & SG_BOX_CULL) || !std::isfinite(far) || far <= 0) return fail(SG_E_VALUE, h.drawable, "DRAW_BOX: SG_BOX_FAR needs SG_BOX_CULL and a far > 0"); }
     for (int k = 0; k < 3; k++)
         if (!std::isfinite(h.min[k]) || !std::isfinite(h.max[k]) || h.min[k] > h.max[k]) return fail(SG_E_VALUE, h.drawable, "DRAW_BOX: box axis %d not finite or min > max", k);
     auto& rm = C->engine->getRenderableManager(); auto ri = rm.getInstance(d->e);
@@ -203,7 +205,7 @@ int opDrawBox(const uint8_t* p, uint32_t size) {
         return SG_OK;
     }
     if (!was) { d->boxIndex = (uint32_t)gBoxed.size(); gBoxed.push_back(h.drawable); }
-    d->boxFlags = uint8_t(h.flags);
+    d->boxFlags = uint8_t(h.flags); d->boxFar = far;
     memcpy(d->box, h.min, 12); memcpy(d->box + 3, h.max, 12);
     if ((was & SG_BOX_NEAR_FIRST) && !(h.flags & SG_BOX_NEAR_FIRST)) rm.setPriority(ri, uint8_t(d->order & 7));
     if (!(h.flags & SG_BOX_CULL) && d->culled) { d->culled = false; applyLayerMask(*d); }
@@ -221,7 +223,11 @@ void drawBoxFrame() {
         const float* b = d.box;
         if (d.boxFlags & SG_BOX_CULL) {
             const Box box = Box().set(float3(b[0], b[1], b[2]), float3(b[3], b[4], b[5]));
-            const bool out = !frustum.intersects(box);
+            bool out = !frustum.intersects(box);
+            if (!out && d.boxFar > 0) { /* (SG_BOX_FAR: past its draw distance, horizontally) */
+                const double dx = std::max({ double(b[0]) - cam.x, 0.0, cam.x - double(b[3]) }), dz = std::max({ double(b[2]) - cam.z, 0.0, cam.z - double(b[5]) });
+                out = dx * dx + dz * dz > double(d.boxFar) * d.boxFar;
+            }
             if (out != d.culled) { d.culled = out; applyLayerMask(d); }
         }
         if ((d.boxFlags & SG_BOX_NEAR_FIRST) && !(d.boxFlags & SG_BOX_CULL) && d.visible && !d.culled) { /* (the rings; ranked: drawBoxRank) */ /* (occluded or not: the occlusion pass comes after) */

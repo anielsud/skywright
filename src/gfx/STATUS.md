@@ -54,7 +54,8 @@ every one also met them in the all-together shots wherever those passed.
 | `world.sky` | P5a | ported (not the planet below the horizon from high up) | all four |
 | `frame.globals` | P1 | ported (no drawables) | n/a |
 | `world.terrain`, `world.patch`, `world.detail`, `world.tiles.group`, `farfield` | P1 | ported | all four |
-| `world.layout.group` | P3 | partly: ground, streets, pavements, cliff chunks; not walls, railways, portals | all four (Lauterbrunnen after the cliff-group spec fix) |
+| `world.layout.group` | P3 | partly: ground, streets, pavements, cliff chunks (walls and railways: `world.layout.structures`) | all four (Lauterbrunnen after the cliff-group spec fix) |
+| `world.roadGroup.structures`, `world.towns.bridges`, `world.layout.structures` | P3 | road structures (#642, [notes](layers/notes/road-structures.md)): bridges, tubes, portals, street lamps (posts and glow), New York's landmark bridges at Low, the layout's retaining walls and railways; not the road ribbons of `world.roadGroup` | nyc (quick sweep, noon: MAD 0.003-0.043 alone at cruise, street, harbour); Lauterbrunnen by pictures only |
 | `world.towns.city`, `.far`, `.sky`, `.furn`, `farCity` | P2, P2b | partly: no relief, signs, destruction, interiors (Medium up anyway) | all four; `world.towns.city` fails only at the NYC cruise pose (open fault 4) |
 | `world.water` | P5b | ported (with shore, layout water, lakes) | all four |
 | `world.clouds.mesh`, `world.deck` | P5b | ported (not the from-space height fog above ~6 km) | all four |
@@ -175,9 +176,8 @@ nothing for them at Low:
 
 | Owner | What | Maps |
 |---|---|---|
-| `world.roadGroup` | the road network's own meshes (bridges and viaducts, tunnels, street lamps: P3's remainder) | all |
-| `world.towns.group` (the parts no layer names) | landmarks, rails and the rest beside the city's buildings (P2 parts) | all |
-| `world.layout.cliffGroup`, `world.layout.group` (walls, rails, portals) | retaining walls, railways, tunnel portals (layout.md) | all |
+| `world.roadGroup` (the ribbons) | the road network's tarmac, shoulders, pavements and kerbs, the decks' and tubes' carriageway, paths, plazas and skirts where the baked layout does not draw them (at NYC Low the roads outside its chunks; on islands most roads). Its bridges, tubes and lamps: `world.roadGroup.structures` | all |
+| `world.towns.group` (the parts no layer names) | the Statue of Liberty and the other landmarks, rails and the rest beside the city's buildings (P2 parts). The Low landmark bridges: `world.towns.bridges` | all |
 | `world.destruct.group` | destruction effects and debris (P9) | all |
 | `F.sonic.plasma`, `F.sonic.ringWarm`, `F.sonic.vapour` | sonic and heat effects (P9) | all |
 | `world.space.sheet` | the planet from high up (space.js) | all |
