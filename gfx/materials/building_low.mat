@@ -37,6 +37,16 @@
 //   BLDG_NIGHT_HASH    a VISUAL TRADE: the lit-rooms model's hashes without sin (a different pattern of lit windows)
 //   BLDG_NIGHT_TEX     a VISUAL TRADE: the lit-rooms model's ten hashes from four texels of a noise table (nTex, declared
 //                      by the BLDG_INST_PARAMS template of those outputs only)
+//   From the composed facade bench (#642 facade composed, `serve.py --bench composed`), candidates only:
+//   BLDG_COMP_NOSHOP   a composed code without the shop flag (2): the shop colours and the awning compiled out (exact for
+//                      those codes: the layer would draw each class's triangles in a range of their own)
+//   BLDG_COMP_NOCORN   a composed code without the cornice flag (16): the cornice's profile and the shade under it out
+//   BLDG_COMP_TOP      a composed code with no ground floor, band or door (gH 0, band 0, not doorUp: a rear wall's parapet
+//                      line only): the top-line test alone
+//   BLDG_PIECE         with BLDG_PLAIN: a piece of a composed wall the build side cut at the composed path's boundaries,
+//                      written with the sub-code and tint it draws; vAtl.w carries its ground-floor word (the v rescale
+//                      and the shade under the band). One program for every piece that needs neither shop colours, awning
+//                      nor cornice (those stay composed)
 // Snapshot programs -> outputs: bldg6ql2f = FACADE_INSTANCED + BLDG_DAMAGE + BLDG_DATA_TEXTURE (building_low_fdd),
 // bldg6qls2 = none (building_low), bldg6qls2f = FACADE_INSTANCED (building_low_f); and (#642 P2: the merged walls' cut-out twin,
 // not in the snapshot) bldg6ql2 = BLDG_DAMAGE + BLDG_DATA_TEXTURE (building_low_dd).
@@ -305,6 +315,20 @@ fragment {
         vec2 dUx = dFdx(vMapUv), dUy = dFdy(vMapUv), dLx = vec2(dUx.x, dFdx(ly)), dLy = vec2(dUy.x, dFdy(ly));
         float fBand = -1.0, fTop = -1.0, fShade = 1.0, fCorn = 0.0, fAwn = 0.0, fFlood = 0.0; vec3 awnC = vec3(0.0);
         float fpB = max(max(length(dUx), length(dUy)), 1e-4);
+#if BLDG_PIECE
+        /* candidate (#642 facade composed): a piece of a composed wall, cut by the build side at the composed path's
+           boundaries and written with the sub-code that piece draws (atl.x) and its tint (colour); vAtl.w (the top line,
+           unused by a plain code) is the ground floor's word: 0 none, else gH * 20 + 256 if metric + 512 if a band sits
+           on it. A ground piece's v is the composed path's (max(ly, 0) / gH, its gradient from ly) and its top 0.35 m
+           shaded under the band, as there; selects, no branch */
+        {
+            float gw = floor(vAtl.w + 0.5), gH = mod(gw, 256.0) / 20.0, gs = mod(gw, 512.0) > 255.5 ? 1.0 / 3.0 : 1.0 / gH;
+            bool gp = gw > 0.5;
+            muv = gp ? vec2(vMapUv.x, max(ly, 0.0) * gs) : vMapUv;
+            dUx = gp ? dLx * vec2(1.0, gs) : dUx; dUy = gp ? dLy * vec2(1.0, gs) : dUy;
+            fShade = gw > 511.5 ? 1.0 - 0.4 * smoothstep(gH - 0.35, gH, ly) : 1.0;
+        }
+#endif
 #if BLDG_FLOOR
         {   /* diagnostic, not a program (#642 facade cost): the cheapest conceivable facade, its base atlas read and the
                lighting only (a composed code draws its code mod 64) */
@@ -323,6 +347,7 @@ fragment {
             float gH = f1.x / 20.0, bH = f1.y / 80.0, b0 = floor(vMapUv.x); int fl = int(f1.w + 0.5);
             float shopH = vAtl.y * 0.37 + ci;
             ci = f0.x; fFlood = float((fl & 64) != 0);
+#if !BLDG_COMP_TOP
             bool door0 = b0 == 0.0 && f0.z < 254.5, door2 = f1.z > 0.5 && f0.w < 254.5 && mod(b0, f1.z) < 0.5;
             if ((fl & 32) != 0 && door0 && vMapUv.y < 1.0) ci = f0.z;
             else if (ly < gH && gH > 0.0) {
@@ -330,18 +355,26 @@ fragment {
                 muv = vec2(vMapUv.x, max(ly, 0.0) * gs); dUx = dLx * vec2(1.0, gs); dUy = dLy * vec2(1.0, gs);
                 ci = f0.y;
                 if (door0) ci = f0.z; else if (door2) ci = f0.w;
+#if !BLDG_COMP_NOSHOP
                 if ((fl & 2) != 0) {
                     bTint = shopPal(bh1(vec2(shopH, floor((b0 + 1.0) / 3.0)))); float sk = floor((b0 + 1.0) / 3.0);
                     if (bh1(vec2(sk + 0.5, vAtl.y * 1.37 + 11.0)) < 0.45 && dot(toCam, toCam) > uProf.w) { fAwn = 1.0;
                         awnC = shopPal(bh1(vec2(sk, vAtl.y + 3.1))); }
-                } else if ((fl & 4) != 0) bTint = f3.rgb;
+                } else
+#endif
+                if ((fl & 4) != 0) bTint = f3.rgb;
                 if (bH > 0.0) fShade = 1.0 - 0.4 * smoothstep(gH - 0.35, gH, ly);
             }
             if (bH > 0.0 && ly >= gH && ly < gH + bH) { fBand = (ly - gH) / bH; ci = floor(f2.w * 255.0 + 0.5); bTint = (fl & 8) != 0 ? f2.rgb : vColor; }
+#endif
             float tv = vMapUv.y - vAtl.w;
             if (vAtl.w > 0.5 && tv > -0.12) {
+#if BLDG_COMP_NOCORN
+                if (tv >= 0.0) { ci = floor(f3.w * 255.0 + 0.5); fTop = tv; if ((fl & 8) != 0) bTint = f2.rgb; }
+#else
                 if (tv < 0.0) { if ((fl & 16) != 0) fShade *= 1.0 - 0.45 * smoothstep(-0.12, 0.0, tv); }
                 else { ci = floor(f3.w * 255.0 + 0.5); fTop = tv; fCorn = float((fl & 16) != 0); if ((fl & 8) != 0) bTint = f2.rgb; }
+#endif
             }
         }
 #endif

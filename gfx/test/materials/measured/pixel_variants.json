@@ -32,7 +32,8 @@
  "facade_p": [
   { "name": "building_low_pl", "output": "building_low_pl", "note": "plain codes only (BLDG_PLAIN): no composed-facade path, the per-code constants from the vertex stage, 1 read a pixel. Does the dormant composed path cost on a plain wall?" },
   { "name": "building_low_pl_day", "output": "building_low_pl_day", "note": "BLDG_PLAIN + BLDG_DAY: the shortest real candidate (473 instructions)" },
-  { "name": "building_low_floor", "output": "building_low_floor", "note": "diagnostic, NOT a program (BLDG_FLOOR): the base atlas read and the lighting only. The headroom: the cheapest conceivable facade" }
+  { "name": "building_low_floor", "output": "building_low_floor", "note": "diagnostic, NOT a program (BLDG_FLOOR): the base atlas read and the lighting only. The headroom: the cheapest conceivable facade" },
+  { "name": "building_low_pc_day", "output": "building_low_pc_day", "note": "the piece program on a plain wall (vAtl.w 0): what one program for plain walls and composed pieces would cost against building_low_pl_day" }
  ],
  "facade_n": [
   {"name": "building_low_dk", "output": "building_low_dk", "note": "full dark (BLDG_DARK): every uDark term folded to 1, exact while uDark >= 0.93 (22 h: 1). The mirror of _day: 1236 instructions against 1265"},
@@ -49,5 +50,23 @@
  "facade_ddn": [
   {"name": "building_low_dd_nc", "output": "building_low_dd_nc", "note": "the game's output for an undamaged cut-out wall at night (BLDG_NO_CARVE)"},
   {"name": "building_low_dd_nc_dk", "output": "building_low_dd_nc_dk", "note": "BLDG_NO_CARVE + BLDG_DARK"}
+ ],
+ "facade_u": [
+  {"name": "building_low_day", "output": "building_low_day", "note": "the game's output for a composed code by day (BLDG_DAY): the row to beat"},
+  {"name": "building_low_day_ns_nc", "output": "building_low_day_ns_nc", "note": "PER-CLASS OUTPUT: the composed path without shop colours, awning and cornice (BLDG_COMP_NOSHOP + BLDG_COMP_NOCORN, 685 instructions): exact for the glass towers' class. Do the dormant shop / cornice branches cost?"},
+  {"name": "building_low_pc_day", "output": "building_low_pc_day", "opts": {"pieces": true, "rest": "building_low_day"}, "note": "BUILD-SIDE CUT: the wall cut at the composed path's boundaries, every piece written with the sub-code and tint it draws and drawn with the piece program (BLDG_PLAIN + BLDG_PIECE + BLDG_DAY, 522 instructions, 1 read); pieces it cannot draw exactly (shop colours, awning, cornice) with building_low_day. Here one piece: the upper floors' code, i.e. a plain code"},
+  {"name": "building_low_pl_day_cut", "output": "building_low_pl_day", "opts": {"pieces": true, "plainOnly": true, "rest": "building_low_day"}, "note": "BUILD-SIDE CUT, plain only: the wall cut at the composed path's boundaries; the pieces a plain code draws exactly (the floors over the band, the parapet over a plain top line, a band) written with that code and drawn with the game's plain program building_low_pl_day; the ground floor, shops and cornices with building_low_day. No new program"}
+ ],
+ "facade_g72": [
+  {"name": "building_low_day", "output": "building_low_day", "note": "the game's output for a composed code by day (BLDG_DAY): the row to beat"},
+  {"name": "building_low_day_ns", "output": "building_low_day_ns", "note": "PER-CLASS OUTPUT: the composed path without shop colours and awning (BLDG_COMP_NOSHOP, 773 instructions): exact for every composed code without the shop flag"},
+  {"name": "building_low_pc_day", "output": "building_low_pc_day", "opts": {"pieces": true, "rest": "building_low_day"}, "note": "BUILD-SIDE CUT: the wall cut at the composed path's boundaries, every piece written with the sub-code and tint it draws and drawn with the piece program (BLDG_PLAIN + BLDG_PIECE + BLDG_DAY, 522 instructions, 1 read); pieces it cannot draw exactly (shop colours, awning, cornice) with building_low_day. Here the rusticated base, its door bay, the band and the floors over it"},
+  {"name": "building_low_pl_day_cut", "output": "building_low_pl_day", "opts": {"pieces": true, "plainOnly": true, "rest": "building_low_day"}, "note": "BUILD-SIDE CUT, plain only: the wall cut at the composed path's boundaries; the pieces a plain code draws exactly (the floors over the band, the parapet over a plain top line, a band) written with that code and drawn with the game's plain program building_low_pl_day; the ground floor, shops and cornices with building_low_day. No new program"}
+ ],
+ "facade_t69": [
+  {"name": "building_low_day", "output": "building_low_day", "note": "the game's output for a composed code by day (BLDG_DAY): the row to beat"},
+  {"name": "building_low_day_top", "output": "building_low_day_top", "note": "PER-CLASS OUTPUT: a top line only (BLDG_COMP_TOP + BLDG_COMP_NOCORN, 539 instructions): exact for a rear wall's parapet code (no ground floor, band, door or cornice)"},
+  {"name": "building_low_pc_day", "output": "building_low_pc_day", "opts": {"pieces": true, "rest": "building_low_day"}, "note": "BUILD-SIDE CUT: the wall cut at the composed path's boundaries, every piece written with the sub-code and tint it draws and drawn with the piece program (BLDG_PLAIN + BLDG_PIECE + BLDG_DAY, 522 instructions, 1 read); pieces it cannot draw exactly (shop colours, awning, cornice) with building_low_day. Here two pieces: the floors and the parapet over the top line, both plain codes"},
+  {"name": "building_low_pl_day_cut", "output": "building_low_pl_day", "opts": {"pieces": true, "plainOnly": true, "rest": "building_low_day"}, "note": "BUILD-SIDE CUT, plain only: the wall cut at the composed path's boundaries; the pieces a plain code draws exactly (the floors over the band, the parapet over a plain top line, a band) written with that code and drawn with the game's plain program building_low_pl_day; the ground floor, shops and cornices with building_low_day. No new program"}
  ]
 }

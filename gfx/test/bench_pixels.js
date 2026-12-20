@@ -334,6 +334,45 @@ const OWNED = {
 const KIND = { test_flat_opaque: 'flat', building_low: 'building', building_low_fdd: 'building', building_low_dd: 'building', building_low_cu: 'building', building_low_dd_cu: 'building', terrain_low: 'ground', terrain_low_rot: 'ground', terrain_low_layout: 'ground',
   street_low_walk: 'street', street_low_walkfade: 'street', street_low_tarmac: 'street', street_low_tarmac_loop: 'street' };
 const kindOf = (name) => KIND[name] || [['road_low', 'road'], ['terrain_low', 'ground'], ['street_low', 'street'], ['building_low', 'building']].find(([p]) => name.startsWith(p))?.[1] || null;
+/* the build side's cut of a composed wall (#642 facade composed, candidate BLDG_PIECE): the screen quad cut at the
+   boundaries the composed path tests (ly = gH, gH + band; tv = -0.12, 0 with a top line; the bay lines in the ground floor
+   and v = 1 where it has doors), each piece written with the sub-code and tint the composed path gives it there and, in
+   the ground floor, its word in atl.w (gH * 20 + 256 metric + 512 a band over it). A piece the piece program cannot draw
+   exactly (shop colours or awning, a cornice or the shade under it, a tint other than the building's on a glass code)
+   keeps the composed code and is drawn with opts.rest. Returns [{ A, piece }] over polygons (fans) */
+function composedPieces(S, A, T, plainOnly = false) {
+  const F = T[S.textures.tFacU], c = Math.round(A.atl[0][0]), word = (k) => { const x = F.data[c * F.w * 4 + k] >>> 0; return [x & 255, (x >>> 8) & 255, (x >>> 16) & 255, x >>> 24]; };
+  const [f0, f1, f2, f3] = [0, 1, 2, 3].map(word), gH = f1[0] / 20, bH = f1[1] / 80, fl = f1[3], cp = S.uniforms['uCP[0]'] || [];
+  const top = A.atl[0][3] > 0.5, doors = f0[2] < 255 && !(fl & 2); /* (a shop's ground floor stays composed whole: no cut for its doors) */
+  const ly = (q) => q.atl[2] / 4 - 4, tv = (q) => q.uv[1] - q.atl[3];
+  let polys = [[0, 1, 2, 3].map((i) => Object.fromEntries(Object.keys(A).map((k) => [k, A[k][i].slice()])))];
+  const cut = (P, f, x) => { const a = [], b = []; let any = false;
+    for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length], dp = f(p) - x, dq = f(q) - x;
+      if (dp <= 0) a.push(p); if (dp >= 0) b.push(p);
+      if ((dp < 0 && dq > 0) || (dp > 0 && dq < 0)) { any = true; const s = dp / (dp - dq), m = {}; for (const k in p) m[k] = p[k].map((v, j) => v + s * (q[k][j] - v)); a.push(m); b.push(m); } }
+    return any ? [a, b].filter((r) => r.length >= 3) : [P]; };
+  const cuts = [];
+  if (gH > 0) cuts.push([ly, gH]); if (bH > 0) cuts.push([ly, gH + bH]);
+  if (top) cuts.push([tv, -0.12], [tv, 0]);
+  for (const [f, x] of cuts) polys = polys.flatMap((P) => cut(P, f, x));
+  if (doors) { /* (bay 0's lines, u = 0 and 1, in the ground floor; doorUp: and v = 1) */
+    const u = (q) => q.uv[0], vv = (q) => q.uv[1];
+    polys = polys.flatMap((P) => { if (Math.min(...P.map(ly)) >= gH && !(fl & 32)) return [P]; const Q = (fl & 32) ? cut(P, vv, 1) : [P]; return Q.flatMap((R) => cut(R, u, 0)).flatMap((R) => cut(R, u, 1)); });
+  }
+  return polys.map((P) => {
+    const m = {}; for (const k in P[0]) m[k] = P[0][k].map((_, j) => P.reduce((s, q) => s + q[k][j], 0) / P.length);
+    const L = ly(m), b0 = Math.floor(m.uv[0]), md = (x, y) => x - y * Math.floor(x / y), door0 = b0 === 0 && f0[2] < 254.5, door2 = f1[2] > 0.5 && f0[3] < 254.5 && md(b0, f1[2]) < 0.5;
+    let sub = f0[0], tint = null, gw = 0, ok = true;
+    if ((fl & 32) && door0 && m.uv[1] < 1) sub = f0[2];
+    else if (L < gH && gH > 0) { sub = door0 ? f0[2] : door2 ? f0[3] : f0[1]; gw = f1[0] + ((fl & 1) ? 256 : 0) + (bH > 0 ? 512 : 0); if (fl & 2) ok = false; else if (fl & 4) tint = f3.slice(0, 3); }
+    if (bH > 0 && L >= gH && L < gH + bH) { sub = f2[3]; tint = (fl & 8) ? f2.slice(0, 3) : null; gw = 0; }
+    const t = tv(m);
+    if (top && t > -0.12) { if (t < 0) { if (fl & 16) ok = false; } else { sub = f3[3]; gw = 0; if (fl & 16) ok = false; if (fl & 8) tint = f2.slice(0, 3); } }
+    if (tint && (cp[sub]?.[2] ?? 0) > 3.5) ok = false;
+    if (!ok || (plainOnly && gw > 0)) return { P, piece: false }; /* (plainOnly: a ground-floor piece needs BLDG_PIECE) */
+    return { P: P.map((q) => ({ ...q, atl: [sub, q.atl[1], q.atl[2], gw], ...(tint ? { color: tint.map((x) => x / 255) } : {}) })), piece: true, sub };
+  });
+}
 /* bytes per vertex of an owned layout */
 const BPV = { f32x1: 4, f32x2: 8, f32x3: 12, f32x4: 16, i16x4: 8, u8x4: 4 };
 
@@ -342,7 +381,7 @@ const BPV = { f32x1: 4, f32x2: 8, f32x3: 12, f32x4: 16, i16x4: 8, u8x4: 4 };
 
 export async function runPixels(Q, { log, done }) {
   const ROUNDS = +Q.get('rounds') || 3, SECS = +Q.get('secs') || 1, KMAX = +Q.get('kmax') || 256, WARM = Q.get('warm') != null ? +Q.get('warm') : 120, SCALE = +Q.get('scale') || 1;
-  const POSE = Q.get('pose') || 'eye', ONLY = Q.get('only') ? Q.get('only').split(',') : null, VSEL = Q.get('variants') ? Q.get('variants').split(',') : null, DROP = Q.get('drop') ? Q.get('drop').split(',') : [];
+  const POSE = Q.get('pose') || 'eye', ONLY = Q.get('only') ? Q.get('only').split(',') : null, VSEL = Q.get('variants') ? Q.get('variants').split(',') : null, DROP = Q.get('drop') ? Q.get('drop').split(',') : [], XDROP = Q.get('xdrop') ? Q.get('xdrop').split(',') : [];
   const t0 = performance.now(), el = () => r2((performance.now() - t0) / 1000);
   const B = await (await fetch(SNAP + `bench_${POSE}.json`)).json().catch(() => { throw new Error(`gfx/test/materials/snapshot/bench_${POSE}.json missing: run gfx/test/materials/tools/bench_surfaces.py (and export_slice.py first)`); });
   let cfg = {}; try { cfg = await (await fetch('materials/measured/pixel_variants.json')).json(); } catch { /* (no candidates) */ }
@@ -378,7 +417,20 @@ export async function runPixels(Q, { log, done }) {
     if (ONLY.includes('facade_pn')) surfaces.push({ ...fac, name: 'facade_pn', label: `facade, a plain code (${base}), at night (${nightL})`, attrs: plain, uniforms: nightU(fac.uniforms) });
     const dd = B.surfaces.find((x) => x.name === 'facade_dd');
     if (dd && ONLY.includes('facade_ddn')) surfaces.push({ ...dd, name: 'facade_ddn', label: `facade, cut-out twin, at night (${nightL})`, uniforms: nightU(dd.uniforms) });
-    const order = ['floor', 'facade', 'facade_p', 'facade_n', 'facade_pn', 'facade_dd', 'facade_ddn'];
+    /* composed samples (#642 facade composed): facade_g<code>, the same wall written with composed code <code> of the
+       snapshot's table and moved down (atl.z) so the view's centre is 1 m under the ground floor's top: ground floor, band
+       and the floors over them on screen (the facade sample itself shows the upper floors of code 85 only); facade_t<code>,
+       that code with its top line (atl.w) half a floor over the view's centre: the parapet / cornice line on screen */
+    if (ONLY.includes('facade_u')) surfaces.push({ ...fac, name: 'facade_u', label: `facade, composed code ${c0}: its upper floors (the facade sample, with the composed candidates)` });
+    const mean = (a) => a.reduce((s, x) => s + x, 0) / a.length;
+    for (const nm of ONLY) {
+      const g = /^facade_([gt])(\d+)$/.exec(nm); if (!g) continue;
+      const code = +g[2], w1 = F.data[code * F.w * 4 + 1] >>> 0, gH = (w1 & 255) / 20, lyC = mean(fac.attrs.atl.values.map((v) => v[2])) / 4 - 4;
+      const dz = g[1] === 'g' ? -4 * (lyC - (gH - 1)) : 0, top = g[1] === 't' ? mean(fac.attrs.uv.values.map((v) => v[1])) + 0.5 : 0;
+      const atl = { ...fac.attrs.atl, values: fac.attrs.atl.values.map((v) => [code, v[1], v[2] + dz, g[1] === 't' ? top : v[3]]) };
+      surfaces.push({ ...fac, name: nm, label: g[1] === 'g' ? `facade, composed code ${code}: its ground floor (gH ${gH} m) and band in view` : `facade, composed code ${code}: its top line in view`, attrs: { ...fac.attrs, atl } });
+    }
+    const order = ['floor', 'facade', 'facade_u', 'facade_p', 'facade_n', 'facade_pn', 'facade_dd', 'facade_ddn'];
     surfaces.sort((a, b) => (order.includes(a.name) ? order.indexOf(a.name) : 9) - (order.includes(b.name) ? order.indexOf(b.name) : 9));
   }
   const CL = classicGL(cvA), glA = CL.gl;
@@ -399,10 +451,26 @@ export async function runPixels(Q, { log, done }) {
     const variants = [{ name: 'classic', label: `Classic (${S.family})`, renderer: 'A' }];
     const owned = [...S.owned.map((o) => ({ name: o, output: o })), ...((cfg[S.name] || []).map((v) => ({ ...v, candidate: true })))];
     for (const o of owned) variants.push({ ...o, label: o.name, renderer: 'B' });
-    const sel = variants.filter((v) => v.renderer === 'A' || ((!VSEL || VSEL.some((x) => v.name.includes(x))) && !DROP.some((x) => v.name.includes(x))));
+    const sel = variants.filter((v) => v.renderer === 'A' || ((!VSEL || VSEL.some((x) => v.name.includes(x))) && !DROP.some((x) => v.name.includes(x)) && !XDROP.includes(v.name)));
     const row = { S, VW, variants: sel };
     for (const v of sel) {
       if (v.renderer === 'A') { v.draw = CL.surface(B, S, T, VW); v.bytesPerVertex = S.classicBytesPerVertex; continue; }
+      if (v.opts?.pieces) { /* (the build side's cut of the composed wall: a drawable per piece, a copy = every piece once) */
+        const parts = composedPieces(S, A, T, !!v.opts.plainOnly), inst = {};
+        const miOf = async (out) => (inst[out] ||= (async () => { const mi = gfx.createInstance(await mat(out)); gfx.setState(mi, { cull: 'none', depthWrite: false, depthTest: false }); return mi; })());
+        const meshes = [];
+        for (const { P, piece } of parts) {
+          const mi = await miOf(piece ? v.output : v.opts.rest), PA = Object.fromEntries(Object.keys(P[0]).map((k) => [k, P.map((q) => q[k])]));
+          const L = OWNED.building(S, PA, kit, gfx, mi, {}), n = P.length, idx = []; for (let i = 1; i + 1 < n; i++) idx.push(0, i, i + 1);
+          v.bytesPerVertex = L.attrs.reduce((s, a) => s + BPV[a[1]], 0);
+          meshes.push([gfx.createMesh({ vertexCount: n, indexCount: idx.length, attributes: L.attrs.map(([slot, type], i) => ({ slot, type, buffer: i, offset: 0, stride: 0, normalized: type === 'i16x4' })),
+            buffers: L.attrs.map(([, type, vals]) => new Uint8Array((type === 'i16x4' ? new Int16Array(vals) : new Float32Array(vals)).buffer)), indices: new Uint16Array(idx), aabb: { center: [0, 0, 0], half: [1e4, 1e4, 1e4] } }), mi]);
+        }
+        v.pieces = { parts: parts.length, piece: parts.filter((p) => p.piece).length, subs: parts.map((p) => (p.piece ? p.sub : 'rest')), triangles: parts.reduce((s, p) => s + p.P.length - 2, 0) };
+        const pool = [];
+        v.setK = (K) => { while (pool.length < K) pool.push(meshes.map(([mesh, mi]) => gfx.createDrawable({ mesh, mi, culling: false, hidden: true }))); const on = pool.slice(0, K).flat(), off = pool.slice(K).flat(); if (off.length) gfx.visibility(off, false); if (on.length) gfx.visibility(on, true); };
+        continue;
+      }
       const m = await mat(v.output, v.path), mi = gfx.createInstance(m); gfx.setState(mi, { cull: 'none', depthWrite: false, depthTest: false });
       const k = kindOf(v.output); if (!k) throw new Error(`${v.output}: no binding`);
       const L = OWNED[k](S, A, kit, gfx, mi, v.opts || {});
@@ -484,7 +552,7 @@ export async function runPixels(Q, { log, done }) {
     for (const v of V) {
       const s = sum(res[v.name]);
       out.push({ pose: POSE, label: S.name + '_' + v.name, surface: S.name, surfaceLabel: S.label, family: S.family, variant: v.name, renderer: v.renderer === 'A' ? 'Classic (three r170 program)' : 'New (render core)', output: v.output || null,
-        candidate: !!v.candidate, note: v.note || null, K, framesPerMeasurement: v.nf, search, ...s, vsClassic: r4(s.msPerCopy / cl.msPerCopy), baselineBefore: b0, baselineAfter: b1,
+        candidate: !!v.candidate, note: v.note || null, pieces: v.pieces || null, K, framesPerMeasurement: v.nf, search, ...s, vsClassic: r4(s.msPerCopy / cl.msPerCopy), baselineBefore: b0, baselineAfter: b1,
         state: stateOf(Math.max(b0, b1)), stateNote: Math.abs(b1 - b0) / b0 > 0.1 ? 'baseline moved over the row' : '', bytesPerVertex: v.bytesPerVertex, static: stat[v.output || ('game:' + S.family)] || null });
     }
   }

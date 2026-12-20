@@ -320,6 +320,41 @@ the per-building hashes in the vertex stage (no free variable, and packing them 
 per-triangle split of lit windows from dark wall (windows are texels of the atlas, not triangles); `mediump` locals
 (matc drops a `mediump` written on a local: none reach the driver).
 
+**Composed walls by day** (#642 facade composed, tablet-pending: `serve.py --bench composed`). What a composed code (>= 64,
+`src/facades.js` Facades) does per pixel: from the four words (vertex stage, `tFacU`) it picks a sub-code by the pixel's height
+over the floor (ly) and bay: the ground floor (`ly < gH`, its v rescaled to the storey, a door in bay 0 or every `every` bays, a
+shop's colours and awning by three-bay group: three `sin` hashes), the band (`gH <= ly < gH + band`, its own tint), the top
+line (`v >= atl.w`, the parapet code; with a cornice its profile, and a shade under it), else the upper floors; then everything
+a plain code does, with the sub-code's four constants read per pixel (`codes`, `tAvg`). On screen (`tools/gfx/facade_codes.py`:
+an ID render of the merged walls in Classic at the diagnostics' poses A, B and route times 6 s, 45 s, 1920 x 934), the merged
+walls are 71-88% of the screen and composed codes 82-96% of them (48 distinct codes); by class of program, glass towers' lobby
+49% of the walls, rusticated base 14%, shopfront 13%, plain codes 10%, programs equal to their upper code (no ground floor,
+band, door or other top: rear walls) 9%, ground floor + door 3%, upper + top line 2%. **97-99% of the composed pixels take the
+upper-floor sub-path**: the code a plain wall would draw, through the composed program (ground floors, bands, parapets and
+cornices are the remaining 1-3%: all walls are seen from the air). The candidates (exact = the same picture as `building_low`
+on the bench, Mac; "near" = 1/255 on a few pixels):
+
+| Output / row | What it tests | Instr | Reads | Branches | Layer / build side to adopt |
+|---|---|---|---|---|---|
+| `building_low_day` (the game's) | - | 956 | 5 | 49 | - |
+| `_day_ns` | per class: no shop colours / awning (BLDG_COMP_NOSHOP), exact for every non-shop code | 773 | 5 | 29 | the composed range split by class (shop / not): one more draw per record |
+| `_day_ns_nc` | and no cornice (BLDG_COMP_NOCORN): the glass towers' class | 685 | 5 | 24 | a range per class |
+| `_day_top` | a top line only (BLDG_COMP_TOP): rear walls with a parapet | 539 | 5 | 11 | a range per class |
+| `_pl_day_cut` (bench row: `building_low_pl_day` on pieces) | the build side cuts each composed quad at gH + band and the top line and writes the floors over them (and a plain parapet, a band) as plain codes: drawn with the game's `_pl_day` (473); ground floors, shops, cornices stay composed | 473 / 956 | 1 / 5 | 7 / 49 | the cut (merged walls' builder or the layer's record split), no new program |
+| `_pc_day` | the same cut with every piece but shops and cornices plain: the piece program (BLDG_PIECE: the ground floor's v rescale and shade from vAtl.w) | 522 | 1 | 12 | the cut and a piece program range |
+| `_floor` (diagnostic) | the headroom | 126 | 1 | 0 | - |
+
+Pictures (bench, Mac, against `building_low`): the per-class outputs and a single-piece cut are near (11-17 pixels at 1/255,
+as `_day` itself). **The cut is not exact** wherever it adds corners (facade_g72, facade_t69: 230-265 k of 772 k pixels
+differ, nearly all by 1-2/255, MAD 0.15-0.20; a few hundred pixels on the cut lines by up to 163-200, where a pixel takes the
+other side's sub-code). The same counts with the ground floor drawn composed (`_pl_day_cut`) as with the piece program
+(`_pc_day`): the cut itself, not the programs, moves them; the cause (per-vertex values such as the fog evaluated at the new
+corners, or the corners' rounding) is not isolated. The cut's growth (`facade_codes.py`, counted only on the merged walls whose
+arrays the page still holds: 10-42 of 86-99 at the four poses): composed triangles x3.2-3.5 at the bands and top lines, x3.6-4.9
+with bay 0's door lines; all merged-wall triangles x2.1-2.3. Free and exact on its own: a program equal to its upper code
+(9% of the walls; codes 75, 76 on screen, not floodlit) written as that plain code by the build side: no cut, no new program,
+those walls move from `_day` to `_pl_day`.
+
 ## Variants
 
 Compile-time only. A source's `#if FLAG` switches are listed per output in `materials.json`. The bake script passes
