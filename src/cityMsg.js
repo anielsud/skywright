@@ -7,7 +7,7 @@ export function packWriter(M, tr, extra = {}) {
   const n = M.n, o = { ...extra, cx: M.cx, cz: M.cz, n, ni: M.ni, lni: M.lni, late: M.late, seed: M.seed, yg: M.yg, top: M.top,
     pos: M.pos.slice(0, n * 3), nor: M.nor.slice(0, n * 3), uv: M.uv.slice(0, n * 2), col: M.col.slice(0, n * 3), atl: M.atl.slice(0, n * 4), idx: M.idx.slice(0, M.ni), lidx: M.lidx.slice(0, M.lni) };
   tr.push(o.pos.buffer, o.nor.buffer, o.uv.buffer, o.col.buffer, o.atl.buffer, o.idx.buffer, o.lidx.buffer);
-  if (M.xs) { o.xs = M.xs.slice(0, n * 4); o.cutN = M.cutN; tr.push(o.xs.buffer); } /* (New mode's wall cut: cityBuild.js MeshW.cutWall) */
+  if (M.sh) { o.sh = M.sh.slice(0, n); o.cutN = M.cutN; tr.push(o.sh.buffer); } /* (New mode's wall cut: cityBuild.js MeshW.cutWall) */
   if (M.rd) o.rd = M.rd; // (its buildings' relief, as building() kept it: realCity.js relStream)
   return o;
 }

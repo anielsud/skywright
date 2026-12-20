@@ -32,9 +32,9 @@
 //     layout's tarmac meshes): what the marked roads cost in all, the bound on the road split's trade (#680, #642's
 //     budget count); New: B with the near split off (B no split: src/gfx/layers/buildings.js NEAR_SPLIT, the core's
 //     DRAW_PARTS; #642 near split) and pose C (2 s along the route, where the camera's own cell wasted the most: 1.1
-//     screens of facade) as it is and with the split off (C no split); New, at B and C: the wall cut's plain pieces drawn with
-//     the composed program again (B / C cut, composed program: buildings.js FACADE.comp; the same triangles, the old shader:
-//     the cut's shader saving apart from its triangle cost, #642 facade cut); New: A and B on the ground programs before the
+//     screens of facade) as it is and with the split off (C no split); New, at B and C: the wall cut's pieces drawn with
+//     the programs before facade_lean (B / C today's programs: buildings.js FACADE.old; building_low_pl* and building_low* by
+//     day / night, the same triangles: facade_lean's saving on the tablet, #642 facade lean adopt); New: A and B on the ground programs before the
 //     lean ones (A old ground, B old ground: src/gfx/layers/groundKit.js GROUND.old, #642 ground adopt); then the route leg. ('A freeze all', 'A ground first' and 'B centre order' are settled and gone:
 //     their switches, FREEZE and reorder, stay for a later row.)
 // Dropped to keep the run near 8 minutes (each settled on the tablet already): the quarter canvas, freezing traffic /
@@ -70,13 +70,13 @@ const FREEZE = { all: null };
    order), route (s of the route), split (false: the near split off, buildings.js NEAR_SPLIT), ground ('old': New's ground
    layers on the programs before #642 ground adopt, groundKit.js GROUND.old: what the lean ground programs save)) */
 const EXPS = (pose, isNew) => [...Object.keys(GROUPS).map((g) => [`${pose} hide ${g}`, { hide: g }]), [`${pose} 1/2 px`, { canvas: 0.5 }],
-  ...(pose === 'B' ? [['B hide roads', { roads: false }], ...(isNew ? [['B no split', { split: false }], ['B cut, composed program', { comp: true }]] : [])] : []), ...(isNew ? [[`${pose} old ground`, { ground: 'old' }]] : [])];
+  ...(pose === 'B' ? [['B hide roads', { roads: false }], ...(isNew ? [['B no split', { split: false }], ['B today\'s programs', { old: true }]] : [])] : []), ...(isNew ? [[`${pose} old ground`, { ground: 'old' }]] : [])];
 function poseRows(pose, isNew) {
   const ex = EXPS(pose, isNew), out = [], b = () => [`${pose} base`, {}, true];
   for (let i = 0; i < ex.length; i += 2) { out.push(b()); out.push(...ex.slice(i, i + 2)); }
   out.push(b()); return out;
 }
-const C_ROWS = [['C base', {}, true], ['C no split', { split: false }], ['C base', {}, true], ['C cut, composed program', { comp: true }], ['C base', {}, true]]; /* (New: the near split at the route's 2 s pose; the wall cut's pieces drawn with the composed program again) */
+const C_ROWS = [['C base', {}, true], ['C no split', { split: false }], ['C base', {}, true], ['C today\'s programs', { old: true }], ['C base', {}, true]]; /* (New: the near split at the route's 2 s pose; the wall cut's pieces with the programs before facade_lean: FACADE.old) */
 export const PLAN = (isNew) => [...poseRows('A', isNew), ...poseRows('B', isNew), ...(isNew ? C_ROWS : []), ['route', { route: ROUTE_S }]];
 export const STEPS = PLAN(true).length + PLAN(false).length; /* (after the warm-up's rows) */
 
@@ -194,7 +194,7 @@ export async function experiments(x) {
       }
       if (set.ground === 'old' && isNew) { const G = await import('./gfx/layers/groundKit.js'); G.GROUND.old = true; undo.push(() => { G.GROUND.old = false; }); }
       if (set.split === false && isNew) { const B = await import('./gfx/layers/buildings.js'); B.NEAR_SPLIT.on = false; undo.push(() => { B.NEAR_SPLIT.on = true; }); }
-      if (set.comp && isNew) { const B = await import('./gfx/layers/buildings.js'); B.FACADE.comp = true; undo.push(() => { B.FACADE.comp = false; }); } /* (the wall cut's plain pieces with the composed program: the same triangles through the old shader, buildings.js FACADE.comp) */
+      if (set.old && isNew) { const B = await import('./gfx/layers/buildings.js'); B.FACADE.old = true; undo.push(() => { B.FACADE.old = false; }); } /* (the wall cut's pieces with the programs before facade_lean: the same triangles through building_low_pl* / building_low*, buildings.js FACADE.old) */
       if (set.order === 'centre' && isNew) { const B = await import('./gfx/layers/buildings.js'); B.NEAR_FIRST.on = false; undo.push(() => { B.NEAR_FIRST.on = true; }); }
       else if (set.order && isNew) undo.push(reorder(g, set.order));
       if (set.route) { fly.t0 = F.t; fly.mode = 'run'; }

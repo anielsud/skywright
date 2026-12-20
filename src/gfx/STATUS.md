@@ -885,3 +885,54 @@ poses A, B and the route's 2 s as C):
 - **Inferred tablet saving** (composed fragments moved to the plain program x the bench's ms a screen; not measured): by day
   ~2-3 ms at A and B, ~2 at C; at night ~10-11 at A and B, ~9-10 at C. Against it, the triangles: the diagnostics' rows
   'B / C cut, composed program' read it on the tablet.
+
+### The lean facade in the game (#642 facade lean adopt, 2026-12-20)
+
+New's buildings layer draws the walls with `facade_lean` (one output, day and night, one texture read, no branch): every
+undamaged solid geo's plain half with `facade_lean` (273 fragment instructions), its ground-floor pieces with
+`facade_lean_gf` (311); an undamaged geo with cut-out cells its plain half with `facade_lean_cut` (286, alpha test: none at
+NYC Low today); a damaged geo with `building_low_dd` as before; roof furniture, the far city and Classic unchanged. How:
+`gfx/materials/CONVENTIONS.md` "Adopted (#642 facade lean adopt)" (the cut, the atlas pass, the rule for building a wall
+cheaply, the vertex layout); the layer: `layers/notes/buildings.md` "The lean facade". The programs before stay as
+`FACADE.old` (the same triangles), which the diagnostics' 'B / C today's programs' rows time on the tablet.
+
+**Counts** (Mac, New, NYC Low, 1920 x 847 canvas, city loaded; before = origin/main at #694, the same poses;
+`tools/gfx/fragcount.py --poses A,B,C --route-times C=2`):
+
+| | A | B | C (route 2 s) |
+|---|---|---|---|
+| share of the city's wall fragments on `facade_lean*` | 0 -> 94.1% | 0 -> 94.1% | 0 -> 97.9% |
+| all fragments a pixel | 1.624 -> 1.596 | 1.261 -> 1.248 | 1.205 -> 1.193 |
+| wall draws (`_pl*` + composed -> lean + gf) | 41 + 60 -> 76 | 59 + 75 -> 112 | 48 + 64 -> 90 |
+
+(The rest of the city's fragments, 2-6%: the roof furniture's instanced pieces, `building_low_f`.)
+
+- **The cut** (every writer by B): 441,456 composed quads; 33,618 written over (a program equal to its upper code); 407,838
+  cut into 211,245 ground floors, 195,750 bands, 407,802 upper pieces and 97,703 top pieces (band-coloured parapets); 246,563
+  top lines drawn per pixel, 116,809 cornices; 1,331 floodlit walls now cut (their pieces carry the flood bit); 1,414 other
+  composed codes (roofs, crowns: `v()`) written as their upper code.
+- **GPU memory** (the city's meshes live at B): city vertices 197.4 -> 169.2 MB (4.93 M -> 5.29 M vertices at 40 -> 32 B:
+  CUSTOM3 gone), indices 93.9 -> 107.3, skyline 47.3 -> 53.0: **338.6 -> 329.5 MB, against 164 before the wall cut (#694):
+  not met.** What limits it: the pieces' triangles (city index lists 3.11 M -> 3.52 M triangles), held about 2.5 times in a
+  tall group's lists (its levels, then each cell's), u32 indices. Next, not done: the normal as two oct bytes in CUSTOM2 zw
+  in place of TANGENTS (-8 B a vertex: about -52 MB), the band drawn per pixel by `facade_lean_gf` (-4 vertices and 2
+  triangles a banded wall: about -25 MB with its index copies), the skyline's positions as int16 (-4 B a vertex).
+- **Worker:** city.tall 1,529 ms over 147 jobs (before: 1,813 in a run beside another game; #694 measured 1,298 alone): the
+  same within this Mac's noise; the writers keep 1 byte a vertex for the cut (was 8: `xs`).
+- **Static counts** (`shader_size.py`): `facade_lean` 273 / 1 read / 0 branches (the bench's 186 + the top line select +
+  the window's Fresnel per pixel: the vertex Fresnel read the glass light near the camera); `facade_lean_vf` (the Fresnel per
+  vertex, a bench row) 217.
+- **Inferred tablet saving** (not measured: the wall fragments on lean x the bench's ms a screen; the bench timed the 186-
+  instruction version): by day today's plain pieces `_pl_day` ~7.8 ms a screen against lean 4.2-5.5: about 2.5-3.5 ms a frame
+  at A and B (1.05-1.18 screens of wall), less whatever the per-pixel Fresnel and top line add (bench rows `facade_lean` vs
+  `facade_lean_vf`); at night `_pl` / `_pl_dk` 11-12.5 against 4.9-5.4: about 6-8 ms a frame. To confirm: `serve.py --bench
+  lean` (new rows `facade_lean_vf`, `_cut`, `_gf`) and the diagnostics' 'B / C today's programs' rows.
+- **Parity tools:** `lod_parity` IDENTICAL (Low full; Medium / High / Ultra short, 0 core errors), `occlusion_parity`
+  IDENTICAL. `parity_all.py --quick`: the city layers and ALL fail against Classic, as expected (cruise ALL MAD 13.7, 34.5%
+  of pixels over 8; street 12.6 / 36.6%; harbour 1.2 / 3.2%; world.towns.city.far 0.3-5.1, .sky 0.9-1.1): the lean facade is
+  a new picture, not a port. Proposal (PR): judge the lean facade New against New (accepted reference pictures per pose and
+  time), keep Classic parity for every other layer.
+- **Pictures** (New before | after | diff x4, 4 times x 5 route poses + a damaged building): what changed is listed in the
+  PR; in short, by day the walls are a little brighter (mean +4-12 of 255) and the windows of mid-distance stone towers
+  less crisp; at dusk and night the lit windows are another pattern (MAD 10-37 of 255) of about the same brightness, offices
+  whiter than homes; the band's and cornice's mouldings and the shops' awnings are gone (flat colour and a shade).
