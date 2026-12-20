@@ -7,7 +7,7 @@
 // rain streaks, splash dirt at the base of walls and moss/soot on roofs.
 import * as THREE from 'three';
 import { FOG, LEAN_U } from './shaders.js';
-import { C, NCELL, NFAC, FAC_DATA, facade, facadeSpec, floodlit, linHex, tierCells, TIER, LY0, LYS, onFacade } from './facades.js';
+import { C, NCELL, NFAC, FAC_DATA, facade, facadeSpec, facadeWords, floodlit, linHex, tierCells, TIER, LY0, LYS, onFacade } from './facades.js';
 export { C, facade, facadeSpec, floodlit, linHex, tierCells, TIER, LY0, LYS };
 
 // ---------------- atlas layout ----------------
@@ -1070,6 +1070,7 @@ export class Builder {
   wall(ax, az, bx, bz, y0, y1, cell, col, bay = 3, fl = 3, u0 = 0, yf = 0) {
     if (facadeSpec(cell)?.gH > 0 && y1 > 56 && y0 < 54) { this.wall(ax, az, bx, bz, y0, 55, cell, col, bay, fl, u0, yf); this.wall(ax, az, bx, bz, 55, y1, cell, col, bay, fl, u0, yf); return; } // (atl.z stops 60 m up: LY0)
     const L = Math.hypot(bx - ax, bz - az), nb = Math.max(1, Math.round(L / bay)), v0 = (y0 - yf) / fl, v1 = (y1 - yf) / fl;
+    if (this.leanCut && cell >= NCELL && this.cutWall(ax, az, bx, bz, y0, y1, cell, col, nb, fl, u0, yf)) return; /* (New mode's towns: plain pieces, cutWall) */
     this.quad([ax, y0, az], [bx, y0, bz], [bx, y1, bz], [ax, y1, az], [u0, v0, u0 + nb, v0, u0 + nb, v1, u0, v1], cell, col);
     const wr = WIN[cell], D = this.det;
     if (D && wr && wr.sill && wr.kind <= 1 && this.fine > 2 && L > 1 && y1 <= SILL_TOP) {
@@ -1085,6 +1086,65 @@ export class Builder {
         }
       }
     }
+  }
+  /* New mode's wall cut for the towns (#642 towns; the city's writers: cityBuild.js MeshW.cutWall). On (leanCut, set by
+     realBuildings.js chunk() in New mode only), a wall written with a facade program (cell >= NCELL) is written as plain
+     pieces instead, each with the atlas code its pixels draw in Classic's composed path (building_low.mat), so New's
+     facade_lean draws every town wall with no composed path: a grid over the wall in (u, y), its rows at the program's
+     lines (the floor datum, the ground floor's top and the shade's foot under a band, the band's top, a doorUp door's
+     first floor) and its columns at the bays where a door or a shop is, each cell what Classic picks at its middle:
+       door     a doorUp door (bay 0, v < 1: the first floor, over any plinth), v as the wall's
+       ground   ly < gH: bay 0's door, door2 every n-th bay, else the ground code; v = max(ly, 0) / gH (a plinth's: / 3); the
+                shop colours by three-bay group (the lean program's palette, Classic's hash in single precision: the GPU's
+                sin may still differ, another pick for some groups), else the ground colour or the building's; under a band its shade as the corners' colour
+       band     gH <= ly < gH + band: the band code, its colour or the building's
+       upper    the upper code
+     Cells in a row with the same code, v and colour are one quad. Returns false when the code is not a program here */
+  cutWall(ax, az, bx, bz, y0, y1, cell, col, nb, fl, u0, yf) {
+    const W = facadeWords(cell); if (!W) return false;
+    const up = W[0], gr = W[1], door = W[2] < 255 ? W[2] : -1, door2 = W[3] < 255 && W[6] > 0 ? W[3] : -1, gH = W[4] / 20, bH = W[5] / 80, every = W[6], f = W[7];
+    const gs = f & 1 ? 1 / 3 : gH > 0 ? 1 / gH : 1, shop = (f & 2) !== 0, gCol = f & 4 ? [W[12], W[13], W[14]] : null, bCol = f & 8 ? [W[8], W[9], W[10]] : null, doorUp = (f & 32) !== 0 && door >= 0;
+    _c.set(col); const base = [Math.round(Math.min(1, _c.r) * 255), Math.round(Math.min(1, _c.g) * 255), Math.round(Math.min(1, _c.b) * 255)];
+    const lo = this.lyOff, ly = (y) => Math.max(-LY0, Math.min(255 / LYS - LY0, y - lo)), vOf = (y) => (y - yf) / fl;
+    const rows = [y0, y1];
+    if (gH > 0) { rows.push(lo + gH); if (bH > 0) rows.push(lo + gH - 0.35, lo + gH + bH); } /* (no row at the floor datum: the ground's v goes linearly from the wall's foot, where Classic's max(ly, 0) holds it at 0 below the datum) */
+    if (doorUp) rows.push(yf + fl);
+    const R = [...new Set(rows.filter((y) => y >= y0 && y <= y1).map((y) => Math.round(y * 1000) / 1000))].sort((a, b) => a - b).filter((y, i, A) => i === 0 || y - A[i - 1] > 0.01);
+    const ua = u0, ub = u0 + nb, cols = [ua, ub];
+    if (door >= 0 && gH + (doorUp ? 1 : 0) > 0) cols.push(0, 1);
+    if (shop || door2 >= 0) for (let u = Math.ceil(ua); u <= ub; u++) cols.push(u);
+    const U = [...new Set(cols.filter((u) => u >= ua && u <= ub))].sort((a, b) => a - b);
+    const fr = Math.fround, bh1 = (x, y) => { const s = fr(fr(Math.sin(fr(fr(x * fr(12.9898)) + fr(y * fr(78.233))))) * fr(43758.5453)); return s - Math.floor(s); }; /* (in single precision, as the GPU's) */
+    const shopH = fr(fr((this.seed & 255) * fr(0.37)) + cell);
+    const pal = (h) => (h < 0.2 ? [0.03, 0.03, 0.03] : h < 0.34 ? [0.03, 0.09, 0.05] : h < 0.46 ? [0.2, 0.02, 0.025] : h < 0.58 ? [0.02, 0.04, 0.12] : h < 0.7 ? [0.75, 0.68, 0.52] : h < 0.82 ? [0.12, 0.13, 0.14] : h < 0.91 ? [0.02, 0.14, 0.13] : [0.45, 0.04, 0.03]).map((x) => Math.round(x * 255));
+    const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    /* what a cell (rows ya..yb, bays from u) draws: [code, v of a height, colour, shade of a height] */
+    const gvF = (y) => Math.max(ly(y), 0) * gs, shF = bH > 0 ? (y) => 1 - 0.4 * sm(gH - 0.35, gH, ly(y)) : null, PAL = new Map();
+    const pick = (ym, um) => {
+      const l = ly(ym), b0 = Math.floor(um);
+      if (doorUp && b0 === 0 && vOf(ym) < 1) return [door, vOf, base, null];
+      if (gH > 0 && l < gH) {
+        const c = door >= 0 && b0 === 0 ? door : door2 >= 0 && ((b0 % every) + every) % every === 0 ? door2 : gr, gp = Math.floor((b0 + 1) / 3);
+        const tint = shop ? PAL.get(gp) || PAL.set(gp, pal(bh1(shopH, gp))).get(gp) : gCol || base;
+        return [c, gvF, tint, shF];
+      }
+      if (bH > 0 && l < gH + bH) return [W[11], vOf, bCol || base, null];
+      return [up, vOf, base, null];
+    };
+    const at = (u) => { const t = (u - u0) / nb; return [ax + (bx - ax) * t, az + (bz - az) * t]; };
+    for (let r = 0; r + 1 < R.length; r++) {
+      const ya = R[r], yb = R[r + 1], ym = (ya + yb) / 2;
+      for (let k = 0; k + 1 < U.length;) {
+        const P = pick(ym, (U[k] + U[k + 1]) / 2); let e = k + 1;
+        while (e + 1 < U.length) { const Q = pick(ym, (U[e] + U[e + 1]) / 2); if (Q[0] !== P[0] || Q[1] !== P[1] || Q[2] !== P[2] || Q[3] !== P[3]) break; e++; }
+        const [sx, sz] = at(U[k]), [ex, ez] = at(U[e]), va = P[1](ya), vb = P[1](yb);
+        this.quad([sx, ya, sz], [ex, ya, ez], [ex, yb, ez], [sx, yb, sz], [U[k], va, U[e], va, U[e], vb, U[k], vb], P[0], 0);
+        const o = this.n - 4, Cl = this.col;
+        for (let j = 0; j < 4; j++) { const s = P[3] ? P[3](j < 2 ? ya : yb) : 1; for (let q = 0; q < 3; q++) Cl[(o + j) * 3 + q] = Math.round(P[2][q] * s); }
+        k = e;
+      }
+    }
+    return true;
   }
   // oriented box: centre (cx,cz), along-axis (ux,uz) half length hu, half depth hn, from y0 to y1. sides: which of the
   // four sides to write (0 faces +n, 1 +u, 2 -n, 3 -u; n = (-uz, ux)), default all
