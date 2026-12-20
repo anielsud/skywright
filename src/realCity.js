@@ -619,6 +619,7 @@ export class CityScenery extends CityBuilder {
     let cap = tot + (tot & 1); for (const c of cl) { c.fb = cap; c.fs = 2 * c.main; cap += c.fs; } const faBase = cap; for (const c of cl) cap += c.main; /* (the far cells' room, then the far set's; even starts: a 16-bit run's byte offset a multiple of 4, MESH_DATA) */
     const mx = cityMatrix(M.cx, M.cz, 1 / PQ), geo = this.core.geo(M.n, a, X, mx, posBox(P, M.n), true);
     geo.idxCap = cap; geo.attributes.dmg.cut = cut; geo.attributes.dmg.keep = true; M.geo = geo; // (destruction.js and the far copies, farFinish: the group's vertices through the writer)
+    geo.runs = [0, ...cl.map((c) => c.base)]; /* (where each record's part of the list starts: the group's levels, then each cell's. The layer reorders each part on its own, plain facades first: src/gfx/layers/buildings.js FACADE) */
     geo.attributes.dmg.rank = stackRanks(cells, I, main, P, M.n); // (which of two coplanar walls wins: stackRanks)
     const far = this.core.draw(geo, 0, lvN, boxToWorld(boxOf(P, X, 0, lvN), mx)); far.kind = 'group';
     binBounds(far, P, X, lvN, 8); // (its bounds in columns: occlude())

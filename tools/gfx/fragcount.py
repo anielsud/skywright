@@ -110,6 +110,7 @@ async def count_pose(cdp, pose, label):
     await cdp.js(f'window.__fcPose.t = {POSES[pose]}, 1')
     await asyncio.sleep(4)
     t = time.time(); m = await cdp.js(f'{COUNT}({json.dumps({'split': ARGS.split})})', timeout=600); m['pose'] = pose; m['label'] = label; m['tall'] = await cdp.js(TALL)
+    m['split'] = await cdp.js("(() => { const S = window.__sky, c = S.F.world.towns.city.core; return S.gfx.renderer === 'new' ? { split: c?.stats?.split ?? null, twins: c?.stats?.twins ?? null, errors: S.gfx.core.loop.gfx.stats().errors } : null; })()")  # (New: the buildings layer's plain / composed split, src/gfx/layers/buildings.js FACADE; the core's errors)
     print(f'  {label}: {len(m["keys"])} keys counted in {time.time() - t:.0f} s', flush=True)
     return m
 
@@ -200,11 +201,13 @@ if __name__ == '__main__':
     ap.add_argument('--settle', type=float, default=20)
     ap.add_argument('--early', action='store_true')
     ap.add_argument('--poses', default='A,B')
+    ap.add_argument('--route-times', default='', help='more poses: NAME=SECONDS along the comparison route, comma separated (e.g. C=3,D=60: lower down than A)')
     ap.add_argument('--centre', action='store_true', help="New: each pose counted again with the buildings in Filament's own order (NEAR_FIRST off)")
     ap.add_argument('--split', help='keys matching this regex counted per draw (their place in the frame)')
     ap.add_argument('--profile')
     ap.add_argument('--report', help='print the tables of DIR/<mode>.json files already written, no run')
     a = ARGS = ap.parse_args()
+    for kv in filter(None, a.route_times.split(',')): k, v = kv.split('='); POSES[k] = float(v)
     if a.report:
         for mode in a.modes.split(','): report(json.load(open(os.path.join(a.report, mode + '.json'))))
     else:

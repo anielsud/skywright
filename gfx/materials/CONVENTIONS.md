@@ -274,20 +274,29 @@ instructions / texture reads (unconditional) / branches; tablet-pending: `serve.
 | Output | What is compiled out or moved | Instr | Reads | Branches |
 |---|---|---|---|---|
 | `building_low` (the game's) | - | 1265 | 5 (5) | 69 |
-| `_pk` | the 4 per-code reads packed into 2 texels of `codes` | 1288 | 3 (3) | 69 |
 | `_day` | the night terms (lit rooms, warm rooms, flood and base lights): exact while uDark <= 0.08 | 956 | 5 (5) | 49 |
 | `_pl` | the composed-facade path (plain codes < 64 only); the per-code constants from the vertex stage | 737 | 1 (1) | 24 |
 | `_pl_day` | both | 473 | 1 (1) | 7 |
 | `_floor` (diagnostic) | everything but the base atlas read and the lighting | 126 | 1 (1) | 0 |
 | `building_low_dd` (the game's) | - | 1533 | 8 (6) | 75, 1 loop |
 | `_dd_nc` | the damage carving (its loop, 4 `tDmg` reads): the alpha test only | 1270 | 6 (6) | 70 |
-| `_dd_nc_day` / `_dd_nc_pk_day` | and the night terms / and the packed reads | 961 / 984 | 6 / 4 | 50 |
+| `_dd_nc_day` | and the night terms | 961 | 6 (6) | 50 |
 
 So the composed path is ~530 instructions, the night block ~310, the damage carving ~260; all three are dormant on
 most pixels (a plain-coded wall, the day, an undamaged cut-out wall). Every candidate draws the same picture as its
-reference on the bench (the same MAD against Classic; `_pl` 1 pixel off by 1/255), except `_floor`. Using one needs
-a layer change: the build side splitting plain-coded triangles from composed ones, the time of day choosing the
-output, a cut-out geo switching to the carving twin only once it is damaged.
+reference on the bench (the same MAD against Classic; `_pl` 1 pixel off by 1/255), except `_floor`.
+
+**Tablet** (#642 "Facade bench and comparison run, tablet", ms a full screen): composed facade by day `building_low` 18.3,
+`_day` 11.8; a plain code by day 15.6, `_pl` 8.6, `_pl_day` 8.3; night 23.0; the cut-out twin by day 21.9, `_dd_nc` 20.7,
+`_dd_nc_day` 11.9. Packing the per-code reads (`_pk`) did not help (19.5, `_pk_day` 12.0, `_dd_nc_pk_day` 12.3): removed.
+**Adopted** (#642 facade adopt, `src/gfx/layers/buildings.js` FACADE): the buildings layer draws each record's plain-coded
+triangles (code < 64 at all three corners) in a range of their own with `_pl` / `_pl_day` and the composed ones with
+`building_low` / `_day`; the day's outputs while uDark stays under 0.06 (back from the full ones under 0.03), every
+output warm-drawn at create; an undamaged cut-out geo with `_dd_nc` / `_dd_nc_day`, a damaged one with `building_low_dd`.
+At night the plain walls' `_pl` (737 instructions against 1265) is the only exact saving there is; what the night block
+itself spends (the ~310 instructions `_day` removes): the lit-rooms model of a window (four hashes for the room, its unit
+width and its switch-on darkness, the occupancy mix by kind and the profile, three lamp-colour palettes, the room
+albedo palette, the far blend), the church glow, the flood and base lights of the wall; no candidate for it yet.
 
 ## Variants
 
