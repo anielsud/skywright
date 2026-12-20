@@ -17,9 +17,10 @@ import * as THREE from 'three';
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { kitFor, terrainParams, groundOutputs, groundPick, terrainNeed } from './groundKit.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
-   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other). warm: false: GROUND.old's
+   outputs, the programs before, drawn only by that diagnostic switch: declared, not warmed */
 export const OUTPUTS = {
-  'world.tiles.group': ['terrain_low_layout_lean_nc', 'terrain_low_layout_lean', 'terrain_low_layout_lean_m', 'terrain_low_layout_lean_s', 'terrain_low_layout_lean_f', 'terrain_low_layout'],
+  'world.tiles.group': ['terrain_low_layout_lean_nc', 'terrain_low_layout_lean', 'terrain_low_layout_lean_m', 'terrain_low_layout_lean_s', 'terrain_low_layout_lean_f', { output: 'terrain_low_layout', warm: false }],
 };
 
 const NO_SKIP = new THREE.Vector4(1e9, 1e9, -1e9, -1e9), NO_COVER = new THREE.Vector3(0, 0, 0);

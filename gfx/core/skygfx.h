@@ -631,6 +631,9 @@ uint32_t sg_split_info(uint32_t* out);
    after loading without a warm draw (the count that must stay 0), n, warm draws skipped (already drawn); then n
    triples (material id, variant SgWarmVariant, frame) of those un-warmed first draws, at most (cap - 8) / 3. Returns n. */
 uint32_t sg_warm_info(uint32_t* out, uint32_t cap);
+/* (#642 D1) The ledger's marks, one byte per material id from 0 (bits 0-1 warmed plain / skinned, bits 4-5 drawn plain /
+   skinned), at most cap. Returns how many were written. */
+uint32_t sg_warm_marks(uint8_t* out, uint32_t cap);
 /* (#642) The city's distance levels for the camera at (x, y, z) (LOD_*): groups the caller's group count, shadows its
    shadow switch, force 1 to work them out whatever the gate says. Returns the answer's length in int32 words; the
    answer is at sg_city_lod_out() until the next call: [moved, nGroups, nCells, nFurn], then nGroups x [group, flags

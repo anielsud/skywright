@@ -177,7 +177,7 @@ export class Layers {
     const want = new Map();
     for (const def of DEFS.values()) {
       if (!def.views.includes(globals.view)) continue;
-      for (const o of this.outputsOf(def.id, globals) || []) want.set(o.output, (want.get(o.output) || 0) | (o.variants || ['plain']).reduce((b, v) => b | WARM[v], 0));
+      for (const o of this.outputsOf(def.id, globals) || []) if (o.warm !== false) want.set(o.output, (want.get(o.output) || 0) | (o.variants || ['plain']).reduce((b, v) => b | WARM[v], 0));
     }
     for (const [name, bits] of want) this.warmOne(name, this.materialDir, bits);
   }
@@ -198,6 +198,7 @@ export class Layers {
       if (this.strict) throw new Error(msg);
       console.error(msg);
     }
+    if (outs?.find((x) => x.output === name)?.warm === false) return; /* (declared, not warmed: a diagnostic's output) */
     this.warmOne(name, dir, WARM.plain);
   }
   /* true while the loading screen should wait: outputs still loading, or warm draws still queued in the core */
@@ -207,7 +208,11 @@ export class Layers {
   warmReport() {
     const w = this.gfx.warmInfo() || { list: [] };
     const byId = (id) => { for (const [url, m] of this.mats) if (m.idNow === id) return url.replace(/^.*\//, '').replace(/\.filamat$/, ''); return '#' + id; };
-    return { outputs: this.warmed.size, pending: this.pending, ...w, list: w.list.map((e) => ({ ...e, output: byId(e.material) })), refused: this.refused.slice() };
+    /* (warmed and not drawn since: load time and memory this session did not need) */
+    const mk = this.gfx.warmMarks() || [], never = [];
+    for (const [url, bits] of this.warmed) { const id = this.mats.get(url)?.idNow, m = mk[id] || 0, name = url.replace(/^.*\//, '').replace(/\.filamat$/, '');
+      for (const [b, v] of [[WARM.plain, 'plain'], [WARM.skinned, 'skinned']]) if (bits & b && !(m & (b << 4))) never.push(v === 'plain' ? name : name + ':skinned'); }
+    return { outputs: this.warmed.size, pending: this.pending, ...w, list: w.list.map((e) => ({ ...e, output: byId(e.material) })), refused: this.refused.slice(), neverDrawn: never };
   }
 
   material(name, dir, own) {

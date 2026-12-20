@@ -191,3 +191,11 @@ uint32_t warmInfo(uint32_t* out, uint32_t cap) {
     memcpy(out + 8, gWarm.list.data(), 12ull * n);
     return n;
 }
+
+/* the ledger's marks by material id (bits 0-1 warmed plain / skinned, 4-5 drawn plain / skinned), for the report of
+   what was warmed and never drawn */
+uint32_t warmMarks(uint8_t* out, uint32_t cap) {
+    const uint32_t n = (uint32_t)std::min<size_t>(gWarm.mark.size(), cap);
+    if (out && n) memcpy(out, gWarm.mark.data(), n);
+    return n;
+}

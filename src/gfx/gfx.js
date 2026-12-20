@@ -351,6 +351,11 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
         return { loading: !!u[0], queued: u[1], drawn: u[2], pairs: u[3], inLoading: u[4], unwarmed: u[5], skipped: u[7], list };
       } finally { M._free(ptr); }
     },
+    /* the ledger's marks by material id (bits 0-1 warmed plain / skinned, 4-5 drawn plain / skinned): what was warmed and never drawn */
+    warmMarks(cap = 4096) {
+      if (dead) return null;
+      const ptr = M._malloc(cap); try { const n = call(() => M._sg_warm_marks(ptr, cap)) >>> 0; return M.HEAPU8.slice(ptr, ptr + n); } finally { M._free(ptr); }
+    },
     destroyMaterial(id) { P.begin(OP.MATERIAL_DESTROY).u32(id).end(); params.delete(id); ids.material.release(id); },
     createInstance(material) { const id = ids.mi.alloc(); P.begin(OP.MI_CREATE).u32(id).u32(material).end(); miMaterial.set(id, material); return id; },
     /* values: number | array | typed array; type: a PARAM name ('float4', 'mat4', ...) */

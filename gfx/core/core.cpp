@@ -978,6 +978,7 @@ uint32_t sg_rank_info(uint32_t* out, uint32_t cap) {
     memcpy(out + 4, gRankLast.data(), 8ull * n);
     return n;
 }
+uint32_t sg_warm_marks(uint8_t* out, uint32_t cap) { return C ? warmMarks(out, cap) : 0; } /* #642 D1 */
 uint32_t sg_warm_info(uint32_t* out, uint32_t cap) { if (!C) { if (out && cap >= 8) memset(out, 0, 32); return 0; } return warmInfo(out, cap); } /* #642 D1 */
 uint32_t sg_split_info(uint32_t* out) {
     if (!out) return 0;

@@ -26,9 +26,10 @@ import { registerLayer, ORDER, BITS } from '../layers.js';
 import { kitFor, terrainParams, groundParams, vals, GROUND, groundOutputs, groundPick, terrainNeed } from './groundKit.js';
 import { SAMPLER } from '../gfx.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
-   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other). warm: false: GROUND.old's
+   outputs, the programs before, drawn only by that diagnostic switch: declared, not warmed */
 export const OUTPUTS = {
-  'world.layout.group': ['terrain_low_rot_lean', 'terrain_low_rot_lean_m', 'terrain_low_rot_lean_s', 'terrain_low_rot_lean_f', 'terrain_low_rot', 'terrain_low_lean_nc', 'terrain_low_lean', 'terrain_low_lean_m', 'terrain_low_lean_s', 'terrain_low_lean_f', 'terrain_low', 'path_low_fade', 'road_low', 'road_low_fade', 'road_low_marks', 'road_low_marks_vl', 'road_low_marks_vlp', 'road_low_marks_vlp_vl', 'road_low_vl', 'road_low_vl_fade', 'street_low_walk_lean', 'street_low_walk_lean_fade', 'street_low_walk_lean_lamp', 'street_low_walkfade'],
+  'world.layout.group': ['terrain_low_rot_lean', 'terrain_low_rot_lean_m', 'terrain_low_rot_lean_s', 'terrain_low_rot_lean_f', { output: 'terrain_low_rot', warm: false }, 'terrain_low_lean_nc', 'terrain_low_lean', 'terrain_low_lean_m', 'terrain_low_lean_s', 'terrain_low_lean_f', { output: 'terrain_low', warm: false }, 'path_low_fade', 'road_low', 'road_low_fade', { output: 'road_low_marks', warm: false }, 'road_low_marks_vl', { output: 'road_low_marks_vlp', warm: false }, 'road_low_marks_vlp_vl', 'road_low_vl', 'road_low_vl_fade', 'street_low_walk_lean', 'street_low_walk_lean_fade', 'street_low_walk_lean_lamp', 'street_low_walkfade'],
 };
 
 // the carriageway's materials (road_low.mat; both read the reduced records roadRecords.js makes): road_low_marks_vlp, the

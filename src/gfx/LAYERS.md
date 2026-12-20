@@ -124,7 +124,8 @@ then runs `node gfx/build/warm_manifest.mjs` and commits `assets/gfx/materials/w
   objects only. List every output any state can switch to (day and night, damage, fades, lamps, each vehicle), not just
   what one flight uses. `variants` are what makes a distinct program in the core: `plain`, and `skinned` for a drawable
   with a skin (only for outputs whose `.mat` keeps the skinning variant, e.g. `crew_low`; the tool refuses the rest).
-  Blending, culling, depth state, instancing and the vertex layout make no new program.
+  Blending, culling, depth state, instancing and the vertex layout make no new program. `warm: false` declares an
+  output the layer obtains but only a diagnostic switch draws (`GROUND.old`'s programs before): allowed, not warmed.
 - **The manifest.** `gfx/build/warm_manifest.mjs` reads every module's `OUTPUTS` with `gfx/materials/materials.json`
   and writes one file. The Node suite `warmmanifest` fails if the file is stale, a declared output is not baked or a
   `skinned` output has no skinning variant, and lists baked outputs no layer declares (dead) and layer modules with no
