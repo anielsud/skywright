@@ -597,11 +597,21 @@ How it is built, and what moved where (the rule below):
 
 Pieces cost triangles and, more, index-list copies (a tall group's levels and cells list every triangle about 2.5 times):
 prefer a per-pixel select over a piece wherever the class constants do not change. **The vertex layout of a city geo**
-(CITY, `src/gfx/layers/buildings.js`): POSITION i16x4 (8 B), TANGENTS i16x4 (8), UV0 f16x2 (4), CUSTOM0 u8x4 normalised (4:
-the tint, w the piece byte: flood bit + the top line's code and cornice), CUSTOM1 u8x4 (4: code, seed, height, the top line's
-v), CUSTOM2 u8x4 (4: the damage slot, the stack rank): 32 B a vertex, the skyline's 36 (POSITION f32x3). Next for memory,
-not done: the normal as two oct bytes in CUSTOM2 zw in place of TANGENTS (-8 B a vertex; every `building_low` output that
-draws city geos must then read it there), the band drawn per pixel by `facade_lean_gf` (-4 vertices a banded wall).
+(CITY, `src/gfx/layers/buildings.js`): POSITION i16x4 (8 B), TANGENTS i8x4 normalised (4: the int8 normal's quaternion),
+UV0 f16x2 (4), CUSTOM0 u8x4 normalised (4: the tint, w the piece byte: flood bit + the top line's code and cornice), CUSTOM1
+u8x4 (4: code, seed, height, the top line's v), CUSTOM2 u8x4 (4: the damage slot, the stack rank): 28 B a vertex, the
+skyline's too (its positions int16 about the block's middle, the scale in its matrix: #642 facade lean finish). A far cell's
+index holds its sectors once (no second run: a range round past S15 draws all of it). Next for memory, not done: the band
+drawn per pixel by `facade_lean_gf` (-4 vertices a banded wall); CUSTOM2 cannot fold into POSITION w (its damage bytes are
+rewritten alone, and the positions are not kept to rewrite with them).
+
+**The lean atlas's mips** (`src/gfx/layers/leanAtlas.js`, #642 facade lean finish): made on the page, never by
+`generateMipmaps`. Classic's alpha packs the window and tint masks in one channel, so a box filter cancels them (0.5 where a
+window meets a wall: no window, no tint) and averages the dark room into the wall: from a few hundred metres the towers went
+pale and their walls untinted. Each level's texel is decided from the level-0 texels it covers (window when its window share
+is >= 0.4, else the wall texels' own colour and tint), with the program before's dark edges a texel wide at every level (the
+glass pane's rim, a room's edge with a quarter of its light); the last level is the plain average, so trilinear filtering
+into it is the far blend's ramp. A texture's content is free on the tablet: fix a picture there before the program.
 
 ## Variants
 

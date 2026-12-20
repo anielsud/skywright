@@ -120,7 +120,9 @@ int opLodDrop(const uint8_t* p, uint32_t size) {
     return SG_OK;
 }
 
-/* a far cell's draw range (realCity.js farRange) for the camera at (x, z): the sectors facing wholly away from it left out */
+/* a far cell's draw range (realCity.js farRange) for the camera at (x, z): the sectors facing wholly away from it left out.
+   Its index has no second run (realCity.js farCellCore, #642 facade lean finish): a range round past S15 is all of it,
+   any other runs on to the end */
 void lodFarRange(const LodCell& c, double x, double z, bool all, int32_t& s, int32_t& n) {
     const int K = SG_LOD_SECT; const int32_t* o = c.off; const int64_t oE = c.oE;
     const double dx = x - c.fcx, dz = z - c.fcz, D = lodHypot(dx, dz);
@@ -132,9 +134,8 @@ void lodFarRange(const LodCell& c, double x, double z, bool all, int32_t& s, int
     int a = 0; while (!((cull >> ((a + K - 1) % K)) & 1) || ((cull >> a) & 1)) a++;
     int w = 0; while (w < K && !((cull >> ((a + w) % K)) & 1)) w++;
     int64_t S, E;
-    if (a + w > K) { S = o[a]; E = oE + o[a + w - K]; }
-    else if (a + w > K - 2 || int64_t(o[K]) - o[a + w] <= int64_t(o[a])) { S = o[a]; E = oE; }
-    else { S = o[K]; E = oE + o[a + w]; }
+    if (a + w > K) { S = 0; E = oE; }
+    else { S = o[a]; E = oE; }
     s = int32_t(S); n = int32_t(E - S);
 }
 
