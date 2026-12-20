@@ -437,6 +437,72 @@ define on the game's outputs (`street_low_walkfade`, `road_low_fade`, `road_low_
 `path_low_fade`). The lean ones need no new attribute or parameter (the same lists; 5 variables at most), only the
 output swap, and a look at the in-game pictures at Gouraud's worst (long road triangles near the camera, low sun).
 
+## Building a cheap surface program on the Adreno 619 (#642 facade lean)
+
+What the facade benches taught (rows above; the lean ladder below), as rules for writing a new Low program rather than
+converting one. The screen is pixel-bound and a full-screen layer costs: constant colour 0.3 ms, one atlas read + lighting
+(126 instructions) 3.1-3.9, the converted facade 18.3 by day / 23.3 at night.
+
+**Budget per pixel: one unconditional texture read, no branch, no dormant path.** What costs on this GPU is structure and
+reads, not instruction count: a branch no pixel takes still costs (road form d 26.5 against 11.2 without its record path;
+the facade's night block 6.5-9 ms by day), 956 -> 685 instructions inside the same structure changed nothing, the plain
+facade (473 instructions, 1 read) is half the composed one (956, 5). Loops cost nothing; `sin` hashes cost nothing
+measurable; uniform arrays and data tables are within 5% of each other.
+
+**Where each thing goes:**
+
+| Kind of value | Where | Why |
+|---|---|---|
+| anything constant over a face: a code's constants, which kind of window, the building's hash and brightness, the lighting of a flat wall (Lambert of a constant normal is one colour), the Fresnel / sky term of glass (smooth over a wall), the lit-room share and lamp strength at night, the far averages of masks | **vertex stage**, into variables (5 vec4, fog takes 2: pack flags and [0,1) values as `int + 0.005 + 0.99 x`) | free per pixel; a table fetch per vertex costs nothing on screen |
+| anything that is per texel but fixed per code: a wall's darkening, the dark room behind a window, the glass colour, a sub-texture's profile (a cornice's mouldings, an awning's stripes) | **the atlas**, baked per code (a richer atlas: more layers are cheap, its memory is nothing beside its pixels) | it is read anyway; a baked texel costs no ALU |
+| the sub-structure of a composed wall (ground floor, band, door bays, shop groups, parapet, the shade under a band) | **geometry**: the build side cuts the wall into pieces and writes each piece's code, tint, v and shade as vertex data | triangles and draws are cheap; a per-pixel choice of sub-code is the 530-instruction composed path |
+| what varies inside a face at window scale: the masks, the tint, which window is lit, a pane's brightness, the foot of the wall | **per pixel**, from the one read, the interpolated uv and height, and a hash of floor(uv) | nothing else can |
+| tone mapping, sRGB encode, fog apply | per pixel (fog's T and I per vertex) | non-linear in the pixel's colour |
+
+**The atlas layout matters for the read.** A 2D array with one code per layer, REPEAT wrap and mips is read with
+`texture()` and the hardware's derivatives: no `fract()` cell mapping, no padding, no `textureGrad`, no gradient clamp, and
+the mips replace the per-code average colours (`tAvg`) of the far blend. Its one trap: mips average the packed alpha, so a
+window texel next to a tinted one averages to "neither"; blend the masks to the code's averages (per vertex) where a bay is
+under about 2 pixels, as the converted program blends to `tAvg` (`facade_lean_grad` measures the old layout with the same
+texels).
+
+**Day and night in one program** when the night terms are a few multiply-adds driven by per-vertex values that are 0 by
+day (the lit share, the lamp strength): no `if (uDark > ...)` block to be dormant. A per-vertex value that is 0 by day costs
+the multiply only. Keep the day / night output swap only where the night needs a structure the day does not.
+
+**The lean facade's ladder** (`facade_lean.mat`; `shader_size.py`, fragment instructions / texture reads (unconditional) /
+branches, vertex instructions; tablet: `serve.py --bench lean`, pending):
+
+| Output | Adds | Frag instr | Reads | Branches | Vertex instr |
+|---|---|---|---|---|---|
+| `building_low` / `_day` / `_pl_day` (the game's) | - | 1265 / 956 / 473 | 5 / 5 / 1 | 69 / 49 / 7 | 349 / 349 / 370 |
+| `building_low_floor` (diagnostic) | the old read + lighting per pixel | 126 | 1 | 0 | 349 |
+| `facade_lean_floor` | the array read, the tint, lighting from the vertex stage | 62 | 1 | 0 | 420 |
+| `facade_lean_win` | + windows: masks, glass, the panes' radiance (vertex), the far blend | 90 | 1 | 0 | 420 |
+| `facade_lean_day` | + a pane's hash, the building's brightness, the grime: every day feature | 114 | 1 | 0 | 421 |
+| **`facade_lean`** | + night: lit flats (per-flat hash, office floors), lamp colours, far fade, the street-lamp glow | **186** | **1** | **0** | 477 |
+| `facade_lean_grad` (diagnostic) | `facade_lean` on the old 8 x 8 layout with `textureGrad` | 201 | 1 | 0 | 477 |
+| `facade_lean_px` (diagnostic) | `facade_lean` with the Lambert term per pixel | 224 | 1 | 0 | 477 |
+
+What the lean program changes in the picture (bench pictures against the game's output for the same wall, mean absolute
+difference 5-14 / 255 by day, 7-19 at night): no awning stripes and no cornice mouldings yet (both would be atlas layers on
+pieces of their own); a shop group's colour is another pick of the same palette; the glass's Fresnel is per vertex (finer
+walls follow it closer); lit windows go by flats (2-3 bays, an office floor's units 3-8) as before, but one lamp colour per
+kind of building with a per-flat shade in place of the room-colour palette, so offices read a little whiter; distant lit
+windows fade to the building's share earlier (a bay under about 2 pixels, against about 4). The mullions are a little softer
+(no gradient clamp). Damage carving is not in it: a damaged wall keeps `building_low_dd`.
+
+**Adopting `facade_lean`** (not done; the walls are being cut in another branch): (1) the layer's own atlas pass, New-side:
+read Classic's painted atlas canvas once (or after a repaint), bake it per code as `leanAtlas` in `gfx/test/bench_pixels.js`
+does (the cp w darkening, 0.015 behind a window, 0.09 on glass, the glass's hard edge) into a 112 x 112 x 64 sRGB array with
+mips and the 64 x 2 `lcodes` table; Classic's painter is not touched. (2) Vertex data: `custom0` = tint + shade (u8x4: the
+shade in w), `custom1` = (sub-code, seed, height, 0), uv = the piece's own (ground floors rescaled): what the wall cut writes
+for its plain pieces anyway; the cut must also cut ground floors at bay lines (door bays, shop groups: their colour into the
+tint), at the band's shade line and at the cornice's, and write the shade. (3) The layer: one output for every undamaged
+wall piece, day and night (`lean.w` = the street-lamp glow strength, set with uDark); the day / night swap and the composed
+outputs go away for those walls; `building_low_dd` stays for damage and cut-out cells (until the lean program has an alpha
+test variant), `building_low_f` for the instanced pieces.
+
 ## Variants
 
 Compile-time only. A source's `#if FLAG` switches are listed per output in `materials.json`. The bake script passes

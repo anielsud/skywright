@@ -111,6 +111,12 @@
     "octimp_low_solid":      { "source": "octimp_low.mat", "defines": { "IMP_SOLID": 1 }, "templates": { "IMP_STATE": "blending : opaque" }, "programs": ["flora.js impostorMaterial octimp<nv>x4l2s (IMP_LEAN, IMP_SOLID)"] },
     "impcap_low":            { "source": "impcap_low.mat", "defines": {}, "programs": ["flora.js Flora.capture MRT (two views here)"] },
     "impsup_low":            { "source": "impsup_low.mat", "defines": {}, "programs": ["flora.js impostorSupport"] },
-    "canopy_low":            { "source": "canopy_low.mat", "defines": {}, "programs": ["farCanopy.js canopyMaterial farCanopy3"] }
+    "canopy_low":            { "source": "canopy_low.mat", "defines": {}, "programs": ["farCanopy.js canopyMaterial farCanopy3"] },
+    "facade_lean_floor": { "source": "facade_lean.mat", "candidate": "facade lean bench only (#642 facade lean, serve.py --bench lean): the ladder floor: the baked array atlas read, the tint, the lighting from the vertex stage", "defines": {}, "programs": [] },
+    "facade_lean_win": { "source": "facade_lean.mat", "candidate": "facade lean bench only (#642 facade lean, serve.py --bench lean): + windows: masks, glass, the window radiance from the vertex stage, the far blend", "defines": {"LEAN_WIN": 1}, "programs": [] },
+    "facade_lean_day": { "source": "facade_lean.mat", "candidate": "facade lean bench only (#642 facade lean, serve.py --bench lean): + detail: per-window hash, building brightness, grime: every day feature", "defines": {"LEAN_WIN": 1, "LEAN_DETAIL": 1}, "programs": [] },
+    "facade_lean": { "source": "facade_lean.mat", "candidate": "facade lean bench only (#642 facade lean, serve.py --bench lean): + night: lit rooms, lamp colours, the street-lamp glow: day and night in one program", "defines": {"LEAN_WIN": 1, "LEAN_DETAIL": 1, "LEAN_NIGHT": 1}, "programs": [] },
+    "facade_lean_grad": { "source": "facade_lean.mat", "candidate": "facade lean bench only (#642 facade lean, serve.py --bench lean): diagnostic: facade_lean on the old 8 x 8 atlas layout (fract cells, textureGrad)", "defines": {"LEAN_WIN": 1, "LEAN_DETAIL": 1, "LEAN_NIGHT": 1, "LEAN_GRAD": 1}, "programs": [] },
+    "facade_lean_px": { "source": "facade_lean.mat", "candidate": "facade lean bench only (#642 facade lean, serve.py --bench lean): diagnostic: facade_lean with the Lambert term per pixel", "defines": {"LEAN_WIN": 1, "LEAN_DETAIL": 1, "LEAN_NIGHT": 1, "LEAN_PXLIGHT": 1}, "programs": [] }
   }
 }

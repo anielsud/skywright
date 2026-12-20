@@ -747,6 +747,78 @@
    "hash": "6ba4c69c91e2ae343b7701934b58388ffa1a10ad6f351a1e71e032ff796b10c4",
    "source": "gfx/materials/deck_low.mat"
   },
+  "facade_lean": {
+   "bytes": 14276,
+   "defines": {
+    "LEAN_DETAIL": 1,
+    "LEAN_GRAD": 0,
+    "LEAN_NIGHT": 1,
+    "LEAN_PXLIGHT": 0,
+    "LEAN_WIN": 1
+   },
+   "hash": "ccc9c14ad4c9e3c05d6681922bf800b078b314667fd8af7637b92d3e2e686e22",
+   "source": "gfx/materials/facade_lean.mat"
+  },
+  "facade_lean_day": {
+   "bytes": 12859,
+   "defines": {
+    "LEAN_DETAIL": 1,
+    "LEAN_GRAD": 0,
+    "LEAN_NIGHT": 0,
+    "LEAN_PXLIGHT": 0,
+    "LEAN_WIN": 1
+   },
+   "hash": "7556a190eb5d5ce5c8515201317724358de0350b984a63a8579ed37f01d2f920",
+   "source": "gfx/materials/facade_lean.mat"
+  },
+  "facade_lean_floor": {
+   "bytes": 12246,
+   "defines": {
+    "LEAN_DETAIL": 0,
+    "LEAN_GRAD": 0,
+    "LEAN_NIGHT": 0,
+    "LEAN_PXLIGHT": 0,
+    "LEAN_WIN": 0
+   },
+   "hash": "c18c0a2aa4bbfb16c1ac7b886c2d76e64289b98aa9b24e6a111cf1aa2e0b8861",
+   "source": "gfx/materials/facade_lean.mat"
+  },
+  "facade_lean_grad": {
+   "bytes": 14458,
+   "defines": {
+    "LEAN_DETAIL": 1,
+    "LEAN_GRAD": 1,
+    "LEAN_NIGHT": 1,
+    "LEAN_PXLIGHT": 0,
+    "LEAN_WIN": 1
+   },
+   "hash": "effb5d12b9b8d31c11592743620b5a923a6c4e65e955e8ca8b91bb5539e21c53",
+   "source": "gfx/materials/facade_lean.mat"
+  },
+  "facade_lean_px": {
+   "bytes": 14474,
+   "defines": {
+    "LEAN_DETAIL": 1,
+    "LEAN_GRAD": 0,
+    "LEAN_NIGHT": 1,
+    "LEAN_PXLIGHT": 1,
+    "LEAN_WIN": 1
+   },
+   "hash": "de7e678609405b4076acf6ac7b6bcfdb83350fc3c60a940211592cda776879b2",
+   "source": "gfx/materials/facade_lean.mat"
+  },
+  "facade_lean_win": {
+   "bytes": 12593,
+   "defines": {
+    "LEAN_DETAIL": 0,
+    "LEAN_GRAD": 0,
+    "LEAN_NIGHT": 0,
+    "LEAN_PXLIGHT": 0,
+    "LEAN_WIN": 1
+   },
+   "hash": "2ee163e5cfe5537dbc765111f120fbde25287295eaa98bd8e09e2714471f1b60",
+   "source": "gfx/materials/facade_lean.mat"
+  },
   "fall_low": {
    "bytes": 10135,
    "defines": {

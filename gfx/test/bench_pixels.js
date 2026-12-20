@@ -335,7 +335,7 @@ const OWNED = {
 };
 const KIND = { test_flat_opaque: 'flat', building_low: 'building', building_low_fdd: 'building', building_low_dd: 'building', building_low_cu: 'building', building_low_dd_cu: 'building', terrain_low: 'ground', terrain_low_rot: 'ground', terrain_low_layout: 'ground',
   street_low_walk: 'street', street_low_walkfade: 'street', street_low_tarmac: 'street', street_low_tarmac_loop: 'street' };
-const kindOf = (name) => KIND[name] || [['road_low', 'road'], ['terrain_low', 'ground'], ['street_low', 'street'], ['building_low', 'building']].find(([p]) => name.startsWith(p))?.[1] || null;
+const kindOf = (name) => KIND[name] || [['facade_lean', 'lean'], ['road_low', 'road'], ['terrain_low', 'ground'], ['street_low', 'street'], ['building_low', 'building']].find(([p]) => name.startsWith(p))?.[1] || null;
 /* the build side's cut of a composed wall (#642 facade composed, candidate BLDG_PIECE): the screen quad cut at the
    boundaries the composed path tests (ly = gH, gH + band; tv = -0.12, 0 with a top line; the bay lines in the ground floor
    and v = 1 where it has doors), each piece written with the sub-code and tint the composed path gives it there and, in
@@ -375,6 +375,106 @@ function composedPieces(S, A, T, plainOnly = false) {
     return { P: P.map((q) => ({ ...q, atl: [sub, q.atl[1], q.atl[2], gw], ...(tint ? { color: tint.map((x) => x / 255) } : {}) })), piece: true, sub };
   });
 }
+/* ---------------- the lean facade (#642 facade lean, gfx/materials/facade_lean.mat) ---------------- */
+/* the baked atlas, made from the game's atlas texels (what the layer's own atlas pass would do: New-side, after Classic's
+   painter): per code, the wall's darkening (uCP w) and the -0.04 of a wall texel, a window's dark room (0.015) or, on glass
+   codes, the glass (0.09); alpha as the game packs it. Two layouts of the same texels: a 2D array, one 112 x 112 layer a
+   code (the padded cell's content texel for texel, without the padding: repeat wrap tiles it; NPOT mips), and the old 8 x 8 atlas (for
+   facade_lean_grad). lcodes: 64 x 2, row 0 (uCP z, uCP w, tint share, window share), row 1 (the cell's mean colour, linear) */
+const s2l = (x) => (x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)), l2s = (x) => (x <= 0.0031308 ? x * 12.92 : 1.055 * Math.pow(x, 1 / 2.4) - 0.055);
+function leanBake(rgba, cz, cw) {
+  const a = rgba[3] / 255, wm = Math.min(1, Math.max(0, 1 - 2 * a)), k = (1 - 0.7 * cw * (1 - wm)) * (1 - 0.04 * (1 - wm)), selfLit = cz > 1.5 && cz < 3.5;
+  const o = [0, 1, 2].map((i) => { let l = s2l(rgba[i] / 255) * k; if (!selfLit && wm > 0.01) l = 0.015; if (cz > 3.5 && wm > 0.5) l = 0.09; return Math.round(255 * l2s(Math.min(1, Math.max(0, l)))); });
+  /* (a window texel's room is the game's near value, mix(0.015, d, pf (1 - winM)) at pf 0: 0.015 wherever winM > 0.01; the mips
+     average it. Glass codes: the game's glass is a hard test (winM > 0.5); a pane's edge (0.01 < winM <= 0.5) is that dark rim,
+     untinted, no glass) */
+  const a2 = cz > 3.5 && wm > 0.01 ? (wm > 0.5 ? 0 : 128) : rgba[3];
+  return [o[0], o[1], o[2], a2];
+}
+function leanAtlas(kit, gfx, S) {
+  const key = 'lean:' + S.textures.map; if (kit[key]) return kit[key];
+  const M = kit.T[S.textures.map], cp = S.uniforms['uCP[0]'] || [], src = M.data, N = 112, arr = new Uint8Array(N * N * 64 * 4), flat = new Uint8Array(src.length), lc = new Float32Array(64 * 2 * 4);
+  const at = (x, y) => { const i = (y * M.w + x) * 4; return [src[i], src[i + 1], src[i + 2], src[i + 3]]; };
+  for (let c = 0; c < 64; c++) {
+    const cx = c % 8, cy = c >> 3, x0 = cx * 128, y0 = (7 - cy) * 128, cz = cp[c]?.[2] ?? 0, cw = cp[c]?.[3] ?? 0;
+    for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) { const i = ((y0 + y) * M.w + x0 + x) * 4; flat.set(leanBake(at(x0 + x, y0 + y), cz, cw), i); }
+    let tw = 0, wm = 0, n = 0; const mean = [0, 0, 0];
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { /* (the cell's 112 x 112 texels of content, as they are: a layer is 112 x 112) */
+      const q = at(x0 + 8 + x, y0 + 8 + y), lin = [s2l(q[0] / 255), s2l(q[1] / 255), s2l(q[2] / 255), q[3] / 255];
+      arr.set(leanBake(q, cz, cw), ((c * N + y) * N + x) * 4);
+      tw += Math.min(1, Math.max(0, 2 * lin[3] - 1)); wm += Math.min(1, Math.max(0, 1 - 2 * lin[3])); for (let k = 0; k < 3; k++) mean[k] += lin[k]; n++;
+    }
+    lc.set([cz, cw, tw / n, wm / n], c * 4); lc.set([mean[0] / n, mean[1] / n, mean[2] / n, 0], (64 + c) * 4);
+  }
+  const A = gfx.createTexture({ width: N, height: N, layers: 64, format: 'srgba8', levels: 7 }); gfx.textureData(A, arr, { width: N, height: N, depth: 64 }); gfx.generateMipmaps(A);
+  const F = gfx.createTexture({ width: M.w, height: M.h, format: 'srgba8', levels: 11 }); gfx.textureData(F, flat, { width: M.w, height: M.h }); gfx.generateMipmaps(F);
+  const r = { A, F, L: kit.data(64, 2, 'rgba32f', lc), sA: SAMPLER.make({ min: 'linearMipLinear', mag: 'linear', wrapS: 'repeat', wrapT: 'repeat', anisotropy: ANISO_LOW }),
+    sF: SAMPLER.make({ min: 'linearMipLinear', mag: 'linear', anisotropy: ANISO_LOW }) };
+  return (kit[key] = r);
+}
+/* the build side's cut for the lean program: every piece of a composed wall is a plain piece (its sub-code, its tint, its
+   v as vertex data). Over composedPieces' choice of sub-code: the ground floor is cut at every bay line (door bays, a shop's
+   three-bay groups) and at ly 0 (under it v stays 0), at the band's shade line (gH - 0.35) and the cornice's (tv -0.12);
+   the shade is a vertex value (linear over the 0.35 m strip, against the game's smoothstep); a shop group's colour is the
+   game's shopPal of its hash (in doubles here, so another pick than the GPU's sin); v in the ground floor = ly / gH (or
+   / 3 metric). Not done: the awning, the cornice's profile (both would be baked layers of the atlas on their own pieces) */
+const shopPal = (h) => (h < 0.2 ? [0.03, 0.03, 0.03] : h < 0.34 ? [0.03, 0.09, 0.05] : h < 0.46 ? [0.2, 0.02, 0.025] : h < 0.58 ? [0.02, 0.04, 0.12] : h < 0.7 ? [0.75, 0.68, 0.52] : h < 0.82 ? [0.12, 0.13, 0.14] : h < 0.91 ? [0.02, 0.14, 0.13] : [0.45, 0.04, 0.03]);
+const bh1 = (x, y) => { const s = Math.fround(Math.sin(Math.fround(x * 12.9898 + y * 78.233))) * 43758.5453; return s - Math.floor(s); };
+const cutP = (P, f, x) => { const a = [], b = []; let any = false;
+  for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length], dp = f(p) - x, dq = f(q) - x;
+    if (dp <= 0) a.push(p); if (dp >= 0) b.push(p);
+    if ((dp < 0 && dq > 0) || (dp > 0 && dq < 0)) { any = true; const s = dp / (dp - dq), m = {}; for (const k in p) m[k] = p[k].map((v, j) => v + s * (q[k][j] - v)); a.push(m); b.push(m); } }
+  return any ? [a, b].filter((r) => r.length >= 3) : [P]; };
+let GRID = 0;
+function leanPieces(S, A, T) {
+  const c = Math.round(A.atl[0][0]);
+  let P0 = [0, 1, 2, 3].map((i) => Object.fromEntries(Object.keys(A).map((k) => [k, A[k][i].slice()])));
+  /* a grid of GRID x GRID bays / floors (?leangrid=, 0: none): the per-vertex view terms (the glass's Fresnel) sampled finer */
+  const grid = (polys) => { if (!(GRID > 0)) return polys; const us = A.uv.map((q) => q[0]), vs = A.uv.map((q) => q[1]);
+    for (let x = Math.ceil(Math.min(...us) / GRID) * GRID; x < Math.max(...us); x += GRID) polys = polys.flatMap((P) => cutP(P, (q) => q.uv[0], x));
+    for (let y = Math.ceil(Math.min(...vs) / GRID) * GRID; y < Math.max(...vs); y += GRID) polys = polys.flatMap((P) => cutP(P, (q) => q.uv[1], y));
+    return polys; };
+  if (c < 64) return grid([P0]).map((P) => P.map((q) => ({ ...q, shade: [1] })));
+  const F = T[S.textures.tFacU], word = (k) => { const x = F.data[c * F.w * 4 + k] >>> 0; return [x & 255, (x >>> 8) & 255, (x >>> 16) & 255, x >>> 24]; };
+  const [f0, f1, f2, f3] = [0, 1, 2, 3].map(word), gH = f1[0] / 20, bH = f1[1] / 80, fl = f1[3], top = A.atl[0][3] > 0.5;
+  const ly = (q) => q.atl[2] / 4 - 4, tv = (q) => q.uv[1] - q.atl[3], u = (q) => q.uv[0];
+  const cut = cutP;
+  let polys = grid([P0]);
+  const cuts = [];
+  if (gH > 0) cuts.push([ly, 0], [ly, gH]); if (bH > 0) cuts.push([ly, gH + bH], [ly, gH - 0.35]);
+  if (top) cuts.push([tv, -0.12], [tv, 0]);
+  for (const [f, x] of cuts) polys = polys.flatMap((P) => cut(P, f, x));
+  if (gH > 0) { const us = A.uv.map((q) => q[0]), lo = Math.floor(Math.min(...us)), hi = Math.ceil(Math.max(...us));
+    polys = polys.flatMap((P) => { if (Math.min(...P.map(ly)) >= gH - 1e-6) return [P]; let Q = [P]; for (let x = lo; x <= hi; x++) Q = Q.flatMap((R) => cut(R, u, x)); return Q; }); }
+  const md = (x, y) => x - y * Math.floor(x / y), sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  return polys.map((P) => {
+    const m = {}; for (const k in P[0]) m[k] = P[0][k].map((_, j) => P.reduce((s, q) => s + q[k][j], 0) / P.length);
+    const L = ly(m), b0 = Math.floor(m.uv[0]), door0 = b0 === 0 && f0[2] < 254.5, door2 = f1[2] > 0.5 && f0[3] < 254.5 && md(b0, f1[2]) < 0.5;
+    let sub = f0[0], tint = null, ground = false;
+    if ((fl & 32) && door0 && m.uv[1] < 1) sub = f0[2];
+    else if (L < gH && gH > 0) { ground = true; sub = door0 ? f0[2] : door2 ? f0[3] : f0[1];
+      if (fl & 2) { const g = Math.floor((b0 + 1) / 3); tint = shopPal(bh1(A.atl[0][1] * 0.37 + c, g)); } else if (fl & 4) tint = f3.slice(0, 3).map((x) => x / 255); }
+    if (bH > 0 && L >= gH && L < gH + bH) { sub = f2[3]; tint = (fl & 8) ? f2.slice(0, 3).map((x) => x / 255) : null; }
+    const t = tv(m);
+    if (top && t >= 0) { sub = f3[3]; if (fl & 8) tint = f2.slice(0, 3).map((x) => x / 255); }
+    const gs = (fl & 1) ? 1 / 3 : 1 / Math.max(gH, 1e-3);
+    return P.map((q) => { const l = ly(q); let sh = 1;
+      if (ground && bH > 0) sh *= 1 - 0.4 * sm(gH - 0.35, gH, l);
+      if (top && (fl & 16) && tv(q) < 0) sh *= 1 - 0.45 * sm(-0.12, 0, tv(q));
+      return { ...q, atl: [sub, q.atl[1], q.atl[2], 0], uv: ground ? [q.uv[0], Math.max(l, 0) * gs] : q.uv, shade: [sh], ...(tint ? { color: tint } : {}) }; });
+  });
+}
+OWNED.lean = function (S, A, kit, gfx, mi) {
+  const U = S.uniforms, M3it = m3invT(m3of(S.matrixWorld)), nrm = A.normal.map((v) => norm(m3x(M3it, v)));
+  const attrs = [['position', 'f32x3', A.position.flat()], ['tangents', 'i16x4', nrm.map(quat).flat()], ['uv0', 'f32x2', A.uv.flat()],
+    ['custom0', 'f32x4', A.color.map((c, i) => [c[0], c[1], c[2], A.shade ? A.shade[i][0] : 1]).flat()], ['custom1', 'f32x4', A.atl.flat()]];
+  const uDark = U.uDark ?? 0, nk = (U.emissive || [0])[0], sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  gfx.setParam(mi, 'lean', 'float4', [U.uDay ?? 1, uDark, nk, (fit(U.uProf, 4)[0]) * 0.1 * sm(0.3, 0.6, uDark) * nk]);
+  gfx.setParam(mi, 'uLit', 'float4', fit(U.uLit, 4)); gfx.setParam(mi, 'uProf', 'float4', fit(U.uProf, 4));
+  const L = leanAtlas(kit, gfx, S);
+  gfx.setTexture(mi, 'atlasA', L.A, L.sA); gfx.setTexture(mi, 'atlas2', L.F, L.sF); gfx.setTexture(mi, 'lcodes', L.L, kit.near);
+  return { attrs };
+};
 /* bytes per vertex of an owned layout */
 const BPV = { f32x1: 4, f32x2: 8, f32x3: 12, f32x4: 16, i16x4: 8, u8x4: 4 };
 
@@ -382,6 +482,7 @@ const BPV = { f32x1: 4, f32x2: 8, f32x3: 12, f32x4: 16, i16x4: 8, u8x4: 4 };
    materials/measured/pixel_variants.json: surface name -> [{ name, output, opts, note }]) */
 
 export async function runPixels(Q, { log, done }) {
+  GRID = +(Q.get('leangrid') ?? 0);
   const ROUNDS = +Q.get('rounds') || 3, SECS = +Q.get('secs') || 1, KMAX = +Q.get('kmax') || 256, WARM = Q.get('warm') != null ? +Q.get('warm') : 120, SCALE = +Q.get('scale') || 1;
   const POSE = Q.get('pose') || 'eye', ONLY = Q.get('only') ? Q.get('only').split(',') : null, VSEL = Q.get('variants') ? Q.get('variants').split(',') : null, DROP = Q.get('drop') ? Q.get('drop').split(',') : [], XDROP = Q.get('xdrop') ? Q.get('xdrop').split(',') : [];
   const t0 = performance.now(), el = () => r2((performance.now() - t0) / 1000);
@@ -433,6 +534,20 @@ export async function runPixels(Q, { log, done }) {
       const atl = { ...fac.attrs.atl, values: fac.attrs.atl.values.map((v) => [code, v[1], v[2] + dz, g[1] === 't' ? top : v[3]]) };
       surfaces.push({ ...fac, name: nm, label: g[1] === 'g' ? `facade, composed code ${code}: its ground floor (gH ${gH} m) and band in view` : `facade, composed code ${code}: its top line in view`, attrs: { ...fac.attrs, atl } });
     }
+    /* the lean facade's samples (#642 facade lean): lean_g<code> (a composed wall, its ground floor and band in view, as
+       facade_g<code>), lean_p (the plain code), with n: at night. Rows: Classic, the game's output for that wall now (by day
+       building_low_day / building_low_pl_day, at night building_low / building_low_pl: the reference of vsRef), then the
+       lean ladder (pixel_variants.json lean_day / lean_night) */
+    for (const nm of ONLY) {
+      const g = /^lean_(g(\d+)|p)(n?)$/.exec(nm); if (!g) continue;
+      const nite = g[3] === 'n', comp = !!g[2], code = comp ? +g[2] : base;
+      let atl = { ...fac.attrs.atl, values: fac.attrs.atl.values.map((v) => [base, ...v.slice(1)]) };
+      if (comp) { const w1 = F.data[code * F.w * 4 + 1] >>> 0, gH = (w1 & 255) / 20, lyC = mean(fac.attrs.atl.values.map((v) => v[2])) / 4 - 4, dz = -4 * (lyC - (gH - 1));
+        atl = { ...fac.attrs.atl, values: fac.attrs.atl.values.map((v) => [code, v[1], v[2] + dz, v[3]]) }; }
+      const own = comp ? (nite ? 'building_low' : 'building_low_day') : (nite ? 'building_low_pl' : 'building_low_pl_day');
+      surfaces.push({ ...fac, name: nm, cfgKey: nite ? 'lean_night' : 'lean_day', owned: [own], attrs: { ...fac.attrs, atl }, ...(nite ? { uniforms: nightU(fac.uniforms) } : {}),
+        label: `${comp ? `composed code ${code}, ground floor and band in view` : `plain code ${code}`}${nite ? `, at night (${nightL})` : ', by day'}` });
+    }
     const order = ['floor', 'facade', 'facade_u', 'facade_p', 'facade_n', 'facade_pn', 'facade_dd', 'facade_ddn'];
     surfaces.sort((a, b) => (order.includes(a.name) ? order.indexOf(a.name) : 9) - (order.includes(b.name) ? order.indexOf(b.name) : 9));
   }
@@ -453,12 +568,26 @@ export async function runPixels(Q, { log, done }) {
     if (!S.instanced) A.position = VW.corners;
     const variants = [{ name: 'classic', label: `Classic (${S.family})`, renderer: 'A' }];
     const repl = cfg._replace && cfg[S.name]; if (repl) S.owned = [cfg[S.name][0].name]; /* (?set= with _replace: the set's rows only, its first the reference) */
-    const owned = repl ? cfg[S.name].map((v, i) => ({ ...v, candidate: i > 0 })) : [...S.owned.map((o) => ({ name: o, output: o })), ...((cfg[S.name] || []).map((v) => ({ ...v, candidate: true })))];
+    const owned = repl ? cfg[S.name].map((v, i) => ({ ...v, candidate: i > 0 })) : [...S.owned.map((o) => ({ name: o, output: o })), ...((cfg[S.name] || cfg[S.cfgKey] || []).map((v) => ({ ...v, candidate: true })))];
     for (const o of owned) variants.push({ ...o, label: o.name, renderer: 'B' });
     const sel = variants.filter((v) => v.renderer === 'A' || ((!VSEL || VSEL.some((x) => v.name.includes(x))) && !DROP.some((x) => v.name.includes(x)) && !XDROP.includes(v.name)));
     const row = { S, VW, variants: sel };
     for (const v of sel) {
       if (v.renderer === 'A') { v.draw = CL.surface(B, S, T, VW); v.bytesPerVertex = S.classicBytesPerVertex; continue; }
+      if (v.opts?.lean) { /* (the lean facade: the build side's cut into plain pieces, one instance, a drawable per piece; a copy = every piece once) */
+        const parts = leanPieces(S, A, T), m = await mat(v.output), mi = gfx.createInstance(m); gfx.setState(mi, { cull: 'none', depthWrite: false, depthTest: false });
+        /* every piece in ONE mesh (as the layer would: more triangles, not more draws), fans of each polygon */
+        const all = parts.flat(), idx = []; let o0 = 0;
+        for (const P of parts) { for (let i = 1; i + 1 < P.length; i++) idx.push(o0, o0 + i, o0 + i + 1); o0 += P.length; }
+        const PA = Object.fromEntries(Object.keys(all[0]).map((k) => [k, all.map((q) => q[k])])), L = OWNED.lean(S, PA, kit, gfx, mi);
+        v.bytesPerVertex = L.attrs.reduce((s, a) => s + BPV[a[1]], 0);
+        const mesh = gfx.createMesh({ vertexCount: all.length, indexCount: idx.length, attributes: L.attrs.map(([slot, type], i) => ({ slot, type, buffer: i, offset: 0, stride: 0, normalized: type === 'i16x4' })),
+          buffers: L.attrs.map(([, type, vals]) => new Uint8Array((type === 'i16x4' ? new Int16Array(vals) : new Float32Array(vals)).buffer)), indices: new Uint16Array(idx), aabb: { center: [0, 0, 0], half: [1e4, 1e4, 1e4] } });
+        v.pieces = { parts: parts.length, piece: parts.length, subs: [...new Set(parts.map((P) => P[0].atl[0]))], triangles: idx.length / 3, vertices: all.length };
+        const pool = [];
+        v.setK = (K) => { while (pool.length < K) pool.push(gfx.createDrawable({ mesh, mi, culling: false, hidden: true })); const on = pool.slice(0, K), off = pool.slice(K); if (off.length) gfx.visibility(off, false); if (on.length) gfx.visibility(on, true); };
+        continue;
+      }
       if (v.opts?.pieces) { /* (the build side's cut of the composed wall: a drawable per piece, a copy = every piece once) */
         const parts = composedPieces(S, A, T, !!v.opts.plainOnly), inst = {};
         const miOf = async (out) => (inst[out] ||= (async () => { const mi = gfx.createInstance(await mat(out)); gfx.setState(mi, { cull: 'none', depthWrite: false, depthTest: false }); return mi; })());
