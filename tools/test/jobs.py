@@ -275,7 +275,9 @@ class Job:
             wr = await cdp.js(f"(() => {{ const r = {S}.gfx.core.layers.warmReport(); return {{ unwarmed: r.unwarmed, pairs: r.pairs, drawn: r.drawn, outputs: r.outputs, list: r.list.slice(0, 12).map((e) => e.output + ':' + e.variant), refused: r.refused.slice(0, 12).map((e) => e.id + ' ' + e.name) }}; }})()")
             wok = wr['unwarmed'] == 0 and not wr['refused'] and wr['drawn'] > 0
             self.results.append(('renderer New: nothing first drawn after loading (warm-up)', wok, 0))
-            self.line(wok, 'renderer New: nothing first drawn after loading (warm-up)', 0, detail=f"{wr['outputs']} outputs, {wr['drawn']} warm draws, {wr['pairs']} programs drawn" if wok else f"un-warmed first draws {wr['unwarmed']}: {', '.join(wr['list'])}; undeclared: {', '.join(wr['refused'])}")
+            self.line(wok, 'renderer New: nothing first drawn after loading (warm-up)', 0, detail=f"{wr['outputs']} outputs, {wr['drawn']} warm draws, {wr['pairs']} programs drawn")
+            if not wok:
+                print(f"      un-warmed first draws {wr['unwarmed']}: {', '.join(wr['list'])}; undeclared: {', '.join(wr['refused']) or 'none'}", flush=True)
         except Exception as e:  # noqa: BLE001
             err = str(e) or type(e).__name__
         finally:
