@@ -154,12 +154,10 @@ registerLayer({
     const per = () => Object.fromEntries(Object.keys(KIND).map((k) => [k, 0]));
     R.stats = ctx.stats = { meshes: 0, drawables: 0, uploads: 0, uploadBytes: 0, ranges: 0, rangeBytes: 0, drawn: per(), tris: per(), pre: per(), preTris: per(), culled: 0, occluded: 0, furnParams: 0, ms: 0 };
   },
-  update(ctx, { camera }) {
+  /* (every page frame, drawn or not: the city's streaming, so it keeps its pace while the GPU is behind, layers.js) */
+  stream(ctx, { camera }) {
     const R = ctx.R; if (!R || !camera) return;
-    const t0 = performance.now(), g = ctx.gfx, S = ctx.stats, city = ctx.city, F = ctx.flight;
-    const IP = instanceParams(R.emissiveK, 0), IPC = instanceParams(R.emissiveK, 0.5); // (the solid twins: alphaTest 0; the cut twins: 0.5)
-    setChanged(g, ctx.mi, (ctx.seenI ||= {}), IP); setChanged(g, ctx.mc, (ctx.seenC ||= {}), IPC);
-    if (!ctx.farSet) { g.setParam(ctx.mf, 'diffuse', 'float3', [1, 1, 1]); ctx.farSet = true; } // (far_city_low: only its colour per instance; the rest global slots)
+    const t0 = performance.now(), g = ctx.gfx, S = ctx.stats, city = ctx.city;
     // the atlas repainted (the photos in), a cell's averages, facade programs made since: uploaded again
     const A = city.atlas;
     if (A.packTex.version !== ctx.mapVer) { const p = A.packTex.image; g.textureData(ctx.tMap, p.data, { width: p.width, height: p.height }); g.generateMipmaps(ctx.tMap); ctx.mapVer = A.packTex.version; }
@@ -185,6 +183,14 @@ registerLayer({
     }
     // ranges written since (the far copies, damage, the far cells', far sets' and skyline blocks' index runs)
     for (const geo of R.geos) if (geo.ready) ranges(ctx, geo);
+    S.ms += performance.now() - t0;
+  },
+  update(ctx, { camera }) {
+    const R = ctx.R; if (!R || !camera) return;
+    const t0 = performance.now(), g = ctx.gfx, S = ctx.stats, city = ctx.city, F = ctx.flight;
+    const IP = instanceParams(R.emissiveK, 0), IPC = instanceParams(R.emissiveK, 0.5); // (the solid twins: alphaTest 0; the cut twins: 0.5)
+    setChanged(g, ctx.mi, (ctx.seenI ||= {}), IP); setChanged(g, ctx.mc, (ctx.seenC ||= {}), IPC);
+    if (!ctx.farSet) { g.setParam(ctx.mf, 'diffuse', 'float3', [1, 1, 1]); ctx.farSet = true; } // (far_city_low: only its colour per instance; the rest global slots)
     // visibility and draw ranges, changed ones only
     // (World.highHide: from high up the towns aren't drawn (three's scene.onBeforeRender, not run in New mode), the far
     // city sinks into the ground (its group's y) and then isn't drawn either (farGone))

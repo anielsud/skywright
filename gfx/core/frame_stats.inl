@@ -28,6 +28,11 @@ struct FrameState {
     bool timing = false;
     uint32_t flags = 0;          /* STATS_CONFIG */
     float cullMs = 0;
+    bool stale = false;          /* G1: the context was restored after a loss: this core's GL objects died with it, so it
+                                    draws nothing until it is destroyed and created again (lifecycle.html; before G1
+                                    this was Filament's skipper waiting on fences that never signal, which FRAME_POLICY's
+                                    escape no longer does) */
+    bool deadFences = false;     /* FRAME_POLICY's SG_FRAME_TEST_DEAD_FENCES (tests): no fence is seen to signal */
 };
 FrameState gFrame;
 
@@ -78,6 +83,7 @@ void frameStatsCull() {
 }
 
 bool frameStatsCanRender() {
+    if (gFrame.stale) return false;
     gFrame.timing = !gFrame.lost && gFrame.timerBegin && gFrame.timerBegin(); /* (GPU timer around render + execute) */
     return !gFrame.lost;
 }
@@ -93,7 +99,7 @@ void frameStatsEnd(Clock::time_point t0, Clock::time_point t1, Clock::time_point
     s.executeMs = msBetween(t2, t3);
     /* poll: fences signal in order, so stop at the first one still pending */
     size_t done = 0;
-    for (; done < gFrame.fences.size(); done++) {
+    for (; !gFrame.deadFences && done < gFrame.fences.size(); done++) {
         auto& f = gFrame.fences[done];
         if (f.fence->wait(Fence::Mode::DONT_FLUSH, 0) != Fence::FenceStatus::CONDITION_SATISFIED) break;
         gFrame.gpuDone = f.frame;
@@ -152,10 +158,11 @@ void frameStatsTeardown(Engine* e) {
     FrameState keep = gFrame;
     gFrame = FrameState{};
     gFrame.programs = keep.programs; gFrame.lost = keep.lost;
-    gFrame.flags = keep.flags; gFrame.timerBegin = keep.timerBegin; gFrame.timerEnd = keep.timerEnd; gFrame.timerLast = keep.timerLast; /* (the counter and the lost state belong to the context, not the core) */
+    gFrame.flags = keep.flags; gFrame.timerBegin = keep.timerBegin; gFrame.timerEnd = keep.timerEnd; gFrame.timerLast = keep.timerLast; gFrame.deadFences = keep.deadFences; /* (the counter and the lost state belong to the context, not the core) */
 }
 
 void frameStatsContext(int lost) {
+    if (!lost && gFrame.lost && C) gFrame.stale = true; /* (G1: restored under a live core) */
     gFrame.lost = lost != 0;
     if (!C) return;
     SgEvContext e{ uint32_t(lost ? 1 : 0), C->stats.frame };

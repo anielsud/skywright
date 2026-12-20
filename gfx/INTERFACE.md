@@ -23,6 +23,7 @@ Nothing in the interface or in `core.cpp` assumes a browser. The browser-only co
 | `sg_create(nativeWindow, w, h, flags)` | Creates the engine, swap chain, renderer, scene 1 and view 1 on the current GL context or native window | IMPL (through `sg_web_create`) |
 | `sg_submit(packet, bytes)` | Applies a packet. Returns the number of failed records, or a negative `SgError` if the packet was rejected whole | IMPL |
 | `sg_frame(packet, bytes)` | Applies the frame's packet (may be null), then renders one frame | IMPL |
+| `sg_frame_ready()` | Whether the next `sg_frame` will draw under FRAME_POLICY, decided now and kept by that `sg_frame` (section 7; G1) | IMPL |
 | `sg_stats(out)` | Copies `SgStats` for the last frame (section 7, "Stats") | IMPL (per-layer GPU time SPEC) |
 | `sg_events(out, cap)` | Drains pending events (errors, compiles, frame done, context, readbacks, caps) as a record stream. If the first pending event alone is larger than `cap` (a big readback) it copies nothing and returns `0x80000000 \| size`; call again with a buffer that large (`gfx.js` does) | IMPL |
 | `sg_last_error()` | Message of the most recent error | IMPL |
@@ -108,7 +109,7 @@ Sizes are payload bytes. `+data` means the bytes follow, padded to 4.
 | 0x0215 | DRAW_LAYERS | drawable, layer bits | IMPL (`order.html`) |
 | 0x0220 | GLOBALS | u32 n + n × {u32 slot, f32 v[4]}; record flags = view (0 = all views) (section 7) | IMPL |
 | 0x0230 | STATS_CONFIG | `SgStatsConfig` (4): optional stats; bit 0 = after-culling counts (off by default) | IMPL |
-| 0x0231 | FRAME_POLICY | `SgFramePolicy` (8): `mode` 0 Filament's skipper (default), 1 draw every frame, 2 draw while fewer than `maxPending` (1..8) core frame fences are unsignalled; kept across destroy/create (G1) | IMPL |
+| 0x0231 | FRAME_POLICY | `SgFramePolicy` (16): `mode` 2 (default) draw while fewer than `maxPending` (1..8, default 2) core frame fences are unsignalled or Filament says yes, with a time escape after `escapeMs` (0 = 250; 0..10000) doubling to 4x; 0 Filament's skipper alone; 1 draw every frame; `flags` 1 = test only, no fence seen to signal; kept across destroy/create (G1) | IMPL |
 
 Matrices are column-major (three.js's `elements` order). Transforms are world-from-object `f32`. The
 camera is `f64` because Filament takes `f64` camera matrices and the worlds are large. Projection uses
@@ -460,13 +461,22 @@ keeping every upload in wasm memory, about doubling memory use, so it is not rec
   shows as `stats.rendered == 0` and in the running count `stats.skipped` (at an 18.7 ms GPU frame, 33 of 100
   frames were skipped, backlog 1). For the game: one `sg_frame` per animation frame (a second call in the same
   task is usually skipped), and `skipped` rising is the GPU-overload signal.
-  **FRAME_POLICY (G1)** overrides a declined frame: Filament allows drawing after `beginFrame` returned false (its
-  deferred begin work runs in `endFrame`). `beginFrame` is always called (its driver tick is what updates every
-  fence); a `true` is always honoured; a `false` is drawn anyway in mode 1, and in mode 2 while the core's own
-  unsignalled frame fences number fewer than `maxPending` (2 is about Filament's rule; 3 lets one more frame
-  queue). `stats.declined` counts Filament's refusals, `stats.skipped` the frames not drawn, `stats.framePolicy`
-  the mode in force. Filament's fence state is what its last driver tick saw (the previous `sg_frame`'s execute), so
-  its view of the GPU is at least one page frame old on WebGL.
+  **FRAME_POLICY (G1)** decides whether a frame is drawn; Filament allows drawing after `beginFrame` returned false
+  (its deferred begin work runs in `endFrame`). `beginFrame` is always called (its driver tick is what updates every
+  fence). Mode 2, **the default since G1's tablet run** (14.5 drawn frames per second with Filament's skipper, 34.1
+  drawing every frame, 33.1 at depth 2, the backlog never above 1 frame): draw when Filament says yes or while the
+  core's own unsignalled frame fences number fewer than `maxPending` (2); when neither holds and no frame has been
+  drawn for the escape interval (`escapeMs`, 250 ms), draw one anyway (`stats.escaped`), the interval doubling with
+  each escape in a row up to 4x and back at the next ordinary draw: fences that stop signalling still give a picture
+  (4, 2, then 1 frame per second) and a GPU slower than the interval cannot build a queue (frame.html). Mode 0:
+  Filament's decision alone (no escape); mode 1: every frame (no bound: diagnostics). `stats.declined` counts
+  Filament's refusals, `stats.skipped` the frames not drawn, `stats.framePolicy` the mode in force. Filament's fence
+  state is what its last driver tick saw (the previous `sg_frame`'s execute), so its view of the GPU is at least one
+  page frame old on WebGL. **`sg_frame_ready()`** gives the decision before the frame is prepared (it uses only that
+  state, `Renderer::shouldRenderFrame` and the clock) and the next `sg_frame` keeps to it, so the caller can leave out
+  work that only feeds the drawing (coreLoop.js skips the layers' update hooks). If the kept answer is no while
+  `beginFrame` said yes (only with the test flag), the frame is ended with nothing rendered. After a context restore
+  under a live core nothing is drawn (its GL objects died with the context) until it is destroyed and created again.
 
 ## 8. Instancing, textures, targets, skinning, points and lines (C2)
 

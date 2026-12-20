@@ -11,6 +11,11 @@
 //      writes it to the canvas (the core writes the clear as given);
 //   4. each live layer's per-frame records (layers.js: update hooks);
 // and keeps the core's stats for flight_perf.
+// Frames the core will not draw (G1): the core's frame policy (gfx/core/frame_policy.inl: its own fences at depth 2, with
+// a time escape) is asked first (gfx.ready(), which the sg_frame after it keeps to); on a page frame it will not draw,
+// the layers' update hooks are not run (they only prepare drawing: transforms, visibility, parameters, each catching up
+// from the game's state on the next drawn frame), only their stream hooks (uploads on a budget) and the packet the game
+// queued since. skipUndrawn = false runs every update anyway (a measurement: how much the skip saves).
 import { createGfx } from './gfx.js';
 import { Layers, BITS } from './layers.js';
 import './layers/index.js'; // (the layers' draw sides register themselves)
@@ -32,18 +37,20 @@ export class CoreLoop {
     this.canvas = canvas; this.gfx = gfx; this.w = 0; this.h = 0; this.frames = 0;
     this.clear = [0, 0, 0, 1];
     this.layers = new Layers(gfx);
+    this.skipUndrawn = true; this.undrawn = 0; /* (page frames the core was not going to draw, since the page loaded) */
   }
 
   frame(camera, globals = {}) {
     const g = this.gfx, c = this.canvas;
     if (g.dead) return g.stats(); /* (a dead core: nothing is sent again, the layers are not run; mode.js reacts) */
+    const draw = !this.skipUndrawn || g.ready(); if (!draw) this.undrawn++;
     if (c.width !== this.w || c.height !== this.h) { this.w = c.width; this.h = c.height; g.viewport(this.w, this.h); }
     if (camera) g.camera(camera.matrixWorld.elements, camera.projectionMatrix.elements, camera.near, camera.far);
     const bg = globals.background?.isColor ? globals.background : globals.fog?.color ?? null;
     if (bg) { this.clear[0] = sRGB(bg.r); this.clear[1] = sRGB(bg.g); this.clear[2] = sRGB(bg.b); this.clear[3] = 1; }
     else this.clear.fill(0, 0, 3);
     g.clear(this.clear);
-    this.layers.frame(camera, globals);
+    this.layers.frame(camera, globals, draw);
     g.frame(); this.frames++;
     return g.stats();
   }

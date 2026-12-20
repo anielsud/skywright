@@ -403,12 +403,17 @@ enum SgStatsFlags { SG_STATS_CULLED = 1 /* visible / visibleTriangles / layerVis
 typedef struct SgStatsConfig { uint32_t flags; } SgStatsConfig;
 /* G1: FRAME_POLICY. Filament's Renderer::beginFrame returns false when its FrameSkipper (latency 2) finds the frame
    before last still unfinished on the GPU; Filament allows the caller to draw such a frame anyway.
-   mode SG_FRAME_FILAMENT (default): Filament's decision; SG_FRAME_ALWAYS: every sg_frame draws; SG_FRAME_PENDING:
-   draw while fewer than maxPending of the core's own frame fences are unsignalled (2 is about Filament's rule; 3 lets
-   one more frame queue), whatever Filament said. The stats count both: declined (Filament said no) and skipped (not
-   drawn). */
+   mode SG_FRAME_PENDING (the default since G1's tablet run): draw when Filament says yes or while fewer than maxPending
+   (default 2) of the core's own frame fences are unsignalled; when neither holds and no frame has been drawn for the
+   escape interval (escapeMs, 0 = 250), draw one anyway (a fence that never signals must not stop the picture), the
+   interval doubling with each escape in a row up to 4x escapeMs and back to escapeMs at the next ordinary draw (so a
+   GPU slower than the interval still cannot build a queue). SG_FRAME_FILAMENT: Filament's decision alone (no escape);
+   SG_FRAME_ALWAYS: every sg_frame draws (no bound: diagnostics only). The stats count declined (Filament said no),
+   skipped (not drawn) and escaped (drawn by the escape). flags: SG_FRAME_TEST_DEAD_FENCES (tests only): every fence,
+   the core's and Filament's, is treated as never signalling. */
 enum SgFrameMode { SG_FRAME_FILAMENT = 0, SG_FRAME_ALWAYS = 1, SG_FRAME_PENDING = 2 };
-typedef struct SgFramePolicy { uint32_t mode; uint32_t maxPending; } SgFramePolicy;
+enum SgFrameFlags { SG_FRAME_TEST_DEAD_FENCES = 1 };
+typedef struct SgFramePolicy { uint32_t mode; uint32_t maxPending; uint32_t escapeMs; uint32_t flags; } SgFramePolicy;
 typedef struct SgEvCompiled { uint32_t material; uint32_t variants; uint32_t frame; float ms; } SgEvCompiled;
 typedef struct SgEvFrameDone { uint32_t frame; float latencyMs; } SgEvFrameDone;
 typedef struct SgEvContext { uint32_t state; uint32_t frame; } SgEvContext;
@@ -473,7 +478,7 @@ typedef struct SgStats {
     uint32_t contextLost;        /* 1 while the GL context is lost (frames are not rendered) */
     uint32_t filament[8];        /* Filament's live objects: vertex buffers, index buffers, textures, materials,
                                     skinning buffers, buffer objects, render targets, views */
-    uint32_t skipped;            /* frames Filament declined since create (beginFrame false: the GPU is 2 frames behind,
+    uint32_t skipped;            /* frames not drawn since create (FRAME_POLICY said no: the GPU is behind; G1: was
                                     FrameSkipper) - the main GPU-overload signal; frames while the context is lost
                                     are not counted */
     /* --- C2: global slots, uniform route (appended; offsets above unchanged) --- */
@@ -484,6 +489,7 @@ typedef struct SgStats {
     /* --- G1: frame policy (appended; offsets above unchanged) --- */
     uint32_t declined;           /* frames Filament's beginFrame declined since create (drawn or not: FRAME_POLICY) */
     uint32_t framePolicy;        /* the FRAME_POLICY mode in force */
+    uint32_t escaped;            /* frames drawn by FRAME_POLICY's time escape since create (PENDING mode, blocked) */
 } SgStats;
 
 /* ---------------- calls ---------------- */
@@ -495,6 +501,11 @@ int32_t sg_destroy(void);
 int32_t sg_submit(const uint8_t* packet, uint32_t bytes);
 /* Apply a packet (may be null) and render one frame. Same return convention. */
 int32_t sg_frame(const uint8_t* packet, uint32_t bytes);
+/* G1: whether the next sg_frame will draw under FRAME_POLICY, decided now and kept for that sg_frame (which then
+   draws exactly when this said 1). The answer uses only what the next sg_frame would see (the fences as of the last
+   sg_frame's execute, Filament's skipper, the clock), so a caller can ask before preparing the frame and leave out
+   work that only feeds the drawing. 0 while there is no core or the context is lost. */
+int32_t sg_frame_ready(void);
 /* Copy the last frame's stats. */
 void sg_stats(SgStats* out);
 /* Move up to cap bytes of pending events into out (whole events only). Returns bytes written. */

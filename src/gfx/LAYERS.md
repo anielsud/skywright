@@ -35,7 +35,11 @@ registerLayer({
     const mesh = ctx.mesh({ ...layout, buffers, indices, aabb });   // arrays from the build side
     ctx.drawable({ mesh, mi, transform });
   },
-  update(ctx, { camera, globals, n }) { /* per-frame records: ctx.gfx.xformList / visibility / drawRange / setParam */ },
+  update(ctx, { camera, globals, n }) { /* per-frame records: ctx.gfx.xformList / visibility / drawRange / setParam.
+                                           Drawn frames only (G1): not run on a page frame the core will not draw, so
+                                           catch up from the game's state, never count on seeing every page frame */ },
+  // stream(ctx, frame) { ... }   optional: every page frame, drawn or not, before update: uploads on a budget a frame
+  //                              (buildings.js), so they keep their pace while the GPU is behind
   dispose(ctx) { /* only what it did not make through ctx: ctx's meshes, instances, textures and drawables are destroyed for it, users first */ },
 });
 ```

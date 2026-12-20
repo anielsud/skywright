@@ -156,7 +156,7 @@ export async function experiments(x) {
       if (pose !== at) { fly.mode = 'hold'; fly.holdT = poseT[pose]; await wait(at == null ? FIRST_SETTLE_MS : 2500); at = pose; } /* (a new pose: streaming settles there first) */
       const undo = [];
       try {
-        if (isNew) { const pol = set.policy || 'filament', k = { pending2: 2, pending3: 3 }[pol]; g.framePolicy(k ? 'pending' : pol, k || 2); undo.push(() => g.framePolicy('filament')); }
+        if (isNew) { const pol = set.policy || 'filament', k = { pending2: 2, pending3: 3 }[pol]; g.framePolicy(k ? 'pending' : pol, k || 2); undo.push(() => g.framePolicy()); }
         P.flush = !!set.flush; undo.push(() => { P.flush = false; });
         if (set.canvas) undo.push(canvasAt(S, set.canvas));
         if (set.hide) {
@@ -182,7 +182,7 @@ export async function experiments(x) {
         if (set.route) { fly.mode = 'hold'; at = null; }
       }
     }
-  } finally { P.uninstall(); fly.mode = 'hold'; fly.holdT = 0; if (isNew) { try { g.framePolicy('filament'); } catch { /* core gone */ } } }
+  } finally { P.uninstall(); fly.mode = 'hold'; fly.holdT = 0; if (isNew) { try { g.framePolicy(); } catch { /* core gone */ } } }
   return out;
 }
 
