@@ -18,7 +18,7 @@ import { registerLayer, ORDER, BITS } from '../layers.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'F.nav': ['landing_beam_low', 'landing_pool_low'],
+  'F.nav': [{ output: 'landing_beam_low', needs: ['beams', 'navnight'] }, { output: 'landing_pool_low', needs: ['spot', 'navnight'] }],
 };
 
 export const ID = 'F.nav';

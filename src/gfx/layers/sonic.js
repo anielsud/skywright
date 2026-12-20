@@ -18,9 +18,9 @@ import { registerLayer, ORDER, BITS } from '../layers.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'F.sonic.vapour': ['sonic_shell_low'],
-  'F.sonic.plasma': ['sonic_plasma_low'],
-  'F.sonic.ringWarm': ['sonic_ring_low'],
+  'F.sonic.vapour': [{ output: 'sonic_shell_low', needs: ['air'] }],
+  'F.sonic.plasma': [{ output: 'sonic_plasma_low', needs: ['air'] }],
+  'F.sonic.ringWarm': [{ output: 'sonic_ring_low', needs: ['air'] }],
 };
 
 export const VAPOUR = 'F.sonic.vapour', PLASMA = 'F.sonic.plasma', RINGS = 'F.sonic.ringWarm';

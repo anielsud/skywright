@@ -35,8 +35,8 @@ import { HW, HD, EAVE, RIDGE } from '../../hangarEnv.js';
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
   'env.root': ['hangar_low', 'hangar_low_floor', 'hangar_low_blend', 'hangar_sky_low', 'inst_std_low', 'inst_std_low_blend'],
-  'hangar.designGroup': ['vehicle_low', 'vehicle_low_blend', 'vehicle_low_a', 'vehicle_low_clip', 'vehicle_lamp_low', 'vehicle_low_l0', 'vehicle_low_l8', 'vehicle_low_blend_l0', 'vehicle_low_clip_l0', 'vehicle_low_add_l0'],
-  'hangar.stand': ['vehicle_low', 'vehicle_low_blend', 'vehicle_low_a', 'vehicle_low_clip', 'vehicle_lamp_low', 'vehicle_low_l0', 'vehicle_low_l8', 'vehicle_low_blend_l0', 'vehicle_low_clip_l0', 'vehicle_low_add_l0'],
+  'hangar.designGroup': ['vehicle_low', 'vehicle_low_blend', { output: 'vehicle_low_a', warm: false }, 'vehicle_low_clip', { output: 'vehicle_lamp_low', warm: false }, 'vehicle_low_l0', 'vehicle_low_l8', 'vehicle_low_blend_l0', 'vehicle_low_clip_l0', 'vehicle_low_add_l0'],
+  'hangar.stand': ['vehicle_low', 'vehicle_low_blend', { output: 'vehicle_low_a', warm: false }, 'vehicle_low_clip', { output: 'vehicle_lamp_low', warm: false }, 'vehicle_low_l0', 'vehicle_low_l8', 'vehicle_low_blend_l0', 'vehicle_low_clip_l0', 'vehicle_low_add_l0'],
   'hangar.overlay': ['hangar_flat_low'],
 };
 

@@ -1316,6 +1316,7 @@ function openTunnel() {
       post.render(scene, cam, dt);
     },
     target: () => (usePost && post.enabled ? post.composer.readBuffer : null),
+    settle: CLASSIC ? null : async () => { gfxCore.loading(true); try { await gfxCore.settle(20000, 'tunnel'); } finally { gfxCore.loading(false); } }, /* (#642 D1: the tunnel's outputs warmed behind its opening screen) */
     track: { plane: planeLabel(design), kind: planeKind(st), design_hash: designSummary(design, st, buildStats.base).design_hash } });
   tunnel.open(design).catch((e) => { console.error(e); closeTunnel(); ui.hint('The wind tunnel broke: ' + e.message); });
 }

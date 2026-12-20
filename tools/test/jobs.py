@@ -269,7 +269,17 @@ class Job:
             hb = await cdp.js("import('/tools/test/jobs/hangar_new.js').then((m) => m.back())", timeout=t * 2)  # (back from the flight: the hangar's layers again)
             self.results.append(('renderer New: back in the hangar', hb['ok'], 0))
             self.line(hb['ok'], 'renderer New: back in the hangar', 0, detail=hb['detail'] if hb['ok'] else '; '.join(hb['fails'])[:400])
-            # (#642 D1, the warm-up: the core's first-draw ledger over the hangar, the flight, its effects and the hangar again:
+            # (#642 D1: the wind tunnel warms its own outputs behind its opening screen: open it, wind past Mach 1 (the cone),
+            # back to the hangar; its first draws go in the ledger below)
+            tn = await cdp.js(f"""(async () => {{ const S = {S}, raf = () => new Promise((r) => requestAnimationFrame(r)); S.openTunnel(); const t0 = performance.now();
+                while (performance.now() - t0 < 60000 && (!S.tunnel?.ready || document.querySelector('#tunnel-ui .wt-load'))) await raf();
+                const ok = !!S.tunnel?.ready && !document.querySelector('#tunnel-ui .wt-load'), inp = document.querySelector('#tunnel-ui input[data-k=V]');
+                if (inp) {{ inp.value = 1000; inp.dispatchEvent(new Event('input')); }} for (let i = 0; i < 60; i++) await raf();
+                const fail = Object.entries(S.gfx.core.layers.report()).filter(([k, v]) => v.failed).map(([k, v]) => k + ': ' + v.failed); S.closeTunnel(); for (let i = 0; i < 20; i++) await raf();
+                return {{ ok: ok && !fail.length, ms: Math.round(performance.now() - t0), fail }}; }})()""", timeout=t * 2)
+            self.results.append(('renderer New: the wind tunnel opens', tn['ok'], 0))
+            self.line(tn['ok'], 'renderer New: the wind tunnel opens', 0, detail=f"{tn['ms']} ms to its first frame" if tn['ok'] else '; '.join(tn['fail'])[:400] or 'still opening')
+            # (#642 D1, the warm-up: the core's first-draw ledger over the hangar, the flight, its effects, the hangar again and the tunnel:
             # no (material, variant) first drawn after a loading phase without a warm draw, and no layer asked for an output
             # it did not declare (OUTPUTS). Exact counts, no timing: gfx/core/warm.inl)
             wr = await cdp.js(f"(() => {{ const r = {S}.gfx.core.layers.warmReport(); return {{ unwarmed: r.unwarmed, pairs: r.pairs, drawn: r.drawn, outputs: r.outputs, list: r.list.slice(0, 12).map((e) => e.output + ':' + e.variant), refused: r.refused.slice(0, 12).map((e) => e.id + ' ' + e.name), compat: r.compat }}; }})()")

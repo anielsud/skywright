@@ -13,6 +13,8 @@
        'world.sky': ['sky_lut', 'sky_low'],                                  (an output: drawn unskinned)
        'F.ac.crew': [{ output: 'crew_low', variants: ['plain', 'skinned'] }], (skinned drawables too)
        'world.layout.group': [{ output: 'road_low', maps: ['nyc'] }],        (only on these maps; tiers: [...] likewise)
+       'world.water': [{ output: 'water_low_reef', needs: ['reef'] }],       (only when these facts of the flight hold:
+                                                                             src/gfx/layers.js warmFacts, '!x' for not x)
        'world.terrain': [{ output: 'terrain_low', warm: false }],            (obtained but never warmed: a diagnostic's only)
      };
 
@@ -68,6 +70,8 @@ export function buildManifest() {
         o.variants = o.variants || ['plain'];
         if (!baked[o.output]) problems.push(`${f}: ${id} declares ${o.output}, which materials.json does not bake`);
         for (const v of o.variants) if (!VARIANTS.includes(v)) problems.push(`${f}: ${id} ${o.output}: variant ${v} (${VARIANTS.join(', ')})`);
+        if (o.needs !== undefined && !(Array.isArray(o.needs) && o.needs.every((n) => typeof n === 'string' && /^!?[\w:.-]+$/.test(n)))) problems.push(`${f}: ${id} ${o.output}: needs is a list of fact names ('city', '!rock', 'veh:vehicle_low')`);
+        for (const k of ['maps', 'tiers']) if (o[k] !== undefined && !(Array.isArray(o[k]) && o[k].every((n) => typeof n === 'string'))) problems.push(`${f}: ${id} ${o.output}: ${k} is a list of names`);
         if (o.variants.includes('skinned') && baked[o.output] && !baked[o.output].skinning) problems.push(`${f}: ${id} ${o.output}: skinned, but ${baked[o.output].source} filters the skinning variant out`);
         outs.push(o);
       }

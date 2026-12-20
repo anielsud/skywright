@@ -41,13 +41,13 @@ import { NCELL, NFAC } from '../../facades.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'world.airportLOD': ['building_low_ddn', 'vehicle_low', 'vehicle_low_blend', 'vehicle_low_a', 'vehicle_low_clip', 'vehicle_lamp_low', 'vehicle_low_l0', 'vehicle_low_l8', 'vehicle_low_blend_l0', 'vehicle_low_clip_l0', 'vehicle_low_add_l0'],
-  'world.radar': ['inst_std_low', 'inst_std_low_mask', 'building_low_ddn', 'vehicle_low', 'vehicle_low_blend', 'vehicle_low_a', 'vehicle_low_clip', 'vehicle_lamp_low', 'vehicle_low_l0', 'vehicle_low_l8', 'vehicle_low_blend_l0', 'vehicle_low_clip_l0', 'vehicle_low_add_l0'],
-  'world.beacon': ['inst_std_low', 'inst_std_low_mask', 'building_low_ddn', 'vehicle_low', 'vehicle_low_blend', 'vehicle_low_a', 'vehicle_low_clip', 'vehicle_lamp_low', 'vehicle_low_l0', 'vehicle_low_l8', 'vehicle_low_blend_l0', 'vehicle_low_clip_l0', 'vehicle_low_add_l0'],
-  'world.sock': ['inst_std_low', 'inst_std_low_mask', 'building_low_ddn', 'vehicle_low', 'vehicle_low_blend', 'vehicle_low_a', 'vehicle_low_clip', 'vehicle_lamp_low', 'vehicle_low_l0', 'vehicle_low_l8', 'vehicle_low_blend_l0', 'vehicle_low_clip_l0', 'vehicle_low_add_l0'],
-  'world.airfield.signs': ['inst_std_low', 'inst_std_low_mask', 'building_low_ddn', 'vehicle_low', 'vehicle_low_blend', 'vehicle_low_a', 'vehicle_low_clip', 'vehicle_lamp_low', 'vehicle_low_l0', 'vehicle_low_l8', 'vehicle_low_blend_l0', 'vehicle_low_clip_l0', 'vehicle_low_add_l0'],
-  'airport.nameBoard': ['inst_std_low', 'inst_std_low_mask', 'building_low_ddn', 'vehicle_low', 'vehicle_low_blend', 'vehicle_low_a', 'vehicle_low_clip', 'vehicle_lamp_low', 'vehicle_low_l0', 'vehicle_low_l8', 'vehicle_low_blend_l0', 'vehicle_low_clip_l0', 'vehicle_low_add_l0'],
-  'airport.fence': ['inst_std_low', 'inst_std_low_mask', 'building_low_ddn', 'vehicle_low', 'vehicle_low_blend', 'vehicle_low_a', 'vehicle_low_clip', 'vehicle_lamp_low', 'vehicle_low_l0', 'vehicle_low_l8', 'vehicle_low_blend_l0', 'vehicle_low_clip_l0', 'vehicle_low_add_l0'],
+  'world.airportLOD': ['building_low_ddn', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
+  'world.radar': ['inst_std_low', 'inst_std_low_mask', 'building_low_ddn', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
+  'world.beacon': ['inst_std_low', 'inst_std_low_mask', 'building_low_ddn', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
+  'world.sock': ['inst_std_low', 'inst_std_low_mask', 'building_low_ddn', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
+  'world.airfield.signs': ['inst_std_low', 'inst_std_low_mask', 'building_low_ddn', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
+  'airport.nameBoard': ['inst_std_low', 'inst_std_low_mask', 'building_low_ddn', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
+  'airport.fence': ['inst_std_low', 'inst_std_low_mask', 'building_low_ddn', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
 };
 
 export const LOD = 'world.airportLOD', RADAR = 'world.radar', BEACON = 'world.beacon', SOCK = 'world.sock', SIGNS = 'world.airfield.signs', BOARD = 'airport.nameBoard', FENCE = 'airport.fence';
@@ -144,6 +144,10 @@ function parkedBuild(ctx, objs) {
   for (const it of items) { g.setTexture(it.I.mi, 'parts', table, NEAREST()); frameParams(ctx, it.I); }
   return { items, rows: n, bytes: T.byteLength };
 }
+/* (#642: the airport's buildings are ported for Low only: their lean atlas (m._A, src/buildings.js buildingMaterial lean)
+   exists only at Low. Above Low each such mesh is left out with one console warning, instead of the layer failing) */
+let leanWarned = false;
+const leanOk = (o) => { if (o?.material?._A) return true; if (!leanWarned) { leanWarned = true; console.warn('render core: the airport\'s buildings are ported for Low only: left out at this tier (#642)'); } return false; };
 function lodBld(ctx, o, kind) {
   const m = ctx.L.bldMi ||= bldInstance(ctx, o.material, ctx.L.mat), { mesh, tris } = bldMesh(ctx, o.geometry);
   if (o.material !== m.mat) throw new Error('airport: a building mesh with another material'); /* (one material instance for the airport's material) */
@@ -158,8 +162,8 @@ registerLayer({
     ctx.L = { W, lod, mat, items: [], parked: null, ms: 0, frames: 0, n: 0 };
     lod.updateMatrixWorld(true);
     const shell = lod.near.children.find((o) => o.isMesh && o.material === W.airportMat), far = lod.far.children.find((o) => o.name === 'airport far');
-    if (shell) ctx.L.items.push(lodBld(ctx, shell, 'shell'));
-    if (far) ctx.L.items.push(lodBld(ctx, far, 'far'));
+    if (shell && leanOk(shell)) ctx.L.items.push(lodBld(ctx, shell, 'shell'));
+    if (far && leanOk(far)) ctx.L.items.push(lodBld(ctx, far, 'far'));
   },
   update(ctx, { camera }) {
     const L = ctx.L, W = L.W, t0 = performance.now(), g = ctx.gfx;
@@ -171,7 +175,7 @@ registerLayer({
     if (W.parked && L.parked !== W.parked) {
       L.parked = W.parked; const P = parkedBuild(ctx, W.parked.objects); L.items.push(...P.items); L.parkedRows = P.rows; L.tableBytes = P.bytes;
       const mid = W.parkedLOD?.far.children.find((o) => o.name === 'parked mid'), pfar = L.lod.far.children.find((o) => o.name === 'parked far');
-      if (mid) L.items.push(lodBld(ctx, mid, 'parkedMid')); if (pfar) L.items.push(lodBld(ctx, pfar, 'parkedFar'));
+      if (mid && leanOk(mid)) L.items.push(lodBld(ctx, mid, 'parkedMid')); if (pfar && leanOk(pfar)) L.items.push(lodBld(ctx, pfar, 'parkedFar'));
     }
     if (L.bldMi) bldParams(ctx, L.bldMi); bldFrame(ctx);
     const ds = [], vs = [], on = ctx.on && shown(W.group);
@@ -223,7 +227,7 @@ const small = (id, pick, order = ORDER.world) => registerLayer({
   async create(ctx) {
     const W = ctx.flight?.world; if (!W?.airportLOD) throw new Error('no airport');
     ctx.kit = kitFor(ctx).acquire(); ctx.white = whiteOf(ctx);
-    const list = pick(W).filter(([o]) => o?.geometry?.attributes.position?.count), kinds = new Set(list.map(([, k]) => k));
+    const list = pick(W).filter(([o, k]) => o?.geometry?.attributes.position?.count && (k !== 'bld' || leanOk(o))), kinds = new Set(list.map(([, k]) => k));
     const mats = {};
     for (const k of kinds) mats[k] = k === 'veh' ? await vehSetup(ctx) : await ctx.material({ std: 'inst_std_low', mask: 'inst_std_low_mask', bld: 'building_low_ddn' }[k]);
     ctx.S = { W, items: [], ms: 0, frames: 0, moved: 0 };

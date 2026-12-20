@@ -14,19 +14,27 @@
 // Work three's renderer did while drawing, done here in update(): the vehicle's DetailLOD.update(camera) (levels, the
 // near items, the camera crewPose reads), the skeletons' bone matrices (Skeleton.update), the crowd's time.
 import * as THREE from 'three';
-import { registerLayer, ORDER, BITS } from '../layers.js';
+import { registerLayer, registerFacts, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
 import { crewLodAll } from '../../crewLod.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'F.ac.crew': [{ output: 'crew_low', variants: ['plain', 'skinned'] }, { output: 'crew_low_glass', variants: ['plain', 'skinned'] }, { output: 'crew_low_clear', variants: ['plain', 'skinned'] }, { output: 'crew_low_gold', variants: ['plain', 'skinned'] }],
-  'hangar.crew': [{ output: 'crew_low', variants: ['plain', 'skinned'] }, { output: 'crew_low_glass', variants: ['plain', 'skinned'] }, { output: 'crew_low_clear', variants: ['plain', 'skinned'] }, { output: 'crew_low_gold', variants: ['plain', 'skinned'] }],
-  'walker': [{ output: 'crew_low', variants: ['plain', 'skinned'] }, { output: 'crew_low_glass', variants: ['plain', 'skinned'] }, { output: 'crew_low_clear', variants: ['plain', 'skinned'] }, { output: 'crew_low_gold', variants: ['plain', 'skinned'] }],
-  'tunnel.crew': [{ output: 'crew_low', variants: ['plain', 'skinned'] }, { output: 'crew_low_glass', variants: ['plain', 'skinned'] }, { output: 'crew_low_clear', variants: ['plain', 'skinned'] }, { output: 'crew_low_gold', variants: ['plain', 'skinned'] }],
-  'world.crowd.fallers': [{ output: 'crew_low', variants: ['plain', 'skinned'] }, { output: 'crew_low_glass', variants: ['plain', 'skinned'] }, { output: 'crew_low_clear', variants: ['plain', 'skinned'] }, { output: 'crew_low_gold', variants: ['plain', 'skinned'] }],
-  'world.crowd.group': ['crowd_low'],
+  'F.ac.crew': [{ output: 'crew_low', variants: ['skinned'] }, { output: 'crew_low_glass', variants: ['skinned'], needs: ['crew:crew_low_glass'] }, { output: 'crew_low_clear', variants: ['skinned'], needs: ['crew:crew_low_clear'] }, { output: 'crew_low_gold', variants: ['skinned'], needs: ['crew:crew_low_gold'] }],
+  'hangar.crew': [{ output: 'crew_low', variants: ['skinned'] }, { output: 'crew_low_glass', variants: ['skinned'] }, { output: 'crew_low_clear', variants: ['skinned'] }, { output: 'crew_low_gold', variants: ['skinned'] }],
+  'walker': [{ output: 'crew_low', variants: ['skinned'] }, { output: 'crew_low_glass', variants: ['skinned'] }, { output: 'crew_low_clear', variants: ['skinned'], needs: ['crew:crew_low_clear'] }, { output: 'crew_low_gold', variants: ['skinned'], needs: ['crew:crew_low_gold'] }],
+  'tunnel.crew': [{ output: 'crew_low', variants: ['skinned'] }, { output: 'crew_low_glass', variants: ['skinned'] }, { output: 'crew_low_clear', variants: ['skinned'] }, { output: 'crew_low_gold', variants: ['skinned'] }],
+  'world.crowd.fallers': [{ output: 'crew_low', variants: ['skinned'], needs: ['crowd'] }, { output: 'crew_low_glass', variants: ['skinned'], needs: ['crowd'] }, { output: 'crew_low_clear', variants: ['skinned'], warm: false }, { output: 'crew_low_gold', variants: ['skinned'], warm: false }],
+  'world.crowd.group': [{ output: 'crowd_low', needs: ['crowd'] }],
 };
+/* (every figure is a SkinnedMesh (attachSkin): only the skinned variant is ever drawn. Warmed per flight: the pilot's own
+   outfit (crew:<output>, from its materials' names as matOf), the walker's (the pilot's, else 'light': glasses), the
+   fallers' ('light'), on maps with the crowd. The hangar and the tunnel can show any design: all four) */
+registerFacts((G, add) => {
+  const root = G.flight?.ac?.root; if (!root) return;
+  const have = new Set(); root.traverse((o) => { if (!o.isSkinnedMesh || !o.material) return; const n = o.material.name; have.add(n === 'crew_glass' ? 'crew_low_glass' : n === 'crew_gold' ? 'crew_low_gold' : BLENDED.has(n) ? 'crew_low_clear' : 'crew_low'); });
+  for (const k of ['crew_low', 'crew_low_glass', 'crew_low_clear', 'crew_low_gold']) add('crew:' + k, have.has(k));
+});
 
 export const CREW = 'F.ac.crew', WALKER = 'walker', CROWD = 'world.crowd.group';
 export const PEOPLE_STATS = { crew: null, walker: null, crowd: null, fallers: null }; // (each layer's last frame: tools, the cost run)

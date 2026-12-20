@@ -101,7 +101,6 @@ export const OWNED = {
   'terrain3-detail-real-lean': { output: 'terrain_low', ...TERRAIN, attrs: [['POSITION', { a: 'position' }], ['CUSTOM0', { a: 'normal' }]] },
   'terrain3-real-lean|layout3': { output: 'terrain_low_layout', ...TERRAIN, attrs: [['POSITION', { a: 'position' }]] },
   'tarmac4-us-lean|layout3': { output: 'street_low_tarmac', ...STREET('rD') },
-  'sidewalk3-lean|layout3': { output: 'street_low_walk', ...STREET('sD') },
   'sidewalk3-lean|groundFade': { output: 'street_low_walkfade', ...STREET('sD') },
   'layoutRoad|false': ROAD('road_low'),
   'layoutRoad|false|groundFade': ROAD('road_low_fade'),

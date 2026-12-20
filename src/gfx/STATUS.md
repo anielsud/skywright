@@ -263,8 +263,13 @@ from space (the planet below the horizon in `world.sky`, `world.space.sheet`). N
   skirts); the sites as Classic uploads them (stunt park 25k triangles, water park 18k, pad 4k, marina up to 159k with its
   boats, the statue 91k, the cables 3.3k lines).
 - **Every tier**: New made at Low, Medium, High and Ultra at all four maps: the new layers made at every one; Medium and
-  up log three layer failures that main logs too (`world.airportLOD`, `world.radar`: `map` of undefined;
-  `world.flora.group`: `instanceCount` of null).
+  up logged three layer failures (`world.airportLOD`, `world.radar`: `map` of undefined; `world.flora.group`:
+  `instanceCount` of null), none at Low on any map. They now fail soft with one console warning each (warm trim,
+  2026-12-20): above Low the trees draw their Low far form for the impostor chunks (no near star impostors: Flora
+  makes `nearImp` and the 4-spoke `g4` form at Low only), and the airport's buildings (the terminal shell, its far
+  form, the parked planes' mid and far stand-ins, the radar) are left out, since their lean atlas (`m._A`) exists only
+  at Low; the parked planes, beacon, sock, signs, board and fence still draw. The Medium port has to give those
+  meshes a non-lean building material.
 
 ## Per-frame cost of the JavaScript round the core
 
@@ -481,15 +486,26 @@ Every layer declares the outputs it can ever draw (`OUTPUTS`, static data; LAYER
 `gfx/core/warm.inl`). The core's first-draw ledger counts any (material, variant) first drawn after loading with no
 warm draw: exact, no timing. The hangar job's New step fails unless it is 0.
 
-- **Declared:** 73 layers, 124 programs (output x variant; 4 crew outputs skinned too). 2 baked outputs no layer
-  declares: `street_low_tarmac`, `street_low_walk`. GROUND.old's programs before are declared `warm: false`.
+- **Declared:** 73 layers, 115 programs (output x variant; the 4 crew outputs skinned only: every figure is skinned).
+  No baked output is undeclared: `street_low_walk` is gone, `street_low_tarmac` is a bench candidate (the tarmac row's
+  reference). GROUND.old's programs before, the facades' diagnostics and what a layer obtains but can never draw are
+  declared `warm: false`.
+- **Trimmed (warm trim, 2026-12-20):** each entry says when it can be drawn (`maps`, `tiers`, `needs`: LAYERS.md
+  "Warm-up"), decided from the code that picks it, and only those are warmed. Programs warmed at Low, before -> after:
+  the hangar's boot 27 -> 19 (the tunnel's outputs now warm behind its own opening screen: 17, 2 of them new); a
+  flight 117 on every map -> NYC 78-80, Islands 52 (boat) to 65 (plane), Canyon 50 (car) to 64, Lauterbrunnen 60 (car)
+  to 64. The first-draw count stays 0 (the extended session: every map by day and night, a crash, rain, storm and
+  snow, a plane, a boat and a car, a vehicle switch, the walker, the edge of space, the tunnel; and one flight each
+  at Medium, High and Ultra).
 - **Before** (the per-layer warm draws, the ledger on; one session: the hangar, NYC noon with a Viper crash and a boom,
   dusk, night with the lights, Islands in a Speedboat and at night, Canyon, Lauterbrunnen at dusk, the hangar and the
   tunnel): 110 first draws in play, 57 distinct outputs, 9 to 19 each flight: the hangar's own 11 (all of them: the
   splash went before its materials had loaded), the vehicle's outputs every flight, damaged buildings' and the
   far city's, the detail ground's lean outputs, water, the trees' impostors and canopy, smoke, decks, clouds, lamps.
 - **After:** 0 in the same session, at every tier (Low to Ultra, NYC). Warmed and never drawn by the end of it: 43
-  (mostly damage, night and vehicle-kind outputs this session did not reach; `maps` / `tiers` in `OUTPUTS` can trim them).
+  (mostly damage, night and vehicle-kind outputs this session did not reach). Note: that session's settings had no
+  `v: 2`, so main.js reset its tier to auto (High on the Mac): its "Low" figures were High's. After the trim, at Low:
+  19 warmed and never drawn over the extended session, each reachable (the PR lists why).
 - **Load time** (M1 Pro, CPU throttle 4x, New at Low, NYC noon, 2 runs each; load average 7-16): start to hangar
   6.3-6.5 s before, 8.8-9.3 s after (programs linked by then: 4 before, 29 after); start of the flight to flying
   19.4-25.9 s before, 25.7-30.8 s after (programs linked: 74-88, 123). A second launch with the same profile is no

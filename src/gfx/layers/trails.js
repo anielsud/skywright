@@ -12,8 +12,8 @@ import { registerLayer, ORDER, BITS } from '../layers.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'F.boatFx.mesh': ['trail_blend_low'],
-  'F.streaks.lines': ['trail_add_low'],
+  'F.boatFx.mesh': [{ output: 'trail_blend_low', needs: ['boatfx'] }],
+  'F.streaks.lines': [{ output: 'trail_add_low', needs: ['streaks'] }],
 };
 
 export const WAKE = 'F.boatFx.mesh', STREAKS = 'F.streaks.lines';

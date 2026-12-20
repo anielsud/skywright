@@ -152,8 +152,10 @@ export class WindTunnel {
     r.setRenderTarget(null);
     return Promise.race([done, new Promise((res) => setTimeout(res, 8000))]).then(() => {
       if (this.closed) return;
-      this.ready = true; this.ui.querySelector('.wt-load')?.remove(); this.resize(innerWidth, innerHeight);
-      this.audioOn = true;
+      this.ready = true; this.resize(innerWidth, innerHeight);
+      /* (New mode: the tunnel's own outputs are warmed as its layers are made, on these first frames: the "opening" screen
+         stays up until that is done, o.settle) */
+      return Promise.resolve(this.o.settle?.()).catch(() => {}).then(() => { if (this.closed) return; this.ui.querySelector('.wt-load')?.remove(); this.audioOn = true; });
     });
   }
 

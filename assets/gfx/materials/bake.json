@@ -1476,23 +1476,6 @@
    "hash": "61759e4e4b0d266f27a6590b5941f948148eff717168519a8318eed3c3c046b1",
    "source": "gfx/materials/street_low.mat"
   },
-  "street_low_walk": {
-   "bytes": 19643,
-   "defines": {
-    "GROUND_FADE": 0,
-    "GROUND_NO_RB": 0,
-    "GROUND_RB_UNROLL": 0,
-    "LAYOUT_CUT": 1,
-    "STREET_FLOOR": 0,
-    "STREET_LANE_LOOP": 0,
-    "STREET_NO_LAMP": 0,
-    "STREET_SHOULDER": 0,
-    "STREET_TARMAC": 0,
-    "STREET_VLIGHT": 0
-   },
-   "hash": "414d6905972c300089d534359f71b897434b4c06f5658c01c8643b0e3be0fbd7",
-   "source": "gfx/materials/street_low.mat"
-  },
   "street_low_walk_fl": {
    "bytes": 14203,
    "defines": {

@@ -115,6 +115,7 @@ export const OUTPUTS = {
   'world.thing': ['struct_low', 'lamp_pts_low'],                         // outputs it can draw (unskinned)
   'F.figures': [{ output: 'crew_low', variants: ['plain', 'skinned'] }], // skinned drawables too
   'world.place': [{ output: 'road_low', maps: ['nyc'] }],                // only on these maps (tiers: [...] the same)
+  'world.water': [{ output: 'water_low_reef', needs: ['reef'] }],         // only when the flight's facts hold ('!x': not x)
 };
 ```
 
@@ -130,10 +131,24 @@ then runs `node gfx/build/warm_manifest.mjs` and commits `assets/gfx/materials/w
   and writes one file. The Node suite `warmmanifest` fails if the file is stale, a declared output is not baked or a
   `skinned` output has no skinning variant, and lists baked outputs no layer declares (dead) and layer modules with no
   `OUTPUTS`.
-- **At the loading screen.** When a view's layers are made, `Layers` loads every output their entries list (for this
-  map), keeps it for the page's life, and sends the core one `MATERIAL_WARM` (gfx/core/warm.inl: a zero-area triangle
-  per (output, variant), 4 a drawn frame). The flight's loading screen waits on it ("Getting the paint ready… (n of
-  N)"), and so does the boot splash for the hangar.
+- **Only what this flight can draw.** An entry's `maps`, `tiers` and `needs` say when it can be drawn; an output whose
+  entry does not hold is not warmed, even when the layer obtains it (it stays declared: `ctx.material` allows every
+  declared output). `needs` names facts of the flight, known when its layers are made (`layers.js` `warmFacts`: time
+  of day and weather are fixed per World, the vehicle is built): the world's (`city`, `rock` bands, `reef`, `shore`,
+  `falls`, `streams`, `rockveg`, `crowd`, `lamps` / `unlit` (the street lamps), `lights` (the night lights), `bday` /
+  `bnight` / `bdark` / `bnotday` (the buildings' phases), `navnight`, `cover`, `rain`, `snow`) and the ones a layer
+  module adds with `registerFacts((globals, add) => ...)`: vehicle.js `air`, `hud`, `streaks`, `boatfx`, `beams`,
+  `spot` and `veh:<output>` (what the vehicle's own materials are drawn with, by makeInstance's choice), people.js
+  `crew:<output>` (the pilot's outfit). A fact nobody states holds, so a mistyped need warms rather than skips. Decide
+  a need from the code that picks the output, never from what one session drew; the session in the PR that adds a
+  need must show the ledger at 0 on every map it changes. The hangar and the tunnel show any design: no vehicle needs
+  there.
+- **At the loading screen.** When a view's layers are made, `Layers` loads every output their entries list that can
+  be drawn here, keeps it for the page's life, and sends the core one `MATERIAL_WARM` (gfx/core/warm.inl: a zero-area
+  triangle per (output, variant), 4 a drawn frame). The flight's loading screen waits on it ("Getting the paint ready…
+  (n of N)"), the boot splash for the hangar, and the tunnel's "Opening the wind tunnel…" screen for the tunnel's (main.js
+  `openTunnel`: `settle`). A vehicle switch is a restart of the flight: its loading screen warms what the new vehicle
+  adds.
 - **Enforced.** `ctx.material` refuses an output its layer did not declare: on localhost it throws (the layer fails,
   which the jobs report); elsewhere it logs an error and warm-draws it on the spot.
 - **Checked.** The core keeps a first-draw ledger: every (material, variant) a shown drawable is first drawn with is
@@ -143,8 +158,7 @@ then runs `node gfx/build/warm_manifest.mjs` and commits `assets/gfx/materials/w
   took the compatibility path below.
 - **Compatibility.** A layer module with no `OUTPUTS` still works: whatever it obtains is warm-drawn (unskinned) as it
   arrives. Obtained during loading, nothing stalls; obtained later, the ledger shows it. The hangar job lists it and
-  fails until it declares. A view with no loading screen of its own is warmed with the one that opens it: the tunnel's
-  outputs with the hangar's.
+  fails until it declares.
 - Do not warm-draw in a layer (degenerate triangles, drawables shown for a few frames): the warm-up does it once.
 
 ## Names

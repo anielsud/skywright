@@ -76,7 +76,7 @@ import { leanAtlas, LEAN_N, LEAN_CELLS, LEAN_LEVELS } from './leanAtlas.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'world.towns.city': ['building_low_f', 'building_low_fdd', 'far_city_low', 'facade_lean', 'facade_lean_gf', 'facade_lean_cut', 'building_low', 'building_low_day', 'building_low_pl', 'building_low_pl_day', 'building_low_pl_dk', 'building_low_dd_nc', 'building_low_dd_nc_day', 'building_low_dd'],
+  'world.towns.city': [{ output: 'building_low_f', needs: ['city'] }, { output: 'building_low_fdd', needs: ['city'] }, { output: 'far_city_low', needs: ['city'] }, { output: 'facade_lean', needs: ['city'] }, { output: 'facade_lean_gf', needs: ['city'] }, { output: 'facade_lean_cut', needs: ['city'] }, { output: 'building_low', needs: ['city', 'bnotday'] }, { output: 'building_low_day', needs: ['city', 'bday'] }, { output: 'building_low_pl', needs: ['city', 'bnight'] }, { output: 'building_low_pl_day', needs: ['city', 'bday'] }, { output: 'building_low_pl_dk', needs: ['city', 'bdark'] }, { output: 'building_low_dd_nc', warm: false }, { output: 'building_low_dd_nc_day', warm: false }, { output: 'building_low_dd', needs: ['city'] }],
 };
 
 export const ID = 'world.towns.city';
@@ -344,7 +344,7 @@ registerLayer({
     // city sinks into the ground (its group's y) and then isn't drawn either (farGone))
     const W = F.world, towns = city.group?.visible !== false && W.towns?.group?.visible !== false && !W.high, farOn = FAR_ON.on && W.group?.visible !== false && !(W.high && W.farGone);
     const fy = city.far?.group?.position?.y || 0;
-    if (fy !== (ctx.farY || 0)) { ctx.farY = fy; const ids = [], M = []; for (const d of ctx.live) if (d.kind === 'farcity') { ids.push(d.id); M.push(...sunk(d.geo.m, fy)); } if (ids.length) g.xformList(ids, M); }
+    if (fy !== (ctx.farY || 0)) { ctx.farY = fy; const ids = [], M = []; for (const d of ctx.live) if (d.kind === 'farcity') { ids.push(d.id); M.push(...sunk(d.geo.m, fy)); } if (ids.length) g.xformList(ids, new Float32Array(M)); } /* (a Float32Array: gfx.js f32block; a plain array threw inside the record and every later record of the frame failed) */
     const on = ctx.onK; let key = ''; for (const [k, [id]] of Object.entries(KIND)) { on[k] = (id === ID ? ctx.on : shown(id)) && (k === 'farcity' ? farOn : towns); key += on[k] ? 1 : 0; }
     /* (the frustum test and the near-first priority are the core's, per frame from the camera, on each drawable's box
        sent once and again when it changes: DRAW_BOX, gfx/core/drawbox.inl. NEAR_FIRST switched: every box again) */
