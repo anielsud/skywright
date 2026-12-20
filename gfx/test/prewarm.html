@@ -23,14 +23,17 @@
         arrived; then all 16 are shown in one frame.
    ?mode=async (default): Chrome as it is (KHR_parallel_shader_compile present, so Filament compiles ASYNCHRONOUSLY).
    ?mode=sync: the page hides KHR_parallel_shader_compile from the core before it starts, as on the tablet's Adreno
-   619, so Filament falls back to SYNCHRONOUS amortized compilation (one program per 17 ticks). */
+   619, so Filament falls back to SYNCHRONOUS amortized compilation (one program per 17 ticks).
+   ?warm=1 (#642 D1, gfx/core/warm.inl): B warms the 16 with MATERIAL_WARM (the core's warm draws, 4 a frame) in
+   place of MATERIAL_COMPILE, with the extension hidden as in sync mode, and checks the first-draw ledger: the loading
+   phase is turned off after create, so A's 8 cold first draws are counted as un-warmed and B's 16 are not. */
 import { createGfx } from '../../src/gfx/gfx.js';
 import { perspective, lookAtModel, pct, r3, fetchBytes, nextFrame, GLC, wrapGL, draws, grab, px, report } from './common.js';
 
 const Q = new URLSearchParams(location.search);
-const MODE = Q.get('mode') || 'async', NMAT = 24, COLD = 8, MAXF = +Q.get('maxFrames') || 1500;
+const WARMD = Q.get('warm') === '1', MODE = WARMD ? 'sync' : Q.get('mode') || 'async', NMAT = 24, COLD = 8, MAXF = +Q.get('maxFrames') || 1500;
 const canvas = document.getElementById('view');
-const R = report(`prewarm.html (${MODE})`);
+const R = report(`prewarm.html (${WARMD ? 'warm draws, ' : ''}${MODE})`);
 
 const P = WebGL2RenderingContext.prototype, HIDE = 'KHR_parallel_shader_compile';
 if (MODE === 'sync') {
@@ -63,6 +66,7 @@ async function main() {
     const x = (i % 6) - 2.5, y = 1.5 - ((i / 6) | 0);
     return { mi, d: gfx.createDrawable({ mesh: quad, mi, hidden: true, transform: [1.1, 0, 0, 0, 0, 1.1, 0, 0, 0, 0, 1, 0, x * 1.25, y * 1.25, 0, 1] }), x, y };
   });
+  if (WARMD) gfx.loadPhase(false); /* (D1: from here on a first draw with no warm draw before it is counted) */
   const tCreate0 = performance.now(); const createFailed = gfx.flush(); const createMs = performance.now() - tCreate0;
   const atCreate = linkStat();
   R.check(`${NMAT} materials, instances, drawables created`, createFailed === 0, `failed ${createFailed}`);
@@ -102,18 +106,23 @@ async function main() {
     after60: { tilesOnScreen: coldDrawnLater }, ...summary(cold), perFrameLinks: cold.map((r) => r.links).join('') };
   R.check('cold: all 8 first-drawn materials reach the screen within 60 frames', coldDrawnLater === COLD, `${coldDrawnFirst} on the first frame, ${coldDrawnLater} after 60`);
 
+  if (WARMD) { const wi = gfx.warmInfo(); R.data.ledgerAfterCold = wi;
+    R.check('ledger: the 8 cold first draws after loading are counted as un-warmed', wi.unwarmed === COLD && wi.list.length === COLD && wi.list.every((e) => mats.slice(0, COLD).includes(e.material) && e.variant === 'plain'), JSON.stringify({ unwarmed: wi.unwarmed, pairs: wi.pairs })); }
+
   /* ---- B. pre-warm 16, then draw them ---- */
   const warmSet = tiles.slice(COLD);
   const tReq = performance.now();
-  for (const t of warmSet) gfx.compileMaterial(mats[tiles.indexOf(t)]);
+  if (WARMD) gfx.warmMaterials(warmSet.map((t) => ({ material: mats[tiles.indexOf(t)], variants: 1 })), 4);
+  else for (const t of warmSet) gfx.compileMaterial(mats[tiles.indexOf(t)]);
   GLC.reset(); const reqFailed = gfx.flush(); const atReq = linkStat();
-  R.check('MATERIAL_COMPILE records apply', reqFailed === 0, `failed ${reqFailed}`);
+  R.check(WARMD ? 'MATERIAL_WARM record applies' : 'MATERIAL_COMPILE records apply', reqFailed === 0, `failed ${reqFailed}`);
   const warm = [];
+  if (WARMD) { while (gfx.warmInfo().queued > 0 && warm.length < MAXF) warm.push(await frame()); for (const t of warmSet) compiled.push({ frame: -1, ms: 0 }); }
   while (compiled.length < warmSet.length && warm.length < MAXF) warm.push(await frame());
   const WAIT = +Q.get('wait') || 0; /* extra frames after the last COMPILED event before drawing */
   for (let i = 0; i < WAIT; i++) warm.push(await frame());
   const allIn = compiled.length === warmSet.length, tAll = performance.now() - tReq, framesToCompiled = warm.length;
-  R.check('a COMPILED event arrives for every request', allIn, `${compiled.length}/${warmSet.length} after ${warm.length} frames`);
+  R.check(WARMD ? 'every warm draw drawn' : 'a COMPILED event arrives for every request', WARMD ? gfx.warmInfo().drawn === warmSet.length : allIn, `${compiled.length}/${warmSet.length} after ${warm.length} frames`);
   const evFrames = compiled.map((e) => e.frame);
   const linksDuringWarm = warm.reduce((s, r) => s + r.links, 0) + atReq.links;
   /* then show them all in one frame */
@@ -126,6 +135,18 @@ async function main() {
     firstDrawFrame: { ms: r3(b0.ms), interval: r3(b0.interval), links: b0.links, glMs: r3(b0.glMs), top: b0.top, draws: b0.draws, tilesOnScreen: warmDrawnFirst }, after: summary(after) };
   R.check('pre-warmed: all 16 drawn on their first frame', warmDrawnFirst === warmSet.length, `${warmDrawnFirst}/16`);
   R.check('pre-warmed: their first frame links no program', b0.links === 0 && after.every((r) => r.links === 0), `links ${b0.links} then ${after.reduce((s, r) => s + r.links, 0)}`);
+  if (WARMD) { const wi = gfx.warmInfo(); R.data.ledger = wi;
+    R.check('warm draws: one per material, 4 a frame, each linking its program then', wi.drawn === 16 && warm.length >= 4 && linksDuringWarm >= 16 && Math.max(...warm.map((r) => r.links)) <= 4 * 2, `drawn ${wi.drawn}, frames ${warm.length}, links ${linksDuringWarm}`);
+    R.check('ledger: the 16 warmed first draws are not counted (still 8 un-warmed, 24 pairs)', wi.unwarmed === COLD && wi.pairs === NMAT, JSON.stringify({ unwarmed: wi.unwarmed, pairs: wi.pairs, inLoading: wi.inLoading }));
+    /* (timing reported, not checked: deterministic checks only. Cold costs need a salted set, gfx/test/README.md) */
+    R.line(`warm draws: the 16 warmed materials' first real frame ${r3(b0.ms)} ms, the 8 cold ones' ${r3(a0.ms)} ms`);
+    /* a warm of something already drawn is skipped; a skinned warm draw of one material (an identity bone) draws */
+    /* (the prewarm set is built with variantFilter skinning: no SKN program, so a skinned warm of it is refused, not drawn:
+       a skinned draw of it would be a Filament abort) */
+    const sk0 = gfx.warmInfo(), e0 = gfx.errors.length; gfx.warmMaterials([{ material: mats[0], variants: 1 }, { material: mats[1], variants: 2 }]); for (let i = 0; i < 3; i++) await frame();
+    const sk = gfx.warmInfo(), errs = gfx.errors.slice(e0);
+    R.check('warm: a drawn pair is skipped; a skinned warm of a material without SKN is refused (VALUE), the core alive', !gfx.dead && sk.skipped === sk0.skipped + 1 && sk.drawn === sk0.drawn && errs.length === 1 && errs[0].code === 'VALUE', JSON.stringify({ sk, errs }));
+  }
   const st = gfx.stats();
   R.check('stats.programs counts the links the page saw', st.programs >= linksDuringWarm + R.data.cold.links, `core ${st.programs}, page: create ${atCreate.links} + cold ${R.data.cold.links} + warm ${linksDuringWarm}`);
   R.data.programsTotal = st.programs;

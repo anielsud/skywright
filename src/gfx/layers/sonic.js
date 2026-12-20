@@ -10,15 +10,22 @@
 //                (sonic_shell_low, sonic_plasma_low), the rings as a small set of drawables over one ring mesh
 //                (sonic_ring_low), each given a live ring's transform and alpha; per frame only while one is visible:
 //                a transform and one parameter block each
-// Warm draw: every drawable shown for WARM drawn frames from create at zero size (no fragment), so the three programs
-// are linked behind the loading screen (sonic.js's ringWarm does the same in Classic), never at the boom.
+// The three programs are in OUTPUTS: linked behind the loading screen by the warm-up (src/gfx/LAYERS.md; sonic.js's
+// ringWarm does the same in Classic), never at the boom.
 // Names: F.sonic.vapour, F.sonic.plasma, F.sonic.ringWarm (the Classic owners; the boom's rings are unnamed scene
 // meshes, named sonic.ring by this port's parity spec).
 import { registerLayer, ORDER, BITS } from '../layers.js';
+/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
+export const OUTPUTS = {
+  'F.sonic.vapour': ['sonic_shell_low'],
+  'F.sonic.plasma': ['sonic_plasma_low'],
+  'F.sonic.ringWarm': ['sonic_ring_low'],
+};
 
 export const VAPOUR = 'F.sonic.vapour', PLASMA = 'F.sonic.plasma', RINGS = 'F.sonic.ringWarm';
-const WARM = 4, RING_MAX = 4;
-const ZERO = new Float32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]); // (no size: the warm draw's)
+const RING_MAX = 4;
+const ZERO = new Float32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]); /* (no size: hidden until used) */
 const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 
 // a three geometry (position, normal, uv) as sonic_low's layout
@@ -49,15 +56,14 @@ const part = (id, make, live) => registerLayer({
   id, views: ['flight'], order: ORDER.transparent, bits: BITS.world,
   async create(ctx) {
     const X = ctx.flight?.sonic; if (!X?.vapour) throw new Error('no sonic effects');
-    ctx.S = { X, warm: WARM, items: await make(ctx, X), frames: 0, ms: 0, live: 0 };
+    ctx.S = { X, items: await make(ctx, X), frames: 0, ms: 0, live: 0 };
   },
   update(ctx) {
     const S = ctx.S, X = S.X, g = ctx.gfx, t0 = performance.now();
     if (ctx.flight?.sonic !== X) return;
-    const warm = S.warm > 0; if (warm) S.warm--;
     const ds = [], vs = [], xs = [], M = []; let any = false;
     live(X).forEach(([o, on, sh, col], k) => {
-      const it = S.items[k], v = (ctx.on && on) || warm;
+      const it = S.items[k], v = ctx.on && on;
       if (on && ctx.on) { pose(ctx, it, o, xs, M); put(ctx, it, sh, col); any = true; }
       if (v !== it.vis) { ds.push(it.d); vs.push(v); it.vis = v; }
     });

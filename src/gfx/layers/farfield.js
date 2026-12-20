@@ -10,6 +10,11 @@
 // sectors the camera's frustum touches), as DRAW_RANGE on the two drawables that share the merged mesh.
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { kitFor } from './groundKit.js';
+/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
+export const OUTPUTS = {
+  'farfield': ['farfield_low'],
+};
 
 export const ID = 'farfield';
 

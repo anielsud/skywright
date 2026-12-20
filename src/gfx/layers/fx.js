@@ -12,15 +12,20 @@
 // Per drawn frame: the records written since the last frame (only those: INSTANCES_DATA of that run), the count drawn
 // (the ring's high-water mark) when it grows, the clock (one float4) while anything lives, the lit / shade colours when
 // they change, visibility when it changes. Nothing lives: nothing is sent, and the drawable is out of the scene.
-// Warm draw: each drawable is shown for WARM drawn frames from create with one dead record (no fragment), so its
-// program is linked behind the loading screen, never at the moment of a crash.
+// Each pool's program is in OUTPUTS: linked behind the loading screen by the warm-up (src/gfx/LAYERS.md), never at the
+// moment of a crash.
 // Names: fx.smoke, fx.fire (the pools' mesh names: effects.js), the Classic owners.
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
 import { FX_TEXELS } from '../../effects.js';
+/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
+export const OUTPUTS = {
+  'fx.smoke': ['fx_smoke_low'],
+  'fx.fire': ['fx_fire_low'],
+};
 
 export const SMOKE = 'fx.smoke', FIRE = 'fx.fire';
-const WARM = 4;
 // the sprite: an octagon round the unit quad's inscribed circle (the puff and glow textures are round: their corners are
 // alpha 0), 17% fewer fragments than the quad for the same picture; corners on the quad's edges, uv as the quad's
 const QUAD = (() => { const pos = [], uv = [], ix = [], R = 0.5 / Math.cos(Math.PI / 8);
@@ -49,8 +54,8 @@ const poolLayer = (id, key, output, renderOrder) => registerLayer({
     const d = ctx.drawable({ mesh, mi, culling: false });
     g.drawOrder(d, ORDER.transparent, { blendOrder: renderOrder * 2, globalBlend: true }); /* (billboard.js renderOrder: smoke 2, fire 3; the clouds' 2 x 2 + 1 between) */
     const ins = ctx.instances({ drawable: d, mi, capacity: P.cap, texels: FX_TEXELS, count: 1 });
-    g.instanceData(ins, 0, 1, FX_TEXELS, new Float32Array(FX_TEXELS * 4)); /* (a dead record: the warm draw's) */
-    ctx.fx = { P, mi, d, ins, count: 1, vis: true, warm: WARM, lit: '', frames: 0, ms: 0, bytes: 0, records: 0, live: 0 };
+    g.instanceData(ins, 0, 1, FX_TEXELS, new Float32Array(FX_TEXELS * 4)); /* (a dead record: the set's first) */
+    ctx.fx = { P, mi, d, ins, count: 1, vis: true, lit: '', frames: 0, ms: 0, bytes: 0, records: 0, live: 0 };
     if (P.used) P.lo = 0, P.hi = Math.max(P.hi, P.used); /* (records written before the layer was made) */
   },
   update(ctx) {
@@ -61,8 +66,7 @@ const poolLayer = (id, key, output, renderOrder) => registerLayer({
       P.lo = P.cap; P.hi = 0;
     }
     const count = Math.max(1, P.used); if (count !== S.count) { g.instanceCount(S.ins, count); S.count = count; }
-    const alive = P.t < P.end, warm = S.warm > 0, on = ctx.on && (alive || warm);
-    if (warm) S.warm--;
+    const alive = P.t < P.end, on = ctx.on && alive;
     if (on !== S.vis) { g.visibility([S.d], on); S.vis = on; }
     if (on) {
       g.setParam(S.mi, 'fx', 'float4', [P.t, P.additive ? 0 : 0.6, 0, 0]);

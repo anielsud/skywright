@@ -23,6 +23,12 @@ import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
 import { setLiteFogParams, cachedParams } from './liteFog.js';
 import { SKY_LUT } from '../../sky.js';
+/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
+export const OUTPUTS = {
+  'world.clouds.mesh': ['cloud_low'],
+  'world.deck': ['deck_low'],
+};
 
 export const ID = 'world.clouds.mesh';
 const TEX = 4;

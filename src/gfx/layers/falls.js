@@ -12,6 +12,12 @@
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { FOG } from '../../shaders.js';
 import { setLiteFogParams, cachedParams } from './liteFog.js';
+/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
+export const OUTPUTS = {
+  'world.streams.group': ['stream_low'],
+  'world.falls.group': ['fall_low', 'fall_low_mist'],
+};
 
 const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 const f32 = (a) => (a instanceof Float32Array ? a : new Float32Array(a));

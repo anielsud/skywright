@@ -841,7 +841,7 @@ window.addEventListener('keydown', (e) => { if (e.key === 'F8' && F && state ===
 
 function startFlight(cfgOverride) {
   const cfg = { ...flightCfg, ...cfgOverride };
-  state = 'loading';
+  state = 'loading'; if (!CLASSIC) gfxCore.loading(true); /* (#642 D1: the loading phase: first draws now are behind the loading screen) */
   $('#loading').classList.add('show');
   const fail = (e) => { console.error(e); startRec = null; freeKept(); loadBar.done(); $('#loading').classList.remove('show'); state = 'hangar'; ui.hint('Something went wrong: ' + e.message); };
   const rec = (startRec = newStart(renderer.info.programs.length)); shaderTiming.reset(); programPool.starting(poolKey(cfg.location)); // what this start costs: flight_ready (startStats.js; its shader programs' first-use waits, shaderTiming.js)
@@ -881,7 +881,7 @@ function startFlight(cfgOverride) {
 const loadBar = new LoadBar($('#loading .load-bar i'), $('#loading p'), $('#loading'));
 const BUILDING = { nyc: 'Building the city…', lauterbrunnen: 'Raising the mountains…', canyon: 'Carving the canyon…', islands: 'Growing the islands…' };
 // what the loading screen's last wait is for (World.waitingOn's reasons, the cars, the ground under the start)
-const SETTLING = { early: 'Parking the planes…', layout: 'Laying out the streets…', under: 'Laying out the streets…', roads: 'Paving the roads…', trees: 'Planting the trees…', rocks: 'Placing the rocks…', textures: 'Rolling out the ground…', cars: 'Parking the cars…', shaders: 'Warming up the shaders…', world: 'Finishing the world…' };
+const SETTLING = { early: 'Parking the planes…', layout: 'Laying out the streets…', under: 'Laying out the streets…', roads: 'Paving the roads…', trees: 'Planting the trees…', rocks: 'Placing the rocks…', textures: 'Rolling out the ground…', cars: 'Parking the cars…', shaders: 'Warming up the shaders…', paint: 'Getting the paint ready…', world: 'Finishing the world…' };
 const worldKey = (cfg) => World.key({ location: cfg.location, quality: qualityTier(), time: cfg.time, weather: cfg.weather, moon: cfg.moon }) + '|cliff' + CLIFF.level; // (the cliff detail is made with the World's layout: another level, another World)
 const PARKED = [2, 0, 4, 7]; // the airport's parked planes (presets)
 // Hangar idle time after boot: the first flight's share of the world's session caches (moored boats, parked planes,
@@ -2021,7 +2021,7 @@ function hangarRes(lo) {
 }
 function hangarFrame(dt) {
   programPool.idle(poolKey(flightCfg.location)); // (the picked place's programs, compiled while nothing happens here)
-  const want = hangar.update(dt), draw = want || (!CLASSIC && gfxCore.picturesBusy()), post0 = isHigh(qualityTier()) && perf.level < 2; // (New: a picture waiting is drawn in the hangar's frame, #642 H1)
+  const want = hangar.update(dt), draw = want || (!CLASSIC && (gfxCore.picturesBusy() || (state === 'hangar' && gfxCore.warming))), post0 = isHigh(qualityTier()) && perf.level < 2; // (New: a picture waiting is drawn in the hangar's frame, #642 H1)
   if (draw || hangarLo) {
     const s = renderer.getSize(new THREE.Vector2()), pr = pixelRatio(), big = s.x * s.y * pr * pr > HANGAR_MOVE_PX * 1.2;
     hangarRes(want && hangarDrewLast && !post0 && qualityTier() === 'low' && big); /* (a picture's frames are not the hangar moving) */
@@ -2073,7 +2073,7 @@ function frameBody(dt) {
       if (restore) { restore(); compileWith(F.scene, F.effects.boom, warm); } // and every shader as lit by a crash's explosion flash (effects.js)
       // ...and until the ground photos have arrived (their upload, and the rock impostors' re-capture, would hitch), and the street cars' models (startFlight loads them first, so this is a safety net)
       else if (warm) { const lp = F.world.layout?.progress() ?? 1, early = runEarly(F.world, warm); if (!warm.settle) { warm.settle = true; loadBar.phase('settle', null, () => (F?.world.layout?.progress() ?? 1) * 0.8); /* (the layout's chunks round the start; the textures and cars after it on time) */ } const sp = F.spawn.x, LY = F.world.layout, under = !F.reseat || LY.readyIn(sp.x - 2, sp.z - 2, sp.x + 2, sp.z + 2); /* (a start on the ground: the layout's chunk under it in, reseat) */
-        const wait = (F.world.waitingOn ? F.world.waitingOn() : F.world.loaded?.() === false ? 'world' : null) || (!F.traffic.vehicles.ready ? 'cars' : !under ? 'under' : early ? 'early' : shaderTiming.linkSome(renderer, [F.ac.root, F.world.flora?.group]) ? 'shaders' : null), ok = !wait; loadBar.text(SETTLING[wait] ?? SETTLING.world); if (wait && warm.rec) { (warm.rec.wait ||= {})[wait] = performance.now(); warm.rec.waitNow = wait; warm.rec.lp = lp; } if (ok || performance.now() - warm.t > (!under ? 15000 : early ? 12000 : lp < 1 ? 4000 : 3000)) { F.warm = null; if (F.world.early?.length) F.world.later.unshift(...F.world.early.splice(0)); /* (gave up: the rest after the start) */ if (F.reseat?.()) { F.ac.syncVisual?.(); F.spawn = { x: F.ac.x.clone(), q: F.ac.q.clone() }; F.spawnPose = { x: F.ac.x.toArray(), q: F.ac.q.toArray(), v: F.ac.v.toArray() }; } loadBar.done(); $('#loading').classList.remove('show'); flightReady(F, warm.n, ok); } }
+        const wait = (F.world.waitingOn ? F.world.waitingOn() : F.world.loaded?.() === false ? 'world' : null) || (!F.traffic.vehicles.ready ? 'cars' : !under ? 'under' : early ? 'early' : shaderTiming.linkSome(renderer, [F.ac.root, F.world.flora?.group]) ? 'shaders' : !CLASSIC && gfxCore.warming ? 'paint' : null), ok = !wait; loadBar.text(wait === 'paint' ? `${SETTLING.paint} ${gfxCore.warmLine}` : SETTLING[wait] ?? SETTLING.world); /* (paint: New mode's warm-up, #642 D1: every output the flight's layers declare drawn once) */ if (wait && warm.rec) { (warm.rec.wait ||= {})[wait] = performance.now(); warm.rec.waitNow = wait; warm.rec.lp = lp; } if (ok || performance.now() - warm.t > (wait === 'paint' ? 60000 : !under ? 15000 : early ? 12000 : lp < 1 ? 4000 : 3000)) { F.warm = null; if (!CLASSIC) gfxCore.loading(false); if (F.world.early?.length) F.world.later.unshift(...F.world.early.splice(0)); /* (gave up: the rest after the start) */ if (F.reseat?.()) { F.ac.syncVisual?.(); F.spawn = { x: F.ac.x.clone(), q: F.ac.q.clone() }; F.spawnPose = { x: F.ac.x.toArray(), q: F.ac.q.toArray(), v: F.ac.v.toArray() }; } loadBar.done(); $('#loading').classList.remove('show'); flightReady(F, warm.n, ok); } }
     }
   }
 }
@@ -2371,6 +2371,7 @@ async function boot() {
   await ready;
   hangar.activate(true, { rebuild: false });
   requestAnimationFrame(frame);
+  if (!CLASSIC) { await bootStep('paint', 'Getting the paint ready…', 1, 1500); await gfxCore.settle(); gfxCore.loading(false); } /* (#642 D1: the hangar's outputs warm-drawn under the splash) */
   bootBar.times[bootBar.step] = Math.round(performance.now() - bootBar.t); LS.set('bootTimes', bootBar.times);
   $('#splash').classList.add('hide');
   preloadTownTextures(); preloadFoliage(); // flight textures (5.8 MB on a first visit): once the hangar's own are in, not competing with them

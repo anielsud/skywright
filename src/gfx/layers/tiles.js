@@ -15,7 +15,12 @@
 //   - the shared uniforms (satellite colour balance, layout window, tubes) as parameters when they change (groundKit.js).
 import * as THREE from 'three';
 import { registerLayer, ORDER, BITS } from '../layers.js';
-import { kitFor, terrainParams, groundOutputs, leanOutputs, groundPick, terrainNeed, warmUp, warmStep } from './groundKit.js';
+import { kitFor, terrainParams, groundOutputs, groundPick, terrainNeed } from './groundKit.js';
+/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
+export const OUTPUTS = {
+  'world.tiles.group': ['terrain_low_layout_lean_nc', 'terrain_low_layout_lean', 'terrain_low_layout_lean_m', 'terrain_low_layout_lean_s', 'terrain_low_layout_lean_f', 'terrain_low_layout'],
+};
 
 const NO_SKIP = new THREE.Vector4(1e9, 1e9, -1e9, -1e9), NO_COVER = new THREE.Vector3(0, 0, 0);
 
@@ -31,16 +36,11 @@ registerLayer({
     // shadow (white, off), no skip rectangle, no city paving)
     ctx.U = (d) => ({ ...W.detailU, tOrig: { value: new THREE.Vector2(...d.orig) }, tSpan: { value: d.span }, sOrig: { value: new THREE.Vector2(...d.orig) }, sSpan: { value: d.span },
       shadowOn: { value: 0 }, skipRect: { value: NO_SKIP }, shadowTex: { value: T.white }, coverTex: { value: T.white }, coverR: { value: NO_COVER } });
-    /* (the warm draws: an instance of each lean output with a stand-in tile's parameters, plain white maps) */
-    const wU = ctx.U({ orig: [0, 0], span: 1 }); wU.albedoTex = { value: T.white }; wU.normTex = { value: T.white };
-    ctx.wmat = { userData: { U: wU }, emissive: null }; ctx.wmis = leanOutputs('terrain_low_layout').map((o) => { const mi = ctx.instance(ctx.M[o]); terrainParams(kit, mi, ctx.wmat); return mi; });
-    ctx.warm = warmUp(ctx.gfx, ctx.wmis, ORDER.ground, BITS.world | BITS.ground);
     for (const t of T.tiles.values()) add(ctx, t);
     ctx.sub = (t, on) => (on ? add(ctx, t) : drop(ctx, t)); T.onTile(ctx.sub);
   },
   update(ctx) {
     if (!ctx.live) return; const kit = ctx.kit, L = ctx.W.layout, g = ctx.gfx;
-    if (ctx.warm && !warmStep(g, ctx.warm)) { ctx.warm = null; for (const mi of ctx.wmis) kit.forget(mi); } else if (ctx.warm) for (const mi of ctx.wmis) terrainParams(kit, mi, ctx.wmat);
     const recover = L && L.maskVer !== ctx.mask; if (recover) ctx.mask = L.maskVer;
     for (const [t, r] of ctx.live) {
       if (ctx.T.tiles.get(ctx.T.key(t.i, t.j)) !== t) { drop(ctx, t); continue; } /* (replaced by a rebuild at another detail: TerrainTiles.update drops the old one without a note) */
@@ -58,7 +58,6 @@ registerLayer({
   dispose(ctx) {
     const S = ctx.T?.tileSubs, i = S ? S.indexOf(ctx.sub) : -1; if (i >= 0) S.splice(i, 1);
     if (ctx.live) for (const t of [...ctx.live.keys()]) drop(ctx, t);
-    warmStep(ctx.gfx, ctx.warm, true); ctx.warm = null;
     ctx.kit?.release();
   },
 });

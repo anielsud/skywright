@@ -27,6 +27,12 @@ import * as THREE from 'three';
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
 import { kitFor } from './groundKit.js';
+/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
+export const OUTPUTS = {
+  'traffic.cars': ['inst_std_low_mask', 'inst_std_low_blend', 'lamp_pts_low'],
+  'traffic.signals': ['inst_std_low'],
+};
 
 export const CARS = 'traffic.cars', SIGNALS = 'traffic.signals';
 const TEX = 4; // (texels a record: 3 matrix rows, colour)

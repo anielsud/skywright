@@ -104,6 +104,45 @@ registerLayer({
   read per family. A later port shares a stats bit, or takes one over for a measurement; it never reuses an
   offscreen bit (view 1 would not draw it).
 
+## Warm-up: declare every output (OUTPUTS)
+
+Under Chrome a GL program is linked only at its first real draw, and `Material::compile` does not prevent that (on
+the tablet the stall is 75-130 ms a program). So every output a layer can ever draw is declared up front and drawn
+once behind the loading screen (#642 D1). **A new layer adds one constant next to its `registerLayer` call:**
+
+```js
+export const OUTPUTS = {
+  'world.thing': ['struct_low', 'lamp_pts_low'],                         // outputs it can draw (unskinned)
+  'F.figures': [{ output: 'crew_low', variants: ['plain', 'skinned'] }], // skinned drawables too
+  'world.place': [{ output: 'road_low', maps: ['nyc'] }],                // only on these maps (tiers: [...] the same)
+};
+```
+
+then runs `node gfx/build/warm_manifest.mjs` and commits `assets/gfx/materials/warm.json`. That is all.
+
+- **Static data.** The constant is read from the source text, never by running the module: plain strings, arrays and
+  objects only. List every output any state can switch to (day and night, damage, fades, lamps, each vehicle), not just
+  what one flight uses. `variants` are what makes a distinct program in the core: `plain`, and `skinned` for a drawable
+  with a skin (only for outputs whose `.mat` keeps the skinning variant, e.g. `crew_low`; the tool refuses the rest).
+  Blending, culling, depth state, instancing and the vertex layout make no new program.
+- **The manifest.** `gfx/build/warm_manifest.mjs` reads every module's `OUTPUTS` with `gfx/materials/materials.json`
+  and writes one file. The Node suite `warmmanifest` fails if the file is stale, a declared output is not baked or a
+  `skinned` output has no skinning variant, and lists baked outputs no layer declares (dead) and layer modules with no
+  `OUTPUTS`.
+- **At the loading screen.** When a view's layers are made, `Layers` loads every output their entries list (for this
+  map), keeps it for the page's life, and sends the core one `MATERIAL_WARM` (gfx/core/warm.inl: a zero-area triangle
+  per (output, variant), 4 a drawn frame). The flight's loading screen waits on it ("Getting the paint ready… (n of
+  N)"), and so does the boot splash for the hangar.
+- **Enforced.** `ctx.material` refuses an output its layer did not declare: on localhost it throws (the layer fails,
+  which the jobs report); elsewhere it logs an error and warm-draws it on the spot.
+- **Checked.** The core keeps a first-draw ledger: every (material, variant) a shown drawable is first drawn with is
+  recorded once; first drawn while the loading phase is on (`gfxCore.loading`) it counts as warmed, after it with no
+  warm draw before it is counted (`gfx.warmInfo().unwarmed`, named by `Layers.warmReport()`). The hangar job's New
+  step fails unless that count is 0 after the hangar, a flight with its effects and the hangar again.
+- **Compatibility.** A layer module with no `OUTPUTS` still works: whatever it obtains is warm-drawn (unskinned) as it
+  arrives. Obtained during loading, nothing stalls; obtained later, the ledger shows it. Convert it when you can.
+- Do not warm-draw in a layer (degenerate triangles, drawables shown for a few frames): the warm-up does it once.
+
 ## Names
 
 A layer's `id` is the name Classic's tools already use for the same objects. That is the scene's or the World
@@ -150,8 +189,7 @@ PR #643 has the full inventory. What a port is likely to meet:
 - **Globals** (sun, fog, sky light, exposure, envLite) are global slots, written once per frame by
   [`layers/frameGlobals.js`](layers/frameGlobals.js) (`frame.globals`, a layer with no drawables). A material reads them
   with `SG_GLOBALS` (`gfx/materials/CONVENTIONS.md` "Global slots"); do not pass frame-wide values per instance.
-- **Shader warm-up, the program pool, `compileAsync`.** These are skipped. Material pre-warm (`MATERIAL_COMPILE`)
-  is SPEC (D1).
+- **The program pool, `compileAsync`.** These are skipped. The core has its own warm-up (D1): "Warm-up" below.
 - **GPU time and pacing fences.** These are not reported yet. `core.gpuMs` and `core.fence` in `mode.js` are the
   marked hook. `flight_perf`'s `calls_p50` / `tris_k_p50` come from the core's own counts: what it submitted,
   before Filament's frustum culling. `render_p50` is the time `core.frame` takes.

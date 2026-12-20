@@ -26,6 +26,11 @@
 import * as THREE from 'three';
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
+/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
+export const OUTPUTS = {
+  'F.ac.root': ['vehicle_low', 'vehicle_low_blend', 'vehicle_low_a', 'vehicle_low_clip', 'vehicle_lamp_low', 'vehicle_low_l0', 'vehicle_low_l8', 'vehicle_low_blend_l0', 'vehicle_low_clip_l0', 'vehicle_low_add_l0'],
+};
 
 export const ID = 'F.ac.root';
 export const VEH = { mode: 'b' }; // 'b': part table, one draw per batch; 'a': one drawable per part (the measurement)

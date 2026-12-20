@@ -26,6 +26,11 @@ import { FOG, FOG_RING, LITE_SPACE } from '../../shaders.js';
 import { cachedParams } from './liteFog.js';
 import { PLANET, cloudNoiseTexture } from '../../sky.js';
 import { kitFor } from './groundKit.js';
+/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
+export const OUTPUTS = {
+  'world.sky': ['sky_lut', 'sky_low', 'sky_low_space'],
+};
 
 export const ID = 'world.sky';
 /* (the table the dome reads now: from the ground, or from the camera's height up high; the sea of cloud reads it too,

@@ -180,7 +180,7 @@ const LADDER = {
   terrain_low_detail: [['terrain_low_detail_lean', NC], ['terrain_low_detail_lean_m', NC | NE | NT], ['terrain_low_detail_lean_s', NC | NE | NT | NS], ['terrain_low_detail_lean_f', ALL]],
   terrain_low_layout: [['terrain_low_layout_lean_nc', 0], ['terrain_low_layout_lean', NC], ['terrain_low_layout_lean_m', NC | NE | NT], ['terrain_low_layout_lean_s', NC | NE | NT | NS], ['terrain_low_layout_lean_f', ALL]],
 };
-// every output a family's drawables can be drawn with: the lean ones (warm-drawn), then the family's old one (GROUND.old)
+// every output a family's drawables can be drawn with (each layer's OUTPUTS lists them: warm-drawn at the loading screen): the lean ones, then the family's old one (GROUND.old)
 export const groundOutputs = (fam) => [...LADDER[fam].map(([o]) => o), fam];
 export const leanOutputs = (fam) => LADDER[fam].map(([o]) => o);
 export function groundPick(fam, need) { if (GROUND.old) return fam; for (const [o, has] of LADDER[fam]) if ((need & ~has) === 0) return o; return fam; }
@@ -198,21 +198,6 @@ export function terrainNeed(U, b) {
 }
 // a three geometry's box as terrainNeed takes it
 export function boxOfGeo(g) { if (!g.boundingBox) g.computeBoundingBox(); const b = g.boundingBox; return [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z]; }
-// the warm draws: one degenerate triangle (no pixel) per instance, unculled, for WARM drawn frames from create, so every
-// output a layer can switch to has its program compiled and linked before a switch needs it (as buildings.js warmUp:
-// a first draw's compile stalls Chrome). The mesh carries every attribute a ground output reads
-const WARM = 4;
-export function warmUp(g, mis, order, layers) {
-  const z = (n) => new Float32Array(3 * n), at = [['position', 'f32x3', z(3)], ['custom0', 'f32x3', z(3)], ['custom1', 'f32x3', z(3)], ['custom2', 'f32x4', z(4)], ['uv0', 'f32x2', z(2)], ['uv1', 'f32x2', z(2)]];
-  const m = g.createMesh({ vertexCount: 3, indexCount: 3, indexType: 'u16', attributes: at.map(([slot, type], i) => ({ slot, type, buffer: i, offset: 0, stride: 0 })), buffers: at.map((a) => a[2]), indices: new Uint16Array([0, 1, 2]), aabb: { center: [0, 0, 0], half: [1, 1, 1] } });
-  return { mesh: m, left: WARM, ids: mis.map((mi) => g.createDrawable({ mesh: m, mi, order, layers, culling: false, offset: 0, count: 3 })) };
-}
-// a frame on: false once the warm draws are gone (end: now)
-export function warmStep(g, w, end = false) {
-  if (!w) return false;
-  if (!end) { if (!g.stats().rendered) return true; if (--w.left > 0) return true; }
-  for (const id of w.ids) g.destroyDrawable(id); g.destroyMesh(w.mesh); return false;
-}
 
 // ---- the terrain material family (gfx/materials/terrain_low.mat) ----
 const GROUND_U = [['satSun', 3], ['satCliff', 4], ['satWB', 4], ['satHiR', 4], ['rockK', 4], ['rockSun', 4], ['rockRim', 4], ['rockCliff', 4], ['rockOpt', 4], ['rockShd', 4], ['rockLit', 4], ['rockVeg', 4], ['rockFace', 4]];

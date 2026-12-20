@@ -64,6 +64,8 @@ enum SgOp {
     SG_OP_MATERIAL_PARAM     = 0x0121, /* [IMPL]   SgParamBind + name bytes: bind a caller param id to a parameter name */
     SG_OP_MATERIAL_COMPILE   = 0x0122, /* [IMPL]   SgMaterialCompile: pre-warm (Material::compile), event SG_EV_COMPILED; flags bit 0 = high priority */
     SG_OP_MATERIAL_DESTROY   = 0x0123, /* [IMPL-U] SgId */
+    SG_OP_MATERIAL_WARM      = 0x0124, /* [IMPL]   SgMaterialWarm + SgWarmItem[count]: warm draws at the loading screen (#642 D1, warm.inl) */
+    SG_OP_LOAD_PHASE         = 0x0125, /* [IMPL]   SgLoadPhase: the loading phase on or off (the first-draw ledger, warm.inl) */
     SG_OP_MI_CREATE          = 0x0130, /* [IMPL]   SgMiCreate */
     SG_OP_MI_PARAM           = 0x0131, /* [IMPL]   SgMiParam + values (frame packets too) */
     SG_OP_MI_TEXTURE         = 0x0132, /* [IMPL]   SgMiTexture */
@@ -212,6 +214,13 @@ typedef struct SgParamBind {
 } SgParamBind;               /* 12 bytes + name */
 
 typedef struct SgMaterialCompile { uint32_t material; uint32_t variants; /* 0 = all */ } SgMaterialCompile;
+/* #642 D1 warm-up (warm.inl). A program variant key: what makes a distinct GL program for one material in this core
+   (every owned material is unlit, no shadows, no fog, no post-processing: Filament's variant is the skinning bit
+   alone). SG_WARM_PLAIN: an unskinned renderable; SG_WARM_SKINNED: a skinned one. */
+enum SgWarmVariant { SG_WARM_PLAIN = 1, SG_WARM_SKINNED = 2 };
+typedef struct SgMaterialWarm { uint32_t count; uint32_t perFrame; /* warm draws a drawn frame, 0 = 4 */ } SgMaterialWarm;
+typedef struct SgWarmItem { uint32_t material; uint32_t variants; /* SgWarmVariant bits */ } SgWarmItem;
+typedef struct SgLoadPhase { uint32_t loading; /* 1 on, 0 off */ } SgLoadPhase;
 
 typedef struct SgMiCreate { uint32_t id; uint32_t material; } SgMiCreate;
 
@@ -617,6 +626,11 @@ uint32_t sg_rank_info(uint32_t* out, uint32_t cap);
 /* (#642 near split) The last drawn frame's split drawables (DRAW_PARTS), for checks and diagnostics: out[0..3] =
    drawables split, parts drawn, their triangles, part renderables made (now). Returns the drawables split. */
 uint32_t sg_split_info(uint32_t* out);
+/* (#642 D1) The warm-up and the first-draw ledger (warm.inl): out[0..7] = loading phase on, warm draws queued (not
+   yet drawn), warm draws drawn, (material, variant) pairs drawn for real, of them first drawn while loading, first drawn
+   after loading without a warm draw (the count that must stay 0), n, warm draws skipped (already drawn); then n
+   triples (material id, variant SgWarmVariant, frame) of those un-warmed first draws, at most (cap - 8) / 3. Returns n. */
+uint32_t sg_warm_info(uint32_t* out, uint32_t cap);
 /* (#642) The city's distance levels for the camera at (x, y, z) (LOD_*): groups the caller's group count, shadows its
    shadow switch, force 1 to work them out whatever the gate says. Returns the answer's length in int32 words; the
    answer is at sg_city_lod_out() until the next call: [moved, nGroups, nCells, nFurn], then nGroups x [group, flags

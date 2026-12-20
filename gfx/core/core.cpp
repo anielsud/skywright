@@ -140,6 +140,7 @@ struct Drawable {
     bool splitOn = false;           /* DRAW_PARTS: its parts drawn this frame instead of it (out of the scene) */
     uint32_t denseIndex = 0;
     uint32_t instances = 0;         /* C2: instance set id, 0 = drawn once */
+    uint32_t seenMi = 0; uint8_t seenVariant = 0; /* #642 D1: the (instance, variant) the first-draw ledger last saw it drawn with (warm.inl) */
 };
 
 template<typename T>
@@ -288,6 +289,9 @@ TextureSampler samplerFrom(uint32_t bits) {
 int skinCheckAttrib(uint32_t mesh, uint32_t i, SgAttrib const& a);
 void skinNoteMesh(uint32_t mesh, uint32_t seenSlots);
 void skinOnDrawableDestroy(uint32_t drawable);
+/* #642 D1 hooks, defined in warm.inl */
+void warmOnMaterialCreate(uint32_t id);
+void warmOnMaterialDestroy(uint32_t id);
 
 /* ---------------- record handlers ---------------- */
 int opMeshCreate(const uint8_t* p, uint32_t size) {
@@ -429,6 +433,7 @@ int opMaterialCreate(const uint8_t* p, uint32_t size, uint16_t pad) {
     m->m = Material::Builder().package(pkg, n).build(*C->engine);
     if (!m->m) return fail(SG_E_FILAMENT, h.id, "MATERIAL_CREATE: Filament refused the package (wrong matc version or backend?)");
     m->live = true; m->params.clear(); m->refs = 0;
+    warmOnMaterialCreate(h.id); /* #642 D1 */
     return SG_OK;
 }
 
@@ -464,6 +469,7 @@ int opMaterialDestroy(const uint8_t* p, uint32_t size) {
     Mat* m = C->materials.get(h.id);
     if (!m) return fail(SG_E_DEAD, h.id, "MATERIAL_DESTROY: material %u not live", h.id);
     if (m->refs) return fail(SG_E_IN_USE, h.id, "MATERIAL_DESTROY: material %u has %u instances", h.id, m->refs);
+    warmOnMaterialDestroy(h.id); /* #642 D1: its warm draw and warm instance first */
     C->engine->destroy(m->m);
     *m = Mat{};
     return SG_OK;
@@ -701,6 +707,7 @@ int opDrawLayers(const uint8_t* p, uint32_t size) {
 /* ---- C2g skinning, C2h pre-warm and frame stats (own files; after the drawing features: they use instancesDrawn) ---- */
 #include "skin.inl"
 #include "prewarm.inl"
+#include "warm.inl" /* #642 D1: the warm-up pass and the first-draw ledger */
 #include "frame_stats.inl"
 #include "frame_policy.inl" /* G1 */
 /* ---- C2: textures, offscreen targets, extra views, readback, globals. Separate files, one compilation unit. ---- */
@@ -761,6 +768,8 @@ int dispatch(uint16_t op, uint16_t flags, const uint8_t* p, uint32_t size) {
         case SG_OP_SKIN_DESTROY: return opSkinDestroy(p, size);
         case SG_OP_SKIN_ATTACH: return opSkinAttach(p, size);
         case SG_OP_MATERIAL_COMPILE: return opMaterialCompile(p, size, flags);
+        case SG_OP_MATERIAL_WARM: return opMaterialWarm(p, size); /* #642 D1 */
+        case SG_OP_LOAD_PHASE: return opLoadPhase(p, size);
         case SG_OP_STATS_CONFIG: return opStatsConfig(p, size);
         case SG_OP_FRAME_POLICY: return opFramePolicy(p, size); /* G1 */
         /* C2 */
@@ -889,6 +898,7 @@ int32_t sg_destroy(void) {
     for (size_t i = C->liveDrawables.size(); i-- > 0;) {
         uint32_t id = C->liveDrawables[i]; destroyDrawable(id, &C->drawables.v[id]);
     }
+    warmTeardown(e);        /* #642 D1: its renderables and instances (before the materials) */
     skinTeardown(e);        /* C2g: after the drawables */
     frameStatsTeardown(e);  /* C2h: outstanding frame fences */
     occTeardown();          /* #642: the occlusion pass's state (after the drawables) */
@@ -930,12 +940,14 @@ int32_t sg_frame(const uint8_t* packet, uint32_t bytes) {
     frameStatsCull(); /* C2h */
     C->stats.rendered = 0;
     c2BeforeFrame(); /* C2: globals texture upload */
+    warmBefore(); /* #642 D1: the next warm draws into the scene */
     if (frameStatsCanRender() && framePolicyBegin()) { /* C2h: not while the context is lost; G1: beginFrame, frame_policy.inl */
         c2RenderViews(); /* C2: offscreen views, view 1, screen overlays, readbacks (was: render(C->view)) */
         C->renderer->endFrame();
         C->stats.rendered = 1;
         C->stats.frame++;
     }
+    warmAfter(C->stats.rendered != 0); /* #642 D1: warmed pairs, and the first-draw ledger */
     auto t2 = std::chrono::steady_clock::now(); /* C2h */
 #if !UTILS_HAS_THREADING
     C->engine->execute();
@@ -966,6 +978,7 @@ uint32_t sg_rank_info(uint32_t* out, uint32_t cap) {
     memcpy(out + 4, gRankLast.data(), 8ull * n);
     return n;
 }
+uint32_t sg_warm_info(uint32_t* out, uint32_t cap) { if (!C) { if (out && cap >= 8) memset(out, 0, 32); return 0; } return warmInfo(out, cap); } /* #642 D1 */
 uint32_t sg_split_info(uint32_t* out) {
     if (!out) return 0;
     if (!C) { memset(out, 0, 16); return 0; }

@@ -17,7 +17,7 @@
 // from the game's state on the next drawn frame), only their stream hooks (uploads on a budget) and the packet the game
 // queued since. skipUndrawn = false runs every update anyway (a measurement: how much the skip saves).
 import { createGfx } from './gfx.js';
-import { Layers, BITS } from './layers.js';
+import { Layers, BITS, WARM_MANIFEST } from './layers.js';
 import './layers/index.js'; // (the layers' draw sides register themselves)
 import { requestPicture, picturesBusy } from './layers/pictures.js';
 
@@ -28,7 +28,11 @@ export async function startCore(canvas, { antialias = true, onDead = null } = {}
      its default, bit 1 only, until a VIEW_LAYERS record: without this, a drawable on any other bit is counted in the
      stats and never drawn. Harmless once the core sets the mask at create) */
   gfx.viewLayers(0xff & ~(BITS.offscreen | BITS.offscreenHigh)); /* (every bit but the offscreen passes': layers.js BITS) */
-  return new CoreLoop(canvas, gfx);
+  const loop = new CoreLoop(canvas, gfx);
+  /* (#642 D1: the warm-up's manifest, tools/gfx/warm_manifest.mjs: without it every layer goes by the compatibility path) */
+  loop.layers.manifest = await fetch(WARM_MANIFEST).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (!loop.layers.manifest) console.warn('render core: no warm-up manifest (assets/gfx/materials/warm.json): outputs are warmed as layers obtain them');
+  return loop;
 }
 
 const sRGB = (c) => (c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);

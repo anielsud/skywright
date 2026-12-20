@@ -10,6 +10,12 @@
 // Warm draw: each drawable shown for WARM drawn frames from create with nothing drawn (an empty range is no draw: a
 // degenerate triangle / line of the first vertex), so its program is linked at load.
 import { registerLayer, ORDER, BITS } from '../layers.js';
+/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
+export const OUTPUTS = {
+  'F.boatFx.mesh': ['trail_blend_low'],
+  'F.streaks.lines': ['trail_add_low'],
+};
 
 export const WAKE = 'F.boatFx.mesh', STREAKS = 'F.streaks.lines';
 const WARM = 4;

@@ -31,6 +31,12 @@ import { FOG } from '../../shaders.js';
 import { LOW_ANISO } from '../../aniso.js';
 import { LATE } from '../../drawOrder.js';
 import { RISE } from '../../farCanopy.js';
+/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
+export const OUTPUTS = {
+  'world.flora.group': ['veg_low', 'veg_low_rock', 'octimp_low', 'octimp_low_solid', 'impcap_low', 'impsup_low'],
+  'canopy': ['canopy_low'],
+};
 
 export const ID = 'world.flora.group', CANOPY_ID = 'canopy';
 const TREE_ORDER = orderOf3(100), CANOPY_ORDER = orderOf3(LATE + 0.05); /* (flora.js FLORA_ORDER, farCanopy.js CANOPY_ORDER) */

@@ -14,6 +14,12 @@ import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
 import { Vector2 } from 'three';
 import { setLiteFogParams, cachedParams } from './liteFog.js';
+/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
+export const OUTPUTS = {
+  'world.rain': ['precip_low_rain'],
+  'world.snow': ['precip_low_snow'],
+};
 
 const V2 = new Vector2();
 
