@@ -302,9 +302,46 @@ classes in the layer's per-record loop; `CoreDraw` now makes both (drawcost, 4x,
 A 1.14 / 1.51 / 1.27, B 1.08 / 1.56 / 1.32, route 1.09 / 1.54 / 1.30 ms). The other ~0.2 ms is not traced. Its per-record polling (levels, visibility,
 draw ranges, material, boxes) is still there: next step, below.
 
-Left of this item: the layer's loop over ~3,900 records (it should only see records the build side changed, or the
-levels by distance and the far cells' facing sectors should be the core's too: `realCity.js update`'s per-frame LOD
-writes `visible` / `setDrawRange` on every record, farCity.js the same for the far city).
+### The city's distance levels moved into the core; the layer looks only at changed records (#642, 2026-12-20)
+
+`realCity.js levels` (Classic's code, unchanged: once the camera has moved 20 m, each tall group's height level, its
+cells near / far / in its far set, a far cell's facing sectors, the roof furniture's visibility and far level, the far
+city's classes) no longer runs in New mode: `levelsCore` sends the groups, cells and furniture once (`LOD_*`) and asks
+the core each page frame (`sg_city_lod`, synchronous: the far sets, `tallFrom` and the skyline's `skyN` are read back
+at once); the answer is one word when the gate is shut, else every group's and only the cells and furniture whose
+answer changed (`gfx/core/citylod.inl`, INTERFACE.md `LOD_*`). The records mark themselves changed (`CoreCity.dirty`:
+`visible`, `setDrawRange`, a furniture kind's `far`), and the buildings layer's update looks only at those (plus the
+drawables made since and a geo's users when its ranges are sent), every record only when a shared switch changes (a
+sub-layer, `World.high`, the day's outputs, `NEAR_FIRST`, `DMG.ver`): about 40-80 records a frame on the route instead
+of ~3,900.
+
+**Equivalence** (`tools/test/lod_parity.py`: on every frame the JavaScript `levels()` run beside the core's, its own
+gate, every field it writes compared and the core's put back; and the layer's sent state against a full look at every
+record): Low, poses B (0.3 s), 5, 10, A (20), 30 s held 3 s each (each forced to work the levels out on its first
+frame), a climb from pose A to +1,500 m and back (133 re-evaluations, through the cells' far distance and the roof
+furniture's levels), pose B with the 12 strongest occluders' buildings damaged and then reset, 60 s of the route (110
+re-evaluations): 4,622 frames, 16.0 M record states and 18.2 M layer records compared, **0 differences, the gate the same
+on every frame**. Medium, High: the same phases shorter, identical. Ultra: identical with the climb at 75 m/s; the
+climb at 187 m/s timed out at Ultra (the page stopped answering for 160 s; with the check on, each frame also runs the
+JavaScript levels and a full look at the layer: not traced, see the PR). `occlusion_parity.py`: identical (2,400 route
+frames, 74,500 tested). `fragcount.py` at A and B: 1.747 / 1.587 fragments a pixel, the same as main (#688's ranking
+kept: the records' boxes are sent as before).
+
+`tools/test/drawcost.py`, 4x throttle, two interleaved pairs against main (before #688; load 4.7-10.6), means:
+
+| | A | B | route |
+|---|---|---|---|
+| `world.towns.city` update | 2.23 / 0.085 | 2.26 / 0.084 | 2.26 / 0.104 |
+| page JS per drawn frame | 13.92 / 11.20 = **0.80** | 17.09 / 14.80 = **0.87** | 17.14 / 14.43 = **0.84** |
+| `coreLoop.frame` p50 | 10.59 / 7.99 | 13.17 / 10.68 | 12.93 / 10.47 |
+| core `sg_frame` p50 | 4.11 / 3.98 | 6.52 / 6.44 | 6.26 / 6.22 |
+| realCity `update` a page frame (of which the levels, New: the core's call) | 0.043 / 0.063 (0.019) | 0.078 / 0.105 (0.021) | 0.242 / 0.239 (0.033) |
+
+The layer's 2.2 ms (wrapped) was its per-record poll; realCity's own level selection was already small per frame (gated
+by 20 m of movement): the core's call and the answer cost ~0.02-0.03 ms a page frame. The city layer's `stream` hook
+(~0.6 ms: the upload queue, `ranges` over every geo) is left. Left in JavaScript and not in this move: `farCity.js
+update` (the far city's classes and facing, per frame), the skyline's block indices (`skyUpdate`), the far sets'
+index runs (`farSet`), all driven by the core's answer.
 
 The console warning `missing required attributes (0x319), declared=0x301`: Filament's `setMaterialInstanceAt` check
 (RenderableManager.cpp), printed on each `DRAWABLE_SET_MI` of the layout's ground surface meshes (position, custom0,

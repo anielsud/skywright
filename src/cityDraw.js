@@ -44,7 +44,7 @@ export class CoreGeo {
     this.n = n; this.layout = layout; this.attributes = {}; for (const [k, s] of LAYOUT[layout]) this.attributes[k] = new CoreAttr(a[k], s);
     this.index = new CoreAttr(idx, 1); this.m = m; this.box = box; this.keep = keep;
     this.id = 0; this.up = null; this.ready = false; this.dead = false; // (id: the core mesh; up: its upload under way, the layer's)
-    this.free = false; // (#642 P2b: kept arrays to drop once their ranges are sent: a tall group's, farFree)
+    this.users = []; /* (its drawables: CoreCity.add) */ this.free = false; // (#642 P2b: kept arrays to drop once their ranges are sent: a tall group's, farFree)
   }
 }
 
@@ -52,13 +52,17 @@ export class CoreGeo {
 export class CoreDraw {
   constructor(geo, base, count, box) {
     this.geo = geo; this.base = base; this.cap = count; this.drawRange = { start: 0, count }; this.box = box; // (box: world [x0,y0,z0,x1,y1,z1])
-    this.visible = false; this.occ = false; this.id = 0; this.sent = -1; this.sentS = -1; this.sentN = -1; this.dead = false;
+    this.R = null; this.vis_ = false; this.occ = false; this.id = 0; this.sent = -1; this.sentS = -1; this.sentN = -1; this.dead = false; /* (R: its city's records, CoreCity: a change of what it draws marks it there for the layer) */
     this.userData = {}; this.parent = true; this.isCoreDraw = true; // (occlusion.js: userData.occL / occB; parent: drawn while live)
-    this.occs = null; this.occLv = -1; /* (its occluders and the build-side visibility last sent for them: buildings.js; made here so every record has one shape for the layer's per-frame loop) */
+    this.occs = null; this.occLv = -1; this.pc = null; this.pt = 0; this.lodId = -1; this.late = false; /* (late: buildings.js, the far city drawn last; pc / pt: its share of the layer's submitted counts; lodId: the core's levels' id of a roof furniture kind, realCity.js lodSync) */ /* (its occluders and the build-side visibility last sent for them: buildings.js; made here so every record has one shape for the layer's per-frame loop) */
     this.matrixWorld = { elements: geo.m }; // (occlusion.js worldBounds: its boxes through this)
   }
   updateWorldMatrix() {}
-  setDrawRange(start, count) { this.drawRange.start = start; this.drawRange.count = count; }
+  /* (#642, draw-side CPU: the build side's choice of what it draws, its visibility and draw range, marks it changed
+     (CoreCity.dirty) so the layer looks only at records that changed, not at every record every frame) */
+  get visible() { return this.vis_; }
+  set visible(v) { if (v !== this.vis_) { this.vis_ = v; if (this.R) this.R.dirty.add(this); } }
+  setDrawRange(start, count) { const r = this.drawRange; if (r.start !== start || r.count !== count) { r.start = start; r.count = count; if (this.R) this.R.dirty.add(this); } }
 }
 // (#642 P2b) roof furniture: one instanced drawable of a unit shape (geo: shared by every drawable of its kind) per
 // FurnK (a kind per tall group or low tile, as Classic's InstancedMesh, so one culling box each); rec: its instances
@@ -67,19 +71,22 @@ export class CoreDraw {
 export class CoreInst extends CoreDraw {
   constructor(geo, rec, n, box, lods, m, cut) {
     super(geo, lods[0][0], lods[0][1], box);
-    this.rec = rec; this.n = n; this.lods = lods; this.far = false; this.isInst = true; this.cut = cut;
+    this.rec = rec; this.n = n; this.lods = lods; this.far_ = false; this.isInst = true; this.cut = cut;
     this.matrixWorld = { elements: m }; this.m = m;
   }
+  get far() { return this.far_; }
+  set far(v) { if (v !== this.far_) { this.far_ = v; if (this.R) this.R.dirty.add(this); } } /* (its unit shape's level: a draw range) */
 }
 
 // the city's records, as the layer reads them: every geo and drawable made (made: queued till the layer creates them)
 export class CoreCity {
-  constructor() { this.geos = new Set(); this.draws = new Set(); this.made = []; this.gone = []; this.emissiveK = 0; this.occAgain = []; } /* (occAgain: drawables whose occlusion bounds or occluders were made since the layer made them, a far set's, a tall group's cells: the layer sends them again) */
+  constructor() { this.geos = new Set(); this.draws = new Set(); this.made = []; this.gone = []; this.emissiveK = 0; this.occAgain = []; this.dirty = new Set(); this.lod = null; this.check = null; } /* (dirty: records whose visibility or draw range the build side changed since the layer last looked; lod: the core's distance levels while the layer is up, realCity.js levelsCore; check: tools/test/lod_parity.py's counts) */ /* (occAgain: drawables whose occlusion bounds or occluders were made since the layer made them, a far set's, a tall group's cells: the layer sends them again) */
   geo(n, a, idx, m, box, keep, layout) { const g = new CoreGeo(n, a, idx, m, box, keep, layout); this.geos.add(g); return g; }
-  draw(geo, base, count, box) { const d = new CoreDraw(geo, base, count, box); this.draws.add(d); this.made.push(d); return d; }
-  inst(geo, rec, n, box, lods, m, cut) { const d = new CoreInst(geo, rec, n, box, lods, m, cut); this.draws.add(d); this.made.push(d); return d; }
+  draw(geo, base, count, box) { const d = new CoreDraw(geo, base, count, box); this.add(d); return d; }
+  inst(geo, rec, n, box, lods, m, cut) { const d = new CoreInst(geo, rec, n, box, lods, m, cut); this.add(d); return d; }
+  add(d) { d.R = this; d.geo.users.push(d); this.draws.add(d); this.made.push(d); } /* (geo.users: its drawables, marked when the layer sends the geo's changes) */
   // a drawable gone with its geo staying (a far skyline block's, a far city mesh's, roof furniture's): destroyed by the layer
-  undraw(d) { d.dead = true; d.parent = null; this.draws.delete(d); this.gone.push(d); }
+  undraw(d) { d.dead = true; d.parent = null; this.draws.delete(d); this.gone.push(d); const U = d.geo.users; if (U) { const k = U.indexOf(d); if (k >= 0) U.splice(k, 1); } }
   // a geo and its drawables gone (a low tile dropped): destroyed by the layer, users first
   drop(geo, draws) { for (const d of draws) { d.dead = true; d.parent = null; this.draws.delete(d); } geo.dead = true; this.geos.delete(geo); this.gone.push(geo, ...draws); }
 }
