@@ -176,6 +176,7 @@ python3 gfx/test/materials/tools/road_records.py                       # road re
 python3 gfx/test/materials/tools/bench_surfaces.py                     # snapshot/bench_eye.json: the triangles, 3 s
 python3 gfx/test/materials/serve.py --bench pixels                     # LAN, port 8080 (else 9000): type http://<this Mac's IP>:8080/
 python3 gfx/test/materials/serve.py --bench marks                      # the same, the two marked-road surfaces and their candidates only (about 4-5 min)
+python3 gfx/test/materials/serve.py --bench facade                     # the facade and its cut-out twin with their candidates, plus the same wall with a plain code (facade_p) and at night (facade_n) (about 5 min)
 python3 gfx/test/materials/tools/run_page.py --port 9250 --path gfx/test/bench_globals.html --query warm=10   # on this Mac (serve.py --port 9250)
 python3 gfx/test/materials/tools/shader_size.py --owned --vertex --bench gfx/test/materials/snapshot/bench_eye.json   # the static counts
 ```

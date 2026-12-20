@@ -16,6 +16,16 @@
 //                      program reads its uniform arrays, in place of two texelFetch a pixel from `codes`. The header
 //                      template BLDG_INST_PARAMS declares `inst` (every output) and codesU (these candidates only: the
 //                      other outputs' header text, and so their programs, stay as they were)
+//   Candidates of the facade cost bench (#642, `serve.py --bench facade`; none is a game program yet):
+//   BLDG_DAY           the day's program: the night terms (lit rooms, warm rooms, flood and base lights) compiled out;
+//                      exact while uDark <= 0.08 (the game would swap outputs at that line)
+//   BLDG_PLAIN         plain codes only (code < 64: no composed-facade path); the code's constants (uRect y / height,
+//                      uCP z / w, the two tAvg texels) fetched in the vertex stage into the variables the facade words
+//                      use: one texture read a pixel (the atlas). The layer would draw plain-coded triangles with it
+//   BLDG_PACK          the four per-code reads a pixel packed into two texels of `codes` (row 0 rect y, rect height,
+//                      cp.z, cp.w; row 1 the tAvg bytes as 16-bit halves): 3 reads a pixel, the same values
+//   BLDG_NO_CARVE      with BLDG_DAMAGE: the alpha test only, no damage carving (an undamaged cut-out wall)
+//   BLDG_FLOOR         diagnostic, not a program: the base atlas read and the lighting only
 // Snapshot programs -> outputs: bldg6ql2f = FACADE_INSTANCED + BLDG_DAMAGE + BLDG_DATA_TEXTURE (building_low_fdd),
 // bldg6qls2 = none (building_low), bldg6qls2f = FACADE_INSTANCED (building_low_f); and (#642 P2: the merged walls' cut-out twin,
 // not in the snapshot) bldg6ql2 = BLDG_DAMAGE + BLDG_DATA_TEXTURE (building_low_dd).
@@ -160,7 +170,20 @@ vertex {
         float sk = fract(sin(dot(vec2(atl.y, 3.7), vec2(12.9898, 78.233))) * 43758.5453);
         float fci = floor(atl.x + 0.5);
         highp vec4 lo = vec4(0.0), hi = vec4(0.0);   /* the words' 16-bit halves, as tFacU holds them (2 texels a row) */
+#if BLDG_PLAIN
+        /* candidate (#642 facade cost): plain codes only (no composed facade, code < 64), so the code is constant over the
+           triangle and its constants are fetched here: vFogB.zw = (rect y, rect height), vFac = (cp.z, tAvg row 0 rg,
+           cp.w, tAvg row 2 rg), uv1 = (tAvg row 0 ba, row 2 ba); the tAvg bytes as 16-bit halves (exact: RGBA8, nearest) */
+        {
+            int c = int(fci);
+            vec4 rc = texelFetch(materialParams_codes, ivec2(c, 0), 0), cp = texelFetch(materialParams_codes, ivec2(c, 1), 0);
+            vec4 a0 = floor(texelFetch(materialParams_tAvg, ivec2(c, 0), 0) * 255.0 + 0.5), a2 = floor(texelFetch(materialParams_tAvg, ivec2(c, 2), 0) * 255.0 + 0.5);
+            lo = vec4(rc.y, cp.z, cp.w, 0.0); hi = vec4(clamp(rc.w - rc.y, 0.0, 1.0), a0.x + 256.0 * a0.y, a2.x + 256.0 * a2.y, 0.0);
+            material.uv1 = vec2(a0.z + 256.0 * a0.w, a2.z + 256.0 * a2.w);
+        }
+#else
         if (fci > 63.5) { lo = texelFetch(materialParams_tFacU, ivec2(0, int(fci)), 0); hi = texelFetch(materialParams_tFacU, ivec2(1, int(fci)), 0); }
+#endif
         material.vAtl = atl;
 #if BLDG_DAMAGE
         material.vTintSk = vec4(tint, floor(dmg + 0.5) + 0.005 + 0.99 * sk);
@@ -170,7 +193,9 @@ vertex {
         material.vFogA = vec4(fogT, fogI.r);
         material.vFogB = vec4(fogI.gb, lo.x, hi.x);
         material.vFac = vec4(lo.y, hi.y, lo.z, hi.z);
+#if !BLDG_PLAIN
         material.uv1 = vec2(lo.w, hi.w);
+#endif
 #if !FACADE_INSTANCED
         /* a tall group's buildings stacked in the same planes (custom2.y, src/realCity.js stackRanks): the later one a
            little nearer along the view ray (4e-6 of the distance a rank; nothing moves on screen), so it wins the depth
@@ -215,6 +240,7 @@ fragment {
         float dmgChar = 0.0, dmgDark = 0.0;
 #if BLDG_DAMAGE
         float vSK = (fract(variable_vTintSk.w) - 0.005) / 0.99;
+#if !BLDG_NO_CARVE
         int dS = int(floor(variable_vTintSk.w));
         if (dS > 0) {
             vec4 d0 = texelFetch(materialParams_tDmg, ivec2(0, dS), 0);
@@ -226,6 +252,7 @@ fragment {
                 if (h.w > 0.0) { float dd = length(vWP - h.xyz) + (dmgN(vWP * (2.2 / h.w)) - 0.5) * h.w * 0.6; if (dd < h.w) discard; dmgChar = max(dmgChar, 1.0 - smoothstep(h.w, h.w * 1.7, dd)); }
             }
         }
+#endif
 #else
         float vSK = variable_vTintSk.w;
 #endif
@@ -239,6 +266,18 @@ fragment {
         vec2 dUx = dFdx(vMapUv), dUy = dFdy(vMapUv), dLx = vec2(dUx.x, dFdx(ly)), dLy = vec2(dUy.x, dFdy(ly));
         float fBand = -1.0, fTop = -1.0, fShade = 1.0, fCorn = 0.0, fAwn = 0.0, fFlood = 0.0; vec3 awnC = vec3(0.0);
         float fpB = max(max(length(dUx), length(dUy)), 1e-4);
+#if BLDG_FLOOR
+        {   /* diagnostic, not a program (#642 facade cost): the cheapest conceivable facade, its base atlas read and the
+               lighting only (a composed code draws its code mod 64) */
+            float c0 = mod(ci, 64.0); vec2 cq = vec2(mod(c0, 8.0), floor(c0 / 8.0 + 0.01)), fq = clamp(fract(vMapUv), 0.0, 1.0) * 0.875 + 0.0625;
+            vec4 t0 = textureGrad(materialParams_map, vec2((cq.x + fq.x) / 8.0, 1.0 - (cq.y + 1.0 - fq.y) / 8.0), dUx * (0.875 / 8.0), dUy * (0.875 / 8.0));
+            vec3 dc = diffuseColor.rgb * t0.rgb * mix(vec3(1.0), vColor, clamp(2.0 * t0.a - 1.0, 0.0, 1.0));
+            vec3 litF = lambertDirect(dc, Ng, 1.0) + lambertIrradiance(Ng, G_LEANK.x * G_LEANSKY) * (RECIPROCAL_PI * dc);
+            material.baseColor = finishColor(litF, variable_vFogA.rgb, vec3(variable_vFogA.w, variable_vFogB.xy));
+            return;
+        }
+#endif
+#if !BLDG_PLAIN
         if (ci > 63.5) {
             vec4 f0 = u16bytes(variable_vFogB.z, variable_vFogB.w), f1 = u16bytes(variable_vFac.x, variable_vFac.y);
             vec4 f2 = u16bytes(variable_vFac.z, variable_vFac.w) / 255.0, f3 = u16bytes(getUV1().x, getUV1().y) / 255.0;
@@ -266,6 +305,7 @@ fragment {
                 else { ci = floor(f3.w * 255.0 + 0.5); fTop = tv; fCorn = float((fl & 16) != 0); if ((fl & 8) != 0) bTint = f2.rgb; }
             }
         }
+#endif
         int ii = int(ci);
         vec2 cxy = vec2(mod(ci, 8.0), floor(ci / 8.0 + 0.01));
         vec2 fu = fract(muv), bay = floor(muv);
@@ -276,7 +316,17 @@ fragment {
             if (gm > lim) { gdx *= lim / gm; gdy *= lim / gm; }
         }
         /* per-code constants: the game's uniform arrays uRect[64], uCP[64], now rows 0 and 1 of `codes` */
-#if BLDG_CODES_U
+#if BLDG_PLAIN
+        /* (from the vertex stage: see there) */
+        vec4 rc = vec4(0.0, variable_vFogB.z, 0.0, variable_vFogB.z + variable_vFogB.w), cp = vec4(0.0, 0.0, variable_vFac.x, variable_vFac.z);
+        vec4 bAs = u16bytes(variable_vFac.y, getUV1().x) / 255.0, bAb = u16bytes(variable_vFac.w, getUV1().y) / 255.0;
+#elif BLDG_PACK
+        /* candidate (#642 facade cost): the four per-code reads packed into two texels of `codes` (64 x 2): row 0 (rect y,
+           rect height, cp.z, cp.w), row 1 the two tAvg texels' bytes as 16-bit halves (row 0 rg, ba, row 2 rg, ba) */
+        vec4 rq = texelFetch(materialParams_codes, ivec2(ii, 0), 0), aq = texelFetch(materialParams_codes, ivec2(ii, 1), 0);
+        vec4 rc = vec4(0.0, rq.x, 0.0, rq.x + rq.y), cp = vec4(0.0, 0.0, rq.z, rq.w);
+        vec4 bAs = u16bytes(aq.x, aq.y) / 255.0, bAb = u16bytes(aq.z, aq.w) / 255.0;
+#elif BLDG_CODES_U
         vec4 rc = materialParams.codesU[ii], cp = materialParams.codesU[64 + ii];
 #else
         vec4 rc = texelFetch(materialParams_codes, ivec2(ii, 0), 0), cp = texelFetch(materialParams_codes, ivec2(ii, 1), 0);
@@ -292,7 +342,9 @@ fragment {
         float pf = smoothstep(0.3, 0.6, fpB), fpF = max(abs(dUx.y), abs(dUy.y)) + 1e-4, fh = clamp(rc.w - rc.y, 0.0, 1.0);
         vec2 fy = muv.y - rc.y + vec2(0.5, -0.5) * fpF, fF = floor(fy) * fh + clamp(fract(fy), 0.0, fh);
         float fb = mix((fF.x - fF.y) / fpF, fh, smoothstep(0.5, 1.0, fpF));
+#if !BLDG_PLAIN && !BLDG_PACK
         vec4 bAs = texelFetch(materialParams_tAvg, ivec2(ii, 0), 0), bAb = texelFetch(materialParams_tAvg, ivec2(ii, 2), 0);
+#endif
         vec2 bAv = floor(vec2(bAs.a, bAb.a) * 255.0 + 0.5), bAw = floor(bAv / 16.0), bAt = bAv - 16.0 * bAw;
         bTex.rgb = mix(bTex.rgb, mix(bAs.rgb, bAb.rgb, fb), pf); bDat.rg = mix(bDat.rg, mix(vec2(bAw.x, bAt.x), vec2(bAw.y, bAt.y), fb) / 15.0, pf);
         float winM = bDat.r;                 /* (the game's bJamb is 0 at Low: no jamb term) */
@@ -321,14 +373,19 @@ fragment {
         vec3 rad = vec3(0.0);
         if (winM > 0.01) {
             if (cp.z > 1.5 && cp.z < 3.5) {
+#if BLDG_DAY
+                rad = cp.z > 2.5 ? bTex.rgb * 0.4 * uDay : vec3(0.0);
+#else
                 rad = (cp.z > 2.5 ? bTex.rgb * 3.0 : bTex.rgb * vec3(1.0, 0.7, 0.42) * 0.45) * nightK * smoothstep(0.2, 0.5, uDark)
                     + (cp.z > 2.5 ? bTex.rgb * 0.4 * uDay : vec3(0.0));
+#endif
             } else {
                 float shop = step(0.5, cp.z) * step(cp.z, 1.5), office = step(3.5, cp.z);
                 float wh = mix(bh1(wid), 0.5, pf);
                 float fres = 1.0 - abs(dot(Ng, V));
                 vec3 skyG = G_LEANK.z * G_LEANSKY * uDay * (0.1 + 0.35 * fres * fres) * (0.85 + 0.3 * wh);
                 rad = skyG;
+#if !BLDG_DAY
                 if (uDark > 0.08) {
                     float wh2 = bh1(wid + 17.3), wh3 = bh1(wid + 41.9), bS = bh1(vec2(seed, 5.3)), far = smoothstep(1.2, 4.0, fpB);
                     float isOff = office;
@@ -352,6 +409,7 @@ fragment {
                     float onM = occ * (isOff > 0.5 || shop > 0.5 ? 0.94 : 0.7) * clamp((uDark - 0.08) / 0.85, 0.0, 1.0);
                     rad = mix(rad, skyG + lampM * onM * nightK * 0.45 * (0.6 + 0.4 * shop), far);
                 }
+#endif
                 diffuseColor.rgb = mix(vec3(0.015), diffuseColor.rgb, pf * (1.0 - winM));
             }
         }
@@ -363,6 +421,11 @@ fragment {
             rad = rad * mix(0.6, 0.12, uDay) + G_LEANK.y * G_LEANSKY * uDay * mix(tintN * 0.35, vec3(0.9), fres * fres * fres) * (0.9 + 0.2 * mix(bh1(vec2(bay.y, seed)), 0.5, pf));
         }
 #endif
+#if BLDG_DAY
+        /* candidate (#642 facade cost): the day's program, exact while uDark <= 0.08 (every night term above is then 0:
+           the lit rooms need uDark > 0.08, the warm rooms and the flood and base lights smoothstep from 0.2 / 0.3) */
+        vec3 emissiveRad = rad * winM;
+#else
         vec3 bLit = vec3(0.0);
         if (fFlood > 0.5) {
             float tvF = vAtl.w > 0.5 ? vMapUv.y - vAtl.w : -3.0, fg = tvF > 0.0 ? 0.8 : mix(1.0, 0.45, smoothstep(-5.0, 0.0, tvF));
@@ -371,6 +434,7 @@ fragment {
         }
         bLit += vec3(1.0, 0.78, 0.52) * uProf.x * wall * exp(-max(ly, 0.0) * 0.6) * 0.1 * smoothstep(0.3, 0.6, uDark);
         vec3 emissiveRad = rad * winM + diffuseColor.rgb * bLit * nightK * (1.0 - winM);
+#endif
 
         /* ---- Lambert (sun + ambient + hemisphere + lean sky fill), then the Low output ---- */
         vec3 lit = lambertDirect(diffuseColor.rgb, Ng, 1.0)

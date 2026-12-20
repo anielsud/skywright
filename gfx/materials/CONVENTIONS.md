@@ -268,6 +268,27 @@ another output and draw only the triangles that need it with it (more draws are 
 rather than one program with a dormant branch. Count instructions and reads with `shader_size.py`, never rank by Mac
 GPU timings.
 
+**The facade (`building_low`), where its 1265 instructions go** (#642 facade cost; `shader_size.py`, fragment SPIR-V
+instructions / texture reads (unconditional) / branches; tablet-pending: `serve.py --bench facade`):
+
+| Output | What is compiled out or moved | Instr | Reads | Branches |
+|---|---|---|---|---|
+| `building_low` (the game's) | - | 1265 | 5 (5) | 69 |
+| `_pk` | the 4 per-code reads packed into 2 texels of `codes` | 1288 | 3 (3) | 69 |
+| `_day` | the night terms (lit rooms, warm rooms, flood and base lights): exact while uDark <= 0.08 | 956 | 5 (5) | 49 |
+| `_pl` | the composed-facade path (plain codes < 64 only); the per-code constants from the vertex stage | 737 | 1 (1) | 24 |
+| `_pl_day` | both | 473 | 1 (1) | 7 |
+| `_floor` (diagnostic) | everything but the base atlas read and the lighting | 126 | 1 (1) | 0 |
+| `building_low_dd` (the game's) | - | 1533 | 8 (6) | 75, 1 loop |
+| `_dd_nc` | the damage carving (its loop, 4 `tDmg` reads): the alpha test only | 1270 | 6 (6) | 70 |
+| `_dd_nc_day` / `_dd_nc_pk_day` | and the night terms / and the packed reads | 961 / 984 | 6 / 4 | 50 |
+
+So the composed path is ~530 instructions, the night block ~310, the damage carving ~260; all three are dormant on
+most pixels (a plain-coded wall, the day, an undamaged cut-out wall). Every candidate draws the same picture as its
+reference on the bench (the same MAD against Classic; `_pl` 1 pixel off by 1/255), except `_floor`. Using one needs
+a layer change: the build side splitting plain-coded triangles from composed ones, the time of day choosing the
+output, a cut-out geo switching to the carving twin only once it is damaged.
+
 ## Variants
 
 Compile-time only. A source's `#if FLAG` switches are listed per output in `materials.json`. The bake script passes
