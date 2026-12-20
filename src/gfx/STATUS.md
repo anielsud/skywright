@@ -273,7 +273,17 @@ Where the draw side's CPU is now (route, CPU profile, share of the layers' or th
 records): poses B (t 0.3 s) and t 5 s held 3 s each and 40 s of the route, 2,762 drawn frames, 1,192 with occlusion on:
 candidates, occluders drawn, corner depths and pixels written identical on every frame; 63,014 tested drawables,
 20,752 occluded, every one the same in both (bit-exact: the same f64 / f32 arithmetic, three's `Matrix4.invert`).
-Pose A (t 20 s) is above `OCC.h`: occlusion off in both.
+Pose A (t 20 s) is above `OCC.h`: occlusion off in both. Extended run (2026-12-20, Low): route times 0.3-30 s, pose A
+with the camera held at 149 and 151 m over the ground (on / off either side of `OCC.h`), pose B with the 12 strongest
+occluders' buildings damaged (`destruction.js get`: 4,140 occluded drop to 2,896) and the damage reset (back to 4,140),
+40 s of the route: 4,544 drawn frames, every count and all 107,510 tested drawables identical.
+
+**Far sets' bounds (fixed with this item).** `realCity.js farSet` built a far set's bounds from its cells' `occL`, which
+`occlusion.js worldBounds` drops once it has turned them into `occB`: a far set made again after its cells were tested
+had no bounds and was never occluded (both modes; in Classic only cells tested before the set was remade). New made
+every record's `occB` as soon as it was made, so every later far set lost its bounds; `parity_all --quick` showed it as
+the street pose's `world.towns.city.far` shot alone (Classic occluded two far sets behind the hidden near city, New
+none). `farSetBounds` now joins the cells' world boxes (`worldBounds`, the same matrix) in both modes.
 
 `tools/test/drawcost.py` (now also the page's whole JS per drawn frame, every rAF callback, and the JS `occlude`),
 4x throttle, two interleaved pairs against main (load 3-6), ms per drawn frame, before / after (ratio of the means):
@@ -286,8 +296,10 @@ Pose A (t 20 s) is above `OCC.h`: occlusion off in both.
 | `world.towns.city` update mean | 1.14 / 1.40 | 1.10 / 1.47 | 1.10 / 1.46 |
 
 The wrappers' ~15% applies to the layer columns only. The pass costs ~1.5 ms in wasm against ~4.2 ms of JavaScript
-(which also ran on page frames the core did not draw). The city layer's update grew ~0.3 ms (its one `heightAt` a
-frame for the switch and the `occs` check per record: not traced further); its per-record polling (levels, visibility,
+(which also ran on page frames the core did not draw). The city layer's update grew ~0.4 ms. Not `heightAt` (0.5 us a call at 4x).
+About half was the records' shape: `occs` / `occLv` added to some records after they were made split their hidden
+classes in the layer's per-record loop; `CoreDraw` now makes both (drawcost, 4x, one run each, main / before / after:
+A 1.14 / 1.51 / 1.27, B 1.08 / 1.56 / 1.32, route 1.09 / 1.54 / 1.30 ms). The other ~0.2 ms is not traced. Its per-record polling (levels, visibility,
 draw ranges, material, boxes) is still there: next step, below.
 
 Left of this item: the layer's loop over ~3,900 records (it should only see records the build side changed, or the

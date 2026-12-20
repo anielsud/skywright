@@ -81,6 +81,15 @@ function relShadowOff(r, o, c, sc, g) { g.drawRange.count = this.userData.rc; }
 // (and its instances': the street level's only, n2)
 function relFeShadowOn() { this.userData.nc = this.count; this.count = Math.min(this.count, this.userData.n2); }
 function relFeShadowOff() { this.count = this.userData.nc; }
+/* a far set's bounds in the world (occlusion.js worldBounds' occB): its cells' near meshes', which share its matrix.
+   From each cell's occB (worldBounds turns a mesh's occL into occB the first time it is tested, and drops occL: a far
+   set made again after that lost those cells' bounds, and with them all its occlusion; #642 New made every record's
+   occB when it was made, so every far set made later had none) */
+function farSetBounds(fs) {
+  const L = []; for (const c of fs) if (c.m.userData.occB || c.m.userData.occL) L.push(worldBounds(c.m));
+  const out = new Float64Array(L.reduce((s, b) => s + b.length, 0)); let o = 0; for (const b of L) { out.set(b, o); o += b.length; }
+  return out;
+}
 const boxD = (B, c) => Math.hypot(Math.max(B[0] - c.x, 0, c.x - B[3]), Math.max(B[1] - c.y, 0, c.y - B[4]), Math.max(B[2] - c.z, 0, c.z - B[5]));
 // ---------------- the writers, drawn (cityBuild.js writes the arrays) ----------------
 export { readRec, OCC };
@@ -670,15 +679,15 @@ export class CityScenery extends CityBuilder {
     let o = 0; for (const c of fs) { K.set(c.fk, o); o += c.fk.length; }
     if (this.core) { // (New mode: written into the group's far-set room, tallMeshCore; never longer: each cell's run is at most its main indices, farCellCore)
       const geo = g.m.geo; geo.index.put(g.faBase, K);
-      const bb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], occL = [];
-      for (const c of fs) { for (let a = 0; a < 3; a++) { bb[a] = Math.min(bb[a], c.box[a]); bb[a + 3] = Math.max(bb[a + 3], c.box[a + 3]); } if (c.m.userData.occL) occL.push(...c.m.userData.occL); }
-      const m = (g.fa ||= this.core.draw(geo, g.faBase, g.faRoom, bb)); m.kind = 'fa'; m.box = bb; m.setDrawRange(0, n); m.userData.occL = occL; delete m.userData.occB; this.core.occAgain.push(m); g.faKey = key;
+      const bb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+      for (const c of fs) for (let a = 0; a < 3; a++) { bb[a] = Math.min(bb[a], c.box[a]); bb[a + 3] = Math.max(bb[a + 3], c.box[a + 3]); }
+      const m = (g.fa ||= this.core.draw(geo, g.faBase, g.faRoom, bb)); m.kind = 'fa'; m.box = bb; m.setDrawRange(0, n); m.userData.occB = farSetBounds(fs); delete m.userData.occL; this.core.occAgain.push(m); g.faKey = key;
       return;
     }
     const G = fs[0].fm.geometry, ga = new THREE.BufferGeometry();
     for (const [k, a] of Object.entries(G.attributes)) ga.setAttribute(k, a); // (shared: uploaded once)
     ga.setIndex(new THREE.BufferAttribute(K, 1)); ga.index.onUpload(function () { this.array = new this.array.constructor(0); });
-    const bb = new THREE.Box3(), occL = []; for (const c of fs) { bb.union(c.m.geometry.boundingBox); if (c.m.userData.occL) occL.push(...c.m.userData.occL); }
+    const bb = new THREE.Box3(); for (const c of fs) bb.union(c.m.geometry.boundingBox);
     ga.boundingBox = bb; ga.boundingSphere = bb.getBoundingSphere(new THREE.Sphere());
     let m = g.fa;
     if (m) { const old = m.geometry; old.attributes = {}; old.dispose(); m.geometry = ga; } // (attributes emptied first: dispose frees only its index)
@@ -686,7 +695,7 @@ export class CityScenery extends CityBuilder {
       const gm = g.m; m = g.fa = new THREE.Mesh(ga, this.mat); m.customDepthMaterial = gm.customDepthMaterial;
       m.position.copy(gm.position); m.scale.copy(gm.scale); m.matrixAutoUpdate = false; m.updateMatrix(); m.receiveShadow = true; this.group.add(m);
     }
-    m.userData.occL = occL; delete m.userData.occB; g.faKey = key; // (occB: its bounds in the world, worked out again: occlusion.js worldBounds)
+    m.userData.occB = farSetBounds(fs); delete m.userData.occL; g.faKey = key; /* (its bounds in the world: its cells', farSetBounds) */
   }
   // a cell's far mesh's draw range (farCell) for the camera at c: the sectors that face wholly away from it from
   // anywhere in the cell left out (all: everything, for the shadow maps, which draw the faces turned from the sun)
