@@ -190,11 +190,23 @@ async def diag_checks(a, cdp, res, orig, now, txt, checks, logs):
         checks.append((f'diagnostics {t}: every experiment drew frames', not thin, f'under 5 drawn: {thin}' if thin else f"drawn {min((r.get('drawn') or 0) for r in runs) if runs else 0}+ each"))
         for r in runs:
             print(f"  {t} {r['id']:<28} drawn {r.get('drawn_fps')} fps ({r.get('ms_per_drawn')} ms), page {r.get('fps')}, JS {r.get('js_p50')}, skipped {r.get('skipped')}, declined {r.get('declined')}, up/fr {r.get('up_per_frame')}, canvas {r.get('canvas')}", flush=True)
-    N = {r['id']: r for r in ((P.get('N') or {}).get('diag') or {}).get('runs') or []}
-    if N.get('A always') and N.get('A always 1/4 px'):
-        c0, c1 = N['A always'].get('canvas') or [0, 0], N['A always 1/4 px'].get('canvas') or [0, 0]
+    for t in ('N', 'C'):  # (G1: the drift-proof plan: a warm-up, baselines between the rows, every row read against them)
+        D = (P.get(t) or {}).get('diag') or {}
+        W, A = D.get('warm') or {}, D.get('analysis') or {}
+        print(f"  {t} warm-up: {W.get('s')} s, {W.get('rows')} rows, {W.get('state')}, step at {W.get('step_at_s')}, timed out {W.get('timed_out')}, carried {W.get('carried')}; baselines {W.get('baselines')}", flush=True)
+        checks.append((f'diagnostics {t}: a warm-up with a state', W.get('state') in ('cool', 'hot') and (W.get('rows') or 0) >= 1, json.dumps({k: W.get(k) for k in ('state', 's', 'rows', 'step_at_s', 'timed_out', 'carried')})))
+        rows = [o for o in A.get('rows') or [] if not o.get('base') and o.get('pose') != 'route']
+        noref = [o['id'] for o in rows if o.get('ref') is None]
+        checks.append((f'diagnostics {t}: every experiment read against a neighbouring baseline', bool(rows) and not noref, f'no baseline beside: {noref}' if noref else f"{len(rows)} rows, {sum(1 for o in rows if o.get('sides') == 2)} with both sides"))
+        fam = {(r.get('pose'), (r.get('set') or {}).get('hide')) for r in D.get('runs') or [] if (r.get('set') or {}).get('hide')}
+        checks.append((f'diagnostics {t}: the family rows at both poses', len(fam) == 12, str(sorted(fam))))
+    N = {}
+    for r in ((P.get('N') or {}).get('diag') or {}).get('runs') or []:
+        N.setdefault(r['id'], r)
+    if N.get('A base') and N.get('A 1/2 px'):
+        c0, c1 = N['A base'].get('canvas') or [0, 0], N['A 1/2 px'].get('canvas') or [0, 0]
         q = (c1[0] * c1[1]) / max(1, c0[0] * c0[1])
-        checks.append(('diagnostics: the quarter canvas had about a quarter of the pixels', 0.2 < q < 0.3, f'{c0} -> {c1} ({q:.2f})'))
+        checks.append(('diagnostics: the half canvas had about half the pixels', 0.4 < q < 0.6, f'{c0} -> {c1} ({q:.2f})'))
     if N.get('A always'):
         checks.append(("diagnostics: 'always' drew every frame (skipped 0)", N['A always'].get('skipped') == 0, f"skipped {N['A always'].get('skipped')}, declined {N['A always'].get('declined')}"))
     checks.append(('settings, vehicle and flight set-up restored byte for byte', now == orig, 'same' if now == orig else f'{orig} -> {now}'))
