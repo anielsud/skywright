@@ -11,6 +11,11 @@ matrices, the per-draw uniform values and final GLSL of each program, textures, 
   python3 gfx/test/materials/export_slice.py --poses eye --hour 22 --out snapshot_night
                                                              (the time of day set first: the night bench's uniforms,
                                                              tools/night_uniforms.py; #642 facade night)
+  python3 gfx/test/materials/export_slice.py --hangar --port 9260
+                                                             (the hangar at Low, no flight: the empty hangar settled, its
+                                                             camera at (14, 7, 16) on (0, 3, -6), the floor and the cladding
+                                                             batch (env_floor, env_clad) captured -> snapshot/hangar.json; then
+                                                             tools/bench_surfaces.py --pose hangar; #642 hangar pixel cost)
 
 Nothing under src/ is changed: the game is driven through window.__sky from outside. Port 8920, one reused Chrome
 profile (--profile; delete it when done).
@@ -46,6 +51,38 @@ async def stream(cdp, steps):
         await asyncio.sleep(1)
 
 
+HANGAR = {'name': 'hangar', 'hangar': True, 'meshes': ['env_floor', 'env_clad'], 'texPrefix': 'hangar_', 'cam': [14, 7, 16], 'target': [0, 3, -6]}
+# (tools/gfx/hangar_shots.py's settle: textures, props, the reflection bake and the floor's sun bake done, then frames drawn)
+SETTLE = """(async () => { const h = window.__sky.hangar, fr = (n) => new Promise((r) => { let k = 0; const f = () => (++k >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); });
+    for (let k = 0; k < 1200 && (h.env.restoring || h.env.loading || h.job || !h.env.props || h.crewLodLater || h.oldBatch); k++) { h.needsRender = true; await fr(1); }
+    h.needsRender = true; await fr(%d); return h.env.loading; })()"""
+
+
+async def hangar(cdp, out, origin):
+    """the hangar at Low in Classic, no flight (#642 hangar pixel cost): the floor and the cladding batch"""
+    p = HANGAR
+    await cdp.js(f"""(() => {{ const k = 'skywright.settings', s = JSON.parse(localStorage.getItem(k) || '{{}}'); s.renderer = 'classic'; s.quality = 'low'; localStorage.setItem(k, JSON.stringify(s));
+        localStorage.setItem('skywright.flight', JSON.stringify({{ time: 10 }})); return 1; }})()""")
+    await cdp.send('Page.navigate', url=origin + '/')
+    await cdp.wait_for(f"{S} && {S}.hangar && {S}.presets.length && !document.getElementById('splash')", 120, 'boot')
+    got = await cdp.js(f'[{S}.gfx.renderer, {S}.settings.quality].join()')
+    if got != 'classic,low': raise SystemExit(f'renderer, quality {got}: wanted classic,low')
+    await cdp.js(f"(() => {{ const h = {S}.hangar; h.load({{ name: 'My Vehicle', parts: [] }}); h.cancelPlacing?.(); h.sel = -1; h.updateSelection?.(); return 1; }})()")
+    await cdp.js(SETTLE % 30, timeout=180)
+    await cdp.js(f"""(() => {{ const h = {S}.hangar; h.camera.position.set(...{p['cam']}); h.controls.target.set(...{p['target']}); h.controls.update(); h.updateNear?.(true); h.needsRender = true;
+        document.querySelectorAll('#modal-root').forEach((e) => (e.style.display = 'none')); return 1; }})()""")
+    left = await cdp.js(SETTLE % 10, timeout=120)
+    print(f'hangar settled (loading {left})', flush=True)
+    await cdp.js(f"import(new URL('gfx/test/materials/tools/capture.js', location.href).href).then((m) => (window.__cap = m, 1))")
+    pose = {k: v for k, v in p.items() if k not in ('cam', 'target')}
+    r = json.loads(await cdp.js(f"window.__cap.exportSlice({json.dumps(pose)}).then(JSON.stringify)", timeout=600))
+    for f in r.pop('files'):
+        b = base64.b64decode(f['b64']); gz = f['name'].endswith(('.bin', '.raw'))
+        open(os.path.join(out, f['name'] + ('.gz' if gz else '')), 'wb').write(gzip.compress(b, 6) if gz else b)
+    json.dump(r, open(os.path.join(out, 'hangar.json'), 'w'), separators=(',', ':'))
+    print(f"hangar: {r['stats']} meshes {r.get('meshNames')}", flush=True)
+
+
 async def main(a):
     srv = start_server(a.port); origin = f'http://127.0.0.1:{a.port}'
     os.makedirs(a.profile, exist_ok=True)
@@ -55,6 +92,11 @@ async def main(a):
         async with websockets.connect(ws_url, max_size=None, ping_interval=None) as ws:
             cdp = CDP(ws); await cdp.send('Runtime.enable')
             t0 = time.time()
+            if a.hangar:
+                await cdp.send('Page.navigate', url=origin + '/')
+                await cdp.wait_for(f'{S} && {S}.hangar', 90, 'boot')
+                await hangar(cdp, out, origin)
+                return
             await cdp.send('Page.navigate', url=origin + '/')
             await cdp.wait_for(f'{S} && {S}.hangar && {S}.presets.length', 90, 'boot')
             await cdp.wait_for("!document.getElementById('splash')", 60, 'splash')
@@ -105,7 +147,7 @@ async def main(a):
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--probe', action='store_true'); ap.add_argument('--port', type=int, default=8920)
+    ap.add_argument('--probe', action='store_true'); ap.add_argument('--hangar', action='store_true', help='the hangar at Low instead of the poses (no flight): snapshot/hangar.json'); ap.add_argument('--port', type=int, default=8920)
     ap.add_argument('--poses', default='', help='comma-separated pose names (default: all)')
     ap.add_argument('--hour', type=float, default=None, help='the time of day to set before the poses (default: the flight\'s own)')
     ap.add_argument('--out', default='snapshot', help='the folder under gfx/test/materials/ to write to')

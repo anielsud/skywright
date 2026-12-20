@@ -17,7 +17,12 @@
    25% of the first baseline, 'hot': slower than that).
    ?set=lean: the rows from materials/measured/pixel_<set>.json (with _replace: exactly its rows after Classic, the first the
    reference of vsRef; #642 ground lean) instead of pixel_variants.json; ?base=<surface>: the baseline load's surface (default facade).
-   ?only=facade,road_d,... ?variants=classic,building_low,... (substring) ?drop=cand_a,... (substring: leave out) ?rounds=3 ?secs=1 ?kmax=256 ?warm=120 ?scale=1 */
+   ?pose=hangar (#642 hangar pixel cost): the hangar's snapshot (snapshot/bench_hangar.json: export_slice.py --hangar, then
+   bench_surfaces.py --pose hangar): its floor (hangar_floor) and wall cladding (hangar_wall), Classic's Low programs against
+   hangar_low_floor / hangar_low, bound as src/gfx/layers/hangar.js binds them (OWNED.hangar); the pipeline floor row
+   (?only=floor) is made from the first wall surface when the snapshot has no facade.
+   ?only=facade,road_d,... ?variants=classic,building_low,... (substring) ?drop=cand_a,... (substring: leave out) ?rounds=3 ?secs=1 ?kmax=256 ?warm=120
+   ?warmmax=S (the warm phase's cap, default max(200, warm + 60)) ?scale=1 */
 import { createGfx, SAMPLER } from '../../src/gfx/gfx.js';
 
 const r2 = (v) => Math.round(v * 100) / 100, r4 = (v) => Math.round(v * 1e4) / 1e4;
@@ -147,6 +152,7 @@ function classicGL(canvas) {
     const x = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, x); gl.pixelStorei(gl.UNPACK_ALIGNMENT, t.comps === 1 ? 1 : 4);
     let fmt;
     if (t.format === 1033) fmt = [gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT];
+    else if (t.dataType === 'Float32' && t.type === 1016) fmt = [gl.RGBA16F, gl.RGBA, gl.FLOAT]; /* (HalfFloatType, read back as floats: the hangar's PMREM map) */
     else if (t.dataType === 'Float32') fmt = [gl.RGBA32F, gl.RGBA, gl.FLOAT];
     else if (t.format === 1028) fmt = [gl.R8, gl.RED, gl.UNSIGNED_BYTE];
     else fmt = [t.colorSpace === 'srgb' ? gl.SRGB8_ALPHA8 : gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE];
@@ -187,6 +193,7 @@ function classicGL(canvas) {
     const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array([0, 1, 2, 0, 2, 3]), gl.STATIC_DRAW);
     /* uniforms: as captured, with the camera's own (built-ins, view-space light directions turned to this view) */
     const gameV = U.viewMatrix, gameVi = inv(gameV), MV = mm(VW.view, M), turn = (d) => { const w = xf(gameVi, d, 0); const v = xf(VW.view, w, 0); return norm(v.slice(0, 3)); };
+    const move = (p) => xf(VW.view, xf(gameVi, p, 1), 1).slice(0, 3); /* (a spot / point light's view-space position: the hangar's key) */
     const over = { modelMatrix: M, viewMatrix: VW.view, modelViewMatrix: MV, projectionMatrix: VW.proj, normalMatrix: m3invT(m3of(MV)), cameraPosition: VW.eye, isOrthographic: false };
     const nu = gl.getProgramParameter(pr, gl.ACTIVE_UNIFORMS); let unit = 0; const binds = [];
     for (let i = 0; i < nu; i++) {
@@ -197,6 +204,7 @@ function classicGL(canvas) {
       }
       let v = over[base] ?? U[u.name];
       if (/Lights\[\d+\]\.direction$/.test(u.name) && v) v = turn(v);
+      if (/(spot|point)Lights\[\d+\]\.position$/.test(u.name) && v) v = move(v);
       if (v == null) continue;
       const f = [].concat(v).flat(Infinity).map((x) => (typeof x === 'boolean' ? +x : x));
       switch (u.type) {
@@ -333,7 +341,39 @@ const OWNED = {
     return { attrs };
   },
 };
-const KIND = { test_flat_opaque: 'flat', building_low: 'building', building_low_fdd: 'building', building_low_dd: 'building', building_low_cu: 'building', building_low_dd_cu: 'building', terrain_low: 'ground', terrain_low_rot: 'ground', terrain_low_layout: 'ground',
+/* the hangar (#642 hangar pixel cost; gfx/materials/hangar_low.mat): src/gfx/layers/hangar.js envLayout / envParams / envMaps
+   from the captured three material and lights. The values the layer takes from three's objects come from the draw's
+   uniforms: the hemisphere (three's colours already x intensity), the key spot (view space -> world: keyD towards its
+   target, three's direction points at the light; its colour x intensity), the sun; HANGAR_LOOK's fill and floor gain as
+   that file has them, by day. Indoors (custom1.w 0) as the shell is. The floor's lmap (the layer's composite of paint and
+   light, made on the CPU at the decal's size, sRGB, mipmapped) is the captured decal (tDecal, 1536 x 1280 sRGB at Low)
+   bound as sRGB: the same size, format and filtering, so the same cost (cost is measured, not the picture: the floor's
+   picture differs from Classic's by the composite's content) */
+const HANGAR_FILL = [0.30, 0.31, 0.32], HANGAR_FLOOR_GAIN = 2.5; /* (src/gfx/layers/hangar.js HANGAR_LOOK fill, floorGain) */
+OWNED.hangar = function (S, A, kit, gfx, mi) {
+  const U = S.uniforms, floor = !!A.uv1, M3it = m3invT(m3of(S.matrixWorld)), nrm = A.normal.map((v) => norm(m3x(M3it, v)));
+  const attrs = [['position', 'f32x3', A.position.flat()], ['custom0', 'f32x3', nrm.flat()], ['uv0', 'f32x2', A.uv.flat()],
+    ['custom1', 'f32x4', (A.color || A.position).map((c) => (A.color ? [c[0], c[1], c[2], 0] : [1, 1, 1, 0])).flat()]];
+  if (floor) attrs.push(['uv1', 'f32x2', A.uv1.flat()]);
+  const Vi = inv(U.viewMatrix), wd = (d) => norm(xf(Vi, d, 0).slice(0, 3)), wp = (p) => xf(Vi, p, 1).slice(0, 3);
+  const kp = wp(U['spotLights[0].position']), kd = mul(wd(U['spotLights[0].direction']), -1), kc = fit(U['spotLights[0].color'], 3), sd = wd(U['directionalLights[0].direction']), sc = fit(U['directionalLights[0].color'], 3);
+  const sky = fit(U['hemisphereLights[0].skyColor'], 3), gnd = fit(U['hemisphereLights[0].groundColor'], 3), mt = fit(U.mapTransform, 9, 0);
+  let tint = [...fit(U.diffuse, 3, 1), U.opacity ?? 1];
+  if (floor) { /* (the floor tile's mean, linear, divided out: hangar.js meanOf) */
+    const t = kit.T[S.textures.map], m = [0, 0, 0]; let n = 0;
+    if (t) for (let i = 0; i < t.data.length; i += 4 * 97) { for (let k = 0; k < 3; k++) m[k] += s2l(t.data[i + k] / 255); n++; }
+    tint = n ? [n / m[0], n / m[1], n / m[2], 1] : [1, 1, 1, 1];
+  }
+  const set = (k, v) => gfx.setParam(mi, k, 'float4', v);
+  set('tint', tint); set('uvT', [mt[0], mt[4], mt[6], mt[7]]); set('kA', [...sky, 0]); set('kB', [...gnd, U.metalness ?? 0]);
+  set('env', [...HANGAR_FILL, HANGAR_FLOOR_GAIN]); set('keyP', [...kp, U['spotLights[0].coneCos'] ?? 0.5]); set('keyD', [...kd, 0]); set('keyC', [...kc, 0]);
+  set('sunD', [...sd, 0]); set('sunC', [...sc, 0]);
+  gfx.setTexture(mi, 'map', ...kit.tex(S.textures.map));
+  if (floor) { const id = 'lmap:' + S.textures.tDecal, d = kit.T[S.textures.tDecal]; if (d && !kit.T[id]) kit.T[id] = { ...d, id, colorSpace: 'srgb' }; gfx.setTexture(mi, 'lmap', ...kit.tex(id)); }
+  else gfx.setTexture(mi, 'lmap', (kit.white ||= kit.data(1, 1, 'rgba8', new Uint8Array([255, 255, 255, 255]))), kit.near);
+  return { attrs };
+};
+const KIND = { test_flat_opaque: 'flat', hangar_low: 'hangar', hangar_low_floor: 'hangar', building_low: 'building', building_low_fdd: 'building', building_low_dd: 'building', building_low_cu: 'building', building_low_dd_cu: 'building', terrain_low: 'ground', terrain_low_rot: 'ground', terrain_low_layout: 'ground',
   street_low_walk: 'street', street_low_walkfade: 'street', street_low_tarmac: 'street', street_low_tarmac_loop: 'street' };
 const kindOf = (name) => KIND[name] || [['facade_lean', 'lean'], ['road_low', 'road'], ['terrain_low', 'ground'], ['street_low', 'street'], ['building_low', 'building']].find(([p]) => name.startsWith(p))?.[1] || null;
 /* the build side's cut of a composed wall (#642 facade composed, candidate BLDG_PIECE): the screen quad cut at the
@@ -489,6 +529,7 @@ const BPV = { f32x1: 4, f32x2: 8, f32x3: 12, f32x4: 16, i16x4: 8, u8x4: 4 };
 export async function runPixels(Q, { log, done }) {
   GRID = +(Q.get('leangrid') ?? 0);
   const ROUNDS = +Q.get('rounds') || 3, SECS = +Q.get('secs') || 1, KMAX = +Q.get('kmax') || 256, WARM = Q.get('warm') != null ? +Q.get('warm') : 120, SCALE = +Q.get('scale') || 1;
+  const WARMMAX = Q.get('warmmax') != null ? +Q.get('warmmax') : Math.max(200, WARM + 60);
   const POSE = Q.get('pose') || 'eye', ONLY = Q.get('only') ? Q.get('only').split(',') : null, VSEL = Q.get('variants') ? Q.get('variants').split(',') : null, DROP = Q.get('drop') ? Q.get('drop').split(',') : [], XDROP = Q.get('xdrop') ? Q.get('xdrop').split(',') : [];
   const t0 = performance.now(), el = () => r2((performance.now() - t0) / 1000);
   const B = await (await fetch(SNAP + `bench_${POSE}.json`)).json().catch(() => { throw new Error(`gfx/test/materials/snapshot/bench_${POSE}.json missing: run gfx/test/materials/tools/bench_surfaces.py (and export_slice.py first)`); });
@@ -497,10 +538,10 @@ export async function runPixels(Q, { log, done }) {
   let stat = {}; try { stat = await (await fetch('materials/measured/pixel_static.json')).json(); } catch { /* (no static counts) */ }
   /* the pipeline floor (#642): a constant colour over the same screen, a minimal GLSL program against a minimal unlit owned
      material (gfx/test/materials/test_flat_opaque.mat): what a full-screen copy costs in each renderer before any shading */
-  const fac = B.surfaces.find((s) => s.name === 'facade');
-  if (fac) { B.programs.floor = { vs: '#version 300 es\nprecision highp float;\nin vec3 position;\nuniform mat4 projectionMatrix, modelViewMatrix;\nvoid main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }\n',
+  const fac = B.surfaces.find((s) => s.name === 'facade'), fref = fac || B.surfaces.find((s) => s.view?.kind === 'wall');
+  if (fref) { B.programs.floor = { vs: '#version 300 es\nprecision highp float;\nin vec3 position;\nuniform mat4 projectionMatrix, modelViewMatrix;\nvoid main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }\n',
       fs: '#version 300 es\nprecision highp float;\nout vec4 c;\nvoid main() { c = vec4(0.5, 0.4, 0.3, 1.0); }\n' };
-    B.surfaces.unshift({ ...fac, name: 'floor', label: 'pipeline floor: a constant colour, full screen', family: 'floor (a minimal GLSL program)', prog: 'floor', owned: [], textures: {} });
+    B.surfaces.unshift({ ...fref, name: 'floor', label: 'pipeline floor: a constant colour, full screen', family: 'floor (a minimal GLSL program)', prog: 'floor', owned: [], textures: {} });
     cfg.floor = [{ name: 'test_flat_opaque', output: 'test_flat_opaque', path: 'materials/test_flat_opaque.filamat', note: 'a minimal unlit owned material (tint only)' }, ...(cfg.floor || [])]; }
   const surfaces = B.surfaces.filter((s) => !ONLY || ONLY.includes(s.name));
   const W = Math.round(innerWidth * devicePixelRatio * SCALE), H = Math.round(innerHeight * devicePixelRatio * SCALE);
@@ -661,7 +702,7 @@ export async function runPixels(Q, { log, done }) {
   for (;;) { /* warm: a fixed load until the baseline is stable over 3 readings and WARM seconds have passed (or 200 s) */
     const m = await baseline(); bl.push({ at: el(), ms: m, phase: 'warm' }); log(`warm ${el()} s: baseline ${m} ms`);
     const l3 = bl.slice(-3).map((x) => x.ms), mean = l3.reduce((s, x) => s + x, 0) / l3.length, stable = l3.length === 3 && l3.every((x) => Math.abs(x - mean) / mean < 0.05);
-    if ((stable && el() >= WARM) || el() > Math.max(200, WARM + 60)) break;
+    if ((stable && el() >= WARM) || el() > WARMMAX) break;
   }
   const warmMs = bl[bl.length - 1].ms, stateOf = (ms) => (ms > 1.25 * firstB ? 'hot' : 'cool');
 
@@ -715,7 +756,7 @@ export async function runPixels(Q, { log, done }) {
     x.screenshot = await half(shots[x.surface + ':' + x.variant]);
   }
   const env = { ua: navigator.userAgent, device: (navigator.userAgent.match(/\(([^)]+)\)/)?.[1] || 'device').split(';').slice(-1)[0].trim(), renderer, dpr: devicePixelRatio, canvas: [W, H],
-    refreshMs: r2(refresh), when: new Date().toISOString(), bench: 'pixels', set: SET || null, base: base.S.name, pose: POSE, rounds: ROUNDS, secs: SECS, kmax: KMAX, warmSecs: WARM, baselineK: KB, firstBaselineMs: firstB, warmBaselineMs: warmMs, totalSecs: el(), hardwareConcurrency: navigator.hardwareConcurrency };
+    refreshMs: r2(refresh), when: new Date().toISOString(), bench: 'pixels', set: SET || null, base: base.S.name, pose: POSE, rounds: ROUNDS, secs: SECS, kmax: KMAX, warmSecs: WARM, warmMaxSecs: WARMMAX, baselineK: KB, firstBaselineMs: firstB, warmBaselineMs: warmMs, totalSecs: el(), hardwareConcurrency: navigator.hardwareConcurrency };
   const result = { env, runs: out, baselines: bl, skippedFrames: skipped, coreErrors: gfx.errors.map((e) => `${e.code} ${e.message}`) };
   let html = `<h1>DONE</h1><table><tr><th>surface</th><th>variant</th><th>K</th><th>ms/copy (min-max)</th><th>vs Classic</th><th>state (baseline before/after)</th><th>picture vs Classic: MAD, &gt;8/255</th><th>vs the game's output: MAD, max, pixels differing</th><th>coverage</th><th>frag instr / tex reads</th><th>B/vertex</th></tr>`;
   for (const x of out) html += `<tr><td>${x.surface}</td><td>${x.variant}${x.candidate ? ' (candidate)' : ''}</td><td>${x.K}</td><td>${x.msPerCopy} (${x.min}-${x.max})</td><td>${x.vsClassic}</td><td>${x.state} (${x.baselineBefore}/${x.baselineAfter})</td><td>${x.pictureMad}, ${r2(100 * x.pictureOver8)}%</td><td>${x.vsRef ? `${x.vsRef.mad}, ${x.vsRef.max}, ${x.vsRef.pixelsDiffer}` : ''}</td><td>${x.coverage}</td><td>${x.static ? x.static.spirvInstr + ' / ' + x.static.texOps : ''}</td><td>${x.bytesPerVertex}</td></tr>`;

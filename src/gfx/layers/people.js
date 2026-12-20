@@ -157,20 +157,20 @@ function figureMeshes(root, inCrew) {
 }
 const inCrewOf = (root) => (o) => { for (let p = o.parent; p && p !== root.parent; p = p.parent) if (p.name === 'crew' || p.userData?.crewRig) return true; return !!o.userData?.crew; };
 
-function figureLayer(id, rootOf, { lod = null } = {}) {
+function figureLayer(id, rootOf, { lod = null, views = ['flight'] } = {}) {
   registerLayer({
-    id, views: ['flight'], order: ORDER.world, bits: BITS.world,
+    id, views, order: ORDER.world, bits: BITS.world,
     async create(ctx) { await crewMats(ctx); ctx.set = null; ctx.root = null; ctx.n = 0; },
     update(ctx, { camera }) {
-      const t0 = performance.now(), F = ctx.flight, root = rootOf(F);
-      lod?.(F, camera); /* (three ran this while drawing: isLOD objects' update(camera)) */
+      const t0 = performance.now(), F = ctx.flight, root = rootOf(F, ctx);
+      lod?.(F, camera, ctx); /* (three ran this while drawing: isLOD objects' update(camera)) */
       if (PEOPLE_STATS.rebuild?.[id]) { PEOPLE_STATS.rebuild[id] = false; ctx.root = undefined; } /* (tools: make the figures again from their geometry now) */
       if (root !== ctx.root || (ctx.set && (ctx.n++ % 15 === 0) && (ctx.set.stale() || ctx.count !== figureMeshes(root, inCrewOf(root)).out.length))) {
         ctx.set?.drop(); ctx.set = null; ctx.root = root;
         if (root) { const fs = new Figures(ctx), M = figureMeshes(root, inCrewOf(root)); for (const m of M.out) fs.add(m, matOf(ctx, m)); ctx.set = fs; ctx.count = M.out.length; ctx.left = M.left.map((m) => m.material.name); }
       }
       ctx.set?.frame(camera, ctx.on);
-      PEOPLE_STATS[id === CREW ? 'crew' : 'walker'] = { ms: performance.now() - t0, figures: ctx.set?.items.length || 0, skins: ctx.set?.skins.size || 0, bytes: ctx.set?.bytes, left: ctx.left || [], set: ctx.set };
+      PEOPLE_STATS[id === CREW ? 'crew' : id === HANGAR_CREW ? 'hangarCrew' : 'walker'] = { ms: performance.now() - t0, figures: ctx.set?.items.length || 0, skins: ctx.set?.skins.size || 0, bytes: ctx.set?.bytes, left: ctx.left || [], set: ctx.set };
     },
     dispose(ctx) { ctx.set?.drop(); ctx.set = null; },
   });
@@ -178,6 +178,10 @@ function figureLayer(id, rootOf, { lod = null } = {}) {
 
 // the crew in and on the player's vehicle (crewMerge.js's figures, and anything left per slot)
 figureLayer(CREW, (F) => F?.ac?.root || null, { lod: (F, camera) => { const L = F?.ac?.root?.userData.detail?.lod; if (L && camera) L.update(camera); } });
+// the crew of the vehicle on the hangar floor (#642 H1: the same figures under the hangar's design group; their detail
+// levels as three switched them while drawing: the LOD objects' update(camera), hangar.js crewLod)
+export const HANGAR_CREW = 'hangar.crew';
+figureLayer(HANGAR_CREW, (F, ctx) => ctx.hangar?.designGroup || null, { views: ['hangar'], lod: (F, camera, ctx) => { if (camera) ctx.hangar?.designGroup.traverse((o) => { if (o.isLOD && o.autoUpdate) o.update(camera); }); } });
 // the walker on foot (walker.js: crew.js's figure per slot, standing)
 figureLayer(WALKER, (F) => F?.walker?.root || null);
 

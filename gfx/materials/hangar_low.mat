@@ -1,0 +1,161 @@
+// hangar_low.mat: the hangar at Low in New mode (#642 H1). Written lean for the Adreno 619 (CONVENTIONS.md "Building a
+// cheap surface program"), not converted from three's programs: the hangar's walls, roof and floor fill the screen.
+// Layer: src/gfx/layers/hangar.js (notes: src/gfx/layers/notes/hangar.md).
+// Outputs (materials.json; one program each, no dormant path):
+//   hangar_low        the merged shell, interior and outside batches (hangarEnv.js Batch: vertex colours, world uvs) and
+//                     the self-lit signs, lenses and glazing: ONE texture read (the batch's colour map, or a 1x1 white).
+//                     All lighting per vertex: hemisphere + a fill standing for the hangar's own reflection map + the key
+//                     spot over the build bay (a point light with its cone) + the sun where the vertex is outdoors
+//                     (CUSTOM1.w: 0 inside the shell, whose sun is shadowed in Classic). The colour maps carry their
+//                     normal maps' relief, baked in by the layer (no normal map read). Unlit (MeshBasicMaterial) batches:
+//                     kA.w = 1, the vertex colour x tint as is.
+//   hangar_low_floor  the floor: TWO reads, the tiled concrete (uv0, its mean divided out by the tint) and the floor's
+//                     composite (uv1: paint and stains x every light the floor gets: hemisphere, fill, the key's pool,
+//                     the lamps' pools, the door's spill, the sun patches, the ambient occlusion; made by the layer on
+//                     the CPU when the hour or the footprints change). No per-pixel lighting.
+//   hangar_low_blend  the hills band (MeshBasicMaterial, map, transparent): hangar_low, blended
+//   hangar_sky_low    the sky dome: hangarEnv.js SKY_FRAG per pixel (gradient, sun, stars), no texture, written raw as
+//                     three's ShaderMaterial wrote it (no tone mapping or encoding)
+//   hangar_flat_low   the builder's overlays (balance markers, thrust arrow, selection box, the placing ghost): a flat
+//                     colour (tint), tone mapped and encoded as three's MeshBasicMaterial; blended; depth test per instance
+// VERTEX ATTRIBUTES (the layer's build)
+//   position -> POSITION (FLOAT3, world: the batches are merged in world space; the drawable's transform is the mesh's)
+//   normal   -> CUSTOM0 (FLOAT3)      uv -> UV0 (FLOAT2)      floor's uv1 -> UV1 (FLOAT2)
+//   colour   -> CUSTOM1 (FLOAT4: rgb vertex colour, linear; w the sun's reach: 1 outdoors, 0 inside the shell)
+// VARIABLES (3 of 5): vFogA (rgb fog T), vFogB (rgb fog I), vLit (rgb the lit vertex colour, a opacity; the sky: its
+//   direction)
+// PARAMETERS (per material instance, sent when the hour changes)
+//   map, lmap  samplers (lmap: the floor's composite; a 1x1 white elsewhere)
+//   tint  float4 (rgb the three material's colour, a opacity)      uvT float4 (the map's repeat xy, offset zw)
+//   kA    float4 (rgb hemisphere sky colour x intensity, w unlit: 1 MeshBasicMaterial)
+//   kB    float4 (rgb hemisphere ground colour x intensity, w metalness: the share lit by the fill as a reflection)
+//   env   float4 (rgb the fill: the hangar's reflection map's mean radiance, w floor gain)
+//   keyP  float4 (xyz the key spot's position, w cos of its cone)      keyD float4 (xyz its direction, towards its target;
+//         w 1: no fog, the three material's fog off)
+//   keyC  float4 (rgb its colour x intensity: candela, decay 2)
+//   sunD  float4 (xyz towards the sun)      sunC float4 (rgb its colour x intensity)
+//   the sky: kA zenith, kB horizon, sunC the sun's colour (w night), sunD the sun's direction
+//   gGlobals (SG_GLOBALS 1): the fog and exposure the hangar's frame globals write (src/gfx/layers/hangar.js)
+
+material {
+    name : hangar_low,
+    shadingModel : unlit,
+    culling : back,
+    depthWrite : ${HG_DEPTHWRITE},
+    depthCulling : true,
+    doubleSided : true,
+    blending : ${HG_BLENDING},
+    vertexDomain : object,
+    flipUV : false,
+    requires : [ uv0, uv1, custom0, custom1 ],
+    variables : [
+        { name : vFogA, precision : high },
+        { name : vFogB, precision : high },
+        { name : vLit, precision : high }
+    ],
+    parameters : [
+        { type : sampler2d, name : map, format : float, precision : high },
+        { type : sampler2d, name : lmap, format : float, precision : high },
+        { type : float4, name : tint, precision : high },
+        { type : float4, name : uvT, precision : high },
+        { type : float4, name : kA, precision : high },
+        { type : float4, name : kB, precision : high },
+        { type : float4, name : env, precision : high },
+        { type : float4, name : keyP, precision : high },
+        { type : float4, name : keyD, precision : high },
+        { type : float4, name : keyC, precision : high },
+        { type : float4, name : sunD, precision : high },
+        { type : float4, name : sunC, precision : high },
+        ${SG_GLOBALS_PARAM}
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+#define SG_GLOBALS 1
+#include "include/fog_vertex.glsl"
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec4 wp = material.worldPosition;
+        vec4 tint = materialParams.tint;
+        material.uv0 = material.uv0 * materialParams.uvT.xy + materialParams.uvT.zw; /* (uv1 as given) */
+#if HG_SKY
+        material.vLit = vec4(mesh_position.xyz, 0.0);
+        material.vFogA = vec4(1.0);
+        material.vFogB = vec4(0.0);
+#else
+        vec4 c1 = getCustom1();
+#if HG_FLAT || HG_FLOOR
+        vec3 lit = tint.rgb;
+#else
+        highp vec3 wpU = (getUserWorldFromWorldMatrix() * wp).xyz;
+        vec3 n = normalize(getWorldFromModelNormalMatrix() * getCustom0().xyz);
+        vec4 kA = materialParams.kA, kB = materialParams.kB, kp = materialParams.keyP;
+        vec3 irr = mix(kB.rgb, kA.rgb, 0.5 * n.y + 0.5) + materialParams.env.rgb;
+        highp vec3 L = kp.xyz - wpU;
+        highp float d2 = max(dot(L, L), 1e-4);
+        vec3 Ld = L * inversesqrt(d2);
+        float spot = smoothstep(kp.w, 1.0, dot(-Ld, materialParams.keyD.xyz));
+        irr += materialParams.keyC.rgb * (spot * max(dot(n, Ld), 0.0) / max(d2, 0.01));
+        irr += materialParams.sunC.rgb * (max(dot(n, materialParams.sunD.xyz), 0.0) * c1.w);
+        vec3 alb = c1.rgb * tint.rgb;
+        /* (metalness: three's diffuse share (1 - m), and the hangar's reflection as the metal's colour: its fill) */
+        vec3 lighted = alb * (irr * (1.0 - kB.w) * 0.3183098861837907 + materialParams.env.rgb * kB.w);
+        vec3 lit = mix(lighted, alb, kA.w);
+#endif
+        vec3 fogT = vec3(1.0), fogI = vec3(0.0);
+#if !HG_FLAT
+        if (materialParams.keyD.w < 0.5) { /* (keyD.w 1: the three material's fog off, the hills) */
+        highp vec3 wpF = (getUserWorldFromWorldMatrix() * wp).xyz;
+        highp vec3 camU = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
+        highp float viewZ = -(getViewFromWorldMatrix() * wp).z;
+        fogVertex(wpF, camU, viewZ, fogT, fogI);
+        }
+#endif
+        material.vFogA = vec4(fogT, 0.0);
+        material.vFogB = vec4(fogI, 0.0);
+        material.vLit = vec4(lit, tint.a);
+#endif
+    }
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+#define SG_GLOBALS 1
+#include "include/output.glsl"
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+#if HG_SKY
+        /* hangarEnv.js SKY_FRAG, as it is (kA zenith, kB horizon, sunC sun colour and night in w, sunD the sun) */
+        vec3 d = normalize(variable_vLit.xyz);
+        float e = max(d.y, 0.0);
+        vec3 c = mix(materialParams.kB.rgb, materialParams.kA.rgb, pow(e, 0.45));
+        float s = max(dot(d, materialParams.sunD.xyz), 0.0);
+        c += materialParams.sunC.rgb * (pow(s, 900.0) * 40.0 + pow(s, 12.0) * 0.25 + pow(s, 3.0) * 0.05 * (1.0 - e));
+        vec3 q = floor(d * 420.0);
+        float st = step(0.9975, fract(sin(dot(q, vec3(12.9898, 78.233, 37.719))) * 43758.5453)) * materialParams.sunC.w * smoothstep(0.02, 0.2, d.y);
+        c += vec3(st * 1.5);
+        c = d.y < 0.0 ? materialParams.kB.rgb * 0.8 : c;
+        material.baseColor = vec4(c, 1.0);
+#elif HG_FLAT
+        vec4 v = variable_vLit;
+        material.baseColor = vec4(srgbEncode(acesFilmic(v.rgb)) * v.a, v.a);
+#elif HG_FLOOR
+        vec3 tile = texture(materialParams_map, getUV0()).rgb;
+        vec3 lm = texture(materialParams_lmap, getUV1()).rgb;
+        vec3 c = tile * variable_vLit.rgb * lm * materialParams.env.w;
+        material.baseColor = finishColor(c, variable_vFogA.rgb, variable_vFogB.rgb);
+#else
+        vec4 t = texture(materialParams_map, getUV0());
+        vec4 o = finishColor(t.rgb * variable_vLit.rgb, variable_vFogA.rgb, variable_vFogB.rgb);
+#if HG_BLEND
+        float a = t.a * variable_vLit.a;
+        material.baseColor = vec4(o.rgb * a, a);
+#else
+        material.baseColor = o;
+#endif
+#endif
+    }
+}

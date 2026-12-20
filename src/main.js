@@ -2029,7 +2029,7 @@ function hangarFrame(dt) {
     post.ambientOcclusion({ radiusK: 0.03, rMin: 0.12, rMax: 1.2, maxDist: 250, strength: 1.1 }); post.shafts(post.atmos.sunUV, 0); // Ultra: contact shadows under the plane
     setCrewView(renderer.domElement.height, qualityTier()); // (the crew's detail by size on screen: hangar.crewLod)
     const rd0 = performance.now();
-    if (!CLASSIC) gfxCore.frame(hangar.camera, { scene: hangar.scene, background: hangar.scene.background, fog: hangar.scene.fog, view: 'hangar' }); // (#642: the render core)
+    if (!CLASSIC) gfxCore.frame(hangar.camera, { scene: hangar.scene, background: hangar.scene.background, fog: hangar.scene.fog, view: 'hangar', hangar }); // (#642: the render core)
     else if (post0) post.render(hangar.scene, hangar.camera, dt); else renderer.render(hangar.scene, hangar.camera);
     fstat.rd = performance.now() - rd0; fstat.lo = hangarLo; diag.afterRender(); hangarDrew = true;
   }

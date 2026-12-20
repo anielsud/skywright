@@ -62,7 +62,8 @@ registerLayer({
   - Per-frame records are absolute state (transforms, visibility, draw ranges), never deltas. That is INTERFACE.md
     section 11's rule for the native bridge.
 - **Lifecycle.** Layers are made when a flight starts, from `globals.flight`, which is main.js's `F`. In the hangar
-  and the tunnel there is no `F`, so they are made per scene instead. When the flight ends or the scene changes,
+  and the tunnel there is no `F`, so they are made per scene instead (in the hangar `globals.hangar`, `ctx.hangar`, is
+  main.js's Hangar; it draws on demand, so its layers update only on the frames it draws). When the flight ends or the scene changes,
   the layers are disposed. A layer whose `create` throws is marked `failed`, logged as a console error, and skipped.
   `Layers.report()` lists every layer's state.
 - **Send only what the core takes.** A record the core refuses is an error event and the object is not made, so a
@@ -227,6 +228,10 @@ What each port learned, and what it left undone, is in [`layers/notes/`](layers/
 
 - [`flora.md`](layers/notes/flora.md): `world.flora.group`, `canopy` (P4): a build side writing into plain stand-ins,
   an offscreen capture (two views, the per-view global slot 3), `uploadImage` after a flush, testing streamed layers.
+
+- [`hangar.md`](layers/notes/hangar.md): `hangar.globals`, `env.root`, `hangar.designGroup`, `hangar.stand`, `hangar.overlay`,
+  `hangar.crew` (H1): layers in the `hangar` view (`ctx.hangar`), drawn on demand, a held part as part-table rows, lean
+  programs written for the hangar (light per vertex, a CPU-made floor composite), the inventory against Classic.
 
 A new port adds its own notes file and one line here. A lesson every port needs goes in this guide instead.
 

@@ -910,6 +910,61 @@
    "hash": "0640aabc069263bba4e91ce1ecc2925419ae3c650df6a2b33cdf7edd11f929b5",
    "source": "gfx/materials/farfield_low.mat"
   },
+  "hangar_flat_low": {
+   "bytes": 8194,
+   "defines": {
+    "HG_BLEND": 0,
+    "HG_FLAT": 1,
+    "HG_FLOOR": 0,
+    "HG_SKY": 0
+   },
+   "hash": "96bac77393763a8b5ed2a6a0ed0d34659226cde9adda25cd706af99d13638ce0",
+   "source": "gfx/materials/hangar_low.mat"
+  },
+  "hangar_low": {
+   "bytes": 10795,
+   "defines": {
+    "HG_BLEND": 0,
+    "HG_FLAT": 0,
+    "HG_FLOOR": 0,
+    "HG_SKY": 0
+   },
+   "hash": "f0127e327d9bd9c7d9cbc2f32e54467d638e8ebfaa23345946ec96b2f80e3ae8",
+   "source": "gfx/materials/hangar_low.mat"
+  },
+  "hangar_low_blend": {
+   "bytes": 10890,
+   "defines": {
+    "HG_BLEND": 1,
+    "HG_FLAT": 0,
+    "HG_FLOOR": 0,
+    "HG_SKY": 0
+   },
+   "hash": "310a5c8c3448d6c91c573c44f3f925d3f3215075256821bfe726795132adc584",
+   "source": "gfx/materials/hangar_low.mat"
+  },
+  "hangar_low_floor": {
+   "bytes": 10328,
+   "defines": {
+    "HG_BLEND": 0,
+    "HG_FLAT": 0,
+    "HG_FLOOR": 1,
+    "HG_SKY": 0
+   },
+   "hash": "d98fc192a4f36c98c192eb47b48aabba4f79b08218e6cb9ef2e0ea4831cf70e5",
+   "source": "gfx/materials/hangar_low.mat"
+  },
+  "hangar_sky_low": {
+   "bytes": 7023,
+   "defines": {
+    "HG_BLEND": 0,
+    "HG_FLAT": 0,
+    "HG_FLOOR": 0,
+    "HG_SKY": 1
+   },
+   "hash": "381f39ac7bc6910a132daf67f67e500002dfa59a6708b5eecfb041878692eed0",
+   "source": "gfx/materials/hangar_low.mat"
+  },
   "impcap_low": {
    "bytes": 9963,
    "defines": {},

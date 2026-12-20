@@ -234,6 +234,9 @@ class Job:
                 raise AssertionError('the render core failed: ' + failed)
             if self.a.quality:
                 await cdp.js(f'{S}.settings.quality = {json.dumps(self.a.quality)}; {S}.applyQuality(); 1')
+            hn = await cdp.js("import('/tools/test/jobs/hangar_new.js').then((m) => m.inHangar())", timeout=t * 2)  # (#642 H1: the builder's loop on the core)
+            self.results.append(('renderer New: the hangar builds and draws', hn['ok'], 0))
+            self.line(hn['ok'], 'renderer New: the hangar builds and draws', 0, detail=hn['detail'] if hn['ok'] else '; '.join(hn['fails'])[:400])
             await cdp.js(f"(() => {{ Object.assign({S}.flightCfg, {{ location: 'islands', online: false, mode: 'free', start: 'runway' }}); {S}.hangar.load({S}.presets[0]); {S}.startFlight(); return 1; }})()")
             await cdp.wait_for(f'{S}.F && {S}.F.t > 3 && !{S}.F.warm', t * 2, 'the flight to fly 3 s in New mode')
             r = await cdp.js(f"(() => {{ const c = {S}.gfx.core; return {{ errors: c.errors.map((e) => `${{e.code}} op ${{e.op}}: ${{e.message}}`), frames: c.loop.frames, draws: c.stats?.draws, layers: c.layers.report(), misses: [...{S}.gfx.misses.keys()] }}; }})()")
@@ -241,6 +244,9 @@ class Job:
             if r['errors'] or bad:
                 raise AssertionError('core errors: ' + '; '.join(r['errors'][:5] + bad))
             detail = f"{r['frames']} core frames, {r['draws']} draws, layers {', '.join(r['layers']) or 'none'}"
+            hb = await cdp.js("import('/tools/test/jobs/hangar_new.js').then((m) => m.back())", timeout=t * 2)  # (back from the flight: the hangar's layers again)
+            self.results.append(('renderer New: back in the hangar', hb['ok'], 0))
+            self.line(hb['ok'], 'renderer New: back in the hangar', 0, detail=hb['detail'] if hb['ok'] else '; '.join(hb['fails'])[:400])
         except Exception as e:  # noqa: BLE001
             err = str(e) or type(e).__name__
         finally:

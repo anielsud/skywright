@@ -398,7 +398,29 @@ culling, so compare the second and third numbers). Layers with no draws at these
 - `world.layout.group` draws a little fewer than Classic after culling (29 against 35 at the cruise pose): not traced
   (Classic splits some meshes by material group where the core's merged blocks draw one range).
 
+## The hangar (#642 H1, 2026-12-20)
+
+Ported at Low: the building, floor, sky, hills and props, the vehicle, its crew and stand, the balance markers, thrust
+arrow, selection box and placing ghost (layers/notes/hangar.md: the inventory). Before, New drew the hangar as one flat
+colour, its fog's (no layer had the `hangar` view). Figures (Mac M1 Pro, Chrome, CPU throttle 4x, the Kestrel at 1280 x 800,
+`tools/gfx/hangar_shots.py --measure`, load average 3.6-4.4; ratios only):
+
+| | Classic | New | New / Classic |
+|---|---|---|---|
+| frame JS, orbiting (median; the render call's part) | 6.9 ms (5.3) | 5.0 ms (3.5) | 0.74 (0.65) |
+| a held Move step: the edit's JS + the frame's JS | 4.0 + 7.6 = 11.6 ms | 4.6 + 5.3 = 10.0 ms | 0.86 |
+| a paint: the edit, then the frame that shows it | 584 ms, 318 ms | 604 ms, 158 ms | 1.0, 0.5 |
+| draws / triangles (New: before culling) | 81 / 192 k | 99 / 223 k | |
+| texture memory the frame reads (estimated, mips counted) | 136 MB | 99 MB | 0.73 |
+
+Fragment programs (`shader_size.py`): floor 1038 instructions / 11 reads (Classic) against 52 / 2 (`hangar_low_floor`);
+cladding 1183 / 24 against 44 / 1 (`hangar_low`). Tablet: pending (`gfx/test/materials/serve.py --bench hangar`).
+
 ## Open faults (for someone to fix)
+
+- **Fixed here (#642 H1): every livery's decal art was missing in New** (the Kestrel's name and number, in flight too):
+  vehicle.js `coreTexture` uploaded an image in the packet that created its texture, before the core had it, and the upload
+  was lost. Now flushed first, as `groundKit.js` does.
 
 Fixed here (small and clearly correct):
 
