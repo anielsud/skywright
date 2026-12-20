@@ -25,7 +25,8 @@
       (renderOrder), reproduced in both directions. And channels beat blending: a blended quad in channel 2 is
       overwritten by an opaque quad in channel 3, and blends over it when the opaque one moves to channel 1.
    4. DRAW_LAYERS / VIEW_LAYERS / VISIBILITY, with the core's per-layer stats.
-   5. DRAW_BOX: culling by a world box, the near-first priority from the camera's distance, the box taken away.
+   5. DRAW_BOX: culling by a world box, the near-first priority from the camera's distance, the box taken away; the
+      ranked order (cull and near first): by the distance to the box, after priority 0, equal boxes together.
    6. OCC_* (#642): occlusion culling, a perspective camera: an occluder box in front of a quad hides it (the same
       answer and pixel count as src/occlusion.js's OcclusionBuffer for the same boxes); not while its drawable's
       occluders do not count (OCC_LIVE), its building is damaged (OCC_DEAD, and reset), the switch is off
@@ -145,6 +146,29 @@ async function main() {
   gfx.drawBox(p7q, [-1, -1, 19, 1, 1, 21], { cull: false, nearFirst: true }); gfx.drawBox(p7q, [0, 0, 0, 0, 0, 0], { cull: false }); await draw(gfx); /* (box taken away: its own priority 7) */
   const n3 = at(P2[0], P2[1]);
   check('DRAW_BOX near first: the camera inside the box gives priority 0 (priority 6 shows), 5 km off 7, the box taken away its own 7', near(n1, [6 / 7 * 255, 51, 1 / 7 * 255], 3) && near(n2, [255, 51, 0], 3) && near(n3, [255, 51, 0], 3), { n1, n2, n3 });
+  /* ranked (cull and near first, #642 city order): the shown ones drawn by the distance to their box's nearest point,
+     equal boxes share a slot. Three quads on one spot, depth test off (the last drawn shows), created far to near; a
+     plain quad (hidden till the end) */
+  const P5 = [2, -6], RB = (z0) => [P5[0] - 1, P5[1] - 1, z0, P5[0] + 1, P5[1] + 1, z0 + 1];
+  const rk = [[0, 0, 1], [0, 1, 0], [1, 0, 0]].map((c) => gfx.createDrawable({ mesh: quad, mi: mk('opaque', [...c, 1], { depthTest: false }), order: 8, transform: translate(P5[0], P5[1], 0) }));
+  const rPlain = gfx.createDrawable({ mesh: quad, mi: mk('opaque', [1, 1, 1, 1], { depthTest: false }), order: 8, hidden: true, transform: translate(P5[0], P5[1], 0) });
+  const [rBlue, rGreen, rRed] = rk;
+  gfx.drawBox(rRed, [P5[0] - 1, P5[1] - 1, -40, P5[0] + 1, P5[1] + 1, 10], { nearFirst: true }); gfx.drawBox(rGreen, RB(0), { nearFirst: true }); gfx.drawBox(rBlue, RB(-6), { nearFirst: true }); await draw(gfx);
+  const k0 = at(P5[0], P5[1]); /* (by the nearest point red 10 m, green 19, blue 25: blue last. By the centre (the rings' bucket) red, 35 m, would be last) */
+  gfx.drawBox(rRed, RB(5), { nearFirst: true }); gfx.drawBox(rGreen, RB(-5), { nearFirst: true }); gfx.drawBox(rBlue, RB(-15), { nearFirst: true }); await draw(gfx);
+  const k1 = at(P5[0], P5[1]); /* (red 14 m, green 24, blue 34: blue last) */
+  gfx.drawBox(rRed, RB(-30), { nearFirst: true }); await draw(gfx);
+  const k2 = at(P5[0], P5[1]); /* (red now farthest: red last) */
+  gfx.drawBox(rRed, RB(-15), { nearFirst: true }); gfx.drawBox(rBlue, RB(-15), { nearFirst: true }); gfx.drawBox(rGreen, RB(-14.5), { nearFirst: true }); await draw(gfx);
+  const k3 = at(P5[0], P5[1]); /* (red and blue share a box and a slot, green nearer: red or blue last) */
+  const ri3 = gfx.rankInfo(), sl = (id) => ri3.slot[ri3.ids.indexOf(id)];
+  gfx.drawBox(rRed, RB(-30), { nearFirst: true }); gfx.drawBox(rBlue, [0, 0, 0, 0, 0, 0], { cull: false }); gfx.drawBox(rGreen, [0, 0, 0, 0, 0, 0], { cull: false }); await draw(gfx);
+  const ri4 = gfx.rankInfo(); /* (blue and green unranked again: red alone ranked) */
+  gfx.drawBox(rRed, [0, 0, 0, 0, 0, 0], { cull: false }); gfx.visibility(rk, false); gfx.visibility([rPlain], true); await draw(gfx);
+  const k5 = at(P5[0], P5[1]); /* (all unranked and hidden: white) */
+  check('DRAW_BOX ranked: drawn by the distance to the nearest point of the box (blue last, then red when it moves farthest; a shared box keeps its two in one slot, after a nearer one; the box taken away, unranked)',
+    ri3.ranked === 3 && ri3.slots === 2 && ri3.ids[0] === rGreen && sl(rRed) === sl(rBlue) && sl(rGreen) === 0 && near(k0, [0, 0, 255], 3) && near(k1, [0, 0, 255], 3) && near(k2, [255, 0, 0], 3) && (near(k3, [255, 0, 0], 3) || near(k3, [0, 0, 255], 3)) && ri4.ranked === 1 && ri4.ids[0] === rRed && near(k5, [255, 255, 255], 3), { k0, k1, k2, k3, k5, ri3, ri4 });
+  for (const d of [...rk, rPlain]) gfx.destroyDrawable(d);
   /* 6. OCC_* (#642): occlusion culling by the core. A perspective camera at z = 20 looking down -Z; the target quad at
      z = -10, an occluder box (6 x 2 x 6 m) round the origin owned by drawable `wallO` (in front of it) */
   const P6 = perspective(Math.PI / 3, canvas.width / canvas.height, 1, 100);

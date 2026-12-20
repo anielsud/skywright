@@ -358,7 +358,8 @@ function make(ctx, d) {
     d.sentS = L[0]; d.sentN = L[1];
   } else {
     d.mi = d.kind === 'farcity' ? ctx.mf : d.geo.attributes.dmg?.cut ? ctx.mc : ctx.mi;
-    d.id = g.createDrawable({ mesh: d.geo.id, mi: d.mi, transform: d.kind === 'farcity' && ctx.farY ? sunk(d.geo.m, ctx.farY) : d.geo.m, order: ORDER.world, layers: bits, hidden: true, offset: d.base, count: d.cap });
+    d.late = d.kind === 'farcity'; /* (the far city's boxes: last in the world channel, not ranked: NEAR_FIRST) */
+    d.id = g.createDrawable({ mesh: d.geo.id, mi: d.mi, transform: d.kind === 'farcity' && ctx.farY ? sunk(d.geo.m, ctx.farY) : d.geo.m, order: d.late ? ORDER.world + 7 : ORDER.world, layers: bits, hidden: true, offset: d.base, count: d.cap });
     d.sentS = d.base; d.sentN = d.cap;
     if (SPLIT.has(d.geo.layout)) { /* (its plain half: FACADE; its material, range and box set by update) */
       d.tw = { id: g.createDrawable({ mesh: d.geo.id, mi: d.mi, transform: d.geo.m, order: ORDER.world, layers: bits, hidden: true, offset: d.base, count: d.cap }),
@@ -395,8 +396,12 @@ function occFrame(ctx, camera, W) {
 // log2 bucket of the distance to the box's CENTRE, then by material: the big tile the camera stands in (its centre
 // hundreds of metres off) drew after the tiles beyond it, which shaded ~0.9 of the screen's pixels at street level for
 // nothing (tools/gfx/fragcount.py, #642). Classic's sort (three: material, then depth) happened to draw it first.
-/* (the rings: 0 inside, else min(7, 1 + floor(log2(1 + r / 64))), worked out by the core every frame: DRAW_BOX's
-   SG_BOX_NEAR_FIRST, gfx/core/drawbox.inl) */
+/* (ranked by the core every frame, DRAW_BOX's SG_BOX_CULL | SG_BOX_NEAR_FIRST, gfx/core/drawbox.inl: by the camera's
+   distance to each box's nearest point, the two halves of a record in one slot, from priority 0 (interleaved there by
+   depth with the world channel's other drawables) to 6.
+   The far city's boxes (flat colour, 0.3 ms a screen on the tablet, beyond the city) are not ranked: priority 7, last,
+   so they are drawn only where no building is (#642 city order: ranked, its box holding the camera drew it first and
+   0.05 of the screen of it was covered)) */
 /* the warm draws (FACADE): one degenerate triangle (no pixel) per facade output's instance, unculled, for FACADE.WARM
    drawn frames from create, so each output's program is compiled and linked before a record or a day swap needs it */
 function warmUp(ctx, mis) {
@@ -411,7 +416,7 @@ function warmStep(ctx, end = false) {
   const g = ctx.gfx; for (const id of w.ids) g.destroyDrawable(id); g.destroyMesh(w.mesh); ctx.warm = null;
 }
 /* a drawable's box (x: the record or its plain half, d.tw) sent when it changed since its last */
-function boxSend(g, x, b, nf) { const o = x.sb; if (!o || o[0] !== b[0] || o[1] !== b[1] || o[2] !== b[2] || o[3] !== b[3] || o[4] !== b[4] || o[5] !== b[5]) { g.drawBox(x.id, b, { cull: true, nearFirst: nf }); x.sb = [b[0], b[1], b[2], b[3], b[4], b[5]]; } }
+function boxSend(g, x, b, nf) { const o = x.sb; if (!o || o[0] !== b[0] || o[1] !== b[1] || o[2] !== b[2] || o[3] !== b[3] || o[4] !== b[4] || o[5] !== b[5]) { g.drawBox(x.id, b, { cull: true, nearFirst: nf && !x.late }); x.sb = [b[0], b[1], b[2], b[3], b[4], b[5]]; } }
 export const NEAR_FIRST = { on: true }; /* (off: every drawable at priority 0, Filament's own order: src/gfxDiag.js 'B centre order') */
 const sunk = (m, y) => { const o = m.slice(); o[13] += y; return o; }; // (a far city mesh's transform, its group sunk y m: World.highHide)
 function unmake(ctx, d) {
