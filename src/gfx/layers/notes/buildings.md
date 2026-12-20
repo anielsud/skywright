@@ -225,6 +225,7 @@ where that is exact (`FACADE` in `buildings.js`; the outputs in `gfx/materials/C
   upper code; the far copies' writers (`farRun`) likewise (`FACADE_CUT.lean`, set by `CityScenery` and the city worker's
   init). The layer's own atlas pass (`leanAtlas.js`: the packed atlas per code into a 112 x 112 x 64 array + `lcodes`, the
   cut-out cells' alpha from the colour atlas) runs at create and when the packed atlas repaints (`ctx.leanMs`, `leanN`).
-  The lean outputs are warm-drawn with the rest. An undamaged geo with cut-out cells draws its plain half with
+  Its mips are the pass's own (`leanAtlas.js`, #642 facade lean finish: decided per texel so the windows keep their contrast
+  far off; never `generateMipmaps`). The lean outputs are warm-drawn with the rest. An undamaged geo with cut-out cells draws its plain half with
   `facade_lean_cut` (none at NYC Low); a damaged geo both halves with `building_low_dd`. Counts, memory and pictures:
   STATUS.md "The lean facade in the game".

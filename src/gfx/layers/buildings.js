@@ -5,10 +5,10 @@
 //   meshes     one per record geo, laid out per kind (cityDraw.js LAYOUT) as its material's slots:
 //                city  a tall group's vertices with its room for the far copies, or a low tile's cell (building_low.mat):
 //                      POSITION i16x4 (the writer's int16 xyz, PQ a metre, the scale in the transform, w = 1 padded here),
-//                      TANGENTS i16x4 n (the int8 normal as Filament's tangent-frame quaternion, shortest arc from +Z),
+//                      TANGENTS i8x4 n (the int8 normal as Filament's tangent-frame quaternion, shortest arc from +Z, Q 127),
 //                      UV0 f16x2 (as it is), CUSTOM0 u8x4 n (colour, a = 255 padded), CUSTOM1 u8x4 (atl), CUSTOM2 u8x4 (dmg in x,
 //                      a tall group's stack rank in y: realCity.js stackRanks)
-//                sky   a far skyline block (skyline.js skyMerge): the same, POSITION f32x3 (metres about the block's middle)
+//                sky   a far skyline block (skyline.js skyMerge): the same (realCity.js skyMesh: int16 about the block's middle)
 //                far   a far city mesh (far_city_low.mat): POSITION i16x4 (Q = 8 a metre), CUSTOM0 / CUSTOM1 u8x4 n (wall,
 //                      roof colour, padded)
 //                unit  a roof furniture unit shape, near and far (a tank's) end to end (building_low_f): POSITION f32x3,
@@ -73,7 +73,7 @@ import { FAR_ON } from '../../farCity.js';
 import { SAMPLER } from '../gfx.js';
 import { OCC } from '../../cityBuild.js';
 import { worldBounds } from '../../occlusion.js';
-import { leanAtlas, LEAN_N, LEAN_CELLS } from './leanAtlas.js';
+import { leanAtlas, LEAN_N, LEAN_CELLS, LEAN_LEVELS } from './leanAtlas.js';
 
 export const ID = 'world.towns.city';
 // each kind of drawable: its sub-layer (shown alone by parity.py); every drawable on BITS.world | BITS.city (the layer's
@@ -85,13 +85,14 @@ const HELD = { city: null, gfx: null }; // (the city whose meshes are in the cor
 const SUB_CTX = {}; // (the sub-layers' contexts: shown or not)
 const OCC_KINDS = new Set(['group', 'fa', 'cell', 'far', 'low', 'furn']); /* (what realCity.js occlude tests: the tall groups' own far level, far sets, cells, far cells, the low tiles' cells, roof furniture) */
 
-// the quaternion of the shortest arc from +Z to n (xyz, int8 or float): Filament's TANGENTS, i16x4 normalized
-export function quats(N, first, n, out) {
+// the quaternion of the shortest arc from +Z to n (xyz, int8 or float): Filament's TANGENTS, i16x4 normalized (or i8x4: out
+// an Int8Array, Q 127)
+export function quats(N, first, n, out, Q = out.BYTES_PER_ELEMENT === 1 ? 127 : 32767) {
   for (let v = 0; v < n; v++) {
     const i = (first + v) * 3; let x = N[i], y = N[i + 1], z = N[i + 2]; const l = Math.hypot(x, y, z) || 1; x /= l; y /= l; z /= l;
     const o = v * 4;
-    if (z < -0.99999) { out[o] = 32767; out[o + 1] = 0; out[o + 2] = 0; out[o + 3] = 0; continue; }
-    const s = Math.sqrt(2 + 2 * z); out[o] = Math.round((-y / s) * 32767); out[o + 1] = Math.round((x / s) * 32767); out[o + 2] = 0; out[o + 3] = Math.round(((1 + z) / s) * 32767);
+    if (z < -0.99999) { out[o] = Q; out[o + 1] = 0; out[o + 2] = 0; out[o + 3] = 0; continue; }
+    const s = Math.sqrt(2 + 2 * z); out[o] = Math.round((-y / s) * Q); out[o + 1] = Math.round((x / s) * Q); out[o + 2] = 0; out[o + 3] = Math.round(((1 + z) / s) * Q);
   }
   return out;
 }
@@ -106,13 +107,14 @@ const wide8 = (a, first, n) => { const o = new Uint8Array(n * 4); for (let v = 0
 const dmgRank = (a, first, n, rk, r0 = first) => { const o = wide8(a, first, n); if (rk) for (let v = 0; v < n; v++) o[v * 4 + 1] = rk[r0 + v] || 0; return o; };
 const asIs = (k) => (a, first, n) => a.subarray(first * k, (first + n) * k);
 const tan = (a, first, n) => quats(a, first, n, new Int16Array(n * 4));
+const tan8 = (a, first, n) => quats(a, first, n, new Int8Array(n * 4)); /* (#642 facade lean finish: the city's normals are int8 as written, cityBuild.js MeshW: 4 bytes a vertex, not 8) */
 const zero4 = (a, first, n) => new Uint8Array(n * 4);
 // per geo layout (cityDraw.js LAYOUT): its buffers, each { name: the build side's attribute (null: made here), slot,
 // type, normalized, stride, conv }
 const B = (name, slot, type, stride, conv, normalized = false) => ({ name, slot, type, stride, conv, normalized });
-const CITY = [B('position', 'position', 'i16x4', 8, pad16), B('normal', 'tangents', 'i16x4', 8, tan, true), B('uv', 'uv0', 'f16x2', 4, asIs(2)),
+const CITY = [B('position', 'position', 'i16x4', 8, pad16), B('normal', 'tangents', 'i8x4', 4, tan8, true), B('uv', 'uv0', 'f16x2', 4, asIs(2)),
   B('color', 'custom0', 'u8x4', 4, padSh, true), B('atl', 'custom1', 'u8x4', 4, asIs(4)), B('dmg', 'custom2', 'u8x4', 4, dmgRank)];
-const SKY = [B('position', 'position', 'f32x3', 12, asIs(3)), ...CITY.slice(1)];
+const SKY = CITY; /* (#642 facade lean finish: a skyline block's positions int16 as a tall group's, realCity.js skyMesh) */
 const LAYOUTS = {
   city: CITY,
   sky: SKY,
@@ -205,8 +207,9 @@ function leanParams(nk) {
 }
 /* the lean atlas baked from the packed atlas (leanAtlas.js) into the layer's array and lcodes */
 function leanBake(ctx, A) {
-  const g = ctx.gfx, p = A.packTex.image, t0 = performance.now(), { arr, lc } = leanAtlas(p.data, p.width, codeTable(), NCELL, canvasRows(A.map.image));
-  g.textureData(ctx.tLean, arr, { width: LEAN_N, height: LEAN_N, depth: LEAN_CELLS }); g.generateMipmaps(ctx.tLean); g.textureData(ctx.tLc, lc, { width: LEAN_CELLS, height: 2 });
+  const g = ctx.gfx, p = A.packTex.image, t0 = performance.now(), { arr, lc, mips } = leanAtlas(p.data, p.width, codeTable(), NCELL, canvasRows(A.map.image));
+  g.textureData(ctx.tLean, arr, { width: LEAN_N, height: LEAN_N, depth: LEAN_CELLS }); g.textureData(ctx.tLc, lc, { width: LEAN_CELLS, height: 2 });
+  mips.forEach((m, i) => g.textureData(ctx.tLean, m.data, { level: i + 1, width: m.size, height: m.size, depth: LEAN_CELLS })); /* (its own mips, leanAtlas.js: the windows' contrast kept) */
   ctx.leanMs = (ctx.leanMs || 0) + performance.now() - t0; ctx.leanN = (ctx.leanN || 0) + 1;
 }
 // a parameter sent only when its value changed (seen: the instance's last values, by name)
@@ -274,7 +277,7 @@ registerLayer({
     ctx.tFac = tex(2, NFAC, 'rgba32f', facHalves()); ctx.facVer = FAC_UTEX.version;
     ctx.codes = tex(NCELL, 2, 'rgba32f', codeTable()); ctx.one = tex(1, 1, 'rgba32f', new Float32Array(4)); ctx.one8 = tex(1, 1, 'rgba8', new Uint8Array(4));
     /* the lean facade's own atlas pass (leanAtlas.js): the packed atlas baked per code into a 2D array + lcodes; again when it repaints */
-    ctx.tLean = ctx.texture({ width: LEAN_N, height: LEAN_N, layers: LEAN_CELLS, format: 'srgba8', levels: Math.floor(Math.log2(LEAN_N)) + 1 }); ctx.tLc = tex(LEAN_CELLS, 2, 'rgba32f', new Float32Array(LEAN_CELLS * 8));
+    ctx.tLean = ctx.texture({ width: LEAN_N, height: LEAN_N, layers: LEAN_CELLS, format: 'srgba8', levels: LEAN_LEVELS }); ctx.tLc = tex(LEAN_CELLS, 2, 'rgba32f', new Float32Array(LEAN_CELLS * 8));
     leanBake(ctx, A); ctx.leanVer = pt.version;
     ctx.sLean = SAMPLER.make({ min: 'linearMipLinear', mag: 'linear', wrapS: 'repeat', wrapT: 'repeat', anisotropy: 2 });
     for (const m of ctx.leanMis) { g.setTexture(m, 'atlasA', ctx.tLean, ctx.sLean); g.setTexture(m, 'atlas2', ctx.one8, near); g.setTexture(m, 'lcodes', ctx.tLc, near); g.setTexture(m, 'tFacU', ctx.tFac, near); }
@@ -320,7 +323,7 @@ registerLayer({
     }
     // ranges written since (the far copies, damage, the far cells', far sets' and skyline blocks' index runs)
     for (const geo of R.geos) if (geo.ready) ranges(ctx, geo);
-    if (R.occAgain.length) { for (const d of R.occAgain) if (d.id && !d.dead) occSend(ctx, d); R.occAgain.length = 0; } /* (a far set's bounds made again, a tall group's cells made before their occluders were assigned: realCity.js) */
+    if (R.occAgain.length) { for (const d of R.occAgain) if (d.id && !d.dead) { occSend(ctx, d); R.dirty.add(d); } R.occAgain.length = 0; } /* (a far set's bounds made again, a tall group's cells made before their occluders were assigned: realCity.js; marked so their build-side visibility for them, OCC_LIVE, is sent again: occSend resets it) */
     S.ms += performance.now() - t0;
   },
   update(ctx, { camera }) {

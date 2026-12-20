@@ -640,8 +640,8 @@ export class CityScenery extends CityBuilder {
   // New mode (#642 P2): a tall group as tallMeshGen makes it, as render core records (cityDraw.js): one core mesh of the
   // group's vertices (and the far copies' room) whose index list is the group mesh's (the levels down to the lowest a far
   // group draws, tallest first) followed by each cell's; the group and each cell a drawable over its part of it. Then
-  // (#642 P2b: far cells) room for each cell's far copies' index (farCellCore: twice its main indices, its sectors and
-  // their second run, as farOut makes K) and for the group's far set (farSet: the far cells' first runs end to end, at
+  // (#642 P2b: far cells) room for each cell's far copies' index (farCellCore: its main indices, its sectors' one run: the
+  // second run farOut makes K with is Classic's, farRange; #642 facade lean finish) and for the group's far set (farSet: the far cells' first runs end to end, at
   // most every cell's main indices), written in place once made (CoreAttr.put); not uploaded till then (idxCap).
   // Its vertices kept (as Classic's with the far skyline on) till its far copies are made and copied: farFree.
   *tallMeshCore(k, M, lv, cells, occ, ckOf, pk, fws) {
@@ -670,7 +670,7 @@ export class CityScenery extends CityBuilder {
       if (performance.now() - tq > 4) { yield; tq = performance.now(); }
     }
     const X = new (I.constructor)(tot); X.set(I.subarray(0, lvN), 0); for (const c of cl) X.set(c.J, c.base);
-    let cap = tot + (tot & 1); for (const c of cl) { c.fb = cap; c.fs = 2 * c.main; cap += c.fs; } const faBase = cap; for (const c of cl) cap += c.main; /* (the far cells' room, then the far set's; even starts: a 16-bit run's byte offset a multiple of 4, MESH_DATA) */
+    let cap = tot + (tot & 1); for (const c of cl) { c.fb = cap; c.fs = c.main + (c.main & 1); cap += c.fs; } const faBase = cap; for (const c of cl) cap += c.main; /* (the far cells' room, then the far set's; even starts: a 16-bit run's byte offset a multiple of 4, MESH_DATA) */
     const mx = cityMatrix(M.cx, M.cz, 1 / PQ), geo = this.core.geo(M.n, a, X, mx, posBox(P, M.n), true);
     geo.idxCap = cap; geo.attributes.dmg.cut = cut; geo.attributes.dmg.keep = true; M.geo = geo; // (destruction.js and the far copies, farFinish: the group's vertices through the writer)
     geo.runs = [0, ...cl.map((c) => c.base)]; /* (where each record's part of the list starts: the group's levels, then each cell's. The layer reorders each part on its own, plain facades first: src/gfx/layers/buildings.js FACADE) */
@@ -715,13 +715,14 @@ export class CityScenery extends CityBuilder {
     const B = c.box; m.userData.far = { off: off.subarray(0, SECT + 1), oE, cx: (B[0] + B[3]) / 2, cz: (B[2] + B[5]) / 2, r: Math.hypot(B[3] - B[0], B[5] - B[2]) / 2 }; // (its middle and its reach round it, level: farRange)
     return m;
   }
-  // New mode (#642 P2b): a cell's far mesh as a drawable over its group's core mesh, its index (K) written into the
-  // cell's room of the group's index list (tallMeshCore); farCell's draw range and fields. None (the cell stays near,
-  // as it would without its copies) if K overflows the room (farStats.coreOver)
+  // New mode (#642 P2b): a cell's far mesh as a drawable over its group's core mesh, its index (K's first run: its sectors
+  // and the rest, not the second run, #642 facade lean finish) written into the cell's room of the group's index list
+  // (tallMeshCore); farCell's draw range and fields (farRange: a range round past S15 draws all of it). None (the cell
+  // stays near, as it would without its copies) if it overflows the room (farStats.coreOver)
   farCellCore(K, off, oE, g, c) {
-    if (oE > c.main || K.length > c.fs) { this.farStats.coreOver = (this.farStats.coreOver || 0) + 1; return null; }
-    const geo = g.m.geo; geo.index.put(c.fb, K);
-    const m = this.core.draw(geo, c.fb, K.length, c.box); m.kind = 'far'; m.setDrawRange(0, oE);
+    if (oE > c.main || oE > c.fs) { this.farStats.coreOver = (this.farStats.coreOver || 0) + 1; return null; }
+    const geo = g.m.geo; geo.index.put(c.fb, K.subarray(0, oE));
+    const m = this.core.draw(geo, c.fb, oE, c.box); m.kind = 'far'; m.setDrawRange(0, oE);
     if (c.m.userData.occB) m.userData.occB = c.m.userData.occB; else m.userData.occL = c.m.userData.occL; // (its near mesh's boxes, the same matrix; occlusion.js worldBounds turns occL into occB once: a record has no geometry box to fall back on)
     const B = c.box; m.userData.far = { off: off.subarray(0, SECT + 1), oE, cx: (B[0] + B[3]) / 2, cz: (B[2] + B[5]) / 2, r: Math.hypot(B[3] - B[0], B[5] - B[2]) / 2 };
     return m;
@@ -754,7 +755,9 @@ export class CityScenery extends CityBuilder {
     m.userData.occB = farSetBounds(fs); delete m.userData.occL; g.faKey = key; /* (its bounds in the world: its cells', farSetBounds) */
   }
   // a cell's far mesh's draw range (farCell) for the camera at c: the sectors that face wholly away from it from
-  // anywhere in the cell left out (all: everything, for the shadow maps, which draw the faces turned from the sun)
+  // anywhere in the cell left out (all: everything, for the shadow maps, which draw the faces turned from the sun). New
+  // mode's (farCellCore, gfx/core/citylod.inl lodFarRange the same) has no second run: a range round past S15 is all of
+  // it, any other runs on to the end (a few culled sectors drawn too)
   farRange(m, c, all) {
     const F = m.userData.far, o = F.off, oE = F.oE, K = SECT, g = m.isCoreDraw ? m : m.geometry, dx = c.x - F.cx, dz = c.z - F.cz, D = Math.hypot(dx, dz);
     if (all || D <= F.r * 1.01) { g.setDrawRange(0, oE); return; }
@@ -767,6 +770,7 @@ export class CityScenery extends CityBuilder {
     let a = 0; while (!((cull >> ((a + K - 1) % K)) & 1) || (cull >> a) & 1) a++; // (the first sector drawn after a culled one)
     let w = 0; while (w < K && !((cull >> ((a + w) % K)) & 1)) w++;
     let s, e;
+    if (m.isCoreDraw) { if (a + w > K) { s = 0; e = oE; } else { s = o[a]; e = oE; } g.setDrawRange(s, e - s); return; }
     if (a + w > K) { s = o[a]; e = oE + o[a + w - K]; } // (round past the last sector: through the rest into the second run)
     else if (a + w > K - 2 || o[K] - o[a + w] <= o[a]) { s = o[a]; e = oE; } // (on to the rest, a few culled sectors drawn too)
     else { s = o[K]; e = oE + o[a + w]; }
@@ -894,7 +898,7 @@ export class CityScenery extends CityBuilder {
     }
     FS.hash = (FS.hash + o.h) >>> 0; // (order-free: a sum)
     if (j.ci >= 0) { const c = gf.cells[j.ci]; c.fm = this.core ? this.farCellCore(o.K, o.off, o.oE, g, c) : this.farCell(o.K, o.off, o.oE, G, c, g.m); FS.tris += o.nL / 3; this.visAt = null; this.lodQ?.add(g); // (visAt: its detail worked out next frame, update) (lodQ: the core's levels told, levelsCore)
-      c.fk = o.K.subarray(0, o.oE); } // (kept: the group's far mesh is made from it, farSet)
+      c.fk = this.core ? o.K.slice(0, o.oE) : o.K.subarray(0, o.oE); } /* (kept: the group's far mesh is made from it, farSet; New mode: a copy, K's second run freed) */
     else { // (the group mesh's index, written over: never longer than the near one it replaces, level for level)
       const ix = g.m.isCoreDraw ? g.m.geo.index : g.m.geometry.index; // (New mode: the group's list is the first lvN of its geo's)
       if (o.nL <= (g.m.isCoreDraw ? g.lvN : ix.count)) { if (g.m.isCoreDraw) ix.put(0, o.J.subarray(0, o.nL)); else farPut(ix, o.J, 0, o.nL); g.lvF = o.lv; this.lodQ?.add(g); FS.groupTris += o.nL / 3; FS.groupNear += g.lv[LEVELS.length - 2] / 3; }
@@ -1019,9 +1023,12 @@ export class CityScenery extends CityBuilder {
   }
   skyMesh(B, { d, J, at }) {
     if (!at) { // New mode (#642 P2b): the block as a core record (cityDraw.js; layout sky), its index list room for every group's
-      // far level, what it draws written into it when a group's level changes (skyUpdate); the dmg bytes kept (skyDmgSync)
-      const t0 = performance.now(), nv = d.pos.length / 3, b = d.box;
-      const geo = this.core.geo(nv, { position: d.pos, normal: d.nor, uv: d.uv, color: d.col, atl: d.atl, dmg: d.dmg, sh: d.sh }, new Uint32Array(0), cityMatrix(B.x, B.z, 1), [b[0], b[1], b[2], b[3], b[4], b[5]], false, 'sky');
+      // far level, what it draws written into it when a group's level changes (skyUpdate); the dmg bytes kept (skyDmgSync).
+      // (#642 facade lean finish: its positions int16, q units a metre about the block's middle, the scale in its matrix, as a
+      // tall group's; its index 16-bit under 65536 vertices: GPU memory)
+      const t0 = performance.now(), nv = d.pos.length / 3, b = d.box, F = d.pos;
+      let mx = 1; for (let k = 0; k < 6; k++) mx = Math.max(mx, Math.abs(b[k])); const q = Math.min(PQ, 32000 / mx), P16 = new Int16Array(nv * 3); for (let i = 0; i < nv * 3; i++) P16[i] = Math.round(F[i] * q);
+      const geo = this.core.geo(nv, { position: P16, normal: d.nor, uv: d.uv, color: d.col, atl: d.atl, dmg: d.dmg, sh: d.sh }, nv < 65536 ? new Uint16Array(0) : new Uint32Array(0), cityMatrix(B.x, B.z, 1 / q), [b[0] * q, b[1] * q, b[2] * q, b[3] * q, b[4] * q, b[5] * q], false, 'sky');
       geo.idxCap = d.idx.length; geo.attributes.dmg.keep = true; geo.attributes.dmg.cut = J.parts.some((p) => p.m.geo.attributes.dmg.cut);
       if (B.mesh) this.skyDrop(B); else this.skyStats.blocks++; this.skyLastT = performance.now();
       const m = (B.mesh = this.core.draw(geo, 0, d.idx.length, [b[0] + B.x, b[1], b[2] + B.z, b[3] + B.x, b[4], b[5] + B.z])); m.kind = 'sky'; m.setDrawRange(0, 0);

@@ -17,22 +17,72 @@ const L2S = Uint8Array.from({ length: 4096 }, (_, i) => Math.round(255 * l2s(i /
 const enc = (l) => L2S[Math.round(Math.min(1, Math.max(0, l)) * 4095)];
 
 /* the packed atlas (Uint8 RGBA, w x h, rows bottom up) and the per-code constants (src/buildings.js codeTable: NCELL x 2
-   RGBA32F, row 0 uRect, row 1 uCP) -> { arr: the array's texels (LEAN_N x LEAN_N x LEAN_CELLS RGBA8), lc: lcodes } */
+   RGBA32F, row 0 uRect, row 1 uCP) -> { arr: the array's texels (LEAN_N x LEAN_N x LEAN_CELLS RGBA8), lc: lcodes, mips:
+   levels 1 .. (each { size, data }, the same layout) } */
 export const LEAN_CUT = new Set([40, 46, 47]); /* (src/buildings.js CUT_CELLS: C.FRAME, C.RAIL_WOOD, C.RAIL_IRON) */
+/* the mips (#642 facade lean finish): made here, not by the GPU, so they keep the windows' contrast. A plain box filter
+   (generateMipmaps) averages a window's dark room into the wall and its mask against the wall's tint (Classic's packing: one
+   alpha for both, 0.5 where they meet: no window and no tint), so a tower's windows went pale and its walls untinted from a
+   few hundred metres. Here each level's texel is decided from the level-0 texels it covers, as the program before decided a
+   pixel (building_low.mat: any window mask over 0.01 a dark room, its gradients capped at mip 3): W, their window share; a
+   texel with W >= LEAN_WIN_T (glass: 0.5) is a window (the room, or the glass), else wall (the wall texels' own colour and
+   tint weight). The dark edges the program before drew from its filtered mask (a window's mask under 0.5: the room's 0.015
+   with a little of the window's light), at every level, a texel wide (LEAN_RIM0 at level 0; levels of at least LEAN_RIM_MIN
+   texels): on a glass code the pane's rim (inside the pane, no light: the dark line at the pane's edge), on the other codes
+   a room's dark edge (outside it, LEAN_EDGE_A: a quarter of a window's light, the sky by day, a lit room at night). Every
+   level but the last is decided; the last (1 texel a bay, where facade_lean's far blend to the code's averages is complete)
+   is the plain average, so the trilinear blend into it is the far blend's ramp (a bay 3.5 .. 1.75 pixels). Colours are
+   averaged in linear. The program is unchanged: one read, the hardware's derivatives */
+export const LEAN_EDGE_A = 96, LEAN_WIN_T = 0.4, LEAN_RIM0 = 2, LEAN_RIM_MIN = 7, LEAN_LEVELS = Math.floor(Math.log2(LEAN_N)) + 1;
+/* the texels of cls (s x s, 1 a pane) within r steps of a 0 (4-neighbours, repeat wrap) */
+function rim(cls, s, r) {
+  let cur = cls, out = [];
+  for (let k = 0; k < r; k++) {
+    const nx = cur.slice();
+    for (let Y = 0; Y < s; Y++) for (let X = 0; X < s; X++) { const p = Y * s + X; if (cur[p] && !(cur[Y * s + (X + 1) % s] & cur[Y * s + (X + s - 1) % s] & cur[((Y + 1) % s) * s + X] & cur[((Y + s - 1) % s) * s + X])) { nx[p] = 0; out.push(p); } }
+    cur = nx;
+  }
+  return out;
+}
 export function leanAtlas(src, w, codes, ncell = LEAN_CELLS, cutA = null) {
   const N = LEAN_N, arr = new Uint8Array(N * N * LEAN_CELLS * 4), lc = new Float32Array(LEAN_CELLS * 2 * 4);
+  const sizes = []; for (let l = 1; l < LEAN_LEVELS; l++) sizes.push(N >> l);
+  const mips = sizes.map((s) => new Uint8Array(s * s * LEAN_CELLS * 4));
+  const NN = N * N, bl = new Float32Array(NN * 3), wl = new Float32Array(NN * 3), M = new Float32Array(NN), T = new Float32Array(NN), A = new Float32Array(NN);
   for (let c = 0; c < LEAN_CELLS; c++) {
-    const cx = c % 8, cy = c >> 3, x0 = cx * 128, y0 = (7 - cy) * 128, q = (ncell + c) * 4, cz = codes[q + 2] || 0, cw = codes[q + 3] || 0, selfLit = cz > 1.5 && cz < 3.5, glass = cz > 3.5;
+    const cx = c % 8, cy = c >> 3, x0 = cx * 128, y0 = (7 - cy) * 128, q = (ncell + c) * 4, cz = codes[q + 2] || 0, cw = codes[q + 3] || 0, selfLit = cz > 1.5 && cz < 3.5, glass = cz > 3.5, cut = !!cutA && LEAN_CUT.has(c);
     let tw = 0, wm = 0; const mean = [0, 0, 0];
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const i = ((y0 + 8 + y) * w + x0 + 8 + x) * 4, o = ((c * N + y) * N + x) * 4, al = src[i + 3], a = al / 255;
-      const m = Math.min(1, Math.max(0, 1 - 2 * a)), k = (1 - 0.7 * cw * (1 - m)) * (1 - 0.04 * (1 - m));
-      for (let j = 0; j < 3; j++) { const lin = S2L[src[i + j]]; mean[j] += lin; let l = lin * k; if (!selfLit && m > 0.01) l = 0.015; if (glass && m > 0.5) l = 0.09; arr[o + j] = enc(l); }
+      const i = ((y0 + 8 + y) * w + x0 + 8 + x) * 4, p = y * N + x, o = (c * NN + p) * 4, al = src[i + 3], a = al / 255;
+      const m = Math.min(1, Math.max(0, 1 - 2 * a)), k = (1 - 0.7 * cw * (1 - m)) * (1 - 0.04 * (1 - m)), t = Math.min(1, Math.max(0, 2 * a - 1));
+      for (let j = 0; j < 3; j++) { const lin = S2L[src[i + j]]; mean[j] += lin; wl[p * 3 + j] = lin * k; let l = lin * k; if (!selfLit && m > 0.01) l = 0.015; if (glass && m > 0.5) l = 0.09; bl[p * 3 + j] = l; arr[o + j] = enc(l); }
       arr[o + 3] = glass && m > 0.01 ? (m > 0.5 ? 0 : 128) : al;
-      if (cutA && LEAN_CUT.has(c)) arr[o + 3] = cutA[i + 3] < 128 ? 0 : Math.max(128, al);
-      tw += Math.min(1, Math.max(0, 2 * a - 1)); wm += m;
+      if (cut) arr[o + 3] = cutA[i + 3] < 128 ? 0 : Math.max(128, al);
+      M[p] = m; T[p] = t; A[p] = arr[o + 3] / 255;
+      tw += t; wm += m;
     }
-    const n = N * N; lc.set([cz, cw, tw / n, wm / n], c * 4); lc.set([mean[0] / n, mean[1] / n, mean[2] / n, 0], (LEAN_CELLS + c) * 4);
+    const n = NN; lc.set([cz, cw, tw / n, wm / n], c * 4); lc.set([mean[0] / n, mean[1] / n, mean[2] / n, 0], (LEAN_CELLS + c) * 4);
+    if (!selfLit && !cut) { /* (level 0: the pane's rim, or a room's dark edge, LEAN_RIM0 texels wide) */
+      const cls = new Uint8Array(NN); for (let p = 0; p < NN; p++) cls[p] = glass ? (M[p] > 0.5 ? 1 : 0) : (M[p] > 0.01 ? 0 : 1);
+      for (const p of rim(cls, N, LEAN_RIM0)) { const o = (c * NN + p) * 4; arr[o] = arr[o + 1] = arr[o + 2] = enc(0.015); arr[o + 3] = glass ? 128 : LEAN_EDGE_A; }
+    }
+    sizes.forEach((s, li) => {
+      const out = mips[li], last = li === sizes.length - 1, f = N / s, cls = new Uint8Array(s * s);
+      for (let Y = 0; Y < s; Y++) for (let X = 0; X < s; X++) {
+        const ya = Math.floor(Y * f), yb = Math.floor((Y + 1) * f), xa = Math.floor(X * f), xb = Math.floor((X + 1) * f);
+        let cn = 0, sm = 0, st = 0, sw = 0, sa = 0; const b = [0, 0, 0], ww = [0, 0, 0];
+        for (let y = ya; y < yb; y++) for (let x = xa; x < xb; x++) {
+          const p = y * N + x, m = M[p]; cn++; sm += m; sa += A[p];
+          if (m <= 0.01) { st += T[p]; sw++; for (let j = 0; j < 3; j++) ww[j] += wl[p * 3 + j]; }
+          for (let j = 0; j < 3; j++) b[j] += bl[p * 3 + j];
+        }
+        const o = ((c * s + Y) * s + X) * 4, W = sm / cn;
+        if (last || selfLit || cut) { for (let j = 0; j < 3; j++) out[o + j] = enc(b[j] / cn); out[o + 3] = Math.round(255 * sa / cn); continue; }
+        if (W >= (glass ? 0.5 : LEAN_WIN_T) || !sw) { const l = glass ? 0.09 : 0.015; out[o] = out[o + 1] = out[o + 2] = enc(l); out[o + 3] = 0; cls[Y * s + X] = 1; }
+        else { for (let j = 0; j < 3; j++) out[o + j] = enc(ww[j] / sw); out[o + 3] = 128 + Math.round(127 * (st / sw)); }
+      }
+      if (!selfLit && !cut && !last && s >= LEAN_RIM_MIN) for (const p of rim(glass ? cls : cls.map((x) => 1 - x), s, 1)) { const o = (c * s * s + p) * 4; out[o] = out[o + 1] = out[o + 2] = enc(0.015); out[o + 3] = glass ? 128 : LEAN_EDGE_A; }
+    });
   }
-  return { arr, lc };
+  return { arr, lc, mips: sizes.map((s, i) => ({ size: s, data: mips[i] })) };
 }

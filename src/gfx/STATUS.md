@@ -958,3 +958,35 @@ cheaply, the vertex layout); the layer: `layers/notes/buildings.md` "The lean fa
   PR; in short, by day the walls are a little brighter (mean +4-12 of 255) and the windows of mid-distance stone towers
   less crisp; at dusk and night the lit windows are another pattern (MAD 10-37 of 255) of about the same brightness, offices
   whiter than homes; the band's and cornice's mouldings and the shops' awnings are gone (flat colour and a shade).
+
+### The lean facade finished: contrast and memory (#642 facade lean finish, 2026-12-20)
+
+- **Contrast by day (the cause):** the lean atlas's mips came from `generateMipmaps`. Classic's alpha packs the window and
+  tint masks in one channel (window 1 - 2a, tint 2a - 1), so a box filter cancels them where a window meets a wall (0.5:
+  no window, no tint) and averages the dark room into the wall. From a few hundred metres the towers' windows went pale and
+  soft and their walls lost the building's tint: brighter and flatter (+4-12 of 255). The program before kept them crisp by
+  deciding per pixel (any window mask over 0.01 a dark room, gradients capped at mip 3) and drew a dark edge from its
+  filtered mask (the glass panes' dark rim).
+- **The fix (atlas only; the program, the sampler and the bench are unchanged):** `leanAtlas.js` makes the mips itself,
+  each texel decided from the level-0 texels it covers (CONVENTIONS.md "The lean atlas's mips"). Means at the route poses,
+  old New (`FACADE.old`) / #696 / now: noon A 120.4 / 126.3 / 118.6, B 84.5 / 91.5 / 85.4, C 77.0 / 85.2 / 80.9; the
+  rooftops crop 105.1 / 115.5 / 105.8. Night: the lit pattern is #696's (another hash than before), its windows with dark
+  edges; means within 0-5 of 255 of the old New. Bake time on the page about 95 ms on this Mac (was ~40).
+- **City mesh GPU memory** (NYC Low, the same 181 geos; `MEM` of the scratch shots tool): before the wall cut 164 MB; #696
+  324.5 (city vertices 164.7, indices 106.8, skyline 44.7 + 8.3); TANGENTS as i8x4 (the normal is int8 as written: 4 B,
+  not 8) 299.0; a far cell's index without its second run (`farCellCore`; `lodFarRange` / `farRange`: a range round past
+  S15 draws all of it, any other on to the end) 274.7; the skyline's positions int16 (`skyMesh`) 269.7; its index 16-bit
+  under 65,536 vertices 269.4 MB (vertices 144.1 at 28 B, indices 82.5, skyline 34.8 + 8.0). **The target (164) is not met.**
+  What limits it: the cut's pieces (5.15 M vertices against about 3 M before; a piece's rows are its own, its code differs
+  from its neighbour's) and a tall group's index copies (its levels, each cell, the far cells' room, the far set's room
+  sized for every cell's far copies: 24.8 M slots for 9.9 M near indices). CUSTOM2 cannot fold into POSITION w (the damage
+  bytes are rewritten alone; the positions are not kept). Next: the band per pixel in `facade_lean_gf` (~-25 MB), a far-set
+  room sized to the far copies (the core picks the far sets: needs its overflow rule).
+- **JS kept** after the city is in: the build side's arrays 8.1 MB (dmg bytes, plain bits, split records), the far copies'
+  first runs for the far sets 21.9 MB (now a copy: the second run no longer held through a subarray), the skyline's compact
+  copies 37.5 MB and draw index 7.9 MB. The lean array atlas 4.3 MB (as before).
+- **Tests:** `lod_parity` IDENTICAL (Low full; Medium / High / Ultra short). Ultra first showed 851-2448 layer differences
+  (`occLive`, while the city was still loading on a loaded Mac): a cell sent again for its occluders (`occAgain`) reset its
+  sent state without being marked, so its build-side visibility for them waited for its next change; it is now marked
+  (`R.dirty`). `occlusion_parity` IDENTICAL. Fragments a pixel at A / B / C against main in the same run: 1.554 / 1.259 /
+  1.212 -> 1.554 / 1.259 / 1.211. A damaged building still switches to `building_low_dd` (MAD 0.24 against the old New).
