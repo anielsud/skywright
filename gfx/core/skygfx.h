@@ -105,6 +105,7 @@ enum SgOp {
     SG_OP_DRAW_LAYERS        = 0x0215, /* [IMPL]   SgDrawLayers */
     SG_OP_GLOBALS            = 0x0220, /* [IMPL]   u32 count + SgGlobal[count]; record flags = view (0 = all): sun, fog, time... */
     SG_OP_STATS_CONFIG       = 0x0230, /* [IMPL]   SgStatsConfig: optional stats (C2h); off by default */
+    SG_OP_FRAME_POLICY       = 0x0231, /* [IMPL]   SgFramePolicy: whether a frame Filament declines is drawn (G1) */
 };
 
 /* ---------------- payload structs (all fields 4-byte aligned; sizes fixed by static_assert in core) ---------------- */
@@ -400,6 +401,14 @@ typedef struct SgEvError {
 enum SgStatsFlags { SG_STATS_CULLED = 1 /* visible / visibleTriangles / layerVisible: the core's own frustum test,
                                             about 0.1 us per drawn drawable on an M1 (frame.html) */ };
 typedef struct SgStatsConfig { uint32_t flags; } SgStatsConfig;
+/* G1: FRAME_POLICY. Filament's Renderer::beginFrame returns false when its FrameSkipper (latency 2) finds the frame
+   before last still unfinished on the GPU; Filament allows the caller to draw such a frame anyway.
+   mode SG_FRAME_FILAMENT (default): Filament's decision; SG_FRAME_ALWAYS: every sg_frame draws; SG_FRAME_PENDING:
+   draw while fewer than maxPending of the core's own frame fences are unsignalled (2 is about Filament's rule; 3 lets
+   one more frame queue), whatever Filament said. The stats count both: declined (Filament said no) and skipped (not
+   drawn). */
+enum SgFrameMode { SG_FRAME_FILAMENT = 0, SG_FRAME_ALWAYS = 1, SG_FRAME_PENDING = 2 };
+typedef struct SgFramePolicy { uint32_t mode; uint32_t maxPending; } SgFramePolicy;
 typedef struct SgEvCompiled { uint32_t material; uint32_t variants; uint32_t frame; float ms; } SgEvCompiled;
 typedef struct SgEvFrameDone { uint32_t frame; float latencyMs; } SgEvFrameDone;
 typedef struct SgEvContext { uint32_t state; uint32_t frame; } SgEvContext;
@@ -472,6 +481,9 @@ typedef struct SgStats {
                                     changed, so no instance's uniform buffer was touched) */
     float globalsMs;             /* the core's CPU time for that fan-out (the uniform-buffer uploads themselves are
                                     Filament's, inside renderMs / executeMs) */
+    /* --- G1: frame policy (appended; offsets above unchanged) --- */
+    uint32_t declined;           /* frames Filament's beginFrame declined since create (drawn or not: FRAME_POLICY) */
+    uint32_t framePolicy;        /* the FRAME_POLICY mode in force */
 } SgStats;
 
 /* ---------------- calls ---------------- */

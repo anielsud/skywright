@@ -108,6 +108,7 @@ Sizes are payload bytes. `+data` means the bytes follow, padded to 4.
 | 0x0215 | DRAW_LAYERS | drawable, layer bits | IMPL (`order.html`) |
 | 0x0220 | GLOBALS | u32 n + n × {u32 slot, f32 v[4]}; record flags = view (0 = all views) (section 7) | IMPL |
 | 0x0230 | STATS_CONFIG | `SgStatsConfig` (4): optional stats; bit 0 = after-culling counts (off by default) | IMPL |
+| 0x0231 | FRAME_POLICY | `SgFramePolicy` (8): `mode` 0 Filament's skipper (default), 1 draw every frame, 2 draw while fewer than `maxPending` (1..8) core frame fences are unsignalled; kept across destroy/create (G1) | IMPL |
 
 Matrices are column-major (three.js's `elements` order). Transforms are world-from-object `f32`. The
 camera is `f64` because Filament takes `f64` camera matrices and the worlds are large. Projection uses
@@ -459,6 +460,13 @@ keeping every upload in wasm memory, about doubling memory use, so it is not rec
   shows as `stats.rendered == 0` and in the running count `stats.skipped` (at an 18.7 ms GPU frame, 33 of 100
   frames were skipped, backlog 1). For the game: one `sg_frame` per animation frame (a second call in the same
   task is usually skipped), and `skipped` rising is the GPU-overload signal.
+  **FRAME_POLICY (G1)** overrides a declined frame: Filament allows drawing after `beginFrame` returned false (its
+  deferred begin work runs in `endFrame`). `beginFrame` is always called (its driver tick is what updates every
+  fence); a `true` is always honoured; a `false` is drawn anyway in mode 1, and in mode 2 while the core's own
+  unsignalled frame fences number fewer than `maxPending` (2 is about Filament's rule; 3 lets one more frame
+  queue). `stats.declined` counts Filament's refusals, `stats.skipped` the frames not drawn, `stats.framePolicy`
+  the mode in force. Filament's fence state is what its last driver tick saw (the previous `sg_frame`'s execute), so
+  its view of the GPU is at least one page frame old on WebGL.
 
 ## 8. Instancing, textures, targets, skinning, points and lines (C2)
 

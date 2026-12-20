@@ -94,20 +94,25 @@ export class Inst {
     this.room(this.n + 1); rec(this.R, this.n * TEX * 4, m, o, cr, cg, cb); this.n++;
     const b = this.b, x = m[o + 12], y = m[o + 13], z = m[o + 14]; if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (z < b[2]) b[2] = z; if (x > b[3]) b[3] = x; if (y > b[4]) b[4] = y; if (z > b[5]) b[5] = z;
   }
-  // records to the core (only when `dirty`, else just the count), with a box round them (+ the shape's radius)
+  // records to the core (only when `dirty`, else just the count), with a box round them (+ the shape's radius). Records
+  // the same as the last ones sent are not sent again (G1, #642: about half of the street cars' tables were, every
+  // frame: parked and waiting cars; the box is the records' own, so it is the same too)
   send(dirty = true) {
     const g = this.ctx.gfx, own = this.ctx.own;
     if (this.n > this.cap) { /* (a bigger table: the old set destroyed, a new one made, the ctx's list kept in step) */
       if (this.ins) { g.destroyInstances(this.ins); const k = own.instances.indexOf(this.ins); if (k >= 0) own.instances.splice(k, 1); }
-      this.cap = GROW(this.n); this.ins = this.ctx.instances({ drawable: this.d, mi: this.mi, capacity: this.cap, texels: TEX, count: 0, sampler: 'inst' }); this.sent = -1; dirty = true;
+      this.cap = GROW(this.n); this.ins = this.ctx.instances({ drawable: this.d, mi: this.mi, capacity: this.cap, texels: TEX, count: 0, sampler: 'inst' }); this.sent = -1; this.kept = -1; dirty = true;
     }
     if (!this.ins) return 0;
     let bytes = 0;
-    if (this.n && dirty) { g.instanceData(this.ins, 0, this.n, TEX, this.R); bytes += this.n * TEX * 16;
+    if (this.n && dirty && !this.same(this.n * TEX * 4)) { g.instanceData(this.ins, 0, this.n, TEX, this.R); bytes += this.n * TEX * 16; this.keep(this.n * TEX * 4);
       const b = this.b, r = this.r; g.instanceBounds(this.ins, { center: [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2], half: [(b[3] - b[0]) / 2 + r, (b[4] - b[1]) / 2 + r, (b[5] - b[2]) / 2 + r] }); }
     if (this.n !== this.sent) { g.instanceCount(this.ins, this.n); this.sent = this.n; }
     return bytes;
   }
+  // the first k floats of the records as last sent (kept: how many; -1 none)
+  same(k) { const L = this.L, R = this.R; if (this.kept !== k || !L) return false; for (let i = 0; i < k; i++) if (L[i] !== R[i]) return false; return true; }
+  keep(k) { if (!this.L || this.L.length < k) this.L = new Float32Array(this.R.length); this.L.set(this.R.subarray(0, k)); this.kept = k; }
 }
 
 // a layer's core objects destroyed before their owner is (users first: instance sets, drawables, material instances,

@@ -143,6 +143,14 @@ async function main() {
   R.data.heavy.skippedStat = heavyRows[heavyRows.length - 1].s.skipped - heavyRows[19].s.skipped;
   R.check('GPU-bound: gpuMs rises past the frame interval, Filament skips frames (stats.skipped) instead of queueing', R.data.heavy.gpuMs > 16.7 && R.data.heavy.skippedStat > 0 && R.data.heavy.skippedStat === R.data.heavy.skipped && R.data.heavy.backlog.max <= 2,
     `gpuMs ${R.data.light.gpuMs} -> ${R.data.heavy.gpuMs}, latency ${R.data.light.latencyMs.p50} -> ${R.data.heavy.latencyMs.p50} ms, backlog p50 ${R.data.heavy.backlog.p50}, skipped ${R.data.heavy.skipped}/${H.length}`);
+  /* G1: FRAME_POLICY under the same load: 'always' draws every frame Filament declines (declined counts them, skipped
+     does not grow); 'pending' 3 lets a third frame queue; back to Filament's, it skips again */
+  const pol = async (mode, k) => { gfx.framePolicy(mode, k); const rows = (await run(50)).slice(10); const a = rows[0].s, b = rows[rows.length - 1].s;
+    return { mode, k, skipped: b.skipped - a.skipped, declined: b.declined - a.declined, policy: b.framePolicy, backlogMax: Math.max(...rows.map((r) => r.s.frame - r.s.gpuDoneFrame)), pendingMax: Math.max(...rows.map((r) => r.s.gpuPending)), intervalP50: r3(pct(rows.map((r) => r.interval), 0.5)), drawnPerS: r3(rows.filter((r) => r.s.rendered).length / (rows.reduce((x, r) => x + r.interval, 0) / 1000)), gpuMs: r3(pct(rows.map((r) => r.s.gpuMs).filter((g) => g > 0), 0.5)) }; };
+  const pa = await pol('always'), pp = await pol('pending', 3), pf = await pol('filament');
+  R.data.policy = { always: pa, pending3: pp, filament: pf };
+  R.check('FRAME_POLICY always: every frame drawn under GPU load, Filament\'s refusals counted in declined', pa.skipped === 0 && pa.declined > 0 && pa.policy === 1, JSON.stringify(pa));
+  R.check('FRAME_POLICY pending 3: at most 3 frame fences pending; filament again: skips again', pp.policy === 2 && pp.pendingMax <= 4 && pf.policy === 0 && pf.skipped > 0 && pf.skipped === pf.declined, `${JSON.stringify(pp)} ${JSON.stringify(pf)}`);
   gfx.visibility([ovD], false);
   await run(10);
 
