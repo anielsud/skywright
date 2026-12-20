@@ -7,9 +7,12 @@ read against its neighbouring baselines, the state of the device per row, and Ne
   python3 tools/analytics/gfx_diag.py --file result.json      (a local run: tools/test/gfxcompare.py --diag --out)
 
 ms/drawn is 1000 / drawn frames per second: the GPU's time per frame when the GPU is the limit (JS well under the
-interval). The tablet slows to about half after 90-120 s of load in both renderers (G1, run dmxv6fhl2), so a row is
-read only against the baselines either side of it (the pose as it is: New at its default frame policy, Classic as it
-is), never against a mean of the run's baselines. States: the first baseline STEP (1.3) x over the lowest before it marks
+interval). A row is read only against the baselines either side of it (the pose as it is: New at its default frame
+policy, Classic as it is), never against a mean of the run's baselines.
+States, current runs: each row says whether the scene was loaded through it (src/gfxDiag.js cityLoaded: the city's
+tall building groups all in; ~45-60 s into a pass on the tablet they replace the far city's flat boxes with facades,
+the frame time's step): 'loading' / 'loaded', experiments read against baselines in the same state.
+States, runs before that (they took the step for the tablet slowing down): the first baseline STEP (1.3) x over the lowest before it marks
 the step; rows up to the baseline before it are 'cool', between the two 'step', after it 'hot'; a pass without a step
 is 'hot' when the pass before ended hot within 2 minutes (the run says so), else 'cool'. Neighbours that disagree by
 more than 15%: 'drift', no reading. Runs from before the drift-proof plan (no baseline rows: dmxv6fhl2) are read with
@@ -44,7 +47,36 @@ def key(tag, r, legacy):
     return i.replace(' again', '')
 
 
+def analyse_loaded(tag, runs):
+    """a run whose rows say whether the scene was loaded (src/gfxDiag.js cityLoaded): state 'loaded' / 'loading' from
+    each row's own flag, each experiment against its neighbouring baselines at its pose in the same state"""
+    st = lambda r: 'loaded' if r.get('loaded') else 'loading'
+    steps = [i for i in range(1, len(runs)) if st(runs[i]) != st(runs[i - 1])]
+    rows = []
+    for i, r in enumerate(runs):
+        o = {'i': i, 'id': r.get('id'), 'key': key(tag, r, False), 'pose': r.get('pose'), 'base': bool(r.get('base')), 'ms': ms(r), 'state': st(r), 'r': r}
+        rows.append(o)
+        if o['base'] or r.get('pose') == 'route' or o['ms'] is None:
+            continue
+        like = lambda q: q.get('base') and q.get('pose') == r.get('pose') and ms(q) and st(q) == o['state']
+        a = next((runs[j] for j in range(i - 1, -1, -1) if like(runs[j])), None)
+        b = next((runs[j] for j in range(i + 1, len(runs)) if like(runs[j])), None)
+        sides = [ms(x) for x in (a, b) if x]
+        if not sides:
+            continue
+        ref = sum(sides) / len(sides)
+        o.update(ref=round(ref, 1), delta=round(o['ms'] - ref, 1), ratio=round(o['ms'] / ref, 2), sides=[x.get('id') for x in (a, b) if x])
+        if len(sides) == 2 and abs(sides[0] - sides[1]) > DRIFT * ref:
+            o['flag'] = f'drift ({fmt(sides[0])} / {fmt(sides[1])}: no reading)'
+        elif len(sides) == 1:
+            o['flag'] = 'one side'
+    step = steps[0] if steps else None
+    return {'legacy': False, 'steps': steps, 'step_row': step, 'step_after': runs[step - 1].get('id') if step else None, 'rows': rows}
+
+
 def analyse(tag, runs, carried=False):
+    if any('loaded' in r for r in runs):
+        return analyse_loaded(tag, runs)
     legacy = not any(r.get('base') for r in runs)
     bi = [i for i, r in enumerate(runs) if is_base(tag, r, legacy) and ms(r)]
     bstate, last = {}, ('hot' if carried else 'cool')
@@ -157,7 +189,9 @@ def report(R):
         if D.get('errors'):
             print('experiment errors:', *D['errors'], sep='\n  ')
         W = D.get('warm')
-        if W:
+        if W and 'loaded_at_s' in W:
+            print(f"warm-up: {W.get('s')} s, {W.get('rows')} rows, ended {W.get('state')}" + (f", the city loaded at {W.get('loaded_at_s')} s" if W.get('loaded_at_s') is not None else ', the city still loading') + (f" (time limit {W.get('limit_s')} s)" if W.get('timed_out') else '') + f"; baselines [ms, loaded, tall groups queued] {W.get('baselines')}")
+        elif W:
             print(f"warm-up: {W.get('s')} s, {W.get('rows')} rows, ended {W.get('state')}" + (f", step at {W.get('step_at_s')} s" if W.get('step_at_s') is not None else ', no step seen') + (' (carried from the pass before)' if W.get('carried') else '') + (f" (time limit {W.get('limit_s')} s)" if W.get('timed_out') else '') + f"; baselines {W.get('baselines')}")
         runs = D.get('runs') or []
         if not runs:

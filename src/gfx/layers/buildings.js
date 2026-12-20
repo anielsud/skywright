@@ -202,6 +202,7 @@ registerLayer({
     const on = {}; for (const [k, [id]] of Object.entries(KIND)) on[k] = (id === ID ? ctx.on : shown(id)) && (k === 'farcity' ? farOn : towns);
     camera.updateMatrixWorld(); ctx.pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); ctx.fr.setFromProjectionMatrix(ctx.pm);
     const pl = ctx.fr.planes, vis = ctx.vis, vo = ctx.visOn; vis.length = vo.length = 0;
+    const ce = camera.matrixWorld.elements, cx = ce[12], cy = ce[13], cz = ce[14];
     for (const k in S.drawn) { S.drawn[k] = 0; S.tris[k] = 0; S.pre[k] = 0; S.preTris[k] = 0; } S.culled = S.occluded = S.furnParams = 0;
     for (const d of ctx.live) {
       let s, n;
@@ -216,6 +217,7 @@ registerLayer({
       if (v) {
         const k = d.kind; S.drawn[k]++; S.tris[k] += (n / 3) * (d.isInst ? d.n : 1);
         if (s !== d.sentS || n !== d.sentN) { g.drawRange(d.id, s, n); d.sentS = s; d.sentN = n; }
+        { const b = d.box, pr = nearPri(Math.max(b[0] - cx, 0, cx - b[3]), Math.max(b[1] - cy, 0, cy - b[4]), Math.max(b[2] - cz, 0, cz - b[5])); if (pr !== d.pri) { g.drawOrder(d.id, ORDER.world + pr); d.pri = pr; } }
         if (d.isInst) S.furnParams += setChanged(g, d.mi, (d.seen ||= {}), d.cut ? IPC : IP); // (its own material instance: the window values when they changed, while it's drawn)
       }
       if ((v ? 1 : 0) !== d.sent) { vis.push(d.id); vo.push(v); d.sent = v ? 1 : 0; }
@@ -249,8 +251,15 @@ function make(ctx, d) {
     d.id = g.createDrawable({ mesh: d.geo.id, mi: d.mi, transform: d.kind === 'farcity' && ctx.farY ? sunk(d.geo.m, ctx.farY) : d.geo.m, order: ORDER.world, layers: bits, hidden: true, offset: d.base, count: d.cap });
     d.sentS = d.base; d.sentN = d.cap;
   }
-  d.sent = 0; ctx.live.add(d); S.drawables++;
+  d.sent = 0; d.pri = 0; ctx.live.add(d); S.drawables++;
 }
+// a drawable's priority in the world channel (0-7, drawn in that order) from the camera's distance to the nearest point
+// of its box: 0 inside it, then doubling rings from 64 m. Filament sorts opaque draws of one priority by a coarse
+// log2 bucket of the distance to the box's CENTRE, then by material: the big tile the camera stands in (its centre
+// hundreds of metres off) drew after the tiles beyond it, which shaded ~0.9 of the screen's pixels at street level for
+// nothing (tools/gfx/fragcount.py, #642). Classic's sort (three: material, then depth) happened to draw it first.
+export const NEAR_FIRST = { on: true }; /* (off: every drawable at priority 0, Filament's own order: src/gfxDiag.js 'B centre order') */
+const nearPri = (dx, dy, dz) => { if (!NEAR_FIRST.on) return 0; const r = Math.sqrt(dx * dx + dy * dy + dz * dz); return r < 1 ? 0 : Math.min(7, 1 + Math.floor(Math.log2(1 + r / 64))); };
 const sunk = (m, y) => { const o = m.slice(); o[13] += y; return o; }; // (a far city mesh's transform, its group sunk y m: World.highHide)
 function unmake(ctx, d) {
   const g = ctx.gfx;
