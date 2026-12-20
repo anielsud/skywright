@@ -86,23 +86,38 @@ Same layer and records; what the second buildings port added and the traps it me
 - **Records per layout.** `CoreGeo` has a layout (`cityDraw.js LAYOUT`): `city` (a writer's), `sky` (a skyline block:
   positions `f32x3` metres), `far` (the far city's `int16` positions and two colours), `unit` (a roof furniture unit
   shape). The layer has the vertex layout and conversion of each (`LAYOUTS`).
-- **Far cells over the group's mesh.** There are no shared vertex buffers, and a core mesh's index count is fixed at
-  create. So a tall group's index list is made with room after its near ranges (`tallMeshCore`): per cell twice its
-  main indices (a far cell's index is its sectors and their second run, `farOut`), then the far set's (every cell's
-  main indices end to end). A far cell's or far set's index is written into its room when made (`CoreAttr.put`); the
-  room is never uploaded before that (`idxCap`). A copy longer than its room leaves the cell near
-  (`farStats.coreOver`: 0 of 1,514 NYC cells). Starts are even, so a 16-bit run's byte offset is a multiple of 4
-  (`MESH_DATA` refuses others). Cost: room for 3 x the cells' main indices (10.9 M indices over NYC's 149 groups),
-  against roughly 9-10 M that Classic allocates for the same far indices as they are made.
+- **Each triangle's indices stored once (#642 city memory).** A tall group's index list is its levels list (the
+  buildings a far group draws, tallest first; its own far copies written over it once made) and then its cells' lists,
+  in a serpentine order of the cell grid (`cellOrder`), and nothing else: no index room is kept for far cells or far
+  sets (until #698 there was: 24.8 M slots for 9.9 M near indices). A far cell (past `FAR.d` while its group is near)
+  draws its own cell's main range (`farCellCore`: every sector 0, so the core's `lodFarRange` gives all of it); the
+  cells have no far copies of their own in New mode (`farPlan`: the group's job only). A far set draws the far cells'
+  main ranges, neighbours in the list joined (`farRuns`), as the record's parts (`DRAW_PARTS` with `FA_NEAR`, so the
+  core draws them whenever the record is shown, each culled and ranked by its box: `partsSend`). The cells are one run
+  of the facade split (`geo.runs = [0, lvN]`), so a run of neighbouring cells is one range of each half: a far set is
+  1-3 parts a half where its copy was one draw. The far copies' simplified walls saved a few triangles and their sectors
+  vertex work only (the back faces are culled anyway); the picture is the near cells' (no visible change at the
+  route's poses).
+- **16-bit indices: tall groups in chunks.** A group whose vertices and far room pass 65,535 is made as several groups of
+  the same key and centre (`tallChunksCore`), each a core mesh of whole cells under 65,536 vertices (its buildings' runs
+  copied out of the writer's, `map` each near vertex's place), its own levels list and far copies (the group's far job
+  for its cells, made over the whole group's index and pack and mapped into the chunk). The levels decide each chunk as a
+  group (the same centre: the same distances; `lod_parity` compares them as groups). Damage reaches the near vertices
+  through the writer as before: its `geo` is a `DmgSplit` that passes each run's bytes to its chunk. NYC Low: 57 chunks
+  for 20 groups, every city mesh 16-bit.
 - **Puts wait for the upload.** A put made before its geo is in (a skyline block's first draw index, the group's
   far level) is kept until the whole index has gone, then applied in order. Clearing it on upload lost the skyline.
-- **Kept arrays.** A tall group's vertices are kept (as Classic keeps them with the skyline on) until its far copies
-  are made and its skyline copy is taken (`farFree` -> `coreFreeQ` -> `geo.free`). Its dmg bytes and a skyline
-  block's are always kept (`CoreAttr.keep`), because `skyDmgOf` / `skyDmgSync` read them.
-- **The far skyline** is one core mesh per block (`skyMesh`), its index list room for every group's far level. A
-  level change writes the concatenation at its start and sets the draw range, where Classic made a new index.
-  Classic's slice-a-frame GL upload is the layer's job: every geo uploads in vertex-aligned byte ranges within 6 MB
-  a frame.
+- **Kept arrays.** A tall group's vertices are kept until its far copies are made (`farFree` -> `coreFreeQ` ->
+  `geo.free`); then the shade bytes and plain bits go too (only far copies were sent through them). Its dmg bytes and
+  stack ranks are always kept (`CoreAttr.keep`): damage rewrites the dmg buffer alone. A low tile's shade bytes go with
+  its colours at upload.
+- **No far skyline in New mode (#642 city memory).** Classic merges the far groups' far levels into one mesh per 4 x 4
+  groups (skyline.js): a copy of their vertices (34.8 MB on the GPU, 45 MB of JS copies at NYC Low). In New mode each
+  far group draws its own far level from its own mesh (`skyOn` is Classic's only), one draw per far group: its levels
+  run is not reordered by facade (`geo.unsplit`) and it draws whole with `facade_lean`, whose vertex stage takes a
+  composed code (a ground-floor piece) as `facade_lean_gf`'s does (its ground code, colour, storey v, band shade; no doors
+  or shop colours: a few pixels from 1.8 km). The pixel program is unchanged (273 SPIR-V instructions, one read, no
+  branch); the vertex stage 546 -> 643 instructions, two fetches more (only for a composed code).
 - **Roof furniture** is one instanced drawable per `FurnK` (a kind per tall group or low tile), the same split as
   Classic's `InstancedMesh`, so one culling box each (`CoreInst`: the layer's frustum test and the core's
   `INSTANCES_CREATE` box). The unit shapes are one core mesh per kind and tier, shared by every drawable; a tank's
