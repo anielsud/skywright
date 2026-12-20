@@ -26,6 +26,7 @@
 import * as THREE from 'three';
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
+import { MeshoptSimplifier as MS } from '../../../vendor/addons/meshopt_simplifier.module.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -34,10 +35,21 @@ export const OUTPUTS = {
 
 export const ID = 'F.ac.root';
 export const VEH = { mode: 'b' }; // 'b': part table, one draw per batch; 'a': one drawable per part (the measurement)
+/* (#642 vertex cost: the chase view's level. From the chase camera (~20 m) a Kestrel's 60.5k triangles were 26k of its 32k
+   on screen under a pixel's area (tools/gfx/vertcount.py, pose A, 1920 x 934): each such triangle shades whole 2 x 2 pixel
+   quads of a 3,000-7,700-instruction fragment program. Each batch's mesh carries a second index after its own, every part's
+   triangles simplified to within err m (meshoptimizer, across attribute seams (seams) with the normal and uv weighed in
+   (nw, uw), the vertices kept: dents, the cabin bake and the livery's positions are the same vertices): the Kestrel 60.5k
+   -> 33.8k triangles, 60 ms at build on the Mac. Chosen by pictures (New against New, poses A and B, zoomed): err 0.01 m
+   with nw 0.01 (9.6k) smudged the tail stripe and lost the wing's panel lines, 0.01 with 0.03 (19k) moved the stripe's
+   edge; 0.006 with 0.05 showed nothing past the strobes' noise. The drawable draws it while err stays under px of a
+   pixel from the camera (the drawing buffer's height and fov), back with 10% hysteresis. on: false (the renderer diagnostics' 'A / B vehicle full detail'): always the full mesh. Not
+   in the hangar, nor option a, nor an evicted or broken-off part (drawn by itself) */
+export const VEH_LOD = { on: true, err: 0.006, px: 0.5, nw: 0.05, uw: 0.05, seams: true };
 const REC = 4, PER_ROW = 256;
 const IDENT = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 const FLIPV = [1, 0, 0, 0, -1, 0, 0, 1, 1]; // (u, 1 - v), column-major mat3
-const _f32 = new Float32Array(16), F32 = (e) => { _f32.set(e); return _f32; };
+const _f32 = new Float32Array(16), F32 = (e) => { _f32.set(e); return _f32; }, _rp = new THREE.Vector3();
 const inCrew = (o, root) => { for (; o && o !== root; o = o.parent) if (o.name === 'crew') return true; return false; };
 const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 const KNOWN = new Set(['fogColor', 'fogNear', 'fogFar', 'fogLite', 'fogSunDir', 'fogSunColor', 'fogBase', 'fogFalloff', 'fogLin', 'fogLA', 'fogLB', 'fogLC', 'fogLP',
@@ -143,12 +155,44 @@ export function indicesOf(g, ranges, n) {
   return I;
 }
 
+// the chase view's index for a batch (VEH_LOD): each part's triangles simplified to within err m in the vehicle's frame
+// (err over the part's scale in its own), numbered as indicesOf numbers them (each range's vertices after the last's)
+export function lodIndicesOf(g, ranges, n, scales, err) {
+  const ix = g.index, P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, out = []; let base = 0, total = 0;
+  for (let k = 0; k < ranges.length; k++) {
+    const r = ranges[k];
+    if (!ix || r.ic < 48) { const m = ix ? r.ic : r.vc, L = new Uint32Array(m); /* (small or unindexed: as it is) */
+      if (ix) { let lo = Infinity; for (let j = 0; j < r.ic; j++) lo = Math.min(lo, ix.getX(r.is + j)); const off = lo >= r.vs ? r.vs : 0; for (let j = 0; j < r.ic; j++) L[j] = ix.getX(r.is + j) - off + base; }
+      else for (let j = 0; j < r.vc; j++) L[j] = base + j;
+      out.push(L); total += m; base += r.vc; continue; }
+    let lo = Infinity; for (let j = 0; j < r.ic; j++) lo = Math.min(lo, ix.getX(r.is + j)); const off = lo >= r.vs ? r.vs : 0;
+    const L = new Uint32Array(r.ic); for (let j = 0; j < r.ic; j++) L[j] = ix.getX(r.is + j) - off;
+    const pos = new Float32Array(r.vc * 3), at = new Float32Array(r.vc * 5);
+    for (let v = 0; v < r.vc; v++) { const s0 = r.vs + v; pos[v * 3] = P.getX(s0); pos[v * 3 + 1] = P.getY(s0); pos[v * 3 + 2] = P.getZ(s0);
+      if (N) { at[v * 5] = N.getX(s0); at[v * 5 + 1] = N.getY(s0); at[v * 5 + 2] = N.getZ(s0); } if (U) { at[v * 5 + 3] = U.getX(s0); at[v * 5 + 4] = U.getY(s0); } }
+    let [S] = MS.simplifyWithAttributes(L, pos, 3, at, 5, [VEH_LOD.nw, VEH_LOD.nw, VEH_LOD.nw, VEH_LOD.uw, VEH_LOD.uw], null, 0, err / (scales[k] || 1), VEH_LOD.seams ? ['ErrorAbsolute', 'Permissive'] : ['ErrorAbsolute']);
+    if (!S.length) S = L; /* (a part simplified away: kept whole, never a hole) */
+    const O = new Uint32Array(S.length); for (let j = 0; j < S.length; j++) O[j] = S[j] + base;
+    out.push(O); total += O.length; base += r.vc;
+  }
+  const I = n > 65535 ? new Uint32Array(total) : new Uint16Array(total); let o = 0; for (const L of out) { I.set(L, o); o += L.length; }
+  return I;
+}
+// is the chase view's level wanted for a vehicle at root position p (VEH_LOD): err under px pixels from the camera
+function lodWanted(camera, p, was) {
+  if (!VEH_LOD.on || !camera?.isPerspectiveCamera) return false;
+  const H = globalThis.document?.getElementById('c')?.height || 0; if (!H) return false;
+  const pix = 2 * Math.tan((camera.fov * Math.PI) / 360) / (camera.zoom || 1) / H, d = camera.position.distanceTo(p);
+  return VEH_LOD.err / Math.max(1e-3, d) < VEH_LOD.px * pix * (was ? 1.1 : 1 / 1.1);
+}
+
 // ---------------- the layer's state ----------------
 function S0(ctx) { return ctx.veh; }
 
 export async function setup(ctx) {
   const g = ctx.gfx;
   const V = (ctx.veh = { mats: {}, tex: new Map(), built: null, ms: 0, frames: 0, uploads: 0, bytes: 0, builds: 0, live: { ms: 0, updates: 0, meshUploads: 0, bytes: 0, texMs: 0, texUpdates: 0, texUploads: 0, texBytes: 0 } });
+  await MS.ready;
   V.mats.opaque = await ctx.material('vehicle_low');
   V.mats.blend = await ctx.material('vehicle_low_blend');
   V.mats.a = await ctx.material('vehicle_low_a');
@@ -298,15 +342,20 @@ function build(ctx, ac, hangar = null) {
        (liveries.js applyLivery): here each part's vertices through its batch matrix, its pose relative to the root, as the
        batch is made, which is what applyLivery wrote before the merge dropped it) */
     const livM = I.f.livery && !batch.geometry.attributes.livPos ? ranges.map((r) => Array.from(batch._matricesTexture.image.data.subarray(r.id * 16, r.id * 16 + 16))) : null;
-    const lay = layout(batch.geometry, ranges, { partK: I.partK, liv: I.f.livery, light: out.light, mats, livM }), ix = indicesOf(batch.geometry, ranges, lay.n);
+    const lay = layout(batch.geometry, ranges, { partK: I.partK, liv: I.f.livery, light: out.light, mats, livM }), full = indicesOf(batch.geometry, ranges, lay.n);
+    /* (VEH_LOD: the chase view's index after the full one, the flight's 'b' batches only) */
+    let ix = full, lodN = 0;
+    if (!hangar && mode !== 'a') { const t0 = performance.now(), md = batch._matricesTexture.image.data, sc = ranges.map((r) => _bm.fromArray(md, r.id * 16).getMaxScaleOnAxis());
+      const lod = lodIndicesOf(batch.geometry, ranges, lay.n, sc, VEH_LOD.err); out.lodMs = (out.lodMs || 0) + performance.now() - t0;
+      if (lod.length < full.length * 0.9) { ix = new full.constructor(full.length + lod.length); ix.set(full); ix.set(lod, full.length); lodN = lod.length; } }
     const mesh = ctx.mesh({ vertexCount: lay.n, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', attributes: lay.attributes, buffers: lay.buffers, indices: ix });
-    const item = { batch, base: row, ranges, I, mesh, ds: [], order: I.blend ? ORDER.transparent : ORDER.world, at: new Map() };
+    const item = { batch, base: row, ranges, I, mesh, ds: [], order: I.blend ? ORDER.transparent : ORDER.world, at: new Map(), fullN: full.length, lodN, lod: false };
     { let off = 0; for (const r of ranges) { const n = batch.geometry.index ? r.ic : r.vc; item.at.set(r.id, { off, n }); off += n; } } /* (each part's index range in the batch's mesh: a break-up piece draws it again, debris below) */
     if (mode === 'a' && !I.blend) { // (one drawable per part: its own index range and pose)
       let off = 0; for (const r of ranges) { const n = batch.geometry.index ? r.ic : r.vc; item.ds.push(ctx.drawable({ mesh, mi: I.mi, culling: false, offset: off, count: n })); off += n; }
-    } else item.ds.push(ctx.drawable({ mesh, mi: I.mi, culling: false }));
+    } else item.ds.push(ctx.drawable({ mesh, mi: I.mi, culling: false, offset: 0, count: full.length }));
     for (const d of item.ds) if (I.blend) g.drawOrder(d, ORDER.transparent, { blendOrder: 0, globalBlend: true });
-    out.items.push(item); out.verts += lay.n; out.tris += ix.length / 3;
+    out.items.push(item); out.verts += lay.n; out.tris += full.length / 3; out.lodTris = (out.lodTris || 0) + (lodN || full.length) / 3;
     row += info.length;
   }
   out.rows = row; out.livMax = livMax; out.entryOf = new Map(B.entries.map((e) => [e.o, e])); out.itemOf = new Map(out.items.map((it) => [it.batch, it]));
@@ -465,6 +514,9 @@ export function drawVehicle(ctx, ac, camera, hangar = null) {
   }
   g.xformList(ds, b.m16.subarray(0, k * 16));
   g.visibility(ds, vis);
+  /* (VEH_LOD: the chase view's index while its error is under a fraction of a pixel) */
+  if (!hangar) { const want = lodWanted(camera, _rp.setFromMatrixPosition(rm), b.lod);
+    if (want !== b.lod) { b.lod = want; for (const it of b.items) if (it.lodN && it.ds.length === 1) { it.lod = want; g.drawRange(it.ds[0], want ? it.fullN : 0, want ? it.lodN : it.fullN); } } }
   // evicted meshes: acBatch.js gave them back their layers; each draws itself (its own pose and visibility)
   const live = new Set(b.B.entries.map((e) => e.o));
   if ((V.frames & 7) === 0 || (hangar && b.sig !== hangar.sig)) { /* (the hangar: also at once when its meshes changed, hangar.sig: an edit made them again) */

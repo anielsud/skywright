@@ -26,21 +26,19 @@
 //     experiment rows, and each experiment read only against the mean of the baselines either side of it in the same
 //     state (analyse(): the results screen; tools/analytics/gfx_diag.py the same); neighbours that disagree by more
 //     than DRIFT: no reading;
-//   - then, loaded: at pose A and at pose B, each family of layers hidden in turn (ground and layout, city, flora,
-//     traffic and people, vehicle and crew, water and sky) and the half-pixel canvas, both renderers; B also the
-//     carriageway alone hidden (B hide roads: New, src/gfx/layers/layout.js ROADS, both its programs; Classic, the
-//     layout's tarmac meshes): what the marked roads cost in all, the bound on the road split's trade (#680, #642's
-//     budget count); New: B with the near split off (B no split: src/gfx/layers/buildings.js NEAR_SPLIT, the core's
-//     DRAW_PARTS; #642 near split) and pose C (2 s along the route, where the camera's own cell wasted the most: 1.1
-//     screens of facade) as it is and with the split off (C no split); New, at B and C: the wall cut's pieces drawn with
-//     the programs before facade_lean (B / C today's programs: buildings.js FACADE.old; building_low_pl* and building_low* by
-//     day / night, the same triangles: facade_lean's saving on the tablet, #642 facade lean adopt); New: A and B on the ground programs before the
-//     lean ones (A old ground, B old ground: src/gfx/layers/groundKit.js GROUND.old, #642 ground adopt); then the route leg. ('A freeze all', 'A ground first' and 'B centre order' are settled and gone:
-//     their switches, FREEZE and reorder, stay for a later row.)
-// Dropped to keep the run near 8 minutes (each settled on the tablet already): the quarter canvas, freezing traffic /
-// vehicle / flora alone (uploads cost no GPU time), sky first (+2%), the flush row, the frame-policy rows (filament,
-// always, pending3: New's default policy matches always, dmxvay41e), the repeated end rows. Rows are 1 s settle + 3 s
-// measured.
+//   - then, loaded (#642 vertex cost: what limits the frame now): at pose A and at pose B, the ground and layout, the city,
+//     the vehicle and crew hidden in turn, the half-pixel canvas and the 1/16-pixel one (a quarter of the width and the
+//     height: what is left is vertex work and CPU), both renderers; B also the carriageway alone hidden (B hide roads:
+//     New, src/gfx/layers/layout.js ROADS, both its programs; Classic, the layout's tarmac meshes); New: B with the
+//     carriageway on the alleys' plain program (B roads plain, and at 1/16 px: its record-reading vertex stage against
+//     '1/16 px'), A and B with the vehicle's full mesh (vehicle full detail: vehicle.js VEH_LOD off); then the route
+//     leg. Every row has main-thread JS, the core's frame and idle per frame (p50): CPU- against GPU-bound per row.
+//     Gone (settled on the tablet): the old ground, today's programs, no split and pose C, hiding water and sky, traffic,
+//     flora; before them 'A freeze all', 'A ground first' and 'B centre order' (their switches, FREEZE, reorder, the
+//     split's and the programs', stay for a later row).
+// Dropped to keep the run near 8 minutes (each settled on the tablet already): freezing traffic / vehicle / flora alone
+// (uploads cost no GPU time), sky first (+2%), the flush row, the frame-policy rows (filament, always, pending3: New's
+// default policy matches always, dmxvay41e), the repeated end rows. Rows are 1 s settle + 3 s measured.
 // Nothing here is in the game's normal frame path: the hooks are installed on the run's own objects and taken off at
 // the end of each experiment; the canvas, the layers' visibility, the frame policy and draw orders are put back.
 const SETTLE_MS = 1000, MEASURE_MS = 3000, ROUTE_S = 10, B_T = 0.3, C_T = 2, FIRST_SETTLE_MS = 8000, POSE_SETTLE_MS = 2500;
@@ -69,15 +67,23 @@ const FREEZE = { all: null };
    pixels), hide (a GROUPS key), freeze (a FREEZE key), order ('groundFirst'; 'centre': the buildings in Filament's own
    order), route (s of the route), split (false: the near split off, buildings.js NEAR_SPLIT), ground ('old': New's ground
    layers on the programs before #642 ground adopt, groundKit.js GROUND.old: what the lean ground programs save)) */
-const EXPS = (pose, isNew) => [...Object.keys(GROUPS).map((g) => [`${pose} hide ${g}`, { hide: g }]), [`${pose} 1/2 px`, { canvas: 0.5 }],
-  ...(pose === 'B' ? [['B hide roads', { roads: false }], ...(isNew ? [['B no split', { split: false }], ['B today\'s programs', { old: true }]] : [])] : []), ...(isNew ? [[`${pose} old ground`, { ground: 'old' }]] : [])];
+/* (#642 vertex cost: what limits the frame now that half the pixels save a third of it. Settled and gone: 'old ground',
+   'today's programs', 'no split' (and pose C with them), 'hide water_sky', 'hide traffic', 'hide flora'. New:
+   '1/16 px' (a quarter of the width and height: the pixels nearly gone, the geometry and the draws whole: what is left is
+   vertex work and CPU), 'vehicle full detail' (the player's vehicle without its chase-view level, vehicle.js VEH_LOD:
+   what the level saves), 'roads plain' (the carriageway's triangles through the alleys' program, road_low_vl: no
+   record reads in its vertex stage, no markings), '1/16 px roads plain' (the same with the pixels nearly gone: the
+   marked road's vertex stage alone, against '1/16 px')) */
+const HIDE = ['ground', 'city', 'vehicle'];
+const EXPS = (pose, isNew) => [...HIDE.map((g) => [`${pose} hide ${g}`, { hide: g }]), [`${pose} 1/2 px`, { canvas: 0.5 }], [`${pose} 1/16 px`, { canvas: 1 / 16 }],
+  ...(pose === 'B' ? [['B hide roads', { roads: false }], ...(isNew ? [['B roads plain', { plain: true }], ['B 1/16 px roads plain', { canvas: 1 / 16, plain: true }]] : [])] : []),
+  ...(isNew ? [[`${pose} vehicle full detail`, { vehLod: false }]] : [])];
 function poseRows(pose, isNew) {
   const ex = EXPS(pose, isNew), out = [], b = () => [`${pose} base`, {}, true];
   for (let i = 0; i < ex.length; i += 2) { out.push(b()); out.push(...ex.slice(i, i + 2)); }
   out.push(b()); return out;
 }
-const C_ROWS = [['C base', {}, true], ['C no split', { split: false }], ['C base', {}, true], ['C today\'s programs', { old: true }], ['C base', {}, true]]; /* (New: the near split at the route's 2 s pose; the wall cut's pieces with the programs before facade_lean: FACADE.old) */
-export const PLAN = (isNew) => [...poseRows('A', isNew), ...poseRows('B', isNew), ...(isNew ? C_ROWS : []), ['route', { route: ROUTE_S }]];
+export const PLAN = (isNew) => [...poseRows('A', isNew), ...poseRows('B', isNew), ['route', { route: ROUTE_S }]];
 export const STEPS = PLAN(true).length + PLAN(false).length; /* (after the warm-up's rows) */
 
 const r1 = (v) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 10) / 10);
@@ -195,6 +201,8 @@ export async function experiments(x) {
       if (set.ground === 'old' && isNew) { const G = await import('./gfx/layers/groundKit.js'); G.GROUND.old = true; undo.push(() => { G.GROUND.old = false; }); }
       if (set.split === false && isNew) { const B = await import('./gfx/layers/buildings.js'); B.NEAR_SPLIT.on = false; undo.push(() => { B.NEAR_SPLIT.on = true; }); }
       if (set.old && isNew) { const B = await import('./gfx/layers/buildings.js'); B.FACADE.old = true; undo.push(() => { B.FACADE.old = false; }); } /* (the wall cut's pieces with the programs before facade_lean: the same triangles through building_low_pl* / building_low*, buildings.js FACADE.old) */
+      if (set.plain && isNew) { const Ly = await import('./gfx/layers/layout.js'); Ly.ROADS.plain = true; undo.push(() => { Ly.ROADS.plain = false; }); }
+      if (set.vehLod === false && isNew) { const Vh = await import('./gfx/layers/vehicle.js'); Vh.VEH_LOD.on = false; undo.push(() => { Vh.VEH_LOD.on = true; }); }
       if (set.order === 'centre' && isNew) { const B = await import('./gfx/layers/buildings.js'); B.NEAR_FIRST.on = false; undo.push(() => { B.NEAR_FIRST.on = true; }); }
       else if (set.order && isNew) undo.push(reorder(g, set.order));
       if (set.route) { fly.t0 = F.t; fly.mode = 'run'; }
@@ -256,7 +264,7 @@ export function analyse(runs) {
 
 // the results screen's tables (gfxCompare.js finished): one per pass, one row per experiment, read against its
 // neighbouring baselines (analyse), the state of each row and where the step was
-const COLS = [['drawn fps', 'drawn_fps'], ['ms / drawn', 'ms_per_drawn'], ['page fps', 'fps'], ['drawn p90', 'ddt_p90'], ['JS p50', 'js_p50'], ['core p50', 'core_p50'],
+const COLS = [['drawn fps', 'drawn_fps'], ['ms / drawn', 'ms_per_drawn'], ['page fps', 'fps'], ['drawn p90', 'ddt_p90'], ['JS p50', 'js_p50'], ['core p50', 'core_p50'], ['idle p50', 'idle_p50'],
   ['backlog fr', 'backlog_fr_p50'], ['skipped', 'skipped'], ['uploads/fr', 'up_per_frame'], ['canvas', 'canvas']];
 export function resultsHtml(R, esc) {
   const cell = 'style="padding:2px 6px;text-align:right;border-bottom:1px solid #334;white-space:nowrap"';

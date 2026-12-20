@@ -93,6 +93,10 @@ export class Inst {
     this.d = ctx.drawable({ mesh, mi, offset, count, ...(order !== undefined ? { order } : {}) });
     if (blendOrder !== null) ctx.gfx.drawOrder(this.d, order, { blendOrder, globalBlend: true });
     this.R = new Float32Array(16 * TEX); this.b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    /* (#642 vertex cost: an instance set from the start, count 0. A drawable whose set came only with its first record
+       was drawn once as a plain drawable until then, from the blank record: every car model never in view, its whole
+       mesh as degenerate triangles, at street level 143 draws and 205k triangles a frame (tools/gfx/vertcount.py)) */
+    this.cap = GROW(0); this.ins = ctx.instances({ drawable: this.d, mi, capacity: this.cap, texels: TEX, count: 0, sampler: 'inst' }); this.sent = 0; this.kept = -1;
   }
   begin() { this.n = 0; const b = this.b; b[0] = b[1] = b[2] = Infinity; b[3] = b[4] = b[5] = -Infinity; }
   room(n) { if (this.R.length < n * TEX * 4) { const R = new Float32Array(GROW(n) * TEX * 4); R.set(this.R); this.R = R; } }

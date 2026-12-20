@@ -25,6 +25,13 @@ export const OUTPUTS = {
 };
 
 export const ID = 'world.layout.structures';
+/* (#642 vertex cost: a fine chunk's rails and sleepers past far m (horizontally, to the mesh's box: the core's DRAW_BOX far)
+   are not drawn. From the diagnostics' street pose (B, 35 m over Sixth Avenue) the rail yard west of Penn Station, one
+   mesh of 247k triangles and 529k vertices ~700 m off, was a fifth of the frame's vertex work (tools/gfx/vertcount.py)
+   and drew no pixel: behind the towers, every triangle of it in the frustum under a pixel's area. A sleeper (0.25 m) is
+   half a pixel wide at 400 m on a 934-pixel-high 60-degree view, a rail a seventh. Pictures at A, B and the route's 2 s
+   with the rails hidden: no pixel changed past the frames' own noise (strobes, traffic, wind). 0: no limit */
+export const RAILS = { far: 400 };
 const KIND = [[/^layout (walls \S+|block \S+ walls)$/, 'wall'], [/^layout rails \S+ near$/, 'rails'], [/^layout rails \S+ ballast$/, 'ballast'], [/^layout rails \S+ deck$/, 'deck'], [/^layout rails \S+ tube$/, 'tube']];
 const kindOf = (o) => { if (!o.isMesh || !o.geometry?.attributes.position) return null; for (const [re, k] of KIND) if (re.test(o.name || '')) return k; return null; };
 const OUT = { wall: 'struct_low_tex', rails: 'struct_low_vcol', ballast: 'struct_low_det', deck: 'struct_low', tube: 'struct_low' };
@@ -87,7 +94,7 @@ function add(ctx, o) {
   const mesh = g.createMesh({ vertexCount: n, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', attributes, buffers, indices: ix,
     aabb: { center: [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2], half: [(x1 - x0) / 2 + 0.5, (y1 - y0) / 2 + 0.5, (z1 - z0) / 2 + 0.5] } });
   const d = g.createDrawable({ mesh, mi: S.M[kind].mi, order: kind === 'tube' ? ORDER.ground + 1 : ORDER.world, layers: BITS.world, hidden: true }); /* (a tube under the ground: after it, rejected by depth where covered) */ /* (the layout's group is at the origin, never moved: freeze.js) */
-  g.drawBox(d, [x0 - 0.5, y0 - 0.5, z0 - 0.5, x1 + 0.5, y1 + 0.5, z1 + 0.5], { cull: true });
+  g.drawBox(d, [x0 - 0.5, y0 - 0.5, z0 - 0.5, x1 + 0.5, y1 + 0.5, z1 + 0.5], { cull: true, far: kind === 'rails' ? RAILS.far : 0 });
   const it0 = { kind, d, mesh, tris: ix.length / 3, sent: false, bytes: 0 }, b0 = S.stats.bytes; S.items.set(o, it0); S.stats.meshes++; S.stats.tris += ix.length / 3; S.stats.bytes += buffers.reduce((n, x) => n + x.byteLength, 0) + ix.byteLength; it0.bytes = S.stats.bytes - b0; (S.stats.by[kind] ||= { n: 0, tris: 0, bytes: 0 }).n++; S.stats.by[kind].tris += ix.length / 3; S.stats.by[kind].bytes += it0.bytes;
 }
 

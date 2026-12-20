@@ -135,7 +135,10 @@ struct Drawable {
     bool occluded = false;          /* OCC_*: behind the city's occluders this frame (occlusion.inl) */
     bool occTested = false, occLive = false; /* OCC_DRAW: has bounds; OCC_LIVE: its occluders count */
     uint32_t occIndex = 0;          /* its place in the occlusion's tested list */
-    bool shown() const { return visible && !culled && !occluded; }
+    bool empty = false;             /* C2: instanced with no instances (INSTANCES_COUNT 0): out of the scene as a hidden one
+                                       (Filament issues no draw for it, but walks every entity of the scene each frame: the
+                                       street's ~150 car models out of view, #642 vertex cost) */
+    bool shown() const { return visible && !culled && !occluded && !empty; }
     uint32_t parts = 0;             /* DRAW_PARTS: its parts' set (drawbox.inl gPartSets index + 1), 0 = none */
     bool splitOn = false;           /* DRAW_PARTS: its parts drawn this frame instead of it (out of the scene) */
     uint32_t denseIndex = 0;

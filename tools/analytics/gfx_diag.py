@@ -20,6 +20,10 @@ their repeated rows as the baselines (New: 'A always', 'A always again', 'B alwa
 as far as that allows. Credentials as tools/analytics/gfx_compare.py.
 New's 'A old ground' / 'B old ground' (#642 ground adopt) draw the ground on the programs before the lean ones: the row's
 ms/drawn over its baselines' is what the lean ground programs save at that pose (a positive delta: lean is faster).
+Runs since #642 vertex cost: '1/16 px' (a quarter of the width and height: vertex work and CPU left), 'vehicle full detail'
+(the vehicle without its chase level), 'B roads plain' and 'B 1/16 px roads plain' (the carriageway on the alleys'
+program: its record-reading vertex stage, with the pixels and without); the reader ends each pass with "What limits the
+frame": refresh steps, the pixel share, the floor without pixels and whether the CPU or the GPU is the wait there.
 """
 import argparse, json, os, sys
 
@@ -152,6 +156,56 @@ def readings(tag, A):
     return out
 
 
+REFRESH = 1000 / 90  # (the tablet's screen: a drawn frame lands on a multiple of 11.1 ms)
+
+
+def waits(ms, js, idle, fence):
+    """what a row's frame waits on: the main thread when its JS is near the whole frame (or it has no idle), else the GPU or
+    the refresh step: the main thread idles that long a frame waiting (the fence, submit to done, includes the wait for
+    the display, so it cannot tell those two apart: the rows that move the GPU's work do, by the steps they gain)"""
+    if ms is None: return '?'
+    if (js is not None and js >= 0.85 * ms) or (idle is not None and idle < 2): return f'CPU-bound (main-thread JS {fmt(js)} of {fmt(ms)} ms)'
+    rd = lambda v: fmt(round(v, 1)) if v is not None else fmt(v)
+    return f'waiting on the GPU or the refresh step (idle {rd(idle)} ms, fence {rd(fence)} ms)'
+
+
+def limits(tag, A):
+    """what limits the frame, per pose, from the rows that separate pixels, vertex work and CPU (#642 vertex cost): the
+    baselines' ms per drawn frame against the refresh steps, main-thread JS, the core's frame and idle (p50); '1/2 px'
+    (the pixel share), '1/16 px' (pixels nearly gone: vertex work and CPU left), and whether the CPU or the GPU is the
+    wait there (idle: the main thread waiting on the GPU); then the rows that price one thing: hiding a family, the
+    vehicle's chase level, the marked road's vertex stage"""
+    out = []
+    loaded = [o for o in A['rows'] if o['state'] == 'loaded'] or A['rows']
+    mean = lambda xs: sum(xs) / len(xs) if xs else None
+    for pose in sorted({o['pose'] for o in loaded if o['pose'] in ('A', 'B')}):
+        rows = [o for o in loaded if o['pose'] == pose]
+        bases = [o for o in rows if o['base'] and o['ms']]
+        if not bases:
+            continue
+        bm = mean([o['ms'] for o in bases]); r = lambda k: mean([o['r'].get(k) for o in bases if o['r'].get(k) is not None])
+        js, core, idle = r('js_p50'), r('core_p50'), r('idle_p50')
+        ex = {o['key']: o for o in rows if not o['base'] and 'delta' in o and not (o.get('flag') or '').startswith('drift')}
+        g = lambda k: ex.get(f'{pose} {k}')
+        line = [f"{pose}: {fmt(round(bm, 1))} ms a drawn frame = {round(bm / REFRESH)} refreshes, {waits(bm, js, idle, r('gpu_lat_p50'))} (JS p50 {fmt(round(js, 1) if js is not None else None)}, core {fmt(round(core, 1) if core is not None else None)}, idle {fmt(round(idle, 1) if idle is not None else None)})"]
+        half, tiny = g('1/2 px'), g('1/16 px')
+        if half: line.append(f"half the pixels {'+' if half['delta'] > 0 else ''}{fmt(half['delta'])} ms: pixels ~{round(-half['delta'] / bm / 0.5 * 100)}% of the frame")
+        if tiny:
+            t = tiny['r']; ti, tj = t.get('idle_p50'), t.get('js_p50')
+            bound = waits(tiny['ms'], tj, ti, t.get('gpu_lat_p50'))
+            line.append(f"at 1/16 px {fmt(tiny['ms'])} ms ({round(tiny['ms'] / REFRESH)} refreshes): the floor without pixels is {round(tiny['ms'] / bm * 100)}% of the frame, {bound}; JS there {fmt(tj)}, idle {fmt(ti)}")
+        need = bm - 3 * REFRESH
+        if need > 0: line.append(f"3 refreshes (33.3 ms) needs -{fmt(round(need, 1))} ms" + (f"; the pixels alone cannot give it (1/16 px leaves {fmt(tiny['ms'])})" if tiny and tiny['ms'] > 3 * REFRESH + 2 else ''))
+        for k, what in (('hide ground', 'the ground'), ('hide city', 'the city'), ('hide vehicle', 'the vehicle'), ('vehicle full detail', "the vehicle's full mesh against its chase level (+: what the level saves)"),
+                        ('hide roads', 'the marked roads'), ('roads plain', "the marked roads on the plain program (-: what their record reads and markings cost)")):
+            o = g(k)
+            if o: line.append(f"{what}: {'+' if o['delta'] > 0 else ''}{fmt(o['delta'])} ms")
+        tp = g('1/16 px roads plain')
+        if tp and tiny: line.append(f"the marked roads' vertex stage alone (1/16 px, plain against marked): {fmt(round(tp['ms'] - tiny['ms'], 1))} ms")
+        out.append('; '.join(line))
+    return out
+
+
 def by_state(N, C):
     """New against Classic, same experiment and same state: baselines as the mean of a pose's baselines in that state"""
     def groups(A):
@@ -209,6 +263,11 @@ def report(R):
         print()
         for line in readings(tag, A):
             print('-', line)
+        lim = limits(tag, A)
+        if lim:
+            print(f"\nWhat limits the frame ({'New' if tag == 'N' else 'Classic'}):")
+            for line in lim:
+                print('-', line)
         last = A['rows'][-1]['state'] if A['rows'] else None
         carried = last == 'hot'
     if AN.get('N') and AN.get('C'):

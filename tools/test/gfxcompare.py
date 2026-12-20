@@ -207,10 +207,14 @@ async def diag_checks(a, cdp, res, orig, now, txt, checks, logs):
         noref = [o['id'] for o in rows if o.get('ref') is None]
         checks.append((f'diagnostics {t}: every experiment read against a neighbouring baseline', bool(rows) and not noref, f'no baseline beside: {noref}' if noref else f"{len(rows)} rows, {sum(1 for o in rows if o.get('sides') == 2)} with both sides"))
         fam = {(r.get('pose'), (r.get('set') or {}).get('hide')) for r in D.get('runs') or [] if (r.get('set') or {}).get('hide')}
-        checks.append((f'diagnostics {t}: the family rows at both poses', len(fam) == 12, str(sorted(fam))))
+        checks.append((f'diagnostics {t}: the family rows at both poses', len(fam) == 6, str(sorted(fam))))  # (#642 vertex cost: ground, city, vehicle at A and B)
     N = {}
     for r in ((P.get('N') or {}).get('diag') or {}).get('runs') or []:
         N.setdefault(r['id'], r)
+    for k, f in (('A 1/16 px', 1 / 16), ('B 1/16 px', 1 / 16)):  # (#642 vertex cost: a quarter of the width and height)
+        if N.get(k) and N.get(k[0] + ' base'):
+            c0, c1 = N[k[0] + ' base'].get('canvas') or [0, 0], N[k].get('canvas') or [0, 0]; q = (c1[0] * c1[1]) / max(1, c0[0] * c0[1])
+            checks.append((f'diagnostics: the {k} canvas had about a sixteenth of the pixels', abs(q - f) < 0.01, f'{c0} -> {c1} ({q:.3f})'))
     if N.get('A base') and N.get('A 1/2 px'):
         c0, c1 = N['A base'].get('canvas') or [0, 0], N['A 1/2 px'].get('canvas') or [0, 0]
         q = (c1[0] * c1[1]) / max(1, c0[0] * c0[1])
