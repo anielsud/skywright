@@ -11,6 +11,11 @@
 //                      program bldg6l2; the city's walls are glass: true)
 //   BLDG_DATA_TEXTURE  window mask / tint weight from the separate tData atlas (ql2); without it they come from
 //                      the colour atlas' alpha (qls2, "small": 1 - 2a and 2a - 1)
+//   BLDG_CODES_U       candidate (#642 pixel cost; the tablet bench decides): the per-code constants uRect / uCP from a
+//                      uniform array parameter codesU (float4[128]: 0-63 uRect, 64-127 uCP), read as the game's
+//                      program reads its uniform arrays, in place of two texelFetch a pixel from `codes`. The header
+//                      template BLDG_INST_PARAMS declares `inst` (every output) and codesU (these candidates only: the
+//                      other outputs' header text, and so their programs, stay as they were)
 // Snapshot programs -> outputs: bldg6ql2f = FACADE_INSTANCED + BLDG_DAMAGE + BLDG_DATA_TEXTURE (building_low_fdd),
 // bldg6qls2 = none (building_low), bldg6qls2f = FACADE_INSTANCED (building_low_f); and (#642 P2: the merged walls' cut-out twin,
 // not in the snapshot) bldg6ql2 = BLDG_DAMAGE + BLDG_DATA_TEXTURE (building_low_dd).
@@ -88,7 +93,7 @@ material {
         { type : sampler2d, name : codes, format : float, precision : high },
         { type : sampler2d, name : tData, format : float, precision : high },
         { type : sampler2d, name : tDmg, format : float, precision : high },
-        { type : sampler2d, name : inst, format : float, precision : high },
+        ${BLDG_INST_PARAMS}
         ${SG_GLOBALS_PARAM}
     ],
     variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
@@ -271,7 +276,11 @@ fragment {
             if (gm > lim) { gdx *= lim / gm; gdy *= lim / gm; }
         }
         /* per-code constants: the game's uniform arrays uRect[64], uCP[64], now rows 0 and 1 of `codes` */
+#if BLDG_CODES_U
+        vec4 rc = materialParams.codesU[ii], cp = materialParams.codesU[64 + ii];
+#else
         vec4 rc = texelFetch(materialParams_codes, ivec2(ii, 0), 0), cp = texelFetch(materialParams_codes, ivec2(ii, 1), 0);
+#endif
         vec2 fuc = clamp(fu, 0.0, 1.0) * CCF + PADF;
         vec2 auv = vec2((cxy.x + fuc.x) / 8.0, 1.0 - (cxy.y + 1.0 - fuc.y) / 8.0);
         vec4 bTex = textureGrad(materialParams_map, auv, gdx, gdy);

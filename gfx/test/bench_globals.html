@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
-<title>globals bench</title>
+<title>pixel cost bench</title>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #111; color: #ddd; font: 13px/1.4 ui-monospace, Menlo, monospace; }
-  canvas#view { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+  canvas#view, canvas#viewA { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
   #log { position: fixed; left: 8px; bottom: 8px; right: 8px; white-space: pre-wrap; text-shadow: 0 0 3px #000; pointer-events: none; }
   #done { display: none; position: fixed; inset: 0; background: #111; overflow: auto; padding: 16px; }
   #done h1 { font-size: 40px; margin: 0 0 12px; color: #7f7; }
@@ -16,10 +16,15 @@
 </head>
 <body>
 <canvas id="view"></canvas>
+<canvas id="viewA" style="display: none"></canvas>
 <div id="log">loading…</div>
 <div id="done"></div>
 <script type="module">
-/* Globals bench (#642): the per-pixel cost of the global slots' two routes on the render core, hands-off.
+/* Two suites on one page (#642), the same method (below), hands-off, results POSTed to gfx/test/materials/serve.py:
+   pixels (the default, gfx/test/bench_pixels.js): per street-level surface, Classic's real program against the owned
+   variants on the render core (serve.py --bench pixels serves the page at its root URL);
+   globals (?suite=globals, serve.py --bench globals): the two routes of the global slots, below.
+   Globals bench (#642): the per-pixel cost of the global slots' two routes on the render core, hands-off.
    A full-screen ground surface (terrain_low) and a full-screen building facade (building_low) are drawn K times a frame
    with depth test and depth write off (every copy shades every pixel), each with (a) the texture route (the
    *_gtex outputs: slots 4-31 by texelFetch from the core's globals texture) and (b) the uniform route (the game's
@@ -32,8 +37,10 @@
    serves this page at its root URL and saves them under gfx/test/materials/results/).
    ?rounds=N ?secs=S ?kmax=K ?only=ground|facade */
 import { createGfx } from '../../src/gfx/gfx.js';
+import { runPixels } from './bench_pixels.js';
 
 const Q = new URLSearchParams(location.search);
+const SUITE = Q.get('suite') || 'pixels';
 const ROUNDS = +Q.get('rounds') || 6, SECS = +Q.get('secs') || 4, KMAX = +Q.get('kmax') || 1024;
 const SURFACES = (Q.get('only') || 'ground,facade').split(',');
 const logEl = document.getElementById('log'), lines = [];
@@ -143,7 +150,16 @@ async function main() {
   document.getElementById('saved').textContent = /fail|POST/.test(result.saved) ? `results NOT saved (${result.saved})` : `results saved on the server: ${result.saved}`;
   window.__result = result; document.title = 'DONE'; log('done');
 }
-main().catch((e) => { logEl.textContent = 'FAILED ' + (e.stack || e); document.title = 'FAILED'; console.error(e); });
+/* the pixels suite's end: the table, then the results POSTed */
+async function finish(result, html) {
+  document.getElementById('done').innerHTML = html; document.getElementById('done').style.display = 'block';
+  try { const resp = await fetch('result', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(result) }); result.saved = resp.ok ? (await resp.json()).file : `POST ${resp.status}`; }
+  catch (e) { result.saved = 'POST failed: ' + e.message; }
+  document.getElementById('saved').textContent = /fail|POST/.test(result.saved) ? `results NOT saved (${result.saved})` : `results saved on the server: ${result.saved}`;
+  for (const x of result.runs) delete x.screenshot;
+  window.__result = result; document.title = 'DONE'; log('done');
+}
+(SUITE === 'globals' ? main() : runPixels(Q, { log, done: finish })).catch((e) => { logEl.textContent = 'FAILED ' + (e.stack || e); document.title = 'FAILED'; console.error(e); });
 </script>
 </body>
 </html>

@@ -10,6 +10,13 @@
 //   LAYOUT_CUT      the near detail terrain inside the layout window (World.detail, clipped by Layout.clip): the
 //                   layout cut with the mesh's normal, no skipRect (not with TERRAIN_LAYOUT, which has the cut too)
 //   neither         the near detail terrain (terrain3-detail): normal from the mesh
+//   candidates (#642 pixel cost, the tablet bench decides; CONVENTIONS.md "Pixel cost"):
+//   GROUND_RB_UNROLL    the rock bands' loop written out (include/ground_real.glsl)
+//   TERRAIN_TUBE_UNROLL the 24 tubes' loop written out
+//   GTABLES_U           tubeA / tubeB / rockBand from a uniform array parameter gTablesU (float4[72]: the gTables rows
+//                       0-2 end to end, as the game's program reads its uniform arrays) instead of texelFetch from
+//                       gTables; the header template TERRAIN_LAYWIN_PARAMS declares layWin (every output) and gTablesU
+//                       (these candidates only: the other outputs' header text, and so their programs, stay as they were)
 // Snapshot programs -> outputs: terrain3-real-lean|layout3 = TERRAIN_LAYOUT (terrain_low_layout),
 // terrain3-detail-real-lean = none (terrain_low), layoutGround = TERRAIN_ROT (terrain_low_rot).
 // Dead code at Low dropped in the conversion: terrainDetail() (never called), cityPave()'s unreachable joint
@@ -63,7 +70,7 @@ material {
         { type : float2, name : tubeY, precision : high },
         { type : float4, name : satFarR, precision : high },
         { type : float3, name : coverR, precision : high },
-        { type : float4, name : layWin, precision : high },
+        ${TERRAIN_LAYWIN_PARAMS}
         { type : sampler2d, name : albedoTex, format : float, precision : high },
         { type : sampler2d, name : normTex, format : float, precision : high },
         { type : sampler2d, name : shadowTex, format : float, precision : high },
@@ -111,8 +118,13 @@ fragment {
 
     float tvh(vec2 p) { return fract(sin(dot(p, vec2(41.37, 289.13))) * 23421.631); }
     vec3 snrm(vec3 v) { float l = length(v); return l > 1e-5 ? v / l : vec3(0.0, 1.0, 0.0); }
+#if GTABLES_U
+    vec4 tubeA(int i) { return materialParams.gTablesU[i]; }
+    vec4 tubeB(int i) { return materialParams.gTablesU[24 + i]; }
+#else
     vec4 tubeA(int i) { return texelFetch(materialParams_gTables, ivec2(i, 0), 0); }
     vec4 tubeB(int i) { return texelFetch(materialParams_gTables, ivec2(i, 1), 0); }
+#endif
 
     vec3 satColor(highp vec2 p, vec3 baked) {
         vec4 satHiR = materialParams.satHiR, satFarR = materialParams.satFarR;
@@ -143,15 +155,27 @@ fragment {
         if (layoutCut(vTW.xz)) discard;
 #endif
         vec4 tubeBox = materialParams.tubeBox; vec2 tubeY = materialParams.tubeY;
+#if !TERRAIN_NO_TUBES /* (TERRAIN_NO_TUBES: a bench diagnostic only, no tunnel mouths cut: what the tube test costs where it never runs) */
         if (vTW.x > tubeBox.x && vTW.x < tubeBox.z && vTW.z > tubeBox.y && vTW.z < tubeBox.w && vTW.y > tubeY.x && vTW.y < tubeY.y) {
             int tubeN = int(materialParams.sTile.w + 0.5);
+#if TERRAIN_TUBE_UNROLL
+            /* (#642 pixel cost candidate: the loop written out, CONVENTIONS.md "Loops"; i < tubeN for each, as the break) */
+#define TUBE(i) if (i < tubeN) { vec4 A = tubeA(i); vec3 a = A.xyz, b = tubeB(i).xyz; vec2 ab = b.xz - a.xz; \
+                float tt = clamp(dot(vTW.xz - a.xz, ab) / max(dot(ab, ab), 1e-3), 0.0, 1.0); float fy = mix(a.y, b.y, tt); \
+                if (length(vTW.xz - a.xz - ab * tt) < A.w && vTW.y > fy - 0.6 && vTW.y < fy + 5.9) discard; }
+            TUBE(0) TUBE(1) TUBE(2) TUBE(3) TUBE(4) TUBE(5) TUBE(6) TUBE(7) TUBE(8) TUBE(9) TUBE(10) TUBE(11)
+            TUBE(12) TUBE(13) TUBE(14) TUBE(15) TUBE(16) TUBE(17) TUBE(18) TUBE(19) TUBE(20) TUBE(21) TUBE(22) TUBE(23)
+#undef TUBE
+#else
             for (int i = 0; i < 24; i++) {
                 if (i >= tubeN) break;
                 vec4 A = tubeA(i); vec3 a = A.xyz, b = tubeB(i).xyz; vec2 ab = b.xz - a.xz;
                 float tt = clamp(dot(vTW.xz - a.xz, ab) / max(dot(ab, ab), 1e-3), 0.0, 1.0); float fy = mix(a.y, b.y, tt);
                 if (length(vTW.xz - a.xz - ab * tt) < A.w && vTW.y > fy - 0.6 && vTW.y < fy + 5.9) discard;
             }
+#endif
         }
+#endif
 #if TERRAIN_LAYOUT
         vec4 skipRect = materialParams.skipRect;
         if (vTW.x > skipRect.x && vTW.x < skipRect.z && vTW.z > skipRect.y && vTW.z < skipRect.w) discard;

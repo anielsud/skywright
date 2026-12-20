@@ -152,3 +152,29 @@ python3 gfx/test/materials/serve.py --bench globals      # LAN, port 8080 (else 
 On the tablet type only `http://<this Mac's IP>:8080` (the root URL redirects to the bench). On this Mac:
 `python3 gfx/test/materials/serve.py --bench globals --bind 127.0.0.1`, then open `http://127.0.0.1:8080`.
 
+
+## Pixel-cost bench, Classic against New per surface (`bench_globals.html`, its default suite; #642)
+
+The same page and method as the globals bench (`?suite=globals` runs that one). For each surface that fills the screen
+at street level (facade, its cut-out / damage twin, tarmac with markings in two kinds of triangle, tarmac without,
+pavement, layout ground, terrain, a town street's tarmac) one real triangle of the game's vertex data is extended over
+the whole canvas and drawn K times a frame, depth and culling off, with (i) Classic's real program (the game's final
+GLSL from the street-level snapshot, its captured uniform values and real textures, raw WebGL 2 on a second canvas as
+three binds it, anisotropy capped at Low's 2) and (ii) each owned variant on the render core, rounds alternating.
+Reported per row: ms per extra full-screen copy (median, min-max), against Classic, the picture against Classic (mean
+absolute difference, share over 8/255), coverage (pixels not discarded), the static counts
+(`materials/measured/pixel_static.json`) and bytes per vertex (the bench's own layout: plain floats). Device state:
+a fixed load (Classic's facade at a fixed K) runs first until its frame time is stable and at least `?warm=` seconds
+(default 120: the tablet halves its speed after 90-120 s of load) have passed; it is measured again before and after
+every surface, and each row says `cool` or `hot` (slower than 1.25x the first reading). Candidate rows (binding
+options, other outputs): `materials/measured/pixel_variants.json`. `?only=`, `?variants=`, `?rounds=3`, `?secs=1`,
+`?kmax=256`, `?warm=120`, `?scale=1` (canvas resolution against the device's pixels).
+
+```sh
+python3 gfx/test/materials/export_slice.py --port 9250 --poses eye     # the street-level snapshot (Classic, NYC Low), 30 s
+python3 gfx/test/materials/tools/road_records.py                       # road records, 2 s
+python3 gfx/test/materials/tools/bench_surfaces.py                     # snapshot/bench_eye.json: the triangles, 3 s
+python3 gfx/test/materials/serve.py --bench pixels                     # LAN, port 8080 (else 9000): type http://<this Mac's IP>:8080/
+python3 gfx/test/materials/tools/run_page.py --port 9250 --path gfx/test/bench_globals.html --query warm=10   # on this Mac (serve.py --port 9250)
+python3 gfx/test/materials/tools/shader_size.py --owned --vertex --bench gfx/test/materials/snapshot/bench_eye.json   # the static counts
+```

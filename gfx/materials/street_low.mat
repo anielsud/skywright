@@ -7,6 +7,8 @@
 //   STREET_TARMAC  asphalt, lane markings, junction stop lines and crossings (else: concrete slabs and kerb)
 //   LAYOUT_CUT     discard the cells the baked layout ground owns (layout_cut.glsl)
 //   GROUND_FADE    fade to the satellite "real ground" colour by uGF (outside the layout window)
+//   STREET_LANE_LOOP  the tarmac's lane lines as the game's loop (candidate street_low_tarmac_loop: the before of #642
+//                  pixel cost, for the bench only); without it the loop is written out (the same lines, the default)
 // Snapshot programs -> outputs: tarmac4-us-lean|layout3 = STREET_TARMAC + LAYOUT_CUT (street_low_tarmac),
 // sidewalk3-lean|layout3 = LAYOUT_CUT (street_low_walk), sidewalk3-lean|groundFade = GROUND_FADE (street_low_walkfade).
 // Dead code at Low dropped: the tarmac's normal perturbation (its normal map is the constant 0.5, so the tangent
@@ -166,9 +168,18 @@ fragment {
             }
             if (lanes > 1.5) {
               float n = lanes, oneWay = step(2.5, cKind);
+#if STREET_LANE_LOOP
               for (int k = 1; k < 4; k++) { if (float(k) >= n) break;
                 float c = oneWay > 0.5 ? -hw + 2.0 * hw * float(k) / n : hw * float(k) / n;
                 paint = max(paint, lineAA(oneWay > 0.5 ? x : ax, c, lw) * dashAA(v, rDash.z, rDash.w)); }
+#else
+              /* the game's loop over k = 1..3 (break at k >= n) written out (CONVENTIONS.md "Loops": the loop cost 13x the
+                 game's program per pixel on the Mac bench, #642 pixel cost); the same lines in the same order */
+              float lxa = oneWay > 0.5 ? x : ax, dsh = dashAA(v, rDash.z, rDash.w);
+              if (1.0 < n) paint = max(paint, lineAA(lxa, oneWay > 0.5 ? -hw + 2.0 * hw * 1.0 / n : hw * 1.0 / n, lw) * dsh);
+              if (2.0 < n) paint = max(paint, lineAA(lxa, oneWay > 0.5 ? -hw + 2.0 * hw * 2.0 / n : hw * 2.0 / n, lw) * dsh);
+              if (3.0 < n) paint = max(paint, lineAA(lxa, oneWay > 0.5 ? -hw + 2.0 * hw * 3.0 / n : hw * 3.0 / n, lw) * dsh);
+#endif
             }
             bool nextNear = vJ.y < vJ.x; float dj = min(vJ.x, vJ.y), jc = nextNear ? vJ.w : vJ.z, jr = floor(jc / 32.0) / 16.0, jf = mod(jc, 32.0);
             float jStop = mod(jf, 2.0), jWalk = mod(floor(jf / 2.0), 2.0), mouthP = mod(floor(jf / 4.0), 2.0), mouthN = mod(floor(jf / 8.0), 2.0);

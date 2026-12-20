@@ -500,3 +500,15 @@ the core's time and uploads per frame, so a row that turns out CPU-bound shows a
   trend; a warm-up that holds the load until the step was seen and the baselines settled (or a time limit), with the
   frame-policy rows between its baselines; the family rows and the half canvas at both poses, in both renderers.
 - **The comparison holds each pass until the device is hot** (`src/gfxCompare.js` HOT), order kept C, N, C.
+
+### Per-pixel cost by surface (2026-12-19, #642 pixel cost)
+
+Pose B and the route leg cost more per pixel in New. The pixel-cost bench (`gfx/test/bench_globals.html`, default suite:
+`gfx/test/README.md`) measures each street-level surface, Classic's real program against the owned outputs, one
+full-screen copy at a time; the table and what is cheap are in `gfx/materials/CONVENTIONS.md` "Pixel cost at street
+level". On the Mac (owned / Classic per copy): facade 1.5, its cut-out twin 1.04, tarmac with markings 1.3, without 1.7,
+pavement 1.3, **layout ground and terrain 13-15** (any loop in an owned program costs about 10x there, even one that never
+runs; both loops written out: 2.7), town tarmac 13 -> 1.6 with its lane loop written out (now the default; no New layer
+draws it yet). Fixed here: the cut-out walls' atlases at 2x anisotropy at Low, as Classic (were 8x). **Tablet-pending:**
+everything else (`python3 gfx/test/materials/serve.py --bench pixels`, then `http://<this Mac's IP>:8080/` on the
+tablet, hands-off).

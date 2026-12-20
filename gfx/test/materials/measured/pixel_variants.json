@@ -1,0 +1,23 @@
+{
+ "_doc": "Candidate variants of the pixel-cost bench (gfx/test/bench_pixels.js): per surface, extra rows drawn with an owned output and binding options. Not the game's programs: each is a measured alternative for the tablet run (kept to what one run under about 8 minutes holds; other baked candidates, terrain_low_rb, terrain_low_rot_rb, terrain_low_gu, terrain_low_rot_gu, terrain_low_rot_gl, run on the Mac showed nothing over their row's: add them here to time them). name: the row; output: the baked material; opts: binding options (aniso: the atlas sampler's anisotropy; codesU / gtablesU: set the uniform array that output reads); note: what it tries.",
+ "facade": [
+  { "name": "building_low_cu", "output": "building_low_cu", "opts": { "codesU": true }, "note": "the per-code constants (uRect, uCP) from a uniform array as Classic reads them: 2 texelFetch a pixel fewer" }
+ ],
+ "facade_dd": [
+  { "name": "building_low_dd_aniso8", "output": "building_low_dd", "opts": { "aniso": 8 }, "note": "before #642 pixel cost: the cut twins' atlases at 8x anisotropy (Classic at Low: 2x, the default row now)" },
+  { "name": "building_low_dd_cu", "output": "building_low_dd_cu", "opts": { "codesU": true }, "note": "the per-code constants from a uniform array: 2 texelFetch a pixel fewer" }
+ ],
+ "walk": [
+  { "name": "street_low_walkfade_rb", "output": "street_low_walkfade_rb", "note": "the ground fade's rock-band loop written out (GROUND_RB_UNROLL): no loop left" }
+ ],
+ "ground": [
+  { "name": "terrain_low_rot_un", "output": "terrain_low_rot_un", "note": "both loops written out (rock bands, the 24 tubes): no loop left, twice the instructions" },
+  { "name": "terrain_low_rot_nt", "output": "terrain_low_rot_nt", "note": "diagnostic, NOT a program: no tube test at all (what it costs where it never runs)" }
+ ],
+ "terrain": [
+  { "name": "terrain_low_un", "output": "terrain_low_un", "note": "both loops written out (rock bands, the 24 tubes): no loop left, twice the instructions" }
+ ],
+ "tarmac": [
+  { "name": "street_low_tarmac_loop", "output": "street_low_tarmac_loop", "note": "before #642 pixel cost: the lane lines as the game's loop (the default now writes it out)" }
+ ]
+}

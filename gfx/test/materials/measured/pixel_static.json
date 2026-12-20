@@ -1,0 +1,760 @@
+{
+ "_doc": "Static counts of the pixel-cost bench programs (gfx/test/materials/tools/shader_size.py --owned --bench snapshot/bench_eye.json --vertex): SPIR-V instructions after spirv-opt -O, texture reads (all / outside every if and loop / with coordinates from an earlier read), conditional branches, loops, precision (the default statement and the explicit qualifiers); \"game:\" = the Classic programs as the street-level snapshot captured them. The bench page shows them beside its rows.",
+ "game:bldg6qls2": {
+  "lines": 1254,
+  "spirvInstr": 1184,
+  "texOps": 3,
+  "texUnconditional": 3,
+  "texDependent": 0,
+  "branches": 67,
+  "loops": 0,
+  "defaultPrecision": "highp",
+  "highpQualifiers": 63,
+  "mediumpQualifiers": 2,
+  "programs": [
+   "bldg6qls2"
+  ],
+  "vertex": {
+   "lines": 693,
+   "spirvInstr": 187,
+   "texOps": 1,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 5,
+   "loops": 0,
+   "defaultPrecision": "highp",
+   "highpQualifiers": 107,
+   "mediumpQualifiers": 2
+  }
+ },
+ "game:bldg6ql2 (rebuilt)": {
+  "lines": 1264,
+  "spirvInstr": 1438,
+  "texOps": 6,
+  "texUnconditional": 4,
+  "texDependent": 0,
+  "branches": 73,
+  "loops": 1,
+  "defaultPrecision": "highp",
+  "highpQualifiers": 63,
+  "mediumpQualifiers": 2,
+  "programs": [
+   "bldg6ql2 (rebuilt)"
+  ],
+  "vertex": {
+   "lines": 693,
+   "spirvInstr": 187,
+   "texOps": 1,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 5,
+   "loops": 0,
+   "defaultPrecision": "highp",
+   "highpQualifiers": 107,
+   "mediumpQualifiers": 2
+  }
+ },
+ "game:layoutRoad|true|groundFade": {
+  "lines": 1705,
+  "spirvInstr": 1118,
+  "texOps": 2,
+  "texUnconditional": 1,
+  "texDependent": 0,
+  "branches": 45,
+  "loops": 3,
+  "defaultPrecision": "highp",
+  "highpQualifiers": 61,
+  "mediumpQualifiers": 2,
+  "programs": [
+   "layoutRoad|true|groundFade"
+  ],
+  "vertex": {
+   "lines": 680,
+   "spirvInstr": 167,
+   "texOps": 0,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 3,
+   "loops": 0,
+   "defaultPrecision": "highp",
+   "highpQualifiers": 105,
+   "mediumpQualifiers": 2
+  }
+ },
+ "game:layoutRoad|false": {
+  "lines": 1589,
+  "spirvInstr": 280,
+  "texOps": 1,
+  "texUnconditional": 1,
+  "texDependent": 0,
+  "branches": 2,
+  "loops": 0,
+  "defaultPrecision": "highp",
+  "highpQualifiers": 61,
+  "mediumpQualifiers": 2,
+  "programs": [
+   "layoutRoad|false"
+  ],
+  "vertex": {
+   "lines": 678,
+   "spirvInstr": 166,
+   "texOps": 0,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 3,
+   "loops": 0,
+   "defaultPrecision": "highp",
+   "highpQualifiers": 105,
+   "mediumpQualifiers": 2
+  }
+ },
+ "game:sidewalk3-lean|groundFade": {
+  "lines": 1699,
+  "spirvInstr": 659,
+  "texOps": 2,
+  "texUnconditional": 1,
+  "texDependent": 0,
+  "branches": 9,
+  "loops": 1,
+  "defaultPrecision": "highp",
+  "highpQualifiers": 61,
+  "mediumpQualifiers": 2,
+  "programs": [
+   "sidewalk3-lean|groundFade"
+  ],
+  "vertex": {
+   "lines": 680,
+   "spirvInstr": 152,
+   "texOps": 0,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 3,
+   "loops": 0,
+   "defaultPrecision": "highp",
+   "highpQualifiers": 105,
+   "mediumpQualifiers": 2
+  }
+ },
+ "game:layoutGround": {
+  "lines": 1249,
+  "spirvInstr": 852,
+  "texOps": 5,
+  "texUnconditional": 1,
+  "texDependent": 0,
+  "branches": 24,
+  "loops": 2,
+  "defaultPrecision": "highp",
+  "highpQualifiers": 58,
+  "mediumpQualifiers": 2,
+  "programs": [
+   "layoutGround"
+  ],
+  "vertex": {
+   "lines": 691,
+   "spirvInstr": 157,
+   "texOps": 0,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 3,
+   "loops": 0,
+   "defaultPrecision": "highp",
+   "highpQualifiers": 105,
+   "mediumpQualifiers": 2
+  }
+ },
+ "game:terrain3-detail-real-lean": {
+  "lines": 1248,
+  "spirvInstr": 839,
+  "texOps": 5,
+  "texUnconditional": 1,
+  "texDependent": 0,
+  "branches": 24,
+  "loops": 2,
+  "defaultPrecision": "highp",
+  "highpQualifiers": 58,
+  "mediumpQualifiers": 2,
+  "programs": [
+   "terrain3-detail-real-lean"
+  ],
+  "vertex": {
+   "lines": 689,
+   "spirvInstr": 155,
+   "texOps": 0,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 3,
+   "loops": 0,
+   "defaultPrecision": "highp",
+   "highpQualifiers": 105,
+   "mediumpQualifiers": 2
+  }
+ },
+ "game:tarmac4-us-lean|layout3": {
+  "lines": 1691,
+  "spirvInstr": 960,
+  "texOps": 2,
+  "texUnconditional": 1,
+  "texDependent": 0,
+  "branches": 34,
+  "loops": 1,
+  "defaultPrecision": "highp",
+  "highpQualifiers": 63,
+  "mediumpQualifiers": 2,
+  "programs": [
+   "tarmac4-us-lean|layout3"
+  ],
+  "vertex": {
+   "lines": 680,
+   "spirvInstr": 153,
+   "texOps": 0,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 3,
+   "loops": 0,
+   "defaultPrecision": "highp",
+   "highpQualifiers": 105,
+   "mediumpQualifiers": 2
+  }
+ },
+ "building_low": {
+  "lines": 1048,
+  "spirvInstr": 1265,
+  "texOps": 5,
+  "texUnconditional": 5,
+  "texDependent": 0,
+  "branches": 69,
+  "loops": 0,
+  "defaultPrecision": "mediump",
+  "highpQualifiers": 278,
+  "mediumpQualifiers": 0,
+  "programs": [
+   "bldg6qls2"
+  ],
+  "vertex": {
+   "lines": 280,
+   "spirvInstr": 349,
+   "texOps": 2,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 6,
+   "loops": 0,
+   "defaultPrecision": "none",
+   "highpQualifiers": 1,
+   "mediumpQualifiers": 49
+  }
+ },
+ "building_low_dd": {
+  "lines": 1117,
+  "spirvInstr": 1533,
+  "texOps": 8,
+  "texUnconditional": 6,
+  "texDependent": 0,
+  "branches": 75,
+  "loops": 1,
+  "defaultPrecision": "mediump",
+  "highpQualifiers": 314,
+  "mediumpQualifiers": 0,
+  "programs": [
+   "bldg6ql2"
+  ],
+  "vertex": {
+   "lines": 280,
+   "spirvInstr": 354,
+   "texOps": 2,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 6,
+   "loops": 0,
+   "defaultPrecision": "none",
+   "highpQualifiers": 1,
+   "mediumpQualifiers": 49
+  }
+ },
+ "building_low_cu": {
+  "lines": 1044,
+  "spirvInstr": 1264,
+  "texOps": 3,
+  "texUnconditional": 3,
+  "texDependent": 0,
+  "branches": 69,
+  "loops": 0,
+  "defaultPrecision": "mediump",
+  "highpQualifiers": 274,
+  "mediumpQualifiers": 0,
+  "programs": [],
+  "vertex": {
+   "lines": 281,
+   "spirvInstr": 349,
+   "texOps": 2,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 6,
+   "loops": 0,
+   "defaultPrecision": "none",
+   "highpQualifiers": 1,
+   "mediumpQualifiers": 49
+  }
+ },
+ "building_low_dd_cu": {
+  "lines": 1113,
+  "spirvInstr": 1532,
+  "texOps": 6,
+  "texUnconditional": 4,
+  "texDependent": 0,
+  "branches": 75,
+  "loops": 1,
+  "defaultPrecision": "mediump",
+  "highpQualifiers": 310,
+  "mediumpQualifiers": 0,
+  "programs": [],
+  "vertex": {
+   "lines": 281,
+   "spirvInstr": 354,
+   "texOps": 2,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 6,
+   "loops": 0,
+   "defaultPrecision": "none",
+   "highpQualifiers": 1,
+   "mediumpQualifiers": 49
+  }
+ },
+ "terrain_low": {
+  "lines": 458,
+  "spirvInstr": 865,
+  "texOps": 11,
+  "texUnconditional": 1,
+  "texDependent": 0,
+  "branches": 24,
+  "loops": 2,
+  "defaultPrecision": "mediump",
+  "highpQualifiers": 198,
+  "mediumpQualifiers": 0,
+  "programs": [
+   "terrain3-detail-real-lean"
+  ],
+  "vertex": {
+   "lines": 237,
+   "spirvInstr": 259,
+   "texOps": 0,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 3,
+   "loops": 0,
+   "defaultPrecision": "none",
+   "highpQualifiers": 0,
+   "mediumpQualifiers": 48
+  }
+ },
+ "terrain_low_rot": {
+  "lines": 461,
+  "spirvInstr": 878,
+  "texOps": 11,
+  "texUnconditional": 1,
+  "texDependent": 0,
+  "branches": 24,
+  "loops": 2,
+  "defaultPrecision": "mediump",
+  "highpQualifiers": 201,
+  "mediumpQualifiers": 0,
+  "programs": [
+   "layoutGround"
+  ],
+  "vertex": {
+   "lines": 238,
+   "spirvInstr": 261,
+   "texOps": 0,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 3,
+   "loops": 0,
+   "defaultPrecision": "none",
+   "highpQualifiers": 0,
+   "mediumpQualifiers": 48
+  }
+ },
+ "terrain_low_rb": {
+  "lines": 459,
+  "spirvInstr": 945,
+  "texOps": 19,
+  "texUnconditional": 1,
+  "texDependent": 0,
+  "branches": 23,
+  "loops": 1,
+  "defaultPrecision": "mediump",
+  "highpQualifiers": 205,
+  "mediumpQualifiers": 0,
+  "programs": [],
+  "vertex": {
+   "lines": 237,
+   "spirvInstr": 259,
+   "texOps": 0,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 3,
+   "loops": 0,
+   "defaultPrecision": "none",
+   "highpQualifiers": 0,
+   "mediumpQualifiers": 48
+  }
+ },
+ "terrain_low_un": {
+  "lines": 1237,
+  "spirvInstr": 1925,
+  "texOps": 65,
+  "texUnconditional": 1,
+  "texDependent": 0,
+  "branches": 114,
+  "loops": 0,
+  "defaultPrecision": "mediump",
+  "highpQualifiers": 388,
+  "mediumpQualifiers": 0,
+  "programs": [],
+  "vertex": {
+   "lines": 237,
+   "spirvInstr": 259,
+   "texOps": 0,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 3,
+   "loops": 0,
+   "defaultPrecision": "none",
+   "highpQualifiers": 0,
+   "mediumpQualifiers": 48
+  }
+ },
+ "terrain_low_rot_rb": {
+  "lines": 462,
+  "spirvInstr": 958,
+  "texOps": 19,
+  "texUnconditional": 1,
+  "texDependent": 0,
+  "branches": 23,
+  "loops": 1,
+  "defaultPrecision": "mediump",
+  "highpQualifiers": 208,
+  "mediumpQualifiers": 0,
+  "programs": [],
+  "vertex": {
+   "lines": 238,
+   "spirvInstr": 261,
+   "texOps": 0,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 3,
+   "loops": 0,
+   "defaultPrecision": "none",
+   "highpQualifiers": 0,
+   "mediumpQualifiers": 48
+  }
+ },
+ "terrain_low_rot_un": {
+  "lines": 1240,
+  "spirvInstr": 1938,
+  "texOps": 65,
+  "texUnconditional": 1,
+  "texDependent": 0,
+  "branches": 114,
+  "loops": 0,
+  "defaultPrecision": "mediump",
+  "highpQualifiers": 391,
+  "mediumpQualifiers": 0,
+  "programs": [],
+  "vertex": {
+   "lines": 238,
+   "spirvInstr": 261,
+   "texOps": 0,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 3,
+   "loops": 0,
+   "defaultPrecision": "none",
+   "highpQualifiers": 0,
+   "mediumpQualifiers": 48
+  }
+ },
+ "terrain_low_gu": {
+  "lines": 1134,
+  "spirvInstr": 1938,
+  "texOps": 5,
+  "texUnconditional": 1,
+  "texDependent": 0,
+  "branches": 114,
+  "loops": 0,
+  "defaultPrecision": "mediump",
+  "highpQualifiers": 285,
+  "mediumpQualifiers": 0,
+  "programs": [],
+  "vertex": {
+   "lines": 238,
+   "spirvInstr": 259,
+   "texOps": 0,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 3,
+   "loops": 0,
+   "defaultPrecision": "none",
+   "highpQualifiers": 0,
+   "mediumpQualifiers": 48
+  }
+ },
+ "terrain_low_rot_gu": {
+  "lines": 1137,
+  "spirvInstr": 1951,
+  "texOps": 5,
+  "texUnconditional": 1,
+  "texDependent": 0,
+  "branches": 114,
+  "loops": 0,
+  "defaultPrecision": "mediump",
+  "highpQualifiers": 288,
+  "mediumpQualifiers": 0,
+  "programs": [],
+  "vertex": {
+   "lines": 239,
+   "spirvInstr": 261,
+   "texOps": 0,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 3,
+   "loops": 0,
+   "defaultPrecision": "none",
+   "highpQualifiers": 0,
+   "mediumpQualifiers": 48
+  }
+ },
+ "terrain_low_rot_nt": {
+  "lines": 373,
+  "spirvInstr": 779,
+  "texOps": 9,
+  "texUnconditional": 1,
+  "texDependent": 0,
+  "branches": 13,
+  "loops": 1,
+  "defaultPrecision": "mediump",
+  "highpQualifiers": 191,
+  "mediumpQualifiers": 0,
+  "programs": [],
+  "vertex": {
+   "lines": 234,
+   "spirvInstr": 251,
+   "texOps": 0,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 3,
+   "loops": 0,
+   "defaultPrecision": "none",
+   "highpQualifiers": 0,
+   "mediumpQualifiers": 48
+  }
+ },
+ "terrain_low_rot_gl": {
+  "lines": 457,
+  "spirvInstr": 873,
+  "texOps": 5,
+  "texUnconditional": 1,
+  "texDependent": 0,
+  "branches": 24,
+  "loops": 2,
+  "defaultPrecision": "mediump",
+  "highpQualifiers": 197,
+  "mediumpQualifiers": 0,
+  "programs": [],
+  "vertex": {
+   "lines": 239,
+   "spirvInstr": 261,
+   "texOps": 0,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 3,
+   "loops": 0,
+   "defaultPrecision": "none",
+   "highpQualifiers": 0,
+   "mediumpQualifiers": 48
+  }
+ },
+ "street_low_tarmac": {
+  "lines": 641,
+  "spirvInstr": 1072,
+  "texOps": 3,
+  "texUnconditional": 1,
+  "texDependent": 0,
+  "branches": 39,
+  "loops": 0,
+  "defaultPrecision": "mediump",
+  "highpQualifiers": 248,
+  "mediumpQualifiers": 0,
+  "programs": [
+   "tarmac4-us-lean|layout3"
+  ],
+  "vertex": {
+   "lines": 246,
+   "spirvInstr": 250,
+   "texOps": 0,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 3,
+   "loops": 0,
+   "defaultPrecision": "none",
+   "highpQualifiers": 0,
+   "mediumpQualifiers": 48
+  }
+ },
+ "street_low_tarmac_loop": {
+  "lines": 603,
+  "spirvInstr": 1023,
+  "texOps": 3,
+  "texUnconditional": 1,
+  "texDependent": 0,
+  "branches": 36,
+  "loops": 1,
+  "defaultPrecision": "mediump",
+  "highpQualifiers": 242,
+  "mediumpQualifiers": 0,
+  "programs": [],
+  "vertex": {
+   "lines": 246,
+   "spirvInstr": 250,
+   "texOps": 0,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 3,
+   "loops": 0,
+   "defaultPrecision": "none",
+   "highpQualifiers": 0,
+   "mediumpQualifiers": 48
+  }
+ },
+ "street_low_walkfade": {
+  "lines": 348,
+  "spirvInstr": 668,
+  "texOps": 5,
+  "texUnconditional": 1,
+  "texDependent": 0,
+  "branches": 8,
+  "loops": 1,
+  "defaultPrecision": "mediump",
+  "highpQualifiers": 196,
+  "mediumpQualifiers": 0,
+  "programs": [
+   "sidewalk3-lean|groundFade"
+  ],
+  "vertex": {
+   "lines": 246,
+   "spirvInstr": 250,
+   "texOps": 0,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 3,
+   "loops": 0,
+   "defaultPrecision": "none",
+   "highpQualifiers": 0,
+   "mediumpQualifiers": 48
+  }
+ },
+ "street_low_walkfade_rb": {
+  "lines": 349,
+  "spirvInstr": 748,
+  "texOps": 13,
+  "texUnconditional": 1,
+  "texDependent": 0,
+  "branches": 7,
+  "loops": 0,
+  "defaultPrecision": "mediump",
+  "highpQualifiers": 203,
+  "mediumpQualifiers": 0,
+  "programs": [],
+  "vertex": {
+   "lines": 246,
+   "spirvInstr": 250,
+   "texOps": 0,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 3,
+   "loops": 0,
+   "defaultPrecision": "none",
+   "highpQualifiers": 0,
+   "mediumpQualifiers": 48
+  }
+ },
+ "road_low": {
+  "lines": 194,
+  "spirvInstr": 288,
+  "texOps": 1,
+  "texUnconditional": 1,
+  "texDependent": 0,
+  "branches": 1,
+  "loops": 0,
+  "defaultPrecision": "mediump",
+  "highpQualifiers": 111,
+  "mediumpQualifiers": 0,
+  "programs": [
+   "layoutRoad|false"
+  ],
+  "vertex": {
+   "lines": 239,
+   "spirvInstr": 238,
+   "texOps": 0,
+   "texUnconditional": 0,
+   "texDependent": 0,
+   "branches": 3,
+   "loops": 0,
+   "defaultPrecision": "none",
+   "highpQualifiers": 0,
+   "mediumpQualifiers": 48
+  }
+ },
+ "road_low_marks": {
+  "lines": 949,
+  "spirvInstr": 1554,
+  "texOps": 21,
+  "texUnconditional": 1,
+  "texDependent": 0,
+  "branches": 59,
+  "loops": 1,
+  "defaultPrecision": "mediump",
+  "highpQualifiers": 399,
+  "mediumpQualifiers": 0,
+  "programs": [
+   "layoutRoad|true|groundFade"
+  ],
+  "vertex": {
+   "lines": 426,
+   "spirvInstr": 489,
+   "texOps": 12,
+   "texUnconditional": 8,
+   "texDependent": 0,
+   "branches": 12,
+   "loops": 0,
+   "defaultPrecision": "none",
+   "highpQualifiers": 1,
+   "mediumpQualifiers": 72
+  }
+ },
+ "road_low_marks_cand_c": {
+  "lines": 931,
+  "spirvInstr": 1520,
+  "texOps": 21,
+  "texUnconditional": 1,
+  "texDependent": 0,
+  "branches": 58,
+  "loops": 1,
+  "defaultPrecision": "mediump",
+  "highpQualifiers": 393,
+  "mediumpQualifiers": 0,
+  "programs": [],
+  "vertex": {
+   "lines": 376,
+   "spirvInstr": 451,
+   "texOps": 12,
+   "texUnconditional": 8,
+   "texDependent": 0,
+   "branches": 11,
+   "loops": 0,
+   "defaultPrecision": "none",
+   "highpQualifiers": 1,
+   "mediumpQualifiers": 68
+  }
+ }
+}

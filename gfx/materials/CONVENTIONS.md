@@ -216,7 +216,11 @@ matc 1.82 resolves `#include "path"` inside `vertex` / `fragment` blocks itself,
 **matc traps found here:** a template reference (dollar, brace, name, brace) anywhere in a source or an INCLUDED file,
 comments too, that the output was not given makes matc substitute no template at all, and the header then fails to
 parse ("unable to parse pair"). Includes name templates in words only. Also:  a `/*` inside a `//` comment makes matc's include scanner treat the rest of the file as a
-comment, and every later `#include` stays unresolved. The bake script refuses such lines. A `/* */` comment
+comment, and every later `#include` stays unresolved. The bake script refuses such lines. A template given as the
+empty string fails the same way (found adding a parameter to candidates only, #642 pixel cost): to declare a parameter
+in some outputs of a source only, give a template that holds an existing parameter line for every output plus the new
+one for those (`building_low`'s `BLDG_INST_PARAMS`, `terrain_low`'s `TERRAIN_LAYWIN_PARAMS`), so the others' header
+text, and so their programs, stay as they were. A `/* */` comment
 **before** `material {` is a parse error, so file headers are `//` lines. A material name like `t` parses as the
 boolean `true`.
 
@@ -227,6 +231,12 @@ Filament's mobile fragment shaders default to **mediump**. The game's programs a
 starts with `precision highp float; precision highp int;`. Trimming to mediump where it is safe is a measured
 per-pixel optimisation for later (Adreno runs mediump at twice the rate). It is not done here.
 
+What reaches the driver (checked on matc 1.82's `--print`, #642 pixel cost): matc drops the block's `precision` lines,
+starts the shader with `precision mediump float`, and writes `highp` on every value the source computed at highp (278
+qualifiers in `building_low`, none mediump). So the owned programs ARE highp throughout, as Classic's; a mediump trial
+means writing `mediump` on chosen locals (colour maths: `finishColor`, the Lambert sums), never on a variable (the
+earlier failure was a 16-bit varying) or anything fed by world positions or hashes. Not tried yet (tablet-pending).
+
 ## Loops
 
 **Write short loops out by hand.** `road_low`'s markings had the game's two lane-line loops (`for (int k = 1; k < 4;
@@ -234,8 +244,20 @@ k++) { if (float(k) >= per) break; ... }`); with them the program cost 7x the ga
 0.023 ms per full-screen copy of the road layer), even with the loop's branch made unreachable, and 0.030 written
 out as `if (1.0 < per) ...; if (2.0 < per) ...`. The game's program has the same loops and does not pay this, so it
 is something in how the Filament-generated shader reaches the driver (not found). Likewise index vectors with
-constant components (`U.x`, a macro per component), not `U[i]` in a loop. `street_low`'s tarmac still has a loop of
-this kind: measure it before G1.
+constant components (`U.x`, a macro per component), not `U[i]` in a loop.
+
+Measured again on the pixel-cost bench (#642, Mac, full-screen copies of real surfaces against Classic's own program):
+**any loop left in an owned program costs about 10x on the Mac, whatever the loop does and whether it runs at all.**
+`terrain_low_rot` (the layout ground: the 24 tubes' loop, which never runs where there are no tunnels, and the 9 rock
+bands' loop, which returns early in New York) 13x Classic; without the tube test at all (a diagnostic, rock-band loop
+kept) still 14.6x; the rock-band loop alone written out no better; both written out 2.6x. `street_low_tarmac`'s
+3-step lane-line loop 12x; written out 1.6x (now the default: the same lines in the same order, an exact rewrite).
+Classic's programs, the same GLSL loops through three, pay nothing. matc's output writes some loops in a form with the
+increment inside the body (`for (int i = 1; i < 10; )`), but the tube loop comes out canonical and costs the same, so
+the form alone does not explain it. **Tablet-pending**: the loops were never timed on the Adreno 619 (the written-out
+terrain is twice the instructions: 1938 against 878, 65 static texture reads against 11, almost all inside branches
+that do not run; on that GPU bigger shaders cost even where the code is skipped). The bench's `_un` (written out),
+`_rb` (rock bands only) and `_tarmac_loop` (the old loop) rows decide it there.
 
 ## Variants
 
@@ -295,6 +317,48 @@ Custom values in vec4 slots at Low / Medium+ (survey for #642). Problem notes ar
 | plane skin chain | up to about 8 | **done at Low** (`vehicle_low`, #642 P6 / P6b): 5 variables + uv0 / uv1, the parts' poses in a part table; sheen, the boats' relief and the gear struts' clip plane (`vehicle_low_clip`, only the clipped struts) in P6b |
 | water | 1 | **done at Low** (`water_low` and its shore / vdepth / reef outputs, #642 P5b): 1 variable (the unlifted world position + depth); fog per pixel, as the game's Low water. Rain, snow (`precip_low`), streams (`stream_low`), waterfalls (`fall_low`): 2-3 |
 | sky (Low dome, table bake) | 2 / - | **done at Low** (`sky_low`: 2 variables; `sky_lut`: none). Medium+ dome and the view from space not ported |
+
+## Pixel cost at street level (#642): what is cheap and what is not
+
+Measured with the pixel-cost bench (`gfx/test/bench_globals.html`, its default suite; `gfx/test/README.md`): per
+surface, one real triangle of the street-level snapshot extended over the screen, Classic's real program (its GLSL,
+uniform values and textures) against the owned outputs on the core. Static counts: `shader_size.py` (SPIR-V after
+spirv-opt; texture reads all / outside every branch; `gfx/test/materials/measured/pixel_static.json`). Mac numbers
+(M1 Pro, 1300x913) understate or distort the tablet's; the tablet run decides (`serve.py --bench pixels`).
+
+| Surface | Classic program: frag instr, tex reads (unconditional), loops | Owned default: the same | Mac, owned / Classic per copy |
+|---|---|---|---|
+| floor (a constant colour) | - | - | 0.95-2.5 over four runs (0.0035-0.0086 ms a copy: inconclusive at this size; at most about 0.005 ms) |
+| facade (`building_low`) | 1184, 3 (3), 0 | 1265, 5 (5), 0 | 1.45-1.52 |
+| facade cut-out / damage (`building_low_dd`, Classic rebuilt) | 1438, 6 (4), 1 | 1533, 8 (6), 1 | 1.04 (both about 18x the solid facade on the Mac: its loop) |
+| tarmac with markings (`road_low_marks`, form d) | 1118, 2 (1), 3 | 1554, 21 (1), 1 | 1.31-1.33 (form c 1.32-1.39) |
+| tarmac, no markings (`road_low`) | 280, 1 (1), 0 | 288, 1 (1), 0 | 1.62-1.72 |
+| pavement (`street_low_walkfade`) | 659, 2 (1), 1 | 668, 5 (1), 1 | 1.26-1.33 |
+| layout ground (`terrain_low_rot`) | 852, 5 (1), 2 | 878, 11 (1), 2 | **13-15** (both loops written out: 2.6-2.8) |
+| terrain (`terrain_low`) | 839, 5 (1), 2 | 865, 11 (1), 2 | **13-15** (written out: 2.7-2.9) |
+| town tarmac (`street_low_tarmac`) | 960, 2 (1), 1 | 1023 -> 1072, 3 (1), 1 -> 0 | **12-13 -> 1.57-1.60** (lane loop written out, now the default) |
+
+Owned programs read more textures than Classic's because Classic's uniform arrays became data tables (`codes`,
+`gTables`, `layBits`, `roadRec`); almost all the extra reads sit inside branches. Precision is highp in both (see
+"Precision"). Vertex stage: Classic 150-190 instructions, owned 240-490 (fog per vertex in both; the owned ones also
+fetch the road records, 12 reads, or the facade words, 2): no per-pixel cost.
+
+- **Loops: by far the largest per-pixel cost on the Mac** ("Loops" above). Tablet-pending.
+- **Texture tables against uniform arrays: small.** `building_low_cu` (uRect / uCP from a uniform array, 2 reads a pixel
+  fewer) and the terrain's `_gl` / `_gu` (tubes and rock bands from a uniform array) change nothing on the Mac. On the
+  tablet the globals bench saw about 0.1 ms per full-screen copy per read; these rows decide it there.
+- **Anisotropy: the cut walls drew at 8x in New** (`src/gfx/layers/buildings.js`), Classic at Low clamps every texture
+  to 2x (`src/aniso.js`). Now 2x at Low, as Classic: the picture moves towards Classic's (the bench's MAD 0.33 -> 0.09).
+  On the Mac no faster (the slant of the bench view is mild); at street level on the tablet the cut walls are seen at
+  grazing angles, where 8x is up to 4x the lookups. Every owned sampler at Low should be capped the same (the core's
+  `samplerLimits` exists; nothing calls it): the sky's moon (4x) is the one other over 2x.
+- **Roads, forms c against d**: within 5% of each other on the Mac on both kinds of triangle (d's no-read triangles and
+  the ones whose nearest mouth changes). Tablet-pending.
+- **What is left on loop-free surfaces (facade, roads, pavement: 1.3-1.7x on the Mac) is not explained.** Hardly the
+  pipeline (the floor row: at most about 0.005 ms of the 0.009-0.01 ms gap a copy), not texture reads (the uniform-array rows), not CPU (under 1 microsecond a copy). The
+  candidates: matc's code generation (the same maths, re-expressed by spirv-opt / spirv-cross: more instructions on
+  the facade, 1265 against 1184), interpolated values (owned: every value highp, Filament's built-ins too), or the
+  Mac's driver. A mediump trial (colour maths only, never a variable) is the next experiment; tablet-pending.
 
 ## Roads: what a road layer's build side emits (`road_low`)
 

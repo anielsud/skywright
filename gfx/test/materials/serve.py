@@ -3,9 +3,12 @@
 
   python3 gfx/test/materials/serve.py                       (127.0.0.1:8920, this machine only)
   python3 gfx/test/materials/serve.py --bind 0.0.0.0        (the LAN: open http://<this Mac's IP>:8920/gfx/test/materials/ on the tablet)
-  python3 gfx/test/materials/serve.py --bench globals       (the globals bench, gfx/test/bench_globals.html, for a tablet: the
-                                                            LAN, port 8080 (else 9000), and the bench at the root URL, so
-                                                            the address to type is just http://<this Mac's IP>:8080)
+  python3 gfx/test/materials/serve.py --bench pixels        (the per-surface pixel-cost bench, gfx/test/bench_globals.html's
+                                                            default suite, for a tablet: the LAN, port 8080 (else 9000),
+                                                            and the bench at the root URL, so the address to type is just
+                                                            http://<this Mac's IP>:8080/ ; needs snapshot/bench_eye.json:
+                                                            gfx/test/materials/tools/bench_surfaces.py)
+  python3 gfx/test/materials/serve.py --bench globals       (the globals bench: the same page, ?suite=globals)
 
 GET: static files from the repo root (no caching, so a rerun loads what is on disk). POST ./result (the page's
 gfx/test/materials/result): the JSON body is saved as gfx/test/materials/results/<time>_<device>.json and each screenshot
@@ -18,14 +21,14 @@ ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 OUT = os.path.join(HERE, 'results')
 
 
-BENCHES = {'globals': '/gfx/test/bench_globals.html'}
+BENCHES = {'pixels': '/gfx/test/bench_globals.html', 'globals': '/gfx/test/bench_globals.html?suite=globals'}
 
 
 class H(http.server.SimpleHTTPRequestHandler):
     root = None  # (--bench: GET / redirects here)
 
     def do_GET(self):
-        if self.root and self.path in ('/', ''):
+        if self.root and self.path.split('?')[0] in ('/', ''):
             self.send_response(302); self.send_header('Location', self.root); self.send_header('Content-Length', '0'); self.end_headers(); return
         super().do_GET()
 
@@ -67,6 +70,8 @@ def main():
     ap.add_argument('--bench', choices=sorted(BENCHES), default=None, help='serve that bench at the root URL, on the LAN, port 8080 (else 9000)')
     a = ap.parse_args()
     if a.bench: H.root = BENCHES[a.bench]
+    if a.bench == 'pixels' and not os.path.exists(os.path.join(HERE, 'snapshot', 'bench_eye.json')):
+        raise SystemExit('snapshot/bench_eye.json missing: python3 gfx/test/materials/export_slice.py --poses eye, then tools/road_records.py and tools/bench_surfaces.py')
     bind = a.bind or ('0.0.0.0' if a.bench else '127.0.0.1')
     http.server.ThreadingHTTPServer.allow_reuse_address = not a.bench  # (--bench: a port another server holds is skipped, not shared)
     srv = None

@@ -9,7 +9,17 @@
    satCliff, satWB, satHiR float4; rockK, rockSun, rockRim, rockCliff, rockOpt, rockShd, rockLit, rockVeg,
    rockFace float4. Samplers: satHi (sRGB), gTables (RGBA32F; row 2 = rockBand[0..9], see terrain_low.mat). */
 
+#ifndef GROUND_RB_UNROLL
+#define GROUND_RB_UNROLL 0
+#endif
+#ifndef GTABLES_U
+#define GTABLES_U 0
+#endif
+#if GTABLES_U
+vec4 rockBand(int i) { return materialParams.gTablesU[48 + i]; } /* (terrain_low's GTABLES_U candidates: the rows as a uniform array) */
+#else
 vec4 rockBand(int i) { return texelFetch(materialParams_gTables, ivec2(i, 2), 0); }
+#endif
 
 float rkN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); vec4 h = fract(sin(dot(i, vec2(127.1, 311.7)) + vec4(0.0, 127.1, 311.7, 438.8)) * 43758.5453);
     return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y); }
@@ -28,7 +38,14 @@ vec3 rockBands(vec3 c, vec3 n, highp vec3 p, highp vec3 cam) {
     float streak = smoothstep(0.86 - 0.36 * m, 0.98 - 0.36 * m, n1), rust = smoothstep(0.55, 0.85, m) * smoothstep(0.55, 0.3, n1) * (1.0 - streak);
     float a = rockK.w * max(smoothstep(rockOpt.y, rockOpt.z, st), rockOpt.x * (1.0 - top));
     vec3 b = rockBand(0).rgb;
+#if GROUND_RB_UNROLL
+    /* the bands' loop written out (#642 pixel cost candidate: CONVENTIONS.md "Loops"): the same 9 steps in order */
+#define RB_STEP(i) { vec4 rb = rockBand(i); b = mix(b, rb.rgb, clamp((y - rb.w) * 0.125 + 0.5, 0.0, 1.0)); }
+    RB_STEP(1) RB_STEP(2) RB_STEP(3) RB_STEP(4) RB_STEP(5) RB_STEP(6) RB_STEP(7) RB_STEP(8) RB_STEP(9)
+#undef RB_STEP
+#else
     for (int i = 1; i < 10; i++) { vec4 rb = rockBand(i); b = mix(b, rb.rgb, clamp((y - rb.w) * 0.125 + 0.5, 0.0, 1.0)); }
+#endif
     b *= 1.0 + 0.06 * sin(y * 0.55 + rockFace.z * 5.0 * n1) * (1.0 - rockFace.z * smoothstep(0.75, 0.35, m)) * (1.0 - smoothstep(1.5, 4.0, fw));
     float lb = dot(b, vec3(0.2126, 0.7152, 0.0722));
     c = mix(c, b * clamp(mix(1.0, lc / max(lb, 1e-3), 0.3), 0.75, 1.35), a);
