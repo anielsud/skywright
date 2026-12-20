@@ -114,7 +114,7 @@ def new_family(p):
 
 # (New: the city's meshes in the core now, per vertex layout (src/gfx/layers/buildings.js geo.memN); the wall cut's counts
 # (src/realCity.js CUT_STATS: every writer since the start); the triangles the layer submitted per kind (preTris))
-MEM = """(async () => { const S = window.__sky, c = S.F.world.towns.city, R = c?.core; if (S.gfx.renderer !== 'new' || !R) return null;
+MEM = """(async () => { const S = window.__sky, c = S.F.world.towns?.city, R = c?.core; if (S.gfx.renderer !== 'new' || !R) return null;
   const per = {}; for (const g of R.geos) { const m = g.memN; if (!m || !g.id) continue; const o = (per[m.lay] ||= { geos: 0, v: 0, tris: 0, vBytes: 0, iBytes: 0 }); o.geos++; o.v += g.n; o.tris += m.idx / 3; o.vBytes += m.vBytes; o.iBytes += m.iBytes; }
   const rc = await import(new URL('src/realCity.js', location.href).href), pl = await import(new URL('src/pool.js', location.href).href);
   const jobs = {}; for (const [k, v] of Object.entries(pl.JOBS)) if (v.work) jobs[k] = v.work;
@@ -128,7 +128,7 @@ async def count_pose(cdp, pose, label):
         await cdp.js(f'window.__fcPose.at = null, window.__fcPose.t = {POSES[pose]}, 1')
     await asyncio.sleep(4)
     t = time.time(); m = await cdp.js(f'{COUNT}({json.dumps({'split': ARGS.split})})', timeout=600); m['pose'] = pose; m['label'] = label; m['tall'] = await cdp.js(TALL)
-    m['split'] = await cdp.js("(() => { const S = window.__sky, c = S.F.world.towns.city.core; return S.gfx.renderer === 'new' ? { split: c?.stats?.split ?? null, twins: c?.stats?.twins ?? null, errors: S.gfx.core.loop.gfx.stats().errors } : null; })()")  # (New: the buildings layer's plain / composed split, src/gfx/layers/buildings.js FACADE; the core's errors)
+    m['split'] = await cdp.js("(() => { const S = window.__sky, c = S.F.world.towns?.city?.core; return S.gfx.renderer === 'new' ? { split: c?.stats?.split ?? null, twins: c?.stats?.twins ?? null, errors: S.gfx.core.loop.gfx.stats().errors } : null; })()")  # (New: the buildings layer's plain / composed split, src/gfx/layers/buildings.js FACADE; the core's errors)
     m['mem'] = await cdp.js(MEM)  # (New: the city's meshes in the core per vertex layout, the wall cut's counts, the triangles submitted per kind)
     print(f'  {label}: {len(m["keys"])} keys counted in {time.time() - t:.0f} s', flush=True)
     return m
@@ -153,6 +153,7 @@ async def run_mode(a, mode, origin, ws_url):
         await cdp.wait_for(f'{S}.F && {S}.F.world', 240, 'the flight')
         info = await cdp.js(SETUP, timeout=120)
         assert info['renderer'] == mode, f'asked for {mode}, runs {info["renderer"]}'
+        if a.hide and mode == 'new': await cdp.js(f"(() => {{ for (const id of {json.dumps(a.hide.split(','))}) {S}.gfx.core.layers.show(id, false); return 1; }})()")
         await cdp.wait_for(f'{S}.F.t > 0.5 && !{S}.F.warm', 240, 'flying')
         res = {'mode': mode, 'counts': []}
         if a.early:
@@ -199,6 +200,7 @@ def report(res):
 
 
 async def main(a):
+    CFG['location'] = a.location
     port = free_port(); srv = start_server(port); origin = f'http://127.0.0.1:{port}'
     profile = a.profile or tempfile.mkdtemp(prefix='fragcount-')
     os.makedirs(a.out, exist_ok=True)
@@ -223,6 +225,8 @@ if __name__ == '__main__':
     ap.add_argument('--waste', action='store_true', help="New: count the city writers' triangles by kind and the wasted ones (src/realCity.js WASTE)")
     ap.add_argument('--cut-off', action='store_true', help="New: the walls as before New's wall cut (src/cityBuild.js FACADE_CUT off)")
     ap.add_argument('--poses', default='A,B')
+    ap.add_argument('--hide', default='', help='New: these layers hidden (comma-separated ids: what a layer adds, against a run without --hide)')
+    ap.add_argument('--location', default='nyc', help="the place (default nyc; another place's poses are --at poses: the route is New York's)")
     ap.add_argument('--at', default='', help='poses off the route: NAME=x:y:z:heading (the vehicle held there, level, heading in degrees from north, -z), comma separated; name them in --poses (e.g. --at BR=-4330:120:12500:330 --poses A,B,BR)')
     ap.add_argument('--at-settle', type=float, default=15, help='s the world streams in round an --at pose before it is counted')
     ap.add_argument('--route-times', default='', help='more poses: NAME=SECONDS along the comparison route, comma separated (e.g. C=3,D=60: lower down than A)')

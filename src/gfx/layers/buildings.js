@@ -116,7 +116,7 @@ const zero4 = (a, first, n) => new Uint8Array(n * 4);
 // per geo layout (cityDraw.js LAYOUT): its buffers, each { name: the build side's attribute (null: made here), slot,
 // type, normalized, stride, conv }
 const B = (name, slot, type, stride, conv, normalized = false) => ({ name, slot, type, stride, conv, normalized });
-const CITY = [B('position', 'position', 'i16x4', 8, pad16), B('normal', 'tangents', 'i8x4', 4, tan8, true), B('uv', 'uv0', 'f16x2', 4, asIs(2)),
+export const CITY = [B('position', 'position', 'i16x4', 8, pad16), B('normal', 'tangents', 'i8x4', 4, tan8, true), B('uv', 'uv0', 'f16x2', 4, asIs(2)),
   B('color', 'custom0', 'u8x4', 4, padSh, true), B('atl', 'custom1', 'u8x4', 4, asIs(4)), B('dmg', 'custom2', 'u8x4', 4, dmgRank)];
 const SKY = CITY; /* (#642 facade lean finish: a skyline block's positions int16 as a tall group's, realCity.js skyMesh) */
 const LAYOUTS = {
@@ -126,7 +126,7 @@ const LAYOUTS = {
   unit: [B('position', 'position', 'f32x3', 12, asIs(3)), B('normal', 'tangents', 'i16x4', 8, tan, true), B('uv', 'uv0', 'f32x2', 8, asIs(2)),
     B('fv', 'custom0', 'u8x4', 4, asIs(4)), B('fe', 'custom1', 'f32x2', 8, asIs(2)), B(null, 'custom2', 'u8x4', 4, zero4)],
 };
-const ATTRS = Object.fromEntries(Object.entries(LAYOUTS).map(([k, L]) => [k, L.map((b, i) => ({ slot: b.slot, type: b.type, normalized: b.normalized, buffer: i, offset: 0, stride: b.stride }))]));
+export const ATTRS = Object.fromEntries(Object.entries(LAYOUTS).map(([k, L]) => [k, L.map((b, i) => ({ slot: b.slot, type: b.type, normalized: b.normalized, buffer: i, offset: 0, stride: b.stride }))]));
 const SPLIT = new Set(['city', 'sky']); /* (the layouts drawn by building_low: their records split plain / composed) */
 const layOf = (geo) => geo.layout; /* (its vertex layout: LAYOUTS) */
 
@@ -195,7 +195,7 @@ export function mapRange(ctx, geo, A, N, out) {
 // the values building_low still takes per material instance: its colours and the window lights (buildings.js BLD_U,
 // updateBuildingLights), as three's uniforms carry them in Classic. The frame-wide fog, sun, sky light, exposure and
 // lean-sky values are the core's global slots (frameGlobals.js; building_low.mat and far_city_low.mat are SG_GLOBALS 1)
-function instanceParams(emissiveK, alphaTest) {
+export function instanceParams(emissiveK, alphaTest) {
   return {
     diffuse: ['float3', [1, 1, 1]], emissive: ['float3', [emissiveK, emissiveK, emissiveK]],
     bld: ['float4', [BLD_U.uDay.value, BLD_U.uDark.value, alphaTest, 1]],
@@ -205,25 +205,25 @@ function instanceParams(emissiveK, alphaTest) {
 // facade_lean's (#642 facade lean adopt; facade_lean.mat lean): uDay, uDark, the night factor (emissive), the street-lamp glow on the
 // walls' feet (uProf.x * 0.1 * its fade * the night factor), the window lights
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-function leanParams(nk) {
+export function leanParams(nk) {
   const uDark = BLD_U.uDark.value, P = BLD_U.uProf.value;
   return { lean: ['float4', [BLD_U.uDay.value, uDark, nk, P.x * 0.1 * smooth(0.3, 0.6, uDark) * nk]], uLit: ['float4', BLD_U.uLit.value.toArray()], uProf: ['float4', P.toArray()] };
 }
 /* the lean atlas baked from the packed atlas (leanAtlas.js) into the layer's array and lcodes */
-function leanBake(ctx, A) {
+export function leanBake(ctx, A) {
   const g = ctx.gfx, p = A.packTex.image, t0 = performance.now(), { arr, lc, mips } = leanAtlas(p.data, p.width, codeTable(), NCELL, canvasRows(A.map.image));
   g.textureData(ctx.tLean, arr, { width: LEAN_N, height: LEAN_N, depth: LEAN_CELLS }); g.textureData(ctx.tLc, lc, { width: LEAN_CELLS, height: 2 });
   mips.forEach((m, i) => g.textureData(ctx.tLean, m.data, { level: i + 1, width: m.size, height: m.size, depth: LEAN_CELLS })); /* (its own mips, leanAtlas.js: the windows' contrast kept) */
   ctx.leanMs = (ctx.leanMs || 0) + performance.now() - t0; ctx.leanN = (ctx.leanN || 0) + 1;
 }
 // a parameter sent only when its value changed (seen: the instance's last values, by name)
-function setChanged(g, mi, seen, P) {
+export function setChanged(g, mi, seen, P) {
   let n = 0; for (const k in P) { const [type, v] = P[k], o = seen[k]; if (o && o.length === v.length && o.every((x, i) => x === v[i])) continue; g.setParam(mi, k, type, v); seen[k] = v; n++; }
   return n;
 }
 
 // a canvas's pixels as three uploads a CanvasTexture (flipY: the bottom row first)
-function canvasRows(cv) {
+export function canvasRows(cv) {
   const w = cv.width, h = cv.height, d = cv.getContext('2d').getImageData(0, 0, w, h).data, out = new Uint8Array(w * h * 4), row = w * 4;
   for (let y = 0; y < h; y++) out.set(d.subarray(y * row, (y + 1) * row), (h - 1 - y) * row);
   return out;

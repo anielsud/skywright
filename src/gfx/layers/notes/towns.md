@@ -1,0 +1,81 @@
+# Towns port notes (#642 towns)
+
+From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). The layer module is [`towns.js`](../towns.js): three ids,
+`world.towns.chunks` (the towns' buildings outside a city), `world.towns.rails` (the railways) and `world.towns.river` (the
+canyon's river), all parts of Classic's
+`world.towns.group` (`src/realBuildings.js` RealScenery). Parity needs: [`tools/test/parity_layers/towns.py`](../../../../tools/test/parity_layers/towns.py),
+poses [`towns_poses.json`](../../../../tools/test/parity_layers/towns_poses.json).
+
+## Inventory (Classic, Low)
+
+- **The chunks.** A place with no city (islands, the canyon, Lauterbrunnen) builds every mapped footprint with
+  `buildBuildings` into one `Builder` (src/buildings.js) per 1 km square, one three mesh each, `chunkList` (centre, reach):
+  the buildings within 3.5 km of the start at load, the rest after it (`World.later`, nearest square first). Lauterbrunnen
+  ends with 897 chunks, 2.75 M vertices, 1.37 M triangles (76 within the 4.5 km view at the start pose); islands 27
+  visible, canyon 15. Everything a building has is in its square's mesh, one vertex run per building (destruction.js):
+  walls (facade programs on the street walls: plinths, doors, a chalet's masonry ground floor, shops), roofs (gable, hip,
+  cut to the footprint, flat with a parapet, thatch), fascias, barge boards, ridge caps, steeples, verandas, motel
+  walkways (iron railings), chalet balconies (carved railings), bungalow decks on stilts, piers and jetties. Material:
+  the town building material at Low (`buildingMaterial({ lean: true })`, its solid twin unless the mesh has cut-out
+  cells: `useSolid`), the same 128-px atlas as the city's. Per frame Classic: each chunk shown within `view` (4.5 km at
+  Low) of its centre plus its reach (RealScenery.update); three uploads a chunk the first time it draws it.
+- **What the build side writes later.** `relayout`: a baked layout chunk arriving moves each building standing in it onto
+  its surface (its position run, `addUpdateRange`). `destruction.js setFlag`: a damaged building's dmg bytes.
+- **The railways.** `buildRails` (after the start, World.later): per 2 km square a fine ballast ribbon, a coarse one
+  (every 5th point) and the two steel rails, `railChunks` (Lauterbrunnen 243 meshes, 313k triangles; the canyon 51; New
+  York's lines too). MeshStandardMaterial (ballast 0x4e463e rough; steel 0x8b9097, metalness 0.8), polygon offset, and
+  `layout.clip`: inside a baked layout chunk the layout lays its own rails, so Classic discards these pixels there (a
+  texture of the layout window's bits read per pixel). Shown by distance once the camera has moved 20 m: steel within 600
+  m, ballast within 4 km, the fine ballast within 1.5 km and the coarse past it.
+- **The river** (`buildRivers`, the canyon's Colorado: a ribbon on the downhill surface, one mesh, MeshStandardMaterial with
+  a drifting ripple normal map): `world.towns.river`, `struct_low` with Classic's colour and roughness, lit per vertex. No
+  ripples: a per-pixel normal map is the path `struct_low` leaves out (by look, from the canyon's floor the river is a flat
+  green-blue, Classic's glints and ripples gone: the one thing here that looks worse).
+- **Not this layer's**: the city (`world.towns.city` and its sub-layers), the landmarks and cables (`world.towns.landmarks`),
+  New York's bridges (`world.towns.bridges`), the lakes (`world.water`'s objects).
+
+## How they are drawn
+
+- **The cut on the build side** (src/buildings.js `Builder.cutWall`, switched on per chunk Builder by realBuildings.js
+  `chunk()` in New mode only, `leanCut`: Classic's geometry is unchanged). A wall written with a facade program is written
+  as plain pieces, each with the atlas code its pixels draw in Classic's composed path (building_low.mat): a grid over the
+  wall in (u, y), rows at the program's lines (the ground floor's top, the shade's foot under a band, the band's top, a
+  doorUp door's first floor) and columns at the door's bay and, for shops, every bay; each cell the code Classic picks at
+  its middle: a doorUp door (bay 0, v < 1, over any plinth), the ground floor (bay 0's door, door2 every n-th bay, else the
+  ground code, v rescaled to the ground floor's height or 3 m for a plinth), the band, the upper floors. Tints as Classic's:
+  the ground colour, the band colour, a shop's colour by three-bay group (the lean program's palette, Classic's hash in
+  single precision), the shade under a band as the corners' colour. Neighbouring cells with the same code, v and tint are
+  one quad. So every town triangle is plain-coded and `facade_lean` draws all of them: no composed path, no `_gf`.
+  The cost: +50% vertices against Classic's quads (Lauterbrunnen within 5 km of the start: 595k -> 895k).
+- **The vertex layout** is the city's (`buildings.js` CITY, 28 B a vertex: int16 positions about the piece's middle with
+  1/16 m in the transform, the int8 normal's quaternion, uv halves, colour, atl, dmg), converted from the chunk's three
+  arrays at upload. A chunk is cut into pieces of whole primitives under 65,536 vertices (16-bit indices; the Builder writes
+  each primitive's triangles after its vertices, so a run of the index list spans one vertex range). After the upload the
+  chunk's uv and index arrays are dropped (only the draw side read them); positions, normals, colours, atl and dmg stay
+  (relayout, destruction.js `look` and `setFlag` read and write them).
+- **Two drawables a piece**: its triangles with a cut-out cell (railings, frames: `leanAtlas.js LEAN_CUT`) with
+  `facade_lean_cut` (alpha test), the rest with `facade_lean`, so the discard is only where a railing is. A piece with a
+  damage slot in its dmg bytes draws both with `building_low_dd` (the city's damage path: carving, holes, the fallen top).
+  The lean atlas is the city layer's own pass (`leanAtlas.js`), made again by this layer from the same packed atlas.
+- **In the core, not in JavaScript**: each drawable's box (`DRAW_BOX`) culls it by the frustum and past Classic's view
+  (`far` = RealScenery.view, horizontally from the box), ranks it near-first, and within 250 m of the box the core draws its
+  tiles on their own, nearest first (`DRAW_PARTS`: each drawable's triangles are ordered by 125 m tile at upload). Per frame
+  the layer sends only the window values (when they change) and visibility when the towns are shown or hidden (high up:
+  `World.high`). A chunk is uploaded once the camera is within view + 1 km of it, a 6 MB budget a frame.
+- **Night**: `facade_lean`'s own lit windows, from the game's window values (`BLD_U`, the place's light profile) and the
+  towns' material's emissive (World.update: `windowMats`), the street-lamp glow on the walls' feet.
+- **Rails** (`struct_low`, Classic's colours, roughness and metalness, Classic's polygon offsets): uploaded once within
+  their distance + 1 km; shown by Classic's own rule once the camera has moved 20 m (the fine / coarse swap needs a near
+  bound the core's `far` does not have). Instead of `layout.clip`'s per-pixel discard, each triangle whose middle lies in a
+  chunk the layout window has on is left out of the index, written again when the window's bits change.
+- **A World outlives a flight**: the chunk meshes stay in the core with the towns (`HELD`), a next flight makes only the
+  drawables (their uv and index arrays are gone after the first upload).
+
+## What differs from Classic (by design or not done)
+
+- The lean facade's look, as the city's: windows' glass and lit rooms by flats, no mullion highlights, no interior mapping
+  (Low has none anyway), shop colours another pick of the same palette where the GPU's `sin` differs from JavaScript's
+  single-precision one, no awning stripes, no band moulding profile.
+- Below a building's floor datum (its downhill foot) the ground code's v runs linearly from the wall's foot instead of
+  holding at 0: the plinth's texture is a little stretched there.
+- A rail triangle across a layout chunk's edge is kept or dropped whole (Classic clips per pixel).

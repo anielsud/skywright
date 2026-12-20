@@ -13,6 +13,8 @@ import { roadIndex, setBack, fitBox, footBoxes, inParts, irregular, lazyParts, F
 import { inAirport, KEEP_BUILDING } from './airportGround.js';
 import { pinnedMarina, onMarina } from './marina.js';
 import { standIn } from './standIns.js';
+import { CORE_CITY } from './cityDraw.js';
+import { FACADE_CUT } from './cityBuild.js';
 import { waterMaterial } from './shaders.js';
 import { drawLate, WATER_ORDER } from './drawOrder.js';
 
@@ -407,6 +409,7 @@ export class RealScenery {
     let c = this.chunks.get(k);
     if (!c) {
       this.chunks.set(k, (c = { B: new Builder(), n: 0, x: 0, z: 0 }));
+      c.B.leanCut = CORE_CITY && FACADE_CUT.on; /* (New mode: composed walls written as plain pieces, Builder.cutWall; the layer: src/gfx/layers/towns.js) */
       // High / Ultra: gutters and downpipes (fine 2: no window sills), written into the same builder (so each building's vertices
       // stay one contiguous run for destruction.js, and no extra draw call)
       if (this.w.qBase === 'high') { c.B.det = c.B; c.B.fine = 2; }

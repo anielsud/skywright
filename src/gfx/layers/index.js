@@ -35,6 +35,7 @@ import './space.js'; // (#642 world rest: world.space.sheet, the sea of cloud fr
 import './sites.js'; // (#642 world rest: stuntPark, waterPark, evelJump, world.pad.group, world.marina.group, world.towns.landmarks)
 import './roads.js'; // (#642 world rest: world.roadGroup.ribbons, the road tiles' tarmac, shoulders, pavements, kerbs and paths)
 import './terrain.js'; // (#642 P1: world.terrain, world.patch, world.detail)
+import './towns.js'; // (#642 towns: world.towns.chunks, world.towns.rails, world.towns.river: the towns' buildings outside a city, the railways, the canyon's river)
 import './tiles.js'; // (#642 P1: world.tiles.group, the streamed terrain tiles)
 import './traffic.js'; // (#642 P8: traffic.cars, traffic.signals: the road traffic, its blobs and lights, the signals)
 import './trails.js'; // (#642 P9: F.boatFx.mesh, F.streaks.lines: a boat's wake, the rocket mode's speed streaks)

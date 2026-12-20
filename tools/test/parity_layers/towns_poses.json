@@ -1,0 +1,9 @@
+[
+ {"location": "islands", "name": "isl_air", "at": [5500, -4050], "dist": 1300, "elev": 30, "heading": 20, "noLift": true},
+ {"location": "islands", "name": "isl_roofs", "at": [5712, -4470], "dist": 140, "elev": 45, "heading": 0, "noLift": true},
+ {"location": "lauterbrunnen", "name": "lb_air", "at": [-1900, 900], "dist": 1100, "elev": 32, "heading": 250, "noLift": true},
+ {"location": "lauterbrunnen", "name": "lb_street", "at": [-1560, 790], "dist": 70, "elev": 6, "heading": 300, "noLift": true},
+ {"location": "lauterbrunnen", "name": "lb_church", "at": [-1603, 822], "dist": 45, "elev": 14, "heading": 200, "noLift": true},
+ {"location": "canyon", "name": "can_air", "at": [-6500, -8950], "dist": 1000, "elev": 30, "heading": 0, "noLift": true},
+ {"location": "canyon", "name": "can_street", "at": [-6608, -8630], "dist": 60, "elev": 8, "heading": 45, "noLift": true}
+]

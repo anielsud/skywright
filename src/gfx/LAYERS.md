@@ -277,6 +277,10 @@ What each port learned, and what it left undone, is in [`layers/notes/`](layers/
   the planet in `world.sky` (#642 world rest): a streamed build side's ribbons by material, a pavement's two draw
   distances over one mesh, a generic site layer picking an output per mesh from its three material, a LOD at its
   nearest level, an output swapped in only while its state needs it (the space view).
+- [`towns.md`](layers/notes/towns.md): `world.towns.chunks`, `world.towns.rails`, `world.towns.river` (#642 towns): the towns' buildings outside a
+  city through the city's lean facade (composed walls cut into plain pieces on the build side, `Builder.cutWall`), a
+  chunk's mesh in 16-bit pieces with the city's vertex layout, meshes kept with the World, the railways' layout clip per
+  triangle instead of per pixel.
 - [`flora.md`](layers/notes/flora.md): `world.flora.group`, `canopy` (P4): a build side writing into plain stand-ins,
   an offscreen capture (two views, the per-view global slot 3), `uploadImage` after a flush, testing streamed layers.
 

@@ -71,6 +71,7 @@ every one also met them in the all-together shots wherever those passed.
 | `world.roadGroup.ribbons`, `airport.road` | world rest | ported (#642 world rest, [notes](layers/notes/world-rest.md)): the road tiles' tarmac and markings, decks' carriageway, shoulders, pavements and kerbs, paths and plazas, the skirts off a city; the airport's landside road | nyc (quick sweep: 0.000-0.004 alone), islands, Lauterbrunnen (0.002 alone at the airfield); off the sweep poses by parity.py (below) |
 | `stuntPark`, `waterPark`, `evelJump`, `evelJump-chute`, `world.pad.group`, `world.marina.group`, `world.towns.landmarks` | world rest | ported (#642 world rest): the sites, the Statue of Liberty, Lauterbrunnen's cable-car cables (not the stunt parks' additive pool glow; the statue at its nearest level) | all four (alone, by parity.py at poses of their own, below) |
 | `world.space.sheet` | world rest | ported (#642 world rest): the sea of cloud from above | islands at 40 km: 0.22 / 0.69% looking down (fails the 0.5%); at a low angle 4.3 / 14% (Classic's coarse ground map next to the local world not baked) |
+| `world.towns.chunks`, `world.towns.rails`, `world.towns.river` | towns | ported (#642 towns, [notes](layers/notes/towns.md)): the towns' buildings outside a city (walls cut into plain pieces for `facade_lean`, roofs, steeples, porches, balconies, piers), the railways (`struct_low`, the layout's clip per triangle), the canyon's river (`struct_low`: no ripples) | islands, Lauterbrunnen, canyon (by parity.py at poses of their own and by pictures, below); the railways NYC too |
 | `dev.grid` | T1 | development aid (not in the sweep) | |
 
 ## Results of the sweep
@@ -180,18 +181,57 @@ nothing for them at Low:
 
 | Owner | What | Maps |
 |---|---|---|
-| `world.towns.group` (the towns' own buildings) | the buildings of the places' towns outside a city (Bora Bora's, the canyon's villages, Lauterbrunnen's: town building meshes, 27-92 meshes, 10k-336k triangles in the dump): the buildings' port's | islands, canyon, Lauterbrunnen |
 | `misc_Object3D` | an empty group (no meshes) | all |
 | `world.deck2`, `world.shoreWater`, `world.layout.cliffGroup`, `traffic.vehicles`, `F.traffic.group` | listed but drawn: by `world.deck`, `world.water` (the shore: parity 'objects'), `world.layout.group` (the cliff chunks: 'objects'), the traffic and air/water layers (parts) | all |
 
-Ranked by what a player sees: the towns' buildings (the buildings' port); nothing else static (the effects and destruction:
-#642 P9, `fx.smoke` / `fx.fire` the particle pools the dump before it showed as `misc_Mesh`). The owner dump that says so, per map: `python3 tools/gfx/ownerdump.py --out DIR` (a Classic
+Nothing static is left at Low (the owner dump after #642 towns: no owner left on any of the four maps): the towns' buildings
+outside a city, the railways and the canyon's river, the last of `world.towns.group`, are `world.towns.chunks`,
+`world.towns.rails` and `world.towns.river` since #642 towns (below; the effects and destruction: #642 P9, `fx.smoke` /
+`fx.fire` the particle pools the dump before it showed as `misc_Mesh`). The owner dump that says so, per map: `python3 tools/gfx/ownerdump.py --out DIR` (a Classic
 flight at Low per map: every top-level owner with drawn meshes no layer, part spec or 'objects' spec covers, its
 triangles and its share of a 320 x 180 render; give a pose high up and cloud to count the space view's owners).
 
 Also unported, not separate owners: the cabin night lamps (vehicle.md), the astronaut's transparent slots if any remain
 (people.md), the from-space fog of clouds and decks, the stunt parks' additive pool glow at night and the sky table's
 ground-map rows (world-rest.md), Medium and above.
+
+## The towns outside a city (#642 towns, 2026-12-20)
+
+The last static owner at Low: the towns' buildings outside a city (islands, the canyon, Lauterbrunnen), the railways and the
+canyon's river of `world.towns.group`, now `world.towns.chunks`, `world.towns.rails` and `world.towns.river`
+([notes](layers/notes/towns.md)). The river is lit per vertex with Classic's colour and roughness: its ripples (a drifting
+normal map per pixel) are not drawn, the one visible loss. Walls, roofs (their
+colours), fascias, ridge caps, steeples, verandas, balconies and their railings, motel walkways, bungalow decks and piers:
+everything the town Builder writes. Composed walls are cut into plain pieces on the build side in New only
+(`Builder.cutWall`: plinth, door, ground floor, band, shop bays, upper floors), so `facade_lean` draws all of them (its cut-out
+cells with `facade_lean_cut`, a damaged piece with `building_low_dd`); no new material output. The railways draw with
+`struct_low`. Pictures (Classic | New before | New after at noon, dusk and night) and crops: the PR.
+
+- **Parity** (`parity.py tools/test/parity_layers/towns_poses.json --layers world.towns.chunks,world.towns.rails --later`, noon,
+  Classic restricted to the two): islands from the air 0.079 / 0.28% (pass), roofs 0.768 / 2.12%; Lauterbrunnen from the air
+  0.742 / 2.64%, the main street 4.00 / 9.70%, the church 2.15 / 5.76%; canyon from the air 0.190 / 0.66%, its street 1.11 /
+  3.17%. Classic against Classic 0.000 / 0.00% at all seven. Like the city's (street 12.6 / 36.6%), the walls differ by design
+  (`facade_lean`: the windows' panes, mullions and frames, lit flats, shop colours); the difference pictures show only window
+  detail, frame edges and the plinths' top lines, no missing or extra geometry. Judge them by the pictures, not the
+  thresholds (left as they are).
+- **Fragments a pixel** (`fragcount.py --location ... --at`, 1920 x 934, New with the towns / New with them hidden / Classic
+  restricted to New's layers): Lauterbrunnen from the air (`LA=-2700:700:900:90`) 2.134 / 2.052 / 2.304, over the main street
+  at 40 m (`LS=-1560:610:790:300`) 1.580 / 1.427 / 1.727; islands, the marina village from the air (`IA=5000:60:-3400:120`)
+  1.429 / 1.383 / 1.437, at 25 m (`IS=5300:30:-3700:90`) 1.417 / 1.348 / 1.407. The town walls alone: New 0.351 / 0.613 /
+  0.256 / 0.292 against Classic's 0.382 / 0.651 / 0.259 / 0.308 (the tiles drawn near-first, `DRAW_PARTS`). A vehicle held at
+  street height crashes into the buildings (their pieces then draw with `building_low_dd`): count from above the roofs.
+- **Draws and triangles after culling** (the towns shown against hidden, New): Lauterbrunnen air +44 draws, +223k triangles,
+  street +92, +192k; islands air +28, +102k, by a wall +34, +56k; canyon air +24, +25k, street +39, +17k.
+- **Memory** (GPU: the towns' meshes in the core, within view + 1 km; Classic: its chunks within view, 31 B a vertex as three
+  uploads them; JS: every chunk's arrays): Lauterbrunnen 32.7 MB (1.05 M vertices, 527k triangles) + rails 1.8 MB against
+  Classic's 22-23 MB; JS 120 MB against Classic's 94 MB (the cut's extra vertices in the 780 chunks built but not yet in
+  reach). Islands 14.7 MB against 10.8-11.4; JS 11.7 against 14.5. Canyon 1.8 + 0.3 MB against 1.6; JS 1.8 against 2.4. The
+  cut costs +50% vertices against Classic's quads (Lauterbrunnen within 5 km: 595k -> 895k); a vertex is 28 B (the city's
+  layout) against three's 31; a chunk's uv and index arrays are dropped once uploaded.
+- **CPU** (4x throttle, the two layers' stream + update, a page frame, Lauterbrunnen at rest): 0.21-0.30 ms; the page's JS a
+  frame with them shown against hidden within the load's noise (p50 14.0-15.7 ms both ways, load 10-14).
+- **Every tier**: New made at Low, Medium, High and Ultra on all four maps: both layers made at every one (Medium up: the same
+  three failures as main, `world.airportLOD`, `world.radar`, `world.flora.group`).
 
 ## The rest of the static world (#642 world rest, 2026-12-20)
 
