@@ -89,9 +89,26 @@ Parity pins: [`tools/test/parity_layers/vehicle.py`](../../../../tools/test/pari
 - **The lamps were never larger or whiter in New**: the first port's "larger and whiter in daylight" was the clock
   (Classic shot mid-strobe, New between flashes, and the beacon the other way round). Pinned, the Kestrel chase view
   matches at a flash-off moment (0.0016 / 255) and mid-flash (0.006 / 255).
-- **Merged livery parts with no `livPos`:** the port reads zeros for it, as GL's default does in Classic's batch. P6 took
-  the missing Kestrel fuselage stripe for a batching bug; P6b's check (Classic, the q34 view, batched against
-  `unbatchAircraft`) shows no stripe either way, so it is not acBatch.js's doing at that view.
+- **Merged livery parts with no `livPos` (#642 vehicle looks: fixed in New).** The flight's draw-call merge
+  (planeDetail.js `mergeStatic` -> partDetail.js `norm`, which keeps only its `KEEP` attributes) drops `livPos` from every
+  liveried skin, so in flight every livery layer on a merged skin read (0, 0, 0) and painted nothing: the Kestrel's swoosh,
+  wing tips and fin number, the Centipede's title, eye, belly band and checkers, the Dune Buggy's flames and number. Classic's
+  flight loses them the same way (P6b's "no stripe either way"); not changed here (Classic's picture). New's `build` now
+  makes `livPos` for such a batch from each part's batch matrix (its pose relative to the root as the batch is made, i.e.
+  what applyLivery wrote). Adding `livPos` to partDetail.js `KEEP` would fix Classic too (one word; it changes Classic's flight).
+- **Cabin linings and the skin's turned-in copy (fixed in New).** interior.js gives a skin cut open by a cabin its triangles
+  again turned in, coincident with the cabin's BackSide lining (vehicleParts.js heliIn, cabIn2, capsuleIn). Either can win
+  the depth tie: three draws the lower material id first, and ids depend on what was loaded before, so Classic's Dragonfly
+  body is red in one session and grey in another (its studio picture often grey). New drew the lining last: grey in the
+  hangar, the tunnel, the pictures and flight. A BackSide opaque instance now gets a polygon offset (1, 4) and always loses:
+  red with its RESCUE titles. Batches are also made in three's order (material id).
+- **The Dragonfly cockpit residual (#703's +14 / 255 on the canopy frame inside):** after the lining fix, at #703's pose
+  (islands, 10 h, the seat looking left 1.9 rad and down 0.55) it is the other way and small: the frame is ~10 / 255 darker
+  red in New on 1.4% of the frame (mad 0.77). Judged a tone difference; not chased further.
+- **The hangar's crew after a vehicle change (fixed, people.js).** The hangar crew layer's root is the design group, the same
+  object whatever is loaded; a vehicle with as many crew meshes as the last kept the last one's figures (their meshes still
+  have parents: their old parts). The Viper showed no pilot, the Tempest and Hornet after it a pilot standing on the wing.
+  `stale` now also asks that each figure is still under the root, and one figure is checked every frame.
 - **Residual, not found:** in the Dragonfly's cockpit view the cabin-lit interior (seats, floor, the canopy frame inside)
   is 4-7 / 255 brighter in New (2.5% of pixels over 8 / 255). Hiding every blended part on both sides leaves it as it
   is, so it is not the glass; the panel's emissive screens match, so it is the lighting of cabin-lit parts (cabin light

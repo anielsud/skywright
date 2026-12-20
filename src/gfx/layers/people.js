@@ -149,7 +149,10 @@ class Figures {
     set('heatA', [f?.x ?? 0, f?.y ?? 0, f?.z ?? 1, U.uHeatLen?.value ?? 1]); set('heatB', [ax?.x ?? 0, ax?.y ?? 0, ax?.z ?? 1, U.uHeatC?.value ?? 0]); set('heatC', [no?.x ?? 0, no?.y ?? 0, no?.z ?? 0, U.uHeatAmb?.value ?? 0]);
   }
   // a mesh that changed under us (another geometry's attributes: the cabin bake replaced them; a geometry not one of the levels)
-  stale() { return this.items.some((it) => !it.m.parent || it.m.geometry.attributes.position !== it.pos || (it.d.levels.indexOf(it.m.geometry) < 0)); }
+  /* (root: a mesh no longer under it is stale too. The hangar's root is its design group, the same object whatever is loaded:
+     a vehicle loaded with as many crew meshes as the last one kept the last one's figures, which still have parents (their old
+     parts), so the Viper showed no pilot and the Tempest after it a pilot standing on its wing) */
+  stale(root) { return this.items.some((it) => !it.m.parent || !under(it.m, root) || it.m.geometry.attributes.position !== it.pos || (it.d.levels.indexOf(it.m.geometry) < 0)); }
   drop() {
     const ctx = this.ctx, g = ctx.gfx, own = ctx.own, rm = (list, id) => { const i = list.indexOf(id); if (i >= 0) list.splice(i, 1); };
     for (const it of this.items) { g.destroyDrawable(it.dr); rm(own.drawable, it.dr); }
@@ -165,6 +168,7 @@ function figureMeshes(root, inCrew) {
   root?.traverse((o) => { if (!o.isSkinnedMesh || !(inCrew ? inCrew(o) : true)) return; if (!Array.isArray(o.material) && ((OPAQUE.has(o.material.name) && !o.material.transparent) || BLENDED.has(o.material.name))) out.push(o); else left.push(o); });
   return { out, left };
 }
+const under = (o, root) => { for (; o; o = o.parent) if (o === root) return true; return false; };
 const inCrewOf = (root) => (o) => { for (let p = o.parent; p && p !== root.parent; p = p.parent) if (p.name === 'crew' || p.userData?.crewRig) return true; return !!o.userData?.crew; };
 
 function figureLayer(id, rootOf, { lod = null, views = ['flight'] } = {}) {
@@ -175,7 +179,8 @@ function figureLayer(id, rootOf, { lod = null, views = ['flight'] } = {}) {
       const t0 = performance.now(), F = ctx.flight, root = rootOf(F, ctx);
       lod?.(F, camera, ctx); /* (three ran this while drawing: isLOD objects' update(camera)) */
       if (PEOPLE_STATS.rebuild?.[id]) { PEOPLE_STATS.rebuild[id] = false; ctx.root = undefined; } /* (tools: make the figures again from their geometry now) */
-      if (root !== ctx.root || (ctx.set && (ctx.n++ % 15 === 0) && (ctx.set.stale() || ctx.count !== figureMeshes(root, inCrewOf(root)).out.length))) {
+      const gone = !!(ctx.set?.items.length && !under(ctx.set.items[0].m, root)); /* (every frame: one figure's parents, a few steps) */
+      if (root !== ctx.root || gone || (ctx.set && (ctx.n++ % 15 === 0) && (ctx.set.stale(root) || ctx.count !== figureMeshes(root, inCrewOf(root)).out.length))) {
         ctx.set?.drop(); ctx.set = null; ctx.root = root;
         if (root) { const fs = new Figures(ctx), M = figureMeshes(root, inCrewOf(root)); for (const m of M.out) fs.add(m, matOf(ctx, m)); ctx.set = fs; ctx.count = M.out.length; ctx.left = M.left.map((m) => m.material.name); }
       }
