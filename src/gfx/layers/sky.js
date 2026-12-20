@@ -94,9 +94,7 @@ registerLayer({
     }
     spaceParams(S, g, true);
     S.dome = ctx.drawable({ mesh: dome, mi: S.mi, culling: false }); S.domeMi = S.mi;
-    /* (the space program drawn once off screen at the start, so the first climb past 5 km does not stall on its compile:
-       its dome's clip transform all zeros, every vertex at one point, no pixel) */
-    S.warm = { d: g.createDrawable({ mesh: dome, mi: S.miSpace, culling: false, layers: BITS.world }), left: 3 };
+    /* (the space program is in OUTPUTS: warm-drawn at the loading screen, so the first climb past 5 km does not stall) */
   },
 
   update(ctx, { camera }) {
@@ -143,7 +141,6 @@ registerLayer({
     S.bakeN = A.bakeN;
     const lut = highUp ? S.high : S.ground;
     if (S.domeLut !== lut) { S.domeLut = lut; SKY_TABLE.tex = lut.tex; for (const m of [S.mi, S.miSpace]) g.setTexture(m, 'skyLUT', lut.tex, SAMPLER.make({ wrapS: 'repeat' })); }
-    if (S.warm && g.stats().rendered && --S.warm.left <= 0) { g.destroyDrawable(S.warm.d); S.warm = null; }
     // the dome: the Classic sky material's values, as the World left them this frame; from high up the space program
     const U = S.world.sky.material.uniforms, M = MOON_U, P = (S.P ||= cachedParams(g)); /* (only what changed) */
     const space = U.space.value > 0.001, mi = space ? S.miSpace : S.mi;
@@ -169,7 +166,7 @@ registerLayer({
   dispose(ctx) {
     const S = ctx.sky; if (!S) return;
     S.disposed = true; SKY_TABLE.onDrop?.(); SKY_TABLE.onDrop = null; SKY_TABLE.tex = 0;
-    if (S.warm) ctx.gfx.destroyDrawable(S.warm.d); S.kit?.forget(S.miSpace); S.kit?.release();
+    S.kit?.forget(S.miSpace); S.kit?.release();
     for (const T of [S.ground, S.high]) if (T) { if (T.quad) ctx.gfx.destroyDrawable(T.quad); ctx.gfx.destroyView(T.view); ctx.gfx.destroyTarget(T.target); }
   },
 });
