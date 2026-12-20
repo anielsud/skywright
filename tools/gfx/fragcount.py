@@ -84,6 +84,7 @@ GROUPS = {
     'traffic': ['traffic.cars', 'traffic.signals', 'traffic.balloons', 'traffic.pattern', 'traffic.heli', 'traffic.birds', 'traffic.boats', 'world.crowd.group', 'world.crowd.fallers', 'walker'],
     'vehicle': ['F.ac.root', 'F.ac.crew'],
     'water_sky': ['world.water', 'world.sky', 'world.clouds.mesh', 'world.deck', 'world.rain', 'world.snow', 'world.streams.group', 'world.falls.group'],
+    'effects': ['fx.smoke', 'fx.fire', 'world.destruct.group', 'F.sonic.vapour', 'F.sonic.plasma', 'F.sonic.ringWarm', 'F.nav'],  # (#642 P9: particles, debris, sonic, landing lights)
 }
 FAM = {o: g for g, L in GROUPS.items() for o in L}
 FAM.update({'world.towns.group': 'city', 'F.traffic.group': 'traffic'})  # (Classic's owners for those layers)

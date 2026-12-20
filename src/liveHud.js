@@ -105,6 +105,11 @@ void main() {
 // the same geometry and material, placed where the real one is; the real one moved to a layer the camera skips)
 const OV = { mesh: null, t: 0, proxy: null, scene: new THREE.Scene() };
 const OV_LAYER = 31;
+// is this HUD seen from the cockpit (drawn after the tone mapping, as renderHudOverlay draws it)? The New renderer's HUD
+// layer asks (src/gfx/layers/hud.js, #642 P9): it never runs renderHudOverlay, so the mesh's layer alone does not say
+export const hudOverlayOn = (m) => OV.mesh === m && performance.now() - OV.t <= 300;
+export const HUD_GREEN_OUT = GREEN_OUT; // (the overlay's green, display-referred)
+export const HUD_AZ = AZ, HUD_EL0 = EL0, HUD_EL = EL, HUD_LADW = LADW;
 export function renderHudOverlay(renderer, camera, target) {
   const m = OV.mesh; if (!m) return;
   if (performance.now() - OV.t > 300 || !m.parent) { m.layers.set(0); OV.mesh = null; return; } // (left the cockpit: back in the scene)

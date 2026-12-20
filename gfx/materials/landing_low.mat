@@ -1,0 +1,89 @@
+// landing_low.mat: the player's landing lights at night at Low (#642 P9): the faint beams in the air in front of each
+// landing lamp (src/navLights.js BEAM_VS / BEAM_FS) and the pool the landing light throws on the ground (navLights.js's
+// SpotLight, which Classic adds to every lit program after dark). Layer: src/gfx/layers/lights.js.
+// Outputs (materials.json):
+//   landing_beam_low  the beam: three's AdditiveBlending (SRC_ALPHA, ONE: alpha 1 here, Filament's add), then three's
+//                     tone mapping and sRGB encoding as the ShaderMaterial includes them; no fog (fog: false)
+//   landing_pool_low  the ground pool, a VISUAL TRADE: Classic lights every lit surface with the spot; New draws one
+//                     flat decal on the ground under the spot's cone (from where its lower edge meets the ground to
+//                     where its axis does), added (Filament's add): the spot's light on a ground of albedo POOL_ALBEDO,
+//                     per pixel from the cone, the distance falloff (three's: d^-decay, cut off at `distance`) and the
+//                     flat ground's N.L, through the tone curve and the sRGB encoding. It lights only the ground under
+//                     the decal (runways, streets, terrain; not walls or vehicles), whatever their own colour. No
+//                     texture, no branch.
+// VERTEX ATTRIBUTES: position -> POSITION (FLOAT3), uv -> UV0 (FLOAT2), normal -> CUSTOM0 (FLOAT3, object space)
+// VARIABLES: beam 1 (x the beam's length fraction, y |n.v|, z the forward-scatter phase); pool 0
+// PARAMETERS: beam float4 (rgb the lamp's colour, a k: navLights.js's intensity); spotP float4 (xyz the spot's world
+//   position, w intensity); spotD float4 (xyz its direction, w distance); spotC float4 (x cos of the cone's angle, y cos
+//   of its inner edge (penumbra), z decay, w -); spotCol float3; gGlobals (SG_GLOBALS 1: exposure, sky light)
+
+material {
+    name : landing_low,
+    shadingModel : unlit,
+    ${LANDING_BLEND}
+    depthWrite : false,
+    depthCulling : true,
+    culling : none,
+    doubleSided : true,
+    vertexDomain : object,
+    flipUV : false,
+    requires : [ uv0, custom0 ],
+    variables : [
+        { name : vB, precision : high }
+    ],
+    parameters : [
+        { type : float4, name : beam, precision : high },
+        { type : float4, name : spotP, precision : high },
+        { type : float4, name : spotD, precision : high },
+        { type : float4, name : spotC, precision : high },
+        { type : float3, name : spotCol, precision : high },
+        ${SG_GLOBALS_PARAM}
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+#define SG_GLOBALS 1
+#include "include/globals.glsl"
+    void materialVertex(inout MaterialVertexInputs material) {
+#if LANDING_POOL
+        material.vB = vec4(0.0);
+#else
+        highp vec3 wp = material.worldPosition.xyz;
+        vec3 toCam = normalize(getWorldCameraPosition() - wp);
+        vec3 n = normalize(getWorldFromModelNormalMatrix() * getCustom0().xyz);
+        vec3 ax = normalize(mat3(getWorldFromModelMatrix()) * vec3(0.0, 0.0, 1.0));
+        float c = dot(ax, toCam);
+        material.vB = vec4(material.uv0.y, abs(dot(n, toCam)), 0.12 + 2.0 * pow(0.5 + 0.5 * c, 4.0), 0.0);
+#endif
+    }
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+#define SG_GLOBALS 1
+#define POOL_ALBEDO 0.12
+#include "include/output.glsl"
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+#if LANDING_POOL
+        highp vec3 p = getUserWorldPosition();
+        vec4 P = materialParams.spotP, D = materialParams.spotD, C = materialParams.spotC;
+        highp vec3 L = P.xyz - p;
+        highp float d = length(L);
+        vec3 l = L / max(d, 1e-3);
+        float cone = smoothstep(C.x, C.y, dot(-l, D.xyz));
+        float cut = clamp(1.0 - pow(d / D.w, 4.0), 0.0, 1.0);
+        float att = cut * cut / max(pow(d, C.z), 0.01);
+        float ndl = max(l.y, 0.0);
+        vec3 E = materialParams.spotCol * (P.w * att * cone * ndl);
+        material.baseColor = vec4(srgbEncode(acesFilmic(E * (POOL_ALBEDO / 3.14159265))), 0.0);
+#else
+        vec4 b = variable_vB;
+        float a = materialParams.beam.a * b.z * pow(1.0 - b.x, 2.2) * smoothstep(0.0, 0.08, b.x) * pow(b.y, 3.0);
+        material.baseColor = vec4(srgbEncode(acesFilmic(materialParams.beam.rgb * a)), 0.0);
+#endif
+    }
+}

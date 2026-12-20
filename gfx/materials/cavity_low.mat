@@ -1,0 +1,92 @@
+// cavity_low.mat: the burnt hollow behind a hole knocked in a building at Low (#642 P9): src/destruction.js cavities()
+// (an InstancedMesh of a BackSide sphere per hole, MeshStandardMaterial 0x2a221c, roughness 1, patched: clipped per
+// pixel to its building's box, soot and embers by a hash of the world position). Layer: src/gfx/layers/destruct.js.
+//
+// Converted once from three r170's standard program with destruction.js's onBeforeCompile patch and the game's fog
+// (shaders.js installFog, per vertex), then owned. Its own program, drawn only where a hole is: the box test (a discard)
+// is what the patch does and is needed on every pixel it draws, so it is not a dormant branch.
+//
+// INSTANCE RECORD (sampler inst, RGBA32F, 5 texels a record, 256 a row)
+//   texels 0-2  the instance's matrix as three affine ROWS (three's instanceMatrix: the hole's centre and radius)
+//   texel 3     obA: the box's centre x, z and its axis ux, uz (destruction.js cavity: R.A)
+//   texel 4     obB: the box's half length, half width, bottom y, top y (R.B)
+// VERTEX ATTRIBUTES: position -> POSITION (FLOAT3), normal -> CUSTOM0 (FLOAT3, object space)
+// VARIABLES (5 of 5): vFogA, vFogB (rgb fog T, I), vN (xyz world normal, facing the inside), vObA, vObB
+// PARAMETERS: diffuse float4 (three's color, opacity); gGlobals (SG_GLOBALS 1: fog, sun, sky light, exposure, envLite)
+
+material {
+    name : cavity_low,
+    shadingModel : unlit,
+    culling : front,
+    depthWrite : true,
+    depthCulling : true,
+    blending : opaque,
+    instanced : true,
+    vertexDomain : object,
+    flipUV : false,
+    requires : [ custom0 ],
+    variables : [
+        { name : vFogA, precision : high },
+        { name : vFogB, precision : high },
+        { name : vN, precision : high },
+        { name : vObA, precision : high },
+        { name : vObB, precision : high }
+    ],
+    parameters : [
+        { type : sampler2d, name : inst, format : float, precision : high },
+        { type : float4, name : diffuse, precision : high },
+        ${SG_GLOBALS_PARAM}
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+#define SG_GLOBALS 1
+#define SG_INSTANCE_TEXELS 5
+#define SG_INSTANCES materialParams_inst
+#include "include/sg_instances.glsl"
+#include "include/fog_vertex.glsl"
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp mat4 im = sgInstanceAffine(0);
+        material.worldPosition = sgInstanceWorldPosition(im);
+        mat3 bm = mat3(im);
+        vec3 n = bm * (getCustom0().xyz / max(vec3(dot(bm[0], bm[0]), dot(bm[1], bm[1]), dot(bm[2], bm[2])), vec3(1e-12)));
+        highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
+        highp vec3 camU = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
+        highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
+        vec3 fogT, fogI;
+        fogVertex(wpU, camU, viewZ, fogT, fogI);
+        material.vFogA = vec4(fogT, 0.0);
+        material.vFogB = vec4(fogI, 0.0);
+        material.vN = vec4(-normalize(getWorldFromModelNormalMatrix() * n), 0.0); /* (BackSide: three flips the normal) */
+        material.vObA = sgInstanceTexel(3);
+        material.vObB = sgInstanceTexel(4);
+    }
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+#define SG_GLOBALS 1
+#include "include/light_lambert.glsl"
+#include "include/light_standard.glsl"
+#include "include/output.glsl"
+
+    float cvH(vec3 p) { return fract(sin(dot(p, vec3(12.99, 78.23, 37.72))) * 43758.55); }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec3 cw = getUserWorldPosition();
+        vec4 oa = variable_vObA, ob = variable_vObB;
+        vec2 d = cw.xz - oa.xy;
+        float u = dot(d, oa.zw), w = dot(d, vec2(-oa.w, oa.z));
+        if (abs(u) > ob.x || abs(w) > ob.y || cw.y > ob.w || cw.y < ob.z) discard;
+        float cvE = step(0.94, cvH(floor(cw * 4.5))) * step(0.4, cvH(floor(cw * 0.8)));
+        vec3 dc = materialParams.diffuse.rgb * (0.5 + 0.7 * cvH(floor(cw * 2.5)));
+        vec3 N = normalize(variable_vN.xyz);
+        vec3 V = normalize(getWorldCameraPosition() - getWorldPosition());
+        vec3 c = standardLight(dc, 1.0, 0.0, N, N, V, vec3(1.0, 0.3, 0.05) * cvE * 2.2);
+        material.baseColor = vec4(srgbEncode(acesFilmic(c)) * variable_vFogA.rgb + variable_vFogB.rgb, 1.0);
+    }
+}

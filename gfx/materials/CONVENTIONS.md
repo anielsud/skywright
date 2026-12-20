@@ -131,7 +131,8 @@ compile time:
   refuses one) and none of the per-instance fog, light or env parameters. The core delivers `gGlobals`; never set or
   bind it. terrain_low, street_low, farfield_low, building_low (all variants; its lean-sky values `leanK` / `leanSky`
   are slots 25-26 too), road_low* and path_low (#642 P3), far_city_low (#642 P2b), vehicle_low (all its outputs) and
-  vehicle_lamp_low (#642 P6b), crew_low and crowd_low (#642 P7), inst_std_low and lamp_pts_low (#642 P8) do this.
+  vehicle_lamp_low (#642 P6b), crew_low and crowd_low (#642 P7), inst_std_low and lamp_pts_low (#642 P8), fx_low, cavity_low and
+  landing_low (#642 P9) do this (sonic_low reads no frame-wide value: Classic's sonic programs take no fog).
 - no define (`SG_GLOBALS` 0): the per-instance parameters of `params/fog.params`, `light.params`, `standard.params`, as
   S1's first materials declared them. P5b's water, cloud, deck, precipitation, stream and fall
   materials (fed by `src/gfx/layers/liteFog.js`; moving them is a follow-up).
@@ -222,7 +223,10 @@ in some outputs of a source only, give a template that holds an existing paramet
 one for those (`building_low`'s `BLDG_INST_PARAMS`, `terrain_low`'s `TERRAIN_LAYWIN_PARAMS`), so the others' header
 text, and so their programs, stay as they were. A `/* */` comment
 **before** `material {` is a parse error, so file headers are `//` lines. A material name like `t` parses as the
-boolean `true`.
+boolean `true`. **No one-letter parameter names** (#642 P9): matc's minifier renamed a `mat3` parameter called `m` and
+wrote `eat3` for its type in the uniform block; matc reported nothing, the driver refused the fragment shader and
+Filament aborted the module at the first draw (`hud_low`'s `hudM`). A new output's generated GLSL can be compiled in a
+page with plain WebGL (`materials.py --glsl DIR`, then `gl.compileShader`) to see the driver's log.
 
 ## Precision
 

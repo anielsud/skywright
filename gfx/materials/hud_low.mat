@@ -1,0 +1,111 @@
+// hud_low.mat: the fighter's collimated head-up display at Low (#642 P9): src/liveHud.js collimatedHud (a three
+// ShaderMaterial on the combiner glass's quad: VERT / FRAG there). Layer: src/gfx/layers/hud.js.
+//
+// Converted once from liveHud.js's shaders, then owned. Each fragment of the glass looks up what is drawn in the direction
+// from the eye through it (the cockpit's frame: uM), so the symbology sits at infinity: the canvas of numbers fixed to the
+// aircraft (uDyn), the pitch ladder banked and slid by the pitch (uLad), the heading tape (uTape), the flight path marker;
+// a dark halo round each stroke from a blurrier mip level (texture bias 2.5). The glass's foot hidden where the HUD's
+// body or the indexers beside it stand between the eye and the glass (three ray / box tests, written out). Its colour is
+// written as Classic's (One, OneMinusSrcAlpha: Filament's transparent takes it as given): green x intensity x stroke,
+// alpha the halo. Seen from the cockpit the layer draws it last with the depth test off and the overlay's values
+// (display-referred green, intensity 1, halo 0.5), as renderHudOverlay; elsewhere in the scene like glass. No fog, no
+// tone mapping (the ShaderMaterial has neither). The loops of Classic's program are written out by hand (CONVENTIONS.md).
+// VERTEX ATTRIBUTES: position -> POSITION (FLOAT3, the part's coordinates)
+// VARIABLES (1 of 5): vPart (xyz the position in the part's coordinates)
+// PARAMETERS: hA float4 (uHdgN, uI, uHalo, uTapeEl); hB float4 (uPitch, uRoll, uFpm.x, uFpm.y); col float3 (uCol);
+//   eye float3 (uEye); hudM mat3 (uM: world to the cockpit's frame; NOT a one-letter name: matc's minifier renamed m inside "mat3" to "eat3", a fragment shader that does not compile and a Filament abort at the first draw); bc0..2, bh0..2 float3 (the occluder boxes' centres and
+//   half sizes); lad, tape, dyn samplers (R8, R8 wrapping, the canvas: mipmapped)
+
+material {
+    name : hud_low,
+    shadingModel : unlit,
+    blending : transparent,
+    depthWrite : false,
+    depthCulling : true,
+    culling : none,
+    doubleSided : true,
+    vertexDomain : object,
+    flipUV : false,
+    variables : [
+        { name : vPart, precision : high }
+    ],
+    parameters : [
+        { type : float4, name : hA, precision : high },
+        { type : float4, name : hB, precision : high },
+        { type : float3, name : col, precision : high },
+        { type : float3, name : eye, precision : high },
+        { type : mat3, name : hudM, precision : high },
+        { type : float3, name : bc0, precision : high },
+        { type : float3, name : bc1, precision : high },
+        { type : float3, name : bc2, precision : high },
+        { type : float3, name : bh0, precision : high },
+        { type : float3, name : bh1, precision : high },
+        { type : float3, name : bh2, precision : high },
+        { type : sampler2d, name : lad, format : float, precision : high },
+        { type : sampler2d, name : tape, format : float, precision : high },
+        { type : sampler2d, name : dyn, format : float, precision : high }
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        material.vPart = vec4(getPosition().xyz, 0.0);
+    }
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+#define HUD_D 57.29578
+#define HUD_AZ 8.0
+#define HUD_EL0 0.0
+#define HUD_EL 8.0
+#define HUD_LADW 16.0
+
+    float hudLine(float d, float w, float aa) { return 1.0 - smoothstep(w - aa, w + aa, d); }
+    bool hudHidden(vec3 part, vec3 eye, vec3 c, vec3 h) {
+        vec3 inv = 1.0 / (part - eye), t0 = (c - h - eye) * inv, t1 = (c + h - eye) * inv, lo = min(t0, t1), hi = max(t0, t1);
+        float tn = max(max(lo.x, lo.y), lo.z), tf = min(min(hi.x, hi.y), hi.z);
+        return tf > max(tn, 0.0) && tn < 1.0;
+    }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec4 hA = materialParams.hA, hB = materialParams.hB;
+        vec3 part = variable_vPart.xyz, eye = materialParams.eye;
+        if (hudHidden(part, eye, materialParams.bc0, materialParams.bh0) || hudHidden(part, eye, materialParams.bc1, materialParams.bh1) || hudHidden(part, eye, materialParams.bc2, materialParams.bh2)) discard;
+        vec3 d = normalize(getWorldPosition() - getWorldCameraPosition());
+        vec3 a = materialParams.hudM * d;
+        float az = atan(a.x, -a.z) * HUD_D, el = atan(a.y, length(a.xz)) * HUD_D, aa = max(fwidth(az), fwidth(el)) * 0.75;
+        float s = 0.0, h = 0.0;
+        vec2 cu = vec2((az + HUD_AZ) / (2.0 * HUD_AZ), (el - (HUD_EL0 - HUD_EL)) / (2.0 * HUD_EL));
+        if (cu.x > 0.0 && cu.x < 1.0 && cu.y > 0.0 && cu.y < 1.0) { cu.y = 1.0 - cu.y; s = texture(materialParams_dyn, cu).r; h = texture(materialParams_dyn, cu, 2.5).r; }
+        {
+            float cr = cos(hB.y), sr = sin(hB.y), lu0 = az * cr + el * sr, pl = hB.x * HUD_D - az * sr + el * cr;
+            if (pl > 90.0) { pl = 180.0 - pl; lu0 = -lu0; } else if (pl < -90.0) { pl = -180.0 - pl; lu0 = -lu0; }
+            if (abs(lu0) < HUD_LADW) { vec2 lu = vec2(lu0 / (2.0 * HUD_LADW) + 0.5, (pl + 90.0) / 180.0); s = max(s, texture(materialParams_lad, lu).r); h = max(h, texture(materialParams_lad, lu, 2.5).r); }
+        }
+        {
+            float b = hA.w - 0.6;
+            if (el > b && el < b + 1.2 && abs(az) < 4.6) { vec2 tu = vec2((hA.x * HUD_D + az * 3.0) / 360.0, (el - b) / 1.2); float fade = 1.0 - smoothstep(3.6, 4.6, abs(az)); s = max(s, texture(materialParams_tape, tu).r * fade); h = max(h, texture(materialParams_tape, tu, 2.5).r * fade); }
+            float cy = el - (b + 1.25); if (cy > 0.0 && cy < 0.4) { float cv = hudLine(abs(az), (0.4 - cy) * 0.55, aa); s = max(s, cv); h = max(h, cv); }
+        }
+        vec2 p = vec2(az, el) - hB.zw; float r = length(p);
+        {
+            float w = 0.045;
+            float f = hudLine(abs(r - 0.42), w, aa);
+            f = max(f, hudLine(abs(p.y), w, aa) * step(0.42, abs(p.x)) * hudLine(abs(p.x) - 0.76, 0.34 + w - 0.045, aa));
+            f = max(f, hudLine(abs(p.x), w, aa) * step(0.42, p.y) * hudLine(p.y - 0.6, 0.18 + w - 0.045, aa));
+            s = max(s, f);
+            w = 0.15;
+            f = hudLine(abs(r - 0.42), w, aa);
+            f = max(f, hudLine(abs(p.y), w, aa) * step(0.42, abs(p.x)) * hudLine(abs(p.x) - 0.76, 0.34 + w - 0.045, aa));
+            f = max(f, hudLine(abs(p.x), w, aa) * step(0.42, p.y) * hudLine(p.y - 0.6, 0.18 + w - 0.045, aa));
+            h = max(h, f * 0.5);
+        }
+        float halo = max(clamp(h * 2.4, 0.0, 1.0) * (1.0 - s) * hA.z, s * 0.7);
+        if (s < 0.01 && halo < 0.01) discard;
+        material.baseColor = vec4(materialParams.col * hA.y * s, halo);
+    }
+}

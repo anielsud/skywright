@@ -212,7 +212,8 @@ class Job:
     async def new_renderer(self):
         """The render core in the game (#642): Classic fetched none of it, then New mode (Settings > Developer > Renderer)
         boots, makes the core, starts a flight and flies a few seconds with no uncaught error, console error or core
-        error event. One page reload; the rest of the job ran in Classic before it."""
+        error event; then sets off the effects (an explosion, a splash, a sonic boom, a crash into the ground) and checks
+        their layers drew them (#642 P9). One page reload; the rest of the job ran in Classic before it."""
         cdp, probs, name, t0 = self.cdp, self.probs, 'renderer New: core boots and flies', time.time()
         core = [u for u in self.requested if '/vendor/gfx/' in u or '/src/gfx/gfx.js' in u or '/src/gfx/coreLoop.js' in u]
         ok = not core
@@ -244,6 +245,23 @@ class Job:
             if r['errors'] or bad:
                 raise AssertionError('core errors: ' + '; '.join(r['errors'][:5] + bad))
             detail = f"{r['frames']} core frames, {r['draws']} draws, layers {', '.join(r['layers']) or 'none'}"
+            # (#642 P9: the effects in New mode: an explosion, a splash, a sonic boom, then the vehicle flown into the ground
+            # (a break-up); about 2 s of frames, then no core error, every effect layer made and drawing)
+            fx = await cdp.js(f"""(async () => {{ const S = {S}, F = S.F, ac = F.ac, raf = () => new Promise((r) => requestAnimationFrame(r));
+                const p = ac.x.clone(); p.z -= 60; F.effects.explosion(p, 1); F.effects.splash(p, 20); F.sonic.boom({{ effects: F.effects, world: F.world }});
+                const g = F.world.heightAt(ac.x.x, ac.x.z); ac.x.y = g + 12; ac.v.set(0, -45, -30); ac.syncVisual?.();
+                const t0 = F.t; while (F.t - t0 < 1.5) await raf();
+                const veh = () => S.gfx.core.loop.layers.live.get('F.ac.root')?.ctx.veh?.built; /* (the pieces are looked for every 8 drawn frames: a loaded machine draws few in 1.5 s) */
+                for (let i = 0; i < 300 && F.debris?.length && !veh()?.debris?.size; i++) await raf();
+                const c = S.gfx.core, L = c.loop.layers, rep = L.report(), fxm = await import('/src/gfx/layers/fx.js'), st = fxm.fxStats(L), V = L.live.get('F.ac.root')?.ctx.veh?.built;
+                return {{ errors: c.errors.map((e) => `${{e.code}} op ${{e.op}}: ${{e.message}}`), rep: Object.fromEntries(['fx.smoke', 'fx.fire', 'world.destruct.group', 'F.sonic.vapour', 'F.sonic.plasma', 'F.sonic.ringWarm', 'F.nav'].map((k) => [k, rep[k] || null])),
+                  smoke: st['fx.smoke']?.records ?? 0, fire: st['fx.fire']?.records ?? 0, alive: !!st['fx.smoke']?.alive, rings: F.sonic.rings.length, debris: F.debris?.length ?? 0, pieces: V?.debris?.size ?? 0, dead: !!ac.dead }}; }})()""", timeout=60)
+            missing = [k for k, v in fx['rep'].items() if not v or v['failed'] or not v['ready']]
+            if fx['errors'] or missing or not fx['smoke'] or not fx['fire'] or not fx['alive']:
+                raise AssertionError(f"effects in New mode: core errors {fx['errors'][:5]}, layers missing or failed {missing}, records smoke {fx['smoke']} fire {fx['fire']} alive {fx['alive']}")
+            if fx['debris'] and not fx['pieces']:
+                raise AssertionError(f"effects in New mode: {fx['debris']} break-up pieces in the flight, none drawn")
+            detail += f"; effects: {fx['smoke']} smoke and {fx['fire']} fire records, {fx['rings']} boom rings, {fx['debris']} break-up pieces ({fx['pieces']} meshes drawn)"
             hb = await cdp.js("import('/tools/test/jobs/hangar_new.js').then((m) => m.back())", timeout=t * 2)  # (back from the flight: the hangar's layers again)
             self.results.append(('renderer New: back in the hangar', hb['ok'], 0))
             self.line(hb['ok'], 'renderer New: back in the hangar', 0, detail=hb['detail'] if hb['ok'] else '; '.join(hb['fails'])[:400])

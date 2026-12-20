@@ -61,12 +61,13 @@ every one also met them in the all-together shots wherever those passed.
 | `world.clouds.mesh`, `world.deck` | P5b | ported (not the from-space height fog above ~6 km) | all four |
 | `world.rain`, `world.snow`, `world.streams.group`, `world.falls.group` | P5b | ported | all four (rain and snow not visible in clear weather: shots compare empty) |
 | `world.flora.group`, `canopy` | P4 | ported at Low; impostor sets split under the core's 32,767 (fault 1, fixed) | nyc, Lauterbrunnen, canyon (noon, flora set after the fix); islands |
-| `F.ac.root` | P6, P6b | partly: no cabin night lamps, landing-light beams, fighter HUD | all four |
+| `F.ac.root` | P6, P6b, P9 | partly: no cabin night lamps (the break-up pieces, additive flames: P9; the fighter's HUD: `F.hud`, P9) | all four |
 | `F.ac.crew`, `walker`, `world.crowd.group`, `world.crowd.fallers` | P7, P7b | ported (walker not in the sweep: needs the player out) | all four (crew, crowd, fallers) |
 | `traffic.cars`, `traffic.signals` | P8 | ported; draws far more than Classic (Draws) | all four |
 | `airport.ground`, `airport.lights`, `world.papi`, `world.rabbit` | P8 | ported (the canyon death blamed on `airport.ground` was flora's: fault 2, fixed) | all four |
 | `world.airportLOD`, `world.radar`, `world.beacon`, `world.sock`, `world.airfield.signs`, `airport.nameBoard`, `airport.fence` | P8b | ported (not the landside road) | nyc, islands, Lauterbrunnen |
 | `traffic.birds`, `traffic.boats`, `traffic.balloons`, `traffic.pattern`, `traffic.heli` | P8b | ported; their pin throws where there are no boats (open fault 3) | nyc, islands (pinned); unpinned elsewhere |
+| `fx.smoke`, `fx.fire`, `world.destruct.group`, `F.sonic.vapour`, `F.sonic.plasma`, `F.sonic.ringWarm`, `F.nav`, `F.hud`, `F.boatFx.mesh`, `F.streaks.lines` | P9 | ported at Low: every particle (moved in the vertex stage), a building's debris, glass, rubble, scorch marks, burnt cavities and toppling top, the sonic effects, the landing-light beams and (a visual trade) their ground pool; the vehicle's break-up pieces and additive flames are `F.ac.root`'s ([notes](layers/notes/effects.md)) | not in the sweep (transient: shot as strips, the notes) |
 | `dev.grid` | T1 | development aid (not in the sweep) | |
 
 ## Results of the sweep
@@ -178,17 +179,15 @@ nothing for them at Low:
 |---|---|---|
 | `world.roadGroup` (the ribbons) | the road network's tarmac, shoulders, pavements and kerbs, the decks' and tubes' carriageway, paths, plazas and skirts where the baked layout does not draw them (at NYC Low the roads outside its chunks; on islands most roads). Its bridges, tubes and lamps: `world.roadGroup.structures` | all |
 | `world.towns.group` (the parts no layer names) | the Statue of Liberty and the other landmarks, rails and the rest beside the city's buildings (P2 parts). The Low landmark bridges: `world.towns.bridges` | all |
-| `world.destruct.group` | destruction effects and debris (P9) | all |
-| `F.sonic.plasma`, `F.sonic.ringWarm`, `F.sonic.vapour` | sonic and heat effects (P9) | all |
 | `world.space.sheet` | the planet from high up (space.js) | all |
 | `world.pad.group` | the rocket launch complex | all |
 | `world.marina.group`, `waterPark`, `stuntPark`, `evelJump`, `evelJump-chute` | marina, water park, stunt sites (P8's list) | as present |
 | `airport.road` | the airport's landside road | nyc, canyon, Lauterbrunnen |
-| `misc_Mesh`, `misc_Object3D` | unnamed top-level owners: name them (LAYERS.md "Names") before porting | all |
+| `misc_Mesh`, `misc_Object3D` | unnamed top-level owners: name them (LAYERS.md "Names") before porting (#642 P9 named the effects pools `fx.smoke` / `fx.fire`, the boom's rings `F.sonic.ringWarm` and the break-up groups `F.ac.root`) | all |
 | `world.deck2`, `world.shoreWater`, `traffic.vehicles`, `F.traffic.group` | listed but drawn: by `world.deck`, `world.water` and the traffic and air/water layers (parts) | all |
 
-Also unported, not separate owners: the landing-light beams, cabin night lamps and the fighter's HUD (vehicle.md),
-the astronaut's transparent slots if any remain (people.md), the from-space fog of clouds and decks, Medium and above.
+Also unported, not separate owners: the cabin night lamps (vehicle.md), the astronaut's transparent slots if any
+remain (people.md), the from-space fog of clouds and decks, Medium and above.
 
 ## Per-frame cost of the JavaScript round the core
 
