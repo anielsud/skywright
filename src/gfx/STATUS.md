@@ -501,14 +501,16 @@ too bright) (layers/notes/hangar.md). Figures (Mac M1 Pro, Chrome, CPU throttle 
 The wind tunnel's core textures: 42 MB (`textureBytes`, all of the core's while it is open). Its programs: no new one fills the
 screen (walls and floor are `hangar_low`, the hangar bench's cladding row).
 
-Investigated, not fixed (layers/notes/vehicle.md):
-- **The Dragonfly cockpit's brightness**: at the pilot's seat looking left and down, the cabin's walls, seat and crew match
-  within 1-3 / 255; what is brighter (+14 / 255 red) is the canopy frame's red skin seen from inside (livery skin, clearcoat
-  0.85, cabin light 1 / 0 / 1 / 0: no glow there). Probes on both sides: not the glass (hidden: still there), not the sun
-  (off: unchanged), not its clearcoat (near 0: unchanged), not its bump (0: unchanged); with envLite off both read 17-22, with
-  it on 63 against 77: both shares are about 1.2-1.3x in New, so it reads as that face's albedo (its livery layer, grime or
-  per-vertex roughness there), not its light. Next: the livery's colour on that face in each renderer.
-- **The Centipede's edge band** and **the Dune Buggy driver's outlines**: not looked at again.
+Vehicle looks (#642, layers/notes/vehicle.md; `tools/gfx/vehicle_sweep.py`: every stock vehicle, the Vehicles-window
+picture and three hangar views, Classic against New, one warm game per renderer):
+- **Fixed in New:** every livery on the flight's merged skins was missing (no `livPos` after planeDetail.js mergeStatic;
+  Classic's flight loses them too, not changed); the Dragonfly's body grey (its cabin lining won the depth tie with the
+  skin); the hangar crew kept the previous vehicle's figures (Viper without a pilot, a pilot on the Tempest's wing).
+- **Looked at, left:** the Dragonfly cockpit frame (now ~10 / 255 darker in New on 1.4% of the frame); the Centipede's
+  wing trailing-edge band (1-2 px, not a visible loss); the Dune Buggy's driver (matches). Canopies and glossy paint in
+  the hangar are plainer (no room reflections: envLite, as #703 says).
+- **Classic faults found (not changed):** its flight drops every livery on merged skins (partDetail.js `norm` KEEP has no
+  `livPos`); its Dragonfly body colour depends on material ids (grey or red by session).
 
 ## Open faults (for someone to fix)
 

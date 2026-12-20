@@ -99,7 +99,7 @@ export function layout(g, ranges, opts) {
   const get = (a, i, k, d) => (a ? (k < a.itemSize ? a.getComponent(i, k) : d) : d);
   let o = 0, ri = 0;
   for (const r of ranges) {
-    const lm = opts.light ? opts.mats[ri] : null; ri++;
+    const lm = opts.light ? opts.mats[ri] : null, vm = opts.liv && !A.livPos && opts.livM ? opts.livM[ri] : null; ri++;
     for (let j = 0; j < r.vc; j++, o++) {
       const i = r.vs + j;
       pos[o * 3] = A.position.getX(i); pos[o * 3 + 1] = A.position.getY(i); pos[o * 3 + 2] = A.position.getZ(i);
@@ -116,9 +116,11 @@ export function layout(g, ranges, opts) {
       cu[c + 6] = A.livMaskA ? A.livMaskA.getX(i) : A.relK ? A.relK.getX(i) : opts.partK; cu[c + 7] = 0;
       cu[c + 8] = get(A.cabinLight, i, 0, 1); cu[c + 9] = get(A.cabinLight, i, 1, 0); cu[c + 10] = get(A.cabinLight, i, 2, 1); cu[c + 11] = get(A.cabinLight, i, 3, 0);
       cu[c + 12] = get(A.cabinSun, i, 0, 1); cu[c + 13] = get(A.cabinSun, i, 1, 0); cu[c + 14] = get(A.cabinSun, i, 2, 0); cu[c + 15] = get(A.cabinSun, i, 3, 0);
-      /* (a livery's frame is its livPos; a geometry without one reads GL's default (0, 0, 0), as Classic's batch does
-         where acBatch.js merged parts that never had it; the relief's frame is the position) */
-      const F = opts.liv ? A.livPos : A.position; if (F) { cu[c + 16] = F.getX(i); cu[c + 17] = F.getY(i); cu[c + 18] = F.getZ(i); } cu[c + 19] = 0;
+      /* (a livery's frame is its livPos; a geometry without one: its position through opts.livM, the range's batch matrix
+         (build below), else GL's default (0, 0, 0), as Classic reads; the relief's frame is the position) */
+      const F = opts.liv ? A.livPos : A.position; if (F) { cu[c + 16] = F.getX(i); cu[c + 17] = F.getY(i); cu[c + 18] = F.getZ(i); }
+      else if (vm) { const x = pos[o * 3], y = pos[o * 3 + 1], z = pos[o * 3 + 2]; cu[c + 16] = vm[0] * x + vm[4] * y + vm[8] * z + vm[12]; cu[c + 17] = vm[1] * x + vm[5] * y + vm[9] * z + vm[13]; cu[c + 18] = vm[2] * x + vm[6] * y + vm[10] * z + vm[14]; }
+      cu[c + 19] = 0;
     }
   }
   const attributes = [
@@ -236,7 +238,12 @@ export function makeInstance(ctx, m, own, mode, livMax) {
   } else { g.setTexture(mi, 'livData', V.zero, SAMPLER.make({ min: 'nearest', mag: 'nearest' })); g.setTexture(mi, 'livArt', V.white, SAMPLER.make()); g.setParam(mi, 'liv', 'float4', [0, 0, pre, 0]); }
   g.setTexture(mi, 'parts', V.table?.id || V.zero, SAMPLER.make({ min: 'nearest', mag: 'nearest' }));
   const side = m.side, dbl = side === THREE.DoubleSide;
-  g.setState(mi, { cull: dbl ? 'none' : side === THREE.BackSide ? 'front' : 'back', doubleSided: dbl, depthWrite: m.depthWrite !== false, depthTest: m.depthTest !== false });
+  /* (a BackSide part is a cabin's lining, vehicleParts.js heliIn / cabIn2 / capsuleIn: where interior.js cut the skin open the
+     skin holds its triangles again turned in, coincident with the lining, so either can win the depth tie. Classic's
+     winner follows its materials' ids, which change with what was loaded before: the Dragonfly's body showed grey in
+     one session and red in another. Here the lining is pushed back a little and always loses: the livery shows) */
+  const lining = side === THREE.BackSide && !m.transparent;
+  g.setState(mi, { cull: dbl ? 'none' : side === THREE.BackSide ? 'front' : 'back', doubleSided: dbl, depthWrite: m.depthWrite !== false, depthTest: m.depthTest !== false, ...(lining ? { polygonOffset: [1, 4] } : {}) });
   return { mi, m, U, f, blend, partK: U.livMask?.value ?? U.uRelK?.value ?? (f.boatK >= 0 ? f.boatK : 0), sent: new Map(), canv: canv.length ? canv : null };
 }
 
@@ -272,7 +279,10 @@ function build(ctx, ac, hangar = null) {
   const rootM = out.light ? (ac.root.updateMatrixWorld(), ac.root.matrixWorld) : null, _bm = new THREE.Matrix4(), _wm = new THREE.Matrix4();
   let row = 0;
   const livMax = mode === 'a' ? undefined : liveryMax(B.batches.map((b) => b.material));
-  for (const batch of B.batches) {
+  /* (instances made in three's opaque order, its material id (painterSortStable): Filament draws a program's instances in
+     the order they were made, and of two coincident surfaces the one drawn last wins in both renderers. The cabin
+     linings' tie is settled for good in makeInstance (a polygon offset); this keeps any other tie the way three breaks it) */
+  for (const batch of [...B.batches].sort((a, b) => a.material.id - b.material.id)) {
     const info = batch._instanceInfo, ginfo = batch._geometryInfo, ranges = [];
     for (let id = 0; id < info.length; id++) {
       const ii = info[id]; if (!ii?.active) continue; const gi = ginfo[ii.geometryIndex];
@@ -281,7 +291,14 @@ function build(ctx, ac, hangar = null) {
     if (!ranges.length) continue;
     const I = makeInstance(ctx, batch.material, own, mode, livMax);
     const mats = out.light ? ranges.map((r) => _wm.multiplyMatrices(rootM, _bm.fromArray(batch._matricesTexture.image.data, r.id * 16)).elements.slice()) : null;
-    const lay = layout(batch.geometry, ranges, { partK: I.partK, liv: I.f.livery, light: out.light, mats }), ix = indicesOf(batch.geometry, ranges, lay.n);
+    /* (a livery batch without livPos: the flight's draw-call merge (planeDetail.js mergeStatic -> partDetail.js norm, which
+       keeps only its KEEP attributes) drops it from every liveried skin, so every layer read (0, 0, 0) and painted nothing in
+       flight: the Kestrel's swoosh, tips and fin number, the Centipede's title, eye and checkers, the Dune Buggy's flames.
+       Classic's flight loses them the same way (not changed here). livPos is the part's rest position in vehicle space
+       (liveries.js applyLivery): here each part's vertices through its batch matrix, its pose relative to the root, as the
+       batch is made, which is what applyLivery wrote before the merge dropped it) */
+    const livM = I.f.livery && !batch.geometry.attributes.livPos ? ranges.map((r) => Array.from(batch._matricesTexture.image.data.subarray(r.id * 16, r.id * 16 + 16))) : null;
+    const lay = layout(batch.geometry, ranges, { partK: I.partK, liv: I.f.livery, light: out.light, mats, livM }), ix = indicesOf(batch.geometry, ranges, lay.n);
     const mesh = ctx.mesh({ vertexCount: lay.n, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', attributes: lay.attributes, buffers: lay.buffers, indices: ix });
     const item = { batch, base: row, ranges, I, mesh, ds: [], order: I.blend ? ORDER.transparent : ORDER.world, at: new Map() };
     { let off = 0; for (const r of ranges) { const n = batch.geometry.index ? r.ic : r.vc; item.at.set(r.id, { off, n }); off += n; } } /* (each part's index range in the batch's mesh: a break-up piece draws it again, debris below) */
