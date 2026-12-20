@@ -15,7 +15,7 @@ from smoke import find_chrome, free_port, CDP  # noqa: E402
 async def main(a):
     port = free_port()
     args = [find_chrome(), f'--remote-debugging-port={port}', f'--user-data-dir={a.profile}', '--no-first-run', '--no-default-browser-check',
-            '--window-size=1300,1000', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', 'about:blank']
+            f'--window-size={a.window}', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', 'about:blank']
     if not a.headed: args.insert(1, '--headless=new')
     proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
@@ -46,6 +46,7 @@ async def main(a):
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--query', default=''); ap.add_argument('--headed', action='store_true'); ap.add_argument('--port', type=int, default=8920); ap.add_argument('--timeout', type=float, default=900); ap.add_argument('--verbose', action='store_true')
+    ap.add_argument('--window', default='1300,1000', help='window size, e.g. 1280,690 for the tablet in landscape')
     ap.add_argument('--path', default='gfx/test/materials/', help='the page, from the repo root (the benches: gfx/test/bench_globals.html)')
     ap.add_argument('--profile', default=os.environ.get('SPIKE_PROFILE') or os.path.join(HERE, '..', '..', '..', '..', '.cache', 'gfx-chrome-profile'))
     asyncio.run(main(ap.parse_args()))

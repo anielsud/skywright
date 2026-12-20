@@ -66,7 +66,14 @@ function perspective(fovY, aspect, n, f) { const t = 1 / Math.tan((fovY * Math.P
 
 /* ---------------- the view and the screen-filling quad ---------------- */
 /* camera for a surface's view; corners: the view's corner rays on the triangle's plane; bary: their (s, t) on the triangle */
+/* a wide screen (the tablet's 16:10 less Chrome's bars) swings a yawed wall view's far corner past the wall: turn toward it until all four corners land */
 function viewOf(S, B, W, H) {
+  if (S.view.kind !== 'wall') return viewOf1(S, B, W, H);
+  for (let yaw = S.view.yaw; ; yaw -= 4) {
+    try { return viewOf1({ ...S, view: { ...S.view, yaw } }, B, W, H); } catch (e) { if (yaw <= 0) throw e; }
+  }
+}
+function viewOf1(S, B, W, H) {
   const [A0, A1, A2] = S.world, c = mul(add(add(A0, A1), A2), 1 / 3);
   let n = norm(cross(sub(A1, A0), sub(A2, A0)));
   const camP = B.camera.position, fov = B.camera.fov, aspect = W / H, V = S.view;
@@ -96,7 +103,7 @@ function viewOf(S, B, W, H) {
   const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => {
     const a = xf(ivp, [x, y, -1]), b = xf(ivp, [x, y, 1]), o = mul(a.slice(0, 3), 1 / a[3]), e = mul(b.slice(0, 3), 1 / b[3]), d = norm(sub(e, o));
     const den = dot(d, n); const t = dot(sub(A0, o), n) / den;
-    if (!(t > 0) || !isFinite(t)) throw new Error(`${S.name}: a corner ray misses the plane`);
+    if (!(t > 0) || !isFinite(t) || t > 400) throw new Error(`${S.name}: a corner ray misses the plane`);
     return add(o, mul(d, t));
   });
   /* (s, t): X = A0 + s (A1 - A0) + t (A2 - A0), least squares in the plane */
