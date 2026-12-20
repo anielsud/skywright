@@ -785,3 +785,56 @@ Tablet-pending.
   both need a tablet timing.
 - Not back to before #686 at B (1.449 against 1.43, A 1.338 against 1.31-1.33): the split reordered the cell's own
   triangles (plain first), which only a change inside the cell can undo.
+
+### The camera's own cell split near the camera (#642 near split, 2026-12-20)
+
+`tools/gfx/nearsplit.py` (fragcount.py's flight and counting, New only, Mac, 1920x934, NYC Low, city loaded; poses A, B
+and the route at 2, 8, 40 s as C, D, E). Fragments per screen pixel; waste = city fragments shaded and later covered.
+**Headroom of each option** (waste left; before = main: 0.643 / 0.582 / 1.125 / 0.717 / 0.884). Emulated in JavaScript
+at the pose (near cells within 400 m hidden and drawn as separate drawables over the same mesh, each ranked by its box)
+unless marked core:
+
+| option | A | B | C | D | E | city GL draws (main 41-50) |
+|---|---|---|---|---|---|---|
+| (a) every building its own box and range, within 400 m | 0.255 | 0.205 | 0.124 | 0.090 | 0.428 | 283-880 (4-5k drawables) |
+| (b) pieces, cell cut 2 x 2 (its buildings in piece order), within 400 m | 0.504 | 0.285 | 0.278 | 0.435 | 0.875 | 49-55 |
+| (b) 4 x 4, within 400 m | 0.516 | 0.330 | 0.154 | 0.295 | 0.608 | 64-96 |
+| (b) 6 x 6, core, within 250 m (adopted) | 0.471 | 0.199 | 0.165 | 0.128 | 0.898 | 57-83 |
+| (b) 6 x 6, core, within 400 / 600 m | 0.485 / 0.477 | 0.185 | 0.150 | 0.096 / 0.092 | 0.895 | 76-153 |
+| (b) 8 x 8, core, within 400 m | 0.628 | 0.174 | 0.213 | 0.101 | 0.617 | 89-215 |
+| (d) depth-only pre-pass (from main's counts, not built) | 0 | 0 | 0 | 0 | 0 | x2 |
+
+- **(c) within a building:** what (a) leaves, 0.09-0.43 screens, bounds the waste inside one building plus what box
+  order gets wrong between overlapping buildings: most of the cell's waste is building behind building.
+- **(d) the pre-pass** saves all of it and costs the city's triangles again (A 0.59M, B 0.57M, C 0.60M, D 0.55M, E
+  0.72M) and its fragments again depth-only (1.28 / 1.43 / 1.80 / 1.26 / 1.60 screens). Not built.
+- **The knee:** pieces of ~80 m (6 x 6) get most of (a) at B, C and D for a tenth of its draws; at A (150 m up) and E
+  no piece size helps (the waste there is between buildings inside a piece: tallest first is the wrong order from
+  above), only (a) does: 0.2-0.5 screens left on the table there. Splitting farther than 250 m adds draws and saves
+  little. Within a piece the static order matters a lot whole (the same pieces drawn as one cell: B 1.97-2.34 against
+  main's 0.58; Filament orders a record's two halves by material, whose ids follow the async material loads, so that
+  number moves between runs), which is why the split must be on wherever pieces are drawn whole near the camera.
+
+**Built:** the build side orders each cell's buildings by piece (`realCity.js NEAR_PIECES`, 6 x 6 by footprint centre,
+tallest first in each) and keeps each building's runs and box (`partsOf`); the buildings layer sends each half's pieces
+(two ranges a piece: main and late runs, through the facade split) once (`buildings.js NEAR_SPLIT`, `partsSend`); the
+core draws them (`DRAW_PARTS`, `gfx/core/drawbox.inl`, INTERFACE.md): within 250 m of the cell, while the cell is
+shown, each piece is a Filament renderable of its own over the cell's buffers, culled and ranked by its box (both
+halves share slots), clipped to the cell's draw range; the material swaps (day / night, the damage twin) go to the
+pieces at once. Before (main) / after, Mac:
+
+| pose | all | city | city waste | city owned | draws (all / city) | triangles k (all / city) |
+|---|---|---|---|---|---|---|
+| A | 1.796 / 1.619 | 1.284 / 1.112 | 0.643 / 0.471 | 0.641 / 0.641 | 402 / 420, 50 / 60 | 3,812 / 3,712, 588 / 570 |
+| B | 1.594 / 1.254 | 1.432 / 1.050 | 0.582 / 0.199 | 0.850 / 0.850 | 407 / 473, 41 / 75 | 4,085 / 4,004, 567 / 556 |
+| C | 2.152 / 1.194 | 1.803 / 0.843 | 1.125 / 0.165 | 0.678 / 0.678 | 403 / 443, 43 / 64 | 4,078 / 3,986, 597 / 582 |
+| D | 1.801 / 1.224 | 1.261 / 0.672 | 0.717 / 0.128 | 0.545 / 0.545 | 382 / 457, 44 / 83 | 3,809 / 3,712, 552 / 543 |
+| E | 2.006 / 1.982 | 1.600 / 1.614 | 0.884 / 0.898 | 0.716 / 0.716 | 251 / 275, 45 / 57 | 3,345 / 3,292, 720 / 708 |
+
+The pixels the city owns are the same at every pose (the picture: only the order of the cell's triangles changed).
+Fewer triangles: the pieces out of the frustum are not drawn. **Inferred tablet saving by day** (city waste saved x
+~11 ms a composed facade screen, the bench's 11.8 by day with the plain 8.3 for ~20% of it): A ~1.9 ms, B ~4.2, C
+~10.6, D ~6.5, E ~0; at night (23 ms a screen) about twice that. Against it: 10-40 more draws in the city (core draw
+cost low; tablet-pending). `src/gfxDiag.js` 'B no split' and 'C no split' (pose C: 2 s along the route) measure it on
+the tablet; they turn the split off with the piece order kept, so they read the split against pieces drawn whole
+(worse than main at B, above), not against main.

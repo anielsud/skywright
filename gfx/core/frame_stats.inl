@@ -70,6 +70,8 @@ void frameStatsCull() {
         uint8_t on = d.shown() ? (d.layers & C->viewLayers) : 0;
         uint32_t copies = instancesDrawn(d); /* (instanced: one draw, its box covers every instance) */
         if (!on || !d.count || !copies) continue;
+        { uint32_t pd, pt; if (splitCounts(d, pd, pt)) { /* (split: the parts it drew, each in the frustum: drawbox.inl) */
+            s.visible += pd; s.visibleTriangles += pt; for (int b = 0; b < 8; b++) if (on & (1 << b)) s.layerVisible[b] += pd; continue; } }
         auto ri = rm.getInstance(d.e);
         if (rm.isCullingEnabled(ri)) {
             const Box world = rigidTransform(rm.getAxisAlignedBoundingBox(ri), tm.getWorldTransform(tm.getInstance(d.e)));

@@ -135,6 +135,8 @@ struct Drawable {
     bool occTested = false, occLive = false; /* OCC_DRAW: has bounds; OCC_LIVE: its occluders count */
     uint32_t occIndex = 0;          /* its place in the occlusion's tested list */
     bool shown() const { return visible && !culled && !occluded; }
+    uint32_t parts = 0;             /* DRAW_PARTS: its parts' set (drawbox.inl gPartSets index + 1), 0 = none */
+    bool splitOn = false;           /* DRAW_PARTS: its parts drawn this frame instead of it (out of the scene) */
     uint32_t denseIndex = 0;
     uint32_t instances = 0;         /* C2: instance set id, 0 = drawn once */
 };
@@ -264,7 +266,7 @@ mat4f mat4fFrom(const float* m) { mat4f r; memcpy(&r, m, 64); return r; }
    so nothing else about it changes; showing it puts it back. */
 void applyLayerMask(Drawable& d) {
     auto& rm = C->engine->getRenderableManager();
-    const bool on = d.shown();
+    const bool on = d.shown() && !d.splitOn; /* (split: its parts drawn instead, drawbox.inl) */
     rm.setLayerMask(rm.getInstance(d.e), 0xFF, on ? d.layers : 0);
     if (on != d.inScene) { if (on) C->scene->addEntity(d.e); else C->scene->remove(d.e); d.inScene = on; }
 }
@@ -581,9 +583,11 @@ int opDrawableCreate(const uint8_t* p, uint32_t size) {
 }
 
 void drawBoxDrop(Drawable& d); /* drawbox.inl */
+void partsFree(Drawable& d); void partsXform(Drawable& d); void partsSetMi(Drawable& d); /* drawbox.inl: the near split's parts */
 void occOnDestroy(uint32_t id, Drawable& d); /* occlusion.inl */
 void destroyDrawable(uint32_t id, Drawable* d) {
     skinOnDrawableDestroy(id); /* C2g */
+    partsFree(*d);
     if (d->boxFlags) drawBoxDrop(*d);
     occOnDestroy(id, *d);
     if (d->inScene) C->scene->remove(d->e);
@@ -617,7 +621,7 @@ int opXformList(const uint8_t* p, uint32_t size) {
         SgXform x; memcpy(&x, p + 4 + 68 * i, 68);
         Drawable* d = C->drawables.get(x.drawable);
         if (!d) { bad = fail(SG_E_DEAD, x.drawable, "XFORM_LIST[%u]: drawable %u not live", i, x.drawable); continue; }
-        tm.setTransform(tm.getInstance(d->e), mat4fFrom(x.m));
+        tm.setTransform(tm.getInstance(d->e), mat4fFrom(x.m)); partsXform(*d);
     }
     return bad;
 }
@@ -630,7 +634,7 @@ int opXformRange(const uint8_t* p, uint32_t size) {
         Drawable* d = C->drawables.get(h.first + i);
         if (!d) { bad = fail(SG_E_DEAD, h.first + i, "XFORM_RANGE: drawable %u not live", h.first + i); continue; }
         float m[16]; memcpy(m, p + 8 + 64 * i, 64);
-        tm.setTransform(tm.getInstance(d->e), mat4fFrom(m));
+        tm.setTransform(tm.getInstance(d->e), mat4fFrom(m)); partsXform(*d);
     }
     return bad;
 }
@@ -731,6 +735,7 @@ int dispatch(uint16_t op, uint16_t flags, const uint8_t* p, uint32_t size) {
         case SG_OP_DRAW_ORDER: return opDrawOrder(p, size, flags);
         case SG_OP_DRAW_LAYERS: return opDrawLayers(p, size);
         case SG_OP_DRAW_BOX: return opDrawBox(p, size);
+        case SG_OP_DRAW_PARTS: return opDrawParts(p, size);
         case SG_OP_OCC_CONFIG: return opOccConfig(p, size);
         case SG_OP_OCC_BOXES: return opOccBoxes(p, size);
         case SG_OP_OCC_DRAW: return opOccDraw(p, size);
@@ -814,6 +819,8 @@ void countStats() {
         uint8_t on = d.shown() ? (d.layers & C->viewLayers) : 0;
         uint32_t copies = instancesDrawn(d); /* C2: one draw call for all instances; 0 instances = no draw */
         if (!on || !d.count || !copies) continue;
+        { uint32_t pd, pt; if (splitCounts(d, pd, pt)) { /* (split: the parts it drew, drawbox.inl) */
+            s.draws += pd; s.triangles += pt; for (int b = 0; b < 8; b++) if (on & (1 << b)) { s.layerDraws[b] += pd; s.layerTriangles[b] += pt; } continue; } }
         Mesh const& m = C->meshes.v[d.mesh];
         uint32_t tris = m.primitive == SG_TRIANGLES ? d.count / 3 : m.primitive == SG_TRIANGLE_STRIP ? (d.count >= 3 ? d.count - 2 : 0) : 0;
         tris *= copies;
@@ -957,6 +964,13 @@ uint32_t sg_rank_info(uint32_t* out, uint32_t cap) {
     out[0] = gRankInfo.ranked; out[1] = gRankInfo.slots; out[2] = gRankInfo.overflow; out[3] = n;
     memcpy(out + 4, gRankLast.data(), 8ull * n);
     return n;
+}
+uint32_t sg_split_info(uint32_t* out) {
+    if (!out) return 0;
+    if (!C) { memset(out, 0, 16); return 0; }
+    uint32_t made = 0; for (PartSet const& ps : gPartSets) for (Part const& q : ps.p) made += q.made ? 1 : 0;
+    out[0] = gSplitInfo.split; out[1] = gSplitInfo.parts; out[2] = gSplitInfo.tris; out[3] = made;
+    return gSplitInfo.split;
 }
 int32_t sg_city_lod(double x, double y, double z, uint32_t groups, uint32_t shadows, uint32_t force) { if (!C) return 0; return cityLod(x, y, z, groups, shadows, force); }
 const int32_t* sg_city_lod_out(void) { return gLod ? gLod->out.data() : nullptr; }

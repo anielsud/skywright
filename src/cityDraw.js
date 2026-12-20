@@ -54,7 +54,7 @@ export class CoreDraw {
     this.geo = geo; this.base = base; this.cap = count; this.drawRange = { start: 0, count }; this.box = box; // (box: world [x0,y0,z0,x1,y1,z1])
     this.R = null; this.vis_ = false; this.occ = false; this.id = 0; this.sent = -1; this.sentS = -1; this.sentN = -1; this.dead = false; /* (R: its city's records, CoreCity: a change of what it draws marks it there for the layer) */
     this.userData = {}; this.parent = true; this.isCoreDraw = true; // (occlusion.js: userData.occL / occB; parent: drawn while live)
-    this.occs = null; this.occLv = -1; this.pc = null; this.pt = 0; this.lodId = -1; this.late = false; /* (late: buildings.js, the far city drawn last; pc / pt: its share of the layer's submitted counts; lodId: the core's levels' id of a roof furniture kind, realCity.js lodSync) */ /* (its occluders and the build-side visibility last sent for them: buildings.js; made here so every record has one shape for the layer's per-frame loop) */
+    this.occs = null; this.occLv = -1; this.pc = null; this.pt = 0; this.lodId = -1; this.late = false; this.parts = null; this.partsK = null; /* (parts: a near cell's pieces, realCity.js partsOf; partsK: as sent, buildings.js partsSend) */ /* (late: buildings.js, the far city drawn last; pc / pt: its share of the layer's submitted counts; lodId: the core's levels' id of a roof furniture kind, realCity.js lodSync) */ /* (its occluders and the build-side visibility last sent for them: buildings.js; made here so every record has one shape for the layer's per-frame loop) */
     this.matrixWorld = { elements: geo.m }; // (occlusion.js worldBounds: its boxes through this)
   }
   updateWorldMatrix() {}
