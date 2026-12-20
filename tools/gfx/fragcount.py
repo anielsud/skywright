@@ -97,6 +97,7 @@ def new_family(p):
     city's boxes (far_city_low) and a few others have none"""
     j = ' '.join(p.get('samplers', []))
     if 'codes' in j: return 'city'
+    if 'atlasA' in j: return 'city (lean facades: facade_lean*)'  # (#642 facade lean adopt: the array atlas, the rest read in the vertex stage)
     if j == 'materialParams_map': return 'city (plain facades: building_low_pl*; and any other map-only program)'  # (#642: the plain outputs read the codes in the vertex stage only)
     if not j: return 'no samplers (far city boxes, ...)'
     if any(s in j for s in ('gTables', 'fineTex', 'layCut')) or j in ('materialParams_tDet', 'materialParams_nrm'): return 'ground'

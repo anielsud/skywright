@@ -42,7 +42,7 @@ export class CoreGeo {
   // object-space [x0,y0,z0,x1,y1,z1]; layout: LAYOUT's key
   constructor(n, a, idx, m, box, keep = false, layout = 'city') {
     this.n = n; this.layout = layout; this.attributes = {}; for (const [k, s] of LAYOUT[layout]) this.attributes[k] = new CoreAttr(a[k], s);
-    if (a.xs) this.attributes.xs = new CoreAttr(a.xs, 4); /* (city: New mode's wall cut's pieces, cityBuild.js MeshW.cutWall: the layer's layout with custom3) */
+    if (a.sh) this.attributes.color.rank = a.sh; /* (New mode's wall cut: the shade and flood byte a vertex, cityBuild.js MeshW.cutWall, beside the colour: the layer's CUSTOM0 w, buildings.js) */
     this.index = new CoreAttr(idx, 1); this.m = m; this.box = box; this.keep = keep;
     this.id = 0; this.up = null; this.ready = false; this.dead = false; // (id: the core mesh; up: its upload under way, the layer's)
     this.users = []; /* (its drawables: CoreCity.add) */ this.free = false; // (#642 P2b: kept arrays to drop once their ranges are sent: a tall group's, farFree)

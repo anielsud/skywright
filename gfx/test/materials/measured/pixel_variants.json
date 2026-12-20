@@ -75,11 +75,17 @@
   {"name": "facade_lean_day", "output": "facade_lean_day", "opts": {"lean": true}, "note": "LEAN LADDER 3: + detail (a per-window hash, the building brightness, the grime at the foot): every day feature"},
   {"name": "facade_lean", "output": "facade_lean", "opts": {"lean": true}, "note": "LEAN LADDER 4: + night (lit rooms, lamp colours, the street-lamp glow): day and night in one program, no branch, 1 read"},
   {"name": "facade_lean_grad", "output": "facade_lean_grad", "opts": {"lean": true}, "note": "LEAN DIAGNOSTIC: facade_lean on the old 8 x 8 atlas layout (fract cells, textureGrad): what the array layout buys"},
-  {"name": "facade_lean_px", "output": "facade_lean_px", "opts": {"lean": true}, "note": "LEAN DIAGNOSTIC: facade_lean with the Lambert term per pixel: what the per-vertex lighting buys"}
+  {"name": "facade_lean_px", "output": "facade_lean_px", "opts": {"lean": true}, "note": "LEAN DIAGNOSTIC: facade_lean with the Lambert term per pixel: what the per-vertex lighting buys"},
+  {"name": "facade_lean_vf", "output": "facade_lean_vf", "opts": {"lean": true}, "note": "CANDIDATE (#642 facade lean adopt): the window radiance (Fresnel) per vertex, as the bench's first facade_lean: against facade_lean, what the game's per-pixel Fresnel costs"},
+  {"name": "facade_lean_cut", "output": "facade_lean_cut", "opts": {"lean": true}, "note": "GAME (#642 facade lean adopt): facade_lean with the alpha test, on a wall without a cut-out texel: what the discard path costs a geo with cut-out cells' plain half"},
+  {"name": "facade_lean_gf", "output": "facade_lean_gf", "opts": {"lean": true, "gf": true}, "note": "GAME (#642 facade lean adopt): the ground-floor output over the whole wall (its composed code: doors by bay, shop colours per pixel): its upper bound"}
  ],
  "lean_night": [
   {"name": "facade_lean", "output": "facade_lean", "opts": {"lean": true}, "note": "LEAN LADDER 4: + night (lit rooms, lamp colours, the street-lamp glow): day and night in one program, no branch, 1 read"},
   {"name": "facade_lean_grad", "output": "facade_lean_grad", "opts": {"lean": true}, "note": "LEAN DIAGNOSTIC: facade_lean on the old 8 x 8 atlas layout (fract cells, textureGrad): what the array layout buys"},
-  {"name": "facade_lean_px", "output": "facade_lean_px", "opts": {"lean": true}, "note": "LEAN DIAGNOSTIC: facade_lean with the Lambert term per pixel: what the per-vertex lighting buys"}
+  {"name": "facade_lean_px", "output": "facade_lean_px", "opts": {"lean": true}, "note": "LEAN DIAGNOSTIC: facade_lean with the Lambert term per pixel: what the per-vertex lighting buys"},
+  {"name": "facade_lean_vf", "output": "facade_lean_vf", "opts": {"lean": true}, "note": "CANDIDATE (#642 facade lean adopt): the window radiance (Fresnel) per vertex, as the bench's first facade_lean: against facade_lean, what the game's per-pixel Fresnel costs"},
+  {"name": "facade_lean_cut", "output": "facade_lean_cut", "opts": {"lean": true}, "note": "GAME (#642 facade lean adopt): facade_lean with the alpha test, on a wall without a cut-out texel: what the discard path costs a geo with cut-out cells' plain half"},
+  {"name": "facade_lean_gf", "output": "facade_lean_gf", "opts": {"lean": true, "gf": true}, "note": "GAME (#642 facade lean adopt): the ground-floor output over the whole wall (its composed code: doors by bay, shop colours per pixel): its upper bound"}
  ]
 }

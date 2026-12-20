@@ -426,9 +426,10 @@ const cutP = (P, f, x) => { const a = [], b = []; let any = false;
     if ((dp < 0 && dq > 0) || (dp > 0 && dq < 0)) { any = true; const s = dp / (dp - dq), m = {}; for (const k in p) m[k] = p[k].map((v, j) => v + s * (q[k][j] - v)); a.push(m); b.push(m); } }
   return any ? [a, b].filter((r) => r.length >= 3) : [P]; };
 let GRID = 0;
-function leanPieces(S, A, T) {
+function leanPieces(S, A, T, whole = false) {
   const c = Math.round(A.atl[0][0]);
   let P0 = [0, 1, 2, 3].map((i) => Object.fromEntries(Object.keys(A).map((k) => [k, A[k][i].slice()])));
+  if (whole) return [P0.map((q) => ({ ...q, shade: [1] }))]; /* (the gf row: the whole wall one ground-floor piece, its composed code: facade_lean_gf's upper bound) */
   /* a grid of GRID x GRID bays / floors (?leangrid=, 0: none): the per-vertex view terms (the glass's Fresnel) sampled finer */
   const grid = (polys) => { if (!(GRID > 0)) return polys; const us = A.uv.map((q) => q[0]), vs = A.uv.map((q) => q[1]);
     for (let x = Math.ceil(Math.min(...us) / GRID) * GRID; x < Math.max(...us); x += GRID) polys = polys.flatMap((P) => cutP(P, (q) => q.uv[0], x));
@@ -467,12 +468,16 @@ function leanPieces(S, A, T) {
 OWNED.lean = function (S, A, kit, gfx, mi) {
   const U = S.uniforms, M3it = m3invT(m3of(S.matrixWorld)), nrm = A.normal.map((v) => norm(m3x(M3it, v)));
   const attrs = [['position', 'f32x3', A.position.flat()], ['tangents', 'i16x4', nrm.map(quat).flat()], ['uv0', 'f32x2', A.uv.flat()],
-    ['custom0', 'f32x4', A.color.map((c, i) => [c[0], c[1], c[2], A.shade ? A.shade[i][0] : 1]).flat()], ['custom1', 'f32x4', A.atl.flat()]];
+    ['custom0', 'f32x4', A.color.map((c, i) => [c[0], c[1], c[2], (128 + Math.round(127 * (A.shade ? A.shade[i][0] : 1))) / 255]).flat()], ['custom1', 'f32x4', A.atl.flat()]];
   const uDark = U.uDark ?? 0, nk = (U.emissive || [0])[0], sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   gfx.setParam(mi, 'lean', 'float4', [U.uDay ?? 1, uDark, nk, (fit(U.uProf, 4)[0]) * 0.1 * sm(0.3, 0.6, uDark) * nk]);
   gfx.setParam(mi, 'uLit', 'float4', fit(U.uLit, 4)); gfx.setParam(mi, 'uProf', 'float4', fit(U.uProf, 4));
   const L = leanAtlas(kit, gfx, S);
   gfx.setTexture(mi, 'atlasA', L.A, L.sA); gfx.setTexture(mi, 'atlas2', L.F, L.sF); gfx.setTexture(mi, 'lcodes', L.L, kit.near);
+  { /* tFacU (facade_lean_gf: the composed code's words in the vertex stage), as building_low's: 16-bit halves */
+    const F = kit.T[S.textures.tFacU], n = F.h, fh = new Float32Array(2 * n * 4);
+    for (let r = 0; r < n; r++) for (let c = 0; c < 4; c++) { const x = F.data[r * F.w * 4 + c] >>> 0; fh[(r * 2) * 4 + c] = x & 0xffff; fh[(r * 2 + 1) * 4 + c] = x >>> 16; }
+    gfx.setTexture(mi, 'tFacU', (kit.leanFac ||= kit.data(2, n, 'rgba32f', fh)), kit.near); }
   return { attrs };
 };
 /* bytes per vertex of an owned layout */
@@ -575,7 +580,7 @@ export async function runPixels(Q, { log, done }) {
     for (const v of sel) {
       if (v.renderer === 'A') { v.draw = CL.surface(B, S, T, VW); v.bytesPerVertex = S.classicBytesPerVertex; continue; }
       if (v.opts?.lean) { /* (the lean facade: the build side's cut into plain pieces, one instance, a drawable per piece; a copy = every piece once) */
-        const parts = leanPieces(S, A, T), m = await mat(v.output), mi = gfx.createInstance(m); gfx.setState(mi, { cull: 'none', depthWrite: false, depthTest: false });
+        const parts = leanPieces(S, A, T, !!v.opts.gf), m = await mat(v.output), mi = gfx.createInstance(m); gfx.setState(mi, { cull: 'none', depthWrite: false, depthTest: false });
         /* every piece in ONE mesh (as the layer would: more triangles, not more draws), fans of each polygon */
         const all = parts.flat(), idx = []; let o0 = 0;
         for (const P of parts) { for (let i = 1; i + 1 < P.length; i++) idx.push(o0, o0 + i, o0 + i + 1); o0 += P.length; }

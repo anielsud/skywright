@@ -748,75 +748,138 @@
    "source": "gfx/materials/deck_low.mat"
   },
   "facade_lean": {
-   "bytes": 14276,
+   "bytes": 17870,
    "defines": {
+    "LEAN_CUT": 0,
     "LEAN_DETAIL": 1,
+    "LEAN_GF": 0,
     "LEAN_GRAD": 0,
     "LEAN_NIGHT": 1,
     "LEAN_PXLIGHT": 0,
+    "LEAN_VFRES": 0,
     "LEAN_WIN": 1
    },
-   "hash": "ccc9c14ad4c9e3c05d6681922bf800b078b314667fd8af7637b92d3e2e686e22",
+   "hash": "7cc3cd8f19bdf2672bff0194663a02bf1bfb4fe0926ae519899432073bebe175",
+   "source": "gfx/materials/facade_lean.mat"
+  },
+  "facade_lean_cut": {
+   "bytes": 19582,
+   "defines": {
+    "LEAN_CUT": 1,
+    "LEAN_DETAIL": 1,
+    "LEAN_GF": 0,
+    "LEAN_GRAD": 0,
+    "LEAN_NIGHT": 1,
+    "LEAN_PXLIGHT": 0,
+    "LEAN_VFRES": 0,
+    "LEAN_WIN": 1
+   },
+   "hash": "ef5d2f970103b8a39e7b800cd9d869454b15b5b77ab463bf287b2653aaae7f59",
    "source": "gfx/materials/facade_lean.mat"
   },
   "facade_lean_day": {
-   "bytes": 12859,
+   "bytes": 15646,
    "defines": {
+    "LEAN_CUT": 0,
     "LEAN_DETAIL": 1,
+    "LEAN_GF": 0,
     "LEAN_GRAD": 0,
     "LEAN_NIGHT": 0,
     "LEAN_PXLIGHT": 0,
+    "LEAN_VFRES": 0,
     "LEAN_WIN": 1
    },
-   "hash": "7556a190eb5d5ce5c8515201317724358de0350b984a63a8579ed37f01d2f920",
+   "hash": "b002ec6efef663dd96d21a5fd8db52b1a1b15eb41a41e148a6208305f2c33a4f",
    "source": "gfx/materials/facade_lean.mat"
   },
   "facade_lean_floor": {
-   "bytes": 12246,
+   "bytes": 14643,
    "defines": {
+    "LEAN_CUT": 0,
     "LEAN_DETAIL": 0,
+    "LEAN_GF": 0,
     "LEAN_GRAD": 0,
     "LEAN_NIGHT": 0,
     "LEAN_PXLIGHT": 0,
+    "LEAN_VFRES": 0,
     "LEAN_WIN": 0
    },
-   "hash": "c18c0a2aa4bbfb16c1ac7b886c2d76e64289b98aa9b24e6a111cf1aa2e0b8861",
+   "hash": "0fc7aa7193063b9cba1be470f038a00d40fe889d09af3f483136541f5abf35bf",
+   "source": "gfx/materials/facade_lean.mat"
+  },
+  "facade_lean_gf": {
+   "bytes": 20039,
+   "defines": {
+    "LEAN_CUT": 0,
+    "LEAN_DETAIL": 1,
+    "LEAN_GF": 1,
+    "LEAN_GRAD": 0,
+    "LEAN_NIGHT": 1,
+    "LEAN_PXLIGHT": 0,
+    "LEAN_VFRES": 0,
+    "LEAN_WIN": 1
+   },
+   "hash": "8384854d2ada12662c1ddfe58953ad76621b0f58b045388b5976c3db4d3c4349",
    "source": "gfx/materials/facade_lean.mat"
   },
   "facade_lean_grad": {
-   "bytes": 14458,
+   "bytes": 17780,
    "defines": {
+    "LEAN_CUT": 0,
     "LEAN_DETAIL": 1,
+    "LEAN_GF": 0,
     "LEAN_GRAD": 1,
     "LEAN_NIGHT": 1,
     "LEAN_PXLIGHT": 0,
+    "LEAN_VFRES": 0,
     "LEAN_WIN": 1
    },
-   "hash": "effb5d12b9b8d31c11592743620b5a923a6c4e65e955e8ca8b91bb5539e21c53",
+   "hash": "807e4f1a3fd1e802dd06ccc89120eb8563ce81e930b26008bf7d4817efcdae52",
    "source": "gfx/materials/facade_lean.mat"
   },
   "facade_lean_px": {
-   "bytes": 14474,
+   "bytes": 17951,
    "defines": {
+    "LEAN_CUT": 0,
     "LEAN_DETAIL": 1,
+    "LEAN_GF": 0,
     "LEAN_GRAD": 0,
     "LEAN_NIGHT": 1,
     "LEAN_PXLIGHT": 1,
+    "LEAN_VFRES": 0,
     "LEAN_WIN": 1
    },
-   "hash": "de7e678609405b4076acf6ac7b6bcfdb83350fc3c60a940211592cda776879b2",
+   "hash": "d0bcc84ec23db25f8237d9e14cbe4e5a54d8f81d964156992a913ea756755ee3",
+   "source": "gfx/materials/facade_lean.mat"
+  },
+  "facade_lean_vf": {
+   "bytes": 17598,
+   "defines": {
+    "LEAN_CUT": 0,
+    "LEAN_DETAIL": 1,
+    "LEAN_GF": 0,
+    "LEAN_GRAD": 0,
+    "LEAN_NIGHT": 1,
+    "LEAN_PXLIGHT": 0,
+    "LEAN_VFRES": 1,
+    "LEAN_WIN": 1
+   },
+   "hash": "6656eb50ac5ce478fa1e01ce3375a279be622787798cb05cbbd8a1ee1a128ae8",
    "source": "gfx/materials/facade_lean.mat"
   },
   "facade_lean_win": {
-   "bytes": 12593,
+   "bytes": 15322,
    "defines": {
+    "LEAN_CUT": 0,
     "LEAN_DETAIL": 0,
+    "LEAN_GF": 0,
     "LEAN_GRAD": 0,
     "LEAN_NIGHT": 0,
     "LEAN_PXLIGHT": 0,
+    "LEAN_VFRES": 0,
     "LEAN_WIN": 1
    },
-   "hash": "2ee163e5cfe5537dbc765111f120fbde25287295eaa98bd8e09e2714471f1b60",
+   "hash": "325045d9f2b1615755abdfc983756d00585b394271aa0e5c3b27c2fde7e9efda",
    "source": "gfx/materials/facade_lean.mat"
   },
   "fall_low": {

@@ -29,7 +29,7 @@
 // past the core, the page's streamed terrain tiles).
 // The records are kept in one buffer the size of city.bin's, filled tile by tile (the pages a tile's records are in:
 // what's never sent is never written, so never takes memory).
-import { CityBuilder, readRec, area2, farRun, farOut, farDone, MeshW, FurnK } from './cityBuild.js';
+import { CityBuilder, readRec, area2, farRun, farOut, farDone, MeshW, FurnK, FACADE_CUT } from './cityBuild.js';
 import { reliefJob } from './relief.js';
 import { skyMerge } from './skyline.js';
 import { indexSegs } from './setback.js';
@@ -44,7 +44,7 @@ class WorkerCity extends CityBuilder {
   constructor(m) {
     const buf = new ArrayBuffer(m.n * 2), city = { hdr: m.hdr, U: new Uint16Array(buf), S: new Int16Array(buf) };
     super(city, m.qn, { masts: m.masts, hole: m.hole, helipads: m.helipads, water: m.water });
-    this.coreCut = !!m.cut; /* (New mode's wall cut: cityBuild.js MeshW.cutWall) */
+    this.coreCut = !!m.cut; FACADE_CUT.lean = this.coreCut; /* (New mode's wall cut: cityBuild.js MeshW.cutWall; lean: the far copies' writers, farRun) */
     this.dens = new Map(m.dens); // (the page's: dense() counts every tile's tall records, and this has only some tiles)
     this.have = new Set(); this.feet = null; this.hy = null; this.hw = null; this.ops = null;
   }

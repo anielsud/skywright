@@ -192,9 +192,9 @@ export class MeshW extends MeshWriter {
     const I = this.indexList(), n = this.n;
     const a = { position: this.pos.slice(0, n * 3), normal: this.nor.slice(0, n * 3), uv: this.uv.slice(0, n * 2), color: this.col.slice(0, n * 3), atl: this.atl.slice(0, n * 4), dmg: dmgAttr(n, this.dmgW).array };
     if (this.cutN) for (const k in this.cutN) CUT_STATS[k] = (CUT_STATS[k] || 0) + this.cutN[k]; /* (the wall cut's counts, every writer's: tools) */
-    if (WASTE.on) wasteCount(this.pos, this.atl, I, n, this.xs);
-    if (this.xs && (this.cutN?.ground || this.cutN?.top)) a.xs = this.xs.slice(0, n * 4); /* (New mode's wall cut's pieces: cityBuild.js MeshW.cutWall) */
-    this.xs = null;
+    if (WASTE.on) wasteCount(this.pos, this.atl, I, n, null);
+    if (this.sh) a.sh = this.sh.slice(0, n); /* (New mode's wall cut: the shade and flood byte a vertex, cityBuild.js MeshW.cutWall) */
+    this.sh = null;
     const cut = cutCells(a.atl, n) || !!this.dmgW?.some((r) => r[2]);
     this.pos = this.nor = this.uv = this.col = this.atl = null; this.idx = null;
     return { a, I: n > 65535 ? I.slice() : Uint16Array.from(I), cut };
@@ -476,7 +476,7 @@ export class CityScenery extends CityBuilder {
     // New mode (#642 P2): no three materials or meshes; the records the render core draws (cityDraw.js, drawn by
     // src/gfx/layers/buildings.js) and the facade atlas as data (its packed Low form, buildings.js packAtlas)
     this.core = CORE_CITY && !CityScenery.bake ? new CoreCity() : null;
-    this.coreCut = !!this.core && FACADE_CUT.on; /* (New mode's wall cut: cityBuild.js MeshW.cutWall, here and in the city worker, cwInit) */
+    this.coreCut = !!this.core && FACADE_CUT.on; FACADE_CUT.lean = this.coreCut; /* (New mode's wall cut: cityBuild.js MeshW.cutWall, here and in the city worker, cwInit; lean: its far copies' writers, farRun) */
     if (this.core) { this.mat = this.fmat = null; this.atlas = buildingAtlas(mo.cellPx); if (!this.atlas.packTex) packAtlas(this.atlas); }
     else { this.mat = buildingMaterial(mo); this.fmat = furnMaterial(mo, TANK.steel); } // (fmat: the roof furniture's instances, FurnK)
     // (lit windows: set in update, dimmer than a village's; thousands of them in view)
@@ -646,7 +646,7 @@ export class CityScenery extends CityBuilder {
   // Its vertices kept (as Classic's with the far skyline on) till its far copies are made and copied: farFree.
   *tallMeshCore(k, M, lv, cells, occ, ckOf, pk, fws) {
     if (!M.n) return;
-    const nearN = M.n, room = Math.ceil((nearN - (M.cutN ? 4 * (M.cutN.ground + M.cutN.top) : 0)) * FAR_ROOM) + 64; /* (the far copies' room as for the walls before the wall cut: its strips have no far copies, cityBuild.js MeshW.cutWall) */
+    const nearN = M.n, room = Math.ceil((nearN - (M.cutN ? 4 * (M.cutN.ground + M.cutN.band + M.cutN.top) : 0)) * FAR_ROOM) + 64; /* (the far copies' room as for the walls before the wall cut: its pieces have no far copies of their own, cityBuild.js MeshW.cutWall) */
     M.grow(nearN + room); for (let i = nearN; i < nearN + room; i++) M.pos.copyWithin(i * 3, 0, 3);
     M.n += room;
     const H = this.city.hdr, [gi, gj] = k.split(',').map(Number), gx = H.x0 + (gi + 0.5) * GROUP * H.tile, gz = H.z0 + (gj + 0.5) * GROUP * H.tile;
@@ -987,7 +987,7 @@ export class CityScenery extends CityBuilder {
   skySend(B, parts, key) {
     const L = this.cw()?.claim('sky', 1); if (!L) { this.skyWant = true; return; }
     const id = ++this.cwId; B.job = { id, L, key, parts }; B.sent = performance.now(); this.skyStats.jobs++;
-    L.postMessage({ type: 'sky', id, pq: PQ, parts: parts.map((g) => { const c = g.sky; return { pos: c.pos, nor: c.nor, uv: c.uv, col: c.col, atl: c.atl, dmg: this.skyDmgOf(g), idx: c.idx, ox: g.x - B.x, oz: g.z - B.z }; }) });
+    L.postMessage({ type: 'sky', id, pq: PQ, parts: parts.map((g) => { const c = g.sky; return { pos: c.pos, nor: c.nor, uv: c.uv, col: c.col, atl: c.atl, sh: c.sh, dmg: this.skyDmgOf(g), idx: c.idx, ox: g.x - B.x, oz: g.z - B.z }; }) });
   }
   // a block's buffers back from the worker: uploaded a slice a frame (skyUpload: GL buffers of our own, three's
   // GLBufferAttribute, as a whole block's first upload, up to ~10 MB over Midtown, was a long frame, #515), then its mesh
@@ -1021,7 +1021,7 @@ export class CityScenery extends CityBuilder {
     if (!at) { // New mode (#642 P2b): the block as a core record (cityDraw.js; layout sky), its index list room for every group's
       // far level, what it draws written into it when a group's level changes (skyUpdate); the dmg bytes kept (skyDmgSync)
       const t0 = performance.now(), nv = d.pos.length / 3, b = d.box;
-      const geo = this.core.geo(nv, { position: d.pos, normal: d.nor, uv: d.uv, color: d.col, atl: d.atl, dmg: d.dmg }, new Uint32Array(0), cityMatrix(B.x, B.z, 1), [b[0], b[1], b[2], b[3], b[4], b[5]], false, 'sky');
+      const geo = this.core.geo(nv, { position: d.pos, normal: d.nor, uv: d.uv, color: d.col, atl: d.atl, dmg: d.dmg, sh: d.sh }, new Uint32Array(0), cityMatrix(B.x, B.z, 1), [b[0], b[1], b[2], b[3], b[4], b[5]], false, 'sky');
       geo.idxCap = d.idx.length; geo.attributes.dmg.keep = true; geo.attributes.dmg.cut = J.parts.some((p) => p.m.geo.attributes.dmg.cut);
       if (B.mesh) this.skyDrop(B); else this.skyStats.blocks++; this.skyLastT = performance.now();
       const m = (B.mesh = this.core.draw(geo, 0, d.idx.length, [b[0] + B.x, b[1], b[2] + B.z, b[3] + B.x, b[4], b[5] + B.z])); m.kind = 'sky'; m.setDrawRange(0, 0);

@@ -214,3 +214,17 @@ where that is exact (`FACADE` in `buildings.js`; the outputs in `gfx/materials/C
   composed program') draws the plain halves with the composed outputs again: the same triangles through the old program.
   Counts and pictures: STATUS.md "Composed walls drawn by the plain program"; the rule for building walls: CONVENTIONS.md
   "Composed walls by day".
+- **The lean facade** (#642 facade lean adopt; supersedes the strips and `xs` above). `facade_lean` draws every undamaged
+  solid geo's plain half and `facade_lean_gf` its composed half, day and night (`FACADE`, `LEAN`; `want`): the day / night
+  swap and the `building_low_pl*` / `building_low*` outputs are only `FACADE.old` now (src/gfxDiag.js 'B / C today's
+  programs': the same triangles through the programs before, for the tablet). The writers' cut (`MeshW.cutWall`) makes
+  pieces with their own code (ground floor with its composed code, band, upper floors; a top piece only for a band-coloured
+  parapet), the values at their rows baked in (no CUSTOM3: layout `city` for every geo), and a byte a vertex (`sh`, beside
+  the colour as its side array `color.rank`: CUSTOM0 w, `padSh`) with the flood bit and the top line's code for the
+  per-pixel parapet select; skyline.js compacts and merges it with the rest. `v()` writes any other composed code as its
+  upper code; the far copies' writers (`farRun`) likewise (`FACADE_CUT.lean`, set by `CityScenery` and the city worker's
+  init). The layer's own atlas pass (`leanAtlas.js`: the packed atlas per code into a 112 x 112 x 64 array + `lcodes`, the
+  cut-out cells' alpha from the colour atlas) runs at create and when the packed atlas repaints (`ctx.leanMs`, `leanN`).
+  The lean outputs are warm-drawn with the rest. An undamaged geo with cut-out cells draws its plain half with
+  `facade_lean_cut` (none at NYC Low); a damaged geo both halves with `building_low_dd`. Counts, memory and pictures:
+  STATUS.md "The lean facade in the game".
