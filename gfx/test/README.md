@@ -75,6 +75,28 @@ without MSAA, `?iter=N` sets the upload sample count.
 python3 gfx/test/run.py --page c2.html --shot /tmp/c2.png       # (--port, --profile <dir> to reuse a Chrome profile)
 ```
 
+## Malformed records and a dead core (`malformed.html`, #642)
+
+Sends the core one malformed record of each kind that carries an offset, a count, a range, an index or an id (53
+cases: meshes, mesh data, drawables, ranges, transforms, visibility, textures, parameters, instance sets, skins,
+camera, packet framing) and checks each is refused with the expected error code while the core stays alive and a
+reference quad keeps drawing. Two of the cases are the canyon crash's: an instance set destroyed, its bigger
+replacement refused, the drawable drawn on; and a set moved to another material instance, destroyed, the old
+instance drawn again (both aborted the pre-fix core: Filament's "use-after-free of Handle ... FTexture"). Last, a
+forced trap (`sg_frame` handed a pointer past the module's memory: a real out-of-bounds read inside it) must leave
+`gfx.dead` set, `onDead` called once, and no further call into the module. `INTERFACE.md` section 5 lists what the
+core checks per record.
+
+```sh
+python3 gfx/test/run.py --port 8970 --page malformed.html
+python3 gfx/test/run.py --port 8970 --page malformed.html --query core=../../.cache/gfx/prefix/skygfx.js   # another build
+```
+
+A debug core for tracing a fault to its source: `FIL_BUILD_TYPE=Debug gfx/build/03_core.sh` (Filament's debug tree,
+`-O0 -g`, `-sASSERTIONS=2 -sSAFE_HEAP=1`; output in `.cache/gfx/core-debug/`, vendor/ untouched; `LINK_FLAGS=` sets
+other Emscripten link settings). Load it with `?core=` on a test page, or copy it over `vendor/gfx/` for a game run
+(and back: `git checkout vendor/gfx`). Its wasm has function names, so a Filament panic prints a named stack.
+
 ## Owned materials page (`materials/`): what is stale
 
 The page runs the owned materials on stock Filament's web build, not on the core, and its bindings

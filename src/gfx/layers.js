@@ -78,10 +78,13 @@ export class Layers {
     const key = globals.flight || globals.scene || null;
     if (key !== this.key) { this.disposeAll(); this.key = key; if (key) this.createAll(globals); }
     const frame = { camera, globals, n: this.n++ };
+    const P = this.gfx.packet;
     for (const L of this.live.values()) {
       if (!L.ready || L.failed || !L.def.update) continue;
+      if (P) P.tag = L.def.id; /* (each record is tagged with the layer that wrote it: gfx.js's trail, for a dead core's report) */
       try { L.def.update(L.ctx, frame); } catch (e) { this.fail(L, e); }
     }
+    if (P) P.tag = '';
   }
 
   createAll(globals) {
@@ -89,7 +92,7 @@ export class Layers {
       if (!def.views.includes(globals.view)) continue;
       const ctx = this.context(def, globals), L = { def, ctx, ready: false, failed: null };
       this.live.set(def.id, L);
-      Promise.resolve().then(() => def.create(ctx)).then(() => { if (this.live.get(def.id) === L) L.ready = true; else this.release(L); }, (e) => { this.fail(L, e); if (this.live.get(def.id) !== L) this.release(L); });
+      Promise.resolve().then(() => { const P = this.gfx.packet; if (P) P.tag = def.id + ':create'; try { return def.create(ctx); } finally { if (P) P.tag = ''; } }).then(() => { if (this.live.get(def.id) === L) L.ready = true; else this.release(L); }, (e) => { this.fail(L, e); if (this.live.get(def.id) !== L) this.release(L); });
     }
   }
 

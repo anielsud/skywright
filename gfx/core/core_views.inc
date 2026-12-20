@@ -34,6 +34,8 @@ int opCamera(const uint8_t* p, uint32_t size) {
     SgCamera h; if (size != sizeof h) return fail(SG_E_RECORD, 0, "CAMERA: size"); memcpy(&h, p, sizeof h);
     VRef r; if (!viewRef(h.view, r)) return fail(SG_E_DEAD, h.view, "CAMERA: view %u not live", h.view);
     if (!(h.nearFar[0] > 0) || !(h.nearFar[1] > h.nearFar[0])) return fail(SG_E_VALUE, h.view, "CAMERA: near %g far %g", h.nearFar[0], h.nearFar[1]);
+    for (int k = 0; k < 16; k++)
+        if (!std::isfinite(h.worldFromCamera[k]) || !std::isfinite(h.projection[k])) return fail(SG_E_VALUE, h.view, "CAMERA: matrix element %d not finite", k);
     mat4 model, proj;
     memcpy(&model, h.worldFromCamera, 128); memcpy(&proj, h.projection, 128);
     r.cam->setCustomProjection(proj, h.nearFar[0], h.nearFar[1]);

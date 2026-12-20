@@ -2378,6 +2378,18 @@ async function boot() {
     addEventListener('focus', autoCheckUpdate);
   }
   exposeSky();
+  // New mode's render core died (gfx/mode.js core.onDead: a WebAssembly trap or a failed Filament precondition inside
+  // it, #642): the picture would stay frozen. Classic from the next start, one analytics event with what the core was
+  // last sent, a one-line message, and the page restarted (into Classic) a few seconds later.
+  if (!CLASSIC) gfxCore.onDead = (d) => {
+    settings.renderer = 'classic'; settings.rendererFellBack = { message: d.message, layer: d.tag || null, at: d.at }; LS.set('settings', settings);
+    analytics.capture('render_core_dead', { message: d.message, layer: d.tag || null, frame: d.frame, view: state, records: d.records.slice(-12).map((r) => r.op + (r.tag ? '@' + r.tag : '')).join(' ') });
+    analytics.flush(true);
+    ui.hint('The New renderer stopped working: restarting with Classic', 8000);
+    setTimeout(() => location.reload(), 4000);
+  };
+  if (gfxCore.dead) gfxCore.onDead?.(gfxCore.dead); /* (one that died while the game booted) */
+  if (settings.rendererFellBack) { window.__sky.gfx.fellBack = settings.rendererFellBack; /* (tools: the core died on the last start) */ settings.rendererFellBack = undefined; LS.set('settings', settings); setTimeout(() => ui.hint('Switched back to the Classic renderer: the New one stopped working last time', 6000), 1500); }
   // the renderer comparison (#642 G1, Settings > Developer): its module loaded only while a run is on (its record in
   // localStorage), to run the next pass, put the settings back after a run that stopped, or show the results
   window.__sky.compare = { begin: (o) => import('./gfxCompare.js').then((x) => x.begin(compareApi(), o)), result: () => import('./gfxCompare.js').then((x) => { try { const st = JSON.parse(localStorage.getItem('skywright.gfxCompare') || 'null'); return st && x.result(st); } catch { return null; } }) };

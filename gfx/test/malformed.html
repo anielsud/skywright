@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>skygfx malformed records</title>
+<style>
+  body { margin: 0; background: #111; color: #ddd; font: 13px/1.4 ui-monospace, Menlo, monospace; }
+  canvas { display: block; width: 960px; height: 540px; }
+  #out { padding: 8px 12px; white-space: pre; }
+</style>
+</head>
+<body>
+<canvas id="view" width="960" height="540"></canvas>
+<div id="out">loading…</div>
+<script type="module">
+/* Malformed records (#642, the canyon crash): the core is built without exceptions, so every record that carries an
+   offset, a count, a range, an index or an id must be checked by the core and refused with an error event; a record
+   that reached Filament unchecked aborts the whole module (gfx/INTERFACE.md section 5).
+   For each kind: send it, check that the core reported an error of the expected code for it, is not dead (gfx.dead),
+   and still draws (a reference quad's pixel, the frame counter moving). Then:
+   - the canyon case: an instanced drawable's set destroyed, its bigger replacement refused (capacity over 32,767), the
+     drawable drawn on (Filament drew the freed rows texture: "use-after-free of Handle ... FTexture", an abort);
+   - an instance set moved to another material instance (DRAWABLE_SET_MI) and destroyed, the old instance drawn again;
+   - last, a forced trap (a real out-of-bounds read inside the module: sg_frame handed a pointer past its memory):
+     gfx.js must mark the core dead (gfx.dead, onDead once, stats().dead) and stop calling into it.
+   ?core=<skygfx.js URL> runs another build (lib.js). */
+import { Q, canvas, ortho, lookAtModel, translate, cubeMesh, quadMesh, materials, pixel, near, check, draw, finish, failed } from './lib.js';
+import { createGfx, OP, MAX_INSTANCES } from '../../src/gfx/gfx.js';
+
+const BG = [0.05, 0.05, 0.07, 1], BG8 = BG.map((v) => Math.round(v * 255)), TEX = 4;
+const toPx = (x, y) => [Math.round((x + 16) / 32 * canvas.width), Math.round((9 - y) / 18 * canvas.height)];
+const row = (rows, i, x, y, z, s, r, g, b) => rows.set([s, 0, 0, x, 0, s, 0, y, 0, 0, s, z, r, g, b, 1], i * 4 * TEX);
+const L = 0.35 + 0.65 * (0.45 / Math.hypot(0.4, 0.8, 0.45)); /* test_inst's light on a face toward +Z */
+
+async function main() {
+  let deadCalls = 0;
+  const gfx = await createGfx(canvas, { antialias: false, preserveDrawingBuffer: true, onDead: () => deadCalls++, onError: () => {},
+    ...(Q.get('core') ? { moduleUrl: new URL(Q.get('core'), location.href).href } : {}) });
+  const M = await materials(gfx, ['test_flat_opaque', 'test_inst']);
+  const P = gfx.packet;
+  gfx.camera(lookAtModel([0, 0, 20], [0, 0, 0]), ortho(-16, 16, -9, 9, 1, 100), 1, 100); gfx.clear(BG);
+  /* the reference: a green quad at (6, 0) that must keep drawing whatever is refused */
+  const quad = quadMesh(gfx, 4, 4), miG = gfx.createInstance(M.test_flat_opaque); gfx.setParam(miG, 'tint', 'float4', [0.1, 0.9, 0.2, 1]);
+  const ref = gfx.createDrawable({ mesh: quad, mi: miG, transform: translate(6, 0, 0) });
+  check('set-up applied without errors', gfx.flush() === 0 && gfx.errors.length === 0, gfx.errors.slice(0, 3));
+  await draw(gfx);
+  const refPx = toPx(6, 0), green = pixel(...refPx);
+  check('reference quad drawn', near(green, [0.1 * 255, 0.9 * 255, 0.2 * 255], 3), green);
+
+  const counts = { cases: 0, refused: 0 };
+  /* one malformed record (or a few): every one reported with `code`, the core alive, the reference still drawn */
+  async function bad(name, code, send, n = 1) {
+    counts.cases++;
+    const e0 = gfx.errors.length; send(); gfx.flush();
+    const got = gfx.errors.slice(e0), f0 = gfx.stats().frame;
+    let drew = false; try { await draw(gfx); drew = gfx.stats().frame > f0; } catch { drew = false; }
+    const px = pixel(...refPx), ok = got.length >= n && got.every((e) => e.code === code) && !gfx.dead && drew && near(px, green, 3);
+    if (ok) counts.refused++;
+    check(`${name}: refused (${code})`, ok, ok ? got[0].message : { errors: got.map((e) => e.code + ' ' + e.message), dead: gfx.dead?.message, drew, px });
+  }
+  const f32 = (n, v = 0) => new Float32Array(n).fill(v);
+  const pos4 = new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]);
+  const goodMesh = (o = {}) => gfx.createMesh({ vertexCount: 4, indexCount: 6, attributes: [{ slot: 'position', buffer: 0, type: 'f32x3' }], buffers: [pos4], indices: new Uint16Array([0, 1, 2, 0, 2, 3]), aabb: { center: [0, 0, 0], half: [1, 1, 0.01] }, ...o });
+
+  /* ---- meshes ---- */
+  await bad('MESH_CREATE no vertices', 'VALUE', () => goodMesh({ vertexCount: 0, buffers: null, indices: null }));
+  await bad('MESH_CREATE index type 7', 'VALUE', () => { P.begin(OP.MESH_CREATE).u32(gfx.reserveIds('mesh', 1)).u32(4).u32(6).u8v(7).u8v(4).u8v(1).u8v(1).f32s([0, 0, 0, 1, 1, 1]).u8v(0).u8v(0).u8v(2).u8v(0).u32(0).u32(0).end(); });
+  await bad('MESH_CREATE attribute in buffer 3 of 1', 'VALUE', () => goodMesh({ attributes: [{ slot: 'position', buffer: 3, type: 'f32x3' }], buffers: null, indices: null }));
+  await bad('MESH_CREATE NaN bounds', 'VALUE', () => goodMesh({ aabb: { center: [NaN, 0, 0], half: [1, 1, 1] }, buffers: null, indices: null }));
+  await bad('MESH_CREATE infinite bounds (an empty three geometry: boundingBox +-Infinity)', 'VALUE', () => goodMesh({ aabb: { center: [0, 0, 0], half: [-Infinity, -Infinity, -Infinity] }, buffers: null, indices: null }));
+  await bad('MESH_CREATE negative half extent', 'VALUE', () => goodMesh({ aabb: { center: [0, 0, 0], half: [1, -1, 1] }, buffers: null, indices: null }));
+  const m = goodMesh(); gfx.flush();
+  await bad('MESH_DATA index beyond the vertex count', 'VALUE', () => gfx.meshData(m, 'index', new Uint16Array([0, 1, 4])));
+  await bad('MESH_DATA index bytes beyond the index count', 'VALUE', () => gfx.meshData(m, 'index', new Uint16Array([0, 1, 2, 0]), 8));
+  await bad('MESH_DATA vertex bytes beyond the buffer', 'VALUE', () => gfx.meshData(m, 0, f32(6), 36)); /* (48 bytes: 4 x f32x3) */
+  await bad('MESH_DATA unaligned offset', 'VALUE', () => gfx.meshData(m, 0, f32(3), 2));
+  await bad('MESH_DATA buffer 5 of 1', 'VALUE', () => gfx.meshData(m, 5, f32(3)));
+  await bad('MESH_DATA dead mesh', 'DEAD', () => gfx.meshData(999, 0, f32(3)));
+  await bad('MESH_DATA byte length beyond the record', 'RECORD', () => { P.begin(OP.MESH_DATA).u32(m).u32(0).u32(0).u32(4096).f32s([0, 0, 0]).end(); });
+
+  /* ---- drawables ---- */
+  const mi2 = gfx.createInstance(M.test_flat_opaque); gfx.setParam(mi2, 'tint', 'float4', [1, 1, 1, 1]); gfx.flush();
+  await bad('DRAWABLE_CREATE range beyond the index count', 'VALUE', () => gfx.createDrawable({ mesh: m, mi: mi2, offset: 3, count: 6 }));
+  await bad('DRAWABLE_CREATE offset beyond the index count', 'VALUE', () => gfx.createDrawable({ mesh: m, mi: mi2, offset: 7 }));
+  await bad('DRAWABLE_CREATE dead mesh', 'DEAD', () => gfx.createDrawable({ mesh: 999, mi: mi2 }));
+  await bad('DRAWABLE_CREATE dead material instance', 'DEAD', () => gfx.createDrawable({ mesh: m, mi: 999 }));
+  const rawDrawable = (id) => { P.begin(OP.DRAWABLE_CREATE).u32(id).u32(m).u32(mi2).u32(1).u32(0).u32(0xffffffff).u8v(1).u8v(8).u8v(1).u8v(0).f32s([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]).end(); };
+  await bad('DRAWABLE_CREATE id 0', 'ID', () => rawDrawable(0));
+  await bad('DRAWABLE_CREATE id beyond SG_MAX_ID', 'ID', () => rawDrawable(1 << 20));
+  await bad('DRAWABLE_CREATE a live id again', 'LIVE', () => rawDrawable(ref));
+  const d2 = gfx.createDrawable({ mesh: m, mi: mi2, transform: translate(-30, 0, 0) }); gfx.flush();
+  await bad('DRAW_RANGE beyond the index count', 'VALUE', () => gfx.drawRange(d2, 0, 7));
+  await bad('DRAW_RANGE offset + count overflowing 32 bits', 'VALUE', () => gfx.drawRange(d2, 0xfffffffe, 4));
+  await bad('XFORM_LIST dead drawable', 'DEAD', () => gfx.xformList([999], f32(16)));
+  await bad('XFORM_RANGE count beyond the record', 'RECORD', () => { P.begin(OP.XFORM_RANGE).u32(d2).u32(1000).f32s(f32(16)).end(); });
+  await bad('VISIBILITY dead drawable', 'DEAD', () => gfx.visibility([999], true));
+  await bad('DRAW_ORDER bits outside the order', 'VALUE', () => { P.begin(OP.DRAW_ORDER).u32(d2).u32(0x80000000).end(); });
+  gfx.destroyDrawable(d2); gfx.flush();
+  await bad('DRAWABLE_DESTROY again (an id used after destroy)', 'DEAD', () => { P.begin(OP.DRAWABLE_DESTROY).u32(d2).end(); });
+  await bad('MESH_DESTROY in use (the reference quad)', 'IN_USE', () => { P.begin(OP.MESH_DESTROY).u32(quad).end(); });
+
+  /* ---- textures, parameters ---- */
+  const t = gfx.createTexture({ width: 4, height: 4 }); gfx.flush();
+  await bad('TEXTURE_CREATE zero width', 'VALUE', () => gfx.createTexture({ width: 0, height: 4 }));
+  await bad('TEXTURE_CREATE 0 levels', 'VALUE', () => gfx.createTexture({ width: 4, height: 4, levels: 0 }));
+  await bad('TEXTURE_DATA region beyond the texture', 'VALUE', () => gfx.textureData(t, new Uint8Array(4 * 4 * 4), { x: 2, width: 4, height: 4 }));
+  await bad('TEXTURE_DATA byte length not the region', 'VALUE', () => gfx.textureData(t, new Uint8Array(12), { width: 4, height: 4 }));
+  await bad('TEXTURE_DATA level beyond the levels', 'VALUE', () => gfx.textureData(t, new Uint8Array(4), { level: 3, width: 1, height: 1 }));
+  await bad('TEXTURE_DATA dead texture', 'DEAD', () => gfx.textureData(999, new Uint8Array(4), { width: 1, height: 1 }));
+  await bad('MI_PARAM more values than declared', 'VALUE', () => gfx.setParam(mi2, 'tint', 'float4', f32(8)));
+  await bad('MI_PARAM wrong type', 'VALUE', () => gfx.setParam(mi2, 'tint', 'float2', [1, 1]));
+  await bad('MI_TEXTURE on a parameter that is no sampler', 'VALUE', () => gfx.setTexture(mi2, 'tint', t));
+  await bad('CAMERA NaN matrix', 'VALUE', () => gfx.camera([NaN, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 20, 1], ortho(-16, 16, -9, 9, 1, 100), 1, 100));
+  await bad('CAMERA far before near', 'VALUE', () => gfx.camera(lookAtModel([0, 0, 20], [0, 0, 0]), ortho(-16, 16, -9, 9, 1, 100), 10, 1));
+
+  /* ---- instances ---- */
+  const cube = cubeMesh(gfx), miI = gfx.createInstance(M.test_inst), dI = gfx.createDrawable({ mesh: cube, mi: miI });
+  const set1 = gfx.createInstances({ drawable: dI, mi: miI, capacity: 4, texels: TEX, count: 1, aabb: { center: [0, 0, 0], half: [16, 9, 2] } });
+  const rec = new Float32Array(4 * 4 * TEX); row(rec, 0, -6, 0, 0, 3, 1, 0.1, 0.1); gfx.instanceData(set1, 0, 1, TEX, rec);
+  check('instanced set-up applied', gfx.flush() === 0, gfx.errors.slice(-3));
+  await draw(gfx);
+  const redPx = toPx(-6, 0), red = pixel(...redPx);
+  check('instanced cube drawn', near(red, [255 * L, 0.1 * 255 * L, 0.1 * 255 * L], 3), red);
+  await bad(`INSTANCES_CREATE capacity ${MAX_INSTANCES + 1}`, 'VALUE', () => { const d = gfx.createDrawable({ mesh: cube, mi: gfx.createInstance(M.test_inst) }); gfx.createInstances({ drawable: d, mi: miI, capacity: MAX_INSTANCES + 1, texels: TEX, count: 0 }); });
+  await bad('INSTANCES_DATA rows beyond the capacity', 'VALUE', () => gfx.instanceData(set1, 3, 2, TEX, rec));
+  await bad('INSTANCES_COUNT beyond the capacity', 'VALUE', () => gfx.instanceCount(set1, 5));
+  await bad('INSTANCES_BOUNDS NaN', 'VALUE', () => gfx.instanceBounds(set1, { center: [0, NaN, 0], half: [1, 1, 1] }));
+  await bad('MI_TEXTURE dead texture', 'DEAD', () => gfx.setTexture(gfx.createInstance(M.test_inst), 'sgInstances', 999));
+  await bad('INSTANCES_DATA dead set', 'DEAD', () => gfx.instanceData(999, 0, 1, TEX, rec));
+  await bad('SKIN_BONES dead skin', 'DEAD', () => gfx.skinBones(999, f32(16)));
+  const sk = gfx.createSkin(4); gfx.flush();
+  await bad('SKIN_BONES beyond the bone count', 'VALUE', () => gfx.skinBones(sk, f32(32), 3, 2));
+  await bad('SKIN_ATTACH to an instanced drawable', 'UNSUPPORTED', () => gfx.attachSkin(dI, sk));
+
+  /* ---- the canyon case: the set destroyed, the bigger replacement refused, the drawable drawn on ---- */
+  {
+    counts.cases++;
+    const e0 = gfx.errors.length;
+    gfx.destroyInstances(set1); gfx.createInstances({ drawable: dI, mi: miI, capacity: MAX_INSTANCES + 1, texels: TEX, count: 0 });
+    gfx.flush();
+    const errs = gfx.errors.slice(e0); let drew = 0;
+    for (let i = 0; i < 3; i++) { try { await draw(gfx); drew++; } catch { break; } }
+    const px = pixel(...redPx), ok = !gfx.dead && drew === 3 && errs.length === 1 && errs[0].code === 'VALUE' && near(px, BG8, 3) && near(pixel(...refPx), green, 3);
+    if (ok) counts.refused++;
+    check('instance set destroyed, a bigger one refused, the drawable drawn 3 frames: no dead core, nothing drawn for it (canyon crash)', ok, { dead: gfx.dead?.message, drew, px, errs: errs.map((e) => e.message) });
+  }
+  /* ---- a set moved to another instance (DRAWABLE_SET_MI), destroyed, the old instance drawn by another drawable ---- */
+  {
+    counts.cases++;
+    const set2 = gfx.createInstances({ drawable: dI, mi: miI, capacity: 4, texels: TEX, count: 1 }); gfx.instanceData(set2, 0, 1, TEX, rec);
+    const miJ = gfx.createInstance(M.test_inst); gfx.setMaterial(dI, miJ); /* (the rows move to miJ; miI is free) */
+    gfx.flush(); await draw(gfx);
+    const moved = near(pixel(...redPx), red, 3);
+    gfx.destroyInstances(set2);
+    const dOld = gfx.createDrawable({ mesh: cube, mi: miI }); /* (miI's sampler held set2's rows until the move) */
+    const e0 = gfx.errors.length; gfx.flush(); let drew = 0;
+    for (let i = 0; i < 3; i++) { try { await draw(gfx); drew++; } catch { break; } }
+    const ok = moved && !gfx.dead && drew === 3 && gfx.errors.length === e0 && near(pixel(...refPx), green, 3);
+    if (ok) counts.refused++;
+    check('instance set moved by DRAWABLE_SET_MI then destroyed, the old instance drawn again: no dead core', ok, { moved, dead: gfx.dead?.message, drew, errs: gfx.errors.slice(e0).map((e) => e.message) });
+    gfx.destroyDrawable(dOld); gfx.flush();
+  }
+
+  /* ---- packets ---- */
+  const raw = (words) => { const b = new Uint8Array(new Uint32Array(words).buffer), Mo = gfx.module, p = Mo._malloc(b.length); Mo.HEAPU8.set(b, p); const r = Mo._sg_submit(p, b.length); Mo._free(p); return r; };
+  await bad('packet: torn record (size beyond the packet)', 'PACKET', () => raw([0x31504753, 1, 32, 1, 0x0212, 4096, 0, 0]));
+  await bad('packet: record count not the header\'s', 'PACKET', () => raw([0x31504753, 1, 28, 2, 0x0212, 4, 0]));
+  await bad('packet: bytes not the header\'s', 'PACKET', () => raw([0x31504753, 1, 64, 0]));
+
+  const s = gfx.stats();
+  check(`${counts.refused} of ${counts.cases} malformed cases refused, the core alive and drawing`, counts.refused === counts.cases && !gfx.dead && !s.dead, { refused: counts.refused, cases: counts.cases, errors: s.errors });
+
+  /* ---- last: a forced trap inside the module (sg_frame given a pointer past the end of its memory) ---- */
+  {
+    const Mo = gfx.module, real = Mo._sg_frame; let calls = 0;
+    Mo._sg_frame = (p, n) => { calls++; return real(0xfffffff0, 64); };
+    let threw = false, r;
+    gfx.camera(lookAtModel([0, 0, 20], [0, 0, 0]), ortho(-16, 16, -9, 9, 1, 100), 1, 100);
+    try { r = gfx.frame(); } catch { threw = true; }
+    const d = gfx.dead;
+    check('forced trap: gfx.frame() does not throw, gfx.dead set with the trap\'s message, onDead once', !threw && r === -1 && !!d && /out of bounds|unreachable|Aborted/i.test(d.message) && deadCalls === 1, { threw, r, dead: d, deadCalls });
+    check('forced trap: the report names the last records and their ops', !!d && d.records.length > 0 && d.records.some((x) => x.op === 'CAMERA'), d?.records?.slice(-4));
+    let r2, r3; try { r2 = gfx.frame(); r3 = gfx.flush(); } catch { r2 = 'threw'; }
+    const st = gfx.stats();
+    check('dead core: later sends return -1 without calling the module, stats() keeps the last numbers with dead set', r2 === -1 && r3 === -1 && calls === 1 && st.dead === true && st.frame > 0 && deadCalls === 1, { r2, r3, calls, statsDead: st.dead, frame: st.frame });
+  }
+  finish(gfx, 'malformed.html', { counts });
+}
+main().catch(failed);
+</script>
+</body>
+</html>

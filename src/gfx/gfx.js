@@ -47,12 +47,18 @@ const DEPTH_FUNC = { lequal: 0, less: 1, gequal: 2, greater: 3, equal: 4, notequ
 const TRANSPARENCY = { default: 0, twoPassesTwoSides: 1, twoPassesOneSide: 2 };
 /* C2h: Material::compile variant bits (Filament's UserVariantFilterBit); 0 = all */
 export const VARIANT = { directionalLighting: 0x01, dynamicLighting: 0x02, shadowReceiver: 0x04, skinning: 0x08, fog: 0x10, vsm: 0x20, ssr: 0x40, stereo: 0x80, motionVectors: 0x100 };
+/* the most instances one instanced drawable takes (INSTANCES_CREATE capacity; Filament's MAX_INSTANCE_COUNT) */
+export const MAX_INSTANCES = 32767;
 export const EV = { ERROR: 0x0901, READBACK: 0x0902, COMPILED: 0x0903, FRAME_DONE: 0x0904, CONTEXT: 0x0905, CAPS: 0x0906 };
+const OP_NAME = {}; for (const [k, v] of Object.entries(OP)) OP_NAME[v] = k;
 const ERR = { '-1': 'PACKET', '-2': 'RECORD', '-3': 'UNKNOWN_OP', '-4': 'UNSUPPORTED', '-5': 'ID', '-6': 'LIVE', '-7': 'DEAD', '-8': 'IN_USE', '-9': 'VALUE', '-10': 'FILAMENT', '-11': 'STATE' };
 
 /* ---------------- packet writer (portable bytes: what would cross a native bridge) ---------------- */
+/* the last TRAIL records begun, whatever packet they were in: their op and the tag (the layer) current when each was
+   begun, for the report of a dead core (gfx.dead) */
+const TRAIL = 32;
 export class Packet {
-  constructor(bytes = 1 << 16) { this.buf = new ArrayBuffer(bytes); this.dv = new DataView(this.buf); this.u8 = new Uint8Array(this.buf); this.reset(); }
+  constructor(bytes = 1 << 16) { this.buf = new ArrayBuffer(bytes); this.dv = new DataView(this.buf); this.u8 = new Uint8Array(this.buf); this.tag = ''; this.trailOp = new Uint16Array(TRAIL); this.trailTag = new Array(TRAIL).fill(''); this.nrec = 0; this.reset(); }
   reset() { this.at = 16; this.records = 0; this.rec = -1; return this; }
   get empty() { return this.records === 0; }
   ensure(n) {
@@ -61,7 +67,7 @@ export class Packet {
     const nb = new ArrayBuffer(cap); new Uint8Array(nb).set(this.u8.subarray(0, this.at));
     this.buf = nb; this.dv = new DataView(nb); this.u8 = new Uint8Array(nb);
   }
-  begin(op, flags = 0, payloadHint = 64) { if (this.rec >= 0) throw new Error('gfx: record begun inside another'); this.ensure(8 + payloadHint); this.dv.setUint16(this.at, op, true); this.dv.setUint16(this.at + 2, flags, true); this.rec = this.at; this.at += 8; return this; }
+  begin(op, flags = 0, payloadHint = 64) { if (this.rec >= 0) throw new Error('gfx: record begun inside another'); this.ensure(8 + payloadHint); const k = this.nrec++ % TRAIL; this.trailOp[k] = op; this.trailTag[k] = this.tag; this.dv.setUint16(this.at, op, true); this.dv.setUint16(this.at + 2, flags, true); this.rec = this.at; this.at += 8; return this; }
   end() { const size = this.at - this.rec - 8; this.dv.setUint32(this.rec + 4, size, true); this.records++; this.rec = -1; return this; }
   u8v(v) { this.ensure(1); this.dv.setUint8(this.at, v); this.at += 1; return this; }
   u16(v) { this.ensure(2); this.dv.setUint16(this.at, v, true); this.at += 2; return this; }
@@ -75,6 +81,8 @@ export class Packet {
   bytes(view) { const b = view instanceof Uint8Array ? view : new Uint8Array(view.buffer, view.byteOffset, view.byteLength); const n = b.byteLength, p = (n + 3) & ~3; this.ensure(p); this.u8.set(b, this.at); this.u8.fill(0, this.at + n, this.at + p); this.at += p; return this; }
   /* f32 matrices straight from a Float32Array (fast path for transforms) */
   f32block(fa, offset, count) { this.ensure(4 * count); new Float32Array(this.buf, this.at, count).set(fa.subarray(offset, offset + count)); this.at += 4 * count; return this; }
+  /* the trail, oldest first: [{ op: 'MESH_DATA', tag }] */
+  trail() { const out = [], n = Math.min(this.nrec, TRAIL); for (let i = this.nrec - n; i < this.nrec; i++) { const k = i % TRAIL; out.push({ op: OP_NAME[this.trailOp[k]] || '0x' + this.trailOp[k].toString(16), tag: this.trailTag[k] }); } return out; }
   finish() { this.dv.setUint32(0, MAGIC, true); this.dv.setUint16(4, VERSION, true); this.dv.setUint16(6, 0, true); this.dv.setUint32(8, this.at, true); this.dv.setUint32(12, this.records, true); return this.u8.subarray(0, this.at); }
 }
 
@@ -90,10 +98,16 @@ class Ids {
   reserve(count) { const first = this.next; this.next += count; return first; }
 }
 
-/* onEvent(e): every non-error event ({ type: 'compiled' | 'frameDone' | 'context', ... }); the last 1000 are in gfx.events.
+/* A dead core (#642): the core is built without exceptions, so a fault inside it (a failed Filament precondition: abort();
+   a WebAssembly trap: "memory access out of bounds", "unreachable") throws out of the call into JavaScript and leaves the
+   module in no state to be called again. Every call into the module goes through call() below: the first throw marks the
+   core dead (gfx.dead: { message, frame, records: the last records' ops and tags, tag: the tag of the last one }), calls
+   onDead once, and from then on nothing calls into the module again (sends drop their packet, stats() keeps the last
+   numbers with dead set). The game's reaction is mode.js's (core.onDead).
+   onEvent(e): every non-error event ({ type: 'compiled' | 'frameDone' | 'context', ... }); the last 1000 are in gfx.events.
    wasm: the core's WebAssembly, supplied by the caller so it can fetch and cache the file itself: an ArrayBuffer or
    typed array of the bytes, or a URL string (default: skygfx.wasm next to moduleUrl). */
-export async function createGfx(canvas, { antialias = true, alpha = false, preserveDrawingBuffer = false, moduleUrl = new URL('../../vendor/gfx/skygfx.js', import.meta.url).href, wasm = null, onError = null, onEvent = null } = {}) {
+export async function createGfx(canvas, { antialias = true, alpha = false, preserveDrawingBuffer = false, moduleUrl = new URL('../../vendor/gfx/skygfx.js', import.meta.url).href, wasm = null, onError = null, onEvent = null, onDead = null } = {}) {
   const factory = (await import(moduleUrl)).default;
   const opts = { locateFile: (f) => (typeof wasm === 'string' && f.endsWith('.wasm') ? new URL(wasm, location.href).href : new URL(f, moduleUrl).href) };
   if (wasm && typeof wasm !== 'string') opts.wasmBinary = wasm instanceof ArrayBuffer ? wasm : wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength);
@@ -116,16 +130,30 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
   const P = new Packet(1 << 20);
   const errors = [], events = [];
   const pushEvent = (e) => { events.push(e); if (events.length > 1000) events.shift(); if (onEvent) onEvent(e); };
-  let destroyed = false;
-
+  let destroyed = false, dead = null, lastStats = null, sent = 0;
+  /* every call into the module: the first throw out of it is a dead core (above) */
+  const call = (fn) => {
+    if (dead) return -1;
+    try { return fn(); } catch (e) {
+      const records = P.trail();
+      dead = { message: String(e?.message || e).split('\n')[0].slice(0, 300), frame: lastStats?.frame ?? null, sends: sent, records, tag: records.length ? records[records.length - 1].tag : '', at: Date.now() };
+      console.error(`render core dead: ${dead.message} (after ${records.map((r) => r.op + (r.tag ? ' [' + r.tag + ']' : '')).slice(-6).join(', ')})`);
+      try { onDead?.(dead); } catch (e2) { console.error('render core onDead', e2); }
+      return -1;
+    }
+  };
   const toHeap = (u8) => {
-    if (u8.byteLength > stageCap) { if (stage) M._free(stage); stageCap = Math.max(u8.byteLength, stageCap * 2, 1 << 16); stage = M._malloc(stageCap); }
+    if (u8.byteLength > stageCap) {
+      if (stage) M._free(stage); stage = 0; stageCap = Math.max(u8.byteLength, stageCap * 2, 1 << 16); stage = M._malloc(stageCap) >>> 0;
+      /* (a failed malloc is 0: the packet would be written over the module's own memory from address 0) */
+      if (!stage) { stageCap = 0; throw new Error(`gfx: no memory for a ${u8.byteLength}-byte packet`); }
+    }
     M.HEAPU8.set(u8, stage); return stage;
   };
   const drain = () => {
     for (;;) {
-      const n = M._sg_events(evPtr, evCap) >>> 0; if (!n) break;
-      if (n & 0x80000000) { M._free(evPtr); evCap = Math.max(n & 0x7fffffff, evCap * 2); evPtr = M._malloc(evCap); continue; } /* C2: a big readback */
+      const n = call(() => M._sg_events(evPtr, evCap)) >>> 0; if (!n || dead) break;
+      if (n & 0x80000000) { M._free(evPtr); evCap = Math.max(n & 0x7fffffff, evCap * 2); evPtr = M._malloc(evCap) >>> 0; if (!evPtr) throw new Error('gfx: no memory for the event queue'); continue; } /* C2: a big readback */
       const dv = new DataView(M.HEAPU8.buffer, evPtr, n);
       for (let at = 0; at < n;) {
         const op = dv.getUint16(at, true), size = dv.getUint32(at + 4, true);
@@ -159,9 +187,13 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
   };
   const send = (fn) => {
     if (destroyed) throw new Error('gfx: destroyed');
-    const bytes = P.empty ? null : P.finish();
-    const r = bytes ? fn(toHeap(bytes), bytes.byteLength) : fn(0, 0);
-    P.reset(); drain(); return r;
+    if (dead) { P.reset(); return -1; } /* (the packet dropped: nothing reaches a dead module) */
+    try {
+      const bytes = P.empty ? null : P.finish();
+      const at = bytes ? toHeap(bytes) : 0;
+      sent++;
+      return call(() => (bytes ? fn(at, bytes.byteLength) : fn(0, 0)));
+    } finally { P.reset(); if (!dead) drain(); }
   };
   const paramId = (material, name) => {
     let m = params.get(material); if (!m) params.set(material, (m = new Map()));
@@ -177,6 +209,8 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
 
   const api = {
     module: M, packet: P, errors, events,
+    /* null while the core runs; { message, frame, records, tag, ... } once it died (above) */
+    get dead() { return dead; },
     /* ---- meshes ---- */
     createMesh({ vertexCount, indexCount, indexType = 'u16', primitive = 'triangles', attributes, buffers, indices, aabb = { center: [0, 0, 0], half: [1, 1, 1] } }) {
       const id = ids.mesh.alloc();
@@ -216,7 +250,8 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
        the portable bytes path (getImageData -> TEXTURE_DATA, applied with the next packet). Returns 'gl' or 'bytes'.
        A native bridge build has no GL texture here: the same call takes the bytes path. */
     uploadImage(tex, src, { x = 0, y = 0, sx = 0, sy = 0, width = src.width, height = src.height, level = 0, path = 'auto' } = {}) {
-      const name = path === 'bytes' ? 0 : M._sg_web_texture_gl(tex);
+      if (dead) return 'dead';
+      const name = path === 'bytes' ? 0 : call(() => M._sg_web_texture_gl(tex)) >>> 0;
       if (name && M.sgGL) {
         const GL = M.sgGL, gl = GL.currentContext.GLctx;
         if (gl.isContextLost()) return 'lost'; /* (nothing to upload into; the game replays after recovery) */
@@ -369,9 +404,9 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     flush() { return send((p, n) => M._sg_submit(p, n)); },
     frame() { return send((p, n) => M._sg_frame(p, n)); },
     stats() {
-      M._sg_stats(statsPtr);
+      if (dead || call(() => M._sg_stats(statsPtr)) === -1) return { ...(lastStats || {}), dead: true };
       const u = new Uint32Array(M.HEAPU8.buffer, statsPtr, 69), f = new Float32Array(M.HEAPU8.buffer, statsPtr, 69);
-      return { frame: u[0], rendered: u[1], drawables: u[2], draws: u[3], triangles: u[4], errors: u[5], cpuMs: f[6], gpuMs: f[7],
+      const s = { frame: u[0], rendered: u[1], drawables: u[2], draws: u[3], triangles: u[4], errors: u[5], cpuMs: f[6], gpuMs: f[7],
         layerDraws: Array.from(u.subarray(8, 16)), layerTriangles: Array.from(u.subarray(16, 24)),
         /* C2h */
         visible: u[32] === 0xffffffff ? -1 : u[32], visibleTriangles: u[33] === 0xffffffff ? -1 : u[33], layerVisible: u[34] === 0xffffffff ? null : Array.from(u.subarray(34, 42)),
@@ -381,14 +416,16 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
         programs: u[55] === 0xffffffff ? -1 : u[55], compilesPending: u[56], contextLost: u[57] === 1,
         filament: { vertexBuffers: u[58], indexBuffers: u[59], textures: u[60], materials: u[61], skinningBuffers: u[62], bufferObjects: u[63], renderTargets: u[64], views: u[65] }, skipped: u[66],
         /* the global slots' uniform route: instances given new values last frame, the core's CPU ms for it */
-        globalsFanout: u[67], globalsMs: f[68] };
+        globalsFanout: u[67], globalsMs: f[68], dead: false };
+      return (lastStats = s);
     },
     /* optional stats (C2h): { culled: true } turns on the after-culling counts (visible, visibleTriangles, layerVisible) */
     statsConfig({ culled = false } = {}) { P.begin(OP.STATS_CONFIG).u32(culled ? 1 : 0).end(); },
-    lastError() { return M.UTF8ToString(M._sg_last_error()); },
+    lastError() { const p = call(() => M._sg_last_error()); return p === -1 ? (dead?.message ?? '') : M.UTF8ToString(p); },
     destroy() {
       if (destroyed) return 0;
-      const r = M._sg_web_destroy(); destroyed = true;
+      const r = dead ? -1 : call(() => M._sg_web_destroy()); destroyed = true;
+      if (dead) return r; /* (a dead module's heap is not touched again) */
       if (stage) M._free(stage); M._free(statsPtr); M._free(evPtr);
       return r;
     },

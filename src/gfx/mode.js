@@ -37,13 +37,16 @@ export function makeRenderer(canvas, opts) {
 // Measurement: stats is the core's SgStats for the last frame (draws, triangles, cpuMs: flight_perf's calls_p50,
 // tris_k_p50). HOOK (T1, pacing and GPU time): gpuMs and fence stay null until the core reports GPU time and frame
 // fences (gfx/INTERFACE.md section 7, SPEC); main.js's Diag and Pacer read them from here then.
+// A dead core (gfx.js: a WebAssembly trap or a failed Filament precondition throws out of a call): from that call on
+// nothing is sent to it again and frames draw nothing new; dead holds gfx.js's report ({ message, records, tag, ... })
+// and onDead(report) is called once (main.js: Classic from the next start, the player told, the page restarted).
 export const CORE_CONTEXT = (antialias) => ({ alpha: false, antialias: !!antialias, depth: true, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
 export const core = {
-  gl: null, renderer: null, loop: null, ready: null, failed: null, stats: null, gpuMs: null, fence: null,
+  gl: null, renderer: null, loop: null, ready: null, failed: null, stats: null, gpuMs: null, fence: null, dead: null, onDead: null,
   init(canvas, opts = {}) {
     try { this.gl = canvas.getContext('webgl2', CORE_CONTEXT(opts.antialias)); } catch { this.gl = null; }
     if (!this.gl) { this.failed = 'no WebGL 2 context'; this.ready = Promise.resolve(null); return; }
-    this.ready = import('./coreLoop.js').then((m) => m.startCore(canvas, { antialias: !!opts.antialias })).then((loop) => (this.loop = loop))
+    this.ready = import('./coreLoop.js').then((m) => m.startCore(canvas, { antialias: !!opts.antialias, onDead: (d) => this.died(d) })).then((loop) => (this.loop = loop))
       .catch((e) => { this.failed = String(e?.message || e); console.error('render core: ' + this.failed); return null; });
   },
   frame(camera, globals) {
@@ -54,6 +57,7 @@ export const core = {
     if (camera && camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
     if (this.loop) this.stats = this.loop.frame(camera, globals);
   },
+  died(d) { if (this.dead) return; this.dead = d; try { this.onDead?.(d); } catch (e) { console.error('render core onDead', e); } },
   get errors() { return this.loop ? this.loop.gfx.errors : []; },
   get layers() { return this.loop ? this.loop.layers : null; },
 };
