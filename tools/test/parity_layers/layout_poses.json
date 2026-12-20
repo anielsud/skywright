@@ -1,0 +1,7 @@
+[
+ {"location": "nyc", "name": "avenue", "tier": "low", "cam": [-5885, 14.0, 7980], "look": [-0.9945, -0.1045, 0.0], "pos": [-5885, -287.8, 7980], "noLift": true},
+ {"location": "nyc", "name": "junction", "tier": "low", "cam": [-6330.91, 20.26, 6208.28], "look": [0.0, -0.1045, 0.9945], "pos": [-6330.91, -281.54, 6208.28], "noLift": true},
+ {"location": "nyc", "name": "street_e", "tier": "low", "cam": [-4991.72, 10.19, 9030.91], "look": [0.9945, -0.1045, 0.0], "pos": [-4991.72, -291.61, 9030.91], "noLift": true},
+ {"location": "nyc", "name": "street_ne", "tier": "low", "cam": [-6997.17, 5.34, 9502.83], "look": [-0.8269, -0.1045, 0.5525], "pos": [-6997.17, -296.46, 9502.83], "noLift": true},
+ {"location": "nyc", "name": "downtown", "tier": "low", "cam": [-5504, 23.29, 4993.07], "look": [-0.9945, -0.1045, 0.0], "pos": [-5504, -278.51, 4993.07], "noLift": true}
+]

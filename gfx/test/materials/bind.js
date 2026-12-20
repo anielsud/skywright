@@ -81,7 +81,7 @@ const STREET = (grain) => ({
 /* streets of the baked layout: road_low (#642 roads). The markings (layoutRoad|true) do not take the game's aM0..aM9:
    the page feeds the converted geometry instead (tools/road_records.py: position, normal, record id per vertex, the
    record table `roadRec`), as a road layer's build side will. The form picks the output (road_low.mat MARKS_FORM). */
-export const ROAD_FORMS = { a: 'road_low_marks_cand_a', b: 'road_low_marks_cand_b', c: 'road_low_marks_cand_c', d: 'road_low_marks', n: 'road_low_fade' };
+export const ROAD_FORMS = { a: 'road_low_marks_cand_a', b: 'road_low_marks_cand_b', d: 'road_low_marks', n: 'road_low_fade' };
 export const ROAD_RECORDS = { a: 'full', b: 'full', c: 'reduced', d: 'reduced', n: 'reduced' }; /* (n: no markings at all, the bench's floor) */
 const ROAD = (output, marks) => ({
   output, roads: !!marks, attrs: [['POSITION', { a: 'position' }], ['CUSTOM0', { a: 'normal' }], ['CUSTOM1', { a: 'rid' }]],

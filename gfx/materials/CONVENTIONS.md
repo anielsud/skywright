@@ -254,16 +254,25 @@ kept) still 14.6x; the rock-band loop alone written out no better; both written 
 3-step lane-line loop 12x; written out 1.6x (now the default: the same lines in the same order, an exact rewrite).
 Classic's programs, the same GLSL loops through three, pay nothing. matc's output writes some loops in a form with the
 increment inside the body (`for (int i = 1; i < 10; )`), but the tube loop comes out canonical and costs the same, so
-the form alone does not explain it. **Tablet-pending**: the loops were never timed on the Adreno 619 (the written-out
-terrain is twice the instructions: 1938 against 878, 65 static texture reads against 11, almost all inside branches
-that do not run; on that GPU bigger shaders cost even where the code is skipped). The bench's `_un` (written out),
-`_rb` (rock bands only) and `_tarmac_loop` (the old loop) rows decide it there.
+the form alone does not explain it. **On the Adreno 619 (the target) loops are free** (#642 pixel bench): the layout
+ground and terrain level with Classic with their loops, 1.6x written out; the marked road's lane-line loops cost 4 ms
+a screen in form d's large program and saved 0.4 in the small `_vlp`. The Mac is not a proxy: decide by the tablet.
+
+## Program size on the Adreno 619: keep fragment programs small
+
+**A texel-fetch branch no pixel takes still costs.** Form d of the marked road (`road_low_marks`) reads its records
+only in a branch that the triangles carrying everything in variables never take, yet it cost 26.5-30.3 ms a full
+screen on the tablet; the same picture from the variables-only program (`road_low_marks_vlp`: no record path in its
+fragment) cost 11.1-11.2, Classic 16.6-17.1 (#642 "Road markings, tablet bench"). So: put a rarely taken path in
+another output and draw only the triangles that need it with it (more draws are fine; measured cost is what counts),
+rather than one program with a dormant branch. Count instructions and reads with `shader_size.py`, never rank by Mac
+GPU timings.
 
 ## Variants
 
 Compile-time only. A source's `#if FLAG` switches are listed per output in `materials.json`. The bake script passes
 every flag a source uses, 0 when an output does not set it, so no `#if` sees an undefined name (`road_low`'s
-`MARKS_FORM` takes 1-4). An output with a `candidate` note is a measured alternative kept for a device run, not a
+`MARKS_FORM` takes 1, 2, 4, 5). An output with a `candidate` note is a measured alternative kept for a device run, not a
 program replacement (its `programs` list is empty). Per-output templates may set header text such as the variable
 list (`${ROAD_VARS}`), so each variant declares only the variables it uses. Do not replace a game program split with a
 run-time branch: two programs in the game means two outputs here. Fold near-copies of the same shading into one
@@ -307,7 +316,7 @@ Custom values in vec4 slots at Low / Medium+ (survey for #642). Problem notes ar
 | far terrain (1) | 3 | **done** (`farfield_low`, #642 P1): 3 variables (fog, normal, vertex colour in the `.w`s), the cell mask in the vertex stage |
 | tarmac (1) | 5 / 6 | **done at Low** (`street_low_tarmac`): 4 variables. Medium+ needs 6: check before porting |
 | sidewalk / path (2 sidewalk programs) | 3-4 | **done** (`street_low_walk`, `_walkfade`); path programs not in the snapshot |
-| layoutRoad (roads, 3) | 12 / 13 | **done at Low** (`road_low`, `_fade`, `_marks`): 2 / 2 / 5 variables + uv0/uv1 (normal, record id). The markings read a record table; the road layer's build side must emit it (next section). Candidates `_marks_cand_a/b/c` kept for the tablet run |
+| layoutRoad (roads, 3) | 12 / 13 | **done at Low** (`road_low`, `_fade`, `_marks` with `_marks_vlp`): 2 / 2 / 5 variables + uv0/uv1 (normal, record id). The markings read a record table; the road layer's build side must emit it ("Roads" below). Candidates `_marks_cand_a/b`, `_marks_v` kept for the tablet bench |
 | tree impostors | lean 4 / full 7 | lean fits; full needs per-instance values in an instance table |
 | vegetation | 3 / 4 | fits |
 | crew | 6 / 7, 3 flat vec4 | **done at Low** (`crew_low`, `crew_low_glass`, `crew_low_clear`, `crew_low_gold`, #642 P7): 4 variables + uv0/uv1 (the rest position); the 3 flat vec4 are a per-slot table (`kinds`) read by a smooth slot index: 3 fetches a pixel (2 for glass and the helmet: no sheen). Not in the vertex stage: the table's 10 used numbers need 10 floats, and only 6 are free (the fifth variable, uv1.y, the slot index's own vFogB.w); packing two per float would quantise them. Crowd (`crowd_low`): 4 |
@@ -352,16 +361,14 @@ fetch the road records, 12 reads, or the facade words, 2): no per-pixel cost.
   On the Mac no faster (the slant of the bench view is mild); at street level on the tablet the cut walls are seen at
   grazing angles, where 8x is up to 4x the lookups. Every owned sampler at Low should be capped the same (the core's
   `samplerLimits` exists; nothing calls it): the sky's moon (4x) is the one other over 2x.
-- **Roads, forms c against d**: within 5% of each other on the Mac on both kinds of triangle (d's no-read triangles and
-  the ones whose nearest mouth changes). Tablet-pending.
 - **Marked roads on the tablet: d costs 1.56x / 1.84x Classic** (road_d / road_x), while plain tarmac is level. road_d's
-  pixels read no texel, so the reads are not the whole gap. Candidates for one tablet run (`serve.py --bench marks`,
-  `pixel_variants.json` road_d, road_x; pictures identical to d's on the Mac): `_lp` (the game's lane loops: 1462
-  instructions), `_e` (form e: a one-line triangle whose nearest mouth changes carries its 4 mouths in variables, so
-  road_x reads none either), `_elp`, `_v` (variables only, no texel path: 1000 instructions, 5 reads all but one in the
-  ground fade's branch; the layer would draw the triangles that qualify, 68% to at most 81% of the snapshot's
-  carriageway area, with it and the rest with d), `_vlp` (908 against Classic's 1118). Classic's 40 floats a vertex
-  cannot reach the pixel as they are: 5 variables, fog takes 2.
+  pixels read no texel, so the reads are not the gap: the dormant record path is ("Program size on the Adreno 619").
+  Tablet, ms a full screen (road_d / road_x): Classic 17.1 / 16.6, d 26.5 / 30.3, `_lp` (d with the game's lane loops)
+  30.9 / 33.7, `_e` (form e: a one-line triangle whose nearest mouth changes carries its 4 mouths in variables) 29.8 /
+  28.7, `_elp` 33.6 / 31.3, `_v` (variables only, no texel path: 1000 instructions) 11.6 / 11.2, **`_vlp`** (`_v` with
+  the loops: 908 instructions against Classic's 1118) **11.2 / 11.1, the game's now** for every triangle whose values
+  fit in variables; d draws the rest. `_lp`, `_e`, `_elp` and form c were removed; `_v` and forms a, b stay as bench
+  candidates. Classic's 40 floats a vertex cannot reach the pixel as they are: 5 variables, fog takes 2.
 - **What is left on loop-free surfaces (facade, roads, pavement: 1.3-1.7x on the Mac) is not explained.** Hardly the
   pipeline (the floor row: at most about 0.005 ms of the 0.009-0.01 ms gap a copy), not texture reads (the uniform-array rows), not CPU (under 1 microsecond a copy). The
   candidates: matc's code generation (the same maths, re-expressed by spirv-opt / spirv-cross: more instructions on
@@ -403,9 +410,24 @@ per triangle. The owned material takes instead:
   2040 x 13 texels, 424 KB).
 
 With these the vertex stage computes u, v of the 4 lines and dj of every one-mouth line (3 variables); a triangle
-with at most 2 live lines, all one-mouth, also carries their constants in spare components (form d in `road_low.mat`):
-its pixels read no texel. On the snapshot that is 64-81% of the carriageway's area; the rest read one texel per live
-line plus three per line whose nearest mouth changes (3-8, at most 16).
+with at most 2 live lines, all one-mouth, or 1 line (its 4 mouths' dj in the spare slots, form e), also carries its
+constants in spare components: its pixels read no texel, and the road layer draws it with the variables-only program
+(`road_low_marks_vlp`); the rest (3-4 live lines, or 2 where one's nearest mouth changes) with form d, which reads one
+texel per live line plus three per line whose nearest mouth changes (3-8, at most 16). The build side orders each
+mesh's index buffer form d first, the variables-only triangles from `vAt` on, one drawable each.
+
+- **The split** (`roadRecords.js`, #642): a triangle that does not fit in variables is cut into four at its edges'
+  midpoints and its pieces reduced again (smaller pieces drop more lines and keep one mouth more often), up to 2
+  rounds, no piece under 1 m2 cut; a neighbour sharing a cut edge is cut at the same midpoint (into two or three), so
+  no corner lies on another triangle's edge. Exact: every value is a straight-line function of x, z, the same on any
+  piece (checked against main's unsplit records at about 310k sample points in the chunks nearest nine NYC poses: 3
+  differ, by about 1 mm in u or v). The drop is general too: every line some other line beats everywhere in the triangle goes, not only all but a
+  sole winner. Share of the marked road on screen drawn variables-only, nine NYC street-level poses: 94.3% before the
+  split (63.5-99.8% a pose; the junction pose's remainder was 3+ lines), 99.85% after (99.5-99.98%). World area over
+  the 3 chunks nearest each pose: about 73% (no split) to 96% (the bench snapshot's 64-81% is this measure). Cost:
+  in those chunks the tarmac's triangles 2-4.6x and vertices 2.4-3.9x (on screen 1.3-2.8x the triangles), its record
+  stage in the worker 1.1-1.6x; 4 rounds down to 0.05 m2 gained under 1% more area for 17-30x the triangles. Not yet
+  timed on the tablet: the vertex side of the extra triangles (form e's vertex stage reads up to 15 record texels).
 
 ## Roads in the game (#642 P3)
 
@@ -415,4 +437,7 @@ line plus three per line whose nearest mouth changes (3-8, at most 16).
   job asks for it, New mode only), so no MESH_CODE file changes. It fits each line and mouth from the corners, shares fits
   between triangles by prediction, refits them by least squares, then applies the exact reductions above. Record 0 is
   the empty record (the alleys runtime.js adds to the tarmac read it).
+- Two outputs draw the markings (#642 tablet bench): `road_low_marks_vlp` the triangles whose values fit in variables
+  (`vAt` on in a part's index), `road_low_marks` (form d) the rest; `src/gfx/layers/layout.js` makes a drawable for each
+  range, both instances given the same parameters and record table.
 - `path_low` (new): the game's `path3` program (gravel tracks and paving), as the layout draws its tracks (`path_low_fade`).

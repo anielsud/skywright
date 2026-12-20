@@ -15,10 +15,13 @@
 // deduplicated. Record 0 is the empty record (no line): an alley's triangles, added to the tarmac on the main thread
 // (runtime.js alleyIntoTarmac) with their attributes zero-filled, read it, as they read aM all 0 in Classic.
 //
-// Out: { pos, nrm, idx, attrs: { rid: [Float32Array, 1] }, rec: { table (RGBA32F, rows top first), w, h, n }, st: { tris,
-// vIn, vOut, records, ms } }: a vertex per (game vertex, record), the corners of triangles of one record still shared.
+// Out: { pos, nrm, idx, vAt, attrs: { rid: [Float32Array, 1] }, rec: { table (RGBA32F, rows top first), w, h, n }, st: {
+// tris, vIn, vOut, records, area: { v, d, lines3, mouths2 } (m2, xz), ms } }: a vertex per (game vertex, record), the
+// corners of triangles of one record still shared; idx holds the record path's triangles (form d) first, the
+// variables-only ones from vAt on (the alleys runtime.js appends read record 0: variables only too).
 export const TEX = 20, RPR = 102; // (texels a record; records a row: 2040 texels, under GLES 3.0's minimum width of 2048)
 const ZEBRA_IN = 0.5, ZEBRA_OUT = 3.5, ONE_MOUTH = 512, BIG = 1e9, TOL = 1e-3;
+const SPLIT_ROUNDS = 2, SPLIT_MIN = 1; /* (the mesh split below: at most 2 rounds, no piece under 1 m2 cut; more rounds cost triangles: #642) */
 
 // affine functions of world x, z shared by many triangles (kind 2: a line, (u, v) = (cu + dx x + dz z, cv - dz x + dx z);
 // kind 1: a mouth, dj = c + gx x + gz z)
@@ -76,7 +79,7 @@ function solve3(m) {
 }
 
 // part: draw.js's tarmac part ({ pos, nrm, idx, attrs: { aM0..aM9: [Float32Array, 4] } }) -> the record form (above)
-export function roadRecords(part) {
+export function roadRecords(part, { rounds: SR = SPLIT_ROUNDS, min: SM = SPLIT_MIN } = {}) { /* (rounds, min: the split's, for tools) */
   const t0 = performance.now(), P = part.pos, nv = P.length / 3, I = part.idx, nt = I.length / 3, A = [];
   for (let a = 0; a < 10; a++) A.push(part.attrs['aM' + a][0]);
   const M = (v, f) => A[f >> 2][v * 4 + (f & 3)]; // (corner v's markings float f, 0..39: rib.mark's layout)
@@ -112,13 +115,13 @@ export function roadRecords(part) {
   const L0 = LF.p.map((p) => [p[0] - p[2] * ox - p[3] * oz, p[1] + p[3] * ox - p[2] * oz, p[2], p[3]]), M0 = MF.p.map((p) => [p[0] - p[1] * ox - p[2] * oz, p[1], p[2]]);
   LF.refit(ox, oz); MF.refit(ox, oz);
   const lineAt = (q, x, z) => { const p = LF.p[q]; return [p[0] + p[2] * x + p[3] * z, p[1] - p[3] * x + p[2] * z]; }, mouthAt = (p, x, z) => p[0] + p[1] * x + p[2] * z;
-  // ---- the reduced record of each triangle, deduplicated (record 0: empty) ----
-  const recs = [null], rid = new Map([['', 0]]), tr = new Int32Array(nt), WX = new Float64Array(3), WZ = new Float64Array(3);
+  // ---- each triangle's lines, before the reductions ----
+  const WX = new Float64Array(3), WZ = new Float64Array(3), acts = new Array(nt).fill(null);
   for (let t = 0; t < nt; t++) {
-    if (tl[t * 4] === -2) { tr[t] = 0; continue; }
+    if (tl[t * 4] === -2) continue;
     const vs = [I[t * 3], I[t * 3 + 1], I[t * 3 + 2]];
     for (let k = 0; k < 3; k++) { WX[k] = P[vs[k] * 3]; WZ[k] = P[vs[k] * 3 + 2]; }
-    let act = [];
+    const act = [];
     for (let i = 0; i < 4; i++) { let lq = tl[t * 4 + i]; if (lq < 0) continue; const o = i * 8, a = vs[0];
       let lp = LF.p[lq]; /* (the refit, unless it misses this triangle's corners: then the triangle's first fit) */
       for (let k = 0; k < 3; k++) { const [u, v] = lineAt(lq, WX[k], WZ[k]); if (Math.abs(u - M(vs[k], o)) >= TOL * 4 || Math.abs(v - M(vs[k], o + 1)) >= TOL * 4) { lp = L0[lq]; break; } }
@@ -127,32 +130,83 @@ export function roadRecords(part) {
         ms.push(mp); }
       act.push({ lp, hw: M(a, o + 6), lane: M(a, o + 7), lo: M(a, 32 + 2 * i), hi: M(a, 33 + 2 * i), ms, key: lq + (lp === L0[lq] ? 'o' : ''), mk: ms.map((mp, j) => tm[t * 16 + i * 4 + j] + (mp === M0[tm[t * 16 + i * 4 + j]] ? 'o' : '')) });
     }
-    // a line that can never win anywhere in the triangle dropped (not with a gore: its wedge wins inside it)
-    if (act.length > 1 && !act.some((l) => l.lane >= 256)) {
-      const b = act.map((l) => bounds(l, WX, WZ));
-      for (let j = 0; j < act.length; j++) { let ok = true; for (let k = 0; k < act.length; k++) if (k !== j && !(b[j][0] < b[k][1] - 1e-3)) { ok = false; break; } if (ok) { act = [act[j]]; break; } }
-    }
-    let key = ''; const rl = [];
-    for (const l of act) {
-      let lo = l.lo, hi = l.hi, lane = l.lane, ms = l.ms, mk = l.mk;
-      if (lane < 256) { let umin = Infinity, umax = -Infinity; for (let k = 0; k < 3; k++) { const u = l.lp[0] + l.lp[2] * WX[k] + l.lp[3] * WZ[k]; umin = Math.min(umin, u); umax = Math.max(umax, u); } if (umin >= lo && umax <= hi) { lo = -BIG; hi = BIG; } }
-      const j = dominant(ms, mk, WX, WZ); if (j >= 0) { lane += ONE_MOUTH; ms = [ms[j], ms[j], ms[j], ms[j]]; mk = [mk[j], mk[j], mk[j], mk[j]]; }
-      rl.push({ lp: l.lp, hw: l.hw, lane, lo, hi, ms }); key += l.key + ':' + l.hw + ':' + lane + ':' + lo + ':' + hi + ':' + mk.join('/') + '|';
-    }
-    let r = rid.get(key); if (r === undefined) { r = recs.length; rid.set(key, r); recs.push(rl); } tr[t] = r;
+    acts[t] = act;
   }
-  // ---- vertices: one per (game vertex, record); the table ----
-  const vmap = new Map(), src = [], rv = [], out = new Uint32Array(I.length);
-  for (let t = 0; t < nt; t++) for (let k = 0; k < 3; k++) { const v = I[t * 3 + k], key = v * 65536 * 4 + tr[t]; let m = vmap.get(key); if (m === undefined) { m = src.length; vmap.set(key, m); src.push(v); rv.push(tr[t]); } out[t * 3 + k] = m; }
+  // ---- the mesh: the game's triangles, split where one's values do not fit in variables (below) ----
+  /* (a triangle drawn with the variables-only program (road_low_marks_vlp) has at most two lines that can win in it, each
+     with one nearest mouth, or one line; at a junction a triangle often holds three or four lines, or two where one's
+     nearest mouth changes. Every value is a straight-line function of world x, z, so the same functions hold on any
+     piece of a triangle, and on a smaller piece the exact reductions drop more: such a triangle is cut into four (its
+     edges' midpoints), up to SPLIT_ROUNDS times while a piece is over SPLIT_MIN m2. A neighbour sharing a cut edge is cut
+     at the same midpoint (into two or three), so no corner lies on another triangle's edge (no cracks) and no pixel's
+     values change. The pieces' positions are rounded to float32 as made: the reductions see the corners drawn) */
+  const VP = Array.from(P), VN = Array.from(part.nrm); let TV = Array.from(I), TS = []; for (let t = 0; t < nt; t++) TS.push(t);
+  const canon = [], ckey = new Map(); const canonOf = (v) => { let c = canon[v]; if (c !== undefined) return c; const k = VP[v * 3] + ',' + VP[v * 3 + 1] + ',' + VP[v * 3 + 2]; c = ckey.get(k); if (c === undefined) ckey.set(k, (c = ckey.size)); return (canon[v] = c); };
+  const corners = (k) => { for (let q = 0; q < 3; q++) { const v = TV[k * 3 + q]; WX[q] = VP[v * 3]; WZ[q] = VP[v * 3 + 2]; } };
+  const areaOf = (k) => { corners(k); return Math.abs((WX[1] - WX[0]) * (WZ[2] - WZ[0]) - (WZ[1] - WZ[0]) * (WX[2] - WX[0])) / 2; };
+  const fits = (rl) => !rl || rl.length <= 1 || (rl.length === 2 && rl[0].lane >= ONE_MOUTH && rl[1].lane >= ONE_MOUTH);
+  const reduceAt = (k) => { const act = acts[TS[k]]; if (!act) return null; corners(k); return reduce(act, WX, WZ); };
+  let rounds = 0;
+  for (; rounds < SR; rounds++) {
+    const nk = TS.length, cut = new Set(), ek = (a, b) => { const x = canonOf(a), y = canonOf(b); return x < y ? x * 4194304 + y : y * 4194304 + x; };
+    for (let k = 0; k < nk; k++) if (acts[TS[k]] && !fits(reduceAt(k).rl) && areaOf(k) > SM) for (let q = 0; q < 3; q++) cut.add(ek(TV[k * 3 + q], TV[k * 3 + (q + 1) % 3]));
+    if (!cut.size) break;
+    const mid = new Map(), midOf = (a, b) => { const key = a < b ? a * 4194304 + b : b * 4194304 + a; let m = mid.get(key); if (m !== undefined) return m; m = VP.length / 3;
+      for (let e = 0; e < 3; e++) { VP.push(Math.fround((VP[a * 3 + e] + VP[b * 3 + e]) / 2)); VN.push((VN[a * 3 + e] + VN[b * 3 + e]) / 2); } mid.set(key, m); return m; };
+    const NV = [], NS = [], put = (s, a, b, c) => { NV.push(a, b, c); NS.push(s); };
+    for (let k = 0; k < nk; k++) { const cs = [TV[k * 3], TV[k * 3 + 1], TV[k * 3 + 2]], s = TS[k], f = [0, 1, 2].map((q) => cut.has(ek(cs[q], cs[(q + 1) % 3]))), n = f[0] + f[1] + f[2];
+      if (!n) { put(s, cs[0], cs[1], cs[2]); continue; }
+      if (n === 3) { const [a, b, c] = cs, m0 = midOf(a, b), m1 = midOf(b, c), m2 = midOf(c, a); put(s, a, m0, m2); put(s, m0, b, m1); put(s, m2, m1, c); put(s, m0, m1, m2); continue; }
+      const r = n === 1 ? f.indexOf(true) : (f.indexOf(false) + 1) % 3, a = cs[r], b = cs[(r + 1) % 3], c = cs[(r + 2) % 3], m0 = midOf(a, b);
+      if (n === 1) { put(s, a, m0, c); put(s, m0, b, c); } else { const m1 = midOf(b, c); put(s, m0, b, m1); put(s, a, m0, m1); put(s, a, m1, c); } }
+    TV = NV; TS = NS;
+  }
+  const nk = TS.length;
+  // ---- the reduced record of each triangle, deduplicated (record 0: empty) ----
+  const recs = [null], rid = new Map([['', 0]]), tr = new Int32Array(nk);
+  for (let k = 0; k < nk; k++) { const R = reduceAt(k); if (!R) { tr[k] = 0; continue; }
+    let r = rid.get(R.key); if (r === undefined) { r = recs.length; rid.set(R.key, r); recs.push(R.rl); } tr[k] = r; }
+  // ---- each triangle's program: variables only (road_low_marks_vlp) or the record path (form d) ----
+  /* (the vertex stage of road_low.mat form e puts every value the pixel needs in variables when a triangle has no line,
+     one line, or two lines that each keep one mouth; the triangles that do are drawn with the variables-only program,
+     which has no texel path in its fragment: on the Adreno that dormant path cost 15-19 ms a screen, #642. The rest:
+     three or four live lines, or two where a line's nearest mouth changes inside the triangle) */
+  const vq = new Uint8Array(nk), area = { v: 0, d: 0, lines3: 0, mouths2: 0 };
+  for (let k = 0; k < nk; k++) { const rl = recs[tr[k]], ok = fits(rl), ar = areaOf(k);
+    vq[k] = ok ? 1 : 0; if (ok) area.v += ar; else { area.d += ar; if (rl.length > 2) area.lines3 += ar; else area.mouths2 += ar; } }
+  // ---- vertices: one per (vertex, record); the triangles of form d first, then the variables-only ones (vAt) ----
+  const vmap = new Map(), src = [], rv = [], out = new Uint32Array(nk * 3); let o = 0;
+  for (const want of [0, 1]) for (let k = 0; k < nk; k++) { if (vq[k] !== want) continue;
+    for (let q = 0; q < 3; q++) { const v = TV[k * 3 + q], key = v * 1048576 + tr[k]; let m = vmap.get(key); if (m === undefined) { m = src.length; vmap.set(key, m); src.push(v); rv.push(tr[k]); } out[o++] = m; } }
+  let vAt = 0; for (let k = 0; k < nk; k++) if (!vq[k]) vAt += 3;
   const n2 = src.length, pos = new Float32Array(n2 * 3), nrm = new Float32Array(n2 * 3), ridA = new Float32Array(rv);
-  for (let m = 0; m < n2; m++) { const v = src[m]; for (let e = 0; e < 3; e++) { pos[m * 3 + e] = P[v * 3 + e]; nrm[m * 3 + e] = part.nrm[v * 3 + e]; } }
+  for (let m = 0; m < n2; m++) { const v = src[m]; for (let e = 0; e < 3; e++) { pos[m * 3 + e] = VP[v * 3 + e]; nrm[m * 3 + e] = VN[v * 3 + e]; } }
   const idx = n2 > 65535 ? out : Uint16Array.from(out);
   const nr = recs.length, h = Math.max(1, Math.ceil(nr / RPR)), w = Math.min(nr, RPR) * TEX, table = new Float32Array(w * h * 4);
   for (let r = 1; r < nr; r++) { const y = Math.floor(r / RPR), x0 = (r % RPR) * TEX, at = (c, v4) => table.set(v4, (y * w + x0 + c) * 4);
     recs[r].forEach((l, i) => { at(i, [l.hw, l.lane, l.lo, l.hi]); at(4 + i, l.lp); const f = []; for (const m of l.ms) f.push(m[1], m[2], m[0]); for (let q = 0; q < 3; q++) at(8 + 3 * i + q, f.slice(4 * q, 4 * q + 4)); }); }
-  return { pos, nrm, idx, attrs: { rid: [ridA, 1] }, rec: { table, w, h, n: nr }, st: { tris: nt, vIn: nv, vOut: n2, records: nr, ms: performance.now() - t0 } };
+  return { pos, nrm, idx, vAt, attrs: { rid: [ridA, 1] }, rec: { table, w, h, n: nr }, st: { tris: nt, trisOut: nk, rounds, vIn: nv, vOut: n2, records: nr, area, ms: performance.now() - t0 } };
 }
 
+// a triangle's reduced record from its lines (before the reductions) and its corners: the exact reductions (the header):
+// every line that some other line beats everywhere in the triangle dropped (not with a gore: its wedge wins inside it;
+// the pixel takes the first of equal scores, so only a strict win drops one), a stretch the triangle lies inside opened,
+// a line whose nearest mouth is one mouth over the triangle kept with only it. { rl, key }
+function reduce(act0, WX, WZ) {
+  let act = act0;
+  if (act.length > 1 && !act.some((l) => l.lane >= 256)) {
+    const b = act.map((l) => bounds(l, WX, WZ));
+    act = act.filter((l, j) => !act.some((m, k) => k !== j && b[k][0] < b[j][1] - 1e-3));
+  }
+  let key = ''; const rl = [];
+  for (const l of act) {
+    let lo = l.lo, hi = l.hi, lane = l.lane, ms = l.ms, mk = l.mk;
+    if (lane < 256) { let umin = Infinity, umax = -Infinity; for (let k = 0; k < 3; k++) { const u = l.lp[0] + l.lp[2] * WX[k] + l.lp[3] * WZ[k]; umin = Math.min(umin, u); umax = Math.max(umax, u); } if (umin >= lo && umax <= hi) { lo = -BIG; hi = BIG; } }
+    const j = dominant(ms, mk, WX, WZ); if (j >= 0) { lane += ONE_MOUTH; ms = [ms[j], ms[j], ms[j], ms[j]]; mk = [mk[j], mk[j], mk[j], mk[j]]; }
+    rl.push({ lp: l.lp, hw: l.hw, lane, lo, hi, ms }); key += l.key + ':' + l.hw + ':' + lane + ':' + lo + ':' + hi + ':' + mk.join('/') + '|';
+  }
+  return { rl, key };
+}
 // (max over the triangle of a line's score with no zebra bonus, a lower bound of its score anywhere in it: road_records.py
 // tri_score_bounds; mScore's distance is convex, so its maximum is at a corner)
 function bounds(l, WX, WZ) {
