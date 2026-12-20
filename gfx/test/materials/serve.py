@@ -9,6 +9,8 @@
                                                             http://<this Mac's IP>:8080/ ; needs snapshot/bench_eye.json:
                                                             gfx/test/materials/tools/bench_surfaces.py)
   python3 gfx/test/materials/serve.py --bench globals       (the globals bench: the same page, ?suite=globals)
+  python3 gfx/test/materials/serve.py --bench marks         (the pixel bench's two marked-road surfaces only, with their candidates
+                                                            (materials/measured/pixel_variants.json road_d, road_x): about 4-5 min)
 
 GET: static files from the repo root (no caching, so a rerun loads what is on disk). POST ./result (the page's
 gfx/test/materials/result): the JSON body is saved as gfx/test/materials/results/<time>_<device>.json and each screenshot
@@ -21,7 +23,8 @@ ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 OUT = os.path.join(HERE, 'results')
 
 
-BENCHES = {'pixels': '/gfx/test/bench_globals.html', 'globals': '/gfx/test/bench_globals.html?suite=globals'}
+BENCHES = {'pixels': '/gfx/test/bench_globals.html', 'globals': '/gfx/test/bench_globals.html?suite=globals',
+           'marks': '/gfx/test/bench_globals.html?only=road_d,road_x&drop=cand_c&warm=45'}  # (marks: the marked-road candidates only, about 4-5 min on the tablet)
 
 
 class H(http.server.SimpleHTTPRequestHandler):
@@ -70,7 +73,7 @@ def main():
     ap.add_argument('--bench', choices=sorted(BENCHES), default=None, help='serve that bench at the root URL, on the LAN, port 8080 (else 9000)')
     a = ap.parse_args()
     if a.bench: H.root = BENCHES[a.bench]
-    if a.bench == 'pixels' and not os.path.exists(os.path.join(HERE, 'snapshot', 'bench_eye.json')):
+    if a.bench in ('pixels', 'marks') and not os.path.exists(os.path.join(HERE, 'snapshot', 'bench_eye.json')):
         raise SystemExit('snapshot/bench_eye.json missing: python3 gfx/test/materials/export_slice.py --poses eye, then tools/road_records.py and tools/bench_surfaces.py')
     bind = a.bind or ('0.0.0.0' if a.bench else '127.0.0.1')
     http.server.ThreadingHTTPServer.allow_reuse_address = not a.bench  # (--bench: a port another server holds is skipped, not shared)

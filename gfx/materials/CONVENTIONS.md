@@ -354,6 +354,14 @@ fetch the road records, 12 reads, or the facade words, 2): no per-pixel cost.
   `samplerLimits` exists; nothing calls it): the sky's moon (4x) is the one other over 2x.
 - **Roads, forms c against d**: within 5% of each other on the Mac on both kinds of triangle (d's no-read triangles and
   the ones whose nearest mouth changes). Tablet-pending.
+- **Marked roads on the tablet: d costs 1.56x / 1.84x Classic** (road_d / road_x), while plain tarmac is level. road_d's
+  pixels read no texel, so the reads are not the whole gap. Candidates for one tablet run (`serve.py --bench marks`,
+  `pixel_variants.json` road_d, road_x; pictures identical to d's on the Mac): `_lp` (the game's lane loops: 1462
+  instructions), `_e` (form e: a one-line triangle whose nearest mouth changes carries its 4 mouths in variables, so
+  road_x reads none either), `_elp`, `_v` (variables only, no texel path: 1000 instructions, 5 reads all but one in the
+  ground fade's branch; the layer would draw the triangles that qualify, 68% to at most 81% of the snapshot's
+  carriageway area, with it and the rest with d), `_vlp` (908 against Classic's 1118). Classic's 40 floats a vertex
+  cannot reach the pixel as they are: 5 variables, fog takes 2.
 - **What is left on loop-free surfaces (facade, roads, pavement: 1.3-1.7x on the Mac) is not explained.** Hardly the
   pipeline (the floor row: at most about 0.005 ms of the 0.009-0.01 ms gap a copy), not texture reads (the uniform-array rows), not CPU (under 1 microsecond a copy). The
   candidates: matc's code generation (the same maths, re-expressed by spirv-opt / spirv-cross: more instructions on

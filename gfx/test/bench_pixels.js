@@ -15,7 +15,7 @@
    facade program at a fixed K) runs until its frame time is stable (and at least ?warm= seconds, default 120), and the
    baseline is measured again between surfaces; every row reports the baseline next to it and its state ('cool': within
    25% of the first baseline, 'hot': slower than that).
-   ?only=facade,road_d,... ?variants=classic,building_low,... (substring) ?rounds=3 ?secs=1 ?kmax=256 ?warm=120 ?scale=1 */
+   ?only=facade,road_d,... ?variants=classic,building_low,... (substring) ?drop=cand_c,... (substring: leave out) ?rounds=3 ?secs=1 ?kmax=256 ?warm=120 ?scale=1 */
 import { createGfx, SAMPLER } from '../../src/gfx/gfx.js';
 
 const r2 = (v) => Math.round(v * 100) / 100, r4 = (v) => Math.round(v * 1e4) / 1e4;
@@ -339,7 +339,7 @@ const BPV = { f32x1: 4, f32x2: 8, f32x3: 12, f32x4: 16, i16x4: 8, u8x4: 4 };
 
 export async function runPixels(Q, { log, done }) {
   const ROUNDS = +Q.get('rounds') || 3, SECS = +Q.get('secs') || 1, KMAX = +Q.get('kmax') || 256, WARM = Q.get('warm') != null ? +Q.get('warm') : 120, SCALE = +Q.get('scale') || 1;
-  const POSE = Q.get('pose') || 'eye', ONLY = Q.get('only') ? Q.get('only').split(',') : null, VSEL = Q.get('variants') ? Q.get('variants').split(',') : null;
+  const POSE = Q.get('pose') || 'eye', ONLY = Q.get('only') ? Q.get('only').split(',') : null, VSEL = Q.get('variants') ? Q.get('variants').split(',') : null, DROP = Q.get('drop') ? Q.get('drop').split(',') : [];
   const t0 = performance.now(), el = () => r2((performance.now() - t0) / 1000);
   const B = await (await fetch(SNAP + `bench_${POSE}.json`)).json().catch(() => { throw new Error(`gfx/test/materials/snapshot/bench_${POSE}.json missing: run gfx/test/materials/tools/bench_surfaces.py (and export_slice.py first)`); });
   let cfg = {}; try { cfg = await (await fetch('materials/measured/pixel_variants.json')).json(); } catch { /* (no candidates) */ }
@@ -376,7 +376,7 @@ export async function runPixels(Q, { log, done }) {
     const variants = [{ name: 'classic', label: `Classic (${S.family})`, renderer: 'A' }];
     const owned = [...S.owned.map((o) => ({ name: o, output: o })), ...((cfg[S.name] || []).map((v) => ({ ...v, candidate: true })))];
     for (const o of owned) variants.push({ ...o, label: o.name, renderer: 'B' });
-    const sel = variants.filter((v) => v.renderer === 'A' || !VSEL || VSEL.some((x) => v.name.includes(x)));
+    const sel = variants.filter((v) => v.renderer === 'A' || ((!VSEL || VSEL.some((x) => v.name.includes(x))) && !DROP.some((x) => v.name.includes(x))));
     const row = { S, VW, variants: sel };
     for (const v of sel) {
       if (v.renderer === 'A') { v.draw = CL.surface(B, S, T, VW); v.bytesPerVertex = S.classicBytesPerVertex; continue; }
