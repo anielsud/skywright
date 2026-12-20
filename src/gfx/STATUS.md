@@ -71,7 +71,7 @@ every one also met them in the all-together shots wherever those passed.
 | `world.roadGroup.ribbons`, `airport.road` | world rest | ported (#642 world rest, [notes](layers/notes/world-rest.md)): the road tiles' tarmac and markings, decks' carriageway, shoulders, pavements and kerbs, paths and plazas, the skirts off a city; the airport's landside road | nyc (quick sweep: 0.000-0.004 alone), islands, Lauterbrunnen (0.002 alone at the airfield); off the sweep poses by parity.py (below) |
 | `stuntPark`, `waterPark`, `evelJump`, `evelJump-chute`, `world.pad.group`, `world.marina.group`, `world.towns.landmarks` | world rest | ported (#642 world rest): the sites, the Statue of Liberty, Lauterbrunnen's cable-car cables (not the stunt parks' additive pool glow; the statue at its nearest level) | all four (alone, by parity.py at poses of their own, below) |
 | `world.space.sheet` | world rest | ported (#642 world rest): the sea of cloud from above | islands at 40 km: 0.22 / 0.69% looking down (fails the 0.5%); at a low angle 4.3 / 14% (Classic's coarse ground map next to the local world not baked) |
-| `world.towns.chunks`, `world.towns.rails` | towns | ported (#642 towns, [notes](layers/notes/towns.md)): the towns' buildings outside a city (walls cut into plain pieces for `facade_lean`, roofs, steeples, porches, balconies, piers), the railways (`struct_low`, the layout's clip per triangle) | islands, Lauterbrunnen, canyon (by parity.py at poses of their own and by pictures, below); the railways NYC too |
+| `world.towns.chunks`, `world.towns.rails`, `world.towns.river` | towns | ported (#642 towns, [notes](layers/notes/towns.md)): the towns' buildings outside a city (walls cut into plain pieces for `facade_lean`, roofs, steeples, porches, balconies, piers), the railways (`struct_low`, the layout's clip per triangle), the canyon's river (`struct_low`: no ripples) | islands, Lauterbrunnen, canyon (by parity.py at poses of their own and by pictures, below); the railways NYC too |
 | `dev.grid` | T1 | development aid (not in the sweep) | |
 
 ## Results of the sweep
@@ -184,8 +184,9 @@ nothing for them at Low:
 | `misc_Object3D` | an empty group (no meshes) | all |
 | `world.deck2`, `world.shoreWater`, `world.layout.cliffGroup`, `traffic.vehicles`, `F.traffic.group` | listed but drawn: by `world.deck`, `world.water` (the shore: parity 'objects'), `world.layout.group` (the cliff chunks: 'objects'), the traffic and air/water layers (parts) | all |
 
-Nothing static is left at Low: the towns' buildings outside a city and the railways, the last of `world.towns.group`, are
-`world.towns.chunks` and `world.towns.rails` since #642 towns (below; the effects and destruction: #642 P9, `fx.smoke` /
+Nothing static is left at Low (the owner dump after #642 towns: no owner left on any of the four maps): the towns' buildings
+outside a city, the railways and the canyon's river, the last of `world.towns.group`, are `world.towns.chunks`,
+`world.towns.rails` and `world.towns.river` since #642 towns (below; the effects and destruction: #642 P9, `fx.smoke` /
 `fx.fire` the particle pools the dump before it showed as `misc_Mesh`). The owner dump that says so, per map: `python3 tools/gfx/ownerdump.py --out DIR` (a Classic
 flight at Low per map: every top-level owner with drawn meshes no layer, part spec or 'objects' spec covers, its
 triangles and its share of a 320 x 180 render; give a pose high up and cloud to count the space view's owners).
@@ -196,8 +197,10 @@ ground-map rows (world-rest.md), Medium and above.
 
 ## The towns outside a city (#642 towns, 2026-12-20)
 
-The last static owner at Low: the towns' buildings outside a city (islands, the canyon, Lauterbrunnen) and the railways of
-`world.towns.group`, now `world.towns.chunks` and `world.towns.rails` ([notes](layers/notes/towns.md)). Walls, roofs (their
+The last static owner at Low: the towns' buildings outside a city (islands, the canyon, Lauterbrunnen), the railways and the
+canyon's river of `world.towns.group`, now `world.towns.chunks`, `world.towns.rails` and `world.towns.river`
+([notes](layers/notes/towns.md)). The river is lit per vertex with Classic's colour and roughness: its ripples (a drifting
+normal map per pixel) are not drawn, the one visible loss. Walls, roofs (their
 colours), fascias, ridge caps, steeples, verandas, balconies and their railings, motel walkways, bungalow decks and piers:
 everything the town Builder writes. Composed walls are cut into plain pieces on the build side in New only
 (`Builder.cutWall`: plinth, door, ground floor, band, shop bays, upper floors), so `facade_lean` draws all of them (its cut-out

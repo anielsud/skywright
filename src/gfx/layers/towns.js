@@ -18,6 +18,7 @@
 //                       RealScenery.view, as its update's chunk distances). What the build side writes after: a building
 //                       moved onto a baked layout chunk (relayout: positions) and damage (destruction.js setFlag: dmg
 //                       bytes), sent as in-place ranges from the attributes' update ranges
+//   world.towns.river   the canyon's river (buildRivers) -> struct_low, lit per vertex, no ripples
 //   world.towns.rails   the railway squares: ballast (fine near, coarse far) and steel rails -> struct_low (Classic's
 //                       MeshStandardMaterial: colour, roughness, metalness; polygon offset as Classic's), shown by Classic's
 //                       own distances (RealScenery.update: again once the camera has moved 20 m). Inside a baked layout

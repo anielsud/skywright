@@ -1,7 +1,8 @@
 # Towns port notes (#642 towns)
 
-From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). The layer module is [`towns.js`](../towns.js): two ids,
-`world.towns.chunks` (the towns' buildings outside a city) and `world.towns.rails` (the railways), both parts of Classic's
+From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). The layer module is [`towns.js`](../towns.js): three ids,
+`world.towns.chunks` (the towns' buildings outside a city), `world.towns.rails` (the railways) and `world.towns.river` (the
+canyon's river), all parts of Classic's
 `world.towns.group` (`src/realBuildings.js` RealScenery). Parity needs: [`tools/test/parity_layers/towns.py`](../../../../tools/test/parity_layers/towns.py),
 poses [`towns_poses.json`](../../../../tools/test/parity_layers/towns_poses.json).
 
@@ -26,6 +27,10 @@ poses [`towns_poses.json`](../../../../tools/test/parity_layers/towns_poses.json
   `layout.clip`: inside a baked layout chunk the layout lays its own rails, so Classic discards these pixels there (a
   texture of the layout window's bits read per pixel). Shown by distance once the camera has moved 20 m: steel within 600
   m, ballast within 4 km, the fine ballast within 1.5 km and the coarse past it.
+- **The river** (`buildRivers`, the canyon's Colorado: a ribbon on the downhill surface, one mesh, MeshStandardMaterial with
+  a drifting ripple normal map): `world.towns.river`, `struct_low` with Classic's colour and roughness, lit per vertex. No
+  ripples: a per-pixel normal map is the path `struct_low` leaves out (by look, from the canyon's floor the river is a flat
+  green-blue, Classic's glints and ripples gone: the one thing here that looks worse).
 - **Not this layer's**: the city (`world.towns.city` and its sub-layers), the landmarks and cables (`world.towns.landmarks`),
   New York's bridges (`world.towns.bridges`), the lakes (`world.water`'s objects).
 
