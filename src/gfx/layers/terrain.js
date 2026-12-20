@@ -20,8 +20,10 @@
 // Materials (terrain_low.mat variants, CONVENTIONS.md): the core chunks and the patch are Classic's terrain3-real-lean|
 // layout3 program (normal from the baked map, layout cut, skipRect): terrain_low_layout; the detail is the same with
 // the mesh's own normal and no skipRect, clipped by the layout too (terrain3-detail-real-lean|layout3): terrain_low_detail.
+// Since #642 ground adopt drawn with those families' lean outputs, per part (groundKit.js groundPick: the features its box
+// and the place need), the old ones only for the diagnostics' "old ground" rows (GROUND.old).
 import { registerLayer, ORDER, BITS } from '../layers.js';
-import { kitFor, terrainParams } from './groundKit.js';
+import { kitFor, terrainParams, groundOutputs, leanOutputs, groundPick, terrainNeed, boxOfGeo, warmUp, warmStep } from './groundKit.js';
 
 const F32 = (slot, off = 0, stride = 12) => ({ slot, type: 'f32x3', buffer: slot === 'position' ? 0 : 1, offset: off, stride });
 
@@ -41,7 +43,7 @@ function meshOf(ctx, kit, g, withNormal) {
 // per frame: what moved in the build side's geometry, sent again; the draw range; returns whether it is drawn
 function sync(ctx, kit, d, obj, on) {
   const g = d.g, P = g.attributes.position, N = g.attributes.normal, I = g.index, gfx = ctx.gfx;
-  if (P.version !== d.ver[0]) { gfx.meshData(d.mesh, 0, P.array); kit.note(P.array.byteLength); d.ver[0] = P.version; }
+  if (P.version !== d.ver[0]) { gfx.meshData(d.mesh, 0, P.array); kit.note(P.array.byteLength); d.ver[0] = P.version; g.computeBoundingBox(); d.box = boxOfGeo(g); } /* (the box groundPick reads: the patch and detail move) */
   if (d.withNormal && N.version !== d.ver[1]) { gfx.meshData(d.mesh, 1, N.array); kit.note(N.array.byteLength); d.ver[1] = N.version; }
   if (I.version !== d.ver[2]) { gfx.meshData(d.mesh, 'index', I.array); kit.note(I.array.byteLength); d.ver[2] = I.version; }
   const st = g.drawRange.start, ct = Number.isFinite(g.drawRange.count) ? g.drawRange.count : 0xffffffff, rk = st + ':' + ct;
@@ -49,30 +51,43 @@ function sync(ctx, kit, d, obj, on) {
   return on && obj.visible && obj.layers.mask !== 0 && (obj.parent ? obj.parent.visible : true);
 }
 
-// one layer: a set of three meshes of one World property, one material instance (the meshes share one three material)
-function terrainLayer(id, pick, output, withNormal, culling = true) {
+// one layer: a set of three meshes of one World property (the meshes share one three material); an instance per output
+// of the family (#642 ground adopt: groundKit.js groundPick), each part drawn with the one its box and the place need
+function terrainLayer(id, pick, family, withNormal, culling = true) {
   registerLayer({
     id, views: ['flight'], order: ORDER.ground, bits: BITS.world | BITS.ground,
     async create(ctx) {
       const W = ctx.flight?.world, objs = W ? pick(W) : null; if (!objs?.length) return;
-      const kit = (ctx.kit = kitFor(ctx).acquire()), material = await ctx.material(output);
-      const mi = (ctx.mi = ctx.instance(material)); ctx.mat = objs[0].material;
-      ctx.ok = terrainParams(kit, mi, ctx.mat);
-      ctx.parts = objs.map((o) => { const d = meshOf(ctx, kit, o.geometry, withNormal); d.draw = ctx.drawable({ mesh: d.mesh, mi, culling }); d.obj = o; return d; });
+      const kit = (ctx.kit = kitFor(ctx).acquire()), outs = groundOutputs(family), mats = await Promise.all(outs.map((o) => ctx.material(o)));
+      ctx.mat = objs[0].material; ctx.mis = new Map(outs.map((o, i) => [o, ctx.instance(mats[i])]));
+      ctx.ok = true; for (const mi of ctx.mis.values()) ctx.ok = terrainParams(kit, mi, ctx.mat) && ctx.ok;
+      const U = ctx.mat.userData.U;
+      ctx.parts = objs.map((o) => { const d = meshOf(ctx, kit, o.geometry, withNormal); d.box = boxOfGeo(o.geometry); d.out = groundPick(family, terrainNeed(U, d.box));
+        d.draw = ctx.drawable({ mesh: d.mesh, mi: ctx.mis.get(d.out), culling }); d.obj = o; return d; });
+      ctx.warm = warmUp(ctx.gfx, leanOutputs(family).map((o) => ctx.mis.get(o)), ORDER.ground, BITS.world | BITS.ground);
     },
     update(ctx) {
-      if (!ctx.parts) return; const kit = ctx.kit;
-      ctx.ok = terrainParams(kit, ctx.mi, ctx.mat); /* (until every image is in: hidden, as three skips a texture with no image... and draws black) */
+      if (!ctx.parts) return; const kit = ctx.kit, U = ctx.mat.userData.U, g = ctx.gfx;
+      ctx.warm = warmStep(g, ctx.warm) ? ctx.warm : null;
+      /* (the outputs in use, and all of them while the warm draws are up: their parameters) */
+      const used = ctx.used ||= new Set(); used.clear(); for (const d of ctx.parts) used.add(d.out); if (ctx.warm) for (const o of ctx.mis.keys()) used.add(o);
+      let ok = true; for (const o of used) ok = terrainParams(kit, ctx.mis.get(o), ctx.mat) && ok;
+      ctx.ok = ok; /* (until every image is in: hidden, as three skips a texture with no image... and draws black) */
       const on = ctx.on && ctx.ok;
       /* (visibility every frame, one record: absolute state, and Layers.show writes these drawables' visibility too) */
       const ids = ctx.ids ||= ctx.parts.map((d) => d.draw), vis = ctx.vis ||= [];
-      for (let i = 0; i < ctx.parts.length; i++) vis[i] = sync(ctx, kit, ctx.parts[i], ctx.parts[i].obj, on);
-      ctx.gfx.visibility(ids, vis);
+      for (let i = 0; i < ctx.parts.length; i++) {
+        const d = ctx.parts[i]; vis[i] = sync(ctx, kit, d, d.obj, on);
+        const out = groundPick(family, terrainNeed(U, d.box));
+        if (out !== d.out) { const mi = ctx.mis.get(out); terrainParams(kit, mi, ctx.mat); g.setMaterial(d.draw, mi); d.out = out; }
+      }
+      g.visibility(ids, vis);
     },
-    dispose(ctx) { ctx.kit?.forget(ctx.mi); ctx.kit?.release(); },
+    dispose(ctx) { warmStep(ctx.gfx, ctx.warm, true); ctx.warm = null; if (ctx.mis) for (const mi of ctx.mis.values()) ctx.kit?.forget(mi); ctx.kit?.release(); },
   });
 }
 
+/* (#642 ground adopt: terrain_low_layout's and terrain_low_detail's lean outputs, per part: groundKit.js LADDER) */
 terrainLayer('world.terrain', (W) => W.terrain?.children.filter((o) => o.isMesh), 'terrain_low_layout', false);
 terrainLayer('world.patch', (W) => (W.patch ? [W.patch] : null), 'terrain_low_layout', false, false); /* (its box moves with it: not culled, as three culled it by a sphere made each move) */
 terrainLayer('world.detail', (W) => (W.detail ? [W.detail] : null), 'terrain_low_detail', true, false); /* (frustumCulled false in Classic too) */

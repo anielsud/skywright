@@ -1,13 +1,14 @@
 // The baked layout's draw side for the render core (#642 P3): world.layout.group, the streets and ground of the baked
-// layout (src/layout/runtime.js), drawn with the owned materials:
-//   the ground (layoutGround)                         terrain_low_rot   (a chunk with cliff detail: the same, its uniforms)
-//   alleys, gravel, pavers (layoutRoad|false|groundFade) road_low_fade   (the surface's groups 1-3)
-//   ballast (layoutRoad|false)                        road_low          (group 4)
+// layout (src/layout/runtime.js), drawn with the owned materials (the lean outputs since #642 ground adopt: outOf, OUTS;
+// the game's programs they replace in brackets):
+//   the ground, cliff chunks (layoutGround)           terrain_low_rot_lean* (groundKit.js groundPick: per mesh and place)
+//   alleys, gravel, pavers (layoutRoad|false|groundFade) road_low_vl, road_low_vl_fade on a fading chunk's steps
+//   ballast (layoutRoad|false)                        road_low_vl
 //   the carriageway and its markings                  ROAD_V, ROAD_FORM (layoutRoad|true|groundFade: two drawables a mesh,
 //                                                     the triangles that keep every value in variables, then the rest)
-//   pavements and kerbs (sidewalk3-lean|groundFade)   street_low_walkfade
+//   pavements and kerbs (sidewalk3-lean|groundFade)   street_low_walk_lean (day), _lean_lamp (night), _lean_fade (fading)
 //   gravel tracks (path3-<region>-lean|groundFade)    path_low_fade
-//   the skirts (terrain3-detail-real-lean)            terrain_low       (both sides)
+//   the skirts (terrain3-detail-real-lean)            terrain_low_lean* (both sides)
 // Build side (shared): the workers mesh each chunk and work out what it is drawn with (layout/layoutWork.js, draw.js); in
 // New mode they also turn the carriageway's markings coordinates (aM0..aM9) into a record id per vertex and a record
 // table (layout/roadRecords.js). runtime.js keeps a chunk's arrays (c.d: it draws a chunk again from them when it
@@ -22,21 +23,34 @@
 // Not ported here (still three objects in New mode, drawn by nobody): the layout's water, retaining walls, railways and
 // tunnel portals (their own ports).
 import { registerLayer, ORDER, BITS } from '../layers.js';
-import { kitFor, terrainParams, groundParams, vals } from './groundKit.js';
+import { kitFor, terrainParams, groundParams, vals, GROUND, groundOutputs, groundPick, terrainNeed, warmUp, warmStep } from './groundKit.js';
 import { SAMPLER } from '../gfx.js';
 
 // the carriageway's materials (road_low.mat; both read the reduced records roadRecords.js makes): road_low_marks_vlp, the
 // variables-only program, for the triangles whose values all fit in variables (roadRecords.js vq: from part.vAt on in
 // its index), road_low_marks (form d, with the record path) for the rest. On the Adreno the record path costs 15-19 ms
 // a full screen even where no pixel takes it (#642 "Road markings, tablet bench"): the cheap program wherever it can
-export const ROAD_FORM = 'road_low_marks', ROAD_V = 'road_low_marks_vlp';
+// (#642 ground adopt) both lit per vertex (light_vertex.glsl, S = s * A: the same light either side of the split), the
+// ground fade kept in both (without its dead rock bands): one output for every fade step, so a tarmac mesh never
+// changes material (road_low.mat requires uv0 / uv1 the tarmac's mesh doesn't have: 0x319 on every swap, STATUS.md)
+export const ROAD_FORM = 'road_low_marks_vl', ROAD_V = 'road_low_marks_vlp_vl';
+const ROAD_OLD = { [ROAD_FORM]: 'road_low_marks', [ROAD_V]: 'road_low_marks_vlp' }; /* (GROUND.old's: the game's before) */
+const tarmacOut = (v) => (GROUND.old ? ROAD_OLD[v ? ROAD_V : ROAD_FORM] : v ? ROAD_V : ROAD_FORM);
 /* (the carriageway's drawables shown: off only for the renderer diagnostics' "B hide roads" row, src/gfxDiag.js) */
 export const ROADS = { on: true };
 const FADE_N = 12; // (runtime.js FADE_N: a fading chunk's steps; c.gfStep >= FADE_N is its own look)
 const ID = 'world.layout.group', LAY = BITS.world | BITS.ground; /* (the ground's stats class, as terrain and tiles: there is no BITS.layout) */
 const NEAR = SAMPLER.make({ min: 'nearest', mag: 'nearest' });
 const SURF_KIND = ['ground', 'alley', 'gravel', 'pavers', 'ballast']; // (runtime.js matList, the surface's groups)
-const OUTPUT = { ground: 'terrain_low_rot', cliff: 'terrain_low_rot', skirt: 'terrain_low', alley: 'road_low_fade', gravel: 'road_low_fade', pavers: 'road_low_fade', ballast: 'road_low', tarmac: ROAD_FORM, tarmacV: ROAD_V, walk: 'street_low_walkfade', track: 'path_low_fade' };
+// the outputs (#642 ground adopt): the ground, cliffs and skirts by groundKit.js groundPick (per drawable: its box and
+// the place); the rest by kind, fade step and the lamps (outOf). Every output a kind can switch to, loaded at create
+// (the lean ones warm-drawn); the last of each list is the game's before (GROUND.old)
+const FAM = { ground: 'terrain_low_rot', cliff: 'terrain_low_rot', skirt: 'terrain_low' };
+const PAVED = ['road_low_vl', 'road_low_vl_fade', 'road_low_fade'];
+const OUTS = { ground: groundOutputs('terrain_low_rot'), cliff: groundOutputs('terrain_low_rot'), skirt: groundOutputs('terrain_low'), alley: PAVED, gravel: PAVED, pavers: PAVED,
+  ballast: ['road_low_vl', 'road_low'], walk: ['street_low_walk_lean', 'street_low_walk_lean_lamp', 'street_low_walk_lean_fade', 'street_low_walkfade'], track: ['path_low_fade'],
+  tarmac: [ROAD_FORM, ROAD_V, ROAD_OLD[ROAD_FORM], ROAD_OLD[ROAD_V]] };
+const oldOf = (kind) => OUTS[kind][OUTS[kind].length - 1];
 const vAtOf = (p) => p.vAt ?? p.idx.length; /* (where a tarmac part's variables-only triangles start in its index) */
 const FADES = new Set(['alley', 'gravel', 'pavers', 'tarmac', 'walk', 'track']); // (fadeStep's: the ground and ballast keep theirs)
 
@@ -59,6 +73,35 @@ function boxOf(P) {
   for (let i = 0; i + 2 < P.length; i += 3) { const x = P[i], y = P[i + 1], z = P[i + 2]; if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (z < b[2]) b[2] = z; if (x > b[3]) b[3] = x; if (y > b[4]) b[4] = y; if (z > b[5]) b[5] = z; }
   BOX.set(P, b); return b;
 }
+/* (#642 ground adopt) the fine chunks' pavements and carriageway are lit per vertex: their long triangles (a block's
+   kerb strip, a lane's run between junctions) are cut by longest-edge bisection to edges of at most SPLIT.len m on the
+   draw side, so the Gouraud sheen of a low sun follows the per-pixel one (every attribute is linear over a triangle and
+   a midpoint takes the mean: nothing else in the picture moves; triangles are cheap, CONVENTIONS.md "Cheap ground
+   programs"). Coarse blocks are seen from far: left as they are */
+export const SPLIT = { on: true, len: 6, kinds: new Set(['tarmac', 'walk']) };
+// attrs [[slot, type, array]] (each array replaced by the longer one), idx, ranges [s0, e0 (= s1), e1, ...] of idx:
+// each range's triangles cut in order; returns { idx, ends: each range's end in the new index }
+function splitLong(attrs, idx, ranges, len) {
+  const size = attrs.map(([, t]) => +t.slice(-1)), out = attrs.map((a) => Array.from(a[2]));
+  const mid = new Map(), L2 = len * len, I = [], ends = []; let nv = out[0].length / 3;
+  const midOf = (a, b) => { const k = a < b ? a * 4294967296 + b : b * 4294967296 + a; let m = mid.get(k); if (m !== undefined) return m;
+    m = nv++; for (let q = 0; q < out.length; q++) { const s = size[q], A = out[q]; for (let c = 0; c < s; c++) A[m * s + c] = (A[a * s + c] + A[b * s + c]) / 2; } mid.set(k, m); return m; };
+  const d2 = (a, b) => { const X = out[0]; return (X[a * 3] - X[b * 3]) ** 2 + (X[a * 3 + 1] - X[b * 3 + 1]) ** 2 + (X[a * 3 + 2] - X[b * 3 + 2]) ** 2; };
+  for (let r = 0; r + 1 < ranges.length; r++) {
+    for (let t = ranges[r]; t + 2 < ranges[r + 1] + 1; t += 3) {
+      const st = [idx[t], idx[t + 1], idx[t + 2]];
+      while (st.length) { const c = st.pop(), b = st.pop(), a = st.pop(), ab = d2(a, b), bc = d2(b, c), ca = d2(c, a);
+        if (ab <= L2 && bc <= L2 && ca <= L2) { I.push(a, b, c); continue; }
+        if (ab >= bc && ab >= ca) { const m = midOf(a, b); st.push(a, m, c, m, b, c); }
+        else if (bc >= ca) { const m = midOf(b, c); st.push(b, m, a, m, c, a); }
+        else { const m = midOf(c, a); st.push(c, m, b, m, a, b); } }
+    }
+    ends.push(I.length);
+  }
+  for (let q = 0; q < attrs.length; q++) attrs[q][2] = Float32Array.from(out[q]);
+  return { idx: nv > 65535 ? Uint32Array.from(I) : Uint16Array.from(I), ends };
+}
+const boxArr = (a) => [a.center[0] - a.half[0], a.center[1] - a.half[1], a.center[2] - a.half[2], a.center[0] + a.half[0], a.center[1] + a.half[1], a.center[2] + a.half[2]];
 const aabbOf = (arrays) => { const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; for (const P of arrays) { const q = boxOf(P); for (let k = 0; k < 3; k++) { b[k] = Math.min(b[k], q[k]); b[k + 3] = Math.max(b[k + 3], q[k + 3]); } }
   if (!(b[3] >= b[0])) return { center: [0, -1e4, 0], half: [1, 1, 1] };
   return { center: [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2], half: [(b[3] - b[0]) / 2 + 1, (b[4] - b[1]) / 2 + 1, (b[5] - b[2]) / 2 + 1] }; };
@@ -76,10 +119,19 @@ class Sink {
     if (step < FADE_N && FADES.has(kind)) return L.fadeSet(step)[kind];
     return L.mats[kind];
   }
-  // the shared instance of a kind at a step (made once)
-  inst(kind, step = FADE_N) {
-    if (!FADES.has(kind)) step = FADE_N; const k = kind + ':' + step; let r = this.shared.get(k); if (r) return r;
-    const mat = this.matOf(kind, step), mi = this.ctx.instance(this.ctx.M[OUTPUT[kind]]); r = { mi, mat, kind, ok: false }; this.shared.set(k, r);
+  // the output a drawable of a kind is drawn with at a step (#642 ground adopt): box, its world box (the terrain kinds)
+  outOf(kind, step, box) {
+    if (FAM[kind]) { const mat = this.matOf(kind, FADE_N); return groundPick(FAM[kind], terrainNeed(kind === 'cliff' ? uniOf(mat) : mat.userData.U, box)); }
+    if (GROUND.old) return oldOf(kind);
+    const fade = FADES.has(kind) && step < FADE_N;
+    if (kind === 'walk') return fade ? 'street_low_walk_lean_fade' : u(uniOf(this.matOf(kind, FADE_N)), 'rLamp', 0) > 0 ? 'street_low_walk_lean_lamp' : 'street_low_walk_lean';
+    if (kind === 'track') return 'path_low_fade';
+    return fade ? 'road_low_vl_fade' : 'road_low_vl'; /* (alleys, gravel, pavers; ballast, which never fades) */
+  }
+  // the shared instance of a kind at a step drawn with an output (made once)
+  inst(kind, step, out) {
+    if (!FADES.has(kind)) step = FADE_N; const k = kind + ':' + step + ':' + out; let r = this.shared.get(k); if (r) return r;
+    const mat = this.matOf(kind, step), mi = this.ctx.instance(this.ctx.M[out]); r = { mi, mat, kind, out, step, ok: false }; this.shared.set(k, r);
     this.state(mi, mat, kind); r.ok = this.params(mi, mat, kind); return r;
   }
   state(mi, mat, kind) {
@@ -120,14 +172,16 @@ class Sink {
       attributes: attrs.map(([slot, type], i) => ({ slot, type, buffer: i, offset: 0, stride: 0 })), buffers: attrs.map((a) => a[2]), indices: idx, aabb: box });
     this.kit.note(bytes); return id;
   }
-  draw(R, mesh, kind, mi, offset = 0, count = 0xffffffff) {
-    const id = this.g.createDrawable({ mesh, mi, offset, count, order: ORDER.ground, layers: LAY, hidden: true });
-    R.draws.push({ id, kind, r: kind === 'tarmac' ? null : this.inst(kind, R.step ?? FADE_N), sent: false }); return id; /* (r: its shared instance's record, for its ok) */
+  // a drawable of a mesh's range; box: the mesh's world box (groundPick's, the terrain kinds). tarmac: its instance mi
+  draw(R, mesh, kind, box, offset = 0, count = 0xffffffff, mi = 0) {
+    const r = kind === 'tarmac' ? null : this.inst(kind, R.step ?? FADE_N, this.outOf(kind, R.step ?? FADE_N, box));
+    const id = this.g.createDrawable({ mesh, mi: r ? r.mi : mi, offset, count, order: ORDER.ground, layers: LAY, hidden: true });
+    R.draws.push({ id, kind, r, box, sent: false }); return id; /* (r: its shared instance's record, for its ok and output) */
   }
   // a part (tarmac, walk, track) of one or more chunks, laid end to end
   part(R, name, list, step) {
     if (!list.length) return; let nv = 0, ni = 0; for (const p of list) { nv += p.pos.length / 3; ni += p.idx.length; }
-    const one = list.length === 1, pos = one ? list[0].pos : new Float32Array(nv * 3), nrm = one ? list[0].nrm : new Float32Array(nv * 3), idx = one ? list[0].idx : new (nv > 65535 ? Uint32Array : Uint16Array)(ni);
+    const one = list.length === 1, pos = one ? list[0].pos : new Float32Array(nv * 3), nrm = one ? list[0].nrm : new Float32Array(nv * 3); let idx = one ? list[0].idx : new (nv > 65535 ? Uint32Array : Uint16Array)(ni);
     const keys = Object.keys(list[0].attrs), A = {}; for (const k of keys) { const [X, size] = list[0].attrs[k]; A[k] = one ? X : new Float32Array(nv * size); }
     let tab = null, rowBase = 0, vAt = one ? vAtOf(list[0]) : 0;
     if (name === 'tarmac') { /* (the record tables stacked row by row; each chunk's ids moved past the rows before it) */
@@ -146,13 +200,14 @@ class Sink {
     const attrs = [['position', 'f32x3', pos], ['custom0', 'f32x3', nrm]];
     if (name === 'tarmac') attrs.push(['custom1', 'f32x1', A.rid || new Float32Array(nv)]);
     else attrs.push(['uv0', 'f32x2', A.uv], ['custom1', 'f32x3', A.rinfo], ['custom2', 'f32x4', A.rjunc]);
-    const m = this.mesh(attrs, idx, aabbOf(list.map((p) => p.pos))); R.meshes.push(m);
+    if (one && R.fine && SPLIT.on && SPLIT.kinds.has(name)) { const S = splitLong(attrs, idx, name === 'tarmac' ? [0, vAt, ni] : [0, ni], SPLIT.len); idx = S.idx; if (name === 'tarmac') vAt = S.ends[0]; ni = idx.length; }
+    const bx = aabbOf(list.map((p) => p.pos)), m = this.mesh(attrs, idx, bx), box = boxArr(bx); R.meshes.push(m);
     if (name === 'tarmac') {
       const g = this.g, t = g.createTexture({ width: tab.w || 1, height: tab.h || 1, format: 'rgba32f' }); g.textureData(t, tab.table.length ? tab.table : new Float32Array(4), { width: tab.w || 1, height: tab.h || 1 }); this.kit.note(tab.table.byteLength); R.tex = t;
-      R.tmat = this.matOf('tarmac', step); R.tmi = g.createInstance(this.ctx.M[ROAD_FORM]); R.vmi = g.createInstance(this.ctx.M[ROAD_V]); R.tok = this.tparams(R);
-      if (vAt > 0) this.draw(R, m, 'tarmac', R.tmi, 0, vAt);
-      if (ni > vAt) this.draw(R, m, 'tarmac', R.vmi, vAt, ni - vAt);
-    } else this.draw(R, m, name, this.inst(name, step).mi);
+      R.tmat = this.matOf('tarmac', step); R.told = GROUND.old; R.tmi = g.createInstance(this.ctx.M[tarmacOut(false)]); R.vmi = g.createInstance(this.ctx.M[tarmacOut(true)]); R.tok = this.tparams(R);
+      if (vAt > 0) R.tdraw = this.draw(R, m, 'tarmac', box, 0, vAt, R.tmi);
+      if (ni > vAt) R.vdraw = this.draw(R, m, 'tarmac', box, vAt, ni - vAt, R.vmi);
+    } else this.draw(R, m, name, box);
   }
   // a surface (ground, alleys, gravel, pavers, ballast) of one or more chunks: one mesh, a drawable per material group
   surf(R, list, cliff, step) {
@@ -165,9 +220,9 @@ class Sink {
       for (let mi = 0; mi < SURF_KIND.length; mi++) { const st = oi;
         list.forEach((s, k) => { for (let q = 0; q < s.groups.length; q += 3) if (s.groups[q + 2] === mi) { const b = base[k], e = s.groups[q] + s.groups[q + 1]; for (let x = s.groups[q]; x < e; x++) idx[oi++] = s.idx[x] + b; } });
         if (oi > st) groups.push(st, oi - st, mi); } }
-    const m = this.mesh([['position', 'f32x3', pos], ['custom0', 'f32x3', nrm], ['custom1', 'f32x1', ang]], idx, aabbOf(list.map((s) => s.pos))); R.meshes.push(m);
+    const bx = aabbOf(list.map((s) => s.pos)), box = boxArr(bx), m = this.mesh([['position', 'f32x3', pos], ['custom0', 'f32x3', nrm], ['custom1', 'f32x1', ang]], idx, bx); R.meshes.push(m);
     for (let q = 0; q < groups.length; q += 3) { let kind = SURF_KIND[groups[q + 2]]; if (kind === 'ground' && cliff) kind = 'cliff';
-      this.draw(R, m, kind, this.inst(kind, step).mi, groups[q], groups[q + 1]); }
+      this.draw(R, m, kind, box, groups[q], groups[q + 1]); }
   }
   free(R) {
     if (!R) return; const g = this.g; for (const d of R.draws) g.destroyDrawable(d.id); for (const mi of [R.tmi, R.vmi]) if (mi) { g.destroyInstance(mi); this.kit.forget(mi); } if (R.tex) g.destroyTexture(R.tex); for (const m of R.meshes) g.destroyMesh(m);
@@ -177,7 +232,7 @@ class Sink {
     this.free(this.fine.get(c)); this.fine.delete(c);
     if (level !== 'fine') return; /* (a coarse chunk is drawn with its block: block) */
     const d = c.d?.fine; if (!d) return;
-    const step = Math.min(FADE_N, c.gfStep ?? FADE_N), R = { meshes: [], draws: [], step: step < 0 ? 0 : step };
+    const step = Math.min(FADE_N, c.gfStep ?? FADE_N), R = { meshes: [], draws: [], step: step < 0 ? 0 : step, fine: true };
     this.surf(R, [d.surf], !!(c.cliff && this.L.matCliff), R.step);
     for (const name of ['tarmac', 'walk', 'track']) if (d.parts[name]) this.part(R, name, [d.parts[name]], R.step);
     this.fine.set(c, R);
@@ -194,15 +249,27 @@ class Sink {
     this.free(this.skirt); this.skirt = null; const S = [...this.L.skirts.values()]; if (!S.length) return;
     let n = 0; for (const s of S) n += s.pos.length; const P = new Float32Array(n), N = new Float32Array(n), I = new Uint32Array(S.reduce((a, s) => a + s.idx.length, 0)); let o = 0, oi = 0;
     for (const s of S) { P.set(s.pos, o); N.set(s.nrm, o); for (let i = 0; i < s.idx.length; i++) I[oi + i] = s.idx[i] + o / 3; o += s.pos.length; oi += s.idx.length; }
-    const R = { meshes: [], draws: [], step: FADE_N }, m = this.mesh([['position', 'f32x3', P], ['custom0', 'f32x3', N]], I, aabbOf([P])); R.meshes.push(m);
-    this.draw(R, m, 'skirt', this.inst('skirt').mi); this.skirt = R;
+    const bx = aabbOf([P]), R = { meshes: [], draws: [], step: FADE_N }, m = this.mesh([['position', 'f32x3', P], ['custom0', 'f32x3', N]], I, bx); R.meshes.push(m);
+    this.draw(R, m, 'skirt', boxArr(bx)); this.skirt = R;
   }
   drop(c) { this.free(this.fine.get(c)); this.fine.delete(c); }
+  // the warm draws (groundKit.js warmUp): an instance of every lean output a kind can switch to (the shared ones, at its
+  // own look and at a fade step), the tarmac's two with an empty record table
+  warmAll() {
+    const mis = [], g = this.g;
+    for (const kind of Object.keys(OUTS)) {
+      if (kind === 'tarmac' || !this.matOf(kind, FADE_N)) continue; const lean = OUTS[kind].length > 1 ? OUTS[kind].slice(0, -1) : OUTS[kind];
+      for (const out of lean) { const f = /_fade$/.test(out) && FADES.has(kind); if (f && !this.L.fadeMake) continue; mis.push(this.inst(kind, f ? 0 : FADE_N, out).mi); }
+    }
+    const tm = this.matOf('tarmac', FADE_N); this.wmis = [ROAD_FORM, ROAD_V].map((o) => { const mi = g.createInstance(this.ctx.M[o]); this.params(mi, tm, 'tarmac', null); return mi; });
+    this.warm = warmUp(g, [...new Set(mis)].concat(this.wmis), ORDER.ground, LAY);
+  }
   // everything already drawn when the layer starts (behind the loading screen, before the first core frame)
   catchUp() { for (const c of this.L.chunks.values()) if (c.shown === 'fine') this.chunk(c, 'fine'); for (const B of this.L.blocks.values()) this.block(B); this.skirts(); }
   // ---- per frame ----
   update(on) {
     const g = this.g, L = this.L;
+    this.warm = warmStep(g, this.warm) ? this.warm : null;
     for (const r of this.shared.values()) r.ok = this.params(r.mi, r.mat, r.kind);
     const ids = this.ids || (this.ids = []), vis = this.vis || (this.vis = []); ids.length = vis.length = 0;
     /* (visibility sent only where it changed (all of it again when the layer is shown or hidden): its drawables are not
@@ -211,8 +278,15 @@ class Sink {
     const each = (R, c) => {
       if (c) { /* (a fine chunk fading: its step's materials, runtime.js fadeStep) */
         let s = c.gfStep ?? FADE_N; s = s < 0 ? 0 : Math.min(FADE_N, s);
-        if (s !== R.step) { R.step = s; for (const d of R.draws) if (FADES.has(d.kind) && d.kind !== 'tarmac') { d.r = this.inst(d.kind, s); g.setMaterial(d.id, d.r.mi); } if (R.tmi) { R.tmat = this.matOf('tarmac', s); R.tok = false; } }
+        if (s !== R.step) { R.step = s; if (R.tmi) { R.tmat = this.matOf('tarmac', s); R.tok = false; } }
       }
+      /* (#642 ground adopt: each drawable's output for its step, box and the state now: the fade, the lamps, the tubes...) */
+      for (const d of R.draws) { if (!d.r) continue; const out = this.outOf(d.kind, R.step, d.box); if (out !== d.r.out || (FADES.has(d.kind) && d.r.step !== R.step)) {
+        const r = this.inst(d.kind, R.step, out); if (r !== d.r) { d.r = r; g.setMaterial(d.id, r.mi); } } }
+      if (R.tmi && R.told !== GROUND.old) { /* (the diagnostics' old ground: the tarmac's two instances made again with the other outputs) */
+        const old = [R.tmi, R.vmi]; R.told = GROUND.old; R.tmi = g.createInstance(this.ctx.M[tarmacOut(false)]); R.vmi = g.createInstance(this.ctx.M[tarmacOut(true)]); R.tok = this.tparams(R);
+        if (R.tdraw) g.setMaterial(R.tdraw, R.tmi); if (R.vdraw) g.setMaterial(R.vdraw, R.vmi);
+        for (const mi of old) { this.kit.forget(mi); Promise.resolve().then(() => g.destroyInstance(mi)); } }
       if (R.tmi && !R.tok) R.tok = this.tparams(R);
       else if (R.tmi && (this.n & 31) === 0) this.tparams(R); /* (now and then: a uniform the game changed) */
       for (const d of R.draws) { const v = !!(on && okOf(d, R)); if (all || v !== d.sent) { ids.push(d.id); vis.push(v); d.sent = v; } }
@@ -236,13 +310,13 @@ registerLayer({
   async create(ctx) {
     const L = ctx.flight?.world?.layout; if (!L?.mats) return;
     ctx.kit = kitFor(ctx).acquire();
-    const names = [...new Set(Object.values(OUTPUT))], ids = await Promise.all(names.map((n) => ctx.material(n)));
+    const names = [...new Set(Object.values(OUTS).flat())], ids = await Promise.all(names.map((n) => ctx.material(n)));
     ctx.M = Object.fromEntries(names.map((n, i) => [n, ids[i]]));
     ctx.white = ctx.texture({ width: 1, height: 1, format: 'rgba8' }); ctx.gfx.textureData(ctx.white, new Uint8Array([255, 255, 255, 255]), { width: 1, height: 1 });
     ctx.white = { coreId: ctx.white };
     ctx.zero = ctx.texture({ width: 1, height: 1, format: 'rgba32f' }); ctx.gfx.textureData(ctx.zero, new Float32Array(4), { width: 1, height: 1 });
-    ctx.L = L; ctx.S = new Sink(ctx, L); L.sink = ctx.S; ctx.S.catchUp();
+    ctx.L = L; ctx.S = new Sink(ctx, L); L.sink = ctx.S; ctx.S.catchUp(); ctx.S.warmAll();
   },
   update(ctx) { ctx.S?.update(ctx.on); },
-  dispose(ctx) { if (ctx.L?.sink === ctx.S) ctx.L.sink = null; ctx.S?.destroyAll(); ctx.kit?.release(); },
+  dispose(ctx) { if (ctx.L?.sink === ctx.S) ctx.L.sink = null; if (ctx.S) { warmStep(ctx.gfx, ctx.S.warm, true); ctx.S.warm = null; for (const mi of ctx.S.wmis || []) ctx.gfx.destroyInstance(mi); } ctx.S?.destroyAll(); ctx.kit?.release(); },
 });
