@@ -447,7 +447,7 @@ warm draw: exact, no timing. The hangar job's New step fails unless it is 0.
   tunnel): 110 first draws in play, 57 distinct outputs, 9 to 19 each flight: the hangar's own 11 (all of them: the
   splash went before its materials had loaded), the vehicle's outputs every flight, damaged buildings' and the
   far city's, the detail ground's lean outputs, water, the trees' impostors and canopy, smoke, decks, clouds, lamps.
-- **After:** 0 in the same session, at every tier (Low to Ultra, NYC). Warmed and never drawn by the end of it: 44
+- **After:** 0 in the same session, at every tier (Low to Ultra, NYC). Warmed and never drawn by the end of it: 43
   (mostly damage, night and vehicle-kind outputs this session did not reach; `maps` / `tiers` in `OUTPUTS` can trim them).
 - **Load time** (M1 Pro, CPU throttle 4x, New at Low, NYC noon, 2 runs each; load average 7-16): start to hangar
   6.3-6.5 s before, 8.8-9.3 s after (programs linked by then: 4 before, 29 after); start of the flight to flying
