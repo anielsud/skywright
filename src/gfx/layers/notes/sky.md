@@ -46,8 +46,9 @@ view, `gfx/materials/sky_lut.mat`), its two CPU rows come back by readback, and 
   its own view) whenever the World bakes one there, and Low's haze from high up (`LITE_SPACE`) is read from it as
   Classic's `readGround` does (one row looking down, per bake from 4 km, and once from 20 km after each change of
   light). The sky above the horizon, the stars by daylight and the glare round the sun match Classic at 20 km.
-- **Not ported:** the planet below the horizon from high up (the dome's `space` branch: `skyLookFull`, the Earth
-  imagery, the cloud sea, the table's ground-map rows, which `sky_lut.mat` writes black), the cirrus layer (none at Low), the dome at
+- **The planet from high up** (#642 world rest, [world-rest.md](world-rest.md)): `sky_low_space`, swapped in while space > 0.
+- **Not ported:** the table's ground-map rows (`sky_lut.mat` writes them black: the local world's far edge does not
+  fade into a coarse map of the planet as in Classic), the cirrus layer (none at Low), the dome at
   Medium and above (there the game's dome reads the table per pixel and fades below the horizon into `fogTarget`; New
   mode draws the Low dome at every tier, so below the horizon it takes Low's fog ring, which only Low keeps up to date).
   The table and the CPU colours are right at every tier. The reflection environment

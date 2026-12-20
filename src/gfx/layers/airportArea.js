@@ -1,5 +1,5 @@
 // The rest of the airport in New mode (#642 P8b): the terminal area and its far form, the parked planes, the radar,
-// the beacon, the windsock, the signs and the name board and the perimeter fence (not yet: the landside road).
+// the beacon, the windsock, the signs and the name board and the perimeter fence (the landside road: airport.road, roads.js).
 // Notes: src/gfx/layers/notes/airport-area.md.
 //
 //   build side   unchanged and shared: world.js buildAirport (one Builder for every solid thing: hangars, terminal,
@@ -26,8 +26,7 @@
 //     airport.nameBoard     the terminal's name board: inst_std_low, map + emissive map; lit with the windows at night
 //                           (World.windowMats)
 //     airport.fence     airportGround.js's perimeter fence (inst_std_low_mask: alpha test, both sides)
-// Not ported: airportGround.js's landside road (roadSurface.js tarmacMaterial, the full program 'tarmac4-us', not the lean
-// one street_low_tarmac ports): Classic draws it, New mode does not yet.
+// Not here: airportGround.js's landside road (roadSurface.js tarmacMaterial): airport.road in roads.js (#642 world rest).
 // Materials: building_low_ddn (new output of building_low.mat: BLDG_NO_GLASS), inst_std_low(_mask), vehicle_low(_blend,
 // _a). Frame-wide values from the core's global slots.
 import * as THREE from 'three';
@@ -176,7 +175,7 @@ registerLayer({
 // ---------- the small things: one drawable each ----------
 // a three mesh drawn with inst_std_low (one instance record: identity; the transform the mesh's matrixWorld, sent when
 // it moved), its material's values each frame (kit.set: only changes go)
-function stdItem(ctx, o, m) {
+export function stdItem(ctx, o, m) {
   const L = stdLayout(o.geometry), ix = indexOf(o.geometry);
   const mesh = ctx.mesh({ ...L, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', indices: ix, aabb: boxOf(o.geometry) });
   const mi = ctx.instance(m); stdParams(ctx.kit, mi, o.material, ctx.white);
@@ -185,7 +184,7 @@ function stdItem(ctx, o, m) {
   return { o, d: I.d, mi, I, tris: ix.length / 3, sent: null, m: o.matrixWorld.elements.slice(), std: true };
 }
 // a three mesh drawn with vehicle_low_a (vehicle.js's harvest: no part table, the transform its matrixWorld)
-function vehItem(ctx, o) {
+export function vehItem(ctx, o) {
   const g = o.geometry, n = g.attributes.position.count, r = [{ part: 0, vs: 0, vc: n, is: 0, ic: g.index ? g.index.count : n }];
   const I = makeInstance(ctx, o.material, (ctx.own2 ||= new Set()), 'a'), lay = vehLayout(g, r, { partK: I.partK, liv: I.f.livery }), ix = vehIndices(g, r, n);
   const mesh = ctx.mesh({ vertexCount: n, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', attributes: lay.attributes, buffers: lay.buffers, indices: ix, aabb: boxOf(g) });

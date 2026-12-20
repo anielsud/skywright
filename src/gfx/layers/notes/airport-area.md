@@ -63,8 +63,8 @@ edited; `vehicle.js` and `buildings.js` (layers) only export helpers they alread
 
 ## Not ported (Classic unchanged; New mode draws nothing for these yet)
 
-- **The landside road** (airportGround.js 'landside road'): roadSurface.js `tarmacMaterial` without `lean`, program
-  `tarmac4-us`. `street_low_tarmac` is the lean program with the layout cut; this needs a non-lean tarmac variant.
+- **The landside road**: ported since (#642 world rest, `airport.road` in roads.js, [world-rest.md](world-rest.md)): the
+  lean tarmac output with an empty layout window (Classic's is not clipped by the layout).
 - **Landing-light beams** (navLights.js, ShaderMaterial, additive, night only) of the pattern plane and helicopter:
   as for the player's vehicle (vehicle.md). At dusk the pattern plane's beam is a large soft cone in Classic: that
   comparison fails on it.

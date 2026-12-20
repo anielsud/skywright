@@ -1,0 +1,4 @@
+{ name : vFogA, precision : high },
+        { name : vFogB, precision : high },
+        { name : vJ, precision : high },
+        { name : vN, precision : high }

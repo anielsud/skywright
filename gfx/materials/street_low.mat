@@ -5,6 +5,10 @@
 // sidewalk share everything but the surface pattern (same attributes, per-vertex fog, envLite standard lighting,
 // layout cut), so they are one source with compile-time variants (matc -D, listed in materials.json):
 //   STREET_TARMAC  asphalt, lane markings, junction stop lines and crossings (else: concrete slabs and kerb)
+//   STREET_SHOULDER  the tarmac's gravel shoulders (the game's "shoulder2" program, roadSurface.js shoulderMaterial at
+//                  Low: the gravel grain tinted, the tarmac's shadow line, the outer part dropped; surfTex = gD, rTint =
+//                  gTint; #642 world rest: the road ribbons of world.roadGroup). STREET_NO_LAMP also takes the
+//                  tarmac's lamp pools out (by day)
 //   LAYOUT_CUT     discard the cells the baked layout ground owns (layout_cut.glsl)
 //   GROUND_FADE    fade to the satellite "real ground" colour by uGF (outside the layout window)
 //   STREET_LANE_LOOP  the tarmac's lane lines as the game's loop (candidate street_low_tarmac_loop: the before of #642
@@ -236,7 +240,16 @@ fragment {
             diffuseColor.rgb = col;
             float rPaint = max(paint, yel);
         roughnessFactor = mix(mix(0.96, 0.84, tracks), 0.7, rPaint) - 0.04 * patchOn;
+#if !STREET_NO_LAMP
         emissive += diffuseColor.rgb * vec3(1.0, 0.74, 0.44) * (0.4 + 3.5 * lampPool(v, x, hw, seed, gFv)) * rLamp * rLit * mix(town, 1.0, rCity);
+#endif
+#elif STREET_SHOULDER
+        /* ---- the game's gravel shoulder (roadSurface.js shoulderMaterial, ROAD_LEAN: fbm 0.5), #642 world rest ---- */
+        float hw = vI.x, x = abs(vR.x) - hw, v = vR.y;
+        if (clamp(x / 1.5, 0.0, 1.0) > 0.65) discard;
+        vec3 col = materialParams.rTint * texture(materialParams_surfTex, vec2(vR.x, v) / 1.6).rgb * 2.0;
+        col *= mix(0.8, 1.0, smoothstep(0.0, 0.25, x));
+        diffuseColor.rgb = col;
 #else
         /* ---- the game's sidewalk pattern, as captured ---- */
         float hw = vI.x, x = abs(vR.x) - hw, v = vR.y;

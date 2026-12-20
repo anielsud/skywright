@@ -46,16 +46,16 @@ python3 tools/test/drawcost.py --out /tmp/draw.json [--profile route] [--root <a
 
 ## Layers (registry, 2026-12-19)
 
-46 registered ids. "Alone, maps" is where the layer alone met the targets in the final sweep (both times unless noted);
+46 registered ids at the sweep (#642 world rest added 10: the ribbons, the landside road, six sites, the landmarks, the sea of cloud). "Alone, maps" is where the layer alone met the targets in the final sweep (both times unless noted);
 every one also met them in the all-together shots wherever those passed.
 
 | Layer (Classic owner name) | Port | Low status | Alone, maps |
 |---|---|---|---|
-| `world.sky` | P5a | ported (not the planet below the horizon from high up) | all four |
+| `world.sky` | P5a | ported; the planet below the horizon from high up since #642 world rest (`sky_low_space`, [notes](layers/notes/world-rest.md)), not the table's ground-map rows | all four |
 | `frame.globals` | P1 | ported (no drawables) | n/a |
 | `world.terrain`, `world.patch`, `world.detail`, `world.tiles.group`, `farfield` | P1 | ported | all four |
 | `world.layout.group` | P3 | partly: ground, streets, pavements, cliff chunks (walls and railways: `world.layout.structures`) | all four (Lauterbrunnen after the cliff-group spec fix) |
-| `world.roadGroup.structures`, `world.towns.bridges`, `world.layout.structures` | P3 | road structures (#642, [notes](layers/notes/road-structures.md)): bridges, tubes, portals, street lamps (posts and glow), New York's landmark bridges at Low, the layout's retaining walls and railways; not the road ribbons of `world.roadGroup` | nyc (quick sweep, noon: MAD 0.003-0.043 alone at cruise, street, harbour); Lauterbrunnen by pictures only |
+| `world.roadGroup.structures`, `world.towns.bridges`, `world.layout.structures` | P3 | road structures (#642, [notes](layers/notes/road-structures.md)): bridges, tubes, portals, street lamps (posts and glow), New York's landmark bridges at Low, the layout's retaining walls and railways (the ribbons: `world.roadGroup.ribbons`) | nyc (quick sweep, noon: MAD 0.003-0.043 alone at cruise, street, harbour); Lauterbrunnen by pictures only |
 | `world.towns.city`, `.far`, `.sky`, `.furn`, `farCity` | P2, P2b | partly: no relief, signs, destruction, interiors (Medium up anyway) | all four; `world.towns.city` fails only at the NYC cruise pose (open fault 4) |
 | `world.water` | P5b | ported (with shore, layout water, lakes) | all four |
 | `world.clouds.mesh`, `world.deck` | P5b | ported (not the from-space height fog above ~6 km) | all four |
@@ -65,9 +65,12 @@ every one also met them in the all-together shots wherever those passed.
 | `F.ac.crew`, `walker`, `world.crowd.group`, `world.crowd.fallers` | P7, P7b | ported (walker not in the sweep: needs the player out) | all four (crew, crowd, fallers) |
 | `traffic.cars`, `traffic.signals` | P8 | ported; draws far more than Classic (Draws) | all four |
 | `airport.ground`, `airport.lights`, `world.papi`, `world.rabbit` | P8 | ported (the canyon death blamed on `airport.ground` was flora's: fault 2, fixed) | all four |
-| `world.airportLOD`, `world.radar`, `world.beacon`, `world.sock`, `world.airfield.signs`, `airport.nameBoard`, `airport.fence` | P8b | ported (not the landside road) | nyc, islands, Lauterbrunnen |
+| `world.airportLOD`, `world.radar`, `world.beacon`, `world.sock`, `world.airfield.signs`, `airport.nameBoard`, `airport.fence` | P8b | ported (the landside road: `airport.road`) | nyc, islands, Lauterbrunnen |
 | `traffic.birds`, `traffic.boats`, `traffic.balloons`, `traffic.pattern`, `traffic.heli` | P8b | ported; their pin throws where there are no boats (open fault 3) | nyc, islands (pinned); unpinned elsewhere |
 | `fx.smoke`, `fx.fire`, `world.destruct.group`, `F.sonic.vapour`, `F.sonic.plasma`, `F.sonic.ringWarm`, `F.nav`, `F.hud`, `F.boatFx.mesh`, `F.streaks.lines` | P9 | ported at Low: every particle (moved in the vertex stage), a building's debris, glass, rubble, scorch marks, burnt cavities and toppling top, the sonic effects, the landing-light beams and (a visual trade) their ground pool; the vehicle's break-up pieces and additive flames are `F.ac.root`'s ([notes](layers/notes/effects.md)) | not in the sweep (transient: shot as strips, the notes) |
+| `world.roadGroup.ribbons`, `airport.road` | world rest | ported (#642 world rest, [notes](layers/notes/world-rest.md)): the road tiles' tarmac and markings, decks' carriageway, shoulders, pavements and kerbs, paths and plazas, the skirts off a city; the airport's landside road | nyc (quick sweep: 0.000-0.004 alone), islands, Lauterbrunnen (0.002 alone at the airfield); off the sweep poses by parity.py (below) |
+| `stuntPark`, `waterPark`, `evelJump`, `evelJump-chute`, `world.pad.group`, `world.marina.group`, `world.towns.landmarks` | world rest | ported (#642 world rest): the sites, the Statue of Liberty, Lauterbrunnen's cable-car cables (not the stunt parks' additive pool glow; the statue at its nearest level) | all four (alone, by parity.py at poses of their own, below) |
+| `world.space.sheet` | world rest | ported (#642 world rest): the sea of cloud from above | islands at 40 km: 0.22 / 0.69% looking down (fails the 0.5%); at a low angle 4.3 / 14% (Classic's coarse ground map next to the local world not baked) |
 | `dev.grid` | T1 | development aid (not in the sweep) | |
 
 ## Results of the sweep
@@ -172,22 +175,55 @@ owners) passed at 23 of the 30 pose-times; the failures are faults 1, 2 and 4, e
 
 ## Not ported at Low (Classic owners with no New layer)
 
-Classic owners seen at a sweep pose with no New layer and no part spec (`sweep.json` `per_map.*.unported`), so New draws
+Classic owners with drawn meshes no New layer, part spec or objects spec covers (the #642 world rest owner dump, per map), so New draws
 nothing for them at Low:
 
 | Owner | What | Maps |
 |---|---|---|
-| `world.roadGroup` (the ribbons) | the road network's tarmac, shoulders, pavements and kerbs, the decks' and tubes' carriageway, paths, plazas and skirts where the baked layout does not draw them (at NYC Low the roads outside its chunks; on islands most roads). Its bridges, tubes and lamps: `world.roadGroup.structures` | all |
-| `world.towns.group` (the parts no layer names) | the Statue of Liberty and the other landmarks, rails and the rest beside the city's buildings (P2 parts). The Low landmark bridges: `world.towns.bridges` | all |
-| `world.space.sheet` | the planet from high up (space.js) | all |
-| `world.pad.group` | the rocket launch complex | all |
-| `world.marina.group`, `waterPark`, `stuntPark`, `evelJump`, `evelJump-chute` | marina, water park, stunt sites (P8's list) | as present |
-| `airport.road` | the airport's landside road | nyc, canyon, Lauterbrunnen |
-| `misc_Mesh`, `misc_Object3D` | unnamed top-level owners: name them (LAYERS.md "Names") before porting (#642 P9 named the effects pools `fx.smoke` / `fx.fire`, the boom's rings `F.sonic.ringWarm` and the break-up groups `F.ac.root`) | all |
-| `world.deck2`, `world.shoreWater`, `traffic.vehicles`, `F.traffic.group` | listed but drawn: by `world.deck`, `world.water` and the traffic and air/water layers (parts) | all |
+| `world.towns.group` (the towns' own buildings) | the buildings of the places' towns outside a city (Bora Bora's, the canyon's villages, Lauterbrunnen's: town building meshes, 27-92 meshes, 10k-336k triangles in the dump): the buildings' port's | islands, canyon, Lauterbrunnen |
+| `misc_Object3D` | an empty group (no meshes) | all |
+| `world.deck2`, `world.shoreWater`, `world.layout.cliffGroup`, `traffic.vehicles`, `F.traffic.group` | listed but drawn: by `world.deck`, `world.water` (the shore: parity 'objects'), `world.layout.group` (the cliff chunks: 'objects'), the traffic and air/water layers (parts) | all |
 
-Also unported, not separate owners: the cabin night lamps (vehicle.md), the astronaut's transparent slots if any
-remain (people.md), the from-space fog of clouds and decks, Medium and above.
+Ranked by what a player sees: the towns' buildings (the buildings' port); nothing else static (the effects and destruction:
+#642 P9, `fx.smoke` / `fx.fire` the particle pools the dump before it showed as `misc_Mesh`). The owner dump that says so, per map: `python3 tools/gfx/ownerdump.py --out DIR` (a Classic
+flight at Low per map: every top-level owner with drawn meshes no layer, part spec or 'objects' spec covers, its
+triangles and its share of a 320 x 180 render; give a pose high up and cloud to count the space view's owners).
+
+Also unported, not separate owners: the cabin night lamps (vehicle.md), the astronaut's transparent slots if any remain
+(people.md), the from-space fog of clouds and decks, the stunt parks' additive pool glow at night and the sky table's
+ground-map rows (world-rest.md), Medium and above.
+
+## The rest of the static world (#642 world rest, 2026-12-20)
+
+What a child flying any map in New at Low still found missing after the road structures (#699), ported: the road ribbons
+outside the baked layout and the skirts off a city (`world.roadGroup.ribbons`), the airport's landside road
+(`airport.road`), the sites (`stuntPark`, `waterPark`, `evelJump`, `evelJump-chute`, `world.pad.group`,
+`world.marina.group`), the Statue of Liberty and Lauterbrunnen's cable-car cables (`world.towns.landmarks`), the view
+from space (the planet below the horizon in `world.sky`, `world.space.sheet`). Notes: [world-rest.md](layers/notes/world-rest.md).
+
+- **Parity, alone, at poses of their own** (`parity.py --later`, noon, every new layer shown together; Classic restricted
+  to them): islands stunt park 0.027 / 0.06%, water park 0.026 / 0.08%, rocket pad 0.002 / 0.01%, marina 0.004 / 0.02%,
+  roads from 3.6 km 0.000 / 0.00%; NYC statue 0.119 / 0.35%, stunt park 0.047 / 0.13%; canyon Evel's jump 0.012 / 0.02%,
+  landside road 0.218 / 0.06%; Lauterbrunnen roads from the air 0.051 / 0.25%, cables 0.000 / 0.00%. All pass.
+- **Sweeps** (same session as main's): NYC `--quick`: every changed layer alone passes at cruise, street, harbour;
+  all together fails as on main (11.647 / 8.860 / 0.310 against main's 11.646 / 8.860 / 0.304: the lean facade, by
+  design). Islands and Lauterbrunnen (`--quick --maps islands,lauterbrunnen`): 143 of 144 shots pass; Lauterbrunnen's
+  airfield all together 0.116 / 0.53% against main's 0.092 / 0.465% (the new ribbons' and cables' edges add 0.065% of
+  pixels; by look nothing lost).
+- **Fragments a pixel** (`fragcount.py`, New, 1920 x 934, against main): A 1.557 / 1.557, B 1.259 / 1.259, the statue
+  (`--at LIB=-6744:110:16150:0`) 1.143 / 1.144, the NYC stunt park (`STUNT=-7600:160:14900:0`) 1.331 / 1.322 (+0.009).
+- **Draws and triangles** (the new layers shown against hidden, submitted = visible after culling): islands stunt park
+  +26 draws, +40k triangles; islands from 3.6 km +48, +82k; canyon landside road +27, +11k; Lauterbrunnen roads from the
+  air +72, +120k; NYC statue +10, +136k (its scan's nearest level, 91k).
+- **CPU** (`drawcost.py`, 4x throttle, NYC, load 21-30): the new layers' updates 0.18-0.21 ms a drawn frame together (each
+  p50 at most 0.015 ms), after sending their state every 8th frame (0.36-0.45 ms before that); coreLoop.frame p50 against
+  main in the same session: A 11.3 / 10.7, B 14.2 / 14.2, route 14.2 / 13.9 ms (within the load's noise).
+- **Memory in the core**: the ribbons 0.7-1.2 MB (islands), 1.8 MB (canyon, NYC), 6.2 MB (Lauterbrunnen, with the
+  skirts); the sites as Classic uploads them (stunt park 25k triangles, water park 18k, pad 4k, marina up to 159k with its
+  boats, the statue 91k, the cables 3.3k lines).
+- **Every tier**: New made at Low, Medium, High and Ultra at all four maps: the new layers made at every one; Medium and
+  up log three layer failures that main logs too (`world.airportLOD`, `world.radar`: `map` of undefined;
+  `world.flora.group`: `instanceCount` of null).
 
 ## Per-frame cost of the JavaScript round the core
 

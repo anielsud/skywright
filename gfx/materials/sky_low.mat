@@ -5,10 +5,14 @@
 // haze below the horizon, the moonlit tint, and Low's fog colour below the horizon) is worked out per vertex and
 // interpolated, as the game does at Low; the moon disc and its glow (src/moon.js MOON_GLSL), the stars and the sun
 // disc are per pixel. Tone mapping and sRGB encoding as three's tonemapping_fragment / colorspace_fragment
-// (include/output.glsl). Dropped: the cirrus layer (Low has none: quality low cirrus false), and from the view from
-// space (space > 0, space.js, from 5 km up) the planet below the horizon (skyLookFull, the Earth imagery, the cloud sea,
-// the ground map): not ported yet. Kept from it: the table baked from the camera's height (the layer's), the stars by
-// daylight and the glare round the sun.
+// (include/output.glsl). Dropped: the cirrus layer (Low has none: quality low cirrus false). From the view from space
+// (space > 0, space.js, from 5 km up): the table baked from the camera's height (the layer's), the stars by daylight and
+// the glare round the sun in every output; the planet below the horizon (skyLookFull, the Earth imagery, the cloud sea
+// on it) only in sky_low_space (SKY_SPACE, #642 world rest), which the layer swaps in while space > 0 (so the program
+// below 5 km carries none of it). Not in it: the coarse ground map the far edge of the local world fades into (the
+// table's top rows, which sky_lut.mat writes black): the imagery at full detail right up to the local world, with no
+// cloud on it within 1-1.6 fog ends (where Classic's map is: the sea-of-cloud sheet, cloudsea_low, has them).
+// Outputs: sky_low; sky_low_space = SKY_SPACE (its samplers and values: the SKY_SPACE_PARAMS template).
 //
 // GEOMETRY: device domain. POSITION is the dome's vertex (the sphere's, radius 1000: its direction is what matters);
 // the clip position is clipFromDir * position, where clipFromDir is the camera's projection times its view rotation
@@ -59,6 +63,7 @@ material {
         { type : float, name : moonR, precision : high },
         { type : sampler2d, name : moonTex, format : float, precision : high },
         { type : float, name : exposure, precision : high },
+        ${SKY_SPACE_PARAMS}
         ${FOG_PARAMS}
     ],
     variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
@@ -113,6 +118,30 @@ fragment {
         }
         return c;
     }
+#if SKY_SPACE
+    /* (sky.js SKY_LOOKUP_GLSL skyLookFull, CLOUD_SEA_GLSL, PLANET_LIGHT_GLSL: the planet from high up) */
+    vec4 skyLookFull(vec3 d) {
+        float u = atan(d.z, d.x) * 0.1591549 + 0.5;
+        return texture(materialParams_skyLUT, vec2(u, clamp((0.5 + 0.5 * sign(d.y) * sqrt(min(abs(d.y), 1.0))) * 0.6, 0.0015625, 0.598437)));
+    }
+    float cloudSea(vec2 p, vec2 off, float cov) {
+        float fw = length(fwidth(p));
+        float n = texture(materialParams_noiseTex, p / 400000.0 + off * 0.05).r * 0.45 + texture(materialParams_noiseTex, p / 90000.0 + off * 0.2).r * 0.35
+            + mix(texture(materialParams_noiseTex, p / 20000.0 + off).r, 0.5, smoothstep(250.0, 900.0, fw)) * 0.35
+            + mix(texture(materialParams_noiseTex, p / 30000.0 + off * 1.6).g, 0.5, smoothstep(80.0, 300.0, fw)) * 0.25;
+        float thr = mix(1.02, 0.42, cov);
+        return smoothstep(thr, thr + 0.25, n);
+    }
+    vec3 planetIrr(float mu, vec3 sunLight, vec3 amb) {
+        float am = 1.0 / (max(mu, 0.0) + 0.50572 * pow(max(96.07995 - degrees(acos(clamp(mu, -1.0, 1.0))), 0.01), -1.6364));
+        vec3 Ts = exp(-(vec3(5.802e-3, 13.558e-3, 33.1e-3) * 8.0 + 0.0075) * min(am, 40.0));
+        return sunLight * Ts * max(mu, 0.0) + amb * smoothstep(-0.15, 0.25, mu);
+    }
+    vec3 planetShade(vec3 alb, float lights, float cl, float mu, vec3 sunLight, vec3 amb) {
+        vec3 surf = mix(alb, vec3(0.8), cl) * planetIrr(mu, sunLight, amb);
+        return surf + vec3(1.0, 0.7, 0.4) * lights * lights * (1.0 - smoothstep(-0.12, 0.02, mu)) * (1.0 - cl * 0.85) * 1.2;
+    }
+#endif
     float hash3(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 
     void material(inout MaterialInputs material) {
@@ -123,6 +152,27 @@ fragment {
         float cs = dot(d, materialParams.sunDir);
         vec3 col = variable_vCol.rgb;
         float hitP = 0.0;
+#if SKY_SPACE
+        if (space > 0.001) {
+            vec4 L = skyLookFull(d);
+            highp vec3 pc = materialParams.planetCam;
+            highp float b = dot(pc, d), hh = b * b - materialParams.planetC, t = -b - sqrt(max(hh, 0.0));
+            hitP = step(0.0, hh) * step(0.0, t);
+            highp vec3 P = pc + d * max(t, 0.0), N = normalize(P), e = materialParams.toEcef * N;
+            highp vec2 uv = vec2(atan(e.y, e.x) * 0.1591549 + 0.5, asin(clamp(e.z, -1.0, 1.0)) * 0.3183099 + 0.5);
+            highp vec2 uv2 = vec2(fract(uv.x + 0.5), uv.y), gx = dFdx(uv), gy = dFdy(uv), gx2 = dFdx(uv2), gy2 = dFdy(uv2);
+            if (abs(gx2.x) + abs(gy2.x) < abs(gx.x) + abs(gy.x)) { gx = gx2; gy = gy2; } /* (no mip seam at the date line) */
+            vec3 alb = textureGrad(materialParams_earthDay, uv, gx, gy).rgb;
+            float lights = textureGrad(materialParams_earthLights, uv, gx, gy).r;
+            float cl = cloudSea(P.xz * 1000.0, materialParams.cloudOff, materialParams.cloudCov);
+            /* (next to the local world Classic shows the coarse ground map, under the sea-of-cloud sheet: here no cloud on the
+               planet there, so the sheet's are not doubled; full detail from 1.6 fog ends out, as Classic's mix) */
+            cl *= smoothstep(1.0, 1.6, length(P.xz - pc.xz) * 1000.0 / max(materialParams.fogEnd, 1.0));
+            vec3 surf = planetShade(alb, lights, cl, dot(N, materialParams.sunDir), materialParams.sunLight, materialParams.planetAmb);
+            vec3 Tv = pow(vec3(max(L.a, 1e-4)), vec3(0.4279, 1.0, 2.4414));
+            if (d.y < 0.0) col = mix(col, L.rgb + Tv * surf * hitP, space);
+        }
+#endif
         vec3 mc = moonDisc(d) * (1.0 - mix(below, hitP, space));
         float stars = materialParams.stars;
         if (stars > 0.002 && moonMask < 0.99 && (d.y > -0.02 || space > 0.0)) {
