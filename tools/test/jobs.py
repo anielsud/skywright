@@ -29,6 +29,9 @@ from smoke import CDP, Problems, free_port, start_server, launch_chrome  # noqa:
 JOBS = ['hangar', 'nyc', 'islands', 'canyon-lauterbrunnen', 'ultra']
 TAG = '\u0001T'
 S = 'window.__sky'
+# every WebGL context the page makes, from its start: { c: the canvas, t: the kind, stack } (hangar_new.js checks there is only the game's)
+GL_MADE = r"""(() => { const seen = (window.__glMade = []); for (const C of [self.HTMLCanvasElement, self.OffscreenCanvas]) { if (!C) continue; const g = C.prototype.getContext;
+  C.prototype.getContext = function (t, o) { const r = g.call(this, t, o); if (r && /webgl/.test(t) && !seen.some((s) => s.c === this)) seen.push({ c: this, t, stack: (new Error().stack || '').split('\n').slice(2, 5).join(' | ') }); return r; }; } })();"""
 GRACE = 120  # s past a step's own (page-side) safety timeout before this side calls the page hung
 GEO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'geo')
 # src/geostream.js's two tile hosts: Terrarium heights (z/x/y.png) and EOX Sentinel-2 imagery (z/y/x.jpg)
@@ -225,6 +228,7 @@ class Job:
         err, detail = None, ''
         try:
             await cdp.js("(() => { const k = 'skywright.settings', s = JSON.parse(localStorage.getItem(k) || '{}'); s.renderer = 'new'; localStorage.setItem(k, JSON.stringify(s)); return 1; })()")
+            await cdp.send('Page.addScriptToEvaluateOnNewDocument', source=GL_MADE)  # (every WebGL context the page makes: New mode makes one, the game's)
             await cdp.send('Page.navigate', url=self.url)
             await cdp.wait_for(f"{S} && {S}.hangar && {S}.presets.length && !document.getElementById('splash')", t, 'the game to boot in New mode')
             if await cdp.js(f'{S}.gfx.renderer') != 'new':

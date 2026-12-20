@@ -194,7 +194,7 @@ const hperf = new HangarPerf({ diag, capture: (n, p) => analytics.capture(n, p),
 hangar.onRebuilt = (ms, kind, info) => hperf.rebuild(ms, kind, info); hperf.editing = () => !!hangar.holding;
 for (const ev of ['pointerdown', 'keydown', 'wheel']) addEventListener(ev, (e) => { if (state === 'hangar') hperf.poke(e.type); }, { capture: true, passive: true });
 let hangarDrew = false, prevState = null; // (whether the last frame drew the hangar; the state the last frame was in)
-initThumbs(CLASSIC ? renderer : () => new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' })); // (New mode: the thumbnails' own three renderer, made for the first one drawn, #642)
+initThumbs(CLASSIC ? renderer : { core: gfxCore }); // (New mode: the pictures are drawn by the render core, #642 H1)
 // Part pictures for the palette: drawn by the deploy (tools/bake/boot.py -> assets/boot/parts.json, for this build
 // only, as a new build may have changed how parts look). Any it lacks are drawn here after the hangar is up
 // (drawPartThumbs) and kept per build in localStorage.
@@ -1310,7 +1310,7 @@ function openTunnel() {
   state = 'tunnel'; hangar.activate(false); $('#hangar-ui').style.display = 'none'; audio.music(false);
   tunnel = new WindTunnel({ renderer, tier: qualityTier(), audio, settings, analytics, collectGpu, keepGpu: () => collectGpu(hangar.scene), onExit: closeTunnel,
     render: (scene, cam, dt) => {
-      if (!CLASSIC) { gfxCore.frame(cam, { scene, background: scene.background, fog: scene.fog, view: 'tunnel' }); return; } // (#642: the render core)
+      if (!CLASSIC) { gfxCore.frame(cam, { scene, background: scene.background, fog: scene.fog, view: 'tunnel', tunnel }); return; } // (#642: the render core)
       if (!usePost) { renderer.render(scene, cam); return; }
       post.look({ bloom: 0.35, threshold: 2.4, vignette: 0.35, warmth: 0 }); post.ambientOcclusion({ radiusK: 0.03, rMin: 0.12, rMax: 1.2, maxDist: 250, strength: 1.1 }); post.shafts(post.atmos.sunUV, 0);
       post.render(scene, cam, dt);
@@ -2021,10 +2021,10 @@ function hangarRes(lo) {
 }
 function hangarFrame(dt) {
   programPool.idle(poolKey(flightCfg.location)); // (the picked place's programs, compiled while nothing happens here)
-  const draw = hangar.update(dt), post0 = isHigh(qualityTier()) && perf.level < 2;
+  const want = hangar.update(dt), draw = want || (!CLASSIC && gfxCore.picturesBusy()), post0 = isHigh(qualityTier()) && perf.level < 2; // (New: a picture waiting is drawn in the hangar's frame, #642 H1)
   if (draw || hangarLo) {
     const s = renderer.getSize(new THREE.Vector2()), pr = pixelRatio(), big = s.x * s.y * pr * pr > HANGAR_MOVE_PX * 1.2;
-    hangarRes(draw && hangarDrewLast && !post0 && qualityTier() === 'low' && big);
+    hangarRes(want && hangarDrewLast && !post0 && qualityTier() === 'low' && big); /* (a picture's frames are not the hangar moving) */
     post.look({ bloom: 0.3, threshold: 3.0, vignette: 0.35, warmth: 0.3 });
     post.ambientOcclusion({ radiusK: 0.03, rMin: 0.12, rMax: 1.2, maxDist: 250, strength: 1.1 }); post.shafts(post.atmos.sunUV, 0); // Ultra: contact shadows under the plane
     setCrewView(renderer.domElement.height, qualityTier()); // (the crew's detail by size on screen: hangar.crewLod)
@@ -2033,7 +2033,7 @@ function hangarFrame(dt) {
     else if (post0) post.render(hangar.scene, hangar.camera, dt); else renderer.render(hangar.scene, hangar.camera);
     fstat.rd = performance.now() - rd0; fstat.lo = hangarLo; diag.afterRender(); hangarDrew = true;
   }
-  hangarDrewLast = draw;
+  hangarDrewLast = want;
 }
 function frameBody(dt) {
   if (state === 'hangar') hangarFrame(dt);
@@ -2299,7 +2299,7 @@ async function drawPartThumbs() {
   await bakedThumbs;
   const todo = Object.keys(PARTS).filter((id) => !(id in thumbs));
   if (!todo.length) return;
-  const drawer = thumbnailDrawer();
+  const drawer = thumbnailDrawer(96, CLASSIC ? null : gfxCore); // (New mode: drawn by the render core, an answer a frame or two later, #642 H1)
   const later = (f, ms) => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: ms }) : setTimeout(f, 16));
   const step = () => {
     if (state !== 'hangar') { setTimeout(step, 1000); return; } // not during a flight or the wind tunnel
@@ -2309,10 +2309,15 @@ async function drawPartThumbs() {
     const t0 = performance.now();
     do {
       const i = Math.max(0, todo.findIndex((id) => PARTS[id].cat === activeCat)), id = todo.splice(i, 1)[0];
-      try { thumbs[id] = drawer.draw(id); } catch (e) { console.warn('part picture failed', id, e); thumbs[id] = ''; }
-      const img = document.querySelector(`#part-list .part-card[data-id="${id}"] img`); if (img && thumbs[id]) img.src = thumbs[id];
+      const show = (u) => { thumbs[id] = u || ''; const img = document.querySelector(`#part-list .part-card[data-id="${id}"] img`); if (img && thumbs[id]) img.src = thumbs[id]; };
+      let r = null; try { r = drawer.draw(id); } catch (e) { console.warn('part picture failed', id, e); r = ''; }
+      if (r?.then) { r.then(show, (e) => { console.warn('part picture failed', id, e); show(''); }).then(() => (todo.length ? later(step, 50) : done())); return; } /* (the core's: one at a time) */
+      show(r);
     } while (todo.length && performance.now() - t0 < 10);
     if (todo.length) { later(step, 2000); return; } // (idle time first: a forced step only after 2 s)
+    done();
+  };
+  const done = () => {
     drawer.dispose();
     if (COMMIT !== 'dev') LS.set('partThumbs', { key: THUMB_KEY, pics: Object.fromEntries(Object.entries(thumbs).filter(([id]) => !(id in baked))) });
   };

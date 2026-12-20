@@ -50,9 +50,15 @@ export const HANGAR_LOOK = {
   keyAsSun: 1.0,              // the key spot as the vehicle's sun: its irradiance at the vehicle's centre x this
   relief: 0.55,               // the colour maps' baked relief (the normal map's slope towards up, as the hemisphere lights it)
   floorGain: 2.5,             // the floor composite stores light / this (8 bits: up to this much light)
-  floorFill: 1.8,             // the floor's fill (diffuse and the polished concrete's reflection of the hangar), x fill
+  floorFill: 1.15,            // the floor's fill (diffuse and the polished concrete's reflection of the hangar), x fill
+  floorTint: [0.95, 0.85, 0.72], // the colour of the floor's ambient (hemisphere and fill: Classic's reflection map of the hangar is warmer)
   floorKey: 0.55,             // the key's pool on the floor, x its irradiance
-  floorSkySun: 0.45,          // the sun through the skylights on the floor, x (the trusses, purlins and glazing shade it)
+  keyRest: 4.5,               // the vehicle's light besides the key (hemisphere, fill), against the key's irradiance: its outer
+                              // parts' colour x (key there + this) / (key at its centre + this), as Classic's spot falls off
+  keyFall: 1,                 // 0: off (the key lights the whole vehicle as at its centre)
+  floorSkySun: 0.8,           // the sun through the skylights' glazing on the floor, x (the trusses, purlins, mains and ducts
+                              // shade it by themselves: roofShade)
+  vehShadow: 0.85,            // the vehicle's own sun shadow on the floor (the share of the sun it takes away)
 };
 
 // ---------------- hangar.globals: the frame-wide slots ----------------
@@ -96,13 +102,13 @@ registerLayer({
 
 // ---------------- env.root: the building ----------------
 // a merged batch's arrays in hangar_low's layout: position, normal (custom0), uv, colour + the sun's reach (custom1)
-function envLayout(g, { uv1 = false } = {}) {
+export function envLayout(g, { uv1 = false, reach = null } = {}) { /* (reach: CUSTOM1.w for every vertex, else the hangar's outdoors test) */
   const A = g.attributes, n = A.position.count, P = A.position, N = A.normal, C = A.color;
   const c1 = new Float32Array(n * 4);
   for (let i = 0; i < n; i++) {
     const x = P.getX(i), y = P.getY(i), z = P.getZ(i);
     c1[i * 4] = C ? C.getX(i) : 1; c1[i * 4 + 1] = C ? C.getY(i) : 1; c1[i * 4 + 2] = C ? C.getZ(i) : 1;
-    c1[i * 4 + 3] = Math.abs(x) > HW + 0.4 || z < -HD - 0.2 || z > HD + 0.4 || y > roofY(x) + 0.3 ? 1 : 0; /* (outdoors: the sun reaches it; indoors Classic's sun is shadowed) */
+    c1[i * 4 + 3] = reach !== null ? reach : Math.abs(x) > HW + 0.4 || z < -HD - 0.2 || z > HD + 0.4 || y > roofY(x) + 0.3 ? 1 : 0; /* (outdoors: the sun reaches it; indoors Classic's sun is shadowed) */
   }
   const f = (a, k) => (a ? (a.array instanceof Float32Array && a.itemSize === k && !a.isInterleavedBufferAttribute ? a.array : Float32Array.from({ length: n * k }, (_, i) => a.getComponent((i / k) | 0, i % k))) : new Float32Array(n * k));
   const attributes = [
@@ -149,9 +155,34 @@ function sunThrough(x, z, s) { /* (the sun's share at the floor's (x, z): 1 thro
   for (const [a, b] of SKYLIGHTS) {
     /* (the roof slope over the strip: y = EAVE + (RIDGE - EAVE) (1 - |x| / HW), the side of the ridge the strip is on) */
     const sg = Math.sign(a + b), kk = (RIDGE - EAVE) / HW, t = (EAVE + (RIDGE - EAVE) - kk * sg * x) / (s.y + kk * sg * s.x), xx = x + t * s.x, zz = z + t * s.z;
-    if (t > 0 && xx > a && xx < b && Math.abs(zz) < HD) return HANGAR_LOOK.floorSkySun;
+    if (t > 0 && xx > a && xx < b && Math.abs(zz) < HD) return roofShade(x, z, s, t) ? 0 : HANGAR_LOOK.floorSkySun;
   }
   return 0;
+}
+// what of the roof's steel a sun ray from the floor's (x, z) passes through on its way up to the skylight it leaves by (t: its
+// length there): the portal frames' trusses (hangarEnv.js buildShell: every 10 m, a top and a bottom chord and a vertical every
+// 4 m), the purlins (every 3.2 m along the slope), the sprinkler mains and the heating ducts. Classic's sun shadow map has
+// them; the bands they break the skylights' patches into are most of what the patches look like
+const FRAMES_Z = Array.from({ length: Math.round((2 * HD) / 10) + 1 }, (_, k) => -HD + 10 * k), TRUSS_DX = (2 * HW) / 24, CHORD = EAVE - 0.4;
+const PURLINS = []; for (let x = -HW + 2; x < HW - 1; x += 3.2) PURLINS.push(x);
+function roofShade(x, z, s, tEnd) {
+  const ky = s.x / s.y; /* (x along the ray per metre up) */
+  /* trusses: the ray inside a frame's plane (|z - zf| < 0.14) between heights y0 and y1 */
+  for (const zf of FRAMES_Z) {
+    let t0, t1;
+    if (Math.abs(s.z) < 1e-4) { if (Math.abs(z - zf) > 0.14) continue; t0 = 0; t1 = tEnd; }
+    else { const ta = (zf - 0.14 - z) / s.z, tb = (zf + 0.14 - z) / s.z; t0 = Math.max(0, Math.min(ta, tb)); t1 = Math.min(tEnd, Math.max(ta, tb)); if (t1 <= t0) continue; }
+    const y0 = t0 * s.y, y1 = t1 * s.y, xm = x + ((t0 + t1) / 2) * s.x, top = roofY(xm) - 0.3;
+    if (y1 > CHORD - 0.12 && y0 < CHORD + 0.12) return true; /* (the bottom chord) */
+    if (y1 > top - 0.15 && y0 < top + 0.15) return true; /* (the top chord) */
+    if (y1 > CHORD && y0 < top) { const xa = x + t0 * s.x, xb = x + t1 * s.x, lo = Math.min(xa, xb) - 0.05, hi = Math.max(xa, xb) + 0.05; /* (the verticals) */
+      if (Math.floor((hi + HW) / TRUSS_DX) > Math.floor((lo + HW) / TRUSS_DX)) return true; }
+  }
+  /* along the hall (z): purlins under the cladding, sprinkler mains, heating ducts: where the ray is at their height */
+  for (const xp of PURLINS) { const y = roofY(xp) - 0.12; if (y < tEnd * s.y && Math.abs(x + y * ky - xp) < 0.04 + 0.1 * Math.abs(ky)) return true; }
+  for (const xp of [-26, -6, 6, 26]) { const y = roofY(xp) - 0.9; if (y < tEnd * s.y && Math.abs(x + y * ky - xp) < 0.07 * Math.hypot(1, ky)) return true; }
+  for (const xp of [-18, 18]) { const y = roofY(xp) - 2.2, zz = z + (y / s.y) * s.z; if (zz > -HD + 6 && zz < HD - 2 && Math.abs(x + y * ky - xp) < 0.45 * Math.hypot(1, ky)) return true; }
+  return false;
 }
 // (in two parts: what depends on the hour only, worked out when it changes (the ambient + light map under the AO, A; the
 // key's pool and the sun patches, B: linear irradiance x 1 / (pi floorGain)), then per AO change the bytes, by tables)
@@ -160,10 +191,10 @@ const LIN = new Float32Array(256); for (let i = 0; i < 256; i++) LIN[i] = lin(i 
 function floorHour(E, lm, F) {
   const L = HANGAR_LOOK, key = E.key, hemi = E.hemi, sun = E.sun, sd = sun.visible ? sun.position.clone().normalize() : null;
   const day = sun.visible ? Math.min(1, sun.intensity / 3.6) : 0, fk = 1 - (1 - L.fillNight) * (1 - day), lmk = E.floorMat.lightMapIntensity ?? 1;
-  const ff = L.floorFill * fk, amb = [hemi.color.r * hemi.intensity + L.fill[0] * ff, hemi.color.g * hemi.intensity + L.fill[1] * ff, hemi.color.b * hemi.intensity + L.fill[2] * ff];
+  const ff = L.floorFill * fk, ft = L.floorTint, amb = [(hemi.color.r * hemi.intensity + L.fill[0] * ff) * ft[0], (hemi.color.g * hemi.intensity + L.fill[1] * ff) * ft[1], (hemi.color.b * hemi.intensity + L.fill[2] * ff) * ft[2]];
   const kp = key.position, kd = key.target.position.clone().sub(kp).normalize(), outer = Math.cos(key.angle), inner = Math.cos(key.angle * (1 - key.penumbra)), ki = key.intensity;
   const sc = sd ? [sun.color.r * sun.intensity * sd.y, sun.color.g * sun.intensity * sd.y, sun.color.b * sun.intensity * sd.y] : [0, 0, 0];
-  const g = 1 / (Math.PI * L.floorGain), A = (F.A ||= new Float32Array(LW * LH * 3)), B = (F.B ||= new Float32Array(LW * LH * 3));
+  const g = 1 / (Math.PI * L.floorGain), A = (F.A ||= new Float32Array(LW * LH * 3)), B = (F.B ||= new Float32Array(LW * LH * 3)), Bs = (F.Bs ||= new Float32Array(LW * LH * 3));
   for (let j = 0; j < LH; j++) {
     const z = ((j + 0.5) / LH) * 2 * HD - HD;
     for (let i = 0; i < LW; i++) {
@@ -173,27 +204,61 @@ function floorHour(E, lm, F) {
       const cs = -(Lx * kd.x + Ly * kd.y + Lz * kd.z) * id, t = Math.min(1, Math.max(0, (cs - outer) / Math.max(1e-6, inner - outer)));
       const kE = (L.floorKey * ki * t * t * (3 - 2 * t) * Ly * id) / Math.max(d2, 0.01);
       let sv = 0; if (sd) { const s1 = sunThrough(x + 0.06, z + 0.05, sd), s2 = sunThrough(x - 0.06, z - 0.05, sd); sv = (sunThrough(x, z, sd) + s1 + s2) / 3; } /* (a softer edge, as the PCF's) */
-      B[q] = (kE * key.color.r + sv * sc[0]) * g; B[q + 1] = (kE * key.color.g + sv * sc[1]) * g; B[q + 2] = (kE * key.color.b + sv * sc[2]) * g;
+      B[q] = kE * key.color.r * g; B[q + 1] = kE * key.color.g * g; B[q + 2] = kE * key.color.b * g; /* (the key's pool, B; the sun's patches, Bs: the vehicle's shadow takes from these) */
+      Bs[q] = sv * sc[0] * g; Bs[q + 1] = sv * sc[1] * g; Bs[q + 2] = sv * sc[2] * g;
     }
   }
 }
 function floorLight(F, ao, out) {
-  const A = F.A, B = F.B, n = LW * LH;
+  const A = F.A, B = F.B, Bs = F.Bs, vs = F.vs, n = LW * LH;
   for (let p = 0, o = 0, q = 0; p < n; p++, o += 4, q += 3) {
-    const a = ao[o] * (1 / 255);
-    out[o] = ENC[Math.min(4095, ((a * A[q] + B[q]) * 4095) | 0)]; out[o + 1] = ENC[Math.min(4095, ((a * A[q + 1] + B[q + 1]) * 4095) | 0)]; out[o + 2] = ENC[Math.min(4095, ((a * A[q + 2] + B[q + 2]) * 4095) | 0)]; out[o + 3] = 255;
+    const a = ao[o] * (1 / 255), sh = vs ? 1 - vs[p] : 1;
+    out[o] = ENC[Math.min(4095, ((a * A[q] + B[q] + sh * Bs[q]) * 4095) | 0)]; out[o + 1] = ENC[Math.min(4095, ((a * A[q + 1] + B[q + 1] + sh * Bs[q + 1]) * 4095) | 0)]; out[o + 2] = ENC[Math.min(4095, ((a * A[q + 2] + B[q + 2] + sh * Bs[q + 2]) * 4095) | 0)]; out[o + 3] = 255;
   }
+}
+// the vehicle's (and its stand's) sun shadow on the floor, on the composite's grid: its triangles projected along the sun onto
+// y = 0 and filled (a stride over very big vehicles), blurred over 3 x 3 texels (the sun shadow map's PCF), x vehShadow.
+// Classic's sun shadow map draws it; at Low the key casts none, so only the sun's patches lose light to it. Made again when
+// the vehicle is built again or the hour changes (null: the sun is down, or no vehicle)
+function vehicleShadow(H, s, F) {
+  const roots = [H.designGroup, H.stand].filter(Boolean); if (!s || s.y <= 0.02 || !roots.length) return null;
+  const m = (F.vm ||= new Float32Array(LW * LH)); m.fill(0);
+  const sx = LW / (2 * HW), sz = LH / (2 * HD), X = [0, 0, 0], Y = [0, 0, 0], p = new THREE.Vector3(); let tris = 0, any = false;
+  const meshes = []; for (const r of roots) { r.updateMatrixWorld(true); r.traverse((o) => { if (o.isMesh && !o.isBatchedMesh && !o.isInstancedMesh && o.geometry?.attributes.position && shown(o) && !o.material?.userData?.noShadow) { meshes.push(o); tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; } }); }
+  const stride = Math.max(1, Math.ceil(tris / 120000));
+  for (const o of meshes) {
+    const P = o.geometry.attributes.position, I = o.geometry.index, n = I ? I.count : P.count, mw = o.matrixWorld;
+    for (let k = 0; k + 2 < n; k += 3 * stride) {
+      for (let v = 0; v < 3; v++) { p.fromBufferAttribute(P, I ? I.getX(k + v) : k + v).applyMatrix4(mw); const t = Math.max(0, p.y) / s.y; X[v] = (p.x - s.x * t + HW) * sx; Y[v] = (p.z - s.z * t + HD) * sz; }
+      const x0 = Math.max(0, Math.floor(Math.min(X[0], X[1], X[2]))), x1 = Math.min(LW - 1, Math.ceil(Math.max(X[0], X[1], X[2]))), y0 = Math.max(0, Math.floor(Math.min(Y[0], Y[1], Y[2]))), y1 = Math.min(LH - 1, Math.ceil(Math.max(Y[0], Y[1], Y[2])));
+      if (x1 < x0 || y1 < y0) continue;
+      const A2 = (X[1] - X[0]) * (Y[2] - Y[0]) - (X[2] - X[0]) * (Y[1] - Y[0]); if (!(Math.abs(A2) > 1e-9)) continue;
+      for (let y = y0; y <= y1; y++) { const py = y + 0.5; for (let x = x0; x <= x1; x++) {
+        const px = x + 0.5, e0 = ((X[1] - X[0]) * (py - Y[0]) - (Y[1] - Y[0]) * (px - X[0])) * A2, e1 = ((X[2] - X[1]) * (py - Y[1]) - (Y[2] - Y[1]) * (px - X[1])) * A2, e2 = ((X[0] - X[2]) * (py - Y[2]) - (Y[0] - Y[2]) * (px - X[2])) * A2;
+        if (e0 >= 0 && e1 >= 0 && e2 >= 0) { m[y * LW + x] = 1; any = true; } } }
+    }
+  }
+  if (!any) return null;
+  const out = (F.vs2 ||= new Float32Array(LW * LH)), k = HANGAR_LOOK.vehShadow / 9;
+  for (let y = 0; y < LH; y++) for (let x = 0; x < LW; x++) {
+    let sum = 0; for (let dy = -1; dy <= 1; dy++) { const yy = Math.min(LH - 1, Math.max(0, y + dy)) * LW; for (let dx = -1; dx <= 1; dx++) sum += m[yy + Math.min(LW - 1, Math.max(0, x + dx))]; }
+    out[y * LW + x] = sum * k;
+  }
+  return out;
 }
 // the floor's composite: its paint (base colour + decal) x its light, at the decal's size (an sRGB canvas: the core
 // decodes it); made again when the hour, a footprint (the vehicle's included), the light map or the tier changes
-function floorComposite(F, E) {
+const vehIds = new WeakMap(); let vehN = 0;
+const vehId = (o) => { if (!o) return 0; let k = vehIds.get(o); if (!k) vehIds.set(o, (k = ++vehN)); return k; };
+function floorComposite(F, E, H) {
   const dec = E.floorU.tDecal.value?.image, ao = E.floorMat.aoMap?.image, lm = E.floorMat.lightMap?.image; if (!dec || !ao || !lm) return false;
-  const hour = [E.hour, E.floorMat.lightMap.version, E.sun.visible, E.sun.intensity, JSON.stringify(HANGAR_LOOK)].join(), key = [hour, E.floorMat.aoMap.version, E.floorU.tDecal.value.uuid].join();
+  const hour = [E.hour, E.floorMat.lightMap.version, E.sun.visible, E.sun.intensity, JSON.stringify(HANGAR_LOOK)].join(), veh = H?.holding && F.veh ? F.veh : [vehId(H?.objs), vehId(H?.stand), H?.design?.parts.length].join(), key = [hour, E.floorMat.aoMap.version, E.floorU.tDecal.value.uuid, veh].join();
   if (F.key === key) return false;
   const t0 = performance.now();
   F.key = key;
   const grab = (img) => { const c = F.tmp ||= Object.assign(document.createElement('canvas'), { width: LW, height: LH }), g = c.getContext('2d', { willReadFrequently: true }); g.clearRect(0, 0, LW, LH); g.drawImage(img, 0, 0, LW, LH); return g.getImageData(0, 0, LW, LH).data; };
-  if (F.hour !== hour) { F.hour = hour; floorHour(E, grab(lm), F); }
+  if (F.hour !== hour) { F.hour = hour; floorHour(E, grab(lm), F); F.veh = null; }
+  if (F.veh !== veh) { F.veh = veh; const t1 = performance.now(); F.vs = H ? vehicleShadow(H, E.sun.visible ? E.sun.position.clone().normalize() : null, F) : null; F.shadowMs = performance.now() - t1; }
   const aoD = grab(ao), lc = F.lc ||= Object.assign(document.createElement('canvas'), { width: LW, height: LH }), lg = lc.getContext('2d'), id = (F.id ||= lg.createImageData(LW, LH));
   floorLight(F, aoD, id.data); lg.putImageData(id, 0, 0);
   const c = F.canvas ||= document.createElement('canvas'); if (c.width !== dec.width || c.height !== dec.height) { c.width = dec.width; c.height = dec.height; }
@@ -243,7 +308,7 @@ function envMaps(ctx, it) {
   if (t !== it.mapT) { it.mapT = t; it.bound = false; }
   if (!it.bound) { if (t ? kit.bind(it.mi, 'map', t) : (g.setTexture(it.mi, 'map', ctx.white, SAMPLER.make()), true)) it.bound = !t || !!kit.texs.get(t); }
   if (it.kind === 'floor') {
-    const F = ctx.floor; if (floorComposite(F, ctx.hangar.env)) F.bound = false;
+    const F = ctx.floor; if (floorComposite(F, ctx.hangar.env, ctx.hangar)) F.bound = false;
     if (F.tex && !F.bound) F.bound = kit.bind(it.mi, 'lmap', F.tex);
     if (!F.tex) g.setTexture(it.mi, 'lmap', ctx.white, SAMPLER.make());
   } else if (!it.lmap) { g.setTexture(it.mi, 'lmap', ctx.white, SAMPLER.make()); it.lmap = true; }
@@ -302,7 +367,7 @@ registerLayer({
     }
     /* (the materials' values and maps change only with the hour, a texture set arriving, the tier, a footprint: looked at
        again only then; the visibility sent when it changes) */
-    const fm = E.floorMat, sig = [E.hour, E.loading, E.tier, E.texSet, fm.aoMap?.version, fm.lightMap?.version, E.floorU.tDecal.value?.uuid, ctx.props?.length, ctx.on].join();
+    const H = ctx.hangar, fm = E.floorMat, sig = [E.hour, E.loading, E.tier, E.texSet, fm.aoMap?.version, fm.lightMap?.version, E.floorU.tDecal.value?.uuid, ctx.props?.length, ctx.on, H.holding ? 'held' : vehId(H.objs) + ',' + vehId(H.stand)].join(); /* (the vehicle: its sun shadow on the floor, not while a part is held) */
     const ds = [], vis = [], all = sig !== ctx.sig || ctx.items.some((it) => !it.bound); ctx.sig = sig;
     for (const it of ctx.items) { if (all) { envMaps(ctx, it); envParams(ctx, it); } const v = ctx.on && shown(it.o); if (v !== it.vis) { it.vis = v; ds.push(it.d); vis.push(v); } }
     for (const p of ctx.props || []) { if (all) stdParams(ctx.kit, p.I.mi, p.o.material, ctx.white); const v = ctx.on && shown(p.o); if (v !== p.vis) { p.vis = v; ds.push(p.I.d); vis.push(v); } }
@@ -313,6 +378,17 @@ registerLayer({
 });
 
 // ---------------- the vehicle and its stand ----------------
+// the key spot's fall-off over the vehicle (#642 H1): the vehicle's programs take the key as a directional sun with its
+// irradiance at the vehicle's centre (hangarGlobals); Classic's spot gives a big vehicle's outer parts much less (the Jumbo's
+// engines a third). Baked into the vertex colour when the vehicle's records are made: no cost in its programs
+function keyFalloff(H) {
+  const L = HANGAR_LOOK; if (!(L.keyFall > 0)) return null;
+  const key = H.env.key, kp = key.position, kd = key.target.position.clone().sub(kp).normalize(), outer = Math.cos(key.angle), inner = Math.cos(key.angle * (1 - key.penumbra)), R = L.keyRest;
+  const at = (x, y, z) => { const lx = kp.x - x, ly = kp.y - y, lz = kp.z - z, d2 = Math.max(lx * lx + ly * ly + lz * lz, 0.01), id = 1 / Math.sqrt(d2);
+    const t = Math.min(1, Math.max(0, (-(lx * kd.x + ly * kd.y + lz * kd.z) * id - outer) / Math.max(1e-6, inner - outer))); return (key.intensity * t * t * (3 - 2 * t)) / d2; };
+  const c = H.sphere.center, k0 = at(c.x, c.y, c.z) * L.keyAsSun + R;
+  return (x, y, z) => Math.min(1.5, (at(x, y, z) * L.keyAsSun + R) / k0);
+}
 registerLayer({
   id: VEHICLE, views: ['hangar'], order: ORDER.world, bits: BITS.world,
   async create(ctx) { if (!ctx.hangar) throw new Error('no hangar'); await vehSetup(ctx); ctx.ac = { root: ctx.hangar.designGroup, batch: null }; },
@@ -320,6 +396,7 @@ registerLayer({
     const t0 = performance.now(), V = ctx.veh, H = ctx.hangar;
     ctx.ac.root = H.designGroup; ctx.ac.batch = H.batch || null;
     const opt = (ctx.opt ||= { on: true, sig: null }); opt.sig = H.objs || null; /* (what the hangar built last: its meshes looked for again when it changes) */
+    opt.light = keyFalloff(H); /* (read when the records are made: a rebuild) */
     drawVehicle(ctx, ctx.ac, camera, opt);
     V.ms += performance.now() - t0; V.frames++;
   },
@@ -381,7 +458,7 @@ registerLayer({
 export function hangarStats(layers) {
   const L = (id) => layers?.live?.get(id), env = L(ENV)?.ctx, veh = L(VEHICLE)?.ctx?.veh, b = veh?.built;
   return {
-    env: env && { drawables: (env.items?.length || 0) + (env.props?.length || 0), tris: (env.items || []).reduce((s, it) => s + it.tris, 0) + (env.props || []).reduce((s, p) => s + p.tris, 0), floorMs: env.floor?.ms, floorMakes: env.floor?.makes, msPerFrame: env.frames ? env.ms / env.frames : 0 },
+    env: env && { drawables: (env.items?.length || 0) + (env.props?.length || 0), tris: (env.items || []).reduce((s, it) => s + it.tris, 0) + (env.props || []).reduce((s, p) => s + p.tris, 0), floorMs: env.floor?.ms, floorMakes: env.floor?.makes, shadowMs: env.floor?.shadowMs, msPerFrame: env.frames ? env.ms / env.frames : 0 },
     vehicle: veh && { builds: veh.builds, uploads: veh.uploads, bytes: veh.bytes, frames: veh.frames, msPerFrame: veh.frames ? veh.ms / veh.frames : 0, batches: b?.items.length, solo: b?.solo.size, tris: b?.tris, parts: b?.rows },
     overlay: L(OVERLAY)?.ctx?.items?.size ?? 0,
     report: layers?.report(),

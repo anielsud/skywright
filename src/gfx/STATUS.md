@@ -451,6 +451,40 @@ colour, its fog's (no layer had the `hangar` view). Figures (Mac M1 Pro, Chrome,
 Fragment programs (`shader_size.py`): floor 1038 instructions / 11 reads (Classic) against 52 / 2 (`hangar_low_floor`);
 cladding 1183 / 24 against 44 / 1 (`hangar_low`). Tablet: pending (`gfx/test/materials/serve.py --bench hangar`).
 
+### The rest of the hangar side (#642 H1, second part)
+
+The wind tunnel is drawn in New (`tunnel.*`, `tunnel-set`, `tunnel-flow`, `tunnel.crew`); the Vehicles window's and the part
+palette's pictures are drawn by the core (`pictures`): **New mode makes no three WebGLRenderer** (the hangar job checks every
+WebGL context the page makes). The hangar's floor got the roof steel's shadows in its sun patches, the vehicle's sun shadow
+and a warmer tone; a big vehicle's outer parts get the key spot's fall-off in their vertex colours (the Jumbo's engines were
+too bright) (layers/notes/hangar.md). Figures (Mac M1 Pro, Chrome, CPU throttle 4x, 1280 x 800, `hangar_shots.py
+--measure`; ratios only):
+
+| | Classic | New | New / Classic |
+|---|---|---|---|
+| hangar, frame JS orbiting (the render call's part) | 6.0 ms (4.6) | 5.7 ms (4.1) | 0.95 (0.89) |
+| hangar, a held Move step: edit + frame JS | 3.9 + 7.0 = 10.9 ms | 4.2 + 5.6 = 9.8 ms | 0.90 |
+| hangar, a paint: shown after | 2.1 s | 0.9 s | 0.44 |
+| hangar draws / triangles (New: before culling) | 81 / 192 k | 99 / 223 k | |
+| hangar texture memory the frame reads | 135 MB | 99 MB | 0.73 |
+| wind tunnel (Kestrel, smoke on): its frame work, incl. the render call | 5.8 ms | 5.0 ms | 0.86 |
+| wind tunnel draws / triangles | 144 / 133 k | 188 / 135 k | |
+| Vehicles window: 6 pictures asked at once, per picture | 707 ms | 800 ms | 1.13 |
+| the same: the longest page frame meanwhile (buildDesign of one vehicle, in both) | 873 ms | 895 ms | 1.02 |
+| a part picture (asked to answered) | 63 ms | 142 ms | 2.3 (two core frames of latency) |
+
+The wind tunnel's core textures: 42 MB (`textureBytes`, all of the core's while it is open). Its programs: no new one fills the
+screen (walls and floor are `hangar_low`, the hangar bench's cladding row).
+
+Investigated, not fixed (layers/notes/vehicle.md):
+- **The Dragonfly cockpit's brightness**: at the pilot's seat looking left and down, the cabin's walls, seat and crew match
+  within 1-3 / 255; what is brighter (+14 / 255 red) is the canopy frame's red skin seen from inside (livery skin, clearcoat
+  0.85, cabin light 1 / 0 / 1 / 0: no glow there). Probes on both sides: not the glass (hidden: still there), not the sun
+  (off: unchanged), not its clearcoat (near 0: unchanged), not its bump (0: unchanged); with envLite off both read 17-22, with
+  it on 63 against 77: both shares are about 1.2-1.3x in New, so it reads as that face's albedo (its livery layer, grime or
+  per-vertex roughness there), not its light. Next: the livery's colour on that face in each renderer.
+- **The Centipede's edge band** and **the Dune Buggy driver's outlines**: not looked at again.
+
 ## Open faults (for someone to fix)
 
 - **Fixed here (#642 H1): every livery's decal art was missing in New** (the Kestrel's name and number, in flight too):

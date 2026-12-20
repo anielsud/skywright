@@ -97,7 +97,7 @@ registerLayer({
   | 8 | `debug` | `dev.grid` only |
   | 16 | `ground` | stats class: the ground's layers (terrain, patch, detail, tiles, far field, the layout) |
   | 32 | `city` | stats class: the buildings; also the tree impostor capture's offscreen views at load, 5 km down (layers/notes/flora.md) |
-  | 64, 128 | `offscreenHigh`, `offscreen` | offscreen bake passes only; view 1 (the screen) never draws them (coreLoop.js) |
+  | 64, 128 | `offscreenHigh`, `offscreen` | offscreen bake passes only; view 1 (the screen) never draws them (coreLoop.js). `offscreen` also carries the hangar's and tunnel's pictures (`pictures`, layers/notes/hangar.md), never alongside the sky's bake (flight only) |
 
   A stats class sits on top of `world`: the core counts draws and triangles per bit (`stats.layerDraws` /
   `layerTriangles`; `gfx.statsConfig({ culled: true })` adds the after-culling counts), so a port's figures can be
@@ -240,7 +240,9 @@ What each port learned, and what it left undone, is in [`layers/notes/`](layers/
 
 - [`hangar.md`](layers/notes/hangar.md): `hangar.globals`, `env.root`, `hangar.designGroup`, `hangar.stand`, `hangar.overlay`,
   `hangar.crew` (H1): layers in the `hangar` view (`ctx.hangar`), drawn on demand, a held part as part-table rows, lean
-  programs written for the hangar (light per vertex, a CPU-made floor composite), the inventory against Classic.
+  programs written for the hangar (light per vertex, a CPU-made floor composite), the inventory against Classic; the wind
+  tunnel (`tunnel.*`, `tunnel-set`, `tunnel-flow`: ribbons widened and animated in the vertex stage, byte-range buffer updates)
+  and `pictures` (an offscreen view and readback for the Vehicles window and the part palette: one renderer per session).
 - [`effects.md`](layers/notes/effects.md): `fx.smoke`, `fx.fire`, `world.destruct.group`, `F.sonic.*`, `F.nav`, `F.hud`, `F.boatFx.mesh`, `F.streaks.lines` (P9): the
   inventory of Classic's transient effects, particles from one spawn record moved in the vertex stage, debris records from the
   simulation, break-up pieces drawn from the batch's own mesh, warm draws of programs used only in a crash, straight alpha

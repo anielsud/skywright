@@ -96,6 +96,15 @@ Parity pins: [`tools/test/parity_layers/vehicle.py`](../../../../tools/test/pari
   is 4-7 / 255 brighter in New (2.5% of pixels over 8 / 255). Hiding every blended part on both sides leaves it as it
   is, so it is not the glass; the panel's emissive screens match, so it is the lighting of cabin-lit parts (cabin light
   `ca` / `cg`, the cabin sun, or the AO order). The other vehicles' cockpit views pass.
+  #642 H1 (second part), probed again (islands runway, 10 h, the pilot's seat looking left 1.9 rad and down 0.55, then left
+  1.2 and up 0.9): the walls, seat and crew match within 1-3 / 255. What is brighter is the canopy frame's red skin seen from
+  inside (+14 / 255 red, about 1% of the frame): a livery skin with clearcoat 0.85 and cabin light (1, 0, 1, 0), so neither
+  `ca` nor the glow does anything there. Probes on both sides: glass hidden, sun off, clearcoat near 0, bump 0: each leaves
+  the difference; envLite off: 17 against 22 (from 63 against 77). Both what envLite gives and what the rest gives are
+  about 1.2-1.3x in New, and envLite's inputs are the same (frameGlobals.js copies FOG's), so it reads as that face's albedo
+  (its livery layer, grime or per-vertex roughness / metalness on the frame's inner face), not its light: the next thing to read
+  is the livery's colour there on each side. Not fixed. (A probe trap: setting `clearcoat = 0` on a batched material in Classic recompiles it
+  and a paused frame then draws nothing there; set it near 0 instead.)
 - **Residual, not found:** the Centipede's three-quarter view: a 1-2 px band along the wing's lower trailing surfaces
   sits at a different place in New (0.65% of pixels over 8 / 255; Classic against Classic: 0.005%). It is an edge
   between near-coplanar faces, not shading; depth resolution of those faces (Filament's reversed depth) is the likely

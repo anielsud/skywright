@@ -1,0 +1,111 @@
+// tunnel_low.mat: the wind tunnel's smoke and shock cones at Low in New mode (#642 H1). Layer: src/gfx/layers/tunnel.js.
+// The building, the model's ball, the rake and the force arrows are hangar_low's outputs (hangar_low.mat); the vehicle is
+// the vehicle layer's. Written lean (CONVENTIONS.md "Building a cheap surface program"): no texture read, everything
+// that can be is worked out per vertex.
+// Outputs (materials.json; one program each):
+//   tunnel_flow_low   the smoke lines (tunnelFlow.js VERT / FRAG): camera-facing ribbons, two vertices per point of a
+//                     traced streamline, widened in the vertex stage (side = tangent x view ray, as three's view-space
+//                     cross), the separated flow's tumble moved in the vertex stage from the time, the colour ramp (white,
+//                     speed, pressure) per vertex; per pixel only the puffs travelling along the line (fract of the
+//                     phase) and the soft edge across it. Blended as three's NormalBlending (straight alpha), the colour
+//                     written raw as tunnelFlow.js's ShaderMaterial wrote it (no tone mapping or encoding)
+//   tunnel_cone_low   the shock cones above Mach 1 (CONE_VERT / FRAG): the rim (edge-on brightness) per vertex, the
+//                     ripple and rays per pixel from uv; additive as three's AdditiveBlending (srcAlpha, one)
+// VERTEX ATTRIBUTES (the layer's build)
+//   flow: position -> POSITION (FLOAT3, world)   aTan -> CUSTOM0 (FLOAT3)   aData -> CUSTOM1 (FLOAT4: time of flight,
+//         speed / free stream, turbulence, alpha)   (aSide, aSeed) -> UV0 (FLOAT2)
+//   cone: position -> POSITION (FLOAT3)   normal -> CUSTOM0 (FLOAT3)   uv -> UV0 (FLOAT2)
+// VARIABLES (2 of 5): flow: vCol (rgb colour, a alpha), vEdge (x across the ribbon -1..1, y the puffs' phase);
+//   cone: vCol (rgb the colour x (0.6 + rim), a the rim), vEdge unused
+// PARAMETERS
+//   u0 float4 (flow: uTime, uFlow, uWidth, uMode; cone: uTime, uStrength)
+//   u1 float4 (flow: uTurbAmp, uSpacing, uOpacity; cone: rgb uColor)
+
+material {
+    name : tunnel_low,
+    shadingModel : unlit,
+    blending : custom,
+    blendFunction : { srcRGB : srcAlpha, srcA : one, dstRGB : ${TN_DST}, dstA : oneMinusSrcAlpha },
+    depthWrite : false,
+    depthCulling : true,
+    culling : none,
+    doubleSided : false,
+    vertexDomain : object,
+    flipUV : false,
+    requires : [ uv0, custom0, custom1 ],
+    variables : [
+        { name : vCol, precision : high },
+        { name : vEdge, precision : high }
+    ],
+    parameters : [
+        { type : float4, name : u0, precision : high },
+        { type : float4, name : u1, precision : high }
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+#if !TN_CONE
+    vec3 ramp(float t) { /* (tunnelFlow.js ramp: blue, cyan, green (the free stream), yellow, red) */
+        t = clamp(t, 0.0, 1.0);
+        vec3 a = vec3(0.15, 0.3, 1.0), b = vec3(0.15, 0.85, 1.0), c = vec3(0.3, 1.0, 0.45), d = vec3(1.0, 0.9, 0.15), e = vec3(1.0, 0.2, 0.1);
+        return t < 0.25 ? mix(a, b, t * 4.0) : t < 0.5 ? mix(b, c, t * 4.0 - 1.0) : t < 0.75 ? mix(c, d, t * 4.0 - 2.0) : mix(d, e, t * 4.0 - 3.0);
+    }
+#endif
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        vec4 u0 = materialParams.u0, u1 = materialParams.u1;
+#if TN_CONE
+        highp vec3 wp = material.worldPosition.xyz;
+        vec3 n = normalize(getWorldFromModelNormalMatrix() * getCustom0().xyz);
+        vec3 v = normalize(getWorldCameraPosition() - wp);
+        float rim = pow(1.0 - abs(dot(n, v)), 2.0); /* (edge-on: a bright line, like a schlieren photo) */
+        material.vCol = vec4(u1.rgb * (0.6 + rim), rim);
+        material.vEdge = vec4(0.0);
+#else
+        vec4 dat = getCustom1();
+        vec2 ss = material.uv0; /* (x aSide, y aSeed) */
+        float tb = dat.z, k = dat.x, sd = ss.y, tm = u0.x;
+        highp vec3 p = material.worldPosition.xyz;
+        /* (separated flow: the smoke tumbles; tb is 0 for attached flow, so this adds nothing there) */
+        p += tb * u1.x * vec3(sin(k * 1.3 + tm * 5.0 + sd * 7.0) + 0.4 * sin(k * 2.9 - tm * 8.0),
+                              sin(k * 1.1 + tm * 6.0 + sd * 3.1) + 0.4 * sin(k * 2.3 + tm * 9.0 + sd),
+                              0.6 * sin(k * 1.7 + tm * 4.0 + sd * 5.3));
+        vec3 t = getCustom0().xyz;
+        vec3 side = cross(t, normalize(p - getWorldCameraPosition()));
+        float sl = length(side);
+        side = sl > 1e-5 ? side / sl : vec3(0.0, 1.0, 0.0);
+        float w = u0.z * (1.0 + tb * 1.5) * (sd > 1.5 ? 1.7 : 1.0); /* (wingtip probes: thicker) */
+        p += side * ss.x * w;
+        material.worldPosition.xyz = p;
+        float s = dat.y, mode = u0.w;
+        vec3 col = sd > 1.5 ? vec3(0.62, 0.86, 1.0) : vec3(0.93, 0.95, 1.0); /* (wingtip probes: a touch of blue smoke) */
+        if (mode > 0.5 && mode < 1.5) col = ramp(0.5 + (s - 1.0) * 2.6);
+        else if (mode > 1.5) col = ramp(0.5 + 0.75 * clamp(1.0 - s * s, -0.66, 0.66)); /* (pressure: Cp = 1 - (v/V)^2) */
+        material.vCol = vec4(mix(col, vec3(0.75, 0.72, 0.7), tb * (mode < 0.5 ? 0.6 : 0.25)), dat.w);
+        material.vEdge = vec4(ss.x, k / u1.y - u0.y + sd * 3.7, 0.0, 0.0);
+#endif
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec4 u0 = materialParams.u0;
+        vec4 c = variable_vCol;
+#if TN_CONE
+        vec2 uv = getUV0();
+        float along = uv.y; /* (0 at the apex end .. 1 at the far end) */
+        float fade = smoothstep(0.0, 0.04, along) * (1.0 - smoothstep(0.6, 1.0, along));
+        float ripple = 0.65 + 0.35 * sin(along * 90.0 - u0.x * 14.0);
+        float rays = 0.75 + 0.25 * sin(uv.x * 6.2832 * 24.0);
+        material.baseColor = vec4(c.rgb, u0.y * fade * (0.03 + c.a) * ripple * rays);
+#else
+        vec2 e = variable_vEdge.xy;
+        float f = fract(e.y);
+        float puff = smoothstep(0.0, 0.18, f) * smoothstep(0.85, 0.4, f);
+        float a = c.a * (1.0 - e.x * e.x) * (0.28 + 0.72 * puff) * materialParams.u1.z;
+        material.baseColor = vec4(c.rgb * (0.85 + 0.35 * puff), a);
+#endif
+    }
+}

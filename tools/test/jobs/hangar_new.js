@@ -3,6 +3,10 @@
 //   inHangar()   the hangar's layers are made and none failed, and the core draws them; then, on the Kestrel: a held Move
 //                step only rewrites the vehicle's part table (no new records), the release's one rebuild is drawn from
 //                new batches, a paint and a part placed and removed each draw, and the core reported no error
+//                then the pictures (#642 H1): a Vehicles-window picture and a part picture drawn by the core (an image,
+//                not blank); the wind tunnel: its layers made and drawn (smoke and, above Mach 1, the shock cones), closed
+//                back to the hangar; and no WebGL context made on any canvas but the game's (three's own renderer, which
+//                New mode must not make: jobs.py records every context from the page's start)
 //   back()       after a flight: the hangar's layers made again, drawn, no core error
 // Each returns { ok, detail, fails: [what failed] }; jobs.py prints them as checks.
 const S = () => window.__sky;
@@ -51,7 +55,13 @@ export async function inHangar() {
   if (hit) { h.deleteSel(); await settle(); }
   common(fails);
   out.builds = V.builds - b0; out.placed = !!hit;
-  return { ok: !fails.length, fails, detail: `${out.draws} draws (${out.env} for the building), held: ${JSON.stringify(out.held)}, ${out.builds} vehicle builds, placed ${out.placed}` };
+  out.pics = await pictures(fails);
+  out.tunnel = await tunnel(fails);
+  await settle(); common(fails);
+  const other = (window.__glMade || []).filter((m) => m.c !== document.getElementById('c'));
+  if (!window.__glMade) fails.push('no record of the WebGL contexts made (jobs.py installs it)');
+  else if (other.length) fails.push(`${other.length} WebGL context(s) made besides the game's: ${other.map((m) => m.stack).join('; ').slice(0, 300)}`);
+  return { ok: !fails.length, fails, detail: `${out.draws} draws (${out.env} for the building), held: ${JSON.stringify(out.held)}, ${out.builds} vehicle builds, placed ${out.placed}; pictures ${out.pics}; tunnel ${out.tunnel}; WebGL contexts ${(window.__glMade || []).length}` };
 }
 
 export async function back() {
@@ -61,4 +71,43 @@ export async function back() {
   await settle(120);
   common(fails);
   return { ok: !fails.length, fails, detail: `${s.gfx.core.stats.draws} draws, layers ${Object.keys(s.gfx.core.layers.report()).filter((k) => LAYERS.includes(k)).length}/${LAYERS.length}` };
+}
+
+// a picture's pixels: not one flat colour (the backdrop alone, or nothing drawn)
+async function spread(url) {
+  const im = new Image(); im.src = url; await im.decode();
+  const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height).data; let lo = 765, hi = 0, a = 0;
+  for (let i = 0; i < d.length; i += 4) { if (d[i + 3] > 128) { const v = d[i] + d[i + 1] + d[i + 2]; lo = Math.min(lo, v); hi = Math.max(hi, v); a++; } }
+  return { range: hi - lo, opaque: a / (d.length / 4) };
+}
+async function pictures(fails) {
+  const s = S(), T = await import('/src/thumbs.js'), H = await import('/src/hangar.js'), t0 = performance.now();
+  const v = await T.renderThumb(s.presets.find((p) => p.name === 'Kestrel'), { size: T.SAVED_SIZE }), t1 = performance.now();
+  const dr = H.thumbnailDrawer(96, s.gfx.core), p = await dr.draw('w_trainer'), t2 = performance.now(); dr.dispose();
+  if (!v) fails.push('the Vehicles window picture was not drawn'); else { const q = await spread(v); if (q.range < 120) fails.push(`the vehicle picture is flat (range ${q.range})`); }
+  if (!p) fails.push('the part picture was not drawn'); else { const q = await spread(p); if (!(q.opaque > 0.02 && q.opaque < 0.9)) fails.push(`the part picture covers ${(q.opaque * 100).toFixed(0)}% of its square`); }
+  return `vehicle ${(t1 - t0).toFixed(0)} ms, part ${(t2 - t1).toFixed(0)} ms`;
+}
+const TUNNEL = ['tunnel.globals', 'tunnel-set', 'tunnel.model', 'tunnel-flow', 'tunnel.crew'];
+async function tunnel(fails) {
+  const s = S(), c = s.gfx.core;
+  s.hangar.load(s.presets.find((p) => p.name === 'Kestrel')); await settle();
+  s.openTunnel();
+  try {
+    for (let k = 0; k < 1200 && !s.tunnel?.ready; k++) await frames(1);
+    const t = s.tunnel; if (!t?.ready) { fails.push('the tunnel did not open'); return 'not open'; }
+    for (let k = 0; k < 600; k++) { const L = c.layers.report(); if (TUNNEL.every((id) => L[id]?.ready || L[id]?.failed)) break; await frames(1); }
+    t.st.V = 700; t.st.mode = 2; t.flow.setMode(2); await frames(6); /* (Mach 2: the cones; the pressure colours) */
+    const L = c.layers.report(), F = c.layers.live.get('tunnel-flow')?.ctx;
+    for (const id of TUNNEL) if (!L[id]) fails.push(`tunnel layer ${id} not made`); else if (L[id].failed) fails.push(`tunnel layer ${id}: ${L[id].failed}`);
+    if (!F?.ribbon) fails.push('the tunnel drew no smoke');
+    if (!F?.cones.every((k) => k.vis)) fails.push('the shock cones are not drawn above Mach 1');
+    if (!(c.stats?.draws > 150)) fails.push(`the core drew ${c.stats?.draws} draws in the tunnel`);
+    if (c.errors.length) fails.push('core errors in the tunnel: ' + c.errors.slice(0, 3).map((e) => e.message).join('; '));
+    return `${c.stats?.draws} draws, ${L['tunnel.model']?.drawables} for the vehicle`;
+  } finally {
+    s.tunnel?.exit();
+    for (let k = 0; k < 300 && (s.tunnel || document.getElementById('tunnel-ui')); k++) await frames(1);
+  }
 }
