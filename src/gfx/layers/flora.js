@@ -36,6 +36,12 @@ export const ID = 'world.flora.group', CANOPY_ID = 'canopy';
 const TREE_ORDER = orderOf3(100), CANOPY_ORDER = orderOf3(LATE + 0.05); /* (flora.js FLORA_ORDER, farCanopy.js CANOPY_ORDER) */
 const IMP_K = 8, MID_D = 700, MID_K = 1.2, SOLID_D = 400; /* (flora.js's Low impostor forms) */
 const VT = 3, IT = 2; /* (texels a record: veg_low, octimp_low) */
+/* (Low's near impostor forms: Flora's one near buffer (updateNearImp, to MID_D + NEAR_PAD: 40,720 trees at Lauterbrunnen,
+   over the core's MAX_INSTANCES a drawable) split by place into tiles of NEAR_TILE m (2 x 2 flora cells, on the world
+   grid), each tile a drawable per form with a box over its own trees (Classic draws the buffer unculled: two draws); a
+   tile over MAX_INSTANCES is split again by count. Each tile and form shown only when the tile's box reaches the form's
+   distance band from the camera, the core frustum-culls the rest) */
+const NEAR_TILE = 550;
 /* (the capture's passes: no bit of its own (all 8 are taken, layers.js BITS). Its views see only what is in their own small
    orthographic box (40 x 32 x 10 m at most), so what matters is a bit no clip-space or camera-following drawable has (the
    offscreen bits have the sky's and clouds' bake quads, written straight to the screen; world has the sky dome round
@@ -74,7 +80,7 @@ registerLayer({
       return ctx.mesh({ vertexCount: IMP_K + 1, indexCount: ix.length, attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }], buffers: [p], indices: new Uint16Array(ix) }); };
     S.star = fan(1, 1); S.diamond = fan(MID_K, 2);
     // the impostors' per-variant table (uVar: cell x, cell y, bounding radius, centre height)
-    const nv = fl.vars.length, uv = new Float32Array(nv * 4); fl.uVar.value.forEach((v, i) => uv.set([v.x, v.y, v.z, v.w], i * 4));
+    const nv = fl.vars.length, uv = new Float32Array(nv * 4); fl.uVar.value.forEach((v, i) => uv.set([v.x, v.y, v.z, v.w], i * 4)); S.uVar = uv;
     S.impVar = ctx.texture({ width: nv, height: 1, format: 'rgba32f' }); g.textureData(S.impVar, uv, { width: nv, height: 1 });
     S.gmesh = new Map(); /* (a variant's model as a core mesh: the near draw and the capture share it) */
   },
@@ -102,9 +108,9 @@ registerLayer({
     }
     // ---- the impostors (only once the atlas is in: Classic's this.imp group is hidden until then)
     if (fl.captured && S.atlas) {
-      impNear(S, ctx, on);
+      impNear(S, ctx, on, camera);
       impChunks(S, ctx, on);
-    } else { for (const st of S.near || []) { D.push(st.d); V1.push(false); } for (const st of S.chunks.values()) { D.push(st.d); V1.push(false); } } /* (a capture again: hidden meanwhile) */
+    } else { for (const Pt of S.near ? [...S.near.parts.values(), ...S.near.pool] : []) for (const st of Pt.forms) { D.push(st.d); V1.push(false); } for (const st of S.chunks.values()) for (const u of st.subs) { D.push(u.d); V1.push(false); } } /* (a capture again: hidden meanwhile) */
     if (D.length) g.visibility(D, V1);
     S.ms += performance.now() - t0; S.frames++;
   },
@@ -170,52 +176,112 @@ const box = (x0, y0, z0, x1, y1, z1, e) => ({ center: [(x0 + x1) / 2, (y0 + y1) 
 
 // ---- the impostors: Low's two near forms from Flora's near buffer (updateNearImp), then a drawable per chunk
 const impRecords = (B, n, rec) => { const P = B.pos, D = B.data; for (let i = 0; i < n; i++) { const o = i * IT * 4; rec[o] = P[i * 4]; rec[o + 1] = P[i * 4 + 1]; rec[o + 2] = P[i * 4 + 2]; rec[o + 3] = P[i * 4 + 3]; rec[o + 4] = D[i * 2]; rec[o + 5] = D[i * 2 + 1]; rec[o + 6] = 0; rec[o + 7] = 0; } };
-// one impostor drawable's table from Flora's buffers B: made again when Flora swapped in a bigger buffer, rewritten when
-// Flora rewrote the arrays (their version), its count and box kept up. At most MAX_INSTANCES (the core refuses a bigger
-// table: then the drawable would have none at all; #642 the canyon crash, the near buffer grew to 33,505 there): the
-// first MAX_INSTANCES of a bigger buffer are drawn, the rest not (STATUS.md open fault 1: split it over drawables)
+// an impostor chunk's table from Flora's buffers B: made again when Flora swapped in a bigger buffer, rewritten when Flora
+// rewrote the arrays (their version), its count and box kept up. A chunk is a place already (its 6 x 6 cells, or a far
+// block's), so it is one drawable, its box the chunk's sphere; one over MAX_INSTANCES trees (a far block in dense forest)
+// is split by count over more drawables with the same box (st.subs), each its own material instance and table, instead of
+// a set the core refuses (it then drew nothing).
 function impSet(S, ctx, st, B, n, ver, sphere) {
-  const g = ctx.gfx, cap = Math.min(B.cap, MAX_INSTANCES); n = Math.min(n, cap);
-  if (st.B !== B) { if (st.inst) { g.destroyInstances(st.inst); ctx.own.instances.splice(ctx.own.instances.indexOf(st.inst), 1); } st.B = B; st.rec = new Float32Array(cap * IT * 4); st.inst = ctx.instances({ drawable: st.d, mi: st.mi, capacity: cap, texels: IT, count: 0 }); st.ver = -1; st.n = -1; st.up = 0; st.r = null; }
-  if (ver !== st.ver || n > st.up) { /* (the arrays rewritten, or a count above what was sent: placeImpostors' far / near counts) */
-    st.ver = ver; const m = Math.min(cap, Math.max(n, B.g.instanceCount, B.g4 ? B.g4.instanceCount : 0));
-    if (m > 0) { impRecords(B, m, st.rec); g.instanceData(st.inst, 0, m, IT, st.rec); S.uploads++; S.bytes += m * IT * 16; }
+  const g = ctx.gfx, own = ctx.own.instances;
+  const m = Math.max(n, B.g.instanceCount, B.g4 ? B.g4.instanceCount : 0), np = Math.max(1, Math.ceil(m / MAX_INSTANCES));
+  while (st.subs.length < np) { const mi = mkMi(S, ctx, st.mat, 'imp'); st.subs.push({ mi, d: ctx.drawable({ mesh: st.mesh, mi, order: TREE_ORDER }), inst: 0, B: null, n: 0, lo: null }); }
+  if (st.B !== B) { st.B = B; st.rec = new Float32Array(B.cap * IT * 4); st.ver = -1; st.up = 0; st.r = null; }
+  st.subs.forEach((u, p) => {
+    if (u.B !== B && p < np) { if (u.inst) { g.destroyInstances(u.inst); own.splice(own.indexOf(u.inst), 1); } u.B = B; u.inst = ctx.instances({ drawable: u.d, mi: u.mi, capacity: Math.min(MAX_INSTANCES, Math.max(1, B.cap - p * MAX_INSTANCES)), texels: IT, count: 0 }); u.n = 0; u.r = null; }
+  });
+  if (ver !== st.ver || m > st.up) { /* (the arrays rewritten, or a count above what was sent: placeImpostors' far / near counts) */
+    st.ver = ver;
+    if (m > 0) { impRecords(B, m, st.rec); for (let p = 0; p < np; p++) { const c = Math.min(MAX_INSTANCES, m - p * MAX_INSTANCES); g.instanceData(st.subs[p].inst, 0, c, IT, st.rec, p * MAX_INSTANCES * IT * 4); } S.uploads++; S.bytes += m * IT * 16; }
     st.up = m;
   }
-  if (n !== st.n) { g.instanceCount(st.inst, n); st.n = n; }
-  if (sphere && sphere.radius > 0 && Number.isFinite(sphere.radius + sphere.center.x + sphere.center.y + sphere.center.z) && (sphere.radius !== st.r || sphere.center.x !== st.cx || sphere.center.y !== st.cy || sphere.center.z !== st.cz)) {
-    st.r = sphere.radius; st.cx = sphere.center.x; st.cy = sphere.center.y; st.cz = sphere.center.z;
-    g.instanceBounds(st.inst, { center: [st.cx, st.cy, st.cz], half: [st.r, st.r, st.r] });
+  st.subs.forEach((u, p) => {
+    const c = p < np ? Math.max(0, Math.min(MAX_INSTANCES, n - p * MAX_INSTANCES)) : 0;
+    if (u.inst && c !== u.n) { g.instanceCount(u.inst, c); u.n = c; }
+  });
+  if (sphere && sphere.radius > 0 && Number.isFinite(sphere.radius + sphere.center.x + sphere.center.y + sphere.center.z)) {
+    const bx = { center: [sphere.center.x, sphere.center.y, sphere.center.z], half: [sphere.radius, sphere.radius, sphere.radius] };
+    for (const u of st.subs) if (u.inst && (u.r !== sphere.radius || u.cx !== bx.center[0] || u.cy !== bx.center[1] || u.cz !== bx.center[2])) { u.r = sphere.radius; [u.cx, u.cy, u.cz] = bx.center; g.instanceBounds(u.inst, bx); }
   }
 }
-function impNear(S, ctx, on) {
+function impNear(S, ctx, on, camera) {
   const g = ctx.gfx, N = S.fl.nearImp; if (!N) return;
-  if (!S.near) S.near = [[S.mats.octimp_low, 0, SOLID_D], [S.mats.octimp_low_solid, SOLID_D, MID_D]].map(([mat, a, b]) => { const mi = mkMi(S, ctx, mat, 'imp'); return { mi, range: [a, b], d: ctx.drawable({ mesh: S.star, mi, order: TREE_ORDER, culling: false }), vis: null }; }); /* (Classic: frustumCulled false) */
-  S.near.forEach((st, i) => {
-    const B = N.B, n = B.g.instanceCount;
-    impSet(S, ctx, st, B, n, B.g.attributes.iPos.version, null);
-    S.visD.push(st.d); S.visV.push(on && N.meshes[i].visible && n > 0 && !S.hide?.near);
-    g.setParam(st.mi, 'imp', 'float4', [S.fl.loCut.value, S.fl.band.value, ...st.range]);
-  });
+  const T = (S.near ||= { parts: new Map(), pool: [], B: null, ver: -1, n: -1, rec: null });
+  const B = N.B, n = B.g.instanceCount, ver = B.g.attributes.iPos.version;
+  if (B !== T.B || ver !== T.ver || n !== T.n) { T.B = B; T.ver = ver; T.n = n; nearTiles(S, ctx, T, B, n); }
+  const e = camera.matrixWorld.elements, cx = e[12], cy = e[13], cz = e[14], vis = on && N.meshes[0].visible && n > 0 && !S.hide?.near;
+  const lo = S.fl.loCut.value, band = S.fl.band.value;
+  for (const P of T.parts.values()) {
+    let dmin = 0, dmax = 0; /* (the camera to the box: nearest and farthest; the shaders' cDist is to a crown centre inside it) */
+    for (const [c, k] of [[cx, 0], [cy, 1], [cz, 2]]) { const d = Math.abs(c - P.box.center[k]), h = P.box.half[k]; dmin += Math.max(0, d - h) ** 2; dmax += (d + h) ** 2; }
+    dmin = Math.sqrt(dmin); dmax = Math.sqrt(dmax);
+    P.forms.forEach((st, i) => {
+      const [a, b] = st.range;
+      S.visD.push(st.d); S.visV.push(vis && P.n > 0 && dmin < b && dmax >= a);
+      if (st.lo !== lo || st.band !== band) { st.lo = lo; st.band = band; g.setParam(st.mi, 'imp', 'float4', [lo, band, a, b]); }
+    });
+  }
+  for (const P of T.pool) for (const st of P.forms) { S.visD.push(st.d); S.visV.push(false); }
+}
+// the near buffer's n trees into tiles (stable: the buffer's front-to-back ring order kept within a tile), at most
+// MAX_INSTANCES a part; each part's two drawables (the alpha-tested star to SOLID_D, the solid one to MID_D) made, or taken
+// from the pool, and given its records, count and box. Parts no longer needed go back to the pool (hidden).
+function nearTiles(S, ctx, T, B, n) {
+  const g = ctx.gfx, P = B.pos, D = B.data, uv = S.uVar;
+  const key = (T.key && T.key.length >= n) ? T.key : (T.key = new Float64Array(Math.ceil(n * 1.3) + 16));
+  const cnt = new Map();
+  for (let i = 0; i < n; i++) { const k = Math.floor(P[i * 4] / NEAR_TILE) * 65536 + Math.floor(P[i * 4 + 2] / NEAR_TILE); key[i] = k; cnt.set(k, (cnt.get(k) || 0) + 1); }
+  // each tile's parts, in order: [tile key, part, first, count]
+  const want = new Map(); let at = 0;
+  for (const [k, c] of cnt) { for (let p = 0, f = 0; f < c; p++, f += MAX_INSTANCES) want.set(k + ':' + p, { first: at + f, n: Math.min(MAX_INSTANCES, c - f), box: [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity] }); cnt.set(k, at); at += c; }
+  if (!T.rec || T.rec.length < n * IT * 4) T.rec = new Float32Array(Math.ceil(n * 1.3) * IT * 4 + 64);
+  const rec = T.rec;
+  for (let i = 0; i < n; i++) {
+    const k = key[i], w = cnt.get(k); cnt.set(k, w + 1);
+    const o = w * IT * 4; rec[o] = P[i * 4]; rec[o + 1] = P[i * 4 + 1]; rec[o + 2] = P[i * 4 + 2]; rec[o + 3] = P[i * 4 + 3]; rec[o + 4] = D[i * 2]; rec[o + 5] = D[i * 2 + 1]; rec[o + 6] = 0; rec[o + 7] = 0;
+  }
+  for (const W of want.values()) { /* (each part's box over its trees' crowns: impVar's bounding radius and centre height x scale) */
+    const bx = W.box;
+    for (let w = W.first; w < W.first + W.n; w++) {
+      const o = w * IT * 4, s = Math.abs(rec[o + 3]), v = rec[o + 4] | 0, R = uv[v * 4 + 2] * s, x = rec[o], y = rec[o + 1] + uv[v * 4 + 3] * s, z = rec[o + 2];
+      if (x - R < bx[0]) bx[0] = x - R; if (y - R < bx[1]) bx[1] = y - R; if (z - R < bx[2]) bx[2] = z - R; if (x + R > bx[3]) bx[3] = x + R; if (y + R > bx[4]) bx[4] = y + R; if (z + R > bx[5]) bx[5] = z + R;
+    }
+  }
+  for (const [k, Pt] of T.parts) if (!want.has(k)) { for (const st of Pt.forms) if (st.n) { g.instanceCount(st.inst, 0); st.n = 0; } Pt.n = 0; T.pool.push(Pt); T.parts.delete(k); }
+  for (const [k, W] of want) {
+    let Pt = T.parts.get(k);
+    if (!Pt) { Pt = T.pool.pop() || { forms: [[S.mats.octimp_low, 0, SOLID_D], [S.mats.octimp_low_solid, SOLID_D, MID_D]].map(([mat, a, b]) => { const mi = mkMi(S, ctx, mat, 'imp'); return { mi, range: [a, b], d: ctx.drawable({ mesh: S.star, mi, order: TREE_ORDER }), inst: 0, cap: 0, n: 0 }; }) }; T.parts.set(k, Pt); }
+    const bx = W.box; Pt.n = W.n; Pt.box = box(bx[0], bx[1], bx[2], bx[3], bx[4], bx[5], 1);
+    for (const st of Pt.forms) {
+      if (W.n > st.cap) { if (st.inst) { g.destroyInstances(st.inst); ctx.own.instances.splice(ctx.own.instances.indexOf(st.inst), 1); } st.cap = Math.min(MAX_INSTANCES, Math.max(256, Math.ceil(W.n * 1.3))); st.inst = ctx.instances({ drawable: st.d, mi: st.mi, capacity: st.cap, texels: IT, count: 0 }); st.n = 0; }
+      g.instanceData(st.inst, 0, W.n, IT, rec, W.first * IT * 4); S.uploads++; S.bytes += W.n * IT * 16;
+      if (W.n !== st.n) { g.instanceCount(st.inst, W.n); st.n = W.n; }
+      g.instanceBounds(st.inst, Pt.box);
+    }
+  }
 }
 function impChunks(S, ctx, on) {
   const g = ctx.gfx, fl = S.fl;
   for (const [key, ch] of fl.impCh) {
     let st = S.chunks.get(key);
     if (st && st.ch !== ch) { dropChunk(S, ctx, st); st = null; }
-    if (!st) { const mi = mkMi(S, ctx, S.mats.octimp_low_solid, 'imp'); st = { ch, mi, d: ctx.drawable({ mesh: S.diamond, mi, order: TREE_ORDER }), vis: null }; S.chunks.set(key, st); }
+    if (!st) { st = { ch, mat: S.mats.octimp_low_solid, mesh: S.diamond, subs: [] }; S.chunks.set(key, st); }
     const B = ch.B, n = B.g4.instanceCount;
     impSet(S, ctx, st, B, n, B.g.attributes.iPos.version, B.g.boundingSphere);
-    S.visD.push(st.d); S.visV.push(on && ch.mesh.visible && n > 0 && !S.hide?.chunks);
-    g.setParam(st.mi, 'imp', 'float4', [fl.loCut.value, fl.band.value, MID_D, 1e9]);
+    const lo = fl.loCut.value, band = fl.band.value;
+    for (const u of st.subs) {
+      S.visD.push(u.d); S.visV.push(on && ch.mesh.visible && u.n > 0 && !S.hide?.chunks);
+      if (u.lo !== lo || u.band !== band) { u.lo = lo; u.band = band; g.setParam(u.mi, 'imp', 'float4', [lo, band, MID_D, 1e9]); }
+    }
   }
   for (const [key, st] of S.chunks) if (fl.impCh.get(key) !== st.ch) { dropChunk(S, ctx, st); S.chunks.delete(key); }
 }
 // a chunk gone (or replaced): its instances, drawable and material instance, users first
 function dropChunk(S, ctx, st) {
   const g = ctx.gfx, o = ctx.own, rm = (a, id) => { const i = a.indexOf(id); if (i >= 0) a.splice(i, 1); };
-  if (st.inst) { g.destroyInstances(st.inst); rm(o.instances, st.inst); }
-  g.destroyDrawable(st.d); rm(o.drawable, st.d); g.destroyInstance(st.mi); rm(o.mi, st.mi); S.mis.delete(st.mi);
+  for (const u of st.subs) {
+    if (u.inst) { g.destroyInstances(u.inst); rm(o.instances, u.inst); }
+    g.destroyDrawable(u.d); rm(o.drawable, u.d); g.destroyInstance(u.mi); rm(o.mi, u.mi); S.mis.delete(u.mi);
+  }
 }
 
 // ---- the impostor atlas (Flora.capture), over three frames: the two capture views, then the support table, then done
@@ -326,5 +392,5 @@ registerLayer({
 
 export const floraStats = (layers) => {
   const S = layers?.live?.get(ID)?.ctx.flora, C = layers?.live?.get(CANOPY_ID)?.ctx.canopy;
-  return S ? { msPerFrame: S.frames ? S.ms / S.frames : 0, frames: S.frames, uploads: S.uploads, bytes: S.bytes, variants: S.vars.size, chunks: S.chunks.size, captures: S.captures || 0, captureMs: S.fl.captureMs, canopyBlocks: C ? C.blocks.size : 0 } : null;
+  return S ? { msPerFrame: S.frames ? S.ms / S.frames : 0, frames: S.frames, uploads: S.uploads, bytes: S.bytes, variants: S.vars.size, chunks: S.chunks.size, captures: S.captures || 0, captureMs: S.fl.captureMs, canopyBlocks: C ? C.blocks.size : 0, nearParts: S.near ? S.near.parts.size : 0 } : null;
 };

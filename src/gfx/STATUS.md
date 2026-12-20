@@ -58,7 +58,7 @@ every one also met them in the all-together shots wherever those passed.
 | `world.water` | P5b | ported (with shore, layout water, lakes) | all four |
 | `world.clouds.mesh`, `world.deck` | P5b | ported (not the from-space height fog above ~6 km) | all four |
 | `world.rain`, `world.snow`, `world.streams.group`, `world.falls.group` | P5b | ported | all four (rain and snow not visible in clear weather: shots compare empty) |
-| `world.flora.group`, `canopy` | P4 | ported at Low; impostor sets over 32,767 lost (open fault 1) | nyc, islands, canyon (noon); Lauterbrunnen fails at 3 of 6 |
+| `world.flora.group`, `canopy` | P4 | ported at Low; impostor sets split under the core's 32,767 (fault 1, fixed) | nyc, Lauterbrunnen, canyon (noon, flora set after the fix); islands |
 | `F.ac.root` | P6, P6b | partly: no cabin night lamps, landing-light beams, fighter HUD | all four |
 | `F.ac.crew`, `walker`, `world.crowd.group`, `world.crowd.fallers` | P7, P7b | ported (walker not in the sweep: needs the player out) | all four (crew, crowd, fallers) |
 | `traffic.cars`, `traffic.signals` | P8 | ported; draws far more than Classic (Draws) | all four |
@@ -89,7 +89,8 @@ reported errors at that pose), then all together.
 | Lauterbrunnen | sunset | falls | 0 / 42 / 1 (`world.flora.group` 12.3 / 10.9%: fault 1) | 0.65 / 2.71 **fail** (fault 1) |
 
 So, at Low: every layer matches Classic alone and together at NYC (but for the known tower) and the islands, at both
-times; Lauterbrunnen matches but for the near tree impostors once their set passes the core's instance limit; canyon
+times; Lauterbrunnen matches but for the near tree impostors once their set passes the core's instance limit (fixed since:
+Open 1); canyon
 matches until `airport.ground` crashes the core, after which nothing can be compared there. No failure in this table is
 Classic's own noise (the Classic-against-Classic launches gave 0.000-0.003 at every failing shot).
 
@@ -289,14 +290,15 @@ Fixed here (small and clearly correct):
 
 Open (not fixed here):
 
-1. **Impostor sets over 32,767 trees** (`flora.js impSet`). At Lauterbrunnen the near impostor buffer
-   (`Flora.nearImp.B`, to 700 m) reaches 40,720 instances, at the canyon's `high_far` 33,505-37,126. The core refuses
-   a set over 32,767 (`INSTANCES_CREATE: capacity 40720 (1..32767)`), and the whole near-impostor band went missing
-   (Lauterbrunnen falls pose: 12.3 of 255 / 10.9% with `world.flora.group` alone). Since the canyon-crash fix (fault 2
-   below) the layer never sends more than `MAX_INSTANCES` (gfx.js): the first 32,767 of a bigger buffer are drawn,
-   the rest not. Still open: draw all of them, by splitting a buffer over `ceil(cap / 32767)` instanced drawables
-   (each its own material instance and a box over its range), or keeping Flora's near buffer under the limit in New
-   mode. Classic is unaffected (three has no such limit).
+1. **Fixed (#642 fault 1): impostor sets over 32,767 trees.** The near impostor buffer (40,720 at Lauterbrunnen,
+   33,505-37,126 at the canyon) and far-block chunks over the limit (Lauterbrunnen `high_far`: 31,323 trees, capacity
+   40,720) were refused by the core and drew nothing (then, after the canyon-crash fix below, only their first 32,767).
+   Now the near buffer is split by place into 550 m tiles, each a drawable per form with its own box (culled), and an
+   over-limit chunk by count (`layers/notes/flora.md`); every tree is drawn. `gfx.js` reports any set outside
+   1..`MAX_INSTANCES` loudly and `Layers.instanceReport()` lists each layer's largest set. A set is only ever replaced
+   on the same drawable by one within the limit, so no material instance is left on a destroyed set (and the core's
+   blank-texel safety covers it anyway). Flora set (`world.flora.group`, `canopy`, alone and together), noon:
+   Lauterbrunnen 9 / 9, canyon 9 / 9, NYC 18 / 18.
 2. **Fixed (#642, canyon crash): the core died at the canyon, and not because of `airport.ground`.** The cause:
    `flora.js` destroyed its near-impostor instance set when Flora swapped in a bigger buffer (33,505), the core
    refused the replacement (over 32,767: fault 1), and the drawable, back to one copy, drew on with a material

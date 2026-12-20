@@ -157,6 +157,10 @@ async def run_side(cdp, origin, renderer, loc, plan, layers, a, out_dir, tag):
                 meta.setdefault('errors', {})[f'{tname}/{pname}'] = ce
                 if ce['n'] or ce['failed']: print(f'  {tag} {tname} {pname}: core errors {ce}', flush=True)
             print(f'  {tag} {tname} {pname}: {len(shots)} shots in {time.time() - tp:.0f} s', flush=True)
+    if renderer == 'new':  # (per layer the largest instance set on one drawable over the map's poses, and any set the core refused for its size)
+        meta['instances'] = await cdp.js(f'{S}.gfx.core.layers.instanceReport?.() ?? null')
+        bad = (meta['instances'] or {}).get('refused')
+        if bad: print(f'  {tag}: instance sets over the core limit {bad[:4]}', flush=True)
     return res, meta
 
 
@@ -221,7 +225,7 @@ async def main(a):
                     if not ok: fails.setdefault(k[0], {}).setdefault(k[1], []).append(k[2])
                 owners = sorted(set(sum((A.get('owners') or [] for A in ra.values()), [])))
                 summary['per_map'][loc] = {'layers': layers, 'classic_owners': owners, 'unported': [o for o in owners if o not in (mb.get('registry') or {}) and o not in parity.SPECS],
-                                           'registry': mb.get('registry'), 'errors': mb.get('errors'), 'seconds': None, 'flying_s': {'new': mb['flying_s'], 'classic': ma['flying_s']}}
+                                           'registry': mb.get('registry'), 'errors': mb.get('errors'), 'instances': mb.get('instances'), 'seconds': None, 'flying_s': {'new': mb['flying_s'], 'classic': ma['flying_s']}}
                 if fails and not a.no_noise:
                     rc, _ = await run_side(cdp, origin, 'classic', loc, lambda ls: {t: {p: plan(ls)[t][p] for p in pnames if p in fails.get(t, {}) or any(p in v for v in fails.values())} for t in times}, layers, a, a.out, 'c')  # (every shot of each pose with a failure, every time: Classic's state reached as on side a; a smaller plan reached another state, 95 of 255 apart)
                     for e in summary['shots']:
