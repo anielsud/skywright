@@ -13,6 +13,7 @@ python3 tools/test/parity_all.py --quick --out /tmp/quick                # ~2.5 
 python3 tools/test/parity_all.py --out /tmp/sweep --maps nyc --times noon --layers world.water,world.deck   # a part
 python3 tools/test/layercost.py --out /tmp/cost.json               # per-layer update ms and packet bytes, NYC Low avenue flight
 python3 tools/test/drawcost.py --out /tmp/draw.json [--profile route] [--root <another copy>]   # the draw side's CPU at the diagnostics' poses A, B and route, CPU throttle 4x
+python3 tools/gfx/vertcount.py --out /tmp/vert [--poses A,B,C]     # vertex work per layer and program: vertices, triangles on screen / outside the frustum / under a pixel (#642 vertex cost)
 ```
 
 - **`parity_all.py`** imports `parity.py` (the same launch, settings, owner showing and hiding, and every
@@ -1153,3 +1154,122 @@ cheaply, the vertex layout); the layer: `layers/notes/buildings.md` "The lean fa
   (`DRAW_PARTS`); a chunked group's far set is one per chunk. Core draws at A 545 -> 563, B and the route within one.
   `drawcost.py` (throttle 4, interleaved with main, two pairs, load 9-25): coreLoop frame ratio A 0.97 / 1.03, B 1.02 /
   1.09, route 0.94 / 1.04.
+
+### Vertex work per frame, ranked; the empty car models, the far rails and the vehicle's chase level cut (#642 vertex cost, 2026-12-20)
+
+The tablet's evening run (dmxwes3ns) showed New no longer pixel-bound (half the pixels saves a third, not two thirds;
+hiding the city 4.3 ms at A) and pointed at geometry: the ground -7.5, the player's vehicle -6.3 / -7.6, roads -6.6 at
+B. `tools/gfx/vertcount.py` (with `tools/gfx/vertcount.js`, injected) counts what the GPU's vertex stage is given, per
+draw call, on the Mac at the diagnostics' poses A, B and the route's 2 s (C), NYC Low, city loaded, 1920 x 934: each
+draw's triangles, indices and unique vertices (vertex-shader invocations with index reuse counted once: what a
+post-transform cache gets at best; per instance), and every triangle replayed through its own vertex shader (transform
+feedback over its index range, rasterizer discard) and classified in clip space: outside the frustum, back-facing and
+culled, degenerate, on screen (and of those, under a pixel's area), plus the unique vertices of the on-screen ones. Each
+draw gets its layer by hiding every layer for one frame; each program's vertex stage is measured as the core compiled it
+(`shader_size.py measure`: SPIR-V instructions after spirv-opt, texel fetches). Vertex work = vertices x instructions.
+
+**Ranked, before** (main at #704; M instr = vertices x the vertex stage's instructions; share of the frame's):
+
+| layer | A: k tris / on screen / out / on < 1 px | A: k verts, M instr (share) | B: k tris / on / out / < 1 px / degenerate | B: k verts, M instr (share) |
+|---|---|---|---|---|
+| `world.towns.city` (walls 633-656 instr / 4 texels a vertex) | 187 / 70 / 58 / 25 | 333, 212 (22%) | 149 / 54 / 36 / 14 / 0 | 267, 171 (14%) |
+| `world.towns.city.far` | 149 / 64 / 35 / 27 | 262, 167 (18%) | 73 / 18 / 37 / 9 / 0 | 130, 83 (7%) |
+| `world.layout.group` (roads `_vlp_vl` 723 instr / 15 texels; ground 411) | 344 / 139 / 191 / 70 | 258, 125 (13%) | 561 / 268 / 248 / 215 / 0 | 390, 185 (16%) |
+| `world.roadGroup.structures` (lamp posts 465 instr, instanced) | 150 / 68 / 83 / 66 | 269, 123 (13%) | 159 / 45 / 114 / 42 / 0 | 268, 119 (10%) |
+| `farCity` | 166 / 62 / 67 / 24 | 290, 66 (7%) | 160 / 62 / 56 / 32 / 0 | 281, 64 (5%) |
+| `world.flora.group` | 102 / 41 / 43 / 7 | 124, 62 (7%) | 93 / 42 / 43 / 11 / 9 | 119, 57 (5%) |
+| `world.towns.city.furn` | 72 / 19 / 34 / 8 | 118, 61 (6%) | 48 / 11 / 25 / 5 / 1 | 82, 42 (4%) |
+| `world.layout.structures` (rails 431 instr) | 55 / 29 / 26 / 24 | 117, 50 (5%) | **299 / 135 / 164 / 135 / 0** | **648, 279 (24%)** |
+| `traffic.cars` | 17 / 8 / 0 / 7 | 21, 7 (1%) | **250 / 22 / 0 / 22 / 205** | **284, 91 (8%)** |
+| `F.ac.root` (the vehicle, 419 instr) | 61 / 32 / 0 / **26** | 50, 21 (2%) | 61 / 32 / 0 / **25** / 0 | 50, 21 (2%) |
+| **all** | 1,594 / 649 / 671 / 350 | 2,052, 945 | 2,199 / 816 / 883 / 596 / 218 | 2,770, 1,179 |
+
+C (route 2 s) ranks like B: rails 22%, far cells 15%, layout 14%, cells 13%, lamp posts 9%, cars 7%; all 2,306k
+triangles, 2,962k vertices, 1,300 M instructions. Texel fetches in the vertex stages: 5.8 M (A) to 6.9 M (C) a frame, a
+quarter of them the marked roads' records (`road_low_marks_vlp_vl`, 15 a vertex: 1.1-1.6 M), the walls' 4 a vertex
+another 1.3-2.4 M.
+
+- **Submitted but outside the frustum: 42% of the triangles the GPU is given** (A 671k of 1,594k, B 883k of 2,199k):
+  the core's box test passes a drawable that is partly in view and the GPU's clipper drops the rest. Most of it is in a
+  few big single draws: the layout's chunk meshes (191k / 248k), the lamp posts' tile sets (83k / 114k: one instanced
+  draw a tile, posts 1 km round), the rails' chunk (164k at B), farCity, water (59k / 52k), flora. The core can cull per
+  piece only where a layer gives it pieces (`DRAW_PARTS`, the city's near cells).
+- **On screen under a pixel's area: 54% of the on-screen triangles at A, 73% at B.** On a tiler each still costs its
+  vertices in both passes and at least one 2 x 2 quad of its fragment program.
+- **Plainly waste, fixed here:** (1) **every car model not in view was drawn**: `traffic.js Inst` made a model's instance
+  set with its first car, so until then the drawable (visible) drew once from the blank record: at B 143 draws, 205k
+  degenerate triangles, 234k vertices a frame. Now every `Inst` has its set from the start, count 0, and the core takes a
+  drawable with no instances out of the scene (`INSTANCES_COUNT` 0, INTERFACE.md section 8; `instancing.html` now also
+  checks that no plain draw is made). (2) **The rail yard west of Penn Station** (one fine chunk's rails and sleepers:
+  247k triangles, 529k vertices) was a fifth of B's vertex work and drew no pixel: behind the towers ~700 m off, every
+  triangle in the frustum under a pixel. A fine chunk's rails are now culled past 400 m (`layoutStructures.js RAILS`,
+  `DRAW_BOX` far; a sleeper is half a pixel wide there). Pictures with the rails hidden at A, B, C: no pixel changed past
+  the frames' own noise. (3) **The vehicle's chase level** (below).
+
+**After** (this branch, the same poses and counts):
+
+| | A before / after | B before / after | C before / after |
+|---|---|---|---|
+| draws (GL) | 322 / 324 | **536 / 398** | **519 / 384** |
+| triangles given, k | 1,594 / 1,556 | 2,199 / 1,724 (-22%) | 2,306 / 1,834 (-20%) |
+| of them degenerate, k | 22 / 22 | 218 / 13 | 219 / 16 |
+| vertices (unique, per draw), k | 2,052 / 2,002 | 2,770 / 1,993 (-28%) | 2,962 / 2,188 (-26%) |
+| vertex work, M instructions | 945 / 923 (-2%) | 1,179 / 871 (-26%) | 1,300 / 994 (-24%) |
+| vertex texel fetches, M | 5.81 / 5.75 | 6.15 / 5.16 | 6.91 / 5.93 |
+| the vehicle: triangles / on screen / on < 1 px, k | 60.8 / 31.8 / 25.9 -> 34.0 / 17.3 / 11.4 | the same | the same |
+| fragments a pixel (`fragcount.py`, main at #706 / this branch) | 1.517 / 1.517 | 1.241 / 1.233-1.240 | 1.211 / 1.203 |
+
+The vehicle's own fragments at A (`fragcount.py`): 0.0095 of a screen pass depth (17k), it owns 0.0057 (10k pixels): the
+quads its 17-32k on-screen triangles shade are several times that (not countable here: helper lanes never reach the
+target). City meshes' GPU memory unchanged; the vehicle's second index is 34k triangles (~0.2-0.4 MB).
+
+**The vehicle: why hiding one aircraft saves 6-8 ms.** Not its vertices: the Kestrel is 2% of the vertex work (50k
+vertices x 419 instructions). It is its fragments: 22 draws, 60.8k triangles from ~20 m behind, of which 31.8k on
+screen and **25.9k under a pixel's area**, through a fragment program of **6,308 SPIR-V instructions and 64 texel
+fetches** (`vehicle_low_l8`, the livery's 8 layers written out; `facade_lean` is 273 and 1). A sub-pixel triangle still
+shades at least one 2 x 2 quad, so most of the vehicle's quads are three-quarters helper lanes of a program 23 times the
+walls'; Classic draws the same meshes through its own large programs and saves 9 ms hiding them. No skinning, no
+per-part draws (the part table: one draw a batch), the canopy's blend is 10 triangles, no shadow pass at Low (one
+framebuffer), the propeller disc 2 triangles. The fix here is the geometry (the program is the next lever): **the chase view's level**
+(`vehicle.js VEH_LOD`, notes/vehicle.md): each batch's mesh carries a second index, every part simplified to within 6 mm
+(meshoptimizer across attribute seams, the normal and uv weighed in, the vertices kept), drawn while 6 mm is under half a
+pixel from the camera: 60.5k -> 33.8k triangles, on-screen sub-pixel triangles 25.9k -> 11.4k, 60 ms at build. Pictures
+(New against New, poses A and B, zoomed 4x, the livery on): no visible change past the strobes' noise
+(`scratchpad/vertex-cost/shots/r1_A_zoom.png`); a coarser 1 cm level (9.6k triangles) smudged the tail stripe and lost
+the wing's panel lines, and was not kept.
+
+**Draw-side CPU** (`tools/test/drawcost.py --profile B`, throttle 4x, the core built once with `--profiling-funcs` for
+names, not committed; measured before the cars' fix). Of `sg_frame`'s samples at B: Filament's GL backend (descriptor sets, state, the draws) 20.5%,
+the WebGL calls themselves 14.9% and Emscripten's GL glue 11.1% (VAO binds, UBO range binds, draws: **~47% of the core's
+frame is per visible draw**), the core's own work (packet, boxes, ranks, inlined) ~22%, occlusion 5.9%, Filament's
+culler 4.7%, renderer / frame graph 5.3%, material-instance commits ~5% (1.6% of all page samples), Filament's console
+printing (`missing required attributes`) 3.6%. So the core's frame follows the visible draws: the 138 empty car draws
+gone at B are about a quarter of them. Per frame work proportional to submitted (not visible) drawables is small since
+hidden ones left the scene (`FScene::prepare`, culler: ~5%). Outside the core, at B, the layout's `splitLong` (the near
+tessellation, `layout.js`, on the main thread when a fine chunk arrives) was 5.4% of all page samples.
+
+**The tablet run (`src/gfxDiag.js`, ~7 min).** Dropped (settled): old ground, today's programs, no split and pose C,
+hide water / sky, traffic, flora. New rows: 'A / B 1/16 px' (a quarter of the width and the height: pixels nearly gone,
+geometry and draws whole), 'B roads plain' and 'B 1/16 px roads plain' (the carriageway's triangles through the alleys'
+program `road_low_vl`, no record reads, no markings: against '1/16 px' it prices the `_vlp` vertex stage alone), 'A / B
+vehicle full detail' (`VEH_LOD` off). Every row keeps main-thread JS, the core's frame, idle and the fence;
+`tools/analytics/gfx_diag.py` ends each pass with "What limits the frame" (refresh steps, pixel share, the floor without
+pixels and what it waits on, each priced row). What it decides:
+
+- **1/16 px ~ base (within a refresh):** the frame is geometry or CPU. Idle near 0 there: CPU (the JS floor, 16 ms, and
+  the core's draws: fewer draws and instances, merging the cars' models, the layout's `groundParams`); idle large with
+  the pixels gone: vertex work (next: the walls' vertex stage, 633 instructions and 4 texels a vertex for 600k city
+  vertices: a far level without band and top pieces, or the walls lit per pixel again where the pieces are small; the
+  lamp posts' per-block cull; per-piece culling of the layout's chunk meshes).
+- **1/16 px a refresh or more under base:** pixels still decide a step; the vehicle's program (6,308 instructions) and
+  quads first.
+- **'1/16 px roads plain' vs '1/16 px':** the marked roads' record reads per vertex; over ~1 ms, move them out of the
+  vertex path (per-run data, or attributes).
+- **'vehicle full detail' vs base:** what the chase level saves; if 'hide vehicle' is still several ms, the program's
+  size is the cost (a chase-view program without the written-out livery layers, or the livery baked per part).
+- **To reach 3 refreshes (33.3 ms) from 44.5:** -11 ms; the counts here remove ~26% of B's vertex work and ~25% of its
+  draws, the vehicle's sub-pixel quads by more than half.
+
+Unverified: every tablet effect above (Mac counts only); the post-transform cache's real reuse on the Adreno (the
+counts take each unique vertex once per draw); bins (a tiler shades an on-screen triangle's vertices once per bin it
+touches). Vertex counts with #706's towns in: not re-run (the poses are inside the city); the fragment counts are. `occlusion_parity`, `lod_parity`: IDENTICAL.
