@@ -1,0 +1,70 @@
+// trail_low.mat: the vertex-coloured ribbons and lines the flight rebuilds every frame at Low (#642 P9): a boat's wake
+// (src/boatFX.js: MeshBasicMaterial, vertex colours rgba, straight alpha, polygon offset, both sides, fog) and the rocket
+// mode's speed streaks (src/streaks.js: LineBasicMaterial, vertex colours, additive, opacity, no fog). Layer:
+// src/gfx/layers/trails.js.
+// Converted once from three r170's basic program (MeshBasicMaterial / LineBasicMaterial: colour x vertex colour, opacity;
+// tone mapped and sRGB-encoded as three does by default, then the game's fog per vertex), then owned.
+// Outputs (materials.json):
+//   trail_blend_low  straight alpha, premultiplied here (Filament's transparent): the wake
+//   trail_add_low    additive (SRC_ALPHA, ONE: the shader premultiplies, Filament's add): the streaks
+// VERTEX ATTRIBUTES: position -> POSITION (FLOAT3, world), colour -> CUSTOM0 (FLOAT4: rgba linear; a = 1 for rgb only)
+// VARIABLES (3 of 5): vCol (rgba), vFogA (rgb fog T), vFogB (rgb fog I)
+// PARAMETERS: trail float4 (not `tr`: matc reads it as the boolean true) (x opacity, y fog 0/1, z, w unused); gGlobals (SG_GLOBALS 1: fog, exposure)
+
+material {
+    name : trail_low,
+    shadingModel : unlit,
+    blending : ${TRAIL_BLENDING},
+    depthWrite : false,
+    depthCulling : true,
+    culling : none,
+    doubleSided : true,
+    vertexDomain : object,
+    flipUV : false,
+    requires : [ custom0 ],
+    variables : [
+        { name : vCol, precision : high },
+        { name : vFogA, precision : high },
+        { name : vFogB, precision : high }
+    ],
+    parameters : [
+        { type : float4, name : trail, precision : high },
+        ${SG_GLOBALS_PARAM}
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+#define SG_GLOBALS 1
+#include "include/fog_vertex.glsl"
+    void materialVertex(inout MaterialVertexInputs material) {
+        vec3 fogT = vec3(1.0), fogI = vec3(0.0);
+        if (materialParams.trail.y > 0.5) {
+            highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
+            highp vec3 camU = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
+            highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
+            fogVertex(wpU, camU, viewZ, fogT, fogI);
+        }
+        material.vCol = getCustom0();
+        material.vFogA = vec4(fogT, 0.0);
+        material.vFogB = vec4(fogI, 0.0);
+    }
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+#define SG_GLOBALS 1
+#include "include/output.glsl"
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec4 c = variable_vCol;
+        float a = c.a * materialParams.trail.x;
+        vec3 o = srgbEncode(acesFilmic(c.rgb)) * variable_vFogA.rgb + variable_vFogB.rgb;
+#if TRAIL_ADD
+        material.baseColor = vec4(o * a, 0.0);
+#else
+        material.baseColor = vec4(o * a, a);
+#endif
+    }
+}

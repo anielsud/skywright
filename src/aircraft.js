@@ -126,6 +126,7 @@ export function contactPoint(body, pWorld, g, opts) {
 export class Debris {
   constructor(objs, x, v, wW, mass, hullWorld, opts = {}) {
     this.group = new THREE.Group(); this.group.position.copy(x);
+    this.group.name = 'F.ac.root'; /* (the owner name of the New layer that draws the pieces, src/gfx/layers/vehicle.js: the renderer tools match by it) */
     for (const o of objs) { o.updateMatrixWorld(true); const m = o.matrixWorld.clone(); this.group.add(o); m.premultiply(new THREE.Matrix4().makeTranslation(-x.x, -x.y, -x.z)); m.decompose(o.position, o.quaternion, o.scale); }
     this.x = x.clone(); this.v = v.clone(); this.wW = wW.clone(); this.q = new THREE.Quaternion();
     this.mass = Math.max(5, mass); this.invMass = 1 / this.mass;

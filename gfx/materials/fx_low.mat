@@ -1,0 +1,121 @@
+// fx_low.mat: the flight's particles at Low (#642 P9): smoke, dust, spray, splashes, condensation (src/effects.js's
+// smoke pool) and fire, sparks and glints (its fire pool): camera-facing quads, one instanced draw per pool. Layer:
+// src/gfx/layers/fx.js.
+//
+// Converted once from src/billboard.js (a three ShaderMaterial, NormalBlending for smoke, AdditiveBlending for fire)
+// and src/effects.js Pool.update (the motion, which Classic works out on the CPU every frame), then owned here.
+// Classic moves each particle every frame: v = (v - wind) * (1 - drag dt) + wind, v.y -= grav dt, p += v dt, a spin,
+// size s0 + (s1 - s0) sqrt(t), alpha a * (t < 0.1 ? t / 0.1 : 1 - (t - 0.1) / 0.9), t = age / life. Those are fixed
+// laws, so the vertex stage evaluates them in closed form from the spawn record and the pool's clock (drag as the
+// exponential the per-frame factor approximates): JavaScript writes a record once, at the spawn, and nothing after.
+// A record not yet born or past its life collapses to the camera position (a zero-area quad: no fragment).
+// Outputs (materials.json):
+//   fx_smoke_low  three's NormalBlending (straight alpha), premultiplied here (Filament's transparent); the puff texture
+//                 (sRGB) lit as Classic's: vertical gradient between the clouds' shade and lit colours; near fade; fog
+//   fx_fire_low   three's AdditiveBlending (SRC_ALPHA, ONE with alpha 1: Filament's add); the glow texture's red x 2.4;
+//                 fog towards black (Classic's applyHeightFog with a black fog colour: the in-scatter dropped)
+// Both write the value as Classic's ShaderMaterial does: no tone mapping, no sRGB encoding (three adds neither to a
+// ShaderMaterial that does not include them); a straight-alpha colour is clamped to 1 before it is premultiplied, as GL
+// clamps Classic's before it blends (the clouds' lit colour is over 1). One unconditional texture read per pixel, no
+// discard, no branch.
+//
+// SPAWN RECORD (sampler sgInstances, RGBA32F, 5 texels a record, 256 a row: effects.js Pool.add)
+//   t0 xyz position (user world), w birth (the pool's clock, s)
+//   t1 xyz velocity (m/s), w life (s)
+//   t2 x, y the wind (x, z) at the spawn, z drag (1/s), w gravity (m/s^2, down; negative rises)
+//   t3 rgb colour, a opacity
+//   t4 x s0, y s1 (sizes, m), z rotation at birth, w spin (rad/s)
+// VERTEX ATTRIBUTES: position -> POSITION (FLOAT3, the quad's corner, xy in -0.5..0.5), uv -> UV0 (FLOAT2)
+// VARIABLES (smoke 4 of 5, fire 2): vCol (rgb colour, a opacity x near fade), vFogA (rgb fog transmittance; w the
+//   vertical gradient), vFogB (rgb in-scatter; smoke only)
+// PARAMETERS: fx float4 (x the pool's clock, y near fade (0.6 smoke, 0 fire), z, w unused); lit, shade float3 (the
+//   clouds' lit and shade colours: effects.js setLighting); map sampler (puff or glow); gGlobals (SG_GLOBALS 1: fog)
+
+material {
+    name : fx_low,
+    shadingModel : unlit,
+    blending : ${FX_BLENDING},
+    depthWrite : false,
+    depthCulling : true,
+    culling : none,
+    flipUV : false,
+    instanced : true,
+    vertexDomain : object,
+    requires : [ uv0 ],
+    variables : [
+        ${FX_VARS}
+    ],
+    parameters : [
+        { type : sampler2d, name : sgInstances, format : float, precision : high },
+        { type : sampler2d, name : map, format : float, precision : high },
+        { type : float4, name : fx, precision : high },
+        { type : float3, name : lit, precision : high },
+        { type : float3, name : shade, precision : high },
+        ${SG_GLOBALS_PARAM}
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+#define SG_GLOBALS 1
+#define SG_INSTANCE_TEXELS 5
+#include "include/sg_instances.glsl"
+#include "include/fog_vertex.glsl"
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec4 t0 = sgInstanceTexel(0), t1 = sgInstanceTexel(1), t2 = sgInstanceTexel(2), t3 = sgInstanceTexel(3), t4 = sgInstanceTexel(4);
+        highp mat4 uw = getUserWorldFromWorldMatrix();
+        highp vec3 cam = (uw * vec4(getWorldCameraPosition(), 1.0)).xyz;
+        highp float age = materialParams.fx.x - t0.w, life = max(t1.w, 1e-4);
+        float live = step(0.0, age) * step(age, life);
+        age = clamp(age, 0.0, life);
+        /* the motion in closed form: the velocity relaxes towards the wind (x, z) and towards -grav / drag (y) at the drag's rate */
+        highp float k = max(t2.z, 0.01), e = exp(-k * age), f = (1.0 - e) / k, gk = t2.w / k;
+        highp vec3 w = vec3(t2.x, 0.0, t2.y);
+        highp vec3 p = t0.xyz + w * age + (t1.xyz - w) * f;
+        p.y = t0.y - gk * age + (t1.y + gk) * f;
+        float t = age / life;
+        float size = t4.x + (t4.y - t4.x) * sqrt(t);
+        float alpha = t3.a * (t < 0.1 ? t / 0.1 : 1.0 - (t - 0.1) / 0.9);
+        float rot = t4.z + t4.w * age;
+        highp vec3 corner = getPosition().xyz;
+        float c = cos(rot), s = sin(rot);
+        highp vec2 q = vec2(corner.x * c - corner.y * s, corner.x * s + corner.y * c) * size * live;
+        highp mat4 wv = getWorldFromViewMatrix();
+        highp vec3 wp = p + wv[0].xyz * q.x + wv[1].xyz * q.y;
+        if (live < 0.5) wp = cam; /* (not born or gone: every corner on the camera, a zero-area quad) */
+        highp float d = length(wp - cam);
+        float nf = materialParams.fx.y;
+        float nearK = nf > 0.0 ? smoothstep(size * 0.15, size * nf, d) : 1.0;
+        material.worldPosition = vec4((inverse(uw) * vec4(wp, 1.0)).xyz, 1.0);
+        highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
+        vec3 fogT, fogI;
+        fogVertex(wp, cam, viewZ, fogT, fogI);
+        material.vCol = vec4(t3.rgb, alpha * nearK);
+        material.vFogA = vec4(fogT, clamp(0.35 + 0.65 * (corner.y + 0.5), 0.0, 1.0));
+#if !FX_ADD
+        material.vFogB = vec4(fogI, 0.0);
+#endif
+    }
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+#define SG_GLOBALS 1
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec4 tx = texture(materialParams_map, getUV0());
+        vec4 vc = variable_vCol, fa = variable_vFogA;
+        float a = tx.a * vc.a;
+#if FX_ADD
+        vec3 col = vc.rgb * tx.r * 2.4 * fa.rgb;
+        material.baseColor = vec4(col * a, 0.0);
+#else
+        vec3 col = vc.rgb * mix(materialParams.shade, materialParams.lit, clamp(tx.r * fa.w, 0.0, 1.0));
+        col = min(col * fa.rgb + variable_vFogB.rgb, vec3(1.0)); /* (Classic's straight alpha: the colour clamped to the framebuffer's range before it is blended) */
+        material.baseColor = vec4(col * a, a);
+#endif
+    }
+}

@@ -239,6 +239,7 @@ export class SonicFX {
     for (const [delay, grow] of [[0, 140], [0.14, 110]]) { // bow and tail shock: the double "ba-boom"
       const m = new THREE.Mesh(ringGeometry(), ringMat());
       m.position.copy(ac.x).addScaledVector(ac.v, -delay); m.quaternion.copy(_q); m.frustumCulled = false; m.renderOrder = 2;
+      m.name = 'F.sonic.ringWarm'; /* (the owner name the New layer that draws the rings goes by: src/gfx/layers/sonic.js) */
       const r0 = Math.max(this.span, 3) * 1.2; m.scale.setScalar(r0);
       // the shock is dragged along with the plane and slides back past the chase camera
       this.scene.add(m); this.rings.push({ m, t: -delay, life: 1.6, r0, grow, vel: ac.v.clone().multiplyScalar(0.86) });

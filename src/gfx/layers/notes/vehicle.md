@@ -73,7 +73,8 @@ Parity pins: [`tools/test/parity_layers/vehicle.py`](../../../../tools/test/pari
   29 uploads, 213 KB and 0.37 ms each; positions 6.3 KB a frame, 0.007 ms. Viper, 6 screens: 65 updates of 139
   rectangles (2.1 a time, 127 KB each), 2.9 ms per update (about 0.3 ms a frame averaged); its scratch-canvas copy and
   the mip rebuild are most of that. Classic sends the same rectangles.
-- **The fighter's HUD (liveHud.js) is not drawn in New mode.** At Low there is no post-processing, so the overlay reduces
+- **The fighter's HUD (liveHud.js): drawn since #642 P9 by its own layer, `F.hud` (layers/hud.js, notes/effects.md).** What the port
+  took from this note: At Low there is no post-processing, so the overlay reduces
   to one more draw of the combiner quad straight after the scene (`post.js`: `renderer.render(scene)` then
   `renderHudOverlay`): depth test off, blending One / OneMinusSrcAlpha, the green written as is (no tone mapping, sRGB
   encoding or fog), from the cockpit only; elsewhere the quad is drawn in the scene like glass. A port is one owned
@@ -99,6 +100,6 @@ Parity pins: [`tools/test/parity_layers/vehicle.py`](../../../../tools/test/pari
   sits at a different place in New (0.65% of pixels over 8 / 255; Classic against Classic: 0.005%). It is an edge
   between near-coplanar faces, not shading; depth resolution of those faces (Filament's reversed depth) is the likely
   cause, not confirmed.
-- **Not ported:** the cabin's night lamps (`CABIN_LAMP`), the landing-light beams, the HUD (above), transmission /
+- **Not ported:** the cabin's night lamps (`CABIN_LAMP`) (the landing-light beams and the HUD: #642 P9, notes/effects.md), transmission /
   iridescence / normal maps (none on vehicle parts at Low), Medium and above (shadows, the reflection environment:
   Filament's own, #642 decision 1).

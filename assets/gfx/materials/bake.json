@@ -689,6 +689,12 @@
    "hash": "c2c7fbc15736741bb090638c768748c4ab88e1e4b2e1910bf20ee0f0bc9d8496",
    "source": "gfx/materials/canopy_low.mat"
   },
+  "cavity_low": {
+   "bytes": 15607,
+   "defines": {},
+   "hash": "5fe3029921d33be636ee8301d21167c67b9c5401a1b4005f5d71042d22f2892f",
+   "source": "gfx/materials/cavity_low.mat"
+  },
   "cloud_low": {
    "bytes": 15020,
    "defines": {},
@@ -910,6 +916,22 @@
    "hash": "0640aabc069263bba4e91ce1ecc2925419ae3c650df6a2b33cdf7edd11f929b5",
    "source": "gfx/materials/farfield_low.mat"
   },
+  "fx_fire_low": {
+   "bytes": 10974,
+   "defines": {
+    "FX_ADD": 1
+   },
+   "hash": "ab8e41578f2096c0109fef92546c84106983c5a5a17e7ba5f3588d9eaf9ad1d4",
+   "source": "gfx/materials/fx_low.mat"
+  },
+  "fx_smoke_low": {
+   "bytes": 12314,
+   "defines": {
+    "FX_ADD": 0
+   },
+   "hash": "1bf12c4e673b8e51ceaaca7af18bfd96b60bd3bf53a23af84024d98c318d59ba",
+   "source": "gfx/materials/fx_low.mat"
+  },
   "hangar_flat_low": {
    "bytes": 8194,
    "defines": {
@@ -965,6 +987,12 @@
    "hash": "381f39ac7bc6910a132daf67f67e500002dfa59a6708b5eecfb041878692eed0",
    "source": "gfx/materials/hangar_low.mat"
   },
+  "hud_low": {
+   "bytes": 16213,
+   "defines": {},
+   "hash": "978c8ef4ee2118e8a789462c65e6f1bc406c3bf299c9317bddaf3ce879db640b",
+   "source": "gfx/materials/hud_low.mat"
+  },
   "impcap_low": {
    "bytes": 9963,
    "defines": {},
@@ -1006,6 +1034,22 @@
    "defines": {},
    "hash": "c399ddae73ffb6215105c5a51fb2d762e79f2bec0e6f55b3bf12c2c932b492ff",
    "source": "gfx/materials/lamp_pts_low.mat"
+  },
+  "landing_beam_low": {
+   "bytes": 8128,
+   "defines": {
+    "LANDING_POOL": 0
+   },
+   "hash": "2164ee4f746784eea69dd7c9f70c95ec0cea7fd8636a5c6d1095c9be91e3ff04",
+   "source": "gfx/materials/landing_low.mat"
+  },
+  "landing_pool_low": {
+   "bytes": 8063,
+   "defines": {
+    "LANDING_POOL": 1
+   },
+   "hash": "e3abe06b7011c5ae16c12202b037b2005bd74629671dc63a3ec8bae48ff6e1ce",
+   "source": "gfx/materials/landing_low.mat"
   },
   "octimp_low": {
    "bytes": 23035,
@@ -1284,6 +1328,33 @@
    "defines": {},
    "hash": "f50279c1f137607dbaf3fea193bca64c480fb93b2591d9b7c461f470ca94bb3c",
    "source": "gfx/materials/sky_lut.mat"
+  },
+  "sonic_plasma_low": {
+   "bytes": 8114,
+   "defines": {
+    "SONIC_ADD": 1,
+    "SONIC_RING": 0
+   },
+   "hash": "39bc9d53e86423c6226458685776a87d0910c5e6d40cb07a9eacbfa226e65a4e",
+   "source": "gfx/materials/sonic_low.mat"
+  },
+  "sonic_ring_low": {
+   "bytes": 5750,
+   "defines": {
+    "SONIC_ADD": 0,
+    "SONIC_RING": 1
+   },
+   "hash": "acd1cba56a31bb159d83abebf8502d0fb5ae21400731977cf04b203543145aa8",
+   "source": "gfx/materials/sonic_low.mat"
+  },
+  "sonic_shell_low": {
+   "bytes": 8146,
+   "defines": {
+    "SONIC_ADD": 0,
+    "SONIC_RING": 0
+   },
+   "hash": "64bff00bad53e9dc16d2eac730a9891c6c0b014b2b6d8dc260b14947df038c24",
+   "source": "gfx/materials/sonic_low.mat"
   },
   "stream_low": {
    "bytes": 11303,
@@ -2293,6 +2364,22 @@
    "hash": "3f27ea3555f40c2315148386acdf95bf01721f723bc04082e47ae3ceb3b925d1",
    "source": "gfx/materials/terrain_low.mat"
   },
+  "trail_add_low": {
+   "bytes": 9303,
+   "defines": {
+    "TRAIL_ADD": 1
+   },
+   "hash": "9f877059445d16a61aab89a2e462712da9b252bd65d6f792910e3c0abefafd3c",
+   "source": "gfx/materials/trail_low.mat"
+  },
+  "trail_blend_low": {
+   "bytes": 9336,
+   "defines": {
+    "TRAIL_ADD": 0
+   },
+   "hash": "c67fd03efff6167cc5df7bf2a66b81d5a0dcbfcf53f1011ab4a8c18ba703724a",
+   "source": "gfx/materials/trail_low.mat"
+  },
   "veg_low": {
    "bytes": 20527,
    "defines": {
@@ -2337,6 +2424,18 @@
     "VEH_PARTS": 0
    },
    "hash": "ff0211e24ff28821326a4617663dddef0f074d987c56fcd97b3a8dc4e8e9addd",
+   "source": "gfx/materials/vehicle_low.mat"
+  },
+  "vehicle_low_add_l0": {
+   "bytes": 33537,
+   "defines": {
+    "VEH_BLEND": 1,
+    "VEH_CLIP": 0,
+    "VEH_DOUBLE": 1,
+    "VEH_LIVN": 0,
+    "VEH_PARTS": 1
+   },
+   "hash": "280f18470d532aa57ef76ed3a97d173213f4655328f72558ee066d779cfeee36",
    "source": "gfx/materials/vehicle_low.mat"
   },
   "vehicle_low_blend": {

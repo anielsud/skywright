@@ -143,6 +143,7 @@ export async function setup(ctx) {
      -> vehicle_low_l8 (7,703, 64), more -> vehicle_low (24 layers, liveries.js MAXL)) */
   V.mats.l0 = await ctx.material('vehicle_low_l0'); V.mats.l8 = await ctx.material('vehicle_low_l8');
   V.mats.blendL0 = await ctx.material('vehicle_low_blend_l0'); V.mats.clipL0 = await ctx.material('vehicle_low_clip_l0');
+  V.mats.addL0 = await ctx.material('vehicle_low_add_l0'); /* (#642 P9: three's AdditiveBlending, the engines' flames and shock diamonds) */
   // neutral textures: white (a map that changes nothing), and a 1x1 float table
   V.white = ctx.texture({ width: 1, height: 1, format: 'rgba8' }); g.textureData(V.white, new Uint8Array([255, 255, 255, 255]), { width: 1, height: 1 });
   V.zero = ctx.texture({ width: 1, height: 1, format: 'rgba32f' }); g.textureData(V.zero, new Float32Array(4), { width: 1, height: 1 });
@@ -186,7 +187,8 @@ export function makeInstance(ctx, m, own, mode, livMax) {
   const blend = !!m.transparent || f.nav;
   const livN = f.livery ? liveryN(U) : 0;
   const opaque = livMax === undefined ? V.mats.opaque : !livMax ? V.mats.l0 : livMax <= 8 ? V.mats.l8 : V.mats.opaque;
-  const mi = ctx.instance(blend ? (livN ? V.mats.blend : V.mats.blendL0) : mode === 'clip' ? (livN ? V.mats.clip : V.mats.clipL0) : mode === 'a' ? V.mats.a
+  const add = blend && m.blending === THREE.AdditiveBlending && !livN;
+  const mi = ctx.instance(add ? V.mats.addL0 : blend ? (livN ? V.mats.blend : V.mats.blendL0) : mode === 'clip' ? (livN ? V.mats.clip : V.mats.clipL0) : mode === 'a' ? V.mats.a
     : livN > (livMax ?? 24) ? V.mats.opaque : opaque);
   const canv = [];
   const tex = (name, t) => { if (t) { g.setTexture(mi, name, coreTexture(ctx, t, own), samplerOf(t)); g.setParam(mi, MAPS[name], 'mat3', texMatrix(t)); if (t.isCanvasTexture || t.image?.getContext) canv.push({ t, ver: t.version }); } else { g.setTexture(mi, name, V.white, SAMPLER.make()); g.setParam(mi, MAPS[name], 'mat3', IDENT); } };
@@ -264,7 +266,8 @@ function build(ctx, ac) {
     const I = makeInstance(ctx, batch.material, own, mode, livMax);
     const lay = layout(batch.geometry, ranges, { partK: I.partK, liv: I.f.livery }), ix = indicesOf(batch.geometry, ranges, lay.n);
     const mesh = ctx.mesh({ vertexCount: lay.n, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', attributes: lay.attributes, buffers: lay.buffers, indices: ix });
-    const item = { batch, base: row, ranges, I, mesh, ds: [], order: I.blend ? ORDER.transparent : ORDER.world };
+    const item = { batch, base: row, ranges, I, mesh, ds: [], order: I.blend ? ORDER.transparent : ORDER.world, at: new Map() };
+    { let off = 0; for (const r of ranges) { const n = batch.geometry.index ? r.ic : r.vc; item.at.set(r.id, { off, n }); off += n; } } /* (each part's index range in the batch's mesh: a break-up piece draws it again, debris below) */
     if (mode === 'a' && !I.blend) { // (one drawable per part: its own index range and pose)
       let off = 0; for (const r of ranges) { const n = batch.geometry.index ? r.ic : r.vc; item.ds.push(ctx.drawable({ mesh, mi: I.mi, culling: false, offset: off, count: n })); off += n; }
     } else item.ds.push(ctx.drawable({ mesh, mi: I.mi, culling: false }));
@@ -272,7 +275,7 @@ function build(ctx, ac) {
     out.items.push(item); out.verts += lay.n; out.tris += ix.length / 3;
     row += info.length;
   }
-  out.rows = row;
+  out.rows = row; out.livMax = livMax; out.entryOf = new Map(B.entries.map((e) => [e.o, e])); out.itemOf = new Map(out.items.map((it) => [it.batch, it]));
   V.screens = new Map(); ac.root.traverse((o) => { const lp = o.userData.live; if (lp?.screenTex && lp.screens?.length) { V.screens.set(lp.screenTex, lp); watchScreens(lp); } });
   out.evictable = new Set(B.entries.map((e) => e.o)); /* (what the batches drew: one of these back on its own is an eviction) */
   // the part table: one for the vehicle (rows of PER_ROW records of REC texels)
@@ -302,7 +305,9 @@ function build(ctx, ac) {
 function drop(ctx, b) {
   const g = ctx.gfx, o = ctx.own, rm = (list, id) => { const k = list.indexOf(id); if (k >= 0) list.splice(k, 1); };
   for (const it of b.items) for (const d of it.ds) { g.destroyDrawable(d); rm(o.drawable, d); }
-  for (const s of b.solo.values()) { g.destroyDrawable(s.d); rm(o.drawable, s.d); g.destroyInstance(s.I.mi); rm(o.mi, s.I.mi); g.destroyMesh(s.mesh); rm(o.mesh, s.mesh); }
+  for (const s of b.solo.values()) { g.destroyDrawable(s.d); rm(o.drawable, s.d); if (s.piece) continue; g.destroyInstance(s.I.mi); rm(o.mi, s.I.mi); g.destroyMesh(s.mesh); rm(o.mesh, s.mesh); }
+  if (b.debI) for (const I of b.debI.values()) { g.destroyInstance(I.mi); rm(o.mi, I.mi); }
+  if (b.debT) { g.destroyTexture(b.debT); rm(o.texture, b.debT); }
   for (const it of b.items) { g.destroyInstance(it.I.mi); rm(o.mi, it.I.mi); g.destroyMesh(it.mesh); rm(o.mesh, it.mesh); }
   if (b.lamps) { g.destroyDrawable(b.lamps.d); rm(o.drawable, b.lamps.d); g.destroyInstance(b.lamps.mi); rm(o.mi, b.lamps.mi); g.destroyMesh(b.lamps.mesh); rm(o.mesh, b.lamps.mesh); }
   if (b.soloTable) { g.destroyTexture(b.soloTable); rm(o.texture, b.soloTable); }
@@ -354,6 +359,24 @@ function texWatch(ctx, I) {
     if (mipped(t)) ctx.gfx.generateMipmaps(id);
     e.version = t.version; V.live.texMs += performance.now() - t0; V.live.texUpdates++;
   }
+}
+// a break-up piece that is still its batch entry's geometry (the same vertices; its material may be a scorched clone): drawn
+// from the batch's own mesh, its index range, with a material instance of its material whose part table is all identity rows
+// (the debris table), posed
+// by its matrixWorld: no vertex is laid out again at the moment of a crash (laying out a fighter's 160k vertices of pieces
+// took 64 ms on an M1 Pro: a hitch). A dented or repainted piece has no such range: solo() below, a few a frame
+function piece(ctx, b, o) {
+  const e = b.entryOf.get(o), it = e && b.itemOf.get(e.batch), at = it?.at.get(e.id);
+  if (!at || e.geo !== o.geometry || e.ver !== o.geometry.attributes.position.version) return null;
+  const m = o.material; if (!m || Array.isArray(m) || m.transparent !== e.mat.transparent) return null; /* (a scorched clone, aircraft.damage: its own instance over the same vertices) */
+  const g = ctx.gfx;
+  if (!b.debT) { const T = new Float32Array(b.tw * b.th * 4); for (let r = 0; r < b.rows; r++) { const q = ((r % PER_ROW) * REC + Math.floor(r / PER_ROW) * b.tw) * 4; T[q] = T[q + 5] = T[q + 10] = T[q + 15] = 1; }
+    b.debT = ctx.texture({ width: b.tw, height: b.th, format: 'rgba32f' }); g.textureData(b.debT, T, { width: b.tw, height: b.th }); }
+  let I = (b.debI ||= new Map()).get(m);
+  if (!I) { I = makeInstance(ctx, m, b.own, b.mode, b.livMax); g.setTexture(I.mi, 'parts', b.debT, SAMPLER.make({ min: 'nearest', mag: 'nearest' })); b.debI.set(m, I); }
+  const d = ctx.drawable({ mesh: it.mesh, mi: I.mi, culling: false, offset: at.off, count: at.n, transform: o.matrixWorld.elements });
+  if (I.blend) g.drawOrder(d, ORDER.transparent, { blendOrder: 0, globalBlend: true });
+  return { o, I, mesh: null, d, geo: o.geometry, mat: o.material, vis: true, clip: null, n: 0, vers: null, piece: true };
 }
 // an evicted mesh (damaged, swapped, scorched: acBatch.js gave it back its layers) drawn by itself
 // (livMax: the hangar's, where every mesh of an unbatched vehicle draws by itself: the vehicle's livery bucket with the
@@ -419,14 +442,27 @@ export function drawVehicle(ctx, ac, camera, hangar = null) {
       b.solo.set(o, solo(ctx, b, o, lm));
     });
   }
+  // the break-up pieces (aircraft.js Debris: the parts a crash took out of the root, each group in the scene, F.debris):
+  // their meshes drawn by themselves, as an evicted mesh is (#642 P9); a group gone (a restart, a repair) takes its own
+  if (!hangar && (V.frames & 7) === 0 && (F?.debris?.length || b.debris?.size)) {
+    const groups = new Set((F?.debris || []).map((d) => d.group)), seen = new Set(); let budget = 2; /* (pieces laid out again, dented ones: at most 2 a check) */
+    for (const gr of groups) gr.traverse((o) => {
+      if (!o.isMesh || o.isBatchedMesh || o.isInstancedMesh || o.isSkinnedMesh || Array.isArray(o.material) || o.layers.mask === 0) return;
+      if (!(o.material.isMeshStandardMaterial || o.material.isMeshBasicMaterial) || !o.geometry?.attributes?.position?.count || o.geometry.index?.count === 0 || inCrew(o, gr)) return;
+      seen.add(o); if (b.solo.has(o)) return;
+      let sv = piece(ctx, b, o); if (!sv && budget > 0) { budget--; sv = solo(ctx, b, o); }
+      if (sv) { b.solo.set(o, sv); (b.debris ||= new Set()).add(o); }
+    });
+    if (b.debris) for (const o of b.debris) if (!seen.has(o)) { const sv = b.solo.get(o); if (sv) dropAny(ctx, b, o, sv); b.debris.delete(o); }
+  }
   for (const [o, s] of b.solo) {
     if (hangar && !under(o, root)) { dropSolo(ctx, b, o, s); continue; } /* (the hangar: a mesh an edit took away) */
-    if (o.material !== s.mat || o.geometry !== s.geo) { dropSolo(ctx, b, o, s); b.solo.set(o, solo(ctx, b, o, hangar ? b.lm : undefined)); }
-    const sv = b.solo.get(o), v = on && shown(o) && (o.layers.mask & camMask) !== 0;
+    if (o.material !== s.mat || o.geometry !== s.geo) { dropAny(ctx, b, o, s); b.solo.set(o, (s.piece && piece(ctx, b, o)) || solo(ctx, b, o, hangar ? b.lm : undefined)); }
+    const sv = b.solo.get(o), v = (b.debris?.has(o) ? ctx.on : on) && shown(o) && (o.layers.mask & camMask) !== 0; /* (a break-up piece: not the root's, which a wreck hides) */
     g.xformList([sv.d], F32(o.matrixWorld.elements)); if (v !== sv.vis) { sv.vis = v; g.visibility([sv.d], v); }
     frameParams(ctx, sv.I);
     if (sv.clip) { const P = sv.clip; put(ctx, sv.I, 'clipP', 'float4', [P.normal.x, P.normal.y, P.normal.z, P.constant]); }
-    liveSolo(ctx, sv); texWatch(ctx, sv.I);
+    if (!sv.piece) { liveSolo(ctx, sv); texWatch(ctx, sv.I); }
   }
   // what three ran at draw time (onBeforeRender hooks: the lights' clock and night factor), and the lamps
   const rs = rendererStub(), sc = ctx.scene;
@@ -441,6 +477,11 @@ export function drawVehicle(ctx, ac, camera, hangar = null) {
   }
 }
 const under = (o, root) => { for (; o; o = o.parent) if (o === root) return true; return false; };
+// a solo mesh or a break-up piece (a piece owns only its drawable: its instance is shared, its mesh the batch's)
+function dropAny(ctx, b, o, s) {
+  if (!s.piece) return dropSolo(ctx, b, o, s);
+  const own = ctx.own, k = own.drawable.indexOf(s.d); ctx.gfx.destroyDrawable(s.d); if (k >= 0) own.drawable.splice(k, 1); b.solo.delete(o);
+}
 function dropSolo(ctx, b, o, s) {
   const g = ctx.gfx, own = ctx.own, rm = (list, id) => { const k = list.indexOf(id); if (k >= 0) list.splice(k, 1); };
   g.destroyDrawable(s.d); rm(own.drawable, s.d); g.destroyInstance(s.I.mi); rm(own.mi, s.I.mi); g.destroyMesh(s.mesh); rm(own.mesh, s.mesh); b.solo.delete(o);

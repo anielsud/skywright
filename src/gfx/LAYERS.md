@@ -236,6 +236,10 @@ What each port learned, and what it left undone, is in [`layers/notes/`](layers/
 - [`hangar.md`](layers/notes/hangar.md): `hangar.globals`, `env.root`, `hangar.designGroup`, `hangar.stand`, `hangar.overlay`,
   `hangar.crew` (H1): layers in the `hangar` view (`ctx.hangar`), drawn on demand, a held part as part-table rows, lean
   programs written for the hangar (light per vertex, a CPU-made floor composite), the inventory against Classic.
+- [`effects.md`](layers/notes/effects.md): `fx.smoke`, `fx.fire`, `world.destruct.group`, `F.sonic.*`, `F.nav`, `F.hud`, `F.boatFx.mesh`, `F.streaks.lines` (P9): the
+  inventory of Classic's transient effects, particles from one spawn record moved in the vertex stage, debris records from the
+  simulation, break-up pieces drawn from the batch's own mesh, warm draws of programs used only in a crash, straight alpha
+  over 1 clamped before premultiplying.
 
 A new port adds its own notes file and one line here. A lesson every port needs goes in this guide instead.
 
