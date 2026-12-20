@@ -15,9 +15,9 @@ import { createGfx } from './gfx.js';
 import { Layers, BITS } from './layers.js';
 import './layers/index.js'; // (the layers' draw sides register themselves)
 
-export async function startCore(canvas, { antialias = true } = {}) {
+export async function startCore(canvas, { antialias = true, onDead = null } = {}) {
   const errors = [];
-  const gfx = await createGfx(canvas, { antialias, onError: (e) => { errors.push(e); console.warn(`render core: ${e.code} op 0x${e.op.toString(16)} #${e.record}: ${e.message}`); } });
+  const gfx = await createGfx(canvas, { antialias, onDead, onError: (e) => { errors.push(e); console.warn(`render core: ${e.code} op 0x${e.op.toString(16)} #${e.record}: ${e.message}`); } });
   /* (the view draws every layer bit. The vendored core counts with a view mask of 0xFF but leaves Filament's View at
      its default, bit 1 only, until a VIEW_LAYERS record: without this, a drawable on any other bit is counted in the
      stats and never drawn. Harmless once the core sets the mask at create) */
@@ -36,6 +36,7 @@ export class CoreLoop {
 
   frame(camera, globals = {}) {
     const g = this.gfx, c = this.canvas;
+    if (g.dead) return g.stats(); /* (a dead core: nothing is sent again, the layers are not run; mode.js reacts) */
     if (c.width !== this.w || c.height !== this.h) { this.w = c.width; this.h = c.height; g.viewport(this.w, this.h); }
     if (camera) g.camera(camera.matrixWorld.elements, camera.projectionMatrix.elements, camera.near, camera.far);
     const bg = globals.background?.isColor ? globals.background : globals.fog?.color ?? null;

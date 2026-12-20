@@ -21,10 +21,11 @@ PIN = """{ const F = __S.F, T = F.traffic, W = F.world, T3 = __S.THREE, cam = __
     (T.boats || []).forEach((b, i) => { b.userData.a = i * 0.8; b.userData.acc = 0; });
     const g = window.__gotoT || [0, 0, 0], k = Math.round(g[0]) - 1000, d = Math.abs(g[2]) || 60;
     const tgt = k === 1 ? T.flocks[3].c.clone() : k === 2 ? null : k === 3 ? T.balloons[0].position.clone().add(new T3.Vector3(0, 12, 0)) : k === 4 ? P.obj.position.clone() : k === 5 ? H.g.position.clone() : null;
-    if (k === 2) { T.updateBoats(0.3, null, null); }
-    const t2 = k === 2 ? T.boats[0].position.clone() : tgt;
+    const boats = !!T.boats?.length; /* (a place with no boats: canyon, Lauterbrunnen. Traffic.updateBoats iterates T.boats) */
+    if (k === 2 && boats) { T.updateBoats(0.3, null, null); }
+    const t2 = k === 2 ? (boats ? T.boats[0].position.clone() : null) : tgt;
     if (t2) { cam.position.copy(t2).add(new T3.Vector3(0.6, 0.25, 0.75).normalize().multiplyScalar(d)); cam.up.set(0, 1, 0); cam.lookAt(t2); cam.updateMatrixWorld(); }
-    if (k !== 2) T.updateBoats(0.3, null, cam.position);
+    if (k !== 2 && boats) T.updateBoats(0.3, null, cam.position);
     T.updateBirds(0.05, cam.position);
     const pin = (o, key) => { const f = o[key]; if (!f || f.__a377) return; const w = function (...a) { const q = performance.now; performance.now = () => 1300600; try { return f.apply(this, a); } finally { performance.now = q; } }; w.__a377 = true; o[key] = w; };
     for (const n of [P?.nav, H?.nav]) if (n?.points) pin(n.points, 'onBeforeRender');

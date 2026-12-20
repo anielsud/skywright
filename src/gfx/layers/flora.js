@@ -26,7 +26,7 @@
 // exposure) are the core's global slots (frameGlobals.js; the materials are SG_GLOBALS 1). Draw order: renderOrder FLORA_ORDER (100) as Classic: after the ground, before
 // the sky (orderOf3); the canopy's LATE + 0.05.
 import { registerLayer, ORDER, BITS, orderOf3 } from '../layers.js';
-import { SAMPLER } from '../gfx.js';
+import { SAMPLER, MAX_INSTANCES } from '../gfx.js';
 import { FOG } from '../../shaders.js';
 import { LOW_ANISO } from '../../aniso.js';
 import { LATE } from '../../drawOrder.js';
@@ -94,9 +94,9 @@ registerLayer({
       let st = S.vars.get(V);
       if (!st) { st = { mesh: vegMesh(S, ctx, V), mi: 0, d: 0, inst: 0, hi: null, ver: -1, cap: 0, n: -1, vis: null }; S.vars.set(V, st); }
       if (!st.mi) { st.mi = mkMi(S, ctx, V.rock ? S.mats.veg_low_rock : S.mats.veg_low, V.rock ? 'rock' : 'leaf'); st.d = ctx.drawable({ mesh: st.mesh, mi: st.mi, order: TREE_ORDER }); st.sway = V.model.sway || 0; }
-      if (st.hi !== m) { if (st.inst) { g.destroyInstances(st.inst); ctx.own.instances.splice(ctx.own.instances.indexOf(st.inst), 1); } st.hi = m; st.cap = m.instanceMatrix.count; st.rec = new Float32Array(st.cap * VT * 4); st.inst = ctx.instances({ drawable: st.d, mi: st.mi, capacity: st.cap, texels: VT, count: 0 }); st.ver = -1; st.n = -1; }
+      if (st.hi !== m) { if (st.inst) { g.destroyInstances(st.inst); ctx.own.instances.splice(ctx.own.instances.indexOf(st.inst), 1); } st.hi = m; st.cap = Math.min(m.instanceMatrix.count, MAX_INSTANCES); st.rec = new Float32Array(st.cap * VT * 4); st.inst = ctx.instances({ drawable: st.d, mi: st.mi, capacity: st.cap, texels: VT, count: 0 }); st.ver = -1; st.n = -1; }
       const ver = m.instanceMatrix.version;
-      if (ver !== st.ver) { st.ver = ver; const n = m.count; if (n) { g.instanceBounds(st.inst, vegRecords(st, m, n, V)); g.instanceData(st.inst, 0, n, VT, st.rec); S.uploads++; S.bytes += n * VT * 16; } if (n !== st.n) { g.instanceCount(st.inst, n); st.n = n; } }
+      if (ver !== st.ver) { st.ver = ver; const n = Math.min(m.count, st.cap); if (n) { g.instanceBounds(st.inst, vegRecords(st, m, n, V)); g.instanceData(st.inst, 0, n, VT, st.rec); S.uploads++; S.bytes += n * VT * 16; } if (n !== st.n) { g.instanceCount(st.inst, n); st.n = n; } }
       D.push(st.d); V1.push(on && m.visible && st.n > 0 && !S.hide?.models);
       g.setParam(st.mi, 'wind', 'float4', [FOG.uTime.value, st.sway, fl.loCut.value, fl.band.value]);
     }
@@ -171,12 +171,14 @@ const box = (x0, y0, z0, x1, y1, z1, e) => ({ center: [(x0 + x1) / 2, (y0 + y1) 
 // ---- the impostors: Low's two near forms from Flora's near buffer (updateNearImp), then a drawable per chunk
 const impRecords = (B, n, rec) => { const P = B.pos, D = B.data; for (let i = 0; i < n; i++) { const o = i * IT * 4; rec[o] = P[i * 4]; rec[o + 1] = P[i * 4 + 1]; rec[o + 2] = P[i * 4 + 2]; rec[o + 3] = P[i * 4 + 3]; rec[o + 4] = D[i * 2]; rec[o + 5] = D[i * 2 + 1]; rec[o + 6] = 0; rec[o + 7] = 0; } };
 // one impostor drawable's table from Flora's buffers B: made again when Flora swapped in a bigger buffer, rewritten when
-// Flora rewrote the arrays (their version), its count and box kept up
+// Flora rewrote the arrays (their version), its count and box kept up. At most MAX_INSTANCES (the core refuses a bigger
+// table: then the drawable would have none at all; #642 the canyon crash, the near buffer grew to 33,505 there): the
+// first MAX_INSTANCES of a bigger buffer are drawn, the rest not (STATUS.md open fault 1: split it over drawables)
 function impSet(S, ctx, st, B, n, ver, sphere) {
-  const g = ctx.gfx;
-  if (st.B !== B) { if (st.inst) { g.destroyInstances(st.inst); ctx.own.instances.splice(ctx.own.instances.indexOf(st.inst), 1); } st.B = B; st.rec = new Float32Array(B.cap * IT * 4); st.inst = ctx.instances({ drawable: st.d, mi: st.mi, capacity: B.cap, texels: IT, count: 0 }); st.ver = -1; st.n = -1; st.up = 0; st.r = null; }
+  const g = ctx.gfx, cap = Math.min(B.cap, MAX_INSTANCES); n = Math.min(n, cap);
+  if (st.B !== B) { if (st.inst) { g.destroyInstances(st.inst); ctx.own.instances.splice(ctx.own.instances.indexOf(st.inst), 1); } st.B = B; st.rec = new Float32Array(cap * IT * 4); st.inst = ctx.instances({ drawable: st.d, mi: st.mi, capacity: cap, texels: IT, count: 0 }); st.ver = -1; st.n = -1; st.up = 0; st.r = null; }
   if (ver !== st.ver || n > st.up) { /* (the arrays rewritten, or a count above what was sent: placeImpostors' far / near counts) */
-    st.ver = ver; const m = Math.max(n, B.g.instanceCount, B.g4 ? B.g4.instanceCount : 0);
+    st.ver = ver; const m = Math.min(cap, Math.max(n, B.g.instanceCount, B.g4 ? B.g4.instanceCount : 0));
     if (m > 0) { impRecords(B, m, st.rec); g.instanceData(st.inst, 0, m, IT, st.rec); S.uploads++; S.bytes += m * IT * 16; }
     st.up = m;
   }

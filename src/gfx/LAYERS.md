@@ -61,6 +61,11 @@ registerLayer({
   and the tunnel there is no `F`, so they are made per scene instead. When the flight ends or the scene changes,
   the layers are disposed. A layer whose `create` throws is marked `failed`, logged as a console error, and skipped.
   `Layers.report()` lists every layer's state.
+- **Send only what the core takes.** A record the core refuses is an error event and the object is not made, so a
+  layer that sends one goes on without it (and every record on that id is refused after). Keep within the limits in
+  `gfx/INTERFACE.md` section 5, e.g. at most `MAX_INSTANCES` (gfx.js, 32,767) instances per set: split more over
+  drawables or draw fewer. If the core ever dies (a trap or a Filament abort), the record trail in its report
+  (`core.dead.records`) names the layer that wrote each of the last 32 records (Layers tags them).
 - **Order.** `ORDER` maps the game's draw order (`src/drawOrder.js`, main.js `setOpaqueSort`) to core channels
   (`channel * 8 + priority`, lower draws first):
 

@@ -69,7 +69,7 @@ int opDrawableSetMi(const uint8_t* p, uint32_t size) {
             return fail(SG_E_VALUE, h.drawable, "DRAWABLE_SET_MI: material %u has no bound sampler '%s' for the instance rows", mi->material, s->samplerName.c_str());
         bindInstanceTexture(mi, *s);
         mi->instanceSet = d->instances; mi->instanceParam = param;
-        if (old) { old->instanceSet = 0; old->instanceParam = -1; }
+        if (old) releaseInstanceSampler(old, s->samplerName); /* (the old instance may be shared next: not with these rows, which die with the set) */
     }
     auto& rm = C->engine->getRenderableManager();
     rm.setMaterialInstanceAt(rm.getInstance(d->e), 0, mi->mi);

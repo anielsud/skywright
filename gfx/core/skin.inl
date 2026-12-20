@@ -124,6 +124,7 @@ int opSkinAttach(const uint8_t* p, uint32_t size) {
     Drawable* d = C->drawables.get(h.drawable);
     if (!d) return fail(SG_E_DEAD, h.drawable, "SKIN_ATTACH: drawable %u not live", h.drawable);
     Skin* s = nullptr;
+    if (h.skin && d->instances) return fail(SG_E_UNSUPPORTED, h.drawable, "SKIN_ATTACH: drawable %u has instances %u (skinned drawables are single, not instanced)", h.drawable, d->instances);
     if (h.skin) {
         s = gSkin.skins.get(h.skin);
         if (!s) return fail(SG_E_DEAD, h.drawable, "SKIN_ATTACH: skin %u not live", h.skin);
@@ -139,6 +140,8 @@ int opSkinAttach(const uint8_t* p, uint32_t size) {
     if (s) { s->refs++; gSkin.skinned++; }
     return SG_OK;
 }
+
+bool skinIsSkinned(uint32_t drawable) { return drawable < gSkin.drawableSkin.size() && gSkin.drawableSkin[drawable]; }
 
 /* destroyDrawable hook: release the drawable's skin */
 void skinOnDrawableDestroy(uint32_t drawable) {

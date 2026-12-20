@@ -49,8 +49,10 @@ RESTORE = """(() => { const m = window.__sweepSnap; if (!m) return 0; for (const
 CREW_BACK = """(() => { const m = window.__sweepSnap, r = __S.F.ac?.root; if (!m || !r) return 0; let n = 0; r.traverse((o) => { if (o.name === 'crew') { const v = m.get(o); if (v) { o.visible = v[0]; n++; } } }); return n; })()"""
 # New: frames until the core has drawn two since (a skipped frame shows the old state); the draws of the last
 DRAWN = """(async () => { const raf = () => new Promise((r) => requestAnimationFrame(r)), C = __S.gfx.core;
+  if (__S.gfx.fellBack) return { coreDead: __S.gfx.fellBack };
   if (__S.gfx.renderer !== 'new') { for (let i = 0; i < 3; i++) await raf(); const i = __S.renderer?.info?.render; return { calls: i?.calls ?? null, triangles: i?.triangles ?? null }; }
-  const f0 = C.stats?.frame ?? 0; for (let i = 0; i < 120 && (C.stats?.frame ?? 0) < f0 + 2; i++) await raf();
+  const f0 = C.stats?.frame ?? 0; for (let i = 0; i < 120 && !C.dead && (C.stats?.frame ?? 0) < f0 + 2; i++) await raf();
+  if (C.dead) return { coreDead: C.dead };
   const s = C.stats || {}; return { draws: s.draws, visible: s.visible, triangles: s.triangles, visibleTriangles: s.visibleTriangles, frame: s.frame, skipped: s.skipped }; })()"""
 
 SNAP, RESTORE, CREW_BACK, DRAWN = (x.replace('__S', S) for x in (SNAP, RESTORE, CREW_BACK, DRAWN))
@@ -142,7 +144,9 @@ async def run_side(cdp, origin, renderer, loc, plan, layers, a, out_dir, tag):
                 if shot in (ALL, 'F.ac.crew'):
                     await cdp.js(CREW_BACK)
                 inf = await cdp.js(f'{SHOW_ONLY}({json.dumps(want)}, null)', timeout=60)
+                parity.core_dead_check(inf, f'{loc} {tname} {pname} {shot}')
                 dr = await cdp.js(DRAWN, timeout=60)
+                parity.core_dead_check(dr, f'{loc} {tname} {pname} {shot}')
                 png = base64.b64decode((await cdp.send('Page.captureScreenshot', format='png'))['data'])
                 d = os.path.join(out_dir, loc, tname, pname); os.makedirs(d, exist_ok=True)
                 path = os.path.join(d, f'{shot}.{tag}.png'); open(path, 'wb').write(png)
@@ -193,7 +197,14 @@ async def main(a):
                     plan = lambda ls: {t: {p: ls + ([ALL] if len(ls) > 1 else []) for p in pnames} for t in times}
                 else:  # (--quick / --alone: all together, plus alone only the named layers or those whose files changed)
                     plan = lambda ls: {t: {p: [l for l in ls if alone_has(alone, l)] + [ALL] for p in pnames} for t in times}
-                rb, mb = await run_side(cdp, origin, 'new', loc, plan, layers, a, a.out, 'b')
+                try:
+                    rb, mb = await run_side(cdp, origin, 'new', loc, plan, layers, a, a.out, 'b')
+                except parity.CoreDead as e:  # (a dead core: this map stops here, failed, and the sweep goes on to the next)
+                    print(f'{loc}: FAIL {e}', flush=True)
+                    summary['per_map'][loc] = {'core_dead': str(e), 'seconds': round(time.time() - tm, 1)}
+                    summary['shots'].append({'map': loc, 'time': '', 'pose': '', 'shot': 'core', 'verdict': 'FAIL', 'pass': False, 'mad': None, 'over8': 0, 'core_dead': str(e)})
+                    json.dump(summary, open(os.path.join(a.out, 'sweep.json'), 'w'), indent=1)
+                    continue
                 layers = mb['layers']
                 ra, ma = await run_side(cdp, origin, 'classic', loc, plan, layers, a, a.out, 'a')
                 fails = {}

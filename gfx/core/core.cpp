@@ -309,6 +309,11 @@ int opMeshCreate(const uint8_t* p, uint32_t size) {
     for (uint32_t b = 0; b < h.bufferCount; b++)
         if (!bytes[b]) return fail(SG_E_VALUE, h.id, "buffer %u has no attributes", b);
 
+    /* bounds: finite, half extents >= 0 (Filament culls with them; NaN or infinite boxes cull wrongly or not at all) */
+    for (int k = 0; k < 3; k++)
+        if (!std::isfinite(h.aabbCenter[k]) || !std::isfinite(h.aabbHalf[k]) || !(h.aabbHalf[k] >= 0))
+            return fail(SG_E_VALUE, h.id, "MESH_CREATE: bounds center %g,%g,%g half %g,%g,%g (finite, half >= 0)", h.aabbCenter[0], h.aabbCenter[1], h.aabbCenter[2], h.aabbHalf[0], h.aabbHalf[1], h.aabbHalf[2]);
+
     m->vb = vb.build(*C->engine);
     m->ib = IndexBuffer::Builder().indexCount(h.indexCount)
         .bufferType(h.indexType == SG_INDEX_U32 ? IndexBuffer::IndexType::UINT : IndexBuffer::IndexType::USHORT)
@@ -839,6 +844,7 @@ int32_t sg_destroy(void) {
     frameStatsTeardown(e);  /* C2h: outstanding frame fences */
     c2DestroyViews(); /* C2: extra views, targets (they reference textures) */
     for (auto& mi : C->mis.v) if (mi.live) { e->destroy(mi.mi); mi = Mi{}; }
+    instancesTeardownBlank(e); /* (the blank rows texel: after the material instances that may hold it) */
     for (auto& m : C->materials.v) if (m.live) { e->destroy(m.m); m = Mat{}; }
 #ifndef SG_TEST_LEAK
     for (auto& t : C->textures.v) if (t.live) { e->destroy(t.t); c2TextureDestroyed(t); t = Tex{}; }

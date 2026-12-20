@@ -197,6 +197,32 @@ Rules:
 - Other events: `SG_EV_COMPILED` 0x0903 `{material, variants, frame, ms}` (section 6), `SG_EV_FRAME_DONE`
   0x0904 `{frame, latencyMs}` and `SG_EV_CONTEXT` 0x0905 `{state: 1 lost, 0 restored; frame}` (section 7).
   `gfx.js` passes them to `onEvent` and keeps the last 1000 in `gfx.events`. `SG_EV_READBACK` and `SG_EV_CAPS` (C2) are below.
+- **What the core checks, per record** (#642 audit; `gfx/test/malformed.html` sends each kind and checks the error
+  and that the core keeps drawing): every id against its table (0, >= `SG_MAX_ID`: `ID`; not live: `DEAD`; live
+  on a create: `LIVE`); every record's size against its op and counts (`RECORD`); packet framing before any
+  record applies (`PACKET`). `MESH_CREATE`: counts > 0, index type, primitive, buffer and attribute counts, each
+  attribute's slot, buffer, type, alignment and stride, every buffer used, bounds finite with half extents >= 0.
+  `MESH_DATA`: byte range inside the buffer (indices: inside `indexCount`), 4-byte offset, every index below
+  `vertexCount`. `DRAWABLE_CREATE` / `DRAW_RANGE`: offset + count inside the index count (64-bit sum), order
+  0-63. `XFORM_*`, `VISIBILITY`, `DRAW_ORDER`, `DRAW_LAYERS`, `DRAWABLE_SET_MI`: live drawables, order bits.
+  `TEXTURE_CREATE`: size, layers, levels against the device; `TEXTURE_DATA`: level, region inside that level,
+  byte length = region x format. `MI_PARAM`: bound parameter, type, count <= declared, size. `MI_TEXTURE`: a
+  bound sampler, a live sampleable texture of the sampler's kind, filtering the format allows. `INSTANCES_*`:
+  capacity 1-32,767, texels 1-64, rows inside capacity, count <= capacity, finite bounds. `SKIN_*`: bone count
+  1-256, bones inside it, finite matrices, bone attributes declared. `CAMERA`: finite matrices, 0 < near < far.
+  `VIEWPORT`, `TARGET_*`, `VIEW_*`, `READBACK`, `GLOBALS`: sizes, slots, rectangles inside their target.
+  Not checked (harmless to Filament): non-finite drawable or instance transforms, material parameter values.
+  Destroys are refused while something uses the object (`IN_USE`), so no Filament object is destroyed while
+  another holds it; the one internal exception, an instance set's table, is handled above (section 8).
+- **A dead core.** If a fault does get past these checks (a WebAssembly trap or a Filament abort), the call throws
+  out of the module into JavaScript and the module cannot be called again. `gfx.js` routes every call into the
+  module through one guard: the first throw marks the core dead (`gfx.dead`: `{message, frame, records: the last
+  32 records' ops and the layer that wrote each, tag}`), calls `onDead` once, and never calls into the module again
+  (sends drop their packet and return -1, `stats()` keeps the last numbers with `dead: true`). In the game
+  (`src/gfx/mode.js`, `src/main.js`): `core.dead`, a console error, an analytics event `render_core_dead`
+  (message, layer, frame, the last 12 records), the renderer setting put back to Classic, a one-line message and
+  the page restarted 4 s later; the next start says it switched back. The comparison tools (`parity.py`,
+  `parity_all.py`) stop at the first shot after a death (`CoreDead`) instead of waiting out every later shot.
 - **A refused destroy keeps its id.** `gfx.js` frees an id when it writes a destroy record; if the core answers
   that record with an error, `gfx.js` takes the id back, so it is never handed out while still live in the core.
 - `SG_EV_READBACK` 0x0902 (C2): `SgEvReadback` {request id, w, h, format (RGBA8 or RGBA32F), frameRequested,
@@ -461,7 +487,14 @@ keeping every upload in wasm memory, about doubling memory use, so it is not rec
   drawable may use it and that sampler cannot be rebound (`SG_E_IN_USE`). `INSTANCES_DATA` writes records
   `first … first+count-1` (a contiguous run: at most three sub-rectangle uploads). `INSTANCES_COUNT` sets the
   instances drawn (0 = no draw call) without recreating anything. `INSTANCES_DESTROY` returns the drawable to
-  one copy with the mesh's bounds; `DRAWABLE_DESTROY` is refused while it has instances.
+  one copy with the mesh's bounds; `DRAWABLE_DESTROY` is refused while it has instances. The material instance a
+  set leaves (destroyed, or moved by `DRAWABLE_SET_MI`) gets a core-owned blank texel in that sampler, never the
+  destroyed table: Filament resolves every sampler of an instance it draws with, and a freed texture there is a
+  failed postcondition that aborts the module (#642, the canyon crash: a set destroyed, its bigger replacement
+  refused, the drawable drawn on). That one copy reads a zero record, so it draws nothing. Skinned drawables are
+  not instanced: `INSTANCES_CREATE` on a skinned drawable and `SKIN_ATTACH` on an instanced one are refused
+  (`SG_E_UNSUPPORTED`). At most 32,767 instances per set (`gfx.js MAX_INSTANCES`): a layer with more must
+  split them over drawables or draw fewer, not send a capacity the core refuses.
   - **Culling**: one box per instanced drawable, given by the caller in `INSTANCES_CREATE` and updated with
     `INSTANCES_BOUNDS`, in the drawable's object space; it replaces the mesh's box (Filament culls a
     renderable by one box). Moving it off screen makes Filament drop the draw (checked). There is no

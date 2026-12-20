@@ -28,7 +28,7 @@ python3 tools/test/layercost.py --out /tmp/cost.json               # per-layer u
   round for a pose within 150 m of the last), the layers' preps 3-8 s (buildings, flora, traffic, crowd, layout, airport;
   each once per pose), then 44 shots at about 0.45 s each (restore, pins, show, two drawn frames, PNG). Per map: NYC
   12.3 min (12 pose visits a side), islands 4.6, Lauterbrunnen 7.3-7.9, canyon 19 min, of which ~13 min were shots
-  waiting out the 120-frame timeout after the core died there (open fault 2). Without that a full sweep is about
+  waiting out the 120-frame timeout after the core died there (fault 2, since fixed: canyon alone now 295 s, 264 of 264 shots pass). Without that a full sweep is about
   30 min: shots ~60%, preps ~20%, streaming ~15%, starts ~5%. Per-layer shots dominate, so the author's loop below
   cuts them first.
 - **Quick loop (`--quick`, ~2.5 min measured)**: NYC, noon, three poses (cruise, street, harbour), all together plus
@@ -50,7 +50,7 @@ every one also met them in the all-together shots wherever those passed.
 
 | Layer (Classic owner name) | Port | Low status | Alone, maps |
 |---|---|---|---|
-| `world.sky` | P5a | ported (not the planet below the horizon from high up) | nyc, islands, Lauterbrunnen, canyon (noon, until fault 2) |
+| `world.sky` | P5a | ported (not the planet below the horizon from high up) | all four |
 | `frame.globals` | P1 | ported (no drawables) | n/a |
 | `world.terrain`, `world.patch`, `world.detail`, `world.tiles.group`, `farfield` | P1 | ported | all four |
 | `world.layout.group` | P3 | partly: ground, streets, pavements, cliff chunks; not walls, railways, portals | all four (Lauterbrunnen after the cliff-group spec fix) |
@@ -62,7 +62,7 @@ every one also met them in the all-together shots wherever those passed.
 | `F.ac.root` | P6, P6b | partly: no cabin night lamps, landing-light beams, fighter HUD | all four |
 | `F.ac.crew`, `walker`, `world.crowd.group`, `world.crowd.fallers` | P7, P7b | ported (walker not in the sweep: needs the player out) | all four (crew, crowd, fallers) |
 | `traffic.cars`, `traffic.signals` | P8 | ported; draws far more than Classic (Draws) | all four |
-| `airport.ground`, `airport.lights`, `world.papi`, `world.rabbit` | P8 | ported; `airport.ground` throws at canyon (open fault 2) | nyc, islands, Lauterbrunnen |
+| `airport.ground`, `airport.lights`, `world.papi`, `world.rabbit` | P8 | ported (the canyon death blamed on `airport.ground` was flora's: fault 2, fixed) | all four |
 | `world.airportLOD`, `world.radar`, `world.beacon`, `world.sock`, `world.airfield.signs`, `airport.nameBoard`, `airport.fence` | P8b | ported (not the landside road) | nyc, islands, Lauterbrunnen |
 | `traffic.birds`, `traffic.boats`, `traffic.balloons`, `traffic.pattern`, `traffic.heli` | P8b | ported; their pin throws where there are no boats (open fault 3) | nyc, islands (pinned); unpinned elsewhere |
 | `dev.grid` | T1 | development aid (not in the sweep) | |
@@ -80,8 +80,8 @@ reported errors at that pose), then all together.
 | nyc | sunset | cruise | 42 / 0 / 1 (`world.towns.city`: fault 4) | 0.28 / 0.77 **fail** (fault 4; Classic against Classic 0.002) |
 | nyc | sunset | street, harbour, high, park, airfield | 43 / 0 / 0 each | 0.004-0.008 / ≤0.03 pass |
 | canyon | noon | airfield, low_out | 43 / 0 / 0 each | 0.020, 0.028 / ≤0.07 pass |
-| canyon | noon | high_far | 0 / 0 / 43 | 17.4 / 40.5 **fail**: the core died here (fault 2), every later canyon shot is its last frame |
-| canyon | sunset | airfield, low_out, high_far | 0 / 0 / 43 each | 95-108 **fail** (fault 2, not a picture fault) |
+| canyon | noon | high_far | 43 / 0 / 0 (was 0 / 0 / 43: the core died here, fault 2, fixed) | 0.014 / 0.026 pass |
+| canyon | sunset | airfield, low_out, high_far | 43 / 0 / 0 each (was 0 / 0 / 43: fault 2) | 0.002-0.010 / ≤0.014 pass |
 | islands | noon, sunset | airfield, lagoon, high_far | 43 / 0 / 0 each | 0.003-0.029 / ≤0.05 pass |
 | Lauterbrunnen | noon | airfield, falls | 43 / 0 / 0 each | 0.006, 0.079 / 0.05 pass |
 | Lauterbrunnen | noon | high_far | 0 / 42 / 1 (`world.flora.group` 0.72 / 0.74%: fault 1) | 0.006 / 0.02 pixels pass, core errors |
@@ -289,27 +289,35 @@ Fixed here (small and clearly correct):
 
 Open (not fixed here):
 
-1. **Impostor sets over 32,767 trees are refused by the core** (`flora.js impSet`). At Lauterbrunnen the near impostor
-   buffer (`Flora.nearImp.B`, to 700 m) reaches 40,720 instances: `INSTANCES_CREATE: capacity 40720 (1..32767)`, then
-   `INSTANCES_DATA / COUNT / BOUNDS: instances 20 not live` every frame, and the whole near-impostor band is missing
-   (the forested slope above the valley at the falls pose: 12.3 of 255 / 10.9% with `world.flora.group` alone, 0.65 /
-   2.7% all together; 0.57-0.72 / 0.7% at `high_far`). Fix: split a buffer over `ceil(cap / 32767)` instanced
-   drawables (each its own material instance and a box over its range), or keep Flora's near buffer under the limit
-   in New mode. Classic is unaffected (three has no such limit).
-2. **`airport.ground` kills the core at the canyon.** At the canyon's `high_far` pose (3 km north of the runway, 2.6 km
-out, looking back) the layer's update throws `memory access out of bounds` (a WebAssembly trap) and the layer is marked
-failed; from then on New's canvas keeps its last frame (every later canyon shot is that frame, and each waits out the
-120-frame timeout because `stats.frame` stops moving). Reproduced on `origin/main` (b94bb2000) with only
-`airport.ground`, `world.flora.group` and `world.sky` shown, so not this branch's doing. The same pose also logs the
-impostor overflow (fault 1: `capacity 36248`), so the trap may follow a refused `INSTANCES_CREATE` corrupting state, or
-be `airport.js`'s own call (its `stdParams` -> `kit.bind` -> `kit.tex` -> `gfx.flush` / `uploadImage` path is the only
-wasm entry in that update). To trace: run `parity_all.py --maps canyon --times noon --poses high_far --layers
-airport.ground --no-noise` with and without `world.flora.group`, and catch the throw's stack in `Layers.fail`. Not
-edited: `airport.js` belongs to the session porting the airport.
-3. **`tools/test/parity_layers/air_water.py`'s shot pin throws at a place with no boats** (canyon, Lauterbrunnen:
-   `Traffic.updateBoats`: `this.boats is not iterable`), so the air and water traffic is not pinned there. The sweep
-   records it (`pin_errors`) and goes on; the pin should skip `updateBoats` when `T.boats` is missing. Not edited: the
-   file belongs to the session porting the airport and traffic.
+1. **Impostor sets over 32,767 trees** (`flora.js impSet`). At Lauterbrunnen the near impostor buffer
+   (`Flora.nearImp.B`, to 700 m) reaches 40,720 instances, at the canyon's `high_far` 33,505-37,126. The core refuses
+   a set over 32,767 (`INSTANCES_CREATE: capacity 40720 (1..32767)`), and the whole near-impostor band went missing
+   (Lauterbrunnen falls pose: 12.3 of 255 / 10.9% with `world.flora.group` alone). Since the canyon-crash fix (fault 2
+   below) the layer never sends more than `MAX_INSTANCES` (gfx.js): the first 32,767 of a bigger buffer are drawn,
+   the rest not. Still open: draw all of them, by splitting a buffer over `ceil(cap / 32767)` instanced drawables
+   (each its own material instance and a box over its range), or keeping Flora's near buffer under the limit in New
+   mode. Classic is unaffected (three has no such limit).
+2. **Fixed (#642, canyon crash): the core died at the canyon, and not because of `airport.ground`.** The cause:
+   `flora.js` destroyed its near-impostor instance set when Flora swapped in a bigger buffer (33,505), the core
+   refused the replacement (over 32,767: fault 1), and the drawable, back to one copy, drew on with a material
+   instance whose rows sampler still held the destroyed set's texture. Filament resolves every sampler of an instance
+   it draws with, so that is a failed postcondition ("use-after-free of Handle ... tag=FTexture" in
+   `HandleAllocator::handleCast` from `GLDescriptorSet::bind`, seen with the debug core) and an abort of the whole
+   module; every later call ran on a dead module and trapped "memory access out of bounds". `airport.ground` was only
+   the first layer to call into the module (its texture flush) after the abort, so it was the one marked failed. It
+   shows at the canyon and not at NYC because there the near buffer first had a set under the limit, then outgrew it
+   (at Lauterbrunnen the first set was already over, so no set was ever made and nothing was freed). Fixed on both
+   sides: the core gives a material instance a blank rows texel when its set is destroyed or moved
+   (`DRAWABLE_SET_MI`), so no sampler ever holds a destroyed texture; flora.js keeps its sets within `MAX_INSTANCES`.
+   The core's record handlers were audited for the same class of fault (`gfx/INTERFACE.md` section 5 lists what each
+   checks; new: mesh bounds finite, camera finite, skins and instance sets exclusive); `gfx/test/malformed.html` sends
+   53 malformed records and the two crash cases. A dead core is now loud (INTERFACE.md section 5 "A dead core"):
+   detected on the call that faulted, reported (console, `render_core_dead` analytics event with the last records
+   and their layers), Classic from the next start with a one-line message and a restart, and the comparison tools stop
+   at once (`CoreDead`).
+3. **Fixed: `tools/test/parity_layers/air_water.py`'s shot pin threw at a place with no boats** (canyon, Lauterbrunnen:
+   `Traffic.updateBoats`: `this.boats is not iterable`). The pin now skips the boats where `T.boats` is empty, as
+   `Traffic.update` does.
 4. **The Midtown stacked tower** (`notes/buildings.md`): NYC cruise, `world.towns.city` 0.25-0.28 / 0.51-0.77%,
    Classic against Classic 0.003. Known since #661; the build side's duplicate coplanar walls are the real fix.
 5. **`traffic.cars` draws ~155 times where Classic draws 0-3**, and **`traffic.balloons` passes culling where Classic

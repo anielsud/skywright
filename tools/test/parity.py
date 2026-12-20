@@ -105,10 +105,11 @@ SHOW_ONLY = """(async (want, sky) => {
     const failed = Object.entries(rep).filter(([, r]) => r.failed); if (failed.length) out.failed = failed;
     out.coreErrors = __S.gfx.core.errors.length;
   }
+  const dead = __S.gfx.core?.dead || __S.gfx.fellBack; if (dead) out.coreDead = dead; /* (dead now, or died and the game restarted into Classic: main.js core.onDead) */
   out.owners = [...new Set(out.owners)]; out.shown = [...new Set(out.shown)]; /* ('misc_<type>': an unnamed owner; several share the name) */
   if (!document.getElementById('parity-css')) { const st = document.createElement('style'); st.id = 'parity-css'; st.textContent = '* { visibility: hidden !important; transition: none !important } canvas#c { visibility: visible !important }'; /* (transition: none: a HUD message mid-transition, style.css #h-center, kept its visibility for the shot) */ document.head.appendChild(st); }
   await new Promise((r) => { let n = 0; const f = () => (++n >= 6 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }); /* (a few frames drawn with it all in place) */
-  if (__S.gfx.renderer === 'new') { const C = __S.gfx.core, f0 = C.stats?.frame ?? 0; for (let i = 0; i < 120 && (C.stats?.frame ?? 0) < f0 + 2; i++) await new Promise((r) => requestAnimationFrame(r)); } /* (and two the core really drew: Filament skips frames when the GPU is behind, and the screen keeps the last one drawn) */
+  if (__S.gfx.renderer === 'new') { const C = __S.gfx.core, f0 = C.stats?.frame ?? 0; for (let i = 0; i < 120 && !C.dead && (C.stats?.frame ?? 0) < f0 + 2; i++) await new Promise((r) => requestAnimationFrame(r)); if (C.dead) out.coreDead = C.dead; } /* (and two the core really drew: Filament skips frames when the GPU is behind, and the screen keeps the last one drawn) */
   return out;
 })""".replace('__S', S).replace('__PARTS', PARTS_JS).replace('__OBJS', OBJS_JS)
 
@@ -126,10 +127,22 @@ async def launch(cdp, origin, renderer, tier):
     await cdp.send('Page.navigate', url=origin + '/icon.svg')
     await cdp.wait_for("document.readyState === 'complete'", 30, 'a page of the origin')
     await cdp.js(f"""(() => {{ const k = 'skywright.settings', s = JSON.parse(localStorage.getItem(k) || '{{}}');
-        Object.assign(s, {{ renderer: {json.dumps(renderer)}, quality: {json.dumps(tier)}, resolution: '1', smoothEdges: true, analytics: false }});
+        Object.assign(s, {{ renderer: {json.dumps(renderer)}, quality: {json.dumps(tier)}, resolution: '1', smoothEdges: true, analytics: false }}); delete s.rendererFellBack; /* (a core that died on an earlier launch: main.js's note of it) */
         s.v = Math.max(3, s.v || 0); /* (main.js moves a settings record without v onto quality Auto: say it is current) */
         localStorage.setItem(k, JSON.stringify(s)); return 1; }})()""")
     await cdp.send('Page.navigate', url=origin + '/')
+
+
+class CoreDead(RuntimeError):
+    """New mode's render core died (gfx.js: a WebAssembly trap or a failed Filament precondition): nothing it shows after
+    that is a picture of anything, so the comparison stops at once instead of waiting out every later shot."""
+
+
+def core_dead_check(inf, where):
+    d = (inf or {}).get('coreDead')
+    if d:
+        recs = ', '.join(r['op'] + (f" [{r['tag']}]" if r.get('tag') else '') for r in (d.get('records') or [])[-8:])
+        raise CoreDead(f"render core dead at {where}: {d.get('message')} (last records: {recs})")
 
 
 def compare(pa, pb, out_diff):
@@ -181,6 +194,7 @@ async def main(a):
                         for js in [SPECS[l]['shot'].replace('__S', S) for l in want if SPECS.get(l, {}).get('shot')] + ([a.js] if a.js else []):
                             await cdp.js(f'(() => {{ const __sky = {S}; {js}; return 1; }})()', timeout=60)
                         inf = await cdp.js(f'{SHOW_ONLY}({json.dumps(want)}, {json.dumps(None if a.sky == "none" else a.sky)})', timeout=60)
+                        core_dead_check(inf, f"{r['name']} ({side})")
                         shot = await cdp.send('Page.captureScreenshot', format='png')
                         png = base64.b64decode(shot['data'])
                         path = os.path.join(a.out, f"{r['name']}.{side}.png"); open(path, 'wb').write(png)

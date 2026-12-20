@@ -4,12 +4,15 @@
 # it recompiles the core's few files every time.
 #   OPT=-O3 (default) | -Oz.  FIL_BUILD_TYPE=Debug: -O0 -g against out/wasm-debug, output left in out/core-debug.
 #   SG_DEFS=-DSG_TEST_LEAK: test-only, skips destroying material instances at teardown (leak-report negative test).
+#   LINK_FLAGS='-sASSERTIONS=2 -sSAFE_HEAP=1': extra Emscripten link settings (with FIL_BUILD_TYPE=Debug: an
+#     out-of-bounds access caught where it happens, with a stack). Debug builds default to exactly that.
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
 source "$EMSDK/emsdk_env.sh" > /dev/null 2>&1
 OPT=${OPT:--O3}
 COPY=1; NDEF=-DNDEBUG   # (must match how the Filament libraries were built: some headers differ under NDEBUG)
-if [ "$FIL_BUILD_TYPE" = Debug ]; then OPT="-O0 -g"; COPY=0; NDEF=; fi   # (debug: stays in $CORE_OUT, vendor/ untouched)
+ASSERT=-sASSERTIONS=0
+if [ "$FIL_BUILD_TYPE" = Debug ]; then OPT="-O0 -g"; COPY=0; NDEF=; ASSERT=; LINK_FLAGS=${LINK_FLAGS:--sASSERTIONS=2 -sSAFE_HEAP=1}; fi   # (debug: stays in $CORE_OUT, vendor/ untouched)
 mkdir -p "$CORE_OUT"
 
 INC=(-I"$FIL_SRC/filament/include" -I"$FIL_SRC/filament/backend/include" -I"$FIL_SRC/libs/utils/include"
@@ -30,7 +33,7 @@ em++ $OPT -fno-rtti -fno-exceptions "$CORE_OUT/core.o" "$CORE_OUT/core_web.o" "$
   -sUSE_WEBGL2=1 -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sFULL_ES3=1 \
   -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB \
   -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createSkyGfx -sENVIRONMENT=web \
-  -sFILESYSTEM=0 -sEXIT_RUNTIME=0 -sASSERTIONS=0 \
+  -sFILESYSTEM=0 -sEXIT_RUNTIME=0 $ASSERT ${LINK_FLAGS:-} \
   -sEXPORTED_FUNCTIONS="$EXPORTS" -sEXPORTED_RUNTIME_METHODS='["HEAPU8","UTF8ToString","stringToUTF8","lengthBytesUTF8"]' \
   -o "$CORE_OUT/skygfx.js"
 

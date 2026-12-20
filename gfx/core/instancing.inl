@@ -40,6 +40,28 @@ void bindInstanceTexture(Mi* mi, Instances const& s) {
     mi->mi->setParameter(s.samplerName.c_str(), s.samplerName.size(), s.tex, smp);
 }
 
+/* A material instance must never keep a destroyed texture in a sampler: Filament resolves every sampler of a material
+   instance when it draws with it, and a freed texture handle is a failed postcondition there (HandleAllocator::handleCast
+   "use-after-free of Handle ... tag=FTexture", from GLDescriptorSet::bind), which aborts the whole module (#642: the
+   canyon crash: flora.js destroyed an impostor set, its bigger replacement was refused, and the drawable, back to one
+   copy, drew with the freed rows). So when an instance set is destroyed or moves to another material instance, the
+   material instance it leaves gets this: one RGBA32F texel of zeros, a record that draws nothing (a zero matrix). */
+Texture* gInstanceBlank = nullptr;
+void releaseInstanceSampler(Mi* mi, std::string const& samplerName) {
+    if (!mi || !mi->live) return;
+    if (!gInstanceBlank) {
+        gInstanceBlank = Texture::Builder().width(1).height(1).levels(1).format(Texture::InternalFormat::RGBA32F)
+            .sampler(Texture::Sampler::SAMPLER_2D).build(*C->engine);
+        gInstanceBlank->setImage(*C->engine, 0, Texture::PixelBufferDescriptor(calloc(16, 1), 16, Texture::Format::RGBA, Texture::Type::FLOAT, freeCb));
+    }
+    TextureSampler smp(TextureSampler::MinFilter::NEAREST, TextureSampler::MagFilter::NEAREST);
+    mi->mi->setParameter(samplerName.c_str(), samplerName.size(), gInstanceBlank, smp);
+    mi->instanceSet = 0; mi->instanceParam = -1;
+}
+/* sg_destroy, after the material instances */
+void instancesTeardownBlank(Engine* e) { if (gInstanceBlank) e->destroy(gInstanceBlank); gInstanceBlank = nullptr; }
+bool skinIsSkinned(uint32_t drawable); /* skin.inl */
+
 int opInstancesCreate(const uint8_t* p, uint32_t size) {
     SgInstancesCreate h; if (size != sizeof h) return fail(SG_E_RECORD, 0, "INSTANCES_CREATE: size %u", size); memcpy(&h, p, sizeof h);
     Instances* s = gInstances.slotFor(h.id);
@@ -48,6 +70,7 @@ int opInstancesCreate(const uint8_t* p, uint32_t size) {
     Drawable* d = C->drawables.get(h.drawable);
     if (!d) return fail(SG_E_DEAD, h.id, "INSTANCES_CREATE: drawable %u not live", h.drawable);
     if (d->instances) return fail(SG_E_LIVE, h.id, "INSTANCES_CREATE: drawable %u already has instances %u", h.drawable, d->instances);
+    if (skinIsSkinned(h.drawable)) return fail(SG_E_UNSUPPORTED, h.id, "INSTANCES_CREATE: drawable %u is skinned (skinned drawables are single, not instanced)", h.drawable);
     if (!h.capacity || h.capacity > 32767) return fail(SG_E_VALUE, h.id, "INSTANCES_CREATE: capacity %u (1..32767)", h.capacity);
     if (!h.texels || h.texels > 64) return fail(SG_E_VALUE, h.id, "INSTANCES_CREATE: %u texels per row (1..64)", h.texels);
     if (h.count > h.capacity) return fail(SG_E_VALUE, h.id, "INSTANCES_CREATE: count %u > capacity %u", h.count, h.capacity);
@@ -135,15 +158,15 @@ int opInstancesBounds(const uint8_t* p, uint32_t size) {
     return SG_OK;
 }
 
-/* the drawable goes back to one copy with its mesh's bounds; its material instance is free to share again
-   (the sampler keeps pointing at the destroyed texture until the caller binds another: it is not drawn with it) */
+/* the drawable goes back to one copy with its mesh's bounds; its material instance is free to share again, its rows
+   sampler on the blank texel (releaseInstanceSampler: never on the destroyed texture) */
 void destroyInstances(uint32_t id, Instances* s) {
     Drawable& d = C->drawables.v[s->drawable];
     auto& rm = C->engine->getRenderableManager(); auto ri = rm.getInstance(d.e);
     rm.setInstanceCount(ri, 1);
     if (Mesh* m = C->meshes.get(d.mesh)) rm.setAxisAlignedBoundingBox(ri, m->aabb);
     d.instances = 0;
-    if (Mi* mi = C->mis.get(d.mi)) if (mi->instanceSet == id) { mi->instanceSet = 0; mi->instanceParam = -1; }
+    if (Mi* mi = C->mis.get(d.mi)) if (mi->instanceSet == id) releaseInstanceSampler(mi, s->samplerName); /* (before the texture goes) */
     C->engine->destroy(s->tex);
     *s = Instances{};
 }
