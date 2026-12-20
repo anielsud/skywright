@@ -438,6 +438,15 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
         return { on: !!u[0], cands: u[1], occluders: u[2], corners: u[3], pixels: u[4], tested: u[5], hidden: u[6], ids, hid };
       } finally { M._free(ptr); }
     },
+    /* the last drawn frame's ranked near-first order (DRAW_BOX cull + near first; checks, diagnostics; not per frame):
+       { ranked, slots, overflow, ids, slot } nearest first */
+    rankInfo(cap = 8192) {
+      if (dead) return null;
+      const ptr = M._malloc(4 * (2 * cap + 4)); try { const n = call(() => M._sg_rank_info(ptr, 2 * cap + 4)) >>> 0, u = new Uint32Array(M.HEAPU8.buffer, ptr, 4 + 2 * n);
+        const ids = [], slot = []; for (let i = 0; i < n; i++) { ids.push(u[4 + 2 * i]); slot.push(u[5 + 2 * i]); }
+        return { ranked: u[0], slots: u[1], overflow: u[2], ids, slot };
+      } finally { M._free(ptr); }
+    },
     /* ---- submission ---- */
     flush() { return send((p, n) => M._sg_submit(p, n)); },
     frame() { return send((p, n) => M._sg_frame(p, n)); },

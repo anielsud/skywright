@@ -129,6 +129,7 @@ struct Drawable {
     uint8_t boxFlags = 0;           /* DRAW_BOX flags, 0 = no box */
     uint32_t boxIndex = 0;          /* its place in gBoxed while it has a box */
     float box[6] = {};              /* DRAW_BOX: world min, max */
+    bool ownCulling = true;         /* DRAW_BOX ranked: its Filament culling while the core ranks it (drawbox.inl) */
     bool occluded = false;          /* OCC_*: behind the city's occluders this frame (occlusion.inl) */
     bool occTested = false, occLive = false; /* OCC_DRAW: has bounds; OCC_LIVE: its occluders count */
     uint32_t occIndex = 0;          /* its place in the occlusion's tested list */
@@ -908,6 +909,7 @@ int32_t sg_frame(const uint8_t* packet, uint32_t bytes) {
     auto t1 = std::chrono::steady_clock::now(); /* C2h */
     drawBoxFrame(); /* #642: DRAW_BOX culling and near-first priorities from this frame's camera */
     occFrame();     /* #642: the city's occlusion, after the frustum test (occlusion.inl) */
+    drawBoxRank();  /* #642: the ranked near-first order of what is drawn (drawbox.inl) */
     countStats();
     frameStatsCull(); /* C2h */
     C->stats.rendered = 0;
@@ -939,6 +941,15 @@ uint32_t sg_occ_info(uint32_t* out, uint32_t cap) {
     memcpy(out + 8, O.last.data(), 4ull * n);
     return n;
 } /* G1: frame_policy.inl */
+
+uint32_t sg_rank_info(uint32_t* out, uint32_t cap) {
+    if (!out || cap < 4) return 0;
+    if (!C) { memset(out, 0, 16); return 0; }
+    const uint32_t n = (uint32_t)std::min<size_t>(gRankLast.size() / 2, (cap - 4) / 2);
+    out[0] = gRankInfo.ranked; out[1] = gRankInfo.slots; out[2] = gRankInfo.overflow; out[3] = n;
+    memcpy(out + 4, gRankLast.data(), 8ull * n);
+    return n;
+}
 
 void sg_stats(SgStats* out) { if (out) { if (C) { statsOnRead(); /* C2h */ *out = C->stats; } else *out = SgStats{}; } }
 

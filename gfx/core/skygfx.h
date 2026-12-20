@@ -358,8 +358,13 @@ typedef struct SgDrawLayers { uint32_t drawable; uint32_t layers; } SgDrawLayers
    a world-space box round what the drawable draws now (its draw range, or all its instances), min then max, kept until
    the next DRAW_BOX. Every frame, after the packet and before the frame's stats:
      SG_BOX_CULL        outside view 1's frustum: not drawn and not counted, as if hidden (its VISIBILITY unchanged);
-     SG_BOX_NEAR_FIRST  its priority (order bits 0-2) from the camera's distance r to the box: 0 inside it (r < 1 m), else
-                        min(7, 1 + floor(log2(1 + r / 64))); without it, the priority DRAWABLE_CREATE / DRAW_ORDER gave.
+     SG_BOX_NEAR_FIRST  drawn nearest first. With SG_BOX_CULL (ranked): every shown such drawable sorted by the camera's
+                        distance to the nearest point of its box (ties: to its centre, then the box), equal boxes in one
+                        slot, drawn in slot order (the core sets the priority 0-6, interleaved in 0 with the channel's
+                        other drawables by depth, and a stand-in Filament box for the depth bucket, Filament's culling off while ranked:
+                        drawbox.inl). Without SG_BOX_CULL (rings): its priority (order bits 0-2) from the camera's distance
+                        r to the box: 0 inside it (r < 1 m), else min(7, 1 + floor(log2(1 + r / 64))). Without the flag,
+                        the priority DRAWABLE_CREATE / DRAW_ORDER gave.
    flags 0 takes the box away. */
 #define SG_BOX_CULL       1u
 #define SG_BOX_NEAR_FIRST 2u
@@ -553,6 +558,10 @@ uint32_t sg_version(void);
    corners, pixels written, drawables tested, hidden, n; then n words (drawable id | SG_VISIBLE when it was occluded),
    at most cap - 8 of them. Returns n. */
 uint32_t sg_occ_info(uint32_t* out, uint32_t cap);
+/* (#642 city order) The last drawn frame's ranked near-first order (DRAW_BOX with SG_BOX_CULL | SG_BOX_NEAR_FIRST), for
+   checks and diagnostics: out[0..3] = drawables ranked, slots used, ranked past the last slot, n; then n pairs (drawable
+   id, slot) nearest first, at most (cap - 4) / 2 of them. Returns n. */
+uint32_t sg_rank_info(uint32_t* out, uint32_t cap);
 
 #if defined(__EMSCRIPTEN__)
 /* Web only: make a WebGL 2 context on the canvas matching the CSS selector, then sg_create.

@@ -717,3 +717,34 @@ route 2 s 29% (0.47 / 1.59); city fragments -0.7% / +5.5% / +1.8% of before (Fil
 material, so a record's halves no longer draw together). Inferred tablet saving by day (bench ms x screens): A ~10 ms,
 B ~9, route 2 s ~11; at night only `_pl` on the plain share (unmeasured, the bench's by-day plain gap is ~7 ms a screen).
 Tablet-pending.
+
+### The city's draw order, ranked (#642 city order, 2026-12-20)
+
+`tools/gfx/fragcount.py` (Mac, 1920x934 canvas, NYC Low, city loaded) at A, B and the route at 2, 8 and 40 s (C, D, E;
+`--route-times C=2,D=8,E=40`). Fragments per screen pixel; city = every building_low output, plain half included; waste
+= city fragments shaded and later covered (what a depth pre-pass would save):
+
+| pose | all before | all now | city before | city now | city owned | city waste now | of it, the camera's own cell |
+|---|---|---|---|---|---|---|---|
+| A | 1.767 | 1.747 | 1.348 | 1.338 | 0.72 | 0.62 | 0.42 (+0.04 its plain half) |
+| B | 1.638 | 1.588 | 1.498 | 1.449 | 0.87 | 0.57 | 0.56 |
+| C | 2.179 | 2.159 | 2.043 | 2.024 | 0.89 | 1.13 | 1.10 |
+| D | 1.800 | 1.779 | 1.617 | 1.599 | 0.87 | 0.73 | 0.66 (+0.04) |
+| E | 2.007 | 1.993 | 1.885 | 1.871 | 0.93 | 0.94 | 0.81 (+0.07) |
+
+- **Where the overdraw is:** inside one drawable, the tall group's cell (~500 m square, 2.7-7.4k triangles) the
+  camera is in: its own triangles drawn far before near. Per kind (the per-draw counts matched to the core's order,
+  `sg_rank_info`): near cells 0.54-1.11 screens of waste, far sets 0-0.04, skyline blocks 0-0.03, low tiles and roof
+  furniture under 0.01, the ground 0.003-0.008. No order of whole drawables reaches it: an exact nearest-point order of
+  every drawable (the oracle, now the default) saved 0.01-0.05 screens.
+- **Changed:** the core ranks the city's drawables every frame by the camera's distance to each box's nearest point
+  (`DRAW_BOX` cull + near first, `gfx/core/drawbox.inl`), both halves of a record in one slot, using priority 0-6 x 120
+  Z buckets (a stand-in Filament box per drawable sets its bucket; Filament's culling off for them, the core's box test
+  culls). The rings stay for near first without cull. `order.html` checks it (fails on the old core).
+- **Headroom left: the camera's cell, 0.4-1.1 screens of facade** (~7-20 ms by day on the tablet at 18 ms a screen,
+  inferred). Options: split the near cells into smaller ranges each with a box (build side: a cell's buildings are
+  already runs), or a depth pre-pass for the city: saves exactly the waste column, costs the city's triangles twice
+  (B: +0.50M, A: +0.51M) and the city's fragments again depth-only (1.3-2.0 screens of no-colour fragments). Not built;
+  both need a tablet timing.
+- Not back to before #686 at B (1.449 against 1.43, A 1.338 against 1.31-1.33): the split reordered the cell's own
+  triangles (plain first), which only a change inside the cell can undo.

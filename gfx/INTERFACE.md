@@ -31,6 +31,7 @@ no-op (Filament maps no buffer on Emscripten).
 | `sg_events(out, cap)` | Drains pending events (errors, compiles, frame done, context, readbacks, caps) as a record stream. If the first pending event alone is larger than `cap` (a big readback) it copies nothing and returns `0x80000000 \| size`; call again with a buffer that large (`gfx.js` does) | IMPL |
 | `sg_last_error()` | Message of the most recent error | IMPL |
 | `sg_occ_info(out, cap)` | The last frame's occlusion pass (#642, `OCC_*`): out[0..7] = on, candidates, occluders drawn, corners, pixels, drawables tested, occluded, n; then n words (drawable id, bit 31 = occluded). Returns n. For checks and diagnostics, not per frame | IMPL (`order.html`) |
+| `sg_rank_info(out, cap)` | The last drawn frame's ranked near-first order (#642 city order, `DRAW_BOX` cull + near first): out[0..3] = ranked, slots used, ranked past the last slot, n; then n pairs (drawable id, slot), nearest first. Returns n. For checks and diagnostics, not per frame | IMPL (`order.html`) |
 | `sg_destroy()` / `sg_web_destroy()` | Full teardown in dependency order, then `Engine::destroy`; the web form also releases the context | IMPL |
 | (internal) `sg_platform_*` | `sg_platform.h`: the platform layer tells the core about context loss and gives it a program counter and a GPU timer. Not exported to JS, not part of the game's interface | IMPL (web) |
 | `sg_version()` | `SG_VERSION` (1) | IMPL |
@@ -380,8 +381,14 @@ keeping every upload in wasm memory, about doubling memory use, so it is not rec
 - **Culling and near-first order by the core** (`DRAW_BOX`, `gfx/core/drawbox.inl`, #642). A layer sends a drawable's
   world box once (and again when it changes); every frame, after the packet and before the stats, the core tests it
   against view 1's frustum (`SG_BOX_CULL`: outside, it is treated exactly as hidden, out of the scene and not counted,
-  while its `VISIBILITY` state is kept) and, with `SG_BOX_NEAR_FIRST`, sets its priority from the camera's distance r
-  to the box: 0 inside it (r < 1 m), else min(7, 1 + floor(log2(1 + r / 64))); without the flag the priority
+  while its `VISIBILITY` state is kept). `SG_BOX_NEAR_FIRST` with `SG_BOX_CULL` (**ranked**, #642 city order): after the
+  occlusion pass every shown such drawable is sorted by the camera's distance to the nearest point of its box (ties: to
+  its centre, then the box), equal boxes in one slot (a building record's two halves), and drawn in that order (the first 120 slots in priority 0, interleaved by depth with the channel's other
+  drawables, from 10 m): the core sets priority slot / 120 (0-6) and a stand-in Filament box of no size whose depth
+  puts it in Z bucket slot % 120 (two buckets an octave from 8 m), with Filament's culling off while ranked (the box test
+  does it) and its own box, culling and priority back when the flag goes. Equal boxes then order by material (Filament).
+  `sg_rank_info` reads the last frame's order. `SG_BOX_NEAR_FIRST` alone (**rings**): its priority from the camera's
+  distance r to the box: 0 inside it (r < 1 m), else min(7, 1 + floor(log2(1 + r / 64))); without the flag the priority
   `DRAWABLE_CREATE` / `DRAW_ORDER` gave. This is what the buildings layer did per drawable in JavaScript each frame
   (`src/gfx/layers/buildings.js`, ~3,900 drawables). Flags 0 take the box away. A tighter box than the mesh's helps:
   Filament culls only by the mesh's own box.
