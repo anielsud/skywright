@@ -4,7 +4,7 @@
 // mountain lakes and rivers above the World's water level. (Generated towns, towns.js, went with the generated valley.)
 import * as THREE from 'three';
 import { FB } from './frameBudget.js';
-import { Builder, buildingMaterial, buildingDepthMaterial, C, TIER, tierCells, facade, linHex, updateBuildingLights, useSolid } from './buildings.js';
+import { Builder, buildingMaterial, buildingDepthMaterial, C, TIER, tierCells, facade, linHex, updateBuildingLights, useSolid, TOWN_FAR } from './buildings.js';
 import { toLocal } from './realworld.js';
 import { mulberry32, smoothstep } from './noise.js';
 import { CityScenery } from './realCity.js';
@@ -409,7 +409,7 @@ export class RealScenery {
     let c = this.chunks.get(k);
     if (!c) {
       this.chunks.set(k, (c = { B: new Builder(), n: 0, x: 0, z: 0 }));
-      c.B.leanCut = CORE_CITY && FACADE_CUT.on; /* (New mode: composed walls written as plain pieces, Builder.cutWall; the layer: src/gfx/layers/towns.js) */
+      c.B.leanCut = CORE_CITY && FACADE_CUT.on; c.B.lvFar = c.B.leanCut && TOWN_FAR.on; /* (#642 vehicles rest: the walls' far level, Builder.cutWall) */ /* (New mode: composed walls written as plain pieces, Builder.cutWall; the layer: src/gfx/layers/towns.js) */
       // High / Ultra: gutters and downpipes (fine 2: no window sills), written into the same builder (so each building's vertices
       // stay one contiguous run for destruction.js, and no extra draw call)
       if (this.w.qBase === 'high') { c.B.det = c.B; c.B.fine = 2; }

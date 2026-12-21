@@ -150,18 +150,40 @@ Parity pins: [`tools/test/parity_layers/vehicle.py`](../../../../tools/test/pari
   program"). Per batch (and per mesh drawn by itself in the hangar's way), `leanKind` picks:
   - `vehicle_lean_grime` for a panelled skin (its one panel map as AO, roughness and bump; `_skin` if its grime is 0),
     `vehicle_lean_cc` / `_px` for a plain part with / without clearcoat, `vehicle_lean_glass` for a canopy;
+  - (#642 vehicles rest) `_grime_w` / `_skin_w` / `_e1_w`-`_e3_w` for an airliner's skin with its window map (one read
+    more, its own uv: the bake's second uv set); `_skin` for a tyre (its roughness and bump map, no skin hook: skinK 0);
+    `_skin_r` for a bump map and a roughness map of its own (world.js M.paint: the boats, the helicopter, struts);
+    `_rmap` for brushed metal (a roughness map alone); `_decal` for a decal mesh (soot, walkway, wear: blended, its map
+    or alpha map); a palette material (map, roughness and metalness maps of a few texels, read nearest: the parked
+    planes' kit strip) as `_px` / `_cc` with its texels baked per vertex. acBatch.js's neutral 1x1 maps count as none,
+    and a sheen whose colour is black (the bikes' satin car paint: three adds nothing for it) as no sheen;
   - a liveried skin's triangles split by the bake: plain ones (one paint colour, baked per vertex) on the skin's program,
     edge ones (a band's edge, a checker line, a flame or a decal crosses them) on `_e1` / `_e2` / `_e3` by how many of the
     part's layers vary over them, after two levels of subdivision of their edges longer than 6 cm (position-keyed, both
     sides of a seam split alike: no T-junction);
-  - **fallback triangles** stay on today's program from today's mesh: more than 3 varying layers, a vertex colour that is
-    not grey under an edge, or inside the cabin (a non-default cabin light or sun: the cockpit's walls and floor);
-  - **today's programs** for the rest: relief (cockpit tubs, seats, boats' decks), nav lights, sheen (the satin car and
-    bike paint: the bikes' liveried skins), maps other than the skin's panel map (instrument panels, tyres, brushed metal,
-    decal meshes), unlit materials, additive flames, clipped struts; in flight any evicted, swapped or broken-off part.
-  - In flight today's mesh and drawables are made too and hidden: the heat glow past Mach 1 (`uHeatC > 150`) switches a
-    batch back to them for as long as it lasts; the break-up pieces draw from them; `LEAN.on = false` (the diagnostics'
-    'A / B vehicle today's programs') rebuilds the vehicle on them alone.
+  - an edge triangle more than 3 layers cross (the bikes' merged skins, 4-6 layers) is split further, up to `LEAN.many`
+    (2) more levels of its own edges, until at most 3 cross each child; a child still crossed by more takes `_e3` with its
+    first 3 (vehicleStats lean.trimTris: none on the stock vehicles);
+  - **fallback triangles** stay on today's program: a vertex colour that is not grey under an edge, inside the cabin (a
+    non-default cabin light or sun: the cockpit's walls and floor), or more than 3 layers on a triangle never split;
+    since #642 vehicles rest from a mesh of only their own vertices (compactTo);
+  - **today's programs** for the rest: relief (cockpit tubs, seats, boats' decks and vinyl), sheen with a colour (the
+    boats' vinyl, upholstery), the instrument panels' atlas (map + emissive + roughness maps), unlit materials (dials,
+    nav-light lenses: MeshBasicMaterial), nav lights, additive flames, clipped struts; in flight any evicted, swapped or
+    scorched part (laid out by itself).
+  - (#642 vehicles rest) In flight today's whole mesh is no longer kept: the heat glow past Mach 1 is the lean family's
+    own pass (`vehicle_lean_heat`: blended over the batch's lean triangles, the paint dimmed by the glow's share and the
+    glow added, shown only while `uHeatC > 150`), and a break-up piece draws its part's runs in the lean lists
+    (`leanPiece`: the bake's runs per range), its fallback triangles from their mesh. `LEAN.on = false` (the diagnostics'
+    'A / B vehicle today's programs') still rebuilds the vehicle on today's programs alone (a rebuild: cheap to keep).
+  - **Other layers' vehicles** (#642 vehicles rest, `leanOther`): the parked planes (airportArea.js parkedBuild: each
+    plane a cull piece, with a second distance level by the core where its meshes allow one (`PARKED_LV`: each part
+    simplified to within 5 cm, drawn past 100 m; the stock parked planes' merged meshes are unindexed, so none is made
+    today); past 800 m the stand-ins as before; no subdivision of their edge triangles (a merged skin grew ten-fold under
+    it), their many-layer triangles fallback), the windsock's pole and the
+    sites' vehicle meshes (the marina's moored boats, the rocket: vehItem), the traffic's boats (one level chosen per
+    frame by the nearest boat), the pattern plane, the helicopter and the balloons (each mesh its level by its distance:
+    `TRAFFIC_LV`). Their paint is baked once at build; they never repaint.
   - The chase view's level (#707) is classified on its own: each simplified triangle is plain or edge by its own corners,
     so a stripe crossing a merged triangle goes per pixel there too.
   - The hangar's batches bake after the build, a batch a frame (`leanStep`): an edit shows at once on today's programs and

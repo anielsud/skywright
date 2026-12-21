@@ -256,6 +256,17 @@ async function main() {
   check('DRAW_PARTS levels: within / beyond the same near draw each piece once (all near: the within drawable; all far: the beyond one); near 0 or with far refused',
     lv0.o === "true,true,true" && lv0.c === "false,false,false" && lv0.ci.drawables === 2 && lv0.ci.levelTris === 6 && lv1.o === "false,false,false" && lv1.c === "true,true,true" && lv1.ci.levelTris === 6 && lerr === 2, { lv0, lv1, lerr });
   gfx.destroyDrawable(lw); gfx.destroyDrawable(lb); await draw(gfx);
+  /* 5f. levels by part in one drawable (#642 vehicles rest: SG_PARTS_LEVELS, the towns' far walls): the pieces' own levels (0 any
+     distance, 1 within the level distance, 2 beyond it), as cull pieces and as SG_PARTS_FAR's near split and cull pieces */
+  const ld = gfx.createDrawable({ mesh: pMesh, mi: pMi, order: 8 }), lP = cParts.map((q, k) => ({ ...q, level: k }));
+  const lpAt = async (D, o) => { gfx.drawParts(ld, lP, o.far ? 1000 : 0, { ...o, levels: D }); await draw(gfx); return { o: lit(PX.map((x) => at(x, PY)), orange).join(), ci: gfx.cullInfo() }; };
+  const lp0 = await lpAt(1e6, { cull: true }), lp1 = await lpAt(0.001, { cull: true });
+  gfx.drawBox(ld, [-12.8, PY - 0.8, -30, -7.2, PY + 0.8, 0.5], { nearFirst: true });
+  const lp2 = await lpAt(1e6, { far: true }), lp3 = await lpAt(0.001, { far: true });
+  const ePv = gfx.errors.length; gfx.drawParts(ld, lP, 0, { cull: true, level: 'within', levels: 5 }); await draw(gfx); const lverr = gfx.errors.length - ePv; gfx.errors.length = ePv;
+  check('DRAW_PARTS levels by part: within the level distance a piece of level 0 and 1 drawn, beyond it 0 and 2; as cull pieces and as the far split; with WITHIN refused',
+    lp0.o === 'true,true,false' && lp1.o === 'true,false,true' && lp0.ci.levelTris === 2 && lp1.ci.levelTris === 2 && lp2.o === 'true,true,false' && lp3.o === 'true,false,true' && lverr === 1, { lp0, lp1, lp2, lp3, lverr });
+  gfx.destroyDrawable(ld); await draw(gfx);
   /* 5d. SG_PARTS_FAR (#642 cull2): a ranked drawable's parts are the near split's within near m, cull pieces past it (their runs ranked) */
   const fd = gfx.createDrawable({ mesh: pMesh, mi: pMi, order: 8 });
   gfx.drawBox(fd, [-12.8, PY - 0.8, -30, -7.2, PY + 0.8, 0.5], { nearFirst: true });

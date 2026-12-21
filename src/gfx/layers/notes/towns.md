@@ -86,3 +86,18 @@ poses [`towns_poses.json`](../../../../tools/test/parity_layers/towns_poses.json
   negative there (#642 facade detail: before, v ran from 0 at the wall's foot and the plinth's texture was stretched); another
   ground code still runs linearly from the foot (Classic holds v at 0 below the datum: a row there would cost +10% vertices).
 - A rail triangle across a layout chunk's edge is kept or dropped whole (Classic clips per pixel).
+
+## The walls' far level (#642 vehicles rest)
+
+- `Builder.cutWall` (src/buildings.js, New mode only: `lvFar`, set by realBuildings.js chunk with `leanCut`) writes each
+  wall it cuts into more than one piece once more whole: one quad, the upper code from the foot to the top, the
+  building's colour (as the city's far walls, cityBuild.js FAR_WALLS). The pieces' index ranges and the quad's go in
+  `geometry.userData.lv` (near, far). Classic never sets it: its picture is unchanged.
+- `piecesOf` orders each tile's triangles shared / near / far (per kind: main and cut-out cells) and gives each part its
+  level and the tile's box over all three, so a tile switches as one; `boxes` always sends a piece's parts with
+  `levels: TOWN_FAR.d` (1 km; the core's `SG_PARTS_LEVELS`, INTERFACE.md): the ranked near split within 250 m and cull
+  pieces past it as before, each part drawn only on its side of 1 km. `TOWN_FAR.d` changed at run time re-sends the
+  parts (the popping check sets 1e9: every wall cut); `__skyTownFar = false` before the game loads: no far quads.
+- What it costs: +272 k vertices at Lauterbrunnen (33.3 -> 41.8 MB of town meshes). What it saves: a third of the towns'
+  vertex work from the air at Lauterbrunnen. Past 1 km the ground floor's door, shop and band colours become upper
+  floors (one-pixel lines along the walls' feet in the popping check). Not done: merged roofs.

@@ -47,10 +47,10 @@ constexpr uint32_t RUN_BIT = 0x800u;
 std::vector<RankItem> gRank;
 
 /* ---- the near split's parts (DRAW_PARTS) ---- */
-struct Part { uint32_t off = 0, count = 0; float box[6] = {}; Entity e; bool made = false, inScene = false; uint32_t cOff = 0, cCount = 0, mi = 0; uint8_t layers = 0, chan = 0; };
+struct Part { uint32_t off = 0, count = 0; float box[6] = {}; Entity e; bool made = false, inScene = false; uint32_t cOff = 0, cCount = 0, mi = 0; uint8_t layers = 0, chan = 0, lvl = 0; }; /* (lvl, SG_PARTS_LEVELS: 0 any distance, 1 within the set's lv, 2 beyond it) */
 /* (cull pieces, SG_PARTS_CULL: a run of visible pieces drawn as one renderable over their joined index range) */
 struct Run { Entity e; bool made = false, inScene = false; uint32_t off = 0, count = 0, mi = 0; uint8_t layers = 0, chan = 0, pri = 0; float box[6] = {}; };
-struct PartSet { std::vector<Part> p; float near = 0; bool on = false; uint32_t drawn = 0, tris = 0, made = 0;  /* (made: renderables made, so a far one costs nothing a frame) */
+struct PartSet { std::vector<Part> p; float near = 0, lv = 0; bool on = false; uint32_t drawn = 0, tris = 0, made = 0;  /* (made: renderables made, so a far one costs nothing a frame) */
     uint32_t flags = 0, gap = 0, drawable = 0, cullIndex = 0; std::vector<Run> runs; };
 std::vector<PartSet> gPartSets; std::vector<uint32_t> gPartFree; /* (Drawable::parts: index + 1) */
 std::vector<uint32_t> gCullSets; /* (the part sets with SG_PARTS_CULL: PartSet::cullIndex) */
@@ -125,26 +125,31 @@ void partsShadows(Drawable& d) {
 }
 int opDrawParts(const uint8_t* p, uint32_t size) {
     SgDrawParts h; if (size < sizeof h) return fail(SG_E_RECORD, 0, "DRAW_PARTS: size %u", size); memcpy(&h, p, sizeof h);
-    if (size != sizeof h + uint64_t(sizeof(SgDrawPart)) * h.count) return fail(SG_E_RECORD, h.drawable, "DRAW_PARTS: size %u for %u parts", size, h.count);
+    /* (#642 vehicles rest, SG_PARTS_LEVELS: a float after the header, the level distance; each part's count's top two bits its level) */
+    const uint32_t lvB = (h.flags & SG_PARTS_LEVELS) ? 4u : 0u; float lvD = 0; if (lvB && size >= sizeof h + 4) memcpy(&lvD, p + sizeof h, 4);
+    if (size != sizeof h + lvB + uint64_t(sizeof(SgDrawPart)) * h.count) return fail(SG_E_RECORD, h.drawable, "DRAW_PARTS: size %u for %u parts", size, h.count);
+    if (lvB && (!(h.flags & (SG_PARTS_CULL | SG_PARTS_FAR)) || (h.flags & (SG_PARTS_WITHIN | SG_PARTS_BEYOND)) || !std::isfinite(lvD) || !(lvD > 0)))
+        return fail(SG_E_VALUE, h.drawable, "DRAW_PARTS: SG_PARTS_LEVELS needs SG_PARTS_CULL or SG_PARTS_FAR, not WITHIN / BEYOND, a level distance > 0");
+    p += lvB;
     Drawable* d = C->drawables.get(h.drawable);
     if (!d) return fail(SG_E_DEAD, h.drawable, "DRAW_PARTS: drawable %u not live", h.drawable);
     if (d->instances) return fail(SG_E_UNSUPPORTED, h.drawable, "DRAW_PARTS: drawable %u is instanced", h.drawable);
-    if ((h.flags & 0xFFu) & ~(SG_PARTS_CULL | SG_PARTS_FAR | SG_PARTS_WITHIN | SG_PARTS_BEYOND)) return fail(SG_E_VALUE, h.drawable, "DRAW_PARTS: flags 0x%x", h.flags & 0xFFu);
+    if ((h.flags & 0xFFu) & ~(SG_PARTS_CULL | SG_PARTS_FAR | SG_PARTS_WITHIN | SG_PARTS_BEYOND | SG_PARTS_LEVELS)) return fail(SG_E_VALUE, h.drawable, "DRAW_PARTS: flags 0x%x", h.flags & 0xFFu);
     if ((h.flags & (SG_PARTS_WITHIN | SG_PARTS_BEYOND)) && (!(h.flags & SG_PARTS_CULL) || (h.flags & SG_PARTS_FAR) || (h.flags & SG_PARTS_WITHIN && h.flags & SG_PARTS_BEYOND) || !(h.near > 0)))
         return fail(SG_E_VALUE, h.drawable, "DRAW_PARTS: SG_PARTS_WITHIN / SG_PARTS_BEYOND need SG_PARTS_CULL, not SG_PARTS_FAR, one of them, near > 0");
     if (h.count > 4094) return fail(SG_E_VALUE, h.drawable, "DRAW_PARTS: %u parts (at most 4094)", h.count);
     if (!std::isfinite(h.near) || h.near < 0) return fail(SG_E_VALUE, h.drawable, "DRAW_PARTS: near not finite or < 0");
     Mesh* m = C->meshes.get(d->mesh);
     for (uint32_t k = 0; k < h.count; k++) {
-        SgDrawPart q; memcpy(&q, p + sizeof h + sizeof q * k, sizeof q);
+        SgDrawPart q; memcpy(&q, p + sizeof h + sizeof q * k, sizeof q); if (lvB) { if ((q.count >> 30) == 3u) return fail(SG_E_VALUE, h.drawable, "DRAW_PARTS[%u]: level 3", k); q.count &= 0x3FFFFFFFu; }
         if (uint64_t(q.offset) + q.count > m->indexCount) return fail(SG_E_VALUE, h.drawable, "DRAW_PARTS[%u]: %u+%u > %u", k, q.offset, q.count, m->indexCount);
         for (int a = 0; a < 3; a++) if (!std::isfinite(q.min[a]) || !std::isfinite(q.max[a]) || q.min[a] > q.max[a]) return fail(SG_E_VALUE, h.drawable, "DRAW_PARTS[%u]: box axis %d not finite or min > max", k, a);
     }
     partsFree(*d);
     if (!h.count) return SG_OK;
     uint32_t i; if (!gPartFree.empty()) { i = gPartFree.back(); gPartFree.pop_back(); } else { i = (uint32_t)gPartSets.size(); gPartSets.emplace_back(); }
-    PartSet& ps = gPartSets[i]; ps = PartSet{}; ps.near = h.near; ps.p.resize(h.count);
-    for (uint32_t k = 0; k < h.count; k++) { SgDrawPart q; memcpy(&q, p + sizeof h + sizeof q * k, sizeof q); ps.p[k].off = q.offset; ps.p[k].count = q.count; memcpy(ps.p[k].box, q.min, 12); memcpy(ps.p[k].box + 3, q.max, 12); }
+    PartSet& ps = gPartSets[i]; ps = PartSet{}; ps.near = h.near; ps.lv = lvD; ps.p.resize(h.count);
+    for (uint32_t k = 0; k < h.count; k++) { SgDrawPart q; memcpy(&q, p + sizeof h + sizeof q * k, sizeof q); if (lvB) { ps.p[k].lvl = uint8_t(q.count >> 30); q.count &= 0x3FFFFFFFu; } ps.p[k].off = q.offset; ps.p[k].count = q.count; memcpy(ps.p[k].box, q.min, 12); memcpy(ps.p[k].box + 3, q.max, 12); }
     d->parts = i + 1;
     if (h.flags & (SG_PARTS_CULL | SG_PARTS_FAR)) { /* (cull pieces: in index order, so neighbours in the index join into runs) */
         std::stable_sort(ps.p.begin(), ps.p.end(), [](Part const& a, Part const& b) { return a.off < b.off; });
@@ -163,7 +168,8 @@ void splitRank(Drawable& d, uint32_t id, PartSet& ps, Frustum const& frustum, do
     for (uint32_t k = 0; k < ps.p.size(); k++) {
         Part& q = ps.p[k];
         const uint32_t s0 = std::max(q.off, a), t0 = std::min(q.off + q.count, e), n = t0 > s0 ? t0 - s0 : 0;
-        const bool in = n > 0 && boxInFrustum(frustum.getNormalizedPlanes(), q.box);
+        bool in = n > 0 && boxInFrustum(frustum.getNormalizedPlanes(), q.box);
+        if (in && q.lvl && (q.lvl == 1) != (boxDist(q.box, cam) < ps.lv)) in = false; /* (SG_PARTS_LEVELS: a part of the other level here) */
         if (in && !q.made) {
             q.e = EntityManager::get().create();
             tm.create(q.e, {}, tm.getTransform(tm.getInstance(d.e)));
@@ -363,7 +369,7 @@ void cullRuns(Drawable& d, PartSet& ps, Frustum const& frustum, double3 const& c
     const auto prim = primOf(m->primitive); const uint32_t a = d.offset, e = d.offset + d.count;
     const double far2 = d.boxFar > 0 ? double(d.boxFar) * d.boxFar : -1;
     const uint32_t win = ps.flags & (SG_PARTS_WITHIN | SG_PARTS_BEYOND); const double lv2 = double(ps.near) * ps.near; /* (#642 lod-far: a distance level's pieces) */
-    seg.clear(); uint32_t culled = 0;
+    seg.clear(); uint32_t culled = 0; bool noJoin = false;
     for (Part const& q : ps.p) {
         const uint32_t s0 = std::max(q.off, a), t0 = std::min(q.off + q.count, e);
         if (t0 <= s0) continue;
@@ -373,16 +379,18 @@ void cullRuns(Drawable& d, PartSet& ps, Frustum const& frustum, double3 const& c
             const double dx = std::max({ double(b[0]) - cam.x, 0.0, cam.x - double(b[3]) }), dz = std::max({ double(b[2]) - cam.z, 0.0, cam.z - double(b[5]) });
             in = dx * dx + dz * dz <= far2;
         }
+        if (in && q.lvl && (q.lvl == 1) != (boxDist(b, cam) < ps.lv)) { gCullInfo.levelTris += (t0 - s0) / 3; noJoin = true; continue; } /* (never joined over: its triangles are the other level's) */ /* (SG_PARTS_LEVELS: this piece's level is the other side of lv) */
         if (in && win) { /* (the camera's distance to the piece's box, nearest point: a level's pieces within it, the next level's beyond: the same boxes give exactly one of them) */
             const double dx = std::max({ double(b[0]) - cam.x, 0.0, cam.x - double(b[3]) }), dy = std::max({ double(b[1]) - cam.y, 0.0, cam.y - double(b[4]) }), dz = std::max({ double(b[2]) - cam.z, 0.0, cam.z - double(b[5]) });
             const bool within = dx * dx + dy * dy + dz * dz < lv2; in = (win == SG_PARTS_WITHIN) == within; if (!in) { gCullInfo.levelTris += (t0 - s0) / 3; continue; }
         }
         if (!in) { culled += t0 - s0; continue; }
         gCullInfo.pieces++;
-        if (!seg.empty() && s0 >= seg.back().e && s0 - seg.back().e <= ps.gap) {
+        if (!seg.empty() && !noJoin && s0 >= seg.back().e && s0 - seg.back().e <= ps.gap) {
             Seg& g = seg.back(); g.e = std::max(g.e, t0);
             for (int k = 0; k < 3; k++) { g.box[k] = std::min(g.box[k], b[k]); g.box[k + 3] = std::max(g.box[k + 3], b[k + 3]); }
         } else { Seg g; g.a = s0; g.e = t0; memcpy(g.box, b, 24); seg.push_back(g); }
+        noJoin = false;
     }
     if (seg.size() > ps.runs.size()) ps.runs.resize(seg.size());
     const auto dri = rm.getInstance(d.e);

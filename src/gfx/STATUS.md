@@ -2324,3 +2324,31 @@ lists' runs break more often than the near lists' did).
   skyline's window pixels and tree edges, nothing appearing or going (`shots2/cropMedA_1.png`). `run.py --ci hangar nyc
   islands canyon-lauterbrunnen`: hangar (with its Medium-with-shadows flight), islands, canyon-lauterbrunnen PASS; nyc
   failed twice with "streaming never went quiet" at load 29 and passed alone (24 of 24).
+
+### Every other vehicle on the lean family; the towns' far walls (#642 vehicles rest, 2026-12-21)
+
+**What draws with which program (Low, New).** The lean family (`gfx/materials/vehicle_lean.mat`) now draws: the player's
+vehicle as before plus tyres (`_skin`, no skin hook), brushed metal (`_rmap`), decals (`_decal`), airliner skins with
+windows (`_*_w`), M.paint parts (`_skin_r`), the prop and rotor discs (`_unlit`), the bikes' liveried skins (their sheen
+colour is black: no sheen in three) with their 4-6-layer triangles split further; the parked planes (palette materials
+baked per vertex), the traffic's boats, pattern plane, helicopter and balloons, the sites' vehicle meshes (marina boats,
+the rocket), the windsock's pole, peers (peers.js, through drawVehicle). Past Mach 1 the heat glow is its own pass
+(`_heat`), so no batch switches back. Left on today's programs: relief (cockpit tubs, decks, the boats' vinyl), sheen
+with a colour (upholstery), the instrument panels' atlas, dials and nav lights, the crew (another layer), and the
+fallback triangles (cabin light, a non-grey vertex colour under an edge). Stock vehicles in the hangar: 1.2-13% of their
+triangles on today's programs (the boats 26-69%: vinyl and decks), against 5-53% before.
+
+**Memory.** In flight today's whole mesh is no longer kept beside the lean one: Kestrel 7.6 -> 1.8 MB, Jumbo 13.3 ->
+3.5, Centipede 16.5 -> 3.4, SR-71 9.5 -> 2.3, Sport Bike 3.0 -> 0.07 MB (mem.py, vehicleStats wholeOldBytes / oldBytes).
+Parked planes: 17.7 MB of lean meshes (their merged meshes are unindexed: no simplified level; the stand-ins past 800 m
+as before). Towns at Lauterbrunnen: +272 k vertices for the far quads, 33.3 -> 41.8 MB of town meshes.
+
+**The towns' far level.** `Builder.cutWall` (New only, `lvFar`) also writes each cut wall whole (its upper code, the
+building's colour, as the city's far walls); `towns.js` orders each tile's triangles shared / near / far and sends the
+parts with their levels (`DRAW_PARTS` `SG_PARTS_LEVELS`, a new core record: one drawable, levels by part, ranked near
+split and cull pieces alike; INTERFACE.md, `order.html` 5f), switching at `TOWN_FAR.d` = 1 km from the tile's box.
+Vertex work (`vertcount.py --location`, main -> branch, M instructions): Lauterbrunnen S0 towns 154.8 -> 103.4 (-33%),
+all 374.6 -> 321.5 (-14%); S120 towns 76.9 -> 54.2 (-30%), all 304.9 -> 291.8 (-4%); islands S0 towns 20.3 -> 16.8
+(-17%), all 133.8 -> 129.0; S120 towns 28.4 -> 26.2, parked 84.4 -> 74.8, all 265.6 -> 252.5 (-5%). The 25% target
+on the whole frame is not reached: the towns are a third of Lauterbrunnen's vertex work and a tenth of the islands'.
+Not done: merged roofs, the bridges' cables, the rail beds.

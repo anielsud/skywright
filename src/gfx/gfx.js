@@ -490,10 +490,13 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     /* #642 lod-far: { level: 'within' | 'beyond' } with cull (not far): each piece drawn only while the camera is within near m
        of its box / at near m or more (SG_PARTS_WITHIN / SG_PARTS_BEYOND): two levels of the same triangles as two drawables,
        their pieces with the same boxes, draw each piece once */
-    drawParts(drawable, parts, near, { cull = false, far = false, gap = 0, level = null } = {}) {
-      const lv = level === 'within' ? 4 : level === 'beyond' ? 8 : 0;
-      P.begin(OP.DRAW_PARTS, 0, 16 + 32 * parts.length).u32(drawable).u32(parts.length).f32(near).u32(((cull ? 1 : 0) | (far ? 2 : 0) | lv | (Math.min(0xffffff, Math.max(0, gap | 0)) << 8)) >>> 0);
-      for (const q of parts) { const b = q.box; P.u32(q.offset).u32(q.count).f32(b[0]).f32(b[1]).f32(b[2]).f32(b[3]).f32(b[4]).f32(b[5]); }
+    /* #642 vehicles rest: { levels: lv } with cull or far: each part's own level (q.level 0 always, 1 within lv m of its box,
+       2 at lv or more, SG_PARTS_LEVELS): one drawable holds the triangles two levels share and each level's own */
+    drawParts(drawable, parts, near, { cull = false, far = false, gap = 0, level = null, levels = 0 } = {}) {
+      const lv = level === 'within' ? 4 : level === 'beyond' ? 8 : 0, L = levels > 0;
+      P.begin(OP.DRAW_PARTS, 0, 16 + (L ? 4 : 0) + 32 * parts.length).u32(drawable).u32(parts.length).f32(near).u32(((cull ? 1 : 0) | (far ? 2 : 0) | lv | (L ? 16 : 0) | (Math.min(0xffffff, Math.max(0, gap | 0)) << 8)) >>> 0);
+      if (L) P.f32(levels);
+      for (const q of parts) { const b = q.box; P.u32(q.offset).u32(L ? ((q.count | ((q.level || 0) << 30)) >>> 0) : q.count).f32(b[0]).f32(b[1]).f32(b[2]).f32(b[3]).f32(b[4]).f32(b[5]); }
       P.end();
     },
     /* #642: the city's occlusion culling in the core (gfx/core/occlusion.inl, INTERFACE.md OCC_*): its switch and
