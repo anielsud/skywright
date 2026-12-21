@@ -13,6 +13,7 @@ import { Aircraft, REALISM } from '../../../src/aircraft.js';
 import { analyze } from '../../../src/design.js';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
+import { FACADE_CUT } from '../../../src/cityBuild.js';
 import { fileURLToPath } from 'node:url';
 import { decodeLayout, groundBytes } from '../../../src/layout/format.js';
 import { meshChunk } from '../../../src/layout/mesh.js';
@@ -22,8 +23,10 @@ const worlds = new Map();
 const renderer = new Proxy({}, { get: (t, k) => (k === 'then' ? undefined : () => ({})) });
 
 // the World at a location (cached per worker): { world, env, warns (console.warn while it was built), ms }
-export async function worldAt(id, { time = 11 } = {}) {
-  if (worlds.has(id)) return worlds.get(id);
+// composed: the walls as the builders compose them (one facade program a wall), not cut into the plain pieces the game
+// draws (cityBuild.js FACADE_CUT): for what asks which facade a building was given; a World of its own
+export async function worldAt(id, { time = 11, composed = false } = {}) {
+  const key = composed ? id + ' composed' : id; if (worlds.has(key)) return worlds.get(key);
   const t0 = performance.now(), loc = LOCATIONS[id];
   if (!loc) throw new Error(`no location ${id}`);
   // (offline: the land streamed in past the baked squares (geostream.js) is left out. It only reaches beyond the
@@ -31,17 +34,17 @@ export async function worldAt(id, { time = 11 } = {}) {
   // (the backdrop shipped with a place, geo.bin, is left out too: Node decodes its PNG heights but not its JPEG imagery)
   const net = globalThis.fetch; globalThis.fetch = (u, o) => (/^https?:|geo\.bin$/.test(String(u?.url ?? u)) ? Promise.reject(new Error('offline (tests)')) : net(u, o));
   const warn = console.warn, warns = []; console.warn = (...a) => { warns.push(a.map(String).join(' ')); warn(...a); }; // (kept: e.g. '[stunts] no flat, clear site')
-  let world;
+  let world; const cut = FACADE_CUT.on; if (composed) FACADE_CUT.on = false;
   try {
     await loadReal(loc, 'low');
     world = new World(renderer, new THREE.Scene(), { location: id, quality: 'low', time, weather: 'clear' });
     while (world.later?.length) world.later.shift()(); // (what the game builds once the flight has started, World.later: here at once)
-  } finally { globalThis.fetch = net; console.warn = warn; }
+  } finally { globalThis.fetch = net; console.warn = warn; FACADE_CUT.on = cut; }
   world.gust.set(0, 0, 0); world.gustT.set(0, 0, 0); // (the same wind every run: gusts are random)
   lazyLayout(world);
   const out = { world, env: envOf(world), warns, ms: Math.round(performance.now() - t0) };
-  worlds.set(id, out);
-  if (process.env.SKY_WORLD_LOG) console.log(`  [world] ${id} built in ${out.ms} ms`); // (how often, and how long: SKY_WORLD_LOG=1)
+  worlds.set(key, out);
+  if (process.env.SKY_WORLD_LOG) console.log(`  [world] ${key} built in ${out.ms} ms`); // (how often, and how long: SKY_WORLD_LOG=1)
   return out;
 }
 // The baked road layout (#294) in a Node World: each chunk read and meshed (fine) the first time physics asks about a

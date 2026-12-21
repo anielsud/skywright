@@ -1,15 +1,14 @@
-# Porting a layer to the render core
+# Writing a layer for the render core
 
 Plan: #642. The core and its packet format are described in [`gfx/INTERFACE.md`](../../gfx/INTERFACE.md). This
-page covers the game's side: how one layer's drawing moves from three to the core while Classic keeps working.
+page covers the game's side: how one layer of the game is drawn. ("Classic" here and in the layers' comments is the three.js
+renderer the game had until 2026-12-21; [`STATUS.md`](STATUS.md).)
 
 ## How it runs
 
-- **Settings > Developer > Renderer** picks Classic or New. The choice is read once, at load ([`mode.js`](mode.js)).
-- **New mode.** `core.init` takes the canvas's one WebGL 2 context. Then it dynamically imports
-  [`coreLoop.js`](coreLoop.js), which loads [`gfx.js`](gfx.js) and `vendor/gfx/skygfx.wasm`. Classic never
-  fetches these: the hangar browser job checks it (`renderer Classic: fetched no render core`).
-- **Each drawn frame.** `core.frame(camera, globals)` runs where Classic calls `renderer.render` / `post.render`
+- **At load**, `core.init` ([`mode.js`](mode.js)) takes the canvas's one WebGL 2 context. Then it dynamically imports
+  [`coreLoop.js`](coreLoop.js), which loads [`gfx.js`](gfx.js) and `vendor/gfx/skygfx.wasm`.
+- **Each drawn frame.** `core.frame(camera, globals)` runs
   (in the hangar, a flight and the wind tunnel). `coreLoop.js` writes these into the frame's single packet:
   - viewport (on resize);
   - camera (three's `matrixWorld` and `projectionMatrix`, with the camera's own near and far);
@@ -25,7 +24,7 @@ page covers the game's side: how one layer's drawing moves from three to the cor
 ```js
 import { registerLayer, ORDER, BITS } from '../layers.js';
 registerLayer({
-  id: 'world.terrain',            // the Classic owner name (see "Names" below)
+  id: 'world.terrain',            // the owner's name (see "Names" below)
   views: ['flight'],              // or 'hangar', 'tunnel'
   order: ORDER.ground,            // default draw order for its drawables
   bits: BITS.world,               // default layer bits
@@ -211,31 +210,29 @@ then runs `node gfx/build/warm_manifest.mjs` and commits `assets/gfx/materials/w
 
 ## Names
 
-A layer's `id` is the name Classic's tools already use for the same objects. That is the scene's or the World
-group's top-level object, named the way Settings > Measure graphics speed names it (`gpuBench.js` `ownerLabels`):
+A layer's `id` is the name of the object it draws: the scene's or the World group's top-level object, as `src/ownerLabels.js`
+names it:
 
 - `world.<key>` for a World property (`world.terrain`, `world.roadGroup`, `world.layout.group`, `world.water`,
   `world.sky`, ...);
 - `F.<key>` for a flight property (`F.ac.root`, `F.traffic.group`, ...);
 - else the object's `.name`.
 
-`parity.py` lists every Classic owner name in its summary (`owners`). Unnamed owners show as `misc_<type>`, and
-several can share that name. Give such an object a `.name` (or hold it in a World property) before porting it, so
-the port has a name to match.
+`python3 tools/gfx/readiness.py` lists the drawn objects no layer covers (`uncovered`). Unnamed owners show as `misc_<type>`:
+give such an object a `.name` (or hold it in a World property) before drawing it.
 
 ## Splitting a module
 
 1. **Build side.** This is the data: positions, attributes, indices, instance lists, per-object constants. It is
-   plain arrays, often from a worker, and has no three objects and no core calls. It stays shared by both modes.
+   plain arrays, often from a worker, and has no three objects and no core calls.
    Where a builder uses three as a maths and geometry toolkit (vehicle parts, cockpits, props:
    #642 principle 4), it may keep `BufferGeometry` and the maths classes. The draw side reads the arrays out of
    them.
-2. **Classic draw side.** This is today's three objects, unchanged, and still what Classic draws.
-3. **New draw side.** This is the layer module, which hands the build side's arrays to the core. Lay out the
+2. **Draw side.** This is the layer module, which hands the build side's arrays to the core. Lay out the
    vertex slots the material family declares (INTERFACE.md section 4: 4-byte alignment and padding happen on the
    build side). At most 5 values may pass from vertex to pixel stage. Per-object constants go in data textures.
 
-Where three objects may remain in New mode:
+Where three objects may remain:
 
 - the CPU-side objects the game logic reads, such as the vehicle's part tree, collision, picking and LOD
   bookkeeping;
@@ -243,58 +240,39 @@ Where three objects may remain in New mode:
 
 Do not mirror a scene graph into the core. Submit the transforms that change, from the module that owns them.
 
-## What New mode currently skips or stubs
+## What three used to do in a draw
 
-PR #643 has the full inventory. What a port is likely to meet:
-
-- **`onBeforeRender` hooks and `LOD.update`.** three ran these during a draw, and in New mode nothing runs them.
-  Examples: nav lights, plane FX, bridge detail, cloud camera, far-field cull, `farLod`, `DetailLOD`. The port calls
-  that work from its `update` instead.
+- **`onBeforeRender` hooks and `LOD.update`.** Nothing runs them. A layer calls that work (nav lights, plane FX, bridge detail,
+  `farLod`, `DetailLOD`) from its `update`.
 - **The sky.** Ported (P5a, `world.sky`, [notes](layers/notes/sky.md)): the fog, clear and envLite colours are the
   real ones. Up high (space.js, from 5 km) the planet below the horizon is not drawn yet (the sky above it is).
 - **Globals** (sun, fog, sky light, exposure, envLite) are global slots, written once per frame by
   [`layers/frameGlobals.js`](layers/frameGlobals.js) (`frame.globals`, a layer with no drawables). A material reads them
   with `SG_GLOBALS` (`gfx/materials/CONVENTIONS.md` "Global slots"); do not pass frame-wide values per instance.
-- **The program pool, `compileAsync`.** These are skipped. The core has its own warm-up (D1): "Warm-up" below.
+- **Compiling ahead** is the core's own warm-up: "Warm-up" above.
 - **GPU time and pacing fences.** These are not reported yet. `core.gpuMs` and `core.fence` in `mode.js` are the
   marked hook. `flight_perf`'s `calls_p50` / `tris_k_p50` come from the core's own counts: what it submitted,
   before Filament's frustum culling. `render_p50` is the time `core.frame` takes.
-- **Thumbnails** keep their own three renderer (X1).
 
-## Testing a port
+## Testing a layer
 
 ```sh
-python3 tools/test/parity.py poses.json --layers world.terrain --out /tmp/parity-terrain
+python3 tools/gfx/readiness.py --out DIR --tier ultra          # every state a player can reach: a picture, core errors, cold first draws
 ```
 
-- **Poses** use `goto.py`'s format (default tier here: Low).
-- **The two shots.** Each pose is shot twice, once in Classic and once in New, with only the named layers shown,
-  at the same canvas size, time and weather.
-- **The sky's colours are real on both sides** by default: New mode bakes the sky table and sets the same fog, clear,
-  lite-fog ring and envLite colours as Classic. `--sky <sRGB hex>` pins all of them to one colour in both modes
-  instead, to isolate a layer from the sky. `--js` runs page JS on both sides before each shot (`__sky` in scope),
-  e.g. to pin an animation.
-- **Output:** both pictures, a difference picture, the mean absolute difference and the share of pixels more than
-  8/255 apart. It passes or fails against `--max-mad` / `--max-over`.
-- **Noise floor.** Run `--b classic` to compare Classic against Classic. Streaming and moving objects make some
-  layers noisy, so set the thresholds above that floor.
-- **What a layer needs beyond its name** (a New-only layer's Classic stand-in, a port of part of a Classic owner,
-  per-pose preparation, something pinned for the shot) goes in a file of its own under
-  [`tools/test/parity_layers/`](../../tools/test/parity_layers/) (its README lists the keys). A port adds a file
-  there; it does not edit `parity.py`.
+What [`tools/test/parity_layers/`](../../tools/test/parity_layers/) says of a layer (its README) is how `readiness.py` knows which
+objects it covers. Look at the pictures; time it with Settings > Developer > diagnostics.
 
-The hangar browser job (`tools/test/jobs.py hangar`) ends with a short New-mode run. It boots, waits for the core,
+The hangar browser job (`tools/test/jobs.py hangar`) ends with a short run of its own. It boots, waits for the core,
 flies 3 s and fails on any uncaught error, console error or core error event. Run it after touching anything here.
 
 ## The demonstration layer
 
 [`layers/devGrid.js`](layers/devGrid.js) (`dev.grid`) is a 400 m grid with axes at the flight's start, drawn with
 the core's test material. It is a development aid, off in play (#642 looks rest: it showed in every New flight): made and drawn
-only once something shows it (`Layers.show('dev.grid', true)`, `parity.py --layers dev.grid`), and Classic draws it only
-inside `parity.py`. It is the smallest example of all of the above.
+only once something shows it (`Layers.show('dev.grid', true)`). It is the smallest example of all of the above.
 
-Where New mode stands as a whole (every layer against Classic, the open faults, per-frame costs) and the one command that
-re-runs it: [`STATUS.md`](STATUS.md) (`tools/test/parity_all.py`).
+Where the core stands as a whole (the open faults, per-frame costs): [`STATUS.md`](STATUS.md).
 
 ## Port notes: one file per layer
 

@@ -8,6 +8,7 @@
 // job's own vertices, triangles, sectors, runs and levels (farCheck).
 // Real time (the worker's replies): a second or two.
 import { hashArrays } from './bld-hash.js';
+import { geoOf, placeOf, arraysOf, instCount, instArrays } from '../cityrec.js';
 import { CityScenery, farSlots } from '../../../src/realCity.js';
 import { farRun, farOut, farDone, FAR_NP, LEVELS } from '../../../src/cityBuild.js';
 import { facadeTable } from '../../../src/facades.js';
@@ -26,13 +27,13 @@ const text = (s) => new TextEncoder().encode(s);
 // a built tile, part by part (strings: the first that differs is the detail)
 function tileParts(city, t) {
   const key = t.i + ',' + t.j, out = [];
-  for (const m of t.meshes) { const g = m.geometry; out.push(`mesh@${m.position.x},${m.position.z} ` + hashArrays([...Object.keys(g.attributes).sort().map((k) => g.attributes[k].array), g.index.array])); }
-  for (const f of t.furn) { const g = f.geometry; out.push(`furn ${g.attributes.fi.count} ` + hashArrays([...['fi', 'fcA', 'fcB', 'fl', 'dmg'].map((k) => g.attributes[k].array), f.instanceMatrix.array])); }
+  for (const m of t.meshes) out.push(`mesh@${placeOf(m)} ` + hashArrays(arraysOf(m).map(([, a]) => a)));
+  for (const f of t.furn) out.push(`furn ${instCount(f)} ` + hashArrays(instArrays(f)));
   out.push(`occluders ${t.occL.length} ` + hashArrays([text(JSON.stringify(t.occL.map((o) => [o.x, o.y, o.z, o.ux, o.uz, o.hl, o.hw, o.hh, o.dk, o.b, t.meshes.indexOf(o.m)])))]));
   const seen = new Set(), boxes = [];
   for (const a of city.grid.values()) for (const e of a) {
     if (seen.has(e) || e.tile !== key) continue; seen.add(e);
-    boxes.push(JSON.stringify([[...e], e.parts || null, !!e.through, !!e.passage, !!e.below, !!e.fixed, e.dk || '', e.look || null, e.type || '', (e.rng || []).map(([h, s, n]) => [t.meshes.findIndex((m) => m.geometry === h.geo), t.furn.findIndex((f) => f.geometry === h.geo), s, n])]));
+    boxes.push(JSON.stringify([[...e], e.parts || null, !!e.through, !!e.passage, !!e.below, !!e.fixed, e.dk || '', e.look || null, e.type || '', (e.rng || []).map(([h, s, n]) => [t.meshes.findIndex((m) => geoOf(m) === h.geo), t.furn.findIndex((f) => geoOf(f) === h.geo), s, n])]));
   }
   out.push(`boxes ${boxes.length} ` + hashArrays([text(boxes.sort().join('|'))]));
   return out;
@@ -94,6 +95,7 @@ export async function farCheck(T, n = 8) {
   const js = jobs.slice(0, n - 1); if (grp.length) js.push({ ci: -1, recs: grp });
   farSlots({ pk, room: f.room }, js); // (each job's own slot of the room, as farPlan gives them: #403)
   const w = new Worker(new URL('../../../src/cityWorker.js', import.meta.url), { type: 'module' });
+  city.cw(); w.postMessage(city.cwInit()); // (its settings first, as the game's lanes get them: the wall cut among them)
   const r = await new Promise((res) => { w.onmessage = (e) => res(e.data); w.postMessage({ type: 'far', id: 1, fac: facadeTable(), groups: [{ gid: 1, data: { prm: pk.prm, rings: pk.rings, pts: pk.pts, str: pk.str, edges: pk.edges, n: pk.n, I: f.I }, base: f.base, drop: true }], jobs: js.map((j) => ({ gid: 1, ...j, cx: f.cx, cz: f.cz })) }); });
   w.terminate();
   if (r.err) { T.check('the far worker ran', false, r.err); return; }
@@ -157,7 +159,7 @@ export async function tallCheck(T) {
   try { city.tallBuilt(j); } finally { delete city.tallMesh; }
   const fresh = []; for (const a of city.grid.values()) for (const e of a) if (!seen.has(e)) { seen.add(e); fresh.push(e); }
   const [, , lv, cells, occ, , ckOf, pk] = P;
-  const ob = (o) => JSON.stringify(Object.entries(o).filter(([q]) => !['m', 't', 'tk'].includes(q)).sort());
+  const ob = (o) => JSON.stringify(Object.entries(o).filter(([q]) => !['m', 't', 'tk', 'ti', 'tj', 'ord'].includes(q)).sort());
   const box = (e, p) => JSON.stringify([e, ...['through', 'passage', 'below', 'fixed'].map((q) => !!p[q]), p.dk || '', p.look || null, p.type || '', p.lz ? 'lazy' : p.parts ? p.parts.map((q) => [q.x, q.z, q.ux, q.uz, q.hl, q.hw]) : null]);
   const pkA = (q) => [q.prm, q.rings, q.pts, q.str, q.edges].map((x) => Float64Array.from(x));
   const page = [`writer ${P.n} ${P.h}`, `levels ${lv}`, `cells ${JSON.stringify([...cells])}`, `cell numbers ${JSON.stringify([...ckOf])}`,

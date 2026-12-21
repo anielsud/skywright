@@ -6,7 +6,7 @@
 //   damaged(S):  how much damage there is right now (damage states, debris, fires, flattened entries)
 //   whole(S, r): after a restart: every entry damage() touched back to its height, its dmg bytes 0, the damage slots and
 //                the debris pools empty, nothing left flattened, the stunt sites idle
-//   snap(S):     GPU memory (renderer.info), shader programs, the scene's child count, the spawn pose, the World's id
+//   snap(S):     GPU memory (the core's vertex buffers and textures, Filament's own counts), shader programs, the scene's child count, the spawn pose, the World's id
 // and, for the canyon-lauterbrunnen job (which drives the flights itself), restart.py's measuring steps (settled, upload)
 // and verdicts as [[name, ok, detail]] lists (damageChecks, memoryChecks, freshChecks, startTypeCheck): see the end.
 
@@ -14,8 +14,8 @@ const ids = new WeakMap(); let nextId = 1;
 const worldId = (w) => { if (!ids.has(w)) ids.set(w, nextId++); return ids.get(w); };
 
 export function snap(S) {
-  const F = S.F, i = S.renderer.info, x = F.spawn.x, q = F.spawn.q;
-  return { world: worldId(F.world), geometries: i.memory.geometries, textures: i.memory.textures, programs: (i.programs || []).length, subs: F.world.layout?.subs.length ?? 0,
+  const F = S.F, i = S.gfx.core.stats?.filament || {}, w = S.gfx.core.loop?.gfx.warmInfo?.(), x = F.spawn.x, q = F.spawn.q;
+  return { world: worldId(F.world), geometries: i.vertexBuffers, textures: i.textures, programs: w?.pairs, subs: F.world.layout?.subs.length ?? 0,
     kids: F.scene.children.length, spawn: [x.x, x.y, x.z, q.x, q.y, q.z, q.w], start: F.cfgStart, alive: !!F.ac && !F.ac.dead,
     pos: [F.ac.x.x, F.ac.x.y, F.ac.x.z].map((v) => +v.toFixed(2)), finite: [F.ac.x.x, F.ac.x.y, F.ac.x.z, F.ac.v.x, F.ac.v.y, F.ac.v.z].every(Number.isFinite) };
 }
@@ -83,15 +83,9 @@ export function whole(S) {
 // The job drives the flights (harness T.start / T.restart / T.end); these are the measuring steps between them and
 // restart.py's verdicts as [[name, ok, detail]] lists for T.checks.
 
-// What snap() measures (GPU textures) must all be uploaded: one frame drawn (it sets up the shadow maps and the
-// post-processing targets), then every texture the scene's materials use uploaded directly (restart.py's UPLOAD), the
-// uniforms an onBeforeCompile material keeps in userData.U too.
-export async function upload(S) {
-  const r = S.renderer, seen = new Set(), up = (t) => { if (t?.isTexture && !seen.has(t) && t.image !== undefined) { seen.add(t); r.initTexture(t); } };
-  await new Promise((res) => requestAnimationFrame(res));
-  S.F.scene.traverse((o) => { for (const m of [].concat(o.material || [])) { for (const k in m) up(m[k]); for (const k in m.uniforms || {}) up(m.uniforms[k]?.value); for (const k in m.userData?.U || {}) up(m.userData.U[k]?.value); } }); // (userData.U: an onBeforeCompile material's own uniforms, e.g. the outer terrain tiles' albedoTex / normTex, as main.js compileAsync uploads them: without them a fresh start counted the tiles streamed in after its warm-up as not uploaded, 151 textures against a restart's 205, #407)
-  return seen.size;
-}
+// What snap() measures must all be in the core: a few frames drawn (its layers send what the build sides made in them, and
+// its stats are the last frame's)
+export async function upload() { for (let k = 0; k < 6; k++) await new Promise((res) => requestAnimationFrame(res)); }
 // The streaming round the camera finished: the baked layout's chunks (nothing queued, meshing in its workers, loading or
 // waiting to be added), the outer terrain tiles and the land streamed for them, and the trees (no cells queued, no
 // impostor chunks to rebuild: a cell waits for its terrain tile). A memory snapshot taken while any were still landing
@@ -120,7 +114,7 @@ export async function streamingQuiet(S, rounds = 240) {
 export async function settled(S, { mem = false } = {}) {
   S.F?.world?.finishLater?.(); // (World.later and today's road tiles done: counts as a few seconds into a flight)
   S.advance(1);
-  if (mem) { await streamingQuiet(S); await upload(S); }
+  if (mem) { await streamingQuiet(S); await upload(); }
   return snap(S);
 }
 export const sameSpawn = (a, b, tol = 1e-3) => a.spawn.every((x, i) => Math.abs(x - b.spawn[i]) <= tol);
@@ -144,7 +138,7 @@ export function memoryChecks(loc, snaps, world) {
   for (const [key, tol] of [['geometries', 0], ['textures', 1], ['programs', 2], ['kids', 0], ['subs', 0]]) { // (geometries: 0 since the streaming is waited for, streamingQuiet; at 3 a leak of one a restart passed)
     const vals = tail.map((s) => s[key]);
     // (a leak grows restart after restart; a count may drop, e.g. a block of textures the streaming lets go: no leak)
-    out.push([`${loc}: ${key} never grows over ${snaps.length} restarts`, Math.max(...vals) - vals[0] <= tol, snaps.map((s) => s[key]).join(' ')]);
+    out.push([`${loc}: ${key} never grows over ${snaps.length} restarts`, vals.every(Number.isFinite) && Math.max(...vals) - vals[0] <= tol, snaps.map((s) => s[key]).join(' ')]);
   }
   out.push([`${loc}: one World through every restart`, snaps.every((s) => s.world === world), snaps.map((s) => s.world).join(' ')]);
   return out;

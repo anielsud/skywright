@@ -1,14 +1,12 @@
 // Vehicle pictures for the Vehicles menu: a 3/4 front view of a design in a small photo studio (soft gradient
-// backdrop, a key light with a contact shadow, room reflections), drawn offscreen with the game's renderer.
+// backdrop, a key light with a contact shadow): the render core draws the vehicle (layers/pictures.js), this page the rest.
 // - Stock vehicles: pre-rendered into assets/thumbs/ by tools/thumbs/build.py; assets/thumbs/index.json maps each
 //   picture to the design it shows (designKey), so a stock vehicle that changed since is drawn live instead.
 // - Saved vehicles: drawn when saved (or the first time the menu needs one) and kept in localStorage
 //   ('skywright.thumbs', keyed by designKey, so changing a save gives it a new picture and the old one is pruned).
-// Pictures are drawn one per frame from a queue; the studio (render targets, shadow map, environment) only exists
-// while there is something to draw and is disposed as soon as the queue runs dry.
+// Pictures are drawn one per frame from a queue; the studio only exists while there
+// is something to draw.
 import * as THREE from 'three';
-import { RoomEnvironment } from '../vendor/addons/RoomEnvironment.js';
-import { OutputPass } from '../vendor/addons/postprocessing/OutputPass.js';
 import { buildDesign, uprightStage, unpremultiply } from './hangar.js';
 
 const STYLE = 4; // bump when the look of the pictures changes: every picture is redrawn (3: land vehicles, 4: nothing floating)
@@ -26,36 +24,18 @@ export const presetSlug = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-
 
 // ---------- the studio ----------
 const V = () => new THREE.Vector3();
+// The vehicle comes back from the core over a clear of nothing; the backdrop (a soft sky-to-floor gradient, tone mapped as
+// the game's picture is) and the contact shadow (the vehicle's triangles projected along the key light onto the floor,
+// blurred) are drawn here in 2D, under it.
+const CORE_LOOK = { ambient: 0.35, shadow: 0.27, blur: 3 };
+const ACES_IN = [0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777], ACES_OUT = [1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602];
+const m3 = (m, v) => [m[0] * v[0] + m[3] * v[1] + m[6] * v[2], m[1] * v[0] + m[4] * v[1] + m[7] * v[2], m[2] * v[0] + m[5] * v[1] + m[8] * v[2]];
+function toneMapped(hex, ex) { // (an sRGB colour as OutputPass shows it: decoded, ACES filmic, encoded)
+  const c = new THREE.Color(hex), v = m3(ACES_IN, [c.r, c.g, c.b].map((x) => (x * ex) / 0.6)).map((x) => (x * (x + 0.0245786) - 0.000090537) / (x * (0.983729 * x + 0.432951) + 0.238081));
+  const o = new THREE.Color(...m3(ACES_OUT, v).map((x) => Math.min(1, Math.max(0, x)))); return '#' + o.getHexString(THREE.SRGBColorSpace);
+}
 class Studio {
-  constructor(renderer) {
-    this.r = renderer;
-    const scene = this.scene = new THREE.Scene();
-    // backdrop: a soft sky-to-floor gradient, the floor itself is invisible apart from the shadow on it (a seamless sweep)
-    const c = document.createElement('canvas'); c.width = 2; c.height = 256;
-    const g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 256);
-    gr.addColorStop(0, '#6f9cc4'); gr.addColorStop(0.58, '#d9e3eb'); gr.addColorStop(1, '#bcc6ce');
-    g.fillStyle = gr; g.fillRect(0, 0, 2, 256);
-    this.bg = new THREE.CanvasTexture(c); this.bg.colorSpace = THREE.SRGBColorSpace; scene.background = this.bg;
-    const pm = new THREE.PMREMGenerator(renderer), room = new RoomEnvironment();
-    this.env = pm.fromScene(room, 0.04); scene.environment = this.env.texture; scene.environmentIntensity = 0.75;
-    pm.dispose(); room.dispose?.();
-    scene.add(new THREE.HemisphereLight(0xdfeeff, 0x8a8478, 0.7));
-    const key = this.key = new THREE.DirectionalLight(0xfff4e6, 2.4);
-    key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02; key.shadow.radius = 3;
-    scene.add(key, key.target);
-    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ color: 0x1c2630, opacity: 0.32 }));
-    this.ground.receiveShadow = true; scene.add(this.ground);
-    this.cam = new THREE.PerspectiveCamera(28, 4 / 3, 0.1, 1000);
-    this.out = new OutputPass(); // tone mapping + sRGB, as the screen gets them
-    this.size = [0, 0];
-  }
-  targets(w, h) {
-    if (this.size[0] === w && this.size[1] === h) return;
-    this.hdr?.dispose(); this.ldr?.dispose();
-    this.hdr = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 });
-    this.ldr = new THREE.WebGLRenderTarget(w, h);
-    this.px = new Uint8Array(w * h * 4); this.size = [w, h];
-  }
+  constructor(core) { this.core = core; this.cam = new THREE.PerspectiveCamera(28, 4 / 3, 0.1, 1000); }
   // frame the box from a 3/4 front view (the nose points down -z), filling about 85% of the picture
   frame(root, box) {
     const cam = this.cam, c = box.getCenter(V()), dir = V().set(-0.8, 0.42, -0.95).normalize();
@@ -82,64 +62,6 @@ class Studio {
     }
     cam.position.copy(c).addScaledVector(dir, dist); cam.lookAt(c); cam.near = dist / 50; cam.far = dist * 4; cam.updateProjectionMatrix();
   }
-  async draw(design, [w, h], quality) {
-    const W = w * SS, H = h * SS, r = this.r, scene = this.scene;
-    this.targets(W, H); this.cam.aspect = w / h;
-    const root = new THREE.Group(); scene.add(root); let stand = null;
-    try {
-      buildDesign(design, root, { near: false });
-      const up = uprightStage(design, root); // vertical launchers stand on a launch stand, as in the hangar
-      if (up) { stand = up.stand; scene.add(stand); root.position.y = up.y; }
-      root.updateMatrixWorld(true);
-      let box = new THREE.Box3().setFromObject(root);
-      if (box.isEmpty()) box = new THREE.Box3(V().set(-1, 0, -1), V().set(1, 1, 1));
-      if (!up) { root.position.y = -box.min.y; root.updateMatrixWorld(true); box.translate(V().set(0, -box.min.y, 0)); }
-      const rad = Math.max(1, box.getSize(V()).length() / 2), c = box.getCenter(V());
-      this.ground.scale.setScalar(rad * 8); this.ground.position.set(c.x, 0, c.z);
-      const key = this.key, sc = key.shadow.camera;
-      key.target.position.copy(c); key.position.copy(c).add(V().set(-0.45, 1, -0.3).normalize().multiplyScalar(rad * 3));
-      sc.left = sc.bottom = -rad * 1.3; sc.right = sc.top = rad * 1.3; sc.near = rad * 0.5; sc.far = rad * 6; sc.updateProjectionMatrix();
-      this.frame(root, box);
-      await r.compileAsync?.(scene, this.cam); // new shaders compile off the main thread where the browser can
-      const prevRT = r.getRenderTarget(), prevAuto = r.shadowMap.autoUpdate, prevXr = r.xr.enabled;
-      r.shadowMap.autoUpdate = true; r.xr.enabled = false; key.shadow.needsUpdate = true;
-      try {
-        r.setRenderTarget(this.hdr); r.render(scene, this.cam);
-        this.out.render(r, this.ldr, this.hdr);
-        r.readRenderTargetPixels(this.ldr, 0, 0, W, H, this.px);
-      } finally { r.setRenderTarget(prevRT); r.shadowMap.autoUpdate = prevAuto; r.xr.enabled = prevXr; }
-    } finally {
-      scene.remove(root); root.traverse((o) => o.geometry?.dispose()); // materials are the shared part/livery ones
-      if (stand) { scene.remove(stand); stand.traverse((o) => o.geometry?.dispose()); }
-    }
-    // GL rows run bottom-up: flip into a canvas, then scale down into the picture
-    const big = document.createElement('canvas'); big.width = W; big.height = H;
-    const img = new ImageData(W, H), row = W * 4;
-    for (let y = 0; y < H; y++) img.data.set(this.px.subarray((H - 1 - y) * row, (H - y) * row), y * row);
-    big.getContext('2d').putImageData(img, 0, 0);
-    return encode(big, w, h, quality);
-  }
-  dispose() {
-    this.hdr?.dispose(); this.ldr?.dispose(); this.out.dispose(); this.env.dispose(); this.bg.dispose();
-    this.ground.geometry.dispose(); this.ground.material.dispose(); this.key.shadow.dispose?.(); this.key.dispose();
-    this.px = null;
-  }
-}
-
-// ---------- the studio in New mode (#642 H1): the render core draws the vehicle (layers/pictures.js), this page the rest ----------
-// The same camera, framing and key light as Studio. The vehicle comes back from the core over a clear of nothing; the
-// backdrop (the same gradient, tone mapped as Studio's OutputPass maps it) and the contact shadow (the vehicle's
-// triangles projected along the key light onto the floor, blurred as the shadow map's PCF) are drawn here in 2D, under it.
-const CORE_LOOK = { ambient: 0.35, shadow: 0.27, blur: 3 };
-const ACES_IN = [0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777], ACES_OUT = [1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602];
-const m3 = (m, v) => [m[0] * v[0] + m[3] * v[1] + m[6] * v[2], m[1] * v[0] + m[4] * v[1] + m[7] * v[2], m[2] * v[0] + m[5] * v[1] + m[8] * v[2]];
-function toneMapped(hex, ex) { // (an sRGB colour as OutputPass shows it: decoded, ACES filmic, encoded)
-  const c = new THREE.Color(hex), v = m3(ACES_IN, [c.r, c.g, c.b].map((x) => (x * ex) / 0.6)).map((x) => (x * (x + 0.0245786) - 0.000090537) / (x * (0.983729 * x + 0.432951) + 0.238081));
-  const o = new THREE.Color(...m3(ACES_OUT, v).map((x) => Math.min(1, Math.max(0, x)))); return '#' + o.getHexString(THREE.SRGBColorSpace);
-}
-class CoreStudio {
-  constructor(core) { this.core = core; this.cam = new THREE.PerspectiveCamera(28, 4 / 3, 0.1, 1000); }
-  frame(root, box) { return Studio.prototype.frame.call(this, root, box); }
   async draw(design, [w, h], quality) {
     const W = w * SS, H = h * SS, cam = this.cam, ex = this.core.renderer?.toneMappingExposure ?? 1;
     cam.aspect = w / h;
@@ -212,9 +134,8 @@ async function encode(big, w, h, quality) {
 }
 
 // ---------- the queue ----------
-let renderer = null, studio = null, queue = [], busy = false;
-// (r: the game's renderer, or, in New mode (#642, gfx/mode.js), { core }: the render core draws them, CoreStudio)
-export function initThumbs(r) { renderer = r; }
+let core = null, studio = null, queue = [], busy = false;
+export function initThumbs(c) { core = c; } // (the render core: gfx/mode.js)
 // A picture of the design, as a data URL (null if it couldn't be drawn). Drawn after whatever was asked for before
 // it, one per frame. alive(): false once nobody wants it any more (its menu was closed): then it is skipped (null).
 export function renderThumb(design, { size = SAVED_SIZE, quality = 0.8, alive = null } = {}) {
@@ -229,14 +150,14 @@ function pump() {
     const job = queue.shift();
     let url = null;
     if (job && (!job.alive || job.alive())) {
-      try { studio ??= renderer?.core ? new CoreStudio(renderer.core) : new Studio(renderer); url = await studio.draw(job.design, job.size, job.quality); } catch (e) { console.warn('thumbnail', e); }
+      try { studio ??= new Studio(core); url = await studio.draw(job.design, job.size, job.quality); } catch (e) { console.warn('thumbnail', e); }
     }
     job?.resolve(url);
     busy = false; pump();
   });
 }
 
-// what the last picture cost, by stage (tools: tools/gfx/hangar_shots.py pictures; New mode's studio only)
+// what the last picture cost, by stage (tools: tools/gfx/hangar_shots.py pictures)
 let lastTiming = null;
 export const thumbTiming = () => lastTiming;
 

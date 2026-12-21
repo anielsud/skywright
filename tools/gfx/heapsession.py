@@ -13,7 +13,7 @@ every worker's heap and backing stores, live instances of a few classes (Runtime
 Traffic, Scene, BufferGeometry with the bytes of their arrays, Texture, Worker), renderer.info, the tier the flight
 runs at, and every Map / Set / Array of the World (three levels deep) with 200 entries or more (what grows).
 
-  python3 tools/gfx/heapsession.py --out DIR [--minutes 20] [--renderer classic] [--tier low|auto] [--snap 2,10,20]
+  python3 tools/gfx/heapsession.py --out DIR [--minutes 20] [--tier low|auto] [--snap 2,10,20]
                                    [--root DIR (another copy of the game, for befores)]
 
 Out: DIR/heap.json (every sample), DIR/snap_<min>.heapsnapshot (with --snap), the table printed.
@@ -263,7 +263,7 @@ async def main(a):
 if __name__ == '__main__':
     import signal; signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))  # (so the finally below closes Chrome)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--out', required=True); ap.add_argument('--minutes', type=float, default=20); ap.add_argument('--renderer', default='classic'); ap.add_argument('--tier', default='low')
+    ap.add_argument('--out', required=True); ap.add_argument('--minutes', type=float, default=20); ap.add_argument('--renderer', default='new', choices=['new']); ap.add_argument('--tier', default='low')
     ap.add_argument('--snap', default=''); ap.add_argument('--every', type=float, default=30); ap.add_argument('--root'); ap.add_argument('--end-snap', action='store_true'); ap.add_argument('--throttle-gpu', action='store_true')
     ap.add_argument('--census', type=float, default=120, help='s between full samples (live instances, collections)'); ap.add_argument('--analyse', help='a snapshot analyser binary: each snapshot read by it and deleted')
     asyncio.run(main(ap.parse_args()))

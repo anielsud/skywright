@@ -20,6 +20,7 @@
 //  - lights (phase 5): the windows lit by hour (homes peak in the evening and go dark after midnight, offices empty
 //    after work but some floors stay lit, the villages earlier to bed and sparser), the lamps coming on through the dusk
 //    (not at once), floodlit programs flagged in the facade table, and New York's landmark crowns floodlit
+import { geoOf, placeOf, instCount } from './cityrec.js';
 import * as THREE from 'three';
 import { Builder, C, WINDOW_RECTS, TIER, tierCells, facade, facadeSpec, floodlit, FAC_TEX, occupancy, lightsDark, LIGHT_PROFILES, LY0, LYS } from '../../src/buildings.js';
 
@@ -33,11 +34,11 @@ export function cases() {
     { id: 'decks islands', loc: 'islands', world: 'islands', cost: 3 },
     { id: 'styles islands', loc: 'islands', cost: 8 },
     { id: 'styles lauterbrunnen', loc: 'lauterbrunnen', cost: 12 },
-    { id: 'rules islands', loc: 'islands', world: 'islands', cost: 3 },
-    { id: 'rules canyon', loc: 'canyon', world: 'canyon', cost: 3 },
-    { id: 'rules lauterbrunnen', loc: 'lauterbrunnen', world: 'lauterbrunnen', cost: 10 },
-    { id: 'facades nyc', loc: 'nyc', world: 'nyc', cost: 12 },
-    { id: 'roofs nyc', loc: 'nyc', world: 'nyc', cost: 6 },
+    { id: 'rules islands', loc: 'islands', composed: true, world: 'islands composed', cost: 3 },
+    { id: 'rules canyon', loc: 'canyon', composed: true, world: 'canyon composed', cost: 3 },
+    { id: 'rules lauterbrunnen', loc: 'lauterbrunnen', composed: true, world: 'lauterbrunnen composed', cost: 10 },
+    { id: 'facades nyc', loc: 'nyc', composed: true, world: 'nyc composed', cost: 12 },
+    { id: 'roofs nyc', loc: 'nyc', composed: true, world: 'nyc composed', cost: 6 },
     { id: 'streets nyc', loc: 'nyc', world: 'nyc', cost: 10 },
   ];
 }
@@ -114,9 +115,9 @@ function kit() {
 }
 
 async function decks(c) {
-  const { worldAt } = await import('./node/world.mjs'), { world } = await worldAt(c.loc), T = world.towns, wl = world.waterLevel;
+  const { worldAt } = await import('./node/world.mjs'), { world } = await worldAt(c.loc, c), T = world.towns, wl = world.waterLevel;
   let deckN = 0, deckDown = 0, n = 0, wrong = 0, ex = '';
-  for (const ch of T.chunkList || []) for (const t of tris(ch.m.geometry)) {
+  for (const ch of T.chunkList || []) for (const t of tris(geoOf(ch.m))) {
     n++;
     if (dot(t.n, t.w) < 0.9) { wrong++; ex ||= `cell ${t.cell} at y ${t.y.toFixed(1)}: normal ${t.n.map((v) => v.toFixed(2))}, wound ${t.w.map((v) => v.toFixed(2))}`; }
     if (t.cell === C.BOARDS && t.flat && t.y > wl + DECK - 0.5) { deckN++; if (t.w[1] < 0.99) deckDown++; } // (deck heights: wl + DECK, piers above)
@@ -186,7 +187,7 @@ const FLOWERS = new Set([C.WOOD_WIN, TIER.CHALET]); // (the chalet timber cells,
 
 // each place's own rules, from the buildings as built (Low)
 async function rules(c) {
-  const { worldAt } = await import('./node/world.mjs'), { world } = await worldAt(c.loc), T = world.towns, out = [];
+  const { worldAt } = await import('./node/world.mjs'), { world } = await worldAt(c.loc, c), T = world.towns, out = [];
   const ents = []; for (const a of T.grid.values()) for (const e of a) if (e.rng && e.ob) ents.push(e);
   const cellsOf = (e) => { const [B, s, n] = e.rng[0], A = B.geo.attributes.atl.array, m = new Map(); for (let i = s; i < s + n; i++) m.set(A[i * 4], (m.get(A[i * 4]) || 0) + 1); return m; };
   const has = (e, set) => [...cellsOf(e).keys()].some((k) => set.has(k));
@@ -267,11 +268,11 @@ async function rules(c) {
 // atl.z's range, else the ground floor slides up the wall), and no wall's uv may overflow a half float (a v of
 // Infinity: NaN in the shader, a black frame through the bloom)
 async function facadesNyc(c) {
-  const { worldAt } = await import('./node/world.mjs'), { world } = await worldAt(c.loc), out = [];
+  const { worldAt } = await import('./node/world.mjs'), { world } = await worldAt(c.loc, c), out = [];
   const n = { shop: 0, rust: 0, cornice: 0, door: 0, walls: 0 }; let clamped = 0, inf = 0, ex = '';
   const seen = new Set(); // (a group's cell meshes share its vertices: realCity.js buildTall)
   for (const m of world.towns.city.tallMeshes) {
-    const g = m.m.geometry, A = g.attributes.atl.array, U = g.attributes.uv.array, I = g.index.array;
+    const g = geoOf(m.m), A = g.attributes.atl.array, U = g.attributes.uv.array, I = g.index.array;
     if (!seen.has(U)) { seen.add(U); for (let i = 0; i < U.length; i++) if ((U[i] & 0x7c00) === 0x7c00) inf++; }
     for (let k = 0; k + 5 < I.length; k += 3) {
       const a = I[k]; if (I[k + 1] !== a + 1 || I[k + 2] !== a + 2 || I[k + 3] !== a || I[k + 5] !== a + 3) continue; // (a wall: MeshW.wall's quad)
@@ -288,7 +289,7 @@ async function facadesNyc(c) {
 
 // New York's roofs (realCity.js, Low): what the flat roofs got (CityScenery.roofStats), read back from the skyline
 async function roofsNyc(c) {
-  const { worldAt } = await import('./node/world.mjs'), { world } = await worldAt(c.loc), CS = world.towns.city, RS = CS.roofStats, out = [];
+  const { worldAt } = await import('./node/world.mjs'), { world } = await worldAt(c.loc, c), CS = world.towns.city, RS = CS.roofStats, out = [];
   const cells = RS.cells, total = Object.values(cells).reduce((a, b) => a + b, 0), share = (k) => (cells[k] || 0) / Math.max(1, total);
   out.push({ name: `${c.id}: flat roofs varied (membrane, tar, gravel, pavers; many colours)`, ok: total > 20000 && [C.ROOF_MEMBRANE, C.ROOF_TAR, C.ROOF_GRAVEL, C.PAVERS].every((k) => share(k) > 0.04) && RS.cols.size >= 12, why: `${total} roofs: ${Object.entries(cells).map(([k, n]) => `cell ${k} ${(n / total * 100).toFixed(0)}%`).join(', ')}; ${RS.cols.size} colours` });
   out.push({ name: `${c.id}: water tanks, bulkheads and plant rooms on the roofs, crowns on the towers`, ok: RS.tanks > 3000 && RS.bulkheads > 3000 && RS.plant > 2000 && RS.cake > 50 && RS.copper > 15 && RS.screen > 50, why: JSON.stringify({ tanks: RS.tanks, bulkheads: RS.bulkheads, plant: RS.plant, cake: RS.cake, copper: RS.copper, screen: RS.screen }) });
@@ -297,19 +298,19 @@ async function roofsNyc(c) {
   let bad = 0, out0 = 0, wound = 0, staves = 0, ex = '';
   for (const g of CS.tallMeshes) {
     if (!(g.main <= g.all && g.lv.every((v) => v <= g.main))) { bad++; continue; }
-    const G = g.m.geometry, A = G.attributes.atl.array, I = G.index.array;
+    const G = geoOf(g.m), A = G.attributes.atl.array, I = G.index.array;
     for (let k = 0; k < g.all; k++) if (A[I[k] * 4] === C.WTANK || A[I[k] * 4] === C.FRAME) { out0++; ex ||= `tank cell in a building mesh`; break; }
   }
   for (const g of CS.tallGroups) {
     for (const f of g.furn) {
       if (f.userData.kind !== 'tank') continue;
-      const F = f.geometry, P = F.attributes.position.array, V = F.attributes.fv.array, N = F.attributes.normal.array, J = F.index.array;
+      const F = geoOf(f), P = F.attributes.position.array, V = F.attributes.fv.array, N = F.attributes.normal.array, J = F.index.array;
       for (let k = 0; k + 2 < J.length; k += 3) {
         const a = J[k]; if (V[a * 4] !== C.WTANK) continue;
-        staves += f.count;
+        staves += instCount(f);
         const ux = P[J[k + 1] * 3] - P[a * 3], uy = P[J[k + 1] * 3 + 1] - P[a * 3 + 1], uz = P[J[k + 1] * 3 + 2] - P[a * 3 + 2], vx = P[J[k + 2] * 3] - P[a * 3], vy = P[J[k + 2] * 3 + 1] - P[a * 3 + 1], vz = P[J[k + 2] * 3 + 2] - P[a * 3 + 2];
         const wx = uy * vz - uz * vy, wz = ux * vy - uy * vx; // (the winding's normal, horizontal part)
-        if (wx * N[a * 3] + wz * N[a * 3 + 2] <= 0) wound += f.count;
+        if (wx * N[a * 3] + wz * N[a * 3 + 2] <= 0) wound += instCount(f);
       }
     }
   }
@@ -317,7 +318,7 @@ async function roofsNyc(c) {
   out.push({ name: `${c.id}: roof furniture instanced (none in the buildings' meshes; an instance for every piece counted)`, ok: !bad && !out0 && FC.made.tank === RS.tanks && FC.made.box === boxes && FC.tall.tank + FC.low.tank === RS.tanks, why: `${bad} meshes with ranges out of order, ${out0} with tank cells in them${ex ? ` (${ex})` : ''}; instances ${JSON.stringify(FC)}, counted: tanks ${RS.tanks}, boxes ${boxes}` });
   out.push({ name: `${c.id}: every tank's staves wound the way their normals point (outwards)`, ok: staves > 1000 && !wound, why: `${wound} of ${staves} stave triangles wound inwards` });
   // floodlit crowns (realCity.js crown(): most of the pre-war towers' crowns, a few glass towers' screens), in the meshes
-  let lit = 0; for (const A of new Set(CS.tallMeshes.map((g) => g.m.geometry.attributes.atl.array))) { for (let i = 0; i < A.length; i += 4) if (facadeSpec(A[i])?.flood) { lit++; } }
+  let lit = 0; for (const A of new Set(CS.tallMeshes.map((g) => geoOf(g.m).attributes.atl.array))) { for (let i = 0; i < A.length; i += 4) if (facadeSpec(A[i])?.flood) { lit++; } }
   out.push({ name: `${c.id}: landmark crowns floodlit at night`, ok: RS.flood > 50 && RS.flood < RS.cake + RS.screen && lit > 1000, why: `${RS.flood} of ${RS.cake + RS.screen} crowns, ${lit} floodlit vertices` });
   return out;
 }
@@ -334,7 +335,7 @@ async function roofsNyc(c) {
 //  - small structures in the built-up spots (kiosks, booths) are kiosks, never clapboard houses; no wall of slates
 //    (a pitched roof steeper than a roof), a glass tower's sloped top in glass
 async function streetsNyc(c) {
-  const { worldAt } = await import('./node/world.mjs'), { world } = await worldAt(c.loc), CS = world.towns.city, out = [];
+  const { worldAt } = await import('./node/world.mjs'), { world } = await worldAt(c.loc, c), CS = world.towns.city, out = [];
   const { readRec } = await import('../../src/realCity.js'), G = CS.gf;
   out.push({ name: `${c.id}: a ground floor on the street walls of every building but the houses (parts too)`, ok: G.front > 25000 && G.parts > 5000 && G.ground >= G.front * 0.995, why: `${G.ground} of ${G.front} buildings facing a street (${G.parts} of them parts)${G.miss.length ? ', e.g. without: ' + G.miss.map((m) => `(${m[0]}, ${m[1]}) cell ${m[2]} ${m[3]} m`).join('; ') : ''}` });
   // the low tiles round Midtown built (the kiosks, the Times Square booth), then every tile's walls read back
@@ -342,7 +343,7 @@ async function streetsNyc(c) {
   let clap = 0, steep = 0, glassSlope = 0, ceil = 0, ex = '';
   const meshes = [...CS.tallMeshes.map((m) => m.m), ...[...CS.tiles.values()].flatMap((t) => t.meshes || [])];
   for (const m of meshes) {
-    const g = m.geometry, P = g.attributes.position.array, A = g.attributes.atl.array, I = g.index.array, ox = m.position.x, oz = m.position.z;
+    const g = geoOf(m), P = g.attributes.position.array, A = g.attributes.atl.array, I = g.index.array, [ox, oz] = placeOf(m);
     for (let k = 0; k < I.length; k += 3) {
       const a = I[k], cell = A[a * 4]; if (cell !== C.CLAP_WIN && cell !== C.SLATE && cell !== C.SHINGLE && cell !== C.GLASS && cell !== C.CONCRETE) continue;
       const b = I[k + 1], d = I[k + 2], ux = P[b * 3] - P[a * 3], uy = P[b * 3 + 1] - P[a * 3 + 1], uz = P[b * 3 + 2] - P[a * 3 + 2], vx = P[d * 3] - P[a * 3], vy = P[d * 3 + 1] - P[a * 3 + 1], vz = P[d * 3 + 2] - P[a * 3 + 2];

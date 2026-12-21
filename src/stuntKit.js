@@ -389,7 +389,7 @@ export class Site {
     if (this.meshes.pool) { this.meshes.pool.visible = false; this.meshes.pool.renderOrder = 2; }
     this.stats = { tris: Object.values(G).reduce((a, g) => a + g.tris, 0), collTris: this.cm.n, draws: Object.keys(this.meshes).length };
     this.G = null;
-    world.group.add(world.nearShadow ? world.nearShadow(grp) : grp);
+    world.group.add(grp);
   }
   update(night, cam, dt) {
     if (this.meshes.pool) this.meshes.pool.visible = night;

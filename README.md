@@ -131,7 +131,7 @@ On a tablet, host it over HTTPS (for example GitHub Pages). Tilt steering and of
 | `src/effects.js`, `src/billboard.js` | Particles and instanced billboards |
 | `src/roads.js`, `src/vehicles.js`, `src/flora.js`, `src/towns.js` | Road/rail network, traffic, vegetation, towns and landmarks |
 | `src/layout/` | The baked road layout: roads, pavements and ground as one surface, streamed in per chunk |
-| `src/shaders.js`, `src/post.js` | Height fog, terrain/water/foliage shaders, post-processing |
+| `src/shaders.js`, `src/look.js` | Height fog and terrain/water/foliage shaders; the picture's look (grade, bloom, shock, shimmer) as the render core reads it |
 | `src/sky.js`, `src/clouds.js` | Physically based sky (atmosphere LUT, aerial perspective, stars, cirrus) and lit cumulus / overcast cloud layers |
 | `src/audio.js` | Synthesized sound |
 | `src/controls.js`, `src/cameras.js`, `src/hud.js` | Input, cameras, HUD |

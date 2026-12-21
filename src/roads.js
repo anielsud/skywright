@@ -15,7 +15,6 @@ import { REGION, roadStyle, tarmacMaterial, shoulderMaterial, sidewalkMaterial, 
 import { along } from './junctions.js';
 import { VERGE, carveGrid, RoadSurface, PAVE, PAVE_ROW, PAVE_RAMP, CITY_TOP, inside as inPoly } from './roadgrade.js';
 import { levelOut } from './airportGround.js';
-import { standIn } from './standIns.js';
 // the network's grading (netGrade.js: in the network bake's key, netBake.js NET_CODE; this file isn't, so its meshes can change without a re-bake)
 export { resample, gradeReal, gateRoad, gatePins } from './netGrade.js';
 import { roadMesher, strip as stripTo, frame, isBr, MINOR_LIFT, SLAB_OVER } from './roadBuild.js';
@@ -467,7 +466,7 @@ export function buildRoadMeshes(w, net) {
   };
   // building a tile: its roads' ribbons, shoulders, skirts and bridges, merged per material
   const KERB_D = DETAIL_D[w.qName] ?? 1000, POLE_D = KERB_D * 2, WALK_D = KERB_D * 3;
-  const D = ROAD_D[w.qName] ?? 10000, warm = new Set([tarmac, shoulder, skirtMat, concrete, poleMat, tubeMat, tubeLight, ...[sidewalk, paths, deckTarmac].filter(Boolean)]);
+  const D = ROAD_D[w.qName] ?? 10000;
   w.layout?.clip(tarmac, shoulder, skirtMat, sidewalk, paths, deckTarmac); // (inside a baked layout chunk the layout draws the roads, #294; a deck's and a tube's carriageway too, mesh.js, #358)
   // (inside a baked layout chunk the layout draws the ground's roads, its junctions and plazas, decks' carriageways too:
   // today's there are clipped (above), seen only from past the layout's reach (it fetches chunks within LOAD_D of the
@@ -643,8 +642,6 @@ export function buildRoadMeshes(w, net) {
 
   // (the rail line, if any, now: it is one long object)
   if (net.rail && (pending = new Map())) { const rl = net.rail; strip(rl, [-2.3, 2.3], (i) => rl.pts[i].y + 0.05, () => true, mat('rail'), (c, d) => [c, d / 8]); for (const [material, geos] of pending) group.add(new THREE.Mesh(freeOnUpload(mergeGeometries(geos)), material)); pending = null; }
-  // every material keeps an empty stand-in, so its shader compiles at load even before any tile near it is built
-  for (const mt of warm) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(9, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(6, 2)); const m = new THREE.Mesh(g, mt); m.frustumCulled = false; group.add(standIn(m)); }
   const all = [...tiles.values()], near = (t, cam) => Math.hypot(t.x - cam.x, t.z - cam.z) - TILE * 0.71;
   // update(cam, ms): build missing tiles nearest first (those in reach: all of them away from a city) for up to ms
   // milliseconds; show / hide a city's built tiles by distance. Returns true when every tile within `within` m is built.

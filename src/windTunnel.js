@@ -144,19 +144,11 @@ export class WindTunnel {
     this.buildUI();
     this.onResize = () => this.resize(innerWidth, innerHeight); addEventListener('resize', this.onResize);
     this.onKey = (e) => { if (e.key === 'Escape') this.exit(); }; addEventListener('keydown', this.onKey);
-    // compile every shader before the first frame (behind the "opening" screen), drawn into the frame's real target
     this.physics(0); this.flow.update(0, st.V, 1e9);
-    const target = this.o.target?.() ?? null;
-    r.setRenderTarget(target);
-    const done = r.compileAsync(this.scene, cam).catch(() => {});
-    r.setRenderTarget(null);
-    return Promise.race([done, new Promise((res) => setTimeout(res, 8000))]).then(() => {
-      if (this.closed) return;
-      this.ready = true; this.resize(innerWidth, innerHeight);
-      /* (New mode: the tunnel's own outputs are warmed as its layers are made, on these first frames: the "opening" screen
-         stays up until that is done, o.settle) */
-      return Promise.resolve(this.o.settle?.()).catch(() => {}).then(() => { if (this.closed) return; this.ui.querySelector('.wt-load')?.remove(); this.audioOn = true; });
-    });
+    this.ready = true; this.resize(innerWidth, innerHeight);
+    /* (the tunnel's own outputs are warmed as its layers are made, on these first frames: the "opening" screen stays up
+       until that is done, o.settle) */
+    return Promise.resolve(this.o.settle?.()).catch(() => {}).then(() => { if (this.closed) return; this.ui.querySelector('.wt-load')?.remove(); this.audioOn = true; });
   }
 
   // the smoke rake: one nozzle per streamline seed, on vertical feed pipes from a manifold on the floor
@@ -531,10 +523,6 @@ export class WindTunnel {
     this.controls.update();
     clampCam(this.camera);
     this.o.render(this.scene, this.camera, dt);
-    // shaders: all compiled when the tunnel opened; flag any that compile now (a hitch on the tablet)
-    const n = this.renderer.info.programs.length;
-    if (this.perf.frames === 3) this.progs = n;
-    else if (this.perf.frames > 3 && n > this.progs) { console.warn(`[shaders] ${n - this.progs} compiled in the wind tunnel`); window.__tunnelCompiles = (window.__tunnelCompiles || 0) + n - this.progs; this.progs = n; }
     this.govern(dt, performance.now() - t0);
   }
   // keep the frame rate: fewer smoke lines when it struggles, back up when there's room

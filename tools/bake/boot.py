@@ -28,7 +28,7 @@ files and exits non-zero, failing the deploy step loudly.
 import asyncio, json, os, shutil, sys, tempfile, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'test'))
-from smoke import save_classic, ROOT, CDP, free_port, start_server, launch_chrome  # noqa: E402
+from smoke import ROOT, CDP, free_port, start_server, launch_chrome  # noqa: E402
 import websockets  # noqa: E402
 
 OUT = os.path.join(ROOT, 'assets', 'boot')
@@ -36,8 +36,8 @@ JS = """(async (prevViews) => {
   const S = window.__sky, { thumbnailDrawer } = await import('./src/hangar.js');
   const crew = await import('./src/crew.js'), V = await import('./src/version.js'), { PARTS } = await import('./src/parts.js');
   const T = { t: performance.now() }, lap = (k) => { const n = performance.now(); T[k] = Math.round(n - T.t); T.t = n; };
-  const dr = thumbnailDrawer(), pics = {};
-  for (const id in PARTS) try { pics[id] = dr.draw(id); } catch (e) { console.warn('picture failed', id, e); }
+  await S.gfx.core.settle(); const dr = thumbnailDrawer(96, S.gfx.core), pics = {}; // (drawn by the render core, each a frame or two later)
+  for (const id in PARTS) try { pics[id] = await dr.draw(id); } catch (e) { console.warn('picture failed', id, e); }
   dr.dispose(); lap('pictures');
   // (the crews' postures are solved by the flight builds below: the same 21 + 3 as building each preset for the hangar
   // too, value for value, so that pass is gone)
@@ -58,7 +58,6 @@ async def run(url, ws_url):
     async with websockets.connect(ws_url, max_size=None, ping_interval=None) as ws:
         cdp = CDP(ws)
         await cdp.send('Page.enable'); await cdp.send('Runtime.enable')
-        await save_classic(cdp)
         await cdp.send('Page.navigate', url=url)
         await cdp.wait_for('window.__sky && window.__sky.presets.length', 120, 'window.__sky')
         prev = load('views')  # (restored by deploy.yml from the CI cache, for this same VIEWS stamp; else none)
@@ -74,7 +73,10 @@ async def run(url, ws_url):
         opts = {'views': bool(new_views), 'fresh': r['stunts']['sites']}
         bad = await cdp.js(f"import('./tools/test/startbakes.js').then((m) => m.verifyBake({json.dumps(back)}, window.__sky.presets, {json.dumps(opts)}))", timeout=900)
         r['water'], wbad = await bake_water(cdp, url.replace('?layout=0', ''))
-        return r, bad + wbad
+        # (a part with no picture is drawn on the player's device: a bake of nothing would go unnoticed)
+        pics = r['parts']['pics']; none = [k for k, v in pics.items() if not (isinstance(v, str) and v.startswith('data:image/') and len(v) > 300)]
+        pbad = [f"part pictures: {len(none)} of {len(pics)} not drawn: {', '.join(none[:8])}"] if none or not pics else []
+        return r, bad + wbad + pbad
 
 
 TIERS = ['low', 'medium', 'high', 'ultra']

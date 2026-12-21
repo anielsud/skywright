@@ -45,12 +45,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      # what tools/test/parity_layers/*.py say about each render-core layer, as JSON for the game's renderer comparison
-      # (Settings > Developer, src/gfxCompare.js, #642 G1: Classic restricted to what New draws). Optional: without it
-      # the comparison says so and does not start.
-      - name: Parity layer specs
-        continue-on-error: true
-        run: python tools/test/parity_specs.py
       # Start-up data (part pictures, stock crews' postures, stunt park sites, which cockpit linings cover the windows) worked out here instead of on every player's device.
       # Optional: without it the game works them out itself, as before.
       # The last deploy's solved postures and cockpit views for the same SOLVER / VIEWS (both are keyed by what they're

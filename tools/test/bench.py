@@ -2,13 +2,13 @@
 """Skywright frame benchmark: CPU cost per frame and draw calls, per location, at a fixed graphics setting.
 
   python3 tools/test/bench.py [--quality medium] [--locations islands,canyon,nyc,lauterbrunnen] [--cpu-throttle 4] [--time 21.5]
-                              [--preset Kestrel] [--start runway] [--settle 4] [--seconds 6] [--json out.json] [--renderer webgl|webgpu]
+                              [--preset Kestrel] [--start runway] [--settle 4] [--seconds 6] [--json out.json]
                               [--query layout=1] [--profile dir] [--spikes 60] [--burst roads,city]
 
 For each location it flies the preset off the runway at full throttle, lets it settle, then measures over --seconds:
   frame_ms  JavaScript time per frame (every requestAnimationFrame callback: simulation, world streaming, rendering)
-  render_ms of which inside renderer.render / the post-processing chain (scene traversal + draw-call submission)
-  calls     draw calls per frame (shadow maps and post passes included), tris = triangles per frame
+  render_ms of which inside the render core's frame (its layers' updates and the drawing's submission)
+  calls     draws submitted per frame, tris = triangles per frame inside the view (the core's own counts)
   fps       frames actually delivered (headless Chrome on this machine's GPU, so mostly a CPU number)
 --cpu-throttle slows the page's CPU (DevTools emulation) towards a tablet's. The numbers compare runs on one machine;
 they are not the tablet's frame rate. Same requirements as smoke.py (Chrome + websockets).
@@ -39,13 +39,9 @@ HOOK = """(() => {
   window.requestAnimationFrame = (cb) => raf((t) => { const s = performance.now(); try { cb(t); } finally { if (__bench.on) __bench.js += performance.now() - s; } });
 })();"""
 
-SETUP = """(() => { const S = __sky, B = __bench, r = S.renderer, info = r.info; info.autoReset = false;
-  B.render = 0; B.calls = 0; B.tris = 0;
-  const wrap = (o, k) => { const f = o[k]; o[k] = function (...a) { const s = performance.now(); try { return f.apply(this, a); } finally { if (B.on && !B.inner) B.render += performance.now() - s; } }; };
-  // the post chain calls renderer.render inside: count only the outermost call
-  const wrapOuter = (o, k) => { const f = o[k]; o[k] = function (...a) { const s = performance.now(), was = B.inner; B.inner = true; try { return f.apply(this, a); } finally { B.inner = was; if (B.on && !was) B.render += performance.now() - s; } }; };
-  wrapOuter(r, 'render'); if (S.post?.render) wrapOuter(S.post, 'render');
-  const tick = () => { if (B.on) { B.calls += info.render.calls; B.tris += info.render.triangles; B.frames++; } info.reset(); requestAnimationFrame(tick); }; requestAnimationFrame(tick);
+SETUP = """(() => { const C = __sky.gfx.core, B = __bench; B.render = 0; B.calls = 0; B.tris = 0;
+  const f = C.frame; C.frame = function (...a) { const s = performance.now(); try { return f.apply(this, a); } finally { if (B.on) B.render += performance.now() - s; } };
+  const tick = () => { const st = C.stats; if (B.on) { B.frames++; B.calls += st?.draws || 0; B.tris += st?.visibleTriangles > 0 ? st.visibleTriangles : st?.triangles || 0; } requestAnimationFrame(tick); }; requestAnimationFrame(tick);
   return true; })()"""
 
 
@@ -166,10 +162,7 @@ async def main(a):
             await cdp.send('Page.addScriptToEvaluateOnNewDocument', source=HOOK)
             if a.cpu_throttle > 1:
                 await cdp.send('Emulation.setCPUThrottlingRate', rate=a.cpu_throttle)
-            qs = [f'renderer={a.renderer}'] if a.renderer else []
-            if a.query:
-                qs.append(a.query)
-            q = '?' + '&'.join(qs) if qs else ''
+            q = '?' + a.query if a.query else ''
             await cdp.send('Page.navigate', url=f'{origin}/{q}')
             await cdp.wait_for('window.__sky && window.__sky.hangar', 120, 'the app to boot')
             await cdp.js(SETUP)
@@ -193,7 +186,7 @@ if __name__ == '__main__':
     ap.add_argument('--locations', default='islands,canyon,nyc,lauterbrunnen')
     ap.add_argument('--settle', type=float, default=4, help='seconds flown before measuring (4: the start; ~25: steady flight)')
     ap.add_argument('--seconds', type=float, default=6), ap.add_argument('--cpu-throttle', type=float, default=1)
-    ap.add_argument('--renderer', default=None), ap.add_argument('--json')
+    ap.add_argument('--json')
     ap.add_argument('--start', default='runway', help='flight start: runway, park, water, waterpark, marina…')
     ap.add_argument('--time', type=float, default=10, help='hour of the day (e.g. 21.5: night, the windows and street lamps lit)')
     ap.add_argument('--port', type=int), ap.add_argument('--cdp-port', type=int)

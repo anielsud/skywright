@@ -10,11 +10,8 @@
 //             cells share its vertices, so its index list is the group mesh's followed by every cell's (CoreDraw.base)
 //   CoreDraw  one core drawable: a range of its geo's index list, shown or not, its world box (frustum culled by the
 //             layer: the core culls a drawable only by its mesh's box, the whole group's for a cell), its occlusion boxes
-// Memory: a geo's arrays are dropped once uploaded (as the Classic meshes' onUpload does) unless kept (keep: a tall group's,
+// Memory: a geo's arrays are dropped once uploaded unless kept (keep: a tall group's,
 // till its far copies are written), so the CPU copy lives only until the core has it.
-import { CLASSIC } from './gfx/mode.js';
-
-export const CORE_CITY = !CLASSIC; // (New mode: the city draws through these records, not three)
 
 export class CoreAttr {
   constructor(array, itemSize) { this.array = array; this.itemSize = itemSize; this.count = array.length / itemSize; this.sent = false; this.updateRanges = []; this.needsUpdate = false; this.cut = false; this.puts = null; }

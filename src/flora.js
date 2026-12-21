@@ -32,8 +32,7 @@ import { KEEP_PARTS } from './airportGround.js';
 import { Lanes } from './pool.js';
 import { floraWorker } from './floraWork.js';
 import { isShared, shareable, canShare } from './ground.js';
-import { standIn } from './standIns.js';
-import { FarCanopy, loadCanopy, canopyMaterial } from './farCanopy.js';
+import { FarCanopy, loadCanopy } from './farCanopy.js';
 import { loadStreetTrees, cellTrees } from './streetTrees.js';
 
 const V3 = THREE.Vector3;
@@ -838,9 +837,6 @@ export class Flora {
     this.canopy = null;
     if (typeof process === 'undefined' && W.real && loc.id) {
       loadCanopy(loc.id).then((d) => { if (d && lastFlora === this) this.canopy = new FarCanopy(W, d, W.qName === 'low' ? CANOPY_R : this.T.far); });
-      // (its program compiled and first drawn behind the loading screen, not when the first block comes into view: #512)
-      if (!this.core) { const cw = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(9), 3)).setAttribute('canH', new THREE.Float32BufferAttribute(new Float32Array(3), 1)).setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(9), 3)), canopyMaterial());
-      cw.frustumCulled = false; this.group.add(standIn(cw)); this.canopyWarm = cw; }
     }
     this.loCut = { value: this.T.lo }; this.band = { value: Math.min(40, this.T.lo * 0.15) };
     this.atlas = foliageAtlas(this.T.atlas);
@@ -869,7 +865,7 @@ export class Flora {
         // (the far ring's model from Medium up: a ponderosa's lean form, LEAN_SP, as the near detailed one covers the close range)
         const mf = this.q && LEAN_SP.has(gr.sp) ? SPECIES[gr.sp](mulberry32(seed), { ...opts, lean: true }, 0) : m0;
         fitH(gr.sp, m0, m, mf);
-        V.near = this.mkInst(m.geo, m.rock ? rockMat(false) : leafMat(m.sway, false), 64); V.near.castShadow = V.cast && W.q.shadows; V.near.receiveShadow = true; if (!this.core) W.nearShadow?.(V.near);
+        V.near = this.mkInst(m.geo, m.rock ? rockMat(false) : leafMat(m.sway, false), 64); V.near.castShadow = V.cast && W.q.shadows; V.near.receiveShadow = true;
         // the near trees' shadows are cast by the plain model (V.geoSh, swapped in for the shadow maps only: shadowSwap),
         // not the detailed one (#574: Ultra's cascades drew 0.9-1.1M tree triangles)
         if (V.near.castShadow && mf.geo !== m.geo) V.geoSh = mf.geo;
@@ -919,10 +915,6 @@ export class Flora {
       // impostors live in spatial chunks: off-screen chunks are culled, and a chunk is rebuilt (and re-uploaded) only when
       // one of its cells changes, not the whole forest every time
       this.imp = new THREE.Group(); this.imp.visible = false; this.group.add(this.imp);
-      // an empty stand-in chunk, always there, so the impostor shader compiles behind the loading screen with everything
-      // else (the real chunks only appear as the forest streams in, a second into the flight: a hitch on the tablet)
-      this.impWarm = new THREE.Mesh(this.impBuf(1).g, this.impMat); this.impWarm.frustumCulled = false; this.group.add(standIn(this.impWarm));
-      if (this.impSolidMat) { const w = new THREE.Mesh(this.impWarm.geometry, this.impSolidMat); w.frustumCulled = false; this.group.add(standIn(w)); }
       this.impCh = new Map(); this.impBig = new Map(); this.impDirtyCh = new Set(); this.impN = 0; this.impTmp = { pos: new Float32Array(0), data: new Float32Array(0) };
       // Low: the near forms' own instances (updateNearImp), both drawn from one buffer
       if (this.impSup) { const B = (this.nearImp = { B: this.impBuf(4096), at: null, dirty: true, n: 0 }).B; for (const m of (this.nearImp.meshes = [new THREE.Mesh(B.g, this.impMat), new THREE.Mesh(B.g, this.impSolidMat)])) { m.frustumCulled = false; m.visible = false; m.renderOrder = FLORA_ORDER; this.imp.add(m); } }
@@ -1488,7 +1480,7 @@ export class Flora {
   // the whole World, in the hangar)
   gone() { if (lastFlora !== this) return; lastFlora = null; this.dispose(); }
   dispose() {
-    this.canopy?.dispose(); this.canopyWarm?.geometry.dispose(); this.impRT?.dispose(); this.impSup?.dispose?.(); this.impSolidMat?.dispose(); this.impFarMat?.dispose(); this.nearImp?.B.g.dispose(); for (const ch of this.impCh?.values() || []) { ch.B.g.dispose(); ch.B.g4?.dispose(); } this.impWarm?.geometry.dispose(); this.impMat?.dispose(); this.cover?.dispose();
+    this.canopy?.dispose(); this.impRT?.dispose(); this.impSup?.dispose?.(); this.impSolidMat?.dispose(); this.impFarMat?.dispose(); this.nearImp?.B.g.dispose(); for (const ch of this.impCh?.values() || []) { ch.B.g.dispose(); ch.B.g4?.dispose(); } this.impWarm?.geometry.dispose(); this.impMat?.dispose(); this.cover?.dispose();
     for (const m of Object.values(this.mats || {})) m?.dispose();
     for (const V of this.vars || []) { V.model.geo.dispose(); V.geo0?.dispose(); }
   }

@@ -27,7 +27,7 @@
 //   T.step(name, fn, { timeout = 600, allowStalls = false }) -> Promise<boolean ok>
 //       Runs `await fn(T)` as a named step. It fails if fn throws, if a T.check inside it fails, if the page logs a
 //       console error / uncaught exception / failed request of ours while it runs (jobs.py attributes those), or if a
-//       shader program compiled mid-flight during it (a stall: main.js's window.__inflightCompiles; every step checks
+//       shader program first drawn in play with no warm-up (a stall: the render core's warm ledger; every step checks
 //       this unless allowStalls). fn's return value, if a string (or { detail }), is shown on the PASS line.
 //       `timeout` (seconds; doubled with --ci) is a safety net: when it fires, the step fails naming what it was
 //       waiting for and every later step is skipped (the page is in an unknown state). Steps don't nest.
@@ -65,21 +65,19 @@
 //   T.untilFrames(cond, { max = 60, what })  check cond() once per drawn frame; throws after max frames
 //   T.until(cond, { what, timeout = 120 })   poll a state (every 20 ms) that the game reaches by itself (a DOM
 //       change, an async load); throws after the safety timeout
-//   T.settle({ quiet = 2, max = 400, chunk = 0.5 }) -> { rounds, frames, late, stepped }
+//   T.settle({ quiet = 2, max = 400, chunk = 0.5 }) -> { rounds, frames, stepped }
 //       streaming quiet: holds the vehicle where it is and repeats [step `chunk` game s (the world streams in round
-//       it), draw one frame (new objects compile: late shows are counted)] until `quiet` rounds in a row add no late
-//       show, the World says it is loaded and the near streaming (the layout's chunks, the city's tall groups and low
+//       it), draw one frame] until for `quiet` rounds in a row the World says it is loaded and the near streaming (the layout's chunks, the city's tall groups and low
 //       tiles) has nothing left queued, in a worker or to apply. Use before a check that must not see streaming's
-//       late shows. Progress based (#717): a slow machine only takes more rounds; it fails when streaming stops moving
+//       own work. Progress based (#717): a slow machine only takes more rounds; it fails when streaming stops moving
 //       ('streaming stuck', naming what it waits on: nothing changed for 20 rounds and 30 s), or after `max` rounds
 //       that each changed something ('never went quiet').
 //
 // Shader counters
-//   T.counters() -> { stall, late, programs, drawn, stepped }   (main.js's window.__inflightCompiles, __lateShows,
-//       renderer.info.programs, frames drawn and game seconds stepped so far)
+//   T.counters() -> { stall, programs, drawn, stepped }   (the core's warm ledger: outputs first drawn in
+//       play with no warm draw, material variants drawn so far; frames drawn and game seconds stepped so far)
 //   T.since(c0) -> the same, as deltas since c0
-//   T.noStalls(name, c0) / T.noLateShows(name, c0) -> boolean    a check that nothing stalled / waited for its shader
-//       since c0 (with the shader names from main.js's '[shaders]' messages when it fails)
+//   T.noStalls(name, c0) -> boolean    a check that nothing stalled since c0 (with the outputs' names when it fails)
 //
 // The same flight helpers are exported as plain functions (startFlight, restart, endFlight, frames, advance,
 // stepUntil, until, untilFrames, settle, teleport, go, state, counters, since, BASE) for the old suites' modules
@@ -94,14 +92,11 @@ let SCALE = 1; // (safety timeouts x2 with --ci)
 // last flight or the page's saved flight setup asked for.
 export const BASE = Object.freeze({ online: false, mode: 'free', start: 'runway', landStart: undefined, boatStart: undefined, weather: 'clear', time: 10, realism: 'pilot' });
 
-// ---------- counters: frames drawn, game seconds stepped, shader messages ----------
+// ---------- counters: frames drawn, game seconds stepped, the core's warm ledger ----------
 let drawn = 0, stepped = 0, waiting = '';
 { const tick = () => { drawn++; requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
-const shaderLog = []; // main.js's '[shaders] ...' warnings and infos, in order
-for (const level of ['warn', 'info']) {
-  const orig = console[level].bind(console);
-  console[level] = (...a) => { if (typeof a[0] === 'string' && a[0].startsWith('[shaders]')) shaderLog.push(a.join(' ')); orig(...a); };
-}
+// the outputs first drawn in play with no warm draw, by name, from the n-th on (layers.js warmReport)
+const unwarmedNames = (n) => (sky().gfx.core.layers?.warmReport().list || []).slice(n).map((e) => `${e.output} (variant ${e.variant}, frame ${e.frame})`);
 // count the game seconds every caller steps (the old suites call __sky.advance directly)
 {
   const S = sky(), adv = S.advance;
@@ -113,11 +108,12 @@ for (const level of ['warn', 'info']) {
 
 export function counters() {
   const S = sky();
-  return { stall: window.__inflightCompiles || 0, late: window.__lateShows || 0, programs: S.renderer.info.programs?.length ?? 0, drawn, stepped, log: shaderLog.length };
+  const w = S.gfx.core.loop?.gfx.warmInfo?.();
+  return { stall: w?.unwarmed || 0, programs: w?.pairs || 0, drawn, stepped };
 }
 export function since(c0) {
   const c = counters();
-  return { stall: c.stall - c0.stall, late: c.late - c0.late, programs: c.programs - c0.programs, drawn: c.drawn - c0.drawn, stepped: c.stepped - c0.stepped, messages: shaderLog.slice(c0.log) };
+  return { stall: c.stall - c0.stall, programs: c.programs - c0.programs, drawn: c.drawn - c0.drawn, stepped: c.stepped - c0.stepped, messages: unwarmedNames(c0.stall) };
 }
 
 // ---------- waits (each with a safety net that fails loudly) ----------
@@ -232,17 +228,17 @@ export function teleport({ pos, q, heading, v = 0 } = {}) {
 // it waits on; or after `max` rounds that each changed something (streaming that never ends: a job re-queuing
 // itself), 'never went quiet'.
 const STILL = 20, STILL_S = 30;
-// what streaming has done and has left: any change is progress (World.waitingOn, the late shows, the layout's chunks
+// what streaming has done and has left: any change is progress (World.waitingOn, the layout's chunks
 // and the city's near jobs (tall groups, low tiles) queued, in a worker or waiting to be applied, World.later, the
-// renderer's geometries, textures and programs). `busy`: those jobs left (none: the near streaming is done). (Not the
+// core's drawables, meshes and textures). `busy`: those jobs left (none: the near streaming is done). (Not the
 // city's far copies: a long background queue that keeps the skyline topped up, no new objects near the camera.)
 export function streamState(F) {
-  const W = F.world, L = W.layout, c = W.towns?.city, m = sky().renderer.info.memory, n = (v) => (typeof v === 'number' ? v : v?.length ?? v?.size ?? (v ? 1 : 0));
+  const W = F.world, L = W.layout, c = W.towns?.city, st = sky().gfx.core.stats || {}, n = (v) => (typeof v === 'number' ? v : v?.length ?? v?.size ?? (v ? 1 : 0));
   const jobs = { ...(L ? { 'layout.queue': n(L.queue), 'layout.busy': L.busy || 0, 'layout.loading': L.loading || 0, 'layout.done': n(L.done) } : {}),
     ...(c ? { 'city.tallQ': n(c.tallQ), 'city.tallJob': n(c.tallJob), 'city.tallArr': n(c.tallArr), 'city.lowArr': n(c.lowArr), 'city.queue': n(c.queue), 'city.cwTiles': n(c.cwTiles) } : {}) };
   const busy = Object.entries(jobs).filter(([, v]) => v > 0).map(([k, v]) => `${k} ${v}`).join(', ') || null;
-  return { why: W.waitingOn?.() ?? (W.loaded?.() === false ? 'world' : null), busy, late: window.__lateShows || 0, drawn: L?.drawn?.size ?? null,
-    later: W.later?.length || 0, geo: m.geometries, tex: m.textures, progs: sky().renderer.info.programs?.length ?? 0 };
+  return { why: W.waitingOn?.() ?? (W.loaded?.() === false ? 'world' : null), busy, drawn: L?.drawn?.size ?? null,
+    later: W.later?.length || 0, drawables: st.drawables || 0, mesh: st.meshBytes || 0, tex: st.textureBytes || 0 };
 }
 export async function settle({ quiet = 2, max = 400, chunk = 0.5 } = {}) {
   const S = sky(), F = S.F; if (!F) throw new Error('settle: no flight');
@@ -250,29 +246,28 @@ export async function settle({ quiet = 2, max = 400, chunk = 0.5 } = {}) {
   F.world.finishLater?.(); // (what the game builds after the start (World.later, today's road tiles): done first, as a few seconds into a flight)
   F.world.towns?.city?.tallFlush?.(); // (and the tall groups it queued for the city worker meanwhile: realCity.js tallLater)
   const c0 = counters(); const held = {}; let calm = 0, rounds = 0, moved = 0, still = 0, tStill = performance.now(), st = streamState(F), last = JSON.stringify(st);
-  const tell = () => `waiting on ${st.why || st.busy || 'late shows to stop'}; ${since(c0).late} late shows; ${rounds} rounds; state ${last}`;
+  const tell = () => `waiting on ${st.why || st.busy || 'nothing'}; ${rounds} rounds; state ${last}`;
   while (calm < quiet) {
     ++rounds;
-    const late = window.__lateShows || 0;
     for (let i = Math.max(1, Math.round(chunk * 60)); i > 0 && S.F === F; i--) { pin(); advance(1 / 60); }
     pin(); await frames(1, { what: `streaming to go quiet (round ${rounds})` });
     if (S.F !== F) throw new Error('settle: the flight ended');
     st = streamState(F); const now = JSON.stringify(st);
-    calm = !st.why && !st.busy && (window.__lateShows || 0) === late ? calm + 1 : 0;
-    if (!calm) { const k = st.why || (st.busy || '').replace(/ \d+/g, '') || 'late'; held[k] = (held[k] || 0) + 1; }
+    calm = !st.why && !st.busy ? calm + 1 : 0;
+    if (!calm) { const k = st.why || (st.busy || '').replace(/ \d+/g, '') || 'none'; held[k] = (held[k] || 0) + 1; }
     if (now !== last) { last = now; still = 0; tStill = performance.now(); if (++moved > max) throw new Error(`streaming never went quiet: ${max} rounds each changed something; ${tell()}`); }
     else if (!calm && ++still >= STILL && performance.now() - tStill > STILL_S * SCALE * 1000) throw new Error(`streaming stuck: nothing it waits on moved in ${still} rounds (${((performance.now() - tStill) / 1000).toFixed(0)} s); ${tell()}`);
   }
   pin();
   const d = since(c0);
-  return { rounds, frames: d.drawn, late: d.late, stepped: d.stepped, held };
+  return { rounds, frames: d.drawn, stepped: d.stepped, held };
 }
 
 // ---------- reporting (read by jobs.py from the console) ----------
 const TAG = '\u0001T';
 const emit = (ev) => console.debug(TAG + JSON.stringify(ev));
 const describe = (e) => (e?.stack && !String(e.stack).startsWith(String(e.message)) ? `${e.message} (${String(e.stack).split('\n')[1]?.trim() ?? ''})` : String(e?.stack || e?.message || e));
-const shaderNames = (msgs) => msgs.filter((m) => /compiled in flight|stalling/.test(m)).join(' | ').slice(0, 800);
+const shaderNames = (msgs) => msgs.join(', ').slice(0, 800);
 
 class SafetyTimeout extends Error {}
 
@@ -302,9 +297,9 @@ function makeT(job, opts) {
         if (e instanceof SafetyTimeout) aborted = `'${name}' hit its safety timeout`;
       } finally { clearTimeout(timer); }
       const d = since(c0);
-      if (!allowStalls && d.stall > 0) { ok = false; error = (error ? error + '; ' : '') + `${d.stall} shader program(s) compiled mid-flight, stalling a frame: ${shaderNames(d.messages)}`; }
+      if (!allowStalls && d.stall > 0) { ok = false; error = (error ? error + '; ' : '') + `${d.stall} shader program(s) first drawn with no warm-up, stalling a frame: ${shaderNames(d.messages)}`; }
       if (cur.bad) ok = false;
-      emit({ e: 'end', name, ok, ms: performance.now() - t0, frames: d.drawn, stepped: d.stepped, stalls: d.stall, late: d.late, detail, error });
+      emit({ e: 'end', name, ok, ms: performance.now() - t0, frames: d.drawn, stepped: d.stepped, stalls: d.stall, detail, error });
       cur = null; waiting = '';
       if (!ok) failed++;
       return ok;
@@ -327,11 +322,19 @@ function makeT(job, opts) {
     advance, stepUntil, go, state, teleport,
     frames, untilFrames, until, settle,
     counters, since,
-    noStalls(name, c0) { const d = since(c0); return T.check(name, d.stall === 0, d.stall ? `${d.stall} compiled mid-flight: ${shaderNames(d.messages)}` : ''); },
-    noLateShows(name, c0) { const d = since(c0); return T.check(name, d.late === 0, d.late ? `${d.late} waited for their shader: ${d.messages.filter((m) => /shown when compiled/.test(m)).join(' | ').slice(0, 800)}` : ''); },
+    noStalls(name, c0) { const d = since(c0); return T.check(name, d.stall === 0, d.stall ? `${d.stall} first drawn with no warm-up: ${shaderNames(d.messages)}` : ''); },
     get failed() { return failed; },
   };
   return T;
+}
+
+// After every job: the render core still up, with no error, no layer lost and no material refused in all it drew
+export function coreChecks(T) {
+  const C = sky().gfx.core, L = C.layers, w = L?.warmReport(), failed = Object.entries(L?.report?.() || {}).filter(([, r]) => r.failed).map(([k, r]) => `${k}: ${r.failed}`);
+  T.check('render core: up to the end', !!C.loop && !C.dead, C.dead?.message || C.failed || '');
+  T.check('render core: no errors', C.errors.length === 0, C.errors.slice(0, 4).map((e) => e.message).join(' | '));
+  T.check('render core: every layer drew', !!L && !failed.length, failed.join(' | ').slice(0, 800));
+  T.check('render core: every material used was declared for the warm-up', !!w && !w.refused.length, (w?.refused || []).map((r) => `${r.id} ${r.name}`).join(', ').slice(0, 800));
 }
 
 // Called by jobs.py (not awaited: it reads the events as they come). opts: { quality, ci }
@@ -342,6 +345,7 @@ export async function runJob(job, opts = {}) {
     const mod = await import(`./${job}.js`);
     if (typeof mod.run !== 'function') throw new Error(`tools/test/jobs/${job}.js has no export run(T)`);
     await mod.run(T);
+    coreChecks(T);
     emit({ e: 'done', ok: T.failed === 0 });
   } catch (e) {
     emit({ e: 'done', ok: false, error: describe(e) });

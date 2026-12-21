@@ -22,7 +22,6 @@ import { batchParked } from './parkedBatch.js';
 import { TerrainTiles } from './tiles.js';
 import { MapTiles } from './maptiles.js';
 import { terrainDetailUniforms } from './terrainTex.js';
-import { CascadedShadows, NEAR_SHADOW } from './cascades.js';
 import { REAL_LOCATIONS, realData } from './realworld.js';
 import { groundMapped } from './groundMap.js';
 import { SpaceView } from './space.js';
@@ -106,7 +105,7 @@ const QUALITY = {
   medium: { res: 220, bake: 640, trees: 12000, shadows: true, shadowSize: 1024, clouds: 0.65, cirrus: true, pixel: 1.25, post: true },
   high: { res: 420, bake: 1024, trees: 32000, shadows: true, shadowSize: 4096, clouds: 1, cirrus: true, pixel: 2, post: true },
   // desktop GPUs: everything High has, plus cascaded shadows out to ~3.6 km (and AO, sun shafts, SMAA in post.js)
-  ultra: { res: 420, bake: 1024, trees: 32000, shadows: true, shadowSize: 4096, clouds: 1, cirrus: true, pixel: 2, post: true, cascades: true },
+  ultra: { res: 420, bake: 1024, trees: 32000, shadows: true, shadowSize: 4096, clouds: 1, cirrus: true, pixel: 2, post: true },
 };
 // Tables keyed by tier that predate Ultra: look Ultra up as High (World.qBase). Content that wants more on Ultra checks qName.
 export const baseTier = (q) => (q === 'ultra' ? 'high' : q);
@@ -874,13 +873,6 @@ export class World {
     const sc = this.sun.shadow.camera; sc.left = sc.bottom = -60; sc.right = sc.top = 60; sc.near = 1; sc.far = 1500;
     this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.05;
     this.scene.add(this.sun); this.scene.add(this.sun.target);
-    // Ultra: the sun's map becomes the near cascade; three more (added right after it, so they sort in order) reach out
-    if (this.q.cascades && this.q.shadows) {
-      this.cascades = new CascadedShadows(this.scene, this.sun, { sizes: [this.q.shadowSize, 2048, 2048, 2048] });
-      // the core terrain casts too, so houses and trees in a mountain's shadow are shaded like the ground around them.
-      // Back faces only: a heightfield then never shadows its own sunlit slopes (no acne at any cascade's texel size).
-      for (const m of [...this.terrain.children, this.patch]) if (m) { m.castShadow = true; m.material.shadowSide = THREE.BackSide; }
-    }
     this.hemi = new THREE.HemisphereLight(0xbcd6ff, 0x5a5040, 0.8); this.scene.add(this.hemi);
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
     this.envScene = new THREE.Scene();
@@ -1302,8 +1294,6 @@ export class World {
     sockG.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
     this.sock = new THREE.Mesh(sockG, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.8 })); this.sock.position.set(-45, y + 7.6, 600); this.group.add(this.sock);
   }
-  // Ultra: small things cast into the nearer shadow cascades only (see cascades.js NEAR_SHADOW)
-  nearShadow(o) { if (this.cascades) o.traverse((c) => c.layers.set(NEAR_SHADOW)); return o; }
   addParked(objs) { // place parked aircraft meshes on the apron stands (painted in apronTexture)
     const spots = STANDS, lod = this.airportLOD, B = new Builder(); // (B: their far stand-ins, traffic.js parkedStatic, in one mesh)
     const placed = spots.map((s, i) => {
@@ -1319,7 +1309,7 @@ export class World {
       const pl = (this.parkedLOD = new FarLOD(PARKED_FAR, c)); lod.near.add(pl); near = pl.near;
       const m2 = new THREE.Mesh(g, this.airportMat); m2.receiveShadow = true; m2.name = 'parked mid'; pl.far.add(m2);
     }
-    for (const o of P.objects) { near.add(this.nearShadow(o)); if (o.isBatchedMesh) freeBatchWhenBounded(o, o.userData.geoIds, (this.later ??= [])); } /* (a batch's arrays let go once its bounds are worked out: gpuFree.js) */
+    for (const o of P.objects) { near.add(o); if (o.isBatchedMesh) freeBatchWhenBounded(o, o.userData.geoIds, (this.later ??= [])); } /* (a batch's arrays let go once its bounds are worked out: gpuFree.js) */
     if (g) { const m = new THREE.Mesh(g, this.airportMat); m.receiveShadow = true; m.name = 'parked far'; lod.far.add(m); }
   }
 
@@ -1512,7 +1502,6 @@ export class World {
     this.sun.target.position.copy(tgt);
     this.sun.position.copy(tgt).addScaledVector(this.lightDir, 600);
     this.sun.shadow.camera.updateProjectionMatrix();
-    this.cascades?.update(camera, this.lightDir);
     this.deck.position.x = camera.position.x - (camera.position.x % 4000); this.deck.position.z = camera.position.z - (camera.position.z % 4000);
     this.deck2.position.x = this.deck.position.x; this.deck2.position.z = this.deck.position.z;
     // cloud layers drift with the wind
@@ -1591,7 +1580,6 @@ export class World {
     /* (the place's data is cached for the session (realworld.js loadReal) and must not hold this World through what
        it hooked on it, the infield painter and the geodata's radius: in the hangar they kept the whole World alive) */
     if (this.real) { this.real.paintHi = null; this.real.stream.radius = () => 130000; }
-    this.cascades?.dispose(this.scene);
     this.scene.remove(this.group, this.sky, this.sun, this.sun.target, this.hemi, this.deck, this.deck2, this.clouds.mesh, this.rain, this.snow);
     this.towns?.city?.skyDispose?.(); this.towns?.city?.cwStop?.(true); this.roadGroup?.userData.dispose?.(); this.flora?.fwStop?.(); // (the city's and the roads' workers, #388)
     this.tiles?.dispose(); this.layout?.dispose(); this.space.dispose(); this.stunts?.dispose(); this.waterParks?.dispose(); this.helipads?.dispose(); this.falls?.dispose(); this.streams?.dispose();

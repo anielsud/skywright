@@ -71,15 +71,15 @@ export async function heldMove(T) {
   await T.until(() => !!h.objs?.[i], { what: 'the vehicle built', timeout: 60 });
   let info = null; const kinds = [], was = h.onRebuilt; h.onRebuilt = (ms, kind, inf) => { kinds.push(kind); if (inf) info = inf; was(ms, kind, inf); };
   const p0 = [...parts[i].pos], o0 = h.objs[i], w0 = o0.getWorldPosition(new THREE.Vector3());
-  const U = viewUploads(T.S);
+  const U = coreUploads(T.S);
   try {
     h.sel = i; h.holding = true;
     for (let k = 1; k <= 3; k++) { h.setPosVec(p0.map((x, n) => (n === 1 ? x + 0.05 * k : x)), k === 1); await T.frames(1); }
     U.stop();
-    const held = [...kinds], w1 = o0.getWorldPosition(new THREE.Vector3()), up = U.view, kb = (b) => (b / 1024).toFixed(0);
+    const held = [...kinds], w1 = o0.getWorldPosition(new THREE.Vector3()), up = U.r;
     T.check('held steps move the meshes, no rebuild', held.length === 3 && held.every((k) => k === 'move'), held.join(','));
     T.check('the wing moved up 15 cm as it was held', Math.abs(w1.y - w0.y - 0.15) < 1e-4 && Math.hypot(w1.x - w0.x, w1.z - w0.z) < 1e-4, `moved ${w1.clone().sub(w0).toArray().map((v) => v.toFixed(4))}`);
-    T.check('nothing uploaded while held', U.views > 0 && up < 64 * 1024, `${kb(up)} KB in ${U.views} view frames${U.other ? `; ${kb(U.other)} KB by other work (${U.what()})` : ''}`);
+    T.check('no mesh made or sent again while held', up.frames > 0 && up.mesh === 0 && up.b / up.frames < 512 * 1024, `${(up.b / 1024 / Math.max(1, up.frames)).toFixed(0)} KB a frame (every frame's own uniforms among them) over ${up.frames} frames, mesh memory ${up.mesh >= 0 ? '+' : ''}${up.mesh} bytes`);
     const mHeld = o0.matrix.clone(); // (in the vehicle's frame: the rebuild sets it on the floor again)
     h.holding = false;
     await T.until(() => kinds.includes('sliced') && !h.job, { what: 'the sliced rebuild after the release', timeout: 60 });
@@ -97,32 +97,11 @@ export async function heldMove(T) {
   } finally { U.stop(); h.onRebuilt = was; h.holding = false; h.lastRebuild = -1e9; h.undo(); } // (a full rebuild now: none left pending)
 }
 
-// The GPU uploads (the Diag's count, src/diag.js wrapUploads) made inside the renderer.render calls that draw the
-// hangar's view (its scene through its camera, the shadow maps with it), apart from those made by renders nested in
-// them; and the bytes everything else uploaded meanwhile (the lighting bake's cube faces and PMREM targets, a render
-// target made again after a resize, a part picture), by which renders. A held part can only show in the view: what
-// moving it uploads is in `view`.
-function viewUploads(S) {
-  const r = S.renderer, h = S.hangar, up = S.diag.up, b0 = up.b, stack = [], by = {}, add = (k, b) => { if (b) by[k] = (by[k] || 0) + b; };
-  const render = r.render, ownR = Object.hasOwn(r, 'render'), bake = h.bakeEnv, ownB = Object.hasOwn(h, 'bakeEnv'); let baking = false;
-  let end = null;
-  const U = { view: 0, views: 0, get other() { return (end ?? up.b) - b0 - U.view; },
-    what() { const rest = U.other - Object.values(by).reduce((a, b) => a + b, 0); return Object.entries({ ...by, 'outside any render': rest }).filter(([, b]) => b >= 1024).map(([k, b]) => `${k} ${(b / 1024).toFixed(0)} KB`).join(', '); },
-    stop() {
-      end ??= up.b;
-      if (r.render !== render) { if (ownR) r.render = render; else delete r.render; }
-      if (h.bakeEnv !== bake) { if (ownB) h.bakeEnv = bake; else delete h.bakeEnv; }
-    } };
-  h.bakeEnv = function (...a) { const b1 = up.b; baking = true; try { return bake.apply(this, a); } finally { baking = false; add("the hangar's lighting bake (bakeEnv)", up.b - b1); } };
-  r.render = function (scene, cam) {
-    const view = scene === h.scene && cam === h.camera, f = { b: up.b, nested: 0 }; stack.push(f);
-    try { return render.apply(this, arguments); } finally {
-      stack.pop(); const d = up.b - f.b, self = d - f.nested;
-      if (stack.length) stack[stack.length - 1].nested += d;
-      if (view) { U.view += self; U.views++; } else if (!baking) add(`${scene === h.scene ? 'the hangar' : scene?.name || scene?.type || 'a scene'} through ${cam?.type || 'a camera'}`, self);
-    }
-  };
-  return U;
+// What the core was sent while a part is held: the GPU uploads of its context (src/diag.js wrapUploads, on the core's own
+// GL) and the meshes it holds. A move is a transform a drawable; the vehicle's arrays (its meshes are ~MBs) stay as they are
+function coreUploads(S) {
+  const c = S.gfx.core, up = (S.coreUp_ ||= new S.diag.constructor(c.gl).up), b0 = up.b, f0 = c.stats.frame, m0 = c.stats.meshBytes; let end = null;
+  return { stop() { end ??= { b: up.b - b0, frames: c.stats.frame - f0, mesh: c.stats.meshBytes - m0 }; }, get r() { return end; } };
 }
 
 // a hash of what a build made: every mesh's type, place, visibility, geometry (all attributes, bytes) and material
@@ -156,7 +135,7 @@ async function tunnel(T, name) {
   const S = T.S, d = S.presets.find((p) => p.name === name);
   if (!d) throw new Error(`no stock vehicle named ${name}`);
   S.hangar.load(d);
-  const mem0 = await hangarSettled(), tc0 = window.__tunnelCompiles || 0;
+  const mem0 = await hangarSettled(), tc0 = T.counters();
   S.openTunnel();
   try {
     await T.until(() => S.tunnel?.ready, { what: 'the tunnel to open', timeout: 120 });
@@ -172,8 +151,8 @@ async function tunnel(T, name) {
     await T.frames(5, { what: 'the tunnel on the free pivot' });
     const pv = pivotStepped(t, 3);
     T.check('it swings on the free pivot', pv.finite && pv.F && pv.moved > 1e-3, `moved ${pv.moved.toFixed(3)} rad in 3 s, finite ${pv.finite && pv.F}`);
-    const perf = t.stats4test(), compiles = (window.__tunnelCompiles || 0) - tc0;
-    T.check('no shader compiled while it ran (a stall)', compiles === 0, compiles ? `${compiles} compiled in the wind tunnel` : '');
+    const perf = t.stats4test(), compiles = T.since(tc0).stall;
+    T.check('no shader compiled while it ran (a stall)', compiles === 0, compiles ? `${compiles} first drawn with no warm-up` : '');
     // (the tunnel's own work per drawn frame: information, not a verdict. Its smoke retraces to a time budget per frame
     // (tunnelFlow.js update), so neither ms nor lines per frame is a machine-independent count; no timing verdicts)
     if (perf.frames) T.log(`${name}: the tunnel's own work ${perf.cpuMs.toFixed(1)} ms a frame over ${perf.frames} timed frames (${perf.lines} smoke lines)`);
@@ -186,8 +165,8 @@ async function tunnel(T, name) {
     await T.until(() => !S.tunnel && !document.getElementById('tunnel-ui'), { what: 'the tunnel to close', timeout: 30 });
     const mem1 = await hangarSettled(), kept = [...own].filter((r) => !freed.has(r));
     T.check("closing it frees what it used (everything the tunnel held that the hangar doesn't)", own.size > 0 && kept.length === 0,
-      `${own.size - kept.length} of ${own.size} geometries and textures disposed${kept.length ? `; kept: ${kept.slice(0, 5).map((r) => `${r.type} ${r.name || r.uuid.slice(0, 8)}`).join(', ')}` : ''}; renderer geometries ${mem0.geo} -> ${mem1.geo}, textures ${mem0.tex} -> ${mem1.tex}`);
-    return `${sw.points}-point sweep, pivot swung; geo/tex ${mem0.geo}/${mem0.tex} -> ${mem1.geo}/${mem1.tex}`;
+      `${own.size - kept.length} of ${own.size} geometries and textures disposed${kept.length ? `; kept: ${kept.slice(0, 5).map((r) => `${r.type} ${r.name || r.uuid.slice(0, 8)}`).join(', ')}` : ''}; the core's meshes ${mem0.meshMB} -> ${mem1.meshMB} MB, textures ${mem0.texMB} -> ${mem1.texMB} MB`);
+    return `${sw.points}-point sweep, pivot swung; meshes ${mem0.meshMB} -> ${mem1.meshMB} MB`;
   } finally {
     if (S.tunnel) S.tunnel.exit(); // (a failed check above: leave the hangar as the next step expects it)
   }

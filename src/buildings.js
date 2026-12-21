@@ -564,7 +564,7 @@ export function codeTable() { const out = new Float32Array(NCELL * 2 * 4); [rect
 // Lean v2 (#480 round 5: towns were 56% of a tablet's pixel time at Resolution Full): the facade program's four reads
 // per pixel are made per vertex instead (flat varyings: a wall face is one program), and walls with nothing cut out
 // read one texture, packAtlas's (colour + window/tint masks), at anisotropy 2. setLeanPrev(true) gives back the
-// previous lean programs (gpuBench.js: the 'bld_prev' variant, what this saves on the player's own GPU).
+// previous lean programs.
 const LEAN_MATS = new Set(), LEAN2 = { on: true };
 function leanV2(m) {
   const on = LEAN2.on, pack = on && m._pack;

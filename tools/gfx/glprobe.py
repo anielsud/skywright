@@ -2,7 +2,7 @@
 """GL command-stream and upload accounting, Classic against New, at fixed poses (#642 G1: suspects b, c, e; and the
 fence-visibility half of a). Mac-side: no tablet needed.
 
-  python3 tools/gfx/glprobe.py --out DIR [--modes new,classic] [--size 1919x1159] [--profile DIR] [--headed]
+  python3 tools/gfx/glprobe.py --out DIR [--size 1919x1159] [--profile DIR] [--headed]
 
 For each mode: the game started with that renderer at Low, resolution 1x, pacing Off, a free flight at New York at noon,
 the plane held at each pose (POSES: the comparison route's start, 35 m over Sixth Avenue at 42nd Street heading north;
@@ -85,7 +85,7 @@ MEASURE = r"""(async () => {
     }
     out.meshes = P.meshes;
   } else {
-    const { ownerLabels } = await import(new URL('src/gpuBench.js', location.href).href), F = S.F;
+    const { ownerLabels } = await import(new URL('src/ownerLabels.js', location.href).href), F = S.F;
     const lab = ownerLabels([[F.world, 'world.'], [F, 'F.']]);
     const top = [...F.scene.children.filter((o) => o !== F.world.group), ...F.world.group.children].filter((o) => !o.isLight && !o.isCamera);
     for (const o of top) {
@@ -222,7 +222,7 @@ async def main(a):
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     ap.add_argument('--out', required=True)
-    ap.add_argument('--modes', default='new,classic')
+    ap.add_argument('--modes', default='new', choices=['new'])
     ap.add_argument('--size', default='1919x1159')
     ap.add_argument('--settle', type=float, default=15)
     ap.add_argument('--profile')

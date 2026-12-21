@@ -3,7 +3,7 @@
 start are built after the start, on the stream pool's worker): a timeline of what runs when, in one real flight at New
 York, Low, as the tablet's (touch, one background thread, the page's CPU throttled --throttle x).
 
-  python3 tools/test/cityqueue.py --renderer new|classic [--throttle 4] [--seconds 70] [--shots 5,10,20 --out DIR] [--json f]
+  python3 tools/test/cityqueue.py [--throttle 4] [--seconds 70] [--shots 5,10,20 --out DIR] [--json f]
 
 Measured from the flight start (the loading screen lifting): every job the stream pool's worker ran (kind, posted, started,
 done: the pool stamps them, pool.js JOBS), every World.later job on the main thread (ms), the groups queued over time

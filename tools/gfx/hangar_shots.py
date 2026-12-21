@@ -224,7 +224,7 @@ async def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--out', required=True)
     ap.add_argument('--only', default=','.join(SCENES))
-    ap.add_argument('--renderers', default='classic,new')
+    ap.add_argument('--renderers', default='new', choices=['new'])
     ap.add_argument('--quality', default='low')
     ap.add_argument('--size', default='1280x800')
     ap.add_argument('--measure', action='store_true')

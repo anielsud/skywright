@@ -112,7 +112,7 @@ export async function settle() {
   const h = window.__sky.hangar;
   for (let k = 0; h.env.restoring || h.env.loading; k++) { if (k >= 3000) throw new Error(`the hangar's textures and props still ${h.env.restoring ? 'restoring' : 'loading'} after ${k} frames`); await frames(1); } // (waited on to the end: going on with them half in let them land in the next check, #717)
   await frames(10);
-  const m = window.__sky.renderer.info.memory; return { geo: m.geometries, tex: m.textures, progs: window.__sky.renderer.info.programs.length };
+  const s = window.__sky.gfx.core.stats || {}; return { drawables: s.drawables || 0, meshMB: +((s.meshBytes || 0) / 1e6).toFixed(1), texMB: +((s.textureBytes || 0) / 1e6).toFixed(1) };
 }
 
 // ---------- browser, stepped (the per-map jobs' hangar job): the open tunnel's sweep and free pivot without drawing ----------

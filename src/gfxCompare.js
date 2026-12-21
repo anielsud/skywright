@@ -1,7 +1,7 @@
-// Renderer comparison (#642 gate G1): does the render core's gain hold inside the real game? One tap in Settings >
-// Developer runs it hands-off: the same scripted flight over Midtown, at Low, three times (Classic, New, Classic), each
-// after its own restart (the renderer is read at load, gfx/mode.js), then a results screen and one analytics event,
-// gfx_compare (tools/analytics/gfx_compare.py prints it on the Mac).
+// Renderer diagnostics' run (#642): one tap in Settings > Developer puts a plane over Midtown, waits for the city to finish
+// loading, times gfxDiag.js's short experiments, puts everything back, shows a results screen and sends one analytics
+// event, gfx_diag (tools/analytics/gfx_diag.py prints it on the Mac). (It also flew New against Classic, until Classic
+// went: gfx_compare in older records. To be reworked for prices per feature at each quality when they are next needed.)
 //
 // Loaded only when the button is pressed or a run is in progress (main.js: a run's record in localStorage), so the
 // game's normal frame path has none of this: every hook below is installed on the run's own objects (the flight's
@@ -9,68 +9,41 @@
 //
 // The run (state in localStorage 'skywright.gfxCompare', so it survives the restarts and an app that is closed):
 //   begin     the battery checked (under 20% and not charging: refused), the player's settings, vehicle and flight
-//             set-up saved, the first pass's renderer and Low written, restart.
-//   a pass    (resume, at each start) the hangar loads a stock plane and a free flight starts at New York at noon.
-//             The plane is put at the route's start before the first frame (the loading screen settles Midtown),
-//             then held there 8 s once the loading screen has gone, and on until the city has finished loading (the
-//             comparison: HOLD below, gfxDiag.js cityLoaded): the warm-up, reported apart (start-to-flying, stalls,
-//             first shader uses, the hold; the per-pose preparation of the parity layers runs in it, both modes).
-//             Then the route is flown twice: with the player's frame pacing (P) and, unless that is Off already,
-//             with pacing Off (O), so the frame time is not hidden behind the 30 fps pacer. Then the next pass's
-//             renderer, restart. After the last: the player's settings back, restart, results.
-//   watchdog  a start that finds a pass marked as flying (the page died, the app was closed, the tablet slept), a
-//             record left more than 3 minutes, or the wrong renderer, puts the player's settings back at once and
-//             shows what was measured. The run never changes the player's renderer setting: it is restored as it was, unset as unset (Automatic).
+//             set-up saved, Low written, restart.
+//   the pass  (resume, at the next start) the hangar loads a stock plane and a free flight starts at New York at noon.
+//             The plane is put at the route's start before the first frame, held there 8 s once the loading screen has
+//             gone, and on until the city has finished loading (HOLD below, gfxDiag.js cityLoaded); then the
+//             experiments. After: the player's settings back, restart, results.
+//   watchdog  a start that finds a pass marked as flying (the page died, the app was closed, the tablet slept) or a
+//             record left more than 3 minutes puts the player's settings back at once and shows what was measured.
 //   stopped   (Stop, the Android back button, a watchdog, a failure) the settings back, then always a restart: the
 //             results come up in the hangar, in the player's own settings and vehicle, never over the run's flight.
 //   the pass's own flight (Guard, Watch): the run owns its pause state (a pause the page being hidden did not cause
 //             is undone at once, a game dialog closed, the back button means Stop); a watchdog aborts with a diagnosis
 //             if the game's clock stops for STALL_S s or a segment takes OVER times its length; a heartbeat every
-//             BEAT_S s in the record (st.beat, sent with an aborted run's event: tools/analytics/gfx_compare.py).
-//             (G1's first run on the tablet sat 4 minutes in a paused flight: the walker's parity prep as #663 wrote
-//             it left the flight it prepared paused, as parity.py wanted. #668 made it a no-op without its pose; it
-//             is not run here in any case, SKIP_PREP.)
+//             BEAT_S s in the record (st.beat, sent with an aborted run's event).
 //
-// The diagnostic (G1, #642: src/gfxDiag.js, its own button): the same machinery with st.kind 'diag': two passes (New,
-// then Classic), no parity preps, and in place of the route segments gfxDiag.js's short experiments at fixed poses;
-// its own event (gfx_diag) and results table (tools/analytics/gfx_diag.py).
-//
-// The route (path below): a pure function of the flight's game time from the segment's start, so every pass flies
+// The route (path below): a pure function of the flight's game time from the segment's start, so every run flies
 // the same positions whatever its frame rate. Its avenues are snapped to the place's road data: Sixth Avenue north
 // from 42nd Street, climbing from 35 m to 150 m above the ground, a half turn over the south end of Central Park,
 // and back down Seventh Avenue descending to 35 m (street-canyon height), 55 m/s, about 63 s. The aircraft's physics
-// step still runs every frame (the game's logic), then the route's pose is written over it; damage is off for the
-// run's flights (the canyon leg passes close to walls in no pass differently from another).
-//
-// Classic restricted to what New draws (pass C): the same knowledge tools/test/parity.py uses, read at run time, not
-// copied: the render core's layer registry (gfx/layers/index.js: the ids, which are Classic owner names) and
-// tools/test/parity_layers/*.py as JSON (tools/test/parity_specs.py, made by the deploy). Every scene and World owner
-// with no New layer is hidden (visible = false: its game logic still runs), a layer that is part of an owner keeps
-// only the children its `keep` accepts, a layer's `before` and Classic stand-in (`classic_side`) are applied at the
-// flight's start, and its `prep` runs in the warm-up (both modes, as parity.py runs it after each pose's streaming).
-// What a prep took off the camera's layers in Classic is learnt by name (digits ignored) and re-applied to what
-// streams in later. All of it re-applied every 0.5 s from a timer, outside the frames (its cost is reported).
+// step still runs every frame (the game's logic), then the route's pose is written over it; damage is off.
 import * as THREE from 'three';
 import { toLocal } from './realworld.js';
 import { FB } from './frameBudget.js';
-import { LIVE as SHADERS } from './shaderTiming.js';
 import { VERSION, COMMIT } from './version.js';
 import { cityLoaded } from './gfxDiag.js';
 
 const KEY = 'skywright.gfxCompare', SETTINGS = 'skywright.settings', SAVED = ['skywright.settings', 'skywright.current', 'skywright.flight'];
-const PLANS = { compare: [{ tag: 'C1', renderer: 'classic' }, { tag: 'N', renderer: 'new' }, { tag: 'C2', renderer: 'classic' }], diag: [{ tag: 'N', renderer: 'new' }, { tag: 'C', renderer: 'classic' }] };
-const planOf = (st) => PLANS[st?.kind === 'diag' ? 'diag' : 'compare'];
-const NAME = (st) => (st?.kind === 'diag' ? 'Renderer diagnostics' : 'Renderer comparison');
-const STALE_MS = 3 * 60e3, PASS_MS = 7 * 60e3, WARM_S = 8, REHOLD_S = 4, MARK_S = 5, LONG_MS = 50, MIN_BATTERY = 0.2;
+const PLAN = [{ tag: 'N', renderer: 'new' }];
+const planOf = () => PLAN;
+const NAME = () => 'Renderer diagnostics';
+const STALE_MS = 3 * 60e3, PASS_MS = 7 * 60e3, WARM_S = 8, MARK_S = 5, LONG_MS = 50, MIN_BATTERY = 0.2;
 const CFG = { location: 'nyc', online: false, mode: 'free', start: 'air', time: 12, weather: 'clear', moon: 'real' };
 /* (the watchdogs: STALL_S s with the game's clock still (not hidden); a segment over OVER x the route's length; the
-   hangar and the loading screen given HANGAR_MS / LOAD_MS; each prep PREP_MS, about 8x its time on an M1 Pro) */
-const STALL_S = 5, OVER = 1.5, HANGAR_MS = 120e3, LOAD_MS = 240e3, PREP_MS = 20e3, BEAT_S = 5, BEATS = 40, LOG_MAX = 80, PAUSES_MAX = 20;
-/* (parity preps that change the player's state for a pose: not for a flight. walker: gets out of the vehicle (and,
-   as #663 wrote it, left the flight paused), tools/test/parity_layers/people.py) */
-const SKIP_PREP = { walker: 'gets the player out and pauses the flight (a parity pose)' };
-export const DIAG_MINUTES = 8; /* (gfxDiag.js's run: about, at the tablet's start times; main.js GFX_DIAG_MIN labels its button with the same) */
-export const MINUTES = 10; /* (about: three starts, each pass's hold until the city is loaded (up to HOLD.max s), and 2 x 63 s of flying each. Measured: 591 s, tools/test/gfxcompare.py --tablet on an M1 Pro at 4x CPU throttle, the city in at each hold's start; on the tablet, where it loads later, the hold adds what it waits, up to HOLD.max s a pass) */
+   hangar and the loading screen given HANGAR_MS / LOAD_MS) */
+const STALL_S = 5, OVER = 1.5, HANGAR_MS = 120e3, LOAD_MS = 240e3, BEAT_S = 5, BEATS = 40, LOG_MAX = 80, PAUSES_MAX = 20;
+export const DIAG_MINUTES = 4; /* (about; main.js GFX_DIAG_MIN labels its button with the same) */
 
 const ls = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -134,21 +107,18 @@ function showBanner(text, onStop) {
 export async function begin(api, opts = {}) {
   const S = window.__sky, st0 = load();
   if (st0) return resume(api);
-  const kind = opts.kind === 'diag' ? 'diag' : 'compare', name = NAME({ kind });
+  const kind = 'diag', name = NAME();
   if (api.state() !== 'hangar') { api.hint(`Start the ${name.toLowerCase()} from the hangar`); return 'not in the hangar'; }
-  const specs = await fetchSpecs();
-  if (!specs) { info('The comparison needs tools/test/parity_layers/specs.json (the deploy makes it; locally: python3 tools/test/parity_specs.py).'); return 'no specs'; }
   const bat = await battery();
   if (bat && bat.level < MIN_BATTERY && !bat.charging) { info(`The battery is at ${Math.round(bat.level * 100)}%. A nearly flat battery slows the tablet down and spoils the numbers: plug in the charger (or charge it above ${MIN_BATTERY * 100}%) and try again.`); return 'battery'; }
-  const steps = kind === 'diag' ? (await import('./gfxDiag.js')).STEPS : 0;
+  const steps = (await import('./gfxDiag.js')).STEPS;
   const go = opts.yes || await new Promise((res) => {
-    const what = kind === 'diag' ? `<p>Holds a plane over Midtown New York at Low quality, first in New, then in Classic, and waits there for the city to finish loading, then runs ${steps} short experiments with the plain view measured between them (each a few seconds: other frame policies, a smaller canvas, parts of the world hidden or frozen, another draw order), plus a short flight. The game restarts before each renderer. It takes about ${DIAG_MINUTES} minutes; please don't touch the screen while it runs.</p>`
-      : `<p>Flies the same one-minute route over Midtown New York at Low quality, three times: Classic, New, Classic, each after holding the plane at the start until the city has finished loading. The game restarts before each one. It takes about ${MINUTES} minutes; please don't touch the screen while it runs.</p>`;
+    const what = `<p>Holds a plane over Midtown New York at Low quality, waits there for the city to finish loading, then runs ${steps} short experiments with the plain view measured between them (each a few seconds: other frame policies, a smaller canvas, parts of the world hidden or frozen, another draw order), plus a short flight. It takes about ${DIAG_MINUTES} minutes; please don't touch the screen while it runs.</p>`;
     const d = panel(`<h2 style="margin:0 0 8px">${name}</h2>${what}<p>Your settings, vehicle and flight choices are put back at the end, even if it is stopped or the app is closed.</p><p style="opacity:.8">Battery: ${bat ? Math.round(bat.level * 100) + '%' + (bat.charging ? ', charging' : '') : 'unknown'}.</p>${btn('gfxcmp-go', 'Start', true)}${btn('gfxcmp-no', 'Cancel')}`);
     d.querySelector('#gfxcmp-go').onclick = () => { d.remove(); res(true); }; d.querySelector('#gfxcmp-no').onclick = () => { d.remove(); res(false); };
   });
   if (!go) return 'cancelled';
-  const st = { v: 1, kind, id: (kind === 'diag' ? 'd' : 'g') + Date.now().toString(36), started: new Date().toISOString(), orig: Object.fromEntries(SAVED.map((k) => [k, ls.get(k)])), i: 0, phase: 'load', passes: {}, log: [],
+  const st = { v: 1, kind, id: 'd' + Date.now().toString(36), started: new Date().toISOString(), orig: Object.fromEntries(SAVED.map((k) => [k, ls.get(k)])), i: 0, phase: 'load', passes: {}, log: [],
     pace: api.paceMode(), battery0: bat ? { pct: Math.round(bat.level * 100), charging: bat.charging } : null, auto: !!opts.yes };
   writePass(st); save(st);
   api.hint(`Restarting for the ${name.toLowerCase()}…`); setTimeout(() => location.reload(), 600);
@@ -156,17 +126,14 @@ export async function begin(api, opts = {}) {
 }
 function info(text) { const d = panel(`<p>${text}</p>${btn('gfxcmp-ok', 'OK', true)}`); d.querySelector('#gfxcmp-ok').onclick = () => d.remove(); }
 async function battery() { try { const b = await navigator.getBattery?.(); return b ? { level: b.level, charging: b.charging } : null; } catch { return null; } }
-async function fetchSpecs() {
-  try { const r = await fetch(new URL('../tools/test/parity_layers/specs.json', import.meta.url).href, { cache: 'no-store' }); if (!r.ok) return null; return await r.json(); } catch { return null; }
-}
 
 // ---------- each start while a run is on (main.js boot) ----------
 export async function resume(api) {
   const S = window.__sky, st = load(); if (!st) return null;
   if (st.done) return finished(api, st);
   const PLAN = planOf(st), P = PLAN[st.i];
-  const fell = S.gfx?.fellBack; /* (#672: the render core died on the last start and the game fell back to Classic) */
-  const why = fell && P?.renderer === 'new' ? `the render core died during pass ${P.tag}: ${String(fell.message || '').slice(0, 160)}${fell.layer ? ` (layer ${fell.layer})` : ''}`
+  const dead = S.gfx?.core?.dead; /* (the render core died as this start began) */
+  const why = dead ? `the render core died: ${String(dead.message || '').slice(0, 160)}${dead.tag ? ` (layer ${dead.tag})` : ''}`
     : st.phase === 'fly' ? `the game stopped during pass ${P?.tag} (closed, crashed or put to sleep)` : Date.now() - (st.updated || 0) > STALE_MS ? 'the run was left unfinished' : !P ? 'no pass to run' : S.gfx.renderer !== P.renderer ? `pass ${P.tag} wanted ${P.renderer}, the game started ${S.gfx.renderer}` : null;
   if (why) { if (P && !st.passes[P.tag]) st.passes[P.tag] = { renderer: P.renderer, error: why }; abort(st, why); return null; }
   st.phase = 'fly'; note(st, `${P.tag} start ${new Date().toISOString()}`); save(st);
@@ -194,7 +161,7 @@ export async function resume(api) {
   const s = load(); if (!s || s.done || s.id !== st.id) return null; /* (stopped meanwhile) */
   s.passes[P.tag] = res; note(s, `${P.tag} done`);
   if (s.i + 1 < PLAN.length) { s.i++; s.phase = 'load'; writePass(s); save(s); }
-  else { s.phase = 'done'; s.done = true; s.finished = new Date().toISOString(); s.summary = s.kind === 'diag' ? null : summarise(s); restore(s); save(s); }
+  else { s.phase = 'done'; s.done = true; s.finished = new Date().toISOString(); restore(s); save(s); }
   showBanner(`${NAME(s)}: restarting…`, stop);
   setTimeout(() => location.reload(), 400);
   return res;
@@ -207,7 +174,6 @@ async function runPass(api, st, P, ctx) {
   const setText = (t) => { if (banner && !ctx.dead) banner.querySelector('#gfxcmp-t').textContent = `${NAME(st)}: pass ${st.i + 1} of ${PLAN.length} (${isNew ? 'New' : 'Classic'}): ${t}`; };
   const alive = () => { if (ctx.dead) throw new Error('stopped'); };
   while (!(S.hangar && S.presets?.length && !document.getElementById('splash') && api.state() === 'hangar')) { alive(); if (performance.now() - t00 > HANGAR_MS) throw new Error(`the hangar did not come up in ${HANGAR_MS / 1000} s`); await sleep(100); }
-  const specs = await fetchSpecs(); if (!specs) throw new Error('no parity layer specs (tools/test/parity_specs.py)');
   // the New layers' ids: the registry (Classic loads it only here, to read the ids)
   let ids = [];
   if (isNew) { await S.gfx.core.ready; if (!S.gfx.core.loop) throw new Error('the render core did not start: ' + S.gfx.core.failed); S.gfx.core.loop.gfx.framePolicy(); /* (G1: the core's default policy, its own fences at depth 2) */ }
@@ -230,9 +196,8 @@ async function runPass(api, st, P, ctx) {
   ac.step = function (dt, env) { W.steps++; step0.call(this, dt, env); pose(ac, route, fly.mode === 'run' ? Math.min(route.T, F.t - fly.t0) : fly.holdT || 0, fly.mode !== 'run'); }; /* (holdT: the diagnostic's poses) */
   W.wrapped = ac.step; W.start(tGo);
   pose(ac, route, fly.holdT, true);
-  let M = null, R = null;
+  let M = null;
   try {
-    R = isNew ? null : await restrictClassic(F, ids, specs);
     // wait for the loading screen to go
     while (S.F === F && F.warm) { alive(); await frames(); }
     if (S.F !== F) throw new Error('the flight ended while loading');
@@ -240,85 +205,19 @@ async function runPass(api, st, P, ctx) {
     out.start = { start_to_flying_ms: Math.round(tReady - tGo), load_to_flying_ms: Math.round(tReady), boot_to_start_ms: Math.round(tGo - t00) };
     // the hooks: every drawn frame's numbers (main.js frame() calls these round its frame)
     M = new Meter(S, isNew, up); M.install(); W.meter = M;
-    // warm-up: held at the route's start; the parity layers' per-pose preparation (both modes, as parity.py)
+    // warm-up: held at the route's start
     W.phase = 'warm'; setText('warming up'); M.warm = new Warm(S, isNew);
-    /* (the preps on a paused flight, as parity.py runs them: the city's settles only once nothing moves; the Watch
-       leaves this pause alone, PREP_MS bounds each prep) */
-    W.prepPause = true; F.paused = true;
-    let prep; try { prep = diagRun ? { ms: 0, by: {}, long: [], skipped: ['all: the diagnostic'] } : await runPreps(specs, ids, (id, i, n) => { W.prep = id; setText(`warming up: preparing ${i} of ${n}`); }); } finally { W.prep = null; F.paused = false; W.prepPause = false; }
     alive();
-    if (prep.long.length) note(st, `${P.tag} preps let go after ${PREP_MS / 1000} s: ${prep.long.join(', ')}`);
     setText('warming up'); const t0 = performance.now(); while (performance.now() - t0 < WARM_S * 1000) { alive(); await frames(); }
-    out.warm = M.warm.take(); out.warm.prep_ms = prep.ms; out.warm.preps = prep.by; out.warm.prep_long = prep.long; out.warm.prep_skipped = prep.skipped; M.warm = null;
-    if (R) { R.learn(); out.restrict = R.info; }
-    /* (the comparison: held at the route's start until the city has finished loading, so every pass flies the loaded
-       city: HOLD below) */
-    if (!diagRun) { W.phase = 'city'; out.hold = await cityHold(S, F, alive, setText); note(st, `${P.tag} city hold: ${out.hold.state} after ${out.hold.s} s`); }
-    const player = api.paceMode(), segs = diagRun ? [] : player === 'off' ? [['P', 'off']] : [['P', player], ['O', 'off']];
-    out.seg = {};
-    if (DG) { S.pacer.mode = 'off'; try { out.diag = await DG.experiments({ S, F, route, fly, W, ctx, R, isNew, up, setText, alive, ids }); } finally { S.pacer.mode = player; } }
-    for (const [k, mode] of segs) {
-      if (k !== 'P') { fly.mode = 'hold'; W.phase = 'hold'; setText('back to the start'); const t1 = performance.now(); while (performance.now() - t1 < REHOLD_S * 1000) { alive(); await frames(); } }
-      S.pacer.mode = mode; fly.seg = k; fly.pace = mode; setText(`flying the route 0 of ${Math.round(route.T)} s (pacing ${mode})`);
-      await frames(); alive(); fly.t0 = F.t; fly.mode = 'run'; W.segin();
-      M.begin(k, mode, route, () => Math.min(route.T, F.t - fly.t0));
-      while (S.F === F && F.t - fly.t0 < route.T) { alive(); await frames(); }
-      if (S.F !== F) throw new Error('the flight ended mid-route');
-      out.seg[k] = M.end(); fly.mode = 'hold'; W.segout();
-    }
-    S.pacer.mode = player;
-  } finally { M?.uninstall(); R?.stop(); W.stop(); }
-  if (R) out.restrict = R.info;
+    out.warm = M.warm.take(); M.warm = null;
+    const player = api.paceMode();
+    { S.pacer.mode = 'off'; try { out.diag = await DG.experiments({ S, F, route, fly, W, ctx, isNew, up, setText, alive, ids }); } finally { S.pacer.mode = player; } }
+  } finally { M?.uninstall(); W.stop(); }
   out.pauses = W.pauses; out.dialogs = W.dialogs;
   out.device = device(S, isNew); out.battery = await battery(); out.ms = Math.round(performance.now() - t00); out.ended = Date.now();
   return out;
 }
 
-// ---------- the comparison's city hold (G1, #642) ----------
-// The frame-time step ~45-75 s into a flight is the city finishing loading, not the device (src/gfx/STATUS.md, "Shaded
-// fragments at the diagnostics' poses, and the step"): the tall groups beyond 2 km of the start are built after the
-// flight starts and their area is drawn by the far city's flat boxes until then. Each pass is held at the route's start
-// until gfxDiag.js cityLoaded says the city is in and stays so for HOLD.confirm s, or HOLD.max s (then it goes on,
-// state 'loading', timed_out). The hold's own frames: ms per drawn frame in windows of HOLD.win s (New: frames the core
-// drew, stats.rendered; Classic: every frame), each with the state it was in, so the step is seen in every pass. The
-// route then records, per leg, whether the city was loaded through it and what was still queued (Seg below: the route
-// moves away from the start, and the low tiles and skyline blocks stream with the camera).
-const HOLD = { max: 150, confirm: 2, win: 3 };
-async function cityHold(S, F, alive, setText) {
-  const isNew = S.gfx.renderer === 'new', t0 = performance.now(), wins = [];
-  const out = { state: 'loading', loaded_at_s: null, limit_s: HOLD.max, s: 0, at_start: cityLoaded(F), windows: wins };
-  let since = null, w0 = t0, drawn = 0, chk = 0;
-  for (;;) {
-    alive(); if (S.F !== F) throw new Error('the flight ended in the city hold');
-    await frames(); if (!isNew || S.gfx.core.stats?.rendered !== 0) drawn++;
-    const now = performance.now(), el = (now - t0) / 1000;
-    if (now - chk < 250) continue; /* (the city's state 4 times a second: cityLoaded walks the skyline's blocks) */
-    chk = now; const c = cityLoaded(F);
-    if (now - w0 >= HOLD.win * 1000) { wins.push([r1(el), drawn ? r1((now - w0) / drawn) : null, c.loaded ? 1 : 0, c.tall_q]); w0 = now; drawn = 0; }
-    setText(`warming up: the city ${c.loaded ? 'loaded' : 'loading'} (${Math.round(el)} s, ${c.tall_q ?? '–'} tall groups to go)`);
-    if (!c.loaded) since = null; else if (since == null) since = el; else if (el - since >= HOLD.confirm) { out.state = 'loaded'; break; }
-    if (el >= HOLD.max) { out.timed_out = true; break; }
-  }
-  out.loaded_at_s = since == null ? null : r1(since); out.at_end = cityLoaded(F); out.s = Math.round((performance.now() - t0) / 1000);
-  return out;
-}
-
-// the parity layers' prep (both modes), each awaited in turn, PREP_MS at most each (one that runs long is let go on
-// in the background, and named), SKIP_PREP's not run: ms in all and each one's
-async function runPreps(specs, ids, onPrep) {
-  const t0 = performance.now(), by = {}, long = [], skipped = [], todo = ids.filter((id) => specs.layers?.[id]?.prep);
-  for (const [i, id] of todo.entries()) {
-    if (SKIP_PREP[id]) { skipped.push(id); continue; }
-    onPrep?.(id, i + 1, todo.length);
-    const t = performance.now(); let late = false, off = false;
-    /* (its frames and timers its own: let go at the limit, none of it runs on into the route) */
-    const raf = (f) => (off ? 0 : requestAnimationFrame((x) => { if (!off) f(x); })), later = (f, ms, ...a) => (off ? 0 : setTimeout(() => { if (!off) f(...a); }, ms));
-    try { await Promise.race([(0, eval)(`(requestAnimationFrame, setTimeout) => ${specs.layers[id].prep.replace(/__S/g, 'window.__sky')}`)(raf, later), sleep(PREP_MS).then(() => { late = true; })]); } catch (e) { console.warn('renderer comparison: prep', id, e); }
-    off = true; by[id] = Math.round(performance.now() - t); if (late) long.push(id);
-    if (live?.dead) break;
-  }
-  return { ms: Math.round(performance.now() - t0), by, long, skipped };
-}
 
 // ---------- the pass's own flight ----------
 // Guard (from this load's start to the pass's end): the back button and Escape are Stop, the game's pause keys (P, F8:
@@ -423,78 +322,6 @@ class Watch {
 }
 const note2 = (st, line) => { const s = load(); if (!s || s.id !== st.id || s.done) return; note(s, line); save(s); };
 
-// ---------- Classic restricted to New's layers (see the top) ----------
-export async function restrictClassic(F, ids, specs) {
-  const S = window.__sky, T3 = S.THREE, SP = specs.layers || {}, want = new Set(ids), keep = new Set(ids);
-  const allParts = Object.entries(SP).filter(([id, v]) => v.owner && want.has(id)).map(([id, v]) => ({ id, owner: v.owner, keep: (0, eval)(v.keep) }));
-  let parts = allParts;
-  for (const p of parts) keep.add(p.owner);
-  /* (the diagnostic: layers hidden for one experiment, hide(set), and back, hide(null): the owners this hid shown again,
-     the children it took off the camera's layers given their masks back) */
-  let gone = null; const hidO = new Set(), offM = new Map();
-  const regroup = () => { want.clear(); keep.clear(); for (const id of ids) if (!gone?.has(id)) { want.add(id); keep.add(id); } parts = allParts.filter((p) => want.has(p.id)); for (const p of parts) keep.add(p.owner); };
-  const info = { owners: [], hidden: [], parts: parts.map((p) => p.id), stand_ins: [], befores: [], learnt: 0, runs: 0, ms: 0, max_ms: 0 };
-  for (const id of ids) {
-    const v = SP[id]; if (!v) continue;
-    if (v.before) { try { await (0, eval)(v.before.replace(/__S/g, 'window.__sky')); info.befores.push(id); } catch (e) { console.warn('renderer comparison: before', id, e); } }
-    if (v.classic_side) { try { const o = (await import(new URL('../' + v.classic_side, import.meta.url).href)).classic(T3, F); if (o) { F.scene.add(o); info.stand_ins.push(id); } } catch (e) { console.warn('renderer comparison: stand-in', id, e); } }
-  }
-  /* (the road traffic's group, Classic's owner of traffic.cars and traffic.signals: unnamed in the game, named
-     'traffic.vehicles' by their prep (tools/test/parity_layers/traffic.py), which the diagnostic does not run: without
-     the name it was 'misc_Group', hidden, and the diagnostic's Classic drew no cars) */
-  const vg = F.traffic?.vehicles?.group; if (vg && !vg.name) vg.name = 'traffic.vehicles';
-  const { ownerLabels } = await import('./gpuBench.js');
-  const stems = new Map(); /* owner key -> Set of name stems a prep took off the camera's layers */
-  const stem = (n) => String(n || '').replace(/\d+/g, '#');
-  /* (the owners' names: ownerLabels walks F's and the World's properties, ~20 ms on a Mac, so only when a top-level
-     object appears that has no name yet) */
-  const names = new WeakMap();
-  const owners = () => {
-    const top = [...F.scene.children.filter((o) => o !== F.world.group), ...F.world.group.children].filter((o) => !o.isLight && !o.isCamera);
-    if (top.some((o) => !names.has(o))) { const lab = ownerLabels([[F.world, 'world.'], [F, 'F.']]); info.labels = (info.labels || 0) + 1; for (const o of top) names.set(o, (lab.get(o) || o.name || 'misc_' + o.type).replace(/\s+/g, '_').slice(0, 40)); }
-    return top.map((o) => [o, names.get(o)]); };
-  const off = (x) => x.traverse((y) => y.layers.set(30));
-  const OBJS = Object.entries(SP).filter(([id, v]) => v.objects && ids.includes(id)).map(([id, v]) => [id, (0, eval)(v.objects)]);
-  const topOf = (o) => { let p = o; while (p.parent && p.parent !== F.scene && p.parent !== F.world.group) p = p.parent; return p; };
-  const apply = () => {
-    if (S.F !== F) return; const t0 = performance.now(); const hidden = new Set(), seen = new Set();
-    for (const [o, k] of owners()) {
-      seen.add(k);
-      if (!keep.has(k)) { if (o.visible) { o.visible = false; if (gone) hidO.add(o); } hidden.add(k); continue; }
-      /* (several parts of one owner shown: a child kept if any of them keeps it, as parity.py) */
-      const wp = want.has(k) ? [] : parts.filter((p) => p.owner === k);
-      if (wp.length) for (const c of o.children) if (c.layers.mask !== 1 << 30 && !wp.some((p) => p.keep(c, F))) { if (gone) c.traverse((y) => { if (!offM.has(y)) offM.set(y, y.layers.mask); }); off(c); }
-      const sm = stems.get(k); if (sm?.size) o.traverse((x) => { if (x !== o && x.layers.mask !== 1 << 30 && sm.has(stem(x.name))) off(x); });
-    }
-    /* (a layer drawn from objects of several owners (parity_layers 'objects', as parity.py: world.water also draws the
-       shore, world.shoreWater, the layout's water and the lakes; world.layout.group the chunks in the layout's cliff
-       group): wanted, its objects are drawn whatever their owner (an owner not shown otherwise is shown with only them);
-       not wanted (a diagnostic's hidden family), taken off the camera's layers where their owner is shown. Before
-       #642's budget count this was missing: New drew the shore's ~90k triangles and its pixels, Classic not) */
-    const only = new Map();
-    for (const [id, fn] of OBJS) {
-      let list = []; try { list = (fn(F) || []).filter(Boolean); } catch (e) { console.warn('renderer comparison: objects', id, e); }
-      for (const x of list) { const k = topOf(x);
-        if (!want.has(id)) { if (k.visible) { if (gone) x.traverse((y) => { if (!offM.has(y)) offM.set(y, y.layers.mask); }); off(x); } continue; }
-        if (!keep.has(names.get(k) ?? '')) { let s = only.get(k); if (!s) only.set(k, (s = new Set())); x.traverse((y) => s.add(y)); } }
-    }
-    for (const [k, s] of only) { k.visible = true; hidden.delete(names.get(k)); k.traverse((y) => { if (y !== k && !s.has(y) && y.layers.mask !== 1 << 30) y.layers.set(30); }); }
-    const ms = performance.now() - t0; info.runs++; info.ms += ms; info.max_ms = Math.max(info.max_ms, ms);
-    info.owners = [...seen]; info.hidden = [...hidden];
-  };
-  apply();
-  const timer = setInterval(apply, 500);
-  // what the warm-up's preps took off the camera's layers: learnt by name, so what streams in later goes the same way
-  const before = new Set(); for (const [o, k] of owners()) if (keep.has(k)) o.traverse((x) => { if (x.layers.mask === 1 << 30) before.add(x); });
-  return {
-    info,
-    hide(set) { gone = set?.size ? new Set(set) : null; if (!gone) { for (const o of hidO) o.visible = true; for (const [y, m] of offM) y.layers.mask = m; hidO.clear(); offM.clear(); } regroup(); apply(); },
-    learn() { for (const [o, k] of owners()) { if (!keep.has(k)) continue; o.traverse((x) => { if (x !== o && x.layers.mask === 1 << 30 && !before.has(x) && x.name) { let s = stems.get(k); if (!s) stems.set(k, (s = new Set())); s.add(stem(x.name)); } }); }
-      info.learnt = [...stems.values()].reduce((n, s) => n + s.size, 0); info.stems = Object.fromEntries([...stems].map(([k, s]) => [k, [...s].slice(0, 12)])); apply(); },
-    stop() { clearInterval(timer); info.ms = Math.round(info.ms); info.max_ms = r1(info.max_ms); },
-  };
-}
-
 // ---------- the route ----------
 // Midtown, lat/lon (approximate, snapped to the road data): Sixth Avenue at 42nd and at Central Park South (59th),
 // Seventh Avenue at 42nd
@@ -557,9 +384,9 @@ export function pose(ac, route, t, still) {
 // warm-up: the intervals over LONG_MS (stalls), and first shader uses (Classic: three's programs, shaderTiming.js;
 // New: GL programs the core linked)
 class Warm {
-  constructor(S, isNew) { this.S = S; this.isNew = isNew; this.n = 0; this.stalls = 0; this.stallMs = 0; this.max = 0; this.sum = 0; this.sh0 = { n: SHADERS.n, ms: SHADERS.ms }; this.p0 = isNew ? S.gfx.core.stats?.programs ?? 0 : null; }
+  constructor(S, isNew) { this.S = S; this.isNew = isNew; this.n = 0; this.stalls = 0; this.stallMs = 0; this.max = 0; this.sum = 0; this.p0 = isNew ? S.gfx.core.stats?.programs ?? 0 : null; }
   add(dt) { this.n++; this.sum += dt; if (dt > this.max) this.max = dt; if (dt > LONG_MS) { this.stalls++; this.stallMs += dt; } }
-  take() { const cs = this.S.gfx.core.stats; return { frames: this.n, seconds: r1(this.sum / 1000), stalls: this.stalls, stall_ms: Math.round(this.stallMs), max_ms: Math.round(this.max), shader_uses: this.isNew ? null : SHADERS.n - this.sh0.n, shader_ms: this.isNew ? null : Math.round(SHADERS.ms - this.sh0.ms), programs_linked: this.isNew ? (cs?.programs ?? 0) - this.p0 : null }; }
+  take() { const cs = this.S.gfx.core.stats; return { frames: this.n, seconds: r1(this.sum / 1000), stalls: this.stalls, stall_ms: Math.round(this.stallMs), max_ms: Math.round(this.max), programs_linked: this.isNew ? (cs?.programs ?? 0) - this.p0 : null }; }
 }
 // the segments: per drawn frame, from the frame's own figures (main.js fstat via Diag.frameDone, frameBudget.js FB,
 // the core's stats) and the Diag's and Pacer's windows (flight_perf's instruments)
@@ -585,9 +412,9 @@ class Meter {
     const sb = FB.frame?.sub || {}, cs = this.isNew ? this.S.gfx.core.stats : null, upB = this.up.b, upN = this.up.n;
     const r = { js: fs.js, rd: fs.rd, step: (sb['f.step'] || 0) + (sb['f.world'] || 0) + (sb['f.traffic'] || 0), prep: sb['f.prep'] || 0, st: fs.st || 0, calls: fs.calls, tris: fs.tris,
       lay: this.isNew ? this.lay : null, cpu: cs?.cpuMs, app: cs?.applyMs, ren: cs?.renderMs, lat: cs?.gpuLatencyMs, pend: cs?.gpuPending, rendered: cs?.rendered,
-      upKb: (upB - (this.upB ?? upB)) / 1024, upN: upN - (this.upN ?? upN), sh: SHADERS.n - (this.shN ?? SHADERS.n), prog: cs ? (cs.programs ?? 0) - (this.progN ?? cs.programs ?? 0) : 0,
+      upKb: (upB - (this.upB ?? upB)) / 1024, upN: upN - (this.upN ?? upN), prog: cs ? (cs.programs ?? 0) - (this.progN ?? cs.programs ?? 0) : 0,
       fb: FB.frame?.by, sub: sb, t: g.clock() };
-    this.upB = upB; this.upN = upN; this.shN = SHADERS.n; this.progN = cs?.programs ?? 0;
+    this.upB = upB; this.upN = upN; this.progN = cs?.programs ?? 0;
     g.frame(r, this.S); this.prev = r;
     /* (drawn frames, G1: New's page frames the core skipped are no picture; a drawn frame's interval runs from the drawn
        frame before it. Classic draws every frame) */
@@ -598,7 +425,7 @@ class Meter {
   }
   begin(k, mode, route, clock) {
     const S = this.S; S.diag.start(); S.pacer.start();
-    this.seg = new Seg(k, mode, route, clock, this.isNew, S, this.up); this.prev = null; this.upB = this.up.b; this.upN = this.up.n; this.shN = SHADERS.n;
+    this.seg = new Seg(k, mode, route, clock, this.isNew, S, this.up); this.prev = null; this.upB = this.up.b; this.upN = this.up.n;
   }
   end() { const g = this.seg; this.seg = null; const D = { ...this.S.diag.finish(), ...this.S.pacer.finish() }; return g.take(D); }
 }
@@ -642,7 +469,7 @@ class Seg {
     const T = this.top; if (T.length < 8 || dt > T[T.length - 1].ms) {
       const sub = Object.entries(r.sub || {}).filter((e) => e[1] >= 1).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => `${k}:${Math.round(v)}`).join('|') || null;
       const fb = Object.entries(r.fb || {}).filter((e) => e[1] >= 1).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => `${k}:${Math.round(v)}`).join('|') || null;
-      T.push({ t: r1(r.t), ms: r1(dt), js: r1(r.js), rd: r1(r.rd), step: r1(r.step), stream: r1(r.st), sub, fb, up_kb: Math.round(r.upKb), up_n: r.upN, sh: this.isNew ? undefined : r.sh, prog: this.isNew ? r.prog : undefined, core_ms: this.isNew ? r1(r.cpu) : undefined, lay: this.isNew ? r1(r.lay) : undefined });
+      T.push({ t: r1(r.t), ms: r1(dt), js: r1(r.js), rd: r1(r.rd), step: r1(r.step), stream: r1(r.st), sub, fb, up_kb: Math.round(r.upKb), up_n: r.upN, prog: this.isNew ? r.prog : undefined, core_ms: this.isNew ? r1(r.cpu) : undefined, lay: this.isNew ? r1(r.lay) : undefined });
       T.sort((a, b) => b.ms - a.ms); if (T.length > 8) T.length = 8;
     }
   }
@@ -681,70 +508,26 @@ function device(S, isNew) {
 }
 
 // ---------- the results ----------
-// the rows of the table: [label, field, how to read N against the Classics]
-const ROWS = [
-  ['Drawn frames per second', 'drawn_fps'], ['Drawn-frame interval p50 (ms)', 'ddt_p50'], ['Drawn-frame interval p90', 'ddt_p90'], ['Drawn-frame interval max', 'ddt_max'],
-  ['Page frames per second', 'fps'], ['Page-frame interval p50 (ms)', 'dt_p50'], ['Page-frame interval p90', 'dt_p90'], ['Page-frame interval p99', 'dt_p99'], ['Page-frame interval max', 'dt_max'],
-  ['Intervals over 2 refreshes', 'over2'], ['Intervals over 3 refreshes', 'over3'], ['Intervals over 5 refreshes', 'over5'],
-  ['Main-thread JS per frame p50', 'js_p50'], ['Main-thread JS per frame p90', 'js_p90'], ['  game step p50', 'step_p50'], ['  streaming p50', 'stream_p50'],
-  ['  render call p50', 'render_p50'], ['  render call p90', 'render_p90'], ['  layer updates p50 (New)', 'layers_p50'], ['  core packet p50 (New)', 'core_apply_p50'], ['  Filament render p50 (New)', 'core_render_p50'],
-  ['Idle per frame p50', 'idle_p50'], ['GPU backlog p50 (fence ms)', 'gpu_lat_p50'], ['GPU backlog max', 'gpu_lat_max'], ['Core skipped frames', 'skipped'],
-  ['Draws p50', 'draws_p50'], ['Visible draws p50 (New)', 'visible_p50'], ['Triangles p50 (k; New: every shown drawable, before culling)', 'tris_k_p50'], ['Visible triangles p50 (k, New; Classic: the row above)', 'vis_tris_k_p50'], ['Uploads per second', 'up_per_s'], ['Upload MB per second', 'up_mb_per_s'],
-  ['Worker busy (%)', 'worker_util'], ['Resolution scale (min)', 'res_min'], ['Frames', 'frames'],
-  ['City loaded (share of the route)', 'city_loaded'], ['Leg up: ms per drawn frame', 'leg_up_ms'], ['  city loaded (share)', 'leg_up_loaded'], ['Leg turn: ms per drawn frame', 'leg_turn_ms'], ['  city loaded (share)', 'leg_turn_loaded'],
-  ['Leg down: ms per drawn frame', 'leg_down_ms'], ['  city loaded (share)', 'leg_down_loaded'],
-];
-const WARM_ROWS = [['City hold: state (s)', (p) => (p.hold ? `${p.hold.state}${p.hold.timed_out ? ' (time limit)' : ''} (${p.hold.s})` : null)], ['Start to flying (s)', (p) => r1(p.start?.start_to_flying_ms / 1000)], ['Warm-up stalls (>50 ms)', (p) => p.warm?.stalls], ['Warm-up stall total (ms)', (p) => p.warm?.stall_ms], ['Warm-up longest (ms)', (p) => p.warm?.max_ms],
-  ['Shader first uses / programs', (p) => p.warm?.shader_uses ?? p.warm?.programs_linked]];
-function summarise(st) {
-  const P = st.passes, segs = [...new Set(Object.values(P).flatMap((p) => Object.keys(p.seg || {})))], cmp = {};
-  for (const k of segs) {
-    cmp[k] = {};
-    for (const [, f] of ROWS) { const a = P.C1?.seg?.[k]?.[f], n = P.N?.seg?.[k]?.[f], b = P.C2?.seg?.[k]?.[f]; const cm = [a, b].filter(Number.isFinite); const c = cm.length ? cm.reduce((x, y) => x + y, 0) / cm.length : null;
-      cmp[k][f] = { C1: a ?? null, N: n ?? null, C2: b ?? null, ratio: Number.isFinite(n) && c ? r2(n / c) : null }; }
-  }
-  // the route the same in every pass: the largest distance between passes' positions at the same mark
-  let pathDev = 0, marks = 0;
-  for (const k of segs) { const ms = Object.values(P).map((p) => p.seg?.[k]?.marks).filter(Boolean); if (ms.length < 2) continue;
-    for (let i = 0; i < ms[0].length; i++) for (const m of ms.slice(1)) { const a = ms[0][i]?.at, b = m[i]?.at; if (!a || !b) continue; marks++; pathDev = Math.max(pathDev, Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])); } }
-  return { compare: cmp, path_dev_m: r2(pathDev), path_marks: marks };
-}
 // the event and the record a local run saves: everything but the warm-up's raw arrays (there are none) and the log
 export function result(st) {
   const P = {}; for (const [k, p] of Object.entries(st.passes || {})) P[k] = p;
-  return { v: 1, kind: st.kind || 'compare', id: st.id, started: st.started, finished: st.finished || null, aborted: st.aborted || null, restored: !!st.restored, order: planOf(st).map((p) => p.tag), pace_player: st.pace, battery_start: st.battery0, summary: st.kind === 'diag' ? null : st.summary || summarise(st), passes: P, log: st.log,
+  return { v: 1, kind: 'diag', id: st.id, started: st.started, finished: st.finished || null, aborted: st.aborted || null, restored: !!st.restored, order: planOf(st).map((p) => p.tag), pace_player: st.pace, battery_start: st.battery0, passes: P, log: st.log,
     diag: st.diag || null, beat: st.aborted ? st.beat || [] : null };
 }
 async function finished(api, st) {
   const S = window.__sky, R = result(st);
   if (!st.sent) {
     st.sent = S.analytics?.on ? 'sent' : 'not sent (analytics off here: a local or automated page, or Settings > Privacy)';
-    if (S.analytics?.on) { try { S.analytics.capture(st.kind === 'diag' ? 'gfx_diag' : 'gfx_compare', R); S.analytics.flush(); } catch (e) { st.sent = 'failed: ' + e.message; } }
+    if (S.analytics?.on) { try { S.analytics.capture('gfx_diag', R); S.analytics.flush(); } catch (e) { st.sent = 'failed: ' + e.message; } }
     save(st);
   }
   banner?.remove(); banner = null; shield?.remove(); shield = null;
-  if (st.kind === 'diag') {
-    let html; try { html = (await import('./gfxDiag.js')).resultsHtml(R, esc); } catch (e) { html = `<p>results: ${esc(e.message)}</p>`; }
-    const d = panel(`<h2 style="margin:0 0 6px">${st.aborted ? 'Renderer diagnostics: STOPPED' : 'Renderer diagnostics: DONE'}</h2>
-      ${st.aborted ? `<p style="color:#f9b">${esc(st.aborted)}. Your settings are back as they were${st.restored ? '' : ' (not yet: restart the game)'}.</p>` : '<p>Your settings and vehicle are back as they were.</p>'}
-      <p style="opacity:.8;font-size:12px">results ${st.sent} · run ${st.id} · ${VERSION} ${COMMIT}</p>
-      ${st.diag ? `<pre style="white-space:pre-wrap;font-size:12px;opacity:.9">${esc(Object.entries(st.diag).map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join('\n'))}</pre>` : ''}
-      ${html}${btn('gfxcmp-close', 'Close', true)}`);
-    d.querySelector('#gfxcmp-close').onclick = () => { d.remove(); ls.set(KEY, null); };
-    return R;
-  }
-  const segs = Object.keys(R.summary.compare || {}), f = (v) => (v == null ? '–' : typeof v === 'number' ? String(v) : String(v));
-  const passes = R.passes, cell = 'style="padding:3px 8px;text-align:right;border-bottom:1px solid #334"', head = 'style="padding:3px 8px;text-align:right;border-bottom:1px solid #667"';
-  const table = (k) => `<h3 style="margin:14px 0 4px">${k === 'P' ? `With your frame pacing (${passes.C1?.seg?.P?.pace ?? st.pace})` : 'Frame pacing Off'}</h3><table style="border-collapse:collapse;width:100%;font-size:13px"><tr><th style="text-align:left">${''}</th><th ${head}>C1</th><th ${head}>N</th><th ${head}>C2</th><th ${head}>N / mean C</th></tr>` +
-    ROWS.map(([l, fld]) => { const c = R.summary.compare[k][fld]; if (c.C1 == null && c.N == null && c.C2 == null) return ''; return `<tr><td style="padding:3px 8px;white-space:pre;border-bottom:1px solid #334">${l}</td><td ${cell}>${f(c.C1)}</td><td ${cell}>${f(c.N)}</td><td ${cell}>${f(c.C2)}</td><td ${cell}>${c.ratio == null ? '–' : '×' + c.ratio}</td></tr>`; }).join('') + '</table>';
-  const warm = `<h3 style="margin:14px 0 4px">Start (left out of the tables above)</h3><table style="border-collapse:collapse;width:100%;font-size:13px">` + WARM_ROWS.map(([l, g]) => `<tr><td style="padding:3px 8px;border-bottom:1px solid #334">${l}</td>${['C1', 'N', 'C2'].map((t) => `<td ${cell}>${passes[t] ? f(g(passes[t])) : '–'}</td>`).join('')}<td ${cell}></td></tr>`).join('') + '</table>';
-  const dev = passes.N?.device || passes.C1?.device || {};
-  const d = panel(`<h2 style="margin:0 0 6px">${st.aborted ? 'Renderer comparison: STOPPED' : 'Renderer comparison: DONE'}</h2>
-    ${st.aborted ? `<p style="color:#f9b">${st.aborted}. Your settings are back as they were${st.restored ? '' : ' (not yet: restart the game)'}.</p>` : '<p>Your settings and vehicle are back as they were.</p>'}
-    <p style="opacity:.8;font-size:12px">${f(dev.gpu)} · canvas ${dev.canvas ? dev.canvas.join('×') : '–'} · refresh ${passes.C1?.seg?.P?.vsync_ms ? r1(1000 / passes.C1.seg.P.vsync_ms) + ' Hz' : '–'} · battery ${st.battery0 ? st.battery0.pct + '%' + (st.battery0.charging ? ' charging' : '') : '–'} → ${passes.C2?.battery ? Math.round(passes.C2.battery.level * 100) + '%' : '–'} · route ${passes.C1?.route?.seconds ?? '–'} s, same in every pass to ${R.summary.path_dev_m ?? '–'} m · results ${st.sent}</p>
-    ${st.diag ? `<h3 style="margin:14px 0 4px">What the flight was doing</h3><pre style="white-space:pre-wrap;font-size:12px;opacity:.9">${esc(Object.entries(st.diag).map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join('\n'))}${st.beat?.length ? '\n\nlast heartbeats:\n' + esc(st.beat.slice(-6).join('\n')) : ''}</pre>` : ''}
-    ${segs.map(table).join('')}${warm}
-    <p style="opacity:.7;font-size:12px">Run ${st.id} · ${VERSION} ${COMMIT}</p>${btn('gfxcmp-close', 'Close', true)}`);
+  let html; try { html = (await import('./gfxDiag.js')).resultsHtml(R, esc); } catch (e) { html = `<p>results: ${esc(e.message)}</p>`; }
+  const d = panel(`<h2 style="margin:0 0 6px">${st.aborted ? 'Renderer diagnostics: STOPPED' : 'Renderer diagnostics: DONE'}</h2>
+    ${st.aborted ? `<p style="color:#f9b">${esc(st.aborted)}. Your settings are back as they were${st.restored ? '' : ' (not yet: restart the game)'}.</p>` : '<p>Your settings and vehicle are back as they were.</p>'}
+    <p style="opacity:.8;font-size:12px">results ${st.sent} · run ${st.id} · ${VERSION} ${COMMIT}</p>
+    ${st.diag ? `<pre style="white-space:pre-wrap;font-size:12px;opacity:.9">${esc(Object.entries(st.diag).map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join('\n'))}</pre>` : ''}
+    ${html}${btn('gfxcmp-close', 'Close', true)}`);
   d.querySelector('#gfxcmp-close').onclick = () => { d.remove(); ls.set(KEY, null); };
   return R;
 }

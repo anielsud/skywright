@@ -32,7 +32,6 @@ const GRAVEL = { fr: 0xc8b48e };
 import { terrainMaterial, waterMaterial, FOG, REAL_GROUND_GLSL } from '../shaders.js';
 import { drawLate, WATER_ORDER } from '../drawOrder.js';
 import { layKey } from '../laneBake.js';
-import { CLASSIC } from '../gfx/mode.js';
 
 const WALL_REACH = 30; /* (m: a retaining wall's box reaches at most this far from the 50 m cell its middle is filed under (a segment is a few metres)) */
 const CLIFF_PAINT = 0.4; // (#565: the painted ledges' and the rock relief's share on chunks with cliff detail: matCliff)
@@ -74,7 +73,6 @@ const tex = (name) => { if (!texCache.has(name)) { const t = loader.load(`tex/ro
 const SIDES = [[-1, 0], [1, 0], [0, -1], [0, 1]];
 const NEAR_RAILS = ['sleeper', 'steel']; /* (a fine chunk's own rails and sleepers, one mesh: nearRails; in the order they were drawn as two, the sleepers' material first) */
 const BLOCK = 4; /* (chunks a side of a block, whose coarse surfaces are drawn as one mesh: blockMesh) */
-const PARTS = ['tarmac', 'walk', 'track']; /* (a chunk's street ribbons, a mesh each: show; a coarse chunk's in its block's, blockMesh) */
 /* (#474, draws) arrays laid end to end, one geometry: L [{ pos, nrm, idx, attrs: { name: [array, size] } }], the attributes
    the first has (all of them have the same: one kind of part) */
 function catParts(L) {
@@ -204,9 +202,7 @@ export class Layout {
     // (the retaining walls (walls.js): grey stone in the Alps, concrete elsewhere; the paving's texture, in metres along and up (uv / 3))
     const stone = REGION[loc.id] === 'ch', wt = loader.load('tex/roads/sidewalk_d.jpg'); wt.wrapS = wt.wrapT = THREE.RepeatWrapping; wt.colorSpace = THREE.SRGBColorSpace; if (stone) wt.repeat.set(2, 2);
     this.mats.wall = new THREE.MeshStandardMaterial({ map: wt, color: stone ? 0xf2ece2 : 0xffffff, roughness: 0.92 }); /* (the texture is the colour: a tint under it as well left the wall's albedo about 0.1, near black in shade) */
-    if (CLASSIC) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, -1e4, 0, 0, -1e4, 0, 0, -1e4, 0], 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0], 2)); const m = new THREE.Mesh(g, this.mats.wall); m.frustumCulled = false; m.name = 'layout wall warm-up'; this.group.add(m); this.warm.push(m); } /* (always there: its shader compiled with the rest, not when the first wall arrives) */
     this.matList = [this.mats.ground, this.mats.alley, this.mats.gravel, this.mats.pavers, this.mats.ballast];
-    this.matListCliff = this.matCliff ? [this.matCliff, ...this.matList.slice(1)] : this.matList;
     // the water: today's plane and shore mesh (World.buildWater) don't draw inside an active chunk, whose own water is its
     // surface's part under the water level (water()), so the shore is the layout's ground's, not today's carved grid's
     this.waterReady();
@@ -214,8 +210,7 @@ export class Layout {
     // is drawn: the shadow ones too of those that cast one (a deck's, show; a retaining wall's, walls), drawn in the
     // warm-up's first frame (main.js warmShaders)
     /* (New mode, #642 P3: no stand-ins; the core draws the layout, src/gfx/layers/layout.js) */
-    if (CLASSIC) for (const [k, mt] of Object.entries(this.mats)) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(9, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3)); const me = new THREE.Mesh(g, mt); me.name = 'layout warm ' + k; me.frustumCulled = false; me.castShadow = k === 'deck' || k === 'wall'; this.group.add(me); this.warm.push(me); }
-    this.warmed = true; this.ensurePool();
+    this.ensurePool();
   }
   // the water (once the World's is built: World.buildWater runs after buildTerrain, which starts the layout; until #358 it was
   // never hooked up, so today's plane drew through every chunk where the layout's ground lay under the water level, a dry
@@ -224,7 +219,6 @@ export class Layout {
   waterReady() {
     const w = this.w; if (!this.mats || this.mats.water || !w.waterMat) return;
     this.clipWater(w.waterMat, ...(w.shoreWater?.children || []).map((o) => o.material)); this.mats.water = waterMaterial({ U: w.waterMat.userData.U, shore: true, vdepth: true, lite: w.waterMat.userData.lite });
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(9, 3)); g.setAttribute('aDepth', new THREE.Float32BufferAttribute(3, 1)); if (!this.warmed || !CLASSIC) return; /* (in start: its loop below gives every material one) */ const me = new THREE.Mesh(g, this.mats.water); me.name = 'layout warm water'; me.frustumCulled = false; this.group.add(me); this.warm.push(me);
   }
   // the meshing workers (once: early, or start)
   ensurePool() {
@@ -303,7 +297,7 @@ export class Layout {
       // byte (#475: every New York edge chunk checked; they were ~15% of the chunks, meshed in full at ~3x the cost))
       const B = c.baked, baked = level === 'fine' && B?.pts && gHash(G) === B.mg ? B.pts : null; if (baked) B.pts = null; if (this.stats) this.stats[baked ? 'baked' : 'meshedLive'] = (this.stats[baked ? 'baked' : 'meshedLive'] || 0) + 1;
       if (level === 'fine') jobStat('layout.fine', 'n_' + (baked ? 'baked' : this.liveWhy(c, B)), 0); // (flight_perf jobs: how many fine meshes from the bake's points, and why not)
-      if (this.workers.length) { const P = this.pool, wk = this.workers.reduce((a, b) => (P.load(b) < P.load(a) ? b : a)); wk.lay.push({ gen: this.gen, k: c.k + ':' + level }); this.busy++; const cliff = this.cliffOf(c, level); wk.w.postMessage({ k: 'layout', gen: this.gen, id: c.k, uid: c.uid, buf: c.buf.slice(0), grid, G, level, edgeH, wl, baked, cliff, rec: !CLASSIC }, [G.buffer, ...(baked ? [baked] : []), ...(cliff ? [cliff.R.buffer] : [])]); } // (the least loaded: a worker held for a city or road job counts as busy, pool.js)
+      if (this.workers.length) { const P = this.pool, wk = this.workers.reduce((a, b) => (P.load(b) < P.load(a) ? b : a)); wk.lay.push({ gen: this.gen, k: c.k + ':' + level }); this.busy++; const cliff = this.cliffOf(c, level); wk.w.postMessage({ k: 'layout', gen: this.gen, id: c.k, uid: c.uid, buf: c.buf.slice(0), grid, G, level, edgeH, wl, baked, cliff, rec: true }, [G.buffer, ...(baked ? [baked] : []), ...(cliff ? [cliff.R.buffer] : [])]); } // (the least loaded: a worker held for a city or road job counts as busy, pool.js)
       else { const m = meshCliff(c.L, grid, G, level, edgeH, baked, this.cliffOf(c, level)), d = this.mats ? drawBuffers(m, wl) : null; if (d) d.rails = level === 'fine' ? railBuffers(c.L, m) : null; this.got(c, level, m, d); } // (Node: no workers; the same functions)
     }
   }
@@ -372,34 +366,16 @@ export class Layout {
   }
   /* every skirt in one mesh (a draw, not one a chunk's side), made again when one comes or goes (update) */
   skirtMesh() {
-    this.skirtsDirty = false; let n = 0; for (const s of this.skirts.values()) n += s.pos.length;
-    const P = new Float32Array(n), N = new Float32Array(n); let o = 0; for (const s of this.skirts.values()) { P.set(s.pos, o); N.set(s.nrm, o); o += s.pos.length; }
-    if (this.skirtAll) { this.group.remove(this.skirtAll); this.skirtAll.geometry.dispose(); this.skirtAll = null; }
-    if (!CLASSIC) { this.sink?.skirts(); return; } /* (New mode, #642 P3: the core's draw side merges them, src/gfx/layers/layout.js) */ if (!n) return;
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setIndex(new THREE.BufferAttribute(catIndex([...this.skirts.values()].map((s) => [s.idx, s.pos.length / 3])), 1)); sphereOver(g, [...this.skirts.values()].map((s) => s.pos));
-    const me = new THREE.Mesh(g, this.mats.skirt); me.name = 'layout skirts'; this.group.add(me); this.skirtAll = me;
+    this.skirtsDirty = false;
+    this.sink?.skirts(); /* (#642 P3: the core's draw side merges them, src/gfx/layers/layout.js) */
   }
   /* a block's coarse surfaces, in one mesh: a group (a draw) per material for all of them, not per chunk (made again when one
      comes, goes or turns fine: update) */
   blockMesh(B) {
-    for (const k of ['mesh', 'water']) if (B[k]) { this.group.remove(B[k]); B[k].geometry.dispose(); B[k] = null; }
+    if (B.water) { this.group.remove(B.water); B.water.geometry.dispose(); B.water = null; }
     const ss = [...B.cs].map((c) => c.d.coarse.surf); if (!ss.length) { for (const m of B.ms || []) { this.group.remove(m); m.geometry.dispose(); } this.blocks.delete(B.k); this.sink?.block(B); return; }
     this.blockWater(B);
-    if (!CLASSIC) { this.sink?.block(B); for (const m of B.ms || []) { this.group.remove(m); m.geometry.dispose(); } B.ms = []; this.blockWalls(B); return; } /* (New mode, #642 P3: the core's draw side merges the surfaces and ribbons) */
-    let nv = 0, ni = 0; for (const s of ss) { nv += s.ang.length; for (let q = 0; q < s.groups.length; q += 3) ni += s.groups[q + 1]; }
-    const P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), A = new Float32Array(nv), I = new Uint32Array(ni), g = new THREE.BufferGeometry(); let o = 0, oi = 0;
-    const base = []; for (const s of ss) { base.push(o); P.set(s.pos, o * 3); N.set(s.nrm, o * 3); A.set(s.ang, o); o += s.ang.length; }
-    for (let mi = 0; mi < this.matList.length; mi++) { const st = oi;
-      ss.forEach((s, k) => { for (let q = 0; q < s.groups.length; q += 3) if (s.groups[q + 2] === mi) { const b = base[k], e = s.groups[q] + s.groups[q + 1]; for (let x = s.groups[q]; x < e; x++) I[oi++] = s.idx[x] + b; } });
-      if (oi > st) g.addGroup(st, oi - st, mi); }
-    g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute('aAng', new THREE.BufferAttribute(A, 1)); g.setIndex(new THREE.BufferAttribute(I, 1)); sphereOver(g, ss.map((s) => s.pos));
-    const me = new THREE.Mesh(g, this.matList); me.receiveShadow = true; me.name = 'layout block ' + B.k; this.group.add(me); B.mesh = me;
-    /* (#474: its chunks' street ribbons, a mesh per kind, and their retaining walls, one mesh, not a draw each per chunk; a
-       chunk's own walls hidden while its block's has them, shown again as it turns fine: show) */
-    for (const m of B.ms || []) { this.group.remove(m); m.geometry.dispose(); } B.ms = [];
-    for (const name of PARTS) { const L = [...B.cs].map((c) => c.d.coarse.parts?.[name]).filter(Boolean); if (!L.length) continue;
-      const m = new THREE.Mesh(catParts(L), this.mats[name]); m.receiveShadow = true; m.name = 'layout block ' + B.k + ' ' + name; this.group.add(m); B.ms.push(m); }
-    this.blockWalls(B);
+    this.sink?.block(B); for (const m of B.ms || []) { this.group.remove(m); m.geometry.dispose(); } B.ms = []; this.blockWalls(B); /* (#642 P3: the core's draw side merges the surfaces and ribbons) */
   }
   /* a block's retaining walls in one mesh (blockMesh) */
   blockWalls(B) {
@@ -424,7 +400,7 @@ export class Layout {
     /* (readiness 3: also while eager() still holds once the flight shows, Sink.inFlight: eager lasts till the start's first
        view is drawn or 10 s from begin(), and the loading screen can lift before either (its give-up on a slow machine;
        a jump away from the start), when every chunk shown was cut at once with nothing drawn there yet) */
-    if (!this.drawn.has(c.k)) { if (!CLASSIC && this.sink?.hold && (!this.eager() || this.sink.inFlight?.())) this.sink.hold(c, level); else this.markDrawn(c, level); }
+    if (!this.drawn.has(c.k)) { if (this.sink?.hold && (!this.eager() || this.sink.inFlight?.())) this.sink.hold(c, level); else this.markDrawn(c, level); }
     if (!c.mesh) { c.mesh = new THREE.Group(); c.mesh.name = 'layout ' + c.L.ix + ',' + c.L.iz; } const home = c.cliff ? this.cliffGroup : this.group; if (c.mesh.parent !== home) home.add(c.mesh);
     for (const o of c.mesh.children) o.geometry.dispose(); c.mesh.clear();
     // the surface (ground, alleys, gravel, pavers); the carriageway, kerbs and pavements from the street ribbons below
@@ -434,18 +410,12 @@ export class Layout {
     if (level === 'coarse') { (this.blocks.get(bk) || this.blocks.set(bk, { k: bk, cs: new Set(), mesh: null }).get(bk)).cs.add(c); this.blocksDirty.add(bk); }
     else { if (this.blocks.get(bk)?.cs.delete(c)) this.blocksDirty.add(bk);
       if (c.walls) c.walls.visible = true; /* (its own again: its block's has it only till made again) */ alleyIntoTarmac(d);
-      const s = d.surf, g = CLASSIC ? new THREE.BufferGeometry() : null;
-      if (g) { g.setAttribute('position', new THREE.BufferAttribute(s.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(s.nrm, 3)); g.setAttribute('aAng', new THREE.BufferAttribute(s.ang, 1)); g.setIndex(new THREE.BufferAttribute(s.idx, 1));
-      for (let q = 0; q < s.groups.length; q += 3) g.addGroup(s.groups[q], s.groups[q + 1], s.groups[q + 2]);
-      g.computeBoundingSphere(); const surf = new THREE.Mesh(g, c.cliff ? this.matListCliff : this.matList); surf.receiveShadow = true; surf.userData.lay = 'surf'; c.mesh.add(surf); } }
+    }
     if (d.water && this.mats.water && level !== 'coarse') { /* (a coarse chunk's water goes into its block's: blockWater) */ const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(d.water.pos, 3)); wg.setAttribute('aDepth', new THREE.BufferAttribute(d.water.dep, 1)); wg.setIndex(new THREE.BufferAttribute(d.water.idx, 1)); wg.computeBoundingSphere(); const wm = drawLate(new THREE.Mesh(wg, this.mats.water), WATER_ORDER); wm.name = 'layout water'; c.mesh.add(wm); }
-    if (level !== 'coarse' && CLASSIC) for (const name of PARTS) { const p = d.parts[name], mat = this.mats[name]; if (!p) continue; /* (a coarse chunk's: in its block's, blockMesh, #474) */
-      const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.BufferAttribute(p.pos, 3)); gg.setAttribute('normal', new THREE.BufferAttribute(p.nrm, 3)); for (const [a, [A, size]] of Object.entries(p.attrs)) gg.setAttribute(a, new THREE.BufferAttribute(A, size)); gg.setIndex(new THREE.BufferAttribute(p.idx, 1));
-      gg.computeBoundingSphere(); const me = new THREE.Mesh(gg, mat); me.receiveShadow = true; me.userData.lay = name; c.mesh.add(me); }
     const was = c.shown; c.shown = level; if (c.railArr && was !== level) this.nearRails(c); // (the rails and sleepers: near only, sub-pixel further)
     /* (#521: a chunk turning fine in flight fades in from the coarse level's look) */
     if (level === 'fine' && this.fadeMake && !this.eager() && !STEP.on) { c.gf = 0; c.gfDir = 1; c.gfStep = -1; this.fading.add(c); this.fadeStep(c); } else { c.gf = 1; c.gfDir = 0; c.gfStep = FADE_N; this.fading.delete(c); }
-    if (!CLASSIC) this.sink?.chunk(c, level); /* (New mode, #642 P3: drawn by the core, src/gfx/layers/layout.js; a coarse one with its block) */
+    this.sink?.chunk(c, level); /* (#642 P3: drawn by the core, src/gfx/layers/layout.js; a coarse one with its block) */
   }
   /* a chunk's first drawing: the mask (today's ground and roads not drawn there) and the skirts start with it */
   markDrawn(c, level) {
@@ -455,10 +425,9 @@ export class Layout {
   }
   // (#521) the materials for a fading chunk's step s (0: the ground's look .. FADE_N: their own): one set a step, made once
   fadeSet(s) { let F = this.fadeSets[s]; if (F) return F; F = this.fadeMake({ value: s / FADE_N }); F.list = [this.mats.ground, F.alley, F.gravel, F.pavers, this.mats.ballast]; return (this.fadeSets[s] = F); }
-  // a fine chunk's meshes drawn with its fade's step's materials (its own at FADE_N)
+  // a fine chunk's fade step: its draw side (src/gfx/layers/layout.js) draws it with that step's materials (its own at FADE_N)
   fadeStep(c) {
-    const s = Math.round(c.gf * FADE_N); if (s === c.gfStep || !c.mesh) return; c.gfStep = s; const F = s >= FADE_N ? null : this.fadeSet(s);
-    for (const m of c.mesh.children) { const k = m.userData.lay; if (k === 'surf') m.material = F ? F.list : c.cliff ? this.matListCliff : this.matList; else if (k) m.material = F ? F[k] : this.mats[k]; }
+    const s = Math.round(c.gf * FADE_N); if (s === c.gfStep || !c.mesh) return; c.gfStep = s;
   }
   // each frame: the fading chunks a step on (FADE_S s from one end to the other); one faded out is drawn coarse (update's due)
   fadeOn(now) {
@@ -627,9 +596,6 @@ export class Layout {
     { const t = performance.now(); sub('lay.merge', t - tS); tS = t; }
     if (this.mats && this.coverVer !== this.maskVer) { this.cover(); sub('lay.cover', performance.now() - tS); }
     const st = this.stats; this.progress(); if ((st.firstViewMs != null || !this.eager()) && this.mats) { st.frames++; // (in flight: what's waiting, what's late; also once the start's 10 s are over without its first view all drawn (progress gives up then, firstViewMs stays null): else the stand-ins below were drawn all flight, ~15 draws)
-      /* (the stand-ins, there for the shaders to compile behind the loading screen, drawn no more once the flight's well
-         under way: out of every camera's layers, which renderer.compile doesn't read, so a later compile still has them) */
-      if (st.frames === 60) for (const m of this.warm) m.layers.mask = 0;
       if (t0 - (st.lookedAt ?? -1e9) < 250) { spent('layout'); this.note(t0); return; } st.lookedAt = t0; // (what's waiting and late: looked at 4 times a second, not every frame, #469)
       let back = 0; for (const [c, level] of this.queue.values()) if (level === 'fine' && Math.hypot(c.cx - x, c.cz - z) < FINE_D) back++; st.backlog = Math.max(st.backlog, back);
       const S = this.size, r = Math.ceil(FINE_D / S), seen = new Set(); let late = 0;
@@ -758,7 +724,7 @@ export class Layout {
     const type = k === KIND.verge || k === KIND.gravel || k === KIND.ballast ? 'sand' : k >= KIND.tarmac || lot ? 'runway' : n.y < 0.8 ? 'rock' : w.loc.desert && !(w.real && w.real.forest(x, z) > 0.45) ? 'sand' : 'grass'; // (a desert's ground: sand, but pine needles under the rims' forests, as World.groundAt)
     return { h, n: type === 'runway' ? new THREE.Vector3(0, 1, 0) : n, type };
   }
-  dispose() { if (this.pool && this.pool.layout === this.onLay) { this.pool.layout = this.pool.layoutErr = null; } this.workers = []; /* (the pool is the session's: pool.js) */ for (const c of this.chunks.values()) for (const o of [...(c.mesh?.children || []),  ...(c.walls ? [c.walls] : []), ...(c.railNear || [])]) o.geometry.dispose(); this.skirtAll?.geometry.dispose(); for (const B of this.blocks.values()) { B.mesh?.geometry.dispose(); B.water?.geometry.dispose(); for (const m of B.ms || []) m.geometry.dispose(); } for (const B of this.rblocks.values()) for (const m of B.ms) m.geometry.dispose(); }
+  dispose() { if (this.pool && this.pool.layout === this.onLay) { this.pool.layout = this.pool.layoutErr = null; } this.workers = []; /* (the pool is the session's: pool.js) */ for (const c of this.chunks.values()) for (const o of [...(c.mesh?.children || []),  ...(c.walls ? [c.walls] : []), ...(c.railNear || [])]) o.geometry.dispose(); for (const B of this.blocks.values()) { B.water?.geometry.dispose(); for (const m of B.ms || []) m.geometry.dispose(); } for (const B of this.rblocks.values()) for (const m of B.ms) m.geometry.dispose(); }
 }
 
 // a paved surface: its photo texture over a base colour (world-space, metres), and on the tarmac the markings from the
