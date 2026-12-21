@@ -9,6 +9,10 @@
 // leanAtlas (the bench's reference): made again whenever the packed atlas repaints (the photos in). The cut-out cells
 // (src/buildings.js CUT_CELLS: frames, railings) carry the colour atlas's cut-out in alpha instead of the packed masks: 0 where
 // it is cut away, at least 128 (no window) where kept (facade_lean_cut discards under 0.25).
+// Above Low the packed atlas is bigger (src/buildings.js buildingAtlas: cells of 192 texels at Medium, 256 at High, 384 at
+// Ultra, the same 8 x 8 layout and a gutter of a sixteenth a side): the cell's size is the atlas's width over 8, and each layer
+// texel is the box average of the content texels it covers (colour in linear), so every tier's layer is the same design at
+// 112 x 112. Low's cells (128, 8-texel gutter) are read texel for texel, as before.
 // Past the 64 codes, the detail layers (#642 facade detail, src/facades.js LEAN_VAR): a code's texels with one of Classic's
 // composed-path sub-textures baked in (a cornice's mouldings, a string course's profile, a shop's awning), read by the pieces
 // that need them through their piece byte: the program is unchanged, one read.
@@ -70,14 +74,22 @@ export function leanAtlas(src, w, codes, ncell = LEAN_CELLS, cutA = null) {
   const sizes = []; for (let l = 1; l < LEAN_LEVELS; l++) sizes.push(N >> l);
   const mips = sizes.map((s) => new Uint8Array(s * s * NL * 4));
   const NN = N * N, bl = new Float32Array(NN * 3), wl = new Float32Array(NN * 3), M = new Float32Array(NN), T = new Float32Array(NN), A = new Float32Array(NN), lin = [0, 0, 0];
+  const CP = w / 8, PD = Math.round(CP / 16), RS = (CP - 2 * PD) / N; /* (the cell, its gutter, source texels a layer texel: src/buildings.js COLS, PAD) */
+  const F0 = new Int32Array(N + 1); for (let x = 0; x <= N; x++) F0[x] = Math.floor(x * RS + 1e-6);
+  const avgAt = (xa, ya, x, ys) => { /* (the source texels under layer texel (x, ys) of the cell at (xa, ya): lin, and its alpha and the cut-out alpha) */
+    const xb = Math.max(F0[x] + 1, F0[x + 1]), yb = Math.max(F0[ys] + 1, F0[ys + 1]); let n = 0, al = 0, ca = 0; lin[0] = lin[1] = lin[2] = 0;
+    for (let yy = F0[ys]; yy < yb; yy++) for (let xx = F0[x]; xx < xb; xx++) { const i = ((ya + yy) * w + xa + xx) * 4; for (let j = 0; j < 3; j++) lin[j] += S2L[src[i + j]]; al += src[i + 3]; if (cutA) ca += cutA[i + 3]; n++; }
+    if (n > 1) { for (let j = 0; j < 3; j++) lin[j] /= n; al = Math.round(al / n); ca /= n; }
+    return [al, ca];
+  };
   for (let L = 0; L < NL; L++) {
     const vr = L < LEAN_CELLS ? null : LEAN_VAR[L - LEAN_CELLS], kind = vr ? vr[0] : null, c = vr ? vr[1] : L;
-    const cx = c % 8, cy = c >> 3, x0 = cx * 128, y0 = (7 - cy) * 128, q = (ncell + c) * 4, cz = codes[q + 2] || 0, cw = codes[q + 3] || 0, selfLit = cz > 1.5 && cz < 3.5, glass = cz > 3.5, cut = !vr && !!cutA && LEAN_CUT.has(c);
+    const cx = c % 8, cy = c >> 3, x0 = cx * CP + PD, y0 = (7 - cy) * CP + PD, q = (ncell + c) * 4, cz = codes[q + 2] || 0, cw = codes[q + 3] || 0, selfLit = cz > 1.5 && cz < 3.5, glass = cz > 3.5, cut = !vr && !!cutA && LEAN_CUT.has(c);
     const D = kind && DETAIL[kind];
     let tw = 0, wm = 0; const mean = [0, 0, 0];
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const ys = kind === 'band' ? Math.floor(y * LEAN_BAND_V) : y, i = ((y0 + 8 + ys) * w + x0 + 8 + x) * 4, p = y * N + x, o = (L * NN + p) * 4;
-      let al = src[i + 3]; for (let j = 0; j < 3; j++) lin[j] = S2L[src[i + j]];
+      const ys = kind === 'band' ? Math.floor(y * LEAN_BAND_V) : y, p = y * N + x, o = (L * NN + p) * 4;
+      let [al, ca] = avgAt(x0, y0, x, ys);
       const u = (x + 0.5) / N, v = (y + 0.5) / N;
       if (D) { const f = D(u, v); for (let j = 0; j < 3; j++) lin[j] = Math.min(1, lin[j] * f); }
       if (kind === 'awn') { /* (Classic: canvas stripes over the transom, v 0.656 .. 0.82 of a shop's cell, seven a bay, the shop's colour (tinted white) and cream; its shadow on the window under it) */
@@ -87,7 +99,7 @@ export function leanAtlas(src, w, codes, ncell = LEAN_CELLS, cutA = null) {
       const a = al / 255, m = Math.min(1, Math.max(0, 1 - 2 * a)), k = (1 - 0.7 * cw * (1 - m)) * (1 - 0.04 * (1 - m)), t = Math.min(1, Math.max(0, 2 * a - 1));
       for (let j = 0; j < 3; j++) { mean[j] += lin[j]; wl[p * 3 + j] = lin[j] * k; let l = lin[j] * k; if (!selfLit && m > 0.01) l = 0.015; if (glass && m > 0.5) l = 0.09; bl[p * 3 + j] = l; arr[o + j] = enc(l); }
       arr[o + 3] = glass && m > 0.01 ? (m > 0.5 ? 0 : 128) : al;
-      if (cut) arr[o + 3] = cutA[i + 3] < 128 ? 0 : Math.max(128, al);
+      if (cut) arr[o + 3] = ca < 128 ? 0 : Math.max(128, al);
       M[p] = m; T[p] = t; A[p] = arr[o + 3] / 255;
       tw += t; wm += m;
     }

@@ -112,6 +112,42 @@ async function tunnel(fails) {
   }
 }
 
+// #642 Medium 3: every tier's lean facade codes against Classic's cells at that tier (ids and numbers, not pixels). Classic
+// paints its building atlas at a cell size per tier (src/buildings.js buildingAtlas: 128 at Low, 192 at Medium, 256 at High,
+// 384 at Ultra, as realCity.js / realBuildings.js / towns.js pick it); New's lean bake (src/gfx/layers/leanAtlas.js) reads
+// that same atlas into its 112 x 112 layers. Before #642 Medium 3 the bake read every tier's atlas as Low's 128-texel cells,
+// so above Low each code's layer held another cell's texels (a stone block drawn as a glass wall). Per code: its kind (uCP z,
+// the lcodes' row 0 x against codeTable's), its window share (the lcodes' w against Classic's cellAverages, the bands
+// weighted by the window rect's height) and its wall colour (the layer's wall texels, the bake's darkening undone, against
+// cellAverages' wall colour, linear; not on the glass codes, uCP z > 3.5, whose wall is a pane's mullions). Thresholds well clear of the worst code at Low (the reference: the tiers agree there)
+// and of a wrong cell. modPath: the bake to judge (tools: another checkout's).
+export const ATLAS_TIERS = { low: 128, medium: 192, high: 256, ultra: 384 };
+export async function atlasTiers(modPath = '/src/gfx/layers/leanAtlas.js', tiers = Object.keys(ATLAS_TIERS)) {
+  const [{ buildingAtlas, packAtlas, codeTable }, { NCELL }, LA, { canvasRows }] = await Promise.all(['/src/buildings.js', '/src/facades.js', modPath, '/src/gfx/layers/buildings.js'].map((m) => import(m)));
+  await import('/src/buildings.js').then((B) => B.prewarmAtlas(ATLAS_TIERS.low)); /* (the photos in: the atlases painted as the game's) */
+  const s2l = (x) => (x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)), N = LA.LEAN_N, NN = N * N, codes = codeTable(), fails = [], worst = {};
+  for (const tier of tiers) {
+    const A = buildingAtlas(ATLAS_TIERS[tier]); if (!A.packTex) packAtlas(A);
+    const p = A.packTex.image, { arr, lc } = LA.leanAtlas(p.data, p.width, codes, NCELL, canvasRows(A.map.image)), av = A.avg.image.data, w = { col: 0, win: 0, kind: 0, colAt: -1, winAt: -1 };
+    for (let c = 0; c < LA.LEAN_CELLS; c++) {
+      const r = codes.subarray(c * 4, c * 4 + 4), h = r[2] > r[0] ? Math.max(0, Math.min(1, r[3] - r[1])) : 0, cz = codes[(NCELL + c) * 4 + 2], cw = codes[(NCELL + c) * 4 + 3];
+      const row = (k) => av.subarray((k * NCELL + c) * 4, (k * NCELL + c) * 4 + 4), r0 = row(0), r2 = row(2);
+      const cWin = (1 - h) * (r0[3] >> 4) / 15 + h * (r2[3] >> 4) / 15, cCol = [0, 1, 2].map((j) => ((1 - h) * r0[j] + h * r2[j]) / 255);
+      const k = (1 - 0.7 * cw) * 0.96, sum = [0, 0, 0]; let n = 0;
+      for (let q = 0; q < NN; q++) { const o = (c * NN + q) * 4; if (arr[o + 3] < 127) continue; for (let j = 0; j < 3; j++) sum[j] += s2l(arr[o + j] / 255); n++; }
+      const nCol = sum.map((x) => (n ? x / n / k : 0)), dCol = n && cz < 3.5 ? Math.max(...nCol.map((x, j) => Math.abs(x - cCol[j]))) : 0, dWin = Math.abs(lc[c * 4 + 3] - cWin), dKind = Math.abs(lc[c * 4] - cz);
+      if (dCol > w.col) { w.col = dCol; w.colAt = c; } if (dWin > w.win) { w.win = dWin; w.winAt = c; } w.kind = Math.max(w.kind, dKind);
+    }
+    for (const x of ['col', 'win', 'kind']) w[x] = Math.round(w[x] * 1000) / 1000;
+    worst[tier] = { cellPx: A.cellPx, ...w };
+    if (w.kind > 0) fails.push(`${tier}: a code's kind differs from Classic's`);
+    if (w.col > ATLAS_COL_TOL) fails.push(`${tier}: code ${w.colAt}'s wall colour is ${w.col} off Classic's cell (linear)`);
+    if (w.win > ATLAS_WIN_TOL) fails.push(`${tier}: code ${w.winAt}'s window share is ${w.win} off Classic's cell`);
+  }
+  return { ok: !fails.length, fails, worst, detail: Object.entries(worst).map(([t, x]) => `${t} (${x.cellPx}): colour ${x.col}, windows ${x.win}`).join('; ') };
+}
+const ATLAS_COL_TOL = 0.12, ATLAS_WIN_TOL = 0.15; /* (the fixed bake's worst: 0.06 / 0.07 at any tier; the bake that read Low's cells above Low: 0.58 .. 0.79 / 0.5 .. 0.82) */
+
 // #642 Medium: a flight at Medium in New mode (the first tier above Low): its layers made, none failed; the sun's shadow
 // map on (src/gfx/quality.js), casters in it, the ground drawn by its shadow twins; the run-time switch off and on again
 // (Layers.setShadows: the core's SHADOW_CONFIG, the other state's programs warm-drawn in the frame it takes effect); then
@@ -131,6 +167,8 @@ export async function medium(loc = 'islands') {
     if (s.F.world.qName !== 'medium') fails.push(`the flight's tier is ${s.F.world.qName}`);
     if (!st0?.shadowOn) fails.push('the shadow map is off at Medium');
     if (!(st0?.shadowCasters > 0)) fails.push('nothing casts at Medium');
+    const TL = L.live.get('world.towns.chunks')?.ctx?.S, TA = s.F.world.towns?.mat?._A; /* (#642 Medium 3: the towns' lean bake reads the atlas Classic's town material draws at this tier) */
+    if (TL && TA && TL.A !== TA) fails.push(`the towns layer bakes the ${TL.A?.cellPx}-texel atlas, Classic's towns draw the ${TA.cellPx}`);
     const twins = [...L.warmed.keys()].filter((u) => /_sh\.filamat$/.test(u)).length; if (!twins) fails.push('no shadow twin was loaded');
     if (!st0?.postOn) fails.push('post-processing is off at Medium');
     const vehTwin = [...L.warmed.keys()].some((u) => /vehicle_lean_[a-z0-9]+_sh\.filamat$/.test(u)); if (!vehTwin) fails.push('no vehicle shadow twin was loaded');

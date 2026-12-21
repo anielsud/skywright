@@ -656,7 +656,7 @@ High, Ultra; U reads H's numbers wherever Classic uses `baseTier`.
 | reflection environment (PMREM) | envLite / PMREM / PMREM / PMREM | world.js:1073 | cube reads ~7% of a tablet frame (shaders.js:43) | (d) for now: envLite at every tier (leanLook); (a) Filament IBL only with lit materials | envLite |
 | lean vs full materials (terrain, buildings, roads, water, clouds, sky, trees, glass) | lean / full / full / full | terrainTex.js:34, buildings.js:558, roadSurface.js:58, world.js:760, :857, :1360 | walls ~half the tablet's pixel time (buildings.js:558) | (d) by the owner's direction: higher tiers add models, not heavier shaders; New draws the lean programs at every tier | lean at every tier |
 | building interiors | - / on / on / on | buildings.js:576 | - | (d) (the lean facade's lit-rooms model) | none |
-| building atlas cellPx | 128 / 192 / 256 / 384 | buildings.js, world.js:1259, towns.js:101 | - | (b) | follows |
+| building atlas cellPx | 128 / 192 / 256 / 384 | buildings.js, world.js:1259, towns.js:101 | - | (b) | follows; the lean bake reads each tier's cells (#642 Medium 3: it had read every tier's atlas as Low's 128-texel cells, so above Low each code drew another cell's texels; the hangar job's "lean facade codes are Classic's cells at every tier" check) |
 | building relief levels / reach | - / 1 [450] / 2 [700, 300] / 3 [700, 450, 180] | cityBuild.js:32, realCity.js:72 | - | (b) a relief layer (not ported) | **missing** |
 | signs (billboards, wall, paint, Times Sq) | - / some / more / most | signs.js:329 | - | (b) a signs layer (not ported) | **missing** |
 | grass (ground cover) | - / R 60, 16k / R 110, 110k / R 150, 240k | flora.js:90, :1497 | - | (b) a cover layer (veg_low instanced) | **missing** |

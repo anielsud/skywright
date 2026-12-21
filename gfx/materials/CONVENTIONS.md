@@ -586,7 +586,9 @@ How it is built, and what moved where (the rule below):
   repaints): Classic's packed atlas baked per code into the 112 x 112 sRGB array (64 code layers, then the detail layers:
   69) with mips and `lcodes`, the bench's `leanAtlas` (the reference) byte for byte but for the sRGB tables' rounding and
   the mips; the cut-out cells (40, 46, 47) carry the colour atlas's cut-out in alpha (0 cut away, >= 128 kept). Classic's
-  painter is untouched.
+  painter is untouched. Above Low the packed atlas has bigger cells (192, 256, 384 texels: the same 8 x 8 layout and a
+  sixteenth's gutter); the pass reads the cell size from the atlas's width and box-averages the content texels under each
+  layer texel, so every tier's layers are the same design at 112 x 112 (Low's read texel for texel, unchanged).
 - **The detail layers** (#642 facade detail, `src/facades.js LEAN_VAR`): what Classic's composed path drew per pixel and the
   first lean program had no place for, baked as layers past the 64 codes (a code's texels with the sub-texture in them):
   `corn` a moulded cornice (LIME: dentils, the brackets' shadowed sides, the corona's shadow, over the first 0.23 of a floor
