@@ -263,6 +263,11 @@ where that is exact (`FACADE` in `buildings.js`; the outputs in `gfx/materials/C
   street-lamp glow; uLit, uProf); the program's lamps (colour ramp per kind, Classic's far threshold for the lights) are in
   `facade_lean.mat` (CONVENTIONS.md "Night"). To compare the two renderers' night look: `tools/gfx/nightlook.py` (shoot per
   renderer, then stats and sheets; STATUS.md "The city at night").
+- **By day and at low sun above Low** (#642 low sun): the `_r` outputs, `facade_lean_fu_r` and `far_city_low_r` (picked
+  by `leanTier`, as the rooms' outputs are) light the walls with the environment's colours instead of the lean sky fill
+  and give the panes the reflection of their reflected ray (CONVENTIONS.md "The facades' light above Low"; switches:
+  quality.js `LOOK`, `Layers.setLook`). To compare the two renderers by day: `tools/gfx/lowsun.py` (walls by their face to
+  the sun, roofs, streets, glass and brick; STATUS.md "Low sun").
 
 ## The far walls (#642 lod-far)
 

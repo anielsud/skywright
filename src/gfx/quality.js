@@ -80,6 +80,15 @@ export const HDR = { on: false, gain: 0, threshold: 4 };
    third as many bright pixels at Medium as with post-processing off, or as at Low and in Classic Medium (nyc airport, 22 h).
    1.5 chosen by looking (1.8 drew them a little bigger than Classic Medium's). Set by Layers.applyPost; the lamp points' layers (traffic.js lampParams) draw their size times it. 1 otherwise (Low: always) */
 export const PTS = { k: 1, fxaa: 1.5 };
+/* (#642 low sun) the facades' light above Low (global slot 29, gfx/materials/include/lean_env.glsl): env, the walls' and roofs'
+   sky light from the environment's colours (the hour's horizon, zenith and ground, as Classic's reflection environment lights
+   them) instead of Low's lean sky fill (2 x the hemisphere's sky colour on every face: half again as bright on a wall and
+   blue at low sun, tools/gfx/lowsun.py); k its strength, sheen the share of the sun a wall gives back off its surface (whatever its colour); glass, the panes' reflection by their reflected ray (the sky by its
+   height, the towers round the coated glass, the ground) instead of the lean sky's colour. Run-time switches, each 0 or 1;
+   set by Layers above Low (frameGlobals.js sends slot 29 only once a view above Low has: Low never) */
+export const LOOKS = { low: null, medium: { env: 1, glass: 1 }, high: { env: 1, glass: 1 }, ultra: { env: 1, glass: 1 } };
+export const LOOK = { on: false, env: 0, k: 1.8, glass: 0, sheen: 0.05 };
+export const lookCfg = (tier) => (tier && LOOKS[tier]) || null;
 /* the run-time state (a developer or a future quality governor may flip it; the tier's table says what it starts as) */
 export const QUALITY = { shadows: true, post: true };
 export const shadowCfg = (tier) => (tier && SHADOWS[tier]) || null;

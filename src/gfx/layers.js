@@ -38,7 +38,7 @@
 // INTERFACE.md section 9) is not in gfx.js yet.
 import { LATE, WATER_ORDER } from '../drawOrder.js';
 import { MAX_INSTANCES, WARM } from './gfx.js';
-import { shadowCfg, postCfg, gradeOf, castersOf, QUALITY, NIGHT_SUN, HDR, HDR_GAIN, BLOOM_K, SHADE, PTS } from './quality.js';
+import { shadowCfg, postCfg, gradeOf, castersOf, QUALITY, NIGHT_SUN, HDR, HDR_GAIN, BLOOM_K, SHADE, PTS, LOOK, lookCfg } from './quality.js';
 
 // Draw order: channel * 8 + priority (INTERFACE.md section 7: channels draw in turn, lower first). The game's opaque
 // order (drawOrder.js, main.js setOpaqueSort): the opaque world first (renderOrder 0: buildings, trees, vehicles), then
@@ -161,6 +161,7 @@ export class Layers {
     if (this.sh) this.sunUp = this.sunLight(globals) >= NIGHT_SUN; /* (#642 Medium 2: a night start draws no shadow pass) */
     if (this.sh) Object.assign(SHADE, { on: true, fill: this.sh.fillKeep || 0 }); else if (SHADE.on) SHADE.fill = 0; /* (#642 Medium 3: the fill a shadow keeps, slot 28: frameGlobals.js) */
     this.applyShadows();
+    { const lk = globals.view === 'flight' ? lookCfg(tier) : null; if (lk) Object.assign(LOOK, { on: true, env: lk.env, glass: lk.glass }); else if (LOOK.on) Object.assign(LOOK, { env: 0, glass: 0 }); } /* (#642 low sun: the facades' light above Low, slot 29: frameGlobals.js; quality.js LOOK) */
     this.pp = globals.view === 'flight' || globals.view === 'hangar' ? postCfg(tier) : null; /* (#642 Medium 2: quality.js POST; Low: null, nothing is sent) */
     this.applyPost(globals);
     this.warmView(globals);
@@ -304,6 +305,9 @@ export class Layers {
   }
   /* the run-time switch for post-processing (dynamic quality later; tools now). Returns whether this view has it */
   setPost(on) { QUALITY.post = !!on; if (this.globals) this.applyPost(this.globals); return !!this.pp; }
+  /* #642 low sun: the facades' light above Low (quality.js LOOK: { env, glass } 0 or 1, k, sheen), at once (slot 29, the next frame).
+     Returns whether this view has it (Low: no) */
+  setLook(o = {}) { if (LOOK.on) for (const k of ['env', 'glass', 'k', 'sheen']) if (o[k] != null) LOOK[k] = +o[k]; return LOOK.on; }
   warmOne(name, dir, bits, perFrame = 0) {
     if (globalThis.__skyNoWarm) return; /* (a measurement: the warm-up off, the ledger on: what a build without it draws first in play) */
     const url = new URL(name + '.filamat', dir).href, had = this.warmed.get(url) || 0, add = bits & ~had;

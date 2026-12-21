@@ -44,6 +44,11 @@
 //                daylight (not the wall's sun) under less of the sky; with LEAN_GF a shop's window traced as a shop room (interior
 //                mapping in the piece's bay / storey units, the frame from the pixel's derivatives: no read, no variable), lit as
 //                a whole at night
+//   LEAN_ENV     (#642 low sun: the _r outputs and facade_lean_fu_r, above Low) the walls' and roofs' sky light from the environment's
+//                colours by the face's normal (include/lean_env.glsl leanEnvFill) in the lean sky fill's place, kept whole in a
+//                shadow; a faint sheen of the sun on the wall; the panes' reflection by their reflected ray (the sky by its height,
+//                the towers round the coated glass, the ground), as Classic's reflection environment gives them. Run-time
+//                switches in global slot 29 (quality.js LOOK): off, each part is the lean one exactly
 //   LEAN_SHEEN   candidate (facade_lean_sheen, #642 Medium content): facade_lean_p with the coated glass's reflection by its
 //                reflected ray (the sky's gradient over the horizon and the sun's glint, from the global slots: no texture read)
 //   LEAN_CUT     the alpha test (facade_lean_cut): a geo with cut-out cells (src/buildings.js CUT_CELLS: frames, railings)
@@ -127,6 +132,9 @@ vertex {
 #include "include/datatex.glsl"
 
     float bh1(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+#if LEAN_ENV
+#include "include/lean_env.glsl"
+#endif
 
     void materialVertex(inout MaterialVertexInputs material) {
         vec4 c0 = getCustom0(), atl = getCustom1();
@@ -180,7 +188,14 @@ vertex {
         vec3 V = normalize(getWorldCameraPosition() - material.worldPosition.xyz);
         float fres = 1.0 - abs(dot(n, V));
         /* E: a flat wall's Lambert (sun, hemisphere, ambient, the lean sky fill), the piece's shade, the building's brightness */
+#if LEAN_ENV
+        /* (#642 low sun) above Low the sky light is the environment's (include/lean_env.glsl: what Classic's reflection
+           environment gives a wall or a roof, by its normal, in the hour's sky colours) in the lean sky fill's place, switched
+           by G_LOOK.x (quality.js LOOK) */
+        vec3 E = lambertDirect(vec3(1.0), n, 1.0) + lambertIrradiance(n, vec3(0.0)) * RECIPROCAL_PI + mix(G_LEANK.x * RECIPROCAL_PI * G_LEANSKY, leanEnvFill(n), G_LOOK.x);
+#else
         vec3 E = lambertDirect(vec3(1.0), n, 1.0) + lambertIrradiance(n, G_LEANK.x * G_LEANSKY) * RECIPROCAL_PI;
+#endif
         E *= shade;
 #if LEAN_DETAIL
         E *= 0.92 + 0.16 * sk;
@@ -264,6 +279,9 @@ fragment {
 #include "include/output.glsl"
 #if SG_SHADOW
 #include "include/shadow_out.glsl"
+#endif
+#if LEAN_ENV
+#include "include/lean_env.glsl"
 #endif
 
     void material(inout MaterialInputs material) {
@@ -395,6 +413,18 @@ fragment {
                 Gp = mix(Gp, sky * mix(0.6, 0.12, uD) + (G_LEANK.y * uD) * envR * mix(tN * 0.35, vec3(0.9), f2 * fr) + G_SUNCOLOR * (gl * 0.6 * uD), glass);
             }
 #endif
+#if LEAN_ENV
+            /* (#642 low sun) above Low, switched by G_LOOK.z: a pane reflects what its reflected ray meets, as Classic's do
+               (include/lean_env.glsl leanEnvRefl: the sky by its height, the towers round it, the ground), at its Fresnel; the
+               coated glass tinted head on, its glint. Seen from the air a pane looks down: the towers and the ground, dark */
+            {
+                highp vec3 Rv = reflect(-Vv * inversesqrt(dot(Vv, Vv)), normalize(vertex_worldNormal));
+                vec3 envR = leanEnvRefl(Rv, variable_vLight.w * 97.0, variable_vFogB.z, fpB, materialParams.uProf.x, glass);
+                float f5 = f2 * f2 * fr, gl = pow(max(dot(Rv, G_SUNDIR), 0.0), 250.0) * glass;
+                vec3 Gr = envR * mix(mix(vec3(0.04), tN * 0.16, glass), vec3(1.0), f5) + sky * mix(0.6, 0.12, uD) * glass + G_SUNCOLOR * (gl * 0.6 * uD);
+                Gp = mix(Gp, Gr, G_LOOK.z);
+            }
+#endif
             Gw = mix(Gp, Gw, step(-0.5, Gw.r));
         }
 #endif
@@ -507,8 +537,19 @@ fragment {
         E += vec3(1.0, 0.78, 0.52) * (materialParams.lean.w * (1.0 - wm) * exp2(-0.866 * max(variable_vFogB.z, 0.0)));
 #endif
         vec3 lit = alb * E + emis;
+#if LEAN_ENV
+        /* (#642 low sun: and the wall's faint sheen of the sun, include/lean_env.glsl leanEnvSheen, on the wall, not its panes) */
+        vec3 Nk = normalize(vertex_worldNormal);
+        lit += leanEnvSheen(Nk) * ((1.0 - wm) * shF);
+#endif
 #if SG_SHADOW
+#if LEAN_ENV
+        /* (#642 low sun: with the environment's sky light (G_LOOK.x) a shadow takes the sun alone, as three's does: that light is
+           kept whole; the sheen goes with the sun) */
+        vec3 litS = alb * E * mix(sgShadeKeepN(Nk, G_LEANK.x * G_LEANSKY), leanEnvKeep(Nk), G_LOOK.x) + emis;
+#else
         vec3 litS = alb * E * sgShadeKeepN(normalize(vertex_worldNormal), G_LEANK.x * G_LEANSKY) + emis; /* (#642 Medium 2: the wall's light less the sun's; the windows' sky and lit rooms kept) */
+#endif
 #endif
 #else
         vec3 lit = t.rgb * mix(vec3(1.0), tint, clamp(2.0 * t.a - 1.0, 0.0, 1.0)) * E;
