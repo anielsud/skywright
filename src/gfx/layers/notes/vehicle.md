@@ -37,7 +37,12 @@ Parity pins: [`tools/test/parity_layers/vehicle.py`](../../../../tools/test/pari
   pass as before per vehicle). A 4-layer bucket measured 5,355 / 36 (two stock liveries): not kept. Programs a vehicle
   uses: 2 (an opaque bucket and `_blend_l0`), as before; 4 new outputs in all to pre-warm (D1). The parked aircraft and
   the boats (airportArea.js, airWater.js: `makeInstance` with no `livMax`) keep the 24-layer opaque program and get the
-  `_l0` blended one. Baking the livery into a texture
+  `_l0` blended one. **Since #642 vehicle lean, an opaque batch with no livery draws with `vehicle_low_l0` whatever the
+  vehicle's bucket** (and the parked aircraft's and boats' unliveried 'b' batches too): the same pixels, 2,739 instructions and 8
+  reads against `_l8`'s 6,308 and 64 (the livery's 3,569 / 56 it never took: a coherent `fB.w` branch, but the Adreno pays for
+  untaken code). The per-vehicle rule above was for the Dragonfly's tie, which the lining's polygon offset (below) decides now;
+  the all-vehicles sweep (22 designs, 4 views, New before / after) moved no view's difference to Classic by more than +0.8 / 255
+  mean (animation noise: control surfaces, rotors, crew). Liveried batches keep the vehicle's bucket. Baking the livery into a texture
   once per paint was rejected: the layers are evaluated in vehicle space from `livPos` (no unique surface UVs to bake
   into) and their edges are anti-aliased by the pixel's footprint (`px` from `dFdx(livPos)`, decals' `textureGrad`),
   which changes with the view, so a bake would not match Classic at every distance. Classic's own vehicle programs at Low (three's GLSL read back

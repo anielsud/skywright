@@ -17,6 +17,10 @@
    25% of the first baseline, 'hot': slower than that).
    ?set=lean: the rows from materials/measured/pixel_<set>.json (with _replace: exactly its rows after Classic, the first the
    reference of vsRef; #642 ground lean) instead of pixel_variants.json; ?base=<surface>: the baseline load's surface (default facade).
+   ?pose=vehicle&set=vehicle (#642 vehicle lean): the player's vehicle (snapshot/bench_vehicle.json: export_slice.py --vehicle Kestrel,
+   then bench_surfaces.py --pose vehicle): a liveried skin, a plain part, an unliveried skin, the canopy glass, a metal part, by day
+   (_d) and in the hangar's light; vehicle_low* bound as src/gfx/layers/vehicle.js binds them (OWNED.vehicle), vehicle_lean*
+   (OWNED.vlean) with the paint per vertex, the bench's bake of the paint atlas (vehAtlas) and the edge slots.
    ?pose=hangar (#642 hangar pixel cost): the hangar's snapshot (snapshot/bench_hangar.json: export_slice.py --hangar, then
    bench_surfaces.py --pose hangar): its floor (hangar_floor) and wall cladding (hangar_wall), Classic's Low programs against
    hangar_low_floor / hangar_low, bound as src/gfx/layers/hangar.js binds them (OWNED.hangar); the pipeline floor row
@@ -100,6 +104,8 @@ function viewOf1(S, B, W, H) {
     eye = add(c, mul(n, V.eye));
     const pitch = Math.atan(V.eye / V.far) + Math.atan(thf); /* (the top edge's ray meets the ground `far` metres ahead) */
     fwd = norm(add(mul(along, Math.cos(pitch)), mul(n, -Math.sin(pitch)))); up = n;
+  } else if (V.kind === 'face') { /* (#642 vehicle lean: straight at the triangle along its normal, dist metres off; a part of any slope) */
+    eye = add(c, mul(n, V.dist)); fwd = mul(n, -1); up = Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
   } else { /* 'down': straight down on the street's centre line, the street across the screen's width (tarmac: discards past hw) */
     const ux = S.attrs.uv.values.map((v) => v[0]), g = planeGrad(S.world, ux, n), gl = Math.hypot(...g) || 1, gx = mul(g, 1 / gl);
     const uc = (ux[0] + ux[1] + ux[2]) / 3, centre = sub(c, mul(gx, uc / gl)), hw = S.attrs.rinfo.values[0][0];
@@ -219,6 +225,7 @@ function classicGL(canvas) {
     return {
       draw(K) {
         gl.useProgram(pr); gl.bindVertexArray(vao);
+        if (S.material?.transparent) { gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); } /* (a blended part as three draws it: NormalBlending) */
         for (const [un, tx] of binds) { gl.activeTexture(gl.TEXTURE0 + un); gl.bindTexture(gl.TEXTURE_2D, tx); }
         if (S.instanced) gl.drawElementsInstanced(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0, K); else for (let k = 0; k < K; k++) gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0);
         gl.bindVertexArray(null);
@@ -373,9 +380,124 @@ OWNED.hangar = function (S, A, kit, gfx, mi) {
   else gfx.setTexture(mi, 'lmap', (kit.white ||= kit.data(1, 1, 'rgba8', new Uint8Array([255, 255, 255, 255]))), kit.near);
   return { attrs };
 };
+/* ---------------- the player's vehicle (#642 vehicle lean; ?pose=vehicle, serve.py --bench vehicle) ---------------- */
+/* vehicle_low*: src/gfx/layers/vehicle.js makeInstance / layout from the captured three material (its uniforms and maps), the
+   part table one identity row (the bench's corners are in the world already, as Classic's modelMatrix is the identity) */
+const IDENT3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+const vehMat = (U, k) => (U[k] ? fit(U[k], 9) : IDENT3);
+const chOf = (vs, def) => (new RegExp(`#define ${def} uv1\\b`).test(vs) ? 1 : 0);
+function vehParts(kit) { return (kit.vehParts ||= kit.data(4, 1, 'rgba32f', new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]))); }
+const vehWhite = (kit) => (kit.white ||= kit.data(1, 1, 'rgba8', new Uint8Array([255, 255, 255, 255])));
+function vehCommon(S, A) {
+  const M3it = m3invT(m3of(S.matrixWorld)), nrm = A.normal.map((v) => norm(m3x(M3it, v))), z2 = A.position.map(() => [0, 0]);
+  const uv0 = A.uv || A.uv1 || z2, uv1 = A.uv1 || uv0, col = A.color ? A.color.map((c) => c.slice(0, 3)) : A.position.map(() => [1, 1, 1]);
+  return { nrm, uv0, uv1, col, lp: A.livPos ? A.livPos.map((p) => p.slice(0, 3)) : A.position.map(() => [0, 0, 0]) };
+}
+OWNED.vehicle = function (S, A, kit, gfx, mi) {
+  const U = S.uniforms, tx = S.textures, B = S._bench, vs = B.programs[S.prog].vs, fs = B.programs[S.prog].fs, { nrm, uv0, uv1, col, lp } = vehCommon(S, A);
+  const mask = U.livMask ?? 0, pv = A.pvRM;
+  const attrs = [['position', 'f32x3', A.position.flat()], ['tangents', 'i16x4', nrm.map(quat).flat()], ['uv0', 'f32x2', uv0.flat()], ['uv1', 'f32x2', uv1.flat()],
+    ['custom0', 'f32x4', col.map((c) => [...c, 0]).flat()], ['custom1', 'f32x4', A.position.map((_, i) => [pv ? pv[i][0] : -1, pv ? pv[i][1] : 0, mask, 0]).flat()],
+    ['custom4', 'f32x4', lp.map((p) => [...p, 0]).flat()]]; /* (cabinLight and cabinSun, custom2 / custom3, left out: the core takes 8 buffers a mesh, and fC.y 0 reads neither) */
+  const has = (k) => tx[k] != null, set = (k, t, v) => gfx.setParam(mi, k, t, v);
+  set('fA', 'float4', [+has('map'), +has('aoMap'), +has('bumpMap'), +has('roughnessMap')]);
+  set('fB', 'float4', [+has('emissiveMap'), +has('alphaMap'), +has('metalnessMap'), +has('livData')]);
+  set('fC', 'float4', [U.uGrime ?? 0, 0, 0, U.uHeatC ? 1 : 0]);
+  const canopy = /float ga = mix\(\s*diffuseColor\.a,\s*0\.9,\s*fres\s*\)/.test(fs), decal = /vMapUv\.x = 1\.0 - vMapUv\.x/.test(vs);
+  set('fD', 'float4', [0, /uv1M/.test(vs) ? 1 : 0, (U.clearcoat ?? 0) > 0 ? 1 : 0, canopy ? 1 : decal ? 2 : 0]);
+  set('ch', 'float4', [chOf(vs, 'MAP_UV'), chOf(vs, 'AOMAP_UV'), chOf(vs, 'BUMPMAP_UV'), chOf(vs, 'ROUGHNESSMAP_UV')]);
+  set('ch2', 'float4', [chOf(vs, 'EMISSIVEMAP_UV'), chOf(vs, 'ALPHAMAP_UV'), chOf(vs, 'METALNESSMAP_UV'), 0]);
+  for (const [p, k] of [['mapT', 'mapTransform'], ['aoT', 'aoMapTransform'], ['bumpT', 'bumpMapTransform'], ['roughT', 'roughnessMapTransform'], ['emisT', 'emissiveMapTransform'], ['alphaT', 'alphaMapTransform'], ['metalT', 'metalnessMapTransform']]) set(p, 'mat3', vehMat(U, k));
+  set('diffuse', 'float4', [...fit(U.diffuse, 3, 1), U.opacity ?? 1]); set('emissive', 'float3', fit(U.emissive, 3));
+  set('pbr', 'float4', [U.roughness ?? 1, U.metalness ?? 0, U.aoMapIntensity ?? 1, U.bumpScale ?? 1]);
+  set('spec', 'float4', [...(U.specularColor ? fit(U.specularColor, 3) : [1, 1, 1]), U.ior ?? 1.5]);
+  set('coat', 'float4', [U.clearcoat ?? 0, U.clearcoatRoughness ?? 0, U.specularIntensity ?? 1, 0]);
+  const shc = U.sheenColor ? fit(U.sheenColor, 3) : [0, 0, 0]; set('sheen', 'float4', [...shc, Math.min(1, Math.max(0.07, U.sheenRoughness ?? 1))]);
+  for (const k of ['heatA', 'heatB', 'heatC', 'cabin', 'nav']) set(k, 'float4', [0, 0, 0, 0]);
+  set('liv', 'float4', [U.livN ?? 0, 0, 0, 0]); set('clipP', 'float4', [0, 0, 0, 1e6]);
+  for (const k of ['map', 'aoMap', 'bumpMap', 'roughnessMap', 'emissiveMap', 'alphaMap', 'metalnessMap']) gfx.setTexture(mi, k, ...(has(k) ? kit.tex(tx[k]) : [vehWhite(kit), kit.near]));
+  gfx.setTexture(mi, 'livData', ...(has('livData') ? [kit.tex(tx.livData)[0], kit.near] : [kit.one, kit.near]));
+  gfx.setTexture(mi, 'livArt', ...(has('livArt') ? kit.tex(tx.livArt) : [vehWhite(kit), kit.near]));
+  gfx.setTexture(mi, 'parts', vehParts(kit), kit.near);
+  return { attrs };
+};
+/* the livery's layers on the CPU (liveries.js LIV_GLSL, px the footprint): the bench's paint bake for vehicle_lean_atlas */
+const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const fr1 = (x) => x - Math.floor(x), lhash = (n) => fr1(Math.sin(n * 91.345 + 7.13) * 43758.5453);
+function texel(t, u, v) { /* bilinear, repeat, the texture's own rows (row 0 = v 0, as the bench uploads it) */
+  const W = t.w, H = t.h, x = fr1(u) * W - 0.5, y = fr1(v) * H - 0.5, x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0, c = t.comps, d = t.data, sc = t.dataType === 'Float32' ? 1 : 1 / 255;
+  const at = (xx, yy) => { const i = ((((yy % H) + H) % H) * W + (((xx % W) + W) % W)) * c; return [d[i] * sc, d[i + 1] * sc, d[i + 2] * sc, d[i + 3] * sc]; };
+  const a = at(x0, y0), b = at(x0 + 1, y0), e = at(x0, y0 + 1), f = at(x0 + 1, y0 + 1);
+  return a.map((_, k) => (a[k] * (1 - fx) + b[k] * fx) * (1 - fy) + (e[k] * (1 - fx) + f[k] * fx) * fy);
+}
+function livCPU(L, art, i, P, N, px, col) {
+  const r = (k) => [0, 1, 2, 3].map((c) => L.data[(i * 6 + k) * 4 + c]), t0 = r(0), t1 = r(1), A = r(2), B = r(3), bmin = r(4), bmax = r(5);
+  const type = Math.round(t0[0]), fl = Math.round(t0[1]), proj = Math.round(t0[2]), Q = fl & 1 ? [Math.abs(P[0]), P[1], P[2]] : P;
+  if (Q.some((x, k) => x < bmin[k] || x > bmax[k])) return col;
+  let c = t1.slice(0, 3), a = 0, uv = proj === 0 ? [Q[2], Q[1]] : proj === 1 ? [Q[0], Q[2]] : [Q[0], Q[1]];
+  if (type === 1) { const g = Math.hypot(A[0], A[1], A[2]); let v = Q[0] * A[0] + Q[1] * A[1] + Q[2] * A[2] + A[3] + t0[3] * Math.sin(Q[2] * t0[2]); const w = px * g + B[3];
+    if (B[2] > 0) v -= B[2] * Math.floor(v / B[2]); a = sstep(B[0] - w, B[0] + w, v) * (1 - sstep(B[1] - w, B[1] + w, v)); }
+  else if (type === 2) { if (proj === 3) uv = [Q[2], Math.atan2(Q[0], Q[1] - B[3]) * A[3]]; const s = Math.floor((uv[0] - A[1]) / A[0]) + Math.floor((uv[1] - A[2]) / A[0]); c = (((s % 2) + 2) % 2) < 0.5 ? t1.slice(0, 3) : B.slice(0, 3); a = 1; }
+  else if (type === 3) { const u = (Q[2] - A[0]) / A[1], v = proj === 0 ? (Q[1] - A[2]) / A[3] : Q[0] / A[3];
+    if (u > -0.02 && u < 1 && Math.abs(v) < 1.15) { const n = B[0], f = (v * 0.5 + 0.5) * n + 0.18 * Math.sin(u * 7 + v * 2) * u, k = Math.floor(f), fr = f - k - 0.5, Ln = 0.45 + 0.55 * lhash(k + B[1]), t = u / Ln;
+      const wdt = 0.55 * Math.pow(Math.max(0, 1 - t), 0.65) * (0.8 + 0.4 * sstep(0, 0.25, u)) + 0.25 * (1 - sstep(0, 0.18, u)), tw = (2 * A[3]) / n, e = px / tw, d = wdt - Math.abs(fr), rim = 0.045 / tw;
+      a = sstep(-e, e, d) * sstep(1.15, 1, Math.abs(v)); let hot = [0, 1, 2].map((q) => [1, 0.86, 0.12][q] + ([1, 0.42, 0.02][q] - [1, 0.86, 0.12][q]) * sstep(0.05, 0.55, t));
+      hot = hot.map((h, q) => h + ([0.86, 0.06, 0.02][q] - h) * sstep(0.5, 0.95, t)); const m = sstep(rim - e, rim + e, d); c = c.map((x, q) => x + (hot[q] - x) * m); } }
+  else if (type === 4 && art) { const face = Math.abs(proj === 0 ? N[0] : proj === 1 ? N[1] : N[2]), p = proj === 1 ? [Q[0], -Q[2]] : proj === 2 ? [-Q[0], Q[1]] : uv, ctr = proj === 1 ? [A[0], -A[1]] : proj === 2 ? [-A[0], A[1]] : [A[0], A[1]];
+    const d = [(p[0] - ctr[0]) / A[2] + 0.5, (p[1] - ctr[1]) / A[3] + 0.5];
+    if (face > 0.15 && d[0] > 0 && d[1] > 0 && d[0] < 1 && d[1] < 1) { if ((fl & 2) && (proj === 0 ? N[0] > 0 : P[0] > 0)) d[0] = 1 - d[0];
+      const tu = [B[0] + d[0] * (B[2] - B[0]), B[1] + d[1] * (B[3] - B[1])], tx = texel(art, tu[0], tu[1]); c = tx.slice(0, 3).map(s2l); a = tx[3] * sstep(0.15, 0.35, face); } }
+  const k = Math.min(1, Math.max(0, a * t1[3])); return col.map((x, q) => x + (c[q] - x) * k);
+}
+const gHj = (x, y, z) => fr1(Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453);
+function gNj(x, y, z) { const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z); let fx = x - ix, fy = y - iy, fz = z - iz; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy); fz = fz * fz * (3 - 2 * fz);
+  const h = (a, b, c) => gHj(ix + a, iy + b, iz + c), m = (a, b, t) => a + (b - a) * t;
+  return m(m(m(h(0, 0, 0), h(1, 0, 0), fx), m(h(0, 1, 0), h(1, 1, 0), fx), fy), m(m(h(0, 0, 1), h(1, 0, 1), fx), m(h(0, 1, 1), h(1, 1, 1), fx), fy), fz); }
+/* the paint atlas for the screen's plane (what a per-vehicle bake would hold for these texels): the skin's colour, the livery
+   (the part's mask), the panel tint of the skin map, the grime; alpha the skin's height. N x N over the quad's (s, t) */
+function vehAtlas(kit, gfx, S, A, N = 1024) {
+  const key = 'vatlas:' + S.name; if (kit[key]) return kit[key];
+  const U = S.uniforms, T = kit.T, L = S.textures.livData != null ? T[S.textures.livData] : null, art = S.textures.livArt != null ? T[S.textures.livArt] : null, sk = S.textures.aoMap != null ? T[S.textures.aoMap] : null;
+  const { nrm, uv1, lp, col } = vehCommon(S, A), base = fit(U.diffuse, 3, 1), mask = U.livMask ?? 0, n = U.livN ?? 0, gk = U.uGrime ?? 0, P = A.position;
+  const bil = (V, s, t) => V[0].map((_, k) => V[0][k] * (1 - s) * (1 - t) + V[1][k] * s * (1 - t) + V[2][k] * s * t + V[3][k] * (1 - s) * t);
+  const pxM = Math.hypot(...sub(lp[1], lp[0])) / N, Nn = nrm[0], out = new Uint8Array(N * N * 4);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const s = (i + 0.5) / N, t = (j + 0.5) / N, q = bil(lp, s, t), w = bil(P, s, t), u1 = bil(uv1, s, t), vc = bil(col, s, t);
+    let c = base.map((x, k) => x * vc[k]);
+    if (L) for (let l = 0; l < n; l++) if (mask & (1 << l)) c = livCPU(L, art, l, q, Nn, pxM, c);
+    let h = 1;
+    if (sk) { const st = texel(sk, u1[0], u1[1]); h = st[0]; c = c.map((x) => x * (1 + (st[0] - 1) * 0.4)); c = c.map((x, k) => x + ([0.58, 0.6, 0.62][k] - x) * st[2] * 0.55); }
+    if (gk > 0) { const ny = Nn[1], streak = gNj(w[0] * 26, w[1] * 1.1, w[2] * 26) * (0.6 + 0.4 * gNj(w[0] * 7, w[1] * 7, w[2] * 7));
+      let g = Math.min(1, Math.max(0, sstep(0.1, -0.8, ny) * 0.65 + sstep(0.55, 0.9, streak) * 0.3 * (1 - Math.abs(ny)) + (1 - h) * 1.6)) * gk;
+      c = c.map((x, k) => x + (x * [0.62, 0.55, 0.46][k] + [0.035, 0.028, 0.02][k] - x) * g);
+      const dust = sstep(0.45, 0.95, ny) * (0.35 + 0.65 * sstep(0.35, 0.8, gNj(w[0] * 45, w[1] * 45, w[2] * 45))) * gk * 0.32; c = c.map((x, k) => x + ([0.6, 0.54, 0.45][k] - x) * dust); }
+    const o = (j * N + i) * 4; for (let k = 0; k < 3; k++) out[o + k] = Math.round(255 * l2s(Math.min(1, Math.max(0, c[k])))); out[o + 3] = Math.round(255 * h);
+  }
+  const id = gfx.createTexture({ width: N, height: N, format: 'srgba8', levels: Math.log2(N) + 1 }); gfx.textureData(id, out, { width: N, height: N }); gfx.generateMipmaps(id);
+  return (kit[key] = { id, smp: SAMPLER.make({ min: 'linearMipLinear', mag: 'linear', anisotropy: ANISO_LOW }) });
+}
+/* vehicle_lean*: the paint per vertex (the skin's colour x vertex colour: a triangle no livery edge crosses), the livery's
+   first three mask layers as the edge slots, the screen quad's (s, t) as the atlas uv */
+OWNED.vlean = function (S, A, kit, gfx, mi, o) {
+  const U = S.uniforms, tx = S.textures, { nrm, col, lp } = vehCommon(S, A), aoT = vehMat(U, 'aoMapTransform'), uv1 = vehCommon(S, A).uv1.map(([u, v]) => [aoT[0] * u + aoT[3] * v + aoT[6], aoT[1] * u + aoT[4] * v + aoT[7]]), base = fit(U.diffuse, 3, 1), glass = !!o.glass;
+  const mask = U.livMask ?? 0, rows = []; for (let l = 0; l < 24 && rows.length < 3; l++) if (mask & (1 << l)) rows.push(l); while (rows.length && rows.length < 3) rows.push(rows[rows.length - 1]);
+  const packed = rows.length ? rows[0] + 32 * rows[1] + 1024 * rows[2] : 0;
+  const attrs = [['position', 'f32x3', A.position.flat()], ['tangents', 'i16x4', nrm.map(quat).flat()], ['uv0', 'f32x2', [0, 0, 1, 0, 1, 1, 0, 1]], ['uv1', 'f32x2', uv1.flat()],
+    ['custom0', 'f32x4', col.map((c) => [c[0] * base[0], c[1] * base[1], c[2] * base[2], 0]).flat()],
+    ['custom1', 'f32x4', A.position.map(() => [U.roughness ?? 1, U.metalness ?? 0, U.clearcoat ?? 0, glass ? U.opacity ?? 1 : U.uGrime ?? 0]).flat()],
+    ['custom2', 'f32x4', lp.map((p) => [...p, packed]).flat()]];
+  gfx.setParam(mi, 'liv', 'float4', [U.livN ?? 0, 0, 0, 0]); gfx.setParam(mi, 'emissive', 'float3', fit(U.emissive, 3));
+  gfx.setParam(mi, 'coat', 'float4', [U.clearcoatRoughness ?? 0, U.bumpScale ?? 1, U.aoMapIntensity ?? 1, 0]);
+  gfx.setTexture(mi, 'parts', vehParts(kit), kit.near);
+  if (o.atlas) { const P = vehAtlas(kit, gfx, S, A); gfx.setTexture(mi, 'paint', P.id, P.smp); } else gfx.setTexture(mi, 'paint', vehWhite(kit), kit.near);
+  gfx.setTexture(mi, 'skin', ...(tx.aoMap != null ? kit.tex(tx.aoMap) : [vehWhite(kit), kit.near]));
+  gfx.setTexture(mi, 'livData', ...(tx.livData != null ? [kit.tex(tx.livData)[0], kit.near] : [kit.one, kit.near]));
+  gfx.setTexture(mi, 'livArt', ...(tx.livArt != null ? kit.tex(tx.livArt) : [vehWhite(kit), kit.near]));
+  return { attrs };
+};
 const KIND = { test_flat_opaque: 'flat', hangar_low: 'hangar', hangar_low_floor: 'hangar', building_low: 'building', building_low_fdd: 'building', building_low_dd: 'building', building_low_cu: 'building', building_low_dd_cu: 'building', terrain_low: 'ground', terrain_low_rot: 'ground', terrain_low_layout: 'ground',
   street_low_walkfade: 'street', street_low_tarmac: 'street', street_low_tarmac_loop: 'street' };
-const kindOf = (name) => KIND[name] || [['facade_lean', 'lean'], ['road_low', 'road'], ['terrain_low', 'ground'], ['street_low', 'street'], ['building_low', 'building']].find(([p]) => name.startsWith(p))?.[1] || null;
+const kindOf = (name) => KIND[name] || [['vehicle_lean', 'vlean'], ['vehicle_low', 'vehicle'], ['facade_lean', 'lean'], ['road_low', 'road'], ['terrain_low', 'ground'], ['street_low', 'street'], ['building_low', 'building']].find(([p]) => name.startsWith(p))?.[1] || null;
 /* the build side's cut of a composed wall (#642 facade composed, candidate BLDG_PIECE): the screen quad cut at the
    boundaries the composed path tests (ly = gH, gH + band; tv = -0.12, 0 with a top line; the bay lines in the ground floor
    and v = 1 where it has doors), each piece written with the sub-code and tint the composed path gives it there and, in
@@ -544,6 +666,7 @@ export async function runPixels(Q, { log, done }) {
     B.surfaces.unshift({ ...fref, name: 'floor', label: 'pipeline floor: a constant colour, full screen', family: 'floor (a minimal GLSL program)', prog: 'floor', owned: [], textures: {} });
     cfg.floor = [{ name: 'test_flat_opaque', output: 'test_flat_opaque', path: 'materials/test_flat_opaque.filamat', note: 'a minimal unlit owned material (tint only)' }, ...(cfg.floor || [])]; }
   const surfaces = B.surfaces.filter((s) => !ONLY || ONLY.includes(s.name));
+  for (const s of surfaces) s._bench = B; /* (the vehicle binding reads its Classic program's text: which maps on which uv) */
   const W = Math.round(innerWidth * devicePixelRatio * SCALE), H = Math.round(innerHeight * devicePixelRatio * SCALE);
   const cvA = document.getElementById('viewA'), cvB = document.getElementById('view');
   for (const c of [cvA, cvB]) { c.width = W; c.height = H; }

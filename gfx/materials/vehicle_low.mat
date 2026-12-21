@@ -286,9 +286,15 @@ fragment {
         vec3 col = base; int n = int(materialParams.liv.x + 0.5), mask = int(maskF + 0.5);
         /* (VEH_LIVN: the most layers this output's program holds, the bucket vehicle.js picks per batch from the
            livery's layer count: 0 none (no livery code at all), 8 (every stock livery: 4-8 layers), 24 (liveries.js
-           MAXL). Each written-out layer is ~690 SPIR-V instructions and 7 texture reads of program, taken or not) */
+           MAXL); 1, 2 and 4 for the bench's per-layer-count candidates (#642 vehicle lean). Each written-out layer is ~690 SPIR-V instructions and 7 texture reads of program, taken or not) */
 #if VEH_LIVN > 0
-        LIV(0) LIV(1) LIV(2) LIV(3)
+        LIV(0)
+#endif
+#if VEH_LIVN > 1
+        LIV(1)
+#endif
+#if VEH_LIVN > 2
+        LIV(2) LIV(3)
 #endif
 #if VEH_LIVN > 4
         LIV(4) LIV(5) LIV(6) LIV(7)

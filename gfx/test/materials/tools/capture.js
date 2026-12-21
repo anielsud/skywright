@@ -3,7 +3,8 @@
    summary(): what is drawn around the camera, grouped by layer, to pick the slice.
    exportSlice(opts): the selected meshes' geometry, matrices, per-draw uniform values, textures and final GLSL.
    The hangar (export_slice.py --hangar; pose.hangar): the hangar's scene and camera, the meshes named in pose.meshes
-   (and nothing else) drawn; pose.texPrefix names its texture files apart from a street pose's (same folder). */
+   (and nothing else) drawn; pose.texPrefix names its texture files apart from a street pose's (same folder); pose.vehicle: and
+   the loaded design's meshes (export_slice.py --vehicle). */
 const S = () => window.__sky;
 
 /* the material's program family, as src/shaderTiming.js names it: the custom cache key's last field, else three's shader id */
@@ -93,6 +94,8 @@ async function texOut(t, files, id, pre = '', gl = null, renderer = null) {
 export async function exportSlice(pose) {
   const sky = S(), { THREE, F, rig, renderer } = sky, HG = pose.hangar ? sky.hangar : null, cam = HG ? HG.camera : rig.cam, scene = HG ? HG.scene : F.world.scene, gl = renderer.getContext();
   const named = HG ? new Set(pose.meshes) : null; /* (the hangar: these meshes only, whatever their program) */
+  /* (pose.vehicle, #642 vehicle lean: and every mesh of the loaded design, export_slice.py --vehicle) */
+  const inDesign = (o) => { if (!pose.vehicle || !HG?.designGroup) return false; for (let p = o; p; p = p.parent) if (p === HG.designGroup) return true; return false; };
   const W = 1280, H = 800, radius = pose.radius;
   scene.updateMatrixWorld(true);
   /* 1. which meshes: visible chain, of the two layers, within the radius; everything else hidden for the one frame */
@@ -106,7 +109,7 @@ export async function exportSlice(pose) {
     const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere();
     sph.copy(g.boundingSphere).applyMatrix4(o.matrixWorld);
     const far = sph.center.distanceTo(cam.position) - sph.radius > radius && !o.isInstancedMesh;
-    const any = named ? named.has(o.name) : [].concat(o.material).some((m) => layerOf(familyOf(renderer, m)));
+    const any = named ? named.has(o.name) || inDesign(o) : [].concat(o.material).some((m) => layerOf(familyOf(renderer, m)));
     if (any && (named || !far) && o.visible) keep.add(o); else if (o.visible) { hidObjs.set(o, true); o.visible = false; }
   });
   /* 2. one frame drawn as the game draws it, at 1280x800, every draw call recorded with its program's uniform values */

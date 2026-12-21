@@ -27,6 +27,12 @@
                                                             constant-colour floor, terrain, layout ground, pavement, plain road and marked road;
                                                             Classic, the game's output, then each surface's floor, lean and exact rows; the
                                                             baseline load is Classic's terrain; about 6 min)
+  python3 gfx/test/materials/serve.py --bench vehicle       (the player's vehicle (#642 vehicle lean): a liveried skin (number + stripes), a
+                                                            plain part, an unliveried skin, the canopy glass and a metal part, each by day and
+                                                            in the hangar's light; Classic, the game's output, today's program per layer count
+                                                            and gfx/materials/vehicle_lean.mat's ladder; about 6 min. Needs
+                                                            snapshot/bench_vehicle.json: export_slice.py --vehicle Kestrel, then
+                                                            tools/bench_surfaces.py --pose vehicle)
   python3 gfx/test/materials/serve.py --bench hangar        (the hangar's floor and wall cladding at Low (#642 hangar pixel cost): the
                                                             constant-colour floor, Classic's programs and hangar_low_floor / hangar_low;
                                                             baseline load Classic's wall; under 4 min. Needs snapshot/bench_hangar.json:
@@ -50,7 +56,8 @@ BENCHES = {'pixels': '/gfx/test/bench_globals.html', 'globals': '/gfx/test/bench
            'composed': '/gfx/test/bench_globals.html?only=facade_u,facade_g72,facade_t69,facade_p&xdrop=building_low_pl&warm=45',  # (composed: the composed walls' day candidates, #642 facade composed; about 5 min)
            'ground': '/gfx/test/bench_globals.html?only=floor,terrain,ground,walk,road,road_d&set=lean&base=terrain&warm=45',  # (ground: the ground lean ladders, #642 ground lean; about 6 min)
            'lean': '/gfx/test/bench_globals.html?only=lean_g85,lean_g72,lean_g66,lean_p,lean_g85n,lean_g72n,lean_g66n,lean_pn&warm=45&rounds=3&secs=0.5',  # (lean: the purpose-built facade program's ladder, #642 facade lean)
-           'hangar': '/gfx/test/bench_globals.html?pose=hangar&only=floor,hangar_floor,hangar_wall&base=hangar_wall&warm=45&warmmax=90&rounds=5&secs=1'}  # (hangar: floor and cladding at Low, #642 hangar pixel cost; warm capped at 90 s: under 4 min)
+           'hangar': '/gfx/test/bench_globals.html?pose=hangar&only=floor,hangar_floor,hangar_wall&base=hangar_wall&warm=45&warmmax=90&rounds=5&secs=1',  # (hangar: floor and cladding at Low, #642 hangar pixel cost; warm capped at 90 s: under 4 min)
+           'vehicle': '/gfx/test/bench_globals.html?pose=vehicle&set=vehicle&only=veh_livery_d,veh_livery,veh_plain_d,veh_skin_d,veh_skin,veh_glass_d,veh_glass,veh_metal_d&base=veh_livery_d&warm=45&warmmax=90&rounds=3&secs=0.5'}  # (vehicle: the lean vehicle ladder, #642 vehicle lean)  # (hangar: floor and cladding at Low, #642 hangar pixel cost; warm capped at 90 s: under 4 min)
 
 
 class H(http.server.SimpleHTTPRequestHandler):
@@ -101,6 +108,8 @@ def main():
     if a.bench: H.root = BENCHES[a.bench]
     if a.bench in ('pixels', 'marks', 'facade', 'night', 'composed', 'ground', 'lean') and not os.path.exists(os.path.join(HERE, 'snapshot', 'bench_eye.json')):
         raise SystemExit('snapshot/bench_eye.json missing: python3 gfx/test/materials/export_slice.py --poses eye, then tools/road_records.py and tools/bench_surfaces.py')
+    if a.bench == 'vehicle' and not os.path.exists(os.path.join(HERE, 'snapshot', 'bench_vehicle.json')):
+        raise SystemExit('snapshot/bench_vehicle.json missing: python3 gfx/test/materials/export_slice.py --vehicle Kestrel --port 9262, then tools/bench_surfaces.py --pose vehicle')
     if a.bench == 'hangar' and not os.path.exists(os.path.join(HERE, 'snapshot', 'bench_hangar.json')):
         raise SystemExit('snapshot/bench_hangar.json missing: python3 gfx/test/materials/export_slice.py --hangar --port 9260, then tools/bench_surfaces.py --pose hangar')
     bind = a.bind or ('0.0.0.0' if a.bench else '127.0.0.1')

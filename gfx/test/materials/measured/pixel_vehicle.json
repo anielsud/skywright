@@ -1,0 +1,212 @@
+{
+ "_doc": "The vehicle lean bench (#642 vehicle lean; serve.py --bench vehicle; gfx/test/bench_pixels.js ?pose=vehicle&set=vehicle): per sample the rows to draw after Classic (_replace: exactly these). The first row is the game's output today for that part (the reference of vsRef); then the per-layer-count outputs of today's program (vehicle_low_l1 / _l2 / _l4: a part's real layer count), then the lean ladder (gfx/materials/vehicle_lean.mat), cheapest first. FLOOR = a diagnostic (paint and light per vertex: what a triangle no livery edge crosses costs at least). Samples: _d by day (the street snapshot's sun, sky, fog, envLite), without: the hangar's lights (the owned rows take its sun and sky only: no spot). On the livery sample the vertex-paint rows (floor, vl, cc, skin, grime) draw the skin's colour without the livery (they are the programs of the triangles no edge crosses, whose paint is per vertex); the atlas row draws the bench's bake of the livery; the e rows evaluate the part's first 1, 2, 3 mask layers per pixel. CONVENTIONS.md 'A cheap vehicle program'.",
+ "_replace": true,
+ "veh_livery_d": [
+  {
+   "name": "vehicle_low_l8",
+   "output": "vehicle_low_l8",
+   "note": "the game's (6308 instructions, 64 reads): every opaque batch of a liveried vehicle"
+  },
+  {
+   "name": "vehicle_low_l1",
+   "output": "vehicle_low_l1",
+   "note": "today's program holding 1 livery layer"
+  },
+  {
+   "name": "vehicle_low_l2",
+   "output": "vehicle_low_l2",
+   "note": "today's program holding 2 livery layers (the Kestrel's fuselage: its mask has 3, 2 of which reach it)"
+  },
+  {
+   "name": "vehicle_lean_floor",
+   "output": "vehicle_lean_floor",
+   "note": "FLOOR: paint and light per vertex"
+  },
+  {
+   "name": "vehicle_lean_vl",
+   "output": "vehicle_lean_vl",
+   "note": "paint, light and clearcoat per vertex"
+  },
+  {
+   "name": "vehicle_lean_cc",
+   "output": "vehicle_lean_cc",
+   "note": "paint per vertex, light and clearcoat per pixel"
+  },
+  {
+   "name": "vehicle_lean_skin",
+   "output": "vehicle_lean_skin",
+   "note": "+ the skin's panel map, one read"
+  },
+  {
+   "name": "vehicle_lean_grime",
+   "output": "vehicle_lean_grime",
+   "note": "+ grime: every plain-skin feature"
+  },
+  {
+   "name": "vehicle_lean_atlas",
+   "output": "vehicle_lean_atlas",
+   "opts": {
+    "atlas": 1
+   },
+   "note": "the baked paint atlas, one read"
+  },
+  {
+   "name": "vehicle_lean_e2",
+   "output": "vehicle_lean_e2",
+   "note": "edge triangles: _grime + 2 livery slots"
+  },
+  {
+   "name": "vehicle_lean_e3",
+   "output": "vehicle_lean_e3",
+   "note": "edge triangles: _grime + 3 livery slots"
+  }
+ ],
+ "veh_livery": [
+  {
+   "name": "vehicle_low_l8",
+   "output": "vehicle_low_l8",
+   "note": "the game's"
+  },
+  {
+   "name": "vehicle_low_l2",
+   "output": "vehicle_low_l2"
+  },
+  {
+   "name": "vehicle_lean_floor",
+   "output": "vehicle_lean_floor"
+  },
+  {
+   "name": "vehicle_lean_skin",
+   "output": "vehicle_lean_skin"
+  },
+  {
+   "name": "vehicle_lean_grime",
+   "output": "vehicle_lean_grime"
+  },
+  {
+   "name": "vehicle_lean_atlas",
+   "output": "vehicle_lean_atlas",
+   "opts": {
+    "atlas": 1
+   }
+  },
+  {
+   "name": "vehicle_lean_e2",
+   "output": "vehicle_lean_e2"
+  }
+ ],
+ "veh_plain_d": [
+  {
+   "name": "vehicle_low_l8",
+   "output": "vehicle_low_l8",
+   "note": "the game's before this PR (a liveried vehicle's plain part)"
+  },
+  {
+   "name": "vehicle_low_l0",
+   "output": "vehicle_low_l0",
+   "note": "the game's after this PR: an unliveried opaque batch draws with _l0 (the same pixels)"
+  },
+  {
+   "name": "vehicle_lean_floor",
+   "output": "vehicle_lean_floor"
+  },
+  {
+   "name": "vehicle_lean_vl",
+   "output": "vehicle_lean_vl"
+  },
+  {
+   "name": "vehicle_lean_cc",
+   "output": "vehicle_lean_cc"
+  }
+ ],
+ "veh_skin_d": [
+  {
+   "name": "vehicle_low_l8",
+   "output": "vehicle_low_l8",
+   "note": "the game's before this PR"
+  },
+  {
+   "name": "vehicle_low_l0",
+   "output": "vehicle_low_l0",
+   "note": "the game's after this PR"
+  },
+  {
+   "name": "vehicle_lean_cc",
+   "output": "vehicle_lean_cc",
+   "note": "no panel map"
+  },
+  {
+   "name": "vehicle_lean_skin",
+   "output": "vehicle_lean_skin"
+  },
+  {
+   "name": "vehicle_lean_grime",
+   "output": "vehicle_lean_grime"
+  }
+ ],
+ "veh_skin": [
+  {
+   "name": "vehicle_low_l8",
+   "output": "vehicle_low_l8"
+  },
+  {
+   "name": "vehicle_low_l0",
+   "output": "vehicle_low_l0"
+  },
+  {
+   "name": "vehicle_lean_grime",
+   "output": "vehicle_lean_grime"
+  }
+ ],
+ "veh_glass_d": [
+  {
+   "name": "vehicle_low_blend_l0",
+   "output": "vehicle_low_blend_l0",
+   "note": "the game's (2843, 9)"
+  },
+  {
+   "name": "vehicle_lean_glass",
+   "output": "vehicle_lean_glass",
+   "opts": {
+    "glass": 1
+   }
+  }
+ ],
+ "veh_glass": [
+  {
+   "name": "vehicle_low_blend_l0",
+   "output": "vehicle_low_blend_l0"
+  },
+  {
+   "name": "vehicle_lean_glass",
+   "output": "vehicle_lean_glass",
+   "opts": {
+    "glass": 1
+   }
+  }
+ ],
+ "veh_metal_d": [
+  {
+   "name": "vehicle_low_l8",
+   "output": "vehicle_low_l8",
+   "note": "the game's before this PR"
+  },
+  {
+   "name": "vehicle_low_l0",
+   "output": "vehicle_low_l0",
+   "note": "the game's after this PR"
+  },
+  {
+   "name": "vehicle_lean_floor",
+   "output": "vehicle_lean_floor"
+  },
+  {
+   "name": "vehicle_lean_vl",
+   "output": "vehicle_lean_vl"
+  },
+  {
+   "name": "vehicle_lean_cc",
+   "output": "vehicle_lean_cc"
+  }
+ ]
+}

@@ -16,6 +16,10 @@ matrices, the per-draw uniform values and final GLSL of each program, textures, 
                                                              camera at (14, 7, 16) on (0, 3, -6), the floor and the cladding
                                                              batch (env_floor, env_clad) captured -> snapshot/hangar.json; then
                                                              tools/bench_surfaces.py --pose hangar; #642 hangar pixel cost)
+  python3 gfx/test/materials/export_slice.py --vehicle Kestrel --port 9262
+                                                            (#642 vehicle lean: the hangar with that stock design loaded, every
+                                                             mesh of it captured -> snapshot/vehicle.json; then
+                                                             tools/bench_surfaces.py --pose vehicle)
 
 Nothing under src/ is changed: the game is driven through window.__sky from outside. Port 8920, one reused Chrome
 profile (--profile; delete it when done).
@@ -58,17 +62,27 @@ SETTLE = """(async () => { const h = window.__sky.hangar, fr = (n) => new Promis
     h.needsRender = true; await fr(%d); return h.env.loading; })()"""
 
 
-async def hangar(cdp, out, origin):
-    """the hangar at Low in Classic, no flight (#642 hangar pixel cost): the floor and the cladding batch"""
-    p = HANGAR
+VEHICLE = {'name': 'vehicle', 'hangar': True, 'vehicle': True, 'meshes': [], 'texPrefix': 'veh_'}
+
+
+async def hangar(cdp, out, origin, vehicle=None):
+    """the hangar at Low in Classic, no flight (#642 hangar pixel cost): the floor and the cladding batch; with vehicle (a
+    stock design's name, #642 vehicle lean): that design loaded and every mesh of it captured, seen from its left side"""
+    p = VEHICLE if vehicle else HANGAR
     await cdp.js(f"""(() => {{ const k = 'skywright.settings', s = JSON.parse(localStorage.getItem(k) || '{{}}'); s.renderer = 'classic'; s.quality = 'low'; localStorage.setItem(k, JSON.stringify(s));
         localStorage.setItem('skywright.flight', JSON.stringify({{ time: 10 }})); return 1; }})()""")
     await cdp.send('Page.navigate', url=origin + '/')
     await cdp.wait_for(f"{S} && {S}.hangar && {S}.presets.length && !document.getElementById('splash')", 120, 'boot')
     got = await cdp.js(f'[{S}.gfx.renderer, {S}.settings.quality].join()')
     if got != 'classic,low': raise SystemExit(f'renderer, quality {got}: wanted classic,low')
-    await cdp.js(f"(() => {{ const h = {S}.hangar; h.load({{ name: 'My Vehicle', parts: [] }}); h.cancelPlacing?.(); h.sel = -1; h.updateSelection?.(); return 1; }})()")
+    d = f"{S}.presets.find((p) => p.name === {json.dumps(vehicle)})" if vehicle else "{ name: 'My Vehicle', parts: [] }"
+    await cdp.js(f"(() => {{ const h = {S}.hangar; h.load({d}); h.cancelPlacing?.(); h.sel = -1; h.updateSelection?.(); return 1; }})()")
     await cdp.js(SETTLE % 30, timeout=180)
+    if vehicle:  # (the design's left side, a little above: the camera the snapshot's on-screen picks use)
+        cam = await cdp.js(f"""(() => {{ const S = {S}, T = S.THREE, g = S.hangar.designGroup; g.updateMatrixWorld(true); const b = new T.Box3().setFromObject(g), c = b.getCenter(new T.Vector3()), r = b.getSize(new T.Vector3()).length() / 2;
+            return [[c.x - 1.3 * r, c.y + 0.35 * r, c.z + 0.2 * r], [c.x, c.y, c.z]]; }})()""")
+        p = {**p, 'cam': cam[0], 'target': cam[1]}
+        await cdp.js(f"(() => {{ const h = {S}.hangar; h.unbatch(); h.batchOff = true; h.needsRender = true; return 1; }})()")  # (every mesh drawn by itself: the batches' multi-draw is not recorded)
     await cdp.js(f"""(() => {{ const h = {S}.hangar; h.camera.position.set(...{p['cam']}); h.controls.target.set(...{p['target']}); h.controls.update(); h.updateNear?.(true); h.needsRender = true;
         document.querySelectorAll('#modal-root').forEach((e) => (e.style.display = 'none')); return 1; }})()""")
     left = await cdp.js(SETTLE % 10, timeout=120)
@@ -79,8 +93,8 @@ async def hangar(cdp, out, origin):
     for f in r.pop('files'):
         b = base64.b64decode(f['b64']); gz = f['name'].endswith(('.bin', '.raw'))
         open(os.path.join(out, f['name'] + ('.gz' if gz else '')), 'wb').write(gzip.compress(b, 6) if gz else b)
-    json.dump(r, open(os.path.join(out, 'hangar.json'), 'w'), separators=(',', ':'))
-    print(f"hangar: {r['stats']} meshes {r.get('meshNames')}", flush=True)
+    json.dump(r, open(os.path.join(out, p['name'] + '.json'), 'w'), separators=(',', ':'))
+    print(f"{p['name']}: {r['stats']} meshes {r.get('meshNames')}", flush=True)
 
 
 async def main(a):
@@ -92,6 +106,11 @@ async def main(a):
         async with websockets.connect(ws_url, max_size=None, ping_interval=None) as ws:
             cdp = CDP(ws); await cdp.send('Runtime.enable')
             t0 = time.time()
+            if a.vehicle:
+                await cdp.send('Page.navigate', url=origin + '/')
+                await cdp.wait_for(f'{S} && {S}.hangar', 90, 'boot')
+                await hangar(cdp, out, origin, a.vehicle)
+                return
             if a.hangar:
                 await cdp.send('Page.navigate', url=origin + '/')
                 await cdp.wait_for(f'{S} && {S}.hangar', 90, 'boot')
@@ -147,7 +166,7 @@ async def main(a):
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--probe', action='store_true'); ap.add_argument('--hangar', action='store_true', help='the hangar at Low instead of the poses (no flight): snapshot/hangar.json'); ap.add_argument('--port', type=int, default=8920)
+    ap.add_argument('--probe', action='store_true'); ap.add_argument('--hangar', action='store_true', help='the hangar at Low instead of the poses (no flight): snapshot/hangar.json'); ap.add_argument('--vehicle', default=None, help='a stock design in the hangar at Low, every mesh of it (#642 vehicle lean): snapshot/vehicle.json'); ap.add_argument('--port', type=int, default=8920)
     ap.add_argument('--poses', default='', help='comma-separated pose names (default: all)')
     ap.add_argument('--hour', type=float, default=None, help='the time of day to set before the poses (default: the flight\'s own)')
     ap.add_argument('--out', default='snapshot', help='the folder under gfx/test/materials/ to write to')
