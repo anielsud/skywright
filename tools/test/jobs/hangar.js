@@ -49,7 +49,7 @@ export async function run(T) {
   await T.step('screenshot: hangar', async () => {
     const m = await hangarSettled();
     await T.shot('hangar');
-    return `${m.geo} geometries, ${m.tex} textures, ${m.progs} shader programs`;
+    return `${m.drawables} drawables, meshes ${m.meshMB} MB, textures ${m.texMB} MB`;
   });
 
   await T.step('held move: the meshes glide, one rebuild on release', () => heldMove(T));
@@ -69,6 +69,10 @@ export async function heldMove(T) {
   const h = T.S.hangar, THREE = T.S.THREE, parts = h.design.parts, i = parts.findIndex((p) => /^w_/.test(p.id));
   if (i < 0) { T.check('the vehicle has a wing to move', false, h.design.name); return; }
   await T.until(() => !!h.objs?.[i], { what: 'the vehicle built', timeout: 60 });
+  // the vehicle's lean meshes are baked about 6 ms a frame after its build (vehicle.js leanQ): on a slow machine that is
+  // still going on here, and would count as sent while held
+  const built = () => T.S.gfx.core.layers.live.get('hangar.designGroup')?.ctx.veh?.built;
+  await T.until(() => built() && !built().leanQ?.length, { what: "the vehicle's lean meshes baked", timeout: 120 });
   let info = null; const kinds = [], was = h.onRebuilt; h.onRebuilt = (ms, kind, inf) => { kinds.push(kind); if (inf) info = inf; was(ms, kind, inf); };
   const p0 = [...parts[i].pos], o0 = h.objs[i], w0 = o0.getWorldPosition(new THREE.Vector3());
   const U = vehicleSent(T.S); let R = null;
