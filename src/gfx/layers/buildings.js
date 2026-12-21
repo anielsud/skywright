@@ -77,7 +77,7 @@ import { runs, boxTo, CULL2 } from './pieces.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'world.towns.city': [{ output: 'building_low_f', needs: ['city'] }, { output: 'building_low_fdd', needs: ['city'] }, { output: 'far_city_low', needs: ['city'] }, { output: 'facade_lean', needs: ['city'] }, { output: 'facade_lean_p', needs: ['city'] }, { output: 'facade_lean_gf', needs: ['city'] }, { output: 'facade_lean_fu', needs: ['city'] }, { output: 'facade_lean_cut', needs: ['city'] }, { output: 'building_low', needs: ['city', 'bnotday'] }, { output: 'building_low_day', needs: ['city', 'bday'] }, { output: 'building_low_pl', needs: ['city', 'bnight'] }, { output: 'building_low_pl_day', needs: ['city', 'bday'] }, { output: 'building_low_pl_dk', needs: ['city', 'bdark'] }, { output: 'building_low_dd_nc', warm: false }, { output: 'building_low_dd_nc_day', warm: false }, { output: 'building_low_dd', needs: ['city'] }, { output: 'facade_lean_sheen', warm: false }],
+  'world.towns.city': [{ output: 'building_low_f', needs: ['city'] }, { output: 'building_low_fdd', needs: ['city'] }, { output: 'far_city_low', needs: ['city'] }, { output: 'facade_lean', needs: ['city'], tiers: ['low'] }, { output: 'facade_lean_p', needs: ['city'], tiers: ['low'] }, { output: 'facade_lean_gf', needs: ['city'], tiers: ['low'] }, { output: 'facade_lean_fu', needs: ['city'] }, { output: 'facade_lean_cut', needs: ['city'], tiers: ['low'] }, { output: 'facade_lean_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'facade_lean_p_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'facade_lean_gf_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'facade_lean_cut_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'building_low', needs: ['city', 'bnotday'] }, { output: 'building_low_day', needs: ['city', 'bday'] }, { output: 'building_low_pl', needs: ['city', 'bnight'] }, { output: 'building_low_pl_day', needs: ['city', 'bday'] }, { output: 'building_low_pl_dk', needs: ['city', 'bdark'] }, { output: 'building_low_dd_nc', warm: false }, { output: 'building_low_dd_nc_day', warm: false }, { output: 'building_low_dd', needs: ['city'] }, { output: 'facade_lean_sheen', warm: false }],
 };
 
 export const ID = 'world.towns.city';
@@ -238,6 +238,9 @@ export function leanBake(ctx, A) {
   mips.forEach((m, i) => g.textureData(ctx.tLean, m.data, { level: i + 1, width: m.size, height: m.size, depth: LEAN_LAYERS })); /* (its own mips, leanAtlas.js: the windows' contrast kept) */
   ctx.leanMs = (ctx.leanMs || 0) + performance.now() - t0; ctx.leanN = (ctx.leanN || 0) + 1;
 }
+/* (#642 Medium content) the suffix of the lean outputs a tier draws: above Low the _r ones (gfx/materials/facade_lean.mat
+   LEAN_ROOMS: a lit room shows the room baked into its window, leanAtlas.js LEAN_ROOM), at Low the bases */
+export const leanTier = (q) => (q && q !== 'low' ? '_r' : '');
 /* the lean atlas's array texture at the atlas's tier size (leanAtlas.js leanSize: Low's 112, Medium's 168, High's and Ultra's 224) */
 export function leanTexture(ctx, A) { const { n, levels } = leanSize(A.packTex.image.width); return ctx.texture({ width: n, height: n, layers: LEAN_LAYERS, format: 'srgba8', levels }); }
 // a parameter sent only when its value changed (seen: the instance's last values, by name)
@@ -278,7 +281,8 @@ registerLayer({
     // the roof furniture's (an instance each, furnMi) and the far city's
     /* (and the facade outputs, FACADE: an instance each of the solid kinds c, p and the cut ones k, d; d's two the same) */
     const names = [...new Set(Object.values(OUT).flat())];
-    const [mFs, mFc, mFar, mLl, mLp, mLg, mLk, mLf, ...mO] = await Promise.all(['building_low_f', 'building_low_fdd', 'far_city_low', LEAN.l, LEAN.p, LEAN.g, LEAN.k, LEAN.f, ...names].map((n) => ctx.material(n))), g = ctx.gfx, A = city.atlas;
+    const lr = leanTier(ctx.flight?.world?.qName); /* (#642 Medium content: above Low the outputs whose lit rooms show the baked rooms) */
+    const [mFs, mFc, mFar, mLl, mLp, mLg, mLk, mLf, ...mO] = await Promise.all(['building_low_f', 'building_low_fdd', 'far_city_low', LEAN.l + lr, LEAN.p + lr, LEAN.g + lr, LEAN.k + lr, LEAN.f, ...names].map((n) => ctx.material(n))), g = ctx.gfx, A = city.atlas;
     ctx.mFurn = [mFs, mFc];
     const byName = new Map(), MI = (ctx.MI = {});
     for (const [k, L] of Object.entries(OUT)) MI[k] = L.map((n) => { if (!byName.has(n)) byName.set(n, ctx.instance(mO[names.indexOf(n)])); return byName.get(n); });

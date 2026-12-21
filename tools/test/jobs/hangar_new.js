@@ -191,10 +191,18 @@ export async function medium(loc = 'islands') {
     if (c.stats?.shadowOn) fails.push('Layers.setShadows(false) left the shadow map on');
     L.setShadows(true); await frames(6);
     if (!c.stats?.shadowOn) fails.push('Layers.setShadows(true) did not turn it back on');
+    /* (#642 Medium content: the ground cover drawn (world.flora.group's cover: src/flora.js GroundCover's tufts through veg_low),
+       then the content switches off and on: the cover (flora.js COVER), the buildings' relief (buildings.js RELIEF), the signs'
+       layer; the ledger check after the job covers every state) */
+    const FL = await import('/src/gfx/layers/flora.js'), BL = await import('/src/gfx/layers/buildings.js'), cov = () => L.live.get('world.flora.group')?.ctx?.flora?.cover;
+    for (let k = 0; k < 600 && !(cov()?.n > 0); k++) await frames(1);
+    out.cover = cov()?.n ?? null; if (!(cov()?.n > 0)) fails.push('the ground cover drew no tufts at Medium');
+    FL.COVER.on = false; BL.RELIEF.on = false; L.show('world.towns.signs', false); await frames(6);
+    FL.COVER.on = true; BL.RELIEF.on = true; L.show('world.towns.signs', true); await frames(6);
     if (c.errors.length) fails.push('core errors: ' + c.errors.slice(0, 5).map((e) => `${e.code}: ${e.message}`).join('; '));
   } finally {
     s.endFlight(); for (let k = 0; k < 600 && (s.F || document.getElementById('hangar-ui').style.display !== ''); k++) await frames(1);
     s.settings.quality = was; s.applyQuality?.();
   }
-  return { ok: !fails.length, fails, detail: `Medium ${loc}: ${JSON.stringify(out.on)}; shadows, post and both switched off and on` };
+  return { ok: !fails.length, fails, detail: `Medium ${loc}: ${JSON.stringify(out.on)}, cover ${out.cover} tufts; shadows, post and both switched off and on; the cover, relief and signs off and on` };
 }

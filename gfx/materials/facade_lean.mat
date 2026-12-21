@@ -37,6 +37,9 @@
 //                top corners (the upper code): the vertex stage takes a composed code as its program's upper code, the
 //                vertex's own v, height, tint and piece byte (no ground floor: as Classic's far copies write a composed
 //                wall). One texel fetch more a composed vertex; the pixel program unchanged
+//   LEAN_ROOMS   (#642 Medium content: facade_lean_r, _p_r, _gf_r, _cut_r, above Low in their bases' place) a lit room shows the
+//                room baked into its window's texels above Low (src/gfx/layers/leanAtlas.js LEAN_ROOM): the lamp times the texel
+//                over the rooms' mean, near; the lamp alone far off and on the coated glass. Low's layers keep the dark room
 //   LEAN_SHEEN   candidate (facade_lean_sheen, #642 Medium content): facade_lean_p with the coated glass's reflection by its
 //                reflected ray (the sky's gradient over the horizon and the sun's glint, from the global slots: no texture read)
 //   LEAN_CUT     the alpha test (facade_lean_cut): a geo with cut-out cells (src/buildings.js CUT_CELLS: frames, railings)
@@ -369,7 +372,15 @@ fragment {
         vec3 lamp = vec3(1.0, 0.62, 0.34) + vec3(0.0, 0.3, 0.38) * clamp(pl * 1.6667, 0.0, 1.0) + vec3(-0.12, 0.02, 0.28) * clamp(pl * 2.5 - 1.5, 0.0, 1.0);
         /* (a room's brightness 0.7 .. 1 by window: the game's rooms' colours, 0.6 .. 0.92; far off a little brighter: the game's far
            blend keeps the lit share brighter than the average) */
+#if LEAN_ROOMS
+        /* (#642 Medium content: above Low a window's texels are its room, src/gfx/layers/leanAtlas.js LEAN_ROOM; a lit room shows
+           it, the lamp times its picture (x 1.7, chosen by looking at the shops at dusk against Classic Medium), the
+           lamp alone where a bay is under about 2 pixels (pf: the far blend) and on the coated glass, as before) */
+        vec3 roomL = mix(min(t.rgb * 1.7, vec3(1.2)), vec3(1.0), max(pf, glass));
+        emis += wm * lamp * roomL * (on * (ax - kq) * (0.7 + 0.3 * fract(h * 7.13)) * (1.0 + 0.6 * pfo));
+#else
         emis += wm * lamp * (on * (ax - kq) * (0.7 + 0.3 * fract(h * 7.13)) * (1.0 + 0.6 * pfo));
+#endif
         E += vec3(1.0, 0.78, 0.52) * (materialParams.lean.w * (1.0 - wm) * exp2(-0.866 * max(variable_vFogB.z, 0.0)));
 #endif
         vec3 lit = alb * E + emis;
