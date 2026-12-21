@@ -668,6 +668,31 @@ High, Ultra; U reads H's numbers wherever Classic uses `baseTier`.
 | hangar: shadows, floor normal map, props, mirror floor, shafts, dust | baked sun / 1024 + key 512, normal map / 2048 + 1024, 'hi' set, mirror 0.28x, shafts / 4096 + 2048, mirror 0.36x, + dust | hangarEnv.js:723-1082 | Low frames 67-78 ms on the tablet (main.js:2010) | (a) the hangar view's own sun light (SHADOW_CONFIG per view: not built), mirror an offscreen view (C2f); (d) dust | the Low hangar (its baked floor shadow) at every tier |
 | satellite imagery, hex tiling | 2048 / 2048 / 4096 / 4096; hex H+ | realworld.js:211, terrainTex.js:33 | hex: 3x the texture reads | (b) imagery; (d) hex | imagery follows |
 
+**Cost** (M1 Pro, Chrome, 1280 x 720, the poses of the contact sheets, NYC noon, paused; CPU = Chrome's main-thread
+task time per page frame under CPU throttle 4x over 5 s: compare ratios; machine load 17-27, so +-15%):
+
+| | New Low | New Medium | Classic Medium |
+|---|---|---|---|
+| draws / triangles, from the air | 577 / 2.69 M | 663-771 / 4.1-4.9 M | 441-526 / 1.9-2.5 M |
+| draws / triangles, the chase (runway) | 401 / 2.05 M | 567-600 / 3.1-3.7 M | 405-489 / 2.0-2.2 M |
+| shadow pass: casters / triangles | - | 29-39 / 34-46 k (one cascade) | (not counted) |
+| shadow map memory | 0 | 2 MiB (1024 x 1024 DEPTH16, estimate) | 1024 x 1024 |
+| programs warmed at the loading screen (outputs) | 76 (76) | 85 (76): the twins replace their originals, + 9 depth programs of the casters | (three's program pool) |
+| GL programs linked in the flight | 90 | 111-116 | 269 |
+| CPU ms a frame, from the air / street / chase | 12.9 / 16.8 / 11.0 | 15.8 / 19.3 / 14.1 | 21.5 / 29.1 / 24.8 |
+| in-play first draws (the ledger) | 0 | 0 at the start's time of day; NYC Medium noon, islands noon | - |
+
+The ledger counted 1-4 first draws when the sheets' tool moved the time of day to 22 h inside a flight (the night
+outputs are warmed by the start's facts): the same before and after this change, at Low and Medium alike (a tool's
+artefact, not a flight's). The hangar job's Medium step (tools/test/jobs/hangar_new.js `medium`) flies Medium with the
+switch off and on again and its ledger check covers it.
+
+**Low unchanged:** at Low no twin is loaded and no shadow record is sent; the warm-up is the same 76 programs (NYC) / 60
+(islands); the GL programs linked are the same (90); the pictures New-vs-New (main against this branch, NYC Low noon,
+four poses) differ no more than main against itself (air 0.000 / 0.002, street 0.000 / 0.547, airport 0.280 / 0.245,
+chase 4.6 / 5.8 MAD: the runway's grain is random per start). The Low `.filamat` files changed only in matc's recorded
+command line (CONVENTIONS.md "Shadows above Low").
+
 **What Medium still lacks against Classic** (looked at on the sheets below): bloom and the grade (Classic's Medium
 glow round the sun and lights, its contrast); building relief and signs; grass; the reflection environment's sheen on
 water and glass; shadows on the vehicle itself, the trees and the airport's white markings; the hangar's real-time

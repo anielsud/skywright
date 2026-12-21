@@ -785,8 +785,8 @@ differ only in matc's recorded command line (`-D SG_SHADOW=0 -T SH_HDR=...`), ch
 key, `SG_WARM_SHADOW`) while the switch is on and its plain one while off. A caster's material draws its depth program
 in the shadow pass (`SG_WARM_CASTER`, `_SKINNED`), from the same `.filamat` (depth variants cannot be filtered). Low:
 no twin is loaded, nothing is warmed for shadows, the ledger keys are the same. Medium, NYC noon (measured): warm-up 85
-programs (76 outputs) against 85 before; programs linked in the flight 110-116 against 88-89 (the twins' shadowed
-programs, the casters' depth programs, the near trees' and stars' programs above Low).
+programs (76 outputs) against 75 (75) on main: the twins replace their originals one for one, `octimp_low` is drawn
+above Low now, and the casters' outputs add 9 depth programs; GL programs linked in the flight 111-116 against 89.
 
 **Options weighed (with what was tried):**
 
