@@ -1681,11 +1681,11 @@ export class CityScenery extends CityBuilder {
      signs.js's three meshes, drawn by src/gfx/layers/signs.js */
   relPutCore(c, rd, o) {
     if (this.signs?.on) { c.sg = this.signs.cellMeshes(c.x, c.z, o.signs || [], rd, o.re[3] > o.re[1] ? 2 : 1); if (c.sg?.m) this.relLive.add(c); } /* (signs.js: the cell's lettering, its billboards: three meshes drawn by src/gfx/layers/signs.js) */
-    if (o.fe) { const K = Object.assign(Object.create(FurnK.prototype), o.fe, { kind: 'box', cap: o.fe.n, geo: null, dmgW: null }), f = K.core(this.core, this.furn, c.x, c.z); f.userData.kind = 'box'; f.userData.relief = true; f.visible = true; c.fe = f; c.feN = o.fe.n; this.relStats.fe += c.feN; this.relLive.add(c); }
+    if (o.fe) { const K = Object.assign(Object.create(FurnK.prototype), o.fe, { kind: 'box', cap: o.fe.n, geo: null, dmgW: null }), f = K.core(this.core, this.furn, c.x, c.z); f.userData.kind = 'box'; f.rel = true; f.userData.relief = true; f.visible = true; c.fe = f; c.feN = o.fe.n; this.relStats.fe += c.feN; this.relLive.add(c); }
     if (!o.n || !o.re[3]) return;
     const n = o.n, mx = cityMatrix(c.x, c.z, 1 / PQ), a = { position: o.pos, normal: o.nor, uv: o.uv, color: o.col, atl: o.atl, dmg: new Uint8Array(n) }, b = posBox(o.pos, n);
     const geo = this.core.geo(n, a, o.idx, mx, b), m = this.core.draw(geo, 0, o.re[3], boxToWorld(b, mx));
-    geo.attributes.dmg.cut = cutCells(o.atl, n); geo.attributes.dmg.keep = true; m.kind = 'low'; m.visible = true; m.userData.relief = true; m.userData.occL = o.occL || b.slice(); /* (tested by the core's occlusion as a low tile's cell: its bounds in columns, reliefJob) */
+    geo.attributes.dmg.cut = cutCells(o.atl, n); geo.attributes.dmg.keep = true; m.kind = 'low'; m.rel = true; m.visible = true; m.userData.relief = true; m.userData.occL = o.occL || b.slice(); /* (tested by the core's occlusion as a low tile's cell: its bounds in columns, reliefJob) */
     const W = { geo }; c.re = o.re; c.rm = m; c.rng = []; c.rn = n; // (destruction.js: a building's vertices through the writer's geo)
     for (let i = 0; i < o.at.length; i += 3) { const e = this.entryOf(rd[o.at[i]]), r = [W, o.at[i + 1], o.at[i + 2]]; if (e) { (e.rng ||= []).push(r); c.rng.push([e, r]); } }
     this.relLive.add(c); this.relStats.made++; this.relStats.tris += o.re[3] / 3; this.relStats.verts += n; for (let k = 0; k < 3; k++) this.relStats.lv[k] += (o.re[k + 1] - o.re[k]) / 3;
