@@ -203,9 +203,12 @@ class Page:
 
     async def boot(self, origin, tier):
         for m in ('Runtime.enable', 'Log.enable', 'Network.enable', 'Page.enable'): await self.cdp.send(m)
-        await launch(self.cdp, origin, self.name, tier)
+        # (#642: New is the default at Low: its page saves nothing for the renderer and must come up New; above Low it is chosen)
+        await launch(self.cdp, origin, None if self.name == 'new' and tier == 'low' else self.name, tier)
         await self.cdp.wait_for("window.__sky && window.__sky.hangar && window.__sky.presets.length", 120, 'boot')
         await self.cdp.wait_for("!document.getElementById('splash')", 60, 'splash')
+        got = await self.cdp.js('window.__sky.gfx.renderer')
+        if got != self.name: raise SystemExit(f'the {self.name} page runs {got}: {await self.cdp.js("JSON.stringify(window.__sky.gfx.choice)")}')
         await self.cdp.js(HELPERS)
 
     async def run(self, st):

@@ -223,7 +223,8 @@ async def diag_checks(a, cdp, res, orig, now, txt, checks, logs):
         checks.append(("diagnostics: 'always' drew every frame (skipped 0)", N['A always'].get('skipped') == 0, f"skipped {N['A always'].get('skipped')}, declined {N['A always'].get('declined')}"))
     checks.append(('settings, vehicle and flight set-up restored byte for byte', now == orig, 'same' if now == orig else f'{orig} -> {now}'))
     checks.append(('results screen says DONE', 'DONE' in txt, txt[:80].replace('\n', ' ')))
-    checks.append(('game back in Classic after the run', await cdp.js('window.__sky.gfx.renderer') == 'classic', ''))
+    back = 'new' if a.tablet else 'classic'  # (the player's settings back as they were: the tablet's, Low with nothing saved for the renderer, is New by default (#642); the player's saved Classic stays Classic)
+    checks.append((f'game back in {back.title()} after the run (the player\'s own renderer setting restored, unset as unset)', await cdp.js('window.__sky.gfx.renderer') == back, ''))
     if logs:
         print('page errors/warnings (first 8):', *logs[:8], sep='\n  ', flush=True)
     await cdp.js("document.getElementById('gfxcmp-close').click(); 1")

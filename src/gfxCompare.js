@@ -20,7 +20,7 @@
 //             renderer, restart. After the last: the player's settings back, restart, results.
 //   watchdog  a start that finds a pass marked as flying (the page died, the app was closed, the tablet slept), a
 //             record left more than 3 minutes, or the wrong renderer, puts the player's settings back at once and
-//             shows what was measured. The run never leaves the game in New mode unless the player had chosen it.
+//             shows what was measured. The run never changes the player's renderer setting: it is restored as it was, unset as unset (Automatic).
 //   stopped   (Stop, the Android back button, a watchdog, a failure) the settings back, then always a restart: the
 //             results come up in the hangar, in the player's own settings and vehicle, never over the run's flight.
 //   the pass's own flight (Guard, Watch): the run owns its pause state (a pause the page being hidden did not cause

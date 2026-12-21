@@ -1,19 +1,39 @@
 // Which renderer draws the game (#642, workstream G1s): 'classic', three's WebGLRenderer (the game as it has always
-// drawn, the default), or 'new', the render core in development (#642: a C++ core on Filament). Settings > Developer >
-// Renderer; read once as this module loads, before main.js makes anything (as pool.js reads Background threads), so a
-// change applies after a restart.
-//
+// drawn), or 'new', the render core (a C++ core on Filament compiled to wasm). Read once as this module loads, before
+// main.js makes anything (as pool.js reads Background threads), so a change applies after a restart: a session never
+// switches renderer, whatever the quality does meanwhile.
+// The rule (rendererChoice.js, tested by tools/test/rendererchoice.js; Settings > Developer > Renderer):
+//   Automatic (nothing saved): New when the quality saved is Low, Classic otherwise (Medium and above stay Classic for now).
+//     Auto quality is a device rule (Medium on touch screens, High on desktops) and never Low, so the tier is known here
+//     with nothing to wait for; a first-ever launch is Classic until Low is chosen. 'new' and 'classic' saved are choices.
+//   Safety nets: a core that does not start or dies (no WebGL 2, the wasm not loaded, a trap) makes the rest of that tab's
+//     session Classic (main.js restarts the page into it) and counts as a failed launch (skywright.gfxFails); two in a row
+//     on one game version and Automatic stays Classic until the version changes (one analytics event, main.js). A context
+//     lost and restored restarts the page (main.js). A flight under way is never switched: nothing here runs after load.
 // In New mode no three WebGLRenderer exists (the hangar's pictures are the core's too: thumbs.js, hangar.js
 // thumbnailDrawer, layers/pictures.js; the hangar job checks none is made). Everything that reaches for the renderer gets nullRenderer.js's stand-in, which draws
 // nothing and answers as a renderer with no GPU behind it; what each reach does then is listed in the PR for #642 G1s.
 // Each layer's port to the core adds its drawing behind core.frame below.
 import * as THREE from 'three';
 import { nullRenderer } from './nullRenderer.js';
+import { chooseRenderer } from './rendererChoice.js';
+import { VERSION } from '../version.js';
 
 export const RENDERERS = ['classic', 'new'];
-export const rendererOf = (v) => (v === 'new' ? 'new' : 'classic');
-export const RENDERER = rendererOf((() => { try { return JSON.parse(localStorage.getItem('skywright.settings') || '{}').renderer; } catch { return undefined; } })());
+export { chooseRenderer, explicitOf } from './rendererChoice.js';
+/* (storage: the settings record; the core's launch record in localStorage { n: launches in a row in which the core did not
+   start or died, ver: the game version they were on }; and in sessionStorage, skip: this tab's session is Classic after a
+   core died. Reads and writes never throw) */
+const SETTINGS_KEY = 'skywright.settings', FAILS_KEY = 'skywright.gfxFails', SKIP_KEY = 'skywright.gfxSkip';
+const read = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null') || {}; } catch { return {}; } };
+const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage unavailable */ } };
+const skipped = () => { try { return sessionStorage.getItem(SKIP_KEY) === '1'; } catch { return false; } };
+export const failsNow = () => ({ ...read(FAILS_KEY), skip: skipped() });
+/* ({ renderer, auto, reason }: what this session runs and why, Settings > Developer. Read once, as this module loads) */
+export const CHOICE = chooseRenderer(read(SETTINGS_KEY), failsNow(), VERSION);
+export const RENDERER = CHOICE.renderer;
 export const CLASSIC = RENDERER === 'classic';
+export const setSkip = (on) => { try { if (on) sessionStorage.setItem(SKIP_KEY, '1'); else sessionStorage.removeItem(SKIP_KEY); } catch { /* storage unavailable */ } };
 
 // The game's renderer: three's (Classic, made exactly as main.js always made it) or the stand-in (New), with the core
 // started on the same canvas
@@ -80,7 +100,14 @@ export const core = {
     await this.ready; const t0 = performance.now();
     while (this.loop && !this.dead && (!this.loop.layers.key || (view && this.loop.layers.globals?.view !== view) || this.warming) && performance.now() - t0 < limitMs) await new Promise((r) => requestAnimationFrame(r));
   },
-  died(d) { if (this.dead) return; this.dead = d; try { this.onDead?.(d); } catch (e) { console.error('render core onDead', e); } },
+  died(d) {
+    if (this.dead) return; this.dead = d;
+    /* (the launch record: this launch failed; FAIL_LIMIT in a row on one version turns Automatic off, rendererChoice.js; the tab's
+       session is Classic from now on, so the restart that follows does not try New again) */
+    const f = read(FAILS_KEY); write(FAILS_KEY, { n: (f.ver === VERSION ? f.n || 0 : 0) + 1, ver: VERSION }); setSkip(true);
+    try { this.onDead?.(d); } catch (e) { console.error('render core onDead', e); } },
+  /* the core came up and has run well (main.js: 60 s in, or the page leaving): the launches in a row that failed are over */
+  alive() { if (this.dead || !this.loop) return; const f = read(FAILS_KEY); if (f.n) write(FAILS_KEY, { n: 0, ver: VERSION }); },
   get errors() { return this.loop ? this.loop.gfx.errors : []; },
   get layers() { return this.loop ? this.loop.layers : null; },
 };

@@ -32,6 +32,28 @@ S = 'window.__sky'
 # every WebGL context the page makes, from its start: { c: the canvas, t: the kind, stack } (hangar_new.js checks there is only the game's)
 GL_MADE = r"""(() => { const seen = (window.__glMade = []); for (const C of [self.HTMLCanvasElement, self.OffscreenCanvas]) { if (!C) continue; const g = C.prototype.getContext;
   C.prototype.getContext = function (t, o) { const r = g.call(this, t, o); if (r && /webgl/.test(t) && !seen.some((s) => s.c === this)) seen.push({ c: this, t, stack: (new Error().stack || '').split('\n').slice(2, 5).join(' | ') }); return r; }; } })();"""
+SAVE_LOW = "(() => { const k = 'skywright.settings', s = JSON.parse(localStorage.getItem(k) || '{}'); delete s.renderer; s.quality = 'low'; s.v = Math.max(3, s.v || 0); localStorage.setItem(k, JSON.stringify(s)); return 1; })()"
+RULE_JS = """(async () => {
+  const K = 'skywright.settings', F = 'skywright.gfxFails', SK = 'skywright.gfxSkip', V = (await import('/src/version.js')).VERSION, out = { V, dead: 0 }; let n = 0;
+  const load = (saved, fails, skip) => { localStorage.removeItem(F); sessionStorage.removeItem(SK);
+    if (saved === null) localStorage.removeItem(K); else localStorage.setItem(K, JSON.stringify(saved));
+    if (fails) localStorage.setItem(F, JSON.stringify(fails)); if (skip) sessionStorage.setItem(SK, '1');
+    return import('/src/gfx/mode.js?rule=' + (++n)); };
+  const LOW = { quality: 'low', v: 3 };
+  let m = await load({ quality: 'medium', v: 3 }, null); out.medium = m.RENDERER + ' ' + m.CHOICE.auto;
+  m = await load({ ...LOW, renderer: 'classic' }, null); out.savedClassic = m.RENDERER + ' ' + m.CHOICE.auto;
+  m = await load(null, null); out.nothing = m.RENDERER;
+  m = await load(LOW, null); out.low = m.RENDERER + ' ' + m.CHOICE.auto;
+  const launch = async () => { const mm = await load(LOW, JSON.parse(localStorage.getItem(F) || 'null')); const c = document.createElement('canvas'); mm.core.onDead = () => { out.dead++; }; mm.core.init(c, {}); await mm.core.ready; };
+  await launch(); out.afterOne = JSON.parse(localStorage.getItem(F)); out.skipSet = sessionStorage.getItem(SK);
+  m = await load(LOW, out.afterOne, true); out.sameTab = m.RENDERER;
+  m = await load(LOW, out.afterOne); out.second = m.RENDERER;
+  await launch(); out.afterTwo = JSON.parse(localStorage.getItem(F));
+  m = await load(LOW, out.afterTwo); out.third = m.RENDERER + ' ' + m.CHOICE.reason;
+  m = await load({ ...LOW, renderer: 'new' }, out.afterTwo); out.third_explicit = m.RENDERER;
+  m = await load(LOW, { ...out.afterTwo, ver: 'older' }); out.newVersion = m.RENDERER;
+  localStorage.setItem(F, JSON.stringify(out.afterTwo)); localStorage.setItem(K, JSON.stringify(LOW)); sessionStorage.removeItem(SK);
+  return out; })()"""
 GRACE = 120  # s past a step's own (page-side) safety timeout before this side calls the page hung
 GEO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'geo')
 # src/geostream.js's two tile hosts: Terrarium heights (z/x/y.png) and EOX Sentinel-2 imagery (z/y/x.jpg)
@@ -170,7 +192,13 @@ class Job:
             raise AssertionError('no WebGL context')
         if self.a.quality:
             await cdp.js(f'{S}.settings.quality = {json.dumps(self.a.quality)}; {S}.applyQuality(); 1')
-        return f"{info['presets']} presets, quality {self.a.quality or 'as saved'}"
+        # (#642: nothing is saved for the renderer or the quality, so the rule gives Classic (Auto quality), and the harness sets the
+        # tier in memory after the boot, never saved: every job's body is Classic, and says so; the default at Low is the hangar
+        # job's own steps below, which save Low)
+        got = await cdp.js(f'{S}.gfx.renderer')
+        if got != 'classic':
+            raise AssertionError(f'the job body means to run in Classic, the game booted in {got} (rendererChoice.js: {json.dumps(await cdp.js(S + ".gfx.choice"))})')
+        return f"{info['presets']} presets, quality {self.a.quality or 'as saved'}, renderer Classic"
 
     async def run(self):
         self.events = asyncio.Queue()
@@ -229,16 +257,27 @@ class Job:
         t = 240 if self.a.ci else 90
         err, detail = None, ''
         try:
-            await cdp.js("(() => { const k = 'skywright.settings', s = JSON.parse(localStorage.getItem(k) || '{}'); s.renderer = 'new'; localStorage.setItem(k, JSON.stringify(s)); return 1; })()")
+            await self.default_rule()
+            # (the default: Low saved, nothing saved for the renderer: New, by the rule (#642). A failure here is step (a))
+            await cdp.js(SAVE_LOW)
             await cdp.send('Page.addScriptToEvaluateOnNewDocument', source=GL_MADE)  # (every WebGL context the page makes: New mode makes one, the game's)
             await cdp.send('Page.navigate', url=self.url)
             await cdp.wait_for(f"{S} && {S}.hangar && {S}.presets.length && !document.getElementById('splash')", t, 'the game to boot in New mode')
-            if await cdp.js(f'{S}.gfx.renderer') != 'new':
-                raise AssertionError('the renderer setting did not take: ' + str(await cdp.js(f'{S}.gfx.renderer')))
+            ch = await cdp.js(f'({{ r: {S}.gfx.renderer, c: {S}.gfx.choice, saved: JSON.parse(localStorage.getItem("skywright.settings") || "{{}}").renderer ?? null }})')
+            dok = ch['r'] == 'new' and ch['c']['auto'] and ch['saved'] is None
+            self.results.append(('renderer default: Low with nothing saved runs New', dok, 0))
+            self.line(dok, 'renderer default: Low with nothing saved runs New', 0, detail=f"{ch['c']['reason']}, renderer saved: {ch['saved']}")
+            if not dok:
+                raise AssertionError('the default at Low did not give New: ' + json.dumps(ch))
+            await cdp.js('localStorage.setItem("skywright.gfxFails", JSON.stringify({ n: 1, ver: "x" })); 1')  # (one failed launch on record: the core coming up and living ends it, checked below)
             await cdp.wait_for(f'{S}.gfx.core.loop || {S}.gfx.core.failed', t, 'the render core to start')
             failed = await cdp.js(f'{S}.gfx.core.failed')
             if failed:
                 raise AssertionError('the render core failed: ' + failed)
+            await cdp.js(f'{S}.gfx.core.alive(); 1')
+            rec = await cdp.js('JSON.parse(localStorage.getItem("skywright.gfxFails") || "{}").n')
+            self.results.append(('renderer default: a core that lived ends the failures in a row', rec == 0, 0))
+            self.line(rec == 0, 'renderer default: a core that lived ends the failures in a row', 0, detail=f'failed launches on record: {rec}')
             if self.a.quality:
                 await cdp.js(f'{S}.settings.quality = {json.dumps(self.a.quality)}; {S}.applyQuality(); 1')
             hn = await cdp.js("import('/tools/test/jobs/hangar_new.js').then((m) => m.inHangar())", timeout=t * 2)  # (#642 H1: the builder's loop on the core)
@@ -246,6 +285,13 @@ class Job:
             self.line(hn['ok'], 'renderer New: the hangar builds and draws', 0, detail=hn['detail'] if hn['ok'] else '; '.join(hn['fails'])[:400])
             await cdp.js(f"(() => {{ Object.assign({S}.flightCfg, {{ location: 'islands', online: false, mode: 'free', start: 'runway' }}); {S}.hangar.load({S}.presets[0]); {S}.startFlight(); return 1; }})()")
             await cdp.wait_for(f'{S}.F && {S}.F.t > 3 && !{S}.F.warm', t * 2, 'the flight to fly 3 s in New mode')
+            # (a flight is never switched: the tier changed in play, the renderer stays; the rule would say Classic at the next start)
+            await cdp.js(f"{S}.settings.quality = 'high'; {S}.applyQuality(); 1")
+            sw = await cdp.js(f"({{ r: {S}.gfx.renderer, f: !!{S}.F, loop: !!{S}.gfx.core.loop, dead: !!{S}.gfx.core.dead }})")
+            sok = sw['r'] == 'new' and sw['f'] and sw['loop'] and not sw['dead']
+            self.results.append(('renderer default: a tier change in a flight does not switch renderer', sok, 0))
+            self.line(sok, 'renderer default: a tier change in a flight does not switch renderer', 0, detail='High set at Low in New: ' + json.dumps(sw))
+            await cdp.js(f"{S}.settings.quality = 'low'; {S}.applyQuality(); 1")
             r = await cdp.js(f"(() => {{ const c = {S}.gfx.core; return {{ errors: c.errors.map((e) => `${{e.code}} op ${{e.op}}: ${{e.message}}`), frames: c.loop.frames, draws: c.stats?.draws, layers: c.layers.report(), misses: [...{S}.gfx.misses.keys()] }}; }})()")
             bad = [f'{k}: {v["failed"]}' for k, v in r['layers'].items() if v['failed']]
             if r['errors'] or bad:
@@ -343,6 +389,41 @@ class Job:
         self.problems_lines(p)
         if not ok:
             await self.fail_shot(name)
+
+    async def default_rule(self):
+        """#642: which renderer a start uses, in the real browser, and the core's failures in a row. Still in the Classic page of
+        the job, after its 'fetched no render core' check. Each case writes the saved state and loads mode.js afresh (a query on
+        its URL: a new evaluation of the real module, which reads the storage as it loads) instead of booting the game; the
+        failures are real ones (core.init with the core's wasm blocked, twice), the last launch a real boot."""
+        cdp, probs, t = self.cdp, self.probs, 240 if self.a.ci else 90
+        def put(label, ok, detail=''):
+            self.results.append((label, ok, 0)); self.line(ok, label, 0, detail=detail)
+        probs.take()
+        await cdp.send('Network.setBlockedURLs', urls=['*skygfx.wasm*'])
+        try:
+            r = await cdp.js(RULE_JS, timeout=t)
+        finally:
+            await cdp.send('Network.setBlockedURLs', urls=[])
+        probs.take()  # (the two failed starts log their errors and a failed request, on purpose)
+        put('renderer default: Medium with nothing saved runs Classic', r['medium'] == 'classic true', r['medium'])
+        put('renderer default: nothing saved at all (a first launch) runs Classic', r['nothing'] == 'classic', r['nothing'])
+        put('renderer default: Low with nothing saved for the renderer is New, Automatic', r['low'] == 'new true', r['low'])
+        put('renderer default: saved Classic at Low runs Classic, a choice', r['savedClassic'] == 'classic false', r['savedClassic'])
+        a1, a2 = r['afterOne'] or {}, r['afterTwo'] or {}
+        put('renderer fallback: the wasm failing to load is a failed launch, counted', r['dead'] == 2 and a1.get('n') == 1 and a2.get('n') == 2 and a2.get('ver') == r['V'], f"deaths {r['dead']}, on record {a1.get('n')} then {a2.get('n')} (version {a2.get('ver')})")
+        put('renderer fallback: the tab that lost its core stays Classic; the next launch tries New again', r['skipSet'] == '1' and r['sameTab'] == 'classic' and r['second'] == 'new', f"same tab {r['sameTab']}, next launch {r['second']}")
+        put('renderer fallback: after two failed launches the third does not try New', r['third'].startswith('classic'), r['third'])
+        put('renderer fallback: a saved New is still New; a new game version tries New again', r['third_explicit'] == 'new' and r['newVersion'] == 'new', f"explicit {r['third_explicit']}, new version {r['newVersion']}")
+        # (the third launch for real: a boot with two failures on record runs Classic, fetches no core, and says so once, through analytics' own gate)
+        await cdp.js('localStorage.removeItem("skywright.gfxDisabledSent"); 1')
+        mark = len(self.requested)
+        await cdp.send('Page.navigate', url=self.url)
+        await cdp.wait_for(f"{S} && {S}.hangar && {S}.presets.length && !document.getElementById('splash')", t, 'the game to boot with two failed launches on record')
+        b = await cdp.js(f'({{ r: {S}.gfx.renderer, reason: {S}.gfx.choice.reason, sent: JSON.parse(localStorage.getItem("skywright.gfxDisabledSent") || "null"), v: JSON.parse(localStorage.getItem("skywright.gfxFails") || "{{}}").n }})')
+        core = [u for u in self.requested[mark:] if '/vendor/gfx/' in u or '/src/gfx/coreLoop.js' in u]
+        put('renderer fallback: the third launch boots Classic, no core fetched, the report made once', b['r'] == 'classic' and not core and b['sent'] and b['v'] == 2, f"{b['reason']}; core requests {len(core)}")
+        await cdp.js('localStorage.removeItem("skywright.gfxFails"); sessionStorage.removeItem("skywright.gfxSkip"); 1')
+        probs.take()
 
     async def events_loop(self):
         cdp, probs = self.cdp, self.probs

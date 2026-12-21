@@ -68,7 +68,7 @@ import { FAR_ON } from './farCity.js';
 import { CANOPY_ON } from './farCanopy.js';
 import { LoadBar, expected as startExpected } from './loadBar.js';
 import * as programPool from './programPool.js';
-import { RENDERER, CLASSIC, rendererOf, makeRenderer, core as gfxCore } from './gfx/mode.js';
+import { RENDERER, CLASSIC, CHOICE, chooseRenderer, failsNow, setSkip, makeRenderer, core as gfxCore } from './gfx/mode.js';
 import { MISSES as gfxMisses } from './gfx/nullRenderer.js';
 import { initThumbs, renderThumb, designKey, presetSlug, savedThumbs, storeThumb, stockThumbs, STOCK_SIZE } from './thumbs.js';
 await globalThis.__coi; // (index.html: once cross-origin isolation is settled; never, when the page reloads into it)
@@ -607,7 +607,7 @@ function buildInfo() {
 let updatePending = false, lastInput = 0, settingsRestart = false; // (settingsRestart: Smooth edges or Background threads changed in flight: reload when it ends)
 // Smooth edges (the canvas's MSAA) and Background threads (the stream pool) are fixed for the session: a change reloads,
 // at once in the hangar, when the flight ends from the pause menu
-const restartWanted = () => (settings.smoothEdges !== false) !== (MSAA ?? settings.smoothEdges !== false) || poolSize(settings.threads) !== POOL || rendererOf(settings.renderer) !== RENDERER;
+const restartWanted = () => (settings.smoothEdges !== false) !== (MSAA ?? settings.smoothEdges !== false) || poolSize(settings.threads) !== POOL || chooseRenderer(settings, failsNow(), VERSION).renderer !== RENDERER; /* (the choice as the settings are now: a quality changed in play does not restart by itself, only a restart wanted for another reason, or the Renderer chips, meet it) */
 function restartForSettings(what) {
   settingsRestart = restartWanted(); if (!settingsRestart) return;
   if (state === 'hangar') { ui.hint(`Restarting to change ${what}…`); setTimeout(() => location.reload(), 800); } else ui.hint(`${what[0].toUpperCase() + what.slice(1)} changes when this flight ends`);
@@ -719,9 +719,9 @@ function settingsModal(onClose = null) {
     <label class="lbl">Privacy</label>
     <label class="check"><input type="checkbox" id="stats" ${settings.analytics !== false ? 'checked' : ''}> Share anonymous usage stats (which vehicles and places get used, frame rate, errors). No names or locations.</label>
     ${CLASSIC && (F || state === 'hangar') ? '<div class="update-row"><button id="gbench">Measure graphics speed</button><span class="version" style="text-align:left">Times what each part of this view costs the graphics chip (about a minute; the picture may flicker).</span></div>' : ''}
-    <details class="dev"${RENDERER !== 'classic' ? ' open' : ''}><summary class="lbl">Developer</summary>
-      <label class="lbl">Renderer</label><div class="chips">${[['classic', 'Classic'], ['new', 'New (in development)']].map(([v, n]) => `<button data-gfx="${v}" class="${rendererOf(settings.renderer) === v ? 'on' : ''}">${n}</button>`).join('')}</div>
-      <p class="version" style="margin:6px 0 4px;text-align:left">For testing the new graphics engine on real devices. New draws nothing yet (#642). The game restarts to change it.${RENDERER !== 'classic' ? ' <b>New is on.</b>' : ''}</p>
+    <details class="dev"${settings.renderer || RENDERER !== 'classic' ? ' open' : ''}><summary class="lbl">Developer</summary>
+      <label class="lbl">Renderer</label><div class="chips">${[['auto', 'Automatic (New at Low)'], ['new', 'New'], ['classic', 'Classic']].map(([v, n]) => `<button data-gfx="${v}" class="${(settings.renderer === 'new' || settings.renderer === 'classic' ? settings.renderer : 'auto') === v ? 'on' : ''}">${n}</button>`).join('')}</div>
+      <p class="version" style="margin:6px 0 4px;text-align:left">Running now: <b id="gfxnow">${CHOICE.auto ? 'Automatic: ' : ''}${RENDERER === 'new' ? 'New' : 'Classic'} (${CHOICE.reason === 'chosen' ? 'chosen here' : CHOICE.reason})</b>. Automatic runs New when the saved quality is Low and Classic otherwise; it picks again at each start, so a quality change in play never switches renderer. If New cannot start on this device twice in a row, Automatic keeps Classic until the game is updated. The game restarts to change it.${settings.rendererFellBack ? ' New stopped working last time.' : ''}</p>
       <div class="update-row"><button id="gfxcmp"${state === 'hangar' ? '' : ' disabled'}>Renderer comparison (about ${GFX_COMPARE_MIN} minutes)</button><span class="version" style="text-align:left">For the developers (#642): flies one route over New York three times, Classic, New, Classic, each once the city has loaded, restarting the game in between, then shows the numbers and sends them. Your settings are put back after.${state === 'hangar' ? '' : ' From the hangar only.'}</span></div>
       <div class="update-row"><button id="gfxdiag"${state === 'hangar' ? '' : ' disabled'}>Renderer diagnostics (about ${GFX_DIAG_MIN} minutes)</button><span class="version" style="text-align:left">For the developers (#642): holds a plane over New York in New, then Classic, waits for the city to finish loading, and times short experiments against the plain view between them (a smaller canvas, parts of the world hidden, other frame policies), then shows the numbers and sends them. Your settings are put back after.${state === 'hangar' ? '' : ' From the hangar only.'}</span></div>
     </details>
@@ -740,7 +740,10 @@ function settingsModal(onClose = null) {
   el.querySelector('#aa').addEventListener('change', (e) => { settings.smoothEdges = e.target.checked; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'smoothEdges', value: settings.smoothEdges });
     applyQuality(); restartForSettings('smooth edges'); });
   pick('th', 'threads', () => restartForSettings('background threads'));
-  pick('gfx', 'renderer', () => restartForSettings('the renderer')); // (Settings > Developer, #642: gfx/mode.js reads it at load)
+  el.querySelectorAll('[data-gfx]').forEach((b) => b.addEventListener('click', () => { /* (three values: Automatic is nothing saved, so a later change of the default reaches it; a pick forgets this tab's fall back to Classic) */
+    if (b.dataset.gfx === 'auto') delete settings.renderer; else settings.renderer = b.dataset.gfx;
+    setSkip(false); el.querySelectorAll('[data-gfx]').forEach((x) => x.classList.toggle('on', x === b)); LS.set('settings', settings); audio.play('click');
+    analytics.capture('setting_changed', { setting: 'renderer', value: b.dataset.gfx }); restartForSettings('the renderer'); })); // (Settings > Developer, #642: gfx/mode.js reads it at load)
   el.querySelector('#gfxcmp')?.addEventListener('click', () => { if (state !== 'hangar') return; m.close(); import('./gfxCompare.js').then((x) => x.begin(compareApi())).catch((e) => ui.hint('Renderer comparison: ' + e.message)); }); /* (#642 G1: loaded only now, src/gfxCompare.js) */
   el.querySelector('#gfxdiag')?.addEventListener('click', () => { if (state !== 'hangar') return; m.close(); import('./gfxCompare.js').then((x) => x.begin(compareApi(), { kind: 'diag' })).catch((e) => ui.hint('Renderer diagnostics: ' + e.message)); }); /* (#642 G1: src/gfxDiag.js, through gfxCompare.js's run) */
   pick('res', 'resolution', () => { perf.scale = 1; applyQuality(); });
@@ -2409,7 +2412,7 @@ async function boot() {
   // it, #642): the picture would stay frozen. Classic from the next start, one analytics event with what the core was
   // last sent, a one-line message, and the page restarted (into Classic) a few seconds later.
   if (!CLASSIC) gfxCore.onDead = (d) => {
-    settings.renderer = 'classic'; settings.rendererFellBack = { message: d.message, layer: d.tag || null, at: d.at }; LS.set('settings', settings);
+    settings.rendererFellBack = { message: d.message, layer: d.tag || null, at: d.at }; LS.set('settings', settings); /* (mode.js: this tab's session is Classic from now, and the failed launch is counted; the saved choice is not touched, so an Automatic player is not made a Classic one for good) */
     analytics.capture('render_core_dead', { message: d.message, layer: d.tag || null, frame: d.frame, view: state, records: d.records.slice(-12).map((r) => r.op + (r.tag ? '@' + r.tag : '')).join(' ') });
     analytics.flush(true);
     ui.hint('The New renderer stopped working: restarting with Classic', 8000);
@@ -2425,6 +2428,11 @@ async function boot() {
      back black: the game is started again, as in New) */
   if (CLASSIC) renderer.domElement.addEventListener('webglcontextrestored', () => { ui.hint('The graphics were reset: restarting', 6000); setTimeout(() => location.reload(), 1500); }, false);
   if (gfxCore.contextRestored) gfxCore.onContextRestored?.();
+  /* (the launch record, mode.js: a New session that is up and has run 60 s, or ends well, ends the failed launches in a row; two in a row
+     on this version made Automatic Classic, told once a version through the game's analytics: nothing is sent from a local or driven page) */
+  if (!CLASSIC) { setTimeout(() => gfxCore.alive(), 60000); addEventListener('pagehide', () => gfxCore.alive()); }
+  if (CHOICE.auto && CHOICE.renderer === 'classic' && /^New did not start/.test(CHOICE.reason) && LS.get('gfxDisabledSent', null) !== VERSION) {
+    LS.set('gfxDisabledSent', VERSION); analytics.capture('render_core_disabled', { launches: failsNow().n, quality_tier: qualityTier(), gpu: gpuStr }); analytics.flush(true); }
   if (settings.rendererFellBack) { window.__sky.gfx.fellBack = settings.rendererFellBack; /* (tools: the core died on the last start) */ settings.rendererFellBack = undefined; LS.set('settings', settings); setTimeout(() => ui.hint('Switched back to the Classic renderer: the New one stopped working last time', 6000), 1500); }
   // the renderer comparison (#642 G1, Settings > Developer): its module loaded only while a run is on (its record in
   // localStorage), to run the next pass, put the settings back after a run that stopped, or show the results
@@ -2462,7 +2470,7 @@ async function bootViewer() {
   $('#splash').remove();
 }
 function exposeSky() {
-  window.__sky = { applyQuality, THREE, PARTS, Aircraft, REALISM, analyze, audio, post, renderer, gfx: { renderer: RENDERER, misses: gfxMisses, core: gfxCore }, get perf() { return perf; }, hangar, get F() { return F; }, startFlight, endFlight, restartFlight, get kept() { return kept; }, get lastStart() { return lastStart; }, get lastPerf() { return lastPerf; }, hperf, diag, pacer,
+  window.__sky = { applyQuality, THREE, PARTS, Aircraft, REALISM, analyze, audio, post, renderer, gfx: { renderer: RENDERER, choice: CHOICE, misses: gfxMisses, core: gfxCore }, get perf() { return perf; }, hangar, get F() { return F; }, startFlight, endFlight, restartFlight, get kept() { return kept; }, get lastStart() { return lastStart; }, get lastPerf() { return lastPerf; }, hperf, diag, pacer,
     // tests (tools/test): advance(s) steps the flight s seconds at a fixed dt with no rendering (physics, world, effects,
     // traffic, missions: everything stepFlight does), ~50x faster than waiting for frames. Streaming that works to a
     // time budget per frame in play (terrain tiles, far field, flora, roads, city blocks, map tiles, geodata) gets a
