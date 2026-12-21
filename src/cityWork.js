@@ -186,6 +186,7 @@ export function cityWorker() {
   return (m) => {
     try {
       if (m.type === 'rel') return rel(m); // (needs nothing the init sends)
+      if (m.type === 'forget') { C = null; G = null; groups.clear(); return null; } /* (its World gone, pool.js forget: the next city's init starts afresh; F stays, as the page's table) */
       if (m.type === 'init') { C = new WorkerCity(m); F.sync(m.fac); groups.clear(); G = null; return null; }
       if (m.type === 'ground') { G = new Ground(m.data); for (const c of m.chunks) G.addChunk(c); C.G = G; return null; }
       if (m.type === 'chunk') { G?.addChunk(m.c); return null; }

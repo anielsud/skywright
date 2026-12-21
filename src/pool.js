@@ -82,6 +82,15 @@ class Pool {
       TL?.onTile((t, on) => { if (this.watched !== world) return; for (const X of this.ws) if (X.groundOf === g) X.w.postMessage(on ? { k: 'ground', type: 'tile', t: tileData(t) } : { k: 'ground', type: 'untile', i: t.i, j: t.j }); }); }
     return true;
   }
+  // a World gone (World.dispose): the pool, which is the session's, lets go of it and its ground, and each worker that
+  // held that ground drops its copy (workerGround.js 'forget'). Before, the last World stayed reachable from here
+  // (watched, groundOf) till the next flight's World took its place: back in the hangar the whole World (~0.5 GB of JS
+  // heap and ~0.6 GB of arrays at New York, Low) stayed alive, and while the next flight's World was built both were.
+  forget(world) {
+    if (this.watched === world) this.watched = null;
+    const g = world.ground; if (!g) return;
+    for (const W of this.ws) if (W.groundOf === g) { W.groundOf = null; W.w.postMessage({ k: 'ground', type: 'forget' }); }
+  }
   // a worker's load, to the layout: its chunks in flight, and a held one counted as busy
   load(W) { return W.lay.length + (W.held ? HELD : 0); }
 }
@@ -95,6 +104,10 @@ export function groundMessage(world) {
 }
 
 let P; // (undefined: not made yet; null: no Worker here (Node))
+// (World.dispose: the pool's hold on that World let go; nothing made if there's no pool yet)
+export const poolForget = (world) => P?.forget(world);
+// (tests: does the pool still hold a World, or a worker a World's ground? tools/test/restart.js worldHolds)
+export const poolHolds = () => !!P && (P.watched != null || P.ws.some((W) => W.groundOf != null));
 export function streamPool() {
   if (P === undefined) P = typeof Worker !== 'undefined' ? new Pool(POOL) : null;
   return P;

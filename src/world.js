@@ -50,6 +50,7 @@ import { layoutWanted } from './layout/format.js';
 import { decodeNet, netHeader, netKey } from './netBake.js';
 import { rawHeight, shoreSnap, workOutNet } from './netWork.js';
 import { Ground, shareable, nearRoadIn } from './ground.js';
+import { poolForget } from './pool.js';
 import { Crowd } from './crowd.js';
 
 export const RWY = { len: 1800, width: 45 };
@@ -1584,6 +1585,9 @@ export class World {
   }
   dispose() {
     this.real?.detach();
+    /* (the place's data is cached for the session (realworld.js loadReal) and must not hold this World through what
+       it hooked on it, the infield painter and the geodata's radius: in the hangar they kept the whole World alive) */
+    if (this.real) { this.real.paintHi = null; this.real.stream.radius = () => 130000; }
     this.cascades?.dispose(this.scene);
     this.scene.remove(this.group, this.sky, this.sun, this.sun.target, this.hemi, this.deck, this.deck2, this.clouds.mesh, this.rain, this.snow);
     this.towns?.city?.skyDispose?.(); this.towns?.city?.cwStop?.(true); this.roadGroup?.userData.dispose?.(); this.flora?.fwStop?.(); // (the city's and the roads' workers, #388)
@@ -1595,6 +1599,7 @@ export class World {
     this.pmrem.dispose();
     this.atmo.dispose(); this.clouds.dispose();
     this.waterMat?.userData.U.fineTex.value.dispose();
+    poolForget(this); this.flora?.gone?.(); /* (the stream pool, which is the session's, and flora's module (its lastFlora) let go of this World: pool.js forget, flora.js gone) */
     this.scene.environment = null; this.scene.fog = null; if (this.highHooked) this.scene.onBeforeRender = this.scene.onAfterRender = () => {}; FOG.fogLite.value = 0; FOG.envLiteK.value = 0; delete this.scene.userData.envPrev;
   }
 }

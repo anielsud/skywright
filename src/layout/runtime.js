@@ -146,7 +146,9 @@ export class Layout {
   }
   // fn(box: { x0, z0, x1, z1 }) each time a chunk's surface arrives (physics on there): what was placed on today's ground
   // and roads within it (lamps, signals, trees, lanes) re-placed on the layout's
-  onActive(fn) { this.subs.push(fn); }
+  // (returns the way to stop: what lives only for a flight (the street traffic, vehicles.js) stops at its end, or a kept
+  // World's layout held every restart's)
+  onActive(fn) { this.subs.push(fn); return () => { const i = this.subs.indexOf(fn); if (i >= 0) this.subs.splice(i, 1); }; }
   // fn(c, on) each time a chunk's physics goes on (got: its fine mesh) or off (unload): the road worker's ground (ground.js
   // Ground.addChunk / dropChunk, #404), told in the order it happens; physData(c): what a Ground needs of it
   onChunk(fn) { (this.chunkSubs ||= []).push(fn); }

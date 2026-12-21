@@ -27,7 +27,7 @@ import { tour, tourChecks, motorVoice, motorChecks } from '../smoke.js';
 import { rocket, rocketChecks } from '../padcheck.js';
 import { sceneDrawn, crash, phaseChecks } from '../shadercheck.js';
 import { stuntsIn, stuntsChecks, waterIn, waterChecks } from '../startbakes.js';
-import { snap, damage, damaged, whole, settled, damageChecks, memoryChecks, freshChecks, startTypeCheck } from '../restart.js';
+import { snap, damage, damaged, whole, settled, damageChecks, memoryChecks, freshChecks, startTypeCheck, worldHolds } from '../restart.js';
 import { roadWorkerCheck } from './roadworker.js';
 import { floraWorkerCheck } from './floraworker.js';
 
@@ -165,7 +165,7 @@ export async function run(T) {
   let s2;
   await T.step(`${L}: restart: hangar frees the World; fresh start`, async () => {
     await T.end();
-    const kept = !!S.kept;
+    const kept = !!S.kept, holds = await worldHolds();
     const s = await T.start('Rocket', L); rec('Rocket');
     // the memory comparison, like with like (#291): this World measured, then damaged, restarted and measured the same
     // way. The flora (trees: its cells and impostors, the slowest streamer, ~23 game s to finish at Low) is held still
@@ -175,7 +175,7 @@ export async function run(T) {
     // just the verdict (its flat-over-restarts checks still catch a leak)
     if (T.ci) {
       s2 = await settled(S);
-      T.checks(freshChecks(L, kept, s0, s1, s2, null));
+      T.checks(freshChecks(L, kept, s0, s1, s2, null, holds));
       return `${s.how} in ${(s.ms / 1000).toFixed(1)} s, start ${s.start}; GPU memory comparison skipped (CI)`;
     }
     const fl = T.F.world.flora; if (fl) fl.update = () => {}; // (held: what it has built at the start stays as it is)
@@ -185,7 +185,7 @@ export async function run(T) {
       damage(S); T.advance(3); await T.restart();
       await T.settle(); await memQuiet(T); r = await settled(S, { mem: true });
     } finally { if (fl) delete fl.update; }
-    T.checks(freshChecks(L, kept, s0, s1, s2, r));
+    T.checks(freshChecks(L, kept, s0, s1, s2, r, holds));
     return `${s.how} in ${(s.ms / 1000).toFixed(1)} s, start ${s.start}; geometries ${s2.geometries} / ${r.geometries}, textures ${s2.textures} / ${r.textures}`;
   });
   for (const [label, name, cfg] of STARTS) {

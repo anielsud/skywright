@@ -16,4 +16,5 @@ export function groundMsg(m) {
   else if (m.type === 'untile') WG.tiles.delete(tkey(m.i, m.j));
   else if (m.type === 'chunk') WG.G?.addChunk(m.c);
   else if (m.type === 'drop') WG.G?.dropChunk(m.ix, m.iz);
+  else if (m.type === 'forget') { WG.G = null; WG.v++; WG.T = 0; WG.tiles.clear(); } /* (its World gone: pool.js forget) */
 }

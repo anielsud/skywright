@@ -807,6 +807,8 @@ const coreAttr = (array, itemSize) => ({ array, itemSize, count: array.length / 
 const coreMesh = (geometry, extra = {}) => ({ isCoreStandIn: true, geometry, visible: false, renderOrder: FLORA_ORDER, castShadow: false, receiveShadow: false, layers: { mask: 1 }, dispose() {}, ...extra });
 const coreGroup = () => ({ isCoreStandIn: true, visible: false, add() {}, remove() {} });
 let lastFlora = null;
+// (tests: a Flora still held by this module, tools/test/restart.js worldHolds)
+export const floraHeld = () => lastFlora != null;
 // the current Flora's near trees cast their plain models' shadows (Flora.shadowSwap): once per renderer
 function hookShadows(R) {
   const sm = R?.shadowMap; if (!sm || sm.floraSwap) return;
@@ -1482,6 +1484,9 @@ export class Flora {
     }
     return out;
   }
+  // its World gone (World.dispose): freed now, not when the next flight's Flora is made (lastFlora held it, and through it
+  // the whole World, in the hangar)
+  gone() { if (lastFlora !== this) return; lastFlora = null; this.dispose(); }
   dispose() {
     this.canopy?.dispose(); this.canopyWarm?.geometry.dispose(); this.impRT?.dispose(); this.impSup?.dispose?.(); this.impSolidMat?.dispose(); this.impFarMat?.dispose(); this.nearImp?.B.g.dispose(); for (const ch of this.impCh?.values() || []) { ch.B.g.dispose(); ch.B.g4?.dispose(); } this.impWarm?.geometry.dispose(); this.impMat?.dispose(); this.cover?.dispose();
     for (const m of Object.values(this.mats || {})) m?.dispose();

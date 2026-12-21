@@ -181,9 +181,16 @@ export function buildRoadMeshes(w, net) {
   // other's tunnel carried out under it, layout/tubes.js underRoads, #358): none there, the deck's end on the tube's cover)
   // (every road's footprint on the ground (and a railway's on its bed, OpenStreetMap's: no pier on its track, #358) by FG m
   // cell: made in slices by the first tile built, feetGen (the whole map at once was ~0.6 s of New York's first frame, #371))
-  const FG = 20, fk = (gx, gz) => gx * 1e5 + gz; let footGrid = null;
-  const putSeg = (r, i, a, b) => { for (let gx = Math.floor(Math.min(a.x, b.x) / FG); gx <= Math.floor(Math.max(a.x, b.x) / FG); gx++) for (let gz = Math.floor(Math.min(a.z, b.z) / FG); gz <= Math.floor(Math.max(a.z, b.z) / FG); gz++) { const k = fk(gx, gz); let c = footGrid.get(k); if (!c) footGrid.set(k, (c = [])); c.push(r, i); } };
-  const feetGen = function* () { if (footGrid) return; const G = new Map(); footGrid = G; let n = 0, t0 = performance.now();
+  // (only the cells a bridge's ends and piers ask about, footNeed (onLevel, onOther: points of a bridge's centre line and
+  // its columns, within its half width of them): the whole map's footprints were ~90 MB of the page's heap at New York,
+  // all tiers, for the few hundred bridges' cells)
+  const FG = 20, fk = (gx, gz) => gx * 1e5 + gz; let footGrid = null, footNeed = null;
+  const needAdd = (N, r) => { const B = r.bridge; if (!B) return; let any = false; for (let i = 0; i < r.pts.length && !any; i++) any = !!B[i]; if (!any) return;
+    const R = r.width / 2 + 2; for (const p of r.pts) for (let gx = Math.floor((p.x - R) / FG); gx <= Math.floor((p.x + R) / FG); gx++) for (let gz = Math.floor((p.z - R) / FG); gz <= Math.floor((p.z + R) / FG); gz++) N.add(fk(gx, gz)); };
+  const putSeg = (r, i, a, b) => { for (let gx = Math.floor(Math.min(a.x, b.x) / FG); gx <= Math.floor(Math.max(a.x, b.x) / FG); gx++) for (let gz = Math.floor(Math.min(a.z, b.z) / FG); gz <= Math.floor(Math.max(a.z, b.z) / FG); gz++) { const k = fk(gx, gz); if (!footNeed.has(k)) continue; let c = footGrid.get(k); if (!c) footGrid.set(k, (c = [])); c.push(r, i); } };
+  const feetGen = function* () { if (footGrid) return; let n = 0, t0 = performance.now();
+    if (!footNeed) { const N = new Set(); for (const r of net.roads) { if (++n % 64 === 0 && performance.now() - t0 > 2) { yield; if (footGrid?.done) return; t0 = performance.now(); } needAdd(N, r); } footNeed ??= N; } /* (the bridges' cells first, in slices too) */
+    const G = new Map(); footGrid = G;
     for (const r of net.roads) { for (let i = 0; i + 1 < r.pts.length; i++) { if (r.bridge?.[i] && r.bridge?.[i + 1]) continue; putSeg(r, i, r.pts[i], r.pts[i + 1]); } if (++n % 64 === 0 && performance.now() - t0 > 2) { footGrid = null; yield; if (footGrid?.done) return; footGrid = G; t0 = performance.now(); } } // (~2 ms a slice)
     for (const e of w.real?.osm?.rails || []) { if (++n % 64 === 0 && performance.now() - t0 > 2) { footGrid = null; yield; if (footGrid?.done) return; footGrid = G; t0 = performance.now(); } const f = e[2]; if (e[1] || e[4] || !f) continue; /* (the rails too, a slice at a time: New York's in one were ~110 ms at 4x throttle) */ for (let k = 0; k + 3 < f.length; k += 2) { const a = { x: f[k], z: f[k + 1], y: -Infinity }, b = { x: f[k + 2], z: f[k + 3], y: -Infinity }; putSeg({ width: 6, pts: [a, b] }, 0, a, b); } }
     footGrid = G; footGrid.done = true; };
