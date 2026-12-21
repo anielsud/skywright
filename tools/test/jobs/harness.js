@@ -329,11 +329,13 @@ function makeT(job, opts) {
 }
 
 // After every job: the render core still up, with no error, no layer lost and no material refused in all it drew
-export function coreChecks(T) {
+export async function coreChecks(T) {
+  const { MISSING } = await import(new URL('src/gfx/layers/groundKit.js', location.href).href);
   const C = sky().gfx.core, L = C.layers, w = L?.warmReport(), failed = Object.entries(L?.report?.() || {}).filter(([, r]) => r.failed).map(([k, r]) => `${k}: ${r.failed}`);
   T.check('render core: up to the end', !!C.loop && !C.dead, C.dead?.message || C.failed || '');
   T.check('render core: no errors', C.errors.length === 0, C.errors.slice(0, 4).map((e) => e.message).join(' | '));
   T.check('render core: every layer drew', !!L && !failed.length, failed.join(' | ').slice(0, 800));
+  T.check('render core: every texture a layer asked for exists (or its drawables are never drawn)', !MISSING.size, [...MISSING].join(', '));
   T.check('render core: every material used was declared for the warm-up', !!w && !w.refused.length, (w?.refused || []).map((r) => `${r.id} ${r.name}`).join(', ').slice(0, 800));
 }
 
@@ -345,7 +347,7 @@ export async function runJob(job, opts = {}) {
     const mod = await import(`./${job}.js`);
     if (typeof mod.run !== 'function') throw new Error(`tools/test/jobs/${job}.js has no export run(T)`);
     await mod.run(T);
-    coreChecks(T);
+    await coreChecks(T);
     emit({ e: 'done', ok: T.failed === 0 });
   } catch (e) {
     emit({ e: 'done', ok: false, error: describe(e) });

@@ -20,6 +20,9 @@ import { TUBES } from '../../shaders.js';
 import { LOW_ANISO } from '../../aniso.js';
 
 const KITS = new WeakMap(), NONE = {};
+/* the samplers a layer asked a texture for that nobody has: a field gone from the build side (null: one still loading). Every
+   drawable waiting for it is never drawn, without an error: the browser jobs fail on any (tools/test/jobs/harness.js coreChecks) */
+export const MISSING = new Set();
 export function kitFor(ctx) {
   const key = ctx.flight?.world || ctx.flight || ctx.scene, g = ctx.gfx.raw || ctx.gfx; let k = KITS.get(key);
   if (!k || k.gfx !== g || k.dead) { k = new Kit(g, ctx.flight?.world); KITS.set(key, k); }
@@ -103,6 +106,7 @@ class Kit {
       const m = this.sentOf(mi), key = 't' + t.coreId; if (m.get(name) === key) return true;
       this.gfx.setTexture(mi, name, t.coreId, SAMPLER.make({ min: 'linearMipLinear', mag: 'linear', anisotropy: Math.min(8, this.aniso) })); m.set(name, key); return true;
     }
+    if (t === undefined) MISSING.add(name); /* (never comes: the drawable stays undrawn for good) */
     const id = this.tex(t); if (!id) return false;
     const key = 't' + id, m = this.sentOf(mi); if (m.get(name) === key) return true;
     this.gfx.setTexture(mi, name, id, samplerOf(t, this.aniso)); m.set(name, key); return true;
