@@ -925,6 +925,13 @@ function freeKept() {
   for (const kind of ['geo', 'tex']) for (const r of res[kind]) if (!keep[kind].has(r)) r.dispose();
   renderer.renderLists.dispose();
 }
+/* (readiness 3) the flight's own timers (its hints, the attribution toast, the loading screen's 15 s safety net), cleared
+   when it ends: each one's callback shares buildFlight's closure scope, which holds the World, so a pending one kept a
+   finished World whole (~1.3 GB at New York) for up to 15 s in the hangar, into the next flight's build (a heap
+   snapshot's path: a DOMTimer -> its closure -> that scope .world). What they did after the flight was nothing (each
+   checks its flight) or a stale hint over the hangar */
+const flightTimers = [];
+const flightLater = (fn, ms) => { const id = setTimeout(() => { const i = flightTimers.indexOf(id); if (i >= 0) flightTimers.splice(i, 1); fn(); }, ms); flightTimers.push(id); return id; };
 function buildFlight(cfg, layoutAt = null) {
   GLASS.onePass = qualityTier() === 'low'; // (vehicle glass in one pass at Low: materials.js GLASS; before the World, whose parked planes and boats warm up with it)
   const key = worldKey(cfg);
@@ -987,7 +994,7 @@ function buildFlight(cfg, layoutAt = null) {
   else if (pick.spawn === 'stand') { // standing on it (just touching: no first airborne frame to spin a rotor up), engines off
     ac.spawn(env, site.pos, site.heading); ac.x.y += site.y - env.groundAt(site.pos.x, site.pos.z).h - 0.031; ac.syncVisual();
   } else if (pick.spawn === 'park') { // facing the way to go; online, the others line up behind
-    ac.spawn(env, park.at(slot), park.heading); if (park.msg) setTimeout(() => F?.ac === ac && hud.center(park.msg, 3500), 3800);
+    ac.spawn(env, park.at(slot), park.heading); if (park.msg) flightLater(() => F?.ac === ac && hud.center(park.msg, 3500), 3800);
   } else if (pick.spawn === 'runway') { ac.spawn(env, new THREE.Vector3(rwy.x, 0, rwy.len / 2 - 60), 0, st.vertical ? { pitch: Math.PI / 2 } : {}); }
   else if (pick.spawn === 'pad') padSpawn(ac, world.pad, env);
   else if (pick.spawn === 'water') { const w = pick.at; ac.spawn(env, w.pos || w, w.heading || 0); }
@@ -1015,11 +1022,11 @@ function buildFlight(cfg, layoutAt = null) {
   if (start === 'air') { ac.flaps = 0; }
   const touchUI = settings.touch === 'on' || (settings.touch === 'auto' && isTouch);
   const ctlKind = [(st.car || st.boat) && !st.heli ? 'car' : st.rocket ? 'rocket' : 'plane', { bike: !!st.bike }]; controls.setVehicle(...ctlKind); ac.viewQ = flightCam.quaternion; // rockets steer relative to the screen
-  if (st.bike) setTimeout(() => ui.hint(touchUI ? 'Bike: GAS to go, BRAKE to stop, stick to lean into turns. Full GAS for a wheelie! Hold SKID and steer to slide the back wheel.' : 'Bike: W go · S brake · A D lean and turn · full W for a wheelie, hard S for a stoppie · Space + steer to skid', 6000), 1500);
-  else if (st.boat) setTimeout(() => ui.hint(touchUI ? 'Boat: GAS to go, BRAKE to slow down (keep holding it to reverse), stick to steer.' : 'Boat: W go · S slow down, hold to reverse · A D steer', 6000), 1500);
-  else if (st.car && !st.heli) setTimeout(() => ui.hint((touchUI ? 'Car: GAS to go, BRAKE to stop (keep holding it to reverse), stick to steer' : 'Car: W go · S brake, hold to reverse · A D steer · Space handbrake') + (cfg.realism === 'pilot' ? (touchUI ? ' · HANDBRAKE + steer to drift!' : ' · Space + steer to drift!') : ''), 6000), 1500);
-  else if (st.rocket) setTimeout(() => ui.hint(touchUI ? 'Rocket: full throttle to launch · the stick points the nose left/right/up/down on screen · the slider rolls' : 'Rocket: full throttle to launch · arrows / WASD point the nose left/right/up/down on screen · Q E roll', 6000), 1500);
-  if (st.heli) setTimeout(() => ui.hint(cfg.realism === 'sim' ? 'Helicopter: throttle is the collective. Good luck!' : 'Helicopter: throttle to the middle to hover, more to climb'), 1500);
+  if (st.bike) flightLater(() => ui.hint(touchUI ? 'Bike: GAS to go, BRAKE to stop, stick to lean into turns. Full GAS for a wheelie! Hold SKID and steer to slide the back wheel.' : 'Bike: W go · S brake · A D lean and turn · full W for a wheelie, hard S for a stoppie · Space + steer to skid', 6000), 1500);
+  else if (st.boat) flightLater(() => ui.hint(touchUI ? 'Boat: GAS to go, BRAKE to slow down (keep holding it to reverse), stick to steer.' : 'Boat: W go · S slow down, hold to reverse · A D steer', 6000), 1500);
+  else if (st.car && !st.heli) flightLater(() => ui.hint((touchUI ? 'Car: GAS to go, BRAKE to stop (keep holding it to reverse), stick to steer' : 'Car: W go · S brake, hold to reverse · A D steer · Space handbrake') + (cfg.realism === 'pilot' ? (touchUI ? ' · HANDBRAKE + steer to drift!' : ' · Space + steer to drift!') : ''), 6000), 1500);
+  else if (st.rocket) flightLater(() => ui.hint(touchUI ? 'Rocket: full throttle to launch · the stick points the nose left/right/up/down on screen · the slider rolls' : 'Rocket: full throttle to launch · arrows / WASD point the nose left/right/up/down on screen · Q E roll', 6000), 1500);
+  if (st.heli) flightLater(() => ui.hint(cfg.realism === 'sim' ? 'Helicopter: throttle is the collective. Good luck!' : 'Helicopter: throttle to the middle to hover, more to climb'), 1500);
   let mission = null;
   if (cfg.mode === 'rings') mission = new RingRace(scene, world, ac, cfg.realism);
   else if (cfg.mode === 'landing') mission = new LandingChallenge(world, F_approach?.s ?? 1, F_approach?.x ?? 0, F_approach?.name);
@@ -1070,7 +1077,7 @@ function buildFlight(cfg, layoutAt = null) {
   const warm = (F.warm = { t: performance.now(), n: 0, pending: true, skip: reused ? kids : null, rec }), compiled = (via) => { if (warm.compiled) return; warm.compiled = true; mark(rec, 'compiled'); if (rec) rec.via.compile ||= via;
     loadBar.glide('frame', 'effects', 'Drawing the first picture…'); loadBar.armed().then(() => { warm.pending = false; warm.t = performance.now(); }); };
   const progs = { n: 0, left: 0 }; loadBar.phase('compile', 'Getting the paint ready…', () => (progs.n ? 1 - progs.left / progs.n : 0)); // (the programs ready of those compiling)
-  setTimeout(() => compiled('timeout'), 15000); // (never stuck behind the loading screen)
+  flightLater(() => compiled('timeout'), 15000); // (never stuck behind the loading screen)
   // (into the post-processing target, as the scene really renders: tone mapping and output encoding are part of a
   // shader; and with the reflection environment in place, which the first world update would otherwise add)
   world.updateEnv();
@@ -1085,7 +1092,7 @@ function buildFlight(cfg, layoutAt = null) {
   const msg = startMessage(F.kind, start, { loc: world.loc.name, rwy: rwy.name, site: site?.name, touch: touchUI,
     stall: `${Math.round(st.stall * (settings.units === 'metric' ? 3.6 : 1.944))} ${settings.units === 'metric' ? 'km/h' : 'kt'}` });
   hud.center(msg, 3500);
-  if (world.loc.credit) setTimeout(() => { if (F?.world === world) hud.toast(world.loc.credit); }, 4000); // real places: data attribution
+  if (world.loc.credit) flightLater(() => { if (F?.world === world) hud.toast(world.loc.credit); }, 4000); // real places: data attribution
   if (!ac.hasEngine) hud.toast('Glider: look for rising air under clouds and over sunny ridges.');
 }
 
@@ -1264,6 +1271,7 @@ function collectGpu(root) {
 }
 function endFlight(restarting = false) {
   if (!F) return;
+  for (const id of flightTimers) clearTimeout(id); flightTimers.length = 0; /* (readiness 3: flightLater) */
   clearStandIns();
   programPool.note(poolKey(F.cfg.location)); programPool.save(); // (and what the flight made since: programPool.js)
   trackFlightEnd(F, restarting ? 'restart' : 'hangar');
@@ -2207,7 +2215,7 @@ function compileWith(scene, light, warm) {
   const had = !!light.parent || light.userData.flash === false; // the explosion light now lives in the scene permanently: don't take it out again (Low: no flash light at all, effects.js; nothing to compile with it)
   target(); if (!had) scene.add(light); const done = compileAsync(scene, flightCam); if (!had) scene.remove(light); renderer.setRenderTarget(null);
   const finish = (via) => { if (!warm.pending) return; target(); renderer.compile(scene, flightCam); renderer.setRenderTarget(null); warm.pending = false; warm.t = performance.now(); mark(warm.rec, 'effects'); if (warm.rec) warm.rec.via.effects = via; };
-  done.catch(() => {}).then(() => finish('done')); setTimeout(() => finish('timeout'), 15000);
+  done.catch(() => {}).then(() => finish('done')); flightLater(() => finish('timeout'), 15000); /* (readiness 3: a flight timer, cleared when it ends: its scope holds warm and the scene, so the World, for 15 s) */
 }
 function warmShaders(scene, skip = null) {
   const undo = [];

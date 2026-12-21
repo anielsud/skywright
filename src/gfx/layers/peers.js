@@ -25,7 +25,10 @@ export const OUTPUTS = {
     /* (#642 vehicles rest: the lean family's other outputs, the heat glow's pass too: a peer can pass Mach 1) */
     { output: 'vehicle_lean_rmap', needs: ['online'] }, { output: 'vehicle_lean_decal', needs: ['online'] }, { output: 'vehicle_lean_unlit', needs: ['online'] }, { output: 'vehicle_lean_skin_r', needs: ['online'] }, { output: 'vehicle_lean_skin_w', needs: ['online'] }, { output: 'vehicle_lean_grime_w', needs: ['online'] }, { output: 'vehicle_lean_e1_w', needs: ['online'] }, { output: 'vehicle_lean_e2_w', needs: ['online'] }, { output: 'vehicle_lean_e3_w', needs: ['online'] }, { output: 'vehicle_lean_heat', needs: ['online'] }],
 };
-registerFacts((G, add) => { const F = G.flight; if (F) add('online', !!F.net?.active); });
+/* (readiness 3: also while the session is being handed to a new host, net.js hostLost: no role then, for up to 45 s, and a
+   Fly again in that window started a flight whose peers came back unwarmed. Measured: a peer of every kind appearing in a
+   flight begun in a room, and in one begun alone, drew nothing first: warmReport().unwarmed 0) */
+registerFacts((G, add) => { const F = G.flight; if (F) add('online', !!(F.net?.active || F.net?.migrating)); });
 
 export const ID = 'net.peers';
 const NO_DEBRIS = [];

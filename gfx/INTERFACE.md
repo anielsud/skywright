@@ -63,6 +63,12 @@ record  = u16 op | u16 flags | u32 size | payload[size]       (size a multiple o
   visibility, draw ranges, parameter updates, globals, and any creation records queued since the
   last frame. It sends that packet with `sg_frame`. Loading can send creation streams with
   `sg_submit` at any time.
+- **Bounded packets (gfx.js, readiness 3).** A record begun once the packet holds more than `Packet.limit` (4 MiB)
+  first sends what is there with `sg_submit` (the same records, in order, applied before the rest of the frame's; no
+  event drain until the frame's send), so the JS packet and its copy in the wasm heap (`toHeap`'s stage) stay near the
+  limit plus the largest record. Before, a New York start grew both to 64 MiB, kept for the page's life (the wasm heap
+  never shrinks). A buffer or stage grown past twice the limit for one big record goes back to its start size after
+  that send. `Packet.peak` is the largest packet sent.
 - Adding an op does not change the version. Changing a record's layout bumps `SG_VERSION`.
 
 ### Records

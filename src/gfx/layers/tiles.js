@@ -24,6 +24,12 @@ export const OUTPUTS = {
 };
 
 const NO_SKIP = new THREE.Vector4(1e9, 1e9, -1e9, -1e9), NO_COVER = new THREE.Vector3(0, 0, 0);
+/* (readiness 3) the tiles whose mesh and maps are in the core outlive a flight while its World does, as the towns' chunks
+   (towns.js HELD): a tile's arrays are dropped once uploaded, so a Fly again or a vehicle switch (the next flight's layer,
+   the same World) had nothing to upload for the tiles already built and drew none of them until each was built again for
+   a new detail: the land round the core terrain missing after every restart (from high up, the space view's pale patch
+   over the city: 0 of 40 tiles drawn, Classic 38). Only the drawables and instances are made per flight. */
+const HELD = { T: null, gfx: null, recs: null }; /* T: a WeakRef to the TerrainTiles, recs: [[a WeakRef to the tile, { mesh, alb, nor, mat, box }]] (weak: what is held must not keep that World alive, readiness 3) */
 
 registerLayer({
   id: 'world.tiles.group', views: ['flight'], order: ORDER.ground, bits: BITS.world | BITS.ground,
@@ -37,6 +43,17 @@ registerLayer({
     // shadow (white, off), no skip rectangle, no city paving)
     ctx.U = (d) => ({ ...W.detailU, tOrig: { value: new THREE.Vector2(...d.orig) }, tSpan: { value: d.span }, sOrig: { value: new THREE.Vector2(...d.orig) }, sSpan: { value: d.span },
       shadowOn: { value: 0 }, skipRect: { value: NO_SKIP }, shadowTex: { value: T.white }, coverTex: { value: T.white }, coverR: { value: NO_COVER } });
+    const g = ctx.gfx;
+    if (HELD.recs) { /* (a restart in the same World: the tiles still current drawn again from their core objects) */
+      const same = HELD.T?.deref() === T && HELD.gfx === g;
+      for (const [w, h] of HELD.recs) {
+        const t = w.deref();
+        if (HELD.gfx !== g) continue; /* (another core: its objects went with it) */
+        if (!same || !t || T.tiles.get(T.key(t.i, t.j)) !== t || t.draw) { free(g, h); continue; } /* (replaced, or built again since: add() uploads it) */
+        const r = { ...h, mi: 0, out: null, vis: false, cov: undefined }; ctx.live.set(t, r); dress(ctx, r);
+      }
+      HELD.T = null; HELD.gfx = null; HELD.recs = null;
+    }
     for (const t of T.tiles.values()) add(ctx, t);
     ctx.sub = (t, on) => (on ? add(ctx, t) : drop(ctx, t)); T.onTile(ctx.sub);
   },
@@ -58,6 +75,11 @@ registerLayer({
   },
   dispose(ctx) {
     const S = ctx.T?.tileSubs, i = S ? S.indexOf(ctx.sub) : -1; if (i >= 0) S.splice(i, 1);
+    if (ctx.live && !ctx.W.disposed) { /* (the World kept: the next flight's layer draws these, HELD) */
+      const g = ctx.gfx, recs = [];
+      for (const [t, r] of ctx.live) { g.destroyDrawable(r.draw); g.destroyInstance(r.mi); ctx.kit.forget(r.mi); recs.push([new WeakRef(t), { mesh: r.mesh, alb: r.alb, nor: r.nor, mat: r.mat, box: r.box }]); }
+      ctx.live.clear(); HELD.T = new WeakRef(ctx.T); HELD.gfx = g; HELD.recs = recs;
+    }
     if (ctx.live) for (const t of [...ctx.live.keys()]) drop(ctx, t);
     ctx.kit?.release();
   },
@@ -84,10 +106,16 @@ function upload(ctx, t, r) {
   // a stand-in material: what terrainParams reads (userData.U), with the tile's maps as three textures it binds by id
   const U = ctx.U(d); U.albedoTex = { value: { coreId: r.alb } }; U.normTex = { value: { coreId: r.nor } };
   r.mat = { userData: { U }, emissive: null }; r.box = [x0, y0, z0, x1, y1, z1];
-  const out = groundPick('terrain_low_layout', terrainNeed(U, r.box)); if (out !== r.out || !r.mi) { if (r.mi) { const old = r.mi; kit.forget(old); Promise.resolve().then(() => g.destroyInstance(old)); } r.mi = g.createInstance(ctx.M[out]); r.out = out; } else kit.forget(r.mi);
+  dress(ctx, r);
+}
+// the tile's instance (the output its box needs) and drawable, over its mesh and maps in the core
+function dress(ctx, r) {
+  const g = ctx.gfx, kit = ctx.kit;
+  const out = groundPick('terrain_low_layout', terrainNeed(r.mat.userData.U, r.box)); if (out !== r.out || !r.mi) { if (r.mi) { const old = r.mi; kit.forget(old); Promise.resolve().then(() => g.destroyInstance(old)); } r.mi = g.createInstance(ctx.M[out]); r.out = out; } else kit.forget(r.mi);
   r.draw = g.createDrawable({ mesh: r.mesh, mi: r.mi, order: ORDER.ground, layers: BITS.world | BITS.ground, hidden: true }); r.vis = false;
 }
 function drop(ctx, t) {
   const r = ctx.live.get(t); if (!r) return; ctx.live.delete(t); t.draw = null;
-  const g = ctx.gfx; g.destroyDrawable(r.draw); g.destroyInstance(r.mi); g.destroyMesh(r.mesh); g.destroyTexture(r.alb); g.destroyTexture(r.nor); ctx.kit.forget(r.mi);
+  const g = ctx.gfx; g.destroyDrawable(r.draw); g.destroyInstance(r.mi); ctx.kit.forget(r.mi); free(g, r);
 }
+const free = (g, h) => { g.destroyMesh(h.mesh); g.destroyTexture(h.alb); g.destroyTexture(h.nor); };

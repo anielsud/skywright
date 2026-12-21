@@ -67,7 +67,12 @@ const ERR = { '-1': 'PACKET', '-2': 'RECORD', '-3': 'UNKNOWN_OP', '-4': 'UNSUPPO
    begun, for the report of a dead core (gfx.dead) */
 const TRAIL = 32;
 export class Packet {
-  constructor(bytes = 1 << 16) { this.buf = new ArrayBuffer(bytes); this.dv = new DataView(this.buf); this.u8 = new Uint8Array(this.buf); this.tag = ''; this.trailOp = new Uint16Array(TRAIL); this.trailTag = new Array(TRAIL).fill(''); this.nrec = 0; this.reset(); }
+  /* limit / onFull (readiness 3): a record begun once the packet holds more than `limit` bytes first hands what is
+     there to onFull (createGfx: sg_submit, the same records in the same order, applied before the rest of the frame's),
+     so neither this buffer nor the core's copy of it (gfx.js toHeap, in the wasm heap, which never shrinks) grows past
+     about limit + the largest record. Before, a flight's first frames grew both to 64 MiB, kept for the page's life.
+     peak: the largest packet finished */
+  constructor(bytes = 1 << 16) { this.base = bytes; this.buf = new ArrayBuffer(bytes); this.dv = new DataView(this.buf); this.u8 = new Uint8Array(this.buf); this.tag = ''; this.trailOp = new Uint16Array(TRAIL); this.trailTag = new Array(TRAIL).fill(''); this.nrec = 0; this.limit = Infinity; this.onFull = null; this.peak = 0; this.reset(); }
   reset() { this.at = 16; this.records = 0; this.rec = -1; return this; }
   get empty() { return this.records === 0; }
   ensure(n) {
@@ -76,7 +81,7 @@ export class Packet {
     const nb = new ArrayBuffer(cap); new Uint8Array(nb).set(this.u8.subarray(0, this.at));
     this.buf = nb; this.dv = new DataView(nb); this.u8 = new Uint8Array(nb);
   }
-  begin(op, flags = 0, payloadHint = 64) { if (this.rec >= 0) throw new Error('gfx: record begun inside another'); this.ensure(8 + payloadHint); const k = this.nrec++ % TRAIL; this.trailOp[k] = op; this.trailTag[k] = this.tag; this.dv.setUint16(this.at, op, true); this.dv.setUint16(this.at + 2, flags, true); this.rec = this.at; this.at += 8; return this; }
+  begin(op, flags = 0, payloadHint = 64) { if (this.rec >= 0) throw new Error('gfx: record begun inside another'); if (this.at > this.limit && this.onFull) this.onFull(); this.ensure(8 + payloadHint); const k = this.nrec++ % TRAIL; this.trailOp[k] = op; this.trailTag[k] = this.tag; this.dv.setUint16(this.at, op, true); this.dv.setUint16(this.at + 2, flags, true); this.rec = this.at; this.at += 8; return this; }
   end() { const size = this.at - this.rec - 8; this.dv.setUint32(this.rec + 4, size, true); this.records++; this.rec = -1; return this; }
   u8v(v) { this.ensure(1); this.dv.setUint8(this.at, v); this.at += 1; return this; }
   u16(v) { this.ensure(2); this.dv.setUint16(this.at, v, true); this.at += 2; return this; }
@@ -92,7 +97,9 @@ export class Packet {
   f32block(fa, offset, count) { this.ensure(4 * count); new Float32Array(this.buf, this.at, count).set(fa.subarray ? fa.subarray(offset, offset + count) : fa.slice(offset, offset + count)); this.at += 4 * count; return this; } /* (a plain array too: a throw here leaves the record open) */
   /* the trail, oldest first: [{ op: 'MESH_DATA', tag }] */
   trail() { const out = [], n = Math.min(this.nrec, TRAIL); for (let i = this.nrec - n; i < this.nrec; i++) { const k = i % TRAIL; out.push({ op: OP_NAME[this.trailOp[k]] || '0x' + this.trailOp[k].toString(16), tag: this.trailTag[k] }); } return out; }
-  finish() { this.dv.setUint32(0, MAGIC, true); this.dv.setUint16(4, VERSION, true); this.dv.setUint16(6, 0, true); this.dv.setUint32(8, this.at, true); this.dv.setUint32(12, this.records, true); return this.u8.subarray(0, this.at); }
+  /* after a packet that needed more than twice the limit (one big record): back to the starting size */
+  trim() { if (this.buf.byteLength > 2 * this.limit && this.at <= 16) { this.buf = new ArrayBuffer(this.base); this.dv = new DataView(this.buf); this.u8 = new Uint8Array(this.buf); } }
+  finish() { if (this.at > this.peak) this.peak = this.at; this.dv.setUint32(0, MAGIC, true); this.dv.setUint16(4, VERSION, true); this.dv.setUint16(6, 0, true); this.dv.setUint32(8, this.at, true); this.dv.setUint32(12, this.records, true); return this.u8.subarray(0, this.at); }
 }
 
 /* ---------------- handle bookkeeping ---------------- */
@@ -138,6 +145,9 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
   const miMaterial = new Map(); /* mi id -> material id (to resolve parameter names) */
   const instSet = new Map(), instanceLimit = { over: [] }; /* instance set id -> its drawable; sets refused for their size */
   const P = new Packet(1 << 20);
+  /* (readiness 3, Packet limit: the packet so far applied with sg_submit, with no event drain: the frame's send drains) */
+  P.limit = 4 << 20;
+  P.onFull = () => { if (dead || destroyed || P.empty) return; const bytes = P.finish(), at = toHeap(bytes); sent++; call(() => M._sg_submit(at, bytes.byteLength)); P.reset(); };
   const errors = [], events = [];
   const pushEvent = (e) => { events.push(e); if (events.length > 1000) events.shift(); if (onEvent) onEvent(e); };
   let destroyed = false, dead = null, lastStats = null, sent = 0;
@@ -160,6 +170,9 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     }
     M.HEAPU8.set(u8, stage); return stage;
   };
+  /* a stage grown past twice the packet limit (one big record) is given back to the module's allocator after its send:
+     the wasm heap keeps its size, but the next allocations reuse that memory rather than growing it further */
+  const unstage = () => { if (stageCap > 2 * P.limit) { M._free(stage); stage = 0; stageCap = 0; } };
   const drain = () => {
     for (;;) {
       const n = call(() => M._sg_events(evPtr, evCap)) >>> 0; if (!n || dead) break;
@@ -203,7 +216,7 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
       const at = bytes ? toHeap(bytes) : 0;
       sent++;
       return call(() => (bytes ? fn(at, bytes.byteLength) : fn(0, 0)));
-    } finally { P.reset(); if (!dead) drain(); }
+    } finally { P.reset(); P.trim(); unstage(); if (!dead) drain(); }
   };
   const paramId = (material, name) => {
     let m = params.get(material); if (!m) params.set(material, (m = new Map()));

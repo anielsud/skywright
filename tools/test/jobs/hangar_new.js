@@ -64,6 +64,38 @@ export async function inHangar() {
   return { ok: !fails.length, fails, detail: `${out.draws} draws (${out.env} for the building), held: ${JSON.stringify(out.held)}, ${out.builds} vehicle builds, placed ${out.placed}; pictures ${out.pics}; tunnel ${out.tunnel}; WebGL contexts ${(window.__glMade || []).length}` };
 }
 
+// The restart test in New mode (restart.js's memory checks, the canyon-lauterbrunnen job's in Classic): n Fly agains in
+// the running flight keep one World, and what listens to it (the layout's subscribers), the scene's children and the
+// core's layers stay as many; no layer failed, no core error. Counts only. Also keeps the World's prototype (not the World)
+// for jobs.py's reachability check in the hangar after it (Runtime.queryObjects).
+export async function restarts(n = 2) {
+  const s = S(), fails = [], snaps = [];
+  window.__jobWorldProto = Object.getPrototypeOf(s.F.world);
+  const take = () => { const F = s.F, L = s.gfx.core.layers.report(); return { world: F.world, subs: F.world.layout?.subs.length ?? 0, kids: F.scene.children.length, layers: Object.keys(L).length, failed: Object.entries(L).filter(([, v]) => v.failed).map(([k]) => k) }; };
+  snaps.push(take());
+  for (let k = 0; k < n; k++) {
+    const old = s.F; s.restartFlight();
+    for (let i = 0; i < 6000 && !(s.F && s.F !== old && s.F.t > 0.3 && !s.F.warm); i++) await frames(1);
+    if (!s.F || s.F === old) { fails.push(`Fly again ${k + 1} did not start`); break; }
+    s.F.world.finishLater?.(); await frames(3); snaps.push(take());
+  }
+  const row = (key) => snaps.map((q) => q[key]).join(' ');
+  if (!snaps.every((q) => q.world === snaps[0].world)) fails.push('a Fly again built a new World');
+  /* (from the first restart on, as restart.js memoryChecks: before it the flight still has what it did, its effects' and
+     break-up's meshes in the scene) */
+  const tail = snaps.slice(1);
+  for (const key of ['subs', 'kids', 'layers']) if (tail.some((q) => q[key] !== tail[0][key])) fails.push(`${key} changed over the restarts: ${row(key)}`);
+  const bad = [...new Set(snaps.flatMap((q) => q.failed))]; if (bad.length) fails.push('failed layers: ' + bad.join(', '));
+  if (s.gfx.core.errors.length) fails.push('core errors: ' + s.gfx.core.errors.slice(0, 3).map((e) => e.message).join('; '));
+  return { ok: !fails.length, fails, detail: `${snaps.length - 1} restarts: subs ${row('subs')}, scene children ${row('kids')}, layers ${row('layers')}` };
+}
+// back in the hangar after restarts(): nothing keeps that World (__sky.kept, the stream pool, flora: restart.js worldHolds);
+// jobs.py then counts the live Worlds itself after a forced collection
+export async function holds() {
+  const R = await import('../restart.js');
+  return { kept: !!S().kept, holds: await R.worldHolds() };
+}
+
 export async function back() {
   const fails = [], s = S();
   s.endFlight();
