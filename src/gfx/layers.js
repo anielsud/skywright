@@ -167,6 +167,7 @@ export class Layers {
     if (key !== this.key) { this.disposeAll(); this.key = key; if (key) this.createAll(globals); }
     if (this.held?.world.disposed) this.dropHeld(); /* (the held layers' World gone: back in the hangar, or another place) */
     const frame = { camera, globals, n: this.n++, draw };
+    if (this.globals && globals.tier && globals.tier !== this.globals.tier) this.globals = { ...this.globals, tier: globals.tier }; /* (the hangar's quality changed with its layers kept: outputs made from now on are warmed for the new tier) */
     if (this.sh) this.nightCheck(globals); /* (#642 Medium 2: above Low only) */
     if (this.pp) this.applyPost(globals);
     const P = this.gfx.packet;

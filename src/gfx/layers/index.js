@@ -46,3 +46,4 @@ import './tunnel.js'; // (#642 H1: tunnel.globals, tunnel-set, tunnel.model, tun
 import './vehicle.js'; // (#642 P6: F.ac.root, the player's vehicle)
 import './water.js'; // (#642 P5b: world.water)
 import './furniture.js'; // (#642: world.crowd.furn, the crowd's benches, hydrants and bins)
+import './hangarFx.js'; // (#642: the hangar's reflection, sun shafts and dust; the explosion's flash on the ground)

@@ -1366,6 +1366,15 @@
    "hash": "660195c0cbc906887320431507db1557b39898b7aafd5324e9c4fa12a10ed23d",
    "source": "gfx/materials/glow_quad_low.mat"
   },
+  "hangar_dust": {
+   "bytes": 6493,
+   "defines": {
+    "HX_DUST": 1,
+    "HX_SHAFT": 0
+   },
+   "hash": "90692662d67f96bfe85283f5fd4cb97a3d83c363e87922527ced5bb2f8a4728d",
+   "source": "gfx/materials/hangar_fx.mat"
+  },
   "hangar_flat_low": {
    "bytes": 8194,
    "defines": {
@@ -1376,6 +1385,15 @@
    },
    "hash": "f12fce2c5520943def81f63188004f013d5e37b4025d2bd7a7536fddb0a9d72b",
    "source": "gfx/materials/hangar_low.mat"
+  },
+  "hangar_floor_refl": {
+   "bytes": 7294,
+   "defines": {
+    "HX_DUST": 0,
+    "HX_SHAFT": 0
+   },
+   "hash": "958134af118275a6a395edc4289ec73d8da1c2b22443da818e3c03a7e168e9ee",
+   "source": "gfx/materials/hangar_fx.mat"
   },
   "hangar_low": {
    "bytes": 10795,
@@ -1409,6 +1427,15 @@
    },
    "hash": "a776862c33ca0f91a5f18b52f69d26af5cbb2d238074d7ee2f347e7f20f94b54",
    "source": "gfx/materials/hangar_low.mat"
+  },
+  "hangar_shaft": {
+   "bytes": 6996,
+   "defines": {
+    "HX_DUST": 0,
+    "HX_SHAFT": 1
+   },
+   "hash": "cec21c8d7d171d76af82c849f8998f12ca7c0a832abc38de1532334cd061ab9a",
+   "source": "gfx/materials/hangar_fx.mat"
   },
   "hangar_sky_low": {
    "bytes": 7023,
