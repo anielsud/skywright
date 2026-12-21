@@ -4,6 +4,30 @@ What state it is in, newest first; below that, the record of the port at Low (me
 matches, what does not and why, what the JavaScript round the core costs per frame, and the faults. Port notes per layer: [`layers/notes/`](layers/notes/); the guide:
 [`LAYERS.md`](LAYERS.md).
 
+## Ultra has what it was missing (#642, 2026-12-21)
+
+Everything Ultra had in Classic, and the holes at High, is drawn by the core now:
+
+- **Street furniture** (High, Ultra), the bridges' string of lights and cables, the lots' paving, the airfields' grass.
+- **The planet from high up**, every quality: from 14 km the land melts into one sheet (`sky_low_melt`, `layers/sky.js` `melt`):
+  no jagged sea, no square plate.
+- **The hangar** (High, Ultra; `layers/hangarFx.js`): the floor's reflection (blurred and muted, as polished concrete), light
+  shafts, dust. An explosion's flash.
+- **Screen effects** (layer `post.screen`, `core/post.inl`): ambient occlusion, sun shafts, a crash's shock wave, heat shimmer.
+  Auto sheds the first two before anything else. Their targets (25-30 MB) are freed while none is on.
+
+| 1080p, M1 Pro, NYC, Ultra | ms |
+|---|---|
+| ambient occlusion | 1.45 (barely visible: the first to question when High is defined) |
+| sun shafts | 1.2 |
+| shock wave | 1.1 |
+| heat shimmer | 1.1 |
+| all four | 1.9 |
+
+**Decided against**: terrain casting shadows (the mountains' shadow is baked). **Not checked**: any of it on the tablet, an NVIDIA or
+an integrated GPU; Auto's shedding of the effects in a real slow flight; the shock from a real crash (started by hand).
+**Next**: price each feature on the tablet and both desktops, then define Medium and High from the prices.
+
 ## Classic is gone (#642, 2026-12-21)
 
 The render core is the only renderer: every quality, every device. **"Classic" in these notes and in the layers' comments is the
@@ -353,7 +377,7 @@ large (several days).
 | 9b | **Filament's handle arena full at High** ("HandleAllocator arena is full, using slower system heap") | High, Ultra | every High NYC flight | slower (no visible fault) | small (`FILAMENT_OPENGL_HANDLE_ARENA_SIZE_IN_MB`, rebuild per gfx/build/) | the arena sized for High | gfx |
 | 10 | Post effects above Low: grain, SMAA (New: FXAA), CAS; Ultra's film split-tone (the shock, the shimmer, Ultra's occlusion and shafts: done, layer `post.screen`) | Medium+ | always | missing (cosmetic) | medium each | custom post materials, or decided against | gfx |
 | 11 | The explosion's flash light at Medium+ (`effects.js` PointLight) | Medium+ | every crash at Medium+ | missing | medium | a glow quad at the blast | gfx |
-| 12 | Reflections: the hangar's room reflections, mirror floor, shafts and dust (High, Ultra); glass and paint envLite (decided) | Medium+ | every desktop session | worse | large | M2 | gfx |
+| 12 | Reflections: the hangar's room reflections (its floor, shafts and dust: done); glass and paint envLite (decided) | Medium+ | every desktop session | worse | large | M2 | gfx |
 | 13 | AI and parked aircraft and boats on the old heavy vehicle programs; bikes' painted skins | all | every flight (cost) | worse (cost) | medium | the lean family for them | vehicles (parallel agent) |
 | 14 | Town levels | all | | | | | towns (parallel agent) |
 | 15 | Known before: no cabin night lamps; the pool does not light walls (a trade); the fighter HUD's strokes thinner; damaged buildings past 1 km | all | few | worse | small each | effects.md, vehicle.md | gfx |
