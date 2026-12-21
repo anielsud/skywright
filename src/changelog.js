@@ -2,6 +2,10 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.408.0', items: [
+    "The game uses a bit less memory while you fly.",
+    "If the graphics ever reset, the game now takes you back to the hangar instead of showing a black sky.",
+  ] },
   { v: '1.407.0', items: [
     "Long play sessions use much less memory, so the game is less likely to reload by itself.",
   ] },
