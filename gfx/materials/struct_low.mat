@@ -30,6 +30,9 @@
 //   struct_low_unlit  unlit, not tone mapped (STRUCT_UNLIT): the tubes' light strips (three's toneMapped false)
 //   struct_low_line   unlit, tone mapped, blended (STRUCT_LINE): 1-px lines, the landmark bridges' suspenders
 //                     (realLandmarks.js bridgeHangers: LineBasicMaterial, opacity 0.7): emis rgb the colour, albedo.a the opacity
+//   struct_low_cable  _vcol, blended (STRUCT_VCOL + STRUCT_CABLE): the bridges' cables above Low (bridgeDetail.js
+//                     cableMaterial): CUSTOM1.a is the rod's radius (m), not a metalness; each vertex pushed out along its
+//                     normal to at least 0.7 px from the axis, the alpha the share of that the rod really covers (vOut.a)
 //
 // INSTANCE RECORD (struct_low_inst; sampler `inst`, RGBA32F, 1 texel a record, 256 a row): (x, y, z, yaw) in the
 //   drawable's frame: the mesh turned by yaw about +y (three's setFromAxisAngle(up, yaw)), then moved to (x, y, z)
@@ -91,6 +94,16 @@ vertex {
 #else
         vec3 n = normalize(getWorldFromModelNormalMatrix() * getCustom0().xyz);
 #endif
+#if STRUCT_CABLE
+        float cov;
+        { /* (0.7 px at this depth, m: 2 tan(fov / 2) / viewport height x 0.7; the rod's surface moved out along its normal) */
+            float rad = getCustom1().a;
+            highp float depth = -(getViewFromWorldMatrix() * material.worldPosition).z;
+            highp float cw = max(rad, depth * 1.4 / (abs(getClipFromViewMatrix()[1][1]) * getResolution().y));
+            material.worldPosition.xyz += n * (cw - rad);
+            cov = rad / cw;
+        }
+#endif
         highp vec3 V = normalize(getWorldCameraPosition() - material.worldPosition.xyz);
         highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
         highp vec3 camU = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
@@ -103,7 +116,9 @@ vertex {
 #elif STRUCT_LINE
         material.vOut = vec4(srgbEncode(acesFilmic(em.rgb)) * fogT + fogI, 1.0);
 #else
+#if !STRUCT_CABLE
         if (dot(n, V) < 0.0) n = -n; /* (double-sided: the face the camera sees) */
+#endif
         vec3 la, ls; standardFactors(n, V, em.a, la, ls);
 #if STRUCT_TEX || STRUCT_DET
 #if STRUCT_TEX
@@ -116,7 +131,10 @@ vertex {
         material.vLa = vec4(al.rgb * (1.0 - al.a) * la, 0.0);
         material.vLs = vec4(ls + em.rgb, 0.0);
 #else
-#if STRUCT_VCOL
+#if STRUCT_CABLE
+        vec4 vc = getCustom1();
+        vec3 alb = al.rgb * vc.rgb;
+#elif STRUCT_VCOL
         vec4 vc = getCustom1();
         vec3 alb = al.rgb * vc.rgb * (1.0 - vc.a);
 #else
@@ -128,6 +146,9 @@ vertex {
         vec3 emc = em.rgb;
 #endif
         material.vOut = vec4(srgbEncode(acesFilmic(alb * la + ls + emc)) * fogT + fogI, 1.0);
+#if STRUCT_CABLE
+        material.vOut.a = cov;
+#endif
 #endif
 #endif
     }
@@ -147,6 +168,9 @@ fragment {
         t = vec3(0.55 + 0.9 * dot(t, vec3(0.333)));
 #endif
         material.baseColor = vec4(srgbEncode(acesFilmic(t * variable_vLa.rgb + variable_vLs.rgb)) * variable_vFogA.rgb + variable_vFogB.rgb, 1.0);
+#elif STRUCT_CABLE
+        float a = variable_vOut.a;
+        material.baseColor = vec4(variable_vOut.rgb * a, a);
 #elif STRUCT_LINE
         float a = materialParams.albedo.a;
         material.baseColor = vec4(variable_vOut.rgb * a, a); /* (three's NormalBlending, premultiplied: Filament's transparent) */

@@ -71,8 +71,10 @@ Parity: [`tools/test/parity_layers/people.py`](../../../../tools/test/parity_lay
   (neither the crowd layer nor the walker layer, which follows `F.walker` only, saw them): now one figure set per person
   down (the same `Figures` as the walker), made when they go down, dropped when they are back. Classic names each such
   group `walker` (its .name) in the owner list.
-- **Not ported:** street furniture
-  (Medium up), the cabin's night lamps on crew (`CABIN_LAMP`), Medium and above.
+- **Street furniture** (`world.crowd.furn`, [`furniture.js`](../furniture.js), High and Ultra): crowd.js's three
+  InstancedMeshes (benches, hydrants, bins) as one instanced `inst_std_low` drawable a kind (above Low its `_sh` twin).
+  The records go only after a gather (the mesh replaced, or its instanceMatrix version moved).
+- **Not ported:** the cabin's night lamps on crew (`CABIN_LAMP`), Medium and above.
 - **Who reads the crew's three objects, and New mode:** they all still exist, built and posed exactly as in Classic, so
   every reader works unchanged: the cabin light bake (`cabinLight.js`, bones' world positions and the crew attributes
   it writes, which the layer reads when it builds the figure), hangar picking (CPU raycasts on the part tree), tests
