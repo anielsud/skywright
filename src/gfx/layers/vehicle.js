@@ -324,7 +324,7 @@ export function makeInstance(ctx, m, own, mode, livMax) {
     const art = U.livArt?.value;
     if (art) g.setTexture(mi, 'livArt', coreTexture(ctx, art, own), samplerOf(art)); else g.setTexture(mi, 'livArt', V.white, SAMPLER.make());
     g.setParam(mi, 'liv', 'float4', [U.livN?.value ?? 0, art && art.flipY && !isData(art) ? 1 : 0, pre, 0]);
-  } else { g.setTexture(mi, 'livData', V.zero, SAMPLER.make({ min: 'nearest', mag: 'nearest' })); g.setTexture(mi, 'livArt', V.white, SAMPLER.make()); g.setParam(mi, 'liv', 'float4', [0, 0, pre, 0]); }
+  } else { g.setTexture(mi, 'livData', V.zero, SAMPLER.make({ min: 'nearest', mag: 'nearest' })); g.setTexture(mi, 'livArt', V.white, SAMPLER.make()); g.setParam(mi, 'liv', 'float4', [0, 0, pre, m.isMeshBasicMaterial ? 1 : 0]); } /* (w: a basic material, unlit: vehicle_low.mat VEH_ADD, #642 High looks) */
   g.setTexture(mi, 'parts', V.table?.id || V.zero, SAMPLER.make({ min: 'nearest', mag: 'nearest' }));
   const side = m.side, dbl = side === THREE.DoubleSide;
   /* (a BackSide part is a cabin's lining, vehicleParts.js heliIn / cabIn2 / capsuleIn: where interior.js cut the skin open the

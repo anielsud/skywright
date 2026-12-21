@@ -10,6 +10,8 @@
 //   vehicle_low_blend    blended parts (canopy glass, decals, alpha-mapped parts, nav lights): straight alpha, as
 //                        three's NormalBlending (premultiplied here: Filament's transparent mode)
 //   vehicle_low_add      (none: the nav lights are NormalBlending in Classic too; kept out)
+//   vehicle_low_add_l0   additive parts, no livery (the engines' flames, flame cores, glow discs, shock diamonds; #642 P9);
+//                        VEH_ADD (#642 High looks): a basic material (liv.w 1) unlit, its own colour, as three draws it
 //   vehicle_low_a        opaque, NO part table: one drawable per part (the batching measurement's option a)
 //   vehicle_low_clip     opaque, NO part table, with a clip plane (VEH_CLIP: clipP, a discard): only the gear struts
 //                        aircraft.js animateRetract clips (three's clippingPlanes), so every other part keeps early
@@ -55,7 +57,7 @@
 //   exposure, envLite) are the core's global slots (SG_GLOBALS 1, include/globals.glsl; gGlobals is bound by the core).
 //   fA (map, aoMap, bumpMap, roughnessMap) fB (emissiveMap, alphaMap, metalnessMap, livery layers)
 //   fC (grime k, cabin light, relief, heat) fD (nav light, skin uv1 scaling, clearcoat, 1 canopy glass / 2 decal)
-//   liv (layers, art flipped, premultiplied blending (One / OneMinusSrcAlpha), -)
+//   liv (layers, art flipped, premultiplied blending (One / OneMinusSrcAlpha), a basic material: unlit (VEH_ADD only))
 //   ch (map channels: map, ao, bump, rough as 0 = uv, 1 = uv1) ch2 (emissive, alpha, metalness channels; w 1: the
 //   emissive tinted by the vertex colour, liveDisplays.js tint)
 
@@ -349,6 +351,27 @@ fragment {
         if (fA.x > 0.5) diffuseColor *= texture(materialParams_map, fD.w > 1.5 ? u0 : tuv(materialParams.mapT, ch.x, u0, u1));
         diffuseColor.rgb *= variable_vCol.rgb;
         if (fB.y > 0.5) diffuseColor.a *= texture(materialParams_alphaMap, tuv(materialParams.alphaT, ch2.y, u0, u1)).g;
+#if VEH_ADD
+        /* (#642 High looks) a basic material (three's MeshBasicMaterial, liv.w 1: src/gfx/layers/vehicle.js makeInstance): the engines'
+           flames and flame cores, the shock diamonds. Unlit, its own colour, as three draws it (outgoingLight = the diffuse colour);
+           before, it was lit as a rough surface below, and showed pale, its colour divided by pi and shaded by the sun. Above Low its
+           glow twin (SG_HDR) blooms it as Classic's bloom does: Classic adds the additive layers up (the flame's two faces, its core,
+           the glow discs) before its threshold, which one fragment here cannot see, so the fragment's radiance is taken twice against
+           the threshold (Classic's 4 by day: only the core's blue-white passes, 2.5 at night: all of it) and its glow is 6 times
+           sgHdr's gain (chosen by looking at Classic Medium's afterburners at 12 and 22 h: 16 drew the glow discs as hard white blobs at night) */
+        if (materialParams.liv.w > 0.5) {
+#if SG_HDR
+            vec3 sgD = srgbEncode(acesFilmic(diffuseColor.rgb));
+            highp vec4 hh = G_HDR;
+            float hl = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)) * 2.0, hw = smoothstep(0.92, 0.99, max(sgD.r, max(sgD.g, sgD.b)));
+            vec3 ob = (sgD + diffuseColor.rgb * (hh.x * 6.0 * hw * smoothstep(hh.y, hh.y * 1.1, hl))) * fogT + fogI;
+#else
+            vec3 ob = finishColor(diffuseColor.rgb, fogT, fogI).rgb;
+#endif
+            material.baseColor = vec4(ob * diffuseColor.a, diffuseColor.a);
+            return;
+        }
+#endif
         vec2 aoUv = tuv(materialParams.aoT, ch.y, u0, u1);
         vec3 skinT = fA.y > 0.5 ? texture(materialParams_aoMap, aoUv).rgb : vec3(1.0);
         float grime = 0.0;

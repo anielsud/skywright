@@ -50,3 +50,47 @@ above" (the inventory) and "Medium content". Low makes none of it: no record, no
 
 - The glass's reflection: a candidate only (facade_lean_sheen, buildings.js `SHEEN`, a diagnostic), not adopted.
 - The painted awnings at High: Classic hides them within the 3D awnings' reach (uProf.w); New draws both.
+
+## High looks (#642 High looks)
+
+- **Shops you can see into** (`facade_lean_gf_r`, above Low only): the ground-floor pieces' output traces a shop room behind
+  each shop window, as Classic's facade program does (`src/buildings.js` BLD_INTERIOR), but one room a three-bay shop group (the
+  facade's shops: bays 3k-1 .. 3k+1) rather than one a bay: a back wall with shelves of goods (some shops), side walls, a tiled
+  or wooden floor, a ceiling with light panels, a counter in some, 1.4-2.3 bays deep, by the shop's group hash. The ray is
+  followed in the piece's own (bay, storey) units; the wall's frame comes from the pixel's derivatives of the world position
+  and uv (no variable, no texture read). By day the room's own light (Classic's shop: albedo x ao x uDay x 0.3, falling off
+  with depth), at night the unit's lamp with a fall-off from a row of lights (x 1.5, by looking at Classic High at 22 h); the
+  sky in a shop's pane at 0.45 of the other windows' (clear glass, not the bluish gloss). Only on a shop window's texels and
+  near: the vertex stage marks a shop's window kind in `vWin.g` (-2), the far blend (a bay under about 2 pixels) takes the
+  baked room again. Branch-free (selects): 341 -> 604 SPIR-V instructions, still one texture read.
+  - Weighed and not done: real box geometry behind the glass (the wall is one opaque quad with the glass painted on it: a box
+    behind it is hidden unless the wall is cut open round every pane, a build-side change in realCity / cityBuild); a shop-only
+    output (the composed half of a record is one drawable: splitting shops from the other ground floors needs a third range
+    per record and its draw; the ground-floor pieces are a few per cent of the screen and only above Low, desktops).
+- **Rooms vary by window** (`facade_lean_r`, `_p_r`, `_cut_r`): each window's bay is read mirrored on half of the windows (by a
+  hash of the bay and the building; `textureGrad` with the unmirrored uv's gradients, so the bay's edge is no seam) and its room
+  tinted warmer, cooler, greener or paler (+-10%): eight rooms a code instead of one, still one read. Near (not in the far
+  blend), a room is lit by its own daylight as Classic's rooms are (uDay x 0.5 of its texel, which holds the room's ao and
+  fall-off with depth), not by the sun on the wall outside, and the sky in its pane is at 0.6: at street level the rooms show
+  through as in Classic's views instead of dark bluish panes. 290 -> 335 instructions. No depth for the upper floors (a
+  parallax of the painted room would shift its frame with it). A shop is lit at night as a whole (its group's hash against the
+  lit share), as Classic's unit of a shop is its three bays.
+- **The ground cover receives the shadow at High and Ultra** (`flora.js` `COVER.recv`, a run-time switch per tier: the trees'
+  `veg_low` twin, already warmed): the cause of the faint tree shadows of #722 was LiSPSM's warp. Received, the tufts round the
+  camera are the nearest receivers, and with Filament's default near hint (1 m) the warp spent the map on the first metres:
+  the palms' shadows on the road beside the grass went faint and soft. High and Ultra now set `shadowNearHint` 20 m
+  (quality.js SHADOWS nearHint; 5 m was still faint, 20 and 60 m as crisp as with the cover unshaded; LiSPSM off left them soft
+  and banded a roof). Medium keeps the cover unshaded, as Classic's Medium.
+- **The engines' flames** (`vehicle_low_add_l0`, every tier: a correction): a three `MeshBasicMaterial` in the additive output
+  (liv.w 1: the flames, flame cores, glow discs and shock diamonds) is drawn unlit, its own colour, as three draws it; before
+  it was lit as a rough surface (its colour over pi, shaded by the sun), so the flames were faint red ghosts by day and nearly
+  invisible at night. Its glow twin takes the radiance twice against Classic's threshold (by day only the core's blue-white
+  passes) and glows at 6 x the glow gain; 16 drew the glow discs as hard white blobs at night.
+- **The runway at night**: Classic's runway round the aircraft is black at 22 h too (its night grade; 0 / 255 measured in both);
+  what made New's read blacker were the afterburners (invisible in New) and, above Low, the runway's and taxiways' lights:
+  Filament's FXAA (post-processing with Smooth edges) took their 1-2 pixel points for edges and smoothed them away, a third
+  of the bright pixels of the same frame with post-processing off, of Low and of Classic Medium. The lamp points are drawn
+  1.5 x their size while FXAA runs (quality.js `PTS`, set by Layers.applyPost; traffic.js lampParams, the airport's, the
+  roads' and the sites' lamp points); 1 at Low. Shadows on or off changed nothing at these poses (0.1-0.6 / 255). What still
+  differs: Classic's bloom round the flames and the landing lights is far wider and stronger than Filament's; its taxiway
+  edge lights' greens and blues read brighter.

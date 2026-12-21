@@ -40,6 +40,10 @@
 //   LEAN_ROOMS   (#642 Medium content: facade_lean_r, _p_r, _gf_r, _cut_r, above Low in their bases' place) a lit room shows the
 //                room baked into its window's texels above Low (src/gfx/layers/leanAtlas.js LEAN_ROOM): the lamp times the texel
 //                over the rooms' mean, near; the lamp alone far off and on the coated glass. Low's layers keep the dark room
+//                (#642 High looks) and per window: the bay read mirrored on half of them, the room tinted, near lit by its own
+//                daylight (not the wall's sun) under less of the sky; with LEAN_GF a shop's window traced as a shop room (interior
+//                mapping in the piece's bay / storey units, the frame from the pixel's derivatives: no read, no variable), lit as
+//                a whole at night
 //   LEAN_SHEEN   candidate (facade_lean_sheen, #642 Medium content): facade_lean_p with the coated glass's reflection by its
 //                reflected ray (the sky's gradient over the horizon and the sun's glint, from the global slots: no texture read)
 //   LEAN_CUT     the alpha test (facade_lean_cut): a geo with cut-out cells (src/buildings.js CUT_CELLS: frames, railings)
@@ -234,7 +238,12 @@ vertex {
 #if LEAN_WIN && !LEAN_GRAD && !LEAN_VFRES
         /* (the game: the window's radiance per pixel (the Fresnel of a big wall's corners interpolated read light at street level, #642
            facade lean adopt); a self-lit code's own colour from here, -1 otherwise) */
+#if LEAN_GF && LEAN_ROOMS
+        /* (#642 High looks: and in g a shop's window, -2: the shop drawn behind its glass, fragment) */
+        material.vWin = vec4(selfLit > 0.5 ? selfC : vec3(-1.0, -1.0 - shop, -1.0), occ);
+#else
         material.vWin = vec4(selfLit > 0.5 ? selfC : vec3(-1.0), occ);
+#endif
 #else
         material.vWin = vec4(G, occ);
 #endif
@@ -295,7 +304,20 @@ fragment {
 #else
         /* (#642 facade detail: a LOD bias of -0.5, half a level finer: mid-distance windows keep their rectangles and mullions, as
            Classic's capped gradients did, instead of the next level's rounder dots; the far blend's pf is from the derivatives) */
+#if LEAN_ROOMS
+#if LEAN_GF
         vec4 t = texture(materialParams_atlasA, vec3(muv, layer), -0.5);
+#else
+        /* (#642 High looks: above Low the rooms vary by window: a window's bay read mirrored on half of them (its room's sofa, picture
+           and curtains the other way round; the frame is symmetric), still one read, its gradients the unmirrored uv's (so the bay's
+           edge is no seam), half a level finer as above; and its room tinted (rmT, below)) */
+        float hv = fract(sin(dot(floor(muv) + vec2(variable_vLight.w * 41.3, layer * 0.53), vec2(12.9898, 78.233))) * 43758.5453);
+        vec2 muvM = vec2(mix(muv.x, 2.0 * floor(muv.x) + 1.0 - muv.x, step(0.5, hv)), muv.y);
+        vec4 t = textureGrad(materialParams_atlasA, vec3(muvM, layer), dFdx(muv) * 0.7071, dFdy(muv) * 0.7071);
+#endif
+#else
+        vec4 t = texture(materialParams_atlasA, vec3(muv, layer), -0.5);
+#endif
 #endif
         vec3 tint = variable_vTint.rgb;
 #if LEAN_GF
@@ -329,6 +351,23 @@ fragment {
 #endif
         float tw = mix(clamp(2.0 * t.a - 1.0, 0.0, 1.0), (fract(lw) - 0.005) / 0.99, pf) + glass * wm;
         vec3 alb = t.rgb * mix(vec3(1.0), tint, min(tw, 1.0));
+#if LEAN_ROOMS
+#if LEAN_GF
+#else
+        /* (#642 High looks: each window's room a little warmer, cooler, greener or paler, by its hash: with the mirror, eight rooms a
+           code instead of one; the coated glass and the far blend as before) */
+        float hq = fract(hv * 7.77);
+        vec3 rmT = mix(mix(vec3(1.06, 0.95, 0.84), vec3(0.9, 0.96, 1.08), step(0.25, hq)), mix(vec3(0.95, 1.04, 0.9), vec3(1.04, 1.02, 0.98), step(0.75, hq)), step(0.5, hq));
+        rmT = mix(vec3(1.0), rmT, wm * (1.0 - glass) * (1.0 - pf));
+        alb *= rmT;
+        /* (#642 High looks: near, a room is lit by its own daylight, as Classic's rooms are (alb x ao x uDay x 0.4: the texel holds
+           the room's ao and fall-off with depth, x LEAN_ROOM.k), not by the sun on the wall outside; the sky in its pane at 0.6, so
+           the room shows through as in Classic's street views. A self-lit code, the coated glass and the far blend as before) */
+        float rmK = wm * (1.0 - glass) * (1.0 - pf) * step(variable_vWin.r, -0.5);
+        vec3 rmD = t.rgb * rmT * (materialParams.lean.x * 0.5 * rmK);
+        alb = mix(alb, vec3(0.015), rmK);
+#endif
+#endif
         float var = 1.0;
 #if LEAN_DETAIL
         vec2 cell = floor(muv);
@@ -359,7 +398,73 @@ fragment {
             Gw = mix(Gp, Gw, step(-0.5, Gw.r));
         }
 #endif
+#if LEAN_GF && LEAN_ROOMS
+        /* (#642 High looks) a shop's window above Low: the shop behind its glass by interior mapping, as Classic's facade program
+           draws it (src/buildings.js BLD_INTERIOR), here one room a three-bay shop group (the facade's shops: bays 3k-1 .. 3k+1)
+           instead of a room a bay: its back wall with shelves of goods, the side walls, a tiled or wooden floor, the ceiling's light
+           panels and, in some, a counter, found along the view ray in the piece's own (bay, storey) coordinates, the wall's frame
+           from the pixel's derivatives (no variable, no texture read: the baked room texels are not read for it). Lit as Classic's
+           rooms: by day its own light falling off with depth (alb x ao x uDay x 0.3, Classic's shop), at night the lamp (below); the
+           sky in the pane a little under half the other windows' (a shop's clear glass). Only on a shop's window texels near (shK:
+           the far blend takes the baked room again), so every other pixel of the piece is drawn as before */
+        float shK = step(variable_vWin.g, -1.5) * (1.0 - pf) * step(0.5, wm);
+        vec3 shN = vec3(0.0), shD = vec3(0.0);
+        {
+            highp vec3 Pw = getWorldPosition(), dpx = dFdx(Pw), dpy = dFdy(Pw);
+            vec2 dux = dFdx(muv), duy = dFdy(muv);
+            float det = dux.x * duy.y - duy.x * dux.y; det = (2.0 * step(0.0, det) - 1.0) * max(abs(det), 1e-12);
+            highp vec3 Tu = (dpx * duy.y - dpy * dux.y) / det, Tv = (dpy * dux.x - dpx * duy.x) / det, Vr = Pw - getWorldCameraPosition();
+            float lu = max(length(Tu), 1e-3);
+            vec3 rd = vec3(dot(Vr, Tu) / max(dot(Tu, Tu), 1e-6), dot(Vr, Tv) / max(dot(Tv, Tv), 1e-6), min(dot(Vr, normalize(vertex_worldNormal)), -0.02 * length(Vr)) / lu);
+            vec2 sxy = step(0.0, rd.xy); rd.xy = (2.0 * sxy - 1.0) * max(abs(rd.xy), vec2(1e-5));
+            float sg = floor((b0 + 1.0) / 3.0), gx = muv.x - 3.0 * sg + 1.0, fy = clamp(muv.y, 0.0, 1.0);
+            float h2 = fract(hs * 3.71), h3 = fract(hs * 7.93), h4 = fract(hs * 13.37), zb = -(1.4 + 0.9 * h2);
+            float tx = (mix(-0.04, 3.04, sxy.x) - gx) / rd.x, ty = (sxy.y - fy) / rd.y, tz = zb / rd.z;
+            float tt = min(min(tx, ty), tz);
+            vec3 hp = vec3(gx, fy, 0.0) + rd * tt;
+            /* a counter (some shops): a box front 0.32 storeys high across the middle, a third of the way in */
+            float zc = zb * (0.3 + 0.15 * h4), tc = zc / rd.z; vec2 hc = vec2(gx, fy) + rd.xy * tc;
+            float isC = step(h3, 0.6) * step(tc, tt) * step(hc.y, 0.32) * step(0.35, hc.x) * step(hc.x, 2.65);
+            float isB = step(tz, min(tx, ty)), isF = (1.0 - isB) * step(ty, tx), isS = (1.0 - isB) * (1.0 - isF);
+            /* the shop's walls (cream, white, pale wood, a colour), its goods on the shelves, the floor */
+            vec3 wallC = mix(mix(vec3(0.86, 0.82, 0.72), vec3(0.92, 0.91, 0.88), step(0.3, h2)), mix(vec3(0.62, 0.46, 0.3), vec3(0.55, 0.68, 0.66), step(0.8, h2)), step(0.55, h2));
+            float hg = fract(sin(dot(floor(vec2(hp.x * 6.0, hp.y * 6.0)) + hs * 31.0, vec2(12.9898, 78.233))) * 43758.5453);
+            vec3 goods = wallC * 0.35 + 0.4 * vec3(fract(hg * 1.7), fract(hg * 7.3), fract(hg * 13.1));
+            float shelfY = step(0.1, hp.y) * step(hp.y, 0.62) * step(0.35, h3), board = step(fract(hp.y * 6.0), 0.1);
+            vec3 back = mix(wallC, mix(goods, vec3(0.3, 0.21, 0.14), board), shelfY * step(0.2, fract(hp.x * 6.0)) * step(0.4, hg + board));
+            vec3 flo = mix(mix(vec3(0.62, 0.6, 0.56), vec3(0.3, 0.29, 0.3), step(0.5, fract(floor(hp.x * 4.0) * 0.5 + floor(hp.z * 4.0) * 0.5))), vec3(0.42, 0.3, 0.2), step(0.5, h4));
+            vec3 cei = vec3(0.9) + vec3(0.6) * step(fract(hp.x * 1.5), 0.3) * step(0.4, fract(-hp.z * 1.2));
+            vec3 side = wallC * 0.85;
+            vec3 ra = isB * back + isF * mix(flo, cei, sxy.y) + isS * side;
+            float ao = 0.55 + 0.45 * (isB * smoothstep(0.0, 0.12, min(min(hp.y, 1.0 - hp.y), min(hp.x + 0.04, 3.04 - hp.x))) + isF * smoothstep(0.0, 0.25, hp.z - zb) + isS * smoothstep(0.0, 0.2, min(hp.y, 1.0 - hp.y)));
+            vec3 cc = mix(vec3(0.34, 0.22, 0.14), wallC * 0.7, step(0.5, h4));
+            ra = mix(ra, cc, isC); ao = mix(ao, 0.8 - 0.3 * step(0.28, hc.y), isC);
+            float dep = clamp(-mix(hp.z, zc, isC) / -zb, 0.0, 1.0);
+            /* the lamp's fall-off: a row of lights along the room's middle (Classic's 0.25 + 0.9 / (1 + 7 d^2), a room's lamp) */
+            vec3 lpv = vec3(clamp(mix(hp.x, hc.x, isC), 0.5, 2.5), 0.95, zb * 0.5) - mix(hp, vec3(hc, zc), isC);
+            float fall = 0.35 + 0.8 / (1.0 + 5.0 * dot(lpv, lpv));
+            shN = ra * ao * fall;
+            Gw = mix(Gw, Gw * 0.45, shK);
+            shD = wm * shK * ra * ao * (materialParams.lean.x * 0.3 * exp(-1.2 * dep));
+            alb = mix(alb, vec3(0.015), shK);
+        }
+#endif
+#if LEAN_ROOMS
+#if LEAN_GF
+#else
+        Gw *= mix(1.0, 0.6, rmK);
+#endif
+#endif
         vec3 emis = wm * Gw * var;
+#if LEAN_GF && LEAN_ROOMS
+        emis += shD;
+#endif
+#if LEAN_ROOMS
+#if LEAN_GF
+#else
+        emis += wm * rmD;
+#endif
+#endif
 #if LEAN_NIGHT
         /* lit rooms: a window is on when its hash is under the building's share; far off, the share itself */
         /* rooms span a flat (uw bays; an office floor's units 3-8 bays, by a hash of the floor), lit together; an office floor
@@ -383,8 +488,19 @@ fragment {
         /* (#642 Medium content: above Low a window's texels are its room, src/gfx/layers/leanAtlas.js LEAN_ROOM; a lit room shows
            it, the lamp times its picture (x 1.7, chosen by looking at the shops at dusk against Classic Medium), the
            lamp alone where a bay is under about 2 pixels (pf: the far blend) and on the coated glass, as before) */
+#if LEAN_GF
         vec3 roomL = mix(min(t.rgb * 1.7, vec3(1.2)), vec3(1.0), max(pf, glass));
+#else
+        vec3 roomL = mix(min(t.rgb * rmT * 1.7, vec3(1.2)), vec3(1.0), max(pf, glass));
+#endif
+#if LEAN_GF
+        /* (#642 High looks: a shop's window near, its room lit by its lamps, Classic's room light: alb x ao x lamp x fall-off x the
+           night factor, the shop at full strength) */
+        float onS = mix(step(fract(hs * 5.17), occ), occ, pfo); /* (a shop lit or not as a whole, by its group's hash: Classic's unit of a shop is its three bays) */
+        emis += wm * lamp * (roomL * (on * (ax - kq) * (0.7 + 0.3 * fract(h * 7.13)) * (1.0 + 0.6 * pfo)) * (1.0 - shK) + shN * (onS * materialParams.lean.z * shK));
+#else
         emis += wm * lamp * roomL * (on * (ax - kq) * (0.7 + 0.3 * fract(h * 7.13)) * (1.0 + 0.6 * pfo));
+#endif
 #else
         emis += wm * lamp * (on * (ax - kq) * (0.7 + 0.3 * fract(h * 7.13)) * (1.0 + 0.6 * pfo));
 #endif
