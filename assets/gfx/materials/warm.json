@@ -1920,6 +1920,20 @@
      "variants": [
       "plain"
      ]
+    },
+    {
+     "output": "struct_low_vcol",
+     "maps": [
+      "nyc"
+     ],
+     "tiers": [
+      "medium",
+      "high",
+      "ultra"
+     ],
+     "variants": [
+      "plain"
+     ]
     }
    ]
   },
@@ -2160,6 +2174,173 @@
      "needs": [
       "spot",
       "navnight"
+     ],
+     "variants": [
+      "plain"
+     ]
+    }
+   ]
+  },
+  "net.peers": {
+   "file": "src/gfx/layers/peers.js",
+   "outputs": [
+    {
+     "output": "vehicle_low",
+     "needs": [
+      "online"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "vehicle_low_blend",
+     "needs": [
+      "online"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "vehicle_low_a",
+     "needs": [
+      "online"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "vehicle_low_clip",
+     "needs": [
+      "online"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "vehicle_lamp_low",
+     "needs": [
+      "online"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "vehicle_low_l0",
+     "needs": [
+      "online"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "vehicle_low_l8",
+     "needs": [
+      "online"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "vehicle_low_blend_l0",
+     "needs": [
+      "online"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "vehicle_low_clip_l0",
+     "needs": [
+      "online"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "vehicle_low_add_l0",
+     "needs": [
+      "online"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "vehicle_lean_px",
+     "needs": [
+      "online"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "vehicle_lean_cc",
+     "needs": [
+      "online"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "vehicle_lean_skin",
+     "needs": [
+      "online"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "vehicle_lean_grime",
+     "needs": [
+      "online"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "vehicle_lean_e1",
+     "needs": [
+      "online"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "vehicle_lean_e2",
+     "needs": [
+      "online"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "vehicle_lean_e3",
+     "needs": [
+      "online"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "vehicle_lean_glass",
+     "needs": [
+      "online"
      ],
      "variants": [
       "plain"
@@ -3479,6 +3660,20 @@
     {
      "output": "vehicle_low_add_l0",
      "warm": false,
+     "variants": [
+      "plain"
+     ]
+    }
+   ]
+  },
+  "F.mission.group": {
+   "file": "src/gfx/layers/sites.js",
+   "outputs": [
+    {
+     "output": "struct_low",
+     "needs": [
+      "rings"
+     ],
      "variants": [
       "plain"
      ]

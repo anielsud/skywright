@@ -42,12 +42,20 @@ export function makeRenderer(canvas, opts) {
 // and onDead(report) is called once (main.js: Classic from the next start, the player told, the page restarted).
 export const CORE_CONTEXT = (antialias) => ({ alpha: false, antialias: !!antialias, depth: true, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
 export const core = {
-  gl: null, renderer: null, loop: null, ready: null, failed: null, stats: null, gpuMs: null, fence: null, dead: null, onDead: null,
+  gl: null, renderer: null, loop: null, ready: null, failed: null, stats: null, gpuMs: null, fence: null, dead: null, onDead: null, contextRestored: false, onContextRestored: null,
   init(canvas, opts = {}) {
     try { this.gl = canvas.getContext('webgl2', CORE_CONTEXT(opts.antialias)); } catch { this.gl = null; }
-    if (!this.gl) { this.failed = 'no WebGL 2 context'; this.ready = Promise.resolve(null); return; }
+    /* (a core that never started, #642 readiness: no context, the module or the wasm not loaded, sg_web_create refused.
+       Every frame would draw nothing, the hangar and every flight a blank canvas: a dead core, so main.js's onDead takes
+       the player to Classic as for a core that died in play) */
+    const noStart = (why) => { this.failed = why; console.error('render core: ' + why); this.died({ message: 'did not start: ' + why, frame: null, sends: 0, records: [], tag: '', at: Date.now() }); return null; };
+    if (!this.gl) { this.ready = Promise.resolve(noStart('no WebGL 2 context')); return; }
     this.ready = import('./coreLoop.js').then((m) => m.startCore(canvas, { antialias: !!opts.antialias, onDead: (d) => this.died(d) })).then((loop) => (this.loop = loop))
-      .catch((e) => { this.failed = String(e?.message || e); console.error('render core: ' + this.failed); return null; });
+      .catch((e) => noStart(String(e?.message || e)));
+    /* (#642 readiness: a restored context. The core cannot draw again on it (gfx/INTERFACE.md "Context loss"): Filament's
+       GL objects died with the old context. Lost and not restored, the page shows the browser's blank canvas until the
+       restore, as Classic does; restored, the core stays frozen, so onContextRestored (main.js) starts the game again) */
+    canvas.addEventListener('webglcontextrestored', () => { if (!this.dead) { this.contextRestored = true; try { this.onContextRestored?.(); } catch (e) { console.error('render core onContextRestored', e); } } }, false);
   },
   frame(camera, globals) {
     // (as three's render does first: the scene's and camera's world matrices brought up to date. The core needs them,

@@ -7,6 +7,12 @@
 //                        airport's shell (airportArea.js bldMesh / bldInstance: one material instance, the atlas through
 //                        the flight's kit); 'bridgeHangers' (every bridge's suspenders, one LineSegments, LineBasicMaterial
 //                        0x3a3c40 at 0.7) -> struct_low_line, 1-px lines as three's
+//   (#642 readiness) Medium up: 'bridge:<name>' (bridgeDetail.js: the four traced bridges, the same building material,
+//                        their detail levels by distance as draw ranges BridgeDetail.update sets: followed each frame)
+//                        -> building_low_ddn; 'bridgeCables' (their main cables, suspenders and stays: rods with vertex
+//                        colours in a program that widens each to a pixel and fades it by coverage) -> struct_low_vcol,
+//                        opaque and at their own radius (a far cable can thin out to broken dots where Classic's stays a
+//                        pixel wide). Before, New drew none of them above Low: the bridges were missing at Medium up
 // Built once at the flight's start (Landmarks is made with the city); per frame only the building material's values
 // (night, the atlas: bldParams, only changes go) and visibility when the group's or the layer's changes. The core culls
 // each by its box (DRAW_BOX).
@@ -16,11 +22,12 @@ import { bldMesh, bldInstance, bldParams, bldFrame } from './airportArea.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'world.towns.bridges': ['building_low_ddn', 'struct_low_line'],
+  'world.towns.bridges': ['building_low_ddn', 'struct_low_line', { output: 'struct_low_vcol', maps: ['nyc'], tiers: ['medium', 'high', 'ultra'] }],
 };
 
 export const ID = 'world.towns.bridges';
-const isBridge = (o) => /^bridgeLow:/.test(o.name || '') && o.isMesh;
+const isBridge = (o) => /^bridge(Low)?:/.test(o.name || '') && o.isMesh;
+const isCable = (o) => o.name === 'bridgeCables' && o.isMesh && !!o.geometry?.attributes.color;
 const boxW = (o) => { const g = o.geometry; g.boundingBox || g.computeBoundingBox(); const b = g.boundingBox.clone().applyMatrix4(o.matrixWorld); return [b.min.x - 1, b.min.y - 1, b.min.z - 1, b.max.x + 1, b.max.y + 1, b.max.z + 1]; };
 
 registerLayer({
@@ -29,7 +36,8 @@ registerLayer({
     const W = ctx.flight?.world, T = W?.towns, LM = T?.landmarks; if (!LM || !T.group) throw new Error('no landmarks');
     ctx.kit = kitFor(ctx).acquire();
     const g = ctx.gfx, objs = T.group.children.filter(isBridge), hang = T.group.children.find((o) => o.name === 'bridgeHangers' && o.isLineSegments);
-    const [mB, mL] = await Promise.all([objs.length ? ctx.material('building_low_ddn') : null, hang ? ctx.material('struct_low_line') : null]);
+    const cables = T.group.children.filter(isCable);
+    const [mB, mL, mC] = await Promise.all([objs.length ? ctx.material('building_low_ddn') : null, hang ? ctx.material('struct_low_line') : null, cables.length ? ctx.material('struct_low_vcol') : null]);
     const B = ctx.B = { T, items: [], vis: null, tris: 0, lines: 0 };
     T.group.updateMatrixWorld(true);
     if (objs.length) {
@@ -40,8 +48,19 @@ registerLayer({
         if (!o.material?._A) continue;
         let I = B.bld.get(o.material); if (!I) B.bld.set(o.material, (I = bldInstance(ctx, o.material, mB)));
         const { mesh, tris } = bldMesh(ctx, o.geometry), d = ctx.drawable({ mesh, mi: I.mi, transform: o.matrixWorld.elements });
-        g.drawBox(d, boxW(o), { cull: true }); B.items.push({ o, d }); B.tris += tris;
+        g.drawBox(d, boxW(o), { cull: true }); B.items.push({ o, d, dr: o.name.startsWith('bridge:') ? [-1, -1] : null, n: o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count }); B.tris += tris;
       }
+    }
+    for (const o of cables) { /* (position, its normal, colour and no metal: struct_low_vcol's layout, as sites.js structItem) */
+      const G = o.geometry, n = G.attributes.position.count, P = Float32Array.from(G.attributes.position.array), N = Float32Array.from(G.attributes.normal.array), C = G.attributes.color, V = new Float32Array(n * 4);
+      for (let i = 0; i < n; i++) { V[i * 4] = C.getX(i); V[i * 4 + 1] = C.getY(i); V[i * 4 + 2] = C.getZ(i); }
+      const ix = G.index.array instanceof Uint32Array || n > 65535 ? Uint32Array.from(G.index.array) : Uint16Array.from(G.index.array), cb = boxW(o);
+      const mesh = ctx.mesh({ vertexCount: n, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', indices: ix, buffers: [P, N, V],
+        attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }, { slot: 'custom0', type: 'f32x3', buffer: 1, offset: 0, stride: 12 }, { slot: 'custom1', type: 'f32x4', buffer: 2, offset: 0, stride: 16 }],
+        aabb: { center: [(cb[0] + cb[3]) / 2, (cb[1] + cb[4]) / 2, (cb[2] + cb[5]) / 2], half: [(cb[3] - cb[0]) / 2, (cb[4] - cb[1]) / 2, (cb[5] - cb[2]) / 2] } });
+      const mi = ctx.instance(mC); ctx.kit.set(mi, [['albedo', [1, 1, 1, 0]], ['emis', [0, 0, 0, 1]]]);
+      const d = ctx.drawable({ mesh, mi, transform: o.matrixWorld.elements }); g.drawBox(d, cb, { cull: true });
+      B.items.push({ o, d }); B.tris += ix.length / 3;
     }
     if (hang) {
       const P = hang.geometry.attributes.position, n = P.count, pos = P.array instanceof Float32Array ? P.array.subarray(0, n * 3) : Float32Array.from(P.array), ix = n > 65535 ? Uint32Array.from({ length: n }, (_, i) => i) : Uint16Array.from({ length: n }, (_, i) => i);
@@ -60,6 +79,10 @@ registerLayer({
     if (B.bld?.size) { for (const I of B.bld.values()) bldParams(ctx, I); bldFrame(ctx); }
     const on = ctx.on && B.T.group.visible !== false; /* (absolute every frame: a few drawables; Layers.show sets them all at once) */
     const ds = B.items.map((it) => it.d); if (ds.length) g.visibility(ds, on);
+    for (const it of B.items) if (it.dr) { /* (a traced bridge's detail level: BridgeDetail.update's draw range) */
+      const r = it.o.geometry.drawRange, a = r.start, c = Math.min(it.n - a, r.count === Infinity ? it.n : r.count);
+      if (a !== it.dr[0] || c !== it.dr[1]) { it.dr[0] = a; it.dr[1] = c; g.drawRange(it.d, a, c); }
+    }
   },
   dispose(ctx) { ctx.kit?.release(); },
 });
