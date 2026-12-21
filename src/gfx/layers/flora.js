@@ -120,6 +120,7 @@ registerLayer({
       D.push(st.d); V1.push(on && m.visible && st.n > 0 && !S.hide?.models);
       g.setParam(st.mi, 'wind', 'float4', [FOG.uTime.value, st.sway, fl.loCut.value, fl.band.value]);
     }
+    if (fl.cover?.P && S.leaf.done) cover(S, ctx, on && COVER.ctx?.on !== false, D, V1); /* (#642 Medium content: the ground cover, Medium up) */
     // ---- the impostors (only once the atlas is in: Classic's this.imp group is hidden until then)
     if (fl.captured && S.atlas) {
       impNear(S, ctx, on, camera);
@@ -130,6 +131,60 @@ registerLayer({
   },
   dispose(ctx) { const S = ctx.flora; if (S?.cap) dropCapture(S, ctx.gfx); },
 });
+
+/* ---- the ground cover (#642 Medium content; src/flora.js GroundCover, Medium up: none at Low, so nothing here then): its three
+   sets (grass tufts in clumps, meadow flowers or desert scrub, ferns under the trees), each an InstancedMesh the build side fills
+   with the tufts of the 16 m cells within GRASS.R of the camera (Medium 60 m, 16k tufts at most; High 110 m, 110k; Ultra 150 m,
+   240k), drawn with veg_low as the trees' "hi" models are (the foliage atlas, alpha-tested, lit as the ground, the light through
+   the leaves, the wind's flutter, its shadow twin where the flight has shadows): per set, its instances in drawables of at most
+   MAX_INSTANCES (one draw each, unculled in Classic), each in blocks of COVER_BLOCK records with their boxes (a few 16 m cells:
+   the core draws the blocks in view, INSTANCES_BLOCKS), rewritten when GroundCover rewrote them (its version: the camera crossed
+   a cell). Classic shrinks a tuft to nothing between 0.72 R and R; here veg_low's hand-off fades it out over the same band
+   (its dithered fade). Its tufts' own geometry: the crossed cards with white vertex colour and a wind weight by height
+   (veg_low's flutter: about Classic's 0.12 m a metre of height at the top) */
+export const COVER = { on: true, ctx: null }; const COVER_BLOCK = 256, COVER_WIND = 0.4;
+function coverMesh(S, ctx, geo) {
+  let m = S.gmesh.get(geo); if (m) return m;
+  const A = geo.attributes, n = A.position.count, P = A.position.array, col = new Float32Array(n * 3).fill(1), wind = new Float32Array(n);
+  for (let v = 0; v < n; v++) wind[v] = COVER_WIND * Math.max(0, P[v * 3 + 1]);
+  const idx = geo.index ? geo.index.array : Uint16Array.from({ length: n }, (_, i) => i), bb = geo.boundingBox || (geo.computeBoundingBox(), geo.boundingBox);
+  m = ctx.mesh({ vertexCount: n, indexCount: idx.length, indexType: 'u16',
+    attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, stride: 12 }, { slot: 'uv0', type: 'f32x2', buffer: 1, stride: 8 }, { slot: 'custom0', type: 'f32x3', buffer: 2, stride: 12 }, { slot: 'custom1', type: 'f32x3', buffer: 3, stride: 12 }, { slot: 'custom2', type: 'f32x1', buffer: 4, stride: 4 }],
+    buffers: [new Float32Array(P), new Float32Array(A.uv.array), new Float32Array(A.normal.array), col, wind], indices: Uint16Array.from(idx),
+    aabb: { center: [(bb.min.x + bb.max.x) / 2, (bb.min.y + bb.max.y) / 2, (bb.min.z + bb.max.z) / 2], half: [(bb.max.x - bb.min.x) / 2, (bb.max.y - bb.min.y) / 2, (bb.max.z - bb.min.z) / 2] } });
+  S.gmesh.set(geo, m); return m;
+}
+function cover(S, ctx, on, D, V1) {
+  const g = ctx.gfx, C = S.fl.cover, R = C.R.value, W = [FOG.uTime.value, 1, R, R * 0.28];
+  const T = (S.cover ||= { sets: [], tris: 0, n: 0 });
+  [C.grass, C.extra, C.fern].forEach((m, k) => {
+    let st = T.sets[k]; if (!st) st = T.sets[k] = { m, mesh: coverMesh(S, ctx, m.geometry), subs: [], ver: -1, n: 0, rec: null, tri: (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3 };
+    const ver = m.instanceMatrix.version, n = m.visible ? m.count : 0;
+    if (ver !== st.ver || n !== st.n) {
+      st.ver = ver; st.n = n; const np = Math.ceil(n / MAX_INSTANCES);
+      if (!st.rec || st.rec.length < n * VT * 4) st.rec = new Float32Array(Math.max(n, 1024) * VT * 4);
+      const e = m.instanceMatrix.array, c = m.instanceColor.array, r = st.rec;
+      for (let i = 0; i < n; i++) { const b = i * 16, o = i * VT * 4; r[o] = e[b + 12]; r[o + 1] = e[b + 13]; r[o + 2] = e[b + 14]; r[o + 3] = e[b + 5]; r[o + 4] = e[b]; r[o + 5] = e[b + 8]; r[o + 6] = c[i * 3]; r[o + 7] = c[i * 3 + 1]; r[o + 8] = c[i * 3 + 2]; }
+      while (st.subs.length < np) { const mi = mkMi(S, ctx, S.mats.veg_low, 'leaf'); st.subs.push({ mi, d: ctx.drawable({ mesh: st.mesh, mi, order: TREE_ORDER }), inst: 0, cap: 0, n: 0 }); }
+      st.subs.forEach((u, p) => {
+        const a = p * MAX_INSTANCES, cnt = Math.max(0, Math.min(MAX_INSTANCES, n - a));
+        if (cnt > u.cap) { if (u.inst) { g.destroyInstances(u.inst); ctx.own.instances.splice(ctx.own.instances.indexOf(u.inst), 1); } u.cap = Math.min(MAX_INSTANCES, Math.max(1024, Math.ceil(cnt * 1.25))); u.inst = ctx.instances({ drawable: u.d, mi: u.mi, capacity: u.cap, texels: VT, count: 0 }); u.n = 0; }
+        if (cnt > 0) {
+          const B = [], all = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+          for (let f = 0; f < cnt; f += COVER_BLOCK) { const bx = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], e2 = Math.min(cnt, f + COVER_BLOCK);
+            for (let w = a + f; w < a + e2; w++) { const o = w * VT * 4, h = Math.abs(r[o + 3]) * 1.3 + 0.3; for (let q = 0; q < 3; q++) { const x = r[o + q], lo = q === 1 ? x - 0.2 : x - h, hi = q === 1 ? x + h : x + h; if (lo < bx[q]) bx[q] = lo; if (hi > bx[q + 3]) bx[q + 3] = hi; } }
+            B.push({ first: f, count: e2 - f, box: bx }); for (let q = 0; q < 3; q++) { all[q] = Math.min(all[q], bx[q]); all[q + 3] = Math.max(all[q + 3], bx[q + 3]); } }
+          g.instanceBlocks(u.inst, B); g.instanceData(u.inst, 0, cnt, VT, r, a * VT * 4); g.instanceBounds(u.inst, box(all[0], all[1], all[2], all[3], all[4], all[5], 0)); S.uploads++; S.bytes += cnt * VT * 16;
+        }
+        if (u.inst && cnt !== u.n) { g.instanceCount(u.inst, cnt); u.n = cnt; }
+      });
+    }
+    for (const u of st.subs) { D.push(u.d); V1.push(on && COVER.on && u.n > 0); if (u.w0 !== W[0] || u.w2 !== W[2]) { g.setParam(u.mi, 'wind', 'float4', W); u.w0 = W[0]; u.w2 = W[2]; } }
+  });
+  T.n = T.sets.reduce((t, st) => t + st.n, 0); T.tris = T.sets.reduce((t, st) => t + st.n * st.tri, 0);
+}
+/* (its sub-layer: shown or not, parity.py and the diagnostics' name; the flora layer draws it) */
+registerLayer({ id: 'world.flora.cover', views: ['flight'], order: TREE_ORDER, bits: BITS.world, create(ctx) { COVER.ctx = ctx; }, dispose(ctx) { if (COVER.ctx === ctx) COVER.ctx = null; } });
 
 // ---- material instances: one per drawable (an instanced drawable needs its own); every sampler bound
 function mkMi(S, ctx, mat, kind) {
