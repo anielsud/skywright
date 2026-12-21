@@ -1381,6 +1381,22 @@ High from the air at low sun (the shadows' reach, above); High's canyon at 17.2 
 buildings across the street, New does not (cause not found).
 
 
+### Ultra ground: the city's lots paved, the shade's blue (#642 ultra ground, 2026-12-21)
+
+| Seen | Cause | Fix |
+|---|---|---|
+| lots, plazas and yards one flat colour in big facets | `cityPave` was one grey, a tone per 3 m square, no texture; each triangle has its own street's angle (mesh.js `ang`) and turns the pattern round the map's origin, so a fraction of a degree moved it by metres from one triangle to the next | `terrain_low_rot_pave*` (`TERRAIN_PAVE`): one read of an array of four pavings (`tex/lots_d.webp`, `lotPaving.js`), one per 32 x 24 m cell; the angles snapped (`snapAngles`) |
+| the same ground olive at 17.2 h | the photo's green test ran on the graded photo, whose white balance follows the hour: grey counted as green and the bare, blurred photo showed | the test on the raw photo |
+| the same ground blue at noon | the photo is divided by the game's own light (`satWB`), the paving was not: it showed the light's blue | the paving takes `satWB` too |
+| shaded walls and all shade blue at noon | the hemisphere's sky colour (0.39 0.63 1.15), then the environment's zenith in the walls' fill | above Low by tier: `skyTone.js` keeps `hemi` 0.4 and `env` 0.5 of their colour at the same luminance; the ground's and far canopy's white balance follow |
+| parks' clearings near white | the photo there is blurred and pale | where the land cover says park, three parts lawn and dirt to one of the photo |
+
+Ultra only (`quality.js` `GROUNDS`; pave also needs its tier in `layout.js` `OUTPUTS`). Run-time switch: `Layers.setGround({ pave, hemi, env })`
+(0, 1, 1: as before). Fragment instructions / reads against the lean output replaced: 234 / 4 (236 / 3), `_m` 380 / 7
+(382 / 6), `_s` 462 / 8 (464 / 7); the plain one has no branch. The array is about 22 MB of GPU memory. Not measured on the
+tablet. Left: the lots take no street-lamp light, so at night they are near black beside the lit pavement; flat roofs
+still take the uncorrected sky; the paving is chosen by a hash, not by what is there.
+
 ## Open faults (for someone to fix)
 
 - **Fixed here (#642 H1): every livery's decal art was missing in New** (the Kestrel's name and number, in flight too):
