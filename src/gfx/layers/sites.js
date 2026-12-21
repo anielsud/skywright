@@ -218,7 +218,8 @@ siteLayer('world.marina.group', (W) => W.marina?.group);
 export const LANDMARKS = 'world.towns.landmarks';
 siteLayer(LANDMARKS, (W) => W.towns?.group?.children.filter((o) => /^liberty/.test(o.name || '') || o.name === 'cableCars'));
 /* (#642 readiness: the Ring Race's twelve rings, missions.js RingRace: F.mission.group in the scene, plain lit tori
-   (struct_low), the next one pulsing (its emissive and scale every frame: live). A passed ring turns green and 30%
-   transparent in Classic; here it stays opaque (struct_low has no blend), green) */
+   (struct_low), the next one pulsing (its emissive and scale every frame: live). A passed ring turns green; missions.js
+   sets it 30% opaque and transparent, but on a program three compiled opaque (no needsUpdate: OPAQUE writes alpha 1), so
+   Classic draws it solid green too: opaque here as well (#642 readiness 2, looked at: readiness2/rings) */
 registerFacts((G, add) => add('rings', !!G.flight?.mission?.rings));
 siteLayer('F.mission.group', (W, F) => F?.mission?.group, undefined, true);

@@ -418,9 +418,10 @@ export class Layout {
   }
   show(c, level) {
     const d = c.d?.[level]; if (!d) return;
-    if (!this.drawn.has(c.k)) { // the mask (today's ground and roads not drawn there) and the skirts start with its first drawing
-      this.drawn.add(c.k); const i = (c.L.x0 - this.gx0) / this.size, j = (c.L.z0 - this.gz0) / this.size; if (i >= 0 && j >= 0 && i < this.gn && j < this.gn) { this.maskData[j * this.gn + i] = 255; this.maskVer++; this.coverRects.push([c.L.x0, c.L.z0, c.L.x0 + this.size, c.L.z0 + this.size]); } this.winSync(this.cam.x, this.cam.z); this.winBit(c, true);
-      this.skirtsFor(c, c.m[level]); }
+    /* (New mode in flight, #642 readiness 2: held by the core's draw side until what it draws there is drawable, the block
+       merged with it or the fine chunk's programs and textures in, src/gfx/layers/layout.js Sink.hold; before, today's
+       ground was cut away at once and the water showed through the hole for seconds while the block waited its merge) */
+    if (!this.drawn.has(c.k)) { if (!CLASSIC && this.sink?.hold && !this.eager()) this.sink.hold(c, level); else this.markDrawn(c, level); }
     if (!c.mesh) { c.mesh = new THREE.Group(); c.mesh.name = 'layout ' + c.L.ix + ',' + c.L.iz; } const home = c.cliff ? this.cliffGroup : this.group; if (c.mesh.parent !== home) home.add(c.mesh);
     for (const o of c.mesh.children) o.geometry.dispose(); c.mesh.clear();
     // the surface (ground, alleys, gravel, pavers); the carriageway, kerbs and pavements from the street ribbons below
@@ -442,6 +443,12 @@ export class Layout {
     /* (#521: a chunk turning fine in flight fades in from the coarse level's look) */
     if (level === 'fine' && this.fadeMake && !this.eager() && !STEP.on) { c.gf = 0; c.gfDir = 1; c.gfStep = -1; this.fading.add(c); this.fadeStep(c); } else { c.gf = 1; c.gfDir = 0; c.gfStep = FADE_N; this.fading.delete(c); }
     if (!CLASSIC) this.sink?.chunk(c, level); /* (New mode, #642 P3: drawn by the core, src/gfx/layers/layout.js; a coarse one with its block) */
+  }
+  /* a chunk's first drawing: the mask (today's ground and roads not drawn there) and the skirts start with it */
+  markDrawn(c, level) {
+    if (this.drawn.has(c.k)) return;
+    this.drawn.add(c.k); const i = (c.L.x0 - this.gx0) / this.size, j = (c.L.z0 - this.gz0) / this.size; if (i >= 0 && j >= 0 && i < this.gn && j < this.gn) { this.maskData[j * this.gn + i] = 255; this.maskVer++; this.coverRects.push([c.L.x0, c.L.z0, c.L.x0 + this.size, c.L.z0 + this.size]); } this.winSync(this.cam.x, this.cam.z); this.winBit(c, true);
+    this.skirtsFor(c, c.m[level]);
   }
   // (#521) the materials for a fading chunk's step s (0: the ground's look .. FADE_N: their own): one set a step, made once
   fadeSet(s) { let F = this.fadeSets[s]; if (F) return F; F = this.fadeMake({ value: s / FADE_N }); F.list = [this.mats.ground, F.alley, F.gravel, F.pavers, this.mats.ballast]; return (this.fadeSets[s] = F); }

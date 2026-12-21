@@ -409,6 +409,10 @@ registerLayer({
     if (ctx.R.lod?.gfx === ctx.gfx) ctx.R.lod = null; /* (realCity.js levels again till a next create) */
     for (const d of ctx.live) if (d.id) unmake(ctx, d);
     for (const d of ctx.R.draws) { d.id = 0; d.sent = -1; d.sentS = d.sentN = -1; } ctx.R.made = [...ctx.R.draws]; /* (a next flight on the same World: made again) */
+    /* (#642 readiness 2: the World gone, back to the hangar: no next flight can draw them, so the meshes go now. They were
+       kept till the next flight's create, ~150 MB of the core's mesh memory in the hangar after a flight at New York) */
+    if (ctx.flight?.world?.disposed && HELD.city === ctx.city) { const g = HELD.gfx, geos = HELD.city.core.geos; HELD.city = null;
+      Promise.resolve().then(() => { for (const geo of geos) if (geo.id) { g.destroyMesh(geo.id); geo.id = 0; } }); } /* (after every drawable on them, ctx's destroyed once this returns) */
   },
 });
 

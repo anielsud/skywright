@@ -21,6 +21,7 @@ export const OUTPUTS = {
   'F.sonic.vapour': [{ output: 'sonic_shell_low', needs: ['air'] }],
   'F.sonic.plasma': [{ output: 'sonic_plasma_low', needs: ['air'] }],
   'F.sonic.ringWarm': [{ output: 'sonic_ring_low', needs: ['air'] }],
+  'net.sonic': [{ output: 'sonic_shell_low', needs: ['online'] }, { output: 'sonic_plasma_low', needs: ['online'] }, { output: 'sonic_ring_low', needs: ['online'] }],
 };
 
 export const VAPOUR = 'F.sonic.vapour', PLASMA = 'F.sonic.plasma', RINGS = 'F.sonic.ringWarm';
@@ -75,9 +76,43 @@ const part = (id, make, live) => registerLayer({
 });
 const shellSh = (m) => { const u = m.material.uniforms; return [u.uI.value, u.uT.value, u.uPlasma.value, 0]; };
 const colOf = (m) => { const c = m.material.uniforms.uCol.value; return [c.r, c.g, c.b]; };
-part(VAPOUR, async (ctx, X) => [item(ctx, await ctx.material('sonic_shell_low'), meshOf(ctx, X.vapour.geometry), X.vapour.renderOrder)],
-  (X) => [[X.vapour, shown(X.vapour), shellSh(X.vapour), colOf(X.vapour)]]);
-part(PLASMA, async (ctx, X) => [item(ctx, await ctx.material('sonic_plasma_low'), meshOf(ctx, X.plasma.geometry), X.plasma.renderOrder)],
-  (X) => [[X.plasma, shown(X.plasma), shellSh(X.plasma), colOf(X.plasma)]]);
-part(RINGS, async (ctx, X) => { const mat = await ctx.material('sonic_ring_low'), rm = meshOf(ctx, X.ringWarm.geometry); return Array.from({ length: RING_MAX }, () => item(ctx, mat, rm, 2)); },
-  (X) => Array.from({ length: RING_MAX }, (_, k) => { const r = X.rings[k]; return [r?.m, !!r && r.t >= 0, r ? [0, 0, 0, r.m.material.uniforms.uA.value] : null, null]; }));
+const LIVE_V = (X) => [[X.vapour, shown(X.vapour), shellSh(X.vapour), colOf(X.vapour)]], LIVE_P = (X) => [[X.plasma, shown(X.plasma), shellSh(X.plasma), colOf(X.plasma)]];
+const LIVE_R = (X) => Array.from({ length: RING_MAX }, (_, k) => { const r = X.rings[k]; return [r?.m, !!r && r.t >= 0, r ? [0, 0, 0, r.m.material.uniforms.uA.value] : null, null]; });
+part(VAPOUR, async (ctx, X) => [item(ctx, await ctx.material('sonic_shell_low'), meshOf(ctx, X.vapour.geometry), X.vapour.renderOrder)], LIVE_V);
+part(PLASMA, async (ctx, X) => [item(ctx, await ctx.material('sonic_plasma_low'), meshOf(ctx, X.plasma.geometry), X.plasma.renderOrder)], LIVE_P);
+part(RINGS, async (ctx, X) => { const mat = await ctx.material('sonic_ring_low'), rm = meshOf(ctx, X.ringWarm.geometry); return Array.from({ length: RING_MAX }, () => item(ctx, mat, rm, 2)); }, LIVE_R);
+
+/* (#642 readiness 2) the other players' supersonic effects in multiplayer: remote.js gives each RemotePlane a SonicFX of its
+   own (its cone, sheath and booms from the peer's speed), drawn here as the player's above, a set of items per peer made
+   when it appears and destroyed when it goes; per frame, as above, only what is visible */
+export const PEER_SONIC = 'net.sonic';
+const rmOwn = (list, id) => { const i = list.indexOf(id); if (i >= 0) list.splice(i, 1); };
+function peerItems(ctx, X) {
+  const [mV, mP, mR] = ctx.M, meshes = [meshOf(ctx, X.vapour.geometry), meshOf(ctx, X.plasma.geometry), meshOf(ctx, X.ringWarm.geometry)];
+  return { meshes, groups: [[LIVE_V, [item(ctx, mV, meshes[0], X.vapour.renderOrder)]], [LIVE_P, [item(ctx, mP, meshes[1], X.plasma.renderOrder)]], [LIVE_R, Array.from({ length: RING_MAX }, () => item(ctx, mR, meshes[2], 2))]] };
+}
+function dropItems(ctx, e) {
+  const g = ctx.gfx, own = ctx.own;
+  for (const [, items] of e.groups) for (const it of items) { g.destroyDrawable(it.d); rmOwn(own.drawable, it.d); g.destroyInstance(it.mi); rmOwn(own.mi, it.mi); }
+  for (const m of e.meshes) { g.destroyMesh(m); rmOwn(own.mesh, m); }
+}
+registerLayer({
+  id: PEER_SONIC, views: ['flight'], order: ORDER.transparent, bits: BITS.world,
+  async create(ctx) { ctx.M = await Promise.all(['sonic_shell_low', 'sonic_plasma_low', 'sonic_ring_low'].map((n) => ctx.material(n))); ctx.P = new Map(); },
+  update(ctx) {
+    const g = ctx.gfx, now = new Set(); for (const p of ctx.flight?.net?.players?.values() || []) { const X = p.remote?.sonic; if (X?.vapour) now.add(X); }
+    for (const [X, e] of ctx.P) if (!now.has(X)) { dropItems(ctx, e); ctx.P.delete(X); }
+    const ds = [], vs = [], xs = [], M = [];
+    for (const X of now) {
+      let e = ctx.P.get(X); if (!e) ctx.P.set(X, (e = peerItems(ctx, X)));
+      for (const [live, items] of e.groups) live(X).forEach(([o, on, sh, col], k) => {
+        const it = items[k], v = ctx.on && on;
+        if (v) { pose(ctx, it, o, xs, M); put(ctx, it, sh, col); }
+        if (v !== it.vis) { ds.push(it.d); vs.push(v); it.vis = v; }
+      });
+    }
+    if (xs.length) g.xformList(xs, new Float32Array(M));
+    if (ds.length) g.visibility(ds, vs);
+  },
+  dispose(ctx) { ctx.P?.clear(); /* (all made through ctx: destroyed for it) */ },
+});

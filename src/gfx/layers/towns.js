@@ -172,7 +172,10 @@ registerLayer({
     if (on !== S.shown || nf !== S.nf) { S.shown = on; S.nf = nf; const ids = []; for (const s of S.live) { ids.push(s.d); if (s.dc) ids.push(s.dc); if (nf !== s.nf) boxes(ctx, s); } if (ids.length) g.visibility(ids, on); }
     S.ms += performance.now() - t0;
   },
-  dispose(ctx) { for (const s of ctx.S?.live || []) { s.d = 0; s.dc = 0; } }, /* (the drawables are ctx's, destroyed for it; the meshes stay: HELD) */
+  dispose(ctx) { for (const s of ctx.S?.live || []) { s.d = 0; s.dc = 0; } /* (the drawables are ctx's, destroyed for it; the meshes stay: HELD) */
+    /* (#642 readiness 2: the World gone, back to the hangar: its chunks' meshes go too, as the city's, buildings.js dispose) */
+    if (ctx.S && ctx.flight?.world?.disposed && HELD.T === ctx.S.T && HELD.chunks) { const g = HELD.gfx, cs = HELD.chunks; HELD.T = null; HELD.chunks = null;
+      Promise.resolve().then(() => { for (const ch of cs.values()) for (const s of ch.subs || []) if (s.mesh) g.destroyMesh(s.mesh); }); } }, /* (after ctx's drawables, destroyed for it once this returns: a mesh is destroyed after its users) */
 });
 
 /* a piece's draw boxes (the core's frustum test, Classic's view as far, near-first rank) and its tiles (DRAW_PARTS: the near
