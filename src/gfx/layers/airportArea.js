@@ -35,20 +35,21 @@ import { SAMPLER } from '../gfx.js';
 import { kitFor } from './groundKit.js';
 import { stdLayout, stdParams, whiteOf, indexOf, boxOf, Inst } from './traffic.js';
 import { quats, facHalves } from './buildings.js';
-import { setup as vehSetup, makeInstance, layout as vehLayout, indicesOf as vehIndices, frameParams } from './vehicle.js';
+import { setup as vehSetup, makeInstance, layout as vehLayout, indicesOf as vehIndices, frameParams, leanOther, levelPieces, leanShown } from './vehicle.js';
 import { BLD_U, FAC_UTEX, codeTable, DMG, DMG_SLOTS, DMG_HOLES } from '../../buildings.js';
 import { NCELL, NFAC } from '../../facades.js';
 import { CULL2 } from './pieces.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
-   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
+   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other); the vehicle_lean_*
+   outputs: the lean vehicle family's (#642 vehicles rest: the parked planes, the windsock's pole) */
 export const OUTPUTS = {
-  'world.airportLOD': ['building_low_ddn', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
-  'world.radar': ['inst_std_low', 'inst_std_low_mask', 'building_low_ddn', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
-  'world.beacon': ['inst_std_low', 'inst_std_low_mask', 'building_low_ddn', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
-  'world.sock': ['inst_std_low', 'inst_std_low_mask', 'building_low_ddn', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
-  'world.airfield.signs': ['inst_std_low', 'inst_std_low_mask', 'building_low_ddn', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
-  'airport.nameBoard': ['inst_std_low', 'inst_std_low_mask', 'building_low_ddn', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
-  'airport.fence': ['inst_std_low', 'inst_std_low_mask', 'building_low_ddn', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
+  'world.airportLOD': ['building_low_ddn', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }, 'vehicle_lean_px', 'vehicle_lean_cc', 'vehicle_lean_skin', 'vehicle_lean_grime', 'vehicle_lean_e1', 'vehicle_lean_e2', 'vehicle_lean_e3', 'vehicle_lean_glass', 'vehicle_lean_rmap', 'vehicle_lean_decal', 'vehicle_lean_unlit', 'vehicle_lean_skin_r', 'vehicle_lean_skin_w', 'vehicle_lean_grime_w', 'vehicle_lean_e1_w', 'vehicle_lean_e2_w', 'vehicle_lean_e3_w'],
+  'world.radar': ['inst_std_low', 'inst_std_low_mask', 'building_low_ddn', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }, 'vehicle_lean_px', 'vehicle_lean_cc', 'vehicle_lean_skin', 'vehicle_lean_grime', 'vehicle_lean_e1', 'vehicle_lean_e2', 'vehicle_lean_e3', 'vehicle_lean_glass', 'vehicle_lean_rmap', 'vehicle_lean_decal', 'vehicle_lean_unlit', 'vehicle_lean_skin_r', 'vehicle_lean_skin_w', 'vehicle_lean_grime_w', 'vehicle_lean_e1_w', 'vehicle_lean_e2_w', 'vehicle_lean_e3_w'],
+  'world.beacon': ['inst_std_low', 'inst_std_low_mask', 'building_low_ddn', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }, 'vehicle_lean_px', 'vehicle_lean_cc', 'vehicle_lean_skin', 'vehicle_lean_grime', 'vehicle_lean_e1', 'vehicle_lean_e2', 'vehicle_lean_e3', 'vehicle_lean_glass', 'vehicle_lean_rmap', 'vehicle_lean_decal', 'vehicle_lean_unlit', 'vehicle_lean_skin_r', 'vehicle_lean_skin_w', 'vehicle_lean_grime_w', 'vehicle_lean_e1_w', 'vehicle_lean_e2_w', 'vehicle_lean_e3_w'],
+  'world.sock': ['inst_std_low', 'inst_std_low_mask', 'building_low_ddn', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }, 'vehicle_lean_px', 'vehicle_lean_cc', 'vehicle_lean_skin', 'vehicle_lean_grime', 'vehicle_lean_e1', 'vehicle_lean_e2', 'vehicle_lean_e3', 'vehicle_lean_glass', 'vehicle_lean_rmap', 'vehicle_lean_decal', 'vehicle_lean_unlit', 'vehicle_lean_skin_r', 'vehicle_lean_skin_w', 'vehicle_lean_grime_w', 'vehicle_lean_e1_w', 'vehicle_lean_e2_w', 'vehicle_lean_e3_w'],
+  'world.airfield.signs': ['inst_std_low', 'inst_std_low_mask', 'building_low_ddn', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }, 'vehicle_lean_px', 'vehicle_lean_cc', 'vehicle_lean_skin', 'vehicle_lean_grime', 'vehicle_lean_e1', 'vehicle_lean_e2', 'vehicle_lean_e3', 'vehicle_lean_glass', 'vehicle_lean_rmap', 'vehicle_lean_decal', 'vehicle_lean_unlit', 'vehicle_lean_skin_r', 'vehicle_lean_skin_w', 'vehicle_lean_grime_w', 'vehicle_lean_e1_w', 'vehicle_lean_e2_w', 'vehicle_lean_e3_w'],
+  'airport.nameBoard': ['inst_std_low', 'inst_std_low_mask', 'building_low_ddn', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }, 'vehicle_lean_px', 'vehicle_lean_cc', 'vehicle_lean_skin', 'vehicle_lean_grime', 'vehicle_lean_e1', 'vehicle_lean_e2', 'vehicle_lean_e3', 'vehicle_lean_glass', 'vehicle_lean_rmap', 'vehicle_lean_decal', 'vehicle_lean_unlit', 'vehicle_lean_skin_r', 'vehicle_lean_skin_w', 'vehicle_lean_grime_w', 'vehicle_lean_e1_w', 'vehicle_lean_e2_w', 'vehicle_lean_e3_w'],
+  'airport.fence': ['inst_std_low', 'inst_std_low_mask', 'building_low_ddn', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }, 'vehicle_lean_px', 'vehicle_lean_cc', 'vehicle_lean_skin', 'vehicle_lean_grime', 'vehicle_lean_e1', 'vehicle_lean_e2', 'vehicle_lean_e3', 'vehicle_lean_glass', 'vehicle_lean_rmap', 'vehicle_lean_decal', 'vehicle_lean_unlit', 'vehicle_lean_skin_r', 'vehicle_lean_skin_w', 'vehicle_lean_grime_w', 'vehicle_lean_e1_w', 'vehicle_lean_e2_w', 'vehicle_lean_e3_w'],
 };
 
 export const LOD = 'world.airportLOD', RADAR = 'world.radar', BEACON = 'world.beacon', SOCK = 'world.sock', SIGNS = 'world.airfield.signs', BOARD = 'airport.nameBoard', FENCE = 'airport.fence';
@@ -114,6 +115,13 @@ function vis(ds, vs, it, v) { ds.push(it.d); vs.push(v); it.sent = v; }
 // the planes in view, neighbours joined; before, a batch round the apron ran every plane's vertices (islands from the
 // air: 45k of the parked planes' 67k triangles outside the frustum, vertcount.py)
 export const PARKED_PIECES = { on: CULL2.on };
+/* #642 vehicles rest: the parked planes on the lean family (vehicle.js leanOther: the paint baked once, they are never
+   repainted), each plane a piece with two levels by the core's distance from its box where its mesh allows a simplified
+   one (traffic.js's merged parked meshes are unindexed: none today): the full mesh within near m, each
+   part simplified to within err m beyond (err / near: 5e-4, under half a 1,021-pixel-high frame's pixel at 60 degrees,
+   as the chase view's level); past PARKED_FAR (800 m from the apron's middle, as Classic) the stand-ins, as before.
+   on: false, today's programs (a diagnostics switch) */
+export const PARKED_LV = { on: true, err: 0.05, near: 100 };
 function parkedBuild(ctx, objs) {
   const g = ctx.gfx, own = new Set(), items = [], rows = [];
   const M = new THREE.Matrix4(), P = new THREE.Matrix4(), box = new THREE.Box3(), b = new THREE.Box3();
@@ -134,6 +142,11 @@ function parkedBuild(ctx, objs) {
       G.boundingBox || G.computeBoundingBox(); bb.union(box.copy(G.boundingBox).applyMatrix4(o.matrixWorld));
     }
     if (!ranges.length) continue;
+    if (!boxes.length) boxes.push([bb.min.x - 0.05, bb.min.y - 0.05, bb.min.z - 0.05, bb.max.x + 0.05, bb.max.y + 0.05, bb.max.z + 0.05]);
+    { const c = bb.getCenter(new THREE.Vector3()), h = bb.getSize(new THREE.Vector3()).multiplyScalar(0.5), aabb = { center: [c.x, c.y, c.z], half: [h.x + 0.05, h.y + 0.05, h.z + 0.05] };
+      const rs = ranges.map((r) => rows[r.part]);
+      const R = PARKED_LV.on ? leanOther(ctx, own, o.material, G, ranges, { lodErr: PARKED_LV.err, scales: rs.map((m) => m.getMaxScaleOnAxis()), skinM: rs.map((m) => m.elements.slice()), aabb, mode: 'b' }) : null;
+      if (R) { if (PARKED_PIECES.on) levelPieces(ctx, R, boxes, PARKED_LV.near); items.push({ o, R, tris: R.tris, lodTris: R.lodTris, bytes: R.bytes, sent: null, kind: 'parked', lean: R.kind }); continue; } }
     const I = makeInstance(ctx, o.material, own, 'b');
     const lay = vehLayout(G, ranges, { partK: I.partK, liv: I.f.livery }), ix = vehIndices(G, ranges, lay.n);
     const c = bb.getCenter(new THREE.Vector3()), h = bb.getSize(new THREE.Vector3()).multiplyScalar(0.5);
@@ -150,7 +163,7 @@ function parkedBuild(ctx, objs) {
   const n = rows.length, h = Math.max(1, Math.ceil(n / PER_ROW)), w = Math.max(1, Math.min(n, PER_ROW)) * REC, T = new Float32Array(w * h * 4);
   rows.forEach((m, p) => T.set(m.elements, ((p % PER_ROW) * REC + Math.floor(p / PER_ROW) * w) * 4));
   const table = ctx.texture({ width: w, height: h, format: 'rgba32f' }); g.textureData(table, T, { width: w, height: h });
-  for (const it of items) { g.setTexture(it.I.mi, 'parts', table, NEAREST()); frameParams(ctx, it.I); }
+  for (const it of items) { for (const x of it.R ? it.R.Is : [it.I]) g.setTexture(x.mi, 'parts', table, NEAREST()); if (it.I) frameParams(ctx, it.I); if (it.R?.fall) frameParams(ctx, it.R.fall.I); }
   return { items, rows: n, bytes: T.byteLength };
 }
 /* (#642: the airport's buildings are drawn lean at every tier: buildingMaterial gives every building material its atlas
@@ -168,7 +181,7 @@ registerLayer({
   async create(ctx) {
     const W = ctx.flight?.world, lod = W?.airportLOD; if (!lod) throw new Error('no airport');
     ctx.kit = kitFor(ctx).acquire();
-    const [mat] = await Promise.all([ctx.material('building_low_ddn'), vehSetup(ctx)]);
+    const [mat] = await Promise.all([ctx.material('building_low_ddn'), vehSetup(ctx, true, false)]);
     ctx.L = { W, lod, mat, items: [], parked: null, ms: 0, frames: 0, n: 0 };
     lod.updateMatrixWorld(true);
     const shell = lod.near.children.find((o) => o.isMesh && o.material === W.airportMat), far = lod.far.children.find((o) => o.name === 'airport far');
@@ -189,9 +202,9 @@ registerLayer({
     }
     if (L.bldMi) bldParams(ctx, L.bldMi); bldFrame(ctx);
     const ds = [], vs = [], on = ctx.on && shown(W.group);
-    for (const it of L.items) vis(ds, vs, it, on && shown(it.o) && it.o.material.visible !== false);
+    for (const it of L.items) { const v = on && shown(it.o) && it.o.material.visible !== false; if (it.R) { const sh = leanShown(it.R, v); it.R.ps.forEach((p, k) => { ds.push(p.d); vs.push(sh[k]); }); it.sent = v; } else vis(ds, vs, it, v); }
     if (ds.length) g.visibility(ds, vs);
-    if ((L.n++ & 15) === 0) for (const it of L.items) if (it.I && it.sent) frameParams(ctx, it.I); /* (the planes' patches' uniforms: cabin sun, heat; slow, sent when changed) */
+    if ((L.n++ & 15) === 0) for (const it of L.items) { const I = it.I || it.R?.fall?.I; if (I && it.sent) frameParams(ctx, I); } /* (the planes' patches' uniforms: cabin sun, heat; slow, sent when changed) */
     L.ms += performance.now() - t0; L.frames++;
   },
   dispose(ctx) { ctx.kit?.release(); },
@@ -211,20 +224,26 @@ export function stdItem(ctx, o, m) {
 // a three mesh drawn with vehicle_low_a (vehicle.js's harvest: no part table, the transform its matrixWorld)
 export function vehItem(ctx, o) {
   const g = o.geometry, n = g.attributes.position.count, r = [{ part: 0, vs: 0, vc: n, is: 0, ic: g.index ? g.index.count : n }];
+  o.updateMatrixWorld();
+  /* (#642 vehicles rest: on the lean family where it can be: one identity row for its part table, the transform its matrixWorld) */
+  const R = leanOther(ctx, (ctx.own2 ||= new Set()), o.material, g, r, { dr: { transform: o.matrixWorld.elements }, aabb: boxOf(g), skinM: [o.matrixWorld.elements], mode: 'a' });
+  if (R) { for (const x of R.L.Is) ctx.gfx.setTexture(x.mi, 'parts', identityRow(ctx), NEAREST()); if (R.fall) frameParams(ctx, R.fall.I); return { o, R, I: R.fall?.I || null, d: R.ps[0].d, ds: R.ps.map((p) => p.d), tris: R.tris, sent: null, m: o.matrixWorld.elements.slice() }; }
   const I = makeInstance(ctx, o.material, (ctx.own2 ||= new Set()), 'a'), lay = vehLayout(g, r, { partK: I.partK, liv: I.f.livery }), ix = vehIndices(g, r, n);
   const mesh = ctx.mesh({ vertexCount: n, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', attributes: lay.attributes, buffers: lay.buffers, indices: ix, aabb: boxOf(g) });
   o.updateMatrixWorld(); frameParams(ctx, I);
   return { o, d: ctx.drawable({ mesh, mi: I.mi, transform: o.matrixWorld.elements }), I, tris: ix.length / 3, sent: null, m: o.matrixWorld.elements.slice() };
 }
+function identityRow(ctx) { return (ctx.idRow ||= (() => { const t = ctx.texture({ width: REC, height: 1, format: 'rgba32f' }); ctx.gfx.textureData(t, IDENT, { width: REC, height: 1 }); return t; })()); }
 // per frame: the transform when the object moved, the material's values (std), visibility when it changed
 function smallUpdate(ctx) {
   const S = ctx.S, g = ctx.gfx, t0 = performance.now(), ds = [], vs = [], xs = [], M = [];
   for (const it of S.items) {
     const o = it.o, e = o.matrixWorld.elements;
     let moved = false; for (let k = 0; k < 16; k++) if (e[k] !== it.m[k]) { moved = true; break; }
-    if (moved) { for (let k = 0; k < 16; k++) it.m[k] = e[k]; xs.push(it.d); M.push(...e); }
+    if (moved) { for (let k = 0; k < 16; k++) it.m[k] = e[k]; for (const d of it.ds || [it.d]) { xs.push(d); M.push(...e); } }
     if (it.std) stdParams(ctx.kit, it.mi, o.material, ctx.white); else if (it.bld) bldParams(ctx, it.bld);
-    vis(ds, vs, it, ctx.on && shown(o) && o.material.visible !== false);
+    const v = ctx.on && shown(o) && o.material.visible !== false;
+    if (it.R) { const sh = leanShown(it.R, v); it.R.ps.forEach((p, k) => { ds.push(p.d); vs.push(sh[k]); }); it.sent = v; } else vis(ds, vs, it, v);
   }
   if (S.bld) bldFrame(ctx);
   if (xs.length) g.xformList(xs, new Float32Array(M));
@@ -239,7 +258,7 @@ const small = (id, pick, order = ORDER.world) => registerLayer({
     ctx.kit = kitFor(ctx).acquire(); ctx.white = whiteOf(ctx);
     const list = pick(W).filter(([o, k]) => o?.geometry?.attributes.position?.count && (k !== 'bld' || leanOk(o))), kinds = new Set(list.map(([, k]) => k));
     const mats = {};
-    for (const k of kinds) mats[k] = k === 'veh' ? await vehSetup(ctx) : await ctx.material({ std: 'inst_std_low', mask: 'inst_std_low_mask', bld: 'building_low_ddn' }[k]);
+    for (const k of kinds) mats[k] = k === 'veh' ? await vehSetup(ctx, true, false) : await ctx.material({ std: 'inst_std_low', mask: 'inst_std_low_mask', bld: 'building_low_ddn' }[k]);
     ctx.S = { W, items: [], ms: 0, frames: 0, moved: 0 };
     for (const [o, k] of list) {
       if (k === 'veh') ctx.S.items.push(vehItem(ctx, o));
@@ -267,7 +286,8 @@ small(FENCE, (W) => [[groundMesh(W, 'perimeter fence'), 'mask']]);
 export function airportAreaStats(layers) {
   const out = {};
   const L = layers?.live?.get(LOD)?.ctx.L;
-  if (L) { const by = {}; for (const it of L.items) { const k = it.kind, s = (by[k] ||= { drawables: 0, shown: 0, tris: 0 }); s.drawables++; if (it.sent) { s.shown++; s.tris += it.tris; } }
+  if (L) { const by = {}; for (const it of L.items) { const k = it.kind, s = (by[k] ||= { drawables: 0, shown: 0, tris: 0, lean: 0, leanBytes: 0, lodTris: 0, kinds: {} }); s.drawables++; if (it.sent) { s.shown++; s.tris += it.tris; }
+      if (it.R) { s.lean++; s.leanBytes += it.bytes; s.lodTris += it.lodTris; for (const p of it.R.ps) s.kinds[p.I.kind || 'fallback'] = (s.kinds[p.I.kind || 'fallback'] || 0) + 1; } }
     out[LOD] = { msPerFrame: L.frames ? L.ms / L.frames : 0, parts: by, parkedRows: L.parkedRows, tableBytes: L.tableBytes, isFar: L.lod.isFar, parkedFar: L.W.parkedLOD?.isFar }; }
   for (const id of [RADAR, BEACON, SOCK, SIGNS, BOARD, FENCE]) {
     const S = layers?.live?.get(id)?.ctx.S; if (!S) continue;

@@ -455,6 +455,11 @@ typedef struct SgDrawBox { uint32_t drawable; uint32_t flags; float min[3]; floa
 #define SG_PARTS_FAR 2u
 #define SG_PARTS_WITHIN 4u
 #define SG_PARTS_BEYOND 8u
+/* SG_PARTS_LEVELS (bit 4, #642 vehicles rest: the towns' far walls) with SG_PARTS_CULL or SG_PARTS_FAR (not WITHIN /
+   BEYOND): a float follows the header, the level distance lv; each part's count carries its level in its top two bits (0
+   at any distance, 1 only while the camera is within lv m of its box, 2 only at lv or more): one drawable's index holds
+   the triangles both levels share and each level's own, ranked near split and cull pieces alike */
+#define SG_PARTS_LEVELS 16u
 typedef struct SgDrawParts { uint32_t drawable; uint32_t count; float near; uint32_t flags; } SgDrawParts; /* 16 bytes, then count x SgDrawPart */
 typedef struct SgDrawPart { uint32_t offset; uint32_t count; float min[3]; float max[3]; } SgDrawPart; /* 32 bytes */
 /* Occlusion culling of the city's buildings (#642, draw-side CPU; gfx/core/occlusion.inl, INTERFACE.md section 7):

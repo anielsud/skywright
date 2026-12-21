@@ -27,6 +27,20 @@
 //                         height in alpha (the bump)                                           (LEAN_CC, LEAN_ATLAS)
 //   vehicle_lean_e1/e2/e3 _grime + 1, 2, 3 livery slots per pixel: the edge triangles           (+ LEAN_EDGE)
 //   vehicle_lean_glass    canopy glass, blended: tint per vertex, Fresnel alpha, light per pixel (LEAN_GLASS)
+//   vehicle_lean_*_w      _skin, _grime, _e1-_e3 + the skin's map (Jumbo's and Centipede's cabin windows, planeMaterials.js
+//                         windowTexture): ONE read more, from `paint` at UV0 (its own uv), after the livery as three's
+//                         map_fragment follows the livery hook                                          (LEAN_WIN)
+//   vehicle_lean_skin_r   _skin with the roughness from a second map (`paint`, UV0): world.js M.paint's roughness and
+//                         bump maps (the boats, the helicopter, gear struts)                              (LEAN_R2)
+//   vehicle_lean_rmap     _px + ONE roughness-map read (brushed metal, a hot duct: no bump, no AO)      (LEAN_RMAP)
+//   vehicle_lean_decal    a decal (planeMaterials.js decalish: soot, walkways, wear), blended: _px with ONE read of
+//                         its map (rgb x the paint, alpha) or its alpha map (G), the alpha x its opacity   (LEAN_DECAL)
+//   vehicle_lean_unlit    an unlit blended part (MeshBasicMaterial, no map: the prop and rotor discs), the colour per
+//                         vertex, the opacity coat.w (animated: the disc fades in with the rotor's speed)   (LEAN_UNLIT)
+//   vehicle_lean_heat     the supersonic heat glow (sonic.js) as its own pass over a batch's lean triangles, blended
+//                         (premultiplied: the paint dimmed by the glow's share, the glow added); drawn only past
+//                         Mach 1, so no other program carries it                                        (LEAN_HEAT)
+//   (#642 vehicles rest: the skin read's tint and bare-metal patches are skinK's, 0 on a map with no skin hook: a tyre)
 //
 // VERTEX ATTRIBUTES (bench: gfx/test/bench_pixels.js OWNED.vlean)
 //   POSITION FLOAT3, TANGENTS SHORT4 (the normal's quaternion), UV0 FLOAT2 (the atlas uv, LEAN_ATLAS), UV1 FLOAT2 (the
@@ -37,7 +51,9 @@
 //                   the corners' grey x 128, the vertex colour and the hangar's light, which multiply after the livery)
 // VARIABLES (5): vFogA, vFogB (fog; vFogB.zw: the clearcoat roughness, unused), vPaint (paint, roughness),
 //   vMat (metal, clearcoat, grime, opacity) or with LEAN_VL the light's A, vPos (livPos, rows) or with LEAN_VL S
-// PARAMETERS: parts (VEH_PARTS table, as vehicle_low), paint (LEAN_ATLAS), skin (LEAN_SKIN: the skin's panel map),
+// PARAMETERS: parts (VEH_PARTS table, as vehicle_low), paint (LEAN_ATLAS), skin (LEAN_SKIN: the skin's panel map;
+//   LEAN_RMAP the roughness map, LEAN_DECAL the decal's map), skinK (x the skin read's tint, y its bare-metal patches, z 1:
+//   the decal's rgb from its map, w 1: its alpha from G), heatA / heatB / heatC (LEAN_HEAT: vehicle_low's),
 //   livData / livArt / liv (LEAN_EDGE: the livery's tables as vehicle_low binds them), emissive, coat (x the clearcoat
 //   roughness, y the bump scale, z the AO intensity)
 
@@ -69,6 +85,10 @@ material {
         { type : float4, name : liv, precision : high },
         { type : float3, name : emissive, precision : high },
         { type : float4, name : coat, precision : high },
+        { type : float4, name : skinK, precision : high },
+        { type : float4, name : heatA, precision : high },
+        { type : float4, name : heatB, precision : high },
+        { type : float4, name : heatC, precision : high },
         ${SG_GLOBALS_PARAM}
     ],
     ${SH_HDR}
@@ -192,9 +212,36 @@ fragment {
     }
 #endif
 
+#if LEAN_HEAT
+    /* sonic.js heat glow, vehicle_low's: the stagnation temperature over the nose and leading edges */
+    vec3 heatRadiance(float T) {
+        float k = smoothstep(350.0, 1250.0, T), t = clamp((T - 450.0) / 1000.0, 0.0, 1.0);
+        vec3 c = vec3(1.0, 0.06 + 0.8 * pow(t, 1.35), 0.015 + 0.65 * pow(max(t - 0.45, 0.0) * 1.8, 1.6));
+        return c * (pow(k, 1.5) * 8.5 + k * 0.3);
+    }
+#endif
+
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
         vec3 fogT = variable_vFogA.rgb, fogI = vec3(variable_vFogA.w, variable_vFogB.xy);
+#if LEAN_HEAT
+        {   /* (vehicle_low: the paint x (1 - hot), its glow added: here over the lit paint drawn already, premultiplied) */
+            vec3 N = normalize(vertex_worldNormal);
+            if (gl_FrontFacing == false) N = -N;
+            highp vec3 wpU = getUserWorldPosition();
+            float stag = smoothstep(-0.15, 0.8, dot(N, materialParams.heatA.xyz));
+            float a = clamp(dot(wpU - materialParams.heatC.xyz, -materialParams.heatB.xyz) / materialParams.heatA.w, 0.0, 1.0);
+            float e = max(stag * (1.0 - 0.35 * a), exp(-a * 4.0)) + 0.3 * (1.0 - a) * (1.0 - a);
+            float T = materialParams.heatC.w + (materialParams.heatB.w - materialParams.heatC.w) * clamp(0.4 + 0.6 * e, 0.0, 1.0);
+            float hot = 0.96 * smoothstep(250.0, 700.0, T);
+            material.baseColor = vec4(srgbEncode(acesFilmic(heatRadiance(T))) * fogT + fogI * hot, hot);
+        }
+#elif LEAN_UNLIT
+        {   /* (three's MeshBasicMaterial: the colour, no light; premultiplied by its opacity) */
+            float ua = materialParams.coat.w;
+            material.baseColor = vec4(finishColor(variable_vPaint.rgb, fogT, fogI).rgb * ua, ua);
+        }
+#else
         vec3 albedo = variable_vPaint.rgb, glow = vec3(0.0);
 #if LEAN_VL
         vec3 A = variable_vMat.rgb, S = variable_vPos.rgb;
@@ -218,10 +265,25 @@ fragment {
            where vehicle_low reads it five times: aoMap, roughnessMap and three bumpMap taps) */
         vec3 sk = texture(materialParams_skin, getUV1()).rgb;
         skinR = sk.r; bumpH = sk.r;
-        albedo *= mix(1.0, sk.r, 0.4);
-        albedo = mix(albedo, vec3(0.58, 0.6, 0.62), sk.b * 0.55);
+        albedo *= mix(1.0, sk.r, materialParams.skinK.x); /* (skinK: the skin hook's 0.4 and 0.55; 0 and 0 on a tyre) */
+        albedo = mix(albedo, vec3(0.58, 0.6, 0.62), sk.b * materialParams.skinK.y);
+#if LEAN_R2
+        rough *= texture(materialParams_paint, getUV0()).g; /* (a roughness map of its own, its own uv: _skin_r) */
+#else
         rough *= sk.g;
+#endif
         ao = (sk.r - 1.0) * materialParams.coat.z + 1.0;
+#endif
+#if LEAN_RMAP
+        rough *= texture(materialParams_skin, getUV1()).g; /* (three's roughnessMap: G) */
+#endif
+        float alpha = 1.0;
+#if LEAN_DECAL
+        {   /* the decal's one map: its colour (map: rgb x the paint, its alpha) or an alpha map's G; x the opacity (CUSTOM1.w) */
+            vec4 dm = texture(materialParams_skin, getUV1());
+            albedo *= mix(vec3(1.0), dm.rgb, materialParams.skinK.z);
+            alpha = mix(dm.a, dm.g, materialParams.skinK.w) * variable_vMat.w;
+        }
 #endif
 #if LEAN_ATLAS || LEAN_SKIN
         {   /* three's bump (perturbNormalArb). The skin: its two more taps along the uv's screen steps, as vehicle_low (#642
@@ -253,6 +315,9 @@ fragment {
             albedo *= variable_vFogB.w; /* (vehicle_low: livery(diffuse) x the vertex colour) */
         }
 #endif
+#if LEAN_WIN
+        albedo *= texture(materialParams_paint, getUV0()).rgb; /* (the windows: three's map, after the livery) */
+#endif
 #if LEAN_GRIME
         {   /* planeMaterials.js skin grime and dust (the seams from the skin's read, LEAN_SKIN), in the game's world */
             highp vec3 G = getUserWorldPosition();
@@ -275,12 +340,15 @@ fragment {
         float ga = mix(variable_vMat.w, 0.9, fres);
         vec3 pre = srgbEncode(acesFilmic(albedo * A * ga + S));
         material.baseColor = vec4(mix(pre, pre * fogT + fogI, ga), ga);
+#elif LEAN_DECAL
+        material.baseColor = vec4(finishColor(lit, fogT, fogI).rgb * alpha, alpha);
 #elif SG_SHADOW && !LEAN_VL
         /* (#642 Medium 2: the sun's shadow on the vehicle, its own wings' on the fuselage and others' on it: the paint's light
            less the sun's for the surface's normal; its lamps and glowing livery kept) */
         SG_FINISH_S(lit, (albedo * A + S) * sgShadeKeepN(N, vec3(0.0)) + materialParams.emissive + glow, fogT, fogI)
 #else
         material.baseColor = finishColor(lit, fogT, fogI);
+#endif
 #endif
     }
 }

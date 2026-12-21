@@ -1011,6 +1011,10 @@ export function furnDepthMaterial() {
 // ---------------- geometry builder ----------------
 const _c = new THREE.Color();
 const SILL_TOP = 10.5; // m: walls up to this high get window sills (detail)
+/* #642 vehicles rest: the towns' walls' far level in New mode (Builder.cutWall: each cut wall also written whole; d: the
+   core's level distance, src/gfx/layers/towns.js). A page global a tool sets before the game loads turns it off
+   (__skyTownFar, or every lod-far level: __skyLodFar): the build before, for picture pairs */
+export const TOWN_FAR = { on: globalThis.__skyTownFar !== false && globalThis.__skyLodFar !== false, d: 1000 };
 export class Builder {
   constructor() { this.cap = 0; this.ni = 0; this.idx = new Uint32Array(1024); this.n = 0; this._grow(256); this.setFrame(0, 0, 0, 0); this.seed = 0; this.det = null; this.fine = 1; this.lyOff = 0; } // (lyOff: atl.z's datum above the frame's base)
   // typed, growable vertex storage (a big town is ~1M vertices: plain JS arrays would cost hundreds of MB)
@@ -1103,6 +1107,7 @@ export class Builder {
      Cells in a row with the same code, v and colour are one quad. Returns false when the code is not a program here */
   cutWall(ax, az, bx, bz, y0, y1, cell, col, nb, fl, u0, yf) {
     const W = facadeWords(cell); if (!W) return false;
+    const i0 = this.ni, n0 = this.n;
     const up = W[0], gr = W[1], door = W[2] < 255 ? W[2] : -1, door2 = W[3] < 255 && W[6] > 0 ? W[3] : -1, gH = W[4] / 20, bH = W[5] / 80, every = W[6], f = W[7];
     const gs = f & 1 ? 1 / 3 : gH > 0 ? 1 / gH : 1, shop = (f & 2) !== 0, gCol = f & 4 ? [W[12], W[13], W[14]] : null, bCol = f & 8 ? [W[8], W[9], W[10]] : null, doorUp = (f & 32) !== 0 && door >= 0;
     _c.set(col); const base = [Math.round(Math.min(1, _c.r) * 255), Math.round(Math.min(1, _c.g) * 255), Math.round(Math.min(1, _c.b) * 255)];
@@ -1153,6 +1158,17 @@ export class Builder {
         if (P[4] !== 255) { const R = (this.shR ||= []), l = R[R.length - 1]; if (l && l[0] + l[1] === o && l[2] === P[4]) l[1] += 4; else R.push([o, 4, P[4]]); } /* (the piece byte's runs: [first vertex, count, byte]) */
         k = e;
       }
+    }
+    /* (#642 vehicles rest, the towns' far level: lvFar on (realBuildings.js chunk, New mode), a wall cut into more than one
+       piece is also written whole, its quad before the cut with the upper code and the building's colour from the foot to
+       the top, as the city's far walls (cityBuild.js FAR_WALLS). Its pieces' triangles are the near level's, the quad the
+       far level's (userData.lv: index ranges); src/gfx/layers/towns.js draws each by the core's distance levels) */
+    if (this.lvFar && this.n - n0 > 4) {
+      (this.lvN ||= []).push(i0, this.ni - i0);
+      const fi = this.ni, va = vOf(y0), vb = vOf(y1);
+      this.quad([ax, y0, az], [bx, y0, bz], [bx, y1, bz], [ax, y1, az], [ua, va, ub, va, ub, vb, ua, vb], up, 0);
+      const o = this.n - 4, Cl = this.col; for (let j = 0; j < 4; j++) for (let q = 0; q < 3; q++) Cl[(o + j) * 3 + q] = base[q];
+      (this.lvF ||= []).push(fi, this.ni - fi);
     }
     return true;
   }
@@ -1305,6 +1321,7 @@ export class Builder {
     g.setAttribute('color', new THREE.BufferAttribute(this.col.slice(0, n * 3), 3, true));
     g.setAttribute('atl', new THREE.BufferAttribute(this.atl.slice(0, n * 4), 4, false));
     g.setAttribute('dmg', dmgAttr(n, this.dmgW));
+    if (this.lvN) { g.userData.lv = { near: Uint32Array.from(this.lvN), far: Uint32Array.from(this.lvF) }; this.lvN = this.lvF = null; } /* (#642 vehicles rest: the far level's index ranges, cutWall) */
     if (this.shR) { g.userData.shR = this.shR; this.shR = null; } /* (New mode's towns: the piece byte's runs, Builder.cutWall; src/gfx/layers/towns.js puts them in CUSTOM0 w) */
     if (cutCells(g.attributes.atl.array, n) || this.dmgW?.some((r) => r[2])) g.attributes.dmg.cut = true; // (useSolid)
     const I = this.idx.subarray(0, this.ni);

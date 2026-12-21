@@ -733,6 +733,21 @@ The lighting is three's physical model at Low with the albedo factored out, `lit
 | `vehicle_lean_atlas` | `_cc` with the paint from ONE baked atlas read (livery, decals, panel tint, grime; height in alpha) | 341 | 1 (1) | 1 | 337 |
 | `vehicle_lean_e1` / `_e2` / `_e3` | `_grime` + 1 / 2 / 3 livery slots (the layer rows per vertex): the edge triangles | 1,058 / 1,500 / 1,941 | 10 / 17 / 24 | 35 / 69 / 103 | 337 |
 | `vehicle_lean_glass` | canopy glass: Fresnel alpha, light and lacquer per pixel (against `vehicle_low_blend_l0`: 2,843 / 9) | 307 | 0 | 1 | 337 |
+| `vehicle_lean_skin_w` / `_grime_w` / `_e1_w`-`_e3_w` | (#642 vehicles rest) + an airliner skin's window map, one read more (its own uv) | 379 / 611 / 1,067-1,950 | 4 / 4 / 11-25 | 1 | 337 |
+| `vehicle_lean_skin_r` | `_skin` with the roughness from a map of its own (world.js M.paint: boats, helicopter, struts) | 377 | 4 | 1 | 337 |
+| `vehicle_lean_rmap` | `_px` + one roughness-map read (brushed metal) | 247 | 1 | 1 | 337 |
+| `vehicle_lean_decal` | a decal mesh, blended: `_px` with one read of its map or alpha map | 265 | 1 | 1 | 337 |
+| `vehicle_lean_unlit` | an unlit blended part (the prop and rotor discs): colour per vertex, opacity a parameter (against `vehicle_low_blend_l0`: 2,843 / 9) | 48 | 0 | 0 | 337 |
+| `vehicle_lean_heat` | the heat glow as its own blended pass over a batch's lean triangles, past Mach 1 only | 128 | 0 | 1 | 337 |
+
+(#642 vehicles rest) Every vehicle draws with this family now where it can: the parked planes, the traffic's aircraft and
+boats, the sites' vehicles (marina boats, the rocket), the bikes' liveried skins (their satin paint's sheen has a black
+colour: three adds nothing for it), tyres, brushed metal, decals, the windows of airliners, palette materials (the parked
+planes' kit strip, baked per vertex), the discs; and the heat glow is its own pass, so no batch switches back past Mach 1.
+Left on today's programs, each needing its own design: relief (cockpit tubs, boats' decks: the bump noise per pixel, a
+`_relief` output with the relief kinds), sheen with a colour (upholstery, the boats' vinyl: a sheen term in
+vehicleLight under a define, with relief), the instrument panels' atlas (map + emissive + roughness maps: an atlas read
+and its emissive in one), unlit maps (dials) and nav lights (their own blinking shader).
 
 **Where the paint goes: per vertex, not an atlas.** A livery layer is a function of the vehicle-space position
 (`livPos`), so a triangle no layer edge crosses is one paint colour all over and its corners carry it exactly (CUSTOM0's

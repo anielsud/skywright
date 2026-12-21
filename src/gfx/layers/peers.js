@@ -21,7 +21,9 @@ export const OUTPUTS = {
   'net.peers': [{ output: 'vehicle_low', needs: ['online'] }, { output: 'vehicle_low_blend', needs: ['online'] }, { output: 'vehicle_low_a', needs: ['online'] }, { output: 'vehicle_low_clip', needs: ['online'] }, { output: 'vehicle_lamp_low', needs: ['online'] },
     { output: 'vehicle_low_l0', needs: ['online'] }, { output: 'vehicle_low_l8', needs: ['online'] }, { output: 'vehicle_low_blend_l0', needs: ['online'] }, { output: 'vehicle_low_clip_l0', needs: ['online'] }, { output: 'vehicle_low_add_l0', needs: ['online'] },
     { output: 'vehicle_lean_px', needs: ['online'] }, { output: 'vehicle_lean_cc', needs: ['online'] }, { output: 'vehicle_lean_skin', needs: ['online'] }, { output: 'vehicle_lean_grime', needs: ['online'] },
-    { output: 'vehicle_lean_e1', needs: ['online'] }, { output: 'vehicle_lean_e2', needs: ['online'] }, { output: 'vehicle_lean_e3', needs: ['online'] }, { output: 'vehicle_lean_glass', needs: ['online'] }],
+    { output: 'vehicle_lean_e1', needs: ['online'] }, { output: 'vehicle_lean_e2', needs: ['online'] }, { output: 'vehicle_lean_e3', needs: ['online'] }, { output: 'vehicle_lean_glass', needs: ['online'] },
+    /* (#642 vehicles rest: the lean family's other outputs, the heat glow's pass too: a peer can pass Mach 1) */
+    { output: 'vehicle_lean_rmap', needs: ['online'] }, { output: 'vehicle_lean_decal', needs: ['online'] }, { output: 'vehicle_lean_unlit', needs: ['online'] }, { output: 'vehicle_lean_skin_r', needs: ['online'] }, { output: 'vehicle_lean_skin_w', needs: ['online'] }, { output: 'vehicle_lean_grime_w', needs: ['online'] }, { output: 'vehicle_lean_e1_w', needs: ['online'] }, { output: 'vehicle_lean_e2_w', needs: ['online'] }, { output: 'vehicle_lean_e3_w', needs: ['online'] }, { output: 'vehicle_lean_heat', needs: ['online'] }],
 };
 registerFacts((G, add) => { const F = G.flight; if (F) add('online', !!F.net?.active); });
 

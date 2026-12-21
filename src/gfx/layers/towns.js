@@ -36,6 +36,7 @@ import { CITY, ATTRS, quats, leanParams, instanceParams, setChanged, leanBake, l
 import { LEAN_CELLS, LEAN_CUT } from './leanAtlas.js';
 import { toHalfFloat } from '../../math3.js';
 import { CULL2 } from './pieces.js';
+import { TOWN_FAR } from '../../buildings.js';
 
 export const ID = 'world.towns.chunks', RAILS = 'world.towns.rails', RIVER = 'world.towns.river';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data */
@@ -66,8 +67,17 @@ const grow = (b, P, i) => { for (let k = 0; k < 3; k++) { const x = P[i + k]; if
 /* a chunk's pieces: runs of its index list whose vertices span under MAXV (the Builder writes each primitive's triangles after its
    vertices, so a run's vertices are one range [vs, ve)), each with its triangles split by kind (cut-out cell or not) and ordered by
    tile, its box and its tiles' boxes */
+/* (#642 vehicles rest: with the walls' far level (Builder.cutWall, userData.lv) each tile is up to three parts a kind: the
+   triangles both levels share, the near level's (a cut wall's pieces) and the far level's (its whole quad), in that order
+   in the index, each part with its level for the core (SG_PARTS_LEVELS: within / beyond TOWN_FAR.d of the tile's box)) */
+function levelsOf(geo, nt) {
+  const L = geo.userData.lv; if (!L || !L.near.length) return null;
+  const lv = new Uint8Array(nt);
+  for (const [R, v] of [[L.near, 1], [L.far, 2]]) for (let k = 0; k < R.length; k += 2) for (let t = R[k] / 3, e = (R[k] + R[k + 1]) / 3; t < e; t++) lv[t] = v;
+  return lv;
+}
 function piecesOf(geo) {
-  const I = geo.index.array, P = geo.attributes.position.array, atl = geo.attributes.atl.array, nt = I.length / 3, out = [];
+  const I = geo.index.array, P = geo.attributes.position.array, atl = geo.attributes.atl.array, nt = I.length / 3, out = [], LV = levelsOf(geo, nt);
   let t0 = 0;
   while (t0 < nt) {
     let vs = Infinity, vm = -1, t = t0;
@@ -77,12 +87,12 @@ function piecesOf(geo) {
   for (const p of out) {
     const b = box6(); for (let v = p.vs; v < p.ve; v++) grow(b, P, v * 3);
     p.box = [b[0] - 1, b[1] - LIFT, b[2] - 1, b[3] + 1, b[4] + LIFT, b[5] + 1]; p.c = [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2];
-    const nx = Math.max(1, Math.ceil((b[3] - b[0]) / PIECE)), nz = Math.max(1, Math.ceil((b[5] - b[2]) / PIECE)), nk = nx * nz;
+    const nx = Math.max(1, Math.ceil((b[3] - b[0]) / PIECE)), nz = Math.max(1, Math.ceil((b[5] - b[2]) / PIECE)), nt1 = nx * nz, nk = nt1 * 3; /* (nk: tiles x the three levels) */
     const cnt = new Uint32Array(nk * 2), key = new Uint32Array(p.t1 - p.t0);
     for (let t = p.t0; t < p.t1; t++) {
       const a = I[t * 3], bb = I[t * 3 + 1], c = I[t * 3 + 2], cut = LEAN_CUT.has(atl[a * 4]) || LEAN_CUT.has(atl[bb * 4]) || LEAN_CUT.has(atl[c * 4]);
       const x = (P[a * 3] + P[bb * 3] + P[c * 3]) / 3, z = (P[a * 3 + 2] + P[bb * 3 + 2] + P[c * 3 + 2]) / 3;
-      const k = (cut ? nk : 0) + Math.min(nz - 1, Math.max(0, Math.floor((z - b[2]) / PIECE))) * nx + Math.min(nx - 1, Math.max(0, Math.floor((x - b[0]) / PIECE)));
+      const k = (cut ? nk : 0) + (LV ? LV[t] : 0) * nt1 + Math.min(nz - 1, Math.max(0, Math.floor((z - b[2]) / PIECE))) * nx + Math.min(nx - 1, Math.max(0, Math.floor((x - b[0]) / PIECE)));
       key[t - p.t0] = k; cnt[k]++;
     }
     const at = new Uint32Array(nk * 2 + 1); for (let k = 0; k < nk * 2; k++) at[k + 1] = at[k] + cnt[k];
@@ -90,7 +100,10 @@ function piecesOf(geo) {
     for (let k = 0; k < nk * 2; k++) tb.push(cnt[k] ? box6() : null);
     for (let t = p.t0; t < p.t1; t++) { const k = key[t - p.t0], o = fill[k]++ * 3; for (let j = 0; j < 3; j++) { const v = I[t * 3 + j]; ix[o + j] = v - p.vs; grow(tb[k], P, v * 3); } }
     p.ix = ix; p.nMain = at[nk] * 3; p.nCut = (at[nk * 2] - at[nk]) * 3;
-    p.parts = [[], []]; for (let k = 0; k < nk * 2; k++) if (cnt[k]) { const q = tb[k]; p.parts[k < nk ? 0 : 1].push({ offset: at[k] * 3, count: cnt[k] * 3, box: [q[0] - 1, q[1] - 1, q[2] - 1, q[3] + 1, q[4] + 1, q[5] + 1] }); }
+    /* (a level's part takes its tile's box over every level, so the two levels of a tile switch at the same distance) */
+    const tbox = (k) => { const t = k % nt1, base = k - (k % nk); let o = null; for (let l = 0; l < 3; l++) { const q = tb[base + l * nt1 + t]; if (!q) continue; o ||= box6(); for (let j = 0; j < 3; j++) { o[j] = Math.min(o[j], q[j]); o[j + 3] = Math.max(o[j + 3], q[j + 3]); } } return o; };
+    p.parts = [[], []]; p.lv = false;
+    for (let k = 0; k < nk * 2; k++) if (cnt[k]) { const q = LV ? tbox(k) : tb[k], level = Math.floor((k % nk) / nt1); if (level) p.lv = true; p.parts[k < nk ? 0 : 1].push({ offset: at[k] * 3, count: cnt[k] * 3, level, box: [q[0] - 1, q[1] - 1, q[2] - 1, q[3] + 1, q[4] + 1, q[5] + 1] }); }
     p.box = p.box.map((x) => Math.round(x * 100) / 100);
   }
   return out;
@@ -155,6 +168,7 @@ registerLayer({
     setChanged(g, MI.d, sm.get(MI.d) || sm.set(MI.d, {}).get(MI.d), IP);
     /* (World.highHide: the towns not drawn from high up, three's scene.onBeforeRender in Classic) */
     const on = ctx.on && S.T.group.visible !== false && W.group?.visible !== false && !W.high, nf = NEAR_FIRST.on;
+    if (TOWN_FAR.d !== S.lvD) { S.lvD = TOWN_FAR.d; for (const s of S.live) if (s.lv) boxes(ctx, s); } /* (the level distance changed at run time: a diagnostic, the popping check) */
     if (on !== S.shown || nf !== S.nf) { S.shown = on; S.nf = nf; const ids = []; for (const s of S.live) { ids.push(s.d); if (s.dc) ids.push(s.dc); if (nf !== s.nf) boxes(ctx, s); } if (ids.length) g.visibility(ids, on); }
     S.ms += performance.now() - t0;
   },
@@ -164,10 +178,13 @@ registerLayer({
 /* a piece's draw boxes (the core's frustum test, Classic's view as far, near-first rank) and its tiles (DRAW_PARTS: the near
    split within NEAR; #642 cull2: past it the same tiles as cull pieces, SG_PARTS_FAR, TILES_FAR) */
 export const TILES_FAR = { on: CULL2.on, gap: 300 };
+/* (#642 vehicles rest: a piece with the walls' far level always sends its parts, with their levels: ranked near split and
+   cull pieces (TILES_FAR) or cull pieces alone (NEAR_FIRST off), never drawn whole, which would draw both levels) */
 function boxes(ctx, s) {
-  const g = ctx.gfx, far = ctx.S.T.view, nf = NEAR_FIRST.on, o = TILES_FAR.on ? { far: true, gap: TILES_FAR.gap } : undefined; s.nf = nf;
-  g.drawBox(s.d, s.box, { cull: true, nearFirst: nf, far }); if (nf && s.parts[0].length > 1) g.drawParts(s.d, s.parts[0], NEAR, o);
-  if (s.dc) { g.drawBox(s.dc, s.box, { cull: true, nearFirst: nf, far }); if (nf && s.parts[1].length > 1) g.drawParts(s.dc, s.parts[1], NEAR, o); }
+  const g = ctx.gfx, far = ctx.S.T.view, nf = NEAR_FIRST.on, lv = s.lv ? TOWN_FAR.d : 0;
+  const o = lv ? (nf ? { far: true, gap: TILES_FAR.gap, levels: lv } : { cull: true, gap: TILES_FAR.gap, levels: lv }) : TILES_FAR.on ? { far: true, gap: TILES_FAR.gap } : undefined; s.nf = nf;
+  g.drawBox(s.d, s.box, { cull: true, nearFirst: nf, far }); if ((nf || lv) && (s.parts[0].length > 1 || lv)) g.drawParts(s.d, s.parts[0], NEAR, o);
+  if (s.dc) { g.drawBox(s.dc, s.box, { cull: true, nearFirst: nf, far }); if ((nf || lv) && (s.parts[1].length > 1 || lv)) g.drawParts(s.dc, s.parts[1], NEAR, o); }
 }
 /* a piece's drawables (its main triangles, its cut-out cells' triangles), shown as the layer is */
 function makeDraw(ctx, s) {
