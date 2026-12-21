@@ -760,7 +760,7 @@
    "source": "gfx/materials/deck_low.mat"
   },
   "facade_lean": {
-   "bytes": 19806,
+   "bytes": 20267,
    "defines": {
     "LEAN_CUT": 0,
     "LEAN_DETAIL": 1,
@@ -773,11 +773,11 @@
     "LEAN_WIN": 1,
     "SG_SHADOW": 0
    },
-   "hash": "1ba24c9ccf42652f3f9d2782d5e9e682c13848bcd01e762a302938310ccf50d2",
+   "hash": "48a90bf9615cc678b3cb37d247ec43fa24ea910fb2e7803a6b9e19d24ec99540",
    "source": "gfx/materials/facade_lean.mat"
   },
   "facade_lean_cut": {
-   "bytes": 21517,
+   "bytes": 21972,
    "defines": {
     "LEAN_CUT": 1,
     "LEAN_DETAIL": 1,
@@ -790,11 +790,11 @@
     "LEAN_WIN": 1,
     "SG_SHADOW": 0
    },
-   "hash": "5502e8cce144d87396a6d40ec22ae10cdf063e2c973eb31b8a3e154ccc023653",
+   "hash": "f6ac7d09531757fcd539af640923dce4147164ffbadd844131935aa5ad86d2ca",
    "source": "gfx/materials/facade_lean.mat"
   },
   "facade_lean_cut_sh": {
-   "bytes": 32902,
+   "bytes": 33503,
    "defines": {
     "LEAN_CUT": 1,
     "LEAN_DETAIL": 1,
@@ -807,7 +807,7 @@
     "LEAN_WIN": 1,
     "SG_SHADOW": 1
    },
-   "hash": "998e132d29910607c5a1020d28756493fae87ad17a5ec0b92830448be0e59cfc",
+   "hash": "b232d5f2ffb9d4bf50145f37a7a411f7ad237915156e0c6a74d1fde391d3bc0e",
    "source": "gfx/materials/facade_lean.mat"
   },
   "facade_lean_day": {
@@ -824,7 +824,7 @@
     "LEAN_WIN": 1,
     "SG_SHADOW": 0
    },
-   "hash": "5ef6e1138f2a9f9d9dd2299c9082259836aa06386dae35391b94761afb8933c8",
+   "hash": "5109d746f38311d971cb26cb21b2323928f1a96a5e7c55b8d4f92dfd9e9ee499",
    "source": "gfx/materials/facade_lean.mat"
   },
   "facade_lean_floor": {
@@ -841,11 +841,11 @@
     "LEAN_WIN": 0,
     "SG_SHADOW": 0
    },
-   "hash": "16671bd4918e847f9e89d857b410875fd72c32cda3d4086702540cd5ba5cd568",
+   "hash": "63c3834a40ab01a9f90fc44b21580eab3e3dc08283a9bc23dcd3f28e493588f0",
    "source": "gfx/materials/facade_lean.mat"
   },
   "facade_lean_gf": {
-   "bytes": 20597,
+   "bytes": 21049,
    "defines": {
     "LEAN_CUT": 0,
     "LEAN_DETAIL": 1,
@@ -858,11 +858,11 @@
     "LEAN_WIN": 1,
     "SG_SHADOW": 0
    },
-   "hash": "78e68661dd0f157595212d2f36dfac5f779128c9e1cbb638c7220fd50d19bed4",
+   "hash": "80b041b5e23b7a21224500a430e415d96e4abe99e15f6f7134d1339d12b44a78",
    "source": "gfx/materials/facade_lean.mat"
   },
   "facade_lean_gf_sh": {
-   "bytes": 31950,
+   "bytes": 32553,
    "defines": {
     "LEAN_CUT": 0,
     "LEAN_DETAIL": 1,
@@ -875,11 +875,11 @@
     "LEAN_WIN": 1,
     "SG_SHADOW": 1
    },
-   "hash": "718e841ae6ce7311e389a61f47f6873e4de1e48e8e3bd4086b539928b7832bd3",
+   "hash": "9b03dd08a154f913568ebcc5ea1a12b469c567042054c30283bd6969c93e1a7e",
    "source": "gfx/materials/facade_lean.mat"
   },
   "facade_lean_grad": {
-   "bytes": 19652,
+   "bytes": 20107,
    "defines": {
     "LEAN_CUT": 0,
     "LEAN_DETAIL": 1,
@@ -892,11 +892,11 @@
     "LEAN_WIN": 1,
     "SG_SHADOW": 0
    },
-   "hash": "86604d1f0fea19b2f168361ccd2ef34dcb1a5c83309b44c0e8599e9b1e652e97",
+   "hash": "8d0af31a0764fbe8946065aabf3c00b2bcd4fee131b408053f02186df88590aa",
    "source": "gfx/materials/facade_lean.mat"
   },
   "facade_lean_p": {
-   "bytes": 18269,
+   "bytes": 18730,
    "defines": {
     "LEAN_CUT": 0,
     "LEAN_DETAIL": 1,
@@ -909,11 +909,11 @@
     "LEAN_WIN": 1,
     "SG_SHADOW": 0
    },
-   "hash": "353bdeebd0dcb2abbb30475e1a7f26637cbc47fd220db523ea7168e456fa6496",
+   "hash": "1862a8f92a60232701b53885fa83ef3d46a750b49b433cb27451df17da7d263f",
    "source": "gfx/materials/facade_lean.mat"
   },
   "facade_lean_p_sh": {
-   "bytes": 28960,
+   "bytes": 29566,
    "defines": {
     "LEAN_CUT": 0,
     "LEAN_DETAIL": 1,
@@ -926,11 +926,11 @@
     "LEAN_WIN": 1,
     "SG_SHADOW": 1
    },
-   "hash": "982b28bfef3a9373f818f3caaffe0f02d7f0ef340fbc33896fbe6141e5680ca3",
+   "hash": "9dc8f84ad6fe2f078e44fea8187019ea77c4785ea37a601aa657ecbc497f0d3e",
    "source": "gfx/materials/facade_lean.mat"
   },
   "facade_lean_px": {
-   "bytes": 19886,
+   "bytes": 20345,
    "defines": {
     "LEAN_CUT": 0,
     "LEAN_DETAIL": 1,
@@ -943,11 +943,11 @@
     "LEAN_WIN": 1,
     "SG_SHADOW": 0
    },
-   "hash": "e03be8c7eacaa27e1f4e694903c7548f63d4fac622565f8c7e9ebbcffe7c14dc",
+   "hash": "318763677724b005ad7a2217838a35976e83335b9f6ab13b85c7255de0b1eea1",
    "source": "gfx/materials/facade_lean.mat"
   },
   "facade_lean_sh": {
-   "bytes": 31002,
+   "bytes": 31608,
    "defines": {
     "LEAN_CUT": 0,
     "LEAN_DETAIL": 1,
@@ -960,11 +960,11 @@
     "LEAN_WIN": 1,
     "SG_SHADOW": 1
    },
-   "hash": "09a964b6dfc033f70986225acbfadbd4fadea9139bc8a6a0ee559e61c63a920d",
+   "hash": "e26b39481dc3ee529d0958a9ba05d05fbfdd831f9189a12b5f155c6c7eaa5b92",
    "source": "gfx/materials/facade_lean.mat"
   },
   "facade_lean_vf": {
-   "bytes": 19506,
+   "bytes": 19957,
    "defines": {
     "LEAN_CUT": 0,
     "LEAN_DETAIL": 1,
@@ -977,7 +977,7 @@
     "LEAN_WIN": 1,
     "SG_SHADOW": 0
    },
-   "hash": "a65e911290f3e854b5e9f1d8ffd4863cd01dd1623982582ed54bf841eecb7ae0",
+   "hash": "27bd22bd994a9eb64bee641cda38cb96a8cea6d70398b5b72ce351c4290d9742",
    "source": "gfx/materials/facade_lean.mat"
   },
   "facade_lean_win": {
@@ -994,7 +994,7 @@
     "LEAN_WIN": 1,
     "SG_SHADOW": 0
    },
-   "hash": "3907cc733606350baa202286864d4332132adbc69c61738a29cb77775bee3fab",
+   "hash": "87265593cf3b0b4b97f418c593a7bdc918a02d6c7f23880ca7f17d70f561ad3d",
    "source": "gfx/materials/facade_lean.mat"
   },
   "fall_low": {

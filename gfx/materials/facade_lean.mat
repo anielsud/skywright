@@ -59,7 +59,8 @@
 //   vLight  rgb E (sun + sky + lean fill, times shade and the building's brightness), w building hash
 //   vTint   rgb tint, w glass flag (0 / 1) + 0.005 + 0.99 * window share average (far blend)
 //   vWin    rgb G (a window's radiance: the sky by day, a self-lit code's glow), w lit-room share (0 by day)
-//   uv1     x lamp strength (night, by kind), y a flat's width in bays + 0.005 + 0.99 * lamp coolness (0 warm homes .. 1)
+//   uv1     x the lamps' spread k in tenths (integer part) + the lamp strength (night, by kind; under 1), y a flat's width in bays
+//           + 8 * the top line's v + 0.005 + 0.99 * the kind's place on the lamp ramp (0 2700 K .. 1 fluorescent, #642 night city)
 // PARAMETERS
 //   lean    float4  x uDay, y uDark, z night factor (emissive.r), w street-lamp glow strength (uProf.x * 0.1 * its fade)
 //   uLit, uProf float4  the game's window-light and profile values
@@ -180,10 +181,17 @@ vertex {
         /* (#642 facade detail: the lit share per kind as the game's: an apartment or tall-window tower is an office half the time in a
            city (uProf.x), and the lamps go on unit by unit through the dusk, linearly in uDark from 0.08 to 0.93) */
         float isOff = max(glass, materialParams.uProf.x * step(0.5, bh1(vec2(atl.y, 8.1))) * (abs(code - 11.0) < 0.5 || abs(code - 39.0) < 0.5 ? 1.0 : 0.0));
-        occ = shop > 0.5 ? materialParams.uLit.z : mix(materialParams.uLit.x, materialParams.uLit.y, isOff);
+        occ = shop > 0.5 ? (abs(code - 58.0) < 0.5 ? 0.95 : materialParams.uLit.z) : mix(materialParams.uLit.x, materialParams.uLit.y, isOff);   /* (#642 night city: a glass lobby, SHOP3_N, never closes: the game's 0.95) */
         occ = clamp(occ * (0.55 + 0.9 * bS), 0.0, 1.0) * (isOff + shop > 0.5 ? 0.94 : 0.7) * clamp((uDark - 0.08) / 0.85, 0.0, 1.0) * (1.0 - selfLit);
-        amp = nightK * (isOff > 0.5 ? 0.24 : 0.22) * (0.6 + 0.4 * shop);
-        cool = (isOff > 0.5 ? 0.85 : shop > 0.5 ? 0.6 : 0.25) * (1.0 - materialParams.uProf.y);   /* (homes 0.25: a city's flats from 2700 K to about 4000 K, as the game's lamp mix; a village's warm, uProf.y) */   /* (offices whiter: the game's office lights, #642 facade lean adopt pictures) */
+        /* (#642 night city: the game's lamp strengths: a room's light (0.22 a home or shop, 0.3 an office) times its room's
+           colour (Classic's roomPal, about 0.8 here: the per-window 0.55 .. 1 below), coated glass 0.6 of it at night) */
+        amp = nightK * (glass > 0.5 ? 0.18 : isOff > 0.5 ? 0.3 : 0.22) * (0.6 + 0.4 * shop);
+        /* (#642 night city) the lamp's place on the warm-to-cool ramp (fragment: lamp) and the spread of a unit's lamps along it
+           (k: three steps, 55 / 30 / 15 % of the units): the game's mixes per kind. Homes from 2700 K warm to a 3500 K white,
+           offices mostly warm white, some fluorescent, shops one bright warm white; a village's (uProf.y) all warm */
+        float wq = 1.0 - materialParams.uProf.y;
+        cool = shop > 0.5 ? 0.5 : (isOff > 0.5 ? 0.3 * wq : 0.0);
+        amp = floor(6.0 * wq * (1.0 - shop) + 0.5) + min(amp, 0.99);   /* (x: the spread k in tenths, + the strength) */
 #endif
         float uw = glass + shop > 0.5 ? 3.0 : 2.0 + floor(bS * 2.0);   /* a flat's width in bays (offices: + 0..5 by floor, per pixel) */
         G = mix(G, selfC, selfLit);
@@ -290,7 +298,7 @@ fragment {
 #if LEAN_WIN
         /* the masks, blended to the code's averages where a bay is under about 2 pixels (the mips cancel window against tint) */
         vec2 dx = dFdx(muv), dy = dFdy(muv);
-        float pf = smoothstep(0.3, 0.6, max(length(dx), length(dy)));
+        float fpB = max(length(dx), length(dy)), pf = smoothstep(0.3, 0.6, fpB);
         float gw = variable_vTint.w, glass = mod(floor(gw), 2.0);
         float wm = mix(clamp(1.0 - 2.0 * t.a, 0.0, 1.0), (fract(gw) - 0.005) / 0.99, pf);
 #if LEAN_CUT
@@ -328,9 +336,17 @@ fragment {
         float uw = mod(floor(lu), 8.0) + glass * floor(hr * 6.0);
         vec2 unit = vec2(floor((cell.x + floor(hr * 7.0)) / uw), cell.y);
         float hu = fract(sin(dot(unit + vec2(variable_vLight.w * 29.0, layer * 0.71 + 5.0), vec2(12.9898, 78.233))) * 43758.5453), h3 = fract(hu * 13.7);
-        float on = mix(max(step(hu, occ), glass * step(fract(hr * 11.0), occ * 0.3)), occ, pf);
-        vec3 lamp = mix(vec3(1.0, 0.64, 0.38), vec3(0.92, 0.9, 0.86), clamp(cool + 0.5 * h3 - 0.25, 0.0, 1.0));
-        emis += wm * lamp * (on * getUV1().x * (0.55 + 0.45 * fract(h * 7.13)) * (1.0 + 0.6 * pf));   /* (far off a little brighter: the game's far blend keeps the lit share brighter than the average) */
+        /* (#642 night city: the lights averaged only where a pixel spans more than a bay, as the game's (1.2 .. 4 bays a pixel):
+           nearer, each unit lit or not, points of light; before, from a third of a bay, an even glow) */
+        float pfo = smoothstep(1.2, 4.0, fpB);
+        float on = mix(max(step(hu, occ), glass * step(fract(hr * 11.0), occ * 0.3)), occ, pfo);
+        /* the lamp (#642 night city): the ramp 2700 K (1, 0.62, 0.34) .. warm white (1, 0.92, 0.72) at 0.6 .. fluorescent (0.88,
+           0.94, 1) at 1; the unit's place on it, the kind's (vertex: cool) + 0, k / 2 or k by the unit's hash */
+        float ax = getUV1().x, kq = floor(ax), pl = cool + 0.05 * kq * (step(0.55, h3) + step(0.85, h3));
+        vec3 lamp = vec3(1.0, 0.62, 0.34) + vec3(0.0, 0.3, 0.38) * clamp(pl * 1.6667, 0.0, 1.0) + vec3(-0.12, 0.02, 0.28) * clamp(pl * 2.5 - 1.5, 0.0, 1.0);
+        /* (a room's brightness 0.7 .. 1 by window: the game's rooms' colours, 0.6 .. 0.92; far off a little brighter: the game's far
+           blend keeps the lit share brighter than the average) */
+        emis += wm * lamp * (on * (ax - kq) * (0.7 + 0.3 * fract(h * 7.13)) * (1.0 + 0.6 * pfo));
         E += vec3(1.0, 0.78, 0.52) * (materialParams.lean.w * (1.0 - wm) * exp2(-0.866 * max(variable_vFogB.z, 0.0)));
 #endif
         vec3 lit = alb * E + emis;

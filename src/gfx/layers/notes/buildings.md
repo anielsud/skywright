@@ -259,3 +259,7 @@ where that is exact (`FACADE` in `buildings.js`; the outputs in `gfx/materials/C
   the vertex stage, 660 -> 563 SPIR-V instructions (at #711), 4 -> 2 texel fetches). The city's meshes declare uv1 over uv0's
   bytes (`UV1_ALIAS`, no memory) and a record is made with the output it draws with (`want`), not building_low first:
   Filament's 'missing required attributes' went from ~13,800 to ~380 a flight start, ~40 to under 1 a second in flight.
+- **At night** (#642 night city): the layer's night values are unchanged (`leanParams`: uDay, uDark, the night factor, the
+  street-lamp glow; uLit, uProf); the program's lamps (colour ramp per kind, Classic's far threshold for the lights) are in
+  `facade_lean.mat` (CONVENTIONS.md "Night"). To compare the two renderers' night look: `tools/gfx/nightlook.py` (shoot per
+  renderer, then stats and sheets; STATUS.md "The city at night").

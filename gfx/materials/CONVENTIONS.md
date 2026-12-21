@@ -564,6 +564,20 @@ bench's first version; the game's outputs since (fragment instructions / reads /
 | `facade_lean_cut` | the plain half of an undamaged geo with cut-out cells (frames, railings): `facade_lean` + the alpha test | 285 (286) | 1 | 2 |
 | `facade_lean_vf` (bench candidate) | `facade_lean` with the Fresnel per vertex, as the bench's: what the per-pixel Fresnel costs | 217 | 1 | 0 |
 | `facade_lean_floor` (ladder) | now with the top-line select | 89 | 1 | 0 |
+| `facade_lean` / `_p` / `_gf` / `_cut` / `_vf` since #642 night city | the lamps' colour ramp per kind (the spread k in uv1 x's integer part), lights averaged only past 1.2 bays a pixel (`pfo`, the game's far) | 284 / 284 / 331 / 297 / 228 (+12 each) | 1 | 0 / 0 / 0 / 2 / 0 |
+
+**Night (#642 night city).** What the lean walls had wrong at night against Classic, measured by `tools/gfx/nightlook.py`
+(both renderers at the same poses and clocks, a wall mask from Classic's ID render, lit windows as the frame against its
+lamps-out twin) and fixed in the lighting terms only (no atlas change, no new per-pixel path): the lit windows were averaged
+into an even glow from a third of a bay a pixel (the masks' far blend `pf`), so a far tower's whole window grid glowed at the
+lit share: the skyline from the harbour read light and beige, every far shopfront looked lit. The lamps' per-unit on / off
+now holds to 1.2 bays a pixel and averages by 4 (`pfo`, Classic's `far`); the masks keep their own blend. The lamps were one
+two-colour mix per kind, offices nearly white grey: now a ramp 2700 K (1, 0.62, 0.34), warm white (1, 0.92, 0.72) at 0.6,
+fluorescent (0.88, 0.94, 1) at 1, a kind's place on it per vertex (homes 0, offices 0.3, shops 0.5; a village's all warm,
+uProf.y) and three steps a unit along it (55 / 30 / 15 %, Classic's `ct` picks; k = 0.6, 0 for shops), so homes are 2700-3500 K
+and offices mostly warm white with some fluorescent, as Classic's lamp colours times its rooms' colours. Strengths as the
+game's: a room 0.22 (home, shop) or 0.3 (office) times a room's 0.7 .. 1, coated glass 0.6 of it; a glass lobby (SHOP3_N)
+lit 0.95 all night.
 
 How it is built, and what moved where (the rule below):
 
