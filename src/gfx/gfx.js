@@ -443,9 +443,10 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     drawLayers(drawable, layers) { P.begin(OP.DRAW_LAYERS).u32(drawable).u32(layers).end(); },
     /* #642: a world box [x0, y0, z0, x1, y1, z1] the core culls the drawable by (cull) and sets its priority from the
        camera's distance to (nearFirst), every frame; neither: the box taken away. INTERFACE.md DRAW_BOX */
-    drawBox(drawable, box, { cull = true, nearFirst = false, far = 0 } = {}) { /* (far > 0, with cull: also culled past far m of the box horizontally, SG_BOX_FAR) */
-      P.begin(OP.DRAW_BOX).u32(drawable).u32((cull ? 1 : 0) | (nearFirst ? 2 : 0) | (cull && far > 0 ? 4 : 0)).f32(box[0]).f32(box[1]).f32(box[2]).f32(box[3]).f32(box[4]).f32(box[5]);
-      if (cull && far > 0) P.f32(far);
+    drawBox(drawable, box, { cull = true, nearFirst = false, far = 0, near = 0 } = {}) { /* (far > 0, with cull: also culled past far m of the box horizontally, SG_BOX_FAR; near > 0: also within near m, SG_BOX_NEAR) */
+      const F = cull && far > 0, N = cull && near > 0;
+      P.begin(OP.DRAW_BOX).u32(drawable).u32((cull ? 1 : 0) | (nearFirst ? 2 : 0) | (F ? 4 : 0) | (N ? 8 : 0)).f32(box[0]).f32(box[1]).f32(box[2]).f32(box[3]).f32(box[4]).f32(box[5]);
+      if (N) P.f32(F ? far : 0).f32(near); else if (F) P.f32(far);
       P.end();
     },
     /* #642 near split: a ranked drawable's parts (each { offset, count, box: [x0, y0, z0, x1, y1, z1] }: an index range

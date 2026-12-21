@@ -241,8 +241,9 @@ flies 3 s and fails on any uncaught error, console error or core error event. Ru
 ## The demonstration layer
 
 [`layers/devGrid.js`](layers/devGrid.js) (`dev.grid`) is a 400 m grid with axes at the flight's start, drawn with
-the core's test material. It is a development aid: New mode draws it in every flight, and Classic only inside
-`parity.py`. It is the smallest example of all of the above.
+the core's test material. It is a development aid, off in play (#642 looks rest: it showed in every New flight): made and drawn
+only once something shows it (`Layers.show('dev.grid', true)`, `parity.py --layers dev.grid`), and Classic draws it only
+inside `parity.py`. It is the smallest example of all of the above.
 
 Where New mode stands as a whole (every layer against Classic, the open faults, per-frame costs) and the one command that
 re-runs it: [`STATUS.md`](STATUS.md) (`tools/test/parity_all.py`).

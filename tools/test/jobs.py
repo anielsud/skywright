@@ -253,19 +253,27 @@ class Job:
             # (a break-up); about 2 s of frames, then no core error, every effect layer made and drawing)
             fx = await cdp.js(f"""(async () => {{ const S = {S}, F = S.F, ac = F.ac, raf = () => new Promise((r) => requestAnimationFrame(r));
                 const p = ac.x.clone(); p.z -= 60; F.effects.explosion(p, 1); F.effects.splash(p, 20); F.sonic.boom({{ effects: F.effects, world: F.world }});
+                /* (#642 looks rest: a building's debris in New mode, the destruct layer's records (a typed-array fault there once
+                   killed the renderer unnoticed): wall chunks of a windowed cell and a plain one, glass shards, round p) */
+                const X = F.world.destruct, Cm = await import('/src/facades.js');
+                for (let i = 0; i < 24; i++) X.spawn(X.chunks, p.x + (i % 5) * 2, p.y + 4, p.z + (i % 3) * 2, i % 4 - 2, 3, i % 3 - 1, 1.2, 0.8, 1, [i % 2 ? Cm.C.GLASS : Cm.C.PLAIN, 120, 140, 160], 4);
+                for (let i = 0; i < 12; i++) X.spawn(X.shards, p.x + i, p.y + 3, p.z, 1, 2, 1, 0.4, 0.4, 1, new S.THREE.Color(0.6, 0.7, 0.8), 10);
                 const g = F.world.heightAt(ac.x.x, ac.x.z); ac.x.y = g + 12; ac.v.set(0, -45, -30); ac.syncVisual?.();
                 const t0 = F.t; while (F.t - t0 < 1.5) await raf();
                 const veh = () => S.gfx.core.loop.layers.live.get('F.ac.root')?.ctx.veh?.built; /* (the pieces are looked for every 8 drawn frames: a loaded machine draws few in 1.5 s) */
                 for (let i = 0; i < 300 && F.debris?.length && !veh()?.debris?.size; i++) await raf();
                 const c = S.gfx.core, L = c.loop.layers, rep = L.report(), fxm = await import('/src/gfx/layers/fx.js'), st = fxm.fxStats(L), V = L.live.get('F.ac.root')?.ctx.veh?.built;
-                return {{ errors: c.errors.map((e) => `${{e.code}} op ${{e.op}}: ${{e.message}}`), rep: Object.fromEntries(['fx.smoke', 'fx.fire', 'world.destruct.group', 'F.sonic.vapour', 'F.sonic.plasma', 'F.sonic.ringWarm', 'F.nav'].map((k) => [k, rep[k] || null])),
+                const dm = await import('/src/gfx/layers/destruct.js'), ds = dm.destructStats(L);
+                return {{ chunks: (ds?.chunks || []).reduce((n, q) => n + q.n, 0), shards: ds?.pools?.[1]?.n ?? 0, errors: c.errors.map((e) => `${{e.code}} op ${{e.op}}: ${{e.message}}`), rep: Object.fromEntries(['fx.smoke', 'fx.fire', 'world.destruct.group', 'F.sonic.vapour', 'F.sonic.plasma', 'F.sonic.ringWarm', 'F.nav'].map((k) => [k, rep[k] || null])),
                   smoke: st['fx.smoke']?.records ?? 0, fire: st['fx.fire']?.records ?? 0, alive: !!st['fx.smoke']?.alive, rings: F.sonic.rings.length, debris: F.debris?.length ?? 0, pieces: V?.debris?.size ?? 0, dead: !!ac.dead }}; }})()""", timeout=60)
             missing = [k for k, v in fx['rep'].items() if not v or v['failed'] or not v['ready']]
             if fx['errors'] or missing or not fx['smoke'] or not fx['fire'] or not fx['alive']:
                 raise AssertionError(f"effects in New mode: core errors {fx['errors'][:5]}, layers missing or failed {missing}, records smoke {fx['smoke']} fire {fx['fire']} alive {fx['alive']}")
+            if fx['chunks'] < 2 or fx['shards'] < 2:
+                raise AssertionError(f"effects in New mode: a building's debris not drawn (chunk records {fx['chunks']}, shard records {fx['shards']})")
             if fx['debris'] and not fx['pieces']:
                 raise AssertionError(f"effects in New mode: {fx['debris']} break-up pieces in the flight, none drawn")
-            detail += f"; effects: {fx['smoke']} smoke and {fx['fire']} fire records, {fx['rings']} boom rings, {fx['debris']} break-up pieces ({fx['pieces']} meshes drawn)"
+            detail += f"; effects: {fx['smoke']} smoke and {fx['fire']} fire records, {fx['rings']} boom rings, {fx['debris']} break-up pieces ({fx['pieces']} meshes drawn), building debris {fx['chunks']} chunk and {fx['shards']} shard records"
             hb = await cdp.js("import('/tools/test/jobs/hangar_new.js').then((m) => m.back())", timeout=t * 2)  # (back from the flight: the hangar's layers again)
             self.results.append(('renderer New: back in the hangar', hb['ok'], 0))
             self.line(hb['ok'], 'renderer New: back in the hangar', 0, detail=hb['detail'] if hb['ok'] else '; '.join(hb['fails'])[:400])

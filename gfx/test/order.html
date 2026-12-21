@@ -145,6 +145,15 @@ async function main() {
   gfx.drawBox(lay[0], [-13, -4, -1, -11, -2, 1]); await draw(gfx); const f3 = vis();
   gfx.drawBox(lay[0], [0, 0, 0, 0, 0, 0], { cull: false }); await draw(gfx);
   check('DRAW_BOX far: drawn within far m of its box (30), culled and not counted past it (15), drawn again when the far goes', f1.join() === 'true,true,true,true' && f2.join() === 'false,true,true,true' && sf2.draws === s0.draws - 1 && f3.join() === 'true,true,true,true', { f1, f2, f3, draws: [s0.draws, sf2.draws] });
+  /* SG_BOX_NEAR (#642 looks rest): also culled within `near` m of the box, horizontally (the same box, 21.9 m off); with far:
+     drawn only between them (distance levels) */
+  gfx.drawBox(lay[0], [-13, -4, -1, -11, -2, 1], { near: 15 }); await draw(gfx); const g1 = vis();
+  gfx.drawBox(lay[0], [-13, -4, -1, -11, -2, 1], { near: 30 }); await draw(gfx); const g2 = vis(), sg2 = gfx.stats();
+  gfx.drawBox(lay[0], [-13, -4, -1, -11, -2, 1], { near: 15, far: 30 }); await draw(gfx); const g3 = vis();
+  gfx.drawBox(lay[0], [-13, -4, -1, -11, -2, 1], { near: 25, far: 30 }); await draw(gfx); const g4 = vis();
+  gfx.drawBox(lay[0], [-13, -4, -1, -11, -2, 1]); await draw(gfx); const g5 = vis();
+  gfx.drawBox(lay[0], [0, 0, 0, 0, 0, 0], { cull: false }); await draw(gfx);
+  check('DRAW_BOX near: drawn past near m of its box (15), culled and not counted within it (30), drawn between near 15 and far 30, culled within near 25 and far 30, drawn again when the near goes', g1.join() === 'true,true,true,true' && g2.join() === 'false,true,true,true' && sg2.draws === s0.draws - 1 && g3.join() === 'true,true,true,true' && g4.join() === 'false,true,true,true' && g5.join() === 'true,true,true,true', { g1, g2, g3, g4, g5, draws: [s0.draws, sg2.draws] });
   const p7q = prio[shuffled.indexOf(7)];
   gfx.drawBox(p7q, [-1, -1, 19, 1, 1, 21], { cull: false, nearFirst: true }); await draw(gfx); /* (the camera inside its box: priority 0) */
   const n1 = at(P2[0], P2[1]);

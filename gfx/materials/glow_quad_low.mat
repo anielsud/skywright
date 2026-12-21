@@ -1,0 +1,69 @@
+// glow_quad_low.mat (#642 looks rest): lamp_pts_low.mat's additive glow on triangles: an additive MeshBasicMaterial mesh
+// with a glow map, read at uv0 (src/stuntKit.js's night light pools on the stunt parks' ground: colour, opacity, fog).
+// Layer: src/gfx/layers/sites.js. A copy of lamp_pts_low.mat without the point size (kept apart so that the points'
+// program stays byte for byte as it was); the notes below are that file's.
+//
+// Additive (three's AdditiveBlending of a straight-alpha material is SRC_ALPHA, ONE: rgb times alpha here, Filament's add
+// being ONE, ONE), tone mapped, the game's fog per vertex, as three's MeshBasicMaterial draws it at Low.
+// VERTEX ATTRIBUTES: position -> POSITION (FLOAT3, the object's frame); colour -> CUSTOM0 (FLOAT3: rgb linear, white
+//   without vertex colours); uv -> UV0 (FLOAT2)
+// VARIABLES (3 of 5): vFogA (rgb T), vFogB (rgb I), vCol (rgb colour)
+// PARAMETERS: pts float4 (z opacity; x, y, w unused); color float3 (three's color); map sampler (the glow); gGlobals
+//   (SG_GLOBALS 1: fog and exposure)
+
+material {
+    name : glow_quad_low,
+    shadingModel : unlit,
+    blending : add,
+    depthWrite : false,
+    depthCulling : true,
+    culling : none,
+    vertexDomain : object,
+    flipUV : false,
+    requires : [ custom0, uv0 ],
+    variables : [
+        { name : vFogA, precision : high },
+        { name : vFogB, precision : high },
+        { name : vCol, precision : high }
+    ],
+    parameters : [
+        { type : float4, name : pts, precision : high },
+        { type : float3, name : color, precision : high },
+        { type : sampler2d, name : map, format : float, precision : high },
+        ${SG_GLOBALS_PARAM}
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+#define SG_GLOBALS 1
+#include "include/fog_vertex.glsl"
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
+        vec3 col = getCustom0().rgb;
+        vec3 fogT = vec3(1.0), fogI = vec3(0.0);
+        {   highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
+            highp vec3 camU = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
+            fogVertex(wpU, camU, viewZ, fogT, fogI); } /* (fog always: the pools' material has it) */
+        material.vFogA = vec4(fogT, 0.0);
+        material.vFogB = vec4(fogI, 0.0);
+        material.vCol = vec4(col, 0.0);
+    }
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+#define SG_GLOBALS 1
+#include "include/output.glsl"
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec4 t = texture(materialParams_map, getUV0());
+        vec3 c = materialParams.color * variable_vCol.rgb * t.rgb;
+        float a = materialParams.pts.z * t.a;
+        vec3 o = srgbEncode(acesFilmic(c)) * variable_vFogA.rgb + variable_vFogB.rgb;
+        material.baseColor = vec4(o * a, a);
+    }
+}

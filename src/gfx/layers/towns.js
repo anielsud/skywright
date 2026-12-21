@@ -18,7 +18,8 @@
 //                       RealScenery.view, as its update's chunk distances). What the build side writes after: a building
 //                       moved onto a baked layout chunk (relayout: positions) and damage (destruction.js setFlag: dmg
 //                       bytes), sent as in-place ranges from the attributes' update ranges
-//   world.towns.river   the canyon's river (buildRivers) -> struct_low, lit per vertex, no ripples
+//   world.towns.river   the canyon's river (buildRivers) -> river_low: the diffuse per vertex, the ripples (one read
+//                       of the river's own normal map, drifting), the sky's reflection and the sun's glint per pixel
 //   world.towns.rails   the railway squares: ballast (fine near, coarse far) and steel rails -> struct_low (Classic's
 //                       MeshStandardMaterial: colour, roughness, metalness; polygon offset as Classic's), shown by Classic's
 //                       own distances (RealScenery.update: again once the camera has moved 20 m). Inside a baked layout
@@ -40,7 +41,7 @@ export const ID = 'world.towns.chunks', RAILS = 'world.towns.rails', RIVER = 'wo
 export const OUTPUTS = {
   'world.towns.chunks': ['facade_lean', 'facade_lean_cut', 'building_low_dd'],
   'world.towns.rails': ['struct_low'],
-  'world.towns.river': ['struct_low'],
+  'world.towns.river': [{ output: 'river_low', maps: ['canyon'] }],
 };
 const PQ = 16, PIECE = 125, NEAR = 250, REACH = 1000, UPLOAD = 6 << 20, MAXV = 65536, LIFT = 32; /* (PQ: position units a metre, as the city's; PIECE: a tile's size; NEAR: the core draws the tiles on their own within it (the city's NEAR_SPLIT.d); REACH: a chunk is uploaded within view + REACH; UPLOAD: bytes a frame; LIFT: a box's room up and down for relayout's moves, at most 30 m) */
 const BITS_T = BITS.world | BITS.city;
@@ -288,25 +289,32 @@ function clip(ctx) {
 
 // ---------------- the river ----------------
 /* the Colorado's ribbon (realBuildings.js buildRivers: a place's rivers above the World's water level; MeshStandardMaterial,
-   its colour, roughness 0.3, a drifting normal map of ripples) -> struct_low: lit per vertex with Classic's colour and roughness,
-   no ripples (a per-pixel normal map is the path struct_low leaves out: by look, the canyon's river from the air) */
+   its colour, roughness 0.3, a drifting normal map of ripples, envMapIntensity 0.5) -> river_low: the diffuse light per
+   vertex, the ripples from one read of the same normal map (uploaded once, mipmapped: flat far off as Classic's), the sky's
+   reflection and the sun's glint on them per pixel; the drift (realBuildings.js update: the map's offset) sent while shown */
+const RVATTR = [...RATTR, { slot: 'uv0', type: 'f32x2', buffer: 2, offset: 0, stride: 8 }];
 registerLayer({
   id: RIVER, views: ['flight'], order: ORDER.world, bits: BITS.world,
   async create(ctx) {
     const W = ctx.flight?.world, T = W?.towns, o = T?.river; if (!o?.geometry) return;
-    const g = ctx.gfx, [mS] = await Promise.all(OUTPUTS[RIVER].map((n) => ctx.material(n))), geo = o.geometry, m = o.material;
-    const P = geo.attributes.position.array, N = geo.attributes.normal.array, I0 = geo.index.array, I = I0.length > 0 && P.length / 3 <= 65535 ? Uint16Array.from(I0) : Uint32Array.from(I0);
+    const g = ctx.gfx, [mS] = await Promise.all(['river_low'].map((n) => ctx.material(n))), geo = o.geometry, m = o.material, nm = m.normalMap;
+    const P = geo.attributes.position.array, N = geo.attributes.normal.array, UV = geo.attributes.uv.array, I0 = geo.index.array, I = I0.length > 0 && P.length / 3 <= 65535 ? Uint16Array.from(I0) : Uint32Array.from(I0);
     geo.boundingBox || geo.computeBoundingBox(); const bb = geo.boundingBox, b = [bb.min.x - 1, bb.min.y - 1, bb.min.z - 1, bb.max.x + 1, bb.max.y + 1, bb.max.z + 1];
-    const mesh = ctx.mesh({ vertexCount: P.length / 3, indexCount: I.length, indexType: I.BYTES_PER_ELEMENT === 4 ? 'u32' : 'u16', attributes: RATTR, buffers: [Float32Array.from(P), Float32Array.from(N)], indices: I,
+    const mesh = ctx.mesh({ vertexCount: P.length / 3, indexCount: I.length, indexType: I.BYTES_PER_ELEMENT === 4 ? 'u32' : 'u16', attributes: RVATTR, buffers: [Float32Array.from(P), Float32Array.from(N), Float32Array.from(UV)], indices: I,
       aabb: { center: [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2], half: [(b[3] - b[0]) / 2, (b[4] - b[1]) / 2, (b[5] - b[2]) / 2] } });
     const mi = ctx.instance(mS); g.setParam(mi, 'albedo', 'float4', [...colOf(m.color), m.metalness ?? 0]); g.setParam(mi, 'emis', 'float4', [0, 0, 0, m.roughness ?? 1]);
-    o.updateMatrixWorld(); ctx.V = { W, T, o, d: ctx.drawable({ mesh, mi, transform: o.matrixWorld.elements, order: ORDER.world, layers: BITS.world, hidden: true }), shown: null, tris: I.length / 3 };
+    const c = nm.image, tex = ctx.texture({ width: c.width, height: c.height, format: 'rgba8', levels: Math.floor(Math.log2(c.width)) + 1, webUpload: true });
+    g.uploadImage(tex, c); g.generateMipmaps(tex);
+    g.setTexture(mi, 'map', tex, SAMPLER.make({ min: 'linearMipLinear', mag: 'linear', wrapS: 'repeat', wrapT: 'repeat', anisotropy: LOW_ANISO }));
+    o.updateMatrixWorld(); ctx.V = { W, T, o, nm, mi, d: ctx.drawable({ mesh, mi, transform: o.matrixWorld.elements, order: ORDER.world, layers: BITS.world, hidden: true }), shown: null, tris: I.length / 3, off: NaN };
     g.drawBox(ctx.V.d, b, { cull: true });
   },
   update(ctx) {
     const V = ctx.V; if (!V) return;
     const on = ctx.on && V.o.visible !== false && V.T.group.visible !== false && V.W.group?.visible !== false && !V.W.high;
     if (on !== V.shown) { V.shown = on; ctx.gfx.visibility([V.d], on); }
+    if (on && V.nm.offset.y !== V.off) { /* (the drift: v flipped, as the canvas's rows are the core's) */
+      V.off = V.nm.offset.y; ctx.gfx.setParam(V.mi, 'uvT', 'float4', [V.nm.repeat.x, -V.nm.repeat.y, V.nm.offset.x, -V.off]); }
   },
 });
 

@@ -1,0 +1,85 @@
+// river_low.mat (#642 looks rest): the canyon's river at Low (src/realBuildings.js buildRivers: MeshStandardMaterial,
+// its colour, roughness 0.3, a drifting ripple normal map, envMapIntensity 0.5). Layer: src/gfx/layers/towns.js
+// (world.towns.river). Written lean (gfx/materials/CONVENTIONS.md "Building a cheap surface program") in struct_low.mat's
+// shape, kept in a file of its own so that struct_low's programs stay byte for byte: the diffuse light per vertex
+// (include/light_vertex.glsl standardFactors' A, times the colour); per pixel ONE read of the river's own ripple map at
+// uv0 x uvT.xy + uvT.zw (zw: the drift, sent by the layer while the river shows), the world normal tilted by it (Classic's
+// normalScale 0.45; the ribbon lies near flat, so the map's x, y tilt world x, z), Schlick's Fresnel, envLite's sky at the
+// reflected ray (x 0.5, Classic's envMapIntensity) and the sun's GGX glint at roughness 0.3; tone map, sRGB encode, fog per
+// vertex. No branch. Double-sided (the normal turned towards the camera in the vertex stage), as struct_low.
+// VERTEX ATTRIBUTES: position -> POSITION (FLOAT3); normal -> CUSTOM0 (FLOAT3, object space); uv -> UV0 (FLOAT2)
+// VARIABLES (4 of 5): vFogA (rgb T, w u), vFogB (rgb I, w v), vLa (rgb albedo x A + emissive), vN (xyz the world normal)
+// PARAMETERS: map sampler (the ripples), uvT float4, albedo float4 (rgb three's color, linear; a metalness), emis float4
+//   (rgb emissive, a roughness); gGlobals (SG_GLOBALS 1: sun, sky light, envLite, exposure, fog)
+
+material {
+    name : river_low,
+    shadingModel : unlit,
+    culling : none,
+    doubleSided : true,
+    depthWrite : true,
+    depthCulling : true,
+    blending : opaque,
+    vertexDomain : object,
+    flipUV : false,
+    requires : [ custom0, uv0 ],
+    variables : [
+        { name : vFogA, precision : high },
+        { name : vFogB, precision : high },
+        { name : vLa, precision : high },
+        { name : vN, precision : high }
+    ],
+    parameters : [
+        { type : sampler2d, name : map, format : float, precision : high },
+        { type : float4, name : uvT, precision : high },
+        { type : float4, name : albedo, precision : high },
+        { type : float4, name : emis, precision : high },
+        ${SG_GLOBALS_PARAM}
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+#define SG_GLOBALS 1
+#include "include/fog_vertex.glsl"
+#include "include/light_vertex.glsl"
+#include "include/output.glsl"
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        vec3 n = normalize(getWorldFromModelNormalMatrix() * getCustom0().xyz);
+        highp vec3 V = normalize(getWorldCameraPosition() - material.worldPosition.xyz);
+        highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
+        highp vec3 camU = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
+        highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
+        vec3 fogT, fogI;
+        fogVertex(wpU, camU, viewZ, fogT, fogI);
+        vec4 al = materialParams.albedo, em = materialParams.emis;
+        if (dot(n, V) < 0.0) n = -n; /* (double-sided: the face the camera sees) */
+        vec3 la, ls; standardFactors(n, V, em.a, la, ls);
+        vec2 uv = material.uv0 * materialParams.uvT.xy + materialParams.uvT.zw;
+        material.vFogA = vec4(fogT, uv.x);
+        material.vFogB = vec4(fogI, uv.y);
+        material.vLa = vec4(al.rgb * la + em.rgb, 0.0); /* (the diffuse: the specular and the sky's reflection are the pixel's, on the ripples) */
+        material.vN = vec4(n, 0.0);
+    }
+}
+
+fragment {
+    precision highp float;
+#define SG_GLOBALS 1
+#include "include/output.glsl"
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec3 t = texture(materialParams_map, vec2(variable_vFogA.w, variable_vFogB.w)).rgb * 2.0 - 1.0;
+        vec3 n = normalize(normalize(variable_vN.xyz) + vec3(t.x, 0.0, t.y) * 0.45); /* (Classic's normalScale; the ribbon lies near flat, so the map's x, y tilt world x, z) */
+        highp vec3 V = normalize(getWorldCameraPosition() - getWorldPosition().xyz);
+        float nv = 1.0 - clamp(dot(n, V), 0.0, 1.0), nv2 = nv * nv, fr = 0.04 + 0.96 * nv2 * nv2 * nv;
+        vec3 R = reflect(-V, n), L = G_SUNDIR, H = normalize(L + V);
+        vec4 E = G_ENVLITE;
+        vec3 sky = mix(E.rgb, G_ENVZEN, sqrt(clamp(R.y, 0.0, 1.0))) * (E.a * 0.5); /* (envLite's sky at the reflected ray, Classic's envMapIntensity 0.5) */
+        float nh = clamp(dot(n, H), 0.0, 1.0), d = nh * nh * (0.0081 - 1.0) + 1.0;
+        vec3 spec = G_SUNCOLOR * (step(0.0, dot(n, L)) * fr * 0.0081 / (3.14159265 * d * d) * 0.25 / max(1.0 - nv, 0.1)); /* (GGX at roughness 0.3; the visibility as 1 / (4 N.L N.V), its N.L against the light's) */
+        vec3 c = variable_vLa.rgb * (1.0 - fr) + sky * fr + spec;
+        material.baseColor = vec4(srgbEncode(acesFilmic(c)) * variable_vFogA.rgb + variable_vFogB.rgb, 1.0);
+    }
+}

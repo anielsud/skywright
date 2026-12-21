@@ -131,6 +131,7 @@ struct Drawable {
     uint32_t boxIndex = 0;          /* its place in gBoxed while it has a box */
     float box[6] = {};              /* DRAW_BOX: world min, max */
     float boxFar = 0;               /* DRAW_BOX SG_BOX_FAR: culled past this horizontal distance (0: no limit) */
+    float boxNear = 0;              /* DRAW_BOX SG_BOX_NEAR: culled within this horizontal distance (0: no limit) */
     bool ownCulling = true;         /* DRAW_BOX ranked: its Filament culling while the core ranks it (drawbox.inl) */
     bool occluded = false;          /* OCC_*: behind the city's occluders this frame (occlusion.inl) */
     bool occTested = false, occLive = false; /* OCC_DRAW: has bounds; OCC_LIVE: its occluders count */

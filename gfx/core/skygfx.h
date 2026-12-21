@@ -383,11 +383,16 @@ typedef struct SgDrawLayers { uint32_t drawable; uint32_t layers; } SgDrawLayers
      SG_BOX_FAR         (with SG_BOX_CULL; #642 road structures) the record is 36 bytes, an f32 `far` after the box: also
                         culled while the camera's horizontal (x, z) distance to the box is over far m (a layer's draw
                         distance by tile: what roads.js did in JavaScript each time the camera moved 20 m)
+     SG_BOX_NEAR        (with SG_BOX_CULL; #642 looks rest) the record is 40 bytes, f32 `far` (0 without SG_BOX_FAR) and f32
+                        `near` after the box: also culled while the camera's horizontal (x, z) distance to the box is under
+                        near m. With SG_BOX_FAR on the next level: distance levels (a THREE.LOD's, the Statue of Liberty's)
+                        switched by the core, the two levels' bands meeting exactly
    flags 0 takes the box away. */
 #define SG_BOX_CULL       1u
 #define SG_BOX_NEAR_FIRST 2u
 #define SG_BOX_FAR        4u
-typedef struct SgDrawBox { uint32_t drawable; uint32_t flags; float min[3]; float max[3]; } SgDrawBox; /* 32 bytes (36 with SG_BOX_FAR: + f32 far) */
+#define SG_BOX_NEAR       8u
+typedef struct SgDrawBox { uint32_t drawable; uint32_t flags; float min[3]; float max[3]; } SgDrawBox; /* 32 bytes (36 with SG_BOX_FAR: + f32 far; 40 with SG_BOX_NEAR: + f32 far, f32 near) */
 /* DRAW_PARTS (#642 near split): a ranked drawable's (DRAW_BOX cull + near first) parts, replacing any it had (count 0:
    none). Each part is an index range of the drawable's mesh (absolute offset, count) with a world box. While the
    camera is within `near` m of the drawable's box (nearest point) and the drawable is shown (visible, in the frustum,

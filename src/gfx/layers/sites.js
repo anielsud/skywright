@@ -13,9 +13,10 @@
 //                                                                                 floodlight (liberty-flood) -> _vcol_em
 //   std     anything else (a map, alpha test, basic, blended)                  -> inst_std_low / _mask / _blend
 //   pts     a glow sprite set (PointsMaterial with a map)                      -> lamp_pts_low
+//   glow    an additive basic mesh with a glow map (the parks' light pools)    -> glow_quad_low
 //   line    1-px lines (LineBasicMaterial: Lauterbrunnen's cable-car cables)   -> struct_low_line, as the bridges' suspenders
-// A THREE.LOD (the statue's scan) is drawn at its nearest level only (triangles are cheap on the tablet; three switched
-// levels at 450 and 1,600 m in its renderer, which New does not run). Per frame: each item's transform when it moved (none
+// A THREE.LOD (the statue's scan: 91k triangles near, its model's own lod1 and lod2 past 450 and 1,600 m) is drawn level by
+// level, each between its distances, switched by the core (DRAW_BOX near and far: no per-frame decision here). Per frame: each item's transform when it moved (none
 // do but a site's moving parts), its material's values (only changes go: night lamps, the flame), its visibility when
 // the game changed it. The core culls each drawable by its box (DRAW_BOX).
 import * as THREE from 'three';
@@ -27,13 +28,13 @@ import { setup as vehSetup, frameParams } from './vehicle.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'stuntPark': ['inst_std_low', 'inst_std_low_mask', 'inst_std_low_blend', 'building_low_ddn', 'struct_low', 'struct_low_vcol', { output: 'struct_low_vcol_em', warm: false }, 'lamp_pts_low', 'struct_low_line', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
-  'waterPark': ['inst_std_low', 'inst_std_low_mask', 'inst_std_low_blend', 'building_low_ddn', 'struct_low', 'struct_low_vcol', { output: 'struct_low_vcol_em', warm: false }, 'lamp_pts_low', 'struct_low_line', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
-  'evelJump': ['inst_std_low', 'inst_std_low_mask', 'inst_std_low_blend', 'building_low_ddn', 'struct_low', 'struct_low_vcol', { output: 'struct_low_vcol_em', warm: false }, 'lamp_pts_low', 'struct_low_line', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
-  'evelJump-chute': ['inst_std_low', 'inst_std_low_mask', 'inst_std_low_blend', 'building_low_ddn', 'struct_low', 'struct_low_vcol', { output: 'struct_low_vcol_em', warm: false }, 'lamp_pts_low', 'struct_low_line', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
-  'world.pad.group': ['inst_std_low', 'inst_std_low_mask', 'inst_std_low_blend', 'building_low_ddn', 'struct_low', 'struct_low_vcol', { output: 'struct_low_vcol_em', warm: false }, 'lamp_pts_low', 'struct_low_line', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
-  'world.marina.group': ['inst_std_low', 'inst_std_low_mask', 'inst_std_low_blend', 'building_low_ddn', 'struct_low', 'struct_low_vcol', { output: 'struct_low_vcol_em', warm: false }, 'lamp_pts_low', 'struct_low_line', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
-  'world.towns.landmarks': ['inst_std_low', 'inst_std_low_mask', 'inst_std_low_blend', 'building_low_ddn', 'struct_low', 'struct_low_vcol', { output: 'struct_low_vcol_em', maps: ['nyc'] }, 'lamp_pts_low', 'struct_low_line', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
+  'stuntPark': ['inst_std_low', 'inst_std_low_mask', 'inst_std_low_blend', 'building_low_ddn', 'struct_low', 'struct_low_vcol', { output: 'struct_low_vcol_em', warm: false }, 'lamp_pts_low', { output: 'glow_quad_low', needs: ['lights'] }, 'struct_low_line', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
+  'waterPark': ['inst_std_low', 'inst_std_low_mask', 'inst_std_low_blend', 'building_low_ddn', 'struct_low', 'struct_low_vcol', { output: 'struct_low_vcol_em', warm: false }, 'lamp_pts_low', { output: 'glow_quad_low', needs: ['lights'] }, 'struct_low_line', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
+  'evelJump': ['inst_std_low', 'inst_std_low_mask', 'inst_std_low_blend', 'building_low_ddn', 'struct_low', 'struct_low_vcol', { output: 'struct_low_vcol_em', warm: false }, 'lamp_pts_low', { output: 'glow_quad_low', needs: ['lights'] }, 'struct_low_line', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
+  'evelJump-chute': ['inst_std_low', 'inst_std_low_mask', 'inst_std_low_blend', 'building_low_ddn', 'struct_low', 'struct_low_vcol', { output: 'struct_low_vcol_em', warm: false }, 'lamp_pts_low', { output: 'glow_quad_low', needs: ['lights'] }, 'struct_low_line', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
+  'world.pad.group': ['inst_std_low', 'inst_std_low_mask', 'inst_std_low_blend', 'building_low_ddn', 'struct_low', 'struct_low_vcol', { output: 'struct_low_vcol_em', warm: false }, 'lamp_pts_low', { output: 'glow_quad_low', needs: ['lights'] }, 'struct_low_line', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
+  'world.marina.group': ['inst_std_low', 'inst_std_low_mask', 'inst_std_low_blend', 'building_low_ddn', 'struct_low', 'struct_low_vcol', { output: 'struct_low_vcol_em', warm: false }, 'lamp_pts_low', { output: 'glow_quad_low', needs: ['lights'] }, 'struct_low_line', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
+  'world.towns.landmarks': ['inst_std_low', 'inst_std_low_mask', 'inst_std_low_blend', 'building_low_ddn', 'struct_low', 'struct_low_vcol', { output: 'struct_low_vcol_em', maps: ['nyc'] }, 'lamp_pts_low', { output: 'glow_quad_low', needs: ['lights'] }, 'struct_low_line', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
 };
 
 const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
@@ -56,22 +57,31 @@ export function kindOf(o) {
   const lit = m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial, plain = !m.map && !m.transparent && !(m.alphaTest > 0) && m.blending === THREE.NormalBlending;
   if (lit && plain && !m.vertexColors && !m.emissiveMap) return 'struct';
   if (lit && plain && m.vertexColors && !m.emissiveMap && o.geometry.attributes.color) return k === 'liberty-flood' ? 'vcolEm' : 'vcol';
-  if (m.blending === THREE.AdditiveBlending) return null; /* (an additive basic quad: inst_std_low blends straight alpha only; the parks' pool glow) */
+  if (m.blending === THREE.AdditiveBlending) return m.isMeshBasicMaterial && m.map ? 'glow' : null; /* (an additive basic mesh with a glow map: the parks' night light pools, glow_quad_low) */
   return m.transparent ? 'blend' : m.alphaTest > 0 ? 'mask' : 'std';
 }
-// a root's meshes to draw: [[object, kind]], a LOD at its nearest level
+// a root's meshes to draw: [[object, kind, band]]; a LOD's every level, each with its band { box, near, far }: drawn by the
+// core (DRAW_BOX SG_BOX_NEAR / SG_BOX_FAR) while the camera's horizontal distance to the box (the nearest level's, so the
+// bands meet exactly) is between the level's distance and the next one's, as three's LOD switches them (by the distance
+// to its origin: a level switches up to the box's half-width early or late)
 export function pickAll(root, skip = () => false) {
   const out = [];
-  const walk = (o) => {
+  const walk = (o, band) => {
     if (skip(o)) return;
-    if (o.isLOD) { const l0 = o.levels[0]?.object; if (l0) walk(l0); for (const c of o.children) if (!o.levels.some((l) => l.object === c)) walk(c); return; }
-    const k = kindOf(o); if (k) out.push([o, k]);
-    for (const c of o.children) walk(c);
+    if (o.isLOD) {
+      const L = o.levels.filter((l) => l.object), b0 = L[0] ? boxAll(L[0].object) : null;
+      L.forEach((l, i) => walk(l.object, b0 && L.length > 1 ? { box: b0, near: i ? l.distance : 0, far: L[i + 1]?.distance ?? 0 } : band));
+      for (const c of o.children) if (!o.levels.some((l) => l.object === c)) walk(c, band);
+      return;
+    }
+    const k = kindOf(o); if (k) out.push([o, k, band]);
+    for (const c of o.children) walk(c, band);
   };
-  walk(root); return out;
+  walk(root, null); return out;
 }
+const boxAll = (o) => { const b = new THREE.Box3().setFromObject(o); return [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z]; };
 
-const MATS = { std: 'inst_std_low', mask: 'inst_std_low_mask', blend: 'inst_std_low_blend', bld: 'building_low_ddn', struct: 'struct_low', vcol: 'struct_low_vcol', vcolEm: 'struct_low_vcol_em', pts: 'lamp_pts_low', line: 'struct_low_line' };
+const MATS = { std: 'inst_std_low', mask: 'inst_std_low_mask', blend: 'inst_std_low_blend', bld: 'building_low_ddn', struct: 'struct_low', vcol: 'struct_low_vcol', vcolEm: 'struct_low_vcol_em', pts: 'lamp_pts_low', glow: 'glow_quad_low', line: 'struct_low_line' };
 const LAY_PN = [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }, { slot: 'custom0', type: 'f32x3', buffer: 1, offset: 0, stride: 12 }];
 // struct_low's values for a plain three material: albedo (colour, metalness), emis (emissive x intensity, roughness)
 function structParams(kit, mi, m) {
@@ -101,6 +111,21 @@ function ptsItem(ctx, o, mat) {
   g.drawOrder(d, ORDER.transparent, { blendOrder: 1, globalBlend: true }); g.drawBox(d, b, { cull: true });
   return { o, d, pmi: mi, tris: n, sent: null, m: o.matrixWorld.elements.slice() };
 }
+// an additive glow mesh (stuntKit.js's light pools: MeshBasicMaterial, a glow map, its colour and opacity, polygon offset,
+// renderOrder 2) as glow_quad_low: the map at uv0, no lighting, fog per vertex
+function glowItem(ctx, o, mat) {
+  const g = ctx.gfx, geo = o.geometry, n = geo.attributes.position.count, ix = idxOf(geo), m = o.material, C = geo.attributes.color;
+  const col = C && m.vertexColors ? f32(C, 3, n) : new Float32Array(n * 3).fill(1);
+  geo.boundingBox || geo.computeBoundingBox(); const bb = geo.boundingBox;
+  const mesh = ctx.mesh({ vertexCount: n, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', indices: ix, aabb: aabb([bb.min.x, bb.min.y, bb.min.z, bb.max.x, bb.max.y, bb.max.z]),
+    attributes: [...LAY_PN, { slot: 'uv0', type: 'f32x2', buffer: 2, offset: 0, stride: 8 }], buffers: [f32(geo.attributes.position, 3, n), col, f32(geo.attributes.uv, 2, n)] });
+  const mi = ctx.instance(mat); ctx.kit.bind(mi, 'map', m.map); glowParams(ctx.kit, mi, m);
+  if (m.polygonOffset) g.setState(mi, { polygonOffset: [m.polygonOffsetFactor, m.polygonOffsetUnits] });
+  const d = ctx.drawable({ mesh, mi, order: ORDER.transparent, culling: false, transform: o.matrixWorld.elements });
+  g.drawOrder(d, ORDER.transparent, { blendOrder: 2 * (o.renderOrder || 0), globalBlend: true });
+  return { o, d, gmi: mi, tris: ix.length / 3, sent: null, m: o.matrixWorld.elements.slice() };
+}
+const glowParams = (kit, mi, m) => kit.set(mi, [['pts', [0, 0, m.opacity ?? 1, 1]], ['color', [m.color.r, m.color.g, m.color.b]]]);
 function lineItem(ctx, o, mat) {
   const g = ctx.gfx, P = o.geometry.attributes.position, n = P.count, pos = f32(P, 3, n), b = boxOfP(pos), m = o.material, c = m.color;
   const ix = n > 65535 ? Uint32Array.from({ length: n }, (_, i) => i) : Uint16Array.from({ length: n }, (_, i) => i);
@@ -119,7 +144,7 @@ async function scan(ctx) {
   if (!list.length) return;
   for (const k of new Set(list.map(([, k]) => k))) if (!S.mats[k]) S.mats[k] = k === 'veh' ? await vehSetup(ctx) : await ctx.material(MATS[k]);
   if (ctx.S !== S) return;
-  for (const [o, k] of list) {
+  for (const [o, k, band] of list) {
     if (S.seen.has(o)) continue; S.seen.add(o);
     let it; const mats = S.mats;
     if (k === 'veh') it = vehItem(ctx, o);
@@ -127,9 +152,11 @@ async function scan(ctx) {
       it = { o, d: ctx.drawable({ mesh, mi: I.mi, transform: o.matrixWorld.elements }), bld: I, tris, sent: null, m: o.matrixWorld.elements.slice() }; }
     else if (k === 'struct' || k === 'vcol' || k === 'vcolEm') it = structItem(ctx, o, mats[k], k);
     else if (k === 'pts') it = ptsItem(ctx, o, mats.pts);
+    else if (k === 'glow') it = glowItem(ctx, o, mats.glow);
     else if (k === 'line') it = lineItem(ctx, o, mats.line);
     else { it = stdItem(ctx, o, mats[k]); if (k === 'blend') ctx.gfx.drawOrder(it.d, ORDER.transparent, { blendOrder: 0, globalBlend: true }); }
-    if (k !== 'pts' && k !== 'line') ctx.gfx.drawBox(it.d, boxW(o), { cull: true });
+    if (band) ctx.gfx.drawBox(it.d, band.box, { cull: true, near: band.near, far: band.far }); /* (a LOD's level: its band, by the core) */
+    else if (k !== 'pts' && k !== 'line') ctx.gfx.drawBox(it.d, boxW(o), { cull: true });
     it.sent = null; S.items.push(it); S.tris += it.tris; if (it.pmi) S.pts.push(it); S.fresh = true;
   }
 }
@@ -159,6 +186,7 @@ export const siteLayer = (id, rootOf, skip) => registerLayer({
       let moved = false; for (let k = 0; k < 16; k++) if (e[k] !== it.m[k]) { moved = true; break; }
       if (moved) { for (let k = 0; k < 16; k++) it.m[k] = e[k]; xs.push(it.d); M.push(...e); }
       if (it.pmi) lampParams(ctx.kit, it.pmi, o.material);
+      else if (it.gmi) glowParams(ctx.kit, it.gmi, o.material);
       else { if (it.smi) structParams(ctx.kit, it.smi, o.material); else if (it.bld) bldParams(ctx, it.bld); else if (it.std) stdParams(ctx.kit, it.mi, o.material, ctx.white); else if (it.I) frameParams(ctx, it.I); }
       if (full || it.inS === undefined) it.inS = inScene(o, S.F);
       const v = ctx.on && it.inS && shown(o) && o.material.visible !== false && (!it.pmi || (o.material.opacity ?? 1) > 0);
