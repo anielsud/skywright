@@ -2,6 +2,7 @@
 // layout (src/layout/runtime.js), drawn with the owned materials (the lean outputs since #642 ground adopt: outOf, OUTS;
 // the game's programs they replace in brackets):
 //   the ground, cliff chunks (layoutGround)           terrain_low_rot_lean* (groundKit.js groundPick: per mesh and place)
+//     in a city at Ultra (#642 ultra ground)          terrain_low_rot_pave* (lotPaving.js; quality.js GROUND_LOOK.pave)
 //   alleys, gravel, pavers (layoutRoad|false|groundFade) road_low_vl, road_low_vl_fade on a fading chunk's steps
 //   ballast (layoutRoad|false)                        road_low_vl
 //   the carriageway and its markings                  ROAD_V, ROAD_FORM (layoutRoad|true|groundFade: two drawables a mesh,
@@ -23,14 +24,16 @@
 // Not here (still three objects in New mode, drawn by their own layers): the layout's water (water.js), retaining walls,
 // railways and tunnel portals (layoutStructures.js).
 import { registerLayer, ORDER, BITS } from '../layers.js';
-import { kitFor, terrainParams, groundParams, vals, GROUND, groundOutputs, groundPick, terrainNeed } from './groundKit.js';
+import { kitFor, terrainParams, groundParams, vals, GROUND, groundOutputs, groundPick, terrainNeed, leanOutputs, NEED } from './groundKit.js';
+import { lotPaving, snapAngles } from './lotPaving.js';
+import { GROUND_LOOK, groundCfg } from '../quality.js';
 import { SAMPLER } from '../gfx.js';
 import { pieces, CULL2 } from './pieces.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other). warm: false: GROUND.old's
    outputs, the programs before, drawn only by that diagnostic switch: declared, not warmed */
 export const OUTPUTS = {
-  'world.layout.group': [{ output: 'terrain_low_rot_lean', needs: ['!rock'] }, { output: 'terrain_low_rot_lean_m', needs: ['!rock'] }, { output: 'terrain_low_rot_lean_s', needs: ['!rock'] }, { output: 'terrain_low_rot_lean_f', needs: ['rock'] }, { output: 'terrain_low_rot', warm: false }, { output: 'terrain_low_lean_nc', needs: ['!city', '!rock'] }, { output: 'terrain_low_lean', needs: ['!rock'] }, { output: 'terrain_low_lean_m', needs: ['!rock'] }, { output: 'terrain_low_lean_s', needs: ['!rock'] }, { output: 'terrain_low_lean_f', needs: ['rock'] }, { output: 'terrain_low', warm: false }, 'path_low_fade', { output: 'road_low', warm: false }, { output: 'road_low_fade', warm: false }, { output: 'road_low_marks', warm: false }, 'road_low_marks_vl', { output: 'road_low_marks_vlp', warm: false }, 'road_low_marks_vlp_vl', 'road_low_vl', 'road_low_vl_fade', { output: 'street_low_walk_lean', needs: ['unlit'] }, 'street_low_walk_lean_fade', { output: 'street_low_walk_lean_lamp', needs: ['lamps'] }, { output: 'street_low_walkfade', warm: false }],
+  'world.layout.group': [{ output: 'terrain_low_rot_lean', needs: ['!rock'] }, { output: 'terrain_low_rot_lean_m', needs: ['!rock'] }, { output: 'terrain_low_rot_lean_s', needs: ['!rock'] }, { output: 'terrain_low_rot_lean_f', needs: ['rock'] }, { output: 'terrain_low_rot', warm: false }, { output: 'terrain_low_rot_pave', needs: ['city', '!rock'], tiers: ['ultra'] }, { output: 'terrain_low_rot_pave_m', needs: ['city', '!rock'], tiers: ['ultra'] }, { output: 'terrain_low_rot_pave_s', needs: ['city', '!rock'], tiers: ['ultra'] }, { output: 'terrain_low_lean_nc', needs: ['!city', '!rock'] }, { output: 'terrain_low_lean', needs: ['!rock'] }, { output: 'terrain_low_lean_m', needs: ['!rock'] }, { output: 'terrain_low_lean_s', needs: ['!rock'] }, { output: 'terrain_low_lean_f', needs: ['rock'] }, { output: 'terrain_low', warm: false }, 'path_low_fade', { output: 'road_low', warm: false }, { output: 'road_low_fade', warm: false }, { output: 'road_low_marks', warm: false }, 'road_low_marks_vl', { output: 'road_low_marks_vlp', warm: false }, 'road_low_marks_vlp_vl', 'road_low_vl', 'road_low_vl_fade', { output: 'street_low_walk_lean', needs: ['unlit'] }, 'street_low_walk_lean_fade', { output: 'street_low_walk_lean_lamp', needs: ['lamps'] }, { output: 'street_low_walkfade', warm: false }],
 };
 
 // the carriageway's materials (road_low.mat; both read the reduced records roadRecords.js makes): road_low_marks_vlp, the
@@ -55,6 +58,7 @@ const SURF_KIND = ['ground', 'alley', 'gravel', 'pavers', 'ballast']; // (runtim
 // the place); the rest by kind, fade step and the lamps (outOf). Every output a kind can switch to, loaded at create
 // (the lean ones warm-drawn); the last of each list is the game's before (GROUND.old)
 const FAM = { ground: 'terrain_low_rot', cliff: 'terrain_low_rot', skirt: 'terrain_low' };
+const PAVE = new Set(leanOutputs('terrain_low_rot_pave')); /* (#642 ultra ground: lotPaving.js) */
 const PAVED = ['road_low_vl', 'road_low_vl_fade', 'road_low_fade'];
 const OUTS = { ground: groundOutputs('terrain_low_rot'), cliff: groundOutputs('terrain_low_rot'), skirt: groundOutputs('terrain_low'), alley: PAVED, gravel: PAVED, pavers: PAVED,
   ballast: ['road_low_vl', 'road_low'], walk: ['street_low_walk_lean', 'street_low_walk_lean_lamp', 'street_low_walk_lean_fade', 'street_low_walkfade'], track: ['path_low_fade'],
@@ -168,7 +172,7 @@ class Sink {
   }
   // the output a drawable of a kind is drawn with at a step (#642 ground adopt): box, its world box (the terrain kinds)
   outOf(kind, step, box) {
-    if (FAM[kind]) { const mat = this.matOf(kind, FADE_N); return groundPick(FAM[kind], terrainNeed(kind === 'cliff' ? uniOf(mat) : mat.userData.U, box)); }
+    if (FAM[kind]) { const mat = this.matOf(kind, FADE_N), need = terrainNeed(kind === 'cliff' ? uniOf(mat) : mat.userData.U, box); return groundPick(kind === 'ground' && this.ctx.pave && GROUND_LOOK.pave && !(need & NEED.R) ? 'terrain_low_rot_pave' : FAM[kind], need); }
     if (GROUND.old) return oldOf(kind);
     const fade = FADES.has(kind) && step < FADE_N;
     if (kind === 'walk') return fade ? 'street_low_walk_lean_fade' : u(uniOf(this.matOf(kind, FADE_N)), 'rLamp', 0) > 0 ? 'street_low_walk_lean_lamp' : 'street_low_walk_lean';
@@ -179,7 +183,7 @@ class Sink {
   inst(kind, step, out) {
     if (!FADES.has(kind)) step = FADE_N; const k = kind + ':' + step + ':' + out; let r = this.shared.get(k); if (r) return r;
     const mat = this.matOf(kind, step), mi = this.ctx.instance(this.ctx.M[out]); r = { mi, mat, kind, out, step, ok: false }; this.shared.set(k, r);
-    this.state(mi, mat, kind); r.ok = this.params(mi, mat, kind); return r;
+    this.state(mi, mat, kind); if (PAVE.has(out)) this.g.setTexture(mi, 'paveA', this.ctx.pave, SAMPLER.make({ min: 'linearMipLinear', mag: 'linear', wrapS: 'repeat', wrapT: 'repeat', anisotropy: this.kit.aniso })); r.ok = this.params(mi, mat, kind); return r;
   }
   state(mi, mat, kind) {
     if (kind === 'skirt') this.g.setState(mi, { cull: 'none' });
@@ -288,8 +292,8 @@ class Sink {
   // a surface (ground, alleys, gravel, pavers, ballast) of one or more chunks: one mesh, a drawable per material group
   surf(R, list, cliff, step) {
     let nv = 0, ni = 0; for (const s of list) { nv += s.ang.length; for (let q = 0; q < s.groups.length; q += 3) ni += s.groups[q + 1]; } if (!ni) return;
-    const one = list.length === 1, pos = one ? list[0].pos : new Float32Array(nv * 3), nrm = one ? list[0].nrm : new Float32Array(nv * 3), ang = one ? list[0].ang : new Float32Array(nv);
-    let idx, groups;
+    const one = list.length === 1, pos = one ? list[0].pos : new Float32Array(nv * 3), nrm = one ? list[0].nrm : new Float32Array(nv * 3);
+    let idx, groups, ang = one ? list[0].ang : new Float32Array(nv);
     if (one) { idx = list[0].idx; groups = list[0].groups; }
     else { /* (blockMesh's merge: the chunks' triangles by material, a group per material for all of them) */
       idx = new Uint32Array(ni); groups = []; const base = []; let o = 0, oi = 0; for (const s of list) { base.push(o); pos.set(s.pos, o * 3); nrm.set(s.nrm, o * 3); ang.set(s.ang, o); o += s.ang.length; }
@@ -297,6 +301,7 @@ class Sink {
         list.forEach((s, k) => { for (let q = 0; q < s.groups.length; q += 3) if (s.groups[q + 2] === mi) { const b = base[k], e = s.groups[q] + s.groups[q + 1]; for (let x = s.groups[q]; x < e; x++) idx[oi++] = s.idx[x] + b; } });
         if (oi > st) groups.push(st, oi - st, mi); } }
     let pc = null; if (CULL2.on) { if (one) idx = idx.slice(); const rg = []; for (let q = 0; q < groups.length; q += 3) rg.push(groups[q], groups[q] + groups[q + 1]); pc = pieces(idx, pos, rg, R.fine ? PIECES.fine : PIECES.block); }
+    if (this.ctx.pave) ang = snapAngles(ang, pos, idx);
     const bx = aabbOf(list.map((s) => s.pos)), box = boxArr(bx), m = this.mesh([['position', 'f32x3', pos], ['custom0', 'f32x3', nrm], ['custom1', 'f32x1', ang]], idx, bx); R.meshes.push(m);
     for (let q = 0; q < groups.length; q += 3) { let kind = SURF_KIND[groups[q + 2]]; if (kind === 'ground' && cliff) kind = 'cliff';
       this.draw(R, m, kind, box, groups[q], groups[q + 1], 0, pc?.[q / 3]); }
@@ -407,6 +412,9 @@ registerLayer({
     ctx.kit = kitFor(ctx).acquire();
     const names = [...new Set(Object.values(OUTS).flat())], ids = await Promise.all(names.map((n) => ctx.material(n)));
     ctx.M = Object.fromEntries(names.map((n, i) => [n, ids[i]]));
+    /* (#642 ultra ground: the lots' paving where the tier has it, in a city without rock bands: OUTPUTS' needs) */
+    const W = ctx.flight.world; if (groundCfg(W.qName)?.pave && W.loc?.city && !(W.detailU?.rockK?.value?.w > 0)) {
+      const on = [...PAVE], pid = await Promise.all(on.map((n) => ctx.material(n))); on.forEach((n, i) => { ctx.M[n] = pid[i]; }); ctx.pave = await lotPaving(ctx).catch((e) => { console.warn('layout: no lot paving, the plain ground drawn', e); return null; }); }
     ctx.white = ctx.texture({ width: 1, height: 1, format: 'rgba8' }); ctx.gfx.textureData(ctx.white, new Uint8Array([255, 255, 255, 255]), { width: 1, height: 1 });
     ctx.white = { coreId: ctx.white };
     ctx.zero = ctx.texture({ width: 1, height: 1, format: 'rgba32f' }); ctx.gfx.textureData(ctx.zero, new Float32Array(4), { width: 1, height: 1 });

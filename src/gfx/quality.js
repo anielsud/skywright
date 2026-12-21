@@ -89,6 +89,15 @@ export const PTS = { k: 1, fxaa: 1.5 };
 export const LOOKS = { low: null, medium: { env: 1, glass: 1 }, high: { env: 1, glass: 1 }, ultra: { env: 1, glass: 1 } };
 export const LOOK = { on: false, env: 0, k: 1.8, glass: 0, sheen: 0.05 };
 export const lookCfg = (tier) => (tier && LOOKS[tier]) || null;
+/* (#642 ultra ground) the city's lots, plazas and yards, and the sky light's colour, by tier. pave: the ground between the
+   pavement and the walls drawn with the paving array (src/gfx/layers/lotPaving.js; the terrain_low_rot_pave* outputs), 0 the
+   plain lean ladder. sky: how much of its colour the sky light keeps (1: as World gives it, as at Low; 0: grey of the same
+   luminance): hemi, the hemisphere's sky and the lean fill made of it; env, the environment's horizon and zenith (the walls'
+   fill, the pavement's). The ground photo's white balance follows, so flat sunlit ground keeps its colour (layers/skyTone.js).
+   A tier takes a part by its entry here (and its name in layout.js OUTPUTS `tiers` for pave); run-time switches: Layers.setGround */
+export const GROUNDS = { low: null, medium: null, high: null, ultra: { pave: 1, hemi: 0.4, env: 0.5 } };
+export const GROUND_LOOK = { pave: 0, hemi: 1, env: 1 };
+export const groundCfg = (tier) => (tier && GROUNDS[tier]) || null;
 /* the run-time state (a developer or a future quality governor may flip it; the tier's table says what it starts as) */
 export const QUALITY = { shadows: true, post: true };
 export const shadowCfg = (tier) => (tier && SHADOWS[tier]) || null;

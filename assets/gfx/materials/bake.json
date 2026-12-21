@@ -2501,7 +2501,7 @@
    "source": "gfx/materials/struct_low.mat"
   },
   "terrain_low": {
-   "bytes": 28638,
+   "bytes": 28656,
    "defines": {
     "GROUND_NO_RB": 0,
     "GROUND_RB_UNROLL": 0,
@@ -2515,15 +2515,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 0,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "8ba15e18b44d52a5cfeedcee59b558ee931e678ab353f4d591ba1ebd4f011fe3",
+   "hash": "3093bd9ff2bec9768602f92d42707f79f80cac097dd72f4e96f786448dcaabad",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_detail": {
-   "bytes": 30049,
+   "bytes": 30067,
    "defines": {
     "GROUND_NO_RB": 0,
     "GROUND_RB_UNROLL": 0,
@@ -2537,15 +2538,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 0,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "ea21fedc9212bcfa5a6fdb39e023d598155bb0e963b1339ebd7cc55e4f6015ca",
+   "hash": "64c68cf43a209ddf948abf273a28ca0bd5970c13622751a67235813c22d114f1",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_detail_lean": {
-   "bytes": 19567,
+   "bytes": 19585,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -2559,15 +2561,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 1,
     "TERRAIN_NO_TUBES": 1,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 1,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "8315c41a304727ba3e3ae2cf3108fecff62496eeb0ff3d3bb044080e2e39f808",
+   "hash": "74d6216fa52ff0387f24eeb7e53ed4e59a3dc3a644ca79585ea87dc418cdf49d",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_detail_lean_f": {
-   "bytes": 29481,
+   "bytes": 29499,
    "defines": {
     "GROUND_NO_RB": 0,
     "GROUND_RB_UNROLL": 0,
@@ -2581,15 +2584,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 0,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "6c27eb371aecb224a29d3c4dc2d5e0687b9096e5195551b226e0ce1f1e525f2e",
+   "hash": "64ac30befc6c58d400466b00b6793a862a8e9ee21e4695e8664091f5c95ba3b6",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_detail_lean_f_sh": {
-   "bytes": 42103,
+   "bytes": 42121,
    "defines": {
     "GROUND_NO_RB": 0,
     "GROUND_RB_UNROLL": 0,
@@ -2603,15 +2607,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 0,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "111ef8a4d93c5107ba3454def464525af3b5728cb39079dcf5624d4acc692e6d",
+   "hash": "b5d8d1f742c243e99e506a65d3cbf5e6d35ae2960b73ff0621556ec520317196",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_detail_lean_m": {
-   "bytes": 23027,
+   "bytes": 23045,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -2625,15 +2630,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 1,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "7f26f17d3eaf00a29b383deb0123d35ae8b30484b7e30b09a91fffc88d879fd3",
+   "hash": "a4eee54472d8d02c6b1253fe5a1ea9d3daff32248664f2a4d5ea29a57c6200e0",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_detail_lean_m_sh": {
-   "bytes": 34733,
+   "bytes": 34751,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -2647,15 +2653,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 1,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "1dd954343d44dd07a312f09f2667dba07a3e2f168ad5fe64052c38986cbf0b39",
+   "hash": "5866dcf550fecc96930f8d708f398e5842b2227ee22af82f5383f93deac061c8",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_detail_lean_s": {
-   "bytes": 23051,
+   "bytes": 23069,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -2669,15 +2676,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 0,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "fd6d5e17cdd705c7453012365959b5d8ded3dd8ce4833410d8451fed1a7c76c1",
+   "hash": "b484f6989794ba3f89fdff1d45cd1b9f29ffef1af698c4d56f85a1a3aad5eb1a",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_detail_lean_s_sh": {
-   "bytes": 34756,
+   "bytes": 34774,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -2691,15 +2699,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 0,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "1c2ce463c944f7af7d8f69654efa24efc34d7bada479c2cf87f06ee72c9d33e8",
+   "hash": "8f114adcb1b84e8b00ea87bb1abd1d4e98adedc7d48c6fbb61443e96ed81c7a8",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_detail_lean_sh": {
-   "bytes": 30566,
+   "bytes": 30584,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -2713,15 +2722,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 1,
     "TERRAIN_NO_TUBES": 1,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 1,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "24c6d39e436e2c1daf7da658d512c51f64ed69d17855910fbba7e5e1e4b4f255",
+   "hash": "dc47e5dcdac11c5d0f5b998d39ef2bdc5baa32311a74901d87579373efe3312f",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_fl": {
-   "bytes": 13674,
+   "bytes": 13692,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -2735,15 +2745,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 1,
     "TERRAIN_NO_TUBES": 1,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 1,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "bc9a7468a9d8a88a3e3556c8cae969b5f146ee21a0997e2a682a7e40036ef64d",
+   "hash": "7f842f577ac00f052290061d476753b5dd8438d7779e77955b2de15092c82c07",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_gtex": {
-   "bytes": 29184,
+   "bytes": 29202,
    "defines": {
     "GROUND_NO_RB": 0,
     "GROUND_RB_UNROLL": 0,
@@ -2757,15 +2768,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 0,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "111bf86f1579d65940766c3bb14cca466cf458b30d946af2e73186104253c78e",
+   "hash": "3915e713ee565b2ab1b0741a07e46db3c3013087f2a6893ce6deb2ecaa92bbd8",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_gu": {
-   "bytes": 47214,
+   "bytes": 47232,
    "defines": {
     "GROUND_NO_RB": 0,
     "GROUND_RB_UNROLL": 1,
@@ -2779,15 +2791,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 0,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 1
    },
-   "hash": "615f543e6022436b9de919a77157b872ef0b17767f21bd996c913fc4e23d4e1d",
+   "hash": "e2c9a8a43cae52d15a2c88532307cb1c533a991afb2ac222ec51ead2ecb8df74",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_layout": {
-   "bytes": 30513,
+   "bytes": 30531,
    "defines": {
     "GROUND_NO_RB": 0,
     "GROUND_RB_UNROLL": 0,
@@ -2801,15 +2814,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 0,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "57ce67daa0703f43202ba1943cf6f6921dc8f934e3b8e7a76bbc2bf741f53800",
+   "hash": "d852ea960c474bef0966650ba13bdbcea8ee98f255c7b5c32acc2b1b959c1a26",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_layout_lean": {
-   "bytes": 19890,
+   "bytes": 19908,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -2823,15 +2837,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 1,
     "TERRAIN_NO_TUBES": 1,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 1,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "024f9c5ed52050de9b9f33d3e3b7cd94ea8a708446b4c258d4a0f3dbc829a2a8",
+   "hash": "9914134c46ef8a6f508cf8ebf92a249cf7fc29c81d470d68a958ca47d5628f31",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_layout_lean_f": {
-   "bytes": 29924,
+   "bytes": 29942,
    "defines": {
     "GROUND_NO_RB": 0,
     "GROUND_RB_UNROLL": 0,
@@ -2845,15 +2860,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 0,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "55af26233b4b89bb9cd1e6a7da2a20086d7f102d1e6a7990f875fddd466a3eda",
+   "hash": "b71b3dc3fac7200f7e4ed2685710a3af6ed938b143be8d5fce0c1bae7afe7bc7",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_layout_lean_f_sh": {
-   "bytes": 42679,
+   "bytes": 42697,
    "defines": {
     "GROUND_NO_RB": 0,
     "GROUND_RB_UNROLL": 0,
@@ -2867,15 +2883,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 0,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "d290b0ce100ef7876c3185ba1d5aaa25c7340d7ab9ef01bb325a29662650b06c",
+   "hash": "76026048a5c4dfadede19d2b66afd69324c8b14dabc9f576e63e916958f72e7a",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_layout_lean_m": {
-   "bytes": 23254,
+   "bytes": 23272,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -2889,15 +2906,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 1,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "1fc2a693b932a9fa918fc3a669ff91d034457bfc1ff8ebc089c6579345881504",
+   "hash": "ad492833342c5af9ce1beb2909b27d3fe107c1c88b18584943da169eb97054b5",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_layout_lean_m_sh": {
-   "bytes": 35061,
+   "bytes": 35079,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -2911,15 +2929,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 1,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "064223bbe4a6c7e2f4bc80a2053da5683bd3c554cb5dd4f8ff8ca25c098d18a3",
+   "hash": "fb48e5a5f39c9ab5306b59f2c096e47b17d2400281487e292678ab3014fd97cd",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_layout_lean_nc": {
-   "bytes": 17910,
+   "bytes": 17928,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -2933,15 +2952,16 @@
     "TERRAIN_NO_CITY": 1,
     "TERRAIN_NO_SHADOW": 1,
     "TERRAIN_NO_TUBES": 1,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 1,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "dfd496e426eccd551279145104634422a1abd84ec318d24b015d5115ef51bef9",
+   "hash": "481f45e62adf488f7f8602da7383d959ce282f34ecbdf22c0ea5c00c84520dcd",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_layout_lean_nc_sh": {
-   "bytes": 28714,
+   "bytes": 28732,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -2955,15 +2975,16 @@
     "TERRAIN_NO_CITY": 1,
     "TERRAIN_NO_SHADOW": 1,
     "TERRAIN_NO_TUBES": 1,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 1,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "94c08df6f5b2ac4c52fae9429af6426f714f7d97995083c03f74ead102d24901",
+   "hash": "f2360a2180060a8a71676a00b1a4844ae34424afd12ad13a434606d611fed214",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_layout_lean_s": {
-   "bytes": 23501,
+   "bytes": 23519,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -2977,15 +2998,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 0,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "06e6fb26bf00ab80e923052d5766b8110bba764bd2b3566ea9a05863ab8b4264",
+   "hash": "83e4180b0374251728544b8c6009bde8e7c33fcef3a18c926663fd08e7a646ba",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_layout_lean_s_sh": {
-   "bytes": 35334,
+   "bytes": 35352,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -2999,15 +3021,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 0,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "efd8e8c56674db3b9f6926b6832ce02f791fd1d851eb19c9cddb2ea059c6cc08",
+   "hash": "d6f551aecdd4bce5a188a1548d04dc58e5bc0aff6cc20d300aba89150fbcd731",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_layout_lean_sh": {
-   "bytes": 31034,
+   "bytes": 31052,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -3021,15 +3044,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 1,
     "TERRAIN_NO_TUBES": 1,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 1,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "10e70e2377e7bb32ff4da537d5a44bebaeb384282b075df97c8a2fe302594158",
+   "hash": "b5bcf7ee66b8e5e151221976381b3220ecea205b86f680339a3dc10746501f8b",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_lean": {
-   "bytes": 15308,
+   "bytes": 15326,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -3043,15 +3067,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 1,
     "TERRAIN_NO_TUBES": 1,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 1,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "dc0ffb209d31985b274761677cb81678d2d175ee6d59862fabf93946b887dcd1",
+   "hash": "79e99441ff8fdaafdd6892f20df4de0fb24c2a07b5a629530eba896386a8be09",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_lean_f": {
-   "bytes": 28070,
+   "bytes": 28088,
    "defines": {
     "GROUND_NO_RB": 0,
     "GROUND_RB_UNROLL": 0,
@@ -3065,15 +3090,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 0,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "8cb50181bc08d533106c89309dd2ec3d5e61871fd5170848197b8c3516bfe556",
+   "hash": "766595c250a5af5b9c61a9df73ae607e2215a9b7e35036c9566c4d8876b8aa34",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_lean_f_sh": {
-   "bytes": 40449,
+   "bytes": 40467,
    "defines": {
     "GROUND_NO_RB": 0,
     "GROUND_RB_UNROLL": 0,
@@ -3087,15 +3113,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 0,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "fb7bdd434f3737b88f1e24a442c69df7e697c675004cec015b96052c3d069025",
+   "hash": "c874ea53f08ce86e3511dd523b5ae729478193b459cad6b9c3e50d53dc41f31b",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_lean_m": {
-   "bytes": 21613,
+   "bytes": 21631,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -3109,15 +3136,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 1,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "05b0dd7984459fe1137ad133cf753fcffc95ff0f02cd56d2b4524bf9b3174e96",
+   "hash": "441cb94875df14c3244dfb2b4555a53a3861bfeb42820471b368cfa423c83711",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_lean_m_sh": {
-   "bytes": 33072,
+   "bytes": 33090,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -3131,15 +3159,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 1,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "0308b3e529dea02dee090b5dc0fa675c20cb8c8459d6818909f1ba1df1a1f1db",
+   "hash": "7ea261624c8bbef35498a0fbf3d0b0f010a6fcfffb59ceaed4e928b61bc8ae7d",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_lean_nc": {
-   "bytes": 14418,
+   "bytes": 14436,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -3153,15 +3182,16 @@
     "TERRAIN_NO_CITY": 1,
     "TERRAIN_NO_SHADOW": 1,
     "TERRAIN_NO_TUBES": 1,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 1,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "f693d373b5a885ff84953726e1adf75adfa005a1873a7c174a068449c82326ad",
+   "hash": "ed87a73572198d0b07a12d5439b0c7a64bb9287739444ccdbd6b619559cc8be9",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_lean_nc_sh": {
-   "bytes": 24843,
+   "bytes": 24861,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -3175,15 +3205,16 @@
     "TERRAIN_NO_CITY": 1,
     "TERRAIN_NO_SHADOW": 1,
     "TERRAIN_NO_TUBES": 1,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 1,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "d308528d3ab9dc7358762586c329309dd3f8d54a7c52a88a2d39d24ec19fc919",
+   "hash": "85620e5e85512b79781749e56f8d849e608e031701e1aa8305a41ce0f56b4a97",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_lean_s": {
-   "bytes": 21634,
+   "bytes": 21652,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -3197,15 +3228,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 0,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "e3b03c5a125ea8c69afccc9af299b426b26745831eca7adcab6e8ae11ebe3950",
+   "hash": "6c139f397c3fddc2bdad70478ed386b042bcb3b6568198ee0af5f671da0279d0",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_lean_s_sh": {
-   "bytes": 33095,
+   "bytes": 33113,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -3219,15 +3251,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 0,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "f97dac29dc5930f29fb6d4dfd73e2d3db35f5cf9ced2e5765cad17ae185c57bd",
+   "hash": "db2821f445e5e5675e59258c8eb2b015a0a085f35954c2a39423cde1d70ad3dc",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_lean_sh": {
-   "bytes": 25981,
+   "bytes": 25999,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -3241,15 +3274,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 1,
     "TERRAIN_NO_TUBES": 1,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 1,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "ffb1ef61c045055c789e68a35cc38ae1b6552769e7692010834d593f7a445b00",
+   "hash": "5326fb0906082ee52922c66ae5c98914e95ad312f3c064dcd7fa814ee5382b24",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_rb": {
-   "bytes": 29576,
+   "bytes": 29594,
    "defines": {
     "GROUND_NO_RB": 0,
     "GROUND_RB_UNROLL": 1,
@@ -3263,15 +3297,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 0,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "d2f852fa5cf85bda45aa94df39796635047dcfb053f0a388e33e6e0c41bd383f",
+   "hash": "9e407a5d31a118e3299582556098195eb40328de9d07dd3d5813ed53fbbed342",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_rot": {
-   "bytes": 28814,
+   "bytes": 28832,
    "defines": {
     "GROUND_NO_RB": 0,
     "GROUND_RB_UNROLL": 0,
@@ -3285,15 +3320,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 0,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 1,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "5345bf99ef8fb14a89d8a6d6af94a3748aa142e898d5cbffd9a8ed80c50b601c",
+   "hash": "11e888caf776d41f7db84cda2eb957242b025e45f9991306558736dffd5bd391",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_rot_fl": {
-   "bytes": 13774,
+   "bytes": 13792,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -3307,15 +3343,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 1,
     "TERRAIN_NO_TUBES": 1,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 1,
     "TERRAIN_SAT_IN": 1,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "53e97df3e1bc8c04ca95221a42aaecfce2dfe549b05104664b16d894606cc7db",
+   "hash": "540e2a31e2730daf69fc42dada66a2265c34ad947c3df8304f576b755fbfbb89",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_rot_gl": {
-   "bytes": 28796,
+   "bytes": 28814,
    "defines": {
     "GROUND_NO_RB": 0,
     "GROUND_RB_UNROLL": 0,
@@ -3329,15 +3366,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 0,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 1,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "b2c76efe52dfa3ae048ba93400e20ab58733da0e8b29c78fc72e32971433b257",
+   "hash": "8c2424fa61c923afdc8fda5337ac1c4fd633bddf5fcb2ec3c89e08297ad54c72",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_rot_gu": {
-   "bytes": 47391,
+   "bytes": 47409,
    "defines": {
     "GROUND_NO_RB": 0,
     "GROUND_RB_UNROLL": 1,
@@ -3351,15 +3389,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 0,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 1,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 1
    },
-   "hash": "c0e2a89de323b202330b88cee2598081f05168e2aab8e99c203aaf91d726d524",
+   "hash": "2305e825deb519c1b242772afb0e75cff34413c3dc317fffdaaa14b00ec1e07d",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_rot_lean": {
-   "bytes": 15545,
+   "bytes": 15563,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -3373,15 +3412,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 1,
     "TERRAIN_NO_TUBES": 1,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 1,
     "TERRAIN_SAT_IN": 1,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "1ab5dd432868324d551656a6d9caf1ccfbc319b2791ab77d9cb66b4d257731c0",
+   "hash": "c0da06c5d79f220c7fd932b6c8e46bb680059a735a570b30fa076b256d8a576d",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_rot_lean_f": {
-   "bytes": 28344,
+   "bytes": 28362,
    "defines": {
     "GROUND_NO_RB": 0,
     "GROUND_RB_UNROLL": 0,
@@ -3395,15 +3435,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 0,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 1,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "0ef3b36853bfa02bdd31148d1cf378acc4dbff431476552234c4bfe6e0d37ad1",
+   "hash": "01be088bb32b8c03444d1c8bb924035a7a7d2c2800da82f5e976ef976ead1083",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_rot_lean_f_sh": {
-   "bytes": 40770,
+   "bytes": 40788,
    "defines": {
     "GROUND_NO_RB": 0,
     "GROUND_RB_UNROLL": 0,
@@ -3417,15 +3458,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 0,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 1,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "b82ba63245fc566a77b536e23c7d34f2ddeb9a13153169e6f2044401478b5fe1",
+   "hash": "b9812ffbacc49acacaee7b0fe3b5e8d1f1cfe41effd0c8b8cf5ce7c94a1516d2",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_rot_lean_m": {
-   "bytes": 21855,
+   "bytes": 21873,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -3439,15 +3481,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 1,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 1,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "8c355f76c3c9684126ffe19c27f960cfdbf8adc4ecaf9cae4882b855754718d6",
+   "hash": "5c7e8d605c5145607580876d7d3e68e82de0b863b427fb5ba04a6e7363d9c5fb",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_rot_lean_m_sh": {
-   "bytes": 33350,
+   "bytes": 33368,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -3461,15 +3504,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 1,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 1,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "78d3d5e186a40a22547400ea5f324290545dd46a871fae55f27049bfc24bdbaf",
+   "hash": "89176503d725d4cc69daeafa3a2594790039e878b5c6c2741d7c8c82b8819c0d",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_rot_lean_s": {
-   "bytes": 21908,
+   "bytes": 21926,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -3483,15 +3527,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 0,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 1,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "cea24a8ad0109f087e82a52e90a029beedb800e4de4894b5bcc1d19c302c9a5e",
+   "hash": "63176b8297a0ab0530a0b4254423fe0b8aa51bc584e89db5c1e2b12c06e53fe3",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_rot_lean_s_sh": {
-   "bytes": 33416,
+   "bytes": 33434,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -3505,15 +3550,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 0,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 1,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "d3c564233ac02622bcc07ce05c322472c66cd0d7663a1bfbd2824dbe22d50876",
+   "hash": "4997d05b4d6ffed541c8b6a80cf07ff1da541b5a1bf0c1a128d4d44230476ecb",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_rot_lean_sh": {
-   "bytes": 26273,
+   "bytes": 26291,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -3527,15 +3573,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 1,
     "TERRAIN_NO_TUBES": 1,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 1,
     "TERRAIN_SAT_IN": 1,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "a53a5556916403bbfb005af8208df31c5248b7d2f706e9d543e419e159352989",
+   "hash": "e8e74bcea6b611a38bcf5629f04e20586e43ef2949ad4832c0c84c1a1d757352",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_rot_nt": {
-   "bytes": 20287,
+   "bytes": 20305,
    "defines": {
     "GROUND_NO_RB": 0,
     "GROUND_RB_UNROLL": 0,
@@ -3549,15 +3596,154 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 0,
     "TERRAIN_NO_TUBES": 1,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 1,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "58cb7dabb43ea56010e7895fcd35a64805526e072728b8ccc4c36c7440d3b02a",
+   "hash": "fd7e67c07353398b38173f62f4deefe0bc77bb20aee9dd6119bb5e78e34125ab",
+   "source": "gfx/materials/terrain_low.mat"
+  },
+  "terrain_low_rot_pave": {
+   "bytes": 15728,
+   "defines": {
+    "GROUND_NO_RB": 1,
+    "GROUND_RB_UNROLL": 0,
+    "GTABLES_U": 0,
+    "LAYOUT_CUT": 0,
+    "SG_GLOBALS_TEX": 0,
+    "SG_SHADOW": 0,
+    "TERRAIN_FLOOR": 0,
+    "TERRAIN_LAYOUT": 0,
+    "TERRAIN_LEAN": 1,
+    "TERRAIN_NO_CITY": 0,
+    "TERRAIN_NO_SHADOW": 1,
+    "TERRAIN_NO_TUBES": 1,
+    "TERRAIN_PAVE": 1,
+    "TERRAIN_ROT": 1,
+    "TERRAIN_SAT_IN": 1,
+    "TERRAIN_TUBE_UNROLL": 0
+   },
+   "hash": "7651e9eade203d61dfc2df82f1b76822d24ace10eef0035186ffcb15d3249d9a",
+   "source": "gfx/materials/terrain_low.mat"
+  },
+  "terrain_low_rot_pave_m": {
+   "bytes": 21280,
+   "defines": {
+    "GROUND_NO_RB": 1,
+    "GROUND_RB_UNROLL": 0,
+    "GTABLES_U": 0,
+    "LAYOUT_CUT": 0,
+    "SG_GLOBALS_TEX": 0,
+    "SG_SHADOW": 0,
+    "TERRAIN_FLOOR": 0,
+    "TERRAIN_LAYOUT": 0,
+    "TERRAIN_LEAN": 1,
+    "TERRAIN_NO_CITY": 0,
+    "TERRAIN_NO_SHADOW": 1,
+    "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 1,
+    "TERRAIN_ROT": 1,
+    "TERRAIN_SAT_IN": 0,
+    "TERRAIN_TUBE_UNROLL": 0
+   },
+   "hash": "eed20f6634d4874a2794a7c6456364210217ee1aded22c2bcc88a08c20f52905",
+   "source": "gfx/materials/terrain_low.mat"
+  },
+  "terrain_low_rot_pave_m_sh": {
+   "bytes": 32686,
+   "defines": {
+    "GROUND_NO_RB": 1,
+    "GROUND_RB_UNROLL": 0,
+    "GTABLES_U": 0,
+    "LAYOUT_CUT": 0,
+    "SG_GLOBALS_TEX": 0,
+    "SG_SHADOW": 1,
+    "TERRAIN_FLOOR": 0,
+    "TERRAIN_LAYOUT": 0,
+    "TERRAIN_LEAN": 1,
+    "TERRAIN_NO_CITY": 0,
+    "TERRAIN_NO_SHADOW": 1,
+    "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 1,
+    "TERRAIN_ROT": 1,
+    "TERRAIN_SAT_IN": 0,
+    "TERRAIN_TUBE_UNROLL": 0
+   },
+   "hash": "a9a9378d43af887d331bd9e4eb4728bc048b08b28d39e7765a1d71fd26406f13",
+   "source": "gfx/materials/terrain_low.mat"
+  },
+  "terrain_low_rot_pave_s": {
+   "bytes": 21106,
+   "defines": {
+    "GROUND_NO_RB": 1,
+    "GROUND_RB_UNROLL": 0,
+    "GTABLES_U": 0,
+    "LAYOUT_CUT": 0,
+    "SG_GLOBALS_TEX": 0,
+    "SG_SHADOW": 0,
+    "TERRAIN_FLOOR": 0,
+    "TERRAIN_LAYOUT": 0,
+    "TERRAIN_LEAN": 1,
+    "TERRAIN_NO_CITY": 0,
+    "TERRAIN_NO_SHADOW": 0,
+    "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 1,
+    "TERRAIN_ROT": 1,
+    "TERRAIN_SAT_IN": 0,
+    "TERRAIN_TUBE_UNROLL": 0
+   },
+   "hash": "42c7a86299bbe377e76648b8342ca8e625e9cf5b45287d467a9809952e5205a9",
+   "source": "gfx/materials/terrain_low.mat"
+  },
+  "terrain_low_rot_pave_s_sh": {
+   "bytes": 32541,
+   "defines": {
+    "GROUND_NO_RB": 1,
+    "GROUND_RB_UNROLL": 0,
+    "GTABLES_U": 0,
+    "LAYOUT_CUT": 0,
+    "SG_GLOBALS_TEX": 0,
+    "SG_SHADOW": 1,
+    "TERRAIN_FLOOR": 0,
+    "TERRAIN_LAYOUT": 0,
+    "TERRAIN_LEAN": 1,
+    "TERRAIN_NO_CITY": 0,
+    "TERRAIN_NO_SHADOW": 0,
+    "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 1,
+    "TERRAIN_ROT": 1,
+    "TERRAIN_SAT_IN": 0,
+    "TERRAIN_TUBE_UNROLL": 0
+   },
+   "hash": "e5631483d7bb2b98651a8d75162ab0c836888cee026e2b18079e5c5b2bf37c06",
+   "source": "gfx/materials/terrain_low.mat"
+  },
+  "terrain_low_rot_pave_sh": {
+   "bytes": 26458,
+   "defines": {
+    "GROUND_NO_RB": 1,
+    "GROUND_RB_UNROLL": 0,
+    "GTABLES_U": 0,
+    "LAYOUT_CUT": 0,
+    "SG_GLOBALS_TEX": 0,
+    "SG_SHADOW": 1,
+    "TERRAIN_FLOOR": 0,
+    "TERRAIN_LAYOUT": 0,
+    "TERRAIN_LEAN": 1,
+    "TERRAIN_NO_CITY": 0,
+    "TERRAIN_NO_SHADOW": 1,
+    "TERRAIN_NO_TUBES": 1,
+    "TERRAIN_PAVE": 1,
+    "TERRAIN_ROT": 1,
+    "TERRAIN_SAT_IN": 1,
+    "TERRAIN_TUBE_UNROLL": 0
+   },
+   "hash": "9ed90b75466fe154b81eeeca9993faa38a39c89239b28e27a6ba108822e0ff8d",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_rot_rb": {
-   "bytes": 29752,
+   "bytes": 29770,
    "defines": {
     "GROUND_NO_RB": 0,
     "GROUND_RB_UNROLL": 1,
@@ -3571,15 +3757,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 0,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 1,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "55544c50bb480ae3969bc7a00fdb1e75ad084520d5b55ebf71561296edca9c31",
+   "hash": "136a9e9dc21ec36e09e70dcdc7e46a6d225b3231743be1eccb70fc59fe17b276",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_rot_un": {
-   "bytes": 50751,
+   "bytes": 50769,
    "defines": {
     "GROUND_NO_RB": 0,
     "GROUND_RB_UNROLL": 1,
@@ -3593,15 +3780,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 0,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 1,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 1
    },
-   "hash": "8c9e120829796c2437f0f95326f119927c69a8136a676a60544f224fa61a05c0",
+   "hash": "5d6dbcdddbb12229a318b9fe5a74a0e4232088bb38d7da4ed17d93eb79d34257",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_rot_x": {
-   "bytes": 15667,
+   "bytes": 15685,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -3615,15 +3803,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 1,
     "TERRAIN_NO_TUBES": 1,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 1,
     "TERRAIN_SAT_IN": 1,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "a189896f304f7789567831213f2b78571f55f2b45ef438c9b891683a17cd016b",
+   "hash": "b02f234675192fd0cf274f5ef3f1b64084c948e2af0b0085e722500eec8db1ae",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_un": {
-   "bytes": 50575,
+   "bytes": 50593,
    "defines": {
     "GROUND_NO_RB": 0,
     "GROUND_RB_UNROLL": 1,
@@ -3637,15 +3826,16 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 0,
     "TERRAIN_NO_TUBES": 0,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 0,
     "TERRAIN_TUBE_UNROLL": 1
    },
-   "hash": "aca857717216fccb2e51981a772e0b28770040bb1ed063989ac2479e32e84ef6",
+   "hash": "3932a4a8c6ea883f10a48b5491fd9ec5184ece56cbf3838f313ef158acc622f1",
    "source": "gfx/materials/terrain_low.mat"
   },
   "terrain_low_x": {
-   "bytes": 15477,
+   "bytes": 15495,
    "defines": {
     "GROUND_NO_RB": 1,
     "GROUND_RB_UNROLL": 0,
@@ -3659,11 +3849,12 @@
     "TERRAIN_NO_CITY": 0,
     "TERRAIN_NO_SHADOW": 1,
     "TERRAIN_NO_TUBES": 1,
+    "TERRAIN_PAVE": 0,
     "TERRAIN_ROT": 0,
     "TERRAIN_SAT_IN": 1,
     "TERRAIN_TUBE_UNROLL": 0
    },
-   "hash": "1f1b258f09681d1f99f5064775f5e7bfc00a16a3cb2e1a529959dcd30fede247",
+   "hash": "58ca730c86f59f90aab0ae791c402d771b278bd71ab0759f871c208d3e03adfd",
    "source": "gfx/materials/terrain_low.mat"
   },
   "trail_add_low": {
