@@ -78,6 +78,14 @@ async function main() {
   gfx.post(true, { bloom: { strength: 0.3, threshold: true, add: true } }); await settle(gfx);
   const bt = probe();
   check('bloom added with the threshold: nothing over 1, nothing blooms (the picture as pass-through)', near(bt.nearWhite, pass.nearWhite, 2) && near(bt.white, pass.white, 2), { nearWhite: bt.nearWhite, white: bt.white });
+  /* (#642 Medium 3: the game's bloom, quality.js POST: only a glow twin's highlight writes over 1 (materials.json hdrTwin,
+     include/output.glsl sgHdr); a patch at 4 stands in for one. Round it the black is lit; away from it the picture is the
+     pass-through's: the rest is not lifted) */
+  const hm = gfx.createInstance(M.test_flat_opaque); gfx.setParam(hm, 'tint', 'float4', [4, 4, 4, 1]);
+  const hd = gfx.createDrawable({ mesh: quad, mi: hm, transform: tr(13, -6.5, 0, 1) }); await settle(gfx);
+  const bh = probe(), hNear = at(13, -7.6), hFar = at(13, -2.5);
+  check('bloom with the threshold, added: a patch over 1 (a glow twin\'s highlight) blooms round itself, and the picture away from it is the pass-through\'s', hNear[0] >= hFar[0] + 3 && near(bh.ramp3, pass.ramp3, 2) && near(bh.flat, pass.flat, 2) && near(bh.sat0, pass.sat0, 2), { near: hNear, far: hFar, ramp3: [bh.ramp3, pass.ramp3], flat: [bh.flat, pass.flat] });
+  gfx.destroyDrawable(hd); await settle(gfx);
 
   gfx.post(true, { fxaa: true }); await settle(gfx);
   const fx = probe();

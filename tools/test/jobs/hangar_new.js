@@ -172,9 +172,16 @@ export async function medium(loc = 'islands') {
     const twins = [...L.warmed.keys()].filter((u) => /_sh\.filamat$/.test(u)).length; if (!twins) fails.push('no shadow twin was loaded');
     if (!st0?.postOn) fails.push('post-processing is off at Medium');
     const vehTwin = [...L.warmed.keys()].some((u) => /vehicle_lean_[a-z0-9]+_sh\.filamat$/.test(u)); if (!vehTwin) fails.push('no vehicle shadow twin was loaded');
-    out.on = { draws: st0?.draws, casters: st0?.shadowCasters, casterTris: st0?.shadowCasterTriangles, mapBytes: st0?.shadowMapBytes, twins, vehTwin, post: st0?.postOn, postBytes: st0?.postTargetBytes };
+    /* (#642 Medium 3: bloom: the glow twins (materials.json hdrTwin) in their bases' place, their gain on while post is on and
+       0 while it is off (quality.js HDR, global slot 27); the sun's flare layer made) */
+    const Q = await import('/src/gfx/quality.js'), hdrTwins = [...L.warmed.keys()].filter((u) => /_hdr\.filamat$/.test(u)).length;
+    if (!hdrTwins) fails.push('no glow twin (_hdr) was loaded');
+    if (!(Q.HDR.gain > 0)) fails.push(`the glow twins' gain is ${Q.HDR.gain} with post on`);
+    if (!L.live.get('post.flare')?.ctx?.F) fails.push('the flare layer (post.flare) was not made at Medium');
+    out.on = { hdrTwins, draws: st0?.draws, casters: st0?.shadowCasters, casterTris: st0?.shadowCasterTriangles, mapBytes: st0?.shadowMapBytes, twins, vehTwin, post: st0?.postOn, postBytes: st0?.postTargetBytes };
     L.setPost(false); await frames(6);
     if (c.stats?.postOn) fails.push('Layers.setPost(false) left post-processing on');
+    if (Q.HDR.gain !== 0) fails.push(`the glow twins' gain is ${Q.HDR.gain} with post off`);
     L.setPost(true); await frames(6);
     if (!c.stats?.postOn) fails.push('Layers.setPost(true) did not turn it back on');
     L.setPost(false); L.setShadows(false); await frames(6);

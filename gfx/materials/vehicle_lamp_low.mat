@@ -87,6 +87,11 @@ fragment {
         if (r2 > 1.0 || vI < 0.001) discard;
         float core = exp(-r2 / (vCore * vCore * 0.06)), halo = exp(-r2 * 5.0) * (1.0 - r2);
         vec3 col = variable_vLamp.rgb * vI * (core * 1.5 + halo * 0.5) + vec3(1.0) * vI * core * 0.5;
+#if SG_HDR
+        vec3 sgD = srgbEncode(acesFilmic(col));
+        material.baseColor = vec4(sgD + sgHdr(col, sgD), 1.0); /* (#642 Medium 3: the glow twin's highlight, include/output.glsl) */
+#else
         material.baseColor = vec4(srgbEncode(acesFilmic(col)), 1.0);
+#endif
     }
 }

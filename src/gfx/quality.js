@@ -36,7 +36,7 @@ export const NIGHT_SUN = 0.05;
 //            game's own grade numbers each frame (main.js post.look: saturation, contrast, warmth by the time of day;
 //            sent only when they change), Filament's vignette and FXAA (with Smooth edges: the canvas's MSAA does not
 //            reach a post-processed view). The owned materials are untouched (no twin, no warm entry).
-//            Bloom: off. Classic's blooms only what is over 4 before its tone mapping (main.js post.look: the sun, lamps,
+//            Bloom (#642 Medium 3): on, the glow twins only (below). Before: off. Classic's blooms only what is over 4 before its tone mapping (main.js post.look: the sun, lamps,
 //            glints; at night over 2.5); New's outputs write display colour (at most 1), so Filament's threshold (over
 //            1) blooms nothing, and without it Filament blooms the whole picture (it keeps 1 - strength / levels of the
 //            original and adds strength x the blur: every surface lifted, gfx/test/post.html). Classic's look is
@@ -46,12 +46,23 @@ export const NIGHT_SUN = 0.05;
    (PostProcessManager getVignetteParameters, inline_vignette.fs) with roundness 0.5 and feather 0.2 is c x (1 - M^2 r^2),
    M = 3 (1 - midPoint) (1 - 0.1 feather): midPoint 0.765 makes M^2 = 0.48, Classic's exactly) */
 const VIGNETTE = { midPoint: 0.765, roundness: 0.5, feather: 0.2 };
+/* (#642 Medium 3: bloom on. Only the glow twins (materials.json "hdrTwin": the sky's sun disc, the lamp points, the glow
+   quads, the vehicle lamps, the landing beam, fire and the engines' flames) write over 1, their radiance over Classic's
+   threshold times HDR.gain (include/output.glsl sgHdr); Filament's threshold (over 1) keeps only that, ADD lays its blur
+   on the picture (colour + strength x bloom: the rest is not lifted). The strength is Classic's (main.js post.look: 0.5
+   by day, 0.65 at night) times BLOOM_K, chosen by looking (STATUS.md "Medium 3")) */
+const BLOOM = { threshold: true, add: true, levels: 6 };
+export const BLOOM_K = 1, HDR_GAIN = 0.25;
 export const POST = {
   low: null,
-  medium: { bloom: null, vignette: VIGNETTE },
-  high: { bloom: null, vignette: VIGNETTE },
-  ultra: { bloom: null, vignette: VIGNETTE },
+  medium: { bloom: BLOOM, vignette: VIGNETTE },
+  high: { bloom: BLOOM, vignette: VIGNETTE },
+  ultra: { bloom: BLOOM, vignette: VIGNETTE },
 };
+/* the glow twins' frame-wide numbers (global slot 27: x gain, y Classic's threshold), set by Layers.applyPost: gain 0 while
+   post-processing or bloom is off (the twins then write their base output's colour exactly); on: whether any view above
+   Low has set them (frameGlobals.js sends slot 27 only then: Low never) */
+export const HDR = { on: false, gain: 0, threshold: 4 };
 /* the run-time state (a developer or a future quality governor may flip it; the tier's table says what it starts as) */
 export const QUALITY = { shadows: true, post: true };
 export const shadowCfg = (tier) => (tier && SHADOWS[tier]) || null;

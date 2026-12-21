@@ -75,7 +75,9 @@ SHADOW_TWIN_TEMPLATE = 'shadowMultiplier : true, variantFilter : [ skinning, vsm
 
 
 def outputs(cfg):
-    """materials.json's outputs with the shadow twins made (#642 Medium 2): an output with "shadowTwin": true also bakes
+    """materials.json's outputs with the shadow twins and the glow twins made (#642 Medium 2, 3). "hdrTwin": true bakes
+    <name>_hdr, the entry exactly plus SG_HDR = 1 (the highlight over 1 that bloom finds: CONVENTIONS.md "Post-processing
+    above Low"). An output with "shadowTwin": true also bakes
     <name>_sh, its entry exactly (source, defines, templates) plus SG_SHADOW = 1 and the SH_HDR template that turns
     Filament's shadow multiplier on (gfx/materials/CONVENTIONS.md "Shadows above Low"). The twin is never written out,
     so a change to the base output's entry reaches its twin by itself. warm_manifest.mjs makes the same list."""
@@ -89,6 +91,11 @@ def outputs(cfg):
             t['shadowOf'] = name
             if o.get('candidate'): t['candidate'] = o['candidate']
             out[name + '_sh'] = t
+        if o.get('hdrTwin'):  # (#642 Medium 3: the glow twin, <name>_hdr: the entry exactly plus SG_HDR = 1, include/output.glsl sgHdr)
+            t = {k: v for k, v in o.items() if k not in ('hdrTwin', 'shadowTwin', 'note', 'candidate')}
+            t['defines'] = {**o.get('defines', {}), 'SG_HDR': 1}
+            t['hdrOf'] = name
+            out[name + '_hdr'] = t
     return out
 
 

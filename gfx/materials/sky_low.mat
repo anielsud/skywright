@@ -194,6 +194,11 @@ fragment {
         if (disc > 0.0) { float lr = clamp((1.0 - cs) / 0.0001, 0.0, 1.0); col += materialParams.sunDisc * disc * (1.0 - 0.45 * lr) * (1.0 - mix(below, hitP, space)); }
         if (space > 0.001) col += materialParams.sunDisc * (space * 0.02 / (1.0 + (1.0 - cs) * 2e4)); /* (above the air: the glare round the sun, Low only) */
         col = mix(col, materialParams.greyCol, materialParams.grey);
+#if SG_HDR
+        vec3 sgD = srgbEncode(acesFilmic(col));
+        material.baseColor = vec4(sgD + sgHdr(col, sgD), 1.0); /* (#642 Medium 3: the sun disc's highlight, include/output.glsl; a fixed gain) */
+#else
         material.baseColor = vec4(srgbEncode(acesFilmic(col)), 1.0);
+#endif
     }
 }

@@ -18,6 +18,7 @@ import './destruct.js'; // (#642 P9: world.destruct.group, a building's debris, 
 import './devGrid.js'; // (dev.grid, the demonstration layer)
 import './falls.js'; // (#642 P5b: world.streams.group, world.falls.group)
 import './farfield.js'; // (#642 P1: farfield, the far terrain)
+import './flare.js'; // (#642 Medium 3: post.flare, the sun's lens flare above Low)
 import './flora.js'; // (#642 P4: world.flora.group, the trees and their impostors; canopy, the far canopy)
 import './fx.js'; // (#642 P9: fx.smoke, fx.fire: every particle effect, moved in the vertex stage)
 import './hangar.js'; // (#642 H1: hangar.globals, env.root, hangar.designGroup, hangar.stand, hangar.overlay: the hangar at Low)
