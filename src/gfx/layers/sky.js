@@ -29,7 +29,7 @@ import { kitFor } from './groundKit.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'world.sky': ['sky_lut', 'sky_low', { output: 'sky_low_space', needs: ['air'] }],
+  'world.sky': ['sky_lut', 'sky_low', { output: 'sky_low_space', needs: ['air'] }, { output: 'sky_low_melt', needs: ['air'] }],
 };
 
 export const ID = 'world.sky';
@@ -41,13 +41,14 @@ const v3 = (v) => [v.x, v.y, v.z], c3 = (c) => [c.r, c.g, c.b];
 
 // clip position of a dome vertex: the camera's projection times its view rotation (the dome rides with the camera), the
 // z row (0, 0, 0, 1) so Filament's device domain puts it on the far plane (sky_low.mat's header)
-export function clipFromDir(camera, out = new Array(16)) {
+export function clipFromDir(camera, out = new Array(16), depth = false) { /* (depth: the z row kept, the melt sheet's) */
   const P = camera.projectionMatrix.elements, V = camera.matrixWorldInverse.elements;
   for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
     let s = 0; for (let k = 0; k < 3; k++) s += P[k * 4 + r] * (c < 3 ? V[c * 4 + k] : 0);
     out[c * 4 + r] = s + P[12 + r] * (c === 3 ? 1 : 0);
   }
-  out[2] = 0; out[6] = 0; out[10] = 0; out[14] = 1;
+  if (!depth) { out[2] = 0; out[6] = 0; out[10] = 0; out[14] = 1; }
+  else for (let c = 0; c < 4; c++) out[c * 4 + 2] += (c === 3 ? 1 : 0) - out[c * 4 + 3]; /* (surface_main.vs, device domain: z becomes z * -0.5 + 0.5 whatever w is, and must come out as (w - z) / 2) */
   return out;
 }
 
@@ -57,7 +58,7 @@ registerLayer({
     const world = ctx.flight?.world, g = ctx.gfx;
     if (!world?.atmo || !world.sky) throw new Error('no World sky');
     const S = (ctx.sky = { world, gen: -1, taken: -1, bakeN: -1, primed: -1, gReads: 0, reads: 0, applied: 0, bakes: 0, clip: new Array(16), moonSrc: null, ms: 0, frames: 0, disposed: false });
-    const [lutMat, domeMat, spaceMat] = await Promise.all([ctx.material('sky_lut'), ctx.material('sky_low'), ctx.material('sky_low_space')]);
+    const [lutMat, domeMat, spaceMat, meltMat] = await Promise.all([ctx.material('sky_lut'), ctx.material('sky_low'), ctx.material('sky_low_space'), ctx.material('sky_low_melt')]);
     // the table: a target of its own, drawn by a view that sees only its quad's offscreen bit. Two: the sky seen from the
     // ground (0.6 km: the CPU side's colours, and the dome's below 5 km) and from the camera's height when space.js
     // raises it (Atmosphere.setAlt / rebake: the dome's up high)
@@ -81,18 +82,23 @@ registerLayer({
     const dome = ctx.mesh({ vertexCount: pos.length / 3, indexCount: idx.length, indexType: idx instanceof Uint32Array ? 'u32' : 'u16',
       attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }], buffers: [new Float32Array(pos)], indices: idx instanceof Uint32Array ? new Uint32Array(idx) : new Uint16Array(idx),
       aabb: { center: [0, 0, 0], half: [1000, 1000, 1000] } });
-    S.mi = ctx.instance(domeMat); S.domeLut = null; S.miSpace = ctx.instance(spaceMat); S.kit = kitFor(ctx).acquire(); S.noise = cloudNoiseTexture();
+    S.mi = ctx.instance(domeMat); S.domeLut = null; S.miSpace = ctx.instance(spaceMat); S.miMelt = ctx.instance(meltMat); S.kit = kitFor(ctx).acquire(); S.noise = cloudNoiseTexture();
     // the moon's face: a grey texel until the game's image has loaded (MOON_U.moonTex), then that image
     S.moonTex = ctx.texture({ width: 256, height: 256, format: 'srgba8', levels: 9, webUpload: true });
     g.textureData(S.moonTex, new Uint8Array(256 * 256 * 4).fill(150), { width: 256, height: 256 });
     g.generateMipmaps(S.moonTex);
-    for (const mi of [S.mi, S.miSpace]) {
+    for (const mi of [S.mi, S.miSpace, S.miMelt]) {
       g.setTexture(mi, 'moonTex', S.moonTex, SAMPLER.make({ min: 'linearMipLinear', anisotropy: 4 }));
       g.setParam(mi, 'exposure', 'float', 1); /* (three's toneMappingExposure, main.js: 1) */
       for (const k of ['fogLin', 'fogMode', 'fogLH']) g.setParam(mi, k, 'float4', [0, 0, 0, 0]); /* (declared by fog.params, unread here) */
       g.setParam(mi, 'fogLExt', 'float3', [1, 1, 1]);
     }
-    spaceParams(S, g, true);
+    spaceParams(S, g, S.miSpace, true); spaceParams(S, g, S.miMelt, true);
+    /* the melt sheet (sky_low.mat SKY_MELT): a unit square, scaled in the matrix to a plane between the camera and the land */
+    const sheet = ctx.mesh({ vertexCount: 4, indexCount: 6, attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }],
+      buffers: [new Float32Array([-1, -1, -1, 1, -1, -1, 1, -1, 1, -1, -1, 1])], indices: new Uint16Array([0, 2, 1, 0, 3, 2]), aabb: { center: [0, 0, 0], half: [1, 1, 1] } });
+    S.melt = ctx.drawable({ mesh: sheet, mi: S.miMelt, order: ORDER.transparent, culling: false, hidden: true }); S.meltClip = new Array(16); S.meltOn = false;
+    g.drawOrder(S.melt, ORDER.transparent, { blendOrder: 1, globalBlend: true }); /* (over the land and the water, under the sea of cloud, space.js) */
     S.dome = ctx.drawable({ mesh: dome, mi: S.mi, culling: false }); S.domeMi = S.mi;
     /* (the space program is in OUTPUTS: warm-drawn at the loading screen, so the first climb past 5 km does not stall) */
   },
@@ -140,41 +146,61 @@ registerLayer({
     if (!highUp || A.bakeN !== S.bakeN) S.primed = A.gGen;
     S.bakeN = A.bakeN;
     const lut = highUp ? S.high : S.ground;
-    if (S.domeLut !== lut) { S.domeLut = lut; SKY_TABLE.tex = lut.tex; for (const m of [S.mi, S.miSpace]) g.setTexture(m, 'skyLUT', lut.tex, SAMPLER.make({ wrapS: 'repeat' })); }
+    if (S.domeLut !== lut) { S.domeLut = lut; SKY_TABLE.tex = lut.tex; for (const m of [S.mi, S.miSpace, S.miMelt]) g.setTexture(m, 'skyLUT', lut.tex, SAMPLER.make({ wrapS: 'repeat' })); }
     // the dome: the Classic sky material's values, as the World left them this frame; from high up the space program
     const U = S.world.sky.material.uniforms, M = MOON_U, P = (S.P ||= cachedParams(g)); /* (only what changed) */
     const space = U.space.value > 0.001, mi = space ? S.miSpace : S.mi;
     if (mi !== S.domeMi) { g.setMaterial(S.dome, mi); S.domeMi = mi; }
-    if (space) spaceParams(S, g);
+    if (space) spaceParams(S, g, S.miSpace);
     P(mi, 'clipFromDir', 'mat4', clipFromDir(camera, S.clip));
-    P(mi, 'sunDir', 'float3', v3(U.sunDir.value)); P(mi, 'sunDisc', 'float3', c3(U.sunDisc.value));
-    P(mi, 'stars', 'float', U.stars.value); P(mi, 'grey', 'float', U.grey.value); P(mi, 'greyCol', 'float3', c3(U.greyCol.value));
-    P(mi, 'uTime', 'float', U.uTime.value); P(mi, 'space', 'float', U.space.value);
-    P(mi, 'moonDir', 'float3', v3(M.moonDir.value)); P(mi, 'moonLit', 'float3', v3(M.moonLit.value)); P(mi, 'moonCol', 'float3', c3(M.moonCol.value));
-    P(mi, 'moonGlow', 'float3', c3(M.moonGlow.value)); P(mi, 'moonSky', 'float3', c3(M.moonSky.value)); P(mi, 'moonR', 'float', M.moonR.value);
-    const sd = FOG.fogSunDir.value, sh = FOG.fogLSunH.value;
-    P(mi, 'fogSun', 'float4', [sd.x, sd.y, sd.z, 0]); P(mi, 'fogLSF', 'float4', [sh.x, sh.y, 0, 0]);
-    for (const k of ['fogLA', 'fogLB', 'fogLC', 'fogLP', 'fogLZ', 'fogLGlow']) P(mi, k, 'float3', v3(FOG[k].value));
+    frame(P, mi, U);
     const img = M.moonTex.value?.image;
     if (img !== S.moonSrc && img?.complete && img.naturalWidth === 256 && img.naturalHeight === 256) { S.moonSrc = img; g.uploadImage(S.moonTex, img); g.generateMipmaps(S.moonTex); }
     /* (the dome drawn when the World draws its own: World.sky is hidden in overcast, storm and the like, where the clear
        colour is the sky; and the layer shown. Absolute state every frame, so a Layers.show is never hidden behind it) */
     g.visibility([S.dome], [ctx.on && S.world.sky.visible !== false && S.world.sky.parent?.visible !== false]);
+    melt(S, g, camera, P, U, space && ctx.on);
     S.ms += performance.now() - t0; S.frames++;
   },
 
   dispose(ctx) {
     const S = ctx.sky; if (!S) return;
     S.disposed = true; SKY_TABLE.onDrop?.(); SKY_TABLE.onDrop = null; SKY_TABLE.tex = 0;
-    S.kit?.forget(S.miSpace); S.kit?.release();
+    S.kit?.forget(S.miSpace); S.kit?.forget(S.miMelt); S.kit?.release();
     for (const T of [S.ground, S.high]) if (T) { if (T.quad) ctx.gfx.destroyDrawable(T.quad); ctx.gfx.destroyView(T.view); ctx.gfx.destroyTarget(T.target); }
   },
 });
 
+// the sky material's values this frame (sky_low and its space outputs alike)
+function frame(P, mi, U) {
+  const M = MOON_U;
+  P(mi, 'sunDir', 'float3', v3(U.sunDir.value)); P(mi, 'sunDisc', 'float3', c3(U.sunDisc.value));
+  P(mi, 'stars', 'float', U.stars.value); P(mi, 'grey', 'float', U.grey.value); P(mi, 'greyCol', 'float3', c3(U.greyCol.value));
+  P(mi, 'uTime', 'float', U.uTime.value); P(mi, 'space', 'float', U.space.value);
+  P(mi, 'moonDir', 'float3', v3(M.moonDir.value)); P(mi, 'moonLit', 'float3', v3(M.moonLit.value)); P(mi, 'moonCol', 'float3', c3(M.moonCol.value));
+  P(mi, 'moonGlow', 'float3', c3(M.moonGlow.value)); P(mi, 'moonSky', 'float3', c3(M.moonSky.value)); P(mi, 'moonR', 'float', M.moonR.value);
+  const sd = FOG.fogSunDir.value, sh = FOG.fogLSunH.value;
+  P(mi, 'fogSun', 'float4', [sd.x, sd.y, sd.z, 0]); P(mi, 'fogLSF', 'float4', [sh.x, sh.y, 0, 0]);
+  for (const k of ['fogLA', 'fogLB', 'fogLC', 'fogLP', 'fogLZ', 'fogLGlow']) P(mi, k, 'float3', v3(FOG[k].value));
+}
+// from high up, the local world melted into the planet: by ground distance from 14 km up, all of it by 80 km (a square of
+// land, sharper and darker than the planet's own picture, showed on it all the way up)
+const ramp = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+function melt(S, g, camera, P, U, up) {
+  const h = camera.position.y, x = up ? ramp(14000, 24000, h) : 0, y = up ? ramp(30000, 80000, h) : 0, on = x > 0;
+  if (on) {
+    spaceParams(S, g, S.miMelt); frame(P, S.miMelt, U); P(S.miMelt, 'melt', 'float2', [x, y]);
+    const m = clipFromDir(camera, S.meltClip, true), r = Math.min(FOG.fogEnd.value, 200000) * 1.6, d = h * 0.6; /* (d: under the camera; far enough over the land for the depth buffer up there) */
+    for (let i = 0; i < 4; i++) { m[i] *= r; m[4 + i] *= d; m[8 + i] *= r; }
+    P(S.miMelt, 'clipFromDir', 'mat4', m); P(S.miMelt, 'scale', 'float3', [r, d, r]);
+  }
+  if (on !== S.meltOn) { g.visibility([S.melt], [on]); S.meltOn = on; }
+}
+
 // sky_low_space's values: PLANET's (space.js writes them each frame up high), the Earth imagery (once loaded: a grey
 // texel before, as Classic's placeholder) and the cloud noise through the flight's kit (uploaded once)
-function spaceParams(S, g, first = false) {
-  const mi = S.miSpace, kit = S.kit, P = (S.PS ||= cachedParams(g)), v = (x) => x.value;
+function spaceParams(S, g, mi, first = false) {
+  const kit = S.kit, P = (S.PS ||= cachedParams(g)), v = (x) => x.value;
   if (!kit.bind(mi, 'earthDay', v(PLANET.earthDay)) && first) g.setTexture(mi, 'earthDay', S.moonTex);
   if (!kit.bind(mi, 'earthLights', v(PLANET.earthLights)) && first) g.setTexture(mi, 'earthLights', S.moonTex);
   kit.bind(mi, 'noiseTex', S.noise);

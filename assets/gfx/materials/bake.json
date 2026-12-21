@@ -1936,30 +1936,43 @@
    "source": "gfx/materials/road_low.mat"
   },
   "sky_low": {
-   "bytes": 12597,
+   "bytes": 12634,
    "defines": {
     "SG_HDR": 0,
+    "SKY_MELT": 0,
     "SKY_SPACE": 0
    },
-   "hash": "f3805cecf5fdea31cadb8162369133b81666990831f5a3feddd968e15d994033",
+   "hash": "02094d309bcdd67f3f393c4d4a2b109889c33f76bdea008995cbbafdfb566177",
    "source": "gfx/materials/sky_low.mat"
   },
   "sky_low_hdr": {
-   "bytes": 12753,
+   "bytes": 12790,
    "defines": {
     "SG_HDR": 1,
+    "SKY_MELT": 0,
     "SKY_SPACE": 0
    },
-   "hash": "1bf4225948f80feb58a94d4d6047e87a5acad4efb6e23d2c0cfe544164baee47",
+   "hash": "9d8fb39b61844959b72376ef7018ad7fbe36e238502f6d0526d3eaa68be284a6",
+   "source": "gfx/materials/sky_low.mat"
+  },
+  "sky_low_melt": {
+   "bytes": 16642,
+   "defines": {
+    "SG_HDR": 0,
+    "SKY_MELT": 1,
+    "SKY_SPACE": 1
+   },
+   "hash": "e98dc4a52b47faec0f4f2407dbd2889e5eab8d961c51c1e440a9af26fa295a2e",
    "source": "gfx/materials/sky_low.mat"
   },
   "sky_low_space": {
-   "bytes": 16020,
+   "bytes": 16057,
    "defines": {
     "SG_HDR": 0,
+    "SKY_MELT": 0,
     "SKY_SPACE": 1
    },
-   "hash": "7f2a394fb927204878e370025fdbc6f431daf15327680a7d397c1abf99a77e51",
+   "hash": "8043e291d59db64620b722548e2deb34c817d8820b2182ef831666455fabd5fd",
    "source": "gfx/materials/sky_low.mat"
   },
   "sky_lut": {
