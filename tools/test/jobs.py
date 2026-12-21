@@ -183,6 +183,8 @@ class Job:
             cdp.handlers.append(self.on_request)
             for d in ('Page', 'Runtime', 'Log', 'Network'):
                 await cdp.send(f'{d}.enable')
+            if self.a.cpu_throttle > 1:  # (a slow machine on purpose: flake hunting, #717)
+                await cdp.send('Emulation.setCPUThrottlingRate', rate=self.a.cpu_throttle)
             self.geo = GeoTiles(cdp, self.a.geo)
             await self.geo.enable()
             # boot: this side's own step (the page has no harness until it is up)
@@ -278,9 +280,10 @@ class Job:
             self.results.append(('renderer New: back in the hangar', hb['ok'], 0))
             self.line(hb['ok'], 'renderer New: back in the hangar', 0, detail=hb['detail'] if hb['ok'] else '; '.join(hb['fails'])[:400])
             # (#642 D1: the wind tunnel warms its own outputs behind its opening screen: open it, wind past Mach 1 (the cone),
-            # back to the hangar; its first draws go in the ledger below)
+            # back to the hangar; its first draws go in the ledger below. Its opening waited on with this step's safety net, t: the
+            # fixed 60 s it had was 2x what a CI runner takes, a flake on a slow one, #717)
             tn = await cdp.js(f"""(async () => {{ const S = {S}, raf = () => new Promise((r) => requestAnimationFrame(r)); S.openTunnel(); const t0 = performance.now();
-                while (performance.now() - t0 < 60000 && (!S.tunnel?.ready || document.querySelector('#tunnel-ui .wt-load'))) await raf();
+                while (performance.now() - t0 < {t * 1000} && (!S.tunnel?.ready || document.querySelector('#tunnel-ui .wt-load'))) await raf();
                 const ok = !!S.tunnel?.ready && !document.querySelector('#tunnel-ui .wt-load'), inp = document.querySelector('#tunnel-ui input[data-k=V]');
                 if (inp) {{ inp.value = 1000; inp.dispatchEvent(new Event('input')); }} for (let i = 0; i < 60; i++) await raf();
                 const fail = Object.entries(S.gfx.core.layers.report()).filter(([k, v]) => v.failed).map(([k, v]) => k + ': ' + v.failed); S.closeTunnel(); for (let i = 0; i < 20; i++) await raf();
@@ -434,7 +437,7 @@ def run_one(a, job):
 def run_many(a, jobs):
     """Each job in its own jobs.py (own server, Chrome and screenshot folder), all at once; lines prefixed as they come."""
     t0, procs = time.time(), {}
-    base = [sys.executable, os.path.abspath(__file__), '--size', a.size] + (['--quality', a.quality] if a.quality else []) + (['--ci'] if a.ci else []) + (['--keep'] if a.keep else []) + (['--url', a.url] if a.url else []) + ['--geo', a.geo]
+    base = [sys.executable, os.path.abspath(__file__), '--size', a.size] + (['--quality', a.quality] if a.quality else []) + (['--ci'] if a.ci else []) + (['--keep'] if a.keep else []) + (['--url', a.url] if a.url else []) + ['--geo', a.geo] + (['--cpu-throttle', str(a.cpu_throttle)] if a.cpu_throttle > 1 else [])
     for job in jobs:
         cmd = base + [job] + (['--out', os.path.join(os.path.abspath(a.out), job)] if a.out else [])
         procs[job] = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
@@ -464,6 +467,7 @@ def main():
     ap.add_argument('--keep', action='store_true', help='keep the screenshots (always kept on failure)')
     ap.add_argument('--url', help='test an already running server instead of serving this checkout')
     ap.add_argument('--geo', choices=['fixtures', 'record', 'net'], default='fixtures', help="geodata tiles: from tools/test/fixtures/geo, 404 past them (default); record: fetch and save the missing ones; net: the real hosts")
+    ap.add_argument('--cpu-throttle', type=float, default=1, metavar='X', help="slow the page's main thread X times (Chrome's CPU throttling): a slow runner on purpose")
     ap.add_argument('--port', type=int, default=0, help='static server port (default: a free one)')
     ap.add_argument('--cdp-port', type=int, default=0, help='Chrome debugging port (default: a free one)')
     a = ap.parse_args()

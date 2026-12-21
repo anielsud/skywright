@@ -110,7 +110,7 @@ export const frames = (n) => new Promise((res) => { let k = 0; const f = () => (
 // the hangar settled (nothing loading or restoring) and what it holds on the GPU
 export async function settle() {
   const h = window.__sky.hangar;
-  for (let k = 0; k < 600 && (h.env.restoring || h.env.loading); k++) await frames(1);
+  for (let k = 0; h.env.restoring || h.env.loading; k++) { if (k >= 3000) throw new Error(`the hangar's textures and props still ${h.env.restoring ? 'restoring' : 'loading'} after ${k} frames`); await frames(1); } // (waited on to the end: going on with them half in let them land in the next check, #717)
   await frames(10);
   const m = window.__sky.renderer.info.memory; return { geo: m.geometries, tex: m.textures, progs: window.__sky.renderer.info.programs.length };
 }
