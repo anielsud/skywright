@@ -35,6 +35,7 @@ no-op (Filament maps no buffer on Emscripten).
 | `sg_split_info(out)` | The last drawn frame's near split (#642 near split, `DRAW_PARTS`): out[0..3] = drawables split, parts drawn, their triangles, part renderables made. Returns the drawables split. For checks and diagnostics | IMPL (`order.html`) |
 | `sg_warm_info(out, cap)` | The warm-up and the first-draw ledger (#642 D1): out[0..7] = loading phase on, warm draws queued, warm draws drawn, (material, variant) pairs drawn for real, of them first drawn while loading, first drawn after loading with no warm draw (must stay 0), n, warm draws skipped (already drawn); then n triples (material, variant, frame) of those un-warmed first draws. Returns n | IMPL (`prewarm.html?warm=1`) |
 | `sg_warm_marks(out, cap)` | The ledger's marks (#642 D1), one byte per material id from 0: bits 0-1 warmed plain / skinned, bits 4-5 drawn plain / skinned. Returns how many were written. For the report of what was warmed and never drawn | IMPL |
+| `sg_cull_info(out)` | The last drawn frame's cull pieces and instance blocks (#642 cull2, `DRAW_PARTS` with cull, `INSTANCES_BLOCKS`): out[0..9] = drawables drawn as cull pieces, pieces in view, runs drawn, their triangles, triangles culled by piece; instance sets with blocks drawn, blocks in view, instances drawn of them, instances culled by block, packs uploaded. Returns out[0]. For checks and diagnostics | IMPL (`order.html`, `instancing.html`) |
 | `sg_city_lod(x, y, z, groups, shadows, force)`, `sg_city_lod_out()` | The city's distance levels for the camera at (x, y, z) (#642, `LOD_*`, section 7), now: the caller's group count and shadow switch (the gate's inputs), force 1 to work them out whatever the gate says. Returns the answer's length in int32 words, the answer at `sg_city_lod_out()` until the next call. Synchronous because the game reads the answer back at once; flush the packet first (gfx.js `cityLod` does) | IMPL (`order.html`) |
 | `sg_destroy()` / `sg_web_destroy()` | Full teardown in dependency order, then `Engine::destroy`; the web form also releases the context | IMPL |
 | (internal) `sg_platform_*` | `sg_platform.h`: the platform layer tells the core about context loss and gives it a program counter and a GPU timer. Not exported to JS, not part of the game's interface | IMPL (web) |
@@ -97,6 +98,7 @@ Sizes are payload bytes. `+data` means the bytes follow, padded to 4.
 | 0x0152 | INSTANCES_COUNT | id, count drawn (0 … capacity; 0 = no draw, out of the scene: section 8) | IMPL |
 | 0x0153 | INSTANCES_DESTROY | id | IMPL |
 | 0x0154 | INSTANCES_BOUNDS | `SgInstancesBounds` (28): id, box covering every instance (drawable object space) | IMPL |
+| 0x0155 | INSTANCES_BLOCKS | `SgInstancesBlocks` (16): id, count, f32 far, reserved; then count x `SgInstanceBlock` (32): first record, count, world box min, max. Blocks of a set's records (in order, not overlapping; replaced; count 0: none), culled by the core every frame (frustum, and past far m horizontally), the blocks in view packed to the front of the table (section 8) | IMPL (`instancing.html`) |
 | 0x0160 | SKIN_CREATE | `SgSkinCreate` (8): id, boneCount 1..256 (a Filament `SkinningBuffer`) | IMPL |
 | 0x0161 | SKIN_BONES | `SgSkinBones` (12) + f32[16·count]: skin, first, count; object-from-bind matrices (frame packets) | IMPL |
 | 0x0162 | SKIN_DESTROY | id (refused while drawables use it) | IMPL |
@@ -119,7 +121,7 @@ Sizes are payload bytes. `+data` means the bytes follow, padded to 4.
 | 0x0214 | DRAW_ORDER | drawable, order: bits 0-5 channel·8+priority, bits 16-30 blend order; record flags bit 0 = global blend order (section 7) | IMPL (`order.html`) |
 | 0x0215 | DRAW_LAYERS | drawable, layer bits | IMPL (`order.html`) |
 | 0x0216 | DRAW_BOX | `SgDrawBox` (32): drawable, flags (1 cull, 2 near first, 4 far, 8 near; 0 = no box), world box min, max; with flag 4 (`SG_BOX_FAR`, needs cull) 36 bytes, + f32 far; with flag 8 (`SG_BOX_NEAR`, needs cull) 40 bytes, + f32 far (0 without flag 4), f32 near. Kept until the next; the core culls by it (and past far m of it, within near m of it, horizontally) and sets the priority from the camera's distance to it every frame (section 7) | IMPL (`order.html`) |
-| 0x021C | DRAW_PARTS | `SgDrawParts` (16): drawable, count, f32 near, reserved; then count x `SgDrawPart` (32): index offset, count, world box min, max. A ranked drawable's parts (replaced; count 0: none), drawn on their own instead of it while the camera is within `near` m of its box (section 7) | IMPL (`order.html`) |
+| 0x021C | DRAW_PARTS | `SgDrawParts` (16): drawable, count, f32 near, flags; then count x `SgDrawPart` (32): index offset, count, world box min, max. A ranked drawable's parts (replaced; count 0: none), drawn on their own instead of it while the camera is within `near` m of its box; flags bit 0 (`SG_PARTS_CULL`, #642 cull2): cull pieces instead, any drawable not instanced; bit 1 (`SG_PARTS_FAR`): a ranked drawable's near split within near, cull pieces past it; bits 8-31 the gap in triangles (section 7) | IMPL (`order.html`) |
 | 0x0217 | OCC_CONFIG | `SgOccConfig` (48): flags (1 on), max occluders, max corners, reserved, f64 r, tile size, tile grid x0, z0. The occlusion pass's switch and settings (section 7) | IMPL (`order.html`) |
 | 0x0218 | OCC_BOXES | u32 drawable, u32 count + `SgOccluder[count]` (152 each: f64 centre, ux, uz, hl, hw, hh, r, a, building box[7]; i32 tile i, j; u32 ord, damage key). The drawable's occluders, replacing any it had; they go when it is destroyed | IMPL (`order.html`) |
 | 0x0219 | OCC_DRAW | u32 drawable, u32 count + f64[6 * count]: the world boxes (min, max) it is tested by, replacing any it had (0 boxes: tested, never occluded) | IMPL (`order.html`) |
@@ -447,6 +449,23 @@ keeping every upload in wasm memory, about doubling memory use, so it is not rec
   not finite or min > max, more than 4,094 parts. Why: a tall group's cell is one drawable ~500 m across drawn in its
   list's order, far before near; with the camera in it, 0.4-1.1 screens of facade were shaded and covered
   (`tools/gfx/nearsplit.py`).
+- **Cull pieces** (`DRAW_PARTS` with `SG_PARTS_CULL`, `gfx/core/drawbox.inl partsCullFrame`, #642 cull2). For a big
+  drawable partly in view (a layout chunk's ground and streets, a road tile's bridges and tunnels, a far city mesh, a far
+  set of the city's cells) the GPU ran every vertex and its clipper dropped what was outside (42% of New's triangles at
+  NYC Low, `tools/gfx/vertcount.py`). With cull pieces, every frame the drawable is shown (visible, not culled by its own
+  box, not occluded) the core tests each piece's box against the frustum (and the drawable's `SG_BOX_FAR` distance, per
+  piece) and draws the pieces in view: consecutive visible pieces in the index, and two runs of them with at most `gap`
+  culled triangles between, as one **run**, a Filament renderable over the joined index range (so a layer orders its
+  pieces in space, neighbours next in the index: `src/gfx/layers/pieces.js`, Z order), with the drawable's material
+  instance, transform, layers, channel, priority and shadow flags, Filament's culling off and its own box (the depth
+  bucket). The drawable is out of the scene meanwhile; not ranked while it has them (`SG_BOX_NEAR_FIRST` is ignored);
+  each piece clipped to the drawable's current draw range; stats count the runs (draws, triangles). Runs are kept made
+  (a pool per drawable) and moved with `setGeometryAt`. Pieces are sorted by offset on arrival. `sg_cull_info` reads the
+  last frame's counts. Why runs: about half of the core's frame is per visible draw (#707's profile), so pieces must
+  not multiply the draws: neighbours join, and the layer picks the piece size at the knee of vertices saved against
+  draws added (125 m squares for a fine chunk, 250 m for a block). `SG_PARTS_FAR` on a ranked drawable makes its parts
+  both: the near split's (ranked, within `near` m of its box) and cull pieces past it (the drawable not ranked there):
+  the city's near cells (250 m) and the towns' chunks, which past the split were drawn whole.
 - **Occlusion culling by the core** (`OCC_*`, `gfx/core/occlusion.inl`, #642). `src/occlusion.js`'s conservative CPU
   occlusion (what `src/realCity.js occlude` runs in Classic, from `main.js`, every page frame), moved into the core for
   New mode: a layer sends each drawable's occluders (`OCC_BOXES`: boxes inscribed in its buildings, each with its tile,
@@ -649,7 +668,17 @@ keeping every upload in wasm memory, about doubling memory use, so it is not rec
   - **Culling**: one box per instanced drawable, given by the caller in `INSTANCES_CREATE` and updated with
     `INSTANCES_BOUNDS`, in the drawable's object space; it replaces the mesh's box (Filament culls a
     renderable by one box). Moving it off screen makes Filament drop the draw (checked). There is no
-    per-instance culling: split big fields into tiles, each its own drawable and box, or turn culling off.
+    per-instance culling: split big fields into tiles, each its own drawable and box, or give the set blocks (below).
+  - **Instance blocks** (`INSTANCES_BLOCKS`, `gfx/core/instancing.inl instBlocksFrame`, #642 cull2): a set's records in
+    blocks (first, count: in order, not overlapping) with world boxes. Every frame the set's drawable is visible and not
+    culled by its own box, the core tests each block (frustum; far > 0: the camera's horizontal distance to the box) and
+    draws only the blocks in view: their records packed to the front of the table (one upload, only on a frame where
+    the blocks in view or the records changed) and the instance count set to them, still one draw (0: out of the
+    scene, as `INSTANCES_COUNT` 0). The core keeps a copy of the records from the first `INSTANCES_BLOCKS` on, so send
+    it before `INSTANCES_DATA` (records written before it are not kept); while blocks are set `INSTANCES_DATA` writes
+    that copy and `INSTANCES_COUNT` says how many records exist (a block past it is cut). Count 0 takes the blocks
+    away: the copy uploaded whole, the caller's count drawn. Used by a road tile's lamp posts (by 125 m square, far
+    POLE_D), roof furniture (64 m), the tree impostor chunks (64 records in Flora's own order).
   - **Reading records**: `gfx/materials/include/sg_instances.glsl` (`sgInstanceTexel`, `sgInstanceMat4`,
     `sgInstanceAffine`, `sgInstanceWorldPosition`, `sgInstanceWorldDirection`), or `recordFetch` from
     `datatex.glsl` with the same layout. `test_inst.mat` is the worked example.

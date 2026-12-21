@@ -73,10 +73,11 @@ import { SAMPLER } from '../gfx.js';
 import { OCC } from '../../cityBuild.js';
 import { worldBounds } from '../../occlusion.js';
 import { leanAtlas, LEAN_N, LEAN_CELLS, LEAN_LAYERS, LEAN_LEVELS } from './leanAtlas.js';
+import { runs, boxTo, CULL2 } from './pieces.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'world.towns.city': [{ output: 'building_low_f', needs: ['city'] }, { output: 'building_low_fdd', needs: ['city'] }, { output: 'far_city_low', needs: ['city'] }, { output: 'facade_lean', needs: ['city'] }, { output: 'facade_lean_gf', needs: ['city'] }, { output: 'facade_lean_cut', needs: ['city'] }, { output: 'building_low', needs: ['city', 'bnotday'] }, { output: 'building_low_day', needs: ['city', 'bday'] }, { output: 'building_low_pl', needs: ['city', 'bnight'] }, { output: 'building_low_pl_day', needs: ['city', 'bday'] }, { output: 'building_low_pl_dk', needs: ['city', 'bdark'] }, { output: 'building_low_dd_nc', warm: false }, { output: 'building_low_dd_nc_day', warm: false }, { output: 'building_low_dd', needs: ['city'] }],
+  'world.towns.city': [{ output: 'building_low_f', needs: ['city'] }, { output: 'building_low_fdd', needs: ['city'] }, { output: 'far_city_low', needs: ['city'] }, { output: 'facade_lean', needs: ['city'] }, { output: 'facade_lean_p', needs: ['city'] }, { output: 'facade_lean_gf', needs: ['city'] }, { output: 'facade_lean_cut', needs: ['city'] }, { output: 'building_low', needs: ['city', 'bnotday'] }, { output: 'building_low_day', needs: ['city', 'bday'] }, { output: 'building_low_pl', needs: ['city', 'bnight'] }, { output: 'building_low_pl_day', needs: ['city', 'bday'] }, { output: 'building_low_pl_dk', needs: ['city', 'bdark'] }, { output: 'building_low_dd_nc', warm: false }, { output: 'building_low_dd_nc_day', warm: false }, { output: 'building_low_dd', needs: ['city'] }],
 };
 
 export const ID = 'world.towns.city';
@@ -126,7 +127,13 @@ const LAYOUTS = {
   unit: [B('position', 'position', 'f32x3', 12, asIs(3)), B('normal', 'tangents', 'i16x4', 8, tan, true), B('uv', 'uv0', 'f32x2', 8, asIs(2)),
     B('fv', 'custom0', 'u8x4', 4, asIs(4)), B('fe', 'custom1', 'f32x2', 8, asIs(2)), B(null, 'custom2', 'u8x4', 4, zero4)],
 };
-export const ATTRS = Object.fromEntries(Object.entries(LAYOUTS).map(([k, L]) => [k, L.map((b, i) => ({ slot: b.slot, type: b.type, normalized: b.normalized, buffer: i, offset: 0, stride: b.stride }))]));
+/* (#642 cull2) facade_lean* require uv1 only to carry an interpolant their vertex stage writes (material.uv1): the city's
+   meshes declare uv1 over uv0's own bytes (the same buffer, no memory), so Filament's 'missing required attributes' check
+   passes on every drawable made or swapped to them (it was formatted ~13,000 times at load and ~40 a second in flight:
+   3.6% of the core's frame, #707's profile). Nothing reads that input: the vertex stage writes uv1 before any use */
+const UV1_ALIAS = { city: 'uv', sky: 'uv' };
+export const ATTRS = Object.fromEntries(Object.entries(LAYOUTS).map(([k, L]) => { const A = L.map((b, i) => ({ slot: b.slot, type: b.type, normalized: b.normalized, buffer: i, offset: 0, stride: b.stride }));
+  const u = UV1_ALIAS[k] ? L.findIndex((b) => b.name === UV1_ALIAS[k]) : -1; if (u >= 0) A.push({ ...A[u], slot: 'uv1' }); return [k, A]; }));
 const SPLIT = new Set(['city', 'sky']); /* (the layouts drawn by building_low: their records split plain / composed) */
 const layOf = (geo) => geo.layout; /* (its vertex layout: LAYOUTS) */
 
@@ -136,7 +143,13 @@ const OUT = { c: ['building_low', 'building_low_day', 'building_low'], p: ['buil
 /* (#642 facade lean adopt) an undamaged solid geo: its plain half (every plain-coded triangle: the wall cut's pieces, roofs) with
    facade_lean, its composed half (the cut's ground-floor pieces) with facade_lean_gf, day and night alike. FACADE.old (a
    diagnostic, src/gfxDiag.js 'B / C today's programs'): the same triangles with the programs before (OUT c / p by phase) */
-const LEAN = { l: 'facade_lean', g: 'facade_lean_gf', k: 'facade_lean_cut' }; /* (k: an undamaged geo with cut-out cells, its plain half; its composed half with g) */
+const LEAN = { l: 'facade_lean', g: 'facade_lean_gf', k: 'facade_lean_cut', p: 'facade_lean_p' }; /* (k: an undamaged geo with cut-out cells, its plain half; its composed half with g) */
+/* (#642 cull2) a split geo's plain half (every code < 64) with facade_lean_p: facade_lean without the composed-code path in
+   its vertex stage (660 -> 563 SPIR-V instructions (at #711), 4 -> 2 texel fetches a vertex), the same picture; a far group's own
+   levels whole keep facade_lean. Loaded (warm.json, OUTPUTS) before facade_lean_gf: a record's two halves share a ranked
+   slot, where Filament orders them by material, its id the creation order: the plain half (the walls) first, as before
+   (made after, it drew the ground floors first: +1.5% fragments a pixel at A) */
+export const LEAN_PLAIN = { on: CULL2.on };
 const pop = (x) => { x -= (x >>> 1) & 0x55555555; x = (x & 0x33333333) + ((x >>> 2) & 0x33333333); return (((x + (x >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24; };
 const isP = (P, i) => (P[i >>> 5] >>> (i & 31)) & 1;
 /* the plain bit of vertices v0 .. v0 + n - 1 from their atl bytes as sent (u8x4: x the code) */
@@ -254,12 +267,12 @@ registerLayer({
     // the roof furniture's (an instance each, furnMi) and the far city's
     /* (and the facade outputs, FACADE: an instance each of the solid kinds c, p and the cut ones k, d; d's two the same) */
     const names = [...new Set(Object.values(OUT).flat())];
-    const [mFs, mFc, mFar, mLl, mLg, mLk, ...mO] = await Promise.all(['building_low_f', 'building_low_fdd', 'far_city_low', LEAN.l, LEAN.g, LEAN.k, ...names].map((n) => ctx.material(n))), g = ctx.gfx, A = city.atlas;
+    const [mFs, mFc, mFar, mLl, mLp, mLg, mLk, ...mO] = await Promise.all(['building_low_f', 'building_low_fdd', 'far_city_low', LEAN.l, LEAN.p, LEAN.g, LEAN.k, ...names].map((n) => ctx.material(n))), g = ctx.gfx, A = city.atlas;
     ctx.mFurn = [mFs, mFc];
     const byName = new Map(), MI = (ctx.MI = {});
     for (const [k, L] of Object.entries(OUT)) MI[k] = L.map((n) => { if (!byName.has(n)) byName.set(n, ctx.instance(mO[names.indexOf(n)])); return byName.get(n); });
     ctx.solidMis = [...new Set([...MI.c, ...MI.p])]; ctx.cutMis = [...new Set([...MI.k, ...MI.d])];
-    MI.l = ctx.instance(mLl); MI.g = ctx.instance(mLg); MI.lk = ctx.instance(mLk); ctx.leanMis = [MI.l, MI.g, MI.lk];
+    MI.l = ctx.instance(mLl); MI.g = ctx.instance(mLg); MI.lk = ctx.instance(mLk); MI.lp = ctx.instance(mLp); ctx.leanMis = [MI.l, MI.g, MI.lk, MI.lp];
     const mi = (ctx.mi = MI.c[0]), mc = (ctx.mc = MI.d[0]), mf = (ctx.mf = ctx.instance(mFar));
     const tex = (w, h, format, data, levels = 1) => { const id = ctx.texture({ width: w, height: h, format, levels }); g.textureData(id, data, { width: w, height: h }); return id; };
     const near = (ctx.near = SAMPLER.make({ min: 'nearest', mag: 'nearest' })), lvOf = (w, h) => Math.floor(Math.log2(Math.max(w, h))) + 1;
@@ -344,7 +357,7 @@ registerLayer({
     // city sinks into the ground (its group's y) and then isn't drawn either (farGone))
     const W = F.world, towns = city.group?.visible !== false && W.towns?.group?.visible !== false && !W.high, farOn = FAR_ON.on && W.group?.visible !== false && !(W.high && W.farGone);
     const fy = city.far?.group?.position?.y || 0;
-    if (fy !== (ctx.farY || 0)) { ctx.farY = fy; const ids = [], M = []; for (const d of ctx.live) if (d.kind === 'farcity') { ids.push(d.id); M.push(...sunk(d.geo.m, fy)); } if (ids.length) g.xformList(ids, new Float32Array(M)); } /* (a Float32Array: gfx.js f32block; a plain array threw inside the record and every later record of the frame failed) */
+    if (fy !== (ctx.farY || 0)) { ctx.farY = fy; const ids = [], M = []; for (const d of ctx.live) if (d.kind === 'farcity') { ids.push(d.id); M.push(...sunk(d.geo.m, fy)); ctx.R.dirty.add(d); } if (ids.length) g.xformList(ids, new Float32Array(M)); } /* (a Float32Array: gfx.js f32block; a plain array threw inside the record and every later record of the frame failed) */
     const on = ctx.onK; let key = ''; for (const [k, [id]] of Object.entries(KIND)) { on[k] = (id === ID ? ctx.on : shown(id)) && (k === 'farcity' ? farOn : towns); key += on[k] ? 1 : 0; }
     /* (the frustum test and the near-first priority are the core's, per frame from the camera, on each drawable's box
        sent once and again when it changes: DRAW_BOX, gfx/core/drawbox.inl. NEAR_FIRST switched: every box again) */
@@ -355,7 +368,7 @@ registerLayer({
        visibility, draw range, a roof furniture kind's level), the drawables made since and the geos whose ranges were
        sent (geo.users: their facade split or damage carving); every record when something they all depend on changed:
        a sub-layer shown, the towns hidden from high up, the day's outputs swapped, NEAR_FIRST, damage made a geo cut) */
-    key += `|${ctx.day}|${ctx.dark}|${FACADE.comp}|${FACADE.old}|${nf}|${DMG.ver}|${NEAR_SPLIT.on}|${NEAR_SPLIT.d}`;
+    key += `|${ctx.day}|${ctx.dark}|${FACADE.comp}|${FACADE.old}|${nf}|${DMG.ver}|${NEAR_SPLIT.on}|${NEAR_SPLIT.d}|${LEAN_PLAIN.on}|${FAR_CELL_PIECES.on}|${CELL_FAR.on}`;
     ctx.ip = IP; ctx.ipc = IPC; S.occluded = S.furnParams = 0;
     if (key !== ctx.fullKey) {
       ctx.fullKey = key; S.full++;
@@ -395,7 +408,7 @@ function want(ctx, d, on, w) {
          carving program for both halves; FACADE.old / comp: the programs before) */
       if (old || geo.dmgd) { mi = cut ? (geo.dmgd ? M.d : M.k)[ph] : M.c[ph]; if (tw) w.twMi = cut || FACADE.comp ? mi : M.p[ph]; }
       else if (!tw && d.kind === 'group' && geo.unsplit) mi = cut ? M.lk : M.l; /* (a tall group's own levels, whole: facade_lean takes their ground-floor pieces' composed codes in its vertex stage) */
-      else { mi = M.g; if (tw) w.twMi = cut ? M.lk : M.l; }
+      else { mi = M.g; if (tw) w.twMi = cut ? M.lk : LEAN_PLAIN.on ? M.lp : M.l; }
     }
     w.mi = mi;
     s = Math.min(d.drawRange.start, d.cap); n = Math.max(0, Math.min(d.drawRange.count, d.cap - s)); s += d.base;
@@ -421,6 +434,7 @@ function apply(ctx, d, on, nf) {
     if (w.vc) { if (w.cs !== d.sentS || w.cn !== d.sentN) { g.drawRange(d.id, w.cs, w.cn); d.sentS = w.cs; d.sentN = w.cn; } boxSend(g, d, d.box, ctx.nf); }
     if (w.vp) { const r = tw.r; if (r[0] !== tw.sentS || r[1] !== tw.sentN) { g.drawRange(tw.id, r[0], r[1]); tw.sentS = r[0]; tw.sentN = r[1]; } boxSend(g, tw, d.box, ctx.nf); } /* (the record's box: the same frustum test and near-first priority as its composed half) */
     if (d.parts && (w.vc || w.vp)) partsSend(ctx, d); /* (its pieces, for the core's near split: NEAR_SPLIT) */
+    if (d.kind === 'farcity' && w.vc && d.geo.runs && d.farK !== (ctx.farY || 0)) { d.farK = ctx.farY || 0; const m = ctx.farY ? sunk(d.geo.m, ctx.farY) : d.geo.m; g.drawParts(d.id, d.geo.runs.map((q) => ({ offset: q.offset, count: q.count, box: boxTo(q.box, m) })), 0, { cull: true, gap: 4 * FAR_PIECES.k }); } /* (its cull pieces, again when the far city sank: FAR_PIECES) */
     if (d.isInst) S.furnParams += setChanged(g, d.mi, d.seen, d.cut ? ctx.ipc : ctx.ip); /* (its own material instance: the window values when they changed, while it's drawn) */
   }
   if ((w.vc ? 1 : 0) !== d.sent) { ctx.vis.push(d.id); ctx.visOn.push(w.vc); d.sent = w.vc ? 1 : 0; }
@@ -448,6 +462,27 @@ function check(ctx, on, C) {
   C.layerDiff += bad; C.layerShown += shownN;
 }
 
+/* (#642 cull2) a roof furniture kind's instances (one instanced draw a tall group or low tile, ~500 m) in blocks of
+   FURN_BLOCKS.size m squares, each with its box (INSTANCES_BLOCKS): the core draws the blocks in view only, still one
+   draw. Before, 43-61% of the furniture's triangles were outside the frustum (vertcount.py). 0: off (the diagnostics) */
+export const FURN_BLOCKS = { size: CULL2.on ? 64 : 0 };
+/* (#642 cull2) a far city mesh (a tile's or a relief group's boxes, ~0.5-2 km, one draw, its range by class and facing) as
+   cull pieces of FAR_PIECES.k triangles in its own order (pieces.js runs: nothing moved, so its draw ranges keep their
+   meaning), each with its box: the core draws those in view. 0: whole (the diagnostics) */
+export const FAR_PIECES = { k: CULL2.on ? 480 : 0 };
+/* records (7 texels a record) sorted by block of their instance's box centre; their blocks with world boxes (X: each
+   instance's box about (cx, 0, cz), realCity.js FurnK's extents) */
+function furnBlocks(rec, n, X, cx, cz) {
+  const S = FURN_BLOCKS.size, key = new Float64Array(n);
+  for (let i = 0; i < n; i++) key[i] = Math.floor((cz + (X[i * 6 + 2] + X[i * 6 + 5]) / 2) / S) * 1e6 + Math.floor((cx + (X[i * 6] + X[i * 6 + 3]) / 2) / S);
+  const ord = Array.from({ length: n }, (_, i) => i).sort((a, c) => key[a] - key[c] || a - c), out = new Float32Array(n * 28), blocks = [];
+  for (let j = 0; j < n; j++) out.set(rec.subarray(ord[j] * 28, ord[j] * 28 + 28), j * 28);
+  for (let j = 0; j < n;) { let e = j + 1; while (e < n && key[ord[e]] === key[ord[j]]) e++;
+    const bx = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    for (let q = j; q < e; q++) { const o = ord[q] * 6; for (let a = 0; a < 3; a++) { const off = a === 0 ? cx : a === 2 ? cz : 0; bx[a] = Math.min(bx[a], X[o + a] + off - 0.5); bx[a + 3] = Math.max(bx[a + 3], X[o + 3 + a] + off + 0.5); } }
+    blocks.push({ first: j, count: e - j, box: bx }); j = e; }
+  return { rec: out, blocks };
+}
 // a record's drawable (and an instanced one's instances and material instance: building_low_f, or its cut twin fdd for
 // a tank (its stand is cut out) or damage, as Classic's useSolid; the textures as the walls' twin of the same kind)
 function make(ctx, d) {
@@ -460,10 +495,13 @@ function make(ctx, d) {
     const L = d.lods[0]; d.id = g.createDrawable({ mesh: d.geo.id, mi, transform: d.m, order: ORDER.world, layers: bits, hidden: true, offset: L[0], count: L[1] });
     const b = d.bbL; // (its instances' box, about its own position)
     d.ins = g.createInstances({ drawable: d.id, mi, capacity: d.n, texels: 7, recordsPerRow: 256, count: d.n, sampler: 'inst', aabb: { center: [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2], half: [(b[3] - b[0]) / 2 + 1, (b[4] - b[1]) / 2 + 1, (b[5] - b[2]) / 2 + 1] } });
-    g.instanceData(d.ins, 0, d.n, 7, d.rec); S.uploadBytes += d.rec.byteLength;
+    let rec = d.rec;
+    if (FURN_BLOCKS.size > 0 && d.n > 1 && d.ex?.length >= d.n * 6) { const F = furnBlocks(d.rec, d.n, d.ex, d.cx, d.cz); if (F.blocks.length > 1) { rec = F.rec; g.instanceBlocks(d.ins, F.blocks); } } /* (the blocks before the records: the core keeps them from there) */
+    g.instanceData(d.ins, 0, d.n, 7, rec); S.uploadBytes += rec.byteLength;
     d.sentS = L[0]; d.sentN = L[1];
   } else {
     d.mi = d.kind === 'farcity' ? ctx.mf : d.geo.attributes.dmg?.cut ? ctx.mc : ctx.mi;
+    if (d.kind !== 'farcity' && ctx.MI) d.mi = want(ctx, d, ctx.onK || {}, ctx.w).mi; /* (#642 cull2: made with the output it draws with, not swapped to it at once: a swap from building_low, which requires custom3, was Filament's warning) */
     d.late = d.kind === 'farcity'; /* (the far city's boxes: last in the world channel, not ranked: NEAR_FIRST) */
     d.id = g.createDrawable({ mesh: d.geo.id, mi: d.mi, transform: d.kind === 'farcity' && ctx.farY ? sunk(d.geo.m, ctx.farY) : d.geo.m, order: d.late ? ORDER.world + 7 : ORDER.world, layers: bits, hidden: true, offset: d.base, count: d.cap });
     d.sentS = d.base; d.sentN = d.cap;
@@ -473,7 +511,7 @@ function make(ctx, d) {
       S.twins++;
     }
   }
-  d.sent = 0; d.sb = null; d.pc = null; d.partsK = null; ctx.live.add(d); if (d.isInst) ctx.furn.add(d); ctx.R.dirty.add(d); S.drawables++; /* (looked at by the next update) */
+  d.sent = 0; d.sb = null; d.pc = null; d.partsK = null; d.farK = null; ctx.live.add(d); if (d.isInst) ctx.furn.add(d); ctx.R.dirty.add(d); S.drawables++; /* (looked at by the next update) */
   occSend(ctx, d);
 }
 /* the occlusion's: the bounds a drawable is tested by, its occluders (their damage keys as numbers) */
@@ -514,7 +552,16 @@ export const NEAR_FIRST = { on: true }; /* (off: every drawable at priority 0, F
 /* the near split (header): on, and within d m of a cell's box (nearest point) the core draws its pieces on their own
    (src/gfxDiag.js 'B no split' / 'route no split' turn it off; tools/gfx/nearsplit.py) */
 export const NEAR_SPLIT = { on: true, d: 250 };
-const partsKey = (d) => (d.fruns ? `${d.geo.segVer || 0}|fa|${d.faKey}` : `${d.geo.segVer || 0}|${NEAR_SPLIT.on ? NEAR_SPLIT.d : 0}`);
+/* (#642 cull2) a far cell (its near record's main range, ~300-600 m across, drawn whole beyond farD) as cull pieces: its
+   near record's pieces (the same buildings together), the core drawing those in view, neighbours joined (runs at most gap
+   triangles apart too); not ranked while it has them (a far cell is behind the near ones anyway). Before, 25-50% of the far
+   cells' triangles were outside the frustum (vertcount.py). on: false for the renderer diagnostics' row */
+export const FAR_CELL_PIECES = { on: CULL2.on, gap: 300 };
+/* (#642 cull2) a near cell (ranked, its pieces split within NEAR_SPLIT.d) past the split's distance: the same pieces as cull
+   pieces (SG_PARTS_FAR), not drawn whole. on: false for a count without them */
+export const CELL_FAR = { on: CULL2.on, gap: 300 };
+const cullOf = (d) => (d.kind === 'far' || (d.kind === 'fa' && d.fcells)) && FAR_CELL_PIECES.on;
+const partsKey = (d) => (d.fruns ? `${d.geo.segVer || 0}|fa|${d.faKey}|${cullOf(d) ? FAR_CELL_PIECES.gap : -1}` : cullOf(d) ? `${d.geo.segVer || 0}|cull|${FAR_CELL_PIECES.gap}` : `${d.geo.segVer || 0}|${NEAR_SPLIT.on ? NEAR_SPLIT.d : 0}|${CELL_FAR.on ? CELL_FAR.gap : -1}`);
 /* (#642 city memory) a far set's parts: its far cells' main ranges in the group's cells' list (realCity.js farSet, farRuns), each as
    one range of each half (the cells are one run of the facade split), drawn by the core whenever the record is shown (FA_NEAR) */
 const FA_NEAR = 1e9;
@@ -525,13 +572,29 @@ function partsSend(ctx, d) {
   const key = partsKey(d); if (d.partsK === key) return;
   d.partsK = key;
   const g = ctx.gfx, P = d.parts, nb = P.n, tw = d.tw, rg = [0, 0, 0, 0], cL = [], pL = [];
+  if (d.fruns && cullOf(d)) { /* (a far set as cull pieces: each far cell's main range by its near record's pieces, FAR_CELL_PIECES) */
+    for (const c of [...d.fcells].sort((a, b) => a.base - b.base)) {
+      const Q = c.m.parts; if (!Q?.off) { mapRange(ctx, d.geo, c.base, c.main, rg); if (rg[1] > 0) pL.push({ offset: rg[0], count: rg[1], box: c.box }); if (rg[3] > 0) cL.push({ offset: rg[2], count: rg[3], box: c.box }); continue; }
+      for (let b0 = 0; b0 < Q.n;) {
+        let b1 = b0 + 1; while (b1 < Q.n && Q.piece[b1] === Q.piece[b0]) b1++;
+        const s = Q.off[b0 * 4], e = Math.min(c.main, Q.off[(b1 - 1) * 4] + Q.off[(b1 - 1) * 4 + 1]);
+        if (e > s) { const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+          for (let b = b0; b < b1; b++) for (let k = 0; k < 3; k++) { box[k] = Math.min(box[k], Q.box[b * 6 + k]); box[k + 3] = Math.max(box[k + 3], Q.box[b * 6 + k + 3]); }
+          mapRange(ctx, d.geo, c.base + s, e - s, rg); if (rg[1] > 0) pL.push({ offset: rg[0], count: rg[1], box }); if (rg[3] > 0) cL.push({ offset: rg[2], count: rg[3], box }); }
+        b0 = b1;
+      }
+    }
+    const o = { cull: true, gap: FAR_CELL_PIECES.gap };
+    g.drawParts(d.id, cL, 0, o); if (tw) g.drawParts(tw.id, pL, 0, o); ctx.stats.parts = (ctx.stats.parts || 0) + 1;
+    return;
+  }
   if (d.fruns) {
     for (const r of d.fruns) { mapRange(ctx, d.geo, r.a, r.n, rg); if (rg[1] > 0) pL.push({ offset: rg[0], count: rg[1], box: r.box }); if (rg[3] > 0) cL.push({ offset: rg[2], count: rg[3], box: r.box }); }
     g.drawParts(d.id, cL, FA_NEAR); if (tw) g.drawParts(tw.id, pL, FA_NEAR); ctx.stats.parts = (ctx.stats.parts || 0) + 1; ctx.stats.faRuns = (ctx.stats.faRuns || 0) + d.fruns.length;
     return;
   }
-  const near = NEAR_SPLIT.on ? NEAR_SPLIT.d : 0;
-  if (near > 0) for (let b0 = 0; b0 < nb;) {
+  const cull = cullOf(d), near = cull ? 0 : NEAR_SPLIT.on ? NEAR_SPLIT.d : 0;
+  if (near > 0 || cull) for (let b0 = 0; b0 < nb;) {
     let b1 = b0 + 1; while (b1 < nb && P.piece[b1] === P.piece[b0]) b1++;
     const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
     for (let b = b0; b < b1; b++) for (let k = 0; k < 3; k++) { box[k] = Math.min(box[k], P.box[b * 6 + k]); box[k + 3] = Math.max(box[k + 3], P.box[b * 6 + k + 3]); }
@@ -544,7 +607,8 @@ function partsSend(ctx, d) {
     }
     b0 = b1;
   }
-  g.drawParts(d.id, cL, near); if (tw) g.drawParts(tw.id, pL, near);
+  const o = cull ? { cull: true, gap: FAR_CELL_PIECES.gap } : CELL_FAR.on && near > 0 ? { far: true, gap: CELL_FAR.gap } : undefined;
+  g.drawParts(d.id, cL, near, o); if (tw) g.drawParts(tw.id, pL, near, o);
   ctx.stats.parts = (ctx.stats.parts || 0) + 1;
 }
 const sunk = (m, y) => { const o = m.slice(); o[13] += y; return o; }; // (a far city mesh's transform, its group sunk y m: World.highHide)
@@ -570,6 +634,7 @@ function upload(ctx, geo, budget) {
     { const lk = layOf(geo), m = ((S.mem ||= {})[lk] ||= { geos: 0, v: 0, idx: 0, vBytes: 0, iBytes: 0 }); m.geos++; m.v += geo.n; m.idx += ix.length; m.vBytes += geo.n * L.reduce((t, b) => t + b.stride, 0); m.iBytes += ni * ix.BYTES_PER_ELEMENT; geo.memN = { lay: lk, idx: ix.length, vBytes: geo.n * L.reduce((t, b) => t + b.stride, 0), iBytes: ni * ix.BYTES_PER_ELEMENT }; } /* (what the meshes hold, per layout: made, not live; tools) */
   }
   const U = geo.up;
+  if (U.k === 0 && U.v === 0 && !geo.runs && layOf(geo) === 'far' && FAR_PIECES.k > 0 && geo.index.array.length) geo.runs = runs(geo.index.array, geo.idxCap ?? geo.index.array.length, A.position.array, 3, FAR_PIECES.k); /* (its pieces' object boxes, while the arrays are here: FAR_PIECES) */
   while (U.k <= L.length && budget > 0) {
     if (U.k === L.length) { const ix = geo.index; if (ix.array.length) { g.meshData(geo.id, 'index', splitAll(geo, ix.array)); budget -= ix.array.byteLength; S.uploadBytes += ix.array.byteLength; } sent(geo, ix); U.k++; continue; } /* (its records' runs, plain triangles first: FACADE) */
     const b = L[U.k], n = Math.min(geo.n - U.v, Math.max(1, Math.floor(budget / b.stride))), bytes = b.conv(b.name ? A[b.name].array : null, U.v, n, b.name ? A[b.name].rank : null);

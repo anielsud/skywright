@@ -62,6 +62,7 @@ static_assert(sizeof(SgMiTexture) == 16, "mi texture");
 static_assert(sizeof(SgMiState) == 28, "mi state");
 static_assert(sizeof(SgInstancesCreate) == 52, "instances create");
 static_assert(sizeof(SgInstancesBounds) == 28, "instances bounds");
+static_assert(sizeof(SgInstancesBlocks) == 16 && sizeof(SgInstanceBlock) == 32, "instance blocks");
 static_assert(sizeof(SgDrawableCreate) == 92, "drawable create");
 static_assert(sizeof(SgCamera) == 280, "camera");
 static_assert(sizeof(SgClear) == 24, "clear");
@@ -770,6 +771,7 @@ int dispatch(uint16_t op, uint16_t flags, const uint8_t* p, uint32_t size) {
         case SG_OP_INSTANCES_COUNT: return opInstancesCount(p, size);
         case SG_OP_INSTANCES_DESTROY: return opInstancesDestroy(p, size);
         case SG_OP_INSTANCES_BOUNDS: return opInstancesBounds(p, size);
+        case SG_OP_INSTANCES_BLOCKS: return opInstancesBlocks(p, size);
         /* C2g skinning, C2h pre-warm */
         case SG_OP_SKIN_CREATE: return opSkinCreate(p, size);
         case SG_OP_SKIN_BONES: return opSkinBones(p, size);
@@ -948,8 +950,10 @@ int32_t sg_frame(const uint8_t* packet, uint32_t bytes) {
     int32_t r = packet ? submit(packet, bytes) : 0;
     auto t1 = std::chrono::steady_clock::now(); /* C2h */
     drawBoxFrame(); /* #642: DRAW_BOX culling and near-first priorities from this frame's camera */
+    instBlocksFrame(); /* #642 cull2: instance blocks in view, packed (instancing.inl) */
     occFrame();     /* #642: the city's occlusion, after the frustum test (occlusion.inl) */
     drawBoxRank();  /* #642: the ranked near-first order of what is drawn (drawbox.inl) */
+    partsCullFrame(); /* #642 cull2: cull pieces, the runs in view (drawbox.inl) */
     countStats();
     frameStatsCull(); /* C2h */
     C->stats.rendered = 0;
@@ -1001,6 +1005,13 @@ uint32_t sg_split_info(uint32_t* out) {
     uint32_t made = 0; for (PartSet const& ps : gPartSets) for (Part const& q : ps.p) made += q.made ? 1 : 0;
     out[0] = gSplitInfo.split; out[1] = gSplitInfo.parts; out[2] = gSplitInfo.tris; out[3] = made;
     return gSplitInfo.split;
+}
+uint32_t sg_cull_info(uint32_t* out) {
+    if (!out) return 0;
+    if (!C) { memset(out, 0, 40); return 0; }
+    out[0] = gCullInfo.drawables; out[1] = gCullInfo.pieces; out[2] = gCullInfo.runs; out[3] = gCullInfo.tris; out[4] = gCullInfo.culledTris;
+    out[5] = gBlockInfo.sets; out[6] = gBlockInfo.blocks; out[7] = gBlockInfo.drawn; out[8] = gBlockInfo.culled; out[9] = gBlockInfo.packs;
+    return out[0];
 }
 int32_t sg_city_lod(double x, double y, double z, uint32_t groups, uint32_t shadows, uint32_t force) { if (!C) return 0; return cityLod(x, y, z, groups, shadows, force); }
 const int32_t* sg_city_lod_out(void) { return gLod ? gLod->out.data() : nullptr; }

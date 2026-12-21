@@ -397,7 +397,7 @@ export class FurnK extends FurnWriter {
     for (let i = 0; i < n * 6; i += 6) for (let a = 0; a < 3; a++) { bb[a] = Math.min(bb[a], X[i + a]); bb[a + 3] = Math.max(bb[a + 3], X[i + 3 + a]); }
     const cut = this.kind !== 'box' || !!this.dmgW?.some((r) => r[2]); // (a tank's stand is cut out: buildings.js useSolid)
     const m = R.inst(U.geo, rec, n, [bb[0] + cx, bb[1], bb[2] + cz, bb[3] + cx, bb[4], bb[5] + cz], U.lods, cityMatrix(cx, cz, 1), cut);
-    m.kind = 'furn'; m.bbL = bb; m.cx = cx; m.cz = cz; m.count = n;
+    m.kind = 'furn'; m.bbL = bb; m.cx = cx; m.cz = cz; m.count = n; m.ex = X; /* (#642 cull2: each instance's box about (cx, cz), for its block's box: src/gfx/layers/buildings.js furnBlocks; dropped there) */
     const Bn = 4, cols = new Float64Array(Bn * Bn * 6).fill(Infinity), sx = Bn / Math.max(1e-9, bb[3] - bb[0]), sz = Bn / Math.max(1e-9, bb[5] - bb[2]);
     for (let q = 0; q < Bn * Bn; q++) cols.fill(-Infinity, q * 6 + 3, q * 6 + 6);
     for (let i = 0; i < n * 6; i += 6) {
@@ -845,6 +845,7 @@ export class CityScenery extends CityBuilder {
   // levels decide as before: a far cell alone draws this, two or more the group's far set (farSet)
   farCellCore(g, c) {
     const m = this.core.draw(g.m.geo, c.base, c.main, c.box); m.kind = 'far'; m.setDrawRange(0, c.main);
+    m.parts = c.m.parts; /* (#642 cull2: its near record's pieces, drawn by the core as cull pieces: src/gfx/layers/buildings.js partsSend) */
     if (c.m.userData.occB) m.userData.occB = c.m.userData.occB; else m.userData.occL = c.m.userData.occL; // (its near mesh's boxes, the same matrix; occlusion.js worldBounds turns occL into occB once: a record has no geometry box to fall back on)
     const B = c.box; m.userData.far = { off: new Int32Array(SECT + 1), oE: c.main, cx: (B[0] + B[3]) / 2, cz: (B[2] + B[5]) / 2, r: Math.hypot(B[3] - B[0], B[5] - B[2]) / 2 };
     return m;
@@ -857,7 +858,7 @@ export class CityScenery extends CityBuilder {
     if (this.core) { /* (New mode, #642 city memory: no copy. The far cells' main ranges in the cells' list, neighbours in it joined (farRuns), drawn by the core as the record's parts: src/gfx/layers/buildings.js partsSend) */
       const bb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
       for (const c of fs) for (let a = 0; a < 3; a++) { bb[a] = Math.min(bb[a], c.box[a]); bb[a + 3] = Math.max(bb[a + 3], c.box[a + 3]); }
-      const m = (g.fa ||= this.core.draw(g.m.geo, g.cb, g.cn, bb)); m.kind = 'fa'; m.box = bb; m.fruns = farRuns(fs); m.faKey = key; m.parts ||= { fa: true }; m.setDrawRange(0, g.cn); this.core.dirty.add(m); m.userData.occB = farSetBounds(fs); delete m.userData.occL; this.core.occAgain.push(m); g.faKey = key; /* (dirty: its box and runs change with the same range) */
+      const m = (g.fa ||= this.core.draw(g.m.geo, g.cb, g.cn, bb)); m.kind = 'fa'; m.box = bb; m.fruns = farRuns(fs); m.fcells = [...fs]; m.faKey = key; m.parts ||= { fa: true }; m.setDrawRange(0, g.cn); this.core.dirty.add(m); m.userData.occB = farSetBounds(fs); delete m.userData.occL; this.core.occAgain.push(m); g.faKey = key; /* (dirty: its box and runs change with the same range) */
       return;
     }
     const n = fs.reduce((s, c) => s + c.fk.length, 0), K = new (fs.some((c) => c.fk.BYTES_PER_ELEMENT === 4) ? Uint32Array : fs[0].fk.constructor)(n);

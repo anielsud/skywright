@@ -296,7 +296,12 @@ export class Layers {
     const url = new URL(name + '.filamat', dir).href;
     let m = this.mats.get(url);
     if (!m) {
-      m = { users: 0, idNow: 0, id: fetch(url).then((r) => { if (!r.ok) throw new Error(`material ${name}: HTTP ${r.status}`); return r.arrayBuffer(); }).then((b) => (m.idNow = this.gfx.createMaterial(b))) };
+      /* (#642 cull2: created in the order asked for, the fetches still in parallel: Filament orders equal opaque draws by material
+         id, its creation order, so a ranked slot's two halves (buildings.js LEAN: the walls, then the ground floors) keep one order
+         whatever fetch lands first) */
+      const bytes = fetch(url).then((r) => { if (!r.ok) throw new Error(`material ${name}: HTTP ${r.status}`); return r.arrayBuffer(); }), prev = this.matChain || Promise.resolve();
+      m = { users: 0, idNow: 0, id: prev.then(() => bytes, () => bytes).then((b) => (m.idNow = this.gfx.createMaterial(b))) };
+      this.matChain = m.id.catch(() => {});
       this.mats.set(url, m);
     }
     m.users++; own.material.push(url);

@@ -18,6 +18,10 @@
 // Not here: the layout's water (water.js), the cliff chunks' ground (layout.js).
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { kitFor } from './groundKit.js';
+import { pieces, CULL2 } from './pieces.js';
+/* (#642 cull2) a chunk's retaining walls, rails and portals as cull pieces of PIECES.size m squares (pieces.js): the core draws
+   the squares in view (and, the rails, within RAILS.far) only */
+export const PIECES = { on: CULL2.on, size: 125 };
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -91,10 +95,12 @@ function add(ctx, o) {
   const ix = G.index ? (n > 65535 || G.index.array instanceof Uint32Array ? Uint32Array.from(G.index.array) : Uint16Array.from(G.index.array)) : (n > 65535 ? Uint32Array.from({ length: n }, (_, i) => i) : Uint16Array.from({ length: n }, (_, i) => i));
   let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
   for (let i = 0; i < n * 3; i += 3) { const x = pos[i], y = pos[i + 1], z = pos[i + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+  const pc = PIECES.on ? pieces(ix, pos, [0, ix.length], PIECES.size)[0] : null; /* (#642 cull2: cull pieces, as the layout's own: PIECES) */
   const mesh = g.createMesh({ vertexCount: n, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', attributes, buffers, indices: ix,
     aabb: { center: [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2], half: [(x1 - x0) / 2 + 0.5, (y1 - y0) / 2 + 0.5, (z1 - z0) / 2 + 0.5] } });
   const d = g.createDrawable({ mesh, mi: S.M[kind].mi, order: kind === 'tube' ? ORDER.ground + 1 : ORDER.world, layers: BITS.world, hidden: true }); /* (a tube under the ground: after it, rejected by depth where covered) */ /* (the layout's group is at the origin, never moved: freeze.js) */
   g.drawBox(d, [x0 - 0.5, y0 - 0.5, z0 - 0.5, x1 + 0.5, y1 + 0.5, z1 + 0.5], { cull: true, far: kind === 'rails' ? RAILS.far : 0 });
+  if (pc?.length > 1) g.drawParts(d, pc, 0, { cull: true });
   const it0 = { kind, d, mesh, tris: ix.length / 3, sent: false, bytes: 0 }, b0 = S.stats.bytes; S.items.set(o, it0); S.stats.meshes++; S.stats.tris += ix.length / 3; S.stats.bytes += buffers.reduce((n, x) => n + x.byteLength, 0) + ix.byteLength; it0.bytes = S.stats.bytes - b0; (S.stats.by[kind] ||= { n: 0, tris: 0, bytes: 0 }).n++; S.stats.by[kind].tris += ix.length / 3; S.stats.by[kind].bytes += it0.bytes;
 }
 

@@ -29,6 +29,9 @@
 //                n-th bay), the shop flag, the ground colour, the storey's v rescale and the shade under a band (per vertex);
 //                per pixel only the layer (door / ground by bay) and a shop's colour by three-bay group (the game's own
 //                hash, shopPal): selects, still one read, no branch
+//   LEAN_PLAIN   (#642 cull2: facade_lean_p) a split geo's plain half only: every code < 64, so no composed-code path in the vertex
+//                stage (a far group's own levels whole keep facade_lean): 97 of its 660 SPIR-V instructions (at #711) and 2 of its 4 texel
+//                fetches a vertex; the picture the same (that path is never taken there)
 //   LEAN_CUT     the alpha test (facade_lean_cut): a geo with cut-out cells (src/buildings.js CUT_CELLS: frames, railings)
 //                draws its plain half with it; those cells' layers carry the colour atlas's cut-out in alpha (leanAtlas.js:
 //                0 cut away, >= 128 kept) and the vertex stage flags them (vTint.w: glass + 2 cut); a flagged pixel under
@@ -123,7 +126,7 @@ vertex {
         /* the shade and flood byte (header) */
         float sb = floor(c0.w * 255.0 + 0.5), flood = 1.0 - step(127.5, sb), tinf = sb - 128.0 * (1.0 - flood), shade = 1.0;
         tinf = tinf > 126.5 ? 0.0 : tinf;   /* (the top line's code and cornice flag, header) */
-#if !LEAN_GF
+#if !LEAN_GF && !LEAN_PLAIN
         /* (#642 city memory) a composed code (>= 64) here: a far group's list, drawn whole in one draw (src/gfx/layers/buildings.js:
            a 'group' record is not split by facade), its ground-floor pieces among the rest. As facade_lean_gf's vertex stage: the
            program's ground code, ground colour, the storey's v and the shade under a band; no doors, no shop colours (a few

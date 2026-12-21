@@ -250,3 +250,12 @@ where that is exact (`FACADE` in `buildings.js`; the outputs in `gfx/materials/C
   far off; never `generateMipmaps`). The lean outputs are warm-drawn with the rest. An undamaged geo with cut-out cells draws its plain half with
   `facade_lean_cut` (none at NYC Low); a damaged geo both halves with `building_low_dd`. Counts, memory and pictures:
   STATUS.md "The lean facade in the game".
+
+- **Cull pieces, furniture blocks, the plain program, made with its output (#642 cull2).** A far set ('fa') is drawn as
+  cull pieces: each far cell's main range by its near record's pieces (`FAR_CELL_PIECES`, not ranked meanwhile; a lone
+  far cell likewise); a far city mesh as cull pieces of 480 triangles in its own order (`FAR_PIECES`, pieces.js `runs`:
+  its draw ranges by class and facing keep their meaning), sent again when the far city sinks; roof furniture in 64 m
+  blocks (`FURN_BLOCKS`). A split geo's plain half draws with `facade_lean_p` (`LEAN_PLAIN`: no composed-code path in
+  the vertex stage, 660 -> 563 SPIR-V instructions (at #711), 4 -> 2 texel fetches). The city's meshes declare uv1 over uv0's
+  bytes (`UV1_ALIAS`, no memory) and a record is made with the output it draws with (`want`), not building_low first:
+  Filament's 'missing required attributes' went from ~13,800 to ~380 a flight start, ~40 to under 1 a second in flight.

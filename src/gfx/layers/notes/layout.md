@@ -45,3 +45,12 @@ skirts, fine chunks and coarse blocks. Its parity needs: [`tools/test/parity_lay
   chunk's pavements and carriageway are cut to edges of at most 6 m on the draw side (`SPLIT`, longest-edge bisection,
   midpoint attributes: the picture is otherwise unchanged) so the per-vertex sheen of a low sun holds near the camera
   (NYC street at dawn against the per-pixel programs: MAD 1.71, 7% of pixels over 8/255, the pavement 10-26/255 darker; 1.54 with the sheen in the sun's hue; 0.21 and none over 8/255 cut).
+
+- **Cull pieces (#642 cull2).** Each drawable's triangles are ordered by 125 m squares of the ground (a fine chunk; a
+  block's 250 m) in Z order at build (`pieces.js pieces`, `PIECES`), each square a piece with its box: the core draws
+  the squares in view, neighbours joined (runs at most `PIECES.gap` = 400 triangles apart joined too). The layout went
+  from 125 / 185 / 186 M vertex-stage instructions at poses A / B / C to 75 / 122 / 110, for +6 / +10 / +5 draws (64 m
+  squares: another -9 M for +40 draws, the knee is 125 m). The carriageway's mesh declares uv0 and uv1 over its normals'
+  bytes (`TARMAC_UV`, no memory): road_low_marks* require them only as interpolants, and Filament formatted 'missing
+  required attributes' for every tarmac drawable made. `PIECES.on` false at run time draws the same reordered triangles
+  whole (src/gfxDiag.js 'A/B ground whole'). The retaining walls, rails and portals (layoutStructures.js) likewise.

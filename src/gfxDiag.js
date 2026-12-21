@@ -31,7 +31,9 @@
 //     height: what is left is vertex work and CPU), both renderers; B also the carriageway alone hidden (B hide roads:
 //     New, src/gfx/layers/layout.js ROADS, both its programs; Classic, the layout's tarmac meshes); New: B with the
 //     carriageway on the alleys' plain program (B roads plain, and at 1/16 px: its record-reading vertex stage against
-//     '1/16 px'), A and B with the vehicle on today's programs (vehicle today's programs: vehicleLean.js LEAN off); then the route
+//     '1/16 px'), A and B with the vehicle on today's programs (vehicle today's programs: vehicleLean.js LEAN off), A and B with a road
+//     tile's lamp posts drawn whole (lamps whole: roadStructures.js LAMPS off, #642 cull2's instance blocks) and with the
+//     layout's chunks drawn whole (ground whole: layout.js PIECES off, #642 cull2's cull pieces); then the route
 //     leg. Every row has main-thread JS, the core's frame and idle per frame (p50): CPU- against GPU-bound per row.
 //     Gone (settled on the tablet): the old ground, today's programs, no split and pose C, hiding water and sky, traffic,
 //     flora; before them 'A freeze all', 'A ground first' and 'B centre order' (their switches, FREEZE, reorder, the
@@ -75,11 +77,13 @@ const FREEZE = { all: null };
    vehicle_low_* instead of the lean family, vehicleLean.js LEAN.on off: what the lean family saves; the switch to
    VEH_LOD stays for a later row), 'roads plain' (the carriageway's triangles through the alleys' program, road_low_vl: no
    record reads in its vertex stage, no markings), '1/16 px roads plain' (the same with the pixels nearly gone: the
-   marked road's vertex stage alone, against '1/16 px')) */
+   marked road's vertex stage alone, against '1/16 px')). #642 cull2: 'lamps whole' (every post of a 2.5 km road tile
+   drawn while it is in reach, as before the core's instance blocks: what culling them by 125 m block and POLE_D saves) and
+   'ground whole' (the layout's chunks each one draw again, as before its cull pieces: what culling them by square saves) */
 const HIDE = ['ground', 'city', 'vehicle'];
 const EXPS = (pose, isNew) => [...HIDE.map((g) => [`${pose} hide ${g}`, { hide: g }]), [`${pose} 1/2 px`, { canvas: 0.5 }], [`${pose} 1/16 px`, { canvas: 1 / 16 }],
   ...(pose === 'B' ? [['B hide roads', { roads: false }], ...(isNew ? [['B roads plain', { plain: true }], ['B 1/16 px roads plain', { canvas: 1 / 16, plain: true }]] : [])] : []),
-  ...(isNew ? [[`${pose} vehicle today's programs`, { vehLean: false }]] : [])];
+  ...(isNew ? [[`${pose} vehicle today's programs`, { vehLean: false }], [`${pose} lamps whole`, { lamps: false }], [`${pose} ground whole`, { pieces: false }]] : [])];
 function poseRows(pose, isNew) {
   const ex = EXPS(pose, isNew), out = [], b = () => [`${pose} base`, {}, true];
   for (let i = 0; i < ex.length; i += 2) { out.push(b()); out.push(...ex.slice(i, i + 2)); }
@@ -205,6 +209,8 @@ export async function experiments(x) {
       if (set.old && isNew) { const B = await import('./gfx/layers/buildings.js'); B.FACADE.old = true; undo.push(() => { B.FACADE.old = false; }); } /* (the wall cut's pieces with the programs before facade_lean: the same triangles through building_low_pl* / building_low*, buildings.js FACADE.old) */
       if (set.plain && isNew) { const Ly = await import('./gfx/layers/layout.js'); Ly.ROADS.plain = true; undo.push(() => { Ly.ROADS.plain = false; }); }
       if (set.vehLean === false && isNew) { const Vl = await import('./gfx/layers/vehicleLean.js'); Vl.LEAN.on = false; undo.push(() => { Vl.LEAN.on = true; }); }
+      if (set.lamps === false && isNew) { const Rs = await import('./gfx/layers/roadStructures.js'); Rs.LAMPS.on = false; undo.push(() => { Rs.LAMPS.on = true; }); }
+      if (set.pieces === false && isNew) { const Ly = await import('./gfx/layers/layout.js'); Ly.PIECES.on = false; undo.push(() => { Ly.PIECES.on = true; }); }
       if (set.vehLod === false && isNew) { const Vh = await import('./gfx/layers/vehicle.js'); Vh.VEH_LOD.on = false; undo.push(() => { Vh.VEH_LOD.on = true; }); }
       if (set.order === 'centre' && isNew) { const B = await import('./gfx/layers/buildings.js'); B.NEAR_FIRST.on = false; undo.push(() => { B.NEAR_FIRST.on = true; }); }
       else if (set.order && isNew) undo.push(reorder(g, set.order));

@@ -25,6 +25,7 @@
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { kitFor, terrainParams, groundParams, vals, GROUND, groundOutputs, groundPick, terrainNeed } from './groundKit.js';
 import { SAMPLER } from '../gfx.js';
+import { pieces, CULL2 } from './pieces.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other). warm: false: GROUND.old's
    outputs, the programs before, drawn only by that diagnostic switch: declared, not warmed */
@@ -59,6 +60,7 @@ const OUTS = { ground: groundOutputs('terrain_low_rot'), cliff: groundOutputs('t
   ballast: ['road_low_vl', 'road_low'], walk: ['street_low_walk_lean', 'street_low_walk_lean_lamp', 'street_low_walk_lean_fade', 'street_low_walkfade'], track: ['path_low_fade'],
   tarmac: [ROAD_FORM, ROAD_V, ROAD_OLD[ROAD_FORM], ROAD_OLD[ROAD_V]] };
 const oldOf = (kind) => OUTS[kind][OUTS[kind].length - 1];
+const TARMAC_UV = [{ slot: 'uv0', type: 'f32x2', buffer: 1, offset: 0, stride: 12 }, { slot: 'uv1', type: 'f32x2', buffer: 1, offset: 0, stride: 12 }]; /* (Sink.mesh alias) */
 const vAtOf = (p) => p.vAt ?? p.idx.length; /* (where a tarmac part's variables-only triangles start in its index) */
 const FADES = new Set(['alley', 'gravel', 'pavers', 'tarmac', 'walk', 'track']); // (fadeStep's: the ground and ballast keep theirs)
 
@@ -109,6 +111,13 @@ function splitLong(attrs, idx, ranges, len) {
   for (let q = 0; q < attrs.length; q++) attrs[q][2] = Float32Array.from(out[q]);
   return { idx: nv > 65535 ? Uint32Array.from(I) : Uint16Array.from(I), ends };
 }
+/* (#642 cull2) cull pieces: each drawable's triangles ordered by PIECES.fine (a fine chunk) or PIECES.block (a block of
+   coarse chunks) m squares of the ground, in Z order (neighbouring squares next in the index), each square a piece with
+   its box (DRAW_PARTS cull): the core draws the squares in view only, neighbours joined in one draw, runs at most
+   PIECES.gap triangles apart joined too. Before, a chunk partly in view ran every vertex: 42-53% of the layout's
+   triangles were outside the frustum (vertcount.py). on: false (at run time: src/gfxDiag.js 'A/B ground whole') the same
+   reordered triangles drawn whole */
+export const PIECES = { on: CULL2.on, fine: 125, block: 250, gap: 400 };
 const boxArr = (a) => [a.center[0] - a.half[0], a.center[1] - a.half[1], a.center[2] - a.half[2], a.center[0] + a.half[0], a.center[1] + a.half[1], a.center[2] + a.half[2]];
 const aabbOf = (arrays) => { const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; for (const P of arrays) { const q = boxOf(P); for (let k = 0; k < 3; k++) { b[k] = Math.min(b[k], q[k]); b[k + 3] = Math.max(b[k + 3], q[k + 3]); } }
   if (!(b[3] >= b[0])) return { center: [0, -1e4, 0], half: [1, 1, 1] };
@@ -174,17 +183,21 @@ class Sink {
   tparams(R) { const a = this.params(R.tmi, R.tmat, 'tarmac', R.tex); return this.params(R.vmi, R.tmat, 'tarmac', R.tex) && a; }
   // ---- meshes ----
   // a core mesh from arrays: attrs [[slot, type, array]], idx; its bytes counted as an upload
-  mesh(attrs, idx, box) {
+  /* (alias: attributes declared over another's bytes, no memory: the carriageway's uv0 and uv1, which road_low_marks* require only
+     as interpolants their vertex stage writes before any use (road_low.mat), over its normals; Filament formatted 'missing required
+     attributes' for every tarmac drawable made, #642 cull2) */
+  mesh(attrs, idx, box, alias = []) {
     let bytes = idx.byteLength; for (const [, , A] of attrs) bytes += A.byteLength;
     const n = attrs[0][2].length / 3, id = this.g.createMesh({ vertexCount: n, indexCount: idx.length, indexType: idx instanceof Uint32Array ? 'u32' : 'u16',
-      attributes: attrs.map(([slot, type], i) => ({ slot, type, buffer: i, offset: 0, stride: 0 })), buffers: attrs.map((a) => a[2]), indices: idx, aabb: box });
+      attributes: [...attrs.map(([slot, type], i) => ({ slot, type, buffer: i, offset: 0, stride: 0 })), ...alias], buffers: attrs.map((a) => a[2]), indices: idx, aabb: box });
     this.kit.note(bytes); return id;
   }
   // a drawable of a mesh's range; box: the mesh's world box (groundPick's, the terrain kinds). tarmac: its instance mi
-  draw(R, mesh, kind, box, offset = 0, count = 0xffffffff, mi = 0) {
+  draw(R, mesh, kind, box, offset = 0, count = 0xffffffff, mi = 0, parts = null) {
     const r = kind === 'tarmac' ? null : this.inst(kind, R.step ?? FADE_N, this.outOf(kind, R.step ?? FADE_N, box));
     const id = this.g.createDrawable({ mesh, mi: r ? r.mi : mi, offset, count, order: ORDER.ground, layers: LAY, hidden: true });
-    R.draws.push({ id, kind, r, box, sent: false }); return id; /* (r: its shared instance's record, for its ok and output) */
+    const pc = parts && parts.length > 1 ? parts : null; if (pc && PIECES.on) this.g.drawParts(id, pc, 0, { cull: true, gap: PIECES.gap });
+    R.draws.push({ id, kind, r, box, sent: false, pc }); return id; /* (r: its shared instance's record, for its ok and output) */
   }
   // a part (tarmac, walk, track) of one or more chunks, laid end to end
   part(R, name, list, step) {
@@ -209,13 +222,14 @@ class Sink {
     if (name === 'tarmac') attrs.push(['custom1', 'f32x1', A.rid || new Float32Array(nv)]);
     else attrs.push(['uv0', 'f32x2', A.uv], ['custom1', 'f32x3', A.rinfo], ['custom2', 'f32x4', A.rjunc]);
     if (one && R.fine && SPLIT.on && SPLIT.kinds.has(name)) { const S = splitLong(attrs, idx, name === 'tarmac' ? [0, vAt, ni] : [0, ni], SPLIT.len); idx = S.idx; if (name === 'tarmac') vAt = S.ends[0]; ni = idx.length; }
-    const bx = aabbOf(list.map((p) => p.pos)), m = this.mesh(attrs, idx, bx), box = boxArr(bx); R.meshes.push(m);
+    let pc = null; if (CULL2.on) { if (idx === list[0].idx) idx = idx.slice(); pc = pieces(idx, attrs[0][2], name === 'tarmac' ? [0, vAt, vAt, ni] : [0, ni], R.fine ? PIECES.fine : PIECES.block); }
+    const bx = aabbOf(list.map((p) => p.pos)), m = this.mesh(attrs, idx, bx, name === 'tarmac' ? TARMAC_UV : []), box = boxArr(bx); R.meshes.push(m);
     if (name === 'tarmac') {
       const g = this.g, t = g.createTexture({ width: tab.w || 1, height: tab.h || 1, format: 'rgba32f' }); g.textureData(t, tab.table.length ? tab.table : new Float32Array(4), { width: tab.w || 1, height: tab.h || 1 }); this.kit.note(tab.table.byteLength); R.tex = t;
       R.tmat = this.matOf('tarmac', step); R.told = GROUND.old; R.tmi = g.createInstance(this.ctx.M[tarmacOut(false)]); R.vmi = g.createInstance(this.ctx.M[tarmacOut(true)]); R.tok = this.tparams(R);
-      if (vAt > 0) R.tdraw = this.draw(R, m, 'tarmac', box, 0, vAt, R.tmi);
-      if (ni > vAt) R.vdraw = this.draw(R, m, 'tarmac', box, vAt, ni - vAt, R.vmi);
-    } else this.draw(R, m, name, box);
+      if (vAt > 0) R.tdraw = this.draw(R, m, 'tarmac', box, 0, vAt, R.tmi, pc?.[0]);
+      if (ni > vAt) R.vdraw = this.draw(R, m, 'tarmac', box, vAt, ni - vAt, R.vmi, pc?.[1]);
+    } else this.draw(R, m, name, box, 0, 0xffffffff, 0, pc?.[0]);
   }
   // a surface (ground, alleys, gravel, pavers, ballast) of one or more chunks: one mesh, a drawable per material group
   surf(R, list, cliff, step) {
@@ -228,9 +242,10 @@ class Sink {
       for (let mi = 0; mi < SURF_KIND.length; mi++) { const st = oi;
         list.forEach((s, k) => { for (let q = 0; q < s.groups.length; q += 3) if (s.groups[q + 2] === mi) { const b = base[k], e = s.groups[q] + s.groups[q + 1]; for (let x = s.groups[q]; x < e; x++) idx[oi++] = s.idx[x] + b; } });
         if (oi > st) groups.push(st, oi - st, mi); } }
+    let pc = null; if (CULL2.on) { if (one) idx = idx.slice(); const rg = []; for (let q = 0; q < groups.length; q += 3) rg.push(groups[q], groups[q] + groups[q + 1]); pc = pieces(idx, pos, rg, R.fine ? PIECES.fine : PIECES.block); }
     const bx = aabbOf(list.map((s) => s.pos)), box = boxArr(bx), m = this.mesh([['position', 'f32x3', pos], ['custom0', 'f32x3', nrm], ['custom1', 'f32x1', ang]], idx, bx); R.meshes.push(m);
     for (let q = 0; q < groups.length; q += 3) { let kind = SURF_KIND[groups[q + 2]]; if (kind === 'ground' && cliff) kind = 'cliff';
-      this.draw(R, m, kind, box, groups[q], groups[q + 1]); }
+      this.draw(R, m, kind, box, groups[q], groups[q + 1], 0, pc?.[q / 3]); }
   }
   free(R) {
     if (!R) return; const g = this.g; for (const d of R.draws) g.destroyDrawable(d.id); for (const mi of [R.tmi, R.vmi]) if (mi) { g.destroyInstance(mi); this.kit.forget(mi); } if (R.tex) g.destroyTexture(R.tex); for (const m of R.meshes) g.destroyMesh(m);
@@ -270,6 +285,10 @@ class Sink {
     const ids = this.ids || (this.ids = []), vis = this.vis || (this.vis = []); ids.length = vis.length = 0;
     /* (visibility sent only where it changed (all of it again when the layer is shown or hidden): its drawables are not
        ctx.drawables, so Layers.show never touches them; it was ~700 drawables, 2.7 KB, every frame) */
+    if (PIECES.on !== (this.piecesOn ?? CULL2.on)) { /* (switched at run time: every drawable's pieces sent, or taken away) */
+      this.piecesOn = PIECES.on;
+      for (const R of [...this.fine.values(), ...this.blocks.values()]) for (const d of R.draws) if (d.pc) g.drawParts(d.id, PIECES.on ? d.pc : [], 0, { cull: true, gap: PIECES.gap });
+    }
     const okOf = (d, R) => (d.kind === 'tarmac' ? R.tok && ROADS.on : d.r.ok), all = on !== this.lastOn || ROADS.on !== this.lastRoads; this.lastOn = on; this.lastRoads = ROADS.on;
     const each = (R, c) => {
       if (c) { /* (a fine chunk fading: its step's materials, runtime.js fadeStep) */

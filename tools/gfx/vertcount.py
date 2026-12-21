@@ -3,6 +3,7 @@
 timings ranked): what the GPU's vertex stage is given and what of it reaches the screen.
 
   python3 tools/gfx/vertcount.py --out DIR [--poses A,B,C] [--size 1920x1021] [--settle 10] [--report DIR]
+  python3 tools/gfx/vertcount.py --out DIR --location islands --poses S0,S120   (#642 cull2: another place, from the air)
 
 The game at Low (resolution 1x, Smooth edges off, pacing Off), the renderer comparison's flight (New York, noon,
 clear, from the air) held on its route (src/gfxCompare.js makeRoute / pose: A = 20 s, B = 0.3 s, C = 2 s), New's frame
@@ -17,6 +18,9 @@ policy 'always', the city let finish loading (src/gfxDiag.js cityLoaded) and --s
   - each program's vertex shader measured (gfx/test/materials/tools/shader_size.py measure: SPIR-V instructions after
     spirv-opt -O, texel fetches), the live source as the core compiled it.
 Vertex work = unique vertices x instructions (and x texel fetches). Writes DIR/vert_<pose>.json and prints the tables.
+Another place (--location, #642 cull2): the route is New York's, so its poses are from the air over the place's middle (its
+world origin, 200 m over the ground there), S<deg> heading deg degrees from north (S0, S120, ...), the world let stream in
+round it (--at-settle).
 """
 import argparse, asyncio, json, os, re, shutil, sys, tempfile, time
 from collections import defaultdict
@@ -26,7 +30,7 @@ sys.path.insert(0, os.path.join(HERE, '..', 'test'))
 sys.path.insert(0, os.path.join(HERE, '..', '..', 'gfx', 'test', 'materials', 'tools'))
 from smoke import free_port, start_server, launch_chrome, CDP  # noqa: E402
 sys.path.insert(0, HERE)
-from budget import boot, TALL  # noqa: E402
+from budget import boot, TALL, CFG  # noqa: E402
 from fragcount import new_material  # noqa: E402
 
 S = 'window.__sky'
@@ -50,6 +54,13 @@ COUNT = r"""(async (o) => {
   const again = await one(false), c = {}; for (const d of again) c[key(d)] = (c[key(d)] || 0) + 1; out.again = c;
   for (const d of base) { if (!(d.p in out.vs)) { out.vs[d.p] = V.vs.get(d.p) || ''; out.fs[d.p] = V.fs.get(d.p) || ''; } }
   return out; })"""
+
+
+# (another place: the vehicle held over its middle from the air, level, at a heading; the chase camera follows)
+HOLD = r"""(() => { const S = window.__sky, F = S.F, ac = F.ac, T3 = S.THREE, up = new T3.Vector3(0, 1, 0), x0 = new T3.Vector3(0, (F.world.heightAt?.(0, 0) || 0) + 200, 0);
+  const h0 = 0, H = (window.__vcHold = { h: h0, turn: (d) => { H.h = h0 + d * Math.PI / 180; } });
+  const step0 = ac.step; ac.step = function (dt, env) { step0.call(this, dt, env); ac.x.copy(x0); ac.q.setFromAxisAngle(up, -H.h); ac.v?.set(Math.sin(H.h) * 55, 0, -Math.cos(H.h) * 55); ac.w?.set?.(0, 0, 0); };
+  return 1; })()"""
 
 
 def keyof(d):
@@ -144,8 +155,10 @@ async def run(a):
             print(f'city in after {time.time() - t0:.0f} s; settling {a.settle} s', flush=True)
             await asyncio.sleep(a.settle)
             if a.setup: await cdp.js(open(a.setup).read(), timeout=120)
+            if a.location != 'nyc': await cdp.js(HOLD)
             for p in a.poses.split(','):
-                await cdp.js(f'window.__bgPose.t = {POSES[p]}, 1'); await asyncio.sleep(6)
+                if p.startswith('S'): await cdp.js(f'window.__vcHold.turn({float(p[1:] or 0)}), 1'); await asyncio.sleep(a.at_settle)
+                else: await cdp.js(f'window.__bgPose.t = {POSES[p]}, 1'); await asyncio.sleep(6)
                 m = await cdp.js(f'{COUNT}({json.dumps({"hide": not a.no_hide})})', timeout=900)
                 json.dump(m, open(os.path.join(a.out, f'vert_{p}.json'), 'w'))
                 print(f'  pose {p} counted ({len(m["base"])} draws, replay {m["tfMs"]:.0f} ms)', flush=True)
@@ -168,6 +181,9 @@ if __name__ == '__main__':
     ap.add_argument('--poses', default='A,B,C'); ap.add_argument('--size', default='1920x1021'); ap.add_argument('--settle', type=float, default=10)
     ap.add_argument('--no-hide', action='store_true', help='no per-layer frames (no layer attribution)')
     ap.add_argument('--setup', help='a JS file evaluated once the city is in (a switch to count against)')
+    ap.add_argument('--location', default='nyc', help='the place (#642 cull2); not nyc: poses S<deg>, the start held from the air')
+    ap.add_argument('--at-settle', type=float, default=15, help='s the world streams in round an S pose before it is counted')
     a = ap.parse_args()
+    CFG['location'] = a.location
     if a.report: show(a.report, a.poses)
     else: asyncio.run(run(a)); show(a.out, a.poses)

@@ -80,6 +80,33 @@ async function main() {
   const edge = pixel(...toPx(-12 + 0.95, -3));
   check('A per-instance rotation (rotY 45°: the box silhouette is wider than the unrotated 1.5)', edge[0] > 60 && edge[1] < 60, edge);
   gfx.destroyInstances(setP); gfx.destroyDrawable(dP); gfx.destroyInstance(miP);
+  /* ---- E. instance blocks (INSTANCES_BLOCKS, #642 cull2): 9 probes in 3 blocks of 3 records (x -12..-6, -3..3, 6..12),
+     culled by their boxes in the core, the blocks in view packed to the front: still one instanced draw ---- */
+  {
+    const miE = gfx.createInstance(M.test_inst), dE = gfx.createDrawable({ mesh: cube, mi: miE });
+    const setE = gfx.createInstances({ drawable: dE, mi: miE, capacity: 16, texels: TEX, count: 9, aabb: { center: [0, 0, 0], half: [16, 9, 2] } });
+    const bx = (k) => { const x0 = -12 + 9 * k; return [x0 - 0.8, -4, -0.8, x0 + 6.8, 4, 0.8]; };
+    const blocks = [0, 1, 2].map((k) => ({ first: 3 * k, count: 3, box: bx(k) }));
+    gfx.instanceBlocks(setE, blocks); gfx.instanceData(setE, 0, 9, TEX, probe); camOrtho();
+    const lit = () => colours.map((c, k) => { const [px, py] = toPx(-12 + 3 * k, (k % 3) * 3 - 3); return near(pixel(px, py), c.map((v) => v * L * 255), 3); }).map((b) => (b ? 1 : 0)).join('');
+    await draw(gfx, resetGl); const e1 = { gl: [...gld.instances], lit: lit(), ci: gfx.cullInfo() };
+    gfx.instanceBlocks(setE, [blocks[0], { ...blocks[1], box: [500, 500, 500, 501, 501, 501] }, blocks[2]]); await draw(gfx, resetGl);
+    const e2 = { gl: [...gld.instances], lit: lit(), ci: gfx.cullInfo() };
+    gfx.instanceBlocks(setE, blocks, 19.5); await draw(gfx, resetGl); const e3 = { gl: [...gld.instances], lit: lit() }; /* (far 19.5 m horizontally: the camera at x 0, z 20 is 19.2 m from the middle block, 19.9 from the others) */
+    gfx.instanceBlocks(setE, blocks); gfx.instanceCount(setE, 4); await draw(gfx, resetGl); const e4 = { gl: [...gld.instances], lit: lit() };
+    gfx.instanceCount(setE, 9); const w1 = new Float32Array(4 * TEX); row(w1, 0, -12 + 3 * 4, (4 % 3) * 3 - 3 + 1, 0, 1.5, 0, 1, 1, 1); gfx.instanceData(setE, 4, 1, TEX, w1); await draw(gfx, resetGl);
+    const e5 = { gl: [...gld.instances], white: near(pixel(...toPx(-12 + 12, 1.5)), [L * 255, L * 255, L * 255], 3) };
+    gfx.instanceBlocks(setE, blocks.map((b) => ({ ...b, box: [500, 500, 500, 501, 501, 501] }))); await draw(gfx, resetGl); const e6 = { draws: gld.draws, instanced: gld.instanced, st: gfx.stats().draws };
+    gfx.instanceBlocks(setE, []); await draw(gfx, resetGl); const e7 = { gl: [...gld.instances], lit: lit() };
+    check('E instance blocks: the blocks in view drawn, packed in one instanced draw (all 9; the middle block off: 6; within far 19.5 m: 3; count 4: 4)',
+      e1.gl.join() === '9' && e1.lit === '111111111' && e1.ci.sets === 1 && e1.ci.blocks === 3 && e2.gl.join() === '6' && e2.lit === '111000111' && e2.ci.culled === 3 && e3.gl.join() === '3' && e3.lit === '000111000' && e4.gl.join() === '4' && e4.lit === '111100000', { e1, e2, e3, e4 });
+    check('E instance blocks: a record rewritten reaches the packed table; every block out: no draw at all; blocks taken away: the records as written drawn whole',
+      e5.gl.join() === '9' && e5.white && e6.draws === 0 && e6.instanced === 0 && e6.st === 0 && e7.gl.join() === '9' && e7.lit === '111101111', { e5, e6, e7 });
+    const eE = gfx.errors.length; gfx.instanceBlocks(setE, [{ first: 0, count: 5, box: bx(0) }, { first: 3, count: 3, box: bx(1) }]); gfx.flush();
+    check('E overlapping blocks are refused (SG_E_VALUE)', gfx.errors.length === eE + 1 && gfx.errors[eE].code === 'VALUE', gfx.errors.slice(eE));
+    gfx.errors.length = eE;
+    gfx.destroyInstances(setE); gfx.destroyDrawable(dE); gfx.destroyInstance(miE); await draw(gfx);
+  }
 
   /* ---- B. N instances, 4096-row slices per frame ---- */
   const mi = gfx.createInstance(M.test_inst);

@@ -35,6 +35,7 @@ import { SAMPLER } from '../gfx.js';
 import { CITY, ATTRS, quats, leanParams, instanceParams, setChanged, leanBake, canvasRows, facHalves, NEAR_FIRST } from './buildings.js';
 import { LEAN_N, LEAN_CELLS, LEAN_LAYERS, LEAN_LEVELS, LEAN_CUT } from './leanAtlas.js';
 import { toHalfFloat } from '../../math3.js';
+import { CULL2 } from './pieces.js';
 
 export const ID = 'world.towns.chunks', RAILS = 'world.towns.rails', RIVER = 'world.towns.river';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data */
@@ -160,11 +161,13 @@ registerLayer({
   dispose(ctx) { for (const s of ctx.S?.live || []) { s.d = 0; s.dc = 0; } }, /* (the drawables are ctx's, destroyed for it; the meshes stay: HELD) */
 });
 
-/* a piece's draw boxes (the core's frustum test, Classic's view as far, near-first rank) and its tiles (DRAW_PARTS) */
+/* a piece's draw boxes (the core's frustum test, Classic's view as far, near-first rank) and its tiles (DRAW_PARTS: the near
+   split within NEAR; #642 cull2: past it the same tiles as cull pieces, SG_PARTS_FAR, TILES_FAR) */
+export const TILES_FAR = { on: CULL2.on, gap: 300 };
 function boxes(ctx, s) {
-  const g = ctx.gfx, far = ctx.S.T.view, nf = NEAR_FIRST.on; s.nf = nf;
-  g.drawBox(s.d, s.box, { cull: true, nearFirst: nf, far }); if (nf && s.parts[0].length > 1) g.drawParts(s.d, s.parts[0], NEAR);
-  if (s.dc) { g.drawBox(s.dc, s.box, { cull: true, nearFirst: nf, far }); if (nf && s.parts[1].length > 1) g.drawParts(s.dc, s.parts[1], NEAR); }
+  const g = ctx.gfx, far = ctx.S.T.view, nf = NEAR_FIRST.on, o = TILES_FAR.on ? { far: true, gap: TILES_FAR.gap } : undefined; s.nf = nf;
+  g.drawBox(s.d, s.box, { cull: true, nearFirst: nf, far }); if (nf && s.parts[0].length > 1) g.drawParts(s.d, s.parts[0], NEAR, o);
+  if (s.dc) { g.drawBox(s.dc, s.box, { cull: true, nearFirst: nf, far }); if (nf && s.parts[1].length > 1) g.drawParts(s.dc, s.parts[1], NEAR, o); }
 }
 /* a piece's drawables (its main triangles, its cut-out cells' triangles), shown as the layer is */
 function makeDraw(ctx, s) {
