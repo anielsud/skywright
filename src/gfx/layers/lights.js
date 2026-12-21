@@ -8,8 +8,9 @@
 //   Classic      unchanged: the beam meshes; the SpotLight, which three adds to every lit program after dark
 //   New          this layer: each beam one drawable (landing_beam_low, additive), its transform and strength while it
 //                shows; the pool ONE decal quad lying on the ground under the spot's cone (landing_pool_low, added: a
-//                VISUAL TRADE, landing_low.mat's header), placed every frame the spot is lit (two rays, the axis and the
-//                cone's lower edge, World.heightAt)
+//                VISUAL TRADE, landing_low.mat's header), placed every frame the spot is lit: on the drawn surface where
+//                the cone's lower edge meets the ground (World.groundAt), over all the ground the cone lights (footprint;
+//                #642 readiness 2: before, a square half of it, the hard wedge)
 // Per frame with the lights off (every day flight): nothing but one visibility check. Both programs are in OUTPUTS:
 // linked at the loading screen by the warm-up (src/gfx/LAYERS.md), not on approach.
 // Name: F.nav (a flight property, not an Object3D: the beams are part of Classic's F.ac.root, the spot is a light).
@@ -46,6 +47,31 @@ function groundHit(W, o, d, reach) {
   return null;
 }
 
+/* (#642 readiness 2) the decal's rectangle on the ground plane y0: along the spot's heading, from the nearest to the
+   farthest ground its cone lights, out to where the light has faded below a 255th after the tone curve (the pool's own
+   falloff: POOL_ALBEDO / pi * I * h / d^(decay + 1), landing_low.mat), so no edge of the decal cuts the light (#642
+   readiness: a square cut where the cone runs on down a runway was the "hard white wedge"). The rim of the cone, 12 rays,
+   met with the plane (a ray that never meets it within that distance: its point at that distance). null: the lamp under
+   the plane. */
+const _f = new THREE.Vector3(), _r = new THREE.Vector3(), _q = new THREE.Vector3(), _e = new THREE.Vector3(), _F = new THREE.Matrix4();
+const POOL_K = 0.12 / Math.PI, POOL_MIN = 4e-4;
+function footprint(p, d, sp, y0, reach) {
+  const h = p.y - y0; if (h <= 0.05) return null;
+  const far = Math.min(reach, (sp.intensity * POOL_K * h / POOL_MIN) ** (1 / (sp.decay + 1)));
+  _f.set(d.x, 0, d.z); if (_f.lengthSq() < 1e-8) _f.set(0, 0, -1); _f.normalize(); _r.set(-_f.z, 0, _f.x);
+  _q.set(0, 1, 0).addScaledVector(d, -d.y); if (_q.lengthSq() < 1e-6) _q.set(1, 0, 0); _q.normalize(); _e.crossVectors(d, _q);
+  const ca = Math.cos(sp.angle), sa = Math.sin(sp.angle); let f0 = Infinity, f1 = -Infinity, r0 = Infinity, r1 = -Infinity;
+  for (let k = 0; k < 12; k++) { const t = k * Math.PI / 6, c = Math.cos(t) * sa, s = Math.sin(t) * sa;
+    const x = d.x * ca + _q.x * c + _e.x * s, y = d.y * ca + _q.y * c + _e.y * s, z = d.z * ca + _q.z * c + _e.z * s, hl = Math.hypot(x, z);
+    let m = y < -1e-4 ? h / -y : Infinity; if (m * hl > far) m = hl > 1e-4 ? far / hl : 0; /* (along the ray to the plane, or to `far` across the ground) */
+    const px = x * m, pz = z * m, a = px * _f.x + pz * _f.z, b = px * _r.x + pz * _r.z;
+    f0 = Math.min(f0, a); f1 = Math.max(f1, a); r0 = Math.min(r0, b); r1 = Math.max(r1, b); }
+  f0 = Math.max(0, f0) - 2; f1 += 2; r0 -= 2; r1 += 2; /* (a margin: the cone's rim is where its light is already 0) */
+  const cf = (f0 + f1) / 2, cr = (r0 + r1) / 2, hf = (f1 - f0) / 2, hr = (r1 - r0) / 2, cx = p.x + _f.x * cf + _r.x * cr, cz = p.z + _f.z * cf + _r.z * cr;
+  /* (QUAD is 2 x 2 in x and z: x along _r, z along _f) */
+  return _F.set(_r.x * hr, 0, _f.x * hf, cx, 0, 1, 0, y0, _r.z * hr, 0, _f.z * hf, cz, 0, 0, 0, 1);
+}
+
 registerLayer({
   id: ID, views: ['flight'], order: ORDER.transparent, bits: BITS.world,
   async create(ctx) {
@@ -58,7 +84,10 @@ registerLayer({
     });
     const pmi = ctx.instance(poolM), pmesh = meshOf(ctx, QUAD()), pd = ctx.drawable({ mesh: pmesh, mi: pmi, culling: false, transform: ZERO });
     g.drawOrder(pd, ORDER.transparent, { blendOrder: 0, globalBlend: true }); /* (before the other blended draws: it lights the ground, not what is in the air) */
-    g.setState(pmi, { polygonOffset: [-1, -4] });
+    /* (#642 readiness 2: past the runway's markings, airportGround.js's decals 0.05 m over the ground at polygon offset (-1,
+       -4): at the same height and offset the pool lost the depth test or won it by the rounding of the pixel, so a night
+       start drew it or not by where the vehicle stood, "one start in three without the pool") */
+    g.setState(pmi, { polygonOffset: [-2, -8] });
     for (const [n, v] of [['spotP', [0, 0, 0, 0]], ['spotD', [0, -1, 0, 1]], ['spotC', [0.9, 0.95, 1.6, 0]]]) g.setParam(pmi, n, 'float4', v);
     g.setParam(pmi, 'spotCol', 'float3', [1, 1, 1]);
     for (const it of beams) { g.setParam(it.mi, 'beam', 'float4', [0, 0, 0, 0]); for (const n of ['spotP', 'spotD', 'spotC']) g.setParam(it.mi, n, 'float4', [0, 0, 0, 1]); g.setParam(it.mi, 'spotCol', 'float3', [0, 0, 0]); }
@@ -84,12 +113,13 @@ registerLayer({
       const sl = groundHit(W, _p, _lo, reach);
       if (s != null || sl != null) {
         const a = sl != null ? _a.copy(_p).addScaledVector(_lo, sl) : null, b = s != null ? _b.copy(_p).addScaledVector(_d, s) : null;
-        const hit = a && b ? _t.copy(a).add(b).multiplyScalar(0.5) : _t.copy(a || b), sp0 = a && b ? a.distanceTo(b) * 0.5 : 0;
-        const r = Math.min(500, sp0 * 1.3 + (s ?? sl) * Math.tan(sp.angle) * 1.2 + 4), y = W.heightAt(hit.x, hit.z) + 0.05;
-        _m.makeScale(r, 1, r).setPosition(hit.x, y, hit.z); xs.push(P.d); M.push(..._m.elements);
-        g.setParam(P.mi, 'spotP', 'float4', [_p.x, _p.y, _p.z, sp.intensity]); g.setParam(P.mi, 'spotD', 'float4', [_d.x, _d.y, _d.z, sp.distance || 1600]);
-        g.setParam(P.mi, 'spotC', 'float4', [Math.cos(sp.angle), Math.cos(sp.angle * (1 - sp.penumbra)), sp.decay, 0]); g.setParam(P.mi, 'spotCol', 'float3', [sp.color.r, sp.color.g, sp.color.b]);
-        pv = true;
+        /* (the drawn surface there: World.groundAt, the water's top over the sea or a river, a deck, the layout's ground;
+           heightAt is the terrain's grid, the sea bed under the water: the pool was drawn 12 m under the bay, #642 readiness 2) */
+        const hit = a || b, y0 = W.groundAt ? W.groundAt(hit.x, hit.z, _p.y).h : W.heightAt(hit.x, hit.z), F = footprint(_p, _d, sp, y0, reach);
+        if (F) { F.elements[13] = y0 + 0.05; xs.push(P.d); M.push(...F.elements);
+          g.setParam(P.mi, 'spotP', 'float4', [_p.x, _p.y, _p.z, sp.intensity]); g.setParam(P.mi, 'spotD', 'float4', [_d.x, _d.y, _d.z, sp.distance || 1600]);
+          g.setParam(P.mi, 'spotC', 'float4', [Math.cos(sp.angle), Math.cos(sp.angle * (1 - sp.penumbra)), sp.decay, 0]); g.setParam(P.mi, 'spotCol', 'float3', [sp.color.r, sp.color.g, sp.color.b]);
+          pv = true; }
       }
     }
     const v = pv; if (v !== P.vis) { ds.push(P.d); vs.push(v); P.vis = v; }

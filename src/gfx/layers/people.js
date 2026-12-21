@@ -26,6 +26,7 @@ export const OUTPUTS = {
   'tunnel.crew': [{ output: 'crew_low', variants: ['skinned'] }, { output: 'crew_low_glass', variants: ['skinned'] }, { output: 'crew_low_clear', variants: ['skinned'] }, { output: 'crew_low_gold', variants: ['skinned'] }],
   'world.crowd.fallers': [{ output: 'crew_low', variants: ['skinned'], needs: ['crowd'] }, { output: 'crew_low_glass', variants: ['skinned'], needs: ['crowd'] }, { output: 'crew_low_clear', variants: ['skinned'], warm: false }, { output: 'crew_low_gold', variants: ['skinned'], warm: false }],
   'world.crowd.group': [{ output: 'crowd_low', needs: ['crowd'] }],
+  'net.crew': [{ output: 'crew_low', variants: ['skinned'], needs: ['online'] }, { output: 'crew_low_glass', variants: ['skinned'], needs: ['online'] }, { output: 'crew_low_clear', variants: ['skinned'], needs: ['online'] }, { output: 'crew_low_gold', variants: ['skinned'], needs: ['online'] }],
 };
 /* (every figure is a SkinnedMesh (attachSkin): only the skinned variant is ever drawn. Warmed per flight: the pilot's own
    outfit (crew:<output>, from its materials' names as matOf), the walker's (the pilot's, else 'light': glasses), the
@@ -193,7 +194,7 @@ function figureLayer(id, rootOf, { lod = null, views = ['flight'] } = {}) {
         if (root) { const fs = new Figures(ctx), M = figureMeshes(root, inCrewOf(root)); for (const m of M.out) fs.add(m, matOf(ctx, m)); ctx.set = fs; ctx.count = M.out.length; ctx.left = M.left.map((m) => m.material.name); }
       }
       ctx.set?.frame(camera, ctx.on);
-      PEOPLE_STATS[id === CREW ? 'crew' : id === HANGAR_CREW ? 'hangarCrew' : id === TUNNEL_CREW ? 'tunnelCrew' : 'walker'] = { ms: performance.now() - t0, figures: ctx.set?.items.length || 0, skins: ctx.set?.skins.size || 0, bytes: ctx.set?.bytes, left: ctx.left || [], set: ctx.set };
+      PEOPLE_STATS[id === CREW ? 'crew' : id === HANGAR_CREW ? 'hangarCrew' : id === TUNNEL_CREW ? 'tunnelCrew' : 'walker'] = { ms: performance.now() - t0, figures: ctx.set?.items.length || 0, skins: ctx.set?.skins.size || 0, bytes: ctx.set?.bytes, left: ctx.left || [] }; /* (#642 readiness 2: no reference to the set itself: through it, a module-level object, the last flight's whole World stayed alive in New's hangar, #727) */
     },
     dispose(ctx) { ctx.set?.drop(); ctx.set = null; },
   });
@@ -230,6 +231,31 @@ registerLayer({
     S.ms = performance.now() - t0; PEOPLE_STATS.fallers = S;
   },
   dispose(ctx) { for (const fs of ctx.sets.values()) fs.drop(); ctx.sets.clear(); },
+});
+
+/* (#642 readiness 2) the other players' crew in multiplayer: remote.js RemotePlane's Aircraft has its pilot and passengers
+   under its root as the player's (crewMerge.js), drawn here a figure set per peer as the player's crew (CREW above), their
+   detail levels by distance as three switched them (the root's DetailLOD); made when a peer appears (or is built again:
+   a respawn), dropped when it goes. Its vehicle is layers/peers.js's. Warmed with every outfit on an online flight (a
+   peer's outfit is not known when the flight's layers are made) */
+export const PEER_CREW = 'net.crew';
+registerLayer({
+  id: PEER_CREW, views: ['flight'], order: ORDER.world, bits: BITS.world,
+  async create(ctx) { await crewMats(ctx); ctx.sets = new Map(); },
+  update(ctx, { camera }) {
+    const t0 = performance.now(), now = new Set(); for (const p of ctx.flight?.net?.players?.values() || []) { const r = p.remote?.ac?.root; if (r) now.add(r); }
+    for (const [r, e] of ctx.sets) if (!now.has(r)) { e.fs.drop(); ctx.sets.delete(r); }
+    let figures = 0;
+    for (const r of now) {
+      const L = r.userData.detail?.lod; if (L && camera) L.update(camera);
+      let e = ctx.sets.get(r);
+      if (e && (e.n++ % 15 === 0) && (e.fs.stale(r) || e.count !== figureMeshes(r, inCrewOf(r)).out.length)) { e.fs.drop(); ctx.sets.delete(r); e = null; }
+      if (!e) { const fs = new Figures(ctx), M = figureMeshes(r, inCrewOf(r)); for (const m of M.out) fs.add(m, matOf(ctx, m)); e = { fs, count: M.out.length, n: 1 }; ctx.sets.set(r, e); }
+      e.fs.frame(camera, ctx.on); figures += e.fs.items.length;
+    }
+    PEOPLE_STATS.peers = { ms: performance.now() - t0, peers: now.size, figures };
+  },
+  dispose(ctx) { for (const e of ctx.sets.values()) e.fs.drop(); ctx.sets.clear(); },
 });
 
 // ---------------- the crowd (crowd.js) ----------------

@@ -329,8 +329,8 @@ What each port learned, and what it left undone, is in [`layers/notes/`](layers/
   veg_low), material instances destroyed by a layer forgotten by the kit.
 
 - `net.peers` ([`layers/peers.js`](layers/peers.js), #642 readiness): the other players' vehicles, the player's vehicle
-  drawing on a child context per peer; `F.mission.group` (the Ring Race's rings, `sites.js`). Their notes: [`STATUS.md`](STATUS.md)
-  "Default-readiness".
+  drawing on a child context per peer; `F.mission.group` (the Ring Race's rings, `sites.js`); `net.crew` and `net.sonic`
+  (`people.js`, `sonic.js`: the peers' crew and supersonic effects). Their notes: [`STATUS.md`](STATUS.md) "Default-readiness".
 
 A new port adds its own notes file and one line here. A lesson every port needs goes in this guide instead.
 
@@ -348,5 +348,9 @@ Rules the ports found that apply to every layer:
 - **A material instance a layer destroys is forgotten by the kit** (`groundKit.js` `kit.forget(mi)`): ids are handed out
   again, and the kit's record of what it sent would leave the next instance under that id without its values (#642 Medium
   content: every sign drew black).
+- **Never cut away what is drawn before its replacement is drawable** (#642 readiness 2: the city's ground holes). A build
+  side that hides one thing as it shows another (the layout's mask over today's ground) hands the hiding to the draw
+  side in New, which does it once its own drawing is in: every drawable's program and textures bound, the merge made
+  (`layers/layout.js` `Sink.hold`, `runtime.js` `markDrawn`). A drawing being replaced stays until then.
 - **Blended draws go in channel 5** (`ORDER.transparent`), never with `orderOf3`'s channel 4: the sky (`ORDER.sky`,
   47) is the last opaque draw of channel 5 and paints over a blended draw in an earlier channel.

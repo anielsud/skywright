@@ -3952,6 +3952,47 @@
     }
    ]
   },
+  "net.crew": {
+   "file": "src/gfx/layers/people.js",
+   "outputs": [
+    {
+     "output": "crew_low",
+     "variants": [
+      "skinned"
+     ],
+     "needs": [
+      "online"
+     ]
+    },
+    {
+     "output": "crew_low_glass",
+     "variants": [
+      "skinned"
+     ],
+     "needs": [
+      "online"
+     ]
+    },
+    {
+     "output": "crew_low_clear",
+     "variants": [
+      "skinned"
+     ],
+     "needs": [
+      "online"
+     ]
+    },
+    {
+     "output": "crew_low_gold",
+     "variants": [
+      "skinned"
+     ],
+     "needs": [
+      "online"
+     ]
+    }
+   ]
+  },
   "pictures": {
    "file": "src/gfx/layers/pictures.js",
    "outputs": [
@@ -6068,6 +6109,38 @@
      "output": "sonic_ring_low",
      "needs": [
       "air"
+     ],
+     "variants": [
+      "plain"
+     ]
+    }
+   ]
+  },
+  "net.sonic": {
+   "file": "src/gfx/layers/sonic.js",
+   "outputs": [
+    {
+     "output": "sonic_shell_low",
+     "needs": [
+      "online"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "sonic_plasma_low",
+     "needs": [
+      "online"
+     ],
+     "variants": [
+      "plain"
+     ]
+    },
+    {
+     "output": "sonic_ring_low",
+     "needs": [
+      "online"
      ],
      "variants": [
       "plain"

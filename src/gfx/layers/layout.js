@@ -133,6 +133,9 @@ function boxIdx(idx, P, o, n) { const b = [Infinity, Infinity, Infinity, -Infini
    triangles were outside the frustum (vertcount.py). on: false (at run time: #642 cull2's tablet row 'A/B ground whole', since replaced) the same
    reordered triangles drawn whole */
 export const PIECES = { on: CULL2.on, fine: 125, block: 250, gap: 400 };
+/* (#642 readiness 2) the hold (Sink.hold): off, a chunk's first drawing cuts today's ground at once, as before (a run-time
+   switch for the before and after: tools/gfx/holes.py) */
+export const HOLD = { on: true };
 /* (#642 lod-far) the 6 m split only near the camera: a fine chunk's pavements and carriageway hold two levels over shared
    vertices (splitLong appends its midpoints after the chunk's own): its triangles as built (the far level) and the same
    triangles cut (the near level), each a set of cull pieces with the same boxes, the near level's drawn within LEVELS.d m
@@ -154,6 +157,7 @@ class Sink {
     this.ctx = ctx; this.g = ctx.gfx; this.kit = ctx.kit; this.L = L;
     this.fine = new Map(); /* chunk -> { meshes, draws: [{ id, kind }], tmi, tex, step } */ this.blocks = new Map(); /* block -> the same */ this.skirt = null;
     this.shared = new Map(); /* kind:step -> { mi, mat, ok } */ this.recSt = []; this.seen = new WeakSet();
+    this.held = new Set(); /* (chunks drawn by runtime.js whose first drawing waits on this side: hold) */ this.retired = []; /* (blocks merged again, drawn till their chunks are drawable again elsewhere: update) */
   }
   // ---- material instances ----
   // the three material Classic draws a kind with at a fade step (FADE_N: its own)
@@ -302,8 +306,10 @@ class Sink {
   }
   // ---- runtime.js's notes ----
   chunk(c, level) {
-    this.free(this.fine.get(c)); this.fine.delete(c);
-    if (level !== 'fine') return; /* (a coarse chunk is drawn with its block: block) */
+    const R0 = this.fine.get(c);
+    /* (a fine chunk turning coarse: its fine drawing kept till its block is drawable with it, update) */
+    if (level !== 'fine' && R0 && HOLD.on) { R0.leaving = true; return; }
+    this.free(R0); this.fine.delete(c); if (level !== 'fine') return; /* (a coarse chunk is drawn with its block: block) */
     const d = c.d?.fine; if (!d) return;
     const step = Math.min(FADE_N, c.gfStep ?? FADE_N), R = { meshes: [], draws: [], step: step < 0 ? 0 : step, fine: true };
     this.surf(R, [d.surf], !!(c.cliff && this.L.matCliff), R.step);
@@ -311,9 +317,9 @@ class Sink {
     this.fine.set(c, R);
   }
   block(B) {
-    this.free(this.blocks.get(B)); this.blocks.delete(B);
+    { const old = this.blocks.get(B); if (old && HOLD.on && old.ready) this.retired.push(old); else this.free(old); } this.blocks.delete(B); /* (the old merge drawn till what replaces it is: update) */
     const cs = [...B.cs].filter((c) => c.d?.coarse); if (!cs.length || this.L.blocks.get(B.k) !== B) return;
-    const R = { meshes: [], draws: [], step: FADE_N };
+    const R = { meshes: [], draws: [], step: FADE_N, cs: new Set(cs) };
     this.surf(R, cs.map((c) => c.d.coarse.surf), false, FADE_N);
     for (const name of ['tarmac', 'walk', 'track']) this.part(R, name, cs.map((c) => c.d.coarse.parts?.[name]).filter(Boolean), FADE_N);
     this.blocks.set(B, R);
@@ -325,7 +331,19 @@ class Sink {
     const bx = aabbOf([P]), R = { meshes: [], draws: [], step: FADE_N }, m = this.mesh([['position', 'f32x3', P], ['custom0', 'f32x3', N]], I, bx); R.meshes.push(m);
     this.draw(R, m, 'skirt', boxArr(bx)); this.skirt = R;
   }
-  drop(c) { this.free(this.fine.get(c)); this.fine.delete(c); }
+  drop(c) { this.free(this.fine.get(c)); this.fine.delete(c); this.held.delete(c); }
+  /* (#642 readiness 2) hold-the-old-until-the-new-is-ready: runtime.js show() hands a chunk's first drawing in flight to
+     this side (hold), and its mask, cover and skirts start (runtime.js markDrawn: today's ground cut away there) only once
+     what is drawn there here is drawable: its block merged with it, or its fine meshes, every drawable's program and
+     textures in (ready). A fine chunk turning coarse keeps its fine drawing the same way (chunk, update). Before, the cut
+     came at once and the block's merge after it (runtime.js: one a frame within the layout's share, and a fine chunk's
+     upload here spends that share), so the city's far ground had holes for seconds with the water under them */
+  hold(c, level) { if (HOLD.on) this.held.add(c); else this.L.markDrawn(c, level); }
+  ready(c) {
+    if (c.shown === 'fine') return !!this.fine.get(c)?.ready;
+    for (const [B, R] of this.blocks) if (R.cs.has(c)) return R.ready && B.cs.has(c);
+    return false;
+  }
   // everything already drawn when the layer starts (behind the loading screen, before the first core frame)
   catchUp() { for (const c of this.L.chunks.values()) if (c.shown === 'fine') this.chunk(c, 'fine'); for (const B of this.L.blocks.values()) this.block(B); this.skirts(); }
   // ---- per frame ----
@@ -340,7 +358,7 @@ class Sink {
       for (const R of [...this.fine.values(), ...this.blocks.values()]) for (const d of R.draws) if (d.pc && !d.level) g.drawParts(d.id, PIECES.on ? d.pc : [], 0, { cull: true, gap: PIECES.gap });
     }
     if (LEVELS.d !== this.lvD) { this.lvD = LEVELS.d; for (const R of this.fine.values()) for (const d of R.draws) if (d.level && d.lvD !== LEVELS.d) { d.lvD = LEVELS.d; this.levelParts(d.id, d.pc, d.level); } } /* (#642 lod-far: switched at run time) */
-    const okOf = (d, R) => (d.kind === 'tarmac' ? R.tok && ROADS.on : d.r.ok), all = on !== this.lastOn || ROADS.on !== this.lastRoads; this.lastOn = on; this.lastRoads = ROADS.on;
+    const okOf = (d, R) => (d.kind === 'tarmac' ? R.tok && ROADS.on : d.r.ok), okAll = (R) => R.draws.every((d) => okOf(d, R)), all = on !== this.lastOn || ROADS.on !== this.lastRoads; this.lastOn = on; this.lastRoads = ROADS.on;
     const each = (R, c) => {
       if (c) { /* (a fine chunk fading: its step's materials, runtime.js fadeStep) */
         let s = c.gfStep ?? FADE_N; s = s < 0 ? 0 : Math.min(FADE_N, s);
@@ -359,14 +377,20 @@ class Sink {
       if (R.tmi && !R.tok) R.tok = this.tparams(R);
       else if (R.tmi && (this.n & 31) === 0) this.tparams(R); /* (now and then: a uniform the game changed) */
       for (const d of R.draws) { const v = !!(on && okOf(d, R)); if (all || v !== d.sent) { ids.push(d.id); vis.push(v); d.sent = v; } }
+      R.ready = okAll(R); /* (drawable whether or not the layer is shown: hold) */
     };
     this.n = (this.n || 0) + 1;
-    for (const [c, R] of this.fine) { if (L.chunks.get(c.k) !== c || c.shown !== 'fine') { this.drop(c); continue; } each(R, c); }
+    for (const [c, R] of this.fine) { if (L.chunks.get(c.k) !== c || (c.shown !== 'fine' && !(R.leaving && !this.ready(c)))) { this.drop(c); continue; } each(R, c); }
     for (const R of this.blocks.values()) each(R, null);
+    for (const R of this.retired) each(R, null);
     if (this.skirt) each(this.skirt, null);
     if (ids.length) g.visibility(ids, vis);
+    for (const c of this.held) { if (L.chunks.get(c.k) !== c || !c.shown) this.held.delete(c); else if (this.ready(c)) { this.held.delete(c); L.markDrawn(c, c.shown); } }
+    if (this.retired.length) this.retired = this.retired.filter((R) => { if ([...R.cs].some((c) => L.chunks.get(c.k) === c && c.shown && !this.ready(c))) return true; this.free(R); return false; });
   }
-  destroyAll() { for (const R of this.fine.values()) this.free(R); for (const R of this.blocks.values()) this.free(R); this.free(this.skirt); this.fine.clear(); this.blocks.clear(); this.skirt = null; }
+  /* (the layer going: what it held drawn as runtime.js would have, for the next flight's layer in the same World) */
+  release() { for (const c of this.held) if (this.L.chunks.get(c.k) === c && c.shown) this.L.markDrawn(c, c.shown); this.held.clear(); }
+  destroyAll() { for (const R of this.retired) this.free(R); this.retired = []; for (const R of this.fine.values()) this.free(R); for (const R of this.blocks.values()) this.free(R); this.free(this.skirt); this.fine.clear(); this.blocks.clear(); this.skirt = null; }
   // what's drawn, for tools: drawables, meshes, the record conversions' figures
   report() {
     let draws = 0, meshes = 0; for (const R of [...this.fine.values(), ...this.blocks.values(), this.skirt].filter(Boolean)) { draws += R.draws.length; meshes += R.meshes.length; }
@@ -387,5 +411,5 @@ registerLayer({
     ctx.L = L; ctx.S = new Sink(ctx, L); L.sink = ctx.S; ctx.S.catchUp();
   },
   update(ctx) { ctx.S?.update(ctx.on); },
-  dispose(ctx) { if (ctx.L?.sink === ctx.S) ctx.L.sink = null; ctx.S?.destroyAll(); ctx.kit?.release(); },
+  dispose(ctx) { if (ctx.L?.sink === ctx.S) ctx.L.sink = null; ctx.S?.release(); ctx.S?.destroyAll(); ctx.kit?.release(); },
 });

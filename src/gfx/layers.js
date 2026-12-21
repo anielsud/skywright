@@ -107,6 +107,13 @@ const variantBits = (o) => (o.variants || ['plain']).reduce((b, v) => b | WARM[v
 /* the warm-up's pace: warm draws a drawn frame (0: the core's own, 4). A measurement sets window.__skyWarmPerFrame (tools); not a player switch */
 export const WARM_PACE = { perFrame: 0 };
 
+/* (#642 readiness 2) a material download's tries after a network failure (material): 0.5 s, 1, 2, 4, 8, then every 15 s,
+   about a minute in all, the layer's create waiting meanwhile (made late, not failed: the city, or the player's vehicle,
+   no longer gone for the whole flight on a flaky connection). Made again rather than retried, a layer that keeps ids on
+   its build side's objects would write to the first attempt's */
+export const RETRY = { fetch: 9 };
+const netError = (e) => e instanceof TypeError || /HTTP (5\d\d|408|429)|Failed to fetch|NetworkError|network/i.test(String(e?.message || e));
+
 export class Layers {
   constructor(gfx, { materialDir = MATERIAL_DIR } = {}) {
     this.gfx = gfx; this.materialDir = materialDir;
@@ -354,9 +361,14 @@ export class Layers {
       /* (#642 cull2: created in the order asked for, the fetches still in parallel: Filament orders equal opaque draws by material
          id, its creation order, so a ranked slot's two halves (buildings.js LEAN: the walls, then the ground floors) keep one order
          whatever fetch lands first) */
-      const bytes = fetch(url).then((r) => { if (!r.ok) throw new Error(`material ${name}: HTTP ${r.status}`); return r.arrayBuffer(); }), prev = this.matChain || Promise.resolve();
+      /* (#642 readiness 2: a download that fails on the network is tried again (RETRY); one that still fails is forgotten,
+         so the next flight's ask downloads it again, where before the failure was kept for the page's life) */
+      const get = (n) => fetch(url).then((r) => { if (!r.ok) throw new Error(`material ${name}: HTTP ${r.status}`); return r.arrayBuffer(); })
+        .catch((e) => (n < RETRY.fetch && netError(e) ? new Promise((res) => setTimeout(res, Math.min(15000, 500 * 2 ** n))).then(() => get(n + 1)) : Promise.reject(e)));
+      const bytes = get(0), prev = this.matChain || Promise.resolve(); bytes.catch(() => {}); /* (its failure is m.id's, below) */
       m = { users: 0, idNow: 0, id: prev.then(() => bytes, () => bytes).then((b) => (m.idNow = this.gfx.createMaterial(b))) };
       this.matChain = m.id.catch(() => {});
+      m.id.catch(() => { if (this.mats.get(url) === m) this.mats.delete(url); });
       this.mats.set(url, m);
     }
     m.users++; own.material.push(url);
