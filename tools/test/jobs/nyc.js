@@ -13,6 +13,10 @@
 //                               shown, culling off) and every event effect fired, drawn once (the only job that fires them): no
 //                               stall, nothing waited for its shader (shadercheck.js sceneDrawn / eventsFired); then
 //                               stepped until the effects have died out (not left on screen for the next step)
+//   memory                      after the sweep (everything drawn once): every static mesh set to let go of its arrays
+//                               on upload (gpuFree.js: road tiles, moored boats, rail beds, the traffic and parked
+//                               batches, the stunt park; the land cover's pixels) holds none, some of each drawn; the
+//                               traffic lights' arriving lanes in the compact index (signals.js). Counts, not bytes
 //   Dragonfly: real loop        drawn: the tour flight (smoke.js tour: full power on the real loop over its 2 cockpit
 //                               views, each drawn once; out of the cockpit and back to chase, 3 s stepped)
 //   city worker                 the tiles nearest the aircraft built on the page and in the city worker: the same
