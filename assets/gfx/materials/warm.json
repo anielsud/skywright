@@ -1354,6 +1354,13 @@
      "variants": [
       "plain"
      ]
+    },
+    {
+     "output": "facade_lean_sheen_r",
+     "warm": false,
+     "variants": [
+      "plain"
+     ]
     }
    ]
   },
@@ -4453,6 +4460,7 @@
   "facade_lean_gf_r": "facade_lean_gf_r_sh",
   "facade_lean_cut_r": "facade_lean_cut_r_sh",
   "facade_lean_sheen": "facade_lean_sheen_sh",
+  "facade_lean_sheen_r": "facade_lean_sheen_r_sh",
   "facade_lean_fu": "facade_lean_fu_sh",
   "facade_lean_cut": "facade_lean_cut_sh",
   "facade_lean_gf": "facade_lean_gf_sh"

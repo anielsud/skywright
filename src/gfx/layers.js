@@ -38,7 +38,7 @@
 // INTERFACE.md section 9) is not in gfx.js yet.
 import { LATE, WATER_ORDER } from '../drawOrder.js';
 import { MAX_INSTANCES, WARM } from './gfx.js';
-import { shadowCfg, postCfg, gradeOf, castersOf, QUALITY, NIGHT_SUN, HDR, HDR_GAIN, BLOOM_K, SHADE } from './quality.js';
+import { shadowCfg, postCfg, gradeOf, castersOf, QUALITY, NIGHT_SUN, HDR, HDR_GAIN, BLOOM_K, SHADE, PTS } from './quality.js';
 
 // Draw order: channel * 8 + priority (INTERFACE.md section 7: channels draw in turn, lower first). The game's opaque
 // order (drawOrder.js, main.js setOpaqueSort): the opaque world first (renderOrder 0: buildings, trees, vehicles), then
@@ -294,6 +294,7 @@ export class Layers {
     const on = !!this.pp && QUALITY.post !== false;
     const lb = globals?.look?.bloom, bl = on && this.pp.bloom ? { ...this.pp.bloom, strength: Math.round(Math.min(1, (lb?.strength ?? 0.5) * BLOOM_K) * 100) / 100 } : null; /* (#642 Medium 3: Classic's strength by the hour, main.js post.look) */
     const o = on ? { ...this.pp, bloom: bl, fxaa: this.antialias, grade: gradeOf(globals?.look) } : null;
+    PTS.k = on && this.antialias ? PTS.fxaa : 1; /* (#642 High looks: the lamp points kept through FXAA, quality.js PTS) */
     if (!this.pp?.bloom && HDR.on) HDR.gain = 0;
     else if (this.pp?.bloom) Object.assign(HDR, { on: true, gain: bl ? HDR_GAIN : 0, threshold: Math.round((lb?.threshold ?? 4) * 10) / 10 }); /* (the glow twins' slot 27: frameGlobals.js) */
     const key = on ? JSON.stringify(o) : 'off';

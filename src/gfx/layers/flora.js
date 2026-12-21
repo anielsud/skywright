@@ -37,7 +37,7 @@ import { CULL2 } from './pieces.js';
 export const OUTPUTS = {
   'world.flora.group': ['veg_low', { output: 'veg_low_rock', needs: ['rockveg'] }, 'octimp_low', 'octimp_low_solid', 'impcap_low', 'impsup_low'],
   'canopy': ['canopy_low'],
-  'world.flora.cover': [{ output: 'veg_low', tiers: ['medium', 'high', 'ultra'], twin: false }], /* (#642 Medium content: the ground cover, veg_low itself: it receives no shadow, cover()) */
+  'world.flora.cover': [{ output: 'veg_low', tiers: ['medium', 'high', 'ultra'], twin: false }], /* (#642 Medium content: the ground cover, veg_low itself where it receives no shadow (Medium); High and Ultra draw it with the trees' veg_low twin, already warmed for them (#642 High looks: COVER.recv, cover())) */
 };
 
 export const ID = 'world.flora.group', CANOPY_ID = 'canopy';
@@ -143,11 +143,20 @@ registerLayer({
    the core draws the blocks in view, INSTANCES_BLOCKS), rewritten when GroundCover rewrote them (its version: the camera crossed
    a cell). Classic shrinks a tuft to nothing between 0.72 R and R; here veg_low's hand-off fades it out over the same band
    (its dithered fade). Its tufts' own geometry: the crossed cards with white vertex colour and a wind weight by height
-   (veg_low's flutter: about Classic's 0.12 m a metre of height at the top). It receives no shadow (veg_low itself, not its
-   twin), as Classic's Medium grass: received, the tufts round the camera pulled Filament's LiSPSM warp so far that the trees'
-   shadows on the ground beside them went faint and soft (islands village, Medium); Classic's High and Ultra grass is
-   shaded, New's is not */
-export const COVER = { on: true, ctx: null }; const COVER_BLOCK = 256, COVER_WIND = 0.4;
+   (veg_low's flutter: about Classic's 0.12 m a metre of height at the top). At Medium it receives no shadow (veg_low itself, not
+   its twin), as Classic's Medium grass; at High and Ultra it does, as Classic's (COVER.recv, #642 High looks: received, the tufts
+   round the camera had pulled Filament's LiSPSM warp to the first metres and the trees' shadows beside them went faint and soft;
+   those tiers' shadow maps start the warp at 20 m, quality.js SHADOWS nearHint) */
+export const COVER = { on: true, ctx: null, recv: { medium: false, high: true, ultra: true } }; const COVER_BLOCK = 256, COVER_WIND = 0.4;
+/* (#642 High looks, COVER.recv: by tier, the cover drawn with veg_low's shadow twin (the trees' "hi" models' output, already warmed
+   with them), so it receives the sun's shadow, as Classic's High and Ultra grass does; Medium as Classic's, not. A run-time switch:
+   changed, the cover's drawables are made again with the other output. What had made the trees' shadows beside a received cover
+   faint (#642 Medium content) was LiSPSM's warp, which started at the nearest receiver: High and Ultra start it at 20 m (quality.js
+   SHADOWS nearHint)) */
+function coverDrop(S, ctx, T) {
+  const g = ctx.gfx, rm = (L, x) => { const i = L.indexOf(x); if (i >= 0) L.splice(i, 1); };
+  for (const st of T.sets) { for (const u of st.subs) { if (u.inst) { g.destroyInstances(u.inst); rm(ctx.own.instances, u.inst); } g.destroyDrawable(u.d); rm(ctx.own.drawable, u.d); g.destroyInstance(u.mi); rm(ctx.own.mi, u.mi); S.mis.delete(u.mi); if (S.lateTex) S.lateTex = S.lateTex.filter((x) => x[0] !== u.mi); } st.subs = []; st.ver = -1; }
+}
 function coverMesh(S, ctx, geo) {
   let m = S.gmesh.get(geo); if (m) return m;
   const A = geo.attributes, n = A.position.count, P = A.position.array, col = new Float32Array(n * 3).fill(1), wind = new Float32Array(n);
@@ -161,7 +170,9 @@ function coverMesh(S, ctx, geo) {
 }
 function cover(S, ctx, on, D, V1) {
   const g = ctx.gfx, C = S.fl.cover, R = C.R.value, W = [FOG.uTime.value, 1, R, R * 0.28];
-  const T = (S.cover ||= { sets: [], tris: 0, n: 0 });
+  const T = (S.cover ||= { sets: [], tris: 0, n: 0, recv: false });
+  const recv = !!COVER.recv[S.world.qName] && S.mats.veg_low !== S.mats.cover; /* (the twin: only where the flight draws veg_low as one) */
+  if (recv !== T.recv) { coverDrop(S, ctx, T); T.recv = recv; }
   [C.grass, C.extra, C.fern].forEach((m, k) => {
     let st = T.sets[k]; if (!st) st = T.sets[k] = { m, mesh: coverMesh(S, ctx, m.geometry), subs: [], ver: -1, n: 0, rec: null, tri: (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3 };
     const ver = m.instanceMatrix.version, n = m.visible ? m.count : 0;
@@ -170,7 +181,7 @@ function cover(S, ctx, on, D, V1) {
       if (!st.rec || st.rec.length < n * VT * 4) st.rec = new Float32Array(Math.max(n, 1024) * VT * 4);
       const e = m.instanceMatrix.array, c = m.instanceColor.array, r = st.rec;
       for (let i = 0; i < n; i++) { const b = i * 16, o = i * VT * 4; r[o] = e[b + 12]; r[o + 1] = e[b + 13]; r[o + 2] = e[b + 14]; r[o + 3] = e[b + 5]; r[o + 4] = e[b]; r[o + 5] = e[b + 8]; r[o + 6] = c[i * 3]; r[o + 7] = c[i * 3 + 1]; r[o + 8] = c[i * 3 + 2]; }
-      while (st.subs.length < np) { const mi = mkMi(S, ctx, S.mats.cover, 'leaf'); st.subs.push({ mi, d: ctx.drawable({ mesh: st.mesh, mi, order: TREE_ORDER }), inst: 0, cap: 0, n: 0 }); }
+      while (st.subs.length < np) { const mi = mkMi(S, ctx, recv ? S.mats.veg_low : S.mats.cover, 'leaf'); st.subs.push({ mi, d: ctx.drawable({ mesh: st.mesh, mi, order: TREE_ORDER }), inst: 0, cap: 0, n: 0 }); }
       st.subs.forEach((u, p) => {
         const a = p * MAX_INSTANCES, cnt = Math.max(0, Math.min(MAX_INSTANCES, n - a));
         if (cnt > u.cap) { if (u.inst) { g.destroyInstances(u.inst); ctx.own.instances.splice(ctx.own.instances.indexOf(u.inst), 1); } u.cap = Math.min(MAX_INSTANCES, Math.max(1024, Math.ceil(cnt * 1.25))); u.inst = ctx.instances({ drawable: u.d, mi: u.mi, capacity: u.cap, texels: VT, count: 0 }); u.n = 0; }

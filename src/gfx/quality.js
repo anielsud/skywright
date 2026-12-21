@@ -7,13 +7,18 @@
 //            streets' outputs drawn as their `_sh` twins (gfx/materials materials.json "shadowOf"; CONVENTIONS.md
 //            "Shadows above Low"); casters: the layers in CASTERS (what Classic's Medium casts: the player's vehicle
 //            and crew, the near trees), the rest neither (Classic's Medium buildings cast nothing either).
-const FILL_KEEP = 0.5;
+const FILL_KEEP = 0.5, NEAR_HINT = 20;
 export const SHADOWS = {
   low: null,
   medium: { mapSize: 1024, cascades: 1, far: 160, constantBias: 0.002, normalBias: 1.5, fillKeep: 0 },
-  high: { mapSize: 2048, cascades: 2, far: 600, constantBias: 0.002, normalBias: 1.5, splits: [0.15, 0, 0], fillKeep: FILL_KEEP },
-  ultra: { mapSize: 2048, cascades: 4, far: 2000, constantBias: 0.002, normalBias: 1.5, fillKeep: FILL_KEEP },
+  high: { mapSize: 2048, cascades: 2, far: 600, constantBias: 0.002, normalBias: 1.5, splits: [0.15, 0, 0], fillKeep: FILL_KEEP, nearHint: NEAR_HINT },
+  ultra: { mapSize: 2048, cascades: 4, far: 2000, constantBias: 0.002, normalBias: 1.5, fillKeep: FILL_KEEP, nearHint: NEAR_HINT },
 };
+/* (#642 High looks, nearHint: Filament's shadowNearHint, where LiSPSM's warp starts (its default 1 m). High and Ultra's ground cover
+   receives the shadow (src/gfx/layers/flora.js COVER.recv): its tufts round the camera made the nearest receivers a metre or so
+   away, the warp then spent the map's texels on the first metres, and the trees' shadows on the road beside the grass went faint
+   and soft (islands village, High, 9 h: nearHint 1 / 5 faint, 20 / 60 as crisp as with the cover unshaded; LiSPSM off soft).
+   20 m: the chase camera's distance, so the vehicle's own shadow keeps its share */
 /* (#642 Medium 3, fillKeep: the share of the lean sky fill a shadow keeps (global slot 28, include/shadow_out.glsl
    sgShadeKeepN). Medium 0: #642 Medium 2's measure on the runway (Classic's shadow as dark and blue). Above Medium the
    buildings cast, and a street in their shadow in Classic High keeps the sky and reflection light the fill stands in
@@ -70,6 +75,11 @@ export const POST = {
    post-processing or bloom is off (the twins then write their base output's colour exactly); on: whether any view above
    Low has set them (frameGlobals.js sends slot 27 only then: Low never) */
 export const HDR = { on: false, gain: 0, threshold: 4 };
+/* (#642 High looks) the lamp points' size factor while Filament's FXAA runs (post-processing on with Smooth edges, above Low):
+   FXAA takes a 1-2 pixel point of light for an edge and smooths it away, so the runway's and taxiways' lights at night were a
+   third as many bright pixels at Medium as with post-processing off, or as at Low and in Classic Medium (nyc airport, 22 h).
+   1.5 chosen by looking (1.8 drew them a little bigger than Classic Medium's). Set by Layers.applyPost; the lamp points' layers (traffic.js lampParams) draw their size times it. 1 otherwise (Low: always) */
+export const PTS = { k: 1, fxaa: 1.5 };
 /* the run-time state (a developer or a future quality governor may flip it; the tier's table says what it starts as) */
 export const QUALITY = { shadows: true, post: true };
 export const shadowCfg = (tier) => (tier && SHADOWS[tier]) || null;

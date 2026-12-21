@@ -118,7 +118,7 @@
     "vehicle_low_l0":        { "source": "vehicle_low.mat", "defines": { "VEH_PARTS": 1, "VEH_DOUBLE": 1, "VEH_LIVN": 0 }, "templates": { "VEH_DEPTHWRITE": "true", "VEH_DOUBLE": "true", "VEH_BLENDING": "opaque" }, "programs": ["acBatch.js batches at Low (opaque) with no livery: vehicle_low without the livery code (vehicle.js picks it per batch)"] },
     "vehicle_low_l8":        { "source": "vehicle_low.mat", "defines": { "VEH_PARTS": 1, "VEH_DOUBLE": 1, "VEH_LIVN": 8 }, "templates": { "VEH_DEPTHWRITE": "true", "VEH_DOUBLE": "true", "VEH_BLENDING": "opaque" }, "programs": ["acBatch.js batches at Low (opaque) with a livery of 1-8 layers (every stock livery): vehicle_low holding 8 layers"] },
     "vehicle_low_blend_l0":  { "source": "vehicle_low.mat", "defines": { "VEH_PARTS": 1, "VEH_BLEND": 1, "VEH_DOUBLE": 1, "VEH_LIVN": 0 }, "templates": { "VEH_DEPTHWRITE": "false", "VEH_DOUBLE": "true", "VEH_BLENDING": "transparent" }, "programs": ["acBatch.js batches at Low (blended) with no livery: vehicle_low_blend without the livery code"] },
-    "vehicle_low_add_l0":    { "hdrTwin": true, "source": "vehicle_low.mat", "defines": { "VEH_PARTS": 1, "VEH_BLEND": 1, "VEH_DOUBLE": 1, "VEH_LIVN": 0 }, "templates": { "VEH_DEPTHWRITE": "false", "VEH_DOUBLE": "true", "VEH_BLENDING": "add" }, "programs": ["the engines' flames, flame cores and shock diamonds (aircraft.js / sonic.js: MeshBasicMaterial, AdditiveBlending: SRC_ALPHA, ONE; the shader premultiplies, Filament's add is ONE, ONE; #642 P9)"] },
+    "vehicle_low_add_l0":    { "hdrTwin": true, "source": "vehicle_low.mat", "defines": { "VEH_PARTS": 1, "VEH_BLEND": 1, "VEH_DOUBLE": 1, "VEH_LIVN": 0, "VEH_ADD": 1 }, "templates": { "VEH_DEPTHWRITE": "false", "VEH_DOUBLE": "true", "VEH_BLENDING": "add" }, "programs": ["the engines' flames, flame cores and shock diamonds (aircraft.js / sonic.js: MeshBasicMaterial, AdditiveBlending: SRC_ALPHA, ONE; the shader premultiplies, Filament's add is ONE, ONE; #642 P9)"] },
     "vehicle_low_clip_l0":   { "source": "vehicle_low.mat", "defines": { "VEH_DOUBLE": 1, "VEH_CLIP": 1, "VEH_LIVN": 0 }, "templates": { "VEH_DEPTHWRITE": "true", "VEH_DOUBLE": "true", "VEH_BLENDING": "opaque" }, "programs": ["aircraft.js animateRetract's clipped struts with no livery: vehicle_low_clip without the livery code"] },
     "vehicle_lamp_low":      { "hdrTwin": true, "source": "vehicle_lamp_low.mat", "defines": {}, "programs": ["navLights.js lampMaterial (points, additive)"] },
     "vehicle_low_clip":     { "source": "vehicle_low.mat", "defines": { "VEH_DOUBLE": 1, "VEH_CLIP": 1, "VEH_LIVN": 24 }, "templates": { "VEH_DEPTHWRITE": "true", "VEH_DOUBLE": "true", "VEH_BLENDING": "opaque" }, "programs": ["aircraft.js animateRetract: gear struts with a clipping plane (three's clippingPlanes on a MeshStandard clone)"] },
@@ -196,6 +196,13 @@
    "source": "facade_lean.mat",
    "candidate": "#642 Medium content, not adopted: facade_lean_p with the coated glass's sheen by its reflected ray (the sky's gradient, the sun's glint; no texture read); src/gfx/layers/buildings.js SHEEN (a diagnostic) draws the plain halves with it",
    "defines": {"LEAN_WIN": 1, "LEAN_DETAIL": 1, "LEAN_NIGHT": 1, "LEAN_PLAIN": 1, "LEAN_SHEEN": 1},
+   "programs": [],
+   "shadowTwin": true
+  },
+  "facade_lean_sheen_r": {
+   "source": "facade_lean.mat",
+   "candidate": "#642 High looks, not adopted: facade_lean_sheen above Low (facade_lean_p_r's rooms and their variety, LEAN_ROOMS, with the sheen): what SHEEN draws the plain halves with on a tier above Low",
+   "defines": {"LEAN_WIN": 1, "LEAN_DETAIL": 1, "LEAN_NIGHT": 1, "LEAN_PLAIN": 1, "LEAN_SHEEN": 1, "LEAN_ROOMS": 1},
    "programs": [],
    "shadowTwin": true
   },
