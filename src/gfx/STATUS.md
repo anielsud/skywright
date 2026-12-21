@@ -285,6 +285,18 @@ vehicleLean.js `bakeSteps`, ~470 ms at 4x) and `buildFlight`'s Aircraft (~460 ms
 buffer a restart). Lauterbrunnen's first restart on main left the core's textures at 598 MB (from 332) and the wasm heap
 at 116 MB (from 80); after: 332 and 80.5.
 
+Verification pass (a second agent, machine at load average ~55 from other sessions, so ms are indicative only; bytes and
+counts are not). Sent to the core over a restart, main -> branch (mesh MB / texture MB written / drawables made / ready ms /
+longest frame ms, 4x): NYC Fly again 230-260 / 700-780 / 8,270-8,280 / 8,200-8,400 / 2,450-3,030 -> 33-49 / 41-42 / 273-316 /
+4,400-4,450 / 1,940-2,090; NYC vehicle switch 205 / 696 / 8,195 / 9,900 / 2,480 -> 40 / 41 / 284 / 8,600 / 2,050;
+Lauterbrunnen Fly again 107 / 436 / 851 / 5,900-6,450 / 1,930-2,290 -> 27 / 41 / 242-247 / 2,840-3,440 / 920-1,150; its
+switch 112 / 437 / 867 / 10,760 / 2,270 -> 32 / 41 / 257 / 7,650 / 1,590. Five Fly agains at NYC (core mesh MB, vertex buffers,
+wasm MB after each): main 388.7, 1,105, 139 -> 400.8, 1,149, 167 -> ... -> 1,152, 167 (a vertex buffer a restart, the wasm heap up 51
+MB); branch 390.1, 1,101, 116 -> 402.4, 1,148, 116 -> the same after restarts 3 to 5, flat. `heapsession.py` 16 min, main /
+branch: JS + ArrayBuffers in flight median 922 / 848 MB, max 1,022 / 983; geometry arrays 218 / 135 MB; wasm high-water 167 /
+139 MB; core meshes and textures level off in both; the hangar at the end: 0 Worlds. `hangarheap.py`: the hangar after NYC and
+after the islands holds 0 Worlds, 34.5 MB meshes, 103.7 MB textures.
+
 `heapsession.py` (New, Low, 25 min, restarts, switches, hangar trips), before / after: first flight ArrayBuffers 562 /
 518 MB; geometry arrays in flight (median) 219 / 148 MB; JS + ArrayBuffers in flight median 967 / 961, max 1,162 / 1,079 MB
 (the ArrayBuffer total swings with what streams); wasm high-water 167 / 139 MB; core meshes and textures level off as
@@ -295,8 +307,8 @@ back once a restart; a Fly again from a streamed start makes 0 drawables, meshes
 crash, also 0 at the islands). Negative test: with holding off the step fails (106 creates). Medium: a Fly again keeps the
 44 casters and the ground cover. Checked: readiness.py at Low (77 states, no core error, failed layer, first draw in play
 or dead core), New-vs-New shots before and after restarts (trees, tiles, roads, sites, parked planes), occlusion_parity
-and lod_parity IDENTICAL, fragments per pixel at poses A/B 1.517 / 1.239 (main 1.513 / 1.239), vertex work A 512 / B 498
-M instructions (main 525 / 496: the stream state). Not on the tablet.
+and lod_parity IDENTICAL, fragments per pixel at poses A/B 1.518 / 1.238 (main 1.518 / 1.239), vertex work A 2,778 / B 2,451
+M instructions (main 2,819 / 2,448: the stream state; 377 / 436 draws, main 377 / 437). Not on the tablet.
 
 ### What remains, ranked (the table that decides the default at Low) (updated by readiness 3)
 
