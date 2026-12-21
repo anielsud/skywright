@@ -38,7 +38,7 @@
 // INTERFACE.md section 9) is not in gfx.js yet.
 import { LATE, WATER_ORDER } from '../drawOrder.js';
 import { MAX_INSTANCES, WARM } from './gfx.js';
-import { shadowCfg, postCfg, gradeOf, castersOf, QUALITY, NIGHT_SUN, HDR, HDR_GAIN, BLOOM_K } from './quality.js';
+import { shadowCfg, postCfg, gradeOf, castersOf, QUALITY, NIGHT_SUN, HDR, HDR_GAIN, BLOOM_K, SHADE } from './quality.js';
 
 // Draw order: channel * 8 + priority (INTERFACE.md section 7: channels draw in turn, lower first). The game's opaque
 // order (drawOrder.js, main.js setOpaqueSort): the opaque world first (renderOrder 0: buildings, trees, vehicles), then
@@ -159,6 +159,7 @@ export class Layers {
     this.sh = globals.view === 'flight' ? shadowCfg(tier) : null; /* (#642 Medium: quality.js; Low: null, nothing is sent) */
     this.casters = castersOf(this.sh ? tier : null); /* (#642 Medium 2: by tier, quality.js CASTERS_BY_TIER) */
     if (this.sh) this.sunUp = this.sunLight(globals) >= NIGHT_SUN; /* (#642 Medium 2: a night start draws no shadow pass) */
+    if (this.sh) Object.assign(SHADE, { on: true, fill: this.sh.fillKeep || 0 }); else if (SHADE.on) SHADE.fill = 0; /* (#642 Medium 3: the fill a shadow keeps, slot 28: frameGlobals.js) */
     this.applyShadows();
     this.pp = globals.view === 'flight' || globals.view === 'hangar' ? postCfg(tier) : null; /* (#642 Medium 2: quality.js POST; Low: null, nothing is sent) */
     this.applyPost(globals);

@@ -7,12 +7,19 @@
 //            streets' outputs drawn as their `_sh` twins (gfx/materials materials.json "shadowOf"; CONVENTIONS.md
 //            "Shadows above Low"); casters: the layers in CASTERS (what Classic's Medium casts: the player's vehicle
 //            and crew, the near trees), the rest neither (Classic's Medium buildings cast nothing either).
+const FILL_KEEP = 0.5;
 export const SHADOWS = {
   low: null,
-  medium: { mapSize: 1024, cascades: 1, far: 160, constantBias: 0.002, normalBias: 1.5 },
-  high: { mapSize: 2048, cascades: 2, far: 600, constantBias: 0.002, normalBias: 1.5, splits: [0.15, 0, 0] },
-  ultra: { mapSize: 2048, cascades: 4, far: 2000, constantBias: 0.002, normalBias: 1.5 },
+  medium: { mapSize: 1024, cascades: 1, far: 160, constantBias: 0.002, normalBias: 1.5, fillKeep: 0 },
+  high: { mapSize: 2048, cascades: 2, far: 600, constantBias: 0.002, normalBias: 1.5, splits: [0.15, 0, 0], fillKeep: FILL_KEEP },
+  ultra: { mapSize: 2048, cascades: 4, far: 2000, constantBias: 0.002, normalBias: 1.5, fillKeep: FILL_KEEP },
 };
+/* (#642 Medium 3, fillKeep: the share of the lean sky fill a shadow keeps (global slot 28, include/shadow_out.glsl
+   sgShadeKeepN). Medium 0: #642 Medium 2's measure on the runway (Classic's shadow as dark and blue). Above Medium the
+   buildings cast, and a street in their shadow in Classic High keeps the sky and reflection light the fill stands in
+   for (measured at nyc_street 7.6 h with Classic's shadow box on the street: STATUS.md "Medium 3"). SHADE: as last set
+   by Layers (frameGlobals.js sends slot 28 only once a view with shadows set it: Low never) */
+export const SHADE = { on: false, fill: 0 };
 /* (the layers whose drawables cast, all of them, by tier; flora casts its near models only: it says so per drawable).
    Medium: Classic's Medium casters (world.js: the vehicle, its crew, the near trees and the airport's shell, #642
    Medium 2). High, the first step (#642 Medium 2): + the city's and the towns' buildings, the landmark bridges, the
