@@ -200,7 +200,7 @@ ground-map rows (world-rest.md; no Low program reads them), Medium and above.
 
 What the port PRs listed as looking worse in New at Low, by look (Classic | New before | New after pictures in the PR):
 
-- **`dev.grid`** is off in play: made only once shown (`Layers.show`, parity.py). -1 draw, -142 lines in every flight.
+- **`dev.grid`** is off in play: made only once shown (`Layers.show`, parity.py). -1 draw, -45 lines (90 vertices) in every flight, and the test material no longer fetched.
 - **Debris chunks** (`world.destruct.group`): per-face colours from the bits of the cell Classic's chunk shows (wall or
   glass by WINDOW_RECTS), a shade per face and per chunk, the window face glossy: no texture read, `inst_std_low` as before;
   +2 instanced draws while windowed chunks fly (whole / walls / window face), the same triangles. Notes: effects.md.
