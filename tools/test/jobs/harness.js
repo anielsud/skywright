@@ -65,10 +65,14 @@
 //   T.untilFrames(cond, { max = 60, what })  check cond() once per drawn frame; throws after max frames
 //   T.until(cond, { what, timeout = 120 })   poll a state (every 20 ms) that the game reaches by itself (a DOM
 //       change, an async load); throws after the safety timeout
-//   T.settle({ quiet = 2, max = 40, chunk = 0.5 }) -> { rounds, frames, late }
+//   T.settle({ quiet = 2, max = 400, chunk = 0.5 }) -> { rounds, frames, late, stepped }
 //       streaming quiet: holds the vehicle where it is and repeats [step `chunk` game s (the world streams in round
 //       it), draw one frame (new objects compile: late shows are counted)] until `quiet` rounds in a row add no late
-//       show and the World says it is loaded. Use before a check that must not see streaming's late shows.
+//       show, the World says it is loaded and the near streaming (the layout's chunks, the city's tall groups and low
+//       tiles) has nothing left queued, in a worker or to apply. Use before a check that must not see streaming's
+//       late shows. Progress based (#717): a slow machine only takes more rounds; it fails when streaming stops moving
+//       ('streaming stuck', naming what it waits on: nothing changed for 20 rounds and 30 s), or after `max` rounds
+//       that each changed something ('never went quiet').
 //
 // Shader counters
 //   T.counters() -> { stall, late, programs, drawn, stepped }   (main.js's window.__inflightCompiles, __lateShows,
@@ -221,24 +225,47 @@ export function teleport({ pos, q, heading, v = 0 } = {}) {
   ac.w?.set?.(0, 0, 0);
 }
 
-// Streaming quiet: see the header. Frame-count and state based (no wall clock).
-export async function settle({ quiet = 2, max = 40, chunk = 0.5 } = {}) {
+// Streaming quiet: see the header. State based: no round count or wall clock decides a pass, so a loaded machine
+// (workers, fetches and compiles slower against the game's steps, #717) only takes more rounds. It fails when
+// streaming stops moving: nothing it waits on changed for STILL rounds and STILL_S seconds (both: a round count alone
+// is a time guess on a slow machine, a wall clock alone on a fast one; x2 with --ci), 'streaming stuck', naming what
+// it waits on; or after `max` rounds that each changed something (streaming that never ends: a job re-queuing
+// itself), 'never went quiet'.
+const STILL = 20, STILL_S = 30;
+// what streaming has done and has left: any change is progress (World.waitingOn, the late shows, the layout's chunks
+// and the city's near jobs (tall groups, low tiles) queued, in a worker or waiting to be applied, World.later, the
+// renderer's geometries, textures and programs). `busy`: those jobs left (none: the near streaming is done). (Not the
+// city's far copies: a long background queue that keeps the skyline topped up, no new objects near the camera.)
+export function streamState(F) {
+  const W = F.world, L = W.layout, c = W.towns?.city, m = sky().renderer.info.memory, n = (v) => (typeof v === 'number' ? v : v?.length ?? v?.size ?? (v ? 1 : 0));
+  const jobs = { ...(L ? { 'layout.queue': n(L.queue), 'layout.busy': L.busy || 0, 'layout.loading': L.loading || 0, 'layout.done': n(L.done) } : {}),
+    ...(c ? { 'city.tallQ': n(c.tallQ), 'city.tallJob': n(c.tallJob), 'city.tallArr': n(c.tallArr), 'city.lowArr': n(c.lowArr), 'city.queue': n(c.queue), 'city.cwTiles': n(c.cwTiles) } : {}) };
+  const busy = Object.entries(jobs).filter(([, v]) => v > 0).map(([k, v]) => `${k} ${v}`).join(', ') || null;
+  return { why: W.waitingOn?.() ?? (W.loaded?.() === false ? 'world' : null), busy, late: window.__lateShows || 0, drawn: L?.drawn?.size ?? null,
+    later: W.later?.length || 0, geo: m.geometries, tex: m.textures, progs: sky().renderer.info.programs?.length ?? 0 };
+}
+export async function settle({ quiet = 2, max = 400, chunk = 0.5 } = {}) {
   const S = sky(), F = S.F; if (!F) throw new Error('settle: no flight');
   const ac = F.ac, x = ac.x.clone(), q = ac.q.clone(), pin = () => { ac.x.copy(x); ac.q.copy(q); ac.v.set(0, 0, 0); ac.w?.set?.(0, 0, 0); };
   F.world.finishLater?.(); // (what the game builds after the start (World.later, today's road tiles): done first, as a few seconds into a flight)
   F.world.towns?.city?.tallFlush?.(); // (and the tall groups it queued for the city worker meanwhile: realCity.js tallLater)
-  const c0 = counters(); let calm = 0, rounds = 0;
+  const c0 = counters(); const held = {}; let calm = 0, rounds = 0, moved = 0, still = 0, tStill = performance.now(), st = streamState(F), last = JSON.stringify(st);
+  const tell = () => `waiting on ${st.why || st.busy || 'late shows to stop'}; ${since(c0).late} late shows; ${rounds} rounds; state ${last}`;
   while (calm < quiet) {
-    if (++rounds > max) throw new Error(`streaming never went quiet: ${max} rounds, ${since(c0).late} late shows`);
+    ++rounds;
     const late = window.__lateShows || 0;
     for (let i = Math.max(1, Math.round(chunk * 60)); i > 0 && S.F === F; i--) { pin(); advance(1 / 60); }
     pin(); await frames(1, { what: `streaming to go quiet (round ${rounds})` });
     if (S.F !== F) throw new Error('settle: the flight ended');
-    calm = (window.__lateShows || 0) === late && F.world.loaded?.() !== false ? calm + 1 : 0;
+    st = streamState(F); const now = JSON.stringify(st);
+    calm = !st.why && !st.busy && (window.__lateShows || 0) === late ? calm + 1 : 0;
+    if (!calm) { const k = st.why || (st.busy || '').replace(/ \d+/g, '') || 'late'; held[k] = (held[k] || 0) + 1; }
+    if (now !== last) { last = now; still = 0; tStill = performance.now(); if (++moved > max) throw new Error(`streaming never went quiet: ${max} rounds each changed something; ${tell()}`); }
+    else if (!calm && ++still >= STILL && performance.now() - tStill > STILL_S * SCALE * 1000) throw new Error(`streaming stuck: nothing it waits on moved in ${still} rounds (${((performance.now() - tStill) / 1000).toFixed(0)} s); ${tell()}`);
   }
   pin();
   const d = since(c0);
-  return { rounds, frames: d.drawn, late: d.late };
+  return { rounds, frames: d.drawn, late: d.late, stepped: d.stepped, held };
 }
 
 // ---------- reporting (read by jobs.py from the console) ----------

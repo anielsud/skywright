@@ -45,7 +45,7 @@ export async function inHangar() {
   if (V.builds !== b0) fails.push(`a held Move step made the vehicle's records again (${V.builds - b0} builds)`);
   if (!(V.uploads > up0)) fails.push('a held Move step sent no part table');
   out.held = { builds: V.builds - b0, tableUploads: V.uploads - up0 };
-  h.holding = false; await new Promise((r) => setTimeout(r, 500)); await settle(); /* (the release's rebuild starts 200 ms after it: hangar.js fullLater) */
+  h.holding = false; for (const t0 = performance.now(); !h.job && V.builds === b0; await frames(1)) if (performance.now() - t0 > 60000) { fails.push('the release started no rebuild in 60 s'); break; } await settle(); /* (the release's rebuild starts 200 ms after it, hangar.js fullLater: waited on, not slept for) */
   if (V.builds === b0) fails.push('the release\'s rebuild drew no new batches');
   // paint, place a part on the vehicle (a tap at the screen's centre), remove it
   const b1 = V.builds; h.sel = 0; h.paint(0x2e7d32); await settle();

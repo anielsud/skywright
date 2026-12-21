@@ -9,7 +9,10 @@
 //                      to the hangar's (geometries and textures no higher than before it opened)
 //   held move:         a held Move step (hangar.js moveParts, #530) moves the wing's built meshes, no rebuild, nothing
 //                      uploaded; on release one rebuild spread over frames (rebuildSliced) puts the wing where the held
-//                      steps showed it, byte for byte what a full rebuild makes (meshes, solver results); undone after
+//                      steps showed it, byte for byte what a full rebuild makes (meshes, solver results); undone after.
+//                      "Nothing uploaded" counts what the frames drawing the hangar's view upload (viewUploads): not
+//                      the page's other GPU work that can land in the same frames on a slow machine (#717: the frame-rate
+//                      governor's resolution step re-bakes the hangar's lighting, 6 MB of PMREM targets)
 //   audio: every clip decodes   every clip in assets/sfx/index.json decoded (waited on the loader's own flag)
 // (The tunnel's lift curves and forces, every stock vehicle: the Node suite tunnelcheck.)
 import { settle as hangarSettled, sweepStepped, pivotStepped } from '../tunnelcheck.js';
@@ -62,19 +65,21 @@ export async function run(T) {
   });
 }
 
-async function heldMove(T) {
+export async function heldMove(T) {
   const h = T.S.hangar, THREE = T.S.THREE, parts = h.design.parts, i = parts.findIndex((p) => /^w_/.test(p.id));
   if (i < 0) { T.check('the vehicle has a wing to move', false, h.design.name); return; }
   await T.until(() => !!h.objs?.[i], { what: 'the vehicle built', timeout: 60 });
   let info = null; const kinds = [], was = h.onRebuilt; h.onRebuilt = (ms, kind, inf) => { kinds.push(kind); if (inf) info = inf; was(ms, kind, inf); };
-  const up0 = T.S.diag.up.b, p0 = [...parts[i].pos], o0 = h.objs[i], w0 = o0.getWorldPosition(new THREE.Vector3());
+  const p0 = [...parts[i].pos], o0 = h.objs[i], w0 = o0.getWorldPosition(new THREE.Vector3());
+  const U = viewUploads(T.S);
   try {
     h.sel = i; h.holding = true;
     for (let k = 1; k <= 3; k++) { h.setPosVec(p0.map((x, n) => (n === 1 ? x + 0.05 * k : x)), k === 1); await T.frames(1); }
-    const held = [...kinds], w1 = o0.getWorldPosition(new THREE.Vector3()), up = T.S.diag.up.b - up0;
+    U.stop();
+    const held = [...kinds], w1 = o0.getWorldPosition(new THREE.Vector3()), up = U.view, kb = (b) => (b / 1024).toFixed(0);
     T.check('held steps move the meshes, no rebuild', held.length === 3 && held.every((k) => k === 'move'), held.join(','));
     T.check('the wing moved up 15 cm as it was held', Math.abs(w1.y - w0.y - 0.15) < 1e-4 && Math.hypot(w1.x - w0.x, w1.z - w0.z) < 1e-4, `moved ${w1.clone().sub(w0).toArray().map((v) => v.toFixed(4))}`);
-    T.check('nothing uploaded while held', up < 64 * 1024, `${(up / 1024).toFixed(0)} KB`);
+    T.check('nothing uploaded while held', U.views > 0 && up < 64 * 1024, `${kb(up)} KB in ${U.views} view frames${U.other ? `; ${kb(U.other)} KB by other work (${U.what()})` : ''}`);
     const mHeld = o0.matrix.clone(); // (in the vehicle's frame: the rebuild sets it on the floor again)
     h.holding = false;
     await T.until(() => kinds.includes('sliced') && !h.job, { what: 'the sliced rebuild after the release', timeout: 60 });
@@ -89,7 +94,35 @@ async function heldMove(T) {
     T.check('the sliced rebuild matches a full rebuild byte for byte', A.hash === B.hash && A.meshes === B.meshes, `sliced ${A.hash} (${A.meshes} meshes, ${A.mb} MB) vs full ${B.hash} (${B.meshes}, ${B.mb} MB)`);
     T.check("the solver's results match", sA === sB, '');
     return `${held.length} moves, then ${kinds.slice(held.length).join(',')} (sliced over ${frames} frames, longest piece ${info?.slice_max?.toFixed(0)} ms)`;
-  } finally { h.onRebuilt = was; h.holding = false; h.lastRebuild = -1e9; h.undo(); } // (a full rebuild now: none left pending)
+  } finally { U.stop(); h.onRebuilt = was; h.holding = false; h.lastRebuild = -1e9; h.undo(); } // (a full rebuild now: none left pending)
+}
+
+// The GPU uploads (the Diag's count, src/diag.js wrapUploads) made inside the renderer.render calls that draw the
+// hangar's view (its scene through its camera, the shadow maps with it), apart from those made by renders nested in
+// them; and the bytes everything else uploaded meanwhile (the lighting bake's cube faces and PMREM targets, a render
+// target made again after a resize, a part picture), by which renders. A held part can only show in the view: what
+// moving it uploads is in `view`.
+function viewUploads(S) {
+  const r = S.renderer, h = S.hangar, up = S.diag.up, b0 = up.b, stack = [], by = {}, add = (k, b) => { if (b) by[k] = (by[k] || 0) + b; };
+  const render = r.render, ownR = Object.hasOwn(r, 'render'), bake = h.bakeEnv, ownB = Object.hasOwn(h, 'bakeEnv'); let baking = false;
+  let end = null;
+  const U = { view: 0, views: 0, get other() { return (end ?? up.b) - b0 - U.view; },
+    what() { const rest = U.other - Object.values(by).reduce((a, b) => a + b, 0); return Object.entries({ ...by, 'outside any render': rest }).filter(([, b]) => b >= 1024).map(([k, b]) => `${k} ${(b / 1024).toFixed(0)} KB`).join(', '); },
+    stop() {
+      end ??= up.b;
+      if (r.render !== render) { if (ownR) r.render = render; else delete r.render; }
+      if (h.bakeEnv !== bake) { if (ownB) h.bakeEnv = bake; else delete h.bakeEnv; }
+    } };
+  h.bakeEnv = function (...a) { const b1 = up.b; baking = true; try { return bake.apply(this, a); } finally { baking = false; add("the hangar's lighting bake (bakeEnv)", up.b - b1); } };
+  r.render = function (scene, cam) {
+    const view = scene === h.scene && cam === h.camera, f = { b: up.b, nested: 0 }; stack.push(f);
+    try { return render.apply(this, arguments); } finally {
+      stack.pop(); const d = up.b - f.b, self = d - f.nested;
+      if (stack.length) stack[stack.length - 1].nested += d;
+      if (view) { U.view += self; U.views++; } else if (!baking) add(`${scene === h.scene ? 'the hangar' : scene?.name || scene?.type || 'a scene'} through ${cam?.type || 'a camera'}`, self);
+    }
+  };
+  return U;
 }
 
 // a hash of what a build made: every mesh's type, place, visibility, geometry (all attributes, bytes) and material

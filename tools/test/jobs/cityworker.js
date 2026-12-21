@@ -18,7 +18,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // between the tile's two steps, registering facade programs in the worker between them, #395)
 // (a lane is held for a job's every round, pool.js: another job can't run on the check's worker between its tile's two steps,
 // #395; the game's tall group and far batch are waited for anyway, so the check's tile isn't kept waiting for a lane)
-async function drain(city) { for (let k = 0; k < 500 && (city.tallJob || city.farBusy) && city.cwL; k++) await sleep(20); }
+// (waited on, not for a fixed 10 s: on a loaded machine the game's job can take longer, and the check's tile sent while
+// it runs is the #395 race; the safety net fails loudly, #717)
+const drain = (T, city) => T.until(() => !((city.tallJob || city.farBusy) && city.cwL), { what: "the game's tall group / far batch in the city worker to finish", timeout: 120 });
 const text = (s) => new TextEncoder().encode(s);
 
 // a built tile, part by part (strings: the first that differs is the detail)
@@ -55,7 +57,7 @@ export async function cityWorkerCheck(T, n = 3) {
       // read NaN off the layout and the worker's, a moment later, its heights)
       const LY = T.F.world.layout, T2 = city.city.hdr.tile / 2 + 40, [cx, cz] = city.tileCentre(t.i, t.j);
       if (LY) await T.until(() => LY.readyIn(cx - T2, cz - T2, cx + T2, cz + T2), { what: `tile ${key}'s layout ground in` });
-      await drain(city);
+      await drain(T, city);
       city.dropLow(t); while (!city.buildLowStep(t, 1e9)); got.set(t, { p: tileParts(city, t) });
       city.dropLow(t);
       city.lowJob(t);

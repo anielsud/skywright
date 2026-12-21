@@ -93,7 +93,7 @@ export async function run(T) {
       T.checks(phaseChecks('scene drawn', scene));
       const events = await eventsFired({ settled: false }); // (just settled; the scene phase streams nothing in)
       T.checks(phaseChecks('every event fired', events));
-      return `settled in ${q.rounds} rounds; ${scene.objects} hidden/culled objects shown`;
+      return `settled in ${q.rounds} rounds (${JSON.stringify(q.held)}); ${scene.objects} hidden/culled objects shown`;
     });
 
     await T.step('Dragonfly: real loop + cockpit views', async () => { const f = await tour(); T.checks(tourChecks(f)); return `${f.views} view(s): ${f.names.join(', ')}`; });
