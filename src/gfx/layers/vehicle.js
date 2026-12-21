@@ -266,14 +266,15 @@ const liveryN = (U) => U.livN?.value ?? 24;
 // the vehicle's livery bucket: the most layers any of its batches' liveries has (0: no livery)
 export function liveryMax(materials) { let n = 0; for (const m of materials) { const { U, f } = harvest(m); if (f.livery && !m.transparent) n = Math.max(n, liveryN(U)); } return n; }
 // the material instance for a three material (a batch's, or an evicted mesh's)
-// livMax: the most livery layers of any batch of the vehicle (liveryMax): every opaque batch of one vehicle shares ONE
-// program, the bucket for that (setup). Not per batch: Filament breaks ties between coplanar surfaces of a vehicle (the
-// Dragonfly's body is two) by material, so two opaque programs in one vehicle changed which surface showed. Left out
-// (the parked aircraft, the boats): the 24-layer program as before.
+// livMax: the most livery layers of any batch of the vehicle (liveryMax): a liveried opaque batch draws with the bucket for
+// that (setup); left out (the parked aircraft, the boats), the 24-layer program as before. An opaque batch with NO livery
+// draws with vehicle_low_l0 whatever the vehicle's bucket (#642 vehicle lean: the same pixels, its program without the
+// livery's 3,569 instructions and 56 reads that it never took). (It was one program per vehicle while Filament's
+// tie-break by material decided the Dragonfly's coplanar body and lining: the lining's polygon offset decides it now.)
 // which of setup's materials a three material is drawn with (V.mats' key), by mode and livMax as makeInstance
 export function pickMat(m, mode, livMax) {
   const { U, f } = harvest(m), blend = !!m.transparent || f.nav, livN = f.livery ? liveryN(U) : 0;
-  const opaque = livMax === undefined ? 'opaque' : !livMax ? 'l0' : livMax <= 8 ? 'l8' : 'opaque';
+  const opaque = !livN && mode !== 'a' ? 'l0' : livMax === undefined ? 'opaque' : !livMax ? 'l0' : livMax <= 8 ? 'l8' : 'opaque';
   const add = blend && m.blending === THREE.AdditiveBlending && !livN;
   return add ? 'addL0' : blend ? (livN ? 'blend' : 'blendL0') : mode === 'clip' ? (livN ? 'clip' : 'clipL0') : mode === 'a' ? 'a' : livN > (livMax ?? 24) ? 'opaque' : opaque;
 }

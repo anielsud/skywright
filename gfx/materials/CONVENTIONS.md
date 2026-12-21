@@ -642,6 +642,105 @@ is >= 0.4, else the wall texels' own colour and tint), with the program before's
 glass pane's rim, a room's edge with a quarter of its light); the last level is the plain average, so trilinear filtering
 into it is the far blend's ramp. A texture's content is free on the tablet: fix a picture there before the program.
 
+## A cheap vehicle program on the Adreno 619 (#642 vehicle lean)
+
+The player's vehicle is always on screen (chase camera) and fills it in the hangar, the tunnel and the cockpit. On the
+tablet, hiding it saved 6.3-7.6 ms of a 45-50 ms frame. Its opaque program at Low, `vehicle_low_l8`, is 6,308 SPIR-V
+fragment instructions with 64 texture reads, **none unconditional**: every read sits behind a feature flag or a livery
+layer test, so on this GPU the cost is the structure, not the work a pixel does.
+
+**`vehicle_low_l8` taken apart** (`gfx/test/materials/tools/vehicle_takeapart.py`: each block compiled out alone, the
+difference against the whole output; fragment instructions / reads / branches). Usage: `tools/gfx/vehicle_census.py` over
+the 22 stock vehicles in the hangar (Classic, every mesh by itself):
+
+| Block | Instr | Reads | Branches | Who uses it (22 stock vehicles) |
+|---|---|---|---|---|
+| the livery, 8 written-out layers (= `_l0` against `_l8`) | 3,569 | 56 | 289 | 17 vehicles with 4-8 layers; but a skin's mask holds 1-6 of them (2-3 on aircraft, 4 and 6 on the bikes' one merged skin), and the layers whose edge crosses a skin's triangles are 0-3 (0 on a third of the liveried skins) |
+| one layer (8 -> 7) | 442 | 7 | 36 | each layer: 6 `texelFetch` of its row + 1 `textureGrad` of the art |
+| of the 8 layers: stripes / bands | 304 | 0 | 16 | every livery (50 of the 99 stock layers) |
+| checkers | 296 | 0 | 24 | 6 liveries, 9 layers (Tempest, Twin Pod, Centipede, Dragonfly, Hornet, Rocket) |
+| flames | 776 | 0 | 32 | 2 (Firecracker, Dune Buggy) |
+| decals (names, numbers, art) | 1,531 | 8 | 160 | 16 liveries, 38 layers; the art atlas is 1024 x 256-1024 |
+| the relief (cockpit tub, seats, boats' deck, vinyl, carpet) | 1,485 | 0 | 16 | cockpit and boat interior parts only, never a skin |
+| grime and dust (the skin's noise, world space) | 252 | 0 | 1 | every skin (uGrime 0.32, ground vehicles 0.75) |
+| envLite (the sky in the paint) | 155 | 0 | 4 | every lit part |
+| clearcoat | 94 | 0 | 1 | skins and most paint (52 of the Kestrel's 199 meshes) |
+| heat glow (sonic) | 91 | 0 | 2 | flight only, past Mach 1 |
+| nav lights' own colour | 87 | 0 | 4 | their own blended batch |
+| sheen | 79 | 0 | 4 | upholstery (5 Kestrel meshes) |
+| roughness + metalness maps | 70 | 2 | 6 | skins (the panel map), instruments |
+| bump map | 69 | 3 | 3 | skins: the panel map again (three reads it 3 times for the slope) |
+| AO (the skin's panel map) | 55 | 1 | 4 | skins |
+| cabin light | 47 | 0 | 4 | interiors |
+| base map / emissive map + display tint | 43 / 43 | 1 / 1 | 4 / 4 | instrument panels, a few decals |
+| sun GGX / geometry roughness | 33 / 32 | 0 | 0 | every lit part |
+| the rest: lighting core, fog, tone map, flags | ~100 | 0 | - | - |
+
+The skin's AO, roughness and bump maps are **one texture** (the 1024 x 1024 panel map), read five times. What follows:
+57% of the program and 56 of its 64 reads are the livery, and every opaque batch of a liveried vehicle drew with it,
+the plain wings and the interior included. **Adopted in #642 vehicle lean** (`src/gfx/layers/vehicle.js` makeInstance): an
+opaque batch with no livery draws with `vehicle_low_l0` (2,739 / 8), whatever the vehicle's bucket: the same pixels (the
+22-vehicle sweep, New before / after, no view's difference to Classic up by more than 0.8 / 255 mean: animation noise).
+
+**The lean family** (`gfx/materials/vehicle_lean.mat`, `include/vehicle_lean.glsl`; bench candidates, no game program yet).
+The lighting is three's physical model at Low with the albedo factored out, `lit = albedo * A + S`, exact at any metalness
+(the specular colour `mix(0.04, albedo, metal)` is linear in the albedo), so it runs per vertex or per pixel unchanged:
+
+| Output | What it is | Frag instr | Reads (uncond.) | Branches | Vertex |
+|---|---|---|---|---|---|
+| `vehicle_low_l8` (the game's, liveried) | - | 6,308 | 64 (0) | 346 | 429 |
+| `vehicle_low_l0` (the game's, no livery) | - | 2,739 | 8 (0) | 57 | 429 |
+| `vehicle_low_l1` / `_l2` / `_l4` | today's program holding 1 / 2 / 4 layers | 3,214 / 3,656 / 4,540 | 15 / 22 / 36 | 94 / 130 / 202 | 429 |
+| `vehicle_lean_floor` | FLOOR: paint and light per vertex | 49 | 0 | 0 | 482 |
+| `vehicle_lean_vl` | + clearcoat, all per vertex | 49 | 0 | 0 | 543 |
+| `vehicle_lean_px` | paint per vertex, light per pixel | 239 | 0 | 1 | 326 |
+| `vehicle_lean_cc` | + clearcoat per pixel | 303 | 0 | 1 | 326 |
+| `vehicle_lean_skin` | + the panel map: ONE read, the bump from its screen derivatives | 345 | 1 (1) | 1 | 326 |
+| `vehicle_lean_grime` | + grime and dust: every plain-skin feature | 576 | 1 (1) | 1 | 326 |
+| `vehicle_lean_atlas` | `_cc` with the paint from ONE baked atlas read (livery, decals, panel tint, grime; height in alpha) | 330 | 1 (1) | 1 | 326 |
+| `vehicle_lean_e1` / `_e2` / `_e3` | `_grime` + 1 / 2 / 3 livery slots (the layer rows per vertex): the edge triangles | 1,029 / 1,471 / 1,912 | 8 / 15 / 22 | 35 / 69 / 103 | 326 |
+| `vehicle_lean_glass` | canopy glass: Fresnel alpha, light per pixel (against `vehicle_low_blend_l0`: 2,843 / 9) | 246 | 0 | 1 | 326 |
+
+**Where the paint goes: per vertex, not an atlas.** A livery layer is a function of the vehicle-space position
+(`livPos`), so a triangle no layer edge crosses is one paint colour all over and its corners carry it exactly (CUSTOM0's
+vertex colour, which exists already). Only the triangles a stripe's edge, a decal, a checker or a flame crosses ("edge
+triangles") need the livery per pixel, and only the layers that reach that part. Census (conservative: a triangle called
+plain is one colour for sure): edge triangles are 10-75% of the liveried skins' area (median about 37%: big flat
+triangles under a checker or a decal count whole). A per-vehicle paint atlas (`_atlas`) is the other way to one read, but
+it needs unique surface uvs on every part (the parts have none: lathes, boxes, mirrored copies), a re-bake of every texel
+on each repaint, and its bump-from-alpha showed dashed seams at the bench's 1024 texels; at hangar close-up crispness
+(the Kestrel's name decal is 600 art pixels over 1.5 m: 2.5 mm a pixel; the hangar's close-up is about 4 mm a screen
+pixel) the player's vehicle needs about 2 M texels (2048 x 1024 RGBA8: 8 MB, 11 MB with mips), an AI or another player's
+aircraft 256-512 squared (0.35-1.4 MB). The vertex split costs nothing in memory (the livery's tables and art are already
+uploaded), and a repaint is a CPU pass over the skin's vertices (layers x vertices: well under the 0.9 s "paint until it
+shows" of #703; to measure).
+
+**The rule for a vehicle (and any part with a painted pattern):**
+1. Compose what is constant over a triangle on the build side (the paint colour of a livery region, the vertex colour,
+   the part's colour) and pass it per vertex; draw those triangles with a program holding no pattern code.
+2. Put the triangles a pattern edge crosses in their own index range, drawn by a program with only as many pattern
+   slots as that part's layers (`_e1`-`_e3`), the layer rows per vertex (one float: 5-bit rows), never a dormant loop.
+3. Read a texture once: the skin's panel map holds AO, roughness and the height; the bump's slope from `dFdx` / `dFdy`
+   of the one read, not three taps.
+4. Keep the specular per pixel where a curved surface fills the screen (the hangar, the cockpit); per vertex (`_vl`,
+   49 instructions) where the triangles are a pixel or less (the chase camera: #707's LOD) - the bench's one-triangle
+   method extends four corners over the screen, so its `_floor` / `_vl` pictures are not what those programs draw on
+   real triangles.
+5. Keep the rare features (relief, cabin light, sheen, heat, emissive maps) on the parts that have them, in their own
+   outputs (today `vehicle_low_l0`): one pixel, one path.
+
+Pictures on the bench (this Mac; against the game's output for the same sample, mean absolute difference / 255): `_e3`
+1.2 (the whole livery of the sample: the number decal is its third mask layer), `_e2` 4.4 and `_e1` 8.0 (the layers left
+out), `_atlas` 5.7 (the bake's 1024 texels: the panel seams' bump from the baked height's derivatives shows dashed; the grime is
+frozen into the paint, where today's swims through world space as the vehicle moves), `_cc` / `_grime` on an unliveried skin, a
+plain or a metal part 0 (the same picture; `_cc` without the panel map 15), `_glass` 0.07; `vehicle_low_l1` / `_l2` 6.9 / 3.2
+(today's program holding the first k layers: a part's own layers need a per-part remap of the rows to use them). `_floor` and
+`_vl` light the four screen corners and interpolate (Gouraud over the whole screen): their pictures are not what they draw on
+real triangles. Classic's samples are its hangar program (PMREM envMap, the sun's shadow map: the hangar draws them at every
+tier), so Classic's pictures and timings here are the hangar's, not flight's.
+
+Tablet: pending (`serve.py --bench vehicle`, about 6 minutes; 215 s on this Mac).
+
 ## Variants
 
 Compile-time only. A source's `#if FLAG` switches are listed per output in `materials.json`. The bake script passes
@@ -698,7 +797,7 @@ Custom values in vec4 slots at Low / Medium+ (survey for #642). Problem notes ar
 | burnt cavities | 5 / 6 | at the limit with fog at Low; count before porting |
 | clouds | 6 | **done at Low** (`cloud_low`, #642 P5b): 4 variables + uv0 / uv1 (vUv, vRot) + world position (vWP), vNear in vFT.w: no per-pixel cost. Decks (`deck_low`): none (per-pixel fog, as the game) |
 | particles | 3 | fits |
-| plane skin chain | up to about 8 | **done at Low** (`vehicle_low`, #642 P6 / P6b): 5 variables + uv0 / uv1, the parts' poses in a part table; sheen, the boats' relief and the gear struts' clip plane (`vehicle_low_clip`, only the clipped struts) in P6b |
+| plane skin chain | up to about 8 | **done at Low** (`vehicle_low`, #642 P6 / P6b): 5 variables + uv0 / uv1, the parts' poses in a part table; sheen, the boats' relief and the gear struts' clip plane (`vehicle_low_clip`, only the clipped struts) in P6b. Lean family benched (`vehicle_lean`, #642 vehicle lean: "A cheap vehicle program" above) |
 | water | 1 | **done at Low** (`water_low` and its shore / vdepth / reef outputs, #642 P5b): 1 variable (the unlifted world position + depth); fog per pixel, as the game's Low water. Rain, snow (`precip_low`), streams (`stream_low`), waterfalls (`fall_low`): 2-3 |
 | sky (Low dome, table bake) | 2 / - | **done at Low** (`sky_low`: 2 variables; `sky_lut`: none); the view from space (#642 world rest): `sky_low_space` (SKY_SPACE: the planet below the horizon, 6 reads, swapped in above 5 km only) and the sea of cloud `cloudsea_low` (4 reads, the light and fog per vertex). Medium+ dome not ported; the table's ground-map rows not baked |
 

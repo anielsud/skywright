@@ -1,0 +1,266 @@
+// vehicle_lean.mat: purpose-built lean vehicle programs for Low on the Adreno 619 (#642 vehicle lean). NOT a conversion:
+// the same picture in kind as vehicle_low (paint, livery, metal and lacquer, the sky in the paint), not pixel for pixel.
+// Bench candidates only (serve.py --bench vehicle); no game program uses them yet.
+//
+// Design (CONVENTIONS.md "A cheap vehicle program"): the livery, decals, vertex colours and the part's colour are
+// composed ONCE on the build side, not per pixel:
+//   - per vertex (the paint bake): a triangle no livery edge crosses is one paint colour all over, so its corners carry
+//     it (CUSTOM0.rgb). Those triangles draw with a program that has no livery code at all;
+//   - the other triangles ("edge" triangles: a stripe's edge, a decal, a checker, a flame crosses them) draw with
+//     `_e1` / `_e2` / `_e3`: the paint per vertex plus only as many livery slots as the part's layers, each slot the
+//     game's layer evaluation for the layer row its vertices name (CUSTOM2.w, three 5-bit rows);
+//   - or (`_atlas`) the paint read from a per-vehicle baked atlas (one unconditional read, uv0), grime baked into its
+//     alpha: the alternative that needs unique surface uvs on every part.
+// Lighting: vehicleLight (include/vehicle_lean.glsl), three's physical model at Low with the albedo factored out
+// (lit = albedo * A + S, exact at any metalness): per vertex (`_vl*`: A, S interpolated; the triangles of a chase-camera
+// vehicle are about a pixel, so Gouraud is per-pixel there) or per pixel.
+//
+// Outputs (materials.json; static counts in CONVENTIONS.md):
+//   vehicle_lean_floor    FLOOR: paint per vertex, lighting per vertex, no clearcoat
+//   vehicle_lean_vl       paint per vertex, lighting + clearcoat per vertex                    (LEAN_VL, LEAN_CC)
+//   vehicle_lean_px       paint per vertex, lighting per pixel, no clearcoat
+//   vehicle_lean_cc       paint per vertex, lighting + clearcoat per pixel                    (LEAN_CC)
+//   vehicle_lean_skin     _cc + the skin's panel map: ONE read (AO, seams, roughness, bare patches), bump from its
+//                         screen derivatives                                                   (LEAN_CC, LEAN_SKIN)
+//   vehicle_lean_grime    _skin + the skin's grime and dust noise per pixel: every plain-skin feature (+ LEAN_GRIME)
+//   vehicle_lean_atlas    _cc with the paint from ONE atlas read: livery, decals, panel tint and grime baked, the
+//                         height in alpha (the bump)                                           (LEAN_CC, LEAN_ATLAS)
+//   vehicle_lean_e1/e2/e3 _grime + 1, 2, 3 livery slots per pixel: the edge triangles           (+ LEAN_EDGE)
+//   vehicle_lean_glass    canopy glass, blended: tint per vertex, Fresnel alpha, light per pixel (LEAN_GLASS)
+//
+// VERTEX ATTRIBUTES (bench: gfx/test/bench_pixels.js OWNED.vlean)
+//   POSITION FLOAT3, TANGENTS SHORT4 (the normal's quaternion), UV0 FLOAT2 (the atlas uv, LEAN_ATLAS), UV1 FLOAT2 (the
+//   skin's uv, scaled by the part's size as vehicle_low's skinUv, LEAN_SKIN)
+//   CUSTOM0 FLOAT4  the baked paint (linear rgb: diffuse x vertex colour x the livery where no edge crosses), part index
+//   CUSTOM1 FLOAT4  roughness, metalness, clearcoat, grime k (the skin's uGrime; 0: none) or, on glass, its opacity
+//   CUSTOM2 FLOAT4  livPos xyz (vehicle space, LEAN_EDGE), w the slots' layer rows r0 + 32 r1 + 1024 r2
+// VARIABLES (5): vFogA, vFogB (fog; vFogB.zw: the clearcoat roughness, unused), vPaint (paint, roughness),
+//   vMat (metal, clearcoat, grime, opacity) or with LEAN_VL the light's A, vPos (livPos, rows) or with LEAN_VL S
+// PARAMETERS: parts (VEH_PARTS table, as vehicle_low), paint (LEAN_ATLAS), skin (LEAN_SKIN: the skin's panel map),
+//   livData / livArt / liv (LEAN_EDGE: the livery's tables as vehicle_low binds them), emissive, coat (x the clearcoat
+//   roughness, y the bump scale, z the AO intensity)
+
+material {
+    name : vehicle_lean,
+    shadingModel : unlit,
+    culling : back,
+    depthWrite : ${VEH_DEPTHWRITE},
+    depthCulling : true,
+    doubleSided : true,
+    blending : ${VEH_BLENDING},
+    postLightingBlending : opaque,
+    vertexDomain : object,
+    flipUV : false,
+    requires : [ tangents, uv0, uv1, custom0, custom1, custom2 ],
+    variables : [
+        { name : vFogA, precision : high },
+        { name : vFogB, precision : high },
+        { name : vPaint, precision : high },
+        { name : vMat, precision : high },
+        { name : vPos, precision : high }
+    ],
+    parameters : [
+        { type : sampler2d, name : parts, format : float, precision : high },
+        { type : sampler2d, name : paint, format : float, precision : high },
+        { type : sampler2d, name : skin, format : float, precision : high },
+        { type : sampler2d, name : livData, format : float, precision : high },
+        { type : sampler2d, name : livArt, format : float, precision : high },
+        { type : float4, name : liv, precision : high },
+        { type : float3, name : emissive, precision : high },
+        { type : float4, name : coat, precision : high },
+        ${SG_GLOBALS_PARAM}
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+#define SG_GLOBALS 1
+#include "include/datatex.glsl"
+#include "include/fog_vertex.glsl"
+#if LEAN_VL
+#include "include/vehicle_lean.glsl"
+#endif
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec3 transformed = getPosition().xyz;
+        vec4 c0 = getCustom0(), c1 = getCustom1(), c2 = getCustom2();
+        vec3 objectNormal;
+        toTangentFrame(mesh_tangents, objectNormal);
+        int pi = int(c0.w + 0.5);
+        highp mat4 pm = mat4(recordFetch(materialParams_parts, pi, 4, 0), recordFetch(materialParams_parts, pi, 4, 1),
+                             recordFetch(materialParams_parts, pi, 4, 2), recordFetch(materialParams_parts, pi, 4, 3));
+        mat3 bm = mat3(pm);
+        vec3 n = bm * (objectNormal / max(vec3(dot(bm[0], bm[0]), dot(bm[1], bm[1]), dot(bm[2], bm[2])), vec3(1e-12)));
+        material.worldNormal = normalize(getWorldFromModelNormalMatrix() * n);
+        highp vec3 pr = (pm * vec4(transformed, 1.0)).xyz;
+        material.worldPosition = mulMat4x4Float3(getWorldFromModelMatrix(), pr);
+        highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
+        highp vec3 camU = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
+        highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
+        vec3 fogT, fogI;
+        fogVertex(wpU, camU, viewZ, fogT, fogI);
+        material.vFogA = vec4(fogT, fogI.r);
+        material.vFogB = vec4(fogI.gb, materialParams.coat.x, 0.0);
+        material.vPaint = vec4(c0.rgb, c1.x);
+#if LEAN_VL
+        vec3 N = material.worldNormal, V = normalize(getWorldCameraPosition() - material.worldPosition.xyz), A, S;
+        vehicleLight(N, V, c1.x, c1.y, c1.z, materialParams.coat.x, 0.0, 1.0, A, S);
+        material.vMat = vec4(A, 0.0);
+        material.vPos = vec4(S, 0.0);
+#else
+        material.vMat = c1.yzww;
+        material.vPos = c2;
+#endif
+    }
+}
+
+fragment {
+#define SG_GLOBALS 1
+    precision highp float;
+    precision highp int;
+#include "include/output.glsl"
+#if !LEAN_VL
+#include "include/vehicle_lean.glsl"
+#endif
+
+#if LEAN_GRIME
+    float gH(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+    float gN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(gH(i), gH(i + vec3(1,0,0)), f.x), mix(gH(i + vec3(0,1,0)), gH(i + vec3(1,1,0)), f.x), f.y),
+                   mix(mix(gH(i + vec3(0,0,1)), gH(i + vec3(1,0,1)), f.x), mix(gH(i + vec3(0,1,1)), gH(i + vec3(1,1,1)), f.x), f.y), f.z); }
+#endif
+
+#if LEAN_EDGE > 0
+    /* one livery slot: vehicle_low's livLayer (liveries.js LIV_GLSL) for the layer row the triangle names, no mask test */
+    float livHash(float n) { return fract(sin(n * 91.345 + 7.13) * 43758.5453); }
+    vec2 artUv(vec2 t) { return materialParams.liv.y > 0.5 ? vec2(t.x, 1.0 - t.y) : t; }
+    void livSlot(int i, vec3 P, vec3 dpx, vec3 dpy, vec3 N, float px, inout vec3 col, inout vec3 glow) {
+        vec4 t0 = texelFetch(materialParams_livData, ivec2(0, i), 0), t1 = texelFetch(materialParams_livData, ivec2(1, i), 0), A = texelFetch(materialParams_livData, ivec2(2, i), 0), B = texelFetch(materialParams_livData, ivec2(3, i), 0);
+        vec3 bmin = texelFetch(materialParams_livData, ivec2(4, i), 0).xyz, bmax = texelFetch(materialParams_livData, ivec2(5, i), 0).xyz;
+        int type = int(t0.x + 0.5), fl = int(t0.y + 0.5), proj = int(t0.z + 0.5);
+        vec3 Q = (fl & 1) != 0 ? vec3(abs(P.x), P.y, P.z) : P;
+        if (any(lessThan(Q, bmin)) || any(greaterThan(Q, bmax))) return;
+        vec3 c = t1.rgb; float a = 0.0;
+        vec2 uv = proj == 0 ? Q.zy : proj == 1 ? Q.xz : Q.xy;
+        if (type == 1) {
+            float g = length(A.xyz), v = dot(Q, A.xyz) + A.w + t0.w * sin(Q.z * t0.z), w = px * g + B.w;
+            if (B.z > 0.0) v = mod(v, B.z);
+            a = smoothstep(B.x - w, B.x + w, v) * (1.0 - smoothstep(B.y - w, B.y + w, v));
+        } else if (type == 2) {
+            if (proj == 3) uv = vec2(Q.z, atan(Q.x, Q.y - B.w) * A.w);
+            vec2 cell = floor((uv - A.yz) / A.x);
+            c = mod(cell.x + cell.y, 2.0) < 0.5 ? t1.rgb : B.rgb; a = 1.0;
+        } else if (type == 3) {
+            float u = (Q.z - A.x) / A.y, v = proj == 0 ? (Q.y - A.z) / A.w : Q.x / A.w;
+            if (u > -0.02 && u < 1.0 && abs(v) < 1.15) {
+                float n = B.x, f = (v * 0.5 + 0.5) * n + 0.18 * sin(u * 7.0 + v * 2.0) * u, k = floor(f), fr = fract(f) - 0.5;
+                float L = 0.45 + 0.55 * livHash(k + B.y), t = u / L;
+                float wdt = 0.55 * pow(max(0.0, 1.0 - t), 0.65) * (0.8 + 0.4 * smoothstep(0.0, 0.25, u)) + 0.25 * (1.0 - smoothstep(0.0, 0.18, u));
+                float tongueW = 2.0 * A.w / n, e = px / tongueW, d = wdt - abs(fr);
+                float rim = 0.045 / tongueW;
+                a = smoothstep(-e, e, d) * smoothstep(1.15, 1.0, abs(v));
+                vec3 hot = mix(vec3(1.0, 0.86, 0.12), vec3(1.0, 0.42, 0.02), smoothstep(0.05, 0.55, t));
+                hot = mix(hot, vec3(0.86, 0.06, 0.02), smoothstep(0.5, 0.95, t));
+                c = mix(c, hot, smoothstep(rim - e, rim + e, d));
+            }
+        } else if (type == 4) {
+            float face = abs(proj == 0 ? N.x : proj == 1 ? N.y : N.z);
+            vec2 p = proj == 1 ? vec2(Q.x, -Q.z) : proj == 2 ? vec2(-Q.x, Q.y) : uv;
+            vec2 ctr = proj == 1 ? vec2(A.x, -A.y) : proj == 2 ? vec2(-A.x, A.y) : A.xy;
+            vec2 d = (p - ctr) / A.zw + 0.5;
+            if (face > 0.15 && all(greaterThan(d, vec2(0.0))) && all(lessThan(d, vec2(1.0)))) {
+                bool flip = (fl & 2) != 0 && (proj == 0 ? N.x > 0.0 : P.x > 0.0);
+                if (flip) d.x = 1.0 - d.x;
+                vec2 sz = B.zw - B.xy, tu = B.xy + d * sz;
+                vec2 gx = (proj == 0 ? dpx.zy : proj == 1 ? vec2(dpx.x, -dpx.z) : vec2(-dpx.x, dpx.y)) / A.zw * sz;
+                vec2 gy = (proj == 0 ? dpy.zy : proj == 1 ? vec2(dpy.x, -dpy.z) : vec2(-dpy.x, dpy.y)) / A.zw * sz;
+                if (flip) { gx.x = -gx.x; gy.x = -gy.x; }
+                if (materialParams.liv.y > 0.5) { gx.y = -gx.y; gy.y = -gy.y; }
+                vec4 tx = textureGrad(materialParams_livArt, artUv(tu), gx, gy);
+                c = tx.rgb; a = tx.a * smoothstep(0.15, 0.35, face);
+                glow += c * a * t0.w;
+            }
+        }
+        col = mix(col, c, clamp(a * t1.a, 0.0, 1.0));
+    }
+#endif
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec3 fogT = variable_vFogA.rgb, fogI = vec3(variable_vFogA.w, variable_vFogB.xy);
+        vec3 albedo = variable_vPaint.rgb, glow = vec3(0.0);
+#if LEAN_VL
+        vec3 A = variable_vMat.rgb, S = variable_vPos.rgb;
+#else
+        highp vec3 wp = getWorldPosition();
+        vec3 V = normalize(getWorldCameraPosition() - wp);
+        vec3 N = normalize(vertex_worldNormal);
+        if (!gl_FrontFacing) N = -N;
+        float rough = variable_vPaint.w, metal = variable_vMat.x, cc = variable_vMat.y;
+        vec3 nView = mat3(getViewFromWorldMatrix()) * N, dxy = max(abs(dFdx(nView)), abs(dFdy(nView)));
+        float ao = 1.0, skinR = 1.0, bumpH = 0.0;
+#if LEAN_ATLAS
+        /* the baked paint: livery, decals, vertex colours, the skin's panel tint and the grime composed per vehicle; alpha the
+           skin's height (its panel seams: the bump below) */
+        vec4 pt = texture(materialParams_paint, getUV0());
+        albedo = pt.rgb; bumpH = pt.a;
+#endif
+#if LEAN_SKIN
+        /* the skin's panel map (planeMaterials.js skin: AO and seams in r, roughness in g, the bare-metal patches in b; one read
+           where vehicle_low reads it five times: aoMap, roughnessMap and three bumpMap taps) */
+        vec3 sk = texture(materialParams_skin, getUV1()).rgb;
+        skinR = sk.r; bumpH = sk.r;
+        albedo *= mix(1.0, sk.r, 0.4);
+        albedo = mix(albedo, vec3(0.58, 0.6, 0.62), sk.b * 0.55);
+        rough *= sk.g;
+        ao = (sk.r - 1.0) * materialParams.coat.z + 1.0;
+#endif
+#if LEAN_ATLAS || LEAN_SKIN
+        {   /* three's bump (perturbNormalArb) from the height's screen derivatives, not two more taps */
+            float h = materialParams.coat.y * bumpH;
+            vec2 dH = vec2(dFdx(h), dFdy(h));
+            vec3 sX = normalize(dFdx(wp)), sY = normalize(dFdy(wp)), R1 = cross(sY, N), R2 = cross(N, sX);
+            float det = dot(sX, R1);
+            N = normalize(abs(det) * N - sign(det) * (dH.x * R1 + dH.y * R2));
+        }
+#endif
+#if LEAN_EDGE > 0
+        {
+            vec3 P = variable_vPos.xyz, dpx = dFdx(P), dpy = dFdy(P), Ng = normalize(cross(dpx, dpy));
+            float px = max(length(dpx), length(dpy)) + 1e-5, rows = variable_vPos.w + 0.5;
+            livSlot(int(mod(rows, 32.0)), P, dpx, dpy, Ng, px, albedo, glow);
+#if LEAN_EDGE > 1
+            livSlot(int(mod(floor(rows / 32.0), 32.0)), P, dpx, dpy, Ng, px, albedo, glow);
+#endif
+#if LEAN_EDGE > 2
+            livSlot(int(floor(rows / 1024.0)), P, dpx, dpy, Ng, px, albedo, glow);
+#endif
+        }
+#endif
+#if LEAN_GRIME
+        {   /* planeMaterials.js skin grime and dust (the seams from the skin's read, LEAN_SKIN), in the game's world */
+            highp vec3 G = getUserWorldPosition();
+            float gk = variable_vMat.z;
+            float streak = gN(vec3(G.x * 26.0, G.y * 1.1, G.z * 26.0)) * (0.6 + 0.4 * gN(G * 7.0));
+            float grime = clamp(smoothstep(0.1, -0.8, N.y) * 0.65 + smoothstep(0.55, 0.9, streak) * 0.3 * (1.0 - abs(N.y)) + (1.0 - skinR) * 1.6, 0.0, 1.0) * gk;
+            albedo = mix(albedo, albedo * vec3(0.62, 0.55, 0.46) + vec3(0.035, 0.028, 0.02), grime);
+            float dust = smoothstep(0.45, 0.95, N.y) * (0.35 + 0.65 * smoothstep(0.35, 0.8, gN(G * 45.0))) * gk * 0.32;
+            albedo = mix(albedo, vec3(0.6, 0.54, 0.45), dust); grime = max(grime, dust);
+            rough = mix(rough, 0.82, grime); cc *= 1.0 - grime * 0.85;
+        }
+#endif
+        vec3 A, S;
+        vehicleLight(N, V, rough, metal, cc, variable_vFogB.z, max(max(dxy.x, dxy.y), dxy.z), ao, A, S);
+#endif
+        vec3 lit = albedo * A + S + materialParams.emissive + glow;
+#if LEAN_GLASS
+        /* canopy glass (planeMaterials.js canopy): the Fresnel alpha, the diffuse share by it, premultiplied */
+        float fres = pow(1.0 - clamp(abs(dot(V, N)), 0.0, 1.0), 4.0);
+        float ga = mix(variable_vMat.w, 0.9, fres);
+        vec3 pre = srgbEncode(acesFilmic(albedo * A * ga + S));
+        material.baseColor = vec4(mix(pre, pre * fogT + fogI, ga), ga);
+#else
+        material.baseColor = finishColor(lit, fogT, fogI);
+#endif
+    }
+}

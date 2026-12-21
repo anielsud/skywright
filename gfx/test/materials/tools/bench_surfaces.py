@@ -21,6 +21,11 @@ The hangar (#642 hangar pixel cost): its own snapshot (export_slice.py --hangar)
 
   python3 gfx/test/materials/export_slice.py --hangar --port 9260        (snapshot/hangar.json, about 30 s)
   python3 gfx/test/materials/tools/bench_surfaces.py --pose hangar       (-> snapshot/bench_hangar.json)
+
+The player's vehicle (#642 vehicle lean): its own snapshot (export_slice.py --vehicle Kestrel), SURFACES_VEHICLE:
+
+  python3 gfx/test/materials/export_slice.py --vehicle Kestrel --port 9262   (snapshot/vehicle.json, about 40 s)
+  python3 gfx/test/materials/tools/bench_surfaces.py --pose vehicle         (-> snapshot/bench_vehicle.json)
 """
 import argparse, gzip, json, math, os, struct
 import numpy as np
@@ -54,6 +59,87 @@ SURFACES_HANGAR = [
     {'name': 'hangar_wall', 'label': 'hangar wall cladding (env_clad: MeshStandardMaterial, vertex colours, map + normalMap + roughnessMap)', 'mesh': 'env_clad', 'family': 'hangar cladding (Low)', 'owned': ['hangar_low'],
      'view': {'kind': 'wall', 'dist': 12, 'yaw': 40, 'pitch': 12, 'eye': 2}, 'vertical': True, 'inside': [49, 41]},
 ]
+
+# the player's vehicle (#642 vehicle lean): its own snapshot (export_slice.py --vehicle Kestrel: the hangar, every mesh of the
+# design drawn by itself, Classic at Low), surfaces picked by the draw's material ('pickVeh' below): a liveried skin where a
+# side decal (the racing number) covers the triangle, a plain one-colour part, an unliveried skin (panel maps), the canopy
+# glass, a metal part. Each also by day ('_d': the street snapshot's sun, sky, fog and envLite laid over the hangar's lights,
+# the hangar's spot off; snapshot/bench_eye.json). Classic's program is the hangar's (envMap and the sun's shadow map: the
+# hangar draws them at every tier), heavier than its flight program at Low.
+VWALL = {'kind': 'face', 'dist': 2.2}
+SURFACES_VEHICLE = [
+    {'name': 'veh_livery', 'label': 'liveried skin: the racing number and the stripes over it (skinLivery2: MeshPhysical, livery, skin maps, clearcoat, grime)', 'pickVeh': 'decal', 'owned': ['vehicle_low_l8'], 'view': VWALL},
+    {'name': 'veh_plain', 'label': 'a plain one-colour part (MeshStandard, no maps: the metal part\'s draw painted red, metalness 0, roughness 0.45; the Kestrel\'s own plain parts are black trim)', 'pickVeh': 'metal', 'set': {'metalness': 0, 'roughness': 0.45, 'diffuse': [0.6, 0.05, 0.03]}, 'owned': ['vehicle_low_l0'], 'view': VWALL},
+    {'name': 'veh_skin', 'label': 'an unliveried skin (MeshPhysical skin: AO / roughness / bump maps, clearcoat, grime)', 'pickVeh': 'skin', 'owned': ['vehicle_low_l0'], 'view': VWALL},
+    {'name': 'veh_glass', 'label': 'the canopy glass (MeshPhysical, transparent, Fresnel alpha)', 'pickVeh': 'glass', 'owned': ['vehicle_low_blend_l0'], 'view': VWALL},
+    {'name': 'veh_metal', 'label': 'a metal part (MeshStandard, metalness 1)', 'pickVeh': 'metal', 'owned': ['vehicle_low_l0'], 'view': VWALL},
+]
+DAY_KEYS = ('directionalLights[0].color', 'hemisphereLights[0].skyColor', 'hemisphereLights[0].groundColor', 'ambientLightColor', 'toneMappingExposure',
+            'fogColor', 'fogNear', 'fogFar', 'fogLite', 'fogSunDir', 'fogSunColor', 'fogBase', 'fogFalloff', 'fogLin', 'fogLA', 'fogLB', 'fogLC', 'fogLP', 'fogLZ', 'fogLExt', 'fogLGlow',
+            'fogLSunH', 'fogLE0', 'fogLF', 'fogLH', 'envLiteK', 'envLiteHz', 'envLiteZen', 'envLiteGnd')
+
+
+def veh_ok(r, bufs, d, kind):
+    """the triangle filter and the draw filter of a vehicle surface"""
+    U, m, tx, fam = d['uniforms'], d['material'], d['textures'], d['family']
+    met = U.get('metalness') if isinstance(U.get('metalness'), (int, float)) else -1
+    if kind == 'decal':
+        if 'livData' not in tx or 'livPos' not in d['vao']: return None
+        t = next(x for x in r['textures'] if x['id'] == tx['livData'])
+        L = np.frombuffer(gzip.decompress(open(os.path.join(SNAP, t['file'] + '.gz'), 'rb').read()), np.float32).reshape(t['h'], 6, 4)
+        mask = int(U.get('livMask', 0)); dec = [L[i] for i in range(t['h']) if mask & (1 << i) and round(L[i][0][0]) == 4 and round(L[i][0][2]) == 0]
+        if not dec: return None
+        nv = int(tris(bufs, d).max()) + 1; LP = np.array([elem(bufs, d['vao']['livPos'], v)[:3] for v in range(nv)])
+        def ok(tt, vs, k):
+            q = LP[vs].mean(0); n = np.cross(LP[vs[1]] - LP[vs[0]], LP[vs[2]] - LP[vs[0]]); nn = np.linalg.norm(n)
+            if nn < 1e-9 or abs(n[0]) < 0.5 * nn: return False
+            for l in dec:
+                Q = np.array([abs(q[0]), q[1], q[2]]) if int(round(l[0][1])) & 1 else q
+                dd = (np.array([Q[2], Q[1]]) - l[2][:2]) / l[2][2:4] + 0.5
+                if (abs(dd - 0.5) < 0.2).all(): return True
+            return False
+        return ok
+    if kind == 'glass': return (lambda tt, vs, k: True) if fam == 'canopy' else None
+    if m['transparent'] or m['type'] == 'MeshBasicMaterial' or 'boneTexture' in tx or 'livData' in tx: return None
+    maps = set(tx) - {'envMap', 'directionalShadowMap[0]'}
+    if kind == 'skin': return (lambda tt, vs, k: True) if "lights_physical_fragment" in fam and 'aoMap' in tx else None
+    if not fam.startswith('physical*') or maps: return None
+    if kind == 'metal': return (lambda tt, vs, k: True) if met >= 0.99 else None
+    return None
+
+
+def vehicle_surfaces(r, bufs):
+    out = []
+    eye = None
+    pe = os.path.join(SNAP, 'bench_eye.json')
+    if os.path.exists(pe):
+        E = json.load(open(pe)); eye = next((s for s in E['surfaces'] if s['name'] == 'facade'), E['surfaces'][0])['uniforms']
+    for S in SURFACES_VEHICLE:
+        best = None
+        for di, d in enumerate(r['draws']):
+            if d['count'] < 3 or not len(tris(bufs, d)): continue
+            ok = veh_ok(r, bufs, d, S['pickVeh'])
+            if not ok: continue
+            b = pick(r, bufs, d, ok, onscreen=False)
+            if b and (best is None or b[0] > best[0][0]): best = (b, di, d)
+        if not best: print(f"{S['name']}: no draw"); continue
+        (area, t, vs, k, world), di, d = best
+        attrs = {name: {'size': len(elem(bufs, b, 0)) if 'constant' not in b else 4, 'constant': 'constant' in b, 'values': [elem(bufs, b, v) for v in vs], 'integer': bool(b.get('integer'))} for name, b in d['vao'].items()}
+        s = {k2: v for k2, v in S.items() if k2 != 'set'}
+        s.update(draw=di, prog=d['prog'], tri=t, screenArea=round(area, 4), side=d['material']['side'], polygonOffset=d['material']['polygonOffset'], uniforms={**d['uniforms'], **S.get('set', {})}, textures=d['textures'],
+                 attrs=attrs, world=world, instanced=False, matrixWorld=r['meshes'][d['mesh']]['matrixWorld'], family=d['family'], gameFamily=d['family'], material=d['material'],
+                 classicBytesPerVertex=sum((0 if 'constant' in b else b['size'] * np.dtype(NP[b['type']]).itemsize) for b in d['vao'].values()))
+        out.append(s)
+        if eye:  # (by day: the street's lights; directions from its view space into this one's)
+            Ve, Vv = mat(eye['viewMatrix']), mat(s['uniforms']['viewMatrix'])
+            turn = lambda v: list((Vv[:3, :3] @ np.linalg.inv(Ve)[:3, :3] @ np.array(v[:3], np.float64)))
+            U = {**s['uniforms'], **{k2: eye[k2] for k2 in DAY_KEYS if k2 in eye}}
+            for k2 in ('directionalLights[0].direction', 'hemisphereLights[0].direction'):
+                if k2 in eye: U[k2] = turn(eye[k2])
+            for k2 in list(U):
+                if k2.startswith(('spotLights[', 'pointLights[')) and k2.endswith('.color'): U[k2] = [0, 0, 0]
+            out.append({**s, 'name': S['name'] + '_d', 'label': S['label'] + ', by day (the street snapshot\'s lights)', 'uniforms': U})
+    return out
 
 
 def load(pose):
@@ -208,8 +294,8 @@ def main(a):
         roads['_bin_rid'] = lambda e: np.frombuffer(rb, np.float32, e['verts'], e['rid'])
         roads['_bin_ix'] = lambda e: np.frombuffer(rb, np.uint32, e['indexCount'], e['index']).reshape(-1, 3)
         roads['_bin_tab'] = lambda e: np.frombuffer(rb, np.float32, e['tex'][0] * e['tex'][1] * 4, e['table']).reshape(e['tex'][1], e['tex'][0], 4)
-    out = []
-    for S in (SURFACES_HANGAR if a.pose == 'hangar' else SURFACES):
+    out = vehicle_surfaces(r, bufs) if a.pose == 'vehicle' else []
+    for S in ([] if a.pose == 'vehicle' else SURFACES_HANGAR if a.pose == 'hangar' else SURFACES):
         if S.get('road') and not roads: print(f"{S['name']}: no road records (run tools/road_records.py)"); continue
         s = surface(r, bufs, roads, S)
         if not s: print(f"{S['name']}: {S.get('mesh') or S['family']} not in the snapshot"); continue
