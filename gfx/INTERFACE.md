@@ -118,7 +118,7 @@ Sizes are payload bytes. `+data` means the bytes follow, padded to 4.
 | 0x0213 | DRAW_RANGE | drawable, index offset, count (0xFFFFFFFF = to the end) | IMPL (500 per frame: `dynamic.html`) |
 | 0x0214 | DRAW_ORDER | drawable, order: bits 0-5 channel·8+priority, bits 16-30 blend order; record flags bit 0 = global blend order (section 7) | IMPL (`order.html`) |
 | 0x0215 | DRAW_LAYERS | drawable, layer bits | IMPL (`order.html`) |
-| 0x0216 | DRAW_BOX | `SgDrawBox` (32): drawable, flags (1 cull, 2 near first, 4 far; 0 = no box), world box min, max; with flag 4 (`SG_BOX_FAR`, needs cull) 36 bytes, + f32 far. Kept until the next; the core culls by it (and past far m of it, horizontally) and sets the priority from the camera's distance to it every frame (section 7) | IMPL (`order.html`) |
+| 0x0216 | DRAW_BOX | `SgDrawBox` (32): drawable, flags (1 cull, 2 near first, 4 far, 8 near; 0 = no box), world box min, max; with flag 4 (`SG_BOX_FAR`, needs cull) 36 bytes, + f32 far; with flag 8 (`SG_BOX_NEAR`, needs cull) 40 bytes, + f32 far (0 without flag 4), f32 near. Kept until the next; the core culls by it (and past far m of it, within near m of it, horizontally) and sets the priority from the camera's distance to it every frame (section 7) | IMPL (`order.html`) |
 | 0x021C | DRAW_PARTS | `SgDrawParts` (16): drawable, count, f32 near, reserved; then count x `SgDrawPart` (32): index offset, count, world box min, max. A ranked drawable's parts (replaced; count 0: none), drawn on their own instead of it while the camera is within `near` m of its box (section 7) | IMPL (`order.html`) |
 | 0x0217 | OCC_CONFIG | `SgOccConfig` (48): flags (1 on), max occluders, max corners, reserved, f64 r, tile size, tile grid x0, z0. The occlusion pass's switch and settings (section 7) | IMPL (`order.html`) |
 | 0x0218 | OCC_BOXES | u32 drawable, u32 count + `SgOccluder[count]` (152 each: f64 centre, ux, uz, hl, hw, hh, r, a, building box[7]; i32 tile i, j; u32 ord, damage key). The drawable's occluders, replacing any it had; they go when it is destroyed | IMPL (`order.html`) |
@@ -412,7 +412,8 @@ keeping every upload in wasm memory, about doubling memory use, so it is not rec
   against view 1's frustum (`SG_BOX_CULL`: outside, it is treated exactly as hidden, out of the scene and not counted,
   while its `VISIBILITY` state is kept); with `SG_BOX_FAR` also while the camera's horizontal (x, z) distance to the box is over the record's `far`
   (#642 road structures: a road tile's meshes within roads.js D, its lamp posts within POLE_D, as roads.js update did in
-  JavaScript each time the camera moved 20 m). `SG_BOX_NEAR_FIRST` with `SG_BOX_CULL` (**ranked**, #642 city order): after the
+  JavaScript each time the camera moved 20 m); with `SG_BOX_NEAR` also while that distance is under the record's `near`
+  (#642 looks rest: a THREE.LOD's levels, each drawn between its distance and the next one's: `src/gfx/layers/sites.js`). `SG_BOX_NEAR_FIRST` with `SG_BOX_CULL` (**ranked**, #642 city order): after the
   occlusion pass every shown such drawable is sorted by the camera's distance to the nearest point of its box (ties: to
   its centre, then the box), equal boxes in one slot (a building record's two halves), and drawn in that order (the first 120 slots in priority 0, interleaved by depth with the channel's other
   drawables, from 10 m): the core sets priority slot / 120 (0-6) and a stand-in Filament box of no size whose depth

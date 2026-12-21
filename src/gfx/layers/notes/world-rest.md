@@ -40,14 +40,20 @@ Statue of Liberty, and the view from space. Their parity needs: [`roads.py`](../
 
 ## What differs from Classic (by look; contact sheets in the PR)
 
-- **The stunt parks' pool glow** (the additive basic quad under each lamp at night, `stuntPark-pool`): not drawn;
-  `inst_std_low_blend` blends straight alpha only (sites.js kindOf). The lamps' heads are drawn.
-- **The statue far away** draws its nearest level (more triangles than Classic's far level, the same shape).
-- **The planet next to the local world**: Classic fades the far edge of the local world into a coarse ground map baked
-  in the sky table's top rows; `sky_lut.mat` does not bake those rows, so New draws the imagery at full detail right up
-  to the local world's square (the square's edge shows in both).
-- **From high up at dusk and at night** the local world's sea and haze are much darker in New than in Classic, before
-  this change as after it (the Low haze from high up, not these layers): open.
+- **The stunt parks' pool glow** (the additive basic quad under each floodlight at night, `stuntPark-pool`): drawn since
+  #642 looks rest with `glow_quad_low` (lamp_pts_low's additive glow on triangles, the map at uv0: 51 fragment instructions,
+  1 read, no branch; vertex 226), kind `glow` in sites.js, warmed only where the night lights are on (needs `lights`).
+- **The statue's levels** (#642 looks rest): every level of a THREE.LOD is drawn, each by the core between its distance and
+  the next one's (DRAW_BOX `SG_BOX_NEAR` + `SG_BOX_FAR`, the horizontal distance to the nearest level's box: a level switches
+  up to the box's half-width before or after three's, which measures to the LOD's origin). The statue's model carries its
+  own lod1 and lod2: 91,248 triangles near, 25,553 at 900 m, 7,609 at 2.4 km (statue and pedestal), the same draws.
+- **The planet next to the local world**: the sky table's ground-map rows are not baked (`sky_lut.mat`). At Low no game
+  program reads them (only FOG_GLSL's full from-space branch does, FogLite has none), so in the whole picture New and Classic
+  match at 40 km looking down and at a low angle, clear and cloudy (#642 looks rest pictures: the local world's square covers
+  the spot); the soft blobs the layer-alone parity shot showed are the dome's cloud sea where the local world is hidden.
+- **From high up at dusk and at night** (#642 looks rest): not reproduced at Low. Started at 22 h or 18.6 h, or set there
+  from noon in the same flight, clear or cloudy, New and Classic give the same dark sea and haze at 40 km (Classic at Medium
+  too). The sheet that showed Classic bright blue came from poses with no tier or weather (scratchpad poses_space.json); how it was shot is not known (goto.py would take Medium for them), so the cause is not pinned down: unverified.
 - **The ribbons' specular** is per vertex: on a wet-looking low-sun glint along a long ribbon it is a gradient.
 - **Night lamps on the ribbons**: one output swap for all of a kind at once (Classic changes rLamp continuously; the
   night output takes rLamp's value, so the pools fade the same; only the switch from rLamp 0 is a program change).

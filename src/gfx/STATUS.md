@@ -70,10 +70,10 @@ every one also met them in the all-together shots wherever those passed.
 | `traffic.birds`, `traffic.boats`, `traffic.balloons`, `traffic.pattern`, `traffic.heli` | P8b | ported; their pin throws where there are no boats (open fault 3) | nyc, islands (pinned); unpinned elsewhere |
 | `fx.smoke`, `fx.fire`, `world.destruct.group`, `F.sonic.vapour`, `F.sonic.plasma`, `F.sonic.ringWarm`, `F.nav`, `F.hud`, `F.boatFx.mesh`, `F.streaks.lines` | P9 | ported at Low: every particle (moved in the vertex stage), a building's debris, glass, rubble, scorch marks, burnt cavities and toppling top, the sonic effects, the landing-light beams and (a visual trade) their ground pool; the vehicle's break-up pieces and additive flames are `F.ac.root`'s ([notes](layers/notes/effects.md)) | not in the sweep (transient: shot as strips, the notes) |
 | `world.roadGroup.ribbons`, `airport.road` | world rest | ported (#642 world rest, [notes](layers/notes/world-rest.md)): the road tiles' tarmac and markings, decks' carriageway, shoulders, pavements and kerbs, paths and plazas, the skirts off a city; the airport's landside road | nyc (quick sweep: 0.000-0.004 alone), islands, Lauterbrunnen (0.002 alone at the airfield); off the sweep poses by parity.py (below) |
-| `stuntPark`, `waterPark`, `evelJump`, `evelJump-chute`, `world.pad.group`, `world.marina.group`, `world.towns.landmarks` | world rest | ported (#642 world rest): the sites, the Statue of Liberty, Lauterbrunnen's cable-car cables (not the stunt parks' additive pool glow; the statue at its nearest level) | all four (alone, by parity.py at poses of their own, below) |
+| `stuntPark`, `waterPark`, `evelJump`, `evelJump-chute`, `world.pad.group`, `world.marina.group`, `world.towns.landmarks` | world rest | ported (#642 world rest): the sites, the Statue of Liberty, Lauterbrunnen's cable-car cables; the stunt parks' night pool glow and the statue's distance levels since #642 looks rest | all four (alone, by parity.py at poses of their own, below) |
 | `world.space.sheet` | world rest | ported (#642 world rest): the sea of cloud from above | islands at 40 km: 0.22 / 0.69% looking down (fails the 0.5%); at a low angle 4.3 / 14% (Classic's coarse ground map next to the local world not baked) |
-| `world.towns.chunks`, `world.towns.rails`, `world.towns.river` | towns | ported (#642 towns, [notes](layers/notes/towns.md)): the towns' buildings outside a city (walls cut into plain pieces for `facade_lean`, roofs, steeples, porches, balconies, piers), the railways (`struct_low`, the layout's clip per triangle), the canyon's river (`struct_low`: no ripples) | islands, Lauterbrunnen, canyon (by parity.py at poses of their own and by pictures, below); the railways NYC too |
-| `dev.grid` | T1 | development aid (not in the sweep) | |
+| `world.towns.chunks`, `world.towns.rails`, `world.towns.river` | towns | ported (#642 towns, [notes](layers/notes/towns.md)): the towns' buildings outside a city (walls cut into plain pieces for `facade_lean`, roofs, steeples, porches, balconies, piers), the railways (`struct_low`, the layout's clip per triangle), the canyon's river (`river_low` since #642 looks rest: ripples and glints from one read) | islands, Lauterbrunnen, canyon (by parity.py at poses of their own and by pictures, below); the railways NYC too |
+| `dev.grid` | T1 | development aid, off in play since #642 looks rest (made only once shown; not in the sweep) | |
 
 ## Results of the sweep
 
@@ -193,15 +193,34 @@ flight at Low per map: every top-level owner with drawn meshes no layer, part sp
 triangles and its share of a 320 x 180 render; give a pose high up and cloud to count the space view's owners).
 
 Also unported, not separate owners: the cabin night lamps (vehicle.md), the astronaut's transparent slots if any remain
-(people.md), the from-space fog of clouds and decks, the stunt parks' additive pool glow at night and the sky table's
-ground-map rows (world-rest.md), Medium and above.
+(people.md), the from-space fog of clouds and decks and the sky table's
+ground-map rows (world-rest.md; no Low program reads them), Medium and above.
+
+## The visible losses closed (#642 looks rest, 2026-12-20)
+
+What the port PRs listed as looking worse in New at Low, by look (Classic | New before | New after pictures in the PR):
+
+- **`dev.grid`** is off in play: made only once shown (`Layers.show`, parity.py). -1 draw, -142 lines in every flight.
+- **Debris chunks** (`world.destruct.group`): per-face colours from the bits of the cell Classic's chunk shows (wall or
+  glass by WINDOW_RECTS), a shade per face and per chunk, the window face glossy: no texture read, `inst_std_low` as before;
+  +2 instanced draws while windowed chunks fly (whole / walls / window face), the same triangles. Notes: effects.md.
+- **The toppling top** now topples in New's city (destruction.js topple(): the debris material when the city has no three
+  material); before, the top section vanished. Seen: NYC, an 88 m tower hit at 0.72 of its height (PR pictures).
+- **The canyon river**: `river_low` (118 fragment instructions, 1 read, no branch; struct_low's 7 / 0 before);
+  fragments a pixel the same (canyon street pose: 1.212 both, the river 0.138 of it). Notes: towns.md.
+- **The stunt parks' night pool glow**: `glow_quad_low` (51 / 1 / 0). **The statue's levels** by the core (DRAW_BOX
+  `SG_BOX_NEAR`, new: INTERFACE.md): 91k triangles near, 26k at 900 m, 8k at 2.4 km. Notes: world-rest.md.
+- **Kept, measured**: the landing light's pool stays a ground decal (a spot per vertex: +32 vertex instructions in each
+  lean program, and it cannot show on quad walls); notes: effects.md. **The fighter HUD** compared by picture at last
+  (Classic's overlay needs a running flight): the same symbology, Classic's strokes bolder (not fixed). **Space at dusk,
+  night and next to the local world**: the same at Low in these runs (world-rest.md).
 
 ## The towns outside a city (#642 towns, 2026-12-20)
 
 The last static owner at Low: the towns' buildings outside a city (islands, the canyon, Lauterbrunnen), the railways and the
 canyon's river of `world.towns.group`, now `world.towns.chunks`, `world.towns.rails` and `world.towns.river`
-([notes](layers/notes/towns.md)). The river is lit per vertex with Classic's colour and roughness: its ripples (a drifting
-normal map per pixel) are not drawn, the one visible loss. Walls, roofs (their
+([notes](layers/notes/towns.md)). The river is lit per vertex with Classic's colour; its ripples and glints per pixel from one read of its own ripple map
+since #642 looks rest (`river_low`). Walls, roofs (their
 colours), fascias, ridge caps, steeples, verandas, balconies and their railings, motel walkways, bungalow decks and piers:
 everything the town Builder writes. Composed walls are cut into plain pieces on the build side in New only
 (`Builder.cutWall`: plinth, door, ground floor, band, shop bays, upper floors), so `facade_lean` draws all of them (its cut-out

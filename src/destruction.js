@@ -609,7 +609,7 @@ export class Destruction {
     const ux = B.ob.ux, uz = B.ob.uz; let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity, top = -Infinity;
     for (const b of boxes) { top = Math.max(top, b.y1); for (const [su, sw] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { const x = b.x + b.ux * b.hl * su - b.uz * b.hw * sw, z = b.z + b.uz * b.hl * su + b.ux * b.hw * sw, u = x * ux + z * uz, v = -x * uz + z * ux; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); } }
     const H = top - cutY; if (H < 3) return;
-    const mat = this.w.towns.mat || this.w.towns.city?.mat; if (!mat) return;
+    const mat = this.w.towns.mat || this.w.towns.city?.mat || (this.w.towns.city?.core ? this.bmat : null); if (!mat) return; // (New mode's city has no three material: the debris' one, the same atlas, for its draw side; #642 looks rest)
     const um = (u0 + u1) / 2, vm = (v0 + v1) / 2, o = { x: um * ux - vm * uz, z: um * uz + vm * ux, ux, uz, hl: (u1 - u0) / 2, hw: (v1 - v0) / 2 }, yc = cutY + H / 2;
     const L = boxes.filter((b) => b.y1 - b.y0 > 0.5).map((b) => { const dx = b.x - o.x, dz = b.z - o.z; return { x: dx * ux + dz * uz, z: -dx * uz + dz * ux, y: (b.y0 + b.y1) / 2 - yc, cu: b.ux * ux + b.uz * uz, cv: -b.ux * uz + b.uz * ux, hl: b.hl, hh: (b.y1 - b.y0) / 2, hw: b.hw }; });
     const geo = pieceGeo(L, B.look);

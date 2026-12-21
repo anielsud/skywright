@@ -28,9 +28,12 @@ poses [`towns_poses.json`](../../../../tools/test/parity_layers/towns_poses.json
   texture of the layout window's bits read per pixel). Shown by distance once the camera has moved 20 m: steel within 600
   m, ballast within 4 km, the fine ballast within 1.5 km and the coarse past it.
 - **The river** (`buildRivers`, the canyon's Colorado: a ribbon on the downhill surface, one mesh, MeshStandardMaterial with
-  a drifting ripple normal map): `world.towns.river`, `struct_low` with Classic's colour and roughness, lit per vertex. No
-  ripples: a per-pixel normal map is the path `struct_low` leaves out (by look, from the canyon's floor the river is a flat
-  green-blue, Classic's glints and ripples gone: the one thing here that looks worse).
+  a drifting ripple normal map): `world.towns.river`, `river_low` (#642 looks rest; before it `struct_low`, flat: no
+  ripples or glints). The diffuse light per vertex with Classic's colour; per pixel ONE read of the river's own ripple map
+  (its canvas uploaded once, mipmapped, at Classic's uv and drift: the layer sends the offset while the river shows), the
+  normal tilted by it (normalScale 0.45, the ribbon taken as near flat), Schlick's Fresnel, envLite's sky at the reflected ray
+  (x 0.5, Classic's envMapIntensity) and the sun's GGX glint at roughness 0.3: 118 fragment instructions, 1 read, no branch;
+  vertex 361 (struct_low's was 428). Still differs: Classic's chop is a little coarser and its glints bigger near the camera.
 - **Not this layer's**: the city (`world.towns.city` and its sub-layers), the landmarks and cables (`world.towns.landmarks`),
   New York's bridges (`world.towns.bridges`), the lakes (`world.water`'s objects).
 

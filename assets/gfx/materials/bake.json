@@ -938,6 +938,12 @@
    "hash": "1bf12c4e673b8e51ceaaca7af18bfd96b60bd3bf53a23af84024d98c318d59ba",
    "source": "gfx/materials/fx_low.mat"
   },
+  "glow_quad_low": {
+   "bytes": 9557,
+   "defines": {},
+   "hash": "ba0e094e0cdf0be03dcb6022a2d81240c61667d5d99ec29dd411943f39c23856",
+   "source": "gfx/materials/glow_quad_low.mat"
+  },
   "hangar_flat_low": {
    "bytes": 8194,
    "defines": {
@@ -1110,6 +1116,12 @@
    },
    "hash": "76f0c2c6682ada1b51af175cfe7211b0445dd48b24f3f6ccc071d9a747160d7d",
    "source": "gfx/materials/precip_low.mat"
+  },
+  "river_low": {
+   "bytes": 11657,
+   "defines": {},
+   "hash": "7206d57e10b23a29dfef29fbceb2082ceb8db504b8bcd601588f50d25b92128b",
+   "source": "gfx/materials/river_low.mat"
   },
   "road_low": {
    "bytes": 14212,

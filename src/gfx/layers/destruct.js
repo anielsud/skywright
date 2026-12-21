@@ -11,9 +11,11 @@
 //                scorch marks), its records (the pool's instance matrices and colours) sent only when destruction.js
 //                rewrote them (the attribute versions moved); the toppling top as building_low_ddn (airportArea.js's
 //                building drawable), its transform when it moved
-// Differences from Classic, by choice (lean programs, judged by looking: notes/effects.md): a chunk and a mound are
-// drawn in one colour, lit: their facade cell's average wall colour (buildings.js cellAverages, darkened by its windows) times the
-// building's colour, without the cell's texture (a metre-sized chunk shows a bay's worth of wall). Programs: inst_std_low and _blend are the traffic's (linked at load); cavity_low (the burnt hollows) and
+// Differences from Classic, by choice (lean programs, judged by looking: notes/effects.md): no facade texture on a chunk or a
+// mound. A chunk's faces take the colours of the bits of its facade cell Classic's chunk shows (destruction.js chunkGeo: the
+// bay's corners on five faces, a bit of window on the sixth): the cell's wall colour (buildings.js cellAverages) times the
+// building's colour, mixed with the glass by how much of that bit is window (WINDOW_RECTS), a shade per face (vertex colours),
+// and the window face glossy (its own material instance: the sky's glint); a mound is the wall colour, darkened by its windows. Programs: inst_std_low and _blend are the traffic's (linked at load); cavity_low (the burnt hollows) and
 // building_low_ddn are in OUTPUTS: warm-drawn at the loading screen by the warm-up (src/gfx/LAYERS.md), so a crash links
 // nothing.
 // Name: world.destruct.group (the Classic owner).
@@ -22,6 +24,7 @@ import { registerLayer, ORDER, BITS } from '../layers.js';
 import { kitFor } from './groundKit.js';
 import { stdLayout, stdParams, whiteOf, indexOf, boxOf, Inst } from './traffic.js';
 import { bldInstance, bldMesh, bldParams, bldFrame } from './airportArea.js';
+import { WINDOW_RECTS } from '../../buildings.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -31,6 +34,64 @@ export const OUTPUTS = {
 export const ID = 'world.destruct.group';
 const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 const ROCK = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 }); // (a chunk's or a mound's surface: the building's colour, matte)
+const SLAB = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0 }); // (a chunk's wall faces: some of the sky's light on their shaded sides, as Classic's facade program gives them)
+const PANE = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.18, metalness: 0 }); // (a chunk's window face: glossy)
+
+/* a chunk (destruction.js chunkGeo, a box): the uv rect each face shows of its cell (faces 0-3, 5: a corner of the bay; 4: a
+   bit of window), a shade per face (Classic's facade lights and textures each face differently), the glass's colour
+   (buildings.js C.GLASS's pane gradient, linear, untinted as Classic's glass is, a little of the sky it shows by day) */
+const FACE_UV = [0, 1, 2, 3, 4, 5].map((f) => (f === 4 ? [0.3, 0.35, 0.7, 0.75] : [0.01 + (f % 2) * 0.75, 0.02 + (f % 3 === 1 ? 0.78 : 0), 0.23 + (f % 2) * 0.75, 0.22 + (f % 3 === 1 ? 0.78 : 0)]));
+const FACE_K = [1.0, 0.84, 1.1, 0.92, 1.0, 0.88], GLASS = [0.017, 0.028, 0.054];
+const WALLS = 30; /* (indices: the five wall faces first, then the window face's 6) */
+function chunkMeshGeo(g) {
+  const A = g.attributes, n = A.position.count, col = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) col.fill(FACE_K[Math.min(5, (i / 4) | 0)], i * 3, i * 3 + 3);
+  const I = g.index.array, ix = new Uint16Array(36); let k = 0;
+  for (const f of [0, 1, 2, 3, 5, 4]) for (let j = 0; j < 6; j++) ix[k++] = I[f * 6 + j];
+  return { geo: { attributes: { position: A.position, normal: A.normal, uv: A.uv, color: { array: col, itemSize: 3 } } }, ix };
+}
+/* per cell: [wall r, g, b (linear), the window share of the wall faces' bits, of the window face's] from the averages (row 0:
+   the wall outside the window rect); the wall is tinted by the chunk's colour bytes, the glass is not */
+function cellLooks(av) {
+  const NC = av.length / 12, out = new Float32Array(NC * 5);
+  const over = (a, r) => (r ? Math.max(0, Math.min(a[2], r[2]) - Math.max(a[0], r[0])) * Math.max(0, Math.min(a[3], r[3]) - Math.max(a[1], r[1])) / ((a[2] - a[0]) * (a[3] - a[1])) : 0);
+  for (let c = 0; c < NC; c++) {
+    const r = WINDOW_RECTS[c]?.r, o = c * 5, w4 = over(FACE_UV[4], r); let ww = 0;
+    for (const f of [0, 1, 2, 3, 5]) ww += over(FACE_UV[f], r) / 5;
+    out[o] = av[c * 4] / 255; out[o + 1] = av[c * 4 + 1] / 255; out[o + 2] = av[c * 4 + 2] / 255; out[o + 3] = ww; out[o + 4] = w4;
+  }
+  return out;
+}
+// the chunks: three instanced drawables over one mesh: a chunk of a cell without a window drawn whole and matte; one with,
+// its wall faces matte and its window face with the glossy instance
+function chunkItem(ctx, o) {
+  const g = o.geometry, A = g.attributes, { geo, ix } = chunkMeshGeo(g), L = stdLayout(geo);
+  const mesh = ctx.mesh({ ...L, indexCount: 36, indexType: 'u16', indices: ix, aabb: boxOf(g) });
+  const [mw, mb, mg] = [SLAB, SLAB, PANE].map((m) => { const mi = ctx.instance(ctx.M.std); stdParams(ctx.kit, mi, m, ctx.white, { instColor: true, vertexColors: true }); return mi; }); /* (one each: an instance set's table is its material instance's) */
+  const sets = [new Inst(ctx, mesh, mw, { r: 8, tris: 12 }), new Inst(ctx, mesh, mb, { count: WALLS, r: 8, tris: 10 }), new Inst(ctx, mesh, mg, { offset: WALLS, count: 6, r: 8, tris: 2 })];
+  for (const I of sets) { I.begin(); I.add(o.instanceMatrix.array, 0); I.send(); } /* (the pool's parked instance: every set exists from the start) */
+  return { o, sets, look: 'chunk', col: A.color, atl: A.atl, mv: -1, cv: -1, sent: [true, true, true] };
+}
+function chunkUpdate(ctx, it, on) {
+  const o = it.o, n = o.count, v = on && shown(o) && (o.layers.mask & 1) !== 0 && n > 1, [Iw, Ib, Ig] = it.sets;
+  const mv = o.instanceMatrix.version, cv = it.col.version, dirty = v && (mv !== it.mv || cv !== it.cv);
+  if (dirty) {
+    for (const I of it.sets) I.begin();
+    const a = o.instanceMatrix.array, c = it.col.array, at = it.atl.array, av = ctx.D.avg, T = (ctx.D.looks ||= av ? cellLooks(av) : null), NC = T ? T.length / 5 : 0;
+    for (let i = 1; i < n; i++) {
+      const cell = at[i * 4], q = cell * 5, jit = 0.86 + 0.24 * (at[i * 4 + 1] / 255); /* (a chunk's own shade: destruction.js's random atl.y) */
+      const wall = [0, 1, 2].map((j) => (T && cell < NC ? T[q + j] : 0.75) * c[i * 3 + j] / 255 * jit);
+      const mix = (w) => [0, 1, 2].map((j) => wall[j] + (GLASS[j] * jit - wall[j]) * w);
+      const ww = T && cell < NC ? T[q + 3] : 0, w4 = T && cell < NC ? T[q + 4] : 0;
+      if (w4 < 0.25) { const k = mix(ww); Iw.add(a, i * 16, k[0], k[1], k[2]); continue; }
+      const kw = mix(ww), kg = mix(w4); Ib.add(a, i * 16, kw[0], kw[1], kw[2]); Ig.add(a, i * 16, kg[0], kg[1], kg[2]);
+    }
+    it.mv = mv; it.cv = cv;
+  }
+  let bytes = 0;
+  it.sets.forEach((I, k) => { if (v) bytes += I.send(dirty); const show = v && I.n > 0; if (show !== it.sent[k]) { ctx.gfx.visibility([I.d], show); it.sent[k] = show; } });
+  return bytes;
+}
 
 // a pool's InstancedMesh as an instanced inst_std_low drawable. look: 'bld' (the pool's per-instance colour bytes,
 // destruction.js P.col), 'inst' (three's instanceColor: the shards), null (white: the scorch marks' map)
@@ -115,11 +176,12 @@ registerLayer({
     ctx.kit = kitFor(ctx).acquire(); ctx.white = whiteOf(ctx);
     const [std, blend, bld, cav] = await Promise.all(['inst_std_low', 'inst_std_low_blend', 'building_low_ddn', 'cavity_low'].map((n) => ctx.material(n)));
     ctx.M = { std, blend, bld, cav };
-    ctx.D = { X, items: [poolItem(ctx, X.chunks.mesh, 'bld'), poolItem(ctx, X.mounds.mesh, 'bld'), poolItem(ctx, X.shards.mesh, 'inst'), poolItem(ctx, X.scorch.m, null, true)],
+    ctx.D = { X, chunks: chunkItem(ctx, X.chunks.mesh), items: [poolItem(ctx, X.mounds.mesh, 'bld'), poolItem(ctx, X.shards.mesh, 'inst'), poolItem(ctx, X.scorch.m, null, true)],
       cav: cavItem(ctx, X.cav), avg: X.bmat?._A?.avg?.image?.data || null, proxies: new Map(), frames: 0, ms: 0, bytes: 0, bldI: null };
   },
   update(ctx) {
     const D = ctx.D, X = D.X, g = ctx.gfx, t0 = performance.now(), on = ctx.on && shown(X.group);
+    D.bytes += chunkUpdate(ctx, D.chunks, on);
     for (const it of D.items) D.bytes += poolUpdate(ctx, it, on);
     D.bytes += cavUpdate(ctx, D.cav, on);
     if (X.proxies.length || D.proxies.size) { /* (a falling top: made when it appears, gone when it shatters) */
@@ -139,5 +201,5 @@ registerLayer({
 
 export function destructStats(layers) {
   const D = layers?.live?.get(ID)?.ctx.D; if (!D) return null;
-  return { pools: D.items.map((it) => ({ n: it.I.n, cap: it.I.cap, shown: !!it.sent })), proxies: D.proxies.size, bytes: D.bytes, frames: D.frames, msPerFrame: D.frames ? D.ms / D.frames : 0 };
+  return { chunks: D.chunks.sets.map((I, k) => ({ n: I.n, cap: I.cap, shown: !!D.chunks.sent[k] })), pools: D.items.map((it) => ({ n: it.I.n, cap: it.I.cap, shown: !!it.sent })), proxies: D.proxies.size, bytes: D.bytes, frames: D.frames, msPerFrame: D.frames ? D.ms / D.frames : 0 };
 }

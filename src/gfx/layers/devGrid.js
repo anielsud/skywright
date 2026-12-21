@@ -6,7 +6,8 @@
 //                vertex colour x tint)
 //   Classic      classic(): the same arrays as a three LineSegments named 'dev.grid' (the layer's owner name).
 //                Classic never loads this file; parity.py adds it to a Classic flight to compare.
-// New mode draws it in every flight (it is New mode's only layer until the ports land); Classic only through parity.py.
+// Off in play (#642 looks rest: it showed in every New flight): made and drawn only once something shows it (Layers.show('dev.grid',
+// true) from the console, parity.py --layers dev.grid), so a normal flight neither draws it nor loads the test material.
 import { registerLayer, ORDER, BITS, TEST_MATERIAL_DIR } from '../layers.js';
 
 export const ID = 'dev.grid';
@@ -32,18 +33,20 @@ export function gridData() {
 const translate = ([x, y, z]) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1];
 
 registerLayer({
-  id: ID, views: ['flight'], order: ORDER.ground, bits: BITS.debug,
-  async create(ctx) {
-    const d = gridData(), centre = (ctx.centre = centreOf(ctx.flight));
-    const material = await ctx.material('test_color', TEST_MATERIAL_DIR);
-    const mi = ctx.instance(material);
-    ctx.gfx.setParam(mi, 'tint', 'float4', [1, 1, 1, 1]);
-    const mesh = ctx.mesh({ vertexCount: d.count, indexCount: d.count, primitive: 'lines',
-      attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }, { slot: 'color', type: 'u8x4', normalized: true, buffer: 1, offset: 0, stride: 4 }],
-      buffers: [d.positions, d.colors], indices: d.index, aabb: { center: [0, d.half[1], 0], half: d.half } });
-    ctx.drawable({ mesh, mi, transform: translate(centre) });
-  },
+  id: ID, views: ['flight'], order: ORDER.ground, bits: BITS.debug, on: false,
+  create(ctx) { ctx.made = null; },
+  update(ctx) { if (ctx.on && !ctx.made) ctx.made = make(ctx).catch((e) => console.error('dev.grid: ' + (e?.message || e))); },
 });
+async function make(ctx) {
+  const d = gridData(), centre = (ctx.centre = centreOf(ctx.flight));
+  const material = await ctx.material('test_color', TEST_MATERIAL_DIR);
+  const mi = ctx.instance(material);
+  ctx.gfx.setParam(mi, 'tint', 'float4', [1, 1, 1, 1]);
+  const mesh = ctx.mesh({ vertexCount: d.count, indexCount: d.count, primitive: 'lines',
+    attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }, { slot: 'color', type: 'u8x4', normalized: true, buffer: 1, offset: 0, stride: 4 }],
+    buffers: [d.positions, d.colors], indices: d.index, aabb: { center: [0, d.half[1], 0], half: d.half } });
+  ctx.drawable({ mesh, mi, transform: translate(centre) });
+}
 
 // Classic draw side (parity.py only): the same lines through three
 export function classic(THREE, F) {
