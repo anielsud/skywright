@@ -555,7 +555,8 @@ export class Hangar {
     const r = this.env.bakeSun(this.needsRender) || this.needsRender; this.needsRender = false; // (Low: the floor's sun texture after the sun's shadow map was redrawn: hangarEnv.js)
     return r;
   }
-  setQuality(tier) { this.env.setTier(tier); this.envDirty = true; this.needsRender = true; }
+  /* (the frame-rate governor calls this on every resolution step with the same tier: the lighting is re-baked only when the tier changes, #717) */
+  setQuality(tier) { if (tier !== this._tier) { this._tier = tier; this.env.setTier(tier); this.envDirty = true; } this.needsRender = true; }
   resize(w, h) { this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.controls.maxDistance = Math.max(30, this.fitDistance() * 2.5); this.needsRender = true; }
   render() { this.renderer.render(this.scene, this.camera); }
 }
