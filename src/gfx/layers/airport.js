@@ -69,34 +69,38 @@ registerLayer({
 
 // (the PAPI and the rabbit are World properties, so Classic's tools name them world.papi and world.rabbit: layers of
 // their own, the rest of the airfield's lights airport.lights)
+/* a three Points with a PointsMaterial drawn with lamp_pts_low (dim: the runway lights' distance dimming); also the
+   bridges' lights (landmarkBridges.js). ctx.kit: the layer's */
+export function pointsItem(ctx, mat, o, dim = false) {
+  const A = o.geometry.attributes, n = A.position.count, ix = n > 65535 ? Uint32Array.from({ length: n }, (_, i) => i) : Uint16Array.from({ length: n }, (_, i) => i);
+  const f3 = (a) => (a.array instanceof Float32Array && a.itemSize === 3 ? a.array : Float32Array.from({ length: n * 3 }, (_, i) => a.getComponent((i / 3) | 0, i % 3)));
+  const mesh = ctx.mesh({ vertexCount: n, indexCount: n, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', primitive: 'points', indices: ix,
+    attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }, { slot: 'custom0', type: 'f32x3', buffer: 1, offset: 0, stride: 12 }],
+    buffers: [f3(A.position), f3(A.color)] });
+  const mi = ctx.instance(mat), d = ctx.drawable({ mesh, mi, culling: false, transform: o.matrixWorld.elements });
+  ctx.gfx.drawOrder(d, ORDER.transparent, { blendOrder: 1, globalBlend: true });
+  ctx.kit.bind(mi, 'map', o.material.map);
+  return { o, mesh, mi, d, dim, cv: A.color.version, f3 };
+}
+/* per frame: rewritten colours sent, the material's values; returns whether it shows (the caller sends it) */
+export function pointsSync(ctx, it) {
+  const o = it.o, c = o.geometry.attributes.color;
+  if (c.version !== it.cv) { ctx.gfx.meshData(it.mesh, 1, it.f3(c)); it.cv = c.version; }
+  lampParams(ctx.kit, it.mi, o.material, { dim: it.dim });
+  return ctx.on && o.visible && o.material.visible && (o.material.opacity ?? 1) > 0;
+}
 const lightsLayer = (id, pick) => registerLayer({
   id, views: ['flight'], life: 'world', order: ORDER.transparent, bits: BITS.world,
   async create(ctx) {
     const W = ctx.flight?.world; if (!W) throw new Error('no world');
     ctx.kit = kitFor(ctx).acquire();
     const mat = await ctx.material('lamp_pts_low');
-    ctx.A = { W, items: airportParts(W).lights.filter((o) => pick(o, W)).map((o) => {
-      const A = o.geometry.attributes, n = A.position.count, ix = n > 65535 ? Uint32Array.from({ length: n }, (_, i) => i) : Uint16Array.from({ length: n }, (_, i) => i);
-      const f3 = (a) => (a.array instanceof Float32Array && a.itemSize === 3 ? a.array : Float32Array.from({ length: n * 3 }, (_, i) => a.getComponent((i / 3) | 0, i % 3)));
-      const mesh = ctx.mesh({ vertexCount: n, indexCount: n, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', primitive: 'points', indices: ix,
-        attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }, { slot: 'custom0', type: 'f32x3', buffer: 1, offset: 0, stride: 12 }],
-        buffers: [f3(A.position), f3(A.color)] });
-      const mi = ctx.instance(mat), d = ctx.drawable({ mesh, mi, culling: false, transform: o.matrixWorld.elements });
-      ctx.gfx.drawOrder(d, ORDER.transparent, { blendOrder: 1, globalBlend: true });
-      ctx.kit.bind(mi, 'map', o.material.map);
-      /* (world.js rwyLightsMat's onBeforeCompile, shared by the rabbit's clone: the colour dimmed with distance) */
-      const dim = o.material === W.rwyLightsMat || o.material === W.rabbitMat;
-      return { o, mesh, mi, d, dim, cv: A.color.version, f3 };
-    }) };
+    /* (world.js rwyLightsMat's onBeforeCompile, shared by the rabbit's clone: the colour dimmed with distance) */
+    ctx.A = { W, items: airportParts(W).lights.filter((o) => pick(o, W)).map((o) => pointsItem(ctx, mat, o, o.material === W.rwyLightsMat || o.material === W.rabbitMat)) };
   },
   update(ctx) {
     const A = ctx.A, g = ctx.gfx, ds = [], vis = [];
-    for (const it of A.items) {
-      const o = it.o, c = o.geometry.attributes.color;
-      if (c.version !== it.cv) { g.meshData(it.mesh, 1, it.f3(c)); it.cv = c.version; }
-      lampParams(ctx.kit, it.mi, o.material, { dim: it.dim });
-      ds.push(it.d); vis.push(ctx.on && o.visible && o.material.visible && (o.material.opacity ?? 1) > 0);
-    }
+    for (const it of A.items) { ds.push(it.d); vis.push(pointsSync(ctx, it)); }
     if (ds.length) g.visibility(ds, vis);
   },
   dispose(ctx) { ctx.kit?.release(); },

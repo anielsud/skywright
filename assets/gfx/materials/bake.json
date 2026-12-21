@@ -2389,8 +2389,9 @@
    "source": "gfx/materials/street_low.mat"
   },
   "struct_low": {
-   "bytes": 9849,
+   "bytes": 9867,
    "defines": {
+    "STRUCT_CABLE": 0,
     "STRUCT_DET": 0,
     "STRUCT_EMIS_ALB": 0,
     "STRUCT_INST": 0,
@@ -2399,12 +2400,28 @@
     "STRUCT_UNLIT": 0,
     "STRUCT_VCOL": 0
    },
-   "hash": "b35fe963d82487009abd12a01a4411843c2ccfe925792396f74a157ad8d1a2e2",
+   "hash": "f19ea06e4a88b9dd0757bce83001c98e765a102f2f9f9f08840b75458d11e4a5",
+   "source": "gfx/materials/struct_low.mat"
+  },
+  "struct_low_cable": {
+   "bytes": 11709,
+   "defines": {
+    "STRUCT_CABLE": 1,
+    "STRUCT_DET": 0,
+    "STRUCT_EMIS_ALB": 0,
+    "STRUCT_INST": 0,
+    "STRUCT_LINE": 0,
+    "STRUCT_TEX": 0,
+    "STRUCT_UNLIT": 0,
+    "STRUCT_VCOL": 1
+   },
+   "hash": "11daea00c817f7d4f3c1d352b486df9b4124c84f1a6a0b2b5f62030536e3830e",
    "source": "gfx/materials/struct_low.mat"
   },
   "struct_low_det": {
-   "bytes": 12121,
+   "bytes": 12139,
    "defines": {
+    "STRUCT_CABLE": 0,
     "STRUCT_DET": 1,
     "STRUCT_EMIS_ALB": 0,
     "STRUCT_INST": 0,
@@ -2413,12 +2430,13 @@
     "STRUCT_UNLIT": 0,
     "STRUCT_VCOL": 0
    },
-   "hash": "add34e178bf1fab2900dfb23cd1701350bf15df22b9ab2a7ad65bbd380faa275",
+   "hash": "13467069978016a7713a8fa5070a46b0ba6b23dd79042700861458cda5b107e7",
    "source": "gfx/materials/struct_low.mat"
   },
   "struct_low_inst": {
-   "bytes": 12051,
+   "bytes": 12069,
    "defines": {
+    "STRUCT_CABLE": 0,
     "STRUCT_DET": 0,
     "STRUCT_EMIS_ALB": 0,
     "STRUCT_INST": 1,
@@ -2427,12 +2445,13 @@
     "STRUCT_UNLIT": 0,
     "STRUCT_VCOL": 0
    },
-   "hash": "10b426c773b5def49de828bd55a530ee0d6c9439181c30ea1812a27d54c034a5",
+   "hash": "2ced530cea8f5e66d3e395cc96017d271a7b8cab717001ab9ec74e5ed929a62b",
    "source": "gfx/materials/struct_low.mat"
   },
   "struct_low_line": {
-   "bytes": 7925,
+   "bytes": 7943,
    "defines": {
+    "STRUCT_CABLE": 0,
     "STRUCT_DET": 0,
     "STRUCT_EMIS_ALB": 0,
     "STRUCT_INST": 0,
@@ -2441,12 +2460,13 @@
     "STRUCT_UNLIT": 0,
     "STRUCT_VCOL": 0
    },
-   "hash": "90a481e6e9cbdf031e4c1827d8ab6af796b8668a82140d547024bc6959bdc3a9",
+   "hash": "4cb46bae78c92cc90e96281feffff82a0c6007fa2c21fd944ab20832bdb039f0",
    "source": "gfx/materials/struct_low.mat"
   },
   "struct_low_tex": {
-   "bytes": 12249,
+   "bytes": 12267,
    "defines": {
+    "STRUCT_CABLE": 0,
     "STRUCT_DET": 0,
     "STRUCT_EMIS_ALB": 0,
     "STRUCT_INST": 0,
@@ -2455,12 +2475,13 @@
     "STRUCT_UNLIT": 0,
     "STRUCT_VCOL": 0
    },
-   "hash": "f37007c79f8c48f09b9e56e8cf39b8da18572d6b33fc59a981c0f18391221c11",
+   "hash": "b7eba72acfa8847adf503ac425f870979a4ff38a50ea135796f007699dfba186",
    "source": "gfx/materials/struct_low.mat"
   },
   "struct_low_unlit": {
-   "bytes": 7467,
+   "bytes": 7485,
    "defines": {
+    "STRUCT_CABLE": 0,
     "STRUCT_DET": 0,
     "STRUCT_EMIS_ALB": 0,
     "STRUCT_INST": 0,
@@ -2469,12 +2490,13 @@
     "STRUCT_UNLIT": 1,
     "STRUCT_VCOL": 0
    },
-   "hash": "eb9e36025298cbf308d17a72c48e66385a0ae31a57a8408f1c547d4278ab1ab8",
+   "hash": "9441c6f4cb0df9a6aa9adbbbf2f35a2d87856ac6cee2ee28e8198cd0ed2bcc1f",
    "source": "gfx/materials/struct_low.mat"
   },
   "struct_low_vcol": {
-   "bytes": 9917,
+   "bytes": 9935,
    "defines": {
+    "STRUCT_CABLE": 0,
     "STRUCT_DET": 0,
     "STRUCT_EMIS_ALB": 0,
     "STRUCT_INST": 0,
@@ -2483,12 +2505,13 @@
     "STRUCT_UNLIT": 0,
     "STRUCT_VCOL": 1
    },
-   "hash": "e2b3e6a5c24da7842d966c4a7cc69c6e7c94fec8e3dd0b2867b9af462e5dc8f4",
+   "hash": "c553e7c3a30543ff089efe7f1f430355d96da1c4f7c1d9c9b6017591d96450d4",
    "source": "gfx/materials/struct_low.mat"
   },
   "struct_low_vcol_em": {
-   "bytes": 9959,
+   "bytes": 9977,
    "defines": {
+    "STRUCT_CABLE": 0,
     "STRUCT_DET": 0,
     "STRUCT_EMIS_ALB": 1,
     "STRUCT_INST": 0,
@@ -2497,7 +2520,7 @@
     "STRUCT_UNLIT": 0,
     "STRUCT_VCOL": 1
    },
-   "hash": "d4612a4f15a843fa4b314d7f215edb79af40ed0c86135d6340bca9ccc0ef37c5",
+   "hash": "8cccc6ab1dd50cb08d69bb310f890c914b40829ebdda05eff374fe0da36d36fc",
    "source": "gfx/materials/struct_low.mat"
   },
   "terrain_low": {

@@ -45,3 +45,4 @@ import './trails.js'; // (#642 P9: F.boatFx.mesh, F.streaks.lines: a boat's wake
 import './tunnel.js'; // (#642 H1: tunnel.globals, tunnel-set, tunnel.model, tunnel-flow: the wind tunnel at Low)
 import './vehicle.js'; // (#642 P6: F.ac.root, the player's vehicle)
 import './water.js'; // (#642 P5b: world.water)
+import './furniture.js'; // (#642: world.crowd.furn, the crowd's benches, hydrants and bins)
