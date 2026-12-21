@@ -14,6 +14,7 @@ import { LaneGraph } from './laneGraph.js';
 import { decodeLanes, lanesHeader } from './laneBake.js';
 import { Signals } from './signals.js';
 import { trafficModels, trafficModelsNow } from './trafficModels.js';
+import { freeOnUpload } from './gpuFree.js';
 
 // ---------- simple shapes (the train) ----------
 function vcol(g, hex) {
@@ -198,6 +199,9 @@ export class Vehicles {
     this.freeB = this.slots.slice(0, bodies).reverse(); this.held = new Set(); // (moving cars' body slots: each car keeps its own while it's drawn)
     const NI = bodies + wheels + pcap + pw; this.pCap = pcap; this.sc = new Array(NI).fill(null); this.sl = new Int16Array(NI).fill(-999); // (by instance id: sc the car a slot holds, sl its level (0-2) or wheel (-1 - j); full size up front, not grown as it's filled) this.pUsed = 0; this.pwUsed = 0; this.pBlobN = 0; this.pAt = null;
     this.group.add(B);
+    /* (the batch's vertices are written once, here: its arrays let go once uploaded, gpuFree.js. First each geometry's
+       bounds, which BatchedMesh works out from them the first time it culls an instance, and keeps) */
+    { const sp = new THREE.Sphere(); for (const t of used) for (const id of [...this.gid[t].lod, ...this.gid[t].wheels]) B.getBoundingSphereAt(id, sp); freeOnUpload(B.geometry); }
     // a soft dark patch under each car (one more draw call for all of them): its contact with the road. Without it a
     // car on Low/Medium (no shadow maps) seems to hover; on High it's lighter, under the real shadow.
     const blob = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0.15, 0); // (15 cm up: road meshes stand a little above the lane line the cars follow; still under every car's floor)

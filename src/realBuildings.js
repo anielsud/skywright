@@ -17,6 +17,7 @@ import { CORE_CITY } from './cityDraw.js';
 import { FACADE_CUT } from './cityBuild.js';
 import { waterMaterial } from './shaders.js';
 import { drawLate, WATER_ORDER } from './drawOrder.js';
+import { freeOnUpload } from './gpuFree.js';
 
 // lakes above the World's water level (buildLakes): interior depth points at least LAKE_STEP m apart, at most ~LAKE_PTS
 // a lake; LAKE_MURK: the depth the water shader is given per metre of real depth (a city pond is silty: its bed gone
@@ -632,7 +633,7 @@ export class RealScenery {
         this.railView = { steel: RAIL_STEEL_D[W.qName] ?? 900, ballast: Math.min(this.view, RAIL_BALLAST_D[W.qName] ?? 6000) };
         this.railChunks = [];
         const make = (p, i, m, steel, coarse = 0) => { if (!p.n) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p.a.slice(0, p.n), 3)); g.setIndex(new THREE.BufferAttribute(p.n / 3 > 65535 ? i.a.slice(0, i.n) : Uint16Array.from(i.a.subarray(0, i.n)), 1)); // (setIndex's rule: 32-bit once an index reaches 65535; every vertex is used, the last one too)
-          g.setAttribute('normal', new THREE.BufferAttribute(vertexNormals(g.attributes.position.array, g.index.array), 3)); g.computeBoundingSphere(); const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; this.group.add(mesh); this.railChunks.push({ m: mesh, x: g.boundingSphere.center.x, z: g.boundingSphere.center.z, r: g.boundingSphere.radius, steel, coarse }); this.railAt = null; }; // (a new chunk: its distance looked at next frame, not only once the camera's moved 20 m: standing still, every chunk drew, #474)
+          g.setAttribute('normal', new THREE.BufferAttribute(vertexNormals(g.attributes.position.array, g.index.array), 3)); g.computeBoundingSphere(); freeOnUpload(g); const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; this.group.add(mesh); this.railChunks.push({ m: mesh, x: g.boundingSphere.center.x, z: g.boundingSphere.center.z, r: g.boundingSphere.radius, steel, coarse }); this.railAt = null; }; // (a new chunk: its distance looked at next frame, not only once the camera's moved 20 m: standing still, every chunk drew, #474)
         mk = { make, ballast, steelM }; cs = [...cells.values()];
       }
       const t2 = performance.now();

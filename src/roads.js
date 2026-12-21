@@ -10,6 +10,7 @@ import { smoothstep, lerp, clamp } from './noise.js';
 import { glowTexture as glow } from './materials.js';
 import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
 import { weldSoup } from './weld.js';
+import { freeOnUpload } from './gpuFree.js';
 import { REGION, roadStyle, tarmacMaterial, shoulderMaterial, sidewalkMaterial, pathMaterial } from './roadSurface.js';
 import { along } from './junctions.js';
 import { VERGE, carveGrid, RoadSurface, PAVE, PAVE_ROW, PAVE_RAMP, CITY_TOP, inside as inPoly } from './roadgrade.js';
@@ -600,17 +601,17 @@ export function buildRoadMeshes(w, net) {
     for (const A of as) { for (const pg = plazaMeshGen(A); !pg.next().done;) { swapOut(); yield; swapIn(); } if (performance.now() - tj > 4) { swapOut(); yield; swapIn(); tj = performance.now(); } }
     accGeo(jBox, tarmac); if (sidewalk) accGeo(jPave, sidewalk);
     for (const k of t.roads) { for (const bg = bridgeMeshGen(net.roads[k]); !bg.next().done;) { swapOut(); yield; swapIn(); } tubeMesh(net.roads[k]); if (!net.roads[k].tunnel) lampsFor(net.roads[k], lamps, poles, J[k]); swapOut(); yield; swapIn(); }
-    if (tubeGeos.length) { const m = new THREE.Mesh(mergeAll(tubeGeos), tubeMat); m.receiveShadow = true; group.add(m); t.meshes.push(m); }
-    if (lightGeos.length) { const m = new THREE.Mesh(mergeAll(lightGeos), tubeLight); group.add(m); t.meshes.push(m); }
+    if (tubeGeos.length) { const m = new THREE.Mesh(freeOnUpload(mergeAll(tubeGeos)), tubeMat); m.receiveShadow = true; group.add(m); t.meshes.push(m); }
+    if (lightGeos.length) { const m = new THREE.Mesh(freeOnUpload(mergeAll(lightGeos)), tubeLight); group.add(m); t.meshes.push(m); }
     lampMeshes(lamps, poles, t);
     for (const [material, geos] of [...pending]) { // (a material a step: a whole tile's at once was ~90 ms at 4x throttle)
       if (material === KERB) continue;
       const kerbs = material === sidewalk ? pending.get(KERB) || [] : [], split = kerbs.length ? geos.reduce((n, g) => n + g.index.count, 0) : 0;
-      const m = new THREE.Mesh(mergeGeometries(kerbs.length ? geos.concat(kerbs) : geos), material); m.receiveShadow = true; group.add(m); t.meshes.push(m);
+      const m = new THREE.Mesh(freeOnUpload(mergeGeometries(kerbs.length ? geos.concat(kerbs) : geos)), material); m.receiveShadow = true; group.add(m); t.meshes.push(m);
       if (split) (t.walks ??= []).push({ m, split });
       swapOut(); yield; swapIn();
     }
-    if (bridgeGeos.length) { const m = new THREE.Mesh(mergeAll(bridgeGeos), concrete); m.castShadow = m.receiveShadow = true; group.add(m); t.meshes.push(m); }
+    if (bridgeGeos.length) { const m = new THREE.Mesh(freeOnUpload(mergeAll(bridgeGeos)), concrete); m.castShadow = m.receiveShadow = true; group.add(m); t.meshes.push(m); }
     t.built = true; pending = null; w.layout?.touch(); /* (a baked layout chunk under it already: not drawn there, layout/runtime.js cover) */
   };
   let cur = null, restAt = null; // (the tile being built: { t, gen }; restAt: where the camera was when no tile had pieces to mesh again, update)
@@ -633,7 +634,7 @@ export function buildRoadMeshes(w, net) {
     for (const [material, geos] of [...mine]) { // (a material a step, as tileGen: #469 tail)
       if (material === KERB) continue;
       const kerbs = material === sidewalk ? mine.get(KERB) || [] : [], split = kerbs.length ? geos.reduce((n, g) => n + g.index.count, 0) : 0;
-      const m = new THREE.Mesh(mergeGeometries(kerbs.length ? geos.concat(kerbs) : geos), material); m.receiveShadow = true; group.add(m); t.meshes.push(m);
+      const m = new THREE.Mesh(freeOnUpload(mergeGeometries(kerbs.length ? geos.concat(kerbs) : geos)), material); m.receiveShadow = true; group.add(m); t.meshes.push(m);
       if (split) (t.walks ??= []).push({ m, split });
       pending = null; yield; pending = mine;
     }
@@ -641,7 +642,7 @@ export function buildRoadMeshes(w, net) {
   };
 
   // (the rail line, if any, now: it is one long object)
-  if (net.rail && (pending = new Map())) { const rl = net.rail; strip(rl, [-2.3, 2.3], (i) => rl.pts[i].y + 0.05, () => true, mat('rail'), (c, d) => [c, d / 8]); for (const [material, geos] of pending) group.add(new THREE.Mesh(mergeGeometries(geos), material)); pending = null; }
+  if (net.rail && (pending = new Map())) { const rl = net.rail; strip(rl, [-2.3, 2.3], (i) => rl.pts[i].y + 0.05, () => true, mat('rail'), (c, d) => [c, d / 8]); for (const [material, geos] of pending) group.add(new THREE.Mesh(freeOnUpload(mergeGeometries(geos)), material)); pending = null; }
   // every material keeps an empty stand-in, so its shader compiles at load even before any tile near it is built
   for (const mt of warm) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(9, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(6, 2)); const m = new THREE.Mesh(g, mt); m.frustumCulled = false; group.add(standIn(m)); }
   const all = [...tiles.values()], near = (t, cam) => Math.hypot(t.x - cam.x, t.z - cam.z) - TILE * 0.71;
@@ -695,7 +696,7 @@ export function buildRoadMeshes(w, net) {
   const KEY = new Map(Object.entries(MAT).map(([k, m]) => [m, k]));
   Object.assign(group.userData, { roadWorker: rw, rwCfg, rwHasGround: () => !!rwL?.lanes.some((L) => L.st.g), rwMsg: (ks) => rwMsg(ks, new Set()),
     ribbons: (ks) => { const was = pending; pending = new Map(); try { for (const k of ks) roadMesh(rdOf(k), k); return [...pending].map(([m, gs]) => [KEY.get(m), mergeGeometries(gs)]); } finally { pending = was; } } });
-  if (railGeos.length) group.add(new THREE.Mesh(mergeAll(railGeos), steel));
+  if (railGeos.length) group.add(new THREE.Mesh(freeOnUpload(mergeAll(railGeos)), steel));
   return group;
 }
 

@@ -12,6 +12,7 @@
 // A material on one stand only stays a plain mesh of its own, as before. Nothing changes on screen.
 import * as THREE from 'three';
 import { matKey, modeOf, PER_VERTEX, attrSig, sharedMaterial, withFields } from './materialMerge.js';
+import { freeOnUpload } from './gpuFree.js';
 
 // placed: [{ o }] each stand's parked plane (a group of meshes, already posed on its stand). Returns { objects, dispose }.
 export function batchParked(placed) {
@@ -50,6 +51,8 @@ export function batchParked(placed) {
     batch.perObjectFrustumCulled = false;
     for (const e of geos.values()) e.id = batch.addGeometry(e.g);
     for (const x of items) batch.setMatrixAt(batch.addInstance(geos.get(x.g.uuid + '|' + x.mat.uuid).id), x.m);
+    /* (written once: each geometry's bounds (BatchedMesh keeps them once worked out), then its arrays let go once uploaded, gpuFree.js) */
+    { const sp = new THREE.Sphere(); for (const e of geos.values()) batch.getBoundingSphereAt(e.id, sp); freeOnUpload(batch.geometry); }
     objects.push(batch); owned.push(batch);
   }
   return { objects, dispose: () => owned.forEach((x) => x.dispose()) };

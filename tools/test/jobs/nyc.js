@@ -96,6 +96,24 @@ export async function run(T) {
       return `settled in ${q.rounds} rounds (${JSON.stringify(q.held)}); ${scene.objects} hidden/culled objects shown`;
     });
 
+    // (the steady footprint, gpuFree.js: after the sweep every static mesh has been drawn once, so each set to let go of its
+    // arrays on upload has done so. Counts, not bytes: none drawn still holding one, and some of each kind drawn. Classic
+    // only: in New three uploads nothing, its layers send the arrays)
+    await T.step('memory: drawn static meshes hold no CPU arrays (roads, boats, rails, traffic, parked, stunts, land cover)', async () => {
+      if (S.gfx.renderer === 'new') return 'New: not three\'s uploads';
+      const { freeStats } = await import('../../../src/gpuFree.js'), W = T.F.world, of = (list) => ({ traverse: (f) => list.forEach(f) });
+      const roads = freeStats(W.roadGroup), boats = freeStats(W.marina?.mooredMesh), rails = freeStats(of((W.towns.railChunks || []).map((c) => c.m)));
+      const cars = freeStats(of([T.F.traffic.vehicles?.batch].filter(Boolean))), parked = freeStats(of((W.parked?.objects || []).filter((o) => o.isBatchedMesh))), stunts = freeStats(W.stunts?.park?.group);
+      const cov = W.coverT;
+      T.check('the land cover texture, uploaded, holds no pixels', !!cov?.userData.sent && cov.image.data.length === 0, JSON.stringify({ set: !!cov?.userData.freeOnUpload, sent: !!cov?.userData.sent, bytes: cov?.image?.data?.length ?? null }));
+      for (const [k, r] of [['road tiles', roads], ['moored boats', boats], ['rail beds', rails], ['street traffic batch', cars], ['parked planes batch', parked], ['stunt park', stunts]]) {
+        T.check(`${k}: some meshes set to free on upload were drawn`, r.sent > 0, JSON.stringify(r));
+        T.check(`${k}: none drawn still holds its CPU arrays`, r.held === 0, JSON.stringify(r));
+      }
+      T.check('every moored boat and rail mesh is set to free', boats.set === boats.meshes && rails.set === rails.meshes, JSON.stringify({ boats, rails }));
+      return JSON.stringify({ roads, boats, rails, cars, parked, stunts });
+    });
+
     await T.step('Dragonfly: real loop + cockpit views', async () => { const f = await tour(); T.checks(tourChecks(f)); return `${f.views} view(s): ${f.names.join(', ')}`; });
 
     await T.step('city worker: low tiles as the page builds them', () => cityWorkerCheck(T));

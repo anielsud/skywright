@@ -2420,6 +2420,10 @@ async function boot() {
      background): New's core cannot draw on the new context (mode.js), so the picture would stay frozen. The game is
      started again, in New: not a fault of the core) */
   if (!CLASSIC) gfxCore.onContextRestored = () => { ui.hint('The graphics were reset: restarting', 6000); setTimeout(() => location.reload(), 1500); };
+  /* (Classic too: three uploads every geometry again from its arrays on a restored context, but the city, the roads, the
+     moored boats and the rails let theirs go once uploaded (gpuFree.js, realCity.js), and the sky's and HUD's targets came
+     back black: the game is started again, as in New) */
+  if (CLASSIC) renderer.domElement.addEventListener('webglcontextrestored', () => { ui.hint('The graphics were reset: restarting', 6000); setTimeout(() => location.reload(), 1500); }, false);
   if (gfxCore.contextRestored) gfxCore.onContextRestored?.();
   if (settings.rendererFellBack) { window.__sky.gfx.fellBack = settings.rendererFellBack; /* (tools: the core died on the last start) */ settings.rendererFellBack = undefined; LS.set('settings', settings); setTimeout(() => ui.hint('Switched back to the Classic renderer: the New one stopped working last time', 6000), 1500); }
   // the renderer comparison (#642 G1, Settings > Developer): its module loaded only while a run is on (its record in
