@@ -50,6 +50,7 @@ export function batchParked(placed) {
     batch.perObjectFrustumCulled = false;
     for (const e of geos.values()) e.id = batch.addGeometry(e.g);
     for (const x of items) batch.setMatrixAt(batch.addInstance(geos.get(x.g.uuid + '|' + x.mat.uuid).id), x.m);
+    batch.userData.geoIds = [...geos.values()].map((e) => e.id); /* (World.addParked: its arrays let go once their bounds are worked out, gpuFree.js) */
     objects.push(batch); owned.push(batch);
   }
   return { objects, dispose: () => owned.forEach((x) => x.dispose()) };

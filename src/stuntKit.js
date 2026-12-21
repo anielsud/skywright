@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { CollisionMesh } from './collide.js';
 import { mulberry32, clamp, smoothstep } from './noise.js';
 import { glowTexture } from './materials.js';
+import { freeOnUpload } from './gpuFree.js';
 
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 export const Y = V(0, 1, 0);
@@ -381,7 +382,7 @@ export class Site {
     this.mats = mats; this.meshes = {};
     for (const k of ['earth', 'paint', 'sign', 'lamp', 'pool']) {
       if (!G[k].tris) continue;
-      const m = new THREE.Mesh(G[k].geometry(), mats[k]); m.name = name + '-' + k;
+      const m = new THREE.Mesh(freeOnUpload(G[k].geometry()), mats[k]); m.name = name + '-' + k; /* (its arrays let go once drawn: the collision is this.cm's own, gpuFree.js) */
       m.receiveShadow = k !== 'pool'; m.castShadow = k === 'earth' || k === 'paint';
       grp.add(m); this.meshes[k] = m;
     }

@@ -2,6 +2,7 @@
 import { drawLate, WATER_ORDER } from './drawOrder.js';
 import * as THREE from 'three';
 import { freeze } from './freeze.js';
+import { freeTexOnUpload, freeBatchWhenBounded } from './gpuFree.js';
 import { FB } from './frameBudget.js';
 import { makeNoise, mulberry32, clamp, lerp, smoothstep } from './noise.js';
 import { glowTexture, M } from './materials.js';
@@ -389,6 +390,7 @@ export class World {
   coverTex() {
     const C = this.real.cover, t = new THREE.DataTexture(C.d, C.n, C.n, THREE.RedFormat, THREE.UnsignedByteType);
     t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.flipY = false; t.needsUpdate = true;
+    this.coverT = freeTexOnUpload(t); /* (its pixels let go once uploaded: on the first flight at a place they are a copy, the flora making the place's own shared for its workers, flora.js; gpuFree.js) */
     return { tex: t, rect: new THREE.Vector3(C.x0, C.z0, 1 / C.size) };
   }
   // The fine grid's heights straight from the height function (before towns and roads are carved in).
@@ -1317,7 +1319,7 @@ export class World {
       const pl = (this.parkedLOD = new FarLOD(PARKED_FAR, c)); lod.near.add(pl); near = pl.near;
       const m2 = new THREE.Mesh(g, this.airportMat); m2.receiveShadow = true; m2.name = 'parked mid'; pl.far.add(m2);
     }
-    for (const o of P.objects) near.add(this.nearShadow(o));
+    for (const o of P.objects) { near.add(this.nearShadow(o)); if (o.isBatchedMesh) freeBatchWhenBounded(o, o.userData.geoIds, (this.later ??= [])); } /* (a batch's arrays let go once its bounds are worked out: gpuFree.js) */
     if (g) { const m = new THREE.Mesh(g, this.airportMat); m.receiveShadow = true; m.name = 'parked far'; lod.far.add(m); }
   }
 

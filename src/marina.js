@@ -25,6 +25,7 @@ import { STOCK_BOATS, stockKey } from './stockBoats.js';
 import { mergeByMaterialGen, buildStaticGen, runGen, sliced } from './traffic.js';
 import { naturalGround } from './layout/rules.js';
 import { waterSite, marinaPatch, onPatch } from './waterSites.js';
+import { freeOnUpload } from './gpuFree.js';
 
 const DECK = 0.9; // pier decks above the water (fixed piers on pilings)
 const UP = new THREE.Vector3(0, 1, 0);
@@ -231,7 +232,7 @@ export class Marina {
     if (this.tie && big) place(big, this.tie.lx, this.tie.lz, this.tie.yaw);
     if (!root.children.length) return;
     const merged = yield* mergeByMaterialGen(root); merged.name = 'moored';
-    merged.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+    merged.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; freeOnUpload(m.geometry); } }); /* (this flight's own merge, never read again: its arrays let go once drawn, gpuFree.js) */
     this.group.add(merged); this.mooredMesh = merged;
     void W;
   }
