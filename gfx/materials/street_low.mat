@@ -74,7 +74,7 @@ material {
         ${GROUND_PARAMS},
         ${SG_GLOBALS_PARAM}
     ],
-    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+    ${SH_HDR}
 }
 
 vertex {
@@ -114,6 +114,9 @@ fragment {
 #include "include/light_lambert.glsl"
 #include "include/light_standard.glsl"
 #include "include/output.glsl"
+#if SG_SHADOW
+#include "include/shadow_out.glsl"
+#endif
 #if LAYOUT_CUT
 #include "include/layout_cut.glsl"
 #endif
@@ -284,6 +287,10 @@ fragment {
 #else
         vec3 lit = standardLight(diffuseColor.rgb, roughnessFactor, materialParams.rough.y, nGeo, nGeo, V, emissive);
 #endif
+#if SG_SHADOW
+        SG_FINISH(lit, variable_vFogA.rgb, variable_vFogB.rgb)
+#else
         material.baseColor = finishColor(lit, variable_vFogA.rgb, variable_vFogB.rgb);
+#endif
     }
 }

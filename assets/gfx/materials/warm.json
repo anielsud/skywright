@@ -1386,9 +1386,6 @@
     },
     {
      "output": "octimp_low",
-     "tiers": [
-      "low"
-     ],
      "variants": [
       "plain"
      ]
@@ -3968,5 +3965,40 @@
     }
    ]
   }
+ },
+ "shadow": {
+  "terrain_low_lean": "terrain_low_lean_sh",
+  "terrain_low_lean_nc": "terrain_low_lean_nc_sh",
+  "terrain_low_rot_lean": "terrain_low_rot_lean_sh",
+  "terrain_low_lean_m": "terrain_low_lean_m_sh",
+  "terrain_low_lean_s": "terrain_low_lean_s_sh",
+  "terrain_low_lean_f": "terrain_low_lean_f_sh",
+  "terrain_low_rot_lean_m": "terrain_low_rot_lean_m_sh",
+  "terrain_low_rot_lean_s": "terrain_low_rot_lean_s_sh",
+  "terrain_low_rot_lean_f": "terrain_low_rot_lean_f_sh",
+  "terrain_low_detail_lean": "terrain_low_detail_lean_sh",
+  "terrain_low_detail_lean_m": "terrain_low_detail_lean_m_sh",
+  "terrain_low_detail_lean_s": "terrain_low_detail_lean_s_sh",
+  "terrain_low_detail_lean_f": "terrain_low_detail_lean_f_sh",
+  "terrain_low_layout_lean_nc": "terrain_low_layout_lean_nc_sh",
+  "terrain_low_layout_lean": "terrain_low_layout_lean_sh",
+  "terrain_low_layout_lean_m": "terrain_low_layout_lean_m_sh",
+  "terrain_low_layout_lean_s": "terrain_low_layout_lean_s_sh",
+  "terrain_low_layout_lean_f": "terrain_low_layout_lean_f_sh",
+  "street_low_walk_lean": "street_low_walk_lean_sh",
+  "street_low_walk_lean_lamp": "street_low_walk_lean_lamp_sh",
+  "street_low_walk_lean_fade": "street_low_walk_lean_fade_sh",
+  "street_low_tarmac_vl": "street_low_tarmac_vl_sh",
+  "street_low_tarmac_vl_lamp": "street_low_tarmac_vl_lamp_sh",
+  "street_low_shoulder_vl": "street_low_shoulder_vl_sh",
+  "street_low_walk_lean_cut": "street_low_walk_lean_cut_sh",
+  "street_low_walk_lean_lamp_cut": "street_low_walk_lean_lamp_cut_sh",
+  "path_low_vl": "path_low_vl_sh",
+  "road_low_vl": "road_low_vl_sh",
+  "road_low_vl_fade": "road_low_vl_fade_sh",
+  "road_low_marks_vlp_vl": "road_low_marks_vlp_vl_sh",
+  "road_low_marks_vl": "road_low_marks_vl_sh",
+  "path_low_fade": "path_low_fade_sh",
+  "inst_std_low": "inst_std_low_sh"
  }
 }

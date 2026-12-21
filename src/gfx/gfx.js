@@ -16,6 +16,7 @@ export const OP = {
   XFORM_LIST: 0x0210, XFORM_RANGE: 0x0211, VISIBILITY: 0x0212, DRAW_RANGE: 0x0213, DRAW_ORDER: 0x0214, DRAW_LAYERS: 0x0215, DRAW_BOX: 0x0216,
   OCC_CONFIG: 0x0217, OCC_BOXES: 0x0218, OCC_DRAW: 0x0219, OCC_LIVE: 0x021a, OCC_DEAD: 0x021b, /* #642: occlusion culling (occlusion.inl) */
   DRAW_PARTS: 0x021c, /* #642 near split: a ranked drawable's parts (drawbox.inl) */
+  DRAW_SHADOWS: 0x021d, SHADOW_CONFIG: 0x0250, /* #642 Medium: who casts; the sun's shadow map (shadows.inl) */
   LOD_CONFIG: 0x0240, LOD_GROUP: 0x0241, LOD_CELL: 0x0242, LOD_FURN: 0x0243, LOD_DROP: 0x0244, /* #642: the city's distance levels (citylod.inl) */
   GLOBALS: 0x0220, STATS_CONFIG: 0x0230, FRAME_POLICY: 0x0231,
   /* C2: textures, targets, views, readback */
@@ -50,7 +51,7 @@ const DEPTH_FUNC = { lequal: 0, less: 1, gequal: 2, greater: 3, equal: 4, notequ
 const TRANSPARENCY = { default: 0, twoPassesTwoSides: 1, twoPassesOneSide: 2 };
 /* C2h: Material::compile variant bits (Filament's UserVariantFilterBit); 0 = all */
 /* #642 D1: a program variant key (gfx/core/warm.inl): what makes a distinct GL program for one material here */
-export const WARM = { plain: 1, skinned: 2 };
+export const WARM = { plain: 1, skinned: 2, shadow: 4, caster: 8, casterSkinned: 16 }; /* (#642 Medium: shadow, caster: gfx/core/shadows.inl) */
 export const VARIANT = { directionalLighting: 0x01, dynamicLighting: 0x02, shadowReceiver: 0x04, skinning: 0x08, fog: 0x10, vsm: 0x20, ssr: 0x40, stereo: 0x80, motionVectors: 0x100 };
 /* Filament's limit on manual instancing (RenderableManager MAX_INSTANCE_COUNT; INTERFACE.md section 8): the core refuses an
    instance set of more, and that drawable then draws nothing. A layer that can pass it splits its set over several drawables
@@ -347,7 +348,7 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
       const ptr = M._malloc(4 * (8 + 3 * cap));
       try {
         const n = call(() => M._sg_warm_info(ptr, 8 + 3 * cap)) >>> 0, u = new Uint32Array(M.HEAPU8.buffer, ptr, 8 + 3 * n), list = [];
-        for (let i = 0; i < n; i++) list.push({ material: u[8 + 3 * i], variant: u[9 + 3 * i] === 2 ? 'skinned' : 'plain', frame: u[10 + 3 * i] });
+        for (let i = 0; i < n; i++) list.push({ material: u[8 + 3 * i], variant: { 1: 'plain', 2: 'skinned', 4: 'shadow', 8: 'caster', 16: 'casterSkinned' }[u[9 + 3 * i]] ?? 'plain', frame: u[10 + 3 * i] });
         return { loading: !!u[0], queued: u[1], drawn: u[2], pairs: u[3], inLoading: u[4], unwarmed: u[5], skipped: u[7], list };
       } finally { M._free(ptr); }
     },
@@ -369,13 +370,26 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     setTexture(mi, name, texture, sampler = SAMPLER.make()) { const pid = paramId(miMaterial.get(mi), name); P.begin(OP.MI_TEXTURE).u32(mi).u32(pid).u32(texture).u32(sampler).end(); },
     destroyInstance(id) { P.begin(OP.MI_DESTROY).u32(id).end(); miMaterial.delete(id); ids.mi.release(id); },
     /* ---- drawables ---- */
-    createDrawable({ mesh, mi, transform, layers = 1, order = 0, culling = true, hidden = false, offset = 0, count = 0xffffffff }) {
+    createDrawable({ mesh, mi, transform, layers = 1, order = 0, culling = true, hidden = false, offset = 0, count = 0xffffffff, cast = false }) {
       const id = ids.drawable.alloc();
-      P.begin(OP.DRAWABLE_CREATE).u32(id).u32(mesh).u32(mi).u32(1).u32(offset).u32(count).u8v(layers).u8v(order).u8v((culling ? 1 : 0) | (hidden ? 8 : 0)).u8v(0)
+      P.begin(OP.DRAWABLE_CREATE).u32(id).u32(mesh).u32(mi).u32(1).u32(offset).u32(count).u8v(layers).u8v(order).u8v((culling ? 1 : 0) | (cast ? 2 : 0) | (hidden ? 8 : 0)).u8v(0)
         .f32s(transform || [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], 16).end();
       return id;
     },
     destroyDrawable(id) { P.begin(OP.DRAWABLE_DESTROY).u32(id).end(); ids.drawable.release(id); },
+    /* #642 Medium: which drawables cast into the sun's shadow map, at run time (an id or a list, cast true / false; a
+       drawable made with cast: true casts from the start). Receiving is the material's (a `_sh` output always receives) */
+    castShadows(ids_, cast = true) {
+      const L = Array.isArray(ids_) ? ids_ : [ids_]; if (!L.length) return;
+      P.begin(OP.DRAW_SHADOWS, 0, 4 + 8 * L.length).u32(L.length); for (const d of L) P.u32(d).u32(cast ? 2 : 0); P.end();
+    },
+    /* #642 Medium: the sun's shadow map, at run time: on with { mapSize, cascades, far (m, 0: the camera's far plane),
+       nearHint, farHint, constantBias, normalBias, splits: [3] (0: Filament's), stable, lispsm }, or off. The sun's
+       direction is global slot 0's (frameGlobals.js). INTERFACE.md SHADOW_CONFIG */
+    shadows(on, { mapSize = 1024, cascades = 1, far = 0, nearHint = 0, farHint = 0, constantBias = 0, normalBias = 0, splits = [0, 0, 0], stable = false, lispsm = true } = {}) {
+      P.begin(OP.SHADOW_CONFIG).u32((on ? 1 : 0) | (stable ? 2 : 0) | (lispsm ? 0 : 4)).u32(mapSize).u32(cascades).u32(0)
+        .f32(far).f32(nearHint).f32(farHint).f32(constantBias).f32(normalBias).f32s(splits, 3).end();
+    },
     /* swap a drawable's material instance (damage swaps, LOD materials) */
     setMaterial(drawable, mi) { P.begin(OP.DRAWABLE_SET_MI).u32(drawable).u32(mi).end(); },
     /* render state of a material instance; only the fields given are applied. Blending belongs to the material.
@@ -526,7 +540,7 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     ready() { return !dead && call(() => M._sg_frame_ready()) === 1; },
     stats() {
       if (dead || call(() => M._sg_stats(statsPtr)) === -1) return { ...(lastStats || {}), dead: true };
-      const u = new Uint32Array(M.HEAPU8.buffer, statsPtr, 72), f = new Float32Array(M.HEAPU8.buffer, statsPtr, 72);
+      const u = new Uint32Array(M.HEAPU8.buffer, statsPtr, 76), f = new Float32Array(M.HEAPU8.buffer, statsPtr, 76);
       const s = { frame: u[0], rendered: u[1], drawables: u[2], draws: u[3], triangles: u[4], errors: u[5], cpuMs: f[6], gpuMs: f[7],
         layerDraws: Array.from(u.subarray(8, 16)), layerTriangles: Array.from(u.subarray(16, 24)),
         /* C2h */
@@ -541,7 +555,9 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
         /* G1: frames Filament's beginFrame declined since create (drawn or not, framePolicy), the policy in force */
         declined: u[69], framePolicy: u[70],
         /* frames drawn by the policy's time escape (a fence that did not signal for escapeMs or more) */
-        escaped: u[71], dead: false };
+        escaped: u[71],
+        /* #642 Medium: the sun's shadow map: on, its bytes (an estimate: DEPTH16 x cascades), casters shown and their triangles */
+        shadowOn: u[72] === 1, shadowMapBytes: u[73], shadowCasters: u[74], shadowCasterTriangles: u[75], dead: false };
       return (lastStats = s);
     },
     /* optional stats (C2h): { culled: true } turns on the after-culling counts (visible, visibleTriangles, layerVisible) */

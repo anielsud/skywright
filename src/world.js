@@ -124,6 +124,10 @@ export class World {
     this.loc = LOCATIONS[opts.location] || LOCATIONS.alpine;
     this.gate = airportGate(this.loc); // where the landside road leaves the airport (rawHeight levels the ground along it)
     this.q = QUALITY[opts.quality] || QUALITY.medium; this.qName = opts.quality || 'medium'; this.qBase = baseTier(this.qName);
+    // (#642 Medium: New mode's owned materials are the lean programs at every tier, so its World takes Low's shading inputs
+    // (the lite fog, envLite's sky stand-in, the lean sky fill, lite water and clouds) at every tier and the tier's content
+    // numbers as Classic. Classic: Low only, as before)
+    this.leanLook = this.qName === 'low' || !!renderer?.isNullRenderer;
     this.noise = makeNoise(this.loc.seed);
     // the one height function everything uses (core bake, streamed tiles, physics fallback): the place's real heights
     const base = (x, z) => this.loc.height(this.noise, x, z);
@@ -757,7 +761,7 @@ export class World {
     // where the water is drawn at all, shallows and foam: the fine baked grid, which the ground near the camera is drawn
     // from and physics uses (the coarse core mesh further out is covered by the water shader's depth lift)
     const fine = { tex: this.heightTex(this.Hh, this.hR + 1), grid: new THREE.Vector4(-this.half, -this.half, 1 / this.hStep, this.hR) };
-    const lite = this.qName === 'low'; // (Low: the cheaper water shader, waterMaterial o.lite)
+    const lite = this.leanLook; // (Low: the cheaper water shader, waterMaterial o.lite; New mode at every tier)
     const mat = waterMaterial({ fine, normal: nt, level: this.waterLevel, ...pal, foam: this.loc.id === 'islands' ? 1 : 0.6, reef: this.loc.waterReef ?? (this.loc.id === 'islands' ? 1 : 0), lite }); // waterReef: less made-up coral where the depths are real
     const w = new THREE.Mesh(waterGrid(), mat); // under the whole far terrain (tiles.js / farfield.js)
     w.rotation.x = -Math.PI / 2; w.position.y = this.waterLevel;
@@ -854,8 +858,8 @@ export class World {
     // physically based sky: atmosphere LUT shared by the dome, the reflection map and the aerial-perspective fog
     this.atmo = new Atmosphere(this.renderer);
     FOG.skyLUT.value = this.atmo.texture;
-    const lean = this.qName === 'low';
-    // (Low: the height fog's cheapest form, per vertex, shaders.js FogLite, #480)
+    const lean = this.leanLook;
+    // (Low: the height fog's cheapest form, per vertex, shaders.js FogLite, #480; New mode at every tier: its programs' fog)
     this.scene.fog = lean ? new FogLite(0xbfd1e5) : new THREE.FogExp2(0xbfd1e5, 0.00005); FOG.fogLite.value = lean ? 1 : 0;
     // (Low: the sky's colour per vertex, sky.js skyMaterial lean: a finer dome then, 3.75 degrees a step)
     const sky = new THREE.Mesh(new THREE.SphereGeometry(1000, lean ? 96 : 48, lean ? 48 : 24), skyMaterial(this.atmo.texture, { lean, fog: { glsl: FOG_GLSL, uniforms: FOG, color: this.scene.fog.color } }));
@@ -1055,7 +1059,7 @@ export class World {
     const lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
     const L = sunCol.clone().multiplyScalar(this.sun.intensity * Math.max(this.sunDir.y, 0));
     const sky = this.hemi.color.clone().multiplyScalar(this.hemi.intensity);
-    if (this.qName === 'low') L.add(sky.clone().multiplyScalar(1 + LEAN_U.uLeanK.value.w)); // (Lambert: the hemisphere light plus the lean ground's sky ambient)
+    if (this.leanLook) L.add(sky.clone().multiplyScalar(1 + LEAN_U.uLeanK.value.w)); // (Lambert: the hemisphere light plus the lean ground's sky ambient)
     else L.add(sky).add(this.atmo.zenith.clone().multiplyScalar(0.6).add(this.atmo.horizon.clone().multiplyScalar(0.4)).multiplyScalar(3 * Math.PI * (0.25 + 0.75 * day))); // (the reflection environment's sky: x3 measured against the photo at Medium, #565)
     const g = placeLook(this.loc.id).grade || {}, gain = 1 + ((g.gain ?? 1) - 1) * day;
     const t = g.tint || [1, 1, 1], y = lum(L), f = (v, i) => gain * (1 + (t[i] - 1) * day) * clamp(1 + (y / Math.max(v, 1e-4) - 1) * day, 0.5, 2);
@@ -1070,8 +1074,8 @@ export class World {
     // and the first update of every flight, a vehicle swapped into a kept World too. The bake is a cube render plus
     // blur passes, seconds on a software GPU: skip it when its inputs are the ones it was made from.)
     const key = this.envKey(), ei = 0.25 + 0.75 * smoothstep(-0.12, 0.25, this.sunElev);
-    if (this.qName === 'low') {
-      // Low (#480): no environment map, its sky-and-ground stand-in (shaders.js FOG.envLiteK) from the colours it is drawn from.
+    if (this.leanLook) {
+      // Low (#480; New mode at every tier): no environment map, its sky-and-ground stand-in (shaders.js FOG.envLiteK) from the colours it is drawn from.
       // (scene.userData.envPrev: what it would be, for gpuBench.js's env_prev variant, baked once on first use there)
       this.scene.environment = null; this.scene.environmentIntensity = ei;
       FOG.envLiteK.value = ei; FOG.envLiteHz.value.copy(this.atmo.horizon); FOG.envLiteZen.value.copy(this.atmo.zenith); FOG.envLiteGnd.value.copy(this.envGround.material.color);
@@ -1357,7 +1361,7 @@ export class World {
   }
   // ---------------- clouds ----------------
   buildClouds() {
-    this.clouds = new CloudField(this.q.clouds >= 1 ? 3200 : 1800, { lite: this.qName === 'low' });
+    this.clouds = new CloudField(this.q.clouds >= 1 ? 3200 : 1800, { lite: this.leanLook });
     this.scene.add(this.clouds.mesh);
   }
   layoutClouds() {

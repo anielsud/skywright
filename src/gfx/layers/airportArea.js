@@ -144,10 +144,11 @@ function parkedBuild(ctx, objs) {
   for (const it of items) { g.setTexture(it.I.mi, 'parts', table, NEAREST()); frameParams(ctx, it.I); }
   return { items, rows: n, bytes: T.byteLength };
 }
-/* (#642: the airport's buildings are ported for Low only: their lean atlas (m._A, src/buildings.js buildingMaterial lean)
-   exists only at Low. Above Low each such mesh is left out with one console warning, instead of the layer failing) */
+/* (#642: the airport's buildings are drawn lean at every tier: buildingMaterial gives every building material its atlas
+   (m._A) since #642 Medium, the full one above Low too. A mesh without it (not a building material) is left out with one
+   console warning, instead of the layer failing) */
 let leanWarned = false;
-const leanOk = (o) => { if (o?.material?._A) return true; if (!leanWarned) { leanWarned = true; console.warn('render core: the airport\'s buildings are ported for Low only: left out at this tier (#642)'); } return false; };
+const leanOk = (o) => { if (o?.material?._A) return true; if (!leanWarned) { leanWarned = true; console.warn('render core: an airport mesh without a building material\'s atlas (m._A): left out (#642)'); } return false; };
 function lodBld(ctx, o, kind) {
   const m = ctx.L.bldMi ||= bldInstance(ctx, o.material, ctx.L.mat), { mesh, tris } = bldMesh(ctx, o.geometry);
   if (o.material !== m.mat) throw new Error('airport: a building mesh with another material'); /* (one material instance for the airport's material) */

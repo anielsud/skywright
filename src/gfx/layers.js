@@ -38,6 +38,7 @@
 // INTERFACE.md section 9) is not in gfx.js yet.
 import { LATE, WATER_ORDER } from '../drawOrder.js';
 import { MAX_INSTANCES, WARM } from './gfx.js';
+import { shadowCfg, CASTERS, QUALITY } from './quality.js';
 
 // Draw order: channel * 8 + priority (INTERFACE.md section 7: channels draw in turn, lower first). The game's opaque
 // order (drawOrder.js, main.js setOpaqueSort): the opaque world first (renderOrder 0: buildings, trees, vehicles), then
@@ -116,6 +117,7 @@ export class Layers {
     this.n = 0;
     /* (the warm-up: the manifest (coreLoop.js loads it), outputs warmed or being warmed (url -> variant bits), the outputs
        held for the page's life, what each layer obtained, refusals; strict: an undeclared output throws) */
+    this.sh = null; this.shOn = false; /* (#642 Medium: the flight's shadow settings (quality.js SHADOWS by tier; null at Low and off the flight) and the core's switch as last sent) */
     this.manifest = null; this.warmed = new Map(); this.pin = { material: [] }; this.obtained = new Map(); this.refused = []; this.compat = new Set(); this.pending = 0;
     this.strict = /^(localhost|127\.0\.0\.1)$/.test(globalThis.location?.hostname || '');
     /* (instanced drawables: per layer the largest set made (capacity) and count sent, since the page loaded, and each
@@ -150,6 +152,9 @@ export class Layers {
   }
 
   createAll(globals) {
+    const tier = globals?.tier ?? globals?.flight?.world?.qName ?? null;
+    this.sh = globals.view === 'flight' ? shadowCfg(tier) : null; /* (#642 Medium: quality.js; Low: null, nothing is sent) */
+    this.applyShadows();
     this.warmView(globals);
     for (const def of DEFS.values()) {
       if (!def.views.includes(globals.view)) continue;
@@ -166,12 +171,12 @@ export class Layers {
     const ctx = {
       gfx: g, def, flight: globals.flight ?? null, hangar: globals.hangar ?? null, tunnel: globals.tunnel ?? null, scene: globals.scene ?? null, view: globals.view, own, drawables: own.drawable,
       get on() { return layers.isShown(def.id); },
-      material: (name, dir = this.materialDir) => { layers.declared(def.id, name, dir); return this.material(name, dir, own); },
+      material: (name, dir = this.materialDir) => { layers.declared(def.id, name, dir); return this.material((dir === this.materialDir && layers.twin(name)) || name, dir, own); }, /* (#642 Medium: an output's shadow twin in its place, twin()) */
       instances: (d) => { const id = g.createInstances(d); own.instances.push(id); return id; },
       mesh: (d) => { const id = g.createMesh(d); own.mesh.push(id); return id; },
       texture: (d) => { const id = g.createTexture(d); own.texture.push(id); return id; },
       instance: (material) => { const id = g.createInstance(material); own.mi.push(id); return id; },
-      drawable: (d) => { const id = g.createDrawable({ order: def.order, layers: def.bits, ...d, hidden: d.hidden || !layers.isShown(def.id) }); own.drawable.push(id); layers.drawOwner.set(id, def.id); return id; },
+      drawable: (d) => { const id = g.createDrawable({ order: def.order, layers: def.bits, ...d, cast: !!layers.sh && (d.cast ?? CASTERS.has(def.id)), hidden: d.hidden || !layers.isShown(def.id) }); own.drawable.push(id); layers.drawOwner.set(id, def.id); return id; }, /* (#642 Medium: casters, quality.js) */
     };
     return ctx;
   }
@@ -213,17 +218,47 @@ export class Layers {
     const want = new Map();
     for (const def of DEFS.values()) {
       if (!def.views.includes(globals.view)) continue;
-      for (const o of this.outputsOf(def.id, globals) || []) if (o.warm !== false) want.set(o.output, (want.get(o.output) || 0) | variantBits(o));
+      for (const o of this.outputsOf(def.id, globals) || []) if (o.warm !== false) for (const [name, bits] of this.warmPairs(def.id, o.output, variantBits(o))) want.set(name, (want.get(name) || 0) | bits);
     }
-    this.lastWarm = { view: globals.view, map: globals.flight?.cfg?.location ?? null, outputs: want.size, programs: [...want.values()].reduce((n, b) => n + (b & WARM.plain ? 1 : 0) + (b & WARM.skinned ? 1 : 0), 0), facts: Object.fromEntries(this.facts || []) };
+    const nb = (b) => { let n = 0; for (; b; b &= b - 1) n++; return n; };
+    this.lastWarm = { view: globals.view, map: globals.flight?.cfg?.location ?? null, outputs: want.size, programs: [...want.values()].reduce((n, b) => n + nb(b), 0), shadows: this.shOn, facts: Object.fromEntries(this.facts || []) };
     for (const [name, bits] of want) this.warmOne(name, this.materialDir, bits);
   }
-  warmOne(name, dir, bits) {
+  /* #642 Medium: what a declared (output, variant bits) is warmed as. With shadows on this flight's tier: an output with
+     a shadow twin is drawn as the twin (twin()), so the twin is warmed, its shadowed program while the switch is on
+     (WARM.shadow), its plain one while off; a caster layer's outputs (quality.js CASTERS; the trees' near models) also
+     their depth program (WARM.caster / casterSkinned) while on. Low: [[output, bits]] as before */
+  warmPairs(id, output, bits) {
+    if (!this.sh) return [[output, bits]];
+    const t = this.twin(output), on = this.shOn, out = [[t || output, t ? (on ? WARM.shadow : WARM.plain) | (bits & WARM.skinned) : bits]];
+    if (on && (CASTERS.has(id) || (id === 'world.flora.group' && output.startsWith('veg_low')))) out[0][1] |= (bits & WARM.plain ? WARM.caster : 0) | (bits & WARM.skinned ? WARM.casterSkinned : 0);
+    return out;
+  }
+  /* #642 Medium: the shadow twin an output is drawn as on this flight (warm.json "shadow": materials.json shadowOf), or null */
+  twin(output) { return (this.sh && this.manifest?.shadow?.[output]) || null; }
+  /* the core's switch from this flight's settings and QUALITY.shadows: sent only when it changes (never at Low) */
+  applyShadows() {
+    const on = !!this.sh && QUALITY.shadows !== false;
+    if (on === this.shOn) return;
+    this.shOn = on; this.gfx.shadows(on, this.sh || {});
+  }
+  /* the run-time switch (#642 Medium: dynamic quality later; tools now): on or off at once, the new state's programs
+     warm-drawn on the next frames (a toggle in play links them then: desktops only, Low never has shadows). Returns
+     whether this flight has shadows at all */
+  setShadows(on) {
+    QUALITY.shadows = !!on; this.applyShadows();
+    if (this.sh && this.globals) for (const def of DEFS.values()) {
+      if (!def.views.includes(this.globals.view)) continue;
+      for (const o of this.outputsOf(def.id) || []) if (o.warm !== false) for (const [name, bits] of this.warmPairs(def.id, o.output, variantBits(o))) this.warmOne(name, this.materialDir, bits, 256); /* (all in the toggle's first frame: its loaded materials resolve before that frame's packet goes, so the core warm-draws them in the frame the switch takes effect and none is a first draw in play) */
+    }
+    return !!this.sh;
+  }
+  warmOne(name, dir, bits, perFrame = 0) {
     if (globalThis.__skyNoWarm) return; /* (a measurement: the warm-up off, the ledger on: what a build without it draws first in play) */
     const url = new URL(name + '.filamat', dir).href, had = this.warmed.get(url) || 0, add = bits & ~had;
     if (!add) return;
     this.warmed.set(url, had | add); this.pending++;
-    this.material(name, dir, this.pin).then((material) => { this.gfx.warmMaterials([{ material, variants: add }], globalThis.__skyWarmPerFrame ?? WARM_PACE.perFrame); }, () => {}).finally(() => this.pending--);
+    this.material(name, dir, this.pin).then((material) => { this.gfx.warmMaterials([{ material, variants: add }], perFrame || (globalThis.__skyWarmPerFrame ?? WARM_PACE.perFrame)); }, () => {}).finally(() => this.pending--);
   }
   /* ctx.material's check: a declared layer may obtain only what it declared (all of it, whatever this flight can draw);
      what it obtains is warmed only if this flight can draw it (its entry's maps, tiers and needs) */
@@ -241,7 +276,7 @@ export class Layers {
     }
     const e = this.outputsOf(id)?.find((x) => x.output === name);
     if (!e || e.warm === false) return; /* (declared, but not drawable on this flight (its needs) or a diagnostic's only: not warmed) */
-    this.warmOne(name, dir, variantBits(e));
+    for (const [n, b] of this.warmPairs(id, name, variantBits(e))) this.warmOne(n, dir, b);
   }
   /* true while the loading screen should wait: outputs still loading, or warm draws still queued in the core */
   get warming() { if (this.pending > 0) return true; const w = this.gfx.warmInfo(); return !!w && w.queued > 0; }

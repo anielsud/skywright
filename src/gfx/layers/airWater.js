@@ -57,7 +57,7 @@ async function common(ctx) {
 }
 // which program draws a mesh (see the header)
 function pathOf(ctx, m) {
-  if (m.isMeshLambertMaterial && m._A) return 'bld';
+  if (m._A) return 'bld'; /* (a town building material at any tier: lean at Low, full above, drawn lean by the core either way, #642 Medium) */
   const plain = m.onBeforeCompile === PROTO && !m.isMeshPhysicalMaterial && !m.bumpMap && !m.roughnessMap && !m.metalnessMap && !m.aoMap && !m.alphaMap && !(m.transparent && m.side === THREE.DoubleSide && !m.forceSinglePass);
   return plain && (m.isMeshStandardMaterial || m.isMeshBasicMaterial) ? 'std' : 'veh';
 }

@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>skygfx shadow</title>
+<style>
+  body { margin: 0; background: #111; color: #ddd; font: 13px/1.4 ui-monospace, Menlo, monospace; }
+  canvas { display: block; width: 1280px; height: 720px; }
+  #out { padding: 8px 12px; white-space: pre; }
+</style>
+</head>
+<body>
+<canvas id="view" width="1280" height="720"></canvas>
+<div id="out">loading…</div>
+<script type="module">
+/* #642 Medium: the sun's shadow map (SHADOW_CONFIG, DRAW_SHADOWS, gfx/core/shadows.inl) on stock Filament, with the
+   game's lean way of receiving it: an UNLIT material with `shadowMultiplier : true` (test_shadow.mat, as the `_sh`
+   outputs: the lit colour as emissive, shadowed - lit as the base colour). Orthographic view straight down, 40 px a
+   unit. Two ground quads side by side: left the shadow material, right a plain unlit one (test_flat_opaque); a cube
+   floats above each and casts. Checks: off draws exactly the lit colours; on darkens the shadow material under its
+   cube to `shade` x lit and leaves its sunlit part and the plain material's ground untouched (a material without the
+   multiplier ignores the light); the shadow follows the sun (global slot 0); DRAW_SHADOWS takes the cube's shadow away
+   and back; off again restores the picture; the programs and the first-draw ledger (warm draws of SG_WARM_SHADOW and
+   SG_WARM_CASTER, nothing first drawn unwarmed); the stats; refused records. Then frame() CPU with shadows on and off
+   over n casters (?n=400). */
+import { canvas, ortho, lookAtModel, quadMesh, cubeMesh, start, materials, pixel, near, check, draw, finish, failed, Q } from './lib.js';
+
+const rotXd = (x, y, z, s = 1) => [s, 0, 0, 0, 0, 0, -s, 0, 0, s, 0, 0, x, y, z, 1]; /* (a quad in xy turned to face +y) */
+const tr = (x, y, z, s = 1) => [s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, x, y, z, 1];
+
+async function main() {
+  const { gfx } = await start();
+  const M = await materials(gfx, ['test_shadow', 'test_flat_opaque']);
+  const quad = quadMesh(gfx, 12, 12), cube = cubeMesh(gfx);
+  const TINT = [0.8, 0.6, 0.4, 1], SHADE = 0.4;
+  const shMi = gfx.createInstance(M.test_shadow); gfx.setParam(shMi, 'tint', 'float4', TINT); gfx.setParam(shMi, 'shade', 'float', SHADE);
+  const flMi = gfx.createInstance(M.test_flat_opaque); gfx.setParam(flMi, 'tint', 'float4', TINT);
+  const cubeMi = gfx.createInstance(M.test_flat_opaque); gfx.setParam(cubeMi, 'tint', 'float4', [0.2, 0.3, 0.9, 1]);
+  gfx.clear([0, 0, 0, 1]);
+  gfx.camera(lookAtModel([0, 30, 0], [0, 0, 0], [0, 0, -1]), ortho(-16, 16, -9, 9, 1, 100), 1, 100);
+  /* ground: left (x -7) the shadow material, right (x +7) the plain one; a 2 m cube 4 m above each centre */
+  gfx.createDrawable({ mesh: quad, mi: shMi, transform: rotXd(-7, 0, 0) });
+  gfx.createDrawable({ mesh: quad, mi: flMi, transform: rotXd(7, 0, 0) });
+  const cL = gfx.createDrawable({ mesh: cube, mi: cubeMi, transform: tr(-7, 4, 0, 2), cast: true });
+  const cR = gfx.createDrawable({ mesh: cube, mi: cubeMi, transform: tr(7, 4, 0, 2), cast: true });
+  /* the sun: towards it (slot 0 xyz), from +x and above: the shadow falls 4 m towards -x of each cube (tan 45 deg) */
+  const sunAt = (x, y, z) => gfx.globals({ 0: [x / Math.hypot(x, y, z), y / Math.hypot(x, y, z), z / Math.hypot(x, y, z), 1] });
+  sunAt(1, 1, 0);
+  const toPx = (x, z) => [Math.round((x + 16) / 32 * canvas.width), Math.round((z + 9) / 18 * canvas.height)];
+  const at = (x, z) => pixel(...toPx(x, z));
+  const C255 = (c) => c.slice(0, 3).map((v) => v * 255), LIT = C255(TINT), DARK = LIT.map((v) => v * SHADE);
+  /* probes on the ground beside the cube (the cube covers x +-1 round its centre from above): the shadow lands at x - 4 */
+  const P = { shadow: [-11, 0], sunlit: [-3.5, 4.5], plainShadow: [3, 0], plainSunlit: [10.5, 4.5] };
+  const probe = () => Object.fromEntries(Object.entries(P).map(([k, [x, z]]) => [k, at(x, z)]));
+  const opts = { mapSize: 1024, cascades: 1, far: 60 };
+
+  await draw(gfx); await draw(gfx);
+  const programs0 = gfx.stats().programs;
+  const off = probe();
+  check('off: every probe the lit colour (no light, no shadow pass)', Object.values(off).every((c) => near(c, LIT, 2)), off);
+
+  /* warm the two shadow programs before turning anything on: refused state = skipped, not marked */
+  gfx.warmMaterials([{ material: M.test_shadow, variants: 4 }, { material: M.test_flat_opaque, variants: 8 }]);
+  await draw(gfx); await draw(gfx);
+  const w0 = gfx.warmInfo();
+  check('warm: SG_WARM_SHADOW / CASTER while shadows are off are skipped', w0.skipped >= 2 && w0.queued === 0, w0);
+
+  gfx.shadows(true, opts);
+  gfx.warmMaterials([{ material: M.test_shadow, variants: 4 }, { material: M.test_flat_opaque, variants: 8 }]);
+  await draw(gfx); await draw(gfx);
+  gfx.loadPhase(false); /* (the ledger from here: a first draw is a stall unless warmed) */
+  await draw(gfx); await draw(gfx); await draw(gfx);
+  const on = probe(), st = gfx.stats(), w1 = gfx.warmInfo();
+  check('on: the shadow material is shade x lit under its cube', near(on.shadow, DARK, 4), { got: on.shadow, want: DARK });
+  check('on: its sunlit ground unchanged', near(on.sunlit, LIT, 2), on.sunlit);
+  check('on: the plain unlit material ignores the light (shadow spot and sunlit)', near(on.plainShadow, LIT, 2) && near(on.plainSunlit, LIT, 2), on);
+  check('stats: shadowOn, map bytes, 2 casters, 24 caster triangles', st.shadowOn && st.shadowMapBytes === 1024 * 1024 * 2 && st.shadowCasters === 2 && st.shadowCasterTriangles === 24, st);
+  check('ledger: nothing first drawn unwarmed with shadows on', w1.unwarmed === 0, w1);
+  const programs1 = gfx.stats().programs;
+
+  sunAt(-1, 1, 0); /* the sun from -x: the shadow moves to x + 4 */
+  await draw(gfx); await draw(gfx);
+  const moved = probe(), atNew = at(-3, 0);
+  check('the shadow follows the sun (slot 0)', near(moved.shadow, LIT, 2) && near(atNew, DARK, 4), { old: moved.shadow, now: atNew });
+  sunAt(1, 1, 0);
+
+  gfx.castShadows(cL, false); await draw(gfx); await draw(gfx);
+  const nc = probe();
+  check('DRAW_SHADOWS: the cube no longer casts', near(nc.shadow, LIT, 2) && gfx.stats().shadowCasters === 1, nc.shadow);
+  gfx.castShadows(cL, true); await draw(gfx); await draw(gfx);
+  check('DRAW_SHADOWS: and casts again', near(probe().shadow, DARK, 4), probe().shadow);
+
+  gfx.shadows(false); await draw(gfx); await draw(gfx);
+  const off2 = probe(), st2 = gfx.stats();
+  check('off again: the lit picture back exactly', Object.values(off2).every((c) => near(c, LIT, 2)) && !st2.shadowOn && st2.shadowCasters === 0 && st2.shadowMapBytes === 0, { off2, st2: { on: st2.shadowOn, c: st2.shadowCasters } });
+  const w2 = gfx.warmInfo();
+  check('ledger after off: the plain program was warm (drawn in loading)', w2.unwarmed === 0, w2);
+
+  const e0 = gfx.stats().errors;
+  gfx.shadows(true, { ...opts, mapSize: 1000 }); gfx.shadows(true, { ...opts, cascades: 5 }); gfx.castShadows(99999, true);
+  gfx.warmMaterials([{ material: M.test_flat_opaque, variants: 4 }]); /* (no multiplier: refused) */
+  await draw(gfx);
+  check('refused: mapSize 1000, cascades 5, a dead drawable, SG_WARM_SHADOW of a plain material', gfx.stats().errors - e0 === 4 && !gfx.stats().shadowOn, { errors: gfx.stats().errors - e0 });
+
+  /* cost: n casters over the shadow ground, shadows off vs on (frame() CPU, p50) */
+  const n = +(Q.get('n') || 400), ids = [];
+  for (let i = 0; i < n; i++) ids.push(gfx.createDrawable({ mesh: cube, mi: cubeMi, transform: tr(-12 + (i % 20) * 0.5, 2 + Math.floor(i / 20) * 0.1, -5 + (i % 7), 0.3), cast: true }));
+  const time = async (k) => { const t = []; for (let i = 0; i < k; i++) { const t0 = performance.now(); gfx.frame(); t.push(performance.now() - t0); await new Promise((r) => requestAnimationFrame(r)); } t.sort((a, b) => a - b); return +t[k >> 1].toFixed(3); };
+  await time(20); const msOff = await time(120);
+  gfx.shadows(true, opts); await time(20); const msOn = await time(120);
+  gfx.shadows(false);
+  finish(gfx, 'shadow', { programsBefore: programs0, programsShadowOn: programs1, frameMsOff: msOff, frameMsOn: msOn, casters: n });
+}
+main().catch(failed);
+</script>
+</body>
+</html>

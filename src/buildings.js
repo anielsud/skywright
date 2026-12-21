@@ -940,6 +940,7 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
   mat.defines = { ...(mat.defines || {}), ...(interiors ? { BLD_INTERIOR: '' } : {}), ...(glass ? { BLD_GLASS: '' } : {}), ...(lean ? { BLD_LEAN: '' } : {}) };
   mat.customProgramCacheKey = () => 'bldg6' + (interiors ? 'i' : '') + (ground ? 'g' : '') + (glass ? 'q' : '') + (lean ? 'l' : '') + (solid ? 's' : '') + (lean && LEAN2.on ? '2' : '');
   if (lean) { mat._A = A; mat._pack = solid || ground; LEAN_MATS.add(new WeakRef(mat)); /* (weak: a World's materials go with it) */ leanV2(mat); }
+  else mat._A = A; /* (#642 Medium: New mode's layers find a town building material and its atlas by _A at every tier and draw it lean; Classic reads _A on lean materials only, leanV2) */
   if (lean && !ground && !solid) twin(mat, buildingMaterial({ cellPx, interiors, ground, glass, lean, solid: true }));
   return mat;
 }

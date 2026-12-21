@@ -111,6 +111,8 @@ enum SgOp {
     SG_OP_OCC_DRAW           = 0x0219, /* [IMPL]   u32 drawable, u32 count + f64[6 * count]: world boxes it is tested by */
     SG_OP_OCC_LIVE           = 0x021A, /* [IMPL]   u32 count + u32[count] (drawable id | SG_VISIBLE): its occluders count */
     SG_OP_OCC_DEAD           = 0x021B, /* [IMPL]   u32 count + u32[count] (damage key | SG_VISIBLE = damaged); flags SG_OCC_DEAD_RESET */
+    SG_OP_DRAW_SHADOWS       = 0x021D, /* [IMPL]   u32 count + { u32 drawable, u32 flags (SG_D_CAST_SHADOWS) }[count]: who casts, at run time (#642 Medium, shadows.inl) */
+    SG_OP_SHADOW_CONFIG      = 0x0250, /* [IMPL]   SgShadowConfig: the sun's shadow map on / off and its settings, at run time (#642 Medium, shadows.inl) */
     SG_OP_DRAW_PARTS         = 0x021C, /* [IMPL]   SgDrawParts + SgDrawPart[count]: index ranges of a ranked drawable drawn on their own near the camera (#642 near split, drawbox.inl) */
     SG_OP_LOD_CONFIG         = 0x0240, /* [IMPL]   SgLodConfig: the city's distance levels' settings (#642, citylod.inl); flags SG_LOD_RESET forgets every group */
     SG_OP_LOD_GROUP          = 0x0241, /* [IMPL]   SgLodGroup + u32 cells[nCells] + u32 furn[nFurn]: a tall group (replaced) */
@@ -217,9 +219,24 @@ typedef struct SgMaterialCompile { uint32_t material; uint32_t variants; /* 0 = 
 /* #642 D1 warm-up (warm.inl). A program variant key: what makes a distinct GL program for one material in this core
    (every owned material is unlit, no shadows, no fog, no post-processing: Filament's variant is the skinning bit
    alone). SG_WARM_PLAIN: an unskinned renderable; SG_WARM_SKINNED: a skinned one. */
-enum SgWarmVariant { SG_WARM_PLAIN = 1, SG_WARM_SKINNED = 2 };
+/* #642 Medium: with the sun's shadow map on (SHADOW_CONFIG) two more kinds of program exist. SG_WARM_SHADOW: the
+   shadowed program of a shadow-multiplier material (`_sh` outputs: Filament's directional-light and shadow-receiver
+   spec key), what its drawables draw with while the sun is on (unskinned only). SG_WARM_CASTER / _SKINNED: a
+   material's depth program in the shadow map pass, for a drawable that casts. Each is warm-drawn only while shadows
+   are on (else skipped and not marked: nothing could draw it). */
+enum SgWarmVariant { SG_WARM_PLAIN = 1, SG_WARM_SKINNED = 2, SG_WARM_SHADOW = 4, SG_WARM_CASTER = 8, SG_WARM_CASTER_SKINNED = 16 };
 typedef struct SgMaterialWarm { uint32_t count; uint32_t perFrame; /* warm draws a drawn frame, 0 = 4 */ } SgMaterialWarm;
 typedef struct SgWarmItem { uint32_t material; uint32_t variants; /* SgWarmVariant bits */ } SgWarmItem;
+/* #642 Medium: SHADOW_CONFIG. flags: SG_SHADOW_ON (off: the light out of the scene, view 1's shadowing off; the other
+   fields are ignored and the last settings kept), SG_SHADOW_STABLE (Filament's stable cascades), SG_SHADOW_NO_LISPSM.
+   mapSize a power of two 8..4096, cascades 1..4; a float field of 0 keeps Filament's default (shadowFar 0: the
+   camera's far plane; splits 0: Filament's positions). */
+enum SgShadowFlags { SG_SHADOW_ON = 1, SG_SHADOW_STABLE = 2, SG_SHADOW_NO_LISPSM = 4 };
+typedef struct SgShadowConfig {
+    uint32_t flags, mapSize, cascades, reserved;
+    float shadowFar, nearHint, farHint, constantBias, normalBias;
+    float splits[3];
+} SgShadowConfig;            /* 48 bytes */
 typedef struct SgLoadPhase { uint32_t loading; /* 1 on, 0 off */ } SgLoadPhase;
 
 typedef struct SgMiCreate { uint32_t id; uint32_t material; } SgMiCreate;
@@ -593,6 +610,11 @@ typedef struct SgStats {
     uint32_t declined;           /* frames Filament's beginFrame declined since create (drawn or not: FRAME_POLICY) */
     uint32_t framePolicy;        /* the FRAME_POLICY mode in force */
     uint32_t escaped;            /* frames drawn by FRAME_POLICY's time escape since create (PENDING mode, blocked) */
+    /* --- #642 Medium: the sun's shadow map (appended; offsets above unchanged) --- */
+    uint32_t shadowOn;           /* 1 while SHADOW_CONFIG has the shadow map on */
+    uint32_t shadowMapBytes;     /* the shadow maps' texels x 2 bytes (DEPTH16) x cascades: an estimate of Filament's */
+    uint32_t shadowCasters;      /* shown drawables that cast, last frame (0 while off) */
+    uint32_t shadowCasterTriangles; /* their triangles (before Filament's shadow culling; x cascades for the passes) */
 } SgStats;
 
 /* ---------------- calls ---------------- */
