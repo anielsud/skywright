@@ -174,3 +174,29 @@ export async function tallCheck(T) {
   if (crossOriginIsolated) T.check(`tall group ${k}: the worker read its ground itself (no heights asked)`, rounds === 0, rounds ? `${rounds} round(s) of asking` : '');
   return `${k}: ${recs.length} records, ${P.n} vertices, ${fresh.length} boxes, ${rounds} round(s) of ground (${nLy} layout points, ${onLy} on it; ${nWp} under passages; layout ${city.layoutOn() ? 'on' : 'off'})`;
 }
+
+// The tall groups' build order and the lane's hand-over (realCity.js tallNext / tallRank / tallMine), counts and order, no timing:
+// the first N groups sent are the N ranked nearest the camera (in front first), and the lane is a tall group's whenever no low tile
+// could be sent (no idle worker with a group waiting behind a low tile that is waiting for ground)
+export function tallOrderCheck(T, n = 6) {
+  const city = T.F.world.towns?.city, todo = city?.tallTodo;
+  if (!city || !todo?.length || !city.ov || !city.cw()) { T.check('tall order: groups to order and the baked setbacks', true, 'none (skipped)'); return; }
+  const H = city.city.hdr, S = 2 * H.tile, ac = T.F.ac.x, keep = { q: city.tallQ, send: city.tallSend, at: city.camAt, dir: city.camDir, job: city.tallJob, turn: city.tallTurn, can: city.lowCan, claim: Object.getOwnPropertyDescriptor(city.cwL, 'claim') };
+  const sent = [], at = { x: ac.x, z: ac.z }, dir = [1, 0], ctr = ([k]) => { const [gi, gj] = k.split(',').map(Number); return [H.x0 + (gi + 0.5) * S, H.z0 + (gj + 0.5) * S]; };
+  try {
+    city.camAt = at; city.camDir = dir; city.tallJob = null; city.tallQ = [...todo].reverse();
+    city.tallSend = (j) => { sent.push(j[0]); }; city.cwL.claim = () => ({});
+    for (let i = 0; i < n; i++) city.tallNext();
+    const want = [...todo].sort((a, b) => city.tallRank(...ctr(a)) - city.tallRank(...ctr(b))).slice(0, n).map((j) => j[0]);
+    T.check(`the first ${n} tall groups sent are the ${n} nearest the camera, in front first`, sent.join() === want.join(), `sent ${sent.join(' ')}; want ${want.join(' ')}`);
+    T.check('the groups sent are in view first: the first sent is not behind the camera when one is ahead', (() => { const [x, z] = ctr([sent[0]]), c = (x - at.x) * dir[0] + (z - at.z) * dir[1]; return c > 0 || !todo.some((j) => { const [a, b] = ctr(j); return (a - at.x) * dir[0] + (b - at.z) * dir[1] > 0; }); })());
+    if (city.cwL.lanes.length === 1) {
+      city.tallTurn = false; city.lowCan = false; const idle = city.tallMine();
+      city.lowCan = true; const waits = city.tallMine(); city.tallTurn = true; const turn = city.tallMine();
+      T.check('the lane is a tall group\'s when no low tile can be sent (never idle behind one), and in turn when one can', idle === true && waits === false && turn === true, JSON.stringify({ idle, waits, turn }));
+    }
+  } finally {
+    city.tallQ = keep.q; city.tallSend = keep.send; city.camAt = keep.at; city.camDir = keep.dir; city.tallJob = keep.job; city.tallTurn = keep.turn; city.lowCan = keep.can;
+    if (keep.claim) Object.defineProperty(city.cwL, 'claim', keep.claim); else delete city.cwL.claim;
+  }
+}

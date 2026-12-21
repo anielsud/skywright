@@ -58,7 +58,7 @@ import { stuntsIn, stuntsChecks, waterIn, waterChecks } from '../startbakes.js';
 import { siteCheck, loopRun, judge } from '../stunts.js';
 import { faces, gameRun } from '../walls.js';
 import { wiringChecks, predictStart } from './wiring.js';
-import { cityWorkerCheck, farCheck, farKeep, tallKeep, tallCheck } from './cityworker.js';
+import { cityWorkerCheck, farCheck, farKeep, tallKeep, tallCheck, tallOrderCheck } from './cityworker.js';
 import { roadWorkerCheck } from './roadworker.js';
 import { floraWorkerCheck } from './floraworker.js';
 
@@ -125,6 +125,7 @@ export async function run(T) {
     await T.step('Dragonfly: real loop + cockpit views', async () => { const f = await tour(); T.checks(tourChecks(f)); return `${f.views} view(s): ${f.names.join(', ')}`; });
 
     await T.step('city worker: low tiles as the page builds them', () => cityWorkerCheck(T));
+    await T.step('city worker: tall groups built nearest the camera first, the lane never idle behind a low tile', () => tallOrderCheck(T));
     await T.step('city worker: far copies as the page makes them', () => farCheck(T));
     await T.step('city worker: a tall group as the page builds it', () => tallCheck(T), { timeout: 300 });
     await T.step('road worker: ribbons as the page builds them', () => roadWorkerCheck(T));

@@ -1477,7 +1477,7 @@ export class World {
   }
 
   update(dt, camera, camVel, events) {
-    this.t += dt;
+    this.t += dt; this.cam = camera; // (the city's build order follows where it looks: realCity.js tallRank)
     this.layout?.update(camera);
     this.crowd?.update(camera);
     // gusts / turbulence

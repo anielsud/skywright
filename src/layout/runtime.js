@@ -288,14 +288,14 @@ export class Layout {
   // how many meshes a worker is given at once: while the loading screen is up the main thread is busy for 100s of ms at a
   // time (the World, the shaders), and a worker that had to wait for it to be given its next stood idle; in flight, two
   // (the order can still change with the camera's track)
-  depth() { return this.giving ? Infinity : this.eager() ? 4 : 2; }
+  depth() { return this.giving ? Infinity : this.eager() ? 4 : this.yieldFar?.() ? 1 : 2; } /* (yieldFar: the city has groups in view to build, realCity.js tallViewWait: one at a time, the city's job behind at most one of them) */
   // the next meshes to make, up to depth() per worker
   pump() {
     if (this.hold) return; // (early: every ask in first, then given out in order)
     while (this.queue.size && (!this.workers.length || this.busy < this.workers.length * this.depth())) {
       let best = null, bp = Infinity; for (const [q, [c, level]] of this.queue) { if (c.wait) continue; const p = this.prio(c, level); if (p < bp) { bp = p; best = q; } } // (c.wait: its baked meshes on their way, meshesOf)
       if (best == null) break;
-      if (bp >= 2e5 && (this.giving || (this.loading && this.eager()))) break; // (the first view's fine far off waits for every fetch: a worker isn't taken from what the loading screen waits for)
+      if (bp >= 2e5 && (this.giving || (this.loading && this.eager()) || this.yieldFar?.())) break; // (the first view's fine far off waits for every fetch: a worker isn't taken from what the loading screen waits for)
       const [c, level, tAsk] = this.queue.get(best); this.queue.delete(best); jobStat('layout.' + level, 'queue', performance.now() - tAsk); const { grid, G } = this.lattice(c.L), edgeH = this.edgeH(c), wl = this.w.waterLevel; // (the water drawn only where the World has some: show)
       // (the bake's fine points if they are this one's: the same natural ground; used once: a chunk dropped and back is
       // fetched again. The layout's outer edge too: its edge heights of today's terrain (edgeH) only set the heights of
