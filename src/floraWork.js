@@ -82,6 +82,7 @@ export function floraWorker() {
 
   return (m) => {
     try {
+      if (m.type === 'forget') { W = Fl = G = roads = gr = null; return null; } /* (its World gone, pool.js forget: the next World's init sets them again) */
       if (m.type === 'init') { init(m); G = null; return null; }
       if (m.type === 'ground') { G = new Ground(m.data); for (const c of m.chunks) G.addChunk(c); return null; }
       if (m.type === 'chunk') { G?.addChunk(m.c); return null; }

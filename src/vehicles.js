@@ -148,7 +148,7 @@ export class Vehicles {
       mkCar({ path: ap, s: ap.total * 0.25, v: 4, want: 4.5, type: 'tug', color: 0xffffff, brake: 0, roll: 0, tow: 3 }));
     for (const c of this.parked) c.p.y = world.sampleGrid(c.p.x, c.p.z) + 0.03;
     // a baked layout chunk's surface arrived (#294): the lanes, turns, parked cars and signals in it onto it
-    lay?.onActive((b) => { this.graph.relevel(b); this.signals.relayout(b); for (const c of this.parked) if (c.p.x >= b.x0 && c.p.x < b.x1 && c.p.z >= b.z0 && c.p.z < b.z1) { c.p.y = world.sampleGrid(c.p.x, c.p.z) + 0.03; c.m4 = null; this.pDirty = true; } });
+    this.offActive = lay?.onActive((b) => { this.graph.relevel(b); this.signals.relayout(b); for (const c of this.parked) if (c.p.x >= b.x0 && c.p.x < b.x1 && c.p.z >= b.z0 && c.p.z < b.z1) { c.p.y = world.sampleGrid(c.p.x, c.p.z) + 0.03; c.m4 = null; this.pDirty = true; } });
     this.drawDist = { low: 1200, medium: 1800, high: 3000 }[world.qBase] || 1800;
     this.lod = LOD[world.qName] || LOD[world.qBase] || LOD.medium;
     this.models = {}; // type -> meta (L, wheels, lights), once loaded
@@ -657,5 +657,5 @@ export class Vehicles {
       m.lookAt(p.clone().add(p.clone().sub(p2).setLength(10))); m.rotateY(Math.PI);
     });
   }
-  dispose() { this.disposed = true; this.group.parent?.remove(this.group); this.batch?.dispose(); this.blobs?.geometry.dispose(); this.blobs?.material.dispose(); this.blobs?.dispose(); }
+  dispose() { this.disposed = true; this.offActive?.(); this.offActive = null; /* (the kept World's layout lets go of this flight's traffic) */ this.group.parent?.remove(this.group); this.batch?.dispose(); this.blobs?.geometry.dispose(); this.blobs?.material.dispose(); this.blobs?.dispose(); }
 }

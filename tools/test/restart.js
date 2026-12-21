@@ -15,7 +15,7 @@ const worldId = (w) => { if (!ids.has(w)) ids.set(w, nextId++); return ids.get(w
 
 export function snap(S) {
   const F = S.F, i = S.renderer.info, x = F.spawn.x, q = F.spawn.q;
-  return { world: worldId(F.world), geometries: i.memory.geometries, textures: i.memory.textures, programs: (i.programs || []).length,
+  return { world: worldId(F.world), geometries: i.memory.geometries, textures: i.memory.textures, programs: (i.programs || []).length, subs: F.world.layout?.subs.length ?? 0,
     kids: F.scene.children.length, spawn: [x.x, x.y, x.z, q.x, q.y, q.z, q.w], start: F.cfgStart, alive: !!F.ac && !F.ac.dead,
     pos: [F.ac.x.x, F.ac.x.y, F.ac.x.z].map((v) => +v.toFixed(2)), finite: [F.ac.x.x, F.ac.x.y, F.ac.x.z, F.ac.v.x, F.ac.v.y, F.ac.v.z].every(Number.isFinite) };
 }
@@ -139,7 +139,9 @@ export function damageChecks(loc, d, dd, s0, s1, bad) {
 export function memoryChecks(loc, snaps, world) {
   const tail = snaps.length > 1 ? snaps.slice(1) : snaps; // (the first restart may still compile a shader the first flight hadn't drawn)
   const out = [];
-  for (const [key, tol] of [['geometries', 0], ['textures', 1], ['programs', 2], ['kids', 0]]) { // (geometries: 0 since the streaming is waited for, streamingQuiet; at 3 a leak of one a restart passed)
+  // (subs: what listens to the kept World's layout, layout/runtime.js onActive: a flight's street traffic stops listening at its
+  // end, or every restart's stayed alive, ~55 MB each at New York)
+  for (const [key, tol] of [['geometries', 0], ['textures', 1], ['programs', 2], ['kids', 0], ['subs', 0]]) { // (geometries: 0 since the streaming is waited for, streamingQuiet; at 3 a leak of one a restart passed)
     const vals = tail.map((s) => s[key]);
     // (a leak grows restart after restart; a count may drop, e.g. a block of textures the streaming lets go: no leak)
     out.push([`${loc}: ${key} never grows over ${snaps.length} restarts`, Math.max(...vals) - vals[0] <= tol, snaps.map((s) => s[key]).join(' ')]);
@@ -152,9 +154,9 @@ export function memoryChecks(loc, snaps, world) {
 // with the flora held still, then settled with the uploads): a restart holds the GPU memory a fresh start holds (#291: measured against the
 // first World's restarts instead, it compared a World swept and streamed for longer with one just started). r null: no
 // memory comparison (CI skips it and the work behind it)
-export function freshChecks(loc, kept, s0, s1, s2, r) {
+export function freshChecks(loc, kept, s0, s1, s2, r, holds = []) {
   const out = [
-    [`${loc}: the hangar holds no World`, !kept, kept ? 'a World is still kept' : ''],
+    [`${loc}: the hangar holds no World`, !kept && !holds.length, kept ? 'a World is still kept' : holds.length ? 'still held by ' + holds.join(', ') : ''],
     [`${loc}: fresh start builds a new World with the same spawn`, s2.world !== s0.world && sameSpawn(s2, s1), `world ${s0.world} -> ${s2.world}, spawn ${s2.spawn.slice(0, 3).map((v) => v.toFixed(2))}`],
     // (restart.py compared the first start's child count with the restart's in the same World; here the restart's with
     // this fresh start's: the same claim, a restart leaves the scene as a fresh start has it)
@@ -163,6 +165,13 @@ export function freshChecks(loc, kept, s0, s1, s2, r) {
   if (r) out.push([`${loc}: restarted GPU memory as a fresh start`, r.world === s2.world && Math.abs(r.geometries - s2.geometries) <= Math.max(8, s2.geometries * 0.05) && Math.abs(r.textures - s2.textures) <= 3,
       `geometries ${r.geometries} vs ${s2.geometries}, textures ${r.textures} vs ${s2.textures}, kids ${r.kids} vs ${s2.kids}${r.world === s2.world ? '' : ', NOT the same World'}`]);
   return out;
+}
+// what still holds a World that's gone (back in the hangar): the session's stream pool (its watched World, a worker's
+// ground: pool.js forget) and flora's module (lastFlora: flora.js gone). Before, both kept the last World, all of it
+// (~0.5 GB of heap and ~0.6 GB of arrays at New York, Low), alive in the hangar. Counts, not bytes: [] is right
+export async function worldHolds() {
+  const [{ poolHolds }, { floraHeld }] = await Promise.all([import('../../src/pool.js'), import('../../src/flora.js')]);
+  return [...(poolHolds() ? ['the stream pool'] : []), ...(floraHeld() ? ['flora'] : [])];
 }
 // 4. a start type: f as it started (swapped in), r restarted, e after 4 game seconds on (with throttle if thr); world: the
 // World's id it must all happen in

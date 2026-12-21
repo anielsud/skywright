@@ -77,6 +77,7 @@ export function roadWorker() {
 
   return (m) => {
     try {
+      if (m.type === 'forget') { roads.clear(); Js.clear(); boxes.length = 0; G = null; Gown = null; hooks.RS = null; job = known = miss = seen = pending = null; M = null; return null; } /* (its World gone, pool.js forget: the next place's init makes the mesher again) */
       if (m.type === 'init') { cfg = m.cfg; roads.clear(); Js.clear(); boxes.length = 0; G = null; Gown = null; hooks.RS = null; job = null; M = roadMesher({ ...cfg, junctions: [] }, hooks); return null; } // (a pool worker is kept between flights: a place's init starts it afresh)
       if (m.type === 'ground') { Gown = new Ground(m.data); for (const c of m.chunks) Gown.addChunk(c); useGround(); return null; } // (its own: in place, a test's worker)
       if (m.type === 'chunk') { Gown?.addChunk(m.c); return null; }

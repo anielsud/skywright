@@ -20,7 +20,7 @@ const kindOf = (m) => (m.k === 'ground' ? m.k : m.k + '.' + ((m.k === 'layout' ?
 function handle(e, t0) {
   const m = e.data, k = m.k;
   let r;
-  if (k === 'ground') { groundMsg(m); return; } // (the worker's one ground, for every handler: workerGround.js)
+  if (k === 'ground') { groundMsg(m); if (m.type === 'forget') for (const h of Object.values(H)) h(m); return; } /* (the worker's one ground, for every handler: workerGround.js; forget: its World gone, every handler lets go of that World's state too) */
   if (k === 'layout') { try { r = layoutJob(m); } catch (err) { r = [{ gen: m.gen, id: m.id, uid: m.uid, level: m.level, err: String(err?.stack || err) }, []]; } } // (a chunk that throws: that chunk stays today's, the worker goes on)
   else r = H[k](m);
   if (!r) return;
