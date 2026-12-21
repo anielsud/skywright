@@ -20,7 +20,7 @@ export const ID = 'world.space.sheet';
 const N = 48;
 
 registerLayer({
-  id: ID, views: ['flight'], order: ORDER.transparent, bits: BITS.world,
+  id: ID, views: ['flight'], life: 'world', order: ORDER.transparent, bits: BITS.world,
   async create(ctx) {
     const W = ctx.flight?.world, sheet = W?.space?.sheet; ctx.S = null; if (!sheet) return;
     const g = ctx.gfx, mat = await ctx.material('cloudsea_low');

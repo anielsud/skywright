@@ -52,7 +52,7 @@ export function clipFromDir(camera, out = new Array(16)) {
 }
 
 registerLayer({
-  id: ID, views: ['flight'], order: ORDER.sky, bits: BITS.world,
+  id: ID, views: ['flight'], life: 'world', order: ORDER.sky, bits: BITS.world,
   async create(ctx) {
     const world = ctx.flight?.world, g = ctx.gfx;
     if (!world?.atmo || !world.sky) throw new Error('no World sky');

@@ -61,7 +61,7 @@ function meshPN(g, geo, cut = false) {
 const colOf = (c, k = 1) => [c.r * k, c.g * k, c.b * k];
 
 registerLayer({
-  id: ID, views: ['flight'], order: ORDER.world, bits: BITS.world,
+  id: ID, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world,
   async create(ctx) {
     const W = ctx.flight?.world, G = W?.roadGroup, S = G?.userData.structs; if (!S) throw new Error('no road group structures');
     const g = ctx.gfx; ctx.kit = kitFor(ctx).acquire();
@@ -119,7 +119,8 @@ function sync(ctx, t, r) {
     live.add(m); if (r.items.has(m)) continue;
     /* (the tubes and their strips after the ground (priority 1 of its channel, as Classic draws the whole group late): they
        lie under it, so the ground drawn first rejects them by depth; the bridges before it: they cover ground and water) */
-    const ms = meshPN(g, m.geometry, true), d = g.createDrawable({ mesh: ms.id, mi: R.M[k], order: k === 'concrete' ? ORDER.world : ORDER.ground + 1, layers: BITS.world, hidden: true });
+    const ms = meshPN(g, m.geometry, true); ctx.letGo(m.geometry); /* (#642 keep meshes: kept for the World, its arrays let go: gpuFree.js coreSent) */
+    const d = g.createDrawable({ mesh: ms.id, mi: R.M[k], order: k === 'concrete' ? ORDER.world : ORDER.ground + 1, layers: BITS.world, hidden: true });
     g.drawBox(d, ms.box, { cull: true, far: reach(S, S.D) });
     if (ms.parts?.length > 1) g.drawParts(d, ms.parts, 0, { cull: true });
     r.items.set(m, { d, mesh: ms.id, tris: ms.tris, bytes: ms.bytes }); R.stats.meshes++; R.stats.tris += ms.tris; R.stats.bytes += ms.bytes; R.dirty = true;

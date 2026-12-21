@@ -160,6 +160,7 @@ async function scan(ctx) {
       if (band) ctx.gfx.drawBox(d, band.box, { cull: true, near: band.near, far: band.far }); /* (a LOD's level: its band, by the core) */
       else if (k !== 'pts' && k !== 'line') ctx.gfx.drawBox(d, boxW(o), { cull: true }); }
     it.sent = null; S.items.push(it); S.tris += it.tris; if (it.pmi) S.pts.push(it); S.fresh = true;
+    ctx.letGo(o.geometry); /* (#642 keep meshes: sent and kept for the World: a mesh the build side marked lets go of its arrays, gpuFree.js coreSent: the moored boats, the stunt park) */
   }
 }
 // (in the scene: an object taken out of it (a site's part made again) is hidden, not shown by its own visible flag)
@@ -168,13 +169,14 @@ const inScene = (o, F) => { let p = o; while (p.parent) p = p.parent; return p =
 // a site layer: rootOf(W, F) gives its three objects' roots (none at this place: the layer draws nothing); skip(o) leaves
 // a subtree to another layer; live: its items looked at every drawn frame
 export const siteLayer = (id, rootOf, skip, live = false) => registerLayer({
-  id, views: ['flight'], order: ORDER.world, bits: BITS.world,
+  id, views: ['flight'], life: id.startsWith('F.') ? 'flight' : 'world', /* (#642 keep meshes: a site is the World's; the rings are the flight's) */ order: ORDER.world, bits: BITS.world,
   async create(ctx) {
     const W = ctx.flight?.world; ctx.S = null; if (!W) return;
     ctx.kit = kitFor(ctx).acquire(); ctx.white = whiteOf(ctx);
     ctx.S = { W, F: ctx.flight, rootOf, skip, items: [], pts: [], seen: new WeakSet(), mats: {}, smi: new Map(), bmi: new Map(), tris: 0, n: 0 };
     await scan(ctx);
   },
+  resume(ctx) { if (ctx.S) { ctx.S.F = ctx.flight; ctx.S.fresh = true; } }, /* (#642 keep meshes: the next flight's scene looked in, at once) */
   update(ctx) {
     const S = ctx.S; if (!S) return;
     /* (what a site adds later (the marina's moored boats as the camera nears them): looked for every 120 drawn frames) */

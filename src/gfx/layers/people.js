@@ -217,7 +217,7 @@ figureLayer(WALKER, (F) => F?.walker?.root || null);
 // recoloured figure: built once ahead, crowd.js warmFallers), dropped when they're back in the instanced crowd
 export const FALLERS = 'world.crowd.fallers';
 registerLayer({
-  id: FALLERS, views: ['flight'], order: ORDER.world, bits: BITS.world,
+  id: FALLERS, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world,
   async create(ctx) { await crewMats(ctx); ctx.sets = new Map(); },
   update(ctx, { camera }) {
     const t0 = performance.now(), down = ctx.flight?.world?.crowd?.fallers || [], now = new Set(down.map((f) => f.w.root));
@@ -271,7 +271,7 @@ function crowdMesh(ctx, geo) {
     buffers: [f32(A.position, 3, n), f32(A.aMat, 1, n)], indices: geo.index.array.subarray(0, geo.index.count), aabb: { center: [0, 0.5, 0], half: [1, 1, 1] } });
 }
 registerLayer({
-  id: CROWD, views: ['flight'], order: ORDER.world, bits: BITS.world,
+  id: CROWD, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world,
   async create(ctx) { ctx.mat = await ctx.material('crowd_low'); ctx.C = null; ctx.tiles = new Map(); ctx.gathers = -1; },
   update(ctx, { camera }) {
     const t0 = performance.now(), F = ctx.flight, C = F?.world?.crowd, g = ctx.gfx;

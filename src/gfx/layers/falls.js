@@ -31,7 +31,7 @@ function syncVis(ctx, list) {
 }
 
 registerLayer({
-  id: 'world.streams.group', views: ['flight'], order: ORDER.world, bits: BITS.world,
+  id: 'world.streams.group', views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world,
   async create(ctx) {
     const st = ctx.flight?.world?.streams, g = ctx.gfx; if (!st) return; /* (a place without streams) */
     const mat = await ctx.material('stream_low'), geo = st.mesh.geometry, a = geo.attributes, pos = a.position.array, n = pos.length / 3, I = geo.index.array;
@@ -56,7 +56,7 @@ registerLayer({
 function colorsOf(st, k) { const sh = { uniforms: {}, vertexShader: '', fragmentShader: '' }; st.mesh.material.onBeforeCompile(sh); const c = sh.uniforms[k].value; return [c.r, c.g, c.b]; }
 
 registerLayer({
-  id: 'world.falls.group', views: ['flight'], order: ORDER.transparent, bits: BITS.world,
+  id: 'world.falls.group', views: ['flight'], life: 'world', order: ORDER.transparent, bits: BITS.world,
   async create(ctx) {
     const wf = ctx.flight?.world?.falls, g = ctx.gfx; if (!wf || !wf.falls.length) return;
     const [mR, mM] = await Promise.all([ctx.material('fall_low'), ctx.material('fall_low_mist')]);

@@ -31,7 +31,7 @@ const isCable = (o) => o.name === 'bridgeCables' && o.isMesh && !!o.geometry?.at
 const boxW = (o) => { const g = o.geometry; g.boundingBox || g.computeBoundingBox(); const b = g.boundingBox.clone().applyMatrix4(o.matrixWorld); return [b.min.x - 1, b.min.y - 1, b.min.z - 1, b.max.x + 1, b.max.y + 1, b.max.z + 1]; };
 
 registerLayer({
-  id: ID, views: ['flight'], order: ORDER.world, bits: BITS.world,
+  id: ID, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world,
   async create(ctx) {
     const W = ctx.flight?.world, T = W?.towns, LM = T?.landmarks; if (!LM || !T.group) throw new Error('no landmarks');
     ctx.kit = kitFor(ctx).acquire();

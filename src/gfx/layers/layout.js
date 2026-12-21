@@ -401,7 +401,7 @@ class Sink {
 }
 
 registerLayer({
-  id: ID, views: ['flight'], order: ORDER.ground, bits: LAY,
+  id: ID, views: ['flight'], life: 'world', order: ORDER.ground, bits: LAY,
   async create(ctx) {
     const L = ctx.flight?.world?.layout; if (!L?.mats) return;
     ctx.kit = kitFor(ctx).acquire();

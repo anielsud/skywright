@@ -170,7 +170,7 @@ function proxyItem(ctx, P) {
 }
 
 registerLayer({
-  id: ID, views: ['flight'], order: ORDER.world, bits: BITS.world,
+  id: ID, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world,
   async create(ctx) {
     const W = ctx.flight?.world, X = W?.destruct; if (!X?.chunks) throw new Error('no destruction');
     ctx.kit = kitFor(ctx).acquire(); ctx.white = whiteOf(ctx);

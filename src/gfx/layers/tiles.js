@@ -28,11 +28,13 @@ const NO_SKIP = new THREE.Vector4(1e9, 1e9, -1e9, -1e9), NO_COVER = new THREE.Ve
    (towns.js HELD): a tile's arrays are dropped once uploaded, so a Fly again or a vehicle switch (the next flight's layer,
    the same World) had nothing to upload for the tiles already built and drew none of them until each was built again for
    a new detail: the land round the core terrain missing after every restart (from high up, the space view's pale patch
-   over the city: 0 of 40 tiles drawn, Classic 38). Only the drawables and instances are made per flight. */
+   over the city: 0 of 40 tiles drawn, Classic 38). Only the drawables and instances are made per flight. (#642 keep
+   meshes: the layer itself is kept for the World now, life 'world', so this is only for a layer made again on a kept World:
+   one that failed, or was still being made when its flight ended) */
 const HELD = { T: null, gfx: null, recs: null }; /* T: a WeakRef to the TerrainTiles, recs: [[a WeakRef to the tile, { mesh, alb, nor, mat, box }]] (weak: what is held must not keep that World alive, readiness 3) */
 
 registerLayer({
-  id: 'world.tiles.group', views: ['flight'], order: ORDER.ground, bits: BITS.world | BITS.ground,
+  id: 'world.tiles.group', views: ['flight'], life: 'world', order: ORDER.ground, bits: BITS.world | BITS.ground,
   async create(ctx) {
     const W = ctx.flight?.world, T = W?.tiles; if (!T) return;
     /* (#642 ground adopt: each tile drawn with terrain_low_layout's cheapest lean output for its box, groundKit.js groundPick) */

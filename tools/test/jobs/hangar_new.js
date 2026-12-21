@@ -68,17 +68,31 @@ export async function inHangar() {
 // the running flight keep one World, and what listens to it (the layout's subscribers), the scene's children and the
 // core's layers stay as many; no layer failed, no core error. Counts only. Also keeps the World's prototype (not the World)
 // for jobs.py's reachability check in the hangar after it (Runtime.queryObjects).
+// #642 keep meshes: the World's layers (layers.js life 'world') are kept over the restarts, not made again: none of them
+// is made again (Layers.sentReport made), and from the second flight on, its streaming gone quiet at the start, the
+// World's layers make no drawable and send the core no mesh or texture bytes over the remaining Fly agains (the same
+// start: nothing new to stream). Counts, from the layers' counted view of the core (layers.js gxOf).
 export async function restarts(n = 2) {
-  const s = S(), fails = [], snaps = [];
+  const s = S(), fails = [], snaps = [], H = await import('/tools/test/jobs/harness.js');
   window.__jobWorldProto = Object.getPrototypeOf(s.F.world);
   const take = () => { const F = s.F, L = s.gfx.core.layers.report(); return { world: F.world, subs: F.world.layout?.subs.length ?? 0, kids: F.scene.children.length, layers: Object.keys(L).length, failed: Object.entries(L).filter(([, v]) => v.failed).map(([k]) => k) }; };
+  const K = ['made', 'resumed', 'drawables', 'meshes', 'textures', 'meshBytes', 'meshWrites', 'texBytes'];
+  const world = () => { const r = s.gfx.core.layers.sentReport(), o = { ids: [], by: {} }; for (const k of K) o[k] = 0; for (const [id, v] of Object.entries(r)) if (v.life === 'world') { for (const k of K) o[k] += v[k] || 0; o.ids.push(id); o.by[id] = v; } return o; };
+  const delta = (a, b) => { const d = Object.fromEntries(K.map((k) => [k, b[k] - a[k]])); d.by = Object.fromEntries(Object.entries(b.by).map(([id, v]) => [id, Object.fromEntries(K.filter((k) => k !== 'resumed').map((k) => [k, (v[k] || 0) - (a.by[id]?.[k] || 0)]).filter(([, x]) => x))]).filter(([, x]) => Object.keys(x).length)); return d; };
+  const w0 = world(), win = [];
   snaps.push(take());
   for (let k = 0; k < n; k++) {
-    const old = s.F; s.restartFlight();
+    const a = world(), old = s.F; s.restartFlight();
     for (let i = 0; i < 6000 && !(s.F && s.F !== old && s.F.t > 0.3 && !s.F.warm); i++) await frames(1);
     if (!s.F || s.F === old) { fails.push(`Fly again ${k + 1} did not start`); break; }
+    win.push(delta(a, world())); /* (the restart itself: from Fly again to the new flight up) */
     s.F.world.finishLater?.(); await frames(3); snaps.push(take());
+    try { await H.settle(); } catch (e) { fails.push('streaming did not settle after Fly again ' + (k + 1) + ': ' + e.message); } /* (the start streamed in: the next restart starts from it) */
   }
+  const dAll = delta(w0, world()), made = (d) => d.drawables + d.meshes + d.textures;
+  if (dAll.made) fails.push(`the World's layers were made again over ${n} Fly agains: ${dAll.made} creates (${JSON.stringify(dAll.by)})`);
+  if (dAll.resumed !== n * w0.ids.filter((id) => w0.by[id].live).length) fails.push(`the World's layers taken back ${dAll.resumed} times over ${n} Fly agains, not ${n} x ${w0.ids.filter((id) => w0.by[id].live).length}`);
+  win.forEach((d, k) => { if (k > 0 && made(d)) fails.push(`Fly again ${k + 1} (from a streamed start) made ${d.drawables} drawables, ${d.meshes} meshes and ${d.textures} textures in the World's layers: ${JSON.stringify(d.by)}`); });
   const row = (key) => snaps.map((q) => q[key]).join(' ');
   if (!snaps.every((q) => q.world === snaps[0].world)) fails.push('a Fly again built a new World');
   /* (from the first restart on, as restart.js memoryChecks: before it the flight still has what it did, its effects' and
@@ -87,7 +101,9 @@ export async function restarts(n = 2) {
   for (const key of ['subs', 'kids', 'layers']) if (tail.some((q) => q[key] !== tail[0][key])) fails.push(`${key} changed over the restarts: ${row(key)}`);
   const bad = [...new Set(snaps.flatMap((q) => q.failed))]; if (bad.length) fails.push('failed layers: ' + bad.join(', '));
   if (s.gfx.core.errors.length) fails.push('core errors: ' + s.gfx.core.errors.slice(0, 3).map((e) => e.message).join('; '));
-  return { ok: !fails.length, fails, detail: `${snaps.length - 1} restarts: subs ${row('subs')}, scene children ${row('kids')}, layers ${row('layers')}` };
+  const kb = (x) => (x / 1e3).toFixed(0), wl = (d) => `${d.drawables} drawables, ${d.meshes} meshes, ${d.textures} textures made; ${kb(d.meshBytes - d.meshWrites)} KB new mesh data, ${kb(d.meshWrites)} KB mesh and ${kb(d.texBytes)} KB texture writes`;
+  return { ok: !fails.length, fails, kept: { all: dAll, windows: win, layers: w0.ids.length },
+    detail: `${snaps.length - 1} restarts: subs ${row('subs')}, scene children ${row('kids')}, layers ${row('layers')}; the World's ${w0.ids.length} layers made again ${dAll.made}, taken back ${dAll.resumed}; ${win.map((d, k) => `Fly again ${k + 1}: ${wl(d)}`).join('; ')} (Fly again 1 starts from the crash: what streams back at the start; writes: per-frame tables and ranges of meshes already made)` };
 }
 // back in the hangar after restarts(): nothing keeps that World (__sky.kept, the stream pool, flora: restart.js worldHolds);
 // jobs.py then counts the live Worlds itself after a forced collection
@@ -231,10 +247,22 @@ export async function medium(loc = 'islands') {
     out.cover = cov()?.n ?? null; if (!(cov()?.n > 0)) fails.push('the ground cover drew no tufts at Medium');
     FL.COVER.on = false; BL.RELIEF.on = false; L.show('world.towns.signs', false); await frames(6);
     FL.COVER.on = true; BL.RELIEF.on = true; L.show('world.towns.signs', true); await frames(6);
+    /* (#642 keep meshes: a Fly again at Medium: the World's layers kept (none made again), the shadow map on and casting,
+       the ground cover still drawn) */
+    { const made0 = Object.values(L.sentReport()).filter((v) => v.life === 'world').reduce((n, v) => n + v.made, 0), old = s.F; s.restartFlight();
+      for (let k = 0; k < 6000 && !(s.F && s.F !== old && s.F.t > 1 && !s.F.warm); k++) await frames(1);
+      if (!s.F || s.F === old) fails.push('the Fly again at Medium did not start');
+      else {
+        await frames(6); const st = c.stats, made = Object.values(L.sentReport()).filter((v) => v.life === 'world').reduce((n, v) => n + v.made, 0) - made0;
+        if (made) fails.push(`the Fly again at Medium made ${made} of the World's layers again`);
+        if (!st?.shadowOn || !(st?.shadowCasters > 0)) fails.push(`after the Fly again at Medium: shadow map ${st?.shadowOn ? 'on' : 'off'}, ${st?.shadowCasters} casters`);
+        if (!(cov()?.n > 0)) fails.push('after the Fly again at Medium the ground cover drew no tufts');
+        out.again = { casters: st?.shadowCasters, casterTris: st?.shadowCasterTriangles, cover: cov()?.n ?? null, made };
+      } }
     if (c.errors.length) fails.push('core errors: ' + c.errors.slice(0, 5).map((e) => `${e.code}: ${e.message}`).join('; '));
   } finally {
     s.endFlight(); for (let k = 0; k < 600 && (s.F || document.getElementById('hangar-ui').style.display !== ''); k++) await frames(1);
     s.settings.quality = was; s.applyQuality?.();
   }
-  return { ok: !fails.length, fails, detail: `Medium ${loc}: ${JSON.stringify(out.on)}, cover ${out.cover} tufts; shadows, post and both switched off and on; the cover, relief and signs off and on` };
+  return { ok: !fails.length, fails, detail: `Medium ${loc}: ${JSON.stringify(out.on)}, cover ${out.cover} tufts; shadows, post and both switched off and on; the cover, relief and signs off and on; after a Fly again ${JSON.stringify(out.again)}` };
 }

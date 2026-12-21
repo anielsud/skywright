@@ -20,6 +20,19 @@
 //   stream(ctx, frame)   optional: every page frame, drawn or not, before update: work that is not drawing (uploads
 //                        on a byte budget a frame: buildings.js), so it keeps its pace while the GPU is behind
 //   dispose(ctx)         optional: anything of its own; what it made through ctx is destroyed after, users first
+//   life      'world': the layer lives as long as the flight's World, not the flight (#642 keep meshes): a restart on
+//             the same World (Fly again, a respawn, a vehicle switch) keeps it whole, everything it made in the core
+//             included, instead of disposing it and making it again. Between the flights it is held (Layers.held: the
+//             World's holder, by layer id) with its drawables hidden and nothing of it run; the next flight on that
+//             World takes it back (ctx.flight swapped, the drawables it wants shown shown again, resume(ctx) if it has
+//             one). It is disposed when the World is (back in the hangar, another place) or another World's flight
+//             starts. Only for a layer that reads the World alone (static scenery): one that reads the flight (F.ac,
+//             F.traffic, the effects) is made per flight as before
+//   resume(ctx)          optional, a 'world' layer: taken back by the next flight on its World (ctx.flight is that flight)
+//
+// ctx.gfx is the layer's own view of the core's API (Layers.gxOf): the same calls, counted (Layers.sentReport: bytes and
+// objects each layer sent, the restart guard's figures) and with its drawables' wanted visibility kept, so a held layer
+// hides them and shows them again as they were without the layer knowing. Hand it on as it is (kits take its .raw).
 //
 // ctx (one per live layer):
 //   gfx                  the core's API (src/gfx/gfx.js): every call appends to the frame's packet
@@ -38,6 +51,7 @@
 // INTERFACE.md section 9) is not in gfx.js yet.
 import { LATE, WATER_ORDER } from '../drawOrder.js';
 import { MAX_INSTANCES, WARM } from './gfx.js';
+import { coreSent, coreSentTex } from '../gpuFree.js';
 import { shadowCfg, postCfg, gradeOf, castersOf, QUALITY, NIGHT_SUN, HDR, HDR_GAIN, BLOOM_K, SHADE, PTS, LOOK, lookCfg } from './quality.js';
 
 // Draw order: channel * 8 + priority (INTERFACE.md section 7: channels draw in turn, lower first). The game's opaque
@@ -131,6 +145,10 @@ export class Layers {
     /* (instanced drawables: per layer the largest set made (capacity) and count sent, since the page loaded, and each
        drawable's owner; gfx.js createInstances reports a set over MAX_INSTANCES loudly. instanceReport() lists them) */
     this.drawOwner = new Map(); this.instHW = new Map();
+    /* (#642 keep meshes: the World's holder, { world, layers: id -> L }: the 'world' layers held between two flights on
+       one World; each layer's counted view of the core (gxOf), kept for the page's life; the visibility each drawable's
+       layer last asked for, by drawable id) */
+    this.held = null; this.gxs = new Map(); this.want = new Uint8Array(4096); this.made = new Map(); this.resumed = new Map(); /* (made / resumed: per layer, how often create ran and how often a held layer was taken back: sentReport) */
     gfx.onInstances = (d, cap, count) => {
       const id = this.drawOwner.get(d) || this.cur || '(no layer)'; let h = this.instHW.get(id); /* (a drawable made with gfx directly: the layer whose update or create is running) */
       if (!h) this.instHW.set(id, (h = { capacity: 0, count: 0, sets: 0 }));
@@ -147,6 +165,7 @@ export class Layers {
   frame(camera, globals = {}, draw = true) {
     const key = globals.flight || globals.scene || null;
     if (key !== this.key) { this.disposeAll(); this.key = key; if (key) this.createAll(globals); }
+    if (this.held?.world.disposed) this.dropHeld(); /* (the held layers' World gone: back in the hangar, or another place) */
     const frame = { camera, globals, n: this.n++, draw };
     if (this.sh) this.nightCheck(globals); /* (#642 Medium 2: above Low only) */
     if (this.pp) this.applyPost(globals);
@@ -172,33 +191,115 @@ export class Layers {
     this.pp = globals.view === 'flight' || globals.view === 'hangar' ? postCfg(tier) : null; /* (#642 Medium 2: quality.js POST; Low: null, nothing is sent) */
     this.applyPost(globals);
     this.warmView(globals);
+    const W = globals.view === 'flight' ? globals.flight?.world ?? null : null;
+    if (W && this.held && this.held.world !== W) this.dropHeld(); /* (another World's flight: what was held for the last one goes first) */
     for (const def of DEFS.values()) {
       if (!def.views.includes(globals.view)) continue;
-      const ctx = this.context(def, globals), L = { def, ctx, ready: false, failed: null };
+      const H = W && this.held?.world === W ? this.held.layers.get(def.id) : null;
+      if (H) { this.held.layers.delete(def.id); this.resume(H, globals); continue; }
+      const ctx = this.context(def, globals), L = { def, ctx, ready: false, failed: null, free: [] }; this.made.set(def.id, (this.made.get(def.id) || 0) + 1);
+      /* (#642 keep meshes: ctx.letGo(geometry): the layer has sent it to the core and keeps what it made for as long as
+         the geometry lives (a 'world' layer: the World's life; a flight's layer: a geometry of that flight's own, e.g. the
+         street traffic's batch), so the build side's arrays go (gpuFree.js coreSent: only what the build side marked).
+         Once the layer is up: a layer still being made when its flight ends is made again by the next flight, from them) */
+      ctx.letGo = (o, tex = false) => { if (!L.ready) L.free.push([o, tex]); else if (tex) coreSentTex(o); else coreSent(o); };
       this.live.set(def.id, L);
-      Promise.resolve().then(() => { const P = this.gfx.packet; if (P) P.tag = def.id + ':create'; try { return def.create(ctx); } finally { if (P) P.tag = ''; } }).then(() => { if (this.live.get(def.id) === L) L.ready = true; else this.release(L); }, (e) => { this.fail(L, e); if (this.live.get(def.id) !== L) this.release(L); });
+      Promise.resolve().then(() => { const P = this.gfx.packet; if (P) P.tag = def.id + ':create'; try { return def.create(ctx); } finally { if (P) P.tag = ''; } }).then(() => { if (this.live.get(def.id) === L) { L.ready = true; for (const [o, tex] of L.free.splice(0)) if (tex) coreSentTex(o); else coreSent(o); } else this.release(L); }, (e) => { this.fail(L, e); if (this.live.get(def.id) !== L) this.release(L); });
     }
+    if (W && this.held?.world === W && !this.held.layers.size) this.held = null; /* (all taken back: the holder lets go of the World) */
   }
 
   fail(L, e) { L.failed = String(e?.message || e); console.error(`render core layer ${L.def.id}: ${L.failed}`); if (globalThis.__skyStack) console.error(String(e?.stack).slice(0, 600)); }
 
   context(def, globals) {
-    const g = this.gfx, own = { instances: [], drawable: [], mi: [], texture: [], mesh: [], material: [] }, layers = this;
-    /* (#642 Medium 2: a layer that casts on this flight's tier and makes its drawables with gfx itself (the city, the
-       roads' structures) gets a gfx whose createDrawable casts by default: no layer edit, quality.js CASTERS_BY_TIER) */
-    const gx = this.sh && this.casters.has(def.id) ? Object.assign(Object.create(g), { createDrawable: (d) => g.createDrawable({ ...d, cast: d.cast ?? (!!layers.sh && layers.casters.has(def.id)) }) }) : g; /* (asked at each call: a layer may keep its gfx across flights) */
+    const own = { instances: [], drawable: [], mi: [], texture: [], mesh: [], material: [] }, layers = this, gx = this.gxOf(def);
     const ctx = {
       gfx: gx, def, flight: globals.flight ?? null, hangar: globals.hangar ?? null, tunnel: globals.tunnel ?? null, scene: globals.scene ?? null, view: globals.view, own, drawables: own.drawable,
       get on() { return layers.isShown(def.id); },
       material: (name, dir = this.materialDir, { twin = true } = {}) => { layers.declared(def.id, name, dir); return this.material((twin && dir === this.materialDir && layers.twin(name)) || name, dir, own); }, /* (#642 Medium: an output's shadow twin in its place, twin(); twin: false, the output itself (#642 Medium content: the ground cover, which receives no shadow: its entry's twin: false warms that)) */
-      instances: (d) => { const id = g.createInstances(d); own.instances.push(id); return id; },
-      mesh: (d) => { const id = g.createMesh(d); own.mesh.push(id); return id; },
-      texture: (d) => { const id = g.createTexture(d); own.texture.push(id); return id; },
-      instance: (material) => { const id = g.createInstance(material); own.mi.push(id); return id; },
-      drawable: (d) => { const id = g.createDrawable({ order: def.order, layers: def.bits, ...d, cast: !!layers.sh && (d.cast ?? layers.casters.has(def.id)), hidden: d.hidden || !layers.isShown(def.id) }); own.drawable.push(id); layers.drawOwner.set(id, def.id); return id; }, /* (#642 Medium: casters, quality.js) */
+      instances: (d) => { const id = gx.createInstances(d); own.instances.push(id); return id; },
+      mesh: (d) => { const id = gx.createMesh(d); own.mesh.push(id); return id; },
+      texture: (d) => { const id = gx.createTexture(d); own.texture.push(id); return id; },
+      instance: (material) => { const id = gx.createInstance(material); own.mi.push(id); return id; },
+      drawable: (d) => { const id = gx.createDrawable({ order: def.order, layers: def.bits, ...d, cast: !!layers.sh && (d.cast ?? layers.casters.has(def.id)), hidden: d.hidden || !layers.isShown(def.id) }); own.drawable.push(id); layers.drawOwner.set(id, def.id); return id; }, /* (#642 Medium: casters, quality.js) */
     };
     return ctx;
   }
+  /* #642 keep meshes: a layer's own view of the core's API, made once for the page (a layer may keep it across flights:
+     tiles.js, buildings.js), with every call the core's, and:
+       - counted: what the layer sent (bytes of mesh, texture and instance data; meshes, textures, drawables, instance
+         sets, material instances made), for sentReport() and the restart guard (tools/test/jobs/hangar_new.js);
+       - its drawables' visibility as the layer last asked (want), and the drawables it has (drawn): while it is held
+         between flights (parked) a visibility it sends is only noted and a drawable it makes starts hidden; held, its
+         shown drawables are hidden; taken back, shown again. Its own record of what it sent stays true;
+       - #642 Medium 2: on a flight whose tier casts and a caster layer (quality.js CASTERS_BY_TIER), createDrawable casts
+         by default (the city and the roads' structures make theirs with gfx itself). Asked at each call.
+     .raw is the core's API itself (groundKit.js: a kit is shared by layers) */
+  gxOf(def) {
+    let x = this.gxs.get(def.id); if (x) return x;
+    const g = this.gfx, layers = this, drawn = new Set(), n = { meshBytes: 0, meshWrites: 0, texBytes: 0, instBytes: 0, meshes: 0, textures: 0, drawables: 0, sets: 0, mis: 0 }; /* (meshBytes: all mesh data; meshWrites: what went by meshData, a mesh's ranges and rewrites, not createMesh's own) */
+    const want = (id, v) => { let w = layers.want; if (id >= w.length) { const b = new Uint8Array(Math.max(id + 1, w.length * 2)); b.set(w); w = layers.want = b; } w[id] = v ? 1 : 0; };
+    x = Object.create(g);
+    Object.assign(x, {
+      raw: g, drawn, sent: n, parked: false,
+      createMesh(d) { n.meshes++; if (d.buffers) for (const b of d.buffers) if (b) n.meshBytes += b.byteLength; if (d.indices) n.meshBytes += d.indices.byteLength; return g.createMesh(d); },
+      meshData(mesh, buffer, data, off) { n.meshBytes += data.byteLength; n.meshWrites += data.byteLength; return g.meshData(mesh, buffer, data, off); },
+      createTexture(d) { n.textures++; return g.createTexture(d); },
+      textureData(t, data, o) { n.texBytes += data.byteLength; return g.textureData(t, data, o); },
+      uploadImage(t, src, o = {}) { n.texBytes += 4 * (o.width ?? src.width) * (o.height ?? src.height); return g.uploadImage(t, src, o); },
+      createInstance(m) { n.mis++; return g.createInstance(m); },
+      createInstances(d) { n.sets++; return g.createInstances(d); },
+      instanceData(s, first, count, texels, rows, off) { n.instBytes += 16 * texels * count; return g.instanceData(s, first, count, texels, rows, off); },
+      createDrawable(d) {
+        n.drawables++; const id = g.createDrawable({ ...d, cast: d.cast ?? (!!layers.sh && layers.casters.has(def.id)), hidden: d.hidden || x.parked });
+        drawn.add(id); want(id, !d.hidden); return id;
+      },
+      destroyDrawable(id) { drawn.delete(id); want(id, false); return g.destroyDrawable(id); },
+      visibility(ids, v) {
+        const many = Array.isArray(v); for (let i = 0; i < ids.length; i++) want(ids[i], many ? v[i] : v);
+        if (!x.parked) g.visibility(ids, v);
+      },
+    });
+    this.gxs.set(def.id, x);
+    return x;
+  }
+  /* what each layer has sent the core since the page loaded (gxOf's counts), with its life ('world' or 'flight') and
+     whether it is held now; tools/test/jobs/hangar_new.js reads it around restarts */
+  sentReport() {
+    const out = {};
+    for (const [id, x] of this.gxs) out[id] = { life: DEFS.get(id)?.life === 'world' ? 'world' : 'flight', held: !!this.held?.layers.has(id), live: this.live.has(id), made: this.made.get(id) || 0, resumed: this.resumed.get(id) || 0, ...x.sent };
+    return out;
+  }
+  /* the World's holder: which layers are held between flights, for which World (tools) */
+  heldReport() { return this.held ? { layers: [...this.held.layers.keys()], disposed: !!this.held.world.disposed } : null; }
+  /* a 'world' layer at its flight's end, its World kept: held, its drawables hidden (gxOf), nothing of it run till the
+     next flight on that World takes it back (createAll) or the World goes (dropHeld) */
+  park(L) {
+    const W = L.ctx.flight?.world;
+    if (this.held && this.held.world !== W) this.dropHeld();
+    if (!this.held) this.held = { world: W, layers: new Map() };
+    this.held.layers.set(L.def.id, L);
+    const x = L.ctx.gfx, w = this.want, ids = [];
+    for (const id of x.drawn) if (w[id]) ids.push(id);
+    if (ids.length) x.raw.visibility(ids, false);
+    x.parked = true;
+  }
+  resume(L, globals) {
+    const ctx = L.ctx, x = ctx.gfx, w = this.want, ids = [];
+    ctx.flight = globals.flight ?? null; ctx.scene = globals.scene ?? null; this.resumed.set(L.def.id, (this.resumed.get(L.def.id) || 0) + 1);
+    x.parked = false;
+    for (const id of x.drawn) if (w[id]) ids.push(id);
+    if (ids.length) x.raw.visibility(ids, true);
+    this.live.set(L.def.id, L);
+    if (L.def.resume) { const P = this.gfx.packet; if (P) P.tag = L.def.id + ':resume'; try { L.def.resume(ctx); } catch (e) { this.fail(L, e); } finally { if (P) P.tag = ''; } }
+  }
+  /* the held layers disposed (their World gone, or another World's flight starting) */
+  dropHeld() {
+    const H = this.held; if (!H) return; this.held = null;
+    for (const L of H.layers.values()) { L.ctx.gfx.parked = false; this.release(L); }
+  }
+  /* a layer that may be held at its flight's end: a 'world' layer made and running, its World kept for a next flight */
+  holdable(L) { const W = L.ctx.flight?.world; return L.def.life === 'world' && L.ready && !L.failed && L.ctx.view === 'flight' && !!W && !W.disposed; }
 
   isShown(id) { return this.shown.has(id) ? this.shown.get(id) : (DEFS.get(id)?.on ?? true); }
   // show or hide a layer (now and in later flights): every drawable it made through ctx.drawable. Only a change does
@@ -210,8 +311,8 @@ export class Layers {
     on = !!on; const was = this.isShown(id);
     this.shown.set(id, on);
     if (was === on) return;
-    const L = this.live.get(id);
-    if (L?.ctx.drawables.length) this.gfx.visibility(L.ctx.drawables, on);
+    const L = this.live.get(id) || this.held?.layers.get(id); /* (a held layer: noted, shown or not as it is taken back) */
+    if (L?.ctx.drawables.length) L.ctx.gfx.visibility(L.ctx.drawables, on);
   }
   // only these layers shown (tools/test/parity.py); the rest hidden
   only(ids) { const want = new Set(ids); for (const id of DEFS.keys()) this.show(id, want.has(id)); }
@@ -376,7 +477,7 @@ export class Layers {
   }
 
   release(L) {
-    const g = this.gfx, o = L.ctx.own;
+    const g = L.ctx.gfx, o = L.ctx.own; /* (the layer's view: its drawables' records go with them) */
     try { L.def.dispose?.(L.ctx); } catch (e) { this.fail(L, e); }
     for (const id of o.instances.splice(0)) g.destroyInstances(id); /* (users first, INTERFACE.md section 3: a drawable with instances is refused) */
     for (const id of o.drawable.splice(0)) g.destroyDrawable(id);
@@ -390,12 +491,12 @@ export class Layers {
   }
 
   disposeAll() {
-    for (const L of this.live.values()) if (L.ready || L.failed) this.release(L); /* (one still creating is released when it finishes) */
+    for (const L of this.live.values()) if (this.holdable(L)) this.park(L); else if (L.ready || L.failed) this.release(L); /* (one still creating is released when it finishes; #642 keep meshes: a 'world' layer whose World stays is held) */
     this.live.clear();
   }
 
   // what each live layer has (tools, LAYERS.md's checks)
   report() {
-    return Object.fromEntries([...this.live].map(([id, L]) => [id, { ready: L.ready, failed: L.failed, shown: this.isShown(id), drawables: L.ctx.drawables.length, meshes: L.ctx.own.mesh.length }]));
+    return Object.fromEntries([...this.live].map(([id, L]) => [id, { ready: L.ready, failed: L.failed, shown: this.isShown(id), drawables: L.ctx.drawables.length, meshes: L.ctx.own.mesh.length, life: L.def.life === 'world' ? 'world' : 'flight' }]));
   }
 }

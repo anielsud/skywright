@@ -165,7 +165,7 @@ function carsBuild(ctx, B) {
     B.getBoundingSphereAt(k, sph);
     return new Inst(ctx, mesh, mi, { offset: q.indexStart, count: q.indexCount, r: sph.radius + Math.hypot(sph.center.x, sph.center.y, sph.center.z), tris: q.indexCount / 3 });
   });
-  T.batch = B; T.mesh = mesh;
+  T.batch = B; T.mesh = mesh; ctx.letGo(G); /* (#642 keep meshes: this flight's batch, read once here: its arrays let go once its bounds are in, gpuFree.js coreSent) */
 }
 function blobsBuild(ctx, bl) {
   const T = ctx.T, L = stdLayout(bl.geometry), ix = indexOf(bl.geometry);

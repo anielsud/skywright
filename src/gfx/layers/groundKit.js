@@ -1,5 +1,7 @@
 // Shared by the ground layers' draw sides (#642 P1: terrain.js, tiles.js, ...): what they hand the core besides vertex
-// arrays. One kit per flight (kitFor), shared by the layers of that flight.
+// arrays. One kit per World (kitFor; the scene's off a flight), shared by the layers of every flight on it (#642 keep
+// meshes: the World's layers outlive a flight, layers.js life 'world'; a kit per flight uploaded the World's maps again
+// at each restart, ~100 MB of satellite imagery at New York). It lives while a layer holds it.
 //   textures   the build side's maps (the bakes' RGBA arrays, the satellite imagery's bitmaps, the city's cover map) are
 //              three Texture objects that game code fills and marks (needsUpdate): their data, never three's GPU copy.
 //              tex(t) gives the core texture for one, uploaded once and again whenever its version moves (the terrain
@@ -19,8 +21,8 @@ import { LOW_ANISO } from '../../aniso.js';
 
 const KITS = new WeakMap(), NONE = {};
 export function kitFor(ctx) {
-  const key = ctx.flight || ctx.scene; let k = KITS.get(key);
-  if (!k || k.gfx !== ctx.gfx || k.dead) { k = new Kit(ctx.gfx, ctx.flight?.world); KITS.set(key, k); }
+  const key = ctx.flight?.world || ctx.flight || ctx.scene, g = ctx.gfx.raw || ctx.gfx; let k = KITS.get(key);
+  if (!k || k.gfx !== g || k.dead) { k = new Kit(g, ctx.flight?.world); KITS.set(key, k); }
   return k;
 }
 
