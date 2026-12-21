@@ -74,6 +74,7 @@ import { OCC, FAR_WALLS } from '../../cityBuild.js';
 import { worldBounds } from '../../occlusion.js';
 import { leanAtlas, leanSize, LEAN_CELLS, LEAN_LAYERS } from './leanAtlas.js';
 import { runs, boxTo, CULL2 } from './pieces.js';
+import { castersOf, shadowCfg } from '../quality.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -320,6 +321,7 @@ registerLayer({
     ctx.live = new Set(); ctx.furn = new Set(); ctx.onK = {}; ctx.fullKey = null; ctx.w = { mi: 0, twMi: 0, v: false, vc: false, vp: false, cs: 0, cn: 0, n: 0 }; ctx.vis = []; ctx.visOn = []; ctx.furnMis = new Set(); ctx.nf = NEAR_FIRST.on;
     ctx.occKey = ''; ctx.dk = new Map(); ctx.dsN = 0; ctx.dsFirst = null; ctx.oLive = []; ctx.oOn = []; /* (the occlusion's: settings sent, damage keys' numbers, damaged buildings seen) */
     const per = () => Object.fromEntries(Object.keys(KIND).map((k) => [k, 0]));
+    ctx.relCast = castersOf(ctx.flight?.world?.qName).has(ID) && !!shadowCfg(ctx.flight?.world?.qName); /* (#642 Medium content: the relief's casting by distance, apply) */
     R.lod = { gfx: g, fresh: true }; /* (the city's distance levels decided by the core while the layer is up: realCity.js levelsCore; fresh: everything sent again) */
     R.dirty.clear();
     R.stats = ctx.stats = { meshes: 0, drawables: 0, uploads: 0, uploadBytes: 0, ranges: 0, rangeBytes: 0, pre: per(), preTris: per(), occluded: 0, furnParams: 0, ms: 0, twins: 0, split: { miss: 0, clamp: 0, swaps: 0 }, full: 0, dirty: 0 }; /* (full: frames every record was looked at; dirty: records looked at on the others) */ /* (after the frustum test: the core's stats, layerVisible[5] with statsConfig culled) */
@@ -443,6 +445,7 @@ function want(ctx, d, on, w) {
 function apply(ctx, d, on, nf) {
   const g = ctx.gfx, S = ctx.stats, w = want(ctx, d, on, ctx.w), tw = d.tw;
   if (!d.isInst) { if (tw && w.twMi !== tw.mi) { g.setMaterial(tw.id, w.twMi); tw.mi = w.twMi; } if (w.mi !== d.mi) { g.setMaterial(d.id, w.mi); d.mi = w.mi; } }
+  if (d.rel && ctx.relCast && !!d.castShadow !== d.sentCast) { d.sentCast = !!d.castShadow; g.castShadows(tw ? [d.id, tw.id] : [d.id], d.sentCast); } /* (a relief record casts within REL_SH of its cell only, as Classic: realCity.js relStream; on a tier whose buildings cast) */
   if (d.occs && (d.visible ? 1 : 0) !== d.occLv) { d.occLv = d.visible ? 1 : 0; ctx.oLive.push(d.id); ctx.oOn.push(d.visible); } /* (its occluders count while the build side shows it: realCity.js occlude's o.m.visible) */
   if (d.pc) { S.pre[d.pc]--; S.preTris[d.pc] -= d.pt; d.pc = null; }
   if (w.v) {

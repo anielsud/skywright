@@ -1591,6 +1591,7 @@ export class CityScenery extends CityBuilder {
         const d = this.relDist(c, box, cam), on = this.relIn(1, d, c.lv > 0);
         if (c.rm) c.rm.castShadow = this.relSh && d < REL_SH;
         if (c.fe) c.fe.castShadow = this.relSh && d < REL_SH;
+        if (this.core) for (const r of [c.rm, c.fe]) if (r && r.sentCast !== r.castShadow) this.core.dirty.add(r); /* (New mode: the layer sends what changed, src/gfx/layers/buildings.js RELIEF) */
         if (!on) { if (c.lv || c.rj) this.relDrop(c); return; }
         let key = '1';
         if (D2 && (c.subs || this.relIn(2, d, false))) for (const u of this.relSubs(c)) { // (each sub-cell's levels: 1, 2 the street, 3 the close-up)
@@ -1655,7 +1656,7 @@ export class CityScenery extends CityBuilder {
   // a cell's relief (reliefJob's out, o) into its meshes, in place of what it had
   relPut(c, key, rd, o, cam) {
     this.relDrop(c, true); c.key = key; c.lv = 1;
-    if (this.core) { this.relPutCore(c, rd, o); return; }
+    if (this.core) { this.relPutCore(c, rd, o, cam); return; }
     const sh = this.relSh && this.relDist(c, c.sph ? null : c.box, this.visAt || cam) < REL_SH, two = o.re[3] > o.re[1];
     const ts = performance.now(); if (this.signs?.on) { c.sg = this.signs.cellMeshes(c.x, c.z, o.signs || [], rd, two ? 2 : 1); if (c.sg?.m) this.relLive.add(c); } const RS = this.relStats; RS.sgMax = Math.max(RS.sgMax || 0, performance.now() - ts); // (signs.js: the cell's lettering made here, the longest)
     if (o.fe) { const K = Object.assign(Object.create(FurnK.prototype), o.fe, { kind: 'box', cap: o.fe.n, geo: null, dmgW: null }), f = K.mesh(this.fmat, this.furn, true, c.x, c.z); if (o.fe.n2 < o.fe.n) { f.userData.n2 = o.fe.n2; f.onBeforeShadow = relFeShadowOn; f.onAfterShadow = relFeShadowOff; } f.castShadow = sh; f.receiveShadow = true; f.userData.relief = true; this.group.add(f); c.fe = f; c.feN = o.fe.n; this.relStats.fe += c.feN; this.relLive.add(c); }
@@ -1679,12 +1680,12 @@ export class CityScenery extends CityBuilder {
      the core's frustum test and near-first priority on its box (its levels are the build side's: the sub-cells' reach). Its
      fire escapes and tank stands (High up) as a roof furniture record. Its shops' lettered boards and the billboards are
      signs.js's three meshes, drawn by src/gfx/layers/signs.js */
-  relPutCore(c, rd, o) {
+  relPutCore(c, rd, o, cam) {
     if (this.signs?.on) { c.sg = this.signs.cellMeshes(c.x, c.z, o.signs || [], rd, o.re[3] > o.re[1] ? 2 : 1); if (c.sg?.m) this.relLive.add(c); } /* (signs.js: the cell's lettering, its billboards: three meshes drawn by src/gfx/layers/signs.js) */
-    if (o.fe) { const K = Object.assign(Object.create(FurnK.prototype), o.fe, { kind: 'box', cap: o.fe.n, geo: null, dmgW: null }), f = K.core(this.core, this.furn, c.x, c.z); f.userData.kind = 'box'; f.rel = true; f.userData.relief = true; f.visible = true; c.fe = f; c.feN = o.fe.n; this.relStats.fe += c.feN; this.relLive.add(c); }
+    if (o.fe) { const K = Object.assign(Object.create(FurnK.prototype), o.fe, { kind: 'box', cap: o.fe.n, geo: null, dmgW: null }), f = K.core(this.core, this.furn, c.x, c.z); f.userData.kind = 'box'; f.rel = true; f.userData.relief = true; f.visible = true; f.castShadow = this.relSh && this.relDist(c, c.sph ? null : c.box, this.visAt || cam) < REL_SH; c.fe = f; c.feN = o.fe.n; this.relStats.fe += c.feN; this.relLive.add(c); }
     if (!o.n || !o.re[3]) return;
     const n = o.n, mx = cityMatrix(c.x, c.z, 1 / PQ), a = { position: o.pos, normal: o.nor, uv: o.uv, color: o.col, atl: o.atl, dmg: new Uint8Array(n) }, b = posBox(o.pos, n);
-    const geo = this.core.geo(n, a, o.idx, mx, b), m = this.core.draw(geo, 0, o.re[3], boxToWorld(b, mx));
+    const geo = this.core.geo(n, a, o.idx, mx, b), m = this.core.draw(geo, 0, o.re[3], boxToWorld(b, mx)); m.castShadow = this.relSh && this.relDist(c, c.sph ? null : c.box, this.visAt || cam) < REL_SH; /* (as Classic: a cell's relief casts within REL_SH of it, High up) */
     geo.attributes.dmg.cut = cutCells(o.atl, n); geo.attributes.dmg.keep = true; m.kind = 'low'; m.rel = true; m.visible = true; m.userData.relief = true; m.userData.occL = o.occL || b.slice(); /* (tested by the core's occlusion as a low tile's cell: its bounds in columns, reliefJob) */
     const W = { geo }; c.re = o.re; c.rm = m; c.rng = []; c.rn = n; // (destruction.js: a building's vertices through the writer's geo)
     for (let i = 0; i < o.at.length; i += 3) { const e = this.entryOf(rd[o.at[i]]), r = [W, o.at[i + 1], o.at[i + 2]]; if (e) { (e.rng ||= []).push(r); c.rng.push([e, r]); } }
