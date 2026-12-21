@@ -182,7 +182,7 @@ export class Layers {
     const ctx = {
       gfx: gx, def, flight: globals.flight ?? null, hangar: globals.hangar ?? null, tunnel: globals.tunnel ?? null, scene: globals.scene ?? null, view: globals.view, own, drawables: own.drawable,
       get on() { return layers.isShown(def.id); },
-      material: (name, dir = this.materialDir) => { layers.declared(def.id, name, dir); return this.material((dir === this.materialDir && layers.twin(name)) || name, dir, own); }, /* (#642 Medium: an output's shadow twin in its place, twin()) */
+      material: (name, dir = this.materialDir, { twin = true } = {}) => { layers.declared(def.id, name, dir); return this.material((twin && dir === this.materialDir && layers.twin(name)) || name, dir, own); }, /* (#642 Medium: an output's shadow twin in its place, twin(); twin: false, the output itself (#642 Medium content: the ground cover, which receives no shadow: its entry's twin: false warms that)) */
       instances: (d) => { const id = g.createInstances(d); own.instances.push(id); return id; },
       mesh: (d) => { const id = g.createMesh(d); own.mesh.push(id); return id; },
       texture: (d) => { const id = g.createTexture(d); own.texture.push(id); return id; },
@@ -229,7 +229,7 @@ export class Layers {
     const want = new Map();
     for (const def of DEFS.values()) {
       if (!def.views.includes(globals.view)) continue;
-      for (const o of this.outputsOf(def.id, globals) || []) if (o.warm !== false) for (const [name, bits] of this.warmPairs(def.id, o.output, variantBits(o))) want.set(name, (want.get(name) || 0) | bits);
+      for (const o of this.outputsOf(def.id, globals) || []) if (o.warm !== false) for (const [name, bits] of this.warmPairs(def.id, o.output, variantBits(o), o.twin === false)) want.set(name, (want.get(name) || 0) | bits);
     }
     const nb = (b) => { let n = 0; for (; b; b &= b - 1) n++; return n; };
     this.lastWarm = { view: globals.view, map: globals.flight?.cfg?.location ?? null, outputs: want.size, programs: [...want.values()].reduce((n, b) => n + nb(b), 0), shadows: this.shOn, facts: Object.fromEntries(this.facts || []) };
@@ -239,7 +239,8 @@ export class Layers {
      a shadow twin is drawn as the twin (twin()), so the twin is warmed, its shadowed program while the switch is on
      (WARM.shadow), its plain one while off; a caster layer's outputs (quality.js CASTERS; the trees' near models) also
      their depth program (WARM.caster / casterSkinned) while on. Low: [[output, bits]] as before */
-  warmPairs(id, output, bits) {
+  warmPairs(id, output, bits, own = false) {
+    if (own) return [[output, bits]]; /* (#642 Medium content: an entry with twin: false is drawn as itself, no twin, no depth program) */
     const h = this.hdrTwin(output); /* (#642 Medium 3: a glow twin draws the base's variants) */
     if (!this.sh) return [[h || output, bits]];
     const t = this.shTwin(output), on = this.shOn, out = [[t || h || output, t ? (on ? WARM.shadow : WARM.plain) | (bits & WARM.skinned) : bits]];
@@ -269,7 +270,7 @@ export class Layers {
     const was = this.shOn; this.applyShadows();
     if (this.sh && this.globals && this.shOn !== was) for (const def of DEFS.values()) {
       if (!def.views.includes(this.globals.view)) continue;
-      for (const o of this.outputsOf(def.id) || []) if (o.warm !== false) for (const [name, bits] of this.warmPairs(def.id, o.output, variantBits(o))) this.warmOne(name, this.materialDir, bits, 256); /* (all in the toggle's first frame: its loaded materials resolve before that frame's packet goes, so the core warm-draws them in the frame the switch takes effect and none is a first draw in play) */
+      for (const o of this.outputsOf(def.id) || []) if (o.warm !== false) for (const [name, bits] of this.warmPairs(def.id, o.output, variantBits(o), o.twin === false)) this.warmOne(name, this.materialDir, bits, 256); /* (all in the toggle's first frame: its loaded materials resolve before that frame's packet goes, so the core warm-draws them in the frame the switch takes effect and none is a first draw in play) */
     }
     return !!this.sh;
   }

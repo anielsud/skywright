@@ -119,16 +119,16 @@ ROUTE_END = r"""(async () => {
     worker: { util: W.worker_util, busy_ms: W.worker_busy_ms, by: W.worker_ms_by, threads: W.threads, layout: W.worker_ms_layout, city: W.worker_ms_city, road: W.worker_ms_road, flora: W.worker_ms_flora }, jobs }; })()"""
 
 
-async def boot(cdp, origin, mode):
+async def boot(cdp, origin, mode, tier='low'):
     await cdp.send('Page.navigate', url=origin + '/')
     await cdp.wait_for('window.__sky && window.__sky.settings', 120, 'boot')
     await cdp.js(f"""(() => {{ let s = {{}}; try {{ s = JSON.parse(localStorage.getItem('skywright.settings') || '{{}}') || {{}}; }} catch {{}}
-        Object.assign(s, {{ renderer: '{mode}', quality: 'low', resolution: '1', smoothEdges: false, pacing: 'off', analytics: false, v: Math.max(3, s.v || 0) }});
+        Object.assign(s, {{ renderer: '{mode}', quality: '{tier}', resolution: '1', smoothEdges: false, pacing: 'off', analytics: false, v: Math.max(3, s.v || 0) }});
         localStorage.setItem('skywright.settings', JSON.stringify(s)); return 1; }})()""")
     await cdp.send('Page.navigate', url=origin + '/')
     await cdp.wait_for("window.__sky && window.__sky.hangar && window.__sky.presets.length && !document.getElementById('splash')", 120, 'boot 2')
     if mode == 'new': await cdp.js(f'{S}.gfx.core.ready.then(() => 1)', timeout=120)
-    await cdp.js(f"""(() => {{ Object.assign({S}.flightCfg, {json.dumps(CFG)}); {S}.settings.quality = 'low';
+    await cdp.js(f"""(() => {{ Object.assign({S}.flightCfg, {json.dumps(CFG)}); {S}.settings.quality = '{tier}';
         const d = {S}.presets.find((p) => {{ try {{ const x = {S}.analyze(p); return !x.car && !x.boat && !x.heli && !x.rocket && !x.bike; }} catch {{ return false; }} }}) || {S}.presets[0]; {S}.hangar.load(d); {S}.startFlight(); return d.name; }})()""")
     await cdp.wait_for(f'{S}.F && {S}.F.world', 240, 'the flight')
     info = await cdp.js(SETUP, timeout=120)

@@ -37,6 +37,11 @@
 //                top corners (the upper code): the vertex stage takes a composed code as its program's upper code, the
 //                vertex's own v, height, tint and piece byte (no ground floor: as Classic's far copies write a composed
 //                wall). One texel fetch more a composed vertex; the pixel program unchanged
+//   LEAN_ROOMS   (#642 Medium content: facade_lean_r, _p_r, _gf_r, _cut_r, above Low in their bases' place) a lit room shows the
+//                room baked into its window's texels above Low (src/gfx/layers/leanAtlas.js LEAN_ROOM): the lamp times the texel
+//                over the rooms' mean, near; the lamp alone far off and on the coated glass. Low's layers keep the dark room
+//   LEAN_SHEEN   candidate (facade_lean_sheen, #642 Medium content): facade_lean_p with the coated glass's reflection by its
+//                reflected ray (the sky's gradient over the horizon and the sun's glint, from the global slots: no texture read)
 //   LEAN_CUT     the alpha test (facade_lean_cut): a geo with cut-out cells (src/buildings.js CUT_CELLS: frames, railings)
 //                draws its plain half with it; those cells' layers carry the colour atlas's cut-out in alpha (leanAtlas.js:
 //                0 cut away, >= 128 kept) and the vertex stage flags them (vTint.w: glass + 2 cut); a flagged pixel under
@@ -273,7 +278,14 @@ fragment {
         /* a shop's three-bay group: its colour's hash (the game's shopH per vertex), and some groups an awning (the code's awning
            layer, vTint.b: #642 facade detail) */
         float hs = fract(sin(dot(vec2(variable_vTint.g, floor((b0 + 1.0) / 3.0)), vec2(12.9898, 78.233))) * 43758.5453);
+#if LEAN_ROOMS
+        /* (#642 Medium content: above Low, as Classic's facade program, the painted awnings only past the relief's 3D ones
+           (uProf.w: their reach squared, 0 at Medium, which has none)) */
+        highp vec3 Va = getWorldCameraPosition() - getWorldPosition();
+        gC = mix(gC, variable_vTint.b, step(variable_vTint.r, -0.5) * step(fract(hs * 7.31), 0.45) * step(materialParams.uProf.w, dot(Va, Va)));
+#else
         gC = mix(gC, variable_vTint.b, step(variable_vTint.r, -0.5) * step(fract(hs * 7.31), 0.45));
+#endif
         layer = mix(mix(gC, d2p - 1.0, isD2), d0p - 1.0, isD0);
 #endif
 #if LEAN_GRAD
@@ -332,6 +344,18 @@ fragment {
             float fr = 1.0 - abs(dot(vertex_worldNormal, Vv)) * inversesqrt(dot(Vv, Vv)), f2 = fr * fr, uD = materialParams.lean.x;
             vec3 sky = (G_LEANK.z * uD * (0.07 + 0.3 * f2)) * G_LEANSKY, tN = tint / max(max(tint.r, tint.g), max(tint.b, 1e-3));
             vec3 Gp = mix(sky, sky * mix(0.6, 0.12, uD) + (G_LEANK.y * uD) * G_LEANSKY * mix(tN * 0.35, vec3(0.9), f2 * fr), glass);
+#if LEAN_SHEEN
+            /* (#642 Medium content, a candidate: facade_lean_sheen, not drawn by the game) the coated glass's sheen by its reflected
+               ray instead of one colour a wall: the lean sky's colour darker below the horizon, brightest at it, a little darker at
+               the zenith, and the sun's glint, all from the global slots (no texture read). What Classic's Medium reflects
+               through its PMREM environment, its sky and sun, in its cheapest form */
+            {
+                highp vec3 Rv = reflect(-Vv * inversesqrt(dot(Vv, Vv)), normalize(vertex_worldNormal));
+                float hz = smoothstep(-0.25, 0.05, Rv.y), up = clamp(Rv.y, 0.0, 1.0), gl = pow(max(dot(Rv, G_SUNDIR), 0.0), 250.0);
+                vec3 envR = G_LEANSKY * mix(0.25, mix(1.3, 0.8, up), hz);
+                Gp = mix(Gp, sky * mix(0.6, 0.12, uD) + (G_LEANK.y * uD) * envR * mix(tN * 0.35, vec3(0.9), f2 * fr) + G_SUNCOLOR * (gl * 0.6 * uD), glass);
+            }
+#endif
             Gw = mix(Gp, Gw, step(-0.5, Gw.r));
         }
 #endif
@@ -355,7 +379,15 @@ fragment {
         vec3 lamp = vec3(1.0, 0.62, 0.34) + vec3(0.0, 0.3, 0.38) * clamp(pl * 1.6667, 0.0, 1.0) + vec3(-0.12, 0.02, 0.28) * clamp(pl * 2.5 - 1.5, 0.0, 1.0);
         /* (a room's brightness 0.7 .. 1 by window: the game's rooms' colours, 0.6 .. 0.92; far off a little brighter: the game's far
            blend keeps the lit share brighter than the average) */
+#if LEAN_ROOMS
+        /* (#642 Medium content: above Low a window's texels are its room, src/gfx/layers/leanAtlas.js LEAN_ROOM; a lit room shows
+           it, the lamp times its picture (x 1.7, chosen by looking at the shops at dusk against Classic Medium), the
+           lamp alone where a bay is under about 2 pixels (pf: the far blend) and on the coated glass, as before) */
+        vec3 roomL = mix(min(t.rgb * 1.7, vec3(1.2)), vec3(1.0), max(pf, glass));
+        emis += wm * lamp * roomL * (on * (ax - kq) * (0.7 + 0.3 * fract(h * 7.13)) * (1.0 + 0.6 * pfo));
+#else
         emis += wm * lamp * (on * (ax - kq) * (0.7 + 0.3 * fract(h * 7.13)) * (1.0 + 0.6 * pfo));
+#endif
         E += vec3(1.0, 0.78, 0.52) * (materialParams.lean.w * (1.0 - wm) * exp2(-0.866 * max(variable_vFogB.z, 0.0)));
 #endif
         vec3 lit = alb * E + emis;

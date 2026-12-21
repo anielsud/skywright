@@ -346,7 +346,7 @@ export class Signs {
     this.mat = mk(); this.tsMat = mk(); this.stMat = mk(); this.mat.name = 'signs'; this.tsMat.name = 'signs.ts'; this.stMat.name = 'signs.street';
     const [tx, tz] = meta ? toLocal(meta, TIMES_SQ[0], TIMES_SQ[1]) : [NaN, NaN]; this.ts = [tx, tz];
     this.stats = { shop: 0, neon: 0, blade: 0, bb: 0, wall: 0, paint: 0, ts: 0, post: 0, stop: 0, gantry: 0, cells: 0, tris: 0 };
-    this.cells = new Map(); this.at = null; this.Q = [];
+    this.cells = new Map(); this.at = null; this.Q = []; this.ver = 0; /* (ver: a mesh made or dropped, for New mode's draw side, src/gfx/layers/signs.js) */
     if (meta && world.loc?.id && typeof fetch !== 'undefined') this.load(world.loc.id);
   }
   async load(id) {
@@ -372,9 +372,9 @@ export class Signs {
     if (L >= 2) for (const s of sb) this.shop(A, s);
     const out = { m: A.mesh(this.mat), ts: B.mesh(this.tsMat), pw: C.mesh(this.stMat), n1 }; // (pw: ads painted on walls, lit only as the street signs are)
     for (const m of [out.m, out.ts, out.pw]) if (m) { this.group.add(m); this.stats.tris += m.geometry.attributes.position.count / 3; }
-    return out;
+    this.ver++; return out;
   }
-  dropCell(o) { if (!o) return; for (const m of [o.m, o.ts, o.pw]) if (m) { this.group.remove(m); this.stats.tris -= m.geometry.attributes.position.count / 3; m.geometry.dispose(); } }
+  dropCell(o) { if (!o) return; this.ver++; for (const m of [o.m, o.ts, o.pw]) if (m) { this.group.remove(m); this.stats.tris -= m.geometry.attributes.position.count / 3; m.geometry.dispose(); } }
   // a shop's board's face: lettered (or neon), and over some shops a blade standing out from the wall
   shop(Q, [p, r, a, b, y0, y1, s]) {
     const F = wallFrame(p, r), w = b - a, h = y1 - y0; if (w < 1 || h < 0.3) return;
@@ -501,7 +501,7 @@ export class Signs {
     const t0 = performance.now();
     while (this.Q.length) { const [key, lv] = this.Q.shift(); this.cells.set(key, this.street(key, lv)); if (performance.now() - t0 > budget) break; }
   }
-  dropStreet(e) { if (e.m) { this.group.remove(e.m); this.stats.tris -= e.m.geometry.attributes.position.count / 3; e.m.geometry.dispose(); } this.stats.cells--; }
+  dropStreet(e) { this.ver++; if (e.m) { this.group.remove(e.m); this.stats.tris -= e.m.geometry.attributes.position.count / 3; e.m.geometry.dispose(); } this.stats.cells--; }
   groundY(x, z) { const L = this.w.layout, y = L?.placeY?.(x, z); return y === y && y !== undefined ? y : this.w.sampleGrid(x, z); }
   // the post's place: out from the junction's middle along the corner's bisector, past the kerb (the baked layout's
   // tarmac and kerb, as signals.js places its poles), or 9 m out
@@ -530,7 +530,7 @@ export class Signs {
     }
     for (const o of c.g) this.gantry(Q, o);
     const m = Q.mesh(this.stMat); if (m) { this.group.add(m); this.stats.tris += m.geometry.attributes.position.count / 3; }
-    this.stats.cells++;
+    this.stats.cells++; this.ver++;
     return { m, lv };
   }
   // a run of the street lettering (text, glyph height gh m) on a face: from t0 along r, at y0 (its bottom), as

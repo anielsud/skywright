@@ -143,16 +143,17 @@ async def run_mode(a, mode, origin, ws_url):
         await cdp.send('Page.navigate', url=origin + '/')
         await cdp.wait_for('window.__sky && window.__sky.settings', 120, 'boot')
         await cdp.js(f"""(() => {{ let s = {{}}; try {{ s = JSON.parse(localStorage.getItem('skywright.settings') || '{{}}') || {{}}; }} catch {{}}
-            Object.assign(s, {{ renderer: '{mode}', quality: 'low', resolution: '1', smoothEdges: false, pacing: 'off', analytics: false, v: Math.max(3, s.v || 0) }});
+            Object.assign(s, {{ renderer: '{mode}', quality: '{a.tier}', resolution: '1', smoothEdges: false, pacing: 'off', analytics: false, v: Math.max(3, s.v || 0) }});
             localStorage.setItem('skywright.settings', JSON.stringify(s)); return 1; }})()""")
         await cdp.send('Page.navigate', url=origin + '/')
         await cdp.wait_for("window.__sky && window.__sky.hangar && window.__sky.presets.length && !document.getElementById('splash')", 120, 'boot 2')
         if mode == 'new': await cdp.js(f'{S}.gfx.core.ready.then(() => 1)', timeout=120)
-        await cdp.js(f"""(() => {{ Object.assign({S}.flightCfg, {json.dumps(CFG)}); {S}.settings.quality = 'low';
+        await cdp.js(f"""(() => {{ Object.assign({S}.flightCfg, {json.dumps(CFG)}); {S}.settings.quality = '{a.tier}';
             const d = {S}.presets.find((p) => {{ try {{ const x = {S}.analyze(p); return !x.car && !x.boat && !x.heli && !x.rocket && !x.bike; }} catch {{ return false; }} }}) || {S}.presets[0]; {S}.hangar.load(d); {S}.startFlight(); return d.name; }})()""")
         await cdp.wait_for(f'{S}.F && {S}.F.world', 240, 'the flight')
         info = await cdp.js(SETUP, timeout=120)
         assert info['renderer'] == mode, f'asked for {mode}, runs {info["renderer"]}'
+        if a.tier != 'low' and mode == 'new': await cdp.js(f"(() => {{ {S}.gfx.core.layers.setPost?.(false); return 1; }})()")  # (#642 Medium content: above Low post-processing draws the scene into Filament's own buffer, which the counting frames do not see: off while counting)
         if a.hide and mode == 'new': await cdp.js(f"(() => {{ for (const id of {json.dumps(a.hide.split(','))}) {S}.gfx.core.layers.show(id, false); return 1; }})()")
         await cdp.wait_for(f'{S}.F.t > 0.5 && !{S}.F.warm', 240, 'flying')
         res = {'mode': mode, 'counts': []}
@@ -219,6 +220,7 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     ap.add_argument('--out', required=True)
     ap.add_argument('--modes', default='new,classic')
+    ap.add_argument('--tier', default='low', help='the quality tier (#642 Medium content: low, medium, high, ultra)')
     ap.add_argument('--size', default='1920x1021')
     ap.add_argument('--settle', type=float, default=20)
     ap.add_argument('--early', action='store_true')

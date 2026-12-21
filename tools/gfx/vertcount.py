@@ -156,7 +156,7 @@ async def run(a):
             cdp = CDP(ws)
             await cdp.send('Page.enable'); await cdp.send('Runtime.enable')
             await cdp.send('Page.addScriptToEvaluateOnNewDocument', source=open(os.path.join(HERE, 'vertcount.js')).read())
-            await boot(cdp, origin, 'new')
+            await boot(cdp, origin, 'new', a.tier)
             t0 = time.time()
             while True:
                 tl = await cdp.js(TALL)
@@ -190,7 +190,7 @@ def show(d, poses):
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--out'); ap.add_argument('--report', help='print the tables of DIR/vert_<pose>.json, no run')
-    ap.add_argument('--poses', default='A,B,C'); ap.add_argument('--size', default='1920x1021'); ap.add_argument('--settle', type=float, default=10)
+    ap.add_argument('--tier', default='low', help='the quality tier (#642 Medium content)'); ap.add_argument('--poses', default='A,B,C'); ap.add_argument('--size', default='1920x1021'); ap.add_argument('--settle', type=float, default=10)
     ap.add_argument('--no-hide', action='store_true', help='no per-layer frames (no layer attribution)')
     ap.add_argument('--setup', help='a JS file evaluated once the city is in (a switch to count against)')
     ap.add_argument('--location', default='nyc', help='the place (#642 cull2); not nyc: poses S<deg>, the start held from the air')

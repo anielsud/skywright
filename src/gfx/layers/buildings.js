@@ -72,12 +72,13 @@ import { FAR_ON } from '../../farCity.js';
 import { SAMPLER } from '../gfx.js';
 import { OCC, FAR_WALLS } from '../../cityBuild.js';
 import { worldBounds } from '../../occlusion.js';
-import { leanAtlas, LEAN_N, LEAN_CELLS, LEAN_LAYERS, LEAN_LEVELS } from './leanAtlas.js';
+import { leanAtlas, leanSize, LEAN_CELLS, LEAN_LAYERS } from './leanAtlas.js';
 import { runs, boxTo, CULL2 } from './pieces.js';
+import { castersOf, shadowCfg } from '../quality.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'world.towns.city': [{ output: 'building_low_f', needs: ['city'] }, { output: 'building_low_fdd', needs: ['city'] }, { output: 'far_city_low', needs: ['city'] }, { output: 'facade_lean', needs: ['city'] }, { output: 'facade_lean_p', needs: ['city'] }, { output: 'facade_lean_gf', needs: ['city'] }, { output: 'facade_lean_fu', needs: ['city'] }, { output: 'facade_lean_cut', needs: ['city'] }, { output: 'building_low', needs: ['city', 'bnotday'] }, { output: 'building_low_day', needs: ['city', 'bday'] }, { output: 'building_low_pl', needs: ['city', 'bnight'] }, { output: 'building_low_pl_day', needs: ['city', 'bday'] }, { output: 'building_low_pl_dk', needs: ['city', 'bdark'] }, { output: 'building_low_dd_nc', warm: false }, { output: 'building_low_dd_nc_day', warm: false }, { output: 'building_low_dd', needs: ['city'] }],
+  'world.towns.city': [{ output: 'building_low_f', needs: ['city'] }, { output: 'building_low_fdd', needs: ['city'] }, { output: 'far_city_low', needs: ['city'] }, { output: 'facade_lean', needs: ['city'], tiers: ['low'] }, { output: 'facade_lean_p', needs: ['city'], tiers: ['low'] }, { output: 'facade_lean_gf', needs: ['city'], tiers: ['low'] }, { output: 'facade_lean_fu', needs: ['city'] }, { output: 'facade_lean_cut', needs: ['city'], tiers: ['low'] }, { output: 'facade_lean_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'facade_lean_p_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'facade_lean_gf_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'facade_lean_cut_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'building_low', needs: ['city', 'bnotday'] }, { output: 'building_low_day', needs: ['city', 'bday'] }, { output: 'building_low_pl', needs: ['city', 'bnight'] }, { output: 'building_low_pl_day', needs: ['city', 'bday'] }, { output: 'building_low_pl_dk', needs: ['city', 'bdark'] }, { output: 'building_low_dd_nc', warm: false }, { output: 'building_low_dd_nc_day', warm: false }, { output: 'building_low_dd', needs: ['city'] }, { output: 'facade_lean_sheen', warm: false }],
 };
 
 export const ID = 'world.towns.city';
@@ -150,6 +151,14 @@ const LEAN = { l: 'facade_lean', g: 'facade_lean_gf', k: 'facade_lean_cut', p: '
    slot, where Filament orders them by material, its id the creation order: the plain half (the walls) first, as before
    (made after, it drew the ground floors first: +1.5% fragments a pixel at A) */
 export const LEAN_PLAIN = { on: CULL2.on };
+/* (#642 Medium content) the buildings' relief above Low (realCity.js relPutCore: relief.js's cornices, parapets, storefronts,
+   sign boards, belt courses, its fire escapes), a run-time switch: off, its records hidden (the build side keeps making them by
+   distance, so switching it on again shows them at once) */
+export const RELIEF = { on: true };
+/* (#642 Medium content, a diagnostic: not adopted) the plain halves drawn with facade_lean_sheen (the coated glass's sheen by its
+   reflected ray, gfx/materials/facade_lean.mat LEAN_SHEEN) instead of facade_lean_p: loaded the first time it is switched on
+   (never at Low unless asked), not warmed */
+export const SHEEN = { on: false };
 const pop = (x) => { x -= (x >>> 1) & 0x55555555; x = (x & 0x33333333) + ((x >>> 2) & 0x33333333); return (((x + (x >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24; };
 const isP = (P, i) => (P[i >>> 5] >>> (i & 31)) & 1;
 /* the plain bit of vertices v0 .. v0 + n - 1 from their atl bytes as sent (u8x4: x the code) */
@@ -225,11 +234,16 @@ export function leanParams(nk) {
 }
 /* the lean atlas baked from the packed atlas (leanAtlas.js) into the layer's array and lcodes */
 export function leanBake(ctx, A) {
-  const g = ctx.gfx, p = A.packTex.image, t0 = performance.now(), { arr, lc, mips } = leanAtlas(p.data, p.width, codeTable(), NCELL, canvasRows(A.map.image));
-  g.textureData(ctx.tLean, arr, { width: LEAN_N, height: LEAN_N, depth: LEAN_LAYERS }); g.textureData(ctx.tLc, lc, { width: LEAN_CELLS, height: 2 });
+  const g = ctx.gfx, p = A.packTex.image, t0 = performance.now(), { arr, lc, mips, n } = leanAtlas(p.data, p.width, codeTable(), NCELL, canvasRows(A.map.image), p.width / 8 === 128 ? null : canvasRows(A.nrm.image));
+  g.textureData(ctx.tLean, arr, { width: n, height: n, depth: LEAN_LAYERS }); g.textureData(ctx.tLc, lc, { width: LEAN_CELLS, height: 2 });
   mips.forEach((m, i) => g.textureData(ctx.tLean, m.data, { level: i + 1, width: m.size, height: m.size, depth: LEAN_LAYERS })); /* (its own mips, leanAtlas.js: the windows' contrast kept) */
   ctx.leanMs = (ctx.leanMs || 0) + performance.now() - t0; ctx.leanN = (ctx.leanN || 0) + 1;
 }
+/* (#642 Medium content) the suffix of the lean outputs a tier draws: above Low the _r ones (gfx/materials/facade_lean.mat
+   LEAN_ROOMS: a lit room shows the room baked into its window, leanAtlas.js LEAN_ROOM), at Low the bases */
+export const leanTier = (q) => (q && q !== 'low' ? '_r' : '');
+/* the lean atlas's array texture at the atlas's tier size (leanAtlas.js leanSize: Low's 112, Medium's 168, High's and Ultra's 224) */
+export function leanTexture(ctx, A) { const { n, levels } = leanSize(A.packTex.image.width); return ctx.texture({ width: n, height: n, layers: LEAN_LAYERS, format: 'srgba8', levels }); }
 // a parameter sent only when its value changed (seen: the instance's last values, by name)
 export function setChanged(g, mi, seen, P) {
   let n = 0; for (const k in P) { const [type, v] = P[k], o = seen[k]; if (o && o.length === v.length && o.every((x, i) => x === v[i])) continue; g.setParam(mi, k, type, v); seen[k] = v; n++; }
@@ -268,7 +282,8 @@ registerLayer({
     // the roof furniture's (an instance each, furnMi) and the far city's
     /* (and the facade outputs, FACADE: an instance each of the solid kinds c, p and the cut ones k, d; d's two the same) */
     const names = [...new Set(Object.values(OUT).flat())];
-    const [mFs, mFc, mFar, mLl, mLp, mLg, mLk, mLf, ...mO] = await Promise.all(['building_low_f', 'building_low_fdd', 'far_city_low', LEAN.l, LEAN.p, LEAN.g, LEAN.k, LEAN.f, ...names].map((n) => ctx.material(n))), g = ctx.gfx, A = city.atlas;
+    const lr = leanTier(ctx.flight?.world?.qName); /* (#642 Medium content: above Low the outputs whose lit rooms show the baked rooms) */
+    const [mFs, mFc, mFar, mLl, mLp, mLg, mLk, mLf, ...mO] = await Promise.all(['building_low_f', 'building_low_fdd', 'far_city_low', LEAN.l + lr, LEAN.p + lr, LEAN.g + lr, LEAN.k + lr, LEAN.f, ...names].map((n) => ctx.material(n))), g = ctx.gfx, A = city.atlas;
     ctx.mFurn = [mFs, mFc];
     const byName = new Map(), MI = (ctx.MI = {});
     for (const [k, L] of Object.entries(OUT)) MI[k] = L.map((n) => { if (!byName.has(n)) byName.set(n, ctx.instance(mO[names.indexOf(n)])); return byName.get(n); });
@@ -295,7 +310,7 @@ registerLayer({
     ctx.tFac = tex(2, NFAC, 'rgba32f', facHalves()); ctx.facVer = FAC_UTEX.version;
     ctx.codes = tex(NCELL, 2, 'rgba32f', codeTable()); ctx.one = tex(1, 1, 'rgba32f', new Float32Array(4)); ctx.one8 = tex(1, 1, 'rgba8', new Uint8Array(4));
     /* the lean facade's own atlas pass (leanAtlas.js): the packed atlas baked per code into a 2D array + lcodes; again when it repaints */
-    ctx.tLean = ctx.texture({ width: LEAN_N, height: LEAN_N, layers: LEAN_LAYERS, format: 'srgba8', levels: LEAN_LEVELS }); ctx.tLc = tex(LEAN_CELLS, 2, 'rgba32f', new Float32Array(LEAN_CELLS * 8));
+    ctx.tLean = leanTexture(ctx, A); ctx.tLc = tex(LEAN_CELLS, 2, 'rgba32f', new Float32Array(LEAN_CELLS * 8));
     leanBake(ctx, A); ctx.leanVer = pt.version;
     ctx.sLean = SAMPLER.make({ min: 'linearMipLinear', mag: 'linear', wrapS: 'repeat', wrapT: 'repeat', anisotropy: 2 });
     for (const m of ctx.leanMis) { g.setTexture(m, 'atlasA', ctx.tLean, ctx.sLean); g.setTexture(m, 'atlas2', ctx.one8, near); g.setTexture(m, 'lcodes', ctx.tLc, near); g.setTexture(m, 'tFacU', ctx.tFac, near); }
@@ -306,6 +321,7 @@ registerLayer({
     ctx.live = new Set(); ctx.furn = new Set(); ctx.onK = {}; ctx.fullKey = null; ctx.w = { mi: 0, twMi: 0, v: false, vc: false, vp: false, cs: 0, cn: 0, n: 0 }; ctx.vis = []; ctx.visOn = []; ctx.furnMis = new Set(); ctx.nf = NEAR_FIRST.on;
     ctx.occKey = ''; ctx.dk = new Map(); ctx.dsN = 0; ctx.dsFirst = null; ctx.oLive = []; ctx.oOn = []; /* (the occlusion's: settings sent, damage keys' numbers, damaged buildings seen) */
     const per = () => Object.fromEntries(Object.keys(KIND).map((k) => [k, 0]));
+    ctx.relCast = castersOf(ctx.flight?.world?.qName).has(ID) && !!shadowCfg(ctx.flight?.world?.qName); /* (#642 Medium content: the relief's casting by distance, apply) */
     R.lod = { gfx: g, fresh: true }; /* (the city's distance levels decided by the core while the layer is up: realCity.js levelsCore; fresh: everything sent again) */
     R.dirty.clear();
     R.stats = ctx.stats = { meshes: 0, drawables: 0, uploads: 0, uploadBytes: 0, ranges: 0, rangeBytes: 0, pre: per(), preTris: per(), occluded: 0, furnParams: 0, ms: 0, twins: 0, split: { miss: 0, clamp: 0, swaps: 0 }, full: 0, dirty: 0 }; /* (full: frames every record was looked at; dirty: records looked at on the others) */ /* (after the frustum test: the core's stats, layerVisible[5] with statsConfig culled) */
@@ -352,7 +368,8 @@ registerLayer({
     /* (the day's outputs while uDark stays under DAY_OFF; again once under DAY_ON: FACADE) */
     { const k = BLD_U.uDark.value, was = ctx.day, wd = ctx.dark; if (ctx.day && k > FACADE.DAY_OFF) ctx.day = false; else if (!ctx.day && k < FACADE.DAY_ON) ctx.day = true; if (was !== ctx.day) S.split.swaps++;
       if (ctx.dark && k < FACADE.DARK_OFF) ctx.dark = false; else if (!ctx.dark && k > FACADE.DARK_ON) ctx.dark = true; if (wd !== ctx.dark) S.split.darkSwaps = (S.split.darkSwaps || 0) + 1; } /* (and the full dark's past DARK_ON: FACADE) */
-    if (!ctx.farSet) { g.setParam(ctx.mf, 'diffuse', 'float3', [1, 1, 1]); ctx.farSet = true; } // (far_city_low: only its colour per instance; the rest global slots)
+    if (!ctx.farSet) { g.setParam(ctx.mf, 'diffuse', 'float3', [1, 1, 1]); ctx.farSet = true; }
+    if (SHEEN.on && !ctx.sheenAsk) { ctx.sheenAsk = true; ctx.material('facade_lean_sheen').then((m) => { const mi = ctx.instance(m), near = ctx.near; g.setTexture(mi, 'atlasA', ctx.tLean, ctx.sLean); g.setTexture(mi, 'atlas2', ctx.one8, near); g.setTexture(mi, 'lcodes', ctx.tLc, near); g.setTexture(mi, 'tFacU', ctx.tFac, near); ctx.leanMis.push(mi); ctx.MI.ls = mi; ctx.fullKey = null; }); } /* (SHEEN: the candidate's instance, once) */ // (far_city_low: only its colour per instance; the rest global slots)
     // visibility and draw ranges, changed ones only
     // (World.highHide: from high up the towns aren't drawn (three's scene.onBeforeRender, not run in New mode), the far
     // city sinks into the ground (its group's y) and then isn't drawn either (farGone))
@@ -369,7 +386,7 @@ registerLayer({
        visibility, draw range, a roof furniture kind's level), the drawables made since and the geos whose ranges were
        sent (geo.users: their facade split or damage carving); every record when something they all depend on changed:
        a sub-layer shown, the towns hidden from high up, the day's outputs swapped, NEAR_FIRST, damage made a geo cut) */
-    key += `|${ctx.day}|${ctx.dark}|${FACADE.comp}|${FACADE.old}|${nf}|${DMG.ver}|${NEAR_SPLIT.on}|${NEAR_SPLIT.d}|${LEAN_PLAIN.on}|${FAR_CELL_PIECES.on}|${CELL_FAR.on}`;
+    key += `|${ctx.day}|${ctx.dark}|${FACADE.comp}|${FACADE.old}|${nf}|${DMG.ver}|${NEAR_SPLIT.on}|${NEAR_SPLIT.d}|${LEAN_PLAIN.on}|${FAR_CELL_PIECES.on}|${CELL_FAR.on}|${RELIEF.on}|${SHEEN.on && !!ctx.MI.ls}`;
     ctx.ip = IP; ctx.ipc = IPC; S.occluded = S.furnParams = 0;
     if (key !== ctx.fullKey) {
       ctx.fullKey = key; S.full++;
@@ -409,12 +426,12 @@ function want(ctx, d, on, w) {
          carving program for both halves; FACADE.old / comp: the programs before) */
       if (old || geo.dmgd) { mi = cut ? (geo.dmgd ? M.d : M.k)[ph] : M.c[ph]; if (tw) w.twMi = cut || FACADE.comp ? mi : M.p[ph]; }
       else if (!tw && d.kind === 'group' && geo.unsplit) mi = cut ? M.lk : d.farList ? M.lf : M.l; /* (#642 lod-far: from the far stream, its walls' quads: facade_lean_fu) */ /* (a tall group's own levels, whole: facade_lean takes their ground-floor pieces' composed codes in its vertex stage) */
-      else { mi = d.farList ? M.lf : M.g; if (tw) w.twMi = cut ? M.lk : LEAN_PLAIN.on ? M.lp : M.l; } /* (#642 lod-far: a far list's composed half, its walls' quads: facade_lean_fu) */
+      else { mi = d.farList ? M.lf : M.g; if (tw) w.twMi = cut ? M.lk : SHEEN.on && M.ls ? M.ls : LEAN_PLAIN.on ? M.lp : M.l; } /* (#642 lod-far: a far list's composed half, its walls' quads: facade_lean_fu) */
     }
     w.mi = mi;
     s = Math.min(d.drawRange.start, d.cap); n = Math.max(0, Math.min(d.drawRange.count, d.cap - s)); s += d.base;
   }
-  const v = on[d.kind] && d.visible && n > 0; /* (occluded or not: the core's, OCC_*) */
+  const v = on[d.kind] && d.visible && n > 0 && (RELIEF.on || !d.rel); /* (occluded or not: the core's, OCC_*) (a relief cell's record: RELIEF) */
   /* (a split record: its range as the plain and the composed range of the list as sent, worked out when either changed) */
   let cs = s, cn = n, vp = false;
   if (tw) {
@@ -428,6 +445,7 @@ function want(ctx, d, on, w) {
 function apply(ctx, d, on, nf) {
   const g = ctx.gfx, S = ctx.stats, w = want(ctx, d, on, ctx.w), tw = d.tw;
   if (!d.isInst) { if (tw && w.twMi !== tw.mi) { g.setMaterial(tw.id, w.twMi); tw.mi = w.twMi; } if (w.mi !== d.mi) { g.setMaterial(d.id, w.mi); d.mi = w.mi; } }
+  if (d.rel && ctx.relCast && !!d.castShadow !== d.sentCast) { d.sentCast = !!d.castShadow; g.castShadows(tw ? [d.id, tw.id] : [d.id], d.sentCast); } /* (a relief record casts within REL_SH of its cell only, as Classic: realCity.js relStream; on a tier whose buildings cast) */
   if (d.occs && (d.visible ? 1 : 0) !== d.occLv) { d.occLv = d.visible ? 1 : 0; ctx.oLive.push(d.id); ctx.oOn.push(d.visible); } /* (its occluders count while the build side shows it: realCity.js occlude's o.m.visible) */
   if (d.pc) { S.pre[d.pc]--; S.preTris[d.pc] -= d.pt; d.pc = null; }
   if (w.v) {

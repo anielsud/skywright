@@ -323,6 +323,11 @@ What each port learned, and what it left undone, is in [`layers/notes/`](layers/
   simulation, break-up pieces drawn from the batch's own mesh, warm draws of programs used only in a crash, straight alpha
   over 1 clamped before premultiplying.
 
+- [`medium-content.md`](layers/notes/medium-content.md): the content above Low (#642 Medium content): the buildings' relief
+  (the tier's atlas cells, the normal atlas's light and the rooms baked into the lean layers; relief.js's geometry as core
+  records), `world.towns.signs` (signs.js's meshes through inst_std_low), `world.flora.cover` (the ground cover through
+  veg_low), material instances destroyed by a layer forgotten by the kit.
+
 A new port adds its own notes file and one line here. A lesson every port needs goes in this guide instead.
 
 Rules the ports found that apply to every layer:
@@ -336,5 +341,8 @@ Rules the ports found that apply to every layer:
   sent. `Layers.show` acts only on a change of a layer's shown state (#642 sweep: before, every `Layers.only` showed all of
   a layer's drawables again, and a layer that tracks what it sent never hid them again: the decks in clear weather, the
   rain); a layer that tracks must still send everything again when it goes from hidden to shown (its `wasOn`).
+- **A material instance a layer destroys is forgotten by the kit** (`groundKit.js` `kit.forget(mi)`): ids are handed out
+  again, and the kit's record of what it sent would leave the next instance under that id without its values (#642 Medium
+  content: every sign drew black).
 - **Blended draws go in channel 5** (`ORDER.transparent`), never with `orderOf3`'s channel 4: the sky (`ORDER.sky`,
   47) is the last opaque draw of channel 5 and paints over a blended draw in an earlier channel.
