@@ -120,6 +120,7 @@
     const cull = O.isEnabled.call(gl, 0x0B44), cf = O.getParameter.call(gl, 0x0B45), ff = O.getParameter.call(gl, 0x0B46), vp = S(gl).vp;
     const hx = vp[2] / 2, hy = vp[3] / 2, ccw = ff === 0x0901;
     let out = 0, degen = 0, back = 0, on = 0, sub = 0, backKept = 0, onV = 0;
+    const sz = [0, 0, 0, 0], band = [0, 0, 0, 0, 0], bandSub = [0, 0, 0, 0, 0]; /* (#642 lod-far: on-screen triangles by area < 1 / 1-4 / 4-16 / > 16 px^2, and by distance: the nearest corner's eye depth < 150 / 150-400 / 400-1000 / 1000-3000 / > 3000 m) */
     if (n * inst > vmark.length) vmark = new Int32Array(Math.max(n * inst, vmark.length * 2));
     vgen++;
     for (let k = 0; k < inst; k++) for (let t = 0; t < nTri; t++) {
@@ -135,12 +136,14 @@
         const front = ccw ? area > 0 : area < 0;
         if (cull && ((cf === 0x0405 && !front) || (cf === 0x0404 && front) || cf === 0x0408)) { back++; continue; }
         if (!cull && !front) backKept++;
-        if (Math.abs(area) < 1) sub++;
-      }
+        const A = Math.abs(area); if (A < 1) sub++;
+        sz[A < 1 ? 0 : A < 4 ? 1 : A < 16 ? 2 : 3]++;
+        const w = Math.min(wa, wb, wc), bi = w < 150 ? 0 : w < 400 ? 1 : w < 1000 ? 2 : w < 3000 ? 3 : 4; band[bi]++; if (A < 1) bandSub[bi]++;
+      } else { sz[3]++; band[0]++; }
       on++;
       for (const j of [i0, i1, i2]) if (vmark[j] !== vgen) { vmark[j] = vgen; onV++; }
     }
-    d.out = out; d.degen = degen; d.back = back; d.on = on; d.sub = sub; d.backKept = backKept; d.onV = onV; d.cull = cull ? (cf === 0x0405 ? 'back' : cf === 0x0404 ? 'front' : 'both') : 'none';
+    d.out = out; d.degen = degen; d.back = back; d.on = on; d.sub = sub; d.backKept = backKept; d.onV = onV; d.sz = sz; d.band = band; d.bandSub = bandSub; d.cull = cull ? (cf === 0x0405 ? 'back' : cf === 0x0404 ? 'front' : 'both') : 'none';
   };
   const record = (gl, mode, first, count, type, off, inst, indexed) => {
     const s = S(gl), d = { ctx: s.id, p: V.pid(s.prog), fb: s.fb, vao: s.vao, mode, count, inst, off: indexed ? off : first, vp: s.vp[2] + 'x' + s.vp[3] };

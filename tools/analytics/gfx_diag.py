@@ -23,7 +23,8 @@ ms/drawn over its baselines' is what the lean ground programs save at that pose 
 Runs since #642 vertex cost: '1/16 px' (a quarter of the width and height: vertex work and CPU left), 'vehicle full detail'
 (the vehicle without its chase level), 'B roads plain' and 'B 1/16 px roads plain' (the carriageway on the alleys'
 program: its record-reading vertex stage, with the pixels and without); since #642 cull2 'A/B lamps whole' (a road tile's posts
-without the core's instance blocks) and 'A/B ground whole' (the layout's chunks without their cull pieces); the reader ends each pass with "What limits the
+without the core's instance blocks) and 'A/B ground whole' (the layout's chunks without their cull pieces), replaced in #642 lod-far
+by 'A/B far walls cut' (the far cells' walls in pieces again) and 'A/B ground split everywhere' (the 6 m split past its ring); the reader ends each pass with "What limits the
 frame": refresh steps, the pixel share, the floor without pixels and whether the CPU or the GPU is the wait there.
 """
 import argparse, json, os, sys
@@ -199,7 +200,8 @@ def limits(tag, A):
         if need > 0: line.append(f"3 refreshes (33.3 ms) needs -{fmt(round(need, 1))} ms" + (f"; the pixels alone cannot give it (1/16 px leaves {fmt(tiny['ms'])})" if tiny and tiny['ms'] > 3 * REFRESH + 2 else ''))
         for k, what in (('hide ground', 'the ground'), ('hide city', 'the city'), ('hide vehicle', 'the vehicle'), ('vehicle full detail', "the vehicle's full mesh against its chase level (+: what the level saves)"), ('vehicle today\'s programs', "the vehicle on vehicle_low_* against the lean family (+: what the lean family saves)"),
                         ('hide roads', 'the marked roads'), ('roads plain', "the marked roads on the plain program (-: what their record reads and markings cost)"),
-                        ('lamps whole', "a road tile's lamp posts drawn whole (+: what the core's instance blocks save)"), ('ground whole', "the layout's chunks drawn whole (+: what the cull pieces save)")):
+                        ('lamps whole', "a road tile's lamp posts drawn whole (+: what the core's instance blocks save)"), ('ground whole', "the layout's chunks drawn whole (+: what the cull pieces save)"),
+                        ('far walls cut', "the far cells' walls cut into pieces again (+: what the far walls level saves, #642 lod-far)"), ('ground split everywhere', "the 6 m split past the ring too (+: what the ground's far level saves, #642 lod-far)")):
             o = g(k)
             if o: line.append(f"{what}: {'+' if o['delta'] > 0 else ''}{fmt(o['delta'])} ms")
         tp = g('1/16 px roads plain')

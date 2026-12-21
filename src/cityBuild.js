@@ -62,6 +62,13 @@ export const TANK = { staves: L([0xf4f0e8, 0xe6ded2, 0xd8cab8, 0xfcfaf4, 0xd0c8b
    is made; off: the walls as Classic's, for a before / after comparison). lean: the cut is on for the city being built (CityScenery,
    the city worker's init): its far copies' writers then write a composed code as its upper code (farRun) */
 export const FACADE_CUT = { on: globalThis.__skyFacadeCut !== false, lean: false }; /* (a page global a tool sets before the game loads: tools/gfx/fragcount.py --cut-off) */
+/* (#642 lod-far) New mode's far level of a tall group's walls (MeshW.farOn): the far cells and far sets (past FAR.d, realCity.js)
+   draw each cut wall as its quad before the cut, written with the upper code (as Classic's far copies write a composed wall),
+   4 vertices of its own after the pieces (in the building's vertex run), every other triangle shared with the near list. The
+   writer keeps a second index stream (fidx) of each building's far triangles: its main triangles but the cut walls' pieces,
+   then those walls' quads; tallRecords keeps each building's range in it (fr). on: false (a page global a tool sets before
+   the game loads) the far cells draw their near lists, as before */
+export const FAR_WALLS = { on: globalThis.__skyFarWalls !== false && globalThis.__skyLodFar !== false, draw: true }; /* (draw: false at run time, the far cells and far sets drawn from their near lists again, the far lists kept: src/gfxDiag.js 'A / B far walls cut') */ /* (__skyLodFar false: every #642 lod-far level off, src/gfx/layers/layout.js LEVELS too: the build before, for picture pairs) */
 export class MeshW {
   constructor(cx, cz, cap = 8192) { this.cx = cx; this.cz = cz; this.n = 0; this.ni = 0; this.cap = 0; this.idx = new Uint32Array(cap * 2); this.grow(cap); this.seed = 0; this.yg = 0; this.top = 0; this.late = false; this.lidx = new Uint32Array(1024); this.lni = 0; this.fw = null; }
   // Late triangles (roof furniture): their vertices go with the building's (one run, destruction.js), their indices
@@ -88,7 +95,18 @@ export class MeshW {
   /* New mode's wall cut (#642 facade cut, facade lean adopt; FACADE_CUT): every composed wall in pieces of their own code, drawn by
      facade_lean (src/gfx/layers/buildings.js FACADE). The writer then keeps sh (a byte a vertex: the shade and flood byte,
      gfx/materials/facade_lean.mat CUSTOM0 w; 255 none) and writes any other composed code (v(): roofs, crowns) as its upper code */
-  cutOn() { if (!this.sh) { this.sh = new Uint8Array(this.cap).fill(255); this.cutN = { walls: 0, trivial: 0, cut: 0, ground: 0, band: 0, upper: 0, top: 0, topPx: 0, corn: 0, flood: 0, mapped: 0, bandMould: 0, cornMould: 0, cornMiss: 0 }; } return this; }
+  /* (#642 lod-far, FAR_WALLS) the far stream on: cutWall then records its pieces' index range (cutR) and writes the wall's far
+     quad (fq: its six indices); farEnd(a) appends the triangles of the main list from a on, but the pieces, then the quads */
+  farOn() { if (this.sh && !this.fidx) { this.fidx = new Uint32Array(4096); this.fni = 0; this.cutR = []; this.fq = []; this.fr = new Map(); this.farQuads = 0; this.farVerts = 0; } return this; }
+  farEnd(a) {
+    const f0 = this.fni, R = this.cutR, Q = this.fq; let need = this.ni - a + Q.length; if (f0 + need > this.fidx.length) { const b = new Uint32Array(Math.max(f0 + need, this.fidx.length * 2)); b.set(this.fidx.subarray(0, f0)); this.fidx = b; }
+    const F = this.fidx, I = this.idx; let o = f0, at = a;
+    for (let r = 0; r < R.length; r += 2) { if (R[r] < a) continue; for (let i = at; i < R[r]; i++) F[o++] = I[i]; at = R[r + 1]; }
+    for (let i = at; i < this.ni; i++) F[o++] = I[i];
+    for (let i = 0; i < Q.length; i++) F[o++] = Q[i];
+    this.fni = o; R.length = 0; Q.length = 0; return [f0, o];
+  }
+  cutOn() { if (!this.sh) { this.sh = new Uint8Array(this.cap).fill(255); this.cutN = { walls: 0, trivial: 0, cut: 0, ground: 0, band: 0, upper: 0, top: 0, topPx: 0, corn: 0, flood: 0, mapped: 0, bandMould: 0, cornMould: 0, cornMiss: 0, farOwn: 0, farFoot: 0, farUp: 0, farNoGround: 0, farByte: 0 }; } return this; }
   growI(k) { if (this.ni + k > this.idx.length) { const b = new Uint32Array(Math.max(this.ni + k, this.idx.length * 2)); b.set(this.idx); this.idx = b; } }
   color(hex) { this.cr = (hex >> 16) & 255; this.cg = (hex >> 8) & 255; this.cb = hex & 255; }
   v(x, y, z, nx, ny, nz, u, w, cell) {
@@ -167,7 +185,11 @@ export class MeshW {
     const upB = !needT ? sb() : topPiece ? sb(corn ? W[15] : -1, corn) : sb(W[15], corn); /* (with a top piece the layer over the line is never drawn here: the cornice's, for its shade under the line) */
     /* pieces: [rows (t), code, colour (null: the building's), kind, piece byte] */
     const pieces = [];
-    if (gE > 0) pieces.push([[0, ...(tS > 0 && tS < gE ? [tS] : []), gE], cell, null, 'ground', sb()]);
+    /* (#642 lod-far, FAR_WALLS: the far quad's foot is the ground piece's bottom row, so the ground piece takes the upper piece's
+       piece byte (the top line's layer) where its pixels can never reach the line: its v (as facade_lean_gf rescales it, at
+       most 1, or gH / 3 for a metal shopfront) under the line by more than the cornice shade's 0.12) */
+    const farW = !!this.fq && !this.late && !this.rcur, gpb = farW && (upB === sb() || top > Math.max(1, gH / 3) + 0.15) ? upB : sb();
+    if (gE > 0) pieces.push([[0, ...(tS > 0 && tS < gE ? [tS] : []), gE], cell, null, 'ground', gpb]);
     /* (#642 facade detail: a band drawn all in its moulded layer (LEAN_VAR band: v 0..1 over the band, no top line), a parapet
        piece with a cornice in the cornice's) */
     const bandL = flood ? -1 : leanVar('band', W[11]);
@@ -177,7 +199,8 @@ export class MeshW {
     if (bandL >= 0 && bE > gE) N.bandMould++; if (corn) N.cornMould++;
     if (needT && !topPiece) N.topPx++; if (corn) N.corn++;
     this.n = o; this.ni -= 6; /* (the quad's own vertices and triangles: written again as pieces) */
-    this.room(24, 48);
+    this.room(28, 48);
+    const far = farW, p0 = this.ni; /* (#642 lod-far: the far stream, main list only) */
     const Pn = this.pos, Nn = this.nor, Un = this.uv, Cl = this.col, An = this.atl, Sh = this.sh;
     const vx = (c, y, t, code, cc, pb, vb) => {
       const i = this.n++, k = i * 3, b = i * 4, q = col[c];
@@ -187,17 +210,31 @@ export class MeshW {
       An[b] = code; An[b + 1] = seed; An[b + 2] = Math.round(lB + t * (lT - lB)); An[b + 3] = vb ? 0 : top; Sh[i] = pb;
       return i;
     };
+    let topL = -1, topR = -1, tp0 = -1, tp1 = -1, gL = -1, gR = -1, uL = -1, uR = -1; /* (#642 lod-far: the upper piece's top row, the far quad's top corners; the top piece's triangles, kept in the far level) */
     for (const [rows, code, cc, kind, pb, vb] of pieces) {
-      let prev = -1, pl = 0, pr = 0, any = false;
+      let prev = -1, pl = 0, pr = 0, any = false; const j0 = this.ni;
       for (const t of rows) {
         const y = Math.round(yB + t * (yT - yB)); if (any && y === prev) continue;
         const tt = (y - yB) / (yT - yB), l = vx(0, y, tt, code, cc, pb, vb), r = vx(1, y, tt, code, cc, pb, vb);
         if (any) { const I = this.idx, j = this.ni; I[j] = pl; I[j + 1] = pr; I[j + 2] = r; I[j + 3] = pl; I[j + 4] = r; I[j + 5] = l; this.ni += 6; }
+        if (!any && kind === 'ground') { gL = l; gR = r; } else if (!any && kind === 'upper') { uL = l; uR = r; }
         prev = y; pl = l; pr = r; any = true;
       }
+      if (kind === 'upper' && any && this.ni > j0) { topL = pl; topR = pr; } else if (kind === 'top') { tp0 = j0; tp1 = this.ni; }
       N[kind]++;
     }
     N.cut++;
+    if (far) { /* (the wall's far quad: the upper code from the foot to the top, the top line per pixel; FAR_WALLS) */
+      /* (the upper piece's top corners, and a top piece (a parapet in the band's colour) kept as it is above them: two
+         vertices of its own a wall, the foot's, with the upper piece's values; with no upper piece, a quad of its own) */
+      /* (best: no vertex of its own, the foot the ground piece's bottom row: its composed code read as the upper code by facade_lean_fu) */
+      const own = topL < 0, foot = !own && gL >= 0 && Sh[gL] === Sh[topL], up0 = !own && gL < 0 && bE <= 0, pb = own ? (needT ? sb(W[15], corn) : sb()) : Sh[topL];
+      const l0 = foot ? gL : up0 ? uL : vx(0, yB, 0, up, null, pb, null), r0 = foot ? gR : up0 ? uR : vx(1, yB, 0, up, null, pb, null); /* (up0: the upper piece from the foot: it is the quad) */
+      N[own ? 'farOwn' : foot ? 'farFoot' : up0 ? 'farUp' : gL < 0 ? 'farNoGround' : 'farByte']++;
+      const r1 = own ? vx(1, yT, 1, up, null, pb, null) : topR, l1 = own ? vx(0, yT, 1, up, null, pb, null) : topL;
+      this.cutR.push(p0, this.ni); this.fq.push(l0, r0, r1, l0, r1, l1); if (!own && tp1 > tp0) for (let i = tp0; i < tp1; i++) this.fq.push(this.idx[i]);
+      this.farQuads++; this.farVerts += own ? 4 : foot || up0 ? 0 : 2;
+    }
   }
   // any planar polygon (counter-clockwise from its front), uv in metres / s from its first point
   poly(P, cell, s = 3) {
@@ -628,19 +665,20 @@ export class CityBuilder {
     const U = this.city.U, S = this.city.S, R = {}, lv = [], cells = new Map(), occ = [], fws = new Map(), pk = (M.far = farPack()), ckOf = new Map();
     let li = 0, n = 0;
     for (const rc of recs) {
-      while (li < LEVELS.length - 1 && rc.top < LEVELS[li]) { lv.push(M.ni); li++; }
+      while (li < LEVELS.length - 1 && rc.top < LEVELS[li]) { lv.push(M.ni); if (M.fidx) (M.flv ||= []).push(M.fni); li++; } /* (#642 lod-far: the far stream's level starts too, flv) */
       readRec(U, S, rc.o, this.q, rc.cx, rc.cz, R);
       if (this.skipped(R)) continue;
-      const ck = this.cellKey(R.P, TALL_CELL), a = M.ni, la = M.lni, v0 = M.n;
+      const ck = this.cellKey(R.P, TALL_CELL), a = M.ni, la = M.lni, v0 = M.n; if (FAR_WALLS.on) M.farOn();
       pk.cell = ckOf.get(ck) ?? ckOf.set(ck, ckOf.size).get(ck); pk.top = rc.top;
       const fk = 0; M.fw = fws.get(fk); if (!M.fw) fws.set(fk, (M.fw = this.furnWriter(M.cx, M.cz))); /* (the whole group's roof furniture one writer at its centre: an InstancedMesh per kind per group, not per 1 km cell, #474) */
       const rd0 = M.rd?.length ?? 0; this.lastFoot = this.lastBase = null; this.curOrd = rc.ord; this.bt = rc.t; this.building(M, R, true); if (M.rd) for (let k = rd0; k < M.rd.length; k++) M.rd[k].ck = ck; /* (its relief's cell: realCity.js) */ this.tapeLeft(); this.curOrd = null; this.tp = null; this.bt = null;
       const ob = M.n > v0 && this.occluder(R, true); if (ob) { ob.ck = ck; ob.t = rc.t; occ.push(ob); }
       let c = cells.get(ck); if (!c) cells.set(ck, (c = []));
       c.push(a, M.ni, la, M.lni, rc.top); // (its main and late index runs)
+      if (M.fidx) M.fr.set(a + ',' + la, M.farEnd(a)); /* (#642 lod-far: its far triangles' range in the far stream, FAR_WALLS) */
       n++;
     }
-    while (lv.length < LEVELS.length - 1) lv.push(M.ni);
+    while (lv.length < LEVELS.length - 1) { lv.push(M.ni); if (M.fidx) (M.flv ||= []).push(M.fni); }
     M.far = null;
     return { lv, cells, occ, fws, ckOf, pk, n };
   }

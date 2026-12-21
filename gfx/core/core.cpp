@@ -1020,7 +1020,8 @@ uint32_t sg_split_info(uint32_t* out) {
 }
 uint32_t sg_cull_info(uint32_t* out) {
     if (!out) return 0;
-    if (!C) { memset(out, 0, 40); return 0; }
+    if (!C) { memset(out, 0, 44); return 0; }
+    out[10] = gCullInfo.levelTris; /* (#642 lod-far: triangles of pieces left out by their distance level) */
     out[0] = gCullInfo.drawables; out[1] = gCullInfo.pieces; out[2] = gCullInfo.runs; out[3] = gCullInfo.tris; out[4] = gCullInfo.culledTris;
     out[5] = gBlockInfo.sets; out[6] = gBlockInfo.blocks; out[7] = gBlockInfo.drawn; out[8] = gBlockInfo.culled; out[9] = gBlockInfo.packs;
     return out[0];

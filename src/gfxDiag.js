@@ -32,8 +32,9 @@
 //     New, src/gfx/layers/layout.js ROADS, both its programs; Classic, the layout's tarmac meshes); New: B with the
 //     carriageway on the alleys' plain program (B roads plain, and at 1/16 px: its record-reading vertex stage against
 //     '1/16 px'), A and B with the vehicle on today's programs (vehicle today's programs: vehicleLean.js LEAN off), A and B with a road
-//     tile's lamp posts drawn whole (lamps whole: roadStructures.js LAMPS off, #642 cull2's instance blocks) and with the
-//     layout's chunks drawn whole (ground whole: layout.js PIECES off, #642 cull2's cull pieces); then the route
+//     far cells' walls cut into pieces again (far walls cut: cityBuild.js FAR_WALLS.draw off, #642 lod-far's far walls) and with
+//     the 6 m split everywhere (ground split everywhere: layout.js LEVELS.d Infinity, #642 lod-far's ground ring; these two
+//     replace #642 cull2's 'lamps whole' and 'ground whole', settled, their switches kept); then the route
 //     leg. Every row has main-thread JS, the core's frame and idle per frame (p50): CPU- against GPU-bound per row.
 //     Gone (settled on the tablet): the old ground, today's programs, no split and pose C, hiding water and sky, traffic,
 //     flora; before them 'A freeze all', 'A ground first' and 'B centre order' (their switches, FREEZE, reorder, the
@@ -83,7 +84,7 @@ const FREEZE = { all: null };
 const HIDE = ['ground', 'city', 'vehicle'];
 const EXPS = (pose, isNew) => [...HIDE.map((g) => [`${pose} hide ${g}`, { hide: g }]), [`${pose} 1/2 px`, { canvas: 0.5 }], [`${pose} 1/16 px`, { canvas: 1 / 16 }],
   ...(pose === 'B' ? [['B hide roads', { roads: false }], ...(isNew ? [['B roads plain', { plain: true }], ['B 1/16 px roads plain', { canvas: 1 / 16, plain: true }]] : [])] : []),
-  ...(isNew ? [[`${pose} vehicle today's programs`, { vehLean: false }], [`${pose} lamps whole`, { lamps: false }], [`${pose} ground whole`, { pieces: false }]] : [])];
+  ...(isNew ? [[`${pose} vehicle today's programs`, { vehLean: false }], [`${pose} far walls cut`, { farWalls: false }], [`${pose} ground split everywhere`, { split6: false }]] : [])];
 function poseRows(pose, isNew) {
   const ex = EXPS(pose, isNew), out = [], b = () => [`${pose} base`, {}, true];
   for (let i = 0; i < ex.length; i += 2) { out.push(b()); out.push(...ex.slice(i, i + 2)); }
@@ -211,6 +212,8 @@ export async function experiments(x) {
       if (set.vehLean === false && isNew) { const Vl = await import('./gfx/layers/vehicleLean.js'); Vl.LEAN.on = false; undo.push(() => { Vl.LEAN.on = true; }); }
       if (set.lamps === false && isNew) { const Rs = await import('./gfx/layers/roadStructures.js'); Rs.LAMPS.on = false; undo.push(() => { Rs.LAMPS.on = true; }); }
       if (set.pieces === false && isNew) { const Ly = await import('./gfx/layers/layout.js'); Ly.PIECES.on = false; undo.push(() => { Ly.PIECES.on = true; }); }
+      if (set.farWalls === false && isNew) { const Cb = await import('./cityBuild.js'); Cb.FAR_WALLS.draw = false; undo.push(() => { Cb.FAR_WALLS.draw = true; }); } /* (#642 lod-far: the far cells' near lists) */
+      if (set.split6 === false && isNew) { const Ly = await import('./gfx/layers/layout.js'), d0 = Ly.LEVELS.d; Ly.LEVELS.d = Infinity; undo.push(() => { Ly.LEVELS.d = d0; }); } /* (#642 lod-far: the near level everywhere) */
       if (set.vehLod === false && isNew) { const Vh = await import('./gfx/layers/vehicle.js'); Vh.VEH_LOD.on = false; undo.push(() => { Vh.VEH_LOD.on = true; }); }
       if (set.order === 'centre' && isNew) { const B = await import('./gfx/layers/buildings.js'); B.NEAR_FIRST.on = false; undo.push(() => { B.NEAR_FIRST.on = true; }); }
       else if (set.order && isNew) undo.push(reorder(g, set.order));

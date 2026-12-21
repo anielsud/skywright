@@ -35,7 +35,7 @@ const reach = (S, d) => d + 0.21 * S.TILE;
    the core draws only the blocks in view and within LAMPS.far of the camera horizontally (INSTANCES_BLOCKS), still one
    draw a tile. Before, every post of a 2.5 km tile ran its 88 vertices while any of the tile was within reach: 42-74% of
    the posts' triangles were outside the frustum (vertcount.py). far: roads.js's own POLE_D, from the post's block rather
-   than the tile's circle (a post past it is under 0.15 px wide). on: false (at run time: src/gfxDiag.js 'A/B lamps whole')
+   than the tile's circle (a post past it is under 0.15 px wide). on: false (at run time: #642 cull2's tablet row 'A/B lamps whole', since replaced)
    the same records drawn whole, the tile's own distance */
 export const LAMPS = { on: CULL2.on, block: 125, far: null };
 

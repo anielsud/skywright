@@ -120,6 +120,9 @@ def report(pose, m, W):
             a['draws'] += 1; a['tris'] += d['tris']; a['idx'] += d['idx']; a['uniq'] += u; a['on'] += d.get('on', 0); a['out'] += d.get('out', 0); a['back'] += d.get('back', 0); a['degen'] += d.get('degen', 0); a['sub'] += d.get('sub', 0); a['onV'] += d.get('onV', 0)
             a['work'] += u * ins; a['texw'] += u * tex; a['onwork'] += d.get('onV', 0) * ins; a['ontex'] += d.get('onV', 0) * tex; a['range'] += d.get('range') or 0
             if d['fb'] != main: a['offmain_tris'] += d['tris']
+            for i, v in enumerate(d.get('sz') or []): a[f'sz{i}'] += v
+            for i, v in enumerate(d.get('band') or []): a[f'b{i}'] += v
+            for i, v in enumerate(d.get('bandSub') or []): a[f'bs{i}'] += v
         return A
     tot = agg(lambda d: 'all')['all']
     hdr = f"  {'':44s} {'draws':>5s} {'k tris':>7s} {'on scr':>7s} {'out':>6s} {'back':>6s} {'degen':>5s} {'<1px':>6s} {'k idx':>7s} {'k uniq':>7s} {'k onV':>6s} {'M ins':>7s} {'M ins on':>8s} {'k tex':>7s} {'k tex on':>8s} {'share':>5s}"
@@ -130,6 +133,14 @@ def report(pose, m, W):
     print('  by layer (vertex work = unique vertices x vertex-stage SPIR-V instructions; on = of on-screen triangles):')
     rows(agg(lambda d: d.get('layer', '?')))
     print('  all:'); rows({'all': tot})
+    BANDS = ('<150', '150-400', '400-1k', '1-3k', '>3k')
+    def sizes(A, n=25):
+        print(f"  {'(on-screen k tris)':44s} {'on':>6s} {'<1px2':>6s} {'1-4':>6s} {'4-16':>6s} {'>16':>6s} | " + ' '.join(f'{b + " m":>13s}' for b in BANDS) + '   (band: on / of them < 1 px2)')
+        for k, a in sorted(A.items(), key=lambda x: -x[1]['work'])[:n]:
+            print(f"  {str(k)[:44]:44s} {a['on'] / 1e3:6.1f} {a['sz0'] / 1e3:6.1f} {a['sz1'] / 1e3:6.1f} {a['sz2'] / 1e3:6.1f} {a['sz3'] / 1e3:6.1f} | " + ' '.join(f"{a[f'b{i}'] / 1e3:6.1f}/{a[f'bs{i}'] / 1e3:6.1f}" for i in range(5)))
+    print('  on-screen triangles by projected area and by distance (the nearest corner, eye depth), per layer (#642 lod-far):')
+    byl = agg(lambda d: d.get('layer', '?')); sizes(byl); sizes({'all': tot})
+    m['_summary'] = {k: {kk: round(vv) for kk, vv in v.items()} for k, v in list(byl.items()) + [('all', tot)]}
     names = {p: fsname(src) for p, src in m['fs'].items()}
     print('  by program (layer: vertex shader instructions / texel fetches; fragment samplers):')
     rows(agg(lambda d: (d.get('layer', '?'), d['p'])), 30, lambda k: f"{k[0]} p{k[1]} {(W.get(str(k[1])) or {}).get('spirvInstr')}/{(W.get(str(k[1])) or {}).get('texOps')} {names.get(str(k[1]), '')}")
@@ -172,6 +183,7 @@ def show(d, poses):
         f = os.path.join(d, f'vert_{p}.json')
         if not os.path.exists(f): continue
         m = json.load(open(f)); attribute(m); W = weights(m, cache); report(p, m, W)
+        json.dump(m['_summary'], open(os.path.join(d, f'summary_{p}.json'), 'w'), indent=1)
         json.dump({'weights': W}, open(os.path.join(d, f'weights_{p}.json'), 'w'), indent=1)
 
 
