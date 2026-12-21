@@ -47,6 +47,7 @@ Each prints PASS/FAIL checks and its numbers, sets `window.__result`, and is run
 ```sh
 python3 gfx/test/run.py --port 8970 --page skin.html      --shot /tmp/skin.png       # SKIN_*: 15 checks, ?n=32 figures x 18 bones
 python3 gfx/test/run.py --port 8970 --page shadow.html                                # SHADOW_CONFIG, DRAW_SHADOWS, shadow-multiplier receiving, shadow warm-up (#642 Medium): 13 checks, ?n=400 casters
+python3 gfx/test/run.py --port 8970 --page post.html                                  # POST_CONFIG: pass-through, Classic's grade, vignette, bloom, FXAA, off again, refusals (#642 Medium 2): 10 checks
 python3 gfx/test/run.py --port 8970 --page prewarm.html   --query mode=sync          # MATERIAL_COMPILE: ?mode=async|sync, ?wait=N, ?dir=
 python3 gfx/test/run.py --port 8970 --page prewarm.html   --query warm=1             # MATERIAL_WARM + the first-draw ledger (#642 D1): 12 checks
 python3 gfx/test/run.py --port 8970 --page frame.html                                 # SgStats, fences, GPU time, frame policy + escape (G1): ?n=1200, ?work=1500

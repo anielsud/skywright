@@ -67,6 +67,7 @@ export const HANGAR_LOOK = {
   floorSkySun: 0.8,           // the sun through the skylights' glazing on the floor, x (the trusses, purlins, mains and ducts
                               // shade it by themselves: roofShade)
   vehShadow: 0.85,            // the vehicle's own sun shadow on the floor (the share of the sun it takes away)
+  keyShadow: 0.95,            // above Low (#642 Medium 2): the vehicle's shadow from the key spot on the floor (the share of the key's pool it takes away; Classic's Medium: the key's 512 shadow map)
 };
 
 // ---------------- hangar.globals: the frame-wide slots ----------------
@@ -218,26 +219,35 @@ function floorHour(E, lm, F) {
   }
 }
 function floorLight(F, ao, out) {
-  const A = F.A, B = F.B, Bs = F.Bs, vs = F.vs, n = LW * LH;
+  const A = F.A, B = F.B, Bs = F.Bs, vs = F.vs, vk = F.vk, n = LW * LH;
   for (let p = 0, o = 0, q = 0; p < n; p++, o += 4, q += 3) {
-    const a = ao[o] * (1 / 255), sh = vs ? 1 - vs[p] : 1;
-    out[o] = ENC[Math.min(4095, ((a * A[q] + B[q] + sh * Bs[q]) * 4095) | 0)]; out[o + 1] = ENC[Math.min(4095, ((a * A[q + 1] + B[q + 1] + sh * Bs[q + 1]) * 4095) | 0)]; out[o + 2] = ENC[Math.min(4095, ((a * A[q + 2] + B[q + 2] + sh * Bs[q + 2]) * 4095) | 0)]; out[o + 3] = 255;
+    const a = ao[o] * (1 / 255), sh = vs ? 1 - vs[p] : 1, kh = vk ? 1 - vk[p] : 1;
+    out[o] = ENC[Math.min(4095, ((a * A[q] + kh * B[q] + sh * Bs[q]) * 4095) | 0)]; out[o + 1] = ENC[Math.min(4095, ((a * A[q + 1] + kh * B[q + 1] + sh * Bs[q + 1]) * 4095) | 0)]; out[o + 2] = ENC[Math.min(4095, ((a * A[q + 2] + kh * B[q + 2] + sh * Bs[q + 2]) * 4095) | 0)]; out[o + 3] = 255;
   }
 }
 // the vehicle's (and its stand's) sun shadow on the floor, on the composite's grid: its triangles projected along the sun onto
 // y = 0 and filled (a stride over very big vehicles), blurred over 3 x 3 texels (the sun shadow map's PCF), x vehShadow.
 // Classic's sun shadow map draws it; at Low the key casts none, so only the sun's patches lose light to it. Made again when
-// the vehicle is built again or the hour changes (null: the sun is down, or no vehicle)
-function vehicleShadow(H, s, F) {
-  const roots = [H.designGroup, H.stand].filter(Boolean); if (!s || s.y <= 0.02 || !roots.length) return null;
-  const m = (F.vm ||= new Float32Array(LW * LH)); m.fill(0);
+// the vehicle is built again or the hour changes (null: the sun is down, or no vehicle).
+// Above Low (#642 Medium 2) the key spot casts too, as Classic's Medium key (a 512 shadow map, hangarEnv.js): the same
+// fill with the triangles projected from the key's position (kp: a point light) onto the floor, into F.vk, blurred over
+// 5 x 5 texels (a smaller, softer map than the sun's), x keyShadow; floorLight takes it from the key's pool (B). Stock
+// Filament's shadow multiplier, what the flight's shadows use, receives only a directional light's map, so the key's
+// shadow is this CPU fill, made when the vehicle or the hour changes (never a frame's work).
+function vehicleShadow(H, s, F, kp = null) {
+  const roots = [H.designGroup, H.stand].filter(Boolean); if (!roots.length || (kp ? !(kp.y > 1) : (!s || s.y <= 0.02))) return null;
+  const m = kp ? (F.km ||= new Float32Array(LW * LH)) : (F.vm ||= new Float32Array(LW * LH)); m.fill(0);
   const sx = LW / (2 * HW), sz = LH / (2 * HD), X = [0, 0, 0], Y = [0, 0, 0], p = new THREE.Vector3(); let tris = 0, any = false;
   const meshes = []; for (const r of roots) { r.updateMatrixWorld(true); r.traverse((o) => { if (o.isMesh && !o.isBatchedMesh && !o.isInstancedMesh && o.geometry?.attributes.position && shown(o) && !o.material?.userData?.noShadow) { meshes.push(o); tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; } }); }
   const stride = Math.max(1, Math.ceil(tris / 120000));
   for (const o of meshes) {
     const P = o.geometry.attributes.position, I = o.geometry.index, n = I ? I.count : P.count, mw = o.matrixWorld;
     for (let k = 0; k + 2 < n; k += 3 * stride) {
-      for (let v = 0; v < 3; v++) { p.fromBufferAttribute(P, I ? I.getX(k + v) : k + v).applyMatrix4(mw); const t = Math.max(0, p.y) / s.y; X[v] = (p.x - s.x * t + HW) * sx; Y[v] = (p.z - s.z * t + HD) * sz; }
+      for (let v = 0; v < 3; v++) {
+        p.fromBufferAttribute(P, I ? I.getX(k + v) : k + v).applyMatrix4(mw);
+        if (kp) { const t = kp.y / Math.max(0.05, kp.y - Math.max(0, p.y)); X[v] = (kp.x + (p.x - kp.x) * t + HW) * sx; Y[v] = (kp.z + (p.z - kp.z) * t + HD) * sz; } /* (from the key's position through the vertex to the floor) */
+        else { const t = Math.max(0, p.y) / s.y; X[v] = (p.x - s.x * t + HW) * sx; Y[v] = (p.z - s.z * t + HD) * sz; }
+      }
       const x0 = Math.max(0, Math.floor(Math.min(X[0], X[1], X[2]))), x1 = Math.min(LW - 1, Math.ceil(Math.max(X[0], X[1], X[2]))), y0 = Math.max(0, Math.floor(Math.min(Y[0], Y[1], Y[2]))), y1 = Math.min(LH - 1, Math.ceil(Math.max(Y[0], Y[1], Y[2])));
       if (x1 < x0 || y1 < y0) continue;
       const A2 = (X[1] - X[0]) * (Y[2] - Y[0]) - (X[2] - X[0]) * (Y[1] - Y[0]); if (!(Math.abs(A2) > 1e-9)) continue;
@@ -247,9 +257,9 @@ function vehicleShadow(H, s, F) {
     }
   }
   if (!any) return null;
-  const out = (F.vs2 ||= new Float32Array(LW * LH)), k = HANGAR_LOOK.vehShadow / 9;
+  const R = kp ? 2 : 1, out = kp ? (F.vk2 ||= new Float32Array(LW * LH)) : (F.vs2 ||= new Float32Array(LW * LH)), k = (kp ? HANGAR_LOOK.keyShadow : HANGAR_LOOK.vehShadow) / ((2 * R + 1) * (2 * R + 1));
   for (let y = 0; y < LH; y++) for (let x = 0; x < LW; x++) {
-    let sum = 0; for (let dy = -1; dy <= 1; dy++) { const yy = Math.min(LH - 1, Math.max(0, y + dy)) * LW; for (let dx = -1; dx <= 1; dx++) sum += m[yy + Math.min(LW - 1, Math.max(0, x + dx))]; }
+    let sum = 0; for (let dy = -R; dy <= R; dy++) { const yy = Math.min(LH - 1, Math.max(0, y + dy)) * LW; for (let dx = -R; dx <= R; dx++) sum += m[yy + Math.min(LW - 1, Math.max(0, x + dx))]; }
     out[y * LW + x] = sum * k;
   }
   return out;
@@ -260,13 +270,13 @@ const vehIds = new WeakMap(); let vehN = 0;
 const vehId = (o) => { if (!o) return 0; let k = vehIds.get(o); if (!k) vehIds.set(o, (k = ++vehN)); return k; };
 function floorComposite(F, E, H) {
   const dec = E.floorU.tDecal.value?.image, ao = E.floorMat.aoMap?.image, lm = E.floorMat.lightMap?.image; if (!dec || !ao || !lm) return false;
-  const hour = [E.hour, E.floorMat.lightMap.version, E.sun.visible, E.sun.intensity, JSON.stringify(HANGAR_LOOK)].join(), veh = H?.holding && F.veh ? F.veh : [vehId(H?.objs), vehId(H?.stand), H?.design?.parts.length].join(), key = [hour, E.floorMat.aoMap.version, E.floorU.tDecal.value.uuid, veh].join();
+  const hour = [E.hour, E.floorMat.lightMap.version, E.sun.visible, E.sun.intensity, JSON.stringify(HANGAR_LOOK), E.tier === 'low' ? 'low' : 'key'].join(), veh = H?.holding && F.veh ? F.veh : [vehId(H?.objs), vehId(H?.stand), H?.design?.parts.length].join(), key = [hour, E.floorMat.aoMap.version, E.floorU.tDecal.value.uuid, veh].join();
   if (F.key === key) return false;
   const t0 = performance.now();
   F.key = key;
   const grab = (img) => { const c = F.tmp ||= Object.assign(document.createElement('canvas'), { width: LW, height: LH }), g = c.getContext('2d', { willReadFrequently: true }); g.clearRect(0, 0, LW, LH); g.drawImage(img, 0, 0, LW, LH); return g.getImageData(0, 0, LW, LH).data; };
   if (F.hour !== hour) { F.hour = hour; floorHour(E, grab(lm), F); F.veh = null; }
-  if (F.veh !== veh) { F.veh = veh; const t1 = performance.now(); F.vs = H ? vehicleShadow(H, E.sun.visible ? E.sun.position.clone().normalize() : null, F) : null; F.shadowMs = performance.now() - t1; }
+  if (F.veh !== veh) { F.veh = veh; const t1 = performance.now(); F.vs = H ? vehicleShadow(H, E.sun.visible ? E.sun.position.clone().normalize() : null, F) : null; F.vk = H && E.tier && E.tier !== 'low' ? vehicleShadow(H, null, F, E.key.position) : null; F.shadowMs = performance.now() - t1; } /* (#642 Medium 2: the key's shadow above Low) */
   const aoD = grab(ao), lc = F.lc ||= Object.assign(document.createElement('canvas'), { width: LW, height: LH }), lg = lc.getContext('2d'), id = (F.id ||= lg.createImageData(LW, LH));
   floorLight(F, aoD, id.data); lg.putImageData(id, 0, 0);
   const c = F.canvas ||= document.createElement('canvas'); if (c.width !== dec.width || c.height !== dec.height) { c.width = dec.width; c.height = dec.height; }

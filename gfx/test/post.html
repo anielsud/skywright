@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>skygfx post</title>
+<style>
+  body { margin: 0; background: #111; color: #ddd; font: 13px/1.4 ui-monospace, Menlo, monospace; }
+  canvas { display: block; width: 1280px; height: 720px; }
+  #out { padding: 8px 12px; white-space: pre; }
+</style>
+</head>
+<body>
+<canvas id="view" width="1280" height="720"></canvas>
+<div id="out">loading…</div>
+<script type="module">
+/* #642 Medium 2: view 1's post-processing (POST_CONFIG, gfx/core/post.inl) on stock Filament, set up to take the
+   owned materials' display colour as it is. Orthographic view, flat unlit quads (test_flat_opaque writes its tint as
+   the final colour, as every owned output writes its finished colour): a grey ramp of 8 patches, three saturated
+   patches, one white patch on black. Checks: post on with nothing else set draws the same picture as post off (the
+   pass-through: linear tone mapper, linear output); Classic's grade (saturation 1.12, contrast 1.12, warmth 0.5) as
+   the JavaScript copy of post.js's grade computes it; an unchanged grade builds no new LUT; the vignette darkens the
+   corners and leaves the centre; bloom spreads the white patch into the black round it; FXAA changes an edge and
+   leaves a flat patch; off again the picture back exactly; stats (postOn, the colour buffer's bytes); refused records.
+   Then frame() CPU with post off and on. */
+import { canvas, ortho, lookAtModel, quadMesh, start, materials, pixel, near, check, draw, finish, failed } from './lib.js';
+
+const settle = async (gfx) => { for (let i = 0; i < 6; i++) await draw(gfx); };
+const tr = (x, y, z, s = 1) => [s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, x, y, z, 1];
+const grade = (c, sat, con, warm) => { /* (post.js GradeShader, display space; c in 0..255) */
+  const v = c.map((x) => x / 255), l = 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2], w = [0.02, 0.005, -0.02];
+  return v.map((x, i) => Math.min(1, Math.max(0, ((l + (x - l) * sat) - 0.5) * con + 0.5 + w[i] * warm)) * 255);
+};
+
+async function main() {
+  const { gfx } = await start();
+  const M = await materials(gfx, ['test_flat_opaque']);
+  const quad = quadMesh(gfx, 1, 1);
+  gfx.clear([0, 0, 0, 1]);
+  /* the camera looks down -z at the xy plane, 32 x 18 units */
+  gfx.camera(lookAtModel([0, 0, 30], [0, 0, 0], [0, 1, 0]), ortho(-16, 16, -9, 9, 1, 100), 1, 100);
+  const patch = (x, y, s, c) => { const mi = gfx.createInstance(M.test_flat_opaque); gfx.setParam(mi, 'tint', 'float4', [...c, 1]); gfx.createDrawable({ mesh: quad, mi, transform: tr(x, y, 0, s) }); };
+  const RAMP = [0.05, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 1.0];
+  RAMP.forEach((g, i) => patch(-14 + i * 3.5, 5, 3, [g, g, g]));
+  const SAT = [[0.8, 0.2, 0.1], [0.1, 0.6, 0.3], [0.2, 0.3, 0.9]];
+  SAT.forEach((c, i) => patch(-10 + i * 5, 0, 4, c));
+  patch(10, -4, 2, [1, 1, 1]); /* the white patch on black, for bloom */
+  patch(-4, -5, 6, [0.5, 0.5, 0.5]); /* a big flat patch: FXAA leaves its middle, its edge is the black's */
+  const toPx = (x, y) => [Math.round((x + 16) / 32 * canvas.width), Math.round((9 - y) / 18 * canvas.height)];
+  const at = (x, y) => pixel(...toPx(x, y));
+  const P = Object.fromEntries([...RAMP.map((g, i) => ['ramp' + i, [-14 + i * 3.5, 5]]), ...SAT.map((c, i) => ['sat' + i, [-10 + i * 5, 0]]), ['flat', [-4, -5]], ['white', [10, -4]], ['nearWhite', [10, -5.6]], ['corner', [-15.7, -8.7]], ['edge', [-1, -5]]]);
+  const probe = () => Object.fromEntries(Object.entries(P).map(([k, [x, y]]) => [k, at(x, y)]));
+  const allNear = (a, b, tol, keys = Object.keys(P).filter((k) => k !== 'edge')) => keys.every((k) => near(a[k], b[k], tol));
+  const worst = (a, b) => Math.max(...Object.keys(a).filter((k) => k !== 'edge').map((k) => Math.max(...[0, 1, 2].map((i) => Math.abs(a[k][i] - b[k][i])))));
+
+  await draw(gfx); await draw(gfx);
+  const off = probe();
+  gfx.post(true, {}); await settle(gfx);
+  const pass = probe(), st1 = gfx.stats();
+  check('on, nothing set: the picture as off within 5 / 255 (pass-through: post.inl PostScale, linear output, the custom LUT)', allNear(pass, off, 5), { worst: worst(pass, off), diff: Object.fromEntries(Object.keys(P).map((k) => [k, [pass[k].slice(0, 3), off[k].slice(0, 3)]]).filter(([, [a, b]]) => Math.max(...[0, 1, 2].map((i) => Math.abs(a[i] - b[i]))) > 2)) });
+  check('stats: postOn, the colour buffer (8 bytes a pixel)', st1.postOn && st1.postTargetBytes === canvas.width * canvas.height * 8, { on: st1.postOn, bytes: st1.postTargetBytes });
+
+  const G = { saturation: 1.12, contrast: 1.12, warmth: 0.5 };
+  gfx.post(true, { grade: G }); await settle(gfx);
+  const gr = probe(), want = Object.fromEntries(Object.entries(off).map(([k, c]) => [k, grade(c, G.saturation, G.contrast, G.warmth)]));
+  check('grade: Classic\'s display-space grade (saturation, contrast, warmth) within 5/255', allNear(gr, want, 5, Object.keys(P).filter((k) => !['edge', 'corner'].includes(k))), { worst: worst(gr, want), ramp3: [gr.ramp3, want.ramp3], sat0: [gr.sat0, want.sat0] });
+  const b0 = gfx.stats().postLutBuilds;
+  gfx.post(true, { grade: G }); await draw(gfx); await draw(gfx);
+  check('the same grade again: no new LUT', gfx.stats().postLutBuilds === b0, { builds: gfx.stats().postLutBuilds, before: b0 });
+
+  gfx.post(true, { vignette: { midPoint: 0.42, roundness: 0.4, feather: 0.75 } }); await settle(gfx);
+  const vg = probe(), cg = (gfx.camera(lookAtModel([0, 0, 30], [0, 0, 0], [0, 1, 0]), ortho(-16, 16, -9, 9, 1, 100), 1, 100), null);
+  check('vignette: the corner patch darker, the centre patches as off', vg.ramp0[0] <= off.ramp0[0] && vg.sat1[1] >= off.sat1[1] - 3 && (vg.ramp7[0] < off.ramp7[0] - 4 || vg.ramp0[0] < off.ramp0[0] - 1), { ramp0: [vg.ramp0, off.ramp0], ramp7: [vg.ramp7, off.ramp7], sat1: [vg.sat1, off.sat1] });
+
+  gfx.post(true, { bloom: { strength: 0.3, threshold: false } }); await settle(gfx);
+  const bl = probe();
+  check('bloom (interpolated, no threshold): the black next to the white patch lit (and the whole picture lifted by about strength x its blur: Filament weighs the original by 1 - strength / levels; why the game leaves bloom off, quality.js POST)', bl.nearWhite[0] >= off.nearWhite[0] + 3 && bl.ramp3[0] > off.ramp3[0], { nearWhite: [bl.nearWhite, off.nearWhite], ramp3: [bl.ramp3, off.ramp3] });
+  gfx.post(true, { bloom: { strength: 0.3, threshold: true, add: true } }); await settle(gfx);
+  const bt = probe();
+  check('bloom added with the threshold: nothing over 1, nothing blooms (the picture as pass-through)', near(bt.nearWhite, pass.nearWhite, 2) && near(bt.white, pass.white, 2), { nearWhite: bt.nearWhite, white: bt.white });
+
+  gfx.post(true, { fxaa: true }); await settle(gfx);
+  const fx = probe();
+  check('FXAA: a flat patch unchanged', near(fx.flat, off.flat, 2) && near(fx.ramp4, off.ramp4, 2), { flat: fx.flat });
+
+  gfx.post(false); await draw(gfx); await draw(gfx);
+  const off2 = probe(), st2 = gfx.stats();
+  check('off again: the picture back exactly', allNear(off2, off, 0) && !st2.postOn && st2.postTargetBytes === 0, { worst: worst(off2, off), on: st2.postOn });
+
+  const e0 = gfx.stats().errors;
+  gfx.post(true, { bloom: { strength: 2 } }); gfx.post(true, { lutSize: 8 }); gfx.post(true, { grade: { saturation: -1 } });
+  await draw(gfx);
+  check('refused: bloom strength 2, lutSize 8, saturation -1 (and post stays off)', gfx.stats().errors - e0 === 3 && !gfx.stats().postOn, { errors: gfx.stats().errors - e0 });
+
+  const time = async (k) => { const t = []; for (let i = 0; i < k; i++) { const t0 = performance.now(); gfx.frame(); t.push(performance.now() - t0); await new Promise((r) => requestAnimationFrame(r)); } t.sort((a, b) => a - b); return +t[k >> 1].toFixed(3); };
+  await time(20); const msOff = await time(120);
+  gfx.post(true, { fxaa: true, bloom: { strength: 0.06 }, grade: G, vignette: { midPoint: 0.42 } }); await time(20); const msOn = await time(120);
+  gfx.post(false);
+  finish(gfx, 'post', { worstPassThrough: worst(pass, off), worstGrade: worst(gr, want), frameMsOff: msOff, frameMsOn: msOn, postTargetBytes: st1.postTargetBytes });
+}
+main().catch(failed);
+</script>
+</body>
+</html>

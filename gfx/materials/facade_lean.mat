@@ -102,7 +102,7 @@ material {
         { type : sampler2d, name : tFacU, format : float, precision : high },
         ${SG_GLOBALS_PARAM}
     ],
-    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+    ${SH_HDR}
 }
 
 vertex {
@@ -231,6 +231,9 @@ fragment {
 #define SG_GLOBALS 1
 #include "include/light_lambert.glsl"
 #include "include/output.glsl"
+#if SG_SHADOW
+#include "include/shadow_out.glsl"
+#endif
 
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
@@ -331,9 +334,19 @@ fragment {
         E += vec3(1.0, 0.78, 0.52) * (materialParams.lean.w * (1.0 - wm) * exp2(-0.866 * max(variable_vFogB.z, 0.0)));
 #endif
         vec3 lit = alb * E + emis;
+#if SG_SHADOW
+        vec3 litS = alb * E * sgShadeKeepN(normalize(vertex_worldNormal), G_LEANK.x * G_LEANSKY) + emis; /* (#642 Medium 2: the wall's light less the sun's; the windows' sky and lit rooms kept) */
+#endif
 #else
         vec3 lit = t.rgb * mix(vec3(1.0), tint, clamp(2.0 * t.a - 1.0, 0.0, 1.0)) * E;
+#if SG_SHADOW
+        vec3 litS = lit * sgShadeKeepN(normalize(vertex_worldNormal), G_LEANK.x * G_LEANSKY);
 #endif
+#endif
+#if SG_SHADOW
+        SG_FINISH_S(lit, litS, variable_vFogA.rgb, vec3(variable_vFogA.w, variable_vFogB.xy))
+#else
         material.baseColor = finishColor(lit, variable_vFogA.rgb, vec3(variable_vFogA.w, variable_vFogB.xy));
+#endif
     }
 }

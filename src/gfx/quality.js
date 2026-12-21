@@ -13,8 +13,52 @@ export const SHADOWS = {
   high: { mapSize: 2048, cascades: 2, far: 600, constantBias: 0.002, normalBias: 1.5, splits: [0.15, 0, 0] },
   ultra: { mapSize: 2048, cascades: 4, far: 2000, constantBias: 0.002, normalBias: 1.5 },
 };
-/* (the layers whose drawables cast, all of them; flora casts its near models only: it says so per drawable) */
-export const CASTERS = new Set(['F.ac.root', 'F.ac.crew']);
+/* (the layers whose drawables cast, all of them, by tier; flora casts its near models only: it says so per drawable).
+   Medium: Classic's Medium casters (world.js: the vehicle, its crew, the near trees and the airport's shell, #642
+   Medium 2). High, the first step (#642 Medium 2): + the city's and the towns' buildings, the landmark bridges, the
+   roads' structures (poles, gantries, bridges), debris and the radar, as Classic's High casts (realBuildings.js,
+   realCity.js, roads.js, destruction.js): measured in STATUS.md "Medium and above" */
+const MEDIUM_CASTERS = ['F.ac.root', 'F.ac.crew', 'world.airportLOD'];
+const HIGH_CASTERS = [...MEDIUM_CASTERS, 'world.towns.city', 'world.towns.chunks', 'world.towns.bridges', 'world.roadGroup.structures', 'world.destruct.group', 'world.radar'];
+export const CASTERS_BY_TIER = { low: [], medium: MEDIUM_CASTERS, high: HIGH_CASTERS, ultra: HIGH_CASTERS };
+export const CASTERS = new Set(MEDIUM_CASTERS);
+export const castersOf = (tier) => new Set(CASTERS_BY_TIER[tier] || []);
+//   night    the shadow pass is off while the sun's light is too weak to leave a visible shadow (#642 Medium 2): its
+//            irradiance on an upward surface (luminance x intensity x height: world.js applyLighting's sun, noon about
+//            2.7) under NIGHT_SUN. At night the sun's light is the moon's (world.js: 0.1 + 1.3 x the moon's light, its
+//            height held at 0.22 or more): a bright moon (about 0.2-0.4) still casts, as in Classic; a new moon or
+//            starlight (0.015) does not; nor does the sun at the horizon. With hysteresis (x 0.7 / 1.3). Absolute, not
+//            a share of the sky's light: at night the sky is darker still, and a share would keep the pass on and take
+//            the street lamps' light out of the ground under a shadow.
+export const NIGHT_SUN = 0.05;
+//   post     view 1's post-processing (gfx/core/post.inl, stock Filament), as Classic's Medium has it (post.js: bloom,
+//            the grade, the vignette, FXAA-lite with Smooth edges): Filament's bloom, a grading LUT made from the
+//            game's own grade numbers each frame (main.js post.look: saturation, contrast, warmth by the time of day;
+//            sent only when they change), Filament's vignette and FXAA (with Smooth edges: the canvas's MSAA does not
+//            reach a post-processed view). The owned materials are untouched (no twin, no warm entry).
+//            Bloom: off. Classic's blooms only what is over 4 before its tone mapping (main.js post.look: the sun, lamps,
+//            glints; at night over 2.5); New's outputs write display colour (at most 1), so Filament's threshold (over
+//            1) blooms nothing, and without it Filament blooms the whole picture (it keeps 1 - strength / levels of the
+//            original and adds strength x the blur: every surface lifted, gfx/test/post.html). Classic's look is
+//            matched by bloom only once the glowing outputs (sky's sun, lamps, glows) write their highlights over 1
+//            (STATUS.md "Medium and above", the plan): the setting is here for that (bloom: { strength, threshold, add }).
+/* (Classic's vignette, post.js: c x (1 - 0.3 x 1.6 r^2), r from the screen's centre in uv (0.76 in the corners). Filament's
+   (PostProcessManager getVignetteParameters, inline_vignette.fs) with roundness 0.5 and feather 0.2 is c x (1 - M^2 r^2),
+   M = 3 (1 - midPoint) (1 - 0.1 feather): midPoint 0.765 makes M^2 = 0.48, Classic's exactly) */
+const VIGNETTE = { midPoint: 0.765, roundness: 0.5, feather: 0.2 };
+export const POST = {
+  low: null,
+  medium: { bloom: null, vignette: VIGNETTE },
+  high: { bloom: null, vignette: VIGNETTE },
+  ultra: { bloom: null, vignette: VIGNETTE },
+};
 /* the run-time state (a developer or a future quality governor may flip it; the tier's table says what it starts as) */
-export const QUALITY = { shadows: true };
+export const QUALITY = { shadows: true, post: true };
 export const shadowCfg = (tier) => (tier && SHADOWS[tier]) || null;
+export const postCfg = (tier) => (tier && POST[tier]) || null;
+/* Classic's grade numbers (post.js GradeShader uniforms as main.js post.look sets them), rounded so a slow change of the
+   time of day rebuilds the LUT seldom; none: Classic's own defaults */
+export const gradeOf = (look) => {
+  const u = look?.grade?.uniforms, r = (v, k = 100) => Math.round(v * k) / k;
+  return u ? { saturation: r(u.saturation.value), contrast: r(u.contrast.value), warmth: r(u.warmth.value, 50) } : { saturation: 1.12, contrast: 1.06, warmth: 0 };
+};

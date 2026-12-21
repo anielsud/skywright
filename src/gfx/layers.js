@@ -38,7 +38,7 @@
 // INTERFACE.md section 9) is not in gfx.js yet.
 import { LATE, WATER_ORDER } from '../drawOrder.js';
 import { MAX_INSTANCES, WARM } from './gfx.js';
-import { shadowCfg, CASTERS, QUALITY } from './quality.js';
+import { shadowCfg, postCfg, gradeOf, castersOf, QUALITY, NIGHT_SUN } from './quality.js';
 
 // Draw order: channel * 8 + priority (INTERFACE.md section 7: channels draw in turn, lower first). The game's opaque
 // order (drawOrder.js, main.js setOpaqueSort): the opaque world first (renderOrder 0: buildings, trees, vehicles), then
@@ -117,6 +117,7 @@ export class Layers {
     this.n = 0;
     /* (the warm-up: the manifest (coreLoop.js loads it), outputs warmed or being warmed (url -> variant bits), the outputs
        held for the page's life, what each layer obtained, refusals; strict: an undeclared output throws) */
+    this.casters = new Set(); this.pp = null; this.ppKey = ''; this.antialias = true; this.sunUp = true; /* (#642 Medium 2: the view's post-processing settings (quality.js POST by tier; null at Low), the record last sent; Smooth edges; the sun casts a visible shadow) */
     this.sh = null; this.shOn = false; /* (#642 Medium: the flight's shadow settings (quality.js SHADOWS by tier; null at Low and off the flight) and the core's switch as last sent) */
     this.manifest = null; this.warmed = new Map(); this.pin = { material: [] }; this.obtained = new Map(); this.refused = []; this.compat = new Set(); this.pending = 0;
     this.strict = /^(localhost|127\.0\.0\.1)$/.test(globalThis.location?.hostname || '');
@@ -140,6 +141,8 @@ export class Layers {
     const key = globals.flight || globals.scene || null;
     if (key !== this.key) { this.disposeAll(); this.key = key; if (key) this.createAll(globals); }
     const frame = { camera, globals, n: this.n++, draw };
+    if (this.sh) this.nightCheck(globals); /* (#642 Medium 2: above Low only) */
+    if (this.pp) this.applyPost(globals);
     const P = this.gfx.packet;
     for (const L of this.live.values()) {
       if (!L.ready || L.failed || !(L.def.update && draw) && !L.def.stream) continue;
@@ -154,7 +157,11 @@ export class Layers {
   createAll(globals) {
     const tier = globals?.tier ?? globals?.flight?.world?.qName ?? null;
     this.sh = globals.view === 'flight' ? shadowCfg(tier) : null; /* (#642 Medium: quality.js; Low: null, nothing is sent) */
+    this.casters = castersOf(this.sh ? tier : null); /* (#642 Medium 2: by tier, quality.js CASTERS_BY_TIER) */
+    if (this.sh) this.sunUp = this.sunLight(globals) >= NIGHT_SUN; /* (#642 Medium 2: a night start draws no shadow pass) */
     this.applyShadows();
+    this.pp = globals.view === 'flight' || globals.view === 'hangar' ? postCfg(tier) : null; /* (#642 Medium 2: quality.js POST; Low: null, nothing is sent) */
+    this.applyPost(globals);
     this.warmView(globals);
     for (const def of DEFS.values()) {
       if (!def.views.includes(globals.view)) continue;
@@ -168,15 +175,18 @@ export class Layers {
 
   context(def, globals) {
     const g = this.gfx, own = { instances: [], drawable: [], mi: [], texture: [], mesh: [], material: [] }, layers = this;
+    /* (#642 Medium 2: a layer that casts on this flight's tier and makes its drawables with gfx itself (the city, the
+       roads' structures) gets a gfx whose createDrawable casts by default: no layer edit, quality.js CASTERS_BY_TIER) */
+    const gx = this.sh && this.casters.has(def.id) ? Object.assign(Object.create(g), { createDrawable: (d) => g.createDrawable({ ...d, cast: d.cast ?? (!!layers.sh && layers.casters.has(def.id)) }) }) : g; /* (asked at each call: a layer may keep its gfx across flights) */
     const ctx = {
-      gfx: g, def, flight: globals.flight ?? null, hangar: globals.hangar ?? null, tunnel: globals.tunnel ?? null, scene: globals.scene ?? null, view: globals.view, own, drawables: own.drawable,
+      gfx: gx, def, flight: globals.flight ?? null, hangar: globals.hangar ?? null, tunnel: globals.tunnel ?? null, scene: globals.scene ?? null, view: globals.view, own, drawables: own.drawable,
       get on() { return layers.isShown(def.id); },
       material: (name, dir = this.materialDir) => { layers.declared(def.id, name, dir); return this.material((dir === this.materialDir && layers.twin(name)) || name, dir, own); }, /* (#642 Medium: an output's shadow twin in its place, twin()) */
       instances: (d) => { const id = g.createInstances(d); own.instances.push(id); return id; },
       mesh: (d) => { const id = g.createMesh(d); own.mesh.push(id); return id; },
       texture: (d) => { const id = g.createTexture(d); own.texture.push(id); return id; },
       instance: (material) => { const id = g.createInstance(material); own.mi.push(id); return id; },
-      drawable: (d) => { const id = g.createDrawable({ order: def.order, layers: def.bits, ...d, cast: !!layers.sh && (d.cast ?? CASTERS.has(def.id)), hidden: d.hidden || !layers.isShown(def.id) }); own.drawable.push(id); layers.drawOwner.set(id, def.id); return id; }, /* (#642 Medium: casters, quality.js) */
+      drawable: (d) => { const id = g.createDrawable({ order: def.order, layers: def.bits, ...d, cast: !!layers.sh && (d.cast ?? layers.casters.has(def.id)), hidden: d.hidden || !layers.isShown(def.id) }); own.drawable.push(id); layers.drawOwner.set(id, def.id); return id; }, /* (#642 Medium: casters, quality.js) */
     };
     return ctx;
   }
@@ -231,14 +241,14 @@ export class Layers {
   warmPairs(id, output, bits) {
     if (!this.sh) return [[output, bits]];
     const t = this.twin(output), on = this.shOn, out = [[t || output, t ? (on ? WARM.shadow : WARM.plain) | (bits & WARM.skinned) : bits]];
-    if (on && (CASTERS.has(id) || (id === 'world.flora.group' && output.startsWith('veg_low')))) out[0][1] |= (bits & WARM.plain ? WARM.caster : 0) | (bits & WARM.skinned ? WARM.casterSkinned : 0);
+    if (on && (this.casters.has(id) || (id === 'world.flora.group' && output.startsWith('veg_low')))) out[0][1] |= (bits & WARM.plain ? WARM.caster : 0) | (bits & WARM.skinned ? WARM.casterSkinned : 0);
     return out;
   }
   /* #642 Medium: the shadow twin an output is drawn as on this flight (warm.json "shadow": materials.json shadowOf), or null */
   twin(output) { return (this.sh && this.manifest?.shadow?.[output]) || null; }
   /* the core's switch from this flight's settings and QUALITY.shadows: sent only when it changes (never at Low) */
   applyShadows() {
-    const on = !!this.sh && QUALITY.shadows !== false;
+    const on = !!this.sh && QUALITY.shadows !== false && this.sunUp;
     if (on === this.shOn) return;
     this.shOn = on; this.gfx.shadows(on, this.sh || {});
   }
@@ -246,13 +256,43 @@ export class Layers {
      warm-drawn on the next frames (a toggle in play links them then: desktops only, Low never has shadows). Returns
      whether this flight has shadows at all */
   setShadows(on) {
-    QUALITY.shadows = !!on; this.applyShadows();
-    if (this.sh && this.globals) for (const def of DEFS.values()) {
+    QUALITY.shadows = !!on; return this.reswitch();
+  }
+  /* the shadow switch's new state sent, and that state's programs warm-drawn in its first frame */
+  reswitch() {
+    const was = this.shOn; this.applyShadows();
+    if (this.sh && this.globals && this.shOn !== was) for (const def of DEFS.values()) {
       if (!def.views.includes(this.globals.view)) continue;
       for (const o of this.outputsOf(def.id) || []) if (o.warm !== false) for (const [name, bits] of this.warmPairs(def.id, o.output, variantBits(o))) this.warmOne(name, this.materialDir, bits, 256); /* (all in the toggle's first frame: its loaded materials resolve before that frame's packet goes, so the core warm-draws them in the frame the switch takes effect and none is a first draw in play) */
     }
     return !!this.sh;
   }
+  /* #642 Medium 2: the sun's (at night the moon's: world.js applyLighting moves the light to it) irradiance on an upward
+     surface, luminance x intensity x height: what a shadow would take away */
+  sunLight(globals) {
+    const W = globals?.flight?.world, sun = W?.sun; if (!sun) return 1;
+    const y = Math.max(0, W.lightDir?.y ?? W.sunDir?.y ?? 1);
+    return sun.visible === false ? 0 : (0.2126 * sun.color.r + 0.7152 * sun.color.g + 0.0722 * sun.color.b) * sun.intensity * y;
+  }
+  /* the night switch: the shadow pass off while that light leaves no visible shadow (quality.js NIGHT_SUN). The time of
+     day is fixed in a flight (tools change it): this changes state only then */
+  nightCheck(globals) {
+    const e = this.sunLight(globals), up = this.sunUp ? e >= NIGHT_SUN * 0.7 : e >= NIGHT_SUN * 1.3;
+    if (up !== this.sunUp) { this.sunUp = up; this.reswitch(); }
+  }
+  /* #642 Medium 2: view 1's post-processing from this view's settings, QUALITY.post, Smooth edges and the game's grade
+     this frame (main.js passes Classic's Post as globals.look: its grade's numbers by the time of day); the record is
+     sent only when something in it changed */
+  applyPost(globals) {
+    const on = !!this.pp && QUALITY.post !== false;
+    const o = on ? { ...this.pp, fxaa: this.antialias, grade: gradeOf(globals?.look) } : null;
+    const key = on ? JSON.stringify(o) : 'off';
+    if (key === this.ppKey) return;
+    if (!on && !this.ppKey) return; /* (never on: nothing to turn off, nothing sent: Low) */
+    this.ppKey = key; this.gfx.post(on, o || {});
+  }
+  /* the run-time switch for post-processing (dynamic quality later; tools now). Returns whether this view has it */
+  setPost(on) { QUALITY.post = !!on; if (this.globals) this.applyPost(this.globals); return !!this.pp; }
   warmOne(name, dir, bits, perFrame = 0) {
     if (globalThis.__skyNoWarm) return; /* (a measurement: the warm-up off, the ledger on: what a build without it draws first in play) */
     const url = new URL(name + '.filamat', dir).href, had = this.warmed.get(url) || 0, add = bits & ~had;

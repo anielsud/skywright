@@ -114,6 +114,7 @@ enum SgOp {
     SG_OP_OCC_DEAD           = 0x021B, /* [IMPL]   u32 count + u32[count] (damage key | SG_VISIBLE = damaged); flags SG_OCC_DEAD_RESET */
     SG_OP_DRAW_SHADOWS       = 0x021D, /* [IMPL]   u32 count + { u32 drawable, u32 flags (SG_D_CAST_SHADOWS) }[count]: who casts, at run time (#642 Medium, shadows.inl) */
     SG_OP_SHADOW_CONFIG      = 0x0250, /* [IMPL]   SgShadowConfig: the sun's shadow map on / off and its settings, at run time (#642 Medium, shadows.inl) */
+    SG_OP_POST_CONFIG        = 0x0251, /* [IMPL]   SgPostConfig: view 1's post-processing (grade, bloom, vignette, FXAA) on / off and its settings, at run time (#642 Medium 2, post.inl) */
     SG_OP_DRAW_PARTS         = 0x021C, /* [IMPL]   SgDrawParts + SgDrawPart[count]: index ranges of a ranked drawable drawn on their own near the camera (#642 near split, drawbox.inl) */
     SG_OP_LOD_CONFIG         = 0x0240, /* [IMPL]   SgLodConfig: the city's distance levels' settings (#642, citylod.inl); flags SG_LOD_RESET forgets every group */
     SG_OP_LOD_GROUP          = 0x0241, /* [IMPL]   SgLodGroup + u32 cells[nCells] + u32 furn[nFurn]: a tall group (replaced) */
@@ -238,6 +239,17 @@ typedef struct SgShadowConfig {
     float shadowFar, nearHint, farHint, constantBias, normalBias;
     float splits[3];
 } SgShadowConfig;            /* 48 bytes */
+/* #642 Medium 2: POST_CONFIG. flags: SG_POST_ON (off: view 1 draws straight to the canvas again; the other fields are
+   ignored and the last settings kept), SG_POST_FXAA, SG_POST_BLOOM, SG_POST_BLOOM_THRESHOLD (only what is over 1.0
+   blooms), SG_POST_BLOOM_ADD (added by strength; else interpolated). bloomResolution 0 (Filament's 384) or 64..2048,
+   bloomLevels 0 (Filament's 6) or 1..11, lutSize 0 (Filament's 32) or 16..64: the grading LUT's size. The grade, in
+   display space (the owned materials' output): saturation and contrast (1 = none), warmth (0 = none), as Classic's
+   post.js grade. vignette: Filament's midPoint (0 = off), roundness, feather. */
+enum SgPostFlags { SG_POST_ON = 1, SG_POST_FXAA = 2, SG_POST_BLOOM = 4, SG_POST_BLOOM_THRESHOLD = 8, SG_POST_BLOOM_ADD = 16 };
+typedef struct SgPostConfig {
+    uint32_t flags, bloomResolution, bloomLevels, lutSize;
+    float bloomStrength, saturation, contrast, warmth, vignette, vignetteRoundness, vignetteFeather, reserved;
+} SgPostConfig;              /* 48 bytes */
 typedef struct SgLoadPhase { uint32_t loading; /* 1 on, 0 off */ } SgLoadPhase;
 
 typedef struct SgMiCreate { uint32_t id; uint32_t material; } SgMiCreate;
@@ -635,6 +647,10 @@ typedef struct SgStats {
     uint32_t shadowMapBytes;     /* the shadow maps' texels x 2 bytes (DEPTH16) x cascades: an estimate of Filament's */
     uint32_t shadowCasters;      /* shown drawables that cast, last frame (0 while off) */
     uint32_t shadowCasterTriangles; /* their triangles (before Filament's shadow culling; x cascades for the passes) */
+    /* --- #642 Medium 2: post-processing (appended) --- */
+    uint32_t postOn;             /* 1 while POST_CONFIG has view 1's post-processing on */
+    uint32_t postTargetBytes;    /* its colour buffer (RGBA16F, the viewport) and the bloom pyramid: an estimate of Filament's */
+    uint32_t postLutBuilds;      /* colour grading LUTs built since create (one per grade change) */
 } SgStats;
 
 /* ---------------- calls ---------------- */

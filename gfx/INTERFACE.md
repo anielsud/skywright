@@ -134,6 +134,7 @@ Sizes are payload bytes. `+data` means the bytes follow, padded to 4.
 | 0x0244 | LOD_DROP | u32 count + u32 furn[count]: roof furniture gone | IMPL (`order.html`) |
 | 0x021D | DRAW_SHADOWS | u32 count + count x { u32 drawable, u32 flags (`SG_D_CAST_SHADOWS` 2, or 0) }: who casts into the sun's shadow map, at run time (#642 Medium; a drawable made with `SG_D_CAST_SHADOWS` casts from the start). Receiving is the material's: section 7 "Shadows" | IMPL (`shadow.html`) |
 | 0x0250 | SHADOW_CONFIG | `SgShadowConfig` (48): flags (1 on, 2 stable cascades, 4 no LiSPSM), mapSize (a power of two 8..4096), cascades (1..4), reserved; f32 shadowFar, nearHint, farHint, constantBias, normalBias, splits[3] (a float of 0 keeps Filament's default). The sun's shadow map on / off at run time (#642 Medium): section 7 "Shadows" | IMPL (`shadow.html`) |
+| 0x0251 | POST_CONFIG | `SgPostConfig` (48): flags (1 on, 2 FXAA, 4 bloom, 8 bloom threshold, 16 bloom added), bloomResolution (0 or 64..2048), bloomLevels (0..11), lutSize (0 or 16..64); f32 bloomStrength (0..1), saturation, contrast (0..4, 1 = none), warmth (-4..4, 0 = none), vignette (Filament's midPoint, 0 = off), vignetteRoundness, vignetteFeather, reserved. View 1's post-processing on / off at run time (#642 Medium 2): section 7 "Post-processing" | IMPL (`post.html`) |
 | 0x0220 | GLOBALS | u32 n + n × {u32 slot, f32 v[4]}; record flags = view (0 = all views) (section 7) | IMPL |
 | 0x0230 | STATS_CONFIG | `SgStatsConfig` (4): optional stats; bit 0 = after-culling counts (off by default) | IMPL |
 | 0x0231 | FRAME_POLICY | `SgFramePolicy` (16): `mode` 2 (default) draw while fewer than `maxPending` (1..8, default 2) core frame fences are unsignalled or Filament says yes, with a time escape after `escapeMs` (0 = 250; 0..10000) doubling to 4x; 0 Filament's skipper alone; 1 draw every frame; `flags` 1 = test only, no fence seen to signal; kept across destroy/create (G1) | IMPL |
@@ -626,6 +627,28 @@ keeping every upload in wasm memory, about doubling memory use, so it is not rec
   a plain unlit material untouched; the shadow follows slot 0; `DRAW_SHADOWS` off and on; off again = the lit picture;
   the warm-up and ledger; refused records). Measured there (M1 Pro): `frame()` CPU p50 0.3 ms off, 0.5 ms on with 400
   casters; the core 8.4 KB larger (wasm 1,460,461 -> 1,468,862 bytes: Filament's shadow code was already linked).
+  Filament refuses an empty bounding box on a caster or a receiver, culled or not (RenderableManager build): a
+  drawable made with an empty box whose material receives (or that casts) gets a unit box round its origin until its
+  instances give it one (#642 Medium 2; the near split's parts likewise).
+- **Post-processing** (`POST_CONFIG`; `gfx/core/post.inl`, #642 Medium 2). View 1's stock Filament post chain, a run-time
+  switch. Off (the default; Low never turns it on): view 1 draws straight to the canvas, the owned materials' colour
+  is the final one. On: Filament draws view 1 into its own RGBA16F buffer and runs bloom, its colour grading pass (the
+  vignette in it) and FXAA. **The materials do not change:** they still write display colour, and the chain is set
+  up to pass it through: the tone mapper is the core's (a plain scale, x 0.75: Filament's grading LUT is 3D and
+  indexed by LogC, and an identity clamped at 1.0 loses up to 13 / 255 of white in the cell over the clamp), the
+  output colour space Rec709-Linear-D65 (no OETF), the LUT 64 cells, and a custom LUT ("applied after the OETF")
+  undoes the scale and applies the record's grade in display space, Classic's post.js grade: saturation round the
+  luminance, contrast round 0.5, the warm shift. The LUT is built again only when the grade changes. Bloom is
+  Filament's on that display colour: its threshold blooms what is over 1.0 (nothing the owned outputs write today);
+  without it the whole picture blooms (Filament keeps 1 - strength / levels of the original). FXAA replaces the
+  canvas's MSAA for view 1 while on (Filament draws it offscreen). Screen overlays (section 7, views without a
+  target after view 1) are not post-processed. Stats (appended): `postOn`, `postTargetBytes` (the colour buffer, 8
+  bytes a pixel, and the bloom pyramid when on: an estimate), `postLutBuilds`. `post.html` checks it on pixels
+  (pass-through within 5 / 255 of off, the grade within 5 / 255 of post.js's, no LUT rebuilt for the same grade,
+  the vignette, bloom with and without the threshold, FXAA leaves flat colour, off again = the picture exactly,
+  refused records). Filament's post materials are compiled the first frame each is used (they are not owned
+  materials: not in the warm-up or the ledger). The core grew 3.8 KB (1,469,237 -> 1,473,045 bytes): Filament's post
+  chain and colour grading were linked already.
 
 ## 8. Instancing, textures, targets, skinning, points and lines (C2)
 
@@ -885,6 +908,7 @@ changes:
 9. Matrices are column-major. Transforms are f32, the camera f64. Projections are built by the game.
 10. Low view: no post-processing, no shadows, the canvas's own MSAA, and materials write final colour. Above Low
    (#642 Medium) the sun's shadow map is a run-time switch (`SHADOW_CONFIG`), received by unlit shadow-multiplier
-   materials that still write final colour (section 7 "Shadows"); post-processing stays off.
+   materials that still write final colour (section 7 "Shadows"); post-processing (`POST_CONFIG`, #642 Medium 2) is a
+   run-time switch too, set up to take that final colour as it is (section 7 "Post-processing").
 11. Materials compile with stock matc 1.82.0 `-a opengl -p mobile` for the web, at most 5 variables.
 12. `gfx.js` keeps no per-object state beyond id allocation and the param-name map.

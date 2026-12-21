@@ -62,7 +62,7 @@ material {
         { type : float2, name : rough, precision : high },
         ${SG_GLOBALS_PARAM}
     ],
-    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+    ${SH_HDR}
 }
 
 vertex {
@@ -110,6 +110,9 @@ fragment {
 #include "include/light_lambert.glsl"
 #include "include/light_standard.glsl"
 #include "include/output.glsl"
+#if SG_SHADOW
+#include "include/shadow_out.glsl"
+#endif
 
     float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 
@@ -189,7 +192,12 @@ fragment {
           directDiffuse += albedo * vec3(0.9, 1.0, 0.45) * sunC * (back * 1.2 + wrap * 0.3) * materialParams.transl; }
 #endif
         vec3 outgoing = directDiffuse + indirectDiffuse + directSpecular + indirectSpecular;
+#if SG_SHADOW
+        SG_FINISH_S(outgoing, indirectDiffuse + indirectSpecular, variable_vFogA.rgb, variable_vFogB.rgb) /* (#642 Medium 2: in shadow the sun's direct light and the leaves' light through them are gone) */
+        material.baseColor.a = diffuseColor.a;
+#else
         material.baseColor = vec4(srgbEncode(acesFilmic(outgoing)) * variable_vFogA.rgb + variable_vFogB.rgb, diffuseColor.a);
+#endif
 #if VEG_ROCK
         material.baseColor.a = 1.0;
 #endif
