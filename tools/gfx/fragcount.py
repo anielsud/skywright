@@ -153,6 +153,7 @@ async def run_mode(a, mode, origin, ws_url):
         await cdp.wait_for(f'{S}.F && {S}.F.world', 240, 'the flight')
         info = await cdp.js(SETUP, timeout=120)
         assert info['renderer'] == mode, f'asked for {mode}, runs {info["renderer"]}'
+        if a.tier != 'low' and mode == 'new': await cdp.js(f"(() => {{ {S}.gfx.core.layers.setPost?.(false); return 1; }})()")  # (#642 Medium content: above Low post-processing draws the scene into Filament's own buffer, which the counting frames do not see: off while counting)
         if a.hide and mode == 'new': await cdp.js(f"(() => {{ for (const id of {json.dumps(a.hide.split(','))}) {S}.gfx.core.layers.show(id, false); return 1; }})()")
         await cdp.wait_for(f'{S}.F.t > 0.5 && !{S}.F.warm', 240, 'flying')
         res = {'mode': mode, 'counts': []}

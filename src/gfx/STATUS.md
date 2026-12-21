@@ -836,6 +836,72 @@ this branch no further apart than main against itself (mean absolute difference,
 0.001, street 0.048 | 0.044, airport 0.243 | 0.252, chase 4.20 | 6.25; islands airfield 0.25 | 0.65, chase 4.53 | 4.73: the chase
 poses' runway grain is random per start). No glow twin, flare layer or slot 27 / 28 at Low.
 
+### Medium content: the relief, signs, ground cover and rooms above Low (#642 Medium content, 2026-12-21)
+
+What Classic adds above Low as content, now in New, each a run-time switch, none of it at Low (notes:
+[medium-content.md](layers/notes/medium-content.md)). Pictures (Classic | New main | New this branch: NYC air, a stone
+street, a street of shops, a glass plaza, a park by the water at 12, 7.6, 17.2 and 22 h at Medium, 12, 7.6 and 22 h at High;
+the islands' village and runway and Lauterbrunnen's main street and valley; crops of windows, a shopfront and the signs): the PR.
+
+| Classic (Medium / High) | New now | Same / differs |
+|---|---|---|
+| framed, recessed windows, sills, lintels, mouldings (the full facade program's normal atlas, 192 / 256-texel cells) | the tier's cells' texels in the lean layers (168 / 224) with the normal atlas's light baked in (one read, no program change) | close by day; the light on them is fixed (from above-left), not the sun's |
+| rooms behind the windows (interior mapping: walls, floor, furniture, curtains, blinds; lit at night) | a room per window painted into the layers (no parallax), curtains or a blind on some; a lit room shows it (facade_lean _r outputs above Low) | rooms do not shift with the eye; a code's windows share their rooms; from the air the rooms fade into the far blend by mip level |
+| relief.js geometry: Medium cornices and parapets (450 m), High + storefronts, sign boards, awnings, belt courses, canopies, fire escapes (300 m) | the same geometry, the same levels by distance (core records; fire escapes as roof furniture instances); casting within 120 m at High as Classic | same |
+| painted awnings only past the 3D ones (High) | the same (facade_lean_gf_r: uProf.w) | same |
+| signs: shop boards and blades, neon, billboards, wall boards, painted ads, Times Square's screens, street-name blades, one-way and stop signs, gantries | signs.js's meshes through inst_std_low (its shadow twin above Low), lit at night | same |
+| ground cover: grass, flowers or scrub, ferns (R 60 m / 110 m) | the same tufts through veg_low, culled in 256-record blocks; the edge a dithered fade instead of a shrink | Classic's High grass is shaded by the sun's shadow, New's never (it pulled LiSPSM: notes) |
+| PMREM reflections on glass towers | envLite (decided against); facade_lean_sheen a candidate, not adopted | differs: no reflected sky gradient or sun glint on the glass by default |
+| the shop windows by day | the room plus the lean program's sky in the pane | New's shop windows read bluer and glossier at noon |
+
+**Costs** (M1 Pro, Chrome 1280 x 720, NYC noon, paused; CPU: Chrome's main-thread time a page frame at 4x throttle over 6 s,
+load 3-9; draws and triangles: what each renderer submitted):
+
+| Medium: air / street / shops / chase | Classic | New main | New this branch |
+|---|---|---|---|
+| CPU ms a frame | 16.97 / 20.59 / 19.41 / 16.70 | 13.45 / 14.72 / 13.67 / 12.78 | 13.74 / 15.41 / 14.13 / 12.88 |
+| draws | 526 / 484 / 375 / 404 | 897 / 694 / 588 / 551 | 942 / 741 / 632 / 572 |
+| triangles (M) | 2.51 / 2.62 / 2.06 / 2.19 | 2.50 / 2.54 / 1.96 / 2.45 | 2.62 / 2.62 / 2.04 / 2.47 |
+
+| High: air / street / shops / chase | Classic | New main | New this branch |
+|---|---|---|---|
+| CPU ms a frame | 22.69 / 28.25 / 23.95 / 22.16 | 18.58 / 19.28 / 16.99 / 16.48 | 18.95 / 19.40 / 17.34 / 16.54 |
+| draws | 723 / 711 / 503 / 552 | 1064 / 894 / 661 / 686 | 1153 / 976 / 755 / 710 |
+| triangles (M) | 4.76 / 4.84 / 3.66 / 3.69 | 4.81 / 5.00 / 3.74 / 4.38 | 5.14 / 5.21 / 4.04 / 4.39 |
+| shadow casters' triangles (k) | - | 323 / 214 / 207 / 883 | 493 / 357 / 330 / 830 (the relief within 120 m, as Classic) |
+
+- **Per layer** (the branch's own counts at those poses): the relief, Medium 23-35 cells, 31-206k triangles, 61-411k vertices;
+  High 40-79 cells, 90-503k triangles, 0.18-1.0 M vertices, 0.3-11.7k fire-escape instances (Classic makes the same cells and
+  counts). Its cells are made in the city worker as Classic's (relief.js reliefJob); the page's time putting them in, over the
+  whole start: Medium 118-151 ms, High 241-439 ms. The signs: 12-15k triangles at Medium, 36-44k at High, 17-78 meshes, the
+  layer's own JavaScript 8 ms over the start; nothing a frame unless a mesh comes or goes or the night glow moves. The ground
+  cover: islands High, 21k tufts (163k triangles) at the runway, 41k (331k) in the village; CPU a frame 6.95 / 7.80 ms against
+  main's 6.93 / 7.83.
+- **Vertex work** (tools/gfx/vertcount.py --tier, the route's poses A (150 m up) and B (35 m over Sixth Avenue), 1920 x 934,
+  main / branch): Medium triangles 1.90 / 1.99 M (A), 1.72 / 1.82 M (B); vertex-shader work 1119 / 1226 M instructions (A),
+  830 / 957 (B); High (the shadow pass's draws included) triangles 6.02 / 6.40 M, 4.81 / 5.24 M; work 3853 / 4315, 2282 / 2789.
+- **Fragments a pixel**: (tools/gfx/fragcount.py --tier, post-processing off while counting, poses A / B, main / branch / branch without the signs and the cover) Medium 1.524 / 1.545 / 1.546 (A), 1.246 / 1.295 / 1.295 (B); High 1.537 / 1.576 / 1.575, 1.250 / 1.363 / 1.358: the relief adds 0.02-0.11 (its cornices and storefronts over the walls), the signs and cover nothing measurable from these poses (no grass there).
+- **Memory, GPU** (the core's own count): textures +37 MB at Medium (the lean layers 9.9 MB against 4.4; the signs' atlas, 2048 x
+  3072 with mips, 33.5 MB, as Classic's), +45 MB at High (lean layers 17.6 MB); meshes +12-18 MB at Medium, +29-36 MB at High
+  (the relief's vertices, 28 bytes each, and indices). **JS:** the relief's arrays are dropped once uploaded (its damage bytes kept);
+  the signs' atlas is read once at the start (25 MB, then garbage); the lean bake runs on the page at the start: Medium 445 ms,
+  High 694 ms against main's 194 / 204 (and again when the facade photos arrive).
+- **Programs warmed** (outputs / programs): Medium NYC 86 / 103 (main 85 / 102: + veg_low itself, the cover's; the _r facade
+  outputs take their bases' places), High 86 / 123 (85 / 122), islands High 68 / 98 (67 / 97). GL programs linked +1. First draws
+  0 at 12, 7.6 and 17.2 h; at 22 h set by the tool mid-flight the same street-lamp twins as main (2-3), none of this branch's.
+  The hangar job's Medium step now also toggles the cover, the relief and the signs.
+- **Low unchanged**: the base facade outputs' GLSL is main's (16 of 16, matc's text normalised; their .filamat bytes changed only
+  by the new defines LEAN_ROOMS and LEAN_SHEEN at 0); warm-up NYC 84 / 84 both; texture and mesh bytes identical; the lean bake
+  byte-identical at Low (a synthetic atlas, Node); pictures New Low main against this branch no further apart than main against
+  itself (mean absolute difference, main | branch and main | main: air 0.000 | 0.000, street 0.180 | 0.188, shops 0.077 | 0.080,
+  airport 0.247 | 0.303, chase 5.86 | 5.30 (the runway grain is random per start), at 22 h 0.044 | 0.027, 0.049 | 0.034,
+  0.031 | 0.026, 0.165 | 0.156, 1.63 | 1.47).
+
+**Not done, for High and Ultra:** Ultra's terrain casting (Classic casts the terrain's back faces; the core has no per-material
+shadow culling, Filament's MaterialInstance shadow culling mode would need a core change); SSAO (stock Filament's applies to
+lit materials only: every owned output is unlit, so it would change nothing); the reflection sheen (a candidate); per-window
+variety of the rooms; the vehicle's glass sheen (not looked at).
+
 ## Open faults (for someone to fix)
 
 - **Fixed here (#642 H1): every livery's decal art was missing in New** (the Kestrel's name and number, in flight too):
