@@ -836,7 +836,8 @@ key, `SG_WARM_SHADOW`) while the switch is on and its plain one while off. A cas
 in the shadow pass (`SG_WARM_CASTER`, `_SKINNED`), from the same `.filamat` (depth variants cannot be filtered). Low:
 no twin is loaded, nothing is warmed for shadows, the ledger keys are the same. Medium, NYC noon (measured): warm-up 85
 programs (76 outputs) against 75 (75) on main: the twins replace their originals one for one, `octimp_low` is drawn
-above Low now, and the casters' outputs add 9 depth programs; GL programs linked in the flight 111-116 against 89.
+above Low now, and the casters' outputs add 9 depth programs; GL programs linked in the flight 111-116 against 89. With #642 Medium 2's receivers (facade, vehicle, trees) and the airport shell casting: 100 programs (83 outputs) at
+NYC, 84 (66) at the islands; GL programs linked 142-143; Low unchanged.
 
 **Options weighed (with what was tried):**
 

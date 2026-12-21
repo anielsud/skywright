@@ -634,7 +634,7 @@ airport's buildings and radar left out; the trees' 190-700 m band empty, the nea
    ground, roads, streets, paths and `inst_std_low` (the airport's ground, traffic, signals) through their `_sh` twins;
    cast by the player's vehicle and crew and the near trees (Classic's Medium casters). On at Medium, High and Ultra
    (their settings in quality.js are untested guesses); `Layers.setShadows(on)` flips it at run time.
-5. **Post-processing:** none yet (below).
+5. **Post-processing:** since #642 Medium 2 (below).
 
 **The inventory: what differs between the tiers in Classic, and how New provides it.** Classic's own figures are from
 the code (file:line in the #642 Medium PR); "how" is (a) a Filament feature to turn on, (b) more content through the
@@ -643,12 +643,12 @@ High, Ultra; U reads H's numbers wherever Classic uses `baseTier`.
 
 | Feature | Classic L / M / H / U | Where (Classic) | Classic's cost (recorded) | New: how | New now |
 |---|---|---|---|---|---|
-| sun shadow map | off / 1024 +-60 m / 4096 +-60 m / CSM 4 maps [45, 220, 900, 3600] m 4096+2048 | world.js:865-876, cascades.js:62 | Ultra's cascades drew every relief cell 1-4x more (realCity.js:74) | (a) SHADOW_CONFIG: M 1 cascade 1024 to 160 m; H 2 x 2048 to 600 m; U 4 x 2048 to 2 km | **M done**; H, U settings set, not looked at |
+| sun shadow map | off / 1024 +-60 m / 4096 +-60 m / CSM 4 maps [45, 220, 900, 3600] m 4096+2048 | world.js:865-876, cascades.js:62 | Ultra's cascades drew every relief cell 1-4x more (realCity.js:74) | (a) SHADOW_CONFIG: M 1 cascade 1024 to 160 m; H 2 x 2048 to 600 m; U 4 x 2048 to 2 km | **M done** (#713); the pass off by the night rule (#642 Medium 2: quality.js NIGHT_SUN, a bright moon still casts); H first step: 2 x 2048 to 600 m with H's casters, measured below, looks too dark in shadowed streets; U not looked at |
 | shadow filter | - / PCF / PCFSoft / PCFSoft | main.js:155 | - | (a) View shadow type PCF; PCSS or DPCF for H+ (stock) | PCF |
-| casters | - / vehicle, crew, near trees, airport shell / + towns, city, landmarks, bridges, road poles, debris / + terrain | world.js:1299, realBuildings.js:337, realCity.js:1883, roads.js:402, destruction.js:36 | Ultra's 0.9-1.1 M tree triangles in the cascades (#574: near trees cast the plain model) | (a) cast flags by layer (quality.js CASTERS, `ctx.drawable({ cast })`, DRAW_SHADOWS) | vehicle, crew, near trees; airport shell not yet |
-| receivers | - / ground, roads, everything lit / + trees, grass | flora.js:874, :1535 | - | (c) `_sh` twins (one header template, one macro) | ground families, roads, streets, paths, inst_std_low; not the vehicle, trees, walls |
-| post: bloom, grade (vignette, saturation, contrast, flare, grain) | - / on / on / on | post.js:270, :15-106 | - | (a) Filament bloom, ColorGrading, vignette: needs post-processing on, so the outputs must write linear HDR (a `_hdr` twin like `_sh`) and Filament's ACES take over | **not done** |
-| AA | canvas MSAA / FXAA-lite / SMAA / SMAA | main.js:121, :153, post.js:47 | MSAA 7-22 ms a frame, SMAA ~1 ms (M1 Pro, main.js:1926) | (a) the canvas MSAA New has at every tier (Smooth edges); Filament FXAA / TAA with post-processing later | canvas MSAA (better edges than Classic's Medium FXAA-lite) |
+| casters | - / vehicle, crew, near trees, airport shell / + towns, city, landmarks, bridges, road poles, debris / + terrain | world.js:1299, realBuildings.js:337, realCity.js:1883, roads.js:402, destruction.js:36 | Ultra's 0.9-1.1 M tree triangles in the cascades (#574: near trees cast the plain model) | (a) cast flags by layer (quality.js CASTERS, `ctx.drawable({ cast })`, DRAW_SHADOWS) | M: vehicle, crew, near trees, airport shell (#642 Medium 2: Classic's Medium list complete); H: + city, towns, landmark bridges, road structures, debris, radar (quality.js CASTERS_BY_TIER: 148-265 casters, 1.0-1.7 M triangles) |
+| receivers | - / ground, roads, everything lit / + trees, grass | flora.js:874, :1535 | - | (c) `_sh` twins (one header template, one macro) | ground families, roads, streets, paths, inst_std_low incl. the white markings, facades, the vehicle (self-shadowing and others' on it), the near trees (#642 Medium 2: 46 twins, made from their originals); not the crew, impostor trees, grass |
+| post: bloom, grade (vignette, saturation, contrast, flare, grain) | - / on / on / on | post.js:270, :15-106 | - | (a) Filament bloom, ColorGrading, vignette: needs post-processing on, so the outputs must write linear HDR (a `_hdr` twin like `_sh`) and Filament's ACES take over | **grade and vignette done** (#642 Medium 2: Filament's chain on the display colour, the game's grade numbers, no twin); bloom off (needs HDR glow outputs: the plan); flare and grain not done |
+| AA | canvas MSAA / FXAA-lite / SMAA / SMAA | main.js:121, :153, post.js:47 | MSAA 7-22 ms a frame, SMAA ~1 ms (M1 Pro, main.js:1926) | (a) the canvas MSAA New has at every tier (Smooth edges); Filament FXAA / TAA with post-processing later | FXAA (Filament's) with Smooth edges while post is on, Classic's Medium kind; canvas MSAA at Low and with post off |
 | SSAO, sun shafts, film split-tone | - / - / - / on | post.js:117-192, :293 | AO 14 samples half-res | (a) Filament SSAO; (d) shafts and film (no stock pass; a custom post material later if wanted) | not done |
 | heat shimmer, CAS sharpen | - / on / on / on | main.js:1730, :1932 | - | (d) | not done |
 | pixel ratio cap | 1 / 1.25 / 1.25 / 1.25 | main.js:149 | 2x was 2.4x slower than 1.25x | (b) the game's canvas size, shared | follows the tier |
@@ -670,7 +670,7 @@ High, Ultra; U reads H's numbers wherever Classic uses `baseTier`.
 | cars: wanted, draw distance, LOD distances | 70, 1.2 km, [35, 150] / 140, 1.8 km, [50, 220] / 240, 3 km, [70, 320] / H, [110, 450] | vehicles.js:69-187 | traffic atlas full ~70 MB | (b) | follows |
 | boats, destruction, tunnel flow lines | 2.5 km, 110 chunks, 7x4 / 4 km, 240, 9x5 / 6 km, 480, 11x6 / 8 km, 720, 13x7 | marina.js:31, destruction.js:35, tunnelFlow.js:24 | - | (b) | follows |
 | clouds, cirrus | 0.45, - / 0.65, on / 1, on / 1, on | world.js:1360, :987 | - | (b) | follows (cirrus: not checked) |
-| hangar: shadows, floor normal map, props, mirror floor, shafts, dust | baked sun / 1024 + key 512, normal map / 2048 + 1024, 'hi' set, mirror 0.28x, shafts / 4096 + 2048, mirror 0.36x, + dust | hangarEnv.js:723-1082 | Low frames 67-78 ms on the tablet (main.js:2010) | (a) the hangar view's own sun light (SHADOW_CONFIG per view: not built), mirror an offscreen view (C2f); (d) dust | the Low hangar (its baked floor shadow) at every tier |
+| hangar: shadows, floor normal map, props, mirror floor, shafts, dust | baked sun / 1024 + key 512, normal map / 2048 + 1024, 'hi' set, mirror 0.28x, shafts / 4096 + 2048, mirror 0.36x, + dust | hangarEnv.js:723-1082 | Low frames 67-78 ms on the tablet (main.js:2010) | (a) the hangar view's own sun light (SHADOW_CONFIG per view: not built), mirror an offscreen view (C2f); (d) dust | the Low hangar at every tier, plus above Low the key spot's vehicle shadow on the floor (#642 Medium 2: a CPU fill from the key's position into the floor composite, made when the vehicle or hour changes; stock Filament's shadow multiplier takes only a directional light) |
 | satellite imagery, hex tiling | 2048 / 2048 / 4096 / 4096; hex H+ | realworld.js:211, terrainTex.js:33 | hex: 3x the texture reads | (b) imagery; (d) hex | imagery follows |
 
 **Cost** (M1 Pro, Chrome, 1280 x 720, the poses of the contact sheets, NYC noon, paused; CPU = Chrome's main-thread
@@ -699,22 +699,68 @@ four poses) differ no more than main against itself (air 0.000 / 0.002, street 0
 chase 4.6 / 5.8 MAD: the runway's grain is random per start). The Low `.filamat` files changed only in matc's recorded
 command line (CONVENTIONS.md "Shadows above Low").
 
-**What Medium still lacks against Classic** (looked at on the sheets below): bloom and the grade (Classic's Medium
-glow round the sun and lights, its contrast); building relief and signs; grass; the reflection environment's sheen on
-water and glass; shadows on the vehicle itself, the trees and the airport's white markings; the hangar's real-time
-shadows. Every one is in the table's last column.
+### Medium 2: post-processing, more receivers, the night, the hangar's key shadow, High's first casters (#642 Medium 2, 2026-12-20)
+
+**What Medium has now, against Classic's Medium, item by item** (contact sheets Classic | New before (#713) | New after:
+NYC air, street (along a street now), the plane on the runway (chase) and in flight, the airport, at 12, 7.6, 17.2 and
+22 h; the islands' runway and airfield; the hangar with a Kestrel and a Jumbo; PR pictures):
+
+| Classic Medium | New Medium now | Same / differs |
+|---|---|---|
+| sun shadow 1024 +-60 m, PCF | 1 cascade 1024 to 160 m, PCF | same in kind; New's reaches further |
+| shadow colour | the shadowed light keeps the hemisphere's sky and drops the sun and the lean fill (CONVENTIONS.md) | chase at 7.6 h: Classic keeps 0.12 / 0.36 / 0.61 of the lit runway (r, g, b), #713 0.75 grey, now as dark and as blue as Classic's |
+| casters: vehicle, crew, near trees, airport shell | the same | same |
+| receivers: everything lit | ground, roads, streets, paths, airport ground and markings, traffic, facades, the vehicle, near trees | the crew and far trees do not |
+| moon shadows at night | the pass stays on while the moon is bright, off under a new moon or starlight | same |
+| grade (saturation, contrast, warmth by the hour), vignette | Filament's chain with the same numbers each frame, Classic's vignette exactly | same |
+| bloom (over 4 before tone mapping), sun flare, grain, heat shimmer, CAS | none | **differs**: no glow round the sun and lights beyond the sprites' own; the plan below |
+| FXAA-lite (Smooth edges) | Filament's FXAA (Smooth edges) | same in kind |
+| reflection environment (PMREM) on glass and water | envLite | **differs** (decided: lean shaders) |
+| building relief, signs, grass | not ported | **differs** (content layers) |
+| hangar: sun 1024 + key 512 shadows | the sun's shadow baked (Low), the key's filled on the CPU above Low | same in kind; New's key shadow is lighter (its key pool is a smaller share of the floor's light) |
+
+**Costs** (M1 Pro, Chrome 1280 x 720, NYC noon, paused; CPU: Chrome's main-thread task time a page frame under CPU
+throttle 4x over 5 s, load 16-19: +-15%; "after" is this branch on main with #714's culling, "before" #713 without it):
+
+| | Classic Medium | New Medium before (#713) | New Medium after |
+|---|---|---|---|
+| CPU ms a frame, air / street / chase | 22.5 / 28.2 / 25.2 | 15.4 / 16.0 / 16.6 | 15.9 / 19.2 / 16.0 |
+| draws / triangles, air | 531 / 2.55 M | 808 / 3.34 M | 768 / 2.88 M |
+| programs warmed at the loading screen (outputs), NYC / islands | (three's pool) | 85 (76) / - | 100 (83) / 84 (66) |
+| GL programs linked in the flight (air) | 269 | 125 | 142-143 |
+| shadow pass: casters / triangles (air, chase) | - | 37 / 34 k, 39 / 36 k | 39 / 37 k, 41 / 74 k (the airport's shell casts now) |
+| render targets | its composer's 2 HalfFloat targets | the shadow map, 2 MiB | the shadow map 2 MiB + Filament's post colour buffer RGBA16F: 8 bytes a pixel (6.5 MB at the shots' drawing size); the grading LUT 64^3 x 4 bytes (1 MiB) |
+| core wasm | - | 1,469,237 | 1,490,207 (main with #714: 1,486,482; this change +3.7 KB: Filament's post chain was linked already) |
+| in-play first draws (the ledger) | - | 0 | 0 at 12, 7.6, 17.2 h (NYC, islands); the hangar job's Medium step toggles shadows, post and both, ledger 0. At 22 h set by the tool inside a flight, 1-4 (the night outputs), as on main |
+
+GPU cost of post-processing and the extra receivers: not measured (no sound per-pass GPU timer on the web build:
+Filament's post passes are not in the core's frame timer split). The hangar's key shadow fill: 55-73 ms of CPU once
+per vehicle change or hour (Kestrel, Jumbo), above Low only.
+
+**High, first steps (measured, not looked at enough to ship):** 2 cascades of 2048 to 600 m and High's casters
+(quality.js CASTERS_BY_TIER; a layer that makes its drawables with gfx itself, the city and the road structures, gets
+a gfx whose createDrawable casts: no layer edit). NYC noon / 7.6 h: 148-265 casters, 1.0-1.7 M caster triangles (before
+Filament's shadow culling, per cascade), shadow maps 16 MiB, 117 programs warmed (Medium 100), first draws 0. Looked
+at: buildings' shadows over the city from the air look right; at street level a street fully in shadow is close to
+black where Classic's High shows it sunlit (Classic's High map is +-60 m round the focus), so before High ships: the
+shadowed street's light (keep part of the lean fill in shadow above Medium) and Classic's own coverage.
 
 **The plan for High and Ultra, in steps** (each a run-time switch wired to the tier, Low untouched):
 
-1. Casters for High: the city's and towns' buildings, bridges, poles, debris (CASTERS by layer id: no layer change);
-   2 cascades of 2048 to 600 m; trees, walls and the vehicle as receivers (`_sh` twins of `veg_low`, `octimp_low*`,
-   `facade_lean`, the vehicle family once its owner lands it: three lines each). Measure the shadow pass's triangles.
-2. Post-processing as a switch: `_hdr` twins (as `_sh`) that end in linear radiance instead of `finishColor`, and the
-   view's post-processing on with Filament's ACES, bloom (M+) and FXAA (M) / TAA (H+); fog then per vertex as now,
-   applied before Filament's tone mapping (check the look). Measure the wasm and the post passes.
-3. Content: the relief, signs and grass layers (instanced; the build sides exist), then High's numbers come through.
-4. Ultra: 4 cascades, SSAO (Filament's), terrain casting; the hangar's mirror floor (an offscreen view) and shafts.
-5. Dynamic quality (#584): the switches (`Layers.setShadows`, post, densities) driven by measured frame time.
+1. High's shadows: the street-level darkness above, then ship the casters measured here; PCSS or DPCF (stock).
+2. Bloom: the glowing outputs (the sky's sun disk, lamp points, glow quads, vehicle lamps, landing lights, the
+   windows at night) as `_hdr` twins (the shadow twins' mechanism) that write their highlights over 1; then
+   Filament's bloom with its threshold, added (CONVENTIONS.md "Post-processing above Low" D). Sun flare: Filament's
+   lens flare in the same pass.
+3. AA above Medium: Filament's MSAA on its own buffer, or TAA; measure.
+4. Content: the relief, signs and grass layers (instanced; the build sides exist), then High's numbers come through.
+5. Ultra: 4 cascades, SSAO (Filament's, needs post on: now there), terrain casting; the hangar's mirror floor (an
+   offscreen view) and shafts.
+6. Dynamic quality (#584): the switches (`Layers.setShadows`, `Layers.setPost`, densities) driven by frame time.
+
+**Unverified:** GPU time of everything above; the night rule at a new moon (the date's moon was bright: the pass
+stayed on at 22 h, as Classic's moonlight does); High and Ultra pictures beyond the NYC sheet above; any tablet number
+(Medium is desktop-only).
 
 ## Open faults (for someone to fix)
 
