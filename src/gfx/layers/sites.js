@@ -169,7 +169,7 @@ const inScene = (o, F) => { let p = o; while (p.parent) p = p.parent; return p =
 // a site layer: rootOf(W, F) gives its three objects' roots (none at this place: the layer draws nothing); skip(o) leaves
 // a subtree to another layer; live: its items looked at every drawn frame
 export const siteLayer = (id, rootOf, skip, live = false) => registerLayer({
-  id, views: ['flight'], life: id.startsWith('F.') ? 'flight' : 'world', /* (#642 keep meshes: a site is the World's; the rings are the flight's) */ order: ORDER.world, bits: BITS.world,
+  id, views: ['flight'], life: id.startsWith('F.') || id === 'world.pad.group' ? 'flight' : 'world', /* (#642 keep meshes: a site is the World's; the rings are the flight's, and the launch pad's: its stand is fitted to each flight's vehicle, launchpad.js setStand, so a kept layer would keep every flight's) */ order: ORDER.world, bits: BITS.world,
   async create(ctx) {
     const W = ctx.flight?.world; ctx.S = null; if (!W) return;
     ctx.kit = kitFor(ctx).acquire(); ctx.white = whiteOf(ctx);

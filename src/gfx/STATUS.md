@@ -254,6 +254,52 @@ The tool's own `renderer.isObject3D` count in the core's misses (4 a state) is `
 
 ### What remains, ranked (the table that decides the default at Low) (updated by low finish)
 
+### Keep meshes: the World's layers kept over a restart (#642, 2026-12-21)
+
+A restart (Fly again, a respawn, a vehicle switch) keeps the World; in New every layer was disposed and made again, so
+each restart sent the core the whole static world again from the build side's arrays (which therefore had to stay in
+JS). Now the static layers are `life: 'world'` (LAYERS.md "World-lived layers"): held between the flights, taken back
+by the next one, disposed with the World. 53 layers at NYC: the ground (terrain, patch, detail, tiles, far field), the
+layout and its structures, roads and road structures, the city and its sub-layers, towns, rails, river, signs, landmark
+bridges, flora, canopy and cover, water, streams, falls, sky, clouds, decks, rain, snow, space sheet, destruction, the
+crowd, the airport and its area, the parked planes, the sites. Per flight still: the vehicle, crew, walker, traffic,
+effects, sonic, HUD, nav lights, peers, the rings, `frame.globals`, `post.flare`, `dev.grid`. Kits (groundKit.js) are
+per World. What the build side marked free-on-upload is let go once sent (`ctx.letGo`, gpuFree.js `coreSent`): road
+tiles, moored boats, stunt and water parks, rail chunks (positions, normals), parked planes, the traffic batch; a read
+log over a session (damage, Fly again, Dune Buggy and back) saw no read of them.
+
+Restart cost (meas: the core's API counted from the call to 30 drawn frames after the new flight is up; 4x CPU throttle):
+
+| | sent to the core (mesh / texture MB) | drawables made | ready (ms) | longest frame (ms) |
+|---|---|---|---|---|
+| NYC Fly again, before | 196 / 316 | 7,962 | 8,600 | 2,390 |
+| NYC Fly again, after | 34-49 / 41-42 (the vehicle, traffic, crew; static: 3-8 / 0.1, streaming) | 273-316 | 4,400 | 1,940-2,090 |
+| NYC vehicle switch, before | 189 / 315 | 7,940 | 12,200 | 2,460 |
+| NYC vehicle switch, after | 40 / 41 | 284 | 8,600 | 2,050 |
+| Lauterbrunnen Fly again, before | 115-121 / 437 | 1,185-1,244 | 5,600-6,400 | 1,970-2,290 |
+| Lauterbrunnen Fly again, after | 28-31 / 40 | 239-286 | 3,600-4,100 | 1,210-1,490 |
+
+The longest frame left is the flight's own: the vehicle's lean bake in one frame (vehicle.js `leanBuild` ->
+vehicleLean.js `bakeSteps`, ~470 ms at 4x) and `buildFlight`'s Aircraft (~460 ms). Five Fly agains at NYC: core meshes
+410.7 MB, textures 432.5 MB, wasm 139.2 MB, 1,177 vertex buffers, the same after each (main: flat bytes, +1 vertex
+buffer a restart). Lauterbrunnen's first restart on main left the core's textures at 598 MB (from 332) and the wasm heap
+at 116 MB (from 80); after: 332 and 80.5.
+
+`heapsession.py` (New, Low, 25 min, restarts, switches, hangar trips), before / after: first flight ArrayBuffers 562 /
+518 MB; geometry arrays in flight (median) 219 / 148 MB; JS + ArrayBuffers in flight median 967 / 961, max 1,162 / 1,079 MB
+(the ArrayBuffer total swings with what streams); wasm high-water 167 / 139 MB; core meshes and textures level off as
+before; the hangar at the end 34.5 MB meshes, 103.7 MB textures, no World, in both.
+
+Guard (the hangar job's New step, counts): over two Fly agains none of the World's layers is made again and each is taken
+back once a restart; a Fly again from a streamed start makes 0 drawables, meshes and textures in them (the first, from the
+crash, also 0 at the islands). Negative test: with holding off the step fails (106 creates). Medium: a Fly again keeps the
+44 casters and the ground cover. Checked: readiness.py at Low (77 states, no core error, failed layer, first draw in play
+or dead core), New-vs-New shots before and after restarts (trees, tiles, roads, sites, parked planes), occlusion_parity
+and lod_parity IDENTICAL, fragments per pixel at poses A/B 1.517 / 1.239 (main 1.513 / 1.239), vertex work A 512 / B 498
+M instructions (main 525 / 496: the stream state). Not on the tablet.
+
+### What remains, ranked (the table that decides the default at Low) (updated by readiness 3)
+
 How often: how many of a child's sessions meet it (every / most / some / few / rare). How bad: missing (something is not
 there), broken (wrong or stuck), worse (there but plainly poorer), cosmetic. Size: small (an hour or two), medium (a day),
 large (several days).
