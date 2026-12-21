@@ -123,11 +123,12 @@ def classic_sides(layers):
 
 
 async def launch(cdp, origin, renderer, tier):
-    """One game launch with this renderer: settings written for the origin first (read once at load)."""
+    """One game launch with this renderer: settings written for the origin first (read once at load). renderer None: nothing
+    saved for it, the default (New at Low, Classic above, #642)."""
     await cdp.send('Page.navigate', url=origin + '/icon.svg')
     await cdp.wait_for("document.readyState === 'complete'", 30, 'a page of the origin')
     await cdp.js(f"""(() => {{ const k = 'skywright.settings', s = JSON.parse(localStorage.getItem(k) || '{{}}');
-        Object.assign(s, {{ renderer: {json.dumps(renderer)}, quality: {json.dumps(tier)}, resolution: '1', smoothEdges: true, analytics: false }}); delete s.rendererFellBack; /* (a core that died on an earlier launch: main.js's note of it) */
+        Object.assign(s, {{ quality: {json.dumps(tier)}, resolution: '1', smoothEdges: true, analytics: false }}); if ({json.dumps(renderer)} === null) delete s.renderer; else s.renderer = {json.dumps(renderer)}; delete s.rendererFellBack; /* (a core that died on an earlier launch: main.js's note of it) */
         s.v = Math.max(3, s.v || 0); /* (main.js moves a settings record without v onto quality Auto: say it is current) */
         localStorage.setItem(k, JSON.stringify(s)); return 1; }})()""")
     await cdp.send('Page.navigate', url=origin + '/')

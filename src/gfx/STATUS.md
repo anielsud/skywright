@@ -5,6 +5,41 @@ of it, what matches, what does not and why, what is not ported, what the JavaScr
 the open faults with enough detail to fix each. Port notes per layer: [`layers/notes/`](layers/notes/); the guide:
 [`LAYERS.md`](LAYERS.md).
 
+## New is the default at Low (#642, 2026-12-21)
+
+**The rule** (`rendererChoice.js`, applied once as `mode.js` loads; `tools/test/rendererchoice.js` tests it case by case):
+
+- A saved explicit choice stands: Settings > Developer > Renderer is now **Automatic** (nothing saved), **New**, **Classic**.
+  Unset is not a choice. Before this, 'classic' was simply what an untouched game ran and nothing was written for it
+  (`settings.renderer` was only ever written by a click on a chip, by the fall-back below, and by the tools), so a player
+  who never touched the setting has no `renderer` and is Automatic. One thing cannot be told apart: a player whose core
+  died before this change had 'classic' written by the old fall-back; they stay Classic until they pick Automatic.
+- Automatic: **New when the quality saved is Low, Classic otherwise** (Medium and above stay on Classic for now).
+- How the tier is known at that moment: it is read from the saved settings, synchronously, as the module loads. Low is
+  only ever an explicit choice: **Auto resolves by a device rule** (`main.js` `autoTier`: Medium on touch screens, High on
+  desktops, never Low; nothing steps it during a session, the frame-rate adaptation moves only the resolution and the lite
+  levels). So Automatic with Auto quality is Classic, and a first-ever launch (nothing saved) is Classic until Low is
+  chosen. A settings record older than `v` 2 is moved onto Auto by `main.js`, so its saved quality does not count.
+- The renderer is fixed for the session. A tier changed in play (Settings, or Auto's own steps if they ever exist) never
+  switches it; the new tier meets the renderer at the next start (New supports every tier; Classic too). The Settings
+  line says which renderer runs and why ("Automatic: New (Low quality)").
+
+**Safety nets.** A core that does not start (no WebGL 2, the module or wasm not loaded, `sg_web_create` refused) or dies is
+a failed launch: the tab's session is Classic from then on (a flag in `sessionStorage`; the page restarts itself into
+Classic as before; the saved choice is **not** overwritten any more), the failure is counted in `localStorage`
+`skywright.gfxFails` `{ n, ver }`. At `FAIL_LIMIT` (2) failed launches in a row on one game version, Automatic stays Classic
+until the version changes, and one analytics event (`render_core_disabled`, through `analytics.capture`, which does not
+send from a local, driven or dev page) is sent once a version. A New session that is up and has lived 60 s, or ends well
+(`pagehide`), clears the count. A saved explicit New is respected after the count (a developer asked for it), but the tab
+that lost its core is Classic for the session whatever was chosen. A WebGL context lost and restored restarts the page, as
+before. Nothing runs after load, so a flight in progress is never switched. Tested: hangar job, "renderer default" and
+"renderer fallback" steps (the real `mode.js` loaded afresh per case; two real failed starts with the wasm request
+blocked; a real third boot that fetches no core), and `tools/gfx/fallback.py`.
+
+**The jobs.** Nothing is saved for the renderer or the quality when a job boots, so every job's body is Classic, and says so
+(the boot step asserts it); CI's Low is set in memory after the boot. The hangar job's New part now saves Low and nothing for
+the renderer, so what it tests is the default.
+
 ## Default-readiness (#642 readiness audit, 2026-12-21)
 
 Can New become the default at Low? Everything a player can reach was listed from the code: main.js, missions.js, cameras.js,
