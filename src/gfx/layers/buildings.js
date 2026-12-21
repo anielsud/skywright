@@ -78,7 +78,7 @@ import { castersOf, shadowCfg } from '../quality.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'world.towns.city': [{ output: 'building_low_f', needs: ['city'] }, { output: 'building_low_fdd', needs: ['city'] }, { output: 'far_city_low', needs: ['city'], tiers: ['low'] }, { output: 'far_city_low_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'facade_lean', needs: ['city'], tiers: ['low'] }, { output: 'facade_lean_p', needs: ['city'], tiers: ['low'] }, { output: 'facade_lean_gf', needs: ['city'], tiers: ['low'] }, { output: 'facade_lean_fu', needs: ['city'], tiers: ['low'] }, { output: 'facade_lean_fu_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'facade_lean_cut', needs: ['city'], tiers: ['low'] }, { output: 'facade_lean_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'facade_lean_p_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'facade_lean_gf_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'facade_lean_cut_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'building_low', needs: ['city', 'bnotday'] }, { output: 'building_low_day', needs: ['city', 'bday'] }, { output: 'building_low_pl', needs: ['city', 'bnight'] }, { output: 'building_low_pl_day', needs: ['city', 'bday'] }, { output: 'building_low_pl_dk', needs: ['city', 'bdark'] }, { output: 'building_low_dd_nc', warm: false }, { output: 'building_low_dd_nc_day', warm: false }, { output: 'building_low_dd', needs: ['city'] }, { output: 'facade_lean_sheen', warm: false }, { output: 'facade_lean_sheen_r', warm: false }],
+  'world.towns.city': [{ output: 'building_low_f', needs: ['city'] }, { output: 'building_low_fdd', needs: ['city'] }, { output: 'far_city_low', needs: ['city'], tiers: ['low'] }, { output: 'far_city_low_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'facade_lean', needs: ['city'], tiers: ['low'] }, { output: 'facade_lean_p', needs: ['city'], tiers: ['low'] }, { output: 'facade_lean_gf', needs: ['city'], tiers: ['low'] }, { output: 'facade_lean_fu', needs: ['city'], tiers: ['low'] }, { output: 'facade_lean_fu_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'facade_lean_cut', needs: ['city'], tiers: ['low'] }, { output: 'facade_lean_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'facade_lean_p_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'facade_lean_gf_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'facade_lean_cut_r', needs: ['city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'building_low', needs: ['city', 'bnotday'] }, { output: 'building_low_day', needs: ['city', 'bday'] }, { output: 'building_low_pl', needs: ['city', 'bnight'] }, { output: 'building_low_pl_day', needs: ['city', 'bday'] }, { output: 'building_low_pl_dk', needs: ['city', 'bdark'] }, { output: 'building_low_dd_nc', warm: false }, { output: 'building_low_dd_nc_day', warm: false }, { output: 'building_low_dd', needs: ['city'] }],
 };
 
 export const ID = 'world.towns.city';
@@ -155,10 +155,6 @@ export const LEAN_PLAIN = { on: CULL2.on };
    sign boards, belt courses, its fire escapes), a run-time switch: off, its records hidden (the build side keeps making them by
    distance, so switching it on again shows them at once) */
 export const RELIEF = { on: true };
-/* (#642 Medium content, a diagnostic: not adopted) the plain halves drawn with facade_lean_sheen (the coated glass's sheen by its
-   reflected ray, gfx/materials/facade_lean.mat LEAN_SHEEN) instead of facade_lean_p: loaded the first time it is switched on
-   (never at Low unless asked), not warmed */
-export const SHEEN = { on: false };
 const pop = (x) => { x -= (x >>> 1) & 0x55555555; x = (x & 0x33333333) + ((x >>> 2) & 0x33333333); return (((x + (x >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24; };
 const isP = (P, i) => (P[i >>> 5] >>> (i & 31)) & 1;
 /* the plain bit of vertices v0 .. v0 + n - 1 from their atl bytes as sent (u8x4: x the code) */
@@ -369,7 +365,7 @@ registerLayer({
     { const k = BLD_U.uDark.value, was = ctx.day, wd = ctx.dark; if (ctx.day && k > FACADE.DAY_OFF) ctx.day = false; else if (!ctx.day && k < FACADE.DAY_ON) ctx.day = true; if (was !== ctx.day) S.split.swaps++;
       if (ctx.dark && k < FACADE.DARK_OFF) ctx.dark = false; else if (!ctx.dark && k > FACADE.DARK_ON) ctx.dark = true; if (wd !== ctx.dark) S.split.darkSwaps = (S.split.darkSwaps || 0) + 1; } /* (and the full dark's past DARK_ON: FACADE) */
     if (!ctx.farSet) { g.setParam(ctx.mf, 'diffuse', 'float3', [1, 1, 1]); ctx.farSet = true; }
-    if (SHEEN.on && !ctx.sheenAsk) { ctx.sheenAsk = true; ctx.material('facade_lean_sheen' + leanTier(ctx.flight?.world?.qName)).then((m) => { const mi = ctx.instance(m), near = ctx.near; g.setTexture(mi, 'atlasA', ctx.tLean, ctx.sLean); g.setTexture(mi, 'atlas2', ctx.one8, near); g.setTexture(mi, 'lcodes', ctx.tLc, near); g.setTexture(mi, 'tFacU', ctx.tFac, near); ctx.leanMis.push(mi); ctx.MI.ls = mi; ctx.fullKey = null; }); } /* (SHEEN: the candidate's instance, once) */ // (far_city_low: only its colour per instance; the rest global slots)
+    // (far_city_low: only its colour per instance; the rest global slots)
     // visibility and draw ranges, changed ones only
     // (World.highHide: from high up the towns aren't drawn (three's scene.onBeforeRender, not run in New mode), the far
     // city sinks into the ground (its group's y) and then isn't drawn either (farGone))
@@ -386,7 +382,7 @@ registerLayer({
        visibility, draw range, a roof furniture kind's level), the drawables made since and the geos whose ranges were
        sent (geo.users: their facade split or damage carving); every record when something they all depend on changed:
        a sub-layer shown, the towns hidden from high up, the day's outputs swapped, NEAR_FIRST, damage made a geo cut) */
-    key += `|${ctx.day}|${ctx.dark}|${FACADE.comp}|${FACADE.old}|${nf}|${DMG.ver}|${NEAR_SPLIT.on}|${NEAR_SPLIT.d}|${LEAN_PLAIN.on}|${FAR_CELL_PIECES.on}|${CELL_FAR.on}|${RELIEF.on}|${SHEEN.on && !!ctx.MI.ls}`;
+    key += `|${ctx.day}|${ctx.dark}|${FACADE.comp}|${FACADE.old}|${nf}|${DMG.ver}|${NEAR_SPLIT.on}|${NEAR_SPLIT.d}|${LEAN_PLAIN.on}|${FAR_CELL_PIECES.on}|${CELL_FAR.on}|${RELIEF.on}`;
     ctx.ip = IP; ctx.ipc = IPC; S.occluded = S.furnParams = 0;
     if (key !== ctx.fullKey) {
       ctx.fullKey = key; S.full++;
@@ -430,7 +426,7 @@ function want(ctx, d, on, w) {
          carving program for both halves; FACADE.old / comp: the programs before) */
       if (old || geo.dmgd) { mi = cut ? (geo.dmgd ? M.d : M.k)[ph] : M.c[ph]; if (tw) w.twMi = cut || FACADE.comp ? mi : M.p[ph]; }
       else if (!tw && d.kind === 'group' && geo.unsplit) mi = cut ? M.lk : d.farList ? M.lf : M.l; /* (#642 lod-far: from the far stream, its walls' quads: facade_lean_fu) */ /* (a tall group's own levels, whole: facade_lean takes their ground-floor pieces' composed codes in its vertex stage) */
-      else { mi = d.farList ? M.lf : M.g; if (tw) w.twMi = cut ? M.lk : SHEEN.on && M.ls ? M.ls : LEAN_PLAIN.on ? M.lp : M.l; } /* (#642 lod-far: a far list's composed half, its walls' quads: facade_lean_fu) */
+      else { mi = d.farList ? M.lf : M.g; if (tw) w.twMi = cut ? M.lk : LEAN_PLAIN.on ? M.lp : M.l; } /* (#642 lod-far: a far list's composed half, its walls' quads: facade_lean_fu) */
     }
     w.mi = mi;
     s = Math.min(d.drawRange.start, d.cap); n = Math.max(0, Math.min(d.drawRange.count, d.cap - s)); s += d.base;

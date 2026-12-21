@@ -48,7 +48,7 @@ above" (the inventory) and "Medium content". Low makes none of it: no record, no
 
 ## Not done here
 
-- The glass's reflection: a candidate only (facade_lean_sheen, buildings.js `SHEEN`, a diagnostic), not adopted.
+- The glass's reflection: tried as a candidate (facade_lean_sheen), not adopted, retired (#642 low finish).
 - The painted awnings at High: Classic hides them within the 3D awnings' reach (uProf.w); New draws both.
 
 ## High looks (#642 High looks)

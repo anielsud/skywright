@@ -203,20 +203,6 @@
   "facade_lean_p_r": { "source": "facade_lean.mat", "defines": {"LEAN_WIN": 1, "LEAN_DETAIL": 1, "LEAN_NIGHT": 1, "LEAN_PLAIN": 1, "LEAN_ROOMS": 1, "LEAN_ENV": 1}, "programs": ["facade_lean_p above Low: its lit rooms show the rooms baked into the windows (#642 Medium content)"], "shadowTwin": true },
   "facade_lean_gf_r": { "source": "facade_lean.mat", "defines": {"LEAN_WIN": 1, "LEAN_DETAIL": 1, "LEAN_NIGHT": 1, "LEAN_GF": 1, "LEAN_ROOMS": 1, "LEAN_ENV": 1}, "programs": ["facade_lean_gf above Low: its lit rooms show the rooms baked into the windows (#642 Medium content)"], "shadowTwin": true },
   "facade_lean_cut_r": { "source": "facade_lean.mat", "defines": {"LEAN_WIN": 1, "LEAN_DETAIL": 1, "LEAN_NIGHT": 1, "LEAN_CUT": 1, "LEAN_ROOMS": 1, "LEAN_ENV": 1}, "programs": ["facade_lean_cut above Low: its lit rooms show the rooms baked into the windows (#642 Medium content)"], "shadowTwin": true },
-  "facade_lean_sheen": {
-   "source": "facade_lean.mat",
-   "candidate": "#642 Medium content, not adopted: facade_lean_p with the coated glass's sheen by its reflected ray (the sky's gradient, the sun's glint; no texture read); src/gfx/layers/buildings.js SHEEN (a diagnostic) draws the plain halves with it",
-   "defines": {"LEAN_WIN": 1, "LEAN_DETAIL": 1, "LEAN_NIGHT": 1, "LEAN_PLAIN": 1, "LEAN_SHEEN": 1},
-   "programs": [],
-   "shadowTwin": true
-  },
-  "facade_lean_sheen_r": {
-   "source": "facade_lean.mat",
-   "candidate": "#642 High looks, not adopted: facade_lean_sheen above Low (facade_lean_p_r's rooms and their variety, LEAN_ROOMS, with the sheen): what SHEEN draws the plain halves with on a tier above Low",
-   "defines": {"LEAN_WIN": 1, "LEAN_DETAIL": 1, "LEAN_NIGHT": 1, "LEAN_PLAIN": 1, "LEAN_SHEEN": 1, "LEAN_ROOMS": 1, "LEAN_ENV": 1},
-   "programs": [],
-   "shadowTwin": true
-  },
   "facade_lean_vf": { "source": "facade_lean.mat", "candidate": "facade lean bench only (#642 facade lean adopt, serve.py --bench lean): facade_lean with the window radiance (Fresnel) per vertex, as the bench's first facade_lean: what the game's per-pixel Fresnel costs", "defines": {"LEAN_WIN": 1, "LEAN_DETAIL": 1, "LEAN_NIGHT": 1, "LEAN_VFRES": 1}, "programs": [] },
     "facade_lean_fu": { "source": "facade_lean.mat", "defines": {"LEAN_WIN": 1, "LEAN_DETAIL": 1, "LEAN_NIGHT": 1, "LEAN_FARUP": 1}, "programs": ["facade_lean on a far cell's far list's composed half (#642 lod-far, src/cityBuild.js FAR_WALLS): its cut walls' quads, a composed code as its upper code"] , "shadowTwin": true },
     "facade_lean_fu_r": { "source": "facade_lean.mat", "defines": {"LEAN_WIN": 1, "LEAN_DETAIL": 1, "LEAN_NIGHT": 1, "LEAN_FARUP": 1, "LEAN_ENV": 1}, "programs": ["facade_lean_fu above Low: the environment's sky light and the panes' reflection by their reflected ray, as the near walls' (#642 low sun)"] , "shadowTwin": true },

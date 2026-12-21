@@ -73,7 +73,7 @@ export const core = {
      warm draws queued); loading(on), the loading phase (a first draw outside it with no warm draw is counted by the core,
      gfx.warmInfo); settle(), a promise: the core up and the current view's warm-up done (at most limitMs; view: once that
      view's layers are made, e.g. the tunnel's) */
-  get warming() { return !!this.loop?.layers.warming; },
+  get warming() { const L = this.loop?.layers; if (!L) return false; if (L.warming) return true; for (const l of L.live.values()) if (!l.ready && !l.failed) return true; return false; }, /* (low finish: also while a layer is still being made (its materials fetched, its meshes sent): the loading screen lifted on a loaded machine with the ground's layers not yet made, and the city had no ground for seconds) */
   get warmLine() { const w = this.loop?.gfx.warmInfo(); return w ? `(${w.drawn + w.skipped} of ${w.drawn + w.skipped + w.queued})` : ''; },
   loading(on) { this.loop?.gfx.loadPhase(on); },
   async settle(limitMs = 60000, view = null) {

@@ -2,7 +2,7 @@
 """The city's ground holes, Classic against New (#642 readiness 2: distant ground patches gone for seconds in New York,
 the water showing through).
 
-  python3 tools/gfx/holes.py --out DIR [--hold on|off] [--secs 25] [--runs 2] [--root <a copy of the game>]
+  python3 tools/gfx/holes.py --out DIR [--hold on|off] [--secs 25] [--runs 2] [--throttle 4] [--root <a copy of the game>]
 
 Both pages (one warm game each) fly the same scripted path over New York, its time the only input: from (-2500, 450,
 11000) north at 120 m/s, a quarter turn to the west from 8 s to 13 s, on (the vehicle put on the path every animation
@@ -40,7 +40,7 @@ START = r"""(async () => { const S = window.__sky, R = window.__rd;
   tick(); return 1; })()"""
 PROBE = r"""(() => { const S = window.__sky, F = S.F, c = S.rig.cam, T = S.THREE; if (!F) return null; const f = new T.Vector3(0, 0, -1).applyQuaternion(c.quaternion); f.y = 0; f.normalize();
   const p = c.position.clone().addScaledVector(f, 30000); p.y = 0; p.project(c); const LY = F.world.layout;
-  return { t: +((performance.now() - window.__hk.t0) / 1000).toFixed(2), hy: (1 - p.y) / 2, x: Math.round(F.ac.x.x), y: Math.round(F.ac.x.y), z: Math.round(F.ac.x.z), dirty: LY?.blocksDirty?.size ?? null, sub: Object.fromEntries(Object.entries(window.__hk.sub).map(([k, v]) => [k, +v.toFixed(1)])), frames: window.__hk.n, cut: window.__hk.cut, cutMax: window.__hk.cutMax, cutFrames: window.__hk.cutFrames, cutOf: window.__hk.frames, retiredCover: window.__hk.retiredCover || 0, why: window.__hk.why || {}, share: +(window.__hk.share / Math.max(1, window.__hk.n)).toFixed(2), frame: S.gfx.core.stats?.frame ?? null }; })()"""
+  return { t: +((performance.now() - window.__hk.t0) / 1000).toFixed(2), hy: (1 - p.y) / 2, x: Math.round(F.ac.x.x), y: Math.round(F.ac.x.y), z: Math.round(F.ac.x.z), dirty: LY?.blocksDirty?.size ?? null, sub: Object.fromEntries(Object.entries(window.__hk.sub).map(([k, v]) => [k, +v.toFixed(1)])), frames: window.__hk.n, cut: window.__hk.cut, cutMax: window.__hk.cutMax, cutFrames: window.__hk.cutFrames, cutOf: window.__hk.frames, retiredCover: window.__hk.retiredCover || 0, why: window.__hk.why || {}, share: +(window.__hk.share / Math.max(1, window.__hk.n)).toFixed(2), frame: S.gfx.core.stats?.frame ?? null, lay: (() => { const L = S.gfx.core.layers; if (!L) return null; const r = L.report(), o = {}; for (const k in r) { const v = r[k]; if (/terrain|patch|detail|tiles|farfield|layout|roads|water|sky/.test(k)) o[k] = v.drawables + '/' + v.meshes + (v.ready ? '' : ' NOTREADY') + (v.shown ? '' : ' hidden'); } return o; })() }; })()"""
 
 
 def holes(png, hy):
@@ -64,6 +64,7 @@ async def main(a):
             ws = await websockets.connect(ws_url, max_size=None, ping_interval=None)
             pages.append(RD.Page(name, ws, origin))
         await asyncio.gather(*(p.boot(origin, 'low') for p in pages))
+        if a.throttle > 1: await asyncio.gather(*(p.cdp.send('Emulation.setCPUThrottlingRate', rate=a.throttle) for p in pages))
         for run in range(a.runs):
             await asyncio.gather(*(p.cdp.js(START.replace('HOLDON', 'true' if a.hold == 'on' else 'false'), timeout=300) for p in pages))
             t0 = time.time(); k = 0
@@ -78,7 +79,7 @@ async def main(a):
                 rows.append(rec)
                 if hn > 0.002 or hc > 0.002:
                     Image.open(io.BytesIO(sc)).save(os.path.join(a.out, f'r{run}_{k:03d}_classic.png')); Image.open(io.BytesIO(sn)).save(os.path.join(a.out, f'r{run}_{k:03d}_new.png'))
-                print(f"r{run} {k:3d} t={pn['t']:6} C hole {hc:.4f} dirty {pc['dirty']} | N hole {hn:.4f} dirty {pn['dirty']} | pos {pn['x']},{pn['y']},{pn['z']}", flush=True)
+                print(f"r{run} {k:3d} t={pn['t']:6} C hole {hc:.4f} dirty {pc['dirty']} | N hole {hn:.4f} dirty {pn['dirty']} | pos {pn['x']},{pn['y']},{pn['z']} {json.dumps(pn.get('lay')) if hn > 0.002 else ''}", flush=True)
                 k += 1; await asyncio.sleep(0.15)
             await asyncio.gather(*(p.cdp.js("window.__hk.on = false; for (const k of ['a', 's', 'd']) window.__sky.controls.keys.delete(k); 1") for p in pages))
         json.dump(rows, open(os.path.join(a.out, 'holes.json'), 'w'), indent=1)
@@ -93,5 +94,5 @@ async def main(a):
 
 
 if __name__ == '__main__':
-    ap = argparse.ArgumentParser(); ap.add_argument('--out', required=True); ap.add_argument('--root', default=''); ap.add_argument('--secs', type=float, default=30); ap.add_argument('--runs', type=int, default=1); ap.add_argument('--size', default='1280x720'); ap.add_argument('--hold', default='on')
+    ap = argparse.ArgumentParser(); ap.add_argument('--out', required=True); ap.add_argument('--root', default=''); ap.add_argument('--secs', type=float, default=30); ap.add_argument('--runs', type=int, default=1); ap.add_argument('--size', default='1280x720'); ap.add_argument('--hold', default='on'); ap.add_argument('--throttle', type=float, default=1, help='CPU throttle rate for both pages (Emulation.setCPUThrottlingRate)')
     asyncio.run(main(ap.parse_args()))
