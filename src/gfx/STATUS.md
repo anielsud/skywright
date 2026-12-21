@@ -916,6 +916,37 @@ What #722's sheets showed missing or wrong above Low, fixed by looking (notes: [
 | the runway black at night | two things: Classic's own night grade leaves the runway black at these poses too (22 h, measured 0 / 255 in both); what made New's read blacker were the flames (above) and, above Low, the runway's and taxiways' lights: Filament's FXAA took the 1-2 pixel lamp points for edges and smoothed them away (a third of the bright pixels of post off, of Low, of Classic Medium) | the lamp points 1.5 x their size while FXAA runs (quality.js PTS, Layers.applyPost; traffic.js lampParams); shadows on / off change nothing there | Medium up (Low: x 1) |
 
 
+### Low sun: the city's depth by day and at dusk above Low (#642 low sun, 2026-12-21)
+
+Measured with `tools/gfx/lowsun.py` (Classic's ID mask per pose: walls by their face to the sun, roofs, streets, the haze
+over the skyline; the same pixels in every renderer), six poses (Midtown from the air along and across, the harbour skyline,
+a street canyon, Brooklyn's brick rows, Lauterbrunnen) at 7.6, 12, 17.2, 18.5 and 22 h, Low / Medium / High. Pictures and
+every number: the PR.
+
+| Term | Probe | Cause | Fix |
+|---|---|---|---|
+| the walls' sky light | Classic with its environment off: walls lose 19-32 / 255; New with the lean fill off: 21-44, and its colour is the hemisphere's sky (noon 0.39 0.63 1.15; 17.2 h 0.58 0.59 0.88), not the horizon's (0.46 0.65 0.73; 0.63 0.68 0.54) | the lean sky fill (uLeanK.x 2 x the hemisphere sky, the same on every face) is Low's stand-in for Classic's reflection environment; above Low Classic lights the walls with half the sky, mostly its horizon, and half the ground. New's walls at 17.2 h were pink-blue (hue 305-355 degrees against Classic's 24-41) | `LEAN_ENV` (facade_lean `_r`, `facade_lean_fu_r`, `far_city_low_r`): include/lean_env.glsl leanEnvFill per vertex from slots 22-24 (no variable, no read) |
+| the panes and the coated glass | glass saturation from the air 0.43-0.64 against Classic's 0.23-0.37 | a pane showed the lean sky's colour whichever way it faced; Classic's reflect the environment along the reflected ray and its coated glass the towers round it: from the air, dark | leanEnvRefl per pixel: the sky by height, the ground, Classic's stepped skyline of towers for coated glass in a city, at the pane's Fresnel |
+| shadowed walls (High) | High's shaded walls 46-70 against Classic's 61-89 | a shadow took the lean fill with the sun (fillKeep 0.5); three's takes the sun only | the environment's light kept whole in a shadow (leanEnvKeep) |
+| a sunlit wall's sheen | sunlit:away at 17.2 h from the air 1.68 against 2.13 | Classic's walls are a rough dielectric: a faint highlight of the sun's own colour | leanEnvSheen: 0.05 of the sun's Lambert term, any colour, not on panes or in shadow |
+| the grade | New with post-processing off, Classic's grade formula applied by hand: mean within 0.3 / 255 of New's post-processed frame at the air pose, 7.6-18.5 h | none: the LUT gives Classic's numbers | - |
+| haze, sun | the haze over the skyline within 3 / 255 by day (7 at 18.5 h); the sun's colour and intensity the same values | none | - |
+| building shadows from the air (High) | Classic High's one 4096 map covers 60 m round the focus; New's two cascades 600 m | at 17.2 h most of Midtown's sunlit faces are in towers' shadows in New, lit in Classic (sunlit walls 70 against 115) | not changed (New's is the physically right picture; a far limit is a one-line choice: quality.js SHADOWS.high.far) |
+| building casters at Medium | Classic's Medium buildings cast nothing (world.js: 1024 map, 60 m) | - | none in New either; a baked canyon darkening was not made: Classic has none at Medium or High (Ultra's SSAO only), it would make New darker than Classic |
+
+Low: Classic Low and New Low already agree (walls within 1-9 / 255, the same hue); Low's programs do not include
+lean_env.glsl and their text is unchanged. **Tool fault found:** a paused flight does not run the towns' update, so
+buildings.js BLD_U (uDay, uDark, the lit shares, the lean sky) kept the last hour's values after a tool set the clock
+(tools/gfx/lowsun.js focus sets them again): earlier measures that set the time and then shot without streaming were of the
+previous hour's windows and sky.
+
+**Still differs:** brick is more saturated at low sun (0.43-0.50 against 0.27-0.39); roofs 5-13 / 255 brighter at noon; at
+18.5 h New's walls are darker than Classic's (about 30 against 45); the streets: brighter by day at street level (12 h:
+134 / 161 against 118 / 130) and olive, not blue-grey, in shadow at low sun (the ground's programs, not changed here);
+High from the air at low sun (the shadows' reach, above); High's canyon at 17.2 h: Classic shades the wall from the
+buildings across the street, New does not (cause not found).
+
+
 ## Open faults (for someone to fix)
 
 - **Fixed here (#642 H1): every livery's decal art was missing in New** (the Kestrel's name and number, in flight too):

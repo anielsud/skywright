@@ -196,7 +196,8 @@ colour conversion). They are the same values, from the same game state, that Cla
 | 26 | leanK | LEAN_U.uLeanK |
 | 27 | hdr (#642 Medium 3): x the glow twins' gain (0 while post-processing or bloom is off), y Classic's bloom threshold (4 by day, 2.5 at night) | quality.js HDR, set by Layers.applyPost from Classic's post.look; written only once a view above Low has set it |
 | 28 | shFill (#642 Medium 3): x the share of the lean sky fill a shadow keeps (Medium 0, High and Ultra 0.5) | quality.js SHADOWS fillKeep through SHADE; written only once a view with shadows has set it |
-| 29-31 | free | |
+| 29 | look (#642 low sun, above Low): x the facades' sky light from the environment's colours (1) or the lean sky fill (0), y its strength, z the panes' reflection by their reflected ray (1) or the lean sky (0), w the share of the sun a wall gives back off its surface (0 with x off). Read only by the LEAN_ENV outputs (`include/lean_env.glsl`, which defines `G_LOOK`: no Low program includes it) | quality.js LOOK through Layers (LOOKS by tier); written only once a view above Low has set it |
+| 30, 31 | free | |
 
 Renaming or moving a slot touches `include/globals.glsl`, this table and `frameGlobals.js` only. A new value that
 changes every frame should go in a per-view slot's spare component, not in 4-31 (each change of 4-31 is a fan-out).
@@ -800,6 +801,30 @@ program replacement (its `programs` list is empty). Per-output templates may set
 list (`${ROAD_VARS}`), so each variant declares only the variables it uses. Do not replace a game program split with a
 run-time branch: two programs in the game means two outputs here. Fold near-copies of the same shading into one
 source with flags, and keep genuinely different shading in different sources.
+
+## The facades' light above Low (#642 low sun)
+
+**Decision: above Low the lean facade takes its sky light and its panes' reflections from the environment's colours, not
+from Low's lean sky fill.** New's World gives every tier Low's shading inputs (`src/world.js` leanLook), and Low lights a
+wall with the lean sky fill: `uLeanK.x` (2) times the hemisphere light's sky colour, the same on every face, and its windows
+show that sky whichever way they face. That is Low's stand-in for Classic's reflection environment, matched to Classic Low.
+Classic above Low lights the same walls with a PMREM of the sky dome and a ground disc: a wall gets half the low sky (its
+horizon, warm at low sun) and half the dark ground, a roof the high sky, and a pane reflects what its reflected ray meets
+(Classic's coated glass also the towers round it). Measured with `tools/gfx/lowsun.py` (STATUS.md "Low sun"): the fill made
+New's walls at 17.2 h pink-blue (wall hue 314-11 degrees against Classic's 24-41), its glass a saturated light blue (0.43-0.56
+against 0.23-0.37 from the air) and flattened the sunlit:away ratio.
+
+- **Per vertex** (`include/lean_env.glsl` leanEnvFill, in facade_lean's vertex stage, the E it already passes): the
+  cosine-weighted environment by the face's normal from the global slots every tier already gets (22 envLite: horizon and
+  the environment's strength; 23 zenith; 24 the ground disc's colour), times `LOOK.k`. No new variable.
+- **Per pixel, a few instructions:** the sun's faint sheen on a rough wall (`LOOK.sheen` of its Lambert term, any colour,
+  not on the panes: what three's MeshStandard gives back off a dielectric), the shadow's share with the environment's light
+  kept whole (three's shadow takes the sun only), the panes' reflection by the reflected ray (`leanEnvRefl`: the sky by its
+  height, the ground below, and for coated glass in a city Classic's stepped skyline of towers by the ray's bearing).
+- **Where:** `LEAN_ENV` in facade_lean's `_r` outputs, `facade_lean_fu_r` (a far cell's far lists) and `far_city_low_r`
+  (the far city's boxes), above Low in their bases' place. Low's outputs do not include `lean_env.glsl`; their text is
+  unchanged.
+- **Switches:** global slot 29 (quality.js `LOOK`, `Layers.setLook`): each part 0 gives the lean one exactly.
 
 ## Shadows above Low (#642 Medium)
 

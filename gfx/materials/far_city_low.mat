@@ -73,6 +73,9 @@ fragment {
 #define SG_GLOBALS 1
 #include "include/light_lambert.glsl"
 #include "include/output.glsl"
+#if LEAN_ENV
+#include "include/lean_env.glsl"
+#endif
 
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
@@ -81,8 +84,13 @@ fragment {
         vec3 N = normalize(cross(dFdx(p), dFdy(p)));
         /* a face looking up takes the roof's colour */
         vec3 diffuse = materialParams.diffuse * (N.y > 0.5 ? variable_vRoof.rgb : variable_vWall.rgb);
+#if LEAN_ENV
+        /* (#642 low sun: far_city_low_r, above Low: the environment's sky light, as the near walls' (facade_lean.mat LEAN_ENV)) */
+        vec3 lit = lambertDirect(diffuse, N, 1.0) + diffuse * (lambertIrradiance(N, vec3(0.0)) * RECIPROCAL_PI + mix(G_LEANK.x * RECIPROCAL_PI * G_LEANSKY, leanEnvFill(N), G_LOOK.x));
+#else
         vec3 lit = lambertDirect(diffuse, N, 1.0)
                  + lambertIrradiance(N, G_LEANK.x * G_LEANSKY) * (RECIPROCAL_PI * diffuse);
+#endif
         material.baseColor = finishColor(lit, variable_vFogT.rgb, vec3(variable_vWall.w, variable_vRoof.w, variable_vFogT.w));
     }
 }
