@@ -73,6 +73,7 @@ int opDrawableSetMi(const uint8_t* p, uint32_t size) {
     }
     auto& rm = C->engine->getRenderableManager();
     rm.setMaterialInstanceAt(rm.getInstance(d->e), 0, mi->mi);
+    shadowOnSetMi(*d, *mi); /* (#642 Medium: a shadow-multiplier material receives) */
     if (old) old->refs--;
     mi->refs++;
     d->mi = h.mi;

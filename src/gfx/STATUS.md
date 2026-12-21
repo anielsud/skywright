@@ -288,7 +288,8 @@ from space (the planet below the horizon in `world.sky`, `world.space.sheet`). N
   makes `nearImp` and the 4-spoke `g4` form at Low only), and the airport's buildings (the terminal shell, its far
   form, the parked planes' mid and far stand-ins, the radar) are left out, since their lean atlas (`m._A`) exists only
   at Low; the parked planes, beacon, sock, signs, board and fence still draw. The Medium port has to give those
-  meshes a non-lean building material.
+  meshes a non-lean building material. **Done (#642 Medium):** every building material carries its atlas, the trees'
+  lean forms exist at every tier: "Medium and above" below.
 
 ## Per-frame cost of the JavaScript round the core
 
@@ -599,6 +600,116 @@ picture and three hangar views, Classic against New, one warm game per renderer)
   the hangar are plainer (no room reflections: envLite, as #703 says).
 - **Classic faults found (not changed):** its flight drops every livery on merged skins (partDetail.js `norm` KEEP has no
   `livPos`); its Dragonfly body colour depends on material ids (grey or red by session).
+
+## Medium and above (#642 Medium, 2026-12-20)
+
+**What New's Medium was before this:** not the Low look, a blank one. Every flight above Low drew the world in one flat
+fog colour (NYC, islands: the contact sheets' "before" column): World built Classic's Medium fog (`THREE.FogExp2`, no
+near / far) and `frameGlobals.js` turned it into linear fog from 0 to 1 m, so every owned material was fogged through
+at 1 m. The sky, clouds and lights still showed. The three layers ported for Low only fell back as STATUS said (the
+airport's buildings and radar left out; the trees' 190-700 m band empty, the near detailed trees within 120 m missing).
+
+**What Medium has now:**
+
+1. **The world drawn** (`src/world.js` `leanLook`): New mode's World takes Low's shading inputs at every tier (the lite
+   fog, envLite's sky stand-in instead of the reflection map, the lean sky fill in the ground's white balance, lite water
+   and clouds), because New's owned materials are the lean programs at every tier; the content numbers stay the tier's.
+   Classic unchanged (`leanLook` is `qName === 'low'` there).
+2. **The three layers** at every tier: `world.airportLOD` and `world.radar` draw the airport's buildings with
+   `building_low_ddn` (every building material carries its atlas `_A` now, the full one above Low too: `src/buildings.js`;
+   `airWater.js` takes any `_A` material as a building); `world.flora.group` draws Flora's lean impostor forms at every
+   tier (Flora makes the near stars and the 4-spoke far form in New mode at every tier, `src/flora.js` core branch) and,
+   from Medium up, the near detailed models (Flora's `V.near`, within the tier's `near` radius: 120 m at Medium), which
+   cast the sun's shadow. No layer fails or falls back at Medium (NYC, islands: `failed: []` at every shot).
+3. **Content numbers** come through the shared build sides already (the tier's distances, densities, LOD radii: the
+   table below, column "New"); measured: NYC noon from the air 663 draws / 4.9 M triangles at Medium against the Low
+   numbers in "Cost" below.
+4. **The sun's shadows** (stock Filament, a run-time switch: `gfx/core/shadows.inl`, `src/gfx/quality.js`,
+   gfx/materials/CONVENTIONS.md "Shadows above Low"): one 1024 cascade to 160 m round the camera, PCF, received by the
+   ground, roads, streets, paths and `inst_std_low` (the airport's ground, traffic, signals) through their `_sh` twins;
+   cast by the player's vehicle and crew and the near trees (Classic's Medium casters). On at Medium, High and Ultra
+   (their settings in quality.js are untested guesses); `Layers.setShadows(on)` flips it at run time.
+5. **Post-processing:** none yet (below).
+
+**The inventory: what differs between the tiers in Classic, and how New provides it.** Classic's own figures are from
+the code (file:line in the #642 Medium PR); "how" is (a) a Filament feature to turn on, (b) more content through the
+lean layers (numbers), (c) a material change, (d) not worth doing (or decided against). L / M / H / U = Low, Medium,
+High, Ultra; U reads H's numbers wherever Classic uses `baseTier`.
+
+| Feature | Classic L / M / H / U | Where (Classic) | Classic's cost (recorded) | New: how | New now |
+|---|---|---|---|---|---|
+| sun shadow map | off / 1024 +-60 m / 4096 +-60 m / CSM 4 maps [45, 220, 900, 3600] m 4096+2048 | world.js:865-876, cascades.js:62 | Ultra's cascades drew every relief cell 1-4x more (realCity.js:74) | (a) SHADOW_CONFIG: M 1 cascade 1024 to 160 m; H 2 x 2048 to 600 m; U 4 x 2048 to 2 km | **M done**; H, U settings set, not looked at |
+| shadow filter | - / PCF / PCFSoft / PCFSoft | main.js:155 | - | (a) View shadow type PCF; PCSS or DPCF for H+ (stock) | PCF |
+| casters | - / vehicle, crew, near trees, airport shell / + towns, city, landmarks, bridges, road poles, debris / + terrain | world.js:1299, realBuildings.js:337, realCity.js:1883, roads.js:402, destruction.js:36 | Ultra's 0.9-1.1 M tree triangles in the cascades (#574: near trees cast the plain model) | (a) cast flags by layer (quality.js CASTERS, `ctx.drawable({ cast })`, DRAW_SHADOWS) | vehicle, crew, near trees; airport shell not yet |
+| receivers | - / ground, roads, everything lit / + trees, grass | flora.js:874, :1535 | - | (c) `_sh` twins (one header template, one macro) | ground families, roads, streets, paths, inst_std_low; not the vehicle, trees, walls |
+| post: bloom, grade (vignette, saturation, contrast, flare, grain) | - / on / on / on | post.js:270, :15-106 | - | (a) Filament bloom, ColorGrading, vignette: needs post-processing on, so the outputs must write linear HDR (a `_hdr` twin like `_sh`) and Filament's ACES take over | **not done** |
+| AA | canvas MSAA / FXAA-lite / SMAA / SMAA | main.js:121, :153, post.js:47 | MSAA 7-22 ms a frame, SMAA ~1 ms (M1 Pro, main.js:1926) | (a) the canvas MSAA New has at every tier (Smooth edges); Filament FXAA / TAA with post-processing later | canvas MSAA (better edges than Classic's Medium FXAA-lite) |
+| SSAO, sun shafts, film split-tone | - / - / - / on | post.js:117-192, :293 | AO 14 samples half-res | (a) Filament SSAO; (d) shafts and film (no stock pass; a custom post material later if wanted) | not done |
+| heat shimmer, CAS sharpen | - / on / on / on | main.js:1730, :1932 | - | (d) | not done |
+| pixel ratio cap | 1 / 1.25 / 1.25 / 1.25 | main.js:149 | 2x was 2.4x slower than 1.25x | (b) the game's canvas size, shared | follows the tier |
+| anisotropy | 2 / max / max / max | aniso.js:5 | - | (b) layers' samplers by tier | follows (8-16 above Low) |
+| reflection environment (PMREM) | envLite / PMREM / PMREM / PMREM | world.js:1073 | cube reads ~7% of a tablet frame (shaders.js:43) | (d) for now: envLite at every tier (leanLook); (a) Filament IBL only with lit materials | envLite |
+| lean vs full materials (terrain, buildings, roads, water, clouds, sky, trees, glass) | lean / full / full / full | terrainTex.js:34, buildings.js:558, roadSurface.js:58, world.js:760, :857, :1360 | walls ~half the tablet's pixel time (buildings.js:558) | (d) by the owner's direction: higher tiers add models, not heavier shaders; New draws the lean programs at every tier | lean at every tier |
+| building interiors | - / on / on / on | buildings.js:576 | - | (d) (the lean facade's lit-rooms model) | none |
+| building atlas cellPx | 128 / 192 / 256 / 384 | buildings.js, world.js:1259, towns.js:101 | - | (b) | follows |
+| building relief levels / reach | - / 1 [450] / 2 [700, 300] / 3 [700, 450, 180] | cityBuild.js:32, realCity.js:72 | - | (b) a relief layer (not ported) | **missing** |
+| signs (billboards, wall, paint, Times Sq) | - / some / more / most | signs.js:329 | - | (b) a signs layer (not ported) | **missing** |
+| grass (ground cover) | - / R 60, 16k / R 110, 110k / R 150, 240k | flora.js:90, :1497 | - | (b) a cover layer (veg_low instanced) | **missing** |
+| terrain grid, chunks, near patch, detail grid | 180, 4, 80, [96, 4] / 220, 8, 128, [128, 3] / 420, 8, 192, [192, 2.5] / 420, 8, 256, [256, 2] | world.js:101-108, :568, :586 | Ultra bake +2 s loading | (b) shared build side | follows |
+| far field radius, far canopy | 16 tiles, 2.7 km / 22, T.far / 22 / 22 | farfield.js:21, flora.js:44 | - | (b) | follows |
+| town buildings view, chunks, rails | 4.5 km, 1 km / 8 km, 2 km / 14 km / 15 km | realBuildings.js:35, :805 | - | (b) | follows |
+| city low-building radius, tall levels, roof furniture | 900, [5, 3, 1.8] km, 1.3 km / 1.6, [8, 5, 3], 2.4 / 2.4, [14, 8, 5], 4 / 2.6, [15, 9, 5.5], 4.5 | realCity.js:39-68 | - | (b) the core's distance levels take them (LOD_CONFIG) | follows |
+| roads drawn, kerbs, bridge girders and railings, NYC bridge detail | 4 km, 0.5 km, -, 0 / 6, 0.8, girders, 1 / 9, 1.2, +railings, 2 / 12, 1.5, posts 2.4 m, 3 | roads.js:699, :721, :201, bridgeDetail.js:23 | - | (b) | follows (bridge detail tiers not checked) |
+| trees: candidates, far, model detail, hand-off, impostor budget, views | 450, 12 km, q0, 150 m, 60k, 4 / 1000, 13 km, q1 (twigs), 190 m, 120k, 6 / 2000, 16 km, q2, 270 m, 350k, 8 / 2800, 19 km, q3, 380 m, 600k, 8 | flora.js:84-89 | - | (b) Flora's numbers, the lean impostor forms | follows (near models since this PR) |
+| crowd reach, density | 120 m, .22 / 160, .35 / 320, .65 / 460, 1 | crowd.js:36 | - | (b) | follows |
+| cars: wanted, draw distance, LOD distances | 70, 1.2 km, [35, 150] / 140, 1.8 km, [50, 220] / 240, 3 km, [70, 320] / H, [110, 450] | vehicles.js:69-187 | traffic atlas full ~70 MB | (b) | follows |
+| boats, destruction, tunnel flow lines | 2.5 km, 110 chunks, 7x4 / 4 km, 240, 9x5 / 6 km, 480, 11x6 / 8 km, 720, 13x7 | marina.js:31, destruction.js:35, tunnelFlow.js:24 | - | (b) | follows |
+| clouds, cirrus | 0.45, - / 0.65, on / 1, on / 1, on | world.js:1360, :987 | - | (b) | follows (cirrus: not checked) |
+| hangar: shadows, floor normal map, props, mirror floor, shafts, dust | baked sun / 1024 + key 512, normal map / 2048 + 1024, 'hi' set, mirror 0.28x, shafts / 4096 + 2048, mirror 0.36x, + dust | hangarEnv.js:723-1082 | Low frames 67-78 ms on the tablet (main.js:2010) | (a) the hangar view's own sun light (SHADOW_CONFIG per view: not built), mirror an offscreen view (C2f); (d) dust | the Low hangar (its baked floor shadow) at every tier |
+| satellite imagery, hex tiling | 2048 / 2048 / 4096 / 4096; hex H+ | realworld.js:211, terrainTex.js:33 | hex: 3x the texture reads | (b) imagery; (d) hex | imagery follows |
+
+**Cost** (M1 Pro, Chrome, 1280 x 720, the poses of the contact sheets, NYC noon, paused; CPU = Chrome's main-thread
+task time per page frame under CPU throttle 4x over 5 s: compare ratios; machine load 17-27, so +-15%):
+
+| | New Low | New Medium | Classic Medium |
+|---|---|---|---|
+| draws / triangles, from the air | 577 / 2.69 M | 663-771 / 4.1-4.9 M | 441-526 / 1.9-2.5 M |
+| draws / triangles, the chase (runway) | 401 / 2.05 M | 567-600 / 3.1-3.7 M | 405-489 / 2.0-2.2 M |
+| shadow pass: casters / triangles | - | 29-39 / 34-46 k (one cascade) | (not counted) |
+| shadow map memory | 0 | 2 MiB (1024 x 1024 DEPTH16, estimate) | 1024 x 1024 |
+| programs warmed at the loading screen (outputs) | 76 (76) | 85 (76): the twins replace their originals, + 9 depth programs of the casters | (three's program pool) |
+| GL programs linked in the flight | 90 | 111-116 | 269 |
+| CPU ms a frame, from the air / street / chase | 12.9 / 16.8 / 11.0 | 15.8 / 19.3 / 14.1 | 21.5 / 29.1 / 24.8 |
+| the switch: Medium with shadows on / off (`Layers.setShadows`), CPU ms from the air, street, chase, airport (load 18-28) | | 13.3 / 15.4 / 13.1 / 12.9 on, 14.7 / 14.6 / 14.7 / 13.2 off: no measurable CPU cost; GPU not measured | |
+| in-play first draws (the ledger) | 0 | 0 at the start's time of day; NYC Medium noon, islands noon | - |
+
+The ledger counted 1-4 first draws when the sheets' tool moved the time of day to 22 h inside a flight (the night
+outputs are warmed by the start's facts): the same before and after this change, at Low and Medium alike (a tool's
+artefact, not a flight's). The hangar job's Medium step (tools/test/jobs/hangar_new.js `medium`) flies Medium with the
+switch off and on again and its ledger check covers it.
+
+**Low unchanged:** at Low no twin is loaded and no shadow record is sent; the warm-up is the same 76 programs (NYC) / 60
+(islands); the GL programs linked are the same (90); the pictures New-vs-New (main against this branch, NYC Low noon,
+four poses) differ no more than main against itself (air 0.000 / 0.002, street 0.000 / 0.547, airport 0.280 / 0.245,
+chase 4.6 / 5.8 MAD: the runway's grain is random per start). The Low `.filamat` files changed only in matc's recorded
+command line (CONVENTIONS.md "Shadows above Low").
+
+**What Medium still lacks against Classic** (looked at on the sheets below): bloom and the grade (Classic's Medium
+glow round the sun and lights, its contrast); building relief and signs; grass; the reflection environment's sheen on
+water and glass; shadows on the vehicle itself, the trees and the airport's white markings; the hangar's real-time
+shadows. Every one is in the table's last column.
+
+**The plan for High and Ultra, in steps** (each a run-time switch wired to the tier, Low untouched):
+
+1. Casters for High: the city's and towns' buildings, bridges, poles, debris (CASTERS by layer id: no layer change);
+   2 cascades of 2048 to 600 m; trees, walls and the vehicle as receivers (`_sh` twins of `veg_low`, `octimp_low*`,
+   `facade_lean`, the vehicle family once its owner lands it: three lines each). Measure the shadow pass's triangles.
+2. Post-processing as a switch: `_hdr` twins (as `_sh`) that end in linear radiance instead of `finishColor`, and the
+   view's post-processing on with Filament's ACES, bloom (M+) and FXAA (M) / TAA (H+); fog then per vertex as now,
+   applied before Filament's tone mapping (check the look). Measure the wasm and the post passes.
+3. Content: the relief, signs and grass layers (instanced; the build sides exist), then High's numbers come through.
+4. Ultra: 4 cascades, SSAO (Filament's), terrain casting; the hangar's mirror floor (an offscreen view) and shafts.
+5. Dynamic quality (#584): the switches (`Layers.setShadows`, post, densities) driven by measured frame time.
 
 ## Open faults (for someone to fix)
 

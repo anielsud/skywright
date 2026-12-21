@@ -20,11 +20,18 @@
    warmed: it is behind the loading screen. After it, a pair's first draw without a warm draw before it is a stall in
    play: counted, and listed with its frame (sg_warm_info). Deterministic: a drawable counts when it is shown in a drawn
    frame, whether or not Filament's frustum culling then drops it, so the count does not depend on where the camera
-   looked. */
+   looked.
+
+   Shadows (#642 Medium, shadows.inl): while the sun's shadow map is on, a shown drawable of a shadow-multiplier
+   material draws its shadowed program (SG_WARM_SHADOW) instead of its plain one, and a caster's material draws its
+   depth program in the shadow pass too (SG_WARM_CASTER, _SKINNED): each a pair of its own here. A warm item that
+   cannot be drawn in the state the core is in (a shadow or caster item while shadows are off; a shadow-multiplier
+   material's plain item while they are on) is skipped and not marked. Off (Low): exactly the pairs above. */
 
 static_assert(sizeof(SgMaterialWarm) == 8 && sizeof(SgWarmItem) == 8 && sizeof(SgLoadPhase) == 4, "warm records");
 
 struct WarmLive { uint32_t material; uint8_t variant; Entity e; };
+constexpr uint32_t WARM_ALL = SG_WARM_PLAIN | SG_WARM_SKINNED | SG_WARM_SHADOW | SG_WARM_CASTER | SG_WARM_CASTER_SKINNED;
 struct WarmState {
     bool loading = true;
     uint32_t perFrame = 4;
@@ -32,13 +39,13 @@ struct WarmState {
     std::vector<WarmLive> live;                      /* in the scene for the frame being drawn */
     VertexBuffer* vb = nullptr; IndexBuffer* ib = nullptr; Texture* t2 = nullptr; Texture* tArr = nullptr;
     std::vector<MaterialInstance*> mis;              /* by material id: the warm draws' instance */
-    std::vector<uint8_t> mark;                       /* by material id: bits 0-1 warmed (plain, skinned), 4-5 drawn */
+    std::vector<uint16_t> mark;                      /* by material id: bits 0-4 warmed (SgWarmVariant bits), 8-12 drawn */
     uint32_t drawn = 0, skipped = 0, pairs = 0, inLoading = 0, unwarmed = 0;
     std::vector<uint32_t> list;                      /* un-warmed first draws: material, variant, frame (at most 3 * 4096) */
 };
 WarmState gWarm;
 
-uint8_t& warmMark(uint32_t material) {
+uint16_t& warmMark(uint32_t material) {
     if (material >= gWarm.mark.size()) gWarm.mark.resize(std::max<size_t>(material + 1, gWarm.mark.size() * 2), 0);
     return gWarm.mark[material];
 }
@@ -106,12 +113,14 @@ int opMaterialWarm(const uint8_t* p, uint32_t size) {
     for (uint32_t i = 0; i < h.count; i++) {
         SgWarmItem it; memcpy(&it, p + sizeof h + 8 * i, 8);
         if (!C->materials.get(it.material)) { bad = fail(SG_E_DEAD, it.material, "MATERIAL_WARM: material %u not live", it.material); continue; }
-        if (!it.variants || (it.variants & ~3u)) { bad = fail(SG_E_VALUE, it.material, "MATERIAL_WARM: variants 0x%x (SG_WARM_PLAIN | SG_WARM_SKINNED)", it.variants); continue; }
+        if (!it.variants || (it.variants & ~WARM_ALL)) { bad = fail(SG_E_VALUE, it.material, "MATERIAL_WARM: variants 0x%x (SgWarmVariant bits)", it.variants); continue; }
+        if ((it.variants & SG_WARM_SHADOW) && !C->materials.get(it.material)->m->hasShadowMultiplier()) {
+            bad = fail(SG_E_VALUE, it.material, "MATERIAL_WARM: material %u has no shadow multiplier (SG_WARM_SHADOW)", it.material); it.variants &= ~uint32_t(SG_WARM_SHADOW); }
         /* (a material built with variantFilter: [ skinning, ... ] has no SKN program: a skinned draw of it is a Filament
            abort, so a skinned warm of it is refused here) */
-        if ((it.variants & SG_WARM_SKINNED) && !(uint32_t(C->materials.get(it.material)->m->getSupportedVariants()) & uint32_t(UserVariantFilterBit::SKINNING))) {
-            bad = fail(SG_E_VALUE, it.material, "MATERIAL_WARM: material %u has no skinning variant (variantFilter)", it.material); it.variants &= ~uint32_t(SG_WARM_SKINNED); }
-        for (uint32_t v = 1; v <= 2; v <<= 1) if (it.variants & v) gWarm.queue.push_back({ it.material, v });
+        if ((it.variants & (SG_WARM_SKINNED | SG_WARM_CASTER_SKINNED)) && !(uint32_t(C->materials.get(it.material)->m->getSupportedVariants()) & uint32_t(UserVariantFilterBit::SKINNING))) {
+            bad = fail(SG_E_VALUE, it.material, "MATERIAL_WARM: material %u has no skinning variant (variantFilter)", it.material); it.variants &= ~uint32_t(SG_WARM_SKINNED | SG_WARM_CASTER_SKINNED); }
+        for (uint32_t v = 1; v <= SG_WARM_CASTER_SKINNED; v <<= 1) if (it.variants & v) gWarm.queue.push_back({ it.material, v });
     }
     return bad ? bad : SG_OK;
 }
@@ -131,14 +140,16 @@ void warmBefore() {
     while (gWarm.head < gWarm.queue.size() && gWarm.live.size() < gWarm.perFrame) {
         SgWarmItem it = gWarm.queue[gWarm.head++];
         Mat* m = C->materials.get(it.material);
-        uint8_t& mk = warmMark(it.material);
-        if (!m || (mk & (it.variants | (it.variants << 4)))) { gWarm.skipped++; continue; } /* (gone, or warmed / drawn already) */
+        uint16_t& mk = warmMark(it.material);
+        if (!m || (mk & (it.variants | (it.variants << 8)))) { gWarm.skipped++; continue; } /* (gone, or warmed / drawn already) */
+        { const bool sh = shadowOn(), mul = m->m->hasShadowMultiplier(); /* (#642 Medium: only what this state can draw) */
+          if ((it.variants >= SG_WARM_SHADOW && !sh) || (it.variants == SG_WARM_PLAIN && mul && sh)) { gWarm.skipped++; continue; } }
         MaterialInstance* mi = warmInstance(it.material, *m); if (!mi) continue;
         Entity e = EntityManager::get().create();
         RenderableManager::Builder b(1);
         b.boundingBox(Box{ float3(0), float3(1) }).material(0, mi).geometry(0, RenderableManager::PrimitiveType::TRIANGLES, gWarm.vb, gWarm.ib, 0, 3)
-         .layerMask(0xFF, 1).culling(false).castShadows(false).receiveShadows(false).channel(0).priority(0);
-        if (it.variants == SG_WARM_SKINNED) b.skinning(1, bone);
+         .layerMask(0xFF, 1).culling(false).castShadows(it.variants >= SG_WARM_CASTER).receiveShadows(it.variants == SG_WARM_SHADOW).channel(0).priority(0);
+        if (it.variants == SG_WARM_SKINNED || it.variants == SG_WARM_CASTER_SKINNED) b.skinning(1, bone);
         b.build(E, e);
         C->scene->addEntity(e);
         gWarm.live.push_back({ it.material, uint8_t(it.variants), e });
@@ -155,20 +166,30 @@ void warmAfter(bool rendered) {
         C->scene->remove(w.e); E.getRenderableManager().destroy(w.e); EntityManager::get().destroy(w.e);
     }
     gWarm.live.clear();
+    const bool sh = shadowOn(); auto& rm = E.getRenderableManager();
     for (uint32_t id : C->liveDrawables) {
         Drawable& d = C->drawables.v[id];
         if (!d.shown() || !d.count || !instancesDrawn(d)) continue;
-        const uint8_t v = skinIsSkinned(id) ? SG_WARM_SKINNED : SG_WARM_PLAIN;
-        if (d.seenMi == d.mi && d.seenVariant == v) continue;
-        d.seenMi = d.mi; d.seenVariant = v;
-        Mi* mi = C->mis.get(d.mi); if (!mi) continue;
-        uint8_t& mk = warmMark(mi->material);
-        if (mk & (v << 4)) continue;
-        mk |= uint8_t(v << 4); gWarm.pairs++;
-        if (gWarm.loading) { mk |= v; gWarm.inLoading++; }
-        else if (!(mk & v)) {
-            gWarm.unwarmed++;
-            if (gWarm.list.size() < 3 * 4096) { gWarm.list.push_back(mi->material); gWarm.list.push_back(v); gWarm.list.push_back(C->stats.frame); }
+        const bool skinned = skinIsSkinned(id);
+        uint8_t v = skinned ? SG_WARM_SKINNED : SG_WARM_PLAIN, c = 0;
+        Mi* mi = nullptr;
+        if (sh && (mi = C->mis.get(d.mi))) { /* (#642 Medium: the shadowed program instead of the plain one; a caster's depth program too. Off: as before) */
+            if (!skinned && shadowReceiverMaterial(*mi)) v = SG_WARM_SHADOW;
+            if (rm.isShadowCaster(rm.getInstance(d.e))) c = skinned ? SG_WARM_CASTER_SKINNED : SG_WARM_CASTER;
+        }
+        if (d.seenMi == d.mi && d.seenVariant == (v | c)) continue;
+        d.seenMi = d.mi; d.seenVariant = uint8_t(v | c);
+        if (!mi) mi = C->mis.get(d.mi);
+        if (!mi) continue;
+        uint16_t& mk = warmMark(mi->material);
+        for (uint8_t k : { v, c }) {
+            if (!k || (mk & (k << 8))) continue;
+            mk |= uint16_t(k << 8); gWarm.pairs++;
+            if (gWarm.loading) { mk |= k; gWarm.inLoading++; }
+            else if (!(mk & k)) {
+                gWarm.unwarmed++;
+                if (gWarm.list.size() < 3 * 4096) { gWarm.list.push_back(mi->material); gWarm.list.push_back(k); gWarm.list.push_back(C->stats.frame); }
+            }
         }
     }
 }
@@ -193,9 +214,9 @@ uint32_t warmInfo(uint32_t* out, uint32_t cap) {
 }
 
 /* the ledger's marks by material id (bits 0-1 warmed plain / skinned, 4-5 drawn plain / skinned), for the report of
-   what was warmed and never drawn */
+   what was warmed and never drawn (the shadow pairs are not in this byte: sg_warm_info counts them) */
 uint32_t warmMarks(uint8_t* out, uint32_t cap) {
     const uint32_t n = (uint32_t)std::min<size_t>(gWarm.mark.size(), cap);
-    if (out && n) memcpy(out, gWarm.mark.data(), n);
+    if (out) for (uint32_t i = 0; i < n; i++) { const uint16_t m = gWarm.mark[i]; out[i] = uint8_t((m & 3) | (((m >> 8) & 3) << 4)); } /* (the byte layout of before: plain / skinned) */
     return n;
 }

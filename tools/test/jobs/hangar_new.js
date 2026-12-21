@@ -111,3 +111,33 @@ async function tunnel(fails) {
     for (let k = 0; k < 300 && (s.tunnel || document.getElementById('tunnel-ui')); k++) await frames(1);
   }
 }
+
+// #642 Medium: a flight at Medium in New mode (the first tier above Low): its layers made, none failed; the sun's shadow
+// map on (src/gfx/quality.js), casters in it, the ground drawn by its shadow twins; the run-time switch off and on again
+// (Layers.setShadows: the core's SHADOW_CONFIG, the other state's programs warm-drawn in the frame it takes effect); then
+// back to the tier it was. The job's ledger check after it covers this flight and both toggles.
+export async function medium(loc = 'islands') {
+  const fails = [], s = S(), was = s.settings.quality, out = {};
+  try {
+    s.settings.quality = 'medium'; s.applyQuality?.();
+    Object.assign(s.flightCfg, { location: loc, online: false, mode: 'free', start: 'runway' }); s.hangar.load(s.presets[0]); s.startFlight();
+    for (let k = 0; k < 6000 && !(s.F && s.F.t > 3 && !s.F.warm); k++) await frames(1);
+    if (!(s.F && s.F.t > 3)) { fails.push('the Medium flight did not fly 3 s'); return { ok: false, fails, detail: '' }; }
+    const c = s.gfx.core, L = c.layers, rep = L.report(), st0 = c.stats;
+    for (const [k, v] of Object.entries(rep)) if (v.failed) fails.push(`layer ${k}: ${v.failed}`);
+    if (s.F.world.qName !== 'medium') fails.push(`the flight's tier is ${s.F.world.qName}`);
+    if (!st0?.shadowOn) fails.push('the shadow map is off at Medium');
+    if (!(st0?.shadowCasters > 0)) fails.push('nothing casts at Medium');
+    const twins = [...L.warmed.keys()].filter((u) => /_sh\.filamat$/.test(u)).length; if (!twins) fails.push('no shadow twin was loaded');
+    out.on = { draws: st0?.draws, casters: st0?.shadowCasters, casterTris: st0?.shadowCasterTriangles, mapBytes: st0?.shadowMapBytes, twins };
+    L.setShadows(false); await frames(6);
+    if (c.stats?.shadowOn) fails.push('Layers.setShadows(false) left the shadow map on');
+    L.setShadows(true); await frames(6);
+    if (!c.stats?.shadowOn) fails.push('Layers.setShadows(true) did not turn it back on');
+    if (c.errors.length) fails.push('core errors: ' + c.errors.slice(0, 5).map((e) => `${e.code}: ${e.message}`).join('; '));
+  } finally {
+    s.endFlight(); for (let k = 0; k < 600 && (s.F || document.getElementById('hangar-ui').style.display !== ''); k++) await frames(1);
+    s.settings.quality = was; s.applyQuality?.();
+  }
+  return { ok: !fails.length, fails, detail: `Medium ${loc}: ${JSON.stringify(out.on)}; switched off and on` };
+}

@@ -133,3 +133,6 @@ void c2MiCreated(uint32_t miId) {
         default: break;
     }
 }
+
+/* #642 Medium (shadows.inl): slot 0, the direction towards the sun */
+const float* c2SunSlot() { return C->c2->globals[0]; }

@@ -898,7 +898,7 @@ export class Flora {
       this.impW = gx * N * cs; this.impH = gy * N * cs; this.impRT = null;
       this.uVar = { value: this.vars.map((V, i) => { const bs = V.model.geo.boundingSphere; V.bR = bs.radius * 1.02; V.bC = bs.center.clone(); return new THREE.Vector4(i % gx, Math.floor(i / gx), V.bR, bs.center.y); }) };
       this.captured = false;
-      this.impSup = W.qName === 'low' ? { core: true } : null; this.impMat = this.impSolidMat = this.impFarMat = null; this.imp = coreGroup();
+      this.impSup = { core: true }; this.impMat = this.impSolidMat = this.impFarMat = null; this.imp = coreGroup(); /* (#642 Medium: the lean impostor forms (the near stars, the chunks' 4-spoke far form) at every tier: the core's are those; Classic's Medium+ quads are not ported) */
       this.impCh = new Map(); this.impBig = new Map(); this.impDirtyCh = new Set(); this.impN = 0; this.impTmp = { pos: new Float32Array(0), data: new Float32Array(0) };
       if (this.impSup) { const B = (this.nearImp = { B: this.impBuf(4096), at: null, dirty: true, n: 0 }).B; this.nearImp.meshes = [coreMesh(B.g), coreMesh(B.g)]; }
       for (const V of this.vars) V.ext = Math.abs(V.bC.y) + V.bR * 1.42;

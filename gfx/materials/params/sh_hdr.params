@@ -1,0 +1,1 @@
+variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]

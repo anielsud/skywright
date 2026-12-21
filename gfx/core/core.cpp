@@ -25,6 +25,7 @@
 #include <filament/MaterialEnums.h>
 #include <filament/SkinningBuffer.h> /* C2g, C2h */
 #include <filament/Fence.h>
+#include <filament/LightManager.h> /* #642 Medium: the sun's shadow map (shadows.inl) */
 #include <filament/Frustum.h>
 
 #include <utils/EntityManager.h>
@@ -557,6 +558,7 @@ RenderableManager::PrimitiveType primOf(uint8_t p) {
                  case SG_TRIANGLE_STRIP: return P::TRIANGLE_STRIP; default: return P::TRIANGLES; }
 }
 
+bool shadowReceiverMaterial(Mi const& mi); /* shadows.inl */
 int opDrawableCreate(const uint8_t* p, uint32_t size) {
     SgDrawableCreate h; if (size != sizeof h) return fail(SG_E_RECORD, 0, "DRAWABLE_CREATE: size"); memcpy(&h, p, sizeof h);
     Drawable* d = C->drawables.slotFor(h.id);
@@ -583,7 +585,7 @@ int opDrawableCreate(const uint8_t* p, uint32_t size) {
         .priority(h.order & 7)
         .culling((h.flags & SG_D_CULLING) != 0)
         .castShadows((h.flags & SG_D_CAST_SHADOWS) != 0)
-        .receiveShadows((h.flags & SG_D_RECEIVE_SHADOWS) != 0)
+        .receiveShadows((h.flags & SG_D_RECEIVE_SHADOWS) != 0 || shadowReceiverMaterial(*mi)) /* (#642 Medium: shadows.inl's receive rule) */
         .build(*C->engine, e);
     d->live = true; d->e = e; d->mesh = h.mesh; d->mi = h.mi; d->offset = h.offset; d->count = count;
     d->layers = h.layers ? h.layers : 1; d->order = h.order; d->visible = !(h.flags & SG_D_HIDDEN);
@@ -594,6 +596,7 @@ int opDrawableCreate(const uint8_t* p, uint32_t size) {
 }
 
 void drawBoxDrop(Drawable& d); /* drawbox.inl */
+void shadowOnSetMi(Drawable& d, Mi& mi); /* shadows.inl */
 void partsFree(Drawable& d); void partsXform(Drawable& d); void partsSetMi(Drawable& d); /* drawbox.inl: the near split's parts */
 void occOnDestroy(uint32_t id, Drawable& d); /* occlusion.inl */
 void destroyDrawable(uint32_t id, Drawable* d) {
@@ -709,6 +712,7 @@ int opDrawLayers(const uint8_t* p, uint32_t size) {
 #include "occlusion.inl" /* #642: the city's occlusion culling (OCC_*) */
 #include "citylod.inl"   /* #642: the city's distance levels (LOD_*) */
 /* ---- C2g skinning, C2h pre-warm and frame stats (own files; after the drawing features: they use instancesDrawn) ---- */
+#include "shadows.inl" /* #642 Medium: the sun's shadow map (SHADOW_CONFIG, DRAW_SHADOWS) */
 #include "skin.inl"
 #include "prewarm.inl"
 #include "warm.inl" /* #642 D1: the warm-up pass and the first-draw ledger */
@@ -776,6 +780,8 @@ int dispatch(uint16_t op, uint16_t flags, const uint8_t* p, uint32_t size) {
         case SG_OP_LOAD_PHASE: return opLoadPhase(p, size);
         case SG_OP_STATS_CONFIG: return opStatsConfig(p, size);
         case SG_OP_FRAME_POLICY: return opFramePolicy(p, size); /* G1 */
+        case SG_OP_SHADOW_CONFIG: return opShadowConfig(p, size); /* #642 Medium */
+        case SG_OP_DRAW_SHADOWS: return opDrawShadows(p, size);
         /* C2 */
         case SG_OP_TEXTURE_MIPMAPS: return opTextureMipmaps(p, size);
         case SG_OP_SAMPLER_LIMITS: return opSamplerLimits(p, size);
@@ -828,6 +834,7 @@ void countStats() {
     s.drawables = (uint32_t)C->liveDrawables.size();
     s.draws = 0; s.triangles = 0;
     for (int i = 0; i < 8; i++) { s.layerDraws[i] = 0; s.layerTriangles[i] = 0; s.layerGpuMs[i] = -1; }
+    const bool shOn = shadowOn(); uint32_t casters = 0, casterTris = 0; /* (#642 Medium: only while the sun's shadow map is on) */
     for (uint32_t id : C->liveDrawables) {
         Drawable const& d = C->drawables.v[id];
         uint8_t on = d.shown() ? (d.layers & C->viewLayers) : 0;
@@ -839,8 +846,10 @@ void countStats() {
         uint32_t tris = m.primitive == SG_TRIANGLES ? d.count / 3 : m.primitive == SG_TRIANGLE_STRIP ? (d.count >= 3 ? d.count - 2 : 0) : 0;
         tris *= copies;
         s.draws++; s.triangles += tris;
+        if (shOn) { auto& rm = C->engine->getRenderableManager(); if (rm.isShadowCaster(rm.getInstance(d.e))) { casters++; casterTris += tris; } } /* (#642 Medium) */
         for (int b = 0; b < 8; b++) if (on & (1 << b)) { s.layerDraws[b]++; s.layerTriangles[b] += tris; }
     }
+    shadowStats(s, casters, casterTris);
 }
 
 } /* namespace */
@@ -904,6 +913,7 @@ int32_t sg_destroy(void) {
     }
     warmTeardown(e);        /* #642 D1: its renderables and instances (before the materials) */
     skinTeardown(e);        /* C2g: after the drawables */
+    shadowTeardown(e);      /* #642 Medium: the sun light */
     frameStatsTeardown(e);  /* C2h: outstanding frame fences */
     occTeardown();          /* #642: the occlusion pass's state (after the drawables) */
     lodTeardown();          /* #642: the distance levels (citylod.inl) */
@@ -944,6 +954,7 @@ int32_t sg_frame(const uint8_t* packet, uint32_t bytes) {
     frameStatsCull(); /* C2h */
     C->stats.rendered = 0;
     c2BeforeFrame(); /* C2: globals texture upload */
+    shadowBeforeFrame(); /* #642 Medium: the sun's direction, while its shadow map is on */
     warmBefore(); /* #642 D1: the next warm draws into the scene */
     if (frameStatsCanRender() && framePolicyBegin()) { /* C2h: not while the context is lost; G1: beginFrame, frame_policy.inl */
         c2RenderViews(); /* C2: offscreen views, view 1, screen overlays, readbacks (was: render(C->view)) */

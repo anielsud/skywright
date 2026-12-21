@@ -90,7 +90,7 @@ material {
         ${GROUND_PARAMS},
         ${SG_GLOBALS_PARAM}
     ],
-    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+    ${SH_HDR}
 }
 
 vertex {
@@ -158,6 +158,9 @@ fragment {
 #define SG_GLOBALS 1
 #include "include/light_lambert.glsl"
 #include "include/output.glsl"
+#if SG_SHADOW
+#include "include/shadow_out.glsl"
+#endif
 #include "include/ground_real.glsl"
 #if TERRAIN_LAYOUT || LAYOUT_CUT
 #include "include/layout_cut.glsl"
@@ -307,7 +310,11 @@ fragment {
 #else
         vec3 lit = diffuse * variable_vLa.rgb + variable_vLe.rgb + materialParams.emissive;
 #endif
+#if SG_SHADOW
+        SG_FINISH(lit, variable_vFogA.rgb, variable_vFogB.rgb)
+#else
         material.baseColor = finishColor(lit, variable_vFogA.rgb, variable_vFogB.rgb);
+#endif
     }
 #else
     void material(inout MaterialInputs material) {
@@ -382,7 +389,11 @@ fragment {
         vec3 irradiance = lambertIrradiance(normal, G_LEANK.w * G_LEANSKY);
         vec3 emissive = materialParams.emissive + 0.012 * direct / max(diffuse, vec3(1e-3)) + 0.008 * RECIPROCAL_PI * vec3(dot(irradiance, vec3(0.2126, 0.7152, 0.0722)));
         vec3 lit = direct + irradiance * (RECIPROCAL_PI * diffuse) + emissive;
+#if SG_SHADOW
+        SG_FINISH(lit, variable_vFogA.rgb, variable_vFogB.rgb)
+#else
         material.baseColor = finishColor(lit, variable_vFogA.rgb, variable_vFogB.rgb);
+#endif
     }
 #endif
 }

@@ -160,6 +160,10 @@ then runs `node gfx/build/warm_manifest.mjs` and commits `assets/gfx/materials/w
   arrives. Obtained during loading, nothing stalls; obtained later, the ledger shows it. The hangar job lists it and
   fails until it declares.
 - Do not warm-draw in a layer (degenerate triangles, drawables shown for a few frames): the warm-up does it once.
+- **Above Low (#642 Medium):** nothing to declare for shadows. On a flight whose tier has the sun's shadow map
+  (`src/gfx/quality.js`), `ctx.material(name)` hands the layer `name`'s shadow twin (`<name>_sh`, warm.json `shadow`) where
+  one is baked, and Layers warms the twin's shadowed program instead; the drawables of a caster layer (quality.js
+  `CASTERS`, or `ctx.drawable({ cast: true })`) cast, and Layers warms their outputs' depth programs too. Low: none of it.
 
 ## Names
 

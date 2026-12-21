@@ -1,0 +1,25 @@
+// #642 Medium test material (shadow.html): unlit with Filament's shadow multiplier, written the way the game's `_sh`
+// outputs are (gfx/materials/include/shadow_out.glsl): the lit colour as emissive, (shadowed - lit) as the base colour,
+// which Filament multiplies by (1 - visibility). So: lit where the sun reaches, `shade` x lit in the sun's shadow, and
+// exactly the lit colour when the sun is off (no light in the scene: the base colour is dropped).
+material {
+    name : sg_test_shadow,
+    shadingModel : unlit,
+    shadowMultiplier : true,
+    blending : opaque,
+    culling : none,
+    variantFilter : [ skinning, vsm, fog, ssr, stereo ],
+    parameters : [
+        { type : float4, name : tint },
+        { type : float, name : shade }
+    ]
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec3 lit = materialParams.tint.rgb;
+        material.baseColor = vec4(lit * materialParams.shade - lit, 1.0);
+        material.emissive = vec4(lit, 0.0);
+    }
+}

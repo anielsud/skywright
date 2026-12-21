@@ -82,7 +82,7 @@ Sizes are payload bytes. `+data` means the bytes follow, padded to 4.
 | 0x0121 | MATERIAL_PARAM | `SgParamBind` (12) + name: binds a caller param id (< 256) to a declared parameter | IMPL |
 | 0x0122 | MATERIAL_COMPILE | `SgMaterialCompile` (8): material, variant bits to include (0 = all); flags bit 0 = high priority. Pre-warm (`Material::compile`), event `SG_EV_COMPILED` (section 6) | IMPL |
 | 0x0123 | MATERIAL_DESTROY | id | IMPL (`lifecycle.html`) |
-| 0x0124 | MATERIAL_WARM | `SgMaterialWarm` (8) + `SgWarmItem` (8) x count: count, warm draws a drawn frame (0 = 4); per item material, variant bits (`SG_WARM_PLAIN` 1, `SG_WARM_SKINNED` 2). The warm-up (#642 D1): section 6 "Warm-up" | IMPL (`prewarm.html?warm=1`) |
+| 0x0124 | MATERIAL_WARM | `SgMaterialWarm` (8) + `SgWarmItem` (8) x count: count, warm draws a drawn frame (0 = 4); per item material, variant bits (`SG_WARM_PLAIN` 1, `SG_WARM_SKINNED` 2; with shadows on, #642 Medium: `SG_WARM_SHADOW` 4, `SG_WARM_CASTER` 8, `SG_WARM_CASTER_SKINNED` 16). The warm-up (#642 D1): section 6 "Warm-up" | IMPL (`prewarm.html?warm=1`, `shadow.html`) |
 | 0x0125 | LOAD_PHASE | `SgLoadPhase` (4): loading phase on (1) or off (0); on from create. The first-draw ledger: section 6 "Warm-up" | IMPL (`prewarm.html?warm=1`) |
 | 0x0130 | MI_CREATE | id, material | IMPL |
 | 0x0131 | MI_PARAM | `SgMiParam` (12) + values: mi, param id, type, count | IMPL (float3/float4 exercised; the other types IMPL-U) |
@@ -130,6 +130,8 @@ Sizes are payload bytes. `+data` means the bytes follow, padded to 4.
 | 0x0242 | LOD_CELL | `SgLodCell` (168: u32 cell, flags (1 has far copies), i32 main, all, oE, reserved, f64 box[6], far centre x, z, reach, i32 off[17], pad): a cell (replaced; what it was last answered forgotten) | IMPL (`order.html`) |
 | 0x0243 | LOD_FURN | `SgLodFurn` (72: u32 furn, i32 group (-1: a low tile's), f64 box[6] about (cx, 0, cz), cx, cz): a roof furniture kind | IMPL (`order.html`) |
 | 0x0244 | LOD_DROP | u32 count + u32 furn[count]: roof furniture gone | IMPL (`order.html`) |
+| 0x021D | DRAW_SHADOWS | u32 count + count x { u32 drawable, u32 flags (`SG_D_CAST_SHADOWS` 2, or 0) }: who casts into the sun's shadow map, at run time (#642 Medium; a drawable made with `SG_D_CAST_SHADOWS` casts from the start). Receiving is the material's: section 7 "Shadows" | IMPL (`shadow.html`) |
+| 0x0250 | SHADOW_CONFIG | `SgShadowConfig` (48): flags (1 on, 2 stable cascades, 4 no LiSPSM), mapSize (a power of two 8..4096), cascades (1..4), reserved; f32 shadowFar, nearHint, farHint, constantBias, normalBias, splits[3] (a float of 0 keeps Filament's default). The sun's shadow map on / off at run time (#642 Medium): section 7 "Shadows" | IMPL (`shadow.html`) |
 | 0x0220 | GLOBALS | u32 n + n × {u32 slot, f32 v[4]}; record flags = view (0 = all views) (section 7) | IMPL |
 | 0x0230 | STATS_CONFIG | `SgStatsConfig` (4): optional stats; bit 0 = after-culling counts (off by default) | IMPL |
 | 0x0231 | FRAME_POLICY | `SgFramePolicy` (16): `mode` 2 (default) draw while fewer than `maxPending` (1..8, default 2) core frame fences are unsignalled or Filament says yes, with a time escape after `escapeMs` (0 = 250; 0..10000) doubling to 4x; 0 Filament's skipper alone; 1 draw every frame; `flags` 1 = test only, no fence seen to signal; kept across destroy/create (G1) | IMPL |
@@ -340,6 +342,14 @@ keeping every upload in wasm memory, about doubling memory use, so it is not rec
   extension hidden as on the tablet): 16 warm draws, 4 a frame, linked 16 programs in 4 frames of 10-13 ms; then the
   16 materials' first real frame (a quad of another vertex layout) took 0.3 ms and linked nothing, against 128-133 ms
   for 8 cold ones.
+  **With shadows on** (#642 Medium, `SHADOW_CONFIG`) two more kinds of program exist and the ledger keys them apart: a
+  shadow-multiplier material's drawables draw its shadowed program (`SG_WARM_SHADOW`: Filament's directional-light and
+  shadow-receiver spec key) instead of its plain one, and a caster's material its depth program in the shadow pass
+  (`SG_WARM_CASTER`, `_SKINNED`). Warm draws of these are receiving / casting renderables. An item the core's state
+  cannot draw now (a shadow or caster item while shadows are off; a shadow-multiplier material's plain item while they
+  are on) is skipped and not marked: the caller warms the other state's programs when it flips the switch
+  (`Layers.setShadows`). Off (Low) the ledger is exactly what it was. `sg_warm_marks` keeps its byte layout (plain /
+  skinned only).
 - **Render state** (`MI_STATE`, C2) maps to `MaterialInstance::setCullingMode / setDepthWrite /
   setDepthCulling / setDepthFunc / setColorWrite / setPolygonOffset / setTransparencyMode / setDoubleSided /
   setMaskThreshold`. Only the fields whose `mask` bit is set apply; the record is validated whole first, so a
@@ -580,6 +590,23 @@ keeping every upload in wasm memory, about doubling memory use, so it is not rec
   work that only feeds the drawing (coreLoop.js skips the layers' update hooks). If the kept answer is no while
   `beginFrame` said yes (only with the test flag), the frame is ended with nothing rendered. After a context restore
   under a live core nothing is drawn (its GL objects died with the context) until it is destroyed and created again.
+- **Shadows** (`SHADOW_CONFIG`, `DRAW_SHADOWS`; `gfx/core/shadows.inl`, #642 Medium). Stock Filament's directional shadow
+  map, a run-time switch. On: one Filament directional light (the sun) in scene 1 with `castShadows`, its
+  `ShadowOptions` from the record, view 1's shadowing on and PCF; its direction is global slot 0's (towards the sun,
+  negated), set before each frame only when it changed. Off (the default; Low never turns it on): the light leaves the
+  scene, view 1's shadowing goes off, nothing runs per frame but one test. **Receiving is the material's:** a drawable
+  whose material is unlit with `shadowMultiplier : true` (the `_sh` outputs, gfx/materials/CONVENTIONS.md "Shadows above
+  Low") always receives (the core sets `receiveShadows` at DRAWABLE_CREATE and DRAWABLE_SET_MI); every other material
+  ignores the light and the flag (Filament filters both out of an unlit program's key), so turning shadows on changes
+  no other program. Such a material writes its lit colour as emissive and (shadowed - lit) as its base colour, which
+  Filament multiplies by (1 - visibility): sunlit = lit, in shadow = shadowed, shadows off = lit exactly. **Casting is
+  the caller's** (`SG_D_CAST_SHADOWS` at create, `DRAW_SHADOWS` later; a near-split drawable's parts keep what it had
+  when they were made). Stats (appended to `SgStats`): `shadowOn`, `shadowMapBytes` (texels x 2 bytes x cascades: an
+  estimate of Filament's DEPTH16 maps), `shadowCasters`, `shadowCasterTriangles` (shown casters last frame, before
+  Filament's shadow culling). `shadow.html` checks it on pixels (off = lit; on = shade x lit under a caster, sunlit and
+  a plain unlit material untouched; the shadow follows slot 0; `DRAW_SHADOWS` off and on; off again = the lit picture;
+  the warm-up and ledger; refused records). Measured there (M1 Pro): `frame()` CPU p50 0.3 ms off, 0.5 ms on with 400
+  casters; the core 8.4 KB larger (wasm 1,460,461 -> 1,468,862 bytes: Filament's shadow code was already linked).
 
 ## 8. Instancing, textures, targets, skinning, points and lines (C2)
 
@@ -827,6 +854,8 @@ changes:
    is instanced quads (section 8).
 8. Per-frame records carry absolute state (bridge-safe). Creation records are ordered and reliable.
 9. Matrices are column-major. Transforms are f32, the camera f64. Projections are built by the game.
-10. Low view: no post-processing, no shadows, the canvas's own MSAA, and materials write final colour.
+10. Low view: no post-processing, no shadows, the canvas's own MSAA, and materials write final colour. Above Low
+   (#642 Medium) the sun's shadow map is a run-time switch (`SHADOW_CONFIG`), received by unlit shadow-multiplier
+   materials that still write final colour (section 7 "Shadows"); post-processing stays off.
 11. Materials compile with stock matc 1.82.0 `-a opengl -p mobile` for the web, at most 5 variables.
 12. `gfx.js` keeps no per-object state beyond id allocation and the param-name map.

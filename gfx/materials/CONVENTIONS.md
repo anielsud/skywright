@@ -25,7 +25,8 @@ families are buildings, terrain and street surfaces at Low; the table at the end
   program: ACES filmic tone mapping (`exposure`), linear to sRGB encoding, then fog (`c * T + I`).
 - `variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]` on every Low material. These are the only
   names matc 1.82 accepts. `dynamicLighting` and `directionalLighting` are rejected or ignored, and unlit has no
-  lighting variants. matc still emits the depth and picking variants, which cannot be filtered.
+  lighting variants. matc still emits the depth and picking variants, which cannot be filtered. Above Low a `_sh`
+  output keeps shadowReceiver and adds `shadowMultiplier : true` (the `${SH_HDR}` template: "Shadows above Low").
 - `flipUV : false` on every material. Filament's default flips V **before** `materialVertex` runs; the game's UVs
   are not flipped.
 - Culling, polygon offset and depth state are set per material instance by the core from the game's material
@@ -768,6 +769,56 @@ program replacement (its `programs` list is empty). Per-output templates may set
 list (`${ROAD_VARS}`), so each variant declares only the variables it uses. Do not replace a game program split with a
 run-time branch: two programs in the game means two outputs here. Fold near-copies of the same shading into one
 source with flags, and keep genuinely different shading in different sources.
+
+## Shadows above Low (#642 Medium)
+
+**Decision: the programs stay unlit and lean; the sun's shadow is Filament's own shadow map, received through stock
+Filament's shadow multiplier.** `shadowMultiplier : true` on an unlit material makes Filament multiply the base colour
+by (1 - the sun's visibility) and then add the emissive (`shaders/src/surface_shading_unlit.fs`, v1.82). So a `_sh`
+output finishes its colour as at Low and writes it twice (`include/shadow_out.glsl`, `SG_FINISH(lit, fogT, fogI)`):
+
+- `emissive` = the lit colour, finished (tone map, encode, fog) exactly as the Low output does;
+- `baseColor` = (shadowed - lit), the shadowed colour being the same light less the sun's share on an upward surface
+  (`sgSunShare()`: sun luminance x its height over that plus the sky's: hemisphere sky, ambient, lean sky fill), finished
+  the same way.
+
+Sunlit pixels get `lit`, shadowed ones `shadowed`, PCF edges a mix of the two; with the sun's shadow map off (no light
+in the scene) Filament drops the base colour and the output is the Low picture exactly. The lighting itself (per vertex
+in the lean outputs) is untouched. The shadowed colour is exact for flat ground (the sun's term is the only thing
+removed), approximate on slopes; walls do not receive at Medium.
+
+**How a `_sh` output is made:** the source gets `${SH_HDR}` in place of its `variantFilter` line (the global template
+`params/sh_hdr.params` gives every output the old line; a `_sh` output's own template gives `shadowMultiplier : true,
+variantFilter : [ skinning, vsm, fog, ssr, stereo ]`: shadowReceiver kept), `#if SG_SHADOW #include
+"include/shadow_out.glsl"` after `output.glsl`, and `SG_FINISH` under `#if SG_SHADOW` at each `material.baseColor =
+finishColor(...)`. The output in materials.json is the original's entry with `SG_SHADOW: 1`, that template and
+`"shadowOf": "<original>"`. `warm_manifest.mjs` writes the pairs into warm.json (`shadow`), and `src/gfx/layers.js`
+hands a layer the twin in place of the original on a flight whose tier has shadows (`twin()`, `src/gfx/quality.js`):
+no layer code changes. Done for the ground (terrain, layout ground, detail, rotated layout: every lean ladder output),
+the streets and roads (`road_low_*_vl`, `street_low_*` lean, the ribbons' tarmac, shoulders and pavements, paths) and
+`inst_std_low` (the airport's ground, traffic, signals). The Low outputs' shaders are unchanged: their `.filamat` files
+differ only in matc's recorded command line (`-D SG_SHADOW=0 -T SH_HDR=...`), checked by comparing the packages' text.
+
+**Programs and warm-up:** a `_sh` output has two programs the game can draw: its shadowed one (Filament's DIR | SRE spec
+key, `SG_WARM_SHADOW`) while the switch is on and its plain one while off. A caster's material draws its depth program
+in the shadow pass (`SG_WARM_CASTER`, `_SKINNED`), from the same `.filamat` (depth variants cannot be filtered). Low:
+no twin is loaded, nothing is warmed for shadows, the ledger keys are the same. Medium, NYC noon (measured): warm-up 85
+programs (76 outputs) against 75 (75) on main: the twins replace their originals one for one, `octimp_low` is drawn
+above Low now, and the casters' outputs add 9 depth programs; GL programs linked in the flight 111-116 against 89.
+
+**Options weighed (with what was tried):**
+
+| Option | Programs / warm-up | Per pixel | Per-vertex lighting | Run-time switch | Verdict |
+|---|---|---|---|---|---|
+| A. Unlit + Filament's shadow multiplier (chosen) | +1 output per receiving output (33), one program each while on; casters +1 depth program each | one PCF lookup (Filament's) + one more finish (~40 instructions) + two global reads | kept | `SHADOW_CONFIG` on / off; no material swap | `gfx/test/shadow.html` 13 checks pass on stock 1.82; in the game at NYC (contact sheets) |
+| B. Our own shadow lookup in our programs | +1 parameter and texture read in every receiving program; our own sun pass (an offscreen view) and cascade fitting | our read + our filtering | kept | ours | Filament declares the shadow map sampler only in its own shadowing variants: an unlit material cannot call `shadow()` outside them, so this means re-implementing the shadow pass. Not tried |
+| C. Filament lit materials with a custom lighting function (`customSurfaceShading`) for the big surfaces | DIR, DYN, SRE and fog spec keys per output; Filament's lit preamble | Filament's per-pixel lighting loop | lost (lighting per pixel) | Filament's | lit output is linear HDR meant for Filament's tone mapping in post-processing, against our in-material Low pipeline; more cost for the same picture. Read in the source, not tried |
+| D. Hybrid (ground, roads, vehicle receive; walls baked) | as A on the receivers | as A | kept | as A | what A is at Medium: walls do not receive (Classic's Medium buildings cast nothing either) |
+
+**Not yet:** the vehicle and crew receive nothing (their sources are another workstream's: a `_sh` vehicle output is the
+same three lines); the airport's white markings show no shadow where the plane's crosses them (their program path is
+the unlit one in `inst_std_low`, which keeps no sun to lose: to look at); High and Ultra need more cascades and casters
+(buildings) and the trees' and walls' receivers (src/gfx/STATUS.md "Medium and above").
 
 ## Converting a family
 

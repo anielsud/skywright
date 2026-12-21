@@ -287,6 +287,10 @@ class Job:
                 return {{ ok: ok && !fail.length, ms: Math.round(performance.now() - t0), fail }}; }})()""", timeout=t * 2)
             self.results.append(('renderer New: the wind tunnel opens', tn['ok'], 0))
             self.line(tn['ok'], 'renderer New: the wind tunnel opens', 0, detail=f"{tn['ms']} ms to its first frame" if tn['ok'] else '; '.join(tn['fail'])[:400] or 'still opening')
+            # (#642 Medium: a flight at Medium, the first tier above Low: shadows on, its switch off and on; the ledger below covers it)
+            md = await cdp.js("import('/tools/test/jobs/hangar_new.js').then((m) => m.medium())", timeout=t * 3)
+            self.results.append(('renderer New: a Medium flight with the sun\'s shadows', md['ok'], 0))
+            self.line(md['ok'], 'renderer New: a Medium flight with the sun\'s shadows', 0, detail=md['detail'] if md['ok'] else '; '.join(md['fails'])[:400])
             # (#642 D1, the warm-up: the core's first-draw ledger over the hangar, the flight, its effects, the hangar again and the tunnel:
             # no (material, variant) first drawn after a loading phase without a warm draw, and no layer asked for an output
             # it did not declare (OUTPUTS). Exact counts, no timing: gfx/core/warm.inl)
