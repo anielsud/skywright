@@ -93,3 +93,10 @@ effect owners hidden), 1280 x 633 canvas:
 | the building collapse 3 s on, from the avenue ~100 m off | +0.055 (343 -> 391 draws: +6 effect draws) | +0.085 (+5) |
 | the ground crash 1.4 s on, camera 25 m from the fireball (two runs) | +2.7, +2.1 (32-deep at 3-5% of pixels) | +2.8, +2.5 (32-deep at 3-4%) |
 | the supersonic boom 0.1 s on (chase camera: the rings and the condensation burst) | +0.72 (+8 draws) | +0.64 (+3) |
+- **Classic's billboards face the camera of the last `updateCamera`** (`billboard.js` `camRight` / `camUp`, set by
+  `effects.update` each frame in play). A tool that holds the flight and then moves the camera sees Classic's smoke and
+  fire edge-on (thin streaks, or nothing); New's face the camera of the frame. `readiness.py` `R.look` refreshes them
+  (#642 low finish); the airshow smoke is the same puffs in both renderers.
+- **A peer's boom needs a peer that crosses Mach 1**: `SonicFX` arms below Mach 0.95 and booms on the way through 1; a
+  peer that appears already supersonic gets the cone (band 0.86 to 1.16 round Mach 1) but no boom. `readiness.py`
+  `R.peerM` drives a peer through Mach 1 by the game's own receive path.
