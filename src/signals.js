@@ -86,7 +86,7 @@ export class Signals {
     this.lay = layout; // (the baked road layout, #294: where it's in, a pole stands KERB past its kerb, on its surface)
     this.nodes = new Map(); // node key -> { key, x, y, z, off, lanes: Map(lane -> group), heads: [{ yaw, group }], px, pz (the pole, once placed) }
     if (!city) return;
-    const into = (this.into = new LanesInto(graph.lanes)); this.graph = graph; // (as a Map of each node's arriving lanes, compact: LanesInto)
+    const into = (this.into = new LanesInto(graph.lanes)); this.graph = graph; /* (as a Map of each node's arriving lanes, compact: LanesInto) */
     for (const [key, inc] of into) {
       if (!(key >= 0)) continue; // (a junction's node, not a dead end: laneGraph.js)
       const legs = new Set([...inc, ...(graph.out.get(key) || [])].map((L) => L.piece)); if (legs.size < 4) continue; // (a crossroads: four legs, one-way or two-way)
