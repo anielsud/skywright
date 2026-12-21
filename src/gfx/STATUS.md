@@ -680,6 +680,7 @@ task time per page frame under CPU throttle 4x over 5 s: compare ratios; machine
 | programs warmed at the loading screen (outputs) | 76 (76) | 85 (76): the twins replace their originals, + 9 depth programs of the casters | (three's program pool) |
 | GL programs linked in the flight | 90 | 111-116 | 269 |
 | CPU ms a frame, from the air / street / chase | 12.9 / 16.8 / 11.0 | 15.8 / 19.3 / 14.1 | 21.5 / 29.1 / 24.8 |
+| the switch: Medium with shadows on / off (`Layers.setShadows`), CPU ms from the air, street, chase, airport (load 18-28) | | 13.3 / 15.4 / 13.1 / 12.9 on, 14.7 / 14.6 / 14.7 / 13.2 off: no measurable CPU cost; GPU not measured | |
 | in-play first draws (the ledger) | 0 | 0 at the start's time of day; NYC Medium noon, islands noon | - |
 
 The ledger counted 1-4 first draws when the sheets' tool moved the time of day to 22 h inside a flight (the night
