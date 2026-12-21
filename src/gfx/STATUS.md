@@ -1721,3 +1721,59 @@ one draw). Their delta against the baselines prices the two biggest changes on t
 
 Unverified: every tablet effect (Mac counts only); the CPU of the packs on the tablet (an upload per frame the blocks in
 view change); the Adreno's vertex reuse.
+### The city at night (#642 night city, 2026-12-20)
+
+A review at night: "NYC towers at night: New's are lighter and beige-lit, Classic's darker with warm windows". Measured with
+`tools/gfx/nightlook.py` (new): both renderers at Low, the same held poses (route 20 s = A, 0.3 s = B, 40 s; the skyline from
+the harbour; a Lauterbrunnen and a Bora Bora town view), the clock set to dusk (17.9 h, lights coming on), 22 h and 2 h (and
+noon at A and B), a fixed moon, the vehicle hidden; each frame shot twice, as drawn and with every window lamp out (uLit x y z
+held 0); the walls' pixels from Classic's ID render (the same walls and camera in New); a lit window = brighter than its
+lamps-out twin by more than 10 in luma. Unlit = the rest of the wall (its surface and dark panes). Luma sRGB 0-255; warm /
+neutral / cool by R / B over 1.45 / 1.12; contrast = median lit over median unlit.
+
+| pose, time | renderer | unlit mean (p50/p90) | lit share | lit mean | warm/neutral/cool | contrast |
+|---|---|---|---|---|---|---|
+| harbour skyline 22 h | Classic / New before / New after | 7.6 (2/23) / 11.7 (8/27) / 7.8 (3/22) | 0.249 / 0.580 / 0.267 | 44 / 32 / 45 | .39/.42/.19 / .19/.30/.51 / .46/.36/.19 | 18.5 / 4.0 / 12.9 |
+| harbour skyline 2 h | | 1.6 / 2.6 / 1.6 | 0.085 / 0.297 / 0.090 | 46 / 24 / 48 | .34/.54/.12 / .02/.48/.50 / .66/.24/.10 | 43.8 / 21.5 / 41.1 |
+| harbour skyline dusk | | 26.4 / 33.2 / 27.1 | 0.182 / 0.327 / 0.181 | 64 / 60 / 71 | .56/.35/.08 / .13/.73/.14 / .68/.26/.06 | 3.3 / 1.8 / 3.3 |
+| A 22 h | | 7.9 / 8.0 / 7.6 | 0.118 / 0.157 / 0.112 | 71 / 53 / 65 | .58/.29/.14 / .29/.36/.35 / .59/.28/.13 | 25.3 / 12.8 / 22.8 |
+| A 2 h | | 2.0 / 2.3 / 2.1 | 0.047 / 0.052 / 0.037 | 76 / 52 / 67 | .57/.29/.14 / .11/.53/.36 / .73/.17/.10 | 83.8 / 32.5 / 74.8 |
+| A dusk | | 29.7 / 30.0 / 29.1 | 0.102 / 0.110 / 0.094 | 79 / 76 / 79 | .52/.38/.10 / .14/.58/.28 / .53/.39/.08 | 3.0 / 2.7 / 3.4 |
+| B 22 h (street) | | 5.3 / 4.7 / 5.3 | 0.136 / 0.091 / 0.076 | 90 / 82 / 81 | .40/.42/.18 / .01/.45/.53 / .44/.52/.04 | 95.6 / 94.5 / 91.1 |
+| route 40 s 22 h | | 4.2 / 4.0 / 4.0 | 0.136 / 0.098 / 0.088 | 81 / 70 / 71 | .42/.45/.12 / .31/.36/.33 / .56/.31/.13 | 91.2 / 75.5 / 79.7 |
+| Lauterbrunnen 22 h | | 5.6 / 5.7 / 5.5 | 0.041 / 0.064 / 0.040 | 70 / 48 / 70 | .85/.08/.07 / .73/.08/.19 / .80/.09/.11 | 28.6 / 13.8 / 26.2 |
+| Bora Bora 22 h | | 5.6 / 5.4 / 5.4 | 0.010 / 0.016 / 0.014 | 90 / 76 / 88 | .84/.01/.15 / .75/.12/.13 / .85/.02/.13 | 74.3 / 52.4 / 66.2 |
+
+(Every pose and time, and per kind of building: the PR.) Causes, each found by direct probe:
+- **The light, beige towers: the lights averaged too early.** With the lamps out the walls are the same or darker in New at
+  every pose (no extra light on the wall surfaces: not the uDay floor, the sky / moon term, the street-lamp glow or tone
+  mapping; the earlier "Classic's walls lighter" was the landing lights' glare, now hidden). What lit them was
+  `facade_lean`'s far blend: from a third of a bay a pixel each window took the building's lit share times the lamp (`on =
+  mix(.., occ, pf)`), so a tower a few hundred metres off glowed evenly over its whole window grid (harbour: 58 % of the wall
+  "lit", the unlit mean 11.7 against 7.6, contrast 4 against 18.5). Classic averages only past 1.2 .. 4 bays a pixel
+  (`far`); the lamps now do the same (`pfo`), the masks keep their 0.3 .. 0.6 blend. The same cause made far shopfronts
+  read lit more often (#709's open question): shop pixels lit at A 0.37 -> 0.25 (Classic 0.16), the harbour 0.74 -> 0.17
+  (0.22), every shop window glowing at the share from the air. A glass lobby (SHOP3_N) is now lit 0.95 all night as
+  Classic's (it had the shops' hours).
+- **White offices:** one two-colour mix per kind, offices nearly (0.92, 0.9, 0.86). Now a 2700 K .. warm white ..
+  fluorescent ramp with three steps a unit, the kinds placed as Classic's lamp colours times its rooms' colours
+  (CONVENTIONS.md "Night"); a room's brightness 0.7 .. 1 (was 0.55 .. 1: the dim tail), offices 0.3, coated glass 0.6 of it.
+- **Not a cause:** the atlas mips (the lit mask is the vertex share plus the per-unit hash; the mips only carry the masks,
+  which match Classic's averaging), the street-lamp glow at the foot (the same height falloff and strength), the far city
+  boxes (no windows in either renderer). No atlas or per-vertex layer change was needed: the fix is in `facade_lean.mat`.
+
+Still different: at street level and close to glass towers New shows about half Classic's lit glass (B 0.077 against 0.141,
+route 40 s 0.116 against 0.246): with every office lit (uLit y 1) New's panes cover 0.63 / 0.57 of the glass against 0.72 /
+0.75 (the panes' 2-texel dark rim, `LEAN_RIM0G`, a day look too: left), the rest is which floors the two hashes light (one
+or two towers fill the view: 0.3 office share gives 0.150 against 0.181). New is a little warmer than Classic at 2 h (offices'
+warm white where Classic's rooms' palette makes some neutral). Lit windows near are a little dimmer at the median (B 91
+against 96), the same at the top (p90 105 both).
+
+Cost: `shader_size.py` fragment instructions `facade_lean` 272 -> 284, `_p` 272 -> 284, `_gf` 319 -> 331, `_cut` 285 -> 297, `_vf` 216 -> 228
+(diagnostics `_grad` 230 -> 242, `_px` 298 -> 310; `_floor` / `_win` / `_day` unchanged); reads 1 (unconditional), branches 0
+/ 0 / 2 as before; vertex +23. Tablet-pending: `serve.py --bench lean` (its rows are these outputs); no Mac timings ranked.
+Fragments a pixel (`fragcount.py`, New, A / B / route 2 s, on #714's main: its programs, then these) 1.517 / 1.238 / 1.206 ->
+1.516 / 1.238 / 1.207; city meshes 154.29 MB (4,765,362 vertices at A; 4,829,072 at B both; main's run had 1,949 more at A,
+streaming, and the run before the rebase 4,765,362 both); the atlas untouched (no `leanAtlas.js` change: its memory and bake time are as before);
+`occlusion_parity` and `lod_parity` IDENTICAL, core errors 0; no new output (warm manifest unchanged). Noon at A and B: the
+walls' pixels identical but where traffic and trees moved across them (0.1 %).
