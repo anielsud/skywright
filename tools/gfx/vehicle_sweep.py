@@ -113,6 +113,7 @@ async def main():
     ap.add_argument('--reload', action='store_true')
     ap.add_argument('--tag', default='new')
     ap.add_argument('--size', default='960x600')
+    ap.add_argument('--lean', default='', help='on|off: New draws vehicles with the lean family (vehicleLean.js LEAN.on) or today\'s programs')
     a = ap.parse_args()
     w, h = map(int, a.size.split('x'))
     if a.keep:
@@ -141,6 +142,8 @@ async def main():
         await boot(N, f'http://127.0.0.1:{http}/', 'new', 'low')
     for cdp in (C, N):
         await cdp.js(HELPERS); await cdp.js(SWEEP)
+    if a.lean:  # (#642 vehicle lean adopt: off is today's programs; a before / after pair in one warm game)
+        await N.js(f"import('/src/gfx/layers/vehicleLean.js').then((m) => {{ m.LEAN.on = {'true' if a.lean == 'on' else 'false'}; return 1; }})")
     names = [n for n in a.only.split(',') if n] or await C.js('__vs.names()')
     jp = os.path.join(a.out, 'sweep.json')
     res = json.load(open(jp)) if os.path.exists(jp) else {}

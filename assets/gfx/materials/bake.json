@@ -2560,7 +2560,7 @@
    "source": "gfx/materials/vehicle_lamp_low.mat"
   },
   "vehicle_lean_atlas": {
-   "bytes": 15799,
+   "bytes": 15948,
    "defines": {
     "LEAN_ATLAS": 1,
     "LEAN_CC": 1,
@@ -2570,11 +2570,11 @@
     "LEAN_SKIN": 0,
     "LEAN_VL": 0
    },
-   "hash": "93880aa9f5737da019233c4d6c07f64d2273ec3317b098336221ed992062cc9e",
+   "hash": "4e671d714e977f2e688ee67f11e2a16895e9dd8ab274c01e460b39b3c4e7a40c",
    "source": "gfx/materials/vehicle_lean.mat"
   },
   "vehicle_lean_cc": {
-   "bytes": 15371,
+   "bytes": 15430,
    "defines": {
     "LEAN_ATLAS": 0,
     "LEAN_CC": 1,
@@ -2584,11 +2584,11 @@
     "LEAN_SKIN": 0,
     "LEAN_VL": 0
    },
-   "hash": "02ab2d2f1b91493289fb44445e60d102a624c58700e62f77041fbbf3f4f4609b",
+   "hash": "6cf153d97f3126797e804725e24028e0b24876565b3c521ece4147dcaf321916",
    "source": "gfx/materials/vehicle_lean.mat"
   },
   "vehicle_lean_e1": {
-   "bytes": 21909,
+   "bytes": 22250,
    "defines": {
     "LEAN_ATLAS": 0,
     "LEAN_CC": 1,
@@ -2598,11 +2598,11 @@
     "LEAN_SKIN": 1,
     "LEAN_VL": 0
    },
-   "hash": "495bdf7d0adf2bde48b0c0184e64214e06787db962771b1ddb641afdbbcbd67d",
+   "hash": "ee04dbec43354c4c3f87e843c2aefd42f34c3b4d2e5f41943ceff9e8ba2b077d",
    "source": "gfx/materials/vehicle_lean.mat"
   },
   "vehicle_lean_e2": {
-   "bytes": 22078,
+   "bytes": 22419,
    "defines": {
     "LEAN_ATLAS": 0,
     "LEAN_CC": 1,
@@ -2612,11 +2612,11 @@
     "LEAN_SKIN": 1,
     "LEAN_VL": 0
    },
-   "hash": "eaccba14fcd8bb12ad5a9a642b437d8fd6fdcd2e958f5f7bf6e586e0cad64d22",
+   "hash": "8eb0e5696d5e4a5ae7cd2baa02fbc68c1d7f96543eb303d126d7d654c7f9fed8",
    "source": "gfx/materials/vehicle_lean.mat"
   },
   "vehicle_lean_e3": {
-   "bytes": 22205,
+   "bytes": 22546,
    "defines": {
     "LEAN_ATLAS": 0,
     "LEAN_CC": 1,
@@ -2626,11 +2626,11 @@
     "LEAN_SKIN": 1,
     "LEAN_VL": 0
    },
-   "hash": "16b545597f5a1de4de17d80223e258178998c85e38bbb3f52eddef3997f32784",
+   "hash": "5e90a30ba553220dd0b97484bf6c1dd014dea999ace160c19640ff30117f0f2a",
    "source": "gfx/materials/vehicle_lean.mat"
   },
   "vehicle_lean_floor": {
-   "bytes": 15083,
+   "bytes": 15162,
    "defines": {
     "LEAN_ATLAS": 0,
     "LEAN_CC": 0,
@@ -2640,25 +2640,25 @@
     "LEAN_SKIN": 0,
     "LEAN_VL": 1
    },
-   "hash": "2dd34ed0483f485aba5574b682a618012183626a9e0b8e0b38f1c4a829d3d34c",
+   "hash": "3cd77843849fd34bbaa6a68ffd8be6c4c8b1a533bd005c1d729ceca882c94f88",
    "source": "gfx/materials/vehicle_lean.mat"
   },
   "vehicle_lean_glass": {
-   "bytes": 15057,
+   "bytes": 15555,
    "defines": {
     "LEAN_ATLAS": 0,
-    "LEAN_CC": 0,
+    "LEAN_CC": 1,
     "LEAN_EDGE": 0,
     "LEAN_GLASS": 1,
     "LEAN_GRIME": 0,
     "LEAN_SKIN": 0,
     "LEAN_VL": 0
    },
-   "hash": "9f5fce1532e9d5bfe99dc4d779000fd013f60c6ae2a78288597f6f7b8eabcef9",
+   "hash": "7c5047ce49c4edaff81f79d3ac7df4856de3f42a95fcb1f85ec1f7165bba40a6",
    "source": "gfx/materials/vehicle_lean.mat"
   },
   "vehicle_lean_grime": {
-   "bytes": 17679,
+   "bytes": 17983,
    "defines": {
     "LEAN_ATLAS": 0,
     "LEAN_CC": 1,
@@ -2668,11 +2668,11 @@
     "LEAN_SKIN": 1,
     "LEAN_VL": 0
    },
-   "hash": "596dd0f69bcd91f92263d914c4fa8b8a76ff9ec7c0e4b36d1483dc68f99abd0e",
+   "hash": "fb2b6cc1be90bbe31355859dd9f8dc9e9dd409e995589beee3dee5546a83d917",
    "source": "gfx/materials/vehicle_lean.mat"
   },
   "vehicle_lean_px": {
-   "bytes": 14929,
+   "bytes": 15035,
    "defines": {
     "LEAN_ATLAS": 0,
     "LEAN_CC": 0,
@@ -2682,11 +2682,11 @@
     "LEAN_SKIN": 0,
     "LEAN_VL": 0
    },
-   "hash": "dc7e33453c62929acb50377727d627850e0e149e40309ae04f39dc87e2be34de",
+   "hash": "4654bce2ffadc154557953da7abb04ffb6a87290b4ce241f06f2a44e6d2b8850",
    "source": "gfx/materials/vehicle_lean.mat"
   },
   "vehicle_lean_skin": {
-   "bytes": 15936,
+   "bytes": 16248,
    "defines": {
     "LEAN_ATLAS": 0,
     "LEAN_CC": 1,
@@ -2696,11 +2696,11 @@
     "LEAN_SKIN": 1,
     "LEAN_VL": 0
    },
-   "hash": "2d5b943b9731a8dc61e6f3ee02e3590146b2840b53ddeae92f6127a9e477981f",
+   "hash": "38a5d77a47d6b8e6271b4b3db9d9f438606e012bf33e0684424a4639143d938f",
    "source": "gfx/materials/vehicle_lean.mat"
   },
   "vehicle_lean_vl": {
-   "bytes": 15795,
+   "bytes": 15786,
    "defines": {
     "LEAN_ATLAS": 0,
     "LEAN_CC": 1,
@@ -2710,7 +2710,7 @@
     "LEAN_SKIN": 0,
     "LEAN_VL": 1
    },
-   "hash": "42a5b0a9e1bbc914ff6101ab848d20d5d316955412d48fff51607efebadfd263",
+   "hash": "97901579e0ec8a8029b58c23ccbe7d9679cc08a165c02354f6f8441f97822bf2",
    "source": "gfx/materials/vehicle_lean.mat"
   },
   "vehicle_low": {

@@ -35,8 +35,8 @@ import { HW, HD, EAVE, RIDGE } from '../../hangarEnv.js';
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
   'env.root': ['hangar_low', 'hangar_low_floor', 'hangar_low_blend', 'hangar_sky_low', 'inst_std_low', 'inst_std_low_blend'],
-  'hangar.designGroup': ['vehicle_low', 'vehicle_low_blend', { output: 'vehicle_low_a', warm: false }, 'vehicle_low_clip', { output: 'vehicle_lamp_low', warm: false }, 'vehicle_low_l0', 'vehicle_low_l8', 'vehicle_low_blend_l0', 'vehicle_low_clip_l0', 'vehicle_low_add_l0'],
-  'hangar.stand': ['vehicle_low', 'vehicle_low_blend', { output: 'vehicle_low_a', warm: false }, 'vehicle_low_clip', { output: 'vehicle_lamp_low', warm: false }, 'vehicle_low_l0', 'vehicle_low_l8', 'vehicle_low_blend_l0', 'vehicle_low_clip_l0', 'vehicle_low_add_l0'],
+  'hangar.designGroup': ['vehicle_low', 'vehicle_low_blend', { output: 'vehicle_low_a', warm: false }, 'vehicle_low_clip', { output: 'vehicle_lamp_low', warm: false }, 'vehicle_low_l0', 'vehicle_low_l8', 'vehicle_low_blend_l0', 'vehicle_low_clip_l0', 'vehicle_low_add_l0', 'vehicle_lean_px', 'vehicle_lean_cc', 'vehicle_lean_skin', 'vehicle_lean_grime', 'vehicle_lean_e1', 'vehicle_lean_e2', 'vehicle_lean_e3', 'vehicle_lean_glass'],
+  'hangar.stand': ['vehicle_low', 'vehicle_low_blend', { output: 'vehicle_low_a', warm: false }, 'vehicle_low_clip', { output: 'vehicle_lamp_low', warm: false }, 'vehicle_low_l0', 'vehicle_low_l8', 'vehicle_low_blend_l0', 'vehicle_low_clip_l0', 'vehicle_low_add_l0', 'vehicle_lean_px', 'vehicle_lean_cc', 'vehicle_lean_skin', 'vehicle_lean_grime', 'vehicle_lean_e1', 'vehicle_lean_e2', 'vehicle_lean_e3', 'vehicle_lean_glass'],
   'hangar.overlay': ['hangar_flat_low'],
 };
 
@@ -399,7 +399,7 @@ function keyFalloff(H) {
 }
 registerLayer({
   id: VEHICLE, views: ['hangar'], order: ORDER.world, bits: BITS.world,
-  async create(ctx) { if (!ctx.hangar) throw new Error('no hangar'); await vehSetup(ctx); ctx.ac = { root: ctx.hangar.designGroup, batch: null }; },
+  async create(ctx) { if (!ctx.hangar) throw new Error('no hangar'); await vehSetup(ctx, true); ctx.ac = { root: ctx.hangar.designGroup, batch: null }; },
   update(ctx, { camera }) {
     const t0 = performance.now(), V = ctx.veh, H = ctx.hangar;
     ctx.ac.root = H.designGroup; ctx.ac.batch = H.batch || null;
@@ -411,7 +411,7 @@ registerLayer({
 });
 registerLayer({
   id: STAND, views: ['hangar'], order: ORDER.world, bits: BITS.world,
-  async create(ctx) { if (!ctx.hangar) throw new Error('no hangar'); await vehSetup(ctx); ctx.ac = null; },
+  async create(ctx) { if (!ctx.hangar) throw new Error('no hangar'); await vehSetup(ctx, true); ctx.ac = null; },
   update(ctx, { camera }) {
     const st = ctx.hangar.stand || null;
     if (ctx.ac?.root !== st) ctx.ac = st ? { root: st, batch: null } : null; /* (a new stand: a new vehicle to the vehicle layer's code, so the old one's records go) */

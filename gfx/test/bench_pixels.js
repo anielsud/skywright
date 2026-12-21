@@ -481,7 +481,7 @@ function vehAtlas(kit, gfx, S, A, N = 1024) {
 OWNED.vlean = function (S, A, kit, gfx, mi, o) {
   const U = S.uniforms, tx = S.textures, { nrm, col, lp } = vehCommon(S, A), aoT = vehMat(U, 'aoMapTransform'), uv1 = vehCommon(S, A).uv1.map(([u, v]) => [aoT[0] * u + aoT[3] * v + aoT[6], aoT[1] * u + aoT[4] * v + aoT[7]]), base = fit(U.diffuse, 3, 1), glass = !!o.glass;
   const mask = U.livMask ?? 0, rows = []; for (let l = 0; l < 24 && rows.length < 3; l++) if (mask & (1 << l)) rows.push(l); while (rows.length && rows.length < 3) rows.push(rows[rows.length - 1]);
-  const packed = rows.length ? rows[0] + 32 * rows[1] + 1024 * rows[2] : 0;
+  const packed = (rows.length ? rows[0] + 32 * rows[1] + 1024 * rows[2] : 0) + 128 * 32768; /* (k 1: vehicle_lean.mat CUSTOM2.w) */
   const attrs = [['position', 'f32x3', A.position.flat()], ['tangents', 'i16x4', nrm.map(quat).flat()], ['uv0', 'f32x2', [0, 0, 1, 0, 1, 1, 0, 1]], ['uv1', 'f32x2', uv1.flat()],
     ['custom0', 'f32x4', col.map((c) => [c[0] * base[0], c[1] * base[1], c[2] * base[2], 0]).flat()],
     ['custom1', 'f32x4', A.position.map(() => [U.roughness ?? 1, U.metalness ?? 0, U.clearcoat ?? 0, glass ? U.opacity ?? 1 : U.uGrime ?? 0]).flat()],

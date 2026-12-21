@@ -145,3 +145,25 @@ Parity pins: [`tools/test/parity_layers/vehicle.py`](../../../../tools/test/pari
   vertices. Chosen by pictures (New against New, zoomed): 1 cm with a low normal weight (9.6k triangles) smudged the tail
   stripe and lost the wing's panel lines; 6 mm with 0.05 shows nothing past the strobes' noise. The diagnostics' 'A / B
   vehicle full detail' rows time it on the tablet.
+- **The lean family in the game** (#642 vehicle lean adopt; `vehicle.js` leanKind / leanBuild / leanStep, the bake
+  [`vehicleLean.js`](../vehicleLean.js), programs `gfx/materials/vehicle_lean.mat`, CONVENTIONS.md "A cheap vehicle
+  program"). Per batch (and per mesh drawn by itself in the hangar's way), `leanKind` picks:
+  - `vehicle_lean_grime` for a panelled skin (its one panel map as AO, roughness and bump; `_skin` if its grime is 0),
+    `vehicle_lean_cc` / `_px` for a plain part with / without clearcoat, `vehicle_lean_glass` for a canopy;
+  - a liveried skin's triangles split by the bake: plain ones (one paint colour, baked per vertex) on the skin's program,
+    edge ones (a band's edge, a checker line, a flame or a decal crosses them) on `_e1` / `_e2` / `_e3` by how many of the
+    part's layers vary over them, after two levels of subdivision of their edges longer than 6 cm (position-keyed, both
+    sides of a seam split alike: no T-junction);
+  - **fallback triangles** stay on today's program from today's mesh: more than 3 varying layers, a vertex colour that is
+    not grey under an edge, or inside the cabin (a non-default cabin light or sun: the cockpit's walls and floor);
+  - **today's programs** for the rest: relief (cockpit tubs, seats, boats' decks), nav lights, sheen (the satin car and
+    bike paint: the bikes' liveried skins), maps other than the skin's panel map (instrument panels, tyres, brushed metal,
+    decal meshes), unlit materials, additive flames, clipped struts; in flight any evicted, swapped or broken-off part.
+  - In flight today's mesh and drawables are made too and hidden: the heat glow past Mach 1 (`uHeatC > 150`) switches a
+    batch back to them for as long as it lasts; the break-up pieces draw from them; `LEAN.on = false` (the diagnostics'
+    'A / B vehicle today's programs') rebuilds the vehicle on them alone.
+  - The chase view's level (#707) is classified on its own: each simplified triangle is plain or edge by its own corners,
+    so a stripe crossing a merged triangle goes per pixel there too.
+  - The hangar's batches bake after the build, a batch a frame (`leanStep`): an edit shows at once on today's programs and
+    the lean drawing takes over in the next frames. A held part only moves rows of the part table: nothing is baked again.
+  - A colour, finish or grime the bake took (`snapOf`) that changes is a rebuild (none of the stock materials animate one).

@@ -35,7 +35,7 @@ import { core } from '../mode.js';
    tunnel opens from the hangar with no loading screen: the hangar's warm-up warms the tunnel's outputs too (layers.js) */
 export const OUTPUTS = {
   'tunnel-set': ['hangar_low', 'hangar_low_blend', 'hangar_flat_low'],
-  'tunnel.model': ['vehicle_low', 'vehicle_low_blend', { output: 'vehicle_low_a', warm: false }, 'vehicle_low_clip', { output: 'vehicle_lamp_low', warm: false }, 'vehicle_low_l0', 'vehicle_low_l8', 'vehicle_low_blend_l0', 'vehicle_low_clip_l0', 'vehicle_low_add_l0'],
+  'tunnel.model': ['vehicle_low', 'vehicle_low_blend', { output: 'vehicle_low_a', warm: false }, 'vehicle_low_clip', { output: 'vehicle_lamp_low', warm: false }, 'vehicle_low_l0', 'vehicle_low_l8', 'vehicle_low_blend_l0', 'vehicle_low_clip_l0', 'vehicle_low_add_l0', 'vehicle_lean_px', 'vehicle_lean_cc', 'vehicle_lean_skin', 'vehicle_lean_grime', 'vehicle_lean_e1', 'vehicle_lean_e2', 'vehicle_lean_e3', 'vehicle_lean_glass'],
   'tunnel-flow': ['tunnel_flow_low', 'tunnel_cone_low'],
 };
 
@@ -177,7 +177,7 @@ registerLayer({
 // ---------------- tunnel.model: the vehicle on the sting ----------------
 registerLayer({
   id: MODEL, views: ['tunnel'], order: ORDER.world, bits: BITS.world,
-  async create(ctx) { if (!ctx.tunnel?.ac) throw new Error('no tunnel'); await vehSetup(ctx); ctx.opt = { on: true, sig: ctx.tunnel.ac }; },
+  async create(ctx) { if (!ctx.tunnel?.ac) throw new Error('no tunnel'); await vehSetup(ctx, true); ctx.opt = { on: true, sig: ctx.tunnel.ac }; },
   update(ctx, { camera }) {
     const t0 = performance.now(), V = ctx.veh, ac = ctx.tunnel.ac;
     if (ctx.acRef?.root !== ac.root || ctx.acRef.batch !== (ac.batch || null)) ctx.acRef = { root: ac.root, batch: ac.batch || null };
