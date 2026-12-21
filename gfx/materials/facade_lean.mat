@@ -278,7 +278,14 @@ fragment {
         /* a shop's three-bay group: its colour's hash (the game's shopH per vertex), and some groups an awning (the code's awning
            layer, vTint.b: #642 facade detail) */
         float hs = fract(sin(dot(vec2(variable_vTint.g, floor((b0 + 1.0) / 3.0)), vec2(12.9898, 78.233))) * 43758.5453);
+#if LEAN_ROOMS
+        /* (#642 Medium content: above Low, as Classic's facade program, the painted awnings only past the relief's 3D ones
+           (uProf.w: their reach squared, 0 at Medium, which has none)) */
+        highp vec3 Va = getWorldCameraPosition() - getWorldPosition();
+        gC = mix(gC, variable_vTint.b, step(variable_vTint.r, -0.5) * step(fract(hs * 7.31), 0.45) * step(materialParams.uProf.w, dot(Va, Va)));
+#else
         gC = mix(gC, variable_vTint.b, step(variable_vTint.r, -0.5) * step(fract(hs * 7.31), 0.45));
+#endif
         layer = mix(mix(gC, d2p - 1.0, isD2), d0p - 1.0, isD0);
 #endif
 #if LEAN_GRAD
