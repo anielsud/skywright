@@ -71,8 +71,30 @@ def lint_globals(path, text):
         sys.exit(f'{os.path.relpath(path, ROOT)}: declares gGlobals itself: put ${{SG_GLOBALS_PARAM}} in the parameter list instead (CONVENTIONS.md "Global slots")')
 
 
+SHADOW_TWIN_TEMPLATE = 'shadowMultiplier : true, variantFilter : [ skinning, vsm, fog, ssr, stereo ]'
+
+
+def outputs(cfg):
+    """materials.json's outputs with the shadow twins made (#642 Medium 2): an output with "shadowTwin": true also bakes
+    <name>_sh, its entry exactly (source, defines, templates) plus SG_SHADOW = 1 and the SH_HDR template that turns
+    Filament's shadow multiplier on (gfx/materials/CONVENTIONS.md "Shadows above Low"). The twin is never written out,
+    so a change to the base output's entry reaches its twin by itself. warm_manifest.mjs makes the same list."""
+    out = {}
+    for name, o in cfg['outputs'].items():
+        out[name] = o
+        if o.get('shadowTwin'):
+            t = {k: v for k, v in o.items() if k not in ('shadowTwin', 'note', 'candidate')}
+            t['defines'] = {**o.get('defines', {}), 'SG_SHADOW': 1}
+            t['templates'] = {**o.get('templates', {}), 'SH_HDR': SHADOW_TWIN_TEMPLATE}
+            t['shadowOf'] = name
+            if o.get('candidate'): t['candidate'] = o['candidate']
+            out[name + '_sh'] = t
+    return out
+
+
 def plan(cfg):
     """per output: the source, its full define set, its templates (name -> text) and the files it depends on"""
+    cfg = {**cfg, 'outputs': outputs(cfg)}
     flags_by_source = {}
     for o in cfg['outputs'].values():
         flags_by_source.setdefault(o['source'], set()).update(o.get('defines', {}))

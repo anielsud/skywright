@@ -26,6 +26,9 @@
 #include <filament/SkinningBuffer.h> /* C2g, C2h */
 #include <filament/Fence.h>
 #include <filament/LightManager.h> /* #642 Medium: the sun's shadow map (shadows.inl) */
+#include <filament/ColorGrading.h> /* #642 Medium 2: post-processing (post.inl) */
+#include <filament/ToneMapper.h>
+#include <filament/ColorSpace.h>
 #include <filament/Frustum.h>
 
 #include <utils/EntityManager.h>
@@ -577,8 +580,13 @@ int opDrawableCreate(const uint8_t* p, uint32_t size) {
 
     Entity e = EntityManager::get().create();
     C->engine->getTransformManager().create(e, {}, mat4fFrom(h.xform));
+    /* (#642 Medium 2: Filament refuses an empty box on a shadow caster or receiver, even unculled (RenderableManager
+       build: "AABB can't be empty"); a shadow twin's drawable receives always, and an instanced one gets its box from
+       its instances later (instancing.inl): until then a unit box round its origin) */
+    const bool shadowy = (h.flags & (SG_D_CAST_SHADOWS | SG_D_RECEIVE_SHADOWS)) != 0 || shadowReceiverMaterial(*mi);
+    const Box box = shadowy && m->aabb.isEmpty() ? Box{ float3(0.0f), float3(0.5f) } : m->aabb;
     RenderableManager::Builder(1)
-        .boundingBox(m->aabb)
+        .boundingBox(box)
         .material(0, mi->mi)
         .geometry(0, primOf(m->primitive), m->vb, m->ib, h.offset, count)
         .layerMask(0xFF, (h.flags & SG_D_HIDDEN) ? 0 : (h.layers ? h.layers : 1))
@@ -714,6 +722,7 @@ int opDrawLayers(const uint8_t* p, uint32_t size) {
 #include "citylod.inl"   /* #642: the city's distance levels (LOD_*) */
 /* ---- C2g skinning, C2h pre-warm and frame stats (own files; after the drawing features: they use instancesDrawn) ---- */
 #include "shadows.inl" /* #642 Medium: the sun's shadow map (SHADOW_CONFIG, DRAW_SHADOWS) */
+#include "post.inl"    /* #642 Medium 2: post-processing (POST_CONFIG) */
 #include "skin.inl"
 #include "prewarm.inl"
 #include "warm.inl" /* #642 D1: the warm-up pass and the first-draw ledger */
@@ -784,6 +793,7 @@ int dispatch(uint16_t op, uint16_t flags, const uint8_t* p, uint32_t size) {
         case SG_OP_FRAME_POLICY: return opFramePolicy(p, size); /* G1 */
         case SG_OP_SHADOW_CONFIG: return opShadowConfig(p, size); /* #642 Medium */
         case SG_OP_DRAW_SHADOWS: return opDrawShadows(p, size);
+        case SG_OP_POST_CONFIG: return opPostConfig(p, size); /* #642 Medium 2 */
         /* C2 */
         case SG_OP_TEXTURE_MIPMAPS: return opTextureMipmaps(p, size);
         case SG_OP_SAMPLER_LIMITS: return opSamplerLimits(p, size);
@@ -852,6 +862,7 @@ void countStats() {
         for (int b = 0; b < 8; b++) if (on & (1 << b)) { s.layerDraws[b]++; s.layerTriangles[b] += tris; }
     }
     shadowStats(s, casters, casterTris);
+    postStats(s);
 }
 
 } /* namespace */
@@ -916,6 +927,7 @@ int32_t sg_destroy(void) {
     warmTeardown(e);        /* #642 D1: its renderables and instances (before the materials) */
     skinTeardown(e);        /* C2g: after the drawables */
     shadowTeardown(e);      /* #642 Medium: the sun light */
+    postTeardown(e);        /* #642 Medium 2: the colour grading */
     frameStatsTeardown(e);  /* C2h: outstanding frame fences */
     occTeardown();          /* #642: the occlusion pass's state (after the drawables) */
     lodTeardown();          /* #642: the distance levels (citylod.inl) */

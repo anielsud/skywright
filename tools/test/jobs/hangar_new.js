@@ -116,6 +116,9 @@ async function tunnel(fails) {
 // map on (src/gfx/quality.js), casters in it, the ground drawn by its shadow twins; the run-time switch off and on again
 // (Layers.setShadows: the core's SHADOW_CONFIG, the other state's programs warm-drawn in the frame it takes effect); then
 // back to the tier it was. The job's ledger check after it covers this flight and both toggles.
+// #642 Medium 2: post-processing on at Medium (quality.js POST: Layers.setPost off and on, the core's POST_CONFIG); the
+// vehicle, facade and tree receivers' twins loaded (the player's vehicle drawn by a vehicle_lean *_sh twin); both
+// switches toggled together too; the ledger check after the job covers every state.
 export async function medium(loc = 'islands') {
   const fails = [], s = S(), was = s.settings.quality, out = {};
   try {
@@ -129,7 +132,16 @@ export async function medium(loc = 'islands') {
     if (!st0?.shadowOn) fails.push('the shadow map is off at Medium');
     if (!(st0?.shadowCasters > 0)) fails.push('nothing casts at Medium');
     const twins = [...L.warmed.keys()].filter((u) => /_sh\.filamat$/.test(u)).length; if (!twins) fails.push('no shadow twin was loaded');
-    out.on = { draws: st0?.draws, casters: st0?.shadowCasters, casterTris: st0?.shadowCasterTriangles, mapBytes: st0?.shadowMapBytes, twins };
+    if (!st0?.postOn) fails.push('post-processing is off at Medium');
+    const vehTwin = [...L.warmed.keys()].some((u) => /vehicle_lean_[a-z0-9]+_sh\.filamat$/.test(u)); if (!vehTwin) fails.push('no vehicle shadow twin was loaded');
+    out.on = { draws: st0?.draws, casters: st0?.shadowCasters, casterTris: st0?.shadowCasterTriangles, mapBytes: st0?.shadowMapBytes, twins, vehTwin, post: st0?.postOn, postBytes: st0?.postTargetBytes };
+    L.setPost(false); await frames(6);
+    if (c.stats?.postOn) fails.push('Layers.setPost(false) left post-processing on');
+    L.setPost(true); await frames(6);
+    if (!c.stats?.postOn) fails.push('Layers.setPost(true) did not turn it back on');
+    L.setPost(false); L.setShadows(false); await frames(6);
+    L.setShadows(true); L.setPost(true); await frames(6);
+    if (!c.stats?.postOn || !c.stats?.shadowOn) fails.push('both switches off and on together did not end on');
     L.setShadows(false); await frames(6);
     if (c.stats?.shadowOn) fails.push('Layers.setShadows(false) left the shadow map on');
     L.setShadows(true); await frames(6);
@@ -139,5 +151,5 @@ export async function medium(loc = 'islands') {
     s.endFlight(); for (let k = 0; k < 600 && (s.F || document.getElementById('hangar-ui').style.display !== ''); k++) await frames(1);
     s.settings.quality = was; s.applyQuality?.();
   }
-  return { ok: !fails.length, fails, detail: `Medium ${loc}: ${JSON.stringify(out.on)}; switched off and on` };
+  return { ok: !fails.length, fails, detail: `Medium ${loc}: ${JSON.stringify(out.on)}; shadows, post and both switched off and on` };
 }

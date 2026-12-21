@@ -5,26 +5,35 @@
    sun's visibility) and then adds the emissive. So the lit colour, finished as at Low (tone map, encode, fog), goes in
    the emissive, and (shadowed - lit) in the base colour:
      sunlit (visibility 1)  lit
-     in shadow (0)          shadowed: the same light less the sun's share on an upward surface, finished the same way
+     in shadow (0)          shadowed: the same light less the sun's, finished the same way
      sun off (no light)     lit: Filament drops the base colour, exactly the Low picture
-   The sun's share is the frame's: sun luminance x its height over the sun plus the sky's (hemisphere sky, ambient and
-   the lean sky fill: what an upward normal gets), so a shadow is as dark as the sun is strong, and vanishes at night
-   with the sun's colour. One more finishColor a pixel (about 40 instructions) and two globals' reads; no texture read
+   The shadowed light is the lit one times sgShadeKeep(): per colour channel, what a surface keeps without the sun of
+   all the light the lean programs give it: (ambient + hemisphere sky) / (sun + ambient + hemisphere sky + the lean sky
+   fill), for an upward normal (the ground) or the surface's own (sgShadeKeepN: walls, the vehicle). The lean sky fill
+   (the Low look's stand-in for Classic's reflection environment) is left out of the shadowed light, so a shadow is as
+   dark and as blue as Classic's Medium draws it (three's shadow takes the sun away and leaves the hemisphere's sky):
+   measured on the chase pose at low sun (#642 Medium 2), Classic's shadow keeps 0.12 / 0.36 / 0.61 of the lit runway's
+   display colour (r, g, b), #713's scalar share 0.75 grey. At night the sun's colour is the moon's (world.js) and the
+   shadow fades with it. One more finishColor a pixel (about 40 instructions) and a few globals' reads; no texture read
    of ours (Filament's own: the shadow map, one PCF lookup).
 
-   Needs: output.glsl (finishColor), globals.glsl. Use SG_FINISH(lit, fogT, fogI) for `material.baseColor =
-   finishColor(lit, fogT, fogI)`. */
+   Needs: output.glsl (finishColor), globals.glsl. SG_FINISH(lit, fogT, fogI) for `material.baseColor =
+   finishColor(lit, fogT, fogI)`; SG_FINISH_S(lit, shadowed, fogT, fogI) where the output works the shadowed light out
+   itself (light it adds that the sun does not give, emission and reflections, kept in shadow). */
 
-highp float sgSunShare() {
-    const vec3 Y = vec3(0.2126, 0.7152, 0.0722);
-    highp float sun = max(G_SUNDIR.y, 0.0) * dot(G_SUNCOLOR, Y);
-    highp float sky = dot(G_AMBIENT + G_HEMISKY + G_LEANK.w * G_LEANSKY, Y);
-    return sun / max(sun + sky, 1e-4);
+highp vec3 sgShadeKeepN(vec3 n, vec3 fill) {
+    highp vec3 sky = max(G_AMBIENT + mix(G_HEMIGROUND, G_HEMISKY, 0.5 * dot(n, G_HEMIDIR) + 0.5), vec3(0.0));
+    highp vec3 sun = clamp(dot(n, G_SUNDIR), 0.0, 1.0) * G_SUNCOLOR;
+    return sky / max(sun + sky + fill, vec3(1e-4));
 }
+highp vec3 sgShadeKeep() { return sgShadeKeepN(vec3(0.0, 1.0, 0.0), G_LEANK.w * G_LEANSKY); }
+
+#define SG_FINISH_S(LIT, SH, FT, FI) { \
+    vec4 sgL = finishColor((LIT), FT, FI); \
+    vec4 sgS = finishColor((SH), FT, FI); \
+    material.baseColor = vec4(sgS.rgb - sgL.rgb, 1.0); \
+    material.emissive = vec4(sgL.rgb, 0.0); }
 
 #define SG_FINISH(LIT, FT, FI) { \
     highp vec3 sgLit = (LIT); \
-    vec4 sgL = finishColor(sgLit, FT, FI); \
-    vec4 sgS = finishColor(sgLit * (1.0 - sgSunShare()), FT, FI); \
-    material.baseColor = vec4(sgS.rgb - sgL.rgb, 1.0); \
-    material.emissive = vec4(sgL.rgb, 0.0); }
+    SG_FINISH_S(sgLit, sgLit * sgShadeKeep(), FT, FI) }

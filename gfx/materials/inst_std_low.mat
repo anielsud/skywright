@@ -142,8 +142,10 @@ fragment {
         material.baseColor = vec4(o * dc.a, dc.a);
 #else
 #if SG_SHADOW
-        { /* (#642 Medium, include/shadow_out.glsl: lit as emissive, (shadowed - lit) as the base colour; an unlit (basic) material keeps no sun to lose) */
-            float k = fl.x > 0.5 ? sgSunShare() : 0.0; vec3 cS = c * (1.0 - k);
+        { /* (#642 Medium, include/shadow_out.glsl: lit as emissive, (shadowed - lit) as the base colour. A basic material that is
+               tone mapped (the airport's white markings, painted things: Classic's Medium draws them lit, and they take its
+               shadow) loses the sun as the ground does; one that is not (lamps, glows) keeps its colour) */
+            vec3 k = (fl.x > 0.5 || fl2.x > 0.5) ? sgShadeKeep() : vec3(1.0); vec3 cS = c * k;
             vec3 eS = fl2.x > 0.5 ? srgbEncode(acesFilmic(cS)) : srgbEncode(max(cS, vec3(0.0)));
             material.baseColor = vec4((eS - e) * variable_vFogA.rgb, dc.a); material.emissive = vec4(o, 0.0); }
 #else

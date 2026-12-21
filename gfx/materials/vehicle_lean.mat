@@ -71,7 +71,7 @@ material {
         { type : float4, name : coat, precision : high },
         ${SG_GLOBALS_PARAM}
     ],
-    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+    ${SH_HDR}
 }
 
 vertex {
@@ -123,6 +123,9 @@ fragment {
     precision highp float;
     precision highp int;
 #include "include/output.glsl"
+#if SG_SHADOW
+#include "include/shadow_out.glsl"
+#endif
 #if !LEAN_VL
 #include "include/vehicle_lean.glsl"
 #endif
@@ -272,6 +275,10 @@ fragment {
         float ga = mix(variable_vMat.w, 0.9, fres);
         vec3 pre = srgbEncode(acesFilmic(albedo * A * ga + S));
         material.baseColor = vec4(mix(pre, pre * fogT + fogI, ga), ga);
+#elif SG_SHADOW && !LEAN_VL
+        /* (#642 Medium 2: the sun's shadow on the vehicle, its own wings' on the fuselage and others' on it: the paint's light
+           less the sun's for the surface's normal; its lamps and glowing livery kept) */
+        SG_FINISH_S(lit, (albedo * A + S) * sgShadeKeepN(N, vec3(0.0)) + materialParams.emissive + glow, fogT, fogI)
 #else
         material.baseColor = finishColor(lit, fogT, fogI);
 #endif

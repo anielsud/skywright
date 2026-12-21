@@ -778,26 +778,58 @@ by (1 - the sun's visibility) and then add the emissive (`shaders/src/surface_sh
 output finishes its colour as at Low and writes it twice (`include/shadow_out.glsl`, `SG_FINISH(lit, fogT, fogI)`):
 
 - `emissive` = the lit colour, finished (tone map, encode, fog) exactly as the Low output does;
-- `baseColor` = (shadowed - lit), the shadowed colour being the same light less the sun's share on an upward surface
-  (`sgSunShare()`: sun luminance x its height over that plus the sky's: hemisphere sky, ambient, lean sky fill), finished
-  the same way.
+- `baseColor` = (shadowed - lit), the shadowed colour finished the same way. For the ground the shadowed light is the
+  lit one x `sgShadeKeep()`, per colour channel: what an upward surface keeps without the sun of the light the lean
+  programs give it, (ambient + hemisphere sky) / (sun x its height + ambient + hemisphere sky + the lean sky fill).
+  The lean sky fill (the Low look's stand-in for Classic's reflection environment) is not kept in shadow: Classic's
+  Medium shadow takes the sun away and leaves the hemisphere's sky, so it is dark and blue. Measured on the chase pose
+  at low sun (#642 Medium 2): Classic's shadow keeps 0.12 / 0.36 / 0.61 of the lit runway's display colour (r, g,
+  b); #713's first rule (a grey scalar share that kept the fill) kept 0.75 of it, a faint grey shadow; this rule
+  draws it as dark and as blue as Classic's (the contact sheets). An output that knows its own light better says so
+  with `SG_FINISH_S(lit, shadowed, fogT, fogI)`: walls and the vehicle use `sgShadeKeepN(normal, fill)` (the sun on
+  their own normal), the trees drop their direct and through-the-leaves terms exactly, the facade keeps its windows'
+  sky and lit rooms, the vehicle its lamps and glowing livery.
 
 Sunlit pixels get `lit`, shadowed ones `shadowed`, PCF edges a mix of the two; with the sun's shadow map off (no light
 in the scene) Filament drops the base colour and the output is the Low picture exactly. The lighting itself (per vertex
-in the lean outputs) is untouched. The shadowed colour is exact for flat ground (the sun's term is the only thing
-removed), approximate on slopes; walls do not receive at Medium.
+in the lean outputs) is untouched. The shadowed colour is exact for flat ground (the sun's term and the fill removed),
+approximate on slopes (the ground's keep is for an upward normal).
 
 **How a `_sh` output is made:** the source gets `${SH_HDR}` in place of its `variantFilter` line (the global template
 `params/sh_hdr.params` gives every output the old line; a `_sh` output's own template gives `shadowMultiplier : true,
 variantFilter : [ skinning, vsm, fog, ssr, stereo ]`: shadowReceiver kept), `#if SG_SHADOW #include
 "include/shadow_out.glsl"` after `output.glsl`, and `SG_FINISH` under `#if SG_SHADOW` at each `material.baseColor =
-finishColor(...)`. The output in materials.json is the original's entry with `SG_SHADOW: 1`, that template and
-`"shadowOf": "<original>"`. `warm_manifest.mjs` writes the pairs into warm.json (`shadow`), and `src/gfx/layers.js`
+finishColor(...)`. **The twin is made, not written (#642 Medium 2):** the original's entry in materials.json says
+`"shadowTwin": true`, and `gfx/build/materials.py` `outputs()` (and `warm_manifest.mjs` the same way) makes
+`<original>_sh` from it: the same source, defines and templates plus `SG_SHADOW: 1`, the `SH_HDR` template above and
+`"shadowOf": "<original>"`. A change to the original's entry (a define, a template) reaches its twin by itself, and a
+change to the source's shading reaches it through the source; only the finishing line under `#if SG_SHADOW` is the
+twin's own (keep it next to the original's `finishColor`). `warm_manifest.mjs` writes the pairs into warm.json (`shadow`), and `src/gfx/layers.js`
 hands a layer the twin in place of the original on a flight whose tier has shadows (`twin()`, `src/gfx/quality.js`):
 no layer code changes. Done for the ground (terrain, layout ground, detail, rotated layout: every lean ladder output),
-the streets and roads (`road_low_*_vl`, `street_low_*` lean, the ribbons' tarmac, shoulders and pavements, paths) and
-`inst_std_low` (the airport's ground, traffic, signals). The Low outputs' shaders are unchanged: their `.filamat` files
-differ only in matc's recorded command line (`-D SG_SHADOW=0 -T SH_HDR=...`), checked by comparing the packages' text.
+the streets and roads (`road_low_*_vl`, `street_low_*` lean, the ribbons' tarmac, shoulders and pavements, paths),
+`inst_std_low` (the airport's ground, traffic, signals; its basic tone-mapped things, the white markings among them,
+lose the sun as the ground does, the not-tone-mapped lamps and glows keep their colour), and since #642 Medium 2 the
+facade (`facade_lean`, `_cut`, `_gf`), the vehicle (`vehicle_lean_px`, `_cc`, `_skin`, `_grime`, `_e1`-`_e3`: the paint
+bake and the edge programs unchanged, only their finish; the wings' shadow on the fuselage and other things' on the
+vehicle) and the trees' near models (`veg_low`, `veg_low_rock`). Not the vehicle's glass (blended: Filament's multiplier
+scales the emissive by alpha) or the per-vertex bench outputs. The Low outputs' shaders are unchanged: their `.filamat`
+files differ only in matc's recorded command line (`-D SG_SHADOW=0 -T SH_HDR=...`); checked by comparing matc's GLSL
+(`materials.py --glsl`) of HEAD and the branch for every non-twin output whose sources changed: 92 the same up to matc's
+own numbering of temporaries and the order it writes variants in (it compiles them in parallel; #642 Medium 2).
+
+**An empty bounding box:** Filament refuses one on a caster or a receiver, culled or not (RenderableManager build:
+"AABB can't be empty"). A twin's drawable always receives, so the core gives a drawable made with an empty box (an
+instanced one before its instances' bounds, the near split's parts) a unit box round its origin (INTERFACE.md
+"Shadows"). Found when the facade, vehicle and tree twins first drew in NYC: the core died on the first flight.
+
+**The night (#642 Medium 2):** the shadow pass is off while the sun's (at night the moon's: world.js) light is too weak
+to leave a visible shadow: its irradiance on an upward surface (luminance x intensity x height) under 0.05 (noon about
+2.7; a bright moon 0.2-0.4, a new moon 0.015; src/gfx/quality.js NIGHT_SUN, with hysteresis). The twins then draw their
+plain programs (the Low picture), as with the switch off. A bright moon still casts, as Classic's Medium moonlight
+does. The rule is absolute, not the sun's share of the light: at night the sky is darker still, so a share keeps the
+pass on, and the ground's lit colour then includes the street lamps' light, which a twin's shadowed colour (lit x
+keep) would take away under the shadow: a known approximation while a bright moon casts.
 
 **Programs and warm-up:** a `_sh` output has two programs the game can draw: its shadowed one (Filament's DIR | SRE spec
 key, `SG_WARM_SHADOW`) while the switch is on and its plain one while off. A caster's material draws its depth program
@@ -815,10 +847,38 @@ above Low now, and the casters' outputs add 9 depth programs; GL programs linked
 | C. Filament lit materials with a custom lighting function (`customSurfaceShading`) for the big surfaces | DIR, DYN, SRE and fog spec keys per output; Filament's lit preamble | Filament's per-pixel lighting loop | lost (lighting per pixel) | Filament's | lit output is linear HDR meant for Filament's tone mapping in post-processing, against our in-material Low pipeline; more cost for the same picture. Read in the source, not tried |
 | D. Hybrid (ground, roads, vehicle receive; walls baked) | as A on the receivers | as A | kept | as A | what A is at Medium: walls do not receive (Classic's Medium buildings cast nothing either) |
 
-**Not yet:** the vehicle and crew receive nothing (their sources are another workstream's: a `_sh` vehicle output is the
-same three lines); the airport's white markings show no shadow where the plane's crosses them (their program path is
-the unlit one in `inst_std_low`, which keeps no sun to lose: to look at); High and Ultra need more cascades and casters
-(buildings) and the trees' and walls' receivers (src/gfx/STATUS.md "Medium and above").
+**Not yet:** the crew receives nothing (`crew_low`, its own source); the impostor trees (`octimp_low*`) receive nothing
+(far beyond the 160 m cascade at Medium); High's building shadows read too dark in a street fully in shadow against
+Classic's High at the same pose (src/gfx/STATUS.md "Medium and above"), so the fill's share kept in shadow wants
+looking at for High before its casters ship.
+
+## Post-processing above Low (#642 Medium 2)
+
+**Decision: no twins.** The owned programs finish their colour themselves (tone map, sRGB, fog: `include/output.glsl`)
+and keep doing so with post-processing on; Filament's stock chain (bloom, colour grading with the vignette, FXAA) is set
+up to take that display colour as it is (gfx/core/post.inl, INTERFACE.md "Post-processing"): a plain scale as the tone
+mapper, a linear output, a 64-cell LUT and a custom LUT that undoes the scale and applies the game's grade in display
+space (Classic's post.js grade: saturation, contrast, warmth; the numbers main.js's post.look sets by the time of day).
+Within 5 / 255 of the materials' own colour with no grade (`gfx/test/post.html`). So turning post on adds no program, no
+variant and no warm-up entry; Low has it off and sends nothing.
+
+**Options weighed:**
+
+| Option | Programs / warm-up | Look | Verdict |
+|---|---|---|---|
+| A. Display colour through a pass-through chain (chosen) | none | Classic's grade, vignette and FXAA exactly in kind (all of them are display-space effects in Classic); bloom cannot threshold (no value over 1) | done |
+| B. `_hdr` twins ending in linear radiance, Filament's ACES | +1 output per output (every owned output: about 80 at Medium), the fog applied after encoding has no linear equivalent (it would need ACES inverted per pixel, or a different fog look) | Filament's ACES is not three's fit: the picture changes | rejected |
+| C. A per-tier define (`SG_POST`) writing linear | programs differ by tier: Medium's warm-up would not be Low's, a run-time switch impossible (the materials would be the tier's) | as B | rejected |
+| D. HDR only for the glowing outputs (sun disk, lamps, glows): a twin writing their highlights over 1 | +1 output for each of the few (6-8), drawn above Low | Classic's bloom (it blooms what is over 4 before its tone mapping) | the plan, not done: bloom stays off until then (quality.js POST) |
+
+**Bloom as it is:** Filament's threshold (over 1.0) blooms nothing the owned outputs write; without the threshold it
+blooms the whole picture and lifts it (it weighs the original by 1 - strength / levels and adds strength x the blur:
+`post.html`): so it is off at every tier for now.
+
+**FXAA, not MSAA:** with post on, Filament draws view 1 into its own buffer, which the canvas's MSAA (Smooth edges)
+does not reach: FXAA (Filament's) with Smooth edges on, as Classic's Medium has FXAA-lite. Filament's own MSAA on its
+buffer (View multisampling) is the High option, not tried.
+
 
 ## Converting a family
 

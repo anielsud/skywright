@@ -17,6 +17,7 @@ export const OP = {
   OCC_CONFIG: 0x0217, OCC_BOXES: 0x0218, OCC_DRAW: 0x0219, OCC_LIVE: 0x021a, OCC_DEAD: 0x021b, /* #642: occlusion culling (occlusion.inl) */
   DRAW_PARTS: 0x021c, /* #642 near split: a ranked drawable's parts (drawbox.inl) */
   DRAW_SHADOWS: 0x021d, SHADOW_CONFIG: 0x0250, /* #642 Medium: who casts; the sun's shadow map (shadows.inl) */
+  POST_CONFIG: 0x0251, /* #642 Medium 2: view 1's post-processing (post.inl) */
   LOD_CONFIG: 0x0240, LOD_GROUP: 0x0241, LOD_CELL: 0x0242, LOD_FURN: 0x0243, LOD_DROP: 0x0244, /* #642: the city's distance levels (citylod.inl) */
   GLOBALS: 0x0220, STATS_CONFIG: 0x0230, FRAME_POLICY: 0x0231,
   /* C2: textures, targets, views, readback */
@@ -390,6 +391,15 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
       P.begin(OP.SHADOW_CONFIG).u32((on ? 1 : 0) | (stable ? 2 : 0) | (lispsm ? 0 : 4)).u32(mapSize).u32(cascades).u32(0)
         .f32(far).f32(nearHint).f32(farHint).f32(constantBias).f32(normalBias).f32s(splits, 3).end();
     },
+    /* #642 Medium 2: view 1's post-processing, at run time: on with { fxaa, bloom: { strength, threshold, add, resolution,
+       levels } | null, grade: { saturation, contrast, warmth } (display space, Classic's post.js grade; 1, 1, 0 = none),
+       vignette: { midPoint, roundness, feather } | null, lutSize }, or off. The owned materials do not change: the chain
+       takes their display colour as it is (gfx/core/post.inl). INTERFACE.md POST_CONFIG */
+    post(on, { fxaa = false, bloom = null, grade = null, vignette = null, lutSize = 0 } = {}) {
+      const b = bloom || {}, G = grade || {}, V = vignette || {};
+      P.begin(OP.POST_CONFIG).u32((on ? 1 : 0) | (fxaa ? 2 : 0) | (bloom ? 4 : 0) | (b.threshold ? 8 : 0) | (b.add ? 16 : 0)).u32(b.resolution || 0).u32(b.levels || 0).u32(lutSize)
+        .f32(b.strength ?? 0.1).f32(G.saturation ?? 1).f32(G.contrast ?? 1).f32(G.warmth ?? 0).f32(vignette ? V.midPoint ?? 0.5 : 0).f32(V.roundness ?? 0.5).f32(V.feather ?? 0.5).f32(0).end();
+    },
     /* swap a drawable's material instance (damage swaps, LOD materials) */
     setMaterial(drawable, mi) { P.begin(OP.DRAWABLE_SET_MI).u32(drawable).u32(mi).end(); },
     /* render state of a material instance; only the fields given are applied. Blending belongs to the material.
@@ -557,7 +567,7 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     ready() { return !dead && call(() => M._sg_frame_ready()) === 1; },
     stats() {
       if (dead || call(() => M._sg_stats(statsPtr)) === -1) return { ...(lastStats || {}), dead: true };
-      const u = new Uint32Array(M.HEAPU8.buffer, statsPtr, 76), f = new Float32Array(M.HEAPU8.buffer, statsPtr, 76);
+      const u = new Uint32Array(M.HEAPU8.buffer, statsPtr, 79), f = new Float32Array(M.HEAPU8.buffer, statsPtr, 79);
       const s = { frame: u[0], rendered: u[1], drawables: u[2], draws: u[3], triangles: u[4], errors: u[5], cpuMs: f[6], gpuMs: f[7],
         layerDraws: Array.from(u.subarray(8, 16)), layerTriangles: Array.from(u.subarray(16, 24)),
         /* C2h */
@@ -574,7 +584,9 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
         /* frames drawn by the policy's time escape (a fence that did not signal for escapeMs or more) */
         escaped: u[71],
         /* #642 Medium: the sun's shadow map: on, its bytes (an estimate: DEPTH16 x cascades), casters shown and their triangles */
-        shadowOn: u[72] === 1, shadowMapBytes: u[73], shadowCasters: u[74], shadowCasterTriangles: u[75], dead: false,
+        shadowOn: u[72] === 1, shadowMapBytes: u[73], shadowCasters: u[74], shadowCasterTriangles: u[75],
+        /* #642 Medium 2: post-processing: on, its colour buffer and bloom pyramid (an estimate), grading LUTs built */
+        postOn: u[76] === 1, postTargetBytes: u[77], postLutBuilds: u[78], dead: false,
         heapBytes: M.HEAPU8.buffer.byteLength /* (#642 cull2: the core's wasm heap, its CPU-side copies (instance blocks' records) included) */ };
       return (lastStats = s);
     },

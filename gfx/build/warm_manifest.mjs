@@ -47,7 +47,9 @@ export function outputsLiteral(text) {
 /* every output's facts from materials.json and its source: { name: { source, skinning, candidate } } */
 export function bakedOutputs() {
   const cfg = JSON.parse(readFileSync(REPO + 'gfx/materials/materials.json', 'utf8')), out = {};
-  for (const [name, o] of Object.entries(cfg.outputs)) {
+  /* (#642 Medium 2: an output with shadowTwin also bakes <name>_sh, its shadow twin: gfx/build/materials.py outputs()) */
+  const all = {}; for (const [name, o] of Object.entries(cfg.outputs)) { all[name] = o; if (o.shadowTwin) all[name + '_sh'] = { ...o, shadowOf: name }; }
+  for (const [name, o] of Object.entries(all)) {
     const src = readFileSync(REPO + 'gfx/materials/' + o.source, 'utf8').replace(/\/\/[^\n]*/g, '');
     const vf = /variantFilter\s*:\s*\[([^\]]*)\]/.exec(src);
     out[name] = { source: o.source, skinning: !(vf && /\bskinning\b/.test(vf[1])), candidate: !!o.candidate, shadowOf: o.shadowOf || null };

@@ -29,6 +29,7 @@ export async function startCore(canvas, { antialias = true, onDead = null } = {}
      stats and never drawn. Harmless once the core sets the mask at create) */
   gfx.viewLayers(0xff & ~(BITS.offscreen | BITS.offscreenHigh)); /* (every bit but the offscreen passes': layers.js BITS) */
   const loop = new CoreLoop(canvas, gfx);
+  loop.layers.antialias = !!antialias; /* (#642 Medium 2: Smooth edges: FXAA where post-processing is on, quality.js POST) */
   /* (#642 D1: the warm-up's manifest, tools/gfx/warm_manifest.mjs: without it every layer goes by the compatibility path) */
   loop.layers.manifest = await fetch(WARM_MANIFEST).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   if (!loop.layers.manifest) console.warn('render core: no warm-up manifest (assets/gfx/materials/warm.json): outputs are warmed as layers obtain them');
