@@ -111,9 +111,11 @@ export async function run(T) {
       const cov = W.coverT;
       T.check('the land cover texture, uploaded, holds no pixels', !!cov?.userData.sent && cov.image.data.length === 0, JSON.stringify({ set: !!cov?.userData.freeOnUpload, sent: !!cov?.userData.sent, bytes: cov?.image?.data?.length ?? null }));
       for (const [k, r] of [['road tiles', roads], ['moored boats', boats], ['rail beds', rails], ['street traffic batch', cars], ['parked planes batch', parked], ['stunt park', stunts]]) {
-        T.check(`${k}: some meshes set to free on upload were drawn`, r.sent > 0, JSON.stringify(r));
         T.check(`${k}: none drawn still holds its CPU arrays`, r.held === 0, JSON.stringify(r));
       }
+      /* (which kinds the sweep happens to draw depends on the view and the runner: a kind not drawn yet has nothing to free, so "some drawn" is asked of the whole, not of each kind) */
+      const all = [roads, boats, rails, cars, parked, stunts];
+      T.check('some meshes set to free on upload were drawn', all.reduce((n, r) => n + r.sent, 0) > 0, JSON.stringify(all.map((r) => r.sent)));
       const { LanesInto } = await import('../../../src/signals.js'), sig = T.F.traffic.vehicles?.signals;
       T.check('the traffic lights keep their arriving lanes in the compact index (signals.js LanesInto)', !sig?.into || sig.into instanceof LanesInto, sig?.into?.constructor.name);
       T.check('every moored boat and rail mesh is set to free', boats.set === boats.meshes && rails.set === rails.meshes, JSON.stringify({ boats, rails }));
