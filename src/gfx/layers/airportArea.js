@@ -177,7 +177,7 @@ function lodBld(ctx, o, kind) {
   return { o, mesh, d: ctx.drawable({ mesh, mi: m.mi, transform: o.matrixWorld.elements }), tris, sent: null, kind };
 }
 registerLayer({
-  id: LOD, views: ['flight'], order: ORDER.world, bits: BITS.world,
+  id: LOD, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world,
   async create(ctx) {
     const W = ctx.flight?.world, lod = W?.airportLOD; if (!lod) throw new Error('no airport');
     ctx.kit = kitFor(ctx).acquire();
@@ -197,6 +197,7 @@ registerLayer({
     // the parked planes and their stand-ins arrive with addParked (World.early): built once
     if (W.parked && L.parked !== W.parked) {
       L.parked = W.parked; const P = parkedBuild(ctx, W.parked.objects); L.items.push(...P.items); L.parkedRows = P.rows; L.tableBytes = P.bytes;
+      for (const o of W.parked.objects) ctx.letGo(o.geometry); /* (#642 keep meshes: built once for the World; the batches' arrays let go once their bounds are in, gpuFree.js coreSent) */
       const mid = W.parkedLOD?.far.children.find((o) => o.name === 'parked mid'), pfar = L.lod.far.children.find((o) => o.name === 'parked far');
       if (mid && leanOk(mid)) L.items.push(lodBld(ctx, mid, 'parkedMid')); if (pfar && leanOk(pfar)) L.items.push(lodBld(ctx, pfar, 'parkedFar'));
     }
@@ -252,7 +253,7 @@ function smallUpdate(ctx) {
 }
 // a layer of small things: pick(W) gives [[object, 'std' | 'mask' | 'veh' | 'bld'], ...]
 const small = (id, pick, order = ORDER.world) => registerLayer({
-  id, views: ['flight'], order, bits: BITS.world,
+  id, views: ['flight'], life: 'world', order, bits: BITS.world,
   async create(ctx) {
     const W = ctx.flight?.world; if (!W?.airportLOD) throw new Error('no airport');
     ctx.kit = kitFor(ctx).acquire(); ctx.white = whiteOf(ctx);

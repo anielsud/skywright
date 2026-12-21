@@ -19,7 +19,7 @@ export const OUTPUTS = {
 export const ID = 'farfield';
 
 registerLayer({
-  id: ID, views: ['flight'], order: ORDER.world, bits: BITS.world | BITS.ground,
+  id: ID, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world | BITS.ground,
   async create(ctx) {
     const far = ctx.flight?.world?.tiles?.far; if (!far) return;
     ctx.far = far; ctx.kit = kitFor(ctx).acquire(); ctx.matId = await ctx.material('farfield_low');

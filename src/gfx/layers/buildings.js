@@ -87,7 +87,7 @@ export const ID = 'world.towns.city';
 export const SUBS = { far: 'world.towns.city.far', sky: 'world.towns.city.sky', furn: 'world.towns.city.furn', farcity: 'farCity' };
 const KIND = { group: [ID], cell: [ID], low: [ID], far: [SUBS.far], fa: [SUBS.far], sky: [SUBS.sky], furn: [SUBS.furn], farcity: [SUBS.farcity] };
 const UPLOAD = 6 << 20; // (bytes of mesh data a frame at most, at least a vertex)
-const HELD = { city: null, gfx: null }; // (the city whose meshes are in the core)
+const HELD = { city: null, gfx: null }; // (the city whose meshes are in the core; #642 keep meshes: the layer itself is kept for the World, life 'world', so a next create on the same city is only a layer made again on a kept World)
 const SUB_CTX = {}; // (the sub-layers' contexts: shown or not)
 const OCC_KINDS = new Set(['group', 'fa', 'cell', 'far', 'low', 'furn']); /* (what realCity.js occlude tests: the tall groups' own far level, far sets, cells, far cells, the low tiles' cells, roof furniture) */
 
@@ -261,11 +261,11 @@ export function facHalves() {
 
 
 // the sub-layers: only their shown state (Layers.only / show); the main layer draws their records
-for (const id of Object.values(SUBS)) registerLayer({ id, views: ['flight'], order: ORDER.world, bits: BITS.world, create(ctx) { SUB_CTX[id] = ctx; }, dispose(ctx) { if (SUB_CTX[id] === ctx) delete SUB_CTX[id]; } });
+for (const id of Object.values(SUBS)) registerLayer({ id, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world, create(ctx) { SUB_CTX[id] = ctx; }, dispose(ctx) { if (SUB_CTX[id] === ctx) delete SUB_CTX[id]; } });
 const shown = (id) => (id === ID ? null : SUB_CTX[id] ? SUB_CTX[id].on : true);
 
 registerLayer({
-  id: ID, views: ['flight'], order: ORDER.world, bits: BITS.world | BITS.city,
+  id: ID, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world | BITS.city,
   async create(ctx) {
     const city = ctx.flight?.world?.towns?.city, R = city?.core; if (!R) return; // (no city, or Classic's: nothing to draw)
     // (the meshes outlive a flight while its World does: a next flight on the same World makes only its drawables again.

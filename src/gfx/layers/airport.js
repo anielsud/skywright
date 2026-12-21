@@ -45,7 +45,7 @@ export function airportParts(W) {
 }
 
 registerLayer({
-  id: GROUND, views: ['flight'], order: ORDER.world, bits: BITS.world,
+  id: GROUND, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world,
   async create(ctx) {
     const W = ctx.flight?.world; if (!W) throw new Error('no world');
     ctx.kit = kitFor(ctx).acquire(); ctx.white = whiteOf(ctx);
@@ -70,7 +70,7 @@ registerLayer({
 // (the PAPI and the rabbit are World properties, so Classic's tools name them world.papi and world.rabbit: layers of
 // their own, the rest of the airfield's lights airport.lights)
 const lightsLayer = (id, pick) => registerLayer({
-  id, views: ['flight'], order: ORDER.transparent, bits: BITS.world,
+  id, views: ['flight'], life: 'world', order: ORDER.transparent, bits: BITS.world,
   async create(ctx) {
     const W = ctx.flight?.world; if (!W) throw new Error('no world');
     ctx.kit = kitFor(ctx).acquire();

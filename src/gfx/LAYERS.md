@@ -29,7 +29,8 @@ registerLayer({
   views: ['flight'],              // or 'hangar', 'tunnel'
   order: ORDER.ground,            // default draw order for its drawables
   bits: BITS.world,               // default layer bits
-  async create(ctx) {             // once per flight; may await
+  life: 'world',                  // static scenery: kept for the World's life, not the flight's ("World-lived layers" below)
+  async create(ctx) {             // once per flight ('world': once per World); may await
     const mat = await ctx.material('terrain_low');        // <materialDir>/terrain_low.filamat, shared
     const mi = ctx.instance(mat); ctx.gfx.setParam(mi, 'tint', 'float4', [1, 1, 1, 1]);
     const mesh = ctx.mesh({ ...layout, buffers, indices, aabb });   // arrays from the build side
@@ -40,6 +41,7 @@ registerLayer({
                                            catch up from the game's state, never count on seeing every page frame */ },
   // stream(ctx, frame) { ... }   optional: every page frame, drawn or not, before update: uploads on a budget a frame
   //                              (buildings.js), so they keep their pace while the GPU is behind
+  // resume(ctx) { ... }          optional, 'world' only: taken back by the next flight on its World (ctx.flight is that flight)
   dispose(ctx) { /* only what it did not make through ctx: ctx's meshes, instances, textures and drawables are destroyed for it, users first */ },
 });
 ```
@@ -64,8 +66,40 @@ registerLayer({
 - **Lifecycle.** Layers are made when a flight starts, from `globals.flight`, which is main.js's `F`. In the hangar
   and the tunnel there is no `F`, so they are made per scene instead (in the hangar `globals.hangar`, `ctx.hangar`, is
   main.js's Hangar; it draws on demand, so its layers update only on the frames it draws). When the flight ends or the scene changes,
-  the layers are disposed. A layer whose `create` throws is marked `failed`, logged as a console error, and skipped.
-  `Layers.report()` lists every layer's state.
+  the layers are disposed, except a World-lived layer whose World is kept (below). A layer whose `create` throws is marked
+  `failed`, logged as a console error, and skipped. `Layers.report()` lists every layer's state.
+- **World-lived layers (`life: 'world'`, #642 keep meshes).** A flight restarts many times on one World (Fly again, a
+  respawn, a vehicle switch: main.js `kept`); the World (terrain, city, roads, layout, sites, flora, sky) stays, the
+  flight is built again. A layer that draws only the World's static scenery declares `life: 'world'`, and `Layers` then
+  keeps it whole, everything it made in the core included, for the World's life:
+  - at the flight's end (the World kept) it is **held** in the World's holder (`Layers.held`, by layer id): its
+    drawables hidden, nothing of it run (no `update`, no `stream`), between the flights (the hangar's frames of a restart);
+  - the next flight on that World **takes it back**: `ctx.flight` and `ctx.scene` swapped, the drawables it wants shown
+    shown again, `resume(ctx)` called if it has one (sites.js: the flight's scene looked in again). No `create`: nothing
+    is uploaded again, no drawable made again, and its streaming carries on from where it was (tiles, layout chunks,
+    city cells already in the core stay);
+  - it is **disposed** when the World is (back in the hangar, another place, `World.disposed`), or when another World's
+    flight starts.
+
+  What makes this one mechanism and not a pattern per layer is `ctx.gfx`: each layer's own view of the core's API
+  (`Layers.gxOf`, kept for the page), which remembers the visibility the layer last asked for each drawable and which
+  drawables it has. Held, a visibility it sends is only noted and a drawable it makes starts hidden; taken back, what it
+  wants shown is shown. The layer's own record of what it sent stays true, so a layer that sends only changes needs no
+  reset. The view also counts what each layer sent (`Layers.sentReport()`: bytes of mesh and texture data, meshes,
+  textures, drawables made, how often made and taken back): the hangar job's restart guard reads it. Hand `ctx.gfx` on as
+  it is; a kit takes its `.raw` (groundKit.js: one kit per World, shared by its flights' layers).
+
+  Only for a layer that reads the World alone. One that reads the flight (`F.ac`, `F.traffic`, the effects, the crew,
+  peers, the HUD) stays per flight, as does `frame.globals` (its record of the global slots it sent: the hangar's frames
+  write the same slots) and `post.flare`. A layer that captures the flight at create must take the new one in `resume`.
+- **Letting go of the build side's arrays** (#642 keep meshes). A layer that has sent a geometry and keeps what it made
+  for as long as that geometry lives (a World-lived layer, or a flight's layer for a geometry of that flight's own) calls
+  `ctx.letGo(geometry)`: what the build side marked as nobody reads it again after upload (gpuFree.js `freeOnUpload`,
+  `freeBatchWhenBounded`) lets go of its arrays then (`coreSent`, bounds first), as three's upload does in Classic.
+  A layer still being made when its flight ends is made again by the next flight from those arrays, so `letGo` waits
+  until the layer is up. Today: the road tiles' ribbons, kerbs, bridges and tubes (roads.js, roadStructures.js), the
+  moored boats and the stunt and water parks (sites.js), the rail chunks' positions and normals (towns.js; the index is
+  kept for the layout clip), the parked planes' batches (airportArea.js), the street traffic's batch (traffic.js).
 - **Send only what the core takes.** A record the core refuses is an error event and the object is not made, so a
   layer that sends one goes on without it (and every record on that id is refused after). Keep within the limits in
   `gfx/INTERFACE.md` section 5, e.g. at most `MAX_INSTANCES` (gfx.js, 32,767) instances per set: split more over

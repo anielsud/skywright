@@ -67,7 +67,7 @@ const MIPS = SAMPLER.make({ min: 'linearMipLinear' }), NEAREST = SAMPLER.make({ 
 const levels = (w, h) => Math.floor(Math.log2(Math.max(w, h))) + 1;
 
 registerLayer({
-  id: ID, views: ['flight'], order: TREE_ORDER, bits: BITS.world,
+  id: ID, views: ['flight'], life: 'world', order: TREE_ORDER, bits: BITS.world,
   async create(ctx) {
     const world = ctx.flight?.world, fl = world?.flora, g = ctx.gfx;
     if (!fl) throw new Error('no World flora');
@@ -205,7 +205,7 @@ function cover(S, ctx, on, D, V1) {
   T.n = T.sets.reduce((t, st) => t + st.n, 0); T.tris = T.sets.reduce((t, st) => t + st.n * st.tri, 0);
 }
 /* (its sub-layer: shown or not, parity.py and the diagnostics' name; the flora layer draws it) */
-registerLayer({ id: 'world.flora.cover', views: ['flight'], order: TREE_ORDER, bits: BITS.world, create(ctx) { COVER.ctx = ctx; }, dispose(ctx) { if (COVER.ctx === ctx) COVER.ctx = null; } });
+registerLayer({ id: 'world.flora.cover', views: ['flight'], life: 'world', order: TREE_ORDER, bits: BITS.world, create(ctx) { COVER.ctx = ctx; }, dispose(ctx) { if (COVER.ctx === ctx) COVER.ctx = null; } });
 
 // ---- material instances: one per drawable (an instanced drawable needs its own); every sampler bound
 function mkMi(S, ctx, mat, kind) {
@@ -468,7 +468,7 @@ function capMatrix(ex, ey, tx, ty, R, bC) {
 
 // ---- the far canopy: a drawable per block FarCanopy has made, shown as it shows the block
 registerLayer({
-  id: CANOPY_ID, views: ['flight'], order: CANOPY_ORDER, bits: BITS.world,
+  id: CANOPY_ID, views: ['flight'], life: 'world', order: CANOPY_ORDER, bits: BITS.world,
   async create(ctx) {
     const world = ctx.flight?.world; if (!world?.flora) throw new Error('no World flora');
     ctx.canopy = { world, mat: await ctx.material('canopy_low'), mi: 0, blocks: new Map(), key: '', made: 0 };

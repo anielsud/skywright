@@ -47,7 +47,7 @@ export const OUTPUTS = {
 };
 const PQ = 16, PIECE = 125, NEAR = 250, REACH = 1000, UPLOAD = 6 << 20, MAXV = 65536, LIFT = 32; /* (PQ: position units a metre, as the city's; PIECE: a tile's size; NEAR: the core draws the tiles on their own within it (the city's NEAR_SPLIT.d); REACH: a chunk is uploaded within view + REACH; UPLOAD: bytes a frame; LIFT: a box's room up and down for relayout's moves, at most 30 m) */
 const BITS_T = BITS.world | BITS.city;
-const HELD = { T: null, gfx: null, chunks: null }; /* (the towns whose chunk meshes are in the core: they outlive a flight while its World does, as the city's; only the drawables are made per flight) */
+const HELD = { T: null, gfx: null, chunks: null }; /* (the towns whose chunk meshes are in the core: they outlive a flight while its World does, as the city's; only the drawables are made per flight; #642 keep meshes: the layer is kept for the World, life 'world', so this serves only a layer made again on a kept World) */
 const pad8 = (a, first, n) => { const o = new Uint8Array(n * 4); for (let v = 0; v < n; v++) { const i = (first + v) * 3; o[v * 4] = a[i]; o[v * 4 + 1] = a[i + 1]; o[v * 4 + 2] = a[i + 2]; o[v * 4 + 3] = 255; } return o; };
 /* one vertex buffer of the city's layout (CITY order: position, tangents, uv, colour, atl, dmg) for vertices first .. first + n - 1 of a
    chunk's three geometry, the piece's middle c */
@@ -110,7 +110,7 @@ function piecesOf(geo) {
 }
 
 registerLayer({
-  id: ID, views: ['flight'], order: ORDER.world, bits: BITS_T,
+  id: ID, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS_T,
   async create(ctx) {
     const W = ctx.flight?.world, T = W?.towns; if (!T || T.city || !T.chunkList) return; /* (a city's place: no towns of their own, the city layer's) */
     const g = ctx.gfx, cellPx = { low: 128, medium: 192, ultra: 384 }[W.qName] ?? 256, A = buildingAtlas(cellPx); if (!A.packTex) packAtlas(A);
@@ -238,7 +238,7 @@ function send(ctx, ch, k, v0, n) {
 // ---------------- the railways ----------------
 const colOf = (c) => [c.r, c.g, c.b];
 registerLayer({
-  id: RAILS, views: ['flight'], order: ORDER.world, bits: BITS.world,
+  id: RAILS, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world,
   async create(ctx) {
     const W = ctx.flight?.world, T = W?.towns; if (!T?.railMats) return;
     const g = ctx.gfx, [mS] = await Promise.all(OUTPUTS[RAILS].map((n) => ctx.material(n)));
@@ -289,6 +289,7 @@ function railItem(ctx, it) {
   const d = ctx.drawable({ mesh, mi: R.mi.get(c.m.material), transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], order: ORDER.world, layers: BITS.world, hidden: true, offset: 0, count: I.length });
   g.drawBox(d, b, { cull: true }); R.tris += nt; R.bytes += P.byteLength + N.byteLength + I.byteLength; R.fresh = true;
   Object.assign(it, { mesh, d, I, mid, n: I.length, v: false, sig: '' }); R.made = (R.made || 0) + 1;
+  ctx.letGo(geo); /* (#642 keep meshes: kept for the World; the chunk's arrays let go (gpuFree.js coreSent): its index stays here, it.I, for clip) */
 }
 /* the layout window's bits (layout/runtime.js U: layBits, layWin): a rail triangle whose middle is in a chunk it has on is left out
    (Classic discards those pixels: layout.clip); the index written again where that changes */
@@ -317,7 +318,7 @@ function clip(ctx) {
    reflection and the sun's glint on them per pixel; the drift (realBuildings.js update: the map's offset) sent while shown */
 const RVATTR = [...RATTR, { slot: 'uv0', type: 'f32x2', buffer: 2, offset: 0, stride: 8 }];
 registerLayer({
-  id: RIVER, views: ['flight'], order: ORDER.world, bits: BITS.world,
+  id: RIVER, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world,
   async create(ctx) {
     const W = ctx.flight?.world, T = W?.towns, o = T?.river; if (!o?.geometry) return;
     const g = ctx.gfx, [mS] = await Promise.all(['river_low'].map((n) => ctx.material(n))), geo = o.geometry, m = o.material, nm = m.normalMap;

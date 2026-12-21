@@ -47,7 +47,7 @@ const shown = (o, root) => { for (; o && o !== root.parent; o = o.parent) if (!o
 const detOf = (m) => { const sh = { uniforms: {}, vertexShader: '', fragmentShader: '', defines: {} }; try { m.onBeforeCompile(sh, null); } catch { /* (the hook's string replaces on empty sources) */ } return sh.uniforms.tDet?.value || null; };
 
 registerLayer({
-  id: ID, views: ['flight'], order: ORDER.world, bits: BITS.world,
+  id: ID, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world,
   async create(ctx) {
     const LY = ctx.flight?.world?.layout; if (!LY?.group || !LY.mats) throw new Error('no layout');
     const g = ctx.gfx; ctx.kit = kitFor(ctx).acquire();

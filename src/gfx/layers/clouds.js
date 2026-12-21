@@ -36,7 +36,7 @@ const c3 = (c) => [c.r, c.g, c.b], v3 = (v) => [v.x, v.y, v.z];
 const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 
 registerLayer({
-  id: ID, views: ['flight'], order: ORDER.transparent, bits: BITS.world,
+  id: ID, views: ['flight'], life: 'world', order: ORDER.transparent, bits: BITS.world,
   async create(ctx) {
     const world = ctx.flight?.world, g = ctx.gfx, cf = world?.clouds;
     if (!cf) throw new Error('no World clouds');
@@ -97,7 +97,7 @@ function ndcZ(camera, m) {
   return cz / cw;
 }
 registerLayer({
-  id: 'world.deck', views: ['flight'], order: ORDER.transparent, bits: BITS.world,
+  id: 'world.deck', views: ['flight'], life: 'world', order: ORDER.transparent, bits: BITS.world,
   async create(ctx) {
     const world = ctx.flight?.world, g = ctx.gfx;
     if (!world?.deck || !world.deck2) throw new Error('no World decks');

@@ -57,7 +57,7 @@ function ribbonMesh(g, geo) {
 const u = (U, k, d) => U?.[k]?.value ?? d;
 
 registerLayer({
-  id: ID, views: ['flight'], order: ORDER.ground, bits: LAY,
+  id: ID, views: ['flight'], life: 'world', order: ORDER.ground, bits: LAY,
   async create(ctx) {
     const W = ctx.flight?.world, G = W?.roadGroup, S = G?.userData.structs, RB = G?.userData.ribbonMats; if (!S || !RB) throw new Error('no road group ribbon materials');
     const g = ctx.gfx; ctx.kit = kitFor(ctx).acquire();
@@ -139,7 +139,8 @@ function sync(ctx, t, r) {
     if (R.SK && m.isMesh && m.material === R.RB.skirt && !m.userData?.standIn && m.geometry.attributes.position.count) { live.add(m); if (!r.items.has(m)) skirtIn(ctx, r, m); continue; }
     const kind = m.isMesh && !m.isInstancedMesh ? R.byMat.get(m.material) : null; if (!kind) continue;
     live.add(m); if (r.items.has(m)) continue;
-    const ms = ribbonMesh(g, m.geometry), mis = R.M[kind].mis, mi = mis[night && mis.length > 1 ? 1 : 0], split = walks.get(m), ds = [];
+    const ms = ribbonMesh(g, m.geometry); ctx.letGo(m.geometry); /* (#642 keep meshes: kept for the World, its arrays let go: gpuFree.js coreSent) */
+    const mis = R.M[kind].mis, mi = mis[night && mis.length > 1 ? 1 : 0], split = walks.get(m), ds = [];
     const mk = (offset, count, far) => { const d = g.createDrawable({ mesh: ms.id, mi, order: ORDER.ground + 1, layers: LAY, hidden: true, offset, count }); g.drawBox(d, ms.box, { cull: true, far: reach(S, far) }); ds.push(d); };
     /* (a pavement mesh: its slabs [0, split) within WALK_D, its kerbs after them within KERB_D, roads.js update) */
     if (split != null && split < ms.n) { mk(0, split, Math.min(S.D, R.RB.WALK_D)); mk(split, ms.n - split, Math.min(S.D, R.RB.KERB_D)); }
@@ -154,7 +155,7 @@ const SKIRT = 'terrain_low_layout';
 function skirtIn(ctx, r, m) {
   const R = ctx.R, g = ctx.gfx, geo = m.geometry, n = geo.attributes.position.count, P = f32(geo.attributes.position), ix = idxOf(geo), b = boxOfArr(P);
   const id = g.createMesh({ vertexCount: n, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }], buffers: [P], indices: ix, aabb: aabbOf(b) });
-  const out = groundPick(SKIRT, terrainNeed(R.RB.skirt.userData.U, b)); R.SK.used.add(out);
+  ctx.letGo(geo); const out = groundPick(SKIRT, terrainNeed(R.RB.skirt.userData.U, b)); R.SK.used.add(out);
   const d = g.createDrawable({ mesh: id, mi: R.SK.mis.get(out), order: ORDER.ground + 1, layers: LAY, hidden: true }); g.drawBox(d, b, { cull: true, far: reach(R.S, R.S.D) });
   r.items.set(m, { ds: [d], mesh: id, kind: 'skirt', tris: ix.length / 3, bytes: P.byteLength + ix.byteLength }); R.stats.meshes++; R.stats.draws++; R.stats.tris += ix.length / 3; R.stats.bytes += P.byteLength + ix.byteLength; R.dirty = true;
 }
@@ -166,7 +167,7 @@ export function ribbonStats(layers) { const R = layers?.live?.get(ID)?.ctx.R; re
 // airport.road: the airport's landside road (airportGround.js 'landside road': the network's tarmac, tarmacMaterial
 // without lean: its noise is the lean program's constant here), drawn as one ribbon with the same outputs
 registerLayer({
-  id: 'airport.road', views: ['flight'], order: ORDER.ground, bits: LAY,
+  id: 'airport.road', views: ['flight'], life: 'world', order: ORDER.ground, bits: LAY,
   async create(ctx) {
     const W = ctx.flight?.world, o = W?.airportGround?.meshes.find((m) => m.name === 'landside road'); ctx.R = null; if (!o?.geometry) return;
     const g = ctx.gfx; ctx.kit = kitFor(ctx).acquire();

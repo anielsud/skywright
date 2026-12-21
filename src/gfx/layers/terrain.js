@@ -63,7 +63,7 @@ function sync(ctx, kit, d, obj, on) {
 // of the family (#642 ground adopt: groundKit.js groundPick), each part drawn with the one its box and the place need
 function terrainLayer(id, pick, family, withNormal, culling = true) {
   registerLayer({
-    id, views: ['flight'], order: ORDER.ground, bits: BITS.world | BITS.ground,
+    id, views: ['flight'], life: 'world', order: ORDER.ground, bits: BITS.world | BITS.ground,
     async create(ctx) {
       const W = ctx.flight?.world, objs = W ? pick(W) : null; if (!objs?.length) return;
       const kit = (ctx.kit = kitFor(ctx).acquire()), outs = groundOutputs(family), mats = await Promise.all(outs.map((o) => ctx.material(o)));

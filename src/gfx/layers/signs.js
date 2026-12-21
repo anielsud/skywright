@@ -22,7 +22,7 @@ export const ID = 'world.towns.signs';
 const BAND = 256; /* (rows of the atlas a texture record: 2 MB) */
 
 registerLayer({
-  id: ID, views: ['flight'], order: ORDER.world, bits: BITS.world | BITS.city,
+  id: ID, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world | BITS.city,
   async create(ctx) {
     const S = ctx.flight?.world?.towns?.city?.signs; if (!S?.on) return; /* (Low, a map with no city: nothing) */
     ctx.signs = S; ctx.mat = await ctx.material('inst_std_low');

@@ -51,7 +51,7 @@ function meshOf(ctx, pos, idx, dep = null) {
 const unown = (list, id) => { const i = list.indexOf(id); if (i >= 0) list.splice(i, 1); };
 
 registerLayer({
-  id: ID, views: ['flight'], order: ORDER.water, bits: BITS.world,
+  id: ID, views: ['flight'], life: 'world', order: ORDER.water, bits: BITS.world,
   async create(ctx) {
     const world = ctx.flight?.world, g = ctx.gfx;
     if (!world?.waterMat || !world.water) throw new Error('no World water');

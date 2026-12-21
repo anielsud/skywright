@@ -27,7 +27,7 @@ const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; ret
 
 function precipLayer(id, key, output, prim, tie) {
   registerLayer({
-    id, views: ['flight'], order: ORDER.transparent, bits: BITS.world,
+    id, views: ['flight'], life: 'world', order: ORDER.transparent, bits: BITS.world,
     async create(ctx) {
       const world = ctx.flight?.world, g = ctx.gfx, o = world?.[key];
       if (!o) throw new Error('no World ' + key);
