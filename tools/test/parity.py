@@ -124,7 +124,7 @@ def classic_sides(layers):
 
 async def launch(cdp, origin, renderer, tier):
     """One game launch with this renderer: settings written for the origin first (read once at load). renderer None: nothing
-    saved for it, the default (New at Low, Classic above, #642)."""
+    saved for it, the default (New, #642)."""
     await cdp.send('Page.navigate', url=origin + '/icon.svg')
     await cdp.wait_for("document.readyState === 'complete'", 30, 'a page of the origin')
     await cdp.js(f"""(() => {{ const k = 'skywright.settings', s = JSON.parse(localStorage.getItem(k) || '{{}}');

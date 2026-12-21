@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.411.0', items: [
+    "The game now draws with its new, faster picture engine at every graphics setting, so flying is smoother.",
+  ] },
   { v: '1.410.0', items: [
     "The game now draws with its new, faster graphics engine when you play at Low quality, so flying over the city is smoother.",
     "If the new engine ever can't start on a device, the game quietly switches back to the old one so you can always fly.",

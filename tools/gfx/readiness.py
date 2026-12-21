@@ -1,18 +1,16 @@
 #!/usr/bin/env python3
-"""New against Classic over everything a player can reach (#642 default-readiness): one warm game per renderer (two
-headless Chromes side by side), the same steps run in both, and at every state a Classic | New picture pair, the page's
-console errors, and from the New page the core's error events, failed layers, programs first drawn in play (the warm-up
-ledger), the stand-in renderer's misses and the Classic owners with drawn meshes no New layer covers (the owner dump's
-rule, tools/gfx/ownerdump.py, without its render).
+"""Everything a player can reach, in the render core (#642): one warm game, a list of steps, and at every state a picture,
+the page's console errors, the core's error events, failed layers, programs first drawn in play (the warm-up ledger), the
+stand-in renderer's misses and the owners with drawn meshes no layer covers (tools/gfx/ownerdump.py's rule, without its
+render). Two runs at a time (tiers, or halves of the states with --only) are fine on the Mac.
 
   python3 tools/gfx/readiness.py --out DIR [--only name,prefix*] [--tier low] [--size 1280x720] [--root <a copy of the game>]
 
-Out: DIR/<n>_<state>.png (Classic left, New right), DIR/log.json (every state's record) and a table printed.
-The steps are STATES below: page JS run in both pages (`S` is window.__sky, `R` the helpers in HELPERS).
+Out: DIR/<n>_<state>.png , DIR/log.json (every state's record) and a table printed.
+The steps are STATES below: page JS run in the page (`S` is window.__sky, `R` the helpers in HELPERS).
 """
-import argparse, asyncio, base64, fnmatch, io, json, os, shutil, subprocess, sys, tempfile, time
+import argparse, asyncio, base64, fnmatch, json, os, shutil, subprocess, sys, tempfile, time
 import websockets
-from PIL import Image, ImageDraw
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'test'))
 from smoke import ROOT, free_port, start_server, find_chrome, CDP, Problems  # noqa: E402
@@ -233,14 +231,6 @@ class Page:
         return dict(value=val, error=err, s=round(time.time() - t0, 1), core=core, uncovered=unc, problems=self.problems.take()), base64.b64decode(shot)
 
 
-def pair(a, b, path, title):
-    ia, ib = Image.open(io.BytesIO(a)).convert('RGB'), Image.open(io.BytesIO(b)).convert('RGB')
-    w, h = ia.width + ib.width + 8, max(ia.height, ib.height) + 26
-    im = Image.new('RGB', (w, h), (30, 30, 30)); im.paste(ia, (0, 26)); im.paste(ib, (ia.width + 8, 26))
-    d = ImageDraw.Draw(im); d.text((6, 6), 'Classic  ' + title, fill=(255, 255, 255)); d.text((ia.width + 14, 6), 'New  ' + title, fill=(255, 255, 255))
-    im.save(path, optimize=True)
-
-
 async def main(a):
     os.makedirs(a.out, exist_ok=True)
     subprocess.run([sys.executable, os.path.join(ROOT, 'tools/test/parity_specs.py')], check=True, stdout=subprocess.DEVNULL)
@@ -250,7 +240,7 @@ async def main(a):
     want = a.only.split(',') if a.only else None
     try:
         pages = []
-        for name in ('classic', 'new'):
+        for name in ('new',):
             prof = tempfile.mkdtemp(prefix=f'skyrd-{name}-'); profiles.append(prof)
             proc, ws_url = chrome(a.size.replace('x', ','), prof); procs.append(proc)
             ws = await websockets.connect(ws_url, max_size=None, ping_interval=None)
@@ -259,14 +249,14 @@ async def main(a):
         print(f'booted ({a.tier})', flush=True)
         for i, st in enumerate(STATES):
             if want and not any(fnmatch.fnmatch(st['name'], w) for w in want) and not st.get('always'): continue
-            (ra, sa), (rb, sb) = await asyncio.gather(*(p.run(st) for p in pages))
-            path = os.path.join(a.out, f"{i:02d}_{st['name']}.png"); pair(sa, sb, path, st['name'])
-            rec = dict(state=st['name'], picture=path, classic=ra, new=rb); log.append(rec)
+            rb, sb = await pages[0].run(st)
+            path = os.path.join(a.out, f"{i:02d}_{st['name']}.png"); open(path, 'wb').write(sb)
+            rec = dict(state=st['name'], picture=path, new=rb); log.append(rec)
             c = rb.get('core') or {}
-            print(f"{st['name']:26} C {ra['s']:5}s {'ERR ' + ra['error'] if ra['error'] else ''} {len(ra['problems'])}p | N {rb['s']:5}s {'ERR ' + rb['error'] if rb['error'] else ''} {len(rb['problems'])}p "
-                  f"coreErr {c.get('errors')} failed {len(c.get('failed') or [])} unwarmed {c.get('unwarmed')} draws {c.get('draws')} dead {c.get('dead')} | val {json.dumps(ra['value'])[:60]} / {json.dumps(rb['value'])[:60]}", flush=True)
+            print(f"{st['name']:26} {rb['s']:5}s {'ERR ' + rb['error'] if rb['error'] else ''} {len(rb['problems'])}p "
+                  f"coreErr {c.get('errors')} failed {len(c.get('failed') or [])} unwarmed {c.get('unwarmed')} draws {c.get('draws')} dead {c.get('dead')} | val {json.dumps(rb['value'])[:60]}", flush=True)
             if rb.get('uncovered'): print('    uncovered in New: ' + '; '.join(rb['uncovered'])[:600], flush=True)
-            for p in (ra['problems'] + rb['problems'])[:4]: print('    problem: ' + p[:200], flush=True)
+            for p in rb['problems'][:4]: print('    problem: ' + p[:200], flush=True)
             json.dump(log, open(os.path.join(a.out, 'log.json'), 'w'), indent=1)
     finally:
         for p in procs: p.kill()
