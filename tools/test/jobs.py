@@ -24,7 +24,7 @@ import argparse, asyncio, base64, json, os, re, shutil, subprocess, sys, tempfil
 import websockets
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from smoke import CDP, Problems, free_port, start_server, launch_chrome  # noqa: E402
+from smoke import CDP, Problems, save_classic, free_port, start_server, launch_chrome  # noqa: E402
 
 JOBS = ['hangar', 'nyc', 'islands', 'canyon-lauterbrunnen', 'ultra']
 TAG = '\u0001T'
@@ -184,6 +184,9 @@ class Job:
 
     async def boot(self):
         cdp = self.cdp
+        # (#642: New is the default, and every job's body still reads three's renderer: Classic saved for this boot. new_renderer() below
+        # forgets it (SAVE_LOW) and boots the default)
+        await save_classic(cdp)
         await cdp.send('Page.navigate', url=self.url)
         t = 240 if self.a.ci else 90
         await cdp.wait_for(f"{S} && {S}.hangar && {S}.presets.length && !document.getElementById('splash')", t, 'the game to boot (window.__sky, splash gone)')
@@ -192,9 +195,7 @@ class Job:
             raise AssertionError('no WebGL context')
         if self.a.quality:
             await cdp.js(f'{S}.settings.quality = {json.dumps(self.a.quality)}; {S}.applyQuality(); 1')
-        # (#642: nothing is saved for the renderer or the quality, so the rule gives Classic (Auto quality), and the harness sets the
-        # tier in memory after the boot, never saved: every job's body is Classic, and says so; the default at Low is the hangar
-        # job's own steps below, which save Low)
+        # (the harness sets the tier in memory after the boot, never saved)
         got = await cdp.js(f'{S}.gfx.renderer')
         if got != 'classic':
             raise AssertionError(f'the job body means to run in Classic, the game booted in {got} (rendererChoice.js: {json.dumps(await cdp.js(S + ".gfx.choice"))})')
@@ -285,7 +286,7 @@ class Job:
             self.line(hn['ok'], 'renderer New: the hangar builds and draws', 0, detail=hn['detail'] if hn['ok'] else '; '.join(hn['fails'])[:400])
             await cdp.js(f"(() => {{ Object.assign({S}.flightCfg, {{ location: 'islands', online: false, mode: 'free', start: 'runway' }}); {S}.hangar.load({S}.presets[0]); {S}.startFlight(); return 1; }})()")
             await cdp.wait_for(f'{S}.F && {S}.F.t > 3 && !{S}.F.warm', t * 2, 'the flight to fly 3 s in New mode')
-            # (a flight is never switched: the tier changed in play, the renderer stays; the rule would say Classic at the next start)
+            # (a flight is never switched: the tier changed in play, the renderer stays)
             await cdp.js(f"{S}.settings.quality = 'high'; {S}.applyQuality(); 1")
             sw = await cdp.js(f"({{ r: {S}.gfx.renderer, f: !!{S}.F, loop: !!{S}.gfx.core.loop, dead: !!{S}.gfx.core.dead }})")
             sok = sw['r'] == 'new' and sw['f'] and sw['loop'] and not sw['dead']
@@ -405,8 +406,8 @@ class Job:
         finally:
             await cdp.send('Network.setBlockedURLs', urls=[])
         probs.take()  # (the two failed starts log their errors and a failed request, on purpose)
-        put('renderer default: Medium with nothing saved runs Classic', r['medium'] == 'classic true', r['medium'])
-        put('renderer default: nothing saved at all (a first launch) runs Classic', r['nothing'] == 'classic', r['nothing'])
+        put('renderer default: Medium with nothing saved runs New', r['medium'] == 'new true', r['medium'])
+        put('renderer default: nothing saved at all (a first launch) runs New', r['nothing'] == 'new', r['nothing'])
         put('renderer default: Low with nothing saved for the renderer is New, Automatic', r['low'] == 'new true', r['low'])
         put('renderer default: saved Classic at Low runs Classic, a choice', r['savedClassic'] == 'classic false', r['savedClassic'])
         a1, a2 = r['afterOne'] or {}, r['afterTwo'] or {}

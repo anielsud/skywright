@@ -3,9 +3,7 @@
 // main.js makes anything (as pool.js reads Background threads), so a change applies after a restart: a session never
 // switches renderer, whatever the quality does meanwhile.
 // The rule (rendererChoice.js, tested by tools/test/rendererchoice.js; Settings > Developer > Renderer):
-//   Automatic (nothing saved): New when the quality saved is Low, Classic otherwise (Medium and above stay Classic for now).
-//     Auto quality is a device rule (Medium on touch screens, High on desktops) and never Low, so the tier is known here
-//     with nothing to wait for; a first-ever launch is Classic until Low is chosen. 'new' and 'classic' saved are choices.
+//   Automatic (nothing saved, a first-ever launch too): New, at every quality. 'new' and 'classic' saved are choices.
 //   Safety nets: a core that does not start or dies (no WebGL 2, the wasm not loaded, a trap) makes the rest of that tab's
 //     session Classic (main.js restarts the page into it) and counts as a failed launch (skywright.gfxFails); two in a row
 //     on one game version and Automatic stays Classic until the version changes (one analytics event, main.js). A context

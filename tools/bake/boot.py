@@ -28,7 +28,7 @@ files and exits non-zero, failing the deploy step loudly.
 import asyncio, json, os, shutil, sys, tempfile, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'test'))
-from smoke import ROOT, CDP, free_port, start_server, launch_chrome  # noqa: E402
+from smoke import save_classic, ROOT, CDP, free_port, start_server, launch_chrome  # noqa: E402
 import websockets  # noqa: E402
 
 OUT = os.path.join(ROOT, 'assets', 'boot')
@@ -58,6 +58,7 @@ async def run(url, ws_url):
     async with websockets.connect(ws_url, max_size=None, ping_interval=None) as ws:
         cdp = CDP(ws)
         await cdp.send('Page.enable'); await cdp.send('Runtime.enable')
+        await save_classic(cdp)
         await cdp.send('Page.navigate', url=url)
         await cdp.wait_for('window.__sky && window.__sky.presets.length', 120, 'window.__sky')
         prev = load('views')  # (restored by deploy.yml from the CI cache, for this same VIEWS stamp; else none)

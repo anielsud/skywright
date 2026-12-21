@@ -179,6 +179,13 @@ class CDP:
 
 
 # ---------- page problems (console errors, exceptions, failed requests) ----------
+async def save_classic(cdp):
+    """Classic (three's renderer) saved for the next boot of this origin: New is the default (#642), and what this tool runs still
+    reads three's renderer. Once a tab: a later step may save something else."""
+    await cdp.send('Page.addScriptToEvaluateOnNewDocument', source="""(() => { try { if (sessionStorage.getItem('__classic')) return; sessionStorage.setItem('__classic', '1');
+      const k = 'skywright.settings', s = JSON.parse(localStorage.getItem(k) || '{"v":3}'); s.renderer = 'classic'; localStorage.setItem(k, JSON.stringify(s)); } catch { /* no storage */ } })();""")
+
+
 class Problems:
     def __init__(self, origin):
         self.origin, self.items, self.urls = origin, [], {}

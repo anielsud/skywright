@@ -880,7 +880,11 @@ int32_t sg_create(void* nativeWindow, uint32_t width, uint32_t height, uint32_t 
        KHR_parallel_shader_compile: the tablet) Filament's default makes Material::compile a no-op and every program
        compiles at its first draw; with it, MATERIAL_COMPILE queues programs and links one per 17 ticks
        (gfx/core/prewarm.inl). With the extension (desktop Chrome) the flag changes nothing. */
-    Engine* engine = Engine::Builder().backend(Engine::Backend::OPENGL)
+    /* The handle arena (Filament's default for GL: 4 MiB) overflowed over New York at High, every later handle a heap
+       allocation ("HandleAllocator arena is full"): #642. */
+    Engine::Config config;
+    config.driverHandleArenaSizeMB = 16;
+    Engine* engine = Engine::Builder().backend(Engine::Backend::OPENGL).config(&config)
 #ifndef SG_FILAMENT_DEFAULT_COMPILE /* (test-only: Filament's default, to measure it) */
         .feature("backend.disable_amortized_shader_compile", false)
 #endif
