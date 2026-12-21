@@ -72,7 +72,7 @@ import { FAR_ON } from '../../farCity.js';
 import { SAMPLER } from '../gfx.js';
 import { OCC, FAR_WALLS } from '../../cityBuild.js';
 import { worldBounds } from '../../occlusion.js';
-import { leanAtlas, LEAN_N, LEAN_CELLS, LEAN_LAYERS, LEAN_LEVELS } from './leanAtlas.js';
+import { leanAtlas, leanSize, LEAN_CELLS, LEAN_LAYERS } from './leanAtlas.js';
 import { runs, boxTo, CULL2 } from './pieces.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
@@ -225,11 +225,13 @@ export function leanParams(nk) {
 }
 /* the lean atlas baked from the packed atlas (leanAtlas.js) into the layer's array and lcodes */
 export function leanBake(ctx, A) {
-  const g = ctx.gfx, p = A.packTex.image, t0 = performance.now(), { arr, lc, mips } = leanAtlas(p.data, p.width, codeTable(), NCELL, canvasRows(A.map.image));
-  g.textureData(ctx.tLean, arr, { width: LEAN_N, height: LEAN_N, depth: LEAN_LAYERS }); g.textureData(ctx.tLc, lc, { width: LEAN_CELLS, height: 2 });
+  const g = ctx.gfx, p = A.packTex.image, t0 = performance.now(), { arr, lc, mips, n } = leanAtlas(p.data, p.width, codeTable(), NCELL, canvasRows(A.map.image), p.width / 8 === 128 ? null : canvasRows(A.nrm.image));
+  g.textureData(ctx.tLean, arr, { width: n, height: n, depth: LEAN_LAYERS }); g.textureData(ctx.tLc, lc, { width: LEAN_CELLS, height: 2 });
   mips.forEach((m, i) => g.textureData(ctx.tLean, m.data, { level: i + 1, width: m.size, height: m.size, depth: LEAN_LAYERS })); /* (its own mips, leanAtlas.js: the windows' contrast kept) */
   ctx.leanMs = (ctx.leanMs || 0) + performance.now() - t0; ctx.leanN = (ctx.leanN || 0) + 1;
 }
+/* the lean atlas's array texture at the atlas's tier size (leanAtlas.js leanSize: Low's 112, Medium's 168, High's and Ultra's 224) */
+export function leanTexture(ctx, A) { const { n, levels } = leanSize(A.packTex.image.width); return ctx.texture({ width: n, height: n, layers: LEAN_LAYERS, format: 'srgba8', levels }); }
 // a parameter sent only when its value changed (seen: the instance's last values, by name)
 export function setChanged(g, mi, seen, P) {
   let n = 0; for (const k in P) { const [type, v] = P[k], o = seen[k]; if (o && o.length === v.length && o.every((x, i) => x === v[i])) continue; g.setParam(mi, k, type, v); seen[k] = v; n++; }
@@ -295,7 +297,7 @@ registerLayer({
     ctx.tFac = tex(2, NFAC, 'rgba32f', facHalves()); ctx.facVer = FAC_UTEX.version;
     ctx.codes = tex(NCELL, 2, 'rgba32f', codeTable()); ctx.one = tex(1, 1, 'rgba32f', new Float32Array(4)); ctx.one8 = tex(1, 1, 'rgba8', new Uint8Array(4));
     /* the lean facade's own atlas pass (leanAtlas.js): the packed atlas baked per code into a 2D array + lcodes; again when it repaints */
-    ctx.tLean = ctx.texture({ width: LEAN_N, height: LEAN_N, layers: LEAN_LAYERS, format: 'srgba8', levels: LEAN_LEVELS }); ctx.tLc = tex(LEAN_CELLS, 2, 'rgba32f', new Float32Array(LEAN_CELLS * 8));
+    ctx.tLean = leanTexture(ctx, A); ctx.tLc = tex(LEAN_CELLS, 2, 'rgba32f', new Float32Array(LEAN_CELLS * 8));
     leanBake(ctx, A); ctx.leanVer = pt.version;
     ctx.sLean = SAMPLER.make({ min: 'linearMipLinear', mag: 'linear', wrapS: 'repeat', wrapT: 'repeat', anisotropy: 2 });
     for (const m of ctx.leanMis) { g.setTexture(m, 'atlasA', ctx.tLean, ctx.sLean); g.setTexture(m, 'atlas2', ctx.one8, near); g.setTexture(m, 'lcodes', ctx.tLc, near); g.setTexture(m, 'tFacU', ctx.tFac, near); }

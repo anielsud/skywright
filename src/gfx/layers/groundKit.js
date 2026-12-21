@@ -55,6 +55,8 @@ class Kit {
     this.lB = null; this.lBd = new Float32Array(8 * 4); this.lBkey = '';
   }
   acquire() { this.users++; return this; }
+  /* a material instance destroyed by its layer: what was sent to it forgotten (its id is reused: the next instance under it gets every value; src/gfx/layers/signs.js) */
+  forget(mi) { this.sent.delete(mi); this.vals.delete(mi); }
   // the last layer of the flight gone: its textures destroyed after the layers' material instances (users first,
   // INTERFACE.md section 3; Layers.release destroys an instance after the layer's dispose, so the destroys wait a task)
   release() {

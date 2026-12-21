@@ -2523,6 +2523,25 @@
     }
    ]
   },
+  "world.towns.signs": {
+   "file": "src/gfx/layers/signs.js",
+   "outputs": [
+    {
+     "output": "inst_std_low",
+     "needs": [
+      "city"
+     ],
+     "tiers": [
+      "medium",
+      "high",
+      "ultra"
+     ],
+     "variants": [
+      "plain"
+     ]
+    }
+   ]
+  },
   "stuntPark": {
    "file": "src/gfx/layers/sites.js",
    "outputs": [

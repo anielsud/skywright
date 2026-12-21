@@ -81,6 +81,8 @@ function relShadowOff(r, o, c, sc, g) { g.drawRange.count = this.userData.rc; }
 // (and its instances': the street level's only, n2)
 function relFeShadowOn() { this.userData.nc = this.count; this.count = Math.min(this.count, this.userData.n2); }
 function relFeShadowOff() { this.count = this.userData.nc; }
+/* (#642 Medium content) a writer's relief descriptors (M.rd: cityBuild.js, Medium up) by their cell's key, for its cells' records */
+function relByCell(M) { const out = new Map(); for (const d of M.rd || []) { let a = out.get(d.ck); if (!a) out.set(d.ck, (a = [])); a.push(d); } M.rd = null; return out; }
 /* a far set's bounds in the world (occlusion.js worldBounds' occB): its cells' near meshes', which share its matrix.
    From each cell's occB (worldBounds turns a mesh's occL into occB the first time it is tested, and drops occL: a far
    set made again after that lost those cells' bounds, and with them all its occlusion; #642 New made every record's
@@ -715,6 +717,7 @@ export class CityScenery extends CityBuilder {
     M.n += room;
     const H = this.city.hdr, [gi, gj] = k.split(',').map(Number), gx = H.x0 + (gi + 0.5) * GROUP * H.tile, gz = H.z0 + (gj + 0.5) * GROUP * H.tile;
     const { a, I, cut } = M.coreArrays(), all = M.ni, main = M.main, P = a.position, lvN = lv[LEVELS.length - 2]; // (all, main: once the late indices are in, coreArrays)
+    const rdOf = relByCell(M); /* (#642 Medium content: its buildings' relief by cell, as tallMesh keeps it: relStream) */
     yield;
     // the cells' index lists (tallMeshGen's, cell by cell), then the one list: the group's first
     const cl = []; let tot = lvN, tq = performance.now();
@@ -751,7 +754,7 @@ export class CityScenery extends CityBuilder {
     for (const c of cl) {
       const b = boxOf(P, c.J, 0, c.n), m = this.core.draw(geo, c.base, c.n, boxToWorld(b, mx)); m.kind = 'cell'; binBounds(m, P, c.J, c.n, 4);
       m.parts = partsOf(P, c.J, c.po, mx, c.piece);
-      const [x, z] = this.cellCentre(c.ck, TALL_CELL), cell = { m, x, z, lv: c.clv, all: c.n, main: c.main, fm: null, rd: null, rm: null, box: m.box, base: c.base };
+      const [x, z] = this.cellCentre(c.ck, TALL_CELL), cell = { m, x, z, lv: c.clv, all: c.n, main: c.main, fm: null, rd: rdOf.get(c.ck) || null, rm: null, box: m.box, base: c.base };
       if (c.F) { cell.fb = c.fb; cell.fn = c.F.J.length; cell.fparts = partsOf(P, c.F.J, c.F.po, mx, c.piece); } /* (#642 lod-far: its far list) */
       cell.fm = this.farCellCore(g, cell); g.cells.push(cell); cellM.set(c.ck, m); g.far.cells[ckOf.get(c.ck)] = cell;
       if (performance.now() - tq > 4) { yield; tq = performance.now(); }
@@ -776,7 +779,7 @@ export class CityScenery extends CityBuilder {
   *tallChunksCore(k, M, lv, cells, occ, ckOf, pkD, fws) {
     const nearN = M.n, H = this.city.hdr, [gi, gj] = k.split(',').map(Number), gx = H.x0 + (gi + 0.5) * GROUP * H.tile, gz = H.z0 + (gj + 0.5) * GROUP * H.tile;
     const { a, I, cut } = M.coreArrays(), all = M.ni, main = M.main, P = a.position, lvN = lv[LEVELS.length - 2];
-    const rank = stackRanks(cells, I, main, P, nearN, M);
+    const rank = stackRanks(cells, I, main, P, nearN, M), rdOf = relByCell(M); /* (#642 Medium content: relStream) */
     yield;
     /* each building's vertex run (its index runs' lowest to highest vertex) and the cells in order with their vertex counts */
     const order = cellOrder(cells), info = order.map(([ck, c0]) => {
@@ -838,7 +841,7 @@ export class CityScenery extends CityBuilder {
       for (const c of cl) {
         const b = boxOf(Pc, c.J, 0, c.n), m = this.core.draw(geo, c.base, c.n, boxToWorld(b, mx)); m.kind = 'cell'; binBounds(m, Pc, c.J, c.n, 4);
         m.parts = partsOf(Pc, c.J, c.po, mx, c.piece);
-        const [x, z] = this.cellCentre(c.ck, TALL_CELL), cell = { m, x, z, lv: c.clv, all: c.n, main: c.main, fm: null, rd: null, rm: null, box: m.box, base: c.base };
+        const [x, z] = this.cellCentre(c.ck, TALL_CELL), cell = { m, x, z, lv: c.clv, all: c.n, main: c.main, fm: null, rd: rdOf.get(c.ck) || null, rm: null, box: m.box, base: c.base };
         if (c.F) { cell.fb = c.fb; cell.fn = c.F.J.length; cell.fparts = partsOf(Pc, c.F.J, c.F.po, mx, c.piece); } /* (#642 lod-far: its far list) */
         cell.fm = this.farCellCore(g, cell); g.cells.push(cell); cellM.set(c.ck, m); g.far.cells[ckOf.get(c.ck)] = cell;
       }
@@ -1256,6 +1259,7 @@ export class CityScenery extends CityBuilder {
       if (this.core) { // (New mode: a core record, cityDraw.js)
         const { a, I, cut } = M.coreArrays(), mx = cityMatrix(M.cx, M.cz, 1 / PQ), b = posBox(a.position, M.n), geo = this.core.geo(M.n, a, I, mx, b), m = this.core.draw(geo, 0, I.length, boxToWorld(b, mx));
         geo.attributes.dmg.cut = cut; M.geo = geo; m.visible = true; m.kind = 'low'; binBounds(m, a.position, I, I.length, 4);
+        if (M.rd?.length) { const B = m.box, cy = (B[1] + B[4]) / 2; (t.rel ??= []).push({ rd: M.rd, x: M.cx, z: M.cz, sph: [(B[0] + B[3]) / 2, cy, (B[2] + B[5]) / 2, Math.hypot(B[3] - B[0], B[4] - B[1], B[5] - B[2]) / 2], rm: null }); this.relNew = true; } /* (#642 Medium content: its buildings' relief, made near the camera: relStream) */
         t.tris += M.ni / 3; t.meshes.push(m); cellM.set(ck, m); M.rd = null; continue;
       }
       const m = M.mesh(this.mat); m.castShadow = W_SHADOW(this.w); m.receiveShadow = true; binBounds(m, m.geometry.attributes.position.array, m.geometry.index.array, m.geometry.index.count, 4); // (its bounds in columns: occlude())
@@ -1651,6 +1655,7 @@ export class CityScenery extends CityBuilder {
   // a cell's relief (reliefJob's out, o) into its meshes, in place of what it had
   relPut(c, key, rd, o, cam) {
     this.relDrop(c, true); c.key = key; c.lv = 1;
+    if (this.core) { this.relPutCore(c, rd, o); return; }
     const sh = this.relSh && this.relDist(c, c.sph ? null : c.box, this.visAt || cam) < REL_SH, two = o.re[3] > o.re[1];
     const ts = performance.now(); if (this.signs?.on) { c.sg = this.signs.cellMeshes(c.x, c.z, o.signs || [], rd, two ? 2 : 1); if (c.sg?.m) this.relLive.add(c); } const RS = this.relStats; RS.sgMax = Math.max(RS.sgMax || 0, performance.now() - ts); // (signs.js: the cell's lettering made here, the longest)
     if (o.fe) { const K = Object.assign(Object.create(FurnK.prototype), o.fe, { kind: 'box', cap: o.fe.n, geo: null, dmgW: null }), f = K.mesh(this.fmat, this.furn, true, c.x, c.z); if (o.fe.n2 < o.fe.n) { f.userData.n2 = o.fe.n2; f.onBeforeShadow = relFeShadowOn; f.onAfterShadow = relFeShadowOff; } f.castShadow = sh; f.receiveShadow = true; f.userData.relief = true; this.group.add(f); c.fe = f; c.feN = o.fe.n; this.relStats.fe += c.feN; this.relLive.add(c); }
@@ -1669,9 +1674,34 @@ export class CityScenery extends CityBuilder {
     for (let i = 0; i < o.at.length; i += 3) { const e = this.entryOf(rd[o.at[i]]), r = [W, o.at[i + 1], o.at[i + 2]]; if (e) { (e.rng ||= []).push(r); c.rng.push([e, r]); } }
     this.group.add(m); this.relLive.add(c); this.relStats.made++; this.relStats.tris += o.re[3] / 3; this.relStats.verts += n; for (let k = 0; k < 3; k++) this.relStats.lv[k] += (o.re[k + 1] - o.re[k]) / 3;
   }
+  /* New mode (#642 Medium content): a cell's relief as a core record (cityDraw.js) the buildings layer draws as a low tile's
+     cell: the writer's arrays as they are (the city's vertex layout), the facade outputs by its codes (src/gfx/layers/buildings.js),
+     the core's frustum test and near-first priority on its box (its levels are the build side's: the sub-cells' reach). Its
+     fire escapes and tank stands (High up) as a roof furniture record. Its shops' lettered boards and the billboards are
+     signs.js's three meshes, drawn by src/gfx/layers/signs.js */
+  relPutCore(c, rd, o) {
+    if (this.signs?.on) { c.sg = this.signs.cellMeshes(c.x, c.z, o.signs || [], rd, o.re[3] > o.re[1] ? 2 : 1); if (c.sg?.m) this.relLive.add(c); } /* (signs.js: the cell's lettering, its billboards: three meshes drawn by src/gfx/layers/signs.js) */
+    if (o.fe) { const K = Object.assign(Object.create(FurnK.prototype), o.fe, { kind: 'box', cap: o.fe.n, geo: null, dmgW: null }), f = K.core(this.core, this.furn, c.x, c.z); f.userData.kind = 'box'; f.userData.relief = true; f.visible = true; c.fe = f; c.feN = o.fe.n; this.relStats.fe += c.feN; this.relLive.add(c); }
+    if (!o.n || !o.re[3]) return;
+    const n = o.n, mx = cityMatrix(c.x, c.z, 1 / PQ), a = { position: o.pos, normal: o.nor, uv: o.uv, color: o.col, atl: o.atl, dmg: new Uint8Array(n) }, b = posBox(o.pos, n);
+    const geo = this.core.geo(n, a, o.idx, mx, b), m = this.core.draw(geo, 0, o.re[3], boxToWorld(b, mx));
+    geo.attributes.dmg.cut = cutCells(o.atl, n); geo.attributes.dmg.keep = true; m.kind = 'low'; m.visible = true; m.userData.relief = true; m.userData.occL = o.occL || b.slice(); /* (tested by the core's occlusion as a low tile's cell: its bounds in columns, reliefJob) */
+    const W = { geo }; c.re = o.re; c.rm = m; c.rng = []; c.rn = n; // (destruction.js: a building's vertices through the writer's geo)
+    for (let i = 0; i < o.at.length; i += 3) { const e = this.entryOf(rd[o.at[i]]), r = [W, o.at[i + 1], o.at[i + 2]]; if (e) { (e.rng ||= []).push(r); c.rng.push([e, r]); } }
+    this.relLive.add(c); this.relStats.made++; this.relStats.tris += o.re[3] / 3; this.relStats.verts += n; for (let k = 0; k < 3; k++) this.relStats.lv[k] += (o.re[k + 1] - o.re[k]) / 3;
+  }
   // a cell's relief meshes dropped (swap: others about to take their place)
   relDrop(c, swap = false) {
     c.rj = null; if (!swap) { c.lv = 0; c.key = null; if (c.subs) for (const u of c.subs) u.lv = 0; }
+    if (this.core) { /* (New mode: its records gone, relPutCore) */
+      if (c.sg) { this.signs.dropCell(c.sg); c.sg = null; }
+      if (c.fe) { this.core.undraw(c.fe); c.fe = null; this.relStats.fe -= c.feN; }
+      this.relLive.delete(c);
+      if (!c.rm) { if (!swap) this.relNew = true; return; }
+      this.core.drop(c.rm.geo, [c.rm]); this.relStats.tris -= c.re[3] / 3; this.relStats.verts -= c.rn; for (let k = 0; k < 3; k++) this.relStats.lv[k] -= (c.re[k + 1] - c.re[k]) / 3;
+      for (const [e, r] of c.rng) { const k = e.rng?.indexOf(r) ?? -1; if (k >= 0) e.rng.splice(k, 1); }
+      c.rm = c.rng = c.re = null; if (!swap) this.relNew = true; return;
+    }
     if (c.sg) { this.signs.dropCell(c.sg); c.sg = null; }
     if (c.fe) { this.group.remove(c.fe); c.fe.geometry.dispose(); c.fe.dispose(); c.fe = null; this.relStats.fe -= c.feN; }
     this.relLive.delete(c);
