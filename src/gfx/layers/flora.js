@@ -72,6 +72,11 @@ registerLayer({
     const world = ctx.flight?.world, fl = world?.flora, g = ctx.gfx;
     if (!fl) throw new Error('no World flora');
     if (!fl.core) throw new Error('Flora was made for Classic (World.renderer is not the null renderer)');
+    /* (#642 readiness: the impostor atlas is this layer's (S.atlas, its textures destroyed with the layer), the flag that
+       it was captured the World's Flora's: a flight started again in the same World (a restart after a crash, a vehicle
+       switch) found it set, captured nothing and drew no impostor, every tree past the near models missing. Captured again
+       by each flight's layer) */
+    fl.captured = false;
     const names = ['veg_low', 'veg_low_rock', 'octimp_low', 'octimp_low_solid', 'impcap_low', 'impsup_low'];
     const mats = Object.fromEntries(names.map((n, i) => [n, i]));
     (await Promise.all(names.map((n) => ctx.material(n)))).forEach((m, i) => (mats[names[i]] = m));

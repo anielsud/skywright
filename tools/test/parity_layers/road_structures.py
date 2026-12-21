@@ -7,8 +7,8 @@ KEEP = ("((o, F) => { const S = F.world.roadGroup?.userData.structs; if (!S) ret
         " return [S.concrete, S.tubeMat, S.tubeLight, S.poleMat, S.lampMat].includes(o.material); })")
 # world.towns.bridges (src/gfx/layers/landmarkBridges.js): New York's landmark bridges at Low (realLandmarks.js: the
 # towers, cables and truss sides, 'bridgeLow:<name>', and every bridge's suspenders, 'bridgeHangers'), children of
-# Classic's world.towns.group
-LANDMARK_KEEP = "((o) => /^bridgeLow:/.test(o.name || '') || o.name === 'bridgeHangers')"
+# Classic's world.towns.group; Medium up also the traced bridges, 'bridge:<name>', and their 'bridgeCables' (bridgeDetail.js)
+LANDMARK_KEEP = "((o) => /^bridge(Low)?:/.test(o.name || '') || o.name === 'bridgeHangers' || o.name === 'bridgeCables')"
 # world.layout.structures (src/gfx/layers/layoutStructures.js): the baked layout's retaining walls and railways, objects of
 # Classic's world.layout.group (parity.py 'objects': drawn when this layer is wanted, whatever layout.py's prep took off
 # the camera; taken off where the layout is shown without it)

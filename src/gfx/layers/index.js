@@ -27,6 +27,7 @@ import './landmarkBridges.js'; // (#642 P3: world.towns.bridges, New York's land
 import './layout.js'; // (#642 P3: world.layout.group, the baked layout's ground, streets and pavements)
 import './layoutStructures.js'; // (#642 P3: world.layout.structures, the layout's retaining walls and railways)
 import './lights.js'; // (#642 P9: F.nav, the landing-light beams and the landing light's pool on the ground)
+import './peers.js'; // (#642 readiness: net.peers, the other players' vehicles in multiplayer)
 import './people.js'; // (#642 P7: F.ac.crew, walker, world.crowd.group: the people at Low)
 import './pictures.js'; // (#642 H1: pictures, the Vehicles window's and the part palette's pictures, offscreen)
 import './precip.js'; // (#642 P5b: world.rain, world.snow)

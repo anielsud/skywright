@@ -20,7 +20,7 @@
 // do but a site's moving parts), its material's values (only changes go: night lamps, the flame), its visibility when
 // the game changed it. The core culls each drawable by its box (DRAW_BOX).
 import * as THREE from 'three';
-import { registerLayer, ORDER, BITS } from '../layers.js';
+import { registerLayer, registerFacts, ORDER, BITS } from '../layers.js';
 import { kitFor } from './groundKit.js';
 import { whiteOf, lampParams, stdParams } from './traffic.js';
 import { bldMesh, bldInstance, bldParams, bldFrame, stdItem, vehItem } from './airportArea.js';
@@ -34,6 +34,7 @@ export const OUTPUTS = {
   'evelJump-chute': ['inst_std_low', 'inst_std_low_mask', 'inst_std_low_blend', 'building_low_ddn', 'struct_low', 'struct_low_vcol', { output: 'struct_low_vcol_em', warm: false }, 'lamp_pts_low', { output: 'glow_quad_low', needs: ['lights'] }, 'struct_low_line', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
   'world.pad.group': ['inst_std_low', 'inst_std_low_mask', 'inst_std_low_blend', 'building_low_ddn', 'struct_low', 'struct_low_vcol', { output: 'struct_low_vcol_em', warm: false }, 'lamp_pts_low', { output: 'glow_quad_low', needs: ['lights'] }, 'struct_low_line', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
   'world.marina.group': ['inst_std_low', 'inst_std_low_mask', 'inst_std_low_blend', 'building_low_ddn', 'struct_low', 'struct_low_vcol', { output: 'struct_low_vcol_em', warm: false }, 'lamp_pts_low', { output: 'glow_quad_low', needs: ['lights'] }, 'struct_low_line', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
+  'F.mission.group': [{ output: 'struct_low', needs: ['rings'] }],
   'world.towns.landmarks': ['inst_std_low', 'inst_std_low_mask', 'inst_std_low_blend', 'building_low_ddn', 'struct_low', 'struct_low_vcol', { output: 'struct_low_vcol_em', maps: ['nyc'] }, 'lamp_pts_low', { output: 'glow_quad_low', needs: ['lights'] }, 'struct_low_line', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }],
 };
 
@@ -164,8 +165,8 @@ async function scan(ctx) {
 const inScene = (o, F) => { let p = o; while (p.parent) p = p.parent; return p === F.scene; };
 
 // a site layer: rootOf(W, F) gives its three objects' roots (none at this place: the layer draws nothing); skip(o) leaves
-// a subtree to another layer
-export const siteLayer = (id, rootOf, skip) => registerLayer({
+// a subtree to another layer; live: its items looked at every drawn frame
+export const siteLayer = (id, rootOf, skip, live = false) => registerLayer({
   id, views: ['flight'], order: ORDER.world, bits: BITS.world,
   async create(ctx) {
     const W = ctx.flight?.world; ctx.S = null; if (!W) return;
@@ -180,7 +181,7 @@ export const siteLayer = (id, rootOf, skip) => registerLayer({
     const g = ctx.gfx, ds = [], vs = [], xs = [], M = [], slow = (S.n++ & 7) === 0;
     /* (a site is static: its items looked at every 8th drawn frame, at once when the layer is shown or hidden or items
        were added; the glow sprites, whose opacity follows the dusk, every frame) */
-    const full = slow || ctx.on !== S.wasOn || S.fresh; S.fresh = false;
+    const full = live || slow || ctx.on !== S.wasOn || S.fresh; S.fresh = false; /* (live: a layer whose items change every frame, the rings) */
     for (const it of full ? S.items : S.pts) {
       const o = it.o, e = o.matrixWorld.elements;
       let moved = false; for (let k = 0; k < 16; k++) if (e[k] !== it.m[k]) { moved = true; break; }
@@ -215,3 +216,8 @@ siteLayer('world.marina.group', (W) => W.marina?.group);
    cable-car cables, 'cableCars': Lauterbrunnen's) */
 export const LANDMARKS = 'world.towns.landmarks';
 siteLayer(LANDMARKS, (W) => W.towns?.group?.children.filter((o) => /^liberty/.test(o.name || '') || o.name === 'cableCars'));
+/* (#642 readiness: the Ring Race's twelve rings, missions.js RingRace: F.mission.group in the scene, plain lit tori
+   (struct_low), the next one pulsing (its emissive and scale every frame: live). A passed ring turns green and 30%
+   transparent in Classic; here it stays opaque (struct_low has no blend), green) */
+registerFacts((G, add) => add('rings', !!G.flight?.mission?.rings));
+siteLayer('F.mission.group', (W, F) => F?.mission?.group, undefined, true);

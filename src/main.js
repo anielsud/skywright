@@ -1042,6 +1042,7 @@ function buildFlight(cfg, layoutAt = null) {
   world.destruct.onImpact = (m) => net.building(m); // online: the others see the same building come down
   // engines: already running for air starts; on the ground they start with the first throttle-up (see engineSwitch)
   F.eng = { on: start === 'air' || start === 'approach', hold: 0, idleT: 0 }; ac.engineRunning = F.eng.on; audio.engineReset(F.eng.on);
+  F.net = net; /* (#642 readiness: the players, for New's peers layer, layers/peers.js) */
   net.attach(F);
   rig.init = false; rig.set('chase'); rig.look.dist = 1;
   hud.setUnits(settings.units, ac.isCar || ac.isBoat); hud.stallLamp = F.stallWarn; hud.land = isLand(F.kind) || F.kind === 'boat'; hud.show(true); // (the stall horn, buffeting and STALL lamp are for planes)
@@ -2407,6 +2408,11 @@ async function boot() {
     setTimeout(() => location.reload(), 4000);
   };
   if (gfxCore.dead) gfxCore.onDead?.(gfxCore.dead); /* (one that died while the game booted) */
+  /* (#642 readiness: the WebGL context lost and given back (a GPU reset, the tablet's driver after a long time in the
+     background): New's core cannot draw on the new context (mode.js), so the picture would stay frozen. The game is
+     started again, in New: not a fault of the core) */
+  if (!CLASSIC) gfxCore.onContextRestored = () => { ui.hint('The graphics were reset: restarting', 6000); setTimeout(() => location.reload(), 1500); };
+  if (gfxCore.contextRestored) gfxCore.onContextRestored?.();
   if (settings.rendererFellBack) { window.__sky.gfx.fellBack = settings.rendererFellBack; /* (tools: the core died on the last start) */ settings.rendererFellBack = undefined; LS.set('settings', settings); setTimeout(() => ui.hint('Switched back to the Classic renderer: the New one stopped working last time', 6000), 1500); }
   // the renderer comparison (#642 G1, Settings > Developer): its module loaded only while a run is on (its record in
   // localStorage), to run the next pass, put the settings back after a run that stopped, or show the results
