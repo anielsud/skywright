@@ -10,7 +10,7 @@
 //   held move:         a held Move step (hangar.js moveParts, #530) moves the wing's built meshes, no rebuild, nothing
 //                      uploaded; on release one rebuild spread over frames (rebuildSliced) puts the wing where the held
 //                      steps showed it, byte for byte what a full rebuild makes (meshes, solver results); undone after.
-//                      "Nothing uploaded" counts what the frames drawing the hangar's view upload (viewUploads): not
+//                      "Nothing uploaded" counts what the vehicle's own layer sends the core (vehicleSent): not
 //                      the page's other GPU work that can land in the same frames on a slow machine (#717: the frame-rate
 //                      governor's resolution step re-bakes the hangar's lighting, 6 MB of PMREM targets)
 //   audio: every clip decodes   every clip in assets/sfx/index.json decoded (waited on the loader's own flag)
@@ -71,7 +71,7 @@ export async function heldMove(T) {
   await T.until(() => !!h.objs?.[i], { what: 'the vehicle built', timeout: 60 });
   let info = null; const kinds = [], was = h.onRebuilt; h.onRebuilt = (ms, kind, inf) => { kinds.push(kind); if (inf) info = inf; was(ms, kind, inf); };
   const p0 = [...parts[i].pos], o0 = h.objs[i], w0 = o0.getWorldPosition(new THREE.Vector3());
-  const U = coreUploads(T.S); let R = null;
+  const U = vehicleSent(T.S); let R = null;
   try {
     h.sel = i; h.holding = true;
     for (let k = 1; k <= 3; k++) { h.setPosVec(p0.map((x, n) => (n === 1 ? x + 0.05 * k : x)), k === 1); await T.frames(1); }
@@ -79,9 +79,9 @@ export async function heldMove(T) {
     const held = [...kinds], w1 = o0.getWorldPosition(new THREE.Vector3()), up = U.r;
     T.check('held steps move the meshes, no rebuild', held.length === 3 && held.every((k) => k === 'move'), held.join(','));
     T.check('the wing moved up 15 cm as it was held', Math.abs(w1.y - w0.y - 0.15) < 1e-4 && Math.hypot(w1.x - w0.x, w1.z - w0.z) < 1e-4, `moved ${w1.clone().sub(w0).toArray().map((v) => v.toFixed(4))}`);
-    T.check('no mesh made or sent again while held', up.frames > 0 && up.mesh < 1024 * up.frames && up.b / up.frames < 512 * 1024, `${(up.b / 1024 / Math.max(1, up.frames)).toFixed(0)} KB a frame (every frame's own uniforms among them) over ${up.frames} frames, ${up.mesh} bytes of mesh (the selection box's corners)`);
+    T.check('nothing of the vehicle sent again while held', up.frames > 0 && up.mesh === 0 && up.tex < 32768 * up.frames, `${up.mesh} bytes of its meshes, ${up.tex} of its table of part places, over ${up.frames} frames`);
     const mHeld = o0.matrix.clone(); // (in the vehicle's frame: the rebuild sets it on the floor again)
-    h.holding = false; R = coreUploads(T.S);
+    h.holding = false; R = vehicleSent(T.S);
     await T.until(() => kinds.includes('sliced') && !h.job, { what: 'the sliced rebuild after the release', timeout: 60 });
     const o1 = h.objs[i]; o1.updateMatrix();
     const d = o1.matrix.elements.reduce((m, v, k) => Math.max(m, Math.abs(v - mHeld.elements[k])), 0);
@@ -97,13 +97,12 @@ export async function heldMove(T) {
   } finally { U.stop(); R?.stop(); h.onRebuilt = was; h.holding = false; h.lastRebuild = -1e9; h.undo(); } // (a full rebuild now: none left pending)
 }
 
-// What the core was sent while a part is held: the GPU uploads of its context (src/diag.js wrapUploads, on the core's own
-// GL) and the bytes of mesh data (counted as they are sent: the memory total also moves when an earlier vehicle's
-// meshes are let go). A move is a transform a drawable; the vehicle's arrays (its meshes are ~MBs) stay as they are
-function coreUploads(S) {
-  const c = S.gfx.core, g = c.loop.gfx, up = (S.coreUp_ ||= new S.diag.constructor(c.gl).up), b0 = up.b, f0 = c.stats.frame, was = { createMesh: g.createMesh, meshData: g.meshData }, size = (a) => a?.byteLength || 0; let end = null, n = 0;
-  g.createMesh = (d) => { n += size(d.indices); for (const b of d.buffers || []) n += size(b); return was.createMesh(d); }; g.meshData = (m, b, data, off) => { n += size(data); return was.meshData(m, b, data, off); };
-  return { stop() { if (!end) { Object.assign(g, was); end = { b: up.b - b0, frames: c.stats.frame - f0, mesh: n }; } }, get r() { return end; } };
+// What the vehicle's own layer sent the core while a part is held (Layers.sentReport, counted a layer): its meshes and
+// textures. Only its own: on a slow machine other things land in the same frames (#717: the frame-rate governor's
+// resolution step re-bakes the hangar's lighting; the selection box's corners follow the part every frame)
+function vehicleSent(S) {
+  const c = S.gfx.core, now = () => { const n = c.layers.sentReport()['hangar.designGroup']; return [n.meshBytes, n.texBytes]; }, [m0, t0] = now(), f0 = c.stats.frame; let end = null;
+  return { stop() { if (!end) { const [m, t] = now(); end = { mesh: m - m0, tex: t - t0, frames: c.stats.frame - f0 }; } }, get r() { return end; } };
 }
 
 // a hash of what a build made: every mesh's type, place, visibility, geometry (all attributes, bytes) and material
