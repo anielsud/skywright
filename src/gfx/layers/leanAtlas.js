@@ -36,7 +36,10 @@ export const LEAN_RELIEF = { k: 0.7, up: 0.85, left: 0.4 };
    across their mullions), in the texels the facade program already reads and lights (alb x E; by night its lit rooms add their
    lamp as before). A code's windows share their rooms (a layer is one design), each window of the layer its own palette and
    curtains by its place. LEAN_ROOM.k: the room's light by day against the wall's, chosen by looking at Classic's street views */
-export const LEAN_ROOM = { k: 0.8, shop: 1.0, cur: 0.5 };
+export const LEAN_ROOM = { k: 0.8, shop: 1.0, cur: 0.5, far: [1, 0.75, 0.5, 0.35, 0.25] };
+/* (far: the rooms' share in each mip level from the first (level 1: x 1, then x 0.75 ...; past the list its last): Classic's room
+   fades to its far blend, the facade's average with a tenth of the day's light in the windows, as the bays get small; without
+   it a tower's windows went the wall's colour from the air) */
 const ROOM_PAL = [[0.86, 0.82, 0.74], [0.92, 0.9, 0.86], [0.72, 0.78, 0.8], [0.8, 0.84, 0.72], [0.88, 0.76, 0.7], [0.6, 0.64, 0.7]];
 const FABRIC = [[0.9, 0.88, 0.8], [0.62, 0.18, 0.16], [0.2, 0.3, 0.5], [0.85, 0.75, 0.5], [0.35, 0.45, 0.3]];
 const hsh = (a, b) => { let h = (a * 374761393 + b * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
@@ -180,15 +183,16 @@ export function leanAtlas(src, w, codes, ncell = LEAN_CELLS, cutA = null, nrm = 
       for (const p of rim(cls, N, glass ? LEAN_RIM0G : LEAN_RIM0)) { if (!glass && bar(win, N, p, 3)) continue; const o = (L * NN + p) * 4; arr[o] = arr[o + 1] = arr[o + 2] = enc(0.015); arr[o + 3] = glass ? 128 : LEAN_EDGE_A; }
     }
     sizes.forEach((s, li) => {
-      const out = mips[li], last = li === sizes.length - 1, f = N / s, cls = new Uint8Array(s * s);
+      const out = mips[li], last = li === sizes.length - 1, f = N / s, cls = new Uint8Array(s * s), rf = RK ? LEAN_ROOM.far[Math.min(li, LEAN_ROOM.far.length - 1)] : 1;
       for (let Y = 0; Y < s; Y++) for (let X = 0; X < s; X++) {
         const ya = Math.floor(Y * f), yb = Math.floor((Y + 1) * f), xa = Math.floor(X * f), xb = Math.floor((X + 1) * f);
         let cn = 0, sm = 0, st = 0, sw = 0, sa = 0, nw = 0; const b = [0, 0, 0], ww = [0, 0, 0], bw = [0, 0, 0];
         for (let y = ya; y < yb; y++) for (let x = xa; x < xb; x++) {
           const p = y * N + x, m = M[p]; cn++; sm += m; sa += A[p];
           if (m <= 0.01) { st += T[p]; sw++; for (let j = 0; j < 3; j++) ww[j] += wl[p * 3 + j]; }
-          for (let j = 0; j < 3; j++) b[j] += bl[p * 3 + j];
-          if (RK && m > 0.01) { nw++; for (let j = 0; j < 3; j++) bw[j] += bl[p * 3 + j]; } /* (above Low: the rooms' texels, LEAN_ROOM) */
+          const wk = RK && m > 0.01 && !glass && !selfLit ? rf : 1; /* (above Low: a room's texel by the level, LEAN_ROOM far) */
+          for (let j = 0; j < 3; j++) b[j] += bl[p * 3 + j] * wk;
+          if (RK && m > 0.01) { nw++; for (let j = 0; j < 3; j++) bw[j] += bl[p * 3 + j] * wk; } /* (above Low: the rooms' texels, LEAN_ROOM) */
         }
         const o = ((L * s + Y) * s + X) * 4, W = sm / cn;
         if (last || selfLit || cut) { for (let j = 0; j < 3; j++) out[o + j] = enc(b[j] / cn); out[o + 3] = Math.round(255 * sa / cn); continue; }
