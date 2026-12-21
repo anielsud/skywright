@@ -276,9 +276,28 @@ class Job:
             if fx['debris'] and not fx['pieces']:
                 raise AssertionError(f"effects in New mode: {fx['debris']} break-up pieces in the flight, none drawn")
             detail += f"; effects: {fx['smoke']} smoke and {fx['fire']} fire records, {fx['rings']} boom rings, {fx['debris']} break-up pieces ({fx['pieces']} meshes drawn), building debris {fx['chunks']} chunk and {fx['shards']} shard records"
+            # (readiness 3: the restart test in New mode, restart.js's counts; the canyon-lauterbrunnen job runs it in Classic)
+            rs = await cdp.js("import('/tools/test/jobs/hangar_new.js').then((m) => m.restarts(2))", timeout=t * 3)
+            self.results.append(('renderer New: Fly again keeps one World, its listeners and layers flat', rs['ok'], 0))
+            self.line(rs['ok'], 'renderer New: Fly again keeps one World, its listeners and layers flat', 0, detail=rs['detail'] if rs['ok'] else '; '.join(rs['fails'])[:400])
+            if not rs['ok']: print('      ' + '; '.join(rs['fails'])[:600] + ' (' + rs['detail'] + ')', flush=True)
             hb = await cdp.js("import('/tools/test/jobs/hangar_new.js').then((m) => m.back())", timeout=t * 2)  # (back from the flight: the hangar's layers again)
             self.results.append(('renderer New: back in the hangar', hb['ok'], 0))
             self.line(hb['ok'], 'renderer New: back in the hangar', 0, detail=hb['detail'] if hb['ok'] else '; '.join(hb['fails'])[:400])
+            # (readiness 3: "the hangar holds no World" in New: nothing keeps it (kept, the stream pool, flora) and, after a
+            # forced collection, no World is alive at all (Runtime.queryObjects counts what is reachable: a WeakRef can still
+            # resolve for a collection or two). Before #727 / #728 the last World stayed whole here, ~1.3 GB at New York)
+            hw = await cdp.js("import('/tools/test/jobs/hangar_new.js').then((m) => m.holds())", timeout=60)
+            await cdp.send('HeapProfiler.enable'); await cdp.send('HeapProfiler.collectGarbage', _timeout=120)
+            proto = (await cdp.send('Runtime.evaluate', expression='window.__jobWorldProto'))['result']['objectId']
+            arr = (await cdp.send('Runtime.queryObjects', _timeout=120, prototypeObjectId=proto, objectGroup='job'))['objects']['objectId']
+            alive = (await cdp.send('Runtime.callFunctionOn', objectId=arr, functionDeclaration='function () { return this.length; }', returnByValue=True))['result']['value']
+            await cdp.send('Runtime.releaseObjectGroup', objectGroup='job'); await cdp.js('delete window.__jobWorldProto, 1')
+            hok = not hw['kept'] and not hw['holds'] and alive == 0
+            self.results.append(('renderer New: the hangar holds no World', hok, 0))
+            hd = f"{alive} World(s) alive after a forced collection" + (', kept' if hw['kept'] else '') + (', held by ' + ', '.join(hw['holds']) if hw['holds'] else '')
+            self.line(hok, 'renderer New: the hangar holds no World', 0, detail=hd)
+            if not hok: print('      ' + hd, flush=True)
             # (#642 D1: the wind tunnel warms its own outputs behind its opening screen: open it, wind past Mach 1 (the cone),
             # back to the hangar; its first draws go in the ledger below. Its opening waited on with this step's safety net, t: the
             # fixed 60 s it had was 2x what a CI runner takes, a flake on a slow one, #717)

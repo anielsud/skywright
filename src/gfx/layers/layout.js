@@ -339,6 +339,8 @@ class Sink {
      came at once and the block's merge after it (runtime.js: one a frame within the layout's share, and a fine chunk's
      upload here spends that share), so the city's far ground had holes for seconds with the water under them */
   hold(c, level) { if (HOLD.on) this.held.add(c); else this.L.markDrawn(c, level); }
+  /* (readiness 3) the flight shown (its loading screen gone): runtime.js holds then even while its eager() start rule lasts */
+  inFlight() { return !!this.ctx.flight && !this.ctx.flight.warm; }
   ready(c) {
     if (c.shown === 'fine') return !!this.fine.get(c)?.ready;
     for (const [B, R] of this.blocks) if (R.cs.has(c)) return R.ready && B.cs.has(c);

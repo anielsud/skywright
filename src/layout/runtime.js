@@ -421,7 +421,10 @@ export class Layout {
     /* (New mode in flight, #642 readiness 2: held by the core's draw side until what it draws there is drawable, the block
        merged with it or the fine chunk's programs and textures in, src/gfx/layers/layout.js Sink.hold; before, today's
        ground was cut away at once and the water showed through the hole for seconds while the block waited its merge) */
-    if (!this.drawn.has(c.k)) { if (!CLASSIC && this.sink?.hold && !this.eager()) this.sink.hold(c, level); else this.markDrawn(c, level); }
+    /* (readiness 3: also while eager() still holds once the flight shows, Sink.inFlight: eager lasts till the start's first
+       view is drawn or 10 s from begin(), and the loading screen can lift before either (its give-up on a slow machine;
+       a jump away from the start), when every chunk shown was cut at once with nothing drawn there yet) */
+    if (!this.drawn.has(c.k)) { if (!CLASSIC && this.sink?.hold && (!this.eager() || this.sink.inFlight?.())) this.sink.hold(c, level); else this.markDrawn(c, level); }
     if (!c.mesh) { c.mesh = new THREE.Group(); c.mesh.name = 'layout ' + c.L.ix + ',' + c.L.iz; } const home = c.cliff ? this.cliffGroup : this.group; if (c.mesh.parent !== home) home.add(c.mesh);
     for (const o of c.mesh.children) o.geometry.dispose(); c.mesh.clear();
     // the surface (ground, alleys, gravel, pavers); the carriageway, kerbs and pavements from the street ribbons below

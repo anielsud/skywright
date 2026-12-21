@@ -115,7 +115,94 @@ IDENTICAL; `lod_parity.py` IDENTICAL; `run.py --changed --tier node` PASS (1,069
 passed on its own); warm.json regenerated (`net.crew`, `net.sonic`), the first-draw counter 0 in every
 state. Not on the tablet.
 
-### What remains, ranked (the table that decides the default at Low) (updated by readiness 2)
+### Readiness 3: what the hangar holds, New's own memory, the rest of Low (#642, 2026-12-21)
+
+**1. The World in the hangar: none, in either renderer.** `tools/gfx/hangarheap.py` (new): one renderer at Low, NYC then
+the islands (45 s each, NYC over three route legs), back to the hangar after each; then a forced collection in the page
+and in every worker (CDP `HeapProfiler.collectGarbage`, as `heapsession.py`), the live Worlds counted with
+`Runtime.queryObjects` (it collects first: what is reachable, not a WeakRef, which a collection or two can leave
+resolving) and a heap snapshot streamed into the analyser (`snapdiff`, never written to disk) for the retaining path of
+any World, Aircraft, Traffic, Vehicles, CityScenery or RealData. On main (#728):
+
+| hangar after | Classic JS / ArrayBuffers MB | workers JS / AB | New JS / AB | workers | New core meshes / textures / wasm heap MB | Worlds alive (count, snapshot path) |
+|---|---|---|---|---|---|---|
+| boot | 35.5 / 50.1 | 0 / 0 | 24.4 / 86.3 | 0 / 0 | 34.5 / 103.8 / 67.1 | 0 / 0 |
+| NYC | 77.2 / 243.7 | 17.6 / 4.4 | 71.3 / 324.0 | 18.5 / 4.4 | 34.5 / 103.8 / 169.4 | 0, no path (both) |
+| NYC, then the islands | 79.3 / 317.8 | 18.2 / 4.3 | 73.9 / 396.1 | 19.2 / 4.3 | 34.5 / 103.7 / 169.4 | 0, no path (both); WeakRef made in flight: gone (both) |
+
+- **What the hangar holds** (the snapshots' dominator trees, both renderers): `realworld.js`'s per-place cache, one
+  `RealData` per place visited: NYC 175.2 MB (city.bin 35.9, net bytes 21.8, setback tapes 20.5, hi / far pixels 16.8
+  each, cover 16.8, hi heights 16.8, fine blocks 11.4, roadnet 10.6) and the islands 85.1 MB; path `Window.skywrightBack`
+  -> its module -> `loadReal`'s closure -> `cache` (Map) -> `RealData`. A deliberate cache (bake-keyed file, not edited);
+  it holds no World (#727 cleared the hooks from the caller side). Then the cache's `GeoStream` tiles 15 MB, the traffic
+  models 11, the stream pool's bake cache 9.8, the parked and boat statics 6-7. **New adds** its wasm memory (169.4 MB: it
+  never shrinks), the packet's buffer (67.1 MB: fixed below) and the hangar floor (23.7 MB, the hangar layer's).
+- **The two findings settled.** #727's holder (`people.js` `PEOPLE_STATS`) is gone since #728: no path. #728's "a WeakRef
+  to the last World still resolved in both renderers" is not reproduced with a forced collection in page and workers: 0
+  by count, no path, the WeakRef gone. Its readings were taken in `readiness.py` pages, whose helpers keep flight objects:
+  `R.uncovered` kept the flight in `R.namedF` (New; shown here: holding F that way gives the snapshot path
+  `Window.__rd.namedF.world -> World`, the count 1 and the WeakRef resolving). Now a WeakRef. (In Classic `R.uncovered`
+  returns before it sets `namedF`: what #728's Classic reading saw is not known; it is not reproduced here.)
+- **The guard, extended to New** (the hangar job's New step, the islands flight it already makes): `hangar_new.js`
+  `restarts(2)` (restart.js's counts in New: one World over two Fly agains, its layout's subscribers, the scene's
+  children and the core's layers flat, no failed layer, no core error), then back in the hangar "the hangar holds no
+  World": not kept, no stream pool or flora hold (`worldHolds`), and **0 Worlds alive after a forced collection**
+  (`Runtime.queryObjects` from jobs.py, the World's prototype kept from the flight). Negative test: a test reference
+  to the flight kept on `window` gave 1. Counts only.
+- **What the guard found at once: a World held for 15 s after a flight, by the flight's own timers** (New; shared code).
+  Its first run failed with 1 World alive in the hangar. The snapshot's path: a pending `DOMTimer` -> its closure ->
+  that closure's scope `.warm` -> `F.warm.skip` (the scene's kept children) -> ... `.w` -> World. The timers: `main.js`
+  `compileWith`'s 15 s safety net (`finish('timeout')`, set at the flight's first frame) and buildFlight's own (the 15 s
+  `compiled('timeout')`, the 4 s attribution toast, the 1.5-3.8 s hints): each callback shares its function's closure
+  scope, which holds `warm`, the scene or `world`, so a flight ended within 15 s of its start (a quick crash and back, a
+  Fly again then the hangar) kept that World whole in the hangar, and into the next flight's build, until the timer
+  fired. **Fix (main.js, both renderers, no picture change):** these timers are made with `flightLater` and cleared in
+  `endFlight` (what they did after the flight was nothing, each checking its flight, or a stale hint over the hangar).
+  After: 0 Worlds right after the job's sequence (effects, two Fly agains, the hangar 3 s later), no timer over 500 ms
+  pending (a `setTimeout` spy). The same sequence in Classic on main showed 0 Worlds (not reproduced there; the fix
+  applies to both).
+
+**2. New's own memory over a long session** (`heapsession.py`, New, Low, 22.5 min: the NYC route, crashes and Fly again,
+switches to Viper, Dune Buggy, Speedboat, Kestrel, the hangar and a new flight twice; samples after collection in page
+and workers; `long_new/heap.json`):
+- **In flight it levels off**: JS heap 362-434 MB from the first sample to the last; ArrayBuffers 550-725 MB (where the
+  vehicle is); the workers' 148 MB; the core's meshes 344-439 MB and textures 384-442 MB; drawables 7.7-8.5k; the
+  layers' own ids flat (drawables 551-731, meshes 302-469, instances 507-630, textures 167-185; a crash adds its pieces,
+  the next restart takes them back). 0 core errors.
+- **Back in the hangar** (three times): JS 72.6 / 79.3 / 84.2 MB, ArrayBuffers 280-300, workers 4.4; core meshes 40.6 /
+  40.1 / 34.5 MB, textures 94.8 / 71 / 103.7 (boot 34.5 / 105.5); 0 Worlds. No layer leak found: everything a layer
+  makes is destroyed with it (the ids above).
+- **The wasm heap** grows to its high-water mark and stays: 67 MB at boot, 80.5 then 116 MB within the first second of
+  the first NYC flight (its uploads: the start's packets), 139 MB after the first minutes over the city, 167 MB at the
+  first vehicle switch (241 s), then flat for the remaining 18 minutes, the hangar trips included.
+- **What set part of it, fixed: the packet.** `gfx.js` `Packet` doubled to fit a frame and never shrank, and its copy in
+  the wasm heap (`toHeap`'s stage) the same: a New York start grew both to 64 MiB (a 36 MB frame), kept for the page's
+  life (67.1 MB in the hangar's snapshot). Now a record begun past 4 MiB first sends what is there (`sg_submit`, the
+  same records in order; INTERFACE.md "Bounded packets"), and a buffer grown past 8 MiB for one big record goes back
+  after its send. Measured once each, a fresh page, NYC and three jumps: wasm high-water 149.3 -> 139.2 MB, largest
+  packet 36.4 -> 17.4 MB (one 13 MB record), the JS buffer 67.1 -> 8.4 MB. The rest of the high-water is Filament's own
+  (its copies of a frame's uploads until the frame executes, its pools), not reduced here.
+
+**3. The rest of Low:**
+
+| Row (before) | Found | Fix | Proof |
+|---|---|---|---|
+| **2. The white patch in the space view** | not the sky: **the streamed terrain tiles were gone**. `tiles.js` drops each tile's arrays once uploaded, so the next flight's layer in the same World (every Fly again, every vehicle switch) had nothing to upload and drew none of the tiles already built until each was built again: after the readiness sequence (NYC, 20 switches) 0 of 40 tiles drawn, Classic 38; the far field leaves the tiles' ring to them, so from 200 km the local square showed the dome through it. Also seen at the islands (6 tiles, 0 after a switch) | `layers/tiles.js` `HELD` (as `towns.js`): the tiles' meshes and maps outlive a flight while its World does; only drawables and instances are made per flight; held through WeakRefs (no World kept); freed with the World | after a switch and a Fly again 38 of 42 tiles drawn (as a fresh flight), 0 core errors; the space view after the same switches has no patch (`r3/pics/space_after_n.png`); the hangar's meshes still 34.5 MB |
+| **3. A peer joining mid-flight: a first-draw hitch** | measured, not met: a peer of each kind (Viper, SR-71, Speedboat, Dune Buggy, Rocket, Jumbo, Hornet) appearing in a flight begun in a room drew nothing first (`warmReport().unwarmed` 0), nor four kinds in a flight begun alone (the readiness tool's case: in play a flight begun alone has no room, so no peer). The one window: a host hand-off (`net.js` `hostLost`) has no role for up to 45 s, and a Fly again then warmed no peer outputs | `layers/peers.js`: the `online` fact is also true while `net.migrating` | the counts above |
+| **4. A peer's livery: New's, not Classic's white** | the protocol carries it (`encodeDesign` `l`, `decodeDesign` keeps a known livery). New is right. **Classic draws no livery in flight at all**, the player's own Kestrel included, at Low and at High (the hangar's is right): its merged batch (`acBatch`, `livmask-pv`) has the livery mask (`livMaskA`, every vertex) but not the `livPos` attribute the livery shader reads | none in New. Classic is left as it is (its picture): for the vehicles owner, `materialMerge.js` livery mode / `acBatch.js` | `r3/pics/me_crop.png` (own plane, Classic left), `peer_crop.png`, `liv_check.png` (Classic hangar and High flight) |
+| **5. A peer's smoke** | not a peer difference: the player's own airshow smoke is the same in each renderer (Classic: faint thin streaks; New: round puffs, effects.trail's 1.2 to 9 m, alpha 0.75); the same particles (`F.effects.smoke`, 142-162 live) in both | none (which look is meant: the effect's own sizes say puffs; Classic's streaks not traced) | `r3/pics/smoke_pair.png` (peer), `smoke_me_pair.png` (own) |
+| **6. A peer's supersonic effects** | a state added to `readiness.py` (`nyc_peer_sonic`: an SR-71 peer whose snapshots carry the player's velocity, set to Mach 1.25): the peer at Mach 1.14 (Classic page) and 1.25 (New page), no core error, no failed layer, no first draw; its vapour cone (a band round Mach 1) shown in the Classic page at 1.14 and off in the New page at 1.25, so the pair does not show the cone in both | none | `r3/readiness_sonic/23_nyc_peer_sonic.png`; the cone itself still not seen in New |
+| **7. The ground hold's residue** | reproduced under load: 5-6 of 10 `holes.py` runs, 63-179 frames, up to 24 chunks, all 1.5-6 s after the jump to the path. Each a coarse chunk cut away by `runtime.js` at once with no drawing in the core: show() holds only when `eager()` is false, and eager lasts until the start's first view is drawn or 10 s after `begin()`; the loading screen can lift first (a jump away from the start; on a slow machine, the loading's give-up), and every chunk shown then was cut at once. Also: the tool counted chunks still drawn by their block's earlier merge (`Sink.retired`) as cut: 1,588 chunk-frames in one run that were no holes | `runtime.js` show(): in New also hold while the flight shows (`Sink.inFlight`: its loading screen gone). New's branch only; Classic's line unchanged. `holes.py` counts the retired merges apart and names each cut chunk's state | after: 0 in 9 runs, 1 chunk-frame in one (`holes10e`; 4x CPU throttle after a switch and a jump: 42 chunks, 220-371 chunk-frames before, 0 after) |
+| **8. After a 10 km jump New's ground 1-3 s late** | under heavy load only (machine load 30-67): the first 0.5-3 s after the jump in 2 of 10 runs (60% of the ground, the city's buildings too), the rest equal to Classic (New's hole share over 303 samples 0.0066 mean against Classic's 0.0001, all of it those first samples). With the tiles held (row 2) and the hold in flight (row 7), the same switch and jump in a quiet page, and at 4x CPU throttle, show no hole; every layer is made within 140 ms of a Fly again at 4x | the two above | not pinned under that load; rare in play (the jump is a tool's) |
+
+Guards: `fragcount.py` A 1.512, B 1.238 (main 1.517 / 1.238-1.239); `vertcount.py` (A / B, M vertex instructions)
+branch 528.0 / 503.8, main the same day 514.7 / 499.6: the difference is in layers not changed here (the city's
+buildings, flora, cars: streaming state, the layers changed equal); `occlusion_parity.py` IDENTICAL; `lod_parity.py` IDENTICAL; warm.json current (`--check`: no
+OUTPUTS changed); `run.py --changed --tier node` PASS (2,356 checks); `bakekeys` PASS (17/17); `--ci hangar` (20: the two New checks added), `nyc` (24), `islands` (11),
+`canyon-lauterbrunnen` (23) PASS, one at a time. No C++ or material change. Not on
+the tablet.
+
+### What remains, ranked (the table that decides the default at Low) (updated by readiness 3)
 
 How often: how many of a child's sessions meet it (every / most / some / few / rare). How bad: missing (something is not
 there), broken (wrong or stuck), worse (there but plainly poorer), cosmetic. Size: small (an hour or two), medium (a day),
@@ -124,13 +211,10 @@ large (several days).
 | # | Gap | Tier | How often | How bad | Size | What it needs | Owner |
 |---|---|---|---|---|---|---|---|
 | 1 | **The helicopter's rotor disc** (Classic's blurred grey disc) is not drawn; only the thin blades show (low sheet2, heli_up) | all | every Dragonfly flight | worse | small to medium | the disc mesh is probably a transparent or ShaderMaterial part that `drawVehicle`'s solo path skips | vehicles (parallel agent) |
-| 2 | **Space from far above**: a white blocky patch over the local world, where Classic shows the coarse ground map (low/33, the camera 200 km up looking down; the pose is a tool's, the rocket at 60 km) | all | some rocket flights | worse | medium | the sky table's ground-map rows and the space sheet next to the local world (world-rest.md) | gfx |
-| 3 | **A peer joining a flight started alone** draws with programs the player's vehicle did not warm: a first-draw hitch when they appear (the warm-up's `online` fact is the room at the start; now also `net.crew`, `net.sonic`) | all | some online flights | worse (a hitch) | small | warm every vehicle output whenever `flightCfg.online` is on, if the tablet's start time allows | gfx |
-| 4 | **A peer's paint**: New draws a peer Kestrel's livery (stripes, its number), Classic's peer is plain white (readiness2 `pics/peer_crew_after.png` and the peer pairs; seen, not traced: which is right) | all | online flights with others | differs | small | look at remote.js's design decode against the player's (the paint in `encodeDesign`) | vehicles |
-| 5 | **A peer's airshow smoke** shows in New as dark red puffs where Classic shows none (low/15, medium/15) | all | rare (a peer with smoke on) | differs; which side is right not traced | small | look at Classic's `fx` smoke culling | gfx |
-| 6 | **A peer's supersonic effects**: drawn by `net.sonic` (readiness 2) but not seen: no supersonic peer was made in the page | all | rare | unverified | small | a peer snapshot at Mach 1+ in `readiness.py` | gfx |
-| 7 | **The ground hold's residue**: 0-2 chunk-frames a run at the jump to the scripted path (a fine chunk turned coarse in the same frame as the jump); one development run of the same code at load 35 showed 169 frames, not explained and not seen in the six runs since | all | few | worse, for a frame | small | `tools/gfx/holes.py` on the tablet's timing | gfx |
-| 8 | **After a jump of 10 km** (a tool's teleport; in play only a start or a respawn, behind the loading screen) New's terrain at the new place uploads 1-3 s after Classic's: the ground absent meanwhile (holes_after r*_000/001) | all | rare in play | missing, briefly | small to medium | the terrain layers' upload budget after a jump | gfx |
+| 4 | **Classic draws no livery in flight** (any vehicle, the player's own and peers', Low and High; the hangar's is right): New draws the design's livery, as the hangar does and as the peer protocol carries it (readiness 3). Not a New gap: Classic's merged batch lacks the `livPos` attribute its livery shader reads | all | every flight with a livery, Classic | Classic plainly wrong | small | `acBatch.js` / `materialMerge.js` livery mode: carry `livPos` | vehicles (Classic) |
+| 5 | **Airshow smoke looks different** (all vehicles, own and peers': not a peer difference, readiness 3): New draws round puffs (effects.trail's 1.2 to 9 m), Classic faint thin streaks, from the same particles | all | few (smoke on) | differs; which is meant not decided | small | look at Classic's smoke points at Low | gfx |
+| 6 | **A peer's supersonic effects** (`net.sonic`): a supersonic peer made in the page (readiness 3, `nyc_peer_sonic`) drew with no error or first draw, but its vapour cone was not caught in New (the pair's Mach numbers differ across the band) | all | rare | unverified (the cone) | small | the state with the peer held at Mach 1.05 in both pages | gfx |
+| 8 | **After a 10 km jump under heavy machine load** (load 30-67) New's ground and city were absent for the first 0.5-3 s in 2 of 10 runs; not seen in a quiet page or at 4x CPU throttle since readiness 3's two fixes (rows 2, 7 then) | all | rare in play (the jump is a tool's; a start or a respawn is behind the loading screen) | missing, briefly | small to medium | `holes.py` on the tablet | gfx |
 | 9 | **NYC's landmark bridges' cables above Low** are drawn solid at their own radius (struct_low_vcol), where Classic widens them to a pixel and fades them; lines in the core are 1 px | Medium+ | NYC flights near a bridge | worse (thin cables alias or vanish at a distance) | small to medium | a ribbon program widened in the vertex stage to a pixel, its alpha from the true width | gfx |
 | 9b | **Filament's handle arena full at High** ("HandleAllocator arena is full, using slower system heap") | High, Ultra | every High NYC flight | slower (no visible fault) | small (`FILAMENT_OPENGL_HANDLE_ARENA_SIZE_IN_MB`, rebuild per gfx/build/) | the arena sized for High | gfx |
 | 10 | Post effects above Low: the crash's chromatic shock, heat shimmer, grain, SMAA (New: FXAA), CAS; Ultra's SSAO, shafts and film | Medium+ | every crash at Medium+ | missing (cosmetic) | medium each | custom post materials, or decided against | gfx |
@@ -145,14 +229,21 @@ Closed by readiness 2 (above): the landing light's wedge (was 1), the missing ni
 hangar's mesh memory (9c), the peers' crew (5; their sonic effects drawn, unverified: row 6), a failed material
 download (9), Frame pacing (16). The passed rings (from #725's note) need nothing: Classic's are solid as well.
 
-**Verdict for Low: yes**, on this Mac: nothing most sessions meet is missing or visibly worse in New at Low. Evidence:
-`tools/gfx/readiness.py` re-run at Low after these fixes (76 states, `readiness2/low/`): no core errors, failed layers,
-first draws in play or dead cores in any state (the request timeouts it logged, the Mac at load 25-40, were absorbed by
-the material retry); every Classic owner covered but the player's own vehicle root (`misc_Group`, as before); the night
-runway start with its pool (low/43, 59), the city from the air with no holes (low/62), the hangar's mesh memory at
-33 MB after four flights (low/67-74). What is left that a child meets: the helicopter's rotor disc (row 1, every
-Dragonfly flight: the vehicles session's) and the space view from far above (row 2, some rocket flights); the rest is
-online-only, above Low, or rare. Not run on the tablet.
+Closed by readiness 3 (above): the space view's patch (was 2: the streamed tiles lost at every Fly again and vehicle
+switch), a peer's first draws (3: none met; the hand-off window closed), a peer's livery (4: New is right; Classic's
+fault is row 4 now), a peer's smoke (5: not a peer difference; row 5 now), the ground hold's residue (7: the loading
+screen lifting while the layout's start rule still cut at once). The World in the hangar: none in either renderer once
+the flight's timers are cleared at its end (main.js `flightLater`; before, up to 15 s after a flight's start); the
+packet's 64 MiB high-water (gfx.js, now bounded).
+
+**Verdict for Low: yes** (readiness 3), on this Mac: nothing most sessions meet is missing or visibly worse in New at
+Low. Evidence: `tools/gfx/readiness.py` re-run at Low after readiness 3's fixes (77 states, `r3/readiness_low/`): no core
+error, failed layer, first draw in play or dead core in any state; the page problems were the `favicon.ico` 404s and 10
+request timeouts with the Mac at load 30-67 (layout chunks and three materials, absorbed by the retry); every Classic owner
+covered but the player's own vehicle root (`misc_Group`, as before); the space view from 200 km as Classic's (low/35); the
+hangar after four flights with no World alive (the hangar job's new check, and `hangarheap.py`: 0 in both renderers). What
+is left that a child meets in New: the helicopter's rotor disc (row 1, every Dragonfly flight: the vehicles session's).
+Row 4 (no livery in flight) is Classic's, not New's. The rest is online-only, above Low, or rare. Not run on the tablet.
 
 ### Fallback safety (after this PR)
 

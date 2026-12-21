@@ -10,7 +10,8 @@ frame). The sky and the water are not drawn and the clear colour is pure magenta
 is ground absent: nothing drawn there. About every 0.25 s both pictures (a quarter size) are counted: the share of the
 picture below the horizon that is a hole in each, and New's minus Classic's. In New, every animation frame, the chunks
 whose today's ground is cut away (layout/runtime.js drawn: mask, cover, trim) while nothing the core can draw stands
-there (layers/layout.js Sink.ready, or a leaving fine drawing) are counted: the hold rule's invariant ('cut').
+there (layers/layout.js Sink.ready, or a leaving fine drawing; readiness 3: a chunk the block's earlier merge still
+draws while its new merge is made, Sink.retired, is counted apart, as no hole) are counted: the hold rule's invariant ('cut').
 --hold off: the hold switched off (layers/layout.js HOLD), the before. Holes in the first seconds after the jump to the
 path are both renderers' streaming of a place 10 km away (New's terrain uploads there later than Classic's), not this.
 Out: DIR/holes.json, the pictures of samples with a hole, the table printed."""
@@ -29,7 +30,7 @@ START = r"""(async () => { const S = window.__sky, R = window.__rd;
   const F = S.F, T = S.THREE, L = S.gfx.core.layers, key = new T.Color(1, 0, 1);
   if (L) { L.show('world.water', false); L.show('world.sky', false); } else { for (const o of [F.world.water, F.world.sky]) if (o) Object.defineProperty(o, 'visible', { configurable: true, get: () => !window.__hk?.on, set: () => {} }); }
   Object.defineProperty(F.scene, 'background', { configurable: true, get: () => key, set: () => {} });
-  window.__FB = (await import(new URL('src/frameBudget.js', location.href).href)).FB; window.__hk = { t0: performance.now(), on: true, sub: {}, cut: 0, cutMax: 0, cutFrames: 0, frames: 0 }; const acc = () => { if (!window.__hk.on) return; const fr = window.__FB.frame, H = window.__hk, Sk = L?.live?.get('world.layout.group')?.ctx?.S, LY = F.world.layout; if (Sk && LY) { let n = 0; for (const k of LY.drawn) { const c = LY.chunks.get(k), Rf = c && Sk.fine.get(c); if (c && c.shown && !Sk.ready(c) && !(Rf?.ready && Rf.draws.every((d) => d.sent))) n++; } H.frames++; H.cut += n; H.cutMax = Math.max(H.cutMax, n); if (n) H.cutFrames++; } for (const k of ['lay.show', 'lay.arrive', 'lay.merge']) window.__hk.sub[k] = (window.__hk.sub[k] || 0) + (fr.sub?.[k] || 0); window.__hk.share = (window.__hk.share || 0) + (fr.share || 0); window.__hk.n = (window.__hk.n || 0) + 1; requestAnimationFrame(acc); }; acc(); S.controls.setThrottle(1);
+  window.__FB = (await import(new URL('src/frameBudget.js', location.href).href)).FB; window.__hk = { t0: performance.now(), on: true, sub: {}, cut: 0, cutMax: 0, cutFrames: 0, frames: 0 }; const acc = () => { if (!window.__hk.on) return; const fr = window.__FB.frame, H = window.__hk, Sk = L?.live?.get('world.layout.group')?.ctx?.S, LY = F.world.layout; if (Sk && LY) { let n = 0; for (const k of LY.drawn) { const c = LY.chunks.get(k), Rf = c && Sk.fine.get(c); if (c && c.shown && !Sk.ready(c) && !(Rf?.ready && Rf.draws.every((d) => d.sent))) { if (Sk.retired.some((Rr) => Rr.ready && Rr.cs.has(c))) H.retiredCover = (H.retiredCover || 0) + 1; else { n++; let bR = null; for (const Rb of Sk.blocks.values()) if (Rb.cs.has(c)) bR = Rb; const why = `${c.shown} fine ${Rf ? (Rf.ready ? 'ready' : 'not ready') : 'none'} block ${bR ? (bR.ready ? 'ready' : 'not ready') : 'none'}${Sk.held.has(c) ? ' held' : ''}`; H.why = H.why || {}; H.why[why] = (H.why[why] || 0) + 1; } } } H.frames++; H.cut += n; H.cutMax = Math.max(H.cutMax, n); if (n) H.cutFrames++; } for (const k of ['lay.show', 'lay.arrive', 'lay.merge']) window.__hk.sub[k] = (window.__hk.sub[k] || 0) + (fr.sub?.[k] || 0); window.__hk.share = (window.__hk.share || 0) + (fr.share || 0); window.__hk.n = (window.__hk.n || 0) + 1; requestAnimationFrame(acc); }; acc(); S.controls.setThrottle(1);
   if (!L && !S.renderer.__hk) { const r0 = S.renderer.render.bind(S.renderer); S.renderer.render = (sc, cam) => { if (window.__hk?.on && sc === S.F?.scene) sc.background = key; return r0(sc, cam); }; S.renderer.__hk = 1; }
   const P = { x: -2500, z: 11000, h: 0, t: 0 }; F.ac.x.set(-2500, 450, 11000);
   const tick = () => { if (!window.__hk.on || S.F !== F) return; F.scene.background = key; const t = (performance.now() - window.__hk.t0) / 1000, dt = Math.min(0.1, t - P.t); P.t = t;
@@ -39,7 +40,7 @@ START = r"""(async () => { const S = window.__sky, R = window.__rd;
   tick(); return 1; })()"""
 PROBE = r"""(() => { const S = window.__sky, F = S.F, c = S.rig.cam, T = S.THREE; if (!F) return null; const f = new T.Vector3(0, 0, -1).applyQuaternion(c.quaternion); f.y = 0; f.normalize();
   const p = c.position.clone().addScaledVector(f, 30000); p.y = 0; p.project(c); const LY = F.world.layout;
-  return { t: +((performance.now() - window.__hk.t0) / 1000).toFixed(2), hy: (1 - p.y) / 2, x: Math.round(F.ac.x.x), y: Math.round(F.ac.x.y), z: Math.round(F.ac.x.z), dirty: LY?.blocksDirty?.size ?? null, sub: Object.fromEntries(Object.entries(window.__hk.sub).map(([k, v]) => [k, +v.toFixed(1)])), frames: window.__hk.n, cut: window.__hk.cut, cutMax: window.__hk.cutMax, cutFrames: window.__hk.cutFrames, cutOf: window.__hk.frames, share: +(window.__hk.share / Math.max(1, window.__hk.n)).toFixed(2), frame: S.gfx.core.stats?.frame ?? null }; })()"""
+  return { t: +((performance.now() - window.__hk.t0) / 1000).toFixed(2), hy: (1 - p.y) / 2, x: Math.round(F.ac.x.x), y: Math.round(F.ac.x.y), z: Math.round(F.ac.x.z), dirty: LY?.blocksDirty?.size ?? null, sub: Object.fromEntries(Object.entries(window.__hk.sub).map(([k, v]) => [k, +v.toFixed(1)])), frames: window.__hk.n, cut: window.__hk.cut, cutMax: window.__hk.cutMax, cutFrames: window.__hk.cutFrames, cutOf: window.__hk.frames, retiredCover: window.__hk.retiredCover || 0, why: window.__hk.why || {}, share: +(window.__hk.share / Math.max(1, window.__hk.n)).toFixed(2), frame: S.gfx.core.stats?.frame ?? null }; })()"""
 
 
 def holes(png, hy):
@@ -82,7 +83,7 @@ async def main(a):
             await asyncio.gather(*(p.cdp.js("window.__hk.on = false; for (const k of ['a', 's', 'd']) window.__sky.controls.keys.delete(k); 1") for p in pages))
         json.dump(rows, open(os.path.join(a.out, 'holes.json'), 'w'), indent=1)
         for run in range(a.runs):
-            last = [r for r in rows if r['run'] == run][-1]['new']; print(f"run {run}: New frames with ground cut and nothing drawable there {last.get('cutFrames')} of {last.get('cutOf')}, chunk-frames {last.get('cut')}, at most {last.get('cutMax')} chunks", flush=True)
+            last = [r for r in rows if r['run'] == run][-1]['new']; print(f"run {run}: New frames with ground cut and nothing drawable there {last.get('cutFrames')} of {last.get('cutOf')}, chunk-frames {last.get('cut')}, at most {last.get('cutMax')} chunks; chunk-frames drawn by the block's earlier merge meanwhile (not holes) {last.get('retiredCover')}; the cut chunks' states {last.get('why')}", flush=True)
         for side in ('hole_c', 'hole_n', 'new_minus_classic'):
             v = [r[side] for r in rows]; print(side, 'mean', round(sum(v) / len(v), 5), 'max', max(v), 'samples>0.1%', sum(x > 0.001 for x in v), 'of', len(v))
     finally:

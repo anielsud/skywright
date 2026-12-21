@@ -57,6 +57,13 @@ FRAMES = r"""(() => { const P = window.__hp; if (!P.fl) { P.fl = { worst: 0, n: 
   if (window.__sky.F && !window.__sky.F.warm && document.getElementById('loading')?.classList.contains('show') !== true) { P.fl.n++; if (d > P.fl.worst) P.fl.worst = d; if (d > 50) P.fl.over50++; if (d > 100) P.fl.over100++; } requestAnimationFrame(f); }; requestAnimationFrame(f); }
   const r = { ...P.fl }; P.fl.worst = 0; P.fl.n = 0; P.fl.over50 = 0; P.fl.over100 = 0; delete r.last; return r; })()"""
 
+# New mode: the core's own memory (readiness 3): GPU mesh and texture bytes, the wasm heap (it never shrinks: its high-water
+# mark), drawables, the layers' resources, and the packet's largest size and its buffer now (gfx.js Packet peak / limit)
+CORE = r"""(() => { const S = window.__sky, C = S.gfx?.core, st = C?.stats; if (S.gfx?.renderer !== 'new' || !st) return null; const L = C.layers, P = C.loop?.gfx?.packet;
+  const own = { drawable: 0, mesh: 0, mi: 0, texture: 0, instances: 0 }; if (L) for (const x of L.live.values()) for (const k of Object.keys(own)) own[k] += x.ctx?.own?.[k]?.length || 0;
+  return { meshMB: +(st.meshBytes / 1e6).toFixed(1), texMB: +(st.textureBytes / 1e6).toFixed(1), wasmMB: +(st.heapBytes / 1e6).toFixed(1), drawables: st.drawables, fil: st.filament, own, layers: L ? L.live.size : 0, errors: C.errors.length,
+    packetPeakMB: P ? +((P.peak || 0) / 1e6).toFixed(1) : null, packetBufMB: P ? +(P.buf.byteLength / 1e6).toFixed(1) : null }; })()"""
+
 
 class CDP:
     def __init__(self, ws):
@@ -147,6 +154,8 @@ async def sample(cdp, label, census=True):
         row.update(await cdp.js(COUNTS, 60))
         row['frames'] = await cdp.js(FRAMES)
     except Exception as e: row['err'] = str(e)[:200]
+    try: row['core'] = await cdp.js(CORE)
+    except Exception as e: row['core'] = str(e)[:80]
     row['sampleS'] = round(time.time() - t0, 1)
     return row
 
@@ -190,7 +199,7 @@ async def main(a):
     out = os.path.join(a.out, 'heap.json')
     def save(): json.dump({'args': vars(a), 'rows': rows}, open(out, 'w'), indent=1)
     def show(r):
-        print(json.dumps({k: r.get(k) for k in ('s', 'event', 'tier', 'kind', 'jsMB', 'abMB', 'wJsMB', 'wAbMB', 'inst', 'rGeo', 'rTex', 'sceneMeshes', 'frames', 'sampleS', 'err')}), flush=True)
+        print(json.dumps({k: r.get(k) for k in ('s', 'event', 'tier', 'kind', 'jsMB', 'abMB', 'wJsMB', 'wAbMB', 'inst', 'core', 'rGeo', 'rTex', 'sceneMeshes', 'frames', 'sampleS', 'err')}), flush=True)
     try:
         for _ in range(100):
             try: ws_url = [t for t in json.load(urllib.request.urlopen(f'http://127.0.0.1:{cport}/json', timeout=1)) if t.get('type') == 'page'][0]['webSocketDebuggerUrl']; break
