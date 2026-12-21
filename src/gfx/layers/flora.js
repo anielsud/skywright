@@ -37,6 +37,7 @@ import { CULL2 } from './pieces.js';
 export const OUTPUTS = {
   'world.flora.group': ['veg_low', { output: 'veg_low_rock', needs: ['rockveg'] }, 'octimp_low', 'octimp_low_solid', 'impcap_low', 'impsup_low'],
   'canopy': ['canopy_low'],
+  'world.flora.cover': [{ output: 'veg_low', tiers: ['medium', 'high', 'ultra'], twin: false }], /* (#642 Medium content: the ground cover, veg_low itself: it receives no shadow, cover()) */
 };
 
 export const ID = 'world.flora.group', CANOPY_ID = 'canopy';
@@ -91,6 +92,7 @@ registerLayer({
     const nv = fl.vars.length, uv = new Float32Array(nv * 4); fl.uVar.value.forEach((v, i) => uv.set([v.x, v.y, v.z, v.w], i * 4)); S.uVar = uv;
     S.impVar = ctx.texture({ width: nv, height: 1, format: 'rgba32f' }); g.textureData(S.impVar, uv, { width: nv, height: 1 });
     S.gmesh = new Map(); /* (a variant's model as a core mesh: the near draw and the capture share it) */
+    if (fl.cover?.P) S.mats.cover = await ctx.material('veg_low', undefined, { twin: false }); /* (#642 Medium content: the ground cover's, Medium up: veg_low itself, cover()) */
   },
 
   update(ctx, { camera }) {
@@ -141,7 +143,10 @@ registerLayer({
    the core draws the blocks in view, INSTANCES_BLOCKS), rewritten when GroundCover rewrote them (its version: the camera crossed
    a cell). Classic shrinks a tuft to nothing between 0.72 R and R; here veg_low's hand-off fades it out over the same band
    (its dithered fade). Its tufts' own geometry: the crossed cards with white vertex colour and a wind weight by height
-   (veg_low's flutter: about Classic's 0.12 m a metre of height at the top) */
+   (veg_low's flutter: about Classic's 0.12 m a metre of height at the top). It receives no shadow (veg_low itself, not its
+   twin), as Classic's Medium grass: received, the tufts round the camera pulled Filament's LiSPSM warp so far that the trees'
+   shadows on the ground beside them went faint and soft (islands village, Medium); Classic's High and Ultra grass is
+   shaded, New's is not */
 export const COVER = { on: true, ctx: null }; const COVER_BLOCK = 256, COVER_WIND = 0.4;
 function coverMesh(S, ctx, geo) {
   let m = S.gmesh.get(geo); if (m) return m;
@@ -165,7 +170,7 @@ function cover(S, ctx, on, D, V1) {
       if (!st.rec || st.rec.length < n * VT * 4) st.rec = new Float32Array(Math.max(n, 1024) * VT * 4);
       const e = m.instanceMatrix.array, c = m.instanceColor.array, r = st.rec;
       for (let i = 0; i < n; i++) { const b = i * 16, o = i * VT * 4; r[o] = e[b + 12]; r[o + 1] = e[b + 13]; r[o + 2] = e[b + 14]; r[o + 3] = e[b + 5]; r[o + 4] = e[b]; r[o + 5] = e[b + 8]; r[o + 6] = c[i * 3]; r[o + 7] = c[i * 3 + 1]; r[o + 8] = c[i * 3 + 2]; }
-      while (st.subs.length < np) { const mi = mkMi(S, ctx, S.mats.veg_low, 'leaf'); st.subs.push({ mi, d: ctx.drawable({ mesh: st.mesh, mi, order: TREE_ORDER }), inst: 0, cap: 0, n: 0 }); }
+      while (st.subs.length < np) { const mi = mkMi(S, ctx, S.mats.cover, 'leaf'); st.subs.push({ mi, d: ctx.drawable({ mesh: st.mesh, mi, order: TREE_ORDER }), inst: 0, cap: 0, n: 0 }); }
       st.subs.forEach((u, p) => {
         const a = p * MAX_INSTANCES, cnt = Math.max(0, Math.min(MAX_INSTANCES, n - a));
         if (cnt > u.cap) { if (u.inst) { g.destroyInstances(u.inst); ctx.own.instances.splice(ctx.own.instances.indexOf(u.inst), 1); } u.cap = Math.min(MAX_INSTANCES, Math.max(1024, Math.ceil(cnt * 1.25))); u.inst = ctx.instances({ drawable: u.d, mi: u.mi, capacity: u.cap, texels: VT, count: 0 }); u.n = 0; }
@@ -174,7 +179,7 @@ function cover(S, ctx, on, D, V1) {
           for (let f = 0; f < cnt; f += COVER_BLOCK) { const bx = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], e2 = Math.min(cnt, f + COVER_BLOCK);
             for (let w = a + f; w < a + e2; w++) { const o = w * VT * 4, h = Math.abs(r[o + 3]) * 1.3 + 0.3; for (let q = 0; q < 3; q++) { const x = r[o + q], lo = q === 1 ? x - 0.2 : x - h, hi = q === 1 ? x + h : x + h; if (lo < bx[q]) bx[q] = lo; if (hi > bx[q + 3]) bx[q + 3] = hi; } }
             B.push({ first: f, count: e2 - f, box: bx }); for (let q = 0; q < 3; q++) { all[q] = Math.min(all[q], bx[q]); all[q + 3] = Math.max(all[q + 3], bx[q + 3]); } }
-          g.instanceBlocks(u.inst, B); g.instanceData(u.inst, 0, cnt, VT, r, a * VT * 4); g.instanceBounds(u.inst, box(all[0], all[1], all[2], all[3], all[4], all[5], 0)); S.uploads++; S.bytes += cnt * VT * 16;
+          g.instanceBlocks(u.inst, B); g.instanceData(u.inst, 0, cnt, VT, r, a * VT * 4); u.box = box(all[0], all[1], all[2], all[3], all[4], all[5], 0); g.instanceBounds(u.inst, u.box); S.uploads++; S.bytes += cnt * VT * 16;
         }
         if (u.inst && cnt !== u.n) { g.instanceCount(u.inst, cnt); u.n = cnt; }
       });

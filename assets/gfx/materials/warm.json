@@ -1530,6 +1530,23 @@
     }
    ]
   },
+  "world.flora.cover": {
+   "file": "src/gfx/layers/flora.js",
+   "outputs": [
+    {
+     "output": "veg_low",
+     "tiers": [
+      "medium",
+      "high",
+      "ultra"
+     ],
+     "twin": false,
+     "variants": [
+      "plain"
+     ]
+    }
+   ]
+  },
   "fx.smoke": {
    "file": "src/gfx/layers/fx.js",
    "outputs": [
