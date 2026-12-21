@@ -45,7 +45,7 @@ export class CoreGeo {
     if (a.sh) this.attributes.color.rank = a.sh; /* (New mode's wall cut: the shade and flood byte a vertex, cityBuild.js MeshW.cutWall, beside the colour: the layer's CUSTOM0 w, buildings.js) */
     this.index = new CoreAttr(idx, 1); this.m = m; this.box = box; this.keep = keep;
     this.id = 0; this.up = null; this.ready = false; this.dead = false; // (id: the core mesh; up: its upload under way, the layer's)
-    this.users = []; /* (its drawables: CoreCity.add) */ this.free = false; // (#642 P2b: kept arrays to drop once their ranges are sent: a tall group's, farFree)
+    this.users = []; /* (its drawables: CoreCity.add) */ this.free = false; this.farRun = null; /* (farRun: #642 lod-far, where its cells' far lists start: not split by facade, buildings.js splitAll) */ // (#642 P2b: kept arrays to drop once their ranges are sent: a tall group's, farFree)
   }
 }
 
@@ -55,7 +55,7 @@ export class CoreDraw {
     this.geo = geo; this.base = base; this.cap = count; this.drawRange = { start: 0, count }; this.box = box; // (box: world [x0,y0,z0,x1,y1,z1])
     this.R = null; this.vis_ = false; this.occ = false; this.id = 0; this.sent = -1; this.sentS = -1; this.sentN = -1; this.dead = false; /* (R: its city's records, CoreCity: a change of what it draws marks it there for the layer) */
     this.userData = {}; this.parent = true; this.isCoreDraw = true; // (occlusion.js: userData.occL / occB; parent: drawn while live)
-    this.occs = null; this.occLv = -1; this.pc = null; this.pt = 0; this.lodId = -1; this.late = false; this.parts = null; this.partsK = null; /* (parts: a near cell's pieces, realCity.js partsOf; partsK: as sent, buildings.js partsSend) */ /* (late: buildings.js, the far city drawn last; pc / pt: its share of the layer's submitted counts; lodId: the core's levels' id of a roof furniture kind, realCity.js lodSync) */ /* (its occluders and the build-side visibility last sent for them: buildings.js; made here so every record has one shape for the layer's per-frame loop) */
+    this.occs = null; this.occLv = -1; this.pc = null; this.pt = 0; this.lodId = -1; this.late = false; this.parts = null; this.partsK = null; this.farList = false; /* (farList: #642 lod-far, over its cells' far lists, realCity.js farCellCore) */ /* (parts: a near cell's pieces, realCity.js partsOf; partsK: as sent, buildings.js partsSend) */ /* (late: buildings.js, the far city drawn last; pc / pt: its share of the layer's submitted counts; lodId: the core's levels' id of a roof furniture kind, realCity.js lodSync) */ /* (its occluders and the build-side visibility last sent for them: buildings.js; made here so every record has one shape for the layer's per-frame loop) */
     this.matrixWorld = { elements: geo.m }; // (occlusion.js worldBounds: its boxes through this)
   }
   updateWorldMatrix() {}

@@ -111,13 +111,39 @@ function splitLong(attrs, idx, ranges, len) {
   for (let q = 0; q < attrs.length; q++) attrs[q][2] = Float32Array.from(out[q]);
   return { idx: nv > 65535 ? Uint32Array.from(I) : Uint16Array.from(I), ends };
 }
+/* (#642 lod-far) the two levels of a fine chunk's part (LEVELS): idx's ranges (pairs) cut into squares (pieces.js, Z order:
+   the far level, the triangles as built), then each square's triangles cut to SPLIT.len in the same order (the near
+   level); the index [near ranges, far ranges] over the same vertices (attrs get the midpoints: splitLong). Returns { idx,
+   ranges: [near 0, near 1, far 0, far 1] pieces }, a near piece with its square's box (its parent triangles' box holds it) */
+function levels(attrs, idx0, ranges, size) {
+  const idx = idx0.slice(), far = pieces(idx, attrs[0][2], ranges, size), bounds = [];
+  for (let r = 0; r < far.length; r++) for (const q of far[r]) { if (!q.box) q.box = boxIdx(idx, attrs[0][2], q.offset, q.count); bounds.push(q.offset); }
+  let end = 0; for (const L of far) if (L.length) end = L[L.length - 1].offset + L[L.length - 1].count; bounds.push(end);
+  const S = splitLong(attrs, idx, bounds, SPLIT.len), nS = S.idx.length, all = new (S.idx instanceof Uint32Array ? Uint32Array : Uint16Array)(nS + idx.length);
+  all.set(S.idx, 0); all.set(idx, nS);
+  const near = []; let k = 0; for (const F of far) { const L = []; for (const q of F) { const a = k ? S.ends[k - 1] : 0, b = S.ends[k]; k++; if (b > a) L.push({ offset: a, count: b - a, box: q.box }); } near.push(L); }
+  const farOut = far.map((L) => L.filter((q) => q.count > 0).map((q) => ({ offset: q.offset + nS, count: q.count, box: q.box })));
+  return { idx: all, ranges: [near[0] || [], near[1] || [], farOut[0] || [], farOut[1] || []] };
+}
+function boxIdx(idx, P, o, n) { const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; for (let i = o; i < o + n; i++) { const v = idx[i] * 3; for (let q = 0; q < 3; q++) { const x = P[v + q]; if (x < b[q]) b[q] = x; if (x > b[q + 3]) b[q + 3] = x; } } return [b[0] - 0.5, b[1] - 0.5, b[2] - 0.5, b[3] + 0.5, b[4] + 0.5, b[5] + 0.5]; }
 /* (#642 cull2) cull pieces: each drawable's triangles ordered by PIECES.fine (a fine chunk) or PIECES.block (a block of
    coarse chunks) m squares of the ground, in Z order (neighbouring squares next in the index), each square a piece with
    its box (DRAW_PARTS cull): the core draws the squares in view only, neighbours joined in one draw, runs at most
    PIECES.gap triangles apart joined too. Before, a chunk partly in view ran every vertex: 42-53% of the layout's
-   triangles were outside the frustum (vertcount.py). on: false (at run time: src/gfxDiag.js 'A/B ground whole') the same
+   triangles were outside the frustum (vertcount.py). on: false (at run time: #642 cull2's tablet row 'A/B ground whole', since replaced) the same
    reordered triangles drawn whole */
 export const PIECES = { on: CULL2.on, fine: 125, block: 250, gap: 400 };
+/* (#642 lod-far) the 6 m split only near the camera: a fine chunk's pavements and carriageway hold two levels over shared
+   vertices (splitLong appends its midpoints after the chunk's own): its triangles as built (the far level) and the same
+   triangles cut (the near level), each a set of cull pieces with the same boxes, the near level's drawn within LEVELS.d m
+   of a piece's box and the far level's beyond (DRAW_PARTS levels, gfx/core/drawbox.inl). A piece is a square of the
+   triangles as built; a cut triangle stays with its parent's square, so the two levels of a piece cover the same ground
+   and the switch leaves no gap and no overlap. The levels differ only in where the per-vertex light is sampled (the
+   Gouraud sheen of a low sun along a long kerb strip), which is sub-pixel past the ring; no hysteresis is needed for
+   that. LEVELS.plain: the carriageway's far level drawn by the plain road program (road_low_vl, no record reads, no
+   markings: the marked program's 15 texel fetches a vertex). d: a run-time switch (pieces sent again), Infinity: the
+   split everywhere, as before (the diagnostics' rows, src/gfxDiag.js) */
+export const LEVELS = { on: CULL2.on && globalThis.__skyLodFar !== false, d: 300, plain: globalThis.__skyRoadPlain === true }; /* (plain off: at 300 m the avenues' crossings and lane lines still show, pictures #642 lod-far) */
 const boxArr = (a) => [a.center[0] - a.half[0], a.center[1] - a.half[1], a.center[2] - a.half[2], a.center[0] + a.half[0], a.center[1] + a.half[1], a.center[2] + a.half[2]];
 const aabbOf = (arrays) => { const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; for (const P of arrays) { const q = boxOf(P); for (let k = 0; k < 3; k++) { b[k] = Math.min(b[k], q[k]); b[k + 3] = Math.max(b[k + 3], q[k + 3]); } }
   if (!(b[3] >= b[0])) return { center: [0, -1e4, 0], half: [1, 1, 1] };
@@ -180,7 +206,7 @@ class Sink {
     return kit.bind(mi, 'tDet', u(U, 'tDet', null)) && ok;
   }
   // a tarmac part's two instances (form d, variables only): the same parameters, its record table
-  tparams(R) { const a = this.params(R.tmi, R.tmat, 'tarmac', R.tex); return this.params(R.vmi, R.tmat, 'tarmac', R.tex) && a; }
+  tparams(R) { const a = this.params(R.tmi, R.tmat, 'tarmac', R.tex), f = R.fmi ? this.params(R.fmi, R.tmat, 'tarmac', R.tex) : true; return this.params(R.vmi, R.tmat, 'tarmac', R.tex) && a && f; }
   // ---- meshes ----
   // a core mesh from arrays: attrs [[slot, type, array]], idx; its bytes counted as an upload
   /* (alias: attributes declared over another's bytes, no memory: the carriageway's uv0 and uv1, which road_low_marks* require only
@@ -193,11 +219,18 @@ class Sink {
     this.kit.note(bytes); return id;
   }
   // a drawable of a mesh's range; box: the mesh's world box (groundPick's, the terrain kinds). tarmac: its instance mi
-  draw(R, mesh, kind, box, offset = 0, count = 0xffffffff, mi = 0, parts = null) {
+  draw(R, mesh, kind, box, offset = 0, count = 0xffffffff, mi = 0, parts = null, level = null) {
     const r = kind === 'tarmac' ? null : this.inst(kind, R.step ?? FADE_N, this.outOf(kind, R.step ?? FADE_N, box));
     const id = this.g.createDrawable({ mesh, mi: r ? r.mi : mi, offset, count, order: ORDER.ground, layers: LAY, hidden: true });
-    const pc = parts && parts.length > 1 ? parts : null; if (pc && PIECES.on) this.g.drawParts(id, pc, 0, { cull: true, gap: PIECES.gap });
-    R.draws.push({ id, kind, r, box, sent: false, pc }); return id; /* (r: its shared instance's record, for its ok and output) */
+    const pc = level ? parts : parts && parts.length > 1 ? parts : null;
+    if (level) this.levelParts(id, pc, level); else if (pc && PIECES.on) this.g.drawParts(id, pc, 0, { cull: true, gap: PIECES.gap });
+    R.draws.push({ id, kind, r, box, sent: false, pc, level, lvD: LEVELS.d }); return id; /* (r: its shared instance's record, for its ok and output) */
+  }
+  /* (#642 lod-far) a level drawable's pieces: within / beyond LEVELS.d; d Infinity: the near level everywhere, the far one
+     a piece of no triangles (drawn nowhere) */
+  levelParts(id, pc, level) {
+    if (Number.isFinite(LEVELS.d)) this.g.drawParts(id, pc, LEVELS.d, { cull: true, gap: PIECES.gap, level });
+    else this.g.drawParts(id, level === 'within' ? pc : [{ offset: pc[0].offset, count: 0, box: pc[0].box }], 0, { cull: true, gap: PIECES.gap });
   }
   // a part (tarmac, walk, track) of one or more chunks, laid end to end
   part(R, name, list, step) {
@@ -221,9 +254,26 @@ class Sink {
     const attrs = [['position', 'f32x3', pos], ['custom0', 'f32x3', nrm]];
     if (name === 'tarmac') attrs.push(['custom1', 'f32x1', A.rid || new Float32Array(nv)]);
     else attrs.push(['uv0', 'f32x2', A.uv], ['custom1', 'f32x3', A.rinfo], ['custom2', 'f32x4', A.rjunc]);
-    if (one && R.fine && SPLIT.on && SPLIT.kinds.has(name)) { const S = splitLong(attrs, idx, name === 'tarmac' ? [0, vAt, ni] : [0, ni], SPLIT.len); idx = S.idx; if (name === 'tarmac') vAt = S.ends[0]; ni = idx.length; }
-    let pc = null; if (CULL2.on) { if (idx === list[0].idx) idx = idx.slice(); pc = pieces(idx, attrs[0][2], name === 'tarmac' ? [0, vAt, vAt, ni] : [0, ni], R.fine ? PIECES.fine : PIECES.block); }
+    const split = one && R.fine && SPLIT.on && SPLIT.kinds.has(name), lv = split && LEVELS.on && CULL2.on;
+    let LV = null;
+    if (lv) LV = levels(attrs, idx, name === 'tarmac' ? [0, vAt, vAt, ni] : [0, ni], PIECES.fine);
+    else if (split) { const S = splitLong(attrs, idx, name === 'tarmac' ? [0, vAt, ni] : [0, ni], SPLIT.len); idx = S.idx; if (name === 'tarmac') vAt = S.ends[0]; ni = idx.length; }
+    let pc = null; if (LV) idx = LV.idx; else if (CULL2.on) { if (idx === list[0].idx) idx = idx.slice(); pc = pieces(idx, attrs[0][2], name === 'tarmac' ? [0, vAt, vAt, ni] : [0, ni], R.fine ? PIECES.fine : PIECES.block); }
     const bx = aabbOf(list.map((p) => p.pos)), m = this.mesh(attrs, idx, bx, name === 'tarmac' ? TARMAC_UV : []), box = boxArr(bx); R.meshes.push(m);
+    if (LV) { /* (#642 lod-far: the near level, as before but drawn only within the ring; the far level beyond it) */
+      const [nr0, nr1, fr0, fr1] = LV.ranges, at = (L) => [L[0].offset, L[L.length - 1].offset + L[L.length - 1].count - L[0].offset];
+      if (name === 'tarmac') {
+        const g = this.g, t = g.createTexture({ width: tab.w || 1, height: tab.h || 1, format: 'rgba32f' }); g.textureData(t, tab.table.length ? tab.table : new Float32Array(4), { width: tab.w || 1, height: tab.h || 1 }); this.kit.note(tab.table.byteLength); R.tex = t;
+        R.tmat = this.matOf('tarmac', step); R.told = GROUND.old; R.tmi = g.createInstance(this.ctx.M[tarmacOut(false)]); R.vmi = g.createInstance(this.ctx.M[tarmacOut(true)]);
+        if (LEVELS.plain) R.fmi = g.createInstance(this.ctx.M['road_low_vl']);
+        R.tok = this.tparams(R);
+        if (nr0.length) { const [o, n] = at(nr0); R.tdraw = this.draw(R, m, 'tarmac', box, o, n, R.tmi, nr0, 'within'); }
+        if (nr1.length) { const [o, n] = at(nr1); R.vdraw = this.draw(R, m, 'tarmac', box, o, n, R.vmi, nr1, 'within'); }
+        if (R.fmi) { const F = [...fr0, ...fr1]; if (F.length) { const [o, n] = at(F); R.fdraw = this.draw(R, m, 'tarmac', box, o, n, R.fmi, F, 'beyond'); } }
+        else { if (fr0.length) { const [o, n] = at(fr0); R.tfar = this.draw(R, m, 'tarmac', box, o, n, R.tmi, fr0, 'beyond'); } if (fr1.length) { const [o, n] = at(fr1); R.vfar = this.draw(R, m, 'tarmac', box, o, n, R.vmi, fr1, 'beyond'); } }
+      } else { if (nr0.length) { const [o, n] = at(nr0); this.draw(R, m, name, box, o, n, 0, nr0, 'within'); } if (fr0.length) { const [o, n] = at(fr0); this.draw(R, m, name, box, o, n, 0, fr0, 'beyond'); } }
+      return;
+    }
     if (name === 'tarmac') {
       const g = this.g, t = g.createTexture({ width: tab.w || 1, height: tab.h || 1, format: 'rgba32f' }); g.textureData(t, tab.table.length ? tab.table : new Float32Array(4), { width: tab.w || 1, height: tab.h || 1 }); this.kit.note(tab.table.byteLength); R.tex = t;
       R.tmat = this.matOf('tarmac', step); R.told = GROUND.old; R.tmi = g.createInstance(this.ctx.M[tarmacOut(false)]); R.vmi = g.createInstance(this.ctx.M[tarmacOut(true)]); R.tok = this.tparams(R);
@@ -248,7 +298,7 @@ class Sink {
       this.draw(R, m, kind, box, groups[q], groups[q + 1], 0, pc?.[q / 3]); }
   }
   free(R) {
-    if (!R) return; const g = this.g; for (const d of R.draws) g.destroyDrawable(d.id); for (const mi of [R.tmi, R.vmi]) if (mi) { g.destroyInstance(mi); this.kit.forget(mi); } if (R.tex) g.destroyTexture(R.tex); for (const m of R.meshes) g.destroyMesh(m);
+    if (!R) return; const g = this.g; for (const d of R.draws) g.destroyDrawable(d.id); for (const mi of [R.tmi, R.vmi, R.fmi]) if (mi) { g.destroyInstance(mi); this.kit.forget(mi); } if (R.tex) g.destroyTexture(R.tex); for (const m of R.meshes) g.destroyMesh(m);
   }
   // ---- runtime.js's notes ----
   chunk(c, level) {
@@ -287,8 +337,9 @@ class Sink {
        ctx.drawables, so Layers.show never touches them; it was ~700 drawables, 2.7 KB, every frame) */
     if (PIECES.on !== (this.piecesOn ?? CULL2.on)) { /* (switched at run time: every drawable's pieces sent, or taken away) */
       this.piecesOn = PIECES.on;
-      for (const R of [...this.fine.values(), ...this.blocks.values()]) for (const d of R.draws) if (d.pc) g.drawParts(d.id, PIECES.on ? d.pc : [], 0, { cull: true, gap: PIECES.gap });
+      for (const R of [...this.fine.values(), ...this.blocks.values()]) for (const d of R.draws) if (d.pc && !d.level) g.drawParts(d.id, PIECES.on ? d.pc : [], 0, { cull: true, gap: PIECES.gap });
     }
+    if (LEVELS.d !== this.lvD) { this.lvD = LEVELS.d; for (const R of this.fine.values()) for (const d of R.draws) if (d.level && d.lvD !== LEVELS.d) { d.lvD = LEVELS.d; this.levelParts(d.id, d.pc, d.level); } } /* (#642 lod-far: switched at run time) */
     const okOf = (d, R) => (d.kind === 'tarmac' ? R.tok && ROADS.on : d.r.ok), all = on !== this.lastOn || ROADS.on !== this.lastRoads; this.lastOn = on; this.lastRoads = ROADS.on;
     const each = (R, c) => {
       if (c) { /* (a fine chunk fading: its step's materials, runtime.js fadeStep) */
@@ -300,11 +351,11 @@ class Sink {
         const r = this.inst(d.kind, R.step, out); if (r !== d.r) { d.r = r; g.setMaterial(d.id, r.mi); } } }
       if (R.tmi && R.told !== GROUND.old) { /* (the diagnostics' old ground: the tarmac's two instances made again with the other outputs) */
         const old = [R.tmi, R.vmi]; R.told = GROUND.old; R.tmi = g.createInstance(this.ctx.M[tarmacOut(false)]); R.vmi = g.createInstance(this.ctx.M[tarmacOut(true)]); R.tok = this.tparams(R);
-        if (R.tdraw) g.setMaterial(R.tdraw, R.tmi); if (R.vdraw) g.setMaterial(R.vdraw, R.vmi);
+        if (R.tdraw) g.setMaterial(R.tdraw, R.tmi); if (R.vdraw) g.setMaterial(R.vdraw, R.vmi); if (R.tfar) g.setMaterial(R.tfar, R.tmi); if (R.vfar) g.setMaterial(R.vfar, R.vmi);
         for (const mi of old) { this.kit.forget(mi); Promise.resolve().then(() => g.destroyInstance(mi)); } }
       if (R.tmi && !!R.tplain !== ROADS.plain) { /* (ROADS.plain: the diagnostics' plain program on the carriageway, and back) */
         R.tplain = ROADS.plain; const pm = ROADS.plain ? this.inst('alley', R.step, this.outOf('alley', R.step, null)).mi : null;
-        if (R.tdraw) g.setMaterial(R.tdraw, pm || R.tmi); if (R.vdraw) g.setMaterial(R.vdraw, pm || R.vmi); }
+        if (R.tdraw) g.setMaterial(R.tdraw, pm || R.tmi); if (R.vdraw) g.setMaterial(R.vdraw, pm || R.vmi); if (R.tfar) g.setMaterial(R.tfar, pm || R.tmi); if (R.vfar) g.setMaterial(R.vfar, pm || R.vmi); if (R.fdraw) g.setMaterial(R.fdraw, pm || R.fmi); }
       if (R.tmi && !R.tok) R.tok = this.tparams(R);
       else if (R.tmi && (this.n & 31) === 0) this.tparams(R); /* (now and then: a uniform the game changed) */
       for (const d of R.draws) { const v = !!(on && okOf(d, R)); if (all || v !== d.sent) { ids.push(d.id); vis.push(v); d.sent = v; } }

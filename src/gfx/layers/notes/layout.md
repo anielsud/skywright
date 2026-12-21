@@ -54,3 +54,12 @@ skirts, fine chunks and coarse blocks. Its parity needs: [`tools/test/parity_lay
   bytes (`TARMAC_UV`, no memory): road_low_marks* require them only as interpolants, and Filament formatted 'missing
   required attributes' for every tarmac drawable made. `PIECES.on` false at run time draws the same reordered triangles
   whole (src/gfxDiag.js 'A/B ground whole'). The retaining walls, rails and portals (layoutStructures.js) likewise.
+- **The 6 m split near only** (#642 lod-far, `LEVELS`). A fine chunk's pavements and carriageway hold two levels over
+  shared vertices: the triangles as built (cut into 125 m squares: the far level) and the same squares' triangles cut to
+  6 m (the near level, a cut triangle kept with its parent's square). Each level is a drawable with the squares as cull
+  pieces, the near one drawn within `LEVELS.d` (300 m) of a square's box, the far one beyond (the core's `DRAW_PARTS`
+  levels, `SG_PARTS_WITHIN` / `SG_PARTS_BEYOND`): every square drawn once, at one level, no gap, no overlap. Past 300 m
+  the split was sub-pixel (at B 148 k of the frame's 176 k sub-pixel triangles at 400-1,000 m were the layout's). The
+  layout's vertex work at A / B / C: 75 / 122 / 110 -> 48 / 63 / 59 M instructions, sub-pixel triangles 70 / 215 / 173 k
+  -> 24 / 66 / 59 k. `LEVELS.d` Infinity at run time: the split everywhere again (src/gfxDiag.js 'A/B ground split
+  everywhere'); `LEVELS.plain` (off: crossings and lane lines still show at 300-600 m) the far carriageway on road_low_vl.

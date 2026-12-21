@@ -446,9 +446,15 @@ typedef struct SgDrawBox { uint32_t drawable; uint32_t flags; float min[3]; floa
    the drawable's material instance, transform, layers, order (channel and priority) and its own box (drawbox.inl
    partsCullFrame). Pieces are sorted by offset; order them in space so neighbours join. SG_PARTS_FAR (bit 1) on a ranked
    drawable: its parts are the near split's within `near` m (ranked, as without flags) and cull pieces beyond it (the
-   same parts as runs, the drawable not ranked there). */
+   same parts as runs, the drawable not ranked there). SG_PARTS_WITHIN (bit 2) / SG_PARTS_BEYOND (bit 3) with
+   SG_PARTS_CULL alone (#642 lod-far: distance levels by piece): a piece is drawn only while the camera is within
+   `near` m of its box (nearest point, 3D) / at near m or more. Two drawables over two levels of the same triangles,
+   their pieces sent with the same boxes and the same near, one WITHIN and one BEYOND, draw each piece's area exactly
+   once, at one level. */
 #define SG_PARTS_CULL 1u
 #define SG_PARTS_FAR 2u
+#define SG_PARTS_WITHIN 4u
+#define SG_PARTS_BEYOND 8u
 typedef struct SgDrawParts { uint32_t drawable; uint32_t count; float near; uint32_t flags; } SgDrawParts; /* 16 bytes, then count x SgDrawPart */
 typedef struct SgDrawPart { uint32_t offset; uint32_t count; float min[3]; float max[3]; } SgDrawPart; /* 32 bytes */
 /* Occlusion culling of the city's buildings (#642, draw-side CPU; gfx/core/occlusion.inl, INTERFACE.md section 7):
@@ -691,8 +697,9 @@ uint32_t sg_rank_info(uint32_t* out, uint32_t cap);
 uint32_t sg_split_info(uint32_t* out);
 /* (#642 cull2) The last drawn frame's cull pieces and instance blocks, for checks and diagnostics: out[0..7] =
    drawables drawn as cull pieces, pieces in view, runs drawn, their triangles, triangles culled by piece; instance sets
-   with blocks drawn, blocks in view, instances drawn of them, instances culled by block; uploads (packs) this frame.
-   Returns out[0]. out must hold 10 words. */
+   with blocks drawn, blocks in view, instances drawn of them, instances culled by block; uploads (packs) this frame;
+   out[10] (#642 lod-far) triangles of pieces in view left out by their distance level (SG_PARTS_WITHIN / BEYOND).
+   Returns out[0]. out must hold 11 words. */
 uint32_t sg_cull_info(uint32_t* out);
 /* (#642 D1) The warm-up and the first-draw ledger (warm.inl): out[0..7] = loading phase on, warm draws queued (not
    yet drawn), warm draws drawn, (material, variant) pairs drawn for real, of them first drawn while loading, first drawn

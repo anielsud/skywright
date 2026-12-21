@@ -562,6 +562,7 @@ bench's first version; the game's outputs since (fragment instructions / reads /
 | `facade_lean` | every undamaged solid wall piece, roof and other plain-coded triangle, day and night; + the top line per pixel, the window's Fresnel per pixel | 272 (273 before #642 facade detail) | 1 | 0 |
 | `facade_lean_gf` | the cut's ground-floor pieces (their composed code): doors by bay, a shop's colours and its awning by three-bay group per pixel (selects) | 319 (311) | 1 | 0 |
 | `facade_lean_cut` | the plain half of an undamaged geo with cut-out cells (frames, railings): `facade_lean` + the alpha test | 285 (286) | 1 | 2 |
+| `facade_lean_fu` (#642 lod-far) | a far cell's far list (past FAR.d): every triangle of it, plain or a cut wall's quad, one draw a run; a composed code (the quad's foot) taken as its program's upper code in the vertex stage (one fetch more a vertex, 583 SPIR-V instructions against `_p`'s 563) | 272 | 1 | 0 |
 | `facade_lean_vf` (bench candidate) | `facade_lean` with the Fresnel per vertex, as the bench's: what the per-pixel Fresnel costs | 217 | 1 | 0 |
 | `facade_lean_floor` (ladder) | now with the top-line select | 89 | 1 | 0 |
 | `facade_lean` / `_p` / `_gf` / `_cut` / `_vf` since #642 night city | the lamps' colour ramp per kind (the spread k in uv1 x's integer part), lights averaged only past 1.2 bays a pixel (`pfo`, the game's far) | 284 / 284 / 331 / 297 / 228 (+12 each) | 1 | 0 / 0 / 0 / 2 / 0 |
@@ -648,6 +649,18 @@ skyline's too (its positions int16 about the block's middle, the scale in its ma
 index holds its sectors once (no second run: a range round past S15 draws all of it). Next for memory, not done: the band
 drawn per pixel by `facade_lean_gf` (-4 vertices a banded wall); CUSTOM2 cannot fold into POSITION w (its damage bytes are
 rewritten alone, and the positions are not kept to rewrite with them).
+
+**The far walls (#642 lod-far, `src/cityBuild.js FAR_WALLS`).** Past FAR.d (1 km) a tall group's cells draw a far list in
+which each cut wall is its quad before the cut, two triangles, written with the upper code from the foot to the top (as
+Classic's far copies write a composed wall; the top line still per pixel; a band-coloured parapet's top piece kept): the
+band, top line strips and ground-floor pieces (a few pixels tall there) and the shade row go. **No vertex of its own:** the
+quad's top corners are the upper piece's top row, its foot the ground piece's bottom row (its composed code, which
+`facade_lean_fu` reads as the upper code) or, with no ground piece, the upper piece's own foot. For that the ground piece
+carries the upper piece's piece byte (its top-line layer), which its pixels can never select: written only where the
+ground piece's v (as `_gf` rescales it, at most 1, or gH / 3 for a metal shopfront) stays 0.15 under the line. Of NYC's
+376 k cut walls 72 need two vertices of their own (+144 vertices); the far lists' indices are the memory: 4.1 M (8 MB).
+Rule: **a far level of the cut shares the cut's vertices**; put a value a far level needs where the near program
+ignores it (here the ground piece's top-line byte), never add a vertex layout.
 
 **The lean atlas's mips** (`src/gfx/layers/leanAtlas.js`, #642 facade lean finish): made on the page, never by
 `generateMipmaps`. Classic's alpha packs the window and tint masks in one channel, so a box filter cancels them (0.5 where a

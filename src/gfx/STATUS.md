@@ -1777,3 +1777,180 @@ Fragments a pixel (`fragcount.py`, New, A / B / route 2 s, on #714's main: its p
 streaming, and the run before the rebase 4,765,362 both); the atlas untouched (no `leanAtlas.js` change: its memory and bake time are as before);
 `occlusion_parity` and `lod_parity` IDENTICAL, core errors 0; no new output (warm manifest unchanged). Noon at A and B: the
 walls' pixels identical but where traffic and trees moved across them (0.1 %).
+
+### Distance levels: the ground's 6 m split near only, far walls as their quads (#642 lod-far, 2026-12-20)
+
+#714 left 47-68% of the on-screen triangles under a pixel. `vertcount.py` now also sorts every on-screen triangle by
+its projected area (< 1, 1-4, 4-16, > 16 px²) and by distance band (the nearest corner's eye depth: < 150, 150-400,
+400-1,000, 1,000-3,000, > 3,000 m), per layer (`summary_<pose>.json` beside the tables). **The baseline (main at #714)
+said where the sub-pixel triangles are**, which was not quite where #714 guessed:
+- **The layout's 6 m split far off**: at B 148 k of the 176 k sub-pixel triangles at 400-1,000 m are the layout's;
+  the split is applied to a whole fine chunk, out to ~1 km.
+- **The city's walls past FAR.d**: the far sets (`city.far`) draw the far cells' near lists, every wall cut into
+  ground / band / upper / top pieces: 27 k sub-pixel at A, all at 1-3 km. **The near cells' pieces are not the
+  problem:** the city's near cells have 1.5 k (A) to 5 k (C) sub-pixel triangles within 1 km. No mid level is needed
+  (moving the far switch to 600 m, a measured try: -13 M instructions at A, -8 at B, and the ground floors' shop colours
+  would change at 600 m; not kept).
+- **The rest is far and cheap**: water (31-39 k sub-pixel, > 3 km, 6 M instructions), terrain (26 k, > 3 km, 9-11 M),
+  farCity (24-33 k, > 1 km, 52-57 M), the layout's structures in coarse blocks (12-34 k, 1-3 km), traffic at 400-1,000 m
+  (8-23 k), the vehicle (11 k, its chase level already).
+
+**1. Distance levels by piece in the core** (`DRAW_PARTS` with `SG_PARTS_WITHIN` / `SG_PARTS_BEYOND`, INTERFACE.md
+section 7; `order.html` 5e): two drawables over two levels of the same triangles, pieces with the same boxes and the same
+`near`, one drawn within `near` of a piece's box, the other beyond. Each piece's area is drawn once, at one level; no
+state, so no hysteresis (used only where the levels differ by under a pixel at the switch). `sg_cull_info` out[10]: the
+triangles a level left out.
+
+**2. The ground: the 6 m split within 300 m only** (`src/gfx/layers/layout.js LEVELS`). A fine chunk's pavements and
+carriageway hold both levels over shared vertices (splitLong appends its midpoints after the chunk's own): the
+triangles as built cut into 125 m squares (the far level), then each square's triangles cut to 6 m in the same order
+(the near level), a cut triangle kept with its parent's square, so the two levels of a square cover the same ground
+(no gap, no overlap). Memory: the far level's index only (the triangles as built: a few hundred kB). The carriageway's
+far level keeps its marked programs: `LEVELS.plain` (the plain road program past the ring, no record reads: the marked
+road's 15 texel fetches a vertex gone there) was tried and is off, the avenues' crossings and lane lines still showing
+at 300-600 m (`scratchpad/lod-far/shots/cropC_road.png`). The marked road's vertex fetches fall anyway with its
+vertices: the layout's 0.70 / 1.10 / 0.96 M a frame at A / B / C -> 0.39 / 0.43 / 0.38 M (all vertex-stage fetches
+3.39 / 3.18 / 3.62 -> 2.84 / 2.42 / 2.77 M).
+
+**3. The far walls** (`src/cityBuild.js FAR_WALLS`, `MeshW.farOn` / `cutWall` / `farEnd`; realCity.js `farList`, `farB`;
+`facade_lean_fu`; CONVENTIONS.md "The far walls"). The writer keeps a second index stream: each building's main
+triangles but the cut walls' pieces, then each such wall as its quad before the cut (two triangles, the upper code from
+the foot to the top, the top line per pixel, a band-coloured parapet's top piece kept). The quad has **no vertices of its
+own**: its top corners are the upper piece's top row, its foot the ground piece's bottom row (a composed code, which
+`facade_lean_fu`'s vertex stage reads as the program's upper code) or, without a ground piece, the upper piece's own foot;
+for that the ground piece carries the upper piece's piece byte, which its pixels never select (written only where its v
+stays 0.15 under the line). Each cell gets a far list after the near lists (one run, not split by facade: one draw a
+run with `facade_lean_fu`); the far cells, the far sets and a far group's own levels (until its far copies are written
+over them) draw it. The switch is the existing far-cell switch (the core's `LOD_*`, FAR.d = 1 km from the cell's box),
+unchanged: Classic's far copies switch to the upper code at the same distance, so New's picture past 1 km is now
+Classic's rule (no ground floors, bands or parapet strips there: 1-4 pixels tall at 1 km). `lod_parity.py` therefore
+needs no new reference.
+
+**Memory** (NYC Low, the city's core meshes: vertices x 28 B + indices; this script and switch, the same session):
+vertices +144 (72 of the 376 k cut walls need a foot of their own), indices +4.1 M (+8.3 MB: the far lists); the city's
+meshes 180.7 -> 186.7 MB measured over all 594-597 city geos (#700's 154 MB counted the tall groups' only), the core's
+mesh bytes 404 -> 411 MB. JS: the far stream is dropped once the group's mesh is made. The layout's far level: its index
+only.
+
+**Result** (`vertcount.py`, NYC Low, main at #716 -> this branch rebased on it; size buckets of the on-screen triangles' projected
+area; M instr = unique vertices x the vertex stage's SPIR-V instructions):
+
+| | A (150 m over Midtown) | B (street) | C (route 2 s) |
+|---|---|---|---|
+| on-screen triangles under 1 px², k | 270 -> **209 (-22%)** | 453 -> **301 (-34%)** | 438 -> **307 (-30%)** |
+| on-screen triangles, k | 568 -> 484 | 672 -> 516 | 692 -> 545 |
+| vertex work, M instructions | 611 -> **525 (-14%)** | 573 -> **500 (-13%)** | 684 -> **571 (-17%)** |
+| unique vertices, k | 1,353 -> 1,231 | 1,384 -> 1,260 | 1,557 -> 1,374 |
+| vertex-stage texel fetches, M | 3.39 -> 2.83 | 3.14 -> 2.45 | 3.58 -> 2.81 |
+| GL draws | 346 -> 378 (+9%) | 408 -> 436 (+7%) | 394 -> 420 (+7%) |
+
+**Short of the target** (sub-pixel halved, vertex work -25%): what is left under a pixel is far and in layers with no
+level yet: water and terrain past 3 km (cheap programs: 15-20 M instructions together, 57-65 k sub-pixel triangles),
+farCity (24-33 k, 52-57 M), the coarse blocks' rail beds and decks at 1-3 km (12-34 k, 18-33 M: culling them would
+remove 2-4 pixel wide lines; a far level needs simplified meshes), traffic at 400-1,000 m (8-23 k), the vehicle. The
+vertex work left is mostly the near cells' walls within 1 km (100-130 M: not sub-pixel, so no level), farCity, the trees
+(42-46 M), roof furniture (21-33 M). Not done here: **the towns** (their cut is a grid of door, shop and band cells:
+their far quads need vertices of their own, and the chunks' near split plus a level needs a second distance in the core's
+record), the far city, the bridges' cables (9 M, all past 3 km), the coarse blocks' structures.
+
+**Per layer** (main at #716 -> this branch; the layers over 4 M instructions on either side):
+
+### pose A
+| layer | draws | k tris given | k on screen | k on < 1 px² | 1-4 / 4-16 / > 16 px², k | k verts | M instr | M tex fetches |
+|---|---|---|---|---|---|---|---|---|
+| **all** | 346 -> 378 | 1,101 -> 968 | 568 -> 484 | 270 -> **209** (-22%) | 123/94/82 -> 107/86/82 | 1,353 -> 1,231 | 611 -> **525** (-14%) | 3.39 -> 2.83 |
+| world.towns.city | 82 -> 82 | 164 -> 158 | 74 -> 70 | 27 -> **25** | 14/13/19 -> 14/13/19 | 285 -> 281 | 183 -> **173** | 0.89 -> 0.77 |
+| world.towns.city.far | 24 -> 46 | 119 -> 71 | 64 -> 40 | 27 -> **13** | 13/12/13 -> 8/7/12 | 209 -> 129 | 129 -> **78** | 0.53 -> 0.39 |
+| world.layout.group | 41 -> 45 | 203 -> 119 | 139 -> 81 | 70 -> **24** | 31/24/14 -> 20/21/15 | 159 -> 111 | 75 -> **48** | 0.70 -> 0.39 |
+| farCity | 19 -> 21 | 130 -> 135 | 62 -> 62 | 24 -> **24** | 17/12/9 -> 17/12/9 | 226 -> 235 | 52 -> **54** | 0.00 -> 0.00 |
+| world.flora.group | 18 -> 18 | 75 -> 74 | 41 -> 41 | 7 -> **7** | 9/16/10 -> 9/16/10 | 90 -> 89 | 45 -> **44** | 0.36 -> 0.36 |
+| world.towns.city.furn | 16 -> 16 | 39 -> 39 | 19 -> 19 | 8 -> **8** | 7/3/1 -> 7/3/1 | 64 -> 64 | 33 -> **33** | 0.57 -> 0.57 |
+| world.layout.structures | 12 -> 12 | 18 -> 18 | 18 -> 18 | 12 -> **12** | 5/1/0 -> 5/1/0 | 42 -> 42 | 18 -> **18** | 0.00 -> 0.00 |
+| F.ac.root | 29 -> 29 | 34 -> 34 | 17 -> 17 | 11 -> **11** | 5/1/0 -> 5/1/0 | 28 -> 28 | 9 -> **9** | 0.11 -> 0.11 |
+| world.terrain | 9 -> 9 | 80 -> 80 | 42 -> 42 | 26 -> **26** | 11/4/2 -> 11/4/2 | 41 -> 41 | 9 -> **9** | 0.00 -> 0.00 |
+| world.towns.bridges | 5 -> 5 | 6 -> 6 | 3 -> 3 | 3 -> **3** | 0/0/0 -> 0/0/0 | 14 -> 14 | 9 -> **9** | 0.02 -> 0.02 |
+| world.roadGroup.structures | 16 -> 16 | 11 -> 11 | 10 -> 10 | 8 -> **8** | 1/0/0 -> 1/0/0 | 18 -> 18 | 8 -> **8** | 0.01 -> 0.01 |
+| traffic.cars | 11 -> 14 | 16 -> 18 | 8 -> 9 | 7 -> **8** | 1/0/0 -> 1/0/0 | 20 -> 22 | 6 -> **7** | 0.08 -> 0.09 |
+
+bands (all, on screen / of them < 1 px², k): <150 m: 18/12 -> 19/12; 150-400: 53/21 -> 42/15; 400-1k: 117/53 -> 71/14; 1-3k: 212/84 -> 189/70; >3k: 167/100 -> 165/99
+
+### pose B
+| layer | draws | k tris given | k on screen | k on < 1 px² | 1-4 / 4-16 / > 16 px², k | k verts | M instr | M tex fetches |
+|---|---|---|---|---|---|---|---|---|
+| **all** | 408 -> 436 | 1,250 -> 1,050 | 672 -> 516 | 453 -> **301** (-34%) | 103/65/52 -> 97/65/53 | 1,384 -> 1,260 | 573 -> **500** (-13%) | 3.14 -> 2.45 |
+| world.towns.city | 96 -> 96 | 131 -> 131 | 54 -> 54 | 14 -> **14** | 9/9/23 -> 9/9/23 | 236 -> 236 | 147 -> **146** | 0.63 -> 0.61 |
+| world.layout.group | 54 -> 56 | 368 -> 177 | 268 -> 116 | 215 -> **66** | 30/15/7 -> 27/16/7 | 259 -> 150 | 122 -> **63** | 1.10 -> 0.43 |
+| farCity | 19 -> 19 | 143 -> 143 | 62 -> 62 | 32 -> **32** | 14/13/3 -> 14/13/3 | 248 -> 248 | 57 -> **57** | 0.00 -> 0.00 |
+| world.towns.city.far | 10 -> 34 | 39 -> 25 | 18 -> 12 | 9 -> **4** | 3/3/3 -> 2/2/4 | 68 -> 47 | 42 -> **28** | 0.17 -> 0.14 |
+| world.flora.group | 27 -> 27 | 69 -> 67 | 42 -> 41 | 11 -> **10** | 17/12/2 -> 16/12/2 | 89 -> 86 | 42 -> **41** | 0.34 -> 0.33 |
+| world.layout.structures | 14 -> 14 | 34 -> 34 | 34 -> 34 | 34 -> **34** | 0/0/0 -> 0/0/0 | 77 -> 77 | 33 -> **33** | 0.00 -> 0.00 |
+| world.towns.city.furn | 10 -> 10 | 23 -> 23 | 11 -> 11 | 5 -> **5** | 3/2/1 -> 3/2/1 | 41 -> 41 | 21 -> **21** | 0.37 -> 0.37 |
+| traffic.cars | 16 -> 18 | 42 -> 48 | 20 -> 23 | 20 -> **23** | 0/0/0 -> 1/0/0 | 51 -> 59 | 16 -> **19** | 0.21 -> 0.24 |
+| world.roadGroup.structures | 18 -> 18 | 21 -> 21 | 19 -> 19 | 15 -> **15** | 3/1/0 -> 3/1/0 | 35 -> 35 | 15 -> **15** | 0.01 -> 0.01 |
+| world.terrain | 11 -> 11 | 98 -> 98 | 38 -> 38 | 27 -> **27** | 8/2/1 -> 8/2/1 | 50 -> 50 | 11 -> **11** | 0.00 -> 0.00 |
+| F.ac.root | 29 -> 29 | 34 -> 34 | 17 -> 17 | 11 -> **11** | 5/1/0 -> 5/1/0 | 28 -> 28 | 9 -> **9** | 0.11 -> 0.11 |
+| world.towns.bridges | 5 -> 5 | 6 -> 6 | 3 -> 3 | 3 -> **3** | 0/0/0 -> 0/0/0 | 14 -> 14 | 9 -> **9** | 0.02 -> 0.02 |
+
+bands (all, on screen / of them < 1 px², k): <150 m: 26/12 -> 26/12; 150-400: 63/35 -> 42/17; 400-1k: 216/174 -> 89/46; 1-3k: 171/100 -> 167/97; >3k: 195/131 -> 192/129
+
+### pose C
+| layer | draws | k tris given | k on screen | k on < 1 px² | 1-4 / 4-16 / > 16 px², k | k verts | M instr | M tex fetches |
+|---|---|---|---|---|---|---|---|---|
+| **all** | 394 -> 420 | 1,323 -> 1,106 | 692 -> 545 | 438 -> **307** (-30%) | 114/75/65 -> 101/72/65 | 1,557 -> 1,374 | 684 -> **571** (-17%) | 3.58 -> 2.81 |
+| world.towns.city | 81 -> 81 | 142 -> 142 | 58 -> 58 | 16 -> **16** | 9/9/24 -> 9/9/24 | 254 -> 254 | 160 -> **157** | 0.71 -> 0.67 |
+| world.towns.city.far | 18 -> 38 | 139 -> 81 | 69 -> 41 | 34 -> **16** | 12/12/11 -> 6/8/11 | 244 -> 149 | 151 -> **90** | 0.61 -> 0.45 |
+| world.layout.group | 49 -> 51 | 333 -> 169 | 229 -> 109 | 173 -> **59** | 31/16/9 -> 25/16/10 | 237 -> 143 | 110 -> **59** | 0.96 -> 0.38 |
+| farCity | 17 -> 17 | 143 -> 143 | 63 -> 63 | 33 -> **33** | 14/13/3 -> 14/13/3 | 248 -> 248 | 57 -> **57** | 0.00 -> 0.00 |
+| world.flora.group | 23 -> 23 | 67 -> 65 | 43 -> 42 | 10 -> **10** | 17/12/4 -> 16/12/4 | 88 -> 85 | 41 -> **40** | 0.33 -> 0.32 |
+| world.layout.structures | 14 -> 14 | 34 -> 34 | 34 -> 34 | 33 -> **33** | 0/0/0 -> 0/0/0 | 77 -> 77 | 33 -> **33** | 0.00 -> 0.00 |
+| world.towns.city.furn | 12 -> 12 | 32 -> 32 | 15 -> 15 | 8 -> **8** | 3/2/1 -> 3/2/1 | 52 -> 52 | 27 -> **27** | 0.47 -> 0.47 |
+| world.roadGroup.structures | 20 -> 20 | 20 -> 20 | 18 -> 18 | 15 -> **15** | 3/1/0 -> 3/1/0 | 35 -> 35 | 15 -> **15** | 0.01 -> 0.01 |
+| traffic.cars | 17 -> 19 | 36 -> 41 | 18 -> 19 | 17 -> **19** | 1/0/0 -> 0/0/0 | 45 -> 50 | 14 -> **16** | 0.18 -> 0.20 |
+| world.terrain | 11 -> 11 | 98 -> 98 | 38 -> 38 | 27 -> **27** | 8/2/1 -> 8/2/1 | 50 -> 50 | 11 -> **11** | 0.00 -> 0.00 |
+| F.ac.root | 29 -> 29 | 34 -> 34 | 17 -> 17 | 10 -> **10** | 6/1/0 -> 6/1/0 | 28 -> 28 | 9 -> **9** | 0.11 -> 0.11 |
+| world.towns.bridges | 5 -> 5 | 6 -> 6 | 3 -> 3 | 3 -> **3** | 0/0/0 -> 0/0/0 | 14 -> 14 | 9 -> **9** | 0.02 -> 0.02 |
+
+bands (all, on screen / of them < 1 px², k): <150 m: 29/12 -> 29/12; 150-400: 64/34 -> 42/17; 400-1k: 178/132 -> 81/37; 1-3k: 218/123 -> 195/108; >3k: 202/137 -> 197/132
+
+**Proof:**
+- **Pictures** (New main against New branch, `scratchpad/lod-far/shots/`, `compare.py` as #714's: a pixel beyond noise
+  differs by over 24/255 where neither version's own two frames do): NYC at A, B, C, islands and Lauterbrunnen from the
+  air (headings 0, 120), noon and night. Beyond noise: the trees (they differ run to run, as #714 found), the strobes,
+  traffic, the HUD's digits, the islands' surf line; at A 57 pixels above the skyline differ by over 24/255, no building
+  appears or goes. Medium: see the end.
+- **Popping** (`scratchpad/lod-far/ed/pop.py`, `popcmp.py`, `popmask.py`; frames in `scratchpad/lod-far/pop/`): at 12
+  route times and a descent over Midtown (600, 450, 320, 220, 150, 100, 60, 35 m) the same camera drawn with both levels
+  on and both off (`FAR_WALLS.draw`, `LEVELS.d`), the switch markers recorded (far cells on far lists: 89-115; layout
+  triangles a level left out: 72-224 k). Outside the vehicle (its strobes) and the HUD, the most a pose differs beyond
+  noise is 1,054 pixels (450 m up), in the far walls 1-2 km off: a window row's pixels, no element appearing or going,
+  mean brightness equal to 0.04/255 (`pop/worstX0_d450.png`, on | off). The worst in the whole frame are the strobes
+  (`pop/worst0_r4.png`). A continuous descent, a frame every 10 m from 600 m: 59 steps, a far cell switched in one, its
+  step's change (MAD 22.8) under the steps' median without a switch (24.3).
+- **Fragments a pixel** (`fragcount.py`, main / branch): A 1.517 / 1.518, B 1.238 / 1.239, C 1.207 / 1.214 (C's frames
+  1.207-1.215 / 1.207-1.214).
+- **`lod_parity.py`: IDENTICAL** (the levels' rule is unchanged: the far cells' far count is the far list's on both
+  sides). **`occlusion_parity.py`: IDENTICAL.**
+- **CPU** (`drawcost.py`, 4x throttle, main / branch / main / branch, load 9-11; branch over main): the core's frame A
+  1.02, B 0.98, route 0.99; the coreLoop frame 1.00 / 0.97 / 0.99; the page's per drawn frame 0.99 / 0.98 / 0.98. Draws
+  +28 at A (the far sets' runs), flat at B and the route.
+- **Other places** (`vertcount.py --location`, 200 m over the middle): islands 133 / 265 M instructions at headings 0 /
+  120, Lauterbrunnen 369 / 303, as main (#714: 133 / 264, 367 / 309): no tall city, the layout's fine chunks seen from
+  the air already past the ring; the towns (39% of Lauterbrunnen's vertex work) have no level yet.
+- **Core pages** `order` (5e: the levels), `instancing`, `state`, `lifecycle`, `c2`: PASS. `run.py --changed --tier
+  node`: PASS (139/139), `bakekeys`: PASS.
+
+**Tablet rows** (src/gfxDiag.js, New): 'A/B far walls cut' (`FAR_WALLS.draw` off: the far cells and far sets on their
+near lists; a far group's own levels keep the far stream) and 'A/B ground split everywhere' (`LEVELS.d` Infinity),
+in place of #714's 'lamps whole' and 'ground whole' (their switches kept): the run's length unchanged. On the Mac the
+far walls are 49 / 14 / 58 M instructions at A / B / C, the ground's ring 27 / 59 / 51.
+
+Unverified: every tablet effect (Mac counts only); a damaged building past 1 km (`building_low_dd` draws a far quad
+whose foot has the composed code and whose top the upper code: not looked at); the far sets' extra runs (why the far
+lists' runs break more often than the near lists' did).
+- **After the rebase on #715 / #716** (Medium 2's shadow twins and post-processing, the night city): the counts above are
+  main at #716 against this branch rebased on it; `facade_lean_fu` has its shadow twin (`facade_lean_fu_sh`, materials.json
+  `shadowTwin`). Pictures again, noon and night at Low and noon at Medium (shadows and post-processing on), A, B, C
+  (`scratchpad/lod-far/shots2/`): outside the vehicle (strobes) and the HUD, 66-458 pixels beyond noise a pose, the far
+  skyline's window pixels and tree edges, nothing appearing or going (`shots2/cropMedA_1.png`). `run.py --ci hangar nyc
+  islands canyon-lauterbrunnen`: hangar (with its Medium-with-shadows flight), islands, canyon-lauterbrunnen PASS; nyc
+  failed twice with "streaming never went quiet" at load 29 and passed alone (24 of 24).

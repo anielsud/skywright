@@ -54,7 +54,7 @@ struct PartSet { std::vector<Part> p; float near = 0; bool on = false; uint32_t 
     uint32_t flags = 0, gap = 0, drawable = 0, cullIndex = 0; std::vector<Run> runs; };
 std::vector<PartSet> gPartSets; std::vector<uint32_t> gPartFree; /* (Drawable::parts: index + 1) */
 std::vector<uint32_t> gCullSets; /* (the part sets with SG_PARTS_CULL: PartSet::cullIndex) */
-struct CullInfo { uint32_t drawables = 0, pieces = 0, runs = 0, tris = 0, culledTris = 0; } gCullInfo; /* the last frame's cull pieces (sg_split_info) */
+struct CullInfo { uint32_t drawables = 0, pieces = 0, runs = 0, tris = 0, culledTris = 0, levelTris = 0; } gCullInfo; /* the last frame's cull pieces (sg_split_info) */
 struct SplitInfo { uint32_t split = 0, parts = 0, made = 0, tris = 0; } gSplitInfo; /* the last frame's: drawables split, parts drawn, renderables made, their triangles */
 inline double boxDist(const float* b, double3 const& cam) {
     const double dx = std::max({ double(b[0]) - cam.x, 0.0, cam.x - double(b[3]) });
@@ -129,7 +129,9 @@ int opDrawParts(const uint8_t* p, uint32_t size) {
     Drawable* d = C->drawables.get(h.drawable);
     if (!d) return fail(SG_E_DEAD, h.drawable, "DRAW_PARTS: drawable %u not live", h.drawable);
     if (d->instances) return fail(SG_E_UNSUPPORTED, h.drawable, "DRAW_PARTS: drawable %u is instanced", h.drawable);
-    if ((h.flags & 0xFFu) & ~(SG_PARTS_CULL | SG_PARTS_FAR)) return fail(SG_E_VALUE, h.drawable, "DRAW_PARTS: flags 0x%x", h.flags & 0xFFu);
+    if ((h.flags & 0xFFu) & ~(SG_PARTS_CULL | SG_PARTS_FAR | SG_PARTS_WITHIN | SG_PARTS_BEYOND)) return fail(SG_E_VALUE, h.drawable, "DRAW_PARTS: flags 0x%x", h.flags & 0xFFu);
+    if ((h.flags & (SG_PARTS_WITHIN | SG_PARTS_BEYOND)) && (!(h.flags & SG_PARTS_CULL) || (h.flags & SG_PARTS_FAR) || (h.flags & SG_PARTS_WITHIN && h.flags & SG_PARTS_BEYOND) || !(h.near > 0)))
+        return fail(SG_E_VALUE, h.drawable, "DRAW_PARTS: SG_PARTS_WITHIN / SG_PARTS_BEYOND need SG_PARTS_CULL, not SG_PARTS_FAR, one of them, near > 0");
     if (h.count > 4094) return fail(SG_E_VALUE, h.drawable, "DRAW_PARTS: %u parts (at most 4094)", h.count);
     if (!std::isfinite(h.near) || h.near < 0) return fail(SG_E_VALUE, h.drawable, "DRAW_PARTS: near not finite or < 0");
     Mesh* m = C->meshes.get(d->mesh);
@@ -146,7 +148,7 @@ int opDrawParts(const uint8_t* p, uint32_t size) {
     d->parts = i + 1;
     if (h.flags & (SG_PARTS_CULL | SG_PARTS_FAR)) { /* (cull pieces: in index order, so neighbours in the index join into runs) */
         std::stable_sort(ps.p.begin(), ps.p.end(), [](Part const& a, Part const& b) { return a.off < b.off; });
-        ps.flags = SG_PARTS_CULL | (h.flags & SG_PARTS_FAR); ps.gap = 3 * (h.flags >> 8); ps.drawable = h.drawable; ps.cullIndex = (uint32_t)gCullSets.size(); gCullSets.push_back(i);
+        ps.flags = SG_PARTS_CULL | (h.flags & (SG_PARTS_FAR | SG_PARTS_WITHIN | SG_PARTS_BEYOND)); ps.gap = 3 * (h.flags >> 8); ps.drawable = h.drawable; ps.cullIndex = (uint32_t)gCullSets.size(); gCullSets.push_back(i);
     }
     return SG_OK;
 }
@@ -360,6 +362,7 @@ void cullRuns(Drawable& d, PartSet& ps, Frustum const& frustum, double3 const& c
     if (!m || !mi) { partsOff(ps); return; }
     const auto prim = primOf(m->primitive); const uint32_t a = d.offset, e = d.offset + d.count;
     const double far2 = d.boxFar > 0 ? double(d.boxFar) * d.boxFar : -1;
+    const uint32_t win = ps.flags & (SG_PARTS_WITHIN | SG_PARTS_BEYOND); const double lv2 = double(ps.near) * ps.near; /* (#642 lod-far: a distance level's pieces) */
     seg.clear(); uint32_t culled = 0;
     for (Part const& q : ps.p) {
         const uint32_t s0 = std::max(q.off, a), t0 = std::min(q.off + q.count, e);
@@ -369,6 +372,10 @@ void cullRuns(Drawable& d, PartSet& ps, Frustum const& frustum, double3 const& c
         if (in && far2 > 0) {
             const double dx = std::max({ double(b[0]) - cam.x, 0.0, cam.x - double(b[3]) }), dz = std::max({ double(b[2]) - cam.z, 0.0, cam.z - double(b[5]) });
             in = dx * dx + dz * dz <= far2;
+        }
+        if (in && win) { /* (the camera's distance to the piece's box, nearest point: a level's pieces within it, the next level's beyond: the same boxes give exactly one of them) */
+            const double dx = std::max({ double(b[0]) - cam.x, 0.0, cam.x - double(b[3]) }), dy = std::max({ double(b[1]) - cam.y, 0.0, cam.y - double(b[4]) }), dz = std::max({ double(b[2]) - cam.z, 0.0, cam.z - double(b[5]) });
+            const bool within = dx * dx + dy * dy + dz * dz < lv2; in = (win == SG_PARTS_WITHIN) == within; if (!in) { gCullInfo.levelTris += (t0 - s0) / 3; continue; }
         }
         if (!in) { culled += t0 - s0; continue; }
         gCullInfo.pieces++;

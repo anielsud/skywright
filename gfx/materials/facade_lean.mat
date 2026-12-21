@@ -32,6 +32,11 @@
 //   LEAN_PLAIN   (#642 cull2: facade_lean_p) a split geo's plain half only: every code < 64, so no composed-code path in the vertex
 //                stage (a far group's own levels whole keep facade_lean): 97 of its 660 SPIR-V instructions (at #711) and 2 of its 4 texel
 //                fetches a vertex; the picture the same (that path is never taken there)
+//   LEAN_FARUP   (#642 lod-far: facade_lean_fu) a far cell's far list (src/cityBuild.js FAR_WALLS): a cut wall drawn as its quad
+//                before the cut, its foot the ground piece's bottom corners (their composed code), its top the upper piece's
+//                top corners (the upper code): the vertex stage takes a composed code as its program's upper code, the
+//                vertex's own v, height, tint and piece byte (no ground floor: as Classic's far copies write a composed
+//                wall). One texel fetch more a composed vertex; the pixel program unchanged
 //   LEAN_CUT     the alpha test (facade_lean_cut): a geo with cut-out cells (src/buildings.js CUT_CELLS: frames, railings)
 //                draws its plain half with it; those cells' layers carry the colour atlas's cut-out in alpha (leanAtlas.js:
 //                0 cut away, >= 128 kept) and the vertex stage flags them (vTint.w: glass + 2 cut); a flagged pixel under
@@ -132,6 +137,9 @@ vertex {
            a 'group' record is not split by facade), its ground-floor pieces among the rest. As facade_lean_gf's vertex stage: the
            program's ground code, ground colour, the storey's v and the shade under a band; no doors, no shop colours (a few
            pixels from 1.8 km on). The vertex stage only: the pixel program is unchanged */
+#if LEAN_FARUP
+        if (code > 63.5) code = u16bytes(texelFetch(materialParams_tFacU, ivec2(0, int(code)), 0).x, texelFetch(materialParams_tFacU, ivec2(1, int(code)), 0).x).x;
+#else
         if (code > 63.5) {
             highp vec4 cwl = texelFetch(materialParams_tFacU, ivec2(0, int(code)), 0), cwh = texelFetch(materialParams_tFacU, ivec2(1, int(code)), 0);
             vec4 c0w = u16bytes(cwl.x, cwh.x), c1w = u16bytes(cwl.y, cwh.y), c3w = u16bytes(cwl.w, cwh.w);
@@ -141,6 +149,7 @@ vertex {
             flood = max(flood, mod(floor(cfl / 64.0), 2.0));
             code = c0w.y;
         }
+#endif
 #endif
 #if LEAN_GF
         /* a ground-floor piece: its program's words (bytes 0..255): f0 (upper, ground, door, door2), f1 (gH * 20, band * 80,

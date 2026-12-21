@@ -244,6 +244,18 @@ async function main() {
   check('DRAW_PARTS cull: the draw range clips the pieces, a material swap reaches the runs, hidden none drawn; pieces taken away, whole',
     c3.q === 'true,true,false' && c3.ci.pieces === 2 && c4.ci.drawables === 0 && c4.q === 'false,false,false' && c5.q === 'true,true,true' && c5.ci.drawables === 0 && gfx.errors.length === ePd, { c3, c4, c5, errors: gfx.errors.slice(ePd) });
   gfx.destroyDrawable(cd); await draw(gfx);
+  /* 5e. distance levels by piece (#642 lod-far: SG_PARTS_WITHIN / SG_PARTS_BEYOND): two drawables over the same quads, the
+     same pieces, one 'within' and one 'beyond' the same near: each quad drawn by exactly one of them (near past every box:
+     all by the first; near under every box's distance: all by the second); near at the middle piece's distance splits
+     them; refused with far, both, or near 0 */
+  const lw = gfx.createDrawable({ mesh: pMesh, mi: pMi, order: 8 }), lb = gfx.createDrawable({ mesh: pMesh, mi: pMi2, order: 8 });
+  const lvAt = async (D) => { gfx.drawParts(lw, cParts, D, { cull: true, level: 'within' }); gfx.drawParts(lb, cParts, D, { cull: true, level: 'beyond' }); await draw(gfx);
+    return { o: lit(PX.map((x) => at(x, PY)), orange).join(), c: lit(PX.map((x) => at(x, PY)), cyan).join(), ci: gfx.cullInfo() }; };
+  const lv0 = await lvAt(1e6), lv1 = await lvAt(0.001);
+  const ePl = gfx.errors.length; gfx.drawParts(lw, cParts, 0, { cull: true, level: 'within' }); gfx.drawParts(lw, cParts, 10, { cull: true, far: true, level: "within" }); await draw(gfx); const lerr = gfx.errors.length - ePl; gfx.errors.length = ePl;
+  check('DRAW_PARTS levels: within / beyond the same near draw each piece once (all near: the within drawable; all far: the beyond one); near 0 or with far refused',
+    lv0.o === "true,true,true" && lv0.c === "false,false,false" && lv0.ci.drawables === 2 && lv0.ci.levelTris === 6 && lv1.o === "false,false,false" && lv1.c === "true,true,true" && lv1.ci.levelTris === 6 && lerr === 2, { lv0, lv1, lerr });
+  gfx.destroyDrawable(lw); gfx.destroyDrawable(lb); await draw(gfx);
   /* 5d. SG_PARTS_FAR (#642 cull2): a ranked drawable's parts are the near split's within near m, cull pieces past it (their runs ranked) */
   const fd = gfx.createDrawable({ mesh: pMesh, mi: pMi, order: 8 });
   gfx.drawBox(fd, [-12.8, PY - 0.8, -30, -7.2, PY + 0.8, 0.5], { nearFirst: true });

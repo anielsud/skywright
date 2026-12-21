@@ -9,6 +9,7 @@ export function packWriter(M, tr, extra = {}) {
   tr.push(o.pos.buffer, o.nor.buffer, o.uv.buffer, o.col.buffer, o.atl.buffer, o.idx.buffer, o.lidx.buffer);
   if (M.sh) { o.sh = M.sh.slice(0, n); o.cutN = M.cutN; tr.push(o.sh.buffer); } /* (New mode's wall cut: cityBuild.js MeshW.cutWall) */
   if (M.rd) o.rd = M.rd; // (its buildings' relief, as building() kept it: realCity.js relStream)
+  if (M.fidx) { o.fidx = M.fidx.slice(0, M.fni); o.fni = M.fni; o.fr = M.fr; o.farQuads = M.farQuads; o.farVerts = M.farVerts; o.flv = M.flv; o.cutR = []; o.fq = []; tr.push(o.fidx.buffer); } /* (#642 lod-far: the far stream, cityBuild.js FAR_WALLS) */
   return o;
 }
 // made again as the page's writer class W (fw: its roof furniture; remap: facade program ids the page gave otherwise)

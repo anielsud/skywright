@@ -487,8 +487,12 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     /* #642 cull2: { cull: true } makes them cull pieces (any drawable not instanced, not ranked; near unused): drawn as
        the pieces in view every frame, neighbours in the index (and runs at most gap triangles apart) joined in one draw */
     /* { far: true } on a ranked drawable: the near split's parts within near m, cull pieces past it (SG_PARTS_FAR) */
-    drawParts(drawable, parts, near, { cull = false, far = false, gap = 0 } = {}) {
-      P.begin(OP.DRAW_PARTS, 0, 16 + 32 * parts.length).u32(drawable).u32(parts.length).f32(near).u32(((cull ? 1 : 0) | (far ? 2 : 0) | (Math.min(0xffffff, Math.max(0, gap | 0)) << 8)) >>> 0);
+    /* #642 lod-far: { level: 'within' | 'beyond' } with cull (not far): each piece drawn only while the camera is within near m
+       of its box / at near m or more (SG_PARTS_WITHIN / SG_PARTS_BEYOND): two levels of the same triangles as two drawables,
+       their pieces with the same boxes, draw each piece once */
+    drawParts(drawable, parts, near, { cull = false, far = false, gap = 0, level = null } = {}) {
+      const lv = level === 'within' ? 4 : level === 'beyond' ? 8 : 0;
+      P.begin(OP.DRAW_PARTS, 0, 16 + 32 * parts.length).u32(drawable).u32(parts.length).f32(near).u32(((cull ? 1 : 0) | (far ? 2 : 0) | lv | (Math.min(0xffffff, Math.max(0, gap | 0)) << 8)) >>> 0);
       for (const q of parts) { const b = q.box; P.u32(q.offset).u32(q.count).f32(b[0]).f32(b[1]).f32(b[2]).f32(b[3]).f32(b[4]).f32(b[5]); }
       P.end();
     },
@@ -520,8 +524,8 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     /* #642 cull2: the last drawn frame's cull pieces and instance blocks (checks, diagnostics) */
     cullInfo() {
       if (dead) return null;
-      const ptr = M._malloc(40); try { call(() => M._sg_cull_info(ptr)); const u = new Uint32Array(M.HEAPU8.buffer, ptr, 10);
-        return { drawables: u[0], pieces: u[1], runs: u[2], tris: u[3], culledTris: u[4], sets: u[5], blocks: u[6], drawn: u[7], culled: u[8], packs: u[9] }; } finally { M._free(ptr); }
+      const ptr = M._malloc(44); try { call(() => M._sg_cull_info(ptr)); const u = new Uint32Array(M.HEAPU8.buffer, ptr, 11);
+        return { drawables: u[0], pieces: u[1], runs: u[2], tris: u[3], culledTris: u[4], sets: u[5], blocks: u[6], drawn: u[7], culled: u[8], packs: u[9], levelTris: u[10] }; } finally { M._free(ptr); }
     },
     splitInfo() {
       if (dead) return null;

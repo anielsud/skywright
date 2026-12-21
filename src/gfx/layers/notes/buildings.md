@@ -263,3 +263,21 @@ where that is exact (`FACADE` in `buildings.js`; the outputs in `gfx/materials/C
   street-lamp glow; uLit, uProf); the program's lamps (colour ramp per kind, Classic's far threshold for the lights) are in
   `facade_lean.mat` (CONVENTIONS.md "Night"). To compare the two renderers' night look: `tools/gfx/nightlook.py` (shoot per
   renderer, then stats and sheets; STATUS.md "The city at night").
+
+## The far walls (#642 lod-far)
+
+- Past FAR.d (1 km from a cell's box: the core's `LOD_*`, unchanged) a tall group's far cells, its far set and its own
+  levels (till the far copies are written over them) draw the cells' **far lists**: every cut wall as its quad before
+  the cut (src/cityBuild.js `FAR_WALLS`, `MeshW.cutWall` / `farEnd`), the rest of the triangles as in the near list.
+  No vertex of its own (the quad's corners are the cut's: the upper piece's top row and the ground piece's bottom row);
+  +4.1 M indices (8.3 MB) for NYC.
+- The far lists are one run after the cells' near lists (`geo.runs`, `geo.farRun`): not split by facade (`splitAll`),
+  drawn as the composed half with `facade_lean_fu` (a composed code read as its upper code in the vertex stage), the
+  plain twin empty. A far set's record covers the far lists only (`g.cb`, `g.cn`): `mapRange` clamps a range to the run
+  its start is in, and a record over both runs drew nothing of the second.
+- `FAR_WALLS.draw` false at run time (src/gfxDiag.js 'A/B far walls cut'): the far cells and far sets on their near lists
+  again (`realCity.js farWallsSwap`: ranges, pieces, program, the far count sent to the core's levels again); a far
+  group's own levels keep the far stream.
+- Counts (vertcount.py, A / B / C): `city.far` 124 / 41 / 145 -> 75 / 27 / 87 M instructions, its sub-pixel triangles
+  27 / 9 / 34 k -> 13 / 4 / 16 k; its draws 24 / 10 / 18 -> 46 / 34 / 38 (the far lists' runs break more often: not
+  explained, see STATUS.md).
