@@ -36,8 +36,8 @@ export const LEAN_RELIEF = { k: 0.7, up: 0.85, left: 0.4 };
    across their mullions), in the texels the facade program already reads and lights (alb x E; by night its lit rooms add their
    lamp as before). A code's windows share their rooms (a layer is one design), each window of the layer its own palette and
    curtains by its place. LEAN_ROOM.k: the room's light by day against the wall's, chosen by looking at Classic's street views */
-export const LEAN_ROOM = { k: 0.8, shop: 1.0, cur: 0.5, far: [1, 0.75, 0.5, 0.35, 0.25] };
-/* (far: the rooms' share in each mip level from the first (level 1: x 1, then x 0.75 ...; past the list its last): Classic's room
+export const LEAN_ROOM = { k: 0.8, shop: 1.0, cur: 0.5, far: [1, 0.55, 0.25, 0.1, 0.05] };
+/* (far: the rooms' share in each mip level from the first (level 1: x 1, then x 0.55 ...; past the list its last): Classic's room
    fades to its far blend, the facade's average with a tenth of the day's light in the windows, as the bays get small; without
    it a tower's windows went the wall's colour from the air) */
 const ROOM_PAL = [[0.86, 0.82, 0.74], [0.92, 0.9, 0.86], [0.72, 0.78, 0.8], [0.8, 0.84, 0.72], [0.88, 0.76, 0.7], [0.6, 0.64, 0.7]];
