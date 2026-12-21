@@ -103,6 +103,9 @@ fragment {
     precision highp float;
     precision highp int;
 #define SG_GLOBALS 1
+#if SG_HDR
+#include "include/output.glsl"
+#endif
 
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
@@ -111,6 +114,9 @@ fragment {
         float a = tx.a * vc.a;
 #if FX_ADD
         vec3 col = vc.rgb * tx.r * 2.4 * fa.rgb;
+#if SG_HDR
+        col += sgHdr(col, col); /* (#642 Medium 3: the glow twin's highlight, include/output.glsl) */ /* (#642 Medium 3: the glow twin's highlight, include/output.glsl) */
+#endif
         material.baseColor = vec4(col * a, 0.0);
 #else
         vec3 col = vc.rgb * mix(materialParams.shade, materialParams.lit, clamp(tx.r * fa.w, 0.0, 1.0));

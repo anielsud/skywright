@@ -643,11 +643,11 @@ High, Ultra; U reads H's numbers wherever Classic uses `baseTier`.
 
 | Feature | Classic L / M / H / U | Where (Classic) | Classic's cost (recorded) | New: how | New now |
 |---|---|---|---|---|---|
-| sun shadow map | off / 1024 +-60 m / 4096 +-60 m / CSM 4 maps [45, 220, 900, 3600] m 4096+2048 | world.js:865-876, cascades.js:62 | Ultra's cascades drew every relief cell 1-4x more (realCity.js:74) | (a) SHADOW_CONFIG: M 1 cascade 1024 to 160 m; H 2 x 2048 to 600 m; U 4 x 2048 to 2 km | **M done** (#713); the pass off by the night rule (#642 Medium 2: quality.js NIGHT_SUN, a bright moon still casts); H first step: 2 x 2048 to 600 m with H's casters, measured below, looks too dark in shadowed streets; U not looked at |
+| sun shadow map | off / 1024 +-60 m / 4096 +-60 m / CSM 4 maps [45, 220, 900, 3600] m 4096+2048 | world.js:865-876, cascades.js:62 | Ultra's cascades drew every relief cell 1-4x more (realCity.js:74) | (a) SHADOW_CONFIG: M 1 cascade 1024 to 160 m; H 2 x 2048 to 600 m; U 4 x 2048 to 2 km | **M done** (#713); the pass off by the night rule (#642 Medium 2: quality.js NIGHT_SUN, a bright moon still casts); H: 2 x 2048 to 600 m with H's casters, shipped (#642 Medium 3: a shadow keeps half the fill above Medium and the lamps' light always; "Medium 3" below); U not looked at |
 | shadow filter | - / PCF / PCFSoft / PCFSoft | main.js:155 | - | (a) View shadow type PCF; PCSS or DPCF for H+ (stock) | PCF |
 | casters | - / vehicle, crew, near trees, airport shell / + towns, city, landmarks, bridges, road poles, debris / + terrain | world.js:1299, realBuildings.js:337, realCity.js:1883, roads.js:402, destruction.js:36 | Ultra's 0.9-1.1 M tree triangles in the cascades (#574: near trees cast the plain model) | (a) cast flags by layer (quality.js CASTERS, `ctx.drawable({ cast })`, DRAW_SHADOWS) | M: vehicle, crew, near trees, airport shell (#642 Medium 2: Classic's Medium list complete); H: + city, towns, landmark bridges, road structures, debris, radar (quality.js CASTERS_BY_TIER: 148-265 casters, 1.0-1.7 M triangles) |
 | receivers | - / ground, roads, everything lit / + trees, grass | flora.js:874, :1535 | - | (c) `_sh` twins (one header template, one macro) | ground families, roads, streets, paths, inst_std_low incl. the white markings, facades, the vehicle (self-shadowing and others' on it), the near trees (#642 Medium 2: 46 twins, made from their originals); not the crew, impostor trees, grass |
-| post: bloom, grade (vignette, saturation, contrast, flare, grain) | - / on / on / on | post.js:270, :15-106 | - | (a) Filament bloom, ColorGrading, vignette: needs post-processing on, so the outputs must write linear HDR (a `_hdr` twin like `_sh`) and Filament's ACES take over | **grade and vignette done** (#642 Medium 2: Filament's chain on the display colour, the game's grade numbers, no twin); bloom off (needs HDR glow outputs: the plan); flare and grain not done |
+| post: bloom, grade (vignette, saturation, contrast, flare, grain) | - / on / on / on | post.js:270, :15-106 | - | (a) Filament bloom, ColorGrading, vignette: needs post-processing on, so the outputs must write linear HDR (a `_hdr` twin like `_sh`) and Filament's ACES take over | **grade and vignette done** (#642 Medium 2: Filament's chain on the display colour, the game's grade numbers, no twin); **bloom and flare done** (#642 Medium 3: seven `_hdr` glow twins write their highlights over 1, Filament's bloom with its threshold, added; Classic's analytic flare as a layer, `flare_low`); grain not done (not in Filament's stock chain) |
 | AA | canvas MSAA / FXAA-lite / SMAA / SMAA | main.js:121, :153, post.js:47 | MSAA 7-22 ms a frame, SMAA ~1 ms (M1 Pro, main.js:1926) | (a) the canvas MSAA New has at every tier (Smooth edges); Filament FXAA / TAA with post-processing later | FXAA (Filament's) with Smooth edges while post is on, Classic's Medium kind; canvas MSAA at Low and with post off |
 | SSAO, sun shafts, film split-tone | - / - / - / on | post.js:117-192, :293 | AO 14 samples half-res | (a) Filament SSAO; (d) shafts and film (no stock pass; a custom post material later if wanted) | not done |
 | heat shimmer, CAS sharpen | - / on / on / on | main.js:1730, :1932 | - | (d) | not done |
@@ -656,7 +656,7 @@ High, Ultra; U reads H's numbers wherever Classic uses `baseTier`.
 | reflection environment (PMREM) | envLite / PMREM / PMREM / PMREM | world.js:1073 | cube reads ~7% of a tablet frame (shaders.js:43) | (d) for now: envLite at every tier (leanLook); (a) Filament IBL only with lit materials | envLite |
 | lean vs full materials (terrain, buildings, roads, water, clouds, sky, trees, glass) | lean / full / full / full | terrainTex.js:34, buildings.js:558, roadSurface.js:58, world.js:760, :857, :1360 | walls ~half the tablet's pixel time (buildings.js:558) | (d) by the owner's direction: higher tiers add models, not heavier shaders; New draws the lean programs at every tier | lean at every tier |
 | building interiors | - / on / on / on | buildings.js:576 | - | (d) (the lean facade's lit-rooms model) | none |
-| building atlas cellPx | 128 / 192 / 256 / 384 | buildings.js, world.js:1259, towns.js:101 | - | (b) | follows |
+| building atlas cellPx | 128 / 192 / 256 / 384 | buildings.js, world.js:1259, towns.js:101 | - | (b) | follows; the lean bake reads each tier's cells (#642 Medium 3: it had read every tier's atlas as Low's 128-texel cells, so above Low each code drew another cell's texels; the hangar job's "lean facade codes are Classic's cells at every tier" check) |
 | building relief levels / reach | - / 1 [450] / 2 [700, 300] / 3 [700, 450, 180] | cityBuild.js:32, realCity.js:72 | - | (b) a relief layer (not ported) | **missing** |
 | signs (billboards, wall, paint, Times Sq) | - / some / more / most | signs.js:329 | - | (b) a signs layer (not ported) | **missing** |
 | grass (ground cover) | - / R 60, 16k / R 110, 110k / R 150, 240k | flora.js:90, :1497 | - | (b) a cover layer (veg_low instanced) | **missing** |
@@ -761,6 +761,80 @@ shadowed street's light (keep part of the lean fill in shadow above Medium) and 
 **Unverified:** GPU time of everything above; the night rule at a new moon (the date's moon was bright: the pass
 stayed on at 22 h, as Classic's moonlight does); High and Ultra pictures beyond the NYC sheet above; any tablet number
 (Medium is desktop-only).
+
+### Medium 3: the buildings above Low, bloom and the sun's flare, High's shadows (#642 Medium 3, 2026-12-20)
+
+**The buildings above Low were the wrong buildings.** At nyc_street (Classic Medium | New Medium) Classic showed a grey
+stone apartment block with framed windows and a door; New showed a blue glass curtain wall over a blank white base. At
+Low the two agreed. Cause: Classic paints its building atlas at a cell size per tier (buildings.js buildingAtlas: 128
+texels at Low, 192 at Medium, 256 at High, 384 at Ultra; the same 8 x 8 layout, a sixteenth's gutter), and the lean
+bake (`src/gfx/layers/leanAtlas.js`, the city's and the towns' layers) read every tier's atlas as Low's 128-texel cells,
+so above Low each code's layer held texels from another place in the atlas (a part of a neighbouring cell, rows from the
+wrong band). The facade codes, kinds and colours per building were right in both renderers (the city is the same code
+and data at every tier); only the per-code texels were wrong. Fix: the bake takes the cell size from the atlas's width
+and box-averages the content under each 112 x 112 layer texel (Low read texel for texel: its bake is byte-identical to
+main's, arrays, lcodes and mips). The check (hangar job, New step: "the lean facade codes are Classic's cells at every
+tier"): at each tier's cell size, every one of the 64 codes' kind (uCP z), window share and wall colour (linear, the
+bake's darkening undone) against Classic's own cellAverages for that cell. The fixed bake's worst code at any tier:
+colour 0.06, windows 0.07; main's bake above Low: colour 0.58 / 0.71 / 0.79 and windows 0.76 / 0.50 / 0.82 (Medium /
+High / Ultra), so it would have caught this; the limits are 0.12 and 0.15. The Medium flight step also checks that the
+towns layer bakes the atlas Classic's towns draw at that tier.
+
+**Other faults of the same class at Medium, looked for at street level and from the air** (air, two streets, a plaza
+of glass towers, a street of shops, the airport, the islands, 4 hours): none of a wrong code or cell elsewhere. What
+differs and is not a fault of this kind: the lots' and plazas' paving (pale and flat in New, Classic's Medium full
+material draws slabs and joints, darker: the lean look at every tier, as at Low where Classic is pale too); the shops'
+lit interiors and the glass's reflections (Classic Medium's full facade); the runway at 7.6 h on the islands (Classic's
+darker overall, a difference #715 already had); the engines' flames (paler and more transparent in New at Low too:
+a vehicle-layer difference, not a tier one).
+
+**Bloom and the sun's flare** (CONVENTIONS.md "Post-processing above Low"): seven glow twins (`_hdr`, generated from
+`"hdrTwin": true`) write their highlights over 1 where Classic's radiance is over its threshold and their display colour
+is already white; Filament's bloom with its threshold, added, at Classic's strength by the hour. The sun's flare is
+Classic's analytic one as a layer (`flare_low`, `post.flare`). Grain: not done (not in the stock chain). Night lit
+windows are not glow twins: Classic's windows (emissive 1.6 x their colour) stay under its night threshold of 2.5.
+Pictures: the sun at 7.6 / 17.2 h (a bloomed disc and the halo ring as Classic's), the landing and nav lights at 22 h
+(soft glows as Classic's; before the white gate they showed as white blobs).
+
+**High's shadows, shipped** (quality.js: 2 x 2048 to 600 m, the city, towns, bridges, road structures, debris and radar
+casting, as #715 measured). Why the shadowed street was "close to black where Classic High shows it sunlit": two things.
+(1) The comparison: the picture tool pauses the flight and moves the camera, and Classic's shadow box (+-60 m round the
+rig's focus) stayed where the flight started, so Classic showed no shadow at all at that pose; with the focus on the
+street Classic High's street is in shadow too, dark blue. (2) New's shadow was darker than Classic's there: the shadow
+twins drop the lean fill (right for the runway under the plane, #715's measure) and scaled the lamps' light with
+everything else. Now a shadow keeps half the fill above Medium (global slot 28, `fillKeep`; Medium 0) and always keeps
+the ground's emitted light (`SG_FINISH_E`). At night High's streets were black under the buildings' moon shadows (the
+lamp pools gone); they now show their lamp pools as Classic's do. No false shadowing (acne, peter-panning, back faces or
+cut pieces casting) seen at street level or from the air; the far cascade's coarse texels are not visible at these poses.
+
+**Costs** (M1 Pro, Chrome 1280 x 720, NYC noon; load 4-12):
+
+Main-thread CPU per frame at 4x throttle (Chrome's TaskDuration over 6 s, the pose paused; noise about +-10%):
+
+| ms / frame (air / street / chase) | Classic | New main | New this branch | this branch / Classic |
+|---|---|---|---|---|
+| Medium | 23.1 / 28.3 / 23.2 | 18.4 / 19.8 / 16.3 | 17.8 / 18.1 / 15.7 | 0.77 / 0.64 / 0.68 |
+| High | 26.7 / 36.8 / 29.7 | 21.0 / 20.5 / 17.4 | 20.9 / 20.9 / 18.8 | 0.78 / 0.57 / 0.63 |
+
+The flare layer's work a frame: one visibility check, four numbers when the sun moves. GPU time not measured (no sound
+per-pass timer on the web build).
+
+- Programs warmed (outputs / programs): Medium NYC 84 / 101 (main 83 / 100: + flare_low; the glow twins take their
+  bases' places), islands 67 / 85 (66 / 84); High NYC 84 / 120 (83 / 119). GL programs linked: Medium NYC 148-158, High
+  149-153 (main 142-156, 144-148).
+- Shadow pass, High: 90-177 casters, 0.21-0.83 M caster triangles, 16 MiB of maps, the same as main. Medium: 39-60 casters.
+- Render targets: none new (bloom's pyramid is Filament's, about 1.6 MB at this size; the flare draws into the post buffer).
+- wasm: unchanged (no core change).
+- First draws: 0 at 12, 7.6 and 17.2 h at every pose, Medium and High, NYC and islands; at 22 h set by the tool inside a
+  flight 1-4, the same outputs as main (the streets' lamp variants). The hangar job's Medium step toggles post and
+  shadows, together and apart, with the glow twins loaded; its ledger check covers it.
+
+**Low unchanged:** the base outputs' GLSL is main's (190 of 190, matc's text normalised as #715 did; the `.filamat` bytes of
+the sources that gained a define changed: sky, lamp points, glow quads, vehicle lamps, landing, fx, vehicle_low's);
+warm-up counts main's (NYC 83 outputs / 83 programs / 99 linked, islands 66 / 66 / 81, first draws 0); pictures, New Low main against
+this branch no further apart than main against itself (mean absolute difference, main vs branch | main vs main: NYC air 0.000 |
+0.001, street 0.048 | 0.044, airport 0.243 | 0.252, chase 4.20 | 6.25; islands airfield 0.25 | 0.65, chase 4.53 | 4.73: the chase
+poses' runway grain is random per start). No glow twin, flare layer or slot 27 / 28 at Low.
 
 ## Open faults (for someone to fix)
 

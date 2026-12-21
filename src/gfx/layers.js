@@ -38,7 +38,7 @@
 // INTERFACE.md section 9) is not in gfx.js yet.
 import { LATE, WATER_ORDER } from '../drawOrder.js';
 import { MAX_INSTANCES, WARM } from './gfx.js';
-import { shadowCfg, postCfg, gradeOf, castersOf, QUALITY, NIGHT_SUN } from './quality.js';
+import { shadowCfg, postCfg, gradeOf, castersOf, QUALITY, NIGHT_SUN, HDR, HDR_GAIN, BLOOM_K, SHADE } from './quality.js';
 
 // Draw order: channel * 8 + priority (INTERFACE.md section 7: channels draw in turn, lower first). The game's opaque
 // order (drawOrder.js, main.js setOpaqueSort): the opaque world first (renderOrder 0: buildings, trees, vehicles), then
@@ -159,6 +159,7 @@ export class Layers {
     this.sh = globals.view === 'flight' ? shadowCfg(tier) : null; /* (#642 Medium: quality.js; Low: null, nothing is sent) */
     this.casters = castersOf(this.sh ? tier : null); /* (#642 Medium 2: by tier, quality.js CASTERS_BY_TIER) */
     if (this.sh) this.sunUp = this.sunLight(globals) >= NIGHT_SUN; /* (#642 Medium 2: a night start draws no shadow pass) */
+    if (this.sh) Object.assign(SHADE, { on: true, fill: this.sh.fillKeep || 0 }); else if (SHADE.on) SHADE.fill = 0; /* (#642 Medium 3: the fill a shadow keeps, slot 28: frameGlobals.js) */
     this.applyShadows();
     this.pp = globals.view === 'flight' || globals.view === 'hangar' ? postCfg(tier) : null; /* (#642 Medium 2: quality.js POST; Low: null, nothing is sent) */
     this.applyPost(globals);
@@ -239,13 +240,18 @@ export class Layers {
      (WARM.shadow), its plain one while off; a caster layer's outputs (quality.js CASTERS; the trees' near models) also
      their depth program (WARM.caster / casterSkinned) while on. Low: [[output, bits]] as before */
   warmPairs(id, output, bits) {
-    if (!this.sh) return [[output, bits]];
-    const t = this.twin(output), on = this.shOn, out = [[t || output, t ? (on ? WARM.shadow : WARM.plain) | (bits & WARM.skinned) : bits]];
+    const h = this.hdrTwin(output); /* (#642 Medium 3: a glow twin draws the base's variants) */
+    if (!this.sh) return [[h || output, bits]];
+    const t = this.shTwin(output), on = this.shOn, out = [[t || h || output, t ? (on ? WARM.shadow : WARM.plain) | (bits & WARM.skinned) : bits]];
     if (on && (this.casters.has(id) || (id === 'world.flora.group' && output.startsWith('veg_low')))) out[0][1] |= (bits & WARM.plain ? WARM.caster : 0) | (bits & WARM.skinned ? WARM.casterSkinned : 0);
     return out;
   }
   /* #642 Medium: the shadow twin an output is drawn as on this flight (warm.json "shadow": materials.json shadowOf), or null */
-  twin(output) { return (this.sh && this.manifest?.shadow?.[output]) || null; }
+  twin(output) { return this.shTwin(output) || this.hdrTwin(output); }
+  shTwin(output) { return (this.sh && this.manifest?.shadow?.[output]) || null; }
+  /* #642 Medium 3: the glow twin an output is drawn as in this view (warm.json "hdr": materials.json hdrTwin) where the
+     tier's post-processing has bloom (quality.js POST), or null (Low: never) */
+  hdrTwin(output) { return (this.pp?.bloom && this.manifest?.hdr?.[output]) || null; }
   /* the core's switch from this flight's settings and QUALITY.shadows: sent only when it changes (never at Low) */
   applyShadows() {
     const on = !!this.sh && QUALITY.shadows !== false && this.sunUp;
@@ -285,7 +291,10 @@ export class Layers {
      sent only when something in it changed */
   applyPost(globals) {
     const on = !!this.pp && QUALITY.post !== false;
-    const o = on ? { ...this.pp, fxaa: this.antialias, grade: gradeOf(globals?.look) } : null;
+    const lb = globals?.look?.bloom, bl = on && this.pp.bloom ? { ...this.pp.bloom, strength: Math.round(Math.min(1, (lb?.strength ?? 0.5) * BLOOM_K) * 100) / 100 } : null; /* (#642 Medium 3: Classic's strength by the hour, main.js post.look) */
+    const o = on ? { ...this.pp, bloom: bl, fxaa: this.antialias, grade: gradeOf(globals?.look) } : null;
+    if (!this.pp?.bloom && HDR.on) HDR.gain = 0;
+    else if (this.pp?.bloom) Object.assign(HDR, { on: true, gain: bl ? HDR_GAIN : 0, threshold: Math.round((lb?.threshold ?? 4) * 10) / 10 }); /* (the glow twins' slot 27: frameGlobals.js) */
     const key = on ? JSON.stringify(o) : 'off';
     if (key === this.ppKey) return;
     if (!on && !this.ppKey) return; /* (never on: nothing to turn off, nothing sent: Low) */

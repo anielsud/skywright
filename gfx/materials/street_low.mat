@@ -288,7 +288,7 @@ fragment {
         vec3 lit = standardLight(diffuseColor.rgb, roughnessFactor, materialParams.rough.y, nGeo, nGeo, V, emissive);
 #endif
 #if SG_SHADOW
-        SG_FINISH(lit, variable_vFogA.rgb, variable_vFogB.rgb)
+        SG_FINISH_E(lit, emissive, variable_vFogA.rgb, variable_vFogB.rgb) /* (#642 Medium 3: the emitted light kept in shadow, include/shadow_out.glsl) */
 #else
         material.baseColor = finishColor(lit, variable_vFogA.rgb, variable_vFogB.rgb);
 #endif

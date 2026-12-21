@@ -21,12 +21,13 @@ import * as THREE from 'three';
 import { registerLayer } from '../layers.js';
 import { FOG, LEAN_U } from '../../shaders.js';
 import { core } from '../mode.js';
+import { HDR, SHADE } from '../quality.js';
 
 export const ID = 'frame.globals';
 // the slots (CONVENTIONS.md "Global slots"); 3 is the core's per-view pass slot, 7-9 reserved there (time, weather, camera origin)
 export const SLOT = { sunDir: 0, sunColor: 1, ambient: 2, hemiDir: 4, hemiSky: 5, hemiGround: 6,
   fogLin: 10, fogMode: 11, fogSun: 12, fogLA: 13, fogLB: 14, fogLC: 15, fogLP: 16, fogLZ: 17, fogLExt: 18, fogLGlow: 19, fogLSF: 20, fogLH: 21,
-  envLite: 22, envZen: 23, envGnd: 24, leanSky: 25, leanK: 26 };
+  envLite: 22, envZen: 23, envGnd: 24, leanSky: 25, leanK: 26, hdr: 27, shFill: 28 };
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3();
 const v3 = (v, w = 0) => [v.x ?? v.r, v.y ?? v.g, v.z ?? v.b, w];
@@ -61,6 +62,8 @@ export function frameGlobals(F, scene, renderer) {
   put('envLite', [FOG.envLiteHz.value.r, FOG.envLiteHz.value.g, FOG.envLiteHz.value.b, FOG.envLiteK.value]);
   put('envZen', v3(FOG.envLiteZen.value)); put('envGnd', v3(FOG.envLiteGnd.value));
   put('leanSky', v3(LEAN_U.uLeanSky.value)); const K = LEAN_U.uLeanK.value; put('leanK', [K.x, K.y, K.z, K.w]);
+  if (HDR.on) put('hdr', [HDR.gain, HDR.threshold, 0, 0]);
+  if (SHADE.on) put('shFill', [SHADE.fill, 0, 0, 0]); /* (#642 Medium 3: the fill a shadow keeps, quality.js SHADE: above Low only) */ /* (#642 Medium 3: the glow twins' gain and threshold, quality.js HDR: above Low only) */
   return out;
 }
 

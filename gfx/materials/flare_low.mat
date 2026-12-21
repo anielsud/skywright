@@ -1,0 +1,59 @@
+// flare_low.mat (#642 Medium 3): the sun's lens flare above Low, Classic's analytic flare (src/post.js GradeShader:
+// "analytic lens flare: halo + ghosts along the sun-centre axis") drawn by New as a thing of its own: one full-screen
+// triangle in view 1, added over the picture, only while the sun is on screen (main.js: post.flare's sun position, its
+// visibility and colour, which the game works out in both renderers). Classic adds it in display space after its grade;
+// here it is added to the display colour before Filament's grade (post.inl: the custom LUT), so the grade's contrast
+// and warmth touch it too (a small difference, by eye none). Filament's own lens flare was tried and not used: its
+// ghosts and halo are mirrored through the screen's centre from the bloom input, not Classic's halo round the sun.
+// Name: flare_low (one output, no variants).
+//
+// GEOMETRY: device domain, a full-screen triangle (position xy in clip space, uv0 0..1 across the screen as Classic's vUv).
+// VERTEX ATTRIBUTES: position -> POSITION (FLOAT3), uv0 -> UV0 (FLOAT2)
+// PARAMETERS
+//   sun   float4  xy the sun on screen (uv, 0..1), z its visibility (post.js sunVis: 0 hidden .. 1), w the screen's aspect
+//   tint  float3  the sun's colour (World.sun.color)
+//   film  float   Classic's film look's share (post.js film; 0 at Medium: the ghosts at full strength)
+
+material {
+    name : flare_low,
+    shadingModel : unlit,
+    vertexDomain : device,
+    blending : add,
+    depthWrite : false,
+    depthCulling : false,
+    culling : none,
+    flipUV : false,
+    requires : [ uv0 ],
+    parameters : [
+        { type : float4, name : sun, precision : high },
+        { type : float3, name : tint },
+        { type : float, name : film }
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec2 vUv = getUV0(), sunUV = materialParams.sun.xy;
+        float sunVis = materialParams.sun.z, film = materialParams.film;
+        vec3 sunTint = materialParams.tint;
+        vec2 asp = vec2(materialParams.sun.w, 1.0);
+        float d0 = length((vUv - sunUV) * asp);
+        vec3 c = sunTint * (exp(-d0 * 7.0) * 0.22 + exp(-d0 * 32.0) * 0.35) * sunVis;
+        float ring = smoothstep(0.035, 0.0, abs(d0 - 0.32)) * 0.05;
+        c += sunTint * ring * sunVis;
+        vec2 sv = sunUV - 0.5;
+        float gs[5]; gs[0] = -0.35; gs[1] = -0.7; gs[2] = -1.05; gs[3] = 0.45; gs[4] = -1.6;
+        vec3 gc[5]; gc[0] = vec3(0.45, 0.8, 0.5); gc[1] = vec3(0.4, 0.5, 1.0); gc[2] = vec3(1.0, 0.55, 0.3); gc[3] = vec3(0.9, 0.9, 0.6); gc[4] = vec3(0.6, 0.4, 1.0);
+        float gr[5]; gr[0] = 0.05; gr[1] = 0.09; gr[2] = 0.035; gr[3] = 0.025; gr[4] = 0.14;
+        for (int i = 0; i < 5; i++) {
+            float dg = length((vUv - (0.5 + sv * gs[i])) * asp);
+            c += gc[i] * smoothstep(gr[i], gr[i] * 0.4, dg) * 0.07 * sunVis * (1.0 - 0.6 * film);
+        }
+        material.baseColor = vec4(c, 0.0);
+    }
+}

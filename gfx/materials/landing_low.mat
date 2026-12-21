@@ -83,7 +83,12 @@ fragment {
 #else
         vec4 b = variable_vB;
         float a = materialParams.beam.a * b.z * pow(1.0 - b.x, 2.2) * smoothstep(0.0, 0.08, b.x) * pow(b.y, 3.0);
+#if SG_HDR
+        vec3 sgD = srgbEncode(acesFilmic(materialParams.beam.rgb * a));
+        material.baseColor = vec4(sgD + sgHdr(materialParams.beam.rgb * a, sgD), 0.0); /* (#642 Medium 3: the glow twin's highlight) */
+#else
         material.baseColor = vec4(srgbEncode(acesFilmic(materialParams.beam.rgb * a)), 0.0);
+#endif
 #endif
     }
 }

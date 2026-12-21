@@ -30,7 +30,28 @@ vec3 srgbEncode(vec3 c) {
     return mix(pow(c, vec3(0.41666)) * 1.055 - vec3(0.055), c * 12.92, vec3(lessThanEqual(c, vec3(0.0031308))));
 }
 
+/* #642 Medium 3, the glow twins (`<name>_hdr`, SG_HDR 1, materials.json "hdrTwin"): what the few glowing outputs add to
+   their display colour while bloom is on, so that only they write over 1 and Filament's bloom (its threshold at 1, ADD)
+   finds them. Classic blooms the HDR colour of what is over its threshold (main.js post.look: luminance 4 by day, 2.5 at
+   night) before its tone mapping; here: that radiance (the fragment's, before ACES) times G_HDR.x, where its luminance is
+   over G_HDR.y, and only where the display colour D is already white (its brightest channel over 0.92): the grade's LUT
+   clamps at 1, so a highlight added where D is under 1 would show as a white blob (a lamp's soft halo); where D is about 1
+   it shows as it was, and only the bloom round it is new. Gain 0 (post-processing or bloom off) writes the base output's
+   colour exactly. */
+#if SG_HDR
+vec3 sgHdr(vec3 L, vec3 D) {
+    highp vec4 h = G_HDR;
+    float l = dot(L, vec3(0.2126, 0.7152, 0.0722)), w = smoothstep(0.92, 0.99, max(D.r, max(D.g, D.b)));
+    return L * (h.x * w * smoothstep(h.y, h.y * 1.1, l));
+}
+#endif
+
 /* linear radiance -> what the canvas shows: tone map, encode, then fog (fogT, fogI from the vertex stage) */
 vec4 finishColor(vec3 outgoingLight, vec3 fogT, vec3 fogI) {
+#if SG_HDR
+    vec3 sgD = srgbEncode(acesFilmic(outgoingLight));
+    return vec4((sgD + sgHdr(outgoingLight, sgD)) * fogT + fogI, 1.0);
+#else
     return vec4(srgbEncode(acesFilmic(outgoingLight)) * fogT + fogI, 1.0);
+#endif
 }

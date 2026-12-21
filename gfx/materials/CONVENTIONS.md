@@ -194,7 +194,9 @@ colour conversion). They are the same values, from the same game state, that Cla
 | 23, 24 | envZen, envGnd (rgb) | FOG.envLiteZen, envLiteGnd |
 | 25 | leanSky (rgb) | shaders.js LEAN_U.uLeanSky |
 | 26 | leanK | LEAN_U.uLeanK |
-| 27-31 | free | |
+| 27 | hdr (#642 Medium 3): x the glow twins' gain (0 while post-processing or bloom is off), y Classic's bloom threshold (4 by day, 2.5 at night) | quality.js HDR, set by Layers.applyPost from Classic's post.look; written only once a view above Low has set it |
+| 28 | shFill (#642 Medium 3): x the share of the lean sky fill a shadow keeps (Medium 0, High and Ultra 0.5) | quality.js SHADOWS fillKeep through SHADE; written only once a view with shadows has set it |
+| 29-31 | free | |
 
 Renaming or moving a slot touches `include/globals.glsl`, this table and `frameGlobals.js` only. A new value that
 changes every frame should go in a per-view slot's spare component, not in 4-31 (each change of 4-31 is a fan-out).
@@ -586,7 +588,9 @@ How it is built, and what moved where (the rule below):
   repaints): Classic's packed atlas baked per code into the 112 x 112 sRGB array (64 code layers, then the detail layers:
   69) with mips and `lcodes`, the bench's `leanAtlas` (the reference) byte for byte but for the sRGB tables' rounding and
   the mips; the cut-out cells (40, 46, 47) carry the colour atlas's cut-out in alpha (0 cut away, >= 128 kept). Classic's
-  painter is untouched.
+  painter is untouched. Above Low the packed atlas has bigger cells (192, 256, 384 texels: the same 8 x 8 layout and a
+  sixteenth's gutter); the pass reads the cell size from the atlas's width and box-averages the content texels under each
+  layer texel, so every tier's layers are the same design at 112 x 112 (Low's read texel for texel, unchanged).
 - **The detail layers** (#642 facade detail, `src/facades.js LEAN_VAR`): what Classic's composed path drew per pixel and the
   first lean program had no place for, baked as layers past the 64 codes (a code's texels with the sub-texture in them):
   `corn` a moulded cornice (LIME: dentils, the brackets' shadowed sides, the corona's shadow, over the first 0.23 of a floor
@@ -817,6 +821,19 @@ output finishes its colour as at Low and writes it twice (`include/shadow_out.gl
   their own normal), the trees drop their direct and through-the-leaves terms exactly, the facade keeps its windows'
   sky and lit rooms, the vehicle its lamps and glowing livery.
 
+**#642 Medium 3, two changes to the shadowed light:**
+
+- **The lamps' light is kept in shadow.** The ground's outputs (street, path, road, terrain) finish with `SG_FINISH_E(lit,
+  emitted, fogT, fogI)`: the shadowed light is (lit - emitted) x `sgShadeKeep()` + emitted. Before, all of `lit` was
+  scaled, the street lamps' pools and the city's night light with it, so at night a moon shadow took them off the
+  street (at High the buildings cast, and a whole street went black under its lamps).
+- **A share of the fill is kept, by tier** (global slot 28, quality.js `SHADOWS` `fillKeep`): `sgShadeKeepN` keeps
+  `G_SHFILL` x the fill. Medium 0 (the runway measure above). High and Ultra 0.5: there the city's buildings cast, and
+  a street in their shadow in Classic High keeps more light than open ground under the plane does (Classic's street
+  materials keep their reflection environment's light, which the fill stands in for). Chosen by looking at
+  nyc_street and nyc_glass at 7.6 h against Classic High with its shadow box on the street (0.3 too dark on the walls
+  and pavements, 1.0 too light on the plaza).
+
 Sunlit pixels get `lit`, shadowed ones `shadowed`, PCF edges a mix of the two; with the sun's shadow map off (no light
 in the scene) Filament drops the base colour and the output is the Low picture exactly. The lighting itself (per vertex
 in the lean outputs) is untouched. The shadowed colour is exact for flat ground (the sun's term and the fill removed),
@@ -897,9 +914,33 @@ variant and no warm-up entry; Low has it off and sends nothing.
 | A. Display colour through a pass-through chain (chosen) | none | Classic's grade, vignette and FXAA exactly in kind (all of them are display-space effects in Classic); bloom cannot threshold (no value over 1) | done |
 | B. `_hdr` twins ending in linear radiance, Filament's ACES | +1 output per output (every owned output: about 80 at Medium), the fog applied after encoding has no linear equivalent (it would need ACES inverted per pixel, or a different fog look) | Filament's ACES is not three's fit: the picture changes | rejected |
 | C. A per-tier define (`SG_POST`) writing linear | programs differ by tier: Medium's warm-up would not be Low's, a run-time switch impossible (the materials would be the tier's) | as B | rejected |
-| D. HDR only for the glowing outputs (sun disk, lamps, glows): a twin writing their highlights over 1 | +1 output for each of the few (6-8), drawn above Low | Classic's bloom (it blooms what is over 4 before its tone mapping) | the plan, not done: bloom stays off until then (quality.js POST) |
+| D. HDR only for the glowing outputs (sun disk, lamps, glows): a twin writing their highlights over 1 | +1 output for each of the few (7), drawn above Low | Classic's bloom (it blooms what is over 4 before its tone mapping) | **done** (#642 Medium 3, below) |
 
-**Bloom as it is:** Filament's threshold (over 1.0) blooms nothing the owned outputs write; without the threshold it
+**Bloom (#642 Medium 3): the glow twins.** An output with `"hdrTwin": true` in `materials.json` also bakes
+`<name>_hdr` (its entry plus `SG_HDR` 1; `gfx/build/materials.py outputs()`, `warm_manifest.mjs`: warm.json `"hdr"`),
+drawn in its place in a view whose tier's post-processing has bloom (`src/gfx/layers.js hdrTwin()`; Low never). The
+seven: `sky_low` (the sun's disc), `lamp_pts_low`, `glow_quad_low`, `vehicle_lamp_low`, `landing_beam_low`,
+`fx_fire_low`, `vehicle_low_add_l0` (the engines' flames). Each adds `sgHdr(L, D)` (`include/output.glsl`) to its
+display colour D: its radiance L (before ACES) times the gain (global slot 27 x), where L's luminance is over Classic's
+threshold (slot 27 y) and D is already white (its brightest channel over 0.92). So only those pixels write over 1,
+Filament's bloom runs with its threshold (over 1) and ADD (colour + strength x the blur, at Classic's strength by the
+hour: main.js post.look 0.5 / 0.65 at night), and the rest of the picture is not lifted (`post.html`: a patch at 4
+blooms round itself, the picture away from it is the pass-through's). The white gate: the grade's LUT clamps at 1, so a
+highlight added where D is under 1 (a lamp sprite's soft halo, a nav light's) showed as a flat white blob; added only
+where D is about 1 it shows as it was. The sky (per-instance parameters, no slot 27) has a fixed gain (`SG_HDR_GAIN0`
+0.5, Classic's day threshold). Gain 0 (post or bloom off) writes the base's colour exactly; the base outputs' GLSL is
+unchanged (190 of 190).
+
+**The sun's flare (#642 Medium 3)** is not Filament's lens flare (tried: its ghosts and halo are the bloom input mirrored
+through the screen's centre, a blue streak across the sky, not Classic's halo round the sun). It is Classic's own
+analytic flare (post.js: a halo, a ring at 0.32, five ghosts on the sun-centre axis) in `flare_low.mat`, one additive
+full-screen triangle (layer `post.flare`, `src/gfx/layers/flare.js`) shown while post-processing is on and the sun is on
+screen and seen (main.js post.flare's numbers, which the game works out in both renderers). One output, warmed above
+Low only (OUTPUTS tiers). **Grain** (Classic's 0.025 of noise a pixel every frame) is not in Filament's stock chain
+(its dithering is a 1/255 noise, not the grain) and not done: a full-screen pass every frame for it was not judged worth
+its cost.
+
+**Bloom before #642 Medium 3:** Filament's threshold (over 1.0) blooms nothing the owned outputs write; without the threshold it
 blooms the whole picture and lifts it (it weighs the original by 1 - strength / levels and adds strength x the blur:
 `post.html`): so it is off at every tier for now.
 

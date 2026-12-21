@@ -21,10 +21,13 @@
    finishColor(lit, fogT, fogI)`; SG_FINISH_S(lit, shadowed, fogT, fogI) where the output works the shadowed light out
    itself (light it adds that the sun does not give, emission and reflections, kept in shadow). */
 
+/* (#642 Medium 3: and G_SHFILL of the lean fill, by tier (global slot 28 x, quality.js SHADOWS fillKeep): 0 at Medium, as
+   measured on the runway (#642 Medium 2); above it, where the city's buildings cast and a whole street is in shadow,
+   Classic's street keeps its sky and reflection light there, which the fill stands in for) */
 highp vec3 sgShadeKeepN(vec3 n, vec3 fill) {
     highp vec3 sky = max(G_AMBIENT + mix(G_HEMIGROUND, G_HEMISKY, 0.5 * dot(n, G_HEMIDIR) + 0.5), vec3(0.0));
     highp vec3 sun = clamp(dot(n, G_SUNDIR), 0.0, 1.0) * G_SUNCOLOR;
-    return sky / max(sun + sky + fill, vec3(1e-4));
+    return (sky + G_SHFILL * fill) / max(sun + sky + fill, vec3(1e-4));
 }
 highp vec3 sgShadeKeep() { return sgShadeKeepN(vec3(0.0, 1.0, 0.0), G_LEANK.w * G_LEANSKY); }
 
@@ -33,6 +36,12 @@ highp vec3 sgShadeKeep() { return sgShadeKeepN(vec3(0.0, 1.0, 0.0), G_LEANK.w * 
     vec4 sgS = finishColor((SH), FT, FI); \
     material.baseColor = vec4(sgS.rgb - sgL.rgb, 1.0); \
     material.emissive = vec4(sgL.rgb, 0.0); }
+
+/* (#642 Medium 3: LIT with an emitted part EM that no shadow takes away: a street's lamp pools, the city's lights at night.
+   Before, the whole of LIT was scaled, so at night a moon shadow (High: the buildings') took the lamps' light off the street) */
+#define SG_FINISH_E(LIT, EM, FT, FI) { \
+    highp vec3 sgLit = (LIT), sgEm = (EM); \
+    SG_FINISH_S(sgLit, max(sgLit - sgEm, vec3(0.0)) * sgShadeKeep() + sgEm, FT, FI) }
 
 #define SG_FINISH(LIT, FT, FI) { \
     highp vec3 sgLit = (LIT); \

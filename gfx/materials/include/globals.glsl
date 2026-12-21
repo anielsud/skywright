@@ -32,6 +32,13 @@
 #define SG_GLOBALS 0
 #endif
 
+#ifndef SG_HDR
+#define SG_HDR 0
+#endif
+#ifndef SG_HDR_GAIN0
+#define SG_HDR_GAIN0 0.25 /* (a per-instance material's fixed glow gain: the material may set its own before its includes) */
+#endif
+
 #ifndef SG_GLOBALS_TEX
 #define SG_GLOBALS_TEX 0
 #endif
@@ -69,6 +76,8 @@ highp vec4 sgGlobal(int k) { return k == 7 ? vec4(getMaterialGlobal1().w, 0.0, 0
 #define G_ENVGND     (sgGlobal(24).xyz)
 #define G_LEANSKY    (sgGlobal(25).xyz)
 #define G_LEANK      (sgGlobal(26))
+#define G_SHFILL     (sgGlobal(28).x) /* (#642 Medium 3: the share of the lean sky fill a shadow keeps, by tier: quality.js SHADOWS fillKeep) */
+#define G_HDR        (sgGlobal(27)) /* (#642 Medium 3, the glow twins (SG_HDR): x the highlight's gain, 0 with post-processing or bloom off; y Classic's bloom threshold) */
 #else
 #define G_SUNDIR     (materialParams.sunDir)
 #define G_EXPOSURE   (materialParams.exposure)
@@ -94,5 +103,7 @@ highp vec4 sgGlobal(int k) { return k == 7 ? vec4(getMaterialGlobal1().w, 0.0, 0
 #define G_ENVGND     (materialParams.envGnd)
 #define G_LEANSKY    (materialParams.leanSky)
 #define G_LEANK      (materialParams.leanK)
+#define G_SHFILL     (0.0)
+#define G_HDR        (vec4(SG_HDR_GAIN0, 4.0, 0.0, 0.0)) /* (#642 Medium 3: a per-instance material (the sky) has no slot 27: Classic's day threshold, a fixed gain) */
 #endif
 #endif
