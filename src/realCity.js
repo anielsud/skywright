@@ -31,7 +31,7 @@ import { chunkLines, linesIndex } from './layout/setbacks.js';
 import { decodeLayout } from './layout/format.js';
 import { roadIndex, LATER, fitBox, footBoxes, inParts, lazyParts, packRing, unpackRing, WORK, workSince, Refiner } from './setback.js';
 
-const GROUP = 2, TALL_NOW = 2000, TALL_SITE = 300; // (TALL_NOW: m from the start, the tall buildings built at load: buildTall) tall buildings: the far ones drawn by height, by their distance to these GROUP x GROUP data tiles
+const GROUP = 2, TALL_NOW = 2000, TALL_SITE = 300, TALL_VIEW = 4000; // (TALL_NOW: m from the start, the tall buildings built at load: buildTall) tall buildings: the far ones drawn by height, by their distance to these GROUP x GROUP data tiles
 // low tiles built in the city worker (cityWorker.js); ?cityworker=0: on the page (under the test stepper and in Node: its code in place, InlineWorker)
 const CW_ON = !(typeof location !== 'undefined' && /[?&]cityworker=0\b/.test(location.search || ''));
 // (TALL_CELL: cityBuild.js) (m) one mesh per cell (by a footprint's middle): culled each on its own (a low tile's: cityBuild.js LOW_CELL)
@@ -617,7 +617,9 @@ export class CityScenery extends CityBuilder {
     if (st && !CityScenery.bake) jobs.sort((a, b) => dOf(a) - dOf(b));
     this.tallTodo = st && !CityScenery.bake ? jobs.filter((j) => dOf(j) > 0) : [];
     for (const j of jobs) if (!this.tallTodo.includes(j)) this.tallGroup(...j);
-    for (const j of this.tallTodo) (this.w.later ??= []).push(() => this.tallLater(j)); // (in the city worker if it can: tallLater) // (the rest after the start, a group a frame, nearest first: World.later)
+    // (the rest after the start: all queued at once, first of World.later (one job a frame behind the others it was 147 frames, ~10 s at 4x, before the last was queued); in the city worker if it can (tallLater), picked nearest the camera and in front first (tallNext); without the worker a group a frame as before)
+    const todo = this.tallTodo;
+    if (todo.length) (this.w.later ??= []).unshift(() => { if (this.ov && this.cw()) { for (const j of todo) this.tallLater(j); const LY = this.w.layout; if (LY) LY.yieldFar = () => (this.vwHeld = this.tallViewWait()); } else this.w.later.push(...todo.map((j) => () => this.tallLater(j))); });
     this.tallMeshes = this.tallGroups.flatMap((g) => g.cells); // (the near meshes: every building of the group once)
     for (const t of this.tiles.values()) if (t.lowOff == null) t.lowOff = t.off; // (tiles with no tall buildings)
   }
@@ -1020,7 +1022,7 @@ export class CityScenery extends CityBuilder {
   // a batch back from the worker: its jobs to be finished (farDrain)
   farArrive() {
     const b = this.farBusy, r = b?.reply; if (!r) return;
-    this.farBusy = null; this.cwL?.release(b.L);
+    this.farBusy = null; this.cwL?.release(b.L); this.tallKick(); // (the lane free: the next tall group's, not next frame's)
     if (r.err) { console.warn('[city worker]', r.err); this.farBack(b); this.cwStop(true); return; }
     const FS = this.farStats;
     r.outs.forEach((o, i) => { const j = b.jobs[i], gf = j.g.far; j.out = o; j.F = o.F; j.runs = o.runs; j.k = j.recs.length; gf.pend = (gf.pend || 0) + o.F.n; FS.over += o.over; FS.built += j.recs.length; (this.farDone ??= []).push(j); });
@@ -1290,7 +1292,7 @@ export class CityScenery extends CityBuilder {
   // a reply, to the job it's for (a worker that failed: the city's jobs back on the page for good)
   cwReply(d, L) {
     if (d.dead) { if (!this.cwStopping) { console.warn('[city worker]', d.why); this.cwStop(true); } return; }
-    if (d.tall) { const J = this.tallJob; if (J?.id !== d.id) return; if (d.ask) this.tallAnswer(J, d); else J.reply = d; return; }
+    if (d.tall) { const J = this.tallJob; if (J?.id !== d.id) return; if (d.ask) this.tallAnswer(J, d); else { J.reply = d; this.tallKick(); } return; }
     if (d.far) { if (this.farBusy?.id === d.id) this.farBusy.reply = d; return; }
     if (d.sky) { this.skyArrive(d); return; }
     if (d.rel) { if (this.relJob?.id === d.id) this.relJob.reply = d; return; }
@@ -1439,14 +1441,20 @@ export class CityScenery extends CityBuilder {
   }
   tallCancel() { const J = this.tallJob; if (J) { this.tallJob = null; this.cwL?.release(J.L); this.tallQ.unshift(J.j); } } // (the programs its rounds made stay the worker's job's: facades.js)
   tallStep(ms = 4) {
+    if (this.vwHeld && !this.tallViewWait()) { this.vwHeld = false; this.w.layout?.pump(); } /* (the groups in view built: the layout's far meshes go on) */
     if (this.tallArr?.length) this.tallArrived(ms);
     const J = this.tallJob;
     if (!J) {
       if (!this.tallQ?.length) return;
       if (!this.cw()) { this.tallBuilt(this.tallQ.shift()); return; } // (a group a frame, as World.later did)
-      if ((this.tallTurn || !this.queue.length || this.cwL.lanes.length > 1) && !this.cwYield('tall')) this.tallNext(); // (a lane of its own (pool.js); with one lane (in place) a tall group and a low tile in turn while both wait)
+      if (this.tallMine() && !this.cwYield('tall')) this.tallNext(); // (a lane of its own (pool.js); with one lane (in place) a tall group and a low tile in turn while both wait)
       return;
     }
+    this.tallTake(J);
+  }
+  // a tall group's reply taken (facade programs, writers) and the next group sent: when it arrives (a reply is a message, not a
+  // frame: the worker waited a frame, or two with a far job between, before each group) and in tallStep's frame
+  tallTake(J) {
     const r = J.reply; if (!r) return;
     J.reply = null;
     if (r.err) { console.warn('[city worker]', r.err); this.tallCancel(); this.cwStop(true); return; }
@@ -1455,16 +1463,46 @@ export class CityScenery extends CityBuilder {
     // (its facade programs now, before the next group is sent with the ones made since: facadesIn; the rest a few ms a frame, tallArrived)
     const remap = this.facadesIn(r), fws = new Map(r.fws.map(([fk, f]) => [fk, this.furnIn(f, remap)])), M = this.writerIn(r.M, null, remap);
     this.tallJob = null; (this.tallArr ??= []).push(this.tallArriveGen(J.j, r, remap, fws, M));
-    this.tallTurn = false; this.farTurn = true; if (this.tallQ.length && (!this.queue.length || this.cwL.lanes.length > 1) && !this.cwYield('tall')) this.tallNext(); // (the next one now, unless a low tile's turn (one lane): the worker builds it while this frame goes on)
+    this.tallTurn = false; this.farTurn = true; if (this.tallQ.length && this.tallMine() && !this.cwYield('tall')) this.tallNext(); // (the next one now, unless a low tile's turn (one lane): the worker builds it while this frame goes on)
+  }
+  // the lane is a tall group's to take: with its own lane, or no low tile waiting that could be sent (its ground not in: the first of the
+  // queue waits for the layout's chunks, which share the lane, while groups already queued could be built), or it is its turn (one lane: in turn)
+  tallMine() { return this.tallTurn || !this.lowCan || this.cwL.lanes.length > 1; }
+  // a reply (tall group, far copies) in: the next tall group sent without waiting for the frame, when the lane is free and it is theirs
+  tallKick() {
+    const L = this.cwL; if (!L || L.inline || this.tallJob?.reply === null) return;
+    const J = this.tallJob; if (J) { if (J.reply) this.tallTake(J); return; }
+    if (this.tallQ?.length && this.tallMine() && !this.cwYield('tall')) this.tallNext();
   }
   // the nearest queued group whose ground is in (the baked layout's chunks under it, as a low tile waits for its: built
   // before, its footprints would read no layout and stand on city.bin's heights for good); none: next frame
   tallNext() {
     const LY = this.ov ? null : this.w.layout, H = this.city.hdr, S = GROUP * H.tile; // (with the baked setbacks a group stands on its tapes' ground: no chunk to wait for, cityBuild.js building())
-    const k = !LY ? 0 : this.tallQ.findIndex(([key]) => { const [gi, gj] = key.split(',').map(Number), x0 = H.x0 + gi * S, z0 = H.z0 + gj * S; return LY.readyIn(x0 - 40, z0 - 40, x0 + S + 40, z0 + S + 40); });
+    let k = -1, kr = Infinity;
+    for (let i = 0; i < this.tallQ.length; i++) {
+      const [key] = this.tallQ[i], [gi, gj] = key.split(',').map(Number), x0 = H.x0 + gi * S, z0 = H.z0 + gj * S;
+      if (LY && !LY.readyIn(x0 - 40, z0 - 40, x0 + S + 40, z0 + S + 40)) continue;
+      const r = this.tallRank(x0 + S / 2, z0 + S / 2); if (r < kr) { kr = r; k = i; }
+    }
     if (k < 0) return;
     const L = this.cwL.claim('tall', 1); if (!L) return; // (no lane free: next frame)
     this.tallSend(this.tallQ.splice(k, 1)[0], L);
+  }
+  // the order the groups are built in, from where the camera is and looks now (World.update's camera): the distance, times 1 in
+  // front of it (within ~60 degrees), 1.6 to the sides, 3 behind it. Worked out at each pick, so it follows the plane as it turns.
+  // tall groups still queued in view (a rank under TALL_VIEW: ahead of the camera within 4 km, less to the sides, less behind): the layout's far fine
+  // meshes (the outer ring, ground nobody is near) wait while there are, as they sat ahead of the groups in the one worker (pump, 3 s a mesh at 1x)
+  tallViewWait() {
+    const now = performance.now(); if (this.cwL?.inline || !this.tallQ?.length) return false;
+    if (now - (this.vwAt ?? -1e9) < 200) return this.vw;
+    const H = this.city.hdr, S = GROUP * H.tile; this.vwAt = now; this.vw = false;
+    for (const [key] of this.tallQ) { const [gi, gj] = key.split(',').map(Number); if (this.tallRank(H.x0 + (gi + 0.5) * S, H.z0 + (gj + 0.5) * S) < TALL_VIEW) { this.vw = true; break; } }
+    return this.vw;
+  }
+  tallRank(x, z) {
+    const c = this.camAt; if (!c) return 0;
+    const dx = x - c.x, dz = z - c.z, d = Math.hypot(dx, dz) || 1, f = this.camDir, cs = f ? (dx * f[0] + dz * f[1]) / d : 1;
+    return d * (cs > 0.5 ? 1 : cs > -0.2 ? 1.6 : 3);
   }
   // the ground under its footprints, as soon as it asks (not a frame later: a group asks once or twice)
   tallAnswer(J, r) {
@@ -1847,6 +1885,7 @@ export class CityScenery extends CityBuilder {
   update(dt, cam) {
     if (!cam) return;
     this.cwSync();
+    this.camAt = cam; const q = this.w.cam?.quaternion; this.camDir = q ? [-2 * (q.x * q.z + q.w * q.y), -(1 - 2 * (q.x * q.x + q.y * q.y))] : null; // (where it looks, on the ground: tallRank)
     const H = this.city.hdr, T = H.tile;
     // the frame's share of streaming (frameBudget.js, #406): the tall groups' arrivals first, then the low tiles and far
     // copies with what's left (each still a unit of work at least). Under the test stepper the old fixed ms (3 or 5, the
@@ -1885,6 +1924,7 @@ export class CityScenery extends CityBuilder {
     if (LY?.needIn) { const bx = []; for (const t of this.queue) { if (t.low || t.job) continue; const [cx, cz] = this.tileCentre(t.i, t.j); bx.push([cx - T / 2 - 40, cz - T / 2 - 40, cx + T / 2 + 40, cz + T / 2 + 40]); if (bx.length === NEED_TILES) break; } LY.needIn(bx); } // (the next tiles' chunks meshed fine first: layout/runtime.js prio, #475)
     let go = true; if (LY && this.queue.length && !this.queue[0].low) { // (a baked layout chunk not in yet under the next tile: the first tile whose ground is ready first, #294)
       const k = this.queue.findIndex((t) => t.st || t.job || (ready(t) && (!this.lines || this.lines.get(t)))); if (k < 0) go = false; /* (and its building lines in: TileLines; or one already in a worker) */ else if (k > 0) this.queue.unshift(...this.queue.splice(k, 1)); }
+    this.lowCan = go && this.queue.length > 0; // (a low tile that could be sent now: tallMine)
     while (go && this.queue.length) {
       const t = this.queue[0];
       if (t.low || t.arr) { this.queue.shift(); continue; }
