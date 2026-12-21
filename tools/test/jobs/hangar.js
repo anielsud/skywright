@@ -71,7 +71,7 @@ export async function heldMove(T) {
   await T.until(() => !!h.objs?.[i], { what: 'the vehicle built', timeout: 60 });
   let info = null; const kinds = [], was = h.onRebuilt; h.onRebuilt = (ms, kind, inf) => { kinds.push(kind); if (inf) info = inf; was(ms, kind, inf); };
   const p0 = [...parts[i].pos], o0 = h.objs[i], w0 = o0.getWorldPosition(new THREE.Vector3());
-  const U = coreUploads(T.S);
+  const U = coreUploads(T.S); let R = null;
   try {
     h.sel = i; h.holding = true;
     for (let k = 1; k <= 3; k++) { h.setPosVec(p0.map((x, n) => (n === 1 ? x + 0.05 * k : x)), k === 1); await T.frames(1); }
@@ -79,9 +79,9 @@ export async function heldMove(T) {
     const held = [...kinds], w1 = o0.getWorldPosition(new THREE.Vector3()), up = U.r;
     T.check('held steps move the meshes, no rebuild', held.length === 3 && held.every((k) => k === 'move'), held.join(','));
     T.check('the wing moved up 15 cm as it was held', Math.abs(w1.y - w0.y - 0.15) < 1e-4 && Math.hypot(w1.x - w0.x, w1.z - w0.z) < 1e-4, `moved ${w1.clone().sub(w0).toArray().map((v) => v.toFixed(4))}`);
-    T.check('no mesh made or sent again while held', up.frames > 0 && up.mesh === 0 && up.b / up.frames < 512 * 1024, `${(up.b / 1024 / Math.max(1, up.frames)).toFixed(0)} KB a frame (every frame's own uniforms among them) over ${up.frames} frames, mesh memory ${up.mesh >= 0 ? '+' : ''}${up.mesh} bytes`);
+    T.check('no mesh made or sent again while held', up.frames > 0 && up.mesh < 1024 * up.frames && up.b / up.frames < 512 * 1024, `${(up.b / 1024 / Math.max(1, up.frames)).toFixed(0)} KB a frame (every frame's own uniforms among them) over ${up.frames} frames, ${up.mesh} bytes of mesh (the selection box's corners)`);
     const mHeld = o0.matrix.clone(); // (in the vehicle's frame: the rebuild sets it on the floor again)
-    h.holding = false;
+    h.holding = false; R = coreUploads(T.S);
     await T.until(() => kinds.includes('sliced') && !h.job, { what: 'the sliced rebuild after the release', timeout: 60 });
     const o1 = h.objs[i]; o1.updateMatrix();
     const d = o1.matrix.elements.reduce((m, v, k) => Math.max(m, Math.abs(v - mHeld.elements[k])), 0);
@@ -89,19 +89,21 @@ export async function heldMove(T) {
     const frames = info?.frames ?? 0;
     T.check('the rebuild after the release is spread over frames', kinds.filter((k) => k === 'sliced').length === 1 && !kinds.includes('full') && frames > 2, `${kinds.join(',')}, ${frames} frames`);
     // the sliced build is the synchronous one to the last bit: every mesh's geometry, place and material, and the solver's numbers
-    await T.frames(2); const A = buildHash(h.designGroup), sA = JSON.stringify(h.stats);
+    await T.frames(2); R.stop(); T.check('the rebuild does make meshes (the count above works)', R.r.mesh > 1e5, `${(R.r.mesh / 1048576).toFixed(1)} MB`); const A = buildHash(h.designGroup), sA = JSON.stringify(h.stats);
     h.lastRebuild = -1e9; h.rebuild({ full: true }); await T.frames(2); const B = buildHash(h.designGroup), sB = JSON.stringify(h.stats);
     T.check('the sliced rebuild matches a full rebuild byte for byte', A.hash === B.hash && A.meshes === B.meshes, `sliced ${A.hash} (${A.meshes} meshes, ${A.mb} MB) vs full ${B.hash} (${B.meshes}, ${B.mb} MB)`);
     T.check("the solver's results match", sA === sB, '');
     return `${held.length} moves, then ${kinds.slice(held.length).join(',')} (sliced over ${frames} frames, longest piece ${info?.slice_max?.toFixed(0)} ms)`;
-  } finally { U.stop(); h.onRebuilt = was; h.holding = false; h.lastRebuild = -1e9; h.undo(); } // (a full rebuild now: none left pending)
+  } finally { U.stop(); R?.stop(); h.onRebuilt = was; h.holding = false; h.lastRebuild = -1e9; h.undo(); } // (a full rebuild now: none left pending)
 }
 
 // What the core was sent while a part is held: the GPU uploads of its context (src/diag.js wrapUploads, on the core's own
-// GL) and the meshes it holds. A move is a transform a drawable; the vehicle's arrays (its meshes are ~MBs) stay as they are
+// GL) and the bytes of mesh data (counted as they are sent: the memory total also moves when an earlier vehicle's
+// meshes are let go). A move is a transform a drawable; the vehicle's arrays (its meshes are ~MBs) stay as they are
 function coreUploads(S) {
-  const c = S.gfx.core, up = (S.coreUp_ ||= new S.diag.constructor(c.gl).up), b0 = up.b, f0 = c.stats.frame, m0 = c.stats.meshBytes; let end = null;
-  return { stop() { end ??= { b: up.b - b0, frames: c.stats.frame - f0, mesh: c.stats.meshBytes - m0 }; }, get r() { return end; } };
+  const c = S.gfx.core, g = c.loop.gfx, up = (S.coreUp_ ||= new S.diag.constructor(c.gl).up), b0 = up.b, f0 = c.stats.frame, was = { createMesh: g.createMesh, meshData: g.meshData }, size = (a) => a?.byteLength || 0; let end = null, n = 0;
+  g.createMesh = (d) => { n += size(d.indices); for (const b of d.buffers || []) n += size(b); return was.createMesh(d); }; g.meshData = (m, b, data, off) => { n += size(data); return was.meshData(m, b, data, off); };
+  return { stop() { if (!end) { Object.assign(g, was); end = { b: up.b - b0, frames: c.stats.frame - f0, mesh: n }; } }, get r() { return end; } };
 }
 
 // a hash of what a build made: every mesh's type, place, visibility, geometry (all attributes, bytes) and material
