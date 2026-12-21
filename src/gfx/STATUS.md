@@ -5,6 +5,191 @@ of it, what matches, what does not and why, what is not ported, what the JavaScr
 the open faults with enough detail to fix each. Port notes per layer: [`layers/notes/`](layers/notes/); the guide:
 [`LAYERS.md`](LAYERS.md).
 
+## Default-readiness (#642 readiness audit, 2026-12-21)
+
+Can New become the default at Low? Everything a player can reach was listed from the code: main.js, missions.js, cameras.js,
+vehicleKind.js, startChoice.js, world.js `LOCATIONS` / `WEATHER`, walker.js, net.js / remote.js, the Settings modal, and
+every Classic draw call and every `CLASSIC` branch in `src/`. Each item was then checked in both renderers. The PR has
+the full inventory and every picture pair.
+
+### How it was checked
+
+- **`tools/gfx/readiness.py`**: two headless Chromes, one warm game per renderer, the same steps in both. About 60 states
+  at Low (hangar, flight, maps, vehicles, cameras, modes, weather and time, screens, resize, resolution, hide and show).
+  Subsets were run at Medium and High. At each state the tool saves a Classic | New picture pair and the page's console
+  errors. From the New page it also records the core's error events, failed layers, first draws in play (the warm-up
+  ledger) and the stand-in renderer's misses. It also lists every Classic owner with drawn meshes that no New layer
+  covers (`ownerdump.py`'s rule).
+- **`tools/gfx/fallback.py`**: the ways out. The core killed mid-flight and in the hangar, the wasm blocked, no WebGL 2,
+  the context lost, and lost then restored. `--root` runs main's copy for the before.
+- **`tools/gfx/longsession.py`**: 10 minutes in New across NYC with crashes, restarts and vehicle switches, sampled every
+  10 s after a forced GC.
+- A multiplayer peer was made without the network: the game's own receive path (`net.addPlayer` and `net.onData`
+  snapshots, `readiness.py` `R.peer`). Two real pages were not connected. PeerJS uses its cloud broker (`net.js`
+  `new Peer` without a host), and the brief rules out outside services. A local broker (`npx peer`) plus a host option
+  in net.js would make a two-page test possible.
+
+**What every state showed (Low, after the fixes):**
+- No core errors, failed layers, first draws in play or renderer misses in any state.
+- The only page errors were 404s for `favicon.ico`, plus two request timeouts while the Mac was under load 20+.
+- Every Classic owner is drawn by a New layer. The last two, the Ring Race's rings and the peers' vehicles, were added
+  here. The owner dump's remaining `misc_Group` is the player's own vehicle root (its name is `F.ac.root`'s, not
+  labelled by `ownerLabels`). `world.deck2` is drawn by `world.deck`.
+
+### Checked and the same as Classic (Low)
+
+- **Hangar:**
+  - boot and the "What's new" modal;
+  - a part selected, the parts palette, symmetry and Mirror;
+  - the Jumbo;
+  - the Vehicles window's pictures;
+  - the wind tunnel with smoke, and closing it.
+- **Screens and the camera:**
+  - the loading screen;
+  - chase, cockpit, orbit, tower and flyby cameras;
+  - the pause menu and the crash end screen;
+  - the bug report's picture: New's is not blank (mean 155 of 255, standard deviation 29; Classic's 150, 34);
+  - tab hidden and shown (pauses with the menu; the core draws again after);
+  - portrait resize and back;
+  - Resolution 0.5.
+- **Flying:**
+  - air start, take-off and the landing challenge;
+  - a crash into a building and the end screen;
+  - the SR-71 at Mach 0.7.
+- **Every vehicle kind:**
+  - on foot and the ragdoll;
+  - the Dragonfly on its pad and climbing;
+  - the Rocket on its pad, launching, and at 60 km;
+  - the Dune Buggy and the Dirt Bike at the stunt park;
+  - the Speedboat;
+  - the Albatross from the water;
+  - the Jet Ski at the water park;
+  - the Dirt Bike at Evel's jump.
+- **Weather and time:**
+  - NYC at dusk, at night (runway and city), in a storm and in fog;
+  - Lauterbrunnen in snow and the falls from the air;
+  - the islands in rain;
+  - the canyon at sunrise and on a full-moon night.
+
+**Medium and High** (subsets: the hangar, the tunnel, flights by day, dusk and night, a peer, the rings, a crash, the
+walker, the boat, the trees after a restart):
+- The same as Classic, apart from items 1, 8, 9b and 10-12 below and the bridges (fixed).
+- One Medium run showed a white world with only trees after a restart. That run had request timeouts while the machine
+  ran at load 20+. Re-run on its own (bridge_after/57), it is right.
+
+The pictures are in the session's scratchpad (not kept). Each one's name is in the PR:
+- `readiness/low`, `low2` and `low3` (Low);
+- `medium` and `high`;
+- `bridge_before` and `bridge_after`;
+- `patches` and `layout`;
+- `fallback_before`, `fallback_after` and `fallback_classic`;
+- `memory` and `memory_classic`.
+
+### Fixed here
+
+| Gap | Before | Cause | Fix |
+|---|---|---|---|
+| **Far trees gone after every restart in the same World**: Fly again after a crash, a vehicle switch, Respawn | only the near tree models drew; every impostor (every tree past ~150 m) was missing (low/24, 27, 21: Classic's tree belts, none in New) | the impostor atlas belongs to the flora layer (destroyed with it), but its "captured" flag is the World's Flora's. The next flight's layer found the flag set and never captured, so it drew no impostors | `layers/flora.js` create: `fl.captured = false` (each flight's layer captures again behind its loading screen). After: low3/57 |
+| **Other players invisible in multiplayer** (only their name tags and smoke showed) | low/15 | no layer drew `remote.js` RemotePlane roots | new layer `net.peers` (`layers/peers.js`): each peer drawn by the player's vehicle drawing (`drawVehicle`, lean family) on a child context of its own, with its own nav lamps. No change to vehicle.js. `main.js` sets `F.net`; `remote.js` names each root `net.peers`. An online flight warms every vehicle output (fact `online`). After: low2/15, medium/15 |
+| **Ring Race rings invisible** (the race playable by the minimap only) | low/18 (uncovered owner `F.mission.group`, 12 meshes) | no layer | `layers/sites.js` `siteLayer('F.mission.group', ..., live)`: struct_low, the pulse every frame. A passed ring stays opaque green (Classic: 30% transparent). After: low2/19 |
+| **NYC's landmark bridges missing above Low** (Brooklyn, Manhattan, Williamsburg, George Washington: only their decks) | bridge_before/60, 61 (Medium, main) | above Low realLandmarks.js makes the traced bridges (`bridge:<name>`, bridgeDetail.js) and their cables instead of the `bridgeLow:` meshes, and the layer took `bridgeLow:` only. The owner dump showed it as `world.towns.group` uncovered at Medium and High | `layers/landmarkBridges.js`: the traced meshes (building_low_ddn, their detail levels as draw ranges each frame) and `bridgeCables` (struct_low_vcol, opaque at their own radius: Classic's widen to a pixel and fade). After: bridge_after/60, 61 |
+| **No core (wasm failed to load, no WebGL 2): the hangar and every flight a blank canvas, forever, with no message** | fallback_before/wasm_* (canvas flat) | `core.failed` was set and nothing acted on it | `gfx/mode.js`: a core that never started counts as dead, so `onDead` switches to Classic, shows the message and reloads. After: Classic hangar in 4-6 s (fallback_after/wasm_*) |
+| **WebGL context lost and restored: black, forever** (a GPU reset; the tablet after a long time in the background) | fallback_before/ctx_restored_* (mean 0) | Filament cannot draw on a restored context (INTERFACE.md "Context loss"), and nobody listened | `mode.js` listens for `webglcontextrestored`; `main.js` shows "The graphics were reset: restarting" and reloads, staying in New. After: New hangar in 4.5 s (fallback_after/ctx_restored_*). The flight is lost; Classic keeps flying (three restores itself) |
+
+### What remains, ranked (the table that decides the default at Low)
+
+How often: how many of a child's sessions meet it (every / most / some / few / rare). How bad: missing (something is not
+there), broken (wrong or stuck), worse (there but plainly poorer), cosmetic. Size: small (an hour or two), medium (a day),
+large (several days).
+
+| # | Gap | Tier | How often | How bad | Size | What it needs | Owner |
+|---|---|---|---|---|---|---|---|
+| 1 | **The landing light's beam is a hard white wedge** where Classic's is a soft glowing cone. At Medium, Classic's beam also blooms. | all, night | most night flights (chase view) | worse | small | `landing_beam_low`: fade along and across the cone (the mesh's uv already runs along it) | gfx |
+| 2 | **The helicopter's rotor disc** (Classic's blurred grey disc) is not drawn; only the thin blades show (low sheet2, heli_up) | all | every Dragonfly flight | worse | small to medium | the disc mesh is probably a transparent or ShaderMaterial part that `drawVehicle`'s solo path skips (`isMeshStandardMaterial` / `isMeshBasicMaterial` only) | vehicles (parallel agent) |
+| 3 | **Space from far above**: a white blocky patch over the local world, where Classic shows the coarse ground map (low/33, 200 km looking down) | all | some rocket flights | worse | medium | the sky table's ground-map rows and the space sheet next to the local world (world-rest.md) | gfx |
+| 4 | **The landing light's pool was missing at one of three NYC night runway starts** (low2/43, Low; present at low3/59 and medium/43). Not reproduced. | all, night | unknown, maybe some night starts | missing | small to medium | reproduce: `readiness.py --only 'nyc_peer*,nyc_rings*,nyc_hidden*,nyc_after*,nyc_night_runway'` (the run that showed it); then `layers/lights.js` pool visibility against `F.nav.spot` | gfx |
+| 5 | **Peers' crew and supersonic effects**: a peer's pilot and passengers are not drawn, nor its vapour cone and boom rings | all | online flights with others (a peer's crew is visible up close) | missing | small (crew: a layer like `world.crowd.fallers`, `figureMeshes(root)`); small (sonic: `sonic.js` part over a list of SonicFX) | `people.js`, `sonic.js` | gfx |
+| 6 | **A peer's airshow smoke** shows in New as dark red puffs where Classic shows none (low/15, medium/15) | all | rare (a peer with smoke on) | differs; which side is right was not traced (Classic's particle Points may be culled by a stale bounding sphere) | small | look at Classic's `fx` smoke culling | gfx |
+| 7 | **A peer joining a flight started alone** draws with programs the player's vehicle did not warm: a first-draw hitch when they appear (the warm-up's `online` fact is the room at the start) | all | some online flights | worse (a hitch) | small | warm every vehicle output whenever `flightCfg.online` is on, if the tablet's start time allows | gfx |
+| 8 | **Holes in the city's ground at a distance, the water showing through** (NYC, from the air, a few seconds after the start or a turn; low3/57 left, medium/56, patches/62: gone with the layout hidden, grey with the water hidden) | all | most NYC flights from the air, for seconds | worse | small to medium | the layout's coarse blocks are re-merged later in New than in Classic. At the same moment, 5 blocks were waiting against Classic's 1 (`layout/runtime.js` `blocksDirty`, one merge a frame within `grant('layout')`), and a chunk's terrain is masked as soon as it shows. Look at the layout's frame share in New (frameBudget.js), or keep the terrain until the block is merged | gfx |
+| 9 | **A material fetch that fails fails its layer for the whole flight** (High run under load: `F.ac.root` and `net.peers` "Failed to fetch": the player's vehicle not drawn) | all | rare (the service worker caches the materials; a first launch on a bad connection) | missing | small | `layers.js` `material()`: retry, or fall back to a warm-drawn copy | gfx |
+| 9b | **Filament's handle arena full at High** ("HandleAllocator arena is full, using slower system heap", NYC take-off at High) | High, Ultra | every High NYC flight | slower (no visible fault) | small (a core build constant: `FILAMENT_OPENGL_HANDLE_ARENA_SIZE_IN_MB`, rebuild per gfx/build/) | the arena sized for High's object counts | gfx |
+| 9c | **The hangar after a flight keeps ~150 MB more of the core's mesh memory than at boot** (33 MB at boot; 180-197 MB after each of four flights at NYC, the islands, NYC again and the canyon: bounded, not growing). Its textures go back (112 MB against 104) | all | every session with a flight | cost (GPU memory on the tablet) | small to medium | find which layer's or kit's meshes outlive the flight (the warm-up keeps outputs, not meshes) | gfx |
+| 10 | Post effects above Low: the crash's chromatic shock (`post.shock`), heat shimmer, grain, SMAA (New: FXAA), CAS; Ultra's SSAO, shafts and film | Medium+ | every crash at Medium+ (shock); jets (shimmer) | missing (cosmetic) | medium each (no stock Filament pass for shock or shimmer) | custom post materials, or decided against | gfx |
+| 11 | The explosion's flash light at Medium+ (`effects.js` PointLight) | Medium+ | every crash at Medium+ | missing | medium (no owned output takes point lights; a glow quad at the blast is the cheap stand-in) | gfx | gfx |
+| 12 | Reflections: glass and paint with envLite at every tier (decided); the hangar's room reflections, mirror floor, shafts and dust (High, Ultra) | Medium+ | every desktop session | worse | large | M2 | gfx |
+| 13 | AI and parked aircraft and boats on the old heavy vehicle programs; bikes' painted skins (sheen) | all | every flight (cost, not looks) | worse (cost) | medium | vehicle lean family for them | vehicles (parallel agent) |
+| 14 | Town levels | all | | | | | towns (parallel agent) |
+| 15 | Known and recorded before: no cabin night lamps; the pool does not light walls; the fighter HUD's strokes thinner; damaged buildings past 1 km (looked at here from 1.5 km at NYC Low (low/24): no difference seen, but the damage in that shot was small) | all | few | worse | small each | effects.md, vehicle.md | gfx |
+| 16 | Settings > Frame pacing: Smooth and Steady wait on WebGL fences, which New's stand-in GL does not have, so only the core's own policy (fences at depth 2) runs | all | every session with pacing set | differs (the setting is partly inert) | small | let the Pacer read the core's `gpuPending` | gfx |
+| 17 | A dead core costs the flight: the page restarts in Classic in the hangar after 4 s (the frozen last frame meanwhile, not blank) | all | rare | broken, recovered | none needed | | |
+| 18 | A context lost and never restored: the canvas blank, as in Classic; no WebGL 2 at all: both renderers fail | all | rare | same as Classic | | | |
+
+**Verdict for Low.** After this PR, nothing a child meets in most sessions is missing in New at Low. The three visible
+differences that most sessions would meet were the far trees after a restart, the empty rings and the invisible peers. Both are fixed here.
+What is left before New becomes the default at Low:
+- items 1 and 2: small, and seen in most night or helicopter flights;
+- item 4, to reproduce or rule out;
+- item 8: the ground holes, seen at Low too;
+- item 9c, for the tablet's memory.
+
+Nothing else in the table blocks Low. Item 2 is the vehicles session's.
+
+### Fallback safety (after this PR)
+
+| Case | New before (main) | New after | Classic |
+|---|---|---|---|
+| core killed mid-flight (the next call throws, as a trap) | (already handled) | last frame held 4 s with "The New renderer stopped working: restarting with Classic", reload, Classic hangar at 6 s with the notice | n/a |
+| core killed in the hangar | (already handled) | the same | n/a |
+| wasm request blocked | 3D view blank forever, no message | message, Classic hangar at 5-6 s | n/a |
+| no WebGL 2 | blank | message, reload; Classic then fails too (it needs WebGL 2): the same as Classic on that device | three throws: "Error creating WebGL context" |
+| context lost, not restored | blank (flat 23 of 255) | the same | the same (blank) |
+| context lost and restored | black forever | "The graphics were reset: restarting", New hangar at 4.5 s | keeps flying (three restores itself) |
+
+### Memory over a long session (New, Low, NYC)
+
+`tools/gfx/longsession.py`, 10 minutes, the same script in both renderers:
+- route: NYC at Low, the vehicle put at the next of six points across the city every 30 s;
+- events: a crash, a vehicle switch and a restart, in turn, every 60 s;
+- samples: every 10 s, after `gc()`.
+
+New: `memory/memory.json`; Classic: `memory_classic/memory.json`.
+
+| s | event | New JS heap MB | Classic JS heap MB | New core meshes MB | New core textures MB | wasm heap MB | core drawables | layers' ids (drawables) |
+|---|---|---|---|---|---|---|---|---|
+| 0 | hangar | 106 | 79 | 33 | 104 | 67 | 121 | 121 |
+| 10 | flying | 1072 | 1110 | 369 | 427 | 193 | 7692 | 514 |
+| 70 | crash | 1049 | 1080 | 369 | 428 | 193 | 8067 | 721 |
+| 130 | switch to Viper | 1330 | 1308 | 486 | 432 | 193 | 8254 | 611 |
+| 190 | restart | 1325 | 1353 | 436 | 429 | 231 | 8182 | 632 |
+| 310 | switch to Dune Buggy | 1304 | 1514 | 399 | 395 | 231 | 8065 | 600 |
+| 430 | crash | 1359 | 1371 | 374 | 395 | 231 | 8166 | 701 |
+| 490 | switch to Speedboat | 1688 | 1684 | 474 | 388 | 231 | 8320 | 591 |
+| 550 | restart | 1635 | 1635 | 440 | 388 | 231 | 8278 | 609 |
+| 600 | hangar again | 1656 | 1628 | 261 | 66 | 231 | 105 | 102 |
+
+- **GPU memory levels off.** The core's meshes stay at 370-490 MB and its textures at 390-430 MB. They follow where the
+  vehicle is and which vehicle it is, not the session's length. No error event in 600 s.
+- **The layers' ids level off.** Drawables stay at 600-750; meshes, material instances, textures and instance sets stay
+  flat too. A crash adds ~120 drawables (the break-up pieces), and the next restart or switch takes them back. The
+  core's live drawables stay at 8.0-8.4k.
+- **The wasm heap grew once**, 193 to 231 MB at the first restart, and stayed there (wasm memory does not shrink).
+- **The JS heap** grows from ~1.07 GB to ~1.65 GB over the session. It is the same in Classic at every sample (within
+  ~10%, the Dune Buggy's 1.3 against 1.5 GB aside). It is the game's, not New's: a separate item for both renderers.
+- **Back in the hangar** New keeps 261 MB of core meshes (item 9c). Four flights to three maps with the hangar between
+  them held it at 180-197 MB: bounded.
+
+### Not checked
+
+- Two real pages in one multiplayer room (needs PeerJS's broker; reviewed by code and by a peer made in the page).
+- The tablet: every check above is on the Mac's Chrome.
+- Low memory pressure.
+- The `?viewer` developer pins: `viewer.js` poles are not drawn in New, only their labels (a developer tool).
+- The fighter HUD at Medium+.
+- Lightning's flash: the storm shots never caught one. By code, `hemi.intensity` reaches `frameGlobals`.
+- Photo, replay and share features: none exist in the game.
+- Ultra.
+
 ## Re-running it
 
 ```sh
