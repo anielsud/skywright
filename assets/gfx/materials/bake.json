@@ -1609,6 +1609,44 @@
    "hash": "b2142a2eb748f326fb0e90a35a9edc1c03c7f75d52b07ef43698f5642020f401",
    "source": "gfx/materials/path_low.mat"
   },
+  "post_ao": {
+   "bytes": 8060,
+   "defines": {
+    "POST_AO_BLUR": 0
+   },
+   "hash": "581eefcc3cc8e387647d0a1b475c2c3ff69ce4e5213b19f1bbf63335df5e9836",
+   "source": "gfx/materials/post_ao.mat"
+  },
+  "post_ao_blur": {
+   "bytes": 5965,
+   "defines": {
+    "POST_AO_BLUR": 1
+   },
+   "hash": "f9afabe8e7447c3c8ba2accdd658828b8bf6d1f3c48385748230e52f3b31859b",
+   "source": "gfx/materials/post_ao.mat"
+  },
+  "post_screen": {
+   "bytes": 7250,
+   "defines": {},
+   "hash": "bac70acb7462ef6b28d141a4178eea27f03f396b63eac7017ab11b9ee61a31b9",
+   "source": "gfx/materials/post_screen.mat"
+  },
+  "post_shafts": {
+   "bytes": 6535,
+   "defines": {
+    "POST_SHAFTS2": 0
+   },
+   "hash": "880ddfcfc4f1c3ea8ad06913742bd7b214592d888de91895963dbf49cdcd27b5",
+   "source": "gfx/materials/post_shafts.mat"
+  },
+  "post_shafts2": {
+   "bytes": 5931,
+   "defines": {
+    "POST_SHAFTS2": 1
+   },
+   "hash": "97d92219a5bee937cf2629344416e6018e003b0b03ea98b01ca36526578422b3",
+   "source": "gfx/materials/post_shafts.mat"
+  },
   "precip_low_rain": {
    "bytes": 8688,
    "defines": {

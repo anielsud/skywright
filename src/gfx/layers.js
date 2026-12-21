@@ -415,6 +415,8 @@ export class Layers {
   }
   /* the run-time switch for post-processing (dynamic quality later; tools now). Returns whether this view has it */
   setPost(on) { QUALITY.post = !!on; if (this.globals) this.applyPost(this.globals); return !!this.pp; }
+  /* (#642 Ultra post: the screen effects' switches, { ao, shafts, shock, shimmer }: quality.js SCREEN; from the next frame) */
+  setScreen(o = {}) { for (const k in QUALITY.screen) if (o[k] != null) QUALITY.screen[k] = !!o[k]; return { ...QUALITY.screen }; }
   /* #642 low sun: the facades' light above Low (quality.js LOOK: { env, glass } 0 or 1, k, sheen), at once (slot 29, the next frame).
      Returns whether this view has it (Low: no) */
   /* (#642 ultra ground: the lots' paving and the sky light's colour, { pave, hemi, env }: quality.js GROUND_LOOK; pave only on a tier that warmed it) */

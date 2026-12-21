@@ -18,6 +18,7 @@ export const OP = {
   DRAW_PARTS: 0x021c, /* #642 near split: a ranked drawable's parts (drawbox.inl) */
   DRAW_SHADOWS: 0x021d, SHADOW_CONFIG: 0x0250, /* #642 Medium: who casts; the sun's shadow map (shadows.inl) */
   POST_CONFIG: 0x0251, /* #642 Medium 2: view 1's post-processing (post.inl) */
+  POST_SCREEN: 0x0252, /* #642 Ultra post: ambient occlusion, shafts, shock, shimmer (post.inl) */
   LOD_CONFIG: 0x0240, LOD_GROUP: 0x0241, LOD_CELL: 0x0242, LOD_FURN: 0x0243, LOD_DROP: 0x0244, /* #642: the city's distance levels (citylod.inl) */
   GLOBALS: 0x0220, STATS_CONFIG: 0x0230, FRAME_POLICY: 0x0231,
   /* C2: textures, targets, views, readback */
@@ -413,6 +414,16 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
       P.begin(OP.POST_CONFIG).u32((on ? 1 : 0) | (fxaa ? 2 : 0) | (bloom ? 4 : 0) | (b.threshold ? 8 : 0) | (b.add ? 16 : 0)).u32(b.resolution || 0).u32(b.levels || 0).u32(lutSize)
         .f32(b.strength ?? 0.1).f32(G.saturation ?? 1).f32(G.contrast ?? 1).f32(G.warmth ?? 0).f32(vignette ? V.midPoint ?? 0.5 : 0).f32(V.roundness ?? 0.5).f32(V.feather ?? 0.5).f32(0).end();
     },
+    /* #642 Ultra post: the screen effects over view 1, absolute state (sent again when anything in it changes): mats
+       { screen, ao, aoBlur, shafts, shafts2 } material ids (none: everything let go of), each effect an object while it is
+       wanted, else null: ao { radiusK, rMin, rMax, maxDist, strength }, shafts { u, v, k, tint: [3] }, shock (a number, 0
+       off), shimmer { time, seg: 16 floats, par: 8 }. No effect: view 1 is drawn as without it. INTERFACE.md POST_SCREEN */
+    postScreen(mats, { ao = null, shafts = null, shock = 0, shimmer = null } = {}) {
+      const m = mats || {}, A = ao || {}, S = shafts || {}, Z = shimmer || {};
+      P.begin(OP.POST_SCREEN).u32(mats ? (ao ? 1 : 0) | (shafts ? 2 : 0) | (shock > 0 ? 4 : 0) | (shimmer ? 8 : 0) : 0).u32(m.screen || 0).u32(m.ao || 0).u32(m.aoBlur || 0).u32(m.shafts || 0).u32(m.shafts2 || 0)
+        .f32(A.radiusK ?? 0).f32(A.rMin ?? 0).f32(A.rMax ?? 0).f32(A.maxDist ?? 1).f32(A.strength ?? 0)
+        .f32(S.u ?? 0).f32(S.v ?? 0).f32(S.k ?? 0).f32s(S.tint || [0, 0, 0], 3).f32(shock).f32(Z.time ?? 0).f32s(Z.seg || new Float32Array(16), 16).f32s(Z.par || new Float32Array(8), 8).end();
+    },
     /* swap a drawable's material instance (damage swaps, LOD materials) */
     setMaterial(drawable, mi) { P.begin(OP.DRAWABLE_SET_MI).u32(drawable).u32(mi).end(); },
     /* render state of a material instance; only the fields given are applied. Blending belongs to the material.
@@ -587,7 +598,7 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     ready() { return !dead && call(() => M._sg_frame_ready()) === 1; },
     stats() {
       if (dead || call(() => M._sg_stats(statsPtr)) === -1) return { ...(lastStats || {}), dead: true };
-      const u = new Uint32Array(M.HEAPU8.buffer, statsPtr, 79), f = new Float32Array(M.HEAPU8.buffer, statsPtr, 79);
+      const u = new Uint32Array(M.HEAPU8.buffer, statsPtr, 81), f = new Float32Array(M.HEAPU8.buffer, statsPtr, 81);
       const s = { frame: u[0], rendered: u[1], drawables: u[2], draws: u[3], triangles: u[4], errors: u[5], cpuMs: f[6], gpuMs: f[7],
         layerDraws: Array.from(u.subarray(8, 16)), layerTriangles: Array.from(u.subarray(16, 24)),
         /* C2h */
@@ -606,7 +617,9 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
         /* #642 Medium: the sun's shadow map: on, its bytes (an estimate: DEPTH16 x cascades), casters shown and their triangles */
         shadowOn: u[72] === 1, shadowMapBytes: u[73], shadowCasters: u[74], shadowCasterTriangles: u[75],
         /* #642 Medium 2: post-processing: on, its colour buffer and bloom pyramid (an estimate), grading LUTs built */
-        postOn: u[76] === 1, postTargetBytes: u[77], postLutBuilds: u[78], dead: false,
+        postOn: u[76] === 1, postTargetBytes: u[77], postLutBuilds: u[78],
+        /* #642 Ultra post: the screen effects' own passes last frame, their targets' bytes */
+        screenPasses: u[79], screenBytes: u[80], dead: false,
         heapBytes: M.HEAPU8.buffer.byteLength /* (#642 cull2: the core's wasm heap, its CPU-side copies (instance blocks' records) included) */ };
       return (lastStats = s);
     },

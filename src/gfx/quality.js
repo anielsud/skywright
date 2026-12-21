@@ -71,6 +71,18 @@ export const POST = {
   high: { bloom: BLOOM, vignette: VIGNETTE },
   ultra: { bloom: BLOOM, vignette: VIGNETTE },
 };
+/* (#642 Ultra post) the effects drawn on the whole picture (gfx/core/post.inl POST_SCREEN, src/gfx/layers/screen.js), from the
+   numbers main.js sets on look.js: ao, ambient occlusion from the depth; shafts, the sun's; shock, a crash's colours pulled
+   apart; shimmer, the air behind hot engines. While none is wanted on a frame nothing is drawn for them; while one is, one
+   full-screen pass, plus ao's two at half resolution and the shafts' two at a quarter. ao is always on at Ultra; the shock
+   and shimmer come and go, so Medium and High have them too. Run-time switches: QUALITY.screen (Layers.setScreen) */
+export const SCREEN = {
+  low: null,
+  medium: { shock: true, shimmer: true },
+  high: { shock: true, shimmer: true },
+  ultra: { ao: true, shafts: true, shock: true, shimmer: true },
+};
+export const screenCfg = (tier) => (tier && SCREEN[tier]) || null;
 /* the glow twins' frame-wide numbers (global slot 27: x gain, y Classic's threshold), set by Layers.applyPost: gain 0 while
    post-processing or bloom is off (the twins then write their base output's colour exactly); on: whether any view above
    Low has set them (frameGlobals.js sends slot 27 only then: Low never) */
@@ -99,7 +111,7 @@ export const GROUNDS = { low: null, medium: null, high: null, ultra: { pave: 1, 
 export const GROUND_LOOK = { pave: 0, hemi: 1, env: 1 };
 export const groundCfg = (tier) => (tier && GROUNDS[tier]) || null;
 /* the run-time state (a developer or a future quality governor may flip it; the tier's table says what it starts as) */
-export const QUALITY = { shadows: true, post: true };
+export const QUALITY = { shadows: true, post: true, screen: { ao: true, shafts: true, shock: true, shimmer: true } };
 export const shadowCfg = (tier) => (tier && SHADOWS[tier]) || null;
 export const postCfg = (tier) => (tier && POST[tier]) || null;
 /* Classic's grade numbers (post.js GradeShader uniforms as main.js post.look sets them), rounded so a slow change of the

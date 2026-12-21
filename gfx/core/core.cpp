@@ -131,6 +131,7 @@ struct Drawable {
     uint8_t layers = 1, order = 0;
     bool visible = true;
     bool inScene = false;           /* in the Filament scene: exactly while shown (applyLayerMask) */
+    bool inPost = false;            /* ... that scene being the screen pass's, not the world's: an overlay while POST_SCREEN draws (post.inl) */
     bool culled = false;            /* DRAW_BOX: outside the camera's frustum this frame (drawbox.inl) */
     uint8_t boxFlags = 0;           /* DRAW_BOX flags, 0 = no box */
     uint32_t boxIndex = 0;          /* its place in gBoxed while it has a box */
@@ -275,11 +276,16 @@ mat4f mat4fFrom(const float* m) { mat4f r; memcpy(&r, m, 64); return r; }
    (FScene::prepare copies each one's transform, box and state, then the culler and the partition run over them all),
    hidden or not, and the NYC flight holds ~4,500 drawables of which ~470 are drawn. Its layer mask stays 0 as well,
    so nothing else about it changes; showing it puts it back. */
+bool postOverlay(Drawable const& d); Scene* postScene(); /* post.inl: what is drawn over the screen pass, not in view 1 */
 void applyLayerMask(Drawable& d) {
     auto& rm = C->engine->getRenderableManager();
     const bool on = d.shown() && !d.splitOn; /* (split: its parts drawn instead, drawbox.inl) */
-    rm.setLayerMask(rm.getInstance(d.e), 0xFF, on ? d.layers : 0);
-    if (on != d.inScene) { if (on) C->scene->addEntity(d.e); else C->scene->remove(d.e); d.inScene = on; }
+    const bool post = on && postOverlay(d); /* (#642 Ultra post) */
+    rm.setLayerMask(rm.getInstance(d.e), 0xFF, post ? 1 : on ? d.layers : 0);
+    if (on == d.inScene && post == d.inPost) return;
+    if (d.inScene) (d.inPost ? postScene() : C->scene)->remove(d.e);
+    if (on) (post ? postScene() : C->scene)->addEntity(d.e);
+    d.inScene = on; d.inPost = post;
 }
 
 TextureSampler samplerFrom(uint32_t bits) {
@@ -599,6 +605,7 @@ int opDrawableCreate(const uint8_t* p, uint32_t size) {
     d->live = true; d->e = e; d->mesh = h.mesh; d->mi = h.mi; d->offset = h.offset; d->count = count;
     d->layers = h.layers ? h.layers : 1; d->order = h.order; d->visible = !(h.flags & SG_D_HIDDEN);
     d->inScene = d->visible; if (d->visible) C->scene->addEntity(e); /* (hidden: out of the scene, applyLayerMask) */
+    if (postOverlay(*d)) applyLayerMask(*d);
     d->denseIndex = (uint32_t)C->liveDrawables.size(); C->liveDrawables.push_back(h.id);
     m->refs++; mi->refs++;
     return SG_OK;
@@ -613,7 +620,7 @@ void destroyDrawable(uint32_t id, Drawable* d) {
     partsFree(*d);
     if (d->boxFlags) drawBoxDrop(*d);
     occOnDestroy(id, *d);
-    if (d->inScene) C->scene->remove(d->e);
+    if (d->inScene) (d->inPost ? postScene() : C->scene)->remove(d->e);
     C->engine->getRenderableManager().destroy(d->e);
     C->engine->getTransformManager().destroy(d->e);
     EntityManager::get().destroy(d->e);
@@ -702,6 +709,7 @@ int opDrawOrder(const uint8_t* p, uint32_t size, uint16_t flags) {
     rm.setBlendOrderAt(ri, 0, uint16_t(h.order >> 16));
     rm.setGlobalBlendOrderEnabledAt(ri, 0, (flags & SG_ORDER_GLOBAL_BLEND) != 0);
     d->order = uint8_t(order);
+    if (d->inScene && postOverlay(*d) != d->inPost) applyLayerMask(*d); /* (#642 Ultra post) */
     return SG_OK;
 }
 
@@ -794,6 +802,7 @@ int dispatch(uint16_t op, uint16_t flags, const uint8_t* p, uint32_t size) {
         case SG_OP_SHADOW_CONFIG: return opShadowConfig(p, size); /* #642 Medium */
         case SG_OP_DRAW_SHADOWS: return opDrawShadows(p, size);
         case SG_OP_POST_CONFIG: return opPostConfig(p, size); /* #642 Medium 2 */
+        case SG_OP_POST_SCREEN: return opPostScreen(p, size); /* #642 Ultra post */
         /* C2 */
         case SG_OP_TEXTURE_MIPMAPS: return opTextureMipmaps(p, size);
         case SG_OP_SAMPLER_LIMITS: return opSamplerLimits(p, size);
@@ -975,6 +984,7 @@ int32_t sg_frame(const uint8_t* packet, uint32_t bytes) {
     C->stats.rendered = 0;
     c2BeforeFrame(); /* C2: globals texture upload */
     shadowBeforeFrame(); /* #642 Medium: the sun's direction, while its shadow map is on */
+    screenBeforeFrame(); /* #642 Ultra post: view 1's way to the screen, its targets and this frame's numbers */
     warmBefore(); /* #642 D1: the next warm draws into the scene */
     if (frameStatsCanRender() && framePolicyBegin()) { /* C2h: not while the context is lost; G1: beginFrame, frame_policy.inl */
         c2RenderViews(); /* C2: offscreen views, view 1, screen overlays, readbacks (was: render(C->view)) */

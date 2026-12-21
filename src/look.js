@@ -1,7 +1,7 @@
 // The picture's look this frame, as numbers: the colour grade, the bloom, the sun's flare, a crash's shock, heat shimmer,
 // ambient occlusion and sun shafts. main.js sets them each frame; the render core's layers read them (globals.look:
-// src/gfx/quality.js gradeOf, src/gfx/layers.js applyPost, src/gfx/layers/flare.js). Nothing is drawn here.
-// Not read by any layer yet (#642, the Ultra list in src/gfx/STATUS.md): shock, the shimmer, ao, rays.
+// src/gfx/quality.js gradeOf, src/gfx/layers.js applyPost, src/gfx/layers/flare.js; shock, the shimmer, ao and rays:
+// src/gfx/layers/screen.js). Nothing is drawn here.
 import * as THREE from 'three';
 
 const u = (value) => ({ value });
