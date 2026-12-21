@@ -38,6 +38,7 @@ import { quats, facHalves } from './buildings.js';
 import { setup as vehSetup, makeInstance, layout as vehLayout, indicesOf as vehIndices, frameParams } from './vehicle.js';
 import { BLD_U, FAC_UTEX, codeTable, DMG, DMG_SLOTS, DMG_HOLES } from '../../buildings.js';
 import { NCELL, NFAC } from '../../facades.js';
+import { CULL2 } from './pieces.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -108,20 +109,24 @@ function vis(ds, vs, it, v) { ds.push(it.d); vs.push(v); it.sent = v; }
 
 // ---------- world.airportLOD ----------
 // the parked planes (parkedBatch.js objects) as vehicle_low batches: per object ONE mesh of its instances' vertices
-// (each instance a row of the part table), ONE drawable; the table one texture for all, written once
+// (each instance a row of the part table), ONE drawable; the table one texture for all, written once. #642 cull2: an
+// opaque batch's planes are its cull pieces (each instance's index range and world box, DRAW_PARTS cull): the core draws
+// the planes in view, neighbours joined; before, a batch round the apron ran every plane's vertices (islands from the
+// air: 45k of the parked planes' 67k triangles outside the frustum, vertcount.py)
+export const PARKED_PIECES = { on: CULL2.on };
 function parkedBuild(ctx, objs) {
   const g = ctx.gfx, own = new Set(), items = [], rows = [];
   const M = new THREE.Matrix4(), P = new THREE.Matrix4(), box = new THREE.Box3(), b = new THREE.Box3();
   for (const o of objs) {
     o.updateMatrixWorld(true);
-    const G = o.geometry, ranges = [], bb = new THREE.Box3();
+    const G = o.geometry, ranges = [], bb = new THREE.Box3(), boxes = [];
     if (o.isBatchedMesh) {
       const info = o._instanceInfo, gi = o._geometryInfo, md = o._matricesTexture.image.data;
       for (let id = 0; id < info.length; id++) {
         const ii = info[id]; if (!ii?.active || !ii.visible) continue; const q = gi[ii.geometryIndex];
         P.fromArray(md, id * 16); M.multiplyMatrices(o.matrixWorld, P);
         ranges.push({ part: rows.length, vs: q.vertexStart, vc: q.vertexCount, is: q.indexStart, ic: q.indexCount }); rows.push(M.clone());
-        o.getBoundingBoxAt(ii.geometryIndex, b); bb.union(b.applyMatrix4(M));
+        o.getBoundingBoxAt(ii.geometryIndex, b); bb.union(b.applyMatrix4(M)); boxes.push([b.min.x - 0.05, b.min.y - 0.05, b.min.z - 0.05, b.max.x + 0.05, b.max.y + 0.05, b.max.z + 0.05]);
       }
     } else {
       const n = G.attributes.position.count;
@@ -136,6 +141,10 @@ function parkedBuild(ctx, objs) {
       aabb: { center: [c.x, c.y, c.z], half: [h.x + 0.05, h.y + 0.05, h.z + 0.05] } });
     const d = ctx.drawable({ mesh, mi: I.mi, order: I.blend ? ORDER.transparent : ORDER.world });
     if (I.blend) g.drawOrder(d, ORDER.transparent, { blendOrder: 0, globalBlend: true });
+    else if (PARKED_PIECES.on && boxes.length > 1) { /* (each instance's range in indicesOf's order: its index count, or its vertex count unindexed) */
+      let off = 0; const parts = ranges.map((r, k) => { const n = G.index ? r.ic : r.vc, p = { offset: off, count: n, box: boxes[k] }; off += n; return p; });
+      g.drawParts(d, parts, 0, { cull: true });
+    }
     items.push({ o, I, mesh, d, tris: ix.length / 3, verts: lay.n, sent: null, kind: 'parked' });
   }
   const n = rows.length, h = Math.max(1, Math.ceil(n / PER_ROW)), w = Math.max(1, Math.min(n, PER_ROW)) * REC, T = new Float32Array(w * h * 4);

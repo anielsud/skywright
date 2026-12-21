@@ -42,13 +42,19 @@ constexpr uint32_t RANK_K = 120; /* Z buckets a priority: two an octave from 8 m
 /* the stand-in depth of bucket b: 2^(3 + b/2) x 1.25 (even b) or 1.75 (odd b), mid-bucket (top mantissa bit 0 or 1) */
 inline double rankD(uint32_t b) { return std::ldexp((b & 1) ? 1.75 : 1.25, int(3 + b / 2)); }
 inline bool rankedFlags(uint8_t f) { return (f & SG_BOX_NEAR_FIRST) && (f & SG_BOX_CULL); }
-struct RankItem { double r, c; uint32_t id, part; const float* box; }; /* (part: 0 the drawable, k + 1 its part k) */
+struct RankItem { double r, c; uint32_t id, part; const float* box; }; /* (part: 0 the drawable, k + 1 its part k, RUN_BIT | (k + 1) its cull run k) */
+constexpr uint32_t RUN_BIT = 0x800u;
 std::vector<RankItem> gRank;
 
 /* ---- the near split's parts (DRAW_PARTS) ---- */
 struct Part { uint32_t off = 0, count = 0; float box[6] = {}; Entity e; bool made = false, inScene = false; uint32_t cOff = 0, cCount = 0, mi = 0; uint8_t layers = 0, chan = 0; };
-struct PartSet { std::vector<Part> p; float near = 0; bool on = false; uint32_t drawn = 0, tris = 0, made = 0; }; /* (made: renderables made, so a far one costs nothing a frame) */
+/* (cull pieces, SG_PARTS_CULL: a run of visible pieces drawn as one renderable over their joined index range) */
+struct Run { Entity e; bool made = false, inScene = false; uint32_t off = 0, count = 0, mi = 0; uint8_t layers = 0, chan = 0, pri = 0; float box[6] = {}; };
+struct PartSet { std::vector<Part> p; float near = 0; bool on = false; uint32_t drawn = 0, tris = 0, made = 0;  /* (made: renderables made, so a far one costs nothing a frame) */
+    uint32_t flags = 0, gap = 0, drawable = 0, cullIndex = 0; std::vector<Run> runs; };
 std::vector<PartSet> gPartSets; std::vector<uint32_t> gPartFree; /* (Drawable::parts: index + 1) */
+std::vector<uint32_t> gCullSets; /* (the part sets with SG_PARTS_CULL: PartSet::cullIndex) */
+struct CullInfo { uint32_t drawables = 0, pieces = 0, runs = 0, tris = 0, culledTris = 0; } gCullInfo; /* the last frame's cull pieces (sg_split_info) */
 struct SplitInfo { uint32_t split = 0, parts = 0, made = 0, tris = 0; } gSplitInfo; /* the last frame's: drawables split, parts drawn, renderables made, their triangles */
 inline double boxDist(const float* b, double3 const& cam) {
     const double dx = std::max({ double(b[0]) - cam.x, 0.0, cam.x - double(b[3]) });
@@ -62,12 +68,24 @@ inline double boxCentre2(const float* b, double3 const& cam) {
 }
 void partsOff(PartSet& ps) {
     for (Part& q : ps.p) if (q.inScene) { C->scene->remove(q.e); q.inScene = false; }
+    for (Run& r : ps.runs) if (r.inScene) { C->scene->remove(r.e); r.inScene = false; }
     ps.on = false; ps.drawn = ps.tris = 0;
 }
 void partsDrop(PartSet& ps) {
-    partsOff(ps); if (!ps.made) return; ps.made = 0;
+    partsOff(ps);
     auto& rm = C->engine->getRenderableManager(); auto& tm = C->engine->getTransformManager();
+    for (Run& r : ps.runs) if (r.made) { rm.destroy(r.e); tm.destroy(r.e); EntityManager::get().destroy(r.e); r.made = false; }
+    ps.runs.clear();
+    if (!ps.made) return; ps.made = 0;
     for (Part& q : ps.p) if (q.made) { rm.destroy(q.e); tm.destroy(q.e); EntityManager::get().destroy(q.e); q.made = false; }
+}
+/* (SG_PARTS_FAR: one side's renderables out of the scene while the other draws) */
+void partsOffOnly(PartSet& ps) { for (Part& q : ps.p) if (q.inScene) { C->scene->remove(q.e); q.inScene = false; } }
+void runsOffOnly(PartSet& ps) { for (Run& r : ps.runs) if (r.inScene) { C->scene->remove(r.e); r.inScene = false; } }
+void cullSetForget(PartSet& ps) {
+    if (!(ps.flags & SG_PARTS_CULL)) return;
+    const uint32_t last = gCullSets.back(); gCullSets[ps.cullIndex] = last; gPartSets[last].cullIndex = ps.cullIndex; gCullSets.pop_back();
+    ps.flags = 0;
 }
 /* the drawable whole again (its parts out of the scene) */
 void splitStop(Drawable& d) {
@@ -79,7 +97,7 @@ void splitStop(Drawable& d) {
 void partsFree(Drawable& d) {
     if (!d.parts) return;
     splitStop(d);
-    PartSet& ps = gPartSets[d.parts - 1]; partsDrop(ps); ps.p.clear(); ps.p.shrink_to_fit();
+    PartSet& ps = gPartSets[d.parts - 1]; partsDrop(ps); cullSetForget(ps); ps.p.clear(); ps.p.shrink_to_fit();
     gPartFree.push_back(d.parts - 1); d.parts = 0;
 }
 /* a material swap or a transform: to the parts made, at once (the old material instance may be destroyed next) */
@@ -87,19 +105,31 @@ void partsSetMi(Drawable& d) {
     if (!d.parts) return;
     auto& rm = C->engine->getRenderableManager(); Mi* mi = C->mis.get(d.mi); if (!mi) return;
     for (Part& q : gPartSets[d.parts - 1].p) if (q.made && q.mi != d.mi) { rm.setMaterialInstanceAt(rm.getInstance(q.e), 0, mi->mi); q.mi = d.mi; }
+    for (Run& r : gPartSets[d.parts - 1].runs) if (r.made && r.mi != d.mi) { rm.setMaterialInstanceAt(rm.getInstance(r.e), 0, mi->mi); r.mi = d.mi; }
 }
 void partsXform(Drawable& d) {
     if (!d.parts) return;
     auto& tm = C->engine->getTransformManager(); const mat4f m = tm.getTransform(tm.getInstance(d.e));
     for (Part& q : gPartSets[d.parts - 1].p) if (q.made) tm.setTransform(tm.getInstance(q.e), m);
+    for (Run& r : gPartSets[d.parts - 1].runs) if (r.made) { tm.setTransform(tm.getInstance(r.e), m); r.box[0] = INFINITY; } /* (its local box again next frame) */
 }
 
+/* (#642 Medium) the drawable's shadow flags changed at run time (DRAW_SHADOWS, a receiving material): to its parts and runs made */
+void partsShadows(Drawable& d) {
+    if (!d.parts) return;
+    auto& rm = C->engine->getRenderableManager(); auto dri = rm.getInstance(d.e);
+    const bool cast = rm.isShadowCaster(dri), recv = rm.isShadowReceiver(dri);
+    PartSet& ps = gPartSets[d.parts - 1];
+    for (Part& q : ps.p) if (q.made) { auto ri = rm.getInstance(q.e); rm.setCastShadows(ri, cast); rm.setReceiveShadows(ri, recv); }
+    for (Run& r : ps.runs) if (r.made) { auto ri = rm.getInstance(r.e); rm.setCastShadows(ri, cast); rm.setReceiveShadows(ri, recv); }
+}
 int opDrawParts(const uint8_t* p, uint32_t size) {
     SgDrawParts h; if (size < sizeof h) return fail(SG_E_RECORD, 0, "DRAW_PARTS: size %u", size); memcpy(&h, p, sizeof h);
     if (size != sizeof h + uint64_t(sizeof(SgDrawPart)) * h.count) return fail(SG_E_RECORD, h.drawable, "DRAW_PARTS: size %u for %u parts", size, h.count);
     Drawable* d = C->drawables.get(h.drawable);
     if (!d) return fail(SG_E_DEAD, h.drawable, "DRAW_PARTS: drawable %u not live", h.drawable);
     if (d->instances) return fail(SG_E_UNSUPPORTED, h.drawable, "DRAW_PARTS: drawable %u is instanced", h.drawable);
+    if ((h.flags & 0xFFu) & ~(SG_PARTS_CULL | SG_PARTS_FAR)) return fail(SG_E_VALUE, h.drawable, "DRAW_PARTS: flags 0x%x", h.flags & 0xFFu);
     if (h.count > 4094) return fail(SG_E_VALUE, h.drawable, "DRAW_PARTS: %u parts (at most 4094)", h.count);
     if (!std::isfinite(h.near) || h.near < 0) return fail(SG_E_VALUE, h.drawable, "DRAW_PARTS: near not finite or < 0");
     Mesh* m = C->meshes.get(d->mesh);
@@ -114,6 +144,10 @@ int opDrawParts(const uint8_t* p, uint32_t size) {
     PartSet& ps = gPartSets[i]; ps = PartSet{}; ps.near = h.near; ps.p.resize(h.count);
     for (uint32_t k = 0; k < h.count; k++) { SgDrawPart q; memcpy(&q, p + sizeof h + sizeof q * k, sizeof q); ps.p[k].off = q.offset; ps.p[k].count = q.count; memcpy(ps.p[k].box, q.min, 12); memcpy(ps.p[k].box + 3, q.max, 12); }
     d->parts = i + 1;
+    if (h.flags & (SG_PARTS_CULL | SG_PARTS_FAR)) { /* (cull pieces: in index order, so neighbours in the index join into runs) */
+        std::stable_sort(ps.p.begin(), ps.p.end(), [](Part const& a, Part const& b) { return a.off < b.off; });
+        ps.flags = SG_PARTS_CULL | (h.flags & SG_PARTS_FAR); ps.gap = 3 * (h.flags >> 8); ps.drawable = h.drawable; ps.cullIndex = (uint32_t)gCullSets.size(); gCullSets.push_back(i);
+    }
     return SG_OK;
 }
 
@@ -127,12 +161,12 @@ void splitRank(Drawable& d, uint32_t id, PartSet& ps, Frustum const& frustum, do
     for (uint32_t k = 0; k < ps.p.size(); k++) {
         Part& q = ps.p[k];
         const uint32_t s0 = std::max(q.off, a), t0 = std::min(q.off + q.count, e), n = t0 > s0 ? t0 - s0 : 0;
-        const bool in = n > 0 && frustum.intersects(Box().set(float3(q.box[0], q.box[1], q.box[2]), float3(q.box[3], q.box[4], q.box[5])));
+        const bool in = n > 0 && boxInFrustum(frustum.getNormalizedPlanes(), q.box);
         if (in && !q.made) {
             q.e = EntityManager::get().create();
             tm.create(q.e, {}, tm.getTransform(tm.getInstance(d.e)));
             RenderableManager::Builder(1)
-                .boundingBox(Box{ float3(0.0f), float3(0.0f) })
+                .boundingBox(Box{ float3(0.0f), float3(1.0f) }) /* (not empty: Filament refuses an empty box on a shadow caster or receiver; the real or stand-in box is set before it draws) */
                 .material(0, mi->mi)
                 .geometry(0, prim, m->vb, m->ib, s0, n)
                 .layerMask(0xFF, d.layers)
@@ -226,8 +260,7 @@ void drawBoxFrame() {
         Drawable& d = C->drawables.v[id];
         const float* b = d.box;
         if (d.boxFlags & SG_BOX_CULL) {
-            const Box box = Box().set(float3(b[0], b[1], b[2]), float3(b[3], b[4], b[5]));
-            bool out = !frustum.intersects(box);
+            bool out = !boxInFrustum(frustum.getNormalizedPlanes(), b); /* (Filament's test written out: instancing.inl boxInFrustum) */
             if (!out && (d.boxFar > 0 || d.boxNear > 0)) { /* (SG_BOX_FAR: past its draw distance, horizontally; SG_BOX_NEAR: within it) */
                 const double dx = std::max({ double(b[0]) - cam.x, 0.0, cam.x - double(b[3]) }), dz = std::max({ double(b[2]) - cam.z, 0.0, cam.z - double(b[5]) });
                 const double r2 = dx * dx + dz * dz;
@@ -247,9 +280,10 @@ void drawBoxFrame() {
     }
 }
 
+void cullRanked(Drawable& d, uint32_t id, PartSet& ps, Frustum const& frustum, double3 const& cam, double r); /* (below) */
 /* the ranked near-first order (header): after occFrame, so only what is drawn takes a slot */
 void drawBoxRank() {
-    gRankInfo = RankInfo{}; gRankLast.clear(); gSplitInfo = SplitInfo{};
+    gRankInfo = RankInfo{}; gRankLast.clear(); gSplitInfo = SplitInfo{}; gCullInfo = CullInfo{};
     if (gBoxed.empty()) return;
     const double3 cam = C->camera->getPosition();
     const double3 fwd = double3(C->camera->getForwardVector());
@@ -260,6 +294,11 @@ void drawBoxRank() {
         Drawable& d = D[id];
         if (!rankedFlags(d.boxFlags)) continue;
         const double r = boxDist(d.box, cam);
+        if (d.parts && (gPartSets[d.parts - 1].flags & SG_PARTS_CULL)) { /* (cull pieces, ranked by run; SG_PARTS_FAR: past near only) */
+            PartSet& ps = gPartSets[d.parts - 1];
+            if (!(ps.flags & SG_PARTS_FAR) || r >= ps.near) { cullRanked(d, id, ps, frustum, cam, r); continue; }
+            runsOffOnly(ps);
+        }
         if (d.parts) { /* (the near split: its parts instead of it, near the camera while it is shown) */
             PartSet& ps = gPartSets[d.parts - 1];
             const bool split = d.shown() && r < ps.near;
@@ -286,7 +325,7 @@ void drawBoxRank() {
     for (size_t i = 0; i < gRank.size(); i++) {
         RankItem const& it = gRank[i];
         Drawable& d = D[it.id];
-        const Entity e = it.part ? gPartSets[d.parts - 1].p[it.part - 1].e : d.e;
+        const Entity e = !it.part ? d.e : (it.part & RUN_BIT) ? gPartSets[d.parts - 1].runs[(it.part & ~RUN_BIT) - 1].e : gPartSets[d.parts - 1].p[it.part - 1].e;
         if (i && memcmp(it.box, gRank[i - 1].box, 24) != 0) { if (slot + 1 < SLOTS) slot++; else gRankInfo.overflow++; } /* (past the last slot: the farthest share it) */
         const uint8_t pri = uint8_t(slot / RANK_K);
         const double3 p = cam + fwd * rankD(slot % RANK_K); /* (world: the stand-in centre) */
@@ -295,7 +334,114 @@ void drawBoxRank() {
         auto ri = rm.getInstance(e);
         rm.setAxisAlignedBoundingBox(ri, Box{ float3(l.xyz / l.w), float3(0.0f) });
         if (rm.getPriority(ri) != pri) rm.setPriority(ri, pri);
-        gRankLast.push_back(it.id | (it.part << 20)); gRankLast.push_back(slot);
+        gRankLast.push_back(it.id | ((it.part & RUN_BIT ? 0xFFFu : it.part) << 20)); gRankLast.push_back(slot); /* (a cull run: part 4095) */
     }
     gRankInfo.ranked = (uint32_t)gRank.size(); gRankInfo.slots = slot + 1;
+}
+
+/* ---- cull pieces (DRAW_PARTS with SG_PARTS_CULL, #642 cull2) ----
+   A drawable that is one big mesh partly in view (a layout chunk's ground, a far city's tile, a tile's bridges) leaves
+   the GPU's clipper to drop what is outside the frustum, after its vertices ran. With cull pieces, every frame it is
+   shown, the core tests each piece's box (and the drawable's SG_BOX_FAR distance, per piece) and draws only the pieces
+   in view: consecutive visible pieces, and two runs of them with at most `gap` culled triangles between, joined into
+   one run, one renderable over the joined index range (so a layer that orders its pieces in space, nearby pieces
+   next in the index, pays few draws). Each run has the drawable's material instance, transform, layers, channel,
+   priority and shadow flags, Filament's culling off (the core tested it), its own box (the depth bucket: near runs
+   draw before far ones). The drawable itself is out of the scene while its pieces are drawn. Not ranked. */
+/* the drawable's runs this frame (it is shown): its pieces tested, neighbours joined, a renderable per run (made, moved,
+   put in the scene), the rest out of the scene. ranked: the ranking (drawBoxRank) sets each run's stand-in box and
+   priority, so its own box is not set here */
+void cullRuns(Drawable& d, PartSet& ps, Frustum const& frustum, double3 const& cam, bool ranked) {
+    auto& rm = C->engine->getRenderableManager(); auto& tm = C->engine->getTransformManager();
+    struct Seg { uint32_t a, e; float box[6]; };
+    static std::vector<Seg> seg;
+    ps.on = true; ps.drawn = 0; ps.tris = 0;
+    Mesh* m = C->meshes.get(d.mesh); Mi* mi = C->mis.get(d.mi);
+    if (!m || !mi) { partsOff(ps); return; }
+    const auto prim = primOf(m->primitive); const uint32_t a = d.offset, e = d.offset + d.count;
+    const double far2 = d.boxFar > 0 ? double(d.boxFar) * d.boxFar : -1;
+    seg.clear(); uint32_t culled = 0;
+    for (Part const& q : ps.p) {
+        const uint32_t s0 = std::max(q.off, a), t0 = std::min(q.off + q.count, e);
+        if (t0 <= s0) continue;
+        const float* b = q.box;
+        bool in = boxInFrustum(frustum.getNormalizedPlanes(), b);
+        if (in && far2 > 0) {
+            const double dx = std::max({ double(b[0]) - cam.x, 0.0, cam.x - double(b[3]) }), dz = std::max({ double(b[2]) - cam.z, 0.0, cam.z - double(b[5]) });
+            in = dx * dx + dz * dz <= far2;
+        }
+        if (!in) { culled += t0 - s0; continue; }
+        gCullInfo.pieces++;
+        if (!seg.empty() && s0 >= seg.back().e && s0 - seg.back().e <= ps.gap) {
+            Seg& g = seg.back(); g.e = std::max(g.e, t0);
+            for (int k = 0; k < 3; k++) { g.box[k] = std::min(g.box[k], b[k]); g.box[k + 3] = std::max(g.box[k + 3], b[k + 3]); }
+        } else { Seg g; g.a = s0; g.e = t0; memcpy(g.box, b, 24); seg.push_back(g); }
+    }
+    if (seg.size() > ps.runs.size()) ps.runs.resize(seg.size());
+    const auto dri = rm.getInstance(d.e);
+    const uint8_t chan = uint8_t(d.order >> 3), pri = uint8_t(d.order & 7);
+    mat4f inv; bool invMade = false;
+    for (size_t k = 0; k < ps.runs.size(); k++) {
+        Run& r = ps.runs[k];
+        if (k >= seg.size()) { if (r.inScene) { C->scene->remove(r.e); r.inScene = false; } continue; }
+        Seg const& g = seg[k]; const uint32_t n = g.e - g.a;
+        if (!r.made) {
+            r.e = EntityManager::get().create();
+            tm.create(r.e, {}, tm.getTransform(tm.getInstance(d.e)));
+            RenderableManager::Builder(1)
+                .boundingBox(Box{ float3(0.0f), float3(1.0f) }) /* (not empty: Filament refuses an empty box on a shadow caster or receiver; the real or stand-in box is set before it draws) */
+                .material(0, mi->mi)
+                .geometry(0, prim, m->vb, m->ib, g.a, n)
+                .layerMask(0xFF, d.layers)
+                .channel(chan)
+                .priority(pri)
+                .culling(false)
+                .castShadows(rm.isShadowCaster(dri))
+                .receiveShadows(rm.isShadowReceiver(dri))
+                .build(*C->engine, r.e);
+            r.made = true; r.off = g.a; r.count = n; r.mi = d.mi; r.layers = d.layers; r.chan = chan; r.pri = pri; r.box[0] = INFINITY;
+        }
+        auto ri = rm.getInstance(r.e); const bool stood = r.pri == 0xFF; /* (ranked last frame: its box and priority the ranking's) */
+        if (r.off != g.a || r.count != n) { rm.setGeometryAt(ri, 0, prim, m->vb, m->ib, g.a, n); r.off = g.a; r.count = n; }
+        if (r.layers != d.layers) { rm.setLayerMask(ri, 0xFF, d.layers); r.layers = d.layers; }
+        if (r.chan != chan) { rm.setChannel(ri, chan); r.chan = chan; }
+        if (!ranked && r.pri != pri) { rm.setPriority(ri, pri); r.pri = pri; }
+        if (r.mi != d.mi) { rm.setMaterialInstanceAt(ri, 0, mi->mi); r.mi = d.mi; }
+        if (ranked) memcpy(r.box, g.box, 24), r.pri = 0xFF; /* (the ranking's stand-in box and priority; again ours when not ranked) */
+        else if (stood || memcmp(r.box, g.box, 24) != 0) { /* (its box in the drawable's own frame: Filament's depth bucket) */
+            if (!invMade) { inv = inverse(tm.getWorldTransform(tm.getInstance(d.e))); invMade = true; }
+            rm.setAxisAlignedBoundingBox(ri, rigidTransform(Box().set(float3(g.box[0], g.box[1], g.box[2]), float3(g.box[3], g.box[4], g.box[5])), inv));
+            memcpy(r.box, g.box, 24);
+        }
+        if (!r.inScene) { C->scene->addEntity(r.e); r.inScene = true; }
+        ps.drawn++; ps.tris += m->primitive == SG_TRIANGLES ? n / 3 : 0;
+    }
+    gCullInfo.drawables++; gCullInfo.runs += ps.drawn; gCullInfo.tris += ps.tris; gCullInfo.culledTris += m->primitive == SG_TRIANGLES ? culled / 3 : 0;
+}
+/* a ranked drawable's cull pieces (SG_PARTS_CULL, or SG_PARTS_FAR past near): its runs this frame, each ranked by its own box
+   (drawBoxRank puts them in its order, as the near split's parts: without it, the runs of a far set or a cell past the split
+   went in priority 0 before every ranked drawable past the first 120 slots, +3-11% fragments a pixel) */
+void cullRanked(Drawable& d, uint32_t id, PartSet& ps, Frustum const& frustum, double3 const& cam, double r) {
+    if (ps.flags & SG_PARTS_FAR) { partsOffOnly(ps); if (ps.made && r > 2 * double(ps.near)) { auto& rm = C->engine->getRenderableManager(); auto& tm = C->engine->getTransformManager(); for (Part& q : ps.p) if (q.made) { rm.destroy(q.e); tm.destroy(q.e); EntityManager::get().destroy(q.e); q.made = false; } ps.made = 0; } }
+    const bool split = d.shown();
+    if (split != d.splitOn) { d.splitOn = split; applyLayerMask(d); }
+    if (!split) { if (ps.on) partsOff(ps); return; }
+    cullRuns(d, ps, frustum, cam, true);
+    for (uint32_t k = 0; k < ps.drawn; k++) { Run const& q = ps.runs[k]; gRank.push_back({ boxDist(q.box, cam), boxCentre2(q.box, cam), id, RUN_BIT | (k + 1), q.box }); }
+}
+
+/* the frame's pass for the cull pieces of drawables not ranked (after drawBoxRank, which does the ranked ones) */
+void partsCullFrame() {
+    if (gCullSets.empty()) return;
+    const Frustum frustum = C->camera->getFrustum();
+    const double3 cam = C->camera->getPosition();
+    for (uint32_t si : gCullSets) {
+        PartSet& ps = gPartSets[si];
+        Drawable& d = C->drawables.v[ps.drawable];
+        if (rankedFlags(d.boxFlags)) continue; /* (drawBoxRank: cullRanked) */
+        const bool split = d.shown();
+        if (split != d.splitOn) { d.splitOn = split; applyLayerMask(d); }
+        if (!split) { if (ps.on) partsOff(ps); continue; }
+        cullRuns(d, ps, frustum, cam, false);
+    }
 }

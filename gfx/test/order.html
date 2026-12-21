@@ -223,6 +223,37 @@ async function main() {
   gfx.errors.length = ePd;
   gfx.drawParts(pd, parts, 1000); await draw(gfx); gfx.destroyDrawable(pd); await draw(gfx); const sp7 = gfx.splitInfo();
   check('DRAW_PARTS: a split drawable destroyed takes its parts with it', sp7.split === 0 && sp7.made === 0 && gfx.errors.length === ePd, { sp7, errors: gfx.errors.slice(ePd) });
+  /* 5c. cull pieces (DRAW_PARTS with cull, #642 cull2): the same three quads, one drawable not ranked (no DRAW_BOX), its
+     pieces' boxes all at z 0. In view: one run (neighbours in the index joined), one draw; the middle piece's box off
+     screen: its quad not drawn, two runs; with a gap of 2 triangles the two runs join again (the middle drawn with them);
+     the draw range clips; a material swap reaches the runs; hidden none; pieces taken away: whole */
+  const cd = gfx.createDrawable({ mesh: pMesh, mi: pMi, order: 8 });
+  const cParts = [0, 1, 2].map((k) => ({ offset: 6 * k, count: 6, box: pBox(PX[k], 0) })), off = { ...cParts[1], box: [500, 500, 500, 501, 501, 501] };
+  gfx.drawParts(cd, cParts, 0, { cull: true }); await draw(gfx);
+  const c0 = { q: lit(PX.map((x) => at(x, PY)), orange).join(), ci: gfx.cullInfo(), st: gfx.stats().draws };
+  gfx.drawParts(cd, [cParts[0], off, cParts[2]], 0, { cull: true }); await draw(gfx);
+  const c1 = { q: lit(PX.map((x) => at(x, PY)), orange).join(), ci: gfx.cullInfo(), st: gfx.stats().draws };
+  gfx.drawParts(cd, [cParts[0], off, cParts[2]], 0, { cull: true, gap: 2 }); await draw(gfx);
+  const c2 = { q: lit(PX.map((x) => at(x, PY)), orange).join(), ci: gfx.cullInfo() };
+  gfx.drawParts(cd, cParts, 0, { cull: true }); gfx.drawRange(cd, 0, 12); gfx.setMaterial(cd, pMi2); await draw(gfx);
+  const c3 = { q: lit(PX.map((x) => at(x, PY)), cyan).join(), ci: gfx.cullInfo() };
+  gfx.visibility([cd], false); await draw(gfx); const c4 = { ci: gfx.cullInfo(), q: lit(PX.map((x) => at(x, PY)), cyan).join() };
+  gfx.visibility([cd], true); gfx.drawRange(cd, 0, 18); gfx.drawParts(cd, [], 0); await draw(gfx); const c5 = { q: lit(PX.map((x) => at(x, PY)), cyan).join(), ci: gfx.cullInfo() };
+  check('DRAW_PARTS cull: pieces in view joined in one run (one draw); a piece off screen not drawn (two runs, its triangles culled); a gap of 2 triangles joins them again',
+    c0.q === 'true,true,true' && c0.ci.drawables === 1 && c0.ci.pieces === 3 && c0.ci.runs === 1 && c1.q === 'true,false,true' && c1.ci.runs === 2 && c1.ci.culledTris === 2 && c1.st === c0.st + 1 && c2.q === 'true,true,true' && c2.ci.runs === 1, { c0, c1, c2 });
+  check('DRAW_PARTS cull: the draw range clips the pieces, a material swap reaches the runs, hidden none drawn; pieces taken away, whole',
+    c3.q === 'true,true,false' && c3.ci.pieces === 2 && c4.ci.drawables === 0 && c4.q === 'false,false,false' && c5.q === 'true,true,true' && c5.ci.drawables === 0 && gfx.errors.length === ePd, { c3, c4, c5, errors: gfx.errors.slice(ePd) });
+  gfx.destroyDrawable(cd); await draw(gfx);
+  /* 5d. SG_PARTS_FAR (#642 cull2): a ranked drawable's parts are the near split's within near m, cull pieces past it (their runs ranked) */
+  const fd = gfx.createDrawable({ mesh: pMesh, mi: pMi, order: 8 });
+  gfx.drawBox(fd, [-12.8, PY - 0.8, -30, -7.2, PY + 0.8, 0.5], { nearFirst: true });
+  gfx.drawParts(fd, parts, 1000, { far: true }); await draw(gfx);
+  const pf0 = { sp: gfx.splitInfo(), ci: gfx.cullInfo(), q: lit(PX.map((x) => at(x, PY)), orange).join() };
+  gfx.drawParts(fd, parts, 1, { far: true }); await draw(gfx);
+  const pf1 = { sp: gfx.splitInfo(), ci: gfx.cullInfo(), r: gfx.rankInfo(), q: lit(PX.map((x) => at(x, PY)), orange).join() };
+  check('DRAW_PARTS far: within near the ranked near split (three ranked parts), past it cull pieces (one run, ranked by its own box as part 4095, the drawable not), every quad drawn both ways',
+    pf0.sp.split === 1 && pf0.sp.parts === 3 && pf0.ci.drawables === 0 && pf0.q === "true,true,true" && pf1.sp.split === 0 && pf1.ci.drawables === 1 && pf1.ci.runs === 1 && pf1.r.ids.includes((fd | (0xfff << 20)) >>> 0) && !pf1.r.ids.includes(fd) && pf1.q === "true,true,true" && gfx.errors.length === ePd, { pf0, pf1 });
+  gfx.destroyDrawable(fd); await draw(gfx);
   gfx.destroyMesh(pMesh);
   /* 6. OCC_* (#642): occlusion culling by the core. A perspective camera at z = 20 looking down -Z; the target quad at
      z = -10, an occluder box (6 x 2 x 6 m) round the origin owned by drawable `wallO` (in front of it) */

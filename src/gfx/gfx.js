@@ -10,7 +10,7 @@ export const OP = {
   MATERIAL_CREATE: 0x0120, MATERIAL_PARAM: 0x0121, MATERIAL_COMPILE: 0x0122, MATERIAL_DESTROY: 0x0123, MATERIAL_WARM: 0x0124, LOAD_PHASE: 0x0125, /* #642 D1 */
   MI_CREATE: 0x0130, MI_PARAM: 0x0131, MI_TEXTURE: 0x0132, MI_STATE: 0x0133, MI_DESTROY: 0x0134,
   DRAWABLE_CREATE: 0x0140, DRAWABLE_DESTROY: 0x0141, DRAWABLE_SET_MI: 0x0142,
-  INSTANCES_CREATE: 0x0150, INSTANCES_DATA: 0x0151, INSTANCES_COUNT: 0x0152, INSTANCES_DESTROY: 0x0153, INSTANCES_BOUNDS: 0x0154,
+  INSTANCES_CREATE: 0x0150, INSTANCES_DATA: 0x0151, INSTANCES_COUNT: 0x0152, INSTANCES_DESTROY: 0x0153, INSTANCES_BOUNDS: 0x0154, INSTANCES_BLOCKS: 0x0155,
   SKIN_CREATE: 0x0160, SKIN_BONES: 0x0161, SKIN_DESTROY: 0x0162, SKIN_ATTACH: 0x0163, /* C2g */
   CAMERA: 0x0201, CLEAR: 0x0202, VIEW_LAYERS: 0x0203, VIEWPORT: 0x0204,
   XFORM_LIST: 0x0210, XFORM_RANGE: 0x0211, VISIBILITY: 0x0212, DRAW_RANGE: 0x0213, DRAW_ORDER: 0x0214, DRAW_LAYERS: 0x0215, DRAW_BOX: 0x0216,
@@ -425,6 +425,14 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
       const n = 4 * texels * count;
       P.begin(OP.INSTANCES_DATA, 0, 12 + 4 * n).u32(instances).u32(first).u32(count).f32block(rows, offset, n).end();
     },
+    /* #642 cull2: blocks of a set's records (each { first, count, box: [x0, y0, z0, x1, y1, z1] world }), culled by the
+       core (frustum, and past far m horizontally): only the blocks in view drawn, packed (INTERFACE.md INSTANCES_BLOCKS).
+       Send before instanceData: the core keeps the records from here on. [] : none */
+    instanceBlocks(instances, blocks, far = 0) {
+      P.begin(OP.INSTANCES_BLOCKS, 0, 16 + 32 * blocks.length).u32(instances).u32(blocks.length).f32(far).u32(0);
+      for (const q of blocks) { const b = q.box; P.u32(q.first).u32(q.count).f32(b[0]).f32(b[1]).f32(b[2]).f32(b[3]).f32(b[4]).f32(b[5]); }
+      P.end();
+    },
     instanceCount(instances, count) { api.onInstances?.(instSet.get(instances), 0, count); P.begin(OP.INSTANCES_COUNT).u32(instances).u32(count).end(); },
     instanceBounds(instances, aabb) { P.begin(OP.INSTANCES_BOUNDS).u32(instances).f32s(aabb.center, 3).f32s(aabb.half, 3).end(); },
     destroyInstances(id) { instSet.delete(id); P.begin(OP.INSTANCES_DESTROY).u32(id).end(); ids.instances.release(id); },
@@ -466,8 +474,11 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
     /* #642 near split: a ranked drawable's parts (each { offset, count, box: [x0, y0, z0, x1, y1, z1] }: an index range
        of its mesh and a world box), drawn on their own instead of it while the camera is within near m of its box
        (INTERFACE.md DRAW_PARTS); none ([]): drawn whole always */
-    drawParts(drawable, parts, near) {
-      P.begin(OP.DRAW_PARTS, 0, 16 + 32 * parts.length).u32(drawable).u32(parts.length).f32(near).u32(0);
+    /* #642 cull2: { cull: true } makes them cull pieces (any drawable not instanced, not ranked; near unused): drawn as
+       the pieces in view every frame, neighbours in the index (and runs at most gap triangles apart) joined in one draw */
+    /* { far: true } on a ranked drawable: the near split's parts within near m, cull pieces past it (SG_PARTS_FAR) */
+    drawParts(drawable, parts, near, { cull = false, far = false, gap = 0 } = {}) {
+      P.begin(OP.DRAW_PARTS, 0, 16 + 32 * parts.length).u32(drawable).u32(parts.length).f32(near).u32(((cull ? 1 : 0) | (far ? 2 : 0) | (Math.min(0xffffff, Math.max(0, gap | 0)) << 8)) >>> 0);
       for (const q of parts) { const b = q.box; P.u32(q.offset).u32(q.count).f32(b[0]).f32(b[1]).f32(b[2]).f32(b[3]).f32(b[4]).f32(b[5]); }
       P.end();
     },
@@ -496,6 +507,12 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
        { ranked, slots, overflow, ids, slot } nearest first */
     /* the last drawn frame's near split (DRAW_PARTS; checks, diagnostics): drawables split, parts drawn, their
        triangles, part renderables made */
+    /* #642 cull2: the last drawn frame's cull pieces and instance blocks (checks, diagnostics) */
+    cullInfo() {
+      if (dead) return null;
+      const ptr = M._malloc(40); try { call(() => M._sg_cull_info(ptr)); const u = new Uint32Array(M.HEAPU8.buffer, ptr, 10);
+        return { drawables: u[0], pieces: u[1], runs: u[2], tris: u[3], culledTris: u[4], sets: u[5], blocks: u[6], drawn: u[7], culled: u[8], packs: u[9] }; } finally { M._free(ptr); }
+    },
     splitInfo() {
       if (dead) return null;
       const ptr = M._malloc(16); try { call(() => M._sg_split_info(ptr)); const u = new Uint32Array(M.HEAPU8.buffer, ptr, 4); return { split: u[0], parts: u[1], tris: u[2], made: u[3] }; } finally { M._free(ptr); }
@@ -557,7 +574,8 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
         /* frames drawn by the policy's time escape (a fence that did not signal for escapeMs or more) */
         escaped: u[71],
         /* #642 Medium: the sun's shadow map: on, its bytes (an estimate: DEPTH16 x cascades), casters shown and their triangles */
-        shadowOn: u[72] === 1, shadowMapBytes: u[73], shadowCasters: u[74], shadowCasterTriangles: u[75], dead: false };
+        shadowOn: u[72] === 1, shadowMapBytes: u[73], shadowCasters: u[74], shadowCasterTriangles: u[75], dead: false,
+        heapBytes: M.HEAPU8.buffer.byteLength /* (#642 cull2: the core's wasm heap, its CPU-side copies (instance blocks' records) included) */ };
       return (lastStats = s);
     },
     /* optional stats (C2h): { culled: true } turns on the after-culling counts (visible, visibleTriangles, layerVisible) */

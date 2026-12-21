@@ -104,6 +104,16 @@ registerLayer({
   read per family. A later port shares a stats bit, or takes one over for a measurement; it never reuses an
   offscreen bit (view 1 would not draw it).
 
+- **Big draws: give the core pieces, not more drawables** (#642 cull2). A drawable is drawn whole if its box touches the
+  frustum: 42% of New's triangles at NYC Low were outside it (`tools/gfx/vertcount.py`). A mesh drawn as one big draw
+  (a chunk, a tile, a group) sends its pieces once: `gfx.drawParts(id, parts, 0, { cull: true, gap })` (index ranges
+  with world boxes, `src/gfx/layers/pieces.js`: `pieces()` reorders a range's triangles by ground square in Z order,
+  `runs()` cuts an index whose order means something (draw ranges by class or facing) without moving it). An instanced
+  set sends blocks of its records: `gfx.instanceBlocks(set, blocks, far)` before its `instanceData`. The core culls them
+  every frame and joins neighbours (INTERFACE.md "Cull pieces", "Instance blocks"): no per-frame JavaScript. Piece size
+  from the counts, at the knee of vertices saved against draws added (about half of the core's frame is per visible
+  draw): 125 m squares a fine layout chunk, 250 m a block or a road tile, 64 m roof furniture.
+
 ## Warm-up: declare every output (OUTPUTS)
 
 Under Chrome a GL program is linked only at its first real draw, and `Material::compile` does not prevent that (on

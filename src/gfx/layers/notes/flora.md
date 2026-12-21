@@ -77,3 +77,7 @@ Low only (Medium and above have near detailed models, shadow-casting near trees 
   A residual of 0.1-0.2 of 255 at cp_1500m is a far park's cells still streaming (New against New is the same).
 - **Not ported / known residuals.** Medium and above (near detailed models, shadows, ground cover, the full impostor
   form). The frame-wide values are the global slots' uniform array since #666 (`${SG_GLOBALS_PARAM}`), no texture read.
+
+- **Impostor blocks (#642 cull2).** An impostor chunk's records in blocks of 64 in Flora's own order (`IMP_BLOCKS`:
+  nothing moved, so its counts keep their meaning), each block's box over its crowns sent before the records: the core
+  draws the blocks in view only, still one draw. The layer's vertex work 61 / 56 / 56 -> 45 / 41 / 39 M (A / B / C).

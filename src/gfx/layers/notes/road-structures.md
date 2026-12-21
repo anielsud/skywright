@@ -108,3 +108,10 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). Three layers, o
 - **airportArea.js `bldInstance(ctx, threeMaterial, coreMaterial)`**: the three material first.
 - **The parity file uses `objects` for the layout's structures** (they are world.layout.group's children, and layout.py's
   prep takes them off Classic's camera for the ground's own shots): wanted, `objects` puts them back on.
+
+- **Cull pieces and lamp blocks (#642 cull2).** A tile's bridge and tunnel meshes are cull pieces of 250 m squares
+  (`STRUCT_PIECES`, pieces.js); a tile's lamp posts are sorted by 125 m block, each block's box sent with
+  `instanceBlocks` (`LAMPS`), its far `POLE_D` from the block (roads.js shows a tile's posts while the camera is within
+  POLE_D of the tile's circle, so posts up to POLE_D + 1.4 tiles off were drawn: under 0.15 px wide). The layer's
+  vertex work went from 122 / 119 / 119 M instructions (A / B / C) to 8 / 15 / 15. `LAMPS.on` false at run time: the
+  same records whole (src/gfxDiag.js 'A/B lamps whole').

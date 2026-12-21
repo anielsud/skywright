@@ -78,7 +78,7 @@ int opShadowConfig(const uint8_t* p, uint32_t size) {
 /* the receive rule: a shadow-multiplier material's drawables receive, everyone else's keep what they were made with */
 void shadowOnSetMi(Drawable& d, Mi& mi) {
     Mat* m = C->materials.get(mi.material);
-    if (m && m->m->hasShadowMultiplier()) { auto& rm = C->engine->getRenderableManager(); rm.setReceiveShadows(rm.getInstance(d.e), true); }
+    if (m && m->m->hasShadowMultiplier()) { auto& rm = C->engine->getRenderableManager(); rm.setReceiveShadows(rm.getInstance(d.e), true); partsShadows(d); }
 }
 bool shadowReceiverMaterial(Mi const& mi) { Mat* m = C->materials.get(mi.material); return m && m->m->hasShadowMultiplier(); }
 
@@ -92,7 +92,7 @@ int opDrawShadows(const uint8_t* p, uint32_t size) {
         Drawable* d = C->drawables.get(e[0]);
         if (!d) { bad = fail(SG_E_DEAD, e[0], "DRAW_SHADOWS[%u]: drawable %u not live", i, e[0]); continue; }
         if (e[1] & ~uint32_t(SG_D_CAST_SHADOWS)) { bad = fail(SG_E_VALUE, e[0], "DRAW_SHADOWS[%u]: flags 0x%x (SG_D_CAST_SHADOWS only)", i, e[1]); continue; }
-        rm.setCastShadows(rm.getInstance(d->e), (e[1] & SG_D_CAST_SHADOWS) != 0);
+        rm.setCastShadows(rm.getInstance(d->e), (e[1] & SG_D_CAST_SHADOWS) != 0); partsShadows(*d); /* (and its parts' and cull runs', drawbox.inl) */
     }
     return bad;
 }

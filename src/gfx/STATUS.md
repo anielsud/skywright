@@ -453,7 +453,12 @@ them as attributes, so nothing drawn is wrong. Harmless; silencing it would take
 those requires (layout's and the road material's owners). Since #642 ground adopt the alleys' / gravel's / pavers' outputs (`road_low_vl`, `_vl_fade`) require
 no uv0 / uv1 (their swaps no longer log it) and the tarmac keeps one output for every fade step (no swap); the
 lean terrain outputs require only what their meshes have (`TERRAIN_REQ`, `ROAD_REQ` templates). Left: the diagnostics'
-"old ground" rows swap the tarmac and tiles back to outputs that require more.
+"old ground" rows swap the tarmac and tiles back to outputs that require more. **Fixed (#642 cull2):** the warning's
+real cause in flight was the city (~13,000 at a start, ~40 a second after: required 0x71b / 0xf1b, declared 0x70b, the
+facade_lean* outputs require uv1 for an interpolant, and every record was made with building_low, which requires custom3,
+then swapped) and the tarmac's drawables (0x319 / 0x301 as they were made): the city's meshes and the tarmac's now
+declare uv1 (and the tarmac uv0) over existing bytes, and a record is made with the output it draws with; left: ~380 at
+a start (warm-up stand-ins, roof furniture's building_low_f, which reads custom3) and under 1 a second.
 
 ## Draws: New against Classic
 
@@ -1457,3 +1462,216 @@ pixels and what it waits on, each priced row). What it decides:
 Unverified: every tablet effect above (Mac counts only); the post-transform cache's real reuse on the Adreno (the
 counts take each unique vertex once per draw); bins (a tiler shades an on-screen triangle's vertices once per bin it
 touches). Vertex counts with #706's towns in: not re-run (the poses are inside the city); the fragment counts are. `occlusion_parity`, `lod_parity`: IDENTICAL.
+
+### Cull pieces, instance blocks, the plain facade program: a third of the vertex work cut (#642 cull2, 2026-12-20)
+
+#707 found 42% of New's triangles outside the frustum, most of them in a few big single draws the core could not cut
+because the layer gave it nothing smaller. Two core mechanisms (INTERFACE.md section 7 "Cull pieces", section 8
+"Instance blocks"; `order.html` 5c-5d, `instancing.html` E):
+- **Cull pieces** (`DRAW_PARTS` with `SG_PARTS_CULL`; `SG_PARTS_FAR` on a ranked drawable: the near split within near,
+  cull pieces past it): index ranges with world boxes; every frame the core draws the pieces in view, neighbours in the
+  index (and runs at most `gap` triangles apart) joined in one draw, a ranked drawable's runs ranked by their own boxes.
+  Layers order their pieces in space (`src/gfx/layers/pieces.js`: Z-ordered ground squares, or runs of an index whose
+  order means something).
+- **Instance blocks** (`INSTANCES_BLOCKS`): blocks of a set's records with world boxes (and a far distance); the core
+  draws the blocks in view, packed to the front of the table, still one draw.
+Per frame nothing in JavaScript; `sg_cull_info` (gfx.js `cullInfo`) reads the counts.
+
+**Where (vertcount.py; M instr = unique vertices x vertex-stage SPIR-V instructions; the steps measured on main at #708, before the rebase on #711):**
+
+| class | change | A | B | C | draws A / B / C |
+|---|---|---|---|---|---|
+| instanced | lamp posts: 125 m blocks, far POLE_D from the block (`roadStructures.js LAMPS`) | -88 | -65 | -64 | 0 |
+| big draws | layout ground and streets: 125 m (fine) / 250 m (block) squares, gap 400 (`layout.js PIECES`) | -51 | -62 | -75 | +6 / +10 / +5 |
+| big draws | a road tile's bridges and tunnels, 250 m squares (`STRUCT_PIECES`) | -26 | -40 | -40 | -4 / -5 / -3 |
+| instanced | roof furniture, 64 m blocks from the build side's extents (`buildings.js FURN_BLOCKS`) | -28 | -21 | -20 | 0 / -3 / -2 |
+| vertex stage | a split geo's plain half on `facade_lean_p` (no composed-code path: 660 -> 563 instructions at #711, 4 -> 2 fetches) | -37 | -24 | -35 | 0 |
+| big draws | the far city: 480-triangle runs of its own index, gap 1,920 (`FAR_PIECES`) | -13 | -7 | -7 | +6 / +3 / +3 |
+| big draws | the layout's walls, rails, portals, 125 m squares (`layoutStructures.js PIECES`) | -8 | -18 | -23 | 0 / -4 / -5 |
+| instanced | tree impostor chunks, blocks of 64 records in Flora's order (`flora.js IMP_BLOCKS`) | -16 | -14 | -14 | -2 / 0 / -1 |
+| big draws | far sets: each far cell by its near record's pieces, runs ranked (`FAR_CELL_PIECES`) | -30 | -35 | -38 | +8 / +2 / +2 |
+| big draws | a near cell past the 250 m split: its pieces as cull pieces (`CELL_FAR`, SG_PARTS_FAR) | -30 | -18 | -6 | +6 / +2 / +5 |
+(The rows are the steps' differences in the order they were made; the run-to-run noise of a count is a few M.)
+
+**After, per layer (NYC Low; before = main at #713 -> this branch, rebased on it):**
+
+### pose A
+| layer | draws | k tris | k out of frustum | k verts | M instr (share before) | M tex fetches |
+|---|---|---|---|---|---|---|
+| all | 334 -> 352 | 1,545 -> 1,101 | 656 -> 273 | 1,986 -> 1,360 | 930 -> 599 (100%) | 5.74 -> 3.38 |
+| world.towns.city | 76 -> 82 | 187 -> 158 | 58 -> 29 | 333 -> 281 | 222 -> 174 (24%) | 1.33 -> 0.87 |
+| world.towns.city.far | 16 -> 24 | 149 -> 119 | 35 -> 5 | 262 -> 209 | 175 -> 124 (19%) | 1.05 -> 0.53 |
+| world.layout.group | 35 -> 41 | 344 -> 203 | 191 -> 51 | 259 -> 160 | 125 -> 75 (13%) | 1.24 -> 0.70 |
+| world.roadGroup.structures | 20 -> 16 | 150 -> 11 | 82 -> 1 | 269 -> 18 | 122 -> 8 (13%) | 0.20 -> 0.01 |
+| farCity | 15 -> 21 | 167 -> 135 | 68 -> 36 | 292 -> 235 | 67 -> 54 (7%) | 0.00 -> 0.00 |
+| world.flora.group | 20 -> 18 | 102 -> 75 | 43 -> 16 | 124 -> 90 | 62 -> 45 (7%) | 0.50 -> 0.36 |
+| world.towns.city.furn | 16 -> 16 | 72 -> 39 | 33 -> 0 | 118 -> 64 | 61 -> 33 (7%) | 1.07 -> 0.57 |
+| world.layout.structures | 13 -> 12 | 27 -> 18 | 9 -> 0 | 63 -> 42 | 27 -> 18 (3%) | 0.00 -> 0.00 |
+| F.ac.root | 29 -> 29 | 34 -> 34 | 0 -> 0 | 28 -> 28 | 9 -> 9 (1%) | 0.11 -> 0.11 |
+| world.terrain | 9 -> 9 | 80 -> 80 | 21 -> 21 | 41 -> 41 | 9 -> 9 (1%) | 0.00 -> 0.00 |
+| world.towns.bridges | 5 -> 5 | 6 -> 6 | 0 -> 0 | 14 -> 14 | 9 -> 9 (1%) | 0.02 -> 0.02 |
+| traffic.cars | 16 -> 15 | 21 -> 18 | 1 -> 0 | 26 -> 22 | 8 -> 7 (1%) | 0.10 -> 0.09 |
+| world.water | 6 -> 6 | 94 -> 94 | 59 -> 59 | 74 -> 74 | 6 -> 6 (1%) | 0.00 -> 0.00 |
+| **all** | 334 -> 352 (+5%) | 1,545 -> 1,101 (-29%) | 656 -> 273 | 1,986 -> 1,360 (-32%) | **930 -> 599 (-36%)** | 5.74 -> 3.38 |
+
+### pose B
+| layer | draws | k tris | k out of frustum | k verts | M instr (share before) | M tex fetches |
+|---|---|---|---|---|---|---|
+| all | 403 -> 409 | 1,718 -> 1,255 | 737 -> 296 | 1,988 -> 1,390 | 877 -> 568 (100%) | 5.14 -> 3.17 |
+| world.layout.group | 44 -> 54 | 561 -> 368 | 248 -> 55 | 390 -> 259 | 185 -> 122 (21%) | 1.68 -> 1.10 |
+| world.towns.city | 94 -> 96 | 149 -> 131 | 36 -> 19 | 267 -> 236 | 178 -> 142 (20%) | 1.07 -> 0.63 |
+| world.roadGroup.structures | 23 -> 18 | 159 -> 21 | 114 -> 2 | 268 -> 35 | 119 -> 15 (14%) | 0.15 -> 0.01 |
+| world.towns.city.far | 8 -> 10 | 73 -> 39 | 37 -> 2 | 130 -> 68 | 87 -> 41 (10%) | 0.52 -> 0.17 |
+| farCity | 16 -> 19 | 160 -> 143 | 56 -> 39 | 281 -> 248 | 64 -> 57 (7%) | 0.00 -> 0.00 |
+| world.flora.group | 27 -> 27 | 93 -> 69 | 43 -> 18 | 119 -> 89 | 57 -> 42 (7%) | 0.46 -> 0.34 |
+| world.layout.structures | 17 -> 14 | 52 -> 34 | 18 -> 0 | 119 -> 77 | 51 -> 33 (6%) | 0.00 -> 0.00 |
+| world.towns.city.furn | 13 -> 10 | 47 -> 23 | 25 -> 0 | 82 -> 41 | 42 -> 21 (5%) | 0.73 -> 0.37 |
+| traffic.cars | 17 -> 17 | 43 -> 46 | 0 -> 0 | 53 -> 57 | 17 -> 18 (2%) | 0.21 -> 0.23 |
+| world.terrain | 11 -> 11 | 98 -> 98 | 34 -> 34 | 50 -> 50 | 11 -> 11 (1%) | 0.00 -> 0.00 |
+| F.ac.root | 29 -> 29 | 34 -> 34 | 0 -> 0 | 28 -> 28 | 9 -> 9 (1%) | 0.11 -> 0.11 |
+| world.towns.bridges | 5 -> 5 | 6 -> 6 | 0 -> 0 | 14 -> 14 | 9 -> 9 (1%) | 0.02 -> 0.02 |
+| world.water | 6 -> 6 | 94 -> 94 | 51 -> 51 | 74 -> 74 | 6 -> 6 (1%) | 0.00 -> 0.00 |
+| **all** | 403 -> 409 (+1%) | 1,718 -> 1,255 (-27%) | 737 -> 296 | 1,988 -> 1,390 (-30%) | **877 -> 568 (-35%)** | 5.14 -> 3.17 |
+
+### pose C
+| layer | draws | k tris | k out of frustum | k verts | M instr (share before) | M tex fetches |
+|---|---|---|---|---|---|---|
+| all | 390 -> 394 | 1,827 -> 1,327 | 789 -> 310 | 2,182 -> 1,562 | 1,004 -> 674 (100%) | 5.90 -> 3.60 |
+| world.towns.city.far | 16 -> 18 | 177 -> 139 | 43 -> 5 | 312 -> 244 | 208 -> 145 (21%) | 1.25 -> 0.61 |
+| world.layout.group | 44 -> 49 | 563 -> 333 | 296 -> 67 | 391 -> 237 | 185 -> 110 (18%) | 1.68 -> 0.96 |
+| world.towns.city | 76 -> 81 | 148 -> 142 | 30 -> 24 | 266 -> 254 | 177 -> 154 (18%) | 1.06 -> 0.71 |
+| world.roadGroup.structures | 23 -> 20 | 159 -> 20 | 117 -> 2 | 268 -> 35 | 119 -> 15 (12%) | 0.15 -> 0.01 |
+| farCity | 14 -> 17 | 160 -> 143 | 56 -> 39 | 281 -> 248 | 64 -> 57 (6%) | 0.00 -> 0.00 |
+| world.flora.group | 24 -> 23 | 92 -> 67 | 40 -> 14 | 119 -> 87 | 57 -> 41 (6%) | 0.46 -> 0.33 |
+| world.layout.structures | 18 -> 14 | 58 -> 34 | 24 -> 0 | 131 -> 77 | 56 -> 33 (6%) | 0.00 -> 0.00 |
+| world.towns.city.furn | 14 -> 12 | 56 -> 32 | 24 -> 0 | 91 -> 52 | 47 -> 27 (5%) | 0.82 -> 0.47 |
+| traffic.cars | 18 -> 16 | 37 -> 39 | 0 -> 0 | 45 -> 48 | 14 -> 15 (1%) | 0.18 -> 0.19 |
+| world.terrain | 11 -> 11 | 98 -> 98 | 34 -> 34 | 50 -> 50 | 11 -> 11 (1%) | 0.00 -> 0.00 |
+| F.ac.root | 29 -> 29 | 34 -> 34 | 0 -> 0 | 28 -> 28 | 9 -> 9 (1%) | 0.11 -> 0.11 |
+| world.towns.bridges | 5 -> 5 | 6 -> 6 | 0 -> 0 | 14 -> 14 | 9 -> 9 (1%) | 0.02 -> 0.02 |
+| world.water | 6 -> 6 | 94 -> 94 | 52 -> 52 | 74 -> 74 | 6 -> 6 (1%) | 0.00 -> 0.00 |
+| **all** | 390 -> 394 (+1%) | 1,827 -> 1,327 (-27%) | 789 -> 310 | 2,182 -> 1,562 (-28%) | **1,004 -> 674 (-33%)** | 5.90 -> 3.60 |
+
+
+**Other places from the air** (`vertcount.py --location`, 200 m over the place's middle, headings 0 and 120; main -> branch):
+
+Islands
+### pose S0
+| layer | draws | k tris | k out of frustum | k verts | M instr (share before) | M tex fetches |
+|---|---|---|---|---|---|---|
+| all | 161 -> 165 | 436 -> 384 | 240 -> 198 | 398 -> 334 | 166 -> 133 (100%) | 0.76 -> 0.54 |
+| world.airportLOD | 1 -> 1 | 33 -> 33 | 25 -> 25 | 69 -> 69 | 47 -> 47 (28%) | 0.14 -> 0.14 |
+| world.towns.chunks | 16 -> 16 | 28 -> 15 | 4 -> 1 | 57 -> 30 | 36 -> 19 (22%) | 0.23 -> 0.12 |
+| world.flora.group | 4 -> 3 | 37 -> 16 | 22 -> 2 | 46 -> 20 | 23 -> 10 (14%) | 0.18 -> 0.08 |
+| F.ac.root | 62 -> 62 | 72 -> 72 | 72 -> 72 | 51 -> 51 | 21 -> 20 (12%) | 0.15 -> 0.14 |
+| world.layout.group | 12 -> 16 | 71 -> 53 | 27 -> 9 | 51 -> 40 | 13 -> 10 (8%) | 0.00 -> 0.00 |
+| farfield | 1 -> 1 | 41 -> 41 | 20 -> 20 | 19 -> 19 | 5 -> 5 (3%) | 0.02 -> 0.02 |
+| world.water | 11 -> 11 | 64 -> 64 | 30 -> 30 | 43 -> 43 | 4 -> 4 (2%) | 0.00 -> 0.00 |
+| world.pad.group | 9 -> 9 | 4 -> 4 | 0 -> 0 | 7 -> 7 | 4 -> 4 (2%) | 0.01 -> 0.01 |
+| world.terrain | 8 -> 8 | 31 -> 31 | 13 -> 13 | 16 -> 16 | 4 -> 4 (2%) | 0.00 -> 0.00 |
+| **all** | 161 -> 165 (+2%) | 436 -> 384 (-12%) | 240 -> 198 | 398 -> 334 (-16%) | **166 -> 133 (-20%)** | 0.76 -> 0.54 |
+
+### pose S120
+| layer | draws | k tris | k out of frustum | k verts | M instr (share before) | M tex fetches |
+|---|---|---|---|---|---|---|
+| all | 223 -> 218 | 623 -> 535 | 328 -> 237 | 824 -> 659 | 332 -> 264 (100%) | 1.93 -> 1.37 |
+| world.airportLOD | 18 -> 18 | 105 -> 63 | 64 -> 22 | 285 -> 159 | 137 -> 84 (41%) | 1.00 -> 0.50 |
+| world.towns.chunks | 16 -> 15 | 25 -> 20 | 5 -> 1 | 51 -> 42 | 32 -> 26 (10%) | 0.20 -> 0.17 |
+| stuntPark | 4 -> 4 | 26 -> 26 | 0 -> 0 | 77 -> 77 | 32 -> 32 (10%) | 0.05 -> 0.05 |
+| waterPark | 3 -> 3 | 19 -> 19 | 0 -> 0 | 56 -> 56 | 24 -> 24 (7%) | 0.00 -> 0.00 |
+| world.flora.group | 9 -> 8 | 38 -> 35 | 6 -> 2 | 46 -> 42 | 23 -> 21 (7%) | 0.19 -> 0.17 |
+| F.ac.root | 76 -> 76 | 75 -> 75 | 75 -> 75 | 56 -> 56 | 23 -> 23 (7%) | 0.16 -> 0.15 |
+| world.layout.group | 15 -> 13 | 93 -> 54 | 49 -> 9 | 65 -> 40 | 17 -> 10 (5%) | 0.00 -> 0.00 |
+| traffic.cars | 15 -> 15 | 29 -> 29 | 0 -> 0 | 37 -> 37 | 12 -> 12 (4%) | 0.15 -> 0.15 |
+| fx.smoke | 1 -> 1 | 18 -> 18 | 18 -> 18 | 24 -> 24 | 8 -> 8 (3%) | 0.12 -> 0.12 |
+| world.water | 10 -> 10 | 83 -> 84 | 47 -> 47 | 56 -> 57 | 5 -> 5 (1%) | 0.00 -> 0.00 |
+| farfield | 2 -> 2 | 37 -> 37 | 15 -> 15 | 17 -> 17 | 5 -> 5 (1%) | 0.02 -> 0.02 |
+| world.roadGroup.ribbons | 9 -> 9 | 8 -> 8 | 7 -> 7 | 8 -> 8 | 3 -> 3 (1%) | 0.00 -> 0.00 |
+| world.terrain | 7 -> 7 | 26 -> 26 | 9 -> 9 | 14 -> 14 | 3 -> 3 (1%) | 0.00 -> 0.00 |
+| **all** | 223 -> 218 (-2%) | 623 -> 535 (-14%) | 328 -> 237 | 824 -> 659 (-20%) | **332 -> 264 (-20%)** | 1.93 -> 1.37 |
+
+
+Lauterbrunnen
+### pose S0
+| layer | draws | k tris | k out of frustum | k verts | M instr (share before) | M tex fetches |
+|---|---|---|---|---|---|---|
+| all | 235 -> 231 | 849 -> 589 | 480 -> 229 | 1,113 -> 782 | 536 -> 367 (100%) | 2.89 -> 1.63 |
+| world.towns.chunks | 36 -> 38 | 143 -> 113 | 35 -> 6 | 286 -> 227 | 181 -> 143 (34%) | 1.14 -> 0.91 |
+| world.flora.group | 10 -> 9 | 213 -> 50 | 177 -> 14 | 265 -> 62 | 133 -> 31 (25%) | 1.06 -> 0.25 |
+| world.airportLOD | 1 -> 1 | 36 -> 36 | 27 -> 27 | 75 -> 75 | 51 -> 51 (9%) | 0.15 -> 0.15 |
+| stuntPark | 4 -> 4 | 29 -> 29 | 0 -> 0 | 88 -> 88 | 36 -> 36 (7%) | 0.05 -> 0.05 |
+| world.layout.group | 39 -> 37 | 104 -> 53 | 67 -> 16 | 92 -> 53 | 34 -> 17 (6%) | 0.30 -> 0.11 |
+| waterPark | 3 -> 3 | 20 -> 20 | 0 -> 0 | 59 -> 59 | 25 -> 25 (5%) | 0.00 -> 0.00 |
+| world.roadGroup.structures | 7 -> 6 | 16 -> 3 | 6 -> 0 | 25 -> 4 | 11 -> 2 (2%) | 0.01 -> 0.00 |
+| F.ac.root | 22 -> 22 | 34 -> 34 | 34 -> 34 | 25 -> 25 | 10 -> 10 (2%) | 0.10 -> 0.10 |
+| world.roadGroup.ribbons | 29 -> 29 | 20 -> 20 | 3 -> 3 | 22 -> 22 | 9 -> 9 (2%) | 0.00 -> 0.00 |
+| canopy | 13 -> 13 | 57 -> 57 | 26 -> 26 | 33 -> 33 | 8 -> 8 (2%) | 0.00 -> 0.00 |
+| world.streams.group | 1 -> 1 | 28 -> 28 | 28 -> 28 | 29 -> 29 | 7 -> 7 (1%) | 0.00 -> 0.00 |
+| world.layout.structures | 8 -> 8 | 8 -> 5 | 3 -> 0 | 16 -> 10 | 7 -> 4 (1%) | 0.00 -> 0.00 |
+| farfield | 1 -> 1 | 41 -> 41 | 19 -> 19 | 19 -> 19 | 5 -> 5 (1%) | 0.02 -> 0.02 |
+| **all** | 235 -> 231 (-2%) | 849 -> 589 (-31%) | 480 -> 229 | 1,113 -> 782 (-30%) | **536 -> 367 (-32%)** | 2.89 -> 1.63 |
+
+### pose S120
+| layer | draws | k tris | k out of frustum | k verts | M instr (share before) | M tex fetches |
+|---|---|---|---|---|---|---|
+| all | 262 -> 255 | 815 -> 583 | 439 -> 213 | 1,062 -> 697 | 477 -> 309 (100%) | 3.20 -> 1.94 |
+| world.airportLOD | 18 -> 18 | 108 -> 66 | 67 -> 25 | 291 -> 165 | 141 -> 88 (30%) | 1.01 -> 0.51 |
+| world.flora.group | 10 -> 9 | 216 -> 92 | 150 -> 26 | 269 -> 114 | 135 -> 57 (28%) | 1.08 -> 0.46 |
+| world.towns.chunks | 31 -> 31 | 68 -> 56 | 16 -> 7 | 136 -> 113 | 86 -> 71 (18%) | 0.54 -> 0.45 |
+| world.layout.group | 36 -> 33 | 100 -> 65 | 52 -> 17 | 87 -> 61 | 29 -> 22 (6%) | 0.20 -> 0.20 |
+| world.roadGroup.structures | 7 -> 5 | 20 -> 2 | 14 -> 0 | 36 -> 3 | 17 -> 1 (4%) | 0.03 -> 0.00 |
+| traffic.cars | 17 -> 17 | 34 -> 34 | 0 -> 0 | 43 -> 43 | 14 -> 14 (3%) | 0.17 -> 0.17 |
+| F.ac.root | 22 -> 22 | 34 -> 34 | 34 -> 34 | 25 -> 25 | 10 -> 10 (2%) | 0.10 -> 0.10 |
+| canopy | 16 -> 16 | 59 -> 59 | 26 -> 26 | 35 -> 35 | 9 -> 9 (2%) | 0.00 -> 0.00 |
+| world.streams.group | 1 -> 1 | 28 -> 28 | 2 -> 2 | 29 -> 29 | 7 -> 7 (2%) | 0.00 -> 0.00 |
+| world.roadGroup.ribbons | 25 -> 25 | 14 -> 14 | 4 -> 4 | 15 -> 15 | 6 -> 6 (1%) | 0.00 -> 0.00 |
+| farfield | 2 -> 2 | 37 -> 37 | 16 -> 16 | 17 -> 17 | 5 -> 5 (1%) | 0.02 -> 0.02 |
+| world.layout.structures | 8 -> 7 | 5 -> 5 | 0 -> 0 | 11 -> 10 | 5 -> 4 (1%) | 0.00 -> 0.00 |
+| world.terrain | 8 -> 8 | 30 -> 30 | 13 -> 13 | 16 -> 16 | 3 -> 3 (1%) | 0.00 -> 0.00 |
+| **all** | 262 -> 255 (-3%) | 815 -> 583 (-28%) | 439 -> 213 | 1,062 -> 697 (-34%) | **477 -> 309 (-35%)** | 3.20 -> 1.94 |
+
+
+
+**Not done, and why:**
+- **The marked road's 15 vertex fetches** (`road_low_marks_vlp_vl`, 723 instructions; at B 50 M, 9% now): the records it
+  reads hold more than the attribute slots and memory allow per vertex (4 vec4 of variables a vertex from 15 texels:
+  ~3M tarmac vertices x 32-64 bytes = 100-190 MB). Left; its cost on the tablet is the 'B 1/16 px roads plain' row.
+- **Distance levels for sub-pixel triangles** (far cells' walls as whole-wall quads, the layout's 6 m split far off,
+  town buildings, bridges' cables): not started. On screen under a pixel is still 47% (A) to 68% (B) of the on-screen
+  triangles; the biggest are the layout's fine chunks at street level (215k at B: the 6 m split is applied to a whole
+  fine chunk, near or far) and the city's walls.
+- **Water** (59k of its 94k triangles outside the frustum at A) and the airport's shell: 6 M at 83 instructions; left.
+
+**Memory:** the core's mesh bytes at B 423.73 MB on main and the branch (within 96 bytes; the aliases add none); the
+city's mesh layouts' bytes unchanged per vertex (city: 28 + 4.3 per vertex index). The wasm heap 167 MB on both (the
+records the core keeps for instance blocks: lamp posts 16 bytes, furniture 112, impostors 32 a record).
+
+**Fragments a pixel** (`fragcount.py`, main / branch, rebased on #711): A 1.516 / 1.515, B 1.232 / 1.237, C 1.203 / 1.205 (within the frames' own spread, about 0.007; at #711). At Medium (#713) a run or part is built with a box that is not empty (Filament refuses an empty box on a shadow caster) and follows its drawable's shadow flags (DRAW_SHADOWS); the pieces are culled by the camera's frustum, as DRAW_BOX's boxes are, so a piece out of view casts no shadow into it (unchecked at Medium). Two causes of a rise found and fixed on the way: the runs of a ranked drawable first went unranked in priority 0, ahead of every ranked drawable past the first 120 slots (+3 to +11%), now ranked by their own boxes; and `facade_lean_p` was created after `facade_lean_gf` (material creation followed fetch completion), so a record's two halves, which share a ranked slot and are ordered by material id there, drew the ground floors first (+1.5% at A): layers.js now creates materials in the order asked for.
+
+**Pictures** (New main against New branch, `scratchpad/cull2/shots/`, `compare.py`: two frames of each version a pose, a
+pixel "beyond noise" where main and branch differ by over 24/255 and neither version's own two frames do there): NYC noon
+and night at A, B, C and the route in 0.2 s steps over 0-2.4 s and 0.25 s steps over 19-21 s (pose A's region); islands
+and Lauterbrunnen from the air at headings 0, 120, 240, noon and night. Found and fixed on the way: roof furniture (water
+tanks, penthouse boxes) missing at A, its first blocks' boxes from the instance matrix wrong; now from the build side's
+own per-instance extents. After: what is left beyond noise is traffic (cars move between runs), the park's and the
+slopes' trees (the set of trees in their near and impostor forms differs from one run to the next: the same comparison
+with the impostor blocks off differs from main as much, and switching the blocks off in one session changes nothing
+there), the HUD's digits, the apron's texture shimmer. No piece or block boundary showed a pop in the route sequences.
+
+**CPU** (`drawcost.py`, 4x throttle, main / branch / main / branch, machine load 18-21, mean ms a drawn frame, ratio
+branch over main): the core's frame A 1.02, B 1.04, route 0.99; the page's whole frame A 0.98, B 1.04, route 0.96; GL
+draws -5 to -6%. A first run was +60% at A: Filament's `Frustum::intersects(Box)` runs its culler's batch of 8 for one box,
+and the pieces' and blocks' ~3,500 tests a frame were 10% of the core's frame (`--profiling-funcs` profile, not
+committed); the test is written out (instancing.inl `boxInFrustum`, the culler's own arithmetic) and used by DRAW_BOX's
+pass too.
+
+**The "missing required attributes" warning:** see "Draws: New against Classic" above (fixed): ~13,800 at a start and
+~40 a second in flight before, ~380 and under 1 a second after.
+
+**Tablet rows** (src/gfxDiag.js, New): 'A/B lamps whole' (the lamp posts without their blocks: the whole tile in reach,
+as before) and 'A/B ground whole' (the layout's chunks without their pieces: the same reordered triangles, each chunk
+one draw). Their delta against the baselines prices the two biggest changes on the tablet; the reader prints them
+(tools/analytics/gfx_diag.py). About +25 s of the run.
+
+Unverified: every tablet effect (Mac counts only); the CPU of the packs on the tablet (an upload per frame the blocks in
+view change); the Adreno's vertex reuse.

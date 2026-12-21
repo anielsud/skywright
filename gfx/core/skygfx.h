@@ -80,6 +80,7 @@ enum SgOp {
     SG_OP_INSTANCES_COUNT    = 0x0152, /* [IMPL]   SgInstancesCount: instances drawn (<= capacity, 0 = none) */
     SG_OP_INSTANCES_DESTROY  = 0x0153, /* [IMPL]   SgId */
     SG_OP_INSTANCES_BOUNDS   = 0x0154, /* [IMPL]   SgInstancesBounds: culling box covering all instances (drawable object space) */
+    SG_OP_INSTANCES_BLOCKS   = 0x0155, /* [IMPL]   SgInstancesBlocks + SgInstanceBlock[count]: blocks of records with world boxes, culled by the core (#642 cull2) */
     SG_OP_SKIN_CREATE        = 0x0160, /* [IMPL]   SgSkinCreate: bone palette (Filament SkinningBuffer), 1..256 bones */
     SG_OP_SKIN_BONES         = 0x0161, /* [IMPL]   SgSkinBones + f32[16*count] (frame packets too) */
     SG_OP_SKIN_DESTROY       = 0x0162, /* [IMPL]   SgId (refused while drawables use it) */
@@ -325,6 +326,15 @@ typedef struct SgInstancesCreate {
 typedef struct SgInstancesData { uint32_t id; uint32_t first; uint32_t count; } SgInstancesData; /* + f32[4*texels*count] */
 typedef struct SgInstancesCount { uint32_t id; uint32_t count; } SgInstancesCount;
 typedef struct SgInstancesBounds { uint32_t id; float aabbCenter[3]; float aabbHalf[3]; } SgInstancesBounds; /* 28 bytes */
+/* INSTANCES_BLOCKS (#642 cull2): blocks of an instance set's records (first, count: in record order, not overlapping),
+   each with a world box; replaces any it had (count 0: none, the records as written drawn again). Every frame the set's
+   drawable is visible and not culled, the core tests each block's box against the frustum (and, far > 0, the camera's
+   horizontal distance to it against far) and draws only the blocks in view: their records packed to the front of the
+   table (uploaded only when the set of blocks in view or the records changed) and the instance count set to them.
+   The core keeps the records from the first INSTANCES_BLOCKS on (so send it before INSTANCES_DATA); while blocks are set,
+   INSTANCES_DATA writes that copy and INSTANCES_COUNT says how many of the records exist (blocks past it are cut). */
+typedef struct SgInstancesBlocks { uint32_t id; uint32_t count; float far; uint32_t reserved; } SgInstancesBlocks; /* 16 bytes, then count x SgInstanceBlock */
+typedef struct SgInstanceBlock { uint32_t first; uint32_t count; float min[3]; float max[3]; } SgInstanceBlock; /* 32 bytes */
 /* Skinning (C2g, gfx/INTERFACE.md section 8). A skin is one bone palette, shared by every drawable of one skeleton.
    Bone matrices are f32 column-major OBJECT-FROM-BIND transforms in the drawable's object space (three.js:
    bindMatrixInverse * boneMatrixWorld * boneInverse). The mesh must have BONE_INDICES (slot 5: u8x4 or u16x4, not
@@ -416,8 +426,18 @@ typedef struct SgDrawBox { uint32_t drawable; uint32_t flags; float min[3]; floa
    not occluded), the core draws its parts instead of it: each part clipped to the drawable's current draw range, its
    own frustum test on its box, ranked by its box like any ranked drawable (equal boxes share a slot), with the
    drawable's material instance, transform, layers and channel. Farther, the drawable draws whole again. The parts'
-   Filament renderables are made the first frame it splits and dropped once the camera is past 2 x near. */
-typedef struct SgDrawParts { uint32_t drawable; uint32_t count; float near; uint32_t reserved; } SgDrawParts; /* 16 bytes, then count x SgDrawPart */
+   Filament renderables are made the first frame it splits and dropped once the camera is past 2 x near.
+   flags (#642 cull2): SG_PARTS_CULL (bit 0) makes them cull pieces instead: any drawable not instanced (not ranked while
+   it has them), drawn as its pieces in view every frame it is shown, whatever the distance (`near` unused): each
+   piece's box against the frustum and the drawable's SG_BOX_FAR distance, consecutive visible pieces (and two runs with
+   at most `gap` culled triangles between them: bits 8-31) drawn as one run, a renderable over the joined range with
+   the drawable's material instance, transform, layers, order (channel and priority) and its own box (drawbox.inl
+   partsCullFrame). Pieces are sorted by offset; order them in space so neighbours join. SG_PARTS_FAR (bit 1) on a ranked
+   drawable: its parts are the near split's within `near` m (ranked, as without flags) and cull pieces beyond it (the
+   same parts as runs, the drawable not ranked there). */
+#define SG_PARTS_CULL 1u
+#define SG_PARTS_FAR 2u
+typedef struct SgDrawParts { uint32_t drawable; uint32_t count; float near; uint32_t flags; } SgDrawParts; /* 16 bytes, then count x SgDrawPart */
 typedef struct SgDrawPart { uint32_t offset; uint32_t count; float min[3]; float max[3]; } SgDrawPart; /* 32 bytes */
 /* Occlusion culling of the city's buildings (#642, draw-side CPU; gfx/core/occlusion.inl, INTERFACE.md section 7):
    src/occlusion.js's algorithm, every drawn frame from view 1's camera, after DRAW_BOX's frustum test. Each frame
@@ -653,6 +673,11 @@ uint32_t sg_rank_info(uint32_t* out, uint32_t cap);
 /* (#642 near split) The last drawn frame's split drawables (DRAW_PARTS), for checks and diagnostics: out[0..3] =
    drawables split, parts drawn, their triangles, part renderables made (now). Returns the drawables split. */
 uint32_t sg_split_info(uint32_t* out);
+/* (#642 cull2) The last drawn frame's cull pieces and instance blocks, for checks and diagnostics: out[0..7] =
+   drawables drawn as cull pieces, pieces in view, runs drawn, their triangles, triangles culled by piece; instance sets
+   with blocks drawn, blocks in view, instances drawn of them, instances culled by block; uploads (packs) this frame.
+   Returns out[0]. out must hold 10 words. */
+uint32_t sg_cull_info(uint32_t* out);
 /* (#642 D1) The warm-up and the first-draw ledger (warm.inl): out[0..7] = loading phase on, warm draws queued (not
    yet drawn), warm draws drawn, (material, variant) pairs drawn for real, of them first drawn while loading, first drawn
    after loading without a warm draw (the count that must stay 0), n, warm draws skipped (already drawn); then n

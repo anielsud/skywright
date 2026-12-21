@@ -31,6 +31,7 @@ import { FOG } from '../../shaders.js';
 import { LOW_ANISO } from '../../aniso.js';
 import { LATE } from '../../drawOrder.js';
 import { RISE } from '../../farCanopy.js';
+import { CULL2 } from './pieces.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -188,6 +189,21 @@ function vegRecords(st, m, n, V) {
 const box = (x0, y0, z0, x1, y1, z1, e) => ({ center: [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2], half: [(x1 - x0) / 2 + e, (y1 - y0) / 2 + e, (z1 - z0) / 2 + e] });
 
 // ---- the impostors: Low's two near forms from Flora's near buffer (updateNearImp), then a drawable per chunk
+/* (#642 cull2) an impostor chunk's trees (6 x 6 cells, ~1.6 km, one instanced draw) in blocks of IMP_BLOCKS.n records in
+   Flora's own order (its cells': nothing moved, so its counts keep their meaning), each with its box over the crowns: the
+   core draws the blocks in view only (INSTANCES_BLOCKS), still one draw. Before, ~45% of the impostors' triangles were
+   outside the frustum (vertcount.py). 0: off (the diagnostics) */
+export const IMP_BLOCKS = { n: CULL2.on ? 64 : 0 };
+function impBlocks(S, rec, first, n) {
+  const uv = S.uVar, out = [], K = IMP_BLOCKS.n;
+  for (let a = 0; a < n; a += K) {
+    const e = Math.min(n, a + K), b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    for (let w = first + a; w < first + e; w++) { const o = w * IT * 4, s = Math.abs(rec[o + 3]), v = rec[o + 4] | 0, R = uv[v * 4 + 2] * s + 1, x = rec[o], y = rec[o + 1] + uv[v * 4 + 3] * s, z = rec[o + 2];
+      if (x - R < b[0]) b[0] = x - R; if (y - R < b[1]) b[1] = y - R; if (z - R < b[2]) b[2] = z - R; if (x + R > b[3]) b[3] = x + R; if (y + R > b[4]) b[4] = y + R; if (z + R > b[5]) b[5] = z + R; }
+    if (b[3] >= b[0]) out.push({ first: a, count: e - a, box: b });
+  }
+  return out;
+}
 const impRecords = (B, n, rec) => { const P = B.pos, D = B.data; for (let i = 0; i < n; i++) { const o = i * IT * 4; rec[o] = P[i * 4]; rec[o + 1] = P[i * 4 + 1]; rec[o + 2] = P[i * 4 + 2]; rec[o + 3] = P[i * 4 + 3]; rec[o + 4] = D[i * 2]; rec[o + 5] = D[i * 2 + 1]; rec[o + 6] = 0; rec[o + 7] = 0; } };
 // an impostor chunk's table from Flora's buffers B: made again when Flora swapped in a bigger buffer, rewritten when Flora
 // rewrote the arrays (their version), its count and box kept up. A chunk is a place already (its 6 x 6 cells, or a far
@@ -204,9 +220,10 @@ function impSet(S, ctx, st, B, n, ver, sphere) {
   });
   if (ver !== st.ver || m > st.up) { /* (the arrays rewritten, or a count above what was sent: placeImpostors' far / near counts) */
     st.ver = ver;
-    if (m > 0) { impRecords(B, m, st.rec); for (let p = 0; p < np; p++) { const c = Math.min(MAX_INSTANCES, m - p * MAX_INSTANCES); g.instanceData(st.subs[p].inst, 0, c, IT, st.rec, p * MAX_INSTANCES * IT * 4); } S.uploads++; S.bytes += m * IT * 16; }
+    if (m > 0) { impRecords(B, m, st.rec); for (let p = 0; p < np; p++) { const c = Math.min(MAX_INSTANCES, m - p * MAX_INSTANCES); if (IMP_BLOCKS.n > 0) { g.instanceBlocks(st.subs[p].inst, impBlocks(S, st.rec, p * MAX_INSTANCES, c)); st.subs[p].blocked = true; } g.instanceData(st.subs[p].inst, 0, c, IT, st.rec, p * MAX_INSTANCES * IT * 4); } S.uploads++; S.bytes += m * IT * 16; } /* (the blocks before the records: IMP_BLOCKS) */
     st.up = m;
   }
+  if (!IMP_BLOCKS.n) for (const u of st.subs) if (u.blocked && u.inst) { g.instanceBlocks(u.inst, []); u.blocked = false; } /* (switched off at run time: the records as written, whole) */
   st.subs.forEach((u, p) => {
     const c = p < np ? Math.max(0, Math.min(MAX_INSTANCES, n - p * MAX_INSTANCES)) : 0;
     if (u.inst && c !== u.n) { g.instanceCount(u.inst, c); u.n = c; }
