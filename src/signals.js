@@ -64,13 +64,29 @@ function corner(c, lanes, key, pieces) {
   return best || most;
 }
 
+// The lanes arriving at each node (Signals.into), compact (the steady footprint at Low): every lane once, grouped by the
+// node it arrives at, in one array, and each node's run of it; get(k) the node's lanes in graph.lanes order, a new array,
+// as the Map of arrays this was (New York: 72k arrays, ~8.5 MB); iterated, the nodes in the order they first arrive.
+// The same answers for every node as that Map (checked over all of New York's, and every junction's pole, when made).
+export class LanesInto {
+  constructor(lanes) {
+    const at = (this.at = new Map()), n = []; // (node key -> its slot, in first-arrival order; lanes a slot)
+    for (const L of lanes) { let s = at.get(L.to); if (s === undefined) { s = n.length; at.set(L.to, s); n.push(0); } n[s]++; }
+    const start = (this.start = new Int32Array(n.length + 1)); for (let s = 0; s < n.length; s++) start[s + 1] = start[s] + n[s];
+    const fill = start.slice(0, n.length), L = (this.L = new Array(lanes.length));
+    for (const x of lanes) L[fill[at.get(x.to)]++] = x;
+  }
+  get size() { return this.at.size; }
+  get(k) { const s = this.at.get(k); return s === undefined ? undefined : this.L.slice(this.start[s], this.start[s + 1]); }
+  *[Symbol.iterator]() { for (const [k, s] of this.at) yield [k, this.L.slice(this.start[s], this.start[s + 1])]; }
+}
+
 export class Signals {
   constructor(graph, { city = false, layout = null } = {}) {
     this.lay = layout; // (the baked road layout, #294: where it's in, a pole stands KERB past its kerb, on its surface)
     this.nodes = new Map(); // node key -> { key, x, y, z, off, lanes: Map(lane -> group), heads: [{ yaw, group }], px, pz (the pole, once placed) }
     if (!city) return;
-    const into = (this.into = new Map()); this.graph = graph;
-    for (const L of graph.lanes) { let a = into.get(L.to); if (!a) into.set(L.to, (a = [])); a.push(L); }
+    const into = (this.into = new LanesInto(graph.lanes)); this.graph = graph; // (as a Map of each node's arriving lanes, compact: LanesInto)
     for (const [key, inc] of into) {
       if (!(key >= 0)) continue; // (a junction's node, not a dead end: laneGraph.js)
       const legs = new Set([...inc, ...(graph.out.get(key) || [])].map((L) => L.piece)); if (legs.size < 4) continue; // (a crossroads: four legs, one-way or two-way)

@@ -110,6 +110,8 @@ export async function run(T) {
         T.check(`${k}: some meshes set to free on upload were drawn`, r.sent > 0, JSON.stringify(r));
         T.check(`${k}: none drawn still holds its CPU arrays`, r.held === 0, JSON.stringify(r));
       }
+      const { LanesInto } = await import('../../../src/signals.js'), sig = T.F.traffic.vehicles?.signals;
+      T.check('the traffic lights keep their arriving lanes in the compact index (signals.js LanesInto)', !sig?.into || sig.into instanceof LanesInto, sig?.into?.constructor.name);
       T.check('every moored boat and rail mesh is set to free', boats.set === boats.meshes && rails.set === rails.meshes, JSON.stringify({ boats, rails }));
       return JSON.stringify({ roads, boats, rails, cars, parked, stunts });
     });
