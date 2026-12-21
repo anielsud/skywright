@@ -1,6 +1,6 @@
 // vehicle_lean.mat: purpose-built lean vehicle programs for Low on the Adreno 619 (#642 vehicle lean). NOT a conversion:
 // the same picture in kind as vehicle_low (paint, livery, metal and lacquer, the sky in the paint), not pixel for pixel.
-// Bench candidates only (serve.py --bench vehicle); no game program uses them yet.
+// In the game (src/gfx/layers/vehicle.js, the paint bake src/gfx/layers/vehicleLean.js) and on the bench (serve.py --bench vehicle).
 //
 // Design (CONVENTIONS.md "A cheap vehicle program"): the livery, decals, vertex colours and the part's colour are
 // composed ONCE on the build side, not per pixel:
@@ -33,7 +33,8 @@
 //   skin's uv, scaled by the part's size as vehicle_low's skinUv, LEAN_SKIN)
 //   CUSTOM0 FLOAT4  the baked paint (linear rgb: diffuse x vertex colour x the livery where no edge crosses), part index
 //   CUSTOM1 FLOAT4  roughness, metalness, clearcoat, grime k (the skin's uGrime; 0: none) or, on glass, its opacity
-//   CUSTOM2 FLOAT4  livPos xyz (vehicle space, LEAN_EDGE), w the slots' layer rows r0 + 32 r1 + 1024 r2
+//   CUSTOM2 FLOAT4  livPos xyz (vehicle space, LEAN_EDGE), w the slots' layer rows r0 + 32 r1 + 1024 r2, + 32768 k q (q:
+//                   the corners' grey x 128, the vertex colour and the hangar's light, which multiply after the livery)
 // VARIABLES (5): vFogA, vFogB (fog; vFogB.zw: the clearcoat roughness, unused), vPaint (paint, roughness),
 //   vMat (metal, clearcoat, grime, opacity) or with LEAN_VL the light's A, vPos (livPos, rows) or with LEAN_VL S
 // PARAMETERS: parts (VEH_PARTS table, as vehicle_low), paint (LEAN_ATLAS), skin (LEAN_SKIN: the skin's panel map),
@@ -100,16 +101,19 @@ vertex {
         vec3 fogT, fogI;
         fogVertex(wpU, camU, viewZ, fogT, fogI);
         material.vFogA = vec4(fogT, fogI.r);
-        material.vFogB = vec4(fogI.gb, materialParams.coat.x, 0.0);
+        /* (CUSTOM2.w: the slots' rows + 32768 x the corners' grey x 128, the vertex colour and the hangar's light that
+           multiply after the livery; vFogB.w carries it) */
+        float kq = floor(c2.w / 32768.0);
+        material.vFogB = vec4(fogI.gb, materialParams.coat.x, kq / 128.0);
         material.vPaint = vec4(c0.rgb, c1.x);
 #if LEAN_VL
         vec3 N = material.worldNormal, V = normalize(getWorldCameraPosition() - material.worldPosition.xyz), A, S;
-        vehicleLight(N, V, c1.x, c1.y, c1.z, materialParams.coat.x, 0.0, 1.0, A, S);
+        vehicleLight(N, N, V, c1.x, c1.y, c1.z, materialParams.coat.x, 0.0, 1.0, A, S);
         material.vMat = vec4(A, 0.0);
         material.vPos = vec4(S, 0.0);
 #else
         material.vMat = c1.yzww;
-        material.vPos = c2;
+        material.vPos = vec4(c2.xyz, c2.w - kq * 32768.0);
 #endif
     }
 }
@@ -196,6 +200,7 @@ fragment {
         vec3 V = normalize(getWorldCameraPosition() - wp);
         vec3 N = normalize(vertex_worldNormal);
         if (!gl_FrontFacing) N = -N;
+        vec3 N0 = N; /* (the normal before the bump: the grime's, as planeMaterials.js reads it) */
         float rough = variable_vPaint.w, metal = variable_vMat.x, cc = variable_vMat.y;
         vec3 nView = mat3(getViewFromWorldMatrix()) * N, dxy = max(abs(dFdx(nView)), abs(dFdy(nView)));
         float ao = 1.0, skinR = 1.0, bumpH = 0.0;
@@ -216,11 +221,18 @@ fragment {
         ao = (sk.r - 1.0) * materialParams.coat.z + 1.0;
 #endif
 #if LEAN_ATLAS || LEAN_SKIN
-        {   /* three's bump (perturbNormalArb) from the height's screen derivatives, not two more taps */
+        {   /* three's bump (perturbNormalArb). The skin: its two more taps along the uv's screen steps, as vehicle_low (#642
+               vehicle lean adopt: the height's own screen derivatives, one read, drew the panel seams as bright dashes
+               a 2 x 2 quad long in the hangar's close-up); the atlas: the derivatives of its one read */
             float h = materialParams.coat.y * bumpH;
+#if LEAN_SKIN
+            vec2 su = getUV1(), sdx = dFdx(su), sdy = dFdy(su);
+            vec2 dH = materialParams.coat.y * vec2(texture(materialParams_skin, su + sdx).r, texture(materialParams_skin, su + sdy).r) - h;
+#else
             vec2 dH = vec2(dFdx(h), dFdy(h));
+#endif
             vec3 sX = normalize(dFdx(wp)), sY = normalize(dFdy(wp)), R1 = cross(sY, N), R2 = cross(N, sX);
-            float det = dot(sX, R1);
+            float det = dot(sX, R1) * (gl_FrontFacing ? 1.0 : -1.0);
             N = normalize(abs(det) * N - sign(det) * (dH.x * R1 + dH.y * R2));
         }
 #endif
@@ -235,6 +247,7 @@ fragment {
 #if LEAN_EDGE > 2
             livSlot(int(floor(rows / 1024.0)), P, dpx, dpy, Ng, px, albedo, glow);
 #endif
+            albedo *= variable_vFogB.w; /* (vehicle_low: livery(diffuse) x the vertex colour) */
         }
 #endif
 #if LEAN_GRIME
@@ -242,15 +255,15 @@ fragment {
             highp vec3 G = getUserWorldPosition();
             float gk = variable_vMat.z;
             float streak = gN(vec3(G.x * 26.0, G.y * 1.1, G.z * 26.0)) * (0.6 + 0.4 * gN(G * 7.0));
-            float grime = clamp(smoothstep(0.1, -0.8, N.y) * 0.65 + smoothstep(0.55, 0.9, streak) * 0.3 * (1.0 - abs(N.y)) + (1.0 - skinR) * 1.6, 0.0, 1.0) * gk;
+            float grime = clamp(smoothstep(0.1, -0.8, N0.y) * 0.65 + smoothstep(0.55, 0.9, streak) * 0.3 * (1.0 - abs(N0.y)) + (1.0 - skinR) * 1.6, 0.0, 1.0) * gk;
             albedo = mix(albedo, albedo * vec3(0.62, 0.55, 0.46) + vec3(0.035, 0.028, 0.02), grime);
-            float dust = smoothstep(0.45, 0.95, N.y) * (0.35 + 0.65 * smoothstep(0.35, 0.8, gN(G * 45.0))) * gk * 0.32;
+            float dust = smoothstep(0.45, 0.95, N0.y) * (0.35 + 0.65 * smoothstep(0.35, 0.8, gN(G * 45.0))) * gk * 0.32;
             albedo = mix(albedo, vec3(0.6, 0.54, 0.45), dust); grime = max(grime, dust);
             rough = mix(rough, 0.82, grime); cc *= 1.0 - grime * 0.85;
         }
 #endif
         vec3 A, S;
-        vehicleLight(N, V, rough, metal, cc, variable_vFogB.z, max(max(dxy.x, dxy.y), dxy.z), ao, A, S);
+        vehicleLight(N, N0, V, rough, metal, cc, variable_vFogB.z, max(max(dxy.x, dxy.y), dxy.z), ao, A, S);
 #endif
         vec3 lit = albedo * A + S + materialParams.emissive + glow;
 #if LEAN_GLASS

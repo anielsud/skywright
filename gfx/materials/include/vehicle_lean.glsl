@@ -10,7 +10,7 @@
    geomR: three's geometry roughness (the normal's screen derivative; 0 in the vertex stage); ao: the skin's AO (scales the
    indirect terms, as three's aoMap; 1 without). Needs globals.glsl. */
 float vlPow2(float x) { return x * x; }
-void vehicleLight(vec3 N, vec3 V, float roughIn, float metal, float cc, float ccRoughIn, float geomR, float ao, out vec3 A, out vec3 S) {
+void vehicleLight(vec3 N, vec3 Nc, vec3 V, float roughIn, float metal, float cc, float ccRoughIn, float geomR, float ao, out vec3 A, out vec3 S) {
     const float RPI = 0.3183098861837907;
     float rough = min(max(roughIn, 0.0525) + geomR, 1.0);
     vec3 L = G_SUNDIR;
@@ -38,16 +38,18 @@ void vehicleLight(vec3 N, vec3 V, float roughIn, float metal, float cc, float cc
     A = (1.0 - metal) * RPI * (irrSun + irr + ibl * (1.0 - (d0 * fab.x + fab.y))) + metal * (irrSun * (VD * (1.0 - fr)) + rad * fab.x);
     S = irrSun * (VD * (d0 * (1.0 - fr) + fr)) + rad * (d0 * fab.x + fab.y);
 #if LEAN_CC
-    /* clearcoat: a 0.04 lacquer over it (three's: the base dimmed by its Fresnel, its own sun GGX and sky) */
+    /* clearcoat: a 0.04 lacquer over it (three's: the base dimmed by its Fresnel, its own sun GGX and sky), on the normal
+       before the bump (Nc: three's clearcoatNormal without a clearcoat normal map; #642 vehicle lean adopt: the bumped one
+       lit the panel seams' edges in the hangar); its sky the base's reflection, as vehicle_low's ccRadiance */
     float ccR = min(max(ccRoughIn, 0.0525) + geomR, 1.0), c2 = vlPow2(vlPow2(ccR));
-    float cgv = dotNL * sqrt(c2 + (1.0 - c2) * vlPow2(dotNV)), cgl = dotNV * sqrt(c2 + (1.0 - c2) * vlPow2(dotNL));
-    float cVD = (0.5 / max(cgv + cgl, 1e-6)) * (RPI * c2 / vlPow2(vlPow2(dotNH) * (c2 - 1.0) + 1.0));
+    float cNL = clamp(dot(Nc, L), 0.0, 1.0), cNV = clamp(dot(Nc, V), 0.0, 1.0), cNH = clamp(dot(Nc, H), 0.0, 1.0);
+    float cgv = cNL * sqrt(c2 + (1.0 - c2) * vlPow2(cNV)), cgl = cNV * sqrt(c2 + (1.0 - c2) * vlPow2(cNL));
+    float cVD = (0.5 / max(cgv + cgl, 1e-6)) * (RPI * c2 / vlPow2(vlPow2(cNH) * (c2 - 1.0) + 1.0));
     vec4 cr = ccR * vec4(-1, -0.0275, -0.572, 0.022) + vec4(1, 0.0425, 1.04, -0.04);
-    vec2 cfab = vec2(-1.04, 1.04) * (min(cr.x * cr.x, exp2(-9.28 * dotNV)) * cr.x + cr.y) + cr.zw;
-    vec3 ccRad = K * mix(eC, mix(gnd, eSky, clamp(eR.y * 0.5 + 0.5, 0.0, 1.0)), ccR);
-    float Fcc = 0.04 + 0.96 * exp2((-5.55473 * dotNV - 6.98316) * dotNV);
+    vec2 cfab = vec2(-1.04, 1.04) * (min(cr.x * cr.x, exp2(-9.28 * cNV)) * cr.x + cr.y) + cr.zw;
+    float Fcc = 0.04 + 0.96 * exp2((-5.55473 * cNV - 6.98316) * cNV);
     float keep = 1.0 - cc * Fcc;
     A *= keep;
-    S = S * keep + cc * (irrSun * (cVD * (0.04 * (1.0 - fr) + fr)) + ccRad * (0.04 * cfab.x + cfab.y));
+    S = S * keep + cc * (cNL * G_SUNCOLOR * (cVD * (0.04 * (1.0 - fr) + fr)) + rad * (0.04 * cfab.x + cfab.y));
 #endif
 }

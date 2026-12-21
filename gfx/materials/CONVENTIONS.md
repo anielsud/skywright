@@ -682,7 +682,7 @@ the plain wings and the interior included. **Adopted in #642 vehicle lean** (`sr
 opaque batch with no livery draws with `vehicle_low_l0` (2,739 / 8), whatever the vehicle's bucket: the same pixels (the
 22-vehicle sweep, New before / after, no view's difference to Classic up by more than 0.8 / 255 mean: animation noise).
 
-**The lean family** (`gfx/materials/vehicle_lean.mat`, `include/vehicle_lean.glsl`; bench candidates, no game program yet).
+**The lean family** (`gfx/materials/vehicle_lean.mat`, `include/vehicle_lean.glsl`; in the game since #642 vehicle lean adopt, below).
 The lighting is three's physical model at Low with the albedo factored out, `lit = albedo * A + S`, exact at any metalness
 (the specular colour `mix(0.04, albedo, metal)` is linear in the albedo), so it runs per vertex or per pixel unchanged:
 
@@ -693,13 +693,13 @@ The lighting is three's physical model at Low with the albedo factored out, `lit
 | `vehicle_low_l1` / `_l2` / `_l4` | today's program holding 1 / 2 / 4 layers | 3,214 / 3,656 / 4,540 | 15 / 22 / 36 | 94 / 130 / 202 | 429 |
 | `vehicle_lean_floor` | FLOOR: paint and light per vertex | 49 | 0 | 0 | 482 |
 | `vehicle_lean_vl` | + clearcoat, all per vertex | 49 | 0 | 0 | 543 |
-| `vehicle_lean_px` | paint per vertex, light per pixel | 239 | 0 | 1 | 326 |
-| `vehicle_lean_cc` | + clearcoat per pixel | 303 | 0 | 1 | 326 |
-| `vehicle_lean_skin` | + the panel map: ONE read, the bump from its screen derivatives | 345 | 1 (1) | 1 | 326 |
-| `vehicle_lean_grime` | + grime and dust: every plain-skin feature | 576 | 1 (1) | 1 | 326 |
-| `vehicle_lean_atlas` | `_cc` with the paint from ONE baked atlas read (livery, decals, panel tint, grime; height in alpha) | 330 | 1 (1) | 1 | 326 |
-| `vehicle_lean_e1` / `_e2` / `_e3` | `_grime` + 1 / 2 / 3 livery slots (the layer rows per vertex): the edge triangles | 1,029 / 1,471 / 1,912 | 8 / 15 / 22 | 35 / 69 / 103 | 326 |
-| `vehicle_lean_glass` | canopy glass: Fresnel alpha, light per pixel (against `vehicle_low_blend_l0`: 2,843 / 9) | 246 | 0 | 1 | 326 |
+| `vehicle_lean_px` | paint per vertex, light per pixel | 239 | 0 | 1 | 337 |
+| `vehicle_lean_cc` | + clearcoat per pixel | 300 | 0 | 1 | 337 |
+| `vehicle_lean_skin` | + the panel map: one read, and the bump's two taps (adopt: the one-read bump drew dashed seams) | 370 | 3 (3) | 1 | 337 |
+| `vehicle_lean_grime` | + grime and dust: every plain-skin feature | 602 | 3 (3) | 1 | 337 |
+| `vehicle_lean_atlas` | `_cc` with the paint from ONE baked atlas read (livery, decals, panel tint, grime; height in alpha) | 341 | 1 (1) | 1 | 337 |
+| `vehicle_lean_e1` / `_e2` / `_e3` | `_grime` + 1 / 2 / 3 livery slots (the layer rows per vertex): the edge triangles | 1,058 / 1,500 / 1,941 | 10 / 17 / 24 | 35 / 69 / 103 | 337 |
+| `vehicle_lean_glass` | canopy glass: Fresnel alpha, light and lacquer per pixel (against `vehicle_low_blend_l0`: 2,843 / 9) | 307 | 0 | 1 | 337 |
 
 **Where the paint goes: per vertex, not an atlas.** A livery layer is a function of the vehicle-space position
 (`livPos`), so a triangle no layer edge crosses is one paint colour all over and its corners carry it exactly (CUSTOM0's
@@ -739,7 +739,25 @@ plain or a metal part 0 (the same picture; `_cc` without the panel map 15), `_gl
 real triangles. Classic's samples are its hangar program (PMREM envMap, the sun's shadow map: the hangar draws them at every
 tier), so Classic's pictures and timings here are the hangar's, not flight's.
 
-Tablet: pending (`serve.py --bench vehicle`, about 6 minutes; 215 s on this Mac).
+Tablet (#642, "Vehicle bench, tablet"; ms per full-screen layer): liveried skin `_l8` 151 against `_e2` / `_e3` 43; plain
+and metal parts 17-20 against `_cc` 5.0; unliveried skin 30-37 against `_skin` / `_cc` 13-15; glass 22 against `_glass`
+7.5. `_grime` is unmeasured (its K=1 rows were noise on a 127 ms baseline): `serve.py --bench vehicle_grime` times it at
+`?scale=0.5`.
+
+**Adopted (#642 vehicle lean adopt; `src/gfx/layers/vehicle.js` leanKind / leanBuild, the bake `vehicleLean.js`).** What
+the bench's one-triangle samples left open, found in the game's pictures and fixed in the family:
+- the bump of `_skin` / `_grime` / `_e*` from the height's own screen derivatives drew every panel seam as bright dashes a
+  2 x 2 quad long in the hangar's close-up (the SR-71's top): back to three's two taps along the uv's screen steps (+2
+  reads, +25 instructions);
+- the clearcoat and the grime read the bumped normal, which lit the seams' edges: they read the normal before the bump,
+  as three does (its clearcoat normal; planeMaterials.js's grime);
+- the canopies are lacquered (clearcoat 1): `_glass` has the clearcoat now (+61 instructions);
+- the edge programs multiply the vertex colour and the hangar's light after the livery, as `vehicle_low` does
+  (`livery(diffuse) x vCol`): its grey rides in CUSTOM2.w (rows + 32768 x grey x 128), read into vFogB.w.
+Edge share of the liveried skins' area (`vehicleLean.js` classification over the hangar's batches; without -> with two
+levels of subdivision of the edge triangles' edges longer than 6 cm): Kite 26.7 -> 10.2%, Kestrel 25.4 -> 9.7%, Jumbo
+50.5 -> 31.4%, Centipede 75.7 -> 50.9% (its checkers: cells smaller than the triangles stay edge whatever the split).
+
 
 ## Variants
 

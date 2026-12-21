@@ -196,7 +196,7 @@ def limits(tag, A):
             line.append(f"at 1/16 px {fmt(tiny['ms'])} ms ({round(tiny['ms'] / REFRESH)} refreshes): the floor without pixels is {round(tiny['ms'] / bm * 100)}% of the frame, {bound}; JS there {fmt(tj)}, idle {fmt(ti)}")
         need = bm - 3 * REFRESH
         if need > 0: line.append(f"3 refreshes (33.3 ms) needs -{fmt(round(need, 1))} ms" + (f"; the pixels alone cannot give it (1/16 px leaves {fmt(tiny['ms'])})" if tiny and tiny['ms'] > 3 * REFRESH + 2 else ''))
-        for k, what in (('hide ground', 'the ground'), ('hide city', 'the city'), ('hide vehicle', 'the vehicle'), ('vehicle full detail', "the vehicle's full mesh against its chase level (+: what the level saves)"),
+        for k, what in (('hide ground', 'the ground'), ('hide city', 'the city'), ('hide vehicle', 'the vehicle'), ('vehicle full detail', "the vehicle's full mesh against its chase level (+: what the level saves)"), ('vehicle today\'s programs', "the vehicle on vehicle_low_* against the lean family (+: what the lean family saves)"),
                         ('hide roads', 'the marked roads'), ('roads plain', "the marked roads on the plain program (-: what their record reads and markings cost)")):
             o = g(k)
             if o: line.append(f"{what}: {'+' if o['delta'] > 0 else ''}{fmt(o['delta'])} ms")
