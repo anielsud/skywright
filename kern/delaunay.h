@@ -35,27 +35,28 @@ struct Tri {
   i32 *hp, *hn, *ht, *hh; int hs, h0; double cx, cy; i32 st[512];
   u32* vm; u8 *flip, *con, *rim; Vec<i32> list;
   static inline double d2(double ax, double ay, double bx, double by) { double x = ax - bx, y = ay - by; return x * x + y * y; }
-  int key(double x, double y) const { double dx = x - cx, dy = y - cy, p = dx / (ab(dx) + ab(dy)); double a = (dy > 0 ? 3 - p : 1 + p) / 4, k = fl(a * hs); return k == k ? (int)k % hs : 0; }
+  int key(double x, double y) const { double dx = x - cx, dy = y - cy, p = dx / (ab(dx) + ab(dy)); double a = (dy > 0 ? 3 - p : 1 + p) / 4, k = fl(a * hs); return k < hs ? (int)k : 0; } // (a in 0..1; not a number: 0)
   inline void link(int a, int b) { H[a] = b; if (b != -1) H[b] = a; }
   int add(int a, int b, int c, int x, int y, int z) { int t = len; T[t] = a; T[t + 1] = b; T[t + 2] = c; link(t, x); link(t + 1, y); link(t + 2, z); len += 3; return t; }
   int legal(int a) { int i = 0, ar = 0;
-    for (;;) { const int b = H[a], a0 = a - a % 3; ar = a0 + (a + 2) % 3; if (b == -1) { if (!i) break; a = st[--i]; continue; }
-      const int b0 = b - b % 3, al = a0 + (a + 1) % 3, bl = b0 + (b + 2) % 3, p0 = T[ar], pr = T[a], pl = T[al], p1 = T[bl];
+    for (;;) { const int b = H[a]; ar = pv(a); if (b == -1) { if (!i) break; a = st[--i]; continue; }
+      const int al = nx(a), bl = pv(b), p0 = T[ar], pr = T[a], pl = T[al], p1 = T[bl];
       const double px = q[2 * p1], py = q[2 * p1 + 1], dx = q[2 * p0] - px, dy = q[2 * p0 + 1] - py, ex = q[2 * pr] - px, ey = q[2 * pr + 1] - py, fx = q[2 * pl] - px, fy = q[2 * pl + 1] - py, ap = dx * dx + dy * dy, bp = ex * ex + ey * ey, cp = fx * fx + fy * fy;
       if (dx * (ey * cp - bp * fy) - dy * (ex * cp - bp * fx) + ap * (ex * fy - ey * fx) < 0) {
         T[a] = p1; T[b] = p0; const int hbl = H[bl]; if (hbl == -1) { int e = h0; do { if (ht[e] == bl) { ht[e] = a; break; } e = hp[e]; } while (e != h0); }
-        link(a, hbl); link(b, H[ar]); link(ar, bl); if (i < 512) st[i++] = b0 + (b + 1) % 3;
+        link(a, hbl); link(b, H[ar]); link(ar, bl); if (i < 512) st[i++] = nx(b);
       } else { if (!i) break; a = st[--i]; } }
     return ar; }
-  static void qsort(i32* ids, const double* d, int l, int r) {
-    if (r - l <= 20) { for (int i = l + 1; i <= r; i++) { i32 t = ids[i]; double td = d[t]; int j = i - 1; while (j >= l && d[ids[j]] > td) { ids[j + 1] = ids[j]; j--; } ids[j + 1] = t; } return; }
-    auto sw = [&](int a, int b) { i32 t = ids[a]; ids[a] = ids[b]; ids[b] = t; }; int m = (l + r) >> 1, i = l + 1, j = r; sw(m, i); if (d[ids[l]] > d[ids[r]]) sw(l, r); if (d[ids[i]] > d[ids[r]]) sw(i, r); if (d[ids[l]] > d[ids[i]]) sw(l, i);
-    i32 t = ids[i]; double td = d[t]; for (;;) { do i++; while (d[ids[i]] < td); do j--; while (d[ids[j]] > td); if (j < i) break; sw(i, j); } ids[l + 1] = ids[j]; ids[j] = t;
-    if (r - i + 1 >= j - l) { qsort(ids, d, i, r); qsort(ids, d, l, j - 1); } else { qsort(ids, d, l, j - 1); qsort(ids, d, i, r); } }
+  struct Far { double d; i32 i; }; // (a point and how far it is, together: the same swaps as delaunator's, which leave equal ones in an order of their own)
+  static void qsort(Far* a, int l, int r) {
+    if (r - l <= 20) { for (int i = l + 1; i <= r; i++) { const Far t = a[i]; int j = i - 1; while (j >= l && a[j].d > t.d) { a[j + 1] = a[j]; j--; } a[j + 1] = t; } return; }
+    auto sw = [&](int x, int y) { const Far t = a[x]; a[x] = a[y]; a[y] = t; }; int m = (l + r) >> 1, i = l + 1, j = r; sw(m, i); if (a[l].d > a[r].d) sw(l, r); if (a[i].d > a[r].d) sw(i, r); if (a[l].d > a[i].d) sw(l, i);
+    const Far t = a[i]; for (;;) { do i++; while (a[i].d < t.d); do j--; while (a[j].d > t.d); if (j < i) break; sw(i, j); } a[l + 1] = a[j]; a[j] = t;
+    if (r - i + 1 >= j - l) { qsort(a, i, r); qsort(a, l, j - 1); } else { qsort(a, l, j - 1); qsort(a, i, r); } }
   // false: no triangle (all on a line)
   bool make(const double* pts, int count) {
-    q = pts; n = count; int mt = 2 * n - 5 > 0 ? 2 * n - 5 : 0; T = anew<i32>(mt * 3 + 3); H = anew<i32>(mt * 3 + 3); len = 0; if (n < 3) return false; hs = (int)__builtin_ceil(sq(n)); hp = azero<i32>(n); hn = azero<i32>(n); ht = azero<i32>(n); hh = anew<i32>(hs); i32* ids = anew<i32>(n); double* D = anew<double>(n);
-    double x0 = INF, y0 = INF, x1 = -INF, y1 = -INF; for (int i = 0; i < n; i++) { double x = q[2 * i], y = q[2 * i + 1]; if (x < x0) x0 = x; if (y < y0) y0 = y; if (x > x1) x1 = x; if (y > y1) y1 = y; ids[i] = i; }
+    q = pts; n = count; int mt = 2 * n - 5 > 0 ? 2 * n - 5 : 0; T = anew<i32>(mt * 3 + 3); H = anew<i32>(mt * 3 + 3); len = 0; if (n < 3) return false; hs = (int)__builtin_ceil(sq(n)); hp = azero<i32>(n); hn = azero<i32>(n); ht = azero<i32>(n); hh = anew<i32>(hs); Far* D = anew<Far>(n);
+    double x0 = INF, y0 = INF, x1 = -INF, y1 = -INF; for (int i = 0; i < n; i++) { double x = q[2 * i], y = q[2 * i + 1]; if (x < x0) x0 = x; if (y < y0) y0 = y; if (x > x1) x1 = x; if (y > y1) y1 = y; }
     double mx = (x0 + x1) / 2, my = (y0 + y1) / 2, md = INF; int i0 = 0, i1 = 0, i2 = 0; for (int i = 0; i < n; i++) { double d = d2(mx, my, q[2 * i], q[2 * i + 1]); if (d < md) { i0 = i; md = d; } }
     double ax = q[2 * i0], ay = q[2 * i0 + 1]; md = INF; for (int i = 0; i < n; i++) { if (i == i0) continue; double d = d2(ax, ay, q[2 * i], q[2 * i + 1]); if (d < md && d > 0) { i1 = i; md = d; } }
     double bx = q[2 * i1], by = q[2 * i1 + 1], mr = INF;
@@ -63,11 +64,11 @@ struct Tri {
     if (mr == INF) return false; double ex = q[2 * i2], ey = q[2 * i2 + 1];
     if (orient(ax, ay, bx, by, ex, ey) < 0) { int i = i1; double x = bx, y = by; i1 = i2; bx = ex; by = ey; i2 = i; ex = x; ey = y; }
     { double dx = bx - ax, dy = by - ay, fx = ex - ax, fy = ey - ay, bl = dx * dx + dy * dy, cl = fx * fx + fy * fy, d = 0.5 / (dx * fy - dy * fx); cx = ax + (fy * bl - dy * cl) * d; cy = ay + (dx * cl - fx * bl) * d; }
-    for (int i = 0; i < n; i++) D[i] = d2(q[2 * i], q[2 * i + 1], cx, cy); qsort(ids, D, 0, n - 1);
+    for (int i = 0; i < n; i++) D[i] = {d2(q[2 * i], q[2 * i + 1], cx, cy), i}; qsort(D, 0, n - 1);
     h0 = i0; hn[i0] = hp[i2] = i1; hn[i1] = hp[i0] = i2; hn[i2] = hp[i1] = i0; ht[i0] = 0; ht[i1] = 1; ht[i2] = 2; for (int i = 0; i < hs; i++) hh[i] = -1; hh[key(ax, ay)] = i0; hh[key(bx, by)] = i1; hh[key(ex, ey)] = i2; add(i0, i1, i2, -1, -1, -1);
     double xp = 0, yp = 0;
-    for (int k = 0; k < n; k++) { const int i = ids[k]; const double x = q[2 * i], y = q[2 * i + 1]; if (k > 0 && ab(x - xp) <= 2 * EPS && ab(y - yp) <= 2 * EPS) continue; xp = x; yp = y; if (i == i0 || i == i1 || i == i2) continue;
-      int s = 0; for (int j = 0, ky = key(x, y); j < hs; j++) { s = hh[(ky + j) % hs]; if (s != -1 && s != hn[s]) break; }
+    for (int k = 0; k < n; k++) { const int i = D[k].i; const double x = q[2 * i], y = q[2 * i + 1]; if (k > 0 && ab(x - xp) <= 2 * EPS && ab(y - yp) <= 2 * EPS) continue; xp = x; yp = y; if (i == i0 || i == i1 || i == i2) continue;
+      int s = 0; for (int j = 0, ky = key(x, y); j < hs; j++) { s = hh[ky]; if (s != -1 && s != hn[s]) break; if (++ky == hs) ky = 0; }
       s = hp[s]; int e = s, w; while (w = hn[e], orient(x, y, q[2 * e], q[2 * e + 1], q[2 * w], q[2 * w + 1]) >= 0) { e = w; if (e == s) { e = -1; break; } } if (e == -1) continue;
       int t = add(e, i, hn[e], -1, -1, ht[e]); ht[i] = legal(t + 2); ht[e] = t; int m = hn[e];
       while (w = hn[m], orient(x, y, q[2 * m], q[2 * m + 1], q[2 * w], q[2 * w + 1]) < 0) { t = add(m, i, w, ht[i], -1, ht[m]); ht[i] = legal(t + 2); hn[m] = m; m = w; }
@@ -76,8 +77,8 @@ struct Tri {
     return true; }
 
   // ---- fixed edges
-  static inline int nx(int e) { return e % 3 == 2 ? e - 2 : e + 1; }
-  static inline int pv(int e) { return e % 3 == 0 ? e + 2 : e - 1; }
+  static inline int nx(int e) { return (u32)e % 3 == 2 ? e - 2 : e + 1; }
+  static inline int pv(int e) { return (u32)e % 3 == 0 ? e + 2 : e - 1; }
   void conInit() { vm = anew<u32>(n); memset(vm, 0xff, n * 4); flip = azero<u8>(len + 1); con = azero<u8>(len + 1); list = {}; rim = azero<u8>(n + 1); for (int e = 0; e < len; e++) if (H[e] == -1) rim[T[e]] = rim[T[nx(e)]] = 1; for (int e = 0; e < len; e++) if (vm[T[e]] == 0xffffffffu) vert(e); }
   // (a point's last edge in, going round it from s: all the way round but where it's on the outside (rim, which no swap changes))
   void vert(int s) { if (!rim[T[s]]) { vm[T[s]] = H[s]; return; } int in = pv(s), a = H[in]; while (a != -1 && a != s) { in = pv(a); a = H[in]; } vm[T[s]] = in; }
