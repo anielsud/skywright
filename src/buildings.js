@@ -7,6 +7,7 @@
 // rain streaks, splash dirt at the base of walls and moss/soot on roofs.
 import * as THREE from 'three';
 import { FOG, LEAN_U } from './shaders.js';
+import { packK } from './atlasK.js';
 import { cutCells } from './tallAssemble.js'; // (a writer's vertices: any in a cut-out cell)
 import { C, NCELL, NFAC, FAC_DATA, facade, facadeSpec, facadeWords, floodlit, linHex, tierCells, TIER, LY0, LYS, onFacade, leanVar } from './facades.js';
 export { C, facade, facadeSpec, floodlit, linHex, tierCells, TIER, LY0, LYS };
@@ -106,7 +107,7 @@ export function packAtlas(A) {
   const rd = (cv) => cv.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, cv.width, cv.height).data;
   const col = rd(A.map.image), d = rd(A.data.image), W = A.map.image.width, H = A.map.image.height;
   const out = A.packTex?.image.width === W ? A.packTex.image.data : new Uint8Array(W * H * 4), row = W * 4;
-  for (let y = 0; y < H; y++) { const i0 = y * row, o0 = (H - 1 - y) * row; // (rows bottom up: the canvas atlas is uploaded flipped)
+  if (!packK(col, d, W, H, out)) for (let y = 0; y < H; y++) { const i0 = y * row, o0 = (H - 1 - y) * row; // (compiled: atlasK.js; rows bottom up: the canvas atlas is uploaded flipped)
     for (let x = 0; x < row; x += 4) { const i = i0 + x, o = o0 + x;
       out[o] = col[i]; out[o + 1] = col[i + 1]; out[o + 2] = col[i + 2]; out[o + 3] = Math.max(0, Math.min(255, Math.round(127.5 + 0.5 * d[i + 1] - 0.5 * d[i]))); } }
   if (!A.packTex) {

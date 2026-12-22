@@ -17,6 +17,7 @@
 // composed-path sub-textures baked in (a cornice's mouldings, a string course's profile, a shop's awning), read by the pieces
 // that need them through their piece byte: the program is unchanged, one read.
 import { LEAN_VAR } from '../../facades.js';
+import { leanAtlasK } from '../../atlasK.js';
 export const LEAN_N = 112, LEAN_CELLS = 64, LEAN_LAYERS = LEAN_CELLS + LEAN_VAR.length;
 /* (#642 Medium content, the relief at street level) a tier's layer size: Low's 112 (its 128-texel cells' content, read texel for
    texel); above Low every content texel of the tier's cell (Medium 168, High 224), so a window's frame, mullions and sill keep
@@ -135,9 +136,17 @@ const DETAIL = {
 };
 const AWN_C = 0.8, AWN_K = [0.8, 0.78, 0.72], smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 export function leanAtlas(src, w, codes, ncell = LEAN_CELLS, cutA = null, nrm = null) {
-  const { n: N, levels: NLV } = leanSize(w), NL = LEAN_LAYERS, arr = new Uint8Array(N * N * NL * 4), lc = new Float32Array(LEAN_CELLS * 2 * 4);
+  const { n: N, levels: NLV } = leanSize(w), NL = LEAN_LAYERS;
   const sizes = []; for (let l = 1; l < NLV; l++) sizes.push(N >> l);
   const RK = nrm && w / 8 !== 128 ? LEAN_RELIEF : null; /* (the relief's light: above Low only) */
+  { /* (compiled: atlasK.js; below, its JavaScript) */
+    const CP = w / 8, PD = Math.round(CP / 16), KIND = { band: 1, corn: 2, awn: 3 }, rc = [0, 0, 0], layers = Array.from({ length: NL }, (_, L) => { const vr = L < LEAN_CELLS ? null : LEAN_VAR[L - LEAN_CELLS], c = vr ? vr[1] : L, cz = codes[(ncell + c) * 4 + 2] || 0, cut = !vr && !!cutA && LEAN_CUT.has(c); return { kind: vr ? KIND[vr[0]] : 0, c, cz, cut, rooms: !!RK && cz <= 1.5 && !cut }; });
+    const K = leanAtlasK({ src, w, codes, ncell, cutA, nrm: RK ? nrm : null, n: N, sizes, layers, cells: LEAN_CELLS, s2l: S2L, l2s: L2S, cp: CP, pd: PD, rs: (CP - 2 * PD) / N, k: { bandV: LEAN_BAND_V, relief: LEAN_RELIEF, winT: LEAN_WIN_T, rim0: LEAN_RIM0, rim0g: LEAN_RIM0G, rimMin: LEAN_RIM_MIN, edgeA: LEAN_EDGE_A, far: LEAN_ROOM.far } }, (l, M, bl, ar) => {
+      const NN = N * N, win = new Uint8Array(NN); for (let p = 0; p < NN; p++) win[p] = M[p] > 0.01 ? 1 : 0; const at = windowsOf(win, N, Math.ceil(4 * N / LEAN_N), l.c), shop = l.cz > 0.5;
+      for (let p = 0; p < NN; p++) { const q = win[p] && at(p); if (!q) continue; room(q[0], q[1], q[2], shop, rc); for (let j = 0; j < 3; j++) { bl[p * 3 + j] = rc[j]; ar[p * 4 + j] = enc(rc[j]); } } });
+    if (K) return { ...K, n: N, levels: NLV };
+  }
+  const arr = new Uint8Array(N * N * NL * 4), lc = new Float32Array(LEAN_CELLS * 2 * 4);
   const mips = sizes.map((s) => new Uint8Array(s * s * NL * 4));
   const NN = N * N, bl = new Float32Array(NN * 3), wl = new Float32Array(NN * 3), M = new Float32Array(NN), T = new Float32Array(NN), A = new Float32Array(NN), lin = [0, 0, 0];
   const CP = w / 8, PD = Math.round(CP / 16), RS = (CP - 2 * PD) / N;
