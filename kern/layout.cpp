@@ -1,8 +1,9 @@
 // A baked layout chunk from its stored bytes to what's drawn and felt of it, in one call (src/layout/layoutWork.js's job; the JavaScript it
 // follows step for step: src/layout/{format,rules,mesh,cliff,draw,rails,roadRecords}.js, which the bake and the tools run):
 // layoutK.js hands in the numbers and reads the finished arrays back. All in the job's arena.
-// (129 KB, not the 194 of -O3, for a job about 3% longer)
-// optimise: -Os
+// (built for speed but for what runs seldom or little, COLD, made small: some 165 KB; all of it small is 135 for a job about 6% longer)
+// optimise: -O2
+#define COLD __attribute__((minsize, noinline))
 #include "mem.h"
 #include "jsmath.h"
 #include "delaunay.h"

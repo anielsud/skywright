@@ -16,10 +16,10 @@ static Exp eMul(Exp a, Exp b) { double* h = anew<double>(2 * a.n * b.n + 1); int
 static Exp eDiff(double a, double b) { double x, y; twoSum(a, -b, x, y); double* h = anew<double>(2); int n = 0; if (y != 0) h[n++] = y; h[n++] = x; return {h, n}; }
 static inline double top(Exp e) { return e.p[e.n - 1]; } // (the largest part: the sum's sign)
 struct ArenaMark { Slab* s; u32 at, end; ArenaMark() : s(aCur), at(aAt), end(aEnd) {} ~ArenaMark() { if (s) { aCur = s; aAt = at; aEnd = end; } else if (aFirst) aOpen(aFirst); } }; // (what's taken after it given back)
-static __attribute__((noinline)) double orientEx(double ax, double ay, double bx, double by, double cx, double cy) { ArenaMark m; return top(eAdd(eMul(eDiff(ay, cy), eDiff(bx, cx)), eMul(eDiff(ax, cx), eDiff(by, cy)), -1)); }
+static COLD double orientEx(double ax, double ay, double bx, double by, double cx, double cy) { ArenaMark m; return top(eAdd(eMul(eDiff(ay, cy), eDiff(bx, cx)), eMul(eDiff(ax, cx), eDiff(by, cy)), -1)); }
 static inline double orient(double ax, double ay, double bx, double by, double cx, double cy) {
   double l = (ay - cy) * (bx - cx), r = (ax - cx) * (by - cy), d = l - r; if (ab(d) >= (3 + 16 * EPS) * EPS * ab(l + r)) return d; return orientEx(ax, ay, bx, by, cx, cy); }
-static __attribute__((noinline)) double inCircleEx(double ax, double ay, double bx, double by, double cx, double cy, double dx, double dy) {
+static COLD double inCircleEx(double ax, double ay, double bx, double by, double cx, double cy, double dx, double dy) {
   ArenaMark m; Exp A = eDiff(ax, dx), a = eDiff(ay, dy), B = eDiff(bx, dx), b = eDiff(by, dy), C = eDiff(cx, dx), c = eDiff(cy, dy);
   auto part = [](Exp P, Exp p, Exp Q, Exp q, Exp R, Exp r) { return eMul(eAdd(eMul(Q, r), eMul(R, q), -1), eAdd(eMul(P, P), eMul(p, p))); };
   return top(eAdd(eAdd(part(A, a, B, b, C, c), part(B, b, C, c, A, a)), part(C, c, A, a, B, b)));

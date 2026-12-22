@@ -8,8 +8,8 @@ static Soup sTar, sWalk, sTrack;
 
 struct Gore { double x, z, ux, uz, k, len; double* ring; int nr, a; double bx0, bx1, bz0, bz1; };
 static Vec<Gore> gore;
-static bool walk(const Run& r, bool atB, double t, double* o) { double acc = 0; for (int q = 0; q + 1 < r.n; q++) { const int a = atB ? r.n - 1 - q : q, b = atB ? r.n - 2 - q : q + 1; double ax = r.pts[a * 2], az = r.pts[a * 2 + 1], dx = r.pts[b * 2] - ax, dz = r.pts[b * 2 + 1] - az, l = hyp2(dx, dz); if (l < 1e-6) continue; if (acc + l >= t) { double f = (t - acc) / l; o[0] = ax + dx * f; o[1] = az + dz * f; o[2] = dx / l; o[3] = dz / l; return true; } acc += l; } return false; }
-static void gores() {
+static COLD bool walk(const Run& r, bool atB, double t, double* o) { double acc = 0; for (int q = 0; q + 1 < r.n; q++) { const int a = atB ? r.n - 1 - q : q, b = atB ? r.n - 2 - q : q + 1; double ax = r.pts[a * 2], az = r.pts[a * 2 + 1], dx = r.pts[b * 2] - ax, dz = r.pts[b * 2 + 1] - az, l = hyp2(dx, dz); if (l < 1e-6) continue; if (acc + l >= t) { double f = (t - acc) / l; o[0] = ax + dx * f; o[1] = az + dz * f; o[2] = dx / l; o[3] = dz / l; return true; } acc += l; } return false; }
+static COLD void gores() {
   gore = {}; if (!warp) return; const double COS = TRIG[(128 + 25) * 2], MIN = TRIG[(128 + 2) * 2], STEM = TRIG[(128 + 35) * 2]; struct En { int i, next; bool atB; }; Vec<En> all, es; IMap A, S; Vec<i32> heads; A.init(256); S.init(256); Vec<i32> last;
   for (int i = 0; i < nRuns; i++) { const Run& r = runs[i]; if (r.minor || r.off || r.rail || r.n < 2) continue; for (int B = 0; B < 2; B++) { const i64 k = PGrid::key((int)jround(r.pts[B ? r.n * 2 - 2 : 0] * 100), (int)jround(r.pts[B ? r.n * 2 - 1 : 1] * 100)); all.push({i, A.get(k), B != 0}); A.set(k, all.n - 1); if ((r.kind != R_main && r.kind != R_highway) || (B ? r.cutB : r.cutA)) continue; const int h = S.get(k); es.push({i, -1, B != 0}); if (h < 0) { S.set(k, heads.n); heads.push(es.n - 1); last.push(es.n - 1); } else { es[last[h]].next = es.n - 1; last[h] = es.n - 1; } } }
   for (int h = 0; h < heads.n; h++) for (int p = heads[h]; p >= 0; p = es[p].next) for (int q = es[p].next; q >= 0; q = es[q].next) { const En P = es[p], Q = es[q]; if (P.i == Q.i) continue; const Run &a = runs[P.i], &b = runs[Q.i]; double a0[4], b0[4]; if (!walk(a, P.atB, 0, a0) || !walk(b, Q.atB, 0, b0)) continue; const double c = a0[2] * b0[2] + a0[3] * b0[3]; if (c < COS || c > MIN) continue;
@@ -22,7 +22,7 @@ static void gores() {
 struct Mouth { double u, sg, x, z, ux, uz; };
 struct Mouths { Mouth* p; int n; };
 static Mouths* mouthOf; static Vec<Mouth> mv;
-static Mouths& mouths(int ri) { Mouths& M = mouthOf[ri]; if (M.n >= 0) return M; mv.n = 0; const Run& r = runs[ri];
+static COLD Mouths& mouths(int ri) { Mouths& M = mouthOf[ri]; if (M.n >= 0) return M; mv.n = 0; const Run& r = runs[ri];
   for (int s = 0; s + 1 < r.n; s++) { const double ax = r.pts[s * 2], az = r.pts[s * 2 + 1], dx = r.pts[s * 2 + 2] - ax, dz = r.pts[s * 2 + 3] - az, l = hyp2(dx, dz); if (l < 1e-3) continue; const double ux = dx / l, uz = dz / l;
     for (int k = 0; k < nJ; k++) { const Junc& J = JN[k]; if (J.lx) continue; const double fx = ax - J.x, fz = az - J.z; if (ab(fx) > l + J.r || ab(fz) > l + J.r) continue; const double b = fx * ux + fz * uz, D = b * b - (fx * fx + fz * fz - J.r * J.r); if (D <= 0) continue; for (int sg = -1; sg <= 1; sg += 2) { const double t = -b + sg * sq(D); if (t >= 0 && t < l) mv.push({r.s[s] + t, (double)sg, ax + ux * t, az + uz * t, ux, uz}); } } }
   M.n = mv.n; M.p = anew<Mouth>(mv.n + 1); memcpy(M.p, mv.p, mv.n * sizeof(Mouth)); return M; }
@@ -41,7 +41,7 @@ static Vec<Vote> votes; static Vec<MV> mvs;
 static const double T3 = 1.0 / 3;
 static const double SAMPLE[10][3] = {{0.9, 0.05, 0.05}, {0.05, 0.9, 0.05}, {0.05, 0.05, 0.9}, {0.6, 0.2, 0.2}, {0.2, 0.6, 0.2}, {0.2, 0.2, 0.6}, {0.45, 0.45, 0.1}, {0.1, 0.45, 0.45}, {0.45, 0.1, 0.45}, {T3, T3, T3}}, PICK[10][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0.5, 0.5, 0}, {0, 0.5, 0.5}, {0.5, 0, 0.5}, {0.8, 0.1, 0.1}, {0.1, 0.8, 0.1}, {0.1, 0.1, 0.8}, {T3, T3, T3}};
 static void vote(int q, double si, int n) { for (int i = 0; i < votes.n; i++) if (votes[i].q == q) { votes[i].n += n; return; } const Line* L = lineOf(q); if (!L) return; const int ri = segs[q].run; for (int i = 0; i < votes.n; i++) if (votes[i].ri == ri && same(*lineOf(votes[i].q), *L)) { votes[i].n += n; return; } votes.push({ri, n, si, q}); }
-static bool goreAt(const u32* vs, CandL& c) { double x0 = INF, x1 = -INF, z0 = INF, z1 = -INF; for (int e = 0; e < 3; e++) { x0 = lo(x0, X[vs[e]]); x1 = hi(x1, X[vs[e]]); z0 = lo(z0, Z[vs[e]]); z1 = hi(z1, Z[vs[e]]); }
+static COLD bool goreAt(const u32* vs, CandL& c) { double x0 = INF, x1 = -INF, z0 = INF, z1 = -INF; for (int e = 0; e < 3; e++) { x0 = lo(x0, X[vs[e]]); x1 = hi(x1, X[vs[e]]); z0 = lo(z0, Z[vs[e]]); z1 = hi(z1, Z[vs[e]]); }
   for (int i = 0; i < gore.n; i++) { const Gore& w = gore[i]; if (w.bx1 < x0 - 0.5 || w.bx0 > x1 + 0.5 || w.bz1 < z0 - 0.5 || w.bz0 > z1 + 0.5) continue; auto in = [&](double x, double z) { double u = (x - w.x) * w.ux + (z - w.z) * w.uz, v = w.ux * (z - w.z) - w.uz * (x - w.x); return u > -0.3 && u < w.len + 0.3 && ab(v) < w.k * hi(0, u) + 0.3; }; bool hit = false;
     for (int s = 0; s < 10 && !hit; s++) { const double* a = SAMPLE[s]; hit = in(a[0] * X[vs[0]] + a[1] * X[vs[1]] + a[2] * X[vs[2]], a[0] * Z[vs[0]] + a[1] * Z[vs[1]] + a[2] * Z[vs[2]]); } for (int e = 0; e < 3 && !hit; e++) hit = in(X[vs[e]], Z[vs[e]]); for (int e = 0; e < w.nr && !hit; e++) hit = triD(vs, w.ring[e * 2], w.ring[e * 2 + 1]) == 0; if (!hit) continue;
     c.ri = w.a; c.ax = w.x; c.az = w.z; c.dx = w.ux; c.dz = w.uz; c.u0 = 0; c.hw = w.k; c.lane = GORE; c.lo = 0; c.hi = w.len; c.nm = 0; return true; }
@@ -91,7 +91,7 @@ static void walkTri(int q) { const u32* vs = idx + q * 3; const double cx = (X[v
 static void trackTri(int q) { const u32* vs = idx + q * 3; const Near n = nearest((X[vs[0]] + X[vs[1]] + X[vs[2]]) / 3, (Z[vs[0]] + Z[vs[1]] + Z[vs[2]]) / 3, F_track); const bool on = n.q >= 0 && n.d <= 0.5; const double hw = on ? n.r().hw : 1e4; const u32 id = on ? (u32)n.ri() : 0xffffffffu;
   for (int e = 0; e < 3; e++) { const u32 v = vs[e]; float* o = corner(sTrack, v); o[0] = (float)(on ? n.dx() * (Z[v] - n.pz()) - n.dz() * (X[v] - n.px()) : Z[v]); o[1] = (float)(on ? n.u() + (X[v] - n.px()) * n.dx() + (Z[v] - n.pz()) * n.dz() : X[v]); o[2] = (float)((double)(float)hw + 0.5); o[3] = 2; o[4] = (float)(id % 97); o[5] = o[6] = 99; o[7] = o[8] = 0; } }
 // the decks' and tubes' carriageways (each segment with its middle in the chunk)
-static void deckRibs() {
+static COLD void deckRibs() {
   auto onRoad = [](const Run& r) { return (r.off == O_deck || r.off == O_tube) && !r.rail; }; bool any = false; for (int i = 0; i < nRuns && !any; i++) any = onRoad(runs[i]); if (!any) return; const Job& j = job;
   struct Jn { int ri, next; bool deck; double ox, oz; }; Vec<Jn> J; IMap M; M.init(256); auto key = [](double x, double z) { return PGrid::key((int)jround(x * 20), (int)jround(z * 20)); };
   for (int i = 0; i < nRuns; i++) { const Run& r = runs[i]; const bool dk = onRoad(r); if (r.rail || r.n < 2) continue; for (int B = 0; B < 2; B++) { if (!dk && (B ? r.cutB : r.cutA) != O_deck) continue; const int a = B ? r.n - 1 : 0, b = B ? r.n - 2 : 1; double x = r.pts[a * 2], z = r.pts[a * 2 + 1], l = hyp2(x - r.pts[b * 2], z - r.pts[b * 2 + 1]); if (l == 0) l = 1; const i64 k = key(x, z); J.push({i, M.get(k), dk, (x - r.pts[b * 2]) / l, (z - r.pts[b * 2 + 1]) / l}); M.set(k, J.n - 1); } }

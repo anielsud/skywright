@@ -16,7 +16,7 @@ static void putIx(int slot, const u32* I, int n, int nv) { if (nv > 65536) retur
 static double BOX[80][6];
 static void putBox(int slot) { const float* p = (float*)OUT[slot * 2]; const int n = OUT[slot * 2 + 1]; v128_t a = wasm_f32x4_const_splat(__builtin_inff()), b = wasm_f32x4_const_splat(-__builtin_inff()); int i = 0; for (; i + 3 < n; i += 3) { const v128_t v = wasm_v128_load(p + i); a = wasm_f32x4_pmin(a, v); b = wasm_f32x4_pmax(b, v); } float A[4], B[4]; wasm_v128_store(A, a); wasm_v128_store(B, b); double* o = BOX[slot]; for (int q = 0; q < 3; q++) { if (i < n) { const float x = p[i + q]; if (x < A[q]) A[q] = x; if (x > B[q]) B[q] = x; } o[q] = A[q]; o[q + 3] = B[q]; } }
 
-static void decode() {
+static COLD void decode() {
   const Job& j = job; const u8* rk = (u8*)(u32)j.rk; const u16* rn = (u16*)(u32)j.rn; i32* r0 = (i32*)(u32)j.r0; const i16 *rd = (i16*)(u32)j.rd, *rh = (i16*)(u32)j.rh; i32* jx = (i32*)(u32)j.jx; const i16* jg = (i16*)(u32)j.jg; const double* su = (double*)(u32)j.su; const u8* jp = (u8*)(u32)j.jp;
   city = j.city != 0; warp = j.warp != 0; gX0 = j.gx0; gZ0 = j.gz0; gSp = j.gsp; gF = (int)j.gf; WL = j.wl; latI = (int)j.latI; latJ = (int)j.latJ; latNi = (int)j.ni; latNj = (int)j.nj; latG = (float*)(u32)j.G; TRIG = (double*)(u32)j.trig;
   nRuns = (int)j.nRuns; runs = azero<Run>(nRuns + 1); for (int i = 3; i < nRuns * 3; i++) r0[i] += r0[i - 3]; int d = 0, e = 0;
@@ -73,9 +73,9 @@ static bool clOn, clFade; static int clSides; static double clC[8]; static int c
 static double lift(double x, double z) { const Job& j = job; const float* R = (float*)(u32)j.clR; const int n = (int)j.cln; double fi = (x - j.clx) / j.clf - j.clI, fj = (z - j.clz) / j.clf - j.clJ; int a = (int)clampd(fl(fi), 0, n - 2), b = (int)clampd(fl(fj), 0, n - 2); double u = fi - a, v = fj - b; const float *p = R + b * n + a, *q = p + n;
   double h = (p[0] * (1 - u) + p[1] * u) * (1 - v) + (q[0] * (1 - u) + q[1] * u) * v; if (h == 0 || !clFade) return h;
   double d = INF; const double S = j.size; if (clSides & 1) d = lo(d, x - j.x0); if (clSides & 2) d = lo(d, j.x0 + S - x); if (clSides & 4) d = lo(d, z - j.z0); if (clSides & 8) d = lo(d, j.z0 + S - z); for (int k = 0; k < clNC; k++) d = lo(d, hyp2(x - clC[k * 2], z - clC[k * 2 + 1])); return h * (d >= 40 ? 1 : d <= 0 ? 0 : smp(d / 40)); }
-static void cliffSet() { const Job& j = job; clOn = j.cl != 0; if (!clOn) return; clSides = (j.eW ? 1 : 0) | (j.eE ? 2 : 0) | (j.eS ? 4 : 0) | (j.eN ? 8 : 0); clNC = 0; if (j.hasC) { const double* c = &j.c0; for (int k = 0; k < 4; k++) if (c[k] == c[k]) { clC[clNC * 2] = j.x0 + (k & 1 ? j.size : 0); clC[clNC * 2 + 1] = j.z0 + (k & 2 ? j.size : 0); clNC++; } } clFade = clSides || clNC; }
+static COLD void cliffSet() { const Job& j = job; clOn = j.cl != 0; if (!clOn) return; clSides = (j.eW ? 1 : 0) | (j.eE ? 2 : 0) | (j.eS ? 4 : 0) | (j.eN ? 8 : 0); clNC = 0; if (j.hasC) { const double* c = &j.c0; for (int k = 0; k < 4; k++) if (c[k] == c[k]) { clC[clNC * 2] = j.x0 + (k & 1 ? j.size : 0); clC[clNC * 2 + 1] = j.z0 + (k & 2 ? j.size : 0); clNC++; } } clFade = clSides || clNC; }
 // (put on the end of PX, PZ, no regions; edges: clear of the outlines' too)
-static int cliffPoints(bool edges) {
+static COLD int cliffPoints(bool edges) {
   const Job& j = job; const double f = j.clf, tol = j.clTol; const int I0 = (int)j.clI, J0 = (int)j.clJ, n = (int)j.cln, smin = (int)j.clMin; PGrid gr; gr.init(PX.n * 2); for (int i = 0; i < PX.n; i++) gr.add(PX[i], PZ[i]);
   IMap sm; Vec<i32> sn, se; if (edges) { sm.init(nE + 16); for (int e = 0; e < nE; e++) { i64 k = PGrid::key(cel(((double)PX[E3[e * 3]] + PX[E3[e * 3 + 1]]) / 2, 400), cel(((double)PZ[E3[e * 3]] + PZ[E3[e * 3 + 1]]) / 2, 400)); sn.push(sm.get(k)); sm.set(k, se.n); se.push(e); } }
   auto nearEdge = [&](double x, double z) { if (!edges) return false; const int a = cel(x, 400), b = cel(z, 400); for (int i = -3; i <= 3; i++) for (int k = -3; k <= 3; k++) for (int q = sm.get(PGrid::key(a + i, b + k)); q >= 0; q = sn[q]) if (cmSeg(x, z, E3[se[q] * 3], E3[se[q] * 3 + 1]) < 200) return true; return false; };
@@ -94,7 +94,7 @@ static void normals(bool lifted) { memset(nrm, 0, N * 12);
   for (int k = 0; k < N; k++) { float* o = nrm + k * 3; double l = hyp3(o[0], o[1], o[2]); if (l == 0) l = 1; o[0] = (float)(o[0] / l); o[1] = (float)(o[1] / l); o[2] = (float)(o[2] / l); } }
 
 // the points (cm) and what they're in; false: this chunk's to be worked out by the JavaScript
-static bool points() {
+static COLD bool points() {
   const Job& j = job; const bool fine = j.fine != 0; PX = {}; PZ = {}; kinds = {}; nE = nE0 = 0; kerbSet = 0; gutter = 0; byPt = {}; stAdded = 0;
   if (j.nP) { const int n = (int)j.nP; PX.need(n + 4096); PZ.need(n + 4096); kinds.need(n + 4096); PX.n = PZ.n = kinds.n = n; memcpy(PX.p, (void*)(u32)j.PX, n * 4); memcpy(PZ.p, (void*)(u32)j.PZ, n * 4); memcpy(kinds.p, (void*)(u32)j.kinds, n * 4); nE = (int)j.nE; nE0 = (int)j.nE0; E3 = (i32*)(u32)j.E; if (clOn && j.clMin) stAdded = cliffPoints(true); }
   else { if (fine && nRuns) return false; byPt.init(4096); const u16* eg = (u16*)(u32)j.eg; const double* ne = &j.ne0;
@@ -149,7 +149,7 @@ static bool mesh() {
   if (more) { stAdded = cliffPoints(false); if (stAdded) { again = true; N = PX.n; double *x = anew<double>(N), *z = anew<double>(N), *y = anew<double>(N), *p = anew<double>(N); for (int k = 0; k < N; k++) { x[k] = PX[k] / 100.0; z[k] = PZ[k] / 100.0; p[k] = y[k] = k < n0 ? (double)(float)Y[k] : g(x[k], z[k]); } X = x; Z = z; Y = y; PY = p; } }
   if (!triangulate(again)) return false; pos = anew<float>(N * 3 + 3); phys = anew<float>(N + 1); nrm = anew<float>(N * 3 + 3); nat = anew<float>(N + 1);
   for (int k = 0; k < N; k++) { pos[k * 3] = (float)X[k]; pos[k * 3 + 1] = (float)Y[k]; pos[k * 3 + 2] = (float)Z[k]; phys[k] = (float)PY[k]; nat[k] = (float)g(X[k], Z[k]); } normals(false); return true; }
-static void cliffLift() { if (!clOn) return; bool any = false; for (int k = 0; k < N; k++) { const double h = lift(pos[k * 3], pos[k * 3 + 2]); if (h == 0) continue; any = true; pos[k * 3 + 1] = (float)(pos[k * 3 + 1] + h); phys[k] = (float)(phys[k] + h); nat[k] = (float)(nat[k] + h); }
+static COLD void cliffLift() { if (!clOn) return; bool any = false; for (int k = 0; k < N; k++) { const double h = lift(pos[k * 3], pos[k * 3 + 2]); if (h == 0) continue; any = true; pos[k * 3 + 1] = (float)(pos[k * 3 + 1] + h); phys[k] = (float)(phys[k] + h); nat[k] = (float)(nat[k] + h); }
   if (!any && !(job.fine == 0 && stAdded)) return; float* n = anew<float>(N * 3 + 3); nrm = n; normals(true); }
 
 // the physics: a grid of 4 m cells listing the triangles over each (physIndex), and the height on one (physAt)

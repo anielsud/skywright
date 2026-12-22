@@ -106,7 +106,7 @@ static double streetH(double x, double z, double h, bool lx) {
 static bool lxNear(double x, double z) { if (anyLx) for (int q = 0; q < nJ; q++) if (JN[q].lx && hyp2(JN[q].x - x, JN[q].z - z) < JN[q].r + JBLEND + 2) return true; return false; }
 static bool railNear(double x, double z) { if (!hasRail) return false; const i32 *p, *e; if (idxC.of(x, z, p, e)) for (; p < e; p++) { const Seg& s = segs[*p]; if (!runs[s.run].rail) continue; double t = segT(s.ax, s.az, s.dx, s.dz, s.L2, x, z); if (hyp2(x - s.ax - s.dx * t, z - s.az - s.dz * t) < s.hw + RAIL_KEEP) return true; } return false; }
 static bool nearMouth(double x, double z) { for (int k = 0; k < nPT; k++) if (hyp2(x - PT[k].x, z - PT[k].z) < PT[k].W + PORTAL_CLEAR) return true; return false; }
-static bool behind(const Run& r, bool atB, double x, double z) { double ex = r.pts[atB ? r.n * 2 - 2 : 0], ez = r.pts[atB ? r.n * 2 - 1 : 1]; for (int k = 0; k < nPT; k++) { const Portal& p = PT[k]; if (ab(p.x - ex) < 0.05 && ab(p.z - ez) < 0.05) { double u, v; portalUV(p, x, z, u, v); if (u > 0.05) return true; } } return false; }
+static COLD bool behind(const Run& r, bool atB, double x, double z) { double ex = r.pts[atB ? r.n * 2 - 2 : 0], ez = r.pts[atB ? r.n * 2 - 1 : 1]; for (int k = 0; k < nPT; k++) { const Portal& p = PT[k]; if (ab(p.x - ex) < 0.05 && ab(p.z - ez) < 0.05) { double u, v; portalUV(p, x, z, u, v); if (u > 0.05) return true; } } return false; }
 static inline bool pastCut(const Run& r, int s, double t, int kind) { return (t < 0 && s == 0 && r.cutA && (!kind || r.cutA == kind)) || (t > 1 && s == r.n - 2 && r.cutB && (!kind || r.cutB == kind)); }
 
 struct Cand { double d, h, side, dx, dz; };
@@ -128,7 +128,7 @@ static bool blended(double x, double z, bool rail, double& y) { double dm; if (b
 
 static double nearestOn(const Run& r, double x, double z) { double b = INF, y = 0; const Seg* s = segs + r.seg; for (int q = 0; q + 1 < r.n; q++, s++) { double t = segT(s->ax, s->az, s->dx, s->dz, s->L2, x, z), ex = x - s->ax - s->dx * t, ez = z - s->az - s->dz * t; if (past(ex, ez, b)) continue; double d = hyp2(ex, ez); if (d < b) { b = d; y = s->h0 + s->dh * t; } } return y; }
 static Vec<double> hc;
-static double hold(double x, double z, double y) { double W = 0, vm = INF; hc.n = 0;
+static COLD double hold(double x, double z, double y) { double W = 0, vm = INF; hc.n = 0;
   for (int k = 0; k < cuts.n; k++) { const Cut& c = cuts[k]; double u = (c.x - x) * c.dx + (c.z - z) * c.dz; if (u < -0.01 || u > HOLD) continue; double v = ab((z - c.z) * c.dx - (x - c.x) * c.dz); const double hw = runs[c.r].hw; if (v > hw + c.side) continue; double w = (1 - sstep(u / HOLD)) * (1 - sstep((v - hw) / c.side)); if (w <= 0) continue; W = hi(W, w); hc.push(k); hc.push(v); if (v < vm) vm = v; }
   if (!(W > 0)) return y; double sk = 0, sy = 0; for (int q = 0; q < hc.n; q += 2) { double e = (hc[q + 1] - vm) / HOLD_V; e = -(e * e); double k = e < -30 ? 0 : jexp(e); if (k < 1e-9) continue; sk += k; sy += k * nearestOn(runs[cuts[(int)hc[q]].r], x, z); }
   return y + (sy / sk - y) * W; }
@@ -148,7 +148,7 @@ static inline double drawn(double x, double z, int k) { return base(x, z, k) + (
 // ---- the ground off the roads
 static double shore(double y, double gz) { return gz < WL ? gz : hi(WL, y > gz ? lo(y, gz + SHORE_K * (gz - WL)) : y); }
 static double slopeAt(double x, double z) { return hyp2(g(x + 2, z) - g(x - 2, z), g(x, z + 2) - g(x, z - 2)) / 4; }
-static const Portal* portalFor(const Run& r, double x, double z) { const Portal* b = 0; double bd = INF; for (int B = 0; B < 2; B++) { if ((B ? r.cutB : r.cutA) != O_tube) continue; double ex = r.pts[B ? r.n * 2 - 2 : 0], ez = r.pts[B ? r.n * 2 - 1 : 1], d = hyp2(x - ex, z - ez); if (d >= bd) continue; for (int k = 0; k < nPT; k++) if (PT[k].rail == r.rail && hyp2(PT[k].x - ex, PT[k].z - ez) < 0.6) { b = PT + k; bd = d; break; } } return b; }
+static COLD const Portal* portalFor(const Run& r, double x, double z) { const Portal* b = 0; double bd = INF; for (int B = 0; B < 2; B++) { if ((B ? r.cutB : r.cutA) != O_tube) continue; double ex = r.pts[B ? r.n * 2 - 2 : 0], ez = r.pts[B ? r.n * 2 - 1 : 1], d = hyp2(x - ex, z - ez); if (d >= bd) continue; for (int k = 0; k < nPT; k++) if (PT[k].rail == r.rail && hyp2(PT[k].x - ex, PT[k].z - ez) < 0.6) { b = PT + k; bd = d; break; } } return b; }
 struct Bank { int r; double d, h, px, pz, lo, hi, y; };
 static Vec<Bank> per; static i32* perAt; static i32 perN;
 static double banks(double x, double z, double gz, bool railOnly, double y0) {
@@ -171,18 +171,18 @@ static bool lot(double x, double z, double& y, double& dd) {
   if (!two2.n) return false; int a = 0, b = -1; for (int k = 1; k < two2.n; k++) if (two2[k].d < two2[a].d) a = k; for (int k = 0; k < two2.n; k++) if (k != a && (b < 0 || two2[k].d < two2[b].d)) b = k;
   double s = 0, ws = 0; for (int i = 0; i < 2; i++) { const int k = i ? b : a; if (k < 0 || (i && !(two2[k].d <= LOT_PAIR))) continue; double w = 1 / hi(0.5, two2[k].d); s += (streetH(x, z, two2[k].h, false) + KERB) * w; ws += w; }
   y = s / ws; dd = two2[a].d; return true; }
-static double hwLot(double x, double z, double y) {
+static COLD double hwLot(double x, double z, double y) {
   Near n = nearest(x, z, F_express); if (n.q < 0) return y; const Run& r = n.r(); double e = n.d - r.verge; if (e < 0 || e > LOT_REACH) return y; const double px = n.px(), pz = n.pz(), h = n.h();
   if (r.cutA || r.cutB) { if (portalDist(r, px, pz) < APPROACH_WALL) return y; for (int k = 0; k < cuts.n; k++) if (cuts[k].r == n.ri() && hyp2(cuts[k].x - px, cuts[k].z - pz) < HOLD + DECK_END) return y; }
   double dl = hyp2(x - px, z - pz); if (dl == 0) dl = 1; double ux = (x - px) / dl, uz = (z - pz) / dl, o = r.hw + r.verge + 0.3, ge = g(px + ux * o, pz + uz * o); if (!(ab(ge - h) <= LOT_AGREE && ab(g(x, z) - h) <= LOT_AGREE + LOT_SLOPE * e)) return y;
   double B = lo(LOT_REACH, hi(LOT_MIN, ab(y - h) / LOT_SLOPE)); return e >= B ? y : h + (y - h) * sstep(e / B); }
 static double ground0(double x, double z) { double gz = g(x, z), y, d; if (city && lot(x, z, y, d) && d <= CITY_REACH) { if (warp) y = hwLot(x, z, y); return hasRail ? banks(x, z, gz, true, y) : y; } return banks(x, z, gz, false, gz); }
-static double offClamp(double x, double z, double y) { const i32 *p, *e; if (!offC.of(x, z, p, e)) return y;
+static COLD double offClamp(double x, double z, double y) { const i32 *p, *e; if (!offC.of(x, z, p, e)) return y;
   for (; p < e; p++) { const Seg& s = segs[*p]; const Run& r = runs[s.run]; double t0 = ((x - s.ax) * s.dx + (z - s.az) * s.dz) / s.L2; if ((t0 < 0 && s.s == 0) || (t0 > 1 && s.s == r.n - 2)) continue; double t = clampd(t0, 0, 1), d = hyp2(x - s.ax - s.dx * t, z - s.az - s.dz * t), hy = s.h0 + s.dh * t;
     if (r.off == O_deck) { double q = d - r.hw - DECK_SIDE - 0.05; if (q <= 0) y = lo(y, hy - DECK_DEPTH - UNDER); else if (q <= DECK_CUT) y = lo(y, hi(hy - DECK_DEPTH - UNDER + CUT * q, lo(y, WL + DECK_DRY))); }
     else { double q = d - r.hw - TUBE_SIDE - 0.5, gn = g(x, z); if (gn < WL) { if (q <= 0) y = hi(y, lo(hy + TUBE_H + OVER, gn + SLAB_MAX)); } else if (q <= FM * FILL_SLOPE) y = hi(y, lo(hy + TUBE_H + FILL_OVER, gn + FM) - hi(0, q) / FILL_SLOPE); } }
   return y; }
-static double portalFill(double x, double z, double y) { for (int k = 0; k < nPT; k++) { const Portal& p = PT[k]; double u, v; portalUV(p, x, z, u, v); double av = ab(v); if (u > FILL_NEAR + FM * FILL_SLOPE + 1 || av > p.W + FM * FILL_SLOPE + 1) continue; double gn = g(x, z); if (gn < WL) continue; double tG = lo(p.topG, portalTopAt(p, v));
+static COLD double portalFill(double x, double z, double y) { for (int k = 0; k < nPT; k++) { const Portal& p = PT[k]; double u, v; portalUV(p, x, z, u, v); double av = ab(v); if (u > FILL_NEAR + FM * FILL_SLOPE + 1 || av > p.W + FM * FILL_SLOPE + 1) continue; double gn = g(x, z); if (gn < WL) continue; double tG = lo(p.topG, portalTopAt(p, v));
     if (u >= PORTAL_T / 2 - (warp ? 0.05 : 0)) { double e = hi(hi(0, av - p.W), u - FILL_NEAR); y = hi(y, lo(p.y + tG, gn + FM) - e / FILL_SLOPE); } else if (u < -PORTAL_T / 2 && av > p.W && u > -tG / WING_SLOPE) y = hi(y, p.y + tG + u * WING_SLOPE - (av - p.W) / FILL_SLOPE); }
   return y; }
 static double portalClamp(double x, double z, double y) { for (int k = 0; k < nPT; k++) { const Portal& p = PT[k]; double u, v; portalUV(p, x, z, u, v); if (u >= -0.05 && u <= PORTAL_T / 2 + 0.05 && ab(v) <= p.W + 0.05) { y = lo(y, p.y + (u < PORTAL_T / 4 && ab(v) <= p.hwT + 0.05 ? TUBE_H - 0.1 : portalTopAt(p, v) - 0.3)); if (p.rail) y = hi(y, p.y - (ab(v) <= p.hwT + 0.05 ? SILL : PORTAL_FOOT) + 0.1); } } return y; }
@@ -193,7 +193,7 @@ static bool overBed(double x, double z) {
   if (anyLx) for (int q = 0; q < nJ; q++) if (JN[q].lx && hyp2(x - JN[q].x, z - JN[q].z) < JN[q].r) return true;
   for (int k = 0; k < nSobE; k++) { const End& c = sobE[k]; double u = (c.x - x) * c.dx + (c.z - z) * c.dz; if (u > -0.01 && u < HOLD && ab((z - c.z) * c.dx - (x - c.x) * c.dz) < c.w) return true; }
   for (int k = 0; k < nSobS; k++) { const Seg& s = segs[(int)sobS[k]]; double t = segT(s.ax, s.az, s.dx, s.dz, s.L2, x, z); if (hyp2(x - s.ax - s.dx * t, z - s.az - s.dz * t) < s.hw) return true; } return false; }
-static int region(double x, double z) {
+static COLD int region(double x, double z) {
   for (int k = 0; k < nPT; k++) { double u, v; portalUV(PT[k], x, z, u, v); if (u >= -0.005 && u <= PORTAL_T / 2 + 0.005 && ab(v) <= PT[k].W + 0.005) return K_lip; }
   const i32 *p, *e; if (!idxC.of(x, z, p, e)) return K_ground; int best = K_ground, rank = 99; bool hasB = false; static const u8 RK[] = {99, 99, 0, 99, 2, 6, 4, 5, 3, 99, 1};
   for (; p < e; p++) { const Seg& s = segs[*p]; const Run& r = runs[s.run]; double t0 = ((x - s.ax) * s.dx + (z - s.az) * s.dz) / s.L2; if (pastCut(r, s.s, t0, 0)) continue;
@@ -205,11 +205,11 @@ static int region(double x, double z) {
   return best == K_tarmac && hasB && !overBed(x, z) ? K_ballast : best; }
 
 // ---- set up: the portals (portalsOf), the grids, the ends
-static void bends(Run& r) { if (r.bend) return; const int m = r.n - 1; double *D = anew<double>(m * 2 + 2), *B = r.bend = azero<double>(m * 4 + 4); u8* ok = azero<u8>(m + 1);
+static COLD void bends(Run& r) { if (r.bend) return; const int m = r.n - 1; double *D = anew<double>(m * 2 + 2), *B = r.bend = azero<double>(m * 4 + 4); u8* ok = azero<u8>(m + 1);
   for (int s = 0; s < m; s++) { double dx = r.pts[s * 2 + 2] - r.pts[s * 2], dz = r.pts[s * 2 + 3] - r.pts[s * 2 + 1], l = hyp2(dx, dz); if (l < 1e-3) continue; ok[s] = 1; D[s * 2] = dx / l; D[s * 2 + 1] = dz / l; }
   auto mid = [](const double* a, const double* b, double* o) { double x = a[0] + b[0], z = a[1] + b[1], l = hyp2(x, z); if (l < 1e-3) { o[0] = b[0]; o[1] = b[1]; } else { o[0] = x / l; o[1] = z / l; } };
   for (int s = 0; s < m; s++) { if (!ok[s]) continue; const double* d = D + s * 2; int p = s - 1, q = s + 1; while (p >= 0 && !ok[p]) p--; while (q < m && !ok[q]) q++; if (p >= 0) mid(D + p * 2, d, B + s * 4); else { B[s * 4] = d[0]; B[s * 4 + 1] = d[1]; } if (q < m) mid(d, D + q * 2, B + s * 4 + 2); else { B[s * 4 + 2] = d[0]; B[s * 4 + 3] = d[1]; } } }
-static void portals() {
+static COLD void portals() {
   Vec<Portal> O; int nt = 0; i32* tubes = anew<i32>(nRuns + 1); for (int i = 0; i < nRuns; i++) if (runs[i].off == O_tube) tubes[nt++] = i;
   auto turn = [](Portal& p, double ux, double uz) { p.dx = ux; p.dz = uz; p.hx = -uz * p.c + ux * p.s; p.hz = ux * p.c + uz * p.s; };
   for (int i = 0; i < nRuns; i++) for (int B = 0; B < 2; B++) { const Run& r = runs[i]; if ((B ? r.cutB : r.cutA) != O_tube || r.ns < 2) continue; const double* S = r.shape; const int a = B ? r.ns - 1 : 0, b = B ? r.ns - 2 : 1; const double x = S[a * 2], z = S[a * 2 + 1], px = S[b * 2], pz = S[b * 2 + 1]; double nx = px, nz = pz, th = r.hw;
@@ -234,7 +234,7 @@ static void portals() {
   for (int i = 0; i < nPT; i++) for (int j = 0; j < nPT; j++) { Portal &p = PT[i], &q = PT[j]; if (i == j || q.rail != p.rail || !(p.dx * q.dx + p.dz * q.dz > 0.95) || !(hyp2(q.x - p.x, q.z - p.z) < p.W + q.W + 0.5)) continue; double tp = hi(p.y + p.top, q.y + q.top); p.top = p.tA = p.tB = tp - p.y; q.top = q.tA = q.tB = tp - q.y; }
 }
 static double runHAt(const Run& r, double x, double z) { double b = INF, h = r.h[0]; for (int q = 0; q + 1 < r.n; q++) { const Seg& s = segs[r.seg + q]; double t = segT(s.ax, s.az, s.dx, s.dz, s.L2, x, z), d = hyp2(x - s.ax - s.dx * t, z - s.az - s.dz * t); if (d < b) { b = d; h = s.h0 + s.dh * t; } } return h; }
-static void deckEnds() {
+static COLD void deckEnds() {
   Vec<DEnd> E; for (int i = 0; i < nRuns; i++) { const Run& r = runs[i]; if (r.off || r.rail || r.n < 2) continue; for (int B = 0; B < 2; B++) { if ((B ? r.cutB : r.cutA) != O_deck) continue; const int a = B ? r.n - 1 : 0, b = B ? r.n - 2 : 1; double x = r.pts[a * 2], z = r.pts[a * 2 + 1], dx = x - r.pts[b * 2], dz = z - r.pts[b * 2 + 1], l = hyp2(dx, dz); if (l == 0) l = 1;
       const Run* dk = 0; for (int k = 0; k < nRuns && !dk; k++) { const Run& t = runs[k]; if (t.off != O_deck || t.n < 2) continue; const int m = t.n * 2; if ((ab(t.pts[0] - x) < 0.02 && ab(t.pts[1] - z) < 0.02) || (ab(t.pts[m - 2] - x) < 0.02 && ab(t.pts[m - 1] - z) < 0.02)) dk = &t; }
       double len = DECK_END; if (dk) { len = 0; for (int q = 1; q < dk->n; q++) len += hyp2(dk->pts[q * 2] - dk->pts[q * 2 - 2], dk->pts[q * 2 + 1] - dk->pts[q * 2 - 1]); } E.push({i, x, z, dx / l, dz / l, r.h[a], (dk ? dk->hw : r.hw) + DECK_SIDE, lo(DECK_END, len)}); } }
@@ -243,7 +243,7 @@ static void deckEnds() {
     for (int k = 0; k < E.n; k++) { const DEnd& e = E[k]; if (e.r == i) continue; const double R = reach + e.D + e.W; if (e.x < x0 - R || e.x > x1 + R || e.z < z0 - R || e.z > z1 + R || ab(runHAt(r, e.x, e.z) - e.y) >= DECK_END_DY) continue;
       bool own = false; for (int q = 0; q < E.n && !own; q++) if (E[q].r == i) { double a = (E[q].x - e.x) * e.ux + (E[q].z - e.z) * e.uz, v = (E[q].z - e.z) * e.ux - (E[q].x - e.x) * e.uz; own = a > -0.5 && a < e.D + 0.5 && ab(v) < e.W + 0.5; } if (own) continue;
       if (!r.cut) { r.cut = anew<Vec<DEnd>>(1); *r.cut = Vec<DEnd>(); } r.cut->push(e); } } }
-static void overBeds() {
+static COLD void overBeds() {
   Vec<End> E; for (int i = 0; i < nRuns; i++) { const Run& r = runs[i]; if (r.off || r.minor || r.n < 2) continue; for (int B = 0; B < 2; B++) if (B ? r.cutB : r.cutA) { const int a = B ? r.n - 1 : 0, b = B ? r.n - 2 : 1; double dx = r.pts[a * 2] - r.pts[b * 2], dz = r.pts[a * 2 + 1] - r.pts[b * 2 + 1], l = hyp2(dx, dz); if (l == 0) l = 1; E.push({r.pts[a * 2], r.pts[a * 2 + 1], dx / l, dz / l, r.hw + 1}); } } sobE = E.p; nSobE = E.n;
   Vec<double> S; Vec<i32> rl; for (int q = 0; q < nSegs; q++) if (runs[segs[q].run].rail && !runs[segs[q].run].off) rl.push(q);
   if (rl.n) for (int q = 0; q < nSegs; q++) { const Seg& a = segs[q]; const Run& r = runs[a.run]; if (r.off || r.rail || r.minor) continue; const double *A = r.pts + a.s * 2, ha = r.h[a.s], hb = r.h[a.s + 1]; bool in = false;
