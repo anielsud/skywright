@@ -138,7 +138,6 @@ export class StuntParks {
   // where a car starts: 'evel' at the canyon jump's run-up (where there is one), anything else at the park's arch
   startFor(start) { return (start === 'evel' && this.evel?.start) || this.park.start; }
   // (collision: each site's CollisionMesh is in World.surfs, which the flight model's wheel rays and hull points query)
-  topAt(x, z) { let t = -Infinity; for (const s of this.sites) t = Math.max(t, s.topAt(x, z)); return t; }
   bare(x, z) { for (const s of this.sites) if (s.bare(x, z)) return true; return false; }
   update(dt, world, cam) {
     const night = world.night || (world.W?.dark ?? 0) > 0.55;

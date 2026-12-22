@@ -50,7 +50,7 @@ const MINOR_MIN = { nyc: { ped: 1000, service: 2000, plazas: 50 }, lauterbrunnen
 // surface and its carriageway, pavement and track ribbons (meshes for a raycaster, made once per chunk); null outside
 // the layout's chunks (today's roads draw there)
 async function layoutMeshes(w, x, z) {
-  const L = w.layout; if (!L?.on || !L.ground(x, z)) return null;
+  const L = w.layout; if (!L?.on || !(L.heightAt(x, z) > -Infinity)) return null;
   const c = L.active.get(Math.floor(x / L.size) + ',' + Math.floor(z / L.size)); if (!c?.m.fine) return null;
   if (!c.testMeshes) {
     const THREE = await import('three'), { drawBuffers } = await import('../../src/layout/draw.js'), d = drawBuffers(c.m.fine), mat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), out = [];

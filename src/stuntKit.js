@@ -144,7 +144,6 @@ export class Site {
   local(x, z) { const dx = x - this.O.x, dz = z - this.O.z; return [dx * this.cs - dz * this.sn, dx * this.sn + dz * this.cs]; }
   // a heading (the flight model's: 0 = -z, -pi/2 = +x) of the park frame's +x (dir 1) or -x (dir -1)
   heading(dir = 1) { return this.yaw + (dir > 0 ? -Math.PI / 2 : Math.PI / 2); }
-  topAt(x, z) { return this.cm.topAt(x, z); }
 
   // ---- primitives (park frame; coll: [type, depth] adds the triangles to the collision mesh) ----
   tri(geo, a, b, c, color, coll, na, nb, nc) {
