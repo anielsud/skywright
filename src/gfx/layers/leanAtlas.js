@@ -199,11 +199,10 @@ export function leanAtlas(src, w, codes, ncell = LEAN_CELLS, cutA = null, nrm = 
         for (let y = ya; y < yb; y++) for (let x = xa; x < xb; x++) {
           const p = y * N + x, m = M[p]; cn++; sm += m; sa += A[p];
           if (m <= 0.01) { st += T[p]; sw++; for (let j = 0; j < 3; j++) ww[j] += wl[p * 3 + j]; }
-          const wk = RK && m > 0.01 && !glass && !selfLit ? rf : 1; /* (above Low: a room's texel by the level, LEAN_ROOM far) */
-          for (let j = 0; j < 3; j++) b[j] += bl[p * 3 + j] * wk;
-          if (RK && m > 0.01) { nw++; for (let j = 0; j < 3; j++) bw[j] += bl[p * 3 + j] * wk; } /* (above Low: the rooms' texels, LEAN_ROOM) */
+                    if (m <= 0.01) for (let j = 0; j < 3; j++) b[j] += bl[p * 3 + j]; else for (let j = 0; j < 3; j++) bw[j] += bl[p * 3 + j]; /* (the walls' and the windows' sums apart) */
+          if (RK && m > 0.01) nw++; /* (above Low: the rooms' texels, LEAN_ROOM) */
         }
-        const o = ((L * s + Y) * s + X) * 4, W = sm / cn;
+        const o = ((L * s + Y) * s + X) * 4, W = sm / cn, wk = RK && !glass && !selfLit ? rf : 1; for (let j = 0; j < 3; j++) { bw[j] *= wk; b[j] += bw[j]; } /* (above Low: a room's texel by the level, LEAN_ROOM far) */
         if (last || selfLit || cut) { for (let j = 0; j < 3; j++) out[o + j] = enc(b[j] / cn); out[o + 3] = Math.round(255 * sa / cn); continue; }
         if (W >= (glass ? 0.5 : LEAN_WIN_T) || !sw) { const l = glass ? 0.09 : 0.015; if (nw && !glass) for (let j = 0; j < 3; j++) out[o + j] = enc(bw[j] / nw); else out[o] = out[o + 1] = out[o + 2] = enc(l); out[o + 3] = 0; cls[Y * s + X] = 1; }
         else { for (let j = 0; j < 3; j++) out[o + j] = enc(ww[j] / sw); out[o + 3] = 128 + Math.round(127 * (st / sw)); }

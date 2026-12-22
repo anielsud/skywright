@@ -49,16 +49,62 @@ static void earLinked(Nd* ear, Vec<u32>& tr, const EarB& B, int pass) {
     else { Nd* a = ear; do { for (Nd* b = a->next->next; b != a->prev; b = b->next) if (a->i != b->i && validDiag(a, b)) { Nd* c = splitPoly(a, b); a = filterPts(a, a->next); c = filterPts(c, c->next); earLinked(a, tr, B, 0); earLinked(c, tr, B, 0); return; } a = a->next; } while (a != ear); }
     break; }
 }
-static Nd* holeBridge(Nd* h, Nd* outer) {
-  Nd *p = outer, *m = 0; double qx = -INF, hx = h->x, hy = h->y; do { if (hy <= p->y && hy >= p->next->y && p->next->y != p->y) { double x = p->x + (hy - p->y) * (p->next->x - p->x) / (p->next->y - p->y); if (x <= hx && x > qx) { qx = x; m = p->x < p->next->x ? p : p->next; if (x == hx) return m; } } p = p->next; } while (p != outer);
-  if (!m) return 0; Nd* stop = m; double mx = m->x, my = m->y, tm = INF; p = m;
-  do { if (hx >= p->x && p->x >= mx && hx != p->x && inTri(hy < my ? hx : qx, hy, mx, my, hy < my ? qx : hx, hy, p->x, p->y)) { double t = ab(hy - p->y) / (hx - p->x); if (locIn(p, h) && (t < tm || (t == tm && (p->x > m->x || (p->x == m->x && ar3(m->prev, m, p->prev) < 0 && ar3(p->next, m, m->next) < 0))))) { m = p; tm = t; } } p = p->next; } while (p != stop);
-  return m;
-}
+// The outline with the holes joined into it, as arrays in its order (a list's nodes, looked at a hole at a time all the way round,
+// were most of a lake's time): what earcut's findHoleBridge, splitPolygon and filterPoints do to it, in their order. F: 1 a hole of
+// one point (kept), 2 to be looked at again (what the last join touched: the rest was found good since it last changed)
+struct Joined {
+  double *X, *Y; int* I; unsigned char* F; int n = 0, left = 0;
+  void room(int c) { c += 8; X = mk<double>(T, c); Y = mk<double>(T, c); I = mk<int>(T, c); F = mk<unsigned char>(T, c); }
+  void put(int k, int i, double x, double y, int st) { X[k] = x; Y[k] = y; I[k] = i; F[k] = st | 2; left++; }
+  void ends() { X[n] = X[0]; Y[n] = Y[0]; }
+  int nx(int k) const { return k + 1 < n ? k + 1 : 0; }
+  int pv(int k) const { return k ? k - 1 : n - 1; }
+  double ar(int p, int q, int r) const { return (Y[q] - Y[p]) * (X[r] - X[q]) - (X[q] - X[p]) * (Y[r] - Y[q]); }
+  double arh(int p, int q, double x, double y) const { return (Y[q] - Y[p]) * (x - X[q]) - (X[q] - X[p]) * (y - Y[q]); } // (p, q, the point)
+  double ahr(int p, double x, double y, int r) const { return (y - Y[p]) * (X[r] - x) - (x - X[p]) * (Y[r] - y); } // (p, the point, r)
+  bool locIn(int a, double x, double y) const { const int p = pv(a), q = nx(a); return ar(p, a, q) < 0 ? ahr(a, x, y, q) >= 0 && arh(a, p, x, y) >= 0 : ahr(a, x, y, p) < 0 || arh(a, q, x, y) < 0; }
+  void shift(int from, int to) { const int c = n - from; mv(X + to, X + from, c * 8); mv(Y + to, Y + from, c * 8); mv(I + to, I + from, c * 4); mv(F + to, F + from, c); }
+  static void mv(void* d, const void* s, u32 n) { if (n) __builtin_memmove(d, s, n); }
+  void look(int k) { if (!(F[k] & 2)) { F[k] |= 2; left++; } }
+  void seen(int k) { if (F[k] & 2) { F[k] &= ~2; left--; } }
+  bool bad(int k) const { if (F[k] & 1) return false; const int q = nx(k); return (X[k] == X[q] && Y[k] == Y[q]) || ar(pv(k), k, q) == 0; }
+  int cut(int k) { int p = pv(k); seen(k); shift(k + 1, k); n--; if (p > k) p--; ends(); look(p); look(nx(p)); return p; } // (k taken out: the one before it)
+  // filterPoints(s, its next): the one it ends at. at: a point followed through it (taken out: the one before it, gone)
+  int filter(int s, int& at, bool& gone) {
+    if (!bad(s)) { seen(s); return nx(s); }
+    for (int k = s;;) {
+      const int was = k; k = cut(k); if (was < at) at--; else if (was == at) { at = k; gone = true; } if (n == 1) return k;
+      int d = k, more = n; bool hit = false; // (once round from k, what's to be looked at)
+      while (left && more > 0) { if (!(F[d] & 2)) { while (more >= 8 && d + 8 <= n && !(*(const unsigned long long*)(F + d) & 0x0202020202020202ull)) { d += 8; more -= 8; } if (d >= n) d = 0; if (more <= 0) break; if (!(F[d] & 2)) { d = nx(d); more--; continue; } }
+        if (bad(d)) { hit = true; break; } seen(d); d = nx(d); more--; }
+      if (!hit) return k; k = d;
+    }
+  }
+  int bridge(double hx, double hy, int o) const { // findHoleBridge from o: -1 none
+    int m = -1; double qx = -INF; const v128_t vy = wasm_f64x2_splat(hy);
+    for (int part = 0; part < 2; part++) { const int e = part ? o : n; for (int k = part ? 0 : o; k < e; k++) {
+      while (k + 2 <= e) { const v128_t a = wasm_v128_load(Y + k), b = wasm_v128_load(Y + k + 1); if (wasm_v128_any_true(wasm_v128_and(wasm_f64x2_le(vy, a), wasm_f64x2_ge(vy, b)))) break; k += 2; } if (k >= e) break;
+      if (hy <= Y[k] && hy >= Y[k + 1] && Y[k + 1] != Y[k]) { const double x = X[k] + (hy - Y[k]) * (X[k + 1] - X[k]) / (Y[k + 1] - Y[k]); if (x <= hx && x > qx) { qx = x; m = X[k] < X[k + 1] ? k : nx(k); if (x == hx) return m; } } } }
+    if (m < 0) return m; const int stop = m; const double mx = X[m], my = Y[m]; double tm = INF; const v128_t vh = wasm_f64x2_splat(hx), vm = wasm_f64x2_splat(mx);
+    for (int part = 0; part < 2; part++) { const int e = part ? stop : n; for (int k = part ? 0 : stop; k < e; k++) {
+      while (k + 2 <= e) { const v128_t a = wasm_v128_load(X + k); if (wasm_v128_any_true(wasm_v128_and(wasm_f64x2_gt(vh, a), wasm_f64x2_ge(a, vm)))) break; k += 2; } if (k >= e) break;
+      const double x = X[k], y = Y[k]; if (!(hx > x && x >= mx && inTri(hy < my ? hx : qx, hy, mx, my, hy < my ? qx : hx, hy, x, y))) continue;
+      const double t = ab(hy - y) / (hx - x); if (locIn(k, hx, hy) && (t < tm || (t == tm && (x > X[m] || (x == X[m] && ar(pv(m), m, pv(k)) < 0 && ar(nx(k), m, nx(m)) < 0))))) { m = k; tm = t; } } }
+    return m;
+  }
+  // the hole h joined in at the point its bridge ends at: the outline's new start
+  int join(Nd* h, int o) {
+    int b = bridge(h->x, h->y, o); if (b < 0) return o; int k = 0; Nd* p = h; do { k++; p = p->next; } while (p != h);
+    shift(b + 1, b + 3 + k); n += k + 2; int w = b + 1; do { put(w++, p->i, p->x, p->y, p->st); p = p->next; } while (p != h); put(w++, h->i, h->x, h->y, 0); put(w, I[b], X[b], Y[b], 0); ends(); look(b); look(nx(w));
+    bool gone = false, no = false; int none = -1; filter(w - 1, b, gone); return gone ? b : filter(b, none, no); // (b taken out: earcut's second pass puts it back and takes it out again)
+  }
+  Nd* list(int o) { Nd *f = 0, *l = 0, *s = 0; for (int k = 0; k < n; k++) { Nd* p = node(I[k], X[k], Y[k]); p->st = F[k] & 1; if (l) { l->next = p; p->prev = l; } else f = p; l = p; if (k == o) s = p; } l->next = f; f->prev = l; return s; }
+};
 static void earcut(const Pt* D, const int* at, int nr, Vec<u32>& tr) { // (D: the rings' points one after another; at[r]: where ring r starts, at[nr] the end)
   Nd* outer = linked(D, 0, at[1], true); if (!outer || outer->next == outer->prev) return;
   if (nr > 1) { Nd** q = mk<Nd*>(T, nr); int n = 0; for (int r = 1; r < nr; r++) { Nd* l = linked(D, at[r], at[r + 1], false); if (l == l->next) l->st = true; Nd *p = l, *b = l; do { if (p->x < b->x || (p->x == b->x && p->y < b->y)) b = p; p = p->next; } while (p != l); q[n++] = b; }
-    sortS(q, n, [](Nd* a, Nd* b) { return a->x < b->x; }); for (int i = 0; i < n; i++) { Nd* b = holeBridge(q[i], outer); if (!b) continue; Nd* r = splitPoly(b, q[i]); filterPts(r, r->next); outer = filterPts(b, b->next); } }
+    sortS(q, n, [](Nd* a, Nd* b) { return a->x < b->x; });
+    Joined O; O.room(at[nr] + 2 * n); { Nd* p = outer; do { O.put(O.n++, p->i, p->x, p->y, p->st); p = p->next; } while (p != outer); O.ends(); } int o = 0; for (int i = 0; i < n; i++) o = O.join(q[i], o); outer = O.list(o); }
   EarB B = {0, 0, 0}; if (at[nr] > 80) { double x0 = D[0].x, x1 = x0, y0 = D[0].z, y1 = y0; for (int i = 1; i < at[1]; i++) { x0 = lo(x0, D[i].x); x1 = hi(x1, D[i].x); y0 = lo(y0, D[i].z); y1 = hi(y1, D[i].z); } double s = hi(x1 - x0, y1 - y0); B = {x0, y0, s != 0 ? 32767 / s : 0}; }
   earLinked(outer, tr, B, 0);
 }

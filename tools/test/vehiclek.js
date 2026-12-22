@@ -4,20 +4,29 @@ import * as THREE from 'three';
 import { KMOD } from '../../src/kernMod.js';
 import { leanBakeOf, leanKind, layout, indicesOf, lodIndicesOf } from '../../src/gfx/layers/vehicle.js';
 import { joinPieces } from '../../src/traffic.js';
-import { buildDesign } from '../../src/hangar.js';
+import { buildDesign, standFit } from '../../src/hangar.js';
+import { STOCK_FIT } from '../../src/launchpad.js';
+import { analyze } from '../../src/design.js';
 import { cast } from '../../src/planeDetail.js';
 import { hull2, standIn, area } from '../../src/farLod.js';
 import { joinK, outlineK } from '../../src/vehicleK.js';
 import { sigOf } from '../../src/cabinLight.js';
 
-export const nodeSuite = { files: ['src/vehicleK.js', 'src/rayK.js', 'src/planeDetail.js', 'src/kernMod.js', 'kern/rays.cpp', 'vendor/kern/rays.js', 'kern/vehicle.cpp', 'kern/mem.h', 'kern/common.h', 'vendor/kern/vehicle.js', 'src/gfx/layers/vehicle.js', 'src/gfx/layers/vehicleLean.js', 'src/traffic.js', 'src/farLod.js', 'src/liveries.js', 'src/cabinLight.js', 'tools/test/vehiclek.js'] };
+export const nodeSuite = { files: ['src/vehicleK.js', 'src/rayK.js', 'src/planeDetail.js', 'src/kernMod.js', 'kern/rays.cpp', 'vendor/kern/rays.js', 'kern/vehicle.cpp', 'kern/mem.h', 'kern/common.h', 'vendor/kern/vehicle.js', 'src/gfx/layers/vehicle.js', 'src/gfx/layers/vehicleLean.js', 'src/traffic.js', 'src/farLod.js', 'src/liveries.js', 'src/cabinLight.js', 'src/hangar.js', 'src/launchpad.js', 'src/parts.js', 'src/design.js', 'tools/test/vehiclek.js'] };
 const KINDS = ['Kestrel', 'Centipede', 'Dune Buggy', 'Sport Bike', 'Jumbo', 'Speedboat', 'Dragonfly', 'SR-71 Blackbird']; // (every kind of vehicle, every lean kind of paint; all 22 presets passed when it was written)
-export function cases({ presets }) { return presets.filter((d) => KINDS.includes(d.name)).map((d) => ({ id: d.name, cost: 3 })); }
+export function cases({ presets }) { return presets.filter((d) => KINDS.includes(d.name)).map((d) => ({ id: d.name, cost: 3 })).concat({ id: 'the stock rocket', cost: 1 }); }
 const diff = (A, B) => { if (A.length !== B.length) return `${A.length} / ${B.length} long`; let n = 0, f = -1; for (let k = 0; k < A.length; k++) if (A[k] !== B[k] && !(A[k] !== A[k] && B[k] !== B[k])) { n++; if (f < 0) f = k; } return n ? `${n} of ${A.length} differ, first at ${f}: ${A[f]} / ${B[f]}` : ''; };
 const run = (g) => { let r; while (!(r = g.next()).done); return r.value; };
 const js = (f) => { KMOD.on = false; try { return f(); } finally { KMOD.on = true; } };
 
+// the launch pad's stand is sized by the stock Rocket's kept measurements (launchpad.js STOCK_FIT): they're the built one's
+function stock(presets) {
+  const v = new THREE.Group(); buildDesign(presets.find((d) => analyze(d).vertical), v, { near: false }); v.rotation.x = Math.PI / 2; v.updateMatrixWorld(true);
+  const f = standFit(v), A = { c: { x: f.c.x, z: f.c.z }, Rf: f.Rf, yRest: f.yRest, y0: f.y0, y1: f.y1, reach: f.reach }, flat = (o) => [o.c.x, o.c.z, o.Rf, o.yRest, o.y0, o.y1, o.reach], a = flat(A), b = flat(STOCK_FIT);
+  return [{ name: "the launch pad's kept measurements are the stock Rocket's", ok: a.every((x, i) => Math.abs(x - b[i]) < 1e-6), why: `launchpad.js STOCK_FIT should be ${JSON.stringify(A)}` }];
+}
 export async function runCase(c, { presets }) {
+  if (c.id === 'the stock rocket') return stock(presets);
   const root = new THREE.Group(), bad = [], join = [], lay = []; buildDesign(structuredClone(presets.find((d) => d.name === c.id)), root); root.updateMatrixWorld(true); let n = 0, tris = 0, edge = 0, sub = 0, fall = 0, tk = 0, tj = 0; const kinds = new Set(), mats = new Map();
   root.traverse((o) => {
     if (!o.isMesh || o.isInstancedMesh || Array.isArray(o.material) || !o.geometry.attributes.position?.count) return; const g = o.geometry, m = o.material, nv = g.attributes.position.count, half = g.index ? 0 : Math.floor(nv / 6) * 3;
