@@ -15,7 +15,7 @@ export const nodeSuite = { files: ['src/farCity.js', 'src/realCity.js', 'tools/b
 export function cases() { return [{ id: 'far city nyc', cost: 3 }]; }
 
 export async function runCase() {
-  const dir = REPO + 'assets/real/nyc/', cityZ = readFileSync(dir + 'city.bin.gz'), F = decodeFarCity(gunzipSync(readFileSync(dir + 'farcity.bin.gz'))), H = F.hdr, out = [];
+  const dir = REPO + 'assets/real/nyc/', cityZ = readFileSync(dir + 'city.bin.gz'), F = await decodeFarCity(readFileSync(dir + 'farcity.bin.gz')), H = F.hdr, out = [];
   const key = farCityKey(cityZ);
   out.push({ name: 'farcity.bin.gz baked for today\'s city.bin and bake code', ok: H.key === key, why: H.key === key ? `key ${key}` : `STALE (baked ${H.key}, today ${key}): node --import ./tools/test/node/setup.mjs tools/bake/farcity.mjs nyc` });
   // every tile's buildings by class: city.bin's own (low, tall by its top against LEVELS) against the far city's (a big

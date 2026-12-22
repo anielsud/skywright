@@ -13,7 +13,7 @@ function into(z, out) {
   const ok = K.gunzip(a, n, b, size) === size; if (ok) out.set(new Uint8Array(K.memory.buffer, b, size)); if (!big) { K.hfree(a); K.hfree(b); } return ok;
 }
 // a file packed in pieces: its table ([bytes packed, bytes, their CRC-32] a piece), kept in the first piece's own header; null: packed whole
-function table(z) { return z.length > 16 && z[3] & 4 && z[12] === 83 && z[13] === 75 ? new Uint32Array(z.slice(16, 16 + (z[14] | (z[15] << 8))).buffer) : null; }
+function table(z) { return z.length > 16 && z[3] & 4 && z[12] === 83 && z[13] === 75 ? new Uint32Array(new Uint8Array(z.subarray(16, 16 + (z[14] | (z[15] << 8)))).buffer) : null; }
 // the bytes that say what's in a packed file: all of it, or of one in pieces its first piece (the table: every other's CRC-32)
 export function idBytes(z) { const u = z instanceof Uint8Array ? z : new Uint8Array(z), T = table(u); return T ? u.subarray(0, T[0]) : u; }
 // a file in pieces, opened: out, the whole's bytes, all 0 until asked for; need(a, b): bytes a up to b are in from now on
@@ -44,6 +44,6 @@ export async function openWords(z, tag) {
   const P = Pieces.of(z), B = P ? P.out : await gunzip(z); P?.need(0, 8);
   if (String.fromCharCode(...B.subarray(0, 4)) !== tag) throw new Error(`${tag}: bad header`);
   const hl = new DataView(B.buffer, B.byteOffset).getUint32(4, true), o = 8 + hl; P?.need(0, o); const hdr = JSON.parse(new TextDecoder().decode(B.subarray(8, o))), n = (B.length - o) >> 1;
-  if (o % 2) { P?.need(0, B.length); const b = B.slice(o).buffer; return { hdr, n, u: new Uint16Array(b, 0, n), s: new Int16Array(b, 0, n), need() {}, get U() { return this.u; }, get S() { return this.s; } }; }
+  if (o % 2) { P?.need(0, B.length); const b = new Uint8Array(B.subarray(o)).buffer; return { hdr, n, u: new Uint16Array(b, 0, n), s: new Int16Array(b, 0, n), need() {}, get U() { return this.u; }, get S() { return this.s; } }; }
   return { hdr, n, u: new Uint16Array(B.buffer, B.byteOffset + o, n), s: new Int16Array(B.buffer, B.byteOffset + o, n), need(a, b) { P?.need(o + a * 2, o + b * 2); }, get U() { this.need(0, n); return this.u; }, get S() { this.need(0, n); return this.s; } };
 }

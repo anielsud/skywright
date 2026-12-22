@@ -39,6 +39,7 @@ import { NET_CODE, netHeader, netData, netCode } from '../../src/netBake.js';
 import { overlayKey, hashBytes, SETBACK_CODE, setbacksHeader } from '../../src/layout/setbacks.js';
 import { LOCATIONS } from '../../src/world.js';
 import { spawnSync } from 'node:child_process';
+import { idBytes } from '../../src/gunzip.js';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), PLACES = ['islands', 'lauterbrunnen', 'canyon', 'nyc'];
 const args = process.argv.slice(2), opt = (n, d) => { const i = args.indexOf(n); return i < 0 ? d : +args[i + 1]; }, dry = args.includes('--dry');
@@ -52,7 +53,7 @@ for (const id of want) {
   const netNow = netData(rd(d + 'roads.bin.gz'), rd(d + 'hi.bin.gz'), meta, JSON.parse(rd(d + 'osm.json')), LOCATIONS[id], meta.fine ? rd(d + meta.fine) : null, meta.structures ? JSON.parse(rd(d + meta.structures)) : null) + '-' + netCode(code(NET_CODE));
   const netOk = !!netOld && (netHeader(netOld).key || '').startsWith(netNow + '-'), mkOk = typeof ix.mk === 'string' && ix.mk.startsWith(meshCodeKey(code(MESH_CODE)) + '-');
   const gm = existsSync(REPO + d + 'groundmap.png'), gmOk = !gm || groundMapKeyOf(REPO + d + 'groundmap.png') === groundMapKey(REPO + d);
-  const sbOk = !existsSync(REPO + d + 'setbacks.bin.gz') || setbacksHeader(new Uint8Array(gunzipSync(rd(d + 'setbacks.bin.gz')))).key === overlayKey(ix, hashBytes(new Uint8Array(rd(d + 'city.bin.gz'))), code(SETBACK_CODE));
+  const sbOk = !existsSync(REPO + d + 'setbacks.bin.gz') || setbacksHeader(new Uint8Array(gunzipSync(rd(d + 'setbacks.bin.gz')))).key === overlayKey(ix, hashBytes(idBytes(rd(d + 'city.bin.gz'))), code(SETBACK_CODE));
   const measured = (() => { try { return JSON.parse(rd(d + 'roads.json')).measured === true; } catch { return false; } })();
   if (netOk && mkOk && gmOk) { console.log(`${id}: keyed to today's code${sbOk ? '' : ' (but its setbacks overlay is STALE: all.mjs ' + id + ')'}`); if (!sbOk) bad++; continue; }
   if (!sbOk) { console.log(`${id}: setbacks overlay STALE (SETBACK_CODE or city.bin changed): not restamped, re-bake: all.mjs ${id}`); bad++; continue; }

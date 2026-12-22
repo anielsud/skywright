@@ -15,6 +15,7 @@ import { decodeLanes, lanesHeader } from './laneBake.js';
 import { Signals } from './signals.js';
 import { trafficModels, trafficModelsNow } from './trafficModels.js';
 import { freeBatchWhenBounded } from './gpuFree.js';
+import { gunzipped } from './gunzip.js';
 
 // ---------- simple shapes (the train) ----------
 function vcol(g, hex) {
@@ -97,7 +98,7 @@ export async function bakedLanes(w) {
   const lay = w.layout, dir = lay?.dir; if (!dir || !lay.lanesBaked || !w.netKey || globalThis.SKY_BAKED_LANES === false) return null; /* (lanesBaked: the layout's index says the place has them) */
   try {
     const r = await fetch(dir.replace(/layout\/$/, '') + 'lanes.bin.gz'); if (!r.ok) return null;
-    const u8 = new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+    const u8 = new Uint8Array(await gunzipped(r));
     const H = lanesHeader(u8); if (H.key !== w.netKey || H.lay !== lay.layKey) { console.warn('[lanes] baked against another network or layout: the surface sampled as before'); return null; }
     return decodeLanes(u8);
   } catch { return null; }

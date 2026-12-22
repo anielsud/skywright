@@ -21,6 +21,7 @@ import { NET_CODE, netData, netBakeWanted } from './netBake.js';
 import { decodeFine, fineAt } from './fineGround.js';
 import { layoutWanted, indexChunks } from './layout/format.js';
 import { overlayKey, hashBytes, SETBACK_CODE, decodeSetbacks, setbacksHeader } from './layout/setbacks.js';
+import { gunzip, idBytes, openWords } from './gunzip.js';
 
 const BASE = 'assets/real/';
 const GAIN = 1.35, DESHADE = 0.3; // imagery brightness (linear, loc.satGain overrides) and how much of its baked-in shading to remove (shaders.js)
@@ -150,24 +151,11 @@ export function toLocal(meta, lat, lon) {
   const E = (lon - meta.lon0) * d * R * Math.cos(meta.lat0 * d), N = (lat - meta.lat0) * d * R;
   return [E * Math.cos(th) - N * Math.sin(th), -(E * Math.sin(th) + N * Math.cos(th))];
 }
-async function gunzip(buf) {
-  const s = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
-  return new Uint8Array(await new Response(s).arrayBuffer());
-}
 // uint16 per sample, (h + 200) * 8, delta-coded along each row
 function decodeHeights(bytes, n) {
   const u = new Uint16Array(bytes.buffer, bytes.byteOffset, n * n), H = new Float32Array(n * n);
   for (let j = 0; j < n; j++) { let acc = 0; for (let i = 0, k = j * n; i < n; i++, k++) { acc = (acc + u[k]) & 0xffff; H[k] = acc / 8 - 200; } }
   return H;
-}
-// city.bin (tools/realworld/city.py): 'SKC1', uint32 header length, JSON header, int16 words (the building records)
-function decodeCity(bytes) {
-  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (String.fromCharCode(...bytes.subarray(0, 4)) !== 'SKC1') throw new Error('city.bin: bad header');
-  const hl = dv.getUint32(4, true), hdr = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + hl)));
-  const o = bytes.byteOffset + 8 + hl, n = (bytes.byteLength - 8 - hl) >> 1;
-  const buf = o % 2 ? bytes.slice(8 + hl).buffer : bytes.buffer, off = o % 2 ? 0 : o;
-  return { hdr, S: new Int16Array(buf, off, n), U: new Uint16Array(buf, off, n) };
 }
 async function get(url, kind) {
   const r = await fetch(url);
@@ -228,11 +216,11 @@ export async function loadReal(loc, quality = 'high', onProgress, startAt = null
   // the World's network, baked (netBake.js): its bytes, and what its key is made from (the World checks it: World.buildTerrain)
   if (netLay) { const code = await netCode; D.net = { data: netData(roadsZ, hiZ, meta, osm, loc, fineZ, structs), code: code && !code.includes(null) ? code : null, bytes: null };
     if (netZ) try { const z = await netZ; if (z) D.net.bytes = await gunzip(z); } catch (e) { console.warn('[net]', e); } }
-  if (cityZ) D.city = decodeCity(await gunzip(cityZ));
+  if (cityZ) D.city = await openWords(cityZ, 'SKC1'); // (tools/realworld/city.py: its header, then the building records; each tile's opened when it's first wanted)
   // the baked road layout's chunks (#294; on unless ?layout=0: format.js layoutWanted): their bytes, decoded by the World
   { const ix = layIx && (await layIx); if (ix) D.layout = { index: ix, dir: dir + 'layout/', pre: (await layPre) || new Map() }; } // (none baked here: null; the chunks themselves stream in: layout/runtime.js, the start's already here)
   // the baked setbacks (#294): only if they were baked against this layout (else realCity.js works them out as before)
-  if (sbZ && D.layout) try { const z = await sbZ; if (z) { const b = await gunzip(z); const code = await sbCode, key = code && !code.includes(null) && cityZ ? overlayKey(D.layout.index, hashBytes(new Uint8Array(cityZ)), code) : null; if (key && setbacksHeader(b).key === key) D.setbacks = decodeSetbacks(b); else console.warn('[setbacks] baked against another layout, city.bin or setback code: worked out at load'); } } catch (e) { console.warn('[setbacks]', e); }
+  if (sbZ && D.layout) try { const z = await sbZ; if (z) { const b = await gunzip(z); const code = await sbCode, key = code && !code.includes(null) && cityZ ? overlayKey(D.layout.index, hashBytes(idBytes(cityZ)), code) : null; if (key && setbacksHeader(b).key === key) D.setbacks = decodeSetbacks(b); else console.warn('[setbacks] baked against another layout, city.bin or setback code: worked out at load'); } } catch (e) { console.warn('[setbacks]', e); }
   if (statueB) try { D.statue = (await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(statueB, '')).scene; } catch (e) { console.warn('[landmarks] statue model', e); }
   D.key = key;
   cache.get(id)?.dispose();

@@ -689,9 +689,9 @@ export class CityBuilder {
   // at load. dense(x, z): a dozen or more within a block or two (Midtown, downtown Brooklyn, Jersey City's waterfront),
   // where a small untagged building is a kiosk, a booth or a pavilion, not a clapboard house (Queens, Staten Island).
   density() {
-    const U = this.city.U, S = this.city.S, q = this.q, N = new Map(), D = (this.dens = new Map());
+    const { u: U, s: S } = this.city, q = this.q, N = new Map(), D = (this.dens = new Map());
     for (const t of this.tiles.values()) { // (readRec's layout, its first corner only)
-      const [cx, cz] = this.tileCentre(t.i, t.j); let o = t.off;
+      const [cx, cz] = this.tileCentre(t.i, t.j); let o = t.off; if (t.nTall) this.city.need(o, o + 1); // (its tall records' piece: tools/bake/pieces.mjs)
       for (let r = 0; r < t.nTall; r++) {
         const w0 = U[o]; let p = o + 10 + (w0 & 4095) * 2; for (let h = w0 >> 12; h > 0; h--) p += 1 + U[p] * 2;
         if (!(U[o + 1] & 1)) { const k = (Math.floor((cx + S[o + 10] / q) / 100) + 32768) * 65536 + Math.floor((cz + S[o + 11] / q) / 100) + 32768; N.set(k, (N.get(k) || 0) + 1); }

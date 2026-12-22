@@ -32,6 +32,7 @@ const GRAVEL = { fr: 0xc8b48e };
 import { terrainMaterial, waterMaterial, FOG, REAL_GROUND_GLSL } from '../shaders.js';
 import { drawLate, WATER_ORDER } from '../drawOrder.js';
 import { layKey } from '../laneBake.js';
+import { gunzipped } from '../gunzip.js';
 
 const WALL_REACH = 30; /* (m: a retaining wall's box reaches at most this far from the 50 m cell its middle is filed under (a segment is a few metres)) */
 const CLIFF_PAINT = 0.4; // (#565: the painted ledges' and the rock relief's share on chunks with cliff detail: matCliff)
@@ -55,7 +56,6 @@ const DROP_D = 4000;
 // fetch's reply (and the mesh code's check, bakedOk) could only be taken once the page was free again: after the World
 // build and the setup (~7.5 s at 4x CPU), and the worker sat idle all that time. dir (the place's layout/) -> { code, pts }
 const PREMESH = new Map(), CODE = new Map();
-const gz = (r) => { if (!r.ok) throw new Error(r.url + ' ' + r.status); return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); };
 export async function prefetchMeshes(dir, [x, z], reach = 2600) {
   if (globalThis.SKY_BAKED_MESH === false) return; PREMESH.delete(dir);
   try { // (the code's text once a session; the points each start: a worker is handed them, they're its then)
@@ -64,7 +64,7 @@ export async function prefetchMeshes(dir, [x, z], reach = 2600) {
     const S = ix.size, pts = new Map();
     // (and the chunk files: realworld.js loadReal fetches them only with a place not yet in memory, so a second start in a
     // session had none in hand and meshed nothing while its World was built)
-    await Promise.all(indexChunks(ix).filter((c) => Math.hypot((c.ix + 0.5) * S - x, (c.iz + 0.5) * S - z) <= reach).flatMap((c) => [c.pm, c.file]).filter(Boolean).map((f) => fetch(dir + f).then(gz).then((b) => pts.set(f, b)).catch(() => {})));
+    await Promise.all(indexChunks(ix).filter((c) => Math.hypot((c.ix + 0.5) * S - x, (c.iz + 0.5) * S - z) <= reach).flatMap((c) => [c.pm, c.file]).filter(Boolean).map((f) => fetch(dir + f).then(gunzipped).then((b) => pts.set(f, b)).catch(() => {})));
     PREMESH.set(dir, { code: await code, pts });
   } catch { /* (fetched by the chunks as before) */ }
 }
@@ -230,7 +230,7 @@ export class Layout {
     const P = PREMESH.get(this.dir), pre = e.file && (this.pre?.get(e.file) || P?.pts.get(e.file)); if (pre) { this.pre?.delete(e.file); P?.pts.delete(e.file); c.buf = pre; c.L = decodeLayout(pre); c.ready = Promise.resolve(); return c.ready.then(() => c); } // (fetched with the place: realworld.js loadReal)
     if (!e.file) { c.buf = groundBytes(e.ix, e.iz, !!this.w.loc.city).buffer; c.L = decodeLayout(c.buf); c.ready = Promise.resolve(); return c.ready.then(() => c); } // (only ground: worked out, not fetched)
     this.loading++; c.ready = (async () => {
-      { const r = await fetch(this.dir + e.file), s = r.body.pipeThrough(new DecompressionStream('gzip')); c.buf = await new Response(s).arrayBuffer(); } c.L = decodeLayout(c.buf); })().finally(() => { if (!--this.loading) this.pump(); }); // (the last fetch in: what was held for it, pump)
+      c.buf = await gunzipped(await fetch(this.dir + e.file)); c.L = decodeLayout(c.buf); })().finally(() => { if (!--this.loading) this.pump(); }); // (the last fetch in: what was held for it, pump)
     return c.ready.then(() => c);
   }
   // the bake's fine points of a chunk (#475, meshPack.js: the first ~70% of fine meshing, which was ~95% of the workers'
@@ -240,7 +240,7 @@ export class Layout {
     if (!e.pm || globalThis.SKY_BAKED_MESH === false) return;
     { const P = PREMESH.get(this.dir), pts = P?.pts.get(e.pm); if (pts && this.bakedNow() === true) { P.pts.delete(e.pm); c.baked = { pts, mg: e.mg }; return; } } // (fetched with the place: in hand now, #409)
     c.wait = true; this.loading++;
-    this.bakedOk().then((ok) => (ok ? fetch(this.dir + e.pm).then((r) => { if (!r.ok) throw new Error(e.pm + ' ' + r.status); return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }).then((pts) => { c.baked = { pts, mg: e.mg }; }) : (c.bakedFail = 'off')))
+    this.bakedOk().then((ok) => (ok ? fetch(this.dir + e.pm).then(gunzipped).then((pts) => { c.baked = { pts, mg: e.mg }; }) : (c.bakedFail = 'off')))
       .catch((err) => { c.bakedFail = 'lost'; console.warn('[layout] baked points', c.k, err?.message || err); })
       .finally(() => { c.wait = false; if (!--this.loading || this.queue.size) this.pump(); });
   }

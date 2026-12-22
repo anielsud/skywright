@@ -20,6 +20,7 @@ import { NET_CODE, netHeader, netData, netCode } from '../../src/netBake.js';
 import { overlayKey, hashBytes, SETBACK_CODE, setbacksHeader } from '../../src/layout/setbacks.js';
 import { MESH_CODE, meshCodeKey } from '../../src/layout/meshPack.js';
 import { createHash } from 'node:crypto';
+import { idBytes } from '../../src/gunzip.js';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), PLACES = ['islands', 'lauterbrunnen', 'canyon', 'nyc'];
 export const nodeSuite = { files: [...NET_CODE, ...SETBACK_CODE, ...MESH_CODE, 'src/stockBoats.js', 'src/design.js', 'src/boat.js', 'src/parts.js', 'tools/test/bakekeys.js', 'tools/bake/groundmap.mjs', 'tools/realworld/ground.json', 'assets/real/nyc/roads.json', 'src/laneGraph.js', 'src/laneBake.js', 'tools/bake/lanes.mjs'], headless: true };
@@ -53,7 +54,7 @@ export async function runCase(c) {
   }
   if (existsSync(d + 'setbacks.bin.gz')) {
     const k = setbacksHeader(new Uint8Array(gunzipSync(readFileSync(d + 'setbacks.bin.gz')))).key;
-    const now = overlayKey(JSON.parse(readFileSync(d + 'layout/index.json', 'utf8')), hashBytes(new Uint8Array(readFileSync(d + 'city.bin.gz'))), SETBACK_CODE.map((f) => readFileSync(REPO + f, 'utf8')));
+    const now = overlayKey(JSON.parse(readFileSync(d + 'layout/index.json', 'utf8')), hashBytes(idBytes(readFileSync(d + 'city.bin.gz'))), SETBACK_CODE.map((f) => readFileSync(REPO + f, 'utf8')));
     out.push({ name: `${id}: setbacks overlay keyed to today's layout, city.bin and setback code`, ok: k === now, why: k === now ? k : `STALE: baked ${k}, today ${now} (${fix})` });
   }
   { const ix = JSON.parse(readFileSync(d + 'layout/index.json', 'utf8')), now = meshCodeKey(MESH_CODE.map((f) => readFileSync(REPO + f, 'utf8'))), ok = typeof ix.mk === 'string' && ix.mk.startsWith(now + '-');

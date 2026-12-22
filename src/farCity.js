@@ -17,6 +17,7 @@ import * as THREE from 'three';
 import { FOG, LEAN_U } from './shaders.js';
 import { freeze } from './freeze.js';
 import { cityMatrix, posBox, boxToWorld } from './cityDraw.js';
+import { openWords } from './gunzip.js';
 
 // (bake: tools/bake/farcity.mjs) G: tiles a relief group a side; RES: its cells (m) at each level; HQ: heights rounded to (m);
 // FILL: a footprint filling less of its rectangle than this has the rectangle shrunk to its area
@@ -49,19 +50,12 @@ export function farCityMaterial() {
 }
 
 // farcity.bin: 'SKF1', uint32 header length, JSON header, int16 words
-export function decodeFarCity(bytes) {
-  if (String.fromCharCode(...bytes.subarray(0, 4)) !== 'SKF1') throw new Error('farcity.bin: bad header');
-  const hl = new DataView(bytes.buffer, bytes.byteOffset).getUint32(4, true), hdr = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + hl)));
-  const o = bytes.byteOffset + 8 + hl, n = (bytes.byteLength - 8 - hl) >> 1;
-  const W = o % 2 ? new Int16Array(bytes.slice(8 + hl).buffer, 0, n) : new Int16Array(bytes.buffer, o, n);
-  return { hdr, W };
-}
+export async function decodeFarCity(z) { const F = await openWords(z, 'SKF1'); return { hdr: F.hdr, w: F.s, need: F.need, get W() { return F.S; } }; } // (z: the file; w: its words, those in that need(a, b) asked for; W: every one in)
 // a place's far city, fetched and decoded (null: none baked, or it failed: the city as before)
 export async function loadFarCity(id) {
   try {
     const r = await fetch(`assets/real/${id}/farcity.bin.gz`); if (!r.ok) return null;
-    const s = new Blob([await r.arrayBuffer()]).stream().pipeThrough(new DecompressionStream('gzip'));
-    return decodeFarCity(new Uint8Array(await new Response(s).arrayBuffer()));
+    return await decodeFarCity(await r.arrayBuffer());
   } catch (e) { console.warn('[farCity]', e); return null; }
 }
 
@@ -170,7 +164,7 @@ const BW = 10; // (words a box)
 export class FarCity {
   // city: the CityScenery (its tiles, tall groups, group), data: decodeFarCity's, q: the tier's name
   constructor(city, data, q) {
-    const H = data.hdr; this.city = city; this.W = data.W; this.H = H; this.core = city.core || null;
+    const H = data.hdr; this.city = city; this.W = data.w; this.H = H; this.core = city.core || null;
     this.reliefD = RELIEF_D[q] ?? RELIEF_D.medium; this.midD = MID_D[q] ?? MID_D.medium;
     // (New mode, #642 P2b: no three material or group; its meshes are render core records in the city's, cityDraw.js,
     // drawn by src/gfx/layers/buildings.js as the layer 'farCity', shown by FAR_ON)
@@ -188,6 +182,8 @@ export class FarCity {
     // triangles; a draw is the cost on a tablet, #474). sig: what its mesh has (group: level, ...), job: what's being made
     this.blocks = new Map(); for (const R of this.relief.values()) { if (!R.rg.length) continue; const bi = Math.floor(R.gi / SB), bj = Math.floor(R.gj / SB), k = bi + ',' + bj;
       if (!this.blocks.has(k)) this.blocks.set(k, { x0: H.x0 + bi * SB * gs, z0: H.z0 + bj * SB * gs, s: SB * gs, Rs: [], m: null, sig: '', job: null }); this.blocks.get(k).Rs.push(R); }
+    /* the words a mesh is made of, in: boxes ([word offset, count, ...]), relief groups ([.., .., .., word offset, tops, walls]) */
+    this.boxesIn = (rs) => { for (const r of rs) data.need(r[0], r[0] + r[1] * BW); return rs; }; this.reliefIn = (rgs) => { for (const r of rgs) data.need(r[3], r[3] + r[4] * 6 + r[5] * 7); return rgs; };
     this.stats = { boxes: 0, reliefs: 0, blocks: 0, ms: 0, maxMs: 0, n: 0 }; this.job = null; this.at = null;
   }
   mesh(g, x, z) {
@@ -201,7 +197,7 @@ export class FarCity {
   // meshes are made by jobs, a slice at a time (BoxBuild, ReliefBuild), one under way at once: { B, done(geometry) }
   boxJob(T) {
     const t = T.t, n = t[3] + t[4] + t[5] + t[6] + t[7]; T.job = true; this.stats.boxes++;
-    return { B: new BoxBuild(this.W, [[t[2], n, T.cx, T.cz]], T.cx, T.cz), raw: !!this.core, done: (g) => { T.job = false; T.m = this.mesh(g, T.cx, T.cz); T.from = T.to = -1; } };
+    return { B: new BoxBuild(this.W, this.boxesIn([[t[2], n, T.cx, T.cz]]), T.cx, T.cz), raw: !!this.core, done: (g) => { T.job = false; T.m = this.mesh(g, T.cx, T.cz); T.from = T.to = -1; } };
   }
   reliefJob(R, lv) {
     const cx = R.x0 + this.gs / 2, cz = R.z0 + this.gs / 2; this.stats.reliefs++;
@@ -210,14 +206,14 @@ export class FarCity {
       for (const T of R.tiles) { if (T.gk !== lv) continue; const t = T.t; let o = t[2] + BW * t[3]; for (let c = 1; c <= 4; c++) { if (t[3 + c]) rs[c - 1].push([o, t[3 + c], T.cx, T.cz]); o += BW * t[3 + c]; } }
       for (let c = 1; c <= 4; c++) X.upTo[c + 1] = X.upTo[c] + rs[c - 1].reduce((s, r) => s + r[1], 0); // (upTo[cap]: the boxes of the classes below cap)
       if (!X.upTo[5]) { X.m = null; return null; }
-      return { B: new BoxBuild(this.W, rs.flat(), cx, cz), raw: !!this.core, done: (g) => { X.m = this.mesh(g, cx, cz); } };
+      return { B: new BoxBuild(this.W, this.boxesIn(rs.flat()), cx, cz), raw: !!this.core, done: (g) => { X.m = this.mesh(g, cx, cz); } };
     }
     const rg = R.rg[lv]; if (!rg) { R.m[lv] = null; return null; }
-    R.m[lv] = false; return { B: new ReliefBuild(this.W, [rg], FAR_CITY.RES[lv], this.H.x0, this.H.z0, this.gs, 1, !!this.core), done: (g) => { R.m[lv] = this.mesh(g, cx, cz); } };
+    R.m[lv] = false; return { B: new ReliefBuild(this.W, this.reliefIn([rg]), FAR_CITY.RES[lv], this.H.x0, this.H.z0, this.gs, 1, !!this.core), done: (g) => { R.m[lv] = this.mesh(g, cx, cz); } };
   }
   blockJob(K, sig, Rs) {
     K.job = sig; this.stats.blocks++; const c = K.s / 2;
-    return { B: new ReliefBuild(this.W, Rs.map((R) => R.rg[R.lv]), null, this.H.x0, this.H.z0, this.gs, SB, !!this.core), done: (g) => { K.job = null; this.free(K.m); K.m = this.mesh(g, K.x0 + c, K.z0 + c); K.sig = sig; } };
+    return { B: new ReliefBuild(this.W, this.reliefIn(Rs.map((R) => R.rg[R.lv])), null, this.H.x0, this.H.z0, this.gs, SB, !!this.core), done: (g) => { K.job = null; this.free(K.m); K.m = this.mesh(g, K.x0 + c, K.z0 + c); K.sig = sig; } };
   }
   free(m) { if (!m) return; if (m.isCoreDraw) { this.core.drop(m.geo, [m]); return; } this.group.remove(m); m.geometry.dispose(); }
   // each frame (CityScenery.update, after the tall groups' levels): the job under way a slice on (budget: ms), and when
