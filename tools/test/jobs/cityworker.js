@@ -79,19 +79,19 @@ export async function cityWorkerCheck(T, n = 3) {
 let kept = null;
 export function farKeep() {
   const free = CityScenery.prototype.farFree;
-  CityScenery.prototype.farFree = function (g) { const f = g.far; if (!kept && f.pk && f.jobs === 0 && f.used) kept = { pk: f.pk, I: f.I, cells: f.cells, cx: f.M.cx, cz: f.M.cz, room: f.room, base: g.nearN }; free.call(this, g); };
+  CityScenery.prototype.farFree = function (g) { const f = g.far; if (!kept && f.pk && f.jobs === 0 && f.used) kept = { pk: f.pk, I: f.I, cells: f.cells, cellSet: f.cellSet, cx: f.M.cx, cz: f.M.cz, room: f.room, base: g.nearN }; free.call(this, g); };
 }
 const farHash = (o) => hashArrays([o.F.pos.subarray(0, o.F.n * 3), o.F.nor.subarray(0, o.F.n * 3), o.F.uv.subarray(0, o.F.n * 2), o.F.col.subarray(0, o.F.n * 3), o.F.atl.subarray(0, o.F.n * 4), Int32Array.from(o.runs), Int32Array.of(o.over, o.nL, o.b0, o.h, o.oE ?? -1), o.K || o.J, o.off || Int32Array.from(o.lv)]);
 // a group's far jobs (as farPlan makes them: its cells', then the group mesh's; at most n), each made on the page and in a
 // city worker of the check's own, in order (the room filling as the page's does), compared
 export async function farCheck(T, n = 8) {
   const city = T.F.world.towns?.city; if (!city) return;
-  const live = city.tallGroups.find((g) => g.far?.pk), f = live ? { pk: live.far.pk, I: live.far.I, cells: live.far.cells, cx: live.far.M.cx, cz: live.far.M.cz, room: live.far.room, base: live.nearN } : kept;
+  const live = city.tallGroups.find((g) => g.far?.pk), f = live ? { pk: live.far.pk, I: live.far.I, cells: live.far.cells, cellSet: live.far.cellSet, cx: live.far.M.cx, cz: live.far.M.cz, room: live.far.room, base: live.nearN } : kept;
   if (!T.check('a tall group\'s far pack to compare', !!f, f ? '' : 'none left (farKeep not installed?)')) return;
-  const pk = f.pk, per = f.cells.map(() => []), jobs = [];
-  for (let r = 0; r < pk.n; r++) per[pk.prm[r * FAR_NP + 1]].push(r);
+  const pk = f.pk, per = f.cells.map(() => []), jobs = [], mine = (r) => !f.cellSet || f.cellSet.has(pk.prm[r * FAR_NP + 1]); /* (a chunk of a group: only its cells' records, as farPlan) */
+  for (let r = 0; r < pk.n; r++) if (mine(r)) per[pk.prm[r * FAR_NP + 1]]?.push(r);
   per.forEach((recs, ci) => { if (recs.length && f.cells[ci]) jobs.push({ ci, recs }); });
-  const grp = []; for (let r = 0; r < pk.n && pk.prm[r * FAR_NP] >= LEVELS[LEVELS.length - 2]; r++) grp.push(r);
+  const grp = []; for (let r = 0; r < pk.n && pk.prm[r * FAR_NP] >= LEVELS[LEVELS.length - 2]; r++) if (mine(r)) grp.push(r);
   const js = jobs.slice(0, n - 1); if (grp.length) js.push({ ci: -1, recs: grp });
   farSlots({ pk, room: f.room }, js); // (each job's own slot of the room, as farPlan gives them: #403)
   const w = new Worker(new URL('../../../src/cityWorker.js', import.meta.url), { type: 'module' });
