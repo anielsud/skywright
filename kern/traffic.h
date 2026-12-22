@@ -173,7 +173,8 @@ struct Street {
       for (int j = 0; j < (int)c.tow; j++) { const int q = (int)c.cart0 + j; Car& t = C[q]; const double cl = mod(t).L; point(li, c.s - mod(c).L / 2 - 0.4 - cl * (j + 0.5) - 0.4 * j, p, d, 0, false); if (show(t, p)) { d.y = 0; pose(t, p, unit(d)); to[n++] = q; } } // (the towed carts, each on the path behind the one ahead)
     }
   }
-  void update(double dt) {
+  // (true: a step was decided, not only rolled on)
+  bool update(double dt) {
     T += dt; frame++; nMv = 0; simAcc += dt; const bool tick = simAcc >= 1 / SIM || !stepped; claimed = false; stepped = 1;
     if (tick) {
       simAcc = 0;
@@ -196,7 +197,7 @@ struct Street {
       const double d = cam ? (c.px - camx) * (c.px - camx) + (c.pz - camz) * (c.pz - camz) : 0; if (((c.still > 3 && d > 3600) || c.t > 45) && rejoin(ci)) { for (int j = k; j + 1 < nLoose; j++) loose[j] = loose[j + 1]; nLoose--; continue; }
       const V3 p = {c.px, c.py, c.pz}; if (show(c, p)) { pose(c, p, {c.hx, 0, c.hz}); near_[nNr++] = ci; }
     }
-    if (cam && nP && (pDirty || (camx - pax) * (camx - pax) + (camy - pay) * (camy - pay) + (camz - paz) * (camz - paz) > PARK_MOVE * PARK_MOVE)) deal();
+    if (cam && nP && (pDirty || (camx - pax) * (camx - pax) + (camy - pay) * (camy - pay) + (camz - paz) * (camz - paz) > PARK_MOVE * PARK_MOVE)) deal(); return tick;
   }
   // the parked cars within the draw distance, at most capSel, the nearest: again once the camera has moved
   void deal() {

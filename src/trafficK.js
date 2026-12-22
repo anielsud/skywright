@@ -23,15 +23,20 @@ const COL = new THREE.Color();
 
 export class StreetK {
   // o: { movers: [{ type, color }], carts, types: [name], shapes, parked: [{ p, yaw, type, color }], cap, birds, flocks, city, graph, back, drawDist, lod, rand }
-  constructor(world, o) {
-    init(); this.world = world; this.W = world ? WorldK.of(world) : noWorld(); const E = (this.E = this.W.E); this.o = o; this.graph = o.graph; this.lanes = []; this.types = o.types; this.typeOf = new Map(o.types.map((t, i) => [t, i])); this.nShapes = o.shapes + 1; /* (+ the contact shadow) */
+  constructor(world, o) { init(); this.world = world; this.o = o; this.graph = o.graph; this.lanes = []; this.models = new Map(); this.radii = []; this.t = 0; this.make(world ? WorldK.of(world) : noWorld()); }
+  make(W) {
+    const { o } = this, E = (this.E = (this.W = W).E); this._b = this._ab = null; this.types = o.types; this.typeOf = new Map(o.types.map((t, i) => [t, i])); this.nShapes = o.shapes + 1; /* (+ the contact shadow) */
     E.areset(); const n = Int32Array.of(o.movers.length + o.carts, o.movers.length, o.types.length, this.nShapes, o.parked.length, o.cap, o.birds, o.flocks, o.city ? 1 : 0, o.graph?.n ? 1 : 0), d = Float64Array.of(o.back, o.drawDist, o.lod[0], o.lod[1]);
     this.S = E.trNew(this.put(n), this.put(d)) >>> 0; this.at = Array.from({ length: 8 }, (_, q) => E.trAt(this.S, q) >>> 0); this.n = n; const C = this.cars;
-    this.list = [...o.movers, ...Array.from({ length: o.carts }, () => ({ type: 'cart', color: 0xffffff }))].map((c, i) => {
+    this.list ||= [...o.movers, ...Array.from({ length: o.carts }, () => ({ type: 'cart', color: 0xffffff }))].map((c, i) => {
       const r = new Car(this, i, c.type, c.color), k = AT.car, at = r.o; COL.set(c.color); C[at + k.type] = this.typeOf.get(c.type); C[at + k.r] = COL.r; C[at + k.g] = COL.g; C[at + k.b] = COL.b; C[at + k.path] = C[at + k.from] = C[at + k.home] = C[at + k.segP] = -1; C[at + k.next] = -2; C[at + k.hz] = -1; C[at + k.stopFor] = Infinity; C[at + k.stopAt] = -9; return r; });
     const P = this.f64(2, o.parked.length * 9); o.parked.forEach((c, i) => { COL.set(c.color); P.set([c.p.x, c.p.y, c.p.z, Math.sin(c.yaw), Math.cos(c.yaw), this.typeOf.get(c.type), COL.r, COL.g, COL.b], i * 9); });
-    this.v = { o: new THREE.Vector3(), d: new THREE.Vector3() }; this.wb = E.wb() >>> 0;
-    /* (what a car no one models yet, and the far ones that wait at a junction, are measured by: model) */
+    this.v = { o: new THREE.Vector3() }; this.wb = E.wb() >>> 0;
+  }
+  // the World's module was made again (its grids or roads changed): all of this into the new one, the cars where they were
+  moved(W) {
+    const { cars, lanes, n } = this, B = this.f64(3, n[6] * 8).slice(), F = this.f64(4, n[7] * 8).slice(), P = this.f64(2, n[4] * 9).slice(); this.make(W); this.cars.set(cars); this.f64(3, B.length).set(B); this.f64(4, F.length).set(F); this.f64(2, P.length).set(P);
+    this.lanes = []; for (const L of lanes) { L.k = undefined; this.lane(L); } for (const [t, a] of this.models) this.model(t, ...a); this.radii.forEach((r, k) => this.shape(k, r)); this.E.trAdopt(this.S, this.t);
   }
   put(A) { const p = this.E.aalloc(A.byteLength) >>> 0; new A.constructor(this.E.memory.buffer, p, A.length).set(A); return p; }
   f64(q, n) { return new Float64Array(this.E.memory.buffer, this.at[q], n); }
@@ -39,10 +44,10 @@ export class StreetK {
   get cars() { const b = this.E.memory.buffer; if (b !== this._b) { this._b = b; this._cars = new Float64Array(b, this.at[0], this.n[0] * SIZE.car); } return this._cars; }
   // a type's measures and shapes (m: { L, W, head, tail, wheels }; g: { lod: [3], wheels: [] } its shapes' numbers, null: nothing to draw yet)
   model(type, m, tall, g = null) {
-    const M = new Float64Array(this.E.memory.buffer, this.at[1] + this.typeOf.get(type) * SIZE.model * 8, SIZE.model), k = AT.model; M[k.L] = m.L; M[k.W] = m.W; M[k.tall] = tall; M[k.on] = g ? 1 : 0; M.set(m.head.slice(0, 2).flat(), k.h0); M.set(m.tail.slice(0, 2).flat(), k.t0);
+    this.models.set(type, [m, tall, g]);    const M = new Float64Array(this.E.memory.buffer, this.at[1] + this.typeOf.get(type) * SIZE.model * 8, SIZE.model), k = AT.model; M[k.L] = m.L; M[k.W] = m.W; M[k.tall] = tall; M[k.on] = g ? 1 : 0; M.set(m.head.slice(0, 2).flat(), k.h0); M.set(m.tail.slice(0, 2).flat(), k.t0);
     if (g) { M.set(g.lod, k.lod0); const w = m.wheels.slice(0, 8); M[k.nw] = w.length; w.forEach((q, j) => M.set([q[0], q[1], q[2], q[3], g.wheels[j]], k.w0 + j * 5)); }
   }
-  shape(k, r) { this.E.trShape(this.S, k, r); }
+  shape(k, r) { this.radii[k] = r; this.E.trShape(this.S, k, r); }
   // ---- lanes: -> its number in there
   lane(L) {
     if (L.k !== undefined && this.lanes[L.k] === L) return L.k; const E = this.E, G = this.graph, deg = (k) => (G.deg.get(k) >= 3 ? 1 : 0), sig = L.transient || L.loop ? null : this.o.light?.(L); if (L.cx === undefined) circle(L);
@@ -78,7 +83,10 @@ export class StreetK {
       case 8: { const w = this.meet.walker, p = this.v.o.set(a, 0, b); w.x.add(p); w.slideOff(p); return 0; }
     } return 0;
   }
-  step(dt, cam, night) { this.call(() => this.E.trStep(this.S, dt, (cam ? 1 : 0) | (this.surf() ? 2 : 0) | (night ? 4 : 0), cam?.x || 0, cam?.y || 0, cam?.z || 0)); }
+  // -> whether the driving was decided this frame (SIM times a second), or the cars only rolled on
+  step(dt, cam, night) { if (this.world) { const W = WorldK.of(this.world); if (W !== this.W) this.moved(W); } this.t += dt; return this.call(() => !!this.E.trStep(this.S, dt, (cam ? 1 : 0) | (this.surf() ? 2 : 0) | (night ? 4 : 0), cam?.x || 0, cam?.y || 0, cam?.z || 0)); }
+  tows(car, first, n) { const k = AT.car; this.cars[car.o + k.cart0] = first; this.cars[car.o + k.tow] = n; } // (the carts behind it: their rows from first on)
+  parkedAgain() { this.E.trParked(this.S); }
   parkedAt(i, y) { this.f64(2, this.n[4] * 9)[i * 9 + 1] = y; this.E.trParked(this.S); }
   loosen(c) { if (!c.loose) this.E.trLoosen(this.S, c.i); return c.loose; }
   // a frame of the traffic meeting you: ac's block goes in (flightK.js meet) -> [the hardest shove's speed, whether the walker was knocked over]

@@ -102,6 +102,9 @@ function into(env, wind) {
 }
 const run = (ac, env, wind, call) => { const K = env ? into(env, wind) : noWorld(), p = enter(ac, K); let r; try { r = call(K, p, p - 32); } finally { ASK.env = ASK.walls = null; } leave(ac, K, p); return [K, r]; };
 
+// a vehicle's block lent to what else moves it (the traffic it shoves: trafficK.js contacts), in the module K: f(its block, its counts, a number of its own)
+let ids = 0; export const lent = (ac, K, f) => { const p = enter(ac, K), r = f(p, p - 32, (ac.kid ||= ++ids)); leave(ac, K, p); return r; };
+
 export const step = (ac, dt, env, walls) => {
   ac._f[H.oWave] = env.waveAmp ?? 0.08; const nW = walls?.length || 0, seen = (ac.wallT ||= new WeakMap());
   const [K, n] = run(ac, env, true, (K, p, c) => {

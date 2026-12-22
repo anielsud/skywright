@@ -6,7 +6,7 @@
 //                instance matrices, the boats' batch matrices, the balloons' burner on and off, the props spinning)
 //   Classic      unchanged: those three objects, and three's renderer switching the FarLODs and ticking the lamps
 //   New          this module, reading only the arrays and fields those objects hold (no scene-graph mirror):
-//     traffic.birds     the InstancedMesh: one instanced drawable (inst_std_low), its records (the birds' matrices)
+//     traffic.birds     one instanced drawable (inst_std_low), its records written by the traffic's module (kern/traffic.h fly)
 //                       and its culling box (round them) each frame they are drawn
 //     traffic.boats     the boats' BatchedMesh (M.paint, vertex colours: vehicle.js's harvest, vehicle_low) as ONE mesh of
 //                       its instances' vertices and ONE drawable posed by a part table (a matrix a boat), written when a
@@ -25,7 +25,7 @@ import * as THREE from 'three';
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
 import { kitFor } from './groundKit.js';
-import { stdLayout, stdParams, whiteOf, indexOf, boxOf, Inst } from './traffic.js';
+import { stdLayout, stdParams, whiteOf, indexOf, boxOf, Inst, Held } from './traffic.js';
 import { setup as vehSetup, makeInstance, layout as vehLayout, indicesOf as vehIndices, frameParams, leanOther, setLod, leanShown, lodOk } from './vehicle.js';
 import { bldInstance, bldMesh, bldParams, bldFrame } from './airportArea.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
@@ -177,10 +177,11 @@ function instUpdate(ctx, it, on) {
 }
 registerLayer({
   id: BIRDS, views: ['flight'], order: ORDER.world, bits: BITS.world,
-  async create(ctx) { await common(ctx); if (ctx.A.T.birdMesh) ctx.A.insts.push(instItem(ctx, ctx.A.T.birdMesh)); },
+  async create(ctx) { await common(ctx); const { geometry: g, material: m } = ctx.A.T.birds, ix = indexOf(g), mi = ctx.instance(ctx.M.std); stdParams(ctx.kit, mi, m, ctx.white); g.boundingSphere || g.computeBoundingSphere();
+    const mesh = ctx.mesh({ ...stdLayout(g), indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', indices: ix, aabb: boxOf(g) }); ctx.A.birds = new Held(ctx, mesh, mi, { r: g.boundingSphere.radius * 1.5 + g.boundingSphere.center.length(), tris: ix.length / 3 }); },
   update(ctx) {
     const A = ctx.A, t0 = performance.now(), on = ctx.on && !highHidden(A.W, A.T.group);
-    for (const it of A.insts) { A.bytes += instUpdate(ctx, it, on); ctx.gfx.visibility([it.I.d], on && it.sent); }
+    const K = A.T.vehicles.K, k = K.nShapes, I = K.info, o = k * 9; if (on) A.bytes += A.birds.give(K.records(k, I), I[o + 1], I[o + 2] !== 0, I, o + 3); else A.birds.none(); ctx.gfx.visibility([A.birds.d], on && I[o + 1] > 0); /* (written each frame: kern/traffic.h fly) */
     A.ms += performance.now() - t0; A.frames++;
   },
   dispose(ctx) { ctx.kit?.release(); },

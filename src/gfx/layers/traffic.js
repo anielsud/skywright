@@ -2,22 +2,12 @@
 // (src/vehicles.js's one BatchedMesh), their contact shadows (the blobs) and their head and tail lights, and the traffic
 // signals (src/signals.js). Notes: src/gfx/layers/notes/traffic-airports.md.
 //
-//   build side   unchanged and shared: vehicles.js and signals.js deal their instances (which car in which slot, its
-//                level of detail, its matrix and paint) into three's BatchedMesh / InstancedMesh / Points every frame,
-//                as they always have; trafficModels.js loads the models (three's GLTFLoader) as plain geometry
-//   Classic      unchanged: those three objects
-//   New          this module, reading only the arrays those objects hold (no scene-graph mirror):
-//     traffic.cars     the batch: ONE core mesh (the batch's own vertex and index buffers, every level of detail of
-//                      every model), ONE instanced drawable per model geometry (its index range of the mesh), each
-//                      with its instances' records (matrix rows + paint, 64 bytes) from the batch's own matrices and
-//                      colours, regrouped by geometry every frame. A BatchedMesh draws any geometry in any slot, the core
-//                      has no multi-draw, so this is the core's instancing for many copies of one shape: draws = the
-//                      geometries in use this frame (no draw for a geometry with no instance). Culling box per drawable:
-//                      the box round its instances this frame; the levels of detail are by distance (35 / 150 m at
-//                      Low), so a near level's box is the few blocks round the camera, the far level's the draw distance
-//                      (the grain the traffic streams by: vehicles.js draws the lanes within it).
-//                      The blobs: one instanced drawable (the InstancedMesh's matrices). The lights: one points mesh,
-//                      the first `drawn` slots rewritten each frame (vehicles.js packs them), its draw range.
+//     traffic.cars     ONE core mesh (every level of detail and wheel of every model, end to end), ONE instanced drawable a
+//                      shape (its index range of the mesh); its records (matrix rows + paint, 64 bytes) are written by the
+//                      traffic's own module (kern/traffic.h draw) once the camera is known: a car out of view is left out, a
+//                      shape whose records are as they were is not sent again. Draws = the shapes in view this frame.
+//                      Culling box per drawable: round its records. The contact shadows: one more shape. The lights: one
+//                      points mesh, the first `n` slots rewritten each frame, its draw range.
 //     traffic.signals  the four InstancedMeshes (poles, arms, heads, lamps): one instanced drawable each, records sent
 //                      when signals.js marked them (needsUpdate: version), the lamps' colours from its instanceColor.
 // Materials: gfx/materials/inst_std_low.mat (_mask: the cars, alpha test; _blend: the blobs; plain: the signals) and
@@ -139,102 +129,77 @@ export function kill(ctx, insts, meshes) {
 
 // ---------- traffic.cars ----------
 function shownGroup(o) { for (; o; o = o.parent) if (!o.visible) return false; return true; }
+// an instanced drawable whose records a module writes (R: where they are, n: how many, changed: not what it had last time, box: round
+// their places): sent as they are, only when they changed (or this drawable has none of them yet)
+export class Held extends Inst {
+  give(R, n, changed, b, o) {
+    this.n = n; const fresh = this.fresh !== false, big = n > this.cap; this.R = R; if (n) for (let k = 0; k < 6; k++) this.b[k] = b[o + k];
+    this.kept = changed || fresh || big ? -1 : n * TEX * 4; const sent = this.send(this.kept < 0); if (n) this.fresh = false; this.R = null; return sent;
+  }
+  same() { return false; } keep() {} none() { this.n = 0; this.fresh = true; this.send(false); }
+}
 async function carsCreate(ctx) {
   const F = ctx.flight; if (!F?.traffic?.vehicles) throw new Error('no traffic');
   ctx.kit = kitFor(ctx).acquire(); ctx.white = whiteOf(ctx);
   ctx.T = { mask: await ctx.material('inst_std_low_mask'), blend: await ctx.material('inst_std_low_blend'), pts: await ctx.material('lamp_pts_low'),
-    V: F.traffic.vehicles, batch: null, geos: [], blobs: null, lights: null, ms: 0, frames: 0, bytes: 0 };
+    V: F.traffic.vehicles, shapes: null, geos: [], blob: null, lights: null, ms: 0, frames: 0, bytes: 0 };
 }
 function carsDrop(ctx) {
   const T = ctx.T, Lt = T.lights;
-  kill(ctx, [...T.geos, T.blobs?.inst, Lt && { d: Lt.d, mi: Lt.mi }], [T.batch && T.mesh, T.blobs?.inst.mesh, Lt?.mesh].filter(Boolean));
-  T.batch = null; T.geos = []; T.blobs = null; T.lights = null;
+  kill(ctx, [...T.geos, T.blob, Lt && { d: Lt.d, mi: Lt.mi }], [T.shapes && T.mesh, T.blob?.mesh, Lt?.mesh].filter(Boolean));
+  T.shapes = null; T.geos = []; T.blob = null; T.lights = null;
 }
-// the batch's geometry in the core, one instanced drawable per geometry (made when the models are in)
-function carsBuild(ctx, B) {
-  const T = ctx.T, kit = ctx.kit, G = B.geometry, nv = G.attributes.position.count, L = stdLayout(G, nv);
-  const gi = B._geometryInfo, src = G.index.array, I = new Uint32Array(src.length);
-  for (let k = 0; k < gi.length; k++) { /* (each geometry's indices: three's own, absolute or from its vertexStart: made absolute here) */
-    const q = gi[k]; if (!q || q.active === false) continue; let lo = Infinity; for (let i = 0; i < q.indexCount; i++) lo = Math.min(lo, src[q.indexStart + i]);
-    const off = lo >= q.vertexStart ? 0 : q.vertexStart; for (let i = 0; i < q.indexCount; i++) I[q.indexStart + i] = src[q.indexStart + i] + off;
-  }
-  const mesh = ctx.mesh({ vertexCount: nv, indexCount: I.length, indexType: 'u32', attributes: L.attributes, buffers: L.buffers, indices: I, aabb: { center: [0, 1, 0], half: [10, 2, 10] } });
-  const sph = new THREE.Sphere();
-  T.geos = gi.map((q, k) => {
-    if (!q || q.active === false || !q.indexCount) return null;
-    const mi = ctx.instance(T.mask); stdParams(kit, mi, B.material, ctx.white, { paint: true, instColor: true });
-    B.getBoundingSphereAt(k, sph);
-    return new Inst(ctx, mesh, mi, { offset: q.indexStart, count: q.indexCount, r: sph.radius + Math.hypot(sph.center.x, sph.center.y, sph.center.z), tris: q.indexCount / 3 });
-  });
-  T.batch = B; T.mesh = mesh; ctx.letGo(G); /* (#642 keep meshes: this flight's batch, read once here: its arrays let go once its bounds are in, gpuFree.js coreSent) */
+// the models in the core: their arrays end to end, one instanced drawable a shape (made when the models are in)
+function carsBuild(ctx, V) {
+  const T = ctx.T, kit = ctx.kit, G = V.shapes, nv = G.reduce((s, g) => s + g.attributes.position.count, 0), ni = G.reduce((s, g) => s + g.index.count, 0);
+  const A = [new Float32Array(nv * 3), new Float32Array(nv * 3), new Float32Array(nv * 2)], I = new Uint32Array(ni), at = []; let v = 0, i = 0;
+  for (const g of G) { const a = g.attributes, ix = g.index.array; A[0].set(a.position.array, v * 3); A[1].set(a.normal.array, v * 3); A[2].set(a.uv.array, v * 2); for (let k = 0; k < ix.length; k++) I[i + k] = ix[k] + v; at.push(i); i += ix.length; v += a.position.count; }
+  const L = stdLayout({ attributes: { position: { array: A[0], count: nv, itemSize: 3 }, normal: { array: A[1], count: nv, itemSize: 3 }, uv: { array: A[2], count: nv, itemSize: 2 } } }, nv);
+  const mesh = ctx.mesh({ vertexCount: nv, indexCount: ni, indexType: 'u32', attributes: L.attributes, buffers: L.buffers, indices: I, aabb: { center: [0, 1, 0], half: [10, 2, 10] } });
+  T.geos = G.map((g, k) => { const mi = ctx.instance(T.mask), n = g.index.count; stdParams(kit, mi, V.paint, ctx.white, { paint: true, instColor: true }); return new Held(ctx, mesh, mi, { offset: at[k], count: n, r: V.K.radii[k], tris: n / 3 }); });
+  T.shapes = G; T.mesh = mesh;
+  const b = V.blob, ix = indexOf(b.geometry), bm = ctx.mesh({ ...stdLayout(b.geometry), indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', indices: ix, aabb: boxOf(b.geometry) });
+  const mi = ctx.instance(T.blend); stdParams(kit, mi, b.material, ctx.white);
+  T.blob = new Held(ctx, bm, mi, { order: ORDER.transparent, blendOrder: 0, r: 4, tris: ix.length / 3 }); /* (the first of the blended draws: blend order 0) */
 }
-function blobsBuild(ctx, bl) {
-  const T = ctx.T, L = stdLayout(bl.geometry), ix = indexOf(bl.geometry);
-  const mesh = ctx.mesh({ ...L, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', indices: ix, aabb: boxOf(bl.geometry) });
-  const mi = ctx.instance(T.blend); stdParams(ctx.kit, mi, bl.material, ctx.white);
-  /* (renderOrder -1: the first of the blended draws, as three sorts them: blend order 0) */
-  T.blobs = { o: bl, inst: new Inst(ctx, mesh, mi, { order: ORDER.transparent, blendOrder: 0, r: 4, tris: ix.length / 3 }) };
-}
-function lightsBuild(ctx, pts) {
-  const T = ctx.T, g = ctx.gfx, A = pts.geometry.attributes, n = A.position.count;
-  const ix = n > 65535 ? Uint32Array.from({ length: n }, (_, i) => i) : Uint16Array.from({ length: n }, (_, i) => i);
-  const mesh = ctx.mesh({ vertexCount: n, indexCount: n, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', primitive: 'points', indices: ix,
+function lightsBuild(ctx, V) {
+  const T = ctx.T, g = ctx.gfx, n = V.cars.length * 4, ix = Uint16Array.from({ length: n }, (_, i) => i);
+  const mesh = ctx.mesh({ vertexCount: n, indexCount: n, indexType: 'u16', primitive: 'points', indices: ix,
     attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }, { slot: 'custom0', type: 'f32x3', buffer: 1, offset: 0, stride: 12 }],
     buffers: [new Float32Array(n * 3), new Float32Array(n * 3)] });
   const mi = ctx.instance(T.pts), d = ctx.drawable({ mesh, mi, culling: false, order: ORDER.transparent });
   g.drawOrder(d, ORDER.transparent, { blendOrder: 1, globalBlend: true });
-  ctx.kit.bind(mi, 'map', pts.material.map);
-  T.lights = { o: pts, mesh, mi, d, n: -1 };
+  ctx.kit.bind(mi, 'map', V.lamps.map);
+  T.lights = { mesh, mi, d, n: -1 };
 }
 export function lampParams(kit, mi, m, extra = {}) {
   const c = globalThis.document?.getElementById('c'), pr = c && c.clientWidth ? c.width / c.clientWidth : 1, col = m.color;
   kit.set(mi, [['pts', [m.size * PTS.k, m.sizeAttenuation === false ? 0 : 1, m.opacity ?? 1, m.fog === false ? 0 : 1]], ['pts2', [(c?.height || 2) / 2, pr, extra.dim ? 1 : 0, 0]], ['color', [col.r, col.g, col.b]]]);
 }
 
-/* (each car culled against the camera's frustum, its sphere (the geometry's, about the car's origin: Inst r) through its
-   matrix, as three's BatchedMesh culls per object in Classic (perObjectFrustumCulled). Before (#642's budget count) a
-   geometry's instances were all drawn wherever its box, round all of them, met the frustum: 35 m over Sixth Avenue
-   (pose B) New drew 296k car triangles, Classic 47k; at 150 m (pose A) 90k against 20k) */
-const FRU = new THREE.Frustum(), PV = new THREE.Matrix4(), SPH = new THREE.Sphere();
-function frustumOf(cam) {
+/* (each car culled against the camera, by a ball round it: before #642's budget count a shape's instances were all drawn
+   wherever its box, round all of them, met the view: 35 m over Sixth Avenue it drew 296k car triangles for 47k) */
+const FRU = new THREE.Frustum(), PV = new THREE.Matrix4(), PL = new Float64Array(24);
+function planesOf(cam) {
   if (!cam?.isCamera) return null;
-  PV.copy(cam.matrixWorld).invert().premultiply(cam.projectionMatrix); return FRU.setFromProjectionMatrix(PV);
-}
-function inView(fr, m, o, r) {
-  const sx = Math.hypot(m[o], m[o + 1], m[o + 2]), sy = Math.hypot(m[o + 4], m[o + 5], m[o + 6]), sz = Math.hypot(m[o + 8], m[o + 9], m[o + 10]);
-  SPH.center.set(m[o + 12], m[o + 13], m[o + 14]); SPH.radius = r * Math.max(sx, sy, sz); return fr.intersectsSphere(SPH);
+  FRU.setFromProjectionMatrix(PV.copy(cam.matrixWorld).invert().premultiply(cam.projectionMatrix)); FRU.planes.forEach((p, k) => { PL[k * 4] = p.normal.x; PL[k * 4 + 1] = p.normal.y; PL[k * 4 + 2] = p.normal.z; PL[k * 4 + 3] = p.constant; }); return PL;
 }
 function carsUpdate(ctx, frame) {
   const T = ctx.T, g = ctx.gfx, t0 = performance.now(), W = ctx.flight.world, V = ctx.flight.traffic?.vehicles;
   if (V !== T.V) { carsDrop(ctx); T.V = V; }
   if (!V) return;
   const on = ctx.on && shownGroup(V.group) && !W.high; let bytes = 0;
-  const B = V.batch;
-  if (B && T.batch !== B) carsBuild(ctx, B);
-  if (B) {
-    for (const q of T.geos) q?.begin();
-    if (on && B.visible) {
-      const info = B._instanceInfo, md = B._matricesTexture.image.data, cd = B._colorsTexture?.image.data, fr = B.perObjectFrustumCulled === false ? null : frustumOf(frame?.camera);
-      for (let i = 0; i < info.length; i++) {
-        const ii = info[i]; if (!ii || !ii.active || !ii.visible) continue; const q = T.geos[ii.geometryIndex]; if (!q) continue;
-        if (fr && !inView(fr, md, i * 16, q.r)) continue;
-        if (cd) q.add(md, i * 16, cd[i * 4], cd[i * 4 + 1], cd[i * 4 + 2]); else q.add(md, i * 16);
-      }
-    }
-    for (const q of T.geos) if (q) bytes += q.send();
-  }
-  const bl = V.blobs;
-  if (bl && T.blobs?.o !== bl) blobsBuild(ctx, bl);
-  if (bl) { const I = T.blobs.inst, m = bl.instanceMatrix.array; I.begin();
-    if (on && bl.visible) for (let i = 0; i < bl.count; i++) I.add(m, i * 16);
-    stdParams(ctx.kit, I.mi, bl.material, ctx.white); bytes += I.send(); }
-  const pts = V.lights;
-  if (pts && T.lights?.o !== pts) lightsBuild(ctx, pts);
-  if (pts) { const Lt = T.lights, A = pts.geometry.attributes, n = on && pts.visible ? Math.min(pts.geometry.drawRange.count, A.position.count) : 0;
-    if (n) { g.meshData(Lt.mesh, 0, A.position.array.subarray(0, n * 3)); g.meshData(Lt.mesh, 1, A.color.array.subarray(0, n * 3)); bytes += n * 24; }
+  if (V.shapes && T.shapes !== V.shapes) carsBuild(ctx, V);
+  if (T.shapes) {
+    if (on) { const I = V.K.draw(planesOf(frame?.camera)), b = V.K.E.memory.buffer, give = (q, k) => { const o = k * 9; bytes += q.give(new Float32Array(b, I[o], I[o + 1] * 16), I[o + 1], I[o + 2] !== 0, I, o + 3); }; T.geos.forEach(give); give(T.blob, V.blob.shape); }
+    else for (const q of [...T.geos, T.blob]) q.none();
+    if (!T.lights) lightsBuild(ctx, V);
+    const Lt = T.lights, l = on ? V.K.lamps : null, n = l?.n || 0;
+    if (n) { g.meshData(Lt.mesh, 0, l.p); g.meshData(Lt.mesh, 1, l.c); bytes += n * 24; }
     if (n && n !== Lt.n) g.drawRange(Lt.d, 0, n);
-    g.visibility([Lt.d], n > 0 && ctx.on); Lt.n = n; /* (absolute every frame: Layers.show) */
-    lampParams(ctx.kit, Lt.mi, pts.material); }
+    g.visibility([Lt.d], n > 0); Lt.n = n; /* (absolute every frame: Layers.show) */
+    lampParams(ctx.kit, Lt.mi, V.lamps);
+  }
   T.bytes += bytes; T.lastBytes = bytes; T.ms += performance.now() - t0; T.frames++;
 }
 
@@ -284,8 +249,8 @@ export function trafficStats(layers) {
   const C = layers?.live?.get(CARS)?.ctx.T;
   if (C) { const used = C.geos.filter((q) => q && q.n);
     out.cars = { msPerFrame: C.frames ? C.ms / C.frames : 0, bytesPerFrame: C.frames ? C.bytes / C.frames : 0, lastBytes: C.lastBytes, geometries: C.geos.filter(Boolean).length,
-      draws: used.length + (C.blobs?.inst.n ? 1 : 0) + (C.lights?.n > 0 ? 1 : 0), instances: used.reduce((s, q) => s + q.n, 0), tris: used.reduce((s, q) => s + q.n * q.tris, 0),
-      blobs: C.blobs?.inst.n || 0, lights: Math.max(0, C.lights?.n || 0) }; }
+      draws: used.length + (C.blob?.n ? 1 : 0) + (C.lights?.n > 0 ? 1 : 0), instances: used.reduce((s, q) => s + q.n, 0), tris: used.reduce((s, q) => s + q.n * q.tris, 0),
+      blobs: C.blob?.n || 0, lights: Math.max(0, C.lights?.n || 0) }; }
   const S = layers?.live?.get(SIGNALS)?.ctx.S;
   if (S?.parts) out.signals = { msPerFrame: S.frames ? S.ms / S.frames : 0, bytesPerFrame: S.frames ? S.bytes / S.frames : 0, draws: S.parts.filter((p) => p.inst.n).length, tris: S.parts.reduce((s, p) => s + p.inst.n * p.inst.tris, 0) };
   return out;
