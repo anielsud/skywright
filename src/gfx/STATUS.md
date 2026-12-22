@@ -1903,7 +1903,7 @@ unless marked core:
   main's 0.58; Filament orders a record's two halves by material, whose ids follow the async material loads, so that
   number moves between runs), which is why the split must be on wherever pieces are drawn whole near the camera.
 
-**Built:** the build side orders each cell's buildings by piece (`realCity.js NEAR_PIECES`, 6 x 6 by footprint centre,
+**Built:** the build side orders each cell's buildings by piece (`tallAssemble.js NEAR_PIECES`, 6 x 6 by footprint centre,
 tallest first in each) and keeps each building's runs and box (`partsOf`); the buildings layer sends each half's pieces
 (two ranges a piece: main and late runs, through the facade split) once (`buildings.js NEAR_SPLIT`, `partsSend`); the
 core draws them (`DRAW_PARTS`, `gfx/core/drawbox.inl`, INTERFACE.md): within 250 m of the cell, while the cell is

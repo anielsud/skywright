@@ -37,7 +37,7 @@ import { Facades, withFacades } from './facades.js';
 import { packWriter, packFurn, packOps, packStats } from './cityMsg.js';
 import { Ground } from './ground.js';
 import { WG } from './workerGround.js';
-import { assembleTall } from './tallAssemble.js';
+import { assembleTall, NEAR_PIECES } from './tallAssemble.js';
 import { pack, unpack } from './numPack.js';
 
 const SEG = 10; // (numbers a building-line segment: setback.js indexSegs)
@@ -46,7 +46,7 @@ class WorkerCity extends CityBuilder {
   constructor(m) {
     const buf = new ArrayBuffer(m.n * 2), city = { hdr: m.hdr, U: new Uint16Array(buf), S: new Int16Array(buf) };
     super(city, m.qn, { masts: m.masts, hole: m.hole, helipads: m.helipads, water: m.water });
-    this.coreCut = !!m.cut; FACADE_CUT.lean = this.coreCut; if (m.farWalls != null) FAR_WALLS.on = !!m.farWalls; /* (#642 lod-far: the page's switch, cityBuild.js FAR_WALLS) */ /* (New mode's wall cut: cityBuild.js MeshW.cutWall; lean: the far copies' writers, farRun) */
+    this.coreCut = !!m.cut; FACADE_CUT.lean = this.coreCut; if (m.pieces) NEAR_PIECES.k = m.pieces; if (m.farWalls != null) FAR_WALLS.on = !!m.farWalls; /* (#642 lod-far: the page's switch, cityBuild.js FAR_WALLS) */ /* (New mode's wall cut: cityBuild.js MeshW.cutWall; lean: the far copies' writers, farRun) */
     this.dens = new Map(m.dens); // (the page's: dense() counts every tile's tall records, and this has only some tiles)
     this.have = new Set(); this.feet = null; this.hy = null; this.hw = null; this.ops = null;
   }

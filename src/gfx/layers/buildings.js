@@ -57,7 +57,7 @@
 // The roof furniture (building_low_f / fdd) and the far city (no night terms) keep their programs.
 // Near split (#642 near split, NEAR_SPLIT): a tall group's cell is one drawable ~500 m across whose triangles draw far
 // before near, 0.4-1.1 of the screen's facade shaded then covered with the camera in it. Its buildings are in pieces
-// (realCity.js NEAR_PIECES: the cell cut k x k, a piece's buildings together in its list, cell.parts); each half of the
+// (tallAssemble.js NEAR_PIECES: the cell cut k x k, a piece's buildings together in its list, cell.parts); each half of the
 // record sends the pieces' index ranges (as sent: through the facade split, mapRange) with their boxes once
 // (DRAW_PARTS, again when the geo's split changes), and the core draws them on their own, ranked by box, while the
 // camera is within NEAR_SPLIT.d m of the cell (gfx/core/drawbox.inl).
