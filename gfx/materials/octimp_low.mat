@@ -9,7 +9,8 @@
 //                     (700 m) and the chunks' 4-spoke diamond past it (the mesh's position.y lengthens its spokes, MID_K)
 // Each instance is one tree: the one captured view nearest the actual view (in the tree's own frame) picked in the vertex
 // stage, the star's spokes as long as the tree reaches that way in that view (the support table, tSup), lit with the
-// captured normals like the models. N (views per axis) is Low's 4, IMP_K 8, SMALL_FAR 2500 m: written in as numbers.
+// captured normals like the models. N (views per axis) is the tier's (src/flora.js TIER oct: Low 4, Medium 6, High and Ultra 8), the parameter
+// views: the atlas and the support table are laid out by it. IMP_K 8, SMALL_FAR 2500 m: written in as numbers.
 //
 // INSTANCE RECORD (2 texels, sgInstances): t0 = iPos (x, y, z, scale; negative: a small variant), t1 = iData (variant,
 //   yaw, 0, 0), as Flora's impostor buffers hold them
@@ -23,7 +24,7 @@
 // PARAMETERS
 //   map, tImpN samplers: the atlas's albedo (sRGB) and normals, mipmapped; tSup sampler: the support table (RGBA8,
 //   IMP_K x variants x N x N, texelFetch); impVar sampler: per variant (cell x, cell y, bounding radius, centre height),
-//   RGBA32F; imp float4 (uLoCut, uBand, uSolid.x, uSolid.y); dims float2 (uDims: the atlas in cells); transl float;
+//   RGBA32F; imp float4 (uLoCut, uBand, uSolid.x, uSolid.y); dims float2 (uDims: the atlas in cells); transl float; views float (N);
 //   tShadow + tsh (the terrain's sun shadow, as veg_low); rough float2; gGlobals (the frame-wide values: SG_GLOBALS 1)
 
 material {
@@ -51,6 +52,7 @@ material {
         { type : float4, name : imp, precision : high },
         { type : float2, name : dims, precision : high },
         { type : float, name : transl, precision : high },
+        { type : float, name : views, precision : high },
         { type : float4, name : tsh, precision : high },
         { type : float2, name : rough, precision : high },
         ${SG_GLOBALS_PARAM}
@@ -74,30 +76,27 @@ vertex {
         highp vec3 position = getPosition().xyz;
         highp vec4 P = materialParams.imp; /* (uLoCut, uBand, uSolid) */
         highp vec3 cam = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
-        /* LEAN_VERT_GLSL (N = 4) */
+        /* LEAN_VERT_GLSL */
+        float N = materialParams.views; int Ni = int(N + 0.5);
         vec4 vr = texelFetch(materialParams_impVar, ivec2(int(iData.x + 0.5), 0), 0);
         float sc = abs(iPos.w), R = vr.z * sc;
         highp vec3 C = iPos.xyz + vec3(0.0, vr.w * sc, 0.0);
         highp vec3 toCam = cam - C; highp float cDist = length(toCam); vec3 vw = toCam / max(cDist, 1e-3);
-#if IMP_SOLID
-        bool impOut = cDist < P.z || cDist >= P.w;
-#else
-        bool impOut = cDist >= P.w;
-#endif
+        bool impOut = cDist < P.z || cDist >= P.w; /* (the alpha-tested near form: P.z 0; High and Ultra's far chunks are that form too, from MID_D) */
         impOut = impOut || cDist < P.x - P.y || (iPos.w < 0.0 && cDist > 2500.0);
         vec3 bx = vec3(0.0), by = vec3(0.0); vec2 impS = vec2(0.0), vL0 = vec2(0.0), vB0 = vec2(0.0), vYaw = vec2(1.0, 0.0);
         if (!impOut) {
             float cy = cos(iData.y), sy = sin(iData.y); vYaw = vec2(cy, sy);
             vec3 vo = vec3(cy * vw.x - sy * vw.z, vw.y, sy * vw.x + cy * vw.z);
-            vec2 g = (hemiOctEnc(vo) * 0.5 + 0.5) * 3.0;
-            vec2 f0 = min(floor(g), vec2(2.0)), fr = g - f0, fa;
+            vec2 g = (hemiOctEnc(vo) * 0.5 + 0.5) * (N - 1.0);
+            vec2 f0 = min(floor(g), vec2(N - 2.0)), fr = g - f0, fa;
             if (fr.x + fr.y < 1.0) { float w0 = 1.0 - fr.x - fr.y; fa = w0 >= max(fr.x, fr.y) ? f0 : fr.x >= fr.y ? f0 + vec2(1.0, 0.0) : f0 + vec2(0.0, 1.0); }
             else { float w0 = fr.x + fr.y - 1.0, w1 = 1.0 - fr.y, w2 = 1.0 - fr.x; fa = w0 >= max(w1, w2) ? f0 + vec2(1.0) : w1 >= w2 ? f0 + vec2(1.0, 0.0) : f0 + vec2(0.0, 1.0); }
             frameBasis(vw, bx, by);
-            vec3 fx, fy; frameBasis(hemiOctDec(fa / 3.0 * 2.0 - 1.0), fx, fy);
+            vec3 fx, fy; frameBasis(hemiOctDec(fa / (N - 1.0) * 2.0 - 1.0), fx, fy);
             vec3 bxo = vec3(cy * bx.x - sy * bx.z, bx.y, sy * bx.x + cy * bx.z), byo = vec3(cy * by.x - sy * by.z, by.y, sy * by.x + cy * by.z);
             mat2 impL = mat2(dot(bxo, fx), dot(bxo, fy), dot(byo, fx), dot(byo, fy));
-            int impK = int(position.x + 0.5), impRow = (int(iData.x + 0.5) * 4 + int(fa.x + 0.5)) * 4 + int(fa.y + 0.5);
+            int impK = int(position.x + 0.5), impRow = (int(iData.x + 0.5) * Ni + int(fa.x + 0.5)) * Ni + int(fa.y + 0.5);
             vec4 sp = texelFetch(materialParams_tSup, ivec2(min(impK, 7), impRow), 0);
 #if IMP_SOLID
             float h = mix(sp.g, sp.b, smoothstep(800.0, 2500.0, cDist)) * 1.5 * position.y;
@@ -107,7 +106,7 @@ vertex {
             float a0 = float(impK) * 0.785398;
             vec2 pc = impK < 8 ? h * vec2(cos(a0), sin(a0)) : vec2(0.0);
             impS = clamp(inverse(impL) * pc, -1.0, 1.0);
-            vL0 = (impL * impS) * 0.5 + 0.5; vB0 = vr.xy * 4.0 + fa;
+            vL0 = (impL * impS) * 0.5 + 0.5; vB0 = vr.xy * N + fa;
         }
         float tq = fract(iData.y * 7.31), tw = fract(iData.y * 3.17) - 0.5;
         vec3 vTint = (0.82 + 0.36 * tq) * vec3(1.0 + tw * 0.22, 1.0, 1.0 - tw * 0.22);

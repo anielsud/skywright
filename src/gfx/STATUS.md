@@ -16,7 +16,14 @@ Medium now is Low plus what is nearly free:
 - **Out**: the shadow map, all post-processing (edges are the canvas's MSAA, as at Low), shock and shimmer.
 - **In**: the lots' paving (High too). Kept: the walls' sky light and glass, the roofs' trim, signs, grass, more trees.
 - **Streets as Low has them**: past the baked layout's reach the ground picture shows them, no far ribbons (225k triangles).
-- **Shorter reaches**: low buildings 1,100 m, relief 350 m, rooftops 1,500 m with plainer tanks, detailed trees 50 m, cars' full models 38 m.
+- **On the tablet** (dmxy7qgse, 1.414.0, 1442x871, city loaded; A / B, ms a frame): Low 24.8 / 25.0, Medium 41.8 / 38.9 (was 77 / 67). In it:
+  half the pixels 6.3 / 6.9, trees and grass 3.4 / 1.8, rooftop tanks 3.0, relief 1.4, cars 0.5, paving and wall light 0. The rooftops'
+  and relief's reaches were shortened after it.
+- **Far trees were the wrong trees above Low** (fixed): octimp_low read the atlas as 4 x 4 views, Medium's is 6 x 6 and High and Ultra's
+  8 x 8, so each stand-in showed a piece of another variant. The grid is a parameter now (`views`). High and Ultra also keep the
+  alpha-tested stand-in at every distance, and their full models reach 500 / 700 m (270 / 380 before), fewer where a forest has more
+  trees than `models` (flora.js modelReach), only those in view drawn (vegBlocks).
+- **Shorter reaches**: low buildings 1,100 m, relief 250 m, rooftops 1,300 m with plainer tanks, detailed trees 50 m, cars' full models 38 m.
 
 Triangles in view, New York: A 1.87 M -> 1.35 M (Low 0.91), B 1.74 M -> 1.50 M (Low 0.99); before those, the shadow pass's own. **Not
 measured on the tablet yet.** No shadow under the vehicle at Low or Medium: a painted one is to come.

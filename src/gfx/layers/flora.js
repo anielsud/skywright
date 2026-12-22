@@ -29,6 +29,7 @@ import { wbK } from './skyTone.js';
 import { registerLayer, ORDER, BITS, orderOf3 } from '../layers.js';
 import { SAMPLER, MAX_INSTANCES } from '../gfx.js';
 import { FOG } from '../../shaders.js';
+import { wedgeOf } from '../../flora.js';
 import { LOW_ANISO } from '../../aniso.js';
 import { LATE } from '../../drawOrder.js';
 import { RISE } from '../../farCanopy.js';
@@ -45,6 +46,10 @@ export const ID = 'world.flora.group', CANOPY_ID = 'canopy';
 const TREE_ORDER = orderOf3(100), CANOPY_ORDER = orderOf3(LATE + 0.05); /* (flora.js FLORA_ORDER, farCanopy.js CANOPY_ORDER) */
 const IMP_K = 8, MID_D = 700, MID_K = 1.2, SOLID_D = 400; /* (flora.js's Low impostor forms) */
 const VT = 3, IT = 2; /* (texels a record: veg_low, octimp_low) */
+/* (#642 High, Ultra) the far trees keep their picture: every stand-in is the alpha-tested one (the captured view, its leaves
+   and gaps), near and in the far chunks. The solid forms are Low's and Medium's, for the tablet: from SOLID_D a leafy tree is a
+   dark cone there, and with the full models ending at 380 m the change to it was plain to see */
+const RICH = (fl) => fl.q >= 2;
 const HI = ['hi'], HI_NEAR = ['hi', 'near']; /* (the model sets a variant draws: Low, Medium up) */
 /* (Low's near impostor forms: Flora's one near buffer (updateNearImp, to MID_D + NEAR_PAD: 40,720 trees at Lauterbrunnen,
    over the core's MAX_INSTANCES a drawable) split by place into tiles of NEAR_TILE m (2 x 2 flora cells, on the world
@@ -124,7 +129,7 @@ registerLayer({
       if (!st.d) { st.d = ctx.drawable({ mesh: st.mesh, mi: st.mi, order: TREE_ORDER, cast: which === 'near' && !!V.cast }); if (st.inst) { g.destroyInstances(st.inst); ctx.own.instances.splice(ctx.own.instances.indexOf(st.inst), 1); st.inst = 0; st.hi = null; } }
       if (st.hi !== m) { if (st.inst) { g.destroyInstances(st.inst); ctx.own.instances.splice(ctx.own.instances.indexOf(st.inst), 1); } st.hi = m; st.cap = Math.min(m.instanceMatrix.count, MAX_INSTANCES); st.rec = new Float32Array(st.cap * VT * 4); st.inst = ctx.instances({ drawable: st.d, mi: st.mi, capacity: st.cap, texels: VT, count: 0 }); st.ver = -1; st.n = -1; }
       const ver = m.instanceMatrix.version;
-      if (ver !== st.ver) { st.ver = ver; const n = Math.min(m.count, st.cap); if (n) { g.instanceBounds(st.inst, vegRecords(st, m, n, V)); g.instanceData(st.inst, 0, n, VT, st.rec); S.uploads++; S.bytes += n * VT * 16; } if (n !== st.n) { g.instanceCount(st.inst, n); st.n = n; } }
+      if (ver !== st.ver) { st.ver = ver; const n = Math.min(m.count, st.cap); if (n) { g.instanceBounds(st.inst, vegRecords(st, m, n, V)); if (fl.T.models) g.instanceBlocks(st.inst, which === 'hi' ? vegBlocks(st, n, V, fl.nearAt) : []); /* (before the records) */ g.instanceData(st.inst, 0, n, VT, st.rec); S.uploads++; S.bytes += n * VT * 16; } if (n !== st.n) { g.instanceCount(st.inst, n); st.n = n; } }
       D.push(st.d); V1.push(on && m.visible && st.n > 0 && !S.hide?.models);
       g.setParam(st.mi, 'wind', 'float4', [FOG.uTime.value, st.sway, fl.loCut.value, fl.band.value]);
     }
@@ -218,7 +223,7 @@ function mkMi(S, ctx, mat, kind) {
     g.setParam(mi, 'transl', 'float', kind === 'leaf' ? 1 : 0); g.setParam(mi, 'rough', 'float2', [kind === 'leaf' ? 0.78 : 0.95, 0]);
   } else { /* (an impostor form: the atlas, support table, variant table) */
     g.setTexture(mi, 'map', S.atlas.a, MIPS); g.setTexture(mi, 'tImpN', S.atlas.n, MIPS); g.setTexture(mi, 'tSup', S.atlas.sup, NEAREST); g.setTexture(mi, 'impVar', S.impVar, NEAREST);
-    g.setParam(mi, 'dims', 'float2', [fl.impGX * fl.oct, fl.impGY * fl.oct]); g.setParam(mi, 'transl', 'float', 0.7); g.setParam(mi, 'rough', 'float2', [0.85, 0]);
+    g.setParam(mi, 'dims', 'float2', [fl.impGX * fl.oct, fl.impGY * fl.oct]); g.setParam(mi, 'transl', 'float', 0.7); g.setParam(mi, 'views', 'float', fl.oct); g.setParam(mi, 'rough', 'float2', [0.85, 0]);
   }
   if (S.tsh.tex) g.setTexture(mi, 'tShadow', S.tsh.tex, SAMPLER.make()); else { g.setTexture(mi, 'tShadow', S.dummy); (S.lateTex ||= []).push([mi, 'tsh']); }
   g.setParam(mi, 'tsh', 'float4', S.tshV || [0, 0, 1, 0]);
@@ -262,6 +267,18 @@ function vegRecords(st, m, n, V) {
     if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; if (s > sMax) sMax = s;
   }
   return box(x0, y0, z0, x1, y1, z1, (Math.abs(V.bC.y) + V.bR) * sMax * 1.2 + 2); /* (+ the wind's sway: a little) */
+}
+/* (High, Ultra: the full models reach far, all round the camera) a variant's trees in blocks of at most 64, by Flora.updateNear's
+   order (its wedges round the camera, nearest first in each), each with its box: the core draws the blocks in view only */
+function vegBlocks(st, n, V, at) {
+  const r = st.rec, out = [], S0 = VT * 4; let b = null, wedge = -1;
+  for (let i = 0; i < n; i++) {
+    const o = i * S0, x = r[o], y = r[o + 1], z = r[o + 2], w = wedgeOf(x - at.x, z - at.z), R = V.bR * r[o + 3] * 1.2 + 2, cy = y + V.bC.y * r[o + 3];
+    if (!b || w !== wedge || b.count >= 64) { wedge = w; out.push(b = { first: i, count: 0, box: [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity] }); }
+    const B = b.box; b.count++;
+    if (x - R < B[0]) B[0] = x - R; if (cy - R < B[1]) B[1] = cy - R; if (z - R < B[2]) B[2] = z - R; if (x + R > B[3]) B[3] = x + R; if (cy + R > B[4]) B[4] = cy + R; if (z + R > B[5]) B[5] = z + R;
+  }
+  return out;
 }
 const box = (x0, y0, z0, x1, y1, z1, e) => ({ center: [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2], half: [(x1 - x0) / 2 + e, (y1 - y0) / 2 + e, (z1 - z0) / 2 + e] });
 
@@ -356,7 +373,7 @@ function nearTiles(S, ctx, T, B, n) {
   for (const [k, Pt] of T.parts) if (!want.has(k)) { for (const st of Pt.forms) if (st.n) { g.instanceCount(st.inst, 0); st.n = 0; } Pt.n = 0; T.pool.push(Pt); T.parts.delete(k); }
   for (const [k, W] of want) {
     let Pt = T.parts.get(k);
-    if (!Pt) { Pt = T.pool.pop() || { forms: [[S.mats.octimp_low, 0, SOLID_D], [S.mats.octimp_low_solid, SOLID_D, MID_D]].map(([mat, a, b]) => { const mi = mkMi(S, ctx, mat, 'imp'); return { mi, range: [a, b], d: ctx.drawable({ mesh: S.star, mi, order: TREE_ORDER }), inst: 0, cap: 0, n: 0 }; }) }; T.parts.set(k, Pt); }
+    if (!Pt) { Pt = T.pool.pop() || { forms: (RICH(S.fl) ? [[S.mats.octimp_low, 0, MID_D]] : [[S.mats.octimp_low, 0, SOLID_D], [S.mats.octimp_low_solid, SOLID_D, MID_D]]).map(([mat, a, b]) => { const mi = mkMi(S, ctx, mat, 'imp'); return { mi, range: [a, b], d: ctx.drawable({ mesh: S.star, mi, order: TREE_ORDER }), inst: 0, cap: 0, n: 0 }; }) }; T.parts.set(k, Pt); }
     const bx = W.box; Pt.n = W.n; Pt.box = box(bx[0], bx[1], bx[2], bx[3], bx[4], bx[5], 1);
     for (const st of Pt.forms) {
       if (W.n > st.cap) { if (st.inst) { g.destroyInstances(st.inst); ctx.own.instances.splice(ctx.own.instances.indexOf(st.inst), 1); } st.cap = Math.min(MAX_INSTANCES, Math.max(256, Math.ceil(W.n * 1.3))); st.inst = ctx.instances({ drawable: st.d, mi: st.mi, capacity: st.cap, texels: IT, count: 0 }); st.n = 0; }
@@ -371,7 +388,7 @@ function impChunks(S, ctx, on) {
   for (const [key, ch] of fl.impCh) {
     let st = S.chunks.get(key);
     if (st && st.ch !== ch) { dropChunk(S, ctx, st); st = null; }
-    if (!st) { st = { ch, mat: S.mats.octimp_low_solid, mesh: S.diamond, subs: [] }; S.chunks.set(key, st); }
+    if (!st) { const rich = RICH(fl); st = { ch, mat: rich ? S.mats.octimp_low : S.mats.octimp_low_solid, mesh: rich ? S.star : S.diamond, subs: [] }; S.chunks.set(key, st); }
     const B = ch.B, n = (B.g4 || B.g).instanceCount; /* (New mode's Flora makes the lean impostor forms at every tier: the near forms and g4, #642 Medium) */
     impSet(S, ctx, st, B, n, B.g.attributes.iPos.version, B.g.boundingSphere);
     const lo = fl.loCut.value, band = fl.band.value;

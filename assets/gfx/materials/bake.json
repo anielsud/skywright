@@ -1546,19 +1546,19 @@
    "source": "gfx/materials/landing_low.mat"
   },
   "octimp_low": {
-   "bytes": 23035,
+   "bytes": 23301,
    "defines": {
     "IMP_SOLID": 0
    },
-   "hash": "ad31a5a36f80d87d1e0348b6c2b818c6e1ffd9a3e947e8bd4f99f34045f3b7ef",
+   "hash": "d872c6ca75d67a9aafd3d24428e54b31d4cf7640155dddc5182d0021be4f9fe5",
    "source": "gfx/materials/octimp_low.mat"
   },
   "octimp_low_solid": {
-   "bytes": 18635,
+   "bytes": 18809,
    "defines": {
     "IMP_SOLID": 1
    },
-   "hash": "80b1c62d7abfc6d5602098477913692cb0d06ca1f38fbcc10d1a48b557c2588e",
+   "hash": "f74bb7d28065df7ccaacf712c9bbb809fa0a07fb40ff407d48b2879939492e9b",
    "source": "gfx/materials/octimp_low.mat"
   },
   "path_low_fade": {

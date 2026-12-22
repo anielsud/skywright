@@ -78,14 +78,17 @@ const FLORA_ORDER = 100;
 const LEAN_SP = new Set(['pine']); // (species with a lean far-ring form from Medium up: SPECIES[sp](r, { lean }))
 
 // cand: candidates per dense cell, base: per far cell, dense / far: radii (m), lo: model -> impostor distance,
+// models: most full models at once (lo shrinks to it: modelReach),
 // near: the detailed (and, with shadows, shadow-casting) model's radius (Low: 0, every model drawn plain in one draw a
 // variant, no shadows to cast; Medium+ the near trees have twigs and layered crowns, SPECIES q), budget: ms per frame, imp: impostor buffer, oct: impostor views per axis, cs: px per view
 const TIER = {
   low: { cand: OPEN_C, base: 40, dense: 2500, far: 12000, lo: 150, near: 0, budget: 2, imp: 60000, oct: 4, cs: 64, atlas: 1024, solid: SOLID_D },
   medium: { cand: 1000, base: 60, dense: 2000, far: 13000, lo: 170, near: 50, budget: 3, imp: 120000, oct: 6, cs: 48, atlas: 1024 },
-  high: { cand: 2000, base: 150, dense: 3200, far: 16000, lo: 270, near: 160, budget: 5, imp: 350000, oct: 8, cs: 80, atlas: 2048 },
-  ultra: { cand: 2800, base: 240, dense: 4200, far: 19000, lo: 380, near: 220, budget: 7, imp: 600000, oct: 8, cs: 112, atlas: 2048 },
+  high: { cand: 2000, base: 150, dense: 3200, far: 16000, lo: 500, models: 5000, near: 160, budget: 5, imp: 350000, oct: 8, cs: 80, atlas: 2048 },
+  ultra: { cand: 2800, base: 240, dense: 4200, far: 19000, lo: 700, models: 9000, near: 220, budget: 7, imp: 600000, oct: 8, cs: 112, atlas: 2048 },
 };
+// which of 16 wedges round the camera a tree is in (dx, dz from it)
+export const wedgeOf = (dx, dz) => Math.min(15, Math.floor((Math.atan2(dz, dx) / Math.PI + 1) * 8));
 const GRASS = { low: null, medium: { R: 45, per: 1 / 1.2, cap: 9000, agl: 120 }, high: { R: 110, per: 1 / 0.55, cap: 110000, agl: 200 }, ultra: { R: 150, per: 1 / 0.4, cap: 240000, agl: 260 } };
 
 // ---------------------------------------------------------------- photographic foliage atlas
@@ -1315,21 +1318,33 @@ export class Flora {
     const pa = this.placeAt; if (this.impJob || this.impTouched || !pa || (cam.x - pa.x) ** 2 + (cam.y - pa.y) ** 2 + (cam.z - pa.z) ** 2 > 400) { this.impTouched = !!this.impJob; this.placeAt = { x: cam.x, y: cam.y, z: cam.z }; this.placeImpostors(cam); }
     this.cover.update(cam);
   }
+  // (High, Ultra) how far the full models reach: T.lo, less where the trees within it are more than T.models (a forest has ten
+  // times a city's), from the cells' counts; eased, so the change to the stand-ins never moves past many trees at once
+  modelReach(cam) {
+    const top = this.T.lo * ((this.perfLevel || 0) >= 2 ? 0.7 : 1), R = top + CELL, near = [];
+    for (let i = Math.floor((cam.x - R) / CELL); i <= Math.floor((cam.x + R) / CELL); i++) for (let j = Math.floor((cam.z - R) / CELL); j <= Math.floor((cam.z + R) / CELL); j++) {
+      const c = this.cells.get(this.key(i, j)); if (c?.data) near.push([Math.hypot((i + 0.5) * CELL - cam.x, (j + 0.5) * CELL - cam.z), c.dense ? c.n : c.nBase]);
+    }
+    near.sort((a, b) => a[0] - b[0]);
+    let n = 0, want = top; for (const [d, k] of near) { n += k; if (n > this.T.models) { want = Math.min(top, Math.max(this.T.near * 1.5, d)); break; } }
+    const v = this.loCut.value; this.loCut.value = this.nearAt0 ? v + Math.max(-60, Math.min(60, want - v)) : want; this.nearAt0 = true;
+  }
   // full models for trees within the LOD distance (+ margin; the shader hides the ones past it exactly)
   updateNear(cam) {
-    if (!this.nearDirty && this.nearAt && this.nearAt.distanceToSquared(cam) < 20 * 20) return;
+    const step = this.T.models ? 45 : 20; if (!this.nearDirty && this.nearAt && this.nearAt.distanceToSquared(cam) < step * step) return;
     this.nearDirty = false; this.nearAt = cam.clone();
-    const lo = this.loCut.value + 35, lo2 = lo * lo, nr = Math.min(this.T.near, this.loCut.value * 0.7), nr2 = nr * nr;
+    if (this.T.models) this.modelReach(cam);
+    const lo = this.loCut.value + step + 15, lo2 = lo * lo, nr = Math.min(this.T.near, this.loCut.value * 0.7), nr2 = nr * nr;
     for (const V of this.vars) V.nNear = V.nHi = 0;
     const i0 = Math.floor((cam.x - lo) / CELL), i1 = Math.floor((cam.x + lo) / CELL), j0 = Math.floor((cam.z - lo) / CELL), j1 = Math.floor((cam.z + lo) / CELL);
-    const vars = this.vars, L = [];
+    const vars = this.vars, L = [], wedges = !!this.T.models;
     // (#567) front to back, so the nearer crowns write depth first and the ones behind fail the depth test unshaded
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
       const c = this.cells.get(this.key(i, j)); if (!c || !c.data) continue;
       const d = c.data, n = c.dense ? c.n : c.nBase;
-      for (let k = 0; k < n; k++) { const o = k * STRIDE, dd = (d[o] - cam.x) ** 2 + (d[o + 1] - cam.y) ** 2 + (d[o + 2] - cam.z) ** 2; if (dd <= lo2) L.push({ d, o, dd }); }
+      for (let k = 0; k < n; k++) { const o = k * STRIDE, dd = (d[o] - cam.x) ** 2 + (d[o + 1] - cam.y) ** 2 + (d[o + 2] - cam.z) ** 2; if (dd <= lo2) L.push({ d, o, dd, w: wedges ? wedgeOf(d[o] - cam.x, d[o + 2] - cam.z) : 0 }); }
     }
-    L.sort((a, b) => a.dd - b.dd);
+    L.sort((a, b) => a.w - b.w || a.dd - b.dd); // (T.models: by wedge round the camera first, so the core can leave out the ones not in view, layers/flora.js vegBlocks)
     for (let pass = 0; pass < 2; pass++) {
       let overflow = false;
       {

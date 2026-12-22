@@ -65,11 +65,11 @@ export function farSlots(gf, js) {
   js.forEach((j, i) => { j.off = off; j.size = i === js.length - 1 ? gf.room - off : Math.floor(gf.room * wt[i] / W); off += j.size; });
 }
 const FAR_BATCH = 2000, FAR_NOW = 400, FAR_SEND = 4e6; // (the city worker's far jobs: buildings a batch; bytes of groups' packs sent with one: farSend)
-const FURN_D = { low: 1300, medium: 1500, high: 4000, ultra: 4500 }; // roof furniture (its instances, FurnK) drawn within this of a tall group
+const FURN_D = { low: 1300, medium: 1300, high: 4000, ultra: 4500 }; // roof furniture (its instances, FurnK) drawn within this of a tall group
 // building relief (relief.js: Medium up, levels 1..3 as cityBuild.js RELIEF_LV builds them): each level made and drawn
 // within this of a cell's bounds (REL_HYST of it more before a level made is dropped again) (level 1 the roofline: cornices, parapets' thickness; 2 the street: storefronts, awnings, sign
 // boards, belt courses, lobby canopies; 3 the close-up: cornice brackets, sill courses, shop window bulkheads)
-const RELIEF_D = { medium: [350], high: [700, 300], ultra: [700, 450, 180] }, REL_HYST = 0.25;
+const RELIEF_D = { medium: [250], high: [700, 300], ultra: [700, 450, 180] }, REL_HYST = 0.25;
 // (a sub-cell: levels 2 and 3's unit (m); a cell's relief casts shadows only within REL_SH m of it (its cornices' and
 // awnings' shadows; Ultra's 4 cascades drew every cell in reach 1-4 times more); the buildings a batch to the city
 // worker; the vertices made into meshes a frame at most (the uploads sliced))
