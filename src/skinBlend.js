@@ -16,7 +16,7 @@ import { PM } from './planeMaterials.js';
 import { V, ringLoft, fighterGlassR, fighterGlassLine, fixNormals, clipGeometry, posKey, leatherMat } from './partDetail.js';
 export { clipGeometry };
 import { clamp } from './noise.js';
-import { projectK } from './skinK.js';
+import { projectK, unionK } from './skinK.js';
 
 const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
 const smax = (a, b, k) => -smin(-a, -b, k);
@@ -184,7 +184,9 @@ function makeUnion(B, fields) {
   // stop: the point has crossed into another body's half of the neck (bisector) or reached a pod's skin
   const eval_ = (p, list) => { const fb = B.f(p); let f = fb, stop = false; for (const F of list) { const g = F.f(p); if ((F.stop === 'bis' && g < fb) || (F.stop === 'in' && g <= 0)) stop = true; f = smin(f, g, F.k); } return { f, stop }; };
   const tmp = [];
-  return { fields, pick, eval: eval_, at: (p) => { tmp.length = 0; for (const F of fields) if (F.box.containsPoint(p)) tmp.push(F); return eval_(p, tmp).f; } };
+  const at = (p) => { tmp.length = 0; for (const F of fields) if (F.box.containsPoint(p)) tmp.push(F); return eval_(p, tmp).f; }, q = V();
+  /* (ats: at many points at once, 3 numbers each) */
+  return { fields, pick, eval: eval_, at, ats: (P) => { const K = unionK(B, fields, P); if (K) return K; const o = new Float64Array(P.length / 3); for (let i = 0; i < o.length; i++) o[i] = at(q.fromArray(P, i * 3)); return o; } };
 }
 const _g = V(), _gp = V();
 function gradient(U, list, p, h, out) {
@@ -290,28 +292,24 @@ function reshape(B, fields, cks, quick) {
 // ---------- seating a canopy: trim the glass, sill along the seam, tub under it ----------
 function seatCanopy(ck, U, bodyColor, addTo, rivets) {
   const { C, cobj, W, s, cp } = ck;
-  const skinF = (p) => U.at(p), gradAt = (p) => { const g = V(), q = V(); for (let a = 0; a < 3; a++) { q.copy(p); q.setComponent(a, p.getComponent(a) + 0.003); const f1 = U.at(q); q.setComponent(a, p.getComponent(a) - 0.003); g.setComponent(a, f1 - U.at(q)); } return g.normalize(); };
+  const skinAt = (L) => { const A = new Float64Array(L.length * 3); L.forEach((p, i) => p.toArray(A, i * 3)); return U.ats(A); }; // (the skin's distance at a list of points)
   // trim the glass inside the skin; the skirt below the base becomes visible once trimmed
   cobj.traverse((m) => {
     if (!m.isMesh || m.userData.near || !m.material?.transparent || m.material.blending === THREE.AdditiveBlending || m.userData.isDisc || m.userData.screenGlass) return;
-    const g = m.geometry, pos = g.attributes.position, val = new Float32Array(pos.count), v = V(); m.updateMatrixWorld();
-    for (let i = 0; i < pos.count; i++) val[i] = skinF(v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld));
+    const g = m.geometry, pos = g.attributes.position, A = new Float64Array(pos.count * 3), v = V(); m.updateMatrixWorld();
+    for (let i = 0; i < pos.count; i++) v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld).toArray(A, i * 3); const val = Float32Array.from(U.ats(A));
     const g2 = clipGeometry(g, val); if (g2) { m.geometry = fixNormals(g2); g.dispose(); }
     if (m.userData.glassSkirt) m.visible = true;
   });
   if (cobj.userData.rim) cobj.userData.rim.visible = false;
-  // seam: down each wall line from the top until it enters the skin
-  const NS = 64, seam = [], P = (th, t) => C.local(...C.wall(th, t)).applyMatrix4(W);
-  for (let k = 0; k < NS; k++) {
-    const th = (k / NS) * Math.PI * 2; let prev = 1, pt = null;
-    if (skinF(P(th, 1)) < 0) { seam.push(null); continue; }
-    for (let sI = 1; sI <= 30; sI++) {
-      const t = 1 - sI / 30;
-      if (skinF(P(th, t)) < 0) { let lo = t, hi = prev; for (let it = 0; it < 8; it++) { const m = (lo + hi) / 2; if (skinF(P(th, m)) < 0) lo = m; else hi = m; } pt = P(th, (lo + hi) / 2); break; }
-      prev = t;
-    }
-    seam.push(pt);
-  }
+  // seam: down each wall line from the top until it enters the skin (every line a step at a time, then each halved in on)
+  const NS = 64, P = (th, t) => C.local(...C.wall(th, t)).applyMatrix4(W), lines = Array.from({ length: NS }, (_, k) => ({ th: (k / NS) * Math.PI * 2, lo: -1, hi: 1, pt: null }));
+  const under = (L, t) => { const d = skinAt(L.map((l) => P(l.th, t(l)))); return L.map((_, i) => d[i] < 0); };
+  { const top = under(lines, () => 1); let open = lines.filter((_, i) => !top[i]);
+    for (let sI = 1; sI <= 30 && open.length; sI++) { const t = 1 - sI / 30, u = under(open, () => t); open = open.filter((l, i) => { if (u[i]) l.lo = t; else l.hi = t; return !u[i]; }); }
+    const cut = lines.filter((l) => l.lo >= 0), mid = (l) => (l.lo + l.hi) / 2; for (let it = 0; it < 8 && cut.length; it++) under(cut, mid).forEach((u, i) => { const l = cut[i], m = mid(l); if (u) l.lo = m; else l.hi = m; });
+    for (const l of cut) l.pt = P(l.th, mid(l)); }
+  const seam = lines.map((l) => l.pt);
   const ok = seam.filter(Boolean).length;
   if (ok < NS * 0.7) return false;
   for (let k = 0; k < NS; k++) if (!seam[k]) { let a = k, b = k; while (!seam[(a + NS) % NS]) a--; while (!seam[b % NS]) b++; seam[k] = seam[(a + NS) % NS].clone().lerp(seam[b % NS], (k - a) / (b - a)); }
@@ -326,7 +324,8 @@ function seatCanopy(ck, U, bodyColor, addTo, rivets) {
   // a rivet row on the skin just outside the sill (the frame is screwed down to the deck)
   if (rivets && !C.rimColour) {
     const rp = [], rn = [], curve = new THREE.CatmullRomCurve3(seam, true), L = curve.getLength(), n = Math.max(12, Math.round(L / (0.065 * s)));
-    for (let k = 0; k < n; k++) { const p = curve.getPointAt(k / n), o = outOf(p), q = p.clone().addScaledVector(o, rad * 2.2); const g = gradAt(q); rp.push(q.addScaledVector(g, -U.at(q))); rn.push(g); }
+    const qs = [], near = []; for (let k = 0; k < n; k++) { const p = curve.getPointAt(k / n), q = p.clone().addScaledVector(outOf(p), rad * 2.2); qs.push(q); near.push(q); for (let a = 0; a < 3; a++) for (const e of [0.003, -0.003]) near.push(q.clone().setComponent(a, q.getComponent(a) + e)); }
+    const d = skinAt(near); qs.forEach((q, k) => { const o = k * 7, g = V(d[o + 1] - d[o + 2], d[o + 3] - d[o + 4], d[o + 5] - d[o + 6]).normalize(); rp.push(q.clone().addScaledVector(g, -d[o])); rn.push(g); });
     rivets(cobj, rp, rn);
   }
   // tub: dark walls from just inside the seam down to a floor, kept inside the skin
@@ -335,7 +334,7 @@ function seatCanopy(ck, U, bodyColor, addTo, rivets) {
   // (a narrow-bottomed body: the floor narrows, the walls sloping in, before the tub gets shallower; the seat and the
   // pilot's feet need the depth more than the floor needs the width)
   let shrink = 0.82;
-  search: for (let it = 0; it < 6; it++) { for (const sh of [0.82, 0.64, 0.48]) if (ring(depth, sh).every((p) => skinF(p) < -0.01) && ring(depth * 0.55, 1 - (1 - sh) / 3).every((p) => skinF(p) < 0)) { shrink = sh; break search; } depth *= 0.75; }
+  search: for (let it = 0; it < 6; it++) { for (const sh of [0.82, 0.64, 0.48]) if (skinAt(ring(depth, sh)).every((d) => d < -0.01) && skinAt(ring(depth * 0.55, 1 - (1 - sh) / 3)).every((d) => d < 0)) { shrink = sh; break search; } depth *= 0.75; }
   if (depth < 0.08 * s) return true;
   const rings = [ring(0, 1), ring(depth * 0.55, 1 - (1 - shrink) / 3), ring(depth, shrink)];
   const tg = ringLoft(rings, false, true), idx = tg.index.array; // ringLoft orients outward: flip so the tub faces in

@@ -53,3 +53,8 @@ EX(project) void project(const Field* F, int nf, float* P, float* N, int n, int 
       if (g.x * nv.x + g.y * nv.y + g.z * nv.z > 0.05) { const double w = lo(1, t / (0.03 * hi(0.5, rW))), a = 1 - w * w * (3 - 2 * w); g = unit({ g.x + (nv.x - g.x) * a, g.y + (nv.y - g.y) * a, g.z + (nv.z - g.z) * a }); N[i * 3] = (float)g.x; N[i * 3 + 1] = (float)g.y; N[i * 3 + 2] = (float)g.z; } }
   }
 }
+// the union's own distance at n points (3 numbers each): skinBlend.js makeUnion's at
+EX(at) void at(const Field* F, int nf, const double* P, int n, double* out) {
+  B = F;
+  for (int i = 0; i < n; i++, P += 3) { nl = 0; for (int j = 1; j < nf; j++) { const double* b = F[j].box; if (P[0] >= b[0] && P[0] <= b[3] && P[1] >= b[1] && P[1] <= b[4] && P[2] >= b[2] && P[2] <= b[5]) list[nl++] = F + j; } out[i] = eval({ P[0], P[1], P[2] }).f; }
+}
