@@ -1,0 +1,112 @@
+// Building relief (src/relief.js: its comments say what each piece is and what it was traced from): cornices, copings, storefronts,
+// awnings, stoops, fire escapes, water tower stands. One building's from its descriptor, a flat run of numbers (D_*, then
+// its outline, its street walls, its tanks: seven each) kept with the tile or group till its relief is made.
+#pragma once
+#include "cityOut.h"
+enum { D_o, D_ck, D_n, D_tanks, D_hasStreet, D_hasF2, D_yFloor, D_eave, D_wTop, D_parapet, D_part, D_yfV, D_flV, D_raised, D_cut, D_top, D_kind, D_tall, D_seed, D_yg, D_cell, D_col, D_bay, D_glass, D_row, D_prewar, D_cornice, D_shop, D_gH, D_band, D_bandCol, D_endDoor, DH };
+enum { R_flat, R_tanks, R_bulkheads, R_plant, R_units, R_hatches, R_cake, R_screen, R_copper, R_flood, R_crownBox, R_rParapet, R_rCornice, R_rBracket, R_rLedge, R_rSill, R_rSign, R_rAwning, R_rCanopy, R_rBulk, R_rCrown, R_rStoop, R_rEscape, R_rEscBox, R_rTower, NRS }; // (roofStats)
+static double RSr[NRS];
+
+// ---- colour tables, from the page's modules (cityKern.js: linear bytes worked out once, in JavaScript): each list's start and length
+enum { P_brick, P_brown, P_lime, P_glass, P_concrete, P_siding, P_kiosk, P_roofs, P_membrane, P_silver, P_tar, P_gravel, P_pavers, P_green, P_plant, P_unit, P_screen, P_hatch, P_hatchLight, P_copper, P_slate, P_staves, P_cone,
+  P_rRow, P_rTenement, P_rStone, P_rCopper, P_rTerra, P_rCoping, P_rMetal, P_rSignB, P_rLetters, P_rAwning, P_rPier, P_rCanopy, P_rStoop, P_rDoor, P_rEscape, NPAL };
+static int palAt[NPAL + 1], palC[256]; static double RT[52]; // (RT: sines and cosines, JavaScript's: cityKern.js)
+SI int pick(int p, double h) { int n = palAt[p + 1] - palAt[p]; return palC[palAt[p] + (int)flo(h * n) % n]; }
+
+struct Relief {
+  W* M; Furn *fe, *fe3; double ox, oz; int detLv; Vec<double>* signs; const double* b; const Pt* P; int n; const double *street, *tanks; int lv; Pt* m;
+  double hh(int k) { return hash(b[D_o], 700 + k); }
+  NI void mitres() {
+    Pt* N = mk<Pt>(T, n); m = mk<Pt>(T, n); for (int i = 0; i < n; i++) { const Pt &a = P[i], &c = P[(i + 1) % n]; double dx = c.x - a.x, dz = c.z - a.z, l = h2(dx, dz); if (!l) l = 1; N[i] = {dz / l, -dx / l}; }
+    for (int i = 0; i < n; i++) { Pt p = N[(i + n - 1) % n], q = N[i]; double d = 1 + p.x * q.x + p.z * q.z, mx = d > 0.2 ? (p.x + q.x) / d : q.x, mz = d > 0.2 ? (p.z + q.z) / d : q.z, ml = h2(mx, mz); if (ml > 3) { mx *= 3 / ml; mz *= 3 / ml; } m[i] = {mx, mz}; }
+  }
+  struct OY { double o, y; };
+  NI void sweep(const double* edges, const OY* pr, int np, int cell, double s = 1) {
+    for (int i = 0; i < n; i++) { if (edges && !edges[i]) continue; int k = (i + 1) % n; const Pt &a = P[i], &c = P[k], &ma = m[i], &mb = m[k]; if (h2(c.x - a.x, c.z - a.z) < 0.3) continue;
+      for (int j = 0; j < np - 1; j++) { double o0 = pr[j].o, y0 = pr[j].y, o1 = pr[j + 1].o, y1 = pr[j + 1].y; if (ab(o1 - o0) + ab(y1 - y0) < 0.01) continue;
+        P3 q[4] = {{c.x + mb.x * o0, y0, c.z + mb.z * o0}, {a.x + ma.x * o0, y0, a.z + ma.z * o0}, {a.x + ma.x * o1, y1, a.z + ma.z * o1}, {c.x + mb.x * o1, y1, c.z + mb.z * o1}}; M->poly(q, 4, cell, s); } }
+  }
+  // a wall's own frame: t along it from p, o out from it
+  struct Fr { double px, pz, ux, uz, nx, nz; P3 at(double t, double o, double y) const { return {px + ux * t + nx * o, y, pz + uz * t + nz * o}; } };
+  static Fr frameOf(Pt p, Pt r) { double L = h2(r.x - p.x, r.z - p.z), ux = (r.x - p.x) / L, uz = (r.z - p.z) / L; return {p.x, p.z, ux, uz, -uz, ux}; }
+  NI void q4(P3 a, P3 c, P3 d, P3 e, int cell, double s = 3) { P3 q[4] = {a, c, d, e}; M->poly(q, 4, cell, s); }
+  NI void wallBox(const Fr& F, double t0, double t1, double o0, double o1, double y0, double y1, int cell, bool top = true, bool bottom = true) {
+    P3 A = F.at(t0, o1, y0), B = F.at(t1, o1, y0), C = F.at(t1, o1, y1), D = F.at(t0, o1, y1), a = F.at(t0, o0, y0), c = F.at(t1, o0, y0), d = F.at(t1, o0, y1), e = F.at(t0, o0, y1);
+    q4(A, B, C, D, cell, 1); q4(a, A, D, e, cell, 1); q4(B, c, d, C, cell, 1); if (top) q4(D, C, d, e, cell, 1); if (bottom) q4(a, c, B, A, cell, 1);
+  }
+  void build(const double* desc, int level) {
+    b = desc; lv = level; n = ti(b[D_n]); P = (const Pt*)(b + DH); street = b[D_hasStreet] ? b + DH + 2 * n : 0; tanks = b + DH + 3 * n; if (lv < 1 || n < 3 || n > 64) return; Mark mk_(T); mitres(); M->seed = ti(b[D_seed]); M->yg = b[D_yg]; M->top = 0;
+    const int cell = ti(b[D_cell]), col = ti(b[D_col]); const bool glass = b[D_glass], row = b[D_row], prewar = b[D_prewar], F2 = b[D_hasF2]; const double yFloor = b[D_yFloor], eave = b[D_eave], wTop = b[D_wTop], parapet = b[D_parapet], yfV = b[D_yfV], flV = b[D_flV], top = b[D_top], gH = b[D_gH], band = b[D_band], o = b[D_o];
+    const bool masonry = !glass && cell != C_APT && cell != C_WIN_TALL && cell != C_CONCRETE && cell != C_METAL && cell != C_GARAGE; const int plain = cell == C_LIME_WIN || cell == C_BROWN_WIN || cell == C_LIME ? C_LIME : cell == C_BRICK_WIN || cell == C_BRICK ? C_BRICK : cell == C_GLASS || cell == C_METAL ? C_METAL : C_CONCRETE;
+    static const OY CR[3][5] = {{{0, -0.95}, {0.1, -0.95}, {0.1, -0.45}, {0.7, -0.36}, {0.7, 0}}, {{0, -1.2}, {0.12, -1.2}, {0.12, -0.42}, {0.6, -0.34}, {0.6, 0}}, {{0, -1.6}, {0.15, -1.5}, {0.15, -0.82}, {1.1, -0.64}, {1.1, 0}}}; static const double BR[3][4] = {{2.2, 0.16, 0.62, 0.5}, {1.8, 0.14, 0.55, 0.56}, {2.0, 0.2, 1.0, 0.4}};
+    const int cor = parapet > 0 && F2 && b[D_cornice] ? (row ? 0 : prewar ? 2 : 1) : -1; const double big = cor == 2 && top < 30 ? 0.7 : 1; OY prof[6]; if (cor >= 0) for (int k = 0; k < 5; k++) prof[k] = {CR[cor][k].o * big, wTop + CR[cor][k].y * big};
+    const bool copper = cor == 2 && hh(2) < 0.3 && top > 25; const int corCol = cor < 0 ? 0 : cor == 0 ? pick(P_rRow, hh(1)) : cor == 1 ? pick(P_rTenement, hh(1)) : copper ? pick(P_rCopper, hh(1)) : hh(2) < 0.42 ? pick(P_rTerra, hh(1)) : pick(P_rStone, hh(1)); double* RS = RSr;
+    if (parapet > 0) { M->rel(1); const double t = glass ? 0.25 : 0.32; const OY in[2] = {{-t, wTop}, {-t, eave}};
+      if (cor >= 0) { M->color(corCol); prof[5] = {-t, wTop}; sweep(0, prof, 6, cor == 2 && !copper ? C_LIME : C_TRIM); M->color(col); sweep(0, in, 2, plain, 3); RS[R_rCornice]++; }
+      else { const double cap = glass ? 0.04 : 0.06, ch = glass ? 0.3 : 0.18; M->color(pick(glass ? P_rMetal : P_rCoping, hh(1))); const OY q[3] = {{cap, wTop - ch}, {cap, wTop}, {-t, wTop}}; sweep(0, q, 3, glass ? C_METAL : C_LIME); M->color(col); sweep(0, in, 2, plain, 3); }
+      RS[R_rParapet]++;
+    } else if (b[D_part]) { M->rel(1);
+      if (prewar && !glass) { const double k = lo(1.4, hi(0.8, (eave - yFloor) / 120)); OY q[6]; for (int i = 0; i < 5; i++) q[i] = {CR[2][i].o * k, eave + CR[2][i].y * k}; q[5] = {0, eave}; M->color(hh(2) < 0.3 ? pick(P_rTerra, hh(1)) : pick(P_rStone, hh(1))); sweep(0, q, 6, C_LIME); }
+      else { const double d = glass ? 0.12 : 0.2, h = glass ? 1.1 : 0.7; M->color(pick(glass ? P_rMetal : P_rCoping, hh(1))); const OY q[4] = {{0, eave - h}, {d, eave - h}, {d, eave + 0.05}, {0, eave + 0.05}}; sweep(0, q, 4, glass ? C_METAL : C_LIME); }
+      RS[R_rCrown]++; }
+    const int bandCol = b[D_bandCol] == b[D_bandCol] ? ti(b[D_bandCol]) : col;
+    if (lv >= 2 && F2 && !b[D_raised] && !b[D_cut]) { M->rel(2);
+      if (masonry && gH > 0 && band > 0) { const double y = yFloor + gH + band, d = prewar ? 0.2 : 0.14; M->color(bandCol); const OY q[4] = {{0, y - 0.3}, {d, y - 0.3}, {d, y - 0.06}, {0, y}}; sweep(0, q, 4, C_LIME);
+        if (prewar && top > 30 && flV > 2) { const double y2 = eave - 2 * flV + 0.05; if (y2 > y + 6) { const OY w[4] = {{0, y2 - 0.35}, {d, y2 - 0.35}, {d, y2 - 0.08}, {0, y2}}; sweep(0, w, 4, C_LIME); } } RS[R_rLedge]++; }
+      const bool close = lv >= detLv;
+      if (street) { const bool shop = b[D_shop], escape = close && fe && masonry && !row && cor != 0 && eave - yFloor > 9 && eave - yFloor < 28 && flV > 2.4;
+        for (int k = 0; k < n; k++) { if (!street[k]) continue; Pt p = P[(k + 1) % n], r = P[k]; const double Lw = h2(r.x - p.x, r.z - p.z); if (Lw < 4) continue; const Fr F = frameOf(p, r); const double nb = hi(1, jround(Lw / b[D_bay])), u0 = b[D_endDoor] ? 0 : -flo(nb / 2), bw = Lw / nb;
+          if (shop) storefront(F, p, r, Lw, nb, u0, bw, yFloor, gH);
+          else if (glass && gH >= 4) { const double tc = (0.5 - u0) * bw, w = lo(7, Lw - 2); if (w < 3) continue; const double y = yFloor + lo(gH - 0.6, 4.2); M->color(pick(P_rCanopy, hh(5))); wallBox(F, hi(0.5, tc - w / 2), lo(Lw - 0.5, tc + w / 2), 0, 2.6, y, y + 0.35, C_TRIM); RS[R_rCanopy]++; }
+          else if (close && (row || cor == 0) && top < 22 && Lw >= 4.5) { const double nl = hi(1, jround(Lw / 6.1)), lw = Lw / nl; if (lv >= 3) M->rel(3); for (int j = 0; j < nl && j < 24; j++) { double h = hash(o * 17 + k, j); stoop(F, Lw, j * lw + (h < 0.5 ? 1.45 : lw - 1.45), yFloor, h); } M->rel(2); }
+          if (escape && Lw >= 6.5) { const double nl = hi(1, jround(Lw / 7.6)), lw = Lw / nl; for (int j = 0; j < nl && j < 16; j++) if (hash(o * 13 + k, j + 50) < 0.55) fireEscape(F, j * lw, (j + 1) * lw, yFloor, gH, band, yfV, flV, eave, hash(o * 13 + k, j + 90)); }
+        } }
+      if (fe && close) for (int i = 0; i < b[D_tanks]; i++) waterTower(tanks + i * 7);
+      if (lv >= 3 && masonry && prewar && street && flV > 2.4) { M->rel(3); M->color(bandCol); const double y0 = yFloor + gH + band + 1; for (double y = cei((y0 - yfV) / flV) * flV + yfV + 0.05; y < eave - 1.5 && y < yFloor + 30; y += flV) { const OY q[4] = {{0, y - 0.1}, {0.09, y - 0.1}, {0.09, y}, {0, y + 0.06}}; sweep(street, q, 4, C_LIME); RS[R_rSill]++; } } }
+    if (lv >= 3 && cor >= 0 && street && wTop - yFloor < 40) { const double *br = BR[cor], fo = prof[2].o, yb = prof[2].y; M->rel(3); M->color(corCol);
+      for (int k = 0; k < n; k++) { if (!street[k]) continue; Pt a = P[(k + 1) % n], c = P[k]; const double Lw = h2(c.x - a.x, c.z - a.z), nb = flo(Lw / (br[0] * big)); if (nb < 2) continue; const Fr F = frameOf(a, c); for (int j = 0; j <= nb; j++) { const double tt = (Lw * (j + 0.5)) / (nb + 1); wallBox(F, tt - br[1] / 2 * big, tt + br[1] / 2 * big, fo, br[2] * big, yb - br[3] * big, yb, C_TRIM, false); RS[R_rBracket]++; } } }
+    M->rel(0);
+  }
+  NI void stoop(const Fr& F, double Lw, double tc, double yF, double h) {
+    const double Wd = 1.9, rise = 1.7, N = 7, tr = 0.32, land = 1.2, D = land + (N - 1) * tr, cw = 0.3, rail = 0.9; if (tc - Wd / 2 - cw < 0.2 || tc + Wd / 2 + cw > Lw - 0.2) return; const double t0 = tc - Wd / 2, t1 = tc + Wd / 2; const int sc = pick(P_rStoop, h); M->color(sc);
+    for (int i = 0; i < 7; i++) { const double oo = i == 0 ? land : land + i * tr, o1 = land + (i + 1) * tr, y = yF + rise * (1 - i / N), yb = yF + rise * (1 - (i + 1) / N), oi = i == 0 ? 0 : oo; if (i < 6) q4(F.at(t0, o1, yb), F.at(t1, o1, yb), F.at(t1, o1, y - rise / N), F.at(t0, o1, y - rise / N), C_LIME); q4(F.at(t0, oi, y), F.at(t0, o1, y), F.at(t1, o1, y), F.at(t1, oi, y), C_LIME); }
+    const double yb = yF + rise / N; q4(F.at(t0, D, yF), F.at(t1, D, yF), F.at(t1, D, yb), F.at(t0, D, yb), C_LIME);
+    for (int e = 0; e < 2; e++) { const double a = e ? t1 : t0 - cw, c = e ? t1 + cw : t0, oe = D + 0.15; auto yt = [&](double q) { return yF + (q <= land ? rise : rise * (1 - (q - land) / (D - land + tr))) + rail; }; const double yl = yt(land), y0 = yt(0);
+      auto side = [&](double t, bool f) { P3 q[5] = {F.at(t, 0, yF), F.at(t, oe, yF), F.at(t, oe, yF + 0.95), F.at(t, land, yl), F.at(t, 0, y0)}; if (!f) { P3 w = q[0]; q[0] = q[4]; q[4] = w; w = q[1]; q[1] = q[3]; q[3] = w; } M->poly(q, 5, C_LIME); }; side(a, true); side(c, false);
+      q4(F.at(a, 0, y0), F.at(a, land, yl), F.at(c, land, yl), F.at(c, 0, y0), C_LIME); q4(F.at(a, land, yl), F.at(a, oe, yF + 0.95), F.at(c, oe, yF + 0.95), F.at(c, land, yl), C_LIME); q4(F.at(a, oe, yF), F.at(c, oe, yF), F.at(c, oe, yF + 0.95), F.at(a, oe, yF + 0.95), C_LIME); }
+    const double yd = yF + rise, dw = 1.5, dh = 2.7, d0 = tc - dw / 2; const int nd = palAt[P_rDoor + 1] - palAt[P_rDoor]; M->color(palC[palAt[P_rDoor] + (int)flo(h * 7.3 * nd) % nd]); q4(F.at(d0, 0.04, yd), F.at(d0 + dw, 0.04, yd), F.at(d0 + dw, 0.04, yd + dh), F.at(d0, 0.04, yd + dh), C_TRIM);
+    M->color(sc); wallBox(F, d0 - 0.3, d0 + dw + 0.3, 0, 0.35, yd + dh + 0.15, yd + dh + 0.45, C_LIME); if (lv >= 3) for (int e = 0; e < 2; e++) { const double t = e ? d0 + dw + 0.1 : d0 - 0.22; wallBox(F, t, t + 0.12, 0, 0.3, yd + dh - 0.35, yd + dh + 0.15, C_LIME, false); } RSr[R_rStoop]++;
+  }
+  NI void inst(Furn* K, double x, double y, double z, double ax, double az, double sx, double sy, double sz, double rise, int col) {
+    u32 j = K->add(x - ox, y, z - oz, ax, az, sx, sy, sz, 0, C_TRIM, C_TRIM, ti(b[D_seed]), 0, col, col, h2(sx, sz) / 2 + 0.1, sy + ab(rise)); if (rise) { K->mx[j * 16 + 1] = rise; K->ex[j * 6 + 1] = K->ex[j * 6 + 1] - ab(rise) / 2; K->ex[j * 6 + 4] = K->ex[j * 6 + 4] + ab(rise) / 2; } RSr[R_rEscBox]++;
+  }
+  NI void waterTower(const double* t) {
+    Furn* K = fe; const double x = t[0], y = t[1], z = t[2], ux = t[3], uz = t[4], D = t[5], legs = t[6], vx = -uz, vz = ux, c = 0.4 * D, hT = legs + 0.4; const int col = 0x1c1c1c;
+    auto put = [&](double a, double q, double yy, double ax, double az, double sx, double sy, double sz, double rise = 0) { inst(K, x + ux * a + vx * q, yy, z + uz * a + vz * q, ax, az, sx, sy, sz, rise, col); };
+    put(-c, -c, y, ux, uz, 0.22, hT, 0.22); put(c, -c, y, ux, uz, 0.22, hT, 0.22); put(c, c, y, ux, uz, 0.22, hT, 0.22); put(-c, c, y, ux, uz, 0.22, hT, 0.22);
+    if (legs > 1.2) { const double E[4][4] = {{0, -c, ux, uz}, {0, c, ux, uz}, {-c, 0, vx, vz}, {c, 0, vx, vz}}; for (int e = 0; e < 4; e++) { const double* q = E[e]; put(q[0], q[1], y + legs * 0.5, q[2], q[3], 2 * c, 0.14, 0.12); put(q[0], q[1], y + legs * 0.5 - 0.05, q[2], q[3], 2 * c, 0.08, 0.06, legs * 0.9); } }
+    if (lv >= 3) { K = fe3; const double yr = y + hT + 0.95 * D, ap = yr + 0.335 * D; put(0, 0, ap - 0.15, ux, uz, 0.18, 0.6, 0.18); put(0.5 * D + 0.2, -0.22, y, ux, uz, 0.05, yr - y, 0.05); put(0.5 * D + 0.2, 0.22, y, ux, uz, 0.05, yr - y, 0.05);
+      const double R = 0.5 * D + 0.035, sl = 2 * R * RT[20] * 1.03; static const double H[3] = {0.14, 0.38, 0.66}; for (int f = 0; f < 3; f++) for (int k = 0; k < 10; k++) { const double cs = RT[k], sn = RT[10 + k]; put(cs * R, sn * R, y + hT + H[f] * 0.95 * D, -sn * ux + cs * vx, -sn * uz + cs * vz, sl, 0.1, 0.05); } }
+    RSr[R_rTower]++;
+  }
+  NI void fireEscape(const Fr& F, double a, double z, double yF, double gH, double band, double yfV, double flV, double eave, double h) {
+    const double Wd = lo(4.2, z - a - 1.4), t0 = (a + z) / 2 - Wd / 2 + (h - 0.5) * (z - a - Wd - 1.2), t1 = t0 + Wd, D = 1.1; if (Wd < 2.4) return; const int nc = palAt[P_rEscape + 1] - palAt[P_rEscape], col = palC[palAt[P_rEscape] + (int)flo(h * 17.7 * nc) % nc]; Furn* K1 = lv >= 3 ? fe3 : fe;
+    auto put = [&](Furn* K, double t, double o, double y, double sx, double sy, double sz, double rise = 0) { inst(K, F.px + F.ux * t + F.nx * o, y, F.pz + F.uz * t + F.nz * o, F.ux, F.uz, sx, sy, sz, rise, col); };
+    const double y1 = yF + gH + band, fl0 = cei((y1 + 0.5 - yfV) / flV), tm = (t0 + t1) / 2, fw = 0.75; double ys[24]; int ny = 0; for (double f = fl0; yfV + f * flV < eave - 1.5 && ny < 24; f++) ys[ny++] = yfV + f * flV - 0.05; if (ny < 2) return; const bool ultra = lv >= 3;
+    for (int i = 0; i < ny; i++) { const double y = ys[i]; put(fe, tm, D / 2, y - 0.08, Wd, 0.08, D); put(K1, tm, D - 0.02, y + 0.95, Wd, 0.04, 0.04); put(K1, t0 + 0.02, D / 2, y + 0.95, 0.04, 0.04, D); put(K1, t1 - 0.02, D / 2, y + 0.95, 0.04, 0.04, D);
+      if (ultra) { put(K1, tm, D - 0.02, y + 0.45, Wd, 0.03, 0.03); put(K1, t0 + 0.02, D - 0.02, y, 0.04, 0.97, 0.04); put(K1, t1 - 0.02, D - 0.02, y, 0.04, 0.97, 0.04); }
+      if (i + 1 < ny) { const double run = Wd - 0.9, dir = i % 2 ? -1 : 1, rise = ys[i + 1] - y; put(fe, tm, D - fw / 2 - 0.05, y + rise / 2 - 0.1, run, 0.12, fw, dir * rise); if (ultra) put(K1, tm, D - 0.04, y + rise / 2 + 0.85, run, 0.04, 0.04, dir * rise); } }
+    if (ultra) { const double y = ys[0], lh = lo(3.2, y - yF - 0.6), t = t1 - 0.5; put(K1, t - 0.22, D - 0.35, y - lh, 0.05, lh, 0.05); put(K1, t + 0.22, D - 0.35, y - lh, 0.05, lh, 0.05); for (int k = 1; k < 5; k++) put(K1, t, D - 0.35, y - lh + (lh * k) / 5, 0.44, 0.03, 0.03); }
+    RSr[R_rEscape]++;
+  }
+  NI void storefront(const Fr& F, Pt p, Pt r, double Lw, double nb, double u0, double bw, double yF, double gH) {
+    auto sh = [&](double k) { return hash(b[D_o] * 31 + k, 911); }; const double yS0 = yF + gH * 0.8, yS1 = yF + gH - 0.04, yA = yF + gH * 0.76, pw = 0.2; Vec<double> cuts(T, 64); cuts.push(0); for (double k = cei((u0 + 1) / 3); 3 * k - 1 < u0 + nb; k++) { double t = (3 * k - 1 - u0) * bw; if (t > 0.5 && t < Lw - 0.5) cuts.push(t); } cuts.push(Lw);
+    for (u32 i = 0; i < cuts.n; i++) { const double t = cuts[i], s = sh(i), c = lo(hi(t, pw), Lw - pw); M->color(pick(P_rPier, sh(97))); wallBox(F, c - pw, c + pw, 0, 0.22, yF - 0.3, yS1 + 0.04, C_TRIM, true, false); if (i == cuts.n - 1) break;
+      const double a = lo(cuts[i] + pw, Lw), z = hi(cuts[i + 1] - pw, 0), w = z - a; if (w < 1.2) continue;
+      M->color(pick(P_rSignB, s)); wallBox(F, a, z, 0, 0.3, yS0, yS1, C_TRIM);
+      if (signs) { const double q[9] = {p.x, p.z, r.x, r.z, a, z, yS0, yS1, s}; signs->put(q, 9); } else { const double lw = w * (0.45 + 0.3 * frac(s * 13.7)), lm = a + (w - lw) / 2, lh = (yS1 - yS0) * 0.42, ym = (yS0 + yS1) / 2; M->color(pick(P_rLetters, frac(s * 7.31))); wallBox(F, lm, lm + lw, 0.3, 0.32, ym - lh / 2, ym + lh / 2, C_TRIM, false, false); } RSr[R_rSign]++;
+      if (s < 0.5) { const double A = a + 0.05, B = z - 0.05, q = sh(i + 41), D = 1.3 + q * 0.4, drop = 0.75, v = 0.28; M->color(pick(P_rAwning, q)); const P3 A0 = F.at(A, 0, yA), B0 = F.at(B, 0, yA), A1 = F.at(A, D, yA - drop), B1 = F.at(B, D, yA - drop), A2 = F.at(A, D, yA - drop - v), B2 = F.at(B, D, yA - drop - v);
+        q4(A1, B1, B0, A0, C_TRIM); q4(A0, B0, B1, A1, C_TRIM); q4(A2, B2, B1, A1, C_TRIM); q4(B2, A2, A1, B1, C_TRIM); P3 e[3] = {A0, A2, A1}, f[3] = {B0, B1, B2}; M->poly(e, 3, C_TRIM); M->poly(f, 3, C_TRIM); RSr[R_rAwning]++; }
+      if (lv >= 3) { M->rel(3); M->color(pick(P_rPier, sh(i + 7))); const double dc = (3 * jround((u0 + (a + z) / 2 / bw) / 3) - u0 + 0.5) * bw, dw = 0.7; for (int e = 0; e < 2; e++) { const double b0 = e ? dc + dw : a, b1 = e ? z : dc - dw; if (b1 - b0 > 0.6) { wallBox(F, b0, b1, 0, 0.12, yF - 0.2, yF + 0.6, C_TRIM, true, false); RSr[R_rBulk]++; } } M->rel(2); } }
+  }
+};

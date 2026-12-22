@@ -5,7 +5,7 @@
       inclusive time per function (its own time plus everything it called; a recursive function counted once per
       sample), most first; PATTERNs keep only the functions whose 'name file:line' contains one of them
   python3 tools/test/proftree.py PROFILE --tree ROOT [--depth 3] [--min-ms 150]
-      top-down from every function whose 'name file:line' starts with ROOT (e.g. 'tallMeshGen realCity.js'), its
+      top-down from every function whose 'name file:line' starts with ROOT (e.g. 'tallMakeGen realCity.js'), its
       callees' inclusive time nested under it, calls of the same function at one level merged
 
 Inclusive time answers "how much of the frame is under X" (DevTools' Bottom-Up shows self time; its Call Tree splits

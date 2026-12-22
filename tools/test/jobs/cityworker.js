@@ -11,6 +11,7 @@ import { hashArrays } from './bld-hash.js';
 import { geoOf, placeOf, arraysOf, instCount, instArrays } from '../cityrec.js';
 import { CityScenery, farSlots } from '../../../src/realCity.js';
 import { unpack } from '../../../src/numPack.js';
+import { reliefFlat } from '../../../src/cityKern.js';
 import { farRun, farOut, FAR_NP, LEVELS } from '../../../src/cityBuild.js';
 import { facadeTable } from '../../../src/facades.js';
 
@@ -142,36 +143,30 @@ export async function tallCheck(T) {
     if (shared) w.postMessage({ type: 'ground', data: G.data(), chunks: LY ? [...LY.active.values()].map((c) => LY.physData(c)) : [] });
     const [msg, tr] = city.tallMsg(j, new Set(), []);
     r = await send(msg, tr);
-    while (r.ask && rounds++ < 4) {
-      const hy = new Float64Array(r.ly.length / 2), hw = new Float64Array(r.wp.length / 2);
-      for (let q = 0; q < hy.length; q++) { hy[q] = city.layoutY(r.ly[q * 2], r.ly[q * 2 + 1]); if (hy[q] === hy[q]) onLy++; }
-      nLy += hy.length; nWp += hw.length;
-      for (let q = 0; q < hw.length; q++) hw[q] = city.worldY(r.wp[q * 2], r.wp[q * 2 + 1]);
-      r = await send({ type: 'tallh', id: r.id, ly: r.ly, hy, wp: r.wp, hw });
-    }
+    while (r.ask && rounds++ < 4) { const [m, tr2] = city.heights(r); nLy += m.hy.length; nWp += m.hw.length; for (const y of m.hy) if (y === y) onLy++; r = await send(m, tr2); }
   } finally { w.terminate(); }
   if (r.err || r.page) { T.check('the worker built the held group', false, r.err || 'it couldn\'t follow a tape (built on the page)'); city.tallBuilt(j); return; }
-  /* its meshes worked out (src/tallAssemble.js assembleTall): every array, and the numbers of each mesh and cell */
+  /* its meshes worked out (kern/cityTall.h): every array, and the numbers of each mesh and cell */
   const num = (o) => Object.entries(o).filter(([, v]) => v === null || typeof v !== 'object' || (Array.isArray(v) && typeof v[0] !== 'object')).map(([q, v]) => [q, v instanceof Array ? v.map((x) => (Number.isFinite(x) ? x : String(x))) : v]).sort((a, b) => (a[0] < b[0] ? -1 : 1));
   const prt = (p) => (p ? [p.off, p.box, p.piece] : []);
-  const A = (a) => { const J = [num(a), a.parts, a.meshes.map((m) => [num(m), m.cells.map(num)])]; return hashArrays([new TextEncoder().encode(JSON.stringify(J)), a.I, ...(a.map ? [a.map] : []), ...a.meshes.flatMap((m) => [...Object.keys(m.a).sort().map((q) => m.a[q]), m.nq, m.X, m.occL, ...(m.rank ? [m.rank] : []), ...m.cells.flatMap((c) => [c.occL, ...prt(c.parts), ...prt(c.fparts)])])]) + ` (${a.meshes.length} mesh(es), ${a.meshes.reduce((s, m) => s + m.cells.length, 0)} cells, ${a.I.length} indices)`; };
-  const K = (f) => [f.box, f.tank].map((q) => hashArrays([q.mx.subarray(0, q.n * 16), q.fi.subarray(0, q.n * 4), q.ca.subarray(0, q.n * 3), q.cb.subarray(0, q.n * 3), q.fl.subarray(0, q.n), q.ex.subarray(0, q.n * 6)])).join('/');
-  // the page's, as tallGroup builds it: its writer etc. as tallMesh gets them, the grid's new entries
+  const A = (a) => { const J = [num(a), a.parts, a.meshes.map((m) => [num(m), m.cells.map(num)])]; return hashArrays([new TextEncoder().encode(JSON.stringify(J)), a.I, ...(a.map ? [a.map] : []), ...a.meshes.flatMap((m) => [...Object.keys(m.a).filter((q) => q !== 'dmg').sort().map((q) => m.a[q]), m.nq, m.X, m.occL, ...(m.rank ? [m.rank] : []), ...m.cells.flatMap((c) => [c.occL, ...prt(c.parts), ...prt(c.fparts)])])]) + ` (${a.meshes.length} mesh(es), ${a.meshes.reduce((s, m) => s + m.cells.length, 0)} cells, ${a.I.length} indices)`; };
+  const K = (f) => (f ? [f.box, f.tank].map((q) => q.n + ' ' + hashArrays([q.rec, q.ex, Float64Array.from(q.bb), q.occL])).join('/') : 'none');
+  // the page's, as tallGroup builds it (its own instance of the builder, realCity.js here()): as tallMakeGen gets them, the grid's new entries
   const seen = new Set(); for (const a of city.grid.values()) for (const e of a) seen.add(e);
-  let P = null; const make = city.tallMakeGen; city.tallMakeGen = function (...a) { const [, M, X, occ, pk, fws] = a; P = { h: A(X), n: M.n, rd: JSON.stringify(M.rd ?? null), occ, pk, fu: [...fws].map(([fk, f]) => fk + ':' + K(f)).join(' ') }; return make.apply(this, a); }; // (its arrays hashed before its meshes take them)
+  let P = null; const make = city.tallMakeGen; city.tallMakeGen = function (...a) { const [, M, X, occ, pk, fw] = a; P = { h: A(X), n: M.n, rd: reliefFlat(M.rd), occ, pk, fu: K(fw) }; return make.apply(this, a); }; // (its arrays hashed before its meshes take them)
   try { city.tallBuilt(j); } finally { delete city.tallMakeGen; }
   const fresh = []; for (const a of city.grid.values()) for (const e of a) if (!seen.has(e)) { seen.add(e); fresh.push(e); }
   const { occ, pk } = P;
   const ob = (o) => JSON.stringify(Object.entries(o).filter(([q]) => !['m', 't', 'tk', 'ti', 'tj', 'ord'].includes(q)).sort());
   const box = (e, p) => JSON.stringify([e, ...['through', 'passage', 'below', 'fixed'].map((q) => !!p[q]), p.dk || '', p.look || null, p.type || '', p.lz ? 'lazy' : p.parts ? p.parts.map((q) => [q.x, q.z, q.ux, q.uz, q.hl, q.hw]) : null]);
   const pkA = (q) => [q.prm, q.rings, q.pts, q.str, q.edges].map((x) => Float64Array.from(x));
-  const page = [`meshes ${P.n} ${P.h}`, `relief ${P.rd.length} ${hashArrays([new TextEncoder().encode(P.rd)])}`,
+  const page = [`meshes ${P.n} ${P.h}`, `relief ${P.rd.length} ${hashArrays([P.rd])}`,
     `furniture ${P.fu}`, `occluders ${occ.map(ob).join('|')}`,
     `far pack ${pk.n} ${hashArrays(pkA(pk))} entries ${pk.t.filter(Boolean).length}`,
     `boxes ${fresh.length} ${hashArrays([new TextEncoder().encode(fresh.map((e) => { const lz = !!Object.getOwnPropertyDescriptor(e, 'parts')?.get; return box([...e].map((v) => +v.toFixed(6)), { through: e.through, passage: e.passage, below: e.below, fixed: e.fixed, dk: e.dk, look: e.look, type: e.type, lz, parts: lz ? null : e.parts }); }).sort().join('|'))])}`];
-  const ops = unpack(r.ops), wrd = JSON.stringify(r.M.rd ?? null), wfws = new Map(r.fws);
-  const wk = [`meshes ${r.M.n} ${A(r.A)}`, `relief ${wrd.length} ${hashArrays([new TextEncoder().encode(wrd)])}`,
-    `furniture ${[...wfws].map(([fk, f]) => fk + ':' + K(f)).join(' ')}`, `occluders ${unpack(r.occ).map(ob).join('|')}`,
+  const ops = unpack(r.ops);
+  const wk = [`meshes ${r.M.n} ${A(r.A)}`, `relief ${r.rd.length} ${hashArrays([r.rd])}`,
+    `furniture ${K(r.fw)}`, `occluders ${unpack(r.occ).map(ob).join('|')}`,
     `far pack ${r.pk.n} ${hashArrays(pkA(r.pk))} entries ${r.tIdx.filter((i) => i >= 0).length}`,
     `boxes ${ops.length} ${hashArrays([new TextEncoder().encode(ops.map((o) => box([o.b.cx, o.y0, o.b.cz, o.y1 - o.y0, Math.hypot(o.b.hl, o.b.hw), o.b.ux, o.b.uz, o.b.hl, o.b.hw].map((v) => +v.toFixed(6)), o.p)).sort().join('|'))])}`];
   const d = page.findIndex((s, i) => s !== wk[i]);
