@@ -4,6 +4,7 @@
 #include "flight.h"
 #include "traffic.h"
 #include "people.h"
+#include "stream.h"
 namespace game {
 EX(answer) double* answer() { return O; }
 static void say(const At& a) { O[0] = a.h; O[1] = a.n.x; O[2] = a.n.y; O[3] = a.n.z; O[4] = a.type; O[5] = a.built; O[6] = a.d; }
@@ -94,9 +95,9 @@ EX(trStrike) int trStrike(Street* S, double x, double y, double z, double r, dou
 EX(crNew) Crowd* crNew(const double* L, const i32* n) {
   Crowd* C = (Crowd*)halloc(sizeof(Crowd)); memset(C, 0, sizeof *C); memcpy(&C->L, L, sizeof(Looks)); L += sizeof(Looks) / 8; int m = (n[0] + n[1]) * 4; for (int k = 0; k < 4; k++) m += (C->nCloth[k] = n[2 + k]); double* q = (double*)halloc(m * 8); memcpy(q, L, m * 8);
   C->hot = (Spot*)q; C->nHot = n[0]; C->ped = C->hot + n[0]; C->nPed = n[1]; q += (n[0] + n[1]) * 4; for (int k = 0; k < 4; k++) { C->cloth[k] = q; q += n[2 + k]; } C->walkable = n[6]; C->footway = n[7];
-  C->B = (Plot*)halloc(512 * sizeof(Plot)); memset(C->B, 0, 512 * sizeof(Plot)); C->T = (Tile*)halloc(1024 * sizeof(Tile)); memset(C->T, 0, 1024 * sizeof(Tile)); C->g.plot = -1; C->dirty = 1; return C;
+  C->g.plot = -1; C->dirty = 1; return C;
 }
-EX(crAdd) int crAdd(Crowd* C, double x0, double z0, double size) { int k = 0; while (k < C->nB && C->B[k].on) k++; if (k == 512) return -1; if (k == C->nB) C->nB++; Plot& B = C->B[k]; B.on = 1; B.x0 = x0; B.z0 = z0; B.size = size; return k; }
+EX(crAdd) int crAdd(Crowd* C, double x0, double z0, double size) { return C->add(x0, z0, size); }
 EX(crDrop) void crDrop(Crowd* C, int k) { C->drop(k); }
 EX(crWanted) int crWanted(Crowd* C, double x, double y, double z) { return C->wanted({x, y, z}); }
 // a chunk's streets to work its people out from: in d (its own block, freed when done), n[0] runs of 5 (half width, pavement, R_* bits, first point, points), n[1] points x, z, their heights,
@@ -138,4 +139,38 @@ EX(dlJoints) void dlJoints(const V3* p, const Qt* q, const double* M, double thi
 EX(dlBones) void dlBones(const Doll* D, const double* M, V3* p, Qt* q) { bonesOf(D->P, M, p, q); }
 // how far its links are off their lengths. O: the largest share, the most in metres (tests)
 EX(dlStretch) void dlStretch(const Doll* D) { O[0] = O[1] = 0; for (int k = 0; k < NL; k++) { const double d = ab(D->gap(LINK[k][0], LINK[k][1]) - D->link[k]); O[0] = hi(O[0], d / D->link[k]); O[1] = hi(O[1], d); } }
+// ---- what of the place is wanted near the camera (src/streamK.js)
+// d: a piece's size, the reaches (Reach), i0, j0; is: which pieces there are, n x n
+EX(stNew) Stream* stNew(const double* d, int n, const u8* is) {
+  Stream* s = (Stream*)halloc(sizeof(Stream)); memset(s, 0, sizeof *s); s->S = d[0]; s->r = {d[1], d[2], d[3], d[4]}; s->i0 = (i32)d[5]; s->j0 = (i32)d[6]; s->n = n; s->p = (Patch*)halloc(n * n * sizeof(Patch)); memset(s->p, 0, n * n * sizeof(Patch)); s->mask = (u8*)halloc(n * n); memset(s->mask, 0, n * n);
+  for (int k = 0; k < n * n; k++) s->p[k].is = is[k]; s->sx = s->sz = s->dx = s->dz = 1e18; s->wx = s->wz = -(1 << 30); s->dirty = 1; return s;
+}
+EX(stFree) void stFree(Stream* s) { s->free(); hfree(s); }
+EX(stLook) int stLook(Stream* s, double x, double z, double t) { s->look(x, z, t); return s->window(); } // (1: the window moved)
+EX(stStart) void stStart(Stream* s, double x, double z) { s->x = x; s->z = z; s->vx = s->vz = s->vt = 0; s->sx = s->sz = 1e18; s->dirty = 1; s->window(); } // (a flight's start: no speed, everything looked at again)
+EX(stScan) int stScan(Stream* s, int drops) { return s->scan(drops); }
+EX(stOut) i32* stOut(Stream* s) { return s->out.p; }
+EX(stHeld) void stHeld(Stream* s, int k, int in) { if (!s->p[k].held) s->left++; s->p[k].held = in ? 2 : 1; } // (1: its file on the way, 2: in)
+EX(stWait) void stWait(Stream* s, int k, int on) { s->p[k].wait = (u8)on; }
+EX(stNeed) void stNeed(Stream* s, int k, int on) { if (k >= 0) s->p[k].need = (u8)on; else for (int i = 0; i < s->n * s->n; i++) s->p[i].need = 0; }
+EX(stAsk) int stAsk(Stream* s, int k, int lv, double t) { return s->ask(k, lv, t); }
+EX(stNext) int stNext(Stream* s, int sparing) { return s->next(sparing, O); }
+EX(stQueue) int stQueue(Stream* s) { return s->q.n; }
+EX(stHave) void stHave(Stream* s, int k, int lv) { s->p[k].have |= lv; s->dirty = 1; }
+EX(stDue) int stDue(Stream* s, int fades, double t) { return s->due(fades, t); }
+EX(stLater) void stLater(Stream* s) { s->dirty = 1; }
+EX(stShow) void stShow(Stream* s, int k, int lv, int fade) { s->show(k, lv, fade); }
+EX(stFades) int stFades(Stream* s) { return s->fading.n; }
+EX(stFade) void stFade(Stream* s, double t) { s->fadeOn(t); }
+EX(stFading) i32* stFading(Stream* s) { return s->fading.p; }
+EX(stStep) int stStep(Stream* s, int k) { return s->p[k].fstep; }
+EX(stAsked) int stAsked(Stream* s, int k) { return s->p[k].asked; }
+EX(stLate) void stLate(Stream* s, double t) { s->late(t, O); }
+EX(stMark) void stMark(Stream* s, int k, int on) { s->mark(k, on); }
+EX(stMask) u8* stMask(Stream* s) { return s->mask; }
+EX(stBits) u32* stBits(Stream* s) { return s->bits; }
+EX(stWin) int stWin(Stream* s, int q) { return q == 0 ? s->wx : q == 1 ? s->wz : s->ver; }
+EX(stCovered) int stCovered(Stream* s, double x0, double z0, double x1, double z1) { return s->covered(x0, z0, x1, z1); }
+EX(stPrio) double stPrio(Stream* s, int k, int lv) { return s->prio(k, lv); }
+EX(stDrop) void stDrop(Stream* s, int k) { s->drop(k); }
 }

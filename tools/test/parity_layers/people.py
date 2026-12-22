@@ -62,7 +62,7 @@ WALKER_PIN = """{ const F = __S.F, w = F.walker, r = window.__gotoPose || {}, k 
 
 CROWD_PREP = ("(async () => { const W = __S.F.world, C = W.crowd, LY = W.layout, cam = __S.rig.cam; if (!C?.on) return 0;"
               " const SC = await import(new URL('src/stepClock.js', location.href).href);"
-              " for (const c of LY.fading || []) c.gf = c.gfDir > 0 ? 1 : 0; LY.fadeOn?.(performance.now());"
+              " for (let i = 0; i < 30; i++) LY.fadeOn?.(performance.now() + i * 100);"
               " for (let i = 0; i < 3; i++) { SC.stepping(() => { LY.dueDirty = true; LY.update(cam); }); await new Promise((r) => setTimeout(r, 450)); }"
               # every active chunk's people worked out again, now, from the settled layout (nobody is knocked over in a shot)
               " C.chunks.clear(); for (const c of LY.active?.values?.() || []) C.chunks.set(c.k, { c, cells: null }); C.gen = null; C.genE = null; C.stats.people = 0; C.stats.chunks = 0;"

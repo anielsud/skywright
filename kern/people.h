@@ -53,10 +53,16 @@ struct Hash { List<i32> next; List<i32> ki, kj; i32 head[256]; void clear() { ne
   template <class F> bool any(int i, int j, F f) const { for (int e = head[of(i, j)]; e >= 0; e = next.p[e]) if (ki.p[e] == i && kj.p[e] == j && f(e)) return true; return false; } };
 struct Crowd {
   Looks L; Spot *hot, *ped; i32 nHot, nPed; double *cloth[4]; i32 nCloth[4]; u32 walkable, footway; // (bits by layout/format.js KIND)
-  Plot* B; i32 nB, dirty; Tile* T; Tile furn[3]; float* FR[3]; i32 fCap[3], ver, near, far, people, things;
+  Plot* B; i32 nB, cB, dirty; Tile* T; Tile furn[3]; float* FR[3]; i32 fCap[3], ver, near, far, people, things;
   // the chunk being worked out
   struct { i32 plot, unit, nRun, nJ, nA; Rnd R; void* mem; Run* run; double *pt, *h, *J, *ring; i32* ringAt; Hash cells, js, segs; List<Cell> C; List<float> P, F[3]; List<i32> Pc, Fc[3]; List<double> seg; List<Stop> S; } g;
 
+  // a chunk's place in the tables, which grow as they fill
+  int add(double x0, double z0, double size) {
+    int k = 0; while (k < nB && B[k].on) k++;
+    if (k == cB) { const int m = cB ? cB * 2 : 64; Plot* b = (Plot*)halloc(m * sizeof(Plot)); Tile* t = (Tile*)halloc(m * 2 * sizeof(Tile)); memset(b, 0, m * sizeof(Plot)); memset(t, 0, m * 2 * sizeof(Tile)); if (cB) { memcpy(b, B, cB * sizeof(Plot)); memcpy(t, T, cB * 2 * sizeof(Tile)); } hfree(B); hfree(T); B = b; T = t; cB = m; }
+    if (k == nB) nB++; Plot& C = B[k]; C.on = 1; C.x0 = x0; C.z0 = z0; C.size = size; return k;
+  }
   static int kindAt(double x, double z) { Chunk* c = chunkOf(x, z); double h; return c && physAt(*c, x, z, h) ? c->tk[c->lq] : -1; }
   static double heightAt(double x, double z) { Chunk* c = chunkOf(x, z); double h; return c && physAt(*c, x, z, h) ? h : __builtin_nan(""); }
   static bool in(u32 set, int k) { return k >= 0 && k < 32 && (set >> k & 1); }

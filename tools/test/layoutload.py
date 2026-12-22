@@ -24,7 +24,7 @@ S = 'window.__sky'
 PROBE = r"""(() => { const L = __sky.F.world.layout; if (!L || L.__probe) return !!L; const P = (L.__probe = { calls: [], depth: 0, backlog: 0, late: 0, lateFrames: 0, frames: 0, nearT: new Map() });
   for (const f of ['update', 'got', 'pump']) { const o = L[f]; L[f] = function (...a) { const t0 = performance.now(); P.depth++; try { return o.apply(this, a); } finally { if (--P.depth === 0 && P.on) { const ms = performance.now() - t0; P.calls.push(ms); if (ms > 40) (P.slow ||= []).push(f + ' ' + Math.round(ms)); } } }; }
   P.sample = () => { const x = L.cam.x, z = L.cam.z, S = L.size, F = 900, t = performance.now(); let back = 0, late = 0; P.frames++;
-    for (const e of L.queue.values()) { const [c, level] = e; if (level === 'fine' && Math.hypot(c.cx - x, c.cz - z) < F) back++; }
+    if (L.sk) back = L.sk.late(t).waiting; else for (const e of L.queue.values()) { const [c, level] = e; if (level === 'fine' && Math.hypot(c.cx - x, c.cz - z) < F) back++; }
     const seen = new Set(), r = Math.ceil(F / S);
     for (let i = Math.floor(x / S) - r; i <= Math.floor(x / S) + r; i++) for (let j = Math.floor(z / S) - r; j <= Math.floor(z / S) + r; j++) { const k = i + ',' + j; if (!L.index.has(k) || Math.hypot((i + 0.5) * S - x, (j + 0.5) * S - z) >= F) continue;
       seen.add(k); if (!P.nearT.has(k)) P.nearT.set(k, t); if (L.chunks.get(k)?.shown !== 'fine' && t - P.nearT.get(k) > 2000) late++; }

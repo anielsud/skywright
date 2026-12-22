@@ -35,7 +35,7 @@ import { Destruction } from './destruction.js';
 import { SLAB } from './roadgrade.js';
 import { LaunchPad } from './launchpad.js';
 import { buildAirfieldKit, CONNECTORS, TAXI, ALS, airportGate } from './airportKit.js';
-import { buildAirportGround, infieldPaint, paintInfieldImagery, levelOut, LEVEL_PARTS } from './airportGround.js';
+import { buildAirportGround, infieldPaint, paintInfieldImagery, levelOut, LEVEL_PARTS, LEVEL_BOX } from './airportGround.js';
 import { buildTerminalArea, buildHangars } from './airportBuildings.js';
 import { buildApronLife } from './airportGSE.js';
 import { Helipads } from './helipad.js';
@@ -53,7 +53,7 @@ import { openNet, roadCells, roadsNear } from './netCols.js';
 import { rawHeight, shoreSnap, workOutNet } from './netWork.js';
 import { Ground, shareable, nearRoadIn } from './ground.js';
 import { WorldK } from './worldK.js'; // (what everything stands on and runs into, compiled)
-import { heightGrid, bakeNormals, shadowTracer } from './fieldK.js';
+import { heightGrid, colourGrid, bakeNormals, shadowTracer } from './fieldK.js';
 import { poolForget } from './pool.js';
 import { Crowd } from './crowd.js';
 import { waveNormals, grit } from './waves.js';
@@ -500,6 +500,9 @@ export class World {
     const W = R + 1, PW = W + 2 * pad, cs = this.size / this.coreK / this.q.bake, r1 = Math.max(1, Math.round(2 * cs / st)), r2 = Math.max(1, Math.round(10 * cs / st));
     const { alb, nor } = out, c = new THREE.Color(), n = new THREE.Vector3(), done = bakeNormals(Hp, R, pad, st, r1, r2, nor, alb); // (the normals and AO in compiled code: fieldK.js; below, their JavaScript, and the colours)
     if (done && !colour) return;
+    /* (past the airport's levelled ground, which is painted: the photos' colours a whole grid at once) */
+    const far = (a, b) => Math.max(a - LEVEL_BOX, -LEVEL_BOX - b) > 0, C = done && (far(x0, x0 + R * st) || far(z0, z0 + R * st)) ? colourGrid(this, x0, z0, st, W, W) : null;
+    if (C) { for (let k = 0, q = 0; q < C.length; k += 4, q += 3) { alb[k] = Math.min(255, C[q] * 255); alb[k + 1] = Math.min(255, C[q + 1] * 255); alb[k + 2] = Math.min(255, C[q + 2] * 255); } return; }
     const blur = (src, r) => { // separable box blur
       const a = new Float32Array(PW * PW), b = new Float32Array(PW * PW), M = PW - 1;
       for (let j = 0; j < PW; j++) { let acc = 0; for (let i = -r; i <= r; i++) acc += src[j * PW + Math.min(M, Math.max(0, i))]; for (let i = 0; i < PW; i++) { a[j * PW + i] = acc / (2 * r + 1); acc += src[j * PW + Math.min(M, i + r + 1)] - src[j * PW + Math.max(0, i - r)]; } }

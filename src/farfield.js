@@ -7,15 +7,16 @@ import * as THREE from 'three';
 import { now, slice } from './stepClock.js';
 import { grant, spent } from './frameBudget.js';
 import { FOG } from './shaders.js';
+import { cellGrids } from './fieldK.js';
 
 const SEA_DROP = 100; // drowned vertices sit at least this far under the sea, so coasts can't z-fight from far away
+const BATCH = 16; // cells built at a time (a frame's share of streaming takes as many of these as fit)
 const SECTORS = 64; // the merged cells are ordered by bearing from the field's centre, in this many sectors (see cull)
 const _fr = new THREE.Frustum(), _pv = new THREE.Matrix4();
 
 export class FarField {
   constructor(world, tiles) {
     this.w = world; this.tiles = tiles; this.T = tiles.size;
-    this.base = (x, z) => world.loc.height(world.noise, x, z); // erosion is finer than the far grid: skip its cost
     this.cells = new Map(); // 'i,j,segs' -> cell data (cached across rebuilds)
     this.maxR = world.qName === 'low' ? 16 : 22; this.R = this.maxR; // radius in tiles
     this.M = 2 * (this.maxR + 3) + 1; // mask texture size (cells)
@@ -85,16 +86,13 @@ export class FarField {
       want.push({ i, j, d, segs: this.segsFor(d) });
     }
     want.sort((a, b) => a.d - b.d);
-    const used = new Set();
-    for (const c of want) {
-      const k = c.i + ',' + c.j + ',' + c.segs; used.add(k);
-      if (!this.cells.has(k)) { this.cells.set(k, this.buildCell(c.i, c.j, c.segs)); yield; }
-    }
+    const key = (c) => c.i + ',' + c.j + ',' + c.segs, used = new Set(want.map(key)), todo = want.filter((c) => !this.cells.has(key(c)));
+    for (let q = 0; q < todo.length; q += BATCH) { const L = todo.slice(q, q + BATCH), G = cellGrids(this.w, L, this.T); L.forEach((c, i) => this.cells.set(key(c), this.buildCell(c, G[i]))); yield; } // (the nearest first)
     for (const k of this.cells.keys()) if (!used.has(k)) this.cells.delete(k);
     // merge into one geometry (one draw call)
     let nv = 0, ni = 0;
     // (a cell invalidate() dropped while this job was under way is built again here: a few small cells, no hitch)
-    const list = want.map((c) => { const k = c.i + ',' + c.j + ',' + c.segs; let cell = this.cells.get(k); if (!cell) this.cells.set(k, (cell = this.buildCell(c.i, c.j, c.segs))); return cell; });
+    const list = want.map((c) => { const k = c.i + ',' + c.j + ',' + c.segs; let cell = this.cells.get(k); if (!cell) this.cells.set(k, (cell = this.buildCell(c, cellGrids(this.w, [c], this.T)[0]))); return cell; });
     const shown = new Map(); for (const c of list) shown.set(c.i + ',' + c.j, c);
     // ordered by sector (bearing of the cell's centre from cx,cz), each sector's index range and bounding box kept (cull)
     const secOf = (c) => Math.min(SECTORS - 1, Math.floor(((Math.atan2(c.j + 0.5 - cz, c.i + 0.5 - cx) / (2 * Math.PI)) + 1) % 1 * SECTORS));
@@ -156,22 +154,20 @@ export class FarField {
     });
     t = new Uint32Array(idx); this.templates.set(segs, t); return t;
   }
-  buildCell(i, j, segs) {
+  // g: its heights and colours (fieldK.js cellGrids; null, or NaN at a point: worked out here)
+  buildCell({ i, j, segs }, g) {
     const W = this.w, T = this.T, st = T / segs, n = segs + 1, P = n + 2, x0 = i * T, z0 = j * T, wl = W.waterLevel;
-    // the ring next to the tiles uses the full (eroded) height function, so it lines up with their edges
-    const hf = segs >= 8 ? W.height : this.base;
     // a real place's streamed data (geostream.js): no finer than this cell needs (z8 ~ 420 m, z6 ~ 1.7 km a pixel), so
     // the near-camera zoom arriving never rebuilds the far field
     const RD = W.real; if (RD) RD.zMax = segs >= 4 ? 8 : 6;
-    const H = new Float32Array(P * P); // one extra sample all round, for normals that continue across cells
-    for (let b = 0; b < P; b++) for (let a = 0; a < P; a++) H[b * P + a] = hf(x0 + (a - 1) * st, z0 + (b - 1) * st);
+    const H = g?.H || new Float32Array(P * P).fill(NaN), C = g?.C; for (let k = 0; k < H.length; k++) if (H[k] !== H[k]) H[k] = W.height(x0 + (k % P - 1) * st, z0 + (Math.floor(k / P) - 1) * st); // one extra sample all round, for normals that continue across cells
     const nv = n * n + 4 * n, pos = new Float32Array(nv * 3), nrm = new Int8Array(nv * 3), col = new Uint8Array(nv * 3);
     const c = new THREE.Color(), nn = new THREE.Vector3();
     let land = true;
     for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) {
       const k = b * n + a, p = (b + 1) * P + a + 1, h = H[p], x = x0 + a * st, z = z0 + b * st;
       nn.set(H[p - 1] - H[p + 1], 2 * st, H[p - P] - H[p + P]).normalize();
-      W.baseColor(x, z, h, 1 - nn.y, c);
+      if (C && C[k * 3] === C[k * 3]) c.setRGB(C[k * 3], C[k * 3 + 1], C[k * 3 + 2]); else W.baseColor(x, z, h, 1 - nn.y, c);
       // the bake's bytes are read back as sRGB and brightened a touch by the terrain material; AO ~ 0.9 cancels that out
       c.convertSRGBToLinear();
       pos[k * 3] = x; pos[k * 3 + 1] = h < wl ? Math.min(h, wl - SEA_DROP) : h; pos[k * 3 + 2] = z;
