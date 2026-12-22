@@ -16,6 +16,18 @@ static inline double rd(const Attr& A, u32 i, int c) {
     default: { double v = ((const i16*)A.p)[k]; return A.norm ? hi(v / 32767, -1) : v; }
   }
 }
+// vertices [i0, i0 + n)'s first c numbers as doubles, each vertex's `step` bytes after the last's
+template <class T, class F> static void colOf(const Attr& A, u32 i0, int n, int c, double* o, int step, F f) { const T* p = (const T*)A.p + i0 * A.w; for (int i = 0; i < n; i++, p += A.w, o = (double*)((u8*)o + step)) for (int k = 0; k < c; k++) o[k] = f(p[k]); }
+static void column(const Attr& A, u32 i0, int n, int c, double* o, int step) {
+  const bool N = A.norm;
+  switch (A.type) {
+    case 0: return colOf<float>(A, i0, n, c, o, step, [](float v) { return (double)v; });
+    case 1: return colOf<u8>(A, i0, n, c, o, step, [=](u8 v) { return N ? v / 255.0 : v; });
+    case 2: return colOf<i8>(A, i0, n, c, o, step, [=](i8 v) { return N ? hi(v / 127.0, -1) : v; });
+    case 3: return colOf<u16>(A, i0, n, c, o, step, [=](u16 v) { return N ? v / 65535.0 : v; });
+    default: return colOf<i16>(A, i0, n, c, o, step, [=](i16 v) { return N ? hi(v / 32767.0, -1) : v; });
+  }
+}
 struct Range { i32 part, vs, vc; }; // (+ its triangles: Job.cf, cl)
 enum { POS, NOR, UV, UV1, COL, RM, MASK, LIV, CABL, CABS, NA };
 struct Layer { double t0[4], t1[4], A[4], B[4], lo[4], hi[4]; i32 type, fl, proj, pad; };
@@ -39,30 +51,37 @@ static void source(const Job& J, Vec<V>& S) {
   int n = 0; for (int k = 0; k < J.nr; k++) n += J.rg[k].vc; S.need(n + n / 4 + 16);
   const Attr *A = J.a, &U1 = A[UV1].p ? A[UV1] : A[UV];
   for (int ri = 0, o = 0; ri < J.nr; ri++) { const Range& r = J.rg[ri]; const double *vm = J.liv ? J.liv + ri * 16 : 0; double su = J.su[ri * 2], sv = J.su[ri * 2 + 1];
-    for (int j = 0; j < r.vc; j++, o++) {
-      u32 i = r.vs + j; V& v = *S.add(1); for (int c = 0; c < 3; c++) v.P[c] = rd(A[POS], i, c);
-      if (A[NOR].p) { for (int c = 0; c < 3; c++) v.N[c] = rd(A[NOR], i, c); norm3(v.N); } else { v.N[0] = v.N[1] = 0; v.N[2] = 1; }
-      double a = 0, b = 0; if (J.ch1) { if (U1.p) { a = rd(U1, i, 0) * su; b = rd(U1, i, 1) * sv; } } else if (A[UV].p) { a = rd(A[UV], i, 0); b = rd(A[UV], i, 1); }
-      v.T[0] = J.T[0] * a + J.T[3] * b + J.T[6]; v.T[1] = J.T[1] * a + J.T[4] * b + J.T[7]; v.T2[0] = v.T2[1] = 0;
-      if (J.win) { const Attr& Q = J.winCh1 ? U1 : A[UV]; a = b = 0; if (Q.p) { a = rd(Q, i, 0); b = rd(Q, i, 1); } v.T2[0] = J.T2[0] * a + J.T2[3] * b + J.T2[6]; v.T2[1] = J.T2[1] * a + J.T2[4] * b + J.T2[7]; }
-      double k = J.light ? J.light[o] : 1; for (int c = 0; c < 3; c++) v.C[c] = (A[COL].p && A[COL].w > c ? rd(A[COL], i, c) : 1) * k;
-      bool pv = A[RM].p && rd(A[RM], i, 0) >= 0; v.R[0] = pv ? rd(A[RM], i, 0) : J.r0; v.R[1] = pv ? rd(A[RM], i, 1) : J.m0;
+    const int n = r.vc, SV = sizeof(V); V* S0 = S.add(n); const Attr& UV0 = J.ch1 ? U1 : A[UV]; const Attr& Q = J.winCh1 ? U1 : A[UV]; const int cw = A[COL].p ? (A[COL].w < 3 ? A[COL].w : 3) : 0; memset(S0, 0, n * SV); if (!n) continue;
+    column(A[POS], r.vs, n, 3, S0->P, SV); if (A[NOR].p) column(A[NOR], r.vs, n, 3, S0->N, SV); if (UV0.p) column(UV0, r.vs, n, 2, S0->T, SV); if (J.win && Q.p) column(Q, r.vs, n, 2, S0->T2, SV); if (cw) column(A[COL], r.vs, n, cw, S0->C, SV); if (A[RM].p) column(A[RM], r.vs, n, 2, S0->R, SV); if (J.livery && A[LIV].p) column(A[LIV], r.vs, n, 3, S0->L, SV);
+    for (int j = 0; j < n; j++, o++) {
+      u32 i = r.vs + j; V& v = S0[j]; if (A[NOR].p) norm3(v.N); else v.N[2] = 1;
+      double a = v.T[0], b = v.T[1]; if (J.ch1 && UV0.p) { a *= su; b *= sv; }
+      v.T[0] = J.T[0] * a + J.T[3] * b + J.T[6]; v.T[1] = J.T[1] * a + J.T[4] * b + J.T[7];
+      if (J.win) { a = v.T2[0]; b = v.T2[1]; v.T2[0] = J.T2[0] * a + J.T2[3] * b + J.T2[6]; v.T2[1] = J.T2[1] * a + J.T2[4] * b + J.T2[7]; }
+      double k = J.light ? J.light[o] : 1; for (int c = 0; c < 3; c++) v.C[c] = (c < cw ? v.C[c] : 1) * k;
+      if (!(A[RM].p && v.R[0] >= 0)) { v.R[0] = J.r0; v.R[1] = J.m0; }
       if (J.cm) { for (int c = 0; c < 3; c++) v.C[c] *= J.cm[o * 3 + c]; v.R[0] *= J.rm[o * 2]; v.R[1] *= J.rm[o * 2 + 1]; }
-      v.part = r.part; v.mask = A[MASK].p ? (i32)jround(rd(A[MASK], i, 0)) : J.mask0; v.pid = 0; v.cab = 0;
+      v.part = r.part; v.mask = A[MASK].p ? (i32)jround(rd(A[MASK], i, 0)) : J.mask0;
       if (J.cab) { static const double d0[4] = {1, 0, 1, 0}, d1[4] = {1, 0, 0, 0}; for (int c = 0; c < 4; c++) { if (A[CABL].p && rd(A[CABL], i, c) != d0[c]) v.cab = 1; if (J.sun && A[CABS].p && rd(A[CABS], i, c) != d1[c]) v.cab = 1; } }
-      v.L[0] = v.L[1] = v.L[2] = 0; if (J.livery) { if (A[LIV].p) for (int c = 0; c < 3; c++) v.L[c] = rd(A[LIV], i, c); else if (vm) tf(vm, v.P[0], v.P[1], v.P[2], v.L); }
+      if (J.livery && !A[LIV].p && vm) tf(vm, v.P[0], v.P[1], v.P[2], v.L);
     } }
 }
 
 // ---- a livery layer over a triangle: 0 paints nothing, 1 one colour (c, k), 2 varies
 static double mn3(double a, double b, double c) { return lo(lo(a, b), c); } static double mx3(double a, double b, double c) { return hi(hi(a, b), c); }
-static bool boxMiss(const Layer& l, const double q[3][3]) { for (int k = 0; k < 3; k++) if (mx3(q[0][k], q[1][k], q[2][k]) < l.lo[k] || mn3(q[0][k], q[1][k], q[2][k]) > l.hi[k]) return true; return false; }
-static int overTri(const Layer& l, const double* p0, const double* p1, const double* p2, const double* n, double* oc, double* ok) {
-  const double* P[3] = { p0, p1, p2 }; double q[3][3]; bool fold = l.fl & 1;
-  for (int i = 0; i < 3; i++) for (int k = 0; k < 3; k++) q[i][k] = fold && !k ? ab(P[i][k]) : P[i][k];
-  if (fold && (p0[0] > 0 || p1[0] > 0 || p2[0] > 0) && (p0[0] < 0 || p1[0] < 0 || p2[0] < 0)) return boxMiss(l, q) ? 0 : 2;
-  if (boxMiss(l, q)) return 0;
-  for (int i = 0; i < 3; i++) for (int k = 0; k < 3; k++) if (q[i][k] < l.lo[k] || q[i][k] > l.hi[k]) return 2;
+static double triN(const V* S, u32 a, u32 b, u32 c, double* n);
+// a triangle in the livery's frame as the layers ask of it: its corners and their box, as they are and with x folded
+struct Tri { double q[2][3][3], L[2][3], H[2][3], n[3]; bool strad, norm; };
+static void triOf(const V* S, u32 a, u32 b, u32 c, Tri& T) {
+  const double* P[3] = { S[a].L, S[b].L, S[c].L }; for (int i = 0; i < 3; i++) for (int k = 0; k < 3; k++) { T.q[0][i][k] = P[i][k]; T.q[1][i][k] = k ? P[i][k] : ab(P[i][k]); }
+  for (int k = 0; k < 3; k++) { T.L[0][k] = mn3(P[0][k], P[1][k], P[2][k]); T.H[0][k] = mx3(P[0][k], P[1][k], P[2][k]); if (k) { T.L[1][k] = T.L[0][k]; T.H[1][k] = T.H[0][k]; } }
+  T.L[1][0] = mn3(T.q[1][0][0], T.q[1][1][0], T.q[1][2][0]); T.H[1][0] = mx3(T.q[1][0][0], T.q[1][1][0], T.q[1][2][0]); T.strad = T.H[0][0] > 0 && T.L[0][0] < 0; T.norm = false;
+}
+static int overTri(const Layer& l, Tri& T, const V* S, u32 t0, u32 t1, u32 t2, double* oc, double* ok) {
+  const int fold = l.fl & 1; const double (*q)[3] = T.q[fold], *L = T.L[fold], *H = T.H[fold];
+  for (int k = 0; k < 3; k++) if (H[k] < l.lo[k] || L[k] > l.hi[k]) return 0;
+  if (fold && T.strad) return 2;
+  for (int k = 0; k < 3; k++) if (L[k] < l.lo[k] || H[k] > l.hi[k]) return 2;
   const double *A = l.A, *B = l.B; int proj = l.proj;
   if (l.type == 1) {
     double g = hyp3(A[0], A[1], A[2]), v[3]; for (int i = 0; i < 3; i++) v[i] = q[i][0] * A[0] + q[i][1] * A[1] + q[i][2] * A[2] + A[3];
@@ -77,12 +96,12 @@ static int overTri(const Layer& l, const double* p0, const double* p1, const dou
     for (int i = 0; i < 3; i++) { c[i][0] = fl((q[i][a0] - A[1]) / A[0]); c[i][1] = fl((q[i][a1] - A[2]) / A[0]); if (c[i][0] != c[0][0] || c[i][1] != c[0][1]) return 2; }
     double s = c[0][0] + c[0][1], par = s - 2 * fl(s / 2); const double* t = par < 0.5 ? l.t1 : B; for (int k = 0; k < 3; k++) oc[k] = t[k]; *ok = lo(1, hi(0, l.t1[3])); return 1;
   }
-  double L[3], H[3]; for (int k = 0; k < 3; k++) { L[k] = mn3(q[0][k], q[1][k], q[2][k]); H[k] = mx3(q[0][k], q[1][k], q[2][k]); }
   if (l.type == 3) {
     double u0 = (L[2] - A[0]) / A[1], u1 = (H[2] - A[0]) / A[1], w0 = proj == 0 ? (L[1] - A[2]) / A[3] : L[0] / A[3], w1 = proj == 0 ? (H[1] - A[2]) / A[3] : H[0] / A[3];
     return hi(u0, u1) > -0.03 && lo(u0, u1) < 1.01 && hi(w0, w1) > -1.16 && lo(w0, w1) < 1.16 ? 2 : 0;
   }
   if (l.type == 4) {
+    if (!T.norm) { T.norm = true; triN(S, t0, t1, t2, T.n); } const double* n = T.n;
     if (ab(proj == 0 ? n[0] : proj == 1 ? n[1] : n[2]) <= 0.15 - 1e-3) return 0;
     int a0 = proj == 0 ? 2 : 0, a1 = proj == 1 ? 2 : 1; double h0 = ab(A[2]) / 2, h1 = ab(A[3]) / 2;
     return H[a0] >= A[0] - h0 - EPS && L[a0] <= A[0] + h0 + EPS && H[a1] >= A[1] - h1 - EPS && L[a1] <= A[1] + h1 + EPS ? 2 : 0;
@@ -98,8 +117,8 @@ static inline double grey(const V& v) { return ab(v.C[0] - v.C[1]) < 1e-3 && ab(
 static Cls classify(const Job& J, const Layer* Ls, const V* S, u32 a, u32 b, u32 c) {
   Cls p; for (int k = 0; k < 3; k++) { p.c[k] = J.dif[k]; p.r[k] = 0; } p.nr = p.fall = p.many = 0; int rows = 0;
   int m = Ls ? S[a].mask : 0;
-  if (m) { double n[3]; triN(S, a, b, c, n);
-    for (int i = 0; i < J.nLay; i++) { if (!(m & (1u << (i & 31)))) continue; double q[3], k = 0; int s = overTri(Ls[i], S[a].L, S[b].L, S[c].L, n, q, &k); if (!s) continue;
+  if (m) { Tri T; triOf(S, a, b, c, T);
+    for (int i = 0; i < J.nLay; i++) { if (!(m & (1u << (i & 31)))) continue; double q[3], k = 0; int s = overTri(Ls[i], T, S, a, b, c, q, &k); if (!s) continue;
       if (s == 1 && k >= 1 - EPS) { for (int e = 0; e < 3; e++) p.c[e] = q[e]; rows = 0; continue; }
       if (s == 1 && !rows) { for (int e = 0; e < 3; e++) p.c[e] = p.c[e] + (q[e] - p.c[e]) * k; continue; }
       if (rows < 3) p.r[rows] = i; rows++; } }
@@ -176,6 +195,18 @@ static void emit(const Job& J, Writer& W, const V* S, const u32* t, int nt, cons
 static i32* rangesOf(const i32* counts, int nr, int nt) { if (!counts) return 0; i32* g = anew<i32>(nt); int o = 0; for (int k = 0; k < nr; k++) for (int j = 0; j < counts[k] && o < nt; j++) g[o++] = k; return g; }
 static inline i16 q16(double v) { return (i16)jround(v * 32767); }
 
+// two normals' tangents, whole numbers: a quarter turn about x (0, 0, 1 turned onto it); its length as Math.hypot(-ny, nx, 0, 1 + nz) has it
+typedef double d2 __attribute__((vector_size(16)));
+static inline d2 dmax(d2 a, d2 b) { return __builtin_wasm_pmax_f64x2(a, b); }
+static inline void tan2(const double* n, i16* o) {
+  if (n[2] < -0.99999 || n[5] < -0.99999) { for (int e = 0; e < 2; e++, n += 3, o += 4) { double x = 1, y = 0, z = 0, w = 0; if (!(n[2] < -0.99999)) { x = -n[1]; y = n[0]; w = 1 + n[2]; double v[4] = { x, y, z, w }, s = 1 / hyp(v, 4); x *= s; y *= s; z *= s; w *= s; } o[0] = q16(x); o[1] = q16(y); o[2] = q16(z); o[3] = q16(w); } return; }
+  d2 x = { -n[1], -n[4] }, y = { n[0], n[3] }, w = d2{ n[2], n[5] } + 1.0, ax = __builtin_wasm_abs_f64x2(x), ay = __builtin_wasm_abs_f64x2(y), m = dmax(dmax(ax, ay), w), sum = {}, comp = {};
+  auto add = [&](d2 v) { const d2 q = v / m, u = q * q - comp, t = sum + u; comp = (t - sum) - u; sum = t; };
+  add(ax); add(ay); { const d2 u = -comp, t = sum + u; comp = (t - sum) - u; sum = t; } add(w);
+  const d2 s = 1.0 / (__builtin_wasm_sqrt_f64x2(sum) * m); auto q = [](d2 v) { return __builtin_wasm_floor_f64x2(v * 32767.0 + 0.5); };
+  x = q(x * s); y = q(y * s); w = q(w * s); for (int e = 0; e < 2; e++) { o[e * 4] = (i16)(i32)x[e]; o[e * 4 + 1] = (i16)(i32)y[e]; o[e * 4 + 2] = 0; o[e * 4 + 3] = (i16)(i32)w[e]; }
+}
+
 EX(job) Job* job() { areset(); return azero<Job>(1); } // (first: the arrays after it go in the arena, then bake)
 EX(sizes) int sizes(int k) { return k == 0 ? __builtin_offsetof(Job, a) : k == 1 ? __builtin_offsetof(Job, rg) : k == 2 ? sizeof(Job) : k == 3 ? sizeof(Attr) : __builtin_offsetof(Out, srcTris); }
 EX(bake) Out* bake(const Job* Jp) {
@@ -194,7 +225,7 @@ EX(bake) Out* bake(const Job* Jp) {
   O->tris = nt; O->n0 = n0; Writer W(J, S.p, S.n); emit(J, W, S.p, t, nt, cls, rg, true, n0, O, 0);
   if (J.lod) { int m = J.nl / 3; Cls* c = anew<Cls>(m); for (int i = 0; i < m; i++) c[i] = classify(J, Ls, S.p, J.lod[i * 3], J.lod[i * 3 + 1], J.lod[i * 3 + 2]); emit(J, W, S.p, J.lod, m, c, J.runs && J.cl ? rangesOf(J.cl, J.nr, m) : 0, false, n0, O, 5); }
   O->n = W.n; O->pos = W.pos.p; O->uv = W.uv.p; O->uv2 = J.win ? W.uv2.p : 0; O->cu = W.cu.p; O->tan = anew<i16>(W.n * 4);
-  for (int i = 0; i < W.n; i++) { const double* n = W.N.p + i * 3; i16* o = O->tan + i * 4; double x = 1, y = 0, z = 0, w = 0; if (!(n[2] < -0.99999)) { x = -n[1]; y = n[0]; w = 1 + n[2]; double v[4] = { x, y, z, w }, s = 1 / hyp(v, 4); x *= s; y *= s; z *= s; w *= s; } o[0] = q16(x); o[1] = q16(y); o[2] = q16(z); o[3] = q16(w); }
+  int i = 0; for (; i + 1 < W.n; i += 2) tan2(W.N.p + i * 3, O->tan + i * 4); if (i < W.n) { double n[6]; i16 o[8]; memcpy(n, W.N.p + i * 3, 24); memcpy(n + 3, n, 24); tan2(n, o); memcpy(O->tan + i * 4, o, 8); }
   return O;
 }
 
@@ -220,7 +251,21 @@ EX(layout) LOut* layout(const Job* Jp, double partK, int liv) {
 // ---- pieces joined (traffic.js mergeByMaterialGen): one piece's triangles, unindexed, into the joined arrays from vertex `at`:
 // positions through M (its determinant's sign: flip, the winding put back), normals through Nm (three's normal matrix).
 // a: position, normal, uv, uv1, livPos (POS, NOR, UV, UV1, LIV of a Job's); ix: its indices (w 2 or 4 bytes; 0: none), n corners
+// (floats and an affine matrix, as nearly every piece: straight through; anything else, the loop after it)
+template <class I> static void pieceF(const float* P, const float* N, const float* U, const float* U1, const float* L, const Attr* a, const I* ix, int n, const double* M, const double* Nm, int flip, float* p, float* o, float* uv, float* uv1, float* liv) {
+  const int wu = a[UV].w, w1 = a[UV1].w, wl = a[LIV].w; const d2 X = { M[0], M[1] }, Y = { M[4], M[5] }, Z = { M[8], M[9] }, T = { M[12], M[13] }, A = { Nm[0], Nm[1] }, B = { Nm[3], Nm[4] }, C = { Nm[6], Nm[7] }; const double Xz = M[2], Yz = M[6], Zz = M[10], Tz = M[14], Az = Nm[2], Bz = Nm[5], Cz = Nm[8];
+  for (int k = 0, m = 0; k < n; k++, p += 3, o += 3, uv += 2) {
+    const int s = flip && m ? k - m + 3 - m : k; if (++m == 3) m = 0; const u32 i = ix ? ix[s] : s; const float* q = P + i * 3; double x = q[0], y = q[1], z = q[2]; d2 v = X * x + Y * y + Z * z + T; p[0] = (float)v[0]; p[1] = (float)v[1]; p[2] = (float)(Xz * x + Yz * y + Zz * z + Tz);
+    q = N + i * 3; x = q[0]; y = q[1]; z = q[2]; v = A * x + B * y + C * z; z = Az * x + Bz * y + Cz * z; x = v[0]; y = v[1]; const double l = sq(x * x + y * y + z * z), h = 1 / (l ? l : 1); o[0] = (float)(x * h); o[1] = (float)(y * h); o[2] = (float)(z * h);
+    if (U) { q = U + i * wu; uv[0] = q[0]; uv[1] = q[1]; } else uv[0] = uv[1] = 0; if (uv1) { q = U1 + i * w1; uv1[0] = q[0]; uv1[1] = q[1]; uv1 += 2; } if (liv) { q = L + i * wl; liv[0] = q[0]; liv[1] = q[1]; liv[2] = q[2]; liv += 3; }
+  }
+}
 EX(piece) void piece(const Attr* a, const void* ix, int w, int n, const double* M, const double* Nm, int flip, int at, float* pos, float* nor, float* uv, float* uv1, float* liv) {
+  const auto F = [&](int k) { return !a[k].type; };
+  if (F(POS) && a[POS].w == 3 && F(NOR) && a[NOR].w == 3 && F(UV) && (!uv1 || F(UV1)) && (!liv || F(LIV)) && M[3] == 0 && M[7] == 0 && M[11] == 0 && M[15] == 1) {
+    const auto go = [&](auto* I) { pieceF((const float*)a[POS].p, (const float*)a[NOR].p, (const float*)a[UV].p, (const float*)a[UV1].p, (const float*)a[LIV].p, a, I, n, M, Nm, flip, pos + at * 3, nor + at * 3, uv + at * 2, uv1 ? uv1 + at * 2 : 0, liv ? liv + at * 3 : 0); };
+    if (w == 2) go((const u16*)ix); else go((const u32*)ix); return;
+  }
   for (int k = 0; k < n; k++) {
     int s = flip && k % 3 ? k - k % 3 + 3 - k % 3 : k; u32 i = !ix ? s : w == 2 ? ((const u16*)ix)[s] : ((const u32*)ix)[s]; int o = at + k;
     double x = rd(a[POS], i, 0), y = rd(a[POS], i, 1), z = rd(a[POS], i, 2), q = 1 / (M[3] * x + M[7] * y + M[11] * z + M[15]); float* p = pos + o * 3;
@@ -232,8 +277,23 @@ EX(piece) void piece(const Attr* a, const void* ix, int w, int n, const double* 
 
 // ---- a far stand-in's outline (src/farLod.js hull2): the convex hull, counter-clockwise, of n points (x, y) in a row, by Andrew's
 // monotone chain; its corners' numbers in place of the points', how many
+// (n triangles' area: floats P, 3 a vertex; ix: their corners, w bytes each, or none)
+EX(area) double area(const float* P, const void* ix, int w, int n) {
+  double s = 0; const u16* a = (const u16*)ix; const u32* b = (const u32*)ix;
+  for (int k = 0; k < n * 3; k += 3) { const u32 h = !ix ? k : w == 2 ? a[k] : b[k], i = !ix ? k + 1 : w == 2 ? a[k + 1] : b[k + 1], l = !ix ? k + 2 : w == 2 ? a[k + 2] : b[k + 2]; const float *A = P + h * 3, *B = P + i * 3, *C = P + l * 3;
+    const double jx = B[0], jy = B[1], jz = B[2], ax = A[0] - jx, ay = A[1] - jy, az = A[2] - jz, bx = C[0] - jx, by = C[1] - jy, bz = C[2] - jz, x = by * az - bz * ay, y = bz * ax - bx * az, z = bx * ay - by * ax; s += sq(x * x + y * y + z * z) * 0.5; }
+  return s;
+}
 EX(outline) int outline(double* p, int n) {
-  struct Q { double x, y; }; Q *q = (Q*)p, *h = anew<Q>(2 * n + 2); msort(q, n, [](const Q& a, const Q& b) { return a.x < b.x || (a.x == b.x && a.y < b.y); }); int m = 0;
+  struct Q { double x, y; }; Q *q = (Q*)p, *h = anew<Q>(2 * n + 2);
+  if (n > 32) { // points well inside the eight furthest out can be no corner: left out before the sort
+    double top[8]; Q e[8]; for (int k = 0; k < 8; k++) top[k] = -INF;
+    for (int i = 0; i < n; i++) { const double x = q[i].x, y = q[i].y, s = x + y, d = x - y; const double v[4] = { x, s, y, -d }; for (int k = 0; k < 4; k++) { if (v[k] > top[k]) { top[k] = v[k]; e[k] = q[i]; } if (-v[k] > top[k + 4]) { top[k + 4] = -v[k]; e[k + 4] = q[i]; } } }
+    const double far = hi(hi(ab(top[0]), ab(top[2])), hi(ab(top[4]), ab(top[6]))), eps = far * far * 1e-9; double A[8], B[8], C[8]; int ne = 0;
+    for (int k = 0; k < 8; k++) { const Q a = e[k], b = e[(k + 1) & 7]; if (a.x == b.x && a.y == b.y) continue; A[ne] = a.y - b.y; B[ne] = b.x - a.x; C[ne] = -(A[ne] * a.x + B[ne] * a.y) - eps; ne++; }
+    if (ne > 2) { int m = 0; for (int i = 0; i < n; i++) { bool in = true; for (int k = 0; k < ne && in; k++) in = A[k] * q[i].x + B[k] * q[i].y + C[k] > 0; if (!in) q[m++] = q[i]; } n = m; }
+  }
+  msort(q, n, [](const Q& a, const Q& b) { return a.x < b.x || (a.x == b.x && a.y < b.y); }); int m = 0;
   auto turn = [&](const Q& o, const Q& a, const Q& b) { return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x); };
   for (int i = 0; i < n; i++) { while (m >= 2 && turn(h[m - 2], h[m - 1], q[i]) <= 0) m--; h[m++] = q[i]; } const int lower = m - 1; Q* u = h + lower; int c = 0;
   for (int i = n - 1; i >= 0; i--) { while (c >= 2 && turn(u[c - 2], u[c - 1], q[i]) <= 0) c--; u[c++] = q[i]; } // (the rightmost starts it: over the lower chain's last)
@@ -259,3 +319,9 @@ EX(weld) int weld(const Attr* a, int na, const void* ix, int w, int n, int nv, d
   }
   memcpy(out + n, src, m * 4); return m;
 }
+
+// ---- a sample of numbers (one in `step`) into two running hashes, each in ten-thousandths (src/cabinLight.js sigOf's add). ty: 0 f32, 1 u16, 2 u32
+template <class T> static void sigIn(const T* p, int n, int step, u32* h) {
+  u32 a = h[0], b = h[1]; for (int i = 0; i < n; i += step) { const double v = p[i] * 1e4; const u32 x = v == v && ab(v) < 9e18 ? (u32)(i64)jround(v) : 0; a = (a ^ x) * 16777619u; b = ((b ^ x) * 2246822519u) ^ (b >> 13); } h[0] = a; h[1] = b;
+}
+EX(sig) void sig(const void* p, int ty, int n, int step, u32* h) { if (!ty) sigIn((const float*)p, n, step, h); else if (ty == 1) sigIn((const u16*)p, n, step, h); else sigIn((const u32*)p, n, step, h); }

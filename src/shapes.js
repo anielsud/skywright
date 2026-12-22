@@ -137,6 +137,7 @@ export function fixNormals(g) {
   n.needsUpdate = true; return g;
 }
 
+const shifted = (A, k, at, I, o) => { for (let i = 0; i < k; i++) I[o + i] = A[i] + at; };
 // three's mergeGeometries for plain indexed geometries that carry the same attributes; anything else goes to three's own
 export function mergeGeometries(L, groups = false) {
   const names = Object.keys(L[0]?.attributes || {}), first = L[0]?.attributes;
@@ -144,7 +145,7 @@ export function mergeGeometries(L, groups = false) {
     && names.every((k) => { const a = g.attributes[k], b = first[k]; return a && !a.isInterleavedBufferAttribute && a.array.constructor === b.array.constructor && a.itemSize === b.itemSize && a.normalized === b.normalized && a.gpuType === b.gpuType && a.array.length === a.count * a.itemSize; }))) return three(L, groups);
   const g = new THREE.BufferGeometry(); let n = 0, m = 0; for (const q of L) { n += q.attributes.position.count; m += q.index.count; }
   const I = n > 65535 ? new Uint32Array(m) : new Uint16Array(m); let o = 0, at = 0, top = 0;
-  for (const q of L) { const A = q.index.array, k = A.length; for (let i = 0; i < k; i++) { const v = A[i] + at; I[o++] = v; if (v > top) top = v; } at += q.attributes.position.count; }
+  for (const q of L) { const A = q.index.array, k = A.length; if (!at) I.set(A); else shifted(A, k, at, I, o); if (n > 65535) for (let i = o; i < o + k; i++) if (I[i] > top) top = I[i]; o += k; at += q.attributes.position.count; }
   g.setIndex(F32(n > 65535 && top < 65535 ? new Uint16Array(I) : I, 1));
   for (const k of names) { const b = first[k]; let len = 0; for (const q of L) len += q.attributes[k].array.length; const d = new b.array.constructor(len); let w = 0; for (const q of L) { const a = q.attributes[k].array; d.set(a, w); w += a.length; } const A = new THREE.BufferAttribute(d, b.itemSize, b.normalized); if (b.gpuType !== undefined) A.gpuType = b.gpuType; g.setAttribute(k, A); }
   return g;

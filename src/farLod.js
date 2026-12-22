@@ -2,7 +2,7 @@
 // under a pixel (the airport's terminal and hangars, its parked airliners, the pattern-flying Kestrel).
 import * as THREE from 'three';
 import { Builder, C } from './buildings.js';
-import { outlineK } from './vehicleK.js';
+import { outlineK, areaK } from './vehicleK.js';
 
 // near/far switch: `near` drawn within `dist` (metres from `centre`, in this object's frame; at the flight camera's 60°
 // field of view: a zoomed-in camera switches further out), `far` beyond, a 5% margin either way so it doesn't flicker
@@ -40,7 +40,8 @@ export function* standInGen(objs, root, minSize = 0.8) {
       m.multiplyMatrices(toPart, c.matrixWorld);
       const A = c.geometry.attributes.position, step = Math.max(1, Math.floor(A.count / 1500));
       const pa = A.isInterleavedBufferAttribute || A.normalized || A.itemSize !== 3 ? null : A.array;
-      for (let k = 0; k < A.count; k += step) { if (pa) v.set(pa[k * 3], pa[k * 3 + 1], pa[k * 3 + 2]); else v.fromBufferAttribute(A, k); v.applyMatrix4(m); P.push(v.x, v.y, v.z); }
+      const [a, b, c1, d, e, f, g, h, i1, j, k1, l, t0, t1, t2, t3] = m.elements;
+      for (let k = 0; k < A.count; k += step) { if (!pa) { v.fromBufferAttribute(A, k).applyMatrix4(m); P.push(v.x, v.y, v.z); continue; } const x = pa[k * 3], y = pa[k * 3 + 1], z = pa[k * 3 + 2], s = 1 / (d * x + h * y + l * z + t3); P.push((a * x + e * y + i1 * z + t0) * s, (b * x + f * y + j * z + t1) * s, (c1 * x + g * y + k1 * z + t2) * s); }
       const mat = Array.isArray(c.material) ? c.material[0] : c.material; if (!mat?.color || mat.transparent) return;
       const ar = area(c.geometry) * Math.abs(c.matrixWorld.determinant()) ** (2 / 3), t = mapAvg(mat.map); // (its surface, in the colour it's drawn: the material's times its texture's average)
       // glossy paint mirrors the sky, and a far plane is seen at a low angle: lighter and bluer than its colour (the
@@ -72,9 +73,9 @@ export function* standInGen(objs, root, minSize = 0.8) {
 }
 const RGB = ['r', 'g', 'b'], SKY = [0.58, 0.66, 0.76], GLOSS = 0.35;
 const _col = new THREE.Color(), _tri = new THREE.Triangle(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
-function area(g) {
+export function area(g) {
   const A = g.attributes.position, I = g.index, n = I ? I.count : A.count; let s = 0;
-  if (!A.isInterleavedBufferAttribute && !A.normalized && A.itemSize === 3) { const p = A.array, ix = I?.array;
+  if (!A.isInterleavedBufferAttribute && !A.normalized && A.itemSize === 3) { const p = A.array, ix = I?.array, K = areaK(p, ix, n); if (K !== null) return K;
     for (let k = 0; k + 2 < n; k += 3) { const i = (ix ? ix[k] : k) * 3, j = (ix ? ix[k + 1] : k + 1) * 3, l = (ix ? ix[k + 2] : k + 2) * 3, ax = p[i] - p[j], ay = p[i + 1] - p[j + 1], az = p[i + 2] - p[j + 2], bx = p[l] - p[j], by = p[l + 1] - p[j + 1], bz = p[l + 2] - p[j + 2], x = by * az - bz * ay, y = bz * ax - bx * az, z = bx * ay - by * ax; s += Math.sqrt(x * x + y * y + z * z) * 0.5; }
     return s; }
   for (let k = 0; k + 2 < n; k += 3) { const i = I ? I.getX(k) : k, j = I ? I.getX(k + 1) : k + 1, l = I ? I.getX(k + 2) : k + 2; s += _tri.set(_a.fromBufferAttribute(A, i), _b.fromBufferAttribute(A, j), _c.fromBufferAttribute(A, l)).getArea(); }

@@ -5,7 +5,7 @@ import { KMOD } from '../../src/kernMod.js';
 import { PROJECT } from '../../src/skinBlend.js';
 import { PARTS } from '../../src/parts.js';
 import { buildDesign } from '../../src/hangar.js';
-export const nodeSuite = { files: ['src/skinBlend.js', 'src/skinK.js', 'src/kernMod.js', 'src/partDetail.js', 'src/parts.js', 'kern/skin.cpp', 'kern/mem.h', 'kern/common.h', 'vendor/kern/skin.js', 'src/design.js', 'tools/test/skink.js'] };
+export const nodeSuite = { files: ['src/skinBlend.js', 'src/skinK.js', 'src/kept.js', 'src/simplifyK.js', 'src/kernMod.js', 'src/partDetail.js', 'src/parts.js', 'kern/skin.cpp', 'kern/mem.h', 'kern/common.h', 'vendor/kern/skin.js', 'src/design.js', 'tools/test/skink.js'] };
 const KINDS = ['Kestrel', 'Viper', 'Twin Pod', 'Jumbo', 'Centipede', 'Kite', 'Hornet']; // (pods, pedestals of each canopy, sponsons, seams; all 22 presets passed when it was written)
 export function cases({ presets }) { return presets.filter((d) => KINDS.includes(d.name)).map((d) => ({ id: d.name, cost: 3 })).concat({ id: 'made up', cost: 2 }); }
 const diff = (A, B) => { let n = 0, f = -1; for (let i = 0; i < A.length; i++) if (A[i] !== B[i]) { n++; if (f < 0) f = i; } return n ? `${n} of ${A.length} differ, first at ${f}: ${A[f]} / ${B[f]}` : ''; };
@@ -26,7 +26,7 @@ function madeUp() {
   for (const f of F) f[1].box = f[1].box.clone().expandByScalar(0.3);
   for (const [name, list] of [...F.map(([k, f]) => [k, [f]]), ['all of them', F.map((f) => f[1])]]) {
     const U = PROJECT.makeUnion(B, list), n = 4000, P = new Float32Array(n * 3), N = new Float32Array(n * 3), v = new THREE.Vector3(); for (let i = 0; i < n; i++) { const z = -3.9 + 7.8 * i / n, a = i * 2.39996, r = B.T.at(z); v.set(Math.cos(a) * r, Math.sin(a) * r * 1.1 + 0.05 * z, z).applyMatrix4(B.W).toArray(P, i * 3); v.set(Math.cos(a), Math.sin(a), 0).transformDirection(B.W).toArray(N, i * 3); }
-    const p = P.slice(), m = N.slice(), A = PROJECT.push(U, B, P, N, {}); KMOD.on = false; let J; try { J = PROJECT.push(U, B, p, m, {}); } finally { KMOD.on = true; } let mv = 0; for (const x of A) if (x) mv++; const d = diff(p, P) || diff(m, N) || diff(J, A); out.push({ name: `made up, ${name}: the JavaScript's, every bit`, ok: !d && mv > 20, why: d || `${mv} of ${n} moved` });
+    const p = P.slice(), m = N.slice(), A = PROJECT.push(U, B, P, N, {}); KMOD.on = false; let J; try { J = PROJECT.push(U, B, p, m, {}); } finally { KMOD.on = true; } let mv = 0; for (const x of A) if (x) mv++; const Q = Float64Array.from(p, (x, i) => x + (i % 7) * 0.013), D = U.ats(Q); KMOD.on = false; let DJ; try { DJ = U.ats(Q); } finally { KMOD.on = true; } const d = diff(p, P) || diff(m, N) || diff(J, A) || diff(DJ, D); out.push({ name: `made up, ${name}: the JavaScript's, every bit`, ok: !d && mv > 20, why: d || `${mv} of ${n} moved` });
   }
   return out;
 }

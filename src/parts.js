@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { M } from './materials.js';
 import { PM, SKIN_TILE, lightGeometry } from './planeMaterials.js';
 import { mergeGeometries, indexAttr } from './shapes.js';
+import { keeper, built } from './kept.js';
 import { bladeGeometry, rotorBlade, propEngineDetail, jetEngineDetail, rocketDetail, gearLegDetailed, strutLegs, cockpitBuild, openCockpitBuild, airlinerNoseBuild, carEngineDetail, rotorDetail, strutDetail, ringLoft, Bag, V, bar, shell, glassNoseBuild, electricMotorDetail, landLightBuild, navLightBuild, pylonBuild } from './partDetail.js';
 
 // ---------- geometry helpers ----------
@@ -91,6 +92,9 @@ export function loft(sections, c0, c1, thick, camber, n = 10, capStart = true, c
    opts: span, root, tip, sweep (tip LE aft offset), dihedral deg, thick, camber,
    planform: 'taper'|'ellipse', strips: roles per third ['flap','aileron','aileron'] or 'ctrl', hinge (chord frac) */
 function buildWing(o, color) {
+  if (!o.lv) return makeWing(o, color); let w; const g = built(KEPT, 'wing' + JSON.stringify([o, color]), () => { w = makeWing(o, color); w.group.userData.made = { surfaces: w.surfaces, area: w.area }; return w.group; }), { surfaces, area } = g.userData.made; delete g.userData.made; return { group: g, surfaces, area };
+}
+function makeWing(o, color) {
   const g = new THREE.Group();
   const K = o.planform === 'ellipse' ? 10 : 4;
   const dih = THREE.MathUtils.degToRad(o.dihedral || 0);
@@ -307,7 +311,9 @@ function propeller(radius, blades, color = null, lv = 0) {
   return holder;
 }
 
-function propEngine({ len, radius, propR, blades, color, radial = false, spinnerColor, lv = 0 }) {
+const KEPT = keeper(12e6); // (engines and wings as built in detail, copied for the next one alike: a twin's, the flight's after the hangar's)
+const propEngine = (o) => (o.lv ? built(KEPT, 'prop' + JSON.stringify(o), () => makePropEngine(o)) : makePropEngine(o));
+function makePropEngine({ len, radius, propR, blades, color, radial = false, spinnerColor, lv = 0 }) {
   const g = new THREE.Group();
   const prof = radial
     ? [[0, 0], [0.0, radius * 0.75], [0.05, radius], [len * 0.5, radius * 0.98], [len, radius * 0.7], [len + 0.01, 0]]

@@ -25,10 +25,11 @@
 // run once on three's own physical shader text, harvest() below: the uniform objects are the live ones, shared with the
 // game). Which patches it has decides the material's feature flags; a hook this layer doesn't know is reported once.
 // Name: F.ac.root, the Classic owner.
+import { drawnTexels } from '../../materialMerge.js';
 import * as THREE from 'three';
 import { registerLayer, registerFacts, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
-import { simplifyMesh } from '../../simplified.js';
+import { simplifyMesh, simplifyParts } from '../../simplified.js';
 import { MeshoptSimplifier as MS } from '../../../vendor/addons/meshopt_simplifier.module.js';
 import { LEAN, bakeSteps as leanBakeSteps, layersOf, LEAN_ATTRS } from './vehicleLean.js';
 import { leanBakeK, layoutK } from '../../vehicleK.js';
@@ -211,19 +212,22 @@ export function indicesOf(g, ranges, n) {
 export function lodIndicesOf(g, ranges, n, scales, err) {
   const ix = g.index, P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, out = []; let base = 0, total = 0;
   const raw = [[P, 3], [N, 3], [U, 2]].every(([a, w]) => !a || (a.array instanceof Float32Array && !a.isInterleavedBufferAttribute && a.itemSize === w)); /* (plain floats: read from the arrays) */
+  const wt = [VEH_LOD.nw, VEH_LOD.nw, VEH_LOD.nw, VEH_LOD.uw, VEH_LOD.uw], flags = VEH_LOD.seams ? ['ErrorAbsolute', 'Permissive'] : ['ErrorAbsolute'];
+  const K = raw && ix && ranges.some((r) => r.ic >= 48) ? simplifyParts(P.array, [{ a: N?.array, n: 3 }, { a: U?.array, n: 2 }], wt, flags) : null, KI = K?.list(ix.array);
   for (let k = 0; k < ranges.length; k++) {
     const r = ranges[k];
     if (!ix || r.ic < 48) { const m = ix ? r.ic : r.vc, L = new Uint32Array(m); /* (small or unindexed: as it is) */
       if (ix) { let lo = Infinity; for (let j = 0; j < r.ic; j++) lo = Math.min(lo, ix.getX(r.is + j)); const off = lo >= r.vs ? r.vs : 0; for (let j = 0; j < r.ic; j++) L[j] = ix.getX(r.is + j) - off + base; }
       else for (let j = 0; j < r.vc; j++) L[j] = base + j;
       out.push(L); total += m; base += r.vc; continue; }
+    { const S = K?.part(KI, r.is, r.ic, r.vs, r.vc, err / (scales[k] || 1)); if (S?.length) { const O = new Uint32Array(S.length); for (let j = 0; j < S.length; j++) O[j] = S[j] + base; out.push(O); total += O.length; base += r.vc; continue; } } /* (compiled: simplifyK.js; below, its JavaScript) */
     let lo = Infinity; for (let j = 0; j < r.ic; j++) lo = Math.min(lo, ix.getX(r.is + j)); const off = lo >= r.vs ? r.vs : 0;
     const L = new Uint32Array(r.ic); for (let j = 0; j < r.ic; j++) L[j] = ix.getX(r.is + j) - off;
     const pos = new Float32Array(r.vc * 3), at = new Float32Array(r.vc * 5);
     if (raw) { pos.set(P.array.subarray(r.vs * 3, (r.vs + r.vc) * 3)); const n = N?.array, u = U?.array; for (let v = 0, s3 = r.vs * 3, s2 = r.vs * 2, q = 0; v < r.vc; v++, s3 += 3, s2 += 2, q += 5) { if (n) { at[q] = n[s3]; at[q + 1] = n[s3 + 1]; at[q + 2] = n[s3 + 2]; } if (u) { at[q + 3] = u[s2]; at[q + 4] = u[s2 + 1]; } } }
     else for (let v = 0; v < r.vc; v++) { const s0 = r.vs + v; pos[v * 3] = P.getX(s0); pos[v * 3 + 1] = P.getY(s0); pos[v * 3 + 2] = P.getZ(s0);
       if (N) { at[v * 5] = N.getX(s0); at[v * 5 + 1] = N.getY(s0); at[v * 5 + 2] = N.getZ(s0); } if (U) { at[v * 5 + 3] = U.getX(s0); at[v * 5 + 4] = U.getY(s0); } }
-    let S = simplifyMesh(L, pos, at, 5, [VEH_LOD.nw, VEH_LOD.nw, VEH_LOD.nw, VEH_LOD.uw, VEH_LOD.uw], err / (scales[k] || 1), VEH_LOD.seams ? ['ErrorAbsolute', 'Permissive'] : ['ErrorAbsolute']);
+    let S = simplifyMesh(L, pos, at, 5, wt, err / (scales[k] || 1), flags);
     if (!S.length) S = L; /* (a part simplified away: kept whole, never a hole) */
     const O = new Uint32Array(S.length); for (let j = 0; j < S.length; j++) O[j] = S[j] + base;
     out.push(O); total += O.length; base += r.vc;
@@ -417,7 +421,7 @@ function paletteOf(m) {
       const t = m[k], im = t.image;
       if (t.minFilter !== THREE.NearestFilter || t.magFilter !== THREE.NearestFilter || t.repeat.x !== 1 || t.repeat.y !== 1 || t.offset.x || t.offset.y || t.rotation || t.channel !== m[ks[0]].channel || !im || im.width * im.height > 64) { P = null; break; }
       let d = im.data && (im.data instanceof Uint8Array || im.data instanceof Uint8ClampedArray) && im.data.length === im.width * im.height * 4 ? im.data : null;
-      if (!d && !im.data) { try { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0); d = g.getImageData(0, 0, im.width, im.height).data; } catch (e) { d = null; } }
+      if (!d && !im.data) d = drawnTexels(t);
       if (!d) { P = null; break; }
       P[k] = { t, d, W: im.width, H: im.height };
     }
@@ -427,12 +431,14 @@ function paletteOf(m) {
 /* what a palette multiplies each vertex's colour (3) and roughness and metalness (2) by: its texel there, as three samples it
    (v up, flipY rows from the top) */
 function palFactors(pal, A, ranges) {
-  const n = ranges.reduce((s, r) => s + r.vc, 0), C = new Float64Array(n * 3).fill(1), R = new Float64Array(n * 2).fill(1), q = pal[Object.keys(pal)[0]].t.channel === 1 ? A.uv1 || A.uv : A.uv; let o = 0;
-  for (const r of ranges) for (let i = r.vs; i < r.vs + r.vc; i++, o++) {
-    const pu = q ? q.getX(i) : 0, pw = q ? q.getY(i) : 0, tx = (p) => { const x = Math.min(p.W - 1, Math.max(0, Math.floor(pu * p.W))), y0 = Math.min(p.H - 1, Math.max(0, Math.floor(pw * p.H))); return ((p.t.flipY ? p.H - 1 - y0 : y0) * p.W + x) * 4; };
-    if (pal.map) { const d = pal.map.d, k = tx(pal.map), lin = pal.map.t.colorSpace === THREE.SRGBColorSpace; for (let c = 0; c < 3; c++) C[o * 3 + c] = lin ? sLin(d[k + c]) : d[k + c] / 255; }
-    if (pal.roughnessMap) R[o * 2] = pal.roughnessMap.d[tx(pal.roughnessMap) + 1] / 255; if (pal.metalnessMap) R[o * 2 + 1] = pal.metalnessMap.d[tx(pal.metalnessMap) + 2] / 255;
-  }
+  const n = ranges.reduce((s, r) => s + r.vc, 0), C = new Float64Array(n * 3).fill(1), R = new Float64Array(n * 2).fill(1), q = pal[Object.keys(pal)[0]].t.channel === 1 ? A.uv1 || A.uv : A.uv;
+  const U = new Float64Array(n * 2); if (q) { const w = q.itemSize, F = q.array instanceof Float32Array && !q.isInterleavedBufferAttribute && !q.normalized ? q.array : null; let o = 0; for (const r of ranges) for (let i = r.vs; i < r.vs + r.vc; i++) { U[o++] = F ? F[i * w] : q.getX(i); U[o++] = F ? F[i * w + 1] : q.getY(i); } }
+  /* (each texel's numbers worked out once: 64 at most) */
+  const lay = (p, out, nc, f) => { const { W, H, d } = p, T = new Float64Array(W * H * nc), flip = p.t.flipY; for (let k = 0; k < W * H; k++) f(T, k * nc, d, k * 4);
+    for (let i = 0; i < n; i++) { const x = Math.min(W - 1, Math.max(0, Math.floor(U[i * 2] * W))), y = Math.min(H - 1, Math.max(0, Math.floor(U[i * 2 + 1] * H))), k = ((flip ? H - 1 - y : y) * W + x) * nc; out(i, T, k); } };
+  if (pal.map) { const lin = pal.map.t.colorSpace === THREE.SRGBColorSpace; lay(pal.map, (i, T, k) => { C[i * 3] = T[k]; C[i * 3 + 1] = T[k + 1]; C[i * 3 + 2] = T[k + 2]; }, 3, (T, o, d, k) => { for (let c = 0; c < 3; c++) T[o + c] = lin ? sLin(d[k + c]) : d[k + c] / 255; }); }
+  if (pal.roughnessMap) lay(pal.roughnessMap, (i, T, k) => { R[i * 2] = T[k]; }, 1, (T, o, d, k) => { T[o] = d[k + 1] / 255; });
+  if (pal.metalnessMap) lay(pal.metalnessMap, (i, T, k) => { R[i * 2 + 1] = T[k]; }, 1, (T, o, d, k) => { T[o] = d[k + 2] / 255; });
   return { C, R };
 }
 const sLin = (b) => { const x = b / 255; return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); };

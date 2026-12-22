@@ -13,6 +13,7 @@ import { FOG } from './shaders.js';
 import { revolve, airfoil } from './parts.js'; // (circular, used at build time only)
 import { bubbleInterior } from './bubbleCockpit.js'; // (circular, used at build time only)
 import { tubeOf } from './tubeFast.js';
+import { keeper, copyOf, bytesOf, built } from './kept.js';
 import { clip, cap, thicken, loft, fixNormals } from './shapes.js';
 export { fixNormals };
 import { fighterInterior } from './jetCockpit.js'; // (circular too: build time only)
@@ -379,7 +380,8 @@ export function rocketDetail(g, { len, radius: r }) {
 
 // ---------- landing gear ----------
 // Wheel: tyre with sidewall bead, two-piece rim with hub boss, bolts and (braked wheels) a brake disc.
-function wheelDetailed(r, w, brake) {
+const wheelDetailed = (r, w, brake) => built(WHEELS, `${r},${w},${!!brake}`, () => makeWheel(r, w, brake));
+function makeWheel(r, w, brake) {
   const g = new THREE.Group(), b = new Bag(), nb = new Bag();
   const tire = new THREE.TorusGeometry(r * 0.72, r * 0.3, 14, 32); tire.rotateY(Math.PI / 2); tire.scale(w / (r * 0.6), 1, 1);
   b.add(tire, PM.tyre());
@@ -504,8 +506,14 @@ export function gearLegDetailed(o) {
   return g;
 }
 function clearGroup(grp) { for (const c of grp.children.slice()) { grp.remove(c); c.traverse((m) => m.geometry?.dispose()); } }
-function buildGearLeg(o, route, leg, fixed, wheels) {
-  for (const grp of [leg, fixed, wheels]) clearGroup(grp);
+// (a leg is asked for again and again: both sides' alike, the hangar's and the flight's; what was made is kept, and copies handed out)
+const LEGS = keeper(6e6), WHEELS = keeper(2e6);
+function buildGearLeg(o, route, ...into) {
+  for (const grp of into) clearGroup(grp);
+  const key = JSON.stringify([o, route]), was = LEGS.get(key); if (was) { was.forEach((L, i) => L.forEach((c) => into[i].add(copyOf(c)))); return; }
+  makeGearLeg(o, route, ...into); LEGS.set(key, into.map((g) => g.children.map((c) => copyOf(c))), into.reduce((s, g) => s + bytesOf(g), 0));
+}
+function makeGearLeg(o, route, leg, fixed, wheels) {
   const R = route || defaultRoute(o), { len, r, steer, color = 0xdddddd } = o, { ww, ro, cl, kind, gland } = gearDims(o);
   const paint = PM.skin(color), steel = M.steel(), chrome = M.chrome(), dark = M.darkMetal(), rub = M.rubber();
   // wheel frame <-> part frame

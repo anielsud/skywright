@@ -24,6 +24,7 @@ import * as THREE from 'three';
 import { PARTS } from './parts.js';
 import { PM } from './planeMaterials.js';
 import { LIVERY } from './materialMerge.js';
+import { placed, floats3 } from './threeFast.js';
 
 export const LIVERIES = {};
 export const liveryOf = (design) => LIVERIES[design?.livery] || null;
@@ -181,7 +182,7 @@ function liveryMaterial(L, base, mask, finish) {
   return m;
 }
 
-const _inv = new THREE.Matrix4(), _m = new THREE.Matrix4(), _v = new THREE.Vector3();
+const _inv = new THREE.Matrix4(), _m = new THREE.Matrix4();
 // objs[i]: the built object of design part i, all under root (see planeDetail.assemble).
 export function applyLivery(design, objs, root) {
   const def = liveryOf(design); if (!def) return;
@@ -196,9 +197,7 @@ export function applyLivery(design, objs, root) {
     if (!mask && fin === 'gloss') return;
     obj.traverse((o) => {
       if (!o.isMesh || !isSkin(o.material)) return;
-      const g = o.geometry.clone(), pos = g.attributes.position, lp = new Float32Array(pos.count * 3);
-      _m.multiplyMatrices(_inv, o.matrixWorld);
-      for (let k = 0; k < pos.count; k++) { _v.fromBufferAttribute(pos, k).applyMatrix4(_m); lp[k * 3] = _v.x; lp[k * 3 + 1] = _v.y; lp[k * 3 + 2] = _v.z; }
+      const g = o.geometry.clone(), lp = placed(floats3(g.attributes.position), _m.multiplyMatrices(_inv, o.matrixWorld));
       g.setAttribute('livPos', new THREE.BufferAttribute(lp, 3));
       o.geometry = g; o.material = liveryMaterial(L, o.material, mask, fin);
     });

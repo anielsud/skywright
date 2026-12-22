@@ -30,3 +30,10 @@ export function clothier(BP) {
   };
 }
 let LAST = null;
+
+// threeFast.js's box of a posed figure: points P, their bones I (whole numbers) and weights W, the bones' matrices M, the mesh's bind matrix
+// and its inverse -> [min, max] (6 numbers), or null: no compiled code, or a point that isn't a number
+export function skinBoxK(P, I, W, n, M, bind, inv) {
+  const wide = I instanceof Uint16Array, E = n > 64 && (wide || I instanceof Uint8Array) ? mod() : null; if (!E) return null; E.areset();
+  const B = new Float64Array(32); B.set(bind); B.set(inv, 16); const o = E.room(48) >>> 0, a = [put(E, P), put(E, I), wide ? 2 : 1, put(E, W), n, put(E, M), M.length / 16, put(E, B), o]; return E.skinbox(...a) ? new Float64Array(E.memory.buffer, o, 6) : null;
+}

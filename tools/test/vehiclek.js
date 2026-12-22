@@ -6,10 +6,11 @@ import { leanBakeOf, leanKind, layout, indicesOf, lodIndicesOf } from '../../src
 import { joinPieces } from '../../src/traffic.js';
 import { buildDesign } from '../../src/hangar.js';
 import { cast } from '../../src/planeDetail.js';
-import { hull2, standIn } from '../../src/farLod.js';
+import { hull2, standIn, area } from '../../src/farLod.js';
 import { joinK, outlineK } from '../../src/vehicleK.js';
+import { sigOf } from '../../src/cabinLight.js';
 
-export const nodeSuite = { files: ['src/vehicleK.js', 'src/rayK.js', 'src/planeDetail.js', 'src/kernMod.js', 'kern/rays.cpp', 'vendor/kern/rays.js', 'kern/vehicle.cpp', 'kern/mem.h', 'kern/common.h', 'vendor/kern/vehicle.js', 'src/gfx/layers/vehicle.js', 'src/gfx/layers/vehicleLean.js', 'src/traffic.js', 'src/farLod.js', 'src/liveries.js', 'tools/test/vehiclek.js'] };
+export const nodeSuite = { files: ['src/vehicleK.js', 'src/rayK.js', 'src/planeDetail.js', 'src/kernMod.js', 'kern/rays.cpp', 'vendor/kern/rays.js', 'kern/vehicle.cpp', 'kern/mem.h', 'kern/common.h', 'vendor/kern/vehicle.js', 'src/gfx/layers/vehicle.js', 'src/gfx/layers/vehicleLean.js', 'src/traffic.js', 'src/farLod.js', 'src/liveries.js', 'src/cabinLight.js', 'tools/test/vehiclek.js'] };
 const KINDS = ['Kestrel', 'Centipede', 'Dune Buggy', 'Sport Bike', 'Jumbo', 'Speedboat', 'Dragonfly', 'SR-71 Blackbird']; // (every kind of vehicle, every lean kind of paint; all 22 presets passed when it was written)
 export function cases({ presets }) { return presets.filter((d) => KINDS.includes(d.name)).map((d) => ({ id: d.name, cost: 3 })); }
 const diff = (A, B) => { if (A.length !== B.length) return `${A.length} / ${B.length} long`; let n = 0, f = -1; for (let k = 0; k < A.length; k++) if (A[k] !== B[k] && !(A[k] !== A[k] && B[k] !== B[k])) { n++; if (f < 0) f = k; } return n ? `${n} of ${A.length} differ, first at ${f}: ${A[f]} / ${B[f]}` : ''; };
@@ -36,10 +37,11 @@ export async function runCase(c, { presets }) {
       const A = cast(ms, from, dir, far, both), Q = js(() => cast(ms, from, dir, far, both)); if (A) hits++; if (!A !== !Q || (A && (A.d !== Q.d || A.m !== Q.m || !A.p.equals(Q.p) || !A.n.equals(Q.n) || A.uv1?.x !== Q.uv1?.x || A.uv1?.y !== Q.uv1?.y))) rays.push(i); }
     rays.note = `${hits} of ${N} rays hit, ${ms.length} meshes`; if (!hits) rays.push('none hit'); }
   /* far stand-ins: the outline of each mesh along each axis, and the whole one's faces */
-  let hulls = ''; root.traverse((o) => { const p = o.isMesh && o.geometry.attributes.position?.array; if (p) for (const [u, w] of [[0, 1], [1, 2], [2, 0]]) if (JSON.stringify(outlineK(p, u, w)) !== JSON.stringify(hull2(p, u, w))) hulls = `${o.material.name || 'a mesh'} along ${u}${w}`; });
+  let hulls = ''; root.traverse((o) => { const p = o.isMesh && o.geometry.attributes.position?.array; if (p) for (const [u, w] of [[0, 1], [1, 2], [2, 0]]) if (JSON.stringify(outlineK(p, u, w)) !== JSON.stringify(hull2(p, u, w))) hulls = `${o.material.name || 'a mesh'} along ${u}${w}`; if (p && area(o.geometry) !== js(() => area(o.geometry))) hulls ||= 'an area'; });
   const FA = standIn(root.children, root), FB = js(() => standIn(root.children, root)); if (JSON.stringify(FA) !== JSON.stringify(FB)) hulls ||= 'the stand-in';
   let np = 0; for (const P of mats.values()) { const A = joinK(P), B = joinPieces(P); np += P.length; for (const k of new Set([...Object.keys(A), ...Object.keys(B)])) { const d = A[k] && B[k] ? diff(B[k], A[k]) : 'only one has it'; if (d) join.push(`${k}: ${d}`); } }
-  return [{ name: `${c.id}: the paint bake is the JavaScript's, every bit`, ok: n > 0 && !bad.length, why: bad.slice(0, 3).join('; ') || `${n} meshes, ${tris} triangles (${sub} by splitting, ${fall} fallback), ${edge} with edges, ${[...kinds].join(' ')}; ${tk.toFixed(0)} ms, JavaScript ${tj.toFixed(0)}` },
+  const all = []; root.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && !Array.isArray(o.material) && o.geometry.attributes.position) all.push(o); }); const sig = () => sigOf(all, [], new Map(), new THREE.Matrix4()), SA = sig(), SB = js(sig);
+  return [{ name: `${c.id}: its cabin's fingerprint is the JavaScript's`, ok: SA === SB, why: `${SA} / ${SB}` }, { name: `${c.id}: the paint bake is the JavaScript's, every bit`, ok: n > 0 && !bad.length, why: bad.slice(0, 3).join('; ') || `${n} meshes, ${tris} triangles (${sub} by splitting, ${fall} fallback), ${edge} with edges, ${[...kinds].join(' ')}; ${tk.toFixed(0)} ms, JavaScript ${tj.toFixed(0)}` },
     { name: `${c.id}: its far stand-in is the JavaScript's`, ok: !hulls && FA.length > 0, why: hulls || `${FA.length} faces` },
     { name: `${c.id}: today's layout is the JavaScript's, every bit`, ok: !lay.length, why: lay.slice(0, 3).join('; ') }, { name: `${c.id}: rays hit what the JavaScript's do, every bit`, ok: !rays.length, why: rays.length ? `${rays.length} differ, first ray ${rays[0]}` : rays.note }, { name: `${c.id}: its pieces joined are the JavaScript's, every bit`, ok: np > 0 && !join.length, why: join.slice(0, 3).join('; ') || `${np} pieces` }];
 }

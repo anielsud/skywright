@@ -69,6 +69,12 @@ export function modeOf(m) {
   return m.isMeshStandardMaterial && !real(m.roughnessMap) && !real(m.metalnessMap) ? 'pbr' : 'color'; // (pbr: roughness and metalness per vertex too, where no map reads them)
   return 'none';
 }
+// a small drawn image's texels (RGBA bytes, rows top-down), read back once a version; or null
+const _texels = new WeakMap();
+export function drawnTexels(t) {
+  const im = t.image, k = _texels.get(im); if (k?.v === t.version) return k.d; if (typeof document === 'undefined') return null;
+  try { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0); const d = g.getImageData(0, 0, im.width, im.height).data; _texels.set(im, { v: t.version, d }); return d; } catch (e) { return null; }
+}
 export const attrSig = (g) => Object.keys(g.attributes).sort().map((k) => { const a = g.attributes[k]; return k + a.itemSize + a.array.constructor.name; }).join(',') + (g.index ? '|i' : '|-');
 
 // One material for a group that differs only in its per-vertex fields: the first one's copy with those moved into the
@@ -109,7 +115,7 @@ export function withFields(g, mat, mode) {
   const out = new THREE.BufferGeometry(), n = g.attributes.position.count;
   for (const [k, a] of Object.entries(g.attributes)) out.setAttribute(k, a);
   if (g.index) out.setIndex(g.index);
-  const fill = (size, vals) => { const a = new Float32Array(n * size); for (let i = 0; i < n; i++) a.set(vals, i * size); return new THREE.BufferAttribute(a, size); };
+  const fill = (size, vals) => { const a = new Float32Array(n * size); if (n) a.set(vals); for (let k = size; k < a.length; k *= 2) a.copyWithin(k, 0, k); return new THREE.BufferAttribute(a, size); };
   if (mode === 'livery') { out.setAttribute('livMaskA', fill(1, [LIVERY.get(innermost(mat)).mask])); return out; }
   out.setAttribute('color', fill(3, [mat.color.r, mat.color.g, mat.color.b])); // (linear, as three reads vertex colours)
   if (mode === 'relief' || mode === 'pbr') out.setAttribute('pvRM', fill(2, [mat.roughness, mat.metalness]));

@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { setAnisoCap, LOW_ANISO } from './aniso.js';
 import { installStaticMatrices } from './staticMatrix.js';
 import { PARTS, CATEGORIES, PAINTS } from './parts.js';
-import { makePresets, encodeDesign, decodeDesign, cloneDesign, analyze, sizeSliders, sizeValue, thrustScale, partPower, partBurn, POWER_RANGE, BURN_RANGE } from './design.js';
+import { makePresets, encodeDesign, decodeDesign, cloneDesign, analyze, sizeSliders, sizeValue, thrustScale, partPower, partBurn, launchesVertical, POWER_RANGE, BURN_RANGE } from './design.js';
 import { Hangar, thumbnailDrawer } from './hangar.js';
 import { HangarPerf } from './hangarPerf.js';
 import { preloadTownTextures, prewarmAtlas } from './buildings.js';
@@ -1760,7 +1760,7 @@ function waterProximity(f, world, p) {
 // Rockets start standing on the launch pad's stand (launchpad.js), placed the way the hangar shows them on it, then
 // lowered onto the deck by the physics hull (the stand was fitted to the drawn mesh).
 let _stockRocket;
-function stockRocket() { return (_stockRocket ??= presets.find((d) => analyze(d).vertical)); }
+function stockRocket() { return (_stockRocket ??= presets.find((d) => launchesVertical(d) && analyze(d).vertical)); }
 function padSpawn(ac, pad, env) {
   const P = pad.spawnPose();
   ac.spawn(env, P.origin, P.heading, { pitch: Math.PI / 2 }); // (gear state etc.; the pose is set below)

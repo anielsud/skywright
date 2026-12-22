@@ -332,9 +332,10 @@ function tubWalls(rings) {
   const R2 = rings.at(-1), cF = R2.reduce((s, p) => s.add(p), V()).multiplyScalar(1 / R2.length);
   const atZ = (L, z) => {
     if (!L.length) return null; if (z <= L[0][0]) return L[0]; if (z >= L.at(-1)[0]) return L.at(-1);
-    for (let i = 1; i < L.length; i++) if (L[i][0] >= z) { const a = L[i - 1], b = L[i], t = (z - a[0]) / (b[0] - a[0] || 1); return [z, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
-    return L.at(-1);
+    let lo = 1, hi = L.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (L[m][0] >= z) hi = m; else lo = m + 1; }
+    const a = L[lo - 1], b = L[lo], t = (z - a[0]) / (b[0] - a[0] || 1); return [z, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
   };
+  const AT = { 1: new Map(), [-1]: new Map() }, at = (s, z) => { let P = AT[s].get(z); if (!P) AT[s].set(z, (P = S[s].map((L) => atZ(L, z)).filter(Boolean))); return P; }; // (each ring's point at z: asked for whole columns)
   return {
     top: (s, z) => atZ(S[s][0], z)?.[2] ?? 0,
     floor(x, z) { // its height under (x, z), or -Infinity outside it
@@ -346,7 +347,7 @@ function tubWalls(rings) {
       return -Infinity;
     },
     x(s, y, z) {
-      const P = S[s].map((L) => atZ(L, z)).filter(Boolean); if (!P.length) return A * dk(z);
+      const P = at(s, z); if (!P.length) return A * dk(z);
       if (y >= P[0][2]) return P[0][1];
       for (let k = 1; k < P.length; k++) if (y >= P[k][2]) { const t = (y - P[k][2]) / (P[k - 1][2] - P[k][2] || 1); return P[k][1] + (P[k - 1][1] - P[k][1]) * t; }
       return P.at(-1)[1];

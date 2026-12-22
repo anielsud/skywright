@@ -3,10 +3,11 @@
 // three's order, rounded to float where it stores: tools/test/threefast.js); anything else (interleaved, normalized,
 // integer or morphed attributes, a NaN) goes to three's own.
 import * as THREE from 'three';
+import { skinBoxK } from './figureK.js';
 
 const G = THREE.BufferGeometry.prototype, A = THREE.BufferAttribute.prototype;
 const plain = (a) => a && a.array instanceof Float32Array && a.itemSize === 3 && !a.normalized && !a.isInterleavedBufferAttribute && !a.isGLBufferAttribute;
-export const ORIG = { clone: G.clone, skinBox: THREE.SkinnedMesh.prototype.computeBoundingBox, normals: G.computeVertexNormals, box: G.computeBoundingBox, sphere: G.computeBoundingSphere, matrix: A.applyMatrix4, normalMatrix: A.applyNormalMatrix };
+export const ORIG = { setGeometryAt: THREE.BatchedMesh.prototype.setGeometryAt, clone: G.clone, skinBox: THREE.SkinnedMesh.prototype.computeBoundingBox, normals: G.computeVertexNormals, box: G.computeBoundingBox, sphere: G.computeBoundingSphere, matrix: A.applyMatrix4, normalMatrix: A.applyNormalMatrix };
 
 G.computeVertexNormals = function () {
   const P = this.attributes.position, ix = this.index?.array; let N = this.attributes.normal;
@@ -64,6 +65,7 @@ THREE.SkinnedMesh.prototype.computeBoundingBox = function () {
   if (!plain(P) || this.geometry.morphAttributes.position || !si || si.normalized || si.isInterleavedBufferAttribute || !(sw?.array instanceof Float32Array) || sw.normalized) return ORIG.skinBox.call(this);
   const S = this.skeleton, nb = S.bones.length, M = new Float64Array(nb * 16), t = new THREE.Matrix4(), p = P.array, I = si.array, W = sw.array, b = this.bindMatrix.elements, v = this.bindMatrixInverse.elements;
   for (let k = 0; k < nb; k++) M.set(t.multiplyMatrices(S.bones[k].matrixWorld, S.boneInverses[k]).elements, k * 16);
+  const K = skinBoxK(p, I, W, P.count, M, b, v); if (K) { (this.boundingBox ??= new THREE.Box3()).min.fromArray(K); this.boundingBox.max.fromArray(K, 3); return; }
   let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
   for (let i = 0; i < P.count; i++) {
     const px = p[i * 3], py = p[i * 3 + 1], pz = p[i * 3 + 2]; let w = 1 / (b[3] * px + b[7] * py + b[11] * pz + b[15]);
@@ -87,3 +89,20 @@ export function floatsOf(a, k = a.itemSize, n = a.count) {
   else for (let i = 0, q = 0; i < n; i++) for (let c = 0, o = o0 + i * st; c < k; c++) { const v = p[o + c] / u; f[q++] = low && v < -1 ? -1 : v; }
   return f;
 }
+
+// float triples moved by a Matrix4, or turned by a Matrix3 and made unit length, into an array of their own
+export const placed = (p, m) => new THREE.BufferAttribute(p.slice(), 3).applyMatrix4(m).array;
+export const turned = (p, m) => new THREE.BufferAttribute(p.slice(), 3).applyNormalMatrix(m).array;
+export const floats3 = (a) => { if (plain(a) && a.array.length === a.count * 3) return a.array; const o = new Float32Array(a.count * 3); for (let i = 0; i < a.count; i++) { o[i * 3] = a.getX(i); o[i * 3 + 1] = a.getY(i); o[i * 3 + 2] = a.getZ(i); } return o; };
+// a geometry into its place in a batch, where it just fills it: its arrays whole, its corners in one loop
+THREE.BatchedMesh.prototype.setGeometryAt = function (id, g) {
+  const a = this._geometryInfo[id], D = this.geometry, di = D.index, si = g.index;
+  if (!a || id >= this._geometryCount || !di !== !si || g.attributes.position.count !== a.reservedVertexCount || (si && si.count !== a.reservedIndexCount)) return ORIG.setGeometryAt.call(this, id, g);
+  for (const k in D.attributes) { const d = D.attributes[k], s = g.attributes[k]; if (!s || s.isInterleavedBufferAttribute || s.array.constructor !== d.array.constructor || s.itemSize !== d.itemSize || s.normalized !== d.normalized || s.array.length !== a.reservedVertexCount * d.itemSize) return ORIG.setGeometryAt.call(this, id, g); }
+  const v0 = a.vertexStart, n = a.vertexCount = a.reservedVertexCount;
+  for (const k in D.attributes) { const d = D.attributes[k], z = d.itemSize; d.array.set(g.attributes[k].array, v0 * z); d.needsUpdate = true; d.addUpdateRange(v0 * z, n * z); }
+  if (di) { const i0 = a.indexStart, m = a.indexCount = si.count, d = di.array, s = si.array; for (let i = 0; i < m; i++) d[i0 + i] = v0 + s[i]; di.needsUpdate = true; di.addUpdateRange(i0, a.reservedIndexCount); }
+  a.start = di ? a.indexStart : v0; a.count = di ? a.indexCount : n;
+  a.boundingBox = g.boundingBox ? g.boundingBox.clone() : null; a.boundingSphere = g.boundingSphere ? g.boundingSphere.clone() : null;
+  this._visibilityChanged = true; return id;
+};

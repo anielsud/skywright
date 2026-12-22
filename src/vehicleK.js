@@ -56,6 +56,8 @@ export function joinK(pieces) {
   return { position: f(out[0], 3), normal: f(out[1], 3), uv: f(out[2], 2), ...(u1 ? { uv1: f(out[3], 2) } : {}), ...(lv ? { livPos: f(out[4], 3) } : {}) };
 }
 
+// a geometry's area (farLod.js area): points P, corners ix (or none), n corners; or null
+export function areaK(P, ix, n) { const E = P instanceof Float32Array && n > 300 && (!ix || ix instanceof Uint16Array || ix instanceof Uint32Array) ? mod() : null; if (!E) return null; E.areset(); return E.area(put(E, P), put(E, ix), ix ? ix.BYTES_PER_ELEMENT : 0, Math.floor(n / 3)); }
 // farLod.js hull2: the convex hull of points (P: x, y, z in a row) seen along an axis, their numbers u and w: [[x, y], ...]
 export function outlineK(P, u, w) {
   const E = mod(); if (!E) return null; E.areset(); const n = P.length / 3, p = E.aalloc(n * 16 + 16) >>> 0, q = new Float64Array(E.memory.buffer, p, n * 2); for (let i = 0; i < n; i++) { q[i * 2] = P[i * 3 + u]; q[i * 2 + 1] = P[i * 3 + w]; }
@@ -67,4 +69,10 @@ export function weldK(attrs, index, n, nv, mul, add) {
   const E = mod(); if (!E) return null; E.areset();
   const R = attrs.flatMap((a) => attr(E, a)), x = put(E, index?.array), a = E.aalloc(R.length * 4) >>> 0, out = E.aalloc(n * 8 + 8) >>> 0; new Int32Array(E.memory.buffer, a, R.length).set(R);
   const m = E.weld(a, attrs.length, x, index ? index.array.BYTES_PER_ELEMENT : 0, n, nv, mul, add, out), b = E.memory.buffer; return { remap: new Uint32Array(b, out, n).slice(), first: new Uint32Array(b, out + n * 4, m).slice() };
+}
+
+// cabinLight.js sigOf's sample of an array (one number in `step`) into its two running hashes: the two after it, or null
+export function sigK(A, step, h1, h2) {
+  const ty = A instanceof Float32Array ? 0 : A instanceof Uint16Array ? 1 : A instanceof Uint32Array ? 2 : -1, E = ty < 0 || A.length < 256 ? null : mod(); if (!E) return null; E.areset();
+  const p = put(E, A), h = put(E, Uint32Array.of(h1, h2)); E.sig(p, ty, A.length, step, h); return new Int32Array(E.memory.buffer, h, 2);
 }

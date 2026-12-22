@@ -26,5 +26,12 @@ export function runCase(c, { presets }) {
     a.attributes.position.applyMatrix4(M); ORIG.matrix.call(b.attributes.position, M); if (!same(a.attributes.position.array, b.attributes.position.array)) bad.push('applyMatrix4');
     a.attributes.normal.applyNormalMatrix(Nm); ORIG.normalMatrix.call(b.attributes.normal, Nm); if (!same(a.attributes.normal.array, b.attributes.normal.array)) bad.push('applyNormalMatrix');
   }
+  for (const ix of [true, false]) { // a batch of them, and one not filling the room it is given
+    const T = L.filter((g) => g.attributes.position.count && !!g.index === ix && g.attributes.position.array instanceof Float32Array).map((g) => { const o = new THREE.BufferGeometry(); o.setAttribute('position', g.attributes.position); if (g.index) o.setIndex(g.index); return o; }); if (!T.length) continue;
+    const make = () => { const nv = T.reduce((s, g) => s + g.attributes.position.count, 9), B = new THREE.BatchedMesh(T.length, nv, ix ? T.reduce((s, g) => s + g.index.count, 9) : undefined); T.forEach((g, i) => (i ? B.addGeometry(g) : B.addGeometry(g, g.attributes.position.count + 9, ix ? g.index.count + 9 : -1))); return B; }, mine = make(), fast = THREE.BatchedMesh.prototype.setGeometryAt; let its;
+    THREE.BatchedMesh.prototype.setGeometryAt = ORIG.setGeometryAt; try { its = make(); } finally { THREE.BatchedMesh.prototype.setGeometryAt = fast; }
+    const p = (B) => B.geometry.attributes.position, about = (B) => JSON.stringify([B._geometryInfo, p(B).updateRanges, p(B).version > 0, B.geometry.index?.updateRanges, B.geometry.index?.version > 0]);
+    if (!same(p(mine).array, p(its).array) || (ix && !same(mine.geometry.index.array, its.geometry.index.array)) || about(mine) !== about(its)) bad.push('a batch');
+  }
   return [{ name: `${c.id}: the fast vertex helpers are three's, every bit`, ok: L.length > 0 && !bad.length, why: bad.length ? `${bad.length} differ: ${[...new Set(bad)].join(', ')}` : `${L.length} geometries` }];
 }
