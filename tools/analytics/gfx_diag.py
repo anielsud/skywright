@@ -61,6 +61,8 @@ def report(R, rows=False):
         A, runs = D.get('analysis') or {}, D.get('runs') or []
         for pose in 'AB':
             at = [(r, a) for r, a in zip(runs, A.get('rows') or []) if r.get('pose') == pose and a.get('state') == 'loaded']
+            late = '' if any(r.get('base') for r, a in at) else ' *'
+            if late: at = [(r, a) for r, a in zip(runs, A.get('rows') or []) if r.get('pose') == pose and r.get('phase') == 'main']
             b = [r for r, a in at if r.get('base')]
             half = next((a for r, a in at if r['id'].endswith('1/2 px')), {})
             px = round(-half['delta'] / half['ref'] / 0.5 * 100) if half.get('ref') and not str(half.get('flag', '')).startswith('drift') else None
@@ -68,24 +70,25 @@ def report(R, rows=False):
             loose = A.get('by') == 'gpu' and b and max(r['gpu_p90'] / r['gpu_p50'] for r in b) > 1.1  # (the clock moved within a view)
             if loose: px = None
             if b:
-                body.append([f"{p['quality']} {pose}{' ~' if loose else ''}", fmt(m('gpu_p50')), fmt(m('ms_per_drawn')), fmt(m('js_p50')), fmt(m('idle_p50')), f'{px}%' if px is not None else '–', fmt(m('draws_p50')), fmt(m('vis_tris_k_p50'))])
+                body.append([f"{p['quality']} {pose}{' ~' if loose else ''}{late}", fmt(m('gpu_p50')), fmt(m('ms_per_drawn')), fmt(m('js_p50')), fmt(m('idle_p50')), f'{px}%' if px is not None else '–', fmt(m('draws_p50')), fmt(m('vis_tris_k_p50'))])
     print('\nWhat each quality costs (means of the plain views, the city loaded; A: 150 m up, B: street level)\n')
     print(table(['quality', 'GPU ms', 'ms/drawn', 'JS ms', 'idle ms', 'pixels', 'draws', 'tris in view k'], body))
     if any('~' in r[0] for r in body): print("\n~: the GPU had time to spare and slowed its clock, so this time is too high and unsteady: only an upper limit")
+    if any('*' in r[0] for r in body): print("\n*: the city was still loading behind these views (less of it drawn than there will be)")
     for tag, p in P.items():
         D = p.get('diag') or {}; A = D.get('analysis') or {}; got = {}
         for a in A.get('rows') or []:
-            if a.get('ref') is not None and a.get('state') == 'loaded' and not a['id'].endswith('1/2 px'):
+            if a.get('ref') is not None and not a['id'].endswith('1/2 px'):
                 got.setdefault(a['id'][2:], {})[a['pose']] = a
         if got:
             def cell(k, a):
                 if not a: return '–'
                 if str(a.get('flag', '')).startswith('drift'): return 'drift'
                 d = a['delta'] if k.startswith('with ') else -a['delta']
-                return f"{d:+.2f} ({d / a['ref'] * 100:+.0f}%)"
+                return f"{d:+.2f} ({d / a['ref'] * 100:+.0f}%)" + ('' if a.get('state') == 'loaded' else ' *')
             print(f"\n{p.get('quality')}: what the frame saves with one thing changed ('with': what it adds), ms by {'the GPU timer' if A.get('by') == 'gpu' else 'drawn frames'}\n")
             print(table(['feature', 'A', 'B'], [[k, cell(k, g.get('A')), cell(k, g.get('B'))] for k, g in got.items()]))
-            n = [round(abs(x - y) / ((x + y) / 2) * 100, 1) for pose in 'AB' for bs in [[a['ms'] for a in A['rows'] if a['base'] and a['pose'] == pose and a['state'] == 'loaded' and a['ms']]] for x, y in zip(bs, bs[1:])]
+            n = [round(abs(x - y) / ((x + y) / 2) * 100, 1) for pose in 'AB' for bs in [[a['ms'] for a in A['rows'] if a['base'] and a['pose'] == pose and runs[a['i']].get('phase') == 'main' and a['ms']]] for x, y in zip(bs, bs[1:])]
             if n: print(f"\n(neighbouring plain views differ by {sorted(n)[len(n) // 2]:g}% in the middle case, {max(n):g}% at most: a price under that is noise)")
         if rows and D.get('runs'):
             print(f"\n{p.get('quality')}, every row\n")

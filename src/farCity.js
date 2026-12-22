@@ -23,7 +23,7 @@ import { cityMatrix, posBox, boxToWorld } from './cityDraw.js';
 export const FAR_CITY = { G: 2, RES: [31.25, 62.5, 62.5, 31.25, 62.5], HQ: [3, 6, 6, 3, 6], C: [1, 1, 4, 2, 3], FILL: 0.75 }; // (levels: the classes below C in cells of RES m: 0 fine and 1 coarse, the low buildings; 2 coarse, all below 150 m; 3 fine below 35 m; 4 coarse below 70 m)
 // (m) relief past this from a group's square (else boxes); its coarser levels past MID_D; boxes made ahead within
 // RELIEF_D + AHEAD, freed past RELIEF_D + FREE; the fine levels' meshes freed past MID_D + FREE
-const RELIEF_D = { low: 1600, medium: 2400, high: 3200, ultra: 3600 }, MID_D = { low: 3000, medium: 4000, high: 5000, ultra: 5500 };
+const RELIEF_D = { low: 1600, medium: 1900, high: 3200, ultra: 3600 }, MID_D = { low: 3000, medium: 3300, high: 5000, ultra: 5500 };
 const C = FAR_CITY.C, FINE = [0, 3], COARSE = [1, 4, 2], SB = 4; // (the relief levels by fineness; SB: relief groups a block a side)
 const AHEAD = 1500, FREE = 3000, FAR_MOVE = 20, BLOCK_LATER = 1e5; // (BLOCK_LATER: a block's mesh made after every group's own: FarCity.update)
 // the colours: walls the style's tint times the facade photos' mean (the near buildings' map), roofs the aerial image's

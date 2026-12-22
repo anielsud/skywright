@@ -317,10 +317,12 @@ class Job:
             at = await cdp.js("import('/tools/test/jobs/hangar_new.js').then((m) => m.atlasTiers())", timeout=t * 2)
             self.results.append(('core: the lean facade codes are the atlas\'s cells at every tier', at['ok'], 0))
             self.line(at['ok'], 'core: the lean facade codes are the atlas\'s cells at every tier', 0, detail=at['detail'] if at['ok'] else '; '.join(at['fails'])[:400])
-            # (#642 Medium: a flight at Medium, the first tier above Low: shadows on, its switch off and on; the ledger below covers it)
-            md = await cdp.js("import('/tools/test/jobs/hangar_new.js').then((m) => m.medium())", timeout=t * 3)
-            self.results.append(('core: a Medium flight with the sun\'s shadows', md['ok'], 0))
-            self.line(md['ok'], 'core: a Medium flight with the sun\'s shadows', 0, detail=md['detail'] if md['ok'] else '; '.join(md['fails'])[:400])
+            # (#642: a flight at High: shadows and post-processing on, their switches off and on; and one at Medium, made for the
+            # tablet: neither there. The ledger below covers both)
+            for fn, what in (('high', "core: a High flight with the sun's shadows"), ('medium', 'core: a Medium flight, no shadow map, no post-processing')):
+                md = await cdp.js(f"import('/tools/test/jobs/hangar_new.js').then((m) => m.{fn}())", timeout=t * 3)
+                self.results.append((what, md['ok'], 0))
+                self.line(md['ok'], what, 0, detail=md['detail'] if md['ok'] else '; '.join(md['fails'])[:400])
             # (#642 D1, the warm-up: the core's first-draw ledger over the hangar, the flight, its effects, the hangar again and the tunnel:
             # no (material, variant) first drawn after a loading phase without a warm draw, and no layer asked for an output
             # it did not declare (OUTPUTS). Exact counts, no timing: gfx/core/warm.inl)

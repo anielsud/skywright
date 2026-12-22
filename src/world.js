@@ -102,7 +102,7 @@ function waterGrid() {
 const CORE_CHUNKS = { low: 4, other: 8 }; // the core terrain mesh is cut into this many squares a side (World.coreChunks; Low: fewer, bigger: a draw is the cost on a tablet, #474)
 const QUALITY = {
   low: { res: 180, bake: 384, trees: 6000, shadows: false, shadowSize: 1024, clouds: 0.45, cirrus: false, pixel: 1, post: false },
-  medium: { res: 220, bake: 640, trees: 12000, shadows: true, shadowSize: 1024, clouds: 0.65, cirrus: true, pixel: 1.25, post: true },
+  medium: { res: 220, bake: 640, trees: 12000, shadows: false, shadowSize: 1024, clouds: 0.65, cirrus: true, pixel: 1.25, post: false },
   high: { res: 420, bake: 1024, trees: 32000, shadows: true, shadowSize: 4096, clouds: 1, cirrus: true, pixel: 2, post: true },
   // desktop GPUs: everything High has, plus cascaded shadows out to ~3.6 km (and AO, sun shafts, SMAA in post.js)
   ultra: { res: 420, bake: 1024, trees: 32000, shadows: true, shadowSize: 4096, clouds: 1, cirrus: true, pixel: 2, post: true },

@@ -103,8 +103,8 @@ try { localStorage.removeItem('skywright.aaOff'); } catch { /* (1.294's ?aa=0 fl
 const smoothEdges = () => settings.smoothEdges !== false;
 // (#642: a stand-in that draws nothing, the render core drawing on this canvas: gfx/mode.js)
 const renderer = makeRenderer(canvas, { antialias: smoothEdges(), powerPreference: 'high-performance' });
-// the edge smoothing in use (flight_ready, flight_perf): Low the canvas's MSAA, above it Filament's FXAA
-const aaMode = () => (!smoothEdges() ? 'off' : qualityTier() === 'low' ? (MSAA ? 'msaa' : 'off') : 'fxaa');
+// the edge smoothing in use (flight_ready, flight_perf): Low and Medium the canvas's MSAA, above them Filament's FXAA
+const aaMode = () => (!smoothEdges() ? 'off' : qualityTier() === 'low' || qualityTier() === 'medium' ? (MSAA ? 'msaa' : 'off') : 'fxaa');
 // (the context the GPU's name and the canvas's MSAA are read from: the core's, gfx/mode.js)
 const gpuGL = () => gfxCore.gl;
 const MSAA = (() => { try { return !!gpuGL().getContextAttributes()?.antialias; } catch { return null; } })(); // (what the browser granted)
@@ -698,7 +698,7 @@ function settingsModal(onClose = null) {
     <label class="lbl">Privacy</label>
     <label class="check"><input type="checkbox" id="stats" ${settings.analytics !== false ? 'checked' : ''}> Share anonymous usage stats (which vehicles and places get used, frame rate, errors). No names or locations.</label>
     <details class="dev"><summary class="lbl">Developer</summary>
-      <div class="update-row"><button id="gfxdiag"${state === 'hangar' ? '' : ' disabled'}>Renderer diagnostics (about ${GFX_DIAG_MIN} minutes)</button><span class="version" style="text-align:left">For the developers (#642): holds a plane over New York at each quality in turn (the game restarts between them), times the view, and on Ultra each feature by itself, then shows the numbers and sends them. Your settings are put back after.${state === 'hangar' ? '' : ' From the hangar only.'}</span></div>
+      <div class="update-row"><button id="gfxdiag"${state === 'hangar' ? '' : ' disabled'}>Renderer diagnostics (about ${GFX_DIAG_MIN} minutes)</button><span class="version" style="text-align:left">For the developers (#642): holds a plane over New York at each quality in turn (the game restarts between them), times the view, and some features by themselves, then shows the numbers and sends them. Your settings are put back after.${state === 'hangar' ? '' : ' From the hangar only.'}</span></div>
     </details>
     <p class="version">${buildInfo()} · device ${analytics.id}</p>
     <div class="update-row"><button id="upd">Check for updates</button><button id="wn">What’s new</button><span id="upd-status"></span></div>

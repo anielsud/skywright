@@ -82,11 +82,11 @@ const LEAN_SP = new Set(['pine']); // (species with a lean far-ring form from Me
 // variant, no shadows to cast; Medium+ the near trees have twigs and layered crowns, SPECIES q), budget: ms per frame, imp: impostor buffer, oct: impostor views per axis, cs: px per view
 const TIER = {
   low: { cand: OPEN_C, base: 40, dense: 2500, far: 12000, lo: 150, near: 0, budget: 2, imp: 60000, oct: 4, cs: 64, atlas: 1024, solid: SOLID_D },
-  medium: { cand: 1000, base: 60, dense: 2000, far: 13000, lo: 190, near: 120, budget: 3, imp: 120000, oct: 6, cs: 48, atlas: 1024 },
+  medium: { cand: 1000, base: 60, dense: 2000, far: 13000, lo: 170, near: 50, budget: 3, imp: 120000, oct: 6, cs: 48, atlas: 1024 },
   high: { cand: 2000, base: 150, dense: 3200, far: 16000, lo: 270, near: 160, budget: 5, imp: 350000, oct: 8, cs: 80, atlas: 2048 },
   ultra: { cand: 2800, base: 240, dense: 4200, far: 19000, lo: 380, near: 220, budget: 7, imp: 600000, oct: 8, cs: 112, atlas: 2048 },
 };
-const GRASS = { low: null, medium: { R: 60, per: 1 / 1.2, cap: 16000, agl: 120 }, high: { R: 110, per: 1 / 0.55, cap: 110000, agl: 200 }, ultra: { R: 150, per: 1 / 0.4, cap: 240000, agl: 260 } };
+const GRASS = { low: null, medium: { R: 45, per: 1 / 1.2, cap: 9000, agl: 120 }, high: { R: 110, per: 1 / 0.55, cap: 110000, agl: 200 }, ultra: { R: 150, per: 1 / 0.4, cap: 240000, agl: 260 } };
 
 // ---------------------------------------------------------------- photographic foliage atlas
 const ATLASES = {};
