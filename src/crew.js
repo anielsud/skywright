@@ -9,7 +9,8 @@
 // (fighter pilot, light-plane pilot with a headset, rescue crew, racing driver, airline crew, astronaut) through addCrew().
 // Visual only: nothing here is seen by physics.
 import * as THREE from 'three';
-import { mergeGeometries, mergeVertices } from '../vendor/addons/BufferGeometryUtils.js';
+import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
+import { mergeVertices } from './mergeVerts.js';
 import { PARTS } from './parts.js';
 import { COMMIT, SOLVER } from './version.js';
 import { clothier } from './figureK.js';

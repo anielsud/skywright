@@ -64,51 +64,32 @@ function corner(c, lanes, key, pieces) {
   return best || most;
 }
 
-// The lanes arriving at each node (Signals.into), compact (the steady footprint at Low): every lane once, grouped by the
-// node it arrives at, in one array, and each node's run of it; get(k) the node's lanes in graph.lanes order, a new array,
-// as the Map of arrays this was (New York: 72k arrays, ~8.5 MB); iterated, the nodes in the order they first arrive.
-// The same answers for every node as that Map (checked over all of New York's, and every junction's pole, when made).
-export class LanesInto {
-  constructor(lanes) {
-    const at = (this.at = new Map()), n = []; // (node key -> its slot, in first-arrival order; lanes a slot)
-    for (const L of lanes) { let s = at.get(L.to); if (s === undefined) { s = n.length; at.set(L.to, s); n.push(0); } n[s]++; }
-    const start = (this.start = new Int32Array(n.length + 1)); for (let s = 0; s < n.length; s++) start[s + 1] = start[s] + n[s];
-    const fill = start.slice(0, n.length), L = (this.L = new Array(lanes.length));
-    for (const x of lanes) L[fill[at.get(x.to)]++] = x;
-  }
-  get size() { return this.at.size; }
-  get(k) { const s = this.at.get(k); return s === undefined ? undefined : this.L.slice(this.start[s], this.start[s + 1]); }
-  *[Symbol.iterator]() { for (const [k, s] of this.at) yield [k, this.L.slice(this.start[s], this.start[s + 1])]; }
-}
-
-// do the lanes at a node (arriving, leaving) belong to four pieces of road or more
-const LEG = [null, null, null];
-function fourLegs(inc, out) {
-  let n = 0; for (const A of [inc, out]) if (A) for (let i = 0; i < A.length; i++) { const p = A[i].piece; let k = 0; while (k < n && LEG[k] !== p) k++; if (k === n) { if (n === 3) return true; LEG[n++] = p; } }
-  return false;
-}
-
 export class Signals {
   constructor(graph, { city = false, layout = null } = {}) {
     this.lay = layout; // (the baked road layout, #294: where it's in, a pole stands KERB past its kerb, on its surface)
-    this.nodes = new Map(); // node key -> { key, x, y, z, off, lanes: Map(lane -> group), heads: [{ yaw, group }], px, pz (the pole, once placed) }
+    this.nodes = new Map(); // node key -> { key, x, y, z, off, heads: [{ yaw, group }], px, pz (the pole, once placed) }
     if (!city) return;
-    const into = (this.into = new LanesInto(graph.lanes)); this.graph = graph; /* (as a Map of each node's arriving lanes, compact: LanesInto) */
-    for (const [key, inc] of into) {
-      if (!(key >= 0)) continue; // (a junction's node, not a dead end: laneGraph.js)
-      if (!fourLegs(inc, graph.out.get(key))) continue; // (a crossroads: four legs, one-way or two-way)
-      const dirs = inc.map((L) => { const { rd, a, b } = L.piece, P = rd.pts, i1 = L.fwd ? b : a, i0 = L.fwd ? Math.max(a, b - 1) : Math.min(b, a + 1), p = P[i1], q = P[i0]; return { L, yaw: Math.atan2(p.x - q.x, p.z - q.z), p }; });
-      const y0 = dirs[0].yaw, ax = (y) => { const d = Math.abs(Math.atan2(Math.sin(y - y0), Math.cos(y - y0))); return d < Math.PI / 4 || d > (3 * Math.PI) / 4 ? 0 : 1; };
-      const lanes = new Map(), groups = [0, 0]; for (const d of dirs) { const g = ax(d.yaw); lanes.set(d.L, g); groups[g]++; }
+    /* (from the graph's columns, roadLanes.js: a node's lanes are made into objects only when its pole is placed or a car asks) */
+    const g = (this.graph = graph), into = (this.into = graph.into), { road, a, b, fwd, piece, to } = g.col, { start, x: X, y: Y, z: Z } = g.C, out = g.out, seen = new Uint8Array(g.slots), LEG = [0, 0, 0];
+    this.group = new Int8Array(g.n).fill(-1); /* (a lane's group at the signal it arrives at; -1: none there) */
+    const yawOf = (i) => { const s = start[road[i]], f = fwd[i], p = s + (f ? b[i] : a[i]), q = s + (f ? Math.max(a[i], b[i] - 1) : Math.min(b[i], a[i] + 1)); return Math.atan2(X[p] - X[q], Z[p] - Z[q]); };
+    for (let l = 0; l < g.n; l++) {
+      const key = to[l], s = g.slot(key); if (!(key >= 0) || seen[s]) continue; seen[s] = 1; // (a junction's node, not a dead end: laneGraph.js)
+      const i0 = into.start[s], i1 = into.start[s + 1];
+      let n = 0, four = false; for (const T of [into, out]) for (let i = T.start[s]; i < T.start[s + 1] && !four; i++) { const p = piece[T.at[i]]; let k = 0; while (k < n && LEG[k] !== p) k++; if (k === n) { if (n === 3) four = true; else LEG[n++] = p; } }
+      if (!four) continue; // (a crossroads: the lanes there of four pieces of road or more, one-way or two-way)
+      const y0 = yawOf(into.at[i0]), ax = (y) => { const d = Math.abs(Math.atan2(Math.sin(y - y0), Math.cos(y - y0))); return d < Math.PI / 4 || d > (3 * Math.PI) / 4 ? 0 : 1; };
+      const groups = [0, 0], heads = []; for (let i = i0; i < i1; i++) { const yaw = yawOf(into.at[i]), group = ax(yaw); heads.push({ yaw, group }); groups[group]++; }
       if (!groups[0] || !groups[1]) continue; // (a fork, not a crossroads)
-      const p = dirs[0].p, h = ((String(key).length + 1) * 7.13 + key * 0.6180339) % 1; // (as from its old key, 'n' + id)
-      this.nodes.set(key, { key, x: p.x, y: p.y, z: p.z, off: h * CYCLE, lanes, heads: dirs.map((d) => ({ yaw: d.yaw, group: lanes.get(d.L) })) });
+      for (let i = i0; i < i1; i++) this.group[into.at[i]] = heads[i - i0].group;
+      const e = into.at[i0], p = start[road[e]] + (fwd[e] ? b[e] : a[e]), h = ((String(key).length + 1) * 7.13 + key * 0.6180339) % 1; // (as from its old key, 'n' + id)
+      this.nodes.set(key, { key, x: X[p], y: Y[p], z: Z[p], off: h * CYCLE, heads });
     }
   }
   // 'g' | 'a' | 'r' for lane L arriving at its junction at time t (null: no signal there)
   state(L, t) {
     const n = this.nodes.get(L.to); if (!n) return null;
-    const g = n.lanes.get(L); if (g === undefined) return null;
+    const g = this.group[L.i]; if (!(g >= 0)) return null;
     const c = (t + n.off + (g ? G + A + R : 0)) % CYCLE;
     return c < G ? 'g' : c < G + A ? 'a' : 'r';
   }

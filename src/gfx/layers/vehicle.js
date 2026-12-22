@@ -28,6 +28,7 @@
 import * as THREE from 'three';
 import { registerLayer, registerFacts, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
+import { simplifyMesh } from '../../simplified.js';
 import { MeshoptSimplifier as MS } from '../../../vendor/addons/meshopt_simplifier.module.js';
 import { LEAN, bakeSteps as leanBakeSteps, layersOf, LEAN_ATTRS } from './vehicleLean.js';
 import { leanBakeK, layoutK } from '../../vehicleK.js';
@@ -222,7 +223,7 @@ export function lodIndicesOf(g, ranges, n, scales, err) {
     if (raw) { pos.set(P.array.subarray(r.vs * 3, (r.vs + r.vc) * 3)); const n = N?.array, u = U?.array; for (let v = 0, s3 = r.vs * 3, s2 = r.vs * 2, q = 0; v < r.vc; v++, s3 += 3, s2 += 2, q += 5) { if (n) { at[q] = n[s3]; at[q + 1] = n[s3 + 1]; at[q + 2] = n[s3 + 2]; } if (u) { at[q + 3] = u[s2]; at[q + 4] = u[s2 + 1]; } } }
     else for (let v = 0; v < r.vc; v++) { const s0 = r.vs + v; pos[v * 3] = P.getX(s0); pos[v * 3 + 1] = P.getY(s0); pos[v * 3 + 2] = P.getZ(s0);
       if (N) { at[v * 5] = N.getX(s0); at[v * 5 + 1] = N.getY(s0); at[v * 5 + 2] = N.getZ(s0); } if (U) { at[v * 5 + 3] = U.getX(s0); at[v * 5 + 4] = U.getY(s0); } }
-    let [S] = MS.simplifyWithAttributes(L, pos, 3, at, 5, [VEH_LOD.nw, VEH_LOD.nw, VEH_LOD.nw, VEH_LOD.uw, VEH_LOD.uw], null, 0, err / (scales[k] || 1), VEH_LOD.seams ? ['ErrorAbsolute', 'Permissive'] : ['ErrorAbsolute']);
+    let S = simplifyMesh(L, pos, at, 5, [VEH_LOD.nw, VEH_LOD.nw, VEH_LOD.nw, VEH_LOD.uw, VEH_LOD.uw], err / (scales[k] || 1), VEH_LOD.seams ? ['ErrorAbsolute', 'Permissive'] : ['ErrorAbsolute']);
     if (!S.length) S = L; /* (a part simplified away: kept whole, never a hole) */
     const O = new Uint32Array(S.length); for (let j = 0; j < S.length; j++) O[j] = S[j] + base;
     out.push(O); total += O.length; base += r.vc;

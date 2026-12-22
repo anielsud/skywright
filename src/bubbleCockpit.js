@@ -18,7 +18,7 @@
 // Cost: about 7.5k triangles at full detail (lv 2) in 4 materials (the atlas, leather, matte black and the kit
 // fittings, which planeDetail merges into the one kit material); traffic (lv 1) skips the small fittings.
 import * as THREE from 'three';
-import { mergeVertices } from '../vendor/addons/BufferGeometryUtils.js';
+import { mergeVertices } from './mergeVerts.js';
 import { M } from './materials.js';
 import { PM } from './planeMaterials.js';
 import { RELIEF_K } from './materialMerge.js';

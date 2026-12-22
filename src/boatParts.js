@@ -14,7 +14,7 @@
 // into a cockpit or a working deck behind bulwarks where the stations say so. Painted bottom, a boot stripe, topsides,
 // a white gunwale cap and deck, each one strip so the creases stay crisp; the transom closes the stern.
 import * as THREE from 'three';
-import { mergeVertices } from '../vendor/addons/BufferGeometryUtils.js';
+import { mergeVertices } from './mergeVerts.js';
 import { PARTS } from './parts.js';
 import { M } from './materials.js';
 import { PM } from './planeMaterials.js';

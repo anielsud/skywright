@@ -61,3 +61,10 @@ export function outlineK(P, u, w) {
   const E = mod(); if (!E) return null; E.areset(); const n = P.length / 3, p = E.aalloc(n * 16 + 16) >>> 0, q = new Float64Array(E.memory.buffer, p, n * 2); for (let i = 0; i < n; i++) { q[i * 2] = P[i * 3 + u]; q[i * 2 + 1] = P[i * 3 + w]; }
   const m = E.outline(p, n), r = new Float64Array(E.memory.buffer, p, m * 2), H = new Array(m); for (let i = 0; i < m; i++) H[i] = [r[i * 2], r[i * 2 + 1]]; return H;
 }
+
+// three's mergeVertices' numbers (mergeVerts.js): { remap: each corner's new vertex, first: each new vertex's source }, or null
+export function weldK(attrs, index, n, nv, mul, add) {
+  const E = mod(); if (!E) return null; E.areset();
+  const R = attrs.flatMap((a) => attr(E, a)), x = put(E, index?.array), a = E.aalloc(R.length * 4) >>> 0, out = E.aalloc(n * 8 + 8) >>> 0; new Int32Array(E.memory.buffer, a, R.length).set(R);
+  const m = E.weld(a, attrs.length, x, index ? index.array.BYTES_PER_ELEMENT : 0, n, nv, mul, add, out), b = E.memory.buffer; return { remap: new Uint32Array(b, out, n).slice(), first: new Uint32Array(b, out + n * 4, m).slice() };
+}

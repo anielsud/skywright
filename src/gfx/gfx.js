@@ -4,6 +4,14 @@
    material's parameter-name -> param-id map). Browser-safe: no process.env, no bundler. */
 
 const MAGIC = 0x31504753, VERSION = 1;
+/* the context's UNPACK_ROW_LENGTH, noted as it's set: asking the context waits for the GPU process to catch up (Chrome doesn't
+   keep it: 4 ms a texture uploaded on a Mac, up to 64), asked once a context (TEXTURE_BINDING_2D is kept: no wait) */
+const ROWS = new WeakMap();
+function rowLength(gl) {
+  let v = ROWS.get(gl); if (v !== undefined) return v; v = gl.getParameter(gl.UNPACK_ROW_LENGTH); ROWS.set(gl, v);
+  const set = gl.pixelStorei; gl.pixelStorei = function (k, x) { if (k === 0x0CF2) ROWS.set(gl, x); return set.call(gl, k, x); };
+  return v;
+}
 export const OP = {
   MESH_CREATE: 0x0101, MESH_DATA: 0x0102, MESH_DESTROY: 0x0103,
   TEXTURE_CREATE: 0x0110, TEXTURE_DATA: 0x0111, TEXTURE_DESTROY: 0x0112, TEXTURE_MIPMAPS: 0x0113,
@@ -283,7 +291,7 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
            (UNPACK_ROW_LENGTH, UNPACK_ALIGNMENT). Those are saved and restored exactly. Filament 1.82 never sets
            UNPACK_SKIP_* (it offsets the pointer instead) and never binds PIXEL_UNPACK_BUFFER (OpenGLDriver.cpp
            setTextureData / readPixels), so those are left at 0 / null afterwards. */
-        const prevTex = gl.getParameter(gl.TEXTURE_BINDING_2D), rl = gl.getParameter(gl.UNPACK_ROW_LENGTH);
+        const prevTex = gl.getParameter(gl.TEXTURE_BINDING_2D), rl = rowLength(gl);
         gl.bindTexture(gl.TEXTURE_2D, GL.textures[name]);
         if (rl) gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
         if (sx) gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, sx);

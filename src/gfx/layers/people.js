@@ -82,10 +82,11 @@ function figureData(m) {
   const NS = new Float32Array(n * 4), slots = [], key = new Map();
   const slotOf = (v) => { const k = v.join(','); let s = key.get(k); if (s === undefined) { s = slots.length; key.set(k, s); slots.push(v.slice()); } return s; };
   if (A.crewA && A.crewS && A.crewC) { /* (crewMerge.js: the slot's numbers per vertex) */
-    const a = A.crewA, s = A.crewS, c = A.crewC, v = new Array(12);
+    const a = A.crewA, s = A.crewS, c = A.crewC, v = new Array(12), VA = a.array, VS = s.array, VC = c.array, st4 = (a.itemSize - 4) | (s.itemSize - 4) | (c.itemSize - 4); let last = -1; /* (a piece's vertices run together: the slot of the one before, unless a number differs) */
     for (let i = 0; i < n; i++) {
+      if (last >= 0 && !st4) { let q = i * 4, e = q + 4; while (q < e && VA[q] === VA[q - 4] && VS[q] === VS[q - 4] && VC[q] === VC[q - 4]) q++; if (q === e) { NS[i * 4 + 3] = last; continue; } }
       v[0] = a.getX(i); v[1] = a.getY(i); v[2] = a.getZ(i); v[3] = 0; v[4] = s.getX(i); v[5] = s.getY(i); v[6] = s.getZ(i); v[7] = s.getW(i); v[8] = c.getX(i); v[9] = c.getY(i); v[10] = c.getZ(i); v[11] = 0;
-      NS[i * 4 + 3] = slotOf(v);
+      NS[i * 4 + 3] = last = slotOf(v);
     }
   } else slotOf(fieldsOf(m.material)); /* (one slot: the mesh's material) */
   for (let i = 0; i < n; i++) { NS[i * 4] = N[i * 3]; NS[i * 4 + 1] = N[i * 3 + 1]; NS[i * 4 + 2] = N[i * 3 + 2]; }

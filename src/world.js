@@ -47,7 +47,8 @@ import { Layout } from './layout/runtime.js';
 import { cliffSampler } from './layout/cliff.js';
 import { junctionShapes } from './junctions.js';
 import { layoutWanted } from './layout/format.js';
-import { decodeNet, netHeader, netKey } from './netBake.js';
+import { netHeader, netKey } from './netBake.js';
+import { openNet, colsOf, roadsNear } from './netCols.js';
 import { rawHeight, shoreSnap, workOutNet } from './netWork.js';
 import { Ground, shareable, nearRoadIn } from './ground.js';
 import { heightGrid, bakeNormals, shadowTracer } from './fieldK.js';
@@ -121,6 +122,7 @@ export function detailLow(h0, on, k, n, lift) {
   return m === Infinity ? h0[k] : on[k] ? Math.min(h0[k], m) : Math.min(h0[k], m + lift);
 }
 
+let NOISE_MAP = null; /* (World.detailTexture's picture) */
 export class World {
   constructor(renderer, scene, opts) {
     this.renderer = renderer; this.scene = scene;
@@ -300,15 +302,17 @@ export class World {
     for (const [, br, f, , tun] of this.real?.osm?.rails || []) { if (br || tun || !f || f.length < 4) continue; const pts = [];
       for (let k = 0; k + 2 < f.length; k += 2) { const ax = f[k], az = f[k + 1], bx = f[k + 2], bz = f[k + 3], m = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / RAIL_STEP)); for (let s = 0; s < m; s++) pts.push({ x: ax + (bx - ax) * s / m, z: az + (bz - az) * s / m }); }
       pts.push({ x: f[f.length - 2], z: f[f.length - 1] }); rails.push({ pts, width: RAIL_BED * 2 }); }
-    /* (the points read once, into plain arrays: they're objects all over the heap, New York's three quarters of a million) */
-    const RH = [...this.net.roads, ...(this.net.rail ? [this.net.rail] : []), ...rails], C = 40; let np = 0; for (const rd of RH) np += rd.pts.length;
-    const ci = new Int32Array(np), cj = new Int32Array(np), xzw = new Float64Array(np * 3); let i0 = Infinity, i1 = -Infinity, j0 = Infinity, j1 = -Infinity, q = 0;
-    for (const rd of RH) { const hw = rd.width / 2, P = rd.pts; for (let k = 0; k < P.length; k++, q++) { const p = P[k], x = p.x, z = p.z, i = Math.floor(x / C), j = Math.floor(z / C); if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j; ci[q] = i; cj[q] = j; xzw[q * 3] = x; xzw[q * 3 + 1] = z; xzw[q * 3 + 2] = hw; } }
-    const nI = np ? i1 - i0 + 1 : 0, nJ = np ? j1 - j0 + 1 : 0, start = new Int32Array(nI * nJ + 1), d = new Float64Array(np * 3);
-    for (q = 0; q < np; q++) start[(ci[q] = (cj[q] - j0) * nI + ci[q] - i0) + 1]++;
+    /* (the network's own points straight from its columns, netCols.js) */
+    const NC = colsOf(this.net), RH = [...(this.net.rail ? [this.net.rail] : []), ...rails], C = 40; let np = NC.P; for (const rd of RH) np += rd.pts.length;
+    /* (two passes over the columns: each point's cell, then each point into its cell's place) */
+    const ends = new Float64Array(np - NC.P), ez = new Float64Array(np - NC.P), eh = new Float64Array(np - NC.P); { let q = 0; for (const rd of RH) for (const p of rd.pts) { ends[q] = p.x; ez[q] = p.z; eh[q++] = rd.width / 2; } }
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [X, Z] of [[NC.x, NC.z], [ends, ez]]) for (let i = 0; i < X.length; i++) { const x = X[i], z = Z[i]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+    const i0 = Math.floor(x0 / C), j0 = Math.floor(z0 / C), nI = np ? Math.floor(x1 / C) - i0 + 1 : 0, nJ = np ? Math.floor(z1 / C) - j0 + 1 : 0, start = new Int32Array(nI * nJ + 1), d = new Float64Array(np * 3), cell = new Int32Array(np); let q = 0;
+    for (const [X, Z] of [[NC.x, NC.z], [ends, ez]]) for (let i = 0; i < X.length; i++) start[(cell[q++] = (Math.floor(Z[i] / C) - j0) * nI + Math.floor(X[i] / C) - i0) + 1]++;
     for (let c = 0; c < nI * nJ; c++) start[c + 1] += start[c];
-    const at = start.slice(0, nI * nJ);
-    for (q = 0; q < np; q++) { const o = at[ci[q]]++ * 3; d[o] = xzw[q * 3]; d[o + 1] = xzw[q * 3 + 1]; d[o + 2] = xzw[q * 3 + 2]; }
+    const at = start.slice(0, nI * nJ); q = 0;
+    for (let k = 0; k < NC.R; k++) { const hw = this.net.roads[k].width / 2; for (let i = NC.start[k], e = NC.start[k + 1]; i < e; i++) { const o = at[cell[q++]]++ * 3; d[o] = NC.x[i]; d[o + 1] = NC.z[i]; d[o + 2] = hw; } }
+    for (let i = 0; i < ends.length; i++) { const o = at[cell[q++]]++ * 3; d[o] = ends[i]; d[o + 1] = ez[i]; d[o + 2] = eh[i]; }
     this.roadHash = { C, i0, j0, nI, nJ, start, d }; // (was a Map of an array per point: ~100 MB in New York, and a string key per cell looked up)
     this.bakeTerrain();
     const sst = S / (this.shadowR - 1), maps = { detailU: this.detailU, albedo: this.albedoTex, normal: this.normalTex, shadow: this.shadowTex, orig: new THREE.Vector2(-half - this.hStep / 2, -half - this.hStep / 2), span: S + this.hStep, sOrig: new THREE.Vector2(-half - sst / 2, -half - sst / 2), sSpan: S + sst, city: this.cityD ? this.coverTex() : null };
@@ -331,24 +335,31 @@ export class World {
   layoutNet() {
     const N = this.real.net, key = N?.code ? netKey(N.data, N.code, this) : null, city = !!this.loc.city; this.netKey = key; // (the baked lanes are this network's only if baked with this key: vehicles.js bakedLanes)
     let B = null, areas = null;
-    if (N?.bytes && key) { if (netHeader(N.bytes).key === key) B = decodeNet(N.bytes); else console.warn('[net] baked against other data or network code: worked out at load'); }
-    if (!B) { const o = workOutNet(this, key); areas = o.areas; this.netBytes = o.bytes; B = decodeNet(o.bytes); } // (netWork.js; tools/bake/all.mjs writes netBytes: net.bin.gz)
+    if (N?.bytes && key) { if (netHeader(N.bytes).key === key) B = openNet(N.bytes); else console.warn('[net] baked against other data or network code: worked out at load'); }
+    if (!B) { const o = workOutNet(this, key); areas = o.areas; this.netBytes = o.bytes; B = openNet(o.bytes); } // (netWork.js; tools/bake/all.mjs writes netBytes: net.bin.gz)
     this.twinsNarrowed = B.stats.twins; this.tubeDive = B.stats.dive;
-    this.net = { roads: B.roads, towns: [], fields: [], rail: null, areas: areas || this.real.plazaList(this) };
+    this.net = { roads: B.roads, cols: B.cols, towns: [], fields: [], rail: null, areas: areas || this.real.plazaList(this) };
     // (no shape for a junction the baked layout draws, its chunks round it all baked: today's junctions are seen there only
     // from past the layout's reach, as a far road tile's, and driven only before its chunk arrives; 1.3 s of New York's load, #371)
-    this.net.junctions = junctionShapes(this.net.roads, city, this.layout ? (J) => !this.layoutAround(J.x, J.z, 40) : null, this.layout ? (x, z) => !this.layoutAround(x, z, 120) : null); // (nodes left out of the plan with a wider margin: a cluster (~30 m) the shapes keep has all of its nodes)
+    const far = this.layout ? (x, z) => !this.layoutAround(x, z, 120) : null;
+    this.net.junctions = junctionShapes(roadsNear(this.net, far), city, this.layout ? (J) => !this.layoutAround(J.x, J.z, 40) : null, far); // (nodes left out of the plan with a wider margin: a cluster (~30 m) the shapes keep has all of its nodes)
   }
   // everything left till after the start done now (World.later's jobs, today's road tiles in reach): tests that measure
   // a settled World (restart.js memory, the crash's shaders), as the game is a few seconds into a flight
   finishLater() { while (this.early?.length) this.early.shift()(); while (this.later?.length) this.later.shift()(); if (this.roadCam) this.roadGroup?.userData.update?.(this.roadCam, 1e9, 1e9); }
   // whether every layout chunk within m of (x, z) is baked (drawn by the layout: not a fallback, inside its extent)
-  layoutAround(x, z, m) {
-    let G = this.layBaked; if (!G) { let i0 = Infinity, j0 = Infinity, i1 = -Infinity, j1 = -Infinity; const ks = [...this.layout.index.keys()].map((k) => k.split(',').map(Number));
-      for (const [i, j] of ks) { i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j); }
-      G = this.layBaked = { i0, j0, n: i1 - i0 + 1, m: j1 - j0 + 1, S: this.layout.size, b: new Uint8Array(Math.max(0, (i1 - i0 + 1) * (j1 - j0 + 1))) }; for (const [i, j] of ks) G.b[(j - j0) * G.n + i - i0] = 1; }
-    for (let i = Math.floor((x - m) / G.S) - G.i0; i <= Math.floor((x + m) / G.S) - G.i0; i++) for (let j = Math.floor((z - m) / G.S) - G.j0; j <= Math.floor((z + m) / G.S) - G.j0; j++) if (i < 0 || j < 0 || i >= G.n || j >= G.m || !G.b[j * G.n + i]) return false;
+  layoutAround(x, z, m) { return this.layoutBox(x - m, z - m, x + m, z + m); }
+  // every chunk the box touches is baked
+  layoutBox(x0, z0, x1, z1) {
+    const G = this.layBaked || this.layGrid(), a = Math.floor(x0 / G.S) - G.i0, b = Math.floor(x1 / G.S) - G.i0, c = Math.floor(z0 / G.S) - G.j0, d = Math.floor(z1 / G.S) - G.j0; if (!(a >= 0 && c >= 0 && b < G.n && d < G.m)) return false;
+    for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) if (!G.b[j * G.n + i]) return false;
     return true;
+  }
+  layGrid() {
+    let i0 = Infinity, j0 = Infinity, i1 = -Infinity, j1 = -Infinity; const ks = [...this.layout.index.keys()].map((k) => k.split(',').map(Number));
+    for (const [i, j] of ks) { i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j); }
+    const G = (this.layBaked = { i0, j0, n: i1 - i0 + 1, m: j1 - j0 + 1, S: this.layout.size, b: new Uint8Array(Math.max(0, (i1 - i0 + 1) * (j1 - j0 + 1))) }); for (const [i, j] of ks) G.b[(j - j0) * G.n + i - i0] = 1;
+    return G;
   }
   // The core mesh cut into CORE_CHUNKS x CORE_CHUNKS meshes, each with its own bounds, so the renderer culls those off
   // screen (as one mesh, 33 km across in New York, it was always drawn whole: its bounds always met the view). Each
@@ -513,9 +524,11 @@ export class World {
     for (const m of [this.terrainMat, this.patchMat]) if (m) m.userData.U.shadowOn.value = lit ? 0 : 1 - d * 0.8;
     for (const m of [this.detailMat, this.layout?.mats?.ground, this.layout?.mats?.skirt]) if (m?.userData.U) m.userData.U.shadowOn.value = lit ? 0 : 1;
   }
-  detailTexture() { return this.tileNoise(99, [[8, 0.45], [16, 0.25], [32, 0.15], [64, 0.1], [128, 0.05]], [1, 1.01, 0.96], 1, 150, 120); }
-  tileNoise(seed, octs, tint, stretch, base, amp) {
-    const s = 256, c = document.createElement('canvas'); c.width = c.height = s;
+  detailTexture() { return this.tileNoise(99, [[8, 0.45], [16, 0.25], [32, 0.15], [64, 0.1], [128, 0.05]], [1, 1.01, 0.96], 1, 150, 120, true); }
+  // (keep: the picture made once a session, each caller's texture its own)
+  tileNoise(seed, octs, tint, stretch, base, amp, keep = false) {
+    const s = 256, tex = (c) => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; }; if (keep && NOISE_MAP) return tex(NOISE_MAP);
+    const c = document.createElement('canvas'); c.width = c.height = s;
     const g = c.getContext('2d'), img = g.createImageData(s, s), r = mulberry32(seed);
     const oct = octs.map(([P, a]) => { const L = new Float32Array(P * P); for (let i = 0; i < L.length; i++) L[i] = r(); return { P, a, L }; });
     const val = (o, x, y) => { const fx = (x / s) * o.P, fy = (y / s) * o.P; const i = Math.floor(fx), j = Math.floor(fy); const u = fx - i, v = fy - j; const P = o.P;
@@ -527,9 +540,8 @@ export class World {
       const k = base + v * amp + (r() - 0.5) * 24;
       const i = (y * s + x) * 4; img.data[i] = k * tint[0]; img.data[i + 1] = k * tint[1]; img.data[i + 2] = k * tint[2]; img.data[i + 3] = 255;
     }
-    g.putImageData(img, 0, 0);
-    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-    return t;
+    g.putImageData(img, 0, 0); if (keep) NOISE_MAP = c;
+    return tex(c);
   }
   // Ground colour rules shared by the baked core terrain and the streamed outer tiles.
   baseColor(x, z, h, slope, c, nrm) {
