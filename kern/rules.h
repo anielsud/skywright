@@ -66,10 +66,10 @@ static Near nearestIn(const Cells& C, double x, double z, int f) {
 // four at a time as floats (from the chunk's middle). A distance in floats is good to well within ROUGH, so it says which few are worth working
 // out exactly; and nothing in a cell is further than CELL_R from its middle, so one that's 2 CELL_R further from there than the nearest is
 // never the nearest. All kept in the lists' order, so what's made of them is the same to the last bit
-enum { C_street, C_cover, C_N }; // (the nearest street; the carriageways over a point)
+// (p, n: the nearest street's; c, nc: the carriageways over a point's)
 struct FSeg { float ax, az, dx, dz, inv, hw, pave; i32 run; }; // (hw, pave: far below nothing for one that isn't a street, that isn't paved: never near)
-struct FB { v128_t ax, az, dx, dz, inv, hw; i32 q[4]; }; struct Few { FB* p; i32 n; };
-static FSeg* fseg; static Few* few[C_N]; static float* roughD; static i32* roughR; static double midX, midZ; static bool wideRoads, hasF[8]; static const float CELL_R = 7.0711f, ROUGH = 0.02f, FAR = 1e30f;
+struct FB { v128_t ax, az, dx, dz, inv, hw; i32 q[4]; }; struct Few { FB* p; i32 n; i32* c; i32 nc; };
+static FSeg* fseg; static Few* few; static float* roughD; static i32* roughR; static double midX, midZ; static bool wideRoads, hasF[8]; static const float CELL_R = 7.0711f, ROUGH = 0.02f, FAR = 1e30f;
 static inline v128_t rough(v128_t ex, v128_t ez, v128_t dx, v128_t dz, v128_t inv, v128_t hw) { const v128_t t = wasm_f32x4_pmin(wasm_f32x4_pmax(wasm_f32x4_mul(wasm_f32x4_add(wasm_f32x4_mul(ex, dx), wasm_f32x4_mul(ez, dz)), inv), wasm_f32x4_const_splat(0)), wasm_f32x4_const_splat(1)), gx = wasm_f32x4_sub(ex, wasm_f32x4_mul(dx, t)), gz = wasm_f32x4_sub(ez, wasm_f32x4_mul(dz, t)); return wasm_f32x4_sub(wasm_f32x4_sqrt(wasm_f32x4_add(wasm_f32x4_mul(gx, gx), wasm_f32x4_mul(gz, gz))), hw); }
 static inline v128_t rough(const FB& b, v128_t X, v128_t Z) { return rough(wasm_f32x4_sub(X, b.ax), wasm_f32x4_sub(Z, b.az), b.dx, b.dz, b.inv, b.hw); }
 static inline float least(v128_t v) { v = wasm_f32x4_pmin(v, wasm_i32x4_shuffle(v, v, 2, 3, 0, 1)); v = wasm_f32x4_pmin(v, wasm_i32x4_shuffle(v, v, 1, 0, 3, 2)); return wasm_f32x4_extract_lane(v, 0); }
@@ -81,17 +81,17 @@ template <bool PAVED> static __attribute__((noinline)) float roughAll(const i32*
     v128_t r = rough(wasm_f32x4_sub(X, wasm_i64x2_shuffle(ax, ay, 0, 2)), wasm_f32x4_sub(Z, wasm_i64x2_shuffle(ax, ay, 1, 3)), wasm_i64x2_shuffle(dx, dy, 0, 2), wasm_i64x2_shuffle(dx, dy, 1, 3), wasm_i64x2_shuffle(u, v, 0, 2), wasm_i64x2_shuffle(u, v, 1, 3)); if (PAVED) { const v128_t w = wasm_i32x4_shuffle(G, H, 2, 6, 3, 7), y = wasm_i32x4_shuffle(I, J, 2, 6, 3, 7); r = wasm_f32x4_sub(r, wasm_i64x2_shuffle(w, y, 0, 2)); wasm_v128_store(roughR + i, wasm_i64x2_shuffle(w, y, 1, 3)); } mn = wasm_f32x4_pmin(mn, r); wasm_v128_store(roughD + i, r); }
   const float m = least(mn); if (!PAVED || m >= FAR / 2) return m; int at = 0; for (;; at += 4) if (const u32 b = wasm_i32x4_bitmask(wasm_f32x4_eq(wasm_v128_load(roughD + at), wasm_f32x4_splat(m)))) { at += __builtin_ctz(b); break; }
   const v128_t first = wasm_i32x4_splat(roughR[at]), far = wasm_f32x4_const_splat(FAR); mn = far; for (int i = 0; i < n; i += 4) mn = wasm_f32x4_pmin(mn, wasm_v128_bitselect(far, wasm_v128_load(roughD + i), wasm_i32x4_eq(wasm_v128_load(roughR + i), first))); return least(mn); }
-static __attribute__((noinline)) void fewOf(int k) { const Cells& C = idxC; const i32 *p = C.v + C.at[k], n = C.at[k + 1] - C.at[k]; for (int c = 0; c < C_N; c++) few[c][k].n = 0; if (!n) return; i32* l = roughR;
+static __attribute__((noinline)) void fewOf(int k) { const Cells& C = idxC; const i32 *p = C.v + C.at[k], n = C.at[k + 1] - C.at[k]; Few& w = few[k]; w.n = w.nc = 0; if (!n) return;
   const float m = roughAll<false>(p, n, ((C.i0 + k / C.nj) + 0.5) * SC, ((C.j0 + k % C.nj) + 0.5) * SC); if (m >= FAR / 2) return;
-  auto take = [&](int c, float lim) { const v128_t L = wasm_f32x4_splat(lim); int m = 0; for (int i = 0; i < n; i += 4) for (u32 b = wasm_i32x4_bitmask(wasm_f32x4_le(wasm_v128_load(roughD + i), L)); b; b &= b - 1) l[m++] = p[i + __builtin_ctz(b)]; if (m) pack(few[c][k], l, m); };
-  take(C_street, m + 2 * CELL_R + ROUGH); if (wideRoads) { int e = 0; for (int i = nearC.at[k]; i < nearC.at[k + 1]; i++) if (fseg[nearC.v[i]].hw > 0) l[e++] = nearC.v[i]; if (e) pack(few[C_cover][k], l, e); } else if (m <= CELL_R + ROUGH) take(C_cover, CELL_R + ROUGH); }
-static inline const Few* fewAt(int kind, double x, double z) { const Cells& C = idxC; const double fi = fl(x / SC) - C.i0, fj = fl(z / SC) - C.j0; if (!(fi >= 0 && fj >= 0 && fi < C.ni && fj < C.nj)) return 0; const int k = (int)fi * C.nj + (int)fj; const Few* w = few[kind] + k; if (w->n < 0) fewOf(k); return w->n ? w : 0; }
+  auto take = [&](i32* l, float lim) { const v128_t L = wasm_f32x4_splat(lim); int m = 0; for (int i = 0; i < n; i += 4) for (u32 b = wasm_i32x4_bitmask(wasm_f32x4_le(wasm_v128_load(roughD + i), L)); b; b &= b - 1) l[m++] = p[i + __builtin_ctz(b)]; return m; };
+  pack(w, roughR, take(roughR, m + 2 * CELL_R + ROUGH)); if (wideRoads) { w.c = anew<i32>(n); for (int i = nearC.at[k]; i < nearC.at[k + 1]; i++) if (fseg[nearC.v[i]].hw > 0) w.c[w.nc++] = nearC.v[i]; } else if (m <= CELL_R + ROUGH) { w.c = anew<i32>(n); w.nc = take(w.c, CELL_R + ROUGH); } }
+static inline int cellAt(double x, double z) { const Cells& C = idxC; const double fi = fl(x / SC) - C.i0, fj = fl(z / SC) - C.j0; return fi >= 0 && fj >= 0 && fi < C.ni && fj < C.nj ? (int)fi * C.nj + (int)fj : -1; }
 // those of a cell's few no further than lim (a point's rough distances in roughD), each in turn
 template <class F> static inline void eachFew(const Few& w, float lim, F f) { const v128_t L = wasm_f32x4_splat(lim); for (int i = 0; i < w.n; i++) for (u32 m = wasm_i32x4_bitmask(wasm_f32x4_le(wasm_v128_load(roughD + i * 4), L)); m; m &= m - 1) f(w.p[i].q[__builtin_ctz(m)]); }
 static inline float roughly(const Few& w, double x, double z) { const v128_t X = wasm_f32x4_splat((float)(x - midX)), Z = wasm_f32x4_splat((float)(z - midZ)); v128_t mn = wasm_f32x4_const_splat(FAR); for (int i = 0; i < w.n; i++) { const v128_t d = rough(w.p[i], X, Z); mn = wasm_f32x4_pmin(mn, d); wasm_v128_store(roughD + i * 4, d); } return least(mn); }
 
 // (the near grid's nearest, where it's near enough to be sure of, is the wide one's: rules.js asks it first)
-static Near nearest(double x, double z, int f) { Near b = {-1, INF, 0}; if (!hasF[f]) return b; if (f != F_street) return nearestIn(idxC, x, z, f); const Few* w = fewAt(C_street, x, z); if (!w) return b;
+static Near nearest(double x, double z, int f) { Near b = {-1, INF, 0}; if (!hasF[f]) return b; if (f != F_street) return nearestIn(idxC, x, z, f); const int k = cellAt(x, z); if (k < 0) return b; if (few[k].n < 0) fewOf(k); const Few* w = few + k; if (!w->n) return b;
   eachFew(*w, roughly(*w, x, z) + ROUGH, [&](int q) { const Seg& s = segs[q]; const double t = segT(s.ax, s.az, s.dx, s.dz, s.L2, x, z), ex = x - (s.ax + s.dx * t), ez = z - (s.az + s.dz * t), d = hyp2(ex, ez) - s.hw; if (b.q < 0 || d < b.d) { b.q = q; b.d = d; b.t = t; } });
   return b; }
 
@@ -258,7 +258,7 @@ static void makeRules(double x0, double z0, double x1, double z1) {
   NEAR_D = PAD_N - NEAR_D; for (int q = 0; q < nJ; q++) if (JN[q].lx) lxs = anyLx = true;
   segs = anew<Seg>(nSegs + 1); idxC.box(x0, z0, x1, z1); nearC.box(x0, z0, x1, z1); offC.box(x0, z0, x1, z1); jC.box(x0 - 160, z0 - 160, x1 + 160, z1 + 160);
   for (int i = 0, q = 0; i < nRuns; i++) for (int s = 0; s + 1 < runs[i].n; s++, q++) { const Run& r = runs[i]; const double* p = r.pts + s * 2; Seg& S = segs[q]; S.ax = p[0]; S.az = p[1]; S.dx = p[2] - p[0]; S.dz = p[3] - p[1]; S.L2 = l2of(S.dx, S.dz); S.h0 = r.h[s]; S.dh = r.h[s + 1] - r.h[s]; S.hw = r.hw; S.run = i; S.s = s; }
-  midX = (x0 + x1) / 2; midZ = (z0 + z1) / 2; wideRoads = false; memset(hasF, 0, sizeof hasF); fseg = anew<FSeg>(nSegs + 1); roughD = anew<float>(nSegs + 4); roughR = anew<i32>(nSegs + 4); for (int k = 0; k < C_N; k++) { few[k] = anew<Few>(idxC.ni * idxC.nj + 1); memset(few[k], 0xff, idxC.ni * idxC.nj * sizeof(Few)); }
+  midX = (x0 + x1) / 2; midZ = (z0 + z1) / 2; wideRoads = false; memset(hasF, 0, sizeof hasF); fseg = anew<FSeg>(nSegs + 1); roughD = anew<float>(nSegs + 4); roughR = anew<i32>(nSegs + 4); few = anew<Few>(idxC.ni * idxC.nj + 1); memset(few, 0xff, idxC.ni * idxC.nj * sizeof(Few));
   for (int i = 0; i < nRuns; i++) { const Run& r = runs[i]; if (r.off) continue; if (r.hw > PAD_N - 0.5) wideRoads = true; for (int f = 0; f < 6; f++) if (passes(r, f)) hasF[f] = true; }
   for (int q = 0; q < nSegs; q++) { const Seg& S = segs[q]; const Run& r = runs[S.run]; fseg[q] = {(float)(S.ax - midX), (float)(S.az - midZ), (float)S.dx, (float)S.dz, (float)(1 / S.L2), r.minor ? -FAR : (float)S.hw, r.pave != 0 ? (float)r.pave : -FAR, S.run}; } fseg[nSegs] = {0, 0, 0, 0, 0, -FAR, 0, -1};
   for (int pass = 0; pass < 2; pass++) { if (pass) { idxC.sums(); nearC.sums(); offC.sums(); jC.sums(); }
