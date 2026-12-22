@@ -57,7 +57,7 @@
 // The roof furniture (building_low_f / fdd) and the far city (no night terms) keep their programs.
 // Near split (#642 near split, NEAR_SPLIT): a tall group's cell is one drawable ~500 m across whose triangles draw far
 // before near, 0.4-1.1 of the screen's facade shaded then covered with the camera in it. Its buildings are in pieces
-// (realCity.js NEAR_PIECES: the cell cut k x k, a piece's buildings together in its list, cell.parts); each half of the
+// (tallAssemble.js NEAR_PIECES: the cell cut k x k, a piece's buildings together in its list, cell.parts); each half of the
 // record sends the pieces' index ranges (as sent: through the facade split, mapRange) with their boxes once
 // (DRAW_PARTS, again when the geo's split changes), and the core draws them on their own, ranked by box, while the
 // camera is within NEAR_SPLIT.d m of the cell (gfx/core/drawbox.inl).
@@ -74,6 +74,7 @@ import { OCC, FAR_WALLS } from '../../cityBuild.js';
 import { worldBounds } from '../../occlusion.js';
 import { leanAtlas, leanSize, LEAN_CELLS, LEAN_LAYERS } from './leanAtlas.js';
 import { runs, boxTo, CULL2 } from './pieces.js';
+import { quats } from '../quats.js';
 import { castersOf, shadowCfg } from '../quality.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
@@ -91,17 +92,7 @@ const HELD = { city: null, gfx: null }; // (the city whose meshes are in the cor
 const SUB_CTX = {}; // (the sub-layers' contexts: shown or not)
 const OCC_KINDS = new Set(['group', 'fa', 'cell', 'far', 'low', 'furn']); /* (what realCity.js occlude tests: the tall groups' own far level, far sets, cells, far cells, the low tiles' cells, roof furniture) */
 
-// the quaternion of the shortest arc from +Z to n (xyz, int8 or float): Filament's TANGENTS, i16x4 normalized (or i8x4: out
-// an Int8Array, Q 127)
-export function quats(N, first, n, out, Q = out.BYTES_PER_ELEMENT === 1 ? 127 : 32767) {
-  for (let v = 0; v < n; v++) {
-    const i = (first + v) * 3; let x = N[i], y = N[i + 1], z = N[i + 2]; const l = Math.hypot(x, y, z) || 1; x /= l; y /= l; z /= l;
-    const o = v * 4;
-    if (z < -0.99999) { out[o] = Q; out[o + 1] = 0; out[o + 2] = 0; out[o + 3] = 0; continue; }
-    const s = Math.sqrt(2 + 2 * z); out[o] = Math.round((-y / s) * Q); out[o + 1] = Math.round((x / s) * Q); out[o + 2] = 0; out[o + 3] = Math.round(((1 + z) / s) * Q);
-  }
-  return out;
-}
+export { quats };
 // conversions of an attribute's vertices first .. first + n - 1 (a: its array) to a buffer's bytes
 const pad16 = (a, first, n) => { const o = new Int16Array(n * 4); for (let v = 0; v < n; v++) { const i = (first + v) * 3; o[v * 4] = a[i]; o[v * 4 + 1] = a[i + 1]; o[v * 4 + 2] = a[i + 2]; o[v * 4 + 3] = 1; } return o; };
 const pad8 = (a, first, n) => { const o = new Uint8Array(n * 4); for (let v = 0; v < n; v++) { const i = (first + v) * 3; o[v * 4] = a[i]; o[v * 4 + 1] = a[i + 1]; o[v * 4 + 2] = a[i + 2]; o[v * 4 + 3] = 255; } return o; };
@@ -658,7 +649,8 @@ function upload(ctx, geo, budget) {
   if (U.k === 0 && U.v === 0 && !geo.runs && layOf(geo) === 'far' && FAR_PIECES.k > 0 && geo.index.array.length) geo.runs = runs(geo.index.array, geo.idxCap ?? geo.index.array.length, A.position.array, 3, FAR_PIECES.k); /* (its pieces' object boxes, while the arrays are here: FAR_PIECES) */
   while (U.k <= L.length && budget > 0) {
     if (U.k === L.length) { const ix = geo.index; if (ix.array.length) { g.meshData(geo.id, 'index', splitAll(geo, ix.array)); budget -= ix.array.byteLength; S.uploadBytes += ix.array.byteLength; } sent(geo, ix); U.k++; continue; } /* (its records' runs, plain triangles first: FACADE) */
-    const b = L[U.k], n = Math.min(geo.n - U.v, Math.max(1, Math.floor(budget / b.stride))), bytes = b.conv(b.name ? A[b.name].array : null, U.v, n, b.name ? A[b.name].rank : null);
+    const b = L[U.k], n = Math.min(geo.n - U.v, Math.max(1, Math.floor(budget / b.stride))), q = b.name && A[b.name].enc && !A[b.name].updateRanges.length ? A[b.name].enc : null; /* (enc: encoded already where it was made, src/tallAssemble.js; not once written into since) */
+    const bytes = q ? q.subarray(U.v * b.stride, (U.v + n) * b.stride) : b.conv(b.name ? A[b.name].array : null, U.v, n, b.name ? A[b.name].rank : null);
     seen(geo, b, bytes, U.v, n); g.meshData(geo.id, U.k, bytes, U.v * b.stride); budget -= bytes.byteLength; S.uploadBytes += bytes.byteLength; U.v += n;
     if (U.v >= geo.n) { if (b.name) sent(geo, A[b.name]); U.k++; U.v = 0; }
   }
@@ -669,7 +661,7 @@ function upload(ctx, geo, budget) {
 function seen(geo, b, bytes, v0, n) { if (b.name === 'atl' && SPLIT.has(geo.layout)) plainBits(geo, bytes, v0, n); else if (b.name === 'dmg') dmgSeen(geo, bytes, n); }
 // an attribute sent whole: its ranges written so far are in it; its array dropped unless the geo or it keeps it (the
 // index list never kept: what's written into it later goes as puts, kept till the geo is in: ranges)
-function sent(geo, a) { a.sent = true; a.clearUpdateRanges(); a.needsUpdate = !!a.puts?.length; if (a === geo.index || (!geo.keep && !a.keep)) { a.array = new a.array.constructor(0); if (a === geo.attributes.color) a.rank = null; } } /* (the shade bytes go with the colours: nothing writes them again, #642 city memory) */
+function sent(geo, a) { a.sent = true; a.enc = null; a.clearUpdateRanges(); a.needsUpdate = !!a.puts?.length; if (a === geo.index || (!geo.keep && !a.keep)) { a.array = new a.array.constructor(0); if (a === geo.attributes.color) a.rank = null; } } /* (the shade bytes go with the colours: nothing writes them again, #642 city memory) */
 
 // what's written into a geo's attributes and index since they were sent, as MESH_DATA: element ranges (cityBuild.js
 // farPut, destruction.js setFlag), puts (CoreAttr.put), or the whole array (a write with no range: skyDmgSync)

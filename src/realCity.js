@@ -11,7 +11,7 @@
 // the roofs. Collisions: an oriented box per building.
 import * as THREE from 'three';
 import { STEP, slice } from './stepClock.js';
-import { buildingMaterial, buildingDepthMaterial, furnMaterial, furnDepthMaterial, dmgAttr, cutCells, buildingAtlas, packAtlas } from './buildings.js';
+import { buildingMaterial, buildingDepthMaterial, furnMaterial, furnDepthMaterial, dmgAttr, buildingAtlas, packAtlas } from './buildings.js';
 import { CoreCity, cityMatrix, posBox, boxOf, boxToWorld } from './cityDraw.js';
 import { C, NCELL, facadeSync, facadeTable } from './facades.js';
 import { Lanes } from './pool.js';
@@ -21,6 +21,8 @@ import { cityWorker } from './cityWork.js';
 import { unpackWriter, unpackFurn } from './cityMsg.js';
 import { FACADE_CUT, FAR_WALLS, CityBuilder, MeshW as MeshWriter, FurnK as FurnWriter, readRec, cityParts, OCC, PQ, FAR_NP, TANK, farDone, farBytes, farPut, farRun, farOut, LEVELS, SECT, TALL_CELL, RELIEF_LV, hash } from './cityBuild.js';
 import { reliefJob } from './relief.js';
+import { pack, unpack, list } from './numPack.js';
+import { assembleTall, indexList, cutCells, NEAR_PIECES } from './tallAssemble.js';
 import { Signs } from './signs.js';
 import { marinaPatch } from './waterSites.js';
 import { FarCity, loadFarCity } from './farCity.js';
@@ -87,14 +89,7 @@ function relByCell(M) { const out = new Map(); for (const d of M.rd || []) { let
    From each cell's occB (worldBounds turns a mesh's occL into occB the first time it is tested, and drops occL: a far
    set made again after that lost those cells' bounds, and with them all its occlusion; #642 New made every record's
    occB when it was made, so every far set made later had none) */
-/* (New mode, #642 city memory) a tall group's cells in a serpentine order of the TALL_CELL grid (cityBuild.js cellCentre's key:
-   column * 65536 + row): neighbouring cells mostly next to each other in the group's list, so the far cells (past FAR.d, on
-   the side away from the camera) are a few runs of it (farRuns) */
-function cellOrder(cells) {
-  const key = (k) => { const i = Math.floor(k / 65536), j = k % 65536; return i * 65536 + (i & 1 ? 65535 - j : j); };
-  return [...cells].sort((a, b) => key(a[0]) - key(b[0]));
-}
-/* the far cells' main ranges in their group's list ([start, count, box]: start from the cells' first, tallMeshCore's cb),
+/* the far cells' main ranges in their group's list ([start, count, box]: start from the cells' first, tallMakeGen's cb),
    a run of cells next to each other in it one range (a cell with late indices ends its run: they lie between) */
 function farRuns(fs) {
   const s = [...fs].sort((a, b) => farB(a) - farB(b)), out = [];
@@ -110,28 +105,7 @@ function farRuns(fs) {
    where it starts in its group's list, its count, its pieces */
 const fl = (c) => c.fb != null && FAR_WALLS.draw;
 export const farB = (c) => (fl(c) ? c.fb : c.base), farN = (c) => (fl(c) ? c.fn : c.main), farP = (c) => (fl(c) ? c.fparts : c.m.parts);
-/* (#642 lod-far) a cell's far list from its writer's far stream (M.fidx, M.fr: each building's range by its main and late
-   starts), its buildings in the cell's order (cc: tallRecords's runs, piecesOrder's order); map: each writer vertex's in the
-   mesh (a chunk's), or none. Returns { J, po } (po as partsOf takes it: per building [start, count, end, 0]) or null */
-function farList(M, cc, T, map) {
-  if (!M.fr) return null;
-  const nb = cc.length / 5, po = new Uint32Array(nb * 4); let n = 0;
-  for (let q = 0; q < cc.length; q += 5) { const r = M.fr.get(cc[q] + ',' + cc[q + 2]); if (r) n += r[1] - r[0]; }
-  const J = new T(n), F = M.fidx; let o = 0;
-  for (let q = 0, b = 0; q < cc.length; q += 5, b++) {
-    const r = M.fr.get(cc[q] + ',' + cc[q + 2]); po[b * 4] = o;
-    if (r) for (let i = r[0]; i < r[1]; i++) J[o++] = map ? map[F[i]] : F[i];
-    po[b * 4 + 1] = o - po[b * 4]; po[b * 4 + 2] = o;
-  }
-  return { J, po };
-}
-/* the vertex room for a group's own far copies (New mode: its cells have none, farCellCore): farSlots's estimate of its job
-   (the buildings its far level draws) and a tenth more */
-function groupRoom(pk, cs = null) {
-  let n = 0, nr = 0; for (let r = 0; r < pk.n && pk.prm[r * FAR_NP] >= LEVELS[LEVELS.length - 2]; r++) { if (cs && !cs.has(pk.prm[r * FAR_NP + 1])) continue; const o = r * FAR_NP, r0 = pk.prm[o + 22], h1 = pk.prm[o + 23]; for (let h = 0; h < h1; h++) n += pk.rings[(r0 + h) * 3]; nr++; }
-  return Math.ceil(Math.max(0, 1.057 * n - 2.748 * nr) * 1.1) + 64;
-}
-/* (#642 city memory) a chunked tall group's near damage bytes (tallChunksCore): what destruction.js setFlag writes through the
+/* (#642 city memory) a chunked tall group's near damage bytes (tallAssemble.js): what destruction.js setFlag writes through the
    writer's geo (attributes.dmg: array, count, cut, addUpdateRange, needsUpdate) passed on to each chunk's geo (parts: the
    buildings' vertex runs, s0 in the writer's vertices, d0 in the chunk's) */
 class DmgSplit {
@@ -165,69 +139,7 @@ export function sphereOf(P, n) {
   let m = 0; for (let i = 0; i < n * 3; i += 3) { const dx = c.x - P[i], dy = c.y - P[i + 1], dz = c.z - P[i + 2]; m = Math.max(m, dx * dx + dy * dy + dz * dz); }
   return new THREE.Sphere(c, Math.sqrt(m));
 }
-// New mode (#642): a tall group's buildings stacked on one another, ranked for the depth test. Records that share most
-// of a footprint (a tower's building:parts, an outline and its part) can each be built down to the street (base(): a
-// part with a gap under it is grounded), so their walls and roofs lie in the same planes, one over another. Classic
-// draws them with three's LEQUAL test and its depth values tie there: the later building in the index list (the
-// group's order) wins. Filament's reversed Z keeps finer depth at that range, so the same walls don't tie and the
-// rounding picks the winner, pixel by pixel (#642 P2b's Midtown tower). Each building gets a rank, 1 + the highest rank
-// of the earlier ones whose box overlaps at least half of its own or theirs (0: none; at most 15), on its vertices;
-// building_low.mat moves a vertex towards the camera by that many steps of 4e-6 of its distance, so the later one
-// wins as in Classic. (cells: tallRecords's runs; I: the group's index list, main its late indices' start; P: positions)
-const RANK_G = 32 * PQ; // (the grid of earlier buildings' boxes, 32 m)
-function stackRanks(cells, I, main, P, n, M = null) {
-  const B = [];
-  for (const c of cells.values()) for (let q = 0; q < c.length; q += 5) {
-    let v0 = Infinity, v1 = -1;
-    for (const [s, e] of [[c[q], c[q + 1]], [main + c[q + 2], main + c[q + 3]]]) for (let i = s; i < e; i++) { const v = I[i]; if (v < v0) v0 = v; if (v > v1) v1 = v; }
-    const fr = M?.fr?.get(c[q] + ',' + c[q + 2]); if (fr) for (let i = fr[0]; i < fr[1]; i++) { const v = M.fidx[i]; if (v < v0) v0 = v; if (v > v1) v1 = v; } /* (#642 lod-far: its far quads too) */
-    if (v1 < 0) continue;
-    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-    for (let v = v0; v <= v1; v++) { const x = P[v * 3], z = P[v * 3 + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
-    B.push({ a: c[q], v0, v1, x0, z0, x1, z1, A: (x1 - x0) * (z1 - z0), r: 0 });
-  }
-  B.sort((p, q) => p.a - q.a); // (the group's order: tallRecords's, tallest first)
-  const R = new Uint8Array(n), grid = new Map(), cellsOf = (b, f) => { for (let i = Math.floor(b.x0 / RANK_G); i <= Math.floor(b.x1 / RANK_G); i++) for (let j = Math.floor(b.z0 / RANK_G); j <= Math.floor(b.z1 / RANK_G); j++) f(i * 4096 + j); };
-  let any = false;
-  for (const b of B) {
-    let r = 0; const seen = new Set();
-    cellsOf(b, (k) => { for (const o of grid.get(k) || []) { if (seen.has(o)) continue; seen.add(o);
-      const w = Math.min(b.x1, o.x1) - Math.max(b.x0, o.x0), d = Math.min(b.z1, o.z1) - Math.max(b.z0, o.z0);
-      if (w > 0 && d > 0 && w * d >= 0.5 * Math.min(b.A, o.A) && o.r + 1 > r) r = o.r + 1; } });
-    b.r = Math.min(r, 15); if (b.r) { R.fill(b.r, b.v0, b.v1 + 1); any = true; }
-    cellsOf(b, (k) => { let L = grid.get(k); if (!L) grid.set(k, (L = [])); L.push(b); });
-  }
-  return any ? R : null;
-}
 
-// New mode (#642 near split): a near cell's buildings as parts the core can draw on their own, nearest first, while the
-// camera is near the cell (src/gfx/layers/buildings.js NEAR_SPLIT, gfx/core/drawbox.inl DRAW_PARTS): per building its main and
-// late runs in the cell's list J (po: [main start, count, late start, count] each) and its world box (both runs')
-export const NEAR_PIECES = { k: 6 }; /* (the cell cut k x k by its buildings' footprint centres: its buildings in that order, a piece's together, tallest first in each; tools/gfx/nearsplit.py) */
-function piecesOrder(c, I, main, P) {
-  const K = NEAR_PIECES.k, nb = c.length / 5; if (K <= 1 || nb < 2) return { c, piece: new Uint16Array(nb) };
-  const cx = new Float64Array(nb), cz = new Float64Array(nb); let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-  for (let b = 0; b < nb; b++) {
-    let a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity; const q = b * 5;
-    for (const [s, e] of [[c[q], c[q + 1]], [main + c[q + 2], main + c[q + 3]]]) for (let i = s; i < e; i++) { const v = I[i] * 3, x = P[v], z = P[v + 2]; if (x < a0) a0 = x; if (x > a1) a1 = x; if (z < b0) b0 = z; if (z > b1) b1 = z; }
-    if (a1 < a0) { a0 = a1 = b0 = b1 = 0; }
-    cx[b] = (a0 + a1) / 2; cz[b] = (b0 + b1) / 2; x0 = Math.min(x0, cx[b]); x1 = Math.max(x1, cx[b]); z0 = Math.min(z0, cz[b]); z1 = Math.max(z1, cz[b]);
-  }
-  const pc = (v, a, e) => Math.min(K - 1, Math.max(0, Math.floor(((v - a) / Math.max(1e-6, e - a)) * K)));
-  const ord = [...Array(nb).keys()], pk = ord.map((b) => pc(cx[b], x0, x1) * K + pc(cz[b], z0, z1));
-  ord.sort((a, b) => pk[a] - pk[b] || a - b);
-  const out = new c.constructor(c.length), piece = new Uint16Array(nb); ord.forEach((b, i) => { piece[i] = pk[b]; for (let k = 0; k < 5; k++) out[i * 5 + k] = c[b * 5 + k]; });
-  return { c: out, piece };
-}
-function partsOf(P, J, po, mx, piece) {
-  const nb = po.length / 4, box = new Float32Array(nb * 6);
-  for (let b = 0; b < nb; b++) {
-    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
-    for (const [s, n] of [[po[b * 4], po[b * 4 + 1]], [po[b * 4 + 2], po[b * 4 + 3]]]) for (let q = s; q < s + n; q++) { const v = J[q] * 3, x = P[v], y = P[v + 1], z = P[v + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; }
-    const w = x1 < x0 ? [0, 0, 0, 0, 0, 0] : boxToWorld([x0, y0, z0, x1, y1, z1], mx); box.set(w, b * 6);
-  }
-  return { n: nb, off: po, box, piece };
-}
 
 /* (a measuring switch, off in the game: tools/gfx/fragcount.py --waste) every New-mode writer's triangles by kind and the
    ones that draw nothing new: degenerate (two corners at one position), the same three corners twice facing the same
@@ -263,20 +175,7 @@ export class MeshW extends MeshWriter {
     this.pos = this.nor = this.uv = this.col = this.atl = null; this.idx = null;
     return { a, I: n > 65535 ? I.slice() : Uint16Array.from(I), cut };
   }
-  // (the late and relief indices after the others: geometry() and coreArrays())
-  indexList() {
-    this.setLate(false);
-    this.main = this.ni; // (the late indices follow the others: a draw range up to main leaves them out)
-    if (this.lni) { this.growI(this.lni); this.idx.set(this.lidx.subarray(0, this.lni), this.ni); this.ni += this.lni; this.lni = 0; }
-    this.lidx = null;
-    // then the relief levels (cityBuild.js MeshW.rel), nearest-drawn last: re, where each ends (after the late ones, then
-    // levels 1, 2, 3), so a draw range up to re[k] draws levels 1..k
-    if (this.rx) this.rel(0);
-    this.re = [this.ni];
-    for (let k = 0; k < 3; k++) { const n = this.rn?.[k] || 0; if (n) { this.growI(n); this.idx.set(this.rx[k].subarray(0, n), this.ni); this.ni += n; } this.re.push(this.ni); }
-    this.rx = null;
-    return this.idx.subarray(0, this.ni);
-  }
+  indexList() { return indexList(this); } // (tallAssemble.js: geometry() and coreArrays())
   geometry() {
     const I = this.indexList(), g = new THREE.BufferGeometry(), n = this.n;
     g.setAttribute('position', new THREE.BufferAttribute(this.pos.slice(0, n * 3), 3));
@@ -646,7 +545,7 @@ export class CityScenery extends CityBuilder {
   tallMesh(...a) { const g = this.tallMeshGen(...a); while (!g.next().done); }
   // (a generator: a group back from the city worker is made a few ms a frame, tallStep; the biggest, all at once, ~100 ms at 4x throttle)
   *tallMeshGen(k, M, lv, cells, occ, fws, ckOf, pk) {
-    if (this.core) { yield* this.tallMeshCore(k, M, lv, cells, occ, ckOf, pk, fws); return; }
+    if (this.core) { if (M.n) { const pkD = farDone(pk); yield* this.tallMakeGen(k, M, assembleTall(M, lv, cells, ckOf, pkD), occ, pkD, fws); } return; }
     const H = this.city.hdr, [gi, gj] = k.split(',').map(Number), gcx = H.x0 + (gi + 0.5) * GROUP * H.tile, gcz = H.z0 + (gj + 0.5) * GROUP * H.tile;
     {
       if (!M.n) return;
@@ -703,159 +602,55 @@ export class CityScenery extends CityBuilder {
       this.tallGroups.push(g); this.farNew = true; this.relNew = true; // (its far jobs queued at the next farPlan, not after 100 m of camera movement)
     }
   }
-  // New mode (#642 P2): a tall group as tallMeshGen makes it, as render core records (cityDraw.js): one core mesh of the
-  // group's vertices (and the room for the group's own far copies) whose index list is the group mesh's (the levels down
-  // to the lowest a far group draws, tallest first) followed by each cell's; the group and each cell a drawable over its
-  // part of it. Each triangle's indices are stored once (#642 city memory): no far copies of a cell (a far cell draws its
-  // own main range, farCellCore) and no far set's copy (the far cells' ranges, farSet), so the list is the group's levels
-  // and the cells' lists only. The cells in a serpentine order of the grid (cellOrder), one run for the layer's facade
-  // split (geo.runs), so neighbouring far cells are one range of each half.
-  // Its vertices kept (as Classic's with the far skyline on) till its far copies are made and copied: farFree.
-  *tallMeshCore(k, M, lv, cells, occ, ckOf, pk, fws) {
-    if (!M.n) return;
-    const pkD = farDone(pk), nearN = M.n, room = groupRoom(pkD); /* (the group's own far copies only: groupRoom) */
-    if (nearN + room > 65535) { yield* this.tallChunksCore(k, M, lv, cells, occ, ckOf, pkD, fws); return; } /* (past 16-bit indices: in meshes of under 65,536 vertices each, tallChunksCore) */
-    M.grow(nearN + room); for (let i = nearN; i < nearN + room; i++) M.pos.copyWithin(i * 3, 0, 3);
-    M.n += room;
+  // New mode (#642 P2): a tall group as render core records (cityDraw.js), from its meshes worked out (A: tallAssemble.js
+  // assembleTall, in the city worker, or here for a group the page built). Each mesh: one core mesh of its vertices (and the
+  // room for the group's own far copies) whose index list is the group's own (the levels down to the lowest a far group
+  // draws, tallest first) followed by each cell's; the group and each cell a drawable over its part of it. Each triangle's
+  // indices are stored once (#642 city memory): no far copies of a cell (a far cell draws its own main range, farCellCore)
+  // and no far set's copy (the far cells' ranges, farSet). The cells are in a serpentine order of the grid (cellOrder), one run
+  // for the layer's facade split (geo.runs), so neighbouring far cells are one range of each half. Its vertices are kept
+  // till its far copies are made and copied: farFree.
+  // (#642 city memory) A group past 16-bit indices (its vertices and its far copies' room over 65,535) comes as several
+  // meshes (chunks) of whole cells, as many as fit, each with its own levels list and its own far copies (farPlan: the
+  // group's job for its cells only; made over the whole group's index and pack, base the whole group's near count, and mapped
+  // into the chunk's vertices, farFinish). A cell over 65,535 vertices alone is a chunk of its own with 32-bit indices. The
+  // levels, far sets and the skyline's part are each chunk's as a group's (levels, levelsCore, gfx/core/citylod.inl: the same
+  // centre, so the same distances); the roof furniture the first chunk's. Damage (destruction.js) reaches a building's
+  // vertices through the writer M: its geo is the mesh, or a DmgSplit over the chunks.
+  *tallMakeGen(k, M, A, occ, pk, fws) {
     const H = this.city.hdr, [gi, gj] = k.split(',').map(Number), gx = H.x0 + (gi + 0.5) * GROUP * H.tile, gz = H.z0 + (gj + 0.5) * GROUP * H.tile;
-    const { a, I, cut } = M.coreArrays(), all = M.ni, main = M.main, P = a.position, lvN = lv[LEVELS.length - 2]; // (all, main: once the late indices are in, coreArrays)
-    const rdOf = relByCell(M); /* (#642 Medium content: its buildings' relief by cell, as tallMesh keeps it: relStream) */
-    yield;
-    // the cells' index lists (tallMeshGen's, cell by cell), then the one list: the group's first
-    const cl = []; let tot = lvN, tq = performance.now();
-    for (const [ck, c0] of cellOrder(cells)) {
-      let n = 0; for (let q = 0; q < c0.length; q += 5) n += c0[q + 1] - c0[q] + c0[q + 3] - c0[q + 2];
-      if (!n) continue;
-      const { c, piece } = piecesOrder(c0, I, main, P), J = new (I.constructor)(n), clv = []; let o = 0, cli = 0;
-      for (let q = 0; q < c.length; q += 5) {
-        while (cli < LEVELS.length - 1 && c[q + 4] < LEVELS[cli]) { clv.push(o); cli++; }
-        J.set(I.subarray(c[q], c[q + 1]), o); o += c[q + 1] - c[q];
+    const mx = cityMatrix(M.cx, M.cz, 1 / PQ), rdOf = relByCell(M), cellM = new Map(), nearN = M.n, made = []; let first = true, tq = performance.now();
+    if (A.cutN) for (const q in A.cutN) CUT_STATS[q] = (CUT_STATS[q] || 0) + A.cutN[q]; /* (the wall cut's counts, every writer's: tools) */
+    for (const m of A.meshes) {
+      if (WASTE.on) wasteCount(m.a.position, m.a.atl, m.X.subarray(m.lvN, m.fS), m.nN, null);
+      const { n, nN, lvN, fS, tot } = m, geo = this.core.geo(n, m.a, m.X, mx, m.box, true), far = this.core.draw(geo, 0, lvN, m.gbox); made.push(geo);
+      const d = geo.attributes.dmg; d.cut = A.meshes[0].cut; d.keep = true; d.rank = m.rank; geo.attributes.normal.enc = m.nq; /* (rank: which of two coplanar walls wins, stackRanks; enc: its tangents, made already: the layer's upload) */
+      geo.runs = fS < tot ? [lvN, fS] : [lvN]; geo.unsplit = lvN; if (fS < tot) geo.farRun = fS; /* (#642 lod-far: the far lists a run of their own) (where the cells' part of the list starts: the layer reorders it, plain facades first, each kind in its order (src/gfx/layers/buildings.js FACADE), one part, so a run of neighbouring cells is one range of each kind, farSet. The group's levels before it are not reordered (unsplit): the group draws them whole, one draw, with facade_lean, which takes a composed code too, #642 city memory) */
+      far.kind = 'group'; far.farList = m.fLv; far.userData.occL = m.occL;
+      const all = A.chunked ? fS - lvN : A.all, g = { k, m: far, x: gx, z: gz, lv: m.lv, all, main: A.chunked ? all : A.main, nearN: nN, cells: [], furn: [], lvN, cb: fS < tot ? fS : lvN, cn: fS < tot ? tot - fS : tot - lvN, cbN: lvN, cnN: fS - lvN, cbF: fS, cnF: tot - fS }; /* (#642 lod-far: a far set over the far lists only, the run they make: buildings.js mapRange) */
+      g.far = { M: A.chunked ? { geo, cx: M.cx, cz: M.cz } : M, I: A.I, pk, room: m.room, used: 0, cells: [], jobs: 0, base: nearN };
+      if (A.chunked) { g.chunk = true; g.far.map = A.map; g.far.cellSet = new Set(m.cis); }
+      for (const c of m.cells) {
+        const o = this.core.draw(geo, c.base, c.n, c.box); o.kind = 'cell'; o.userData.occL = c.occL; o.parts = c.parts;
+        const [x, z] = this.cellCentre(c.ck, TALL_CELL), cell = { m: o, x, z, lv: c.lv, all: c.n, main: c.main, fm: null, rd: rdOf.get(c.ck) || null, rm: null, box: o.box, base: c.base };
+        if (c.fb != null) { cell.fb = c.fb; cell.fn = c.fn; cell.fparts = c.fparts; } /* (#642 lod-far: its far list) */
+        cell.fm = this.farCellCore(g, cell); g.cells.push(cell); cellM.set(c.ck, o); g.far.cells[c.ci] = cell;
       }
-      while (clv.length < LEVELS.length - 1) clv.push(o);
-      const cm = o, nb = c.length / 5, po = new Uint32Array(nb * 4); /* (each building's main and late runs in the cell's list: the near split's parts, partsOf) */
-      for (let q = 0, o2 = 0; q < c.length; q += 5) { po[(q / 5) * 4] = o2; po[(q / 5) * 4 + 1] = c[q + 1] - c[q]; o2 += c[q + 1] - c[q]; }
-      for (let q = 0; q < c.length; q += 5) { po[(q / 5) * 4 + 2] = o; po[(q / 5) * 4 + 3] = c[q + 3] - c[q + 2]; J.set(I.subarray(main + c[q + 2], main + c[q + 3]), o); o += c[q + 3] - c[q + 2]; }
-      cl.push({ ck, J, clv, main: cm, n, base: tot, po, piece, cc: c }); tot += n;
-      if (performance.now() - tq > 4) { yield; tq = performance.now(); }
-    }
-    const fS = tot; for (const c of cl) { c.F = farList(M, c.cc, I.constructor, null); if (c.F) { c.fb = tot; tot += c.F.J.length; } } /* (#642 lod-far: the cells' far lists after their near ones) */
-    const X = new (I.constructor)(tot); X.set(I.subarray(0, lvN), 0); for (const c of cl) { X.set(c.J, c.base); if (c.F) X.set(c.F.J, c.fb); }
-    const fLv = M.flv && M.fidx && M.flv[LEVELS.length - 2] <= lvN; if (fLv) { X.set(M.fidx.subarray(0, M.flv[LEVELS.length - 2]), 0); lv = M.flv.slice(); } /* (#642 lod-far: a far group's own levels from the far stream, in the near list's room (the far copies are still written over it, farFinish): its walls as their quads, facade_lean_fu) */
-    const mx = cityMatrix(M.cx, M.cz, 1 / PQ), geo = this.core.geo(M.n, a, X, mx, posBox(P, M.n), true);
-    geo.attributes.dmg.cut = cut; geo.attributes.dmg.keep = true; M.geo = geo; // (destruction.js and the far copies, farFinish: the group's vertices through the writer)
-    geo.runs = fS < tot ? [lvN, fS] : [lvN]; geo.unsplit = lvN; if (fS < tot) geo.farRun = fS; /* (#642 lod-far: the far lists a run of their own) (where the cells' part of the list starts: the layer reorders it, plain facades first, each kind in its order (src/gfx/layers/buildings.js FACADE), one part, so a run of neighbouring cells is one range of each kind, farSet. The group's levels before it are not reordered (unsplit): the group draws them whole, one draw, with facade_lean, which takes a composed code too, #642 city memory) */
-    geo.attributes.dmg.rank = stackRanks(cells, I, main, P, M.n, M); // (which of two coplanar walls wins: stackRanks)
-    const far = this.core.draw(geo, 0, lvN, boxToWorld(boxOf(P, X, 0, lvN), mx)); far.kind = 'group'; far.farList = fLv;
-    binBounds(far, P, X, lvN, 8); // (its bounds in columns: occlude())
-    const g = { k, m: far, x: gx, z: gz, lv, all, main, nearN, cells: [], furn: [], lvN, cb: fS < tot ? fS : lvN, cn: fS < tot ? tot - fS : tot - lvN, cbN: lvN, cnN: fS - lvN, cbF: fS, cnF: tot - fS }; /* (#642 lod-far: a far set over the far lists only, the run they make: buildings.js mapRange) */
-    if (M.farQuads) { this.farStats.farQuads = (this.farStats.farQuads || 0) + M.farQuads; this.farStats.farVerts = (this.farStats.farVerts || 0) + M.farVerts; } if (fS < tot) this.farStats.farIdx = (this.farStats.farIdx || 0) + tot - fS; /* (#642 lod-far: memory) */
-    g.far = { M, I, pk: pkD, room, used: 0, cells: [], jobs: 0, base: nearN };
-    this.farStats.kept += farBytes(g.far.pk); this.farStats.keptI += I.byteLength;
-    yield; tq = performance.now();
-    const cellM = new Map();
-    for (const c of cl) {
-      const b = boxOf(P, c.J, 0, c.n), m = this.core.draw(geo, c.base, c.n, boxToWorld(b, mx)); m.kind = 'cell'; binBounds(m, P, c.J, c.n, 4);
-      m.parts = partsOf(P, c.J, c.po, mx, c.piece);
-      const [x, z] = this.cellCentre(c.ck, TALL_CELL), cell = { m, x, z, lv: c.clv, all: c.n, main: c.main, fm: null, rd: rdOf.get(c.ck) || null, rm: null, box: m.box, base: c.base };
-      if (c.F) { cell.fb = c.fb; cell.fn = c.F.J.length; cell.fparts = partsOf(P, c.F.J, c.F.po, mx, c.piece); } /* (#642 lod-far: its far list) */
-      cell.fm = this.farCellCore(g, cell); g.cells.push(cell); cellM.set(c.ck, m); g.far.cells[ckOf.get(c.ck)] = cell;
-      if (performance.now() - tq > 4) { yield; tq = performance.now(); }
-    }
-    for (const ob of occ) ob.m = cellM.get(ob.ck); // (an occluder counts only while its cell mesh is drawn)
-    for (const ob of occ) if (ob.m) (ob.m.occs ||= []).push(ob); /* (each record its occluders: the core's occlusion, buildings.js) */
-    for (const c of cl) this.core.occAgain.push(cellM.get(c.ck)); /* (a cell made by the layer before its occluders were here: sent again) */
-    for (const fw of fws?.values() || []) this.furnMeshes(fw, g.furn, false, false); // (its roof furniture's instances, CoreInst)
-    this.stats.tris += all / 3; this.farStats.nearVerts += nearN; this.farStats.room += room;
-    this.tallGroups.push(g); this.farNew = true; M.fidx = M.fr = M.flv = M.cutR = M.fq = null; /* (#642 lod-far: the far stream, in the mesh now) */
-  }
-  /* (#642 city memory) a tall group past 16-bit indices (its vertices and its far copies' room over 65,535) as several groups of
-     the same key and centre (chunks), each its own core mesh of under 65,536 vertices with 16-bit indices: its cells (whole,
-     in tallMeshCore's serpentine order, as many as fit with their buildings' far copies' room), its buildings' vertices (each
-     building's run whole: copied out of the writer's, map: each near vertex's in its chunk), its own levels list (its cells'
-     buildings that a far group draws, the group's order) and its own far copies (farPlan: the group's job for its cells only;
-     made over the whole group's index and pack, base the whole group's near count, and mapped into the chunk's vertices,
-     farFinish). A cell over 65,535 vertices alone is a chunk of its own with 32-bit indices. The levels, far sets and the
-     skyline's part are each chunk's as a group's (realCity.js levels, levelsCore, gfx/core/citylod.inl: the same centre, so the
-     same distances); the roof furniture the first chunk's. Damage (destruction.js) reaches a building's vertices through the
-     writer M as before: its geo a DmgSplit over the chunks */
-  *tallChunksCore(k, M, lv, cells, occ, ckOf, pkD, fws) {
-    const nearN = M.n, H = this.city.hdr, [gi, gj] = k.split(',').map(Number), gx = H.x0 + (gi + 0.5) * GROUP * H.tile, gz = H.z0 + (gj + 0.5) * GROUP * H.tile;
-    const { a, I, cut } = M.coreArrays(), all = M.ni, main = M.main, P = a.position, lvN = lv[LEVELS.length - 2];
-    const rank = stackRanks(cells, I, main, P, nearN, M), rdOf = relByCell(M); /* (#642 Medium content: relStream) */
-    yield;
-    /* each building's vertex run (its index runs' lowest to highest vertex) and the cells in order with their vertex counts */
-    const order = cellOrder(cells), info = order.map(([ck, c0]) => {
-      const bv = []; let nv = 0;
-      for (let q = 0; q < c0.length; q += 5) { let v0 = Infinity, v1 = -1; for (const [s0, e0] of [[c0[q], c0[q + 1]], [main + c0[q + 2], main + c0[q + 3]]]) for (let i = s0; i < e0; i++) { const v = I[i]; if (v < v0) v0 = v; if (v > v1) v1 = v; }
-        const fr = M.fr?.get(c0[q] + ',' + c0[q + 2]); if (fr) for (let i = fr[0]; i < fr[1]; i++) { const v = M.fidx[i]; if (v < v0) v0 = v; if (v > v1) v1 = v; } /* (#642 lod-far: its far quads in its run) */
-        bv.push(v1 >= 0 ? v0 : 0, v1 + 1); if (v1 >= 0) nv += v1 + 1 - v0; }
-      return { ck, c0, bv, nv, ci: ckOf.get(ck) };
-    });
-    const roomOf = (ci) => groupRoom(pkD, ci), chunks = []; let cur = null;
-    for (const c of info) { const r = roomOf(new Set([c.ci])); if (!cur || cur.nv + c.nv + cur.room + r > 65535) chunks.push((cur = { cells: [], nv: 0, room: 0 })); cur.cells.push(c); cur.nv += c.nv; cur.room = roomOf(new Set(cur.cells.map((x) => x.ci))); }
-    const map = new Int32Array(nearN).fill(-1), mx = cityMatrix(M.cx, M.cz, 1 / PQ), parts = [], cellM = new Map(); let tq = performance.now(), first = true;
-    for (const ch of chunks) {
-      const runs = []; for (const c of ch.cells) for (let b = 0; b < c.bv.length; b += 2) if (c.bv[b + 1] > c.bv[b]) runs.push([c.bv[b], c.bv[b + 1]]);
-      runs.sort((x, y) => x[0] - y[0]);
-      const nN = runs.reduce((t, r) => t + r[1] - r[0], 0), n = nN + ch.room, A = { position: new Int16Array(n * 3), normal: new Int8Array(n * 3), uv: new Uint16Array(n * 2), color: new Uint8Array(n * 3), atl: new Uint8Array(n * 4), dmg: new Uint8Array(n) };
-      if (a.sh) A.sh = new Uint8Array(n).fill(255);
-      const rk = rank ? new Uint8Array(n) : null; let o = 0;
-      for (const [v0, v1] of runs) {
-        for (const [key, w] of [['position', 3], ['normal', 3], ['uv', 2], ['color', 3], ['atl', 4], ['dmg', 1]]) A[key].set(a[key].subarray(v0 * w, v1 * w), o * w);
-        if (A.sh) A.sh.set(a.sh.subarray(v0, v1), o); if (rk) rk.set(rank.subarray(v0, v1), o);
-        for (let v = v0; v < v1; v++) map[v] = o + v - v0;
-        parts.push({ s0: v0, n: v1 - v0, d0: o, ch }); o += v1 - v0;
+      const FS = this.farStats;
+      if (first) {
+        for (const fw of fws?.values() || []) this.furnMeshes(fw, g.furn, false, false); // (its roof furniture's instances, CoreInst)
+        FS.kept += farBytes(pk); FS.keptI += A.I.byteLength; if (A.farQuads) { FS.farQuads = (FS.farQuads || 0) + A.farQuads; FS.farVerts = (FS.farVerts || 0) + A.farVerts; } /* (#642 lod-far: memory) */
       }
-      for (let i = nN; i < n; i++) A.position.copyWithin(i * 3, 0, 3); /* (the room: copies of its first vertex till its far copies are written, the bounds as they were) */
-      const T = n > 65535 ? Uint32Array : Uint16Array, Pc = A.position;
-      /* its levels list: its buildings that a far group draws, in the group's order; its levels' starts */
-      const gb = []; for (const c of ch.cells) for (let q = 0; q < c.c0.length; q += 5) if (c.c0[q] < lvN) gb.push(q, c);
-      const gq = []; for (let i = 0; i < gb.length; i += 2) gq.push([gb[i + 1].c0[gb[i]], gb[i + 1].c0[gb[i] + 1], gb[i + 1].c0[gb[i] + 4], gb[i + 1].c0[gb[i] + 2]]); gq.sort((x, y) => x[0] - y[0]);
-      const clvG = []; let li = 0, gn = 0; for (const [s0, e0, top] of gq) { while (li < LEVELS.length - 1 && top < LEVELS[li]) { clvG.push(gn); li++; } gn += e0 - s0; }
-      while (clvG.length < LEVELS.length - 1) clvG.push(gn);
-      const glN = clvG[LEVELS.length - 2], cl = []; let tot = glN;
-      for (const c of ch.cells) {
-        const c0 = c.c0; let nI = 0; for (let q = 0; q < c0.length; q += 5) nI += c0[q + 1] - c0[q] + c0[q + 3] - c0[q + 2];
-        if (!nI) continue;
-        const { c: cc, piece } = piecesOrder(c0, I, main, P), J = new T(nI), clv = []; let oo = 0, cli = 0;
-        for (let q = 0; q < cc.length; q += 5) { while (cli < LEVELS.length - 1 && cc[q + 4] < LEVELS[cli]) { clv.push(oo); cli++; } for (let i = cc[q]; i < cc[q + 1]; i++) J[oo++] = map[I[i]]; }
-        while (clv.length < LEVELS.length - 1) clv.push(oo);
-        const cm = oo, nb = cc.length / 5, po = new Uint32Array(nb * 4);
-        for (let q = 0, o2 = 0; q < cc.length; q += 5) { po[(q / 5) * 4] = o2; po[(q / 5) * 4 + 1] = cc[q + 1] - cc[q]; o2 += cc[q + 1] - cc[q]; }
-        for (let q = 0; q < cc.length; q += 5) { po[(q / 5) * 4 + 2] = oo; po[(q / 5) * 4 + 3] = cc[q + 3] - cc[q + 2]; for (let i = main + cc[q + 2]; i < main + cc[q + 3]; i++) J[oo++] = map[I[i]]; }
-        cl.push({ ck: c.ck, J, clv, main: cm, n: nI, base: tot, po, piece, cc }); tot += nI;
-      }
-      const fS = tot; for (const c of cl) { c.F = farList(M, c.cc, T, map); if (c.F) { c.fb = tot; tot += c.F.J.length; } } /* (#642 lod-far: the cells' far lists after their near ones) */
-      if (M.farQuads && first) { this.farStats.farQuads = (this.farStats.farQuads || 0) + M.farQuads; this.farStats.farVerts = (this.farStats.farVerts || 0) + M.farVerts; } if (fS < tot) this.farStats.farIdx = (this.farStats.farIdx || 0) + tot - fS;
-      const X = new T(tot); let clvGF = null;
-      if (M.fr) { /* (#642 lod-far: the chunk's own levels from the far stream, in the near list's room: realCity.js tallMeshCore) */
-        clvGF = []; let w = 0, li2 = 0; for (const [s0, , top, la] of gq) { while (li2 < LEVELS.length - 1 && top < LEVELS[li2]) { clvGF.push(w); li2++; } const r = M.fr.get(s0 + ',' + la); if (r) for (let i = r[0]; i < r[1]; i++) X[w++] = map[M.fidx[i]]; }
-        while (clvGF.length < LEVELS.length - 1) clvGF.push(w);
-      } else { let w = 0; for (const [s0, e0] of gq) for (let i = s0; i < e0; i++) X[w++] = map[I[i]]; }
-      for (const c of cl) { X.set(c.J, c.base); if (c.F) X.set(c.F.J, c.fb); }
-      const geo = this.core.geo(n, A, X, mx, posBox(Pc, n), true), W = { geo, cx: M.cx, cz: M.cz };
-      geo.attributes.dmg.cut = cut; geo.attributes.dmg.keep = true; geo.runs = fS < tot ? [glN, fS] : [glN]; geo.unsplit = glN; if (fS < tot) geo.farRun = fS; geo.attributes.dmg.rank = rk; ch.geo = geo;
-      const far = this.core.draw(geo, 0, glN, boxToWorld(boxOf(Pc, X, 0, glN), mx)); far.kind = 'group'; far.farList = !!clvGF;
-      binBounds(far, Pc, X, glN, 8);
-      const g = { k, m: far, x: gx, z: gz, lv: clvGF || clvG, all: fS - glN, main: fS - glN, nearN: nN, cells: [], furn: [], lvN: glN, cb: fS < tot ? fS : glN, cn: fS < tot ? tot - fS : tot - glN, cbN: glN, cnN: fS - glN, cbF: fS, cnF: tot - fS, chunk: true };
-      g.far = { M: W, I, pk: pkD, room: ch.room, used: 0, cells: [], jobs: 0, base: nearN, map, cellSet: new Set(ch.cells.map((x) => x.ci)) };
-      if (first) { this.farStats.kept += farBytes(pkD); this.farStats.keptI += I.byteLength; }
-      for (const c of cl) {
-        const b = boxOf(Pc, c.J, 0, c.n), m = this.core.draw(geo, c.base, c.n, boxToWorld(b, mx)); m.kind = 'cell'; binBounds(m, Pc, c.J, c.n, 4);
-        m.parts = partsOf(Pc, c.J, c.po, mx, c.piece);
-        const [x, z] = this.cellCentre(c.ck, TALL_CELL), cell = { m, x, z, lv: c.clv, all: c.n, main: c.main, fm: null, rd: rdOf.get(c.ck) || null, rm: null, box: m.box, base: c.base };
-        if (c.F) { cell.fb = c.fb; cell.fn = c.F.J.length; cell.fparts = partsOf(Pc, c.F.J, c.F.po, mx, c.piece); } /* (#642 lod-far: its far list) */
-        cell.fm = this.farCellCore(g, cell); g.cells.push(cell); cellM.set(c.ck, m); g.far.cells[ckOf.get(c.ck)] = cell;
-      }
-      if (first) for (const fw of fws?.values() || []) this.furnMeshes(fw, g.furn, false, false);
-      this.stats.tris += (fS - glN) / 3; this.farStats.nearVerts += nN; this.farStats.room += ch.room; this.farStats.chunks = (this.farStats.chunks || 0) + 1;
+      if (fS < tot) FS.farIdx = (FS.farIdx || 0) + tot - fS;
+      this.stats.tris += all / 3; FS.nearVerts += nN; FS.room += m.room; if (A.chunked) FS.chunks = (FS.chunks || 0) + 1;
       this.tallGroups.push(g); first = false;
       if (performance.now() - tq > 4) { yield; tq = performance.now(); }
     }
-    M.geo = new DmgSplit(nearN, parts); M.fidx = M.fr = M.flv = M.cutR = M.fq = null; /* (#642 lod-far: the far stream, in the meshes now) */ /* (destruction.js: the near vertices' damage bytes through it into each chunk's) */
-    for (const ob of occ) ob.m = cellM.get(ob.ck);
-    for (const ob of occ) if (ob.m) (ob.m.occs ||= []).push(ob);
-    for (const m of cellM.values()) this.core.occAgain.push(m);
+    M.geo = A.chunked ? new DmgSplit(nearN, A.parts.map(([s0, n, d0, i]) => ({ s0, n, d0, ch: { geo: made[i] } }))) : made[0]; // (destruction.js and the far copies, farFinish: the group's vertices through the writer)
+    if (M.dmgW) { const d = M.geo.attributes.dmg; for (const [s, n, v] of M.dmgW) { if (v && !d.cut) d.cut = true; if (d.array.length !== d.count) d.array = new Uint8Array(d.count); d.array.fill(v, s, s + n); d.addUpdateRange(s, n); d.needsUpdate = true; } M.dmgW = null; } /* (what was done to its buildings before they had a mesh: destruction.js setFlag) */
+    for (const ob of occ) ob.m = cellM.get(ob.ck); // (an occluder counts only while its cell mesh is drawn)
+    for (const ob of occ) if (ob.m) (ob.m.occs ||= []).push(ob); /* (each record its occluders: the core's occlusion, buildings.js) */
+    for (const m of cellM.values()) this.core.occAgain.push(m); /* (a cell made by the layer before its occluders were here: sent again) */
     this.farNew = true;
   }
 
@@ -955,7 +750,7 @@ export class CityScenery extends CityBuilder {
       for (const g of this.tallGroups) {
         const gf = g.far; if (!gf || g.farQueued) continue; g.farQueued = true; // (a group built after load: its jobs added then)
         const js = []; if (!this.core) { const per = gf.cells.map(() => []); for (let r = 0; r < gf.pk.n; r++) per[gf.pk.prm[r * FAR_NP + 1]].push(r); per.forEach((recs, ci) => { if (recs.length && gf.cells[ci]) js.push({ g, ci, recs, k: 0 }); }); } /* (New mode: the group's far copies only, farCellCore) */
-        const recs = []; for (let r = 0; r < gf.pk.n && gf.pk.prm[r * FAR_NP] >= LEVELS[LEVELS.length - 2]; r++) if (!gf.cellSet || gf.cellSet.has(gf.pk.prm[r * FAR_NP + 1])) recs.push(r); /* (a chunk: its cells' buildings, tallChunksCore) */
+        const recs = []; for (let r = 0; r < gf.pk.n && gf.pk.prm[r * FAR_NP] >= LEVELS[LEVELS.length - 2]; r++) if (!gf.cellSet || gf.cellSet.has(gf.pk.prm[r * FAR_NP + 1])) recs.push(r); /* (a chunk: its cells' buildings, tallAssemble.js) */
         if (recs.length) js.push({ g, ci: -1, recs, k: 0 }); else g.sky = null; // (sky null: nothing drawn far)
         farSlots(gf, js); this.farQ.push(...js); gf.jobs = js.length;
         if (!gf.jobs) this.farFree(g);
@@ -1045,7 +840,7 @@ export class CityScenery extends CityBuilder {
   // a job's copies done: its own vertices into the group's room (damage already done to them written in, their run
   // added to the building's: destruction.js), its mesh
   farFinish(j) {
-    const g = j.g, gf = g.far, F = j.F, G = gf.M.geo, base = g.nearN, b0 = base + j.off, v0 = (gf.base ?? base) + j.off, FS = this.farStats, at = G.attributes; // (its own slot of the room: farSlots) (v0: where farOut puts them, the whole group's near count on for a chunk's, tallChunksCore)
+    const g = j.g, gf = g.far, F = j.F, G = gf.M.geo, base = g.nearN, b0 = base + j.off, v0 = (gf.base ?? base) + j.off, FS = this.farStats, at = G.attributes; // (its own slot of the room: farSlots) (v0: where farOut puts them, the whole group's near count on for a chunk's, tallAssemble.js)
     if (j.out) gf.pend -= F.n;
     const o = j.out || farOut(j, gf.I, v0);
     if (o.b0 !== v0) { console.warn('[city worker] far copies out of order: made again'); j.out = j.F = null; j.k = 0; gf.left++; gf.inW = null; this.farQ.unshift(j); return; } // (never yet: a batch's are finished in order)
@@ -1060,7 +855,7 @@ export class CityScenery extends CityBuilder {
     if (j.ci >= 0) { const c = gf.cells[j.ci]; c.fm = this.farCell(o.K, o.off, o.oE, G, c, g.m); FS.tris += o.nL / 3; this.visAt = null; this.lodQ?.add(g); // (visAt: its detail worked out next frame, update) (lodQ: the core's levels told, levelsCore) (Classic only: New mode makes no cell jobs, farPlan)
       c.fk = o.K.subarray(0, o.oE); } /* (kept: the group's far mesh is made from it, farSet) */
     else { // (the group mesh's index, written over: never longer than the near one it replaces, level for level)
-      if (gf.map) { const J = o.J, mp = gf.map, vb = gf.base; for (let q = 0; q < o.nL; q++) { const v = J[q]; J[q] = v < vb ? mp[v] : v - vb + base; } } /* (a chunk's: into its own vertices, tallChunksCore) */
+      if (gf.map) { const J = o.J, mp = gf.map, vb = gf.base; for (let q = 0; q < o.nL; q++) { const v = J[q]; J[q] = v < vb ? mp[v] : v - vb + base; } } /* (a chunk's: into its own vertices, tallAssemble.js) */
       const ix = g.m.isCoreDraw ? g.m.geo.index : g.m.geometry.index; // (New mode: the group's list is the first lvN of its geo's)
       if (o.nL <= (g.m.isCoreDraw ? g.lvN : ix.count)) { if (g.m.isCoreDraw) ix.put(0, o.J.subarray(0, o.nL)); else farPut(ix, o.J, 0, o.nL); g.lvF = o.lv; this.lodQ?.add(g); FS.groupTris += o.nL / 3; FS.groupNear += g.lv[LEVELS.length - 2] / 3; }
       if (this.skyOn && G.attributes.position.array.length) { const f = g.lvF === o.lv, J = f ? o.J : gf.I; g.skyGen = skyCompact(G.attributes, J, f ? o.nL : g.lv[LEVELS.length - 2], f ? o.lv : g.lv); (this.skyCQ ||= []).push(g); } // (made a few ms a frame: skyStep) // (what its group mesh draws, a copy of its own: skyline.js)
@@ -1312,7 +1107,7 @@ export class CityScenery extends CityBuilder {
   // (each update first: the lanes for the mode the game is in now (a job sent to a thread before the stepper took over
   // is given up and sent again in place, so a test's results never wait on a thread), then an in-place lane's replies)
   cwSync() { const L = this.cwL; if (L && L.inline !== this.cwInline()) this.cwStop(false); this.cwL?.drain(); }
-  cwInit() { return { type: 'init', n: this.city.U.length, hdr: this.city.hdr, qn: this.qn, masts: this.masts, hole: this.hole, helipads: this.helipads, water: this.water, dens: [...this.dens], fac: facadeTable(), cut: !!this.coreCut, farWalls: FAR_WALLS.on }; } // (and tools/test/jobs/cityworker.js's own worker)
+  cwInit() { return { type: 'init', n: this.city.U.length, hdr: this.city.hdr, qn: this.qn, masts: this.masts, hole: this.hole, helipads: this.helipads, water: this.water, dens: [...this.dens], fac: facadeTable(), cut: !!this.coreCut, farWalls: FAR_WALLS.on, pieces: NEAR_PIECES.k }; } // (and tools/test/jobs/cityworker.js's own worker)
   // the lanes gone (dead: for good, the tiles built here from now on; else made again when next wanted) and their jobs
   cwStop(dead) {
     this.cwStopping = true;
@@ -1378,7 +1173,7 @@ export class CityScenery extends CityBuilder {
     let tq = performance.now(); const pause = () => STEP.on || performance.now() - tq > 3;
     for (const c of r.cells) { cells.set(c.ck, this.writerIn(c, fw, remap)); if (pause()) { yield; tq = performance.now(); } }
     const wr = (w) => (w === 'box' || w === 'tank' ? fw[w] : cells.get(w));
-    for (let a = 0; a < r.ops.length; a += 128) { this.opsIn(r.ops.slice(a, a + 128), wr, t); if (pause()) { yield; tq = performance.now(); } }
+    for (const O = list(r.ops); O.left;) { this.opsIn(O, 128, wr, t); if (pause()) { yield; tq = performance.now(); } }
     this.statsIn(r.stats);
     t.arr = null; this.lowFinish(t, cells, r.occ, fw);
   }
@@ -1401,11 +1196,12 @@ export class CityScenery extends CityBuilder {
   // a writer (its arrays as written) and a cell's roof furniture's writers
   writerIn(c, fw, remap) { return unpackWriter(c, MeshW, fw, remap); } // (cityMsg.js: packed by the worker there too)
   furnIn(f, remap) { return unpackFurn(f, FurnK, remap); }
-  // the collision boxes, made in the order building() made them (wr: a writer by the name the worker gave it; t: the
+  // the collision boxes, made in the order building() made them, the next n of them (O: numPack.js list; wr: a writer by the name the worker gave it; t: the
   // tile a lazy one's parts are worked out for, unless the worker named its own); the entries, in that order
-  opsIn(ops, wr, t) {
+  opsIn(O, n, wr, t) {
     const E = [];
-    for (const { b, y0, y1, tile, p } of ops) {
+    for (; n-- > 0 && O.left;) {
+      const { b, y0, y1, tile, p } = O.next();
       const e = this.addBox(b, y0, y1, tile);
       if (p.parts) e.parts = p.parts;
       if (p.lz) lazyBoxes(this, e, ...p.lz, p.lzT ? this.tiles.get(p.lzT) : t);
@@ -1461,7 +1257,8 @@ export class CityScenery extends CityBuilder {
     this.cwL.release(J.L);
     if (r.page) { this.tallJob = null; this.tallStats.page++; (this.tallStats.why ??= []).push(r.why); this.tallBuilt(J.j); return; }
     // (its facade programs now, before the next group is sent with the ones made since: facadesIn; the rest a few ms a frame, tallArrived)
-    const remap = this.facadesIn(r), fws = new Map(r.fws.map(([fk, f]) => [fk, this.furnIn(f, remap)])), M = this.writerIn(r.M, null, remap);
+    const remap = this.facadesIn(r), fws = new Map(r.fws.map(([fk, f]) => [fk, this.furnIn(f, remap)])), M = r.A ? { ...r.M, geo: null, dmgW: null } : this.writerIn(r.M, null, remap);
+    if (r.A && remap) for (const m of r.A.meshes) { const A = m.a.atl; for (let q = 0; q < m.nN * 4; q += 4) { const id = remap.get(A[q]); if (id != null) A[q] = id; } } // (its facade programs, as writerIn's)
     this.tallJob = null; (this.tallArr ??= []).push(this.tallArriveGen(J.j, r, remap, fws, M));
     this.tallTurn = false; this.farTurn = true; if (this.tallQ.length && this.tallMine() && !this.cwYield('tall')) this.tallNext(); // (the next one now, unless a low tile's turn (one lane): the worker builds it while this frame goes on)
   }
@@ -1529,19 +1326,19 @@ export class CityScenery extends CityBuilder {
       have.add(key); const d = this.city.U.slice(tt.off, this.cwEnd.get(key)); data.push({ key, off: tt.off, data: d }); tr.push(d.buffer);
     }
     const tapes = {}; for (const rc of recs) { const T = this.ov.tapes[rc.ord]; if (T) tapes[rc.ord] = T; }
-    return [{ type: 'tall', id: ++this.cwId, k, cx: H.x0 + (gi + 0.5) * GROUP * H.tile, cz: H.z0 + (gj + 0.5) * GROUP * H.tile, recs: recs.map((rc) => ({ o: rc.o, cx: rc.cx, cz: rc.cz, top: rc.top, ord: rc.ord, tk: rc.t.i + ',' + rc.t.j })), data, tapes, lyOn: this.layoutOn(), patch: this.marinaPatch(), fac }, tr];
+    return [{ type: 'tall', id: ++this.cwId, k, cx: H.x0 + (gi + 0.5) * GROUP * H.tile, cz: H.z0 + (gj + 0.5) * GROUP * H.tile, recs: pack(recs.map((rc) => ({ o: rc.o, cx: rc.cx, cz: rc.cz, top: rc.top, ord: rc.ord, tk: rc.t.i + ',' + rc.t.j })), tr), data, tapes: pack(tapes, tr), lyOn: this.layoutOn(), patch: this.marinaPatch(), fac }, tr];
   }
   // group j's buildings back (its facade programs and writers made again when it came: tallStep): its collision boxes,
   // far pack (its entries: the boxes'), occluders and stats made here again, then its meshes as tallGroup makes them
   *tallArriveGen(j, r, remap, fws, M) {
     const wr = (w) => (w === 'M' ? M : fws.get(+w.slice(2))[w[0] === 'b' ? 'box' : 'tank']), E = [];
     let tq = performance.now();
-    for (let a = 0; a < r.ops.length; a += 256) { E.push(...this.opsIn(r.ops.slice(a, a + 256), wr, null)); if (STEP.on || performance.now() - tq > 4) { yield; tq = performance.now(); } } // (the collision boxes, a few hundred at a time)
+    for (const O = list(r.ops); O.left;) { E.push(...this.opsIn(O, 64, wr, null)); if (STEP.on || performance.now() - tq > 4) { yield; tq = performance.now(); } } // (the collision boxes, some at a time)
     const pk = { ...r.pk, t: r.tIdx.map((i) => (i >= 0 ? E[i] : null)) };
     if (remap) for (let o = 0; o < pk.n * FAR_NP; o += FAR_NP) for (const q of [3, 4, 7, 10]) { const id = remap.get(pk.prm[o + q]); if (id != null) pk.prm[o + q] = id; } // (its facade programs: front, rear, walls, roof look)
-    for (const ob of r.occ) { const t = this.tiles.get(ob.tk); delete ob.tk; (t.occ || (t.occ = [])).push(ob); if (this.core) { ob.ti = t.i; ob.tj = t.j; ob.ord = t.occ.length - 1; } } /* (New mode: as buildTall's) */
+    const occ = unpack(r.occ); for (const ob of occ) { const t = this.tiles.get(ob.tk); delete ob.tk; (t.occ || (t.occ = [])).push(ob); if (this.core) { ob.ti = t.i; ob.tj = t.j; ob.ord = t.occ.length - 1; } } /* (New mode: as buildTall's) */
     this.statsIn(r.stats); this.stats.tall += r.n;
-    yield* this.tallMeshGen(j[0], M, r.lv, new Map(r.cells), r.occ, fws, new Map(r.ckOf), pk);
+    if (r.A) { if (M.n) yield* this.tallMakeGen(j[0], M, r.A, occ, pk, fws); } else yield* this.tallMeshGen(j[0], M, r.lv, new Map(r.cells), occ, fws, new Map(r.ckOf), pk);
     this.tallMeshes = this.tallGroups.flatMap((g) => g.cells);
   }
   // the groups back from the worker made, budget ms of them (in order)

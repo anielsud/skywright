@@ -37,6 +37,8 @@ import { Facades, withFacades } from './facades.js';
 import { packWriter, packFurn, packOps, packStats } from './cityMsg.js';
 import { Ground } from './ground.js';
 import { WG } from './workerGround.js';
+import { assembleTall, NEAR_PIECES } from './tallAssemble.js';
+import { pack, unpack } from './numPack.js';
 
 const SEG = 10; // (numbers a building-line segment: setback.js indexSegs)
 
@@ -44,7 +46,7 @@ class WorkerCity extends CityBuilder {
   constructor(m) {
     const buf = new ArrayBuffer(m.n * 2), city = { hdr: m.hdr, U: new Uint16Array(buf), S: new Int16Array(buf) };
     super(city, m.qn, { masts: m.masts, hole: m.hole, helipads: m.helipads, water: m.water });
-    this.coreCut = !!m.cut; FACADE_CUT.lean = this.coreCut; if (m.farWalls != null) FAR_WALLS.on = !!m.farWalls; /* (#642 lod-far: the page's switch, cityBuild.js FAR_WALLS) */ /* (New mode's wall cut: cityBuild.js MeshW.cutWall; lean: the far copies' writers, farRun) */
+    this.coreCut = !!m.cut; FACADE_CUT.lean = this.coreCut; if (m.pieces) NEAR_PIECES.k = m.pieces; if (m.farWalls != null) FAR_WALLS.on = !!m.farWalls; /* (#642 lod-far: the page's switch, cityBuild.js FAR_WALLS) */ /* (New mode's wall cut: cityBuild.js MeshW.cutWall; lean: the far copies' writers, farRun) */
     this.dens = new Map(m.dens); // (the page's: dense() counts every tile's tall records, and this has only some tiles)
     this.have = new Set(); this.feet = null; this.hy = null; this.hw = null; this.ops = null;
   }
@@ -114,7 +116,7 @@ export function cityWorker() {
     const tr = [], ck = new Map(), cells = [];
     for (const [k, M] of st.cells) { ck.set(M, k); cells.push(packWriter(M, tr, { ck: k })); }
     const fw = st.fw ? packFurn(st.fw, tr) : null;
-    const ops = packOps(C.ops, (h) => (h === st.fw?.box ? 'box' : h === st.fw?.tank ? 'tank' : ck.get(h))), stats = packStats(C);
+    const ops = packOps(C.ops, (h) => (h === st.fw?.box ? 'box' : h === st.fw?.tank ? 'tank' : ck.get(h)), tr), stats = packStats(C);
     const fac = C.jobF.list(C.fac0); // (the programs this tile made, in order: ids from NCELL + fac0)
     C.feet = C.hy = C.hw = C.ops = C.jobF = null;
     return [{ id: m.id, cells, fw, occ: st.occ || [], ops, stats, fac, fac0: C.fac0, one }, tr];
@@ -126,8 +128,8 @@ export function cityWorker() {
     const U = C.city.U;
     for (const r of m.data) { U.set(r.data, r.off); C.have.add(r.key); }
     F.sync(m.fac); C.fac0 = F.count;
-    C.ov = { tapes: m.tapes }; C.lyOn = m.lyOn; C.patch = m.patch; C.roads = NO_ROADS; C.J = null; C.curLines = null;
-    C.tjob = { F: F.fork(), id: m.id, cx: m.cx, cz: m.cz, recs: m.recs.map((r) => ({ ...r, t: C.tiles.get(r.tk) })) };
+    C.ov = { tapes: unpack(m.tapes) }; C.lyOn = m.lyOn; C.patch = m.patch; C.roads = NO_ROADS; C.J = null; C.curLines = null;
+    C.tjob = { F: F.fork(), id: m.id, cx: m.cx, cz: m.cz, recs: unpack(m.recs).map((r) => ({ ...r, t: C.tiles.get(r.tk) })) };
     C.hy = new Map(); C.hw = new Map();
     return tallRun();
   }
@@ -144,16 +146,16 @@ export function cityWorker() {
     try { G = withFacades(j.F, () => C.tallRecords(M, j.recs)); } catch (e) { if (e !== TAPE_MISS) throw e; const why = `record ${C.curOrd} (${C.tp ? 'its tape has no ' + C.tapKey : 'no tape'})`; C.tjob = C.miss = null; return [{ id: j.id, tall: true, page: true, why }, []]; }
     const miss = C.miss; C.miss = null;
     if (miss.ly.length || miss.wp.length) { const ly = Float64Array.from(miss.ly), wp = Float64Array.from(miss.wp); return [{ id: j.id, tall: true, ask: true, ly, wp }, [ly.buffer, wp.buffer]]; }
-    const tr = [], Mo = packWriter(M, tr);
+    const tr = [], pk = farDone(G.pk), A = C.coreCut && M.n ? assembleTall(M, G.lv, G.cells, G.ckOf, pk, tr) : null, Mo = A ? { cx: M.cx, cz: M.cz, n: M.n, rd: M.rd } : packWriter(M, tr); // (New mode: its meshes worked out here, tallAssemble.js, and only what the page needs of the writer)
     const names = new Map([[M, 'M']]), fws = [];
     for (const [fk, fw] of G.fws) { names.set(fw.box, 'b:' + fk); names.set(fw.tank, 't:' + fk); fws.push([fk, packFurn(fw, tr)]); }
     const at = new Map(C.ops.map((o, i) => [o.t, i]));
-    const ops = packOps(C.ops, (h) => names.get(h));
-    const pk = farDone(G.pk), tIdx = G.pk.t.map((e) => (e ? at.get(e) ?? -1 : -1)); delete pk.t;
+    const ops = packOps(C.ops, (h) => names.get(h), tr);
+    const tIdx = G.pk.t.map((e) => (e ? at.get(e) ?? -1 : -1)); delete pk.t;
     tr.push(pk.prm.buffer, pk.rings.buffer, pk.pts.buffer, pk.str.buffer, pk.edges.buffer);
-    const occ = G.occ.map((ob) => { const { t, ...o } = ob; return { ...o, tk: t.i + ',' + t.j }; });
+    const occ = G.occ.map((ob) => { const { t, ...o } = ob; return { ...o, tk: t.i + ',' + t.j }; }), occP = pack(occ, tr);
     const stats = packStats(C, true);
-    const fac = j.F.list(C.fac0), out = { id: j.id, tall: true, M: Mo, lv: G.lv, cells: [...G.cells], ckOf: [...G.ckOf], fws, occ, ops, pk, tIdx, n: G.n, stats, fac, fac0: C.fac0 };
+    const fac = j.F.list(C.fac0), out = { id: j.id, tall: true, M: Mo, A, ...(A ? {} : { lv: G.lv, cells: [...G.cells], ckOf: [...G.ckOf] }), fws, occ: occP, ops, pk, tIdx, n: G.n, stats, fac, fac0: C.fac0 };
     C.tjob = C.ops = C.hy = C.hw = null; C.roads = null; C.ov = null;
     return [out, tr];
   }

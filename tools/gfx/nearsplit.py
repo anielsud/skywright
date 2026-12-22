@@ -6,7 +6,7 @@ machine (fragments, triangles, draws; no timings), New mode only.
   python3 tools/gfx/nearsplit.py --report DIR
 
 The flight, poses and counting are tools/gfx/fragcount.py's (New York, noon, Low, 1920x934 by default, city loaded):
-A (20 s along the comparison route), B (0.3 s), C, D, E (2, 8, 40 s). --k: realCity.js NEAR_PIECES.k for the run (the
+A (20 s along the comparison route), B (0.3 s), C, D, E (2, 8, 40 s). --k: tallAssemble.js NEAR_PIECES.k for the run (the
 cells cut k x k, a piece's buildings together in the list; 1: main's order). At each pose, each variant is counted:
   base     the game as it is
   off      src/gfx/layers/buildings.js NEAR_SPLIT off: every near cell one drawable (with its plain half); with --k 1
@@ -50,7 +50,7 @@ EMU = r"""(async (o) => {
     const tw = d.tw, cOn = d.sent === 1, pOn = !!tw && tw.sent === 1; if (!cOn && !pOn) continue;
     cells++;
     const P = d.parts, nb = P.n, A = d.base + d.drawRange.start, N = d.drawRange.count, per = o.mode === 'bld';
-    /* (runs: consecutive buildings of one piece (realCity.js NEAR_PIECES: a piece's buildings are together in the list), or each building) */
+    /* (runs: consecutive buildings of one piece (tallAssemble.js NEAR_PIECES: a piece's buildings are together in the list), or each building) */
     const runs = []; for (let b = 0; b < nb; b++) { const L = runs[runs.length - 1]; if (!per && L && P.piece[L.b1 - 1] === P.piece[b]) L.b1 = b + 1; else runs.push({ b0: b, b1: b + 1 }); }
     parts += runs.length;
     const occB = Oc.worldBounds(d);
@@ -120,7 +120,7 @@ async def run(a, origin, ws_url):
         await cdp.send('Page.navigate', url=origin + '/')
         await cdp.wait_for("window.__sky && window.__sky.hangar && window.__sky.presets.length && !document.getElementById('splash')", 120, 'boot 2')
         await cdp.js(f'{S}.gfx.core.ready.then(() => 1)', timeout=120)
-        await cdp.js(f"import(new URL('src/realCity.js', location.href).href).then((M) => {{ M.NEAR_PIECES.k = {a.k}; return 1; }})")
+        await cdp.js(f"import(new URL('src/tallAssemble.js', location.href).href).then((M) => {{ M.NEAR_PIECES.k = {a.k}; return 1; }})")
         await cdp.js(f"""(() => {{ Object.assign({S}.flightCfg, {json.dumps(FC.CFG)}); {S}.settings.quality = 'low';
             const d = {S}.presets.find((p) => {{ try {{ const x = {S}.analyze(p); return !x.car && !x.boat && !x.heli && !x.rocket && !x.bike; }} catch {{ return false; }} }}) || {S}.presets[0]; {S}.hangar.load(d); {S}.startFlight(); return d.name; }})()""")
         await cdp.wait_for(f'{S}.F && {S}.F.world', 240, 'the flight')
@@ -184,7 +184,7 @@ if __name__ == '__main__':
     ap.add_argument('--settle', type=float, default=10)
     ap.add_argument('--poses', default='A,B,C,D,E')
     ap.add_argument('--variants', default='off,piece,bld')
-    ap.add_argument('--k', type=int, default=6, help='realCity.js NEAR_PIECES.k for the run (the cells cut k x k; 1: not cut)')
+    ap.add_argument('--k', type=int, default=6, help='tallAssemble.js NEAR_PIECES.k for the run (the cells cut k x k; 1: not cut)')
     ap.add_argument('--d', type=float, default=400, help='emulated variants: near cells within this many metres of the camera')
     ap.add_argument('--report')
     a = ap.parse_args()

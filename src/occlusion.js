@@ -12,6 +12,8 @@
 //  - a mesh is hidden only if every pixel of its bounds' screen rectangle (rounded outwards) holds an occluder
 //    nearer than the nearest corner of its bounds; bounds reaching the camera's near plane are never hidden.
 
+import { inscribed } from './kern.js';
+
 export const OCC_LAYER = 3; // (cascades.js has 2: NEAR_SHADOW)
 export const BW = 128, BH = 64; // the depth buffer (pixels)
 
@@ -19,7 +21,8 @@ export const BW = 128, BH = 64; // the depth buffer (pixels)
 // walls at least: a near-rectangle its own box cut back; else the footprint's inside sampled on a grid of up to 32 x 32 cells, the largest rectangle of cells
 // inside, cut back by shrink and a cell (a cell's centre inside doesn't make the whole cell inside), then checked
 // exactly (corners inside, no wall crossing it). null if nothing worth having (under 3 m across) or the check fails.
-export function inscribedBox(P, holes, b, shrink = 2) {
+export const inscribedBox = (P, holes, b, shrink = 2) => inscribed(P, holes, b, shrink, inscribedBoxJS); // (kern/mesh.cpp inscribed; its twin:)
+export function inscribedBoxJS(P, holes, b, shrink) {
   const { cx, cz, ux, uz, hl, hw } = b;
   if (hw - shrink < 1.5) return null;
   const rings = [P, ...holes].map((R) => R.map((p) => [(p[0] - cx) * ux + (p[1] - cz) * uz, -(p[0] - cx) * uz + (p[1] - cz) * ux]));
@@ -177,7 +180,8 @@ const EDGES = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [
 // its triangles sorted into n x n columns of its box by their first corner, each column the box round its triangles
 // (each triangle wholly in its column's box). From its positions and indices while they're still here (before upload):
 // local boxes, flat [x0 y0 z0 x1 y1 z1, ...], the empty columns left out. Kept on the mesh (userData.occL).
-export function binBounds(m, pos, idx, count, n) {
+export function binBounds(m, pos, idx, count, n) { m.userData.occL = binsOf(pos, idx, count, n); }
+export function binsOf(pos, idx, count, n) { // (kern/mesh.cpp binBounds' twin)
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (let k = 0; k < count; k++) { const v = idx[k] * 3, x = pos[v], z = pos[v + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
   const B = new Float64Array(n * n * 6); for (let b = 0; b < n * n; b++) B.set([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], b * 6);
@@ -190,7 +194,7 @@ export function binBounds(m, pos, idx, count, n) {
     }
   }
   const out = []; for (let b = 0; b < n * n; b++) if (B[b * 6] <= B[b * 6 + 3]) out.push(...B.subarray(b * 6, b * 6 + 6));
-  m.userData.occL = out;
+  return out;
 }
 // ...in the world: [x0 y0 z0 x1 y1 z1] boxes, flat (computed once and kept: static meshes). Without binBounds' boxes,
 // the geometry's box.

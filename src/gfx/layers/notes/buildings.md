@@ -205,7 +205,7 @@ where that is exact (`FACADE` in `buildings.js`; the outputs in `gfx/materials/C
 
 - **The near split** (#642 near split). A tall group's cell is one drawable ~500 m across whose triangles draw in their
   list's order, far before near: with the camera in it, 0.4-1.1 screens of facade were shaded and covered. The build
-  side orders a cell's buildings by piece (`realCity.js NEAR_PIECES`: the cell cut 6 x 6 by footprint centre, tallest
+  side orders a cell's buildings by piece (`tallAssemble.js NEAR_PIECES`: the cell cut 6 x 6 by footprint centre, tallest
   first in each piece) and keeps each building's runs and box (`partsOf`: `cell.m.parts`); the layer sends each half's
   pieces as index ranges of the list as sent (a piece's main run and its late run, mapped through the facade split,
   `mapRange`) with the piece's box, once and again when the geo's split changes (`partsSend`, `NEAR_SPLIT`); the core
