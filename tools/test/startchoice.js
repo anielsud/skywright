@@ -14,7 +14,7 @@
 // exactly where a fresh start did, so the browser restarts only one start per kind of spawn (canyon-lauterbrunnen.js).
 import { Aircraft, REALISM } from '../../src/aircraft.js';
 import { analyze } from '../../src/design.js';
-import { chooseStart, LAND_STARTS, BOAT_STARTS } from '../../src/startChoice.js';
+import { chooseStart, guessStart, planAirStart, planApproach, LAND_STARTS, BOAT_STARTS } from '../../src/startChoice.js';
 
 export const nodeSuite = { files: ['src/startChoice.js', 'src/design.js', 'src/landStart.js', 'src/world.js', 'tools/test/restart.js', 'tools/test/startchoice.js', 'tools/test/node/world.mjs'], headless: true };
 
@@ -90,15 +90,20 @@ async function restartSpawns(c, ctx) {
     else p = false;
     return { start: r.start, spawn: r.spawn, ac, p: p ? [...ac.x.toArray(), ...ac.q.toArray()] : null };
   };
+  // the spot guessed before the World is there (guessStart: the ground round it is meshed meanwhile), against where the start really is
+  const rw = w.runways[0] || w.runway, plane = analyze(ctx.presets.find((p) => p.name === 'Kestrel')), air = planAirStart(w, rw, 450), hov = planAirStart(w, rw, 120), ap = planApproach(w, rw);
+  const guesses = [['in the air', { start: 'air' }, air.s * (rw.len / 2 + 1200)], ['a helicopter in the air', { start: 'air' }, hov.s * (rw.len / 2 + 1200), { ...plane, heli: true }], ['landing challenge', { start: 'runway', mode: 'landing' }, ap.s * (rw.len / 2 - 380 + ap.dist)], ['runway', { start: 'runway' }, rw.len / 2 - 60]].map(([label, cfg, z, v]) => {
+    const g = guessStart({ location: c.loc, ...cfg }, v || plane, rw), off = Math.hypot(g[0] - rw.x, g[1] - z);
+    return { name: `${c.loc}: ${label}: the ground is got ready where the flight starts`, ok: off < 700, why: `guessed ${off.toFixed(0)} m off (under 700)` }; });
   const first = RESTART_STARTS.map((s) => pose(s, true));
   let hit = 0;
   for (const f of first) hit += damage({ F: { world: w, effects: fx, ac: f.ac }, THREE }).buildings;
   for (let k = 0; k < 30; k++) w.destruct.update(0.1, fx, { position: new THREE.Vector3() }, []);
   w.reset();
   const again = RESTART_STARTS.map((s) => pose(s, false));
-  return RESTART_STARTS.map(([label, name, , want], i) => {
+  return [...guesses, ...RESTART_STARTS.map(([label, name, , want], i) => {
     const a = first[i], b = again[i], same = !!(a.p && b.p) && a.p.every((v, k) => Math.abs(v - b.p[k]) <= 1e-3);
     return { name: `${c.loc}: ${label} (${name}): a restart starts where a fresh start did`, ok: same && a.start === want && b.start === want,
       why: `start ${a.start}/${b.start} (spawn ${a.spawn}) at ${a.p ? a.p.slice(0, 3).map((v) => v.toFixed(1)).join(', ') : '-'}: ${same ? 'same pose' : 'MOVED'} after ${hit} buildings hit and World.reset` };
-  });
+  })];
 }

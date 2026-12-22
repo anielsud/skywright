@@ -118,8 +118,10 @@ export function warmFacts(globals) {
 }
 const holds = (facts, n) => { const neg = n[0] === '!', k = neg ? n.slice(1) : n; return !facts.has(k) ? true : facts.get(k) !== neg; };
 const variantBits = (o) => (o.variants || ['plain']).reduce((b, v) => b | WARM[v], 0);
-/* the warm-up's pace: warm draws a drawn frame (0: the core's own, 4). A measurement sets window.__skyWarmPerFrame (tools); not a player switch */
-export const WARM_PACE = { perFrame: 0 };
+/* the warm-up's pace: warm draws a drawn frame (0: the core's own, 4). A measurement sets window.__skyWarmPerFrame (tools); not a player switch.
+   16: a program costs the same whatever the pace, but each frame behind the loading screen costs a whole frame besides (the tablet:
+   ~850 ms each, 19-23 of them, most only there to draw the next 4) */
+export const WARM_PACE = { perFrame: 16 };
 
 /* (#642 readiness 2) a material download's tries after a network failure (material): 0.5 s, 1, 2, 4, 8, then every 15 s,
    about a minute in all, the layer's create waiting meanwhile (made late, not failed: the city, or the player's vehicle,
