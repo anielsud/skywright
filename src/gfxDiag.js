@@ -41,7 +41,7 @@ const TREES = ['world.flora.group', 'canopy', 'world.flora.cover'], ROOFTOPS = [
    sun is behind these views, so they are priced by adding them), ground (Layers.setGround), look (Layers.setLook), relief */
 const HALF = ['1/2 px', { canvas: 0.5 }];
 const PRICES = [['no shadows', { shadows: false }], ["High's shadows", { shadows: 'high' }], ["Medium's shadows", { shadows: 'medium' }],
-  ['no bloom, grade, FXAA', { post: false }], ['no occlusion', { screen: { ao: false } }], ['with sun shafts', { rays: true }],
+  ['no bloom, grade, FXAA', { post: false }], ['with sun shafts', { rays: true }],
   ['no paving', { ground: { pave: 0 } }], ['no sky light on walls', { look: { env: 0, glass: 0 } }], ['no wall relief', { relief: false }],
   ['no rooftop tanks and units', { hide: ROOFTOPS }], ['no trees or grass', { hide: TREES }], HALF];
 /* (Medium's own: it has no shadow map and no post-processing to turn off) */
