@@ -25,4 +25,4 @@ EX(run) int run() {
   if (tar) finish(40, tr.v, tr.nv, 7, S3, 3, tr.I, tr.nI, tr.vAt, fine && job.lenSplit > 0, sz);
   for (int k = 0; k < 2; k++) { Soup& s = k ? sTrack : sWalk; if (!s.n) continue; const Weld w = weld(s.v.p, s.n, 15); finish(48 + k * 8, pick(s.v.p, w, 15, 0, 15), w.nv, 15, S5, 5, w.ix, s.n, s.n, fine && !k && job.lenSplit > 0, sz); }
   if (job.dwl == job.dwl && job.dwl > -INF) water(job.dwl); if (fine) { physGrid(); rails(); put(8, phS, phN * phN + 1); put(9, phL, phS[phN * phN]); } if (job.nW) wallMesh();
-  put(0, pos, N * 3); put(1, phys, N); put(2, nrm, N * 3); put(3, idx, nt * 3); put(4, tk, nt); put(5, nat, N); put(6, ang, nt); static i32 st[8]; st[0] = stFix; st[1] = stFail; st[2] = stSoft; st[3] = stBend; st[4] = stAdded; st[5] = phN; put(7, st, 8); put(10, PCN, 64); put(11, REC, 4); return 1; }
+  put(0, pos, N * 3); put(1, phys, N); put(2, nrm, N * 3); put(3, idx, nt * 3); put(4, tk, nt); put(5, nat, N); put(6, ang, nt); static i32 st[8]; st[0] = stFix; st[1] = stFail; st[2] = stSoft; st[3] = stBend; st[4] = stAdded; st[5] = phN; put(7, st, 8); put(10, PCN, 64); put(11, REC, 4); put(12, BOX, 480); return 1; }

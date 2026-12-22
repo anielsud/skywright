@@ -3,12 +3,18 @@
 #pragma once
 #include "delaunay.h"
 #include "rules.h"
+#include <wasm_simd128.h>
 
 // the job (src/layoutK.js fills it: the numbers in this order)
 struct Job { double x0, z0, size, city, warp, gx0, gz0, gsp, gf, wl, dwl, latI, latJ, ni, nj, fine, nRuns, nJ, rk, rn, r0, rd, rh, su, jx, jg, jp, G, eg, ne0, ne1, ne2, ne3, nP, PX, PZ, kinds, nE, E, nE0, nKS, ks, nKF, kf, nBis, bis, nW, walls, eW, eE, eS, eN, eLen, hasC, c0, c1, c2, c3, cl, clx, clz, clf, clI, clJ, cln, clR, clMin, clTol, trig, lenSplit, sqFine, sqBlock; };
 static Job job;
 static i32 OUT[160]; // (what a job made: a pointer and a count a slot, layoutK.js)
 static inline void put(int slot, const void* p, int n) { OUT[slot * 2] = (i32)p; OUT[slot * 2 + 1] = n; }
+// (an index for nv corners: 16 bits each where that's enough)
+static void putIx(int slot, const u32* I, int n, int nv) { if (nv > 65536) return put(slot, I, n); u16* o = anew<u16>(n + 1); int i = 0; for (; i + 8 <= n; i += 8) wasm_v128_store(o + i, wasm_i8x16_shuffle(wasm_v128_load(I + i), wasm_v128_load(I + i + 4), 0, 1, 4, 5, 8, 9, 12, 13, 16, 17, 20, 21, 24, 25, 28, 29)); for (; i < n; i++) o[i] = I[i]; put(slot, o, n); }
+// (the box of a slot's positions, in slot 12)
+static double BOX[80][6];
+static void putBox(int slot) { const float* p = (float*)OUT[slot * 2]; const int n = OUT[slot * 2 + 1]; v128_t a = wasm_f32x4_const_splat(__builtin_inff()), b = wasm_f32x4_const_splat(-__builtin_inff()); int i = 0; for (; i + 3 < n; i += 3) { const v128_t v = wasm_v128_load(p + i); a = wasm_f32x4_pmin(a, v); b = wasm_f32x4_pmax(b, v); } float A[4], B[4]; wasm_v128_store(A, a); wasm_v128_store(B, b); double* o = BOX[slot]; for (int q = 0; q < 3; q++) { if (i < n) { const float x = p[i + q]; if (x < A[q]) A[q] = x; if (x > B[q]) B[q] = x; } o[q] = A[q]; o[q + 3] = B[q]; } }
 
 static void decode() {
   const Job& j = job; const u8* rk = (u8*)(u32)j.rk; const u16* rn = (u16*)(u32)j.rn; i32* r0 = (i32*)(u32)j.r0; const i16 *rd = (i16*)(u32)j.rd, *rh = (i16*)(u32)j.rh; i32* jx = (i32*)(u32)j.jx; const i16* jg = (i16*)(u32)j.jg; const double* su = (double*)(u32)j.su; const u8* jp = (u8*)(u32)j.jp;

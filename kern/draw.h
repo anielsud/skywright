@@ -4,13 +4,21 @@
 #include "ribs.h"
 #include "weld.h"
 
-// ---- long triangles cut (splitLong): corners of k numbers each (x, y, z first), every edge at most len
-struct Cutter { Vec<double> V; int k; IMap mid; Vec<u32> I;
-  void init(const float* A, int nv, int st) { V = {}; I = {}; k = st; V.need(nv * st * 2 + st); for (int i = 0; i < nv * st; i++) V.p[i] = A[i]; V.n = nv * st; mid = {}; mid.init(1024); }
-  int half(u32 a, u32 b) { const i64 q = a < b ? ((i64)a << 32) | b : ((i64)b << 32) | a; int m = mid.get(q); if (m >= 0) return m; m = V.n / k; mid.set(q, m); double* o = V.add(k); const double *p = V.p + a * k, *r = V.p + b * k; for (int e = 0; e < k; e++) o[e] = (p[e] + r[e]) / 2; return m; }
-  double d2(u32 a, u32 b) const { const double *p = V.p + a * k, *q = V.p + b * k, x = p[0] - q[0], y = p[1] - q[1], z = p[2] - q[2]; return x * x + y * y + z * z; }
-  void cut(u32 a0, u32 b0, u32 c0, double L2) { u32 st[384]; int n = 0; st[n++] = a0; st[n++] = b0; st[n++] = c0; while (n) { const u32 c = st[--n], b = st[--n], a = st[--n]; const double q = d2(a, b), r = d2(b, c), s = d2(c, a); if ((q <= L2 && r <= L2 && s <= L2) || n > 370) { I.push(a); I.push(b); I.push(c); continue; }
-      u32 x = a, y = b, z = c; if (!(q >= r && q >= s)) { if (r >= s) { x = b; y = c; z = a; } else { x = c; y = a; z = b; } } const u32 m = half(x, y); st[n++] = x; st[n++] = m; st[n++] = z; st[n++] = m; st[n++] = y; st[n++] = z; } } };
+// ---- long triangles cut (splitLong): corners of k numbers each (x, y, z first), every edge at most len. A corner's numbers are held in
+// st of them (k made even: two at a time). An edge's middle is found from its later corner: a list a corner (head, nx) of the middles
+// made on its edges, oth the edge's other end. A triangle's three lengths go with it, so only a cut's new edges are measured
+struct Cutter { Vec<double> V; int k, st, n0, nv; Vec<u32> I; Vec<i32> head, nx; Vec<u32> oth;
+  void init(const float* A, int n, int k_) { V = {}; I = {}; head = {}; nx = {}; oth = {}; k = k_; st = (k + 1) & ~1; n0 = nv = n; V.need(n * st * 8 + st * 4); head.need(n * 8 + 4); nx.need(n * 8); oth.need(n * 8); memset(head.p, 0xff, head.c * 4); double* o = V.p; for (int v = 0; v < n; v++, o += st) { const float* a = A + v * k; int e = 0; for (; e + 1 < k; e += 2) wasm_v128_store(o + e, wasm_f64x2_promote_low_f32x4(wasm_v128_load64_zero(a + e))); if (e < k) { o[e] = a[e]; o[e + 1] = 0; } } }
+  __attribute__((noinline)) void room() { const int c = head.c; V.n = nv * st; V.need((nv + 1) * st + 4); head.n = nv; head.need(nv + 1); memset(head.p + c, 0xff, (head.c - c) * 4); nx.n = oth.n = nv - n0; nx.need(nv + 1); oth.need(nv + 1); }
+  inline u32 half(u32 a, u32 b) { if (a < b) { const u32 t = a; a = b; b = t; } for (int e = head.p[a]; e >= 0; e = nx.p[e]) if (oth.p[e] == b) return n0 + e; if (nv >= head.c || (nv + 1) * st > V.c || nv - n0 >= nx.c || nv - n0 >= oth.c) room(); const int m = nv++, q = m - n0; oth.p[q] = b; nx.p[q] = head.p[a]; head.p[a] = q;
+    double* o = V.p + m * st; const double *p = V.p + a * st, *r = V.p + b * st; const v128_t h = wasm_f64x2_const_splat(0.5); for (int e = 0; e < st; e += 2) wasm_v128_store(o + e, wasm_f64x2_mul(wasm_f64x2_add(wasm_v128_load(p + e), wasm_v128_load(r + e)), h)); return m; }
+  inline double d2(u32 a, u32 b) const { const double *p = V.p + a * st, *q = V.p + b * st, x = p[0] - q[0], y = p[1] - q[1], z = p[2] - q[2]; return x * x + y * y + z * z; }
+  void cut(u32 a, u32 b, u32 c, double L2) { struct Tr { u32 a, b, c; double q, r, s; } T[128]; int n = 0; double q = d2(a, b), r = d2(b, c), s = d2(c, a);
+    for (;;) { if ((q <= L2 && r <= L2 && s <= L2) || n > 123) { if (I.n + 3 > I.c) I.need(I.n + 3); u32* o = I.p + I.n; I.n += 3; o[0] = a; o[1] = b; o[2] = c; if (!n) return; const Tr& t = T[--n]; a = t.a; b = t.b; c = t.c; q = t.q; r = t.r; s = t.s; continue; }
+      if (!(q >= r && q >= s)) { if (r >= s) { const u32 t = a; a = b; b = c; c = t; const double w = q; q = r; r = s; s = w; } else { const u32 t = c; c = b; b = a; a = t; const double w = s; s = r; r = q; q = w; } } /* (its longest edge first) */
+      const u32 m = half(a, b); const double mc = d2(m, c); T[n++] = {a, m, c, d2(a, m), mc, s}; a = m; q = d2(m, b); s = mc; } }
+  // z of each corner's numbers from the o-th on, as floats (room for one more at the end: three are written as four)
+  float* out(int o, int z) const { float* F = anew<float>(nv * z + 4); const double* p = V.p + o; for (int v = 0; v < nv; v++, p += st) { float* f = F + v * z; const v128_t a = wasm_f32x4_demote_f64x2_zero(wasm_v128_load(p)); if (z == 1) f[0] = (float)p[0]; else if (z == 2) wasm_v128_store64_lane(f, a, 0); else wasm_v128_store(f, wasm_i64x2_shuffle(a, wasm_f32x4_demote_f64x2_zero(wasm_v128_load(p + 2)), 0, 2)); } return F; } };
 
 // a part of the streets ready for the GPU: slot: its attributes one after another (A: st floats a corner, size[]), its index
 // (the near level then the far one), its pieces: near 0, near 1, far 0, far 1 (or 0, 1 as it is)
@@ -19,9 +27,9 @@ static void finish(int slot, const float* A, int nv, int st, const int* size, in
   float* P = anew<float>(nv * 3 + 3); for (int v = 0; v < nv; v++) for (int e = 0; e < 3; e++) P[v * 3 + e] = A[v * st + e]; Vec<Piece> L[4]; pieces(I, P, 0, vAt, sq_, L[0]); pieces(I, P, vAt, nI, sq_, L[1]); int id = (slot - 40) / 8;
   if (cut) { static Cutter C; C.init(A, nv, st); const double L2 = job.lenSplit * job.lenSplit; for (int r = 0; r < 2; r++) for (int q = 0; q < L[r].n; q++) { Piece p = L[r][q]; const int s = C.I.n; for (int t = (int)p.off; t < (int)(p.off + p.n); t += 3) C.cut(I[t], I[t + 1], I[t + 2], L2); L[2 + r].push(p); p.off = s; p.n = C.I.n - s; p.box = 1; L[r][q] = p; }
     const int nS = C.I.n; u32* all = anew<u32>(nS + nI + 1); memcpy(all, C.I.p, nS * 4); memcpy(all + nS, I, nI * 4); I = all; nI += nS; for (int r = 2; r < 4; r++) for (int q = 0; q < L[r].n; q++) { L[r][q].off += nS; L[r][q].box = 1; }
-    nv = C.V.n / st; int o = 0; for (int a = 0; a < na; a++) { float* F = anew<float>(nv * size[a] + 1); for (int v = 0; v < nv; v++) for (int e = 0; e < size[a]; e++) F[v * size[a] + e] = (float)C.V.p[v * st + o + e]; put(slot + a, F, nv * size[a]); o += size[a]; } }
+    nv = C.nv; int o = 0; for (int a = 0; a < na; a++) { put(slot + a, C.out(o, size[a]), nv * size[a]); o += size[a]; } }
   else { int o = 0; for (int a = 0; a < na; a++) { float* F = anew<float>(nv * size[a] + 1); for (int v = 0; v < nv; v++) for (int e = 0; e < size[a]; e++) F[v * size[a] + e] = A[v * st + o + e]; put(slot + a, F, nv * size[a]); o += size[a]; } }
-  put(slot + 6, I, nI); Vec<Piece> all; for (int r = 0; r < 4; r++) { PCN[id][r] = L[r].n; for (int q = 0; q < L[r].n; q++) all.push(L[r][q]); } PCN[id][4] = vAt; PCN[id][5] = nv; put(slot + 7, all.p, all.n * 11); }
+  putIx(slot + 6, I, nI, nv); putBox(slot); Vec<Piece> all; for (int r = 0; r < 4; r++) { PCN[id][r] = L[r].n; for (int q = 0; q < L[r].n; q++) all.push(L[r][q]); } PCN[id][4] = vAt; PCN[id][5] = nv; put(slot + 7, all.p, all.n * 11); }
 
 // ---- the carriageway's records (roadRecords.js)
 static double REC[8];
@@ -88,15 +96,15 @@ static void surface(bool alleyOut, Tarmac& tr) {
   Vec<Piece> L; nGR = 0; for (int m = 0, o = cnt[0]; m < 5; o += cnt[m + 1], m++) { if (!cnt[m + 1]) continue; const int s = o * 3, e = s + cnt[m + 1] * 3;
     if (m == 1 && alleyOut) { /* (the alleys drawn with the tarmac: runtime.js alleyIntoTarmac) */ i32* loc = anew<i32>(n1 + 1); memset(loc, 0xff, n1 * 4); float* F = anew<float>((tr.nv + e - s) * 7 + 7); memcpy(F, tr.v, tr.nv * 28); u32* J = anew<u32>(tr.nI + e - s + 1); memcpy(J, tr.I, tr.nI * 4); int k = tr.nv; for (int x = s; x < e; x++) { const u32 v = S[x]; if (loc[v] < 0) { loc[v] = k; float* f = F + k * 7; for (int c = 0; c < 3; c++) { f[c] = p[v * 3 + c]; f[3 + c] = n[v * 3 + c]; } f[6] = 0; k++; } J[tr.nI + x - s] = loc[v]; } tr.v = F; tr.nv = k; tr.I = J; tr.nI += e - s; continue; }
     const int b = L.n; pieces(S, p, s, e, job.fine != 0 ? job.sqFine : job.sqBlock, L); GR[nGR++] = s; GR[nGR++] = e - s; GR[nGR++] = m; GR[nGR++] = L.n - b; }
-  put(20, p, n1 * 3); put(21, n, n1 * 3); put(22, a, n1); put(23, S, nt * 3); put(24, L.p, L.n * 11); put(25, GR, nGR); }
+  put(20, p, n1 * 3); putBox(20); put(21, n, n1 * 3); put(22, a, n1); put(23, S, nt * 3); put(24, L.p, L.n * 11); put(25, GR, nGR); }
 static void water(double wl) {
   Vec<float> W; for (int q = 0; q < nt && tk[q] <= K_bank; q++) { const u32* v = idx + q * 3; bool a = true, b = true; for (int e = 0; e < 3; e++) { a &= pos[v[e] * 3 + 1] >= wl; b &= nat[v[e]] >= wl; } if (a || b) continue; double P[6][3]; int n = 0; for (int r = 0; r < 3; r++) { const float *s = pos + v[r] * 3, *t = pos + v[(r + 1) % 3] * 3; const double ya = s[1], yb = t[1]; if (ya < wl) { P[n][0] = s[0]; P[n][1] = s[2]; P[n++][2] = wl - ya; } if ((ya < wl) != (yb < wl)) { const double f = (ya - wl) / (ya - yb); P[n][0] = s[0] + ((double)t[0] - s[0]) * f; P[n][1] = s[2] + ((double)t[2] - s[2]) * f; P[n++][2] = 0; } }
     for (int k = 1; k + 1 < n; k++) for (int c = 0; c < 3; c++) { const double* e = P[c == 0 ? 0 : k + c - 1]; float* o = W.add(4); o[0] = (float)e[0]; o[1] = (float)wl; o[2] = (float)e[1]; o[3] = (float)e[2]; } }
-  if (!W.n) return; const Weld w = weld(W.p, W.n / 4, 4); put(26, pick(W.p, w, 4, 0, 3), w.nv * 3); put(27, pick(W.p, w, 4, 3, 1), w.nv); put(28, w.ix, W.n / 4); }
+  if (!W.n) return; const Weld w = weld(W.p, W.n / 4, 4); put(26, pick(W.p, w, 4, 0, 3), w.nv * 3); putBox(26); put(27, pick(W.p, w, 4, 3, 1), w.nv); putIx(28, w.ix, W.n / 4, w.nv); }
 
 // ---- the retaining walls (runtime.js wallsFor): five faces a segment
 static void wallMesh() { const float* S = (float*)(u32)job.walls; const int ns = (int)job.nW / 13; if (!ns) return; float *P = anew<float>(ns * 60), *M = anew<float>(ns * 60), *U = anew<float>(ns * 40); u32* I = anew<u32>(ns * 30); int nv = 0, ni = 0; double along = 0;
   for (int q = 0; q < ns; q++) { const float* s = S + q * 13; const double ax = s[0], az = s[1], bx = s[2], bz = s[3], nx = s[4], nz = s[5], tA = s[6], fA = s[7], tB = s[8], fB = s[9], o0 = s[10], o1 = s[11], l = hyp2(bx - ax, bz - az); if (l < 1e-3) continue; const double ua = along / 3, ub = (along + l) / 3; along += l; double V[8][3]; for (int k = 0; k < 8; k++) { const bool B = k & 2, t = k & 1; const double o = k & 4 ? o1 : o0; V[k][0] = (B ? bx : ax) + nx * o; V[k][1] = t ? (B ? tB : tA) : B ? fB : fA; V[k][2] = (B ? bz : az) + nz * o; }
     const double ux = (bx - ax) / l, uz = (bz - az) / l; const bool f = (nx * -uz + nz * ux) > 0; static const u8 F[5][4] = {{4, 6, 7, 5}, {0, 2, 3, 1}, {1, 3, 7, 5}, {0, 4, 5, 1}, {6, 2, 3, 7}}; const double NN[5][3] = {{nx, 0, nz}, {-nx, 0, -nz}, {0, 1, 0}, {-ux, 0, -uz}, {ux, 0, uz}};
     for (int k = 0; k < 5; k++) { const bool fp = k == 1 || k == 2 ? f : !f; for (int c = 0; c < 4; c++) { const int e = fp ? 3 - c : c; const double *v = V[F[k][e]], u = fp ? (c == 0 || c == 3 ? ub : ua) : (c == 0 || c == 3 ? ua : ub); P[nv * 3] = (float)v[0]; P[nv * 3 + 1] = (float)v[1]; P[nv * 3 + 2] = (float)v[2]; for (int d = 0; d < 3; d++) M[nv * 3 + d] = (float)NN[k][d]; U[nv * 2] = (float)u; U[nv * 2 + 1] = (float)(v[1] / 3); nv++; } const u32 b = nv - 4, T6[6] = {b, b + 1, b + 2, b, b + 2, b + 3}; for (int c = 0; c < 6; c++) I[ni++] = T6[c]; } }
-  put(30, P, nv * 3); put(31, M, nv * 3); put(32, U, nv * 2); put(33, I, ni); }
+  put(30, P, nv * 3); putBox(30); put(31, M, nv * 3); put(32, U, nv * 2); putIx(33, I, ni, nv); }
