@@ -2,6 +2,7 @@
 // it (src/crew.js bodyShell): the relaxed surface clothes are made on, a region of it cut out along its fields' zero lines,
 // its open edges rolled into hems, pushed out, relaxed, its normals. Their JavaScript twins say why; the same bits
 // (tools/test/figurek.js).
+#include "simd.h"
 #include "mem.h"
 static inline double hyp4(const double* v) { return hyp(v, 4); }
 
@@ -17,7 +18,7 @@ struct Blend { double b[8]; const double* ref;
     const double X = 2 * (-dw * x + dx * w - dy * z + dz * y), Y = 2 * (-dw * y + dx * z + dy * w - dz * x), Z = 2 * (-dw * z - dx * y + dy * x + dz * w), tx = 2 * (y * vz - z * vy), ty = 2 * (z * vx - x * vz), tz = 2 * (x * vy - y * vx);
     const double qx = vx + w * tx + y * tz - z * ty, qy = vy + w * ty + z * tx - x * tz, qz = vz + w * tz + x * ty - y * tx; vx = qx + X; vy = qy + Y; vz = qz + Z; } };
 EX(room) void* room(int n) { return aalloc(n); }
-static_assert(sizeof(Pose) == 80 && sizeof(Seg) == 344 && sizeof(Knee) == 56, "figureK.js writes these");
+static_assert((sizeof(void*) == 8 || sizeof(Pose) == 80) && sizeof(Seg) == 344 && sizeof(Knee) == 56, "figureK.js writes these");
 EX(pose) void pose(const Pose* Sp) {
   const Pose& S = *Sp; static const double ID[8] = { 0, 0, 0, 1, 0, 0, 0, 0 }; Blend B;
   for (int i = 0; i < S.n; i++) {

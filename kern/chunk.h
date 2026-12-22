@@ -3,22 +3,22 @@
 #pragma once
 #include "delaunay.h"
 #include "rules.h"
-#include <wasm_simd128.h>
+#include "simd.h"
 
 // the job (src/layoutK.js fills it: the numbers in this order)
 struct Job { double x0, z0, size, city, warp, gx0, gz0, gsp, gf, wl, dwl, latI, latJ, ni, nj, fine, nRuns, nJ, rk, rn, r0, rd, rh, su, jx, jg, jp, G, eg, ne0, ne1, ne2, ne3, nP, PX, PZ, kinds, nE, E, nE0, nKS, ks, nKF, kf, nBis, bis, nW, walls, eW, eE, eS, eN, eLen, hasC, c0, c1, c2, c3, cl, clx, clz, clf, clI, clJ, cln, clR, clMin, clTol, trig, lenSplit, sqFine, sqBlock; };
 static Job job;
-static i32 OUT[160]; // (what a job made: a pointer and a count a slot, layoutK.js)
-static inline void put(int slot, const void* p, int n) { OUT[slot * 2] = (i32)p; OUT[slot * 2 + 1] = n; }
+static iptr OUT[160]; // (what a job made: a pointer and a count a slot, layoutK.js)
+static inline void put(int slot, const void* p, int n) { OUT[slot * 2] = (iptr)p; OUT[slot * 2 + 1] = n; }
 // (an index for nv corners: 16 bits each where that's enough)
 static void putIx(int slot, const u32* I, int n, int nv) { if (nv > 65536) return put(slot, I, n); u16* o = anew<u16>(n + 1); int i = 0; for (; i + 8 <= n; i += 8) wasm_v128_store(o + i, wasm_i8x16_shuffle(wasm_v128_load(I + i), wasm_v128_load(I + i + 4), 0, 1, 4, 5, 8, 9, 12, 13, 16, 17, 20, 21, 24, 25, 28, 29)); for (; i < n; i++) o[i] = I[i]; put(slot, o, n); }
 // (the box of a slot's positions, in slot 12)
 static double BOX[80][6];
-static void putBox(int slot) { const float* p = (float*)OUT[slot * 2]; const int n = OUT[slot * 2 + 1]; v128_t a = wasm_f32x4_const_splat(__builtin_inff()), b = wasm_f32x4_const_splat(-__builtin_inff()); int i = 0; for (; i + 3 < n; i += 3) { const v128_t v = wasm_v128_load(p + i); a = wasm_f32x4_pmin(a, v); b = wasm_f32x4_pmax(b, v); } float A[4], B[4]; wasm_v128_store(A, a); wasm_v128_store(B, b); double* o = BOX[slot]; for (int q = 0; q < 3; q++) { if (i < n) { const float x = p[i + q]; if (x < A[q]) A[q] = x; if (x > B[q]) B[q] = x; } o[q] = A[q]; o[q + 3] = B[q]; } }
+static void putBox(int slot) { const float* p = (float*)OUT[slot * 2]; const int n = (int)OUT[slot * 2 + 1]; v128_t a = wasm_f32x4_const_splat(__builtin_inff()), b = wasm_f32x4_const_splat(-__builtin_inff()); int i = 0; for (; i + 3 < n; i += 3) { const v128_t v = wasm_v128_load(p + i); a = wasm_f32x4_pmin(a, v); b = wasm_f32x4_pmax(b, v); } float A[4], B[4]; wasm_v128_store(A, a); wasm_v128_store(B, b); double* o = BOX[slot]; for (int q = 0; q < 3; q++) { if (i < n) { const float x = p[i + q]; if (x < A[q]) A[q] = x; if (x > B[q]) B[q] = x; } o[q] = A[q]; o[q + 3] = B[q]; } }
 
 static COLD void decode() {
-  const Job& j = job; const u8* rk = (u8*)(u32)j.rk; const u16* rn = (u16*)(u32)j.rn; i32* r0 = (i32*)(u32)j.r0; const i16 *rd = (i16*)(u32)j.rd, *rh = (i16*)(u32)j.rh; i32* jx = (i32*)(u32)j.jx; const i16* jg = (i16*)(u32)j.jg; const double* su = (double*)(u32)j.su; const u8* jp = (u8*)(u32)j.jp;
-  city = j.city != 0; warp = j.warp != 0; gX0 = j.gx0; gZ0 = j.gz0; gSp = j.gsp; gF = (int)j.gf; WL = j.wl; latI = (int)j.latI; latJ = (int)j.latJ; latNi = (int)j.ni; latNj = (int)j.nj; latG = (float*)(u32)j.G; TRIG = (double*)(u32)j.trig;
+  const Job& j = job; const u8* rk = (u8*)(uptr)j.rk; const u16* rn = (u16*)(uptr)j.rn; i32* r0 = (i32*)(uptr)j.r0; const i16 *rd = (i16*)(uptr)j.rd, *rh = (i16*)(uptr)j.rh; i32* jx = (i32*)(uptr)j.jx; const i16* jg = (i16*)(uptr)j.jg; const double* su = (double*)(uptr)j.su; const u8* jp = (u8*)(uptr)j.jp;
+  city = j.city != 0; warp = j.warp != 0; gX0 = j.gx0; gZ0 = j.gz0; gSp = j.gsp; gF = (int)j.gf; WL = j.wl; latI = (int)j.latI; latJ = (int)j.latJ; latNi = (int)j.ni; latNj = (int)j.nj; latG = (float*)(uptr)j.G; TRIG = (double*)(uptr)j.trig;
   nRuns = (int)j.nRuns; runs = azero<Run>(nRuns + 1); for (int i = 3; i < nRuns * 3; i++) r0[i] += r0[i - 3]; int d = 0, e = 0;
   for (int i = 0; i < nRuns; i++) { Run& r = runs[i]; const u8* k = rk + i * 8; const int n = rn[i]; double *xs = anew<double>(n * 2), *zs = xs + n; xs[0] = r0[i * 3]; zs[0] = r0[i * 3 + 1]; for (int s = 1; s < n; s++, d++) { xs[s] = xs[s - 1] + rd[d * 2]; zs[s] = zs[s - 1] + rd[d * 2 + 1]; }
     i32* q = anew<i32>(n + 1); int m = 1; for (int s = 1; s < n; s++) { q[s] = (int)hi(1, __builtin_ceil(hyp2(xs[s] - xs[s - 1], zs[s] - zs[s - 1]) / 100 / 24)); m += q[s]; }
@@ -70,7 +70,7 @@ static int addPt(int x, int z) { const i64 k = PGrid::key(x, z); int i = byPt.ge
 
 // ---- the cliff detail (cliff.js): the lift on the ground there, and the points it wants
 static bool clOn, clFade; static int clSides; static double clC[8]; static int clNC;
-static double lift(double x, double z) { const Job& j = job; const float* R = (float*)(u32)j.clR; const int n = (int)j.cln; double fi = (x - j.clx) / j.clf - j.clI, fj = (z - j.clz) / j.clf - j.clJ; int a = (int)clampd(fl(fi), 0, n - 2), b = (int)clampd(fl(fj), 0, n - 2); double u = fi - a, v = fj - b; const float *p = R + b * n + a, *q = p + n;
+static double lift(double x, double z) { const Job& j = job; const float* R = (float*)(uptr)j.clR; const int n = (int)j.cln; double fi = (x - j.clx) / j.clf - j.clI, fj = (z - j.clz) / j.clf - j.clJ; int a = (int)clampd(fl(fi), 0, n - 2), b = (int)clampd(fl(fj), 0, n - 2); double u = fi - a, v = fj - b; const float *p = R + b * n + a, *q = p + n;
   double h = (p[0] * (1 - u) + p[1] * u) * (1 - v) + (q[0] * (1 - u) + q[1] * u) * v; if (h == 0 || !clFade) return h;
   double d = INF; const double S = j.size; if (clSides & 1) d = lo(d, x - j.x0); if (clSides & 2) d = lo(d, j.x0 + S - x); if (clSides & 4) d = lo(d, z - j.z0); if (clSides & 8) d = lo(d, j.z0 + S - z); for (int k = 0; k < clNC; k++) d = lo(d, hyp2(x - clC[k * 2], z - clC[k * 2 + 1])); return h * (d >= 40 ? 1 : d <= 0 ? 0 : smp(d / 40)); }
 static COLD void cliffSet() { const Job& j = job; clOn = j.cl != 0; if (!clOn) return; clSides = (j.eW ? 1 : 0) | (j.eE ? 2 : 0) | (j.eS ? 4 : 0) | (j.eN ? 8 : 0); clNC = 0; if (j.hasC) { const double* c = &j.c0; for (int k = 0; k < 4; k++) if (c[k] == c[k]) { clC[clNC * 2] = j.x0 + (k & 1 ? j.size : 0); clC[clNC * 2 + 1] = j.z0 + (k & 2 ? j.size : 0); clNC++; } } clFade = clSides || clNC; }
@@ -96,8 +96,8 @@ static void normals(bool lifted) { memset(nrm, 0, N * 12);
 // the points (cm) and what they're in; false: this chunk's to be worked out by the JavaScript
 static COLD bool points() {
   const Job& j = job; const bool fine = j.fine != 0; PX = {}; PZ = {}; kinds = {}; nE = nE0 = 0; kerbSet = 0; gutter = 0; byPt = {}; stAdded = 0;
-  if (j.nP) { const int n = (int)j.nP; PX.need(n + 4096); PZ.need(n + 4096); kinds.need(n + 4096); PX.n = PZ.n = kinds.n = n; memcpy(PX.p, (void*)(u32)j.PX, n * 4); memcpy(PZ.p, (void*)(u32)j.PZ, n * 4); memcpy(kinds.p, (void*)(u32)j.kinds, n * 4); nE = (int)j.nE; nE0 = (int)j.nE0; E3 = (i32*)(u32)j.E; if (clOn && j.clMin) stAdded = cliffPoints(true); }
-  else { if (fine && nRuns) return false; byPt.init(4096); const u16* eg = (u16*)(u32)j.eg; const double* ne = &j.ne0;
+  if (j.nP) { const int n = (int)j.nP; PX.need(n + 4096); PZ.need(n + 4096); kinds.need(n + 4096); PX.n = PZ.n = kinds.n = n; memcpy(PX.p, (void*)(uptr)j.PX, n * 4); memcpy(PZ.p, (void*)(uptr)j.PZ, n * 4); memcpy(kinds.p, (void*)(uptr)j.kinds, n * 4); nE = (int)j.nE; nE0 = (int)j.nE0; E3 = (i32*)(uptr)j.E; if (clOn && j.clMin) stAdded = cliffPoints(true); }
+  else { if (fine && nRuns) return false; byPt.init(4096); const u16* eg = (u16*)(uptr)j.eg; const double* ne = &j.ne0;
     for (int sd = 0, q = 0; sd < 4; sd++) { int p = 0; for (int i = 0; i < (int)ne[sd]; i++, q++) { p += eg[q * 2]; const int x = sd < 2 ? X0 + p : sd == 2 ? X0 : X0 + SZ, z = sd < 2 ? (sd ? Z0 + SZ : Z0) : Z0 + p; const int k = addPt(x, z); kinds[k] = eg[q * 2 + 1]; } }
     for (int s = 0; s <= SZ; s += 400) { addPt(X0 + s, Z0); addPt(X0 + s, Z0 + SZ); addPt(X0, Z0 + s); addPt(X0 + SZ, Z0 + s); }
     pg.init(PX.n * 4); for (int i = 0; i < PX.n; i++) pg.add(PX[i], PZ[i]); const float* G = latG;
@@ -111,7 +111,7 @@ static COLD bool points() {
       for (int b = 1; b < latNj - 1; b++) for (int a = 1; a < latNi - 1; a++) { const float* p = G + b * latNi + a; if (((latI + a) % 2 || (latJ + b) % 2) && !(hyp2((double)p[1] - p[-1], (double)p[latNi] - p[-latNi]) > 2 * gSp * 1.19)) continue; const double x = jround((gX0 + (latI + a) * gSp) * 100), z = jround((gZ0 + (latJ + b) * gSp) * 100); if (!inside(x, z, 50) || !pg.clear(x, z, 100)) continue; const int k = addPt((int)x, (int)z); if (k == keep.n) keep.push(1); else keep[k] = 1; }
       int m = 0; for (int i = 0; i < PX.n; i++) if (keep[i]) { PX[m] = PX[i]; PZ[m] = PZ[i]; kinds[m] = kinds[i]; m++; } PX.n = PZ.n = kinds.n = m; } }
   kerbSet = azero<u8>(PX.n + 1); gutter = anew<i32>(PX.n + 1); memset(gutter, 0xff, (PX.n + 1) * 4);
-  { const i32 *k = (i32*)(u32)j.ks, *f = (i32*)(u32)j.kf; for (int i = 0; i < (int)j.nKS; i++) kerbSet[k[i]] = 1; for (int i = 0; i < (int)j.nKF; i++) gutter[f[i * 2]] = f[i * 2 + 1]; }
+  { const i32 *k = (i32*)(uptr)j.ks, *f = (i32*)(uptr)j.kf; for (int i = 0; i < (int)j.nKS; i++) kerbSet[k[i]] = 1; for (int i = 0; i < (int)j.nKF; i++) gutter[f[i * 2]] = f[i * 2 + 1]; }
   return true; }
 
 static bool rimOut(double x, double z, double y) { for (int k = 0; k < nPT; k++) { const Portal& p = PT[k]; double u, w; portalUV(p, x, z, u, w); if (u < -0.05 || u > PORTAL_T / 2 + 0.05 || ab(w) > p.W + 0.05) continue; const double d = y - p.y, tw = portalTopAt(p, w); const bool m = ab(w) <= p.hwT + 0.01; const double l = !m ? -PORTAL_FOOT : u < PORTAL_T / 4 ? -SILL : TUBE_H; if (m && d >= -SILL - 0.01 && d <= FLUSH + 0.01) continue; if (d < l - 0.005 || d > tw + 0.005) return true; } return false; }
@@ -124,7 +124,7 @@ static void heights(int from) {
     int kind = -1; if (K) { if ((K & tar) && !((K & bal) && !overBed(x, z))) kind = K_tarmac; else if (K & bal) kind = K_ballast; else if (K & ((1u << K_kerb) | (1u << K_pave))) kind = K_pave; else { for (int q = 0; q < 4 && kind < 0; q++) if (K & (1u << ORDER[q])) kind = ORDER[q]; if (kind < 0 && (K & lp)) kind = K_lip; } if (kind < 0 && (K & tar)) kind = K_tarmac; }
     const bool ew = px == X0, ee = px == x1, es = pz == Z0, en = pz == z1; if (kind < 0) kind = !(ew || ee || es || en) && !pre ? classify(px, pz) : region(x, z);
     if (kind == K_ground && edge && (ew || ee || es || en)) { if ((ew || ee) && (es || en)) { if (j.hasC) { const double h = (&j.c0)[(ew ? 0 : 1) + (es ? 0 : 2)]; if (h == h) { Y[k] = PY[k] = h; continue; } } }
-      else { const float* H = (float*)(u32)(ew ? j.eW : ee ? j.eE : 0); double u = pz - Z0; if (!H) { H = (float*)(u32)(es ? j.eS : en ? j.eN : 0); u = px - X0; } if (H) { const double f = u / 400; const int i = (int)lo(j.eLen - 2, fl(f)); Y[k] = PY[k] = H[i] + ((double)H[i + 1] - H[i]) * (f - i); continue; } } }
+      else { const float* H = (float*)(uptr)(ew ? j.eW : ee ? j.eE : 0); double u = pz - Z0; if (!H) { H = (float*)(uptr)(es ? j.eS : en ? j.eN : 0); u = px - X0; } if (H) { const double f = u / 400; const int i = (int)lo(j.eLen - 2, fl(f)); Y[k] = PY[k] = H[i] + ((double)H[i + 1] - H[i]) * (f - i); continue; } } }
     if (kind == K_ground || kind == K_lip) { Y[k] = PY[k] = ground(x, z); continue; }
     const double y = drawn(x, z, kind); if (rim && (K & lp) && rimOut(x, z, y)) { Y[k] = PY[k] = ground(x, z); continue; }
     Y[k] = y; PY[k] = kind == K_pave && !(K & tar) ? y - KERB * (1 - lo(1, tarmacD(px, pz, PAVE_RAMP * 100) / (PAVE_RAMP * 100))) : y; } }
@@ -133,7 +133,7 @@ static bool triangulate(bool again) { // (again: with a coarse chunk's cliff poi
   auto fix = [&](int a, int b, int w) { if (a == b) return; if (!again) { const i64 k = a < b ? ((i64)a << 32) | b : ((i64)b << 32) | a; if (seen.get(k) >= 0) return; seen.set(k, 1); } if (T.fix(a, b)) stFix++; else if (w == 1) stSoft++; else if (w == 2) stBend++; else stFail++; };
   i32* s = anew<i32>(N + 1); for (int sd = 0; sd < 4; sd++) { int n = 0; for (int i = 0; i < N; i++) if (sd == 0 ? PZ[i] == Z0 : sd == 1 ? PZ[i] == z1 : sd == 2 ? PX[i] == X0 : PX[i] == x1) s[n++] = i; msort(s, n, [&](i32 a, i32 b) { return PX[a] != PX[b] ? PX[a] < PX[b] : PZ[a] < PZ[b]; }); for (int i = 0; i + 1 < n; i++) fix(s[i], s[i + 1], 0); }
   if (job.fine != 0) { for (int e = 0; e < nE; e++) { const int a = E3[e * 3], b = E3[e * 3 + 1]; if (E3[e * 3 + 2] == K_kerb || (PX[a] == PX[b] && (PX[a] == X0 || PX[a] == x1)) || (PZ[a] == PZ[b] && (PZ[a] == Z0 || PZ[a] == z1))) continue; fix(a, b, 0); }
-    for (int e = 0; e < nE; e++) if (E3[e * 3 + 2] == K_kerb) fix(E3[e * 3], E3[e * 3 + 1], 1); const i32* b = (i32*)(u32)job.bis; for (int i = 0; i < (int)job.nBis; i++) fix(b[i * 2], b[i * 2 + 1], 2); }
+    for (int e = 0; e < nE; e++) if (E3[e * 3 + 2] == K_kerb) fix(E3[e * 3], E3[e * 3 + 1], 1); const i32* b = (i32*)(uptr)job.bis; for (int i = 0; i < (int)job.nBis; i++) fix(b[i * 2], b[i * 2 + 1], 2); }
   const i32 *t = T.T, *H = T.H; u8* kd = azero<u8>(nt + 1);
   if (job.fine != 0) { auto cls = [&](int q) { const int a = t[q * 3], b = t[q * 3 + 1], c = t[q * 3 + 2]; return (u8)classify((X[a] + X[b] + X[c]) / 3 * 100, (Z[a] + Z[b] + Z[c]) / 3 * 100); };
     if (!stFail && !stSoft) { u8* done = azero<u8>(nt + 1); i32* st = anew<i32>(nt + 1); for (int f = 0; f < nt; f++) { if (done[f]) continue; const u8 k = cls(f); done[f] = 1; kd[f] = k; int n = 0; st[n++] = f; while (n) { const int q = st[--n]; for (int e = q * 3; e < q * 3 + 3; e++) { const int o = H[e]; if (o < 0 || T.con[e]) continue; const int u = o / 3; if (!done[u]) { done[u] = 1; kd[u] = k; st[n++] = u; } } } } }

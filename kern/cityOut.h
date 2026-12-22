@@ -15,7 +15,7 @@ struct Out : Vec<double> {
   void nums(const double* v, u32 c) { head(NUMS, c); put(v, c); }
   void objn(int k, const double* v, u32 c) { head(OBJN, k); put(v, c); }
   void ring(Ring R) { if (!R.n) { head(NUMS, 0); return; } head(PAIRS, R.n); put((const double*)R.p, R.n * 2); }
-  void ta(int t, const void* p, u32 c) { double* q = more(4); q[0] = TA; q[1] = t; q[2] = (u32)p; q[3] = c; }
+  void ta(int t, const void* p, u32 c) { double* q = more(4); q[0] = TA; q[1] = t; q[2] = (uptr)p; q[3] = c; }
   void ta(const i8* p, u32 c) { ta(t_i8, p, c); } void ta(const u8* p, u32 c) { ta(t_u8, p, c); } void ta(const i16* p, u32 c) { ta(t_i16, p, c); } void ta(const u16* p, u32 c) { ta(t_u16, p, c); }
   void ta(const int* p, u32 c) { ta(t_i32, p, c); } void ta(const u32* p, u32 c) { ta(t_u32, p, c); } void ta(const float* p, u32 c) { ta(t_f32, p, c); } void ta(const double* p, u32 c) { ta(t_f64, p, c); }
 };

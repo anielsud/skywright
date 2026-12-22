@@ -1,7 +1,7 @@
 // The city builder's ground floor (city.cpp): its memory, and the numbers JavaScript gives, bit for bit.
 #pragma once
 #include "shapes.h"
-#include <wasm_simd128.h>
+#include "simd.h"
 typedef unsigned long long u64;
 #define SI static inline
 #define NI __attribute__((noinline))
@@ -11,8 +11,8 @@ typedef unsigned long long u64;
 // ---- memory: blocks taken from the memory's end as they're needed, each arena's kept and used again job after job. An arena
 // is handed out front to back and given back all at once (reset), so nothing is ever freed on its own. J: a job's own (its
 // answer lies in it till the next job), T: scratch, reset many times a job, K: kept (the city's records, its index)
-static u32 sysAt = 0;
-static void* sys(u32 n) { if (!sysAt) sysAt = heap(); u32 a = (sysAt + 15) & ~15u, e = a + n, have = __builtin_wasm_memory_size(0) * 65536u; if (e > have && __builtin_wasm_memory_grow(0, (e - have + 65535) >> 16) == (__SIZE_TYPE__)-1) __builtin_trap(); sysAt = e; return (void*)a; }
+static uptr sysAt = 0;
+static void* sys(u32 n) { if (!sysAt) sysAt = heap(); const uptr a = (sysAt + 15) & ~(uptr)15, e = a + n; if (!memTo(e)) __builtin_trap(); sysAt = e; return (void*)a; }
 struct Chunk { Chunk* next; u32 cap, z0, z1; };
 struct Arena {
   Chunk *first = 0, *cur = 0; u32 at = 0, unit, all = 0;

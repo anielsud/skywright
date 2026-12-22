@@ -1,7 +1,7 @@
 // A mesh cut away inside a cockpit's interior (src/interior.js says what and why, and is its JavaScript twin): the interior's
 // depth, the meshes settled from their corners, the rest split and cut along the boundary, its opened pieces lined.
 #include "mem.h"
-#include <wasm_simd128.h>
+#include "simd.h"
 
 // x ** y for x > 0 (a section's exponents: 2.4, 1 / 2.4 - 1 ...), good to a few units in the last place; two at once
 typedef double d2 __attribute__((vector_size(16))); typedef i64 l2 __attribute__((vector_size(16)));

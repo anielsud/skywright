@@ -20,7 +20,7 @@ struct Rec { int flags, kind, roof, lv, col; double top, mh, g0, g1, rh; u32 o, 
 static const i16* readRing(Arena& A, const i16* s, int m, Pt c, Ring& R) { R.p = mk<Pt>(A, m); R.n = m; int x = 0, z = 0; for (int k = 0; k < m; k++) { x += *s++; z += *s++; R.p[k] = {c.x + x / CT.q, c.z + z / CT.q}; } return s; }
 static void readRec(Arena& A, const Tile& t, u32 o, Rec& R) {
   const u16* U = t.rec + (o - t.off); const i16* S = (const i16*)U; const int n = U[0] & 4095; R.nh = U[0] >> 12; R.flags = U[1]; R.top = S[2] / 4.0; R.mh = S[3] / 4.0; R.g0 = S[4] / 4.0; R.g1 = R.g0 + U[5] / 4.0; R.kind = U[6] & 15; R.roof = (U[6] >> 4) & 15; R.lv = U[6] >> 8; R.rh = S[7] / 4.0; R.col = U[8]; R.o = o;
-  const Pt c = tileMid(t); const i16* p = readRing(A, S + 10, n, c, R.P); R.H = R.nh ? mk<Ring>(A, R.nh) : 0; for (int h = 0; h < R.nh; h++) { const int m = (u16)*p++; p = readRing(A, p, m, c, R.H[h]); } R.next = o + (p - S);
+  const Pt c = tileMid(t); const i16* p = readRing(A, S + 10, n, c, R.P); R.H = R.nh ? mk<Ring>(A, R.nh) : 0; for (int h = 0; h < R.nh; h++) { const int m = (u16)*p++; p = readRing(A, p, m, c, R.H[h]); } R.next = o + (u32)(p - S);
 }
 // every record of a tile filed by its box in SUP m cells, for base()
 struct SupE { u32 o; int tile; double x0, z0, x1, z1, mh, top; }; struct SupL { u32 e; int next; };
@@ -33,7 +33,7 @@ static int* supSlot(double k, bool add) {
 static bool lostTile = false;
 static void supIndex(int ti_) {
   Tile& t = CT.t[ti_]; if (t.sup) return; if (!t.rec) { lostTile = true; return; } t.sup = true; const Pt c = tileMid(t); const u16* U = t.rec; const double q = CT.q;
-  for (int r = 0, N = t.nTall + t.nLow; r < N; r++) { const i16* S = (const i16*)U; const int n = U[0] & 4095, nh = U[0] >> 12, lv = U[6] >> 8; const double rt = S[2] / 4.0, mh = S[3] / 4.0; const u32 o = t.off + (U - t.rec); const i16* p = S + 10; int x = 0, z = 0, a0 = 1 << 30, a1 = -a0, b0 = a0, b1 = -a0;
+  for (int r = 0, N = t.nTall + t.nLow; r < N; r++) { const i16* S = (const i16*)U; const int n = U[0] & 4095, nh = U[0] >> 12, lv = U[6] >> 8; const double rt = S[2] / 4.0, mh = S[3] / 4.0; const u32 o = t.off + (u32)(U - t.rec); const i16* p = S + 10; int x = 0, z = 0, a0 = 1 << 30, a1 = -a0, b0 = a0, b1 = -a0;
     for (int k = 0; k < n; k++) { x += *p++; z += *p++; if (x < a0) a0 = x; if (x > a1) a1 = x; if (z < b0) b0 = z; if (z > b1) b1 = z; } for (int h = 0; h < nh; h++) p += 2 * (u16)*p + 1; U = (const u16*)p;
     if (supN == supCap) { const u32 m = supCap ? supCap * 2 : 4096; SupE* e = mk<SupE>(K, m); if (supN) cp_(e, supE, supN * sizeof(SupE)); supE = e; supCap = m; }
     const SupE e = {o, ti_, c.x + a0 / q, c.z + b0 / q, c.x + a1 / q, c.z + b1 / q, mh, rt > 0 ? rt : lv > 0 ? lv * 3.2 + 1 : 8}; if ((e.x1 - e.x0) * (e.z1 - e.z0) > 250000) continue; const u32 id = supN; supE[supN++] = e;

@@ -14,7 +14,7 @@
 #include "draw.h"
 #include "rails.h"
 EX(jobAt) Job* jobAt() { return &job; }
-EX(outAt) i32* outAt() { return OUT; }
+EX(outAt) iptr* outAt() { return OUT; }
 EX(jsExp) double x1(double x) { return jexp(x); }
 EX(jsPowM8) double x2(double x) { return powm8(x); }
 EX(jsAtan2) double x3(double y, double x) { return jatan2(y, x); }

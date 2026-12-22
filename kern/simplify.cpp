@@ -5,7 +5,7 @@
 // again (a round touches a few edges in a hundred). An edge whose cost can't come under the limit is dropped at its first part.
 // Derived from meshoptimizer, MIT License, Copyright (C) 2016-2026, by Arseny Kapoulkine: kern/meshopt_LICENSE.md
 #include "mem.h"
-#include <wasm_simd128.h>
+#include "simd.h"
 typedef v128_t f4;
 #define ADD wasm_f32x4_add
 #define SUB wasm_f32x4_sub
@@ -196,5 +196,5 @@ EX(hash) void hash(const u8* p, u32 bytes, u32* h) {
 EX(local) void local(const void* I, int w, u32 s, u32 n, u32 vs, u32* o) { u32 l = NONE; for (u32 i = 0; i < n; i++) { u32 v = w == 2 ? ((const u16*)I)[s + i] : ((const u32*)I)[s + i]; o[i] = v; l = v < l ? v : l; } if (l >= vs) for (u32 i = 0; i < n; i++) o[i] -= vs; }
 EX(run) int run(const u32* ix, int ni, const float* p, int nv, const float* a1, int n1, const float* a2, int n2, const float* w, float err, int permissive, u32* out) { return simplify(ix, ni, p, nv, a1, n1, a2, n2, w, err, permissive, out); }
 // the arena as it is, and back to it (what several parts share, then each part's own)
-static Slab* keptS = 0; static u32 keptAt = 0, keptEnd = 0;
+static Slab* keptS = 0; static uptr keptAt = 0, keptEnd = 0;
 EX(keep) void keep() { keptS = aCur; keptAt = aAt; keptEnd = aEnd; } EX(back) void back() { aCur = keptS; aAt = keptAt; aEnd = keptEnd; }

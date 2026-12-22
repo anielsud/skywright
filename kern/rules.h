@@ -4,7 +4,7 @@
 // One job at a time: everything here is the job's (its arena).
 #pragma once
 #include "jsmath.h"
-#include <wasm_simd128.h>
+#include "simd.h"
 enum { K_ground, K_bank, K_tarmac, K_kerb, K_pave, K_verge, K_pavers, K_gravel, K_alley, K_lip, K_ballast };
 enum { R_highway, R_main, R_street, R_service, R_ped, R_track, R_other, R_rail };
 enum { O_none, O_deck, O_tube, O_rails };

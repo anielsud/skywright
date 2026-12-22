@@ -1,0 +1,78 @@
+# The game in C++
+
+Owner's direction (2026-12-22): bring the whole game over, then tune. The end state (#642): one C++ game, WebAssembly in
+browsers and native on Android and iOS. Menus stay web pages. This says how the pieces fit, what is refactored on the
+way, and which approach each subsystem takes.
+
+## What is wrong with today's shape
+
+1. **Three copies of the world.** JavaScript objects hold the state, a three.js scene graph describes it, a layer
+   (`src/gfx/layers/`) reads that graph each frame and writes packets for the render core. 140 files import three.
+2. **Fifteen little compiled modules**, each with its own memory. Every call copies its arrays in and out, and the
+   JavaScript between them decides what runs.
+3. **The C++ is browser-only.** Vector instructions, memory and 32-bit addresses are WebAssembly's: none of
+   `kern/*.cpp` compiles for a phone.
+4. **"What is the ground here?" asks about eight systems in turn** (terrain, road decks, layout, water, pad, ramps, helipads,
+   marina), making objects as it goes, for every wheel, hull point and debris piece.
+5. **Fixed shapes are built by code at load.** A part's shape depends only on its colour and detail level, yet over a
+   megabyte of JavaScript (parts, cockpits, crew, hangar, stunt kits) makes them again on each device.
+
+## Target
+
+    menus, HUD text, sound output, online play      JavaScript, thin
+        |  input, settings, commands   ^  state block, events
+    game/  sim      vehicles, boats, bikes, debris, walker, traffic, people, birds
+           world    ground, roads, buildings, trees, water: one query structure
+           stream   what is wanted near the camera, jobs out, results in
+           scene    what is drawn this frame, written straight as core records
+           build    today's kern/: ground pieces, city, roads, trees
+           base     maths, memory, vectors, random numbers, jobs
+    gfx/core        the renderer (Filament)
+
+- **On the page, one module**: `game` is linked with `gfx/core`, in one memory. A mesh built there reaches the renderer
+  without crossing into JavaScript.
+- **In workers, one module**: `build` alone.
+- **Jobs are bytes in, bytes out**, with no pointers inside. In browsers they are messages to workers, on a phone the
+  same functions on threads. Shared memory is not required: it is missing in some browsers.
+- **The state block** is one struct at a fixed address, its JavaScript offsets generated from the C++ header. HUD, sound
+  and online play read it once a frame. Things that happen (a hit, a splash, a message) go through an event queue.
+- **Nothing in `game/` knows what runs it.** `kern/simd.h` and `kern/mem.h` hold every platform difference.
+
+## Refactors, in order
+
+1. Foundation: the existing C++ compiles for arm64 and gives the same answers there. Checked by running it natively
+   on the Mac.
+2. One module on the page and one in workers, instead of fifteen.
+3. One ground and collision structure, asked in batches.
+4. The scene graph goes, a layer at a time, as each subsystem's draw side moves to `scene`.
+5. A subsystem's JavaScript is its test reference while it is ported, and is deleted once it ships. Its answers for the test cases
+   are kept as recorded results. No permanent twins.
+
+## Approach for each piece
+
+| Piece | Today | Keep or change |
+|---|---|---|
+| Vehicle physics | rigid body, substeps, per-part forces, contact impulses | Keep the model: it is what flying feels like. Flat arrays, no allocation, all contact points asked at once |
+| Ground queries | about eight systems asked in turn | Change: a grid of cells, each listing only what is in it. Most cells: terrain alone |
+| Buildings, trees, walls | several grids of objects | Change: the same cells, boxes and discs as arrays |
+| Traffic | cars as objects on lanes | Keep the rules. Arrays by lane, sorted, so each car looks only at the one ahead |
+| People, birds | per-object, skinned | Keep the look. Arrays; far ones stepped less often |
+| Vehicle parts, cockpits, crew, hangar, stunt kits | code runs at load | **Change: store them as models.** The builders become a tool that runs before release. Colour stays a material setting |
+| Joining parts (skin blend, fillets, wells) | depends on the player's design | Port: it has to run on the device |
+| Streaming (tiles, layout, trees, city) | several streamers, each with its own queue | Change: one queue, nearest first, one budget |
+| Draw layers | read the scene graph | Change: write records from the arrays |
+| Sky, clouds, weather, effects | particles as objects | Port with arrays, one particle system |
+| Destruction | objects and proxies | Port. Pieces share debris physics |
+| Sound | synthesised with Web Audio | Stays JavaScript, fed by the state block |
+| Online | WebRTC | Stays JavaScript, reads and writes the state block |
+| Menus, HUD | web page | Stays |
+
+## Order
+
+Foundation, then ground, then vehicles, then traffic and people, then streaming and drawing, then stored parts, then the rest.
+Ground is first because everything else stands on it. Each step ships on its own with the game playable.
+
+## Checks
+
+A port gives the reference's answers: exactly where it is the same arithmetic, or within a stated tolerance where the
+approach changed. Speed is looked at when a piece feels wrong or is suspicious, not measured for each change.

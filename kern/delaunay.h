@@ -15,7 +15,7 @@ static Exp eAdd(Exp a, Exp b, double s = 1) { double* h = anew<double>(a.n + b.n
 static Exp eMul(Exp a, Exp b) { double* h = anew<double>(2 * a.n * b.n + 1); int n = 0; for (int i = 0; i < a.n; i++) for (int j = 0; j < b.n; j++) { double x, y; twoMul(a.p[i], b.p[j], x, y); if (y != 0) n = grow(h, n, y, h); n = grow(h, n, x, h); } if (!n) h[n++] = 0; return {h, n}; }
 static Exp eDiff(double a, double b) { double x, y; twoSum(a, -b, x, y); double* h = anew<double>(2); int n = 0; if (y != 0) h[n++] = y; h[n++] = x; return {h, n}; }
 static inline double top(Exp e) { return e.p[e.n - 1]; } // (the largest part: the sum's sign)
-struct ArenaMark { Slab* s; u32 at, end; ArenaMark() : s(aCur), at(aAt), end(aEnd) {} ~ArenaMark() { if (s) { aCur = s; aAt = at; aEnd = end; } else if (aFirst) aOpen(aFirst); } }; // (what's taken after it given back)
+struct ArenaMark { Slab* s; uptr at, end; ArenaMark() : s(aCur), at(aAt), end(aEnd) {} ~ArenaMark() { if (s) { aCur = s; aAt = at; aEnd = end; } else if (aFirst) aOpen(aFirst); } }; // (what's taken after it given back)
 static COLD double orientEx(double ax, double ay, double bx, double by, double cx, double cy) { ArenaMark m; return top(eAdd(eMul(eDiff(ay, cy), eDiff(bx, cx)), eMul(eDiff(ax, cx), eDiff(by, cy)), -1)); }
 static inline double orient(double ax, double ay, double bx, double by, double cx, double cy) {
   double l = (ay - cy) * (bx - cx), r = (ax - cx) * (by - cy), d = l - r; if (ab(d) >= (3 + 16 * EPS) * EPS * ab(l + r)) return d; return orientEx(ax, ay, bx, by, cx, cy); }

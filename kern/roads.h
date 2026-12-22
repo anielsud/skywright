@@ -9,10 +9,10 @@
 #include "weld.h"
 #include "earcut.h"
 
-static const i32* AP; static const i32* AL; // (a job's arrays: where, how long)
-template <class T> static const T* arr(int k) { return (const T*)(u32)AP[k]; }
-static i32 RO[256]; // (its answer: where, how long, pairs)
-static void out(int s, const void* p, int n) { RO[s * 2] = (i32)(u32)p; RO[s * 2 + 1] = n; }
+static const iptr* AP; static const i32* AL; // (a job's arrays: where, how long)
+template <class T> static const T* arr(int k) { return (const T*)AP[k]; }
+static iptr RO[256]; // (its answer: where, how long, pairs)
+static void out(int s, const void* p, int n) { RO[s * 2] = (iptr)p; RO[s * 2 + 1] = n; }
 
 // ---- heights: 0 the ground's (sampleGrid), 1 the baked grid's own (meshH), 2 whether two roads' footprints overlap there
 struct AskP { double x, z, t, h; bool in; };
