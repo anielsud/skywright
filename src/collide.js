@@ -6,9 +6,8 @@
 // Every triangle has a depth: how far behind its face a point still counts as inside (a thin loop deck: its thickness;
 // a ramp: about a metre), so hull points are pushed out of the nearest face.
 //
-// groundUnder() and groundAtPoint() are what the flight model calls: the terrain (env.groundAt) as before, and a
-// structure's surface where one is nearer. Without structures nearby (env.surfRay/surfPoint return null) they return
-// exactly what env.groundAt did, so physics away from structures is unchanged.
+// The vehicles meet them in compiled code (kern/flight.h envUnder, envPoint). groundUnder() is the same question for the
+// walker: the terrain (env.groundAt), and a structure's surface where one is nearer.
 import * as THREE from 'three';
 
 export const SURFACES = ['runway', 'sand', 'rock', 'grass', 'slick']; // surface types a triangle can have (ids index this; 'slick': a wet ramp a hull slides up (waterPark.js))
@@ -48,13 +47,4 @@ export function groundUnder(env, top, down, reach) {
     }
   }
   return g;
-}
-// The ground for a hull point p: env.groundAt's result, or, where p is inside a structure, a stand-in whose h puts the
-// penetration (h - p.y) right and whose n is the face's normal (g.stunt = true; push p out along n, not up).
-// Under water a structure still counts: the foot of a floating ramp (waterPark.js) or a slipway is solid below the surface.
-export function groundAtPoint(env, p) {
-  const g = env.groundAt(p.x, p.z, p.y);
-  if ((p.y <= g.h && g.type !== 'water') || !env.surfPoint) return g;
-  const s = env.surfPoint(p);
-  return s ? { h: p.y + s.pen, n: s.n.clone(), type: s.type, stunt: true } : g;
 }

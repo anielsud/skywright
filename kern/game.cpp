@@ -1,8 +1,8 @@
 // The page's game (src/worldK.js puts the world in): what everything stands on and runs into, in one memory with the ground it reads.
 #include "ground.cpp"
 #include "world.h"
+#include "flight.h"
 namespace game {
-static double O[16];
 EX(answer) double* answer() { return O; }
 static void say(const At& a) { O[0] = a.h; O[1] = a.n.x; O[2] = a.n.y; O[3] = a.n.z; O[4] = a.type; O[5] = a.built; O[6] = a.d; }
 static void say(const Hit& h) { O[0] = h.t; O[1] = h.n.x; O[2] = h.n.y; O[3] = h.n.z; O[4] = h.type; }
@@ -25,4 +25,24 @@ EX(ray) int ray(double ox, double oy, double oz, double dx, double dy, double dz
 EX(point) int point(double x, double y, double z) { Hit h; if (!surfPoint({x, y, z}, h)) return 0; say(h); return 1; }
 EX(under) void under(double x, double y, double z, double dx, double dy, double dz, double reach) { say(groundUnder({x, y, z}, {dx, dy, dz}, reach)); }
 EX(atPoint) void atPoint(double x, double y, double z) { say(groundAtPoint({x, y, z})); }
+
+// ---- vehicles (flight.h). names: their tables' fields; a vehicle: its block d and n[] (vehicleAt)
+EX(names) const char* names() { return NAMES; }
+// the world a vehicle is in: d: the wind's base and gust, then thermals; ground, wind: 1 the page answers; shapes: its structures count
+EX(envSet) void envSet(double* d, int nTh, int ground, int wind, int shapes) { for (int k = 0; k < 3; k++) { EN.base[k] = d[k]; EN.gust[k] = d[3 + k]; } EN.th = d + 6; EN.nTh = nTh; EN.ground = ground; EN.wind = wind; EN.shapes = shapes; }
+// what happened in the last call: nEv events (28 numbers each), and the parts of each piece that came off
+EX(events) Ev* events() { return EV; }
+EX(offs) i32* offs() { return OFF; }
+static void fresh() { nEv = nOff = 0; CAUSE = {}; }
+EX(balance) void balance(double* d, const i32* n, int first) { Vehicle A = vehicleAt(d, n); Flight(A).balance(first); }
+EX(step) int step(double* d, const i32* n, double dt, Wall* B, int nWall) { fresh(); Vehicle A = vehicleAt(d, n); A.B = B; A.nWall = nWall; Flight(A).step(dt); return nEv; }
+EX(substep) int substep(double* d, const i32* n, double dt) { fresh(); Vehicle A = vehicleAt(d, n); A.h.cePitch = A.h.pitch; A.h.ceRoll = A.h.roll; A.h.ceYaw = A.h.yaw; Flight(A).substep(dt); return nEv; }
+EX(damage) int damage(double* d, const i32* n, int part, double amount) { fresh(); Vehicle A = vehicleAt(d, n); Flight(A).damage(part, amount); return nEv; }
+EX(breakPart) int breakPart(double* d, const i32* n, int part, int why) { fresh(); Vehicle A = vehicleAt(d, n); Flight(A).breakPart(part, why); return nEv; }
+EX(settle) int settle(double* d, const i32* n) { Vehicle A = vehicleAt(d, n); return Flight(A).settle(); }
+EX(steerAngle) double steerAngle(double* d, const i32* n, int wheel) { Vehicle A = vehicleAt(d, n); return Flight(A).steerAngle(wheel); }
+EX(aeroAt) double* aeroAt(double* d, const i32* n, double x, double y, double z, double alt, double* probe) {
+  Vehicle A = vehicleAt(d, n); Flight F(A); V3 f = {0, 0, 0}, t = {0, 0, 0}; const V3 v = {x, y, z}; const double s = len(v); F.aero(v, s, airDensity(alt), s / speedOfSound(alt), cl1(A.h.cePitch + (A.h.aeroTorque > 0 ? A.h.trim : 0)), f, t, probe); put(O, f); put(O + 3, t); O[6] = F.maxAlpha; O[7] = F.totalLift; return O;
+}
+EX(piece) int piece(Piece* P, const V3* H, int n, double dt, double* hits, int room) { return pieceStep(*P, H, n, dt, hits, room); }
 }

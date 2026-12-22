@@ -98,7 +98,7 @@ export class WindTunnel {
   setup(design) {
     this.design = design; this.stats = analyze(design);
     const ac = (this.ac = new Aircraft(design, REALISM[this.st.air]));
-    ac.ce = ac.ctl; ac.trim = 0; ac.gearDown = true; ac.gearT = 1;
+    ac.trim = 0; ac.gearDown = true; ac.gearT = 1;
     if (ac.landingLight) { ac.landingLight.parent?.remove(ac.landingLight); ac.landingLight = null; } // (the tunnel's light set is fixed)
     for (const p of ac.parts) {
       const e = p.engine; if (!e) continue;
@@ -299,7 +299,7 @@ export class WindTunnel {
   // Aero force (body frame) into this.F and moment into this.T at attitude q, wind speed V, body rates w (rad/s).
   aero(q, V, w, probe = null) {
     const ac = this.ac, st = this.st;
-    ac.ctl.pitch = st.elev; ac.ctl.roll = st.ail; ac.ctl.yaw = st.rud; ac.ce = ac.ctl; ac.trim = 0;
+    ac.ctl.pitch = st.elev; ac.ctl.roll = st.ail; ac.ctl.yaw = st.rud; ac.trim = 0;
     ac.w.copy(w);
     const vAirB = _vb.set(0, 0, -V).applyQuaternion(_qi.copy(q).invert());
     this.F.set(0, 0, 0); this.T.set(0, 0, 0);

@@ -94,6 +94,8 @@ export const BASE = Object.freeze({ online: false, mode: 'free', start: 'runway'
 
 // ---------- counters: frames drawn, game seconds stepped, the core's warm ledger ----------
 let drawn = 0, stepped = 0, waiting = '';
+let thrown = 0, lastThrown = ''; // (uncaught errors: a page that throws every frame will never get there, so a wait gives up on it)
+window.addEventListener('error', (e) => { if (e.message) { thrown++; lastThrown = e.message; } });
 { const tick = () => { drawn++; requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
 // the outputs first drawn in play with no warm draw, by name, from the n-th on (layers.js warmReport)
 const unwarmedNames = (n) => (sky().gfx.core.layers?.warmReport().list || []).slice(n).map((e) => `${e.output} (variant ${e.variant}, frame ${e.frame})`);
@@ -122,8 +124,8 @@ const say = (what) => (waiting = what);
 
 // Poll a state the game reaches on its own (every 20 ms); throws after the safety timeout (seconds).
 export async function until(cond, { what = 'a condition', timeout = 120 } = {}) {
-  const t0 = performance.now(), lim = timeout * SCALE * 1000; say(what);
-  while (!cond()) { if (performance.now() - t0 > lim) throw new Error(`safety timeout: ${what} not reached in ${Math.round(lim / 1000)} s`); await sleep(20); }
+  const t0 = performance.now(), lim = timeout * SCALE * 1000, e0 = thrown; say(what);
+  while (!cond()) { if (thrown - e0 > 100) throw new Error(`${what}: gave up, the page keeps throwing: ${lastThrown}`); if (performance.now() - t0 > lim) throw new Error(`safety timeout: ${what} not reached in ${Math.round(lim / 1000)} s`); await sleep(20); }
   say('');
 }
 // n frames drawn by the page's own loop. (Safety: 60 s + 30 s a frame; a software GPU draws one every 1-4 s.)

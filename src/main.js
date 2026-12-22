@@ -903,6 +903,7 @@ function buildFlight(cfg, layoutAt = null) {
   world.highHideExtra = [traffic.group, traffic.vehicles?.group]; // (not drawn from high up: World.highHide)
   const st = analyze(design);
   const env = {
+    world, // (what the vehicles' physics stands on, straight: flightK.js; the rest of the game asks through these)
     groundAt: (x, z, y) => world.groundAt(x, z, y), maxGround: (x, z) => world.maxGround(x, z), windAt: (p) => world.windAt(p),
     get night() { return world.night || world.W.dark > 0.6; }, groundHeightAtSpawn: world.loc.rwyH,
     // built structures (the canyon's stunt park, rooftop helipads, a marina's docks and piers): wheel rays and hull points hit their collision meshes (collide.js)

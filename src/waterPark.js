@@ -8,8 +8,8 @@
 // Built with the stunt builders' kit (stuntKit.js Site: a few merged meshes on shared materials, one CollisionMesh)
 // so nothing new compiles mid-flight. The ramps are 'slick' (collide.js): a wet plastic deck a hull slides up.
 //
-// How boats fly: the hull points ride up the ramp (aircraft.js contacts; a submerged ramp foot counts, collide.js
-// groundAtPoint). Out of the water a boat's motor has nothing to push on, so the boost strip carries it to its speed
+// How boats fly: the hull points ride up the ramp (aircraft.js contacts; a submerged ramp foot counts, kern/flight.h
+// envPoint). Out of the water a boat's motor has nothing to push on, so the boost strip carries it to its speed
 // and on up the ramp to the lip, the same for a jet ski or a fireboat. In the air, Arcade and Pilot hold a boat level
 // with its flight, nose a touch up, so it lands flat on its hull (a nose-heavy hull would dive off the lip); Sim
 // leaves it alone. A boat stranded high and dry on a ramp or the island is pushed back into the water.
