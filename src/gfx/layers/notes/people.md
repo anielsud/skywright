@@ -37,12 +37,11 @@ Parity: [`tools/test/parity_layers/people.py`](../../../../tools/test/parity_lay
   colour, encoded, no fog; Filament's `multiply` is three's ZERO, SRC_COLOR). three draws blended objects by renderOrder
   before distance (bubble 0, film 1, mirror 2); Filament by priority before distance, so the three go in the blended
   channel at priorities 0, 1, 2 (`ORDER.transparent + renderOrder`). What the layer still leaves: `PEOPLE_STATS.*.left`.
-- **The crowd: tiles by layout chunk.** crowd.js gathers 50 m cells into one near and one far mesh; the core culls an
-  instanced drawable by one box, so the layer splits the same gather (same cells, same near/far test, from crowd.js's
-  `at`) per chunk: one instanced drawable per (chunk, near/far), its records crowd.js's own 16 floats, its box from the
-  people's stretches. Remade only when crowd.js gathers (`stats.gathers`). The pose textures are half-float data
-  textures read with `texelFetch` by `gl_VertexID` in the vertex stage, as Classic.
-- **The crowd's clock is global slot 7** (`uCrT`): it changes every frame, so `frameGlobals.js` sends it per view in slot 1's w and `sgGlobal(7)` reads it there (no fan-out to every instance each frame, #642 globals uniforms); the camera is Filament's.
+- **The crowd: two runs a layout chunk.** `kern/people.h` gather chooses each 50 m cell's figure (near, far, neither) and
+  writes a chunk's rows as two runs, near then far, only when a cell changed sides or someone was moved: a run's version
+  goes up, and the layer sends it. One instanced drawable a run, culled by one box round its people's stretches. The pose
+  textures are half-float data textures read with `texelFetch` by `gl_VertexID` in the vertex stage.
+- **The crowd's clock is global slot 7** (`Crowd.t`): it changes every frame, so `frameGlobals.js` sends it per view in slot 1's w and `sgGlobal(7)` reads it there (no fan-out to every instance each frame, #642 globals uniforms); the camera is Filament's.
 - **Traps found:** the slot table first held one array object for every slot (all slots the last vertex's numbers):
   the shading came out wrong only on some slots (sheen on the boots), so compare per slot, not the whole figure; a
   per-slot mesh's numbers must come from `mesh.material`; Chrome kept serving the old `people.js` from its cache in the
@@ -58,7 +57,7 @@ Parity: [`tools/test/parity_layers/people.py`](../../../../tools/test/parity_lay
   - *Crowd:* crowd.js works a chunk's people out once, as the chunk arrives, from the layout's kinds and heights (its
     neighbours' too near the chunk's edges): the two sides worked them out at different points of the streaming and got
     different people. The prep now settles the layout (as layout.py), works every chunk out again from scratch, then
-    gathers; the clock (`uCrT`, read by frameGlobals.js into slot 1's w) and the fade's camera are pinned for the shot. A frame-wide threshold
+    gathers; the clock (`Crowd.t`, read by frameGlobals.js into slot 1's w) and the fade's camera are pinned for the shot. A frame-wide threshold
     cannot catch a wrong crowd from 40 m or 150 m (the people are 0.4% / 0.08% of the frame: even New with the layer
     off passes): judge those by the pixels of the people (their box, or over-8 within them).
   - *Crew:* the paused flight left the crew mid-sway (springs, the bike's lean and reach) at a point that depended on
@@ -71,9 +70,8 @@ Parity: [`tools/test/parity_layers/people.py`](../../../../tools/test/parity_lay
   (neither the crowd layer nor the walker layer, which follows `F.walker` only, saw them): now one figure set per person
   down (the same `Figures` as the walker), made when they go down, dropped when they are back. Classic names each such
   group `walker` (its .name) in the owner list.
-- **Street furniture** (`world.crowd.furn`, [`furniture.js`](../furniture.js), High and Ultra): crowd.js's three
-  InstancedMeshes (benches, hydrants, bins) as one instanced `inst_std_low` drawable a kind (above Low its `_sh` twin).
-  The records go only after a gather (the mesh replaced, or its instanceMatrix version moved).
+- **Street furniture** (`world.crowd.furn`, [`furniture.js`](../furniture.js), High and Ultra): benches, hydrants and bins,
+  one instanced `inst_std_low` drawable a kind (above Low its `_sh` twin), its records written by the same gather.
 - **Not ported:** the cabin's night lamps on crew (`CABIN_LAMP`), Medium and above.
 - **Who reads the crew's three objects, and New mode:** they all still exist, built and posed exactly as in Classic, so
   every reader works unchanged: the cabin light bake (`cabinLight.js`, bones' world positions and the crew attributes

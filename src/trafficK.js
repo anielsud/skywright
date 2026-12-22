@@ -91,7 +91,7 @@ export class StreetK {
   loosen(c) { if (!c.loose) this.E.trLoosen(this.S, c.i); return c.loose; }
   // a frame of the traffic meeting you: ac's block goes in (flightK.js meet) -> [the hardest shove's speed, whether the walker was knocked over]
   contacts(meet, vehicle) {
-    this.meet = meet; const w = meet.walker; let p = 0; this.E.areset(); if (w) { const at = w.down ? w.down.x[0] : w.x; p = this.put(Float64Array.of(w.x.x, w.x.y, w.x.z, at.x, at.z, w.down ? 0 : 1)); }
+    this.meet = meet; const w = meet.walker; let p = 0; this.E.areset(); if (w) { const at = w.down ? w.down.pelvis : w.x; p = this.put(Float64Array.of(w.x.x, w.x.y, w.x.z, at.x, at.z, w.down ? 0 : 1)); }
     try { this.call(() => vehicle(this.W, (d, n, id) => this.E.trMeet(this.S, d, n, id, p))); } finally { this.meet = null; } const r = this.answer; return [r[0], r[1] !== 0];
   }
   // ---- the records to draw: pl, the camera's planes (24 numbers; null: everything). -> per shape at info[k * 9]: where, how many, changed, box

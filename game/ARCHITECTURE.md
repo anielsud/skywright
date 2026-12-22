@@ -70,9 +70,9 @@ way, and which approach each subsystem takes.
 ## Order
 
 Foundation, then ground, then vehicles, then traffic and people, then streaming and drawing, then stored parts, then the rest.
-Done: the foundation, the ground and built structures (`kern/world.h`), the vehicles and their debris (`kern/flight.h`), street traffic and birds (`kern/traffic.h`; the road graph stays JavaScript
+Done: the foundation, the ground and built structures (`kern/world.h`), the vehicles and their debris (`kern/flight.h`), people (`kern/people.h`: the crowd, whoever is on foot, anyone knocked over; how the figures are posed
+stays with crew, in stored parts), street traffic and birds (`kern/traffic.h`; the road graph stays JavaScript
 and hands over a lane when a car first drives it, until the network moves with streaming; the train, boats, balloons and signals' drawing go with drawing).
-On foot (the walker, ragdolls) goes with traffic and people: they push the same crowd out of the way, off the same walls and trees.
 Ground is first because everything else stands on it. Each step ships on its own with the game playable.
 
 ## Checks

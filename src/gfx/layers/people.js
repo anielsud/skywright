@@ -10,7 +10,7 @@
 //                mesh's slot table), one drawable, and one skin per skeleton. Each frame: the skeleton's bones
 //                (object-from-bind) when the pose changed, the drawable's transform and visibility, the level's range.
 //                The crowd: per layout chunk with people in reach, one near and one far drawable, instanced from a
-//                record table (crowd.js's 16 floats a person), posed in the vertex stage from the half-float pose texture.
+//                record table (16 floats a person, written by kern/people.h), posed in the vertex stage from the half-float pose texture.
 // Work three's renderer did while drawing, done here in update(): the vehicle's DetailLOD.update(camera) (levels, the
 // near items, the camera crewPose reads), the skeletons' bone matrices (Skeleton.update), the crowd's time.
 import * as THREE from 'three';
@@ -260,12 +260,9 @@ registerLayer({
 });
 
 // ---------------- the crowd (crowd.js) ----------------
-// Tiles: per layout chunk, its near cells and its far cells (crowd.js gather's own split, by the same camera position),
-// each an instanced drawable of the near or far figure with its people's records (crowd.js's 16 floats) and one culling
-// box (the core culls an instanced drawable by one box). Made again whenever crowd.js gathers (the camera moved 8 m, or
-// people arrived or were knocked over).
-const CELL_R = 50 * 0.71;
-function crowdUniforms(m) { const sh = { uniforms: {}, vertexShader: '#include <beginnormal_vertex>\n#include <begin_vertex>', fragmentShader: '#include <color_fragment>' }; m.onBeforeCompile(sh, null); return sh.uniforms; }
+// Two runs a layout chunk, its near cells' people and its far cells' (kern/people.h gather), each an instanced drawable of the
+// near or far figure with its people's records and one culling box (the core culls an instanced drawable by one box). A run
+// is sent when it was written again: a cell changed sides, or someone in it was moved or knocked over.
 function crowdMesh(ctx, geo) {
   const A = geo.attributes, n = A.position.count;
   return ctx.mesh({ vertexCount: n, indexCount: geo.index.count, indexType: 'u16', attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, stride: 12 }, { slot: 'custom0', type: 'f32x1', buffer: 1, stride: 4 }],
@@ -273,50 +270,38 @@ function crowdMesh(ctx, geo) {
 }
 registerLayer({
   id: CROWD, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world,
-  async create(ctx) { ctx.mat = await ctx.material('crowd_low'); ctx.C = null; ctx.tiles = new Map(); ctx.gathers = -1; },
+  async create(ctx) { ctx.mat = await ctx.material('crowd_low'); ctx.C = ctx.k = null; ctx.tiles = []; ctx.gathers = -1; },
   update(ctx, { camera }) {
     const t0 = performance.now(), F = ctx.flight, C = F?.world?.crowd, g = ctx.gfx;
     if (!C?.on) return;
     if (ctx.C !== C) { /* (once per World's crowd: the two figures and their pose textures) */
-      ctx.C = C; ctx.figs = [C.near, C.far].map((m) => {
-        const U = crowdUniforms(m.material), img = U.uCrVat.value.image;
-        const vt = ctx.texture({ width: img.width, height: img.height, format: 'rgba16f' }); g.textureData(vt, img.data, { width: img.width, height: img.height });
-        return { m, U, vt, mesh: crowdMesh(ctx, m.geometry) };
+      ctx.C = C; ctx.figs = C.figures.map((L) => {
+        const img = L.tex.image, vt = ctx.texture({ width: img.width, height: img.height, format: 'rgba16f' }); g.textureData(vt, img.data, { width: img.width, height: img.height }); return { vt, mesh: crowdMesh(ctx, L.geo) };
       });
     }
-    /* (the crowd's clock, crowd.js uCrT, is global slot 7 x: it changes every frame, so frameGlobals.js sends it per view,
+    /* (the crowd's clock, C.t, is global slot 7 x: it changes every frame, so frameGlobals.js sends it per view,
        in slot 1's w, and sgGlobal(7) reads it from there: CONVENTIONS.md "Global slots") */
     let bytes = 0;
-    if (C.stats.gathers !== ctx.gathers && C.at) { /* crowd.js gathered: the same cells, split into tiles */
-      ctx.gathers = C.stats.gathers; const cp = C.at, Lv = C.L, want = new Map();
-      for (const e of C.chunks.values()) if (e.cells) for (const q of e.cells.values()) {
-        const d = Math.max(0, Math.hypot(q.x - cp.x, q.y - cp.y, q.z - cp.z) - CELL_R);
-        if (d > Lv.reach || !q.p.length) continue;
-        const k = e.c.k + (d < Lv.near ? '|n' : '|f'); let w = want.get(k); if (!w) want.set(k, (w = { near: d < Lv.near, lists: [], n: 0 })); w.lists.push(q.p); w.n += q.p.length / 16;
-      }
-      for (const [k, w] of want) {
-        let t = ctx.tiles.get(k); const fig = ctx.figs[w.near ? 0 : 1];
-        if (t && t.cap < w.n) { g.destroyInstances(t.inst); ctx.own.instances.splice(ctx.own.instances.indexOf(t.inst), 1); t.inst = 0; }
+    if (C.k && (C.k !== ctx.k || C.stats.gathers !== ctx.gathers)) { /* gathered again: the runs written since are sent, their box round where each person walks */
+      if (C.k !== ctx.k) for (const t of ctx.tiles) if (t) t.ver = 0;
+      ctx.k = C.k; ctx.gathers = C.stats.gathers; const R = C.k.runs, W = C.frames;
+      for (let k = 0; k < Math.max(ctx.tiles.length, R.length / 9); k++) {
+        const o = k * 9, n = o < R.length ? R[o + 1] : 0; let t = ctx.tiles[k]; if (!n) { if (t?.n) { g.instanceCount(t.inst, 0); t.n = 0; t.ver = 0; } continue; }
+        if (t && t.ver === R[o + 2]) continue;
         if (!t) {
-          const mi = ctx.instance(ctx.mat), U = fig.U; g.setTexture(mi, 'vat', fig.vt, NEAREST);
-          g.setParam(mi, 'vatK', 'float4', [U.uCrStride.value, U.uCrWalkN.value, U.uCrStand.value, U.uCrSit.value]); g.setParam(mi, 'reach', 'float', C.U.uCrReach.value);
-          t = { mi, dr: ctx.drawable({ mesh: fig.mesh, mi }), inst: 0, cap: 0, n: 0 }; ctx.tiles.set(k, t);
+          const mi = ctx.instance(ctx.mat), fig = ctx.figs[k & 1]; g.setTexture(mi, 'vat', fig.vt, NEAREST); g.setParam(mi, 'vatK', 'float4', [W.stride, W.walk[1] - W.walk[0], W.stand, W.sit]); g.setParam(mi, 'reach', 'float', C.L.reach);
+          t = ctx.tiles[k] = { mi, dr: ctx.drawable({ mesh: fig.mesh, mi }), inst: 0, cap: 0, n: 0 };
         }
-        const rec = new Float32Array(w.n * 16); let o = 0; for (const p of w.lists) { rec.set(p, o); o += p.length; }
-        const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-        for (let i = 0; i < rec.length; i += 16) for (let s = 0; s < 2; s++) { const L = rec[i + 3] * s, x = rec[i] + rec[i + 4] * L, y = rec[i + 1] + rec[i + 6] * s, z = rec[i + 2] + rec[i + 5] * L; if (x < lo[0]) lo[0] = x; if (y < lo[1]) lo[1] = y; if (z < lo[2]) lo[2] = z; if (x > hi[0]) hi[0] = x; if (y > hi[1]) hi[1] = y; if (z > hi[2]) hi[2] = z; }
-        const aabb = { center: [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2 + 1, (lo[2] + hi[2]) / 2], half: [(hi[0] - lo[0]) / 2 + 1, (hi[1] - lo[1]) / 2 + 1.5, (hi[2] - lo[2]) / 2 + 1] };
-        if (!t.inst) { t.cap = Math.ceil(w.n * 1.3); t.inst = ctx.instances({ drawable: t.dr, mi: t.mi, capacity: t.cap, texels: 4, count: w.n, aabb }); }
-        else { g.instanceCount(t.inst, w.n); g.instanceBounds(t.inst, aabb); }
-        g.instanceData(t.inst, 0, w.n, 4, rec); bytes += rec.byteLength + 12;
-        t.n = w.n;
+        if (t.inst && t.cap < n) { g.destroyInstances(t.inst); ctx.own.instances.splice(ctx.own.instances.indexOf(t.inst), 1); t.inst = 0; }
+        const b = R.subarray(o + 3, o + 9), aabb = { center: [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2 + 1, (b[2] + b[5]) / 2], half: [(b[3] - b[0]) / 2 + 1, (b[4] - b[1]) / 2 + 1.5, (b[5] - b[2]) / 2 + 1] };
+        if (!t.inst) { t.cap = Math.ceil(n * 1.3); t.inst = ctx.instances({ drawable: t.dr, mi: t.mi, capacity: t.cap, texels: 4, count: n, aabb }); } else { g.instanceCount(t.inst, n); g.instanceBounds(t.inst, aabb); }
+        g.instanceData(t.inst, 0, n, 4, C.k.rows(R[o], n)); bytes += n * 64 + 12; t.n = n; t.ver = R[o + 2];
       }
-      for (const [k, t] of ctx.tiles) if (!want.has(k) && t.n) { g.instanceCount(t.inst, 0); t.n = 0; }
     }
     const on = ctx.on && C.group.visible && (C.group.layers.mask & (camera?.layers.mask ?? 1)) !== 0, ds = [], vis = [];
-    for (const t of ctx.tiles.values()) { ds.push(t.dr); vis.push(on && t.n > 0); }
+    for (const t of ctx.tiles) if (t) { ds.push(t.dr); vis.push(on && t.n > 0); }
     if (ds.length) g.visibility(ds, vis);
-    let near = 0, far = 0, tn = 0; for (const [k, t] of ctx.tiles) if (t.n) { tn++; if (k.endsWith('|n')) near += t.n; else far += t.n; }
+    let near = 0, far = 0, tn = 0; ctx.tiles.forEach((t, k) => { if (t?.n) { tn++; if (k & 1) far += t.n; else near += t.n; } });
     PEOPLE_STATS.crowd = { ms: performance.now() - t0, tiles: tn, near, far, bytes };
   },
 });

@@ -42,8 +42,8 @@ export function frameGlobals(F, scene, renderer) {
   if (sun) { sun.updateWorldMatrix?.(true, false); sun.target?.updateWorldMatrix?.(true, false); _a.setFromMatrixPosition(sun.matrixWorld).sub(_b.setFromMatrixPosition(sun.target.matrixWorld)).normalize(); } else _a.set(0, 1, 0);
   const exposure = renderer?.toneMappingExposure ?? 1;
   put('sunDir', [_a.x, _a.y, _a.z, exposure]);
-  // (w: the crowd's clock, crowd.js uCrT, slot 7 x: it changes every frame, so it travels per view; sgGlobal(7) reads it)
-  const crT = W?.crowd?.on ? W.crowd.U?.uCrT?.value ?? 0 : 0;
+  // (w: the crowd's clock, crowd.js t, slot 7 x: it changes every frame, so it travels per view; sgGlobal(7) reads it)
+  const crT = W?.crowd?.on ? W.crowd.t : 0;
   put('sunColor', sunOn ? [sun.color.r * sun.intensity, sun.color.g * sun.intensity, sun.color.b * sun.intensity, crT] : [0, 0, 0, crT]);
   let ar = 0, ag = 0, ab = 0; for (const o of scene?.children || []) if (o.isAmbientLight && lit(o)) { ar += o.color.r * o.intensity; ag += o.color.g * o.intensity; ab += o.color.b * o.intensity; }
   put('ambient', [ar, ag, ab, FOG.fogLE0.value]); // (w: fogLE0, the camera's height term: per view, CONVENTIONS.md)
