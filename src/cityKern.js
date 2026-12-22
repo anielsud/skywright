@@ -123,7 +123,7 @@ export class CityKern {
   // a build's answer as the page takes it: the collision boxes and occluders packed (numPack.js), its numbers under their names
   reply(r) {
     const s = ['waterTower', 'M', 'b:0', 't:0', 'box', 'tank', ...r.tiles.map((t) => this.names[t])], S = r.stats, st = S.st, out = { rd: r.rd, pk: r.pk, tIdx: r.tIdx, n: r.n, fw: r.fw, M: r.M, A: r.A, cells: r.cells };
-    out.ops = { n: r.ops, s, k: [...KEYS.slice(0, 7), ...r.masks.map((m) => BOX_KEYS.filter((_, i) => m & (1 << i)))] }; out.occ = { n: r.occ, s, k: KEYS };
+    out.ops = { n: r.ops, s, k: [...KEYS.slice(0, 7), ...r.masks.map((m) => BOX_KEYS.filter((_, i) => m & (1 << i)))], m: r.masks }; out.occ = { n: r.occ, s, k: KEYS };
     const cells = {}; for (let i = 0; i < S.cells.length; i += 2) cells[S.cells[i]] = S.cells[i + 1];
     const groups = (L, n) => { const a = []; for (let i = 0; i < L.length; i += n) a.push(L.slice(i, i + n)); return a; };
     out.stats = { setbacks: { cut: st[0], dropped: st[1], through: st[2], ms: 0 }, footStats: { n: st[3], irr: st[4], boxes: st[5], max: st[6], ms: 0, lazy: 0, load: 0 }, roofStats: { ...Object.fromEntries(RS_KEYS.map((k, i) => [k, S.rs[i]])), cells, cols: S.cols }, gf: { front: st[10], ground: st[11], parts: st[12], miss: groups(S.miss, 4) }, grounded: st[7], nested: st[8], kiosks: st[9], passages: groups(S.passages, 3), ovStats: { used: st[13], miss: st[14], left: st[15] }, crowns: groups(S.crowns, 4).map(([x, z, k, y]) => [x, z, CROWN[k], y]), work: { index: S.work[0], tests: S.work[1], cells: S.work[2], verts: S.work[3] } };

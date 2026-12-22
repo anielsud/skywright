@@ -20,7 +20,7 @@ import { grant, spent } from './frameBudget.js';
 import { cityWorker } from './cityWork.js';
 import { tapeFlat, reliefList, reliefFlat } from './cityKern.js';
 import { FACADE_CUT, FAR_WALLS, CityBuilder, MeshW as MeshWriter, FurnK as FurnWriter, readRec, cityParts, OCC, PQ, FAR_NP, TANK, farDone, farBytes, farPut, LEVELS, SECT, TALL_CELL, RELIEF_LV, hash } from './cityBuild.js';
-import { unpack, list } from './numPack.js';
+import { unpack } from './numPack.js';
 import { indexList, cutCells } from './tallAssemble.js';
 import { Signs } from './signs.js';
 import { marinaPatch } from './waterSites.js';
@@ -31,6 +31,7 @@ import { OcclusionBuffer, OCC_LAYER, binBounds, worldBounds, shadowsSeeOccluded 
 import { chunkLines, linesIndex } from './layout/setbacks.js';
 import { tapeOf, tapeAt } from './setbackTapes.js';
 import { decodeLayout } from './layout/format.js';
+import { SolidsK } from './solidsK.js';
 import { roadIndex, LATER, fitBox, footBoxes, inParts, lazyParts, packRing, unpackRing, WORK, workSince, Refiner } from './setback.js';
 import { gunzipped } from './gunzip.js';
 
@@ -811,7 +812,7 @@ export class CityScenery extends CityBuilder {
     if (F.n) {
       farPut(at.position, F.pos, b0, F.n); farPut(at.normal, F.nor, b0, F.n); farPut(at.uv, F.uv, b0, F.n); farPut(at.color, F.col, b0, F.n); farPut(at.atl, F.atl, b0, F.n);
       const dm = new Uint8Array(F.n), ds = this.w.destruct?.states;
-      for (let q = 0; q < j.runs.length; q += 3) { const t = gf.pk.t[j.runs[q]]; if (!t) continue; const e = [gf.M, b0 + j.runs[q + 1], j.runs[q + 2]]; t.rng.push(e); const f = ds?.get(t.dk)?.flag; if (f) dm.fill(f, j.runs[q + 1], j.runs[q + 1] + j.runs[q + 2]); }
+      for (let q = 0; q < j.runs.length; q += 3) { const t = gf.pk.t[j.runs[q]]; if (!(t >= 0)) continue; this.grid.more(t, [gf.M, b0 + j.runs[q + 1], j.runs[q + 2]]); const f = ds?.size && ds.get('c' + this.grid.dk(t))?.flag; if (f) dm.fill(f, j.runs[q + 1], j.runs[q + 1] + j.runs[q + 2]); }
       farPut(at.dmg, dm, b0, F.n);
       gf.used += F.n; FS.verts += F.n;
     }
@@ -993,15 +994,7 @@ export class CityScenery extends CityBuilder {
     this.skyMs(performance.now() - t0, 'copy');
   }
   skyMs(ms, k) { const S = this.skyStats; S.ms += ms; S.maxMs = Math.max(S.maxMs, ms); S.max[k] = Math.max(S.max[k] || 0, ms); }
-  hit(p) {
-    const arr = this.grid.get(Math.floor(p.x / 50) + ',' + Math.floor(p.z / 50)); if (!arr) return null;
-    for (const t of arr) {
-      if (p.y > t[1] + t[3] || p.y < t[1]) continue;
-      const dx = p.x - t[0], dz = p.z - t[2];
-      if (Math.abs(dx * t[5] + dz * t[6]) < t[7] && Math.abs(-dx * t[6] + dz * t[5]) < t[8] && (!t.parts || inParts(t.parts, p.x, p.z))) return t;
-    }
-    return null;
-  }
+  hit(p) { return this.grid.hit(p, inParts); }
 
   // ---------------- low buildings: streamed by tile ----------------
   buildLowStep(t, budget) {
@@ -1174,7 +1167,7 @@ export class CityScenery extends CityBuilder {
     let tq = performance.now(); const pause = () => STEP.on || performance.now() - tq > 3;
     for (const c of r.cells) { atlIn(c.a.atl, remap); cells.set(c.ck, { ...c, rd: reliefList(c.rd), geo: null, dmgW: null }); if (pause()) { yield; tq = performance.now(); } } // (geo, dmgW: destruction.js reaches a building's vertices through its writer)
     const wr = (w) => (w === 'box' || w === 'tank' ? fw[w] : cells.get(w));
-    for (const O = list(r.ops); O.left;) { this.opsIn(O, 128, wr, t); if (pause()) { yield; tq = performance.now(); } }
+    this.grid.take(r.ops, { writer: wr, tile: t.i + ',' + t.j }); if (pause()) { yield; tq = performance.now(); }
     this.statsIn(r.stats);
     t.arr = null; this.lowFinish(t, cells, unpack(r.occ), fw);
   }
@@ -1196,22 +1189,8 @@ export class CityScenery extends CityBuilder {
   }
   // a job's roof furniture: a writer a kind, for destruction.js, its instances finished (furnCore)
   furnIn(f) { return f && { cx: f.cx, cz: f.cz, box: { kind: 'box', geo: null, dmgW: null, ...f.box }, tank: { kind: 'tank', geo: null, dmgW: null, ...f.tank } }; }
-  // the collision boxes, made in the order building() made them, the next n of them (O: numPack.js list; wr: a writer by the name the worker gave it; t: the
-  // tile a lazy one's parts are worked out for, unless the worker named its own); the entries, in that order
-  opsIn(O, n, wr, t) {
-    const E = [];
-    for (; n-- > 0 && O.left;) {
-      const { b, y0, y1, tile, p } = O.next();
-      const e = this.addBox(b, y0, y1, tile);
-      if (p.parts) e.parts = p.parts;
-      if (p.lz) lazyBoxes(this, e, ...p.lz, p.lzT ? this.tiles.get(p.lzT) : t);
-      for (const k of ['below', 'through', 'passage', 'fixed', 'dk', 'look', 'type']) if (p[k] !== undefined) e[k] = p[k];
-      if (p.rng) e.rng = p.rng.map(([w, s, n]) => [wr(w), s, n]);
-      if (p.re) this.restore(e);
-      E.push(e);
-    }
-    return E;
-  }
+  // its collision boxes (solidsK.js): the city's part of an entry: its own boxes worked out when asked for, the damage it had
+  solids() { return new SolidsK({ parts: (e, lz, tile) => lazyBoxes(this, e, ...lz, this.tiles.get(tile)), restore: (e) => this.restore(e), damaged: () => this.w?.destruct?.states.values() || [] }); }
   statsIn(S) {
     const add = (to, from) => { for (const k in from) if (typeof from[k] === 'number') to[k] = k === 'max' ? Math.max(to[k] || 0, from[k]) : (to[k] || 0) + from[k]; };
     add(this.setbacks, S.setbacks); add(this.footStats, S.footStats); add(this.roofStats, S.roofStats); if (S.ovStats) add(this.ovStats, S.ovStats);
@@ -1321,10 +1300,9 @@ export class CityScenery extends CityBuilder {
   // far pack (its entries: the boxes'), occluders and stats made here, and its meshes, a few ms a frame
   tallIn(j, r) { const remap = this.facadesIn(r); if (r.A) for (const m of r.A.meshes) atlIn(m.a.atl, remap); return this.tallArriveGen(j, r, remap); }
   *tallArriveGen(j, r, remap) {
-    const fw = this.furnIn(r.fw), M = { ...r.M, rd: reliefList(r.rd), geo: null, dmgW: null }, wr = (w) => (w === 'M' ? M : fw[w[0] === 'b' ? 'box' : 'tank']), E = [];
+    const fw = this.furnIn(r.fw), M = { ...r.M, rd: reliefList(r.rd), geo: null, dmgW: null }, wr = (w) => (w === 'M' ? M : fw[w[0] === 'b' ? 'box' : 'tank']);
     let tq = performance.now();
-    for (const O = list(r.ops); O.left;) { E.push(...this.opsIn(O, 64, wr, null)); if (STEP.on || performance.now() - tq > 4) { yield; tq = performance.now(); } } // (the collision boxes, some at a time)
-    const pk = { ...r.pk, t: Array.from(r.tIdx, (i) => (i >= 0 ? E[i] : null)) };
+    const E = this.grid.take(r.ops, { writer: wr, tile: null }), pk = { ...r.pk, t: Array.from(r.tIdx, (i) => (i >= 0 ? E[i] : -1)) }; if (STEP.on || performance.now() - tq > 4) { yield; tq = performance.now(); } // (the collision boxes; its far copies' buildings by their number there)
     if (remap) for (let o = 0; o < pk.n * FAR_NP; o += FAR_NP) for (const q of [3, 4, 7, 10]) { const id = remap.get(pk.prm[o + q]); if (id != null) pk.prm[o + q] = id; } // (its facade programs: front, rear, walls, roof look)
     const occ = unpack(r.occ); for (const ob of occ) { const t = this.tiles.get(ob.tk); delete ob.tk; (t.occ || (t.occ = [])).push(ob); ob.ti = t.i; ob.tj = t.j; ob.ord = t.occ.length - 1; } // (each tile its occluders, its tile and place in it: the order occlude() visits them in, for the core's: buildings.js)
     this.statsIn(r.stats); this.stats.tall += r.n;
@@ -1366,9 +1344,7 @@ export class CityScenery extends CityBuilder {
     for (const f of t.furn || []) { if (f.isCoreDraw) { this.core.undraw(f); continue; } this.group.remove(f); for (const x of f.userData.lods || [f.geometry]) x.dispose(); f.dispose(); }
     t.furn = null;
     t.low = null; t.meshes = null; t.st = null; t.tris = 0; t.occL = null; this.farVer++;
-    const key = t.i + ',' + t.j;
-    if (t.keys) for (const k of t.keys) { const a = this.grid.get(k); if (a) { const b = a.filter((x) => x.tile !== key); if (b.length) this.grid.set(k, b); else this.grid.delete(k); } }
-    t.keys = null;
+    this.grid.drop(t.i + ',' + t.j);
   }
   // the low tiles in the workers: each one's next step (lowAdvance: lowJob), and the next ready ones in the queue's order
   // sent to the lanes free (lowFill) (lowMax at once, pool.js). With one lane (in place) a tall group waiting has its turn first (tallTurn).
@@ -1495,7 +1471,7 @@ export class CityScenery extends CityBuilder {
     const geo = this.core.geo(n, a, o.idx, mx, b), m = this.core.draw(geo, 0, o.re[3], boxToWorld(b, mx)); m.castShadow = this.relSh && this.relDist(c, c.sph ? null : c.box, this.visAt || cam) < REL_SH; /* (as Classic: a cell's relief casts within REL_SH of it, High up) */
     geo.attributes.dmg.cut = o.cut; geo.attributes.dmg.keep = true; m.kind = 'low'; m.rel = true; m.visible = true; m.userData.relief = true; m.userData.occL = o.occL || b.slice(); /* (tested by the core's occlusion as a low tile's cell: its bounds in columns, reliefJob) */
     const W = { geo }; c.re = o.re; c.rm = m; c.rng = []; c.rn = n; // (destruction.js: a building's vertices through the writer's geo)
-    for (let i = 0; i < o.at.length; i += 3) { const e = this.entryOf(rd[o.at[i]]), r = [W, o.at[i + 1], o.at[i + 2]]; if (e) { (e.rng ||= []).push(r); c.rng.push([e, r]); } }
+    for (let i = 0; i < o.at.length; i += 3) { const e = this.entryOf(rd[o.at[i]]), r = [W, o.at[i + 1], o.at[i + 2]]; if (e >= 0) { this.grid.more(e, r); c.rng.push([e, r]); } }
     this.relLive.add(c); this.relStats.made++; this.relStats.tris += o.re[3] / 3; this.relStats.verts += n; for (let k = 0; k < 3; k++) this.relStats.lv[k] += (o.re[k + 1] - o.re[k]) / 3;
   }
   // a cell's relief meshes dropped (swap: others about to take their place)
@@ -1507,7 +1483,7 @@ export class CityScenery extends CityBuilder {
       this.relLive.delete(c);
       if (!c.rm) { if (!swap) this.relNew = true; return; }
       this.core.drop(c.rm.geo, [c.rm]); this.relStats.tris -= c.re[3] / 3; this.relStats.verts -= c.rn; for (let k = 0; k < 3; k++) this.relStats.lv[k] -= (c.re[k + 1] - c.re[k]) / 3;
-      for (const [e, r] of c.rng) { const k = e.rng?.indexOf(r) ?? -1; if (k >= 0) e.rng.splice(k, 1); }
+      for (const [e, r] of c.rng) this.grid.less(e, r);
       c.rm = c.rng = c.re = null; if (!swap) this.relNew = true; return;
     }
     if (c.sg) { this.signs.dropCell(c.sg); c.sg = null; }
@@ -1515,13 +1491,13 @@ export class CityScenery extends CityBuilder {
     this.relLive.delete(c);
     if (!c.rm) { if (!swap) this.relNew = true; return; }
     this.group.remove(c.rm); c.rm.geometry.dispose(); this.relStats.tris -= c.re[3] / 3; this.relStats.verts -= c.rm.geometry.attributes.position.count; for (let k = 0; k < 3; k++) this.relStats.lv[k] -= (c.re[k + 1] - c.re[k]) / 3;
-    for (const [e, r] of c.rng) { const k = e.rng?.indexOf(r) ?? -1; if (k >= 0) e.rng.splice(k, 1); }
+    for (const [e, r] of c.rng) this.grid.less(e, r);
     c.rm = c.rng = c.re = null; if (!swap) this.relNew = true;
   }
   relForget(c) { this.relDrop(c); c.rd = null; c.subs = null; }
   relMeshes() { const out = []; for (const c of this.relLive) { if (c.rm) out.push(c.rm); if (c.fe) out.push(c.fe); } return out; }
   // a building's collision entry (its damage key 'c' + record), from its footprint's first point's 50 m cell
-  entryOf(b) { const p = b.P[0], a = this.grid.get(Math.floor(p[0] / 50) + ',' + Math.floor(p[1] / 50)), dk = 'c' + b.o; return a?.find((e) => e.dk === dk) || null; }
+  entryOf(b) { return this.grid.find(b.P[0][0], b.P[0][1], 'c' + b.o); }
   // the tall groups' levels by distance, worked out again once the camera has moved VIS_MOVE m (Classic; in New mode the
   // render core decides the same, levelsCore). Returns whether it moved. dry: tools/test/lod_parity.py's run of this
   // beside the core's (its own gate, visAtJS; the far sets it would make counted, not made)

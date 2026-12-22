@@ -30,8 +30,7 @@ export function pack(v, tr) {
   };
   put(v); const n = B.slice(0, o); tr?.push(n.buffer); return { n, s, k };
 }
-function reader({ n, s, k }) {
-  let i = 0;
+function reader({ n, s, k }, i = 0) {
   const get = () => {
     switch (n[i++]) {
       case NUM: return n[i++]; case STR: return s[n[i++]]; case TRUE: return true; case FALSE: return false; case NUL: return null; case UNDEF: return undefined; case CID: return 'c' + n[i++];
@@ -46,4 +45,5 @@ function reader({ n, s, k }) {
   return { get, open() { const t = n[i++], c = n[i++]; if (t === ARR) return [c, get]; if (t === NUMS) return [c, () => n[i++]]; if (t === PAIRS) return [c, () => [n[i++], n[i++]]]; throw new Error('numPack: not a list'); } };
 }
 export const unpack = (p) => reader(p).get();
+export const valueAt = (p, i) => reader(p, i).get(); // (the one that starts at i)
 export function list(p) { const [n, get] = reader(p).open(); let left = n; return { n, get left() { return left; }, next() { left--; return get(); } }; }

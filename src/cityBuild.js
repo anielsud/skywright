@@ -466,7 +466,7 @@ export function farRec(M, pk, o) {
     for (let k = 0; k < Q.length; k++) { pk.pts.push(q(Q[k][0], M.cx), q(Q[k][1], M.cz)); pk.str.push(!h && o.street?.[k] ? 1 : 0); }
     pk.edges.push(...(h ? o.wIh[h - 1] : o.wIo));
   });
-  pk.t.push(null);
+  pk.t.push(-1);
   return r;
 }
 export const farDone = (pk) => ({ prm: Float32Array.from(pk.prm), rings: Int32Array.from(pk.rings), pts: Int16Array.from(pk.pts), str: Uint8Array.from(pk.str), edges: Int32Array.from(pk.edges), t: pk.t, n: pk.n });
@@ -594,7 +594,7 @@ export function cityParts(city, Q, H, q, fit, quick = false, I = null) { /* (I: 
 export class CityBuilder {
   constructor(city, qn, { masts = [], hole = null, helipads = [], water = null } = {}) {
     const H = city.hdr; this.city = city; this.q = H.q; this.T = H.tile; this.qn = qn; this.water = water; // (the place's water level: aboveWater)
-    this.grid = new Map(); // 50 m cells -> collision boxes
+    this.grid = this.solids(); // its collision boxes (solidsK.js)
     this.furn = FURN[qn] ?? FURN.medium; // roof furniture: every tier, its detail by tier
     this.relLv = RELIEF_LV[qn] ?? 0; // building relief levels built (relief.js; none at Low)
     this.roofStats = { flat: 0, tanks: 0, bulkheads: 0, plant: 0, units: 0, hatches: 0, cake: 0, screen: 0, copper: 0, flood: 0, crownBox: 0, rParapet: 0, rCornice: 0, rBracket: 0, rLedge: 0, rSill: 0, rSign: 0, rAwning: 0, rCanopy: 0, rBulk: 0, rCrown: 0, rStoop: 0, rEscape: 0, rEscBox: 0, rTower: 0, cells: {}, cols: new Set() }; // (what the roofs got: tools/test/bldcheck.js; crownBox: a crown's plant room or cap, a box instance like the roofs')
@@ -616,6 +616,7 @@ export class CityBuilder {
   marinaPatch() { return null; }
   restore() {}
   lazyBoxes() {}
+  solids() { return null; }
   // a low tile's building lines (setback.js's road index for its footprints), its writers (a cell's MeshW, the tile's
   // roof furniture: CityScenery's draw themselves)
   linesOf() { return null; }
@@ -1025,8 +1026,9 @@ export class CityBuilder {
     // destructible (destruction.js): its vertices, what it's made of; damage done earlier this flight comes back with it
     t.dk = 'c' + R.o; t.rng = [[M, n0, M.n - n0]];
     if (f0) { const B = M.fw.box, K = M.fw.tank; if (B.n > f0[0]) t.rng.push([B, f0[0], B.n - f0[0]]); if (K.n > f0[1]) t.rng.push([K, f0[1], K.n - f0[1]]); } // (its roof furniture's instances: hidden with it)
-    if (far >= 0) M.far.t[far] = t; // (its far copy's own vertices, when they're made: damaged with it, farStep)
+    if (far >= 0) M.far.t[far] = t.k; // (its far copy's own vertices, when they're made: damaged with it, farStep)
     t.look = { cell: st.cell, col: st.col, rcol: rLook?.col ?? 0x5c5a56, glass: !!st.glass }; if (wt) t.type = 'waterTower';
+    this.grid?.name?.(t, lazy || !!t.parts);
     this.restore(t);
   }
 
@@ -1233,14 +1235,11 @@ export class CityBuilder {
   }
 
 
-  // ---------------- collisions: oriented boxes in a 50 m grid ----------------
+  // ---------------- collisions: oriented boxes (solidsK.js) ----------------
   addBox(b, y0, y1, tileKey) {
     const t = [b.cx, y0, b.cz, y1 - y0, Math.hypot(b.hl, b.hw), b.ux, b.uz, b.hl, b.hw];
     t.solid = true; t.tile = tileKey;
-    const r = t[4], k0 = Math.floor((b.cx - r) / 50), k1 = Math.floor((b.cx + r) / 50), j0 = Math.floor((b.cz - r) / 50), j1 = Math.floor((b.cz + r) / 50);
-    for (let i = k0; i <= k1; i++) for (let j = j0; j <= j1; j++) { const k = i + ',' + j; let a = this.grid.get(k); if (!a) this.grid.set(k, (a = [])); a.push(t); }
-    if (tileKey) { const T = this.tiles.get(tileKey); (T.keys || (T.keys = new Set())); for (let i = k0; i <= k1; i++) for (let j = j0; j <= j1; j++) T.keys.add(i + ',' + j); }
-    return t;
+    return this.grid.add(t, tileKey);
   }
 
   // a building's boxes (setback.js footBoxes: [{ x, z, ux, uz, hl, hw }]): one collision entry, its box the one

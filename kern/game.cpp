@@ -5,6 +5,7 @@
 #include "traffic.h"
 #include "people.h"
 #include "stream.h"
+#include "solids.h"
 namespace game {
 EX(answer) double* answer() { return O; }
 static void say(const At& a) { O[0] = a.h; O[1] = a.n.x; O[2] = a.n.y; O[3] = a.n.z; O[4] = a.type; O[5] = a.built; O[6] = a.d; }
@@ -173,4 +174,25 @@ EX(stWin) int stWin(Stream* s, int q) { return q == 0 ? s->wx : q == 1 ? s->wz :
 EX(stCovered) int stCovered(Stream* s, double x0, double z0, double x1, double z1) { return s->covered(x0, z0, x1, z1); }
 EX(stPrio) double stPrio(Stream* s, int k, int lv) { return s->prio(k, lv); }
 EX(stDrop) void stDrop(Stream* s, int k) { s->drop(k); }
+}
+namespace game {
+// what's solid (kern/solids.h, src/solidsK.js)
+EX(soNew) Solids* soNew() { Solids* S = (Solids*)halloc(sizeof(Solids)); memset(S, 0, sizeof *S); return S; }
+EX(soFree) void soFree(Solids* S) { S->free(); hfree(S); }
+EX(soAdd) int soAdd(Solids* S, double x, double z, double ux, double uz, double hl, double hw, double y0, double y1, int tile, int dk, int odd) { const double b[6] = {x, z, ux, uz, hl, hw}; return S->add(b, y0, y1, tile, dk, odd, -1, 0); }
+EX(soTake) int soTake(Solids* S, double* a, int tape, const i32* tiles, const u16* wide, const i32* masks, int plain) { return S->take(a, tape, tiles, wide, masks, plain); }
+EX(soDrop) int soDrop(Solids* S, int tile) { return S->drop(tile); }
+EX(soHit) int soHit(Solids* S, double x, double y, double z, int first) { return S->hit(x, y, z, first); }
+EX(soNear) int soNear(Solids* S, double x, double z, double r, int walls) { return S->near(x, z, r, walls); }
+EX(soFind) int soFind(Solids* S, double x, double z, int dk) { return S->find(x, z, dk); }
+EX(soHere) int soHere(Solids* S, int i, int j) { const auto* c = S->square(i, j, false); return c ? c->k.n : 0; }
+EX(soOut) i32* soOut(Solids* S) { return S->out.p; }
+EX(soOdd) int soOdd(Solids* S, int k) { return S->s.p[k].odd; }
+EX(soTape) int soTape(Solids* S, int k) { return S->s.p[k].tape; }
+EX(soPlace) int soPlace(Solids* S, int k) { return S->s.p[k].at; }
+EX(soDk) int soDk(Solids* S, int k) { return S->s.p[k].dk; }
+EX(soName) void soName(Solids* S, int k, int dk, int odd) { Stand& t = S->s.p[k]; t.dk = dk; t.odd = (u8)odd; }
+EX(soHigh) void soHigh(Solids* S, int k, double h) { S->s.p[k].h = h; }
+EX(soCount) int soCount(Solids* S, int all) { return all ? S->s.n : S->count; }
+EX(soOn) int soOn(Solids* S, int k) { return S->s.p[k].on; }
 }
