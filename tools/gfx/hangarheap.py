@@ -9,7 +9,7 @@ heapsession.py) and:
   - with --analyse BIN: a heap snapshot streamed into that analyser (heapsession.py's, with --path World ...): the
     retaining path of every World still alive, never written to disk.
 
-  python3 tools/gfx/hangarheap.py --out DIR --renderer classic|new [--maps nyc,islands] [--fly 45] [--analyse BIN] [--js 'await R.uncovered()']
+  python3 tools/gfx/hangarheap.py --out DIR [--maps nyc,islands] [--fly 45] [--analyse BIN] [--js 'await R.uncovered()']
 
 Out: DIR/hangar.json (one row per hangar visit), DIR/snap_<n>.txt (the analyser's report), the rows printed.
 """
@@ -97,7 +97,7 @@ async def main(a):
 if __name__ == '__main__':
     import signal; signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--out', required=True); ap.add_argument('--renderer', default='classic'); ap.add_argument('--maps', default='nyc,islands')
+    ap.add_argument('--out', required=True); ap.add_argument('--renderer', default='new', choices=['new']); ap.add_argument('--maps', default='nyc,islands')
     ap.add_argument('--fly', type=float, default=45, help='s flown at each place'); ap.add_argument('--root'); ap.add_argument('--analyse')
     ap.add_argument('--hangar-js', help='page JS run at each hangar visit, its value in the row (hangarJs)')
     ap.add_argument('--js', help='page JS run at the end of each flight, before the hangar (S, R in scope): e.g. what a tool keeps')

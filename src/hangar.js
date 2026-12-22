@@ -1,7 +1,6 @@
 // The hangar: assemble a plane from parts.
 import * as THREE from 'three';
 import { OrbitControls } from '../vendor/addons/OrbitControls.js';
-import { RoomEnvironment } from '../vendor/addons/RoomEnvironment.js';
 import { PARTS, CATEGORIES, PAINTS, partInfo } from './parts.js';
 import { isRocketDesign, analyze, partMatrix, partScale, sizeAxes, mirroredOf, newPart, subtree, removeParts, cloneDesign, SYM_MODES, symAxis, symMakers, offAxis, sameSpot } from './design.js';
 import { assembleGen, ControlPreview } from './planeDetail.js';
@@ -58,7 +57,7 @@ export class Hangar {
     this.envDirty = true;
   }
   shadowsDirty() { if (!this.env) return; this.env.sun.shadow.needsUpdate = true; this.env.key.shadow.needsUpdate = true; }
-  bakeEnv({ compile = true } = {}) { this.env.bakeEnvironment([this.designGroup, this.markers, this.selBox, this.ghost].filter(Boolean)); if (compile) this.renderer.compile(this.scene, this.camera); this.envDirty = false; this.shadowsDirty(); this.needsRender = true; } // compile: no shader hitches when props come into view // (the bake drew the shadow maps without the plane)
+  bakeEnv() { this.env.bakeEnvironment([this.designGroup, this.markers, this.selBox, this.ghost].filter(Boolean)); this.envDirty = false; this.shadowsDirty(); this.needsRender = true; } // compile: no shader hitches when props come into view // (the bake drew the shadow maps without the plane)
 
   buildMarkers() {
     const g = new THREE.Group();
@@ -683,39 +682,11 @@ export function uprightStage(design, root, stats = analyze(design), { floor = 0 
 }
 
 // thumbnails of each part, rendered once
-// Part pictures for the palette, drawn one at a time (main.js draws them after the hangar is up, a few per frame, and
-// keeps them per build). The little renderer and its studio exist only while there are pictures left to draw.
-// core (New mode, #642 H1: gfx/mode.js core): drawn by the render core instead (layers/pictures.js), draw(id) then answers a
-// promise of the picture; no three renderer is made.
-export function thumbnailDrawer(size = 96, core = null) {
-  if (core) return corePartDrawer(size, core);
-  let r, scene, cam;
-  const setup = () => {
-    r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
-    r.setSize(size, size); r.setPixelRatio(1); r.toneMapping = THREE.ACESFilmicToneMapping; r.outputColorSpace = THREE.SRGBColorSpace;
-    scene = new THREE.Scene();
-    const pm = new THREE.PMREMGenerator(r); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.2)); const dl = new THREE.DirectionalLight(0xffffff, 2); dl.position.set(3, 5, 4); scene.add(dl);
-    cam = new THREE.PerspectiveCamera(30, 1, 0.01, 500);
-  };
-  return {
-    draw(id) {
-      if (!r) setup();
-      const o = PARTS[id].build(PARTS[id].color, { detail: 2 }); scene.add(o);
-      const box = new THREE.Box3().setFromObject(o); const c = box.getCenter(new THREE.Vector3()); const s = box.getSize(new THREE.Vector3()).length();
-      cam.position.copy(c).add(new THREE.Vector3(0.9, 0.55, 0.8).normalize().multiplyScalar(s * 1.75)); cam.lookAt(c);
-      r.render(scene, cam); const url = r.domElement.toDataURL('image/webp', 0.9);
-      scene.remove(o); o.traverse((m) => m.geometry?.dispose());
-      return url.startsWith('data:image/webp') ? url : r.domElement.toDataURL(); // (no WebP encoder: PNG)
-    },
-    dispose() { if (r) { r.dispose(); r.forceContextLoss?.(); r = null; } },
-  };
-}
-
-// the part pictures through the render core (New mode): the same camera and light as thumbnailDrawer's studio; its
-// hemisphere (1.2, white over 0x444444) and room reflections are the hangar's frame-wide light plus this ambient
+// Part pictures for the palette, drawn one at a time by the render core (layers/pictures.js; main.js draws them after the
+// hangar is up, a few per frame, and keeps them per build): draw(id) answers a promise of the picture. The hangar's
+// frame-wide light plus this ambient
 const PART_PIC = { ambient: 0.55, exposure: 1 };
-function corePartDrawer(size, core) {
+export function thumbnailDrawer(size, core) {
   const cam = new THREE.PerspectiveCamera(30, 1, 0.01, 500), dir = new THREE.Vector3(3, 5, 4).normalize();
   const cv = document.createElement('canvas'); cv.width = cv.height = size;
   return {

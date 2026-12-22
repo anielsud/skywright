@@ -5,12 +5,13 @@
 // The tiles: the 25 with low buildings nearest the start, each built by the worker first (its programs new to the page),
 // then on the page; those given up, after all the others.
 import { FACADES } from '../../src/facades.js';
+import { arraysOf } from './cityrec.js';
 export const nodeSuite = { files: ['src/cityWork.js', 'src/cityMsg.js', 'src/inlineWorker.js', 'src/facades.js', 'src/realCity.js', 'src/cityBuild.js', 'tools/test/onepath.js'] };
 
 export function cases() { return [{ id: 'nyc: low tiles, worker and page alike', world: 'nyc', cost: 20 }]; }
 
 const hs = (A) => { let h = 0x811c9dc5; for (let i = 0; i < A.length; i++) h = Math.imul(h ^ (A[i] * 1000 | 0), 0x01000193); return (h >>> 0).toString(16); };
-const parts = (t) => (t.meshes || []).map((m) => { const g = m.geometry, o = {}; for (const k of Object.keys(g.attributes).sort()) o[k] = hs(g.attributes[k].array); o.index = hs(g.index.array); return o; });
+const parts = (t) => (t.meshes || []).map((m) => Object.fromEntries(arraysOf(m).map(([k, a]) => [k, hs(a)])));
 
 export async function runCase() {
   const { worldAt } = await import('./node/world.mjs'), w = (await worldAt('nyc')).world, C = w.towns.city;

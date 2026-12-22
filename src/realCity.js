@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import { STEP, slice } from './stepClock.js';
 import { buildingMaterial, buildingDepthMaterial, furnMaterial, furnDepthMaterial, dmgAttr, cutCells, buildingAtlas, packAtlas } from './buildings.js';
-import { CORE_CITY, CoreCity, cityMatrix, posBox, boxOf, boxToWorld } from './cityDraw.js';
+import { CoreCity, cityMatrix, posBox, boxOf, boxToWorld } from './cityDraw.js';
 import { C, NCELL, facadeSync, facadeTable } from './facades.js';
 import { Lanes } from './pool.js';
 import { isShared } from './ground.js';
@@ -539,7 +539,7 @@ export class CityScenery extends CityBuilder {
     const mo = { cellPx: { low: 128, medium: 192, ultra: 384 }[W.qName] ?? 256, interiors: W.qName !== 'low', glass: true, lean: W.qName === 'low' };
     // New mode (#642 P2): no three materials or meshes; the records the render core draws (cityDraw.js, drawn by
     // src/gfx/layers/buildings.js) and the facade atlas as data (its packed Low form, buildings.js packAtlas)
-    this.core = CORE_CITY && !CityScenery.bake ? new CoreCity() : null;
+    this.core = CityScenery.bake ? null : new CoreCity(); /* (the bake's city, tools/bake, is still three meshes) */
     this.coreCut = !!this.core && FACADE_CUT.on; FACADE_CUT.lean = this.coreCut; /* (New mode's wall cut: cityBuild.js MeshW.cutWall, here and in the city worker, cwInit; lean: its far copies' writers, farRun) */
     if (this.core) { this.mat = this.fmat = null; this.atlas = buildingAtlas(mo.cellPx); if (!this.atlas.packTex) packAtlas(this.atlas); }
     else { this.mat = buildingMaterial(mo); this.fmat = furnMaterial(mo, TANK.steel); } // (fmat: the roof furniture's instances, FurnK)

@@ -10,7 +10,7 @@
 //   held move:         a held Move step (hangar.js moveParts, #530) moves the wing's built meshes, no rebuild, nothing
 //                      uploaded; on release one rebuild spread over frames (rebuildSliced) puts the wing where the held
 //                      steps showed it, byte for byte what a full rebuild makes (meshes, solver results); undone after.
-//                      "Nothing uploaded" counts what the frames drawing the hangar's view upload (viewUploads): not
+//                      "Nothing uploaded" counts what the vehicle's own layer sends the core (vehicleSent): not
 //                      the page's other GPU work that can land in the same frames on a slow machine (#717: the frame-rate
 //                      governor's resolution step re-bakes the hangar's lighting, 6 MB of PMREM targets)
 //   audio: every clip decodes   every clip in assets/sfx/index.json decoded (waited on the loader's own flag)
@@ -49,7 +49,7 @@ export async function run(T) {
   await T.step('screenshot: hangar', async () => {
     const m = await hangarSettled();
     await T.shot('hangar');
-    return `${m.geo} geometries, ${m.tex} textures, ${m.progs} shader programs`;
+    return `${m.drawables} drawables, meshes ${m.meshMB} MB, textures ${m.texMB} MB`;
   });
 
   await T.step('held move: the meshes glide, one rebuild on release', () => heldMove(T));
@@ -69,19 +69,23 @@ export async function heldMove(T) {
   const h = T.S.hangar, THREE = T.S.THREE, parts = h.design.parts, i = parts.findIndex((p) => /^w_/.test(p.id));
   if (i < 0) { T.check('the vehicle has a wing to move', false, h.design.name); return; }
   await T.until(() => !!h.objs?.[i], { what: 'the vehicle built', timeout: 60 });
+  // the vehicle's lean meshes are baked about 6 ms a frame after its build (vehicle.js leanQ): on a slow machine that is
+  // still going on here, and would count as sent while held
+  const built = () => T.S.gfx.core.layers.live.get('hangar.designGroup')?.ctx.veh?.built;
+  await T.until(() => built() && !built().leanQ?.length, { what: "the vehicle's lean meshes baked", timeout: 120 });
   let info = null; const kinds = [], was = h.onRebuilt; h.onRebuilt = (ms, kind, inf) => { kinds.push(kind); if (inf) info = inf; was(ms, kind, inf); };
   const p0 = [...parts[i].pos], o0 = h.objs[i], w0 = o0.getWorldPosition(new THREE.Vector3());
-  const U = viewUploads(T.S);
+  const U = vehicleSent(T.S); let R = null;
   try {
     h.sel = i; h.holding = true;
     for (let k = 1; k <= 3; k++) { h.setPosVec(p0.map((x, n) => (n === 1 ? x + 0.05 * k : x)), k === 1); await T.frames(1); }
     U.stop();
-    const held = [...kinds], w1 = o0.getWorldPosition(new THREE.Vector3()), up = U.view, kb = (b) => (b / 1024).toFixed(0);
+    const held = [...kinds], w1 = o0.getWorldPosition(new THREE.Vector3()), up = U.r;
     T.check('held steps move the meshes, no rebuild', held.length === 3 && held.every((k) => k === 'move'), held.join(','));
     T.check('the wing moved up 15 cm as it was held', Math.abs(w1.y - w0.y - 0.15) < 1e-4 && Math.hypot(w1.x - w0.x, w1.z - w0.z) < 1e-4, `moved ${w1.clone().sub(w0).toArray().map((v) => v.toFixed(4))}`);
-    T.check('nothing uploaded while held', U.views > 0 && up < 64 * 1024, `${kb(up)} KB in ${U.views} view frames${U.other ? `; ${kb(U.other)} KB by other work (${U.what()})` : ''}`);
+    T.check('nothing of the vehicle sent again while held', up.frames > 0 && up.mesh === 0 && up.tex < 32768 * up.frames, `${up.mesh} bytes of its meshes, ${up.tex} of its table of part places, over ${up.frames} frames`);
     const mHeld = o0.matrix.clone(); // (in the vehicle's frame: the rebuild sets it on the floor again)
-    h.holding = false;
+    h.holding = false; R = vehicleSent(T.S);
     await T.until(() => kinds.includes('sliced') && !h.job, { what: 'the sliced rebuild after the release', timeout: 60 });
     const o1 = h.objs[i]; o1.updateMatrix();
     const d = o1.matrix.elements.reduce((m, v, k) => Math.max(m, Math.abs(v - mHeld.elements[k])), 0);
@@ -89,40 +93,20 @@ export async function heldMove(T) {
     const frames = info?.frames ?? 0;
     T.check('the rebuild after the release is spread over frames', kinds.filter((k) => k === 'sliced').length === 1 && !kinds.includes('full') && frames > 2, `${kinds.join(',')}, ${frames} frames`);
     // the sliced build is the synchronous one to the last bit: every mesh's geometry, place and material, and the solver's numbers
-    await T.frames(2); const A = buildHash(h.designGroup), sA = JSON.stringify(h.stats);
+    await T.frames(2); R.stop(); T.check('the rebuild does make meshes (the count above works)', R.r.mesh > 1e5, `${(R.r.mesh / 1048576).toFixed(1)} MB`); const A = buildHash(h.designGroup), sA = JSON.stringify(h.stats);
     h.lastRebuild = -1e9; h.rebuild({ full: true }); await T.frames(2); const B = buildHash(h.designGroup), sB = JSON.stringify(h.stats);
     T.check('the sliced rebuild matches a full rebuild byte for byte', A.hash === B.hash && A.meshes === B.meshes, `sliced ${A.hash} (${A.meshes} meshes, ${A.mb} MB) vs full ${B.hash} (${B.meshes}, ${B.mb} MB)`);
     T.check("the solver's results match", sA === sB, '');
     return `${held.length} moves, then ${kinds.slice(held.length).join(',')} (sliced over ${frames} frames, longest piece ${info?.slice_max?.toFixed(0)} ms)`;
-  } finally { U.stop(); h.onRebuilt = was; h.holding = false; h.lastRebuild = -1e9; h.undo(); } // (a full rebuild now: none left pending)
+  } finally { U.stop(); R?.stop(); h.onRebuilt = was; h.holding = false; h.lastRebuild = -1e9; h.undo(); } // (a full rebuild now: none left pending)
 }
 
-// The GPU uploads (the Diag's count, src/diag.js wrapUploads) made inside the renderer.render calls that draw the
-// hangar's view (its scene through its camera, the shadow maps with it), apart from those made by renders nested in
-// them; and the bytes everything else uploaded meanwhile (the lighting bake's cube faces and PMREM targets, a render
-// target made again after a resize, a part picture), by which renders. A held part can only show in the view: what
-// moving it uploads is in `view`.
-function viewUploads(S) {
-  const r = S.renderer, h = S.hangar, up = S.diag.up, b0 = up.b, stack = [], by = {}, add = (k, b) => { if (b) by[k] = (by[k] || 0) + b; };
-  const render = r.render, ownR = Object.hasOwn(r, 'render'), bake = h.bakeEnv, ownB = Object.hasOwn(h, 'bakeEnv'); let baking = false;
-  let end = null;
-  const U = { view: 0, views: 0, get other() { return (end ?? up.b) - b0 - U.view; },
-    what() { const rest = U.other - Object.values(by).reduce((a, b) => a + b, 0); return Object.entries({ ...by, 'outside any render': rest }).filter(([, b]) => b >= 1024).map(([k, b]) => `${k} ${(b / 1024).toFixed(0)} KB`).join(', '); },
-    stop() {
-      end ??= up.b;
-      if (r.render !== render) { if (ownR) r.render = render; else delete r.render; }
-      if (h.bakeEnv !== bake) { if (ownB) h.bakeEnv = bake; else delete h.bakeEnv; }
-    } };
-  h.bakeEnv = function (...a) { const b1 = up.b; baking = true; try { return bake.apply(this, a); } finally { baking = false; add("the hangar's lighting bake (bakeEnv)", up.b - b1); } };
-  r.render = function (scene, cam) {
-    const view = scene === h.scene && cam === h.camera, f = { b: up.b, nested: 0 }; stack.push(f);
-    try { return render.apply(this, arguments); } finally {
-      stack.pop(); const d = up.b - f.b, self = d - f.nested;
-      if (stack.length) stack[stack.length - 1].nested += d;
-      if (view) { U.view += self; U.views++; } else if (!baking) add(`${scene === h.scene ? 'the hangar' : scene?.name || scene?.type || 'a scene'} through ${cam?.type || 'a camera'}`, self);
-    }
-  };
-  return U;
+// What the vehicle's own layer sent the core while a part is held (Layers.sentReport, counted a layer): its meshes and
+// textures. Only its own: on a slow machine other things land in the same frames (#717: the frame-rate governor's
+// resolution step re-bakes the hangar's lighting; the selection box's corners follow the part every frame)
+function vehicleSent(S) {
+  const c = S.gfx.core, now = () => { const n = c.layers.sentReport()['hangar.designGroup']; return [n.meshBytes, n.texBytes]; }, [m0, t0] = now(), f0 = c.stats.frame; let end = null;
+  return { stop() { if (!end) { const [m, t] = now(); end = { mesh: m - m0, tex: t - t0, frames: c.stats.frame - f0 }; } }, get r() { return end; } };
 }
 
 // a hash of what a build made: every mesh's type, place, visibility, geometry (all attributes, bytes) and material
@@ -156,7 +140,7 @@ async function tunnel(T, name) {
   const S = T.S, d = S.presets.find((p) => p.name === name);
   if (!d) throw new Error(`no stock vehicle named ${name}`);
   S.hangar.load(d);
-  const mem0 = await hangarSettled(), tc0 = window.__tunnelCompiles || 0;
+  const mem0 = await hangarSettled(), tc0 = T.counters();
   S.openTunnel();
   try {
     await T.until(() => S.tunnel?.ready, { what: 'the tunnel to open', timeout: 120 });
@@ -172,8 +156,8 @@ async function tunnel(T, name) {
     await T.frames(5, { what: 'the tunnel on the free pivot' });
     const pv = pivotStepped(t, 3);
     T.check('it swings on the free pivot', pv.finite && pv.F && pv.moved > 1e-3, `moved ${pv.moved.toFixed(3)} rad in 3 s, finite ${pv.finite && pv.F}`);
-    const perf = t.stats4test(), compiles = (window.__tunnelCompiles || 0) - tc0;
-    T.check('no shader compiled while it ran (a stall)', compiles === 0, compiles ? `${compiles} compiled in the wind tunnel` : '');
+    const perf = t.stats4test(), compiles = T.since(tc0).stall;
+    T.check('no shader compiled while it ran (a stall)', compiles === 0, compiles ? `${compiles} first drawn with no warm-up` : '');
     // (the tunnel's own work per drawn frame: information, not a verdict. Its smoke retraces to a time budget per frame
     // (tunnelFlow.js update), so neither ms nor lines per frame is a machine-independent count; no timing verdicts)
     if (perf.frames) T.log(`${name}: the tunnel's own work ${perf.cpuMs.toFixed(1)} ms a frame over ${perf.frames} timed frames (${perf.lines} smoke lines)`);
@@ -186,8 +170,8 @@ async function tunnel(T, name) {
     await T.until(() => !S.tunnel && !document.getElementById('tunnel-ui'), { what: 'the tunnel to close', timeout: 30 });
     const mem1 = await hangarSettled(), kept = [...own].filter((r) => !freed.has(r));
     T.check("closing it frees what it used (everything the tunnel held that the hangar doesn't)", own.size > 0 && kept.length === 0,
-      `${own.size - kept.length} of ${own.size} geometries and textures disposed${kept.length ? `; kept: ${kept.slice(0, 5).map((r) => `${r.type} ${r.name || r.uuid.slice(0, 8)}`).join(', ')}` : ''}; renderer geometries ${mem0.geo} -> ${mem1.geo}, textures ${mem0.tex} -> ${mem1.tex}`);
-    return `${sw.points}-point sweep, pivot swung; geo/tex ${mem0.geo}/${mem0.tex} -> ${mem1.geo}/${mem1.tex}`;
+      `${own.size - kept.length} of ${own.size} geometries and textures disposed${kept.length ? `; kept: ${kept.slice(0, 5).map((r) => `${r.type} ${r.name || r.uuid.slice(0, 8)}`).join(', ')}` : ''}; the core's meshes ${mem0.meshMB} -> ${mem1.meshMB} MB, textures ${mem0.texMB} -> ${mem1.texMB} MB`);
+    return `${sw.points}-point sweep, pivot swung; meshes ${mem0.meshMB} -> ${mem1.meshMB} MB`;
   } finally {
     if (S.tunnel) S.tunnel.exit(); // (a failed check above: leave the hangar as the next step expects it)
   }

@@ -457,14 +457,6 @@ export function stationEye(st, out = V()) {
   return out.copy(st.eye).add(d);
 }
 
-// For the loading screen's shader warm-up: show what only a seat's view shows (capsule cabins, inside linings) so it
-// compiles with the rest; returns the undo.
-export function warmStations(list) {
-  const undo = [], show = (o) => { if (o && !o.visible) { o.visible = true; undo.push(() => (o.visible = false)); } };
-  for (const s of list) { show(s.cabin?.root); for (const l of s.linings || []) l.inside.forEach(show); }
-  return () => undo.forEach((u) => u());
-}
-
 // First person at station `st` (or none): its own figure's head and torso go, everyone else stays.
 export function showStation(list, st) {
   if (st === list.cur) return;

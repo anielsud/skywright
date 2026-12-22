@@ -23,6 +23,7 @@ export const OUTPUTS = {
   'world.tiles.group': [{ output: 'terrain_low_layout_lean_nc', needs: ['!city', '!rock'] }, { output: 'terrain_low_layout_lean', warm: false }, { output: 'terrain_low_layout_lean_m', needs: ['!rock'] }, { output: 'terrain_low_layout_lean_s', warm: false }, { output: 'terrain_low_layout_lean_f', needs: ['rock'] }, { output: 'terrain_low_layout', warm: false }],
 };
 
+const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); WHITE.needsUpdate = true; /* (no shadow map, no land cover: a tile's samplers for both) */
 const NO_SKIP = new THREE.Vector4(1e9, 1e9, -1e9, -1e9), NO_COVER = new THREE.Vector3(0, 0, 0);
 /* (readiness 3) the tiles whose mesh and maps are in the core outlive a flight while its World does, as the towns' chunks
    (towns.js HELD): a tile's arrays are dropped once uploaded, so a Fly again or a vehicle switch (the next flight's layer,
@@ -44,7 +45,7 @@ registerLayer({
     // (the uniforms a tile's three material had: the World's detail uniforms, the tile's own maps' origin and span, no
     // shadow (white, off), no skip rectangle, no city paving)
     ctx.U = (d) => ({ ...W.detailU, tOrig: { value: new THREE.Vector2(...d.orig) }, tSpan: { value: d.span }, sOrig: { value: new THREE.Vector2(...d.orig) }, sSpan: { value: d.span },
-      shadowOn: { value: 0 }, skipRect: { value: NO_SKIP }, shadowTex: { value: T.white }, coverTex: { value: T.white }, coverR: { value: NO_COVER } });
+      shadowOn: { value: 0 }, skipRect: { value: NO_SKIP }, shadowTex: { value: WHITE }, coverTex: { value: WHITE }, coverR: { value: NO_COVER } });
     const g = ctx.gfx;
     if (HELD.recs) { /* (a restart in the same World: the tiles still current drawn again from their core objects) */
       const same = HELD.T?.deref() === T && HELD.gfx === g;

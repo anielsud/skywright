@@ -12,8 +12,6 @@ import { Landmarks } from './realLandmarks.js';
 import { roadIndex, setBack, fitBox, footBoxes, inParts, irregular, lazyParts, FOOT, MAJOR, streetWalls, WORK, workSince, Refiner, fillBare } from './setback.js';
 import { inAirport, KEEP_BUILDING } from './airportGround.js';
 import { pinnedMarina, onMarina } from './marina.js';
-import { standIn } from './standIns.js';
-import { CORE_CITY } from './cityDraw.js';
 import { FACADE_CUT } from './cityBuild.js';
 import { waterMaterial } from './shaders.js';
 import { drawLate, WATER_ORDER } from './drawOrder.js';
@@ -410,7 +408,7 @@ export class RealScenery {
     let c = this.chunks.get(k);
     if (!c) {
       this.chunks.set(k, (c = { B: new Builder(), n: 0, x: 0, z: 0 }));
-      c.B.leanCut = CORE_CITY && FACADE_CUT.on; c.B.lvFar = c.B.leanCut && TOWN_FAR.on; /* (#642 vehicles rest: the walls' far level, Builder.cutWall) */ /* (New mode: composed walls written as plain pieces, Builder.cutWall; the layer: src/gfx/layers/towns.js) */
+      c.B.leanCut = FACADE_CUT.on; c.B.lvFar = c.B.leanCut && TOWN_FAR.on; /* (#642 vehicles rest: the walls' far level, Builder.cutWall) */ /* (New mode: composed walls written as plain pieces, Builder.cutWall; the layer: src/gfx/layers/towns.js) */
       // High / Ultra: gutters and downpipes (fine 2: no window sills), written into the same builder (so each building's vertices
       // stay one contiguous run for destruction.js, and no extra draw call)
       if (this.w.qBase === 'high') { c.B.det = c.B; c.B.fine = 2; }
@@ -568,15 +566,11 @@ export class RealScenery {
   }
 
   // ---------------- railways: ballast + rails draped on the ground, bridges straight ----------------
-  // the rails' two materials and their empty stand-ins, made with the World (the constructor), so both shaders compile
-  // behind the loading screen even when no rails are in view yet: buildRails runs after the start (World.later), and made
-  // there, the first frame drawing them compiled them (a stall on the tablet, no parallel compile: ~76 ms on the take-off
-  // roll at New York, #469)
+  // the rails' two materials
   railMaterials(any) {
     const ballast = new THREE.MeshStandardMaterial({ color: 0x4e463e, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
     const steelM = new THREE.MeshStandardMaterial({ color: 0x8b9097, metalness: 0.8, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -6 });
     this.w.layout?.clip(ballast, steelM); // (inside a baked layout chunk the layout lays the rails on its ballast, #294)
-    if (any) for (const m of [ballast, steelM]) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3)); g.setIndex([0, 1, 2]); const w = new THREE.Mesh(g, m); w.frustumCulled = false; w.receiveShadow = true; this.group.add(standIn(w)); }
     return { ballast, steelM };
   }
   buildRails(list) {

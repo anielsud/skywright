@@ -135,7 +135,7 @@ export async function run(T) {
     // whole scene drawn: nothing compiled mid-flight. (Every later step here fails on a stall as well.)
     const d = T.since(c187);
     T.check('#187: the second place compiles nothing in flight (crew, vehicle, world programs)', d.stall === 0,
-      d.stall ? `${d.stall} compiled mid-flight: ${d.messages.filter((m) => /compiled in flight|stalling/.test(m)).join(' | ').slice(0, 800)}` : `${d.programs} programs added behind the loading screen, ${d.drawn} frames drawn`);
+      d.stall ? `${d.stall} first drawn with no warm-up: ${d.messages.join(', ').slice(0, 800)}` : `${d.programs} programs added behind the loading screen, ${d.drawn} frames drawn`);
     return `streaming quiet in ${q.rounds} rounds; ${r.objects} hidden/culled things shown`;
   });
 
@@ -221,7 +221,7 @@ async function tourWithEngine(T) {
 // a new World's textures stream in over its first moments: drawn frames until GPU memory holds still for 3 in a row
 // (restart.py waited 600 ms of wall clock for the same)
 async function memQuiet(T) {
-  const m = () => { const i = T.S.renderer.info.memory; return `${i.textures}/${i.geometries}`; };
+  const m = () => { const s = T.S.gfx.core.stats || {}; return `${s.textureBytes}/${s.meshBytes}/${s.drawables}`; };
   let last = m(), calm = 0;
   await T.untilFrames(() => { const k = m(); calm = k === last ? calm + 1 : 0; last = k; return calm >= 3; }, { max: 120, what: 'GPU memory to hold still after the fresh start' });
 }

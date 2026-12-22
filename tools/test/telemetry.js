@@ -35,16 +35,15 @@ export async function runCase(c) {
   } else {
     const L = (o) => ({ js: 10, rd: 8, top: null, sb: {}, ...o });
     const cl = [
-      ['main thread idle: wait', longClass(67, 2, L({}), 0), 'wait'],
-      ['a shader first use', longClass(240, 2, L({ js: 230 }), 200), 'shader'],
-      ['a streamer', longClass(290, 2, L({ js: 270, top: ['layout', 155] }), 0), 'layout'],
-      ['inside the drawing', longClass(120, 2, L({ js: 100, rd: 90 }), 0), 'render'],
-      ['World.update less streamers', longClass(200, 2, L({ js: 190, top: ['city', 20], used: 20, sb: { 'f.step': 10, 'f.world': 140 } }), 0), 'js.world'],
-      ['the step', longClass(200, 2, L({ js: 190, sb: { 'f.step': 140, 'f.world': 10 } }), 0), 'js.step'],
-      ['js, no phase stands out', longClass(200, 2, L({ js: 190, sb: { 'f.step': 20, 'f.world': 10, 'f.prep': 20, 'f.traffic': 20 } }), 0), 'js'],
-      ['before our frame', longClass(200, 150, L({}), 0), 'pre'],
-      ['a worker reply handled before it', longClass(233, 176, L({ js: 136, top: ['city', 34], sb: { 'f.traffic': 27 } }), 0, 171), 'rep'],
-      ['the biggest wins, not the first', longClass(300, 2, L({ js: 280, rd: 100, top: ['layout', 120], sb: { 'f.world': 140 } }), 0), 'js.world'],
+      ['main thread idle: wait', longClass(67, 2, L({})), 'wait'],
+      ['a streamer', longClass(290, 2, L({ js: 270, top: ['layout', 155] })), 'layout'],
+      ['inside the drawing', longClass(120, 2, L({ js: 100, rd: 90 })), 'render'],
+      ['World.update less streamers', longClass(200, 2, L({ js: 190, top: ['city', 20], used: 20, sb: { 'f.step': 10, 'f.world': 140 } })), 'js.world'],
+      ['the step', longClass(200, 2, L({ js: 190, sb: { 'f.step': 140, 'f.world': 10 } })), 'js.step'],
+      ['js, no phase stands out', longClass(200, 2, L({ js: 190, sb: { 'f.step': 20, 'f.world': 10, 'f.prep': 20, 'f.traffic': 20 } })), 'js'],
+      ['before our frame', longClass(200, 150, L({})), 'pre'],
+      ['a worker reply handled before it', longClass(233, 176, L({ js: 136, top: ['city', 34], sb: { 'f.traffic': 27 } }), 171), 'rep'],
+      ['the biggest wins, not the first', longClass(300, 2, L({ js: 280, rd: 100, top: ['layout', 120], sb: { 'f.world': 140 } })), 'js.world'],
     ];
     for (const [n, got, want] of cl) check(n, got === want, `got ${got}, want ${want}`);
   }

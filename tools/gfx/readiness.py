@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Everything a player can reach, in the render core (#642): one warm game, a list of steps, and at every state a picture,
 the page's console errors, the core's error events, failed layers, programs first drawn in play (the warm-up ledger), the
-stand-in renderer's misses and the owners with drawn meshes no layer covers (tools/gfx/ownerdump.py's rule, without its
-render). Two runs at a time (tiers, or halves of the states with --only) are fine on the Mac.
+stand-in renderer's misses and the owners with drawn meshes no layer covers (by tools/test/parity_layers/). Two runs at a time (tiers, or halves of the states with --only) are fine on the Mac.
 
   python3 tools/gfx/readiness.py --out DIR [--only name,prefix*] [--tier low] [--size 1280x720] [--root <a copy of the game>]
 
@@ -14,7 +13,7 @@ import websockets
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'test'))
 from smoke import ROOT, free_port, start_server, find_chrome, CDP, Problems  # noqa: E402
-from parity import launch  # noqa: E402
+from launch import launch  # noqa: E402
 import urllib.request  # noqa: E402
 
 HELPERS = r"""window.__rd = (() => {
@@ -44,17 +43,17 @@ HELPERS = r"""window.__rd = (() => {
     const f = new T.Vector3(0, 0, -1).applyQuaternion(F.ac.q); f.y = 0; if (f.lengthSq() < 1e-6) f.set(0, 0, -1); f.normalize(); const r = new T.Vector3(-f.z, 0, f.x);
     c.position.copy(p).addScaledVector(f, -back).addScaledVector(r, right); c.position.y += up; c.up.set(0, 1, 0); c.lookAt(p); c.updateMatrixWorld(); for (const k of ['smoke', 'fire']) { const e = F.effects?.[k]; if (e && !e.gpu) e.bb.updateCamera(c, F.world.scene.fog); } /* (Classic's billboards take their axes from the camera at the last update: a held flight's moved camera drew its smoke edge-on, 'faint streaks', low finish) */ return 1; };
   R.stream = async (s = 4) => { const F = S.F, cam = S.rig.cam; for (let k = 0; k < s; k++) { for (let i = 0; i < 20; i++) { F.world.update(1 / 60, cam, cam.position.clone().set(0, 0, 0), []); F.world.towns?.update(1 / 60, F.world.t, null, cam.position); F.world.flora?.update?.(cam.position); } F.world.roadGroup?.userData.update?.(cam.position, 1e5, 3000); await R.sleep(700); } return 1; };
-  /* what the New page reports (null in Classic) */
+  /* what the New page reports */
   R.coreState = () => { const C = S.gfx.core, L = C.layers, jsMB = +((performance.memory?.usedJSHeapSize || 0) / 1e6).toFixed(1); if (S.gfx.renderer !== 'new') { const m = S.renderer.info?.memory; return { jsMB, geometries: m?.geometries, textures: m?.textures }; }
     const rep = L ? L.report() : {}, w = C.loop?.gfx.warmInfo?.(), st = C.stats || {};
     return { errors: C.errors.length, lastErrors: C.errors.slice(-3).map((e) => e.message), failed: Object.entries(rep).filter(([, r]) => r.failed).map(([k, r]) => k + ': ' + r.failed), unwarmed: w?.unwarmed ?? null,
       unwarmedNames: (L?.warmReport?.() || []).slice?.(0, 6) ?? null, dead: C.dead?.message ?? null, failedStart: C.failed, frame: st.frame, draws: st.draws, tris: st.triangles, misses: [...S.gfx.misses].map(([k, n]) => k + ' x' + n).slice(0, 12),
       jsMB, meshMB: st.meshBytes / 1e6, texMB: st.textureBytes / 1e6, drawables: st.drawables, heapMB: st.heapBytes / 1e6, contextLost: st.contextLost }; };
-  /* Classic owners with drawn meshes no New layer covers (ownerdump.py's rule; no render) */
+  /* Classic owners with drawn meshes no New layer covers (no render) */
   R.uncovered = async () => { const F = S.F; if (!F || S.gfx.renderer !== 'new') return null; const cam = S.rig.cam;
     const LM = await import(new URL('src/gfx/layers.js', location.href).href);
     const IDS = new Set(LM.layerDefs().map((d) => d.id)), SP = R.SP || (R.SP = (await (await fetch(new URL('tools/test/parity_layers/specs.json', location.href).href, { cache: 'no-store' })).json()).layers);
-    const { ownerLabels } = await import(new URL('src/gpuBench.js', location.href).href);
+    const { ownerLabels } = await import(new URL('src/ownerLabels.js', location.href).href);
     const lab = ownerLabels([[F.world, 'world.'], [F, 'F.']]);
     const top = [...F.scene.children.filter((o) => o !== F.world.group), ...F.world.group.children].filter((o) => !o.isLight && !o.isCamera);
     if (R.namedF?.deref() !== F) { R.namedF = new WeakRef(F); /* (a WeakRef: the flight itself kept here held its World alive in the hangar after it, in every memory reading this tool took, readiness 3) */ for (const p of new Set(Object.values(SP).map((v) => v.prep).filter((p) => p && /airportParts|nameBoard/.test(p)))) { try { await (0, eval)(p.replace(/__S/g, 'window.__sky')); } catch { /* */ } } } /* (the preps that only name the airport's unnamed owners) */
@@ -201,8 +200,7 @@ class Page:
 
     async def boot(self, origin, tier):
         for m in ('Runtime.enable', 'Log.enable', 'Network.enable', 'Page.enable'): await self.cdp.send(m)
-        # (#642: New is the default at Low: its page saves nothing for the renderer and must come up New; above Low it is chosen)
-        await launch(self.cdp, origin, None if self.name == 'new' and tier == 'low' else self.name, tier)
+        await launch(self.cdp, origin, tier)
         await self.cdp.wait_for("window.__sky && window.__sky.hangar && window.__sky.presets.length", 120, 'boot')
         await self.cdp.wait_for("!document.getElementById('splash')", 60, 'splash')
         got = await self.cdp.js('window.__sky.gfx.renderer')

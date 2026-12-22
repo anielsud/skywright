@@ -155,7 +155,7 @@ export class EvelJump extends Site {
     for (let i = 0; i < seg; i += 2) { const e = P(i, 0); this.tube(geo, V(0, 0, 0.2), e, 0.02, 0.02, 3, col(0x222222), false); }
     this.G = save;
     const m = new THREE.Mesh(geo.geometry(), mats.paint); m.name = 'evelJump-chute'; m.castShadow = true; m.receiveShadow = true; m.visible = false; m.frustumCulled = false;
-    world.group.add(world.nearShadow ? world.nearShadow(m) : m);
+    world.group.add(m);
     return m;
   }
 

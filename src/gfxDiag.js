@@ -193,7 +193,6 @@ export async function experiments(x) {
       if (set.hide) {
         const gone = GROUPS[set.hide].filter((k) => have.has(k));
         if (isNew) { const was = gone.map((k) => [k, L.isShown(k)]); for (const k of gone) L.show(k, false); undo.push(() => { for (const [k, on] of was) L.show(k, on); }); }
-        else if (x.R) { x.R.hide(new Set(gone)); undo.push(() => x.R.hide(null)); }
       }
       if (set.freeze && isNew) {
         const want = FREEZE[set.freeze], held = [];
@@ -202,8 +201,6 @@ export async function experiments(x) {
       }
       if (set.roads === false) { /* (the carriageway alone: New, layout.js ROADS; Classic, the layout's tarmac meshes, a fine chunk's and a block's) */
         if (isNew) { const Ly = await import('./gfx/layers/layout.js'); Ly.ROADS.on = false; undo.push(() => { Ly.ROADS.on = true; }); }
-        else { const off = [], scan = () => [F.world.layout?.group, F.world.layout?.cliffGroup].forEach((g) => g?.traverse((o) => { if (o.isMesh && o.visible && (o.userData.lay === 'tarmac' || / tarmac$/.test(o.name || ''))) { o.visible = false; off.push(o); } }));
-          scan(); const tm = setInterval(scan, 250); undo.push(() => { clearInterval(tm); for (const o of off) o.visible = true; }); }
       }
       if (set.ground === 'old' && isNew) { const G = await import('./gfx/layers/groundKit.js'); G.GROUND.old = true; undo.push(() => { G.GROUND.old = false; }); }
       if (set.split === false && isNew) { const B = await import('./gfx/layers/buildings.js'); B.NEAR_SPLIT.on = false; undo.push(() => { B.NEAR_SPLIT.on = true; }); }

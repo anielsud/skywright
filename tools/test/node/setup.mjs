@@ -84,8 +84,7 @@ globalThis.document = {
   createElement: (t) => (t === 'canvas' ? canvas() : any()), createElementNS: () => any(), getElementById: () => null, querySelector: () => null, querySelectorAll: () => [],
   addEventListener() {}, removeEventListener() {}, body: any(), head: any(), documentElement: any(), fonts: { ready: Promise.resolve(), load: async () => [] }, visibilityState: 'visible', hidden: false,
 };
-/* (Classic saved: New is the default (#642), and the suites here read what the build sides make for three's renderer) */
-const store = new Map([['skywright.settings', '{"v":3,"renderer":"classic"}']]);
+const store = new Map([['skywright.settings', '{"v":3}']]);
 globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => void store.set(k, String(v)), removeItem: (k) => void store.delete(k), clear: () => store.clear(), key: (i) => [...store.keys()][i] ?? null, get length() { return store.size; } };
 globalThis.sessionStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 globalThis.Image = class { constructor() { this.width = 1; this.height = 1; } addEventListener() {} removeEventListener() {} set src(v) { this._src = v; setTimeout(() => this.onload?.(), 0); } get src() { return this._src; } decode() { return Promise.resolve(); } };

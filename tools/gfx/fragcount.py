@@ -2,7 +2,7 @@
 """Shaded fragments per family and per material, Classic against New, at the renderer diagnostics' poses (#642 G1).
 Deterministic counts on this machine (no timings): what each renderer shades at the same pose.
 
-  python3 tools/gfx/fragcount.py --out DIR [--modes new,classic] [--size 1920x1021] [--early] [--settle 20]
+  python3 tools/gfx/fragcount.py --out DIR [--size 1920x1021] [--early] [--settle 20]
 
 For each mode: the game at Low (resolution 1x, Smooth edges off, pacing Off), the renderer comparison's flight
 (New York, noon, clear, from the air) held on the comparison route (src/gfxCompare.js makeRoute / pose) at pose A
@@ -49,7 +49,7 @@ COUNT = r"""(async (opts) => {
   if (isNew) S.gfx.core.loop.gfx.framePolicy('always');
   P.keyFor = null; P.split = opts.split ? new RegExp(opts.split) : null;
   if (!isNew) {
-    const { ownerLabels } = await import(new URL('src/gpuBench.js', location.href).href), lab = ownerLabels([[F.world, 'world.'], [F, 'F.']]);
+    const { ownerLabels } = await import(new URL('src/ownerLabels.js', location.href).href), lab = ownerLabels([[F.world, 'world.'], [F, 'F.']]);
     const top = [...F.scene.children.filter((o) => o !== F.world.group), ...F.world.group.children].filter((o) => !o.isLight && !o.isCamera);
     for (const o of top) { const k = (lab.get(o) || o.name || 'misc_' + o.type).replace(/\s+/g, '_').slice(0, 40);
       o.traverse((m) => { if (!(m.isMesh || m.isLine || m.isPoints || m.isSprite)) return; const ob = m.onBeforeRender;
@@ -219,7 +219,7 @@ async def main(a):
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     ap.add_argument('--out', required=True)
-    ap.add_argument('--modes', default='new,classic')
+    ap.add_argument('--modes', default='new', choices=['new'])
     ap.add_argument('--tier', default='low', help='the quality tier (#642 Medium content: low, medium, high, ultra)')
     ap.add_argument('--size', default='1920x1021')
     ap.add_argument('--settle', type=float, default=20)

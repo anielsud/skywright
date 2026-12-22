@@ -59,7 +59,7 @@ def main():
     c = c.replace('export const CHANGELOG = [\n', 'export const CHANGELOG = [\n' + entry, 1)
     open('src/changelog.js', 'w').write(c)
     sh('node --check src/changelog.js && node --check src/version.js')
-    sh(f"git commit -qam 'Release {ver}\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'")
+    sh(f"git commit -qam 'Release {ver}\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>'")
     sh(f'git push -q -f origin HEAD:{branch}')
     head = sh('git rev-parse HEAD')
     # the PR: wait until GitHub has worked out it is mergeable, then squash-merge

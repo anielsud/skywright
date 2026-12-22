@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from smoke import ROOT, free_port, launch_chrome, CDP  # noqa: E402
 from goto import start_flight, S  # noqa: E402
 from drawcost import serve  # noqa: E402
-import parity  # noqa: E402
+from launch import launch  # noqa: E402
 
 INSTALL = r"""(async () => {
   const S = __S, F = S.F, ac = F.ac, city = F.world.towns.city;
@@ -61,7 +61,7 @@ async def main(a):
     try:
         async with websockets.connect(ws_url, max_size=None, ping_interval=None) as ws:
             cdp = CDP(ws); await cdp.send('Runtime.enable')
-            await parity.launch(cdp, origin, 'new', a.quality)
+            await launch(cdp, origin, a.quality)
             await start_flight(cdp, 'nyc', a.quality, 12.0, 'clear', None, 'air')
             got = await cdp.js(f'{S}.gfx.renderer')
             if got != 'new':

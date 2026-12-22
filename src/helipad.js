@@ -265,7 +265,7 @@ export class Helipads {
     this.mats.sock = sm;
     this.stats = { pads: this.pads.length, tris: Object.values(G).reduce((a, g) => a + g.count / 3, 0), collTris: this.cms.reduce((a, c) => a + c.n, 0) };
     this.G = null;
-    this.w.group.add(this.w.nearShadow ? this.w.nearShadow(grp) : grp);
+    this.w.group.add(grp);
   }
   // ---- collision (World.maxGround / surfRay / surfPoint / treeHit) ----
   topAt(x, z) { let t = -Infinity; for (const c of this.cms) t = Math.max(t, c.topAt(x, z)); return t; }

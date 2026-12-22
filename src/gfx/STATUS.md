@@ -1,35 +1,34 @@
-# New mode at Low: where it stands (#642 sweep, 2026-12-19)
+# The render core: where it stands (#642)
 
-The render core (Settings > Developer > Renderer > New) against Classic, everything together, at Low. How to re-run all
-of it, what matches, what does not and why, what is not ported, what the JavaScript round the core costs per frame, and
-the open faults with enough detail to fix each. Port notes per layer: [`layers/notes/`](layers/notes/); the guide:
+What state it is in, newest first; below that, the record of the port at Low (measured against Classic, 2026-12-19): what
+matches, what does not and why, what the JavaScript round the core costs per frame, and the faults. Port notes per layer: [`layers/notes/`](layers/notes/); the guide:
 [`LAYERS.md`](LAYERS.md).
 
-## New is the default at every quality (#642, 2026-12-21)
+## Classic is gone (#642, 2026-12-21)
 
-**The rule** (`rendererChoice.js`, applied once as `mode.js` loads; `tools/test/rendererchoice.js` tests it case by case):
-a saved explicit choice stands (Settings > Developer > Renderer: **Automatic**, **New**, **Classic**); Automatic, and a
-first-ever launch, is New at every quality. The renderer is fixed for the session. Classic is only the way out for a core that
-does not start, until it is deleted (next). New is no longer measured against Classic (the owner's direction): it is looked at
-and timed on its own; Ultra is finished first, its features priced, and Medium and High defined from the prices.
+The render core is the only renderer: every quality, every device. **"Classic" in these notes and in the layers' comments is the
+three.js renderer the game had until then** (its programs, `post.js`, `cascades.js`, the program pool, the stand-ins, "Measure
+graphics speed", the renderer comparison and the parity tools: in the history up to 1.411.0). three stays as the scene graph and
+the maths; `renderer` in the game is a stand-in that draws nothing (`nullRenderer.js`). What the look needs from the old
+post-processing is `src/look.js`. The city's three meshes are still made for the bakes only (`CityScenery.bake`).
 
-**Checked above Low before the switch** (`tools/gfx/readiness.py`, New only now): 27 New York states at High, 40 at Ultra on all
+**When the core can't draw** (`mode.js`, main.js `gfxCore.onDead`; `python3 tools/gfx/fallback.py --out DIR` runs every case): a core
+that dies or does not start is counted (`localStorage` `skywright.gfxFails`, per version), reported (`render_core_dead`: message, layer,
+frame, fails, stopped, gpu), and the page starts again after 4 s; at `FAIL_LIMIT` (2) in a row, or with no WebGL 2 at all, the page says so
+in full (`#gfx-stopped`, with Try again). A context lost and restored, or not back within 5 s, starts the page again too. The browser
+jobs check it (`graphics_stopped`).
+
+**What the browser jobs check of the core** (`tools/test/jobs/harness.js`): in every step, nothing drawn for the first time in play
+without a warm draw (the ledger: a stall a player would feel); at the end of every job, the core up, no error, no failed layer, no
+undeclared material.
+
+## Before that: the default at every quality (1.411.0)
+
+**Checked above Low before the switch** (`tools/gfx/readiness.py`, New only now): 27 New York states at High, 41 at Ultra on all
 four maps and in the hangar: no core error, failed layer, first draw in play or dead core. Open above Low: the street furniture
 (High, Ultra) and the bridges' string of lights (Ultra) have no layer; the rocket's view from space at Ultra (a jagged sea under
 a white slab); the table under "What remains" (rows 9-12); GPU time not measured on any desktop. Filament's handle arena is
 16 MiB now (4 overflowed at High, row 9b).
-
-**Safety nets.** A core that does not start (no WebGL 2, the module or wasm not loaded, `sg_web_create` refused) or dies is
-a failed launch: the tab's session is Classic from then on (a flag in `sessionStorage`; the page restarts itself into
-Classic as before; the saved choice is **not** overwritten any more), the failure is counted in `localStorage`
-`skywright.gfxFails` `{ n, ver }`. At `FAIL_LIMIT` (2) failed launches in a row on one game version, Automatic stays Classic
-until the version changes, and one analytics event (`render_core_disabled`, through `analytics.capture`, which does not
-send from a local, driven or dev page) is sent once a version. A New session that is up and has lived 60 s, or ends well
-(`pagehide`), clears the count. A saved explicit New is respected after the count (a developer asked for it), but the tab
-that lost its core is Classic for the session whatever was chosen. A WebGL context lost and restored restarts the page, as
-before. Nothing runs after load, so a flight in progress is never switched. Tested: hangar job, "renderer default" and
-"renderer fallback" steps (the real `mode.js` loaded afresh per case; two real failed starts with the wasm request
-blocked; a real third boot that fetches no core), and `tools/gfx/fallback.py`.
 
 **The jobs.** Every job's body still reads three's renderer, so it boots with Classic saved (`smoke.py` `save_classic`; the
 Node tier the same, `node/setup.mjs`) until those checks move to New. The hangar job's New part saves Low and nothing for the

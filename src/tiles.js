@@ -7,10 +7,8 @@ import * as THREE from 'three';
 import { slice } from './stepClock.js';
 import { sampleTile } from './ground.js';
 import { grant, spent } from './frameBudget.js';
-import { terrainMaterial } from './shaders.js';
 import { FarField } from './farfield.js';
 import { placeLook } from './placeLook.js';
-import { CLASSIC } from './gfx/mode.js';
 
 const RADIUS = 4.3; // tiles (centre distance) kept around the camera
 
@@ -23,7 +21,7 @@ export class TerrainTiles {
     // texels per tile at full detail: the core's bake spacing, or a place's finer one (placeLook.js tiles.texR: the Grand
     // Canyon's walls past the core's edge, #565)
     this.texR = Math.max(Math.round(world.q.bake * world.coreK / 4), placeLook(world.loc.id).tiles?.texR || 0);
-    this.white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); this.white.needsUpdate = true;
+
     this.lastCam = null; this.treeCam = null;
     this.far = new FarField(world, this); // coarse land beyond the tiles, out to the haze
   }
@@ -43,7 +41,7 @@ export class TerrainTiles {
         const d = Math.hypot(i + 0.5 - ci, j + 0.5 - cj); if (d > RADIUS) continue;
         want.set(this.key(i, j), { i, j, d, lod: this.lodFor(d) });
       }
-      for (const [k, t] of this.tiles) if (!want.has(k)) { this.drop(t); this.tiles.delete(k); this.depthNote(t.i, t.j); this.tileNote(t, false); this.treesDirty = true; this.far.maskDirty = true; }
+      for (const [k, t] of this.tiles) if (!want.has(k)) { this.tiles.delete(k); this.depthNote(t.i, t.j); this.tileNote(t, false); this.treesDirty = true; this.far.maskDirty = true; }
       this.queue = [...want.values()].filter((t) => { const have = this.tiles.get(this.key(t.i, t.j)); return !have || have.lod !== t.lod || have.stale; }).sort((a, b) => a.d - b.d);
     }
     // work is time-sliced (a few ms per frame) so streaming never causes a hitch, even on a tablet (stepClock.js:
@@ -58,7 +56,7 @@ export class TerrainTiles {
       const r = this.job.it.next();
       if (r.done) {
         if (this.job.t) {
-          const t = this.job.t, k = this.key(t.i, t.j), old = this.tiles.get(k); if (old) this.drop(old); this.tiles.set(k, r.value); this.depthNote(t.i, t.j); this.tileNote(r.value, true); this.treesDirty = true; this.far.maskDirty = true; this.w.layout?.touch();
+          const t = this.job.t, k = this.key(t.i, t.j); this.tiles.set(k, r.value); this.depthNote(t.i, t.j); this.tileNote(r.value, true); this.treesDirty = true; this.far.maskDirty = true; this.w.layout?.touch();
           if (this.job.stale) { r.value.stale = true; this.queue.push({ ...t, inv: true }); }
         }
         this.job = null;
@@ -124,19 +122,9 @@ export class TerrainTiles {
     const skirt = (list) => { const base = n * n + extra.length / 3; list.forEach((k) => extra.push(pos[k * 3], pos[k * 3 + 1] - 60, pos[k * 3 + 2])); for (let m = 0; m < list.length - 1; m++) { const t0 = list[m], t1 = list[m + 1], s0 = base + m, s1 = base + m + 1; idx.push(t0, s0, t1, t1, s0, s1, t0, t1, s0, t1, s1, s0); } };
     skirt(edge((m) => m)); skirt(edge((m) => (n - 1) * n + m)); skirt(edge((m) => m * n)); skirt(edge((m) => m * n + n - 1));
     const all = new Float32Array(pos.length + extra.length); all.set(pos); all.set(extra, pos.length);
-    // (New mode, #642 P1: no three objects for drawing; the arrays as they are for its draw side, src/gfx/layers/tiles.js,
+    // (#642: no three objects for drawing; the arrays as they are for its draw side, src/gfx/layers/tiles.js,
     // which hands them to the render core and lets them go)
-    if (!CLASSIC) { tile.draw = { pos: all, idx: all.length / 3 > 65535 ? Uint32Array.from(idx) : Uint16Array.from(idx), alb: maps.alb, nor: maps.nor, TW, orig: [x0 - st / 2, z0 - st / 2], span: T + st }; if (lod === 1) yield* this.scatter(tile); return tile; }
-    const albedo = W.dataTex(maps.alb, TW, true), normal = W.dataTex(maps.nor, TW);
-    const mat = terrainMaterial({ detailU: W.detailU, albedo, normal, shadow: this.white, shadowOn: 0, orig: new THREE.Vector2(x0 - st / 2, z0 - st / 2), span: T + st }, true);
-    W.layout?.clip(mat); // (a baked layout chunk across the core's edge draws its own ground there, #294)
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(all, 3));
-    const nrm = new Float32Array(all.length); for (let q = 1; q < nrm.length; q += 3) nrm[q] = 1; // unused (the shader takes the baked normal) but must be finite
-    g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
-    g.setIndex(idx); g.computeBoundingSphere();
-    const mesh = new THREE.Mesh(g, mat); mesh.receiveShadow = true;
-    this.group.add(mesh); tile.mesh = mesh;
+    tile.draw = { pos: all, idx: all.length / 3 > 65535 ? Uint32Array.from(idx) : Uint16Array.from(idx), alb: maps.alb, nor: maps.nor, TW, orig: [x0 - st / 2, z0 - st / 2], span: T + st };
     if (lod === 1) yield* this.scatter(tile);
     return tile;
   }
@@ -165,12 +153,6 @@ export class TerrainTiles {
     this.depthTex.needsUpdate = true;
     U.outerTex.value = this.depthTex; U.outerOrigin.value.set(ox, oz); U.outerSize.value = span;
   }
-  drop(t) {
-    if (!t.mesh) return;
-    this.group.remove(t.mesh); t.mesh.geometry.dispose();
-    const U = t.mesh.material.userData.U; U.albedoTex.value.dispose(); U.normTex.value.dispose(); t.mesh.material.dispose();
-  }
-
   // height at (x,z) from a built tile (matches its triangles), else straight from the height function
   sample(x, z, tile = null) {
     const T = this.size;
@@ -182,8 +164,7 @@ export class TerrainTiles {
   onTile(fn) { (this.tileSubs ||= []).push(fn); }
   tileNote(t, on) { if (this.tileSubs) for (const f of this.tileSubs) f(t, on); }
   dispose() {
-    for (const t of this.tiles.values()) this.drop(t);
-    this.white.dispose(); this.w.group.remove(this.group);
+    this.w.group.remove(this.group);
     this.far.dispose();
   }
 }

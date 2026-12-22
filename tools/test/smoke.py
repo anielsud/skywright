@@ -179,11 +179,7 @@ class CDP:
 
 
 # ---------- page problems (console errors, exceptions, failed requests) ----------
-async def save_classic(cdp):
-    """Classic (three's renderer) saved for the next boot of this origin: New is the default (#642), and what this tool runs still
-    reads three's renderer. Once a tab: a later step may save something else."""
-    await cdp.send('Page.addScriptToEvaluateOnNewDocument', source="""(() => { try { if (sessionStorage.getItem('__classic')) return; sessionStorage.setItem('__classic', '1');
-      const k = 'skywright.settings', s = JSON.parse(localStorage.getItem(k) || '{"v":3}'); s.renderer = 'classic'; localStorage.setItem(k, JSON.stringify(s)); } catch { /* no storage */ } })();""")
+
 
 
 class Problems:
@@ -324,7 +320,7 @@ async def run(args, url, ws_url, shots):
             await cdp.send('Page.navigate', url=url)
             await cdp.wait_for(f'{S} && {S}.hangar && {S}.presets.length', 30, 'window.__sky')
             await cdp.wait_for("!document.getElementById('splash')", 10, 'the splash to go')
-            info = await cdp.js(f'({{ presets: {S}.presets.length, gl: !!{S}.renderer.getContext() }})')
+            info = await cdp.js(f'({{ presets: {S}.presets.length, gl: !!{S}.gfx.core.gl }})')
             if not info['gl']:
                 raise AssertionError('no WebGL context')
             if args.quality:

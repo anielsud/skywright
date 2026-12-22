@@ -12,7 +12,7 @@ design) keeps the same key: re-run this after visual changes to parts.
 import argparse, asyncio, base64, json, os, shutil, subprocess, sys, tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'test'))
-from smoke import save_classic, ROOT, CDP, free_port, start_server, launch_chrome  # noqa: E402
+from smoke import ROOT, CDP, free_port, start_server, launch_chrome  # noqa: E402
 import websockets  # noqa: E402
 
 OUT = os.path.join(ROOT, 'assets', 'thumbs')
@@ -31,7 +31,6 @@ async def run(url, ws_url, check):
         cdp = CDP(ws)
         await cdp.send('Page.enable'); await cdp.send('Runtime.enable')
         await cdp.send('Network.setCacheDisabled', cacheDisabled=True)
-        await save_classic(cdp)
         await cdp.send('Page.navigate', url=url)
         await cdp.wait_for('window.__sky && window.__sky.presets.length', 40, 'window.__sky')
         return await cdp.js(JS.replace('CHECK', 'true' if check else 'false'), timeout=180)

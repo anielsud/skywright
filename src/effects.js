@@ -1,13 +1,11 @@
 // Particle effects: smoke, fire, sparks, dust, spray, feathers.
-// Classic: each pool is a Billboards mesh whose particles this module moves on the CPU every frame (Pool.update).
-// New (#642 P9): a particle's motion has fixed laws (drag towards the wind, gravity, growth, fade), so a spawn is ONE
+// (#642 P9) A particle's motion has fixed laws (drag towards the wind, gravity, growth, fade), so a spawn is ONE
 // record (where, how fast, when, how long, colour, sizes, spin, the wind then) written into a ring the render core reads
 // as an instance table (src/gfx/layers/fx.js, gfx/materials/fx_low.mat); the vertex stage works out where it is and how
 // it looks from the time. Per frame here: only the pool's clock (Pool.t). Nothing is simulated in JavaScript.
 import * as THREE from 'three';
 import { Billboards } from './billboard.js';
 import { puffTexture, glowTexture } from './materials.js';
-import { CLASSIC } from './gfx/mode.js';
 
 export const FX_TEXELS = 5; // floats per spawn record / 4 (fx_low.mat's header)
 class Pool {
@@ -16,59 +14,23 @@ class Pool {
     this.bb.mesh.name = name; // (the Classic owner name the New layer matches: src/gfx/layers/fx.js)
     scene.add(this.bb.mesh);
     this.cap = cap; this.n = 0; this.tex = tex; this.additive = additive;
-    if (!CLASSIC) { // (New: the spawn ring; t the pool's clock, game seconds; lo..hi the records written since the layer last sent)
-      this.gpu = true; this.R = new Float32Array(cap * FX_TEXELS * 4); this.head = 0; this.used = 0; this.t = 0; this.end = 0;
-      this.lo = cap; this.hi = 0; this.wrap = false; this.wind = { x: 0, z: 0 }; this.spawns = 0;
-      return;
-    }
-    this.p = new Float32Array(cap * 3); this.v = new Float32Array(cap * 3);
-    this.life = new Float32Array(cap); this.max = new Float32Array(cap);
-    this.s0 = new Float32Array(cap); this.s1 = new Float32Array(cap); this.rot = new Float32Array(cap); this.vr = new Float32Array(cap);
-    this.c = new Float32Array(cap * 3); this.a = new Float32Array(cap); this.drag = new Float32Array(cap); this.grav = new Float32Array(cap);
+    // (the spawn ring; t the pool's clock, game seconds; lo..hi the records written since the layer last sent)
+    this.gpu = true; this.R = new Float32Array(cap * FX_TEXELS * 4); this.head = 0; this.used = 0; this.t = 0; this.end = 0;
+    this.lo = cap; this.hi = 0; this.wrap = false; this.wind = { x: 0, z: 0 }; this.spawns = 0;
   }
   add(x, y, z, vx, vy, vz, life, s0, s1, r, g, b, a, drag = 0.5, grav = 0) {
-    if (this.gpu) { // (one record: the oldest overwritten when the ring is full)
-      const i = this.head, R = this.R, o = i * FX_TEXELS * 4;
-      R[o] = x; R[o + 1] = y; R[o + 2] = z; R[o + 3] = this.t;
-      R[o + 4] = vx; R[o + 5] = vy; R[o + 6] = vz; R[o + 7] = life;
-      R[o + 8] = this.wind.x; R[o + 9] = this.wind.z; R[o + 10] = drag; R[o + 11] = grav;
-      R[o + 12] = r; R[o + 13] = g; R[o + 14] = b; R[o + 15] = a;
-      R[o + 16] = s0; R[o + 17] = s1; R[o + 18] = Math.random() * 6.28; R[o + 19] = (Math.random() - 0.5) * 1.2;
-      if (i < this.lo) this.lo = i; if (i + 1 > this.hi) this.hi = i + 1;
-      this.head = (i + 1) % this.cap; if (this.head === 0) this.wrap = true;
-      this.used = Math.max(this.used, i + 1); this.end = Math.max(this.end, this.t + life); this.spawns++;
-      return;
-    }
-    let i = this.n;
-    if (i >= this.cap) { i = Math.floor(Math.random() * this.cap); } else this.n++;
-    this.p[i * 3] = x; this.p[i * 3 + 1] = y; this.p[i * 3 + 2] = z;
-    this.v[i * 3] = vx; this.v[i * 3 + 1] = vy; this.v[i * 3 + 2] = vz;
-    this.life[i] = 0; this.max[i] = life; this.s0[i] = s0; this.s1[i] = s1; this.rot[i] = Math.random() * 6.28; this.vr[i] = (Math.random() - 0.5) * 1.2;
-    this.c[i * 3] = r; this.c[i * 3 + 1] = g; this.c[i * 3 + 2] = b; this.a[i] = a; this.drag[i] = drag; this.grav[i] = grav;
+    // (one record: the oldest overwritten when the ring is full)
+    const i = this.head, R = this.R, o = i * FX_TEXELS * 4;
+    R[o] = x; R[o + 1] = y; R[o + 2] = z; R[o + 3] = this.t;
+    R[o + 4] = vx; R[o + 5] = vy; R[o + 6] = vz; R[o + 7] = life;
+    R[o + 8] = this.wind.x; R[o + 9] = this.wind.z; R[o + 10] = drag; R[o + 11] = grav;
+    R[o + 12] = r; R[o + 13] = g; R[o + 14] = b; R[o + 15] = a;
+    R[o + 16] = s0; R[o + 17] = s1; R[o + 18] = Math.random() * 6.28; R[o + 19] = (Math.random() - 0.5) * 1.2;
+    if (i < this.lo) this.lo = i; if (i + 1 > this.hi) this.hi = i + 1;
+    this.head = (i + 1) % this.cap; if (this.head === 0) this.wrap = true;
+    this.used = Math.max(this.used, i + 1); this.end = Math.max(this.end, this.t + life); this.spawns++;
   }
-  update(dt, wind) {
-    if (this.gpu) { this.t += dt; this.wind.x = wind.x; this.wind.z = wind.z; return; }
-    let w = 0;
-    for (let i = 0; i < this.n; i++) {
-      this.life[i] += dt;
-      if (this.life[i] >= this.max[i]) continue;
-      // compact
-      if (w !== i) {
-        for (let k = 0; k < 3; k++) { this.p[w * 3 + k] = this.p[i * 3 + k]; this.v[w * 3 + k] = this.v[i * 3 + k]; this.c[w * 3 + k] = this.c[i * 3 + k]; }
-        this.life[w] = this.life[i]; this.max[w] = this.max[i]; this.s0[w] = this.s0[i]; this.s1[w] = this.s1[i]; this.rot[w] = this.rot[i]; this.vr[w] = this.vr[i]; this.a[w] = this.a[i]; this.drag[w] = this.drag[i]; this.grav[w] = this.grav[i];
-      }
-      const d = Math.max(0, 1 - this.drag[w] * dt);
-      this.v[w * 3] = (this.v[w * 3] - wind.x) * d + wind.x; this.v[w * 3 + 1] = this.v[w * 3 + 1] * d - this.grav[w] * dt; this.v[w * 3 + 2] = (this.v[w * 3 + 2] - wind.z) * d + wind.z;
-      this.p[w * 3] += this.v[w * 3] * dt; this.p[w * 3 + 1] += this.v[w * 3 + 1] * dt; this.p[w * 3 + 2] += this.v[w * 3 + 2] * dt;
-      this.rot[w] += this.vr[w] * dt;
-      const t = this.life[w] / this.max[w];
-      const size = this.s0[w] + (this.s1[w] - this.s0[w]) * Math.sqrt(t);
-      const alpha = this.a[w] * (t < 0.1 ? t / 0.1 : 1 - (t - 0.1) / 0.9);
-      this.bb.set(w, this.p[w * 3], this.p[w * 3 + 1], this.p[w * 3 + 2], size, this.rot[w], this.c[w * 3], this.c[w * 3 + 1], this.c[w * 3 + 2], alpha);
-      w++;
-    }
-    this.n = w; this.bb.commit(w);
-  }
+  update(dt, wind) { this.t += dt; this.wind.x = wind.x; this.wind.z = wind.z; }
 }
 
 export class Effects {

@@ -100,28 +100,6 @@ export async function run(T) {
       return `settled in ${q.rounds} rounds (${JSON.stringify(q.held)}); ${scene.objects} hidden/culled objects shown`;
     });
 
-    // (the steady footprint, gpuFree.js: after the sweep every static mesh has been drawn once, so each set to let go of its
-    // arrays on upload has done so. Counts, not bytes: none drawn still holding one, and some of each kind drawn. Classic
-    // only: in New three uploads nothing, its layers send the arrays)
-    await T.step('memory: drawn static meshes hold no CPU arrays (roads, boats, rails, traffic, parked, stunts, land cover)', async () => {
-      if (S.gfx.renderer === 'new') return 'New: not three\'s uploads';
-      const { freeStats } = await import('../../../src/gpuFree.js'), W = T.F.world, of = (list) => ({ traverse: (f) => list.forEach(f) });
-      const roads = freeStats(W.roadGroup), boats = freeStats(W.marina?.mooredMesh), rails = freeStats(of((W.towns.railChunks || []).map((c) => c.m)));
-      const cars = freeStats(of([T.F.traffic.vehicles?.batch].filter(Boolean))), parked = freeStats(of((W.parked?.objects || []).filter((o) => o.isBatchedMesh))), stunts = freeStats(W.stunts?.park?.group);
-      const cov = W.coverT;
-      T.check('the land cover texture, uploaded, holds no pixels', !!cov?.userData.sent && cov.image.data.length === 0, JSON.stringify({ set: !!cov?.userData.freeOnUpload, sent: !!cov?.userData.sent, bytes: cov?.image?.data?.length ?? null }));
-      for (const [k, r] of [['road tiles', roads], ['moored boats', boats], ['rail beds', rails], ['street traffic batch', cars], ['parked planes batch', parked], ['stunt park', stunts]]) {
-        T.check(`${k}: none drawn still holds its CPU arrays`, r.held === 0, JSON.stringify(r));
-      }
-      /* (which kinds the sweep happens to draw depends on the view and the runner: a kind not drawn yet has nothing to free, so "some drawn" is asked of the whole, not of each kind) */
-      const all = [roads, boats, rails, cars, parked, stunts];
-      T.check('some meshes set to free on upload were drawn', all.reduce((n, r) => n + r.sent, 0) > 0, JSON.stringify(all.map((r) => r.sent)));
-      const { LanesInto } = await import('../../../src/signals.js'), sig = T.F.traffic.vehicles?.signals;
-      T.check('the traffic lights keep their arriving lanes in the compact index (signals.js LanesInto)', !sig?.into || sig.into instanceof LanesInto, sig?.into?.constructor.name);
-      T.check('every moored boat and rail mesh is set to free', boats.set === boats.meshes && rails.set === rails.meshes, JSON.stringify({ boats, rails }));
-      return JSON.stringify({ roads, boats, rails, cars, parked, stunts });
-    });
-
     await T.step('Dragonfly: real loop + cockpit views', async () => { const f = await tour(); T.checks(tourChecks(f)); return `${f.views} view(s): ${f.names.join(', ')}`; });
 
     await T.step('city worker: low tiles as the page builds them', () => cityWorkerCheck(T));
@@ -267,7 +245,7 @@ async function walls(T, near) {
   F.paused = false;
   const lost = ac.stats.partsLost - lost0;
   await T.frames(1, { what: 'the crash drawn' });
-  T.noLateShows('the crash drawn: nothing waited for its shader', c0);
+  T.noStalls('the crash drawn: nothing drawn with no warm-up', c0);
   T.check('the crash happened (something broke off)', lost > 0, `${lost} parts lost at 30 m/s`);
   const worst = runs.reduce((a, x) => (x.maxPen > a.maxPen ? x : a));
   T.check(`in the game loop the Dune Buggy stays out of the buildings (${runs.length} runs)`, worst.maxPen <= TOL,

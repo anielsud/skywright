@@ -127,8 +127,7 @@ The hangar job ends with two renderer checks (#642).
   release's rebuild, a paint and a part placed and removed each draw, with no core error. `renderer New: back in the
   hangar` (after the flight): the hangar's layers made and drawn again.
 
-That second check takes about 16 s locally and 12 s under SwiftShader (`SKY_SWIFTSHADER=1`, as on CI). To compare
-one layer in both renderers, see `parity.py` (src/gfx/LAYERS.md).
+That second check takes about 16 s locally and 12 s under SwiftShader (`SKY_SWIFTSHADER=1`, as on CI).
 
 Geodata (`src/geostream.js`'s tiles from AWS Terrain Tiles and EOX, fetched in its Web Worker) never comes from the
 outside network: jobs.py intercepts both hosts over CDP (`Fetch`) and serves `tools/test/fixtures/geo/<z>/<x>/<y>.png|jpg`,
@@ -771,37 +770,15 @@ streamer, held still for both rather than waited for: #291; local runs only, as 
 
 ## Shader check
 
-How shaders are kept from stalling a frame (#273):
-- **The loading screen** compiles everything in the scene (`compileAsync` in `main.js`), and its first frame draws
-  every hidden shadow caster for the shadow shaders (`warmShaders`). A vehicle swapped into a kept World (or a restart)
-  warms only what its flight added: the World's own casters were drawn in its first flight's warm-up, and every vehicle
-  flies with the same light set (a landing light's SpotLight leaves the scene by day), so the World's programs stay valid.
-- **Things added after it** (streamed tiles, street cars, late models, other players) compile between frames and wait
-  hidden until ready (`flushNew`): at worst they show a few frames late. Nothing has to be registered.
-- **Events must show at once** (crash, explosion, collapse, splash, boom), so their objects are pooled and in the
-  scene at load (a sonic boom's rings: one hidden ring from the start). Never make an event's mesh or material when
-  it fires.
-- **Per-place switches are uniforms, not defines** (#242: a define made a second terrain program for the tiles).
-- **Every program is a compile at load** (~0.3 s each on CI's software GL): a material's set-up switch (a kind, a
-  sway amount) that only picks a snippet is a uniform, and its customProgramCacheKey names only what changes the GLSL
-  (flora.js vegPatch, cabKit.js cabFinish, crew.js crewPatch, bubbleCockpit.js relief). `python3 tools/test/jobs.py
-  progs --quality low` counts the programs each place's start compiles, by family (tools/test/jobs/progs.js).
-- **A shadow caster's depth shader doesn't depend on its map unless it alpha-tests** (shaders.js installFog, #287):
-  three's shared depth material otherwise compiled a mapped copy of the same shader whenever draw order handed it a
-  textured caster first, mid-flight.
-- **Within 16 texture units at Ultra** (its 4 cascades' shadow maps are 3 more samplers than High in every lit
-  shader): a per-place or per-feature lookup goes in uniforms or a channel of a texture the material already reads,
-  not a texture of its own, when the material is near the limit (the layout's drawn-chunk mask: uniforms, layout/runtime.js
-  WIN). The `ultra` job fails on a program that doesn't link or is over 16.
-- Give custom materials a `name`: the checks print it.
+How first draws are kept from stalling a frame: the loading screen draws one warm triangle with every material output a flight can use
+(src/gfx/LAYERS.md "Warm-up"; the list is `assets/gfx/materials/warm.json`), and the render core keeps a ledger of outputs first drawn in
+play without one. Events must show at once (crash, explosion, splash, boom), so their objects are pooled at load.
 
-Every job step fails on a **stall** (a program compiled during a frame's draw: `[shaders] N compiled in flight,
-stalling a frame`, `window.__inflightCompiles`). The sweep's phases (`shadercheck.js`) run in the per-map jobs: every
-object in each place's scene drawn once (`sceneDrawn`), every event effect fired (`eventsFired`, nyc only: they're the
-same everywhere), and a real crash (`crash`: a building in New York, water at the islands, the ground at the Grand
-Canyon), each failing on an event that **waited for its shader** (`window.__lateShows`). The canyon-lauterbrunnen job
-visits two places in one session: the second compiles nothing mid-flight that the first already showed (#187). The
-old `shadercheck.py` is gone.
+Every job step fails on an entry in that ledger (`T.counters().stall`), named. The sweep's phases (`shadercheck.js`) run in the per-map
+jobs: every object in each place's scene shown once (`sceneDrawn`; what the flight can never show, by its own warm-up facts, stays
+hidden), every event effect fired (`eventsFired`, nyc only: they're the same everywhere), and a real crash (`crash`: a building in New
+York, water at the islands, the ground at the Grand Canyon). The canyon-lauterbrunnen job visits two places in one session. Every job
+ends with the core's own checks (`harness.js` `coreChecks`): up, no error, no failed layer, no undeclared material.
 
 ## Frame benchmark
 
@@ -812,20 +789,4 @@ same machine.
 
 ```sh
 python3 tools/test/bench.py --cpu-throttle 4 --json before.json
-```
-
-## Layer parity: Classic against New (#642)
-
-`parity.py` shoots the same poses in both renderers with only the named layers shown, then compares the pictures.
-Each layer port to the render core is checked this way. The convention is in src/gfx/LAYERS.md.
-
-- **Inputs:** goto.py's poses (default tier: Low), one Chrome, two game starts per group of poses.
-- **Held equal:** the sky and fog colour, pinned to one value in both renderers (`--sky`).
-- **Output:** per pose, both pictures, a difference picture, the mean absolute difference and the share of pixels
-  over 8/255 apart, plus `parity.json` with pass/fail. Needs numpy and Pillow.
-
-```sh
-python3 tools/test/parity.py poses.json --layers dev.grid --out /tmp/parity               # Classic against New
-python3 tools/test/parity.py poses.json --layers dev.grid --b classic --out /tmp/floor    # the noise floor
-python3 tools/test/parity.py poses.json --layers dev.grid --b-layers none --out /tmp/neg  # must fail
 ```

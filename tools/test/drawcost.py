@@ -15,7 +15,7 @@ import websockets
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from smoke import ROOT, QuietHandler, free_port, launch_chrome, CDP  # noqa: E402
 from goto import start_flight, S  # noqa: E402
-import parity  # noqa: E402
+from launch import launch  # noqa: E402
 
 INSTALL = r"""(async () => {
   const S = __S, F = S.F, ac = F.ac, C = S.gfx.core, L = C.layers, loop = C.loop, g = loop.gfx, P = g.packet;
@@ -85,7 +85,7 @@ async def main(a):
     try:
         async with websockets.connect(ws_url, max_size=None, ping_interval=None) as ws:
             cdp = CDP(ws); await cdp.send('Runtime.enable')
-            await parity.launch(cdp, origin, 'new', 'low')
+            await launch(cdp, origin, 'low')
             await start_flight(cdp, 'nyc', 'low', 12.0, 'clear', None, 'air')
             await cdp.wait_for(f'{S}.gfx.core.layers && Object.values({S}.gfx.core.layers.report()).every((r) => r.ready || r.failed)', 120, 'the layers made')
             info = await cdp.js(INSTALL.replace('__S', S), timeout=60)

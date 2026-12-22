@@ -256,9 +256,8 @@ Rules:
   32 records' ops and the layer that wrote each, tag}`), calls `onDead` once, and never calls into the module again
   (sends drop their packet and return -1, `stats()` keeps the last numbers with `dead: true`). In the game
   (`src/gfx/mode.js`, `src/main.js`): `core.dead`, a console error, an analytics event `render_core_dead`
-  (message, layer, frame, the last 12 records), the renderer setting put back to Classic, a one-line message and
-  the page restarted 4 s later; the next start says it switched back. The comparison tools (`parity.py`,
-  `parity_all.py`) stop at the first shot after a death (`CoreDead`) instead of waiting out every later shot.
+  (message, layer, frame, the last 12 records), and
+  the page restarted 4 s later, or stopped with a message after two in a row (src/gfx/STATUS.md).
 - **A refused destroy keeps its id.** `gfx.js` frees an id when it writes a destroy record; if the core answers
   that record with an error, `gfx.js` takes the id back, so it is never handed out while still live in the core.
 - `SG_EV_READBACK` 0x0902 (C2): `SgEvReadback` {request id, w, h, format (RGBA8 or RGBA32F), frameRequested,

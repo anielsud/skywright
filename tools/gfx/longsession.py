@@ -6,7 +6,7 @@ collection: the page's JS heap, the core's GPU bytes (meshes, textures, skins, s
 its live drawables and Filament objects, every layer's ids (drawables, meshes, instances, textures) and the core's error
 count.
 
-  python3 tools/gfx/longsession.py --out DIR [--minutes 10] [--renderer new]
+  python3 tools/gfx/longsession.py --out DIR [--minutes 10]
 
 Out: DIR/memory.json (every sample), DIR/memory.png (the curves), the table printed.
 """
@@ -15,7 +15,7 @@ import websockets
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'test'))
 from smoke import free_port, start_server, find_chrome, CDP, Problems  # noqa: E402
-from parity import launch  # noqa: E402
+from launch import launch  # noqa: E402
 from readiness import HELPERS  # noqa: E402
 
 ROUTE = [(0, -1500), (-2500, 8000), (-6000, 15000), (-3000, 21000), (2000, 13000), (-1000, 4000)]
@@ -46,7 +46,7 @@ async def main(a):
         async with websockets.connect(ws_url, max_size=None, ping_interval=None) as ws:
             cdp = CDP(ws); pr = Problems(origin); cdp.handlers.append(pr.on)
             for m in ('Runtime.enable', 'Log.enable', 'Network.enable', 'Page.enable'): await cdp.send(m)
-            await launch(cdp, origin, a.renderer, a.tier)
+            await launch(cdp, origin, a.tier)
             await cdp.wait_for("window.__sky && window.__sky.hangar && window.__sky.presets.length", 120, 'boot')
             await cdp.wait_for("!document.getElementById('splash')", 60, 'splash')
             await cdp.js(HELPERS)
@@ -99,5 +99,5 @@ async def main(a):
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--out', required=True); ap.add_argument('--minutes', type=float, default=10); ap.add_argument('--renderer', default='new'); ap.add_argument('--tier', default='low')
+    ap.add_argument('--out', required=True); ap.add_argument('--minutes', type=float, default=10); ap.add_argument('--tier', default='low')
     asyncio.run(main(ap.parse_args()))
