@@ -13,7 +13,7 @@ import { FOG } from './shaders.js';
 import { revolve, airfoil } from './parts.js'; // (circular, used at build time only)
 import { bubbleInterior } from './bubbleCockpit.js'; // (circular, used at build time only)
 import { tubeOf } from './tubeFast.js';
-import { keeper } from './kept.js';
+import { keeper, copyOf, bytesOf, built } from './kept.js';
 import { clip, cap, thicken, loft, fixNormals } from './shapes.js';
 export { fixNormals };
 import { fighterInterior } from './jetCockpit.js'; // (circular too: build time only)
@@ -380,7 +380,7 @@ export function rocketDetail(g, { len, radius: r }) {
 
 // ---------- landing gear ----------
 // Wheel: tyre with sidewall bead, two-piece rim with hub boss, bolts and (braked wheels) a brake disc.
-function wheelDetailed(r, w, brake) { const k = `${r},${w},${!!brake}`; let g = WHEELS.get(k); if (!g) { g = makeWheel(r, w, brake); WHEELS.set(k, g, bytesOf(g)); } return copyOf(g); }
+const wheelDetailed = (r, w, brake) => built(WHEELS, `${r},${w},${!!brake}`, () => makeWheel(r, w, brake));
 function makeWheel(r, w, brake) {
   const g = new THREE.Group(), b = new Bag(), nb = new Bag();
   const tire = new THREE.TorusGeometry(r * 0.72, r * 0.3, 14, 32); tire.rotateY(Math.PI / 2); tire.scale(w / (r * 0.6), 1, 1);
@@ -507,8 +507,7 @@ export function gearLegDetailed(o) {
 }
 function clearGroup(grp) { for (const c of grp.children.slice()) { grp.remove(c); c.traverse((m) => m.geometry?.dispose()); } }
 // (a leg is asked for again and again: both sides' alike, the hangar's and the flight's; what was made is kept, and copies handed out)
-const LEGS = keeper(6e6), WHEELS = keeper(2e6), copyOf = (o, seen = new Map()) => { const c = o.clone(), L = []; c.traverse((m) => { if (m.isMesh) L.push(m); }); for (const m of L) { const g = m.geometry; if (!seen.has(g)) seen.set(g, g.clone()); m.geometry = seen.get(g); } return c; };
-const bytesOf = (o) => { let n = 0; o.traverse((m) => { if (m.isMesh) for (const a of [m.geometry.index, ...Object.values(m.geometry.attributes)]) n += a?.array.byteLength || 0; }); return n; };
+const LEGS = keeper(6e6), WHEELS = keeper(2e6);
 function buildGearLeg(o, route, ...into) {
   for (const grp of into) clearGroup(grp);
   const key = JSON.stringify([o, route]), was = LEGS.get(key); if (was) { was.forEach((L, i) => L.forEach((c) => into[i].add(copyOf(c)))); return; }
