@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { FullScreenQuad } from '../vendor/addons/postprocessing/Pass.js';
 import { mulberry32 } from './noise.js';
 import { MOON_U, MOON_GLSL } from './moon.js';
+import { skyK } from './paintK.js';
 
 // Planet / atmosphere in km. Coefficients from Bruneton & Hillaire's Earth presets.
 const R0 = 6360, RT = 6460;
@@ -271,11 +272,11 @@ export class Atmosphere {
 
 // Tileable noise texture (R: billowy fbm, G: fine fbm, B: cellular): drives the cirrus layer and the overcast deck.
 let noiseTex = null;
-export function cloudNoiseTexture() {
-  if (noiseTex) return noiseTex;
+export function cloudNoisePixels() {
   const S = 256, rnd = mulberry32(911);
   const grads = (P) => { const g = new Float32Array(P * P * 2); for (let i = 0; i < P * P; i++) { const a = rnd() * Math.PI * 2; g[i * 2] = Math.cos(a); g[i * 2 + 1] = Math.sin(a); } return g; };
-  const oct = [4, 8, 16, 32, 64].map((P) => [P, grads(P)]);
+  const oct = [4, 8, 16, 32, 64].map((P) => [P, grads(P)]), C = 8, pts = Array.from({ length: C * C }, () => [rnd(), rnd()]);
+  const k = skyK(S, oct.map((o) => o[1]), pts, C); if (k) return k; // (compiled; the rest: the same without)
   /* periodic gradient noise, ~[-0.7, 0.7], of the whole picture for one octave: what a column shares (its cell, its place in it, the ease) worked out once */
   const perlin = ([P, g]) => {
     const N = new Float64Array(S * S), i0 = new Int32Array(S), i1 = new Int32Array(S), F = new Float64Array(S), E = new Float64Array(S); for (let x = 0; x < S; x++) { const X = (x / S) * P, i = Math.floor(X), f = X - i; i0[x] = i % P; i1[x] = (i + 1) % P; F[x] = f; E[x] = f * f * f * (f * (f * 6 - 15) + 10); }
@@ -284,7 +285,6 @@ export function cloudNoiseTexture() {
         const a = g[p] * xf + g[p + 1] * yf, b = g[q] * (xf - 1) + g[q + 1] * yf, c = g[r] * xf + g[r + 1] * (yf - 1), d = g[s] * (xf - 1) + g[s + 1] * (yf - 1); N[k] = a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; } }
     return N;
   }, NO = oct.map(perlin), fbm = (k, from, n) => { let s = 0, a = 1, norm = 0; for (let o = from; o < from + n; o++) { s += a * NO[o][k]; norm += a; a *= 0.5; } return s / norm; };
-  const C = 8, pts = Array.from({ length: C * C }, () => [rnd(), rnd()]);
   const cell = (x, y) => { // periodic worley F1
     const X = x * C, Y = y * C, xi = Math.floor(X), yi = Math.floor(Y); let best = 81;
     for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const cx = xi + i, cy = yi + j, p = pts[(((cy % C) + C) % C) * C + (((cx % C) + C) % C)]; const dx = cx + p[0] - X, dy = cy + p[1] - Y, d = dx * dx + dy * dy; if (d < best) best = d; }
@@ -298,7 +298,11 @@ export function cloudNoiseTexture() {
     data[i + 2] = Math.max(0, Math.min(255, (1 - cell(u, v)) * 255));
     data[i + 3] = 255;
   }
-  noiseTex = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
+  return data;
+}
+export function cloudNoiseTexture() {
+  if (noiseTex) return noiseTex;
+  noiseTex = new THREE.DataTexture(cloudNoisePixels(), 256, 256, THREE.RGBAFormat);
   noiseTex.wrapS = noiseTex.wrapT = THREE.RepeatWrapping; noiseTex.magFilter = THREE.LinearFilter; noiseTex.minFilter = THREE.LinearMipmapLinearFilter;
   noiseTex.generateMipmaps = true; noiseTex.needsUpdate = true;
   return noiseTex;

@@ -27,6 +27,7 @@ import { registerLayer, ORDER, BITS } from '../layers.js';
 import { kitFor, groundParams, vals, terrainParams, groundOutputs, groundPick, terrainNeed } from './groundKit.js';
 import { SAMPLER } from '../gfx.js';
 import { ROAD_U } from '../../roadSurface.js';
+import { floatsOf } from '../../threeFast.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -46,7 +47,7 @@ const boxOfArr = (P) => { let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = 
   for (let i = 0; i + 2 < P.length; i += 3) { const x = P[i], y = P[i + 1], z = P[i + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; }
   return [x0, y0, z0, x1, y1, z1]; };
 const aabbOf = (b, pad = 1) => ({ center: [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2], half: [(b[3] - b[0]) / 2 + pad, (b[4] - b[1]) / 2 + pad, (b[5] - b[2]) / 2 + pad] });
-const f32 = (a) => (a.array instanceof Float32Array && !a.isInterleavedBufferAttribute && a.array.length === a.count * a.itemSize ? a.array : Float32Array.from({ length: a.count * a.itemSize }, (_, i) => a.getComponent((i / a.itemSize) | 0, i % a.itemSize)));
+const f32 = (a) => floatsOf(a);
 const idxOf = (g) => { const n = g.attributes.position.count; if (g.index) { const a = g.index.array; return n > 65535 || a instanceof Uint32Array ? (a instanceof Uint32Array ? a : Uint32Array.from(a)) : (a instanceof Uint16Array ? a : Uint16Array.from(a)); } return n > 65535 ? Uint32Array.from({ length: n }, (_, i) => i) : Uint16Array.from({ length: n }, (_, i) => i); };
 /* (the ribbons' vertex layout, street_low.mat / path_low.mat: position, normal -> custom0, uv -> uv0, rinfo -> custom1, rjunc -> custom2) */
 const SLOTS = [['position', 'position', 'f32x3', 3], ['normal', 'custom0', 'f32x3', 3], ['uv', 'uv0', 'f32x2', 2], ['rinfo', 'custom1', 'f32x3', 3], ['rjunc', 'custom2', 'f32x4', 4]];

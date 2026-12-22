@@ -249,4 +249,5 @@ def bake_city(L, H, cb, out, cache, osm):
     p = os.path.join(out, 'city.bin.gz')
     with open(p, 'wb') as f: f.write(gzip.compress(raw, 9, mtime=0))
     nt = sum(t[3] for t in index); nl = sum(t[4] for t in index)
+    # (written whole: then node --import ./tools/test/node/setup.mjs tools/bake/pieces.mjs packs it in pieces for the game)
     print(f'  city.bin.gz {os.path.getsize(p)} bytes ({len(raw)} raw): {len(index)} tiles, {nt} tall, {nl} low, {len(names)} names', flush=True)

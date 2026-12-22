@@ -30,6 +30,7 @@ import { setup as vehSetup, drawVehicle } from './vehicle.js';
 import { envLayout } from './hangar.js';
 import { SLOT } from './frameGlobals.js';
 import { core } from '../mode.js';
+import { floatsOf } from '../../threeFast.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other). The
    tunnel opens from the hangar with no loading screen: the hangar's warm-up warms the tunnel's outputs too (layers.js) */
@@ -210,7 +211,7 @@ registerLayer({
     const [flow, cone] = await Promise.all(['tunnel_flow_low', 'tunnel_cone_low'].map((n) => ctx.material(n)));
     ctx.flowMi = ctx.instance(flow); ctx.coneMi = ctx.instance(cone);
     const cg = T.flow.cones[0].geometry, A = cg.attributes, ix = indexOf(cg);
-    const f = (a, k) => Float32Array.from({ length: a.count * k }, (_, i) => a.getComponent((i / k) | 0, i % k));
+    const f = (a, k) => floatsOf(a, k);
     ctx.coneMesh = ctx.mesh({ vertexCount: A.position.count, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', indices: ix,
       attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }, { slot: 'custom0', type: 'f32x3', buffer: 1, offset: 0, stride: 12 }, { slot: 'uv0', type: 'f32x2', buffer: 2, offset: 0, stride: 8 }],
       buffers: [f(A.position, 3), f(A.normal, 3), f(A.uv, 2)], aabb: boxOf(cg) });

@@ -28,6 +28,7 @@ import { registerLayer, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
 import { kitFor } from './groundKit.js';
 import { PTS } from '../quality.js';
+import { floatsOf } from '../../threeFast.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -43,7 +44,7 @@ const GROW = (n) => Math.max(16, 1 << Math.ceil(Math.log2(n + 1)));
 // ---------- build side to core: a three geometry's arrays in inst_std_low's layout ----------
 // (positions, normals, uvs as they are; the colour attribute FLOAT3 where there is one, else a constant white UBYTE4)
 export function stdLayout(g, nv = g.attributes.position.count) {
-  const A = g.attributes, f32 = (a, k) => (a ? (a.array instanceof Float32Array && a.itemSize === k && !a.isInterleavedBufferAttribute ? a.array.subarray(0, nv * k) : Float32Array.from({ length: nv * k }, (_, i) => a.getComponent((i / k) | 0, i % k))) : new Float32Array(nv * k));
+  const A = g.attributes, f32 = (a, k) => floatsOf(a, k, nv);
   const col = A.color ? f32(A.color, 3) : new Uint8Array(nv * 4).fill(255);
   const attributes = [
     { slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 },

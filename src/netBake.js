@@ -21,6 +21,7 @@
 //   header.extra: road index -> its other values (gate, to, cutEnds, skew, mouthG, approach)
 import * as THREE from 'three';
 import { hashBytes } from './layout/setbacks.js';
+import { idBytes } from './gunzip.js';
 
 export const NET_V = 1; // (bump with any change to the format)
 // what works the network out: its text is part of the key (fetched at load, as the setbacks' code is: layout/setbacks.js)
@@ -45,8 +46,15 @@ const LOC0 = new Map();
 export const locJSON = (loc) => LOC0.get(loc.id) ?? (LOC0.set(loc.id, JSON.stringify({ ...loc, img: undefined })), LOC0.get(loc.id));
 export function netData(roadsZ, hiZ, meta, osm, loc, fineZ = null, structs = null) { /* (structs: the mapped structures, where meta names them: realworld.js) */
   const t = JSON.stringify([meta, osm?.rails, osm?.bridges]) + locJSON(loc) + (structs ? JSON.stringify(structs) : '');
-  return [new Uint8Array(roadsZ), new Uint8Array(hiZ), new TextEncoder().encode(t), ...(fineZ ? [new Uint8Array(fineZ)] : [])].map((b) => hashBytes(b)).join('');
+  return [idBytes(roadsZ), new Uint8Array(hiZ), new TextEncoder().encode(t), ...(fineZ ? [new Uint8Array(fineZ)] : [])].map(hashWide).join('');
 }
+// a hash of bytes, four of hashBytes' side by side (each of every fourth word: megabytes at each load), then of those
+function hashWide(u8) {
+  const n = u8.byteLength >> 4, w = (u8.byteOffset & 3) === 0 ? new Int32Array(u8.buffer, u8.byteOffset, n * 4) : new Int32Array(u8.slice(0, n * 16).buffer), P = 0x01000193; let a = 0x811c9dc5 | 0, b = a ^ 1, c = a ^ 2, d = a ^ 3;
+  for (let i = 0; i < n * 4; i += 4) { a = Math.imul(a ^ w[i], P); b = Math.imul(b ^ w[i + 1], P); c = Math.imul(c ^ w[i + 2], P); d = Math.imul(d ^ w[i + 3], P); a ^= a >>> 15; b ^= b >>> 15; c ^= c >>> 15; d ^= d >>> 15; }
+  return hashBytes(u8.subarray(n * 16), hashBytes32(Int32Array.of(a, b, c, d, u8.byteLength)));
+}
+const hashBytes32 = (A) => parseInt(hashBytes(new Uint8Array(A.buffer)), 16);
 // the bake wanted (with the layout; ?netbake=0 or SKY_NETBAKE=0: worked out at load, for comparisons; the bakes never load it)
 export const netBakeWanted = () => globalThis.SKY_NETBAKE ?? !((typeof process !== 'undefined' && process.env?.SKY_NETBAKE === '0') || (typeof location !== 'undefined' && /[?&]netbake=0\b/.test(location.search || '')));
 

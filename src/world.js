@@ -24,6 +24,7 @@ import { MapTiles } from './maptiles.js';
 import { terrainDetailUniforms } from './terrainTex.js';
 import { REAL_LOCATIONS, realData } from './realworld.js';
 import { groundMapped } from './groundMap.js';
+import { tileK, shoreK, paintDone } from './paintK.js';
 import { SpaceView } from './space.js';
 // From high up (#531 round 2) the near detail isn't drawn: hidden from HIGH_UP, back below HIGH_DOWN (the camera's height, m)
 export const HIGH_UP = 9000, HIGH_DOWN = 8000;
@@ -48,7 +49,7 @@ import { cliffSampler } from './layout/cliff.js';
 import { junctionShapes } from './junctions.js';
 import { layoutWanted } from './layout/format.js';
 import { netHeader, netKey } from './netBake.js';
-import { openNet, colsOf, roadsNear } from './netCols.js';
+import { openNet, roadCells, roadsNear } from './netCols.js';
 import { rawHeight, shoreSnap, workOutNet } from './netWork.js';
 import { Ground, shareable, nearRoadIn } from './ground.js';
 import { heightGrid, bakeNormals, shadowTracer } from './fieldK.js';
@@ -92,6 +93,61 @@ const AIRPORT_FAR = 2500, AIRPORT_FAR_FACE = 8;
 // stand-in error well under a pixel at 720p), the rest of the airport still near
 const PARKED_FAR = 800;
 const SHORE_CHUNK = 12000; // m: the shore water mesh is cut into squares this size (World.buildShoreWater): big, as the whole core's shores are a few draws' worth of triangles, and each square is a draw
+// World.buildShoreWater's points and triangles (kern/paint.cpp makes the same): H the fine grid, (R + 1) squared, st apart from o
+export function shoreJS(H, R, st, o, wl, C) {
+  const W = R + 1;
+  const wetN = new Uint8Array(R * R); // wet corners per cell
+  for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) { const k = j * W + i; wetN[j * R + i] = (H[k] < wl) + (H[k + 1] < wl) + (H[k + W] < wl) + (H[k + W + 1] < wl); }
+  const draw = new Uint8Array(R * R);
+  for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) {
+    const n = wetN[j * R + i]; if (n === 0 || n === 4) continue;
+    for (let b = Math.max(0, j - 1); b <= Math.min(R - 1, j + 1); b++) for (let a = Math.max(0, i - 1); a <= Math.min(R - 1, i + 1); a++) if (wetN[b * R + a]) draw[b * R + a] = 1;
+  }
+  const pos = [], ids = new Map();
+  // vertices are shared by key (grid vertex, or the crossing on a grid edge), so neighbouring cells meet watertight
+  const grid = (g) => { let v = ids.get(g); if (v === undefined) { v = pos.length / 3; ids.set(g, v); pos.push(o + (g % W) * st, wl, o + Math.floor(g / W) * st); } return v; };
+  const cross = (g0, g1) => {
+    const a = Math.min(g0, g1), b = Math.max(g0, g1), key = -1 - (a * 4 + (b - a === 1 ? 0 : b - a === W ? 1 : 2));
+    let v = ids.get(key); if (v !== undefined) return v;
+    const t = (H[a] - wl) / (H[a] - H[b]); v = pos.length / 3; ids.set(key, v);
+    pos.push(o + ((a % W) + ((b % W) - (a % W)) * t) * st, wl, o + (Math.floor(a / W) + (Math.floor(b / W) - Math.floor(a / W)) * t) * st);
+    return v;
+  };
+  const poly = [];
+  let idx = null;
+  const tri = (p, q, r) => { // the part of triangle p,q,r under water, as a fan
+    poly.length = 0;
+    for (const [g, h] of [[p, q], [q, r], [r, p]]) {
+      if (H[g] < wl) poly.push(grid(g));
+      if ((H[g] < wl) !== (H[h] < wl)) poly.push(cross(g, h));
+    }
+    for (let k = 1; k + 1 < poly.length; k++) idx.push(poly[0], poly[k], poly[k + 1]);
+  };
+  const chunks = new Map();
+  for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) {
+    if (!draw[j * R + i]) continue;
+    const key = Math.floor(i / C) + ',' + Math.floor(j / C); idx = chunks.get(key); if (!idx) chunks.set(key, (idx = []));
+    const a = j * W + i, b = a + W, c = b + 1, d = a + 1; // same split as the ground: (a,b,d) + (b,c,d)
+    tri(a, b, d); tri(b, c, d);
+  }
+  const P = new Float32Array(pos), out = [];
+  for (const ix of chunks.values()) if (ix.length) { const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; for (const k of ix) for (let x = 0; x < 3; x++) { const v = P[k * 3 + x]; if (v < box[x]) box[x] = v; if (v > box[x + 3]) box[x + 3] = v; } out.push({ index: new Uint32Array(ix), box }); }
+  return { P, chunks: out };
+}
+// World.tileNoise's pixels (kern/paint.cpp makes the same)
+export function tilePixels(seed, s, octs, tint, base, amp) {
+  const d = new Uint8ClampedArray(s * s * 4), r = mulberry32(seed);
+  const oct = octs.map(([P, a]) => { const L = new Float32Array(P * P); for (let i = 0; i < L.length; i++) L[i] = r(); return { P, a, L }; });
+  const val = (o, x, y) => { const fx = (x / s) * o.P, fy = (y / s) * o.P; const i = Math.floor(fx), j = Math.floor(fy); const u = fx - i, v = fy - j; const P = o.P;
+    const at = (a, b) => o.L[((b % P + P) % P) * P + ((a % P + P) % P)]; const su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v);
+    return (at(i, j) * (1 - su) + at(i + 1, j) * su) * (1 - sv) + (at(i, j + 1) * (1 - su) + at(i + 1, j + 1) * su) * sv; };
+  for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
+    let v = 0; for (const o of oct) v += val(o, x, y) * o.a;
+    const k = base + v * amp + (r() - 0.5) * 24;
+    const i = (y * s + x) * 4; d[i] = k * tint[0]; d[i + 1] = k * tint[1]; d[i + 2] = k * tint[2]; d[i + 3] = 255;
+  }
+  return d;
+}
 // The sea plane's mesh (300 km, centred within 1 km of the camera: World.update snaps it to 2 km): a grid whose cells
 // are 200 m out to 1.2 km, then each 1.35x the last, so a cell is never more than about a third of its distance from
 // the camera. The water's depth lift is worked out per vertex (waterMaterial), and over cells that size its linear
@@ -203,6 +259,7 @@ export class World {
     this.tiles = new TerrainTiles(this); // endless land beyond the detailed core
     this.mapTiles = new MapTiles(this, RUNWAYS, RWY.len); // the HUD minimap, built around the plane as it flies
     this.space = new SpaceView(this); // up high: the planet below, a black sky, a sea of cloud (nothing below 5 km)
+    paintDone(); // (its pictures are painted: their module's memory let go)
     this.flat = new Map(); // trees and other collision entries a flight flattened (flatten), with their first heights
     this.fresh = { deck: this.deck.material.uniforms.off.value.clone(), deck2: this.deck2.material.uniforms.off.value.clone(), cirrus: this.sky.material.uniforms.cirrusOff.value.clone() };
   }
@@ -291,29 +348,18 @@ export class World {
     this.rawFine();
     if (lay) this.layoutNet(); else gradeReal(this, (this.net = this.real.network(this)));
     this.dryLand(); // no-op without a terrain bake (real places)
+    this.net.grids = this.net.cols?.K?.grids(this); /* (compiled: the roads into the grids and the surface below, given up after them) */
     flattenGrid(this, this.net);
-    for (let k = 0; k < H.length; k++) H[k] = this.shoreSnap(H[k]);
     this.road = { samples: this.net.roads[0].pts, width: 9 };
     // road points by 40 m cell for nearRoad: x, z, half width per point, cell by cell (cells over the roads' extent,
     // start: where each cell's points begin in d)
     // (and a real place's railways on the ground (not their bridges or tunnels): nothing grows on a rail bed (flora.js), #358;
     // points every RAIL_STEP m along each, its bed RAIL_BED m either side)
-    const RAIL_STEP = 6, RAIL_BED = 2.5, rails = [];
-    for (const [, br, f, , tun] of this.real?.osm?.rails || []) { if (br || tun || !f || f.length < 4) continue; const pts = [];
-      for (let k = 0; k + 2 < f.length; k += 2) { const ax = f[k], az = f[k + 1], bx = f[k + 2], bz = f[k + 3], m = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / RAIL_STEP)); for (let s = 0; s < m; s++) pts.push({ x: ax + (bx - ax) * s / m, z: az + (bz - az) * s / m }); }
-      pts.push({ x: f[f.length - 2], z: f[f.length - 1] }); rails.push({ pts, width: RAIL_BED * 2 }); }
-    /* (the network's own points straight from its columns, netCols.js) */
-    const NC = colsOf(this.net), RH = [...(this.net.rail ? [this.net.rail] : []), ...rails], C = 40; let np = NC.P; for (const rd of RH) np += rd.pts.length;
-    /* (two passes over the columns: each point's cell, then each point into its cell's place) */
-    const ends = new Float64Array(np - NC.P), ez = new Float64Array(np - NC.P), eh = new Float64Array(np - NC.P); { let q = 0; for (const rd of RH) for (const p of rd.pts) { ends[q] = p.x; ez[q] = p.z; eh[q++] = rd.width / 2; } }
-    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [X, Z] of [[NC.x, NC.z], [ends, ez]]) for (let i = 0; i < X.length; i++) { const x = X[i], z = Z[i]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
-    const i0 = Math.floor(x0 / C), j0 = Math.floor(z0 / C), nI = np ? Math.floor(x1 / C) - i0 + 1 : 0, nJ = np ? Math.floor(z1 / C) - j0 + 1 : 0, start = new Int32Array(nI * nJ + 1), d = new Float64Array(np * 3), cell = new Int32Array(np); let q = 0;
-    for (const [X, Z] of [[NC.x, NC.z], [ends, ez]]) for (let i = 0; i < X.length; i++) start[(cell[q++] = (Math.floor(Z[i] / C) - j0) * nI + Math.floor(X[i] / C) - i0) + 1]++;
-    for (let c = 0; c < nI * nJ; c++) start[c + 1] += start[c];
-    const at = start.slice(0, nI * nJ); q = 0;
-    for (let k = 0; k < NC.R; k++) { const hw = this.net.roads[k].width / 2; for (let i = NC.start[k], e = NC.start[k + 1]; i < e; i++) { const o = at[cell[q++]]++ * 3; d[o] = NC.x[i]; d[o + 1] = NC.z[i]; d[o + 2] = hw; } }
-    for (let i = 0; i < ends.length; i++) { const o = at[cell[q++]]++ * 3; d[o] = ends[i]; d[o + 1] = ez[i]; d[o + 2] = eh[i]; }
-    this.roadHash = { C, i0, j0, nI, nJ, start, d }; // (was a Map of an array per point: ~100 MB in New York, and a string key per cell looked up)
+    const RAIL_STEP = 6, RAIL_BED = 2.5, rx = [], rz = [], rh = [], add = (x, z, h) => { rx.push(x); rz.push(z); rh.push(h); }; if (this.net.rail) for (const p of this.net.rail.pts) add(p.x, p.z, this.net.rail.width / 2);
+    for (const [, br, f, , tun] of this.real?.osm?.rails || []) { if (br || tun || !f || f.length < 4) continue;
+      for (let k = 0; k + 2 < f.length; k += 2) { const ax = f[k], az = f[k + 1], bx = f[k + 2], bz = f[k + 3], m = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / RAIL_STEP)); for (let s = 0; s < m; s++) add(ax + (bx - ax) * s / m, az + (bz - az) * s / m, RAIL_BED); }
+      add(f[f.length - 2], f[f.length - 1], RAIL_BED); }
+    this.roadHash = roadCells(this.net, Float64Array.from(rx), Float64Array.from(rz), Float64Array.from(rh));
     this.bakeTerrain();
     const sst = S / (this.shadowR - 1), maps = { detailU: this.detailU, albedo: this.albedoTex, normal: this.normalTex, shadow: this.shadowTex, orig: new THREE.Vector2(-half - this.hStep / 2, -half - this.hStep / 2), span: S + this.hStep, sOrig: new THREE.Vector2(-half - sst / 2, -half - sst / 2), sSpan: S + sst, city: this.cityD ? this.coverTex() : null };
     const mat = terrainMaterial(maps);
@@ -341,8 +387,8 @@ export class World {
     this.net = { roads: B.roads, cols: B.cols, towns: [], fields: [], rail: null, areas: areas || this.real.plazaList(this) };
     // (no shape for a junction the baked layout draws, its chunks round it all baked: today's junctions are seen there only
     // from past the layout's reach, as a far road tile's, and driven only before its chunk arrives; 1.3 s of New York's load, #371)
-    const far = this.layout ? (x, z) => !this.layoutAround(x, z, 120) : null;
-    this.net.junctions = junctionShapes(roadsNear(this.net, far), city, this.layout ? (J) => !this.layoutAround(J.x, J.z, 40) : null, far); // (nodes left out of the plan with a wider margin: a cluster (~30 m) the shapes keep has all of its nodes)
+    const far = this.layout ? (x, z) => !this.layoutAround(x, z, 120) : null, K = B.cols.K; if (K && this.layout) K.layout(this.layBaked || this.layGrid());
+    this.net.junctions = K?.junctions(city) || junctionShapes(roadsNear(this.net, far), city, this.layout ? (J) => !this.layoutAround(J.x, J.z, 40) : null, far); // (nodes left out of the plan with a wider margin: a cluster (~30 m) the shapes keep has all of its nodes)
   }
   // everything left till after the start done now (World.later's jobs, today's road tiles in reach): tests that measure
   // a settled World (restart.js memory, the crash's shaders), as the game is a few seconds into a flight
@@ -406,16 +452,15 @@ export class World {
     if (this.hR0 !== R) this.rawFine();
     const Hh = this.Hh0; this.Hh0 = null;
     flattenHi(this, this.net, Hh, R);
-    for (let k = 0; k < Hh.length; k++) Hh[k] = this.shoreSnap(Hh[k]);
     this.Hh = Hh; this.hR = R; this.hStep = st;
     Object.assign(this.ground, { Hh, hR: R, hStep: st });
     this.cityD = cityGround(this, this.net, Hh, R, this.stuntPlan ? (x, z) => padsHeight(this.stuntPlan.pads, x, z, 1e4) !== 1e4 : null); // a city's open ground at its pavements' level (cityAt)
-    this.roadSurf = roadSurface(this, this.net); // from here on sampleGrid/groundAt stand on the roads and bridges
+    this.roadSurf = roadSurface(this, this.net); this.net.grids = null; // from here on sampleGrid/groundAt stand on the roads and bridges
     this.ground.cityD = this.cityD; this.ground.lsize = this.layout?.size || 0; this.ground.setRoads(this.roadSurf);
     this.plazaAt = this.net.areas?.length ? plazaIndex(this.net.areas) : null; // the plazas (pedestrian areas, squares): paved ground (groundAt)
     // tunnels' walls: a thin box along each side of every stretch of tube, for what drives in them (tunnelWalls)
     this.tunnelCells = new Map();
-    for (const rd of this.net.roads) if (rd.tube) { const P = rd.pts, hw = rd.width / 2 + 1.5; for (let i = 0; i + 1 < P.length; i++) { if (!(rd.tube[i] && rd.tube[i + 1])) continue;
+    const TA = this.net.cols?.any; for (const rd of this.net.roads) if ((!TA || TA[rd._k] & 4) && rd.tube) { const P = rd.pts, hw = rd.width / 2 + 1.5; for (let i = 0; i + 1 < P.length; i++) { if (!(rd.tube[i] && rd.tube[i + 1])) continue;
       const a = P[i], b = P[i + 1], dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L, y0 = Math.min(a.y, b.y) - 1.5, y1 = Math.max(a.y, b.y) + 6.5;
       (this.tubeSegs ??= []).push([a.x, a.y, a.z, b.x, b.y, b.z, rd.width / 2 + 1.6]);
       for (const sd of [-1, 1]) { const cx = (a.x + b.x) / 2 - uz * hw * sd, cz = (a.z + b.z) / 2 + ux * hw * sd, box = { x: cx, z: cz, ux, uz, hl: L / 2 + 0.6, hw: 0.4, y0, y1, e: {} }, k = Math.floor(cx / 50) + ',' + Math.floor(cz / 50); let c = this.tunnelCells.get(k); if (!c) this.tunnelCells.set(k, (c = [])); c.push(box); } } }
@@ -524,23 +569,14 @@ export class World {
     for (const m of [this.terrainMat, this.patchMat]) if (m) m.userData.U.shadowOn.value = lit ? 0 : 1 - d * 0.8;
     for (const m of [this.detailMat, this.layout?.mats?.ground, this.layout?.mats?.skirt]) if (m?.userData.U) m.userData.U.shadowOn.value = lit ? 0 : 1;
   }
-  detailTexture() { return this.tileNoise(99, [[8, 0.45], [16, 0.25], [32, 0.15], [64, 0.1], [128, 0.05]], [1, 1.01, 0.96], 1, 150, 120, true); }
-  // (keep: the picture made once a session, each caller's texture its own)
-  tileNoise(seed, octs, tint, stretch, base, amp, keep = false) {
-    const s = 256, tex = (c) => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; }; if (keep && NOISE_MAP) return tex(NOISE_MAP);
+  detailTexture() { return this.tileNoise(99, [[8, 0.45], [16, 0.25], [32, 0.15], [64, 0.1], [128, 0.05]], [1, 1.01, 0.96], 150, 120); }
+  // (the picture made once a session, each caller's texture its own)
+  tileNoise(seed, octs, tint, base, amp) {
+    const s = 256, tex = (c) => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; }; if (NOISE_MAP) return tex(NOISE_MAP);
     const c = document.createElement('canvas'); c.width = c.height = s;
-    const g = c.getContext('2d'), img = g.createImageData(s, s), r = mulberry32(seed);
-    const oct = octs.map(([P, a]) => { const L = new Float32Array(P * P); for (let i = 0; i < L.length; i++) L[i] = r(); return { P, a, L }; });
-    const val = (o, x, y) => { const fx = (x / s) * o.P, fy = (y / s) * o.P; const i = Math.floor(fx), j = Math.floor(fy); const u = fx - i, v = fy - j; const P = o.P;
-      const at = (a, b) => o.L[((b % P + P) % P) * P + ((a % P + P) % P)]; const su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v);
-      return (at(i, j) * (1 - su) + at(i + 1, j) * su) * (1 - sv) + (at(i, j + 1) * (1 - su) + at(i + 1, j + 1) * su) * sv; };
-    for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
-      let v = 0; for (const o of oct) v += val(o, x, stretch > 1 ? (y / stretch) % s : y) * o.a;
-      if (stretch > 1) v = v * 0.7 + Math.abs(Math.sin(y / s * Math.PI * 2 * 12 + v * 6)) * 0.3; // strata/cracks for rock
-      const k = base + v * amp + (r() - 0.5) * 24;
-      const i = (y * s + x) * 4; img.data[i] = k * tint[0]; img.data[i + 1] = k * tint[1]; img.data[i + 2] = k * tint[2]; img.data[i + 3] = 255;
-    }
-    g.putImageData(img, 0, 0); if (keep) NOISE_MAP = c;
+    const g = c.getContext('2d'), img = g.createImageData(s, s);
+    img.data.set(tileK(seed, s, octs, tint, base, amp) || tilePixels(seed, s, octs, tint, base, amp));
+    g.putImageData(img, 0, 0); NOISE_MAP = c;
     return tex(c);
   }
   // Ground colour rules shared by the baked core terrain and the streamed outer tiles.
@@ -778,49 +814,12 @@ export class World {
   // physics), so water and land meet exactly, with no per-pixel test and antialiased like any other edge. A ring of
   // fully wet cells around those overlaps the plane, which draws only fully wet cells in the core (no cracks between).
   buildShoreWater(mat) {
-    const R = this.hR, W = R + 1, H = this.Hh, wl = this.waterLevel, st = this.hStep, o = -this.half;
-    const wetN = new Uint8Array(R * R); // wet corners per cell
-    for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) { const k = j * W + i; wetN[j * R + i] = (H[k] < wl) + (H[k + 1] < wl) + (H[k + W] < wl) + (H[k + W + 1] < wl); }
-    const draw = new Uint8Array(R * R);
-    for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) {
-      const n = wetN[j * R + i]; if (n === 0 || n === 4) continue;
-      for (let b = Math.max(0, j - 1); b <= Math.min(R - 1, j + 1); b++) for (let a = Math.max(0, i - 1); a <= Math.min(R - 1, i + 1); a++) if (wetN[b * R + a]) draw[b * R + a] = 1;
-    }
-    const pos = [], ids = new Map();
-    // vertices are shared by key (grid vertex, or the crossing on a grid edge), so neighbouring cells meet watertight
-    const grid = (g) => { let v = ids.get(g); if (v === undefined) { v = pos.length / 3; ids.set(g, v); pos.push(o + (g % W) * st, wl, o + Math.floor(g / W) * st); } return v; };
-    const cross = (g0, g1) => {
-      const a = Math.min(g0, g1), b = Math.max(g0, g1), key = -1 - (a * 4 + (b - a === 1 ? 0 : b - a === W ? 1 : 2));
-      let v = ids.get(key); if (v !== undefined) return v;
-      const t = (H[a] - wl) / (H[a] - H[b]); v = pos.length / 3; ids.set(key, v);
-      pos.push(o + ((a % W) + ((b % W) - (a % W)) * t) * st, wl, o + (Math.floor(a / W) + (Math.floor(b / W) - Math.floor(a / W)) * t) * st);
-      return v;
-    };
-    const poly = [];
-    let idx = null;
-    const tri = (p, q, r) => { // the part of triangle p,q,r under water, as a fan
-      poly.length = 0;
-      for (const [g, h] of [[p, q], [q, r], [r, p]]) {
-        if (H[g] < wl) poly.push(grid(g));
-        if ((H[g] < wl) !== (H[h] < wl)) poly.push(cross(g, h));
-      }
-      for (let k = 1; k + 1 < poly.length; k++) idx.push(poly[0], poly[k], poly[k + 1]);
-    };
-    // in SHORE_CHUNK squares (one draw each, culled off screen: the whole core's shores are ~70k triangles), sharing
-    // one vertex buffer
-    const C = Math.max(1, Math.round(SHORE_CHUNK / st)), chunks = new Map();
-    for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) {
-      if (!draw[j * R + i]) continue;
-      const key = Math.floor(i / C) + ',' + Math.floor(j / C); idx = chunks.get(key); if (!idx) chunks.set(key, (idx = []));
-      const a = j * W + i, b = a + W, c = b + 1, d = a + 1; // same split as the ground: (a,b,d) + (b,c,d)
-      tri(a, b, d); tri(b, c, d);
-    }
-    const group = new THREE.Group(), P = new THREE.Float32BufferAttribute(pos, 3), box = new THREE.Box3(), v = new THREE.Vector3();
-    for (const ix of chunks.values()) {
-      if (!ix.length) continue;
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', P); g.setIndex(ix);
-      box.makeEmpty(); for (const k of ix) box.expandByPoint(v.fromBufferAttribute(P, k));
-      g.boundingBox = box.clone(); g.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+    const R = this.hR, H = this.Hh, wl = this.waterLevel, st = this.hStep, o = -this.half;
+    const C = Math.max(1, Math.round(SHORE_CHUNK / st)); // in SHORE_CHUNK squares (one draw each, culled off screen: the whole core's shores are ~70k triangles), sharing one vertex buffer
+    const S = shoreK(H, R, st, o, wl, C) || shoreJS(H, R, st, o, wl, C), group = new THREE.Group(), P = new THREE.BufferAttribute(S.P, 3);
+    for (const { index, box: [x0, y0, z0, x1, y1, z1] } of S.chunks) {
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', P); g.setIndex(new THREE.BufferAttribute(P.count > 65535 ? index : Uint16Array.from(index), 1));
+      g.boundingBox = new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1)); g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere());
       group.add(new THREE.Mesh(g, mat));
     }
     return group;

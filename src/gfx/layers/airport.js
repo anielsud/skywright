@@ -18,6 +18,7 @@ import * as THREE from 'three';
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { kitFor } from './groundKit.js';
 import { stdLayout, stdParams, whiteOf, indexOf, boxOf, Inst, lampParams } from './traffic.js';
+import { floatsOf } from '../../threeFast.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -73,7 +74,7 @@ registerLayer({
    bridges' lights (landmarkBridges.js). ctx.kit: the layer's */
 export function pointsItem(ctx, mat, o, dim = false) {
   const A = o.geometry.attributes, n = A.position.count, ix = n > 65535 ? Uint32Array.from({ length: n }, (_, i) => i) : Uint16Array.from({ length: n }, (_, i) => i);
-  const f3 = (a) => (a.array instanceof Float32Array && a.itemSize === 3 ? a.array : Float32Array.from({ length: n * 3 }, (_, i) => a.getComponent((i / 3) | 0, i % 3)));
+  const f3 = (a) => floatsOf(a, 3, n);
   const mesh = ctx.mesh({ vertexCount: n, indexCount: n, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', primitive: 'points', indices: ix,
     attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, offset: 0, stride: 12 }, { slot: 'custom0', type: 'f32x3', buffer: 1, offset: 0, stride: 12 }],
     buffers: [f3(A.position), f3(A.color)] });

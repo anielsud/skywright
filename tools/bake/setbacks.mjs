@@ -24,6 +24,7 @@ import { latticeOf } from '../../src/layout/mesh.js';
 import { groundBytes } from '../../src/layout/format.js';
 import { overlayKey, hashBytes, SETBACK_CODE, buildingLines, encodeSetbacks } from '../../src/layout/setbacks.js';
 import { onWorkers, workers } from './pool.mjs';
+import { idBytes } from '../../src/gunzip.js';
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) { // (run as a script; all.mjs calls bakeSetbacks with the layout bake's World)
   globalThis.SKY_LAYOUT = true; globalThis.SKY_SETBACKS = false; globalThis.SKY_LAYOUT_LAZY = false; // (the World with its layout, its ground today's as before (node/world.mjs lazyLayout); no overlay read while baking one)
@@ -85,4 +86,4 @@ export async function bakeSetbacks(id, W, answered = new Map()) {
   return { id, kb: gz.length / 1024, ...st, s: { ground: (tg - tw) / 1000, lines: (tl2 - tg) / 1000, buildings: (performance.now() - tl2) / 1000, all: (performance.now() - t0) / 1000 } };
 }
 // the key an overlay baked now gets (layout/setbacks.js overlayKey: the layout's, city.bin.gz's bytes', the setback code's)
-export function bakedKey(id, index = JSON.parse(readFileSync(`assets/real/${id}/layout/index.json`, 'utf8'))) { return overlayKey(index, hashBytes(new Uint8Array(readFileSync(`assets/real/${id}/city.bin.gz`))), SETBACK_CODE.map((f) => readFileSync(f, 'utf8'))); }
+export function bakedKey(id, index = JSON.parse(readFileSync(`assets/real/${id}/layout/index.json`, 'utf8'))) { return overlayKey(index, hashBytes(idBytes(readFileSync(`assets/real/${id}/city.bin.gz`))), SETBACK_CODE.map((f) => readFileSync(f, 'utf8'))); }

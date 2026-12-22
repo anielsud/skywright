@@ -14,6 +14,7 @@
 // camera (street signs, gantries). No brands: every name and picture here is invented.
 import * as THREE from 'three';
 import { KIND } from './layout/format.js';
+import { gunzipped } from './gunzip.js';
 
 const AW = 2048, AH = 3072; // (#600: 2048 tall until the billboards' 28 more designs; 3072 x 2048 RGBA, mipmapped: 32 MB)
 const hash = (a, b) => { let h = (a * 374761393 + b * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
@@ -352,8 +353,7 @@ export class Signs {
   async load(id) {
     try {
       const r = await fetch(`assets/real/${id}/signs.json.gz`); if (!r.ok) return;
-      const s = new Blob([await r.arrayBuffer()]).stream().pipeThrough(new DecompressionStream('gzip'));
-      const D = JSON.parse(await new Response(s).text()); this.D = D;
+      const D = JSON.parse(new TextDecoder().decode(await gunzipped(r))); this.D = D;
       // (by cell: posts, stops, gantries' offsets)
       const by = (this.by = new Map()), put = (k, x, z, i) => { const key = Math.floor(x / 10 / CELL) + ',' + Math.floor(z / 10 / CELL); let c = by.get(key); if (!c) by.set(key, (c = { p: [], s: [], g: [] })); c[k].push(i); };
       for (let i = 0; i < D.posts.length; i += 10) put('p', D.posts[i], D.posts[i + 1], i);

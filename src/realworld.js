@@ -20,7 +20,11 @@ import { decodeRoadnet, way, plazas, MINOR, MINOR_KINDS } from './roadnet.js';
 import { NET_CODE, netData, netBakeWanted } from './netBake.js';
 import { decodeFine, fineAt } from './fineGround.js';
 import { layoutWanted, indexChunks } from './layout/format.js';
-import { overlayKey, hashBytes, SETBACK_CODE, decodeSetbacks, setbacksHeader } from './layout/setbacks.js';
+import { overlayKey, hashBytes, SETBACK_CODE, setbacksHeader } from './layout/setbacks.js';
+import { openSetbacks } from './setbackTapes.js';
+import { placeHeights } from './netK.js';
+import { rawHeights } from './fieldK.js';
+import { gunzip, idBytes, openWords, Pieces } from './gunzip.js';
 
 const BASE = 'assets/real/';
 const GAIN = 1.35, DESHADE = 0.3; // imagery brightness (linear, loc.satGain overrides) and how much of its baked-in shading to remove (shaders.js)
@@ -150,24 +154,12 @@ export function toLocal(meta, lat, lon) {
   const E = (lon - meta.lon0) * d * R * Math.cos(meta.lat0 * d), N = (lat - meta.lat0) * d * R;
   return [E * Math.cos(th) - N * Math.sin(th), -(E * Math.sin(th) + N * Math.cos(th))];
 }
-async function gunzip(buf) {
-  const s = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
-  return new Uint8Array(await new Response(s).arrayBuffer());
-}
 // uint16 per sample, (h + 200) * 8, delta-coded along each row
-function decodeHeights(bytes, n) {
-  const u = new Uint16Array(bytes.buffer, bytes.byteOffset, n * n), H = new Float32Array(n * n);
+// (sea: { sp, wl }, the coarse square's: its flat sea carved too, carveFlatSea. In compiled code where there is any: netK.js, the same bits)
+function decodeHeights(bytes, n, sea = null) {
+  const u = new Uint16Array(bytes.buffer, bytes.byteOffset, n * n), K = placeHeights(u, n, sea && { ...sea, ...SEA }); if (K) return K[0]; const H = new Float32Array(n * n);
   for (let j = 0; j < n; j++) { let acc = 0; for (let i = 0, k = j * n; i < n; i++, k++) { acc = (acc + u[k]) & 0xffff; H[k] = acc / 8 - 200; } }
-  return H;
-}
-// city.bin (tools/realworld/city.py): 'SKC1', uint32 header length, JSON header, int16 words (the building records)
-function decodeCity(bytes) {
-  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (String.fromCharCode(...bytes.subarray(0, 4)) !== 'SKC1') throw new Error('city.bin: bad header');
-  const hl = dv.getUint32(4, true), hdr = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + hl)));
-  const o = bytes.byteOffset + 8 + hl, n = (bytes.byteLength - 8 - hl) >> 1;
-  const buf = o % 2 ? bytes.slice(8 + hl).buffer : bytes.buffer, off = o % 2 ? 0 : o;
-  return { hdr, S: new Int16Array(buf, off, n), U: new Uint16Array(buf, off, n) };
+  if (sea) carveFlatSea({ n, H, sp: sea.sp }, sea.wl); return H;
 }
 async function get(url, kind) {
   const r = await fetch(url);
@@ -176,8 +168,15 @@ async function get(url, kind) {
 }
 function pixels(bmp, size) {
   const c = document.createElement('canvas'); c.width = c.height = size;
-  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(bmp, 0, 0, size, size);
+  const g = c.getContext('2d', { willReadFrequently: true, alpha: false }); g.drawImage(bmp, 0, 0, size, size); // (photos: nothing in them see-through, and read back twice as fast said so)
   return g.getImageData(0, 0, size, size).data;
+}
+// an opaque grey picture's values (n x n), read a strip at a time (the whole of it as colours is 64 MB)
+function greys(bmp, n) {
+  const H = 128, c = document.createElement('canvas'), out = new Uint8Array(n * n); c.width = n; c.height = Math.min(H, n);
+  const g = c.getContext('2d', { willReadFrequently: true, alpha: false });
+  for (let y = 0, k = 0; y < n; y += H) { const h = Math.min(H, n - y); g.drawImage(bmp, 0, -y); const d = new Uint32Array(g.getImageData(0, 0, n, h).data.buffer); for (let i = 0; i < d.length; i++) out[k++] = d[i]; }
+  return out;
 }
 
 // the baked layout's chunk files within PRE_D of (x, z), fetched and unzipped: file -> bytes (layout/runtime.js Layout:
@@ -215,7 +214,7 @@ export async function loadReal(loc, quality = 'high', onProgress, startAt = null
     createImageBitmap(farB, texSize < 4096 ? fit : {}), createImageBitmap(coverB, opt),
   ]);
   const fineZ = meta.fine ? await get(dir + meta.fine) : null; // (the measured ground's fine residuals, #603: fineGround.js; only with the place's switch on)
-  const D = new RealData(loc, meta, decodeHeights(await gunzip(hiZ), meta.hi.n), decodeHeights(await gunzip(farZ), meta.far.n), hiBmp, farBmp, coverBmp, osm);
+  const D = new RealData(loc, meta, decodeHeights(await gunzip(hiZ), meta.hi.n), decodeHeights(await gunzip(farZ), meta.far.n, { sp: meta.far.size / (meta.far.n - 1), wl: meta.water ?? loc.water }), hiBmp, farBmp, coverBmp, osm);
   if (fineZ) D.fine = decodeFine(await gunzip(fineZ), D.hi);
   const structs = meta.structures ? await get(dir + meta.structures, 'json') : null; // (the mapped structures: what OSM tags each tunnel, #603 step 4: tools/roads/structures.py; only with the switch on)
   if (structs) D.structures = structs;
@@ -224,15 +223,15 @@ export async function loadReal(loc, quality = 'high', onProgress, startAt = null
   // cache). Ground built before a tile arrives samples a coarser level or the edge means, and is rebuilt when it does
   // (geostream.js miss/rects -> World.invalidateArea; World's attach starts that bookkeeping afresh). Never fails.
   D.stream.prime();
-  { const b = await gunzip(roadsZ); D.roadnet = decodeRoadnet(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); } // every road, with its junctions (roadnet.js)
+  { const P = Pieces.of(roadsZ); D.roadnet = P ? decodeRoadnet(P.out.buffer, (a, b) => P.need(a, b)) : decodeRoadnet((await gunzip(roadsZ)).buffer); } // every road, with its junctions (roadnet.js; opened by network() and roadList(): with the network baked only its plazas are wanted)
   // the World's network, baked (netBake.js): its bytes, and what its key is made from (the World checks it: World.buildTerrain)
   if (netLay) { const code = await netCode; D.net = { data: netData(roadsZ, hiZ, meta, osm, loc, fineZ, structs), code: code && !code.includes(null) ? code : null, bytes: null };
     if (netZ) try { const z = await netZ; if (z) D.net.bytes = await gunzip(z); } catch (e) { console.warn('[net]', e); } }
-  if (cityZ) D.city = decodeCity(await gunzip(cityZ));
+  if (cityZ) D.city = await openWords(cityZ, 'SKC1'); // (tools/realworld/city.py: its header, then the building records; each tile's opened when it's first wanted)
   // the baked road layout's chunks (#294; on unless ?layout=0: format.js layoutWanted): their bytes, decoded by the World
   { const ix = layIx && (await layIx); if (ix) D.layout = { index: ix, dir: dir + 'layout/', pre: (await layPre) || new Map() }; } // (none baked here: null; the chunks themselves stream in: layout/runtime.js, the start's already here)
   // the baked setbacks (#294): only if they were baked against this layout (else realCity.js works them out as before)
-  if (sbZ && D.layout) try { const z = await sbZ; if (z) { const b = await gunzip(z); const code = await sbCode, key = code && !code.includes(null) && cityZ ? overlayKey(D.layout.index, hashBytes(new Uint8Array(cityZ)), code) : null; if (key && setbacksHeader(b).key === key) D.setbacks = decodeSetbacks(b); else console.warn('[setbacks] baked against another layout, city.bin or setback code: worked out at load'); } } catch (e) { console.warn('[setbacks]', e); }
+  if (sbZ && D.layout) try { const z = await sbZ; if (z) { const b = await gunzip(z); const code = await sbCode, key = code && !code.includes(null) && cityZ ? overlayKey(D.layout.index, hashBytes(idBytes(cityZ)), code) : null; if (key && setbacksHeader(b).key === key) D.setbacks = openSetbacks(b); else console.warn('[setbacks] baked against another layout, city.bin or setback code: worked out at load'); } } catch (e) { console.warn('[setbacks]', e); }
   if (statueB) try { D.statue = (await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(statueB, '')).scene; } catch (e) { console.warn('[landmarks] statue model', e); }
   D.key = key;
   cache.get(id)?.dispose();
@@ -252,6 +251,8 @@ export function realData(loc) { return cache.get(loc.id) || null; }
 // Here it gets a sea floor the way the bake does the detailed square's: big flat runs at the water level (small ones
 // are low ground: left alone) sink under it, deeper further from the nearest dry sample (chamfer distance, 2 passes).
 // Exported for any other grid of real heights (streamed ones past the squares have the same flat sea).
+// (its text is a worker's source too, geostream.js; SEA: its own numbers, for the compiled one)
+const SEA = { k: 0.05, dmax: 25, minRun: 64 };
 export function carveFlatSea(G, wl, k = 0.05, dmax = 25, minRun = 64) {
   const n = G.n, H = G.H, N = n * n, flat = new Uint8Array(N); // 1: at the water level; then 2: in a big run (sea), 3: being filled, 4: in a small run
   let any = false;
@@ -294,15 +295,12 @@ class RealData {
     this.loc = loc; this.meta = meta; this.osm = osm;
     this.gain = loc.satGain ?? GAIN; this.gainS = Math.pow(this.gain, 1 / 2.2); // (per place: aerial photos come brighter than Sentinel-2)
     this.hi = { ...meta.hi, H: hiH, sp: meta.hi.size / (meta.hi.n - 1) };
-    this.far = { ...meta.far, H: farH, sp: meta.far.size / (meta.far.n - 1) };
-    carveFlatSea(this.far, meta.water ?? loc.water); // (the open sea off New York is flat at 0 m in this square: see carveFlatSea)
+    this.far = { ...meta.far, H: farH, /* (its flat sea carved: the open sea off New York is flat at 0 m in this square, see carveFlatSea) */ sp: meta.far.size / (meta.far.n - 1) };
     this.hiBmp = hiBmp; this.farBmp = farBmp;
     // CPU copies of the imagery for vertex colours (far terrain, grass tint, roofs): 2048 px is plenty
     this.hiPx = { ...meta.hi, n: 2048, d: pixels(hiBmp, 2048) };
     this.farPx = { ...meta.far, n: Math.min(2048, farBmp.width), d: pixels(farBmp, Math.min(2048, farBmp.width)) };
-    const cn = coverBmp.width, cd = pixels(coverBmp, cn), cover = new Uint8Array(cn * cn);
-    for (let k = 0; k < cover.length; k++) cover[k] = cd[k * 4];
-    this.cover = { ...meta.hi, n: cn, d: cover }; // (meta's n is the height grid's)
+    this.cover = { ...meta.hi, n: coverBmp.width, d: greys(coverBmp, coverBmp.width) }; // (meta's n is the height grid's)
     coverBmp.close?.();
     this.edge = 1500; // blend from the detailed heights to the coarse ones over the last 1.5 km of the detailed square
     this.buildRivers(osm.rivers || []);
@@ -484,7 +482,7 @@ class RealData {
   // Tunnels too (rd.tunnel: graded under the ground, roads.js; drawn as tubes). No fields, no rail line.
   network(w) {
     const MINOR_STEP = Math.max(12, (this.loc.roads || {}).step || 8);
-    const lim = w.half + 300, roads = [], kinds = ['highway', 'main', 'main', 'street'], R = this.roadnet;
+    const lim = w.half + 300, roads = [], kinds = ['highway', 'main', 'main', 'street'], R = this.roadnet; R.all();
     const spans = (this.osm.bridges || []).map((b) => ({ ax: b.a[0], az: b.a[1], dx: b.b[0] - b.a[0], dz: b.b[1] - b.a[1] }));
     const step = (this.loc.roads || {}).step || 8;
     const ok = (x, z) => Math.abs(x) < lim && Math.abs(z) < lim && !inAirport(x, z, KEEP_M) && !inStuntCut(w.stuntPlan, x, z); // (inside the core, off the game's airport, not across a stunt site)
@@ -557,21 +555,21 @@ class RealData {
   }
   // the plazas (roadnet.js plazas) inside the core, off the airport and the stunt sites: [{ cls, surf, ring, bb }]
   plazaList(w) {
-    const lim = w.half - 50, out = [];
+    const lim = w.half - 50, some = [], P = [];
     for (const A of plazas(this.roadnet)) {
       const r = A.ring; let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
       for (let i = 0; i < r.length; i += 2) { x0 = Math.min(x0, r[i]); x1 = Math.max(x1, r[i]); z0 = Math.min(z0, r[i + 1]); z1 = Math.max(z1, r[i + 1]); }
       if (x0 < -lim || z0 < -lim || x1 > lim || z1 > lim || KEEP_PARTS.some(([a0, a1, b0, b1]) => x1 > a0 - KEEP_M && x0 < a1 + KEEP_M && z1 > b0 - KEEP_M && z0 < b1 + KEEP_M)) continue;
       const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2; if (inStuntCut(w.stuntPlan, cx, cz)) continue;
-      let wet = w.rawHeight(cx, cz) < w.waterLevel + 0.6; for (let i = 0; i < r.length && !wet; i += 2) wet = w.rawHeight(r[i], r[i + 1]) < w.waterLevel + 0.6; if (wet) continue; // (a quay or a pier's square, out over the water: the water there, not paving)
-      out.push({ ...A, bb: [x0, z0, x1, z1] });
+      some.push([{ ...A, bb: [x0, z0, x1, z1] }, P.length / 2]); P.push(cx, cz); for (const v of r) P.push(v);
     }
-    return out;
+    const H = rawHeights(w, P), wl = w.waterLevel + 0.6; /* (every one's ground in one call: fieldK.js) */
+    return some.filter(([A, a]) => { for (let i = a, e = a + 1 + A.ring.length / 2; i < e; i++) if (H[i] < wl) return false; return true; }).map(([A]) => A); // (a quay or a pier's square, out over the water: the water there, not paving)
   }
   // the mapped roads as plain lists (landStart: where 'On the road' starts): [{ cls, width, bridge, baked, pts: [[x, z]] }],
   // and the road tunnels' centre lines ([[x, z]] each)
   roadList() {
-    const R = this.roadnet, out = [], tunnels = [];
+    const R = this.roadnet, out = [], tunnels = []; R.all();
     for (let k = 0; k < R.ways; k++) {
       const W = way(R, k), pts = []; for (let i = 0; i < W.n; i++) pts.push([R.x[W.s + i], R.z[W.s + i]]);
       if (W.tunnel) tunnels.push({ pts, width: W.width }); else out.push({ cls: W.cls, width: W.width, bridge: W.bridge, baked: !!W.ys, pts });

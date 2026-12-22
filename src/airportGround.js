@@ -71,9 +71,9 @@ export function infieldPaint(W, x, z, c) {
 // 12 m wide along the runways. bmp: the imagery bitmap, r: its square ({ x0, z0, size }), gain: the imagery's colour
 // gain (sRGB). Returns a canvas, or null where there is no canvas to draw on (Node tests).
 export function paintInfieldImagery(W, bmp, r, gain) {
-  const w = bmp?.width, h = bmp?.height, cv = typeof document !== 'undefined' && w ? document.createElement('canvas') : null, g = cv?.getContext?.('2d');
+  const w = bmp?.width, h = bmp?.height, own = !!bmp?.getContext, cv = own ? bmp : typeof document !== 'undefined' && w ? document.createElement('canvas') : null, g = cv?.getContext?.('2d'); // (own: a canvas already, the layout's map painted on it (groundMap.js): this over it, no second one)
   if (!g?.drawImage) return null;
-  cv.width = w; cv.height = h; g.drawImage(bmp, 0, 0);
+  if (!own) { cv.width = w; cv.height = h; g.drawImage(bmp, 0, 0); }
   const t = W.infieldTint || (W.infieldTint = infieldTint(W)), px = (x) => ((x - r.x0) / r.size) * w, pz = (z) => ((z - r.z0) / r.size) * h, ppm = w / r.size;
   const rgb = (k) => `rgb(${Math.round(Math.min(1, t.r * k / gain) * 255)},${Math.round(Math.min(1, t.g * k / gain) * 255)},${Math.round(Math.min(1, t.b * k / gain) * 255)})`;
   const STEPS = 12;

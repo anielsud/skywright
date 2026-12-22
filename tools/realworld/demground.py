@@ -226,7 +226,7 @@ def main():
     if os.path.exists(os.path.join(dr, 'structures.json')): meta['structures'] = 'structures.json'  # (the mapped structures, #603 step 4: tools/roads/structures.py; the network reads them only when meta names them)
     open(os.path.join(dr, 'meta.json'), 'w').write(json.dumps(meta, indent=1) + '\n')
     if C.get('cityBase'):  # (the ground as the runtime reads it: hi.bin.gz's 0.125 m steps plus the fine residuals kept)
-        F = up(hq, f) + kept.astype(np.float32) * Fc['q']; cb, nb = city_ground(L, C, F, f); open(os.path.join(dr, 'city.bin.gz'), 'wb').write(cb); print(f'  city.bin.gz: the ground under {nb} buildings from it')
+        F = up(hq, f) + kept.astype(np.float32) * Fc['q']; cb, nb = city_ground(L, C, F, f); open(os.path.join(dr, 'city.bin.gz'), 'wb').write(cb); print(f'  city.bin.gz: the ground under {nb} buildings from it (written whole: now node --import ./tools/test/node/setup.mjs tools/bake/pieces.mjs {id_})')
     sha = hashlib.sha256(); [sha.update(open(os.path.join(d, f'{k[0]}_{k[1]}.f32'), 'rb').read()) for k in used]; sha = sha.hexdigest()
     dz = (hq - base)[(w > 0.999) & (base >= wl + 0.35)]
     print(f'{id_}: measured ground: hi.bin.gz {size} bytes (base {len(raw)}), fine.bin.gz {len(fz)} bytes ({nbk} blocks of {Fc["block"]}x{Fc["block"]} at {L["hi"][2] / (L["hiN"] - 1) / f:.2f} m), {len(used)} tiles (sha256 {sha[:12]}), {time.time() - t0:.0f} s')

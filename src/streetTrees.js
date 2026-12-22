@@ -6,6 +6,7 @@
 // Format (streettrees.py): 'STR1', uint32 C; int16 ci[C], cj[C]; uint32 start[C + 1]; uint16 x[N], z[N] (cm from the
 // 275 m cell's corner); uint8 dbh[N] (inches).
 import { CELL } from './floraGen.js';
+import { gunzipped } from './gunzip.js';
 
 export const STREET_TREES = { nyc: true }; // (places with a trees.bin.gz)
 
@@ -21,8 +22,7 @@ export async function loadStreetTrees(id) {
   if (!STREET_TREES[id]) return null;
   try {
     const r = await fetch(`assets/real/${id}/trees.bin.gz`); if (!r.ok) return null;
-    const s = new Blob([await r.arrayBuffer()]).stream().pipeThrough(new DecompressionStream('gzip'));
-    return decodeStreetTrees(new Uint8Array(await new Response(s).arrayBuffer()));
+    return decodeStreetTrees(new Uint8Array(await gunzipped(r)));
   } catch (e) { console.warn('[street trees]', e); return null; }
 }
 // a cell's street trees as Flora's extra trees: [x, z, scale, variant] per tree (flora.js addTrees' layout); vars: the

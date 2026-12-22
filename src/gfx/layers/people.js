@@ -17,6 +17,7 @@ import * as THREE from 'three';
 import { registerLayer, registerFacts, ORDER, BITS } from '../layers.js';
 import { SAMPLER } from '../gfx.js';
 import { crewLodAll } from '../../crewLod.js';
+import { floatsOf } from '../../threeFast.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -67,7 +68,6 @@ function hookUniforms(m) {
 }
 
 // ---------------- a figure mesh in the core ----------------
-const f32 = (a, k, n) => (a.array instanceof Float32Array && a.itemSize === k && !a.isInterleavedBufferAttribute ? a.array : Float32Array.from({ length: n * k }, (_, i) => a.getComponent(Math.floor(i / k), i % k)));
 const ATTRS = [
   { slot: 'position', type: 'f32x3', buffer: 0, stride: 12 }, { slot: 'custom0', type: 'f32x4', buffer: 1, stride: 16 },
   { slot: 'custom1', type: 'f32x3', buffer: 2, stride: 12 }, { slot: 'boneIndices', type: 'u16x4', buffer: 3, stride: 8 },
@@ -78,7 +78,7 @@ const ATTRS = [
 function figureData(m) {
   const g = m.geometry, A = g.attributes, n = A.position.count;
   const levels = crewLodAll(m).length ? crewLodAll(m) : [g];
-  const P = f32(A.position, 3, n), N = f32(A.normal, 3, n), C = A.color ? f32(A.color, 3, n) : new Float32Array(n * 3).fill(1);
+  const P = floatsOf(A.position, 3, n), N = floatsOf(A.normal, 3, n), C = A.color ? floatsOf(A.color, 3, n) : new Float32Array(n * 3).fill(1);
   const NS = new Float32Array(n * 4), slots = [], key = new Map();
   const slotOf = (v) => { const k = v.join(','); let s = key.get(k); if (s === undefined) { s = slots.length; key.set(k, s); slots.push(v.slice()); } return s; };
   if (A.crewA && A.crewS && A.crewC) { /* (crewMerge.js: the slot's numbers per vertex) */
@@ -91,10 +91,10 @@ function figureData(m) {
   } else slotOf(fieldsOf(m.material)); /* (one slot: the mesh's material) */
   for (let i = 0; i < n; i++) { NS[i * 4] = N[i * 3]; NS[i * 4 + 1] = N[i * 3 + 1]; NS[i * 4 + 2] = N[i * 3 + 2]; }
   const SI = A.skinIndex, BI = SI.array instanceof Uint16Array && SI.itemSize === 4 && !SI.isInterleavedBufferAttribute ? SI.array : Uint16Array.from({ length: n * 4 }, (_, i) => SI.getComponent(Math.floor(i / 4), i % 4));
-  const BW = f32(A.skinWeight, 4, n);
+  const BW = floatsOf(A.skinWeight, 4, n);
   const CL = new Float32Array(n * 2), CS = new Float32Array(n * 4);
   if (A.cabinLight) for (let i = 0; i < n; i++) { CL[i * 2] = A.cabinLight.getX(i); CL[i * 2 + 1] = A.cabinLight.getY(i); } else for (let i = 0; i < n; i++) CL[i * 2] = 1;
-  if (A.cabinSun) CS.set(f32(A.cabinSun, 4, n)); else for (let i = 0; i < n; i++) CS[i * 4] = 1;
+  if (A.cabinSun) CS.set(floatsOf(A.cabinSun, 4, n)); else for (let i = 0; i < n; i++) CS[i * 4] = 1;
   let total = 0; const ranges = levels.map((l) => { const c = l.index ? l.index.count : n, r = { offset: total, count: c }; total += c; return r; });
   const I = n > 65535 ? new Uint32Array(total) : new Uint16Array(total);
   levels.forEach((l, k) => { if (l.index) I.set(l.index.array.subarray(0, l.index.count), ranges[k].offset); else for (let i = 0; i < n; i++) I[ranges[k].offset + i] = i; });
@@ -269,7 +269,7 @@ function crowdUniforms(m) { const sh = { uniforms: {}, vertexShader: '#include <
 function crowdMesh(ctx, geo) {
   const A = geo.attributes, n = A.position.count;
   return ctx.mesh({ vertexCount: n, indexCount: geo.index.count, indexType: 'u16', attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, stride: 12 }, { slot: 'custom0', type: 'f32x1', buffer: 1, stride: 4 }],
-    buffers: [f32(A.position, 3, n), f32(A.aMat, 1, n)], indices: geo.index.array.subarray(0, geo.index.count), aabb: { center: [0, 0.5, 0], half: [1, 1, 1] } });
+    buffers: [floatsOf(A.position, 3, n), floatsOf(A.aMat, 1, n)], indices: geo.index.array.subarray(0, geo.index.count), aabb: { center: [0, 0.5, 0], half: [1, 1, 1] } });
 }
 registerLayer({
   id: CROWD, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world,

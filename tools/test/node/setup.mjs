@@ -66,8 +66,8 @@ function decodePNG(buf) {
 const ctx2d = (cv) => new Proxy({ canvas: cv }, {
   get(t, k) {
     if (k in t) return t[k];
-    if (k === 'drawImage') return (img, x = 0, y = 0, dw, dh) => { if (img?.px && !x && !y && (dw ?? img.width) === img.width && (dh ?? img.height) === img.height && cv.width === img.width && cv.height === img.height) t.px = img.px; };
-    if (k === 'getImageData') return (x, y, w, h) => (t.px && !x && !y && w === cv.width && h === cv.height ? new ImageData(t.px, w, h) : new ImageData(Math.max(1, w | 0), Math.max(1, h | 0)));
+    if (k === 'drawImage') return (img, x = 0, y = 0, dw, dh) => { if (img?.px && !x && y <= 0 && Number.isInteger(y) && (dw ?? img.width) === img.width && (dh ?? img.height) === img.height && cv.width === img.width && cv.height <= img.height) t.px = y || cv.height < img.height ? img.px.slice(-y * cv.width * 4, (cv.height - y) * cv.width * 4) : img.px; }; /* (or rows of it: a canvas of fewer, y up) */
+    if (k === 'getImageData') return (x, y, w, h) => (t.px && !x && !y && w === cv.width && h <= cv.height && t.px.length >= w * h * 4 ? new ImageData(t.px.length === w * h * 4 ? t.px : t.px.slice(0, w * h * 4), w, h) : new ImageData(Math.max(1, w | 0), Math.max(1, h | 0)));
     if (k === 'createImageData') return (w, h) => (typeof w === 'object' ? new ImageData(w.width, w.height) : new ImageData(Math.max(1, w | 0), Math.max(1, h | 0)));
     if (k === 'measureText') return (s) => ({ width: String(s).length * 6, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2 });
     if (k === 'createLinearGradient' || k === 'createRadialGradient' || k === 'createConicGradient' || k === 'createPattern') return () => ({ addColorStop() {} });

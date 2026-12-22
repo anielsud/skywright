@@ -20,6 +20,7 @@ import { meshChunk, latticeOf } from './mesh.js';
 import { latticeGround } from './rules.js';
 import { unpackMesh, pointsFrom } from './meshPack.js';
 import { KIND } from './format.js';
+import { gunzipped } from '../gunzip.js';
 
 export const CLIFF = { level: 'auto' }; // (main.js: settings.cliffDetail)
 // the level a World of this tier gets: 0 off, 1 low, 2 full
@@ -48,7 +49,7 @@ export const CLIFF_PLACES = new Set(['canyon', 'lauterbrunnen']); // (#597: Laut
 export async function loadCliff(id) {
   if (CLIFFS.has(id)) return CLIFFS.get(id); if (!CLIFF_PLACES.has(id)) { CLIFFS.set(id, null); return null; }
   let cl = null;
-  try { const r = await fetch(`assets/real/${id}/cliff.bin.gz`); if (r.ok) { const s = new Blob([await r.arrayBuffer()]).stream().pipeThrough(new DecompressionStream('gzip')); cl = decodeCliff(new Uint8Array(await new Response(s).arrayBuffer())); } }
+  try { const r = await fetch(`assets/real/${id}/cliff.bin.gz`); if (r.ok) { cl = decodeCliff(new Uint8Array(await gunzipped(r))); } }
   catch (e) { console.warn('[cliff]', e?.message || e); }
   CLIFFS.set(id, cl); return cl;
 }

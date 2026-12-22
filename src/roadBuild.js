@@ -61,7 +61,7 @@ export function leanRoad(rd) {
   let m = 0; for (let i = 0; i < n; i++) m += keep[i]; if (m === n) return rd;
   const S0 = along(P), pts = [], bridge = br ? [] : undefined, tube = tb ? [] : undefined, S = [];
   for (let i = 0; i < n; i++) if (keep[i]) { pts.push(P[i]); bridge?.push(br[i]); tube?.push(tb[i]); S.push(S0[i]); }
-  return { ...rd, pts, bridge, tube, S, lean: false };
+  return { ...rd, ...rd._p, pts, bridge, tube, S, lean: false }; // (_p: netCols.js Road's plain values)
 }
 
 // O: { city, sidewalk (a city's pavements drawn), deck (decks' and tubes' own tarmac, the layout's places), skirtsOn, SW (skirts' width), junctions }

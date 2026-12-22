@@ -14,6 +14,7 @@ import { FOG, LEAN_U, LEAN_SHEEN_GLSL } from './shaders.js';
 import { freeze } from './freeze.js';
 import { drawLate, LATE } from './drawOrder.js';
 import { placeLook } from './placeLook.js';
+import { gunzipped } from './gunzip.js';
 const CANOPY_ORDER = LATE + 0.05; // (drawOrder.js: the ground's LATE, then the canopy)
 
 export const RISE = 400; // (m) the skin rises over this past the hand-off radius
@@ -53,8 +54,7 @@ export function decodeCanopy(bytes) {
 export async function loadCanopy(id) {
   try {
     const r = await fetch(`assets/real/${id}/canopy.bin.gz`); if (!r.ok) return null;
-    const s = new Blob([await r.arrayBuffer()]).stream().pipeThrough(new DecompressionStream('gzip'));
-    return decodeCanopy(new Uint8Array(await new Response(s).arrayBuffer()));
+    return decodeCanopy(new Uint8Array(await gunzipped(r)));
   } catch (e) { console.warn('[canopy]', e); return null; }
 }
 

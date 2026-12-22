@@ -29,8 +29,10 @@ import { SKY, skyCompact } from './skyline.js';
 import { toLocal } from './realworld.js';
 import { OcclusionBuffer, OCC_LAYER, binBounds, worldBounds, shadowsSeeOccluded } from './occlusion.js';
 import { chunkLines, linesIndex } from './layout/setbacks.js';
+import { tapeOf, tapeAt } from './setbackTapes.js';
 import { decodeLayout } from './layout/format.js';
 import { roadIndex, LATER, fitBox, footBoxes, inParts, lazyParts, packRing, unpackRing, WORK, workSince, Refiner } from './setback.js';
+import { gunzipped } from './gunzip.js';
 
 const GROUP = 2, TALL_NOW = 2000, TALL_SITE = 300, TALL_VIEW = 4000; // (TALL_NOW: m from the start, the tall buildings built at load: buildTall) tall buildings: the far ones drawn by height, by their distance to these GROUP x GROUP data tiles
 // low tiles built in the city worker (cityWorker.js); ?cityworker=0: on the page (under the test stepper and in Node: its code in place, InlineWorker)
@@ -342,7 +344,7 @@ class TileLines {
   }
   // the tile's records' box, LINES_PAD out
   box(t) {
-    const C = this.city, U = C.city.U, S = C.city.S, q = C.q, [cx, cz] = C.tileCentre(t.i, t.j); let o = t.off, x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    const C = this.city, { u: U, s: S } = C.city, q = C.q, [cx, cz] = C.tileCentre(t.i, t.j); C.city.need(t.off, C.tileEnd(t)); let o = t.off, x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (let r = 0; r < t.nTall + t.nLow; r++) { // (readRec's layout, the outer ring only: supIndex)
       const w0 = U[o], n = w0 & 4095, nh = w0 >> 12; let p = o + 10, x = 0, z = 0;
       for (let k = 0; k < n; k++) { x += S[p++]; z += S[p++]; const X = cx + x / q, Z = cz + z / q; if (X < x0) x0 = X; if (X > x1) x1 = X; if (Z < z0) z0 = Z; if (Z > z1) z1 = Z; }
@@ -360,7 +362,7 @@ class TileLines {
     const L = this.LY, c = L.chunks.get(k), e = L.index.get(k);
     if (c?.L || !e.file) { const s = c?.L ? chunkLines(c.L, this.S, this.ground) : []; this.chunk.set(k, s); this.stats.chunks++; return s; } // (a chunk only ground, no file: no streets)
     if (!this.coming.has(k)) { this.coming.add(k);
-      (async () => { const r = await fetch(L.dir + e.file), s = r.body.pipeThrough(new DecompressionStream('gzip')); return decodeLayout(await new Response(s).arrayBuffer()); })()
+      (async () => { return decodeLayout(await gunzipped(await fetch(L.dir + e.file))); })()
         .then((D) => { if (!this.chunk.has(k)) { this.chunk.set(k, chunkLines(D, this.S, this.ground)); this.stats.chunks++; } }, (err) => { console.warn('[setbacks] layout chunk', k, err); this.chunk.set(k, []); }).finally(() => this.coming.delete(k)); }
     return null;
   }
@@ -452,7 +454,7 @@ export class CityScenery extends CityBuilder {
   furnWriter(cx, cz) { return furnW(cx, cz); }
   // ---------------- tall buildings: all at load, merged per GROUP x GROUP tiles ----------------
   buildTall() {
-    const H = this.city.hdr, U = this.city.U, S = this.city.S, groups = new Map();
+    const H = this.city.hdr, { u: U, s: S } = this.city, groups = new Map();
     for (const t of this.tiles.values()) {
       if (!t.nTall) continue;
       const k = Math.floor(t.i / GROUP) + ',' + Math.floor(t.j / GROUP);
@@ -466,7 +468,7 @@ export class CityScenery extends CityBuilder {
       const recs = [];
       for (const t of ts) {
         const [cx, cz] = this.tileCentre(t.i, t.j);
-        let o = t.off;
+        let o = t.off; this.city.need(o, o + 1); /* (a tile's tall records: a piece of their own, tools/bake/pieces.mjs) */
         for (let r = 0; r < t.nTall; r++) { readRec(U, S, o, this.q, cx, cz, R); recs.push({ o, cx, cz, top: R.top + R.mh * 0, t, ord: t.ord0 + r }); o = R.next; } // (ord: its place in city.bin's order, the baked setbacks')
         t.lowOff = o;
       }
@@ -701,7 +703,7 @@ export class CityScenery extends CityBuilder {
   footprintAsBuilt(R, tall, t, ord) {
     if (!this.ov) return this.footprint(R, tall);
     const tp = this.tp, cl = this.curLines;
-    this.tp = tall && this.ov.tapes[ord] ? { ...this.ov.tapes[ord], at: {} } : null; this.curLines = this.lines?.get(t) || null;
+    this.tp = tall ? tapeAt(this.ov, ord) || null : null; this.curLines = this.lines?.get(t) || null;
     try { return this.footprint(R, tall); } finally { this.tp = tp; this.curLines = cl; }
   }
   // The far copies are made after load, a job at a time (each cell's copies; each group's coarser ones for its group
@@ -1126,12 +1128,13 @@ export class CityScenery extends CityBuilder {
   }
   // the records of the tiles i0..i1, j0..j1 that aren't in have yet (and now are)
   recsMsg(i0, i1, j0, j1, have, tr) {
-    const out = [], E = (this.cwEnd ||= this.tileEnds());
-    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const key = i + ',' + j, tt = this.tiles.get(key); if (!tt || have.has(key)) continue; have.add(key); const data = this.city.U.slice(tt.off, E.get(key)); out.push({ key, off: tt.off, data }); tr.push(data.buffer); }
+    const out = [];
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const key = i + ',' + j, tt = this.tiles.get(key); if (!tt || have.has(key)) continue; have.add(key); const end = this.tileEnd(tt); this.city.need(tt.off, end); const data = this.city.u.slice(tt.off, end); out.push({ key, off: tt.off, data }); tr.push(data.buffer); }
     return out;
   }
   // (a tile's records: off up to the next tile's)
-  tileEnds() { const ts = [...this.tiles.entries()].sort((a, b) => a[1].off - b[1].off); return new Map(ts.map(([k], i) => [k, i + 1 < ts.length ? ts[i + 1][1].off : this.city.U.length])); }
+  tileEnds() { const ts = [...this.tiles.entries()].sort((a, b) => a[1].off - b[1].off); return new Map(ts.map(([k], i) => [k, i + 1 < ts.length ? ts[i + 1][1].off : this.city.n])); }
+  tileEnd(t) { return (this.cwEnd ||= this.tileEnds()).get(t.i + ',' + t.j); }
   // the ground a job asked for, as the message that goes on with it
   heights(r) {
     const hy = new Float64Array(r.ly.length / 2), hw = new Float64Array(r.wp.length / 2);
@@ -1310,7 +1313,7 @@ export class CityScenery extends CityBuilder {
   tallMsg(j, have, fac) {
     const [k, recs] = j, H = this.city.hdr, [gi, gj] = k.split(',').map(Number), tr = [], F = [], R = new Float64Array(recs.length * 5);
     const data = this.recsMsg(gi * GROUP - 1, gi * GROUP + GROUP, gj * GROUP - 1, gj * GROUP + GROUP, have, tr);
-    recs.forEach((rc, i) => { const T = this.ov?.tapes[rc.ord]; let at = -1; if (T) { at = F.length; tapeFlat(T, F); } R.set([rc.o, rc.t.ix, rc.ord, at, rc.top], i * 5); });
+    recs.forEach((rc, i) => { const T = this.ov && tapeOf(this.ov, rc.ord); let at = -1; if (T) { at = F.length; tapeFlat(T, F); } R.set([rc.o, rc.t.ix, rc.ord, at, rc.top], i * 5); });
     const tapes = Float64Array.from(F); tr.push(R.buffer, tapes.buffer);
     return [{ type: 'tall', id: (this.cwId = (this.cwId || 0) + 1), k, cx: H.x0 + (gi + 0.5) * GROUP * H.tile, cz: H.z0 + (gj + 0.5) * GROUP * H.tile, recs: R, tapes, data, segs: null, lyOn: this.layoutOn(), patch: this.marinaPatch(), fac }, tr];
   }

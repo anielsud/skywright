@@ -9,6 +9,7 @@ import { C, facade, facadeSpec, facadeWords, floodlit, linHex, LY0, LYS, NCELL, 
 import { inscribedBox } from './occlusion.js';
 import { obb } from './kern.js';
 import { SNAP } from './layout/setbacks.js';
+import { tapeAt } from './setbackTapes.js';
 import { onPatch } from './waterSites.js';
 import { reliefDesc } from './relief.js';
 import { setBack, holeInside, fitBox, footBoxes, boundBox, irregular, FOOT, MAJOR, streetWalls, PASSAGE, clip, intrusion, fillBare } from './setback.js';
@@ -689,9 +690,9 @@ export class CityBuilder {
   // at load. dense(x, z): a dozen or more within a block or two (Midtown, downtown Brooklyn, Jersey City's waterfront),
   // where a small untagged building is a kiosk, a booth or a pavilion, not a clapboard house (Queens, Staten Island).
   density() {
-    const U = this.city.U, S = this.city.S, q = this.q, N = new Map(), D = (this.dens = new Map());
+    const { u: U, s: S } = this.city, q = this.q, N = new Map(), D = (this.dens = new Map());
     for (const t of this.tiles.values()) { // (readRec's layout, its first corner only)
-      const [cx, cz] = this.tileCentre(t.i, t.j); let o = t.off;
+      const [cx, cz] = this.tileCentre(t.i, t.j); let o = t.off; if (t.nTall) this.city.need(o, o + 1); // (its tall records' piece: tools/bake/pieces.mjs)
       for (let r = 0; r < t.nTall; r++) {
         const w0 = U[o]; let p = o + 10 + (w0 & 4095) * 2; for (let h = w0 >> 12; h > 0; h--) p += 1 + U[p] * 2;
         if (!(U[o + 1] & 1)) { const k = (Math.floor((cx + S[o + 10] / q) / 100) + 32768) * 65536 + Math.floor((cz + S[o + 11] / q) / 100) + 32768; N.set(k, (N.get(k) || 0) + 1); }
@@ -803,7 +804,7 @@ export class CityBuilder {
 
   building(M, R, tall) {
     // a tall one's tape (the baked setbacks: tap), its ground from the layout's surface first
-    this.tp = !tall || this.curOrd == null ? null : this.tapes ? (this.tapes[this.curOrd] = { rec: true, raw: !!this.constructor.bake?.raw }) : this.ov ? this.ov.tapes[this.curOrd] && { ...this.ov.tapes[this.curOrd], at: {} } : null;
+    this.tp = !tall || this.curOrd == null ? null : this.tapes ? (this.tapes[this.curOrd] = { rec: true, raw: !!this.constructor.bake?.raw }) : this.ov ? tapeAt(this.ov, this.curOrd) : null;
     if (this.tp && !this.tp.rec) this.ovStats.used++;
     const g = this.tap('g', () => this.constructor.bake?.ground.get(R.o) ?? null); if (g) { R.g0 = (R.g0 * 4 + g[0]) / 4; R.g1 = (R.g1 * 4 + g[1]) / 4; } // (quarter metres, from city.bin's)
     const F = this.footprint(R, tall);

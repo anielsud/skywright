@@ -25,6 +25,7 @@ import { kitFor } from './groundKit.js';
 import { whiteOf, lampParams, stdParams } from './traffic.js';
 import { bldMesh, bldInstance, bldParams, bldFrame, stdItem, vehItem } from './airportArea.js';
 import { setup as vehSetup, frameParams, leanShown } from './vehicle.js';
+import { floatsOf } from '../../threeFast.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
@@ -41,7 +42,6 @@ export const OUTPUTS = {
 const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 const boxW = (o) => { const g = o.geometry; g.boundingBox || g.computeBoundingBox(); const b = g.boundingBox.clone().applyMatrix4(o.matrixWorld); return [b.min.x - 0.5, b.min.y - 0.5, b.min.z - 0.5, b.max.x + 0.5, b.max.y + 0.5, b.max.z + 0.5]; };
 const aabb = (b) => ({ center: [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2], half: [(b[3] - b[0]) / 2, (b[4] - b[1]) / 2, (b[5] - b[2]) / 2] });
-const f32 = (a, k, n) => (a ? (a.array instanceof Float32Array && a.itemSize === k && !a.isInterleavedBufferAttribute ? a.array.subarray(0, n * k) : Float32Array.from({ length: n * k }, (_, i) => a.getComponent((i / k) | 0, i % k))) : new Float32Array(n * k));
 const idxOf = (g) => { const n = g.attributes.position.count; if (g.index) { const a = g.index.array; return n > 65535 || a instanceof Uint32Array ? (a instanceof Uint32Array ? a : Uint32Array.from(a)) : (a instanceof Uint16Array ? a : Uint16Array.from(a)); } return n > 65535 ? Uint32Array.from({ length: n }, (_, i) => i) : Uint16Array.from({ length: n }, (_, i) => i); };
 const key = (m) => { try { return m.customProgramCacheKey?.() || ''; } catch { return ''; } };
 
@@ -90,7 +90,7 @@ function structParams(kit, mi, m) {
   kit.set(mi, [['albedo', [c.r, c.g, c.b, st ? m.metalness ?? 0 : 0]], ['emis', [e.r * k, e.g * k, e.b * k, st ? m.roughness ?? 1 : 1]]]);
 }
 function structItem(ctx, o, mat, kind) {
-  const geo = o.geometry, n = geo.attributes.position.count, ix = idxOf(geo), P = f32(geo.attributes.position, 3, n), N = f32(geo.attributes.normal, 3, n);
+  const geo = o.geometry, n = geo.attributes.position.count, ix = idxOf(geo), P = floatsOf(geo.attributes.position, 3, n), N = floatsOf(geo.attributes.normal, 3, n);
   const attrs = [...LAY_PN], bufs = [P, N];
   if (kind !== 'struct') { /* (_vcol: colour rgb and the metalness per vertex, as runtime.js railPair) */
     const C = geo.attributes.color, met = o.material.metalness ?? 0, cs = C.itemSize, V = new Float32Array(n * 4);
@@ -104,7 +104,7 @@ function structItem(ctx, o, mat, kind) {
   return { o, d: ctx.drawable({ mesh, mi, transform: o.matrixWorld.elements }), smi: mi, tris: ix.length / 3, sent: null, m: o.matrixWorld.elements.slice() };
 }
 function ptsItem(ctx, o, mat) {
-  const g = ctx.gfx, P = o.geometry.attributes.position, n = P.count, pos = f32(P, 3, n), C = o.geometry.attributes.color, col = C && o.material.vertexColors ? f32(C, 3, n) : new Float32Array(n * 3).fill(1);
+  const g = ctx.gfx, P = o.geometry.attributes.position, n = P.count, pos = floatsOf(P, 3, n), C = o.geometry.attributes.color, col = C && o.material.vertexColors ? floatsOf(C, 3, n) : new Float32Array(n * 3).fill(1);
   const ix = n > 65535 ? Uint32Array.from({ length: n }, (_, i) => i) : Uint16Array.from({ length: n }, (_, i) => i), b = boxW(o);
   const mesh = ctx.mesh({ vertexCount: n, indexCount: n, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', primitive: 'points', indices: ix, attributes: LAY_PN, buffers: [pos, col], aabb: aabb(boxOfP(pos)) });
   const mi = ctx.instance(mat); ctx.kit.bind(mi, 'map', o.material.map); lampParams(ctx.kit, mi, o.material);
@@ -116,10 +116,10 @@ function ptsItem(ctx, o, mat) {
 // renderOrder 2) as glow_quad_low: the map at uv0, no lighting, fog per vertex
 function glowItem(ctx, o, mat) {
   const g = ctx.gfx, geo = o.geometry, n = geo.attributes.position.count, ix = idxOf(geo), m = o.material, C = geo.attributes.color;
-  const col = C && m.vertexColors ? f32(C, 3, n) : new Float32Array(n * 3).fill(1);
+  const col = C && m.vertexColors ? floatsOf(C, 3, n) : new Float32Array(n * 3).fill(1);
   geo.boundingBox || geo.computeBoundingBox(); const bb = geo.boundingBox;
   const mesh = ctx.mesh({ vertexCount: n, indexCount: ix.length, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', indices: ix, aabb: aabb([bb.min.x, bb.min.y, bb.min.z, bb.max.x, bb.max.y, bb.max.z]),
-    attributes: [...LAY_PN, { slot: 'uv0', type: 'f32x2', buffer: 2, offset: 0, stride: 8 }], buffers: [f32(geo.attributes.position, 3, n), col, f32(geo.attributes.uv, 2, n)] });
+    attributes: [...LAY_PN, { slot: 'uv0', type: 'f32x2', buffer: 2, offset: 0, stride: 8 }], buffers: [floatsOf(geo.attributes.position, 3, n), col, floatsOf(geo.attributes.uv, 2, n)] });
   const mi = ctx.instance(mat); ctx.kit.bind(mi, 'map', m.map); glowParams(ctx.kit, mi, m);
   if (m.polygonOffset) g.setState(mi, { polygonOffset: [m.polygonOffsetFactor, m.polygonOffsetUnits] });
   const d = ctx.drawable({ mesh, mi, order: ORDER.transparent, culling: false, transform: o.matrixWorld.elements });
@@ -128,7 +128,7 @@ function glowItem(ctx, o, mat) {
 }
 const glowParams = (kit, mi, m) => kit.set(mi, [['pts', [0, 0, m.opacity ?? 1, 1]], ['color', [m.color.r, m.color.g, m.color.b]]]);
 function lineItem(ctx, o, mat) {
-  const g = ctx.gfx, P = o.geometry.attributes.position, n = P.count, pos = f32(P, 3, n), b = boxOfP(pos), m = o.material, c = m.color;
+  const g = ctx.gfx, P = o.geometry.attributes.position, n = P.count, pos = floatsOf(P, 3, n), b = boxOfP(pos), m = o.material, c = m.color;
   const ix = n > 65535 ? Uint32Array.from({ length: n }, (_, i) => i) : Uint16Array.from({ length: n }, (_, i) => i);
   const mesh = ctx.mesh({ vertexCount: n, indexCount: n, indexType: ix instanceof Uint32Array ? 'u32' : 'u16', primitive: 'lines', indices: ix, attributes: LAY_PN, buffers: [pos, new Float32Array(n * 3)], aabb: aabb(b) });
   const mi = ctx.instance(mat); ctx.kit.set(mi, [['albedo', [1, 1, 1, m.opacity ?? 1]], ['emis', [c.r, c.g, c.b, 1]]]);
