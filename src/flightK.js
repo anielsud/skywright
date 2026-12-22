@@ -83,7 +83,7 @@ function enter(ac, K) {
   const f = ac._f, c = ac.ctl, n = ac.counts; v3(f, H.xx, ac.x); v3(f, H.vx, ac.v); v3(f, H.wx, ac.w); v3(f, H.wWx, ac.wW); if (ac.com) v3(f, H.comx, ac.com); const q = ac.q, vq = ac.viewQ || q; v3(f, H.qx, q); f[H.qw] = q.w; v3(f, H.viewx, vq); f[H.vieww] = vq.w;
   f[H.pitch] = c.pitch || 0; f[H.roll] = c.roll || 0; f[H.yaw] = c.yaw || 0; f[H.throttle] = c.throttle || 0; f[H.rev] = c.rev || 0; f[H.hand] = c.hand || 0; f[H.flapDefl] = FLAP_DEFL[ac.flaps] || 0;
   if (ac._R !== ac.R) { const R = (ac._R = ac.R), D = ac.D; for (const k of RK) f[H[k]] = R[k] ?? (k === 'waveMult' ? 1 : 0); f[H.hasD] = D ? 1 : 0; if (D) for (const k of DK) f[H[k]] = D[k]; const m = ac.bike?.mode?.(R); if (m) { f[H.bBal] = m.bal; f[H.bLeanK] = m.lean; f[H.bTricks] = m.tricks; f[H.bAir] = m.air; f[H.bYaw] = m.yaw; } }
-  const p = buffer(K, 'ac', 32 + f.length * 8), all = K.in !== f || K.inAt !== p; new Int32Array(K.E.memory.buffer, p, 6).set(n); doubles(K, p + 32, f.length).set(all ? f : f.subarray(0, ac.hullAt)); K.in = f; K.inAt = p; /* (the hull only when it isn't the one in there) */ return p + 32;
+  const p = buffer(K, 'ac', 32 + f.length * 8), all = K.flying !== f || K.flyingAt !== p; new Int32Array(K.E.memory.buffer, p, 6).set(n); doubles(K, p + 32, f.length).set(all ? f : f.subarray(0, ac.hullAt)); K.flying = f; K.flyingAt = p; /* (the hull only when it isn't the one in there) */ return p + 32;
 }
 function leave(ac, K, p) {
   const f = ac._f; f.set(doubles(K, p, ac.hullAt)); ac.x.set(f[H.xx], f[H.xy], f[H.xz]); ac.v.set(f[H.vx], f[H.vy], f[H.vz]); ac.w.set(f[H.wx], f[H.wy], f[H.wz]); ac.wW.set(f[H.wWx], f[H.wWy], f[H.wWz]); ac.q.set(f[H.qx], f[H.qy], f[H.qz], f[H.qw]);

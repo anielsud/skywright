@@ -70,6 +70,8 @@ way, and which approach each subsystem takes.
 ## Order
 
 Foundation, then ground, then vehicles, then traffic and people, then streaming and drawing, then stored parts, then the rest.
+Done: the foundation, the ground and built structures (`kern/world.h`), the vehicles and their debris (`kern/flight.h`).
+On foot (the walker, ragdolls) goes with traffic and people: they push the same crowd out of the way, off the same walls and trees.
 Ground is first because everything else stands on it. Each step ships on its own with the game playable.
 
 ## Checks

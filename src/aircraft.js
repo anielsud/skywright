@@ -276,7 +276,7 @@ export class Aircraft {
   substep(dt, env) { this.happened(FK.substep(this, dt, env)); } // (one small step alone: tests)
   // the vehicle's box, body frame: every hull point and wheel of the parts still on
   bodyBox() {
-    const lo = new THREE.Vector3(Infinity, Infinity, Infinity), hi = lo.clone().negate(), _p = new THREE.Vector3();
+    const lo = new THREE.Vector3(Infinity, Infinity, Infinity), hi = lo.clone().negate(), _p = new THREE.Vector3(), _v = new THREE.Vector3();
     for (const p of this.parts) {
       if (!p.alive) continue;
       for (const h of p.hull) { lo.min(h); hi.max(h); }
