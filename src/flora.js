@@ -101,7 +101,9 @@ function foliageAtlas(size) {
   const A = (ATLASES[size] = { tex, ready: false });
   if (typeof Image === 'undefined') return A;
   const img = new Image(); img.decoding = 'async';
-  img.onload = () => { tex.image = img; tex.needsUpdate = true; A.ready = true; };
+  /* (unpacked away from the page, its leaves' clear edges as they are: handed over as an image it was unpacked again, on the page, at its upload) */
+  const have = (im) => { tex.image = im; tex.needsUpdate = true; A.ready = true; };
+  img.onload = () => { if (typeof createImageBitmap !== 'function') have(img); else createImageBitmap(img, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }).then(have, () => have(img)); };
   img.onerror = () => { tex.image = fallbackAtlas(); tex.needsUpdate = true; A.ready = true; };
   img.src = new URL(`../assets/flora/foliage_${size}.webp`, import.meta.url).href;
   return A;
