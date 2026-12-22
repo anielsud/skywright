@@ -152,7 +152,7 @@ static int simplify(const u32* ix, int ni, const float* p, int nv, const float* 
   u32 *T = M.T = anew<u32>(nt * 4), *W = M.W = anew<u32>(nt * 4), *nx = M.nextC = anew<u32>(nt * 4); M.head = anew<u32>(nv); memset(M.head, 0xff, nv * 4); M.dead = azero<u8>(nt); M.state = azero<u8>(nt * 4); M.cand = anew<Cand>(nt * 4); const int nb = (nt * 4 + 63) >> 6; M.bits = azero<u64>(nb); M.picked = 0; M.odd = false;
   for (int t = 0; t < nt; t++) for (int e = 0; e < 3; e++) { u32 c = t * 4 + e, v = ix[t * 3 + e], r = M.remap[v]; T[c] = v; W[c] = r; nx[c] = M.head[r]; M.head[r] = c; }
   for (int t = 0; t < nt; t++) for (int e = 0; e < 3; e++) M.rank(t * 4 + e);
-  u32 *cr = anew<u32>(nv), *stamp = azero<u32>(nt * 4), *order = anew<u32>(ni + 1), *list = anew<u32>(ni + 1), *lv = anew<u32>(nv), *bv = anew<u32>(nv); u8* lock = azero<u8>(nv); int nl = 0, nbk = 0; Vec<u32> done; // (done: r0, r1 a collapse)
+  u32 *cr = anew<u32>(nv), *cp = anew<u32>(nv), *stamp = azero<u32>(nt * 4), *order = anew<u32>(ni + 1), *list = anew<u32>(ni + 1), *lv = anew<u32>(nv), *bv = anew<u32>(nv); u8* lock = azero<u8>(nv); int nl = 0, nbk = 0; Vec<u32> done; // (done: r0, r1 a collapse)
   u16* key = anew<u16>(ni + 1); static u32 hist[2560];
   for (int i = 0; i < nv; i++) { cr[i] = i; if (M.loop[i] != NONE) lv[nl++] = i; if (M.back[i] != NONE) bv[nbk++] = i; }
   int live = nt; bool first = true; float worst = 0;
@@ -172,7 +172,7 @@ static int simplify(const u32* ix, int ni, const float* p, int nv, const float* 
     }
     if (!done.n) break;
     // the collapses made: costs handed on (a vertex's copies in their order), the open edges, the triangles
-    for (int i = 0; i < done.n; i += 2) { u32 r0 = done[i]; Quad& V = M.vq[done[i + 1]]; qadd(V, M.vq[r0]); inv(V); if (!M.na) continue; u32 cp[64]; int m = 0; for (u32 v = M.wedge[r0]; v != r0 && m < 64; v = M.wedge[v]) cp[m++] = v; if (m == 64) return -1; cp[m++] = r0;
+    for (int i = 0; i < done.n; i += 2) { u32 r0 = done[i]; Quad& V = M.vq[done[i + 1]]; qadd(V, M.vq[r0]); inv(V); if (!M.na) continue; int m = 0; for (u32 v = M.wedge[r0]; v != r0; v = M.wedge[v]) cp[m++] = v; cp[m++] = r0;
       while (m--) { u32 v = cp[m], t = cr[v]; qadd(M.aq[t], M.aq[v]); f4 *o = M.ag + t * M.ng * 4, *s = M.ag + v * M.ng * 4; for (int k = 0; k < M.ng * 4; k++) o[k] = ADD(o[k], s[k]); } }
     for (int q = 0; q < 2; q++) { u32 *L = q ? M.back : M.loop, *I = q ? bv : lv; int m = q ? nbk : nl; for (int j = 0; j < m; j++) { u32 i = I[j], l = L[i]; if (l == NONE) continue; u32 r = cr[l]; L[i] = i == r ? (L[l] != NONE ? cr[L[l]] : NONE) : r; } }
     if (first) { for (int t = 0; t < nt; t++) { u32* w = W + t * 4; if (w[0] == w[1] || w[0] == w[2] || w[1] == w[2]) { M.kill(t); live--; } } first = false; }
