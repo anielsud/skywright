@@ -10,6 +10,7 @@
 import { hashArrays } from './bld-hash.js';
 import { geoOf, placeOf, arraysOf, instCount, instArrays } from '../cityrec.js';
 import { CityScenery, farSlots } from '../../../src/realCity.js';
+import { unpack } from '../../../src/numPack.js';
 import { farRun, farOut, FAR_NP, LEVELS } from '../../../src/cityBuild.js';
 import { facadeTable } from '../../../src/facades.js';
 
@@ -168,11 +169,11 @@ export async function tallCheck(T) {
     `furniture ${P.fu}`, `occluders ${occ.map(ob).join('|')}`,
     `far pack ${pk.n} ${hashArrays(pkA(pk))} entries ${pk.t.filter(Boolean).length}`,
     `boxes ${fresh.length} ${hashArrays([new TextEncoder().encode(fresh.map((e) => { const lz = !!Object.getOwnPropertyDescriptor(e, 'parts')?.get; return box([...e].map((v) => +v.toFixed(6)), { through: e.through, passage: e.passage, below: e.below, fixed: e.fixed, dk: e.dk, look: e.look, type: e.type, lz, parts: lz ? null : e.parts }); }).sort().join('|'))])}`];
-  const wrd = JSON.stringify(r.M.rd ?? null), wfws = new Map(r.fws);
+  const ops = unpack(r.ops), wrd = JSON.stringify(r.M.rd ?? null), wfws = new Map(r.fws);
   const wk = [`meshes ${r.M.n} ${A(r.A)}`, `relief ${wrd.length} ${hashArrays([new TextEncoder().encode(wrd)])}`,
-    `furniture ${[...wfws].map(([fk, f]) => fk + ':' + K(f)).join(' ')}`, `occluders ${r.occ.map(ob).join('|')}`,
+    `furniture ${[...wfws].map(([fk, f]) => fk + ':' + K(f)).join(' ')}`, `occluders ${unpack(r.occ).map(ob).join('|')}`,
     `far pack ${r.pk.n} ${hashArrays(pkA(r.pk))} entries ${r.tIdx.filter((i) => i >= 0).length}`,
-    `boxes ${r.ops.length} ${hashArrays([new TextEncoder().encode(r.ops.map((o) => box([o.b.cx, o.y0, o.b.cz, o.y1 - o.y0, Math.hypot(o.b.hl, o.b.hw), o.b.ux, o.b.uz, o.b.hl, o.b.hw].map((v) => +v.toFixed(6)), o.p)).sort().join('|'))])}`];
+    `boxes ${ops.length} ${hashArrays([new TextEncoder().encode(ops.map((o) => box([o.b.cx, o.y0, o.b.cz, o.y1 - o.y0, Math.hypot(o.b.hl, o.b.hw), o.b.ux, o.b.uz, o.b.hl, o.b.hw].map((v) => +v.toFixed(6)), o.p)).sort().join('|'))])}`];
   const d = page.findIndex((s, i) => s !== wk[i]);
   T.check(`tall group ${k} (${recs.length} records, ${rounds} round(s)): the worker's == the page's`, d < 0, d >= 0 ? `page ${page[d].slice(0, 300)} / worker ${wk[d].slice(0, 300)}` : '');
   if (crossOriginIsolated) T.check(`tall group ${k}: the worker read its ground itself (no heights asked)`, rounds === 0, rounds ? `${rounds} round(s) of asking` : '');

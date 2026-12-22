@@ -1,6 +1,7 @@
 // The city worker's replies, their parts packed (cityWork.js) and made again (realCity.js) in one place (#402): a
 // writer's arrays (MeshW: a cell's, or a tall group's whole), a cell's roof furniture (FurnK, box and tank), the
 // collision boxes as building() made them, the stats a job counted. Plain data, no three.js.
+import { pack } from './numPack.js';
 
 // a writer's arrays as far as written, and what's needed to carry on drawing with them (tr: their buffers, transferred)
 export function packWriter(M, tr, extra = {}) {
@@ -29,14 +30,14 @@ export function unpackFurn(f, K, remap) {
   return fw;
 }
 // the collision boxes as made (ops: { t: its entry, b, y0, y1, tile }), each entry's own values; a range's writer by the
-// name name(writer) gives it (the page's opsIn makes them again, in this order)
+// name name(writer) gives it, packed (numPack.js: the page's opsIn makes them again, in this order, some a frame)
 export const OP_KEYS = ['parts', 'below', 'through', 'passage', 'fixed', 'dk', 'look', 'type', 'lz', 'lzT', 're'];
-export function packOps(ops, name) {
-  return ops.map(({ t: e, b, y0, y1, tile }) => {
+export function packOps(ops, name, tr) {
+  return pack(ops.map(({ t: e, b, y0, y1, tile }) => {
     const p = {}; for (const k of OP_KEYS) if (e[k] !== undefined) p[k] = e[k];
     if (e.rng) p.rng = e.rng.map(([h, s, n]) => [name(h), s, n]);
     return { b, y0, y1, tile, p };
-  });
+  }), tr);
 }
 // what a job's build counted (the page adds them up: realCity.js statsIn)
 export function packStats(C, ov = false) {

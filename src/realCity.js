@@ -21,6 +21,7 @@ import { cityWorker } from './cityWork.js';
 import { unpackWriter, unpackFurn } from './cityMsg.js';
 import { FACADE_CUT, FAR_WALLS, CityBuilder, MeshW as MeshWriter, FurnK as FurnWriter, readRec, cityParts, OCC, PQ, FAR_NP, TANK, farDone, farBytes, farPut, farRun, farOut, LEVELS, SECT, TALL_CELL, RELIEF_LV, hash } from './cityBuild.js';
 import { reliefJob } from './relief.js';
+import { pack, unpack, list } from './numPack.js';
 import { assembleTall, indexList, cutCells } from './tallAssemble.js';
 import { Signs } from './signs.js';
 import { marinaPatch } from './waterSites.js';
@@ -1172,7 +1173,7 @@ export class CityScenery extends CityBuilder {
     let tq = performance.now(); const pause = () => STEP.on || performance.now() - tq > 3;
     for (const c of r.cells) { cells.set(c.ck, this.writerIn(c, fw, remap)); if (pause()) { yield; tq = performance.now(); } }
     const wr = (w) => (w === 'box' || w === 'tank' ? fw[w] : cells.get(w));
-    for (let a = 0; a < r.ops.length; a += 128) { this.opsIn(r.ops.slice(a, a + 128), wr, t); if (pause()) { yield; tq = performance.now(); } }
+    for (const O = list(r.ops); O.left;) { this.opsIn(O, 128, wr, t); if (pause()) { yield; tq = performance.now(); } }
     this.statsIn(r.stats);
     t.arr = null; this.lowFinish(t, cells, r.occ, fw);
   }
@@ -1195,11 +1196,12 @@ export class CityScenery extends CityBuilder {
   // a writer (its arrays as written) and a cell's roof furniture's writers
   writerIn(c, fw, remap) { return unpackWriter(c, MeshW, fw, remap); } // (cityMsg.js: packed by the worker there too)
   furnIn(f, remap) { return unpackFurn(f, FurnK, remap); }
-  // the collision boxes, made in the order building() made them (wr: a writer by the name the worker gave it; t: the
+  // the collision boxes, made in the order building() made them, the next n of them (O: numPack.js list; wr: a writer by the name the worker gave it; t: the
   // tile a lazy one's parts are worked out for, unless the worker named its own); the entries, in that order
-  opsIn(ops, wr, t) {
+  opsIn(O, n, wr, t) {
     const E = [];
-    for (const { b, y0, y1, tile, p } of ops) {
+    for (; n-- > 0 && O.left;) {
+      const { b, y0, y1, tile, p } = O.next();
       const e = this.addBox(b, y0, y1, tile);
       if (p.parts) e.parts = p.parts;
       if (p.lz) lazyBoxes(this, e, ...p.lz, p.lzT ? this.tiles.get(p.lzT) : t);
@@ -1324,19 +1326,19 @@ export class CityScenery extends CityBuilder {
       have.add(key); const d = this.city.U.slice(tt.off, this.cwEnd.get(key)); data.push({ key, off: tt.off, data: d }); tr.push(d.buffer);
     }
     const tapes = {}; for (const rc of recs) { const T = this.ov.tapes[rc.ord]; if (T) tapes[rc.ord] = T; }
-    return [{ type: 'tall', id: ++this.cwId, k, cx: H.x0 + (gi + 0.5) * GROUP * H.tile, cz: H.z0 + (gj + 0.5) * GROUP * H.tile, recs: recs.map((rc) => ({ o: rc.o, cx: rc.cx, cz: rc.cz, top: rc.top, ord: rc.ord, tk: rc.t.i + ',' + rc.t.j })), data, tapes, lyOn: this.layoutOn(), patch: this.marinaPatch(), fac }, tr];
+    return [{ type: 'tall', id: ++this.cwId, k, cx: H.x0 + (gi + 0.5) * GROUP * H.tile, cz: H.z0 + (gj + 0.5) * GROUP * H.tile, recs: pack(recs.map((rc) => ({ o: rc.o, cx: rc.cx, cz: rc.cz, top: rc.top, ord: rc.ord, tk: rc.t.i + ',' + rc.t.j })), tr), data, tapes: pack(tapes, tr), lyOn: this.layoutOn(), patch: this.marinaPatch(), fac }, tr];
   }
   // group j's buildings back (its facade programs and writers made again when it came: tallStep): its collision boxes,
   // far pack (its entries: the boxes'), occluders and stats made here again, then its meshes as tallGroup makes them
   *tallArriveGen(j, r, remap, fws, M) {
     const wr = (w) => (w === 'M' ? M : fws.get(+w.slice(2))[w[0] === 'b' ? 'box' : 'tank']), E = [];
     let tq = performance.now();
-    for (let a = 0; a < r.ops.length; a += 256) { E.push(...this.opsIn(r.ops.slice(a, a + 256), wr, null)); if (STEP.on || performance.now() - tq > 4) { yield; tq = performance.now(); } } // (the collision boxes, a few hundred at a time)
+    for (const O = list(r.ops); O.left;) { E.push(...this.opsIn(O, 64, wr, null)); if (STEP.on || performance.now() - tq > 4) { yield; tq = performance.now(); } } // (the collision boxes, some at a time)
     const pk = { ...r.pk, t: r.tIdx.map((i) => (i >= 0 ? E[i] : null)) };
     if (remap) for (let o = 0; o < pk.n * FAR_NP; o += FAR_NP) for (const q of [3, 4, 7, 10]) { const id = remap.get(pk.prm[o + q]); if (id != null) pk.prm[o + q] = id; } // (its facade programs: front, rear, walls, roof look)
-    for (const ob of r.occ) { const t = this.tiles.get(ob.tk); delete ob.tk; (t.occ || (t.occ = [])).push(ob); if (this.core) { ob.ti = t.i; ob.tj = t.j; ob.ord = t.occ.length - 1; } } /* (New mode: as buildTall's) */
+    const occ = unpack(r.occ); for (const ob of occ) { const t = this.tiles.get(ob.tk); delete ob.tk; (t.occ || (t.occ = [])).push(ob); if (this.core) { ob.ti = t.i; ob.tj = t.j; ob.ord = t.occ.length - 1; } } /* (New mode: as buildTall's) */
     this.statsIn(r.stats); this.stats.tall += r.n;
-    if (r.A) { if (M.n) yield* this.tallMakeGen(j[0], M, r.A, r.occ, pk, fws); } else yield* this.tallMeshGen(j[0], M, r.lv, new Map(r.cells), r.occ, fws, new Map(r.ckOf), pk);
+    if (r.A) { if (M.n) yield* this.tallMakeGen(j[0], M, r.A, occ, pk, fws); } else yield* this.tallMeshGen(j[0], M, r.lv, new Map(r.cells), occ, fws, new Map(r.ckOf), pk);
     this.tallMeshes = this.tallGroups.flatMap((g) => g.cells);
   }
   // the groups back from the worker made, budget ms of them (in order)

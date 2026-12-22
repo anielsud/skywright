@@ -38,6 +38,7 @@ import { packWriter, packFurn, packOps, packStats } from './cityMsg.js';
 import { Ground } from './ground.js';
 import { WG } from './workerGround.js';
 import { assembleTall } from './tallAssemble.js';
+import { pack, unpack } from './numPack.js';
 
 const SEG = 10; // (numbers a building-line segment: setback.js indexSegs)
 
@@ -115,7 +116,7 @@ export function cityWorker() {
     const tr = [], ck = new Map(), cells = [];
     for (const [k, M] of st.cells) { ck.set(M, k); cells.push(packWriter(M, tr, { ck: k })); }
     const fw = st.fw ? packFurn(st.fw, tr) : null;
-    const ops = packOps(C.ops, (h) => (h === st.fw?.box ? 'box' : h === st.fw?.tank ? 'tank' : ck.get(h))), stats = packStats(C);
+    const ops = packOps(C.ops, (h) => (h === st.fw?.box ? 'box' : h === st.fw?.tank ? 'tank' : ck.get(h)), tr), stats = packStats(C);
     const fac = C.jobF.list(C.fac0); // (the programs this tile made, in order: ids from NCELL + fac0)
     C.feet = C.hy = C.hw = C.ops = C.jobF = null;
     return [{ id: m.id, cells, fw, occ: st.occ || [], ops, stats, fac, fac0: C.fac0, one }, tr];
@@ -127,8 +128,8 @@ export function cityWorker() {
     const U = C.city.U;
     for (const r of m.data) { U.set(r.data, r.off); C.have.add(r.key); }
     F.sync(m.fac); C.fac0 = F.count;
-    C.ov = { tapes: m.tapes }; C.lyOn = m.lyOn; C.patch = m.patch; C.roads = NO_ROADS; C.J = null; C.curLines = null;
-    C.tjob = { F: F.fork(), id: m.id, cx: m.cx, cz: m.cz, recs: m.recs.map((r) => ({ ...r, t: C.tiles.get(r.tk) })) };
+    C.ov = { tapes: unpack(m.tapes) }; C.lyOn = m.lyOn; C.patch = m.patch; C.roads = NO_ROADS; C.J = null; C.curLines = null;
+    C.tjob = { F: F.fork(), id: m.id, cx: m.cx, cz: m.cz, recs: unpack(m.recs).map((r) => ({ ...r, t: C.tiles.get(r.tk) })) };
     C.hy = new Map(); C.hw = new Map();
     return tallRun();
   }
@@ -149,12 +150,12 @@ export function cityWorker() {
     const names = new Map([[M, 'M']]), fws = [];
     for (const [fk, fw] of G.fws) { names.set(fw.box, 'b:' + fk); names.set(fw.tank, 't:' + fk); fws.push([fk, packFurn(fw, tr)]); }
     const at = new Map(C.ops.map((o, i) => [o.t, i]));
-    const ops = packOps(C.ops, (h) => names.get(h));
+    const ops = packOps(C.ops, (h) => names.get(h), tr);
     const tIdx = G.pk.t.map((e) => (e ? at.get(e) ?? -1 : -1)); delete pk.t;
     tr.push(pk.prm.buffer, pk.rings.buffer, pk.pts.buffer, pk.str.buffer, pk.edges.buffer);
-    const occ = G.occ.map((ob) => { const { t, ...o } = ob; return { ...o, tk: t.i + ',' + t.j }; });
+    const occ = G.occ.map((ob) => { const { t, ...o } = ob; return { ...o, tk: t.i + ',' + t.j }; }), occP = pack(occ, tr);
     const stats = packStats(C, true);
-    const fac = j.F.list(C.fac0), out = { id: j.id, tall: true, M: Mo, A, ...(A ? {} : { lv: G.lv, cells: [...G.cells], ckOf: [...G.ckOf] }), fws, occ, ops, pk, tIdx, n: G.n, stats, fac, fac0: C.fac0 };
+    const fac = j.F.list(C.fac0), out = { id: j.id, tall: true, M: Mo, A, ...(A ? {} : { lv: G.lv, cells: [...G.cells], ckOf: [...G.ckOf] }), fws, occ: occP, ops, pk, tIdx, n: G.n, stats, fac, fac0: C.fac0 };
     C.tjob = C.ops = C.hy = C.hw = null; C.roads = null; C.ov = null;
     return [out, tr];
   }
