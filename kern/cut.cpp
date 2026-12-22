@@ -1,6 +1,7 @@
 // A mesh cut away inside a cockpit's interior (src/interior.js says what and why, and is its JavaScript twin): the interior's
 // depth, the meshes settled from their corners, the rest split and cut along the boundary, its opened pieces lined.
 #include "mem.h"
+#include <wasm_simd128.h>
 
 // x ** y for x > 0 (a section's exponents: 2.4, 1 / 2.4 - 1 ...), good to a few units in the last place; two at once
 typedef double d2 __attribute__((vector_size(16))); typedef i64 l2 __attribute__((vector_size(16)));
@@ -36,17 +37,24 @@ static double tube(const double* s, double px, double py, double pz, double best
   }
   return lo(c, flat);
 }
+static inline d2 pick(d2 a, d2 b, l2 m) { return (d2)wasm_v128_bitselect((v128_t)a, (v128_t)b, (v128_t)m); }
+static inline bool any(l2 m) { return wasm_v128_any_true((v128_t)m); }
+static inline d2 at2(const double* p) { return (d2)wasm_v128_load(p); }
 static double well(const double* s, double slack, double px, double py, double pz) { // x0 x1 z0 z1 y0 nr n, points [x y z] ring by ring
   const double ox = hi(hi(s[0] - px, px - s[1]), 0), oz = hi(hi(s[2] - pz, pz - s[3]), 0), y0 = s[4]; if (ox > 0.02 || oz > 0.02 || py < y0 - 0.02) return -hi(hyp2(ox, oz), y0 - py) + slack;
-  const int nr = (int)s[5], n = (int)s[6]; const double* R = s + 7;
-  for (int k = 0; k < n; k++) { const double* q = R + k * 3; double x = q[0], z = q[2];
-    if (py < q[1]) for (int j = 1; j < nr; j++) { const double *a = R + ((j - 1) * n + k) * 3, *b = R + (j * n + k) * 3; if (py >= b[1] || j == nr - 1) { double d = a[1] - b[1], t = lo(1, hi(0, (a[1] - py) / (d == 0 ? 1 : d))); x = a[0] + (b[0] - a[0]) * t; z = a[2] + (b[2] - a[2]) * t; break; } }
-    gx[k] = x; gz[k] = z; }
-  double d2 = INF; bool in = false;
-  for (int k = 0, j = n - 1; k < n; j = k++) { const double ax = gx[j], az = gz[j], ex = gx[k] - ax, ez = gz[k] - az;
-    if ((gz[k] > pz) != (az > pz) && px < ax + (ex * (pz - az)) / (ez == 0 ? 1e-12 : ez)) in = !in;
-    double L = ex * ex + ez * ez, t = lo(1, hi(0, ((px - ax) * ex + (pz - az) * ez) / (L == 0 ? 1 : L))), dx = px - ax - ex * t, dz = pz - az - ez * t; d2 = lo(d2, dx * dx + dz * dz); }
-  return lo((in ? 1 : -1) * sq(d2), py - y0) + slack;
+  const int nr = (int)s[5], n = (int)s[6]; const double* R = s + 7; const d2 Y = { py, py }, X = { px, px }, Z = { pz, pz }; const auto two = [](const double* q) { return d2{ q[0], q[3] }; }; // (two of its points at a time)
+  const auto one = [](d2 d) { return pick(d2{ 1, 1 }, d, d == 0.0); }; const auto unit01 = [](d2 t) { return __builtin_wasm_pmin_f64x2(__builtin_wasm_pmax_f64x2(t, d2{ 0, 0 }), d2{ 1, 1 }); };
+  double *gx = ::gx + 2, *gz = ::gz + 2;
+  for (int k = 0; k < n; k += 2) { const int o = k + 1 < n ? k : k - 1; const double* q = R + o * 3; d2 x = two(q), z = two(q + 2); l2 live = Y < two(q + 1);
+    for (int j = 1; j < nr && any(live); j++) { const double *a = R + ((j - 1) * n + o) * 3, *b = R + (j * n + o) * 3; const d2 by = two(b + 1); const l2 here = j == nr - 1 ? live : live & (Y >= by); if (!any(here)) continue;
+      const d2 ay = two(a + 1), ax = two(a), az = two(a + 2), t = unit01((ay - Y) / one(ay - by)); x = pick(ax + (two(b) - ax) * t, x, here); z = pick(az + (two(b + 2) - az) * t, z, here); live &= ~here; }
+    wasm_v128_store(gx + o, (v128_t)x); wasm_v128_store(gz + o, (v128_t)z); }
+  gx[-1] = gx[n - 1]; gz[-1] = gz[n - 1]; d2 far = { INF, INF }; l2 odd = {};
+  for (int k = 0; k < n; k += 2) { const d2 ax = at2(gx + k - 1), az = at2(gz + k - 1), bz = at2(gz + k), ex = at2(gx + k) - ax, ez = bz - az, wx = X - ax, wz = Z - az; const l2 last = { 0, k + 1 < n ? 0 : -1 };
+    const l2 over = (bz > Z) ^ (az > Z); if (any(over)) odd ^= over & (X < ax + (ex * wz) / pick(d2{ 1e-12, 1e-12 }, ez, ez == 0.0)) & ~last;
+    const d2 t = unit01((wx * ex + wz * ez) / one(ex * ex + ez * ez)), dx = wx - ex * t, dz = wz - ez * t; far = __builtin_wasm_pmin_f64x2(far, pick(d2{ INF, INF }, dx * dx + dz * dz, last)); }
+  const double dd = lo(far[0], far[1]); const bool in = odd[0] != odd[1];
+  return lo((in ? 1 : -1) * sq(dd), py - y0) + slack;
 }
 static double shape(const Interior& I, const double* s, double x, double y, double z, double best) {
   const double* q = s + 2;
@@ -64,7 +72,7 @@ static double depthAt(const Interior& I, double x, double y, double z) {
   return lo(best, box) - I.margin;
 }
 EX(depths) void depths(const Interior* I, const double* p, int n, double* out) { for (int i = 0; i < n; i++) out[i] = depthAt(*I, p[i * 3], p[i * 3 + 1], p[i * 3 + 2]); }
-EX(section) void section(int n) { if (n > gn) { gx = (double*)halloc(n * 8); gz = (double*)halloc(n * 8); gn = n; } }
+EX(section) void section(int n) { if (n > gn) { gx = (double*)halloc(n * 8 + 48); gz = (double*)halloc(n * 8 + 48); gn = n; } }
 
 // ---- the cut
 static const double HMIN = 0.04, HSTEP = 0.004, SAFE = 1.6, K0 = 1.2;
