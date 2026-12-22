@@ -698,7 +698,7 @@ function settingsModal(onClose = null) {
     <label class="lbl">Privacy</label>
     <label class="check"><input type="checkbox" id="stats" ${settings.analytics !== false ? 'checked' : ''}> Share anonymous usage stats (which vehicles and places get used, frame rate, errors). No names or locations.</label>
     <details class="dev"><summary class="lbl">Developer</summary>
-      <div class="update-row"><button id="gfxdiag"${state === 'hangar' ? '' : ' disabled'}>Renderer diagnostics (about ${GFX_DIAG_MIN} minutes)</button><span class="version" style="text-align:left">For the developers (#642): holds a plane over New York, waits for the city to finish loading, and times short experiments against the plain view between them (a smaller canvas, parts of the world hidden, other frame policies), then shows the numbers and sends them. Your settings are put back after.${state === 'hangar' ? '' : ' From the hangar only.'}</span></div>
+      <div class="update-row"><button id="gfxdiag"${state === 'hangar' ? '' : ' disabled'}>Renderer diagnostics (about ${GFX_DIAG_MIN} minutes)</button><span class="version" style="text-align:left">For the developers (#642): holds a plane over New York at each quality in turn (the game restarts between them), times the view, and on Ultra each feature by itself, then shows the numbers and sends them. Your settings are put back after.${state === 'hangar' ? '' : ' From the hangar only.'}</span></div>
     </details>
     <p class="version">${buildInfo()} · device ${analytics.id}</p>
     <div class="update-row"><button id="upd">Check for updates</button><button id="wn">What’s new</button><span id="upd-status"></span></div>
@@ -2174,7 +2174,7 @@ async function boot() {
   window.__sky.compare = { begin: (o) => import('./gfxCompare.js').then((x) => x.begin(compareApi(), o)), result: () => import('./gfxCompare.js').then((x) => { try { const st = JSON.parse(localStorage.getItem('skywright.gfxCompare') || 'null'); return st && x.result(st); } catch { return null; } }) };
   try { if (localStorage.getItem('skywright.gfxCompare')) import('./gfxCompare.js').then((x) => x.resume(compareApi())).catch((e) => console.error('renderer diagnostics', e)); } catch { /* (no storage) */ }
 }
-const GFX_DIAG_MIN = 4; /* (src/gfxCompare.js DIAG_MINUTES) */
+const GFX_DIAG_MIN = 8; /* (src/gfxCompare.js DIAG_MINUTES) */
 const compareApi = () => ({ state: () => state, hint: (t) => ui.hint(t, 4000), paceMode });
 // The graphics can't run here (onDead above): said over everything, the splash and a loading screen too
 function graphicsStopped(webgl2) {
