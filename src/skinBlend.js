@@ -12,9 +12,10 @@
 import * as THREE from 'three';
 import { PARTS, revolve, airfoil } from './parts.js';
 import { PM } from './planeMaterials.js';
-import { V, ringLoft, fighterGlassR, fixNormals, clipGeometry, posKey, leatherMat } from './partDetail.js';
+import { V, ringLoft, fighterGlassR, fighterGlassLine, fixNormals, clipGeometry, posKey, leatherMat } from './partDetail.js';
 export { clipGeometry };
 import { clamp } from './noise.js';
+import { projectK } from './skinK.js';
 
 const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
 const smax = (a, b, k) => -smin(-a, -b, k);
@@ -54,6 +55,7 @@ const CK = {
     wall(th, t) { const s = Math.sin(th), c = Math.cos(th); if (t < 0.4) return [0.7 * s, -DEEP * (1 - t / 0.4), 0.7 * c]; const ph = ((t - 0.4) / 0.6) * Math.PI / 2 * 0.96; return [0.7 * s * Math.cos(ph), 0.98 * Math.sin(ph), 0.7 * c * Math.cos(ph)]; },
   },
 };
+const CKS = ['ck_bubble', 'ck_fighter', 'ck_open', 'ck_glassnose'], FIGHTER_LINE = fighterGlassLine(); // (as kern/skin.cpp numbers them; the fighter glass's half width along it)
 const MAST = { r_main: 0.7, r_main4: 0.9 };
 export const seatsCanopy = (id) => !!CK[id];
 
@@ -71,21 +73,24 @@ function profTable(prof) {
   }
   const at = (z) => { const u = clamp((z - z0) / span, 0, 1) * N, i = Math.min(N - 1, Math.floor(u)); return r[i] + (r[i + 1] - r[i]) * (u - i); };
   const slope = (z) => { const u = clamp((z - z0) / span, 0, 1) * N, i = Math.min(N - 1, Math.floor(u)); return (r[i + 1] - r[i]) / (span / N); };
-  return { z0, z1, at, slope };
+  const of = (t, z) => { const u = clamp((z - z0) / span, 0, 1) * N, i = Math.min(N - 1, Math.floor(u)); return t[i] + (t[i + 1] - t[i]) * (u - i); };
+  return { z0, z1, at, slope, of, r, span };
 }
 function bodyField(obj) {
   const b = obj.userData.body, W = b.skin.matrixWorld, inv = W.clone().invert(), sc = axisScales(W), s = Math.min(...sc);
-  const T = profTable(b.prof), sxy = Math.min(b.sx, b.sy), yOff = b.yOff;
+  const T = profTable(b.prof), sxy = Math.min(b.sx, b.sy), yo_ = new Float32Array(257); if (b.yOff) for (let i = 0; i < 257; i++) yo_[i] = b.yOff(T.z0 + (T.z1 - T.z0 || 1) * (i / 256)); /* (the body's rise along it, a table as its radius) */
   const f = (p) => {
     _l.copy(p).applyMatrix4(inv);
-    const z = _l.z, zc = z < T.z0 ? T.z0 : z > T.z1 ? T.z1 : z, r = T.at(zc), sl = T.slope(zc), yo = yOff ? yOff(zc) : 0;
+    const z = _l.z, zc = z < T.z0 ? T.z0 : z > T.z1 ? T.z1 : z, r = T.at(zc), sl = T.slope(zc), yo = T.of(yo_, zc);
     let d = ((Math.hypot(_l.x / b.sx, (_l.y - yo) / b.sy) - r) * sxy) / Math.sqrt(1 + sl * sl);
     const dz = Math.max(T.z0 - z, z - T.z1);
     if (dz > 0) d = d > 0 ? Math.hypot(d, dz) : dz;
     return d * s;
   };
   const rMax = Math.max(...b.prof.map((q) => q[1]));
-  return { kind: 'body', obj, f, box: new THREE.Box3().setFromObject(b.skin), rW: rMax * Math.max(b.sx, b.sy) * Math.max(sc[0], sc[1]), T, inv, W, sc, b };
+  /* (rec: the field's numbers for kern/skin.cpp, here and below) */
+  const rec = [0, ...inv.elements, s, b.sx, b.sy, sxy, T.z0, T.z1, T.span, ...T.r, ...yo_];
+  return { kind: 'body', rec, obj, f, box: new THREE.Box3().setFromObject(b.skin), rW: rMax * Math.max(b.sx, b.sy) * Math.max(sc[0], sc[1]), T, inv, W, sc, b };
 }
 // tapered capsule along local z from z0 to z1 (engines, tanks, boosters), kept just inside the real cowl so skin that
 // runs into it is hidden by the cowl; rear radius as a fraction of the front one per pod
@@ -94,7 +99,7 @@ function podField(obj, P, id) {
   const W = obj.matrixWorld, inv = W.clone().invert(), s = Math.min(...axisScales(W)), r0 = P.r * 0.9, r1 = r0 * (POD_TAPER[id] ?? 1), za = P.z0 + r0 * 0.4, zb = P.z1 - r1 * 0.4;
   const f = (p) => { _l.copy(p).applyMatrix4(inv); const zc = clamp(_l.z, za, zb), r = r0 + (r1 - r0) * ((zc - za) / (zb - za || 1)); return (Math.hypot(_l.x, _l.y, _l.z - zc) - r) * s; };
   const box = new THREE.Box3(V(-P.r, -P.r, P.z0), V(P.r, P.r, P.z1)).applyMatrix4(W);
-  return { kind: 'pod', obj, f, box, rW: P.r * s };
+  return { kind: 'pod', rec: [1, ...inv.elements, s, r0, r1, za, zb], obj, f, box, rW: P.r * s };
 }
 // rounded cone along local y (rotor mast fairing)
 function coneField(obj, yb, rb, yt, rt) {
@@ -104,7 +109,7 @@ function coneField(obj, yb, rb, yt, rt) {
     let d = Math.hypot(_l.x, _l.z) - r; const dy = Math.max(yb - _l.y, _l.y - yt); if (dy > 0) d = d > 0 ? Math.hypot(d, dy) : dy;
     return d * s * 0.9;
   };
-  return { kind: 'mast', obj, f, box: new THREE.Box3(V(-rb, yb, -rb), V(rb, yt, rb)).applyMatrix4(W), rW: rb * s };
+  return { kind: 'mast', rec: [2, ...inv.elements, s, yb, rb, yt, rt], obj, f, box: new THREE.Box3(V(-rb, yb, -rb), V(rb, yt, rb)).applyMatrix4(W), rW: rb * s };
 }
 // wing / tail as a swept airfoil box (span along local x; fins are built span-up and turned)
 function wingField(obj, id) {
@@ -121,7 +126,7 @@ function wingField(obj, id) {
     const m = Math.max(dy, dz, ds), d = m > 0 ? Math.hypot(Math.max(dy, 0), Math.max(dz, 0), Math.max(ds, 0)) : m;
     return d * s;
   };
-  return { kind: 'wing', obj, f, box: new THREE.Box3().setFromObject(obj), L, inv, fin };
+  return { kind: 'wing', rec: [3, ...inv.elements, s, fin ? 1 : 0, o.planform === 'ellipse' ? 1 : 0, o.tip, o.root, o.sweep, o.span, Math.sin(dih), cam, L, up.length, ...up.flat()], obj, f, box: new THREE.Box3().setFromObject(obj), L, inv, fin };
 }
 // Gear sponson: an elongated blister along the body axis around a retracting leg's strut top (C-130 style), for legs
 // hung off the side of a body under a high wing, whose strut tops otherwise end in mid air beside the fuselage.
@@ -129,7 +134,7 @@ function sponsonField(O, axis, r, hl) {
   const _d = V();
   const f = (p) => { _d.copy(p).sub(O); const a = _d.dot(axis); _d.addScaledVector(axis, -a); return (Math.hypot(_d.length() / r, a / hl) - 1) * r; };
   const box = new THREE.Box3().setFromCenterAndSize(O, V(1, 1, 1).multiplyScalar(2 * r)).union(new THREE.Box3().setFromCenterAndSize(O.clone().addScaledVector(axis, hl), V(1, 1, 1).multiplyScalar(2 * r))).union(new THREE.Box3().setFromCenterAndSize(O.clone().addScaledVector(axis, -hl), V(1, 1, 1).multiplyScalar(2 * r)));
-  return { kind: 'sponson', f, box, rW: r };
+  return { kind: 'sponson', rec: [4, O.x, O.y, O.z, axis.x, axis.y, axis.z, r, hl], f, box, rW: r };
 }
 // the body axis point closest to a world point, and a skin-function helper
 function axisPoint(B, wp) {
@@ -164,7 +169,8 @@ function cockpitSetup(cp, cobj, B) {
   const box = new THREE.Box3(), vMax = Math.max(C.v1, T ? T.cz + T.ez : C.v1);
   for (const u of [-C.a * gMax, C.a * gMax]) for (const h of [hb, Math.max(TUCK, T ? T.ey : 0)]) for (const v of [vc + (C.v0 * gMax - vc) * gvMax, vMax]) box.expandByPoint(C.local(u, h, v).applyMatrix4(W));
   const k = clamp(0.42 * C.a * s, 0.06, 0.4);
-  const ped = { kind: 'ped', obj: cobj, f, box: box.expandByScalar(k), k, reach: Math.max(0.3, gap + C.a * s * 1.2 + k) };
+  const rec = [5, ...inv.elements, s, CKS.indexOf(cp.id), hb, C.flare, vc, rampMax, ramp, TUCK, T ? 1 : 0, T?.ex ?? 1, T?.ey ?? 1, T?.ez ?? 1, T?.cz ?? 0, ...(cp.id === 'ck_fighter' ? [FIGHTER_LINE.length, ...FIGHTER_LINE.flat()] : [0])];
+  const ped = { kind: 'ped', rec, obj: cobj, f, box: box.expandByScalar(k), k, reach: Math.max(0.3, gap + C.a * s * 1.2 + k) };
   const vbox = new THREE.Box3();
   for (const u of [-C.a, C.a]) for (const h of [-DEEP, C.c + 0.1]) for (const v of [C.v0, C.v1]) vbox.expandByPoint(C.local(u, h, v).applyMatrix4(W));
   return { cp, cobj, C, W, inv, s, ped, vol, vbox, up: C.up.clone().transformDirection(W).normalize() };
@@ -177,7 +183,7 @@ function makeUnion(B, fields) {
   // stop: the point has crossed into another body's half of the neck (bisector) or reached a pod's skin
   const eval_ = (p, list) => { const fb = B.f(p); let f = fb, stop = false; for (const F of list) { const g = F.f(p); if ((F.stop === 'bis' && g < fb) || (F.stop === 'in' && g <= 0)) stop = true; f = smin(f, g, F.k); } return { f, stop }; };
   const tmp = [];
-  return { pick, eval: eval_, at: (p) => { tmp.length = 0; for (const F of fields) if (F.box.containsPoint(p)) tmp.push(F); return eval_(p, tmp).f; } };
+  return { fields, pick, eval: eval_, at: (p) => { tmp.length = 0; for (const F of fields) if (F.box.containsPoint(p)) tmp.push(F); return eval_(p, tmp).f; } };
 }
 const _g = V(), _gp = V();
 function gradient(U, list, p, h, out) {
@@ -187,7 +193,10 @@ function gradient(U, list, p, h, out) {
 // Push points (world, with world normals) out along their normals onto the union surface, keeping each point's own
 // distance to the body (decals float a few mm above it). A point stops early where it crosses into another body's half
 // of a shared neck (that body's skin covers the rest) or reaches a pod's skin. Returns per-point displacement.
-function project(U, B, P, N, { steps = 12 } = {}) {
+export const PROJECT = { watch: null, bodyField, wingField, coneField, makeUnion, push: (...a) => push(...a) }; // (tools/test/skink.js: runs each both ways)
+function project(U, B, P, N, o) { return PROJECT.watch ? PROJECT.watch((p, n) => push(U, B, p, n, o), U, P, N) : push(U, B, P, N, o); }
+function push(U, B, P, N, { steps = 12 } = {}) {
+  const K = projectK(U, B, P, N, steps); if (K) return K; /* (compiled: skinK.js; below, its JavaScript) */
   const n = P.length / 3, moved = new Float32Array(n), p0 = V(), nv = V(), p = V(), list = [];
   for (let i = 0; i < n; i++) {
     p0.fromArray(P, i * 3);
@@ -589,7 +598,7 @@ export function* blendSkinsGen(design, objs, { pods, addTo, quick = false, rivet
       } catch (e) { console.warn('skinBlend field', q.id, e); }
     });
     // a seam at one of its ends: rings close enough together there for the fair surface (fairSeam) to be followed
-    for (const S of seams) if (S.i === i || S.j === i) { const r = 0.6 * (S.eA.r + S.eB.r) + 1.2 * Math.abs(S.eA.r - S.eB.r) + 0.1; fields.push({ kind: 'seam', f: () => 1e9, k: 0.01, reach: 0, h: clamp(0.08 * Math.min(S.eA.r, S.eB.r), 0.025, 0.16), box: new THREE.Box3().setFromCenterAndSize(S.C, V(1, 1, 1).multiplyScalar(2 * r)) }); }
+    for (const S of seams) if (S.i === i || S.j === i) { const r = 0.6 * (S.eA.r + S.eB.r) + 1.2 * Math.abs(S.eA.r - S.eB.r) + 0.1; fields.push({ kind: 'seam', rec: [6], f: () => 1e9, k: 0.01, reach: 0, h: clamp(0.08 * Math.min(S.eA.r, S.eB.r), 0.025, 0.16), box: new THREE.Box3().setFromCenterAndSize(S.C, V(1, 1, 1).multiplyScalar(2 * r)) }); }
     if (!fields.length) continue;
     try {
       const t0 = performance.now(), U = reshape(B, fields, cks, quick); TM.reshape += performance.now() - t0; const t1 = performance.now();
