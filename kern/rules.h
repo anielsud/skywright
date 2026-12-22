@@ -60,33 +60,33 @@ enum { F_any, F_street, F_notRail, F_tubeRail, F_track, F_express };
 static inline bool passes(const Run& r, int f) { switch (f) { case F_any: return true; case F_street: return !r.minor; case F_notRail: return !r.rail; case F_tubeRail: return r.rail && !r.off && (r.cutA == O_tube || r.cutB == O_tube); case F_track: return r.minor && r.surf == 2; default: return r.kind == R_highway && r.pave == 0 && !r.off && !r.minor; } }
 struct Near { int q; double d, t; inline const Seg& s() const { return segs[q]; } int ri() const { return segs[q].run; } const Run& r() const { return runs[segs[q].run]; } double h() const { return segs[q].h0 + segs[q].dh * t; } double px() const { return segs[q].ax + segs[q].dx * t; } double pz() const { return segs[q].az + segs[q].dz * t; }
   double u() const { const Run& r = runs[segs[q].run]; const int s = segs[q].s; return r.s[s] + (r.s[s + 1] - r.s[s]) * t; } double dx() const { return segs[q].dx / sq(segs[q].L2); } double dz() const { return segs[q].dz / sq(segs[q].L2); } };
-static Near nearestIn(const Cells& C, double x, double z, int f) {
-  Near b = {-1, INF, 0}; const i32 *p, *e; if (!C.of(x, z, p, e)) return b;
-  for (; p < e; p++) { const Seg& s = segs[*p]; double t = segT(s.ax, s.az, s.dx, s.dz, s.L2, x, z), ex = x - (s.ax + s.dx * t), ez = z - (s.az + s.dz * t); if (past(ex, ez, b.d + s.hw)) continue; if (f != F_any && !passes(runs[s.run], f)) continue; double d = hyp2(ex, ez) - s.hw; if (b.q < 0 || d < b.d) { b.q = *p; b.d = d; b.t = t; } }
-  return b; }
 // A cell's few: of the segments a cell lists, those that could be the answer somewhere in it, found when the cell's first asked about, and held
 // four at a time as floats (from the chunk's middle). A distance in floats is good to well within ROUGH, so it says which few are worth working
 // out exactly; and nothing in a cell is further than CELL_R from its middle, so one that's 2 CELL_R further from there than the nearest is
 // never the nearest. All kept in the lists' order, so what's made of them is the same to the last bit
 // (p, n: the nearest street's; c, nc: the carriageways over a point's)
-struct FSeg { float ax, az, dx, dz, inv, hw, pave; i32 run; }; // (hw, pave: far below nothing for one that isn't a street, that isn't paved: never near)
+enum { S_minor = (i32)0x80000000, S_bare = 0x40000000 }; // (with a segment's run: not a street; no pavement)
+struct FSeg { float ax, az, dx, dz, inv, hw, side; i32 run; };
 struct FB { v128_t ax, az, dx, dz, inv, hw; i32 q[4]; }; struct Few { FB* p; i32 n; i32* c; i32 nc; };
 static FSeg* fseg; static Few* few; static float* roughD; static i32* roughR; static double midX, midZ; static bool wideRoads, hasF[8]; static const float CELL_R = 7.0711f, ROUGH = 0.02f, FAR = 1e30f;
 static inline v128_t rough(v128_t ex, v128_t ez, v128_t dx, v128_t dz, v128_t inv, v128_t hw) { const v128_t t = wasm_f32x4_pmin(wasm_f32x4_pmax(wasm_f32x4_mul(wasm_f32x4_add(wasm_f32x4_mul(ex, dx), wasm_f32x4_mul(ez, dz)), inv), wasm_f32x4_const_splat(0)), wasm_f32x4_const_splat(1)), gx = wasm_f32x4_sub(ex, wasm_f32x4_mul(dx, t)), gz = wasm_f32x4_sub(ez, wasm_f32x4_mul(dz, t)); return wasm_f32x4_sub(wasm_f32x4_sqrt(wasm_f32x4_add(wasm_f32x4_mul(gx, gx), wasm_f32x4_mul(gz, gz))), hw); }
 static inline v128_t rough(const FB& b, v128_t X, v128_t Z) { return rough(wasm_f32x4_sub(X, b.ax), wasm_f32x4_sub(Z, b.az), b.dx, b.dz, b.inv, b.hw); }
 static inline float least(v128_t v) { v = wasm_f32x4_pmin(v, wasm_i32x4_shuffle(v, v, 2, 3, 0, 1)); v = wasm_f32x4_pmin(v, wasm_i32x4_shuffle(v, v, 1, 0, 3, 2)); return wasm_f32x4_extract_lane(v, 0); }
 static void pack(Few& w, const i32* l, int n) { w.n = (n + 3) >> 2; w.p = anew<FB>(w.n); for (int i = 0; i < w.n * 4; i++) { FB& b = w.p[i >> 2]; const int k = i & 3; float* f = (float*)&b + k; if (i >= n) { f[0] = f[4] = f[8] = f[12] = f[16] = 0; f[20] = -FAR; b.q[k] = -1; continue; } const FSeg& s = fseg[l[i]]; f[0] = s.ax; f[4] = s.az; f[8] = s.dx; f[12] = s.dz; f[16] = s.inv; f[20] = s.hw; b.q[k] = l[i]; } }
-// n of a list's rough distances from a point, in roughD; the least. PAVED: from the pavements' edges, their streets in roughR; how far the second nearest street is
-template <bool PAVED> static __attribute__((noinline)) float roughAll(const i32* p, int n, double x, double z) { const v128_t X = wasm_f32x4_splat((float)(x - midX)), Z = wasm_f32x4_splat((float)(z - midZ)); v128_t mn = wasm_f32x4_const_splat(FAR); i32 tail[4];
+// n of a list's rough distances from a point, in roughD; the least. OF: streets, the rest FAR; paved streets, from their pavements' edges, their
+// runs in roughR, and it's how far the second nearest street is that's given; all, from their pavements' or verges' edges; all
+enum { A_streets, A_paved, A_sides, A_all };
+template <int OF> static __attribute__((noinline)) float roughAll(const i32* p, int n, double x, double z) { const v128_t X = wasm_f32x4_splat((float)(x - midX)), Z = wasm_f32x4_splat((float)(z - midZ)), far = wasm_f32x4_const_splat(FAR), out = wasm_i32x4_splat(OF == A_paved ? S_minor | S_bare : S_minor); v128_t mn = far; i32 tail[4];
   for (int i = 0; i < n; i += 4) { const i32* q = p + i; if (i + 4 > n) { for (int e = 0; e < 4; e++) tail[e] = i + e < n ? p[i + e] : nSegs; /* (one that's never near) */ q = tail; } const FSeg *a = fseg + q[0], *b = fseg + q[1], *c = fseg + q[2], *d = fseg + q[3];
-    const v128_t A = wasm_v128_load(a), B = wasm_v128_load(b), E = wasm_v128_load(c), F = wasm_v128_load(d), ax = wasm_i32x4_shuffle(A, B, 0, 4, 1, 5), dx = wasm_i32x4_shuffle(A, B, 2, 6, 3, 7), ay = wasm_i32x4_shuffle(E, F, 0, 4, 1, 5), dy = wasm_i32x4_shuffle(E, F, 2, 6, 3, 7), G = wasm_v128_load(&a->inv), H = wasm_v128_load(&b->inv), I = wasm_v128_load(&c->inv), J = wasm_v128_load(&d->inv), u = wasm_i32x4_shuffle(G, H, 0, 4, 1, 5), v = wasm_i32x4_shuffle(I, J, 0, 4, 1, 5);
-    v128_t r = rough(wasm_f32x4_sub(X, wasm_i64x2_shuffle(ax, ay, 0, 2)), wasm_f32x4_sub(Z, wasm_i64x2_shuffle(ax, ay, 1, 3)), wasm_i64x2_shuffle(dx, dy, 0, 2), wasm_i64x2_shuffle(dx, dy, 1, 3), wasm_i64x2_shuffle(u, v, 0, 2), wasm_i64x2_shuffle(u, v, 1, 3)); if (PAVED) { const v128_t w = wasm_i32x4_shuffle(G, H, 2, 6, 3, 7), y = wasm_i32x4_shuffle(I, J, 2, 6, 3, 7); r = wasm_f32x4_sub(r, wasm_i64x2_shuffle(w, y, 0, 2)); wasm_v128_store(roughR + i, wasm_i64x2_shuffle(w, y, 1, 3)); } mn = wasm_f32x4_pmin(mn, r); wasm_v128_store(roughD + i, r); }
-  const float m = least(mn); if (!PAVED || m >= FAR / 2) return m; int at = 0; for (;; at += 4) if (const u32 b = wasm_i32x4_bitmask(wasm_f32x4_eq(wasm_v128_load(roughD + at), wasm_f32x4_splat(m)))) { at += __builtin_ctz(b); break; }
-  const v128_t first = wasm_i32x4_splat(roughR[at]), far = wasm_f32x4_const_splat(FAR); mn = far; for (int i = 0; i < n; i += 4) mn = wasm_f32x4_pmin(mn, wasm_v128_bitselect(far, wasm_v128_load(roughD + i), wasm_i32x4_eq(wasm_v128_load(roughR + i), first))); return least(mn); }
+    const v128_t A = wasm_v128_load(a), B = wasm_v128_load(b), E = wasm_v128_load(c), F = wasm_v128_load(d), ax = wasm_i32x4_shuffle(A, B, 0, 4, 1, 5), dx = wasm_i32x4_shuffle(A, B, 2, 6, 3, 7), ay = wasm_i32x4_shuffle(E, F, 0, 4, 1, 5), dy = wasm_i32x4_shuffle(E, F, 2, 6, 3, 7), G = wasm_v128_load(&a->inv), H = wasm_v128_load(&b->inv), I = wasm_v128_load(&c->inv), J = wasm_v128_load(&d->inv), u = wasm_i32x4_shuffle(G, H, 0, 4, 1, 5), v = wasm_i32x4_shuffle(I, J, 0, 4, 1, 5), w = wasm_i32x4_shuffle(G, H, 2, 6, 3, 7), y = wasm_i32x4_shuffle(I, J, 2, 6, 3, 7), run = wasm_i64x2_shuffle(w, y, 1, 3);
+    v128_t r = rough(wasm_f32x4_sub(X, wasm_i64x2_shuffle(ax, ay, 0, 2)), wasm_f32x4_sub(Z, wasm_i64x2_shuffle(ax, ay, 1, 3)), wasm_i64x2_shuffle(dx, dy, 0, 2), wasm_i64x2_shuffle(dx, dy, 1, 3), wasm_i64x2_shuffle(u, v, 0, 2), wasm_i64x2_shuffle(u, v, 1, 3));
+    if (OF == A_paved || OF == A_sides) r = wasm_f32x4_sub(r, wasm_i64x2_shuffle(w, y, 0, 2)); if (OF == A_paved || OF == A_streets) r = wasm_v128_bitselect(r, far, wasm_i32x4_eq(wasm_v128_and(run, out), wasm_i32x4_const_splat(0))); if (OF == A_paved) wasm_v128_store(roughR + i, run); mn = wasm_f32x4_pmin(mn, r); wasm_v128_store(roughD + i, r); }
+  const float m = least(mn); if (OF != A_paved || m >= FAR / 2) return m; int at = 0; for (;; at += 4) if (const u32 b = wasm_i32x4_bitmask(wasm_f32x4_eq(wasm_v128_load(roughD + at), wasm_f32x4_splat(m)))) { at += __builtin_ctz(b); break; }
+  const v128_t first = wasm_i32x4_splat(roughR[at]); mn = far; for (int i = 0; i < n; i += 4) mn = wasm_f32x4_pmin(mn, wasm_v128_bitselect(far, wasm_v128_load(roughD + i), wasm_i32x4_eq(wasm_v128_load(roughR + i), first))); return least(mn); }
 static __attribute__((noinline)) void fewOf(int k) { const Cells& C = idxC; const i32 *p = C.v + C.at[k], n = C.at[k + 1] - C.at[k]; Few& w = few[k]; w.n = w.nc = 0; if (!n) return;
-  const float m = roughAll<false>(p, n, ((C.i0 + k / C.nj) + 0.5) * SC, ((C.j0 + k % C.nj) + 0.5) * SC); if (m >= FAR / 2) return;
+  const float m = roughAll<A_streets>(p, n, ((C.i0 + k / C.nj) + 0.5) * SC, ((C.j0 + k % C.nj) + 0.5) * SC); if (m >= FAR / 2) return;
   auto take = [&](i32* l, float lim) { const v128_t L = wasm_f32x4_splat(lim); int m = 0; for (int i = 0; i < n; i += 4) for (u32 b = wasm_i32x4_bitmask(wasm_f32x4_le(wasm_v128_load(roughD + i), L)); b; b &= b - 1) l[m++] = p[i + __builtin_ctz(b)]; return m; };
-  pack(w, roughR, take(roughR, m + 2 * CELL_R + ROUGH)); if (wideRoads) { w.c = anew<i32>(n); for (int i = nearC.at[k]; i < nearC.at[k + 1]; i++) if (fseg[nearC.v[i]].hw > 0) w.c[w.nc++] = nearC.v[i]; } else if (m <= CELL_R + ROUGH) { w.c = anew<i32>(n); w.nc = take(w.c, CELL_R + ROUGH); } }
+  pack(w, roughR, take(roughR, m + 2 * CELL_R + ROUGH)); if (wideRoads) { w.c = anew<i32>(n); for (int i = nearC.at[k]; i < nearC.at[k + 1]; i++) if (fseg[nearC.v[i]].run >= 0) w.c[w.nc++] = nearC.v[i]; } else if (m <= CELL_R + ROUGH) { w.c = anew<i32>(n); w.nc = take(w.c, CELL_R + ROUGH); } }
 static inline int cellAt(double x, double z) { const Cells& C = idxC; const double fi = fl(x / SC) - C.i0, fj = fl(z / SC) - C.j0; return fi >= 0 && fj >= 0 && fi < C.ni && fj < C.nj ? (int)fi * C.nj + (int)fj : -1; }
 // those of a cell's few no further than lim (a point's rough distances in roughD), each in turn
 template <class F> static inline void eachFew(const Few& w, float lim, F f) { const v128_t L = wasm_f32x4_splat(lim); for (int i = 0; i < w.n; i++) for (u32 m = wasm_i32x4_bitmask(wasm_f32x4_le(wasm_v128_load(roughD + i * 4), L)); m; m &= m - 1) f(w.p[i].q[__builtin_ctz(m)]); }
@@ -95,17 +95,20 @@ static inline float roughly(const Few& w, double x, double z) { const v128_t X =
 // (the near grid's nearest, where it's near enough to be sure of, is the wide one's: rules.js asks it first)
 static inline void nearer(Near& b, int q, double x, double z) { const Seg& s = segs[q]; const double t = segT(s.ax, s.az, s.dx, s.dz, s.L2, x, z), ex = x - (s.ax + s.dx * t), ez = z - (s.az + s.dz * t), d = hyp2(ex, ez) - s.hw; if (b.q < 0 || d < b.d) { b.q = q; b.d = d; b.t = t; } }
 static Near nearest(double x, double z, int f) { Near b = {-1, INF, 0}; if (!hasF[f]) return b;
-  if (f == F_express) { const i32 *p, *e; if (!idxC.of(x, z, p, e)) return b; const int n = e - p; roughAll<false>(p, n, x, z); float m = FAR / 2; for (int i = 0; i < n; i++) if (roughD[i] < m && passes(runs[fseg[p[i]].run], f)) m = roughD[i]; for (int i = 0; i < n; i++) if (roughD[i] <= m + ROUGH && passes(runs[fseg[p[i]].run], f)) nearer(b, p[i], x, z); return b; }
-  if (f != F_street) return nearestIn(idxC, x, z, f); const int k = cellAt(x, z); if (k < 0) return b; if (few[k].n < 0) fewOf(k); const Few* w = few + k; if (!w->n) return b;
+  if (f != F_street) { const i32 *p, *e; if (!idxC.of(x, z, p, e)) return b; const int n = e - p; roughAll<A_all>(p, n, x, z); float m = FAR / 2; for (int i = 0; i < n; i++) if (roughD[i] < m && passes(runs[segs[p[i]].run], f)) m = roughD[i]; for (int i = 0; i < n; i++) if (roughD[i] <= m + ROUGH && passes(runs[segs[p[i]].run], f)) nearer(b, p[i], x, z); return b; }
+  const int k = cellAt(x, z); if (k < 0) return b; if (few[k].n < 0) fewOf(k); const Few* w = few + k; if (!w->n) return b;
   eachFew(*w, roughly(*w, x, z) + ROUGH, [&](int q) { nearer(b, q, x, z); }); return b; }
 // (which street, no more: often plain from the rough distances)
 static int nearestStreet(double x, double z) { const int k = cellAt(x, z); if (k < 0 || !hasF[F_street]) return -1; if (few[k].n < 0) fewOf(k); const Few& w = few[k]; if (!w.n) return -1; int n = 0, one = -1; eachFew(w, roughly(w, x, z) + ROUGH, [&](int q) { n++; one = q; }); return n == 1 ? one : nearest(x, z, F_street).q; }
 
-static int junction(double x, double z, double& bd) { int b = -1; bd = INF; const i32 *p, *e; if (jC.of(x, z, p, e)) for (; p < e; p++) { const Junc& J = JN[*p]; if (J.lx) continue; double d = hyp2(x - J.x, z - J.z) - J.r; if (d < JBLEND && d < bd) { bd = d; b = *p; } } return b; }
+static int junction(double x, double z, double& bd) { int b = -1; bd = INF; const i32 *p, *e; if (jC.of(x, z, p, e)) for (; p < e; p++) { const Junc& J = JN[*p]; if (J.lx || past(x - J.x, z - J.z, J.r + JBLEND)) continue; double d = hyp2(x - J.x, z - J.z) - J.r; if (d < JBLEND && d < bd) { bd = d; b = *p; } } return b; }
+// (what the junctions make of a point, whatever its road's height, kept for the next asked: a point's two nearest streets ask it one after the other)
+static struct { double x, z, sw, ph, dm; bool lx; } jLast;
 static double streetH0(double x, double z, double h, bool lx) {
-  double sw = 0, sp = 0, dm = INF; const i32 *p, *e; if (!jC.of(x, z, p, e)) return h;
-  for (; p < e; p++) { const Junc& J = JN[*p]; if ((lx || (warp && !J.plane)) && !J.lx) continue; double d = hyp2(x - J.x, z - J.z) - J.r; if (d >= JBLEND) continue; double u = (JBLEND - d) / JBLEND, w = u * u, f = d > 0 ? J.r / (d + J.r) : 1; sw += w; sp += w * (J.y0 + (J.gx * (x - J.x) + J.gz * (z - J.z)) * f); if (d < dm) dm = d; }
-  if (sw == 0) return h; double ph = sp / sw; if (dm <= 0) return ph; return ph + (h - ph) * smp(dm / JBLEND); }
+  if (!(jLast.x == x && jLast.z == z && jLast.lx == lx)) { double sw = 0, sp = 0, dm = INF; const i32 *p, *e; if (jC.of(x, z, p, e))
+    for (; p < e; p++) { const Junc& J = JN[*p]; if ((lx || (warp && !J.plane)) && !J.lx) continue; if (past(x - J.x, z - J.z, J.r + JBLEND)) continue; double d = hyp2(x - J.x, z - J.z) - J.r; if (d >= JBLEND) continue; double u = (JBLEND - d) / JBLEND, w = u * u, f = d > 0 ? J.r / (d + J.r) : 1; sw += w; sp += w * (J.y0 + (J.gx * (x - J.x) + J.gz * (z - J.z)) * f); if (d < dm) dm = d; }
+    jLast = {x, z, sw, sp / sw, dm, lx}; }
+  const double ph = jLast.ph, dm = jLast.dm; if (jLast.sw == 0) return h; if (dm <= 0) return ph; return ph + (h - ph) * smp(dm / JBLEND); }
 static double streetH(double x, double z, double h, bool lx) {
   double a = streetH0(x, z, h, lx); if (!lx) return a; double f = 0; const i32 *p, *e; if (jC.of(x, z, p, e)) for (; p < e; p++) { const Junc& J = JN[*p]; if (!J.lx) continue; double d = hyp2(x - J.x, z - J.z) - J.r; f = hi(f, d <= 0 ? 1 : 1 - sstep(d / JBLEND)); }
   return f > 0 ? a + (streetH0(x, z, h, false) - a) * f : a; }
@@ -120,7 +123,7 @@ static Vec<Cand> bc;
 // (0: no road)
 static bool blendedIn(const Cells& C, double x, double z, bool rail, double& out, double& dmin) {
   const i32 *p, *e; dmin = INF; if (!C.of(x, z, p, e)) return false; bc.n = 0; const double ce = warp && !rail && !nearMouth(x, z) ? EDGE_CE : 0;
-  /* (streets: roughly first; the nearest's distance known from the start where no tunnel's mouth can put one out of it) */ const float* D = 0; double near = INF; if (!rail) { const float m = roughAll<false>(p, e - p, x, z); D = roughD; if (m >= FAR / 2) return false; if (!nPT) near = m + ROUGH; }
+  /* (streets: roughly first; the nearest's distance known from the start where no tunnel's mouth can put one out of it) */ const float* D = 0; double near = INF; if (!rail) { const float m = roughAll<A_streets>(p, e - p, x, z); D = roughD; if (m >= FAR / 2) return false; if (!nPT) near = m + ROUGH; }
   for (; p < e; p++) { double rd = 0; if (D) { rd = *D++; if (rd > FAR / 2) continue; } const Seg& s = segs[*p]; const Run& r = runs[s.run]; if (rail && !r.rail) continue; if (rd - ROUGH > hi(lo(near, dmin) + SBLEND, (rail ? 0 : side(r)) + ce)) continue; double t0 = ((x - s.ax) * s.dx + (z - s.az) * s.dz) / s.L2, t = clampd(t0, 0, 1), ex = x - s.ax - s.dx * t, ez = z - s.az - s.dz * t; const double sd = rail ? 0 : side(r);
     if (past(ex, ez, hi(dmin + SBLEND, sd + ce) + s.hw)) continue; if (!rail && pastCut(r, s.s, t0, O_tube) && behind(r, t0 > 1, x, z)) continue; /* (too far to count in the blend or to cover the point) */
     double d = hyp2(ex, ez) - s.hw, l = sq(s.L2); bc.push({d, s.h0 + s.dh * t, sd, s.dx / l, s.dz / l}); if (d < dmin) dmin = d; }
@@ -159,8 +162,8 @@ static COLD const Portal* portalFor(const Run& r, double x, double z) { const Po
 struct Bank { int r; double d, h, px, pz, lo, hi, y; };
 static Vec<Bank> per; static i32* perAt; static i32 perN;
 static double banks(double x, double z, double gz, bool railOnly, double y0) {
-  const i32 *p, *e; if (!idxC.of(x, z, p, e)) return y0; per.n = 0;
-  for (; p < e; p++) { const Seg& s = segs[*p]; const Run& r = runs[s.run]; if (railOnly && !r.rail) continue; double t0 = ((x - s.ax) * s.dx + (z - s.az) * s.dz) / s.L2; const double sd = side(r); if (s.s == 0 || s.s == r.n - 2) if (pastCut(r, s.s, t0, O_tube)) continue;
+  const i32 *p, *e; if (!idxC.of(x, z, p, e)) return y0; per.n = 0; if (!(roughAll<A_sides>(p, e - p, x, z) <= BANK_MAX + ROUGH)) return y0; const float* D = roughD;
+  for (; p < e; p++) { const double rd = *D++ - ROUGH; if (rd > BANK_MAX) continue; const Seg& s = segs[*p]; const Run& r = runs[s.run]; if (railOnly && !r.rail) continue; { const int b = perAt[s.run]; if (b < per.n && b >= 0 && per[b].r == s.run && rd > per[b].d) continue; } double t0 = ((x - s.ax) * s.dx + (z - s.az) * s.dz) / s.L2; const double sd = side(r); if (s.s == 0 || s.s == r.n - 2) if (pastCut(r, s.s, t0, O_tube)) continue;
     double t = clampd(t0, 0, 1), px = s.ax + s.dx * t, pz = s.az + s.dz * t; int b = perAt[s.run]; const bool has = b < per.n && b >= 0 && per[b].r == s.run; if (past(x - px, z - pz, (has ? per[b].d : BANK_MAX) + s.hw + sd)) continue;
     double d = hyp2(x - px, z - pz) - s.hw - sd; if (d <= BANK_MAX && (!has || d < per[b].d)) { if (!has) { b = per.n; perAt[s.run] = b; per.add(1); } per[b] = {s.run, hi(0, d), s.h0 + s.dh * t, px, pz, 0, 0, 0}; } }
   if (!per.n || gz < WL) return y0; double L = -INF, H = INF; const Bank* nb = 0; int tw = 0;
@@ -172,7 +175,7 @@ static double banks(double x, double z, double gz, bool railOnly, double y0) {
 struct Two { int r; double d, h; };
 static Vec<Two> two2;
 static bool lot(double x, double z, double& y, double& dd) {
-  const i32 *p, *e; if (!idxC.of(x, z, p, e)) return false; two2.n = 0; const int n = e - p; float lim = roughAll<true>(p, n, x, z); lim = lim >= FAR / 2 ? FAR / 2 : lim + ROUGH;
+  const i32 *p, *e; if (!idxC.of(x, z, p, e)) return false; two2.n = 0; const int n = e - p; float lim = roughAll<A_paved>(p, n, x, z); lim = lim >= FAR / 2 ? FAR / 2 : lim + ROUGH;
   for (int i = 0; i < n; i += 4) for (u32 m = wasm_i32x4_bitmask(wasm_f32x4_le(wasm_v128_load(roughD + i), wasm_f32x4_splat(lim))); m; m &= m - 1) { const Seg& s = segs[p[i + __builtin_ctz(m)]]; const Run& r = runs[s.run]; const double t = segT(s.ax, s.az, s.dx, s.dz, s.L2, x, z), ex = x - s.ax - s.dx * t, ez = z - s.az - s.dz * t, d = hyp2(ex, ez) - s.hw - r.pave;
     const int k = perAt[s.run]; if (k >= 0 && k < two2.n && two2[k].r == s.run) { if (d < two2[k].d) two2[k] = {s.run, d, s.h0 + s.dh * t}; } else { perAt[s.run] = two2.n; two2.push({s.run, d, s.h0 + s.dh * t}); } }
   if (!two2.n) return false; int a = 0, b = -1; for (int k = 1; k < two2.n; k++) if (two2[k].d < two2[a].d) a = k; for (int k = 0; k < two2.n; k++) if (k != a && (b < 0 || two2[k].d < two2[b].d)) b = k;
@@ -202,8 +205,8 @@ static bool overBed(double x, double z) {
   for (int k = 0; k < nSobS; k++) { const Seg& s = segs[(int)sobS[k]]; double t = segT(s.ax, s.az, s.dx, s.dz, s.L2, x, z); if (hyp2(x - s.ax - s.dx * t, z - s.az - s.dz * t) < s.hw) return true; } return false; }
 static COLD int region(double x, double z) {
   for (int k = 0; k < nPT; k++) { double u, v; portalUV(PT[k], x, z, u, v); if (u >= -0.005 && u <= PORTAL_T / 2 + 0.005 && ab(v) <= PT[k].W + 0.005) return K_lip; }
-  const i32 *p, *e; if (!idxC.of(x, z, p, e)) return K_ground; int best = K_ground, rank = 99; bool hasB = false; static const u8 RK[] = {99, 99, 0, 99, 2, 6, 4, 5, 3, 99, 1};
-  for (; p < e; p++) { const Seg& s = segs[*p]; const Run& r = runs[s.run]; double t0 = ((x - s.ax) * s.dx + (z - s.az) * s.dz) / s.L2; if (pastCut(r, s.s, t0, 0)) continue;
+  const i32 *p, *e; if (!idxC.of(x, z, p, e)) return K_ground; int best = K_ground, rank = 99; bool hasB = false; static const u8 RK[] = {99, 99, 0, 99, 2, 6, 4, 5, 3, 99, 1}; if (!(roughAll<A_sides>(p, e - p, x, z) <= 0.03 + ROUGH)) return K_ground; const float* D = roughD;
+  for (; p < e; p++) { if (*D++ > 0.03f + ROUGH) continue; const Seg& s = segs[*p]; const Run& r = runs[s.run]; double t0 = ((x - s.ax) * s.dx + (z - s.az) * s.dz) / s.L2; if (pastCut(r, s.s, t0, 0)) continue;
     if (r.cut) { bool in = false; for (int q = 0; q < r.cut->n && !in; q++) { const DEnd& c = (*r.cut)[q]; double a = (x - c.x) * c.ux + (z - c.z) * c.uz, v = (z - c.z) * c.ux - (x - c.x) * c.uz; in = a > 0 && a < c.D && ab(v) < c.W; } if (in) continue; }
     if (r.rail) { bool in = false; for (int q = 0; q < nPT && !in; q++) { double u, v; portalUV(PT[q], x, z, u, v); in = PT[q].rail && u >= 0 && u <= PORTAL_BEHIND && ab(v) <= PT[q].W; } if (in) continue; }
     double t = clampd(t0, 0, 1), d = hyp2(x - s.ax - s.dx * t, z - s.az - s.dz * t) - r.hw; int k;
@@ -253,21 +256,22 @@ static COLD void deckEnds() {
 static COLD void overBeds() {
   Vec<End> E; for (int i = 0; i < nRuns; i++) { const Run& r = runs[i]; if (r.off || r.minor || r.n < 2) continue; for (int B = 0; B < 2; B++) if (B ? r.cutB : r.cutA) { const int a = B ? r.n - 1 : 0, b = B ? r.n - 2 : 1; double dx = r.pts[a * 2] - r.pts[b * 2], dz = r.pts[a * 2 + 1] - r.pts[b * 2 + 1], l = hyp2(dx, dz); if (l == 0) l = 1; E.push({r.pts[a * 2], r.pts[a * 2 + 1], dx / l, dz / l, r.hw + 1}); } } sobE = E.p; nSobE = E.n;
   Vec<double> S; Vec<i32> rl; for (int q = 0; q < nSegs; q++) if (runs[segs[q].run].rail && !runs[segs[q].run].off) rl.push(q);
+  struct RB { double x0, x1, z0, z1; int a, e; }; Vec<RB> rb; for (int k = 0; k < rl.n; k++) { const Seg& c = segs[rl[k]]; const double hw = runs[c.run].hw + 0.01, bx = c.ax + c.dx, bz = c.az + c.dz; if (!k || segs[rl[k - 1]].run != c.run) rb.push({INF, -INF, INF, -INF, k, k}); RB& b = rb[rb.n - 1]; b.x0 = lo(b.x0, lo(c.ax, bx) - hw); b.x1 = hi(b.x1, hi(c.ax, bx) + hw); b.z0 = lo(b.z0, lo(c.az, bz) - hw); b.z1 = hi(b.z1, hi(c.az, bz) + hw); b.e = k + 1; } /* (each railway's box, a bit to spare) */
   if (rl.n) for (int q = 0; q < nSegs; q++) { const Seg& a = segs[q]; const Run& r = runs[a.run]; if (r.off || r.rail || r.minor) continue; const double *A = r.pts + a.s * 2, ha = r.h[a.s], hb = r.h[a.s + 1]; bool in = false;
-      for (int k = 0; k < rl.n && !in; k++) { const Seg& c = segs[rl[k]]; const Run& w = runs[c.run]; const double *C = w.pts + c.s * 2, hc = w.h[c.s], hd = w.h[c.s + 1], m = r.hw + w.hw; if (hi(A[0], A[2]) + r.hw + w.hw < lo(C[0], C[2]) || lo(A[0], A[2]) - r.hw - w.hw > hi(C[0], C[2]) || hi(A[1], A[3]) + r.hw + w.hw < lo(C[1], C[3]) || lo(A[1], A[3]) - r.hw - w.hw > hi(C[1], C[3])) continue;
+      for (int g = 0; g < rb.n && !in; g++) if (const RB& b = rb[g]; !(hi(A[0], A[2]) + r.hw < b.x0 || lo(A[0], A[2]) - r.hw > b.x1 || hi(A[1], A[3]) + r.hw < b.z0 || lo(A[1], A[3]) - r.hw > b.z1)) for (int k = b.a; k < b.e && !in; k++) { const Seg& c = segs[rl[k]]; const Run& w = runs[c.run]; const double *C = w.pts + c.s * 2, hc = w.h[c.s], hd = w.h[c.s + 1], m = r.hw + w.hw; if (hi(A[0], A[2]) + r.hw + w.hw < lo(C[0], C[2]) || lo(A[0], A[2]) - r.hw - w.hw > hi(C[0], C[2]) || hi(A[1], A[3]) + r.hw + w.hw < lo(C[1], C[3]) || lo(A[1], A[3]) - r.hw - w.hw > hi(C[1], C[3])) continue;
         const double P[4][3] = {{A[0], A[1], ha}, {A[2], A[3], hb}, {C[0], C[1], hc}, {C[2], C[3], hd}}; for (int e = 0; e < 4 && !in; e++) { const Seg& o = e < 2 ? c : a; double t = segT(o.ax, o.az, o.dx, o.dz, o.L2, P[e][0], P[e][1]), d = hyp2(P[e][0] - o.ax - o.dx * t, P[e][1] - o.az - o.dz * t); if (d >= m) continue; in = ab(o.h0 + o.dh * t - P[e][2]) >= STACK_D; } }
       if (in) S.push(q); }
   sobS = S.p; nSobS = S.n; }
 // the rules for a chunk's network, asked within [x0, z0, x1, z1] (runs, JN and the natural ground set)
 static void makeRules(double x0, double z0, double x1, double z1) {
-  FM = warp ? 8 : 4; hasRail = lxs = anyLx = false; NEAR_D = 0; nSegs = 0; bc = {}; hc = {}; per = {}; two2 = {}; cuts = {}; railCuts = {}; perAt = anew<i32>(nRuns + 1);
+  jLast.x = __builtin_nan(""); FM = warp ? 8 : 4; hasRail = lxs = anyLx = false; NEAR_D = 0; nSegs = 0; bc = {}; hc = {}; per = {}; two2 = {}; cuts = {}; railCuts = {}; perAt = anew<i32>(nRuns + 1);
   for (int i = 0; i < nRuns; i++) { Run& r = runs[i]; perAt[i] = -1; r.seg = nSegs; nSegs += r.n > 0 ? r.n - 1 : 0; if (r.rail) hasRail = true; if (!r.off) NEAR_D = hi(NEAR_D, r.hw); r.bend = 0; r.cut = 0; r.s = anew<double>(r.n + 1); r.s[0] = r.s0; for (int q = 1; q < r.n; q++) r.s[q] = r.s[q - 1] + hyp2(r.pts[q * 2] - r.pts[q * 2 - 2], r.pts[q * 2 + 1] - r.pts[q * 2 - 1]); }
   NEAR_D = PAD_N - NEAR_D; for (int q = 0; q < nJ; q++) if (JN[q].lx) lxs = anyLx = true;
   segs = anew<Seg>(nSegs + 1); idxC.box(x0, z0, x1, z1); nearC.box(x0, z0, x1, z1); offC.box(x0, z0, x1, z1); jC.box(x0 - 160, z0 - 160, x1 + 160, z1 + 160);
   for (int i = 0, q = 0; i < nRuns; i++) for (int s = 0; s + 1 < runs[i].n; s++, q++) { const Run& r = runs[i]; const double* p = r.pts + s * 2; Seg& S = segs[q]; S.ax = p[0]; S.az = p[1]; S.dx = p[2] - p[0]; S.dz = p[3] - p[1]; S.L2 = l2of(S.dx, S.dz); S.h0 = r.h[s]; S.dh = r.h[s + 1] - r.h[s]; S.hw = r.hw; S.run = i; S.s = s; }
   midX = (x0 + x1) / 2; midZ = (z0 + z1) / 2; wideRoads = false; memset(hasF, 0, sizeof hasF); fseg = anew<FSeg>(nSegs + 1); roughD = anew<float>(nSegs + 4); roughR = anew<i32>(nSegs + 4); few = anew<Few>(idxC.ni * idxC.nj + 1); memset(few, 0xff, idxC.ni * idxC.nj * sizeof(Few));
   for (int i = 0; i < nRuns; i++) { const Run& r = runs[i]; if (r.off) continue; if (r.hw > PAD_N - 0.5) wideRoads = true; for (int f = 0; f < 6; f++) if (passes(r, f)) hasF[f] = true; }
-  for (int q = 0; q < nSegs; q++) { const Seg& S = segs[q]; const Run& r = runs[S.run]; fseg[q] = {(float)(S.ax - midX), (float)(S.az - midZ), (float)S.dx, (float)S.dz, (float)(1 / S.L2), r.minor ? -FAR : (float)S.hw, r.pave != 0 ? (float)r.pave : -FAR, S.run}; } fseg[nSegs] = {0, 0, 0, 0, 0, -FAR, 0, -1};
+  for (int q = 0; q < nSegs; q++) { const Seg& S = segs[q]; const Run& r = runs[S.run]; fseg[q] = {(float)(S.ax - midX), (float)(S.az - midZ), (float)S.dx, (float)S.dz, (float)(1 / S.L2), (float)S.hw, (float)side(r), S.run | (r.minor ? S_minor : 0) | (r.pave == 0 ? S_bare : 0)}; } fseg[nSegs] = {0, 0, 0, 0, 0, -FAR, 0, S_minor | S_bare};
   for (int pass = 0; pass < 2; pass++) { if (pass) { idxC.sums(); nearC.sums(); offC.sums(); jC.sums(); }
     for (int q = 0; q < nSegs; q++) { const Run& r = runs[segs[q].run]; if (r.off == O_rails) continue; const double* p = r.pts + segs[q].s * 2; const double a = lo(p[0], p[2]), b = lo(p[1], p[3]), c = hi(p[0], p[2]), d = hi(p[1], p[3]);
       if (r.off) { const double w = r.hw + (r.off == O_deck ? DECK_SIDE + DECK_CUT : TUBE_SIDE + 0.5 + FM * FILL_SLOPE); if (pass) offC.put(a - w, b - w, c + w, d + w, q); else offC.count(a - w, b - w, c + w, d + w); }
