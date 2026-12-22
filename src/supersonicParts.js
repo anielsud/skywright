@@ -9,10 +9,11 @@
 // They register into PARTS like parts.js's own (same fields, same build(color, { detail }) contract). Everything is
 // procedural and built in part space, so any size, mirror or position works.
 import * as THREE from 'three';
+import { tubeOf } from './tubeFast.js';
 import { PARTS, revolve, smoothProfile, loft } from './parts.js';
 import { M } from './materials.js';
 import { PM, SKIN_TILE } from './planeMaterials.js';
-import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
+import { mergeGeometries } from './shapes.js';
 import { V, Bag, bar, pipe, shell, ringLoft, capHoles, norm } from './partDetail.js';
 import { tandemInterior } from './jetCockpit.js';
 
@@ -232,7 +233,7 @@ function tandemCanopy(c, lv) {
   const bow = (z, rad) => { const pts = []; for (let i = 0; i <= 18; i++) pts.push(tcPt(z, -Math.PI / 2 + Math.PI * (i / 18), 1.012)); return pipe(pts, rad, 6, 48); };
   b.add(bow(-1.62, 0.03), paint); b.add(bow(split, 0.04), paint);
   const sill = []; for (let i = 0; i < 40; i++) { const t = i / 40, z = t < 0.5 ? z0 + 0.04 + (z1 - z0 - 0.08) * (t * 2) : z1 - 0.04 - (z1 - z0 - 0.08) * ((t - 0.5) * 2), sgn = t < 0.5 ? 1 : -1; sill.push(tcPt(z, sgn * Math.PI / 2, 1.0).add(V(sgn * 0.02, 0.0, 0))); }
-  b.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(sill, true), 120, 0.035, 6, true), paint);
+  b.add(tubeOf(new THREE.CatmullRomCurve3(sill, true), 120, 0.035, 6, true), paint);
   // the windscreen centre post (a V windscreen) and a frame line along the top of the pilot's hood
   { const pts = []; for (let i = 0; i <= 8; i++) pts.push(tcPt(-1.62 - 0.6 * (i / 8) ** 1.3, 0, 1.012)); b.add(pipe(pts, 0.022, 6, 24), paint); }
   if (lv) {

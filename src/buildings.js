@@ -166,7 +166,7 @@ function paintAtlas(CELL, photo) {
   let roughBlue = null;
   if (photo) {
     const [, , rIm] = matImgs; roughBlue = document.createElement('canvas'); roughBlue.width = rIm.naturalWidth; roughBlue.height = rIm.naturalHeight;
-    const rb = roughBlue.getContext('2d'); rb.drawImage(rIm, 0, 0); rb.globalCompositeOperation = 'multiply'; rb.fillStyle = '#0000ff'; rb.fillRect(0, 0, roughBlue.width, roughBlue.height);
+    const rb = roughBlue.getContext('2d', { willReadFrequently: true }); rb.drawImage(rIm, 0, 0); rb.globalCompositeOperation = 'multiply'; rb.fillStyle = '#0000ff'; rb.fillRect(0, 0, roughBlue.width, roughBlue.height);
   }
   let rnd = 12345; const R = () => ((rnd = (rnd * 16807) % 2147483647) / 2147483647);
   let cellNo = 0;

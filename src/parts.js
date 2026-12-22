@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { M } from './materials.js';
 import { PM, SKIN_TILE, lightGeometry } from './planeMaterials.js';
-import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
+import { mergeGeometries, indexAttr } from './shapes.js';
 import { bladeGeometry, rotorBlade, propEngineDetail, jetEngineDetail, rocketDetail, gearLegDetailed, strutLegs, cockpitBuild, openCockpitBuild, airlinerNoseBuild, carEngineDetail, rotorDetail, strutDetail, ringLoft, Bag, V, bar, shell, glassNoseBuild, electricMotorDetail, landLightBuild, navLightBuild, pylonBuild } from './partDetail.js';
 
 // ---------- geometry helpers ----------
@@ -11,37 +11,25 @@ import { bladeGeometry, rotorBlade, propEngineDetail, jetEngineDetail, rocketDet
 // uv1 is in metres for the panel-skin texture: u = z, v = arc length around the widest section (rounded so the
 // texture wraps without a seam).
 export function revolve(profile, { segs = 32, sy = 1, sx = 1, yOff = null, cap = false } = {}) {
-  const pos = [], uv = [], uv1 = [], idx = [];
   const z0 = profile[0][0], z1 = profile[profile.length - 1][0];
   const rMax = Math.max(...profile.map((p) => p[1])) * (sx + sy) / 2, half = SKIN_TILE / 2;
   const circ = Math.max(1, Math.round((2 * Math.PI * rMax) / half)) * half;
-  for (let j = 0; j < profile.length; j++) {
-    const [z, r] = profile[j];
-    const yo = yOff ? yOff(z) : 0;
-    for (let i = 0; i <= segs; i++) {
-      const th = (i / segs) * Math.PI * 2;
-      pos.push(Math.sin(th) * r * sx, Math.cos(th) * r * sy + yo, z);
-      uv.push((z - z0) / (z1 - z0), i / segs); uv1.push(z, (i / segs) * circ);
-    }
+  const nj = profile.length, row = segs + 1, ends = cap ? [[0, true], [nj - 1, false]].filter(([j]) => !(profile[j][1] < 0.01)) : [], n = nj * row + ends.length; // (cap: the open ends closed with a flat disc: front faces -z, back faces +z)
+  const pos = new Float32Array(n * 3), uv = new Float32Array(n * 2), uv1 = new Float32Array(n * 2), idx = new Uint32Array((nj - 1) * segs * 6 + ends.length * segs * 3), S = new Float64Array(row), C = new Float64Array(row);
+  for (let i = 0; i <= segs; i++) { const th = (i / segs) * Math.PI * 2; S[i] = Math.sin(th); C[i] = Math.cos(th); }
+  for (let j = 0, k = 0; j < nj; j++) {
+    const z = profile[j][0], r = profile[j][1], yo = yOff ? yOff(z) : 0, u = (z - z0) / (z1 - z0);
+    for (let i = 0; i <= segs; i++, k++) { pos[k * 3] = S[i] * r * sx; pos[k * 3 + 1] = C[i] * r * sy + yo; pos[k * 3 + 2] = z; uv[k * 2] = u; uv[k * 2 + 1] = i / segs; uv1[k * 2] = z; uv1[k * 2 + 1] = (i / segs) * circ; }
   }
-  const row = segs + 1;
-  for (let j = 0; j < profile.length - 1; j++) for (let i = 0; i < segs; i++) {
-    const a = j * row + i, b = (j + 1) * row + i, c = (j + 1) * row + i + 1, d = j * row + i + 1;
-    idx.push(a, b, c, a, c, d);
-  }
-  if (cap) { // close open ends with a flat disc (front faces -z, back faces +z)
-    for (const [j, front] of [[0, true], [profile.length - 1, false]]) {
-      if (profile[j][1] < 0.01) continue;
-      const centre = pos.length / 3, yo = yOff ? yOff(profile[j][0]) : 0;
-      pos.push(0, yo, profile[j][0]); uv.push(front ? 0 : 1, 0.5); uv1.push(profile[j][0], 0);
-      for (let i = 0; i < segs; i++) { const a = j * row + i, b = j * row + i + 1; front ? idx.push(centre, a, b) : idx.push(centre, b, a); }
-    }
-  }
+  let q = 0;
+  for (let j = 0; j < nj - 1; j++) for (let i = 0; i < segs; i++) { const a = j * row + i, b = a + row; idx[q++] = a; idx[q++] = b; idx[q++] = b + 1; idx[q++] = a; idx[q++] = b + 1; idx[q++] = a + 1; }
+  ends.forEach(([j, front], e) => {
+    const c = nj * row + e, z = profile[j][0]; pos[c * 3 + 1] = yOff ? yOff(z) : 0; pos[c * 3 + 2] = z; uv[c * 2] = front ? 0 : 1; uv[c * 2 + 1] = 0.5; uv1[c * 2] = z;
+    for (let i = 0; i < segs; i++) { const a = j * row + i; idx[q++] = c; idx[q++] = front ? a : a + 1; idx[q++] = front ? a + 1 : a; }
+  });
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setAttribute('uv1', new THREE.Float32BufferAttribute(uv1, 2));
-  g.setIndex(idx); g.computeVertexNormals();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('uv1', new THREE.BufferAttribute(uv1, 2));
+  g.setIndex(indexAttr(idx)); g.computeVertexNormals();
   return g;
 }
 

@@ -11,6 +11,7 @@
 // every arm, spring and shaft), or baked into static geometry where nothing moves (part pictures, parked models).
 // Nothing here is read by physics.
 import * as THREE from 'three';
+import { tubeOf } from './tubeFast.js';
 import { V, Bag, norm } from './partDetail.js';
 
 const UNIT = new Map();
@@ -33,7 +34,7 @@ function coilGeo(R, L0) {
     const y = t < e ? (t / e) * end : t > 1 - e ? L0 - ((1 - t) / e) * end : end + ((t - e) / (1 - 2 * e)) * (L0 - 2 * end);
     pts.push(V(Math.cos(a) * R, y + wire, Math.sin(a) * R));
   }
-  const g = norm(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), N, wire, 5, false)); g.userData.L0 = L0 + wire * 2;
+  const g = norm(tubeOf(new THREE.CatmullRomCurve3(pts), N, wire, 5, false)); g.userData.L0 = L0 + wire * 2;
   UNIT.set(key, g); return g;
 }
 

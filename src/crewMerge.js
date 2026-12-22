@@ -8,7 +8,7 @@
 // Kept apart from crew.js: that file's hash versions the solved postures (deploy.yml SOLVER) and nothing here changes a
 // pose. The merged geometry is new (freed with the flight: main.js collectGpu); the pieces' are crew.js's shared cache.
 import * as THREE from 'three';
-import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
+import { mergeGeometries } from './shapes.js';
 import { crewLodGeos, crewLodSet } from './crewLod.js';
 
 const KINDS = new Set(['crew_fabric', 'crew_skin', 'crew_paint', 'crew_rubber', 'crew_hair', 'crew_metal']);

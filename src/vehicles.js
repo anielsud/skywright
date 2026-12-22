@@ -7,7 +7,7 @@
 // already drive (and sound), just unseen.
 import * as THREE from 'three';
 import { FIRE } from './airportBuildings.js';
-import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
+import { mergeGeometries } from './shapes.js';
 import { mulberry32, clamp } from './noise.js';
 import { glowTexture } from './materials.js';
 import { RoadLanes } from './roadLanes.js';

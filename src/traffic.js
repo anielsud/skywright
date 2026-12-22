@@ -4,7 +4,7 @@ import { PARTS } from './parts.js';
 import { partMatrix } from './design.js';
 import { mulberry32, clamp } from './noise.js';
 import { M, glowTexture } from './materials.js';
-import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
+import { mergeGeometries } from './shapes.js';
 import { Vehicles } from './vehicles.js';
 import { assembleGen, kitify } from './planeDetail.js';
 import { NavLights, lightLayout, heliLamps } from './navLights.js';

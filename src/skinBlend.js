@@ -10,6 +10,7 @@
 // Fields are approximate signed distances in world metres (evaluated analytically from the part shapes, so the result
 // follows resizing and mirroring). Everything here is cosmetic: physics reads partInfo(), which never sees it.
 import * as THREE from 'three';
+import { tubeOf } from './tubeFast.js';
 import { PARTS, revolve, airfoil } from './parts.js';
 import { PM } from './planeMaterials.js';
 import { V, ringLoft, fighterGlassR, fighterGlassLine, fixNormals, clipGeometry, posKey, leatherMat } from './partDetail.js';
@@ -318,7 +319,7 @@ function seatCanopy(ck, U, bodyColor, addTo, rivets) {
   const outOf = (p) => { const d = p.clone().sub(ctr); d.addScaledVector(up, -d.dot(up)); return d.normalize(); };
   // sill: a rounded frame along the seam (leather coaming on open cockpits)
   const rad = C.sill * s, sillPts = seam.map((p) => p.clone().addScaledVector(outOf(p), rad * 0.45).addScaledVector(up, rad * 0.15));
-  addTo(cobj, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(sillPts, true), NS * 2, rad, C.rimColour ? 10 : 6, true), C.rimColour ? leatherMat(cp.color) : PM.skin(bodyColor));
+  addTo(cobj, tubeOf(new THREE.CatmullRomCurve3(sillPts, true), NS * 2, rad, C.rimColour ? 10 : 6, true), C.rimColour ? leatherMat(cp.color) : PM.skin(bodyColor));
   // open cockpits: the windscreen stands on the front of that padded coaming
   const scr = cobj.userData.screen;
   if (scr) { let f = null; for (const p of sillPts) { const q = p.clone().applyMatrix4(ck.inv); if (!f || q.z < f.z) f = q; } scr.position.set(0, f.y + C.sill * 0.55, f.z + C.sill * 0.9); }

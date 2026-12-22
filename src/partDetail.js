@@ -4,7 +4,7 @@
 // nothing here can change hull points, mass centres or any other physics input.
 // Small pieces are tagged near (userData.near): planeDetail's LOD hides them beyond a few dozen metres.
 import * as THREE from 'three';
-import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
+import { mergeGeometries } from './shapes.js';
 import { M } from './materials.js';
 import { PM, lightGeometry } from './planeMaterials.js';
 import { LivePanel } from './liveDisplays.js';
@@ -12,6 +12,9 @@ import { airlinerPFD, airlinerND, airlinerENG, airlinerGear, airlinerISFD, pfdKe
 import { FOG } from './shaders.js';
 import { revolve, airfoil } from './parts.js'; // (circular, used at build time only)
 import { bubbleInterior } from './bubbleCockpit.js'; // (circular, used at build time only)
+import { tubeOf } from './tubeFast.js';
+import { clip, cap, thicken, loft, fixNormals } from './shapes.js';
+export { fixNormals };
 import { fighterInterior } from './jetCockpit.js'; // (circular too: build time only)
 
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -20,20 +23,6 @@ const _e = new THREE.Euler(), _q = new THREE.Quaternion();
 export const mx = (p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1]) => new THREE.Matrix4().compose(V(...p), _q.setFromEuler(_e.set(...r)), V(...s));
 
 // Same attribute set + an index on every geometry so a Bag can merge them.
-// Zero-length normals (degenerate tips, collapsed rings) turn into NaN in the lighting shader, and bloom smears a NaN
-// pixel into a black block: give them the direction away from the geometry's centre instead.
-export function fixNormals(g) {
-  const n = g.attributes.normal, p = g.attributes.position; if (!n) return g;
-  let c = null;
-  for (let i = 0; i < n.count; i++) {
-    const x = n.getX(i), y = n.getY(i), z = n.getZ(i), l = Math.hypot(x, y, z);
-    if (l > 1e-6 && Number.isFinite(l)) continue;
-    if (!c) { g.computeBoundingBox(); c = g.boundingBox.getCenter(new THREE.Vector3()); }
-    const d = new THREE.Vector3(p.getX(i), p.getY(i), p.getZ(i)).sub(c); if (d.lengthSq() < 1e-12) d.set(0, 1, 0); d.normalize();
-    n.setXYZ(i, d.x, d.y, d.z);
-  }
-  n.needsUpdate = true; return g;
-}
 export function norm(g) {
   for (const k of Object.keys(g.attributes)) if (!KEEP.includes(k)) g.deleteAttribute(k);
   if (!g.attributes.normal) g.computeVertexNormals();
@@ -93,126 +82,25 @@ export function bar(a, b, w, h = w, round = false, segs = 8) {
   g.applyMatrix4(new THREE.Matrix4().compose(a.clone().add(b).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), d.normalize()), V(1, 1, 1)));
   return g;
 }
-export const tube = (pts, r, segs = 6, steps = 0) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), steps || pts.length * 5, r, segs, false);
+export const tube = (pts, r, segs = 6, steps = 0) => tubeOf(new THREE.CatmullRomCurve3(pts), steps || pts.length * 5, r, segs);
 // a tube with its ends closed (pipes, cage tubes, bows: their open ends showed as holes)
-export function pipe(pts, r, segs = 6, steps = 0) {
-  const g = tube(pts, r, segs, steps), T = g.parameters.tubularSegments, R = segs, P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv;
-  const pos = Array.from(P.array), nrm = Array.from(N.array), uv = Array.from(U.array), idx = Array.from(g.index.array), c = g.parameters.path;
-  for (const [ring, t, flip] of [[0, 0, false], [T, 1, true]]) {
-    const p = c.getPointAt(t), d = c.getTangentAt(t).multiplyScalar(flip ? 1 : -1), ci = pos.length / 3; pos.push(p.x, p.y, p.z); nrm.push(d.x, d.y, d.z); uv.push(t, 0.5);
-    for (let i = 1; i <= R; i++) { const a = ring * (R + 1) + i - 1, b = a + 1; if (flip) idx.push(b, a, ci); else idx.push(a, b, ci); }
-  }
-  const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); o.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3)); o.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); o.setIndex(idx);
-  return o;
-}
+export function pipe(pts, r, segs = 6, steps = 0) { return tubeOf(new THREE.CatmullRomCurve3(pts), steps || pts.length * 5, r, segs, false, true); }
 
 // Closed loops (all the same length) joined into a skin; optional caps. Winding is checked so normals face outwards.
-export function ringLoft(rings, capStart = false, capEnd = false) {
-  const n = rings[0].length, pos = [], idx = [];
-  for (const r of rings) for (const p of r) pos.push(p.x, p.y, p.z);
-  const ctr = (r) => r.reduce((s, p) => s.add(p), V()).multiplyScalar(1 / r.length);
-  for (let k = 0; k < rings.length - 1; k++) for (let i = 0; i < n; i++) {
-    const a = k * n + i, b = k * n + ((i + 1) % n), c = (k + 1) * n + ((i + 1) % n), d = (k + 1) * n + i;
-    idx.push(a, b, c, a, c, d);
-  }
-  const k = Math.floor((rings.length - 1) / 2), A = rings[k][0], B = rings[k][1], C = rings[k + 1][1];
-  if (B.clone().sub(A).cross(C.clone().sub(A)).dot(A.clone().sub(ctr(rings[k]))) < 0) for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; }
-  const cap = (k, k2) => {
-    const c = ctr(rings[k]), away = c.clone().sub(ctr(rings[k2])), ci = pos.length / 3; pos.push(c.x, c.y, c.z);
-    const a = rings[k][0], b = rings[k][1], flip = b.clone().sub(c).cross(a.clone().sub(c)).dot(away) < 0;
-    for (let i = 0; i < n; i++) { const a = k * n + i, b = k * n + ((i + 1) % n); flip ? idx.push(ci, a, b) : idx.push(ci, b, a); }
-  };
-  if (capStart) cap(0, 1);
-  if (capEnd) cap(rings.length - 1, rings.length - 2);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
-  return g;
-}
+export function ringLoft(rings, capStart = false, capEnd = false) { return loft(rings, capStart, capEnd); }
 
 // ---------- clipping an indexed geometry by a per-vertex value (< 0 is cut away) ----------
-export function clipGeometry(geo, val) {
-  const idx = geo.index ? geo.index.array : [...Array(geo.attributes.position.count).keys()];
-  const names = Object.keys(geo.attributes), src = names.map((k) => geo.attributes[k]), arr = src.map((a) => Array.from(a.array));
-  let count = geo.attributes.position.count; const cache = new Map(), out = [];
-  let any = false; for (let i = 0; i < val.length; i++) if (val[i] < 0) { any = true; break; }
-  if (!any) return null;
-  const cut = (a, b) => {
-    const key = a < b ? a * 1e7 + b : b * 1e7 + a; if (cache.has(key)) return cache.get(key);
-    const t = val[a] / (val[a] - val[b]), n = count++;
-    src.forEach((A, k) => { const s = A.itemSize, d = arr[k]; for (let c = 0; c < s; c++) d.push(d[a * s + c] + (d[b * s + c] - d[a * s + c]) * t); if (names[k] === 'normal') { const o = n * 3, l = Math.hypot(d[o], d[o + 1], d[o + 2]) || 1; d[o] /= l; d[o + 1] /= l; d[o + 2] /= l; } });
-    cache.set(key, n); return n;
-  };
-  for (let i = 0; i < idx.length; i += 3) {
-    const tri = [idx[i], idx[i + 1], idx[i + 2]], ins = tri.map((v) => val[v] < 0), nIn = ins.filter(Boolean).length;
-    if (!nIn) { out.push(...tri); continue; }
-    if (nIn === 3) continue;
-    const poly = [];
-    for (let e = 0; e < 3; e++) { const a = tri[e], b = tri[(e + 1) % 3]; if (!ins[e]) poly.push(a); if (ins[e] !== ins[(e + 1) % 3]) poly.push(cut(a, b)); }
-    for (let k = 1; k < poly.length - 1; k++) out.push(poly[0], poly[k], poly[k + 1]);
-  }
-  const g = new THREE.BufferGeometry();
-  names.forEach((k, j) => g.setAttribute(k, new THREE.Float32BufferAttribute(arr[j], src[j].itemSize)));
-  g.setIndex(out); return g;
-}
+export function clipGeometry(geo, val) { return clip(geo, val); }
 
 // ---------- closing open surfaces ----------
-// Boundary of an (indexed or not) geometry: directed edges a->b of triangles whose reverse is not in the mesh, with
-// positions welded (revolve seams and primitive caps repeat vertices). Returns { tri, weld, edges: [[a, b]] } in
-// original vertex indices.
 // a numeric key for a position welded to 0.25 mm (parts are built within +-16 m of their origin; a string key beyond)
 export const posKey = (x, y, z) => { const a = Math.round(x * 4e3) + 65536, b = Math.round(y * 4e3) + 65536, c = Math.round(z * 4e3) + 65536; return a >= 0 && a < 131072 && b >= 0 && b < 131072 && c >= 0 && c < 131072 ? a + b * 131072 + c * 17179869184 : `${a},${b},${c}`; };
-function openEdges(geo) {
-  const P = geo.attributes.position, n = P.count, key = new Map(), weld = new Int32Array(n);
-  for (let i = 0; i < n; i++) { const k = posKey(P.getX(i), P.getY(i), P.getZ(i)); let j = key.get(k); if (j === undefined) { j = key.size; key.set(k, j); } weld[i] = j; }
-  const tri = geo.index ? Array.from(geo.index.array) : [...Array(n).keys()], dir = new Map();
-  for (let t = 0; t < tri.length; t += 3) for (let e = 0; e < 3; e++) { const a = tri[t + e], b = tri[t + (e + 1) % 3]; if (weld[a] !== weld[b]) dir.set(weld[a] * 1e7 + weld[b], [a, b]); }
-  const edges = [];
-  for (const [k, ab] of dir) { const wa = Math.floor(k / 1e7), wb = k % 1e7; if (!dir.has(wb * 1e7 + wa)) edges.push(ab); }
-  return { tri, weld, edges, nw: key.size };
-}
 // Close every hole of a surface with a fan from the hole's centre (end caps of blades, tubes, lofts). Winding follows
 // the surface, so the caps face out. Keeps the attribute set (cap vertices copy the rim's uv/uv1).
-export function capHoles(geo) {
-  const { tri, weld, edges, nw } = openEdges(geo); if (!edges.length) return geo;
-  const par = new Int32Array(nw).map((_, i) => i), find = (a) => { while (par[a] !== a) { par[a] = par[par[a]]; a = par[a]; } return a; };
-  for (const [a, b] of edges) par[find(weld[a])] = find(weld[b]);
-  const loops = new Map(); for (const e of edges) { const r = find(weld[e[0]]); if (!loops.has(r)) loops.set(r, []); loops.get(r).push(e); }
-  const names = Object.keys(geo.attributes).filter((k) => k !== 'normal'), arr = names.map((k) => Array.from(geo.attributes[k].array)), P = geo.attributes.position;
-  let count = P.count; const out = tri.slice();
-  for (const es of loops.values()) {
-    const c = count++;
-    names.forEach((k, j) => { const s = geo.attributes[k].itemSize, d = arr[j]; for (let q = 0; q < s; q++) { let m = 0; for (const [a] of es) m += d[a * s + q]; d.push(m / es.length); } });
-    for (const [a, b] of es) out.push(b, a, c);
-  }
-  const g = new THREE.BufferGeometry(); names.forEach((k, j) => g.setAttribute(k, new THREE.Float32BufferAttribute(arr[j], geo.attributes[k].itemSize)));
-  g.setIndex(out); g.computeVertexNormals(); return g;
-}
+export function capHoles(geo) { return cap(geo); }
 // Give an open surface a wall thickness t: an inner copy offset along the (welded) normals, facing in, and a rim joining
 // the two along every hole. Ducts, nozzles, cowls and tyres then have real inside surfaces with proper normals.
-export function shell(geo, t, innerMat = null) {
-  if (!geo.attributes.normal) geo.computeVertexNormals();
-  const { tri, weld, edges, nw } = openEdges(geo), P = geo.attributes.position, N = geo.attributes.normal, n = P.count;
-  const wn = new Float32Array(nw * 3); for (let i = 0; i < n; i++) { const w = weld[i] * 3; wn[w] += N.getX(i); wn[w + 1] += N.getY(i); wn[w + 2] += N.getZ(i); }
-  const names = Object.keys(geo.attributes), arr = names.map((k) => Array.from(geo.attributes[k].array));
-  names.forEach((k, j) => {
-    const s = geo.attributes[k].itemSize, d = arr[j];
-    for (let i = 0; i < n; i++) {
-      const w = weld[i] * 3, l = Math.hypot(wn[w], wn[w + 1], wn[w + 2]) || 1;
-      for (let q = 0; q < s; q++) {
-        let v = d[i * s + q];
-        if (k === 'position') v -= (wn[w + q] / l) * t; else if (k === 'normal') v = -wn[w + q] / l;
-        d.push(v);
-      }
-    }
-  });
-  const out = tri.slice(), inner = [];
-  for (let i = 0; i < tri.length; i += 3) inner.push(tri[i] + n, tri[i + 2] + n, tri[i + 1] + n);
-  const rim = []; for (const [a, b] of edges) rim.push(b, a, a + n, b, a + n, b + n);
-  const g = new THREE.BufferGeometry(); names.forEach((k, j) => g.setAttribute(k, new THREE.Float32BufferAttribute(arr[j], geo.attributes[k].itemSize)));
-  if (innerMat) { g.setIndex([...out, ...rim, ...inner]); g.addGroup(0, out.length + rim.length, 0); g.addGroup(out.length + rim.length, inner.length, 1); }
-  else g.setIndex([...out, ...rim, ...inner]);
-  return g;
-}
+export function shell(geo, t, innerMat = null) { return thicken(geo, t, !!innerMat); }
 // split a shelled geometry's inner face off as its own geometry (for a different inside material)
 export function shellParts(geo, t) {
   const g = shell(geo, t, true), idx = g.index.array, [o, i] = g.groups;
@@ -372,7 +260,7 @@ function pistonCowl(g, b, nb, { len, r, paint }) {
     const ring = (k, shrink, dz) => { const o = []; for (let i = 0; i < 28; i++) { const a = (i / 28) * Math.PI * 2, x = cx + Math.cos(a) * ax * shrink, y = cy + Math.sin(a) * ay * shrink; o.push(V(x, y, k === 0 ? zAt(Math.hypot(x, y)) - 0.004 : dz)); } return o; };
     const rings = [ring(0, 1.0), ring(1, 0.98, depth * 0.45), ring(2, 0.9, depth)], duct = ringLoft(rings);
     b.add(duct, ductM);
-    b.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ring(0, 1.04).map((p) => p.add(V(0, 0, -0.006))), true), 56, Math.max(0.008, r * 0.022), 6, true), PM.metal('polished')); // rolled lip, bare metal
+    b.add(tubeOf(new THREE.CatmullRomCurve3(ring(0, 1.04).map((p) => p.add(V(0, 0, -0.006))), true), 56, Math.max(0.008, r * 0.022), 6, true), PM.metal('polished')); // rolled lip, bare metal
     const face = new THREE.CircleGeometry(1, 24); face.applyMatrix4(mx([cx, cy, depth - 0.005], [0, Math.PI, 0], [ax * 0.9, ay * 0.9, 1])); b.add(face, M.darkMetal());
     for (let k = -2; k <= 2; k++) nb.add(bar(V(cx - ax * 0.8 * Math.sqrt(1 - (k / 2.6) ** 2), cy + k * ay * 0.32, depth - 0.02), V(cx + ax * 0.8 * Math.sqrt(1 - (k / 2.6) ** 2), cy + k * ay * 0.32, depth - 0.02), r * 0.02, r * 0.012), PM.metal('brushed')); // cylinder-head fins
   }
@@ -1523,13 +1411,13 @@ export function airlinerNoseBuild(color, skinMat) {
   const edgeZ = (th) => zOn(th, SILL); // (sill crossing at this azimuth)
   const loop = winOutline(30).map(([z, th]) => lift(nosePt(z, th), th));
   const fb = new Bag(); // (the window frames: their own mesh, so the seam check can tell them from the skin)
-  fb.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(loop, true, 'centripetal'), 220, 0.032, 6, true), black);
+  fb.add(tubeOf(new THREE.CatmullRomCurve3(loop, true, 'centripetal'), 220, 0.032, 6, true), black);
   for (const [pi, post] of winPosts().entries()) fb.add(pipe(post.map(([z, th]) => lift(nosePt(z, th), th)), pi ? 0.03 : 0.04, 6, 24), black);
   { const n0 = g.children.length; fb.to(g); for (const m of g.children.slice(n0)) m.userData.trim = 'window frames round the flight-deck glazing'; }
   // wipers parked along the bottom of the two front panes
   for (const sx of [-1, 1]) { const a = sx * 0.06, c = sx * 0.34; nb.add(tube([lift(nosePt(edgeZ(a) - 0.03, a), a, 0.006), lift(nosePt(edgeZ(a) + 0.05, a), a, 0.02), lift(nosePt(edgeZ(c) + 0.08, c), c, 0.02)], 0.012, 4, 8), black); } // (from a pivot on the skin below the glass: they lay on the glass)
   // radome seam, pitot probes, static ports
-  { const pts = []; for (let i = 0; i < 48; i++) { const th = (i / 48) * Math.PI * 2; pts.push(lift(nosePt(-4.12, th), th, 0.003)); } b.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 96, 0.005, 4, true), M.darkMetal()); }
+  { const pts = []; for (let i = 0; i < 48; i++) { const th = (i / 48) * Math.PI * 2; pts.push(lift(nosePt(-4.12, th), th, 0.003)); } b.add(tubeOf(new THREE.CatmullRomCurve3(pts, true), 96, 0.005, 4, true), M.darkMetal()); }
   const alu = M.aluminum();
   for (const sx of [-1, 1]) {
     const pb = lift(nosePt(-3.25, sx * 1.75), sx * 1.75, 0);
@@ -1615,7 +1503,7 @@ export function glassNoseBuild(color) {
   }
   for (const [psi, r] of [[0.95, 0.014], [1.3, 0.014], [Math.PI / 2, 0.03], [psiTip, 0.024]]) { // hoops, base ring, nose ring
     const pts = []; for (let i = 0; i < 40; i++) pts.push(P(psi, (i / 40) * Math.PI * 2, r * 0.6));
-    b.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 80, r, 6, true), paint);
+    b.add(tubeOf(new THREE.CatmullRomCurve3(pts, true), 80, r, 6, true), paint);
   }
   // ball mount and gun in the nose ring
   const zt = -L * Math.cos(psiTip), ball = new THREE.SphereGeometry(0.13, 20, 14); ball.scale(1, 1, 0.8); ball.translate(0, 0, zt - 0.02); b.add(ball, dark);

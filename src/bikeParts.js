@@ -8,6 +8,7 @@
 // stem, swingarm pivot, shock top, engine and exhaust hangers) are feet that carDetail.js carries to whatever the kid
 // bolted them under, so a bike built from any parts holds together. The rider is crew.js's ('bars' seats).
 import * as THREE from 'three';
+import { tubeOf } from './tubeFast.js';
 import { PARTS } from './parts.js';
 import { M } from './materials.js';
 import { PM } from './planeMaterials.js';
@@ -264,7 +265,7 @@ function swingWheel(o, color, lv) {
     const x = o.sprocket, rf = 0.045, rr = o.sprR, pts = [];
     for (let k = 0; k <= 10; k++) { const a = -Math.PI / 2 + (k / 10) * Math.PI; pts.push(V(x, Math.sin(a) * rr, La + Math.cos(a) * rr)); }
     for (let k = 0; k <= 10; k++) { const a = Math.PI / 2 + (k / 10) * Math.PI; pts.push(V(x, Math.sin(a) * rf, Math.cos(a) * rf)); }
-    aB.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 120, 0.007, 5, true), M.darkMetal());
+    aB.add(tubeOf(new THREE.CatmullRomCurve3(pts, true), 120, 0.007, 5, true), M.darkMetal());
     aB.add(xCyl(rf - 0.004, x - 0.004, x + 0.004), anod(0x2b2d31)); aB.add(xCyl(0.02, x, -o.ax + o.aw / 2), dark);
   }
   // the shock: body and reservoir from the top mount, chrome shaft from the lug, the spring between them
