@@ -275,26 +275,26 @@ export function cloudNoiseTexture() {
   if (noiseTex) return noiseTex;
   const S = 256, rnd = mulberry32(911);
   const grads = (P) => { const g = new Float32Array(P * P * 2); for (let i = 0; i < P * P; i++) { const a = rnd() * Math.PI * 2; g[i * 2] = Math.cos(a); g[i * 2 + 1] = Math.sin(a); } return g; };
-  const perlin = (x, y, P, g) => { // periodic gradient noise, ~[-0.7, 0.7]
-    const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
-    const dot = (ix, iy, dx, dy) => { const k = (((iy % P) + P) % P) * P + (((ix % P) + P) % P); return g[k * 2] * dx + g[k * 2 + 1] * dy; };
-    const u = xf * xf * xf * (xf * (xf * 6 - 15) + 10), v = yf * yf * yf * (yf * (yf * 6 - 15) + 10);
-    const a = dot(xi, yi, xf, yf), b = dot(xi + 1, yi, xf - 1, yf), c = dot(xi, yi + 1, xf, yf - 1), d = dot(xi + 1, yi + 1, xf - 1, yf - 1);
-    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-  };
   const oct = [4, 8, 16, 32, 64].map((P) => [P, grads(P)]);
-  const fbm = (x, y, from, n) => { let s = 0, a = 1, norm = 0; for (let o = from; o < from + n; o++) { const [P, g] = oct[o]; s += a * perlin(x * P, y * P, P, g); norm += a; a *= 0.5; } return s / norm; };
+  /* periodic gradient noise, ~[-0.7, 0.7], of the whole picture for one octave: what a column shares (its cell, its place in it, the ease) worked out once */
+  const perlin = ([P, g]) => {
+    const N = new Float64Array(S * S), i0 = new Int32Array(S), i1 = new Int32Array(S), F = new Float64Array(S), E = new Float64Array(S); for (let x = 0; x < S; x++) { const X = (x / S) * P, i = Math.floor(X), f = X - i; i0[x] = i % P; i1[x] = (i + 1) % P; F[x] = f; E[x] = f * f * f * (f * (f * 6 - 15) + 10); }
+    for (let y = 0, k = 0; y < S; y++) { const r0 = i0[y] * P, r1 = i1[y] * P, yf = F[y], v = E[y];
+      for (let x = 0; x < S; x++, k++) { const xf = F[x], u = E[x], p = (r0 + i0[x]) * 2, q = (r0 + i1[x]) * 2, r = (r1 + i0[x]) * 2, s = (r1 + i1[x]) * 2;
+        const a = g[p] * xf + g[p + 1] * yf, b = g[q] * (xf - 1) + g[q + 1] * yf, c = g[r] * xf + g[r + 1] * (yf - 1), d = g[s] * (xf - 1) + g[s + 1] * (yf - 1); N[k] = a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; } }
+    return N;
+  }, NO = oct.map(perlin), fbm = (k, from, n) => { let s = 0, a = 1, norm = 0; for (let o = from; o < from + n; o++) { s += a * NO[o][k]; norm += a; a *= 0.5; } return s / norm; };
   const C = 8, pts = Array.from({ length: C * C }, () => [rnd(), rnd()]);
   const cell = (x, y) => { // periodic worley F1
-    const X = x * C, Y = y * C, xi = Math.floor(X), yi = Math.floor(Y); let best = 9;
-    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const cx = xi + i, cy = yi + j, p = pts[(((cy % C) + C) % C) * C + (((cx % C) + C) % C)]; best = Math.min(best, Math.hypot(cx + p[0] - X, cy + p[1] - Y)); }
-    return best;
+    const X = x * C, Y = y * C, xi = Math.floor(X), yi = Math.floor(Y); let best = 81;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const cx = xi + i, cy = yi + j, p = pts[(((cy % C) + C) % C) * C + (((cx % C) + C) % C)]; const dx = cx + p[0] - X, dy = cy + p[1] - Y, d = dx * dx + dy * dy; if (d < best) best = d; }
+    return Math.sqrt(best);
   };
   const data = new Uint8Array(S * S * 4);
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
     const u = x / S, v = y / S, i = (y * S + x) * 4;
-    data[i] = Math.max(0, Math.min(255, 128 + fbm(u, v, 0, 4) * 300));
-    data[i + 1] = Math.max(0, Math.min(255, 128 + fbm(u, v, 2, 3) * 300));
+    data[i] = Math.max(0, Math.min(255, 128 + fbm(y * S + x, 0, 4) * 300));
+    data[i + 1] = Math.max(0, Math.min(255, 128 + fbm(y * S + x, 2, 3) * 300));
     data[i + 2] = Math.max(0, Math.min(255, (1 - cell(u, v)) * 255));
     data[i + 3] = 255;
   }

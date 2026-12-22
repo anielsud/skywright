@@ -10,7 +10,7 @@ import { FIRE } from './airportBuildings.js';
 import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
 import { mulberry32, clamp } from './noise.js';
 import { glowTexture } from './materials.js';
-import { LaneGraph } from './laneGraph.js';
+import { RoadLanes } from './roadLanes.js';
 import { decodeLanes, lanesHeader } from './laneBake.js';
 import { Signals } from './signals.js';
 import { trafficModels, trafficModelsNow } from './trafficModels.js';
@@ -112,14 +112,14 @@ export class Vehicles {
     const color = (type) => PAINTED.has(type) ? PAINT[Math.floor(r() * PAINT.length)] : 0xffffff;
     // traffic on the lanes
     // (the road graph, laneGraph.js: cars go from road to road at the junctions)
-    this.graph = new LaneGraph(world.net, r);
+    this.graph = new RoadLanes(world.net, r);
     const lay = world.layout; if (lay) this.graph.surf = (x, z) => lay.placeY(x, z); // (the baked layout's surface where it's in, #294)
     this.lanesReady = lay ? bakedLanes(world).then((B) => !!B && !this.disposed && this.graph.useBaked(B)) : Promise.resolve(false); // (the lanes' heights baked, #603 step 5: until they come, and where there are none, the surface as before)
     this.signals = new Signals(this.graph, { city, layout: lay }); this.signals.build(this.group); // (a city's crossroads: traffic lights)
     this.cars = []; this.loose = []; // (loose: knocked off their lanes, sliding: contacts)
     const want = ({ low: 70, medium: 140, high: 240 }[world.qBase] || 140) * (city ? 3 : 1); // (a city: busy streets; only the cars near the camera are drawn)
     const taken = new Map(); // (lane -> where cars are put down on it: not on top of each other)
-    if (this.graph.lanes.length) for (let k = 0; k < want; k++) {
+    if (this.graph.n) for (let k = 0; k < want; k++) {
       let p, s0, t = 0;
       do { p = this.graph.ensure(this.graph.pick()); s0 = r() * p.total; } while (t++ < 8 && taken.get(p)?.some((x) => Math.abs(x - s0) < 12));
       if (!taken.has(p)) taken.set(p, []); taken.get(p).push(s0);
@@ -438,7 +438,7 @@ export class Vehicles {
     if (tick) this.signals.update(camPos, this.t);
     // traffic where it can be seen: a few cars a frame that are far beyond the draw distance come back on a lane at
     // its edge (a city's roads run to thousands of km: spread evenly, the cars round the camera would be few)
-    if (tick && camPos && this.graph.lanes.length) for (let k = 0; k < 24; k++) { // (24 a step: as many a second as 8 a frame were)
+    if (tick && camPos && this.graph.n) for (let k = 0; k < 24; k++) { // (24 a step: as many a second as 8 a frame were)
       const c = this.cars[(this.recycle = ((this.recycle || 0) + 1) % this.cars.length)];
       if (!c || c.loose || c.path.loop || c.path.transient) continue;
       const R0 = this.city ? Math.min(600, this.drawDist) : this.drawDist; // (a city's streets are dense: keep the traffic within a few blocks)
@@ -538,7 +538,7 @@ export class Vehicles {
   rejoin(c, cam) {
     const home = c.home; let N = null;
     if (home?.loop) N = home;
-    else if (this.graph.lanes.length) { const R0 = this.city ? Math.min(600, this.drawDist) : this.drawDist, P = cam ? this.graph.pickNear(cam.x, cam.z, R0 * 0.45, R0) : this.graph.pick(); if (P) N = this.graph.ensure(P); }
+    else if (this.graph.n) { const R0 = this.city ? Math.min(600, this.drawDist) : this.drawDist, P = cam ? this.graph.pickNear(cam.x, cam.z, R0 * 0.45, R0) : this.graph.pick(); if (P) N = this.graph.ensure(P); }
     if (!N || !this.place(c, N)) return false;
     c.loose = null; c.home = null; c.brake = 0; return true;
   }

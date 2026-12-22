@@ -239,3 +239,23 @@ EX(outline) int outline(double* p, int n) {
   for (int i = n - 1; i >= 0; i--) { while (c >= 2 && turn(u[c - 2], u[c - 1], q[i]) <= 0) c--; u[c++] = q[i]; } // (the rightmost starts it: over the lower chain's last)
   m = lower + c - 1; memcpy(q, h, m * sizeof(Q)); return m;
 }
+
+// ---- three's mergeVertices (src/mergeVerts.js): corners alike in every attribute, each number times mul plus add and cut to a
+// whole number, made one vertex. n corners (ix: their vertices, or none), na attributes; out: each corner's new vertex, then
+// each new vertex's first source; returns how many new vertices
+static inline i32 cut32(double v) { if (v > -2147483648.0 && v < 2147483648.0) return (i32)v; if (!(v - v == 0)) return 0; v = __builtin_trunc(v); v -= __builtin_floor(v / 4294967296.0) * 4294967296.0; return (i32)(u32)v; } // (JavaScript's ~~)
+EX(weld) int weld(const Attr* a, int na, const void* ix, int w, int n, int nv, double mul, double add, u32* out) {
+  int st = 0; for (int k = 0; k < na; k++) st += a[k].w;
+  // (a vertex used by many corners is keyed once: an index's vertices first, in the order the corners meet them)
+  int m = 0; u32* seen = azero<u32>(nv + 1), *K = anew<u32>((ix ? (n < nv ? n : nv) : n) * st + 1), *src = anew<u32>(n + 1);
+  int cap = 16; while (cap < n * 2) cap *= 2; i32* tab = anew<i32>(cap); memset(tab, 255, cap * 4); u32* keyOf = anew<u32>(n + 1); int nk = 0;
+  for (int c = 0; c < n; c++) {
+    u32 i = !ix ? c : w == 2 ? ((const u16*)ix)[c] : ((const u32*)ix)[c]; if (seen[i]) { out[c] = out[seen[i] - 1]; continue; } seen[i] = c + 1;
+    u32* q = K + nk * st; int o = 0; for (int k = 0; k < na; k++) for (int e = 0; e < a[k].w; e++) q[o++] = (u32)cut32(rd(a[k], i, e) * mul + add);
+    u32 h = 0x811c9dc5; for (int e = 0; e < st; e++) h = (h ^ q[e]) * 0x01000193; h ^= h >> 15; h *= 0x9E3779B1; h ^= h >> 13; u32 s = h & (cap - 1); int hit = -1;
+    for (;; s = (s + 1) & (cap - 1)) { i32 t = tab[s]; if (t < 0) break; const u32* r = K + keyOf[t] * st; int e = 0; while (e < st && r[e] == q[e]) e++; if (e == st) { hit = t; break; } }
+    if (hit < 0) { hit = m; keyOf[m] = nk++; src[m++] = i; tab[s] = hit; }
+    out[c] = hit;
+  }
+  memcpy(out + n, src, m * 4); return m;
+}

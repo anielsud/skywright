@@ -24,7 +24,8 @@ import { waveNormals } from './waves.js';
 const LAKE_STEP = 12, LAKE_PTS = 1500, LAKE_MURK = 3;
 const POND = { deep: 0x1b3329, shallow: 0x3a5440, sand: 0x3b3526, foam: 0.12 };
 const inPoly = (P, x, z) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a.y > z) !== (b.y > z) && x < ((b.x - a.x) * (z - a.y)) / (b.y - a.y) + a.x) c = !c; } return c; };
-const edgeDist = (P, x, z) => { let d = Infinity; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[j], b = P[i], dx = b.x - a.x, dz = b.y - a.y, l2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.y) * dz) / l2)); d = Math.min(d, Math.hypot(a.x + dx * t - x, a.y + dz * t - z)); } return d; };
+/* whether (x, z) is more than r from every edge */
+const clearOf = (P, x, z, r) => { for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[j], b = P[i], ax = a.x - x, az = a.y - z, bx = b.x - x, bz = b.y - z; if ((ax > r && bx > r) || (ax < -r && bx < -r) || (az > r && bz > r) || (az < -r && bz < -r)) continue; const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, -(ax * dx + az * dz) / (dx * dx + dz * dz || 1))), u = ax + dx * t, v = az + dz * t; if (u * u + v * v <= r * r) return false; } return true; };
 
 // m: buildings are merged per CHUNK cell (one draw call each), hidden beyond VIEW. 2 km from Medium up: half the draws
 // (Jungfrau High 158 -> 72, Bora Bora 83 -> 38, #434), each chunk's mesh made in one go as it fills (Jungfrau High:
@@ -678,7 +679,7 @@ export class RealScenery {
       if (P.length < 3) continue;
       let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity; for (const p of P) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.y); z1 = Math.max(z1, p.y); }
       const st = Math.max(LAKE_STEP, Math.sqrt((x1 - x0) * (z1 - z0) / LAKE_PTS)), S = [];
-      for (let z = z0 + st / 2; z < z1; z += st) for (let x = x0 + st / 2; x < x1; x += st) if (inPoly(P, x, z) && edgeDist(P, x, z) > st * 0.35) S.push([new THREE.Vector2(x, z)]);
+      for (let z = z0 + st / 2; z < z1; z += st) for (let x = x0 + st / 2; x < x1; x += st) if (inPoly(P, x, z) && clearOf(P, x, z, st * 0.35)) S.push([new THREE.Vector2(x, z)]);
       const all = P.concat(S.map((h) => h[0])), o = pos.length / 3;
       for (const p of all) { pos.push(p.x, lvl + 0.05, p.y); dep.push(Math.max(0, lvl - H(p.x, p.y)) * LAKE_MURK); }
       for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(P, S)) {

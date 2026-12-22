@@ -6,6 +6,7 @@
 //    (Sketchfab, CC BY 4.0; tools/liberty/statue.mjs: assets/landmarks/liberty.glb, three levels of detail) on the
 //    pedestal's base, the foundation and Fort Wood's eleven-pointed star, at their real heights (the torch 93 m up),
 //    the flame lit at night. Without the model (it failed to load): a simple stand-in.
+import { anyBridge } from './netCols.js';
 import * as THREE from 'three';
 import { buildingMaterial, C } from './buildings.js';
 import { MeshW } from './realCity.js';
@@ -57,7 +58,7 @@ export class Landmarks {
   buildDecks() {
     this.decks = new Map(); /* (30 m cell -> the deck segments over it) */
     for (const rd of this.w.net?.roads || []) {
-      if (!rd.bridge || !rd.real) continue;
+      if (!rd.real || !anyBridge(rd)) continue;
       const P = rd.pts, hw = rd.width / 2 + 1.2;
       for (let i = 1; i < P.length; i++) {
         if (!rd.bridge[i] || !rd.bridge[i - 1]) continue;

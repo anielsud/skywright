@@ -15,7 +15,7 @@
 // the knobs and toggles that stand off them are small kit-material pieces in the near bag (hidden beyond a few dozen
 // metres, and not built at all for traffic). Every seat, control and obstacle is declared for crew.js.
 import * as THREE from 'three';
-import { mergeVertices } from '../vendor/addons/BufferGeometryUtils.js';
+import { mergeVertices } from './mergeVerts.js';
 import { M } from './materials.js';
 import { PM } from './planeMaterials.js';
 import { V, mx, bar, pipe, ringLoft, seatGeo, Bag, shell, capHoles, boxObstacle, hoodObstacle, insideRows, fighterGlassR, FIGHTER_GLASS } from './partDetail.js';

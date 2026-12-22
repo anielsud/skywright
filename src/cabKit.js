@@ -7,7 +7,8 @@
 // Faces are placed with a matrix whose local +Z points out of the panel towards the viewer (faceM), so a face built in
 // local XY (a PlaneGeometry, a CircleGeometry) lies flat on the panel.
 import * as THREE from 'three';
-import { mergeGeometries, mergeVertices } from '../vendor/addons/BufferGeometryUtils.js';
+import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
+import { mergeVertices } from './mergeVerts.js';
 import { V, ringLoft, pipe, bar } from './partDetail.js';
 import { LivePanel, Shape, shapeGeometry } from './liveDisplays.js';
 import { compassRound, compassKey } from './liveScreens.js';

@@ -13,6 +13,7 @@ import { weldSoup } from './weld.js';
 import { freeOnUpload } from './gpuFree.js';
 import { REGION, roadStyle, tarmacMaterial, shoulderMaterial, sidewalkMaterial, pathMaterial } from './roadSurface.js';
 import { along } from './junctions.js';
+import { colsOf, roadCopy, anyBridge, anyTube } from './netCols.js';
 import { VERGE, carveGrid, RoadSurface, PAVE, PAVE_ROW, PAVE_RAMP, CITY_TOP, inside as inPoly } from './roadgrade.js';
 import { levelOut } from './airportGround.js';
 // the network's grading (netGrade.js: in the network bake's key, netBake.js NET_CODE; this file isn't, so its meshes can change without a re-bake)
@@ -57,7 +58,14 @@ export function flattenHi(w, net, Hh, R) {
 }
 const allRoads = (net) => [...net.roads, ...(net.rail ? [net.rail] : [])];
 // whether a road lies wholly in the baked layout's chunks, with room either side for its carving (World.layoutAround; kept per road)
-export const inLayout = (w, rd) => !!w.layout && (rd._lay ??= (() => { const m = rd.width / 2 + 50; for (const p of rd.pts) if (!w.layoutAround(p.x, p.z, m)) return false; return true; })()); // (50 m: past a street's carving and the city ground's reach, CITY_REACH)
+export const inLayout = (w, rd) => !!w.layout && (rd._lay ??= layAll(w, rd)); // (50 m: past a street's carving and the city ground's reach, CITY_REACH)
+function layAll(w, rd) {
+  const C = rd._c, m = rd.width / 2 + 50; if (!C) { for (const p of rd.pts) if (!w.layoutAround(p.x, p.z, m)) return false; return true; }
+  /* (from its columns; a point whose reach touches the same chunks as the one before's needn't look again) */
+  const S = w.layout.size, X = C.x, Z = C.z; let a = NaN, b = 0, c = 0, d = 0;
+  for (let i = C.start[rd._k], e = C.start[rd._k + 1]; i < e; i++) { const x = X[i], z = Z[i], a1 = Math.floor((x - m) / S), b1 = Math.floor((x + m) / S), c1 = Math.floor((z - m) / S), d1 = Math.floor((z + m) / S); if (a1 === a && b1 === b && c1 === c && d1 === d) continue; if (!w.layoutAround(x, z, m)) return false; a = a1; b = b1; c = c1; d = d1; }
+  return true;
+}
 // A city's open ground (the lots, plazas and pedestrian streets, the gaps between buildings and the strips between a
 // building line and the pavement: whatever OpenStreetMap leaves paved, cover.png 0, that is no road) lies at the
 // pavement's level, as a real city's does: not the raw heights, which the streets' grading left up to a metre or two
@@ -127,14 +135,14 @@ export function cityGround(w, net, Hh, R, levelled = null) { // (levelled(x, z):
 // embankment/cutting width beside a road on a heightfield of spacing st (physics and the skirt meshes)
 export const skirtWidth = (st) => Math.min(60, st * 0.75 + 10);
 // The road surface index World.sampleGrid / groundAt read (built once the fine heights are carved)
-export function roadSurface(w, net) { const M = !!w.real?.structures; return new RoadSurface(w, allRoads(net).flatMap((rd) => (!inLayout(w, rd) ? [rd] : !(rd.bridge?.some(Boolean) || rd.tube?.some(Boolean)) ? [] : M ? offPieces(rd) : [rd])), skirtWidth(w.hStep), w.detailGrid()[1] * 1.45, net.junctions); }
+export function roadSurface(w, net) { const M = !!w.real?.structures; return new RoadSurface(w, allRoads(net).flatMap((rd) => (!inLayout(w, rd) ? [rd] : !(anyBridge(rd) || anyTube(rd)) ? [] : M ? offPieces(rd) : [rd])), skirtWidth(w.hStep), w.detailGrid()[1] * 1.45, net.junctions); }
 /* (the measured roads (#603 step 4c): a road the baked layout draws, with a deck or a tube: only its deck and tube stretches, each a
    piece of its own. Its stretches on the ground are the layout's; the whole road's surface, at the network's heights, stood up to a metre
    over the layout's tarmac past a deck's end (-15,-9: cars under it). Switch off: the whole road, as before) */
 const END_MIN = 1; // m
 function offPieces(rd) { const P = rd.pts, n = P.length, out = [], off = (i) => (rd.bridge?.[i] && rd.bridge?.[i + 1]) || (rd.tube?.[i] && rd.tube?.[i + 1]);
   for (let a = 0; a + 1 < n; a++) { if (!off(a)) continue; let b = a + 1; while (b + 1 < n && off(b)) b++; const keep = []; for (let i = a; i <= b; i++) if (i === a || i === b || (Math.hypot(P[i].x - P[a].x, P[i].z - P[a].z) >= END_MIN && Math.hypot(P[i].x - P[b].x, P[i].z - P[b].z) >= END_MIN)) keep.push(i); /* (no point within END_MIN of the piece's ends: a deck's last segment 0.1 m long left the one before it a joint, its round end a disc of deck 5 m out over the approach past the deck's end, Cross Bronx ramp: cars 0.47 m under it) */
-    const pk = (A) => (A ? keep.map((i) => A[i]) : A); out.push({ ...rd, pts: pk(P), bridge: pk(rd.bridge), tube: pk(rd.tube), span: pk(rd.span), closed: false, jn: [] }); a = b; }
+    const pk = (A) => (A ? keep.map((i) => A[i]) : A); out.push(roadCopy(rd, { pts: pk(P), bridge: pk(rd.bridge), tube: pk(rd.tube), span: pk(rd.span), closed: false, jn: [] })); a = b; }
   return out; } // (not a road the baked layout draws and drives, on the ground: decks and tubes are today's everywhere, #371)
 
 
@@ -185,14 +193,16 @@ export function buildRoadMeshes(w, net) {
   // its columns, within its half width of them): the whole map's footprints were ~90 MB of the page's heap at New York,
   // all tiers, for the few hundred bridges' cells)
   const FG = 20, fk = (gx, gz) => gx * 1e5 + gz; let footGrid = null, footNeed = null;
-  const needAdd = (N, r) => { const B = r.bridge; if (!B) return; let any = false; for (let i = 0; i < r.pts.length && !any; i++) any = !!B[i]; if (!any) return;
+  const needAdd = (N, r) => { if (!anyBridge(r)) return;
     const R = r.width / 2 + 2; for (const p of r.pts) for (let gx = Math.floor((p.x - R) / FG); gx <= Math.floor((p.x + R) / FG); gx++) for (let gz = Math.floor((p.z - R) / FG); gz <= Math.floor((p.z + R) / FG); gz++) N.add(fk(gx, gz)); };
-  const putSeg = (r, i, a, b) => { for (let gx = Math.floor(Math.min(a.x, b.x) / FG); gx <= Math.floor(Math.max(a.x, b.x) / FG); gx++) for (let gz = Math.floor(Math.min(a.z, b.z) / FG); gz <= Math.floor(Math.max(a.z, b.z) / FG); gz++) { const k = fk(gx, gz); if (!footNeed.has(k)) continue; let c = footGrid.get(k); if (!c) footGrid.set(k, (c = [])); c.push(r, i); } };
+  const putSeg = (r, i, ax, az, bx, bz) => { for (let gx = Math.floor(Math.min(ax, bx) / FG), g1 = Math.floor(Math.max(ax, bx) / FG), z0 = Math.floor(Math.min(az, bz) / FG), z1 = Math.floor(Math.max(az, bz) / FG); gx <= g1; gx++) for (let gz = z0; gz <= z1; gz++) { const k = fk(gx, gz); if (!footNeed.has(k)) continue; let c = footGrid.get(k); if (!c) footGrid.set(k, (c = [])); c.push(r, i); } };
   const feetGen = function* () { if (footGrid) return; let n = 0, t0 = performance.now();
     if (!footNeed) { const N = new Set(); for (const r of net.roads) { if (++n % 64 === 0 && performance.now() - t0 > 2) { yield; if (footGrid?.done) return; t0 = performance.now(); } needAdd(N, r); } footNeed ??= N; } /* (the bridges' cells first, in slices too) */
     const G = new Map(); footGrid = G;
-    for (const r of net.roads) { for (let i = 0; i + 1 < r.pts.length; i++) { if (r.bridge?.[i] && r.bridge?.[i + 1]) continue; putSeg(r, i, r.pts[i], r.pts[i + 1]); } if (++n % 64 === 0 && performance.now() - t0 > 2) { footGrid = null; yield; if (footGrid?.done) return; footGrid = G; t0 = performance.now(); } } // (~2 ms a slice)
-    for (const e of w.real?.osm?.rails || []) { if (++n % 64 === 0 && performance.now() - t0 > 2) { footGrid = null; yield; if (footGrid?.done) return; footGrid = G; t0 = performance.now(); } const f = e[2]; if (e[1] || e[4] || !f) continue; /* (the rails too, a slice at a time: New York's in one were ~110 ms at 4x throttle) */ for (let k = 0; k + 3 < f.length; k += 2) { const a = { x: f[k], z: f[k + 1], y: -Infinity }, b = { x: f[k + 2], z: f[k + 3], y: -Infinity }; putSeg({ width: 6, pts: [a, b] }, 0, a, b); } }
+    /* (from the network's columns, netCols.js: only the roads found at a bridge are made into objects) */
+    const NC = colsOf(net), NX = NC.x, NZ = NC.z;
+    for (let k = 0; k < NC.R; k++) { const r = net.roads[k]; for (let q = NC.start[k], a0 = q, e = NC.start[k + 1] - 1; q < e; q++) { if (NC.pf[q] & NC.pf[q + 1] & 1) continue; putSeg(r, q - a0, NX[q], NZ[q], NX[q + 1], NZ[q + 1]); } if (++n % 64 === 0 && performance.now() - t0 > 2) { footGrid = null; yield; if (footGrid?.done) return; footGrid = G; t0 = performance.now(); } } // (~2 ms a slice)
+    for (const e of w.real?.osm?.rails || []) { if (++n % 64 === 0 && performance.now() - t0 > 2) { footGrid = null; yield; if (footGrid?.done) return; footGrid = G; t0 = performance.now(); } const f = e[2]; if (e[1] || e[4] || !f) continue; /* (the rails too, a slice at a time: New York's in one were ~110 ms at 4x throttle) */ for (let k = 0; k + 3 < f.length; k += 2) { const a = { x: f[k], z: f[k + 1], y: -Infinity }, b = { x: f[k + 2], z: f[k + 3], y: -Infinity }; putSeg({ width: 6, pts: [a, b] }, 0, a.x, a.z, b.x, b.z); } }
     footGrid = G; footGrid.done = true; };
   const feet = () => { if (!footGrid?.done) { footGrid = null; const g = feetGen(); while (!g.next().done); } return footGrid; };
   /* (the measured roads (#603 step 4c): a deck's end inside another road's carriageway at about its height (a ramp's deck leaving the
@@ -216,7 +226,7 @@ export function buildRoadMeshes(w, net) {
   // painted on it (an alley); made only for the surfaces this place has
   const used = new Set([...net.roads.filter((r) => r.minor).map((r) => r.surf || 0), ...(net.areas || []).map((a) => a.surf || 0)]);
   const paths = used.has(1) || used.has(2) ? pathMaterial(region, { lean }) : null, pathMat = (sf) => (sf === 1 || sf === 2 ? paths : tarmac);
-  let J0 = null; const J = new Proxy([], { get: (t, k) => (J0 ??= net.roads.some((r) => r.jn) ? junctionsFromNodes(net.roads, region, city, net.junctions) : findJunctions(net.roads, region, city))[k] }); // (each road's junctions: worked out when the first tile is built, #371)
+  let J0 = null; const J = new Proxy([], { get: (t, k) => (J0 ??= net.roads.some((r) => (r._c ? r._c.jj.length : r.jn)) ? roadJunctions(net, region, city) : ((L) => (i) => L[i])(findJunctions(net.roads, region, city)))(+k) }); // (road k's junctions, worked out when its tile is built)
   // the roads' ribbons (roadBuild.js roadMesher: the same code builds a city's tiles in the road worker, roadWorker.js):
   // the World through these hooks, materials by name
   const MAT = { tarmac, shoulder, sidewalk, kerb: KERB, deck: deckTarmac, paths, skirt: skirtMat };
@@ -227,7 +237,7 @@ export function buildRoadMeshes(w, net) {
     { sampleGrid: (x, z) => w.sampleGrid(x, z), meshH, RS: w.roadSurf, style: (rd) => roadStyle(region, rd, city), J: (k) => J[k], add: (key, g) => add(MAT[key], g) }).roadMesh;
   const tileOf = (p) => Math.floor(p.x / TILE) + ',' + Math.floor(p.z / TILE), tiles = new Map();
   const tile = (key) => { let t = tiles.get(key); if (!t) { const [i, j] = key.split(',').map(Number); tiles.set(key, (t = { key, x: (i + 0.5) * TILE, z: (j + 0.5) * TILE, roads: [], built: false, meshes: [] })); } return t; };
-  net.roads.forEach((rd, k) => tile(tileOf(rd.pts[0])).roads.push(k));
+  { const NC = colsOf(net), near = new Map(); for (let k = 0; k < NC.R; k++) { const x = Math.floor(NC.x[NC.start[k]] / TILE), z = Math.floor(NC.z[NC.start[k]] / TILE), q = x * 65536 + z; let t = near.get(q); if (!t) near.set(q, (t = tile(x + ',' + z))); t.roads.push(k); } }
   for (const A of net.areas || []) (tile(tileOf({ x: (A.bb[0] + A.bb[2]) / 2, z: (A.bb[1] + A.bb[3]) / 2 })).plazas ??= []).push(A);
   for (const B of net.junctions || []) (tile(tileOf(B)).juncs ??= []).push(B);
   // a junction's box (junctions.js): one level slab of tarmac over the junction, out to its arms' mouths and round the
@@ -307,12 +317,12 @@ export function buildRoadMeshes(w, net) {
   let bridgeGeos = [];
   const railGeos = [];
   // bridges: a deck slab with parapets, piers down to the ground or river bed, and abutments at both ends
-  const brAt = new Map(), brKey = (p) => Math.round(p.x * 2) + ',' + Math.round(p.z * 2); for (const r of net.roads) { const n = r.pts.length; if (!r.bridge) continue; for (let i = 0; i < n; i++) if ((i > 0 && r.bridge[i - 1] && r.bridge[i]) || (i + 1 < n && r.bridge[i] && r.bridge[i + 1])) { const k = brKey(r.pts[i]); (brAt.get(k) || brAt.set(k, []).get(k)).push(r); } }
+  const brAt = new Map(), brKeyAt = (x, z) => (Math.round(x * 2) + 1048576) * 2097152 + Math.round(z * 2) + 1048576, brKey = (p) => brKeyAt(p.x, p.z), bridged = net.roads.filter(anyBridge); { const NC = colsOf(net), F = NC.pf; for (let k = 0; k < NC.R; k++) { if (!(NC.any[k] & 1)) continue; const r = net.roads[k], a = NC.start[k], e = NC.start[k + 1]; for (let i = a; i < e; i++) if (F[i] & 1 && ((i > a && F[i - 1] & 1) || (i + 1 < e && F[i + 1] & 1))) { const q = brKeyAt(NC.x[i], NC.z[i]), L = brAt.get(q); if (L) L.push(r); else brAt.set(q, [r]); } } }
   const brOn = (rd, p) => (brAt.get(brKey(p)) || []).some((r) => r !== rd); // (another way's deck goes on from point p)
   /* (the measured roads (#603 step 4c): a road ending at a point of a deck, coming in from its side (a junction at the deck's end, 3,14's
      service road; a ramp merging onto a viaduct): the deck's parapet and railing on that side left off the segments either side of that
      point, so the junction isn't walled off. Switch off: none) */
-  const MOUTH_PAD = 2, joinAt = new Map(); if (w.real?.structures) for (const r of net.roads) { if (r.kind === 'rail' || r.closed || r.pts.length < 2) continue; const n = r.pts.length; for (const [k, k2] of [[0, 1], [n - 1, n - 2]]) { const key = brKey(r.pts[k]); if (!brAt.has(key)) continue; (joinAt.get(key) || joinAt.set(key, []).get(key)).push([r, r.pts[k2].x - r.pts[k].x, r.pts[k2].z - r.pts[k].z]); } }
+  const MOUTH_PAD = 2, joinAt = new Map(); if (w.real?.structures) { const NC = colsOf(net), X = NC.x, Z = NC.z; for (let k = 0; k < NC.R; k++) { const r = net.roads[k], a = NC.start[k], e = NC.start[k + 1] - 1; if (r.kind === 'rail' || r.closed || e <= a) continue; for (let s = 0; s < 2; s++) { const i = s ? e : a, j = s ? e - 1 : a + 1, key = brKeyAt(X[i], Z[i]); if (!brAt.has(key)) continue; (joinAt.get(key) || joinAt.set(key, []).get(key)).push([r, X[j] - X[i], Z[j] - Z[i]]); } } }
   /* (side s of rd's deck at its end point p (right vector r): the half width of a road joining there from that side, else 0) */
   const mouthAt = (rd, p, r, s) => { let best = 0; for (const [o, dx, dz] of joinAt.get(brKey(p)) || []) { if (o === rd) continue; const l = Math.hypot(dx, dz) || 1; if (((dx * r.x + dz * r.z) / l) * s > 0.4) best = Math.max(best, o.width / 2 + MOUTH_PAD); } return best; };
   // (where the deck goes on into another way's at an end of this one: the line across there the bisector of the two, the same
@@ -323,7 +333,7 @@ export function buildRoadMeshes(w, net) {
     const tx = (i === 0 ? ox / ol : -ox / ol) + sx / sl, tz = (i === 0 ? oz / ol : -oz / ol) + sz / sl, tl = Math.hypot(tx, tz); if (tl < 1e-6) return null; return new THREE.Vector3(-tz / tl, 0, tx / tl); };
   // (a deck's side facing a twin's deck alongside it (layout/tubes.js twinDecks: the two carriageways bridged as one): no side
   // face or parapet there, only on the pair's outer edges; walls stood in the median, #358 -2,-1 pins 7, 11)
-  const brSegs = new Map(), TBC = 20, tbk = (i, j) => i * 100003 + j; for (const r of net.roads) { if (!r.bridge || r.kind === 'rail') continue; const P = r.pts; for (let i = 0; i + 1 < P.length; i++) { if (!(r.bridge[i] && r.bridge[i + 1])) continue; const a = P[i], b = P[i + 1], pad = r.width / 2 + 2; /* (its slab's reach: a point beside it can fall in a cell its centre line doesn't) */
+  const brSegs = new Map(), TBC = 20, tbk = (i, j) => i * 100003 + j; for (const r of bridged) { if (r.kind === 'rail') continue; const P = r.pts, B = r.bridge; for (let i = 0; i + 1 < P.length; i++) { if (!(B[i] && B[i + 1])) continue; const a = P[i], b = P[i + 1], pad = r.width / 2 + 2; /* (its slab's reach: a point beside it can fall in a cell its centre line doesn't) */
     for (let gi = Math.floor((Math.min(a.x, b.x) - pad) / TBC); gi <= Math.floor((Math.max(a.x, b.x) + pad) / TBC); gi++) for (let gj = Math.floor((Math.min(a.z, b.z) - pad) / TBC); gj <= Math.floor((Math.max(a.z, b.z) + pad) / TBC); gj++) (brSegs.get(tbk(gi, gj)) || brSegs.set(tbk(gi, gj), []).get(tbk(gi, gj))).push([r, a, b]); } }
   const twinSide = (rd, x, z, ux, uz, cx, cz) => { for (const [r, a, b] of brSegs.get(tbk(Math.floor(x / TBC), Math.floor(z / TBC))) || []) { if (r === rd) continue; const dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1e-9; if (Math.abs((dx * ux + dz * uz) / L) < 0.87) continue;
     const t = ((x - a.x) * dx + (z - a.z) * dz) / (L * L); if (t < -0.02 || t > 1.02) continue; if (Math.abs((x - a.x) * dz - (z - a.z) * dx) / L <= r.width / 2 + 1) return Math.abs((cx - a.x) * dz - (cz - a.z) * dx) / L; } return 0; }; /* (a point inside another deck's slab, that deck along this one: -> the twin's centre line's distance from (cx, cz), this deck's own; else 0) */
@@ -427,7 +437,7 @@ export function buildRoadMeshes(w, net) {
   const tubeMat = new THREE.MeshStandardMaterial({ color: 0x6e6c66, emissive: 0x2a2924, roughness: 0.9, side: THREE.DoubleSide }); // (lined; lit from within: the light strip)
   const tubeLight = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.9, 1.3), toneMapped: false });
   let tubeGeos = [], lightGeos = [];
-  const tubeEndKey = (p) => Math.round(p.x * 2) + ',' + Math.round(p.z * 2), tubeEnds = new Map(); for (const r of net.roads) { const n = r.pts.length; if (!r.tube || n < 2) continue; for (const [i, j] of [[0, 1], [n - 1, n - 2]]) if (r.tube[i] && r.tube[j]) { const k = tubeEndKey(r.pts[i]); tubeEnds.set(k, (tubeEnds.get(k) || 0) + 1); } } /* (a tube going on from one way into the next at their node (layout/tubes.js underRoads): no mouth there) */
+  const tubeEndKey = (p) => Math.round(p.x * 2) + ',' + Math.round(p.z * 2), tubeEnds = new Map(); for (const r of net.roads) { if (!anyTube(r)) continue; const n = r.pts.length; if (n < 2) continue; for (const [i, j] of [[0, 1], [n - 1, n - 2]]) if (r.tube[i] && r.tube[j]) { const k = tubeEndKey(r.pts[i]); tubeEnds.set(k, (tubeEnds.get(k) || 0) + 1); } } /* (a tube going on from one way into the next at their node (layout/tubes.js underRoads): no mouth there) */
   const tubeMesh = (rd) => {
     if (!rd.tube?.some(Boolean)) return;
     const onward = (k) => (k === 0 || k === rd.pts.length - 1) && (tubeEnds.get(tubeEndKey(rd.pts[k])) || 0) > 1;
@@ -473,14 +483,13 @@ export function buildRoadMeshes(w, net) {
   // camera; road tiles are drawn out to ROAD_D). A road, junction box or plaza wholly in baked chunks and within LAY_D of the
   // camera isn't meshed when its tile is built (New York's start: 5.5 s of road meshes all hidden, #371), only its bridge,
   // tube and lamps; the tile meshes those it left once the camera is far enough that the layout no longer covers them)
-  const LAY = w.layout, LAY_D = 2000, LS = LAY?.size, baked = (x, z) => LAY.index.has(Math.floor(x / LS) + ',' + Math.floor(z / LS));
-  const boxIn = (x0, z0, x1, z1) => { for (let i = Math.floor(x0 / LS); i <= Math.floor(x1 / LS); i++) for (let j = Math.floor(z0 / LS); j <= Math.floor(z1 / LS); j++) if (!LAY.index.has(i + ',' + j)) return false; return true; };
-  const roadBox = (rd) => { let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity; const P = rd.pts, hw = rd.width / 2 + VERGE + (PAVE[rd.kind] ?? 3.5);
-    for (let i = 0; i < P.length; i++) { const p = P[i]; if (!baked(p.x, p.z) || (i && !baked((p.x + P[i - 1].x) / 2, (p.z + P[i - 1].z) / 2))) return null; x0 = Math.min(x0, p.x); z0 = Math.min(z0, p.z); x1 = Math.max(x1, p.x); z1 = Math.max(z1, p.z); }
-    return boxIn(x0 - hw, z0 - hw, x1 + hw, z1 + hw) ? [x0 - hw, z0 - hw, x1 + hw, z1 + hw] : null; };
+  const LAY = w.layout, LAY_D = 2000;
+  const roadBox = (rd) => { let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity, px = 0, pz = 0; const hw = rd.width / 2 + VERGE + (PAVE[rd.kind] ?? 3.5), C = rd._c, a = C ? C.start[rd._k] : 0, n = C ? C.start[rd._k + 1] - a : rd.pts.length;
+    for (let i = 0; i < n; i++) { const x = C ? C.x[a + i] : rd.pts[i].x, z = C ? C.z[a + i] : rd.pts[i].z; if (!w.layoutBox(x, z, x, z)) return null; if (i) { const mx = (x + px) / 2, mz = (z + pz) / 2; if (!w.layoutBox(mx, mz, mx, mz)) return null; } if (x < x0) x0 = x; if (z < z0) z0 = z; if (x > x1) x1 = x; if (z > z1) z1 = z; px = x; pz = z; }
+    return boxIn(x0 - hw, z0 - hw, x1 + hw, z1 + hw) ? [x0 - hw, z0 - hw, x1 + hw, z1 + hw] : null; }, boxIn = (x0, z0, x1, z1) => w.layoutBox(x0, z0, x1, z1);
   // (a road wholly in baked chunks: its ribbons from its thinned centre line, roadBuild.js leanRoad; worked out once a road)
   const leanOf = LAY ? new Int8Array(net.roads.length).fill(-1) : null, isLean = (k) => !!leanOf && (leanOf[k] < 0 ? (leanOf[k] = roadBox(net.roads[k]) ? 1 : 0) : leanOf[k]) === 1;
-  const rdOf = (k) => (isLean(k) ? { ...net.roads[k], lean: true } : net.roads[k]);
+  const rdOf = (k) => (isLean(k) ? roadCopy(net.roads[k], { lean: true }) : net.roads[k]);
   const far = (b, cam) => Math.max(Math.abs(b[0] - cam.x), Math.abs(b[2] - cam.x)) ** 2 + Math.max(Math.abs(b[1] - cam.z), Math.abs(b[3] - cam.z)) ** 2; // (squared, to its farthest corner)
   // (Low, and Medium since #642 tiers, with the layout's ground map, #521: a road, junction or plaza wholly in baked chunks is never meshed at any
   // distance: past the layout's reach the ground's imagery shows it, painted in the layout's colours (realworld.js
@@ -569,14 +578,6 @@ export function buildRoadMeshes(w, net) {
   };
   // the worker's ribbons (rwTile: each material's merged arrays) into pending
   const addGeos = (geos) => { for (const [key, A] of geos) { const g = new THREE.BufferGeometry(); for (const [name, arr, sz] of A.attrs) g.setAttribute(name, new THREE.BufferAttribute(arr, sz)); g.setIndex(new THREE.BufferAttribute(A.index, 1)); add(MAT[key], g); } };
-  // every road's junctions (J), a slice at a time (junctionsGen), before the first tile wants them (all at once: New
-  // York's ~0.75 s at 4x throttle in one frame after the start)
-  const jGen = function* () {
-    if (J0) return;
-    if (!net.roads.some((r) => r.jn)) { J0 = findJunctions(net.roads, region, city); return; }
-    const g = junctionsGen(net.roads, region, city, net.junctions);
-    for (;;) { const r = g.next(); if (r.done) { J0 ??= r.value; return; } yield; }
-  };
   // building a tile, a road at a time (a generator: update resumes it within its budget; New York's 2.5 km tiles were
   // ~200 ms each, the 4 ms budget couldn't split them, #371). Its geometry lists are its own, swapped in while it runs.
   const tileGen = function* (t, cam, page = false) {
@@ -590,7 +591,6 @@ export function buildRoadMeshes(w, net) {
     const ks = keep('roads', t.roads), js = keep('juncs', t.juncs || []), as = keep('plazas', t.plazas || []);
     t.skip = skip.length ? skip : null; // ([kind, road index / junction / plaza, its box] each)
     if (!footGrid?.done) { swapOut(); for (const g = feetGen(); !g.next().done;) yield; swapIn(); } // (the footprints, a slice a step)
-    if (!J0) { swapOut(); for (const g = jGen(); !g.next().done;) yield; swapIn(); } // (the roads' junctions, a slice a step)
     let geos = null;
     if (ks.length && !page && rw()) { swapOut(); geos = yield* rwTile(ks); swapIn(); } // (a city's: in the road worker)
     if (geos) addGeos(geos);
@@ -875,38 +875,40 @@ export { RJ_Q, junctionPoints } from './roadBuild.js';
 // way: not the major road there, by class then width; a city: every approach), walk (a crossing), side (the mouth's
 // side on a road passing through: +1 / -1, 0 both / none) }. Where the junction has a box (junctions.js, shapes:
 // net.junctions) also rA / rB (each arm's clearance: its mouth - 0.6 m, where the crossing starts) and box.
-export function* junctionsGen(roads, region, city, shapes = []) { // (junctionsFromNodes a slice at a time: New York's ~0.75 s at 4x throttle in one frame, the first tile after the start)
-  let n = 0, t0 = performance.now(); const tick = (k) => { if (++n % Math.max(1, k >> 5)) return false; const now = performance.now(); if (now - t0 < 2) return false; t0 = now; return true; }; // (a slice: ~2 ms, the clock looked at every k/32 items)
-  const boxes = new Map(); for (const B of shapes) { for (const nd of B.nds) boxes.set(nd, B); if (tick(2000)) yield; } // (a cluster's box: at each of its nodes)
-  const at = new Map(), S = [];
-  for (const rd of roads) { const P = rd.pts, o = new Float64Array(P.length); for (let i = 1; i < P.length; i++) o[i] = o[i - 1] + Math.hypot(P[i].x - P[i - 1].x, P[i].z - P[i - 1].z); S.push(o); if (tick(4000)) yield; }
-  for (let k = 0; k < roads.length; k++) { const rd = roads[k]; if (!rd.minor) for (const [j, nd] of rd.jn || []) { let L = at.get(nd); if (!L) at.set(nd, (L = [])); L.push({ k, j, end: j === 0 || j === rd.pts.length - 1 }); } if (tick(4000)) yield; } // (rd.minor: joins a street as a driveway does, no junction: junctions.js)
-  const out = roads.map(() => []), town = (rd) => rd.kind === 'street' && !rd.lane;
-  const score = (rd) => (rd.cls ?? 2) * 100 - rd.width;
-  for (const [nd, L] of at) {
-    if (tick(300)) yield;
-    const legs = L.reduce((a, q) => a + (q.end ? 1 : 2), 0); if (legs < 3) continue;
-    const best = Math.min(...L.map((q) => score(roads[q.k])));
-    for (const q of L) {
-      const rd = roads[q.k], others = L.filter((o) => o.k !== q.k); if (!others.length) continue;
-      const r = Math.max(...others.map((o) => roads[o.k].width / 2)) + 1;
-      let side = 0;
-      if (!q.end) { // a road passing through: which side the others leave on
-        const P = rd.pts, a = P[Math.max(0, q.j - 1)], b = P[Math.min(P.length - 1, q.j + 1)], dx = b.x - a.x, dz = b.z - a.z; let sp = 0, sn = 0;
-        for (const o of others) { const Q = roads[o.k].pts, nb = Q[o.j === 0 ? 1 : o.j === Q.length - 1 ? Q.length - 2 : o.j], c = -dz * (nb.x - P[q.j].x) + dx * (nb.z - P[q.j].z); if (!o.end) { sp = sn = 1; break; } if (c > 0) sp = 1; else sn = 1; }
-        side = sp && sn ? 0 : sp ? 1 : sn ? -1 : 0;
+export function roadJunctions(net, region, city) {
+  const roads = net.roads, C = colsOf(net), { R, start, jStart, jj } = C, X = C.x, Z = C.z, E = jj.length / 2, boxes = new Map(), out = new Array(R); for (const B of net.junctions || []) for (const nd of B.nds) boxes.set(nd, B); // (a cluster's box: at each of its nodes)
+  /* the roads' ends and passings by node: node nd's are at[from[nd]] .. at[from[nd + 1] - 1], entries of jj, in road order (rd.minor: joins a street as a driveway does, no junction: junctions.js) */
+  let m = 0; for (let q = 0; q < E; q++) if (jj[q * 2 + 1] > m) m = jj[q * 2 + 1];
+  const from = new Int32Array(m + 2), at = new Int32Array(E), of = new Int32Array(E); for (let k = 0; k < R; k++) { const s = roads[k].minor ? 0 : 1; for (let q = jStart[k]; q < jStart[k + 1]; q++) { of[q] = k; from[jj[q * 2 + 1] + 1] += s; } }
+  for (let i = 0; i <= m; i++) from[i + 1] += from[i];
+  { const w = from.slice(); for (let q = 0; q < E; q++) if (!roads[of[q]].minor) at[w[jj[q * 2 + 1]]++] = q; }
+  const len = (k) => start[k + 1] - start[k], endAt = (q) => jj[q * 2] === 0 || jj[q * 2] === len(of[q]) - 1;
+  const town = (rd) => rd.kind === 'street' && !rd.lane, score = (rd) => (rd.cls ?? 2) * 100 - rd.width;
+  const work = (k) => {
+    const L = [], rd = roads[k], j0 = jStart[k], j1 = jStart[k + 1]; if (j0 === j1) return L;
+    const a0 = start[k], S = new Float64Array(len(k)); for (let i = 1; i < S.length; i++) S[i] = S[i - 1] + Math.hypot(X[a0 + i] - X[a0 + i - 1], Z[a0 + i] - Z[a0 + i - 1]);
+    /* a way off the street network where it meets a street (no junction, junctions.js): its ribbon stops at the street's
+       edge (a box's flag: the street's tarmac, its junction box, its pavement are drawn over the mouth, not it too) */
+    if (rd.minor) for (let q = j0; q < j1; q++) { const nd = jj[q * 2 + 1]; if (from[nd] === from[nd + 1]) continue; let hw = 0; for (let i = from[nd]; i < from[nd + 1]; i++) hw = Math.max(hw, roads[of[at[i]]].width / 2); const r = hw + (boxes.has(nd) ? 3 : 1); L.push({ s: S[jj[q * 2]], r, stop: false, walk: false, side: 0, rA: r, rB: r, box: true }); }
+    else {
+      const mine = []; for (let q = j0; q < j1; q++) mine.push(q); mine.sort((p, q) => at[from[jj[p * 2 + 1]]] - at[from[jj[q * 2 + 1]]] || p - q); /* (in the order the nodes are first met along the roads) */
+      for (const q of mine) {
+        const nd = jj[q * 2 + 1], j = jj[q * 2]; let legs = 0, best = Infinity, r = -Infinity, sp = 0, sn = 0, both = false, near = false;
+        for (let i = from[nd]; i < from[nd + 1]; i++) { const o = at[i], O = roads[of[o]]; legs += endAt(o) ? 1 : 2; best = Math.min(best, score(O)); if (of[o] !== k) { r = Math.max(r, O.width / 2); near ||= town(O); } }
+        if (legs < 3 || r === -Infinity) continue; r += 1;
+        let side = 0;
+        if (!endAt(q)) { /* a road passing through: which side the others leave on */
+          const n = S.length, a = a0 + Math.max(0, j - 1), b = a0 + Math.min(n - 1, j + 1), dx = X[b] - X[a], dz = Z[b] - Z[a], px = X[a0 + j], pz = Z[a0 + j];
+          for (let i = from[nd]; i < from[nd + 1] && !both; i++) { const o = at[i], ok = of[o]; if (ok === k) continue; if (!endAt(o)) { both = true; break; } const ob = start[ok] + (jj[o * 2] === 0 ? 1 : len(ok) - 2); if (-dz * (X[ob] - px) + dx * (Z[ob] - pz) > 0) sp = 1; else sn = 1; }
+          side = both || (sp && sn) ? 0 : sp ? 1 : sn ? -1 : 0;
+        }
+        const walk = city ? rd.width >= 6 : region !== 'us' && town(rd) && near && ((S[j] * 0.37 + rd.width * 13.1) % 1) < 0.6;
+        const B = boxes.get(nd), rA = B?.r.get(k + ':' + j + ':1'), rB = B?.r.get(k + ':' + j + ':-1');
+        L.push({ s: S[j], r: B ? Math.max(rA ?? 0, rB ?? 0) : r, stop: city || score(rd) > best + 0.01, walk, side, ...(B ? { rA, rB, box: true } : {}) });
       }
-      const walk = city ? rd.width >= 6 : region !== 'us' && town(rd) && others.some((o) => town(roads[o.k])) && ((S[q.k][q.j] * 0.37 + rd.width * 13.1) % 1) < 0.6;
-      const B = boxes.get(nd), rA = B?.r.get(q.k + ':' + q.j + ':1'), rB = B?.r.get(q.k + ':' + q.j + ':-1');
-      out[q.k].push({ s: S[q.k][q.j], r: B ? Math.max(rA ?? 0, rB ?? 0) : r, stop: city || score(rd) > best + 0.01, walk, side, ...(B ? { rA, rB, box: true } : {}) });
     }
-  }
-  // a way off the street network where it meets a street (rd.minor: no junction, junctions.js): its ribbon stops at the
-  // street's edge (a box's flag: the street's tarmac, its junction box, its pavement are drawn over the mouth, not it too)
-  const carHW = new Map(); for (const [nd, L] of at) { carHW.set(nd, Math.max(...L.map((q) => roads[q.k].width / 2))); if (tick(4000)) yield; }
-  for (let k = 0; k < roads.length; k++) { const rd = roads[k]; if (tick(4000)) yield; if (!rd.minor) continue; for (const [j, nd] of rd.jn || []) { const hw = carHW.get(nd); if (hw == null) continue; const r = hw + (boxes.has(nd) ? 3 : 1); out[k].push({ s: S[k][j], r, stop: false, walk: false, side: 0, rA: r, rB: r, box: true }); } }
-  for (const L of out) { if (tick(4000)) yield; L.sort((p, q) => p.s - q.s); for (let i = L.length - 1; i > 0; i--) if (L[i].s - L[i - 1].s < 3) { const a = L[i - 1], b = L[i]; a.r = Math.max(a.r, b.r); a.stop ||= b.stop; a.walk ||= b.walk; if (a.side !== b.side) a.side = 0; L.splice(i, 1); } }
-  return out;
+    L.sort((p, q) => p.s - q.s); for (let i = L.length - 1; i > 0; i--) if (L[i].s - L[i - 1].s < 3) { const a = L[i - 1], b = L[i]; a.r = Math.max(a.r, b.r); a.stop ||= b.stop; a.walk ||= b.walk; if (a.side !== b.side) a.side = 0; L.splice(i, 1); }
+    return L;
+  };
+  return (k) => (out[k] ??= work(k));
 }
-// (all at once: junctionsGen to its end)
-export function junctionsFromNodes(roads, region, city, shapes = []) { const g = junctionsGen(roads, region, city, shapes); for (;;) { const r = g.next(); if (r.done) return r.value; } }

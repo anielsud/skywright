@@ -16,14 +16,15 @@ export function pieces(idx, P, ranges, size) {
     const cx = new Int32Array(nt), cz = new Int32Array(nt); let mx = Infinity, mz = Infinity;
     for (let t = 0; t < nt; t++) { const a = idx[s0 + 3 * t] * 3, b = idx[s0 + 3 * t + 1] * 3, c = idx[s0 + 3 * t + 2] * 3;
       cx[t] = Math.floor((P[a] + P[b] + P[c]) / (3 * size)); cz[t] = Math.floor((P[a + 2] + P[b + 2] + P[c + 2]) / (3 * size)); if (cx[t] < mx) mx = cx[t]; if (cz[t] < mz) mz = cz[t]; }
-    const key = new Uint32Array(nt), ids = new Map(); for (let t = 0; t < nt; t++) { key[t] = morton(cx[t] - mx, cz[t] - mz); if (!ids.has(key[t])) ids.set(key[t], 0); ids.set(key[t], ids.get(key[t]) + 1); }
+    const key = new Uint32Array(nt), ids = new Map(); let lx = -1, lz = -1, lk = 0, ln = 0; /* (a triangle in the square of the one before it: counted with it) */
+    for (let t = 0; t < nt; t++) { const x = cx[t] - mx, z = cz[t] - mz; if (x !== lx || z !== lz) { if (ln) ids.set(lk, (ids.get(lk) || 0) + ln); lx = x; lz = z; lk = morton(x, z); ln = 0; } key[t] = lk; ln++; } if (ln) ids.set(lk, (ids.get(lk) || 0) + ln);
     const ks = [...ids.keys()].sort((a, b) => a - b); if (ks.length < 2) { L.push({ offset: s0, count: nt * 3, box: null }); continue; }
     const at = new Map(); let o = 0; for (const k of ks) { at.set(k, o); o += ids.get(k); }
     const src = idx.slice(s0, s0 + nt * 3), start = new Map(at);
-    for (let t = 0; t < nt; t++) { const j = at.get(key[t]); at.set(key[t], j + 1); idx[s0 + 3 * j] = src[3 * t]; idx[s0 + 3 * j + 1] = src[3 * t + 1]; idx[s0 + 3 * j + 2] = src[3 * t + 2]; }
-    for (const k of ks) { const a = start.get(k), n = ids.get(k), b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-      for (let i = s0 + 3 * a; i < s0 + 3 * (a + n); i++) { const v = idx[i] * 3; for (let q = 0; q < 3; q++) { const x = P[v + q]; if (x < b[q]) b[q] = x; if (x > b[q + 3]) b[q + 3] = x; } }
-      L.push({ offset: s0 + 3 * a, count: 3 * n, box: [b[0] - 0.5, b[1] - 0.5, b[2] - 0.5, b[3] + 0.5, b[4] + 0.5, b[5] + 0.5] }); }
+    let pk = -1, pj = 0; for (let t = 0; t < nt; t++) { if (key[t] !== pk) { if (pk >= 0) at.set(pk, pj); pk = key[t]; pj = at.get(pk); } const j = pj++; idx[s0 + 3 * j] = src[3 * t]; idx[s0 + 3 * j + 1] = src[3 * t + 1]; idx[s0 + 3 * j + 2] = src[3 * t + 2]; }
+    for (const k of ks) { const a = start.get(k), n = ids.get(k); let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+      for (let i = s0 + 3 * a, e = s0 + 3 * (a + n); i < e; i++) { const v = idx[i] * 3, x = P[v], y = P[v + 1], z = P[v + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+      L.push({ offset: s0 + 3 * a, count: 3 * n, box: [x0 - 0.5, y0 - 0.5, z0 - 0.5, x1 + 0.5, y1 + 0.5, z1 + 0.5] }); }
   }
   return out;
 }

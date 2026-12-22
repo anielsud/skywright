@@ -239,16 +239,17 @@ export function lineOfSight(soup, e, fwd, up, reach) {
 }
 // nearest glass and nearest solid along a ray
 function nearest(soup, o, dir) {
-  const P = soup.p, e1 = V(), e2 = V(), pv = V(), tv = V(), qv = V(); let tg = Infinity, to = Infinity;
-  for (let i = 0, cnt = soup.glass.length; i < cnt; i++) {
-    _a.fromArray(P, i * 9); _b.fromArray(P, i * 9 + 3); _c.fromArray(P, i * 9 + 6);
-    e1.subVectors(_b, _a); e2.subVectors(_c, _a); pv.crossVectors(dir, e2); const det = e1.dot(pv); if (Math.abs(det) < 1e-12) continue;
-    const id = 1 / det; tv.subVectors(o, _a); const u = tv.dot(pv) * id; if (u < 0 || u > 1) continue;
-    qv.crossVectors(tv, e1); const w = dir.dot(qv) * id; if (w < 0 || u + w > 1) continue;
-    const t = e2.dot(qv) * id; if (t <= 1e-5) continue;
-    if (soup.glass[i]) tg = Math.min(tg, t); else to = Math.min(to, t);
-  }
+  const P = soup.p, G = soup.glass, ox = o.x, oy = o.y, oz = o.z, dx = dir.x, dy = dir.y, dz = dir.z; let tg = Infinity, to = Infinity;
+  for (let i = 0, j = 0, cnt = G.length; i < cnt; i++, j += 9) { const t = hit(P, j, ox, oy, oz, dx, dy, dz); if (t <= 1e-5) continue; if (G[i]) { if (t < tg) tg = t; } else if (t < to) to = t; }
   return { tg, to };
+}
+/* how far along a ray (origin o, direction d) triangle j / 9 of P is met; -1: not (Möller and Trumbore's) */
+function hit(P, j, ox, oy, oz, dx, dy, dz) {
+  const ax = P[j], ay = P[j + 1], az = P[j + 2], ex = P[j + 3] - ax, ey = P[j + 4] - ay, ez = P[j + 5] - az, fx = P[j + 6] - ax, fy = P[j + 7] - ay, fz = P[j + 8] - az;
+  const px = dy * fz - dz * fy, py = dz * fx - dx * fz, pz = dx * fy - dy * fx, det = ex * px + ey * py + ez * pz; if (Math.abs(det) < 1e-12) return -1;
+  const id = 1 / det, tx = ox - ax, ty = oy - ay, tz = oz - az, u = (tx * px + ty * py + tz * pz) * id; if (u < 0 || u > 1) return -1;
+  const qx = ty * ez - tz * ey, qy = tz * ex - tx * ez, qz = tx * ey - ty * ex, w = (dx * qx + dy * qy + dz * qz) * id; if (w < 0 || u + w > 1) return -1;
+  return (fx * qx + fy * qy + fz * qz) * id;
 }
 
 // The station's frame (body space): eye, forward and up from a figure / part matrix (mirrors and scale taken out).
@@ -267,23 +268,17 @@ function frameOf(m, eyeLocal, inv, tilt = 0) {
 // see through the vehicle. Glass, figures and back-side linings (rooms meant to be seen from inside) are fine to see.
 const DIRS14 = [[1, 0.013, 0.007], [-1, 0.011, -0.009], [0.012, 1, 0.008], [-0.01, -1, 0.013], [0.009, 0.012, 1], [-0.011, 0.007, -1], [0.58, 0.57, 0.59], [-0.57, 0.58, 0.58], [0.59, -0.57, 0.57], [-0.58, -0.58, 0.57], [0.57, 0.58, -0.59], [-0.58, 0.57, -0.58], [0.58, -0.59, -0.57], [-0.57, -0.58, -0.59]].map((d) => V(...d).normalize()); // the six axes and eight diagonals
 export function enclosed(soup, e) {
-  const P = soup.p, e1 = V(), e2 = V(), pv = V(), tv = V(), qv = V(), n = V(); let backs = 0;
-  for (const dir of DIRS14) {
-    let best = Infinity, back = false;
-    for (let i = 0, cnt = soup.glass.length; i < cnt; i++) {
-      if (soup.glass[i] || soup.mesh[i].isSkinnedMesh) continue;
-      _a.fromArray(P, i * 9); _b.fromArray(P, i * 9 + 3); _c.fromArray(P, i * 9 + 6);
-      e1.subVectors(_b, _a); e2.subVectors(_c, _a); pv.crossVectors(dir, e2); const det = e1.dot(pv); if (Math.abs(det) < 1e-12) continue;
-      const id = 1 / det; tv.subVectors(e, _a); const u = tv.dot(pv) * id; if (u < 0 || u > 1) continue;
-      qv.crossVectors(tv, e1); const w = dir.dot(qv) * id; if (w < 0 || u + w > 1) continue;
-      const t = e2.dot(qv) * id; if (t <= 1e-5 || t > best + 1e-3) continue;
-      const m = soup.mesh[i], side = (Array.isArray(m.material) ? m.material[0] : m.material)?.side ?? THREE.FrontSide;
-      const bk = side === THREE.FrontSide && !soup.lined?.has(m) && (n.crossVectors(e1, e2).dot(dir) > 0) !== soup.flip[i]; // (a skin lined from inside is seen)
+  const P = soup.p, cnt = soup.glass.length, K = (soup.kind ??= Uint8Array.from({ length: cnt }, (_, i) => { const m = soup.mesh[i]; if (soup.glass[i] || m.isSkinnedMesh) return 0; return ((Array.isArray(m.material) ? m.material[0] : m.material)?.side ?? THREE.FrontSide) === THREE.FrontSide && !soup.lined?.has(m) ? 2 : 1; })); let backs = 0; /* (kind: 0 not looked at, 1 seen from both sides, 2 from its front; a skin lined from inside is seen) */
+  for (let q = 0; q < DIRS14.length; q++) {
+    const { x: dx, y: dy, z: dz } = DIRS14[q]; let best = Infinity, back = false;
+    for (let i = 0, j = 0; i < cnt; i++, j += 9) {
+      if (!K[i]) continue; const t = hit(P, j, e.x, e.y, e.z, dx, dy, dz); if (t <= 1e-5 || t > best + 1e-3) continue;
+      let bk = false; if (K[i] === 2) { const ex = P[j + 3] - P[j], ey = P[j + 4] - P[j + 1], ez = P[j + 5] - P[j + 2], fx = P[j + 6] - P[j], fy = P[j + 7] - P[j + 1], fz = P[j + 8] - P[j + 2]; bk = ((ey * fz - ez * fy) * dx + (ez * fx - ex * fz) * dy + (ex * fy - ey * fx) * dz > 0) !== soup.flip[i]; }
       if (t < best - 1e-3) { best = t; back = bk; } else { best = Math.min(best, t); back = back && bk; } // (coincident surfaces: the drawn one counts)
     }
     if (back) backs++;
     if (backs >= 10) return true;
-    if (backs + DIRS14.length - 1 - DIRS14.indexOf(dir) < 10) return false; // (decided either way)
+    if (backs + DIRS14.length - 1 - q < 10) return false; // (decided either way)
   }
   return false;
 }

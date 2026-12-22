@@ -4,7 +4,8 @@
 // and normal seams stay seams); only the index is new, every attribute is the source's.
 import * as THREE from 'three';
 import { MeshoptSimplifier } from '../vendor/addons/meshopt_simplifier.module.js';
-import { mergeVertices } from '../vendor/addons/BufferGeometryUtils.js';
+import { simplifyMesh } from './simplified.js';
+import { mergeVertices } from './mergeVerts.js';
 
 await MeshoptSimplifier.ready;
 
@@ -17,11 +18,11 @@ export function simplifyGeometry(g, err) {
   let ix;
   if (N) {
     const plain = N.array instanceof Float32Array && !N.isInterleavedBufferAttribute, attr = plain ? N.array : new Float32Array(n * 3); if (!plain) for (let i = 0; i < n; i++) { attr[i * 3] = N.getX(i); attr[i * 3 + 1] = N.getY(i); attr[i * 3 + 2] = N.getZ(i); }
-    [ix] = MeshoptSimplifier.simplifyWithAttributes(new Uint32Array(src.index.array), pos, 3, attr, 3, [0.02, 0.02, 0.02], null, 0, err, ['ErrorAbsolute']);
+    ix = simplifyMesh(new Uint32Array(src.index.array), pos, attr, 3, [0.02, 0.02, 0.02], err, ['ErrorAbsolute']);
   } else [ix] = MeshoptSimplifier.simplify(new Uint32Array(src.index.array), pos, 3, 0, err, ['ErrorAbsolute']);
   if (ix.length >= src.index.count * 0.95) return g; // (next to nothing saved: the source, no second copy)
   const r = new THREE.BufferGeometry();
   for (const k of Object.keys(src.attributes)) r.setAttribute(k, src.attributes[k]);
-  r.setIndex(new THREE.BufferAttribute(n > 65535 ? ix : Uint16Array.from(ix), 1));
+  r.setIndex(new THREE.BufferAttribute(n > 65535 ? ix.slice() : Uint16Array.from(ix), 1));
   return r;
 }
