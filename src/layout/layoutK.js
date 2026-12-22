@@ -3,7 +3,7 @@
 // roadRecords.js, gpuParts.js), which stays the bake's and the tools' (tools/test/layoutkern.js compares the two).
 //   layoutK(job) -> { m, d } or null: no WebAssembly, or a chunk whose fine points weren't baked (its outlines worked out by mesh.js)
 // job: layoutWork.js's. The arrays physics reads (m.pos, phys, idx, tk, the index) are made in shared memory where there is some.
-import { instance, outOf } from '../kernMod.js';
+import { instance } from '../kernMod.js';
 import { shareable } from '../ground.js';
 import { EDGE_STEP, latticeOf } from './mesh.js';
 import { LAYOUT_V } from './format.js';
@@ -38,7 +38,7 @@ export function layoutK({ buf, grid, G, level, edgeH, wl, baked, cliff }) {
   if (cliff) put(1, cliff.x0, cliff.z0, cliff.f, cliff.I0, cliff.J0, cliff.n, bytes(cliff.R), cliff.plan ? cliff.plan[0] : 0, cliff.plan ? cliff.plan[1] : 0); else for (let q = 0; q < 10; q++) put(0);
   put(k.trig, SPLIT_LEN, SQ_FINE, SQ_BLOCK); new Float64Array(E.memory.buffer, E.jobAt() >>> 0, i).set(J.subarray(0, i));
   if (!E.run()) return null;
-  const mem = E.memory.buffer, O = new Uint32Array(mem, E.outAt() >>> 0, 320), get = (T, s) => outOf(E, T, O[s * 2], O[s * 2 + 1]), sh = (T, s) => { const n = O[s * 2 + 1], v = shareable(T, n); v.set(new T(mem, O[s * 2], n)); return v; }, C = new Int32Array(mem, O[20], 64), st = new Int32Array(mem, O[14], 8);
+  const mem = E.memory.buffer, O = new Uint32Array(mem, E.outAt() >>> 0, 320), get = (T, s) => new T(new T(mem, O[s * 2], O[s * 2 + 1])), sh = (T, s) => { const n = O[s * 2 + 1], v = shareable(T, n); v.set(new T(mem, O[s * 2], n)); return v; }, C = new Int32Array(mem, O[20], 64), st = new Int32Array(mem, O[14], 8);
   const idx16 = (s, nv) => get(nv > 65536 ? Uint32Array : Uint16Array, s), box = (s) => Array.from(new Float64Array(mem, O[24] + s * 48, 6)); // (both the module's: chunk.h putIx, putBox)
   // (pieces: [{ offset, count, sq (its square of the ground), box }] a range)
   const pieces = (s, counts) => { const A = new Float64Array(mem, O[s * 2], O[s * 2 + 1]); let a = 0; return counts.map((n) => { const L = []; for (let q = 0; q < n; q++, a += 11) L.push({ offset: A[a], count: A[a + 1], sq: [A[a + 2], A[a + 3]], box: Array.from(A.subarray(a + 4, a + 10)) }); return L; }); };
