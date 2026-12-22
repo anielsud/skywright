@@ -25,6 +25,10 @@ export async function runCase(c, { presets }) {
     const t0 = performance.now(), K = simplifier(A.position.array, [{ a: at, n: w }], wt, fl.length > 0).part(ix, 0, ix.length, 0, nv, err, NONE), t1 = performance.now(), [J] = MS.simplifyWithAttributes(ix, A.position.array, 3, at, w, wt, null, 0, err, ['ErrorAbsolute', ...fl]); tk += t1 - t0; tj += performance.now() - t1; n++; tris += ix.length / 3;
     if (!K) left++; else if (K.length !== J.length || K.some((v, i) => v !== J[i])) bad.push(`${ix.length / 3} triangles, ${w} numbers a vertex: ${K.length / 3} left, meshoptimizer ${J.length / 3}`);
   }
+  { // two at once, and a key made between a mesh's parts (a part left to meshoptimizer asks again in the middle of a list): each its own answer
+    const T = [new THREE.SphereGeometry(0.3, 60, 40), new THREE.TorusKnotGeometry(0.4, 0.1, 200, 16)], ask = (g) => { const S = simplifier(g.attributes.position.array, [{ a: g.attributes.normal.array, n: 3 }], ASKS[0][1], false), I = S.list(g.index.array); return () => S.part(I, 0, g.index.count, 0, g.attributes.position.count, 0.004, NONE).join(); };
+    const alone = T.map((g) => ask(g)()), both = T.map(ask); for (const k of [0, 1, 1, 0]) { contentHash([new Float32Array(9e4).fill(k + 7)]); if (both[k]() !== alone[k]) bad.push('a mesh with another asked for between'); }
+  }
   const u = Float32Array.from([1, 2, 3, 4, 5]), h = contentHash([u]), keys = new Set([h, ...[0, 1, 2, 3, 4].map((k) => { const v = u.slice(); v[k] += 1e-6; return contentHash([v]); }), contentHash([u.slice(0, 4)]), contentHash([u.slice(0, 4), u.slice(4)])]);
   return [{ name: `${c.id}: simplified as meshoptimizer does, every corner`, ok: n > 0 && !bad.length && (c.id === 'odd shapes' || left < n * 0.05), why: bad.slice(0, 3).join('; ') || `${n} meshes, ${tris} triangles, ${lists} chase view's lists, ${left} left to it; ${tk.toFixed(0)} ms, meshoptimizer ${tj.toFixed(0)}` }, { name: `${c.id}: a content's key is its own`, ok: keys.size === 8 && h === contentHash([u.slice()]), why: `${keys.size} of 8` }];
 }
