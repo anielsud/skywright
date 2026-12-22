@@ -3,6 +3,7 @@
 // edge triangles split, the lean vertices and index lists written; today's layout (vehicle.js layout) and the pieces of
 // a parked model joined (traffic.js mergeByMaterialGen). One job a call, everything in the arena (mem.h). Doubles in
 // the JavaScript's order: the same bits (tools/test/vehiclek.js).
+#include "simd.h"
 #include "mem.h"
 
 struct Attr { const void* p; i32 w, type, norm; }; // (w: numbers a vertex; type: 0 f32, 1 u8, 2 i8, 3 u16, 4 i16; p 0: none)

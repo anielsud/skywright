@@ -8,9 +8,9 @@
 //  - A building's box and vertex run are worked out as it's written, while its triangles are in the cache; nothing later goes over them.
 #include "cityBuild.h"
 
-static constinit Arena X(1 << 20); static u32 outP, outN;
-static void done(const Out& O) { outP = (u32)O.p; outN = O.n; }
-EX(out) u32 out_() { return outP; }
+static constinit Arena X(1 << 20); static uptr outP; static u32 outN;
+static void done(const Out& O) { outP = (uptr)O.p; outN = O.n; }
+EX(out) uptr out_() { return outP; }
 EX(outN) u32 out_n() { return outN; }
 EX(keep) void* keep(u32 n) { return K.get(n + 8); }
 EX(jobRoom) void* job_room(u32 n) { return J.get(n + 8); }
@@ -113,4 +113,4 @@ EX(relief) void relief(double x, double z, const double* rd, const u8* lvs, int 
   O.head(OBJ, k_rel); O.num(nv); O.ta(M.pos, nv * 3); O.ta(M.nor, nv * 3); O.ta(M.uv, nv * 2); O.ta(M.col, nv * 3); O.ta(M.atl, nv * 4); O.ta(wide ? t_u32 : t_u16, I, ni); O.nums(re, 4); O.nums(sph, 4); if (ni) { double* oc = mk<double>(X, 96); O.ta(oc, (wide ? binsK(M.pos, (u32*)I, ni, 4, boxI6(M.pos, (u32*)I, ni), oc) : binsK(M.pos, (u16*)I, ni, 4, boxI6(M.pos, (u16*)I, ni), oc)) * 6); } else O.tag(NULL_); O.nums(at.p, at.n);
   if (signs) O.nums(sg.p, sg.n); else O.tag(NULL_); if (a.n + b.n) kindOut(X, O, a, &b); else O.tag(NULL_); O.num(a.n); O.nums(d, 6); O.yes(cutCells(M.atl, nv));
 }
-EX(sky) void sky(const u32* p, const double* o, int n, double pq) { SkyPart* S = mk<SkyPart>(X, n); for (int i = 0; i < n; i++, p += 10, o += 2) S[i] = {(const i16*)p[0], (const i8*)p[1], (const u16*)p[2], (const u8*)p[3], (const u8*)p[4], (const u8*)p[5], (const u8*)p[6], (const u32*)p[7], p[8], p[9], o[0], o[1]}; skyMerge(X, *xo, S, n, pq); }
+EX(sky) void sky(const uptr* p, const double* o, int n, double pq) { SkyPart* S = mk<SkyPart>(X, n); for (int i = 0; i < n; i++, p += 10, o += 2) S[i] = {(const i16*)p[0], (const i8*)p[1], (const u16*)p[2], (const u8*)p[3], (const u8*)p[4], (const u8*)p[5], (const u8*)p[6], (const u32*)p[7], (u32)p[8], (u32)p[9], o[0], o[1]}; skyMerge(X, *xo, S, n, pq); }

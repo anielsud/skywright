@@ -93,8 +93,8 @@ EX(normals) void normals(int s, const Cx* F, double k, u8* o) { for (int i = 0; 
 // ---- the shore's water (World.buildShoreWater): the fine grid H ((R + 1) squared heights, st apart from o), the cells partly under
 // wl and those next to them, their triangles cut along wl. The points made once: a grid point's or an edge's number is looked up
 // in two rows' worth of them (a cell touches no others)
-static u32 R_[8];
-EX(res) u32* res() { return R_; }
+static uptr R_[8];
+EX(res) uptr* res() { return R_; }
 EX(shore) void shore(const float* H, int R, double st, double o, double wl, int C) {
   const int W = R + 1; u8 *wet = mk<u8>(T, R * R), *draw = mk0<u8>(T, R * R), *lowr = mk<u8>(T, W * W);
   for (int i = 0; i < W * W; i++) lowr[i] = H[i] < wl;
@@ -116,7 +116,7 @@ EX(shore) void shore(const float* H, int R, double st, double o, double wl, int 
   // the triangles by their square, in the order the squares came; each square's [first index, indices, its box: 6 floats]
   const u32 nt = TR.n / 4; u32 *I = mk<u32>(J, nt * 3 + 1), *at = mk0<u32>(T, chunks + 1); float* Q = mk<float>(J, chunks * 8 + 1); for (u32 k = 0; k < nt; k++) at[TR[k * 4] + 1]++; for (int c = 0; c < chunks; c++) { ((u32*)Q)[c * 8] = at[c] * 3; at[c + 1] += at[c]; ((u32*)Q)[c * 8 + 1] = at[c + 1] * 3; for (int e = 0; e < 6; e++) Q[c * 8 + 2 + e] = e < 3 ? __builtin_inff() : -__builtin_inff(); }
   for (u32 k = 0; k < nt; k++) { const u32 *t = &TR[k * 4], c = t[0]; u32* w = I + at[c]++ * 3; float* b = Q + c * 8 + 2; for (int e = 0; e < 3; e++) { w[e] = t[e + 1]; const float* p = &P[t[e + 1] * 3]; for (int x = 0; x < 3; x++) { if (p[x] < b[x]) b[x] = p[x]; if (p[x] > b[x + 3]) b[x + 3] = p[x]; } } }
-  R_[0] = (u32)P.p; R_[1] = P.n; R_[2] = (u32)I; R_[3] = nt * 3; R_[4] = (u32)Q; R_[5] = chunks;
+  R_[0] = (uptr)P.p; R_[1] = P.n; R_[2] = (uptr)I; R_[3] = nt * 3; R_[4] = (uptr)Q; R_[5] = chunks;
 }
 
 // ---- the lakes (RealScenery.buildLakes): each outline's own points, then points inside it every so far apart (they carry the
@@ -136,5 +136,5 @@ EX(lakes) void lakes(const double* ring, const int* at, int nl, double step, dou
     Vec<u32> tr(T, 256); earcut(D, h, all - m + 1, tr);
     for (u32 k = 0; k + 2 < tr.n; k += 3) { const u32 a = tr[k], b = tr[k + 1], c = tr[k + 2]; const bool up = (D[b].z - D[a].z) * (D[c].x - D[a].x) - (D[b].x - D[a].x) * (D[c].z - D[a].z) > 0; u32* q = I.more(3); q[0] = o + a; q[1] = o + (up ? b : c); q[2] = o + (up ? c : b); }
   }
-  n[nl] = P.n / 2; R_[0] = (u32)P.p; R_[1] = P.n; R_[2] = (u32)I.p; R_[3] = I.n; R_[4] = (u32)n;
+  n[nl] = P.n / 2; R_[0] = (uptr)P.p; R_[1] = P.n; R_[2] = (uptr)I.p; R_[3] = I.n; R_[4] = (uptr)n;
 }

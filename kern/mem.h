@@ -4,25 +4,33 @@
 #pragma once
 #include "common.h"
 typedef int i32; typedef unsigned long long u64; typedef long long i64;
+#ifdef __wasm__
 extern "C" void* memcpy(void* d, const void* s, unsigned long n) { u8* a = (u8*)d; const u8* b = (const u8*)s; asm volatile("local.get %0\n local.get %1\n local.get %2\n memory.copy 0, 0" :: "r"(a), "r"(b), "r"(n)); return d; }
 extern "C" void* memset(void* d, int c, unsigned long n) { asm volatile("local.get %0\n local.get %1\n local.get %2\n memory.fill 0" :: "r"(d), "r"(c), "r"(n)); return d; }
 extern "C" void* memmove(void* d, const void* s, unsigned long n) { return memcpy(d, s, n); }
+#else
+#include <string.h>
+#endif
 
 // ---- the heap: blocks { size, free } in address order, first fit, neighbours joined on free
-struct Blk { u32 n, free, prev, pad; }; // (n: the bytes after this header; prev: the block before, 0 none)
-static u32 hTop = 0, hLast = 0;
-static bool roomTo(u32 e) { u32 have = (u32)__builtin_wasm_memory_size(0) << 16; if (e <= have) return true; u32 k = (e - have + 65535) >> 16, more = (have >> 16) / 4; if (more > k && more < 512) k = more; return __builtin_wasm_memory_grow(0, k) != (unsigned long)-1 || __builtin_wasm_memory_grow(0, (e - have + 65535) >> 16) != (unsigned long)-1; }
+struct Blk { u32 n, free; uptr prev; }; // (n: the bytes after this header; prev: the block before, 0 none)
+static uptr hTop = 0, hLast = 0;
+#ifdef __wasm__
+static bool roomTo(uptr e) { u32 have = (u32)__builtin_wasm_memory_size(0) << 16; if (e <= have) return true; u32 k = (e - have + 65535) >> 16, more = (have >> 16) / 4; if (more > k && more < 512) k = more; return __builtin_wasm_memory_grow(0, k) != (unsigned long)-1 || __builtin_wasm_memory_grow(0, (e - have + 65535) >> 16) != (unsigned long)-1; }
+#else
+static bool roomTo(uptr e) { return memTo(e); }
+#endif
 static void* halloc(u32 n) {
   n = (n + 15) & ~15u; if (!hTop) hTop = heap();
-  for (u32 b = hTop == heap() ? 0 : heap(); b && b < hTop; ) { Blk* B = (Blk*)b;
-    if (B->free && B->n >= n) { if (B->n >= n + 4096) { u32 c = b + 16 + n; Blk* C = (Blk*)c; C->n = B->n - n - 16; C->free = 1; C->prev = b; u32 d = c + 16 + C->n; if (d < hTop) ((Blk*)d)->prev = c; else hLast = c; B->n = n; } B->free = 0; return (void*)(b + 16); }
+  for (uptr b = hTop == heap() ? 0 : heap(); b && b < hTop; ) { Blk* B = (Blk*)b;
+    if (B->free && B->n >= n) { if (B->n >= n + 4096) { uptr c = b + 16 + n; Blk* C = (Blk*)c; C->n = B->n - n - 16; C->free = 1; C->prev = b; uptr d = c + 16 + C->n; if (d < hTop) ((Blk*)d)->prev = c; else hLast = c; B->n = n; } B->free = 0; return (void*)(b + 16); }
     b += 16 + B->n; }
-  u32 b = hTop; if (!roomTo(b + 16 + n)) __builtin_trap(); Blk* B = (Blk*)b; B->n = n; B->free = 0; B->prev = hLast; hLast = b; hTop = b + 16 + n; return (void*)(b + 16);
+  uptr b = hTop; if (!roomTo(b + 16 + n)) __builtin_trap(); Blk* B = (Blk*)b; B->n = n; B->free = 0; B->prev = hLast; hLast = b; hTop = b + 16 + n; return (void*)(b + 16);
 }
 static void hfree(void* p) {
-  if (!p) return; u32 b = (u32)p - 16; Blk* B = (Blk*)b; B->free = 1;
-  u32 c = b + 16 + B->n; if (c < hTop && ((Blk*)c)->free) { B->n += 16 + ((Blk*)c)->n; if (hLast == c) hLast = b; else ((Blk*)(b + 16 + B->n))->prev = b; }
-  if (B->prev && ((Blk*)B->prev)->free) { u32 a = B->prev; ((Blk*)a)->n += 16 + B->n; if (hLast == b) hLast = a; else ((Blk*)(a + 16 + ((Blk*)a)->n))->prev = a; b = a; B = (Blk*)a; }
+  if (!p) return; uptr b = (uptr)p - 16; Blk* B = (Blk*)b; B->free = 1;
+  uptr c = b + 16 + B->n; if (c < hTop && ((Blk*)c)->free) { B->n += 16 + ((Blk*)c)->n; if (hLast == c) hLast = b; else ((Blk*)(b + 16 + B->n))->prev = b; }
+  if (B->prev && ((Blk*)B->prev)->free) { uptr a = B->prev; ((Blk*)a)->n += 16 + B->n; if (hLast == b) hLast = a; else ((Blk*)(a + 16 + ((Blk*)a)->n))->prev = a; b = a; B = (Blk*)a; }
   if (hLast == b) { hTop = b; hLast = B->prev; }
 }
 EX(halloc) void* xhalloc(u32 n) { return halloc(n); }
@@ -30,8 +38,8 @@ EX(hfree) void xhfree(void* p) { hfree(p); }
 
 // ---- the arena: slabs kept between jobs
 struct Slab { Slab* next; u32 n; };
-static Slab *aFirst = 0, *aCur = 0; static u32 aAt = 0, aEnd = 0;
-static void aOpen(Slab* s) { aCur = s; aAt = (u32)s + 16; aEnd = (u32)s + 16 + s->n; }
+static Slab *aFirst = 0, *aCur = 0; static uptr aAt = 0, aEnd = 0;
+static void aOpen(Slab* s) { aCur = s; aAt = (uptr)s + 16; aEnd = (uptr)s + 16 + s->n; }
 static void areset() { if (aFirst) aOpen(aFirst); }
 static __attribute__((noinline)) void* aallocSlow(u32 n) {
   while (aCur && aCur->next) { aOpen(aCur->next); if (aAt + n <= aEnd) { void* p = (void*)aAt; aAt += n; return p; } }
@@ -46,7 +54,7 @@ template <class T> static inline T* anew(u32 n) { return (T*)aalloc(n * sizeof(T
 template <class T> static inline T* azero(u32 n) { T* p = anew<T>(n); memset(p, 0, n * sizeof(T)); return p; }
 
 // (a list's room made at least m things of z bytes; in place where it's the arena's last)
-static __attribute__((noinline, unused)) void* vecGrow(void* p, int n, int& c, int m, u32 z) { int k = c ? c * 2 : 16; if (k < m) k = m; if (p && (u32)p + ((c * z + 15) & ~15u) == aAt && (u32)p + k * z + 16 <= aEnd) { aAt = (u32)p + ((k * z + 15) & ~15u); c = k; return p; } void* q = aalloc(k * z); if (n) memcpy(q, p, n * z); c = k; return q; }
+static __attribute__((noinline, unused)) void* vecGrow(void* p, int n, int& c, int m, u32 z) { int k = c ? c * 2 : 16; if (k < m) k = m; if (p && (uptr)p + ((c * z + 15) & ~15u) == aAt && (uptr)p + k * z + 16 <= aEnd) { aAt = (uptr)p + ((k * z + 15) & ~15u); c = k; return p; } void* q = aalloc(k * z); if (n) memcpy(q, p, n * z); c = k; return q; }
 template <class T> struct Vec {
   T* p = 0; int n = 0, c = 0;
   void need(int m) { if (m > c) p = (T*)vecGrow(p, n, c, m, sizeof(T)); }

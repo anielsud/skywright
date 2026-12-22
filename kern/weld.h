@@ -2,7 +2,7 @@
 // (roads.h) both end with.
 #pragma once
 #include "mem.h"
-#include <wasm_simd128.h>
+#include "simd.h"
 
 // a soup made indexed (weld.js): corners the same bit for bit shared, in the order they first come. st: floats a corner (4 or more)
 // (the first twelve make the hash: corners alike in those and not in the rest are told apart as they're compared)

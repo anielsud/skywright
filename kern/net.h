@@ -3,10 +3,15 @@
 // same operations in the same order on doubles as the JavaScript named by each part, so the same bits (tools/test/netkern.js).
 #pragma once
 #include "mem.h"
-#include <wasm_simd128.h>
+#include "simd.h"
 // (the page's own tan and atan2: their last bit is the engine's, fused multiply-adds in an arm64 build's; near: src/netK.js)
 #define PAGE(n) extern "C" __attribute__((import_module("page"), import_name(#n)))
+#ifdef __wasm__
 PAGE(tan) double m_tan(double x); PAGE(atan2) double m_atan2(double y, double x); PAGE(near) int m_near(double y, double y0);
+#else
+#include <math.h>
+static double m_tan(double x) { return tan(x); } static double m_atan2(double y, double x) { return atan2(y, x); } int m_near(double y, double y0);
+#endif
 
 // A load runs each of these once, and a browser swaps its quick first build of a function for the optimised one only between calls: so the
 // long loops go through many short calls of what is in them (HOT; runs: a stretch of 2,048 at a time)
@@ -20,9 +25,9 @@ struct Net {
   i32 R, P; const i32 *start, *jStart, *jj, *pi; const double *x, *y, *z; const u8 *pf, *lay, *any; const Prop* pr; const double* bb; // (pf: 1 bridge, 2 span, 4 tube; lay: the baked layout has it whole; bb: x0, x1, z0, z1 a road)
   inline const Prop& prop(int k) const { return pr[pi[k]]; }
 };
-static Net N; static i32 OUT[32];
-EX(netOut) i32* netOut() { return OUT; }
-static inline void give(int q, const void* p) { OUT[q] = (i32)p; }
+static Net N; static iptr OUT[32];
+EX(netOut) iptr* netOut() { return OUT; }
+static inline void give(int q, const void* p) { OUT[q] = (iptr)p; }
 EX(netSet) void netSet(int R, int P, const i32* start, const i32* jStart, const i32* jj, const i32* pi, const double* x, const double* y, const double* z, const u8* pf, const u8* any, const Prop* pr, const double* bb, const u8* lay) { N = {R, P, start, jStart, jj, pi, x, y, z, pf, lay, any, pr, bb}; }
 
 // ---- opening the file (netCols.js openNet): a column's four byte planes together, un-zigzagged, each road's second differences

@@ -3,7 +3,7 @@
 // (codes past its bits: a second look), matches copied 16 bytes at a time. The buffers have room past their ends (SPARE), so
 // the loop checks its bounds once a turn.
 #include "mem.h"
-#include <wasm_simd128.h>
+#include "simd.h"
 
 enum { LB = 11, DB = 9, SPARE = 320, LIT = 0x8000, SUB = 0x4000, END = 0x2000, BAD = 0x1000 }; // (an entry: value << 16 | flags | extra bits << 8 (4 bits: 0..13) | the code's bits)
 static u32 LT[(1 << LB) + 288 * 16], DT[(1 << DB) + 32 * 64];

@@ -235,7 +235,7 @@ EX(junctions) int junctions(int city, int lay) {
   struct Link { double l; i32 a, b; }; Vec<Link> K; for (int e = 0; e < ND.n; e++) { const NodeI& I = ND[e]; if (!I.info || !I.ok) continue; for (int i = 0; i < I.arms.n; i++) { const Arm& A = I.arms[i]; if (A.to <= I.nd || A.to < 0) continue; const NodeI& T = ND[ix[A.to] - 1]; if (T.info && T.ok && A.len < I.hw + T.hw + 2 + (city ? 4 : 0)) K.push({A.len, e, ix[A.to] - 1}); } }
   msort(K.p, K.n, [](const Link& a, const Link& b) { return a.l < b.l; });
   for (int q = 0; q < K.n; q++) { const int a = find(K[q].a), b = find(K[q].b); if (a == b) continue; double x0 = INF, x1 = -INF, z0 = INF, z1 = -INF; for (int s = 0; s < 2; s++) for (int i = s ? b : a; i >= 0; i = nx[i]) { const NodeI& I = ND[i]; x0 = lo(x0, I.x); x1 = hi(x1, I.x); z0 = lo(z0, I.z); z1 = hi(z1, I.z); } if (hyp2(x1 - x0, z1 - z0) > J_SPAN) continue; up[b] = a; dead[b] = 1; nx[tl[a]] = b; tl[a] = tl[b]; }
-  int made = 0; const double rk = city ? 3 : 5; aalloc(16); Slab* const s0 = aCur; const u32 at0 = aAt;
+  int made = 0; const double rk = city ? 3 : 5; aalloc(16); Slab* const s0 = aCur; const uptr at0 = aAt;
   for (int e = 0; e < ND.n; e++) {
     if (!ND[e].info || dead[e]) continue; aOpen(s0); aAt = at0; Junc J = {}; J.city = city; int nn = 0; for (int i = e; i >= 0; i = nx[i]) nn++; bool ok = true; double x = 0, z = 0; J.nd = ND[e].nd;
     for (int i = e; i >= 0; i = nx[i]) { const NodeI& I = ND[i]; ok = ok && I.ok; J.nds.push(I.nd); if (I.nd < J.nd) J.nd = I.nd; x += I.x / nn; z += I.z / nn; for (int q = 0; q < I.arms.n; q++) { const Arm& A = I.arms[q]; const int t = A.to < 0 ? -1 : ix[A.to] - 1; (t >= 0 && ND[t].info && find(t) == e ? J.inner : J.arms).push(A); } }
