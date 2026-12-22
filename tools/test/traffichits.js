@@ -9,7 +9,7 @@
 //             stops for him while he's down
 import * as THREE from 'three';
 
-export const nodeSuite = { files: ['src/vehicles.js', 'src/walker.js', 'src/ragdoll.js', 'tools/test/traffichits.js'], headless: true };
+export const nodeSuite = { files: ['src/vehicles.js', 'src/trafficK.js', 'kern/traffic.h', 'src/walker.js', 'src/ragdoll.js', 'tools/test/traffichits.js'], headless: true };
 export function cases() { return [{ id: 'nyc shove a car', kind: 'shove', world: 'nyc', cost: 5 }, { id: 'nyc cars and the walker', kind: 'walker', world: 'nyc', cost: 6 }]; }
 
 const DT = 1 / 60;
@@ -37,7 +37,7 @@ function testLane(W, V, env, need) {
 }
 // a car of V's put down on lane L at s, waiting (want 0) or driving at v; the other cars kept off that lane
 function carOn(V, L, s, v) {
-  for (const o of [...L.list]) V.place(o, V.graph.ensure(V.graph.pick()));
+  for (const o of V.carsOn(L)) V.place(o, V.graph.ensure(V.graph.pick()));
   const c = V.cars.find((o) => !o.path.loop && !o.path.transient && o.type === 'sedan') || V.cars.find((o) => !o.path.loop && !o.path.transient);
   if (!V.place(c, L, s)) return null;
   c.v = v; c.want = v; return c;
@@ -87,7 +87,7 @@ export async function runCase(c, ctx) {
     // out of sight (the camera 300 m off) and stopped: back on a lane
     const far = new THREE.Vector3(car.px + 300, car.py, car.pz); let back = false;
     for (let k = 0; k < 60 * 8 && !back; k++) { frame(far, {}); back = !car.loose; }
-    add('shove: once out of sight it rejoins the traffic', back && car.path.list.includes(car) && !V.loose.includes(car), `${back ? 'on a lane' : 'still loose'}`);
+    add('shove: once out of sight it rejoins the traffic', back && V.carsOn(car.path).includes(car) && !V.loose.includes(car), `${back ? 'on a lane' : 'still loose'}`);
     return out;
   }
 
@@ -105,7 +105,7 @@ export async function runCase(c, ctx) {
     }
     add('brake: a car stops short of the walker in the road', stopped && !w.down && closest > 1, `stopped ${stopped}, bumper ${closest.toFixed(1)} m from him at the closest, knocked ${!!w.down}`);
     // knocked: the walker right in front of a car at 9 m/s (1.2 m from its bumper: too close to stop)
-    for (const o of [...L.list]) V.place(o, V.graph.ensure(V.graph.pick()));
+    for (const o of V.carsOn(L)) V.place(o, V.graph.ensure(V.graph.pick()));
     car = carOn(V, L, s0 + 6, 9); V.pathPoint(L, s0 + 6 + V.model(car.type).L / 2 + 1.2 + 0.3, p, d); w.place(env, p.x, p.z, 0, p.y + 1);
     let knockT = null, up = null, carStill = false, t = 0;
     for (; t < 16; t += DT) {

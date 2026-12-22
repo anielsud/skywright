@@ -128,13 +128,13 @@ export class WorldSound {
   // ---------- road traffic: the nearest few cars get a pooled tyre/engine hum ----------
   updateCars(lp, rank, agl) {
     const V = this.traffic?.vehicles; if (!V) return;
-    const { p, d } = this.v;
+    const { p } = this.v;
     if (rank) {
       const best = [];
       if (agl < CAR_RANGE) for (const c of V.cars) {
-        V.pathPoint(c.path, c.s, p, d);
+        if (c.v < 1) continue; V.where(c, p);
         const dd = (p.x - lp.x) ** 2 + (p.z - lp.z) ** 2;
-        if (dd > CAR_RANGE * CAR_RANGE || c.v < 1) continue;
+        if (dd > CAR_RANGE * CAR_RANGE) continue;
         if (best.length < CAR_VOICES) best.push([dd, c]); else if (dd < best[best.length - 1][0]) best[best.length - 1] = [dd, c]; else continue;
         best.sort((a, b) => a[0] - b[0]);
       }
@@ -148,7 +148,7 @@ export class WorldSound {
     }
     for (const s of this.cars) {
       const c = s.owner; if (!c) continue;
-      V.pathPoint(c.path, c.s, p, d); p.y += 0.8;
+      V.where(c, p).y += 0.8;
       const dist = s.place(p, lp), heavy = HEAVY[c.type];
       const sp = Math.min(1, c.v / 22);
       s.rate((heavy ? 0.72 : 0.9) + sp * (heavy ? 0.25 : 0.35));
@@ -238,8 +238,7 @@ export class WorldSound {
     for (const fl of this.traffic?.flocks || []) {
       const d = fl.c.distanceTo(lp); if (d > FLOCK_RANGE) continue;
       const next = this.flockT.get(fl) ?? 0; if (this.t < next) continue;
-      const alive = fl.birds.filter((b) => b.alive).length; if (!alive) continue;
-      const any = fl.birds.find((b) => b.alive).p;
+      const alive = fl.left; if (!alive) continue; const any = fl.one;
       if (Math.random() < 0.5) this.shotAt('bird_flock', any, lp, { gain: LVL.flock * Math.min(1, alive / 10), ref: 20, rate: fl.seagull ? 0.85 : 0.95 + Math.random() * 0.15 });
       else this.shotAt(fl.seagull ? 'bird_gull' : 'bird_crow', any, lp, { gain: LVL.call, ref: 25, rate: 0.9 + Math.random() * 0.2 });
       this.flockT.set(fl, this.t + 3 + Math.random() * 5);

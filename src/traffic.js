@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { PARTS } from './parts.js';
 import { partMatrix } from './design.js';
 import { mulberry32, clamp } from './noise.js';
-import { M, glowTexture } from './materials.js';
+import { M } from './materials.js';
 import { mergeGeometries } from './shapes.js';
 import { Vehicles } from './vehicles.js';
 import { assembleGen, kitify } from './planeDetail.js';
@@ -100,74 +100,40 @@ export const parkedStatic = (design) => runGen(parkedStaticGen(design));
 // a generator as a World.later job: the frame's share of it (FB.later), the rest put back first in L
 export const sliced = (gen, L) => { const job = () => { const t = performance.now(); let r; do r = gen.next(); while (!r.done && performance.now() - t < FB.later); if (!r.done) L.unshift(job); }; return job; }; // (FB.later: the frame's share for World.later, frameBudget.js)
 
-function colored(geo, c) { const g = geo.index ? geo.toNonIndexed() : geo; const n = g.attributes.position.count, a = new Float32Array(n * 3), cc = new THREE.Color(c); for (let i = 0; i < n; i++) { a[i * 3] = cc.r; a[i * 3 + 1] = cc.g; a[i * 3 + 2] = cc.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; }
 
-const BIRD_FAR = 2000; // (m: past it a flock isn't steered bird by bird nor drawn: Traffic.updateBirds)
 const BOAT_FAR = 1500; // (m: past it a boat goes on round its circle 4 times a second, no wake: Traffic.updateBoats)
+// a flock, for what listens to it (worldsound.js): its middle, how many are left of it, and where one of those is
+class Flock {
+  constructor(T, k, gull) { this.T = T; this.k = k; this.seagull = gull; this.at = new THREE.Vector3(); this.one = new THREE.Vector3(); }
+  get c() { return this.T.vehicles.K.flockAt(this.k, this.at); }
+  get left() { return this.T.vehicles.K.left(this.k, this.one); }
+}
 export class Traffic {
   constructor(scene, world, presets) {
     this.scene = scene; this.world = world; this.group = new THREE.Group(); scene.add(this.group);
     this.r = mulberry32(world.loc.seed + 5);
-    this.vehicles = new Vehicles(scene, world); this.buildBirds(); this.buildHeli();
+    const flocks = this.buildBirds(); this.vehicles = new Vehicles(scene, world, flocks); flocks.forEach((f, k) => this.vehicles.K.flock(k, f, f.birds)); this.buildHeli();
     if (world.loc.balloons) this.buildBalloons();
     if (world.loc.boats) this.buildBoats();
     this.buildPatternPlane(presets);
   }
   // ---------- birds ----------
+  // (flocks that wander, each bird steering for its flock's middle: kern/traffic.h fly, in the traffic's module; what they look
+  // like, and where they start, is here)
   buildBirds() {
-    const g = new THREE.BufferGeometry();
+    const g = new THREE.BufferGeometry(), W = this.world, gull = W.loc.id === 'islands';
     const v = [0, 0, -0.25, 0, 0, 0.3, -1.1, 1, 0.1, 0, 0, -0.25, 1.1, 1, 0.1, 0, 0, 0.3, 0, 0, -0.35, 0, 0.05, 0.35, 0, -0.1, 0.4];
     g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.computeVertexNormals();
-    const n = 140;
-    this.birdMesh = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ color: 0x2a2a2a, side: THREE.DoubleSide, roughness: 1 }), n);
-    this.birdMesh.frustumCulled = false;
-    this.flocks = [];
-    const W = this.world;
-    for (let f = 0; f < 7; f++) {
-      const cx = (this.r() - 0.5) * 7000, cz = (this.r() - 0.5) * 7000;
-      const gh = Math.max(W.heightAt(cx, cz), W.waterLevel);
-      const flock = { c: new THREE.Vector3(cx, gh + 60 + this.r() * 220, cz), birds: [], heading: this.r() * 6.28, t: this.r() * 100, seagull: W.loc.id === 'islands' };
-      for (let b = 0; b < 20; b++) flock.birds.push({ p: flock.c.clone().add(new THREE.Vector3((this.r() - 0.5) * 30, (this.r() - 0.5) * 10, (this.r() - 0.5) * 30)), v: new THREE.Vector3(), phase: this.r() * 6.28, alive: true });
-      this.flocks.push(flock);
+    this.birds = { geometry: g, material: new THREE.MeshStandardMaterial({ color: gull ? 0xe8e8e8 : 0x2a2a2a, side: THREE.DoubleSide, roughness: 1 }) };
+    const flocks = []; this.flocks = [];
+    for (let k = 0; k < 7; k++) {
+      const x = (this.r() - 0.5) * 7000, z = (this.r() - 0.5) * 7000, y = Math.max(W.heightAt(x, z), W.waterLevel) + 60 + this.r() * 220, f = { x, y, z, heading: this.r() * 6.28, t: this.r() * 100, gull, birds: [] };
+      for (let b = 0; b < 20; b++) f.birds.push({ x: x + (this.r() - 0.5) * 30, y: y + (this.r() - 0.5) * 10, z: z + (this.r() - 0.5) * 30, phase: this.r() * 6.28 });
+      flocks.push(f); this.flocks.push(new Flock(this, k, gull));
     }
-    this.group.add(this.birdMesh);
+    return flocks;
   }
-  updateBirds(dt, cam) {
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3();
-    let k = 0;
-    for (const f of this.flocks) {
-      f.t += dt; f.heading += Math.sin(f.t * 0.13) * dt * 0.25;
-      const target = f.c.clone().add(new THREE.Vector3(Math.cos(f.heading), Math.sin(f.t * 0.3) * 0.2, Math.sin(f.heading)).multiplyScalar(14 * dt));
-      // (#469: a flock past BIRD_FAR, its birds well under a pixel: they go along with its middle as they are, not
-      // steered one by one, nor drawn)
-      if (cam && (f.c.x - cam.x) ** 2 + (f.c.z - cam.z) ** 2 > BIRD_FAR * BIRD_FAR) { const dx = target.x - f.c.x, dy = target.y - f.c.y, dz = target.z - f.c.z; for (const b of f.birds) { b.p.x += dx; b.p.y += dy; b.p.z += dz; } f.c.copy(target); if (f.c.length() > 9000) f.heading += Math.PI; continue; }
-      f.c.copy(target);
-      if (f.c.length() > 9000) f.heading += Math.PI;
-      for (const b of f.birds) {
-        if (!b.alive) continue;
-        const toC = f.c.clone().sub(b.p);
-        b.v.addScaledVector(toC, dt * 0.6).add(new THREE.Vector3(Math.cos(f.heading), 0, Math.sin(f.heading)).multiplyScalar(dt * 6));
-        b.v.multiplyScalar(1 - dt * 0.6);
-        if (b.v.length() > 16) b.v.setLength(16);
-        b.p.addScaledVector(b.v, dt);
-        b.phase += dt * (b.v.y > 0 ? 14 : 8);
-        q.setFromUnitVectors(new THREE.Vector3(0, 0, -1), b.v.clone().normalize());
-        const flap = Math.sin(b.phase);
-        s.set(f.seagull ? 1.3 : 0.7, flap * (f.seagull ? 1.0 : 0.6), f.seagull ? 1.2 : 0.7);
-        m.compose(b.p, q, s); this.birdMesh.setMatrixAt(k++, m);
-      }
-    }
-    this.birdMesh.count = k; this.birdMesh.instanceMatrix.needsUpdate = true;
-    this.birdMesh.material.color.setHex(this.flocks[0]?.seagull ? 0xe8e8e8 : 0x2a2a2a);
-  }
-  birdStrikes(pos, radius) {
-    const hits = [];
-    for (const f of this.flocks) {
-      if (f.c.distanceToSquared(pos) > (radius + 60) ** 2) continue;
-      for (const b of f.birds) if (b.alive && b.p.distanceToSquared(pos) < radius * radius) { b.alive = false; hits.push(b.p.clone()); }
-    }
-    return hits;
-  }
+  birdStrikes(pos, radius) { return this.vehicles.K.strike(pos, radius); } // (where the birds were that it hit: they're gone)
   // ---------- balloons ----------
   buildBalloons() {
     this.balloons = [];
@@ -320,11 +286,11 @@ export class Traffic {
     H.nav.update(dt, { land: p.y - this.world.sampleGrid(p.x, p.z) < 250 ? 1 : 0 }); // searchlight on near the ground
   }
   update(dt, fx, cam) {
-    this.vehicles.update(dt, cam); this.updateBirds(dt, cam); this.updateHeli(dt);
+    this.vehicles.update(dt, cam); this.vehicles.K.fly(dt, cam); this.updateHeli(dt);
     if (cam) { this.world.flora.update(cam); this.world.towns.update(dt, this.world.t, fx, cam); }
     if (this.balloons) this.updateBalloons(dt);
     if (this.boats) this.updateBoats(dt, fx, cam);
     this.updatePattern(dt);
   }
-  dispose() { this.scene.remove(this.group); this.vehicles.dispose(); }
+  dispose() { this.scene.remove(this.group); this.vehicles.dispose(); this.birds.geometry.dispose(); this.birds.material.dispose(); }
 }
