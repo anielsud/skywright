@@ -607,7 +607,7 @@ export async function safetyCheck(w) {
   for (const t of types) { meta[t] = { L: 4.6, W: 1.9, H: 1.4, wheels: [], head: [[-0.6, 0.7, -2.3], [0.6, 0.7, -2.3]], tail: [[-0.6, 0.8, 2.3], [0.6, 0.8, 2.3]] }; geo[t] = { lod: [box(), box(), box()], wheels: [] }; }
   V.buildBatch({ meta, geo, material: new THREE.MeshBasicMaterial() });
   const [x, z] = toLocal(w.real.meta, 40.7531, -73.9810), cam = new THREE.Vector3(x, w.sampleGrid(x, z) + 3, z), wasNight = w.night; w.night = true;
-  const B = V.batch, S = V.slots, m4 = new THREE.Matrix4(), bp = new THREE.Vector3(), p = new THREE.Vector3(), d = new THREE.Vector3();
+  const p = new THREE.Vector3(), d = new THREE.Vector3();
   const out = { groups: 0, ghost: 0, faced: 0, back: 0, samples: 0, pairs: 0, long: 0, worst: 0, cars: 0, still: 0, moving: 0, ex: [] }, run = new Map(), first = new Map();
   const desc = (pr) => pr.map(({ c, x, z }) => `${c.path.transient ? 'turn at ' + c.path.node : c.path.from + '>' + c.path.to} s ${c.s.toFixed(1)}/${c.path.total.toFixed(0)} v ${c.v.toFixed(1)} at ${x.toFixed(0)},${z.toFixed(0)}`).join(' and ');
   const DT = 1 / 30, EVERY = 6, LONG = 2 / (DT * EVERY);
@@ -617,12 +617,12 @@ export async function safetyCheck(w) {
       if (k < 30 * 8 || k % EVERY) continue;
       out.samples++;
       // bodies drawn (positions), and the moving cars' places and headings
-      const bodies = [], ids = V.held ? [...V.held].map((c) => c.slot) : S.slice(0, V.nbLast); for (const k of ids) { B.getMatrixAt(k, m4); bodies.push(bp.setFromMatrixPosition(m4).clone()); } // (the moving cars' slots: each car its own while drawn, vehicles.js held)
-      const cars = V.cars.filter((c) => !c.path.loop && c.path.pts).map((c) => { V.pathPoint(c.path, c.s, p, d); return { c, x: p.x, z: p.z, dx: d.x, dz: d.z, L: V.model(c.type).L, W: V.model(c.type).W }; });
+      const bodies = [], I = V.K.draw(null), lamps = V.K.lamps; for (let k = 0; k < V.blob.shape; k++) { const R = V.K.records(k, I); for (let i = 0; i < R.length; i += 16) bodies.push({ x: R[i + 3], z: R[i + 11] }); } // (the records the renderer takes: kern/traffic.h draw)
+      const cars = V.cars.filter((c) => c.path && !c.path.loop && c.path.pts).map((c) => { V.pathPoint(c.path, c.s, p, d); return { c, x: p.x, z: p.z, dx: d.x, dz: d.z, L: V.model(c.type).L, W: V.model(c.type).W }; });
       const near = cars.filter((q) => Math.hypot(q.x - cam.x, q.z - cam.z) < 400); out.cars += near.length; for (const q of near) { if (q.c.v < 0.3) out.still++; else out.moving++; }
       // lamps: four a car (head, head, tail, tail), packed
-      const LP = V.lp;
-      for (let g = 0; g + 3 < V.lightsOn; g += 4) {
+      const LP = lamps.p;
+      for (let g = 0; g + 3 < lamps.n; g += 4) {
         const o = g * 3, hx = (LP[o] + LP[o + 3]) / 2, hz = (LP[o + 2] + LP[o + 5]) / 2, tx = (LP[o + 6] + LP[o + 9]) / 2, tz = (LP[o + 8] + LP[o + 11]) / 2, cx = (hx + tx) / 2, cz = (hz + tz) / 2;
         out.groups++;
         if (!bodies.some((b) => Math.hypot(b.x - cx, b.z - cz) < 1)) { out.ghost++; continue; }

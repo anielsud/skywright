@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { PARTS } from './parts.js';
 import { partMatrix } from './design.js';
 import { mulberry32, clamp } from './noise.js';
-import { M, glowTexture } from './materials.js';
+import { M } from './materials.js';
 import { mergeGeometries } from './shapes.js';
 import { Vehicles } from './vehicles.js';
 import { assembleGen, kitify } from './planeDetail.js';
@@ -100,7 +100,6 @@ export const parkedStatic = (design) => runGen(parkedStaticGen(design));
 // a generator as a World.later job: the frame's share of it (FB.later), the rest put back first in L
 export const sliced = (gen, L) => { const job = () => { const t = performance.now(); let r; do r = gen.next(); while (!r.done && performance.now() - t < FB.later); if (!r.done) L.unshift(job); }; return job; }; // (FB.later: the frame's share for World.later, frameBudget.js)
 
-function colored(geo, c) { const g = geo.index ? geo.toNonIndexed() : geo; const n = g.attributes.position.count, a = new Float32Array(n * 3), cc = new THREE.Color(c); for (let i = 0; i < n; i++) { a[i * 3] = cc.r; a[i * 3 + 1] = cc.g; a[i * 3 + 2] = cc.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; }
 
 const BOAT_FAR = 1500; // (m: past it a boat goes on round its circle 4 times a second, no wake: Traffic.updateBoats)
 // a flock, for what listens to it (worldsound.js): its middle, how many are left of it, and where one of those is

@@ -28,7 +28,6 @@ export const OUTPUTS = {
 
 export const CARS = 'traffic.cars', SIGNALS = 'traffic.signals';
 const TEX = 4; // (texels a record: 3 matrix rows, colour)
-const WHITE = new Float32Array([1, 1, 1, 1]);
 const GROW = (n) => Math.max(16, 1 << Math.ceil(Math.log2(n + 1)));
 
 // ---------- build side to core: a three geometry's arrays in inst_std_low's layout ----------

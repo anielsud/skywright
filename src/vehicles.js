@@ -103,7 +103,7 @@ export class Vehicles {
       do { p = this.graph.ensure(this.graph.pick()); s0 = r() * p.total; } while (t++ < 8 && taken.get(p)?.some((x) => Math.abs(x - s0) < 12));
       if (!taken.has(p)) taken.set(p, []); taken.get(p).push(s0);
       const type = p.kind === 'street' ? pickStreet() : pick();
-      movers.push({ type, color: color(type) }); on.push([p, s0, p.speed * 0.8, p.speed * (0.8 + r() * 0.35)]);
+      on.push([p, s0, p.speed * 0.8, p.speed * (0.8 + r() * 0.35)]); movers.push({ type, color: color(type) });
     }
     // parked cars (towns + airport lot): static
     this.parked = [];

@@ -212,14 +212,15 @@ function roadCheck(T, name) {
 // physics, but no batch to draw into)
 function knockedCar(T) {
   const F = T.F, V = F.traffic.vehicles, ac = F.ac; let c = null, best = Infinity;
-  for (const L of V.nearSet || []) for (const o of L.list) { if (o.at !== V.frameNo || o.tow) continue; const d = Math.hypot(o.px - ac.x.x, o.pz - ac.x.z); if (d < best) { best = d; c = o; } }
-  T.check('a traffic car near the buggy', !!c, c ? `${best.toFixed(0)} m off` : `${V.nearSet?.size ?? 0} near lanes`); if (!c) return;
+  const near = V.near; for (const o of near) { if (o.tow || o.loose) continue; const d = Math.hypot(o.px - ac.x.x, o.pz - ac.x.z); if (d < best) { best = d; c = o; } }
+  T.check('a traffic car near the buggy', !!c, c ? `${best.toFixed(0)} m off` : `${near.length} near cars`); if (!c) return;
   const o = V.loosen(c); o.vx += -c.hz * 8; o.vz += c.hx * 8; o.w = 2;
   T.advance(0.5);
   const fine = [c.px, c.py, c.pz].every(Number.isFinite);
-  T.check('the knocked car slides, drawn (a slot in the batch) where it is', !!c.loose && c.slot != null && c.seen === V.frameNo && fine, `loose ${!!c.loose}, slot ${c.slot}, at ${fine ? `${c.px.toFixed(0)}, ${c.pz.toFixed(0)}` : 'not finite'}`);
-  c.loose.t = 1e3; T.advance(0.2); // (a long time loose: back into the traffic wherever it can go)
-  T.check('and back into the traffic', !c.loose && c.path.list.includes(c), c.loose ? 'still loose' : 'on a lane');
+  const I = V.K.draw(null); let drawn = false; for (let k = 0; k < V.blob.shape && fine; k++) { const R = V.K.records(k, I); for (let i = 0; i < R.length; i += 16) if (Math.hypot(R[i + 3] - c.px, R[i + 11] - c.pz) < 0.05) drawn = true; }
+  T.check('the knocked car slides, drawn (a record of its shape) where it is', !!c.loose && drawn && fine, `loose ${!!c.loose}, drawn ${drawn}, at ${fine ? `${c.px.toFixed(0)}, ${c.pz.toFixed(0)}` : 'not finite'}`);
+  if (c.loose) c.loose.t = 1e3; T.advance(0.2); // (a long time loose: back into the traffic wherever it can go)
+  T.check('and back into the traffic', !c.loose && V.carsOn(c.path).includes(c), c.loose ? 'still loose' : 'on a lane');
 }
 
 // The game loop's own runs into building faces near the park (placecheck.py's walls part), the second one the crash
