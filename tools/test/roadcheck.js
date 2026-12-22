@@ -651,11 +651,11 @@ export async function safetyCheck(w) {
 // lamps' posts round Midtown (roads.js, the tiles within 700 m built): how many stand on a road's carriageway (closer to
 // a road's centre line than its half width; bridge decks and tunnels aside: they're above or below).
 export async function postsCheck(w) {
-  const THREE = await import('three'), { LaneGraph } = await import('../../src/laneGraph.js'), { Signals } = await import('../../src/signals.js'), { toLocal } = await import('../../src/realworld.js');
+  const THREE = await import('three'), { RoadLanes } = await import('../../src/roadLanes.js'), { Signals } = await import('../../src/signals.js'), { toLocal } = await import('../../src/realworld.js');
   const C = 20, cells = new Map();
   for (const rd of w.net.roads) { if (rd.kind === 'rail' || rd.minor) continue; const P = rd.pts; for (let i = 0; i + 1 < P.length; i++) { if ((rd.bridge?.[i] && rd.bridge?.[i + 1]) || (rd.tube?.[i] && rd.tube?.[i + 1])) continue; const a = P[i], b = P[i + 1]; const i0 = Math.floor(Math.min(a.x, b.x) / C), i1 = Math.floor(Math.max(a.x, b.x) / C), j0 = Math.floor(Math.min(a.z, b.z) / C), j1 = Math.floor(Math.max(a.z, b.z) / C); for (let u = i0; u <= i1; u++) for (let v = j0; v <= j1; v++) { const k = u + ',' + v; let L = cells.get(k); if (!L) cells.set(k, (L = [])); L.push([a, b, rd.width / 2]); } } }
   const onRoad = (x, z) => { for (const [a, b, hw] of cells.get(Math.floor(x / C) + ',' + Math.floor(z / C)) || []) { const ex = b.x - a.x, ez = b.z - a.z, l = ex * ex + ez * ez, t = l ? Math.max(0, Math.min(1, ((x - a.x) * ex + (z - a.z) * ez) / l)) : 0; if (Math.hypot(a.x + ex * t - x, a.z + ez * t - z) < hw) return true; } return false; };
-  const S = new Signals(new LaneGraph(w.net), { city: !!w.loc.city }); let sig = 0, sigOn = 0; const ex = [];
+  const S = new Signals(new RoadLanes(w.net), { city: !!w.loc.city }); let sig = 0, sigOn = 0; const ex = [];
   for (const n of S.nodes.values()) { S.pole(n); sig++; if (onRoad(n.px, n.pz)) { sigOn++; if (ex.length < 3) ex.push(`(${Math.round(n.x)}, ${Math.round(n.z)})`); } }
   const [x, z] = toLocal(w.real.meta, 40.7531, -73.9810), G = w.roadGroup.userData, m4 = new THREE.Matrix4(), p = new THREE.Vector3();
   G.update({ x, y: 0, z }, 0, 700);
@@ -703,7 +703,7 @@ export async function runCase(c, ctx) {
     ];
   }
   if (c.net) { // the World's network as baked (src/netBake.js): its encoding gives back exactly the roads it was made from (a World's roads went through it already: the same bytes again)
-    const { encodeNet, decodeNet } = await import('../../src/netBake.js'), st = { twins: w.twinsNarrowed, dive: w.tubeDive }, roads = w.net.roads.map((rd) => Object.fromEntries(Object.entries(rd).filter(([k]) => !k.startsWith('_'))));
+    const { encodeNet, decodeNet } = await import('../../src/netBake.js'), st = { twins: w.twinsNarrowed, dive: w.tubeDive }, { roadCopy } = await import('../../src/netCols.js'), roads = w.net.roads.map((rd) => Object.fromEntries(Object.entries(roadCopy(rd)).filter(([k]) => !k.startsWith('_'))));
     let a, b, err = ''; try { a = encodeNet(roads, 'test', st); b = encodeNet(decodeNet(a).roads, 'test', st); } catch (e) { err = String(e.message || e); }
     const same = !err && a.length === b.length && a.every((v, i) => v === b[i]);
     return [{ name: `${c.loc}: the network bake gives back its roads`, ok: same, why: err || `${a.length} and ${b.length} bytes, ${same ? 'the same' : 'different'}` }];
